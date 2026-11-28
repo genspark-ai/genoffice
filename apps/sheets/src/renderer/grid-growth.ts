@@ -39,6 +39,11 @@ const ROW_LOOKAHEAD = 200
 const COLUMN_STEP = 26
 const ROW_STEP = 200
 
+/// How far past the grid a hidden run of rows is followed looking for rows that
+/// show. Columns are followed to the last one (16384 checks at most); rows stop
+/// here, so a sheet with every row past its data hidden costs a bounded walk.
+const ROW_SCAN_LIMIT = 65_536
+
 export interface GridEdge {
   /// first visible column and row, 0-based (Univer's own indices)
   readonly startColumn: number
@@ -46,6 +51,12 @@ export interface GridEdge {
   /// the grid's present size, in columns and rows
   readonly columnCount: number
   readonly rowCount: number
+  /// whether a column / row shows. A hidden one takes no room on screen, so it
+  /// is no lookahead at all: a file that hides G:Z inside the first 26 columns
+  /// would otherwise end its grid at F, with nothing to scroll toward. Absent,
+  /// every column and row counts as shown.
+  readonly isColumnVisible?: (column: number) => boolean
+  readonly isRowVisible?: (row: number) => boolean
 }
 
 export interface GridGrowth {
@@ -61,16 +72,76 @@ export interface GridGrowth {
  * once per event.
  */
 export function nextGridGrowth(edge: GridEdge): GridGrowth | null {
-  let columnCount = edge.columnCount
-  if (columnCount < LAST_COLUMN_INDEX + 1 && edge.startColumn + COLUMN_LOOKAHEAD >= columnCount) {
-    columnCount = Math.min(columnCount + COLUMN_STEP, LAST_COLUMN_INDEX + 1)
-  }
-  let rowCount = edge.rowCount
-  if (rowCount < LAST_ROW_INDEX + 1 && edge.startRow + ROW_LOOKAHEAD >= rowCount) {
-    rowCount = Math.min(rowCount + ROW_STEP, LAST_ROW_INDEX + 1)
-  }
+  const columnCount = grownCount(
+    edge.startColumn,
+    edge.columnCount,
+    COLUMN_LOOKAHEAD,
+    COLUMN_STEP,
+    LAST_COLUMN_INDEX + 1,
+    LAST_COLUMN_INDEX + 1,
+    edge.isColumnVisible,
+  )
+  const rowCount = grownCount(
+    edge.startRow,
+    edge.rowCount,
+    ROW_LOOKAHEAD,
+    ROW_STEP,
+    LAST_ROW_INDEX + 1,
+    ROW_SCAN_LIMIT,
+    edge.isRowVisible,
+  )
   if (columnCount === edge.columnCount && rowCount === edge.rowCount) return null
   return { columnCount, rowCount }
+}
+
+/**
+ * How many of the lines from `start` up to `count` show, counted only as far
+ * as `limit`: the walk stops there, so a long grid costs one lookahead.
+ */
+export function visibleAhead(
+  start: number,
+  count: number,
+  limit: number,
+  isVisible?: (index: number) => boolean,
+): number {
+  if (!isVisible) return Math.max(0, Math.min(limit, count - start))
+  let shown = 0
+  for (let index = Math.max(0, start); index < count && shown < limit; index++) {
+    if (isVisible(index)) shown++
+  }
+  return shown
+}
+
+/**
+ * One axis: how far the grid must reach for the viewport to have its lookahead
+ * of lines that actually show, in whole steps, up to the sheet's ceiling. A
+ * hidden run past the edge can need several steps, taken at once: a sheet
+ * opened with G:Z hidden has no further scroll event to take the next one.
+ *
+ * The scan for shown lines stops `maxScan` past the grid. A run hidden to the
+ * very end (the "hide every unused column" look) has nothing past it to show,
+ * so it leaves the grid as it is instead of growing it toward the ceiling.
+ */
+function grownCount(
+  start: number,
+  count: number,
+  lookahead: number,
+  step: number,
+  ceiling: number,
+  maxScan: number,
+  isVisible: (index: number) => boolean = () => true,
+): number {
+  const scanEnd = Math.min(ceiling, count + maxScan)
+  let shown = 0
+  let lastShown = -1
+  for (let index = Math.max(0, start); index < scanEnd && shown <= lookahead; index++) {
+    if (!isVisible(index)) continue
+    shown++
+    lastShown = index
+  }
+  const needed = lastShown + 1
+  if (needed <= count) return count
+  return Math.min(ceiling, count + Math.ceil((needed - count) / step) * step)
 }
 
 interface ScrollCommandParams {
@@ -149,24 +220,27 @@ export function installGridGrowth(runtime: UniverRuntime): () => void {
     }
   }
 
-  const growIfNearEdge = (startColumn: number, startRow: number): void => {
-    if (disposed) return
+  const growIfNearEdge = (startColumn: number, startRow: number): boolean => {
+    if (disposed) return false
     const worksheet = runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()
-    if (!worksheet) return
+    if (!worksheet) return false
+    const sheet = worksheet.getSheet()
     const growth = nextGridGrowth({
       startColumn,
       startRow,
       columnCount: worksheet.getMaxColumns(),
       rowCount: worksheet.getMaxRows(),
+      isColumnVisible: (column) => sheet.getColVisible(column),
+      isRowVisible: (row) => sheet.getRowVisible(row),
     })
-    if (!growth) return
+    if (!growth) return false
     // Dispatch the mutations directly. The facade's setColumnCount/setRowCount
     // run SetWorksheetColumnCountCommand / SetWorksheetRowCountCommand, and both
     // handlers call undoRedoService.pushUndoRedo, so every lookahead step would
     // otherwise leave an undo step behind. The mutation handlers call
     // worksheet.setColumnCount / setRowCount and stop there, so the grid grows
     // with the undo stack untouched.
-    const unitId = worksheet.getSheet().getUnitId()
+    const unitId = sheet.getUnitId()
     const subUnitId = worksheet.getSheetId()
     if (growth.columnCount !== worksheet.getMaxColumns()) {
       runtime.univerAPI.syncExecuteCommand('sheet.mutation.set-worksheet-column-count', {
@@ -184,10 +258,13 @@ export function installGridGrowth(runtime: UniverRuntime): () => void {
     }
     // the skeleton caches the row/column sizes it was built with
     currentSkeletonManager()?.reCalculate()
+    return true
   }
 
   let lastColumn = 0
   let lastRow = 0
+  /// where the poll last found nothing to grow
+  let settledSpot: string | null = null
 
   /**
    * The first column the viewport shows, read from the skeleton: walk the
@@ -225,18 +302,30 @@ export function installGridGrowth(runtime: UniverRuntime): () => void {
   const timer = window.setInterval(() => {
     if (disposed) return
     const worksheet = runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()
-    const manager = currentSkeletonManager()
-    if (!worksheet || !manager) return
-    const skeleton = manager.getCurrentSkeleton()
-    if (!skeleton) return
+    if (!worksheet) return
     const columnCount = worksheet.getMaxColumns()
+    const sheet = worksheet.getSheet()
     // Walking the widths costs one getColWidth per column, and this runs four
     // times a second, so return while the last scroll command put the viewport
     // well inside the grid: the walk could only confirm there is nothing to
     // grow. This trades backstop coverage for the walk — see the note above.
-    if (lastColumn + COLUMN_LOOKAHEAD < columnCount) return
-    const walked = firstVisibleColumn(skeleton, columnCount)
-    growIfNearEdge(walked, lastRow)
+    // Only shown lines count: a sheet that opens with its last columns hidden
+    // has no scroll command to wait for, so this is where it grows.
+    const columnsAhead = visibleAhead(lastColumn, columnCount, COLUMN_LOOKAHEAD + 1, (column) =>
+      sheet.getColVisible(column),
+    )
+    const rowsAhead = visibleAhead(lastRow, worksheet.getMaxRows(), ROW_LOOKAHEAD + 1, (row) =>
+      sheet.getRowVisible(row),
+    )
+    if (columnsAhead > COLUMN_LOOKAHEAD && rowsAhead > ROW_LOOKAHEAD) return
+    // before the render unit exists the viewport is where the last command left it
+    const skeleton = currentSkeletonManager()?.getCurrentSkeleton()
+    const startColumn = skeleton ? firstVisibleColumn(skeleton, columnCount) : lastColumn
+    // a sheet hidden to its end stays short of its lookahead for good: once the
+    // scan found nothing to grow there, it is not repeated four times a second
+    const spot = `${worksheet.getSheetId()}:${columnCount}:${worksheet.getMaxRows()}:${startColumn}:${lastRow}`
+    if (spot === settledSpot) return
+    settledSpot = growIfNearEdge(startColumn, lastRow) ? null : spot
   }, 250)
 
   return () => {
