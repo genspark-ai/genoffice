@@ -33,7 +33,6 @@ import {
   installInjectorResolutionGuard,
   installWrapMeasureLifecycle,
   noteSidecarCrash,
-  revealCellBelowFreeze,
 } from './univer-sync'
 import { installEditorScrollFollow } from './editor-scroll-follow'
 import { installGridGrowth } from './grid-growth'
@@ -599,8 +598,6 @@ import {
 import { SlicerFieldPicker, SlicerPanels, type SlicerUiState } from './SlicerPanel'
 import { WatchWindowPanel, watchKey, type WatchCell, type WatchRowValue } from './WatchWindowPanel'
 import { ExternalLinksPanel } from './ExternalLinksPanel'
-import { NavigationPane } from './NavigationPane'
-import { navigationTree, type NavItem, type NavSheet } from './navigation-tree'
 import { breakExternalLinkFlow, updateExternalLinksFlow } from './external-links-flow'
 import { externalFileTarget } from './external-link-target'
 import { applyExternalLinkValues, journalExternalLinkLiterals } from './univer-sync'
@@ -1001,7 +998,6 @@ export function App({
   /// parts; restored from the file after each open — see restoreSlicerPanels).
   const [slicers, setSlicers] = useState<readonly SlicerUiState[]>([])
   const [watchOpen, setWatchOpen] = useState(false)
-  const [navigationOpen, setNavigationOpen] = useState(false)
   const [splitActive, setSplitActive] = useState(false)
   const splitRef = useRef<SplitController | null>(null)
   const [linksOpen, setLinksOpen] = useState(false)
@@ -4984,10 +4980,6 @@ export function App({
       splitRef.current?.toggle()
       return
     }
-    if (command === 'toggle-navigation-pane') {
-      setNavigationOpen((open) => !open)
-      return
-    }
     if (command === 'toggle-cross-highlight') {
       const next = !crossHighlightVisible
       setCrossHighlightVisible(next)
@@ -6487,7 +6479,6 @@ export function App({
         spellcheckOn={spellcheckOn}
         formulaBarVisible={formulaBarVisible}
         crossHighlightVisible={crossHighlightVisible}
-        navigationOpen={navigationOpen}
         splitActive={splitActive}
         onGetProtectedRanges={protectedRangesSnapshot}
         onApplyProtectedRanges={applyProtectedRanges}
@@ -6708,15 +6699,6 @@ export function App({
         onClear={(timelineId) => handleTimelineRangeImpl(pivotContext(), timelineId, null)}
         onRemove={(timelineId) => handleRemoveTimelineImpl(pivotContext(), timelineId)}
       />
-      {navigationOpen && (
-        <NavigationPane
-          tree={navigationSheets()}
-          activeSheetId={activeSheetId}
-          onSheet={(sheetId) => jumpToNavigation(sheetId, null)}
-          onItem={(sheetId, item) => jumpToNavigation(sheetId, item)}
-          onClose={() => setNavigationOpen(false)}
-        />
-      )}
       {watchOpen && (
         <WatchWindowPanel
           watches={watchCells}
@@ -6837,57 +6819,6 @@ export function App({
       )}
     </>
   )
-
-  /** View ▸ Navigation: the live sheets and names, with the file's tables and drawings */
-  function navigationSheets(): NavSheet[] {
-    const workbook = univerRef.current?.univerAPI.getActiveWorkbook()
-    if (!workbook) return []
-    const fileSheets = workbookFile?.sheets ?? []
-    return navigationTree({
-      sheets: workbook.getSheets().map((sheet) => ({
-        id: sheet.getSheetId(),
-        name: sheet.getSheetName(),
-        hidden: sheet.isSheetHidden(),
-      })),
-      tables: fileSheets.flatMap((sheet) =>
-        (sheet.tables ?? []).map((table) => ({
-          sheetId: sheet.id,
-          name: table.name,
-          range: table.range,
-        })),
-      ),
-      names: univerDefinedNames(univerRef.current).map((defined) => ({
-        name: defined.getName(),
-        formula: defined.getFormulaOrRefString(),
-      })),
-      visuals: (workbookFile?.visuals ?? []).map((visual) => ({
-        sheetId: visual.sheetId,
-        kind: visual.kind,
-        name: visual.name,
-        chartTitle: visual.chart?.title,
-        fromRow: visual.anchor.fromRow,
-        fromColumn: visual.anchor.fromColumn,
-      })),
-    })
-  }
-
-  /** a Navigation pane click: the sheet, and the item's range on it */
-  function jumpToNavigation(sheetId: string, item: NavItem | null): void {
-    const workbook = univerRef.current?.univerAPI.getActiveWorkbook()
-    const sheet = workbook?.getSheets().find((candidate) => candidate.getSheetId() === sheetId)
-    if (!workbook || !sheet || sheet.isSheetHidden()) return
-    try {
-      workbook.setActiveSheet(sheet)
-      if (!item) return
-      const { startRow, startColumn, endRow, endColumn } = item.area
-      sheet
-        .getRange(startRow, startColumn, endRow - startRow + 1, endColumn - startColumn + 1)
-        .activate()
-      void revealCellBelowFreeze(sheet, startRow, startColumn)
-    } catch (error) {
-      console.error('Navigation pane jump failed', error)
-    }
-  }
 
   function definedNameRows(): {
     names: DefinedNameRow[]

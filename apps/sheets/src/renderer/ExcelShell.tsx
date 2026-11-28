@@ -357,8 +357,6 @@ interface ExcelShellProps {
   readonly formulaBarVisible: boolean
   /// Cross-highlight ("reading mode") of the active row/column, echoed by the View checkbox.
   readonly crossHighlightVisible: boolean
-  /// View ▸ Navigation pane open, echoed by its button.
-  readonly navigationOpen: boolean
   /// View ▸ Split on for the active sheet, echoed by its button.
   readonly splitActive: boolean
   /// Allow-edit ranges of the active sheet, read when the dialog opens.
@@ -515,7 +513,6 @@ export function ExcelShell({
   spellcheckOn,
   formulaBarVisible,
   crossHighlightVisible,
-  navigationOpen,
   splitActive,
   onGetProtectedRanges,
   onApplyProtectedRanges,
@@ -1012,7 +1009,6 @@ export function ExcelShell({
           spellcheckOn={spellcheckOn}
           formulaBarVisible={formulaBarVisible}
           crossHighlightVisible={crossHighlightVisible}
-          navigationOpen={navigationOpen}
           splitActive={splitActive}
           zoomPercent={zoomPercent}
           pageLayout={pageLayout}
@@ -2003,7 +1999,6 @@ function Ribbon({
   spellcheckOn,
   formulaBarVisible,
   crossHighlightVisible,
-  navigationOpen,
   splitActive,
   zoomPercent,
   pageLayout,
@@ -2034,7 +2029,6 @@ function Ribbon({
   /// View > Show echo for the formula bar toggle (app-level, not per sheet).
   readonly formulaBarVisible: boolean
   readonly crossHighlightVisible: boolean
-  readonly navigationOpen: boolean
   readonly splitActive: boolean
   readonly zoomPercent: number
   readonly pageLayout: PageLayoutEcho
@@ -3329,16 +3323,6 @@ function Ribbon({
             onClick={() => {
               if (pageLayout.pageBreakPreview !== true) onCommand('toggle-page-break-preview')
             }}
-          />
-        </RibbonGroup>
-        <RibbonGroup label={t('appNavigation')}>
-          <RibbonButton
-            large
-            label={t('appNavigation')}
-            detail={t('appNavigationTip')}
-            symbol="☰"
-            active={navigationOpen}
-            onClick={() => onCommand('toggle-navigation-pane')}
           />
         </RibbonGroup>
         {/* Excel's Show group: Gridlines over Formula Bar, beside Headings over Focus Cell
