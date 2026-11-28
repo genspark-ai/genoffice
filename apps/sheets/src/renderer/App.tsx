@@ -506,6 +506,9 @@ import {
   type PrintPreviewHost,
   type PageLayoutContext,
 } from './page-layout-actions'
+import { IRenderManagerService as PageLayoutRenderManager } from '@univerjs/engine-render'
+import { assemblePrintHtml, PrintError } from './print-html'
+import type { PageLayoutResult } from './PageLayoutView'
 import {
   csvNeutralizeFormulasEnabled,
   handleExportCsv as handleExportCsvImpl,
@@ -999,6 +1002,90 @@ export function App({
   const [slicers, setSlicers] = useState<readonly SlicerUiState[]>([])
   const [watchOpen, setWatchOpen] = useState(false)
   const [splitActive, setSplitActive] = useState(false)
+  // View ▸ Page Layout: the active sheet as printed pages over the grid
+  const [pageLayoutView, setPageLayoutView] = useState(false)
+  const [showRuler, setShowRuler] = useState(true)
+  const [pageLayoutResult, setPageLayoutResult] = useState<PageLayoutResult | null>(null)
+  const [pageLayoutRevision, setPageLayoutRevision] = useState(0)
+  const [pageLayoutActiveCell, setPageLayoutActiveCell] = useState<{
+    row: number
+    column: number
+  } | null>(null)
+  // Page Layout follows the sheet: a change to cells, rows or page setup lays
+  // the pages out again, and the selection is outlined where it prints
+  useEffect(() => {
+    if (!pageLayoutView) return
+    const runtime = univerRef.current
+    if (!runtime) return
+    let timer = 0
+    const readActive = () => {
+      const range = runtime.univerAPI.getActiveWorkbook()?.getActiveRange()
+      if (!range) return
+      const row = range.getRow()
+      const column = range.getColumn()
+      setPageLayoutActiveCell((prev) =>
+        prev && prev.row === row && prev.column === column ? prev : { row, column },
+      )
+    }
+    readActive()
+    const subscription = runtime.univerAPI.onCommandExecuted((command: { id?: string }) => {
+      const id = command?.id ?? ''
+      if (id === 'sheet.operation.set-selections') readActive()
+      if (!id.includes('.mutation.') || id === SET_FROZEN_MUTATION) return
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => setPageLayoutRevision((n) => n + 1), 400)
+    })
+    return () => {
+      window.clearTimeout(timer)
+      subscription?.dispose?.()
+    }
+  }, [pageLayoutView])
+  useEffect(() => {
+    if (!pageLayoutView) return
+    let live = true
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        const host = await openPrintPreviewHost(pageLayoutContext())
+        if (!live) return
+        if (!host) {
+          setPageLayoutResult({ ok: false, message: t('appPageLayoutUnavailable') })
+          return
+        }
+        try {
+          const job = await host.buildJob('active', {})
+          const document = job.documents[0]
+          if (!live) return
+          if (!document) {
+            setPageLayoutResult({ ok: false, message: t('appPrintNothing') })
+            return
+          }
+          setPageLayoutResult({
+            ok: true,
+            build: {
+              html: assemblePrintHtml(job.documents).html,
+              pages: document.pages.map((record) => record.page),
+              paper: document.paper,
+              margins: document.margins,
+            },
+          })
+        } catch (error) {
+          if (!live) return
+          if (!(error instanceof PrintError)) console.error('Page Layout failed', error)
+          setPageLayoutResult({
+            ok: false,
+            message: error instanceof PrintError ? error.message : t('appPageLayoutUnavailable'),
+          })
+        }
+      })()
+    }, 150)
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+    }
+    // pageLayoutContext and t are rebuilt every render; the inputs that change
+    // the pages are the view, the sheet, the cells (revision) and page setup (journal)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageLayoutView, pageLayoutRevision, activeSheetId, pendingEdits])
   const splitRef = useRef<SplitController | null>(null)
   const [linksOpen, setLinksOpen] = useState(false)
   const [linkStatuses, setLinkStatuses] = useState<ExternalLinkRow[]>([])
@@ -4976,6 +5063,26 @@ export function App({
       togglePageBreakPreview()
       return
     }
+    if (command === 'view-normal' || command === 'view-page-break-preview') {
+      setPageLayoutView(false)
+      const worksheet = univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet()
+      const previewOn = worksheet ? pageBreakPreviewSheets.has(worksheet.getSheetId()) : false
+      if (previewOn !== (command === 'view-page-break-preview')) togglePageBreakPreview()
+      return
+    }
+    if (command === 'view-page-layout') {
+      const worksheet = univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet()
+      if (worksheet && pageBreakPreviewSheets.has(worksheet.getSheetId())) togglePageBreakPreview()
+      // a split is a Normal-view arrangement: Page Layout shows whole pages
+      splitRef.current?.end()
+      setPageLayoutResult(null)
+      setPageLayoutView(true)
+      return
+    }
+    if (command === 'toggle-ruler') {
+      setShowRuler((on) => !on)
+      return
+    }
     if (command === 'toggle-split') {
       splitRef.current?.toggle()
       return
@@ -6480,6 +6587,13 @@ export function App({
         formulaBarVisible={formulaBarVisible}
         crossHighlightVisible={crossHighlightVisible}
         splitActive={splitActive}
+        pageLayoutView={pageLayoutView}
+        showRuler={showRuler}
+        pageLayoutResult={pageLayoutResult}
+        pageLayoutActiveCell={pageLayoutActiveCell}
+        onGetGridCanvas={gridCanvas}
+        onPageLayoutSelectCell={(row, column) => selectPageLayoutCell(row, column, false)}
+        onPageLayoutOpenCell={(row, column) => selectPageLayoutCell(row, column, true)}
         onGetProtectedRanges={protectedRangesSnapshot}
         onApplyProtectedRanges={applyProtectedRanges}
         onGetDefinedNames={definedNameRows}
@@ -6819,6 +6933,37 @@ export function App({
       )}
     </>
   )
+
+  /** the grid canvas Page Layout covers (the formula bar and sheet tabs stay usable) */
+  function gridCanvas(): HTMLElement | null {
+    const runtime = univerRef.current
+    const workbook = runtime?.univerAPI.getActiveWorkbook()
+    if (!runtime || !workbook) return null
+    try {
+      return (
+        runtime.univer
+          .__getInjector()
+          .get(PageLayoutRenderManager)
+          .getRenderById(workbook.getId())
+          ?.engine.getCanvasElement() ?? null
+      )
+    } catch {
+      return null
+    }
+  }
+
+  /** a Page Layout click: select the cell; a double-click edits it back in Normal view */
+  function selectPageLayoutCell(row: number, column: number, open: boolean): void {
+    const sheet = univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet()
+    if (!sheet) return
+    try {
+      sheet.getRange(row, column, 1, 1).activate()
+      setPageLayoutActiveCell({ row, column })
+      if (open) setPageLayoutView(false)
+    } catch (error) {
+      console.error('Page Layout cell selection failed', error)
+    }
+  }
 
   function definedNameRows(): {
     names: DefinedNameRow[]

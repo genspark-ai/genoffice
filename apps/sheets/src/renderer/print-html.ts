@@ -431,7 +431,8 @@ export function layoutSheetPrint(
     }
     return (
       `<td${span} style="${cellCss(style, rawAt(data, row, column), gridlines, edges)}">` +
-      `<div class="c" style="height:${round(heightPt)}pt;align-items:${align}"><span>${escapeHtml(text)}</span></div></td>`
+      // data-rc names the cell for Page Layout's clicks; print and PDF ignore it
+      `<div class="c" data-rc="${row}:${column}" style="height:${round(heightPt)}pt;align-items:${align}"><span>${escapeHtml(text)}</span></div></td>`
     )
   }
 

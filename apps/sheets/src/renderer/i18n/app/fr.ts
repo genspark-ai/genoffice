@@ -51,6 +51,16 @@ export const fr = {
   appZoomTo100: 'Zoom 100 %',
   appSplit: 'Fractionner',
   appSplitTip: 'Fractionner la fenêtre en volets qui défilent séparément',
+  appPageLayoutView: 'Mise en page',
+  appPageLayoutViewTitle:
+    "Voir la feuille page par page telle qu'elle s'imprime, et ajouter en-têtes et pieds de page",
+  appPageLayoutAddHeader: 'Cliquez pour ajouter un en-tête',
+  appPageLayoutAddFooter: 'Cliquez pour ajouter un pied de page',
+  appPageLayoutLoading: 'Mise en page des pages…',
+  appPageLayoutUnavailable:
+    'Les pages de cette feuille ne peuvent pas être affichées pour le moment.',
+  appRuler: 'Règle',
+  appRulerTip: 'Afficher les règles le long des pages (mode Mise en page)',
   appSheetRightToLeft: 'Feuille de droite à gauche',
   appCrossHighlightOn: 'Surlignage ligne-colonne activé.',
   appCrossHighlightOff: 'Surlignage ligne-colonne désactivé.',

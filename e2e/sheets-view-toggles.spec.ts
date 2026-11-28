@@ -2,8 +2,8 @@ import { test, expect } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl, screenshotPath } from './helpers'
 
 /**
- * The View tab's Show group holds Excel's toggles — gridlines, formula bar,
- * headings and Focus Cell — in two columns. Stacked in a single column five
+ * The View tab's Show group holds Excel's toggles — ruler, gridlines,
+ * formula bar, headings and Focus Cell — in two columns. Stacked in a single column five
  * of them once needed 83px of a 75px band with `overflow-y: hidden`, and the
  * last one was sliced off where the reader could not find it
  * (genoffice#2081); every toggle has to paint inside the band.
@@ -60,12 +60,13 @@ test('sheets: the View tab shows every display toggle', async () => {
     expect(measured, 'no ribbon band on the View tab').not.toBeNull()
     const m = measured!
 
-    expect(m.count, `the Show group holds ${m.count} toggles`).toBe(4)
-    // the grid fills row by row: Gridlines | Headings, then Formula Bar | Focus Cell
+    expect(m.count, `the Show group holds ${m.count} toggles`).toBe(5)
+    // Excel's columns: Ruler, Gridlines, Formula Bar, then Headings, Focus Cell
     expect(m.labels.map((label) => label.replace('✓', '').trim())).toEqual([
+      'Ruler',
       'Gridlines',
-      'Headings',
       'Formula Bar',
+      'Headings',
       'Focus Cell',
     ])
     expect(m.hidden, `these toggles paint below the band: ${m.hidden.join(', ')}`).toEqual([])

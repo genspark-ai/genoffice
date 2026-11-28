@@ -118,6 +118,7 @@ import { SubtotalDialog, type SubtotalConfig } from './SubtotalDialog'
 import { ConsolidateDialog } from './ConsolidateDialog'
 import type { ConsolidateConfig } from './consolidate'
 import { HeaderFooterDialog, type HeaderFooterResult } from './HeaderFooterDialog'
+import { PageLayoutView, type PageLayoutResult } from './PageLayoutView'
 import type { PrintPreviewHost } from './page-layout-actions'
 import { PrintDialog } from './PrintDialog'
 import type { HeaderFooterParts } from './edit-journal'
@@ -359,6 +360,15 @@ interface ExcelShellProps {
   readonly crossHighlightVisible: boolean
   /// View ▸ Split on for the active sheet, echoed by its button.
   readonly splitActive: boolean
+  /// View ▸ Page Layout on, and its Ruler toggle.
+  readonly pageLayoutView: boolean
+  readonly showRuler: boolean
+  /// The active sheet laid out as pages while Page Layout is on (null: laying out).
+  readonly pageLayoutResult: PageLayoutResult | null
+  readonly pageLayoutActiveCell: { row: number; column: number } | null
+  readonly onGetGridCanvas: () => HTMLElement | null
+  readonly onPageLayoutSelectCell: (row: number, column: number) => void
+  readonly onPageLayoutOpenCell: (row: number, column: number) => void
   /// Allow-edit ranges of the active sheet, read when the dialog opens.
   readonly onGetProtectedRanges: () => {
     ranges: readonly {
@@ -514,6 +524,13 @@ export function ExcelShell({
   formulaBarVisible,
   crossHighlightVisible,
   splitActive,
+  pageLayoutView,
+  showRuler,
+  pageLayoutResult,
+  pageLayoutActiveCell,
+  onGetGridCanvas,
+  onPageLayoutSelectCell,
+  onPageLayoutOpenCell,
   onGetProtectedRanges,
   onApplyProtectedRanges,
   onGetDefinedNames,
@@ -1010,6 +1027,8 @@ export function ExcelShell({
           formulaBarVisible={formulaBarVisible}
           crossHighlightVisible={crossHighlightVisible}
           splitActive={splitActive}
+          pageLayoutView={pageLayoutView}
+          showRuler={showRuler}
           zoomPercent={zoomPercent}
           pageLayout={pageLayout}
           selectedChart={selectedChart}
@@ -1082,6 +1101,19 @@ export function ExcelShell({
         <div className="sheet-main">
           <section className="workbook-area">
             <div id="univer-container" className="spreadsheet" />
+            {pageLayoutView && (
+              <PageLayoutView
+                result={pageLayoutResult}
+                zoomPercent={zoomPercent}
+                showRuler={showRuler}
+                showGridlines={pageLayout.showGridlines}
+                activeCell={pageLayoutActiveCell}
+                getCanvas={onGetGridCanvas}
+                onSelectCell={onPageLayoutSelectCell}
+                onOpenCell={onPageLayoutOpenCell}
+                onEditHeaderFooter={() => setShowHeaderFooter(true)}
+              />
+            )}
             {emptyCsvNotice && (
               <div className="csv-empty-notice" role="status">
                 <span>{t('appCsvEmpty')}</span>
@@ -1138,22 +1170,28 @@ export function ExcelShell({
                   role="radio"
                   data-tip={t('appNormalViewTip')}
                   aria-label={t('appNormalViewTip')}
-                  aria-checked={pageLayout.pageBreakPreview !== true}
-                  onClick={() => {
-                    if (pageLayout.pageBreakPreview === true) onCommand('toggle-page-break-preview')
-                  }}
+                  aria-checked={!pageLayoutView && pageLayout.pageBreakPreview !== true}
+                  onClick={() => onCommand('view-normal')}
                 >
                   ▦
                 </button>
                 <button
                   className="view-btn"
                   role="radio"
+                  data-tip={t('appPageLayoutViewTitle')}
+                  aria-label={t('appPageLayoutViewTitle')}
+                  aria-checked={pageLayoutView}
+                  onClick={() => onCommand('view-page-layout')}
+                >
+                  ▤
+                </button>
+                <button
+                  className="view-btn"
+                  role="radio"
                   data-tip={t('appPageBreakPreviewTip')}
                   aria-label={t('appPageBreakPreviewTip')}
-                  aria-checked={pageLayout.pageBreakPreview === true}
-                  onClick={() => {
-                    if (pageLayout.pageBreakPreview !== true) onCommand('toggle-page-break-preview')
-                  }}
+                  aria-checked={!pageLayoutView && pageLayout.pageBreakPreview === true}
+                  onClick={() => onCommand('view-page-break-preview')}
                 >
                   ┆
                 </button>
@@ -2000,6 +2038,8 @@ function Ribbon({
   formulaBarVisible,
   crossHighlightVisible,
   splitActive,
+  pageLayoutView,
+  showRuler,
   zoomPercent,
   pageLayout,
   selectedChart,
@@ -2030,6 +2070,8 @@ function Ribbon({
   readonly formulaBarVisible: boolean
   readonly crossHighlightVisible: boolean
   readonly splitActive: boolean
+  readonly pageLayoutView: boolean
+  readonly showRuler: boolean
   readonly zoomPercent: number
   readonly pageLayout: PageLayoutEcho
   readonly selectedChart: SelectedChartRibbon | null
@@ -3309,26 +3351,39 @@ function Ribbon({
             label={t('appNormalView')}
             detail={t('appCurrentViewTitle')}
             symbol="▦"
-            active={pageLayout.pageBreakPreview !== true}
-            onClick={() => {
-              if (pageLayout.pageBreakPreview === true) onCommand('toggle-page-break-preview')
-            }}
+            active={!pageLayoutView && pageLayout.pageBreakPreview !== true}
+            onClick={() => onCommand('view-normal')}
           />
           <RibbonButton
             large
             label={t('appPageBreakPreview')}
             detail={t('appPageBreakPreviewTitle')}
             symbol="┆"
-            active={pageLayout.pageBreakPreview === true}
-            onClick={() => {
-              if (pageLayout.pageBreakPreview !== true) onCommand('toggle-page-break-preview')
-            }}
+            active={!pageLayoutView && pageLayout.pageBreakPreview === true}
+            onClick={() => onCommand('view-page-break-preview')}
+          />
+          <RibbonButton
+            large
+            label={t('appPageLayoutView')}
+            detail={t('appPageLayoutViewTitle')}
+            symbol="▤"
+            active={pageLayoutView}
+            onClick={() => onCommand('view-page-layout')}
           />
         </RibbonGroup>
-        {/* Excel's Show group: Gridlines over Formula Bar, beside Headings over Focus Cell
-            (the two-column grid fills row by row) */}
+        {/* Excel's Show group: Ruler, Gridlines and Formula Bar in one column,
+            Headings and Focus Cell in the next */}
         <RibbonGroup label={t('appGroupShow')}>
           <div className="check-column check-column-view">
+            <button
+              className="check-item"
+              data-tip={t('appRulerTip')}
+              disabled={!pageLayoutView}
+              onClick={() => onCommand('toggle-ruler')}
+            >
+              <i className="check-box">{showRuler ? '✓' : ''}</i>
+              {t('appRuler')}
+            </button>
             <button
               className="check-item"
               data-tip={t('appGridlines')}
@@ -3339,19 +3394,19 @@ function Ribbon({
             </button>
             <button
               className="check-item"
-              data-tip={t('appHeadings')}
-              onClick={() => onCommand('toggle-headings')}
-            >
-              <i className="check-box">{pageLayout.showHeadings ? '✓' : ''}</i>
-              {t('appHeadings')}
-            </button>
-            <button
-              className="check-item"
               data-tip={t('appFormulaBar')}
               onClick={() => onCommand('toggle-formula-bar')}
             >
               <i className="check-box">{formulaBarVisible ? '✓' : ''}</i>
               {t('appFormulaBar')}
+            </button>
+            <button
+              className="check-item"
+              data-tip={t('appHeadings')}
+              onClick={() => onCommand('toggle-headings')}
+            >
+              <i className="check-box">{pageLayout.showHeadings ? '✓' : ''}</i>
+              {t('appHeadings')}
             </button>
             <button
               className="check-item"
