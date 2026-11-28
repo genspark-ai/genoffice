@@ -33,9 +33,11 @@ import {
   installInjectorResolutionGuard,
   installWrapMeasureLifecycle,
   noteSidecarCrash,
+  revealCellBelowFreeze,
 } from './univer-sync'
 import { installEditorScrollFollow } from './editor-scroll-follow'
 import { installGridGrowth } from './grid-growth'
+import { installSplit, isViewSplit, type SplitController } from './sheet-split'
 import {
   pollUntilReady,
   runHeadlessRendererExport,
@@ -597,6 +599,8 @@ import {
 import { SlicerFieldPicker, SlicerPanels, type SlicerUiState } from './SlicerPanel'
 import { WatchWindowPanel, watchKey, type WatchCell, type WatchRowValue } from './WatchWindowPanel'
 import { ExternalLinksPanel } from './ExternalLinksPanel'
+import { NavigationPane } from './NavigationPane'
+import { navigationTree, type NavItem, type NavSheet } from './navigation-tree'
 import { breakExternalLinkFlow, updateExternalLinksFlow } from './external-links-flow'
 import { externalFileTarget } from './external-link-target'
 import { applyExternalLinkValues, journalExternalLinkLiterals } from './univer-sync'
@@ -997,6 +1001,9 @@ export function App({
   /// parts; restored from the file after each open — see restoreSlicerPanels).
   const [slicers, setSlicers] = useState<readonly SlicerUiState[]>([])
   const [watchOpen, setWatchOpen] = useState(false)
+  const [navigationOpen, setNavigationOpen] = useState(false)
+  const [splitActive, setSplitActive] = useState(false)
+  const splitRef = useRef<SplitController | null>(null)
   const [linksOpen, setLinksOpen] = useState(false)
   const [linkStatuses, setLinkStatuses] = useState<ExternalLinkRow[]>([])
   const [linksBusy, setLinksBusy] = useState(false)
@@ -2364,6 +2371,9 @@ export function App({
     // the grid is sized to the data, so a blank sheet stops scrolling a few
     // columns past its last cell; this extends it ahead of the viewport
     const gridGrowthDispose = installGridGrowth(runtime)
+    // View ▸ Split: panes drawn as a freeze that stays out of the journal
+    const split = installSplit(runtime, setSplitActive)
+    splitRef.current = split
     // Univer places the open cell editor once; keep it on its cell while the
     // grid scrolls (the bridge refresh is a no-op when no editor is open)
     const editorScrollFollow = installEditorScrollFollow(runtime)
@@ -3173,6 +3183,10 @@ export function App({
           return
         }
         if (event.id === SET_FROZEN_MUTATION) {
+          // a view split is no freeze of the sheet: nothing to journal or save
+          if (isViewSplit(event.params)) return
+          // a real freeze (Freeze Panes, an undo) takes the split's place
+          splitRef.current?.forget()
           // Recording from the mutation (not the ribbon handler) keeps the
           // journal in step with Univer's undo/redo of the freeze.
           const freeze = event.params as
@@ -4056,6 +4070,8 @@ export function App({
       undoRedoSub.unsubscribe()
       findRevealDispose()
       gridGrowthDispose()
+      split.dispose()
+      splitRef.current = null
       editorScrollFollow.dispose()
       wrapMeasureDisposable.dispose()
       prefersDark.removeEventListener('change', applyUniverDark)
@@ -4962,6 +4978,14 @@ export function App({
     }
     if (command === 'toggle-page-break-preview') {
       togglePageBreakPreview()
+      return
+    }
+    if (command === 'toggle-split') {
+      splitRef.current?.toggle()
+      return
+    }
+    if (command === 'toggle-navigation-pane') {
+      setNavigationOpen((open) => !open)
       return
     }
     if (command === 'toggle-cross-highlight') {
@@ -6463,6 +6487,8 @@ export function App({
         spellcheckOn={spellcheckOn}
         formulaBarVisible={formulaBarVisible}
         crossHighlightVisible={crossHighlightVisible}
+        navigationOpen={navigationOpen}
+        splitActive={splitActive}
         onGetProtectedRanges={protectedRangesSnapshot}
         onApplyProtectedRanges={applyProtectedRanges}
         onGetDefinedNames={definedNameRows}
@@ -6682,6 +6708,15 @@ export function App({
         onClear={(timelineId) => handleTimelineRangeImpl(pivotContext(), timelineId, null)}
         onRemove={(timelineId) => handleRemoveTimelineImpl(pivotContext(), timelineId)}
       />
+      {navigationOpen && (
+        <NavigationPane
+          tree={navigationSheets()}
+          activeSheetId={activeSheetId}
+          onSheet={(sheetId) => jumpToNavigation(sheetId, null)}
+          onItem={(sheetId, item) => jumpToNavigation(sheetId, item)}
+          onClose={() => setNavigationOpen(false)}
+        />
+      )}
       {watchOpen && (
         <WatchWindowPanel
           watches={watchCells}
@@ -6802,6 +6837,57 @@ export function App({
       )}
     </>
   )
+
+  /** View ▸ Navigation: the live sheets and names, with the file's tables and drawings */
+  function navigationSheets(): NavSheet[] {
+    const workbook = univerRef.current?.univerAPI.getActiveWorkbook()
+    if (!workbook) return []
+    const fileSheets = workbookFile?.sheets ?? []
+    return navigationTree({
+      sheets: workbook.getSheets().map((sheet) => ({
+        id: sheet.getSheetId(),
+        name: sheet.getSheetName(),
+        hidden: sheet.isSheetHidden(),
+      })),
+      tables: fileSheets.flatMap((sheet) =>
+        (sheet.tables ?? []).map((table) => ({
+          sheetId: sheet.id,
+          name: table.name,
+          range: table.range,
+        })),
+      ),
+      names: univerDefinedNames(univerRef.current).map((defined) => ({
+        name: defined.getName(),
+        formula: defined.getFormulaOrRefString(),
+      })),
+      visuals: (workbookFile?.visuals ?? []).map((visual) => ({
+        sheetId: visual.sheetId,
+        kind: visual.kind,
+        name: visual.name,
+        chartTitle: visual.chart?.title,
+        fromRow: visual.anchor.fromRow,
+        fromColumn: visual.anchor.fromColumn,
+      })),
+    })
+  }
+
+  /** a Navigation pane click: the sheet, and the item's range on it */
+  function jumpToNavigation(sheetId: string, item: NavItem | null): void {
+    const workbook = univerRef.current?.univerAPI.getActiveWorkbook()
+    const sheet = workbook?.getSheets().find((candidate) => candidate.getSheetId() === sheetId)
+    if (!workbook || !sheet || sheet.isSheetHidden()) return
+    try {
+      workbook.setActiveSheet(sheet)
+      if (!item) return
+      const { startRow, startColumn, endRow, endColumn } = item.area
+      sheet
+        .getRange(startRow, startColumn, endRow - startRow + 1, endColumn - startColumn + 1)
+        .activate()
+      void revealCellBelowFreeze(sheet, startRow, startColumn)
+    } catch (error) {
+      console.error('Navigation pane jump failed', error)
+    }
+  }
 
   function definedNameRows(): {
     names: DefinedNameRow[]

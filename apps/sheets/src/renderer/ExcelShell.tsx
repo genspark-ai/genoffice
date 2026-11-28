@@ -357,6 +357,10 @@ interface ExcelShellProps {
   readonly formulaBarVisible: boolean
   /// Cross-highlight ("reading mode") of the active row/column, echoed by the View checkbox.
   readonly crossHighlightVisible: boolean
+  /// View ▸ Navigation pane open, echoed by its button.
+  readonly navigationOpen: boolean
+  /// View ▸ Split on for the active sheet, echoed by its button.
+  readonly splitActive: boolean
   /// Allow-edit ranges of the active sheet, read when the dialog opens.
   readonly onGetProtectedRanges: () => {
     ranges: readonly {
@@ -511,6 +515,8 @@ export function ExcelShell({
   spellcheckOn,
   formulaBarVisible,
   crossHighlightVisible,
+  navigationOpen,
+  splitActive,
   onGetProtectedRanges,
   onApplyProtectedRanges,
   onGetDefinedNames,
@@ -1006,6 +1012,9 @@ export function ExcelShell({
           spellcheckOn={spellcheckOn}
           formulaBarVisible={formulaBarVisible}
           crossHighlightVisible={crossHighlightVisible}
+          navigationOpen={navigationOpen}
+          splitActive={splitActive}
+          zoomPercent={zoomPercent}
           pageLayout={pageLayout}
           selectedChart={selectedChart}
           selectedShape={selectedShape}
@@ -1994,6 +2003,9 @@ function Ribbon({
   spellcheckOn,
   formulaBarVisible,
   crossHighlightVisible,
+  navigationOpen,
+  splitActive,
+  zoomPercent,
   pageLayout,
   selectedChart,
   selectedShape,
@@ -2022,6 +2034,9 @@ function Ribbon({
   /// View > Show echo for the formula bar toggle (app-level, not per sheet).
   readonly formulaBarVisible: boolean
   readonly crossHighlightVisible: boolean
+  readonly navigationOpen: boolean
+  readonly splitActive: boolean
+  readonly zoomPercent: number
   readonly pageLayout: PageLayoutEcho
   readonly selectedChart: SelectedChartRibbon | null
   readonly selectedShape: SelectedShapeRibbon | null
@@ -2901,6 +2916,16 @@ function Ribbon({
               {t('appPrintCheck')}
             </button>
           </div>
+          <div className="check-column">
+            <button
+              className="check-item"
+              data-tip={t('appRightToLeft')}
+              onClick={() => onCommand('toggle-right-to-left')}
+            >
+              <i className="check-box">{pageLayout.rightToLeft ? '✓' : ''}</i>
+              {t('appSheetRightToLeft')}
+            </button>
+          </div>
         </RibbonGroup>
       </div>
     )
@@ -3306,6 +3331,18 @@ function Ribbon({
             }}
           />
         </RibbonGroup>
+        <RibbonGroup label={t('appNavigation')}>
+          <RibbonButton
+            large
+            label={t('appNavigation')}
+            detail={t('appNavigationTip')}
+            symbol="☰"
+            active={navigationOpen}
+            onClick={() => onCommand('toggle-navigation-pane')}
+          />
+        </RibbonGroup>
+        {/* Excel's Show group: Gridlines over Formula Bar, beside Headings over Focus Cell
+            (the two-column grid fills row by row) */}
         <RibbonGroup label={t('appGroupShow')}>
           <div className="check-column check-column-view">
             <button
@@ -3318,14 +3355,6 @@ function Ribbon({
             </button>
             <button
               className="check-item"
-              data-tip={t('appFormulaBar')}
-              onClick={() => onCommand('toggle-formula-bar')}
-            >
-              <i className="check-box">{formulaBarVisible ? '✓' : ''}</i>
-              {t('appFormulaBar')}
-            </button>
-            <button
-              className="check-item"
               data-tip={t('appHeadings')}
               onClick={() => onCommand('toggle-headings')}
             >
@@ -3334,15 +3363,15 @@ function Ribbon({
             </button>
             <button
               className="check-item"
-              data-tip={t('appRightToLeft')}
-              onClick={() => onCommand('toggle-right-to-left')}
+              data-tip={t('appFormulaBar')}
+              onClick={() => onCommand('toggle-formula-bar')}
             >
-              <i className="check-box">{pageLayout.rightToLeft ? '✓' : ''}</i>
-              {t('appRightToLeft')}
+              <i className="check-box">{formulaBarVisible ? '✓' : ''}</i>
+              {t('appFormulaBar')}
             </button>
             <button
               className="check-item"
-              data-tip={t('appCrossHighlight')}
+              data-tip={t('appFocusCellTip')}
               onClick={() => onCommand('toggle-cross-highlight')}
             >
               <i className="check-box">{crossHighlightVisible ? '✓' : ''}</i>
@@ -3351,21 +3380,21 @@ function Ribbon({
           </div>
         </RibbonGroup>
         <RibbonGroup label={t('appZoomLabel')}>
-          {largeMenu(t('appZoomLabel'), '🔍', t('appZoomSheetTitle'), [
-            { value: 'zoom:50', label: '50%' },
-            { value: 'zoom:75', label: '75%' },
-            { value: 'zoom:100', label: '100%' },
-            { value: 'zoom:125', label: '125%' },
-            { value: 'zoom:150', label: '150%' },
-            { value: 'zoom:200', label: '200%' },
-          ])}
-          <RibbonButton
-            large
-            label="100%"
-            detail={t('appResetZoom')}
-            symbol="⊙"
-            onClick={() => onCommand('zoom-reset')}
-          />
+          <div className="row-stack zoom-stack">
+            <ZoomBox
+              percent={zoomPercent}
+              label={t('appZoomLabel')}
+              onCommit={(percent) => onCommand(`zoom:${percent}`)}
+            />
+            <button
+              className="styles-row as-button"
+              data-tip={t('appResetZoom')}
+              onClick={() => onCommand('zoom-reset')}
+            >
+              <ToolSymbol symbol="⊙" />
+              {t('appZoomTo100')}
+            </button>
+          </div>
           <RibbonButton
             large
             label={t('appZoomToSelection')}
@@ -3381,6 +3410,17 @@ function Ribbon({
             { value: 'freeze-first-col', label: t('appFreezeFirstCol') },
             { value: 'unfreeze', label: t('appUnfreeze') },
           ])}
+          <div className="row-stack">
+            <button
+              className={`styles-row as-button${splitActive ? ' active' : ''}`}
+              aria-pressed={splitActive}
+              data-tip={t('appSplitTip')}
+              onClick={() => onCommand('toggle-split')}
+            >
+              <ToolSymbol symbol="⊞" />
+              {t('appSplit')}
+            </button>
+          </div>
         </RibbonGroup>
       </div>
     )
@@ -4572,6 +4612,82 @@ function NumberFormatSelect({
         if (category) onCommand(`format:${category.pattern}`)
       }}
     />
+  )
+}
+
+/// The Zoom group's percent box, as on Excel's View tab: type a percent and
+/// press Enter, or pick one of the presets. It shows the sheet's zoom while
+/// the user is not typing in it.
+const ZOOM_PRESETS = [400, 200, 150, 125, 100, 75, 50, 25] as const
+
+function ZoomBox({
+  percent,
+  label,
+  onCommit,
+}: {
+  readonly percent: number
+  readonly label: string
+  readonly onCommit: (percent: number) => void
+}): React.JSX.Element {
+  // what the user is typing; null shows the sheet's zoom. Kept in a ref as
+  // well: Enter and Escape blur the box, and the blur must see their outcome
+  // rather than the render's stale copy
+  const [draft, setDraftState] = useState<string | null>(null)
+  const draftRef = useRef<string | null>(null)
+  const setDraft = (value: string | null): void => {
+    draftRef.current = value
+    setDraftState(value)
+  }
+  const commit = (): void => {
+    const text = draftRef.current
+    setDraft(null)
+    if (text === null) return
+    const value = Number(text.replace(/[%\s]/g, '').replace(',', '.'))
+    if (Number.isFinite(value) && value > 0) onCommit(clampZoomPercent(Math.round(value)))
+  }
+  return (
+    <label className="zoom-box">
+      <span>{label}</span>
+      <input
+        type="text"
+        inputMode="numeric"
+        list="sheets-zoom-presets"
+        aria-label={label}
+        value={draft ?? `${percent}%`}
+        onFocus={(event) => {
+          setDraft(String(percent))
+          event.currentTarget.select()
+        }}
+        onChange={(event) => {
+          setDraft(event.target.value)
+          // picking a preset from the list commits at once, as Excel's box does;
+          // typing the same text key by key waits for Enter
+          const inputType = (event.nativeEvent as InputEvent).inputType
+          if (
+            /^\d+%$/.test(event.target.value) &&
+            (inputType === undefined || inputType === 'insertReplacementText')
+          ) {
+            commit()
+          }
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault()
+            commit()
+            event.currentTarget.blur()
+          } else if (event.key === 'Escape') {
+            setDraft(null)
+            event.currentTarget.blur()
+          }
+        }}
+        onBlur={commit}
+      />
+      <datalist id="sheets-zoom-presets">
+        {ZOOM_PRESETS.map((preset) => (
+          <option key={preset} value={`${preset}%`} />
+        ))}
+      </datalist>
+    </label>
   )
 }
 

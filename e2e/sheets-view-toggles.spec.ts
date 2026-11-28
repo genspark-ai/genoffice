@@ -2,15 +2,14 @@ import { test, expect } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl, screenshotPath } from './helpers'
 
 /**
- * The View tab's Show group holds five toggles — gridlines, formula bar,
- * headings, right-to-left and the cross-highlight one. Stacked in a single
- * column they need 83px, and the ribbon band is 75px tall with
- * `overflow-y: hidden`, so the last one was sliced off and the reader
- * could not find it (genoffice#2081).
+ * The View tab's Show group holds Excel's toggles — gridlines, formula bar,
+ * headings and Focus Cell — in two columns. Stacked in a single column five
+ * of them once needed 83px of a 75px band with `overflow-y: hidden`, and the
+ * last one was sliced off where the reader could not find it
+ * (genoffice#2081); every toggle has to paint inside the band.
  *
- * The compact ribbon already lays this group out side by side; the normal
- * density did not. jsdom cannot compute layout, so the measurement has to
- * come from the real band.
+ * jsdom cannot compute layout, so the measurement has to come from the real
+ * band.
  */
 test('sheets: the View tab shows every display toggle', async () => {
   test.setTimeout(240_000)
@@ -61,11 +60,14 @@ test('sheets: the View tab shows every display toggle', async () => {
     expect(measured, 'no ribbon band on the View tab').not.toBeNull()
     const m = measured!
 
-    expect(m.count, `the Show group holds ${m.count} toggles`).toBe(5)
-    expect(
-      m.labels[m.labels.length - 1],
-      'the cross-highlight toggle is the one that was cut off',
-    ).toContain('Highlight active row')
+    expect(m.count, `the Show group holds ${m.count} toggles`).toBe(4)
+    // the grid fills row by row: Gridlines | Headings, then Formula Bar | Focus Cell
+    expect(m.labels.map((label) => label.replace('✓', '').trim())).toEqual([
+      'Gridlines',
+      'Headings',
+      'Formula Bar',
+      'Focus Cell',
+    ])
     expect(m.hidden, `these toggles paint below the band: ${m.hidden.join(', ')}`).toEqual([])
     expect(
       m.clipped,
