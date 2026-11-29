@@ -3786,7 +3786,8 @@ export function App({
                 return
               }
               setMessage(t('appLargeFilterApplying'))
-              void action(runtime, state, current).then(finish)
+              void action(runtime, state, current)
+                .then(finish)
                 .catch((error: unknown) => setMessage(String(error)))
               return
             }
