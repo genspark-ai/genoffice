@@ -1,12 +1,13 @@
 // DOM measurement of the continuous-flow render: block boxes, floats, note
 // anchors, endnote / float-spill synthetic blocks and block metadata.
-import type {
-  BlockBox,
-  BlockMetaOf,
-  FloatBox,
-  MeasuredContent,
-  PageNoteItem,
-  PageSlice,
+import {
+  SECT_NOTE_CLASS,
+  type BlockBox,
+  type BlockMetaOf,
+  type FloatBox,
+  type MeasuredContent,
+  type PageNoteItem,
+  type PageSlice,
 } from './pagination-types'
 import type { EditorView } from '@tiptap/pm/view'
 import { rangeSlot } from './dom-range'
@@ -374,6 +375,8 @@ export function measureBlocks(
   const imgsByBlock = bucketByBlock(pm, 'img')
   const tablesByBlock = bucketByBlock(pm, 'table')
   for (const el of Array.from(pm.children) as HTMLElement[]) {
+    // the body of a collapsed heading takes no space and breaks no page (Word)
+    if (el.classList.contains('doc-collapsed-body')) continue
     const rect = el.getBoundingClientRect()
     if (el.classList.contains('page-gap') || el.classList.contains('page-float-host')) {
       gapAccum += rect.height
@@ -401,6 +404,25 @@ export function measureBlocks(
     }
     if (el.classList.contains('page-float-carry')) {
       carryApplied += rect.height / zoomFactor
+      continue
+    }
+    // an endnote row at a section's end (section-endnotes.ts): one whole line, so
+    // the page turns between entries as it does in the end-of-document area
+    if (el.classList.contains(SECT_NOTE_CLASS)) {
+      if (rect.height <= 0) continue
+      const top = (rect.top - origin - gapAccum) / zoomFactor
+      const height = rect.height / zoomFactor
+      blocks.push({
+        top,
+        height,
+        domHeight: height,
+        lineBoxes: [{ offsetInBlock: 0, height }],
+        widowControl: false,
+        isEndnotes: true,
+        widthPx: rect.width / zoomFactor,
+        el,
+      })
+      totalHeight = Math.max(totalHeight, top + height)
       continue
     }
     // floating-anchor boxes: absolute children of a zero-height wrapper; record
@@ -1163,7 +1185,11 @@ export function resolveNoteBands(
     if (!bands?.length) continue
     const offsets = noteRefOffsets(b.el, zoomFactor)
     if (offsets.length !== bands.length) continue
-    b.noteBands = bands.map((band, i) => ({ offset: offsets[i], height: band.heightPx }))
+    b.noteBands = bands.map((band, i) => ({
+      offset: offsets[i],
+      height: band.heightPx,
+      ...(band.lines ? { lines: band.lines } : {}),
+    }))
   }
 }
 

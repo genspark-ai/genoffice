@@ -9,6 +9,7 @@ export const fr = {
   aiStarterContinue: 'Continuer la rédaction là où le document s’arrête',
   aiStarterFillTemplate: 'Trouver et remplir les espaces réservés du document',
   aiGskLoginBtn: 'Se connecter à Genspark',
+  aiGskLoginOk: 'Connecté à Genspark',
   aiPanelTitle: 'Genspark',
   aiOpenAssistant: "Ouvrir l'assistant IA",
   aiSummarizeBtn: 'Résumé IA',
@@ -156,6 +157,8 @@ export const fr = {
     "{blocks} blocs sont arrivés avant l'arrêt de la rédaction. Conserver cette partie ou l'abandonner ?",
   aiPartialAdopt: 'Conserver',
   aiPartialDiscard: 'Abandonner',
+  aiSumProtectedBlocked:
+    'Non appliqué : le document est protégé en dehors de ses zones modifiables',
   aiSumInsertedBlocks: '{count} bloc(s) inséré(s)',
   aiSumCreateDocument: 'Créer un nouveau document',
   aiSumCreatedDocument: '{name} créé',

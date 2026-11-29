@@ -1,6 +1,6 @@
 import * as numfmt from 'numfmt'
 
-import { columnLabel, parseAddress, parseRange, rangeCellCount } from './cell-address'
+import { columnLabel, parseAddress, parseRange, type RangeBounds } from './cell-address'
 
 /// Chart visual built from a data range. Structurally a subset of the shared
 /// WorkbookVisualObject so both the demo snapshot and the lazy edit journal
@@ -214,7 +214,8 @@ export function valueAxisScale(
   // non-negative default rather than scaling to -Infinity. Folding dataMax in
   // keeps the invariant that the axis always contains the data it was given:
   // a bare valueAxisScale(-100) can only be scaled by a negative floor.
-  const floor = Math.min(Number.isFinite(dataMin) ? dataMin : 0, dataMax)
+  const finiteMax = Number.isFinite(dataMax) ? dataMax : 0
+  const floor = Math.min(Number.isFinite(dataMin) ? dataMin : 0, finiteMax)
   // Below-zero data gets the same 5% headroom under its floor that the
   // maximum gets above (Excel: -100 -> -120, -500 -> -600).
   const autoMin =
@@ -227,8 +228,8 @@ export function valueAxisScale(
   // Data that never rises above zero tops out AT zero, not above it: Excel
   // shows no headroom over a zero baseline, and a bar/column needs that
   // baseline inside the plot to have something to stand on.
-  const zeroTop = explicit?.max === undefined && dataMax <= 0
-  const target = explicit?.max ?? (zeroTop ? 0 : Math.max(dataMax, min))
+  const zeroTop = explicit?.max === undefined && finiteMax <= 0
+  const target = explicit?.max ?? (zeroTop ? 0 : Math.max(finiteMax, min))
   const span = target - min
   // Flat data (all zeros, or one repeated negative value): Excel scales
   // 0..1 in 0.2 steps.
@@ -680,6 +681,25 @@ export function chartDataFromValues(
   return series.length > 0 ? { byRow, hasHeaderRow, hasCategoryColumn, categories, series } : null
 }
 
+/// The 2000-cell gate shared by the visual builder, the demo workbook and the
+/// sheets plan. With `columns` only those columns are charted — first the labels,
+/// then the series — so the cells between them are never read. Counting the whole
+/// rectangle refused a wide table whose first and last columns are charted even
+/// when far fewer than 2000 cells are used; count the named columns over the
+/// range's rows instead, and keep the rectangle count for the detected layout.
+export function chartCellLimitError(
+  bounds: RangeBounds,
+  columns?: readonly string[] | undefined,
+): string | null {
+  const rows = bounds.endRow - bounds.startRow + 1
+  const cells = columns ? columns.length * rows : rows * (bounds.endColumn - bounds.startColumn + 1)
+  return cells > 2000
+    ? columns
+      ? 'add_chart columns cover more than 2000 cells.'
+      : 'add_chart dataRange covers more than 2000 cells.'
+    : null
+}
+
 /// Named-columns chart data (genoffice#2528): the caller knows the table's shape and
 /// names the columns of the dataRange to chart — first the labels, then one
 /// series each. Nothing is detected: the first row is the header, every named
@@ -851,9 +871,8 @@ const CHART_KIND_TO_TYPES: Record<BuildChartVisualInput['chartType'], string[]> 
 /// Insert Chart. The default anchor sits two columns right of the data.
 export function buildChartVisual(input: BuildChartVisualInput): SheetVisual {
   const bounds = parseRange(input.dataRange)
-  if (rangeCellCount(bounds) > 2000) {
-    throw new Error('add_chart dataRange covers more than 2000 cells.')
-  }
+  const limit = chartCellLimitError(bounds, input.columns)
+  if (limit) throw new Error(limit)
   const parsed = input.columns
     ? chartDataFromColumns(input.values, input.columns, bounds)
     : chartDataFromValues(input.values)

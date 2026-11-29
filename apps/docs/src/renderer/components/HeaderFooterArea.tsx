@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
   PAGE_MARK,
   SECTION_PAGES_MARK,
@@ -8,10 +8,18 @@ import {
   type Run,
 } from '@genoffice/docx-engine'
 import { useI18n } from '../i18n/locale'
+import { docHyphenationSig, onDocHyphenationChange } from '../editor/hyphenation'
+import {
+  STATIC_HYPH_CLASS,
+  enforceStaticLineRules,
+  hyphenPieces,
+} from '../editor/hyphenation-static'
+import { HyphenatedText } from './HyphenatedText'
 import { spellcheckEnabled } from '../spellcheck-pref'
 import {
   hfCellGeometry,
   hfAnchoredImgStyle,
+  hfRowBoxLeftPx,
   hfCellParaBox,
   hfImageHangsOnPara,
   hfCellSegStyle,
@@ -52,6 +60,7 @@ import { hfEditablePara, mountHfEditor, type HfEditorHandle } from '../editor/hf
 import { dkStyleProps } from '../editor/dark-page'
 import { INLINE_RULE_CLASS, inlineRuleStyle } from '../editor/inline-rule'
 import { textColorValue } from '../editor/text-color'
+import { declStyle, textFillDecls } from '../editor/text-effects'
 import { textOutlineCssValue } from '../editor/text-outline'
 import { fontKerningCss, runLetterSpacingCss } from '../line-metrics'
 import { cssRunFontFamily } from '../text-layout/font-rules'
@@ -88,6 +97,7 @@ function runStyle(run: Run): React.CSSProperties {
   if (kerning) style.fontKerning = kerning
   if (face.font || face.fontAscii) style.fontFamily = cssRunFontFamily(face.fontAscii, face.font)
   if (run.textOutline) style.WebkitTextStroke = textOutlineCssValue(run.textOutline)
+  if (run.textFill) Object.assign(style, declStyle(textFillDecls(run.textFill)))
   if (run.caps === 'all') style.textTransform = 'uppercase'
   else if (run.caps === 'small') style.fontVariantCaps = 'small-caps'
   else if (run.caps === 'none') {
@@ -140,10 +150,9 @@ export function HeaderFooterArea({
   sectionPages,
   style,
   boxGeom,
-  linked,
-  sectionLabel,
   editRequest,
   onEditingChange,
+  blank,
 }: {
   kind: 'header' | 'footer'
   value: HfValue
@@ -151,10 +160,6 @@ export function HeaderFooterArea({
   images?: HfImage[]
   readOnly?: boolean
   onCommit: (next: HfValue) => void
-  /** Word's "Same as Previous" tag: this section inherits the strip from the previous one */
-  linked?: boolean | null
-  /** "Header -Section 2-" style label shown while editing */
-  sectionLabel?: string | null
   /** bump to enter editing from outside (ribbon Edit Header / Go to Footer) */
   editRequest?: number | null
   /** editing mode changes, with the live editor handle while open */
@@ -165,6 +170,8 @@ export function HeaderFooterArea({
   pageTotal?: number
   /** Page count of this page's section shown for SECTION_PAGES_MARK (SECTIONPAGES field), defaults to pageTotal */
   sectionPages?: number
+  /** the paragraph a blank part starts editing with (Word: the Header / Footer style) */
+  blank?: HfParagraph
   /** geometry override: on differing-width sections the strip is pinned to its own section's box */
   style?: React.CSSProperties
   /** page geometry: floating textboxes render at their anchor position (absent: stacked) */
@@ -175,6 +182,22 @@ export function HeaderFooterArea({
   const editRef = useRef<HTMLDivElement>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const paras = hfParasOf(value, images)
+  const hyphenation = useSyncExternalStore(onDocHyphenationChange, docHyphenationSig)
+  // the consecutive limit and the zone, once the strip is laid out as it now reads
+  useEffect(() => {
+    if (hyphenation && rootRef.current) enforceStaticLineRules(rootRef.current)
+  }, [
+    hyphenation,
+    value,
+    images,
+    pageNo,
+    pageTotal,
+    sectionPages,
+    editing,
+    boxGeom?.pageW,
+    boxGeom?.marginLeft,
+    boxGeom?.marginRight,
+  ])
 
   useEffect(() => {
     if (editRequest != null && !readOnly) setEditing(true)
@@ -183,8 +206,16 @@ export function HeaderFooterArea({
   // The editor host is a standalone element React never populates: the nested
   // editor owns its children and the whole element unmounts on exit, so no
   // stale DOM survives section/variant switches
-  const latest = useRef({ value, onCommit, onEditingChange, pageNo, pageTotal, sectionPages })
-  latest.current = { value, onCommit, onEditingChange, pageNo, pageTotal, sectionPages }
+  const latest = useRef({
+    value,
+    onCommit,
+    onEditingChange,
+    pageNo,
+    pageTotal,
+    sectionPages,
+    blank,
+  })
+  latest.current = { value, onCommit, onEditingChange, pageNo, pageTotal, sectionPages, blank }
   useEffect(() => {
     if (!editing) return
     const el = editRef.current
@@ -196,6 +227,7 @@ export function HeaderFooterArea({
       pageTotal: String(pt ?? 1),
       sectionPages: String(sp ?? pt ?? 1),
       spellcheck: spellcheckEnabled(),
+      blank: latest.current.blank,
       onCommit: (next) => latest.current.onCommit(next),
       onExit: () => {
         latest.current.onEditingChange?.(false, null)
@@ -230,7 +262,7 @@ export function HeaderFooterArea({
   return (
     <div
       ref={rootRef}
-      className={`page-hf page-hf-${kind}${editing ? ' page-hf-editing' : ''}${hasBoxes ? ' page-hf-has-boxes' : ''}`}
+      className={`page-hf page-hf-${kind}${editing ? ' page-hf-editing' : ''}${hasBoxes ? ' page-hf-has-boxes' : ''}${hyphenation ? ` ${STATIC_HYPH_CLASS}` : ''}`}
       style={{
         ...(tabOver > 0 ? { ['--hf-tab-over' as string]: `${tabOver.toFixed(1)}px` } : {}),
         ...(indOver > 0 ? { ['--hf-ind-over' as string]: `${indOver.toFixed(1)}px` } : {}),
@@ -238,7 +270,7 @@ export function HeaderFooterArea({
         ...style,
       }}
       data-tip={
-        readOnly
+        readOnly || editing
           ? undefined
           : t(kind === 'header' ? 'appDblclickEditHeader' : 'appDblclickEditFooter') +
             (value.pageNumber
@@ -304,12 +336,6 @@ export function HeaderFooterArea({
       ) : (
         <HfContent kind={kind} paras={paras} images={images} display={display} boxGeom={boxGeom} />
       )}
-      {editing && (sectionLabel || linked) && (
-        <div className="page-hf-tags" contentEditable={false}>
-          {sectionLabel && <span className="page-hf-tag">{sectionLabel}</span>}
-          {linked && <span className="page-hf-tag">{t('appHfSameAsPrevious')}</span>}
-        </div>
-      )}
     </div>
   )
 }
@@ -344,8 +370,10 @@ export function HfContent({
     ...(spacing[i].top ? { marginTop: `${spacing[i].top}px` } : {}),
     ...(spacing[i].bottom ? { marginBottom: `${spacing[i].bottom}px` } : {}),
   })
-  const runSpans = (runs: Run[], imgClass: string) =>
-    runs.map((run, l) => (
+  const runSpans = (runs: Run[], imgClass: string) => {
+    const texts = runs.map((run) => display(run.text))
+    const pieces = hyphenPieces(texts)
+    return runs.map((run, l) => (
       <span key={l} className={runRevClass(run)} style={runStyle(run)}>
         {run.image?.rule && (
           <span
@@ -359,7 +387,7 @@ export function HfContent({
         {run.image && !run.image.rule && (
           <img
             className={imgClass}
-            src={run.image.dataUrl}
+            src={run.image.vectorUrl ?? run.image.dataUrl}
             alt=""
             draggable={false}
             style={{
@@ -368,9 +396,10 @@ export function HfContent({
             }}
           />
         )}
-        {display(run.text)}
+        {pieces && pieces[l].length > 1 ? <HyphenatedText pieces={pieces[l]} /> : texts[l]}
       </span>
     ))
+  }
   const mergeFlags = hfBorderMergeFlags(paras)
   const renderPara = (para: HfParagraph, i: number) =>
     para.cells ? (
@@ -564,7 +593,15 @@ export function HfContent({
         src={img.dataUrl}
         alt=""
         draggable={false}
-        style={hfAnchoredImgStyle(img, boxGeom)}
+        style={hfAnchoredImgStyle(
+          img,
+          boxGeom,
+          hfRowBoxLeftPx(
+            paras[img.anchorPara!].row,
+            hfRowGeomOf(kind, boxGeom),
+            img.posHRel === 'margin',
+          ),
+        )}
       />
     )
     hostedBy.set(img.anchorPara!, [...(hostedBy.get(img.anchorPara!) ?? []), node])

@@ -1,5 +1,6 @@
 // Section geometry: page box, margins, columns, doc-grid pitch and the
 // per-block column / width / vertical-alignment specs derived from sections.
+import { CHAR_GRIDS, charPitchPt, gridRightIndentPt, LINE_GRIDS } from './char-grid'
 import type { SectionInfo, SectionSettings, TextFlowDirection } from '@genoffice/docx-engine'
 
 import { mirrorShiftPx } from './page-margins'
@@ -107,10 +108,10 @@ export function singleVariantGeomOf(
   }
 }
 
-/** Typed line-grid pitch (pt) of one section (w:docGrid lines/linesAndChars), else null */
+/** Typed line-grid pitch (pt) of one section (w:docGrid lines/linesAndChars/snapToChars), else null */
 export function sectionGridPitchPt(s: SectionInfo): number | null {
   const g = s.settings.docGrid
-  if (!g || (g.type !== 'lines' && g.type !== 'linesAndChars') || !g.linePitch) return null
+  if (!g || !LINE_GRIDS.includes(g.type) || !g.linePitch) return null
   return g.linePitch / 20
 }
 
@@ -142,13 +143,94 @@ export function docGridPitchPt(sections: SectionInfo[]): number | null {
  * characters (Latin, digits, spaces, halfwidth kana, any font or size) get
  * half of it (N/8192) while full-width ones keep N/4096
  * (singleByteCharSpacePt). Types lines/default ignore charSpace; snapToChars
- * snaps to a Normal-style-based pitch instead (not modeled). Table cells and
+ * snaps to cells instead (sectionCharCellPt). Table cells and
  * snapToGrid=0 paragraphs are spaced too; headers and footers are not.
  */
 export function sectionCharSpacePt(s: SectionInfo): number {
   const g = s.settings.docGrid
   if (!g || g.type !== 'linesAndChars' || !g.charSpace) return 0
   return g.charSpace / 4096
+}
+
+/**
+ * Character-cell pitch (pt) of a snapToChars section, else 0. Word probe
+ * 2026-10-22 (MS Mincho 10.5pt, Arial 12pt, charSpace -820, cells of 11.8pt):
+ * a full-width character takes whole cells and sits centred in them; Latin
+ * text keeps its natural advances. `basePt` is the default paragraph style's
+ * size (gridBaseSizePt).
+ */
+export function sectionCharCellPt(s: SectionInfo, basePt: number): number {
+  const g = s.settings.docGrid
+  if (g?.type !== 'snapToChars') return 0
+  return Math.max(1, charPitchPt(basePt, g.charSpace))
+}
+
+/** the cell pitch every section snaps to, else null (per block through sectionCharCellSpecs) */
+export function docCharCellPt(sections: SectionInfo[], basePt: number): number | null {
+  if (sections.length === 0) return null
+  const v = sectionCharCellPt(sections[0], basePt)
+  for (const s of sections) if (sectionCharCellPt(s, basePt) !== v) return null
+  return v !== 0 ? v : null
+}
+
+/** per-block cell pitch for documents whose sections disagree on it */
+export function sectionCharCellSpecs(
+  blocks: BlockBox[],
+  sections: SectionInfo[],
+  basePt: number,
+): ColumnBlockPlacement[] {
+  const cells = sections.map((s) => sectionCharCellPt(s, basePt))
+  if (!cells.some((c) => c !== 0) || cells.every((c) => c === cells[0])) return []
+  const specs: ColumnBlockPlacement[] = []
+  for (const b of blocks) {
+    if (!b.el) continue
+    const c = cells[Math.max(0, Math.min(b.section ?? 0, cells.length - 1))] ?? 0
+    if (c !== 0) specs.push({ el: b.el, dx: 0, dy: 0, charCellPt: c })
+  }
+  return specs
+}
+
+/**
+ * Right indent (pt) the section's character grid adds to paragraphs with
+ * w:adjustRightInd on, else 0. Only `legacy` documents (compatibilityMode
+ * below 15) adjust; unequal columns were not probed and stay as they are.
+ */
+export function sectionRightIndentPt(s: SectionInfo, basePt: number, legacy: boolean): number {
+  const g = s.settings.docGrid
+  if (!legacy || !g || !CHAR_GRIDS.includes(g.type)) return 0
+  const col = sectionColGeom(s)
+  if (!col.equalWidth) return 0
+  return gridRightIndentPt((col.colWidthPx * 72) / 96, charPitchPt(basePt, g.charSpace))
+}
+
+/** the adjustment every section shares, else null (per block through sectionRightIndentSpecs) */
+export function docRightIndentPt(
+  sections: SectionInfo[],
+  basePt: number,
+  legacy: boolean,
+): number | null {
+  if (sections.length === 0) return null
+  const v = sectionRightIndentPt(sections[0], basePt, legacy)
+  for (const s of sections) if (sectionRightIndentPt(s, basePt, legacy) !== v) return null
+  return v !== 0 ? v : null
+}
+
+/** per-block adjustment for documents whose sections disagree on it */
+export function sectionRightIndentSpecs(
+  blocks: BlockBox[],
+  sections: SectionInfo[],
+  basePt: number,
+  legacy: boolean,
+): ColumnBlockPlacement[] {
+  const adjusts = sections.map((s) => sectionRightIndentPt(s, basePt, legacy))
+  if (!adjusts.some((a) => a !== 0) || adjusts.every((a) => a === adjusts[0])) return []
+  const specs: ColumnBlockPlacement[] = []
+  for (const b of blocks) {
+    if (!b.el) continue
+    const a = adjusts[Math.max(0, Math.min(b.section ?? 0, adjusts.length - 1))] ?? 0
+    if (a !== 0) specs.push({ el: b.el, dx: 0, dy: 0, rightIndentPt: a })
+  }
+  return specs
 }
 
 /** letter-spacing of single-byte characters for a full-width delta of `pt` */
@@ -217,7 +299,35 @@ export function sectionColGeom(s: SectionInfo): {
   let equalWidth = true
   let widths = Array.from({ length: cols }, () => even)
   let gaps = Array.from({ length: Math.max(cols - 1, 0) }, () => gapPx)
-  if (cols > 1 && /<w:cols[^>]*w:equalWidth="0"/.test(s.sectPrXml ?? '')) {
+  const fileCols = (attr: 'w' | 'space'): number[] => {
+    const colsXml = /<w:cols\b[^>]*>([\s\S]*?)<\/w:cols>/.exec(s.sectPrXml ?? '')?.[1] ?? ''
+    return Array.from(colsXml.matchAll(/<w:col\b([^>]*w:w="[\d.]+"[^>]*)>/g), (m) =>
+      Math.round(parseFloat(new RegExp(`w:${attr}="([\\d.]+)"`).exec(m[1])?.[1] ?? '0')),
+    )
+  }
+  const own = set.colWidths
+  const ownSpaces = set.colSpaces
+  const sameAsFile = (): boolean =>
+    fileCols('w').length === cols &&
+    fileCols('w').every((w, i) => w === own![i]) &&
+    (ownSpaces === undefined ||
+      fileCols('space')
+        .slice(0, -1)
+        .every((sp, i) => sp === ownSpaces[i]))
+  if (cols > 1 && set.colEqualWidth === true) {
+    // equal columns asked for in this session: the file's width list no longer applies
+  } else if (
+    cols > 1 &&
+    set.colEqualWidth === false &&
+    own?.length === cols &&
+    own.every((w) => twipsToPx(w) >= MIN_USABLE_COL_PX) &&
+    !sameAsFile()
+  ) {
+    // widths set in this session, not yet in the file's sectPr
+    equalWidth = false
+    widths = own.map(twipsToPx)
+    gaps = gaps.map((gap, i) => (ownSpaces?.[i] !== undefined ? twipsToPx(ownSpaces[i]) : gap))
+  } else if (cols > 1 && /<w:cols[^>]*w:equalWidth="0"/.test(s.sectPrXml ?? '')) {
     const colsXml = /<w:cols\b[^>]*>([\s\S]*?)<\/w:cols>/.exec(s.sectPrXml ?? '')?.[1] ?? ''
     const list = Array.from(colsXml.matchAll(/<w:col\b([^>]*)\/?>/g), (m) => ({
       w: twipsToPx(parseFloat(/w:w="([\d.]+)"/.exec(m[1])?.[1] ?? '0')),
@@ -767,6 +877,43 @@ export function mirrorMarginSpecs(
   return specs
 }
 
+function sideIndentsPx(el: HTMLElement): { left: number; right: number } {
+  const cs = getComputedStyle(el)
+  const px = (v: string) => parseFloat(v) || 0
+  return {
+    left: px(cs.marginLeft) + px(cs.paddingLeft),
+    right: px(cs.marginRight) + px(cs.paddingRight),
+  }
+}
+
+/**
+ * w:mirrorIndents: the left and right indents are inside and outside, so a
+ * paragraph on an even-numbered page trades them. Both keep their size, which
+ * leaves the line width alone: the block translates by right − left. Placed by
+ * the page holding its top, like mirrorMarginSpecs.
+ */
+export function mirrorIndentSpecs(
+  blocks: BlockBox[],
+  slices: PageSlice[],
+  nums: number[],
+  indentsOf: (el: HTMLElement) => { left: number; right: number } = sideIndentsPx,
+): ColumnBlockPlacement[] {
+  const specs: ColumnBlockPlacement[] = []
+  let bi = 0
+  slices.forEach((slice, i) => {
+    const even = (nums[i] ?? i + 1) % 2 === 0
+    while (bi < blocks.length && blocks[bi].top < slice.end - 0.5) {
+      const b = blocks[bi++]
+      if (!even || !b.el || b.floated || b.top < slice.start - 0.5) continue
+      if (!b.el.classList.contains('doc-mirror-ind')) continue
+      const { left, right } = indentsOf(b.el)
+      if (Math.abs(right - left) >= 0.01)
+        specs.push({ el: b.el, dx: right - left, dy: 0, mirrorDx: right - left })
+    }
+  })
+  return specs
+}
+
 /** sectPr w:textDirection modes the renderer lays out sideways (lrTbV and unknown values stay horizontal) */
 export function sectionVertical(set: SectionSettings | undefined): TextFlowDirection | undefined {
   const d = set?.textDirection
@@ -788,6 +935,21 @@ export function verticalBlockShift(
   return { dx: mode === 'btLr' ? off : fillWidthPx - off - extentPx, dy: 0 - off }
 }
 
+/** a table's own box on a horizontal line: its width and where its left edge sits from the content edge */
+export interface TableBoxPx {
+  widthPx: number
+  leftPx: number
+}
+
+function domTableBox(el: HTMLElement): TableBoxPx {
+  const leftPx = parseFloat(getComputedStyle(el).marginLeft) || 0
+  // a read-only table sits inside its block: the table's own box is the one to place
+  const inner = el.tagName === 'TABLE' ? null : el.querySelector<HTMLElement>('table')
+  if (!inner) return { widthPx: el.offsetWidth, leftPx }
+  const within = inner.offsetLeft - (inner.offsetParent === el ? 0 : el.offsetLeft)
+  return { widthPx: inner.offsetWidth, leftPx: leftPx + within }
+}
+
 /**
  * Per-block placement for pages of vertical-text sections. Blocks are measured
  * horizontally at the line length (contentWidth) and paginated against the
@@ -796,12 +958,17 @@ export function verticalBlockShift(
  * flow footprint is trimmed back to the measured one via margin-bottom so the
  * page gap math stays that of a horizontal page (the last block also absorbs
  * the flow beyond the physical body height).
+ *
+ * A table is not turned (Word draws it upright): it hangs from the line start
+ * with its far edge at the flow position and takes no room in the flow, and the
+ * blocks that start beside it begin their lines past it.
  */
 export function verticalTextSpecs(
   blocks: BlockBox[],
   slices: PageSlice[],
   sections: SectionInfo[],
   geoms: SectionGeom[],
+  tableBox: (el: HTMLElement) => TableBoxPx = domTableBox,
 ): ColumnBlockPlacement[] {
   const specs: ColumnBlockPlacement[] = []
   if (!sections.some((s) => sectionVertical(s.settings))) return specs
@@ -821,9 +988,31 @@ export function verticalTextSpecs(
       if (b.el && !b.floated && b.top >= slice.start - 0.5) page.push(b)
     }
     const used = slice.end - slice.start
+    // the tables still beside the flow position: where each ends and how far lines start past it
+    let beside: { endOff: number; insetPx: number }[] = []
     page.forEach((b, i) => {
       const off = b.top - slice.start
       const next = page[i + 1]
+      beside = beside.filter((t) => off < t.endOff - 0.5)
+      const insetPx = beside.reduce((m, t) => Math.max(m, t.insetPx), 0)
+      const firstOnPage = i === 0
+      if (isTableBlock(b.el!)) {
+        const box = tableBox(b.el!)
+        const shift = verticalBlockShift(mode, g.contentHeight, off, box.widthPx)
+        specs.push({
+          el: b.el!,
+          dx: shift.dx - box.leftPx,
+          dy: shift.dy + insetPx,
+          vertical: {
+            mode,
+            marginBottomPx: (next ? next.top - b.top : 0) - b.height,
+            firstOnPage,
+            table: { heightPx: b.height },
+          },
+        })
+        beside.push({ endOff: off + box.widthPx, insetPx: insetPx + b.height })
+        return
+      }
       const marginBottomPx = next
         ? next.top - b.top - lineLen
         : Math.min(used, lineLen) - off - lineLen
@@ -833,7 +1022,7 @@ export function verticalTextSpecs(
         // applied, the physical margins no longer hold the indents
         widthPx: Math.max(0, lineLen - (b.inlineExtraPx ?? blockInlineExtraPx(b.el!))),
         ...verticalBlockShift(mode, g.contentHeight, off, b.height),
-        vertical: { mode, marginBottomPx, firstOnPage: i === 0 },
+        vertical: { mode, marginBottomPx, firstOnPage, ...(insetPx > 0 ? { insetPx } : {}) },
       })
     })
   }

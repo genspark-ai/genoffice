@@ -1,6 +1,4 @@
 import {
-  constants,
-  copyFileSync,
   existsSync,
   linkSync,
   readFileSync,
@@ -39,6 +37,7 @@ import {
   printToPdfOptionsFor,
 } from '@genoffice/electron-utils/print-cups'
 import { DRIVER_OPTION_NAMES, queryPrinterOptions } from '@genoffice/electron-utils/printer-options'
+import { copyFileExclusiveSync } from '@genoffice/electron-utils/copy-file'
 
 /** 1-based file page positions for the lp `-P` page-list: integers within a
  * real document's reach, undefined = the whole document. Anything else is
@@ -988,7 +987,7 @@ export interface NoClobberFileOps {
 
 const defaultNoClobberFileOps: NoClobberFileOps = {
   link: linkSync,
-  copyExclusive: (source, target) => copyFileSync(source, target, constants.COPYFILE_EXCL),
+  copyExclusive: copyFileExclusiveSync,
   unlink: unlinkSync,
   identity: (path) => {
     const stats = statSync(path, { bigint: true })
@@ -2199,7 +2198,15 @@ function registerPdfIpc(): void {
   )
 
   ipcMain.on(PDF_CHANNELS.releaseCertificate, (e, certId: unknown) => {
-    releaseCertEntry(certEntryOf(e.sender.id, certId))
+    if (typeof certId !== 'string') return
+    const entries = certEntriesByWc.get(e.sender.id)
+    const entry = entries?.get(certId)
+    if (!entry) return
+    releaseCertEntry(entry)
+    // The renderer releases when its dialog closes (genoffice#2927): the id stops
+    // resolving, so inspect and sign cannot start from it again
+    entries!.delete(certId)
+    if (entries!.size === 0) certEntriesByWc.delete(e.sender.id)
   })
 
   ipcMain.handle(

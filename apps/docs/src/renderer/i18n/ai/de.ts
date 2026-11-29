@@ -9,6 +9,7 @@ export const de = {
   aiStarterContinue: 'Dort weiterschreiben, wo das Dokument aufhört',
   aiStarterFillTemplate: 'Platzhalter im Dokument finden und ausfüllen',
   aiGskLoginBtn: 'Bei Genspark anmelden',
+  aiGskLoginOk: 'Bei Genspark angemeldet',
   aiPanelTitle: 'Genspark',
   aiOpenAssistant: 'KI-Assistenten öffnen',
   aiSummarizeBtn: 'KI-Zusammenfassung',
@@ -158,6 +159,8 @@ export const de = {
     '{blocks} Blöcke sind angekommen, bevor das Schreiben abbrach. Diesen Teil behalten oder verwerfen?',
   aiPartialAdopt: 'Behalten',
   aiPartialDiscard: 'Verwerfen',
+  aiSumProtectedBlocked:
+    'Nicht angewendet: Das Dokument ist außerhalb der bearbeitbaren Bereiche geschützt',
   aiSumInsertedBlocks: '{count} Block/Blöcke eingefügt',
   aiSumCreateDocument: 'Neues Dokument erstellen',
   aiSumCreatedDocument: '{name} erstellt',

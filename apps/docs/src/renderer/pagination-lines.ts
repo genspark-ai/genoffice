@@ -18,6 +18,7 @@ import type {
   BlockMetaOf,
   ColWrapRequest,
   ColWrapTable,
+  NoteBand,
   PageSlice,
   RowCellBox,
   RowSplitPatch,
@@ -616,7 +617,7 @@ export function fillLineBoxes(
         if (rows.every((r) => r.keepNext)) block.keepNext = true
         const bands =
           block.docxIndex !== undefined ? metaOf?.(block.docxIndex)?.footnoteBands : undefined
-        if (bands) applyRowNotes(block.el, rows, bands)
+        if (bands) applyRowNotes(block.el, rows, bands, block.noteBands)
         block.tableRows = rows
         changed = true
       }
@@ -785,15 +786,20 @@ export function applyRowNotes(
   el: HTMLElement,
   rows: TableRowBox[],
   bands: Array<{ heightPx: number }>,
+  resolved?: NoteBand[],
 ): void {
   const refs = Array.from(
     el.querySelectorAll('sup.doc-note-ref[data-note-kind="footnote"]'),
   ).filter((ref) => !ref.closest('.page-gap, .page-float-host, .page-repeat-header'))
   if (refs.length !== bands.length) return
   const trs = outerTableRows(el)
+  // the block's resolved bands carry what a footnote area in columns charges
+  const own = resolved?.length === bands.length ? resolved : undefined
   refs.forEach((ref, i) => {
     const ri = trs.findIndex((tr) => tr.contains(ref))
-    if (ri >= 0 && rows[ri]) rows[ri].notesPx = (rows[ri].notesPx ?? 0) + bands[i].heightPx
+    if (ri < 0 || !rows[ri]) return
+    rows[ri].notesPx = (rows[ri].notesPx ?? 0) + (own ? own[i].height : bands[i].heightPx)
+    if (own) own[i].row = ri
   })
 }
 
@@ -894,6 +900,16 @@ export function forcedCutYs(
   return out
 }
 
+/**
+ * ProseMirror puts an empty `img.ProseMirror-separator` (with the trailing
+ * break) after an inline widget that ends a textblock, so an empty paragraph
+ * holding any widget (a bookmark, an editable-region mark) carries one. It is
+ * editor scaffolding, not a picture: an empty paragraph with only that stays a
+ * line of its own, as pagination-measure already reads it.
+ */
+const NOT_SEPARATOR = ':not(.ProseMirror-separator)'
+const CELL_PICTURE_SEL = `img${NOT_SEPARATOR}, svg, canvas`
+
 function rowCutYs(
   tr: Element,
   rowTop: number,
@@ -989,7 +1005,7 @@ function rowCutYs(
         }
       }
     }
-    for (const obj of cell.querySelectorAll('img, svg, canvas')) {
+    for (const obj of cell.querySelectorAll(CELL_PICTURE_SEL)) {
       // in-cell gap decorations may carry header/footer images: not row content
       if (obj.closest('.page-gap, .page-float-host')) continue
       const r = obj.getBoundingClientRect()
@@ -1004,7 +1020,7 @@ function rowCutYs(
     const contentB = bands.reduce((m, [, b]) => Math.max(m, b), -Infinity)
     for (const para of cell.querySelectorAll(PARA_SELECTOR)) {
       if (byPara.has(para) || para.closest('.page-gap, .page-float-host')) continue
-      if (para.textContent?.trim() || para.querySelector('img, svg, canvas')) continue
+      if (para.textContent?.trim() || para.querySelector(CELL_PICTURE_SEL)) continue
       const r = para.getBoundingClientRect()
       if (r.height <= 0 || r.width <= 0) continue
       const band = toBand(r)
@@ -1454,7 +1470,7 @@ function cellContentBottom(cell: Element): number {
     )
       continue
     if ((child.textContent ?? '').trim() === '' && !child.querySelector('table, svg')) {
-      const imgs = Array.from(child.querySelectorAll('img'))
+      const imgs = Array.from(child.querySelectorAll(`img${NOT_SEPARATOR}`))
       const isStrut = (im: Element) => {
         const r = im.getBoundingClientRect()
         return r.width <= 2.5 || r.height <= 2.5

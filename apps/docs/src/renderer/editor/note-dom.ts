@@ -12,7 +12,20 @@ import {
   type NoteStyleOpts,
 } from '../line-metrics'
 import { cssFontFamily } from '../text-layout/font-rules'
+import {
+  noteColumnWidth,
+  noteColumnsClass,
+  noteColumnsStyle,
+  type NoteColumns,
+} from '../note-columns'
 import { fromNoteRuns, toStyleRecord } from './para-layout-spec'
+import {
+  STATIC_HYPH_CLASS,
+  appendPieces,
+  hyphenPieces,
+  scheduleStaticLineRules,
+  staticHyphenationOn,
+} from './hyphenation-static'
 
 /** classes and inline style of one note row: the first paragraph's line box
  *  (para-layout-spec) under the reservation model's line height, size and face */
@@ -56,15 +69,21 @@ export function appendNoteRuns(
 ): void {
   if (!it.noRefMark) {
     const sup = document.createElement('sup')
-    sup.textContent = noteMarkText(kind, it.no)
+    sup.textContent = noteMarkText(kind, it.no, it.fmt)
     row.append(sup)
+  }
+  if (staticHyphenationOn()) {
+    row.classList.add(STATIC_HYPH_CLASS)
+    scheduleStaticLineRules()
   }
   if (it.richParas) {
     it.richParas.forEach((para, pi) => {
       if (pi > 0) row.append(document.createElement('br'))
-      for (const run of para) {
+      const pieces = hyphenPieces(para.map((run) => run.text))
+      for (const [k, run] of para.entries()) {
         const span = document.createElement('span')
-        span.textContent = run.text
+        if (pieces && pieces[k].length > 1) appendPieces(span, pieces[k])
+        else span.textContent = run.text
         const revClass = noteRunClass(run)
         if (revClass) span.className = revClass
         if (run.bold) span.style.fontWeight = '600'
@@ -86,7 +105,9 @@ export function appendNoteRuns(
     })
   } else {
     const span = document.createElement('span')
-    span.textContent = it.text
+    const pieces = hyphenPieces([it.text])
+    if (pieces) appendPieces(span, pieces[0])
+    else span.textContent = it.text
     row.append(span)
   }
 }
@@ -98,7 +119,7 @@ export function appendNoteRuns(
  */
 let noteMeasureHost: HTMLDivElement | null = null
 export function measureNoteHeightDom(
-  entry: Pick<PageNoteItem, 'no' | 'text' | 'richParas' | 'noRefMark'>,
+  entry: Pick<PageNoteItem, 'no' | 'fmt' | 'text' | 'richParas' | 'noRefMark'>,
   kind: NoteKind,
   widthPx: number,
   lineHeightPx: number,
@@ -144,6 +165,7 @@ export function makeGapNotesEl(
   heightPx: number,
   lineHeightPx: number,
   onEdit: (id: string) => void,
+  cols: NoteColumns | null = null,
 ): HTMLElement {
   const wrap = document.createElement('div')
   wrap.className = 'page-gap-notes'
@@ -158,13 +180,23 @@ export function makeGapNotesEl(
   // same line height as the reservation model; min-height keeps rows at the
   // reserved size while letting long entries overflow instead of clipping
   wrap.style.lineHeight = `${lineHeightPx}px`
+  // in columns the rows sit in a box of the area's height, under the separator
+  const host = cols ? document.createElement('div') : wrap
+  if (cols) {
+    host.className = noteColumnsClass(cols)
+    // the separator is no wider than the first column
+    wrap.style.setProperty('--note-col-w', `${noteColumnWidth(widthPx, cols)}px`)
+    Object.assign(host.style, noteColumnsStyle(items, cols))
+    wrap.appendChild(host)
+  }
   for (const it of items) {
     const row = document.createElement('div')
     const box = noteRowBox(it)
     row.className = ['page-gap-note', ...box.classes].join(' ')
     row.title = t('appDblclickEditFootnote')
     row.dataset.noteId = it.id
-    row.style.minHeight = `${it.height}px`
+    row.dataset.noteRow = 'footnote'
+    if (!cols) row.style.minHeight = `${it.height}px`
     // per-note resolved style: the entry's line boxes must match its reservation
     for (const [k, v] of Object.entries(box.style)) {
       if (k.startsWith('--')) row.style.setProperty(k, v)
@@ -172,7 +204,7 @@ export function makeGapNotesEl(
     }
     appendNoteRuns(row, it, 'footnote')
     row.addEventListener('dblclick', () => onEdit(it.id))
-    wrap.appendChild(row)
+    host.appendChild(row)
   }
   return wrap
 }

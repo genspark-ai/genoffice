@@ -1,3 +1,6 @@
+import type { ActionCommandId, CommandMenuState } from './commands'
+import type { KeyOverrides } from './keybindings'
+
 export interface OpenFileResult {
   path: string
   name: string
@@ -9,6 +12,10 @@ export interface OpenFileResult {
   encrypted?: boolean
   /** content came from a newer crash-recovery copy and still needs an explicit save */
   recovered?: boolean
+  /** a template picked by New from Template: opens as an untitled document (`path` is '') */
+  template?: boolean
+  /** a document made in the app that no file holds yet: closing it asks to save */
+  unsaved?: boolean
 }
 
 /** Password-protected (ECMA-376 encrypted) docx: the renderer prompts for the
@@ -17,9 +24,71 @@ export interface OpenFileNeedsPassword {
   needsPassword: true
   path: string
   name: string
+  /** a template to start a document from: the retry is openTemplateDecrypt */
+  template?: boolean
 }
 
 export type OpenDocxResult = OpenFileResult | OpenFileNeedsPassword | null
+
+/** a file of the templates folder, as the template gallery shows it */
+export interface TemplateEntry {
+  /** file name inside the templates folder */
+  name: string
+  /** the preview picture the template carries, as a data URL */
+  thumbnail?: string
+}
+
+/** an Office theme file of the themes folder, as the Themes gallery shows it */
+export interface SavedThemeEntry {
+  /** file name inside the themes folder */
+  name: string
+  /** its theme part */
+  xml: string
+}
+
+export interface SaveThemeResult {
+  ok: boolean
+  path?: string
+  error?: string
+}
+
+/** a picked theme file, document or template: `xml` is its theme part, null when it has none; null when canceled */
+export type PickThemeResult = { name: string; xml: string | null } | null
+
+/** where the first page is on screen (CSS px of the window), for a template's preview picture */
+export interface TemplatePreviewRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** a .docx picked to be read, not opened: the tab's own document stays what it was */
+/** the Styles Organizer's other file: its bytes, and the path changes are written back to */
+export type OrganizerFileResult =
+  { name: string; path: string; dataUrl: string } | { needsPassword: true } | null
+export type PickDocxResult =
+  { name: string; path: string; dataUrl: string } | { needsPassword: true } | null
+/** a local file picked as a hyperlink target: its file: URL and its name */
+export type PickLinkFileResult = { url: string; name: string; path: string } | null
+
+/**
+ * Paste link: what a copy made in a saved document that is still open can be linked to.
+ * `path` is that document's file; `bookmark` names the copied range once it has been asked for.
+ */
+export type LinkSourceClaim = { path: string; bookmark?: string } | null
+
+/** the source of a link read again: a document's bytes or a picture's, or why it could not be read */
+export type LinkSourceResult =
+  | { ok: true; kind: 'document'; name: string; dataUrl: string }
+  | {
+      ok: true
+      kind: 'picture'
+      name: string
+      base64: string
+      mime: 'image/png' | 'image/jpeg' | 'image/gif'
+    }
+  | { ok: false; reason: 'missing' | 'tooLarge' | 'unsupported' | 'password' | 'failed' }
 
 /** result of an openDocxDecrypt attempt; wrong-password keeps the prompt open */
 export type DecryptOpenResult =
@@ -31,9 +100,24 @@ export interface PickImageResult {
   base64: string
   mime: 'image/png' | 'image/jpeg' | 'image/gif'
   name: string
+  /** where the file is, and that place as a file: URL (what a linked picture names) */
+  path: string
+  url: string
 }
 
 // ---- mail merge (genoffice#2097) ----
+
+/** the answer to File > Rename… / Move…: the file's new path, or why it stayed where it was */
+export type DocMoveResult =
+  { ok: true; path: string } | { ok: false; error: 'missing' | 'badName' | 'exists' | 'failed' }
+
+/** the open document's file as the file system has it */
+export interface DocFileInfo {
+  path: string
+  sizeBytes: number
+  createdMs: number
+  modifiedMs: number
+}
 
 /** a recipient list read from a local .xlsx or .csv */
 export interface MergeDataSource {
@@ -201,77 +285,7 @@ export interface DocsTabInfo {
 }
 
 /** commands dispatched from the native application menu to the renderer */
-export type MenuCommand =
-  | 'new'
-  | 'open'
-  | 'open-path'
-  | 'save'
-  | 'save-as'
-  | 'name-with-ai'
-  | 'undo'
-  | 'redo'
-  | 'zoom-in'
-  | 'zoom-out'
-  | 'zoom-100'
-  | 'zoom-set'
-  | 'zoom-page-width'
-  | 'zoom-whole-page'
-  | 'zoom-multi-page'
-  | 'toggle-ai'
-  | 'toggle-dark'
-  | 'insert-table'
-  | 'insert-image'
-  | 'insert-page-break'
-  | 'insert-link'
-  | 'insert-equation'
-  | 'insert-comment'
-  | 'font-dialog'
-  | 'paragraph-dialog'
-  | 'bold'
-  | 'italic'
-  | 'underline'
-  | 'align-left'
-  | 'align-center'
-  | 'align-right'
-  | 'align-justify'
-  | 'page-setup'
-  | 'find'
-  | 'replace'
-  | 'goto'
-  | 'print'
-  | 'export-pdf'
-  | 'export-html'
-  | 'export-markdown'
-  | 'export-images'
-  | 'word-count'
-  | 'autocorrect-options'
-  | 'preferences'
-  | 'table-insert-cells'
-  | 'table-insert-rows-above'
-  | 'table-insert-rows-below'
-  | 'table-insert-cols-left'
-  | 'table-insert-cols-right'
-  | 'table-delete-table'
-  | 'table-delete-columns'
-  | 'table-delete-rows'
-  | 'table-delete-cells'
-  | 'table-select-table'
-  | 'table-select-column'
-  | 'table-select-row'
-  | 'table-select-cell'
-  | 'table-merge-cells'
-  | 'table-split-cells'
-  | 'table-split-table'
-  | 'table-autofit-contents'
-  | 'table-autofit-window'
-  | 'table-autofit-fixed'
-  | 'table-distribute-rows'
-  | 'table-distribute-columns'
-  | 'table-repeat-header'
-  | 'table-gridlines'
-  | 'table-properties'
-  | 'ai-proofread'
-  | 'shortcuts'
+export type MenuCommand = ActionCommandId
 
 export type UiTheme = 'light' | 'dark' | 'system'
 
@@ -428,6 +442,13 @@ export interface DesktopApi {
   getDocumentTheme(): Promise<DocTheme>
   /** document page theme switched from the shell home page */
   onDocumentThemeChanged(handler: (theme: DocTheme) => void): () => void
+  /** app-wide measurement unit (Settings ▸ General); the raw shell answer, validated by units.ts */
+  getMeasurementUnit?(): Promise<unknown>
+  /** pick the app-wide unit (null = follow the UI language) */
+  setMeasurementUnit?(
+    unit: import('@genoffice/ui/measurement').MeasurementUnit | null,
+  ): Promise<unknown>
+  onMeasurementUnitChanged?(handler: (state: unknown) => void): () => void
   /** shell-wide AutoSave default (see useAutoSavePref) */
   getAutoSaveDefault(): Promise<AutoSaveDefault>
   onAutoSaveDefaultChanged(handler: (value: AutoSaveDefault) => void): () => void
@@ -441,6 +462,8 @@ export interface DesktopApi {
   /** press on the shell chrome (tab strip is a sibling WebContentsView whose
    *  clicks produce no DOM event here) — dismiss open popovers */
   onChromePressed(handler: () => void): () => void
+  /** Zotero is installed or running on this machine: the Zotero ribbon tab shows */
+  zoteroAvailable(): Promise<boolean>
   /** invoke Zotero's word-processor integration and service its document callbacks */
   zoteroCommand(command: ZoteroCommand): Promise<ZoteroCommandResult>
   onZoteroRequest(handler: (request: ZoteroRendererRequest) => void): () => void
@@ -496,15 +519,6 @@ export interface DesktopApi {
   writeRecoveryCopy(path: string, data: ArrayBuffer): Promise<{ ok: boolean }>
   /** tab closed but webContents kept alive (shell freeze workaround) — stop background timers */
   onTeardown(handler: () => void): () => void
-  /** one trusted space keystroke into this webContents — the only thing that
-   *  makes Blink respell existing text after the spellcheck attribute turns
-   *  back on (r168); the caller pauses the PM DOM observer and removes the
-   *  space again by script */
-  respellKick(): Promise<void>
-  /** append one line to userData/spell-diag.log (size-capped) — field
-   *  spellcheck failures are intermittent and platform-bound, so the
-   *  toggle/kick lifecycle keeps a trace support can ask users for */
-  spellDiag(line: string): void
   /** opt this renderer into claiming right-clicks: claimed clicks get no native menu */
   armContextMenu(): void
   /** synchronous, from the DOM contextmenu handler: the React menu answers this
@@ -515,10 +529,37 @@ export interface DesktopApi {
   spellAddWord(word: string): Promise<boolean>
   /** Word's Ignore All: skipped while this document is open, forgotten when it closes */
   spellIgnoreWord(word: string): Promise<boolean>
+  /** Reset Ignored Words: the words this window set aside with Ignore All are checked again */
+  spellResetIgnored(): Promise<void>
   /** Blink-side replacement of the misspelled word under the last right-click */
   spellReplace(word: string): Promise<void>
+  /** the built-in checker's verdict on one word, in the languages being checked */
+  spellIsMisspelled(word: string): boolean
+  spellSuggestions(word: string): string[]
   spellLanguages(): Promise<SpellLanguages>
   spellSetLanguages(langs: string[]): Promise<SpellLanguages>
+  /** writes template bytes to a .dotx the user picks; the open document is not affected */
+  saveTemplate(
+    defaultName: string,
+    data: ArrayBuffer,
+    preview?: TemplatePreviewRect,
+    /** the gallery picture as a JPEG, when the first page is not whole on screen */
+    thumbnail?: ArrayBuffer,
+  ): Promise<{ ok: boolean; path?: string; error?: string }>
+  /** a template to start a new document from: the named one of the templates folder, or one the user picks */
+  openTemplate(fromGallery?: string): Promise<OpenDocxResult>
+  /** the protected template openTemplate just reported, opened with its password */
+  openTemplateDecrypt(password: string): Promise<DecryptOpenResult>
+  /** the templates folder's templates */
+  listTemplates(): Promise<TemplateEntry[]>
+  /** the themes folder's theme files */
+  listThemes(): Promise<SavedThemeEntry[]>
+  /** asks where to keep `themeXml` as an Office theme file (the themes folder by default) and writes it */
+  saveTheme(defaultName: string, themeXml: string): Promise<SaveThemeResult>
+  /** removes a theme file of the themes folder */
+  deleteTheme(name: string): Promise<boolean>
+  /** asks for a theme file, a document or a template and reads its theme part */
+  pickTheme(): Promise<PickThemeResult>
   /** sourcePath: the document's current path — Save As uses its desired next-save
    *  password and commits that state to the chosen path only after success */
   saveDocxAs(
@@ -556,6 +597,33 @@ export interface DesktopApi {
   signalMcpReady(): void
   getRecentFiles(): Promise<string[]>
   pickImage(): Promise<PickImageResult | null>
+  pickDocx(): Promise<PickDocxResult>
+  pickLinkFile(): Promise<PickLinkFileResult>
+  /** Edit > Links: read the file a link names (a path or file: URL as the document states it) */
+  readLinkSource(source: string, kind: 'document' | 'picture'): Promise<LinkSourceResult>
+  /** Edit > Links > Open Source: false when there is no such local file */
+  openLinkSource(source: string): Promise<boolean>
+  /** a copy was made here: its range can be linked to under this token until the next copy (null withdraws it) */
+  offerLinkSource(token: string | null): void
+  /**
+   * Paste link: whether the copy with this token can still be linked to; with `commit` the
+   * document it was made in bookmarks the range and the bookmark's name comes back
+   */
+  claimLinkSource(token: string, commit: boolean): Promise<LinkSourceClaim>
+  /** another document asks for the range copied under `token` to be bookmarked */
+  onLinkSourceMark(handler: (token: string) => void): () => void
+  /** the answer: the bookmark's name, or null when the range is gone */
+  linkSourceMarked(token: string, bookmark: string | null): void
+  organizerOpen(): Promise<OrganizerFileResult>
+  organizerSave(path: string, data: ArrayBuffer): Promise<{ ok: boolean; error?: string }>
+  /** show a document made here (a comparison result) in a new tab, untitled and unsaved */
+  openResultTab(data: Uint8Array): Promise<void>
+  /** File > Rename…: the open document's file takes this name in its own folder */
+  renameDoc(name: string): Promise<DocMoveResult>
+  /** File > Move…: asks for a folder and moves the open document's file there; null when canceled */
+  moveDoc(): Promise<DocMoveResult | null>
+  /** File > Properties, General: the open document's file as it is on disk; null for one never saved */
+  fileInfo(): Promise<DocFileInfo | null>
   /** Mailings tab: pick a local .xlsx or .csv and read it as a recipient list */
   pickMergeDataSource(): Promise<MergeDataSourceResponse>
   /** Mailings tab: write the merged documents (one file, or one per record) */
@@ -645,6 +713,8 @@ export interface DesktopApi {
   aiGskStatus(withEmail?: boolean): Promise<GenSparkAccountStatus>
   /** Open the browser to log in to Genspark (fire-and-forget; aiGskStatus flips to logged-in when done) */
   aiGskLogin(): Promise<void>
+  /** A browser-approved Genspark login landed (whichever surface started it) */
+  onGskLoginLanded(handler: () => void): () => void
   webSearch(
     query: string,
     maxResults?: number,
@@ -725,19 +795,37 @@ export interface DesktopApi {
   openSourcePath(path: string): Promise<void>
   /** all open docs tabs, for View → Switch Tab */
   listDocsTabs(): Promise<DocsTabInfo[]>
+  arrangeAllWindows(): Promise<void>
+  /** detached Docs windows return to the tab strip */
+  gatherWindows(): Promise<void>
+  /** how many Docs windows stand outside the tab strip, now and whenever it changes */
+  detachedWindowCount?(): Promise<number>
+  onDetachedWindowsChanged?(handler: (count: number) => void): () => void
   focusDocsTab(id: string): Promise<void>
   /** subscribe to AI stream chunks; returns unsubscribe */
   onAiStream(handler: (chunk: AiStreamChunk) => void): () => void
   /** subscribe to native menu commands; returns unsubscribe */
   onMenuCommand(handler: (command: MenuCommand, payload?: string) => void): () => void
+  /** the menu is about to run a paste-and-match-style paste: the next paste
+   *  event must insert the clipboard text literally (no Markdown parsing);
+   *  returns unsubscribe */
+  onPastePlain(handler: () => void): () => void
   /** Close guard: main process queries pre-close state (dirty flag + autosave switch; if autosave is on, save silently without a dialog) */
   onCloseCheck(handler: () => void): () => void
   reportCloseCheck(state: { dirty: boolean; autoSave: boolean; filePath?: string | null }): void
   /** Close guard chose "Save": main process asks the renderer to run the full save flow */
   onCloseSaveRequest(handler: () => void): () => void
   reportCloseSaveResult(ok: boolean): void
-  /** keep the native View menu's checkbox items in sync with renderer state */
-  reportViewMenuState(state: { aiSidebar: boolean; darkCanvas: boolean }): void
+  /** keep the native menu's check marks and enabled state in sync with renderer state */
+  reportCommandState(state: CommandMenuState): void
+  /** the menu bar's commands with their labels, for the Customize Keyboard dialog */
+  keyCatalog(): Promise<{ id: string; label: string; menu: string; path: string }[]>
+  /** the user's keyboard assignments, kept per machine */
+  getKeyOverrides(): Promise<KeyOverrides>
+  setKeyOverrides(overrides: KeyOverrides): Promise<KeyOverrides>
+  onKeyOverridesChanged(handler: (overrides: KeyOverrides) => void): () => void
+  /** the keys in force while the open document carries its own, for the menu bar; null when it has none */
+  setDocumentKeyOverrides?(overrides: KeyOverrides | null): void
   /** the skills the user installed (userData/skills), for the AI panel's skills skill */
   skillsList(): Promise<UserSkillEntry[]>
   /** the body of one installed skill, by name — the main process resolves the path */

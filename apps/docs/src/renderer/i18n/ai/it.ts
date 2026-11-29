@@ -10,6 +10,7 @@ export const it = {
   aiStarterContinue: 'Continua a scrivere da dove il documento si interrompe',
   aiStarterFillTemplate: 'Trova e compila i segnaposto nel documento',
   aiGskLoginBtn: 'Accedi a Genspark',
+  aiGskLoginOk: 'Accesso a Genspark effettuato',
   aiPanelTitle: 'Genspark',
   aiOpenAssistant: "Apri l'assistente IA",
   aiSummarizeBtn: 'Riassunto IA',
@@ -158,6 +159,8 @@ export const it = {
     'Sono arrivati {blocks} blocchi prima che la scrittura si interrompesse. Conservare questa parte o scartarla?',
   aiPartialAdopt: 'Conserva',
   aiPartialDiscard: 'Scarta',
+  aiSumProtectedBlocked:
+    'Non applicato: il documento è protetto al di fuori delle aree modificabili',
   aiSumInsertedBlocks: '{count} blocco/i inserito/i',
   aiSumCreateDocument: 'Crea nuovo documento',
   aiSumCreatedDocument: '{name} creato',

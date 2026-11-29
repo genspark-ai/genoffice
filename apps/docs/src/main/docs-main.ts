@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { handOffBytes } from './byte-handoff'
 import {
-  appendFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -24,6 +23,8 @@ import {
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join } from 'node:path'
+import { moveFile, renamedDocPath } from './doc-move'
+import { linkSourcePath } from './link-source'
 import { pathToFileURL } from 'node:url'
 import {
   BrowserWindow,
@@ -35,11 +36,14 @@ import {
   ipcMain,
   nativeImage,
   net,
+  screen,
   session,
   shell,
   webContents,
 } from 'electron'
 import {
+  isUnderExcludedFolder,
+  readExcludedFolders,
   abortOnDestroyed,
   appMenuLabels,
   appMenuTemplate,
@@ -60,8 +64,8 @@ import {
   aboutMenuItem,
   checkUpdatesMenuItem,
   toggleDevToolsItem,
+  hasSettingsInvoker,
   settingsMenuItem,
-  windowMenuTemplate,
   type HeadlessExportFormat,
   type HeadlessExportTarget,
   installRendererProtocol,
@@ -71,10 +75,14 @@ import {
   readBodyCapped,
   writeJsonAtomic,
   restrictFileToOwner,
+  isBesideDocument,
+  sharedPathGrants,
   recoveryCopyDiskNewer,
   readLegacyImportSkip,
   writeLegacyImportSkip,
+  tileWindows,
 } from '@genoffice/electron-utils'
+import { isOpenableLinkSource } from '@genoffice/electron-utils/program-files'
 import {
   configureMetricsCache,
   familyAliases,
@@ -84,6 +92,7 @@ import { createI18n, getUiLang, normalizeLang, setUiLang } from '@genoffice/i18n
 import { ProjectStore } from '@genoffice/project-store'
 import type {
   IpcMainInvokeEvent,
+  MenuItem,
   MenuItemConstructorOptions,
   OpenDialogOptions,
   SaveDialogOptions,
@@ -142,6 +151,8 @@ import {
 } from '@genoffice/ai-search'
 import type {
   AiDocContent,
+  DocFileInfo,
+  DocMoveResult,
   AttachmentAddResult,
   AttachmentImageResult,
   AttachmentMeta,
@@ -154,9 +165,34 @@ import type {
   MenuCommand,
   MergeOutputRequest,
   OpenDocxResult,
+  OrganizerFileResult,
+  LinkSourceClaim,
+  LinkSourceResult,
+  PickDocxResult,
+  PickLinkFileResult,
   SpellLanguages,
+  PickThemeResult,
+  SavedThemeEntry,
+  SaveThemeResult,
+  TemplateEntry,
+  TemplatePreviewRect,
 } from '../shared/ipc'
 import { ATTACHMENT_IMAGE_EXTS, MARKDOWN_MEDIA_DIR_TOKEN, type MarkdownImage } from '../shared/ipc'
+import {
+  COMMANDS,
+  toCommandMenuState,
+  type CommandDef,
+  type CommandId,
+  type CommandMenuState,
+} from '../shared/commands'
+import { DOCS_MENU, type MenuNode, type MenuSlot, type MenuTop } from '../shared/menu-layout'
+import {
+  bindingId,
+  keepsAccelerator,
+  menuAccelerator,
+  sanitizeKeyOverrides,
+  type KeyOverrides,
+} from '../shared/keybindings'
 import { MERGE_DATA_SOURCE_EXTENSIONS, readMergeDataSource } from './merge-data-source'
 import { mergeOutputFileName, mergeOutputPath } from './merge-output'
 import { ClickClaims } from '../shared/context-menu-claims'
@@ -167,8 +203,17 @@ import {
   findOpenableDocPath,
   isOpenableDocPath,
 } from '../shared/open-file'
-import { atomicWriteFile } from './atomic-write'
-import { bareFileName } from './file-name'
+import { atomicWriteFile, looksLikeZip } from './atomic-write'
+import {
+  buildThmx,
+  readThemeFileXml,
+  templateThumbnail,
+  withTemplateThumbnail,
+} from '@genoffice/docx-engine'
+import { uniquePathIn } from './file-name'
+import { mapBounded } from './map-bounded'
+// the shell imports it from here
+export { uniquePathIn }
 import {
   adoptLazyMediaHashes,
   forgetLazyMediaOwner,
@@ -198,6 +243,7 @@ import {
   setDocPassword,
   snapshotDocPassword,
 } from './docx-encryption'
+import { ipcBytes } from './ipc-bytes'
 import { isExternallyModified, type DiskFileState } from './external-change'
 import { copyImageDisplaySize, validCopyImageDataUrl } from './copy-image-guard'
 import {
@@ -236,6 +282,7 @@ const tMain = createI18n({
   zh: {
     dlgOpenDoc: '打开文档',
     filterWord: 'Word 文档',
+    filterTheme: 'Office 主题',
     odtImportMsg: '转换 .{ext} 文档？',
     odtImportDetail:
       'GenOffice 只编辑 .docx，不编辑 ODF。正文、标题、列表、表格和图片会转换过来；脚注、批注和文本框不会完整保留。原文件不会被修改，转换出的 .docx 是一份独立副本，之后的保存都写入它。', // public-hygiene: allow
@@ -294,6 +341,7 @@ const tMain = createI18n({
     menuOpen: '打开…',
     menuOpenRecent: '打开最近的文档',
     menuNoRecent: '无最近文档',
+    menuRecentMore: '更多…',
     menuClose: '关闭',
     menuSave: '保存',
     menuSaveAs: '另存为…',
@@ -306,11 +354,33 @@ const tMain = createI18n({
     menuEdit: '编辑',
     menuUndo: '撤销',
     menuRedo: '重做',
+    menuRepeat: '重复',
+    menuCantRepeat: '无法重复',
     menuCut: '剪切',
     menuCopy: '复制',
     menuPaste: '粘贴',
     menuPasteMatch: '粘贴并匹配格式',
     menuFindReplace: '查找和替换…',
+    menuPasteSpecial: '选择性粘贴…',
+    menuClear: '清除',
+    menuClearFormatting: '清除格式',
+    menuClearContents: '内容',
+    menuFindMenu: '查找',
+    menuFind: '查找…',
+    menuFindNext: '查找下一个',
+    menuFindPrevious: '查找上一个',
+    menuReplace: '替换…',
+    menuAdvancedFind: '高级查找和替换…',
+    menuLinks: '链接…',
+    menuSelectData: '选择数据…',
+    menuToggleDrawing: '切换绘图',
+    menuNewFromTemplate: '根据模板新建…',
+    menuSaveAsTemplate: '另存为模板…',
+    menuMove: '移动…',
+    menuRename: '重命名…',
+    menuAlwaysOpenReadOnly: '始终以只读方式打开',
+    menuReduceFileSize: '减小文件大小…',
+    menuProperties: '属性…',
     menuGoTo: '定位…',
     menuSelectAll: '全选',
     menuView: '视图',
@@ -318,6 +388,24 @@ const tMain = createI18n({
     menuZoomIn: '放大',
     menuZoomOut: '缩小',
     menuZoom100: '实际大小 (100%)',
+    menuPrintLayout: '页面视图',
+    menuWebLayout: 'Web 版式视图',
+    menuOutline: '大纲',
+    menuDraft: '草稿',
+    menuFocus: '专注',
+    menuRibbon: '功能区',
+    menuSidebar: '边栏',
+    menuThumbnail: '缩略图',
+    menuNavigation: '导航',
+    menuReviewing: '审阅',
+    menuSidebarSearch: '搜索',
+    menuRuler: '标尺',
+    menuHeaderFooter: '页眉和页脚',
+    menuFootnotes: '脚注',
+    menuMarkup: '标记',
+    menuRevealFormatting: '显示格式',
+    menuZoomDialog: '显示比例…',
+    menuGridlines: '网格线',
     menuPageWidth: '页宽',
     menuWholePage: '整页',
     menuMultiPage: '多页',
@@ -330,6 +418,55 @@ const tMain = createI18n({
     menuInsertPageBreak: '分页符',
     menuInsertLink: '超链接…',
     menuInsertEquation: '公式…',
+    menuPictures: '图片',
+    menuPictureFromFile: '来自文件的图片…',
+    menuShape: '形状',
+    menuShapeRectangle: '矩形',
+    menuShapeRoundedRectangle: '圆角矩形',
+    menuShapeTriangle: '三角形',
+    menuShapeOval: '椭圆',
+    menuShapeLine: '直线',
+    menuChart: '图表',
+    menuChartColumn: '柱形图',
+    menuChartBar: '条形图',
+    menuChartLine: '折线图',
+    menuChartArea: '面积图',
+    menuChartPie: '饼图',
+    menuChartTreemap: '树状图',
+    menuChartSunburst: '旭日图',
+    menuChartHistogram: '直方图',
+    menuChartPareto: '排列图',
+    menuChartBoxWhisker: '箱形图',
+    menuChartScatter: 'XY (散点图)',
+    menuChartWaterfall: '瀑布图',
+    menuChartFunnel: '漏斗图',
+    menuChartStock: '股价图',
+    menuChartSurface: '曲面图',
+    menuChartRadar: '雷达图',
+    menuIcons: '图标…',
+    menuBookmark: '书签…',
+    menuCrossReference: '交叉引用…',
+    menuBreak: '分隔符',
+    menuColumnBreak: '分栏符',
+    menuSectionNextPage: '分节符(下一页)',
+    menuSectionContinuous: '分节符(连续)',
+    menuSectionOddPage: '分节符(奇数页)',
+    menuSectionEvenPage: '分节符(偶数页)',
+    menuFootnote: '脚注…',
+    menuCaption: '题注…',
+    menuIndexAndTables: '索引和目录…',
+    menuWatermark: '水印…',
+    menuPageNumbers: '页码…',
+    menuTextBox: '文本框',
+    menuVerticalTextBox: '绘制竖排文本框',
+    menuAutoText: '自动图文集',
+    menuAutoTextDialog: '自动图文集…',
+    menuAutoTextNew: '新建…',
+    menuDateAndTime: '日期和时间…',
+    menuObject: '对象…',
+    menuInsertFile: '文件…',
+    menuField: '域…',
+    menuAdvancedSymbol: '高级符号…',
     menuComment: '批注',
     menuFormat: '格式',
     menuBold: '加粗',
@@ -342,7 +479,33 @@ const tMain = createI18n({
     menuAlignJustify: '两端对齐',
     menuFont: '字体…',
     menuParagraph: '段落…',
+    menuTextEffects: '文本效果…',
+    menuDocument: '文档…',
+    menuBulletsAndNumbering: '项目符号和编号…',
+    menuBordersAndShading: '边框和底纹…',
+    menuColumns: '分栏…',
+    menuTabs: '制表位…',
+    menuDropCap: '首字下沉…',
+    menuTextDirection: '文字方向…',
+    menuChangeCase: '更改大小写…',
+    menuAsianLayout: '中文版式',
+    menuPhoneticGuide: '拼音指南…',
+    menuEncloseCharacters: '带圈字符…',
+    menuHorizontalInVertical: '纵横混排…',
+    menuCombineCharacters: '合并字符…',
+    menuTwoLinesInOne: '双行合一…',
+    menuFitText: '调整宽度…',
+    menuStyle: '样式…',
+    menuFontSubstitution: '字体替换…',
+    menuFormatObject: '设置对象格式…',
+    menuEquationOptions: '公式选项…',
+    menuSelectionPane: '选择窗格…',
     menuTools: '工具',
+    menuArrangeAll: '全部重排',
+    menuMinimizeAll: '全部最小化',
+    menuZoomAll: '全部缩放',
+    menuMergeAllWindows: '合并所有窗口',
+    menuSplit: '拆分',
     menuTable: '表格',
     menuTableInsert: '插入',
     menuTableInsertTable: '表格…',
@@ -370,10 +533,36 @@ const tMain = createI18n({
     menuTableDistributeRows: '平均分布各行',
     menuTableDistributeColumns: '平均分布各列',
     menuTableRepeatHeader: '重复标题行',
+    menuTableConvert: '转换',
+    menuTableConvertTextToTable: '文本转换成表格…',
+    menuTableConvertTableToText: '表格转换成文本…',
+    menuTableSort: '排序…',
+    menuTableFormula: '公式…',
     menuTableGridlines: '查看网格线',
     menuTableProperties: '表格属性…',
     menuWordCount: '字数统计…',
     menuAutoCorrect: '自动更正选项…',
+    menuSpellingAndGrammar: '拼写和语法',
+    menuSpellingDialog: '拼写和语法…',
+    menuEditor: '编辑器',
+    menuHideSpellingErrors: '隐藏拼写错误',
+    menuHideGrammarErrors: '隐藏语法错误',
+    menuResetIgnoredWords: '重置忽略的单词和语法',
+    menuThesaurus: '同义词库…',
+    menuHyphenation: '断字…',
+    menuTranslate: '翻译',
+    menuTranslateSelection: '翻译所选内容',
+    menuTranslateDocument: '翻译文档',
+    menuSetTranslationLanguage: '设置文档翻译语言…',
+    menuLanguage: '语言…',
+    menuTrackChanges: '修订',
+    menuHighlightChanges: '突出显示修订…',
+    menuCompareDocuments: '比较文档…',
+    menuCombineDocuments: '合并文档…',
+    menuProtectDocument: '保护文档…',
+    menuEnvelopes: '信封…',
+    menuLabels: '标签…',
+    menuCustomizeKeyboard: '自定义键盘…',
     menuPreferences: '偏好设置…',
     menuAiProofread: 'AI 校对',
     menuWindow: '窗口',
@@ -383,6 +572,7 @@ const tMain = createI18n({
   en: {
     dlgOpenDoc: 'Open Document',
     filterWord: 'Word Documents',
+    filterTheme: 'Office Themes',
     odtImportMsg: 'Convert this .{ext} document?',
     odtImportDetail:
       'GenOffice edits .docx, not ODF. Body text, headings, lists, tables and images carry over; footnotes, comments and text boxes are not fully preserved. The original file is never changed; the converted .docx is a separate copy that later saves write to.',
@@ -445,6 +635,7 @@ const tMain = createI18n({
     menuOpen: 'Open…',
     menuOpenRecent: 'Open Recent',
     menuNoRecent: 'No Recent Documents',
+    menuRecentMore: 'More…',
     menuClose: 'Close',
     menuSave: 'Save',
     menuSaveAs: 'Save As…',
@@ -457,11 +648,33 @@ const tMain = createI18n({
     menuEdit: 'Edit',
     menuUndo: 'Undo',
     menuRedo: 'Redo',
+    menuRepeat: 'Repeat',
+    menuCantRepeat: "Can't Repeat",
     menuCut: 'Cut',
     menuCopy: 'Copy',
     menuPaste: 'Paste',
-    menuPasteMatch: 'Paste and Match Style',
+    menuPasteMatch: 'Paste and Match Formatting',
     menuFindReplace: 'Find and Replace…',
+    menuPasteSpecial: 'Paste Special…',
+    menuClear: 'Clear',
+    menuClearFormatting: 'Clear Formatting',
+    menuClearContents: 'Contents',
+    menuFindMenu: 'Find',
+    menuFind: 'Find…',
+    menuFindNext: 'Find Next',
+    menuFindPrevious: 'Find Previous',
+    menuReplace: 'Replace…',
+    menuAdvancedFind: 'Advanced Find and Replace…',
+    menuLinks: 'Links…',
+    menuSelectData: 'Select Data…',
+    menuToggleDrawing: 'Toggle Drawing',
+    menuNewFromTemplate: 'New from Template…',
+    menuSaveAsTemplate: 'Save as Template…',
+    menuMove: 'Move…',
+    menuRename: 'Rename…',
+    menuAlwaysOpenReadOnly: 'Always Open Read-Only',
+    menuReduceFileSize: 'Reduce File Size…',
+    menuProperties: 'Properties…',
     menuGoTo: 'Go To…',
     menuSelectAll: 'Select All',
     menuView: 'View',
@@ -469,6 +682,24 @@ const tMain = createI18n({
     menuZoomIn: 'Zoom In',
     menuZoomOut: 'Zoom Out',
     menuZoom100: 'Actual Size (100%)',
+    menuPrintLayout: 'Print Layout',
+    menuWebLayout: 'Web Layout',
+    menuOutline: 'Outline',
+    menuDraft: 'Draft',
+    menuFocus: 'Focus',
+    menuRibbon: 'Ribbon',
+    menuSidebar: 'Sidebar',
+    menuThumbnail: 'Thumbnail',
+    menuNavigation: 'Navigation',
+    menuReviewing: 'Reviewing',
+    menuSidebarSearch: 'Search',
+    menuRuler: 'Ruler',
+    menuHeaderFooter: 'Header and Footer',
+    menuFootnotes: 'Footnotes',
+    menuMarkup: 'Markup',
+    menuRevealFormatting: 'Reveal Formatting',
+    menuZoomDialog: 'Zoom…',
+    menuGridlines: 'Gridlines',
     menuPageWidth: 'Page Width',
     menuWholePage: 'Whole Page',
     menuMultiPage: 'Multiple Pages',
@@ -481,6 +712,55 @@ const tMain = createI18n({
     menuInsertPageBreak: 'Page Break',
     menuInsertLink: 'Hyperlink…',
     menuInsertEquation: 'Equation…',
+    menuPictures: 'Pictures',
+    menuPictureFromFile: 'Picture from File…',
+    menuShape: 'Shape',
+    menuShapeRectangle: 'Rectangle',
+    menuShapeRoundedRectangle: 'Rounded Rectangle',
+    menuShapeTriangle: 'Triangle',
+    menuShapeOval: 'Oval',
+    menuShapeLine: 'Line',
+    menuChart: 'Chart',
+    menuChartColumn: 'Column',
+    menuChartBar: 'Bar',
+    menuChartLine: 'Line',
+    menuChartArea: 'Area',
+    menuChartPie: 'Pie',
+    menuChartTreemap: 'Treemap',
+    menuChartSunburst: 'Sunburst',
+    menuChartHistogram: 'Histogram',
+    menuChartPareto: 'Pareto',
+    menuChartBoxWhisker: 'Box and Whisker',
+    menuChartScatter: 'X Y (Scatter)',
+    menuChartWaterfall: 'Waterfall',
+    menuChartFunnel: 'Funnel',
+    menuChartStock: 'Stock',
+    menuChartSurface: 'Surface',
+    menuChartRadar: 'Radar',
+    menuIcons: 'Icons…',
+    menuBookmark: 'Bookmark…',
+    menuCrossReference: 'Cross-reference…',
+    menuBreak: 'Break',
+    menuColumnBreak: 'Column Break',
+    menuSectionNextPage: 'Section Break (Next Page)',
+    menuSectionContinuous: 'Section Break (Continuous)',
+    menuSectionOddPage: 'Section Break (Odd Page)',
+    menuSectionEvenPage: 'Section Break (Even Page)',
+    menuFootnote: 'Footnote…',
+    menuCaption: 'Caption…',
+    menuIndexAndTables: 'Index and Tables…',
+    menuWatermark: 'Watermark…',
+    menuPageNumbers: 'Page Numbers…',
+    menuTextBox: 'Text Box',
+    menuVerticalTextBox: 'Draw Vertical Text Box',
+    menuAutoText: 'AutoText',
+    menuAutoTextDialog: 'AutoText…',
+    menuAutoTextNew: 'New…',
+    menuDateAndTime: 'Date and Time…',
+    menuObject: 'Object…',
+    menuInsertFile: 'File…',
+    menuField: 'Field…',
+    menuAdvancedSymbol: 'Advanced Symbol…',
     menuComment: 'Comment',
     menuFormat: 'Format',
     menuBold: 'Bold',
@@ -493,7 +773,33 @@ const tMain = createI18n({
     menuAlignJustify: 'Justify',
     menuFont: 'Font…',
     menuParagraph: 'Paragraph…',
+    menuTextEffects: 'Text Effects…',
+    menuDocument: 'Document…',
+    menuBulletsAndNumbering: 'Bullets and Numbering…',
+    menuBordersAndShading: 'Borders and Shading…',
+    menuColumns: 'Columns…',
+    menuTabs: 'Tabs…',
+    menuDropCap: 'Drop Cap…',
+    menuTextDirection: 'Text Direction…',
+    menuChangeCase: 'Change Case…',
+    menuAsianLayout: 'Asian Layout',
+    menuPhoneticGuide: 'Phonetic Guide…',
+    menuEncloseCharacters: 'Enclose Characters…',
+    menuHorizontalInVertical: 'Horizontal in Vertical…',
+    menuCombineCharacters: 'Combine Characters…',
+    menuTwoLinesInOne: 'Two Lines in One…',
+    menuFitText: 'Fit Text…',
+    menuStyle: 'Style…',
+    menuFontSubstitution: 'Font Substitution…',
+    menuFormatObject: 'Format Object…',
+    menuEquationOptions: 'Equation Options…',
+    menuSelectionPane: 'Selection Pane…',
     menuTools: 'Tools',
+    menuArrangeAll: 'Arrange All',
+    menuMinimizeAll: 'Minimize All',
+    menuZoomAll: 'Zoom All',
+    menuMergeAllWindows: 'Merge All Windows',
+    menuSplit: 'Split',
     menuTable: 'Table',
     menuTableInsert: 'Insert',
     menuTableInsertTable: 'Table…',
@@ -521,10 +827,36 @@ const tMain = createI18n({
     menuTableDistributeRows: 'Distribute Rows Evenly',
     menuTableDistributeColumns: 'Distribute Columns Evenly',
     menuTableRepeatHeader: 'Repeat Header Rows',
+    menuTableConvert: 'Convert',
+    menuTableConvertTextToTable: 'Convert Text to Table…',
+    menuTableConvertTableToText: 'Convert Table to Text…',
+    menuTableSort: 'Sort…',
+    menuTableFormula: 'Formula…',
     menuTableGridlines: 'View Gridlines',
     menuTableProperties: 'Table Properties…',
     menuWordCount: 'Word Count…',
     menuAutoCorrect: 'AutoCorrect Options…',
+    menuSpellingAndGrammar: 'Spelling and Grammar',
+    menuSpellingDialog: 'Spelling and Grammar…',
+    menuEditor: 'Editor',
+    menuHideSpellingErrors: 'Hide Spelling Errors',
+    menuHideGrammarErrors: 'Hide Grammar Errors',
+    menuResetIgnoredWords: 'Reset Ignored Words and Grammar',
+    menuThesaurus: 'Thesaurus…',
+    menuHyphenation: 'Hyphenation…',
+    menuTranslate: 'Translate',
+    menuTranslateSelection: 'Translate Selection',
+    menuTranslateDocument: 'Translate Document',
+    menuSetTranslationLanguage: 'Set Document Translation Language…',
+    menuLanguage: 'Language…',
+    menuTrackChanges: 'Track Changes',
+    menuHighlightChanges: 'Highlight Changes…',
+    menuCompareDocuments: 'Compare Documents…',
+    menuCombineDocuments: 'Combine Documents…',
+    menuProtectDocument: 'Protect Document…',
+    menuEnvelopes: 'Envelopes…',
+    menuLabels: 'Labels…',
+    menuCustomizeKeyboard: 'Customize Keyboard…',
     menuPreferences: 'Preferences…',
     menuAiProofread: 'AI Proofread',
     menuWindow: 'Window',
@@ -534,6 +866,7 @@ const tMain = createI18n({
   vi: {
     dlgOpenDoc: 'Mở tài liệu',
     filterWord: 'Tài liệu Word',
+    filterTheme: 'Chủ đề Office',
     odtImportMsg: 'Chuyển đổi tài liệu .{ext} này?',
     odtImportDetail:
       'GenOffice chỉnh sửa .docx chứ không chỉnh sửa ODF. Nội dung, tiêu đề, danh sách, bảng và hình ảnh được chuyển đổi; chú thích cuối trang, bình luận và hộp văn bản không được giữ đầy đủ. Tệp gốc không bao giờ bị sửa; bản .docx sau chuyển đổi là một bản sao độc lập để tiếp tục chỉnh sửa và lưu.',
@@ -597,6 +930,7 @@ const tMain = createI18n({
     menuOpen: 'Mở…',
     menuOpenRecent: 'Mở gần đây',
     menuNoRecent: 'Không có tài liệu gần đây',
+    menuRecentMore: 'Xem thêm…',
     menuClose: 'Đóng',
     menuSave: 'Lưu',
     menuSaveAs: 'Lưu dưới dạng…',
@@ -609,11 +943,33 @@ const tMain = createI18n({
     menuEdit: 'Chỉnh sửa',
     menuUndo: 'Hoàn tác',
     menuRedo: 'Làm lại',
+    menuRepeat: 'Lặp lại',
+    menuCantRepeat: 'Không thể lặp lại',
     menuCut: 'Cắt',
     menuCopy: 'Sao chép',
     menuPaste: 'Dán',
-    menuPasteMatch: 'Dán và khớp kiểu định dạng',
+    menuPasteMatch: 'Dán và khớp định dạng',
     menuFindReplace: 'Tìm kiếm và thay thế…',
+    menuPasteSpecial: 'Dán Đặc biệt…',
+    menuClear: 'Xóa',
+    menuClearFormatting: 'Xóa Định dạng',
+    menuClearContents: 'Nội dung',
+    menuFindMenu: 'Tìm',
+    menuFind: 'Tìm…',
+    menuFindNext: 'Tìm Tiếp',
+    menuFindPrevious: 'Tìm Trước',
+    menuReplace: 'Thay thế…',
+    menuAdvancedFind: 'Tìm và Thay thế Nâng cao…',
+    menuLinks: 'Liên kết…',
+    menuSelectData: 'Chọn Dữ liệu…',
+    menuToggleDrawing: 'Bật/tắt Vẽ',
+    menuNewFromTemplate: 'Mới từ Mẫu…',
+    menuSaveAsTemplate: 'Lưu dưới dạng Mẫu…',
+    menuMove: 'Di chuyển…',
+    menuRename: 'Đổi tên…',
+    menuAlwaysOpenReadOnly: 'Luôn Mở ở chế độ Chỉ đọc',
+    menuReduceFileSize: 'Giảm Kích cỡ Tệp…',
+    menuProperties: 'Thuộc tính…',
     menuGoTo: 'Đi tới…',
     menuSelectAll: 'Chọn tất cả',
     menuView: 'Xem',
@@ -621,6 +977,24 @@ const tMain = createI18n({
     menuZoomIn: 'Phóng to',
     menuZoomOut: 'Thu nhỏ',
     menuZoom100: 'Kích thước thực tế (100%)',
+    menuPrintLayout: 'Bố trí In',
+    menuWebLayout: 'Bố trí Web',
+    menuOutline: 'Dàn bài',
+    menuDraft: 'Bản nháp',
+    menuFocus: 'Tập trung',
+    menuRibbon: 'Dải băng',
+    menuSidebar: 'Thanh bên',
+    menuThumbnail: 'Hình thu nhỏ',
+    menuNavigation: 'Dẫn hướng',
+    menuReviewing: 'Xem lại',
+    menuSidebarSearch: 'Tìm kiếm',
+    menuRuler: 'Thước',
+    menuHeaderFooter: 'Đầu trang và Chân trang',
+    menuFootnotes: 'Cước chú',
+    menuMarkup: 'Đánh dấu',
+    menuRevealFormatting: 'Hiển thị Định dạng',
+    menuZoomDialog: 'Thu phóng…',
+    menuGridlines: 'Đường lưới',
     menuPageWidth: 'Chiều rộng trang',
     menuWholePage: 'Toàn bộ trang',
     menuMultiPage: 'Nhiều trang',
@@ -633,6 +1007,55 @@ const tMain = createI18n({
     menuInsertPageBreak: 'Ngắt trang',
     menuInsertLink: 'Siêu liên kết…',
     menuInsertEquation: 'Phương trình…',
+    menuPictures: 'Ảnh',
+    menuPictureFromFile: 'Ảnh từ Tệp…',
+    menuShape: 'Hình dạng',
+    menuShapeRectangle: 'Hình chữ nhật',
+    menuShapeRoundedRectangle: 'Hình chữ nhật bo tròn',
+    menuShapeTriangle: 'Hình tam giác',
+    menuShapeOval: 'Hình bầu dục',
+    menuShapeLine: 'Đường thẳng',
+    menuChart: 'Biểu đồ',
+    menuChartColumn: 'Cột',
+    menuChartBar: 'Thanh',
+    menuChartLine: 'Đường',
+    menuChartArea: 'Vùng',
+    menuChartPie: 'Tròn',
+    menuChartTreemap: 'Sơ đồ cây',
+    menuChartSunburst: 'Tia mặt trời',
+    menuChartHistogram: 'Biểu đồ tần suất',
+    menuChartPareto: 'Pareto',
+    menuChartBoxWhisker: 'Hộp và Râu',
+    menuChartScatter: 'X Y (Phân tán)',
+    menuChartWaterfall: 'Thác nước',
+    menuChartFunnel: 'Phễu',
+    menuChartStock: 'Chứng khoán',
+    menuChartSurface: 'Bề mặt',
+    menuChartRadar: 'Radar',
+    menuIcons: 'Biểu tượng…',
+    menuBookmark: 'Thẻ đánh dấu…',
+    menuCrossReference: 'Tham chiếu chéo…',
+    menuBreak: 'Ngắt',
+    menuColumnBreak: 'Ngắt cột',
+    menuSectionNextPage: 'Ngắt phần (Trang tiếp theo)',
+    menuSectionContinuous: 'Ngắt phần (Liên tục)',
+    menuSectionOddPage: 'Ngắt phần (Trang lẻ)',
+    menuSectionEvenPage: 'Ngắt phần (Trang chẵn)',
+    menuFootnote: 'Cước chú…',
+    menuCaption: 'Chú thích…',
+    menuIndexAndTables: 'Chỉ mục và Bảng…',
+    menuWatermark: 'Hình nền mờ…',
+    menuPageNumbers: 'Số trang…',
+    menuTextBox: 'Hộp văn bản',
+    menuVerticalTextBox: 'Vẽ hộp văn bản dọc',
+    menuAutoText: 'Văn bản tự động',
+    menuAutoTextDialog: 'Văn bản tự động…',
+    menuAutoTextNew: 'Mới…',
+    menuDateAndTime: 'Ngày và Giờ…',
+    menuObject: 'Đối tượng…',
+    menuInsertFile: 'Tệp…',
+    menuField: 'Trường…',
+    menuAdvancedSymbol: 'Ký hiệu nâng cao…',
     menuComment: 'Bình luận',
     menuFormat: 'Định dạng',
     menuBold: 'In đậm',
@@ -645,7 +1068,33 @@ const tMain = createI18n({
     menuAlignJustify: 'Căn đều',
     menuFont: 'Phông chữ…',
     menuParagraph: 'Đoạn văn…',
+    menuTextEffects: 'Hiệu ứng Văn bản…',
+    menuDocument: 'Tài liệu…',
+    menuBulletsAndNumbering: 'Dấu đầu dòng và Đánh số…',
+    menuBordersAndShading: 'Viền và Tô bóng…',
+    menuColumns: 'Cột…',
+    menuTabs: 'Tab…',
+    menuDropCap: 'Chữ hoa đầu đoạn…',
+    menuTextDirection: 'Hướng Văn bản…',
+    menuChangeCase: 'Đổi Kiểu chữ…',
+    menuAsianLayout: 'Bố trí Châu Á',
+    menuPhoneticGuide: 'Hướng dẫn Ngữ âm…',
+    menuEncloseCharacters: 'Bao Ký tự…',
+    menuHorizontalInVertical: 'Ngang trong Dọc…',
+    menuCombineCharacters: 'Kết hợp Ký tự…',
+    menuTwoLinesInOne: 'Hai Dòng trong Một…',
+    menuFitText: 'Vừa Văn bản…',
+    menuStyle: 'Kiểu…',
+    menuFontSubstitution: 'Thay thế Phông…',
+    menuFormatObject: 'Định dạng Đối tượng…',
+    menuEquationOptions: 'Tùy chọn Phương trình…',
+    menuSelectionPane: 'Ngăn Chọn…',
     menuTools: 'Công cụ',
+    menuArrangeAll: 'Sắp xếp Tất cả',
+    menuMinimizeAll: 'Thu nhỏ Tất cả',
+    menuZoomAll: 'Thu phóng Tất cả',
+    menuMergeAllWindows: 'Gộp Tất cả Cửa sổ',
+    menuSplit: 'Tách',
     menuTable: 'Bảng',
     menuTableInsert: 'Chèn',
     menuTableInsertTable: 'Bảng…',
@@ -673,10 +1122,36 @@ const tMain = createI18n({
     menuTableDistributeRows: 'Phân bố hàng đều nhau',
     menuTableDistributeColumns: 'Phân bố cột đều nhau',
     menuTableRepeatHeader: 'Lặp lại hàng tiêu đề',
+    menuTableConvert: 'Chuyển đổi',
+    menuTableConvertTextToTable: 'Chuyển văn bản thành bảng…',
+    menuTableConvertTableToText: 'Chuyển bảng thành văn bản…',
+    menuTableSort: 'Sắp xếp…',
+    menuTableFormula: 'Công thức…',
     menuTableGridlines: 'Xem đường lưới',
     menuTableProperties: 'Thuộc tính bảng…',
     menuWordCount: 'Đếm từ…',
     menuAutoCorrect: 'Tùy chọn tự sửa lỗi…',
+    menuSpellingAndGrammar: 'Chính tả và Ngữ pháp',
+    menuSpellingDialog: 'Chính tả và Ngữ pháp…',
+    menuEditor: 'Trình soạn thảo',
+    menuHideSpellingErrors: 'Ẩn Lỗi Chính tả',
+    menuHideGrammarErrors: 'Ẩn Lỗi Ngữ pháp',
+    menuResetIgnoredWords: 'Đặt lại Từ và Ngữ pháp đã Bỏ qua',
+    menuThesaurus: 'Từ điển đồng nghĩa…',
+    menuHyphenation: 'Gạch nối từ…',
+    menuTranslate: 'Dịch',
+    menuTranslateSelection: 'Dịch Vùng chọn',
+    menuTranslateDocument: 'Dịch Tài liệu',
+    menuSetTranslationLanguage: 'Đặt Ngôn ngữ Dịch Tài liệu…',
+    menuLanguage: 'Ngôn ngữ…',
+    menuTrackChanges: 'Theo dõi Thay đổi',
+    menuHighlightChanges: 'Tô sáng Thay đổi…',
+    menuCompareDocuments: 'So sánh Tài liệu…',
+    menuCombineDocuments: 'Kết hợp Tài liệu…',
+    menuProtectDocument: 'Bảo vệ Tài liệu…',
+    menuEnvelopes: 'Phong bì…',
+    menuLabels: 'Nhãn…',
+    menuCustomizeKeyboard: 'Tùy chỉnh Bàn phím…',
     menuPreferences: 'Tùy chọn…',
     menuAiProofread: 'Hiệu đính bằng AI',
     menuWindow: 'Cửa sổ',
@@ -686,6 +1161,7 @@ const tMain = createI18n({
   tr: {
     dlgOpenDoc: 'Belge Aç',
     filterWord: 'Word Belgeleri',
+    filterTheme: 'Office Temaları',
     odtImportMsg: 'Bu .{ext} belgesi dönüştürülsün mü?',
     odtImportDetail:
       'GenOffice ODF değil .docx düzenler. Gövde metni, başlıklar, listeler, tablolar ve resimler aktarılır; dipnotlar, açıklamalar ve metin kutuları tam olarak korunmaz. Özgün dosya hiçbir zaman değiştirilmez; dönüştürülen .docx, sonraki kaydetmelerin yazıldığı ayrı bir kopyadır.',
@@ -748,6 +1224,7 @@ const tMain = createI18n({
     menuOpen: 'Aç…',
     menuOpenRecent: 'Son Kullanılanları Aç',
     menuNoRecent: 'Son Kullanılan Belge Yok',
+    menuRecentMore: 'Diğer…',
     menuClose: 'Kapat',
     menuSave: 'Kaydet',
     menuSaveAs: 'Farklı Kaydet…',
@@ -760,11 +1237,33 @@ const tMain = createI18n({
     menuEdit: 'Düzenle',
     menuUndo: 'Geri Al',
     menuRedo: 'Yinele',
+    menuRepeat: 'Tekrarla',
+    menuCantRepeat: 'Tekrarlanamıyor',
     menuCut: 'Kes',
     menuCopy: 'Kopyala',
     menuPaste: 'Yapıştır',
-    menuPasteMatch: 'Stili Eşleştirerek Yapıştır',
+    menuPasteMatch: 'Yapıştır ve Biçimlendirmeyi Eşleştir',
     menuFindReplace: 'Bul ve Değiştir…',
+    menuPasteSpecial: 'Özel Yapıştır…',
+    menuClear: 'Temizle',
+    menuClearFormatting: 'Biçimlendirmeyi Temizle',
+    menuClearContents: 'İçindekiler',
+    menuFindMenu: 'Bul',
+    menuFind: 'Bul…',
+    menuFindNext: 'Sonrakini Bul',
+    menuFindPrevious: 'Öncekini Bul',
+    menuReplace: 'Değiştir…',
+    menuAdvancedFind: 'Gelişmiş Bul ve Değiştir…',
+    menuLinks: 'Bağlantılar…',
+    menuSelectData: 'Veri Seç…',
+    menuToggleDrawing: 'Çizimi Aç/Kapat',
+    menuNewFromTemplate: 'Şablondan Yeni…',
+    menuSaveAsTemplate: 'Şablon Olarak Kaydet…',
+    menuMove: 'Taşı…',
+    menuRename: 'Yeniden Adlandır…',
+    menuAlwaysOpenReadOnly: 'Her Zaman Salt Okunur Aç',
+    menuReduceFileSize: 'Dosya Boyutunu Küçült…',
+    menuProperties: 'Özellikler…',
     menuGoTo: 'Git…',
     menuSelectAll: 'Tümünü Seç',
     menuView: 'Görünüm',
@@ -772,6 +1271,24 @@ const tMain = createI18n({
     menuZoomIn: 'Yakınlaştır',
     menuZoomOut: 'Uzaklaştır',
     menuZoom100: 'Gerçek Boyut (%100)',
+    menuPrintLayout: 'Sayfa Düzeni',
+    menuWebLayout: 'Web Düzeni',
+    menuOutline: 'Anahat',
+    menuDraft: 'Taslak',
+    menuFocus: 'Odak',
+    menuRibbon: 'Şerit',
+    menuSidebar: 'Kenar Çubuğu',
+    menuThumbnail: 'Küçük Resim',
+    menuNavigation: 'Gezinti',
+    menuReviewing: 'Gözden Geçirme',
+    menuSidebarSearch: 'Ara',
+    menuRuler: 'Cetvel',
+    menuHeaderFooter: 'Üst Bilgi ve Alt Bilgi',
+    menuFootnotes: 'Dipnotlar',
+    menuMarkup: 'İşaretleme',
+    menuRevealFormatting: 'Biçimlendirmeyi Göster',
+    menuZoomDialog: 'Yakınlaştır…',
+    menuGridlines: 'Kılavuz Çizgileri',
     menuPageWidth: 'Sayfa Genişliği',
     menuWholePage: 'Tüm Sayfa',
     menuMultiPage: 'Birden Çok Sayfa',
@@ -784,6 +1301,55 @@ const tMain = createI18n({
     menuInsertPageBreak: 'Sayfa Sonu',
     menuInsertLink: 'Köprü…',
     menuInsertEquation: 'Denklem…',
+    menuPictures: 'Resimler',
+    menuPictureFromFile: 'Dosyadan Resim…',
+    menuShape: 'Şekil',
+    menuShapeRectangle: 'Dikdörtgen',
+    menuShapeRoundedRectangle: 'Yuvarlatılmış Dikdörtgen',
+    menuShapeTriangle: 'Üçgen',
+    menuShapeOval: 'Oval',
+    menuShapeLine: 'Çizgi',
+    menuChart: 'Grafik',
+    menuChartColumn: 'Sütun',
+    menuChartBar: 'Çubuk',
+    menuChartLine: 'Çizgi',
+    menuChartArea: 'Alan',
+    menuChartPie: 'Pasta',
+    menuChartTreemap: 'Ağaç Haritası',
+    menuChartSunburst: 'Güneş Işığı',
+    menuChartHistogram: 'Histogram',
+    menuChartPareto: 'Pareto',
+    menuChartBoxWhisker: 'Kutu ve Yatay Çizgi',
+    menuChartScatter: 'X Y (Dağılım)',
+    menuChartWaterfall: 'Şelale',
+    menuChartFunnel: 'Huni',
+    menuChartStock: 'Hisse Senedi',
+    menuChartSurface: 'Yüzey',
+    menuChartRadar: 'Radar',
+    menuIcons: 'Simgeler…',
+    menuBookmark: 'Yer İşareti…',
+    menuCrossReference: 'Çapraz Başvuru…',
+    menuBreak: 'Kesme',
+    menuColumnBreak: 'Sütun Sonu',
+    menuSectionNextPage: 'Bölüm Sonu (Sonraki Sayfa)',
+    menuSectionContinuous: 'Bölüm Sonu (Sürekli)',
+    menuSectionOddPage: 'Bölüm Sonu (Tek Sayfa)',
+    menuSectionEvenPage: 'Bölüm Sonu (Çift Sayfa)',
+    menuFootnote: 'Dipnot…',
+    menuCaption: 'Resim Yazısı…',
+    menuIndexAndTables: 'Dizin ve Tablolar…',
+    menuWatermark: 'Filigran…',
+    menuPageNumbers: 'Sayfa Numaraları…',
+    menuTextBox: 'Metin Kutusu',
+    menuVerticalTextBox: 'Dikey Metin Kutusu Çiz',
+    menuAutoText: 'Otomatik Metin',
+    menuAutoTextDialog: 'Otomatik Metin…',
+    menuAutoTextNew: 'Yeni…',
+    menuDateAndTime: 'Tarih ve Saat…',
+    menuObject: 'Nesne…',
+    menuInsertFile: 'Dosya…',
+    menuField: 'Alan…',
+    menuAdvancedSymbol: 'Gelişmiş Simge…',
     menuComment: 'Açıklama',
     menuFormat: 'Biçim',
     menuBold: 'Kalın',
@@ -796,7 +1362,33 @@ const tMain = createI18n({
     menuAlignJustify: 'İki Yana Yasla',
     menuFont: 'Yazı Tipi…',
     menuParagraph: 'Paragraf…',
+    menuTextEffects: 'Metin Efektleri…',
+    menuDocument: 'Belge…',
+    menuBulletsAndNumbering: 'Madde İşaretleri ve Numaralandırma…',
+    menuBordersAndShading: 'Kenarlıklar ve Gölgelendirme…',
+    menuColumns: 'Sütunlar…',
+    menuTabs: 'Sekmeler…',
+    menuDropCap: 'Büyük İlk Harf…',
+    menuTextDirection: 'Metin Yönü…',
+    menuChangeCase: 'Büyük/Küçük Harf Değiştir…',
+    menuAsianLayout: 'Asya Düzeni',
+    menuPhoneticGuide: 'Fonetik Kılavuz…',
+    menuEncloseCharacters: 'Karakterleri Çevrele…',
+    menuHorizontalInVertical: 'Dikeyde Yatay…',
+    menuCombineCharacters: 'Karakterleri Birleştir…',
+    menuTwoLinesInOne: 'İki Satırı Bire Sığdır…',
+    menuFitText: 'Metni Sığdır…',
+    menuStyle: 'Stil…',
+    menuFontSubstitution: 'Yazı Tipi Değiştirme…',
+    menuFormatObject: 'Nesneyi Biçimlendir…',
+    menuEquationOptions: 'Denklem Seçenekleri…',
+    menuSelectionPane: 'Seçim Bölmesi…',
     menuTools: 'Araçlar',
+    menuArrangeAll: 'Tümünü Yerleştir',
+    menuMinimizeAll: 'Tümünü Küçült',
+    menuZoomAll: 'Tümünü Büyüt',
+    menuMergeAllWindows: 'Tüm Pencereleri Birleştir',
+    menuSplit: 'Böl',
     menuTable: 'Tablo',
     menuTableInsert: 'Ekle',
     menuTableInsertTable: 'Tablo…',
@@ -824,10 +1416,36 @@ const tMain = createI18n({
     menuTableDistributeRows: 'Satırları Eşit Dağıt',
     menuTableDistributeColumns: 'Sütunları Eşit Dağıt',
     menuTableRepeatHeader: 'Başlık Satırlarını Yinele',
+    menuTableConvert: 'Dönüştür',
+    menuTableConvertTextToTable: 'Metni Tabloya Dönüştür…',
+    menuTableConvertTableToText: 'Tabloyu Metne Dönüştür…',
+    menuTableSort: 'Sırala…',
+    menuTableFormula: 'Formül…',
     menuTableGridlines: 'Kılavuz Çizgilerini Göster',
     menuTableProperties: 'Tablo Özellikleri…',
     menuWordCount: 'Sözcük Sayısı…',
     menuAutoCorrect: 'Otomatik Düzelt Seçenekleri…',
+    menuSpellingAndGrammar: 'Yazım ve Dil Bilgisi',
+    menuSpellingDialog: 'Yazım ve Dil Bilgisi…',
+    menuEditor: 'Düzenleyici',
+    menuHideSpellingErrors: 'Yazım Hatalarını Gizle',
+    menuHideGrammarErrors: 'Dil Bilgisi Hatalarını Gizle',
+    menuResetIgnoredWords: 'Yoksayılan Sözcükleri ve Dil Bilgisini Sıfırla',
+    menuThesaurus: 'Eş Anlamlılar…',
+    menuHyphenation: 'Heceleme…',
+    menuTranslate: 'Çevir',
+    menuTranslateSelection: 'Seçimi Çevir',
+    menuTranslateDocument: 'Belgeyi Çevir',
+    menuSetTranslationLanguage: 'Belge Çeviri Dilini Ayarla…',
+    menuLanguage: 'Dil…',
+    menuTrackChanges: 'Değişiklikleri İzle',
+    menuHighlightChanges: 'Değişiklikleri Vurgula…',
+    menuCompareDocuments: 'Belgeleri Karşılaştır…',
+    menuCombineDocuments: 'Belgeleri Birleştir…',
+    menuProtectDocument: 'Belgeyi Koru…',
+    menuEnvelopes: 'Zarflar…',
+    menuLabels: 'Etiketler…',
+    menuCustomizeKeyboard: 'Klavyeyi Özelleştir…',
     menuPreferences: 'Tercihler…',
     menuAiProofread: 'AI Düzeltme Okuması',
     menuWindow: 'Pencere',
@@ -837,6 +1455,7 @@ const tMain = createI18n({
   hu: {
     dlgOpenDoc: 'Dokumentum megnyitása',
     filterWord: 'Word-dokumentumok',
+    filterTheme: 'Office-témák',
     odtImportMsg: 'Átalakítsuk ezt a(z) .{ext} dokumentumot?',
     odtImportDetail:
       'A GenOffice .docx fájlokat szerkeszt, ODF-et nem. A szövegtörzs, a címsorok, a listák, a táblázatok és a képek átmennek; a lábjegyzetek, a megjegyzések és a szövegdobozok nem maradnak meg teljesen. Az eredeti fájl sosem változik; az átalakított .docx egy külön példány, amelybe a későbbi mentések kerülnek.',
@@ -901,6 +1520,7 @@ const tMain = createI18n({
     menuOpen: 'Megnyitás…',
     menuOpenRecent: 'Legutóbbiak megnyitása',
     menuNoRecent: 'Nincsenek legutóbbi dokumentumok',
+    menuRecentMore: 'Továbbiak…',
     menuClose: 'Bezárás',
     menuSave: 'Mentés',
     menuSaveAs: 'Mentés másként…',
@@ -913,10 +1533,12 @@ const tMain = createI18n({
     menuEdit: 'Szerkesztés',
     menuUndo: 'Visszavonás',
     menuRedo: 'Újra',
+    menuRepeat: 'Ismétlés',
+    menuCantRepeat: 'Nem ismételhető',
     menuCut: 'Kivágás',
     menuCopy: 'Másolás',
     menuPaste: 'Beillesztés',
-    menuPasteMatch: 'Beillesztés és stílus egyeztetése',
+    menuPasteMatch: 'Beillesztés a formátum egyeztetésével',
     menuFindReplace: 'Keresés és csere…',
     menuGoTo: 'Ugrás…',
     menuSelectAll: 'Az összes kijelölése',
@@ -950,6 +1572,11 @@ const tMain = createI18n({
     menuFont: 'Betűtípus…',
     menuParagraph: 'Bekezdés…',
     menuTools: 'Eszközök',
+    menuArrangeAll: 'Mozaik',
+    menuMinimizeAll: 'Összes kicsinyítése',
+    menuZoomAll: 'Összes nagyítása',
+    menuMergeAllWindows: 'Összes ablak egyesítése',
+    menuSplit: 'Felosztás',
     menuTable: 'Táblázat',
     menuTableInsert: 'Beszúrás',
     menuTableInsertTable: 'Táblázat…',
@@ -977,6 +1604,11 @@ const tMain = createI18n({
     menuTableDistributeRows: 'Sorok egyenletes elosztása',
     menuTableDistributeColumns: 'Oszlopok egyenletes elosztása',
     menuTableRepeatHeader: 'Fejlécsorok ismétlése',
+    menuTableConvert: 'Konvertálás',
+    menuTableConvertTextToTable: 'Szöveg táblázattá…',
+    menuTableConvertTableToText: 'Táblázat szöveggé…',
+    menuTableSort: 'Rendezés…',
+    menuTableFormula: 'Képlet…',
     menuTableGridlines: 'Rácsvonalak megjelenítése',
     menuTableProperties: 'Táblázat tulajdonságai…',
     menuWordCount: 'Szavak száma…',
@@ -986,10 +1618,140 @@ const tMain = createI18n({
     menuWindow: 'Ablak',
     menuHelp: 'Súgó',
     menuShortcuts: 'Billentyűparancsok',
+    menuPasteSpecial: 'Irányított beillesztés…',
+    menuClear: 'Törlés',
+    menuClearFormatting: 'Formázás törlése',
+    menuClearContents: 'Tartalom',
+    menuFindMenu: 'Keresés',
+    menuFind: 'Keresés…',
+    menuFindNext: 'Következő keresése',
+    menuFindPrevious: 'Előző keresése',
+    menuReplace: 'Csere…',
+    menuAdvancedFind: 'Speciális keresés és csere…',
+    menuLinks: 'Csatolások…',
+    menuSelectData: 'Adatok kijelölése…',
+    menuToggleDrawing: 'Rajzolás be/ki',
+    menuNewFromTemplate: 'Új sablonból…',
+    menuSaveAsTemplate: 'Mentés sablonként…',
+    menuMove: 'Áthelyezés…',
+    menuRename: 'Átnevezés…',
+    menuAlwaysOpenReadOnly: 'Megnyitás mindig írásvédettként',
+    menuReduceFileSize: 'Fájlméret csökkentése…',
+    menuProperties: 'Tulajdonságok…',
+    menuPrintLayout: 'Nyomtatási elrendezés',
+    menuWebLayout: 'Webes elrendezés',
+    menuOutline: 'Vázlat',
+    menuDraft: 'Piszkozat',
+    menuFocus: 'Fókusz',
+    menuRibbon: 'Menüszalag',
+    menuSidebar: 'Oldalsáv',
+    menuThumbnail: 'Miniatűrök',
+    menuNavigation: 'Navigáció',
+    menuReviewing: 'Véleményezés',
+    menuSidebarSearch: 'Keresés',
+    menuRuler: 'Vonalzó',
+    menuHeaderFooter: 'Élőfej és élőláb',
+    menuFootnotes: 'Lábjegyzetek',
+    menuMarkup: 'Korrektúra',
+    menuRevealFormatting: 'Formázás megjelenítése',
+    menuZoomDialog: 'Nagyítás…',
+    menuGridlines: 'Rácsvonalak',
+    menuPictures: 'Képek',
+    menuPictureFromFile: 'Kép fájlból…',
+    menuShape: 'Alakzat',
+    menuShapeRectangle: 'Téglalap',
+    menuShapeRoundedRectangle: 'Lekerekített téglalap',
+    menuShapeTriangle: 'Háromszög',
+    menuShapeOval: 'Ellipszis',
+    menuShapeLine: 'Vonal',
+    menuChart: 'Diagram',
+    menuChartColumn: 'Oszlop',
+    menuChartBar: 'Sáv',
+    menuChartLine: 'Vonal',
+    menuChartArea: 'Terület',
+    menuChartPie: 'Kör',
+    menuChartTreemap: 'Fatérkép',
+    menuChartSunburst: 'Többszintű gyűrű',
+    menuChartHistogram: 'Hisztogram',
+    menuChartPareto: 'Pareto',
+    menuChartBoxWhisker: 'Doboz',
+    menuChartScatter: 'Pont (XY)',
+    menuChartWaterfall: 'Vízesés',
+    menuChartFunnel: 'Tölcsér',
+    menuChartStock: 'Árfolyam',
+    menuChartSurface: 'Felület',
+    menuChartRadar: 'Sugár',
+    menuIcons: 'Ikonok…',
+    menuBookmark: 'Könyvjelző…',
+    menuCrossReference: 'Kereszthivatkozás…',
+    menuBreak: 'Törés',
+    menuColumnBreak: 'Hasábtörés',
+    menuSectionNextPage: 'Szakasztörés (új oldal)',
+    menuSectionContinuous: 'Szakasztörés (folyamatos)',
+    menuSectionOddPage: 'Szakasztörés (páratlan oldal)',
+    menuSectionEvenPage: 'Szakasztörés (páros oldal)',
+    menuFootnote: 'Lábjegyzet…',
+    menuCaption: 'Képaláírás…',
+    menuIndexAndTables: 'Tárgymutató és jegyzékek…',
+    menuWatermark: 'Vízjel…',
+    menuPageNumbers: 'Oldalszámok…',
+    menuTextBox: 'Szövegdoboz',
+    menuVerticalTextBox: 'Függőleges szövegdoboz rajzolása',
+    menuAutoText: 'Kész szöveg',
+    menuAutoTextDialog: 'Kész szöveg…',
+    menuAutoTextNew: 'Új…',
+    menuDateAndTime: 'Dátum és idő…',
+    menuObject: 'Objektum…',
+    menuInsertFile: 'Fájl…',
+    menuField: 'Mező…',
+    menuAdvancedSymbol: 'Speciális szimbólum…',
+    menuTextEffects: 'Szövegeffektusok…',
+    menuDocument: 'Dokumentum…',
+    menuBulletsAndNumbering: 'Felsorolás és számozás…',
+    menuBordersAndShading: 'Szegély és mintázat…',
+    menuColumns: 'Hasábok…',
+    menuTabs: 'Tabulátorok…',
+    menuDropCap: 'Iniciálé…',
+    menuTextDirection: 'Szövegirány…',
+    menuChangeCase: 'Kisbetű-nagybetű…',
+    menuAsianLayout: 'Ázsiai elrendezés',
+    menuPhoneticGuide: 'Fonetikus útmutató…',
+    menuEncloseCharacters: 'Bekeretezett karakterek…',
+    menuHorizontalInVertical: 'Vízszintes a függőlegesben…',
+    menuCombineCharacters: 'Karakterek kombinálása…',
+    menuTwoLinesInOne: 'Két sor egyben…',
+    menuFitText: 'Szöveg illesztése…',
+    menuStyle: 'Stílus…',
+    menuFontSubstitution: 'Betűtípus-helyettesítés…',
+    menuFormatObject: 'Objektum formázása…',
+    menuEquationOptions: 'Egyenlet beállításai…',
+    menuSelectionPane: 'Kijelöléspanel…',
+    menuSpellingAndGrammar: 'Helyesírás és nyelvhelyesség',
+    menuSpellingDialog: 'Helyesírás és nyelvhelyesség…',
+    menuEditor: 'Szerkesztő',
+    menuHideSpellingErrors: 'Helyesírási hibák elrejtése',
+    menuHideGrammarErrors: 'Nyelvhelyességi hibák elrejtése',
+    menuResetIgnoredWords: 'Mellőzött szavak és nyelvhelyességi hibák visszaállítása',
+    menuThesaurus: 'Szinonimaszótár…',
+    menuHyphenation: 'Elválasztás…',
+    menuTranslate: 'Fordítás',
+    menuTranslateSelection: 'Kijelölés fordítása',
+    menuTranslateDocument: 'Dokumentum fordítása',
+    menuSetTranslationLanguage: 'A dokumentum fordítási nyelvének beállítása…',
+    menuLanguage: 'Nyelv…',
+    menuTrackChanges: 'Változások követése',
+    menuHighlightChanges: 'Változások kiemelése…',
+    menuCompareDocuments: 'Dokumentumok összehasonlítása…',
+    menuCombineDocuments: 'Dokumentumok egyesítése…',
+    menuProtectDocument: 'Dokumentum védelme…',
+    menuEnvelopes: 'Borítékok…',
+    menuLabels: 'Címkék…',
+    menuCustomizeKeyboard: 'Billentyűzet testreszabása…',
   },
   ja: {
     dlgOpenDoc: '文書を開く',
     filterWord: 'Word 文書',
+    filterTheme: 'Office テーマ',
     odtImportMsg: 'この .{ext} 文書を変換しますか？',
     odtImportDetail:
       'GenOffice は ODF ではなく .docx を編集します。本文・見出し・リスト・表・画像は変換されますが、脚注・コメント・テキストボックスは完全には保持されません。元のファイルは変更されず、変換後の .docx は独立したコピーとして以後の保存先になります。',
@@ -1052,6 +1814,7 @@ const tMain = createI18n({
     menuOpen: '開く…',
     menuOpenRecent: '最近使った文書を開く',
     menuNoRecent: '最近使った文書はありません',
+    menuRecentMore: 'その他…',
     menuClose: '閉じる',
     menuSave: '保存',
     menuSaveAs: '名前を付けて保存…',
@@ -1064,11 +1827,33 @@ const tMain = createI18n({
     menuEdit: '編集',
     menuUndo: '元に戻す',
     menuRedo: 'やり直す',
+    menuRepeat: '繰り返し',
+    menuCantRepeat: '繰り返しできません',
     menuCut: '切り取り',
     menuCopy: 'コピー',
     menuPaste: '貼り付け',
     menuPasteMatch: '貼り付けて書式を合わせる',
     menuFindReplace: '検索と置換…',
+    menuPasteSpecial: '形式を選択してペースト…',
+    menuClear: 'クリア',
+    menuClearFormatting: '書式のクリア',
+    menuClearContents: '内容',
+    menuFindMenu: '検索',
+    menuFind: '検索…',
+    menuFindNext: '次を検索',
+    menuFindPrevious: '前を検索',
+    menuReplace: '置換…',
+    menuAdvancedFind: '高度な検索と置換…',
+    menuLinks: 'リンクの設定…',
+    menuSelectData: 'データの選択…',
+    menuToggleDrawing: '描画の切り替え',
+    menuNewFromTemplate: 'テンプレートから新規作成…',
+    menuSaveAsTemplate: 'テンプレートとして保存…',
+    menuMove: '移動…',
+    menuRename: '名前の変更…',
+    menuAlwaysOpenReadOnly: '常に読み取り専用で開く',
+    menuReduceFileSize: 'ファイル サイズの圧縮…',
+    menuProperties: 'プロパティ…',
     menuGoTo: 'ジャンプ…',
     menuSelectAll: 'すべて選択',
     menuView: '表示',
@@ -1076,6 +1861,24 @@ const tMain = createI18n({
     menuZoomIn: '拡大',
     menuZoomOut: '縮小',
     menuZoom100: '実際のサイズ (100%)',
+    menuPrintLayout: '印刷レイアウト',
+    menuWebLayout: 'Web レイアウト',
+    menuOutline: 'アウトライン',
+    menuDraft: '下書き',
+    menuFocus: 'フォーカス',
+    menuRibbon: 'リボン',
+    menuSidebar: 'サイドバー',
+    menuThumbnail: 'サムネイル',
+    menuNavigation: 'ナビゲーション',
+    menuReviewing: '校閲',
+    menuSidebarSearch: '検索',
+    menuRuler: 'ルーラー',
+    menuHeaderFooter: 'ヘッダーとフッター',
+    menuFootnotes: '脚注',
+    menuMarkup: '変更履歴/コメント',
+    menuRevealFormatting: '書式の詳細',
+    menuZoomDialog: 'ズーム…',
+    menuGridlines: 'グリッド線',
     menuPageWidth: 'ページ幅',
     menuWholePage: 'ページ全体',
     menuMultiPage: '複数ページ',
@@ -1088,6 +1891,55 @@ const tMain = createI18n({
     menuInsertPageBreak: '改ページ',
     menuInsertLink: 'ハイパーリンク…',
     menuInsertEquation: '数式…',
+    menuPictures: '画像',
+    menuPictureFromFile: 'ファイルからの画像…',
+    menuShape: '図形',
+    menuShapeRectangle: '四角形',
+    menuShapeRoundedRectangle: '角丸四角形',
+    menuShapeTriangle: '三角形',
+    menuShapeOval: '楕円',
+    menuShapeLine: '直線',
+    menuChart: 'グラフ',
+    menuChartColumn: '縦棒',
+    menuChartBar: '横棒',
+    menuChartLine: '折れ線',
+    menuChartArea: '面',
+    menuChartPie: '円',
+    menuChartTreemap: 'ツリーマップ',
+    menuChartSunburst: 'サンバースト',
+    menuChartHistogram: 'ヒストグラム',
+    menuChartPareto: 'パレート図',
+    menuChartBoxWhisker: '箱ひげ図',
+    menuChartScatter: '散布図',
+    menuChartWaterfall: 'ウォーターフォール',
+    menuChartFunnel: 'じょうご',
+    menuChartStock: '株価',
+    menuChartSurface: '等高線',
+    menuChartRadar: 'レーダー',
+    menuIcons: 'アイコン…',
+    menuBookmark: 'ブックマーク…',
+    menuCrossReference: '相互参照…',
+    menuBreak: '区切り',
+    menuColumnBreak: '段区切り',
+    menuSectionNextPage: 'セクション区切り (次のページから開始)',
+    menuSectionContinuous: 'セクション区切り (現在の位置から開始)',
+    menuSectionOddPage: 'セクション区切り (奇数ページから開始)',
+    menuSectionEvenPage: 'セクション区切り (偶数ページから開始)',
+    menuFootnote: '脚注…',
+    menuCaption: '図表番号…',
+    menuIndexAndTables: '索引と目次…',
+    menuWatermark: '透かし…',
+    menuPageNumbers: 'ページ番号…',
+    menuTextBox: 'テキスト ボックス',
+    menuVerticalTextBox: '縦書きテキスト ボックスの描画',
+    menuAutoText: '定型句',
+    menuAutoTextDialog: '定型句…',
+    menuAutoTextNew: '新規…',
+    menuDateAndTime: '日付と時刻…',
+    menuObject: 'オブジェクト…',
+    menuInsertFile: 'ファイル…',
+    menuField: 'フィールド…',
+    menuAdvancedSymbol: '記号と特殊文字…',
     menuComment: 'コメント',
     menuFormat: '書式',
     menuBold: '太字',
@@ -1100,7 +1952,33 @@ const tMain = createI18n({
     menuAlignJustify: '両端揃え',
     menuFont: 'フォント…',
     menuParagraph: '段落…',
+    menuTextEffects: '文字の効果…',
+    menuDocument: '文書のレイアウト…',
+    menuBulletsAndNumbering: '箇条書きと段落番号…',
+    menuBordersAndShading: '線種とページ罫線と網かけの設定…',
+    menuColumns: '段組み…',
+    menuTabs: 'タブとリーダー…',
+    menuDropCap: 'ドロップ キャップ…',
+    menuTextDirection: '縦書きと横書き…',
+    menuChangeCase: '文字種の変換…',
+    menuAsianLayout: '拡張書式',
+    menuPhoneticGuide: 'ルビ…',
+    menuEncloseCharacters: '囲い文字…',
+    menuHorizontalInVertical: '縦中横…',
+    menuCombineCharacters: '組み文字…',
+    menuTwoLinesInOne: '割注…',
+    menuFitText: '文字の均等割り付け…',
+    menuStyle: 'スタイル…',
+    menuFontSubstitution: 'フォントの置換…',
+    menuFormatObject: 'オブジェクトの書式設定…',
+    menuEquationOptions: '数式オプション…',
+    menuSelectionPane: '選択ウィンドウ…',
     menuTools: 'ツール',
+    menuArrangeAll: '並べて表示',
+    menuMinimizeAll: 'すべてをしまう',
+    menuZoomAll: 'すべてを拡大／縮小',
+    menuMergeAllWindows: 'すべてのウインドウを結合',
+    menuSplit: '分割',
     menuTable: '表',
     menuTableInsert: '挿入',
     menuTableInsertTable: '表…',
@@ -1128,10 +2006,36 @@ const tMain = createI18n({
     menuTableDistributeRows: '行の高さを揃える',
     menuTableDistributeColumns: '列の幅を揃える',
     menuTableRepeatHeader: 'タイトル行の繰り返し',
+    menuTableConvert: '変換',
+    menuTableConvertTextToTable: '文字列を表にする…',
+    menuTableConvertTableToText: '表の解除…',
+    menuTableSort: '並べ替え…',
+    menuTableFormula: '計算式…',
     menuTableGridlines: 'グリッド線の表示',
     menuTableProperties: '表のプロパティ…',
     menuWordCount: '文字カウント…',
     menuAutoCorrect: 'オートコレクトのオプション…',
+    menuSpellingAndGrammar: 'スペル チェックと文章校正',
+    menuSpellingDialog: 'スペル チェックと文章校正…',
+    menuEditor: 'エディター',
+    menuHideSpellingErrors: 'スペル ミスを表示しない',
+    menuHideGrammarErrors: '文章校正エラーを表示しない',
+    menuResetIgnoredWords: '無視した単語と文法をリセット',
+    menuThesaurus: '類義語辞典…',
+    menuHyphenation: 'ハイフネーション…',
+    menuTranslate: '翻訳',
+    menuTranslateSelection: '選択範囲の翻訳',
+    menuTranslateDocument: 'ドキュメントの翻訳',
+    menuSetTranslationLanguage: 'ドキュメントの翻訳言語の設定…',
+    menuLanguage: '言語…',
+    menuTrackChanges: '変更履歴の記録',
+    menuHighlightChanges: '変更箇所の表示…',
+    menuCompareDocuments: '文書の比較…',
+    menuCombineDocuments: '文書の組み込み…',
+    menuProtectDocument: '文書の保護…',
+    menuEnvelopes: '封筒…',
+    menuLabels: 'ラベル…',
+    menuCustomizeKeyboard: 'キーボードのユーザー設定…',
     menuPreferences: '環境設定…',
     menuAiProofread: 'AI 校正',
     menuWindow: 'ウィンドウ',
@@ -1141,6 +2045,7 @@ const tMain = createI18n({
   ko: {
     dlgOpenDoc: '문서 열기',
     filterWord: 'Word 문서',
+    filterTheme: 'Office 테마',
     odtImportMsg: '이 .{ext} 문서를 변환할까요?',
     odtImportDetail:
       'GenOffice은 ODF가 아니라 .docx를 편집합니다. 본문, 제목, 목록, 표, 이미지는 변환되지만 각주, 메모, 텍스트 상자는 완전히 유지되지 않습니다. 원본 파일은 변경되지 않으며, 변환된 .docx는 이후 저장이 기록되는 독립적인 사본입니다.',
@@ -1204,6 +2109,7 @@ const tMain = createI18n({
     menuOpen: '열기…',
     menuOpenRecent: '최근 문서 열기',
     menuNoRecent: '최근 문서 없음',
+    menuRecentMore: '기타…',
     menuClose: '닫기',
     menuSave: '저장',
     menuSaveAs: '다른 이름으로 저장…',
@@ -1216,11 +2122,33 @@ const tMain = createI18n({
     menuEdit: '편집',
     menuUndo: '실행 취소',
     menuRedo: '다시 실행',
+    menuRepeat: '반복',
+    menuCantRepeat: '반복할 수 없음',
     menuCut: '잘라내기',
     menuCopy: '복사',
     menuPaste: '붙여넣기',
     menuPasteMatch: '서식 맞춰 붙여넣기',
     menuFindReplace: '찾기 및 바꾸기…',
+    menuPasteSpecial: '선택하여 붙여넣기…',
+    menuClear: '지우기',
+    menuClearFormatting: '서식 지우기',
+    menuClearContents: '내용',
+    menuFindMenu: '찾기',
+    menuFind: '찾기…',
+    menuFindNext: '다음 찾기',
+    menuFindPrevious: '이전 찾기',
+    menuReplace: '바꾸기…',
+    menuAdvancedFind: '고급 찾기 및 바꾸기…',
+    menuLinks: '연결…',
+    menuSelectData: '데이터 선택…',
+    menuToggleDrawing: '그리기 전환',
+    menuNewFromTemplate: '서식 파일에서 새로 만들기…',
+    menuSaveAsTemplate: '서식 파일로 저장…',
+    menuMove: '이동…',
+    menuRename: '이름 바꾸기…',
+    menuAlwaysOpenReadOnly: '항상 읽기 전용으로 열기',
+    menuReduceFileSize: '파일 크기 줄이기…',
+    menuProperties: '속성…',
     menuGoTo: '이동…',
     menuSelectAll: '모두 선택',
     menuView: '보기',
@@ -1228,6 +2156,24 @@ const tMain = createI18n({
     menuZoomIn: '확대',
     menuZoomOut: '축소',
     menuZoom100: '실제 크기(100%)',
+    menuPrintLayout: '인쇄 모양',
+    menuWebLayout: '웹 모양',
+    menuOutline: '개요',
+    menuDraft: '초안',
+    menuFocus: '포커스',
+    menuRibbon: '리본',
+    menuSidebar: '사이드바',
+    menuThumbnail: '축소판',
+    menuNavigation: '탐색',
+    menuReviewing: '검토',
+    menuSidebarSearch: '검색',
+    menuRuler: '눈금자',
+    menuHeaderFooter: '머리글 및 바닥글',
+    menuFootnotes: '각주',
+    menuMarkup: '메모 및 변경 내용',
+    menuRevealFormatting: '서식 표시',
+    menuZoomDialog: '확대/축소…',
+    menuGridlines: '눈금선',
     menuPageWidth: '페이지 너비',
     menuWholePage: '전체 페이지',
     menuMultiPage: '여러 페이지',
@@ -1240,6 +2186,55 @@ const tMain = createI18n({
     menuInsertPageBreak: '페이지 나누기',
     menuInsertLink: '하이퍼링크…',
     menuInsertEquation: '수식…',
+    menuPictures: '그림',
+    menuPictureFromFile: '파일에서 그림…',
+    menuShape: '도형',
+    menuShapeRectangle: '직사각형',
+    menuShapeRoundedRectangle: '둥근 모서리 직사각형',
+    menuShapeTriangle: '삼각형',
+    menuShapeOval: '타원',
+    menuShapeLine: '선',
+    menuChart: '차트',
+    menuChartColumn: '세로 막대형',
+    menuChartBar: '가로 막대형',
+    menuChartLine: '꺾은선형',
+    menuChartArea: '영역형',
+    menuChartPie: '원형',
+    menuChartTreemap: '트리맵',
+    menuChartSunburst: '선버스트',
+    menuChartHistogram: '히스토그램',
+    menuChartPareto: '파레토',
+    menuChartBoxWhisker: '상자 수염',
+    menuChartScatter: '분산형',
+    menuChartWaterfall: '폭포',
+    menuChartFunnel: '깔때기형',
+    menuChartStock: '주식형',
+    menuChartSurface: '표면형',
+    menuChartRadar: '방사형',
+    menuIcons: '아이콘…',
+    menuBookmark: '책갈피…',
+    menuCrossReference: '상호 참조…',
+    menuBreak: '나누기',
+    menuColumnBreak: '단 나누기',
+    menuSectionNextPage: '구역 나누기(다음 페이지부터)',
+    menuSectionContinuous: '구역 나누기(이어서)',
+    menuSectionOddPage: '구역 나누기(홀수 페이지부터)',
+    menuSectionEvenPage: '구역 나누기(짝수 페이지부터)',
+    menuFootnote: '각주…',
+    menuCaption: '캡션…',
+    menuIndexAndTables: '색인 및 목차…',
+    menuWatermark: '워터마크…',
+    menuPageNumbers: '페이지 번호…',
+    menuTextBox: '텍스트 상자',
+    menuVerticalTextBox: '세로 텍스트 상자 그리기',
+    menuAutoText: '상용구',
+    menuAutoTextDialog: '상용구…',
+    menuAutoTextNew: '새로 만들기…',
+    menuDateAndTime: '날짜 및 시간…',
+    menuObject: '개체…',
+    menuInsertFile: '파일…',
+    menuField: '필드…',
+    menuAdvancedSymbol: '고급 기호…',
     menuComment: '메모',
     menuFormat: '서식',
     menuBold: '굵게',
@@ -1252,7 +2247,33 @@ const tMain = createI18n({
     menuAlignJustify: '양쪽 맞춤',
     menuFont: '글꼴…',
     menuParagraph: '단락…',
+    menuTextEffects: '텍스트 효과…',
+    menuDocument: '문서…',
+    menuBulletsAndNumbering: '글머리 기호 및 번호 매기기…',
+    menuBordersAndShading: '테두리 및 음영…',
+    menuColumns: '단…',
+    menuTabs: '탭…',
+    menuDropCap: '단락의 첫 문자 장식…',
+    menuTextDirection: '텍스트 방향…',
+    menuChangeCase: '대/소문자 바꾸기…',
+    menuAsianLayout: '동아시아 언어 레이아웃',
+    menuPhoneticGuide: '윗주 달기…',
+    menuEncloseCharacters: '원 문자…',
+    menuHorizontalInVertical: '세로 중 가로…',
+    menuCombineCharacters: '문자 겹치기…',
+    menuTwoLinesInOne: '두 줄을 한 줄로…',
+    menuFitText: '글자 맞춤…',
+    menuStyle: '스타일…',
+    menuFontSubstitution: '글꼴 대체…',
+    menuFormatObject: '개체 서식…',
+    menuEquationOptions: '수식 옵션…',
+    menuSelectionPane: '선택 창…',
     menuTools: '도구',
+    menuArrangeAll: '모두 정렬',
+    menuMinimizeAll: '모두 최소화',
+    menuZoomAll: '모두 확대/축소',
+    menuMergeAllWindows: '모든 윈도우 병합',
+    menuSplit: '분할',
     menuTable: '표',
     menuTableInsert: '삽입',
     menuTableInsertTable: '표…',
@@ -1280,10 +2301,36 @@ const tMain = createI18n({
     menuTableDistributeRows: '행 균등 분배',
     menuTableDistributeColumns: '열 균등 분배',
     menuTableRepeatHeader: '머리글 행 반복',
+    menuTableConvert: '변환',
+    menuTableConvertTextToTable: '텍스트를 표로 변환…',
+    menuTableConvertTableToText: '표를 텍스트로 변환…',
+    menuTableSort: '정렬…',
+    menuTableFormula: '수식…',
     menuTableGridlines: '눈금선 보기',
     menuTableProperties: '표 속성…',
     menuWordCount: '단어 개수…',
     menuAutoCorrect: '자동 고침 옵션…',
+    menuSpellingAndGrammar: '맞춤법 및 문법',
+    menuSpellingDialog: '맞춤법 및 문법…',
+    menuEditor: '편집기',
+    menuHideSpellingErrors: '맞춤법 오류 숨기기',
+    menuHideGrammarErrors: '문법 오류 숨기기',
+    menuResetIgnoredWords: '무시한 단어 및 문법 다시 설정',
+    menuThesaurus: '동의어 사전…',
+    menuHyphenation: '하이픈 넣기…',
+    menuTranslate: '번역',
+    menuTranslateSelection: '선택 영역 번역',
+    menuTranslateDocument: '문서 번역',
+    menuSetTranslationLanguage: '문서 번역 언어 설정…',
+    menuLanguage: '언어…',
+    menuTrackChanges: '변경 내용 추적',
+    menuHighlightChanges: '변경 내용 강조…',
+    menuCompareDocuments: '문서 비교…',
+    menuCombineDocuments: '문서 병합…',
+    menuProtectDocument: '문서 보호…',
+    menuEnvelopes: '봉투…',
+    menuLabels: '레이블…',
+    menuCustomizeKeyboard: '키보드 사용자 지정…',
     menuPreferences: '기본 설정…',
     menuAiProofread: 'AI 교정',
     menuWindow: '창',
@@ -1293,6 +2340,7 @@ const tMain = createI18n({
   fr: {
     dlgOpenDoc: 'Ouvrir un document',
     filterWord: 'Documents Word',
+    filterTheme: 'Thèmes Office',
     odtImportMsg: 'Convertir ce document .{ext} ?',
     odtImportDetail:
       'GenOffice modifie des .docx, pas de l’ODF. Le texte, les titres, les listes, les tableaux et les images sont convertis ; les notes de bas de page, les commentaires et les zones de texte ne sont pas entièrement conservés. Le fichier d’origine n’est jamais modifié ; le .docx converti est une copie distincte où s’effectuent les enregistrements suivants.',
@@ -1357,6 +2405,7 @@ const tMain = createI18n({
     menuOpen: 'Ouvrir…',
     menuOpenRecent: 'Ouvrir un document récent',
     menuNoRecent: 'Aucun document récent',
+    menuRecentMore: 'Autres…',
     menuClose: 'Fermer',
     menuSave: 'Enregistrer',
     menuSaveAs: 'Enregistrer sous…',
@@ -1369,11 +2418,33 @@ const tMain = createI18n({
     menuEdit: 'Édition',
     menuUndo: 'Annuler',
     menuRedo: 'Rétablir',
+    menuRepeat: 'Répéter',
+    menuCantRepeat: 'Impossible de répéter',
     menuCut: 'Couper',
     menuCopy: 'Copier',
     menuPaste: 'Coller',
-    menuPasteMatch: 'Coller et adapter le style',
+    menuPasteMatch: 'Coller et respecter la mise en forme',
     menuFindReplace: 'Rechercher et remplacer…',
+    menuPasteSpecial: 'Collage spécial…',
+    menuClear: 'Effacer',
+    menuClearFormatting: 'Effacer la mise en forme',
+    menuClearContents: 'Contenu',
+    menuFindMenu: 'Rechercher',
+    menuFind: 'Rechercher…',
+    menuFindNext: 'Suivant',
+    menuFindPrevious: 'Précédent',
+    menuReplace: 'Remplacer…',
+    menuAdvancedFind: 'Recherche avancée et remplacement…',
+    menuLinks: 'Liaisons…',
+    menuSelectData: 'Sélectionner des données…',
+    menuToggleDrawing: 'Activer/désactiver le dessin',
+    menuNewFromTemplate: 'Nouveau à partir d’un modèle…',
+    menuSaveAsTemplate: 'Enregistrer comme modèle…',
+    menuMove: 'Déplacer…',
+    menuRename: 'Renommer…',
+    menuAlwaysOpenReadOnly: 'Toujours ouvrir en lecture seule',
+    menuReduceFileSize: 'Réduire la taille du fichier…',
+    menuProperties: 'Propriétés…',
     menuGoTo: 'Atteindre…',
     menuSelectAll: 'Tout sélectionner',
     menuView: 'Affichage',
@@ -1381,6 +2452,24 @@ const tMain = createI18n({
     menuZoomIn: 'Zoom avant',
     menuZoomOut: 'Zoom arrière',
     menuZoom100: 'Taille réelle (100 %)',
+    menuPrintLayout: 'Page',
+    menuWebLayout: 'Web',
+    menuOutline: 'Plan',
+    menuDraft: 'Brouillon',
+    menuFocus: 'Focus',
+    menuRibbon: 'Ruban',
+    menuSidebar: 'Barre latérale',
+    menuThumbnail: 'Miniature',
+    menuNavigation: 'Navigation',
+    menuReviewing: 'Révision',
+    menuSidebarSearch: 'Rechercher',
+    menuRuler: 'Règle',
+    menuHeaderFooter: 'En-tête et pied de page',
+    menuFootnotes: 'Notes de bas de page',
+    menuMarkup: 'Marques',
+    menuRevealFormatting: 'Afficher la mise en forme',
+    menuZoomDialog: 'Zoom…',
+    menuGridlines: 'Quadrillage',
     menuPageWidth: 'Largeur de page',
     menuWholePage: 'Page entière',
     menuMultiPage: 'Plusieurs pages',
@@ -1393,6 +2482,55 @@ const tMain = createI18n({
     menuInsertPageBreak: 'Saut de page',
     menuInsertLink: 'Lien hypertexte…',
     menuInsertEquation: 'Équation…',
+    menuPictures: 'Images',
+    menuPictureFromFile: 'Image à partir d’un fichier…',
+    menuShape: 'Forme',
+    menuShapeRectangle: 'Rectangle',
+    menuShapeRoundedRectangle: 'Rectangle à coins arrondis',
+    menuShapeTriangle: 'Triangle',
+    menuShapeOval: 'Ovale',
+    menuShapeLine: 'Trait',
+    menuChart: 'Graphique',
+    menuChartColumn: 'Histogramme',
+    menuChartBar: 'Barres',
+    menuChartLine: 'Courbes',
+    menuChartArea: 'Aires',
+    menuChartPie: 'Secteurs',
+    menuChartTreemap: 'Compartimentage',
+    menuChartSunburst: 'Rayons de soleil',
+    menuChartHistogram: 'Histogramme de fréquences',
+    menuChartPareto: 'Pareto',
+    menuChartBoxWhisker: 'Zone et valeur',
+    menuChartScatter: 'Nuage de points (XY)',
+    menuChartWaterfall: 'Cascade',
+    menuChartFunnel: 'Entonnoir',
+    menuChartStock: 'Boursier',
+    menuChartSurface: 'Surface',
+    menuChartRadar: 'Radar',
+    menuIcons: 'Icônes…',
+    menuBookmark: 'Signet…',
+    menuCrossReference: 'Renvoi…',
+    menuBreak: 'Saut',
+    menuColumnBreak: 'Saut de colonne',
+    menuSectionNextPage: 'Saut de section (page suivante)',
+    menuSectionContinuous: 'Saut de section (continu)',
+    menuSectionOddPage: 'Saut de section (page impaire)',
+    menuSectionEvenPage: 'Saut de section (page paire)',
+    menuFootnote: 'Note de bas de page…',
+    menuCaption: 'Légende…',
+    menuIndexAndTables: 'Tables et index…',
+    menuWatermark: 'Filigrane…',
+    menuPageNumbers: 'Numéros de page…',
+    menuTextBox: 'Zone de texte',
+    menuVerticalTextBox: 'Dessiner une zone de texte verticale',
+    menuAutoText: 'Insertion automatique',
+    menuAutoTextDialog: 'Insertion automatique…',
+    menuAutoTextNew: 'Nouveau…',
+    menuDateAndTime: 'Date et heure…',
+    menuObject: 'Objet…',
+    menuInsertFile: 'Fichier…',
+    menuField: 'Champ…',
+    menuAdvancedSymbol: 'Caractères spéciaux…',
     menuComment: 'Commentaire',
     menuFormat: 'Format',
     menuBold: 'Gras',
@@ -1405,7 +2543,33 @@ const tMain = createI18n({
     menuAlignJustify: 'Justifier',
     menuFont: 'Police…',
     menuParagraph: 'Paragraphe…',
+    menuTextEffects: 'Effets de texte…',
+    menuDocument: 'Document…',
+    menuBulletsAndNumbering: 'Puces et numéros…',
+    menuBordersAndShading: 'Bordure et trame…',
+    menuColumns: 'Colonnes…',
+    menuTabs: 'Tabulations…',
+    menuDropCap: 'Lettrine…',
+    menuTextDirection: 'Orientation du texte…',
+    menuChangeCase: 'Modifier la casse…',
+    menuAsianLayout: 'Disposition asiatique',
+    menuPhoneticGuide: 'Guide phonétique…',
+    menuEncloseCharacters: 'Caractères entourés…',
+    menuHorizontalInVertical: 'Horizontal dans vertical…',
+    menuCombineCharacters: 'Combiner des caractères…',
+    menuTwoLinesInOne: 'Deux lignes en une…',
+    menuFitText: 'Ajuster le texte…',
+    menuStyle: 'Style…',
+    menuFontSubstitution: 'Substitution de polices…',
+    menuFormatObject: 'Format de l’objet…',
+    menuEquationOptions: 'Options d’équation…',
+    menuSelectionPane: 'Volet Sélection…',
     menuTools: 'Outils',
+    menuArrangeAll: 'Réorganiser tout',
+    menuMinimizeAll: 'Tout placer dans le Dock',
+    menuZoomAll: 'Tout réduire/agrandir',
+    menuMergeAllWindows: 'Fusionner toutes les fenêtres',
+    menuSplit: 'Fractionner',
     menuTable: 'Tableau',
     menuTableInsert: 'Insérer',
     menuTableInsertTable: 'Tableau…',
@@ -1433,10 +2597,36 @@ const tMain = createI18n({
     menuTableDistributeRows: 'Uniformiser la hauteur des lignes',
     menuTableDistributeColumns: 'Uniformiser la largeur des colonnes',
     menuTableRepeatHeader: 'Répéter les lignes d’en-tête',
+    menuTableConvert: 'Convertir',
+    menuTableConvertTextToTable: 'Convertir le texte en tableau…',
+    menuTableConvertTableToText: 'Convertir le tableau en texte…',
+    menuTableSort: 'Trier…',
+    menuTableFormula: 'Formule…',
     menuTableGridlines: 'Afficher le quadrillage',
     menuTableProperties: 'Propriétés du tableau…',
     menuWordCount: 'Statistiques…',
     menuAutoCorrect: 'Options de correction automatique…',
+    menuSpellingAndGrammar: 'Grammaire et orthographe',
+    menuSpellingDialog: 'Grammaire et orthographe…',
+    menuEditor: 'Rédacteur',
+    menuHideSpellingErrors: 'Masquer les fautes d’orthographe',
+    menuHideGrammarErrors: 'Masquer les fautes de grammaire',
+    menuResetIgnoredWords: 'Réinitialiser les mots et la grammaire ignorés',
+    menuThesaurus: 'Dictionnaire des synonymes…',
+    menuHyphenation: 'Coupure de mots…',
+    menuTranslate: 'Traduire',
+    menuTranslateSelection: 'Traduire la sélection',
+    menuTranslateDocument: 'Traduire le document',
+    menuSetTranslationLanguage: 'Définir la langue de traduction du document…',
+    menuLanguage: 'Langue…',
+    menuTrackChanges: 'Suivi des modifications',
+    menuHighlightChanges: 'Afficher les modifications…',
+    menuCompareDocuments: 'Comparer des documents…',
+    menuCombineDocuments: 'Combiner des documents…',
+    menuProtectDocument: 'Protéger le document…',
+    menuEnvelopes: 'Enveloppes…',
+    menuLabels: 'Étiquettes…',
+    menuCustomizeKeyboard: 'Personnaliser le clavier…',
     menuPreferences: 'Préférences…',
     menuAiProofread: 'Relecture IA',
     menuWindow: 'Fenêtre',
@@ -1446,6 +2636,7 @@ const tMain = createI18n({
   de: {
     dlgOpenDoc: 'Dokument öffnen',
     filterWord: 'Word-Dokumente',
+    filterTheme: 'Office-Designs',
     odtImportMsg: 'Dieses .{ext}-Dokument konvertieren?',
     odtImportDetail:
       'GenOffice bearbeitet .docx, nicht ODF. Text, Überschriften, Listen, Tabellen und Bilder werden übernommen; Fußnoten, Kommentare und Textfelder werden nicht vollständig bewahrt. Die Originaldatei bleibt unverändert; die konvertierte .docx-Kopie ist eigenständig, und spätere Speicherungen landen in ihr.',
@@ -1510,6 +2701,7 @@ const tMain = createI18n({
     menuOpen: 'Öffnen…',
     menuOpenRecent: 'Zuletzt verwendete Dokumente',
     menuNoRecent: 'Keine zuletzt verwendeten Dokumente',
+    menuRecentMore: 'Weitere…',
     menuClose: 'Schließen',
     menuSave: 'Speichern',
     menuSaveAs: 'Speichern unter…',
@@ -1522,11 +2714,33 @@ const tMain = createI18n({
     menuEdit: 'Bearbeiten',
     menuUndo: 'Rückgängig',
     menuRedo: 'Wiederholen',
+    menuRepeat: 'Befehl wiederholen',
+    menuCantRepeat: 'Wiederholen nicht möglich',
     menuCut: 'Ausschneiden',
     menuCopy: 'Kopieren',
     menuPaste: 'Einfügen',
-    menuPasteMatch: 'Einfügen und Stil anpassen',
+    menuPasteMatch: 'Einfügen und Formatierung anpassen',
     menuFindReplace: 'Suchen und Ersetzen…',
+    menuPasteSpecial: 'Inhalte einfügen…',
+    menuClear: 'Löschen',
+    menuClearFormatting: 'Formatierung löschen',
+    menuClearContents: 'Inhalt',
+    menuFindMenu: 'Suchen',
+    menuFind: 'Suchen…',
+    menuFindNext: 'Weitersuchen',
+    menuFindPrevious: 'Vorheriges suchen',
+    menuReplace: 'Ersetzen…',
+    menuAdvancedFind: 'Erweitertes Suchen und Ersetzen…',
+    menuLinks: 'Verknüpfungen…',
+    menuSelectData: 'Daten auswählen…',
+    menuToggleDrawing: 'Zeichnung umschalten',
+    menuNewFromTemplate: 'Neu aus Vorlage…',
+    menuSaveAsTemplate: 'Als Vorlage speichern…',
+    menuMove: 'Verschieben…',
+    menuRename: 'Umbenennen…',
+    menuAlwaysOpenReadOnly: 'Immer schreibgeschützt öffnen',
+    menuReduceFileSize: 'Dateigröße verringern…',
+    menuProperties: 'Eigenschaften…',
     menuGoTo: 'Gehe zu…',
     menuSelectAll: 'Alles auswählen',
     menuView: 'Ansicht',
@@ -1534,6 +2748,24 @@ const tMain = createI18n({
     menuZoomIn: 'Vergrößern',
     menuZoomOut: 'Verkleinern',
     menuZoom100: 'Originalgröße (100 %)',
+    menuPrintLayout: 'Drucklayout',
+    menuWebLayout: 'Weblayout',
+    menuOutline: 'Gliederung',
+    menuDraft: 'Entwurf',
+    menuFocus: 'Fokus',
+    menuRibbon: 'Menüband',
+    menuSidebar: 'Randleiste',
+    menuThumbnail: 'Miniaturansicht',
+    menuNavigation: 'Navigation',
+    menuReviewing: 'Überarbeiten',
+    menuSidebarSearch: 'Suchen',
+    menuRuler: 'Lineal',
+    menuHeaderFooter: 'Kopf- und Fußzeile',
+    menuFootnotes: 'Fußnoten',
+    menuMarkup: 'Markup',
+    menuRevealFormatting: 'Formatierung anzeigen',
+    menuZoomDialog: 'Zoom…',
+    menuGridlines: 'Gitternetzlinien',
     menuPageWidth: 'Seitenbreite',
     menuWholePage: 'Ganze Seite',
     menuMultiPage: 'Mehrere Seiten',
@@ -1546,6 +2778,55 @@ const tMain = createI18n({
     menuInsertPageBreak: 'Seitenumbruch',
     menuInsertLink: 'Hyperlink…',
     menuInsertEquation: 'Formel…',
+    menuPictures: 'Bilder',
+    menuPictureFromFile: 'Bild aus Datei…',
+    menuShape: 'Form',
+    menuShapeRectangle: 'Rechteck',
+    menuShapeRoundedRectangle: 'Abgerundetes Rechteck',
+    menuShapeTriangle: 'Dreieck',
+    menuShapeOval: 'Ellipse',
+    menuShapeLine: 'Linie',
+    menuChart: 'Diagramm',
+    menuChartColumn: 'Säule',
+    menuChartBar: 'Balken',
+    menuChartLine: 'Linie',
+    menuChartArea: 'Fläche',
+    menuChartPie: 'Kreis',
+    menuChartTreemap: 'Treemap',
+    menuChartSunburst: 'Sunburst',
+    menuChartHistogram: 'Histogramm',
+    menuChartPareto: 'Pareto',
+    menuChartBoxWhisker: 'Kastengrafik',
+    menuChartScatter: 'Punkt (XY)',
+    menuChartWaterfall: 'Wasserfall',
+    menuChartFunnel: 'Trichter',
+    menuChartStock: 'Kurs',
+    menuChartSurface: 'Oberfläche',
+    menuChartRadar: 'Netz',
+    menuIcons: 'Symbole…',
+    menuBookmark: 'Textmarke…',
+    menuCrossReference: 'Querverweis…',
+    menuBreak: 'Umbruch',
+    menuColumnBreak: 'Spaltenumbruch',
+    menuSectionNextPage: 'Abschnittsumbruch (Nächste Seite)',
+    menuSectionContinuous: 'Abschnittsumbruch (Fortlaufend)',
+    menuSectionOddPage: 'Abschnittsumbruch (Ungerade Seite)',
+    menuSectionEvenPage: 'Abschnittsumbruch (Gerade Seite)',
+    menuFootnote: 'Fußnote…',
+    menuCaption: 'Beschriftung…',
+    menuIndexAndTables: 'Index und Verzeichnisse…',
+    menuWatermark: 'Wasserzeichen…',
+    menuPageNumbers: 'Seitenzahlen…',
+    menuTextBox: 'Textfeld',
+    menuVerticalTextBox: 'Vertikales Textfeld zeichnen',
+    menuAutoText: 'AutoText',
+    menuAutoTextDialog: 'AutoText…',
+    menuAutoTextNew: 'Neu…',
+    menuDateAndTime: 'Datum und Uhrzeit…',
+    menuObject: 'Objekt…',
+    menuInsertFile: 'Datei…',
+    menuField: 'Feld…',
+    menuAdvancedSymbol: 'Erweitertes Symbol…',
     menuComment: 'Kommentar',
     menuFormat: 'Format',
     menuBold: 'Fett',
@@ -1558,7 +2839,33 @@ const tMain = createI18n({
     menuAlignJustify: 'Blocksatz',
     menuFont: 'Schriftart…',
     menuParagraph: 'Absatz…',
+    menuTextEffects: 'Texteffekte…',
+    menuDocument: 'Dokument…',
+    menuBulletsAndNumbering: 'Aufzählungszeichen und Nummerierung…',
+    menuBordersAndShading: 'Rahmen und Schattierung…',
+    menuColumns: 'Spalten…',
+    menuTabs: 'Tabstopps…',
+    menuDropCap: 'Initiale…',
+    menuTextDirection: 'Textrichtung…',
+    menuChangeCase: 'Groß-/Kleinschreibung…',
+    menuAsianLayout: 'Asiatisches Layout',
+    menuPhoneticGuide: 'Phonetische Leitzeichen…',
+    menuEncloseCharacters: 'Eingeschlossene Zeichen…',
+    menuHorizontalInVertical: 'Horizontal in vertikal…',
+    menuCombineCharacters: 'Zeichen kombinieren…',
+    menuTwoLinesInOne: 'Zwei Zeilen in einer…',
+    menuFitText: 'Text einpassen…',
+    menuStyle: 'Formatvorlage…',
+    menuFontSubstitution: 'Schriftartersetzung…',
+    menuFormatObject: 'Objekt formatieren…',
+    menuEquationOptions: 'Formeloptionen…',
+    menuSelectionPane: 'Auswahlbereich…',
     menuTools: 'Extras',
+    menuArrangeAll: 'Alle anordnen',
+    menuMinimizeAll: 'Alle im Dock ablegen',
+    menuZoomAll: 'Alle zoomen',
+    menuMergeAllWindows: 'Alle Fenster zusammenführen',
+    menuSplit: 'Teilen',
     menuTable: 'Tabelle',
     menuTableInsert: 'Einfügen',
     menuTableInsertTable: 'Tabelle…',
@@ -1586,10 +2893,36 @@ const tMain = createI18n({
     menuTableDistributeRows: 'Zeilen gleichmäßig verteilen',
     menuTableDistributeColumns: 'Spalten gleichmäßig verteilen',
     menuTableRepeatHeader: 'Überschriftenzeilen wiederholen',
+    menuTableConvert: 'Umwandeln',
+    menuTableConvertTextToTable: 'Text in Tabelle umwandeln…',
+    menuTableConvertTableToText: 'Tabelle in Text umwandeln…',
+    menuTableSort: 'Sortieren…',
+    menuTableFormula: 'Formel…',
     menuTableGridlines: 'Gitternetzlinien anzeigen',
     menuTableProperties: 'Tabelleneigenschaften…',
     menuWordCount: 'Wörter zählen…',
     menuAutoCorrect: 'AutoKorrektur-Optionen…',
+    menuSpellingAndGrammar: 'Rechtschreibung und Grammatik',
+    menuSpellingDialog: 'Rechtschreibung und Grammatik…',
+    menuEditor: 'Editor',
+    menuHideSpellingErrors: 'Rechtschreibfehler ausblenden',
+    menuHideGrammarErrors: 'Grammatikfehler ausblenden',
+    menuResetIgnoredWords: 'Ignorierte Wörter und Grammatik zurücksetzen',
+    menuThesaurus: 'Thesaurus…',
+    menuHyphenation: 'Silbentrennung…',
+    menuTranslate: 'Übersetzen',
+    menuTranslateSelection: 'Auswahl übersetzen',
+    menuTranslateDocument: 'Dokument übersetzen',
+    menuSetTranslationLanguage: 'Übersetzungssprache für Dokument festlegen…',
+    menuLanguage: 'Sprache…',
+    menuTrackChanges: 'Änderungen nachverfolgen',
+    menuHighlightChanges: 'Änderungen hervorheben…',
+    menuCompareDocuments: 'Dokumente vergleichen…',
+    menuCombineDocuments: 'Dokumente kombinieren…',
+    menuProtectDocument: 'Dokument schützen…',
+    menuEnvelopes: 'Umschläge…',
+    menuLabels: 'Etiketten…',
+    menuCustomizeKeyboard: 'Tastatur anpassen…',
     menuPreferences: 'Einstellungen…',
     menuAiProofread: 'KI-Korrektur',
     menuWindow: 'Fenster',
@@ -1599,6 +2932,7 @@ const tMain = createI18n({
   es: {
     dlgOpenDoc: 'Abrir documento',
     filterWord: 'Documentos de Word',
+    filterTheme: 'Temas de Office',
     odtImportMsg: '¿Convertir este documento .{ext}?',
     odtImportDetail:
       'GenOffice edita .docx, no ODF. El texto, los títulos, las listas, las tablas y las imágenes se convierten; las notas al pie, los comentarios y los cuadros de texto no se conservan por completo. El archivo original nunca se modifica; el .docx convertido es una copia independiente en la que se guardan los cambios posteriores.',
@@ -1663,6 +2997,7 @@ const tMain = createI18n({
     menuOpen: 'Abrir…',
     menuOpenRecent: 'Abrir recientes',
     menuNoRecent: 'No hay documentos recientes',
+    menuRecentMore: 'Más…',
     menuClose: 'Cerrar',
     menuSave: 'Guardar',
     menuSaveAs: 'Guardar como…',
@@ -1675,11 +3010,33 @@ const tMain = createI18n({
     menuEdit: 'Edición',
     menuUndo: 'Deshacer',
     menuRedo: 'Rehacer',
+    menuRepeat: 'Repetir',
+    menuCantRepeat: 'No se puede repetir',
     menuCut: 'Cortar',
     menuCopy: 'Copiar',
     menuPaste: 'Pegar',
-    menuPasteMatch: 'Pegar con el mismo estilo',
+    menuPasteMatch: 'Pegar y hacer coincidir formato',
     menuFindReplace: 'Buscar y reemplazar…',
+    menuPasteSpecial: 'Pegado especial…',
+    menuClear: 'Borrar',
+    menuClearFormatting: 'Borrar formato',
+    menuClearContents: 'Contenido',
+    menuFindMenu: 'Buscar',
+    menuFind: 'Buscar…',
+    menuFindNext: 'Buscar siguiente',
+    menuFindPrevious: 'Buscar anterior',
+    menuReplace: 'Reemplazar…',
+    menuAdvancedFind: 'Búsqueda avanzada y reemplazo…',
+    menuLinks: 'Vínculos…',
+    menuSelectData: 'Seleccionar datos…',
+    menuToggleDrawing: 'Alternar dibujo',
+    menuNewFromTemplate: 'Nuevo a partir de plantilla…',
+    menuSaveAsTemplate: 'Guardar como plantilla…',
+    menuMove: 'Mover…',
+    menuRename: 'Cambiar nombre…',
+    menuAlwaysOpenReadOnly: 'Abrir siempre como solo lectura',
+    menuReduceFileSize: 'Reducir tamaño de archivo…',
+    menuProperties: 'Propiedades…',
     menuGoTo: 'Ir a…',
     menuSelectAll: 'Seleccionar todo',
     menuView: 'Ver',
@@ -1687,6 +3044,24 @@ const tMain = createI18n({
     menuZoomIn: 'Acercar',
     menuZoomOut: 'Alejar',
     menuZoom100: 'Tamaño real (100 %)',
+    menuPrintLayout: 'Diseño de impresión',
+    menuWebLayout: 'Diseño web',
+    menuOutline: 'Esquema',
+    menuDraft: 'Borrador',
+    menuFocus: 'Enfoque',
+    menuRibbon: 'Cinta de opciones',
+    menuSidebar: 'Barra lateral',
+    menuThumbnail: 'Miniatura',
+    menuNavigation: 'Navegación',
+    menuReviewing: 'Revisión',
+    menuSidebarSearch: 'Buscar',
+    menuRuler: 'Regla',
+    menuHeaderFooter: 'Encabezado y pie de página',
+    menuFootnotes: 'Notas al pie',
+    menuMarkup: 'Marcas',
+    menuRevealFormatting: 'Mostrar formato',
+    menuZoomDialog: 'Zoom…',
+    menuGridlines: 'Líneas de cuadrícula',
     menuPageWidth: 'Ancho de página',
     menuWholePage: 'Página completa',
     menuMultiPage: 'Varias páginas',
@@ -1699,6 +3074,55 @@ const tMain = createI18n({
     menuInsertPageBreak: 'Salto de página',
     menuInsertLink: 'Hipervínculo…',
     menuInsertEquation: 'Ecuación…',
+    menuPictures: 'Imágenes',
+    menuPictureFromFile: 'Imagen desde archivo…',
+    menuShape: 'Forma',
+    menuShapeRectangle: 'Rectángulo',
+    menuShapeRoundedRectangle: 'Rectángulo redondeado',
+    menuShapeTriangle: 'Triángulo',
+    menuShapeOval: 'Elipse',
+    menuShapeLine: 'Línea',
+    menuChart: 'Gráfico',
+    menuChartColumn: 'Columnas',
+    menuChartBar: 'Barras',
+    menuChartLine: 'Líneas',
+    menuChartArea: 'Áreas',
+    menuChartPie: 'Circular',
+    menuChartTreemap: 'Rectángulos',
+    menuChartSunburst: 'Proyección solar',
+    menuChartHistogram: 'Histograma',
+    menuChartPareto: 'Pareto',
+    menuChartBoxWhisker: 'Cajas y bigotes',
+    menuChartScatter: 'X Y (dispersión)',
+    menuChartWaterfall: 'Cascada',
+    menuChartFunnel: 'Embudo',
+    menuChartStock: 'Cotizaciones',
+    menuChartSurface: 'Superficie',
+    menuChartRadar: 'Radial',
+    menuIcons: 'Iconos…',
+    menuBookmark: 'Marcador…',
+    menuCrossReference: 'Referencia cruzada…',
+    menuBreak: 'Salto',
+    menuColumnBreak: 'Salto de columna',
+    menuSectionNextPage: 'Salto de sección (página siguiente)',
+    menuSectionContinuous: 'Salto de sección (continuo)',
+    menuSectionOddPage: 'Salto de sección (página impar)',
+    menuSectionEvenPage: 'Salto de sección (página par)',
+    menuFootnote: 'Nota al pie…',
+    menuCaption: 'Título…',
+    menuIndexAndTables: 'Índice y tablas…',
+    menuWatermark: 'Marca de agua…',
+    menuPageNumbers: 'Números de página…',
+    menuTextBox: 'Cuadro de texto',
+    menuVerticalTextBox: 'Dibujar cuadro de texto vertical',
+    menuAutoText: 'Autotexto',
+    menuAutoTextDialog: 'Autotexto…',
+    menuAutoTextNew: 'Nuevo…',
+    menuDateAndTime: 'Fecha y hora…',
+    menuObject: 'Objeto…',
+    menuInsertFile: 'Archivo…',
+    menuField: 'Campo…',
+    menuAdvancedSymbol: 'Símbolo avanzado…',
     menuComment: 'Comentario',
     menuFormat: 'Formato',
     menuBold: 'Negrita',
@@ -1711,7 +3135,33 @@ const tMain = createI18n({
     menuAlignJustify: 'Justificar',
     menuFont: 'Fuente…',
     menuParagraph: 'Párrafo…',
+    menuTextEffects: 'Efectos de texto…',
+    menuDocument: 'Documento…',
+    menuBulletsAndNumbering: 'Numeración y viñetas…',
+    menuBordersAndShading: 'Bordes y sombreado…',
+    menuColumns: 'Columnas…',
+    menuTabs: 'Tabulaciones…',
+    menuDropCap: 'Letra capital…',
+    menuTextDirection: 'Dirección del texto…',
+    menuChangeCase: 'Cambiar mayúsculas y minúsculas…',
+    menuAsianLayout: 'Diseño asiático',
+    menuPhoneticGuide: 'Guía fonética…',
+    menuEncloseCharacters: 'Caracteres en círculo…',
+    menuHorizontalInVertical: 'Horizontal en vertical…',
+    menuCombineCharacters: 'Combinar caracteres…',
+    menuTwoLinesInOne: 'Dos líneas en una…',
+    menuFitText: 'Ajustar texto…',
+    menuStyle: 'Estilo…',
+    menuFontSubstitution: 'Sustitución de fuentes…',
+    menuFormatObject: 'Formato de objeto…',
+    menuEquationOptions: 'Opciones de ecuación…',
+    menuSelectionPane: 'Panel de selección…',
     menuTools: 'Herramientas',
+    menuArrangeAll: 'Organizar todo',
+    menuMinimizeAll: 'Minimizar todo',
+    menuZoomAll: 'Aplicar zoom a todo',
+    menuMergeAllWindows: 'Fusionar todas las ventanas',
+    menuSplit: 'Dividir',
     menuTable: 'Tabla',
     menuTableInsert: 'Insertar',
     menuTableInsertTable: 'Tabla…',
@@ -1739,10 +3189,36 @@ const tMain = createI18n({
     menuTableDistributeRows: 'Distribuir filas uniformemente',
     menuTableDistributeColumns: 'Distribuir columnas uniformemente',
     menuTableRepeatHeader: 'Repetir filas de encabezado',
+    menuTableConvert: 'Convertir',
+    menuTableConvertTextToTable: 'Convertir texto en tabla…',
+    menuTableConvertTableToText: 'Convertir tabla en texto…',
+    menuTableSort: 'Ordenar…',
+    menuTableFormula: 'Fórmula…',
     menuTableGridlines: 'Ver líneas de cuadrícula',
     menuTableProperties: 'Propiedades de tabla…',
     menuWordCount: 'Contar palabras…',
     menuAutoCorrect: 'Opciones de autocorrección…',
+    menuSpellingAndGrammar: 'Ortografía y gramática',
+    menuSpellingDialog: 'Ortografía y gramática…',
+    menuEditor: 'Editor',
+    menuHideSpellingErrors: 'Ocultar errores de ortografía',
+    menuHideGrammarErrors: 'Ocultar errores gramaticales',
+    menuResetIgnoredWords: 'Restablecer palabras y gramática omitidas',
+    menuThesaurus: 'Sinónimos…',
+    menuHyphenation: 'Guiones…',
+    menuTranslate: 'Traducir',
+    menuTranslateSelection: 'Traducir selección',
+    menuTranslateDocument: 'Traducir documento',
+    menuSetTranslationLanguage: 'Establecer idioma de traducción del documento…',
+    menuLanguage: 'Idioma…',
+    menuTrackChanges: 'Control de cambios',
+    menuHighlightChanges: 'Resaltar cambios…',
+    menuCompareDocuments: 'Comparar documentos…',
+    menuCombineDocuments: 'Combinar documentos…',
+    menuProtectDocument: 'Proteger documento…',
+    menuEnvelopes: 'Sobres…',
+    menuLabels: 'Etiquetas…',
+    menuCustomizeKeyboard: 'Personalizar teclado…',
     menuPreferences: 'Preferencias…',
     menuAiProofread: 'Corrección con IA',
     menuWindow: 'Ventana',
@@ -1752,6 +3228,7 @@ const tMain = createI18n({
   th: {
     dlgOpenDoc: 'เปิดเอกสาร',
     filterWord: 'เอกสาร Word',
+    filterTheme: 'ธีม Office',
     odtImportMsg: 'แปลงเอกสาร .{ext} นี้ไหม?',
     odtImportDetail:
       'GenOffice แก้ไข .docx ไม่ใช่ ODF ข้อความ หัวข้อ รายการ ตาราง และรูปภาพจะถูกแปลง ส่วนเชิงอรรถ ความคิดเห็น และกล่องข้อความจะไม่ถูกเก็บไว้ทั้งหมด ไฟล์ต้นทางจะไม่ถูกแก้ไข และไฟล์ .docx ที่แปลงแล้วเป็นสำเนาแยกต่างหากที่การบันทึกครั้งต่อไปจะเขียนลง',
@@ -1814,6 +3291,7 @@ const tMain = createI18n({
     menuOpen: 'เปิด…',
     menuOpenRecent: 'เปิดเอกสารล่าสุด',
     menuNoRecent: 'ไม่มีเอกสารล่าสุด',
+    menuRecentMore: 'เพิ่มเติม…',
     menuClose: 'ปิด',
     menuSave: 'บันทึก',
     menuSaveAs: 'บันทึกเป็น…',
@@ -1826,11 +3304,33 @@ const tMain = createI18n({
     menuEdit: 'แก้ไข',
     menuUndo: 'เลิกทำ',
     menuRedo: 'ทำซ้ำ',
+    menuRepeat: 'ทำซ้ำคำสั่ง',
+    menuCantRepeat: 'ทำซ้ำไม่ได้',
     menuCut: 'ตัด',
     menuCopy: 'คัดลอก',
     menuPaste: 'วาง',
-    menuPasteMatch: 'วางแบบจับคู่ลักษณะ',
+    menuPasteMatch: 'วางและจับคู่การจัดรูปแบบ',
     menuFindReplace: 'ค้นหาและแทนที่…',
+    menuPasteSpecial: 'วางแบบพิเศษ…',
+    menuClear: 'ล้าง',
+    menuClearFormatting: 'ล้างการจัดรูปแบบ',
+    menuClearContents: 'เนื้อหา',
+    menuFindMenu: 'ค้นหา',
+    menuFind: 'ค้นหา…',
+    menuFindNext: 'ค้นหาถัดไป',
+    menuFindPrevious: 'ค้นหาก่อนหน้า',
+    menuReplace: 'แทนที่…',
+    menuAdvancedFind: 'การค้นหาและแทนที่ขั้นสูง…',
+    menuLinks: 'ลิงก์…',
+    menuSelectData: 'เลือกข้อมูล…',
+    menuToggleDrawing: 'สลับการวาด',
+    menuNewFromTemplate: 'สร้างจากเทมเพลต…',
+    menuSaveAsTemplate: 'บันทึกเป็นเทมเพลต…',
+    menuMove: 'ย้าย…',
+    menuRename: 'เปลี่ยนชื่อ…',
+    menuAlwaysOpenReadOnly: 'เปิดแบบอ่านอย่างเดียวเสมอ',
+    menuReduceFileSize: 'ลดขนาดไฟล์…',
+    menuProperties: 'คุณสมบัติ…',
     menuGoTo: 'ไปที่…',
     menuSelectAll: 'เลือกทั้งหมด',
     menuView: 'มุมมอง',
@@ -1838,6 +3338,24 @@ const tMain = createI18n({
     menuZoomIn: 'ขยาย',
     menuZoomOut: 'ย่อ',
     menuZoom100: 'ขนาดจริง (100%)',
+    menuPrintLayout: 'เค้าโครงเหมือนพิมพ์',
+    menuWebLayout: 'เค้าโครงเว็บ',
+    menuOutline: 'เค้าร่าง',
+    menuDraft: 'แบบร่าง',
+    menuFocus: 'โฟกัส',
+    menuRibbon: 'ริบบอน',
+    menuSidebar: 'แถบด้านข้าง',
+    menuThumbnail: 'รูปขนาดย่อ',
+    menuNavigation: 'การนำทาง',
+    menuReviewing: 'การรีวิว',
+    menuSidebarSearch: 'ค้นหา',
+    menuRuler: 'ไม้บรรทัด',
+    menuHeaderFooter: 'หัวกระดาษและท้ายกระดาษ',
+    menuFootnotes: 'เชิงอรรถ',
+    menuMarkup: 'มาร์กอัป',
+    menuRevealFormatting: 'แสดงการจัดรูปแบบ',
+    menuZoomDialog: 'ย่อ/ขยาย…',
+    menuGridlines: 'เส้นตาราง',
     menuPageWidth: 'ความกว้างของหน้า',
     menuWholePage: 'ทั้งหน้า',
     menuMultiPage: 'หลายหน้า',
@@ -1850,6 +3368,55 @@ const tMain = createI18n({
     menuInsertPageBreak: 'ตัวแบ่งหน้า',
     menuInsertLink: 'ไฮเปอร์ลิงก์…',
     menuInsertEquation: 'สมการ…',
+    menuPictures: 'รูปภาพ',
+    menuPictureFromFile: 'รูปภาพจากไฟล์…',
+    menuShape: 'รูปร่าง',
+    menuShapeRectangle: 'สี่เหลี่ยมผืนผ้า',
+    menuShapeRoundedRectangle: 'สี่เหลี่ยมผืนผ้ามุมมน',
+    menuShapeTriangle: 'สามเหลี่ยม',
+    menuShapeOval: 'วงรี',
+    menuShapeLine: 'เส้น',
+    menuChart: 'แผนภูมิ',
+    menuChartColumn: 'คอลัมน์',
+    menuChartBar: 'แท่ง',
+    menuChartLine: 'เส้น',
+    menuChartArea: 'พื้นที่',
+    menuChartPie: 'วงกลม',
+    menuChartTreemap: 'แผนภูมิต้นไม้',
+    menuChartSunburst: 'ซันเบิร์สต์',
+    menuChartHistogram: 'ฮิสโทแกรม',
+    menuChartPareto: 'พาเรโต',
+    menuChartBoxWhisker: 'กล่องและหนวด',
+    menuChartScatter: 'X Y (กระจาย)',
+    menuChartWaterfall: 'น้ำตก',
+    menuChartFunnel: 'กรวย',
+    menuChartStock: 'หุ้น',
+    menuChartSurface: 'พื้นผิว',
+    menuChartRadar: 'เรดาร์',
+    menuIcons: 'ไอคอน…',
+    menuBookmark: 'บุ๊กมาร์ก…',
+    menuCrossReference: 'การอ้างอิงโยง…',
+    menuBreak: 'ตัวแบ่ง',
+    menuColumnBreak: 'ตัวแบ่งคอลัมน์',
+    menuSectionNextPage: 'ตัวแบ่งส่วน (หน้าถัดไป)',
+    menuSectionContinuous: 'ตัวแบ่งส่วน (ต่อเนื่อง)',
+    menuSectionOddPage: 'ตัวแบ่งส่วน (หน้าคี่)',
+    menuSectionEvenPage: 'ตัวแบ่งส่วน (หน้าคู่)',
+    menuFootnote: 'เชิงอรรถ…',
+    menuCaption: 'คำอธิบายภาพ…',
+    menuIndexAndTables: 'ดัชนีและสารบัญ…',
+    menuWatermark: 'ลายน้ำ…',
+    menuPageNumbers: 'หมายเลขหน้า…',
+    menuTextBox: 'กล่องข้อความ',
+    menuVerticalTextBox: 'วาดกล่องข้อความแนวตั้ง',
+    menuAutoText: 'ข้อความอัตโนมัติ',
+    menuAutoTextDialog: 'ข้อความอัตโนมัติ…',
+    menuAutoTextNew: 'สร้าง…',
+    menuDateAndTime: 'วันที่และเวลา…',
+    menuObject: 'วัตถุ…',
+    menuInsertFile: 'ไฟล์…',
+    menuField: 'เขตข้อมูล…',
+    menuAdvancedSymbol: 'สัญลักษณ์ขั้นสูง…',
     menuComment: 'ข้อคิดเห็น',
     menuFormat: 'รูปแบบ',
     menuBold: 'ตัวหนา',
@@ -1862,7 +3429,33 @@ const tMain = createI18n({
     menuAlignJustify: 'จัดชิดขอบ',
     menuFont: 'ฟอนต์…',
     menuParagraph: 'ย่อหน้า…',
+    menuTextEffects: 'เอฟเฟ็กต์ข้อความ…',
+    menuDocument: 'เอกสาร…',
+    menuBulletsAndNumbering: 'สัญลักษณ์แสดงหัวข้อย่อยและลำดับเลข…',
+    menuBordersAndShading: 'เส้นขอบและแรเงา…',
+    menuColumns: 'คอลัมน์…',
+    menuTabs: 'แท็บ…',
+    menuDropCap: 'ตัวอักษรขึ้นต้นขนาดใหญ่…',
+    menuTextDirection: 'ทิศทางข้อความ…',
+    menuChangeCase: 'เปลี่ยนตัวพิมพ์…',
+    menuAsianLayout: 'เค้าโครงแบบเอเชีย',
+    menuPhoneticGuide: 'คำแนะนำการออกเสียง…',
+    menuEncloseCharacters: 'ล้อมรอบอักขระ…',
+    menuHorizontalInVertical: 'แนวนอนในแนวตั้ง…',
+    menuCombineCharacters: 'รวมอักขระ…',
+    menuTwoLinesInOne: 'สองบรรทัดในหนึ่ง…',
+    menuFitText: 'จัดข้อความให้พอดี…',
+    menuStyle: 'สไตล์…',
+    menuFontSubstitution: 'การแทนที่ฟอนต์…',
+    menuFormatObject: 'จัดรูปแบบวัตถุ…',
+    menuEquationOptions: 'ตัวเลือกสมการ…',
+    menuSelectionPane: 'บานหน้าต่างส่วนที่เลือก…',
     menuTools: 'เครื่องมือ',
+    menuArrangeAll: 'จัดเรียงทั้งหมด',
+    menuMinimizeAll: 'ย่อทั้งหมด',
+    menuZoomAll: 'ซูมทั้งหมด',
+    menuMergeAllWindows: 'รวมหน้าต่างทั้งหมด',
+    menuSplit: 'แยกหน้าต่าง',
     menuTable: 'ตาราง',
     menuTableInsert: 'แทรก',
     menuTableInsertTable: 'ตาราง…',
@@ -1890,10 +3483,36 @@ const tMain = createI18n({
     menuTableDistributeRows: 'กระจายแถวเท่ากัน',
     menuTableDistributeColumns: 'กระจายคอลัมน์เท่ากัน',
     menuTableRepeatHeader: 'ทำซ้ำแถวส่วนหัว',
+    menuTableConvert: 'แปลง',
+    menuTableConvertTextToTable: 'แปลงข้อความเป็นตาราง…',
+    menuTableConvertTableToText: 'แปลงตารางเป็นข้อความ…',
+    menuTableSort: 'เรียงลำดับ…',
+    menuTableFormula: 'สูตร…',
     menuTableGridlines: 'แสดงเส้นตาราง',
     menuTableProperties: 'คุณสมบัติตาราง…',
     menuWordCount: 'นับจำนวนคำ…',
     menuAutoCorrect: 'ตัวเลือกการแก้ไขอัตโนมัติ…',
+    menuSpellingAndGrammar: 'การสะกดและไวยากรณ์',
+    menuSpellingDialog: 'การสะกดและไวยากรณ์…',
+    menuEditor: 'ตัวแก้ไข',
+    menuHideSpellingErrors: 'ซ่อนข้อผิดพลาดการสะกด',
+    menuHideGrammarErrors: 'ซ่อนข้อผิดพลาดไวยากรณ์',
+    menuResetIgnoredWords: 'รีเซ็ตคำและไวยากรณ์ที่ละเว้น',
+    menuThesaurus: 'อรรถาภิธาน…',
+    menuHyphenation: 'การใส่ยัติภังค์…',
+    menuTranslate: 'แปล',
+    menuTranslateSelection: 'แปลส่วนที่เลือก',
+    menuTranslateDocument: 'แปลเอกสาร',
+    menuSetTranslationLanguage: 'ตั้งค่าภาษาการแปลเอกสาร…',
+    menuLanguage: 'ภาษา…',
+    menuTrackChanges: 'ติดตามการเปลี่ยนแปลง',
+    menuHighlightChanges: 'เน้นการเปลี่ยนแปลง…',
+    menuCompareDocuments: 'เปรียบเทียบเอกสาร…',
+    menuCombineDocuments: 'รวมเอกสาร…',
+    menuProtectDocument: 'ป้องกันเอกสาร…',
+    menuEnvelopes: 'ซองจดหมาย…',
+    menuLabels: 'ป้ายผนึก…',
+    menuCustomizeKeyboard: 'กำหนดคีย์บอร์ดเอง…',
     menuPreferences: 'การตั้งค่า…',
     menuAiProofread: 'พิสูจน์อักษรด้วย AI',
     menuWindow: 'หน้าต่าง',
@@ -1903,6 +3522,7 @@ const tMain = createI18n({
   id: {
     dlgOpenDoc: 'Buka Dokumen',
     filterWord: 'Dokumen Word',
+    filterTheme: 'Tema Office',
     odtImportMsg: 'Konversi dokumen .{ext} ini?',
     odtImportDetail:
       'GenOffice mengedit .docx, bukan ODF. Teks isi, judul, daftar, tabel, dan gambar ikut dikonversi; catatan kaki, komentar, dan kotak teks tidak sepenuhnya dipertahankan. File asli tidak pernah diubah; salinan .docx hasil konversi berdiri sendiri dan penyimpanan berikutnya ditulis ke sana.',
@@ -1965,6 +3585,7 @@ const tMain = createI18n({
     menuOpen: 'Buka…',
     menuOpenRecent: 'Buka Terbaru',
     menuNoRecent: 'Tidak Ada Dokumen Terbaru',
+    menuRecentMore: 'Lainnya…',
     menuClose: 'Tutup',
     menuSave: 'Simpan',
     menuSaveAs: 'Simpan Sebagai…',
@@ -1977,11 +3598,33 @@ const tMain = createI18n({
     menuEdit: 'Edit',
     menuUndo: 'Urungkan',
     menuRedo: 'Ulangi',
+    menuRepeat: 'Ulangi Perintah',
+    menuCantRepeat: 'Tidak Dapat Mengulang',
     menuCut: 'Potong',
     menuCopy: 'Salin',
     menuPaste: 'Tempel',
-    menuPasteMatch: 'Tempel dan Samakan Gaya',
+    menuPasteMatch: 'Tempel dan Cocokkan Format',
     menuFindReplace: 'Temukan dan Ganti…',
+    menuPasteSpecial: 'Tempel Spesial…',
+    menuClear: 'Hapus',
+    menuClearFormatting: 'Hapus Pemformatan',
+    menuClearContents: 'Konten',
+    menuFindMenu: 'Temukan',
+    menuFind: 'Temukan…',
+    menuFindNext: 'Temukan Berikutnya',
+    menuFindPrevious: 'Temukan Sebelumnya',
+    menuReplace: 'Ganti…',
+    menuAdvancedFind: 'Temukan dan Ganti Tingkat Lanjut…',
+    menuLinks: 'Tautan…',
+    menuSelectData: 'Pilih Data…',
+    menuToggleDrawing: 'Alihkan Gambar',
+    menuNewFromTemplate: 'Baru dari Templat…',
+    menuSaveAsTemplate: 'Simpan sebagai Templat…',
+    menuMove: 'Pindahkan…',
+    menuRename: 'Ganti Nama…',
+    menuAlwaysOpenReadOnly: 'Selalu Buka Baca-Saja',
+    menuReduceFileSize: 'Kurangi Ukuran File…',
+    menuProperties: 'Properti…',
     menuGoTo: 'Pergi ke…',
     menuSelectAll: 'Pilih Semua',
     menuView: 'Tampilan',
@@ -1989,6 +3632,24 @@ const tMain = createI18n({
     menuZoomIn: 'Perbesar',
     menuZoomOut: 'Perkecil',
     menuZoom100: 'Ukuran Sebenarnya (100%)',
+    menuPrintLayout: 'Tata Letak Cetak',
+    menuWebLayout: 'Tata Letak Web',
+    menuOutline: 'Kerangka',
+    menuDraft: 'Draf',
+    menuFocus: 'Fokus',
+    menuRibbon: 'Pita',
+    menuSidebar: 'Bilah Sisi',
+    menuThumbnail: 'Gambar Mini',
+    menuNavigation: 'Navigasi',
+    menuReviewing: 'Peninjauan',
+    menuSidebarSearch: 'Cari',
+    menuRuler: 'Penggaris',
+    menuHeaderFooter: 'Header dan Footer',
+    menuFootnotes: 'Catatan Kaki',
+    menuMarkup: 'Markup',
+    menuRevealFormatting: 'Tampilkan Pemformatan',
+    menuZoomDialog: 'Zoom…',
+    menuGridlines: 'Garis Kisi',
     menuPageWidth: 'Lebar Halaman',
     menuWholePage: 'Seluruh Halaman',
     menuMultiPage: 'Beberapa halaman',
@@ -2001,6 +3662,55 @@ const tMain = createI18n({
     menuInsertPageBreak: 'Pemisah Halaman',
     menuInsertLink: 'Hyperlink…',
     menuInsertEquation: 'Persamaan…',
+    menuPictures: 'Gambar',
+    menuPictureFromFile: 'Gambar dari File…',
+    menuShape: 'Bentuk',
+    menuShapeRectangle: 'Persegi Panjang',
+    menuShapeRoundedRectangle: 'Persegi Panjang Bersudut Bulat',
+    menuShapeTriangle: 'Segitiga',
+    menuShapeOval: 'Oval',
+    menuShapeLine: 'Garis',
+    menuChart: 'Bagan',
+    menuChartColumn: 'Kolom',
+    menuChartBar: 'Batang',
+    menuChartLine: 'Garis',
+    menuChartArea: 'Area',
+    menuChartPie: 'Pai',
+    menuChartTreemap: 'Peta Hierarki',
+    menuChartSunburst: 'Semburan Matahari',
+    menuChartHistogram: 'Histogram',
+    menuChartPareto: 'Pareto',
+    menuChartBoxWhisker: 'Kotak dan Kumis',
+    menuChartScatter: 'X Y (Sebar)',
+    menuChartWaterfall: 'Air Terjun',
+    menuChartFunnel: 'Corong',
+    menuChartStock: 'Saham',
+    menuChartSurface: 'Permukaan',
+    menuChartRadar: 'Radar',
+    menuIcons: 'Ikon…',
+    menuBookmark: 'Bookmark…',
+    menuCrossReference: 'Referensi Silang…',
+    menuBreak: 'Hentian',
+    menuColumnBreak: 'Hentian Kolom',
+    menuSectionNextPage: 'Hentian Bagian (Halaman Berikutnya)',
+    menuSectionContinuous: 'Hentian Bagian (Berkelanjutan)',
+    menuSectionOddPage: 'Hentian Bagian (Halaman Ganjil)',
+    menuSectionEvenPage: 'Hentian Bagian (Halaman Genap)',
+    menuFootnote: 'Catatan Kaki…',
+    menuCaption: 'Keterangan…',
+    menuIndexAndTables: 'Indeks dan Tabel…',
+    menuWatermark: 'Cap Air…',
+    menuPageNumbers: 'Nomor Halaman…',
+    menuTextBox: 'Kotak Teks',
+    menuVerticalTextBox: 'Gambar Kotak Teks Vertikal',
+    menuAutoText: 'TeksOtomatis',
+    menuAutoTextDialog: 'TeksOtomatis…',
+    menuAutoTextNew: 'Baru…',
+    menuDateAndTime: 'Tanggal dan Waktu…',
+    menuObject: 'Objek…',
+    menuInsertFile: 'File…',
+    menuField: 'Bidang…',
+    menuAdvancedSymbol: 'Simbol Tingkat Lanjut…',
     menuComment: 'Komentar',
     menuFormat: 'Format',
     menuBold: 'Tebal',
@@ -2013,7 +3723,33 @@ const tMain = createI18n({
     menuAlignJustify: 'Rata Kiri Kanan',
     menuFont: 'Font…',
     menuParagraph: 'Paragraf…',
+    menuTextEffects: 'Efek Teks…',
+    menuDocument: 'Dokumen…',
+    menuBulletsAndNumbering: 'Butir dan Penomoran…',
+    menuBordersAndShading: 'Batas dan Bayangan…',
+    menuColumns: 'Kolom…',
+    menuTabs: 'Tab…',
+    menuDropCap: 'Drop Cap…',
+    menuTextDirection: 'Arah Teks…',
+    menuChangeCase: 'Ubah Huruf Besar/Kecil…',
+    menuAsianLayout: 'Tata Letak Asia',
+    menuPhoneticGuide: 'Panduan Fonetik…',
+    menuEncloseCharacters: 'Lingkupi Karakter…',
+    menuHorizontalInVertical: 'Horizontal dalam Vertikal…',
+    menuCombineCharacters: 'Gabungkan Karakter…',
+    menuTwoLinesInOne: 'Dua Baris dalam Satu…',
+    menuFitText: 'Paskan Teks…',
+    menuStyle: 'Gaya…',
+    menuFontSubstitution: 'Substitusi Font…',
+    menuFormatObject: 'Format Objek…',
+    menuEquationOptions: 'Opsi Persamaan…',
+    menuSelectionPane: 'Panel Pilihan…',
     menuTools: 'Alat',
+    menuArrangeAll: 'Atur Semua',
+    menuMinimizeAll: 'Minimalkan Semua',
+    menuZoomAll: 'Zoom Semua',
+    menuMergeAllWindows: 'Gabungkan Semua Jendela',
+    menuSplit: 'Pisahkan',
     menuTable: 'Tabel',
     menuTableInsert: 'Sisipkan',
     menuTableInsertTable: 'Tabel…',
@@ -2041,10 +3777,36 @@ const tMain = createI18n({
     menuTableDistributeRows: 'Distribusikan Baris Merata',
     menuTableDistributeColumns: 'Distribusikan Kolom Merata',
     menuTableRepeatHeader: 'Ulangi Baris Header',
+    menuTableConvert: 'Konversi',
+    menuTableConvertTextToTable: 'Konversi Teks ke Tabel…',
+    menuTableConvertTableToText: 'Konversi Tabel ke Teks…',
+    menuTableSort: 'Urutkan…',
+    menuTableFormula: 'Rumus…',
     menuTableGridlines: 'Lihat Garis Kisi',
     menuTableProperties: 'Properti Tabel…',
     menuWordCount: 'Hitungan Kata…',
     menuAutoCorrect: 'Opsi Koreksi Otomatis…',
+    menuSpellingAndGrammar: 'Ejaan dan Tata Bahasa',
+    menuSpellingDialog: 'Ejaan dan Tata Bahasa…',
+    menuEditor: 'Editor',
+    menuHideSpellingErrors: 'Sembunyikan Kesalahan Ejaan',
+    menuHideGrammarErrors: 'Sembunyikan Kesalahan Tata Bahasa',
+    menuResetIgnoredWords: 'Atur Ulang Kata dan Tata Bahasa yang Diabaikan',
+    menuThesaurus: 'Tesaurus…',
+    menuHyphenation: 'Pemenggalan Kata…',
+    menuTranslate: 'Terjemahkan',
+    menuTranslateSelection: 'Terjemahkan Pilihan',
+    menuTranslateDocument: 'Terjemahkan Dokumen',
+    menuSetTranslationLanguage: 'Atur Bahasa Terjemahan Dokumen…',
+    menuLanguage: 'Bahasa…',
+    menuTrackChanges: 'Lacak Perubahan',
+    menuHighlightChanges: 'Sorot Perubahan…',
+    menuCompareDocuments: 'Bandingkan Dokumen…',
+    menuCombineDocuments: 'Gabungkan Dokumen…',
+    menuProtectDocument: 'Proteksi Dokumen…',
+    menuEnvelopes: 'Amplop…',
+    menuLabels: 'Label…',
+    menuCustomizeKeyboard: 'Kustomisasi Keyboard…',
     menuPreferences: 'Preferensi…',
     menuAiProofread: 'Koreksi AI',
     menuWindow: 'Jendela',
@@ -2054,6 +3816,7 @@ const tMain = createI18n({
   ru: {
     dlgOpenDoc: 'Открыть документ',
     filterWord: 'Документы Word',
+    filterTheme: 'Темы Office',
     odtImportMsg: 'Преобразовать этот документ .{ext}?',
     odtImportDetail:
       'GenOffice редактирует .docx, а не ODF. Текст, заголовки, списки, таблицы и изображения переносятся; сноски, примечания и надписи сохраняются не полностью. Исходный файл никогда не изменяется; преобразованный .docx — отдельная копия, в которую записывается дальнейшее сохранение.',
@@ -2117,6 +3880,7 @@ const tMain = createI18n({
     menuOpen: 'Открыть…',
     menuOpenRecent: 'Открыть последние',
     menuNoRecent: 'Нет последних документов',
+    menuRecentMore: 'Другие…',
     menuClose: 'Закрыть',
     menuSave: 'Сохранить',
     menuSaveAs: 'Сохранить как…',
@@ -2129,11 +3893,33 @@ const tMain = createI18n({
     menuEdit: 'Правка',
     menuUndo: 'Отменить',
     menuRedo: 'Повторить',
+    menuRepeat: 'Повторить команду',
+    menuCantRepeat: 'Нельзя повторить',
     menuCut: 'Вырезать',
     menuCopy: 'Копировать',
     menuPaste: 'Вставить',
-    menuPasteMatch: 'Вставить и согласовать стиль',
+    menuPasteMatch: 'Вставить с согласованием форматирования',
     menuFindReplace: 'Найти и заменить…',
+    menuPasteSpecial: 'Специальная вставка…',
+    menuClear: 'Очистить',
+    menuClearFormatting: 'Очистить формат',
+    menuClearContents: 'Содержимое',
+    menuFindMenu: 'Найти',
+    menuFind: 'Найти…',
+    menuFindNext: 'Найти далее',
+    menuFindPrevious: 'Найти предыдущее',
+    menuReplace: 'Заменить…',
+    menuAdvancedFind: 'Расширенный поиск и замена…',
+    menuLinks: 'Связи…',
+    menuSelectData: 'Выбрать данные…',
+    menuToggleDrawing: 'Переключить рисование',
+    menuNewFromTemplate: 'Создать из шаблона…',
+    menuSaveAsTemplate: 'Сохранить как шаблон…',
+    menuMove: 'Переместить…',
+    menuRename: 'Переименовать…',
+    menuAlwaysOpenReadOnly: 'Всегда открывать только для чтения',
+    menuReduceFileSize: 'Уменьшить размер файла…',
+    menuProperties: 'Свойства…',
     menuGoTo: 'Перейти…',
     menuSelectAll: 'Выделить все',
     menuView: 'Вид',
@@ -2141,6 +3927,24 @@ const tMain = createI18n({
     menuZoomIn: 'Увеличить',
     menuZoomOut: 'Уменьшить',
     menuZoom100: 'Фактический размер (100%)',
+    menuPrintLayout: 'Разметка страницы',
+    menuWebLayout: 'Веб-документ',
+    menuOutline: 'Структура',
+    menuDraft: 'Черновик',
+    menuFocus: 'Фокусировка',
+    menuRibbon: 'Лента',
+    menuSidebar: 'Боковая панель',
+    menuThumbnail: 'Эскизы',
+    menuNavigation: 'Навигация',
+    menuReviewing: 'Рецензирование',
+    menuSidebarSearch: 'Поиск',
+    menuRuler: 'Линейка',
+    menuHeaderFooter: 'Колонтитулы',
+    menuFootnotes: 'Сноски',
+    menuMarkup: 'Исправления',
+    menuRevealFormatting: 'Показать форматирование',
+    menuZoomDialog: 'Масштаб…',
+    menuGridlines: 'Сетка',
     menuPageWidth: 'По ширине страницы',
     menuWholePage: 'Страница целиком',
     menuMultiPage: 'Несколько страниц',
@@ -2153,6 +3957,55 @@ const tMain = createI18n({
     menuInsertPageBreak: 'Разрыв страницы',
     menuInsertLink: 'Гиперссылка…',
     menuInsertEquation: 'Уравнение…',
+    menuPictures: 'Рисунки',
+    menuPictureFromFile: 'Рисунок из файла…',
+    menuShape: 'Фигура',
+    menuShapeRectangle: 'Прямоугольник',
+    menuShapeRoundedRectangle: 'Скругленный прямоугольник',
+    menuShapeTriangle: 'Треугольник',
+    menuShapeOval: 'Овал',
+    menuShapeLine: 'Линия',
+    menuChart: 'Диаграмма',
+    menuChartColumn: 'Гистограмма',
+    menuChartBar: 'Линейчатая',
+    menuChartLine: 'График',
+    menuChartArea: 'С областями',
+    menuChartPie: 'Круговая',
+    menuChartTreemap: 'Дерево',
+    menuChartSunburst: 'Солнечные лучи',
+    menuChartHistogram: 'Гистограмма частот',
+    menuChartPareto: 'Парето',
+    menuChartBoxWhisker: 'Ящик с усами',
+    menuChartScatter: 'Точечная (X Y)',
+    menuChartWaterfall: 'Каскадная',
+    menuChartFunnel: 'Воронка',
+    menuChartStock: 'Биржевая',
+    menuChartSurface: 'Поверхность',
+    menuChartRadar: 'Лепестковая',
+    menuIcons: 'Значки…',
+    menuBookmark: 'Закладка…',
+    menuCrossReference: 'Перекрестная ссылка…',
+    menuBreak: 'Разрыв',
+    menuColumnBreak: 'Разрыв столбца',
+    menuSectionNextPage: 'Разрыв раздела (со следующей страницы)',
+    menuSectionContinuous: 'Разрыв раздела (на текущей странице)',
+    menuSectionOddPage: 'Разрыв раздела (с нечетной страницы)',
+    menuSectionEvenPage: 'Разрыв раздела (с четной страницы)',
+    menuFootnote: 'Сноска…',
+    menuCaption: 'Название…',
+    menuIndexAndTables: 'Оглавление и указатели…',
+    menuWatermark: 'Подложка…',
+    menuPageNumbers: 'Номера страниц…',
+    menuTextBox: 'Надпись',
+    menuVerticalTextBox: 'Нарисовать вертикальную надпись',
+    menuAutoText: 'Автотекст',
+    menuAutoTextDialog: 'Автотекст…',
+    menuAutoTextNew: 'Создать…',
+    menuDateAndTime: 'Дата и время…',
+    menuObject: 'Объект…',
+    menuInsertFile: 'Файл…',
+    menuField: 'Поле…',
+    menuAdvancedSymbol: 'Дополнительные символы…',
     menuComment: 'Примечание',
     menuFormat: 'Формат',
     menuBold: 'Полужирный',
@@ -2165,7 +4018,33 @@ const tMain = createI18n({
     menuAlignJustify: 'По ширине',
     menuFont: 'Шрифт…',
     menuParagraph: 'Абзац…',
+    menuTextEffects: 'Текстовые эффекты…',
+    menuDocument: 'Документ…',
+    menuBulletsAndNumbering: 'Маркеры и нумерация…',
+    menuBordersAndShading: 'Границы и заливка…',
+    menuColumns: 'Колонки…',
+    menuTabs: 'Табуляция…',
+    menuDropCap: 'Буквица…',
+    menuTextDirection: 'Направление текста…',
+    menuChangeCase: 'Регистр…',
+    menuAsianLayout: 'Азиатский макет',
+    menuPhoneticGuide: 'Фонетическое руководство…',
+    menuEncloseCharacters: 'Обвести знаки…',
+    menuHorizontalInVertical: 'Горизонтально в вертикальном…',
+    menuCombineCharacters: 'Объединить знаки…',
+    menuTwoLinesInOne: 'Две строки в одной…',
+    menuFitText: 'Вписать текст…',
+    menuStyle: 'Стиль…',
+    menuFontSubstitution: 'Подстановка шрифтов…',
+    menuFormatObject: 'Формат объекта…',
+    menuEquationOptions: 'Параметры уравнения…',
+    menuSelectionPane: 'Область выделения…',
     menuTools: 'Сервис',
+    menuArrangeAll: 'Упорядочить все',
+    menuMinimizeAll: 'Свернуть все',
+    menuZoomAll: 'Изменить масштаб всех',
+    menuMergeAllWindows: 'Объединить все окна',
+    menuSplit: 'Разделить',
     menuTable: 'Таблица',
     menuTableInsert: 'Вставить',
     menuTableInsertTable: 'Таблица…',
@@ -2193,10 +4072,36 @@ const tMain = createI18n({
     menuTableDistributeRows: 'Выровнять высоту строк',
     menuTableDistributeColumns: 'Выровнять ширину столбцов',
     menuTableRepeatHeader: 'Повторять строки заголовков',
+    menuTableConvert: 'Преобразовать',
+    menuTableConvertTextToTable: 'Преобразовать текст в таблицу…',
+    menuTableConvertTableToText: 'Преобразовать таблицу в текст…',
+    menuTableSort: 'Сортировка…',
+    menuTableFormula: 'Формула…',
     menuTableGridlines: 'Отображать сетку',
     menuTableProperties: 'Свойства таблицы…',
     menuWordCount: 'Статистика…',
     menuAutoCorrect: 'Параметры автозамены…',
+    menuSpellingAndGrammar: 'Правописание',
+    menuSpellingDialog: 'Правописание…',
+    menuEditor: 'Редактор',
+    menuHideSpellingErrors: 'Скрыть орфографические ошибки',
+    menuHideGrammarErrors: 'Скрыть грамматические ошибки',
+    menuResetIgnoredWords: 'Сбросить пропущенные слова и грамматику',
+    menuThesaurus: 'Тезаурус…',
+    menuHyphenation: 'Расстановка переносов…',
+    menuTranslate: 'Перевод',
+    menuTranslateSelection: 'Перевести выделенный фрагмент',
+    menuTranslateDocument: 'Перевести документ',
+    menuSetTranslationLanguage: 'Задать язык перевода документа…',
+    menuLanguage: 'Язык…',
+    menuTrackChanges: 'Исправления',
+    menuHighlightChanges: 'Выделить исправления…',
+    menuCompareDocuments: 'Сравнить документы…',
+    menuCombineDocuments: 'Объединить документы…',
+    menuProtectDocument: 'Защитить документ…',
+    menuEnvelopes: 'Конверты…',
+    menuLabels: 'Наклейки…',
+    menuCustomizeKeyboard: 'Настройка клавиатуры…',
     menuPreferences: 'Параметры…',
     menuAiProofread: 'ИИ-корректура',
     menuWindow: 'Окно',
@@ -2206,6 +4111,7 @@ const tMain = createI18n({
   ar: {
     dlgOpenDoc: 'فتح مستند',
     filterWord: 'مستندات Word',
+    filterTheme: 'نُسق Office',
     odtImportMsg: 'تحويل مستند .{ext} هذا؟',
     odtImportDetail:
       'يحرّر GenOffice ملفات ‎.docx ولا يحرّر ODF. يُحوَّل النص والعناوين والقوائم والجداول والصور؛ أما الحواشي السفلية والتعليقات ومربعات النص فلا تُحفظ بالكامل. لا يتغيّر الملف الأصلي أبدًا؛ والملف ‎.docx المحوَّل نسخة مستقلة تُكتب فيها عمليات الحفظ اللاحقة.',
@@ -2269,6 +4175,7 @@ const tMain = createI18n({
     menuOpen: 'فتح…',
     menuOpenRecent: 'فتح الأخيرة',
     menuNoRecent: 'لا توجد مستندات أخيرة',
+    menuRecentMore: 'المزيد…',
     menuClose: 'إغلاق',
     menuSave: 'حفظ',
     menuSaveAs: 'حفظ باسم…',
@@ -2281,11 +4188,33 @@ const tMain = createI18n({
     menuEdit: 'تحرير',
     menuUndo: 'تراجع',
     menuRedo: 'إعادة',
+    menuRepeat: 'تكرار',
+    menuCantRepeat: 'يتعذر التكرار',
     menuCut: 'قص',
     menuCopy: 'نسخ',
     menuPaste: 'لصق',
-    menuPasteMatch: 'لصق مع مطابقة النمط',
+    menuPasteMatch: 'لصق ومطابقة التنسيق',
     menuFindReplace: 'بحث واستبدال…',
+    menuPasteSpecial: 'لصق خاص…',
+    menuClear: 'مسح',
+    menuClearFormatting: 'مسح التنسيق',
+    menuClearContents: 'المحتويات',
+    menuFindMenu: 'بحث',
+    menuFind: 'بحث…',
+    menuFindNext: 'بحث عن التالي',
+    menuFindPrevious: 'بحث عن السابق',
+    menuReplace: 'استبدال…',
+    menuAdvancedFind: 'بحث واستبدال متقدم…',
+    menuLinks: 'الارتباطات…',
+    menuSelectData: 'تحديد البيانات…',
+    menuToggleDrawing: 'تبديل الرسم',
+    menuNewFromTemplate: 'جديد من قالب…',
+    menuSaveAsTemplate: 'حفظ كقالب…',
+    menuMove: 'نقل…',
+    menuRename: 'إعادة تسمية…',
+    menuAlwaysOpenReadOnly: 'الفتح دائماً للقراءة فقط',
+    menuReduceFileSize: 'تقليل حجم الملف…',
+    menuProperties: 'خصائص…',
     menuGoTo: 'الانتقال إلى…',
     menuSelectAll: 'تحديد الكل',
     menuView: 'عرض',
@@ -2293,6 +4222,24 @@ const tMain = createI18n({
     menuZoomIn: 'تكبير',
     menuZoomOut: 'تصغير',
     menuZoom100: 'الحجم الفعلي (100%)',
+    menuPrintLayout: 'تخطيط الطباعة',
+    menuWebLayout: 'تخطيط ويب',
+    menuOutline: 'مخطط تفصيلي',
+    menuDraft: 'مسودة',
+    menuFocus: 'التركيز',
+    menuRibbon: 'الشريط',
+    menuSidebar: 'الشريط الجانبي',
+    menuThumbnail: 'صورة مصغرة',
+    menuNavigation: 'التنقل',
+    menuReviewing: 'المراجعة',
+    menuSidebarSearch: 'بحث',
+    menuRuler: 'المسطرة',
+    menuHeaderFooter: 'رأس وتذييل الصفحة',
+    menuFootnotes: 'الحواشي السفلية',
+    menuMarkup: 'العلامات',
+    menuRevealFormatting: 'إظهار التنسيق',
+    menuZoomDialog: 'تكبير/تصغير…',
+    menuGridlines: 'خطوط الشبكة',
     menuPageWidth: 'عرض الصفحة',
     menuWholePage: 'صفحة كاملة',
     menuMultiPage: 'صفحات متعددة',
@@ -2305,6 +4252,55 @@ const tMain = createI18n({
     menuInsertPageBreak: 'فاصل صفحات',
     menuInsertLink: 'ارتباط تشعبي…',
     menuInsertEquation: 'معادلة…',
+    menuPictures: 'الصور',
+    menuPictureFromFile: 'صورة من ملف…',
+    menuShape: 'شكل',
+    menuShapeRectangle: 'مستطيل',
+    menuShapeRoundedRectangle: 'مستطيل مستدير الزوايا',
+    menuShapeTriangle: 'مثلث',
+    menuShapeOval: 'شكل بيضاوي',
+    menuShapeLine: 'خط',
+    menuChart: 'مخطط',
+    menuChartColumn: 'عمودي',
+    menuChartBar: 'شريطي',
+    menuChartLine: 'خطي',
+    menuChartArea: 'مساحي',
+    menuChartPie: 'دائري',
+    menuChartTreemap: 'مخطط هيكلي',
+    menuChartSunburst: 'مخطط الشمس المشرقة',
+    menuChartHistogram: 'مدرج تكراري',
+    menuChartPareto: 'باريتو',
+    menuChartBoxWhisker: 'مخطط الصندوق',
+    menuChartScatter: 'س ص (مبعثر)',
+    menuChartWaterfall: 'شلالي',
+    menuChartFunnel: 'قمعي',
+    menuChartStock: 'أسهم',
+    menuChartSurface: 'سطحي',
+    menuChartRadar: 'نسيجي',
+    menuIcons: 'أيقونات…',
+    menuBookmark: 'إشارة مرجعية…',
+    menuCrossReference: 'إسناد ترافقي…',
+    menuBreak: 'فاصل',
+    menuColumnBreak: 'فاصل أعمدة',
+    menuSectionNextPage: 'فاصل مقطعي (الصفحة التالية)',
+    menuSectionContinuous: 'فاصل مقطعي (مستمر)',
+    menuSectionOddPage: 'فاصل مقطعي (صفحة فردية)',
+    menuSectionEvenPage: 'فاصل مقطعي (صفحة زوجية)',
+    menuFootnote: 'حاشية سفلية…',
+    menuCaption: 'تسمية توضيحية…',
+    menuIndexAndTables: 'فهارس وجداول…',
+    menuWatermark: 'علامة مائية…',
+    menuPageNumbers: 'أرقام الصفحات…',
+    menuTextBox: 'مربع نص',
+    menuVerticalTextBox: 'رسم مربع نص عمودي',
+    menuAutoText: 'نص تلقائي',
+    menuAutoTextDialog: 'نص تلقائي…',
+    menuAutoTextNew: 'جديد…',
+    menuDateAndTime: 'التاريخ والوقت…',
+    menuObject: 'كائن…',
+    menuInsertFile: 'ملف…',
+    menuField: 'حقل…',
+    menuAdvancedSymbol: 'رمز متقدم…',
     menuComment: 'تعليق',
     menuFormat: 'تنسيق',
     menuBold: 'غامق',
@@ -2317,7 +4313,33 @@ const tMain = createI18n({
     menuAlignJustify: 'ضبط',
     menuFont: 'الخط…',
     menuParagraph: 'فقرة…',
+    menuTextEffects: 'تأثيرات النص…',
+    menuDocument: 'المستند…',
+    menuBulletsAndNumbering: 'تعداد نقطي ورقمي…',
+    menuBordersAndShading: 'حدود وتظليل…',
+    menuColumns: 'أعمدة…',
+    menuTabs: 'علامات الجدولة…',
+    menuDropCap: 'إسقاط الأحرف الاستهلالية…',
+    menuTextDirection: 'اتجاه النص…',
+    menuChangeCase: 'تغيير حالة الأحرف…',
+    menuAsianLayout: 'تخطيط آسيوي',
+    menuPhoneticGuide: 'دليل صوتي…',
+    menuEncloseCharacters: 'إحاطة الأحرف…',
+    menuHorizontalInVertical: 'أفقي داخل عمودي…',
+    menuCombineCharacters: 'دمج الأحرف…',
+    menuTwoLinesInOne: 'سطران في سطر واحد…',
+    menuFitText: 'احتواء النص…',
+    menuStyle: 'نمط…',
+    menuFontSubstitution: 'استبدال الخطوط…',
+    menuFormatObject: 'تنسيق الكائن…',
+    menuEquationOptions: 'خيارات المعادلة…',
+    menuSelectionPane: 'جزء التحديد…',
     menuTools: 'أدوات',
+    menuArrangeAll: 'ترتيب الكل',
+    menuMinimizeAll: 'تصغير الكل',
+    menuZoomAll: 'تكبير/تصغير الكل',
+    menuMergeAllWindows: 'دمج كل النوافذ',
+    menuSplit: 'انقسام',
     menuTable: 'جدول',
     menuTableInsert: 'إدراج',
     menuTableInsertTable: 'جدول…',
@@ -2345,10 +4367,36 @@ const tMain = createI18n({
     menuTableDistributeRows: 'توزيع الصفوف بالتساوي',
     menuTableDistributeColumns: 'توزيع الأعمدة بالتساوي',
     menuTableRepeatHeader: 'تكرار صفوف الرأس',
+    menuTableConvert: 'تحويل',
+    menuTableConvertTextToTable: 'تحويل النص إلى جدول…',
+    menuTableConvertTableToText: 'تحويل الجدول إلى نص…',
+    menuTableSort: 'فرز…',
+    menuTableFormula: 'صيغة…',
     menuTableGridlines: 'عرض خطوط الشبكة',
     menuTableProperties: 'خصائص الجدول…',
     menuWordCount: 'عدد الكلمات…',
     menuAutoCorrect: 'خيارات التصحيح التلقائي…',
+    menuSpellingAndGrammar: 'التدقيق الإملائي والنحوي',
+    menuSpellingDialog: 'التدقيق الإملائي والنحوي…',
+    menuEditor: 'المحرر',
+    menuHideSpellingErrors: 'إخفاء الأخطاء الإملائية',
+    menuHideGrammarErrors: 'إخفاء الأخطاء النحوية',
+    menuResetIgnoredWords: 'إعادة تعيين الكلمات والقواعد التي تم تجاهلها',
+    menuThesaurus: 'قاموس المرادفات…',
+    menuHyphenation: 'الواصلة…',
+    menuTranslate: 'ترجمة',
+    menuTranslateSelection: 'ترجمة التحديد',
+    menuTranslateDocument: 'ترجمة المستند',
+    menuSetTranslationLanguage: 'تعيين لغة ترجمة المستند…',
+    menuLanguage: 'اللغة…',
+    menuTrackChanges: 'تعقب التغييرات',
+    menuHighlightChanges: 'تمييز التغييرات…',
+    menuCompareDocuments: 'مقارنة المستندات…',
+    menuCombineDocuments: 'دمج المستندات…',
+    menuProtectDocument: 'حماية المستند…',
+    menuEnvelopes: 'مغلفات…',
+    menuLabels: 'تسميات…',
+    menuCustomizeKeyboard: 'تخصيص لوحة المفاتيح…',
     menuPreferences: 'التفضيلات…',
     menuAiProofread: 'تدقيق بالذكاء الاصطناعي',
     menuWindow: 'نافذة',
@@ -2358,6 +4406,7 @@ const tMain = createI18n({
   pt: {
     dlgOpenDoc: 'Abrir Documento',
     filterWord: 'Documentos do Word',
+    filterTheme: 'Temas do Office',
     odtImportMsg: 'Converter este documento .{ext}?',
     odtImportDetail:
       'O GenOffice edita .docx, não ODF. Texto, títulos, listas, tabelas e imagens são convertidos; notas de rodapé, comentários e caixas de texto não são preservados por completo. O arquivo original nunca é alterado; o .docx convertido é uma cópia independente em que os salvamentos seguintes são gravados.',
@@ -2421,6 +4470,7 @@ const tMain = createI18n({
     menuOpen: 'Abrir…',
     menuOpenRecent: 'Abrir Recente',
     menuNoRecent: 'Nenhum Documento Recente',
+    menuRecentMore: 'Mais…',
     menuClose: 'Fechar',
     menuSave: 'Salvar',
     menuSaveAs: 'Salvar Como…',
@@ -2433,11 +4483,33 @@ const tMain = createI18n({
     menuEdit: 'Editar',
     menuUndo: 'Desfazer',
     menuRedo: 'Refazer',
+    menuRepeat: 'Repetir',
+    menuCantRepeat: 'Não é Possível Repetir',
     menuCut: 'Recortar',
     menuCopy: 'Copiar',
     menuPaste: 'Colar',
     menuPasteMatch: 'Colar com a Mesma Formatação',
     menuFindReplace: 'Localizar e Substituir…',
+    menuPasteSpecial: 'Colar Especial…',
+    menuClear: 'Limpar',
+    menuClearFormatting: 'Limpar Formatação',
+    menuClearContents: 'Conteúdo',
+    menuFindMenu: 'Localizar',
+    menuFind: 'Localizar…',
+    menuFindNext: 'Localizar Próxima',
+    menuFindPrevious: 'Localizar Anterior',
+    menuReplace: 'Substituir…',
+    menuAdvancedFind: 'Localização Avançada e Substituição…',
+    menuLinks: 'Vínculos…',
+    menuSelectData: 'Selecionar Dados…',
+    menuToggleDrawing: 'Alternar Desenho',
+    menuNewFromTemplate: 'Novo a partir de Modelo…',
+    menuSaveAsTemplate: 'Salvar como Modelo…',
+    menuMove: 'Mover…',
+    menuRename: 'Renomear…',
+    menuAlwaysOpenReadOnly: 'Sempre Abrir como Somente Leitura',
+    menuReduceFileSize: 'Reduzir Tamanho do Arquivo…',
+    menuProperties: 'Propriedades…',
     menuGoTo: 'Ir para…',
     menuSelectAll: 'Selecionar Tudo',
     menuView: 'Exibir',
@@ -2445,6 +4517,24 @@ const tMain = createI18n({
     menuZoomIn: 'Ampliar',
     menuZoomOut: 'Reduzir',
     menuZoom100: 'Tamanho Real (100%)',
+    menuPrintLayout: 'Layout de Impressão',
+    menuWebLayout: 'Layout da Web',
+    menuOutline: 'Estrutura de Tópicos',
+    menuDraft: 'Rascunho',
+    menuFocus: 'Foco',
+    menuRibbon: 'Faixa de Opções',
+    menuSidebar: 'Barra Lateral',
+    menuThumbnail: 'Miniatura',
+    menuNavigation: 'Navegação',
+    menuReviewing: 'Revisão',
+    menuSidebarSearch: 'Pesquisar',
+    menuRuler: 'Régua',
+    menuHeaderFooter: 'Cabeçalho e Rodapé',
+    menuFootnotes: 'Notas de Rodapé',
+    menuMarkup: 'Marcação',
+    menuRevealFormatting: 'Revelar Formatação',
+    menuZoomDialog: 'Zoom…',
+    menuGridlines: 'Linhas de Grade',
     menuPageWidth: 'Largura da Página',
     menuWholePage: 'Página Inteira',
     menuMultiPage: 'Várias páginas',
@@ -2457,6 +4547,55 @@ const tMain = createI18n({
     menuInsertPageBreak: 'Quebra de Página',
     menuInsertLink: 'Hiperlink…',
     menuInsertEquation: 'Equação…',
+    menuPictures: 'Imagens',
+    menuPictureFromFile: 'Imagem do Arquivo…',
+    menuShape: 'Forma',
+    menuShapeRectangle: 'Retângulo',
+    menuShapeRoundedRectangle: 'Retângulo Arredondado',
+    menuShapeTriangle: 'Triângulo',
+    menuShapeOval: 'Elipse',
+    menuShapeLine: 'Linha',
+    menuChart: 'Gráfico',
+    menuChartColumn: 'Colunas',
+    menuChartBar: 'Barras',
+    menuChartLine: 'Linhas',
+    menuChartArea: 'Área',
+    menuChartPie: 'Pizza',
+    menuChartTreemap: 'Mapa de Árvore',
+    menuChartSunburst: 'Explosão Solar',
+    menuChartHistogram: 'Histograma',
+    menuChartPareto: 'Pareto',
+    menuChartBoxWhisker: 'Caixa e Caixa Estreita',
+    menuChartScatter: 'X Y (Dispersão)',
+    menuChartWaterfall: 'Cascata',
+    menuChartFunnel: 'Funil',
+    menuChartStock: 'Ações',
+    menuChartSurface: 'Superfície',
+    menuChartRadar: 'Radar',
+    menuIcons: 'Ícones…',
+    menuBookmark: 'Indicador…',
+    menuCrossReference: 'Referência Cruzada…',
+    menuBreak: 'Quebra',
+    menuColumnBreak: 'Quebra de Coluna',
+    menuSectionNextPage: 'Quebra de Seção (Próxima Página)',
+    menuSectionContinuous: 'Quebra de Seção (Contínua)',
+    menuSectionOddPage: 'Quebra de Seção (Página Ímpar)',
+    menuSectionEvenPage: 'Quebra de Seção (Página Par)',
+    menuFootnote: 'Nota de Rodapé…',
+    menuCaption: 'Legenda…',
+    menuIndexAndTables: 'Índices…',
+    menuWatermark: 'Marca-d’água…',
+    menuPageNumbers: 'Números de Página…',
+    menuTextBox: 'Caixa de Texto',
+    menuVerticalTextBox: 'Desenhar Caixa de Texto Vertical',
+    menuAutoText: 'AutoTexto',
+    menuAutoTextDialog: 'AutoTexto…',
+    menuAutoTextNew: 'Novo…',
+    menuDateAndTime: 'Data e Hora…',
+    menuObject: 'Objeto…',
+    menuInsertFile: 'Arquivo…',
+    menuField: 'Campo…',
+    menuAdvancedSymbol: 'Símbolo Avançado…',
     menuComment: 'Comentário',
     menuFormat: 'Formatar',
     menuBold: 'Negrito',
@@ -2469,7 +4608,33 @@ const tMain = createI18n({
     menuAlignJustify: 'Justificar',
     menuFont: 'Fonte…',
     menuParagraph: 'Parágrafo…',
+    menuTextEffects: 'Efeitos de Texto…',
+    menuDocument: 'Documento…',
+    menuBulletsAndNumbering: 'Marcadores e Numeração…',
+    menuBordersAndShading: 'Bordas e Sombreamento…',
+    menuColumns: 'Colunas…',
+    menuTabs: 'Tabulações…',
+    menuDropCap: 'Capitular…',
+    menuTextDirection: 'Direção do Texto…',
+    menuChangeCase: 'Maiúsculas e Minúsculas…',
+    menuAsianLayout: 'Layout Asiático',
+    menuPhoneticGuide: 'Guia Fonético…',
+    menuEncloseCharacters: 'Caracteres Circunscritos…',
+    menuHorizontalInVertical: 'Horizontal em Vertical…',
+    menuCombineCharacters: 'Combinar Caracteres…',
+    menuTwoLinesInOne: 'Duas Linhas em Uma…',
+    menuFitText: 'Ajustar Texto…',
+    menuStyle: 'Estilo…',
+    menuFontSubstitution: 'Substituição de Fontes…',
+    menuFormatObject: 'Formatar Objeto…',
+    menuEquationOptions: 'Opções de Equação…',
+    menuSelectionPane: 'Painel de Seleção…',
     menuTools: 'Ferramentas',
+    menuArrangeAll: 'Organizar Tudo',
+    menuMinimizeAll: 'Minimizar Tudo',
+    menuZoomAll: 'Ampliar/Reduzir Tudo',
+    menuMergeAllWindows: 'Mesclar Todas as Janelas',
+    menuSplit: 'Dividir',
     menuTable: 'Tabela',
     menuTableInsert: 'Inserir',
     menuTableInsertTable: 'Tabela…',
@@ -2497,10 +4662,36 @@ const tMain = createI18n({
     menuTableDistributeRows: 'Distribuir linhas uniformemente',
     menuTableDistributeColumns: 'Distribuir colunas uniformemente',
     menuTableRepeatHeader: 'Repetir linhas de cabeçalho',
+    menuTableConvert: 'Converter',
+    menuTableConvertTextToTable: 'Converter texto em tabela…',
+    menuTableConvertTableToText: 'Converter tabela em texto…',
+    menuTableSort: 'Classificar…',
+    menuTableFormula: 'Fórmula…',
     menuTableGridlines: 'Ver linhas de grade',
     menuTableProperties: 'Propriedades da tabela…',
     menuWordCount: 'Contagem de Palavras…',
     menuAutoCorrect: 'Opções de Correção Automática…',
+    menuSpellingAndGrammar: 'Ortografia e Gramática',
+    menuSpellingDialog: 'Ortografia e Gramática…',
+    menuEditor: 'Editor',
+    menuHideSpellingErrors: 'Ocultar Erros de Ortografia',
+    menuHideGrammarErrors: 'Ocultar Erros Gramaticais',
+    menuResetIgnoredWords: 'Redefinir Palavras e Gramática Ignoradas',
+    menuThesaurus: 'Dicionário de Sinônimos…',
+    menuHyphenation: 'Hifenização…',
+    menuTranslate: 'Traduzir',
+    menuTranslateSelection: 'Traduzir Seleção',
+    menuTranslateDocument: 'Traduzir Documento',
+    menuSetTranslationLanguage: 'Definir Idioma de Tradução do Documento…',
+    menuLanguage: 'Idioma…',
+    menuTrackChanges: 'Controlar Alterações',
+    menuHighlightChanges: 'Realçar Alterações…',
+    menuCompareDocuments: 'Comparar Documentos…',
+    menuCombineDocuments: 'Combinar Documentos…',
+    menuProtectDocument: 'Proteger Documento…',
+    menuEnvelopes: 'Envelopes…',
+    menuLabels: 'Etiquetas…',
+    menuCustomizeKeyboard: 'Personalizar Teclado…',
     menuPreferences: 'Preferências…',
     menuAiProofread: 'Revisão com IA',
     menuWindow: 'Janela',
@@ -2510,6 +4701,7 @@ const tMain = createI18n({
   it: {
     dlgOpenDoc: 'Apri documento',
     filterWord: 'Documenti Word',
+    filterTheme: 'Temi di Office',
     odtImportMsg: 'Convertire questo documento .{ext}?',
     odtImportDetail:
       'GenOffice modifica .docx, non ODF. Testo, titoli, elenchi, tabelle e immagini vengono convertiti; note a piè di pagina, commenti e caselle di testo non sono conservati completamente. Il file originale non viene mai modificato; il .docx convertito è una copia indipendente su cui vengono salvate le modifiche successive.',
@@ -2573,6 +4765,7 @@ const tMain = createI18n({
     menuOpen: 'Apri…',
     menuOpenRecent: 'Apri recenti',
     menuNoRecent: 'Nessun documento recente',
+    menuRecentMore: 'Altro…',
     menuClose: 'Chiudi',
     menuSave: 'Salva',
     menuSaveAs: 'Salva con nome…',
@@ -2585,11 +4778,33 @@ const tMain = createI18n({
     menuEdit: 'Modifica',
     menuUndo: 'Annulla',
     menuRedo: 'Ripeti',
+    menuRepeat: 'Ripeti comando',
+    menuCantRepeat: 'Impossibile ripetere',
     menuCut: 'Taglia',
     menuCopy: 'Copia',
     menuPaste: 'Incolla',
-    menuPasteMatch: 'Incolla e adatta lo stile',
+    menuPasteMatch: 'Incolla e adatta la formattazione',
     menuFindReplace: 'Trova e sostituisci…',
+    menuPasteSpecial: 'Incolla speciale…',
+    menuClear: 'Cancella',
+    menuClearFormatting: 'Cancella formattazione',
+    menuClearContents: 'Contenuto',
+    menuFindMenu: 'Trova',
+    menuFind: 'Trova…',
+    menuFindNext: 'Trova successivo',
+    menuFindPrevious: 'Trova precedente',
+    menuReplace: 'Sostituisci…',
+    menuAdvancedFind: 'Trova e sostituisci avanzato…',
+    menuLinks: 'Collegamenti…',
+    menuSelectData: 'Seleziona dati…',
+    menuToggleDrawing: 'Attiva/disattiva disegno',
+    menuNewFromTemplate: 'Nuovo da modello…',
+    menuSaveAsTemplate: 'Salva come modello…',
+    menuMove: 'Sposta…',
+    menuRename: 'Rinomina…',
+    menuAlwaysOpenReadOnly: 'Apri sempre in sola lettura',
+    menuReduceFileSize: 'Riduci dimensioni file…',
+    menuProperties: 'Proprietà…',
     menuGoTo: 'Vai a…',
     menuSelectAll: 'Seleziona tutto',
     menuView: 'Visualizza',
@@ -2597,6 +4812,24 @@ const tMain = createI18n({
     menuZoomIn: 'Ingrandisci',
     menuZoomOut: 'Riduci',
     menuZoom100: 'Dimensioni effettive (100%)',
+    menuPrintLayout: 'Layout di stampa',
+    menuWebLayout: 'Layout Web',
+    menuOutline: 'Struttura',
+    menuDraft: 'Bozza',
+    menuFocus: 'Messa a fuoco',
+    menuRibbon: 'Barra multifunzione',
+    menuSidebar: 'Barra laterale',
+    menuThumbnail: 'Anteprima',
+    menuNavigation: 'Navigazione',
+    menuReviewing: 'Revisione',
+    menuSidebarSearch: 'Cerca',
+    menuRuler: 'Righello',
+    menuHeaderFooter: 'Intestazione e piè di pagina',
+    menuFootnotes: 'Note a piè di pagina',
+    menuMarkup: 'Commenti',
+    menuRevealFormatting: 'Rivela formattazione',
+    menuZoomDialog: 'Zoom…',
+    menuGridlines: 'Griglia',
     menuPageWidth: 'Larghezza pagina',
     menuWholePage: 'Pagina intera',
     menuMultiPage: 'Più pagine',
@@ -2609,6 +4842,55 @@ const tMain = createI18n({
     menuInsertPageBreak: 'Interruzione di pagina',
     menuInsertLink: 'Collegamento ipertestuale…',
     menuInsertEquation: 'Equazione…',
+    menuPictures: 'Immagini',
+    menuPictureFromFile: 'Immagine da file…',
+    menuShape: 'Forma',
+    menuShapeRectangle: 'Rettangolo',
+    menuShapeRoundedRectangle: 'Rettangolo arrotondato',
+    menuShapeTriangle: 'Triangolo',
+    menuShapeOval: 'Ovale',
+    menuShapeLine: 'Linea',
+    menuChart: 'Grafico',
+    menuChartColumn: 'Istogramma',
+    menuChartBar: 'Barre',
+    menuChartLine: 'Linee',
+    menuChartArea: 'Area',
+    menuChartPie: 'Torta',
+    menuChartTreemap: 'Mappa ad albero',
+    menuChartSunburst: 'Radiale',
+    menuChartHistogram: 'Istogramma di frequenza',
+    menuChartPareto: 'Pareto',
+    menuChartBoxWhisker: 'Scatola e baffi',
+    menuChartScatter: 'X Y (dispersione)',
+    menuChartWaterfall: 'Cascata',
+    menuChartFunnel: 'Imbuto',
+    menuChartStock: 'Azionario',
+    menuChartSurface: 'Superficie',
+    menuChartRadar: 'Radar',
+    menuIcons: 'Icone…',
+    menuBookmark: 'Segnalibro…',
+    menuCrossReference: 'Riferimento incrociato…',
+    menuBreak: 'Interruzione',
+    menuColumnBreak: 'Interruzione di colonna',
+    menuSectionNextPage: 'Interruzione di sezione (pagina successiva)',
+    menuSectionContinuous: 'Interruzione di sezione (continua)',
+    menuSectionOddPage: 'Interruzione di sezione (pagina dispari)',
+    menuSectionEvenPage: 'Interruzione di sezione (pagina pari)',
+    menuFootnote: 'Nota a piè di pagina…',
+    menuCaption: 'Didascalia…',
+    menuIndexAndTables: 'Indici e sommario…',
+    menuWatermark: 'Filigrana…',
+    menuPageNumbers: 'Numeri di pagina…',
+    menuTextBox: 'Casella di testo',
+    menuVerticalTextBox: 'Disegna casella di testo verticale',
+    menuAutoText: 'Glossario',
+    menuAutoTextDialog: 'Glossario…',
+    menuAutoTextNew: 'Nuovo…',
+    menuDateAndTime: 'Data e ora…',
+    menuObject: 'Oggetto…',
+    menuInsertFile: 'File…',
+    menuField: 'Campo…',
+    menuAdvancedSymbol: 'Simbolo avanzato…',
     menuComment: 'Commento',
     menuFormat: 'Formato',
     menuBold: 'Grassetto',
@@ -2621,7 +4903,33 @@ const tMain = createI18n({
     menuAlignJustify: 'Giustifica',
     menuFont: 'Carattere…',
     menuParagraph: 'Paragrafo…',
+    menuTextEffects: 'Effetti di testo…',
+    menuDocument: 'Documento…',
+    menuBulletsAndNumbering: 'Elenchi puntati e numerati…',
+    menuBordersAndShading: 'Bordi e sfondo…',
+    menuColumns: 'Colonne…',
+    menuTabs: 'Tabulazioni…',
+    menuDropCap: 'Capolettera…',
+    menuTextDirection: 'Orientamento testo…',
+    menuChangeCase: 'Maiuscole/minuscole…',
+    menuAsianLayout: 'Layout asiatico',
+    menuPhoneticGuide: 'Guida fonetica…',
+    menuEncloseCharacters: 'Caratteri racchiusi…',
+    menuHorizontalInVertical: 'Orizzontale in verticale…',
+    menuCombineCharacters: 'Combina caratteri…',
+    menuTwoLinesInOne: 'Due righe in una…',
+    menuFitText: 'Adatta testo…',
+    menuStyle: 'Stile…',
+    menuFontSubstitution: 'Sostituzione tipi di carattere…',
+    menuFormatObject: 'Formato oggetto…',
+    menuEquationOptions: 'Opzioni equazione…',
+    menuSelectionPane: 'Riquadro di selezione…',
     menuTools: 'Strumenti',
+    menuArrangeAll: 'Disponi tutto',
+    menuMinimizeAll: 'Riduci tutto a icona',
+    menuZoomAll: 'Ridimensiona tutto',
+    menuMergeAllWindows: 'Unisci tutte le finestre',
+    menuSplit: 'Dividi',
     menuTable: 'Tabella',
     menuTableInsert: 'Inserisci',
     menuTableInsertTable: 'Tabella…',
@@ -2649,10 +4957,36 @@ const tMain = createI18n({
     menuTableDistributeRows: 'Distribuisci righe uniformemente',
     menuTableDistributeColumns: 'Distribuisci colonne uniformemente',
     menuTableRepeatHeader: 'Ripeti righe di intestazione',
+    menuTableConvert: 'Converti',
+    menuTableConvertTextToTable: 'Converti il testo in tabella…',
+    menuTableConvertTableToText: 'Converti la tabella in testo…',
+    menuTableSort: 'Ordina…',
+    menuTableFormula: 'Formula…',
     menuTableGridlines: 'Mostra griglia',
     menuTableProperties: 'Proprietà tabella…',
     menuWordCount: 'Conteggio parole…',
     menuAutoCorrect: 'Opzioni correzione automatica…',
+    menuSpellingAndGrammar: 'Ortografia e grammatica',
+    menuSpellingDialog: 'Ortografia e grammatica…',
+    menuEditor: 'Editor',
+    menuHideSpellingErrors: 'Nascondi errori di ortografia',
+    menuHideGrammarErrors: 'Nascondi errori grammaticali',
+    menuResetIgnoredWords: 'Reimposta parole e grammatica ignorate',
+    menuThesaurus: 'Thesaurus…',
+    menuHyphenation: 'Sillabazione…',
+    menuTranslate: 'Traduci',
+    menuTranslateSelection: 'Traduci selezione',
+    menuTranslateDocument: 'Traduci documento',
+    menuSetTranslationLanguage: 'Imposta lingua di traduzione del documento…',
+    menuLanguage: 'Lingua…',
+    menuTrackChanges: 'Revisioni',
+    menuHighlightChanges: 'Evidenzia revisioni…',
+    menuCompareDocuments: 'Confronta documenti…',
+    menuCombineDocuments: 'Combina documenti…',
+    menuProtectDocument: 'Proteggi documento…',
+    menuEnvelopes: 'Buste…',
+    menuLabels: 'Etichette…',
+    menuCustomizeKeyboard: 'Personalizza tastiera…',
     menuPreferences: 'Preferenze…',
     menuAiProofread: 'Correzione IA',
     menuWindow: 'Finestra',
@@ -2662,6 +4996,7 @@ const tMain = createI18n({
   pl: {
     dlgOpenDoc: 'Otwórz dokument',
     filterWord: 'Dokumenty programu Word',
+    filterTheme: 'Motywy pakietu Office',
     odtImportMsg: 'Skonwertować ten dokument .{ext}?',
     odtImportDetail:
       'GenOffice edytuje .docx, a nie ODF. Tekst, nagłówki, listy, tabele i obrazy są konwertowane; przypisy, komentarze i pola tekstowe nie są zachowywane w całości. Plik oryginalny nigdy nie jest zmieniany; skonwertowany .docx to niezależna kopia, do której trafiają kolejne zapisy.',
@@ -2725,6 +5060,7 @@ const tMain = createI18n({
     menuOpen: 'Otwórz…',
     menuOpenRecent: 'Otwórz ostatnie',
     menuNoRecent: 'Brak ostatnich dokumentów',
+    menuRecentMore: 'Więcej…',
     menuClose: 'Zamknij',
     menuSave: 'Zapisz',
     menuSaveAs: 'Zapisz jako…',
@@ -2737,11 +5073,33 @@ const tMain = createI18n({
     menuEdit: 'Edycja',
     menuUndo: 'Cofnij',
     menuRedo: 'Ponów',
+    menuRepeat: 'Powtórz',
+    menuCantRepeat: 'Nie można powtórzyć',
     menuCut: 'Wytnij',
     menuCopy: 'Kopiuj',
     menuPaste: 'Wklej',
-    menuPasteMatch: 'Wklej i dopasuj styl',
+    menuPasteMatch: 'Wklej i dopasuj formatowanie',
     menuFindReplace: 'Znajdź i zamień…',
+    menuPasteSpecial: 'Wklej specjalnie…',
+    menuClear: 'Wyczyść',
+    menuClearFormatting: 'Wyczyść formatowanie',
+    menuClearContents: 'Zawartość',
+    menuFindMenu: 'Znajdź',
+    menuFind: 'Znajdź…',
+    menuFindNext: 'Znajdź następny',
+    menuFindPrevious: 'Znajdź poprzedni',
+    menuReplace: 'Zamień…',
+    menuAdvancedFind: 'Zaawansowane znajdowanie i zamienianie…',
+    menuLinks: 'Łącza…',
+    menuSelectData: 'Zaznacz dane…',
+    menuToggleDrawing: 'Przełącz rysowanie',
+    menuNewFromTemplate: 'Nowy z szablonu…',
+    menuSaveAsTemplate: 'Zapisz jako szablon…',
+    menuMove: 'Przenieś…',
+    menuRename: 'Zmień nazwę…',
+    menuAlwaysOpenReadOnly: 'Zawsze otwieraj tylko do odczytu',
+    menuReduceFileSize: 'Zmniejsz rozmiar pliku…',
+    menuProperties: 'Właściwości…',
     menuGoTo: 'Przejdź do…',
     menuSelectAll: 'Zaznacz wszystko',
     menuView: 'Widok',
@@ -2749,6 +5107,24 @@ const tMain = createI18n({
     menuZoomIn: 'Powiększ',
     menuZoomOut: 'Pomniejsz',
     menuZoom100: 'Rzeczywisty rozmiar (100%)',
+    menuPrintLayout: 'Układ wydruku',
+    menuWebLayout: 'Układ sieci Web',
+    menuOutline: 'Konspekt',
+    menuDraft: 'Wersja robocza',
+    menuFocus: 'Fokus',
+    menuRibbon: 'Wstążka',
+    menuSidebar: 'Pasek boczny',
+    menuThumbnail: 'Miniatura',
+    menuNavigation: 'Nawigacja',
+    menuReviewing: 'Recenzja',
+    menuSidebarSearch: 'Wyszukaj',
+    menuRuler: 'Linijka',
+    menuHeaderFooter: 'Nagłówek i stopka',
+    menuFootnotes: 'Przypisy dolne',
+    menuMarkup: 'Adiustacja',
+    menuRevealFormatting: 'Pokaż formatowanie',
+    menuZoomDialog: 'Powiększenie…',
+    menuGridlines: 'Linie siatki',
     menuPageWidth: 'Szerokość strony',
     menuWholePage: 'Cała strona',
     menuMultiPage: 'Wiele stron',
@@ -2761,6 +5137,55 @@ const tMain = createI18n({
     menuInsertPageBreak: 'Podział strony',
     menuInsertLink: 'Hiperłącze…',
     menuInsertEquation: 'Równanie…',
+    menuPictures: 'Obrazy',
+    menuPictureFromFile: 'Obraz z pliku…',
+    menuShape: 'Kształt',
+    menuShapeRectangle: 'Prostokąt',
+    menuShapeRoundedRectangle: 'Prostokąt zaokrąglony',
+    menuShapeTriangle: 'Trójkąt',
+    menuShapeOval: 'Owal',
+    menuShapeLine: 'Linia',
+    menuChart: 'Wykres',
+    menuChartColumn: 'Kolumnowy',
+    menuChartBar: 'Słupkowy',
+    menuChartLine: 'Liniowy',
+    menuChartArea: 'Warstwowy',
+    menuChartPie: 'Kołowy',
+    menuChartTreemap: 'Mapa drzewa',
+    menuChartSunburst: 'Pierścieniowy rozbłysk',
+    menuChartHistogram: 'Histogram',
+    menuChartPareto: 'Pareto',
+    menuChartBoxWhisker: 'Skrzynka i wąsy',
+    menuChartScatter: 'X Y (punktowy)',
+    menuChartWaterfall: 'Kaskadowy',
+    menuChartFunnel: 'Lejkowy',
+    menuChartStock: 'Giełdowy',
+    menuChartSurface: 'Powierzchniowy',
+    menuChartRadar: 'Radarowy',
+    menuIcons: 'Ikony…',
+    menuBookmark: 'Zakładka…',
+    menuCrossReference: 'Odsyłacz…',
+    menuBreak: 'Podział',
+    menuColumnBreak: 'Podział kolumny',
+    menuSectionNextPage: 'Podział sekcji (następna strona)',
+    menuSectionContinuous: 'Podział sekcji (ciągły)',
+    menuSectionOddPage: 'Podział sekcji (strona nieparzysta)',
+    menuSectionEvenPage: 'Podział sekcji (strona parzysta)',
+    menuFootnote: 'Przypis dolny…',
+    menuCaption: 'Podpis…',
+    menuIndexAndTables: 'Indeks i spisy…',
+    menuWatermark: 'Znak wodny…',
+    menuPageNumbers: 'Numery stron…',
+    menuTextBox: 'Pole tekstowe',
+    menuVerticalTextBox: 'Rysuj pionowe pole tekstowe',
+    menuAutoText: 'Autotekst',
+    menuAutoTextDialog: 'Autotekst…',
+    menuAutoTextNew: 'Nowy…',
+    menuDateAndTime: 'Data i godzina…',
+    menuObject: 'Obiekt…',
+    menuInsertFile: 'Plik…',
+    menuField: 'Pole…',
+    menuAdvancedSymbol: 'Symbol zaawansowany…',
     menuComment: 'Komentarz',
     menuFormat: 'Formatowanie',
     menuBold: 'Pogrubienie',
@@ -2773,7 +5198,33 @@ const tMain = createI18n({
     menuAlignJustify: 'Wyjustuj',
     menuFont: 'Czcionka…',
     menuParagraph: 'Akapit…',
+    menuTextEffects: 'Efekty tekstowe…',
+    menuDocument: 'Dokument…',
+    menuBulletsAndNumbering: 'Punktory i numeracja…',
+    menuBordersAndShading: 'Obramowanie i cieniowanie…',
+    menuColumns: 'Kolumny…',
+    menuTabs: 'Tabulatory…',
+    menuDropCap: 'Inicjał…',
+    menuTextDirection: 'Kierunek tekstu…',
+    menuChangeCase: 'Zmień wielkość liter…',
+    menuAsianLayout: 'Układ azjatycki',
+    menuPhoneticGuide: 'Przewodnik fonetyczny…',
+    menuEncloseCharacters: 'Otocz znaki…',
+    menuHorizontalInVertical: 'Poziomo w pionie…',
+    menuCombineCharacters: 'Połącz znaki…',
+    menuTwoLinesInOne: 'Dwa wiersze w jednym…',
+    menuFitText: 'Dopasuj tekst…',
+    menuStyle: 'Styl…',
+    menuFontSubstitution: 'Zastępowanie czcionek…',
+    menuFormatObject: 'Formatuj obiekt…',
+    menuEquationOptions: 'Opcje równań…',
+    menuSelectionPane: 'Okienko zaznaczenia…',
     menuTools: 'Narzędzia',
+    menuArrangeAll: 'Rozmieść wszystko',
+    menuMinimizeAll: 'Zminimalizuj wszystkie',
+    menuZoomAll: 'Powiększ wszystkie',
+    menuMergeAllWindows: 'Scal wszystkie okna',
+    menuSplit: 'Podziel',
     menuTable: 'Tabela',
     menuTableInsert: 'Wstaw',
     menuTableInsertTable: 'Tabela…',
@@ -2801,10 +5252,36 @@ const tMain = createI18n({
     menuTableDistributeRows: 'Rozłóż wiersze równomiernie',
     menuTableDistributeColumns: 'Rozłóż kolumny równomiernie',
     menuTableRepeatHeader: 'Powtórz wiersze nagłówka',
+    menuTableConvert: 'Konwertuj',
+    menuTableConvertTextToTable: 'Konwertuj tekst na tabelę…',
+    menuTableConvertTableToText: 'Konwertuj tabelę na tekst…',
+    menuTableSort: 'Sortuj…',
+    menuTableFormula: 'Formuła…',
     menuTableGridlines: 'Wyświetl linie siatki',
     menuTableProperties: 'Właściwości tabeli…',
     menuWordCount: 'Statystyka wyrazów…',
     menuAutoCorrect: 'Opcje Autokorekty…',
+    menuSpellingAndGrammar: 'Pisownia i gramatyka',
+    menuSpellingDialog: 'Pisownia i gramatyka…',
+    menuEditor: 'Redaktor',
+    menuHideSpellingErrors: 'Ukryj błędy pisowni',
+    menuHideGrammarErrors: 'Ukryj błędy gramatyczne',
+    menuResetIgnoredWords: 'Resetuj zignorowane wyrazy i gramatykę',
+    menuThesaurus: 'Tezaurus…',
+    menuHyphenation: 'Dzielenie wyrazów…',
+    menuTranslate: 'Tłumacz',
+    menuTranslateSelection: 'Tłumacz zaznaczenie',
+    menuTranslateDocument: 'Tłumacz dokument',
+    menuSetTranslationLanguage: 'Ustaw język tłumaczenia dokumentu…',
+    menuLanguage: 'Język…',
+    menuTrackChanges: 'Śledź zmiany',
+    menuHighlightChanges: 'Wyróżnij zmiany…',
+    menuCompareDocuments: 'Porównaj dokumenty…',
+    menuCombineDocuments: 'Połącz dokumenty…',
+    menuProtectDocument: 'Chroń dokument…',
+    menuEnvelopes: 'Koperty…',
+    menuLabels: 'Etykiety…',
+    menuCustomizeKeyboard: 'Dostosuj klawiaturę…',
     menuPreferences: 'Preferencje…',
     menuAiProofread: 'Korekta AI',
     menuWindow: 'Okno',
@@ -2814,6 +5291,7 @@ const tMain = createI18n({
   cs: {
     dlgOpenDoc: 'Otevřít dokument',
     filterWord: 'Dokumenty Wordu',
+    filterTheme: 'Motivy Office',
     odtImportMsg: 'Převést tento dokument .{ext}?',
     odtImportDetail:
       'GenOffice upravuje .docx, nikoli ODF. Text, nadpisy, seznamy, tabulky a obrázky se převedou; poznámky pod čarou, komentáře a textová pole se nepřevezmou úplně. Původní soubor se nikdy nemění; převedený .docx je samostatná kopie, do níž se dalším ukládáním zapisuje.',
@@ -2877,6 +5355,7 @@ const tMain = createI18n({
     menuOpen: 'Otevřít…',
     menuOpenRecent: 'Otevřít poslední',
     menuNoRecent: 'Žádné poslední dokumenty',
+    menuRecentMore: 'Další…',
     menuClose: 'Zavřít',
     menuSave: 'Uložit',
     menuSaveAs: 'Uložit jako…',
@@ -2889,11 +5368,33 @@ const tMain = createI18n({
     menuEdit: 'Úpravy',
     menuUndo: 'Zpět',
     menuRedo: 'Znovu',
+    menuRepeat: 'Opakovat',
+    menuCantRepeat: 'Nelze opakovat',
     menuCut: 'Vyjmout',
     menuCopy: 'Kopírovat',
     menuPaste: 'Vložit',
-    menuPasteMatch: 'Vložit a přizpůsobit styl',
+    menuPasteMatch: 'Vložit a přizpůsobit formátování',
     menuFindReplace: 'Najít a nahradit…',
+    menuPasteSpecial: 'Vložit jinak…',
+    menuClear: 'Vymazat',
+    menuClearFormatting: 'Vymazat formátování',
+    menuClearContents: 'Obsah',
+    menuFindMenu: 'Najít',
+    menuFind: 'Najít…',
+    menuFindNext: 'Najít další',
+    menuFindPrevious: 'Najít předchozí',
+    menuReplace: 'Nahradit…',
+    menuAdvancedFind: 'Rozšířené hledání a nahrazování…',
+    menuLinks: 'Propojení…',
+    menuSelectData: 'Vybrat data…',
+    menuToggleDrawing: 'Přepnout kreslení',
+    menuNewFromTemplate: 'Nový ze šablony…',
+    menuSaveAsTemplate: 'Uložit jako šablonu…',
+    menuMove: 'Přesunout…',
+    menuRename: 'Přejmenovat…',
+    menuAlwaysOpenReadOnly: 'Vždy otevírat jen pro čtení',
+    menuReduceFileSize: 'Zmenšit velikost souboru…',
+    menuProperties: 'Vlastnosti…',
     menuGoTo: 'Přejít na…',
     menuSelectAll: 'Vybrat vše',
     menuView: 'Zobrazení',
@@ -2901,6 +5402,24 @@ const tMain = createI18n({
     menuZoomIn: 'Zvětšit',
     menuZoomOut: 'Zmenšit',
     menuZoom100: 'Skutečná velikost (100 %)',
+    menuPrintLayout: 'Rozložení při tisku',
+    menuWebLayout: 'Rozložení webové stránky',
+    menuOutline: 'Osnova',
+    menuDraft: 'Koncept',
+    menuFocus: 'Fokus',
+    menuRibbon: 'Pás karet',
+    menuSidebar: 'Boční panel',
+    menuThumbnail: 'Miniatura',
+    menuNavigation: 'Navigace',
+    menuReviewing: 'Revize',
+    menuSidebarSearch: 'Hledat',
+    menuRuler: 'Pravítko',
+    menuHeaderFooter: 'Záhlaví a zápatí',
+    menuFootnotes: 'Poznámky pod čarou',
+    menuMarkup: 'Revize a komentáře',
+    menuRevealFormatting: 'Zobrazit formátování',
+    menuZoomDialog: 'Lupa…',
+    menuGridlines: 'Mřížka',
     menuPageWidth: 'Šířka stránky',
     menuWholePage: 'Celá stránka',
     menuMultiPage: 'Více stránek',
@@ -2913,6 +5432,55 @@ const tMain = createI18n({
     menuInsertPageBreak: 'Konec stránky',
     menuInsertLink: 'Hypertextový odkaz…',
     menuInsertEquation: 'Rovnice…',
+    menuPictures: 'Obrázky',
+    menuPictureFromFile: 'Obrázek ze souboru…',
+    menuShape: 'Obrazec',
+    menuShapeRectangle: 'Obdélník',
+    menuShapeRoundedRectangle: 'Zaoblený obdélník',
+    menuShapeTriangle: 'Trojúhelník',
+    menuShapeOval: 'Ovál',
+    menuShapeLine: 'Čára',
+    menuChart: 'Graf',
+    menuChartColumn: 'Sloupcový',
+    menuChartBar: 'Pruhový',
+    menuChartLine: 'Spojnicový',
+    menuChartArea: 'Plošný',
+    menuChartPie: 'Výsečový',
+    menuChartTreemap: 'Stromová mapa',
+    menuChartSunburst: 'Vícevrstvý prstencový',
+    menuChartHistogram: 'Histogram',
+    menuChartPareto: 'Pareto',
+    menuChartBoxWhisker: 'Krabicový',
+    menuChartScatter: 'XY bodový',
+    menuChartWaterfall: 'Vodopádový',
+    menuChartFunnel: 'Trychtýřový',
+    menuChartStock: 'Burzovní',
+    menuChartSurface: 'Povrchový',
+    menuChartRadar: 'Paprskový',
+    menuIcons: 'Ikony…',
+    menuBookmark: 'Záložka…',
+    menuCrossReference: 'Křížový odkaz…',
+    menuBreak: 'Konec',
+    menuColumnBreak: 'Konec sloupce',
+    menuSectionNextPage: 'Konec oddílu (další stránka)',
+    menuSectionContinuous: 'Konec oddílu (průběžně)',
+    menuSectionOddPage: 'Konec oddílu (lichá stránka)',
+    menuSectionEvenPage: 'Konec oddílu (sudá stránka)',
+    menuFootnote: 'Poznámka pod čarou…',
+    menuCaption: 'Titulek…',
+    menuIndexAndTables: 'Rejstřík a seznamy…',
+    menuWatermark: 'Vodoznak…',
+    menuPageNumbers: 'Čísla stránek…',
+    menuTextBox: 'Textové pole',
+    menuVerticalTextBox: 'Nakreslit svislé textové pole',
+    menuAutoText: 'Automatický text',
+    menuAutoTextDialog: 'Automatický text…',
+    menuAutoTextNew: 'Nový…',
+    menuDateAndTime: 'Datum a čas…',
+    menuObject: 'Objekt…',
+    menuInsertFile: 'Soubor…',
+    menuField: 'Pole…',
+    menuAdvancedSymbol: 'Rozšířený symbol…',
     menuComment: 'Komentář',
     menuFormat: 'Formát',
     menuBold: 'Tučné',
@@ -2925,7 +5493,33 @@ const tMain = createI18n({
     menuAlignJustify: 'Zarovnat do bloku',
     menuFont: 'Písmo…',
     menuParagraph: 'Odstavec…',
+    menuTextEffects: 'Textové efekty…',
+    menuDocument: 'Dokument…',
+    menuBulletsAndNumbering: 'Odrážky a číslování…',
+    menuBordersAndShading: 'Ohraničení a stínování…',
+    menuColumns: 'Sloupce…',
+    menuTabs: 'Tabulátory…',
+    menuDropCap: 'Iniciála…',
+    menuTextDirection: 'Směr textu…',
+    menuChangeCase: 'Velká písmena…',
+    menuAsianLayout: 'Asijské rozložení',
+    menuPhoneticGuide: 'Fonetický průvodce…',
+    menuEncloseCharacters: 'Znaky v kroužku…',
+    menuHorizontalInVertical: 'Vodorovně ve svislém…',
+    menuCombineCharacters: 'Kombinovat znaky…',
+    menuTwoLinesInOne: 'Dva řádky v jednom…',
+    menuFitText: 'Přizpůsobit text…',
+    menuStyle: 'Styl…',
+    menuFontSubstitution: 'Nahrazení písem…',
+    menuFormatObject: 'Formát objektu…',
+    menuEquationOptions: 'Možnosti rovnice…',
+    menuSelectionPane: 'Podokno výběru…',
     menuTools: 'Nástroje',
+    menuArrangeAll: 'Uspořádat vše',
+    menuMinimizeAll: 'Minimalizovat vše',
+    menuZoomAll: 'Zvětšit vše',
+    menuMergeAllWindows: 'Sloučit všechna okna',
+    menuSplit: 'Rozdělit',
     menuTable: 'Tabulka',
     menuTableInsert: 'Vložit',
     menuTableInsertTable: 'Tabulka…',
@@ -2953,10 +5547,36 @@ const tMain = createI18n({
     menuTableDistributeRows: 'Rozdělit řádky rovnoměrně',
     menuTableDistributeColumns: 'Rozdělit sloupce rovnoměrně',
     menuTableRepeatHeader: 'Opakovat řádky záhlaví',
+    menuTableConvert: 'Převést',
+    menuTableConvertTextToTable: 'Převést text na tabulku…',
+    menuTableConvertTableToText: 'Převést tabulku na text…',
+    menuTableSort: 'Seřadit…',
+    menuTableFormula: 'Vzorec…',
     menuTableGridlines: 'Zobrazit mřížku',
     menuTableProperties: 'Vlastnosti tabulky…',
     menuWordCount: 'Počet slov…',
     menuAutoCorrect: 'Možnosti automatických oprav…',
+    menuSpellingAndGrammar: 'Pravopis a gramatika',
+    menuSpellingDialog: 'Pravopis a gramatika…',
+    menuEditor: 'Editor',
+    menuHideSpellingErrors: 'Skrýt pravopisné chyby',
+    menuHideGrammarErrors: 'Skrýt gramatické chyby',
+    menuResetIgnoredWords: 'Obnovit ignorovaná slova a gramatiku',
+    menuThesaurus: 'Tezaurus…',
+    menuHyphenation: 'Dělení slov…',
+    menuTranslate: 'Přeložit',
+    menuTranslateSelection: 'Přeložit výběr',
+    menuTranslateDocument: 'Přeložit dokument',
+    menuSetTranslationLanguage: 'Nastavit jazyk překladu dokumentu…',
+    menuLanguage: 'Jazyk…',
+    menuTrackChanges: 'Sledování změn',
+    menuHighlightChanges: 'Zvýraznit změny…',
+    menuCompareDocuments: 'Porovnat dokumenty…',
+    menuCombineDocuments: 'Sloučit dokumenty…',
+    menuProtectDocument: 'Zamknout dokument…',
+    menuEnvelopes: 'Obálky…',
+    menuLabels: 'Štítky…',
+    menuCustomizeKeyboard: 'Vlastní klávesnice…',
     menuPreferences: 'Předvolby…',
     menuAiProofread: 'Korektura AI',
     menuWindow: 'Okno',
@@ -2966,6 +5586,7 @@ const tMain = createI18n({
   nl: {
     dlgOpenDoc: 'Document openen',
     filterWord: 'Word-documenten',
+    filterTheme: "Office-thema's",
     odtImportMsg: 'Dit .{ext}-document converteren?',
     odtImportDetail:
       'GenOffice bewerkt .docx, niet ODF. Tekst, koppen, lijsten, tabellen en afbeeldingen worden omgezet; voetnoten, opmerkingen en tekstvakken niet volledig. Het oorspronkelijke bestand wordt nooit gewijzigd; de omgezette .docx is een zelfstandige kopie waarin volgende opslaan-acties terechtkomen.',
@@ -3029,6 +5650,7 @@ const tMain = createI18n({
     menuOpen: 'Openen…',
     menuOpenRecent: 'Recent geopend',
     menuNoRecent: 'Geen recente documenten',
+    menuRecentMore: 'Meer…',
     menuClose: 'Sluiten',
     menuSave: 'Opslaan',
     menuSaveAs: 'Opslaan als…',
@@ -3041,11 +5663,33 @@ const tMain = createI18n({
     menuEdit: 'Bewerken',
     menuUndo: 'Ongedaan maken',
     menuRedo: 'Opnieuw',
+    menuRepeat: 'Herhalen',
+    menuCantRepeat: 'Kan niet herhalen',
     menuCut: 'Knippen',
     menuCopy: 'Kopiëren',
     menuPaste: 'Plakken',
-    menuPasteMatch: 'Plakken met dezelfde stijl',
+    menuPasteMatch: 'Plakken met bijpassende opmaak',
     menuFindReplace: 'Zoeken en vervangen…',
+    menuPasteSpecial: 'Plakken speciaal…',
+    menuClear: 'Wissen',
+    menuClearFormatting: 'Opmaak wissen',
+    menuClearContents: 'Inhoud',
+    menuFindMenu: 'Zoeken',
+    menuFind: 'Zoeken…',
+    menuFindNext: 'Volgende zoeken',
+    menuFindPrevious: 'Vorige zoeken',
+    menuReplace: 'Vervangen…',
+    menuAdvancedFind: 'Geavanceerd zoeken en vervangen…',
+    menuLinks: 'Koppelingen…',
+    menuSelectData: 'Gegevens selecteren…',
+    menuToggleDrawing: 'Tekenen in-/uitschakelen',
+    menuNewFromTemplate: 'Nieuw op basis van sjabloon…',
+    menuSaveAsTemplate: 'Opslaan als sjabloon…',
+    menuMove: 'Verplaatsen…',
+    menuRename: 'Naam wijzigen…',
+    menuAlwaysOpenReadOnly: 'Altijd alleen-lezen openen',
+    menuReduceFileSize: 'Bestandsgrootte verkleinen…',
+    menuProperties: 'Eigenschappen…',
     menuGoTo: 'Ga naar…',
     menuSelectAll: 'Alles selecteren',
     menuView: 'Beeld',
@@ -3053,6 +5697,24 @@ const tMain = createI18n({
     menuZoomIn: 'Inzoomen',
     menuZoomOut: 'Uitzoomen',
     menuZoom100: 'Ware grootte (100%)',
+    menuPrintLayout: 'Afdrukweergave',
+    menuWebLayout: 'Weblay-out',
+    menuOutline: 'Overzicht',
+    menuDraft: 'Concept',
+    menuFocus: 'Focus',
+    menuRibbon: 'Lint',
+    menuSidebar: 'Zijbalk',
+    menuThumbnail: 'Miniatuur',
+    menuNavigation: 'Navigatie',
+    menuReviewing: 'Controleren',
+    menuSidebarSearch: 'Zoeken',
+    menuRuler: 'Liniaal',
+    menuHeaderFooter: 'Koptekst en voettekst',
+    menuFootnotes: 'Voetnoten',
+    menuMarkup: 'Markeringen',
+    menuRevealFormatting: 'Opmaak weergeven',
+    menuZoomDialog: 'Zoomen…',
+    menuGridlines: 'Rasterlijnen',
     menuPageWidth: 'Paginabreedte',
     menuWholePage: 'Hele pagina',
     menuMultiPage: "Meerdere pagina's",
@@ -3065,6 +5727,55 @@ const tMain = createI18n({
     menuInsertPageBreak: 'Pagina-einde',
     menuInsertLink: 'Hyperlink…',
     menuInsertEquation: 'Vergelijking…',
+    menuPictures: 'Afbeeldingen',
+    menuPictureFromFile: 'Afbeelding uit bestand…',
+    menuShape: 'Vorm',
+    menuShapeRectangle: 'Rechthoek',
+    menuShapeRoundedRectangle: 'Afgeronde rechthoek',
+    menuShapeTriangle: 'Driehoek',
+    menuShapeOval: 'Ovaal',
+    menuShapeLine: 'Lijn',
+    menuChart: 'Grafiek',
+    menuChartColumn: 'Kolom',
+    menuChartBar: 'Staaf',
+    menuChartLine: 'Lijn',
+    menuChartArea: 'Vlak',
+    menuChartPie: 'Cirkel',
+    menuChartTreemap: 'Treemap',
+    menuChartSunburst: 'Zonnestraal',
+    menuChartHistogram: 'Histogram',
+    menuChartPareto: 'Pareto',
+    menuChartBoxWhisker: 'Box-and-whisker',
+    menuChartScatter: 'Spreiding (X Y)',
+    menuChartWaterfall: 'Waterval',
+    menuChartFunnel: 'Trechter',
+    menuChartStock: 'Koers',
+    menuChartSurface: 'Oppervlak',
+    menuChartRadar: 'Radar',
+    menuIcons: 'Pictogrammen…',
+    menuBookmark: 'Bladwijzer…',
+    menuCrossReference: 'Kruisverwijzing…',
+    menuBreak: 'Einde',
+    menuColumnBreak: 'Kolomeinde',
+    menuSectionNextPage: 'Sectie-einde (volgende pagina)',
+    menuSectionContinuous: 'Sectie-einde (doorlopend)',
+    menuSectionOddPage: 'Sectie-einde (oneven pagina)',
+    menuSectionEvenPage: 'Sectie-einde (even pagina)',
+    menuFootnote: 'Voetnoot…',
+    menuCaption: 'Bijschrift…',
+    menuIndexAndTables: 'Index en inhoudsopgave…',
+    menuWatermark: 'Watermerk…',
+    menuPageNumbers: 'Paginanummers…',
+    menuTextBox: 'Tekstvak',
+    menuVerticalTextBox: 'Verticaal tekstvak tekenen',
+    menuAutoText: 'AutoTekst',
+    menuAutoTextDialog: 'AutoTekst…',
+    menuAutoTextNew: 'Nieuw…',
+    menuDateAndTime: 'Datum en tijd…',
+    menuObject: 'Object…',
+    menuInsertFile: 'Bestand…',
+    menuField: 'Veld…',
+    menuAdvancedSymbol: 'Geavanceerd symbool…',
     menuComment: 'Opmerking',
     menuFormat: 'Opmaak',
     menuBold: 'Vet',
@@ -3077,7 +5788,33 @@ const tMain = createI18n({
     menuAlignJustify: 'Uitvullen',
     menuFont: 'Lettertype…',
     menuParagraph: 'Alinea…',
+    menuTextEffects: 'Teksteffecten…',
+    menuDocument: 'Document…',
+    menuBulletsAndNumbering: 'Opsommingstekens en nummering…',
+    menuBordersAndShading: 'Randen en arcering…',
+    menuColumns: 'Kolommen…',
+    menuTabs: 'Tabs…',
+    menuDropCap: 'Initiaal…',
+    menuTextDirection: 'Tekstrichting…',
+    menuChangeCase: 'Hoofdlettergebruik…',
+    menuAsianLayout: 'Aziatische indeling',
+    menuPhoneticGuide: 'Fonetische gids…',
+    menuEncloseCharacters: 'Tekens omsluiten…',
+    menuHorizontalInVertical: 'Horizontaal in verticaal…',
+    menuCombineCharacters: 'Tekens combineren…',
+    menuTwoLinesInOne: 'Twee regels in één…',
+    menuFitText: 'Tekst passend maken…',
+    menuStyle: 'Stijl…',
+    menuFontSubstitution: 'Lettertypevervanging…',
+    menuFormatObject: 'Object opmaken…',
+    menuEquationOptions: 'Vergelijkingsopties…',
+    menuSelectionPane: 'Selectievenster…',
     menuTools: 'Extra',
+    menuArrangeAll: 'Alle vensters',
+    menuMinimizeAll: 'Minimaliseer alle',
+    menuZoomAll: 'Zoom alle',
+    menuMergeAllWindows: 'Alle vensters samenvoegen',
+    menuSplit: 'Splitsen',
     menuTable: 'Tabel',
     menuTableInsert: 'Invoegen',
     menuTableInsertTable: 'Tabel…',
@@ -3105,10 +5842,36 @@ const tMain = createI18n({
     menuTableDistributeRows: 'Rijen gelijkmatig verdelen',
     menuTableDistributeColumns: 'Kolommen gelijkmatig verdelen',
     menuTableRepeatHeader: 'Koprijen herhalen',
+    menuTableConvert: 'Converteren',
+    menuTableConvertTextToTable: 'Tekst naar tabel converteren…',
+    menuTableConvertTableToText: 'Tabel naar tekst converteren…',
+    menuTableSort: 'Sorteren…',
+    menuTableFormula: 'Formule…',
     menuTableGridlines: 'Rasterlijnen weergeven',
     menuTableProperties: 'Tabeleigenschappen…',
     menuWordCount: 'Woorden tellen…',
     menuAutoCorrect: 'AutoCorrectie-opties…',
+    menuSpellingAndGrammar: 'Spelling en grammatica',
+    menuSpellingDialog: 'Spelling en grammatica…',
+    menuEditor: 'Editor',
+    menuHideSpellingErrors: 'Spelfouten verbergen',
+    menuHideGrammarErrors: 'Grammaticafouten verbergen',
+    menuResetIgnoredWords: 'Genegeerde woorden en grammatica opnieuw instellen',
+    menuThesaurus: 'Synoniemenlijst…',
+    menuHyphenation: 'Woordafbreking…',
+    menuTranslate: 'Vertalen',
+    menuTranslateSelection: 'Selectie vertalen',
+    menuTranslateDocument: 'Document vertalen',
+    menuSetTranslationLanguage: 'Vertaaltaal voor document instellen…',
+    menuLanguage: 'Taal…',
+    menuTrackChanges: 'Wijzigingen bijhouden',
+    menuHighlightChanges: 'Wijzigingen markeren…',
+    menuCompareDocuments: 'Documenten vergelijken…',
+    menuCombineDocuments: 'Documenten combineren…',
+    menuProtectDocument: 'Document beveiligen…',
+    menuEnvelopes: 'Enveloppen…',
+    menuLabels: 'Etiketten…',
+    menuCustomizeKeyboard: 'Toetsenbord aanpassen…',
     menuPreferences: 'Voorkeuren…',
     menuAiProofread: 'AI-proeflezen',
     menuWindow: 'Venster',
@@ -3118,6 +5881,7 @@ const tMain = createI18n({
   ms: {
     dlgOpenDoc: 'Buka Dokumen',
     filterWord: 'Dokumen Word',
+    filterTheme: 'Tema Office',
     odtImportMsg: 'Tukar dokumen .{ext} ini?',
     odtImportDetail:
       'GenOffice menyunting .docx, bukan ODF. Teks kandungan, tajuk, senarai, jadual dan imej ditukar; nota kaki, komen dan kotak teks tidak dikekalkan sepenuhnya. Fail asal tidak pernah diubah; salinan .docx yang ditukar ialah salinan berasingan tempat simpanan seterusnya ditulis.',
@@ -3181,6 +5945,7 @@ const tMain = createI18n({
     menuOpen: 'Buka…',
     menuOpenRecent: 'Buka Terkini',
     menuNoRecent: 'Tiada Dokumen Terkini',
+    menuRecentMore: 'Lagi…',
     menuClose: 'Tutup',
     menuSave: 'Simpan',
     menuSaveAs: 'Simpan Sebagai…',
@@ -3193,11 +5958,33 @@ const tMain = createI18n({
     menuEdit: 'Edit',
     menuUndo: 'Buat Asal',
     menuRedo: 'Buat Semula',
+    menuRepeat: 'Ulang',
+    menuCantRepeat: 'Tidak Boleh Ulang',
     menuCut: 'Potong',
     menuCopy: 'Salin',
     menuPaste: 'Tampal',
-    menuPasteMatch: 'Tampal dan Padankan Gaya',
+    menuPasteMatch: 'Tampal dan Padankan Pemformatan',
     menuFindReplace: 'Cari dan Ganti…',
+    menuPasteSpecial: 'Tampal Khas…',
+    menuClear: 'Kosongkan',
+    menuClearFormatting: 'Kosongkan Pemformatan',
+    menuClearContents: 'Kandungan',
+    menuFindMenu: 'Cari',
+    menuFind: 'Cari…',
+    menuFindNext: 'Cari Seterusnya',
+    menuFindPrevious: 'Cari Sebelumnya',
+    menuReplace: 'Ganti…',
+    menuAdvancedFind: 'Cari dan Ganti Lanjutan…',
+    menuLinks: 'Pautan…',
+    menuSelectData: 'Pilih Data…',
+    menuToggleDrawing: 'Togol Lukisan',
+    menuNewFromTemplate: 'Baharu daripada Templat…',
+    menuSaveAsTemplate: 'Simpan sebagai Templat…',
+    menuMove: 'Alih…',
+    menuRename: 'Namakan Semula…',
+    menuAlwaysOpenReadOnly: 'Sentiasa Buka Baca Sahaja',
+    menuReduceFileSize: 'Kurangkan Saiz Fail…',
+    menuProperties: 'Sifat…',
     menuGoTo: 'Pergi ke…',
     menuSelectAll: 'Pilih Semua',
     menuView: 'Lihat',
@@ -3205,6 +5992,24 @@ const tMain = createI18n({
     menuZoomIn: 'Zum Masuk',
     menuZoomOut: 'Zum Keluar',
     menuZoom100: 'Saiz Sebenar (100%)',
+    menuPrintLayout: 'Tataletak Cetakan',
+    menuWebLayout: 'Tataletak Web',
+    menuOutline: 'Rangka',
+    menuDraft: 'Draf',
+    menuFocus: 'Fokus',
+    menuRibbon: 'Reben',
+    menuSidebar: 'Bar Sisi',
+    menuThumbnail: 'Imej Kecil',
+    menuNavigation: 'Navigasi',
+    menuReviewing: 'Semakan',
+    menuSidebarSearch: 'Cari',
+    menuRuler: 'Pembaris',
+    menuHeaderFooter: 'Pengepala dan Pengaki',
+    menuFootnotes: 'Nota Kaki',
+    menuMarkup: 'Markup',
+    menuRevealFormatting: 'Dedahkan Pemformatan',
+    menuZoomDialog: 'Zum…',
+    menuGridlines: 'Garis Grid',
     menuPageWidth: 'Lebar Halaman',
     menuWholePage: 'Seluruh Halaman',
     menuMultiPage: 'Beberapa halaman',
@@ -3217,6 +6022,55 @@ const tMain = createI18n({
     menuInsertPageBreak: 'Pemisah Halaman',
     menuInsertLink: 'Hiperpautan…',
     menuInsertEquation: 'Persamaan…',
+    menuPictures: 'Gambar',
+    menuPictureFromFile: 'Gambar daripada Fail…',
+    menuShape: 'Bentuk',
+    menuShapeRectangle: 'Segi Empat Tepat',
+    menuShapeRoundedRectangle: 'Segi Empat Tepat Bundar',
+    menuShapeTriangle: 'Segi Tiga',
+    menuShapeOval: 'Bujur',
+    menuShapeLine: 'Garis',
+    menuChart: 'Carta',
+    menuChartColumn: 'Lajur',
+    menuChartBar: 'Bar',
+    menuChartLine: 'Garis',
+    menuChartArea: 'Kawasan',
+    menuChartPie: 'Pai',
+    menuChartTreemap: 'Peta Pepohon',
+    menuChartSunburst: 'Sunburst',
+    menuChartHistogram: 'Histogram',
+    menuChartPareto: 'Pareto',
+    menuChartBoxWhisker: 'Kotak dan Misai',
+    menuChartScatter: 'X Y (Serakan)',
+    menuChartWaterfall: 'Air Terjun',
+    menuChartFunnel: 'Corong',
+    menuChartStock: 'Saham',
+    menuChartSurface: 'Permukaan',
+    menuChartRadar: 'Radar',
+    menuIcons: 'Ikon…',
+    menuBookmark: 'Penanda Buku…',
+    menuCrossReference: 'Rujukan Silang…',
+    menuBreak: 'Pemisah',
+    menuColumnBreak: 'Pemisah Lajur',
+    menuSectionNextPage: 'Pemisah Seksyen (Halaman Seterusnya)',
+    menuSectionContinuous: 'Pemisah Seksyen (Berterusan)',
+    menuSectionOddPage: 'Pemisah Seksyen (Halaman Ganjil)',
+    menuSectionEvenPage: 'Pemisah Seksyen (Halaman Genap)',
+    menuFootnote: 'Nota Kaki…',
+    menuCaption: 'Kapsyen…',
+    menuIndexAndTables: 'Indeks dan Jadual…',
+    menuWatermark: 'Tera Air…',
+    menuPageNumbers: 'Nombor Halaman…',
+    menuTextBox: 'Kotak Teks',
+    menuVerticalTextBox: 'Lukis Kotak Teks Menegak',
+    menuAutoText: 'AutoTeks',
+    menuAutoTextDialog: 'AutoTeks…',
+    menuAutoTextNew: 'Baharu…',
+    menuDateAndTime: 'Tarikh dan Masa…',
+    menuObject: 'Objek…',
+    menuInsertFile: 'Fail…',
+    menuField: 'Medan…',
+    menuAdvancedSymbol: 'Simbol Lanjutan…',
     menuComment: 'Komen',
     menuFormat: 'Format',
     menuBold: 'Tebal',
@@ -3229,7 +6083,33 @@ const tMain = createI18n({
     menuAlignJustify: 'Justifikasi',
     menuFont: 'Fon…',
     menuParagraph: 'Perenggan…',
+    menuTextEffects: 'Kesan Teks…',
+    menuDocument: 'Dokumen…',
+    menuBulletsAndNumbering: 'Bulet dan Penomboran…',
+    menuBordersAndShading: 'Sempadan dan Lorekan…',
+    menuColumns: 'Lajur…',
+    menuTabs: 'Tab…',
+    menuDropCap: 'Huruf Besar Jatuh…',
+    menuTextDirection: 'Arah Teks…',
+    menuChangeCase: 'Ubah Huruf Besar/Kecil…',
+    menuAsianLayout: 'Tataletak Asia',
+    menuPhoneticGuide: 'Panduan Fonetik…',
+    menuEncloseCharacters: 'Kurung Aksara…',
+    menuHorizontalInVertical: 'Mendatar dalam Menegak…',
+    menuCombineCharacters: 'Gabungkan Aksara…',
+    menuTwoLinesInOne: 'Dua Baris dalam Satu…',
+    menuFitText: 'Muatkan Teks…',
+    menuStyle: 'Gaya…',
+    menuFontSubstitution: 'Penggantian Fon…',
+    menuFormatObject: 'Format Objek…',
+    menuEquationOptions: 'Pilihan Persamaan…',
+    menuSelectionPane: 'Anak Tetingkap Pilihan…',
     menuTools: 'Alat',
+    menuArrangeAll: 'Susun Semua',
+    menuMinimizeAll: 'Minimumkan Semua',
+    menuZoomAll: 'Zum Semua',
+    menuMergeAllWindows: 'Gabungkan Semua Tetingkap',
+    menuSplit: 'Pisah',
     menuTable: 'Jadual',
     menuTableInsert: 'Sisipkan',
     menuTableInsertTable: 'Jadual…',
@@ -3257,10 +6137,36 @@ const tMain = createI18n({
     menuTableDistributeRows: 'Agihkan Baris Sama Rata',
     menuTableDistributeColumns: 'Agihkan Lajur Sama Rata',
     menuTableRepeatHeader: 'Ulang Baris Pengepala',
+    menuTableConvert: 'Tukar',
+    menuTableConvertTextToTable: 'Tukar Teks kepada Jadual…',
+    menuTableConvertTableToText: 'Tukar Jadual kepada Teks…',
+    menuTableSort: 'Isih…',
+    menuTableFormula: 'Formula…',
     menuTableGridlines: 'Lihat Garis Grid',
     menuTableProperties: 'Sifat Jadual…',
     menuWordCount: 'Kiraan Perkataan…',
     menuAutoCorrect: 'Pilihan AutoBetul…',
+    menuSpellingAndGrammar: 'Ejaan dan Tatabahasa',
+    menuSpellingDialog: 'Ejaan dan Tatabahasa…',
+    menuEditor: 'Editor',
+    menuHideSpellingErrors: 'Sembunyikan Ralat Ejaan',
+    menuHideGrammarErrors: 'Sembunyikan Ralat Tatabahasa',
+    menuResetIgnoredWords: 'Set Semula Perkataan dan Tatabahasa yang Diabaikan',
+    menuThesaurus: 'Tesaurus…',
+    menuHyphenation: 'Penyempangan…',
+    menuTranslate: 'Terjemah',
+    menuTranslateSelection: 'Terjemah Pilihan',
+    menuTranslateDocument: 'Terjemah Dokumen',
+    menuSetTranslationLanguage: 'Tetapkan Bahasa Terjemahan Dokumen…',
+    menuLanguage: 'Bahasa…',
+    menuTrackChanges: 'Jejak Perubahan',
+    menuHighlightChanges: 'Serlahkan Perubahan…',
+    menuCompareDocuments: 'Bandingkan Dokumen…',
+    menuCombineDocuments: 'Gabungkan Dokumen…',
+    menuProtectDocument: 'Lindungi Dokumen…',
+    menuEnvelopes: 'Sampul Surat…',
+    menuLabels: 'Label…',
+    menuCustomizeKeyboard: 'Sesuaikan Papan Kekunci…',
     menuPreferences: 'Keutamaan…',
     menuAiProofread: 'Pembacaan Pruf AI',
     menuWindow: 'Tetingkap',
@@ -3270,6 +6176,7 @@ const tMain = createI18n({
   he: {
     dlgOpenDoc: 'פתיחת מסמך',
     filterWord: 'מסמכי Word',
+    filterTheme: 'ערכות נושא של Office',
     odtImportMsg: 'להמיר את מסמך ה‑.{ext} הזה?',
     odtImportDetail:
       'GenOffice עורך קבצי ‎.docx ולא ODF. טקסט, כותרות, רשימות, טבלאות ותמונות מומרים; הערות שוליים, תגובות ותיבות טקסט לא נשמרים במלואם. קובץ המקור לעולם אינו משתנה; קובץ ה‑.docx שהומר הוא עותק נפרד שאליו נכתבות השמירות הבאות.',
@@ -3330,6 +6237,7 @@ const tMain = createI18n({
     menuOpen: 'פתיחה…',
     menuOpenRecent: 'פתיחת מסמכים אחרונים',
     menuNoRecent: 'אין מסמכים אחרונים',
+    menuRecentMore: 'עוד…',
     menuClose: 'סגירה',
     menuSave: 'שמירה',
     menuSaveAs: 'שמירה בשם…',
@@ -3342,11 +6250,33 @@ const tMain = createI18n({
     menuEdit: 'עריכה',
     menuUndo: 'בטל',
     menuRedo: 'בצע שוב',
+    menuRepeat: 'חזור על הפעולה',
+    menuCantRepeat: 'לא ניתן לחזור על הפעולה',
     menuCut: 'גזור',
     menuCopy: 'העתק',
     menuPaste: 'הדבק',
-    menuPasteMatch: 'הדבק והתאם סגנון',
+    menuPasteMatch: 'הדבק והתאם עיצוב',
     menuFindReplace: 'חיפוש והחלפה…',
+    menuPasteSpecial: 'הדבקה מיוחדת…',
+    menuClear: 'נקה',
+    menuClearFormatting: 'נקה עיצוב',
+    menuClearContents: 'תוכן',
+    menuFindMenu: 'חיפוש',
+    menuFind: 'חיפוש…',
+    menuFindNext: 'חפש את הבא',
+    menuFindPrevious: 'חפש את הקודם',
+    menuReplace: 'החלפה…',
+    menuAdvancedFind: 'חיפוש והחלפה מתקדמים…',
+    menuLinks: 'קישורים…',
+    menuSelectData: 'בחירת נתונים…',
+    menuToggleDrawing: 'החלף מצב ציור',
+    menuNewFromTemplate: 'חדש מתבנית…',
+    menuSaveAsTemplate: 'שמירה כתבנית…',
+    menuMove: 'העבר…',
+    menuRename: 'שנה שם…',
+    menuAlwaysOpenReadOnly: 'פתח תמיד לקריאה בלבד',
+    menuReduceFileSize: 'הקטן גודל קובץ…',
+    menuProperties: 'מאפיינים…',
     menuGoTo: 'עבור אל…',
     menuSelectAll: 'בחר הכול',
     menuView: 'תצוגה',
@@ -3354,6 +6284,24 @@ const tMain = createI18n({
     menuZoomIn: 'התקרבות',
     menuZoomOut: 'התרחקות',
     menuZoom100: 'גודל אמיתי (100%)',
+    menuPrintLayout: 'פריסת הדפסה',
+    menuWebLayout: 'פריסת אינטרנט',
+    menuOutline: 'חלוקה לרמות',
+    menuDraft: 'טיוטה',
+    menuFocus: 'מיקוד',
+    menuRibbon: 'רצועת הכלים',
+    menuSidebar: 'סרגל צד',
+    menuThumbnail: 'תמונה ממוזערת',
+    menuNavigation: 'ניווט',
+    menuReviewing: 'סקירה',
+    menuSidebarSearch: 'חיפוש',
+    menuRuler: 'סרגל',
+    menuHeaderFooter: 'כותרת עליונה ותחתונה',
+    menuFootnotes: 'הערות שוליים',
+    menuMarkup: 'סימון',
+    menuRevealFormatting: 'חשוף עיצוב',
+    menuZoomDialog: 'זום…',
+    menuGridlines: 'קווי רשת',
     menuPageWidth: 'רוחב עמוד',
     menuWholePage: 'עמוד שלם',
     menuMultiPage: 'עמודים מרובים',
@@ -3366,6 +6314,55 @@ const tMain = createI18n({
     menuInsertPageBreak: 'מעבר עמוד',
     menuInsertLink: 'היפר-קישור…',
     menuInsertEquation: 'משוואה…',
+    menuPictures: 'תמונות',
+    menuPictureFromFile: 'תמונה מקובץ…',
+    menuShape: 'צורה',
+    menuShapeRectangle: 'מלבן',
+    menuShapeRoundedRectangle: 'מלבן מעוגל',
+    menuShapeTriangle: 'משולש',
+    menuShapeOval: 'אליפסה',
+    menuShapeLine: 'קו',
+    menuChart: 'תרשים',
+    menuChartColumn: 'עמודות',
+    menuChartBar: 'עמודות אופקיות',
+    menuChartLine: 'קו',
+    menuChartArea: 'שטח',
+    menuChartPie: 'עוגה',
+    menuChartTreemap: 'מפת עץ',
+    menuChartSunburst: 'מפת קרני שמש',
+    menuChartHistogram: 'היסטוגרמה',
+    menuChartPareto: 'פארטו',
+    menuChartBoxWhisker: 'קופסה ושפם',
+    menuChartScatter: 'פיזור (X Y)',
+    menuChartWaterfall: 'מפל',
+    menuChartFunnel: 'משפך',
+    menuChartStock: 'מניות',
+    menuChartSurface: 'משטח',
+    menuChartRadar: 'מכ"ם',
+    menuIcons: 'סמלים…',
+    menuBookmark: 'סימניה…',
+    menuCrossReference: 'הפניה מקושרת…',
+    menuBreak: 'מעבר',
+    menuColumnBreak: 'מעבר עמודה',
+    menuSectionNextPage: 'מעבר מקטע (עמוד הבא)',
+    menuSectionContinuous: 'מעבר מקטע (רציף)',
+    menuSectionOddPage: 'מעבר מקטע (עמוד אי-זוגי)',
+    menuSectionEvenPage: 'מעבר מקטע (עמוד זוגי)',
+    menuFootnote: 'הערת שוליים…',
+    menuCaption: 'כיתוב…',
+    menuIndexAndTables: 'אינדקס וטבלאות…',
+    menuWatermark: 'סימן מים…',
+    menuPageNumbers: 'מספרי עמודים…',
+    menuTextBox: 'תיבת טקסט',
+    menuVerticalTextBox: 'צייר תיבת טקסט אנכית',
+    menuAutoText: 'טקסט אוטומטי',
+    menuAutoTextDialog: 'טקסט אוטומטי…',
+    menuAutoTextNew: 'חדש…',
+    menuDateAndTime: 'תאריך ושעה…',
+    menuObject: 'אובייקט…',
+    menuInsertFile: 'קובץ…',
+    menuField: 'שדה…',
+    menuAdvancedSymbol: 'סימן מתקדם…',
     menuComment: 'הערה',
     menuFormat: 'עיצוב',
     menuBold: 'מודגש',
@@ -3378,7 +6375,33 @@ const tMain = createI18n({
     menuAlignJustify: 'יישור לשני הצדדים',
     menuFont: 'גופן…',
     menuParagraph: 'פסקה…',
+    menuTextEffects: 'אפקטי טקסט…',
+    menuDocument: 'מסמך…',
+    menuBulletsAndNumbering: 'תבליטים ומספור…',
+    menuBordersAndShading: 'גבולות והצללה…',
+    menuColumns: 'עמודות…',
+    menuTabs: 'טאבים…',
+    menuDropCap: 'אות פתיחה…',
+    menuTextDirection: 'כיוון טקסט…',
+    menuChangeCase: 'שנה רישיות…',
+    menuAsianLayout: 'פריסה אסייתית',
+    menuPhoneticGuide: 'מדריך פונטי…',
+    menuEncloseCharacters: 'הקף תווים…',
+    menuHorizontalInVertical: 'אופקי בתוך אנכי…',
+    menuCombineCharacters: 'שלב תווים…',
+    menuTwoLinesInOne: 'שתי שורות באחת…',
+    menuFitText: 'התאם טקסט…',
+    menuStyle: 'סגנון…',
+    menuFontSubstitution: 'החלפת גופנים…',
+    menuFormatObject: 'עיצוב אובייקט…',
+    menuEquationOptions: 'אפשרויות משוואה…',
+    menuSelectionPane: 'חלונית בחירה…',
     menuTools: 'כלים',
+    menuArrangeAll: 'סדר הכל',
+    menuMinimizeAll: 'מזער הכל',
+    menuZoomAll: 'זום הכל',
+    menuMergeAllWindows: 'מזג את כל החלונות',
+    menuSplit: 'פצל',
     menuTable: 'טבלה',
     menuTableInsert: 'הוסף',
     menuTableInsertTable: 'טבלה…',
@@ -3406,10 +6429,36 @@ const tMain = createI18n({
     menuTableDistributeRows: 'פזר שורות באופן שווה',
     menuTableDistributeColumns: 'פזר עמודות באופן שווה',
     menuTableRepeatHeader: 'חזור על שורות כותרת',
+    menuTableConvert: 'המרה',
+    menuTableConvertTextToTable: 'המרת טקסט לטבלה…',
+    menuTableConvertTableToText: 'המרת טבלה לטקסט…',
+    menuTableSort: 'מיון…',
+    menuTableFormula: 'נוסחה…',
     menuTableGridlines: 'הצג קווי רשת',
     menuTableProperties: 'מאפייני טבלה…',
     menuWordCount: 'ספירת מילים…',
     menuAutoCorrect: 'אפשרויות תיקון אוטומטי…',
+    menuSpellingAndGrammar: 'איות ודקדוק',
+    menuSpellingDialog: 'איות ודקדוק…',
+    menuEditor: 'עורך',
+    menuHideSpellingErrors: 'הסתר שגיאות איות',
+    menuHideGrammarErrors: 'הסתר שגיאות דקדוק',
+    menuResetIgnoredWords: 'אפס מילים ודקדוק שהתעלמת מהם',
+    menuThesaurus: 'אוצר מילים…',
+    menuHyphenation: 'מיקוף…',
+    menuTranslate: 'תרגום',
+    menuTranslateSelection: 'תרגם בחירה',
+    menuTranslateDocument: 'תרגם מסמך',
+    menuSetTranslationLanguage: 'הגדר שפת תרגום למסמך…',
+    menuLanguage: 'שפה…',
+    menuTrackChanges: 'מעקב אחר שינויים',
+    menuHighlightChanges: 'סמן שינויים…',
+    menuCompareDocuments: 'השווה מסמכים…',
+    menuCombineDocuments: 'שלב מסמכים…',
+    menuProtectDocument: 'הגן על המסמך…',
+    menuEnvelopes: 'מעטפות…',
+    menuLabels: 'תוויות…',
+    menuCustomizeKeyboard: 'התאמה אישית של המקלדת…',
     menuPreferences: 'העדפות…',
     menuAiProofread: 'הגהת AI',
     menuWindow: 'חלון',
@@ -3419,6 +6468,7 @@ const tMain = createI18n({
   hi: {
     dlgOpenDoc: 'दस्तावेज़ खोलें',
     filterWord: 'Word दस्तावेज़',
+    filterTheme: 'Office थीम',
     odtImportMsg: 'इस .{ext} दस्तावेज़ को बदलें?',
     odtImportDetail:
       'GenOffice .docx संपादित करता है, ODF नहीं। मुख्य पाठ, शीर्षक, सूचियाँ, तालिकाएँ और चित्र बदल दिए जाते हैं; फुटनोट, टिप्पणियाँ और टेक्स्ट बॉक्स पूरी तरह नहीं रखे जाते। मूल फ़ाइल कभी नहीं बदलती; बदली हुई .docx एक स्वतंत्र प्रति है जिसमें आगे के सेव लिखे जाते हैं।',
@@ -3482,6 +6532,7 @@ const tMain = createI18n({
     menuOpen: 'खोलें…',
     menuOpenRecent: 'हाल के दस्तावेज़ खोलें',
     menuNoRecent: 'कोई हालिया दस्तावेज़ नहीं',
+    menuRecentMore: 'और…',
     menuClose: 'बंद करें',
     menuSave: 'सहेजें',
     menuSaveAs: 'इस रूप में सहेजें…',
@@ -3494,11 +6545,33 @@ const tMain = createI18n({
     menuEdit: 'संपादन',
     menuUndo: 'पूर्ववत करें',
     menuRedo: 'फिर से करें',
+    menuRepeat: 'दोहराएँ',
+    menuCantRepeat: 'दोहराया नहीं जा सकता',
     menuCut: 'काटें',
     menuCopy: 'कॉपी करें',
     menuPaste: 'चिपकाएँ',
-    menuPasteMatch: 'चिपकाएँ और शैली मिलाएँ',
+    menuPasteMatch: 'चिपकाएँ और स्वरूपण मिलाएँ',
     menuFindReplace: 'ढूँढें और बदलें…',
+    menuPasteSpecial: 'विशेष चिपकाएँ…',
+    menuClear: 'साफ़ करें',
+    menuClearFormatting: 'फ़ॉर्मेटिंग साफ़ करें',
+    menuClearContents: 'सामग्री',
+    menuFindMenu: 'ढूँढें',
+    menuFind: 'ढूँढें…',
+    menuFindNext: 'अगला ढूँढें',
+    menuFindPrevious: 'पिछला ढूँढें',
+    menuReplace: 'बदलें…',
+    menuAdvancedFind: 'उन्नत ढूँढें और बदलें…',
+    menuLinks: 'लिंक…',
+    menuSelectData: 'डेटा चुनें…',
+    menuToggleDrawing: 'ड्रॉइंग टॉगल करें',
+    menuNewFromTemplate: 'टेम्पलेट से नया…',
+    menuSaveAsTemplate: 'टेम्पलेट के रूप में सहेजें…',
+    menuMove: 'स्थानांतरित करें…',
+    menuRename: 'नाम बदलें…',
+    menuAlwaysOpenReadOnly: 'हमेशा केवल-पठन के रूप में खोलें',
+    menuReduceFileSize: 'फ़ाइल आकार घटाएँ…',
+    menuProperties: 'गुण…',
     menuGoTo: 'यहाँ जाएँ…',
     menuSelectAll: 'सभी चुनें',
     menuView: 'दृश्य',
@@ -3506,6 +6579,24 @@ const tMain = createI18n({
     menuZoomIn: 'ज़ूम इन',
     menuZoomOut: 'ज़ूम आउट',
     menuZoom100: 'वास्तविक आकार (100%)',
+    menuPrintLayout: 'प्रिंट लेआउट',
+    menuWebLayout: 'वेब लेआउट',
+    menuOutline: 'आउटलाइन',
+    menuDraft: 'ड्राफ़्ट',
+    menuFocus: 'फ़ोकस',
+    menuRibbon: 'रिबन',
+    menuSidebar: 'साइडबार',
+    menuThumbnail: 'थंबनेल',
+    menuNavigation: 'नेविगेशन',
+    menuReviewing: 'समीक्षा',
+    menuSidebarSearch: 'खोजें',
+    menuRuler: 'रूलर',
+    menuHeaderFooter: 'हेडर और फ़ुटर',
+    menuFootnotes: 'फ़ुटनोट',
+    menuMarkup: 'मार्कअप',
+    menuRevealFormatting: 'फ़ॉर्मेटिंग दिखाएँ',
+    menuZoomDialog: 'ज़ूम…',
+    menuGridlines: 'ग्रिडलाइन',
     menuPageWidth: 'पृष्ठ चौड़ाई',
     menuWholePage: 'पूरा पृष्ठ',
     menuMultiPage: 'एकाधिक पृष्ठ',
@@ -3518,6 +6609,55 @@ const tMain = createI18n({
     menuInsertPageBreak: 'पृष्ठ विराम',
     menuInsertLink: 'हाइपरलिंक…',
     menuInsertEquation: 'समीकरण…',
+    menuPictures: 'चित्र',
+    menuPictureFromFile: 'फ़ाइल से चित्र…',
+    menuShape: 'आकृति',
+    menuShapeRectangle: 'आयत',
+    menuShapeRoundedRectangle: 'गोल कोनों वाला आयत',
+    menuShapeTriangle: 'त्रिभुज',
+    menuShapeOval: 'अंडाकार',
+    menuShapeLine: 'रेखा',
+    menuChart: 'चार्ट',
+    menuChartColumn: 'स्तंभ',
+    menuChartBar: 'बार',
+    menuChartLine: 'रेखा',
+    menuChartArea: 'क्षेत्र',
+    menuChartPie: 'पाई',
+    menuChartTreemap: 'ट्रीमैप',
+    menuChartSunburst: 'सनबर्स्ट',
+    menuChartHistogram: 'हिस्टोग्राम',
+    menuChartPareto: 'परेटो',
+    menuChartBoxWhisker: 'बॉक्स और व्हिस्कर',
+    menuChartScatter: 'X Y (स्कैटर)',
+    menuChartWaterfall: 'वॉटरफ़ॉल',
+    menuChartFunnel: 'फ़नल',
+    menuChartStock: 'स्टॉक',
+    menuChartSurface: 'सरफ़ेस',
+    menuChartRadar: 'रडार',
+    menuIcons: 'चिह्न…',
+    menuBookmark: 'बुकमार्क…',
+    menuCrossReference: 'क्रॉस-संदर्भ…',
+    menuBreak: 'विराम',
+    menuColumnBreak: 'स्तंभ विराम',
+    menuSectionNextPage: 'अनुभाग विराम (अगला पृष्ठ)',
+    menuSectionContinuous: 'अनुभाग विराम (निरंतर)',
+    menuSectionOddPage: 'अनुभाग विराम (विषम पृष्ठ)',
+    menuSectionEvenPage: 'अनुभाग विराम (सम पृष्ठ)',
+    menuFootnote: 'फ़ुटनोट…',
+    menuCaption: 'कैप्शन…',
+    menuIndexAndTables: 'अनुक्रमणिका और तालिकाएँ…',
+    menuWatermark: 'वॉटरमार्क…',
+    menuPageNumbers: 'पृष्ठ संख्याएँ…',
+    menuTextBox: 'पाठ बॉक्स',
+    menuVerticalTextBox: 'लंबवत पाठ बॉक्स बनाएँ',
+    menuAutoText: 'स्वतः पाठ',
+    menuAutoTextDialog: 'स्वतः पाठ…',
+    menuAutoTextNew: 'नया…',
+    menuDateAndTime: 'दिनांक और समय…',
+    menuObject: 'ऑब्जेक्ट…',
+    menuInsertFile: 'फ़ाइल…',
+    menuField: 'फ़ील्ड…',
+    menuAdvancedSymbol: 'उन्नत प्रतीक…',
     menuComment: 'टिप्पणी',
     menuFormat: 'स्वरूप',
     menuBold: 'बोल्ड',
@@ -3530,7 +6670,33 @@ const tMain = createI18n({
     menuAlignJustify: 'जस्टिफ़ाई करें',
     menuFont: 'फ़ॉन्ट…',
     menuParagraph: 'अनुच्छेद…',
+    menuTextEffects: 'पाठ प्रभाव…',
+    menuDocument: 'दस्तावेज़…',
+    menuBulletsAndNumbering: 'बुलेट और क्रमांकन…',
+    menuBordersAndShading: 'बॉर्डर और छायांकन…',
+    menuColumns: 'स्तंभ…',
+    menuTabs: 'टैब…',
+    menuDropCap: 'ड्रॉप कैप…',
+    menuTextDirection: 'पाठ दिशा…',
+    menuChangeCase: 'केस बदलें…',
+    menuAsianLayout: 'एशियाई लेआउट',
+    menuPhoneticGuide: 'ध्वन्यात्मक मार्गदर्शिका…',
+    menuEncloseCharacters: 'वर्ण घेरें…',
+    menuHorizontalInVertical: 'लंबवत में क्षैतिज…',
+    menuCombineCharacters: 'वर्ण संयोजित करें…',
+    menuTwoLinesInOne: 'एक में दो पंक्तियाँ…',
+    menuFitText: 'पाठ फ़िट करें…',
+    menuStyle: 'शैली…',
+    menuFontSubstitution: 'फ़ॉन्ट प्रतिस्थापन…',
+    menuFormatObject: 'ऑब्जेक्ट फ़ॉर्मेट करें…',
+    menuEquationOptions: 'समीकरण विकल्प…',
+    menuSelectionPane: 'चयन फलक…',
     menuTools: 'उपकरण',
+    menuArrangeAll: 'सभी व्यवस्थित करें',
+    menuMinimizeAll: 'सभी छोटा करें',
+    menuZoomAll: 'सभी ज़ूम करें',
+    menuMergeAllWindows: 'सभी विंडो मर्ज करें',
+    menuSplit: 'विभाजित करें',
     menuTable: 'तालिका',
     menuTableInsert: 'सम्मिलित करें',
     menuTableInsertTable: 'तालिका…',
@@ -3558,10 +6724,36 @@ const tMain = createI18n({
     menuTableDistributeRows: 'पंक्तियाँ समान रूप से बाँटें',
     menuTableDistributeColumns: 'स्तंभ समान रूप से बाँटें',
     menuTableRepeatHeader: 'शीर्ष पंक्तियाँ दोहराएँ',
+    menuTableConvert: 'कनवर्ट करें',
+    menuTableConvertTextToTable: 'टेक्स्ट को तालिका में बदलें…',
+    menuTableConvertTableToText: 'तालिका को टेक्स्ट में बदलें…',
+    menuTableSort: 'सॉर्ट करें…',
+    menuTableFormula: 'सूत्र…',
     menuTableGridlines: 'ग्रिडलाइन देखें',
     menuTableProperties: 'तालिका गुण…',
     menuWordCount: 'शब्द गणना…',
     menuAutoCorrect: 'स्वतः सुधार विकल्प…',
+    menuSpellingAndGrammar: 'वर्तनी और व्याकरण',
+    menuSpellingDialog: 'वर्तनी और व्याकरण…',
+    menuEditor: 'संपादक',
+    menuHideSpellingErrors: 'वर्तनी त्रुटियाँ छिपाएँ',
+    menuHideGrammarErrors: 'व्याकरण त्रुटियाँ छिपाएँ',
+    menuResetIgnoredWords: 'उपेक्षित शब्द और व्याकरण रीसेट करें',
+    menuThesaurus: 'समानार्थी शब्दकोश…',
+    menuHyphenation: 'हाइफ़नेशन…',
+    menuTranslate: 'अनुवाद',
+    menuTranslateSelection: 'चयन का अनुवाद करें',
+    menuTranslateDocument: 'दस्तावेज़ का अनुवाद करें',
+    menuSetTranslationLanguage: 'दस्तावेज़ अनुवाद भाषा सेट करें…',
+    menuLanguage: 'भाषा…',
+    menuTrackChanges: 'परिवर्तन ट्रैक करें',
+    menuHighlightChanges: 'परिवर्तन हाइलाइट करें…',
+    menuCompareDocuments: 'दस्तावेज़ों की तुलना करें…',
+    menuCombineDocuments: 'दस्तावेज़ संयोजित करें…',
+    menuProtectDocument: 'दस्तावेज़ सुरक्षित करें…',
+    menuEnvelopes: 'लिफ़ाफ़े…',
+    menuLabels: 'लेबल…',
+    menuCustomizeKeyboard: 'कीबोर्ड अनुकूलित करें…',
     menuPreferences: 'प्राथमिकताएँ…',
     menuAiProofread: 'AI प्रूफ़रीडिंग',
     menuWindow: 'विंडो',
@@ -3571,6 +6763,7 @@ const tMain = createI18n({
   'zh-TW': {
     dlgOpenDoc: '開啟文件',
     filterWord: 'Word 文件',
+    filterTheme: 'Office 佈景主題',
     odtImportMsg: '轉換這個 .{ext} 文件？',
     odtImportDetail:
       'GenOffice 只編輯 .docx，不編輯 ODF。內文、標題、清單、表格與圖片會轉換過來；註腳、註解與文字方塊不會完整保留。原始檔案不會被修改，轉換後的 .docx 是獨立副本，之後的儲存都寫入它。', // public-hygiene: allow
@@ -3629,6 +6822,7 @@ const tMain = createI18n({
     menuOpen: '開啟…',
     menuOpenRecent: '開啟最近的文件',
     menuNoRecent: '沒有最近的文件',
+    menuRecentMore: '更多…',
     menuClose: '關閉',
     menuSave: '儲存',
     menuSaveAs: '另存新檔…',
@@ -3641,11 +6835,33 @@ const tMain = createI18n({
     menuEdit: '編輯',
     menuUndo: '復原',
     menuRedo: '重做',
+    menuRepeat: '重複',
+    menuCantRepeat: '無法重複',
     menuCut: '剪下',
     menuCopy: '複製',
     menuPaste: '貼上',
     menuPasteMatch: '貼上並符合格式',
     menuFindReplace: '尋找與取代…',
+    menuPasteSpecial: '選擇性貼上…',
+    menuClear: '清除',
+    menuClearFormatting: '清除格式設定',
+    menuClearContents: '內容',
+    menuFindMenu: '尋找',
+    menuFind: '尋找…',
+    menuFindNext: '找下一個',
+    menuFindPrevious: '找上一個',
+    menuReplace: '取代…',
+    menuAdvancedFind: '進階尋找及取代…',
+    menuLinks: '連結…',
+    menuSelectData: '選取資料…',
+    menuToggleDrawing: '切換繪圖',
+    menuNewFromTemplate: '從範本新增…',
+    menuSaveAsTemplate: '另存為範本…',
+    menuMove: '移動…',
+    menuRename: '重新命名…',
+    menuAlwaysOpenReadOnly: '一律以唯讀方式開啟',
+    menuReduceFileSize: '縮減檔案大小…',
+    menuProperties: '內容…',
     menuGoTo: '定位…',
     menuSelectAll: '全選',
     menuView: '檢視',
@@ -3653,6 +6869,24 @@ const tMain = createI18n({
     menuZoomIn: '放大',
     menuZoomOut: '縮小',
     menuZoom100: '實際大小 (100%)',
+    menuPrintLayout: '整頁模式',
+    menuWebLayout: 'Web 版面配置',
+    menuOutline: '大綱',
+    menuDraft: '草稿',
+    menuFocus: '專注',
+    menuRibbon: '功能區',
+    menuSidebar: '側邊欄',
+    menuThumbnail: '縮圖',
+    menuNavigation: '導覽',
+    menuReviewing: '校閱',
+    menuSidebarSearch: '搜尋',
+    menuRuler: '尺規',
+    menuHeaderFooter: '頁首及頁尾',
+    menuFootnotes: '註腳',
+    menuMarkup: '標記',
+    menuRevealFormatting: '顯示格式設定',
+    menuZoomDialog: '縮放…',
+    menuGridlines: '格線',
     menuPageWidth: '頁面寬度',
     menuWholePage: '整頁',
     menuMultiPage: '多頁',
@@ -3665,6 +6899,55 @@ const tMain = createI18n({
     menuInsertPageBreak: '分頁符號',
     menuInsertLink: '超連結…',
     menuInsertEquation: '方程式…',
+    menuPictures: '圖片',
+    menuPictureFromFile: '從檔案插入圖片…',
+    menuShape: '圖案',
+    menuShapeRectangle: '矩形',
+    menuShapeRoundedRectangle: '圓角矩形',
+    menuShapeTriangle: '三角形',
+    menuShapeOval: '橢圓',
+    menuShapeLine: '線條',
+    menuChart: '圖表',
+    menuChartColumn: '直條圖',
+    menuChartBar: '橫條圖',
+    menuChartLine: '折線圖',
+    menuChartArea: '區域圖',
+    menuChartPie: '圓形圖',
+    menuChartTreemap: '矩形式樹狀結構圖',
+    menuChartSunburst: '放射環狀圖',
+    menuChartHistogram: '長條圖',
+    menuChartPareto: '柏拉圖',
+    menuChartBoxWhisker: '盒鬚圖',
+    menuChartScatter: 'XY 散佈圖',
+    menuChartWaterfall: '瀑布圖',
+    menuChartFunnel: '漏斗圖',
+    menuChartStock: '股票圖',
+    menuChartSurface: '曲面圖',
+    menuChartRadar: '雷達圖',
+    menuIcons: '圖示…',
+    menuBookmark: '書籤…',
+    menuCrossReference: '交互參照…',
+    menuBreak: '分隔符號',
+    menuColumnBreak: '分欄符號',
+    menuSectionNextPage: '分節符號(下一頁)',
+    menuSectionContinuous: '分節符號(接續本頁)',
+    menuSectionOddPage: '分節符號(自奇數頁起)',
+    menuSectionEvenPage: '分節符號(自偶數頁起)',
+    menuFootnote: '註腳…',
+    menuCaption: '標號…',
+    menuIndexAndTables: '索引及目錄…',
+    menuWatermark: '浮水印…',
+    menuPageNumbers: '頁碼…',
+    menuTextBox: '文字方塊',
+    menuVerticalTextBox: '繪製垂直文字方塊',
+    menuAutoText: '自動圖文集',
+    menuAutoTextDialog: '自動圖文集…',
+    menuAutoTextNew: '新增…',
+    menuDateAndTime: '日期及時間…',
+    menuObject: '物件…',
+    menuInsertFile: '檔案…',
+    menuField: '功能變數…',
+    menuAdvancedSymbol: '進階符號…',
     menuComment: '註解',
     menuFormat: '格式',
     menuBold: '粗體',
@@ -3677,7 +6960,33 @@ const tMain = createI18n({
     menuAlignJustify: '左右對齊',
     menuFont: '字型…',
     menuParagraph: '段落…',
+    menuTextEffects: '文字效果…',
+    menuDocument: '文件…',
+    menuBulletsAndNumbering: '項目符號及編號…',
+    menuBordersAndShading: '框線及網底…',
+    menuColumns: '欄…',
+    menuTabs: '定位點…',
+    menuDropCap: '首字放大…',
+    menuTextDirection: '直書/橫書…',
+    menuChangeCase: '大小寫轉換…',
+    menuAsianLayout: '亞洲方式配置',
+    menuPhoneticGuide: '注音標示…',
+    menuEncloseCharacters: '圍繞字元…',
+    menuHorizontalInVertical: '橫向文字…',
+    menuCombineCharacters: '組排文字…',
+    menuTwoLinesInOne: '並列文字…',
+    menuFitText: '最適文字大小…',
+    menuStyle: '樣式…',
+    menuFontSubstitution: '字型替換…',
+    menuFormatObject: '設定物件格式…',
+    menuEquationOptions: '方程式選項…',
+    menuSelectionPane: '選取範圍窗格…',
     menuTools: '工具',
+    menuArrangeAll: '並排顯示',
+    menuMinimizeAll: '全部縮到最小',
+    menuZoomAll: '全部縮放',
+    menuMergeAllWindows: '合併所有視窗',
+    menuSplit: '分割',
     menuTable: '表格',
     menuTableInsert: '插入',
     menuTableInsertTable: '表格…',
@@ -3705,10 +7014,36 @@ const tMain = createI18n({
     menuTableDistributeRows: '平均分佈各列',
     menuTableDistributeColumns: '平均分佈各欄',
     menuTableRepeatHeader: '重複標題列',
+    menuTableConvert: '轉換',
+    menuTableConvertTextToTable: '文字轉換為表格…',
+    menuTableConvertTableToText: '表格轉換為文字…',
+    menuTableSort: '排序…',
+    menuTableFormula: '公式…',
     menuTableGridlines: '檢視格線',
     menuTableProperties: '表格屬性…',
     menuWordCount: '字數統計…',
     menuAutoCorrect: '自動校正選項…',
+    menuSpellingAndGrammar: '拼字及文法檢查',
+    menuSpellingDialog: '拼字及文法檢查…',
+    menuEditor: '編輯器',
+    menuHideSpellingErrors: '隱藏拼字錯誤',
+    menuHideGrammarErrors: '隱藏文法錯誤',
+    menuResetIgnoredWords: '重設略過的字詞及文法',
+    menuThesaurus: '同義字…',
+    menuHyphenation: '斷字…',
+    menuTranslate: '翻譯',
+    menuTranslateSelection: '翻譯選取範圍',
+    menuTranslateDocument: '翻譯文件',
+    menuSetTranslationLanguage: '設定文件翻譯語言…',
+    menuLanguage: '語言…',
+    menuTrackChanges: '追蹤修訂',
+    menuHighlightChanges: '醒目提示修訂…',
+    menuCompareDocuments: '比較文件…',
+    menuCombineDocuments: '合併文件…',
+    menuProtectDocument: '保護文件…',
+    menuEnvelopes: '信封…',
+    menuLabels: '標籤…',
+    menuCustomizeKeyboard: '自訂鍵盤…',
     menuPreferences: '偏好設定…',
     menuAiProofread: 'AI 校對',
     menuWindow: '視窗',
@@ -3716,8 +7051,10 @@ const tMain = createI18n({
     menuShortcuts: '鍵盤快速鍵',
   },
 })
-const tm = (key: Parameters<typeof tMain>[1], params?: Parameters<typeof tMain>[2]) =>
-  tMain(getUiLang(), key, params)
+type MainKey = Parameters<typeof tMain>[1]
+// a command's menuKey must be a real entry of the menu dictionary
+void (COMMANDS satisfies Record<string, { menuKey?: MainKey; planned?: true }>)
+const tm = (key: MainKey, params?: Parameters<typeof tMain>[2]) => tMain(getUiLang(), key, params)
 
 // ---- runtime configuration (paths differ when bundled into the shell) ----
 
@@ -3749,6 +7086,8 @@ let rendererReady = false
 let pendingOpenPath = findOpenableDocPath(process.argv)
 /** documents queued for windows/tabs spawned via New Tab, keyed by webContents id */
 const pendingWindowOpens = new Map<number, string>()
+/** what a link in a document may hand to the system: web pages and the mail program */
+const LINK_PROTOCOLS = ['http:', 'https:', 'mailto:']
 /** webContents ids that should open as a new blank doc instead of the start screen */
 const pendingNewBlankIds = new Set<number>()
 
@@ -3770,6 +7109,18 @@ const pendingAiDocContents = new Map<number, AiDocContent>()
 /** queue AI content for a fresh blank docs tab (called by the shell right after creating the view) */
 export function queueDocsAiContent(wcId: number, content: AiDocContent): void {
   pendingAiDocContents.set(wcId, content)
+}
+
+/** a document made in another tab (a comparison result) waiting for the tab that shows it */
+export interface ResultDoc {
+  bytes: Buffer
+}
+const pendingResultDocs = new Map<number, ResultDoc>()
+const protectedTemplates = new Map<number, string>()
+
+/** queue a made document for a fresh docs tab, which opens it untitled (called by the shell right after creating the view) */
+export function queueDocsResultDoc(wcId: number, doc: ResultDoc): void {
+  pendingResultDocs.set(wcId, doc)
 }
 
 /** the single real BrowserWindow hosting the tab strip, used as dialog parent in tab mode */
@@ -3824,22 +7175,6 @@ async function saveDialog(event: IpcMainInvokeEvent, options: SaveDialogOptions)
 /** default folder where new files land on their first (silent) save; shared with the other editors via shell. User-configurable (app-settings.json), falls back to <Documents>/GenOffice. */
 export function defaultSaveDir(): string {
   return configuredDefaultSaveDir(app)
-}
-
-/** first free path for fileName inside dir: name.ext, name-2.ext, name-3.ext…
- *  fileName arrives from renderers and MCP callers as a *suggestion*, so it is
- *  reduced to its bare name first (file-name.ts): a `..` segment or an
- *  absolute path must not steer the write out of dir — docs:save-new's
- *  suggested name had no dialog or grant behind it, and every new-file write
- *  funnels through here. */
-export function uniquePathIn(dir: string, fileName: string): string {
-  const bare = bareFileName(fileName)
-  const dot = bare.lastIndexOf('.')
-  const base = dot > 0 ? bare.slice(0, dot) : bare
-  const ext = dot > 0 ? bare.slice(dot) : ''
-  let candidate = join(dir, bare)
-  for (let i = 2; existsSync(candidate); i++) candidate = join(dir, `${base}-${i}${ext}`)
-  return candidate
 }
 
 /**
@@ -3913,6 +7248,8 @@ const APP_SETTINGS_PATH = () => join(app.getPath('userData'), 'app-settings.json
 const RECENT_LIMIT = 100
 
 function pushRecent(filePath: string): void {
+  // a file under an excluded folder never enters the recents list (genoffice#2844)
+  if (isUnderExcludedFolder(filePath, excludedFolderPaths())) return
   const recent = readJson<string[]>(RECENT_PATH(), [])
   // Every save lands here (autosave = every 30s): skip the write and the menu
   // rebuild when the file is already at the head of the list
@@ -3931,7 +7268,20 @@ function pushRecent(filePath: string): void {
  *  No existence filter: a transiently unavailable path (disconnected drive,
  *  pending mount) must stay listed — the stat layer flags it instead (r158) */
 export function readRecentFiles(): string[] {
-  return readJson<string[]>(RECENT_PATH(), [])
+  // filtered on read, not purged: lift the exclusion and the older entries come back
+  const excluded = excludedFolderPaths()
+  const recent = readJson<string[]>(RECENT_PATH(), [])
+  return excluded.length === 0 ? recent : recent.filter((p) => !isUnderExcludedFolder(p, excluded))
+}
+
+/** folders excluded from recents, search and session restore (genoffice#2844); the
+ *  settings file is the shell's, read here with the same JSON helpers */
+function excludedFolderPaths(): string[] {
+  try {
+    return readExcludedFolders(readJson<Record<string, unknown>>(APP_SETTINGS_PATH(), {}))
+  } catch {
+    return []
+  }
 }
 
 export function recordRecentFile(filePath: string): void {
@@ -4080,6 +7430,21 @@ const tornDownWcIds = new Set<number>()
 // per renderer, kept current on open/save/save-as/rename; only the local-media allowlist reads it
 const openDocByWc = new Map<number, string>()
 
+// the encrypted document a password prompt is open for, per renderer: the
+// decrypt retry's path must be the one main itself flagged as needing a
+// password, not any path the renderer names
+const pendingDecryptByWc = new Map<number, string>()
+
+/** Attachment reads verify against what this view's user put in front of the
+ *  app: dialog picks, OS drops and clipboard file pastes land in the shared
+ *  grant ledger (shell records them), and files sitting beside the open
+ *  document are its own neighbors. Everything else is refused — without this
+ *  the extension whitelist was the only bar between a compromised renderer
+ *  and arbitrary file reads. */
+function canReadAttachment(wcId: number, filePath: string): boolean {
+  return sharedPathGrants().has(wcId, filePath) || isBesideDocument(openDocByWc.get(wcId), filePath)
+}
+
 function rememberOpenDoc(wcId: number, filePath: string): void {
   openDocByWc.set(wcId, filePath)
 }
@@ -4098,6 +7463,8 @@ function allowDocWrite(wcId: number, filePath: string): void {
 export function authorizeMcpDocWrite(wcId: number, filePath: string): void {
   allowDocWrite(wcId, filePath)
 }
+
+const organizerPaths = new Map<number, Set<string>>()
 
 function canDocWrite(wcId: number, filePath: string): boolean {
   return docWritablePaths.get(wcId)?.has(filePath) === true
@@ -4151,6 +7518,8 @@ function releaseSpellIgnores(wcId: number): void {
 function dropDocWriter(wcId: number): void {
   releaseSpellIgnores(wcId)
   docWritablePaths.delete(wcId)
+  pendingDecryptByWc.delete(wcId)
+  organizerPaths.delete(wcId)
   pdfWritablePaths.delete(wcId)
   openDocByWc.delete(wcId)
   for (const p of imageExportTemps.get(wcId) ?? []) void rm(p, { force: true })
@@ -4213,6 +7582,7 @@ export function teardownDocsRenderer(contents: WebContents): void {
   // reclaim every per-wcId grant, not just doc saves — the orphaned renderer
   // must also lose its dialog-authorized PDF targets and disk-state cache
   docWritablePaths.delete(contents.id)
+  organizerPaths.delete(contents.id)
   pdfWritablePaths.delete(contents.id)
   docDiskStates.delete(contents.id)
   forgetDocPasswords(contents.id)
@@ -4286,6 +7656,53 @@ async function maybeRecoverDocBytes(
 
 // Word's own .docx ceiling
 const MAX_OPEN_BYTES = 512 * 1024 * 1024
+const MAX_GALLERY_TEMPLATES = 200
+const GALLERY_READS_AT_ONCE = 4
+const MAX_THUMBNAIL_BYTES = 2 * 1024 * 1024
+const THUMBNAIL_WIDTH_PX = 320
+
+/** What the window shows at `rect`, as a small JPEG; null when there is nothing to take. */
+async function capturePreview(
+  sender: WebContents,
+  rect: TemplatePreviewRect | undefined,
+): Promise<Uint8Array | null> {
+  const sides = rect ? [rect.x, rect.y, rect.width, rect.height].map(Math.round) : []
+  if (sides.length !== 4 || sides.some((v) => !Number.isFinite(v) || v < 0)) return null
+  const [x, y, width, height] = sides
+  if (width < 16 || height < 16) return null
+  try {
+    const image = await sender.capturePage({ x, y, width, height })
+    if (image.isEmpty()) return null
+    return image.resize({ width: THUMBNAIL_WIDTH_PX, quality: 'best' }).toJPEG(82)
+  } catch {
+    return null
+  }
+}
+
+/** The renderer's own picture of the first page, when it is a JPEG of thumbnail size. */
+function printedThumbnail(data: unknown): Uint8Array | null {
+  const bytes = ipcBytes(data)
+  if (!bytes || bytes.byteLength === 0 || bytes.byteLength > 1024 * 1024) return null
+  const image = nativeImage.createFromBuffer(bytes)
+  if (image.isEmpty() || image.getSize().width > THUMBNAIL_WIDTH_PX * 2) return null
+  return image.toJPEG(82)
+}
+
+/** the windows showing a Docs document: inside the suite the other apps' windows are not among them */
+const docsWindows = (): BrowserWindow[] =>
+  (shellHooks?.docsWindows?.() ?? BrowserWindow.getAllWindows()).filter(
+    (w) => !w.isDestroyed() && w.isVisible(),
+  )
+
+/** Window > Zoom All: every Docs window to its zoomed size, or all back when they already are */
+function zoomAllWindows(): void {
+  const windows = docsWindows().filter((w) => !w.isMinimized() && w.isMaximizable())
+  const grow = windows.some((w) => !w.isMaximized())
+  for (const w of windows) {
+    if (grow) w.maximize()
+    else w.unmaximize()
+  }
+}
 
 async function showOpenError(wcId: number, detail: string): Promise<void> {
   const parent = hostWindowFor(webContents.fromId(wcId)) ?? mainWindow
@@ -4309,34 +7726,10 @@ async function prepareDocumentForOpen(
 ): Promise<string | null> {
   const importKind = docImportKindForPath(filePath)
   if (!importKind) return filePath
-  const extension = filePath.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? ''
   // .hwp and .hwpx route by content: sites serve each under the other's name
   const isHwp = importKind === 'hwp'
   const word97 = importKind === 'word97'
-  const skipKind = word97 ? 'word97' : isHwp ? 'hwp' : 'odt'
-  if (!readLegacyImportSkip(APP_SETTINGS_PATH(), skipKind)) {
-    const options = {
-      type: 'warning' as const,
-      message: tm(word97 ? 'docImportMsg' : 'odtImportMsg', { ext: extension }),
-      detail: tm(word97 ? 'docImportDetail' : isHwp ? 'hwpImportDetail' : 'odtImportDetail'),
-      buttons: [tm(word97 ? 'docImportConvertBtn' : 'odtImportConvertBtn'), tm('btnCancel')],
-      defaultId: 0,
-      cancelId: 1,
-      noLink: true,
-      checkboxLabel: tm('importSkipConfirm'),
-    }
-    const { response, checkboxChecked } = parent
-      ? await dialog.showMessageBox(parent, options)
-      : await dialog.showMessageBox(options)
-    if (response !== 0) return null
-    if (checkboxChecked) {
-      try {
-        writeLegacyImportSkip(APP_SETTINGS_PATH(), skipKind, true)
-      } catch {
-        /* unwritable settings: ask again next time */
-      }
-    }
-  }
+  if (!(await confirmLossyImport(filePath, importKind, parent))) return null
   const picked = await showSaveDialogWithMemory(
     dialog,
     parent,
@@ -4386,6 +7779,41 @@ async function prepareDocumentForOpen(
   return picked.filePath
 }
 
+/** The lossy-import warning, unless the user asked not to see it again for this kind; false cancels. */
+async function confirmLossyImport(
+  filePath: string,
+  importKind: NonNullable<ReturnType<typeof docImportKindForPath>>,
+  parent?: BrowserWindow | undefined,
+): Promise<boolean> {
+  const extension = filePath.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? ''
+  const isHwp = importKind === 'hwp'
+  const word97 = importKind === 'word97'
+  const skipKind = word97 ? 'word97' : isHwp ? 'hwp' : 'odt'
+  if (readLegacyImportSkip(APP_SETTINGS_PATH(), skipKind)) return true
+  const options = {
+    type: 'warning' as const,
+    message: tm(word97 ? 'docImportMsg' : 'odtImportMsg', { ext: extension }),
+    detail: tm(word97 ? 'docImportDetail' : isHwp ? 'hwpImportDetail' : 'odtImportDetail'),
+    buttons: [tm(word97 ? 'docImportConvertBtn' : 'odtImportConvertBtn'), tm('btnCancel')],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+    checkboxLabel: tm('importSkipConfirm'),
+  }
+  const { response, checkboxChecked } = parent
+    ? await dialog.showMessageBox(parent, options)
+    : await dialog.showMessageBox(options)
+  if (response !== 0) return false
+  if (checkboxChecked) {
+    try {
+      writeLegacyImportSkip(APP_SETTINGS_PATH(), skipKind, true)
+    } catch {
+      /* unwritable settings: ask again next time */
+    }
+  }
+  return true
+}
+
 async function loadDocx(
   filePath: string,
   wcId: number,
@@ -4408,12 +7836,17 @@ async function loadDocx(
   const encrypted = isEncryptedDocx(original)
   if (encrypted) {
     const pwd = password ?? docPasswordFor(wcId, filePath)
-    if (!pwd) return { needsPassword: true, path: filePath, name: basename(filePath) }
+    if (!pwd) {
+      pendingDecryptByWc.set(wcId, filePath)
+      return { needsPassword: true, path: filePath, name: basename(filePath) }
+    }
     plainBytes = await decryptDocx(original, pwd) // throws DocxDecryptError
     rememberDocPassword(wcId, filePath, pwd)
   } else {
     rememberDocPassword(wcId, filePath, null)
   }
+  // an open that got this far ends the view's pending password retry
+  pendingDecryptByWc.delete(wcId)
   // the archive keeps the on-disk original as-is (encrypted ones included: they
   // reopen with the user's password), so a bad save never loses the source file
   const hash = lazy?.hash ?? sha256Hex(original)
@@ -4575,12 +8008,7 @@ function prunePastedImages(dir: string): void {
 function savePastedImage(data: unknown, ext: unknown): string | null {
   const cleanExt = typeof ext === 'string' ? ext.toLowerCase() : ''
   if (!ATTACHMENT_IMAGE_EXTS.has(cleanExt)) return null
-  const bytes =
-    data instanceof ArrayBuffer
-      ? Buffer.from(data)
-      : ArrayBuffer.isView(data)
-        ? Buffer.from(data.buffer, data.byteOffset, data.byteLength)
-        : null
+  const bytes = ipcBytes(data)
   if (!bytes || bytes.byteLength === 0) return null
   const dir = join(app.getPath('temp'), 'genoffice-pasted')
   mkdirSync(dir, { recursive: true })
@@ -5246,6 +8674,15 @@ export function registerDocsIpc(): void {
   })
 
   ipcMain.handle('docs:open-path', async (event, filePath: string) => {
+    // renderer-facing open channel: the File > Open Recent menu echoes paths
+    // main itself handed out (recent.json), and the shared ledger carries
+    // anything this view's user picked or dropped. e2e drives fixture paths.
+    if (
+      process.env.GENOFFICE_E2E !== '1' &&
+      !readRecentFiles().includes(filePath) &&
+      !sharedPathGrants().has(event.sender.id, filePath)
+    )
+      return null
     const prepared = await prepareDocumentForOpen(filePath, dialogParent(event))
     if (!prepared) return null
     return loadDocx(prepared, event.sender.id)
@@ -5339,6 +8776,11 @@ export function registerDocsIpc(): void {
       if (typeof filePath !== 'string' || typeof password !== 'string' || password.length === 0) {
         return { ok: false, reason: 'error', error: 'invalid arguments' }
       }
+      // the retry's path must be the one main itself flagged as needing a
+      // password for this view — not any path the renderer names
+      if (pendingDecryptByWc.get(event.sender.id) !== filePath) {
+        return { ok: false, reason: 'error', error: 'docs: path not pending decrypt' }
+      }
       try {
         const result = await loadDocx(filePath, event.sender.id, password)
         if (!result) return { ok: false, reason: 'error', error: 'file not found' }
@@ -5356,6 +8798,18 @@ export function registerDocsIpc(): void {
 
   ipcMain.handle('docs:consume-pending-open', async (event) => {
     rendererReady = true
+    const made = pendingResultDocs.get(event.sender.id)
+    if (made) {
+      pendingResultDocs.delete(event.sender.id)
+      return {
+        path: '',
+        name: '',
+        dataUrl: handOffBytes(made.bytes),
+        hash: '',
+        template: true,
+        unsaved: true,
+      }
+    }
     // a tab spawned via New Tab loads the document queued for it specifically
     const queued = pendingWindowOpens.get(event.sender.id)
     if (queued) {
@@ -5517,32 +8971,6 @@ export function registerDocsIpc(): void {
     }
   })
 
-  // Blink only respells an editable as a consequence of real (trusted) typing
-  // of a word-committing character inside it: attribute flips, focus cycles,
-  // script selection moves, execCommand edits, fresh DOM nodes, synthetic
-  // clicks/arrow keys — and even a typed zero-width space — all leave existing
-  // typos unmarked (each verified pixel-by-pixel).
-  // Type one trusted space; the RENDERER removes it again by script (a
-  // trusted Backspace would work too, but its deletion re-suppresses the
-  // caret paragraph and that line stays unmarked) with ProseMirror's DOM
-  // observer paused, so the round trip never becomes a transaction.
-  // spell-diag trace (intermittent squiggle loss, platform-bound
-  // and unreproducible on demand) — a tiny always-on log support can ask for.
-  // Size-capped: over 256KB the file restarts from its last half.
-  ipcMain.on('docs:spell-diag', (_event, line: unknown) => {
-    if (typeof line !== 'string' || line.length > 500) return
-    try {
-      const path = userDataPath('spell-diag.log')
-      if (existsSync(path) && statSync(path).size > 256 * 1024) {
-        const tail = readFileSync(path, 'utf-8').slice(-128 * 1024)
-        writeFileSync(path, tail.slice(tail.indexOf('\n') + 1))
-      }
-      appendFileSync(path, `${new Date().toISOString()} ${line}\n`)
-    } catch {
-      // diagnostics must never break the app
-    }
-  })
-
   // The document body draws its own React context menu, but Chromium's
   // misspelling + suggestions for the clicked word only surface in the main
   // process `context-menu` event. The renderer claims each body right-click
@@ -5598,6 +9026,7 @@ export function registerDocsIpc(): void {
     holders.add(event.sender.id)
     return event.sender.session.addWordToSpellCheckerDictionary(w)
   })
+  ipcMain.handle('docs:spell-reset-ignored', (event) => releaseSpellIgnores(event.sender.id))
   ipcMain.handle('docs:spell-add-word', (event, word: unknown) => {
     if (typeof word !== 'string' || !word.trim()) return false
     const w = word.trim()
@@ -5622,19 +9051,6 @@ export function registerDocsIpc(): void {
       : []
     if (next.length) session.setSpellCheckerLanguages(next)
     return { active: session.getSpellCheckerLanguages(), available: [...available] }
-  })
-
-  ipcMain.handle('docs:respell-kick', async (event) => {
-    const wc = event.sender
-    if (tornDownWcIds.has(wc.id) || wc.isDestroyed()) return
-    wc.focus()
-    // Blink only respells after a user activation, and only a keydown grants one
-    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Space' })
-    wc.sendInputEvent({ type: 'char', keyCode: ' ' })
-    wc.sendInputEvent({ type: 'keyUp', keyCode: 'Space' })
-    // resolve only after the input pipeline has delivered the keystroke, so
-    // the caller can scrub the space it produced
-    await new Promise((r) => setTimeout(r, 120))
   })
 
   ipcMain.handle(
@@ -5815,7 +9231,7 @@ export function registerDocsIpc(): void {
     },
   )
 
-  ipcMain.handle('docs:recent', () => readJson<string[]>(RECENT_PATH(), []))
+  ipcMain.handle('docs:recent', () => readRecentFiles())
 
   ipcMain.handle('docs:pick-image', async (event) => {
     const result = await openDialog(event, {
@@ -5832,11 +9248,209 @@ export function registerDocsIpc(): void {
       base64: readFileSync(filePath).toString('base64'),
       mime,
       name: basename(filePath),
+      path: filePath,
+      url: pathToFileURL(filePath).href,
     }
   })
 
+  // Edit > Links: the source a link names is read again, only when the user asks
+  // for the update, and under the limits a picked file is read under
+  ipcMain.handle(
+    'docs:read-link-source',
+    async (event, source: string, kind: 'document' | 'picture'): Promise<LinkSourceResult> => {
+      const filePath = linkSourcePath(String(source), openDocByWc.get(event.sender.id) ?? null)
+      if (!filePath) return { ok: false, reason: 'unsupported' }
+      try {
+        if (!existsSync(filePath)) return { ok: false, reason: 'missing' }
+        if ((await stat(filePath)).size > MAX_OPEN_BYTES) return { ok: false, reason: 'tooLarge' }
+        const name = basename(filePath)
+        if (kind === 'picture') {
+          const mime = IMAGE_MIME[filePath.split('.').pop()?.toLowerCase() ?? '']
+          if (!mime) return { ok: false, reason: 'unsupported' }
+          const base64 = (await readFile(filePath)).toString('base64')
+          return { ok: true, kind, name, base64, mime }
+        }
+        if (!/\.docx$/i.test(filePath)) return { ok: false, reason: 'unsupported' }
+        const bytes = await readFile(filePath)
+        if (isEncryptedDocx(bytes)) return { ok: false, reason: 'password' }
+        return { ok: true, kind, name, dataUrl: handOffBytes(bytes) }
+      } catch {
+        return { ok: false, reason: 'failed' }
+      }
+    },
+  )
+
+  ipcMain.handle('docs:open-link-source', async (event, source: string): Promise<boolean> => {
+    const filePath = linkSourcePath(String(source), openDocByWc.get(event.sender.id) ?? null)
+    if (!filePath || !existsSync(filePath)) return false
+    if (isOpenableLinkSource(filePath)) return (await shell.openPath(filePath)) === ''
+    shell.showItemInFolder(filePath)
+    return true
+  })
+
+  // Paste link: the last copy made in a document, offered by the renderer that made it. The
+  // clipboard carries only the token; the file and the range stay with the document.
+  let linkOffer: { token: string; wcId: number } | null = null
+  const linkMarks = new Map<string, (bookmark: string | null) => void>()
+  ipcMain.on('docs:link-source-offer', (event, token: string | null) => {
+    if (typeof token === 'string' && token) linkOffer = { token, wcId: event.sender.id }
+    else if (linkOffer?.wcId === event.sender.id) linkOffer = null
+  })
+  ipcMain.on('docs:link-source-marked', (event, token: string, bookmark: string | null) => {
+    if (linkOffer?.token !== token || linkOffer.wcId !== event.sender.id) return
+    linkMarks.get(token)?.(typeof bookmark === 'string' && bookmark ? bookmark : null)
+  })
+  ipcMain.handle(
+    'docs:link-source-claim',
+    async (_event, token: string, commit: boolean): Promise<LinkSourceClaim> => {
+      if (!linkOffer || linkOffer.token !== token) return null
+      const source = webContents.fromId(linkOffer.wcId)
+      const path = openDocByWc.get(linkOffer.wcId)
+      if (!source || source.isDestroyed() || tornDownWcIds.has(linkOffer.wcId)) return null
+      if (!path || !/\.docx$/i.test(path) || !existsSync(path)) return null
+      if (!commit) return { path }
+      const bookmark = await new Promise<string | null>((resolve) => {
+        const timer = setTimeout(() => resolve(null), 5000)
+        linkMarks.set(token, (name) => {
+          clearTimeout(timer)
+          resolve(name)
+        })
+        source.send('docs:link-source-mark', token)
+      })
+      linkMarks.delete(token)
+      return bookmark ? { path, bookmark } : null
+    },
+  )
+
+  // Insert Hyperlink > Select…: only the address of the picked file goes back, nothing is read
+  ipcMain.handle('docs:pick-link-file', async (event): Promise<PickLinkFileResult> => {
+    const result = await openDialog(event, { properties: ['openFile'] })
+    if (result.canceled || result.filePaths.length === 0) return null
+    const filePath = result.filePaths[0]
+    return { url: pathToFileURL(filePath).href, name: basename(filePath), path: filePath }
+  })
+
+  // Reads the picked file whole and leaves the tab's document, recents and
+  // write grants alone: the caller takes content from it, it is not opened.
+  ipcMain.handle('docs:pick-docx', async (event): Promise<PickDocxResult> => {
+    const result = await openDialog(event, {
+      title: tm('dlgOpenDoc'),
+      filters: [{ name: tm('filterWord'), extensions: ['docx'] }],
+      properties: ['openFile'],
+    })
+    if (result.canceled || result.filePaths.length === 0) return null
+    const filePath = result.filePaths[0]
+    if (!/\.docx$/i.test(filePath)) return null
+    if ((await stat(filePath)).size > MAX_OPEN_BYTES) {
+      const mb = MAX_OPEN_BYTES / 1024 / 1024
+      await showOpenError(event.sender.id, `${basename(filePath)}: ${tm('errTooLarge', { mb })}`)
+      return null
+    }
+    const bytes = await readFile(filePath)
+    if (isEncryptedDocx(bytes)) return { needsPassword: true }
+    return { name: basename(filePath), path: filePath, dataUrl: handOffBytes(bytes) }
+  })
+
+  // Styles Organizer: the other document or template, read whole and written
+  // back only to the path that was picked here
+  ipcMain.handle('docs:organizer-open', async (event): Promise<OrganizerFileResult> => {
+    const result = await openDialog(event, {
+      title: tm('dlgOpenDoc'),
+      filters: [{ name: tm('filterWord'), extensions: ['docx', 'dotx'] }],
+      properties: ['openFile'],
+    })
+    if (result.canceled || result.filePaths.length === 0) return null
+    const filePath = result.filePaths[0]
+    if (!/\.do[ct]x$/i.test(filePath)) return null
+    if ((await stat(filePath)).size > MAX_OPEN_BYTES) {
+      const mb = MAX_OPEN_BYTES / 1024 / 1024
+      await showOpenError(event.sender.id, `${basename(filePath)}: ${tm('errTooLarge', { mb })}`)
+      return null
+    }
+    const bytes = await readFile(filePath)
+    if (isEncryptedDocx(bytes)) return { needsPassword: true }
+    const granted = organizerPaths.get(event.sender.id) ?? new Set<string>()
+    granted.add(filePath)
+    organizerPaths.set(event.sender.id, granted)
+    return { name: basename(filePath), path: filePath, dataUrl: handOffBytes(bytes) }
+  })
+
+  ipcMain.handle(
+    'docs:organizer-save',
+    async (
+      event,
+      filePath: string,
+      data: ArrayBuffer,
+    ): Promise<{ ok: boolean; error?: string }> => {
+      try {
+        if (!organizerPaths.get(event.sender.id)?.has(filePath)) {
+          return { ok: false, error: 'the file was not opened in the Organizer' }
+        }
+        const bytes = Buffer.from(data)
+        if (!looksLikeZip(bytes)) return { ok: false, error: 'not a document' }
+        await atomicWriteFile(filePath, bytes)
+        return { ok: true }
+      } catch (err) {
+        return { ok: false, error: String(err) }
+      }
+    },
+  )
+
   // Mailings tab: pick a local recipient list and read it as a data source.
   // The file is read here, in the main process, where the file system is.
+  // File > Rename… / Move…: the document's own file takes a new name or folder
+  const moveOpenDoc = async (
+    event: IpcMainInvokeEvent,
+    target: (from: string) => string | null,
+  ): Promise<DocMoveResult> => {
+    const from = openDocByWc.get(event.sender.id)
+    if (!from || !existsSync(from)) return { ok: false, error: 'missing' }
+    const to = target(from)
+    if (!to) return { ok: false, error: 'badName' }
+    if (to === from) return { ok: true, path: from }
+    // a case-only rename meets the file itself on a case-insensitive disk
+    if (existsSync(to) && to.toLowerCase() !== from.toLowerCase())
+      return { ok: false, error: 'exists' }
+    try {
+      await moveFile(from, to)
+    } catch {
+      return { ok: false, error: 'failed' }
+    }
+    if (shellHooks?.fileMoved) shellHooks.fileMoved(from, to)
+    else {
+      replaceRecentFile(from, to)
+      docsFileRenamed(event.sender, from, to)
+    }
+    return { ok: true, path: to }
+  }
+  ipcMain.handle('docs:rename-doc', (event, name: unknown) =>
+    moveOpenDoc(event, (from) => (typeof name === 'string' ? renamedDocPath(from, name) : null)),
+  )
+  ipcMain.handle('docs:move-doc', async (event) => {
+    const from = openDocByWc.get(event.sender.id)
+    const result = await openDialog(event, {
+      title: tm('menuMove').replace(/…$/, ''),
+      defaultPath: from ? dirname(from) : undefined,
+      properties: ['openDirectory', 'createDirectory'],
+    })
+    if (result.canceled || result.filePaths.length === 0) return null
+    return moveOpenDoc(event, (path) => join(result.filePaths[0], basename(path)))
+  })
+  ipcMain.handle('docs:file-info', (event): DocFileInfo | null => {
+    const path = openDocByWc.get(event.sender.id)
+    if (!path) return null
+    try {
+      const stat = statSync(path)
+      return {
+        path,
+        sizeBytes: stat.size,
+        createdMs: stat.birthtimeMs,
+        modifiedMs: stat.mtimeMs,
+      }
+    } catch {
+      return null
+    }
+  })
   ipcMain.handle('docs:merge-data-source', async (event) => {
     const result = await openDialog(event, {
       title: tm('dlgMergeDataSource'),
@@ -5907,19 +9521,28 @@ export function registerDocsIpc(): void {
       properties: ['openFile', 'multiSelections'],
     })
     if (result.canceled || result.filePaths.length === 0) return null
+    sharedPathGrants().grant(event.sender.id, result.filePaths)
     return collectAttachments(result.filePaths)
   })
 
-  ipcMain.handle('files:add', (_event, paths: string[]) => collectAttachments(paths))
+  ipcMain.handle('files:add', (_event, paths: string[]) => {
+    // panel drops and clipboard file pastes are recorded by the preload
+    // bridge before this runs, so the ledger already holds every path a
+    // real drop carried; minting a grant for renderer-named paths here
+    // would let a compromised renderer read whatever it names
+    return collectAttachments(paths)
+  })
 
   ipcMain.handle(
     'files:read',
     async (
-      _event,
+      event,
       filePath: string,
       offset: number,
       maxChars: number,
     ): Promise<AttachmentReadResult> => {
+      if (!canReadAttachment(event.sender.id, filePath))
+        return { ok: false, error: 'docs: path not granted to this view' }
       const name = basename(filePath)
       const ext = name.split('.').pop()?.toLowerCase() ?? ''
       if (!ATTACHMENT_EXTS.has(ext)) return { ok: false, error: tm('errUnsupportedExt', { ext }) }
@@ -5944,7 +9567,9 @@ export function registerDocsIpc(): void {
   )
 
   // image attachments read raw bytes → base64; AiPanel puts them into the user message's images for multimodal
-  ipcMain.handle('files:read-image', (_event, filePath: string): AttachmentImageResult => {
+  ipcMain.handle('files:read-image', (event, filePath: string): AttachmentImageResult => {
+    if (!canReadAttachment(event.sender.id, filePath))
+      return { ok: false, error: 'docs: path not granted to this view' }
     const name = basename(filePath)
     const ext = name.split('.').pop()?.toLowerCase() ?? ''
     const mime = ATTACHMENT_IMAGE_MIME[ext]
@@ -5963,8 +9588,9 @@ export function registerDocsIpc(): void {
   // clipboard-pasted images (screenshots and other bitmaps with no local path): saved to a temp file then use the regular attachment path
   ipcMain.handle(
     'files:add-pasted-image',
-    (_event, data: unknown, ext: unknown): AttachmentAddResult => {
+    (event, data: unknown, ext: unknown): AttachmentAddResult => {
       const filePath = savePastedImage(data, ext)
+      if (filePath) sharedPathGrants().grant(event.sender.id, [filePath])
       return filePath
         ? collectAttachments([filePath])
         : { accepted: [], rejected: [tm('errNotImage')] }
@@ -6202,6 +9828,252 @@ export function registerDocsIpc(): void {
     },
   )
 
+  // templates live in one folder of their own, where both dialogs start
+  const templatesDir = async (): Promise<string> => {
+    const dir = join(app.getPath('userData'), 'Templates')
+    await mkdir(dir, { recursive: true })
+    return dir
+  }
+
+  const TEMPLATE_FILE = /\.(dotx|dotm|dot|docx)$/i
+
+  // `data` is already declared a template by the renderer; nothing about the
+  // open document changes: it keeps its path, its password and its unsaved state.
+  // `preview` is where the first page is on screen: what is there becomes the
+  // picture the template gallery shows.
+  ipcMain.handle(
+    'docs:save-template',
+    async (
+      event,
+      defaultName: string,
+      data: ArrayBuffer,
+      preview?: TemplatePreviewRect,
+      printed?: ArrayBuffer,
+    ) => {
+      if (tornDownWcIds.has(event.sender.id)) return { ok: false }
+      const thumbnail = (await capturePreview(event.sender, preview)) ?? printedThumbnail(printed)
+      const stem =
+        basename(String(defaultName || '')).replace(/\.(docx?|dot[xm]?)$/i, '') || 'Template'
+      const result = await saveDialog(event, {
+        title: tm('dlgSaveAs'),
+        defaultPath: join(await templatesDir(), `${stem}.dotx`),
+        filters: [{ name: tm('filterWord'), extensions: ['dotx'] }],
+      })
+      if (result.canceled || !result.filePath) return { ok: false }
+      if (tornDownWcIds.has(event.sender.id)) return { ok: false }
+      const filePath = /\.dotx$/i.test(result.filePath)
+        ? result.filePath
+        : `${result.filePath}.dotx`
+      try {
+        const { bytes } = await materializeLazyDocx(Buffer.from(data))
+        await atomicWriteFile(
+          filePath,
+          thumbnail ? Buffer.from(await withTemplateThumbnail(bytes, thumbnail)) : bytes,
+        )
+        return { ok: true, path: filePath }
+      } catch (err) {
+        return { ok: false, error: String(err), path: filePath }
+      }
+    },
+  )
+
+  // the templates folder as a gallery: every template in it, with the preview picture it carries
+  ipcMain.handle('docs:list-templates', async (): Promise<TemplateEntry[]> => {
+    const dir = await templatesDir()
+    const names = (await readdir(dir))
+      .filter((name) => TEMPLATE_FILE.test(name) && !name.startsWith('.') && !name.startsWith('~$'))
+      .sort((a, b) => a.localeCompare(b))
+      .slice(0, MAX_GALLERY_TEMPLATES)
+    // a few at a time: each one is read whole and inflated to find its picture
+    return mapBounded(names, GALLERY_READS_AT_ONCE, async (name): Promise<TemplateEntry> => {
+      try {
+        const filePath = join(dir, name)
+        if (/\.dot$/i.test(name) || (await stat(filePath)).size > MAX_OPEN_BYTES) return { name }
+        const picture = await templateThumbnail(await readFile(filePath))
+        if (!picture || picture.data.length > MAX_THUMBNAIL_BYTES) return { name }
+        return {
+          name,
+          thumbnail: `data:${picture.mime};base64,${Buffer.from(picture.data).toString('base64')}`,
+        }
+      } catch {
+        return { name }
+      }
+    })
+  })
+
+  // Design > Themes: a saved theme is an Office theme file in the themes folder;
+  // the gallery lists that folder, as Word lists its own
+  const themesDir = async (): Promise<string> => {
+    const dir = join(app.getPath('userData'), 'Themes')
+    await mkdir(dir, { recursive: true })
+    return dir
+  }
+  const THEME_FILE = /\.thmx$/i
+  const themeXmlOfFile = async (filePath: string): Promise<string | null> => {
+    try {
+      if ((await stat(filePath)).size > MAX_OPEN_BYTES) return null
+      return await readThemeFileXml(await readFile(filePath))
+    } catch {
+      return null
+    }
+  }
+
+  ipcMain.handle('docs:list-themes', async (): Promise<SavedThemeEntry[]> => {
+    const dir = await themesDir()
+    const names = (await readdir(dir))
+      .filter((name) => THEME_FILE.test(name) && !name.startsWith('.') && !name.startsWith('~$'))
+      .sort((a, b) => a.localeCompare(b))
+      .slice(0, MAX_GALLERY_TEMPLATES)
+    const read = await mapBounded(names, GALLERY_READS_AT_ONCE, async (name) => ({
+      name,
+      xml: await themeXmlOfFile(join(dir, name)),
+    }))
+    return read.flatMap(({ name, xml }) => (xml === null ? [] : [{ name, xml }]))
+  })
+
+  ipcMain.handle(
+    'docs:save-theme',
+    async (event, defaultName: string, themeXml: string): Promise<SaveThemeResult> => {
+      const stem = basename(String(defaultName || '')).replace(THEME_FILE, '') || 'Theme'
+      const result = await saveDialog(event, {
+        title: tm('dlgSaveAs'),
+        defaultPath: join(await themesDir(), `${stem}.thmx`),
+        filters: [{ name: tm('filterTheme'), extensions: ['thmx'] }],
+      })
+      if (result.canceled || !result.filePath) return { ok: false }
+      const filePath = THEME_FILE.test(result.filePath)
+        ? result.filePath
+        : `${result.filePath}.thmx`
+      try {
+        // the theme goes by the name of its file, as a theme Word saves does
+        const name = basename(filePath).replace(THEME_FILE, '')
+        await atomicWriteFile(filePath, Buffer.from(await buildThmx(String(themeXml), name)))
+        return { ok: true, path: filePath }
+      } catch (err) {
+        return { ok: false, error: String(err), path: filePath }
+      }
+    },
+  )
+
+  ipcMain.handle('docs:delete-theme', async (_event, fileName: string): Promise<boolean> => {
+    const name = String(fileName)
+    if (name !== basename(name) || !THEME_FILE.test(name)) return false
+    try {
+      await unlink(join(await themesDir(), name))
+      return true
+    } catch {
+      return false
+    }
+  })
+
+  ipcMain.handle('docs:pick-theme', async (event): Promise<PickThemeResult> => {
+    const result = await openDialog(event, {
+      title: tm('dlgOpenDoc'),
+      defaultPath: await themesDir(),
+      filters: [
+        { name: tm('filterTheme'), extensions: ['thmx'] },
+        { name: tm('filterWord'), extensions: ['docx', 'dotx'] },
+      ],
+      properties: ['openFile'],
+    })
+    if (result.canceled || result.filePaths.length === 0) return null
+    const filePath = result.filePaths[0]
+    const known = /\.(thmx|docx|dotx)$/i.test(filePath)
+    return { name: basename(filePath), xml: known ? await themeXmlOfFile(filePath) : null }
+  })
+
+  // a template opens as a document of its own with no path: no recents entry,
+  // no write grant, so saving what is made from it never touches the template.
+  // `fromGallery` names a file of the templates folder; without it the user picks one.
+  ipcMain.handle(
+    'docs:open-template',
+    async (event, fromGallery?: string): Promise<OpenDocxResult> => {
+      protectedTemplates.delete(event.sender.id)
+      let filePath: string
+      if (fromGallery !== undefined) {
+        const name = String(fromGallery)
+        if (name !== basename(name) || !TEMPLATE_FILE.test(name)) return null
+        filePath = join(await templatesDir(), name)
+        if (!existsSync(filePath)) return null
+      } else {
+        const result = await openDialog(event, {
+          title: tm('dlgOpenDoc'),
+          defaultPath: await templatesDir(),
+          filters: [{ name: tm('filterWord'), extensions: ['dotx', 'dotm', 'dot', 'docx'] }],
+          properties: ['openFile'],
+        })
+        if (result.canceled || result.filePaths.length === 0) return null
+        filePath = result.filePaths[0]
+      }
+      const tooLarge = async (): Promise<null> => {
+        const mb = MAX_OPEN_BYTES / 1024 / 1024
+        await showOpenError(event.sender.id, `${basename(filePath)}: ${tm('errTooLarge', { mb })}`)
+        return null
+      }
+      const opened = (bytes: Buffer): OpenDocxResult => ({
+        path: '',
+        name: basename(filePath),
+        dataUrl: handOffBytes(bytes),
+        hash: '',
+        template: true,
+      })
+      // a Word 97-2003 template is converted, as File > Open converts a .doc; the
+      // document made from it is untitled, so there is no copy to write
+      if (/\.dot$/i.test(filePath)) {
+        if (!(await confirmLossyImport(filePath, 'word97', dialogParent(event)))) return null
+        if ((await stat(filePath)).size > MAX_OPEN_BYTES) return tooLarge()
+        try {
+          const converted = await convertLegacyDocToDocx(new Uint8Array(await readFile(filePath)))
+          return opened(Buffer.from(converted.docx))
+        } catch {
+          await showOpenError(event.sender.id, `${basename(filePath)}: ${tm('errUnreadable')}`)
+          return null
+        }
+      }
+      // large pictures stay in the template file and are served from it, as File > Open does;
+      // the limit is on what is left to load, so it is checked after
+      const lazy = await openLazyDocx(filePath, event.sender.id)
+      if ((lazy?.bytes.length ?? (await stat(filePath)).size) > MAX_OPEN_BYTES) return tooLarge()
+      const bytes = lazy?.bytes ?? (await readFile(filePath))
+      if (isEncryptedDocx(bytes)) {
+        protectedTemplates.set(event.sender.id, filePath)
+        return { needsPassword: true, path: filePath, name: basename(filePath), template: true }
+      }
+      return opened(bytes)
+    },
+  )
+
+  // the template is the one this window was just asked the password of, never a path of the renderer's
+  ipcMain.handle(
+    'docs:open-template-decrypt',
+    async (event, password: string): Promise<DecryptOpenResult> => {
+      const filePath = protectedTemplates.get(event.sender.id)
+      if (!filePath || typeof password !== 'string' || password.length === 0) {
+        return { ok: false, reason: 'error', error: 'invalid arguments' }
+      }
+      try {
+        const plain = await decryptDocx(await readFile(filePath), password)
+        if (plain.length > MAX_OPEN_BYTES) return { ok: false, reason: 'error', error: 'too large' }
+        // the entry stays: the renderer may be told not to replace its document, and ask again
+        return {
+          ok: true,
+          result: {
+            path: '',
+            name: basename(filePath),
+            dataUrl: handOffBytes(plain),
+            hash: '',
+            template: true,
+          },
+        }
+      } catch (err) {
+        if (err instanceof DocxDecryptError) {
+          return { ok: false, reason: err.reason, error: err.message }
+        }
+        return { ok: false, reason: 'error', error: String(err) }
+      }
+    },
+  )
+
   ipcMain.handle(
     'docs:export-html',
     async (event, defaultName: string, html: string, outPath?: string) => {
@@ -6344,7 +10216,14 @@ export function registerDocsIpc(): void {
     },
   )
 
-  ipcMain.handle('win:new', (_event, openPath: string | null) => {
+  ipcMain.handle('win:new', (event, openPath: string | null) => {
+    // the only legitimate argument is this view's own open document
+    if (
+      openPath !== null &&
+      openPath !== undefined &&
+      openDocByWc.get(event.sender.id) !== openPath
+    )
+      return
     // A pathless new tab/window starts as a blank document, not the start screen
     const path = openPath ?? undefined
     if (shellHooks) shellHooks.openTab(path, path ? undefined : { newBlank: true })
@@ -6352,6 +10231,13 @@ export function registerDocsIpc(): void {
       const win = createDocsWindow(path)
       if (!path) markDocsNewBlank(win.webContents.id)
     }
+  })
+
+  ipcMain.handle('docs:open-result-tab', (_event, data: Uint8Array) => {
+    if (!(data instanceof Uint8Array) || data.byteLength > MAX_OPEN_BYTES) return
+    const doc: ResultDoc = { bytes: Buffer.from(data) }
+    if (shellHooks?.openResultDocTab) shellHooks.openResultDocTab(doc)
+    else queueDocsResultDoc(createDocsWindow().webContents.id, doc)
   })
 
   ipcMain.handle('win:list', (): DocsTabInfo[] => {
@@ -6362,6 +10248,22 @@ export function registerDocsIpc(): void {
       focused: w.isFocused(),
     }))
   })
+
+  ipcMain.handle('win:arrange-all', (event) => {
+    if (shellHooks?.arrangeAll) {
+      shellHooks.arrangeAll(event.sender)
+      return
+    }
+    const from = BrowserWindow.fromWebContents(event.sender)
+    if (!from) return
+    const others = BrowserWindow.getAllWindows().filter((w) => w !== from && w.isVisible())
+    tileWindows([from, ...others], screen.getDisplayMatching(from.getBounds()).workArea)
+    from.focus()
+  })
+
+  // standalone windows have no tab strip to return to
+  ipcMain.handle('win:gather', (event) => shellHooks?.gatherWindows?.(event.sender))
+  ipcMain.handle('win:detached-count', () => shellHooks?.detachedWindowCount?.() ?? 0)
 
   ipcMain.handle('win:focus', (_event, id: string) => {
     if (shellHooks) {
@@ -6382,12 +10284,22 @@ interface DocsShellHooks {
   openTab(openPath?: string, options?: { newBlank?: boolean }): void
   /** open a blank docs tab that consumes the queued AI content on boot (create_document) */
   openAiDocTab?(content: AiDocContent): void
+  /** open a docs tab that shows a made document untitled */
+  openResultDocTab?(doc: ResultDoc): void
   listTabs(): DocsTabInfo[]
   focusTab(id: string): void
+  arrangeAll?(from: WebContents): void
+  /** detached Docs windows become tabs of the shell window again */
+  gatherWindows?(from: WebContents): void
+  detachedWindowCount?(): number
+  /** the shell window while it shows a Docs tab, and the Docs windows dragged out of it */
+  docsWindows?(): BrowserWindow[]
   /** closes the calling tab instead of the whole shell window (Cmd+W / role:'close') */
   closeActiveTab(): void
   /** Shell router used to open exported PDFs in a new GenOffice tab. */
   openGeneratedPath?(path: string): boolean
+  /** the open document's file was renamed or moved: recents, tabs and the views follow it */
+  fileMoved?(oldPath: string, newPath: string): void
 }
 let shellHooks: DocsShellHooks | null = null
 export function setDocsShellHooks(hooks: DocsShellHooks | null): void {
@@ -6507,16 +10419,93 @@ function sendCommand(command: MenuCommand, payload?: string): void {
  * place (buildDocsMenu also re-runs on every tab focus switch).
  * Defaults mirror the renderer's initial state: sidebar shown, light canvas.
  */
-const viewMenuStateByWebContents = new Map<number, { aiSidebar: boolean; darkCanvas: boolean }>()
+const commandStateByWebContents = new Map<number, CommandMenuState>()
 
-function activeViewMenuState(): { aiSidebar: boolean; darkCanvas: boolean } {
+function activeCommandState(): CommandMenuState {
   const id = activeDocsWebContents()?.id
   return (
-    (id !== undefined ? viewMenuStateByWebContents.get(id) : undefined) ?? {
-      aiSidebar: true,
-      darkCanvas: false,
+    (id !== undefined ? commandStateByWebContents.get(id) : undefined) ?? {
+      checked: ['toggle-ai'],
+      disabled: [],
     }
   )
+}
+
+const KEYBOARD_PATH = () => userDataPath('docs-keyboard.json')
+let keyOverrides: KeyOverrides | null = null
+
+function userKeyOverrides(): KeyOverrides {
+  keyOverrides ??= sanitizeKeyOverrides(
+    readJson<unknown>(KEYBOARD_PATH(), {}),
+    process.platform === 'darwin',
+  )
+  return keyOverrides
+}
+
+/** the assignments of a window whose document carries keys of its own: the machine's with the document's laid over */
+const docKeyOverridesByWebContents = new Map<number, KeyOverrides>()
+
+/** what the menu bar shows: the keys in force in the window it acts on */
+function menuKeyOverrides(): KeyOverrides {
+  const id = activeDocsWebContents()?.id
+  return (id !== undefined ? docKeyOverridesByWebContents.get(id) : undefined) ?? userKeyOverrides()
+}
+
+/** commands with an item of their own in the menu bar, which is where their chord shows */
+const OWN_MENU_ITEM: ReadonlySet<string> = (() => {
+  const ids = new Set<string>(['shortcuts'])
+  const walk = (nodes: readonly MenuNode[]) => {
+    for (const node of nodes) {
+      if (typeof node === 'string') ids.add(node)
+      else if ('submenu' in node) walk(node.items)
+    }
+  }
+  for (const top of DOCS_MENU) walk(top.items)
+  return ids
+})()
+
+/** every runnable command of the menu bar, for the Customize Keyboard dialog */
+function keyCatalog(): { id: string; label: string; menu: string; path: string }[] {
+  const out: { id: string; label: string; menu: string; path: string }[] = []
+  const walk = (nodes: readonly MenuNode<MainKey>[], menu: string, trail: string[]) => {
+    for (const node of nodes) {
+      if (node === '---' || (typeof node === 'object' && ('slot' in node || 'role' in node)))
+        continue
+      if (typeof node === 'object' && 'submenu' in node) {
+        walk(node.items, menu, [...trail, tm(node.submenu)])
+        continue
+      }
+      const cmd = typeof node === 'string' ? node : node.cmd
+      const def: CommandDef = COMMANDS[cmd]
+      if (def.role || def.planned) continue
+      // Repeat's menu key is its greyed-out wording
+      const labelKey = cmd === 'repeat' ? 'menuRepeat' : (def.menuKey as MainKey)
+      const label = tm(typeof node === 'string' ? labelKey : node.label)
+      const id = bindingId(cmd, typeof node === 'string' ? undefined : node.payload)
+      out.push({ id, label, menu, path: [...trail, label].join(' \u25B8 ') })
+    }
+  }
+  const layout: readonly MenuTop<MainKey>[] = DOCS_MENU
+  for (const top of layout) walk(top.items, tm(top.label), [tm(top.label)])
+  walk(['shortcuts'], tm('menuHelp'), [tm('menuHelp')])
+  return out
+}
+
+const COMMAND_ITEM_ID = 'docs-cmd:'
+
+/** every live menu item of a command (one command can sit in more than one menu) */
+function commandMenuItems(
+  menu: Menu,
+  into = new Map<string, MenuItem[]>(),
+): Map<string, MenuItem[]> {
+  for (const item of menu.items) {
+    if (item.id?.startsWith(COMMAND_ITEM_ID)) {
+      const id = item.id.slice(COMMAND_ITEM_ID.length)
+      into.set(id, [...(into.get(id) ?? []), item])
+    }
+    if (item.submenu) commandMenuItems(item.submenu, into)
+  }
+  return into
 }
 
 /** shell-injected items appended to the File menu (e.g. Back to Home); persists
@@ -6540,8 +10529,50 @@ export function setDocsMenuGate(gate: () => boolean): void {
 export function buildDocsMenu(): void {
   if (docsMenuGate && !docsMenuGate()) return
   const isMac = process.platform === 'darwin'
+  const state = activeCommandState()
+  /** ties a menu item to its command, so state reports reach it */
+  const stateOf = (id: CommandId): MenuItemConstructorOptions => ({
+    id: COMMAND_ITEM_ID + id,
+    ...(state.disabled.includes(id) ? { enabled: false } : {}),
+  })
+  const cmd = (id: CommandId, labelKey?: MainKey, payload?: string): MenuItemConstructorOptions => {
+    const def: CommandDef = COMMANDS[id]
+    const item: MenuItemConstructorOptions = {
+      ...stateOf(id),
+      label: tm(labelKey ?? (def.menuKey as MainKey)),
+    }
+    // no role here: Electron ignores click on a role item, and the click has to
+    // arm the renderer's plain-paste flag before the paste (genoffice#2856)
+    if (id === 'paste-match-style') {
+      const builtIn = isMac ? 'CmdOrCtrl+Alt+Shift+V' : 'CmdOrCtrl+Shift+V'
+      const accelerator = menuAccelerator(menuKeyOverrides(), bindingId(id), builtIn)
+      return {
+        ...item,
+        ...(accelerator ? { accelerator } : {}),
+        click: () => armAndPastePlain(),
+      }
+    }
+    // a role item is carried out natively by whatever text target has the focus
+    if (def.role) return { ...item, role: def.role }
+    if (id === 'repeat' && state.repeat)
+      item.label = tm(state.repeat === 'redo' ? 'menuRedo' : 'menuRepeat')
+    // a command listed a second time under another label leaves the chord to its own item
+    const ownAccelerator = labelKey ? undefined : def.accelerator
+    const builtIn =
+      typeof ownAccelerator === 'object' ? ownAccelerator[isMac ? 'mac' : 'other'] : ownAccelerator
+    const showsChord = !labelKey || !!payload || !OWN_MENU_ITEM.has(id)
+    const accelerator = showsChord
+      ? menuAccelerator(menuKeyOverrides(), bindingId(id, payload), builtIn)
+      : undefined
+    return {
+      ...item,
+      ...(accelerator ? { accelerator } : {}),
+      ...(def.toggle ? { type: 'checkbox' as const, checked: state.checked.includes(id) } : {}),
+      click: () => sendCommand(id as MenuCommand, payload),
+    }
+  }
   // Opening a menu must not trigger an automount; validate when the user opens a file.
-  const recent = readJson<string[]>(RECENT_PATH(), []).slice(0, 10)
+  const recent = readRecentFiles().slice(0, 10)
 
   const recentSubmenu: MenuItemConstructorOptions[] =
     recent.length > 0
@@ -6554,294 +10585,107 @@ export function buildDocsMenu(): void {
       : [{ label: tm('menuNoRecent'), enabled: false }]
 
   const labels = appMenuLabels(getUiLang())
+  // ⌘, opens the Docs preferences as Word's does; the suite's Settings sit beside it
+  const preferenceItems: MenuItemConstructorOptions[] = [
+    {
+      label: tm('menuPreferences'),
+      accelerator: 'CmdOrCtrl+,',
+      click: () => sendCommand('preferences'),
+    },
+    ...(hasSettingsInvoker() ? [{ ...settingsMenuItem(labels), accelerator: undefined }] : []),
+  ]
   const appMenu = appMenuTemplate(process.platform, labels, {
     appLabel: app.name,
-    extra: [settingsMenuItem(labels, () => sendCommand('preferences'))],
+    extra: preferenceItems,
   })
+  const slots: Record<MenuSlot, MenuItemConstructorOptions[]> = {
+    'new-window': [
+      {
+        label: tm('menuNewWindow'),
+        // Word for Mac has no chord here: ⇧⌘N is its Normal style
+        ...(isMac ? {} : { accelerator: 'Shift+CmdOrCtrl+N' }),
+        click: () => {
+          if (shellHooks) shellHooks.openTab(undefined, { newBlank: true })
+          else markDocsNewBlank(createDocsWindow().webContents.id)
+        },
+      },
+    ],
+    'open-recent': [
+      {
+        label: tm('menuOpenRecent'),
+        submenu: [
+          ...recentSubmenu,
+          { type: 'separator' },
+          {
+            label: tm('menuRecentMore'),
+            // Open's second chord, shown here while Open still has it
+            ...(keepsAccelerator(menuKeyOverrides(), 'open', 'Shift+CmdOrCtrl+O', isMac)
+              ? { accelerator: 'Shift+CmdOrCtrl+O' }
+              : {}),
+            click: () => sendCommand('open'),
+          },
+        ],
+      },
+    ],
+    'extra-file-items':
+      extraFileMenuItems.length > 0 ? [{ type: 'separator' }, ...extraFileMenuItems] : [],
+    close: [
+      shellHooks
+        ? {
+            label: tm('menuClose'),
+            accelerator: 'CmdOrCtrl+W',
+            click: () => shellHooks?.closeActiveTab(),
+          }
+        : { role: 'close', label: tm('menuClose') },
+    ],
+    'name-with-ai': [
+      {
+        ...stateOf('name-with-ai'),
+        label: labels.nameWithAi,
+        click: () => sendCommand('name-with-ai'),
+      },
+    ],
+    'zoom-presets': [500, 200, 150, 125, 100, 75, 50, 25, 10].map((pct) => ({
+      ...stateOf('zoom-set'),
+      label: `${pct}%`,
+      click: () => sendCommand('zoom-set', String(pct)),
+    })),
+    'settings-off-mac': isMac ? [] : preferenceItems,
+    'dev-tools': isDev ? [toggleDevToolsItem(appMenuLabels(getUiLang()))] : [],
+    // macOS keeps its own Minimize / Zoom / Bring All to Front; Windows has no Zoom or Front
+    'window-head': isMac
+      ? [{ role: 'minimize', label: labels.minimize }, { role: 'zoom' }]
+      : [{ label: labels.minimize, click: (_item, win) => win?.minimize() }],
+    'window-tail': isMac
+      ? [
+          { role: 'front' },
+          { label: tm('menuMinimizeAll'), click: () => docsWindows().forEach((w) => w.minimize()) },
+          { label: tm('menuZoomAll'), click: zoomAllWindows },
+        ]
+      : [{ label: labels.closeWindow, click: (_item, win) => win?.close() }],
+  }
+  const build = (nodes: readonly MenuNode<MainKey>[]): MenuItemConstructorOptions[] =>
+    nodes.flatMap((node): MenuItemConstructorOptions[] => {
+      if (node === '---') return [{ type: 'separator' }]
+      if (typeof node === 'string') return [cmd(node)]
+      if ('slot' in node) return slots[node.slot]
+      if ('cmd' in node) return [cmd(node.cmd, node.label, node.payload)]
+      if ('role' in node) return [{ role: node.role, label: tm(node.label) }]
+      return [{ label: tm(node.submenu), submenu: build(node.items) }]
+    })
+  const layout: readonly MenuTop<MainKey>[] = DOCS_MENU
   const template: MenuItemConstructorOptions[] = [
     ...(appMenu ? [appMenu] : []),
-    {
-      label: tm('menuFile'),
-      submenu: [
-        { label: tm('menuNewDoc'), accelerator: 'CmdOrCtrl+N', click: () => sendCommand('new') },
-        {
-          label: tm('menuNewWindow'),
-          accelerator: 'Shift+CmdOrCtrl+N',
-          click: () => {
-            if (shellHooks) shellHooks.openTab(undefined, { newBlank: true })
-            else markDocsNewBlank(createDocsWindow().webContents.id)
-          },
-        },
-        { label: tm('menuOpen'), accelerator: 'CmdOrCtrl+O', click: () => sendCommand('open') },
-        { label: tm('menuOpenRecent'), submenu: recentSubmenu },
-        ...(extraFileMenuItems.length > 0
-          ? [{ type: 'separator' as const }, ...extraFileMenuItems]
-          : []),
-        { type: 'separator' },
-        shellHooks
-          ? {
-              label: tm('menuClose'),
-              accelerator: 'CmdOrCtrl+W',
-              click: () => shellHooks?.closeActiveTab(),
-            }
-          : { role: 'close' as const, label: tm('menuClose') },
-        { label: tm('menuSave'), accelerator: 'CmdOrCtrl+S', click: () => sendCommand('save') },
-        {
-          label: tm('menuSaveAs'),
-          accelerator: 'Shift+CmdOrCtrl+S',
-          click: () => sendCommand('save-as'),
-        },
-        // also in the native File menu, the only entry on macOS: the ribbon's
-        // File tab is Windows/Linux-only
-        { label: labels.nameWithAi, click: () => sendCommand('name-with-ai') },
-        { type: 'separator' },
-        { label: tm('menuPageSetup'), click: () => sendCommand('page-setup') },
-        { label: tm('menuExportPdf'), click: () => sendCommand('export-pdf') },
-        { label: tm('menuExportHtml'), click: () => sendCommand('export-html') },
-        { label: tm('menuExportMarkdown'), click: () => sendCommand('export-markdown') },
-        { label: tm('menuExportImages'), click: () => sendCommand('export-images') },
-        {
-          label: tm('menuPrint'),
-          accelerator: 'CmdOrCtrl+P',
-          // routed through the renderer: it opens the pagination preview first so each
-          // printed sheet is exactly one editor page (WYSIWYG), then invokes docs:print
-          click: () => sendCommand('print'),
-        },
-      ],
-    },
-    {
-      label: tm('menuEdit'),
-      submenu: [
-        { label: tm('menuUndo'), accelerator: 'CmdOrCtrl+Z', click: () => sendCommand('undo') },
-        {
-          label: tm('menuRedo'),
-          accelerator: 'Shift+CmdOrCtrl+Z',
-          click: () => sendCommand('redo'),
-        },
-        { type: 'separator' },
-        { role: 'cut', label: tm('menuCut') },
-        { role: 'copy', label: tm('menuCopy') },
-        { role: 'paste', label: tm('menuPaste') },
-        { role: 'pasteAndMatchStyle', label: tm('menuPasteMatch') },
-        { type: 'separator' },
-        {
-          label: tm('menuFindReplace'),
-          accelerator: 'CmdOrCtrl+F',
-          click: () => sendCommand('find'),
-        },
-        {
-          label: tm('menuGoTo'),
-          accelerator: isMac ? 'Alt+Cmd+G' : 'Ctrl+G',
-          click: () => sendCommand('goto'),
-        },
-        { type: 'separator' },
-        { role: 'selectAll', label: tm('menuSelectAll') },
-      ],
-    },
-    {
-      label: tm('menuView'),
-      submenu: [
-        {
-          label: tm('menuZoomIn'),
-          accelerator: 'CmdOrCtrl+=',
-          click: () => sendCommand('zoom-in'),
-        },
-        {
-          label: tm('menuZoomOut'),
-          accelerator: 'CmdOrCtrl+-',
-          click: () => sendCommand('zoom-out'),
-        },
-        {
-          label: tm('menuZoom100'),
-          accelerator: 'CmdOrCtrl+0',
-          click: () => sendCommand('zoom-100'),
-        },
-        {
-          label: tm('menuZoom'),
-          submenu: [
-            ...[500, 200, 150, 125, 100, 75, 50, 25, 10].map((pct) => ({
-              label: `${pct}%`,
-              click: () => sendCommand('zoom-set', String(pct)),
-            })),
-            { label: tm('menuPageWidth'), click: () => sendCommand('zoom-page-width') },
-            { label: tm('menuWholePage'), click: () => sendCommand('zoom-whole-page') },
-            { label: tm('menuMultiPage'), click: () => sendCommand('zoom-multi-page') },
-          ],
-        },
-        { type: 'separator' },
-        {
-          id: 'docs-menu-ai-sidebar',
-          type: 'checkbox',
-          checked: activeViewMenuState().aiSidebar,
-          label: tm('menuAiSidebar'),
-          click: () => sendCommand('toggle-ai'),
-        },
-        {
-          id: 'docs-menu-dark-mode',
-          type: 'checkbox',
-          checked: activeViewMenuState().darkCanvas,
-          label: tm('menuDarkMode'),
-          click: () => sendCommand('toggle-dark'),
-        },
-        { type: 'separator' },
-        { role: 'togglefullscreen', label: tm('menuFullscreen') },
-        ...(isDev ? [toggleDevToolsItem(appMenuLabels(getUiLang()))] : []),
-      ],
-    },
-    {
-      label: tm('menuInsert'),
-      submenu: [
-        { label: tm('menuInsertTable'), click: () => sendCommand('insert-table') },
-        { label: tm('menuInsertImage'), click: () => sendCommand('insert-image') },
-        // no CmdOrCtrl+Enter accelerator: a menu accelerator would intercept
-        // the key before renderer inputs (comments panel / prompt modal use
-        // Cmd+Enter to submit); the editor keymap handles it instead
-        { label: tm('menuInsertPageBreak'), click: () => sendCommand('insert-page-break') },
-        {
-          label: tm('menuInsertLink'),
-          accelerator: 'CmdOrCtrl+K',
-          click: () => sendCommand('insert-link'),
-        },
-        { label: tm('menuInsertEquation'), click: () => sendCommand('insert-equation') },
-        { type: 'separator' },
-        { label: tm('menuComment'), click: () => sendCommand('insert-comment') },
-      ],
-    },
-    {
-      label: tm('menuFormat'),
-      submenu: [
-        { label: tm('menuBold'), accelerator: 'CmdOrCtrl+B', click: () => sendCommand('bold') },
-        { label: tm('menuItalic'), accelerator: 'CmdOrCtrl+I', click: () => sendCommand('italic') },
-        {
-          label: tm('menuUnderline'),
-          accelerator: 'CmdOrCtrl+U',
-          click: () => sendCommand('underline'),
-        },
-        { type: 'separator' },
-        {
-          label: tm('menuAlign'),
-          submenu: [
-            { label: tm('menuAlignLeft'), click: () => sendCommand('align-left') },
-            { label: tm('menuAlignCenter'), click: () => sendCommand('align-center') },
-            { label: tm('menuAlignRight'), click: () => sendCommand('align-right') },
-            { label: tm('menuAlignJustify'), click: () => sendCommand('align-justify') },
-          ],
-        },
-        { type: 'separator' },
-        {
-          label: tm('menuFont'),
-          accelerator: 'CmdOrCtrl+D',
-          click: () => sendCommand('font-dialog'),
-        },
-        {
-          label: tm('menuParagraph'),
-          accelerator: 'Alt+CmdOrCtrl+M',
-          click: () => sendCommand('paragraph-dialog'),
-        },
-      ],
-    },
-    {
-      // Word's Table menu; the renderer answers with a hint when the caret is outside a table
-      label: tm('menuTable'),
-      submenu: [
-        {
-          label: tm('menuTableInsert'),
-          submenu: [
-            { label: tm('menuTableInsertTable'), click: () => sendCommand('insert-table') },
-            { label: tm('menuTableColsLeft'), click: () => sendCommand('table-insert-cols-left') },
-            {
-              label: tm('menuTableColsRight'),
-              click: () => sendCommand('table-insert-cols-right'),
-            },
-            {
-              label: tm('menuTableRowsAbove'),
-              click: () => sendCommand('table-insert-rows-above'),
-            },
-            {
-              label: tm('menuTableRowsBelow'),
-              click: () => sendCommand('table-insert-rows-below'),
-            },
-            { label: tm('menuTableCells'), click: () => sendCommand('table-insert-cells') },
-          ],
-        },
-        {
-          label: tm('menuTableDelete'),
-          submenu: [
-            { label: tm('menuTableDeleteTable'), click: () => sendCommand('table-delete-table') },
-            {
-              label: tm('menuTableDeleteColumns'),
-              click: () => sendCommand('table-delete-columns'),
-            },
-            { label: tm('menuTableDeleteRows'), click: () => sendCommand('table-delete-rows') },
-            { label: tm('menuTableCells'), click: () => sendCommand('table-delete-cells') },
-          ],
-        },
-        {
-          label: tm('menuTableSelect'),
-          submenu: [
-            { label: tm('menuTableSelectTable'), click: () => sendCommand('table-select-table') },
-            { label: tm('menuTableSelectColumn'), click: () => sendCommand('table-select-column') },
-            { label: tm('menuTableSelectRow'), click: () => sendCommand('table-select-row') },
-            { label: tm('menuTableSelectCell'), click: () => sendCommand('table-select-cell') },
-          ],
-        },
-        { type: 'separator' },
-        { label: tm('menuTableMergeCells'), click: () => sendCommand('table-merge-cells') },
-        { label: tm('menuTableSplitCells'), click: () => sendCommand('table-split-cells') },
-        { label: tm('menuTableSplitTable'), click: () => sendCommand('table-split-table') },
-        { type: 'separator' },
-        {
-          label: tm('menuTableAutoFit'),
-          submenu: [
-            {
-              label: tm('menuTableAutoFitContents'),
-              click: () => sendCommand('table-autofit-contents'),
-            },
-            {
-              label: tm('menuTableAutoFitWindow'),
-              click: () => sendCommand('table-autofit-window'),
-            },
-            { label: tm('menuTableFixedWidth'), click: () => sendCommand('table-autofit-fixed') },
-            { type: 'separator' },
-            {
-              label: tm('menuTableDistributeRows'),
-              click: () => sendCommand('table-distribute-rows'),
-            },
-            {
-              label: tm('menuTableDistributeColumns'),
-              click: () => sendCommand('table-distribute-columns'),
-            },
-          ],
-        },
-        { label: tm('menuTableRepeatHeader'), click: () => sendCommand('table-repeat-header') },
-        { type: 'separator' },
-        { label: tm('menuTableGridlines'), click: () => sendCommand('table-gridlines') },
-        { label: tm('menuTableProperties'), click: () => sendCommand('table-properties') },
-      ],
-    },
-    {
-      // Word for Mac keeps Word Count in the Tools menu, not on the ribbon
-      label: tm('menuTools'),
-      submenu: [
-        { label: tm('menuWordCount'), click: () => sendCommand('word-count') },
-        { label: tm('menuAutoCorrect'), click: () => sendCommand('autocorrect-options') },
-        // Word for Mac keeps Settings in the application menu
-        ...(isMac ? [] : [settingsMenuItem(labels, () => sendCommand('preferences'))]),
-        { type: 'separator' },
-        // Runs the same AI proofread as Review > Editor (renderer shows the one-time ack)
-        { label: tm('menuAiProofread'), click: () => sendCommand('ai-proofread') },
-      ],
-    },
-    windowMenuTemplate(process.platform, appMenuLabels(getUiLang())),
+    ...layout.map((top): MenuItemConstructorOptions => ({
+      label: tm(top.label),
+      ...(top.role && isMac ? { role: top.role } : {}),
+      submenu: build(top.items),
+    })),
     {
       label: tm('menuHelp'),
       role: 'help',
       submenu: [
-        {
-          label: tm('menuShortcuts'),
-          accelerator: 'CmdOrCtrl+/',
-          click: () => sendCommand('shortcuts'),
-        },
+        cmd('shortcuts'),
         { type: 'separator' },
         checkUpdatesMenuItem(appMenuLabels(getUiLang())),
         aboutMenuItem(appMenuLabels(getUiLang())),
@@ -6957,7 +10801,7 @@ export function createDocsWindow(openPath?: string): BrowserWindow {
   if (openPath) pendingWindowOpens.set(webContentsId, openPath)
 
   win.webContents.setWindowOpenHandler(({ url }) => {
-    const target = safeExternalUrl(url)
+    const target = safeExternalUrl(url, { allowedProtocols: LINK_PROTOCOLS })
     if (target) void shell.openExternal(target)
     return { action: 'deny' }
   })
@@ -7005,23 +10849,87 @@ interface DocsCloseState {
 const closeCheckWaiters = new Map<number, (state: DocsCloseState) => void>()
 const closeSaveWaiters = new Map<number, (ok: boolean) => void>()
 
-ipcMain.on('docs:view-menu-state', (event, state: unknown) => {
-  const s = state as { aiSidebar?: unknown; darkCanvas?: unknown } | null
-  const next = { aiSidebar: s?.aiSidebar === true, darkCanvas: s?.darkCanvas === true }
-  if (!viewMenuStateByWebContents.has(event.sender.id)) {
+ipcMain.on('docs:command-state', (event, value: unknown) => {
+  const next = toCommandMenuState(value)
+  if (!commandStateByWebContents.has(event.sender.id)) {
     const id = event.sender.id
-    event.sender.once('destroyed', () => viewMenuStateByWebContents.delete(id))
+    event.sender.once('destroyed', () => commandStateByWebContents.delete(id))
   }
-  viewMenuStateByWebContents.set(event.sender.id, next)
+  const previous = commandStateByWebContents.get(event.sender.id)
+  commandStateByWebContents.set(event.sender.id, next)
   // patch the live menu only for the active tab; an inactive tab's state gets
   // picked up by the buildDocsMenu run its next focus triggers
   if (event.sender.id !== activeDocsWebContents()?.id) return
+  // a built item's label cannot change, so Repeat's wording takes a rebuild
+  if (previous?.repeat !== next.repeat) {
+    buildDocsMenu()
+    return
+  }
   const menu = Menu.getApplicationMenu()
-  const ai = menu?.getMenuItemById('docs-menu-ai-sidebar')
-  if (ai) ai.checked = next.aiSidebar
-  const dark = menu?.getMenuItemById('docs-menu-dark-mode')
-  if (dark) dark.checked = next.darkCanvas
+  if (!menu) return
+  for (const [id, items] of commandMenuItems(menu)) {
+    for (const item of items) {
+      if (item.type === 'checkbox') item.checked = next.checked.includes(id as CommandId)
+      item.enabled = !next.disabled.includes(id as CommandId)
+    }
+  }
 })
+
+ipcMain.handle('docs:key-catalog', () => keyCatalog())
+ipcMain.handle('docs:key-overrides', () => userKeyOverrides())
+ipcMain.handle('docs:set-key-overrides', (_event, value: unknown) => {
+  keyOverrides = sanitizeKeyOverrides(value, process.platform === 'darwin')
+  writeJsonAtomic(KEYBOARD_PATH(), keyOverrides)
+  buildDocsMenu()
+  for (const contents of webContents.getAllWebContents()) {
+    if (!contents.isDestroyed()) contents.send('docs:key-overrides-changed', keyOverrides)
+  }
+  return keyOverrides
+})
+
+ipcMain.on('docs:doc-key-overrides', (event, value: unknown) => {
+  const id = event.sender.id
+  if (value == null) {
+    if (!docKeyOverridesByWebContents.delete(id)) return
+  } else {
+    if (!docKeyOverridesByWebContents.has(id))
+      event.sender.once('destroyed', () => docKeyOverridesByWebContents.delete(id))
+    docKeyOverridesByWebContents.set(id, sanitizeKeyOverrides(value, process.platform === 'darwin'))
+  }
+  if (id === activeDocsWebContents()?.id) buildDocsMenu()
+})
+
+// ── paste and match style (genoffice#2856) ──────────────────────────────────────────
+// ⌥⇧⌘V / Ctrl+Shift+V must paste the clipboard's text literally, but the
+// editor's Markdown paste lane turns plain text that looks like Markdown into
+// headings and lists. So the menu item arms a one-shot plain-paste flag in the
+// renderer before running the native paste: the renderer acks over IPC and
+// only then does webContents.pasteAndMatchStyle() fire its paste event, which
+// carries the plain-text flavor only. A renderer that never acks (no editor
+// mounted yet) still pastes after a short wait — the flag expires on its own
+// and pastes into plain text fields ignore it.
+
+const PLAIN_PASTE_ACK_TIMEOUT_MS = 250
+let plainPasteAckTimer: ReturnType<typeof setTimeout> | null = null
+
+ipcMain.on('docs:paste-plain-armed', (event) => {
+  if (event.sender.id !== activeDocsWebContents()?.id) return
+  if (plainPasteAckTimer === null) return
+  clearTimeout(plainPasteAckTimer)
+  plainPasteAckTimer = null
+  event.sender.pasteAndMatchStyle()
+})
+
+function armAndPastePlain(): void {
+  const wc = activeDocsWebContents()
+  if (!wc || wc.isDestroyed()) return
+  if (plainPasteAckTimer !== null) clearTimeout(plainPasteAckTimer)
+  plainPasteAckTimer = setTimeout(() => {
+    plainPasteAckTimer = null
+    if (!wc.isDestroyed()) wc.pasteAndMatchStyle()
+  }, PLAIN_PASTE_ACK_TIMEOUT_MS)
+  wc.send('docs:paste-plain')
+}
 
 ipcMain.on('docs:close-check-result', (event, state: unknown) => {
   const waiter = closeCheckWaiters.get(event.sender.id)
@@ -7174,7 +11082,7 @@ export function createDocsView(openPath?: string): WebContentsView {
   if (openPath) pendingWindowOpens.set(view.webContents.id, openPath)
 
   view.webContents.setWindowOpenHandler(({ url }) => {
-    const target = safeExternalUrl(url)
+    const target = safeExternalUrl(url, { allowedProtocols: LINK_PROTOCOLS })
     if (target) void shell.openExternal(target)
     return { action: 'deny' }
   })

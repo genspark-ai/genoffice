@@ -7,12 +7,16 @@
  */
 import {
   appRootEl,
+  firstPaperOnScreen,
   previewIsOpen,
   previewPageEls,
   sectionContentWidthPx,
 } from './preview-canvas-snapshot'
 import type { Editor } from '@tiptap/core'
+import { GapCursor } from '@tiptap/pm/gapcursor'
 import { history } from '@tiptap/pm/history'
+import type { ResolvedPos } from '@tiptap/pm/model'
+import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state'
 import { suggestFileName } from '@genoffice/ui'
 import { modelTextOf, type RedactableNode } from './ai/redact-view'
 import {
@@ -23,6 +27,7 @@ import {
   BLANK_BULLET_NUM_ID,
   BLANK_ORDERED_NUM_ID,
   buildBlankDocx,
+  docxAsTemplate,
   paperSizeForLocale,
   findChartWorkbookPath,
   parseChartPartXml,
@@ -33,26 +38,42 @@ import {
   readPageColor,
   readSections,
   readSectionSettings,
+  writeFontConversions,
   saveDocx,
+  templateAsDocx,
   type Block,
   type CommentInfo,
   type DocProtection,
   type DefaultFonts,
   type HeaderFooter,
   type NoteInfo,
+  type NoteProps,
+  type MailMergeMainType,
+  type MathPr,
   type ParsedDocFull,
+  type PropertyChanges,
+  type PageNumberChapter,
   type SectionInfo,
   type SectionSettings,
+  type CitationStyleId,
   type SourceInfo,
   type StyleUpsert,
   type ThemeColors,
   type ThemeFonts,
+  type ThemeFormat,
+  customStyleSetUpserts,
+  readDocxStylesXml,
   type WriteProtection,
   type PictureWatermarkSpec,
   type WatermarkSpec,
+  type WrittenFontConversion,
+  type KinsokuCustom,
+  type DrawingGrid,
 } from '@genoffice/docx-engine'
 import type { Dispatch, SetStateAction } from 'react'
+import { labelTableIndex } from './mail-merge/label-sheet'
 import type { AiDocContent, OpenDocxResult } from '../shared/ipc'
+import { twipsToPx } from './units'
 import {
   hfVariantsFromParsed,
   openedFileStartsDirty,
@@ -61,22 +82,47 @@ import {
   type HfVariantsState,
   type PendingNumbering,
 } from './doc-state'
-import { hfSaveOptions } from './hf-sections'
+import { hfSaveOptions, withHfFieldResults } from './hf-sections'
+import { grammarHidden } from './grammar-pref'
 import { fetchDocBytes } from './doc-bytes'
 import { parseDocxOffThread } from './parse-off-thread'
 import { PHASED_APPEND } from './editor/streaming-tail-guard'
+import { setSpacingControl, spacingControlOf, type SpacingControl } from './editor/cjk-punct-shrink'
+import { PERM_REGIONS_LOAD } from './editor/perm-regions'
+import { SECTION_GUARD_PASS } from './editor/section-edit-guard'
 import { docTextLength, docWeight, openTierFor } from './large-document'
 import { documentToMarkdown } from './export-markdown'
 import { docStyleCss } from './doc-style-css'
+import { setMathLimits } from './editor/math-defaults'
+import {
+  hyphenationConfigOf,
+  hyphenationDictFor,
+  hyphenationLangOf,
+  hyphenationStyleDicts,
+  loadHyphenation,
+  setHyphenation,
+  type HyphenationSettings,
+} from './editor/hyphenation'
+import { setMathWrapRules } from './editor/math-wrap'
 import { documentTextContext } from './text-layout/document-context'
 import { setOpenDocumentText } from './text-layout/open-document'
-import { setNoteNumFmts } from './note-format'
-import type { CompareEntry } from './editor/compare'
-import { blocksToPmDoc, pmDocOptions, pmDocToSavePlan, type PmNode } from './editor/convert'
+import { sectionNotePropsOf, setNoteProps } from './note-format'
+import { refreshGroupBoxes } from './editor/object-group'
+import { hasWaitingPageField, settleFieldResults, type PageSource } from './editor/field-results'
+import { forgetEditPlaces } from './editor/word-keys'
+import {
+  blocksToPmDoc,
+  keepGroupMembersApart,
+  pmDocOptions,
+  pmDocToSavePlan,
+  type PmNode,
+} from './editor/convert'
 import { TABLE_TRAILING_SKIP, setLazyMediaHashes } from './editor/extensions'
 import { setStaticAsciiResolver } from './editor/protected-render'
 import { FORMAT_MARKS, serializeMarks } from './editor/caret-marks'
 import { TRACK_IGNORE } from './editor/revisions'
+import { HEADING_COLLAPSE_KEEP } from './editor/heading-collapse'
+import type { FontConversions } from './editor/font-conversion-history'
 import {
   cancelPhasedContent,
   isPhasedContentPending,
@@ -93,24 +139,29 @@ import {
 import { t, getLang } from './i18n/locale'
 import { isBlankDocument, parseHtmlFragment, replaceBlockRange } from './ai/protocol'
 import { carryDocSeen } from './ai/tools'
+import { loadDesignDefault, type DesignDefault } from './design-default'
+import { marginsFitPage } from './components/MarginDialog'
 import { isDocDirty, resetCrossDocEditState } from './doc-dirty'
+import { defaultParagraphStyleId } from './style-gallery'
 import { pruneUnreferencedNumbering } from './numbering-actions'
 import { applySectPrRewrites, type SectPrRewrite } from './sectpr-rewrite'
 import { createSaveSerializer } from './save-until-persisted'
 import { checkMissingFonts, collectDocFonts } from './font-check'
 import { loadBundledStandIns } from './line-metrics'
 import { isBundledFont, isFontAvailable, setDocFontTable } from './text-layout/font-rules'
+import { fontSubstituteOf } from './font-substitutes'
 import { loadSystemFontFamilies, resolveFontAliases } from './system-fonts'
 import { adoptEmbeddedFonts } from './embedded-fonts'
 import { prefetchFaces } from './font-resolve'
 import { defaultEastAsiaFontFor } from './font-list'
 import { clearPrintZoom, setPrintZoom } from './print-zoom'
+import { documentKeysXml, loadDocumentKeys } from './key-layer'
 import { collectPdfInternalLinks } from './pdf-internal-links'
 import type { PdfInternalLink } from '../shared/ipc'
 import type { SaveAsExportFormat } from '../shared/save-as-format'
 import { showToast } from './components/toast-bus'
 import { buildStandaloneHtml } from './html-export'
-import { aiPanelInitiallyOpen } from '@genoffice/ui'
+import { aiPanelInitiallyOpen, shortFileError } from '@genoffice/ui'
 
 /** An export waiting for the pagination preview to mount; resolve settles the caller's exportPdf promise. */
 export type PendingPdfExport = {
@@ -124,6 +175,9 @@ export type PendingPdfExport = {
 export interface FileActionContext {
   editor: Editor | null
   doc: DocState | null
+  /** clears the comment-undo graveyard on a document swap (optional: tests
+   *  build partial contexts) */
+  resetCommentUndoStore?: () => void
   dirtyRef: { current: boolean }
   saveInFlightRef: { current: boolean }
   saveIncompleteRef: { current: boolean }
@@ -160,6 +214,9 @@ export interface FileActionContext {
   pageColorDirty: boolean
   setPageColor: (value: string | null) => void
   setPageColorDirty: (dirty: boolean) => void
+  /** File > Properties edits waiting for the next save; null when there are none */
+  propertyChanges: PropertyChanges | null
+  setPropertyChanges: (value: PropertyChanges | null) => void
   header: HeaderFooter | null
   headerDirty: boolean
   footer: HeaderFooter | null
@@ -176,6 +233,11 @@ export interface FileActionContext {
   setSectionHfEdits: (value: Record<string, HeaderFooter>) => void
   /** laid-out page total, written as the cached NUMPAGES result */
   pageCount?: number
+  /**
+   * the page layout while it stands for the document as it is; null otherwise (a pass is due,
+   * not the page view). `settle` runs a pass that is due first.
+   */
+  pageSource?: (settle?: boolean) => PageSource | null
   /** Link to Previous switched on per `${sectionIdx}:${kind}` */
   hfLinks: Record<string, true>
   setHfLinks: (value: Record<string, true>) => void
@@ -185,13 +247,55 @@ export interface FileActionContext {
   evenOddHfDirty: boolean
   mirrorMargins: boolean
   mirrorMarginsDirty: boolean
+  /** Hide Grammar Errors, a setting of the document as in Word */
+  hideGrammar: boolean
+  hideGrammarDirty: boolean
+  /** settings.xml w:autoHyphenation as the user left it */
+  autoHyphenation: boolean
+  autoHyphenationDirty: boolean
   setTitlePg: (value: boolean) => void
   setTitlePgDirty: (dirty: boolean) => void
   setEvenOddHf: (value: boolean) => void
   setEvenOddHfDirty: (dirty: boolean) => void
   setMirrorMargins: (on: boolean) => void
   setMirrorMarginsDirty: (dirty: boolean) => void
-  pgNumEdit: { fmt?: string; start?: number } | null
+  setHideGrammar: (hidden: boolean) => void
+  setHideGrammarDirty: (dirty: boolean) => void
+  setAutoHyphenation: (on: boolean) => void
+  setAutoHyphenationDirty: (dirty: boolean) => void
+  /** the finer hyphenation rules set in this session (only the fields changed); null when untouched */
+  hyphenationEdit: Partial<HyphenationSettings> | null
+  setHyphenationEdit: (edit: Partial<HyphenationSettings> | null) => void
+  /** a Manual… run belongs to the document it started on */
+  endManualHyphenation: () => void
+  /** settings.xml w:defaultTabStop as set in this session; null when untouched */
+  defaultTabStopEdit: number | null
+  setDefaultTabStopEdit: (twips: number | null) => void
+  /** settings.xml m:mathPr as set in this session; null when untouched */
+  mathPrEdit: MathPr | null
+  /** footnote / endnote properties set in this session; null when untouched */
+  notePropsEdit: { footnote: NoteProps; endnote: NoteProps } | null
+  setNotePropsEdit: (edit: null) => void
+  setMathPrEdit: (mathPr: MathPr | null) => void
+  /** settings.xml w:gutterAtTop as set in this session; null when untouched */
+  gutterAtTopEdit: boolean | null
+  setGutterAtTopEdit: (atTop: boolean | null) => void
+  fontConversions: FontConversions | null
+  setFontConversions: (fonts: FontConversions | null) => void
+  /** settings.xml w:characterSpacingControl as set in this session; null when untouched */
+  spacingControlEdit: SpacingControl | null
+  /** settings.xml w:strictFirstAndLastChars as set in this session; null when untouched */
+  strictKinsokuEdit: boolean | null
+  setStrictKinsokuEdit: (strict: boolean | null) => void
+  /** the custom kinsoku lists as set in this session: false = taken away, null = untouched */
+  kinsokuCustomEdit: KinsokuCustom | false | null
+  setKinsokuCustomEdit: (custom: KinsokuCustom | false | null) => void
+  drawingGridEdit: DrawingGrid | null
+  setDrawingGridEdit: (grid: DrawingGrid | null) => void
+  setSpacingControlEdit: (control: SpacingControl | null) => void
+  trackMovesEdit: boolean | null
+  setTrackMovesEdit: (on: boolean | null) => void
+  pgNumEdit: { fmt?: string; start?: number; chapter?: PageNumberChapter | null } | null
   pgNumDirtySections: number[]
   setPgNumEdit: (value: { fmt?: string; start?: number } | null) => void
   setPgNumDirtySections: (value: number[]) => void
@@ -237,7 +341,13 @@ export interface FileActionContext {
   sources: SourceInfo[]
   sourcesDirty: boolean
   setSources: (value: SourceInfo[]) => void
+  /** the citation style picked or read for the document; null when its sources name none we know */
+  citationStyle: CitationStyleId | null
+  setCitationStyle: (value: CitationStyleId | null) => void
   setSourcesDirty: (dirty: boolean) => void
+  /** the document's own keyboard assignments were changed (Customize Keyboard) */
+  docKeysDirty: boolean
+  setDocKeysDirty: (dirty: boolean) => void
   zoteroDocumentData: string
   zoteroDocumentDataDirty: boolean
   setZoteroDocumentData: (value: string) => void
@@ -246,6 +356,11 @@ export interface FileActionContext {
   themeFontsDirty: boolean
   themeColors: ThemeColors | null
   themeColorsDirty: boolean
+  /** the theme name and format scheme of a whole-theme pick the save has not written yet */
+  themeFormat?: ThemeFormat | null
+  setThemeFormat?: (value: ThemeFormat | null) => void
+  /** the file's blocks as the page shows them: read under a picked theme once the page was repainted for it */
+  shownBlocks?: () => Block[] | null
   setThemeFonts: (value: ThemeFonts | null) => void
   setThemeFontsDirty: (dirty: boolean) => void
   setThemeColors: (value: ThemeColors | null) => void
@@ -268,9 +383,8 @@ export interface FileActionContext {
   setRemovePersonalInfoDirty: (dirty: boolean) => void
   /** document (re)loaded: App resets the modify-password session state and prompts when one is set */
   onWriteProtectionLoaded: (wp: WriteProtection | null) => void
-  setCompareResult: (value: { otherName: string; entries: CompareEntry[] } | null) => void
   /** password-protected docx: open the password prompt (decrypt-retry loop lives in App) */
-  promptDocxPassword: (info: { path: string; name: string }) => void
+  promptDocxPassword: (info: { path: string; name: string; template?: boolean }) => void
 }
 
 /** Drop the undo stack: undo across an open/reparse boundary resurrects stale
@@ -304,7 +418,20 @@ export function hasUnanchoredComments(comments: CommentInfo[], blocks: Block[]):
   )
 }
 
+/** The document as the saved file reads, in place of the one it was saved from: not a user edit. */
+export function showSavedDocument(editor: Editor, saved: PmNode): void {
+  editor
+    .chain()
+    .setMeta(TRACK_IGNORE, true)
+    .setMeta(HEADING_COLLAPSE_KEEP, true)
+    .setMeta(PERM_REGIONS_LOAD, true)
+    .setMeta(SECTION_GUARD_PASS, true)
+    .setContent(saved as never)
+    .run()
+}
+
 function resetEditorHistory(editor: Editor): void {
+  forgetEditPlaces(editor)
   const plugin = editor.state.plugins.find((p) =>
     String((p as unknown as { key: string }).key).startsWith('history$'),
   )
@@ -361,10 +488,29 @@ export function restoreMarksAfterDocRewrite(editor: Editor, snapshot: string | n
   return true
 }
 
+/** the document's break points are in place before its first layout */
+async function loadDocHyphenation(parsed: ParsedDocFull): Promise<void> {
+  if (!parsed.autoHyphenation) return
+  const dicts = new Set([
+    hyphenationDictFor(hyphenationLangOf(parsed)),
+    ...hyphenationStyleDicts(parsed).values(),
+  ])
+  await Promise.all([...dicts].map((dict) => (dict ? loadHyphenation(dict) : null)))
+}
+
 /** doc-level layout inputs living outside CSS: default tab grid + hyphenation lang */
 function applyDocLayoutSettings(editor: Editor, parsed: ParsedDocFull): void {
-  setNoteNumFmts({ footnote: parsed.footnoteProps, endnote: parsed.endnoteProps })
+  const sections = readSections(parsed)
+  setNoteProps(
+    sectionNotePropsOf(
+      parsed.settingsNoteProps,
+      sections.map((s) => s.settings),
+    ),
+    sections,
+  )
   editor.storage.tabStops.defaultTabStopTwips = parsed.defaultTabStopTwips ?? null
+  setMathLimits(parsed.mathPr)
+  setMathWrapRules(parsed.mathPr)
   editor.storage.listNumbering.defaultTabTwips = parsed.defaultTabStopTwips ?? 720
   editor.storage.listNumbering.indentNotTabStop = parsed.indentNotNumberingTabStop === true
   // Word 2013+ justified lines pull words up by shrinking spaces; legacy
@@ -373,17 +519,19 @@ function applyDocLayoutSettings(editor: Editor, parsed: ParsedDocFull): void {
   // Word stretches a justified line that ends in a line break (w:br / w:cr)
   // unless the document opts out with doNotExpandShiftReturn
   editor.storage.justifyShrink.expandBreakLines = parsed.doNotExpandShiftReturn !== true
-  editor.storage.cjkPunctShrink.enabled = parsed.compressPunctuation === true
-  editor.storage.cjkPunctShrink.hangPunct = parsed.compressPunctuation !== true
+  setSpacingControl(editor.storage.cjkPunctShrink, spacingControlOf(parsed))
+  editor.storage.cjkPunctShrink.strictKinsoku = parsed.strictFirstAndLastChars === true
+  editor.storage.cjkPunctShrink.kinsokuCustom = parsed.kinsokuCustom ?? null
   editor.storage.cjkPunctShrink.legacyLayout = (parsed.compatibilityMode ?? 0) < 15
   editor.storage.cjkPunctShrink.docEastAsiaLang = parsed.docDefaults?.eastAsiaLang ?? null
   setOpenDocumentText(documentTextContext(parsed))
   setStaticAsciiResolver(() => editor.storage.listNumbering)
   // Chromium only hyphenates under an explicit lang (the app shell is zh-CN);
   // scoped to autoHyphenation docs so CJK font fallback is untouched elsewhere
-  const lang = parsed.autoHyphenation ? parsed.docDefaults?.lang : undefined
+  const lang = parsed.autoHyphenation ? hyphenationLangOf(parsed) : undefined
   if (lang) editor.view.dom.setAttribute('lang', lang)
   else editor.view.dom.removeAttribute('lang')
+  setHyphenation(editor, hyphenationConfigOf(parsed, parsed.autoHyphenation === true))
 }
 
 /**
@@ -423,6 +571,7 @@ function phasedHostFor(ctx: FileActionContext): PhasedContentHost {
         .setMeta(TRACK_IGNORE, true)
         .setMeta(TABLE_TRAILING_SKIP, true)
         .setMeta(PHASED_APPEND, true)
+        .setMeta(PERM_REGIONS_LOAD, true)
         .setContent(doc as never)
         .run(),
     appendNodes: (nodes) => {
@@ -440,6 +589,22 @@ function phasedHostFor(ctx: FileActionContext): PhasedContentHost {
   }
 }
 
+/** The first position is a picture or another whole-block object when the
+ *  document starts with one: a caret goes before it, as in Word, so that the
+ *  first key typed does not replace or delete the object. */
+function placeCaretAtStart(editor: Editor): void {
+  const { doc, tr } = editor.state
+  const start = Selection.atStart(doc)
+  let caret: Selection | null = start
+  if (start instanceof NodeSelection) {
+    const $pos = doc.resolve(start.from)
+    // `valid` is on the class but left out of its published types
+    const { valid } = GapCursor as unknown as { valid($pos: ResolvedPos): boolean }
+    caret = valid($pos) ? new GapCursor($pos) : Selection.findFrom($pos, 1, true)
+  }
+  if (caret) editor.view.dispatch(tr.setSelection(caret).setMeta('addToHistory', false))
+}
+
 /** Word parity: a freshly opened or created document starts with the caret at
  *  its beginning — typing must work without a click into the page.
  *  Skipped when something else in this webContents already holds keyboard
@@ -454,7 +619,8 @@ function focusDocumentStart(editor: Editor): void {
     // behind the opening screen the editor is display:none and DOM focus
     // silently drops — wait for it to be laid out, then focus once
     if (dom.isConnected && dom.offsetParent !== null) {
-      editor.commands.focus('start', { scrollIntoView: false })
+      placeCaretAtStart(editor)
+      editor.commands.focus(null, { scrollIntoView: false })
       if (document.activeElement !== document.body) return
     }
     if (performance.now() - startedAt < 10_000) requestAnimationFrame(attempt)
@@ -482,12 +648,15 @@ export async function loadFile(
 ): Promise<LoadFileOutcome> {
   if (!result || !ctx.editor) return 'canceled'
   if ('needsPassword' in result) {
-    ctx.promptDocxPassword({ path: result.path, name: result.name })
+    ctx.promptDocxPassword({ path: result.path, name: result.name, template: result.template })
     return 'password'
   }
   const generation = ++openGeneration
   try {
-    const bytes = await fetchDocBytes(result.dataUrl)
+    const fetched = await fetchDocBytes(result.dataUrl)
+    // what is made from a template is a document: it saves as a .docx, declared as one
+    const bytes = result.template ? await templateAsDocx(fetched) : fetched
+    const macrosLeft = result.template === true && /\.dotm$/i.test(result.name)
     // a 0-byte .docx (touch, failed download) is not a corrupt archive but an
     // empty document: open the blank template under the file's own path
     const parsed = await parseDocxOffThread(
@@ -524,6 +693,7 @@ export async function loadFile(
     requestFontAliases(declaredFonts)
     await prefetchFaces(declaredFonts)
     await loadBundledStandIns(declaredFonts)
+    await loadDocHyphenation(parsed)
     if (generation !== openGeneration) return 'superseded'
     ctx.editor.storage.listNumbering.styles = parsed.styles
     ctx.editor.storage.listNumbering.docDefaults = parsed.docDefaults
@@ -538,8 +708,8 @@ export async function loadFile(
     noteDocumentSwapped()
     ctx.setDoc({
       parsed,
-      filePath: result.path,
-      fileName: result.name,
+      filePath: result.template ? null : result.path,
+      fileName: result.template ? t('appUntitledDocx') : result.name,
       hash: result.hash,
       encrypted: result.encrypted,
     })
@@ -555,6 +725,7 @@ export async function loadFile(
     ctx.setSectionDirty(false)
     ctx.setPageColor(readPageColor(parsed))
     ctx.setPageColorDirty(false)
+    ctx.setPropertyChanges(null)
     ctx.setHeader(
       parsed.headerText || parsed.headerHasPageNumber || parsed.headerParas?.length
         ? {
@@ -584,6 +755,23 @@ export async function loadFile(
     ctx.setEvenOddHfDirty(false)
     ctx.setMirrorMargins(parsed.mirrorMargins ?? false)
     ctx.setMirrorMarginsDirty(false)
+    // a document that does not say keeps what this machine was last left at
+    ctx.setHideGrammar(parsed.hideGrammaticalErrors || grammarHidden())
+    ctx.setHideGrammarDirty(false)
+    ctx.setAutoHyphenation(parsed.autoHyphenation ?? false)
+    ctx.setAutoHyphenationDirty(false)
+    ctx.setHyphenationEdit(null)
+    ctx.endManualHyphenation()
+    ctx.setDefaultTabStopEdit(null)
+    ctx.setMathPrEdit(null)
+    ctx.setNotePropsEdit(null)
+    ctx.setGutterAtTopEdit(null)
+    ctx.setFontConversions(null)
+    ctx.setSpacingControlEdit(null)
+    ctx.setTrackMovesEdit(null)
+    ctx.setStrictKinsokuEdit(null)
+    ctx.setKinsokuCustomEdit(null)
+    ctx.setDrawingGridEdit(null)
     ctx.setShowComments(true)
     ctx.setCommentPanelOpen(hasUnanchoredComments(parsed.comments, parsed.blocks))
     ctx.setCommentPopup(null)
@@ -602,13 +790,17 @@ export async function loadFile(
     ctx.setEndnotes(parsed.endnotes)
     ctx.setNotesDirty(false)
     ctx.setSources(parsed.sources)
+    ctx.setCitationStyle(parsed.citationStyle ?? null)
     ctx.setSourcesDirty(false)
+    loadDocumentKeys(parsed.keyCustomizations)
+    ctx.setDocKeysDirty(false)
     ctx.setZoteroDocumentData(parsed.zoteroDocumentData)
     ctx.setZoteroDocumentDataDirty(false)
     ctx.setThemeFonts(parsed.themeFonts ?? null)
     ctx.setThemeFontsDirty(false)
     ctx.setThemeColors(parsed.themeColors ?? null)
     ctx.setThemeColorsDirty(false)
+    ctx.setThemeFormat?.(null)
     ctx.setCommentComposing(false)
     ctx.setTrackChanges(parsed.trackRevisions ?? false)
     ctx.setTrackRevisionsDirty(false)
@@ -619,16 +811,17 @@ export async function loadFile(
     ctx.setRemovePersonalInfo(parsed.removePersonalInfo)
     ctx.setRemovePersonalInfoDirty(false)
     ctx.onWriteProtectionLoaded(parsed.writeProtection)
-    ctx.setCompareResult(null)
     // Recovery content still only exists in the autosave copy. Keep it dirty
     // until an explicit/automatic save lands it on the original path.
     ctx.dirtyRef.current = openedFileStartsDirty(result)
-    const missing = checkMissingFonts(collectDocFonts(parsed))
+    const missing = checkMissingFonts(collectDocFonts(parsed), fontSubstituteOf)
     // one status line per open: the Read Mode explanation outranks the rest
     if (tier === 'readOnly') {
       ctx.setStatus(t('appDocLargeReadOnly', { blocks: parsed.blocks.length }))
     } else if (tier === 'lite') {
       ctx.setStatus(t('appDocLargeSpellOff', { blocks: parsed.blocks.length }))
+    } else if (macrosLeft) {
+      ctx.setStatus(t('appTemplateMacrosDropped'))
     } else if (missing.length > 0) {
       const names = missing
         .slice(0, 3)
@@ -643,8 +836,10 @@ export async function loadFile(
   } catch (err) {
     if (generation !== openGeneration) return 'superseded'
     // visible failure: the status-bar line alone is easy to miss under the start screen
-    ctx.setStatus(t('appOpenFailed', { error: String(err) }))
-    showToast(t('appOpenFailed', { error: String(err) }), 'error')
+    console.error('[docs] open failed', err)
+    const detail = shortFileError(err)
+    ctx.setStatus(t('appOpenFailed', { error: detail }))
+    showToast(t('appOpenFailed', { error: detail }), 'error')
     return 'failed'
   }
 }
@@ -658,9 +853,109 @@ async function systemLocale(): Promise<string> {
 }
 
 async function blankDocxBytes(): Promise<Uint8Array> {
-  return buildBlankDocx({
+  const blank = await buildBlankDocx({
     eastAsiaFont: defaultEastAsiaFontFor(getLang()),
+    // as a blank Word document: without a language Word hyphenates none of the text
+    lang: 'en-US',
     paperSize: paperSizeForLocale(await systemLocale()),
+    wordDefaults: true,
+  })
+  return withDesignDefault(blank, loadDesignDefault())
+}
+
+/**
+ * Design > Set as Default: the blank document with the kept look written into
+ * it, so a new document starts with that look and with nothing to save.
+ */
+export async function withDesignDefault(
+  blank: Uint8Array,
+  look: DesignDefault | null,
+): Promise<Uint8Array> {
+  if (
+    !look?.fonts &&
+    !look?.colors &&
+    !look?.spacing &&
+    !look?.page &&
+    !look?.font &&
+    !look?.styles
+  )
+    return blank
+  const parsed = await parseDocx(blank)
+  const { page } = look
+  // margins kept on another paper size may not leave room for text on this one
+  const section = page && { ...readSectionSettings(parsed), ...page.section }
+  const fits =
+    !!section &&
+    marginsFitPage(
+      {
+        top: section.marginTop,
+        right: section.marginRight,
+        bottom: section.marginBottom,
+        left: section.marginLeft,
+      },
+      section.pageWidth,
+      section.pageHeight,
+    )
+  const styleId = defaultParagraphStyleId(parsed.styles) ?? 'Normal'
+  const untouched = parsed.blocks.flatMap((block) =>
+    block.hidden || block.docxIndex === null
+      ? []
+      : [{ kind: 'original' as const, docxIndex: block.docxIndex }],
+  )
+  // the kept style set goes in first: the kept spacing and font are said on top of it
+  const setUpserts = look.styles
+    ? customStyleSetUpserts(look.styles, await readDocxStylesXml(blank))
+    : []
+  return saveDocx(parsed, untouched, {
+    themeFonts: look.fonts,
+    themeColors: look.colors,
+    themeFormat: look.format,
+    ...(page && section && fits
+      ? {
+          section,
+          mirrorMargins: page.mirror || undefined,
+          titlePg: page.titlePg || undefined,
+          evenAndOddHeaders: page.evenOdd || undefined,
+          gutterAtTop: page.section.gutterAtTop || undefined,
+        }
+      : {}),
+    styleUpserts:
+      look.spacing || look.font || setUpserts.length > 0
+        ? [
+            ...setUpserts,
+            ...(look.spacing || look.font
+              ? [
+                  {
+                    styleId,
+                    ...(parsed.styles.has(styleId) ? {} : { builtIn: true }),
+                    ...(look.spacing
+                      ? {
+                          pPr: {
+                            spaceBeforeTwips: look.spacing.beforeTwips ?? 0,
+                            spaceAfterTwips: look.spacing.afterTwips,
+                            lineSpacing: look.spacing.line,
+                          },
+                        }
+                      : {}),
+                    ...(look.font
+                      ? {
+                          rPr: {
+                            ...(look.font.latin ? { font: look.font.latin } : {}),
+                            ...(look.font.eastAsia ? { eastAsiaFont: look.font.eastAsia } : {}),
+                            ...(look.font.sizeHalfPoints
+                              ? { sizeHalfPoints: look.font.sizeHalfPoints }
+                              : {}),
+                            ...(look.font.bold ? { bold: true } : {}),
+                            ...(look.font.italic ? { italic: true } : {}),
+                            ...(look.font.color ? { color: look.font.color } : {}),
+                          },
+                        }
+                      : {}),
+                  },
+                ]
+              : []),
+          ]
+        : undefined,
   })
 }
 
@@ -688,6 +983,7 @@ export async function newFile(ctx: FileActionContext): Promise<boolean | undefin
     requestFontAliases(declaredFonts)
     await prefetchFaces(declaredFonts)
     await loadBundledStandIns(declaredFonts)
+    await loadDocHyphenation(parsed)
     if (generation !== openGeneration) return
     ctx.editor.storage.listNumbering.styles = parsed.styles
     ctx.editor.storage.listNumbering.docDefaults = parsed.docDefaults
@@ -695,9 +991,12 @@ export async function newFile(ctx: FileActionContext): Promise<boolean | undefin
     applyDocLayoutSettings(ctx.editor, parsed)
     // a tail still streaming for the previous document must never land in this one
     cancelPhasedContent()
-    ctx.editor.commands.setContent(
-      blocksToPmDoc(parsed.blocks, readSections(parsed), pmDocOptions(parsed)) as never,
-    )
+    ctx.editor
+      .chain()
+      .setMeta(PERM_REGIONS_LOAD, true)
+      .setMeta(SECTION_GUARD_PASS, true)
+      .setContent(blocksToPmDoc(parsed.blocks, readSections(parsed), pmDocOptions(parsed)) as never)
+      .run()
     resetEditorHistory(ctx.editor)
     focusDocumentStart(ctx.editor)
     noteDocumentSwapped()
@@ -715,6 +1014,7 @@ export async function newFile(ctx: FileActionContext): Promise<boolean | undefin
     ctx.setSectionDirty(false)
     ctx.setPageColor(readPageColor(parsed))
     ctx.setPageColorDirty(false)
+    ctx.setPropertyChanges(null)
     ctx.setHeader(null)
     ctx.setHeaderDirty(false)
     ctx.setFooter(null)
@@ -737,16 +1037,36 @@ export async function newFile(ctx: FileActionContext): Promise<boolean | undefin
     ctx.setEndnotes(parsed.endnotes)
     ctx.setNotesDirty(false)
     ctx.setSources([])
+    ctx.setCitationStyle(null)
     ctx.setSourcesDirty(false)
+    loadDocumentKeys(parsed.keyCustomizations)
+    ctx.setDocKeysDirty(false)
     ctx.setZoteroDocumentData(parsed.zoteroDocumentData)
     ctx.setZoteroDocumentDataDirty(false)
     ctx.setThemeFonts(parsed.themeFonts ?? null)
     ctx.setThemeFontsDirty(false)
     ctx.setThemeColors(parsed.themeColors ?? null)
     ctx.setThemeColorsDirty(false)
+    ctx.setThemeFormat?.(null)
     ctx.setCommentComposing(false)
     ctx.setTrackChanges(false)
     ctx.setTrackRevisionsDirty(false)
+    ctx.setHideGrammar(parsed.hideGrammaticalErrors || grammarHidden())
+    ctx.setHideGrammarDirty(false)
+    ctx.setAutoHyphenation(parsed.autoHyphenation ?? false)
+    ctx.setAutoHyphenationDirty(false)
+    ctx.setHyphenationEdit(null)
+    ctx.endManualHyphenation()
+    ctx.setDefaultTabStopEdit(null)
+    ctx.setMathPrEdit(null)
+    ctx.setNotePropsEdit(null)
+    ctx.setGutterAtTopEdit(null)
+    ctx.setFontConversions(null)
+    ctx.setSpacingControlEdit(null)
+    ctx.setTrackMovesEdit(null)
+    ctx.setStrictKinsokuEdit(null)
+    ctx.setKinsokuCustomEdit(null)
+    ctx.setDrawingGridEdit(null)
     ctx.setProtection(null)
     ctx.setProtectionDirty(false)
     ctx.setWriteProtection(null)
@@ -754,7 +1074,6 @@ export async function newFile(ctx: FileActionContext): Promise<boolean | undefin
     ctx.setRemovePersonalInfo(false)
     ctx.setRemovePersonalInfoDirty(false)
     ctx.onWriteProtectionLoaded(null)
-    ctx.setCompareResult(null)
     ctx.dirtyRef.current = false
     // same rule as the first render, so the "open in new documents" setting holds for Cmd+N too
     ctx.setShowAi(aiPanelInitiallyOpen('aidocs.showAi'))
@@ -762,7 +1081,8 @@ export async function newFile(ctx: FileActionContext): Promise<boolean | undefin
     return true
   } catch (err) {
     if (generation !== openGeneration) return
-    ctx.setStatus(t('appNewFailed', { error: String(err) }))
+    console.error('[docs] create failed', err)
+    ctx.setStatus(t('appNewFailed', { error: shortFileError(err) }))
     return false
   }
 }
@@ -856,19 +1176,47 @@ export async function suggestedSaveAsName(ctx: FileActionContext): Promise<strin
  * `pmOverride` serializes a document of the caller's making instead of the
  * live one: the mail merge writes the template with one record's values in it,
  * and the rest of the save (the sections, the headers, the pictures) is the
- * save the document would get anyway.
+ * save the document would get anyway. It is made from the live document handed
+ * to it here, after the wait for a reload: one made from a snapshot the caller
+ * took earlier could carry anchors into a document a save has since replaced.
+ * `sectionOverride` is the paper that
+ * document prints on (a label sheet, an envelope); it is an argument and not
+ * a field of `ctx` because settling the font settings swaps `ctx` for the
+ * live one.
  */
 export async function buildDocBytes(
   ctx: FileActionContext,
-  pmOverride?: PmNode,
+  pmOverride?: (live: PmNode) => PmNode,
+  sectionOverride?: SectionSettings,
 ): Promise<Uint8Array | null> {
-  const generation = docGeneration
-  if (ctx.settleFontSettings) ctx = await ctx.settleFontSettings()
-  if (docGeneration !== generation) return null
+  return (await buildDoc(ctx, pmOverride, sectionOverride))?.bytes ?? null
+}
+
+/** the document's bytes, and the font conversions the file holds once these bytes are written */
+async function buildDoc(
+  ctx: FileActionContext,
+  pmOverride?: (live: PmNode) => PmNode,
+  sectionOverride?: SectionSettings,
+): Promise<{ bytes: Uint8Array; fontsWritten: WrittenFontConversion[] } | null> {
+  const current = await contextAfterReload(ctx)
+  if (!current) return null
+  ctx = current
   const { doc, editor } = ctx
   if (!doc || !editor) return null
-  const pmJson = pmOverride ?? (editor.getJSON() as PmNode)
-  const plan = pmDocToSavePlan(pmJson, doc.parsed.blocks)
+  // the layout as it stands, read before anything is written: a save runs a pass only
+  // where a field waits for its page, so that field is not left for Word to update
+  const pages = pmOverride
+    ? null
+    : (ctx.pageSource?.(hasWaitingPageField(editor.state.doc)) ?? null)
+  // a group saves its members where they show now
+  if (!pmOverride) {
+    refreshGroupBoxes(editor)
+    // the fields this editor computes are saved with their result, not left for Word to update
+    settleFieldResults(editor, doc.parsed.blocks, pages)
+  }
+  const live = editor.getJSON() as PmNode
+  const pmJson = pmOverride ? pmOverride(live) : live
+  const plan = pmDocToSavePlan(pmJson, ctx.shownBlocks?.() ?? doc.parsed.blocks)
   // chart data edits patch the chart's own zip part, not the body XML
   const partXml: Record<string, string> = {}
   const partBinary: Record<string, string> = {}
@@ -920,9 +1268,13 @@ export async function buildDocBytes(
       let sectPr = applySectionSettings(sec.sectPrXml, sec.settings)
       sectPr = applySectionStartType(sectPr, sec.startType)
       sectPr = applyTitlePg(sectPr, sec.titlePg)
-      // touch w:pgNumType only when the page-number format was edited (avoids dropping unmodeled attrs like chapStyle)
       if (ctx.pgNumDirtySections.includes(si)) {
-        sectPr = applyPageNumType(sectPr, sec.pageNumberFmt, sec.pageNumberStart)
+        sectPr = applyPageNumType(
+          sectPr,
+          sec.pageNumberFmt,
+          sec.pageNumberStart,
+          sec.pageNumberChapter ?? null,
+        )
       }
       rewrites.set(sec.lastBlockIndex, {
         from: sec.sectPrXml,
@@ -932,16 +1284,18 @@ export async function buildDocBytes(
     }
     saveBlocks = applySectPrRewrites(saveBlocks, plan.saveBlockIndexByDocx, rewrites)
   }
-  const hfOptions = hfSaveOptions({
-    sections: ctx.sections,
-    edits: ctx.sectionHfEdits,
-    links: ctx.hfLinks,
-  })
+  const hfOptions = withHfFieldResults(
+    hfSaveOptions({ sections: ctx.sections, edits: ctx.sectionHfEdits, links: ctx.hfLinks }),
+    ctx.sections[ctx.sections.length - 1]?.lastBlockIndex,
+    pages?.hfPage,
+  )
   const bytes = await saveDocx(doc.parsed, saveBlocks, {
     pageCount: ctx.pageCount,
     newPictures: Object.keys(plan.newPictures).length > 0 ? plan.newPictures : undefined,
+    groups: plan.groups.length > 0 ? plan.groups : undefined,
+    carried: plan.carried.length > 0 ? plan.carried : undefined,
     trailingSectPrChange: plan.trailingSectPrChange,
-    section: ctx.sectionDirty && ctx.section ? ctx.section : undefined,
+    section: sectionOverride ?? (ctx.sectionDirty && ctx.section ? ctx.section : undefined),
     sectionStartType: ctx.trailingStartType ?? undefined,
     pgNumType: ctx.pgNumEdit ?? undefined,
     ...hfOptions,
@@ -952,10 +1306,35 @@ export async function buildDocBytes(
     styleUpserts:
       Object.keys(ctx.styleUpserts).length > 0 ? Object.values(ctx.styleUpserts) : undefined,
     pageColor: ctx.pageColorDirty ? ctx.pageColor : undefined,
+    properties: ctx.propertyChanges ?? undefined,
     titlePg: ctx.titlePgDirty ? ctx.titlePg : undefined,
     evenAndOddHeaders: ctx.evenOddHfDirty ? ctx.evenOddHf : undefined,
     mirrorMargins: ctx.mirrorMarginsDirty ? ctx.mirrorMargins : undefined,
+    hideGrammaticalErrors: ctx.hideGrammarDirty ? ctx.hideGrammar : undefined,
+    autoHyphenation: ctx.autoHyphenationDirty ? ctx.autoHyphenation : undefined,
+    hyphenation: ctx.hyphenationEdit
+      ? {
+          caps: ctx.hyphenationEdit.caps,
+          consecutiveLimit: ctx.hyphenationEdit.limit,
+          zoneTwips: ctx.hyphenationEdit.zoneTwips,
+        }
+      : undefined,
+    defaultTabStopTwips: ctx.defaultTabStopEdit ?? undefined,
+    mathPr: ctx.mathPrEdit ?? undefined,
+    settingsNoteProps: ctx.notePropsEdit ?? undefined,
+    gutterAtTop: ctx.gutterAtTopEdit ?? undefined,
+    mailMergeMainType: mailMergeMainTypeToWrite(
+      doc.parsed.mailMergeMainType,
+      labelTableIndex(pmJson) >= 0,
+      !!pmOverride,
+    ),
+    compressPunctuation: ctx.spacingControlEdit ? ctx.spacingControlEdit !== 'none' : undefined,
+    compressKana: ctx.spacingControlEdit === 'kana',
+    strictFirstAndLastChars: ctx.strictKinsokuEdit ?? undefined,
+    kinsokuCustom: ctx.kinsokuCustomEdit == null ? undefined : ctx.kinsokuCustomEdit || null,
+    drawingGrid: ctx.drawingGridEdit ?? undefined,
     trackRevisions: ctx.trackRevisionsDirty ? ctx.trackChanges : undefined,
+    trackMoves: ctx.trackMovesEdit ?? undefined,
     partXml: Object.keys(partXml).length > 0 ? partXml : undefined,
     partBinary: Object.keys(partBinary).length > 0 ? partBinary : undefined,
     comments: ctx.commentsDirty ? ctx.comments : undefined,
@@ -970,11 +1349,20 @@ export async function buildDocBytes(
     footnotes: ctx.notesDirty ? ctx.footnotes : undefined,
     endnotes: ctx.notesDirty ? ctx.endnotes : undefined,
     sources: ctx.sourcesDirty ? ctx.sources : undefined,
+    keyCustomizations: ctx.docKeysDirty ? documentKeysXml() : undefined,
+    sourcesStyle: ctx.sourcesDirty ? (ctx.citationStyle ?? undefined) : undefined,
     zoteroDocumentData: ctx.zoteroDocumentDataDirty ? ctx.zoteroDocumentData : undefined,
     themeFonts: ctx.themeFontsDirty && ctx.themeFonts ? ctx.themeFonts : undefined,
     themeColors: ctx.themeColorsDirty && ctx.themeColors ? ctx.themeColors : undefined,
+    themeFormat: ctx.themeFormat ?? undefined,
   })
-  return bytes
+  if (!ctx.fontConversions) return { bytes, fontsWritten: [] }
+  const fonts = await writeFontConversions(
+    bytes,
+    ctx.fontConversions.pending,
+    ctx.fontConversions.written,
+  )
+  return { bytes: fonts.bytes, fontsWritten: fonts.written }
 }
 
 /**
@@ -1015,6 +1403,108 @@ export async function writeRecoveryCopy(ctx: FileActionContext): Promise<void> {
   }
 }
 
+const THUMBNAIL_WIDTH_PX = 320
+
+/** The first page as the print preview prints it, as a small JPEG; null when it cannot be taken. */
+async function printedFirstPageJpeg(ctx: FileActionContext): Promise<ArrayBuffer | null> {
+  if (printJobActive || ctx.pendingMixedExportRef.current) return null
+  printJobActive = true
+  const opened = !previewIsOpen()
+  const appRoot = appRootEl()
+  let pages: HTMLElement[] = []
+  try {
+    if (opened) ctx.setShowPagePreview(true)
+    // the sheets mount asynchronously, as the PDF export waits for them
+    await new Promise((r) => window.setTimeout(r, opened ? 1200 : 0))
+    for (let i = 0; i < 40 && previewPageEls().length === 0; i++) {
+      await new Promise((r) => window.setTimeout(r, 250))
+    }
+    pages = previewPageEls()
+    const sheet = pages[0]
+    if (!sheet) return null
+    const toTwips = (px: number) => Math.round((px / 96) * 1440)
+    const scale = setPrintZoom()
+    appRoot?.classList.add('pv-exporting')
+    pages.forEach((page, i) => {
+      page.classList.toggle('pv-print-skip', i > 0)
+      page.classList.toggle('pv-print-tail', i === 0)
+    })
+    const pdf = await window.desktop.printPdfBuffer(
+      toTwips(parseFloat(sheet.style.width)),
+      toTwips(parseFloat(sheet.style.height)),
+      scale,
+    )
+    if (!pdf.ok || !pdf.base64) return null
+    const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
+    const { default: workerUrl } = await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url')
+    pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
+    const task = pdfjs.getDocument({
+      data: Uint8Array.from(atob(pdf.base64), (c) => c.charCodeAt(0)),
+      useWasm: false,
+    })
+    try {
+      const page = await (await task.promise).getPage(1)
+      const viewport = page.getViewport({
+        scale: THUMBNAIL_WIDTH_PX / page.getViewport({ scale: 1 }).width,
+      })
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.round(viewport.width)
+      canvas.height = Math.round(viewport.height)
+      await page.render({ canvas, viewport }).promise
+      const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.82))
+      return blob ? await blob.arrayBuffer() : null
+    } finally {
+      await task.destroy()
+    }
+  } catch {
+    return null
+  } finally {
+    appRoot?.classList.remove('pv-exporting')
+    pages.forEach((page) => page.classList.remove('pv-print-skip', 'pv-print-tail'))
+    clearPrintZoom()
+    printJobActive = false
+    if (opened) ctx.setShowPagePreview(false)
+  }
+}
+
+/** File > Save as Template: a .dotx copy of the document as it stands; the document itself stays as it is */
+export async function saveAsTemplate(ctx: FileActionContext): Promise<void> {
+  const { doc } = ctx
+  if (!doc) return
+  try {
+    // as a save does: the whole document, with what is being typed into a cell or text box
+    const generation = docGeneration
+    await waitForFullContent()
+    if (docGeneration !== generation) return
+    window.dispatchEvent(new Event('ai-docs-commit-tables'))
+    const bytes = await buildDocBytes(ctx)
+    if (!bytes) return
+    const template = await docxAsTemplate(bytes)
+    const buffer = template.buffer.slice(
+      template.byteOffset,
+      template.byteOffset + template.byteLength,
+    ) as ArrayBuffer
+    // the picture the template gallery shows: the first page, where it is in the window
+    const first = ctx.sections[0]?.settings ?? ctx.section
+    const preview = first ? firstPaperOnScreen(twipsToPx(first.pageHeight)) : null
+    // not there to take (another view, a dark page, scrolled or zoomed past): take it as it prints
+    const printed = preview ? null : await printedFirstPageJpeg(ctx)
+    const result = await window.desktop.saveTemplate(
+      doc.fileName,
+      buffer,
+      preview ?? undefined,
+      printed ?? undefined,
+    )
+    if (result.ok && result.path) ctx.setStatus(t('appTemplateSaved', { path: result.path }))
+    else if (result.error) {
+      console.error('[docs] save failed', result.error)
+      ctx.setStatus(t('appSaveFailed', { error: shortFileError(result.error) }))
+    }
+  } catch (err) {
+    ctx.setStatus(t('appSaveFailed', { error: String(err) }))
+  }
+}
+
 const runSerializedSave = createSaveSerializer()
 
 /**
@@ -1046,6 +1536,34 @@ let pathlessDocSavedPath: string | null = null
 
 /** bumps on every document replacement: a save that awaited across it belongs to the old document */
 let docGeneration = 0
+
+/**
+ * Parsed documents a save has reloaded the editor away from. The reload
+ * rewrites the editor at once, but the context only follows on the next
+ * render: until then it pairs the new docxIndex anchors with the old blocks,
+ * and a save built from that pair writes the wrong blocks.
+ */
+const supersededParsed = new WeakSet<object>()
+
+const RELOAD_COMMIT_POLL_MS = 10
+const RELOAD_COMMIT_POLLS = 300
+
+/**
+ * The context as the last save's reload left it, with the font settings
+ * settled. Null when the document was replaced meanwhile, or when no context
+ * for the reloaded document arrives: nothing may be written from the old one.
+ */
+async function contextAfterReload(ctx: FileActionContext): Promise<FileActionContext | null> {
+  const generation = docGeneration
+  let current = ctx.settleFontSettings ? await ctx.settleFontSettings() : ctx
+  for (let polls = 0; current.doc && supersededParsed.has(current.doc.parsed); polls++) {
+    if (!current.settleFontSettings || polls >= RELOAD_COMMIT_POLLS) return null
+    await new Promise((resolve) => setTimeout(resolve, RELOAD_COMMIT_POLL_MS))
+    if (docGeneration !== generation) return null
+    current = await current.settleFontSettings()
+  }
+  return docGeneration === generation ? current : null
+}
 
 export function noteDocumentSwapped(): void {
   pathlessDocSavedPath = null
@@ -1080,6 +1598,7 @@ export function save(
   auto = false,
   newDocName?: string,
   explicitTarget?: ExplicitSaveTarget,
+  transform?: SaveTransform,
 ): Promise<boolean> {
   // A save arriving mid-flight waits for the current one instead of failing.
   // Reuse the finished pass only when it left nothing behind — judged by the
@@ -1089,14 +1608,20 @@ export function save(
   // the retry can no longer create a duplicate file.
   const generation = docGeneration
   const exportRequest: SaveAsExportRequest = {}
+  // an explicit MCP target or a transform must always write, never reuse an earlier pass
+  const nothingLeft = (from: FileActionContext) =>
+    !saveAs && !explicitTarget && !transform && !from.saveIncompleteRef.current && !isDocDirty(from)
   return runSerializedSave(
     async () => {
-      const settled = ctx.settleFontSettings ? await ctx.settleFontSettings() : ctx
-      if (docGeneration !== generation) return false
-      return saveOnce(settled, saveAs, auto, newDocName, explicitTarget, exportRequest)
+      const settled = await contextAfterReload(ctx)
+      if (!settled || docGeneration !== generation) return false
+      // An earlier pass reloaded the document after this one was asked for:
+      // what is left to write is judged on the context that reload produced,
+      // which the queue's own check (on the captured one) could not see yet.
+      if (ctx.doc && supersededParsed.has(ctx.doc.parsed) && nothingLeft(settled)) return true
+      return saveOnce(settled, saveAs, auto, newDocName, explicitTarget, exportRequest, transform)
     },
-    // an explicit MCP target must always write, never reuse an earlier pass
-    () => !saveAs && !explicitTarget && !ctx.saveIncompleteRef.current && !isDocDirty(ctx),
+    () => nothingLeft(ctx),
   ).then(async (saved) => {
     const { target } = exportRequest
     if (!target || docGeneration !== generation) return saved
@@ -1114,6 +1639,9 @@ export function save(
     return false // an exported copy: the document itself was not saved
   })
 }
+
+/** rewrites the serialized document before it is written; null calls the save off */
+export type SaveTransform = (bytes: Uint8Array) => Promise<Uint8Array | null>
 
 /** filled by a Save As pass whose dialog picked an export format instead of .docx */
 interface SaveAsExportRequest {
@@ -1193,11 +1721,15 @@ async function saveOnce(
   newDocName?: string,
   explicitTarget?: ExplicitSaveTarget,
   exportRequest?: SaveAsExportRequest,
+  transform?: SaveTransform,
 ): Promise<boolean> {
   const { doc, editor } = ctx
   if (!doc || !editor) return false
   ctx.saveInFlightRef.current = true
+  const leftIncomplete = ctx.saveIncompleteRef.current
   ctx.saveIncompleteRef.current = false
+  // set while the editor and the context are being moved to the re-parsed document
+  let reload: { from: object; to: ParsedDocFull; editorDoc: unknown } | null = null
   try {
     // a mid-stream save would serialize (and write) a truncated document
     const generation = docGeneration
@@ -1209,7 +1741,11 @@ async function saveOnce(
     // identity snapshot: detects edits that arrive while the save is in flight
     const fontSettingsVersion = ctx.fontSettingsVersionRef?.current
     const docSnapshot = editor.state.doc
-    const bytes = await buildDocBytes(ctx)
+    const fresh = await buildDoc(ctx)
+    const built = fresh?.bytes ?? null
+    const bytes = built && transform ? await transform(built) : built
+    // a transform that called the save off leaves what an earlier pass left behind
+    if (built && !bytes) ctx.saveIncompleteRef.current = leftIncomplete
     if (!bytes) return false
     const buffer = bytes.buffer.slice(
       bytes.byteOffset,
@@ -1229,8 +1765,10 @@ async function saveOnce(
         explicitTarget.overwrite,
       )
       if (!result.ok) {
-        ctx.setStatus(t('appSaveFailed', { error: result.error ?? '' }))
-        showToast(t('appSaveFailed', { error: result.error ?? '' }), 'error')
+        console.error('[docs] save failed', result.error)
+        const detail = shortFileError(result.error ?? '')
+        ctx.setStatus(t('appSaveFailed', { error: detail }))
+        showToast(t('appSaveFailed', { error: detail }), 'error')
         explicitTarget.onError?.(result.error ?? '')
         return false
       }
@@ -1272,8 +1810,10 @@ async function saveOnce(
         if (exportAs && result.path && exportRequest) {
           exportRequest.target = { format: exportAs, path: result.path }
         } else if (result.error) {
-          ctx.setStatus(t('appSaveFailed', { error: result.error }))
-          if (!auto) showToast(t('appSaveFailed', { error: result.error }), 'error')
+          console.error('[docs] save failed', result.error)
+          const detail = shortFileError(result.error)
+          ctx.setStatus(t('appSaveFailed', { error: detail }))
+          if (!auto) showToast(t('appSaveFailed', { error: detail }), 'error')
         }
         return false
       }
@@ -1287,8 +1827,10 @@ async function saveOnce(
         // external-modified: the main process already prompted (or the autosave
         // deferred to a manual save) — stay dirty, no second dialog/error banner
         if (result.reason !== 'external-modified') {
-          ctx.setStatus(t('appSaveFailed', { error: result.error ?? '' }))
-          if (!auto) showToast(t('appSaveFailed', { error: result.error ?? '' }), 'error')
+          console.error('[docs] save failed', result.error)
+          const detail = shortFileError(result.error ?? '')
+          ctx.setStatus(t('appSaveFailed', { error: detail }))
+          if (!auto) showToast(t('appSaveFailed', { error: detail }), 'error')
         }
         return false
       }
@@ -1326,13 +1868,18 @@ async function saveOnce(
       return true
     }
     // Reload from saved bytes so docxIndex anchors point at the new file.
+    supersededParsed.add(doc.parsed)
+    reload = { from: doc.parsed, to: reparsed, editorDoc: editor.state.doc }
     setLazyMediaHashes(reparsed.extras.lazyMediaHashes)
     setDocFontTable(reparsed.fontTable)
     editor.storage.listNumbering.styles = reparsed.styles
     editor.storage.listNumbering.docDefaults = reparsed.docDefaults
     editor.storage.listNumbering.defs = reparsed.numbering
     applyDocLayoutSettings(editor, reparsed)
-    const rebasedPm = blocksToPmDoc(reparsed.blocks, readSections(reparsed), pmDocOptions(reparsed))
+    const rebasedPm = keepGroupMembersApart(
+      editor.getJSON() as PmNode,
+      blocksToPmDoc(reparsed.blocks, readSections(reparsed), pmDocOptions(reparsed)),
+    )
     let unchanged = false
     try {
       unchanged = editor.state.doc.eq(editor.schema.nodeFromJSON(rebasedPm))
@@ -1347,23 +1894,23 @@ async function saveOnce(
       // font the user just picked (genoffice#2004). Both are read live, not
       // before the await: a font chosen or a caret moved during the save must
       // win, and the marks must belong to the position they are restored at.
-      const selectionPos = editor.state.selection.from
-      const caretMarks = caretMarksSnapshot(editor)
+      // a stretch of selected text stays selected: what is picked next (a dialog, a format) acts on it
+      const { selection } = editor.state
+      const range =
+        selection instanceof TextSelection
+          ? { from: selection.anchor, to: selection.head }
+          : { from: selection.from, to: selection.from }
+      // typing over a selection takes the selected text's marks, not the ones before it
+      const caretMarks =
+        range.from === range.to || editor.state.storedMarks ? caretMarksSnapshot(editor) : null
       // Rebase saved anchors without recording the reload as a user edit.
-      editor
-        .chain()
-        .setMeta(TRACK_IGNORE, true)
-        .setContent(rebasedPm as never)
-        .run()
+      showSavedDocument(editor, rebasedPm)
       resetEditorHistory(editor)
-      const chain = editor
-        .chain()
-        .setTextSelection(Math.min(selectionPos, editor.state.doc.content.size))
+      const chain = editor.chain().setTextSelection(range)
       if (!auto) chain.scrollIntoView()
       chain.run()
       restoreMarksAfterDocRewrite(editor, caretMarks)
     }
-    ctx.setDocCss(docStyleCss(reparsed))
     ctx.setDoc((prev) =>
       prev
         ? {
@@ -1374,11 +1921,14 @@ async function saveOnce(
           }
         : prev,
     )
+    reload = null
+    ctx.setDocCss(docStyleCss(reparsed))
     ctx.setSection(readSectionSettings(reparsed))
     ctx.setSections(readSections(reparsed))
     ctx.setSectionDirty(false)
     ctx.setPageColor(readPageColor(reparsed))
     ctx.setPageColorDirty(false)
+    ctx.setPropertyChanges(null)
     ctx.setHeader(
       reparsed.headerText || reparsed.headerHasPageNumber || reparsed.headerParas?.length
         ? {
@@ -1400,7 +1950,8 @@ async function saveOnce(
     )
     ctx.setFooterDirty(false)
     ctx.setHfVariants(hfVariantsFromParsed(reparsed))
-    resetCrossDocEditState(ctx)
+    // an equal doc kept its undo history: undoing a comment delete still needs the parked card
+    resetCrossDocEditState(ctx, unchanged)
     ctx.setHfVariantsDirty([])
     ctx.setTitlePg(reparsed.titlePg ?? false)
     ctx.setTitlePgDirty(false)
@@ -1408,6 +1959,24 @@ async function saveOnce(
     ctx.setEvenOddHfDirty(false)
     ctx.setMirrorMargins(reparsed.mirrorMargins ?? false)
     ctx.setMirrorMarginsDirty(false)
+    ctx.setHideGrammarDirty(false)
+    ctx.setAutoHyphenation(reparsed.autoHyphenation ?? false)
+    ctx.setAutoHyphenationDirty(false)
+    ctx.setHyphenationEdit(null)
+    ctx.endManualHyphenation()
+    ctx.setDefaultTabStopEdit(null)
+    ctx.setMathPrEdit(null)
+    ctx.setNotePropsEdit(null)
+    ctx.setGutterAtTopEdit(null)
+    // a rewritten editor has no history left to undo a conversion from
+    ctx.setFontConversions(
+      unchanged && fresh?.fontsWritten.length ? { pending: {}, written: fresh.fontsWritten } : null,
+    )
+    ctx.setSpacingControlEdit(null)
+    ctx.setTrackMovesEdit(null)
+    ctx.setStrictKinsokuEdit(null)
+    ctx.setKinsokuCustomEdit(null)
+    ctx.setDrawingGridEdit(null)
     ctx.setTrackRevisionsDirty(false)
     ctx.setComments(reparsed.comments)
     ctx.setCommentsDirty(false)
@@ -1421,13 +1990,17 @@ async function saveOnce(
     ctx.setEndnotes(reparsed.endnotes)
     ctx.setNotesDirty(false)
     ctx.setSources(reparsed.sources)
+    ctx.setCitationStyle(reparsed.citationStyle ?? null)
     ctx.setSourcesDirty(false)
+    loadDocumentKeys(reparsed.keyCustomizations)
+    ctx.setDocKeysDirty(false)
     ctx.setZoteroDocumentData(reparsed.zoteroDocumentData)
     ctx.setZoteroDocumentDataDirty(false)
     ctx.setThemeFonts(reparsed.themeFonts ?? null)
     ctx.setThemeFontsDirty(false)
     ctx.setThemeColors(reparsed.themeColors ?? null)
     ctx.setThemeColorsDirty(false)
+    ctx.setThemeFormat?.(null)
     ctx.setProtection(reparsed.protection)
     ctx.setProtectionDirty(false)
     // no onWriteProtectionLoaded here: saving must not re-lock the session
@@ -1442,8 +2015,18 @@ async function saveOnce(
     if (!auto) showToast(t('appSaved'))
     return true
   } catch (err) {
-    ctx.setStatus(t('appSaveFailed', { error: String(err) }))
-    if (!auto) showToast(t('appSaveFailed', { error: String(err) }), 'error')
+    if (reload) {
+      // The reload failed part-way. The context has to hold the document the
+      // editor is on again, or every later save would wait for one that never
+      // comes: the old one if the editor was not rewritten, else the new one.
+      const { from, to } = reload
+      if (editor.state.doc === reload.editorDoc) supersededParsed.delete(from)
+      else ctx.setDoc((prev) => (prev ? { ...prev, parsed: to } : prev))
+    }
+    console.error('[docs] save failed', err)
+    const detail = shortFileError(err)
+    ctx.setStatus(t('appSaveFailed', { error: detail }))
+    if (!auto) showToast(t('appSaveFailed', { error: detail }), 'error')
     return false
   } finally {
     ctx.saveInFlightRef.current = false
@@ -1772,4 +2355,18 @@ export async function exportMarkdown(ctx: FileActionContext, outPath?: string): 
         : t('appExportMarkdownCanceled'),
   )
   return result.ok
+}
+
+/**
+ * What a save does to the file's mail-merge kind: a sheet of labels is a
+ * labels main document to Word as well, and the labels a merge wrote out of
+ * one are no main document any more. Undefined leaves the file as it is.
+ */
+export function mailMergeMainTypeToWrite(
+  inFile: MailMergeMainType | undefined,
+  labelSheet: boolean,
+  derived: boolean,
+): 'mailingLabels' | null | undefined {
+  if (labelSheet) return inFile === 'mailingLabels' ? undefined : 'mailingLabels'
+  return derived && inFile === 'mailingLabels' ? null : undefined
 }

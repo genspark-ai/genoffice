@@ -20,6 +20,7 @@ import {
   indentTwipsOf,
   mergeCharIndents,
   mergedBorderLinesOf,
+  tableShdFill,
   paraBorderSidesOf,
   rowBandSizeOf,
   shdDisplayFill,
@@ -27,12 +28,13 @@ import {
   themeLangEaSlotFont,
   themedRFonts,
 } from './parse-props'
-import { w14TextOutlineOf } from './parse-drawing-geometry'
+import { textFillBeyondColor, w14TextFillOf, w14TextOutlineOf } from './parse-drawing-geometry'
 import { xmlFlagOn } from './section'
 import type {
   DocDefaults,
   Run,
   StyleDisplay,
+  ListStyleInfo,
   StyleInfo,
   TableCondFormat,
   TableStyleDisplay,
@@ -149,19 +151,24 @@ export async function parseStyles(
   zip: JSZip,
   theme?: ThemeColors | null,
   themeFonts?: ThemeFonts | null,
-): Promise<{ styles: Map<string, StyleInfo>; docDefaults?: DocDefaults }> {
+): Promise<{
+  styles: Map<string, StyleInfo>
+  docDefaults?: DocDefaults
+  listStyles: Array<Omit<ListStyleInfo, 'levels'>>
+}> {
   const styles = new Map<string, StyleInfo>()
+  const listStyles: Array<Omit<ListStyleInfo, 'levels'>> = []
   const file = zip.file('word/styles.xml')
-  if (!file) return { styles, docDefaults: { ...BUILT_IN_DOC_DEFAULTS } }
+  if (!file) return { styles, docDefaults: { ...BUILT_IN_DOC_DEFAULTS }, listStyles }
   let parsed: XNode[]
   try {
     parsed = xmlParser.parse(await file.async('string')) as XNode[]
   } catch (err) {
     console.warn('styles.xml unparseable, styles degraded to empty:', err)
-    return { styles, docDefaults: { ...BUILT_IN_DOC_DEFAULTS } }
+    return { styles, docDefaults: { ...BUILT_IN_DOC_DEFAULTS }, listStyles }
   }
   const root = parsed.find((n) => nameOf(n) === 'w:styles')
-  if (!root) return { styles, docDefaults: { ...BUILT_IN_DOC_DEFAULTS } }
+  if (!root) return { styles, docDefaults: { ...BUILT_IN_DOC_DEFAULTS }, listStyles }
 
   let docDefaults: DocDefaults | undefined
   let declaredPPrDefault = false
@@ -250,6 +257,7 @@ export async function parseStyles(
       dd.spaceAfterAuto =
         spacingAttrs['w:afterAutospacing'] === '1' || spacingAttrs['w:afterAutospacing'] === 'true'
     if (pPr && onOffOf(pPr, 'w:suppressAutoHyphens')) dd.suppressAutoHyphens = true
+    if (pPr && onOffOf(pPr, 'w:adjustRightInd') === false) dd.adjustRightInd = false
     if (pPr && onOffOf(pPr, 'w:bidi')) dd.bidi = true
     if (pPr && onOffOf(pPr, 'w:widowControl') === false) dd.widowControl = false
     const ddBorders = pPr ? paraBorderSidesOf(pPr, theme) : undefined
@@ -279,9 +287,22 @@ export async function parseStyles(
   for (const styleNode of findChildren(root, 'w:style')) {
     const attrs = attrsOf(styleNode)
     const type = attrs['w:type']
-    if (type !== 'paragraph' && type !== 'character' && type !== 'table') continue
     const styleId = attrs['w:styleId']
     if (!styleId) continue
+    if (type === 'numbering') {
+      const numId = attrsOf(
+        findChild(findChild(findChild(styleNode, 'w:pPr') ?? {}, 'w:numPr') ?? {}, 'w:numId') ?? {},
+      )['w:val']
+      listStyles.push({
+        styleId,
+        name: attrsOf(findChild(styleNode, 'w:name') ?? {})['w:val'] ?? styleId,
+        ...(numId !== undefined && numId !== '0' ? { numId } : {}),
+        ...(attrs['w:customStyle'] === '1' ? { custom: true } : {}),
+        ...(attrs['w:default'] === '1' ? { isDefault: true } : {}),
+      })
+      continue
+    }
+    if (type !== 'paragraph' && type !== 'character' && type !== 'table') continue
     const name = attrsOf(findChild(styleNode, 'w:name') ?? {})['w:val'] ?? styleId
     let headingLevel: number | undefined
     if (type === 'paragraph') {
@@ -325,6 +346,10 @@ export async function parseStyles(
       type,
       headingLevel,
       headingOutlineOff: outlineOffIds.has(styleId) ? true : undefined,
+      collapsed:
+        type === 'paragraph'
+          ? onOffOf(findChild(styleNode, 'w:pPr') ?? {}, 'w15:collapsed')
+          : undefined,
       basedOn,
       semiHidden: onOffOf(styleNode, 'w:semiHidden'),
       qFormat: onOffOf(styleNode, 'w:qFormat'),
@@ -418,6 +443,8 @@ export async function parseStyles(
       info.headingLevel = parent.headingLevel
       info.headingLevelInherited = true
     }
+    if (info.collapsed === undefined && parent?.collapsed !== undefined)
+      info.collapsed = parent.collapsed
     if (info.type === 'paragraph' && (ownNumPrs.has(styleId) || parent?.numPr)) {
       info.numPr = mergeNumPr(ownNumPrs.get(styleId) ?? {}, parent?.numPr)
     }
@@ -475,6 +502,8 @@ export async function parseStyles(
     'sizeCsHalfPoints',
     'rtl',
     'underline',
+    'underlineStyle',
+    'underlineColor',
     'strike',
     'font',
     'fontAscii',
@@ -484,6 +513,7 @@ export async function parseStyles(
     'bdr',
     'shading',
     'textOutline',
+    'textFill',
   ] as const
   for (const [fromId, toId] of linkedIds) {
     const a = styles.get(fromId)
@@ -510,7 +540,7 @@ export async function parseStyles(
     if (b.type === 'character' && a.type === 'paragraph') b.linkedCharShell = true
   }
 
-  return { styles, docDefaults }
+  return { styles, docDefaults, listStyles }
 }
 
 function mergeTableDisplay(
@@ -577,8 +607,12 @@ function tableStyleDisplayOf(
 ): TableStyleDisplay | undefined {
   const display: TableStyleDisplay = {}
   const shdFill = (node: XNode | undefined): string | undefined => {
-    const fill = node ? attrsOf(findChild(node, 'w:shd') ?? {})['w:fill'] : undefined
-    return fill && fill !== 'auto' ? stripHash(fill) : undefined
+    const shd = node ? findChild(node, 'w:shd') : undefined
+    const a = attrsOf(shd ?? {})
+    const fill = a['w:fill'] && a['w:fill'] !== 'auto' ? stripHash(a['w:fill']) : undefined
+    // a pattern keeps its literal fill here: its ink is not part of this model
+    const plain = !a['w:val'] || a['w:val'] === 'clear' || a['w:val'] === 'nil'
+    return plain && a['w:themeFill'] ? (tableShdFill(shd, theme) ?? fill) : fill
   }
   const baseFill = shdFill(findChild(styleNode, 'w:tcPr'))
   if (baseFill) display.fill = baseFill
@@ -624,7 +658,7 @@ function tableStyleDisplayOf(
         const spc = parseInt(attrsOf(findChild(rPr, 'w:spacing') ?? {})['w:val'] ?? '', 10)
         if (!Number.isNaN(spc)) fmt.charSpacingTwips = spc
       }
-      const borders = mergedBorderLinesOf(tcPr, 'w:tcBorders', false)
+      const borders = mergedBorderLinesOf(tcPr, 'w:tcBorders', false, theme)
       if (borders) fmt.borders = borders
       const tcMar = cellMarginsOf(findChild(tcPr ?? {}, 'w:tcMar'))
       if (tcMar) fmt.cellMarTwips = tcMar
@@ -633,7 +667,7 @@ function tableStyleDisplayOf(
     } else if (type === 'band1Horz' || type === 'band2Horz') {
       if (fill) display[type === 'band1Horz' ? 'band1Fill' : 'band2Fill'] = fill
       const fmt: TableCondFormat = {}
-      const borders = mergedBorderLinesOf(tcPr, 'w:tcBorders', false)
+      const borders = mergedBorderLinesOf(tcPr, 'w:tcBorders', false, theme)
       if (borders) fmt.borders = borders
       const tcMar = cellMarginsOf(findChild(tcPr ?? {}, 'w:tcMar'))
       if (tcMar) fmt.cellMarTwips = tcMar
@@ -643,7 +677,7 @@ function tableStyleDisplayOf(
   const styleTblPr = findChild(styleNode, 'w:tblPr')
   const bandSize = rowBandSizeOf(styleTblPr)
   if (bandSize) display.rowBandSize = bandSize
-  const borders = mergedBorderLinesOf(styleTblPr, 'w:tblBorders', true)
+  const borders = mergedBorderLinesOf(styleTblPr, 'w:tblBorders', true, theme)
   if (borders) display.borders = borders
   const cellMar = cellMarginsOf(findChild(styleTblPr ?? {}, 'w:tblCellMar'))
   if (cellMar) display.cellMarTwips = cellMar
@@ -728,6 +762,11 @@ function styleDisplayOf(
     if (rtl !== undefined) display.rtl = rtl
     const u = attrsOf(findChild(rPr, 'w:u') ?? {})['w:val']
     if (u) display.underline = u !== 'none'
+    if (u && u !== 'none') {
+      // set even when plain, so a derived style's single line replaces an inherited double
+      display.underlineStyle = u
+      display.underlineColor = attrsOf(findChild(rPr, 'w:u') ?? {})['w:color'] ?? 'auto'
+    }
     const strike = onOffOf(rPr, 'w:strike')
     if (strike !== undefined) display.strike = strike
     const bdrNode = findChild(rPr, 'w:bdr')
@@ -744,8 +783,9 @@ function styleDisplayOf(
     if (!Number.isNaN(spc)) display.charSpacingTwips = spc
     const kern = attrsOf(findChild(rPr, 'w:kern') ?? {})['w:val']
     if (kern !== undefined) display.kernHalfPoints = parseInt(kern, 10) || 0
-    const eaLang = attrsOf(findChild(rPr, 'w:lang') ?? {})['w:eastAsia']
-    if (eaLang) display.eastAsiaLang = eaLang
+    const langAttrs = attrsOf(findChild(rPr, 'w:lang') ?? {})
+    if (langAttrs['w:eastAsia']) display.eastAsiaLang = langAttrs['w:eastAsia']
+    if (langAttrs['w:val']) display.lang = langAttrs['w:val']
     const capsOn = onOffOf(rPr, 'w:caps')
     const smallCapsOn = onOffOf(rPr, 'w:smallCaps')
     if (capsOn) display.caps = 'all'
@@ -755,9 +795,13 @@ function styleDisplayOf(
     if (shading) display.shading = shading
     const outline = w14TextOutlineOf(rPr, theme)
     if (outline) display.textOutline = outline
+    const textFill = textFillBeyondColor(w14TextFillOf(rPr, theme), display.color)
+    if (textFill) display.textFill = textFill
     // w:specVanish marks a style separator, not hidden text
     const vanish = onOffOf(rPr, 'w:vanish')
     if (vanish !== undefined && onOffOf(rPr, 'w:specVanish') !== true) display.vanish = vanish
+    const snap = onOffOf(rPr, 'w:snapToGrid')
+    if (snap !== undefined) display.snapToGrid = snap
   }
   const pPr = findChild(styleNode, 'w:pPr')
   if (pPr) {
@@ -801,6 +845,10 @@ function styleDisplayOf(
     {
       const sah = onOffOf(pPr, 'w:suppressAutoHyphens')
       if (sah !== undefined) display.suppressAutoHyphens = sah
+    }
+    {
+      const ari = onOffOf(pPr, 'w:adjustRightInd')
+      if (ari !== undefined) display.adjustRightInd = ari
     }
     {
       // tri-state so a child style's explicit off survives the basedOn merge

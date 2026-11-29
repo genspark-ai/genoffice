@@ -87,6 +87,17 @@ describe('extractPagesBytes', () => {
     expect(out.getPage(1).getWidth()).toBe(100)
   })
 
+  it('copies a repeated page index only once', async () => {
+    const bytes = await makePdf([
+      [100, 100],
+      [200, 200],
+    ])
+    const out = await PDFDocument.load(await extractPagesBytes(bytes, [0, 0, 1]))
+    expect(out.getPageCount()).toBe(2)
+    expect(out.getPage(0).getWidth()).toBe(100)
+    expect(out.getPage(1).getWidth()).toBe(200)
+  })
+
   it('silently drops out-of-range page indices', async () => {
     const bytes = await makePdf([[100, 100]])
     const out = await PDFDocument.load(await extractPagesBytes(bytes, [-1, 0, 5]))
@@ -874,6 +885,31 @@ describe('applySaveRequest', () => {
     const out = await PDFDocument.load(saved)
     expect(out.getPageCount()).toBe(2)
     expect(out.getPages().map((p) => p.getWidth())).toEqual([300, 100])
+  })
+
+  it('rejects a pageOrder that duplicates an index instead of dropping a real page', async () => {
+    // issue #2784: with only the length checked, [0, 0] passed as a two-page
+    // order rebuilt the tree with page 0 twice — the original 200 pt page was
+    // gone and the call returned bytes with no failure indication
+    const bytes = await makePdf([
+      [100, 400],
+      [200, 400],
+    ])
+    await expect(apply(bytes, request({ pageOrder: [0, 0] }))).rejects.toThrow(
+      /permutation of the surviving pages/,
+    )
+  })
+
+  it('rejects a pageOrder with an out-of-range or missing index', async () => {
+    const bytes = await makePdf([
+      [100, 400],
+      [200, 400],
+      [300, 400],
+    ])
+    await expect(apply(bytes, request({ pageOrder: [0, 9] }))).rejects.toThrow(/permutation/)
+    // an omitted page: not a permutation either — the request names a reorder
+    // it cannot express, and silently keeping the old order would hide that
+    await expect(apply(bytes, request({ pageOrder: [0, 1] }))).rejects.toThrow(/permutation/)
   })
 
   it('skips the reorder when deleting every page leaves the guarded last page', async () => {

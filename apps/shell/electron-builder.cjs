@@ -863,8 +863,11 @@ const config = {
   // Same "@genoffice/shell" naming problem as deb: spell the artifact name
   // out (${arch} expands to the rpm arch string, x86_64) and pin the rpm
   // Package name so dnf/zypper treat successive releases as upgrades of the
-  // same package. Like deb, rpm installs run no in-app updater — users
-  // upgrade with `dnf install ./<new>.rpm`. Packaging needs rpmbuild on the
+  // same package. Unlike deb, rpm installs run no in-app updater — users
+  // upgrade with `dnf install ./<new>.rpm` (the rpm is a GitHub-Release-only
+  // artifact; the self-updating electron-updater feed carries AppImage + deb,
+  // so the rpm bake carries no publish config or package-type).
+  // Packaging needs rpmbuild on the
   // build host (the `rpm` apt package on Ubuntu; CI installs it).
   //
   // publish: null (explicit) keeps the rpm out of the electron-updater feed
@@ -937,9 +940,9 @@ const config = {
 // scripts/win-sign.cjs, whose env-var contract applies here too), every
 // binary electron-builder signs for win (GenOffice.exe, the NSIS
 // uninstaller, and the installer) goes through that script. The static
-// extraResources binaries (xlsx-sidecar.exe, win-ocr.exe) are signed by the
-// workflow before packaging since electron-builder does not sign
-// extraResources. Unset (local / fork builds) keeps the old behavior:
+// extraResources binaries (xlsx-sidecar.exe, win-clipboard-helper.exe,
+// win-ocr.exe) are signed by the workflow before packaging since
+// electron-builder does not sign extraResources. Unset (local / fork builds) keeps the old behavior:
 // electron-builder has no signing config and packages everything unsigned.
 const winSignMode = process.env.GENOFFICE_WIN_SIGN_MODE
 if (winSignMode) {

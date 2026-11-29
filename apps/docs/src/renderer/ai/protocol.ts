@@ -1,3 +1,4 @@
+import { eqLayoutText } from '../editor/eq-layout'
 import type { Editor } from '@tiptap/core'
 import { REDACT_MARK } from './redact'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
@@ -15,7 +16,12 @@ import { equationBlockJson, inlineEquationNodeJson } from '../editor/equation'
 import { inheritFrom, inheritTableFormatting, sameBlockRole } from './inherit-formatting'
 import { TRACK_AUTHOR, TRACK_IGNORE, type RevisionRange } from '../editor/revisions'
 import { aiRevisionAuthor } from './revision-author'
-import { countWords, documentTextForWordCount, leafTextForWordCount } from '../word-count'
+import {
+  countWords,
+  documentTextForWordCount,
+  leafTextForWordCount,
+  listLabelText,
+} from '../word-count'
 import { blockRangePositions, isTrackedDeleted, liveText } from './doc-utils'
 import {
   modelTextOf,
@@ -106,6 +112,7 @@ export const HTML_RULES = [
   '- Use <pre> for code samples (monospace font + shading, line breaks preserved); use <blockquote> for quotations (indent + left bar)',
   '- Use <formula>LaTeX</formula> for math (produces native Word equations): as a top-level block it becomes its own centered paragraph; placed inside <p>/<li>/<h*> text it is an inline formula flowing with the text, e.g. <p>From <formula>E = mc^2</formula> we know…</p>; supports the common subset of \\frac \\sqrt super/subscripts \\sum \\int \\lim matrix environments Greek letters etc., the align environment is not supported; invalid LaTeX fails the whole call — fix and retry',
   '- Do not include <html>/<body>, markdown code fences, or explanatory text',
+  '- Layout CSS is not read (style / class attributes, <div> wrappers, flex, grid, float, columns): text flowing in columns comes from set_page_setup columns, and a table is the only way to put items side by side',
   "- <sel>…</sel> appears only in the context to mark the user's selection; it is not a tag you may write",
   '- <img src="doc:B.I"> in read_blocks output is picture I of block B. To keep a picture when you replace its block, copy that exact tag into the new HTML where the picture should sit; a replaced range whose pictures you leave out loses them (the tool result says so). Any other <img> is ignored — new pictures go through insert_picture',
   '- <span style="color:#RRGGBB;font-size:Npt"> appears only in read_blocks output, on runs whose color or size differs from the rest of the block (color:auto / font-size:default = back to the block\'s normal style); it is read-only — writing <span> has no effect, change colors and sizes with the apply_ops formatting commands',
@@ -155,7 +162,7 @@ export const AGENT_SYSTEM_PROMPT = [
   "- Dates follow the user's locale; never change text outside the placeholders.",
   '',
   '# Fields, footnotes & endnotes',
-  '- insertField writes real Word fields (SEQ caption numbers, DATE/TIME, REF/PAGEREF to a bookmark, MERGEFIELD, PAGE/NUMPAGES, AUTHOR…). Results the editor cannot compute (page numbers, document properties) are placeholders marked for Word to recompute when the file opens; mention that when you report. TOC → insertToc, never insertField.',
+  '- insertField writes real Word fields (SEQ caption numbers, DATE/TIME, REF/PAGEREF to a bookmark, MERGEFIELD, PAGE/NUMPAGES, AUTHOR…). Caption numbers get their real value when the document is saved, and page numbers (PAGE, NUMPAGES, PAGEREF) when it is saved from the page view. Results the editor cannot compute at all (document properties, a REF with a position switch) are placeholders marked for Word to recompute when the file opens; mention that when you report. TOC → insertToc, never insertField.',
   '- insert_footnote / insert_endnote put a superscript reference mark into a block (after afterText, else at its end) and store the note text; read_notes lists notes with ids and anchored blocks; edit_note changes the text of one in place (findReplace inside the note, id kept); delete_note removes one with its mark. Notes are not document blocks — never reach them via block indexes or rewrite a block just to change its note.',
   '',
   '# Headers & footers',
@@ -352,6 +359,7 @@ function inlineAtomToHtml(node: PmNode, image?: ImageSrcMapper, refs?: ImageRefs
     return source ? `<formula>${escapeHtml(source)}</formula>` : ''
   }
   if (node.type === 'docRuby') return escapeHtml(String(node.attrs?.base ?? ''))
+  if (node.type === 'docEqLayout') return escapeHtml(eqLayoutText(node.attrs ?? {}))
   return ''
 }
 
@@ -527,13 +535,38 @@ export function serializeRangeToHtml(
   const json = redactNode(editor.getJSON() as RedactableNode) as PmNode
   const children = (json.content ?? []).slice(startIndex, endIndex + 1)
   const parts: string[] = []
-  let listBuffer: { kind: string; items: string[] } | null = null
-
+  // Open lists, outermost first; a deeper Word level (ilvl) nests a list inside the open item,
+  // which is how parseList reads it back.
+  let listHtml = ''
+  let listBase = 0
+  const openLists: string[] = []
+  const listTag = (kind: string) => (kind === 'ordered' ? 'ol' : 'ul')
+  const closeList = () => {
+    listHtml += `</li></${listTag(openLists.pop()!)}>`
+  }
   const flushList = () => {
-    if (!listBuffer) return
-    const tag = listBuffer.kind === 'ordered' ? 'ol' : 'ul'
-    parts.push(`<${tag}>${listBuffer.items.join('')}</${tag}>`)
-    listBuffer = null
+    if (!openLists.length) return
+    while (openLists.length) closeList()
+    parts.push(listHtml)
+    listHtml = ''
+  }
+  const addListItem = (kind: string, ilvl: number, html: string) => {
+    // a range that starts mid-list: the shallowest level seen so far is the top
+    if (!openLists.length || ilvl < listBase) listBase = ilvl
+    const depth = Math.min(Math.max(ilvl - listBase, 0) + 1, openLists.length + 1)
+    while (openLists.length > depth) closeList()
+    if (openLists.length === depth && openLists[depth - 1] !== kind) {
+      if (depth === 1) {
+        flushList()
+        listBase = ilvl
+      } else closeList()
+    }
+    if (openLists.length < depth) {
+      listHtml += `<${listTag(kind)}><li>${html}`
+      openLists.push(kind)
+    } else {
+      listHtml += `</li><li>${html}`
+    }
   }
   const inlineSel = (i: number): InlineSelection | undefined => {
     if (!sel) return undefined
@@ -558,11 +591,11 @@ export function serializeRangeToHtml(
       parts.push(`<h${level}>${inlineToHtml(node.content, inlineSel(i), image, refs)}</h${level}>`)
     } else if (node.type === 'docListItem') {
       const kind = (node.attrs?.kind as string) ?? 'bullet'
-      if (!listBuffer || listBuffer.kind !== kind) {
-        flushList()
-        listBuffer = { kind, items: [] }
-      }
-      listBuffer.items.push(`<li>${inlineToHtml(node.content, inlineSel(i), image, refs)}</li>`)
+      addListItem(
+        kind,
+        Number(node.attrs?.ilvl) || 0,
+        inlineToHtml(node.content, inlineSel(i), image, refs),
+      )
     } else if (node.type === 'docParagraph') {
       flushList()
       if (isCodeParagraph(node)) {
@@ -758,7 +791,9 @@ export function buildDocumentContext(
     : `No selection; cursor is in block ${scope.startIndex}`
 
   // authoritative stats for answer mode (previews above may be clipped)
-  const statsLine = `Full-text stats: words ${countWords(fullText)}, characters (no spaces) ${
+  // words as the status bar counts them: list numbers included (listLabelText)
+  const labelWords = countWords(listLabelText(editor.state.doc, editor.storage.listNumbering?.defs))
+  const statsLine = `Full-text stats: words ${countWords(fullText) + labelWords}, characters (no spaces) ${
     fullText.replace(/\s/g, '').length
   }, characters (with spaces) ${fullText.length}`
 
@@ -1270,6 +1305,10 @@ export function countInlineImages(editor: Editor, start: number, end: number): n
   return n
 }
 
+const CONTAINER_TAGS = new Set(['div', 'section', 'article', 'main', 'header', 'footer', 'aside'])
+const BLOCK_CHILD =
+  ':is(div, section, article, main, header, footer, aside, p, h1, h2, h3, h4, h5, h6, ul, ol, table, pre, blockquote)'
+
 export function parseHtmlFragment(raw: string, numIds: NumIds): PmNode[] {
   let text = raw.trim()
   const fence = /```(?:html)?\s*([\s\S]*?)```/.exec(text)
@@ -1298,7 +1337,7 @@ export function parseHtmlFragment(raw: string, numIds: NumIds): PmNode[] {
       throw new Error(`Cannot parse the LaTeX in <formula> (${reason}): ${latex}`, { cause: e })
     }
   }
-  parsed.body.childNodes.forEach((child) => {
+  const visit = (child: Node): void => {
     if (child.nodeType === Node.TEXT_NODE) {
       const t = (child.textContent ?? '').trim()
       if (t) out.push(blockNode('docParagraph', {}, [{ type: 'text', text: t }]))
@@ -1323,6 +1362,27 @@ export function parseHtmlFragment(raw: string, numIds: NumIds): PmNode[] {
       if (node) out.push(node)
     } else if (tag === 'formula') {
       pushFormula(el)
+    } else if (CONTAINER_TAGS.has(tag) && el.querySelector(':scope > ' + BLOCK_CHILD)) {
+      // a wrapper around blocks is layout markup: keep its blocks, not one merged paragraph
+      let run: Node[] = []
+      const flushRun = () => {
+        const holder = parsed.createElement('p')
+        holder.append(...run.map((n) => n.cloneNode(true)))
+        run = []
+        const inline = parseInline(holder, [])
+        if (inline.some((n) => n.type !== 'text' || n.text?.trim()))
+          out.push(blockNode('docParagraph', {}, inline))
+      }
+      el.childNodes.forEach((node) => {
+        const block =
+          node.nodeType === Node.ELEMENT_NODE &&
+          ((node as Element).matches(BLOCK_CHILD) ||
+            (node as Element).tagName.toLowerCase() === 'formula')
+        if (!block) return void run.push(node)
+        flushRun()
+        visit(node)
+      })
+      flushRun()
     } else if (tag === 'p' || tag === 'div') {
       const inline = parseInline(el, [])
       if (inline.length > 0) out.push(blockNode('docParagraph', {}, inline))
@@ -1331,7 +1391,8 @@ export function parseHtmlFragment(raw: string, numIds: NumIds): PmNode[] {
       const t = (el.textContent ?? '').trim()
       if (t) out.push(blockNode('docParagraph', {}, [{ type: 'text', text: t }]))
     }
-  })
+  }
+  parsed.body.childNodes.forEach(visit)
   return out
 }
 

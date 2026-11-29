@@ -28,6 +28,8 @@ import {
   wrapWidthSig,
   docGridPitchPt,
   sectionCharSpaceSpecs,
+  sectionCharCellSpecs,
+  docCharCellPt,
   docCharSpacePt,
   singleByteCharSpacePt,
   sectionColGeom,
@@ -77,6 +79,16 @@ const block = (top: number, height: number, extra?: Partial<BlockBox>): BlockBox
   height,
   ...extra,
 })
+
+import {
+  charCellSpacingCss,
+  charPitchPt,
+  charSpaceForPitch,
+  charSpaceInRange,
+  charsPerLine,
+  gridBaseSizePt,
+  maxCharsPerLine,
+} from '../src/renderer/char-grid'
 
 describe('computePageSlices', () => {
   it('empty document yields one page', () => {
@@ -1129,6 +1141,72 @@ describe('sectionCharSpaceSpecs / docCharSpacePt — docGrid character grid', ()
     expect(specs[0].el).toBe(blocks[1].el)
     expect(specs[0].charSpacePt).toBeCloseTo(-820 / 4096, 6)
     expect(docCharSpacePt(secsList)).toBeNull()
+  })
+})
+
+// Word probe 2026-10-22 (direct PDF, snapToChars charSpace=-820 in a file that
+// states no size): MS Mincho 10.5pt advances 11.8pt per character with the
+// glyph centred (first origin +0.65pt), an Arial 12pt run keeps its natural
+// advances and sits centred in 11 cells (129.8pt for 122.1pt of text). Two
+// files written by Word (12pt/+37949 and 10.5pt/+49418) state the same pitch
+// as their drawing grid: default paragraph size + charSpace/4096.
+describe('sectionCharCellSpecs / docCharCellPt: snapToChars cells', () => {
+  const snapSec = (charSpace?: number) =>
+    sec({
+      docGrid: {
+        type: 'snapToChars',
+        linePitch: 329,
+        ...(charSpace !== undefined && { charSpace }),
+      },
+    })
+  const el = () => document.createElement('p')
+
+  it('the cell is the base size plus charSpace/4096 pt', () => {
+    expect(docCharCellPt([snapSec(-820)], 12)).toBeCloseTo(11.8, 3)
+    expect(docCharCellPt([snapSec(37949)], 12)).toBeCloseTo(425.3 / 20, 2)
+    expect(docCharCellPt([snapSec(49418)], 10.5)).toBeCloseTo(451.3 / 20, 2)
+    expect(docCharCellPt([snapSec()], 10.5)).toBe(10.5)
+    expect(gridBaseSizePt(undefined, undefined)).toBe(12)
+    expect(gridBaseSizePt(undefined, { sizeHalfPoints: 21 })).toBe(10.5)
+  })
+
+  it('a snapped section takes the line grid and no per-character delta', () => {
+    expect(docGridPitchPt([snapSec(-820)])).toBeCloseTo(16.45, 6)
+    expect(docCharSpacePt([snapSec(-820)])).toBeNull()
+  })
+
+  it('other grids have no cells; mixed documents carry the cell per block', () => {
+    const lines = sec({ docGrid: { type: 'linesAndChars', linePitch: 329, charSpace: -820 } })
+    expect(docCharCellPt([lines], 12)).toBeNull()
+    expect(docCharCellPt([sec({})], 12)).toBeNull()
+    const blocks = [
+      block(0, 100, { section: 0, el: el() }),
+      block(100, 100, { section: 1, el: el() }),
+    ]
+    expect(sectionCharCellSpecs(blocks, [snapSec(-820), snapSec(-820)], 12)).toEqual([])
+    expect(docCharCellPt([lines, snapSec(-820)], 12)).toBeNull()
+    const specs = sectionCharCellSpecs(blocks, [lines, snapSec(-820)], 12)
+    expect(specs).toHaveLength(1)
+    expect(specs[0].el).toBe(blocks[1].el)
+    expect(specs[0].charCellPt).toBeCloseTo(11.8, 3)
+  })
+
+  it('a full-width character advances by as many whole cells as its size needs', () => {
+    expect(charCellSpacingCss(11.8)).toBe('calc(round(up, 1em - 0.01px, 11.8pt) - 1em)')
+  })
+
+  it('counts characters per line from the pitch and back', () => {
+    // Letter with 3.17 cm margins at 11pt: 39 characters of 11pt, 43 at the narrowest cell
+    const width = 432.3
+    expect(charsPerLine(width, charPitchPt(11, 0))).toBe(39)
+    expect(maxCharsPerLine(width, 11)).toBe(43)
+    for (const count of [20, 35, 39, 43]) {
+      const space = charSpaceForPitch(11, width / count)
+      expect(charsPerLine(width, charPitchPt(11, space))).toBe(count)
+      expect(charSpaceInRange(space, width, 11)).toBe(true)
+    }
+    expect(charSpaceInRange(charSpaceForPitch(11, width / 50), width, 11)).toBe(false)
+    expect(charSpaceInRange(0.5, width, 11)).toBe(false)
   })
 })
 
@@ -5714,7 +5792,11 @@ describe('computeSectionedSlicesF2 — multi-cell rows split per cell (Word row 
     expect(first.rowFills![0].targetPx).toBeCloseTo(310.2)
     expect(first.rowFills![0].extraPx).toBeCloseTo(9.8)
     const attrs = rowFillAttrs(first.rowFills![0].targetPx, first.rowFills![0].extraPx)
-    expect(attrs).toEqual({ style: 'height:310px', 'data-split-extra': '9.6' })
+    expect(attrs).toEqual({
+      style: 'height:310px',
+      'data-row-fill': '1',
+      'data-split-extra': '9.6',
+    })
     const again = plan({ height: 310, contentBottom: 300.4, cells, splitExtra: 9.6 })
     expect(again.rowFills![0].targetPx).toBeCloseTo(310.2)
     expect(again.rowFills![0].extraPx).toBeCloseTo(9.8)
@@ -6278,6 +6360,73 @@ describe('vertical-text sections (sectPr w:textDirection)', () => {
     expect(specs[2].vertical!.marginBottomPx).toBeCloseTo(180 - 150 - L, 3)
   })
 
+  it('a table stays upright: it hangs at the flow position, takes no room, and the blocks beside it start past it', () => {
+    const table = document.createElement('table')
+    table.className = 'doc-table'
+    const [before, beside, past] = Array.from({ length: 3 }, () => document.createElement('p'))
+    // measured with the table already out of the flow: the next block starts where it does
+    const blocks: BlockBox[] = [
+      { ...lineBlock(0, [40]), section: 0, el: before },
+      { ...lineBlock(50, [30]), section: 0, el: table },
+      { ...lineBlock(50, [100]), section: 0, el: beside },
+      { ...lineBlock(260, [20]), section: 0, el: past },
+    ]
+    const secs = [vert()]
+    const geoms = sectionGeoms(secs)
+    const W = geoms[0].contentHeight
+    const L = geoms[0].contentWidth!
+    const specs = verticalTextSpecs(
+      blocks,
+      [{ start: 0, end: 280, section: 0 }],
+      secs,
+      geoms,
+      () => ({
+        widthPx: 200,
+        leftPx: -7,
+      }),
+    )
+    const [, t, p1, p2] = specs
+    // no line length for the table: it keeps its own width
+    expect(t.widthPx).toBeUndefined()
+    // right edge at the flow position (W - 50), top at the line start
+    expect(t.dx).toBeCloseTo(W - 50 - 200 + 7, 3)
+    expect(t.dy).toBe(-50)
+    expect(t.vertical).toMatchObject({ table: { heightPx: 30 }, marginBottomPx: -30 })
+    expect(t.vertical!.insetPx).toBeUndefined()
+    // the paragraph that starts within the table's 200px begins its lines 30px in
+    expect(p1.vertical!.insetPx).toBe(30)
+    expect(p1.dx).toBeCloseTo(W - 50 - 100, 3)
+    expect(p1.vertical!.marginBottomPx).toBeCloseTo(210 - L, 3)
+    // 260 is past 50 + 200: full-length lines again
+    expect(p2.vertical!.insetPx).toBeUndefined()
+    expect(specs[0].vertical!.insetPx).toBeUndefined()
+  })
+
+  it('a second table beside the first hangs below it, and text beside both starts below both', () => {
+    const [t1, t2] = Array.from({ length: 2 }, () => {
+      const t = document.createElement('table')
+      t.className = 'doc-table'
+      return t
+    })
+    const p = document.createElement('p')
+    const blocks: BlockBox[] = [
+      { ...lineBlock(0, [30]), section: 0, el: t1 },
+      { ...lineBlock(0, [45]), section: 0, el: t2 },
+      { ...lineBlock(0, [20]), section: 0, el: p },
+    ]
+    const secs = [vert()]
+    const specs = verticalTextSpecs(
+      blocks,
+      [{ start: 0, end: 20, section: 0 }],
+      secs,
+      sectionGeoms(secs),
+      () => ({ widthPx: 150, leftPx: 0 }),
+    )
+    expect(specs[0].dy).toBe(0)
+    expect(specs[1].dy).toBe(30)
+    expect(specs[2].vertical!.insetPx).toBe(75)
+  })
+
   it('measured inline extras win over the live margins when trimming the line length', () => {
     const el = document.createElement('p')
     el.style.marginLeft = '30px'
@@ -6367,6 +6516,24 @@ describe('vertical-text sections (sectPr w:textDirection)', () => {
       /^\.pv-page\[data-pv-page="1"\] \.pv-content > \[data-idx="2"\]\{visibility:visible;--pv-vdx:/,
     )
     expect(rules).toHaveLength(5)
+  })
+
+  it('verticalPageCss shows an upright table on the page it starts on only, at its canvas place', () => {
+    const table = document.createElement('table')
+    table.dataset.idx = '0'
+    table.classList.add('doc-vert-table')
+    // its 40px of height reach past the page end at 100
+    const blocks: BlockBox[] = [{ ...lineBlock(80, [40]), section: 0, el: table }]
+    const slices: PageSlice[] = [
+      { start: 0, end: 100, section: 0 },
+      { start: 100, end: 200, section: 0 },
+    ]
+    const secs = [vert()]
+    const rules = verticalPageCss(blocks, slices, secs, sectionGeoms(secs)).split('\n')
+    expect(rules).toContain(
+      '.pv-page[data-pv-page="0"] .pv-content > [data-idx="0"]{visibility:visible;}',
+    )
+    expect(rules.filter((r) => r.includes('[data-idx="0"]'))).toHaveLength(1)
   })
 })
 

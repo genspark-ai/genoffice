@@ -1375,6 +1375,9 @@ export interface SlidesApi {
   getTheme: () => Promise<UiTheme>
   /** theme switched from the shell home page */
   onThemeChanged: (handler: (theme: UiTheme) => void) => () => void
+  /** app-wide measurement unit (Settings ▸ General), a MeasurementUnitState from the shell */
+  getMeasurementUnit?: () => Promise<unknown>
+  onMeasurementUnitChanged?: (handler: (state: unknown) => void) => () => void
   /** shell-wide AutoSave default (see useAutoSavePref) */
   getAutoSaveDefault: () => Promise<AutoSaveDefault>
   onAutoSaveDefaultChanged: (handler: (value: AutoSaveDefault) => void) => () => void
@@ -1807,6 +1810,8 @@ export interface SlidesApi {
   aiGskStatus: (withEmail?: boolean) => Promise<GenSparkAccountStatus>
   /** Open the browser to log into Genspark (fire-and-forget; aiGskStatus turns logged-in once done) */
   aiGskLogin: () => Promise<void>
+  /** A browser-approved Genspark login landed (whichever surface started it) */
+  onGskLoginLanded: (handler: () => void) => () => void
   /** Record a run that ended without a usable reply, for post-mortem (fire-and-forget, never throws) */
   aiLogRunFailure: (entry: AiRunFailure) => Promise<void>
   webSearch: (

@@ -33,6 +33,16 @@ import { effectivePPrStyle, effectiveRPrStyle } from './effective-css'
 import { setDkBackground, setDkBackgroundImage, setDkBorder, setDkColor } from './dark-page'
 import { INLINE_RULE_CLASS, inlineRuleDecls } from './inline-rule'
 import { hfParasOf } from './hf-text'
+import { docHyphenationSig } from './hyphenation'
+import {
+  STATIC_HYPH_CLASS,
+  appendPieces,
+  enforceStaticLineRules,
+  hyphenPieces,
+  scheduleStaticLineRules,
+  staticHyphenationOn,
+} from './hyphenation-static'
+import { underlineDecls } from './run-typography'
 import { currentRevisionDisplay, runHiddenIn } from './revision-view'
 import { borderMergeFlags, type ParaBorderAttrs } from './para-border-merge'
 import {
@@ -52,6 +62,7 @@ import {
 export {
   PARA_BORDER_SHADOW,
   paraBorderCss,
+  paraBorderDropColor,
   paraBorderLinesWithPad,
   paraBorderPadding,
   paraBorderPaddingDecls,
@@ -460,6 +471,13 @@ function applyRunStyle(span: HTMLElement, run: Run): void {
   else if (italic === false) span.style.fontStyle = 'normal'
   const deco = [run.underline && 'underline', run.strike && 'line-through'].filter(Boolean)
   if (deco.length > 0) span.style.textDecoration = deco.join(' ')
+  // one declaration styles every line of the span: a struck run keeps plain lines
+  if (run.underline && !run.strike) {
+    for (const decl of underlineDecls(run.underlineStyle, run.underlineColor)) {
+      const at = decl.indexOf(':')
+      span.style.setProperty(decl.slice(0, at), decl.slice(at + 1))
+    }
+  }
   if (run.color) {
     span.style.color = `#${run.color}`
     setDkColor(span, run.color) // dark-page twin; the authored color stays the declaration
@@ -1108,7 +1126,7 @@ export function hfReservedHeightPx(
     ? `s${[stripGeom.marginLeft, stripGeom.marginRight, stripGeom.marginTop, stripGeom.marginBottom, stripGeom.headerStripTop, stripGeom.footerDist, stripGeom.pageW, stripGeom.pageH, stripGeom.stripLeft ?? ''].map((v) => Math.round(Number(v))).join(':')}${stripGeom.legacyBands ? 'L' : ''}`
     : hfProbeGeomKey(value, estGeom)
   const key =
-    `${kind}|${Math.round(contentWidthPx)}|${geomKey}|${mountedDocCssSig()}|${hfProbeFontEpoch}|` +
+    `${kind}|${Math.round(contentWidthPx)}|${geomKey}|${mountedDocCssSig()}|${hfProbeFontEpoch}|${docHyphenationSig()}|` +
     `${JSON.stringify(value, noDataUrl)}|` +
     probeImages
       .map((im) => `${JSON.stringify({ ...im, dataUrl: im.dataUrl.length, wordArt: undefined })}`)
@@ -1153,6 +1171,7 @@ export function hfReservedHeightPx(
       }
     }
     host.replaceChildren(el)
+    enforceStaticLineRules(el)
     dom = hfFlowHeightPx(el)
     host.replaceChildren()
     if (hfHeightCache.size >= HF_HEIGHT_CACHE_MAX) {
@@ -1475,7 +1494,9 @@ function hfRunNodes(
   display: (text: string) => string,
   imgClass: string,
 ): void {
-  for (const run of runs) {
+  const texts = runs.map((run) => display(run.text))
+  const pieces = hyphenPieces(texts)
+  runs.forEach((run, k) => {
     if (run.image?.rule) {
       const rule = document.createElement('span')
       rule.className = INLINE_RULE_CLASS
@@ -1484,18 +1505,19 @@ function hfRunNodes(
         sizeHalfPoints: run.sizeHalfPoints,
       }).join(';')
       host.append(rule)
-      if (!run.text) continue
+      if (!run.text) return
     } else if (run.image) {
       const im = hfImgNode(run.image)
       im.classList.add(imgClass)
       host.append(im)
-      if (!run.text) continue
+      if (!run.text) return
     }
     const span = document.createElement('span')
-    span.textContent = display(run.text)
+    if (pieces && pieces[k].length > 1) appendPieces(span, pieces[k])
+    else span.textContent = texts[k]
     applyRunStyle(span, run)
     host.append(span)
-  }
+  })
 }
 
 /** the spanning cell's overlay box: inside the cell margins, top-aligned */
@@ -1731,8 +1753,27 @@ export function hfImageHangsOnPara(img: HfImage): boolean {
   )
 }
 
+/** what a row-anchored picture's strip x subtracts to become row-local: the row box's start-edge
+ *  offset, or for a cell-measured x under a floated row only the tblInd the parser baked in */
+export function hfRowBoxLeftPx(
+  row: HfTableRow | undefined,
+  geom?: HfRowGeom,
+  cellMeasured = false,
+): number {
+  if (!row || row.bidiVisual) return 0
+  const indent = (row.indentTwips ?? 0) / TWIPS_PER_PX
+  if (row.float && cellMeasured) return indent
+  const floated = hfRowFloatLeftPx(row, geom)
+  if (floated != null) return floated
+  return row.align ? 0 : indent
+}
+
 /** placement of such an image inside its (position: relative) anchor row */
-export function hfAnchoredImgStyle(img: HfImage, geom?: HfStripGeom): Record<string, string> {
+export function hfAnchoredImgStyle(
+  img: HfImage,
+  geom?: HfStripGeom,
+  rowLeftPx = 0,
+): Record<string, string> {
   const style: Record<string, string> = { position: 'absolute', top: `${img.posYPx ?? 0}px` }
   if (geom) {
     const pos = hfFloatPagePos(img, {
@@ -1746,7 +1787,7 @@ export function hfAnchoredImgStyle(img: HfImage, geom?: HfStripGeom): Record<str
       sectMarginTop: geom.marginTop,
       sectMarginBottom: geom.marginBottom,
     })
-    style.left = `${pos.x - (geom.stripLeft ?? geom.marginLeft)}px`
+    style.left = `${pos.x - (geom.stripLeft ?? geom.marginLeft) - rowLeftPx}px`
     if (pos.translateX) style.transform = `translateX(${pos.translateX}%)`
   } else style.left = `${img.posXPx ?? 0}px`
   if (img.widthPx) style.width = `${img.widthPx}px`
@@ -1799,6 +1840,10 @@ export function makeGapHfEl(opts: {
   }
   const wrap = document.createElement('div')
   wrap.className = `page-hf page-hf-${kind} page-gap-hf`
+  if (staticHyphenationOn()) {
+    wrap.classList.add(STATIC_HYPH_CLASS)
+    scheduleStaticLineRules()
+  }
   wrap.contentEditable = 'false'
   if (geom) {
     for (const style of hfObstacleStyles(hfSideWrapObstacles(kind, images, geom))) {
@@ -2017,7 +2062,8 @@ export function makeGapHfEl(opts: {
     if (!anchor) continue
     anchor.classList.add('page-hf-anchor')
     const el = hfImgNode(img)
-    assignStyle(el, hfAnchoredImgStyle(img, geom))
+    const rowLeft = hfRowBoxLeftPx(paras[img.anchorPara!]?.row, rowGeom, img.posHRel === 'margin')
+    assignStyle(el, hfAnchoredImgStyle(img, geom, rowLeft))
     anchor.append(el)
   }
   return wrap
