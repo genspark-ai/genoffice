@@ -2415,13 +2415,15 @@ export function rawPprOfParagraph(pXml: string): string {
 
 /**
  * The pPr the record reverts to: the old <w:pPr> element carried inside the
- * paragraph's own w:pPrChange, or null when the record has none. Rejecting a
- * paragraph-property revision restores it wholesale.
+ * paragraph's own w:pPrChange, or null when the record has none. An empty old
+ * pPr (Word writes a self-closing <w:pPr/> when the pre-revision paragraph had
+ * no direct formatting) is returned as-is, so a reject restores that empty
+ * state wholesale instead of falling back to the accept branch.
  */
 export function pPrChangeOldXml(rawPPr: string): string | null {
   const start = rawPPr.indexOf('<w:pPrChange')
   if (start === -1) return null
-  const m = /<w:pPr(?: [^>]*)?>[\s\S]*?<\/w:pPr>/.exec(rawPPr.slice(start))
+  const m = /<w:pPr(?: [^>]*)?\/>|<w:pPr(?: [^>]*)?>[\s\S]*?<\/w:pPr>/.exec(rawPPr.slice(start))
   return m ? m[0] : null
 }
 

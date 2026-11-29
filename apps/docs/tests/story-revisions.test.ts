@@ -383,4 +383,55 @@ describe('textbox paragraph-property revisions (#2892)', () => {
     expect(reopened.blocks[0].textboxes![0].paras[0].align).toBe('center')
     editor.destroy()
   })
+
+  it('Reject with an empty old pPr restores no direct formatting and keeps it in the saved XML', async () => {
+    // Word records "no direct formatting before the change" as an empty old
+    // pPr — self-closing <w:pPr/> in real files (the most common shape), and
+    // <w:pPr></w:pPr> as the empty-pair form. A reject must clear the centering
+    // instead of falling back to the accept branch.
+    for (const oldPprXml of ['<w:pPr/>', '<w:pPr></w:pPr>']) {
+      const emptyOldXml =
+        '<w:txbxContent><w:p><w:pPr>' +
+        '<w:jc w:val="center"/>' +
+        '<w:pPrChange w:id="41" w:author="Reviewer" w:date="2026-10-01T00:00:00Z">' +
+        oldPprXml +
+        '</w:pPrChange>' +
+        '</w:pPr><w:r><w:t>Box text</w:t></w:r></w:p></w:txbxContent>'
+      const body = TXBX_PARAGRAPH.replace(/<w:txbxContent>[\s\S]*?<\/w:txbxContent>/, emptyOldXml)
+      const parsed = await parseDocx(await buildDocx({ bodyXml: body }))
+      const editor = new Editor({
+        extensions: editorExtensions,
+        content: blocksToPmDoc(parsed.blocks),
+      })
+      const revs = collectTextboxRevisions(editor.state.doc)
+      expect(revs.map((r) => [r.kind, r.author])).toEqual([['pPrChange', 'Reviewer']])
+      expect(editor.state.doc.firstChild!.attrs.textboxes[0].paras[0].align).toBe('center')
+      const node = editor.state.doc.nodeAt(0)!
+      const boxes = resolveTextboxes(
+        node.attrs.textboxes,
+        revs.map((r) => r.story),
+        'reject',
+      )
+      const para = boxes[0].paras[0]
+      expect(para.align).toBeUndefined()
+      expect(para.pPrChange).toBeUndefined()
+      expect(para.pPrResolved).toBe('reject')
+      editor.view.dispatch(
+        editor.state.tr.setNodeMarkup(0, undefined, { ...node.attrs, textboxes: boxes }),
+      )
+      const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+      const saved = await saveDocx(parsed, plan.saveBlocks)
+      const xml = await (await JSZip.loadAsync(saved)).file('word/document.xml')!.async('string')
+      expect(countTrackedChangesXml(xml)).toBe(0)
+      // the saved paragraph carries the record's empty old pPr: no alignment of
+      // its own and no revision record left in the file
+      const txbx = /<w:txbxContent[\s\S]*?<\/w:txbxContent>/.exec(xml)![0]
+      expect(txbx).toContain(oldPprXml)
+      expect(txbx).not.toContain('w:pPrChange')
+      expect(txbx).not.toContain('w:jc')
+      const reopened = await parseDocx(saved)
+      expect(reopened.blocks[0].textboxes![0].paras[0].align).toBeUndefined()
+      editor.destroy()
+    }
+  })
 })

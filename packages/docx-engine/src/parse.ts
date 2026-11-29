@@ -2917,13 +2917,17 @@ function collectTxbxParas(
         }
         const oldPpr = findChild(pPrChange, 'w:pPr')
         if (oldPpr)
-          para.pPrChangeOld = extractParaFormat(
-            oldPpr,
-            ctx.themeColors,
-            levelBidi ??
-              (styleId ? ctx.styles.get(styleId)?.display?.bidi : undefined) ??
-              ctx.docDefaults?.bidi,
-          )
+          // an old pPr with no modeled keys still counts ({}): Word writes an
+          // empty <w:pPr/> for "no direct formatting before the change", and a
+          // reject must restore that state, not fall back to accept (#2892)
+          para.pPrChangeOld =
+            extractParaFormat(
+              oldPpr,
+              ctx.themeColors,
+              levelBidi ??
+                (styleId ? ctx.styles.get(styleId)?.display?.bidi : undefined) ??
+                ctx.docDefaults?.bidi,
+            ) ?? {}
       }
       if (spaceOnlyRuns(para.runs) && !hasLayoutRunContent(child)) {
         const markSz = emptyParaSizeHalfPoints(child, pPr, true)
