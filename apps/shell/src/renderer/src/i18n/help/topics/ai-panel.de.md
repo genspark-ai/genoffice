@@ -20,6 +20,7 @@ Jeder Editor kann den KI-Bereich aufrufen: Etwas auswählen, eine Anweisung gebe
 - **PDF**: Fragen und Zusammenfassungen zum ausgewählten Text oder zu ausgewählten Seiten.
 - **Markdown / HTML**: umformulieren, ausbauen, übersetzen.
 - **Start ▸ Ask AI** antwortet aus Ihren markierten Dateien und nennt die Quellen — das Wissensbasis-Panel hat im Start-Kapitel einen eigenen Abschnitt, und das Docs-KI-Panel beherrscht dieselbe Fähigkeit.
+- Im Ask-Eingabefeld öffnet die Eingabe von **@** die Dateiauswahl der Wissensbasis, um eine Datei in der Frage zu referenzieren.
 
 ## Zurückrollen und Sicherheit
 

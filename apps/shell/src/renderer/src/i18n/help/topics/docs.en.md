@@ -21,6 +21,7 @@ Tabs: **Home / Insert / Draw / Layout / Design / References / Review / View**, p
 - **Inferred outline**: when the file has no heading styles of its own, paragraphs that look like headings — short bold, all-caps or numbered lines — show up in the navigation pane and the story view marked as inferred; applying a heading style makes them real.
   - **Dark Mode** darkens the page and the canvas around it, never the ribbon — Word's split between a dark editing surface and a dark window. The choice is remembered, and it wins over the app theme either way.
   - **Split** opens a second pane below that scrolls independently and mirrors the first; close it with the × on its edge.
+  - **Story** in the View tab is a single-column writing surface without the page chrome, for writing without the document formatting; the bottom bar holds **List / Focus / Leave Story**, and Focus keeps the line you are typing in the middle of the window while the rest dims.
 
 ## The navigation pane
 
@@ -49,7 +50,7 @@ stays navigable.
 
 Right-click anywhere in the body — the menu follows what you clicked. Main groups:
 
-- **Clipboard**: cut / copy / paste / **paste as plain text**.
+- **Clipboard**: cut / copy / paste / **paste as plain text**.; **Paste and Match Formatting** in the Edit menu pastes plain text without Markdown parsing.
 - **Font, paragraph**: change family and size, bold/italic/underline, alignment/indent/spacing without visiting the ribbon.
 - **Synonyms**: lists synonyms for the selected word; click one to replace.
 - **Translate** (AI): translate the selection into the target language (English, Simplified Chinese, Japanese, Korean, French, German, Spanish, ...) via the AI panel.

@@ -20,6 +20,7 @@ Lapok: **Kezdőlap / Beszúrás / Rajzolás / Elrendezés / Tervezés / Hivatkoz
 - **Nézet**: öt mód a fájl megtekintésére — **Nyomtatási elrendezés**, **Webes elrendezés**, **Vázlat**, **Olvasó mód** és **Oldal-előnézet**; kicsinyítés/nagyítás/100%/oldalszélesség/egy oldal; **AI-panel**; **Sötét mód**; vonalzó, rácsvonalak és a navigációs panel; **Új lap**, **Felosztás** és **Váltás lapok között**; a kereshető **billentyűparancs-ablak**.
   - A **Sötét mód** besötétíti az oldalt és a körülötte lévő vásznat, de sosem a menüszalagot — ugyanúgy, ahogy a Wordben is különválik a sötét szerkesztőfelület és a sötét ablak. A választás megmarad, és minden esetben elsőbbséget élvez az alkalmazás témájával szemben.
   - A **Felosztás** egy második panelt nyit alul, amely önállóan görget, és az elsőt tükrözi; a szélén lévő ×-szel zárható be.
+  - A **Történet** a Nézet lapon egyetlen oszlopos írófelület oldaldíszek nélkül, a dokumentum formázása nélküli íráshoz; az alsó sáv a **Lista / Fókusz / Kilépés a történetből** gombokat adja, a Fókusz pedig az ablak közepén tartja azt a sort, ahol éppen írsz, miközben a többi elsötétül.
 - **Következtetett vázlat**: a címsorhoz hasonló, de címsorstílus nélküli bekezdések következtetett jelöléssel jelennek meg a **Vázlatnézetben** és a **Történetnézetben** — de csak addig, amíg a dokumentum egyáltalán nem tartalmaz valódi címsorstílust; címsorstílus alkalmazásával valódi címsorokká válnak.
 
 ## A navigációs panel
@@ -40,7 +41,7 @@ A **vázlat** a címsorfa. Kattints benne jobb gombbal egy címsorra, hogy ne cs
 
 Kattints jobb gombbal bárhol a szövegtörzsben — a menü attól függ, amire kattintottál. Fő csoportok:
 
-- **Vágólap**: kivágás / másolás / beillesztés / **beillesztés egyszerű szövegként**.
+- **Vágólap**: kivágás / másolás / beillesztés / **beillesztés egyszerű szövegként**. a Szerkesztés menü **Beillesztés a formátum egyeztetésével** parancsa Markdown-elemzés nélkül illeszt be egyszerű szöveget.
 - **Betűtípus, bekezdés**: betűtípus és méret, félkövér/dőlt/aláhúzott, igazítás/behúzás/sorköz módosítása a menüszalag használata nélkül.
 - **Szinonimák**: felsorolja a kijelölt szó szinonimáit; kattints az egyikre a cseréhez.
 - **Fordítás** (AI): a kijelölés lefordítása a célnyelvre (angol, egyszerűsített kínai, japán, koreai, francia, német, spanyol, ...) az AI-panelen keresztül.

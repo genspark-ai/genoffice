@@ -20,6 +20,7 @@ Tabs: **Start / Einfügen / Zeichnen / Layout / Entwurf / Referenzen / Überprü
 - **Ansicht**: fünf Wege, die Datei anzusehen — **Drucklayout**, **Weblayout**, **Gliederung**, **Lesemodus** und **Seitenvorschau**; Verkleinern/Vergrößern/100 %/Seitenbreite/Eine Seite; **KI-Bereich**; **Dunkler Modus**; Lineal, Gitternetzlinien und der Navigationsbereich; **Neue Registerkarte**, **Teilen** und **Registerkarte wechseln**; der durchsuchbare Dialog für **Tastenkombinationen**.
   - **Dunkler Modus** dunkelt die Seite und die Arbeitsfläche um sie herum ab, niemals das Menüband — Words Trennung zwischen dunkler Bearbeitungsfläche und dunklem Fenster. Die Wahl wird gemerkt und gewinnt in jedem Fall über das App-Design.
   - **Teilen** öffnet darunter einen zweiten Bereich, der unabhängig scrollt und den ersten spiegelt; schließen Sie ihn mit dem × an seinem Rand.
+  - **Story** im Tab Ansicht ist eine einspaltige Schreibfläche ohne Seitendekoration, zum Schreiben ohne die Formatierung des Dokuments; die Leiste unten bietet **Liste / Fokus / Story verlassen**, und Fokus hält die Zeile, in der Sie schreiben, in der Fenstermitte, während der Rest abdunkelt.
 - **Abgeleitete Gliederung**: Absätze, die wie Überschriften aussehen, aber keinen Überschriftenstil haben, erscheinen in der **Gliederungsansicht** und der **Story-Ansicht** als abgeleitet — und nur, solange das Dokument überhaupt keine echten Überschriftenstile enthält; mit einem Überschriftenstil werden sie echte Überschriften.
 
 ## Der Navigationsbereich
@@ -40,7 +41,7 @@ Tabs: **Start / Einfügen / Zeichnen / Layout / Entwurf / Referenzen / Überprü
 
 Rechtsklicken Sie irgendwo im Text — das Menü richtet sich nach dem, was Sie angeklickt haben. Wichtigste Gruppen:
 
-- **Zwischenablage**: Ausschneiden / Kopieren / Einfügen / **Unformatierter Unicode-Text einfügen**.
+- **Zwischenablage**: Ausschneiden / Kopieren / Einfügen / **Unformatierter Unicode-Text einfügen**. **Einfügen und Formatierung anpassen** im Menü Bearbeiten fügt reinen Text ein, ohne Markdown zu parsen.
 - **Schriftart, Absatz**: Schriftart und -größe, Fett/Kursiv/Unterstrichen, Ausrichtung/Einzug/Abstand ändern, ohne zum Menüband zu gehen.
 - **Synonyme**: listet Synonyme zum ausgewählten Wort auf; ein Klick ersetzt es.
 - **Übersetzen** (KI): übersetzt die Auswahl über den KI-Bereich in die Zielsprache (Englisch, vereinfachtes Chinesisch, Japanisch, Koreanisch, Französisch, Deutsch, Spanisch, …).

@@ -20,6 +20,7 @@ Tabs: **Start / Invoegen / Tekenen / Indeling / Ontwerpen / Verwijzingen / Contr
 - **Beeld**: vijf manieren om het bestand te bekijken — **Afdrukweergave**, **Webindeling**, **Overzicht**, **Leesmodus** en **Paginavoorbeeld**; uitzoomen/innen/100 %/paginabreedte/één pagina; **AI-deelvenster**; **Donkere modus**; liniaal, rasterlijnen en het navigatiedeelvenster; **Nieuw tabblad**, **Splitsen** en **Tabbladen wisselen**; het doorzoekbare dialoogvenster met **sneltoetsen**.
   - **Donkere modus** verduistert de pagina en het tekenvlak eromheen, nooit het lint — Words splitsing tussen een donker bewerkingsvlak en een donker venster. De keuze wordt onthouden en wint hoe dan ook boven het app-thema.
   - **Splitsen** opent daaronder een tweede deelvenster dat onafhankelijk scrolt en het eerste spiegelt; sluit het met de × op de rand.
+  - **Story** in het tabblad Beeld is een schrijfvlak met één kolom zonder paginasiersels, om te schrijven zonder de opmaak van het document; de balk onderaan biedt **Lijst / Focus / Story verlaten**, en Focus houdt de regel waar u typt in het midden van het venster terwijl de rest dimt.
 - **Afgeleide structuur**: alinea's die op koppen lijken maar geen kopstijl hebben, verschijnen gemarkeerd als afgeleid in de **Overzichtsweergave** en de **Storyweergave** — maar alleen zolang het document helemaal geen echte kopstijlen bevat; met een kopstijl worden het echte koppen.
 
 ## Het navigatievenster
@@ -53,7 +54,7 @@ navigeren:
 
 Rechtermuisklik ergens in de tekst — het menu volgt waarop je klikte. Hoofdgroepen:
 
-- **Klembord**: knippen / kopiëren / plakken / **plakken als platte tekst**.
+- **Klembord**: knippen / kopiëren / plakken / **plakken als platte tekst**. **Plakken met bijpassende opmaak** in het menu Bewerken plakt platte tekst zonder Markdown te parsen.
 - **Lettertype, alinea**: lettertype en maat wijzigen, vet/curatief/onderstreept, uitlijning/inspringen/regelafstand zonder naar het lint te gaan.
 - **Synoniemen**: toont synoniemen voor het geselecteerde woord; klik er een aan om het te vervangen.
 - **Vertalen** (AI): vertaalt de selectie naar de doeltaal (Engels, vereenvoudigd Chinees, Japans, Koreaans, Frans, Duits, Spaans, ...) via het AI-paneel.

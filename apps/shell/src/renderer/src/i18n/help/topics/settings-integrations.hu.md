@@ -23,6 +23,7 @@ Világos / sötét / rendszer szerinti. A „rendszer szerinti” az operációs
 - **AI-oldalsáv pozíciója** (bal vagy jobb), **AI-panel szövegmérete** és **Helyesírás-ellenőrzés az AI-csevegésben**.
 - **AI-panel megnyitása új dokumentumokban** — kikapcsolva az új dokumentum összecsukott panellel indul, és egy kattintással előhívható.
 - Az **Összes dokumentum automatikus mentése** minden szerkesztőben alapértelmezetten bekapcsolja az automatikus mentést; egy-egy ablakban továbbra is kikapcsolhatod.
+- **Kizárt mappák** — e mappák fájljai nem kerülnek a legutóbbiakba, a keresésbe és a munkamenet-helyreállításba.
 - **Mentési hely** egy **Módosítás** gombbal, valamint az **Alapértelmezett alkalmazás Office-dokumentumokhoz**, amellyel a .docx / .xlsx / .pptx fájlokat a GenOffice-hoz rendelheted.
 
 ## AI média és keresés

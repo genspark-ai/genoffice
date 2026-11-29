@@ -23,6 +23,7 @@ Light / Dark / System. System follows the OS appearance, and the editors re-skin
 - **AI sidebar position** (left or right), **AI panel text size**, and **Spell check in AI chat**.
 - **Open the AI panel in new documents** — off, a new document starts with the panel collapsed and one click away.
 - **Auto-save all documents** turns AutoSave on by default in every editor; you can still switch it off for one window.
+- **Excluded folders** — files under them stay out of recents, search and session restore.
 - **Save Location** with a **Change** button, and **Default app for Office documents** to claim .docx / .xlsx / .pptx for GenOffice.
 
 ## AI Media & Search

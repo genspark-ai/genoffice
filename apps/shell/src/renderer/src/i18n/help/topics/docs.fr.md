@@ -20,6 +20,7 @@ Onglets : **Accueil / Insertion / Dessin / Mise en page / Création / Référenc
 - **Affichage** : cinq façons de regarder le fichier — **Page**, **Web**, **Plan**, **Mode Lecture** et **Aperçu des pages** ; zoom arrière/avant/100 %/largeur de la page/une page ; **Volet IA** ; **Mode sombre** ; règle, quadrillage et volet de navigation ; **Nouvel onglet**, **Fractionner** et **Changer d'onglet** ; la boîte de dialogue de **raccourcis clavier** consultable.
   - **Mode sombre** assombrit la page et le canevas autour d’elle, jamais le ruban — la séparation de Word entre une surface d’édition sombre et une fenêtre sombre. Le choix est mémorisé et l’emporte sur le thème de l’application dans tous les cas.
   - **Fractionner** ouvre un second volet en dessous qui défile indépendamment et reflète le premier ; fermez-le avec le × sur son bord.
+  - **Story** dans l’onglet Affichage est une surface d’écriture en une seule colonne, sans le décor de page, pour écrire sans la mise en forme du document ; la barre du bas propose **Liste / Focus / Quitter Story**, et Focus garde la ligne où vous écrivez au milieu de la fenêtre pendant que le reste s’assombrit.
 - **Plan déduit** : les paragraphes qui ressemblent à des titres sans style de titre apparaissent marqués comme déduits dans le mode **Plan** et le mode **Story** — mais seulement tant que le document ne contient aucun vrai style de titre ; appliquer un style de titre les rend réels.
 
 ## Le volet de navigation
@@ -40,7 +41,7 @@ Onglets : **Accueil / Insertion / Dessin / Mise en page / Création / Référenc
 
 Clic droit n’importe où dans le corps — le menu correspond à ce que vous avez cliqué. Principaux groupes :
 
-- **Presse-papiers** : couper / copier / coller / **collier en texte brut**.
+- **Presse-papiers** : couper / copier / coller / **collier en texte brut**. **Coller et respecter la mise en forme** dans le menu Édition colle du texte brut sans analyser le Markdown.
 - **Police, paragraphe** : changer la police et la taille, gras/italique/souligné, alignement/retrait/interligne sans passer par le ruban.
 - **Synonymes** : liste des synonymes du mot sélectionné ; cliquez sur l’un pour remplacer.
 - **Traduire** (IA) : traduit la sélection vers la langue cible (anglais, chinois simplifié, japonais, coréen, français, allemand, espagnol, …) via le panneau IA.

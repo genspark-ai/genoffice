@@ -21,6 +21,7 @@ Docs 是类 Word 的文字处理器，读写真 .docx，分页排版所见即所
 - **Inferred outline**: when the file has no heading styles of its own, paragraphs that look like headings — short bold, all-caps or numbered lines — show up in the navigation pane and the story view marked as inferred; applying a heading style makes them real.
   - **深色模式** 只把页面和周围的画布变暗，绝不动功能区——这正是 Word 在深色编辑面与深色窗口之间的取舍。这个选择会被记住，而且无论应用主题是什么都以它为准。
   - **拆分** 会在下方开第二个窗格，独立滚动并与第一个保持同步；用窗格边缘的 × 关掉它。
+  - **故事** 在「视图」选项卡里，是一片去掉页面装饰的单栏写作面，不带文档格式写作；底栏有 **列表 / 专注 / 退出故事**，专注会让正在输入的行保持在窗口中部，其余内容变暗。
 
 ## 导航窗格
 
@@ -40,7 +41,7 @@ Docs 是类 Word 的文字处理器，读写真 .docx，分页排版所见即所
 
 在正文任意位置右键，菜单随你点中的对象变化。主要分组：
 
-- **剪贴板**：剪切 / 复制 / 粘贴 / **只粘贴文本**。
+- **剪贴板**：剪切 / 复制 / 粘贴 / **只粘贴文本**。 「编辑」菜单里的**粘贴并匹配格式**粘贴纯文本，不做 Markdown 解析。
 - **字体、段落**：就地改字体字号、加粗斜体下划线、对齐/缩进/行距，不用去功能区。
 - **同义词**：给选中词列同义词，点一个即替换。
 - **翻译**（AI）：选中文字后按目标语言翻译（英/简中/日/韩/法/德/西等），走 AI 面板。

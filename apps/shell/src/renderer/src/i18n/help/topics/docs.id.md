@@ -20,6 +20,7 @@ Tab: **Beranda / Sisipkan / Gambar / Tata Letak / Desain / Referensi / Tinjau / 
 - **Tampilan**: lima cara melihat berkas — **Tata Letak Cetak**, **Tata Letak Web**, **Kerangka**, **Mode Baca** dan **Pratinjau Halaman**; perkecil/perbesar/100 %/lebar halaman/satu halaman; **Panel AI**; **Mode Gelap**; penggaris, garis kisi, dan panel navigasi; **Tab Baru**, **Pisahkan** dan **Beralih Tab**; **dialog pintasan papan tikik** yang bisa dicari.
   - **Mode Gelap** menggelapkan halaman dan kanvas di sekitarnya, tidak pernah pita — pemisahan ala Word antara permukaan penyuntingan gelap dan jendela gelap. Pilihan ini diingat, dan dalam segala hal menang di atas tema aplikasi.
   - **Pisahkan** membuka panel kedua di bawah yang menggulir secara mandiri dan mencerminkan yang pertama; tutup dengan × pada tepinya.
+  - **Cerita** di tab Tampilan adalah permukaan penulisan satu kolom tanpa hiasan halaman, untuk menulis tanpa format dokumen; bilah bawah menyediakan **Daftar / Fokus / Tinggalkan Cerita**, dan Fokus menjaga baris yang sedang Anda tulis tetap di tengah jendela sementara sisanya meredup.
 - **Kerangka yang disimpulkan**: paragraf yang tampak seperti judul tetapi tanpa gaya judul muncul dengan tanda disimpulkan dalam tampilan **Kerangka** dan tampilan **Cerita** — tetapi hanya selama dokumen tidak memuat gaya judul sungguhan sama sekali; terapkan gaya judul agar menjadi judul sungguhan.
 
 ## Panel navigasi
@@ -40,7 +41,7 @@ Tab: **Beranda / Sisipkan / Gambar / Tata Letak / Desain / Referensi / Tinjau / 
 
 Klik kanan di mana saja pada isi dokumen — menu menyesuaikan dengan yang Anda klik. Kelompok utamanya:
 
-- **Papan klip**: potong / salin / tempel / **tempel sebagai teks biasa**.
+- **Papan klip**: potong / salin / tempel / **tempel sebagai teks biasa**. **Tempel dan Cocokkan Format** di menu Edit menempel teks biasa tanpa mengurai Markdown.
 - **Font, paragraf**: ubah keluarga dan ukuran font, tebal/miring/garis bawah, perataan/indentasi/spasi tanpa harus membuka pita.
 - **Sinonim**: menampilkan sinonim untuk kata yang dipilih; klik salah satu untuk mengganti.
 - **Terjemahkan** (AI): terjemahkan bagian yang dipilih ke bahasa target (Inggris, Tionghoa Sederhana, Jepang, Korea, Prancis, Jerman, Spanyol, ...) lewat panel AI.

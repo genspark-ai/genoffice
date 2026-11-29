@@ -20,6 +20,7 @@ Każdy edytor może przywołać panel AI: zaznacz coś, wydaj polecenie i obserw
 - **PDF**: pytania i odpowiedzi oraz streszczenia na podstawie zaznaczonego tekstu lub stron.
 - **Markdown / HTML**: przepisywanie, rozbudowa, tłumaczenie.
 - **Strona główna ▸ Ask AI** odpowiada z plików oznaczonych gwiazdką i je cytuje — panel bazy wiedzy ma własną sekcję w rozdziale o stronie głównej, a panel AI w Docs ma tę samą umiejętność.
+- W polu pytania wpisanie **@** otwiera wybór plików bazy wiedzy, aby odwołać się do pliku w pytaniu.
 
 ## Cofanie i bezpieczeństwo
 
