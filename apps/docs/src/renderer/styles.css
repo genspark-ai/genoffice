@@ -14475,16 +14475,10 @@ body.docs-crop-active
   --story-size: 16px;
   --story-leading: 1.7;
   /* authorship inks (storyAuthorshipCss, revision-filters.ts): the own user's
-     suggestions take one colour, everyone else's a single shared one, and
-     AI-written text a gradient — theme-aware through the revision palette. */
+     suggestions take one colour, everyone else's a single shared one —
+     theme-aware through the revision palette. */
   --story-suggest-own: var(--docs-paper-rev-ink-1);
   --story-suggest-others: var(--docs-paper-rev-ink-2);
-  --story-ai-ink: var(--docs-paper-rev-ink-3);
-  --story-ai-grad: linear-gradient(
-    100deg,
-    var(--docs-paper-rev-ink-3),
-    var(--docs-paper-rev-ink-1)
-  );
 }
 
 /* the canvas shrinks to the column: no page, no margins, no header/footer */

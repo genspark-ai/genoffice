@@ -7850,8 +7850,10 @@ export function App() {
     () => revisionAuthorCss(reviewAuthors, revisionFilter.hiddenAuthors, movesByAuthor(tcOptions)),
     [reviewAuthors, revisionFilter.hiddenAuthors, tcOptions],
   )
-  // the story view's four-ink split (own / others / AI; #2654), scoped under
+  // the story view's two-ink split (own / others; #2654), scoped under
   // .view-story so the page view's per-author rainbow is untouched
+  const [ownAuthor, setOwnAuthor] = useState(authorName())
+  useEffect(() => onAuthorNameChanged(() => setOwnAuthor(authorName())), [])
   const storyAuthorStyle = useMemo(
     () =>
       viewMode === 'story'

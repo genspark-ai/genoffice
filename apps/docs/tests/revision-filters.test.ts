@@ -137,19 +137,14 @@ describe('author inks', () => {
 })
 
 describe('story authorship inks', () => {
-  const ranges = ['Pat', 'Sam', 'AI'].map((a) => rev('ins', a))
+  const ranges = ['Pat', 'Sam'].map((a) => rev('ins', a))
 
-  it('splits four ways: own ink, a shared others ink, and a gradient for AI', () => {
+  it('splits two ways: own ink and a shared others ink', () => {
     const css = storyAuthorshipCss(ranges, 'Pat')
     expect(css).toContain('[data-ins-author="Pat"]')
     expect(css).toContain('--docs-paper-rev-ink:var(--story-suggest-own)')
-    expect(css).toContain('[data-ins-author="AI"]')
-    expect(css).toContain('--docs-paper-rev-ink:var(--story-ai-ink)')
-    expect(css).toContain('background-image:var(--story-ai-grad)')
-    expect(css).toContain('background-clip:text')
     const others = css.split('\n').find((r) => r.includes('story-suggest-others'))
     expect(others).toContain('[data-ins-author]:not([data-ins-author="Pat"])')
-    expect(others).toContain(':not([data-ins-author="AI"])')
     expect(css).toContain('[data-del-author]:not([data-del-author="Pat"])')
   })
 
@@ -163,12 +158,10 @@ describe('story authorship inks', () => {
     expect(others).toContain(':not([data-ins-author="Sam"])')
     // a hidden own author loses their rule too
     expect(storyAuthorshipCss(ranges, 'Pat', ['Pat'])).not.toContain('story-suggest-own')
-    // and a hidden AI author loses the gradient
-    expect(storyAuthorshipCss(ranges, 'Pat', ['AI'])).not.toContain('story-ai-grad')
   })
 
   it('escapes quotes in the own author name', () => {
-    const css = storyAuthorshipCss([{ author: 'O"Brien' }, { author: 'AI' }], 'O"Brien')
+    const css = storyAuthorshipCss([{ author: 'O"Brien' }, { author: 'Sam' }], 'O"Brien')
     expect(css).toContain('[data-ins-author="O\\"Brien"]')
     expect(css).toContain('--docs-paper-rev-ink:var(--story-suggest-own)')
   })

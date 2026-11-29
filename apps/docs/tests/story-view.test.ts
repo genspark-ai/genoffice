@@ -500,12 +500,11 @@ describe('story view frame: the chrome leaves and Focus dims', () => {
     expect(blocksFor('.story-bar-btn')).toContain('font: inherit')
   })
 
-  it('the four authorship inks are view tokens the injected sheet targets', () => {
+  it('the two authorship inks are view tokens the injected sheet targets', () => {
     const block = blocksFor('.view-story')
     expect(block).toContain('--story-suggest-own')
     expect(block).toContain('--story-suggest-others')
-    expect(block).toContain('--story-ai-ink')
-    expect(block).toContain('--story-ai-grad')
+    expect(block).not.toContain('--story-ai')
   })
 
   it('inline objects collapse to a placeholder box and expand on hover', () => {
