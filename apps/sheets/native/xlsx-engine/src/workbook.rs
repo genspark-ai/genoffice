@@ -623,9 +623,12 @@ pub(crate) fn apply_run_property<R: std::io::BufRead>(
         b"u" => {
             let val = attribute_value(reader, element, b"val")?;
             run.underline = val.as_deref() != Some("none");
-            // A bare <u/> (no val) reads as single; any other val beyond
-            // "single" carries the variant through (double, accounting).
-            run.underline_style = val.filter(|value| value != "single" && value != "none");
+            // A bare <u/> (no val) reads as single; the OOXML variants beyond
+            // single carry through (double, accounting). A foreign writer's
+            // token degrades to plain single instead of failing the load.
+            run.underline_style = val.filter(|value| {
+                value == "double" || value == "singleAccounting" || value == "doubleAccounting"
+            });
         }
         b"strike" => run.strikethrough = flag_on(attribute_value(reader, element, b"val")?),
         b"sz" => {

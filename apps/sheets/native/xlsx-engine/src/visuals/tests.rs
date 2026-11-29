@@ -2198,6 +2198,9 @@ fn anchor_properties_read_edit_as_alt_text_hyperlink_and_picture_xfrm() {
 
 /// A font's <u val> carries the variant through (#2912): double and the
 /// accounting forms ride underline_style; a bare <u/> and "single" stay None.
+/// A foreign writer's token stays underlined but degrades to plain single —
+/// passing it through would fail the preload's style validation and reject
+/// the whole file.
 #[test]
 fn parse_font_underline_keeps_its_variant() {
     let colors = ColorContext::default();
@@ -2222,4 +2225,7 @@ fn parse_font_underline_keeps_its_variant() {
     let off = parse(r#"<u val="none"/>"#);
     assert!(!off.underline);
     assert_eq!(off.underline_style, None);
+    let foreign = parse(r#"<u val="wavy"/>"#);
+    assert!(foreign.underline);
+    assert_eq!(foreign.underline_style, None);
 }

@@ -5076,7 +5076,10 @@ fn encrypted_workbook_reports_password_protection() {
 }
 
 /// A rich run's rPr keeps the underline variant through the file read
-/// (#2912): double and bare-single stay distinguishable for the renderer.
+/// (#2912): double and bare-single stay distinguishable for the renderer. A
+/// foreign writer's token stays underlined but degrades to plain single —
+/// passing it through would fail the preload's run validation and reject
+/// the whole file.
 #[test]
 fn rich_run_underline_keeps_its_variant() {
     let (_dir, path) = open_fixture(&[
@@ -5090,7 +5093,7 @@ fn rich_run_underline_keeps_its_variant() {
         ),
         (
             "xl/sharedStrings.xml",
-            r#"<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><r><rPr><u val="double"/></rPr><t>two</t></r><r><rPr><u/></rPr><t>one</t></r></si></sst>"#,
+            r#"<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><r><rPr><u val="double"/></rPr><t>two</t></r><r><rPr><u/></rPr><t>one</t></r><r><rPr><u val="wavy"/></rPr><t>odd</t></r></si></sst>"#,
         ),
         (
             "xl/worksheets/sheet1.xml",
@@ -5113,4 +5116,6 @@ fn rich_run_underline_keeps_its_variant() {
     assert_eq!(runs[0].underline_style.as_deref(), Some("double"));
     assert!(runs[1].underline);
     assert_eq!(runs[1].underline_style, None);
+    assert!(runs[2].underline);
+    assert_eq!(runs[2].underline_style, None);
 }

@@ -3,11 +3,16 @@
  * `<u val="double">` used to come back as a single underline because every
  * mapping on the read side carried the on/off boolean only. The style load,
  * the rich-document base font, the run mapping and the journal's own run
- * extraction all keep the variant now.
+ * extraction all keep the variant now. The preload's own readers are in on
+ * it too: the renderer only ever sees what they let through.
  */
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+import ts from 'typescript'
 import { BooleanNumber } from '@univerjs/core'
 import { describe, expect, it } from 'vitest'
 
+import type { WorkbookRichRun } from '../src/shared/desktop-api'
 import {
   cellFontTextStyle,
   fontTextStyleOf,
@@ -15,6 +20,31 @@ import {
   toUniverStyle,
 } from '../src/renderer/univer-sync'
 import { createEditJournal, recordSetRangeValues, toSaveEdits } from '../src/renderer/edit-journal'
+
+// Execute the preload's whitelist readers without starting Electron: the
+// rich-run and shape-run parsing must carry (or gracefully degrade) the
+// variant before the renderer mappings below ever see a run.
+const preloadSource = ts.createSourceFile(
+  'preload.ts',
+  readFileSync(new URL('../src/preload/index.ts', import.meta.url), 'utf8'),
+  ts.ScriptTarget.Latest,
+  true,
+)
+const preloadReader = (helpers: string[], entry: string) => {
+  const source = preloadSource.statements
+    .filter((node) => ts.isFunctionDeclaration(node) && helpers.includes(node.name?.text ?? ''))
+    .map((node) => node.getText(preloadSource))
+    .join('\n')
+  return runInNewContext(ts.transpile(`${source}\n${entry}`, { target: ts.ScriptTarget.ES2022 }))
+}
+const parseRichRuns = preloadReader(
+  ['parseRichRuns', 'isRecord', 'isOptionalString'],
+  'parseRichRuns',
+) as (input: unknown) => WorkbookRichRun[]
+const parseShapeParagraphs = preloadReader(
+  ['parseShapeParagraphs', 'isRecord', 'isOptionalString', 'isOptionalFiniteNumber'],
+  'parseShapeParagraphs',
+) as (input: unknown) => { runs: { underline?: boolean; underlineStyle?: string }[] }[]
 
 const DOUBLE = { s: BooleanNumber.TRUE, t: 10 }
 
@@ -108,5 +138,47 @@ describe('rich runs keep the underline variant', () => {
       },
       { text: 'b', bold: false, italic: false, underline: true, strikethrough: false },
     ])
+  })
+})
+
+describe('the preload run readers carry the variant through', () => {
+  const run = (underlineStyle?: string) => ({
+    text: 'a',
+    bold: false,
+    italic: false,
+    underline: true,
+    ...(underlineStyle === undefined ? {} : { underlineStyle }),
+    strikethrough: false,
+  })
+
+  it('parseRichRuns keeps the OOXML variants beyond single on the run', () => {
+    expect(
+      parseRichRuns([run('double'), run('singleAccounting'), run('doubleAccounting')]).map(
+        (parsed) => parsed.underlineStyle,
+      ),
+    ).toEqual(['double', 'singleAccounting', 'doubleAccounting'])
+    expect(parseRichRuns([run()]).map((parsed) => parsed.underlineStyle)).toEqual([undefined])
+  })
+
+  it('a foreign rich-run token degrades to plain single instead of failing the read', () => {
+    const [parsed] = parseRichRuns([run('wavy')])
+    expect(parsed?.underline).toBe(true)
+    expect(parsed?.underlineStyle).toBeUndefined()
+  })
+
+  it('the shape run parsing keeps the raw DrawingML token ("dbl") for the renderer', () => {
+    const [paragraph] = parseShapeParagraphs([
+      { runs: [{ text: 'a', underline: true, underlineStyle: 'dbl' }] },
+    ])
+    expect(paragraph?.runs[0]?.underline).toBe(true)
+    expect(paragraph?.runs[0]?.underlineStyle).toBe('dbl')
+  })
+
+  it('a malformed shape token degrades to plain single instead of failing the read', () => {
+    const [paragraph] = parseShapeParagraphs([
+      { runs: [{ text: 'a', underline: true, underlineStyle: 'x'.repeat(33) }] },
+    ])
+    expect(paragraph?.runs[0]?.underlineStyle).toBeUndefined()
+    expect(paragraph?.runs[0]?.underline).toBe(true)
   })
 })
