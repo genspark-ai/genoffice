@@ -31,6 +31,7 @@ import {
   type RelSize,
   type TextboxSizePatch,
   patchTextboxParas,
+  textboxParaTexts,
   generateTableModelXml,
   nextBookmarkIdAllocator,
   resolvePropChangeXml,
@@ -2504,7 +2505,16 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
         }
         const imagePatch = imagePatchOf(node, original)
         const tableTexts = tableTextsPatch(node, original)
-        const textboxTexts = textboxParasPatch(node, original)
+        const textboxParas = textboxParasPatch(node, original)
+        // the replay may have reshaped the base paragraphs (a rejected
+        // paragraph mark merges two into one): re-index the per-paragraph
+        // patches against the replayed structure, or a "keep" entry would
+        // pair with a merged paragraph while the absorbed paragraph's patch
+        // regenerates the same content again
+        const textboxTexts =
+          resolvedBase && textboxParas
+            ? alignTextboxParasToReplay(node, original, textboxParas, resolvedBase)
+            : textboxParas
         const textboxSizes = textboxSizesPatch(node, original)
         const textboxStyles = textboxStylesPatch(node, original)
         const shapeWrapChanges = shapeWrapPatchOf(node, original)
@@ -3511,6 +3521,103 @@ function textboxParasPatch(node: PmNode, original: Block): TextboxParasPatchSet 
     ...(byIndex.length > 0 ? { byIndex } : {}),
     ...(inject.length > 0 ? { inject } : {}),
   }
+}
+
+/** whitespace-collapsed paragraph text, so the replayed bytes and the display
+ * model line up despite their independent encodings of tabs and breaks */
+const normParaText = (t: string) => t.replace(/\s+/g, ' ').trim()
+
+/** greedy pairing of the replayed paragraph texts to runs of original
+ * paragraph indices (a rejected paragraph mark absorbs the following
+ * paragraphs into its own); null when the two lists cannot be lined up */
+function groupParasByReplay(
+  replayed: readonly string[],
+  origTexts: readonly string[],
+): Array<[number, number]> | null {
+  const groups: Array<[number, number]> = []
+  let j = 0
+  for (const target of replayed) {
+    let acc = ''
+    let matched = -1
+    for (let k = j; k < origTexts.length; k++) {
+      acc += origTexts[k]
+      if (normParaText(acc) === normParaText(target)) {
+        matched = k + 1
+        break
+      }
+    }
+    if (matched === -1) return null
+    groups.push([j, matched])
+    j = matched
+  }
+  return j === origTexts.length ? groups : null
+}
+
+/**
+ * Re-index a textbox paragraph patch set against the replayed base's
+ * structure. The patch entries pair with original.textboxes paragraphs by
+ * index, but a replayed paragraph-mark rejection merges base paragraphs —
+ * pairing against the original then emits the merged paragraph (a "keep")
+ * while the absorbed paragraph's patch regenerates its content again, so the
+ * saved box carries the text twice. The replayed paragraphs group the
+ * original ones back into the paragraphs that actually exist; a group with
+ * any changed entry re-emits the merged paragraph from the current display
+ * runs (the surviving paragraph's pPr is the first of the group, which the
+ * replay kept), a fully unchanged group keeps the replayed bytes. Boxes that
+ * cannot be lined up keep their original-index patches.
+ */
+function alignTextboxParasToReplay(
+  node: PmNode,
+  original: Block,
+  patches: TextboxParasPatchSet,
+  replayedXml: string,
+): TextboxParasPatchSet {
+  const current = node.attrs?.textboxes as TextboxDisplay[] | null
+  const orig = original.textboxes
+  if (!current || !orig || !patches.byIndex) return patches
+  const replayed = textboxParaTexts(replayedXml)
+  const byIndex = [...patches.byIndex]
+  let changed = false
+  current.forEach((box, i) => {
+    const origBox = orig[i]
+    const t = origBox.txbxIndex
+    if (t === undefined) return
+    const patchList = byIndex[t]
+    const replayParas = replayed[t]
+    if (!patchList || !replayParas || replayParas.length === origBox.paras.length) return
+    const groups = groupParasByReplay(
+      replayParas,
+      origBox.paras.map((p) => p.runs.map((r) => r.text).join('')),
+    )
+    if (!groups) return
+    const next: (TextboxParaPatch | null)[] = []
+    for (const [from, to] of groups) {
+      const touched = Array.from({ length: to - from }, (_, x) => from + x).some(
+        (j) => j < patchList.length && patchList[j] != null,
+      )
+      if (!touched) {
+        next.push(null)
+        continue
+      }
+      const kept = box.paras.slice(from, Math.min(to, box.paras.length))
+      if (kept.length === 0) continue // dropped in the editor: no content to re-emit
+      const first = box.paras[from]
+      const m = first.listMarker
+      const origIndent = origBox.paras[from]?.indentLeft ?? null
+      const indent = first.indentLeft ?? null
+      next.push({
+        runs: kept.flatMap((p) => mergeRuns(p.runs)),
+        align: first.align ?? null,
+        numPr: m?.numId != null ? { numId: m.numId, ilvl: m.ilvl ?? 0 } : null,
+        ...(indent !== origIndent ? { indentLeft: indent } : {}),
+      })
+    }
+    // paragraphs the editor added beyond the original keep their own patches
+    for (let j = origBox.paras.length; j < patchList.length; j++) next.push(patchList[j] ?? null)
+    byIndex[t] = next
+    changed = true
+  })
+  return changed ? { ...patches, byIndex } : patches
 }
 
 const sameRelSize = (a: RelSize | undefined, b: RelSize | undefined): boolean =>

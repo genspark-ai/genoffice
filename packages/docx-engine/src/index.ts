@@ -214,6 +214,7 @@ export {
   patchTableCellTexts,
   patchTextboxHeights,
   patchTextboxParas,
+  textboxParaTexts,
   patchTextboxSizes,
   patchShapeStyles,
   type ShapeStylePatch,

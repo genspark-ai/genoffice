@@ -26,7 +26,7 @@ import {
   resolutionOf,
 } from '../src/renderer/editor/story-revisions'
 import { listRevisionEntries } from '../src/renderer/ai/revision-ops'
-import { collectRevisions } from '../src/renderer/editor/revisions'
+import { collectRevisions, applyRevisions } from '../src/renderer/editor/revisions'
 import type { HfSectionState } from '../src/renderer/hf-sections'
 import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
 
@@ -71,6 +71,23 @@ const noteDoc = () =>
       },
     ],
   })
+
+/** two paragraphs: an inserted paragraph mark (no display model) and a run-level insertion */
+const TXBX_MARK_PLUS_RUN_XML =
+  '<w:p><w:r><w:drawing><wp:anchor behindDoc="0" simplePos="0" locked="0" layoutInCell="1" allowOverlap="1">' +
+  '<wp:simplePos x="0" y="0"/><wp:extent cx="6038850" cy="1704975"/>' +
+  '<a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
+  '<wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
+  '<wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="6038850" cy="1704975"/></a:xfrm>' +
+  '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr>' +
+  '<wps:txbx><w:txbxContent>' +
+  '<w:p><w:pPr><w:rPr><w:ins' +
+  ` w:id="9" w:author="Cara" w:date="2026-10-01T00:00:00Z"/></w:rPr></w:pPr>` +
+  '<w:r><w:t>First</w:t></w:r></w:p>' +
+  '<w:p><w:r><w:t xml:space="preserve">Second </w:t></w:r>' +
+  `<w:ins${REV_BOB}><w:r><w:t>added</w:t></w:r></w:ins></w:p>` +
+  '</w:txbxContent></wps:txbx></wps:wsp>' +
+  '</a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>'
 
 const section = (lastBlockIndex: number, headerRefs: SectionInfo['headerRefs']): SectionInfo => ({
   settings: {} as SectionInfo['settings'],
@@ -381,6 +398,54 @@ describe('the textbox story path owns its records for good', () => {
       .async('string')
     expect(savedXml).not.toContain('w:author="Cara"')
     markEditor.destroy()
+    editor.destroy()
+  })
+
+  it('a mark reject replayed under a story-rejected run insertion saves the merged box once', async () => {
+    const parsed = await parseDocx(await buildDocx({ bodyXml: TXBX_MARK_PLUS_RUN_XML }))
+    const editor = new Editor({
+      extensions: editorExtensions,
+      content: blocksToPmDoc(parsed.blocks),
+    })
+    // the run insertion lists on the box's story path; the paragraph mark has
+    // no display model and lists as a protected record of the block
+    const runIns = collectTextboxRevisions(editor.state.doc)
+    expect(runIns.map((r) => [r.kind, r.story.text])).toEqual([['ins', 'added']])
+    const protectedRevs = collectRevisions(editor.state.doc).filter(
+      (r) => r.kind === 'protectedIns' || r.kind === 'protectedDel',
+    )
+    expect(protectedRevs.map((r) => [r.kind, r.author])).toEqual([['protectedIns', 'Cara']])
+    // reject the paragraph mark (a decision the save replays on the bytes) ...
+    applyRevisions(editor, protectedRevs, 'reject')
+    const node = editor.state.doc.nodeAt(0)!
+    expect(JSON.parse(node.attrs.revisionResolutions as string)).toEqual([
+      { mode: 'reject', filter: { ids: ['9'] } },
+    ])
+    // ... and the run insertion through the story path
+    const boxes = resolveTextboxes(
+      node.attrs.textboxes,
+      runIns.map((r) => r.story),
+      'reject',
+    )
+    editor.view.dispatch(
+      editor.state.tr.setNodeMarkup(0, undefined, { ...node.attrs, textboxes: boxes }),
+    )
+    expect(collectTextboxRevisions(editor.state.doc)).toHaveLength(0)
+    // the replay merges the two paragraphs before the textbox patch runs on
+    // the replayed bytes: the saved box must carry the merged paragraph once,
+    // not keep it and regenerate the absorbed paragraph on top
+    const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+    const saved = await saveDocx(parsed, plan.saveBlocks)
+    const xml = await (await JSZip.loadAsync(saved)).file('word/document.xml')!.async('string')
+    expect(xml.match(/First/g)).toHaveLength(1)
+    expect(xml.match(/Second/g)).toHaveLength(1)
+    expect(xml).not.toContain('added')
+    expect(xml).not.toContain('w:author="Cara"')
+    expect(countTrackedChangesXml(xml)).toBe(0)
+    const reparsed = await parseDocx(saved)
+    const box = reparsed.blocks[0].textboxes![0]
+    expect(box.paras).toHaveLength(1)
+    expect(box.paras[0].runs.map((r) => r.text).join('')).toBe('FirstSecond ')
     editor.destroy()
   })
 })
