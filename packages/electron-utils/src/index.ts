@@ -22,6 +22,7 @@ export {
   checkUpdatesMenuItem,
   editMenuTemplate,
   helpMenuTemplate,
+  hasSettingsInvoker,
   setSettingsInvoker,
   setUpdateCheckInvoker,
   settingsMenuItem,
@@ -85,6 +86,8 @@ export {
   KNOWN_UNSUPPORTED_DOC_RE,
   OPENABLE_DOC_RE,
   partitionDropPayload,
+  USER_FILE_PATHS_SEEN_CHANNEL,
+  seenFilePaths,
 } from './drop-open'
 export {
   WEB_SHARE_CHANNELS,
@@ -121,6 +124,11 @@ export {
 } from './remote-table'
 export { GENERATED_IMAGE_DIR, readGeneratedImage, storeGeneratedImage } from './generated-images'
 export {
+  GENERATED_IMAGE_FILE_RE,
+  GENERATED_IMAGE_URL_PREFIX,
+  generatedImageDisplayUrl,
+} from './generated-image-url'
+export {
   buildPrintableHtml,
   printHtmlToPdf,
   sanitizePrintableBody,
@@ -152,6 +160,7 @@ export {
   SLIDE_MEDIA_SCHEME_PRIVILEGE,
   RENDERER_SCHEME_PRIVILEGE,
   rendererUrl,
+  resolveGeneratedImageFile,
   resolveRendererFile,
   type RendererHost,
 } from './renderer-scheme'
@@ -163,6 +172,12 @@ export {
   writeJsonAtomic,
   restrictFileToOwner,
 } from './atomic-write'
+export {
+  createPathGrants,
+  isBesideDocument,
+  sharedPathGrants,
+  type PathGrants,
+} from './path-grants'
 export {
   PRINT_READY_SCRIPT,
   printHtmlDocument,
