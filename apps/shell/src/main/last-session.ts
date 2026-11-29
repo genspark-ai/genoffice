@@ -10,7 +10,11 @@ import { isAbsolute } from 'node:path'
  * The list survives the restore (#2891): the old consume cleared it before
  * the documents opened, so one crashed launch — a fluke, a late-mounting
  * network drive — lost the whole session. Now the restore is armed while it
- * runs and the arm is cleared once the documents opened: a crash after that
+ * runs and the arm is cleared once the documents have finished loading — or
+ * once the app has survived a short grace period, whichever comes first
+ * (opening the documents only creates their tabs synchronously; the loads
+ * themselves are asynchronous, so a release in the same tick would not
+ * survive a document that crashes the app mid-load): a crash after that
  * still restores next time. A crash *during* the restore counts as a failed
  * attempt; after two failed attempts in a row the list is dropped, which is
  * the crash-loop guard — a document that kills the app at launch must not be
@@ -180,5 +184,69 @@ export function completeLastSessionRestore(): Record<string, unknown> {
   return {
     [LAST_SESSION_RESTORE_IN_FLIGHT_KEY]: false,
     [LAST_SESSION_RESTORE_FAILURES_KEY]: 0,
+  }
+}
+
+/** how long the app must survive the restore before the arm is released anyway */
+export const RESTORE_GRACE_MS = 10_000
+
+/** the deferred disarm of one restore: written once loading is done or grace passed */
+export interface RestoreRelease {
+  /** one restored document finished loading (successfully or not) */
+  loaded(): void
+  /** release now, whatever is still loading — a clean close must not count as a crash */
+  flush(): void
+  /** true once the release write has happened */
+  released(): boolean
+}
+
+/**
+ * Holds back the write that disarms a restore until the protection may be
+ * released (review of #2905): the restore's `openDocumentPath` calls only
+ * create the tabs — the documents load asynchronously afterwards — so
+ * releasing in the same tick would let a document that crashes the app
+ * mid-load be restored again on every launch, forever, because the arm would
+ * already be gone each time. The write is held until every restored document
+ * has reported `loaded()`, or until the app has survived `graceMs` after the
+ * restore, whichever comes first. The timer bounds the wait because a load
+ * signal can fail to arrive: a document opened into an already-loaded view
+ * has no fresh load, and a crashed renderer never finishes.
+ *
+ * The timers are injected so the release policy stays testable without real
+ * time passing.
+ */
+export function scheduleRestoreRelease(options: {
+  /** the release write: disarm the restore (the plan's completedWrite) */
+  write: () => void
+  /** how many restored documents must report loaded() for the early release */
+  expected: number
+  /** the survival grace; defaults to RESTORE_GRACE_MS */
+  graceMs?: number
+  schedule: (fn: () => void, ms: number) => unknown
+  cancel: (timer: unknown) => void
+}): RestoreRelease {
+  let remaining = Math.max(0, options.expected)
+  let done = false
+  let timer: unknown = undefined
+  const release = (): void => {
+    if (done) return
+    done = true
+    if (timer !== undefined) options.cancel(timer)
+    options.write()
+  }
+  // nothing loads (the documents landed in already-open tabs): today's
+  // immediate release is safe, and nothing is armed while it waits
+  if (remaining === 0) {
+    release()
+    return { loaded: () => {}, flush: release, released: () => done }
+  }
+  timer = options.schedule(release, options.graceMs ?? RESTORE_GRACE_MS)
+  return {
+    loaded: () => {
+      remaining = Math.max(0, remaining - 1)
+      if (remaining === 0) release()
+    },
+    flush: release,
+    released: () => done,
   }
 }

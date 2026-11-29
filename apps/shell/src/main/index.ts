@@ -116,6 +116,9 @@ import {
   LAST_SESSION_RESTORE_FAILURES_KEY,
   RESTORE_LAST_SESSION_KEY,
   restoreLastSessionEnabled,
+  scheduleRestoreRelease,
+  type LastSessionConsumption,
+  type RestoreRelease,
 } from './last-session'
 import { startControlServer, type ControlServer } from './control-server'
 import { controlHandler } from './control-handlers'
@@ -4604,6 +4607,9 @@ function createShellWindow(): void {
   win.on('closed', () => {
     if (shellWindow === win) shellWindow = null
     if (tabManager === manager) {
+      // a clean close releases a still-armed restore: it must not count as a
+      // crashed attempt at the next launch
+      pendingRestoreRelease?.flush()
       // the close guard has already settled every unsaved tab, so the tabs left are the session
       if (restoreLastSessionEnabled(readAppSettings(APP_SETTINGS_PATH()))) {
         try {
@@ -7785,11 +7791,13 @@ app.whenReady().then(async () => {
 
 /**
  * The last session's documents ahead of the launch paths. The restore is
- * armed while it runs and disarmed once the documents opened (#2891): one
- * crashed launch no longer costs the whole list, but a document that crashes
- * the app at launch twice in a row still drops it — the crash-loop guard.
- * The writes straddle the open on purpose: a crash between them is what the
- * arm records. Excluded folders never reopen (#2906).
+ * armed while it runs and disarmed once the documents have finished loading
+ * — or once a grace period has passed, whichever comes first (#2891, review
+ * of #2905): one crashed launch no longer costs the whole list, but a
+ * document that crashes the app at launch twice in a row still drops it —
+ * the crash-loop guard. The writes straddle the open on purpose: a crash
+ * between them is what the arm records. Excluded folders never reopen
+ * (#2906).
  */
 function openWithLastSession(launchPaths: readonly string[]): void {
   const settings = readAppSettings(APP_SETTINGS_PATH())
@@ -7807,13 +7815,58 @@ function openWithLastSession(launchPaths: readonly string[]): void {
     console.warn(
       '[shell] the session restore crashed twice in a row; the saved document list was dropped',
     )
+  const knownTabs = new Set((tabManager?.list() ?? []).map((tab) => tab.id))
   openLaunchPaths(paths)
-  if (plan.completedWrite) {
-    try {
-      writeAppSettings(APP_SETTINGS_PATH(), plan.completedWrite)
-    } catch (err) {
-      console.warn('[shell] could not disarm the session restore:', err)
+  disarmOnceRestoredLoaded(plan, knownTabs)
+}
+
+// the pending disarm of the launch restore; flushed on a clean close so a quit
+// inside the grace period does not count as a crashed restore attempt
+let pendingRestoreRelease: RestoreRelease | null = null
+
+/**
+ * Disarm the restore only once the restored documents have actually finished
+ * loading — or once the app has survived the grace period, whichever comes
+ * first (review of #2905). `openLaunchPaths` merely creates the tabs; the
+ * documents load asynchronously afterwards, so disarming in the same tick
+ * would let a document that crashes the app mid-load be restored again on
+ * every launch, forever. Each tab this launch created carries the
+ * per-document signal (its webContents finishing or failing the load, or its
+ * renderer going away); a document opened into an already-open tab has no
+ * fresh load, so the grace timer bounds the wait for those and for any
+ * signal that never arrives.
+ */
+function disarmOnceRestoredLoaded(
+  plan: LastSessionConsumption,
+  knownTabs: ReadonlySet<string>,
+): void {
+  const completedWrite = plan.completedWrite
+  if (!completedWrite) return
+  const created = (tabManager?.list() ?? []).map((tab) => tab.id).filter((id) => !knownTabs.has(id))
+  const release = scheduleRestoreRelease({
+    write: () => {
+      pendingRestoreRelease = null
+      try {
+        writeAppSettings(APP_SETTINGS_PATH(), completedWrite)
+      } catch (err) {
+        console.warn('[shell] could not disarm the session restore:', err)
+      }
+    },
+    expected: created.length,
+    schedule: (fn, ms) => setTimeout(fn, ms),
+    cancel: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+  })
+  pendingRestoreRelease = release
+  for (const id of created) {
+    const wc = tabManager?.webContentsForTab(id)
+    if (!wc || wc.isDestroyed()) {
+      release.loaded()
+      continue
     }
+    const done = (): void => release.loaded()
+    wc.once('did-finish-load', done)
+    wc.once('did-fail-load', done)
+    wc.once('render-process-gone', done)
   }
 }
 

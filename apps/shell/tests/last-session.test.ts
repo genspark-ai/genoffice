@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   consumeLastSessionPlan,
   launchPathsWithLastSession,
   readLastSessionDocuments,
+  scheduleRestoreRelease,
+  type RestoreRelease,
 } from '../src/main/last-session'
 
 const all = () => true
@@ -135,5 +137,84 @@ describe('consumeLastSessionPlan — the restore survives the launch (#2891)', (
         lastSessionRestoreFailures: 0,
       },
     ])
+  })
+})
+
+describe('scheduleRestoreRelease — when the protection is released (review of #2905)', () => {
+  // the timers are injected, so every case runs without real time passing
+  function makeRelease(
+    expected: number,
+    graceMs = 30_000,
+  ): { release: RestoreRelease; write: ReturnType<typeof vi.fn>; fireGrace: () => void } {
+    const write = vi.fn()
+    let grace: (() => void) | undefined
+    const release = scheduleRestoreRelease({
+      write,
+      expected,
+      graceMs,
+      schedule: (fn) => {
+        grace = fn
+        return 'timer'
+      },
+      cancel: () => {
+        grace = undefined
+      },
+    })
+    return { release, write, fireGrace: () => grace?.() }
+  }
+
+  it('nothing left to load — the release write happens at once', () => {
+    // the restored documents landed in already-open tabs: no fresh load, no
+    // arm held while it waits — today's immediate release is safe
+    const { release, write, fireGrace } = makeRelease(0)
+    expect(release.released()).toBe(true)
+    expect(write).toHaveBeenCalledTimes(1)
+    fireGrace()
+    expect(write).toHaveBeenCalledTimes(1)
+  })
+
+  it('each document that finishes loading releases early — before the grace period', () => {
+    const { release, write, fireGrace } = makeRelease(2)
+    expect(release.released()).toBe(false)
+    expect(write).not.toHaveBeenCalled()
+    release.loaded()
+    expect(release.released()).toBe(false)
+    release.loaded()
+    expect(release.released()).toBe(true)
+    expect(write).toHaveBeenCalledTimes(1)
+    // the grace timer was cancelled: firing it must not write again
+    fireGrace()
+    expect(write).toHaveBeenCalledTimes(1)
+  })
+
+  it('documents that never finish — the grace timer releases the protection', () => {
+    // the crash-loop scenario: a document hangs or dies mid-load, no signal
+    // arrives; surviving the grace period still disarms the restore
+    const { release, write, fireGrace } = makeRelease(1)
+    expect(release.released()).toBe(false)
+    expect(write).not.toHaveBeenCalled()
+    fireGrace()
+    expect(release.released()).toBe(true)
+    expect(write).toHaveBeenCalledTimes(1)
+  })
+
+  it('a loaded report after the release is a no-op — exactly one write', () => {
+    const { release, write, fireGrace } = makeRelease(1)
+    fireGrace()
+    release.loaded()
+    release.loaded()
+    fireGrace()
+    expect(write).toHaveBeenCalledTimes(1)
+  })
+
+  it('a clean close flushes the release — the quit must not count as a crash', () => {
+    const { release, write, fireGrace } = makeRelease(2)
+    release.flush()
+    expect(release.released()).toBe(true)
+    expect(write).toHaveBeenCalledTimes(1)
+    // stragglers and the grace timer stay silent after the flush
+    release.loaded()
+    fireGrace()
+    expect(write).toHaveBeenCalledTimes(1)
   })
 })
