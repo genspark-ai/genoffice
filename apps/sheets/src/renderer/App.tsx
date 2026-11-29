@@ -2492,7 +2492,8 @@ export function App({
     const ifsEmptySetDisposable = installIfsEmptySetFix(runtime)
     const excel365Disposable = installExcel365Functions(runtime)
     // Text numbers coerce by the session's separators, like Excel: "15,68"
-    // computes as 15.68 under a comma-decimal language instead of 1568 (#2883).
+    // computes as 15.68 under a comma-decimal language instead of the #VALUE!
+    // the engine's en-US parse leaves there (#2883).
     const localeCoercionDisposable = installFormulaLocaleCoercion(getLang)
     // Repeated *IF(S) '=' compares on text columns survive the inverted-
     // index cache when the criteria was number-coerced ("2026-06").

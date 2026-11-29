@@ -7,9 +7,12 @@
  * #VALUE! everywhere; #2883).
  *
  * The wrap re-parses the strict comma-decimal shapes by the app language's
- * decimal separator before the engine sees the value. Every other shape —
- * dot decimals, the en "1,234" thousands group, "12,5%" — keeps the engine's
- * own path, so a dot-decimal session computes exactly as before.
+ * decimal separator before the engine sees the value. A lone "1,234" is part
+ * of that: under a comma-decimal session Excel reads the comma as the decimal
+ * separator (1.234), and so does the wrap; under a dot-decimal session the
+ * language test inside the wrap sends every string down the engine's own
+ * path, so nothing changes there. Dot decimals and "12,5%" likewise keep the
+ * engine's own path in both sessions.
  */
 import { NumberValueObject, StringValueObject } from '@univerjs/engine-formula'
 
@@ -35,12 +38,11 @@ const COMMA_DECIMAL_LANGS = new Set<Lang>([
 ])
 
 /** strict comma-decimal shapes: an integer with a comma fraction ("5,47"),
-    optionally with dotted thousands groups in front ("1.234,56"). A lone
-    "1,234" is ambiguous and stays with the engine's own parse — under a
-    comma-decimal session Excel reads it as 1.234, but every existing
-    comma-grouped file the users already have would flip meaning the moment
-    they switch the app language; the strict shapes carry the fix without
-    touching that. */
+    optionally with dotted thousands groups in front ("1.234,56"), or a bare
+    comma fraction with no grouping ("1,234"). That last shape reads as 1.234
+    in a comma-decimal session — Excel's own answer ("12,345" is 12.345 there,
+    not a grouped 12345) — so the wrap converts it too; the dot-decimal
+    sessions never reach the wrap at all (the language test inside). */
 const COMMA_DECIMAL = /^(?:\d{1,3}(?:\.\d{3})+|\d+),\d+$/
 
 /** the numeric value of a strict comma-decimal string ("15,68" → 15.68) */
@@ -52,29 +54,49 @@ export function localeUsesCommaDecimal(lang: Lang): boolean {
   return COMMA_DECIMAL_LANGS.has(lang)
 }
 
+/** the prototype the wrap replaces, and the reference-counted install state:
+    every workbook in the process shares one engine, so nested installs must
+    not stack wraps (disposing one editor would strip the other's) */
+const proto = StringValueObject.prototype as {
+  convertToNumberObjectValue(): unknown
+}
+let wrapCount = 0
+let engineOriginal: (() => unknown) | null = null
+
 /**
- * Arms the locale-aware coercion for the session. `lang` is read per call, so
- * a language switch mid-session takes effect without a reinstall. A no-op on
- * dot-decimal languages.
+ * Arms the locale-aware coercion for the session. The install is
+ * reference-counted: the first handle wraps the engine method, further
+ * handles share it, and the engine's own method returns when the last handle
+ * disposes — so two mounted editors can install and dispose in any order.
+ * The session language is tested per call inside the wrap, so a language
+ * switch mid-session takes effect without a reinstall.
  */
 export function installFormulaLocaleCoercion(lang: () => Lang): { dispose(): void } {
-  if (!localeUsesCommaDecimal(lang())) return { dispose() {} }
-  const proto = StringValueObject.prototype as {
-    convertToNumberObjectValue(): unknown
-  }
-  const original = proto.convertToNumberObjectValue
-  proto.convertToNumberObjectValue = function (this: StringValueObject) {
-    const raw = this.getValue()
-    if (typeof raw === 'string') {
-      const candidate = raw.trim()
-      if (COMMA_DECIMAL.test(candidate))
-        return NumberValueObject.create(parseCommaDecimal(candidate))
+  if (wrapCount === 0) {
+    engineOriginal = proto.convertToNumberObjectValue
+    proto.convertToNumberObjectValue = function (this: StringValueObject) {
+      const fallback = () => engineOriginal!.call(this)
+      if (!localeUsesCommaDecimal(lang())) return fallback()
+      const raw = this.getValue()
+      if (typeof raw === 'string') {
+        const candidate = raw.trim()
+        if (COMMA_DECIMAL.test(candidate))
+          return NumberValueObject.create(parseCommaDecimal(candidate))
+      }
+      return fallback()
     }
-    return original.call(this)
   }
+  wrapCount += 1
+  let released = false
   return {
     dispose() {
-      proto.convertToNumberObjectValue = original
+      if (released) return
+      released = true
+      wrapCount -= 1
+      if (wrapCount === 0 && engineOriginal) {
+        proto.convertToNumberObjectValue = engineOriginal
+        engineOriginal = null
+      }
     },
   }
 }
