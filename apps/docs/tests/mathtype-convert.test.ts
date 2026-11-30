@@ -7,10 +7,12 @@ import { parseDocx, saveDocx } from '@genoffice/docx-engine'
 import { describe, expect, it } from 'vitest'
 import { EquationModal, type MathEditTarget } from '../src/renderer/components/EquationModal'
 import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
+import { serializeRangeToHtml } from '../src/renderer/ai/protocol'
 import { blocksToPmDoc, pmDocToSavePlan, type PmNode } from '../src/renderer/editor/convert'
 import { equationBlockJson, inlineEquationNodeJson } from '../src/renderer/editor/equation'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import { applyRevisions, collectRevisions } from '../src/renderer/editor/revisions'
+import { documentToMarkdown } from '../src/renderer/export-markdown'
 
 const V5 = [5, 1, 0, 7, 0, 68, 83, 77, 84, 55, 0, 1]
 const EOC = 0xfffffffe
@@ -451,6 +453,42 @@ describe('re-editing converted MathType equations in the equation dialog', () =>
     const reopened = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
     expect(reopened.blocks[0].originalXml).toBe(para.replace(zone('b'), zone('y')))
     editor.destroy()
+  })
+
+  it('exports a Word matrix as LaTeX while editing its text in the original layout', async () => {
+    const paragraph =
+      '<w:p><m:oMathPara><m:oMath><m:m><m:mPr><m:ctrlPr><w:rPr><w:i/></w:rPr>' +
+      '</m:ctrlPr></m:mPr><m:mr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:mr>' +
+      '</m:m></m:oMath></m:oMathPara></w:p>'
+    const parsed = await parseDocx(await buildDocx({ bodyXml: paragraph }))
+    const editor = editorFor(parsed)
+    const latex = '\\begin{matrix} x \\end{matrix}'
+    expect(serializeRangeToHtml(editor, 0, 0)).toContain('<formula>' + latex + '</formula>')
+    expect(documentToMarkdown(editor).markdown).toContain('$$\n' + latex + '\n$$')
+    const button = () => editor.view.dom.querySelector('.doc-formula-edit')!
+    submitEquation(editor, button(), (host) => {
+      fill(host.querySelector<HTMLInputElement>('fieldset input')!, 'y')
+    })
+    const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+    const reopened = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
+    expect(reopened.blocks[0].originalXml).toBe(paragraph.replace('>x<', '>y<'))
+    editor.destroy()
+
+    const again = editorFor(reopened)
+    const openLatex = (host: HTMLElement) => {
+      flushSync(() => host.querySelector<HTMLButtonElement>('button[aria-pressed]')!.click())
+      const input = host.querySelector<HTMLInputElement>('label input')!
+      expect(input.value).toBe('\\begin{matrix} y \\end{matrix}')
+      return input
+    }
+    const edit = () => again.view.dom.querySelector('.doc-formula-edit')!
+    submitEquation(again, edit(), openLatex)
+    expect(pmDocToSavePlan(again.getJSON() as PmNode, reopened.blocks).changedCount).toBe(0)
+    submitEquation(again, edit(), (host) => fill(openLatex(host), '\\sqrt{z}'))
+    const changed = pmDocToSavePlan(again.getJSON() as PmNode, reopened.blocks)
+    const rewritten = await parseDocx(await saveDocx(reopened, changed.saveBlocks))
+    expect(rewritten.blocks[0].formulaDisplay?.latex).toBe('\\sqrt{z}')
+    again.destroy()
   })
 
   it('keeps the surrounding paragraph when the user chooses a new LaTeX expression', async () => {

@@ -737,7 +737,7 @@ function latexOfNode(node: XNode): string {
     case 'm:box':
     case 'm:borderBox':
     case 'm:phant':
-      throw new UnsupportedOmml()
+      return latexSlot(node, 'm:e')
     case undefined:
       return ''
     default:
@@ -745,24 +745,19 @@ function latexOfNode(node: XNode): string {
   }
 }
 
-/** Rows of an m:m as "a & b \\ c & d" */
+/** rows of an m:m / m:eqArr as "a & b \\ c & d" */
 function matrixBody(node: XNode): string {
-  // Regenerating this LaTeX matrix would reset non-default column layout.
-  const props = findChild(node, 'm:mPr')
-  if (props && childrenOf(props).some((p) => nameOf(p) !== 'm:mcs')) throw new UnsupportedOmml()
-  const columns = props && findChild(props, 'm:mcs')
-  if (
-    columns &&
-    findChildren(columns, 'm:mc').some(
-      (col) => (propVal(col, 'm:mcPr', 'm:mcJc') ?? 'center') !== 'center',
+  const rowName = findChildren(node, 'm:mr').length > 0 ? 'm:mr' : 'm:e'
+  const rows = childrenOf(node)
+    .filter((c) => nameOf(c) === rowName)
+    .map((row) =>
+      rowName === 'm:mr'
+        ? childrenOf(row)
+            .filter((c) => nameOf(c) === 'm:e')
+            .map((cell) => latexOfChildren(contentChildren(cell)))
+            .join(' & ')
+        : latexOfChildren(contentChildren(row)),
     )
-  )
-    throw new UnsupportedOmml()
-  const rows = findChildren(node, 'm:mr').map((row) =>
-    findChildren(row, 'm:e')
-      .map((cell) => latexOfChildren(contentChildren(cell)))
-      .join(' & '),
-  )
   return rows.join(' \\\\ ')
 }
 
@@ -783,8 +778,8 @@ function delimiterToLatex(node: XNode): string {
   ) {
     return `\\binom{${latexSlot(inner[0], 'm:num')}}{${latexSlot(inner[0], 'm:den')}}`
   }
-  // Matrix environments wrap a matrix; a delimited equation array must keep its own layout.
-  if (inner.length === 1 && nameOf(inner[0]) === 'm:m') {
+  // matrix environments: delimiters wrapping a single matrix / equation array
+  if (inner.length === 1 && (nameOf(inner[0]) === 'm:m' || nameOf(inner[0]) === 'm:eqArr')) {
     const env = matrixEnvs().get(`${beg} ${end}`)
     if (env) return `\\begin{${env}} ${matrixBody(inner[0])} \\end{${env}}`
   }

@@ -115,9 +115,13 @@ export function EquationModal({
   const modalKeys = useModalKeys(onClose)
   const source = editTarget?.omml
   const zones = useMemo(() => (source ? ommlFragmentsOf(source).length : 0), [source])
-  const [tokens, setTokens] = useState(() =>
-    source && !editTarget?.latex ? mathTokensOf(source) : [],
-  )
+  const [tokens, setTokens] = useState(() => {
+    if (!source) return []
+    // LaTeX describes the math, but regenerating it drops Word's matrix properties,
+    // equation-array layout, boxes and phantoms. Patch their text in place by default.
+    const keepLayout = /<m:(?:mPr|eqArr|box|borderBox|phant)(?=[\s/>])/.test(source)
+    return !editTarget?.latex || keepLayout ? mathTokensOf(source) : []
+  })
   const [rewriting, setRewriting] = useState(false)
   const editText = !rewriting && (tokens.length > 0 || zones > 1)
   const [latex, setLatex] = useState(editTarget?.latex ?? '')
@@ -125,7 +129,7 @@ export function EquationModal({
   const keptOmml = useMemo(() => {
     if (!source) return undefined
     if (editText) return patchMathTokens(source, tokens)
-    if (!rewriting && latex === editTarget?.latex) return source
+    if (latex === editTarget?.latex && (!rewriting || latex)) return source
     return undefined
   }, [source, editText, tokens, rewriting, latex, editTarget?.latex])
   const preview = useMemo(
