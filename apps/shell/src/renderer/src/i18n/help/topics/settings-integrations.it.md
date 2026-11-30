@@ -23,6 +23,7 @@ Chiaro / Scuro / Segui il sistema. L'opzione Segui il sistema segue l'aspetto de
 - **Posizione della barra laterale IA** (sinistra o destra), **Dimensione del testo del pannello IA** e **Controllo ortografico nella chat IA**.
 - **Apri il pannello IA nei nuovi documenti** — disattivato, un nuovo documento si apre con il pannello richiuso, a un clic di distanza.
 - **Salva automaticamente tutti i documenti** attiva il salvataggio automatico per impostazione predefinita in ogni editor; puoi comunque disattivarlo per una singola finestra.
+- **Cartelle escluse** — i file in queste cartelle restano fuori da recenti, ricerca e ripristino della sessione.
 - **Posizione di salvataggio** con il pulsante **Cambia** e **App predefinita per i documenti Office** per far gestire a GenOffice .docx / .xlsx / .pptx.
 
 ## Media e ricerca IA
@@ -50,7 +51,7 @@ Le impostazioni possono registrare GenOffice come gestore dei file .docx / .xlsx
 
 - Il punto d'ingresso per l'accesso (nelle impostazioni o nell'elenco dei progetti cloud) usa un flusso con **codice dispositivo**: GenOffice mostra un codice e apre la pagina di accesso nel browser; una volta completato, l'operazione prosegue automaticamente.
 - L'accesso serve soltanto per: l'elenco dei progetti cloud e i modelli ospitati da Genspark. Senza di esso ogni funzione locale e i modelli personalizzati continuano a funzionare.
-- La disconnessione si fa con un clic nelle impostazioni.
+- La disconnessione chiede prima conferma, poi disconnette tutte le funzioni IA legate all'account Genspark (progetti cloud e modelli ospitati); le funzioni locali continuano a funzionare.
 
 ## Integrazione MCP (per utenti avanzati / client IA)
 

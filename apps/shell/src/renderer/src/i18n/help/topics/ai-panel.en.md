@@ -20,6 +20,7 @@ Every editor can summon the AI panel: select something, give an instruction, wat
 - **PDF**: Q&A and summaries against selected text or pages.
 - **Markdown / HTML**: rewrite, extend, translate.
 - **Home ▸ Ask AI** answers from your starred files and cites them — the knowledge-base panel has its own section on Home, and the Docs AI panel carries the same skill.
+- In the Ask input, typing **@** opens the picker to reference a knowledge-base file in the question.
 
 ## Rollback and safety
 

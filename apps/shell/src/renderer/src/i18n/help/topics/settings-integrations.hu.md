@@ -23,6 +23,7 @@ Világos / sötét / rendszer szerinti. A „rendszer szerinti” az operációs
 - **AI-oldalsáv pozíciója** (bal vagy jobb), **AI-panel szövegmérete** és **Helyesírás-ellenőrzés az AI-csevegésben**.
 - **AI-panel megnyitása új dokumentumokban** — kikapcsolva az új dokumentum összecsukott panellel indul, és egy kattintással előhívható.
 - Az **Összes dokumentum automatikus mentése** minden szerkesztőben alapértelmezetten bekapcsolja az automatikus mentést; egy-egy ablakban továbbra is kikapcsolhatod.
+- **Kizárt mappák** — e mappák fájljai nem kerülnek a legutóbbiakba, a keresésbe és a munkamenet-helyreállításba.
 - **Mentési hely** egy **Módosítás** gombbal, valamint az **Alapértelmezett alkalmazás Office-dokumentumokhoz**, amellyel a .docx / .xlsx / .pptx fájlokat a GenOffice-hoz rendelheted.
 
 ## AI média és keresés
@@ -50,7 +51,7 @@ A Beállításokban a GenOffice beállítható alapértelmezett kezelőként a .
 
 - A bejelentkezési pont (a Beállításokban vagy a felhőbeli projektlistában) **eszközkódos** folyamatot használ: a GenOffice megjelenít egy kódot, és megnyitja a bejelentkezési oldalt a böngészőben; ha végeztél, a folyamat automatikusan folytatódik.
 - A bejelentkezésre kizárólag ezekhez van szükség: a felhőbeli projektlistához és a Genspark által üzemeltetett modellekhez. Enélkül is működik minden helyi funkció és az egyéni modellek.
-- A kijelentkezés egyetlen kattintás a Beállításokban.
+- A kijelentkezés előbb megerősítést kér, majd kijelentkeztet minden Genspark-fiókhoz kötött AI-funkcióból (felhőprojektek és tárolt modellek); a helyi funkciók tovább működnek.
 
 ## MCP-integráció (haladó felhasználóknak / AI-klienseknek)
 

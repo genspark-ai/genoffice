@@ -20,6 +20,8 @@ Guias: **Página Inicial / Inserir / Desenhar / Layout / Design / Referências /
 - **Exibir**: cinco formas de ver o arquivo — **Layout de Impressão**, **Layout da Web**, **Estrutura de Tópicos**, **Modo de Leitura** e **Visualização de Páginas**; reduzir/ampliar/100 %/largura da página/uma página; **Painel de IA**; **Modo Escuro**; régua, linhas de grade e o painel de navegação; **Nova Guia**, **Dividir** e **Alternar Guias**; a janela pesquisável de **atalhos de teclado**.
   - O **Modo Escuro** escurece a página e a tela à volta dela, nunca a faixa de opções — a divisão do Word entre uma superfície de edição escura e uma janela escura. A escolha fica salva e, em qualquer caso, prevalece sobre o tema do aplicativo.
   - **Dividir** abre um segundo painel por baixo, que desliza de forma independente e espelha o primeiro; feche-o com o × no seu limite.
+  - **História** na faixa Exibir é uma superfície de escrita de coluna única sem os ornamentos da página, para escrever sem a formatação do documento; a barra inferior traz **Lista / Foco / Sair da História**, e o Foco mantém a linha em que você escreve no meio da janela enquanto o restante escurece.
+- **Estrutura inferida**: parágrafos que parecem títulos mas não têm estilo de título aparecem marcados como inferidos no modo **Estrutura de Tópicos** e no modo **História** — mas apenas enquanto o documento não tiver nenhum estilo de título real; aplicar um estilo de título os torna reais.
 
 ## O painel de navegação
 
@@ -39,7 +41,7 @@ Guias: **Página Inicial / Inserir / Desenhar / Layout / Design / Referências /
 
 Clique com o botão direito em qualquer ponto do texto — o menu acompanha aquilo em que clicou. Os principais grupos:
 
-- **Área de transferência**: recortar / copiar / colar / **colar como texto simples**.
+- **Área de transferência**: recortar / copiar / colar / **colar como texto simples**. **Colar com a Mesma Formatação** no menu Editar cola texto simples sem analisar Markdown.
 - **Fonte, parágrafo**: mudar a família e o tamanho, negrito/itálico/sublinhado, alinhamento/recuo/espaçamento sem passar pela faixa de opções.
 - **Sinônimos**: lista sinônimos da palavra selecionada; clique em um deles para substituir.
 - **Traduzir** (IA): traduz a seleção para o idioma de destino (inglês, chinês simplificado, japonês, coreano, francês, alemão, espanhol, ...) pelo painel de IA.
@@ -76,3 +78,5 @@ Clique com o botão direito em qualquer ponto do texto — o menu acompanha aqui
 ## Imprimir
 
 ctrl+P pela caixa de diálogo do sistema, com as páginas exatamente como serão impressas.
+
+- **Pré-visualização de impressão no cursor**: abrir Imprimir vai direto para a página em que o cursor está, em vez da página 1.
