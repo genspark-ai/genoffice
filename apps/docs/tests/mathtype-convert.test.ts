@@ -221,6 +221,67 @@ describe('numbered MathType equations', () => {
     '<w:bookmarkStart w:id="7" w:name="EqNum"/>' + number + '<w:bookmarkEnd w:id="7"/>'
   const object = '<w:r>' + OBJECT_XML + '</w:r>'
 
+  it('keeps a cut number editable and navigable when pasted into ordinary text', async () => {
+    const { editor, parsed } = await openMathTypeDoc(
+      '<w:p>' +
+        object +
+        numbered +
+        '</w:p><w:p><w:r><w:t xml:space="preserve">See </w:t></w:r></w:p>',
+    )
+    try {
+      const [anchor] = collectBookmarks(editor.state.doc)
+      goToBookmark(editor, anchor)
+      const { dom } = editor.view.serializeForClipboard(editor.state.selection.content())
+      editor.commands.deleteSelection()
+      editor.commands.setTextSelection(editor.state.doc.content.size - 1)
+      editor.view.pasteHTML(dom.innerHTML, new Event('paste') as ClipboardEvent)
+      const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+      const saved = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
+      expect(saved.blocks[0].originalXml).not.toContain('w:bookmarkStart')
+      expect(saved.blocks[1].type).toBe('paragraph')
+      expect(saved.blocks[1].runs?.map((r) => r.text).join('')).toBe('See (3)')
+      const reopened = editor.schema.nodeFromJSON(blocksToPmDoc(saved.blocks))
+      expect(collectBookmarks(reopened)).toEqual([
+        expect.objectContaining({ name: 'EqNum', preview: '(3)' }),
+      ])
+    } finally {
+      editor.destroy()
+    }
+  })
+
+  it.each(['body', 'table'])(
+    'preserves a numbered display group when editing nearby text in the %s',
+    async (where) => {
+      const zone = (term: string) => '<m:oMath><m:r><m:t>' + term + '</m:t></m:r></m:oMath>'
+      const group =
+        '<m:oMathPara><m:oMathParaPr><m:jc m:val="right"/></m:oMathParaPr>' +
+        zone('x') +
+        zone('y') +
+        '</m:oMathPara>'
+      const p =
+        '<w:p>' + zone('a') + group + zone('z') + numbered + '<w:r><w:t>tail</w:t></w:r></w:p>'
+      const { editor, parsed } = await openMathTypeDoc(
+        where === 'body' ? p : '<w:tbl><w:tr><w:tc>' + p + '</w:tc></w:tr></w:tbl>',
+      )
+      try {
+        let end = -1
+        editor.state.doc.descendants((node, pos) => {
+          if (node.isText && node.text === 'tail') end = pos + node.nodeSize
+        })
+        expect(end).toBeGreaterThan(0)
+        editor.view.dispatch(editor.state.tr.insertText('!', end))
+        const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+        const saved = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
+        const xml = saved.blocks[0].originalXml
+        expect(xml).toContain(zone('a') + group + zone('z'))
+        expect(xml).toContain('tail!')
+        expect(xml).toContain(number)
+      } finally {
+        editor.destroy()
+      }
+    },
+  )
+
   it('keeps the native Word caption path when a SEQ Equation field follows OMML', async () => {
     const math = '<m:oMath><m:r><m:t>v</m:t></m:r></m:oMath>'
     const caption = (n: number) =>

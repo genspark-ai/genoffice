@@ -1385,16 +1385,16 @@ async function buildBlock(
   // branch below, which keeps the caption as the block's field display
   const hasChart = detect.includes('<c:chart') || detect.includes('<cx:chart')
   if (hasFields && !hasChart && !zoteroField) {
-    if (detect.includes('<w:object') || detect.includes('<m:oMath')) {
-      const node = textParagraphNode(xml)
-      const fields = node && equationNumberFields(node)
-      if (node && fields) {
+    const node = textParagraphNode(xml)
+    const fields = node && equationNumberFields(node)
+    if (node && fields) {
+      if (detect.includes('<w:object')) {
         await resolveBlipMedia(detect, ctx)
         await resolveOleMath(detect, ctx)
         const objects = detect.match(/<w:object\b[\s\S]*?<\/w:object>/g) ?? []
-        if (objects.every((object) => displayableOleObject(object, ctx)))
-          return buildTextParagraph(base, xml, ctx, true, el.start, undefined, { node, fields })
+        if (!objects.every((object) => displayableOleObject(object, ctx))) return fieldPassthrough()
       }
+      return buildTextParagraph(base, xml, ctx, true, el.start, undefined, { node, fields })
     }
     // Legacy field-form OLE ({ EMBED ... } / { LINK ... } around a w:object):
     // take the OLE display path so the packaged preview picture and its
@@ -2668,6 +2668,17 @@ function textParagraphNode(xml: string): XNode | undefined | null {
   }
 }
 
+function paragraphMathFragments(xml: string, numbered: boolean): string[] {
+  if (!numbered) return ommlFragmentsOf(xml)
+  if (!xml.includes('<m:oMath')) return []
+  // The numbered-field grammar accepts math only as direct paragraph children.
+  // Keep each display group, including its shared alignment and all its zones.
+  const inner = xml.slice(xml.indexOf('>') + 1, xml.lastIndexOf('</w:p>'))
+  return splitXmlChildren(inner)
+    .filter(({ name }) => name === 'm:oMath' || name === 'm:oMathPara')
+    .map(({ xml }) => xml)
+}
+
 function buildTextParagraph(
   base: Pick<Block, 'id' | 'docxIndex' | 'originalXml'>,
   xml: string,
@@ -2722,7 +2733,7 @@ function buildTextParagraph(
   const runs = extractRuns(
     pNode,
     ctx,
-    ommlFragmentsOf(mathXml),
+    paragraphMathFragments(mathXml, !!prepared?.fields),
     rubyFragmentsOf(mathXml),
     withImages,
     zoteroField,
@@ -5420,7 +5431,7 @@ function extractRuns(
         walk(childrenOf(node), link, next)
       } else if (name === 'w:r') {
         handleRun(node, link, rev)
-      } else if (name === 'm:oMath') {
+      } else if (name === 'm:oMath' || (protectedFields && name === 'm:oMathPara')) {
         // atomic inline formula; the raw fragment saves verbatim on regeneration
         const omml = mathFragments[mathIndex++]
         if (omml) {
@@ -5430,7 +5441,7 @@ function extractRuns(
               text: mathTokens(omml).join(''),
               math: {
                 omml,
-                ...(mathParaDepth > 0 ? { display: true } : {}),
+                ...(mathParaDepth > 0 || name === 'm:oMathPara' ? { display: true } : {}),
                 ...(ommlEndsWithBreak(omml) ? { breakAfter: true } : {}),
               },
               ...(Number.isFinite(sz) ? { sizeHalfPoints: Math.max(1, sz) } : {}),
@@ -6759,10 +6770,10 @@ function extractCell(
     const eff0 = resolveParagraphProps(pPr, rctx)
     // equations in cells: the m:oMath fragments the run walk turns into atomic
     // math runs (without them the walk yields nothing and the formula is lost)
-    const mathFragments = hasDeepChild(p, MATH_HOSTS)
-      ? ommlFragmentsOf(mathSourceXmlOf(serializeXNode(p)))
-      : []
     const fields = equationNumberFields(p)
+    const mathFragments = hasDeepChild(p, MATH_HOSTS)
+      ? paragraphMathFragments(mathSourceXmlOf(serializeXNode(p)), !!fields)
+      : []
     const runs = extractRuns(
       p,
       ctx,

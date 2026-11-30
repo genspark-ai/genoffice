@@ -1157,12 +1157,14 @@ export async function saveDocx(
   )
   const styleUpserts = [...(options.styleUpserts ?? []), ...headingUpserts, ...hfUpserts]
 
-  // Pre-rendered xml blocks (a rebuilt table's model xml) carry bookmark ids an
-  // editor-side allocator minted above the original document's: seed past those
-  // too, or a generated paragraph's bookmark would collide with one of them.
+  // A rebuilt table or pasted numbering field can already own bookmark IDs
+  // above the original document's. Reserve them before generating new bookmarks.
   const preRenderedXml = finalBlocks
-    .filter((b) => b.kind === 'xml')
-    .map((b) => b.xml)
+    .flatMap((b) => {
+      if (b.kind === 'xml') return b.xml
+      if (b.kind === 'generated') return b.block.runs.flatMap((r) => r.mathTypeFieldXml ?? [])
+      return []
+    })
     .join('')
   const genCtx = {
     headingStyleIds,

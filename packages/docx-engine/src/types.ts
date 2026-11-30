@@ -428,7 +428,7 @@ export interface Run {
   }
   /**
    * The run is an atomic inline formula. `text` holds the flat OMML token
-   * strip (previews / word count); `omml` is the exact <m:oMath> fragment,
+   * strip (previews / word count); `omml` is the original math zone or display group,
    * emitted verbatim when the paragraph regenerates. When decoded from a
    * MathType OLE embed, `oleXml` / `oleRawRPr` carry the original <w:object>
    * and <w:rPr> so untouched saves round-trip the OLE embed verbatim until the

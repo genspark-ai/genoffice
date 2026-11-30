@@ -2288,7 +2288,7 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
   newPictureSeq = 0
   newPictureTokenOf = new WeakMap()
   const doc = normalizeZoteroFieldParts(inputDoc)
-  readRangeBookmarks(doc)
+  const fieldBookmarkXml = readSaveBookmarks(doc)
   const originalByIndex = new Map<number, Block>()
   for (const block of originalBlocks) {
     if (!block.hidden && block.docxIndex !== null) originalByIndex.set(block.docxIndex, block)
@@ -2302,7 +2302,7 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
   // pre-rendered blocks), so one save never mints the same id twice.
   const tableBookmarkCtx = {
     allocateBookmarkId: nextBookmarkIdAllocator(
-      originalBlocks.map((b) => b.originalXml ?? '').join(''),
+      originalBlocks.map((b) => b.originalXml ?? '').join('') + fieldBookmarkXml,
     ),
   }
 
@@ -4299,12 +4299,16 @@ function markBookmarkRanges(content: PmNode[]): void {
 let rangeEnds = new WeakMap<PmNode, { start: string[]; end: string[] }>()
 let rangeNames = new Set<string>()
 
-function readRangeBookmarks(doc: PmNode): void {
+/** Locate live bookmark ranges and reserve the ids of any pasted equation numbers. */
+function readSaveBookmarks(doc: PmNode): string {
   rangeEnds = new WeakMap()
   rangeNames = new Set()
+  const fields: string[] = []
   const first = new Map<string, PmNode>()
   const last = new Map<string, PmNode>()
   const walk = (node: PmNode): void => {
+    if (node.type === 'docMathTypeField' && (node.attrs?.bookmarks || node.attrs?.hiddenBookmarks))
+      fields.push(String(node.attrs.xml))
     for (const mark of node.marks ?? []) {
       if (mark.type !== RANGE_BOOKMARK_MARK) continue
       const name = String(mark.attrs?.name ?? '')
@@ -4325,6 +4329,7 @@ function readRangeBookmarks(doc: PmNode): void {
     endsOf(node).start.push(name)
     endsOf(last.get(name)!).end.push(name)
   }
+  return fields.join('')
 }
 
 /** pictures the editor placed in cells this save: placeholder token -> bytes (see SaveOptions.newPictures) */

@@ -215,6 +215,7 @@ import {
   type PmNode as PmJson,
 } from './convert'
 import { inlineMathML } from './equation'
+import { copiedMathKey, mathClipboardPlugin, pastedMathAttrs } from './math-clipboard'
 import { constrainTableWidthAtCell } from './table-sizing'
 import { tableColumnDrag } from './table-column-drag'
 import { tableRowDrag } from './table-row-drag'
@@ -784,6 +785,9 @@ export const DocMathTypeField = Node.create({
   renderHTML({ node }) {
     return ['span', { 'data-doc-mathtype-field': node.attrs.xml }, String(node.attrs.text ?? '')]
   },
+  addProseMirrorPlugins() {
+    return [mathClipboardPlugin(this.editor)]
+  },
 })
 
 /**
@@ -1242,7 +1246,7 @@ export const DocInlineMath = Node.create({
   atom: true,
   selectable: true,
   addAttributes() {
-    return {
+    const attrs = {
       omml: { default: '' },
       mathml: { default: '' },
       latex: { default: null as string | null },
@@ -1260,15 +1264,28 @@ export const DocInlineMath = Node.create({
       /** came from an m:oMathPara (display equation in a table cell) */
       display: { default: false },
     }
+    // Only the in-process clipboard entry can supply XML or rendering attributes.
+    return Object.fromEntries(
+      Object.entries(attrs).map(([name, attr]) => [name, { ...attr, parseHTML: () => null }]),
+    )
   },
   parseHTML() {
-    return [{ tag: 'span[data-inline-math]' }]
+    return [
+      {
+        tag: 'span[data-inline-math]',
+        getAttrs: (el) => pastedMathAttrs(this.editor, el.getAttribute('data-math-copy')),
+      },
+    ]
   },
   renderText({ node }) {
     return String(node.attrs.text ?? '')
   },
   renderHTML({ node }) {
-    return ['span', inlineMathDomAttrs(node), String(node.attrs.text ?? '')]
+    return [
+      'span',
+      { ...inlineMathDomAttrs(node), 'data-math-copy': copiedMathKey(node) },
+      String(node.attrs.text ?? ''),
+    ]
   },
   addNodeView() {
     return ({ node, getPos }) => {

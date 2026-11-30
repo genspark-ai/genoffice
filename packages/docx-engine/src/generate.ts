@@ -4386,7 +4386,9 @@ function runFragmentXml(run: Run, insideLink: boolean): string {
     if (run.math.oleXml) {
       return `<w:r>${run.math.oleRawRPr ?? ''}${run.math.oleXml}</w:r>`
     }
-    return run.math.display ? `<m:oMathPara>${run.math.omml}</m:oMathPara>` : run.math.omml
+    return run.math.display && !/^<m:oMathPara[\s/>]/.test(run.math.omml)
+      ? `<m:oMathPara>${run.math.omml}</m:oMathPara>`
+      : run.math.omml
   }
   // atomic phonetic guide: the <w:ruby> fragment re-wrapped in a run
   if (run.ruby) return `<w:r>${rubyWithBaseFormat(run, insideLink)}</w:r>`

@@ -53,10 +53,17 @@ function completeBookmarks(nodes: XNode[]): boolean {
  * its surrounding bookmarks together. If any field cannot be represented intact,
  * the caller uses the ordinary field paragraph path for the whole paragraph. */
 export function equationNumberFields(paragraph: XNode): ReadonlyMap<XNode, Run | null> | undefined {
-  const nodes = childrenOf(paragraph).filter((child) => nameOf(child))
-  const hasOle = nodes.some(isMathTypeObject)
-  if (!hasOle && !nodes.some((n) => nameOf(n) === 'm:oMath' || nameOf(n) === 'm:oMathPara')) return
-  return readFields(nodes, hasOle)
+  const nodes = childrenOf(paragraph)
+  if (
+    !nodes.some(
+      (n) => nameOf(n) === 'w:fldSimple' || (nameOf(n) === 'w:r' && findChild(n, 'w:fldChar')),
+    )
+  )
+    return
+  return readFields(
+    nodes.filter((child) => nameOf(child)),
+    nodes.some(isMathTypeObject),
+  )
 }
 
 /** Read a field carried by the editor clipboard through the same numbering-field
@@ -74,11 +81,12 @@ export function readEquationNumberField(xml: string): Run | undefined {
   return
 }
 
-function readFields(nodes: XNode[], mathType: boolean): ReadonlyMap<XNode, Run | null> | undefined {
+function readFields(nodes: XNode[], hasOle: boolean): ReadonlyMap<XNode, Run | null> | undefined {
   const fields = new Map<XNode, Run | null>()
   const stack: NumberField[] = []
   const bookmarks: XNode[] = []
   let start = 0
+  let mathType = hasOle
 
   function displayedNumber({ code, result }: NumberField): string | undefined {
     const seq = parseSeqInstruction(code)
@@ -109,6 +117,10 @@ function readFields(nodes: XNode[], mathType: boolean): ReadonlyMap<XNode, Run |
       append(parent, text)
       return true
     }
+    // Away from an OLE equation each outer field must identify itself as MathType.
+    // An adjacent native Word caption must keep its own renumbering path.
+    if (!mathType) return false
+    mathType = hasOle
     let first = start
     let last = end
     while (first > 0 && last + 1 < nodes.length) {
@@ -189,6 +201,5 @@ function readFields(nodes: XNode[], mathType: boolean): ReadonlyMap<XNode, Run |
         return
     }
   }
-  if (mathType && !stack.length && fields.size && bookmarks.every((node) => fields.has(node)))
-    return fields
+  if (!stack.length && fields.size && bookmarks.every((node) => fields.has(node))) return fields
 }

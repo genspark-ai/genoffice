@@ -201,6 +201,20 @@ describe('MathType OLE decoding and round-trip', () => {
     expect(doc.blocks[0].runs?.[1]).toMatchObject({ text: '2', mathTypeFieldXml: counter })
   })
 
+  it.each([true, false])(
+    'leaves adjacent native caption counters on their own path (MathType first: %s)',
+    async (mtFirst) => {
+      const counter = (name: string) =>
+        '<w:fldSimple w:instr=" SEQ ' + name + ' "><w:r><w:t>1</w:t></w:r></w:fldSimple>'
+      const names = mtFirst ? ['MTEqn', 'Figure'] : ['Figure', 'MTEqn']
+      const doc = await parseDocx(
+        await buildDocx({ bodyXml: '<w:p>' + names.map(counter).join('') + '</w:p>' }),
+      )
+      expect(doc.blocks[0].type).toBe('passthrough')
+      expect(doc.blocks[0].fieldDisplay?.kind).toBe('text')
+    },
+  )
+
   it('decodes a standalone MathType paragraph to vector MathML and preserves OLE bytes on untouched save', async () => {
     const src = await buildMathTypeDocx(
       `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/></w:rPr>${OBJECT_XML}</w:r></w:p>`,
