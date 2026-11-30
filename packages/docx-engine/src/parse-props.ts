@@ -663,10 +663,11 @@ function fieldsNested(xml: string): boolean {
 export function fieldInstructions(xml: string): string[] {
   const out: string[] = []
   const stack: { text: string; inResult: boolean }[] = []
-  const re = /<w:fldChar\b[^>]*>|<w:(?:del)?instrText\b[^>]*>([\s\S]*?)<\/w:(?:del)?instrText>/g
+  const re =
+    /<w:fldChar\b[^>]*>|<w:(?:instrText|delInstrText)\b[^>]*>([\s\S]*?)<\/w:(?:instrText|delInstrText)>/g
   let m: RegExpExecArray | null
   while ((m = re.exec(xml)) !== null) {
-    if (/^<w:(?:del)?instrText/.test(m[0])) {
+    if (/^<w:(?:instrText|delInstrText)/.test(m[0])) {
       const top = stack[stack.length - 1]
       if (top && !top.inResult) top.text += decodeEntities(m[1])
       else if (!top) out.push(decodeEntities(m[1]))
@@ -692,7 +693,11 @@ export function fieldInstructions(xml: string): string[] {
  * must stay byte-preserved */
 function deletedFieldsWhole(xml: string): boolean {
   for (const del of xml.match(/<w:del(?:\s[^>]*)?(?<!\/)>[\s\S]*?<\/w:del>/g) ?? []) {
-    if (del.includes('<w:delInstrText') && !fieldCharsBalanced(del)) return false
+    if (!del.includes('<w:delInstrText')) continue
+    // a deletion holding part of an instruction but no field of its own is an edit
+    // inside a live field code
+    if (!/<w:fldChar\b[^>]*\bw:fldCharType\s*=\s*["']begin["']/.test(del)) return false
+    if (!fieldCharsBalanced(del)) return false
   }
   return true
 }
