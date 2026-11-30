@@ -2464,12 +2464,21 @@ function parseRichRuns(input: unknown): WorkbookRichRun[] {
     ) {
       throw new Error('Invalid workbook rich text response.')
     }
+    // The variant beyond single rides along (#2912); a foreign token outside
+    // the OOXML enum degrades to plain single instead of failing the load.
+    const underlineStyle =
+      run.underlineStyle === 'double' ||
+      run.underlineStyle === 'singleAccounting' ||
+      run.underlineStyle === 'doubleAccounting'
+        ? run.underlineStyle
+        : undefined
     return {
       text: run.text,
       bold: run.bold,
       italic: run.italic,
       underline: run.underline,
       strikethrough: run.strikethrough,
+      ...(underlineStyle === undefined ? {} : { underlineStyle }),
       ...(run.color === undefined ? {} : { color: run.color }),
       ...(run.size === undefined ? {} : { size: run.size }),
       ...(run.family === undefined ? {} : { family: run.family }),
@@ -3977,9 +3986,6 @@ function parseCellStyle(input: unknown): WorkbookCellStyle {
     typeof input.bold !== 'boolean' ||
     typeof input.italic !== 'boolean' ||
     typeof input.underline !== 'boolean' ||
-    (input.underlineStyle !== undefined &&
-      input.underlineStyle !== 'single' &&
-      input.underlineStyle !== 'double') ||
     typeof input.strikethrough !== 'boolean' ||
     typeof input.wrapText !== 'boolean' ||
     (input.shrinkToFit !== undefined && typeof input.shrinkToFit !== 'boolean') ||
@@ -4019,11 +4025,20 @@ function parseCellStyle(input: unknown): WorkbookCellStyle {
   if (typeof input.diagonalUp !== 'boolean' || typeof input.diagonalDown !== 'boolean') {
     throw new Error('Invalid workbook style response.')
   }
+  // Only the OOXML variants beyond single survive; an unexpected <u val>
+  // (a foreign writer's token) degrades to plain single instead of failing
+  // the whole load (#2912).
+  const underlineStyle =
+    input.underlineStyle === 'double' ||
+    input.underlineStyle === 'singleAccounting' ||
+    input.underlineStyle === 'doubleAccounting'
+      ? input.underlineStyle
+      : undefined
   return {
     bold: input.bold,
     italic: input.italic,
     underline: input.underline,
-    ...(input.underlineStyle === undefined ? {} : { underlineStyle: input.underlineStyle }),
+    ...(underlineStyle === undefined ? {} : { underlineStyle }),
     strikethrough: input.strikethrough,
     wrapText: input.wrapText,
     diagonalUp: input.diagonalUp,
@@ -4357,12 +4372,20 @@ function parseShapeParagraphs(input: unknown): NonNullable<WorkbookVisualObject[
       }
       const caps: 'all' | 'small' | undefined =
         run.caps === 'all' || run.caps === 'small' ? run.caps : undefined
+      // a:rPr/@u beyond single rides along verbatim (display-only: "dbl" et
+      // al.; the renderer maps them); anything malformed degrades to plain
+      // single instead of failing the load.
+      const underlineStyle =
+        typeof run.underlineStyle === 'string' && run.underlineStyle.length <= 32
+          ? run.underlineStyle
+          : undefined
       return {
         text: run.text,
         ...(run.color === undefined ? {} : { color: run.color }),
         ...(run.bold === undefined ? {} : { bold: run.bold }),
         ...(run.italic === undefined ? {} : { italic: run.italic }),
         ...(run.underline === undefined ? {} : { underline: run.underline }),
+        ...(underlineStyle === undefined ? {} : { underlineStyle }),
         ...(run.size === undefined ? {} : { size: run.size }),
         ...(caps === undefined ? {} : { caps }),
       }

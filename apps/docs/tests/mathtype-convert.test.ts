@@ -10,6 +10,7 @@ import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-doc
 import { blocksToPmDoc, pmDocToSavePlan, type PmNode } from '../src/renderer/editor/convert'
 import { equationBlockJson, inlineEquationNodeJson } from '../src/renderer/editor/equation'
 import { editorExtensions } from '../src/renderer/editor/extensions'
+import { applyRevisions, collectRevisions } from '../src/renderer/editor/revisions'
 
 const V5 = [5, 1, 0, 7, 0, 68, 83, 77, 84, 55, 0, 1]
 const EOC = 0xfffffffe
@@ -471,6 +472,24 @@ describe('re-editing converted MathType equations in the equation dialog', () =>
     expect(result).toContain(start)
     expect(result).toContain('<m:rad>')
     expect(result).toContain(end)
+    editor.destroy()
+  })
+
+  it('saves a display equation edit together with a rejected revision in the paragraph', async () => {
+    const prefix = '<w:p><m:oMathPara><m:oMath><m:r><m:t>'
+    const suffix = '</m:t></m:r></m:oMath></m:oMathPara>'
+    const inserted = '<w:ins w:id="7" w:author="Alex"><w:r><w:t>Added</w:t></w:r></w:ins>'
+    const { editor, parsed } = await openMathTypeDoc(prefix + 'x' + suffix + inserted + '</w:p>')
+    submitEquation(editor, editor.view.dom.querySelector('.doc-formula-edit')!, (host) => {
+      fill(host.querySelector<HTMLInputElement>('label input')!, 'y')
+    })
+    const revisions = collectRevisions(editor.state.doc)
+    expect(revisions.map((revision) => revision.kind)).toEqual(['protectedIns'])
+    applyRevisions(editor, revisions, 'reject')
+    const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+    const reopened = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
+    expect(reopened.blocks[0].formulaDisplay?.tokens).toEqual(['y'])
+    expect(reopened.blocks[0].originalXml).not.toContain('Added')
     editor.destroy()
   })
 })

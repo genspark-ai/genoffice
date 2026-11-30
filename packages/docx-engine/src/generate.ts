@@ -1092,6 +1092,79 @@ export function patchTextboxParas(paragraphXml: string, patches: TextboxParasPat
 }
 
 /**
+ * Display-model text of one w:p fragment: w:t and w:delText decoded, tabs and
+ * breaks as the control chars the display runs carry. Mirrors the parse side's
+ * run text encoding (including its whitespace collapsing for w:t without
+ * xml:space="preserve") so display-model paragraph texts can be compared
+ * against these.
+ */
+function txbxParaDisplayText(pXml: string): string {
+  let out = ''
+  const re =
+    /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|<w:delText(?:\s[^>]*)?>([\s\S]*?)<\/w:delText>|<w:tab\s*\/>|<w:tab>\s*<\/w:tab>|<w:ptab\s*\/>|<w:br\b[^>]*\/>|<w:br>\s*<\/w:br>|<w:cr\s*\/>|<w:noBreakHyphen\s*\/>|<w:softHyphen\s*\/>/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(pXml)) !== null) {
+    const seg = m[0]
+    if (seg.startsWith('<w:tab') || seg.startsWith('<w:ptab')) out += '\t'
+    else if (seg.startsWith('<w:br'))
+      out += /w:clear=/.test(seg)
+        ? '\u001e'
+        : /w:type="page"/.test(seg)
+          ? '\f'
+          : /w:type="column"/.test(seg)
+            ? '\v'
+            : '\n'
+    else if (seg.startsWith('<w:cr')) out += '\n'
+    else if (seg.startsWith('<w:noBreakHyphen')) out += '\u2011'
+    else if (seg.startsWith('<w:softHyphen')) out += '\u00ad'
+    else {
+      const preserve = /xml:space="preserve"/.test(seg.slice(0, seg.indexOf('>')))
+      const text = (m[1] ?? m[2] ?? '')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&apos;/g, "'")
+        .replace(/&#(\d+);/g, (_, d: string) => String.fromCodePoint(Number(d)))
+        .replace(/&amp;/g, '&')
+      const spaced = text.replace(/\r\n?|\n/g, ' ')
+      out += preserve ? spaced : spaced.replace(/^[ \t]+|[ \t]+$/g, '').replace(/\t/g, ' ')
+    }
+  }
+  return out
+}
+
+/**
+ * Display-model text of every non-fallback w:txbxContent's paragraphs, in the
+ * save path's box ordinal order (the same enumeration patchTextboxParas
+ * patches by, fallback twins excluded). A revision replay reshapes the base
+ * paragraphs — rejecting an inserted paragraph mark merges two into one — so
+ * the editor aligns its display-model patch indices against this replayed
+ * list instead of the parsed original.
+ */
+export function textboxParaTexts(paragraphXml: string): string[][] {
+  const fallbacks: Array<{ start: number; end: number }> = []
+  const fbRe = /<mc:Fallback>[\s\S]*?<\/mc:Fallback>/g
+  let fb: RegExpExecArray | null
+  while ((fb = fbRe.exec(paragraphXml)) !== null) {
+    fallbacks.push({ start: fb.index, end: fb.index + fb[0].length })
+  }
+  const inFallback = (pos: number) => fallbacks.some((f) => pos >= f.start && pos < f.end)
+  const out: string[][] = []
+  for (const seg of xmlSegments(paragraphXml, 'w:txbxContent', 0, paragraphXml.length)) {
+    if (inFallback(seg.start)) continue
+    const segXml = paragraphXml.slice(seg.start, seg.end)
+    const open = /^<w:txbxContent(?: [^>]*)?>/.exec(segXml)?.[0]
+    if (!open) {
+      out.push([])
+      continue
+    }
+    const pSegs = xmlSegments(segXml, 'w:p', open.length, segXml.length - '</w:txbxContent>'.length)
+    out.push(pSegs.map((p) => txbxParaDisplayText(segXml.slice(p.start, p.end))))
+  }
+  return out
+}
+
+/**
  * First text on a shape that has no <w:txbxContent>: inject a fresh wps:txbx
  * into the shape carrying the cNvPr id, before wps:bodyPr per the
  * CT_WordprocessingShape sequence. Word centers shape text, so a bodyPr
