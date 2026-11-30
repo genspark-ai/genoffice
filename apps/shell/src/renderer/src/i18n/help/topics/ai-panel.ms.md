@@ -20,6 +20,7 @@ Setiap editor boleh memanggil panel AI. Pilih sesuatu, berikan arahan, dan lihat
 - **PDF**: menjawab soalan dan meringkas berdasarkan teks atau halaman yang dipilih.
 - **Markdown dan HTML**: menulis semula, melanjutkan, dan menterjemah.
 - **Laman Utama ▸ Ask AI** menjawab daripada fail anda yang berbintang dan memetiknya — panel pangkalan pengetahuan ada bahagiannya sendiri dalam bab Laman Utama, dan panel AI Docs membawa kemahiran yang sama.
+- Dalam kotak soalan, menaip **@** membuka pemilih fail pangkalan pengetahuan untuk merujuk sesuatu fail dalam soalan.
 
 ## Berundur dan keselamatan
 

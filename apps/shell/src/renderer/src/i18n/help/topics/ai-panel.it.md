@@ -20,6 +20,7 @@ Ogni editor può richiamare il pannello IA: seleziona qualcosa, dai un'istruzion
 - **PDF**: domande e risposte e riassunti sul testo o sulle pagine selezionate.
 - **Markdown / HTML**: riscrivere, estendere, tradurre.
 - **Home ▸ Ask AI** risponde dai tuoi file preferiti e li cita — il pannello della base di conoscenza ha una sua sezione nel capitolo Home, e il pannello IA di Docs porta la stessa capacità.
+- Nel campo della domanda, digitare **@** apre il selettore dei file della base di conoscenza per fare riferimento a un file nella domanda.
 
 ## Ripristino e sicurezza
 
