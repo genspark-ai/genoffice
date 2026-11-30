@@ -2501,12 +2501,13 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
         const fromFileBlock = member ?? originalByIndex.get(idx!)!
         // a link field of the block was locked, renamed or broken: its XML as it stands now
         const linkXml = typeof node.attrs?.linkXml === 'string' ? node.attrs.linkXml : null
-        const original = linkXml ? { ...fromFileBlock, originalXml: linkXml } : fromFileBlock
-        if (original.blockRevision && !revision && original.originalXml) {
-          changedCount++
-          pushBlock({ kind: 'xml', xml: unwrapBlockRevisionXml(original.originalXml) })
-          continue
-        }
+        const baseXml = linkXml ?? fromFileBlock.originalXml
+        // Removing a whole-block revision changes the base for edits in that same block.
+        const editedBase =
+          fromFileBlock.blockRevision && !revision && baseXml
+            ? unwrapBlockRevisionXml(baseXml)
+            : linkXml
+        const original = editedBase ? { ...fromFileBlock, originalXml: editedBase } : fromFileBlock
         // accepted / rejected records inside a passthrough block (a deleted
         // field): the decisions replay on the original bytes — the model keeps
         // no editable copy of this content (issue #2808). The replayed bytes
@@ -2758,18 +2759,11 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
             kind: 'xml',
             xml: applyImageZOrder(stepBase, original.imageZOrder),
           })
-        } else if (member || linkXml) {
+        } else if (member || editedBase || resolvedBase !== null) {
           changedCount++
-          pushBlock({ kind: 'xml', xml: original.originalXml! })
+          pushBlock({ kind: 'xml', xml: stepBase! })
         } else {
-          // a resolution that changed the bytes and no other patch: the
-          // replay itself is this block's output
-          if (resolvedBase !== null) {
-            changedCount++
-            pushBlock({ kind: 'xml', xml: resolvedBase })
-          } else {
-            pushBlock({ kind: 'original', docxIndex: idx! })
-          }
+          pushBlock({ kind: 'original', docxIndex: idx! })
         }
       } else if (idx !== null && idx !== undefined && originalByIndex.has(idx)) {
         // pasted copy: the anchor is consumed by the first occurrence, so clone from the block's own data

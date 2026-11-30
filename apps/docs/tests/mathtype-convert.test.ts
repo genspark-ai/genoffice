@@ -468,6 +468,10 @@ describe('re-editing converted MathType equations in the equation dialog', () =>
     const button = () => editor.view.dom.querySelector('.doc-formula-edit')!
     submitEquation(editor, button(), (host) => {
       fill(host.querySelector<HTMLInputElement>('fieldset input')!, 'y')
+      flushSync(() => host.querySelector<HTMLButtonElement>('button[aria-pressed]')!.click())
+      expect(host.querySelector<HTMLInputElement>('label input')!.value).toBe(
+        '\\begin{matrix} y \\end{matrix}',
+      )
     })
     const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
     const reopened = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
@@ -489,6 +493,31 @@ describe('re-editing converted MathType equations in the equation dialog', () =>
     const rewritten = await parseDocx(await saveDocx(reopened, changed.saveBlocks))
     expect(rewritten.blocks[0].formulaDisplay?.latex).toBe('\\sqrt{z}')
     again.destroy()
+  })
+
+  it('carries a LaTeX rewrite back to text editing before saving a converted equation', async () => {
+    const binary = buildMathTypeOle(
+      Uint8Array.from([...V5, ...line(template(11, 2, line(ch('a')), line(ch('b')))), 0]),
+    )
+    const { editor, parsed } = await openMathTypeDoc(standalone, binary)
+    const edit = () => editor.view.dom.querySelector('.doc-formula-edit')!
+    submitEquation(editor, edit())
+    submitEquation(editor, edit(), (host) => {
+      const toggle = host.querySelector<HTMLButtonElement>('button[aria-pressed]')!
+      flushSync(() => toggle.click())
+      const latex = host.querySelector<HTMLInputElement>('label input')!
+      fill(latex, '\\sqrt{')
+      expect(toggle.disabled).toBe(true)
+      fill(latex, '\\sqrt{z}')
+      flushSync(() => toggle.click())
+      const fields = host.querySelectorAll<HTMLInputElement>('fieldset input')
+      expect(Array.from(fields, (field) => field.value)).toEqual(['z'])
+      fill(fields[0], 'w')
+    })
+    const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+    const reopened = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
+    expect(reopened.blocks[0].formulaDisplay?.latex).toBe('\\sqrt{w}')
+    editor.destroy()
   })
 
   it('keeps the surrounding paragraph when the user chooses a new LaTeX expression', async () => {
@@ -530,4 +559,32 @@ describe('re-editing converted MathType equations in the equation dialog', () =>
     expect(reopened.blocks[0].originalXml).not.toContain('Added')
     editor.destroy()
   })
+
+  it.each(['ins', 'del'] as const)(
+    'saves an edited equation after resolving its %s block revision',
+    async (kind) => {
+      const paragraph =
+        '<w:p><m:oMathPara><m:oMath><m:r><m:t>x</m:t></m:r></m:oMath></m:oMathPara></w:p>'
+      const initial = await parseDocx(await buildDocx({ bodyXml: paragraph }))
+      const tracked = await saveDocx(initial, [
+        { kind: 'xml', xml: paragraph, revision: { kind, id: '7', author: 'Alex' } },
+      ])
+      const parsed = await parseDocx(tracked)
+      const editor = editorFor(parsed)
+      const blockKind = kind === 'ins' ? 'blockIns' : 'blockDel'
+      const revisions = collectRevisions(editor.state.doc).filter(
+        (revision) => revision.kind === blockKind,
+      )
+      expect(revisions).toHaveLength(1)
+      applyRevisions(editor, revisions, kind === 'ins' ? 'accept' : 'reject')
+      submitEquation(editor, editor.view.dom.querySelector('.doc-formula-edit')!, (host) => {
+        fill(host.querySelector<HTMLInputElement>('label input')!, 'y')
+      })
+      const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+      const reopened = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
+      expect(reopened.blocks[0].formulaDisplay?.tokens).toEqual(['y'])
+      expect(reopened.blocks[0].blockRevision).toBeUndefined()
+      editor.destroy()
+    },
+  )
 })
