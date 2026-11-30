@@ -9,13 +9,14 @@ import { applyRevisionSelection, listRevisionEntries } from '../src/renderer/ai/
 
 const AT = 'w:author="A" w:date="2026-01-01T00:00:00Z"'
 
-// issue #2808 repro: a deleted hyperlink (w:del around fldChar + delInstrText)
+// issue #2808 repro: a deleted field that cannot fold into a run, a TOC (w:del
+// around fldChar + delInstrText),
 // plus an unrelated w:ins in the same paragraph
 const DELETED_FIELD_P =
   '<w:p><w:r><w:t xml:space="preserve">A </w:t></w:r>' +
   `<w:del w:id="1" ${AT}>` +
   '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
-  '<w:r><w:delInstrText xml:space="preserve"> HYPERLINK &quot;https://example.com&quot; </w:delInstrText></w:r>' +
+  '<w:r><w:delInstrText xml:space="preserve"> TOC \\o &quot;1-3&quot; </w:delInstrText></w:r>' +
   '<w:r><w:fldChar w:fldCharType="separate"/></w:r>' +
   '<w:r><w:delText>link text</w:delText></w:r>' +
   '<w:r><w:fldChar w:fldCharType="end"/></w:r>' +
