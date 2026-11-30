@@ -31,6 +31,7 @@ import {
   type RelSize,
   type TextboxSizePatch,
   patchTextboxParas,
+  textboxParaTexts,
   generateTableModelXml,
   nextBookmarkIdAllocator,
   resolvePropChangeXml,
@@ -72,6 +73,8 @@ import {
   type AutoSpace,
   type EffectivePPr,
   type EffectiveRPr,
+  applyRevisionResolutions,
+  type RevisionResolution,
 } from '@genoffice/docx-engine'
 import { t } from '../i18n/locale'
 import { defaultNoteNumFmt } from '../note-format'
@@ -556,6 +559,10 @@ function blockToPmNode(
           docxIndex: block.docxIndex,
           blockRevision: block.blockRevision ?? null,
           sectPrChange: block.sectPrChange ? JSON.stringify(block.sectPrChange) : null,
+          // a passthrough block's tracked-change records (a deleted field): the
+          // listing reads them and accept / reject writes resolution steps
+          revisionRecords: block.revisionRecords ? JSON.stringify(block.revisionRecords) : null,
+          revisionResolutions: null,
           blockType: block.type,
           styleId: block.styleId ?? null,
           pageBreakBefore: block.format?.pageBreakBefore ?? false,
@@ -2457,14 +2464,36 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
           pushBlock({ kind: 'xml', xml: unwrapBlockRevisionXml(original.originalXml) })
           continue
         }
+        // accepted / rejected records inside a passthrough block (a deleted
+        // field): the decisions replay on the original bytes — the model keeps
+        // no editable copy of this content (issue #2808). The replayed bytes
+        // become the base the other patches of this block apply onto, so a
+        // resolution and a textbox edit on one block both land; when nothing
+        // else patches the block, the replay itself is the block's output.
+        const resolutionsAttr = node.attrs?.revisionResolutions as string | null | undefined
+        let resolvedBase: string | null = null
+        if (resolutionsAttr && original.originalXml) {
+          let steps: RevisionResolution[]
+          try {
+            steps = JSON.parse(resolutionsAttr)
+          } catch {
+            steps = []
+          }
+          const resolved = applyRevisionResolutions(original.originalXml, steps)
+          if (resolved !== original.originalXml) {
+            changedCount++
+            resolvedBase = resolved
+          }
+        }
+        const stepBase = resolvedBase ?? original.originalXml
         const sectMode = original.sectPrChange
           ? sectPrChangeMode(node.attrs?.sectPrChange as string | null | undefined)
           : null
-        if (sectMode && original.originalXml) {
+        if (sectMode && stepBase) {
           changedCount++
           pushBlock({
             kind: 'xml',
-            xml: resolvePropChangeXml(original.originalXml, 'w:sectPrChange', sectMode),
+            xml: resolvePropChangeXml(stepBase, 'w:sectPrChange', sectMode),
           })
           continue
         }
@@ -2476,7 +2505,16 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
         }
         const imagePatch = imagePatchOf(node, original)
         const tableTexts = tableTextsPatch(node, original)
-        const textboxTexts = textboxParasPatch(node, original)
+        const textboxParas = textboxParasPatch(node, original)
+        // the replay may have reshaped the base paragraphs (a rejected
+        // paragraph mark merges two into one): re-index the per-paragraph
+        // patches against the replayed structure, or a "keep" entry would
+        // pair with a merged paragraph while the absorbed paragraph's patch
+        // regenerates the same content again
+        const textboxTexts =
+          resolvedBase && textboxParas
+            ? alignTextboxParasToReplay(node, original, textboxParas, resolvedBase)
+            : textboxParas
         const textboxSizes = textboxSizesPatch(node, original)
         const textboxStyles = textboxStylesPatch(node, original)
         const shapeWrapChanges = shapeWrapPatchOf(node, original)
@@ -2518,11 +2556,9 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
         const imageLink = (node.attrs?.imageLink as string | null) ?? null
         const imageLinkChanged =
           original.type === 'image' && imageLink !== (fromFileBlock.imageLink ?? null)
-        if ((imagePatch || imageReplace || imageLinkChanged) && original.originalXml) {
+        if ((imagePatch || imageReplace || imageLinkChanged) && stepBase) {
           changedCount++
-          let xml = imagePatch
-            ? patchImageParagraphXml(original.originalXml, imagePatch)
-            : original.originalXml
+          let xml = imagePatch ? patchImageParagraphXml(stepBase, imagePatch) : stepBase
           if (imagePatch?.wrap !== undefined) {
             const posOffset =
               imagePatch.posOffsetX !== undefined && imagePatch.posOffsetY !== undefined
@@ -2583,19 +2619,19 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
             // new bytes drop the picture's link unless they are the linked file read again
             ...(imageLinkChanged || (imageReplace?.linked && imageLink) ? { imageLink } : {}),
           })
-        } else if (tableTexts && original.originalXml) {
+        } else if (tableTexts && stepBase) {
           changedCount++
-          pushBlock({ kind: 'xml', xml: patchTableCellTexts(original.originalXml, tableTexts) })
+          pushBlock({ kind: 'xml', xml: patchTableCellTexts(stepBase, tableTexts) })
         } else if (
           (textboxTexts ||
             textboxSizes ||
             textboxStyles ||
             textboxPositionChanged ||
             shapeWrapChanges.length > 0) &&
-          original.originalXml
+          stepBase
         ) {
           changedCount++
-          let xml = original.originalXml
+          let xml = stepBase
           if (textboxTexts) xml = patchTextboxParas(xml, textboxTexts)
           if (textboxSizes) xml = patchTextboxSizes(xml, textboxSizes)
           if (textboxStyles) xml = patchShapeStyles(xml, textboxStyles)
@@ -2650,24 +2686,24 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
             )
           }
           pushBlock({ kind: 'xml', xml })
-        } else if (fieldText && original.originalXml) {
+        } else if (fieldText && stepBase) {
           changedCount++
-          pushBlock({ kind: 'xml', xml: patchFieldParagraphXml(original.originalXml, fieldText) })
-        } else if (formulaTokens && original.originalXml) {
+          pushBlock({ kind: 'xml', xml: patchFieldParagraphXml(stepBase, fieldText) })
+        } else if (formulaTokens && stepBase) {
           changedCount++
-          pushBlock({ kind: 'xml', xml: patchMathTokens(original.originalXml, formulaTokens) })
-        } else if (chartSize && original.originalXml) {
+          pushBlock({ kind: 'xml', xml: patchMathTokens(stepBase, formulaTokens) })
+        } else if (chartSize && stepBase) {
           changedCount++
           pushBlock({
             kind: 'xml',
-            xml: patchDrawingExtent(original.originalXml, chartSize.w, chartSize.h),
+            xml: patchDrawingExtent(stepBase, chartSize.w, chartSize.h),
           })
         } else if (
           harmonizeZOrders &&
           original.type === 'image' &&
           original.imageZOrderNormalized &&
           original.imageWrap &&
-          original.originalXml
+          stepBase
         ) {
           // untouched anchor still carrying a wild producer relativeHeight:
           // re-encode ONLY that attribute to base+rank so it stays ordered
@@ -2677,13 +2713,20 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
           changedCount++
           pushBlock({
             kind: 'xml',
-            xml: applyImageZOrder(original.originalXml, original.imageZOrder),
+            xml: applyImageZOrder(stepBase, original.imageZOrder),
           })
         } else if (member || linkXml) {
           changedCount++
           pushBlock({ kind: 'xml', xml: original.originalXml! })
         } else {
-          pushBlock({ kind: 'original', docxIndex: idx! })
+          // a resolution that changed the bytes and no other patch: the
+          // replay itself is this block's output
+          if (resolvedBase !== null) {
+            changedCount++
+            pushBlock({ kind: 'xml', xml: resolvedBase })
+          } else {
+            pushBlock({ kind: 'original', docxIndex: idx! })
+          }
         }
       } else if (idx !== null && idx !== undefined && originalByIndex.has(idx)) {
         // pasted copy: the anchor is consumed by the first occurrence, so clone from the block's own data
@@ -3478,6 +3521,103 @@ function textboxParasPatch(node: PmNode, original: Block): TextboxParasPatchSet 
     ...(byIndex.length > 0 ? { byIndex } : {}),
     ...(inject.length > 0 ? { inject } : {}),
   }
+}
+
+/** whitespace-collapsed paragraph text, so the replayed bytes and the display
+ * model line up despite their independent encodings of tabs and breaks */
+const normParaText = (t: string) => t.replace(/\s+/g, ' ').trim()
+
+/** greedy pairing of the replayed paragraph texts to runs of original
+ * paragraph indices (a rejected paragraph mark absorbs the following
+ * paragraphs into its own); null when the two lists cannot be lined up */
+function groupParasByReplay(
+  replayed: readonly string[],
+  origTexts: readonly string[],
+): Array<[number, number]> | null {
+  const groups: Array<[number, number]> = []
+  let j = 0
+  for (const target of replayed) {
+    let acc = ''
+    let matched = -1
+    for (let k = j; k < origTexts.length; k++) {
+      acc += origTexts[k]
+      if (normParaText(acc) === normParaText(target)) {
+        matched = k + 1
+        break
+      }
+    }
+    if (matched === -1) return null
+    groups.push([j, matched])
+    j = matched
+  }
+  return j === origTexts.length ? groups : null
+}
+
+/**
+ * Re-index a textbox paragraph patch set against the replayed base's
+ * structure. The patch entries pair with original.textboxes paragraphs by
+ * index, but a replayed paragraph-mark rejection merges base paragraphs —
+ * pairing against the original then emits the merged paragraph (a "keep")
+ * while the absorbed paragraph's patch regenerates its content again, so the
+ * saved box carries the text twice. The replayed paragraphs group the
+ * original ones back into the paragraphs that actually exist; a group with
+ * any changed entry re-emits the merged paragraph from the current display
+ * runs (the surviving paragraph's pPr is the first of the group, which the
+ * replay kept), a fully unchanged group keeps the replayed bytes. Boxes that
+ * cannot be lined up keep their original-index patches.
+ */
+function alignTextboxParasToReplay(
+  node: PmNode,
+  original: Block,
+  patches: TextboxParasPatchSet,
+  replayedXml: string,
+): TextboxParasPatchSet {
+  const current = node.attrs?.textboxes as TextboxDisplay[] | null
+  const orig = original.textboxes
+  if (!current || !orig || !patches.byIndex) return patches
+  const replayed = textboxParaTexts(replayedXml)
+  const byIndex = [...patches.byIndex]
+  let changed = false
+  current.forEach((box, i) => {
+    const origBox = orig[i]
+    const t = origBox.txbxIndex
+    if (t === undefined) return
+    const patchList = byIndex[t]
+    const replayParas = replayed[t]
+    if (!patchList || !replayParas || replayParas.length === origBox.paras.length) return
+    const groups = groupParasByReplay(
+      replayParas,
+      origBox.paras.map((p) => p.runs.map((r) => r.text).join('')),
+    )
+    if (!groups) return
+    const next: (TextboxParaPatch | null)[] = []
+    for (const [from, to] of groups) {
+      const touched = Array.from({ length: to - from }, (_, x) => from + x).some(
+        (j) => j < patchList.length && patchList[j] != null,
+      )
+      if (!touched) {
+        next.push(null)
+        continue
+      }
+      const kept = box.paras.slice(from, Math.min(to, box.paras.length))
+      if (kept.length === 0) continue // dropped in the editor: no content to re-emit
+      const first = box.paras[from]
+      const m = first.listMarker
+      const origIndent = origBox.paras[from]?.indentLeft ?? null
+      const indent = first.indentLeft ?? null
+      next.push({
+        runs: kept.flatMap((p) => mergeRuns(p.runs)),
+        align: first.align ?? null,
+        numPr: m?.numId != null ? { numId: m.numId, ilvl: m.ilvl ?? 0 } : null,
+        ...(indent !== origIndent ? { indentLeft: indent } : {}),
+      })
+    }
+    // paragraphs the editor added beyond the original keep their own patches
+    for (let j = origBox.paras.length; j < patchList.length; j++) next.push(patchList[j] ?? null)
+    byIndex[t] = next
+    changed = true
+  })
+  return changed ? { ...patches, byIndex } : patches
 }
 
 const sameRelSize = (a: RelSize | undefined, b: RelSize | undefined): boolean =>
