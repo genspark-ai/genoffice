@@ -183,12 +183,22 @@ describe('MathType OLE decoding and round-trip', () => {
   it.each([
     '<w:fldSimple w:instr=" MACROBUTTON OtherMacro "><w:r><w:t>Click</w:t></w:r></w:fldSimple>',
     '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> MACROBUTTON MTPlaceRef (1)</w:instrText></w:r>',
+    '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:bookmarkStart w:id="2" w:name="Number"/>' +
+      '<w:r><w:instrText> MACROBUTTON MTPlaceRef (1)</w:instrText></w:r>' +
+      '<w:r><w:fldChar w:fldCharType="end"/></w:r><w:bookmarkEnd w:id="2"/>',
   ])('leaves unsupported or incomplete fields on the protected path', async (field) => {
     const doc = await parseDocx(
       await buildMathTypeDocx('<w:p><w:r>' + OBJECT_XML + '</w:r>' + field + '</w:p>'),
     )
     expect(doc.blocks[0]).toMatchObject({ type: 'passthrough', label: 'Field (MACROBUTTON)' })
     expect(doc.blocks[0].originalXml).toContain(field)
+  })
+
+  it('keeps MathType sequence fields beside converted math without an OLE or macro', async () => {
+    const math = '<m:oMath><m:r><m:t>a</m:t></m:r></m:oMath>'
+    const counter = '<w:fldSimple w:instr=" SEQ MTEqn "><w:r><w:t>2</w:t></w:r></w:fldSimple>'
+    const doc = await parseDocx(await buildDocx({ bodyXml: '<w:p>' + math + counter + '</w:p>' }))
+    expect(doc.blocks[0].runs?.[1]).toMatchObject({ text: '2', mathTypeFieldXml: counter })
   })
 
   it('decodes a standalone MathType paragraph to vector MathML and preserves OLE bytes on untouched save', async () => {

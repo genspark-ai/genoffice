@@ -96,6 +96,8 @@ import {
   ommlToMathML,
   parseLazyMediaUrl,
   patchMathTokens,
+  bookmarkNamesOf,
+  readEquationNumberField,
   type ChartDisplay,
   type DiagramDisplay,
   type DocDefaults,
@@ -755,18 +757,32 @@ export const DocMathTypeField = Node.create({
   group: 'inline',
   atom: true,
   addAttributes() {
+    // Populate these together from the field XML, including when pasting clipboard HTML.
+    const attr = { default: null, rendered: false, parseHTML: () => null }
     return {
-      text: { default: '', rendered: false },
-      xml: { default: null, rendered: false },
-      bookmarks: { default: null, rendered: false },
-      hiddenBookmarks: { default: null, rendered: false },
+      text: { ...attr, default: '' },
+      xml: attr,
+      bookmarks: attr,
+      hiddenBookmarks: attr,
     }
+  },
+  parseHTML() {
+    return [
+      {
+        tag: 'span[data-doc-mathtype-field]',
+        getAttrs: (el) => {
+          const field = readEquationNumberField(el.getAttribute('data-doc-mathtype-field') ?? '')
+          const xml = field?.mathTypeFieldXml
+          return xml ? { text: field.text, xml, ...bookmarkNamesOf(xml) } : false
+        },
+      },
+    ]
   },
   renderText({ node }) {
     return String(node.attrs.text ?? '')
   },
   renderHTML({ node }) {
-    return ['span', { 'data-doc-mathtype-field': 'true' }, String(node.attrs.text ?? '')]
+    return ['span', { 'data-doc-mathtype-field': node.attrs.xml }, String(node.attrs.text ?? '')]
   },
 })
 

@@ -9,6 +9,7 @@ import {
   serializeXNode,
   textOf,
   type XNode,
+  xmlParser,
 } from './xml-utils'
 
 interface NumberField {
@@ -16,22 +17,7 @@ interface NumberField {
   result?: string
 }
 
-function displayedNumber({ code, result }: NumberField): string | undefined {
-  const seq = parseSeqInstruction(code)
-  if (seq) return seq.hidden ? '' : (result ?? '')
-  const macro = /^\s*MACROBUTTON\s+(MTPlaceRef|MTEditEquationSection\d*)\b\s*/i.exec(code)
-  if (!macro) return undefined
-  if (result !== undefined) return result
-  if (macro[1].toLowerCase() !== 'mtplaceref') return ''
-  // MTPlaceRef commonly has a prompt containing nested SEQ fields and no cached result.
-  return code
-    .slice(macro[0].length)
-    .replace(/\\\*\s+MERGEFORMAT\b/gi, '')
-    .trim()
-}
-
-function isEquation(node: XNode): boolean {
-  if (nameOf(node) === 'm:oMath' || nameOf(node) === 'm:oMathPara') return true
+function isMathTypeObject(node: XNode): boolean {
   const object = nameOf(node) === 'w:r' && findChild(node, 'w:object')
   const ole = object && findChild(object, 'o:OLEObject')
   return !!ole && isMathTypeProgId(attrsOf(ole).ProgID)
@@ -45,27 +31,83 @@ function isText(child: XNode): boolean {
   return nameOf(child) === 'w:t' || nameOf(child) === 'w:instrText'
 }
 
+function isBookmark(node: XNode): boolean {
+  return nameOf(node) === 'w:bookmarkStart' || nameOf(node) === 'w:bookmarkEnd'
+}
+
+function completeBookmarks(nodes: XNode[]): boolean {
+  const open = new Set<string>()
+  for (const node of nodes) {
+    if (!isBookmark(node)) continue
+    const id = attrsOf(node)['w:id']
+    if (!id) return false
+    if (nameOf(node) === 'w:bookmarkStart') {
+      if (open.has(id)) return false
+      open.add(id)
+    } else if (!open.delete(id)) return false
+  }
+  return !open.size
+}
+
 /** Replace each supported field span with one inline atom, keeping the field and
  * its surrounding bookmarks together. If any field cannot be represented intact,
  * the caller uses the ordinary field paragraph path for the whole paragraph. */
 export function equationNumberFields(paragraph: XNode): ReadonlyMap<XNode, Run | null> | undefined {
   const nodes = childrenOf(paragraph).filter((child) => nameOf(child))
-  if (!nodes.some(isEquation)) return
+  const hasOle = nodes.some(isMathTypeObject)
+  if (!hasOle && !nodes.some((n) => nameOf(n) === 'm:oMath' || nameOf(n) === 'm:oMathPara')) return
+  return readFields(nodes, hasOle)
+}
+
+/** Read a field carried by the editor clipboard through the same numbering-field
+ * grammar as a document. The entire fragment must be one field and its bookmarks. */
+export function readEquationNumberField(xml: string): Run | undefined {
+  let nodes: XNode[]
+  try {
+    nodes = (xmlParser.parse(xml) as XNode[]).filter((node) => nameOf(node))
+  } catch {
+    return
+  }
+  const fields = readFields(nodes, true)
+  if (fields?.size === nodes.length && nodes.slice(1).every((node) => fields.get(node) === null))
+    return fields.get(nodes[0]) ?? undefined
+  return
+}
+
+function readFields(nodes: XNode[], mathType: boolean): ReadonlyMap<XNode, Run | null> | undefined {
   const fields = new Map<XNode, Run | null>()
   const stack: NumberField[] = []
   const bookmarks: XNode[] = []
   let start = 0
+
+  function displayedNumber({ code, result }: NumberField): string | undefined {
+    const seq = parseSeqInstruction(code)
+    if (seq) {
+      if (/^MT(?:Eqn|Sec|Chap)$/i.test(seq.id)) mathType = true
+      return seq.hidden ? '' : (result ?? '')
+    }
+    const macro = /^\s*MACROBUTTON\s+(MTPlaceRef|MTEditEquationSection\d*)\b\s*/i.exec(code)
+    if (!macro) return undefined
+    mathType = true
+    if (result !== undefined) return result
+    if (macro[1].toLowerCase() !== 'mtplaceref') return ''
+    // MTPlaceRef commonly has a prompt containing nested SEQ fields and no cached result.
+    return code
+      .slice(macro[0].length)
+      .replace(/\\\*\s+MERGEFORMAT\b/gi, '')
+      .trim()
+  }
 
   function append(field: NumberField, value: string): void {
     if (field.result === undefined) field.code += value
     else field.result += value
   }
 
-  function finish(end: number, text: string): void {
+  function finish(end: number, text: string): boolean {
     const parent = stack.at(-1)
     if (parent) {
       append(parent, text)
-      return
+      return true
     }
     let first = start
     let last = end
@@ -84,15 +126,19 @@ export function equationNumberFields(paragraph: XNode): ReadonlyMap<XNode, Run |
       last++
     }
     const span = nodes.slice(first, last + 1)
+    if (!completeBookmarks(span)) return false
     for (const child of span) fields.set(child, null)
     fields.set(span[0], { text, mathTypeFieldXml: span.map(serializeXNode).join('') })
+    return true
   }
 
   for (const [i, node] of nodes.entries()) {
     const name = nameOf(node)
     const current = stack.at(-1)
     if (name === 'w:fldSimple') {
-      const runs = childrenOf(node).filter((child) => nameOf(child))
+      const content = childrenOf(node).filter((child) => nameOf(child))
+      if (!completeBookmarks(content)) return
+      const runs = content.filter((child) => !isBookmark(child))
       if (!runs.every((run) => nameOf(run) === 'w:r' && runContent(run).every(isText))) return
       const text = displayedNumber({
         code: attrsOf(node)['w:instr'] ?? '',
@@ -100,13 +146,12 @@ export function equationNumberFields(paragraph: XNode): ReadonlyMap<XNode, Run |
       })
       if (text === undefined) return
       if (!current) start = i
-      finish(i, text)
+      if (!finish(i, text)) return
       continue
     }
     if (name !== 'w:r') {
-      if (current) return
-      if (name === 'w:bookmarkStart' || name === 'w:bookmarkEnd') bookmarks.push(node)
-      else if (name !== 'w:pPr' && !isEquation(node)) return
+      if (isBookmark(node)) bookmarks.push(node)
+      else if (current || !['w:pPr', 'm:oMath', 'm:oMathPara'].includes(name!)) return
       continue
     }
     const contents = runContent(node)
@@ -116,7 +161,7 @@ export function equationNumberFields(paragraph: XNode): ReadonlyMap<XNode, Run |
         if (!contents.every(isText)) return
         append(current, contents.map(textOf).join(''))
       } else if (
-        !(contents.length === 1 && isEquation(node)) &&
+        !(contents.length === 1 && isMathTypeObject(node)) &&
         contents.some((child) => !['w:t', 'w:tab', 'w:br', 'w:cr'].includes(nameOf(child)!))
       )
         return
@@ -137,12 +182,13 @@ export function equationNumberFields(paragraph: XNode): ReadonlyMap<XNode, Run |
         const text = displayedNumber(current)
         if (text === undefined) return
         stack.pop()
-        finish(i, text)
+        if (!finish(i, text)) return
         break
       }
       default:
         return
     }
   }
-  if (!stack.length && fields.size && bookmarks.every((node) => fields.has(node))) return fields
+  if (mathType && !stack.length && fields.size && bookmarks.every((node) => fields.has(node)))
+    return fields
 }
