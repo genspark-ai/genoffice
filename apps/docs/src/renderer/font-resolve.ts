@@ -100,6 +100,10 @@ const ctx = storeContext(wordFaces as WordFacesData, {
   },
   hints: (key) => hints.get(key),
   embedded: (key) => embedded.get(key) ?? null,
+  // Windows matches installed faces by their localized (Han-lettered) family
+  // name, so the installed index answers for 方正小标宋简体 and friends;
+  // Word for Mac cannot, and keeps substituting them (issue #3044)
+  matchesLocalizedNames: /^win/i.test(navigator.platform),
 })
 
 export function setResolverFontTable(
