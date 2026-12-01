@@ -20,6 +20,7 @@ Todos os editores podem chamar o painel de IA: selecione algo, dê uma instruç�
 - **PDF**: perguntas e respostas e resumos com base no texto ou nas páginas selecionadas.
 - **Markdown / HTML**: reescrever, desenvolver, traduzir.
 - **Início ▸ Ask AI** responde a partir dos seus arquivos favoritados e os cita — o painel de base de conhecimento tem a própria seção no capítulo Início, e o painel de IA do Docs carrega a mesma capacidade.
+- Na caixa de pergunta, digitar **@** abre o seletor de arquivos da base de conhecimento para referenciar um arquivo na pergunta.
 
 ## Reversão e segurança
 
