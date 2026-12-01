@@ -20,6 +20,8 @@ Karty: **Narzędzia główne / Wstawianie / Rysowanie / Układ / Projektowanie /
 - **Widok**: pięć sposobów patrzenia na plik — **Układ wydruku**, **Układ sieci Web**, **Konspekt**, **Tryb czytania** i **Podgląd stron**; pomniejsz/powiększ/100 %/szerokość strony/jedna strona; **Panel AI**; **Tryb ciemny**; linijka, linie siatki i okienko nawigacji; **Nowa karta**, **Podziel** i **Przełącz karty**; wyszukiwalne okno **skrótów klawiaturowych**.
   - **Tryb ciemny** przyciemnia stronę i płótno wokół niej, nigdy wstążkę — podział programu Word między ciemną powierzchnią edycji a ciemnym oknem. Wybór jest zapamiętywany i w każdym przypadku ma pierwszeństwo przed motywem aplikacji.
   - **Podziel** otwiera poniżej drugie okienko, które przewija się niezależnie i odwzorowuje pierwsze; zamknij je krzyżykiem × na jego krawędzi.
+  - **Story** na karcie Widok to jednokolumnowa powierzchnia do pisania, bez ozdobników strony — do pisania bez formatowania dokumentu; dolny pasek daje **Lista / Fokus / Opuść Story**, a Fokus trzyma wiersz, w którym piszesz, na środku okna, podczas gdy reszta przyciemnia się.
+- **Konspekt wnioskowany**: akapity przypominające nagłówki, ale bez stylu nagłówka, pojawiają się z oznaczeniem wnioskowania w widoku **Konspekt** i w widoku **Story** — ale tylko dopóki dokument nie zawiera żadnych prawdziwych stylów nagłówków; zastosowanie stylu nagłówka czyni je prawdziwymi nagłówkami.
 
 ## Okno nawigacji
 
@@ -50,7 +52,7 @@ zwinąć go lub zmienić jego strukturę, a nie tylko nawigować:
 
 Kliknij prawym przyciskiem w dowolnym miejscu tekstu — menu dostosowuje się do elementu, który wskazałeś. Główne grupy:
 
-- **Schowek**: wytnij / kopiuj / wklej / **wklej jako czysty tekst**.
+- **Schowek**: wytnij / kopiuj / wklej / **wklej jako czysty tekst**. **Wklej i dopasuj formatowanie** w menu Edycja wkleja czysty tekst bez analizy Markdowna.
 - **Czcionka, akapit**: zmiana kroju i rozmiaru, pogrubienie/pochylenie/podkreślenie, wyrównanie/wcięcie/odstępy bez przechodzenia na wstążkę.
 - **Synonimy**: wymienia synonimy zaznaczonego słowa; kliknij jeden, aby je zastąpić.
 - **Tłumacz** (AI): tłumaczy zaznaczenie na język docelowy (angielski, uproszczony chiński, japoński, koreański, francuski, niemiecki, hiszpański, ...) za pośrednictwem panelu AI.
@@ -87,3 +89,5 @@ Kliknij prawym przyciskiem w dowolnym miejscu tekstu — menu dostosowuje się d
 ## Drukowanie
 
 ctrl+P przez okno systemowe, strony WYSIWYG.
+
+- **Podgląd wydruku od kursora**: otwarcie okna Drukowanie przechodzi od razu do strony kursora, a nie do strony 1.

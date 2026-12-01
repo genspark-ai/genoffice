@@ -20,6 +20,7 @@ Setiap editor bisa memunculkan panel AI: pilih sesuatu, beri instruksi, dan liha
 - **PDF**: tanya jawab dan ringkasan berdasarkan teks atau halaman yang dipilih.
 - **Markdown / HTML**: menulis ulang, mengembangkan, menerjemahkan.
 - **Beranda ▸ Ask AI** menjawab dari berkas berbintang Anda dan mengutipnya — panel basis pengetahuan punya bagiannya sendiri di bab Beranda, dan panel AI Docs membawa keterampilan yang sama.
+- Di kotak pertanyaan, mengetik **@** membuka pemilih berkas basis pengetahuan untuk merujuk sebuah berkas dalam pertanyaan.
 
 ## Pengembalian dan keamanan
 
