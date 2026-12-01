@@ -23,7 +23,7 @@ describe('saveOnce caret-mark wiring', () => {
   it('snapshots the caret marks live, right before the doc is replaced', () => {
     const src = fileActions()
     const rewrite = src.indexOf(
-      'if (!unchanged && !collabCoordinator()?.isShared) {',
+      REWRITE_BRANCH,
       src.indexOf('async function saveOnce('),
     )
     const snapshot = src.indexOf('caretMarksSnapshot(editor)', rewrite)
@@ -40,7 +40,7 @@ describe('saveOnce caret-mark wiring', () => {
     // that formatting onto text the user left
     const src = fileActions()
     const saveOnce = src.indexOf('async function saveOnce(')
-    const rewrite = src.indexOf('if (!unchanged && !collabCoordinator()?.isShared) {', saveOnce)
+    const rewrite = src.indexOf(REWRITE_BRANCH, saveOnce)
     const live = 'const { selection } = editor.state'
     const pos = src.indexOf(live, saveOnce)
     expect(pos).toBeGreaterThan(rewrite)
@@ -50,7 +50,7 @@ describe('saveOnce caret-mark wiring', () => {
 
   it('restores the marks after setContent, inside the rewrite branch only', () => {
     const src = fileActions()
-    const rewrite = src.indexOf('if (!unchanged && !collabCoordinator()?.isShared) {')
+    const rewrite = src.indexOf(REWRITE_BRANCH)
     const setContent = src.indexOf('showSavedDocument(editor, rebasedPm)', rewrite)
     const restore = src.indexOf('restoreMarksAfterDocRewrite(editor, caretMarks)', rewrite)
     expect(rewrite).toBeGreaterThan(-1)
