@@ -14,7 +14,7 @@ import { ommlEndsWithBreak, ommlFragmentsOf, ommlToLatex, ommlToMathML } from '.
 import { isMathTypeProgId, oleBytesToOmml } from './mtef'
 import { readMathPr, type MathLimits, type MathPr } from './math-pr'
 import { splitXmlChildren } from './generate'
-import { readPropChangeXml } from './revision-xml'
+import { dropStoryOwnedRecords, readPropChangeXml, readTrackedChangeRecords } from './revision-xml'
 import {
   NOTE_PART_PATH,
   parseNoteSeparator,
@@ -708,6 +708,19 @@ export async function parseDocx(
       if (link) block.imageLink = link
     }
     if (el.name === 'w:p') attachInlineContentControls(block, xml)
+    // a passthrough block's original bytes may carry tracked changes (a deleted
+    // field, records inside unknown content): the summary attr is what lets the
+    // editor list and resolve them (see readTrackedChangeRecords)
+    if (block.type === 'passthrough') {
+      const records = readTrackedChangeRecords(xml)
+      // records the block's own textbox display models list and resolve
+      // through the story path never ride the summary: once a decision
+      // leaves the display model (a reject), a summary copy would re-list as
+      // pending and Accept All could resolve it on the original bytes —
+      // saving the opposite of what the editor shows
+      const summary = dropStoryOwnedRecords(records, block.textboxes)
+      if (summary.length > 0) block.revisionRecords = summary
+    }
     if (permRanges?.paragraphs.has(el.start)) block.permEditable = true
     blocks.push(block)
     buildCtx.floatTableAhead = floatTableColumnSpan(block, sectionAt(el.start))
@@ -1422,8 +1435,12 @@ async function buildBlock(
   // ins/del) live in pPr and survive editing via Block.rawPPr passthrough.
   // moveFrom / moveTo are now parsed as editable with move-revision markers.
   // Only run-level revision constructs the run model cannot round-trip stay
-  // protected: run-property changes, deleted field instructions, table-cell ins/del.
-  if (/<w:(delInstrText|cellIns|cellDel)[ />]/.test(detect)) {
+  // protected: run-property changes, a deleted field that does not fold into
+  // one run (a partially deleted field, a stray w:delInstrText), table-cell ins/del.
+  if (
+    /<w:(cellIns|cellDel)[ />]/.test(detect) ||
+    (detect.includes('<w:delInstrText') && !onlyXeFields(detect))
+  ) {
     return {
       ...base,
       type: 'passthrough',
@@ -3035,6 +3052,32 @@ function collectTxbxParas(
         ),
       )
       if (styleId) para.styleId = styleId
+      // tracked paragraph-property change: the record summary rides the display
+      // model so the review list can show it, and the old formatting (modeled
+      // subset) is what a reject restores in the editor — the save-side revert
+      // swaps the whole pPr from the record in the original bytes (#2892)
+      const pPrChange = pPr ? findChild(pPr, 'w:pPrChange') : undefined
+      if (pPrChange) {
+        const attrs = attrsOf(pPrChange)
+        para.pPrChangeInfo = {
+          ...(attrs['w:id'] ? { id: attrs['w:id'] } : {}),
+          ...(attrs['w:author'] ? { author: attrs['w:author'] } : {}),
+          ...(attrs['w:date'] ? { date: attrs['w:date'] } : {}),
+        }
+        const oldPpr = findChild(pPrChange, 'w:pPr')
+        if (oldPpr)
+          // an old pPr with no modeled keys still counts ({}): Word writes an
+          // empty <w:pPr/> for "no direct formatting before the change", and a
+          // reject must restore that state, not fall back to accept (#2892)
+          para.pPrChangeOld =
+            extractParaFormat(
+              oldPpr,
+              ctx.themeColors,
+              levelBidi ??
+                (styleId ? ctx.styles.get(styleId)?.display?.bidi : undefined) ??
+                ctx.docDefaults?.bidi,
+            ) ?? {}
+      }
       if (spaceOnlyRuns(para.runs) && !hasLayoutRunContent(child)) {
         const markSz = emptyParaSizeHalfPoints(child, pPr, true)
         if (markSz) para.emptyRunSizeHalfPoints = markSz
@@ -5119,7 +5162,8 @@ function extractRuns(
     if (fieldDepth > 0) {
       // keep the fragment index aligned even for ruby inside a field cache
       if (findChild(node, 'w:ruby')) rubyIndex++
-      const instr = findChild(node, 'w:instrText')
+      // the instruction of a tracked-deleted field arrives as w:delInstrText
+      const instr = findChild(node, 'w:instrText') ?? findChild(node, 'w:delInstrText')
       if (instr) {
         const text = textOf(instr)
         fieldInstr += text
@@ -10065,7 +10109,7 @@ async function oleDisplay(
     if (omml) {
       const tokens = mathTokens(omml)
       const mathml = ommlToMathML(omml, ctx.mathLimits)
-      if (tokens.length > 0 && mathml) {
+      if (mathml) {
         const latex = ommlToLatex(omml)
         const pPr = /<w:pPr>[\s\S]*?<\/w:pPr>/.exec(fullParaXml)?.[0] ?? ''
         const styleId = tagAttr(pPr, 'w:pStyle', 'w:val')

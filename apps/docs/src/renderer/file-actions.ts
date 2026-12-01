@@ -1916,9 +1916,8 @@ async function saveOnce(
       // Rebase saved anchors without recording the reload as a user edit.
       showSavedDocument(editor, rebasedPm)
       resetEditorHistory(editor)
-      const chain = editor.chain().setTextSelection(range)
-      if (!auto) chain.scrollIntoView()
-      chain.run()
+      // Restore the selection without scrolling away from the reading position.
+      editor.chain().setTextSelection(range).run()
       restoreMarksAfterDocRewrite(editor, caretMarks)
     }
     ctx.setDoc((prev) =>

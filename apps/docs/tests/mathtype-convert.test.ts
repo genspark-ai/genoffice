@@ -1,10 +1,18 @@
 import { Editor } from '@tiptap/core'
+import { createElement } from 'react'
+import { flushSync } from 'react-dom'
+import { createRoot } from 'react-dom/client'
+import JSZip from 'jszip'
 import { parseDocx, saveDocx } from '@genoffice/docx-engine'
 import { describe, expect, it } from 'vitest'
+import { EquationModal, type MathEditTarget } from '../src/renderer/components/EquationModal'
 import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
+import { serializeRangeToHtml } from '../src/renderer/ai/protocol'
 import { blocksToPmDoc, pmDocToSavePlan, type PmNode } from '../src/renderer/editor/convert'
 import { equationBlockJson, inlineEquationNodeJson } from '../src/renderer/editor/equation'
 import { editorExtensions } from '../src/renderer/editor/extensions'
+import { applyRevisions, collectRevisions } from '../src/renderer/editor/revisions'
+import { documentToMarkdown } from '../src/renderer/export-markdown'
 
 const V5 = [5, 1, 0, 7, 0, 68, 83, 77, 84, 55, 0, 1]
 const EOC = 0xfffffffe
@@ -138,12 +146,55 @@ async function openMathTypeDoc(bodyXml: string, oleBase64 = SAMPLE_OLE_B64) {
     ],
   })
   const parsed = await parseDocx(source)
-  const editor = new Editor({
+  return { editor: editorFor(parsed), parsed }
+}
+
+function editorFor(parsed: Awaited<ReturnType<typeof parseDocx>>) {
+  return new Editor({
     element: document.createElement('div'),
     extensions: editorExtensions,
     content: blocksToPmDoc(parsed.blocks) as never,
   })
-  return { editor, parsed }
+}
+
+function submitEquation(editor: Editor, trigger: Element, change?: (dialog: HTMLElement) => void) {
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  let closed = false
+  const open = (event: Event) => {
+    const target = (event as CustomEvent<MathEditTarget>).detail
+    flushSync(() =>
+      root.render(
+        createElement(EquationModal, {
+          editor,
+          editTarget: target,
+          onClose: () => {
+            closed = true
+          },
+        }),
+      ),
+    )
+  }
+  window.addEventListener('ai-docs-edit-inline-math', open)
+  try {
+    trigger.dispatchEvent(
+      new MouseEvent(trigger.matches('button') ? 'click' : 'dblclick', { bubbles: true }),
+    )
+    expect(host.querySelector('.equation-modal')).not.toBeNull()
+    change?.(host)
+    host.querySelector<HTMLButtonElement>('.btn-primary')!.click()
+    expect(closed).toBe(true)
+  } finally {
+    window.removeEventListener('ai-docs-edit-inline-math', open)
+    root.unmount()
+  }
+}
+
+function fill(input: HTMLInputElement, value: string) {
+  flushSync(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
 }
 
 describe('MathType editor rendering and conversion', () => {
@@ -282,4 +333,258 @@ describe('MathType editor rendering and conversion', () => {
     expect(mathRun?.math?.omml).toContain('<m:f>')
     editor.destroy()
   })
+})
+
+describe('re-editing converted MathType equations in the equation dialog', () => {
+  const object = `<w:r>${OBJECT_XML}</w:r>`
+  const inline = `<w:p><w:r><w:t>Eq.</w:t></w:r>${object}</w:p>`
+  const standalone = `<w:p>${object}</w:p>`
+  it.each([
+    {
+      shape: 'an inline pile with an empty last row',
+      body: inline,
+      control: '.doc-inline-math',
+      records: [4, 0, 2, 1, ...line(ch('x')), ...line(), 0],
+      layout: '<m:eqArr>',
+      tokens: ['x'],
+    },
+    {
+      shape: 'a standalone skewed fraction',
+      body: standalone,
+      control: '.doc-formula-edit',
+      records: template(11, 2, line(ch('a')), line(ch('x'))),
+      layout: '<m:type m:val="skw"/>',
+      tokens: ['a', 'x'],
+    },
+    {
+      shape: 'a left-justified matrix',
+      body: inline,
+      control: '.doc-inline-math',
+      records: [5, 0, 1, 1, 0, 1, 2, 0, 0, ...line(ch('a')), ...line(ch('x')), 0],
+      layout: '<m:mcJc m:val="left"/>',
+      tokens: ['a', 'x'],
+    },
+    {
+      shape: 'an equation with only its top border displayed',
+      body: inline,
+      control: '.doc-inline-math',
+      records: template(37, 8, line(ch('x'))),
+      layout: '<m:hideBot m:val="1"/>',
+      tokens: ['x'],
+    },
+  ])(
+    'converts, edits, saves and reopens $shape',
+    async ({ body, control, records, layout, tokens }) => {
+      const binary = buildMathTypeOle(Uint8Array.from([...V5, ...line(records), 0]))
+      const { editor, parsed } = await openMathTypeDoc(body, binary)
+      const unchanged = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+      expect(unchanged.changedCount).toBe(0)
+      const original = await JSZip.loadAsync(await saveDocx(parsed, unchanged.saveBlocks))
+      expect(await original.file('word/embeddings/oleObject1.bin')!.async('base64')).toBe(binary)
+      const equation = (e: Editor) => e.view.dom.querySelector(control)!
+      submitEquation(editor, equation(editor))
+      const converted = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+      const afterConversion = await parseDocx(await saveDocx(parsed, converted.saveBlocks))
+      const xml = afterConversion.blocks[0].originalXml!
+      expect(xml).toContain(layout)
+      expect(xml).not.toContain('<w:object')
+      if (layout === '<m:eqArr>') expect(xml).toContain('<m:e/></m:eqArr>')
+      const change = (next: string) => (host: HTMLElement) => {
+        const fields = Array.from(host.querySelectorAll<HTMLInputElement>('fieldset input'))
+        expect(fields.map((input) => input.value)).toEqual(tokens)
+        fill(fields.at(-1)!, next)
+      }
+      submitEquation(editor, equation(editor), change('y'))
+      const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+      const reopened = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
+      const expected = xml.replace('<m:t>x</m:t>', '<m:t>y</m:t>')
+      expect(expected).not.toBe(xml)
+      expect(reopened.blocks[0].originalXml).toBe(expected)
+      editor.destroy()
+
+      const again = editorFor(reopened)
+      submitEquation(again, equation(again), (host) => {
+        const field = Array.from(host.querySelectorAll<HTMLInputElement>('fieldset input')).at(-1)!
+        expect(field.value).toBe('y')
+        fill(field, 'z')
+      })
+      const last = pmDocToSavePlan(again.getJSON() as PmNode, reopened.blocks)
+      const editedAgain = await parseDocx(await saveDocx(reopened, last.saveBlocks))
+      expect(editedAgain.blocks[0].originalXml).toBe(xml.replace('<m:t>x</m:t>', '<m:t>z</m:t>'))
+      again.destroy()
+    },
+  )
+
+  it('lets the user fill an empty converted square root', async () => {
+    const binary = buildMathTypeOle(Uint8Array.from([...V5, ...line(template(10, 0, [1, 1])), 0]))
+    const { editor, parsed } = await openMathTypeDoc(standalone, binary)
+    const button = () => editor.view.dom.querySelector('.doc-formula-edit')!
+    expect(editor.view.dom.querySelector('math msqrt')).not.toBeNull()
+    submitEquation(editor, button())
+    submitEquation(editor, button(), (host) => {
+      const latex = host.querySelector<HTMLInputElement>('label input')!
+      expect(latex.value).toBe('\\sqrt{}')
+      fill(latex, '\\sqrt{x}')
+    })
+    const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+    const reopened = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
+    expect(reopened.blocks[0].formulaDisplay?.tokens).toEqual(['x'])
+    expect(reopened.blocks[0].formulaDisplay?.oleMathType).toBeUndefined()
+    editor.destroy()
+  })
+
+  it('keeps both display equations and their intervening text when editing the second equation', async () => {
+    const zone = (text: string) => `<m:oMath><m:r><m:t>${text}</m:t></m:r></m:oMath>`
+    const para =
+      '<w:p><m:oMathPara>' +
+      zone('a') +
+      '</m:oMathPara><w:r><w:t> and </w:t></w:r>' +
+      '<m:oMathPara>' +
+      zone('b') +
+      '</m:oMathPara></w:p>'
+    const { editor, parsed } = await openMathTypeDoc(para)
+    submitEquation(editor, editor.view.dom.querySelector('.doc-formula-edit')!, (host) => {
+      expect(host.querySelector('button[aria-pressed]')).toBeNull()
+      const fields = host.querySelectorAll<HTMLInputElement>('fieldset input')
+      expect(Array.from(fields, (field) => field.value)).toEqual(['a', 'b'])
+      fill(fields[1], 'y')
+    })
+    const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+    const reopened = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
+    expect(reopened.blocks[0].originalXml).toBe(para.replace(zone('b'), zone('y')))
+    editor.destroy()
+  })
+
+  it('exports a Word matrix as LaTeX while editing its text in the original layout', async () => {
+    const paragraph =
+      '<w:p><m:oMathPara><m:oMath><m:m><m:mPr><m:ctrlPr><w:rPr><w:i/></w:rPr>' +
+      '</m:ctrlPr></m:mPr><m:mr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:mr>' +
+      '</m:m></m:oMath></m:oMathPara></w:p>'
+    const parsed = await parseDocx(await buildDocx({ bodyXml: paragraph }))
+    const editor = editorFor(parsed)
+    const latex = '\\begin{matrix} x \\end{matrix}'
+    expect(serializeRangeToHtml(editor, 0, 0)).toContain('<formula>' + latex + '</formula>')
+    expect(documentToMarkdown(editor).markdown).toContain('$$\n' + latex + '\n$$')
+    const button = () => editor.view.dom.querySelector('.doc-formula-edit')!
+    submitEquation(editor, button(), (host) => {
+      fill(host.querySelector<HTMLInputElement>('fieldset input')!, 'y')
+      flushSync(() => host.querySelector<HTMLButtonElement>('button[aria-pressed]')!.click())
+      expect(host.querySelector<HTMLInputElement>('label input')!.value).toBe(
+        '\\begin{matrix} y \\end{matrix}',
+      )
+    })
+    const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+    const reopened = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
+    expect(reopened.blocks[0].originalXml).toBe(paragraph.replace('>x<', '>y<'))
+    editor.destroy()
+
+    const again = editorFor(reopened)
+    const openLatex = (host: HTMLElement) => {
+      flushSync(() => host.querySelector<HTMLButtonElement>('button[aria-pressed]')!.click())
+      const input = host.querySelector<HTMLInputElement>('label input')!
+      expect(input.value).toBe('\\begin{matrix} y \\end{matrix}')
+      return input
+    }
+    const edit = () => again.view.dom.querySelector('.doc-formula-edit')!
+    submitEquation(again, edit(), openLatex)
+    expect(pmDocToSavePlan(again.getJSON() as PmNode, reopened.blocks).changedCount).toBe(0)
+    submitEquation(again, edit(), (host) => fill(openLatex(host), '\\sqrt{z}'))
+    const changed = pmDocToSavePlan(again.getJSON() as PmNode, reopened.blocks)
+    const rewritten = await parseDocx(await saveDocx(reopened, changed.saveBlocks))
+    expect(rewritten.blocks[0].formulaDisplay?.latex).toBe('\\sqrt{z}')
+    again.destroy()
+  })
+
+  it('carries a LaTeX rewrite back to text editing before saving a converted equation', async () => {
+    const binary = buildMathTypeOle(
+      Uint8Array.from([...V5, ...line(template(11, 2, line(ch('a')), line(ch('b')))), 0]),
+    )
+    const { editor, parsed } = await openMathTypeDoc(standalone, binary)
+    const edit = () => editor.view.dom.querySelector('.doc-formula-edit')!
+    submitEquation(editor, edit())
+    submitEquation(editor, edit(), (host) => {
+      const toggle = host.querySelector<HTMLButtonElement>('button[aria-pressed]')!
+      flushSync(() => toggle.click())
+      const latex = host.querySelector<HTMLInputElement>('label input')!
+      fill(latex, '\\sqrt{')
+      expect(toggle.disabled).toBe(true)
+      fill(latex, '\\sqrt{z}')
+      flushSync(() => toggle.click())
+      const fields = host.querySelectorAll<HTMLInputElement>('fieldset input')
+      expect(Array.from(fields, (field) => field.value)).toEqual(['z'])
+      fill(fields[0], 'w')
+    })
+    const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+    const reopened = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
+    expect(reopened.blocks[0].formulaDisplay?.latex).toBe('\\sqrt{w}')
+    editor.destroy()
+  })
+
+  it('keeps the surrounding paragraph when the user chooses a new LaTeX expression', async () => {
+    const xml =
+      '<m:oMath><m:f><m:fPr><m:type m:val="skw"/></m:fPr>' +
+      '<m:num><m:r><m:t>a</m:t></m:r></m:num><m:den><m:r><m:t>b</m:t></m:r></m:den></m:f></m:oMath>'
+    const start =
+      '<w:p><w:pPr><w:jc w:val="right"/></w:pPr><w:r><w:t>Before</w:t></w:r><m:oMathPara>'
+    const end = '</m:oMathPara><w:r><w:t>After</w:t></w:r></w:p>'
+    const { editor, parsed } = await openMathTypeDoc(start + xml + end)
+    submitEquation(editor, editor.view.dom.querySelector('.doc-formula-edit')!, (host) => {
+      flushSync(() => host.querySelector<HTMLButtonElement>('button[aria-pressed]')!.click())
+      expect(host.querySelector<HTMLButtonElement>('.btn-primary')!.disabled).toBe(true)
+      fill(host.querySelector<HTMLInputElement>('label input')!, '\\sqrt{x}')
+    })
+    const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+    const after = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
+    const result = after.blocks[0].originalXml!
+    expect(result).toContain(start)
+    expect(result).toContain('<m:rad>')
+    expect(result).toContain(end)
+    editor.destroy()
+  })
+
+  it('saves a display equation edit together with a rejected revision in the paragraph', async () => {
+    const prefix = '<w:p><m:oMathPara><m:oMath><m:r><m:t>'
+    const suffix = '</m:t></m:r></m:oMath></m:oMathPara>'
+    const inserted = '<w:ins w:id="7" w:author="Alex"><w:r><w:t>Added</w:t></w:r></w:ins>'
+    const { editor, parsed } = await openMathTypeDoc(prefix + 'x' + suffix + inserted + '</w:p>')
+    submitEquation(editor, editor.view.dom.querySelector('.doc-formula-edit')!, (host) => {
+      fill(host.querySelector<HTMLInputElement>('label input')!, 'y')
+    })
+    const revisions = collectRevisions(editor.state.doc)
+    expect(revisions.map((revision) => revision.kind)).toEqual(['protectedIns'])
+    applyRevisions(editor, revisions, 'reject')
+    const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+    const reopened = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
+    expect(reopened.blocks[0].formulaDisplay?.tokens).toEqual(['y'])
+    expect(reopened.blocks[0].originalXml).not.toContain('Added')
+    editor.destroy()
+  })
+
+  it.each(['ins', 'del'] as const)(
+    'saves an edited equation after resolving its %s block revision',
+    async (kind) => {
+      const paragraph =
+        '<w:p><m:oMathPara><m:oMath><m:r><m:t>x</m:t></m:r></m:oMath></m:oMathPara></w:p>'
+      const initial = await parseDocx(await buildDocx({ bodyXml: paragraph }))
+      const tracked = await saveDocx(initial, [
+        { kind: 'xml', xml: paragraph, revision: { kind, id: '7', author: 'Alex' } },
+      ])
+      const parsed = await parseDocx(tracked)
+      const editor = editorFor(parsed)
+      const blockKind = kind === 'ins' ? 'blockIns' : 'blockDel'
+      const revisions = collectRevisions(editor.state.doc).filter(
+        (revision) => revision.kind === blockKind,
+      )
+      expect(revisions).toHaveLength(1)
+      applyRevisions(editor, revisions, kind === 'ins' ? 'accept' : 'reject')
+      submitEquation(editor, editor.view.dom.querySelector('.doc-formula-edit')!, (host) => {
+        fill(host.querySelector<HTMLInputElement>('label input')!, 'y')
+      })
+      const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+      const reopened = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
+      expect(reopened.blocks[0].formulaDisplay?.tokens).toEqual(['y'])
+      expect(reopened.blocks[0].blockRevision).toBeUndefined()
+      editor.destroy()
+    },
+  )
 })

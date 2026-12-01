@@ -624,7 +624,11 @@ async function createSignature(
 ): Promise<Buffer> {
   // forge signs synchronously but an OS signer is async: a first pass records the digest forge
   // wants signed (the attribute set is deterministic), the OS signs it, and a second pass
-  // replays that signature into the same structure.
+  // replays that signature into the same structure (genoffice#2771). The latin1 view of the
+  // whole document is what forge digests, so it is built once for both passes, and the
+  // recording pass stops after p7.sign() — the attribute digest reaches the injected key
+  // before anything is serialized, so the CMS tree and its DER belong to the final pass only.
+  const binary = data.toString('binary')
   const recorded: { digest?: Uint8Array; signature?: Uint8Array } = {}
   const key = external
     ? {
@@ -634,9 +638,9 @@ async function createSignature(
         },
       }
     : loaded.privateKey!
-  const build = (): Buffer => {
+  const prepared = (): forge.pkcs7.PkcsSignedData => {
     const p7 = forge.pkcs7.createSignedData()
-    p7.content = forge.util.createBuffer(data.toString('binary'))
+    p7.content = forge.util.createBuffer(binary)
     for (const cert of loaded.chain) p7.addCertificate(cert)
     p7.addSigner({
       key: key as forge.pki.rsa.PrivateKey,
@@ -648,13 +652,17 @@ async function createSignature(
         { type: forge.pki.oids.signingTime, value: signingTime as unknown as string },
       ],
     })
+    return p7
+  }
+  const build = (): Buffer => {
+    const p7 = prepared()
     p7.sign({ detached: true })
     const asn1 = p7.toAsn1()
     restoreSignerIssuer(asn1, loaded.certificate)
     return Buffer.from(forge.asn1.toDer(asn1).getBytes(), 'binary')
   }
   if (!external) return build()
-  build()
+  prepared().sign({ detached: true })
   if (!recorded.digest) throw new SignError('sign-failed')
   recorded.signature = await external.signDigest(recorded.digest)
   return build()

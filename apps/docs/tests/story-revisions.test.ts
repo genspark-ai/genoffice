@@ -26,6 +26,7 @@ import {
   resolutionOf,
 } from '../src/renderer/editor/story-revisions'
 import { listRevisionEntries } from '../src/renderer/ai/revision-ops'
+import { collectRevisions, applyRevisions } from '../src/renderer/editor/revisions'
 import type { HfSectionState } from '../src/renderer/hf-sections'
 import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
 
@@ -70,6 +71,23 @@ const noteDoc = () =>
       },
     ],
   })
+
+/** two paragraphs: an inserted paragraph mark (no display model) and a run-level insertion */
+const TXBX_MARK_PLUS_RUN_XML =
+  '<w:p><w:r><w:drawing><wp:anchor behindDoc="0" simplePos="0" locked="0" layoutInCell="1" allowOverlap="1">' +
+  '<wp:simplePos x="0" y="0"/><wp:extent cx="6038850" cy="1704975"/>' +
+  '<a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
+  '<wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
+  '<wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="6038850" cy="1704975"/></a:xfrm>' +
+  '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr>' +
+  '<wps:txbx><w:txbxContent>' +
+  '<w:p><w:pPr><w:rPr><w:ins' +
+  ` w:id="9" w:author="Cara" w:date="2026-10-01T00:00:00Z"/></w:rPr></w:pPr>` +
+  '<w:r><w:t>First</w:t></w:r></w:p>' +
+  '<w:p><w:r><w:t xml:space="preserve">Second </w:t></w:r>' +
+  `<w:ins${REV_BOB}><w:r><w:t>added</w:t></w:r></w:ins></w:p>` +
+  '</w:txbxContent></wps:txbx></wps:wsp>' +
+  '</a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>'
 
 const section = (lastBlockIndex: number, headerRefs: SectionInfo['headerRefs']): SectionInfo => ({
   settings: {} as SectionInfo['settings'],
@@ -168,6 +186,14 @@ describe('enumeration', () => {
       ['r1', 'textbox', 'new'],
       ['r2', 'textbox', 'old'],
     ])
+    // the box's records are owned by the story path: the body pass must not
+    // list them again (a second listing would leave two resolution paths able
+    // to rewrite the same block's bytes)
+    expect(
+      collectRevisions(editor.state.doc).filter(
+        (r) => r.kind === 'protectedIns' || r.kind === 'protectedDel',
+      ),
+    ).toEqual([])
     editor.destroy()
   })
 })
@@ -301,3 +327,258 @@ function collectNoteRevisionsOf(note: NoteInfo) {
   editor.destroy()
   return out
 }
+
+describe('the textbox story path owns its records for good', () => {
+  it('a rejected box change never re-lists as a protected record, and Accept All cannot save the opposite', async () => {
+    const parsed = await parseDocx(await buildDocx({ bodyXml: TXBX_PARAGRAPH }))
+    const editor = new Editor({
+      extensions: editorExtensions,
+      content: blocksToPmDoc(parsed.blocks),
+    })
+    const revs = collectTextboxRevisions(editor.state.doc)
+    const node = editor.state.doc.nodeAt(0)!
+    const boxes = resolveTextboxes(
+      node.attrs.textboxes,
+      revs.map((r) => r.story),
+      'reject',
+    )
+    editor.view.dispatch(
+      editor.state.tr.setNodeMarkup(0, undefined, { ...node.attrs, textboxes: boxes }),
+    )
+    // the editor shows "Box old"; the body pass lists nothing new for the block
+    expect(collectTextboxRevisions(editor.state.doc)).toHaveLength(0)
+    const protectedLeft = collectRevisions(editor.state.doc).filter(
+      (r) => r.kind === 'protectedIns' || r.kind === 'protectedDel',
+    )
+    expect(protectedLeft).toEqual([])
+    // a save keeps the bytes' own records (still tracked changes, untouched
+    // by the reject) — but no resolution steps ride the block
+    const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+    const saved = await saveDocx(parsed, plan.saveBlocks)
+    const xml = await (await JSZip.loadAsync(saved)).file('word/document.xml')!.async('string')
+    expect(xml).toContain('old')
+    expect(xml).not.toContain('<w:delText>new')
+    // a paragraph-mark record inside the box (w:rPr/w:ins) has no display
+    // model — the story path lists run records only — so the summary keeps
+    // it and the XML replay stays the one path that can resolve it
+    const markXml =
+      '<w:p><w:r><w:drawing><wp:anchor behindDoc="0" simplePos="0" locked="0" layoutInCell="1" allowOverlap="1">' +
+      '<wp:simplePos x="0" y="0"/><wp:extent cx="6038850" cy="1704975"/>' +
+      '<a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
+      '<wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
+      '<wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="6038850" cy="1704975"/></a:xfrm>' +
+      '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr>' +
+      '<wps:txbx><w:txbxContent><w:p><w:pPr><w:rPr><w:ins' +
+      ` w:id="9" w:author="Cara" w:date="2026-10-01T00:00:00Z"></w:ins></w:rPr></w:pPr>` +
+      '<w:r><w:t xml:space="preserve">Mark</w:t></w:r></w:p></w:txbxContent></wps:txbx></wps:wsp>' +
+      '</a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>'
+    const markParsed = await parseDocx(await buildDocx({ bodyXml: markXml }))
+    const markEditor = new Editor({
+      extensions: editorExtensions,
+      content: blocksToPmDoc(markParsed.blocks),
+    })
+    const markListed = collectRevisions(markEditor.state.doc).filter(
+      (r) => r.kind === 'protectedIns' || r.kind === 'protectedDel',
+    )
+    expect(markListed.map((r) => [r.kind, r.author])).toEqual([['protectedIns', 'Cara']])
+    // and it resolves on the block bytes without a story entry duplicating it
+    const markNode = markEditor.state.doc.nodeAt(0)!
+    markEditor.view.dispatch(
+      markEditor.state.tr.setNodeMarkup(0, undefined, {
+        ...markNode.attrs,
+        revisionResolutions: JSON.stringify([{ mode: 'reject' }]),
+      }),
+    )
+    const markPlan = pmDocToSavePlan(markEditor.getJSON() as PmNode, markParsed.blocks)
+    const markSaved = await saveDocx(markParsed, markPlan.saveBlocks)
+    const savedXml = await (
+      await JSZip.loadAsync(markSaved)
+    )
+      .file('word/document.xml')!
+      .async('string')
+    expect(savedXml).not.toContain('w:author="Cara"')
+    markEditor.destroy()
+    editor.destroy()
+  })
+
+  it('a mark reject replayed under a story-rejected run insertion saves the merged box once', async () => {
+    const parsed = await parseDocx(await buildDocx({ bodyXml: TXBX_MARK_PLUS_RUN_XML }))
+    const editor = new Editor({
+      extensions: editorExtensions,
+      content: blocksToPmDoc(parsed.blocks),
+    })
+    // the run insertion lists on the box's story path; the paragraph mark has
+    // no display model and lists as a protected record of the block
+    const runIns = collectTextboxRevisions(editor.state.doc)
+    expect(runIns.map((r) => [r.kind, r.story.text])).toEqual([['ins', 'added']])
+    const protectedRevs = collectRevisions(editor.state.doc).filter(
+      (r) => r.kind === 'protectedIns' || r.kind === 'protectedDel',
+    )
+    expect(protectedRevs.map((r) => [r.kind, r.author])).toEqual([['protectedIns', 'Cara']])
+    // reject the paragraph mark (a decision the save replays on the bytes) ...
+    applyRevisions(editor, protectedRevs, 'reject')
+    const node = editor.state.doc.nodeAt(0)!
+    expect(JSON.parse(node.attrs.revisionResolutions as string)).toEqual([
+      { mode: 'reject', filter: { ids: ['9'] } },
+    ])
+    // ... and the run insertion through the story path
+    const boxes = resolveTextboxes(
+      node.attrs.textboxes,
+      runIns.map((r) => r.story),
+      'reject',
+    )
+    editor.view.dispatch(
+      editor.state.tr.setNodeMarkup(0, undefined, { ...node.attrs, textboxes: boxes }),
+    )
+    expect(collectTextboxRevisions(editor.state.doc)).toHaveLength(0)
+    // the replay merges the two paragraphs before the textbox patch runs on
+    // the replayed bytes: the saved box must carry the merged paragraph once,
+    // not keep it and regenerate the absorbed paragraph on top
+    const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+    const saved = await saveDocx(parsed, plan.saveBlocks)
+    const xml = await (await JSZip.loadAsync(saved)).file('word/document.xml')!.async('string')
+    expect(xml.match(/First/g)).toHaveLength(1)
+    expect(xml.match(/Second/g)).toHaveLength(1)
+    expect(xml).not.toContain('added')
+    expect(xml).not.toContain('w:author="Cara"')
+    expect(countTrackedChangesXml(xml)).toBe(0)
+    const reparsed = await parseDocx(saved)
+    const box = reparsed.blocks[0].textboxes![0]
+    expect(box.paras).toHaveLength(1)
+    expect(box.paras[0].runs.map((r) => r.text).join('')).toBe('FirstSecond ')
+    editor.destroy()
+  })
+})
+describe('textbox paragraph-property revisions (#2892)', () => {
+  const pPrChangeXml =
+    '<w:txbxContent><w:p><w:pPr>' +
+    '<w:jc w:val="center"/>' +
+    '<w:pPrChange w:id="41" w:author="Reviewer" w:date="2026-10-01T00:00:00Z">' +
+    '<w:pPr><w:jc w:val="left"/></w:pPr>' +
+    '</w:pPrChange>' +
+    '</w:pPr><w:r><w:t>Box text</w:t></w:r></w:p></w:txbxContent>'
+  const bodyOf = () =>
+    TXBX_PARAGRAPH.replace(/<w:txbxContent>[\s\S]*?<\/w:txbxContent>/, pPrChangeXml)
+
+  const openDoc = async () => {
+    const parsed = await parseDocx(await buildDocx({ bodyXml: bodyOf() }))
+    const editor = new Editor({
+      extensions: editorExtensions,
+      content: blocksToPmDoc(parsed.blocks),
+    })
+    return { parsed, editor }
+  }
+
+  it('the paragraph-property revision lists and Reject All restores the old alignment', async () => {
+    const { parsed, editor } = await openDoc()
+    const revs = collectTextboxRevisions(editor.state.doc)
+    expect(revs.map((r) => [r.kind, r.author])).toEqual([['pPrChange', 'Reviewer']])
+    expect(editor.state.doc.firstChild!.attrs.textboxes[0].paras[0].align).toBe('center')
+    const story = revs[0].story
+    const boxes = resolveTextboxes(editor.state.doc.firstChild!.attrs.textboxes, [story], 'reject')
+    const para = boxes[0].paras[0]
+    expect(para.align).toBe('left')
+    expect(para.pPrChangeInfo).toBeUndefined()
+    expect(para.pPrResolved).toBe('reject')
+    editor.destroy()
+
+    // the save swaps the whole pPr for the record's old one: left alignment,
+    // no pPrChange left in the file
+    const editor2 = await (async () => {
+      const p = await parseDocx(await buildDocx({ bodyXml: bodyOf() }))
+      return new Editor({ extensions: editorExtensions, content: blocksToPmDoc(p.blocks) })
+    })()
+    const node = editor2.state.doc.nodeAt(0)!
+    const revs2 = collectTextboxRevisions(editor2.state.doc)
+    const boxes2 = resolveTextboxes(
+      node.attrs.textboxes,
+      revs2.map((r) => r.story),
+      'reject',
+    )
+    editor2.view.dispatch(
+      editor2.state.tr.setNodeMarkup(0, undefined, { ...node.attrs, textboxes: boxes2 }),
+    )
+    const plan = pmDocToSavePlan(editor2.getJSON() as PmNode, parsed.blocks)
+    const saved = await saveDocx(parsed, plan.saveBlocks)
+    const xml = await (await JSZip.loadAsync(saved)).file('word/document.xml')!.async('string')
+    expect(countTrackedChangesXml(xml)).toBe(0)
+    const reopened = await parseDocx(saved)
+    expect(reopened.blocks[0].textboxes![0].paras[0].align).toBe('left')
+    editor2.destroy()
+  })
+
+  it('Accept keeps the current alignment and strips the record from the file', async () => {
+    const { parsed, editor } = await openDoc()
+    const revs = collectTextboxRevisions(editor.state.doc)
+    const node = editor.state.doc.nodeAt(0)!
+    const boxes = resolveTextboxes(
+      node.attrs.textboxes,
+      revs.map((r) => r.story),
+      'accept',
+    )
+    expect(boxes[0].paras[0].align).toBe('center')
+    expect(boxes[0].paras[0].pPrResolved).toBe('accept')
+    editor.view.dispatch(
+      editor.state.tr.setNodeMarkup(0, undefined, { ...node.attrs, textboxes: boxes }),
+    )
+    expect(collectTextboxRevisions(editor.state.doc)).toHaveLength(0)
+    const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+    const saved = await saveDocx(parsed, plan.saveBlocks)
+    const xml = await (await JSZip.loadAsync(saved)).file('word/document.xml')!.async('string')
+    expect(countTrackedChangesXml(xml)).toBe(0)
+    const reopened = await parseDocx(saved)
+    expect(reopened.blocks[0].textboxes![0].paras[0].align).toBe('center')
+    editor.destroy()
+  })
+
+  it('Reject with an empty old pPr restores no direct formatting and keeps it in the saved XML', async () => {
+    // Word records "no direct formatting before the change" as an empty old
+    // pPr — self-closing <w:pPr/> in real files (the most common shape), and
+    // <w:pPr></w:pPr> as the empty-pair form. A reject must clear the centering
+    // instead of falling back to the accept branch.
+    for (const oldPprXml of ['<w:pPr/>', '<w:pPr></w:pPr>']) {
+      const emptyOldXml =
+        '<w:txbxContent><w:p><w:pPr>' +
+        '<w:jc w:val="center"/>' +
+        '<w:pPrChange w:id="41" w:author="Reviewer" w:date="2026-10-01T00:00:00Z">' +
+        oldPprXml +
+        '</w:pPrChange>' +
+        '</w:pPr><w:r><w:t>Box text</w:t></w:r></w:p></w:txbxContent>'
+      const body = TXBX_PARAGRAPH.replace(/<w:txbxContent>[\s\S]*?<\/w:txbxContent>/, emptyOldXml)
+      const parsed = await parseDocx(await buildDocx({ bodyXml: body }))
+      const editor = new Editor({
+        extensions: editorExtensions,
+        content: blocksToPmDoc(parsed.blocks),
+      })
+      const revs = collectTextboxRevisions(editor.state.doc)
+      expect(revs.map((r) => [r.kind, r.author])).toEqual([['pPrChange', 'Reviewer']])
+      expect(editor.state.doc.firstChild!.attrs.textboxes[0].paras[0].align).toBe('center')
+      const node = editor.state.doc.nodeAt(0)!
+      const boxes = resolveTextboxes(
+        node.attrs.textboxes,
+        revs.map((r) => r.story),
+        'reject',
+      )
+      const para = boxes[0].paras[0]
+      expect(para.align).toBeUndefined()
+      expect(para.pPrChangeInfo).toBeUndefined()
+      expect(para.pPrResolved).toBe('reject')
+      editor.view.dispatch(
+        editor.state.tr.setNodeMarkup(0, undefined, { ...node.attrs, textboxes: boxes }),
+      )
+      const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+      const saved = await saveDocx(parsed, plan.saveBlocks)
+      const xml = await (await JSZip.loadAsync(saved)).file('word/document.xml')!.async('string')
+      expect(countTrackedChangesXml(xml)).toBe(0)
+      // the saved paragraph carries the record's empty old pPr: no alignment of
+      // its own and no revision record left in the file
+      const txbx = /<w:txbxContent[\s\S]*?<\/w:txbxContent>/.exec(xml)![0]
+      expect(txbx).toContain(oldPprXml)
+      expect(txbx).not.toContain('w:pPrChange')
+      expect(txbx).not.toContain('w:jc')
+      const reopened = await parseDocx(saved)
+      expect(reopened.blocks[0].textboxes![0].paras[0].align).toBeUndefined()
+      editor.destroy()
+    }
+  })
+})

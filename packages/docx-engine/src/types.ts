@@ -1,4 +1,4 @@
-import type { RevisionResolution } from './revision-xml'
+import type { RevisionResolution, TrackedChangeRecord } from './revision-xml'
 import type { DocumentProperties } from './doc-properties'
 import type { EffectivePPr, EffectiveRPr } from './resolve-props'
 import type { MathPr } from './math-pr'
@@ -2251,6 +2251,8 @@ export interface Block {
   label?: string
   /** plain-text preview for protected blocks */
   previewText?: string
+  /** tracked-change records inside a passthrough block's original bytes (deleted fields, unknown content): the editor lists and resolves them through this summary */
+  revisionRecords?: TrackedChangeRecord[]
   /** data URL for inline display (type === 'image', or the packaged OLE preview on passthrough) */
   imageDataUrl?: string
   /** the same picture as the SVG its blip names (svgBlip): drawn instead of the bitmap, never saved from */
@@ -2494,6 +2496,18 @@ export interface TextboxParaDisplay extends ParaFormat {
    *  their own borders / widths (display-only; the box turns readOnly) */
   cells?: HfTableCell[]
   row?: HfTableRow
+  /**
+   * Tracked paragraph-property change inside the box (w:pPrChange): the
+   * record's summary for the review list, and the pre-change formatting
+   * (modeled subset) a reject restores in the editor. The save-side revert
+   * swaps the whole pPr for the record's old one read from the original
+   * bytes, so unmodeled properties revert faithfully too (#2892).
+   */
+  pPrChangeInfo?: { id?: string; author?: string; date?: string }
+  /** the formatting the record's old w:pPr carries (undefined when it has none) */
+  pPrChangeOld?: ParaFormat
+  /** set by the editor's accept / reject; the save applies it to the block XML */
+  pPrResolved?: 'accept' | 'reject'
 }
 
 /**

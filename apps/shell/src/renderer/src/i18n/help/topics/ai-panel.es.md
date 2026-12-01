@@ -20,6 +20,7 @@ Todos los editores pueden invocar el panel de IA: seleccione algo, dé una instr
 - **PDF**: preguntas y resúmenes sobre el texto o las páginas seleccionadas.
 - **Markdown / HTML**: reescribir, ampliar, traducir.
 - **Inicio ▸ Ask AI** responde desde tus archivos destacados y los cita — el panel de base de conocimiento tiene su propia sección en el capítulo Inicio, y el panel de IA de Docs lleva la misma capacidad.
+- En el cuadro de pregunta, escribir **@** abre el selector de archivos de la base de conocimientos para referenciar uno en la pregunta.
 
 ## Retroceso y seguridad
 

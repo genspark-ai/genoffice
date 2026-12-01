@@ -451,7 +451,7 @@ function decodeXmlText(text: string): string {
 function textNodes(xml: string, tag: 'w:t' | 'm:t'): XmlTextNode[] {
   const nodes: XmlTextNode[] = []
   // Paired text nodes: <w:t>text</w:t> (may carry xml:space)
-  const re = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, 'g')
+  const re = new RegExp(`<${tag}(?![^>]*\\/>)(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, 'g')
   let match: RegExpExecArray | null
   while ((match = re.exec(xml)) !== null) {
     const openEnd = match[0].indexOf('>') + 1
@@ -514,7 +514,7 @@ function replaceTextNodes(
     const open =
       /xml:space\s*=/.test(node.open) || !hasEdgeWs
         ? node.open
-        : node.open.replace(/<w:t(?=[\s>/])/, '<w:t xml:space="preserve"')
+        : node.open.replace(/<(?:w|m):t(?=[\s>/])/, '$& xml:space="preserve"')
     // Self-closing empty run: expand to paired form so the replacement lands
     const close = node.close || `</w:t>`
     const openPaired = node.close ? open : open.replace(/\/>$/, '>')
@@ -621,7 +621,7 @@ export function patchMathTokens(xml: string, tokens: readonly string[]): string 
   if (nodes.length === 0 || nodes.length !== tokens.length) return xml
   return replaceTextNodes(
     xml,
-    nodes.map((node, i) => ({ node, text: tokens[i] })),
+    nodes.flatMap((node, i) => (node.text === tokens[i] ? [] : [{ node, text: tokens[i] }])),
   )
 }
 
@@ -929,6 +929,13 @@ export interface TextboxParaPatch {
   numPr?: { numId: string; ilvl: number } | null
   /** left indent in twips; null clears w:ind/@w:left, undefined keeps the original */
   indentLeft?: number | null
+  /**
+   * Tracked paragraph-property revision (w:pPrChange) resolution: 'accept'
+   * keeps the current properties and strips the record; 'reject' swaps the
+   * whole pPr for the record's old one — Word's reject restores the recorded
+   * pre-change state, so unmodeled properties revert faithfully (#2892).
+   */
+  pPrResolution?: 'accept' | 'reject'
 }
 
 /** plain text of one w:p fragment (w:t + tabs/breaks), for change detection */
@@ -1028,10 +1035,22 @@ function patchTxbxContent(
       continue
     }
     const template = originals[Math.min(i, originals.length - 1)]
-    let pPr = /<w:pPr[\s\S]*?<\/w:pPr>|<w:pPr[^>]*\/>/.exec(template)?.[0] ?? ''
-    if (patch.numPr !== undefined) pPr = pPrWithNumPr(pPr, patch.numPr)
-    if (patch.indentLeft !== undefined) pPr = pPrWithIndLeft(pPr, patch.indentLeft)
-    if (patch.align !== undefined) pPr = pPrWithJc(pPr, patch.align)
+    // depth-aware: a w:pPrChange child nests another <w:pPr>, so a plain
+    // non-greedy match truncates the element mid-record
+    let pPr = rawPprOfParagraph(template)
+    if (patch.pPrResolution === 'reject') {
+      // the recorded old state wins wholesale; a record without a usable old
+      // pPr falls back to stripping it, the modeled old props ride the fields
+      const old = pPrChangeOldXml(pPr)
+      pPr = old ?? stripPPrChange(pPr)
+    } else {
+      // the record goes first, so the field patches below meet a clean pPr
+      // (the record's own old pPr would otherwise answer their lookups)
+      if (patch.pPrResolution === 'accept') pPr = stripPPrChange(pPr)
+      if (patch.numPr !== undefined) pPr = pPrWithNumPr(pPr, patch.numPr)
+      if (patch.indentLeft !== undefined) pPr = pPrWithIndLeft(pPr, patch.indentLeft)
+      if (patch.align !== undefined) pPr = pPrWithJc(pPr, patch.align)
+    }
     // no rel allocation inside textboxes: only links that already have an rId
     // survive re-generation, new links degrade to plain text
     parts.push(`<w:p>${pPr}${runsXml(patch.runs, null)}</w:p>`)
@@ -1089,6 +1108,79 @@ export function patchTextboxParas(paragraphXml: string, patches: TextboxParasPat
   }
   for (const entry of patches.inject ?? []) xml = injectShapeText(xml, entry)
   return xml
+}
+
+/**
+ * Display-model text of one w:p fragment: w:t and w:delText decoded, tabs and
+ * breaks as the control chars the display runs carry. Mirrors the parse side's
+ * run text encoding (including its whitespace collapsing for w:t without
+ * xml:space="preserve") so display-model paragraph texts can be compared
+ * against these.
+ */
+function txbxParaDisplayText(pXml: string): string {
+  let out = ''
+  const re =
+    /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|<w:delText(?:\s[^>]*)?>([\s\S]*?)<\/w:delText>|<w:tab\s*\/>|<w:tab>\s*<\/w:tab>|<w:ptab\s*\/>|<w:br\b[^>]*\/>|<w:br>\s*<\/w:br>|<w:cr\s*\/>|<w:noBreakHyphen\s*\/>|<w:softHyphen\s*\/>/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(pXml)) !== null) {
+    const seg = m[0]
+    if (seg.startsWith('<w:tab') || seg.startsWith('<w:ptab')) out += '\t'
+    else if (seg.startsWith('<w:br'))
+      out += /w:clear=/.test(seg)
+        ? '\u001e'
+        : /w:type="page"/.test(seg)
+          ? '\f'
+          : /w:type="column"/.test(seg)
+            ? '\v'
+            : '\n'
+    else if (seg.startsWith('<w:cr')) out += '\n'
+    else if (seg.startsWith('<w:noBreakHyphen')) out += '\u2011'
+    else if (seg.startsWith('<w:softHyphen')) out += '\u00ad'
+    else {
+      const preserve = /xml:space="preserve"/.test(seg.slice(0, seg.indexOf('>')))
+      const text = (m[1] ?? m[2] ?? '')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&apos;/g, "'")
+        .replace(/&#(\d+);/g, (_, d: string) => String.fromCodePoint(Number(d)))
+        .replace(/&amp;/g, '&')
+      const spaced = text.replace(/\r\n?|\n/g, ' ')
+      out += preserve ? spaced : spaced.replace(/^[ \t]+|[ \t]+$/g, '').replace(/\t/g, ' ')
+    }
+  }
+  return out
+}
+
+/**
+ * Display-model text of every non-fallback w:txbxContent's paragraphs, in the
+ * save path's box ordinal order (the same enumeration patchTextboxParas
+ * patches by, fallback twins excluded). A revision replay reshapes the base
+ * paragraphs — rejecting an inserted paragraph mark merges two into one — so
+ * the editor aligns its display-model patch indices against this replayed
+ * list instead of the parsed original.
+ */
+export function textboxParaTexts(paragraphXml: string): string[][] {
+  const fallbacks: Array<{ start: number; end: number }> = []
+  const fbRe = /<mc:Fallback>[\s\S]*?<\/mc:Fallback>/g
+  let fb: RegExpExecArray | null
+  while ((fb = fbRe.exec(paragraphXml)) !== null) {
+    fallbacks.push({ start: fb.index, end: fb.index + fb[0].length })
+  }
+  const inFallback = (pos: number) => fallbacks.some((f) => pos >= f.start && pos < f.end)
+  const out: string[][] = []
+  for (const seg of xmlSegments(paragraphXml, 'w:txbxContent', 0, paragraphXml.length)) {
+    if (inFallback(seg.start)) continue
+    const segXml = paragraphXml.slice(seg.start, seg.end)
+    const open = /^<w:txbxContent(?: [^>]*)?>/.exec(segXml)?.[0]
+    if (!open) {
+      out.push([])
+      continue
+    }
+    const pSegs = xmlSegments(segXml, 'w:p', open.length, segXml.length - '</w:txbxContent>'.length)
+    out.push(pSegs.map((p) => txbxParaDisplayText(segXml.slice(p.start, p.end))))
+  }
+  return out
 }
 
 /**
@@ -2462,6 +2554,44 @@ export function resolveParaMarkRPrChange(rawPPr: string, mode: 'accept' | 'rejec
   }
   const rPr = next.trim() ? `<w:rPr>${next}</w:rPr>` : ''
   return live.slice(0, open) + rPr + live.slice(close + '</w:rPr>'.length) + tail
+}
+
+/**
+ * The paragraph's <w:pPr> element, depth-aware: a w:pPrChange child nests
+ * another <w:pPr>, so a plain non-greedy match would truncate mid-record.
+ * Self-closing forms (`<w:pPr/>`, `<w:pPr />`) count as complete elements,
+ * not as another level of nesting.
+ */
+export function rawPprOfParagraph(pXml: string): string {
+  const open = /<w:pPr(?: [^>]*)?\/?>/.exec(pXml)
+  if (!open) return ''
+  if (open[0].endsWith('/>')) return open[0]
+  const start = open.index
+  let depth = 0
+  const re = /<w:pPr(?: [^>]*)?\/?>|<\/w:pPr>/g
+  re.lastIndex = start
+  let m: RegExpExecArray | null
+  while ((m = re.exec(pXml)) !== null) {
+    if (m[0].startsWith('</')) depth -= 1
+    else if (!m[0].endsWith('/>')) depth += 1
+    else continue
+    if (depth === 0) return pXml.slice(start, re.lastIndex)
+  }
+  return ''
+}
+
+/**
+ * The pPr the record reverts to: the old <w:pPr> element carried inside the
+ * paragraph's own w:pPrChange, or null when the record has none. An empty old
+ * pPr (Word writes a self-closing <w:pPr/> when the pre-revision paragraph had
+ * no direct formatting) is returned as-is, so a reject restores that empty
+ * state wholesale instead of falling back to the accept branch.
+ */
+export function pPrChangeOldXml(rawPPr: string): string | null {
+  const start = rawPPr.indexOf('<w:pPrChange')
+  if (start === -1) return null
+  const m = /<w:pPr(?: [^>]*)?\/>|<w:pPr(?: [^>]*)?>[\s\S]*?<\/w:pPr>/.exec(rawPPr.slice(start))
+  return m ? m[0] : null
 }
 
 export function stripPPrChange(rawPPr: string): string {
@@ -3919,11 +4049,15 @@ export function generateIndexFieldXml(terms: string[]): string[] {
 /**
  * The instruction runs of a field. A mail-merge IF, SKIPIF or NEXTIF carries its nested
  * MERGEFIELD operands as «Name»; Word only reads them as nested fields, so
- * each one is written back as a field of its own.
+ * each one is written back as a field of its own. A tracked-deleted field
+ * writes the instruction as w:delInstrText and the nested placeholder result
+ * as w:delText, the way Word records a field deleted with track changes.
  */
-function fieldInstructionXml(instr: string): string {
+function fieldInstructionXml(instr: string, deleted = false): string {
+  const instrTag = deleted ? 'w:delInstrText' : 'w:instrText'
+  const textTag = deleted ? 'w:delText' : 'w:t'
   const text = (part: string): string =>
-    `<w:r><w:instrText xml:space="preserve">${escapeXmlText(part)}</w:instrText></w:r>`
+    `<w:r><${instrTag} xml:space="preserve">${escapeXmlText(part)}</${instrTag}></w:r>`
   if (!MERGE_RULE_INSTR_RE.test(instr)) return text(` ${instr} `)
   return ` ${instr} `
     .split(/(«[^»]+»)/)
@@ -3935,7 +4069,7 @@ function fieldInstructionXml(instr: string): string {
         '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
         text(` MERGEFIELD ${code} `) +
         '<w:r><w:fldChar w:fldCharType="separate"/></w:r>' +
-        `<w:r><w:t>${escapeXmlText(part)}</w:t></w:r>` +
+        `<w:r><${textTag}>${escapeXmlText(part)}</${textTag}></w:r>` +
         '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
       )
     })
@@ -4183,7 +4317,7 @@ function ranRuleFieldXml(
   )
   return (
     '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
-    fieldInstructionXml(run.instrField ?? '') +
+    fieldInstructionXml(run.instrField ?? '', !!run.del && run.del.move === undefined) +
     '<w:r><w:fldChar w:fldCharType="separate"/></w:r>' +
     mark.starts +
     text +
@@ -4269,13 +4403,16 @@ function runFragmentXml(run: Run, insideLink: boolean): string {
     // Generic inline field: run text is the cached result; the instruction is written back verbatim.
     // A preserved begin run (form fields: w:ffData) replaces the bare begin, and the run text is a
     // synthesized glyph Word must not see as a cached result — Word draws the box from ffData.
+    // A tracked-deleted field keeps Word's form: the instruction rides w:delInstrText.
+    const deletedInstr = !!run.del && run.del.move === undefined
     const instrXml =
-      fieldInstructionXml(run.instrField) + '<w:r><w:fldChar w:fldCharType="separate"/></w:r>'
+      fieldInstructionXml(run.instrField, deletedInstr) +
+      '<w:r><w:fldChar w:fldCharType="separate"/></w:r>'
     const endXml = '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
     if (run.text === NO_FIELD_RESULT)
       return (
         '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
-        fieldInstructionXml(run.instrField) +
+        fieldInstructionXml(run.instrField, deletedInstr) +
         endXml
       )
     if (run.zoteroFieldPart && run.zoteroFieldPart !== 'single') {

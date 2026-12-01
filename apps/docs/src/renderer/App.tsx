@@ -2,6 +2,8 @@ import { FloatWatch } from './editor/float-watch'
 import { attachCommentUndoSync, resetCommentUndoStore } from './editor/comment-undo-sync'
 import { scriptFontHtml } from './editor/script-fonts'
 import { storyEscLeavesView } from './editor/story-view'
+import { loadStoryFace, saveStoryFace, storyFaceRule } from './story-font'
+import { StoryFontPicker } from './components/StoryFontPicker'
 import { carryDocSeen } from './ai/tools'
 import {
   DOC_CSS_COMMITTED_EVENT,
@@ -873,6 +875,7 @@ import {
   revisionAuthorCss,
   revisionAuthors,
   revisionsInSelection,
+  storyAuthorshipCss,
   type ReviewEntry,
   type RevisionFilter,
   type RevisionScope,
@@ -1588,6 +1591,9 @@ export function App() {
   const [showReviewPane, setShowReviewPane] = useState(false)
   const [viewMode, setViewMode] = useState<ViewMode>('print')
   const [readMode, setReadMode] = useState(false)
+  // the writing view's own face (the bar's font picker; a view preference,
+  // the document's fonts stay untouched). '' = the view's default stack.
+  const [storyFace, setStoryFace] = useState(loadStoryFace)
   // Read mode is a print-layout reading, so a view pick and Read Mode are exclusive
   // Draft gives way to Print Layout while a header or footer is edited, and comes back after
   const draftAwaitsHfRef = useRef(false)
@@ -3869,15 +3875,28 @@ export function App() {
   // Escape meant for something else never claims the view (storyEscLeavesView):
   // the context menu, the comment popup and the dialogs close on their own
   // Escape instead, and so does an Escape inside the find panel.
+  const [storyFontOpen, setStoryFontOpen] = useState(false)
   useEffect(() => {
     if (viewMode !== 'story') return
     const onKey = (e: KeyboardEvent) => {
-      if (!storyEscLeavesView(e, !!(showLinkModal || listDialog || ctxMenu || commentPopup))) return
+      // the picker's Escape closes the picker first; the view's Escape still
+      // needs the other overlays to have closed themselves
+      if (storyFontOpen && storyEscLeavesView(e, false)) {
+        setStoryFontOpen(false)
+        return
+      }
+      if (
+        !storyEscLeavesView(
+          e,
+          !!(showLinkModal || listDialog || ctxMenu || commentPopup || storyFontOpen),
+        )
+      )
+        return
       setViewMode(storyReturnView)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [viewMode, showLinkModal, listDialog, ctxMenu, commentPopup, storyReturnView])
+  }, [viewMode, showLinkModal, listDialog, ctxMenu, commentPopup, storyFontOpen, storyReturnView])
   const recentLists = useMemo(
     () => ({
       bullets: recentListPresets('bullets'),
@@ -7850,6 +7869,28 @@ export function App() {
     () => revisionAuthorCss(reviewAuthors, revisionFilter.hiddenAuthors, movesByAuthor(tcOptions)),
     [reviewAuthors, revisionFilter.hiddenAuthors, tcOptions],
   )
+  // the story view's two-ink split (own / others; #2654), scoped under
+  // .view-story so the page view's per-author rainbow is untouched
+  const [ownAuthor, setOwnAuthor] = useState(authorName())
+  useEffect(() => onAuthorNameChanged(() => setOwnAuthor(authorName())), [])
+  const storyAuthorStyle = useMemo(
+    () =>
+      viewMode === 'story'
+        ? storyAuthorshipCss(
+            allRevisions,
+            ownAuthor,
+            revisionFilter.hiddenAuthors,
+            movesByAuthor(tcOptions),
+          )
+        : '',
+    [viewMode, allRevisions, ownAuthor, revisionFilter.hiddenAuthors, tcOptions],
+  )
+  // the picked face rides in front of the view's own stack: a missing font
+  // just falls through, the way the default stack always has
+  const storyFaceStyle = useMemo(
+    () => (viewMode === 'story' ? storyFaceRule(storyFace) : ''),
+    [viewMode, storyFace],
+  )
   const isActiveEntry = (e: ReviewEntry) =>
     e.rev.story
       ? e.rev.story.id === activeStoryId
@@ -11508,6 +11549,8 @@ export function App() {
       {docCss && <style data-doc-css="">{docCss}</style>}
       {doc && <style data-doc-css="">{mathDefaultsCss(mathPr)}</style>}
       {revisionAuthorStyle && <style data-rev-authors="">{revisionAuthorStyle}</style>}
+      {storyAuthorStyle && <style data-story-authors="">{storyAuthorStyle}</style>}
+      {storyFaceStyle && <style data-story-face="">{storyFaceStyle}</style>}
       {tcOptionsStyle && <style data-rev-options="">{tcOptionsStyle}</style>}
       {liveLineFactor != null && (
         <style data-doc-css="">{`.doc-page { --doc-line-factor:${liveLineFactor} }`}</style>
@@ -12096,6 +12139,15 @@ export function App() {
                 >
                   {t('storyBarList')}
                 </button>
+                <StoryFontPicker
+                  value={storyFace}
+                  open={storyFontOpen}
+                  onOpenChange={setStoryFontOpen}
+                  onChange={(family) => {
+                    setStoryFace(family)
+                    saveStoryFace(family)
+                  }}
+                />
                 <span className="story-bar-gap" />
                 <button
                   type="button"
