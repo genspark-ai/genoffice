@@ -358,4 +358,21 @@ describe('document comparison (pictures, pending changes, ids)', () => {
     expect(summary.insertedParagraphs).toBe(1)
     expect(summary.deletedParagraphs).toBe(0)
   })
+
+  it('pairs unanchored edited paragraphs in region alignment and leaves dissimilar ones separate', async () => {
+    const p1Old =
+      '<w:p><w:r><w:t>Clause one sets the initial delivery schedule for the spring quarter.</w:t></w:r></w:p>'
+    const p1New =
+      '<w:p><w:r><w:t>Clause   ONE sets the revised delivery schedule for the spring quarter.</w:t></w:r></w:p>'
+    const p2Old =
+      '<w:p><w:r><w:t>Entirely unrelated legacy appendix note removed.</w:t></w:r></w:p>'
+    const p2New = '<w:p><w:r><w:t>Brand new billing contact address added below.</w:t></w:r></w:p>'
+    const { bytes, summary } = await compare(p1Old + p2Old, p2New + p1New, {
+      ignore: ['case', 'whitespace'],
+    })
+    expect(summary.changedParagraphs).toBe(1)
+    expect(summary.deletedParagraphs).toBe(1)
+    expect(summary.insertedParagraphs).toBe(1)
+    await expect(parseDocx(bytes)).resolves.toBeTruthy()
+  })
 })

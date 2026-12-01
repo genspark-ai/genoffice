@@ -1289,33 +1289,52 @@ function pairRegion<U extends { text: string }>(left: U[], right: U[], rules: Ru
       ...right.map((u) => ({ kind: 'added' as const, right: u })),
     ]
   }
-  const score = (a: U, b: U): number =>
-    similarity(comparableText(a.text, rules), comparableText(b.text, rules))
-  const dp: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0))
-  const paired: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(-1))
+  const intern = new Map<string, number>()
+  const internWordTokens = (text: string): number[] => {
+    const ids: number[] = []
+    for (const match of comparableText(text, rules).matchAll(WORDS)) {
+      const tok = match[0]
+      let id = intern.get(tok)
+      if (id === undefined) {
+        id = intern.size
+        intern.set(tok, id)
+      }
+      ids.push(id)
+    }
+    return ids
+  }
+  const leftTokens = left.map((u) => internWordTokens(u.text))
+  const rightTokens = right.map((u) => internWordTokens(u.text))
+
+  const w = m + 1
+  const dp = new Float64Array((n + 1) * w)
+  const paired = new Int8Array((n + 1) * w).fill(-1)
   for (let i = 1; i <= n; i++) {
+    const lt = leftTokens[i - 1]!
+    const row = i * w
+    const prevRow = (i - 1) * w
     for (let j = 1; j <= m; j++) {
-      let best = dp[i - 1]![j]!
+      let best = dp[prevRow + j]!
       let from = -1
-      if (dp[i]![j - 1]! > best) {
-        best = dp[i]![j - 1]!
+      const leftVal = dp[row + j - 1]!
+      if (leftVal > best) {
+        best = leftVal
         from = -2
       }
-      const sim = score(left[i - 1]!, right[j - 1]!)
-      if (sim >= PAIR_THRESHOLD && dp[i - 1]![j - 1]! + sim > best) {
-        best = dp[i - 1]![j - 1]! + sim
+      const sim = tokenSimilarity(lt, rightTokens[j - 1]!)
+      if (sim >= PAIR_THRESHOLD && dp[prevRow + j - 1]! + sim > best) {
+        best = dp[prevRow + j - 1]! + sim
         from = -3
       }
-      dp[i]![j] = best
-      paired[i]![j] = from
+      dp[row + j] = best
+      paired[row + j] = from
     }
   }
-  const out: Aligned<U>[] = []
   let i = n
   let j = m
   const region: Aligned<U>[] = []
   while (i > 0 || j > 0) {
-    const from = i > 0 && j > 0 ? paired[i]![j]! : -1
+    const from = i > 0 && j > 0 ? paired[i * w + j]! : -1
     if (from === -3) {
       region.push({ kind: 'pair', left: left[i - 1]!, right: right[j - 1]! })
       i--
@@ -1332,18 +1351,65 @@ function pairRegion<U extends { text: string }>(left: U[], right: U[], rules: Ru
     }
   }
   region.reverse()
-  out.push(...region)
-  return out
+  return region
 }
 
-/** the share of words two texts have in common, 0 to 1 */
-function similarity(a: string, b: string): number {
-  const left = tokenize(a, 'word').map((t) => t.text)
-  const right = tokenize(b, 'word').map((t) => t.text)
-  if (!left.length && !right.length) return 1
-  if (!left.length || !right.length) return 0
-  const common = lcsPairs(left, right, (x, y) => x === y).length
-  return (2 * common) / (left.length + right.length)
+/** the share of words two token-id sequences have in common, 0 to 1 */
+function tokenSimilarity(left: readonly number[], right: readonly number[]): number {
+  const n = left.length
+  const m = right.length
+  if (!n && !m) return 1
+  if (!n || !m) return 0
+  const total = n + m
+  if ((2 * Math.min(n, m)) / total < PAIR_THRESHOLD) return 0
+  const common = lcsLength(left, right)
+  return (2 * common) / total
+}
+
+/** LCS length via common prefix/suffix trimming and two-row O(min(n, m)) DP */
+function lcsLength(a: readonly number[], b: readonly number[]): number {
+  let aStart = 0
+  let aEnd = a.length
+  let bStart = 0
+  let bEnd = b.length
+  while (aStart < aEnd && bStart < bEnd && a[aStart] === b[bStart]) {
+    aStart++
+    bStart++
+  }
+  while (aStart < aEnd && bStart < bEnd && a[aEnd - 1] === b[bEnd - 1]) {
+    aEnd--
+    bEnd--
+  }
+  const trimmed = aStart + (a.length - aEnd)
+  let longSeq = a
+  let longStart = aStart
+  let longEnd = aEnd
+  let shortSeq = b
+  let shortStart = bStart
+  let shortEnd = bEnd
+  if (longEnd - longStart < shortEnd - shortStart) {
+    longSeq = b
+    longStart = bStart
+    longEnd = bEnd
+    shortSeq = a
+    shortStart = aStart
+    shortEnd = aEnd
+  }
+  const shortLen = shortEnd - shortStart
+  if (shortLen === 0) return trimmed
+  let prev = new Int32Array(shortLen + 1)
+  let curr = new Int32Array(shortLen + 1)
+  for (let i = longStart; i < longEnd; i++) {
+    const av = longSeq[i]!
+    for (let j = 0; j < shortLen; j++) {
+      curr[j + 1] =
+        av === shortSeq[shortStart + j]! ? prev[j]! + 1 : Math.max(prev[j + 1]!, curr[j]!)
+    }
+    const tmp = prev
+    prev = curr
+    curr = tmp
+  }
+  return trimmed + prev[shortLen]!
 }
 
 /** the pieces of a changed paragraph: what stays, what was deleted, what was added */
