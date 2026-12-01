@@ -237,6 +237,10 @@ export function AiAskPopover({
     setText('')
     setInactiveSelectionShown(editor, false)
   }, [editor])
+  const sendNow = () => {
+    close()
+    onSendNow(text)
+  }
   useEffect(() => () => setInactiveSelectionShown(editor, false), [editor])
   const cancel = () => {
     close()
@@ -352,8 +356,7 @@ export function AiAskPopover({
               e.preventDefault()
               if (!canSubmit) return
               if (!queueEnabled) {
-                onSendNow(text)
-                close()
+                sendNow()
               } else if (open.mode === 'edit') {
                 onQueueUpdate(open.qid, text.trim())
                 close()
@@ -407,14 +410,7 @@ export function AiAskPopover({
           ) : (
             <>
               {queueEnabled && (
-                <button
-                  className="ai-ask-cancel"
-                  disabled={!canSubmit}
-                  onClick={() => {
-                    onSendNow(text)
-                    close()
-                  }}
-                >
+                <button className="ai-ask-cancel" disabled={!canSubmit} onClick={sendNow}>
                   {t('aiAskSendNow')}
                 </button>
               )}
@@ -427,8 +423,11 @@ export function AiAskPopover({
                     : undefined
                 }
                 onClick={() => {
-                  if (queueEnabled) onQueueAdd(text.trim())
-                  else onSendNow(text)
+                  if (!queueEnabled) {
+                    sendNow()
+                    return
+                  }
+                  onQueueAdd(text.trim())
                   close()
                 }}
               >
