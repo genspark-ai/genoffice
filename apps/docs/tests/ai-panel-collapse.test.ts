@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { Editor } from '@tiptap/core'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import { AiPanel } from '../src/renderer/ai/AiPanel'
+import { t } from '../src/renderer/i18n/locale'
 import { AI_PROVIDERS, type AiSettings } from '../src/shared/ipc'
 
 const settings: AiSettings = {
@@ -90,7 +91,10 @@ describe('AiPanel collapse', () => {
     // collapse: only the rail is rendered, but the component stays mounted
     act(() => root.render(createElement(AiPanel, panelProps(editor, { open: false }))))
     expect(container.querySelector('.ai-input-box textarea')).toBeNull()
-    expect(container.querySelector('.ai-rail')).not.toBeNull()
+    const rail = container.querySelector('.ai-rail')
+    expect(rail).not.toBeNull()
+    // the rail carries its own vertical label, not only the hover tip
+    expect(rail!.querySelector('.ai-rail-text')?.textContent).toBe(t('appExpandAiPanel'))
 
     // expand: the draft is still there
     act(() => root.render(createElement(AiPanel, panelProps(editor, { open: true }))))

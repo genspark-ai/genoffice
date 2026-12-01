@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { createPrivateKey, privateEncrypt, constants } from 'node:crypto'
 import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, degrees } from 'pdf-lib'
 import type { PDFObject, PDFRawStream } from 'pdf-lib'
 import forge from 'node-forge'
@@ -6,6 +7,10 @@ import { PNG } from 'pngjs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { inspectCertificate, signPdf, SignError } from '../src/main/pdf-sign'
 import { readPdfSignatures } from '../src/main/pdf-signatures'
+
+/** DigestInfo DER prefix for SHA-256: SEQUENCE { OID 2.16.840.1.101.3.4.2.1, OCTET STRING } */
+const SHA256_DIGEST_INFO = Buffer.from('3031300d060960864801650304020105000420', 'hex')
+const { RSA_PKCS1_PADDING } = constants
 
 const PASSWORD = 'pw-\u6d4b\u8bd5'
 
@@ -198,6 +203,49 @@ describe('signing and reading back', () => {
   it('reports no signatures for an unsigned or non-PDF input', async () => {
     expect(await readPdfSignatures(await samplePdf())).toEqual([])
     expect(await readPdfSignatures(Buffer.from('not a pdf /ByteRange'))).toEqual([])
+  })
+
+  it('signs through an external signer: what the OS signed is what the CMS verifies', async () => {
+    const keys = forge.pki.rsa.generateKeyPair(2048)
+    const cert = forge.pki.createCertificate()
+    cert.publicKey = keys.publicKey
+    cert.serialNumber = '01' + forge.util.bytesToHex(forge.random.getBytesSync(8))
+    cert.validity.notBefore = new Date(Date.now() - 86_400_000)
+    cert.validity.notAfter = new Date(Date.now() + 365 * 86_400_000)
+    const attrs = [{ name: 'commonName', value: 'OS Key Holder' }]
+    cert.setSubject(attrs)
+    cert.setIssuer(attrs)
+    cert.sign(keys.privateKey, forge.md.sha256.create())
+    const privateKey = createPrivateKey(forge.pki.privateKeyToPem(keys.privateKey))
+
+    let recorded: Buffer | undefined
+    const signer = {
+      chainDer: [
+        Buffer.from(forge.asn1.toDer(forge.pki.certificateToAsn1(cert)).getBytes(), 'binary'),
+      ],
+      // The OS contract: it receives the raw digest and returns PKCS#1 v1.5 RSA over its
+      // DigestInfo without ever seeing the document — privateEncrypt pads and applies raw
+      // RSA, which is exactly that.
+      signDigest: async (digest: Uint8Array): Promise<Uint8Array> => {
+        recorded = Buffer.from(digest)
+        return privateEncrypt(
+          { key: privateKey, padding: RSA_PKCS1_PADDING },
+          Buffer.concat([SHA256_DIGEST_INFO, recorded]),
+        )
+      },
+    }
+    const signed = await signPdf(await samplePdf({ objectStreams: false }), {
+      external: { signer, loaded: { certificate: cert, chain: [cert] } },
+      reason: 'OS key store',
+    })
+    expect(recorded).toHaveLength(32)
+    const [sig] = await readPdfSignatures(signed)
+    expect(sig!.signer?.commonName).toBe('OS Key Holder')
+    expect(sig!.reason).toBe('OS key store')
+    expect(sig!.coversWholeDocument).toBe(true)
+    expect(sig!.signingTimeSigned).toBe(true)
+    expect(sig!.problems).not.toContain('digest-mismatch')
+    expect(sig!.problems).not.toContain('signature-invalid')
   })
 })
 

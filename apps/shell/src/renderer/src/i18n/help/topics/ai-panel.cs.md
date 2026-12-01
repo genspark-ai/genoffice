@@ -20,6 +20,7 @@ Každý editor může vyvolat panel AI: vyberte něco, zadejte pokyn a sledujte 
 - **PDF**: otázky, odpovědi a shrnutí nad vybraným textem nebo stránkami.
 - **Markdown / HTML**: přepsat, rozšířit, přeložit.
 - **Domů ▸ Ask AI** odpovídá z vašich souborů s hvězdičkou a cituje je — panel znalostní báze má vlastní sekci v kapitole Domů a AI panel Docs nese tutéž dovednost.
+- V poli pro dotaz otevře napsání **@** výběr souborů znalostní databáze, kterým na soubor v dotazu odkážete.
 
 ## Vrácení zpět a bezpečnost
 

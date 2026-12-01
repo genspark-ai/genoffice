@@ -20,6 +20,8 @@ Karty: **Domů / Vložení / Kreslení / Rozložení / Návrh / Odkazy / Revize 
 - **Zobrazení**: pět způsobů, jak se na soubor podívat — **Rozložení při tisku**, **Rozložení webové stránky**, **Osnova**, **Režim čtení** a **Náhled stránky**; oddálit/přiblížit/100 %/šířka stránky/jedna stránka; **Panel AI**; **Tmavý režim**; pravítko, mřížka a navigační podokno; **Nová karta**, **Rozdělit** a **Přepnout karty**; prohledávatelný dialog **klávesových zkratek**.
   - **Tmavý režim** ztmaví stránku a plátno kolem ní, nikoli ale pás — je to Wordovo rozdělení mezi tmavou plochu úprav a tmavé okno. Volba se pamatuje a v každém případě má přednost před motivem aplikace.
   - **Rozdělit** otevře pod ním druhé podokno, které se posouvá nezávisle a zrcadlí první; zavřete ho křížkem × na jeho okraji.
+  - **Příběh** na pásu Zobrazení je jednosloupcová psací plocha bez prvků stránky, pro psaní bez formátování dokumentu; spodní lišta nabízí **Seznam / Soustředění / Opustit příběh** a Soustředění drží řádek, na kterém píšete, uprostřed okna, zatímco zbytek ztmavne.
+- **Odvozená osnova**: odstavce, které vypadají jako nadpisy, ale nemají styl nadpisu, se s označením odvozené zobrazí ve zobrazení **Osnova** a ve zobrazení **Příběh** — ale jen dokud dokument neobsahuje žádné skutečné styly nadpisů; po použití stylu nadpisu se z nich stanou skutečné nadpisy.
 
 ## Podokno procházení
 
@@ -48,7 +50,7 @@ procházitelný.
 
 Klikněte pravým tlačítkem kamkoli do textu — nabídka se přizpůsobí tomu, na co jste klikli. Hlavní skupiny:
 
-- **Schránka**: vystřihnout / kopírovat / vložit / **vložit jako čistý text**.
+- **Schránka**: vystřihnout / kopírovat / vložit / **vložit jako čistý text**. **Vložit a přizpůsobit formátování** v nabídce Úpravy vloží čistý text bez parsování Markdownu.
 - **Písmo, odstavec**: změna řady a velikosti, tučné/kurzíva/podtržené, zarovnání/odsazení/řádkování bez cestování na pásek.
 - **Synonyma**: vypíše synonyma vybraného slova; kliknutím na jedno ho nahradíte.
 - **Přeložit** (AI): přeloží výběr do cílového jazyka (angličtina, zjednodušená čínština, japonština, korejština, francouzština, němčina, španělština, ...) přes panel AI.
@@ -85,3 +87,5 @@ Klikněte pravým tlačítkem kamkoli do textu — nabídka se přizpůsobí tom
 ## Tisk
 
 ctrl+P přes systémový dialog, stránky WYSIWYG.
+
+- **Náhled tisku u kurzoru**: otevření tisku přejde přímo na stránku s kurzorem místo na stránku 1.

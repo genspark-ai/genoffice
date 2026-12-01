@@ -13,6 +13,7 @@ import {
   revisionExcerpt,
   revisionsInSelection,
   revisionShown,
+  storyAuthorshipCss,
 } from '../src/renderer/editor/revision-filters'
 import {
   handleRevision,
@@ -132,6 +133,43 @@ describe('author inks', () => {
     )
     expect(css).toContain('.has-move-from[data-rev-author="Ann"]{display:none}')
     expect(css).toContain('.has-ppr-change[data-ppr-change-author="Ann"]::after{content:none}')
+  })
+})
+
+describe('story authorship inks', () => {
+  const ranges = ['Pat', 'Sam'].map((a) => rev('ins', a))
+
+  it('splits two ways: own ink and a shared others ink', () => {
+    const css = storyAuthorshipCss(ranges, 'Pat')
+    expect(css).toContain('[data-ins-author="Pat"]')
+    expect(css).toContain('--docs-paper-rev-ink:var(--story-suggest-own)')
+    const others = css.split('\n').find((r) => r.includes('story-suggest-others'))
+    expect(others).toContain('[data-ins-author]:not([data-ins-author="Pat"])')
+    expect(css).toContain('[data-del-author]:not([data-del-author="Pat"])')
+  })
+
+  it('stays empty for a document without revisions', () => {
+    expect(storyAuthorshipCss([], 'Pat')).toBe('')
+  })
+
+  it('keeps hidden authors out of every rule so the people filter still works', () => {
+    const css = storyAuthorshipCss(ranges, 'Pat', ['Sam'])
+    const others = css.split('\n').find((r) => r.includes('story-suggest-others'))
+    expect(others).toContain(':not([data-ins-author="Sam"])')
+    // a hidden own author loses their rule too
+    expect(storyAuthorshipCss(ranges, 'Pat', ['Pat'])).not.toContain('story-suggest-own')
+  })
+
+  it('escapes quotes in the own author name', () => {
+    const css = storyAuthorshipCss([{ author: 'O"Brien' }, { author: 'Sam' }], 'O"Brien')
+    expect(css).toContain('[data-ins-author="O\\"Brien"]')
+    expect(css).toContain('--docs-paper-rev-ink:var(--story-suggest-own)')
+  })
+
+  it('lets moved text keep the move ink when move colouring is on', () => {
+    const css = storyAuthorshipCss(ranges, 'Pat', [], { from: true, to: true })
+    expect(css).not.toContain('doc-move-to')
+    expect(css).not.toContain('doc-move-from')
   })
 })
 

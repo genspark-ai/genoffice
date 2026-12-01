@@ -23,6 +23,7 @@ Claro / Oscuro / Seguir el sistema. «Seguir el sistema» sigue la apariencia de
 - **Posición de la barra lateral de IA** (izquierda o derecha), **Tamaño del texto del panel de IA** y **Corrección ortográfica en el chat de IA**.
 - **Abrir el panel de IA en documentos nuevos** — desactivado, un documento nuevo empieza con el panel plegado, a un clic de distancia.
 - **Guardar automáticamente todos los documentos** activa el guardado automático de forma predeterminada en todos los editores; todavía puedes desactivarlo para una ventana.
+- **Carpetas excluidas** — los archivos de estas carpetas quedan fuera de recientes, búsqueda y restauración de sesión.
 - **Ubicación de guardado** con un botón **Cambiar** y **App predeterminada para documentos de Office** para reclamar .docx / .xlsx / .pptx para GenOffice.
 
 ## Medios de IA y búsqueda
@@ -50,7 +51,7 @@ La configuración puede registrar GenOffice como programa predeterminado para .d
 
 - El acceso a la sesión (en la configuración o en la lista de proyectos de la nube) usa un flujo de **código de dispositivo**: GenOffice muestra un código y abre el inicio de sesión en el navegador; continúa solo cuando ha terminado.
 - El inicio de sesión solo se usa para: la lista de proyectos de la nube y los modelos alojados de Genspark. Sin él, todas las funciones locales y los modelos personalizados siguen funcionando.
-- Cerrar la sesión es un clic en la configuración.
+- Al cerrar sesión se pide confirmación primero y luego se cierran todas las funciones de IA vinculadas a la cuenta de Genspark (proyectos en la nube y modelos alojados); las funciones locales siguen funcionando.
 
 ## Integración MCP (para usuarios avanzados / clientes de IA)
 

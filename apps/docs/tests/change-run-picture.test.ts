@@ -214,6 +214,8 @@ describe('Change Picture on a picture in a line of text', () => {
     const rels = await zip.file('word/_rels/document.xml.rels')!.async('string')
     const target = new RegExp(`Id="${rId}"[^>]*Target="([^"]+)"`).exec(rels)![1]
     expect(await zip.file(`word/${target}`)!.async('base64')).toBe(OTHER_PNG)
+    // the picture replaced is the box's only use of its part: the save drops that relationship
+    expect(rels.match(/media\//g)).toHaveLength(1)
     main.destroy()
     host.remove()
   })

@@ -23,6 +23,7 @@ Sáng / Tối / Theo hệ thống. Khi chọn Theo hệ thống, giao diện bá
 - **Vị trí thanh bên AI** (trái hoặc phải), **Cỡ chữ bảng điều khiển AI** và **Kiểm tra chính tả trong trò chuyện AI**.
 - **Mở bảng AI trong tài liệu mới** — tắt, tài liệu mới sẽ bắt đầu với bảng AI đã thu gọn, chỉ một cú nhấp là mở ra.
 - **Tự động lưu tất cả tài liệu** bật AutoSave theo mặc định trong mọi trình soạn thảo; bạn vẫn có thể tắt nó cho một cửa sổ.
+- **Thư mục loại trừ** — tệp trong các thư mục này không vào danh sách gần đây, tìm kiếm và khôi phục phiên.
 - **Vị trí lữu** kèm nút **Thay đổi**, và **Ứng dụng mặc định cho tài liệu Office** để nhận .docx / .xlsx / .pptx về cho GenOffice.
 
 ## Phương tiện AI & Tìm kiếm
@@ -50,7 +51,7 @@ Cài đặt có thể đăng ký GenOffice làm ứng dụng xử lý .docx / .x
 
 - Lối đăng nhập (trong cài đặt hoặc danh sách dự án đám mây) dùng luồng **mã thiết bị**: GenOffice hiển thị một mã và mở trang đăng nhập trong trình duyệt; xong thì nó tự tiếp tục.
 - Đăng nhập chỉ dùng cho: danh sách dự án đám mây và các mô hình đám mây của Genspark. Không đăng nhập thì mọi tính năng cục bộ và mô hình tùy chỉnh vẫn hoạt động bình thường.
-- Đăng xuất chỉ cần một cú nhấp trong cài đặt.
+- Đăng xuất sẽ hỏi xác nhận trước, sau đó đăng xuất mọi tính năng AI dùng tài khoản Genspark (dự án đám mây và mô hình lưu trữ); các tính năng cục bộ vẫn hoạt động.
 
 ## Tích hợp MCP (dành cho người dùng nâng cao / ứng dụng AI)
 
