@@ -59,17 +59,6 @@ export function sanitizeFaceName(raw: string): string {
   return cleaned.length > 0 && cleaned.length <= 64 ? cleaned : ''
 }
 
-/** whether the machine actually has the face (bundled or installed) —
- *  document.fonts.check answers for a face the document can use right now.
- *  Unavailable in non-browser test environments: treat as unknown (false). */
-export function faceInstalled(family: string): boolean {
-  try {
-    return document.fonts.check(`16px "${family}"`)
-  } catch {
-    return false
-  }
-}
-
 /** the rule a picked face injects: the face first — a missing one just falls
  *  through the bundled stack below, exactly like the view's default does.
  *  '' when the family is the empty default. */

@@ -8,7 +8,6 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import {
   STORY_FACE_CHOICES,
-  faceInstalled,
   loadStoryFace,
   saveStoryFace,
   sanitizeFaceName,
@@ -76,8 +75,11 @@ describe('the curated list', () => {
     expect(new Set(families).size).toBe(families.length)
   })
 
-  it('faceInstalled answers false where the check is unavailable', () => {
-    // jsdom has no working font check: unknown must not throw
-    expect(faceInstalled('Monaspace Neon')).toBe(false)
+  it('the non-bundled candidates are real family names the enumeration can answer for', () => {
+    // the availability dot reads the Local Font Access families (the check
+    // document.fonts.check gives says yes for families the machine lacks)
+    for (const choice of STORY_FACE_CHOICES) {
+      expect(choice.bundled || choice.family.length > 0).toBe(true)
+    }
   })
 })
