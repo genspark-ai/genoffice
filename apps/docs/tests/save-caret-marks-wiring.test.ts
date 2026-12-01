@@ -22,10 +22,7 @@ const REWRITE_BRANCH = 'if (!unchanged && !collabCoordinator()?.isShared) {'
 describe('saveOnce caret-mark wiring', () => {
   it('snapshots the caret marks live, right before the doc is replaced', () => {
     const src = fileActions()
-    const rewrite = src.indexOf(
-      REWRITE_BRANCH,
-      src.indexOf('async function saveOnce('),
-    )
+    const rewrite = src.indexOf(REWRITE_BRANCH, src.indexOf('async function saveOnce('))
     const snapshot = src.indexOf('caretMarksSnapshot(editor)', rewrite)
     const setContent = src.indexOf('showSavedDocument(editor, rebasedPm)', rewrite)
     expect(snapshot).toBeGreaterThan(rewrite)
