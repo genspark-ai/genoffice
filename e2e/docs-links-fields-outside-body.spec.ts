@@ -313,15 +313,24 @@ test('Change Picture works on a picture in a text box: the box keeps it in its l
     await page.locator('.doc-page p', { hasText: 'Host last' }).click()
 
     await saveFromMenu(app)
-    const media = async () =>
-      (await part(docPath, 'word/_rels/document.xml.rels')).match(/media\//g) ?? []
-    await expect.poll(async () => (await media()).length, { timeout: 30_000 }).toBeGreaterThan(1)
-    const xml = await part(docPath, 'word/document.xml')
-    const box = /<w:txbxContent>.*?<\/w:txbxContent>/s.exec(xml)?.[0] ?? ''
+    const boxOf = async () =>
+      /<w:txbxContent>.*?<\/w:txbxContent>/s.exec(await part(docPath, 'word/document.xml'))?.[0] ??
+      ''
+    await expect.poll(boxOf, { timeout: 30_000 }).not.toContain('r:embed="rIdImg"')
+    const box = await boxOf()
     expect(box).toContain('Boxed ')
     expect(box.match(/<w:drawing>/g)).toHaveLength(1)
-    expect(box).not.toContain('r:embed="rIdImg"')
-    expect(xml).not.toContain('aidocs-new-pic-')
+    expect(await part(docPath, 'word/document.xml')).not.toContain('aidocs-new-pic-')
+    // the old picture was used nowhere else, so the save drops its relationship: one is left
+    const rels = await part(docPath, 'word/_rels/document.xml.rels')
+    const rId = /<a:blip r:embed="([^"]+)"/.exec(box)?.[1]
+    const target = new RegExp(`Id="${rId}"[^>]*Target="(media/[^"]+)"`).exec(rels)?.[1]
+    expect(target).toBeTruthy()
+    expect(rels.match(/media\//g)).toHaveLength(1)
+    const saved = await JSZip.loadAsync(readFileSync(docPath))
+    const bytes = await saved.file(`word/${target}`)?.async('base64')
+    expect(bytes).toBeTruthy()
+    expect(bytes).not.toBe(PNG_1PX)
   } finally {
     await closeAndSaveVideo(launched, VIDEO_DIR).catch(() => {})
     rmSync(dir, { recursive: true, force: true })

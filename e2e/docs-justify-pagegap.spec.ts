@@ -79,6 +79,12 @@ test('page-crossing justified lines keep natural word gaps across reflows', asyn
   try {
     const editor = await waitForPageWithUrl(app, '://docs/')
     await editor.locator('.doc-page .page-gap-inline').first().waitFor({ timeout: 30000 })
+    // the dictionary knows almost no word of the French fixture, and the spelling marks of
+    // some 2000 words are redrawn on every key: off here, the case is about the layout
+    await editor.getByRole('button', { name: 'Review' }).click()
+    const spelling = editor.getByRole('button', { name: 'Spelling' })
+    await spelling.click()
+    await expect(spelling).not.toHaveClass(/active/)
     await wait(2500) // pagination + shrink settle
 
     const baseline = await sparseReport(editor)

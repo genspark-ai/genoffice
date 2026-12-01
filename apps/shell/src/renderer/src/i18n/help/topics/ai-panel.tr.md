@@ -20,6 +20,7 @@ Her düzenleyici AI panelini çağırabilir: bir şey seçin, bir yönerge verin
 - **PDF**: seçili metin veya sayfalar üzerinde soru-cevap ve özetler.
 - **Markdown / HTML**: yeniden yazma, genişletme, çeviri.
 - **Giriş ▸ AI'ya Sor**, yıldızlı dosyalarınızdan yanıt verir ve bunlara atıfta bulunur — bilgi tabanı panelinin Giriş bölümünde kendi kısmı vardır ve Docs AI paneli aynı beceriyi taşır.
+- Soru giriş alanında **@** yazmak bilgi tabanı dosya seçimini açar ve soruda bir dosyaya başvurmanızı sağlar.
 
 ## Geri alma ve güvenlik
 

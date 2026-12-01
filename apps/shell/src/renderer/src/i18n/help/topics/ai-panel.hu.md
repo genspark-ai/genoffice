@@ -20,6 +20,7 @@ Minden szerkesztőben előhívható az AI-panel: jelölj ki valamit, adj egy uta
 - **PDF**: kérdések és összefoglalók a kijelölt szöveg vagy oldalak alapján.
 - **Markdown / HTML**: átfogalmazás, bővítés, fordítás.
 - A **Kezdőképernyő ▸ AI kérdezése** a csillagozott fájljaid alapján válaszol, és hivatkozik is rájuk — a tudásbázis-panelnek saját szakasza van a Kezdőképernyőn, a Docs AI-panelje pedig ugyanezt a képességet is tartalmazza.
+- A kérdezés beviteli mezőjében a **@** begépelése megnyitja a tudásbázisfájl-választót, amellyel fájlra hivatkozhat a kérdésben.
 
 ## Visszaállítás és biztonság
 

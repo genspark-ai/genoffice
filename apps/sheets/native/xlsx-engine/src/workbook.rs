@@ -595,6 +595,7 @@ pub(crate) fn has_run_formatting(run: &RichRun) -> bool {
     run.bold
         || run.italic
         || run.underline
+        || run.underline_style.is_some()
         || run.strikethrough
         || run.color.is_some()
         || run.size.is_some()
@@ -620,7 +621,14 @@ pub(crate) fn apply_run_property<R: std::io::BufRead>(
         "b" => run.bold = flag_on(attribute_value(reader, element, "val")?),
         "i" => run.italic = flag_on(attribute_value(reader, element, "val")?),
         "u" => {
-            run.underline = attribute_value(reader, element, "val")?.as_deref() != Some("none");
+            let val = attribute_value(reader, element, "val")?;
+            run.underline = val.as_deref() != Some("none");
+            // A bare <u/> (no val) reads as single; the OOXML variants beyond
+            // single carry through (double, accounting). A foreign writer's
+            // token degrades to plain single instead of failing the load.
+            run.underline_style = val.filter(|value| {
+                value == "double" || value == "singleAccounting" || value == "doubleAccounting"
+            });
         }
         "strike" => run.strikethrough = flag_on(attribute_value(reader, element, "val")?),
         "sz" => {

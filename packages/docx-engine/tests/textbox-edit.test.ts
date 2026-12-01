@@ -4,6 +4,7 @@ import {
   patchTextboxParas,
   rawPprOfParagraph,
   patchTextboxSizes,
+  textboxParaTexts,
   type TextboxParaPatch,
 } from '../src/generate'
 import { parseDocx } from '../src/parse'
@@ -206,6 +207,41 @@ describe('textbox editing', () => {
     expect(pairedSized).toContain('<a:ext cx="2857500" cy="2286000"/>')
     expect(pairedSized).not.toContain('cy="1704975"')
     expect(pairedSized).toContain(PIC_EXT)
+  })
+
+  it('reads the replayed paragraph texts a patch alignment pairs against', () => {
+    // a rejected paragraph mark merged the two base paragraphs into one, whose
+    // runs still carry the pending run-level insertion as markup
+    const replayed =
+      '<w:p><w:r><w:drawing><w:txbxContent>' +
+      '<w:p><w:r><w:t>First</w:t></w:r>' +
+      '<w:ins w:id="8" w:author="Bob" w:date="2026-09-30T08:00:00Z">' +
+      '<w:r><w:t xml:space="preserve">Second </w:t></w:r></w:ins></w:p>' +
+      '</w:txbxContent></w:drawing></w:r></w:p>'
+    expect(textboxParaTexts(replayed)).toEqual([['FirstSecond ']])
+
+    // a pending deletion rides as w:delText, like the display model's del runs
+    const withDel =
+      '<w:txbxContent><w:p><w:r><w:t xml:space="preserve">kept </w:t></w:r>' +
+      '<w:del w:id="7" w:author="Ann" w:date="2026-09-29T12:23:00Z">' +
+      '<w:r><w:delText>gone</w:delText></w:r></w:del></w:p></w:txbxContent>'
+    expect(textboxParaTexts(withDel)).toEqual([['kept gone']])
+
+    // the VML fallback twin does not consume a box ordinal
+    const withFallback =
+      '<w:p><mc:AlternateContent><mc:Choice><w:txbxContent><w:p><w:r><w:t>one</w:t></w:r></w:p></w:txbxContent></mc:Choice>' +
+      '<mc:Fallback><w:pict><v:textbox><w:txbxContent><w:p><w:r><w:t>one</w:t></w:r></w:p></w:txbxContent></v:textbox></w:pict></mc:Fallback></mc:AlternateContent></w:p>'
+    expect(textboxParaTexts(withFallback)).toEqual([['one']])
+
+    // the regrouped patch re-emits the merged paragraph once: index-pairing
+    // against the pre-replay structure would keep the merged paragraph and
+    // regenerate the absorbed one on top, saving the content twice
+    const out = patchTextboxParas(replayed, {
+      byIndex: [[{ runs: [{ text: 'First' }, { text: 'Second ' }] }]],
+    })
+    expect(out.match(/First/g)).toHaveLength(1)
+    expect(out.match(/Second/g)).toHaveLength(1)
+    expect(out).not.toContain('<w:ins')
   })
 
   it('regenerates changed paragraphs from rich runs and keeps unchanged bytes', () => {

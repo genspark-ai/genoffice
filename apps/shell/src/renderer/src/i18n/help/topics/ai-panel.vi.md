@@ -20,6 +20,7 @@ Mọi trình soạn thảo đều có thể gọi bảng AI: chọn một nội 
 - **PDF**: hỏi đáp và tóm tắt dựa trên văn bản hoặc trang đã chọn.
 - **Markdown / HTML**: viết lại, mở rộng, dịch.
 - **Trang chủ ▸ Ask AI** trả lời từ các tệp bạn đánh sao và trích dẫn chúng — bảng cơ sở tri thức có mục riêng trong chương Trang chủ, và bảng AI của Docs cũng mang kỹ năng ấy.
+- Trong ô nhập câu hỏi, gõ **@** để mở bộ chọn tệp cơ sở tri thức và tham chiếu tệp vào câu hỏi.
 
 ## Quay lui và an toàn
 
