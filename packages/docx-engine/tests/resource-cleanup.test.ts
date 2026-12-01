@@ -1,6 +1,7 @@
 import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
 import { parseDocx, saveDocx, type SaveBlock } from '../src/index'
+import { referencedRelationshipIds } from '../src/resource-cleanup'
 import { IMAGE_PARAGRAPH_XML, TINY_PNG_BASE64, buildDocx } from './helpers/build-docx'
 
 const IMAGE_REL_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image'
@@ -307,5 +308,17 @@ describe('DOCX-owned resource cleanup', () => {
     expect(await documentRels(zip)).toContain('Target="diagrams/drawing1.xml"')
     const contentTypes = await zip.file('[Content_Types].xml')!.async('string')
     expect(contentTypes).toContain('/word/diagrams/drawing1.xml')
+  })
+
+  it('finds plain and entity-encoded relationship ids while skipping unrelated attributes', () => {
+    const xml =
+      '<w:document xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+      '<w:p w:rsidR="00AA11BB"><w:r><w:drawing><a:blip r:embed="rId7"/></w:drawing>' +
+      '<v:imagedata o:relid="&#114;Id99" o:title="logo"/></w:r></w:p></w:document>'
+    const ids = referencedRelationshipIds(xml)
+    expect(ids.has('rId7')).toBe(true)
+    expect(ids.has('rId99')).toBe(true)
+    expect(ids.has('00AA11BB')).toBe(false)
+    expect(ids.has('logo')).toBe(false)
   })
 })
