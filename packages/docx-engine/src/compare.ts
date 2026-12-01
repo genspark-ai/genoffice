@@ -1428,6 +1428,17 @@ function paragraphChunks(
 
   const leftStarts = runStarts(leftRuns)
   const rightStarts = runStarts(rightRuns)
+  const leftStyleCache = new Array<string | undefined>(leftRuns.length)
+  const rightStyleCache = new Array<string | undefined>(rightRuns.length)
+  const cachedStyle = (runs: Run[], cache: Array<string | undefined>, index: number): string => {
+    if (index < 0) return ''
+    let s = cache[index]
+    if (s === undefined) {
+      s = styleKey(runs[index])
+      cache[index] = s
+    }
+    return s
+  }
   const chunks: Chunk[] = []
   let keepLeft: [number, number] | null = null
   let keepRight: [number, number] | null = null
@@ -1477,11 +1488,14 @@ function paragraphChunks(
       })
       continue
     }
-    const leftRun = leftRuns[runIndexAt(leftStarts, op.l.start)]
-    const rightRun = rightRuns[runIndexAt(rightStarts, op.r.start)]
+    const leftIdx = runIndexAt(leftStarts, op.l.start)
+    const rightIdx = runIndexAt(rightStarts, op.r.start)
+    const leftRun = leftRuns[leftIdx]
+    const rightRun = rightRuns[rightIdx]
     const styled =
       !rules.ignoreFormatting &&
-      (styleKey(leftRun) !== styleKey(rightRun) ||
+      (cachedStyle(leftRuns, leftStyleCache, leftIdx) !==
+        cachedStyle(rightRuns, rightStyleCache, rightIdx) ||
         // a formatting change the original tracks and the revised one does not show
         (!!tracked && !!leftRun?.rPrChange && !rightRun?.rPrChange))
     if (styled) {
@@ -1490,7 +1504,7 @@ function paragraphChunks(
         kind: 'fmt',
         left: [op.l.start, op.l.end],
         right: [op.r.start, op.r.end],
-        leftRun: runIndexAt(leftStarts, op.l.start),
+        leftRun: leftIdx,
       })
       continue
     }
@@ -1510,7 +1524,24 @@ type TokenOp =
   { kind: 'eq'; l: Token; r: Token } | { kind: 'del'; l: Token } | { kind: 'ins'; r: Token }
 
 function tokenOps(leftTokens: Token[], rightTokens: Token[], rules: Rules): TokenOp[] {
-  const pairs = lcsPairs(leftTokens, rightTokens, (a, b) => tokenEqual(a.text, b.text, rules))
+  const intern = new Map<string, number>()
+  const internList = (tokens: Token[]): number[] => {
+    const ids = new Array<number>(tokens.length)
+    const { ignoreWhitespace, ignoreCase } = rules
+    for (let i = 0; i < tokens.length; i++) {
+      let x = tokens[i]!.text
+      if (ignoreWhitespace) x = x.replace(/\s+/g, ' ')
+      if (ignoreCase) x = x.toLowerCase()
+      let id = intern.get(x)
+      if (id === undefined) {
+        id = intern.size
+        intern.set(x, id)
+      }
+      ids[i] = id
+    }
+    return ids
+  }
+  const pairs = lcsIdPairs(internList(leftTokens), internList(rightTokens))
   const ops: TokenOp[] = []
   let li = 0
   let ri = 0
@@ -1753,19 +1784,43 @@ function lcsPairs<T>(
   return out
 }
 
-/** two tokens are the same when the ignored differences are set aside */
-function tokenEqual(a: string, b: string, rules: Rules): boolean {
-  let x = a
-  let y = b
-  if (rules.ignoreWhitespace) {
-    x = x.replace(/\s+/g, ' ')
-    y = y.replace(/\s+/g, ' ')
+/** LCS pairs for integer-interned token sequences, trimming any matching prefix first */
+function lcsIdPairs(a: readonly number[], b: readonly number[]): Array<[number, number]> {
+  const n = a.length
+  const m = b.length
+  const out: Array<[number, number]> = []
+  let p = 0
+  while (p < n && p < m && a[p] === b[p]) {
+    out.push([p, p])
+    p++
   }
-  if (rules.ignoreCase) {
-    x = x.toLowerCase()
-    y = y.toLowerCase()
+  const nr = n - p
+  const mr = m - p
+  if (nr === 0 || mr === 0) return out
+  const w = mr + 1
+  const lcs = new Int32Array((nr + 1) * w)
+  for (let i = nr - 1; i >= 0; i--) {
+    const ai = a[p + i]!
+    const row = i * w
+    const nextRow = (i + 1) * w
+    for (let j = mr - 1; j >= 0; j--) {
+      lcs[row + j] =
+        ai === b[p + j]!
+          ? lcs[nextRow + j + 1]! + 1
+          : Math.max(lcs[nextRow + j]!, lcs[row + j + 1]!)
+    }
   }
-  return x === y
+  let i = 0
+  let j = 0
+  while (i < nr && j < mr) {
+    if (a[p + i] === b[p + j]) {
+      out.push([p + i, p + j])
+      i++
+      j++
+    } else if (lcs[(i + 1) * w + j]! >= lcs[i * w + j + 1]!) i++
+    else j++
+  }
+  return out
 }
 
 /** the runs covering a char range of the paragraph text */
