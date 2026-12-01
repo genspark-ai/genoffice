@@ -117,6 +117,7 @@ import {
   RESTORE_LAST_SESSION_KEY,
   restoreLastSessionEnabled,
   scheduleRestoreRelease,
+  watchRestoreLoadSignals,
   type LastSessionConsumption,
   type RestoreRelease,
 } from './last-session'
@@ -7858,15 +7859,7 @@ function disarmOnceRestoredLoaded(
   })
   pendingRestoreRelease = release
   for (const id of created) {
-    const wc = tabManager?.webContentsForTab(id)
-    if (!wc || wc.isDestroyed()) {
-      release.loaded()
-      continue
-    }
-    const done = (): void => release.loaded()
-    wc.once('did-finish-load', done)
-    wc.once('did-fail-load', done)
-    wc.once('render-process-gone', done)
+    watchRestoreLoadSignals(tabManager?.webContentsForTab(id), release)
   }
 }
 
@@ -7884,6 +7877,10 @@ app.on('before-quit', () => {
   // release the MCP port synchronously (macOS keeps the process alive after
   // the last window closes, so window-all-closed is not enough)
   stopMcpSync()
+  // a quit path that skips the window 'closed' event must not leave a
+  // still-armed restore behind: it would count as a crashed attempt at the
+  // next launch (review of #2905). Idempotent with the closed-handler flush.
+  pendingRestoreRelease?.flush()
 })
 
 // after every window has closed, so the shell window's own 'closed' republish cannot revive the file

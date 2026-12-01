@@ -190,6 +190,12 @@ export function completeLastSessionRestore(): Record<string, unknown> {
 /** how long the app must survive the restore before the arm is released anyway */
 export const RESTORE_GRACE_MS = 10_000
 
+/** how long the arm holds once the last restored page reports loaded: the
+ *  shell page finishes before the renderer opens the documents, so the
+ *  release waits out the parse window — a document that crashes the app
+ *  mid-parse must still find the arm up (review of #2905) */
+export const RESTORE_SETTLE_MS = 5_000
+
 /** the deferred disarm of one restore: written once loading is done or grace passed */
 export interface RestoreRelease {
   /** one restored document finished loading (successfully or not) */
@@ -206,9 +212,10 @@ export interface RestoreRelease {
  * create the tabs — the documents load asynchronously afterwards — so
  * releasing in the same tick would let a document that crashes the app
  * mid-load be restored again on every launch, forever, because the arm would
- * already be gone each time. The write is held until every restored document
- * has reported `loaded()`, or until the app has survived `graceMs` after the
- * restore, whichever comes first. The timer bounds the wait because a load
+ * already be gone each time. The write lands once every restored document has
+ * reported `loaded()` and the settle window has passed — the settle hold is a
+ * floor under the documents' own open+parse window, not a ceiling on it — or
+ * once the app has survived `graceMs` after the restore, because a load
  * signal can fail to arrive: a document opened into an already-loaded view
  * has no fresh load, and a crashed renderer never finishes.
  *
@@ -222,6 +229,8 @@ export function scheduleRestoreRelease(options: {
   expected: number
   /** the survival grace; defaults to RESTORE_GRACE_MS */
   graceMs?: number
+  /** the hold after the last loaded report; defaults to RESTORE_SETTLE_MS */
+  settleMs?: number
   schedule: (fn: () => void, ms: number) => unknown
   cancel: (timer: unknown) => void
 }): RestoreRelease {
@@ -244,9 +253,40 @@ export function scheduleRestoreRelease(options: {
   return {
     loaded: () => {
       remaining = Math.max(0, remaining - 1)
-      if (remaining === 0) release()
+      if (remaining > 0 || done) return
+      // the last page reports loaded: re-arm for the settle window, measured
+      // from here — the documents open after the page loads, so a crash
+      // while they are parsed must still count against the arm
+      if (timer !== undefined) options.cancel(timer)
+      timer = options.schedule(release, options.settleMs ?? RESTORE_SETTLE_MS)
     },
     flush: release,
     released: () => done,
   }
+}
+
+/**
+ * The load signals one restored tab answers with. `did-finish-load` is the
+ * shell page finishing its load — the document itself is opened by the
+ * renderer afterwards, so none of these is a "document opened" signal; they
+ * bound the wait, and the settle window scheduled after the last one is what
+ * covers the parse. A destroyed webContents answers at once.
+ */
+export function watchRestoreLoadSignals(
+  wc:
+    | {
+        isDestroyed(): boolean
+        once(channel: string, listener: () => void): unknown
+      }
+    | undefined,
+  release: Pick<RestoreRelease, 'loaded'>,
+): void {
+  if (!wc || wc.isDestroyed()) {
+    release.loaded()
+    return
+  }
+  const done = (): void => release.loaded()
+  wc.once('did-finish-load', done)
+  wc.once('did-fail-load', done)
+  wc.once('render-process-gone', done)
 }

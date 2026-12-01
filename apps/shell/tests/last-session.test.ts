@@ -4,6 +4,7 @@ import {
   launchPathsWithLastSession,
   readLastSessionDocuments,
   scheduleRestoreRelease,
+  watchRestoreLoadSignals,
   type RestoreRelease,
 } from '../src/main/last-session'
 
@@ -145,76 +146,143 @@ describe('scheduleRestoreRelease — when the protection is released (review of 
   function makeRelease(
     expected: number,
     graceMs = 30_000,
-  ): { release: RestoreRelease; write: ReturnType<typeof vi.fn>; fireGrace: () => void } {
+    settleMs?: number,
+  ): {
+    release: RestoreRelease
+    write: ReturnType<typeof vi.fn>
+    firePending: () => void
+    pendingMs: () => number | undefined
+  } {
     const write = vi.fn()
-    let grace: (() => void) | undefined
+    let pending: (() => void) | undefined
+    let ms: number | undefined
     const release = scheduleRestoreRelease({
       write,
       expected,
       graceMs,
-      schedule: (fn) => {
-        grace = fn
+      ...(settleMs !== undefined ? { settleMs } : {}),
+      schedule: (fn, delay) => {
+        pending = fn
+        ms = delay
         return 'timer'
       },
       cancel: () => {
-        grace = undefined
+        pending = undefined
+        ms = undefined
       },
     })
-    return { release, write, fireGrace: () => grace?.() }
+    return { release, write, firePending: () => pending?.(), pendingMs: () => ms }
   }
 
   it('nothing left to load — the release write happens at once', () => {
     // the restored documents landed in already-open tabs: no fresh load, no
     // arm held while it waits — today's immediate release is safe
-    const { release, write, fireGrace } = makeRelease(0)
+    const { release, write, firePending } = makeRelease(0)
     expect(release.released()).toBe(true)
     expect(write).toHaveBeenCalledTimes(1)
-    fireGrace()
+    firePending()
     expect(write).toHaveBeenCalledTimes(1)
   })
 
-  it('each document that finishes loading releases early — before the grace period', () => {
-    const { release, write, fireGrace } = makeRelease(2)
+  it('every document reports loaded — the arm holds through the settle window', () => {
+    // did-finish-load is the page, not the document: the renderer opens the
+    // documents after it, so the release waits the settle hold out
+    const { release, write, firePending, pendingMs } = makeRelease(2, 30_000, 5_000)
     expect(release.released()).toBe(false)
     expect(write).not.toHaveBeenCalled()
     release.loaded()
     expect(release.released()).toBe(false)
     release.loaded()
+    expect(release.released()).toBe(false)
+    expect(write).not.toHaveBeenCalled()
+    // the grace timer was replaced by the settle timer, measured from the
+    // last loaded report
+    expect(pendingMs()).toBe(5_000)
+    firePending()
     expect(release.released()).toBe(true)
     expect(write).toHaveBeenCalledTimes(1)
-    // the grace timer was cancelled: firing it must not write again
-    fireGrace()
+    // the old timer is cancelled: firing it must not write again
+    firePending()
+    expect(write).toHaveBeenCalledTimes(1)
+  })
+
+  it('a clean close inside the settle window flushes at once', () => {
+    const { release, write, firePending } = makeRelease(1, 30_000, 5_000)
+    release.loaded()
+    release.flush()
+    expect(release.released()).toBe(true)
+    expect(write).toHaveBeenCalledTimes(1)
+    firePending()
     expect(write).toHaveBeenCalledTimes(1)
   })
 
   it('documents that never finish — the grace timer releases the protection', () => {
     // the crash-loop scenario: a document hangs or dies mid-load, no signal
     // arrives; surviving the grace period still disarms the restore
-    const { release, write, fireGrace } = makeRelease(1)
+    const { release, write, firePending } = makeRelease(1)
     expect(release.released()).toBe(false)
     expect(write).not.toHaveBeenCalled()
-    fireGrace()
+    firePending()
     expect(release.released()).toBe(true)
     expect(write).toHaveBeenCalledTimes(1)
   })
 
   it('a loaded report after the release is a no-op — exactly one write', () => {
-    const { release, write, fireGrace } = makeRelease(1)
-    fireGrace()
+    const { release, write, firePending } = makeRelease(1)
+    firePending()
     release.loaded()
     release.loaded()
-    fireGrace()
+    firePending()
     expect(write).toHaveBeenCalledTimes(1)
   })
 
   it('a clean close flushes the release — the quit must not count as a crash', () => {
-    const { release, write, fireGrace } = makeRelease(2)
+    const { release, write, firePending } = makeRelease(2)
     release.flush()
     expect(release.released()).toBe(true)
     expect(write).toHaveBeenCalledTimes(1)
     // stragglers and the grace timer stay silent after the flush
     release.loaded()
-    fireGrace()
+    firePending()
     expect(write).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('watchRestoreLoadSignals — the wiring of the per-tab signals (review of #2905)', () => {
+  /** a webContents double that records the once() listeners by channel */
+  function fakeWc(destroyed = false): {
+    isDestroyed: () => boolean
+    once: (channel: string, listener: () => void) => void
+    fire: (channel: string) => void
+  } {
+    const listeners = new Map<string, () => void>()
+    return {
+      isDestroyed: () => destroyed,
+      once: (channel, listener) => {
+        listeners.set(channel, listener)
+      },
+      fire: (channel) => listeners.get(channel)?.(),
+    }
+  }
+
+  it('a destroyed webContents answers at once — the wait cannot hang on it', () => {
+    const loaded = vi.fn()
+    watchRestoreLoadSignals(undefined, { loaded })
+    expect(loaded).toHaveBeenCalledTimes(1)
+    const gone = fakeWc(true)
+    watchRestoreLoadSignals(gone, { loaded })
+    expect(loaded).toHaveBeenCalledTimes(2)
+    expect(gone.fire('did-finish-load')).toBeUndefined()
+  })
+
+  it('finish, fail and renderer-gone each answer — one report per tab', () => {
+    for (const channel of ['did-finish-load', 'did-fail-load', 'render-process-gone']) {
+      const loaded = vi.fn()
+      const wc = fakeWc()
+      watchRestoreLoadSignals(wc, { loaded })
+      expect(loaded).not.toHaveBeenCalled()
+      wc.fire(channel)
+      expect(loaded).toHaveBeenCalledTimes(1)
+    }
   })
 })
