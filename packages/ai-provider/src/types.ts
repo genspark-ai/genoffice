@@ -255,6 +255,7 @@ export type AiSearchProviderId =
   | 'exa'
   | 'firecrawl'
   | 'keenable'
+  | 'tapline'
 
 export interface AiSearchProviderMeta {
   id: AiSearchProviderId

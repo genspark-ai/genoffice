@@ -1,11 +1,12 @@
 /**
  * Search utilities (main process) — gsk (Genspark CLI) first, then Serper Google API,
  * then Serply, SearchApi, Tavily, Parallel (whose free Search MCP answers keyless), Exa,
- * Firecrawl and Keenable (keyless only when selected), before the DuckDuckGo last resort. Runs
- * in the main process (Node fetch / child process) to avoid renderer CORS; the Serper key reuses
- * SERPER_API_KEY, the Serply key reuses SERPLY_API_KEY, the SearchApi key reuses
+ * Firecrawl, Keenable (keyless only when selected) and Tapline, before the DuckDuckGo last
+ * resort. Runs in the main process (Node fetch / child process) to avoid renderer CORS; the Serper
+ * key reuses SERPER_API_KEY, the Serply key reuses SERPLY_API_KEY, the SearchApi key reuses
  * SEARCHAPI_API_KEY, the Tavily key reuses TAVILY_API_KEY, Parallel uses PARALLEL_API_KEY, Exa
- * uses EXA_API_KEY, Firecrawl uses FIRECRAWL_API_KEY and Keenable uses KEENABLE_API_KEY.
+ * uses EXA_API_KEY, Firecrawl uses FIRECRAWL_API_KEY, Keenable uses KEENABLE_API_KEY and Tapline
+ * uses TAPLINE_API_KEY.
  * For Genspark auth see ./gsk.ts (GenOffice sign-in or explicit GSK_API_KEY).
  */
 
@@ -33,6 +34,7 @@ const PARALLEL_KEY = () => process.env.PARALLEL_API_KEY ?? ''
 const EXA_KEY = () => process.env.EXA_API_KEY ?? ''
 const FIRECRAWL_KEY = () => process.env.FIRECRAWL_API_KEY ?? ''
 const KEENABLE_KEY = () => process.env.KEENABLE_API_KEY ?? ''
+const TAPLINE_KEY = () => process.env.TAPLINE_API_KEY ?? ''
 
 /**
  * Backend selection for one search. Keys default to the SERPER_API_KEY /
@@ -50,9 +52,18 @@ export interface SearchOptions {
   exaKey?: string
   firecrawlKey?: string
   keenableKey?: string
+  taplineKey?: string
   /** which backend to try first (default serper) */
   prefer?:
-    'serper' | 'serply' | 'searchapi' | 'tavily' | 'parallel' | 'exa' | 'firecrawl' | 'keenable'
+    | 'serper'
+    | 'serply'
+    | 'searchapi'
+    | 'tavily'
+    | 'parallel'
+    | 'exa'
+    | 'firecrawl'
+    | 'keenable'
+    | 'tapline'
 }
 
 const SEARCH_BACKENDS = new Set([
@@ -64,6 +75,7 @@ const SEARCH_BACKENDS = new Set([
   'exa',
   'firecrawl',
   'keenable',
+  'tapline',
 ] as const)
 
 function normalizeOptions(opts: boolean | SearchOptions | undefined): Required<SearchOptions> {
@@ -78,6 +90,7 @@ function normalizeOptions(opts: boolean | SearchOptions | undefined): Required<S
     exaKey: o.exaKey ?? EXA_KEY(),
     firecrawlKey: o.firecrawlKey ?? FIRECRAWL_KEY(),
     keenableKey: o.keenableKey ?? KEENABLE_KEY(),
+    taplineKey: o.taplineKey ?? TAPLINE_KEY(),
     // `prefer` arrives from an ipc payload cast with `as`; an unknown id would make the
     // dispatch call a missing function.
     prefer:
@@ -473,6 +486,43 @@ async function keenableWebSearch(
   }
 }
 
+/**
+ * Tapline's Brave Search endpoint returns one page of up to 20 ranked results; `description` is
+ * Brave's snippet. The page size is fixed, so the limit is applied locally.
+ */
+async function taplineWebSearch(
+  key: string,
+  query: string,
+  maxResults: number,
+): Promise<WebSearchResponse | null> {
+  if (!key) return null
+  try {
+    return await fetchWithTimeout(
+      `https://api.tapline.sh/v1/brave-search/search?${new URLSearchParams({ query })}`,
+      { headers: { 'X-API-Key': key, 'User-Agent': 'genoffice-web-search' } },
+      async (resp) => {
+        if (!resp.ok) return null
+        const data = asRecord(await resp.json())
+        const raw: unknown[] = Array.isArray(data.results) ? data.results : []
+        const results: WebSearchResult[] = []
+        for (const item of raw) {
+          const o = asRecord(item)
+          if (typeof o.url !== 'string' || !/^https?:\/\//i.test(o.url)) continue
+          results.push({
+            title: String(o.title ?? o.url),
+            url: o.url,
+            snippet: String(o.description ?? ''),
+          })
+          if (results.length >= maxResults) break
+        }
+        return results.length ? { results, method: 'tapline' } : null
+      },
+    )
+  } catch {
+    return null
+  }
+}
+
 // ── Web search ──────────────────────────────────────────────────────
 
 /**
@@ -517,6 +567,7 @@ export async function webSearch(
     exa: () => exaWebSearch(o.exaKey, q, max),
     firecrawl: () => firecrawlWebSearch(o.firecrawlKey, q, max),
     keenable: () => keenableWebSearch(o.keenableKey, q, max, o.prefer === 'keenable'),
+    tapline: () => taplineWebSearch(o.taplineKey, q, max),
   }
   const order = [
     o.prefer,
@@ -530,6 +581,7 @@ export async function webSearch(
         'exa',
         'firecrawl',
         'keenable',
+        'tapline',
       ] as const
     ).filter((id) => id !== o.prefer),
   ]

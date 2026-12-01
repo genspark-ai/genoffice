@@ -20,6 +20,7 @@ afterEach(() => {
   delete process.env.EXA_API_KEY
   delete process.env.FIRECRAWL_API_KEY
   delete process.env.KEENABLE_API_KEY
+  delete process.env.TAPLINE_API_KEY
 })
 
 function mockFetch(
@@ -567,6 +568,7 @@ describe('search-tools', () => {
           exa: { apiKey: '' },
           firecrawl: { apiKey: '' },
           keenable: { apiKey: '' },
+          tapline: { apiKey: '' },
         },
       },
     }
@@ -584,6 +586,7 @@ describe('search-tools', () => {
           exa: { apiKey: '' },
           firecrawl: { apiKey: '' },
           keenable: { apiKey: '' },
+          tapline: { apiKey: '' },
         },
       },
     }
@@ -605,6 +608,7 @@ describe('search-tools', () => {
           exa: { apiKey: 'e' },
           firecrawl: { apiKey: '' },
           keenable: { apiKey: '' },
+          tapline: { apiKey: '' },
         },
       },
     }
@@ -622,6 +626,7 @@ describe('search-tools', () => {
           exa: { apiKey: '' },
           firecrawl: { apiKey: 'fc-1' },
           keenable: { apiKey: '' },
+          tapline: { apiKey: '' },
         },
       },
     }
@@ -644,6 +649,7 @@ describe('search-tools', () => {
           exa: { apiKey: '' },
           firecrawl: { apiKey: '' },
           keenable: { apiKey: '' },
+          tapline: { apiKey: '' },
         },
       },
     }

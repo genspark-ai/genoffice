@@ -20,6 +20,7 @@ describe('search settings', () => {
         exa: { apiKey: '' },
         firecrawl: { apiKey: '' },
         keenable: { apiKey: '' },
+        tapline: { apiKey: '' },
       },
     })
     expect(defaultAiSettings().search?.provider).toBe('genspark')
@@ -55,6 +56,7 @@ describe('search settings', () => {
             exa: { apiKey: '' },
             firecrawl: { apiKey: '' },
             keenable: { apiKey: '' },
+            tapline: { apiKey: '' },
           },
         },
       }),
@@ -72,6 +74,7 @@ describe('search settings', () => {
             exa: { apiKey: '' },
             firecrawl: { apiKey: '' },
             keenable: { apiKey: '' },
+            tapline: { apiKey: '' },
           },
         },
       }),
@@ -89,6 +92,7 @@ describe('search settings', () => {
             exa: { apiKey: '' },
             firecrawl: { apiKey: '' },
             keenable: { apiKey: '' },
+            tapline: { apiKey: '' },
           },
         },
       }),
@@ -133,6 +137,27 @@ describe('SearchApi search settings', () => {
         },
       }),
     ).toBe('genspark')
+  })
+})
+
+describe('Tapline search settings', () => {
+  it('restores and trims a saved Tapline key and activates it only with a key', () => {
+    const settings = resolveAiSearchSettings({
+      provider: 'tapline',
+      providers: { tapline: { apiKey: ' tapline-key ' } } as never,
+    })
+    expect(settings.provider).toBe('tapline')
+    expect(settings.providers.tapline.apiKey).toBe('tapline-key')
+    expect(activeSearchProvider({ search: settings })).toBe('tapline')
+    expect(
+      activeSearchProvider({
+        search: {
+          ...settings,
+          providers: { ...settings.providers, tapline: { apiKey: '  ' } },
+        },
+      }),
+    ).toBe('genspark')
+    expect(AI_SEARCH_PROVIDERS.find((m) => m.id === 'tapline')?.imageSearch).toBe(false)
   })
 })
 
@@ -201,6 +226,7 @@ describe('exa and firecrawl providers', () => {
           exa: { apiKey: id === 'exa' ? apiKey : '' },
           firecrawl: { apiKey: id === 'firecrawl' ? apiKey : '' },
           keenable: { apiKey: '' },
+          tapline: { apiKey: '' },
         },
       },
     })
