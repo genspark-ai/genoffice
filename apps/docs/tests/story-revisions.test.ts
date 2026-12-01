@@ -331,7 +331,7 @@ describe('textbox paragraph-property revisions (#2892)', () => {
     const boxes = resolveTextboxes(editor.state.doc.firstChild!.attrs.textboxes, [story], 'reject')
     const para = boxes[0].paras[0]
     expect(para.align).toBe('left')
-    expect(para.pPrChange).toBeUndefined()
+    expect(para.pPrChangeInfo).toBeUndefined()
     expect(para.pPrResolved).toBe('reject')
     editor.destroy()
 
@@ -414,7 +414,7 @@ describe('textbox paragraph-property revisions (#2892)', () => {
       )
       const para = boxes[0].paras[0]
       expect(para.align).toBeUndefined()
-      expect(para.pPrChange).toBeUndefined()
+      expect(para.pPrChangeInfo).toBeUndefined()
       expect(para.pPrResolved).toBe('reject')
       editor.view.dispatch(
         editor.state.tr.setNodeMarkup(0, undefined, { ...node.attrs, textboxes: boxes }),

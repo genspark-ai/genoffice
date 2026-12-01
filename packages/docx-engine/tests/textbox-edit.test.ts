@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   patchTextboxHeights,
   patchTextboxParas,
+  rawPprOfParagraph,
   patchTextboxSizes,
   type TextboxParaPatch,
 } from '../src/generate'
@@ -582,5 +583,47 @@ describe('textbox patch addressing', () => {
     expect(out).toContain('CRITICAL')
     // untouched box: original bytes kept verbatim
     expect(patchTextboxParas(xml, { byIndex: [undefined] })).toBe(xml)
+  })
+})
+
+describe('rawPprOfParagraph depth scan (#2892)', () => {
+  const pPrOf = (pXml: string) => rawPprOfParagraph(pXml)
+
+  it('keeps the whole pPr when the old pPr is a self-closing pair with a space', () => {
+    // <w:pPr /> (space before the slash) matches the open-tag regex, so the
+    // depth scan must treat it as complete instead of nesting one level deeper
+    const p =
+      '<w:p><w:pPr><w:jc w:val="center"/>' +
+      '<w:pPrChange w:id="41" w:author="R"><w:pPr /></w:pPrChange>' +
+      '</w:pPr><w:r/></w:p>'
+    expect(pPrOf(p)).toBe(
+      '<w:pPr><w:jc w:val="center"/>' +
+        '<w:pPrChange w:id="41" w:author="R"><w:pPr /></w:pPrChange></w:pPr>',
+    )
+  })
+
+  it('reads the no-space self-closing old pPr and the outer one the same way', () => {
+    const p =
+      '<w:p><w:pPr><w:jc w:val="center"/>' +
+      '<w:pPrChange w:id="41" w:author="R"><w:pPr/></w:pPrChange>' +
+      '</w:pPr><w:r/></w:p>'
+    expect(pPrOf(p)).toBe(
+      '<w:pPr><w:jc w:val="center"/>' +
+        '<w:pPrChange w:id="41" w:author="R"><w:pPr/></w:pPrChange></w:pPr>',
+    )
+    expect(pPrOf('<w:p><w:pPr/></w:p>')).toBe('<w:pPr/>')
+    expect(pPrOf('<w:p><w:pPr /></w:p>')).toBe('<w:pPr />')
+    expect(pPrOf('<w:p><w:r/></w:p>')).toBe('')
+  })
+
+  it('the empty-pair old pPr still nests one level and closes cleanly', () => {
+    const p =
+      '<w:p><w:pPr><w:jc w:val="center"/>' +
+      '<w:pPrChange w:id="41" w:author="R"><w:pPr></w:pPr></w:pPrChange>' +
+      '</w:pPr><w:r/></w:p>'
+    expect(pPrOf(p)).toBe(
+      '<w:pPr><w:jc w:val="center"/>' +
+        '<w:pPrChange w:id="41" w:author="R"><w:pPr></w:pPr></w:pPrChange></w:pPr>',
+    )
   })
 })

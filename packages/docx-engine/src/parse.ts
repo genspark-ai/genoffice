@@ -3042,7 +3042,7 @@ function collectTxbxParas(
       const pPrChange = pPr ? findChild(pPr, 'w:pPrChange') : undefined
       if (pPrChange) {
         const attrs = attrsOf(pPrChange)
-        para.pPrChange = {
+        para.pPrChangeInfo = {
           ...(attrs['w:id'] ? { id: attrs['w:id'] } : {}),
           ...(attrs['w:author'] ? { author: attrs['w:author'] } : {}),
           ...(attrs['w:date'] ? { date: attrs['w:date'] } : {}),

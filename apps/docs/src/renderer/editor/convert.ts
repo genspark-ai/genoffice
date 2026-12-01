@@ -3459,7 +3459,9 @@ function textboxParasPatch(node: PmNode, original: Block): TextboxParasPatchSet 
           ...(indent !== origIndent ? { indentLeft: indent } : {}),
           // a resolved paragraph-property revision rides the patch: accept
           // strips the record, reject swaps the pPr for the record's old one
-          ...(p.pPrResolved && origParas[j]?.pPrChange ? { pPrResolution: p.pPrResolved } : {}),
+          ...(p.pPrResolved && origParas[j]?.pPrChangeInfo
+            ? { pPrResolution: p.pPrResolved }
+            : {}),
         }
       })
     } else if (origBox.shapeId) {

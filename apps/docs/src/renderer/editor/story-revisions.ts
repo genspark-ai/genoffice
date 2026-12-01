@@ -138,15 +138,15 @@ function runRevisions(runs: readonly AnyRun[], site: RunSite): StoryRevision[] {
  *  shape both HfParagraph and TextboxParaDisplay share, plus the textbox's
  *  paragraph-property revision fields (absent on header/footer paras) */
 type ParaLike = Pick<HfParagraph, 'runs' | 'cells'> & {
-  pPrChange?: { id?: string; author?: string; date?: string }
+  pPrChangeInfo?: { id?: string; author?: string; date?: string }
   pPrChangeOld?: ParaFormat
   pPrResolved?: 'accept' | 'reject'
 }
 
 function paraRevisions(para: ParaLike, site: Omit<RunSite, 'cell'>): StoryRevision[] {
   const out = runRevisions(para.runs, site)
-  if (para.pPrChange) {
-    const rec = para.pPrChange
+  if (para.pPrChangeInfo) {
+    const rec = para.pPrChangeInfo
     const text = para.runs
       .map((r) => r.text)
       .join('')
@@ -401,8 +401,8 @@ function resolvePara<P extends ParaLike>(
   // drops the record; reject restores the record's old formatting in the
   // model — modeled keys the old state doesn't carry fall back to unset
   // (the save-side patch swaps the whole pPr from the original bytes)
-  if (para.pPrChange && direct.some((t) => t.type === 'pPrChange')) {
-    const { pPrChange: _rec, pPrChangeOld: _old, ...rest } = next as Record<string, unknown>
+  if (para.pPrChangeInfo && direct.some((t) => t.type === 'pPrChange')) {
+    const { pPrChangeInfo: _rec, pPrChangeOld: _old, ...rest } = next as Record<string, unknown>
     if (mode === 'reject' && para.pPrChangeOld) {
       const merged: Record<string, unknown> = { ...rest }
       for (const key of Object.keys(merged)) if (!TXBX_STRUCTURE_KEYS.has(key)) delete merged[key]

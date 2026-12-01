@@ -2486,19 +2486,22 @@ export function resolveParaMarkRPrChange(rawPPr: string, mode: 'accept' | 'rejec
 /**
  * The paragraph's <w:pPr> element, depth-aware: a w:pPrChange child nests
  * another <w:pPr>, so a plain non-greedy match would truncate mid-record.
+ * Self-closing forms (`<w:pPr/>`, `<w:pPr />`) count as complete elements,
+ * not as another level of nesting.
  */
 export function rawPprOfParagraph(pXml: string): string {
-  const open = /<w:pPr(?: [^>]*)?>/.exec(pXml)
+  const open = /<w:pPr(?: [^>]*)?\/?>/.exec(pXml)
   if (!open) return ''
   if (open[0].endsWith('/>')) return open[0]
   const start = open.index
   let depth = 0
-  const re = /<w:pPr(?: [^>]*)?>|<\/w:pPr>/g
+  const re = /<w:pPr(?: [^>]*)?\/?>|<\/w:pPr>/g
   re.lastIndex = start
   let m: RegExpExecArray | null
   while ((m = re.exec(pXml)) !== null) {
     if (m[0].startsWith('</')) depth -= 1
-    else depth += 1
+    else if (!m[0].endsWith('/>')) depth += 1
+    else continue
     if (depth === 0) return pXml.slice(start, re.lastIndex)
   }
   return ''

@@ -2501,7 +2501,7 @@ export interface TextboxParaDisplay extends ParaFormat {
    * swaps the whole pPr for the record's old one read from the original
    * bytes, so unmodeled properties revert faithfully too (#2892).
    */
-  pPrChange?: { id?: string; author?: string; date?: string }
+  pPrChangeInfo?: { id?: string; author?: string; date?: string }
   /** the formatting the record's old w:pPr carries (undefined when it has none) */
   pPrChangeOld?: ParaFormat
   /** set by the editor's accept / reject; the save applies it to the block XML */
