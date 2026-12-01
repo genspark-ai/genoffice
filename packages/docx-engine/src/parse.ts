@@ -12,7 +12,7 @@ import { isTiffMime, tiffToDataUrlAsync } from './tiff'
 import { readKeyCustomizations } from './key-customizations'
 import { ommlEndsWithBreak, ommlFragmentsOf, ommlToLatex, ommlToMathML } from './math'
 import { isMathTypeProgId, oleBytesToOmml } from './mtef'
-import { equationNumberFields } from './equation-number-fields'
+import { equationNumberFields, mayHaveMathTypeNumbering } from './equation-number-fields'
 import { readMathPr, type MathLimits, type MathPr } from './math-pr'
 import { splitXmlChildren } from './generate'
 import { dropStoryOwnedRecords, readPropChangeXml, readTrackedChangeRecords } from './revision-xml'
@@ -1385,7 +1385,7 @@ async function buildBlock(
   // branch below, which keeps the caption as the block's field display
   const hasChart = detect.includes('<c:chart') || detect.includes('<cx:chart')
   if (hasFields && !hasChart && !zoteroField) {
-    const node = textParagraphNode(xml)
+    const node = mayHaveMathTypeNumbering(fieldDetect) ? textParagraphNode(xml) : undefined
     const fields = node && equationNumberFields(node)
     if (node && fields) {
       if (detect.includes('<w:object')) {

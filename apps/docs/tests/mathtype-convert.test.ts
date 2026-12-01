@@ -309,6 +309,29 @@ describe('numbered MathType equations', () => {
     }
   })
 
+  it('keeps an OLE caption in the native Word sequence without changing its embedding', async () => {
+    const caption = (n: number, equation = '') =>
+      '<w:p>' +
+      equation +
+      '<w:r><w:t>(</w:t></w:r>' +
+      field(' SEQ Equation ', fieldChar('separate') + '<w:r><w:t>' + n + '</w:t></w:r>') +
+      '<w:r><w:t>)</w:t></w:r></w:p>'
+    const { editor, parsed } = await openMathTypeDoc(caption(1) + caption(2, object) + caption(3))
+    try {
+      const oleCaption = parsed.blocks[1]
+      expect(oleCaption).toMatchObject({ type: 'passthrough', fieldDisplay: { kind: 'text' } })
+      const tr = editor.state.tr.delete(0, editor.state.doc.child(0).nodeSize)
+      expect(renumberSeqFields(tr, parsed.blocks)).toBe(1)
+      editor.view.dispatch(tr)
+      const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+      const saved = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
+      expect(saved.blocks[0].originalXml).toBe(oleCaption.originalXml)
+      expect(saved.blocks[1].fieldDisplay).toMatchObject({ kind: 'text', left: '(2)' })
+    } finally {
+      editor.destroy()
+    }
+  })
+
   it('counts and locates the label and uses one redaction position for its atom', async () => {
     const { editor } = await openMathTypeDoc(
       '<w:p>' + object + numbered + '<w:r><w:t>tail</w:t></w:r></w:p>',

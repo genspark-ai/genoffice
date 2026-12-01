@@ -17,6 +17,23 @@ interface NumberField {
   result?: string
 }
 
+const MATH_TYPE_SEQUENCE = /^MT(?:Eqn|Sec|Chap)$/i
+const MATH_TYPE_MACRO = /^\s*MACROBUTTON\s+(MTPlaceRef|MTEditEquationSection\d*)\b\s*/i
+const MATH_TYPE_IDENTIFIER = /\b(?:MTPlaceRef|MTEditEquationSection\d*|MTEqn|MTSec|MTChap)\b/i
+
+/** Skip the full paragraph parse for ordinary Word fields. */
+export function mayHaveMathTypeNumbering(xml: string): boolean {
+  if (MATH_TYPE_IDENTIFIER.test(xml)) return true
+  const first = xml.indexOf('<w:instrText')
+  if (first === -1 || first === xml.lastIndexOf('<w:instrText')) return false
+  // Word can split an instruction across runs.
+  const instruction = Array.from(
+    xml.matchAll(/<w:instrText\b[^>]*>([^<]*)<\/w:instrText>/g),
+    (match) => match[1],
+  ).join('')
+  return MATH_TYPE_IDENTIFIER.test(instruction)
+}
+
 function isMathTypeObject(node: XNode): boolean {
   const object = nameOf(node) === 'w:r' && findChild(node, 'w:object')
   const ole = object && findChild(object, 'o:OLEObject')
@@ -60,10 +77,7 @@ export function equationNumberFields(paragraph: XNode): ReadonlyMap<XNode, Run |
     )
   )
     return
-  return readFields(
-    nodes.filter((child) => nameOf(child)),
-    nodes.some(isMathTypeObject),
-  )
+  return readFields(nodes.filter((child) => nameOf(child)))
 }
 
 /** Read a field carried by the editor clipboard through the same numbering-field
@@ -75,28 +89,28 @@ export function readEquationNumberField(xml: string): Run | undefined {
   } catch {
     return
   }
-  const fields = readFields(nodes, true)
+  const fields = readFields(nodes)
   if (fields?.size === nodes.length && nodes.slice(1).every((node) => fields.get(node) === null))
     return fields.get(nodes[0]) ?? undefined
   return
 }
 
-function readFields(nodes: XNode[], hasOle: boolean): ReadonlyMap<XNode, Run | null> | undefined {
+function readFields(nodes: XNode[]): ReadonlyMap<XNode, Run | null> | undefined {
   const fields = new Map<XNode, Run | null>()
   const stack: NumberField[] = []
   const bookmarks: XNode[] = []
   let start = 0
-  let mathType = hasOle
 
-  function displayedNumber({ code, result }: NumberField): string | undefined {
+  function displayedNumber({ code, result }: NumberField, nested: boolean): string | undefined {
     const seq = parseSeqInstruction(code)
     if (seq) {
-      if (/^MT(?:Eqn|Sec|Chap)$/i.test(seq.id)) mathType = true
+      // An OLE object or a nested counter does not make an outer field a
+      // MathType field. Native captions stay on the ordinary field path.
+      if (!nested && !MATH_TYPE_SEQUENCE.test(seq.id)) return undefined
       return seq.hidden ? '' : (result ?? '')
     }
-    const macro = /^\s*MACROBUTTON\s+(MTPlaceRef|MTEditEquationSection\d*)\b\s*/i.exec(code)
+    const macro = MATH_TYPE_MACRO.exec(code)
     if (!macro) return undefined
-    mathType = true
     if (result !== undefined) return result
     if (macro[1].toLowerCase() !== 'mtplaceref') return ''
     // MTPlaceRef commonly has a prompt containing nested SEQ fields and no cached result.
@@ -117,10 +131,6 @@ function readFields(nodes: XNode[], hasOle: boolean): ReadonlyMap<XNode, Run | n
       append(parent, text)
       return true
     }
-    // Away from an OLE equation each outer field must identify itself as MathType.
-    // An adjacent native Word caption must keep its own renumbering path.
-    if (!mathType) return false
-    mathType = hasOle
     let first = start
     let last = end
     while (first > 0 && last + 1 < nodes.length) {
@@ -152,10 +162,13 @@ function readFields(nodes: XNode[], hasOle: boolean): ReadonlyMap<XNode, Run | n
       if (!completeBookmarks(content)) return
       const runs = content.filter((child) => !isBookmark(child))
       if (!runs.every((run) => nameOf(run) === 'w:r' && runContent(run).every(isText))) return
-      const text = displayedNumber({
-        code: attrsOf(node)['w:instr'] ?? '',
-        result: runs.length ? runs.flatMap(runContent).map(textOf).join('') : undefined,
-      })
+      const text = displayedNumber(
+        {
+          code: attrsOf(node)['w:instr'] ?? '',
+          result: runs.length ? runs.flatMap(runContent).map(textOf).join('') : undefined,
+        },
+        !!current,
+      )
       if (text === undefined) return
       if (!current) start = i
       if (!finish(i, text)) return
@@ -191,7 +204,7 @@ function readFields(nodes: XNode[], hasOle: boolean): ReadonlyMap<XNode, Run | n
         break
       case 'end': {
         if (!current) return
-        const text = displayedNumber(current)
+        const text = displayedNumber(current, stack.length > 1)
         if (text === undefined) return
         stack.pop()
         if (!finish(i, text)) return

@@ -161,8 +161,7 @@ describe('MathType OLE decoding and round-trip', () => {
       '<w:r><w:instrText> SEQ MTSec \\r 1 \\h </w:instrText></w:r>' +
       end +
       end
-    const mark =
-      '<w:fldSimple w:instr=" SEQ Equation \\h \\* ARABIC "><w:r><w:t>5</w:t></w:r></w:fldSimple>'
+    const mark = '<w:fldSimple w:instr=" SEQ MTEqn "><w:r><w:t>5</w:t></w:r></w:fldSimple>'
     const input = await buildMathTypeDocx(
       '<w:p>' + chapter + '<w:r>' + OBJECT_XML + '</w:r>' + mark + '</w:p>',
     )
@@ -201,19 +200,35 @@ describe('MathType OLE decoding and round-trip', () => {
     expect(doc.blocks[0].runs?.[1]).toMatchObject({ text: '2', mathTypeFieldXml: counter })
   })
 
-  it.each([true, false])(
-    'leaves adjacent native caption counters on their own path (MathType first: %s)',
-    async (mtFirst) => {
+  it.each([
+    { mtFirst: true, withOle: true },
+    { mtFirst: false, withOle: true },
+    { mtFirst: true, withOle: false },
+  ])(
+    'leaves native caption counters protected (MathType first: $mtFirst, OLE: $withOle)',
+    async ({ mtFirst, withOle }) => {
       const counter = (name: string) =>
         '<w:fldSimple w:instr=" SEQ ' + name + ' "><w:r><w:t>1</w:t></w:r></w:fldSimple>'
-      const names = mtFirst ? ['MTEqn', 'Figure'] : ['Figure', 'MTEqn']
+      const names = mtFirst ? ['MTEqn', 'Equation'] : ['Equation', 'MTEqn']
+      const object = withOle ? '<w:r>' + OBJECT_XML + '</w:r>' : ''
       const doc = await parseDocx(
-        await buildDocx({ bodyXml: '<w:p>' + names.map(counter).join('') + '</w:p>' }),
+        await buildMathTypeDocx('<w:p>' + object + names.map(counter).join('') + '</w:p>'),
       )
       expect(doc.blocks[0].type).toBe('passthrough')
       expect(doc.blocks[0].fieldDisplay?.kind).toBe('text')
     },
   )
+
+  it('recognizes a MathType number whose instruction is split between runs', async () => {
+    const field =
+      '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
+      '<w:r><w:instrText xml:space="preserve"> MACROBUTTON M</w:instrText></w:r>' +
+      '<w:r><w:instrText>TPlace</w:instrText></w:r>' +
+      '<w:r><w:instrText xml:space="preserve">Ref (5)</w:instrText></w:r>' +
+      '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
+    const doc = await parseDocx(await buildDocx({ bodyXml: '<w:p>' + field + '</w:p>' }))
+    expect(doc.blocks[0].runs?.[0]).toMatchObject({ text: '(5)', mathTypeFieldXml: field })
+  })
 
   it('decodes a standalone MathType paragraph to vector MathML and preserves OLE bytes on untouched save', async () => {
     const src = await buildMathTypeDocx(
