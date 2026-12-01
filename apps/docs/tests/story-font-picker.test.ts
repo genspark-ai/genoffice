@@ -75,9 +75,7 @@ describe('the story bar font picker', () => {
     const items = [...document.querySelectorAll('.story-font-item')]
     expect(items[0]!.textContent).toContain(t('storyFontAuto'))
     expect(items.length).toBe(STORY_FACE_CHOICES.length + 1)
-    expect(document.querySelectorAll('.story-font-dot')).toHaveLength(
-      STORY_FACE_CHOICES.length - 2,
-    )
+    expect(document.querySelectorAll('.story-font-dot')).toHaveLength(STORY_FACE_CHOICES.length - 2)
     expect(document.querySelector('.story-font-bundled')).not.toBeNull()
     expect(document.querySelector('.story-font-any input')).not.toBeNull()
   })
