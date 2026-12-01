@@ -1,7 +1,9 @@
 /**
  * The story bar's font picker component: the curated faces pick directly,
  * the free-text field applies on Enter or Use, and the button carries the
- * active face's name.
+ * active face's name. The open panel renders through a portal to the body
+ * (the bar's transform would trap position: fixed), so the panel queries
+ * read the document, not the react root.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { act, createElement } from 'react'
@@ -70,21 +72,21 @@ describe('the story bar font picker', () => {
     renderPicker('')
     open = true
     renderPicker('')
-    const items = [...container.querySelectorAll('.story-font-item')]
+    const items = [...document.querySelectorAll('.story-font-item')]
     expect(items[0]!.textContent).toContain(t('storyFontAuto'))
     expect(items.length).toBe(STORY_FACE_CHOICES.length + 1)
-    expect(container.querySelectorAll('.story-font-dot')).toHaveLength(
+    expect(document.querySelectorAll('.story-font-dot')).toHaveLength(
       STORY_FACE_CHOICES.length - 2,
     )
-    expect(container.querySelector('.story-font-bundled')).not.toBeNull()
-    expect(container.querySelector('.story-font-any input')).not.toBeNull()
+    expect(document.querySelector('.story-font-bundled')).not.toBeNull()
+    expect(document.querySelector('.story-font-any input')).not.toBeNull()
   })
 
   it('a curated pick reports the family and closes the panel', () => {
     renderPicker('')
     open = true
     renderPicker('')
-    const plex = [...container.querySelectorAll<HTMLButtonElement>('.story-font-item')].find((el) =>
+    const plex = [...document.querySelectorAll<HTMLButtonElement>('.story-font-item')].find((el) =>
       el.textContent!.includes('IBM Plex Mono'),
     )!
     act(() => plex.click())
@@ -96,8 +98,8 @@ describe('the story bar font picker', () => {
     renderPicker('')
     open = true
     renderPicker('')
-    const input = container.querySelector<HTMLInputElement>('.story-font-any input')!
-    const use = [...container.querySelectorAll<HTMLButtonElement>('.story-font-any button')].at(-1)!
+    const input = document.querySelector<HTMLInputElement>('.story-font-any input')!
+    const use = [...document.querySelectorAll<HTMLButtonElement>('.story-font-any button')].at(-1)!
 
     type(input, 'Lora')
     expect(use.disabled).toBe(false)
@@ -106,7 +108,7 @@ describe('the story bar font picker', () => {
 
     open = true
     renderPicker('')
-    const input2 = container.querySelector<HTMLInputElement>('.story-font-any input')!
+    const input2 = document.querySelector<HTMLInputElement>('.story-font-any input')!
     type(input2, "Lora'; }")
     const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
     act(() => input2.dispatchEvent(enter))
