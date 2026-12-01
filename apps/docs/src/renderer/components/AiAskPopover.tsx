@@ -410,11 +410,7 @@ export function AiAskPopover({
           ) : (
             <>
               {queueEnabled && (
-                <button
-                  className="ai-ask-cancel"
-                  disabled={!canSubmit}
-                  onClick={sendNow}
-                >
+                <button className="ai-ask-cancel" disabled={!canSubmit} onClick={sendNow}>
                   {t('aiAskSendNow')}
                 </button>
               )}

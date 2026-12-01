@@ -122,7 +122,11 @@ export async function submitDocsEditorAction(
     )
       throw new Error('The editor action target or authority changed during instruction resolution')
     const editor = document.editor
-    if (kind === 'edit' && !originalSelection.empty && originalSelection.eq(editor.state.selection)) {
+    if (
+      kind === 'edit' &&
+      !originalSelection.empty &&
+      originalSelection.eq(editor.state.selection)
+    ) {
       const clear = () => {
         editor.off('focus', clear)
         signal.removeEventListener('abort', clear)

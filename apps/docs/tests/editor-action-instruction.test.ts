@@ -56,20 +56,30 @@ describe('neutral built-in AI instruction resolution', () => {
     'keeps the native selection decoration until the external action is %s',
     async (ending) => {
       const { editor, submit, bindings } = fixture()
-      const response = Promise.withResolvers<void>()
-      submit.mockReturnValueOnce(response.promise)
+      let finish!: (error?: Error) => void
+      const response = new Promise<void>((resolve, reject) => {
+        finish = (error) => {
+          if (error) reject(error)
+          else resolve()
+        }
+      })
+      submit.mockReturnValueOnce(response)
       const pending = submitDocsEditorAction(bindings, 'edit', 'Translate this')
       const decorated = () => editor.view.dom.querySelector('.doc-inactive-selection')?.textContent
       expect(decorated()).toBe('selected')
       if (ending === 'refused') {
-        response.reject(new Error('Assistant refused'))
+        finish(new Error('Assistant refused'))
         await expect(pending).rejects.toThrow('Assistant refused')
       } else {
         if (ending === 'refocused') {
-          editor.emit('focus', { editor, event: new FocusEvent('focus'), transaction: editor.state.tr })
+          editor.emit('focus', {
+            editor,
+            event: new FocusEvent('focus'),
+            transaction: editor.state.tr,
+          })
           expect(decorated()).toBeUndefined()
         }
-        response.resolve()
+        finish()
         await pending
       }
       expect(decorated()).toBeUndefined()
