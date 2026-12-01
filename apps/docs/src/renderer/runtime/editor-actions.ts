@@ -6,6 +6,7 @@ import type {
 } from '../../shared/editor-action'
 import type { DocsRuntime, RuntimeDocument } from './docs-runtime'
 import type { DocsCommands } from './command-router'
+import { setInactiveSelectionShown } from '../editor/inactive-selection'
 
 export interface DocsActionBindings {
   runtime: DocsRuntime
@@ -53,6 +54,7 @@ export async function submitDocsEditorAction(
   const document = bindings.current()
   if (!document || document.editor.isDestroyed) throw new Error('The document is not open')
   const originalDoc = document.editor.state.doc
+  const originalSelection = document.editor.state.selection
   const scope = bindings.runtime.capture()
   const bindingId = crypto.randomUUID()
   const lifetime = new AbortController()
@@ -81,6 +83,7 @@ export async function submitDocsEditorAction(
     if (document.editor.state.doc !== originalDoc) cancel()
   }
   let observing = false
+  let clearHighlight: (() => void) | undefined
   const stopObserving = () => {
     if (!observing) return
     document.editor.off('transaction', edited)
@@ -118,11 +121,25 @@ export async function submitDocsEditorAction(
       bindings.harness() !== harness
     )
       throw new Error('The editor action target or authority changed during instruction resolution')
+    const editor = document.editor
+    if (kind === 'edit' && !originalSelection.empty && originalSelection.eq(editor.state.selection)) {
+      const clear = () => {
+        editor.off('focus', clear)
+        signal.removeEventListener('abort', clear)
+        clearHighlight = undefined
+        setInactiveSelectionShown(editor, false)
+      }
+      clearHighlight = clear
+      editor.on('focus', clear)
+      signal.addEventListener('abort', clear, { once: true })
+      setInactiveSelectionShown(editor, true)
+    }
     await harness.submit({ ...binding, ...metadata, kind, instruction })
   } catch (error) {
     bindings.commands.releaseScope(bindingId)
     throw error
   } finally {
     stopObserving()
+    clearHighlight?.()
   }
 }

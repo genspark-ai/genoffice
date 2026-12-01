@@ -52,6 +52,30 @@ function fixture(table = false) {
 }
 
 describe('neutral built-in AI instruction resolution', () => {
+  it.each(['completed', 'refused', 'refocused'] as const)(
+    'keeps the native selection decoration until the external action is %s',
+    async (ending) => {
+      const { editor, submit, bindings } = fixture()
+      const response = Promise.withResolvers<void>()
+      submit.mockReturnValueOnce(response.promise)
+      const pending = submitDocsEditorAction(bindings, 'edit', 'Translate this')
+      const decorated = () => editor.view.dom.querySelector('.doc-inactive-selection')?.textContent
+      expect(decorated()).toBe('selected')
+      if (ending === 'refused') {
+        response.reject(new Error('Assistant refused'))
+        await expect(pending).rejects.toThrow('Assistant refused')
+      } else {
+        if (ending === 'refocused') {
+          editor.emit('focus', { editor, event: new FocusEvent('focus'), transaction: editor.state.tr })
+          expect(decorated()).toBeUndefined()
+        }
+        response.resolve()
+        await pending
+      }
+      expect(decorated()).toBeUndefined()
+    },
+  )
+
   it('passes stable metadata and the captured cell selection before submitting the resolved snapshot', async () => {
     const { editor, state, submit, bindings, commands } = fixture(true)
     let finish!: (instruction: string) => void
