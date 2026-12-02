@@ -1,4 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  FOCUSING_COMMON_DRAWINGS,
+  FOCUSING_EDITOR_BUT_HIDDEN,
+  FOCUSING_FX_BAR_EDITOR,
+  FOCUSING_UNIVER_EDITOR,
+  IContextService,
+} from '@univerjs/core'
 
 import {
   applyRangeInLoadedChunks,
@@ -15,8 +22,34 @@ import type { LazyWorkbookState } from '../src/renderer/univer-state'
 /// and re-focuses the workbook it creates (focusUnit — see univer-sync).
 const undoStub = {
   __getInjector: () => ({
-    get: () => ({ clearUndoRedo: () => undefined, focusUnit: () => undefined }),
+    get: (token: unknown) =>
+      token === IContextService
+        ? { getContextValue: () => false, setContextValue: () => undefined }
+        : { clearUndoRedo: () => undefined, focusUnit: () => undefined },
   }),
+}
+
+/// The same injector with a context service whose bits the caller sets: the
+/// context values a disposed editor session left standing go in, the keys the
+/// reset turns off come out.
+function staleContextStub(stale: Record<string, boolean>) {
+  const turnedOff: string[] = []
+  return {
+    turnedOff,
+    univer: {
+      __getInjector: () => ({
+        get: (token: unknown) =>
+          token === IContextService
+            ? {
+                getContextValue: (key: string) => stale[key] ?? false,
+                setContextValue: (key: string, value: boolean) => {
+                  if (!value) turnedOff.push(key)
+                },
+              }
+            : { clearUndoRedo: () => undefined, focusUnit: () => undefined },
+      }),
+    },
+  }
 }
 
 /// Shape the eviction path writes per cell (clearContent/clearFormat would
@@ -220,6 +253,60 @@ describe('loadWorkbookSkeleton', () => {
       startColumn: 3,
     })
     expect(openWithFreeze(null)).not.toHaveProperty('freeze')
+  })
+
+  it("clears the dead editor session's context bits on rebuild", () => {
+    // disposeUnit leaves the FOCUSING_* bits of the editing session that was
+    // in flight standing; a stale one greys out the column-header menu until
+    // a restart (#3025).
+    const { univer, turnedOff } = staleContextStub({
+      [FOCUSING_FX_BAR_EDITOR]: true,
+      [FOCUSING_COMMON_DRAWINGS]: true,
+      [FOCUSING_UNIVER_EDITOR]: true,
+      [FOCUSING_EDITOR_BUT_HIDDEN]: true,
+      'some-other-context-bit': true,
+    })
+    const runtime = {
+      univer,
+      univerAPI: {
+        getActiveWorkbook: () => null,
+        disposeUnit: () => undefined,
+        createWorkbook: () => ({ getSheetBySheetId: () => null, setActiveSheet: () => undefined }),
+      },
+    }
+    const file = {
+      sha256: 'stale',
+      name: 'Stale.xlsx',
+      visuals: [],
+      sheets: [
+        {
+          id: 'sheet-1',
+          name: 'Sheet1',
+          rowCount: 10,
+          columnCount: 5,
+          hidden: false,
+          showGridLines: true,
+          tabColor: null,
+          defaultRowHeight: null,
+          defaultColumnWidth: null,
+          freeze: null,
+          columnWidths: [],
+        },
+      ],
+    }
+
+    loadWorkbookSkeleton(runtime as never, file as never)
+
+    // all four session-scoped bits, and nothing else: a bit none of ours owns
+    // is left alone
+    expect(turnedOff.sort()).toEqual(
+      [
+        FOCUSING_COMMON_DRAWINGS,
+        FOCUSING_EDITOR_BUT_HIDDEN,
+        FOCUSING_FX_BAR_EDITOR,
+        FOCUSING_UNIVER_EDITOR,
+      ].sort(),
+    )
   })
 })
 
