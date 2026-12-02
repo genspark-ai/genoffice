@@ -1,4 +1,5 @@
 import { keepActiveSheet } from './sheet-focus'
+import { resetStaleEditorContext } from './context-reset'
 /**
  * Univer runtime synchronization helpers for the sheets renderer.
  *
@@ -323,6 +324,7 @@ function loadSnapshotIntoUniverInner(
     ),
   })
   focusCreatedUnit(runtime, workbookId)
+  resetStaleEditorContext(runtime)
 
   // Replay demo-mode formatting and layout after the rebuild (snapshot is
   // the source of truth; cellData above carries only values/formulas).
@@ -548,6 +550,7 @@ export function loadWorkbookSkeleton(runtime: UniverRuntime | null, file: Workbo
     ),
   })
   focusCreatedUnit(runtime, `file-${file.sha256}`)
+  resetStaleEditorContext(runtime)
   // Excel opens on workbookView/@activeTab; Univer defaults to the first
   // visible sheet. Skip hidden targets (stale activeTab in the file).
   const activeMeta = [file.sheets[file.activeTab], ...file.sheets].find(
@@ -6641,6 +6644,13 @@ function applySheetFilter(
       .createFilter()
     if (autoFilter && autoFilterColumns.length > 0) {
       restoreFilterCriteria(runtime, worksheet, state, sheetId, range, autoFilterColumns)
+    } else if (!autoFilter) {
+      // The Excel-table branch: the table part's own criteria read back from
+      // the table metadata (table-relative colId, same restore path).
+      const tableColumns = sheet?.tables[0]?.filterColumns ?? []
+      if (tableColumns.length > 0) {
+        restoreFilterCriteria(runtime, worksheet, state, sheetId, range, tableColumns)
+      }
     }
   } catch {
     // A pre-existing filter is fine.
