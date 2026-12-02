@@ -1701,6 +1701,7 @@ export const pl = {
   ribbonAsianSelect: 'Najpierw zaznacz tekst (w jednym akapicie)',
   ribbonPgBase: 'Tekst podstawowy',
   ribbonPgRuby: 'Tekst fonetyczny',
+  ribbonPgAutoReading: 'Domyślny odczyt',
   ribbonPgDistance: 'Odległość tekstu fonetycznego',
   ribbonEqOptTitle: 'Opcje równań',
   ribbonEqOptFont: 'Domyślna czcionka obszarów matematycznych:',

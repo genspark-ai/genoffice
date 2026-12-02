@@ -1712,6 +1712,7 @@ export const nl = {
   ribbonAsianSelect: 'Selecteer eerst de tekst (binnen één alinea)',
   ribbonPgBase: 'Basistekst',
   ribbonPgRuby: 'Fonetische tekst',
+  ribbonPgAutoReading: 'Standaardlezing',
   ribbonPgDistance: 'Afstand van fonetische tekst',
   ribbonEqOptTitle: 'Vergelijkingsopties',
   ribbonEqOptFont: 'Standaardlettertype voor wiskundige gebieden:',

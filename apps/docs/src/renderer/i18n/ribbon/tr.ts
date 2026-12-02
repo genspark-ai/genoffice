@@ -1702,6 +1702,7 @@ export const tr = {
   ribbonAsianSelect: 'Önce metni seçin (tek paragraf içinde)',
   ribbonPgBase: 'Temel metin',
   ribbonPgRuby: 'Fonetik metin',
+  ribbonPgAutoReading: 'Varsayılan okuma',
   ribbonPgDistance: 'Fonetik metin uzaklığı',
   ribbonEqOptTitle: 'Denklem Seçenekleri',
   ribbonEqOptFont: 'Matematik alanları için varsayılan yazı tipi:',

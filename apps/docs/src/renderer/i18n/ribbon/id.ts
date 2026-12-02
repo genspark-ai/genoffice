@@ -1700,6 +1700,7 @@ export const id = {
   ribbonAsianSelect: 'Pilih teks terlebih dahulu (dalam satu paragraf)',
   ribbonPgBase: 'Teks dasar',
   ribbonPgRuby: 'Teks fonetik',
+  ribbonPgAutoReading: 'Bacaan bawaan',
   ribbonPgDistance: 'Jarak teks fonetik',
   ribbonEqOptTitle: 'Opsi Persamaan',
   ribbonEqOptFont: 'Font default untuk area matematika:',
