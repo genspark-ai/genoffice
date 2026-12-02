@@ -406,3 +406,25 @@ describe('docStyleCss styles off the Normal chain', () => {
     expect(own).toContain('--doc-line-mult:2')
   })
 })
+
+describe('space after of a stray anchor line (probe 2026-11-26)', () => {
+  const holder =
+    '.doc-page > .doc-protected-floating-stray[data-line-style="Lead"]:has(> [data-style="Lead"].doc-textbox-stray)'
+
+  it('moves the style space after onto the holder so it collapses with the next space before', () => {
+    const css = docStyleCss(parsedWith('Lead', { spaceAfterTwips: 80 }))
+    expect(css).toContain(`${holder} { margin-bottom:4.0pt }`)
+    expect(css).toContain(`${holder} > [data-style="Lead"].doc-textbox-stray { margin-bottom:0 }`)
+  })
+
+  it('leaves auto, zero and contextual spacing on the line', () => {
+    for (const display of [
+      { spaceAfterAuto: true },
+      { spaceAfterTwips: 0 },
+      { spaceAfterTwips: 80, contextualSpacing: true },
+    ] as StyleDisplay[])
+      expect(docStyleCss(parsedWith('Lead', display))).not.toContain(
+        'doc-protected-floating-stray[',
+      )
+  })
+})

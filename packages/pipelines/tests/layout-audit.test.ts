@@ -164,6 +164,13 @@ describe('auditSlideLayout off slide', () => {
     expect(findings[0]!.suggest?.box).toMatchObject({ y: (H - 4) * 9525 })
   })
 
+  it('lets a picture or a textless shape bleed past an edge, and still reports one that left the slide', () => {
+    const bleed = slide([pictureNode('hero', W - 300, -80, 600, 500)])
+    expect(auditSlideFindings(bleed)).toEqual([])
+    const gone = slide([pictureNode('lost', W + 20, 100, 300, 200)])
+    expect(auditSlideFindings(gone).map((f) => f.code)).toEqual(['off_slide'])
+  })
+
   it('keeps a box touching the edge from outside as out_of_bounds', () => {
     const s = slide([textNode('touch', W, 100, 200, 80)])
     expect(auditSlideFindings(s).map((f) => f.code)).toEqual(['out_of_bounds'])
@@ -244,14 +251,13 @@ describe('auditSlideLayout picture distortion', () => {
     const findings = auditSlideFindings(s, undefined, {
       pictureSize: () => ({ w: 400, h: 400 }),
     })
-    expect(findings.map((f) => f.code)).toEqual(['out_of_bounds', 'picture_distorted'])
-    expect(findings[1]!.suggest!.box).toEqual({
+    expect(findings.map((f) => f.code)).toEqual(['picture_distorted'])
+    expect(findings[0]!.suggest!.box).toEqual({
       x: ((W - H) / 2) * 9525,
       y: 0,
       cx: H * 9525,
       cy: H * 9525,
     })
-    expect(findings[0]!.suggest).toEqual(findings[1]!.suggest)
   })
 
   // The distortion loop used to push one finding per picture with no budget
@@ -340,6 +346,54 @@ describe('auditSlideLayout overlap', () => {
     const backdrop = textNode('backdrop', 0, 0, 1200, 650, { text: 'Backdrop block' })
     const small = textNode('small', 100, 100, 200, 100)
     expect(auditSlideFindings(slide([backdrop, small]))).toEqual([])
+  })
+})
+
+describe('auditSlideLayout turned elements', () => {
+  const turned = (id: string, x: number, y: number, w: number, h: number, deg: number) => {
+    const node = textNode(id, x, y, w, h, { text: 'queries' })
+    node.box = { ...node.box, rotationDeg: deg }
+    return node
+  }
+
+  it('judges a label set at 90 degrees by where it stands, not by its frame', () => {
+    // frame 216x20 around (118,310): turned, it is a 20x216 strip left of the row labels
+    const s = slide([
+      turned('axis', 10, 300, 216, 20, -90),
+      textNode('row1', 150, 290, 60, 22, { text: 'sat' }),
+      textNode('row2', 150, 316, 60, 22, { text: 'on' }),
+    ])
+    expect(auditSlideFindings(s)).toEqual([])
+  })
+
+  it('still reports a turned label that reaches into its neighbor or off the slide', () => {
+    const over = slide([
+      turned('axis', 60, 300, 216, 20, -90),
+      textNode('row1', 150, 290, 60, 22, { text: 'sat' }),
+    ])
+    expect(auditSlideFindings(over).map((f) => f.code)).toEqual(['overlap'])
+    // 600 wide and upright near the top edge: its turned box starts 250px above the slide
+    const out = slide([turned('tall', 300, 40, 600, 20, 90)])
+    expect(auditSlideFindings(out)[0]).toMatchObject({ code: 'out_of_bounds' })
+    expect(auditSlideFindings(out)[0]!.message).toContain('past the top edge')
+  })
+
+  it('suggests a frame whose turned box is back on the slide', () => {
+    // seen as 20x600 from y=-250: the frame has to come down 250px, not stay where it is
+    const out = slide([turned('tall', 300, 40, 600, 20, 90)])
+    const suggest = auditSlideFindings(out)[0]!.suggest!
+    expect(suggest).toMatchObject({ rotDeg: 90 })
+    expect(suggest.box).toEqual({ x: 300 * 9525, y: 290 * 9525, cx: 600 * 9525, cy: 20 * 9525 })
+    const moved = slide([turned('tall', 300, 290, 600, 20, 90)])
+    expect(auditSlideFindings(moved)).toEqual([])
+  })
+
+  it('suggests nothing for a turned element longer than the slide is tall', () => {
+    // 900 long on a 720-tall slide: no position puts it inside
+    const out = slide([turned('long', 200, 350, 900, 20, 90)])
+    const [finding] = auditSlideFindings(out)
+    expect(finding).toMatchObject({ code: 'out_of_bounds' })
+    expect(finding).not.toHaveProperty('suggest')
   })
 })
 

@@ -110,6 +110,50 @@ describe('w:altChunk expansion', () => {
     expect(outXml).toContain('Edited')
   })
 
+  it('a body that is only the chunk opens as the converted document, and an edit saves into it', async () => {
+    installStubConverter()
+    const PAGE =
+      '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720"/></w:sectPr>'
+    const bytes = await buildDocx({
+      bodyXml: '<w:altChunk r:id="rIdChunk"/><w:p></w:p>',
+      sectPrXml: PAGE,
+      extraRels: CHUNK_REL,
+      extraParts: [{ path: 'word/afchunk.htm', xml: HTML, contentType: 'text/html' }],
+    })
+    const parsed = await parseDocx(bytes)
+    const visible = parsed.blocks.filter((b) => !b.hidden)
+    expect(visible.map((b) => b.type)).toEqual(['paragraph', 'table', 'paragraph'])
+    expect(visible.map((b) => b.altChunk)).toEqual([undefined, undefined, undefined])
+    expect(parsed.internal.documentXml).not.toContain('<w:altChunk')
+    expect(parsed.internal.documentXml).toContain('w:w="11906"')
+
+    const edited = await saveDocx(parsed, [
+      { kind: 'generated', block: { type: 'paragraph', runs: [{ text: 'Edited' }] } },
+      { kind: 'original', docxIndex: visible[1].docxIndex! },
+      { kind: 'original', docxIndex: visible[2].docxIndex! },
+    ])
+    const reopened = await parseDocx(edited)
+    const texts = reopened.blocks
+      .filter((b) => !b.hidden)
+      .map((b) => b.runs?.map((r) => r.text).join(''))
+    expect(texts[0]).toBe('Edited')
+    expect(reopened.blocks.filter((b) => b.type === 'table')).toHaveLength(1)
+    expect(reopened.internal.documentXml).not.toContain('Simple paragraph')
+  })
+
+  it('a chunk under a page setup with a header of this file stays a chunk', async () => {
+    installStubConverter()
+    const bytes = await buildDocx({
+      bodyXml: '<w:altChunk r:id="rIdChunk"/>',
+      headerXml: '<w:p><w:r><w:t>Head</w:t></w:r></w:p>',
+      extraRels: CHUNK_REL,
+      extraParts: [{ path: 'word/afchunk.htm', xml: HTML, contentType: 'text/html' }],
+    })
+    const parsed = await parseDocx(bytes)
+    expect(parsed.internal.documentXml).toContain('<w:altChunk')
+    expect(parsed.blocks.filter((b) => !b.hidden).map((b) => b.altChunk)).toEqual([true, true])
+  })
+
   it('expands a chunk whose r:id uses single quotes', async () => {
     installStubConverter()
     const bytes = await buildDocx({

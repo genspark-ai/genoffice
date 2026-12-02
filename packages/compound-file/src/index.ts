@@ -132,3 +132,5 @@ export function openOle2Container(bytes: Uint8Array, limits: Ole2Limits): Ole2Op
     },
   }
 }
+
+export { readPackageObject, writePackageObject, type PackagedFile } from './package-object'

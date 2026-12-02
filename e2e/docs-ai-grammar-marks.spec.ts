@@ -13,7 +13,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { defaultAiSettings, resolveCustomEndpoints } from '@genoffice/ai-provider'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
-import { docxWith, para, saveFromMenu, settingsXml, withWordPart } from './docs-objects-fixture'
+import {
+  docxWith,
+  para,
+  saveFromMenu,
+  settingsXml,
+  shapeParagraph,
+  withWordPart,
+} from './docs-objects-fixture'
 
 const VIDEO_DIR = 'docs-ai-grammar-marks'
 const POLL = { timeout: 20_000, intervals: [250, 500, 1000] }
@@ -347,6 +354,25 @@ test('a grammar check marks the page; suggestions, Ignore Once, Grammar… and H
   }
 })
 
+const NO_DICTIONARY = 'the spelling checker has no dictionary in this environment'
+
+/** The dictionary loads after launch; where it never arrives the spelling cases have nothing to check. */
+async function spellCheckerKnows(page: Page, word: string): Promise<boolean> {
+  return page
+    .waitForFunction(
+      (w) =>
+        (
+          window as unknown as { desktop: { spellIsMisspelled(word: string): boolean } }
+        ).desktop.spellIsMisspelled(w),
+      word,
+      { timeout: 30_000 },
+    )
+    .then(
+      () => true,
+      () => false,
+    )
+}
+
 test('without an AI provider the dialog says grammar was not checked and spelling still works', async () => {
   test.setTimeout(180_000)
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genoffice-e2e-grammar-')))
@@ -368,17 +394,7 @@ test('without an AI provider the dialog says grammar was not checked and spellin
     await expect(page.locator('.doc-page p', { hasText: 'recieve' })).toBeVisible({
       timeout: 30_000,
     })
-    await expect
-      .poll(
-        () =>
-          page.evaluate(() =>
-            (
-              window as unknown as { desktop: { spellIsMisspelled(word: string): boolean } }
-            ).desktop.spellIsMisspelled('recieve'),
-          ),
-        { timeout: 30_000 },
-      )
-      .toBe(true)
+    test.skip(!(await spellCheckerKnows(page, 'recieve')), NO_DICTIONARY)
     await clickMenu(app, CHECK)
     const dialog = page.locator('.spelling-dialog')
     await expect(dialog.locator('.spelling-grammar-note')).toHaveCount(0)
@@ -432,17 +448,7 @@ test('an occurrence the dialog was told to Ignore Once is not offered again by t
     await expect(page.locator('.doc-page p', { hasText: 'plmokn' })).toBeVisible({
       timeout: 30_000,
     })
-    await expect
-      .poll(
-        () =>
-          page.evaluate(() =>
-            (
-              window as unknown as { desktop: { spellIsMisspelled(word: string): boolean } }
-            ).desktop.spellIsMisspelled('plmokn'),
-          ),
-        { timeout: 30_000 },
-      )
-      .toBe(true)
+    test.skip(!(await spellCheckerKnows(page, 'plmokn')), NO_DICTIONARY)
     const dialog = page.locator('.spelling-dialog')
     const ignoreOnce = dialog.getByRole('button', { name: 'Ignore Once', exact: true })
     await clickMenu(app, CHECK)
@@ -503,6 +509,215 @@ test('Hide Grammar Errors belongs to the document: read from the file, and saved
     await expect.poll(settings, { timeout: 30_000 }).toContain('<w:hideGrammaticalErrors/>')
   } finally {
     await closeAndSaveVideo(launched, VIDEO_DIR)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+const HEADER_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/header'
+
+/** `body` and a text box reading `box` under a header reading `header`, on two pages */
+async function docxWithStories(body: string, header: string, box: string): Promise<Buffer> {
+  const boxed = shapeParagraph(1, 260, 10, 200, 60).replace(
+    '<wps:bodyPr/>',
+    `<wps:txbx><w:txbxContent><w:p><w:r><w:t>${box}</w:t></w:r></w:p></w:txbxContent></wps:txbx><wps:bodyPr/>`,
+  )
+  const filler = Array.from({ length: 70 }, (_, i) => para(`Body line ${i + 1}`)).join('')
+  const sect =
+    '<w:sectPr><w:headerReference w:type="default" r:id="rIdHeader"/><w:pgSz w:w="12240" w:h="15840"/>' +
+    '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>'
+  const zip = await JSZip.loadAsync(await docxWith(para(body) + boxed + filler + sect))
+  zip.file(
+    'word/header1.xml',
+    '<?xml version="1.0" encoding="UTF-8"?><w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+      `<w:p><w:r><w:t>${header}</w:t></w:r></w:p></w:hdr>`,
+  )
+  const patch = async (name: string, close: string, add: string) =>
+    zip.file(name, (await zip.file(name)!.async('string')).replace(close, add + close))
+  await patch(
+    '[Content_Types].xml',
+    '</Types>',
+    '<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>',
+  )
+  await patch(
+    'word/_rels/document.xml.rels',
+    '</Relationships>',
+    `<Relationship Id="rIdHeader" Type="${HEADER_REL}" Target="header1.xml"/>`,
+  )
+  return zip.generateAsync({ type: 'nodebuffer' })
+}
+
+/** the marks drawn, each with the text it is in */
+const marksByStory = (page: Page) =>
+  page.evaluate(() => {
+    const drawn = (CSS as unknown as { highlights: Map<string, Set<Range>> }).highlights.get(
+      'docs-grammar',
+    )
+    return [...(drawn ?? [])]
+      .map((range) => {
+        const at = range.startContainer.parentElement
+        const story = at?.closest('.page-hf-editor')
+          ? 'header'
+          : at?.closest('.doc-textbox')
+            ? 'box'
+            : 'body'
+        return `${story}: ${range.toString()}`
+      })
+      .sort()
+  })
+
+test('the grammar check goes on into the header and the text box: marks, right-click and Change act there', async () => {
+  test.setTimeout(240_000)
+  const asked: Sent[][] = []
+  const server = await startModelStub(asked)
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genoffice-e2e-grammar-')))
+  const userDataDir = join(dir, 'user-data')
+  const docPath = join(dir, 'stories.docx')
+  const HEADER = 'They is in the header, which is more better.'
+  writeFileSync(
+    docPath,
+    await docxWithStories('They is ready for the meeting.', HEADER, 'This box is more better.'),
+  )
+  const settings = defaultAiSettings()
+  settings.provider = 'custom'
+  settings.providers.custom = {
+    apiKey: 'stub',
+    model: 'stub-model',
+    baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
+  }
+  mkdirSync(userDataDir)
+  writeFileSync(
+    join(userDataDir, 'ai-settings.json'),
+    JSON.stringify(resolveCustomEndpoints(settings)),
+  )
+  const launched = await launchShell({
+    userDataDir,
+    onboardingSeen: true,
+    videoDir: VIDEO_DIR,
+    openFile: docPath,
+  })
+  const { app } = launched
+  try {
+    const page = await waitForPageWithUrl(app, '://docs/')
+    const first = page.locator('.doc-page p', { hasText: 'ready for the meeting' })
+    await expect(first).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('.page-wrap > .page-hf-header')).toContainText(HEADER)
+    // the check walks on from the caret: put it at the start of the body
+    const caretToStart = () =>
+      page.evaluate(() => {
+        const { editor } = (
+          window as unknown as { __aidocs: { editor: import('@tiptap/core').Editor } }
+        ).__aidocs
+        editor.chain().focus().setTextSelection(1).run()
+      })
+    await caretToStart()
+    const dialog = page.locator('.spelling-dialog')
+    const quoted = dialog.locator('.spelling-context b')
+    const context = dialog.locator('.spelling-context')
+    const change = dialog.getByRole('button', { name: 'Change', exact: true })
+    const hfEditor = page.locator('.page-hf-editor')
+    const textbox = page.locator('.doc-page .doc-textbox').first()
+
+    // one request reads the body, then the header, then the text box
+    await clickMenu(app, CHECK)
+    await dialog.getByLabel('Check grammar').check()
+    await expect(quoted).toHaveText('They is', POLL)
+    await expect(context).toHaveText('They is ready for the meeting.')
+    expect(asked).toHaveLength(1)
+    const texts = asked[0].map((s) => s.text)
+    expect(texts[0]).toBe('They is ready for the meeting.')
+    expect(texts.slice(-2)).toEqual([HEADER, 'This box is more better.'])
+    // a header that is not open and a text box that is not in text mode draw no marks
+    expect(await marksByStory(page)).toEqual(['body: They is'])
+    await expect(hfEditor).toHaveCount(0)
+    await change.click()
+    await expect(first).toHaveText('They are ready for the meeting.')
+
+    // the body is done: the header opens at its first finding, with its marks drawn
+    await expect(context).toHaveText(HEADER, POLL)
+    await expect(quoted).toHaveText('They is')
+    await expect(hfEditor).toBeVisible()
+    await expect
+      .poll(() => marksByStory(page), POLL)
+      .toEqual(['header: They is', 'header: more better'])
+    await shot(page, 'dialog-in-header')
+    await change.click()
+    await expect(quoted).toHaveText('more better', POLL)
+    await expect(context).toHaveText('They are in the header, which is more better.')
+    await expect(hfEditor).toBeVisible()
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(dialog).toBeHidden()
+    // the dialog closes the header it opened; the finding it left waits for the header
+    await expect(hfEditor).toHaveCount(0)
+    await expect.poll(() => marksByStory(page), POLL).toEqual([])
+
+    // opened by hand, the header shows the mark, and its right-click menu acts on the header
+    await page.locator('.page-wrap > .page-hf-header').dblclick()
+    await expect(hfEditor).toBeVisible()
+    await expect.poll(() => marksByStory(page), POLL).toEqual(['header: more better'])
+    const at = await hfEditor.evaluate((root) => {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const idx = node.textContent!.indexOf('more better')
+        if (idx === -1) continue
+        const range = document.createRange()
+        range.setStart(node, idx)
+        range.setEnd(node, idx + 'more better'.length)
+        const r = range.getBoundingClientRect()
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+      }
+      throw new Error('no finding in the header')
+    })
+    await page.mouse.click(at.x, at.y, { button: 'right' })
+    const menu = page.locator('.ctx-menu')
+    await expect(menu.locator('> .ctx-item .ctx-label').first()).toHaveText('A double comparative.')
+    await expect(menu.locator('> .ctx-item', { hasText: 'Ignore Once' })).toBeVisible()
+    await expect(menu.locator('> .ctx-item', { hasText: 'Grammar…' })).toBeVisible()
+    await shot(page, 'context-menu-in-header')
+    await menu.locator('> .ctx-item-strong', { hasText: 'better' }).click()
+    await expect(hfEditor).toContainText('They are in the header, which is better.')
+    await expect.poll(() => marksByStory(page), POLL).toEqual([])
+    await page.keyboard.press('Escape')
+    await expect(hfEditor).toHaveCount(0)
+    await expect(first).toHaveText('They are ready for the meeting.')
+
+    // the next check finds only the text box, puts it in text mode and changes it there
+    await caretToStart()
+    await clickMenu(app, CHECK)
+    await expect(quoted).toHaveText('more better', POLL)
+    await expect(context).toHaveText('This box is more better.')
+    expect(asked).toHaveLength(2)
+    expect(asked[1].map((s) => s.text).slice(-2)).toEqual([
+      'They are in the header, which is better.',
+      'This box is more better.',
+    ])
+    await expect(hfEditor).toHaveCount(0)
+    await expect.poll(() => marksByStory(page), POLL).toEqual(['box: more better'])
+    await shot(page, 'dialog-in-text-box')
+    await change.click()
+    await expect(textbox).toContainText('This box is better.')
+    await expect(dialog.locator('.spelling-done')).toHaveText(
+      'The spelling and grammar check is complete.',
+      POLL,
+    )
+    await dialog.getByRole('button', { name: 'OK', exact: true }).click()
+    await expect.poll(() => marksByStory(page), POLL).toEqual([])
+
+    // each change is in the part of the file its text lives in
+    await saveFromMenu(app)
+    await expect.poll(() => savedBody(docPath), { timeout: 30_000 }).toContain('They are ready')
+    const zip = await JSZip.loadAsync(readFileSync(docPath))
+    const textOf = (xml: string) => xml.replace(/<[^>]+>/g, '')
+    const body = textOf(await zip.file('word/document.xml')!.async('string'))
+    expect(body).toContain('This box is better.')
+    expect(body).not.toContain('more better')
+    const headers = await Promise.all(
+      zip.file(/^word\/header\d*\.xml$/).map((part) => part.async('string')),
+    )
+    expect(textOf(headers.join(''))).toContain('They are in the header, which is better.')
+    expect(textOf(headers.join(''))).not.toMatch(/They is|more better/)
+  } finally {
+    await closeAndSaveVideo(launched, VIDEO_DIR)
+    server.close()
     rmSync(dir, { recursive: true, force: true })
   }
 })

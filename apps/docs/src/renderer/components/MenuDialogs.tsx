@@ -531,20 +531,21 @@ export function SizePositionDialog({
   const [typed, setTyped] = useState<{ side: 'w' | 'h'; text: string } | null>(null)
   const opened = current.preset
   const [preset, setPreset] = useState<PicturePreset | null>(opened)
+  const { w: shownW, h: shownH } = current.shownShare
   useEffect(() => {
     let live = true
     if (current.dataUrl)
       originalPictureSizeOf(current.dataUrl).then(
         (natural) => {
           if (live && natural.width > 0 && natural.height > 0)
-            setOriginal({ w: natural.width, h: natural.height })
+            setOriginal({ w: natural.width * shownW, h: natural.height * shownH })
         },
         () => {},
       )
     return () => {
       live = false
     }
-  }, [current.dataUrl])
+  }, [current.dataUrl, shownW, shownH])
   const turn = Number(rotation)
   const valid = rotation.trim() !== '' && Number.isFinite(turn) && turn >= -3600 && turn <= 3600
   // Word scales from the picture's own size, or from the size it had when the dialog opened

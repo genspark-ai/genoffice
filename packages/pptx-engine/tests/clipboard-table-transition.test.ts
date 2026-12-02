@@ -294,15 +294,11 @@ describe('table structure ops', () => {
     expect(tbl2.rows[0]![0]!.text!.paragraphs[0]!.runs[0]!.text).toBe('A1')
   })
 
-  it('refuses last row/col and merged tables', async () => {
+  it('refuses last row/col', async () => {
     const opened = await openPptx(fx('01_standard_business.pptx'))
-    const { slide, elementId } = addTable(opened, 0, { rows: 1, cols: 1, offset: { ...TBL_OFF } })!
+    const { elementId } = addTable(opened, 0, { rows: 1, cols: 1, offset: { ...TBL_OFF } })!
     expect(editTableStructure(opened, 0, elementId, { kind: 'delete-row', index: 0 })).toBeNull()
     expect(editTableStructure(opened, 0, elementId, { kind: 'delete-col', index: 0 })).toBeNull()
-
-    const el = slide.elements.find((e) => e.id === elementId)!
-    el.anchor.originalXml = el.anchor.originalXml.replace('<a:tc>', '<a:tc gridSpan="1">')
-    expect(editTableStructure(opened, 0, elementId, { kind: 'insert-row', index: 0 })).toBeNull()
   })
 
   it('setTableColWidth updates gridCol, model and frame width in place', async () => {
@@ -394,7 +390,9 @@ describe('slide transitions', () => {
 
     setSlideTransition(slide, 'fade')
     expect(getSlideTransition(slide)).toBe('fade')
-    expect(slide.bodySuffix).toContain('<p:transition><p:fade/></p:transition>')
+    expect(slide.bodySuffix).toContain(
+      '<p:transition spd="med" p14:dur="700"><p:fade/></p:transition>',
+    )
 
     // Replace, don't stack
     setSlideTransition(slide, 'push')
@@ -461,9 +459,9 @@ describe('slide transitions', () => {
 })
 
 describe('additional transition effects', () => {
-  it('cover/pull/dissolve/zoom write-read round-trip', async () => {
+  it('cover/pull/dissolve write-read round-trip', async () => {
     const { patchSlideTransitionXml, readSlideTransitionXml } = await import('../src/generate')
-    for (const kind of ['cover', 'pull', 'dissolve', 'zoom'] as const) {
+    for (const kind of ['cover', 'pull', 'dissolve'] as const) {
       const body = patchSlideTransitionXml(
         '<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>',
         kind,

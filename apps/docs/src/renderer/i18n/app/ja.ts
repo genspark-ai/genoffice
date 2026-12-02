@@ -86,8 +86,8 @@ export const ja = {
   appScSpikeInsert: 'スパイクの内容を挿入',
   appScPromoteHeading: '見出しのレベル上げ',
   appScDemoteHeading: '見出しのレベル下げ',
-  appScOutlineExpand: '見出しを展開（アウトライン表示）',
-  appScOutlineCollapse: '見出しを折りたたむ（アウトライン表示）',
+  appScOutlineExpand: '見出しを展開',
+  appScOutlineCollapse: '見出しを折りたたむ',
   appScLockFields: 'フィールドのロック',
   appScUnlockFields: 'フィールドのロック解除',
   appScUnlinkFields: 'フィールドのリンク解除',
@@ -316,6 +316,7 @@ export const ja = {
   // Compare
   appCombineDone:
     '{name} と組み込みました: 挿入 {ins} 件、削除 {del} 件、書式変更 {fmt} 件を {author} の変更履歴として記録しました。',
+  appCombineMoved: '移動: {n} か所。',
   appCombineSame: '{name} はこの文書と同じ本文です。組み込む変更はありません。',
   appCombineSkipped: '相違があり、そのまま残した表またはオブジェクト: {n} 件。',
   appCombineUnrelated:
@@ -369,6 +370,9 @@ export const ja = {
   appSaveShortcutTip: '上書き保存 (⌘S)',
   appUndo: '元に戻す',
   appRedo: 'やり直し',
+  appUndoNamed: '元に戻す: {name}',
+  appRedoNamed: 'やり直し: {name}',
+  appUndoTyping: '入力',
   // Start screen
   appStartOpening: '開いています…',
   appDocPwdTitle: 'パスワード保護されています',

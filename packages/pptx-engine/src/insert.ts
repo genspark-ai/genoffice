@@ -10,7 +10,13 @@
  */
 import { cNvPrIdsInXml, pruneTimingForSpids } from './animation'
 import type { EmuRect, Paragraph, PictureElement, Slide, SlideElement, TextElement } from './types'
-import { clampPosEmu, generateParagraphXml, generateXfrmXml, hex6 } from './generate'
+import {
+  clampPosEmu,
+  generateParagraphXml,
+  generateXfrmXml,
+  hex6,
+  wrapMathAnchor,
+} from './generate'
 import { creationIdXml, escapeXmlAttr, hasDefaultFor, maxRelationshipIdNumber } from './xml-utils'
 import { relsPathFor } from './zip'
 import type { OpenedPptx } from './index'
@@ -50,6 +56,8 @@ export interface NewElementOptions {
   stroke?: { color: string; widthEmu: number }
   /** body geometry overrides; absent = `wrap="square" rtlCol="0"` as before */
   bodyPr?: NewElementBodyPr
+  /** State `<a:noFill/>` (PowerPoint's text box for an equation does); ignored with fillColor */
+  noFill?: boolean
   /** prstGeom adjustment values (<a:avLst><a:gd name fmla="val N"/>), e.g. {adj: 25000} for roundRect radius */
   adjustments?: Record<string, number>
   /** Mirror horizontally (a:xfrm flipH="1") — a rightArrow points left */
@@ -192,7 +200,11 @@ export function buildSpXml(slide: Slide, opts: NewElementOptions): string {
   const geom = isTextbox
     ? '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
     : `<a:prstGeom prst="${escapeXmlAttr(opts.kind)}">${buildAvLstXml(opts.adjustments)}</a:prstGeom>`
-  const fill = opts.fillColor ? `<a:solidFill>${srgbClrXml(opts.fillColor)}</a:solidFill>` : ''
+  const fill = opts.fillColor
+    ? `<a:solidFill>${srgbClrXml(opts.fillColor)}</a:solidFill>`
+    : opts.noFill
+      ? '<a:noFill/>'
+      : ''
   const ln = opts.stroke
     ? `<a:ln w="${lineWidthEmu(opts.stroke.widthEmu)}"><a:solidFill>${srgbClrXml(opts.stroke.color)}</a:solidFill></a:ln>`
     : ''
@@ -240,12 +252,13 @@ export function addElement(slide: Slide, opts: NewElementOptions): TextElement {
     slide.structureDirty = true
     return el
   }
-  const xml = buildSpXml(slide, opts)
+  const xml = wrapMathAnchor(buildSpXml(slide, opts))
   const autoFit = effectiveAutoFit(opts.bodyPr, opts.kind === 'textbox')
   const el: TextElement = {
     id: `spnew_${(insertCounter++).toString(36)}_${Date.now().toString(36)}`,
     type: opts.kind === 'textbox' ? 'text' : 'shape',
     anchor: { spIndex: slide.elements.length, originalXml: xml, range: [0, 0] },
+    ...(xml.startsWith('<mc:') ? { mathChoice: true } : {}),
     transform: {
       offset: { ...opts.offset },
       rot: 0,
@@ -254,7 +267,11 @@ export function addElement(slide: Slide, opts: NewElementOptions): TextElement {
     },
     ...(opts.kind !== 'textbox' ? { presetGeometry: opts.kind } : {}),
     ...(opts.kind !== 'textbox' && opts.adjustments ? { adjust: { ...opts.adjustments } } : {}),
-    ...(opts.fillColor ? { fill: { type: 'solid' as const, color: opts.fillColor } } : {}),
+    ...(opts.fillColor
+      ? { fill: { type: 'solid' as const, color: opts.fillColor } }
+      : opts.noFill
+        ? { fill: { type: 'none' as const } }
+        : {}),
     ...(opts.stroke
       ? {
           stroke: {
@@ -391,9 +408,12 @@ export interface NewTableGridOptions {
   cells: NewTableCellSpec[][]
   /**
    * uniform cell borders; scope 'all' rules every edge, 'insideV' only the
-   * verticals between columns (rule-separated zones); absent = borderless
+   * verticals between columns (rule-separated zones), 'horizontal' only the
+   * top and bottom of every row; absent = borderless
    */
-  border?: { color: string; widthEmu: number; scope?: 'all' | 'insideV' }
+  border?: { color: string; widthEmu: number; scope?: 'all' | 'insideV' | 'horizontal' }
+  /** without a border, write every edge as no line: an edge left unsaid is drawn with a default rule */
+  noLines?: boolean
 }
 
 function tableCellXml(
@@ -402,6 +422,8 @@ function tableCellXml(
   border: NewTableGridOptions['border'],
   maxGridSpan: number,
   maxRowSpan: number,
+  continuesBelow: boolean,
+  noLines = false,
 ): string {
   const attrs: string[] = []
   // cap a span at the cells remaining right of / below it, as buildTableXml
@@ -435,10 +457,18 @@ function tableCellXml(
       `<a:${tag} w="${w}" cap="flat"><a:solidFill><a:srgbClr val="${color}"/></a:solidFill></a:${tag}>`
     if ((border.scope ?? 'all') === 'all') {
       lines = ln('lnL') + ln('lnR') + ln('lnT') + ln('lnB')
+    } else if (border.scope === 'horizontal') {
+      // A row-merged cell is drawn from its first cell, which keeps both rules; a covered
+      // cell carries only the bottom rule, and only when the merge ends at its row.
+      lines = (cell.vMerge ? '' : ln('lnT')) + (cell.vMerge && continuesBelow ? '' : ln('lnB'))
     } else if (colIdx > 0 && !cell.hMerge) {
       // insideV: only the left edge of non-first columns carries the rule
       lines = ln('lnL')
     }
+  } else if (noLines) {
+    lines = ['lnL', 'lnR', 'lnT', 'lnB']
+      .map((tag) => `<a:${tag} w="0"><a:noFill/></a:${tag}>`)
+      .join('')
   }
   const fill = cell.fillColor
     ? `<a:solidFill><a:srgbClr val="${hex6(cell.fillColor)}"/></a:solidFill>`
@@ -473,7 +503,15 @@ export function buildTableGridXml(slide: Slide, opts: NewTableGridOptions): stri
       // one <a:tc> per grid column (covered columns keep their own hMerge tc)
       const tcs = row
         .map((cell, colIdx) =>
-          tableCellXml(cell, colIdx, opts.border, cols - colIdx, opts.cells.length - r),
+          tableCellXml(
+            cell,
+            colIdx,
+            opts.border,
+            cols - colIdx,
+            opts.cells.length - r,
+            opts.cells[r + 1]?.[colIdx]?.vMerge === true,
+            opts.noLines === true,
+          ),
         )
         .join('')
       return `<a:tr h="${h}">${tcs}</a:tr>`
@@ -517,6 +555,8 @@ export interface NewPictureOptions {
   name?: string
   /** cNvPr descr: editor-specific payload (e.g. ink vector points), recoverable on reopen */
   descr?: string
+  /** Preset geometry the picture is cropped to (default rect), with its adjust values */
+  geometry?: { prst: string; adjustments?: Record<string, number> }
 }
 
 /**
@@ -596,6 +636,32 @@ export function addImageMediaAndRel(
   return { rid, mediaPath }
 }
 
+export const HDPHOTO_REL_TYPE = 'http://schemas.microsoft.com/office/2007/relationships/hdphoto'
+
+/** A new relationship from the slide to a media part already in the package */
+export function addSlideMediaRel(
+  opened: OpenedPptx,
+  slide: Slide,
+  mediaPath: string,
+  type: string = IMAGE_REL_TYPE,
+): string {
+  const { archive } = opened
+  const relsPath = relsPathFor(slide.path)
+  const rels =
+    archive.readText(relsPath) ??
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>'
+  const rid = `rId${maxRelationshipIdNumber(rels) + 1}`
+  const relXml = `<Relationship Id="${rid}" Type="${type}" Target="../media/${mediaPath.slice('ppt/media/'.length)}"/>`
+  archive.entries.set(
+    relsPath,
+    Buffer.from(
+      rels.replace('</Relationships>', () => `${relXml}</Relationships>`),
+      'utf8',
+    ),
+  )
+  return rid
+}
+
 export function addPicture(
   opened: OpenedPptx,
   slide: Slide,
@@ -611,10 +677,10 @@ export function addPicture(
   const descrAttr = opts.descr ? ` descr="${escapeXmlAttr(opts.descr)}"` : ''
   const xml =
     `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="${escapeXmlAttr(name)}"${descrAttr}>${creationIdXml()}</p:cNvPr>` +
-    '<p:cNvPicPr/><p:nvPr/></p:nvPicPr>' +
+    '<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>' +
     `<p:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>` +
     `<p:spPr>${generateXfrmXml({ offset: opts.offset, rot: 0, flipH: false, flipV: false })}` +
-    '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>'
+    `<a:prstGeom prst="${escapeXmlAttr(opts.geometry?.prst ?? 'rect')}">${buildAvLstXml(opts.geometry?.adjustments)}</a:prstGeom></p:spPr></p:pic>`
 
   const el: PictureElement = {
     id: `picnew_${(insertCounter++).toString(36)}_${Date.now().toString(36)}`,
@@ -624,6 +690,12 @@ export function addPicture(
     name,
     ...(opts.descr ? { descr: opts.descr } : {}),
     mediaRef: mediaPath,
+    ...(opts.geometry && opts.geometry.prst !== 'rect'
+      ? {
+          presetGeometry: opts.geometry.prst,
+          ...(opts.geometry.adjustments ? { adjust: { ...opts.geometry.adjustments } } : {}),
+        }
+      : {}),
   }
   slide.elements.push(el)
   slide.structureDirty = true

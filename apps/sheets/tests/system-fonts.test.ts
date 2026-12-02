@@ -1,7 +1,7 @@
 // The sheets pickers keep every fontFamiliesFor(lang) candidate listed no matter
 // what queryLocalFonts reports (docs parity): the render layer falls back per
 // name (cell-font-fallback.ts), so hiding machine-missing candidates would only
-// shrink the choices — the bug that made the Chinese names vanish on machines
+// shrink the choices — the bug that made the CJK names vanish on machines
 // that enumerate none of them.
 import { describe, expect, it } from 'vitest'
 import { SIMPLIFIED_CJK_FAMILIES } from '@genoffice/i18n'
@@ -12,10 +12,10 @@ import { fontFamilyGroups } from '../src/renderer/system-fonts'
 const LATIN_ONLY_MACHINE = ['Arial', 'Courier New', 'Helvetica', 'Menlo']
 
 describe('fontFamilyGroups', () => {
-  it('keeps 宋体 / 微软雅黑 / PingFang SC listed under zh even when enumeration lacks them', () => {
+  it('keeps \u5b8b\u4f53 / \u5fae\u8f6f\u96c5\u9ed1 / PingFang SC listed under zh even when enumeration lacks them', () => {
     const { common } = fontFamilyGroups('zh', LATIN_ONLY_MACHINE, 'Aptos')
-    expect(common).toContain('宋体')
-    expect(common).toContain('微软雅黑')
+    expect(common).toContain('\u5b8b\u4f53')
+    expect(common).toContain('\u5fae\u8f6f\u96c5\u9ed1')
     expect(common).toContain('PingFang SC')
     // every Simplified CJK candidate survives an enumeration that names none of them
     for (const family of SIMPLIFIED_CJK_FAMILIES) expect(common).toContain(family)
@@ -30,10 +30,10 @@ describe('fontFamilyGroups', () => {
 
   it('keeps the Chinese candidates under en too, after the Latin ones', () => {
     const { common } = fontFamilyGroups('en', LATIN_ONLY_MACHINE, 'Aptos')
-    expect(common).toContain('宋体')
-    expect(common).toContain('微软雅黑')
+    expect(common).toContain('\u5b8b\u4f53')
+    expect(common).toContain('\u5fae\u8f6f\u96c5\u9ed1')
     expect(common).toContain('PingFang SC')
-    expect(common.indexOf('Arial')).toBeLessThan(common.indexOf('宋体'))
+    expect(common.indexOf('Arial')).toBeLessThan(common.indexOf('\u5b8b\u4f53'))
   })
 
   it('still lists every candidate when the enumeration is empty or unavailable', () => {

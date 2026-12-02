@@ -43,6 +43,9 @@ export interface MenuStateInput {
   labelSheet: boolean
   canUndo: boolean
   canRedo: boolean
+  /** the step Undo and Redo would take, by its translated name; absent when it has none */
+  undoName?: string | null
+  redoName?: string | null
   /** the last command can run again on the selection (see repeat.ts) */
   canRepeat: boolean
   /** check-as-you-type spelling is on */
@@ -390,7 +393,11 @@ const NOT_ON_PICTURE: ReadonlySet<CommandId> = new Set([
 ])
 
 /** act on what is selected, so a bare caret gives them nothing */
-const NEEDS_SELECTION: ReadonlySet<CommandId> = new Set(['insert-autotext-new', 'format-fit-text'])
+const NEEDS_SELECTION: ReadonlySet<CommandId> = new Set([
+  'insert-autotext-new',
+  'format-fit-text',
+  'convert-text-to-table',
+])
 
 /** act on body text, which a table's cells are not */
 const NOT_IN_TABLE: ReadonlySet<CommandId> = new Set(['convert-text-to-table', 'format-drop-cap'])
@@ -502,5 +509,11 @@ export function menuCommandState(input: MenuStateInput): CommandMenuState {
       editCommandOff(id, input) ?? (offByDocument(id, input) || (!input.onDisk && ON_DISK.has(id))),
   )
   const repeat = disabled.includes('repeat') ? null : input.canRedo ? 'redo' : 'repeat'
-  return { checked, disabled, ...(repeat ? { repeat } : {}) }
+  return {
+    checked,
+    disabled,
+    ...(repeat ? { repeat } : {}),
+    ...(input.undoName && !disabled.includes('undo') ? { undoName: input.undoName } : {}),
+    ...(input.redoName && !disabled.includes('redo') ? { redoName: input.redoName } : {}),
+  }
 }

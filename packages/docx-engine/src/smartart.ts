@@ -34,6 +34,7 @@ import {
   parseHierConstraints,
   type HierTreeNode,
 } from '@genoffice/pptx-engine/dgm-hier'
+import { DGM_CONTENT_TYPES, DGM_REL_TYPES } from '@genoffice/pptx-engine/dgm-parts'
 
 import { HIERARCHY1_LAYOUT_XML } from './smartart-layout'
 
@@ -91,24 +92,9 @@ const DEFAULT_WIDTH_PX = 800
 /** hierarchy1 recurses through four levels and then repeats level four. */
 const LAST_LEVEL = 4
 
-/** Relationship types of the five diagram parts. */
-export const SMARTART_REL_TYPES = {
-  data: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/diagramData',
-  layout: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/diagramLayout',
-  quickStyle:
-    'http://schemas.openxmlformats.org/officeDocument/2006/relationships/diagramQuickStyle',
-  colors: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/diagramColors',
-  drawing: 'http://schemas.microsoft.com/office/2007/relationships/diagramDrawing',
-} as const
-
-/** Content types of the five parts. */
-export const SMARTART_CONTENT_TYPES = {
-  data: 'application/vnd.openxmlformats-officedocument.drawingml.diagramData+xml',
-  layout: 'application/vnd.openxmlformats-officedocument.drawingml.diagramLayout+xml',
-  quickStyle: 'application/vnd.openxmlformats-officedocument.drawingml.diagramStyle+xml',
-  colors: 'application/vnd.openxmlformats-officedocument.drawingml.diagramColors+xml',
-  drawing: 'application/vnd.ms-office.drawingml.diagramDrawing+xml',
-} as const
+/** Relationship and content types of the five parts, shared with the pptx writer. */
+export const SMARTART_REL_TYPES = DGM_REL_TYPES
+export const SMARTART_CONTENT_TYPES = DGM_CONTENT_TYPES
 
 // ---- small helpers ----
 

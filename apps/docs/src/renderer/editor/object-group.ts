@@ -10,27 +10,35 @@ import {
   type TextboxDisplay,
   type UngroupedMember,
 } from '@genoffice/docx-engine'
-import { setObjectDragFollower, type ObjectDragFollow } from './extensions'
+import { setObjectDragFollower, setSharedDrawingDrag, type ObjectDragFollow } from './extensions'
 import {
   boundsOf,
+  moveDrawingsTo,
   moveObjectsTo,
   objectBox,
   pageZoom,
   pinObjectOffsets,
+  unitBox,
   type Box,
+  type DrawingMove,
 } from './object-align'
 import {
   groupMates,
   holdObjectSelection,
   isFileGroup,
   isFloatingObject,
+  keepObjectSelection,
   newGroupId,
   releaseHeldObjects,
+  sameUnit,
   selectedObjectPositions,
+  selectedObjectUnits,
   setCarriedSettler,
   setObjectSelection,
+  setObjectUnits,
   type GroupBox,
   type GroupMemberSource,
+  type ObjectUnit,
 } from './object-multi-select'
 import { textboxBandBottom } from './obstacle-plan'
 import { isStraightLineKind } from './shape-svg'
@@ -56,6 +64,8 @@ function canJoinGroup(state: EditorState, pos: number): boolean {
 
 /** Group: several objects selected that are not one group already. */
 export function canGroupObjects(state: EditorState): boolean {
+  // a drawing among those of its paragraph is not a node: a group's members are nodes
+  if (selectedObjectUnits(state).some((unit) => unit.box !== null)) return false
   const selected = selectedObjectPositions(state)
   if (selected.length < 2 || !selected.every((pos) => canJoinGroup(state, pos))) return false
   const ids = new Set(selected.map((pos) => state.doc.nodeAt(pos)?.attrs.groupId ?? null))
@@ -98,7 +108,7 @@ export function groupSelectedObjects(editor: Editor): boolean {
     const node = tr.doc.nodeAt(pos)!
     tr.setNodeMarkup(pos, undefined, { ...node.attrs, groupId, groupBox: boxes[i] })
   })
-  view.dispatch(setObjectSelection(tr, selectedObjectPositions(view.state)))
+  view.dispatch(keepObjectSelection(tr, view.state))
   view.focus()
   return true
 }
@@ -390,10 +400,7 @@ export function settleCarried(view: EditorView): void {
     })
   })
   if (!tr.docChanged) return
-  const selected = selectedObjectPositions(view.state)
-  view.dispatch(
-    (selected.length > 0 ? setObjectSelection(tr, selected) : tr).setMeta('addToHistory', false),
-  )
+  view.dispatch(keepObjectSelection(tr, view.state).setMeta('addToHistory', false))
 }
 
 /**
@@ -426,16 +433,13 @@ export function refreshGroupBoxes(editor: Editor): void {
     })
   }
   if (!tr.docChanged) return
-  const selected = selectedObjectPositions(view.state)
-  view.dispatch(
-    (selected.length > 0 ? setObjectSelection(tr, selected) : tr).setMeta('addToHistory', false),
-  )
+  view.dispatch(keepObjectSelection(tr, view.state).setMeta('addToHistory', false))
 }
 
-/** the elements that show the object at `pos`: what a drag slides along with the pointer */
-function dragVisuals(view: EditorView, pos: number): HTMLElement[] {
-  const node = view.state.doc.nodeAt(pos)
-  const dom = view.nodeDOM(pos)
+/** the elements that show the object: what a drag slides along with the pointer */
+function dragVisuals(view: EditorView, unit: ObjectUnit): HTMLElement[] {
+  const node = view.state.doc.nodeAt(unit.pos)
+  const dom = view.nodeDOM(unit.pos)
   if (!node || !(dom instanceof HTMLElement)) return []
   if (node.type.name === 'docInlineImage') {
     const img = dom instanceof HTMLImageElement ? dom : dom.querySelector('img')
@@ -446,8 +450,55 @@ function dragVisuals(view: EditorView, pos: number): HTMLElement[] {
     return img ? [img] : []
   }
   // a turned box sits inside the rotator that owns its slot
-  const boxes = Array.from(dom.querySelectorAll<HTMLElement>('.doc-textbox'))
+  const all = Array.from(dom.querySelectorAll<HTMLElement>('.doc-textbox'))
+  const boxes = unit.box === null ? all : all.slice(unit.box, unit.box + 1)
   return boxes.map((box) => box.closest<HTMLElement>('.box-rotator') ?? box)
+}
+
+interface Riding {
+  units: ObjectUnit[]
+  starts: Array<Box | null>
+  slide: (dx: number, dy: number) => void
+  rest: () => void
+}
+
+/** the objects that follow a drag, measured where they stand, with what slides them along */
+function ridingObjects(view: EditorView, units: ObjectUnit[]): Riding {
+  const visuals = units
+    .flatMap((unit) => dragVisuals(view, unit))
+    .map((el) => ({ el, transform: el.style.transform }))
+  return {
+    units,
+    starts: units.map((unit) => unitBox(view, unit)),
+    slide(dx, dy) {
+      for (const { el, transform } of visuals)
+        el.style.transform = `translate(${dx}px, ${dy}px)${transform ? ` ${transform}` : ''}`
+    },
+    rest() {
+      for (const { el, transform } of visuals) el.style.transform = transform
+    },
+  }
+}
+
+/**
+ * Moves the objects that rode along by (dx, dy) client px from where they
+ * started, `now` being where each is in the document by now. The move joins
+ * the undo step of the edit before it.
+ */
+function dropRiding(view: EditorView, riding: Riding, now: ObjectUnit[], dx: number, dy: number) {
+  if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return
+  const targets = new Map<number, Box>()
+  const drawings: DrawingMove[] = []
+  now.forEach((unit, i) => {
+    const start = riding.starts[i]
+    if (!start) return
+    const to = { ...start, left: start.left + dx, top: start.top + dy }
+    if (unit.box === null) targets.set(unit.pos, to)
+    // the drop may have shifted the paragraph that anchors it: from where it shows now
+    else drawings.push({ unit, from: unitBox(view, unit) ?? start, to })
+  })
+  moveDrawingsTo(view, drawings, view.state.tr)
+  moveObjectsTo(view, targets, view.state.tr)
 }
 
 /**
@@ -458,36 +509,77 @@ function dragVisuals(view: EditorView, pos: number): HTMLElement[] {
  */
 export function beginObjectDrag(view: EditorView, pos: number): ObjectDragFollow {
   const before = objectBox(view, pos)
-  const others = selectedObjectPositions(view.state).filter((p) => p !== pos)
-  const starts = new Map(others.map((p) => [p, objectBox(view, p)]))
-  // the drag handler slides the pressed object itself
-  const riding = others
-    .flatMap((p) => dragVisuals(view, p))
-    .map((el) => ({ el, transform: el.style.transform }))
+  const pressed = selectedObjectUnits(view.state)[0]
+  const others = selectedObjectUnits(view.state).filter((unit) => unit.pos !== pos)
+  const riding = ridingObjects(view, others)
   holdObjectSelection(view)
   return {
-    move(dx, dy) {
-      for (const { el, transform } of riding)
-        el.style.transform = `translate(${dx}px, ${dy}px)${transform ? ` ${transform}` : ''}`
-    },
+    move: riding.slide,
     drop(droppedAt) {
-      for (const { el, transform } of riding) el.style.transform = transform
-      const held = releaseHeldObjects(view)
+      riding.rest()
+      const held = releaseHeldObjects(view).filter((unit) => unit.pos !== droppedAt)
       const after = objectBox(view, droppedAt)
       if (!before || !after || held.length !== others.length) return
-      const dx = after.left - before.left
-      const dy = after.top - before.top
-      const targets = new Map<number, Box>()
-      held.forEach((p, i) => {
-        const start = starts.get(others[i])
-        if (start) targets.set(p, { ...start, left: start.left + dx, top: start.top + dy })
-      })
-      view.dispatch(setObjectSelection(view.state.tr, [droppedAt, ...held]))
+      const primary = pressed?.pos === pos ? { ...pressed, pos: droppedAt } : null
+      view.dispatch(
+        setObjectUnits(view.state.tr, [primary ?? { pos: droppedAt, box: null }, ...held]),
+      )
       // part of the drag: one undo takes the whole selection back
-      if (Math.abs(dx) >= 0.5 || Math.abs(dy) >= 0.5) moveObjectsTo(view, targets, view.state.tr)
+      dropRiding(view, riding, held, after.left - before.left, after.top - before.top)
     },
   }
 }
 
+const DRAG_THRESHOLD_PX = 3
+
+/**
+ * A press on a drawing of a shared paragraph that is selected with other
+ * objects drags them all. The paragraph's own drag moves every drawing it
+ * anchors, so this one takes the press instead: each selected object moves
+ * by the pointer's travel, the paragraph's other drawings stay.
+ */
+function dragSharedDrawing(view: EditorView, event: MouseEvent): boolean {
+  const units = selectedObjectUnits(view.state)
+  if (units.length < 2 || units[0].box === null) return false
+  const riding = ridingObjects(view, units)
+  const zoom = pageZoom()
+  const startX = event.clientX
+  const startY = event.clientY
+  let dragging = false
+  const onMove = (e: MouseEvent) => {
+    const dx = e.clientX - startX
+    const dy = e.clientY - startY
+    const limit = DRAG_THRESHOLD_PX * zoom
+    if (!dragging && Math.abs(dx) < limit && Math.abs(dy) < limit) return
+    dragging = true
+    riding.slide(dx / zoom, dy / zoom)
+  }
+  const onUp = (e: MouseEvent) => {
+    window.removeEventListener('mousemove', onMove)
+    window.removeEventListener('mouseup', onUp)
+    riding.rest()
+    if (!dragging) return
+    const now = selectedObjectUnits(view.state)
+    if (now.length !== units.length || !now.every((unit, i) => sameUnit(unit, units[i]))) return
+    const dx = e.clientX - startX
+    const dy = e.clientY - startY
+    const drawings: DrawingMove[] = []
+    const targets = new Map<number, Box>()
+    units.forEach((unit, i) => {
+      const start = riding.starts[i]
+      if (!start) return
+      const to = { ...start, left: start.left + dx, top: start.top + dy }
+      if (unit.box === null) targets.set(unit.pos, to)
+      else drawings.push({ unit, from: start, to })
+    })
+    const moved = moveDrawingsTo(view, drawings)
+    moveObjectsTo(view, targets, moved)
+  }
+  window.addEventListener('mousemove', onMove)
+  window.addEventListener('mouseup', onUp)
+  return true
+}
+
 setObjectDragFollower(beginObjectDrag)
+setSharedDrawingDrag(dragSharedDrawing)
 setCarriedSettler(settleCarried)

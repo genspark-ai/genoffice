@@ -1,4 +1,5 @@
-import { fieldNumberText } from '@genoffice/docx-engine'
+import { fieldNumberText, isFieldNumberFormat } from '@genoffice/docx-engine'
+import { datePictureOf, formatDatePicture, parseDateText, toFullWidth } from './date-picture'
 
 /** what a field's result is, which decides the switches that can shape it */
 export type FieldResultKind = 'number' | 'date' | 'text'
@@ -144,4 +145,35 @@ export function formatFieldText(code: string, value: string): string {
     default:
       return value
   }
+}
+
+const WIDTH_SWITCH = /\\\*\s*(DBCHAR|SBCHAR)\b/gi
+
+/**
+ * A result that quotes other text (REF) the way the code's `\*`, `\#` and `\@` switches ask
+ * for it; null when the text is not what the switch shapes or the format has no rule here.
+ */
+export function formatQuotedText(code: string, value: string): string | null {
+  const bare = code.replace(/"[^"]*"/g, (q) => q.replace(/\\/g, ' '))
+  const widths = [...bare.matchAll(WIDTH_SWITCH)].map((m) => m[1].toUpperCase())
+  const format = formatSwitchOf(code.replace(WIDTH_SWITCH, ''))
+  const numeric = numericPictureOf(code)
+  const dated = /\\@/.test(bare) ? datePictureOf(code) : null
+  const cased =
+    !format || TEXT_FORMAT_SWITCHES.some((s) => s.toLowerCase() === format.toLowerCase())
+  if (widths.length > 0) {
+    // a width beside another switch: which of them wins is not known here
+    if (format || numeric !== null || dated !== null || widths.length > 1) return null
+    return widths[0] === 'DBCHAR' ? toFullWidth(value) : null
+  }
+  if (dated !== null) {
+    const date = numeric === null && cased ? parseDateText(value) : null
+    return date ? formatFieldText(code, formatDatePicture(date, dated)) : null
+  }
+  if (numeric === null && cased) return formatFieldText(code, value)
+  if (format && !cased && !isFieldNumberFormat(format)) return null
+  const text = value.trim()
+  if (!/^-?\d+(?:\.\d+)?$/.test(text)) return null
+  if (numeric !== null) return cased ? formatFieldNumber(code, Number(text)) : null
+  return format ? fieldNumberText(Number(text), format) : null
 }

@@ -130,7 +130,6 @@ describe('anti hand-building from scratch', () => {
   it('after deck generation has run, allowed even with an empty deck (tweak scenario)', async () => {
     const access = {
       ...mkAccess([blankDeck]),
-      retryBackoffMs: 0,
       generatePageLocal: async () => ({ ok: true, marker: 'genpptx:/tmp/x.pptx' }),
     } as unknown as DeckAccess
     const skill = createSlidesSkill(access)

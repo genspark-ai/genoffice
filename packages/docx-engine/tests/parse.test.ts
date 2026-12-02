@@ -228,13 +228,17 @@ describe('empty paragraph line size', () => {
       '<w:p><w:r><w:t>before</w:t></w:r></w:p>' +
       // paragraph-mark rPr wins
       '<w:p><w:pPr><w:rPr><w:sz w:val="2"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="4"/></w:rPr><w:t></w:t></w:r></w:p>' +
-      // no pPr rPr: falls back to the (dropped) empty run
-      '<w:p><w:r><w:rPr><w:sz w:val="16"/></w:rPr><w:t></w:t></w:r></w:p>'
+      // no pPr rPr: an empty run never sizes the line (Word probe 2026-11-26), a break run does
+      '<w:p><w:r><w:rPr><w:sz w:val="16"/></w:rPr><w:t></w:t></w:r></w:p>' +
+      '<w:p><w:r><w:rPr><w:sz w:val="16"/></w:rPr><w:br w:type="page"/></w:r></w:p>' +
+      '<w:p><w:r><w:rPr><w:sz w:val="16"/></w:rPr><w:lastRenderedPageBreak/></w:r></w:p>'
     const doc = await parseDocx(await buildDocx({ bodyXml }))
     expect(doc.blocks[0].format?.emptyRunSizeHalfPoints).toBeUndefined()
     expect(doc.blocks[1].runs).toEqual([])
     expect(doc.blocks[1].format?.emptyRunSizeHalfPoints).toBe(2)
-    expect(doc.blocks[2].format?.emptyRunSizeHalfPoints).toBe(16)
+    expect(doc.blocks[2].format?.emptyRunSizeHalfPoints).toBeUndefined()
+    expect(doc.blocks[3].format?.emptyRunSizeHalfPoints).toBe(16)
+    expect(doc.blocks[4].format?.emptyRunSizeHalfPoints).toBeUndefined()
   })
 
   it('records the paragraph-mark w:sz of a list item (Word sizes the marker from it)', async () => {
@@ -339,7 +343,7 @@ describe('empty paragraph line size', () => {
     const bodyXml =
       '<w:p><w:r><w:t>before</w:t></w:r></w:p>' +
       '<w:p><w:pPr><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/></w:rPr></w:pPr></w:p>' +
-      // no pPr rPr: falls back to the (dropped) empty run
+      // no pPr rPr: the dropped empty run lends no face either
       '<w:p><w:r><w:rPr><w:rFonts w:ascii="Arial"/></w:rPr><w:t></w:t></w:r></w:p>' +
       // East Asian slot only: the inherited Latin face keeps sizing the line
       // (Word probe 2026-09-05: a DengXian-only mark lays a 12pt line at the
@@ -348,7 +352,7 @@ describe('empty paragraph line size', () => {
     const doc = await parseDocx(await buildDocx({ bodyXml }))
     expect(doc.blocks[0].format?.emptyRunFontFamily).toBeUndefined()
     expect(doc.blocks[1].format?.emptyRunFontFamily).toBe('Times New Roman')
-    expect(doc.blocks[2].format?.emptyRunFontFamily).toBe('Arial')
+    expect(doc.blocks[2].format?.emptyRunFontFamily).toBeUndefined()
     expect(doc.blocks[3].format?.emptyRunFontFamily).toBeUndefined()
   })
 })

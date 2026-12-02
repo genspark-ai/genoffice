@@ -166,7 +166,7 @@ it('an East Asian-only edit does not materialize inherited Latin or complex-scri
   expect(xml).not.toMatch(/w:(ascii|hAnsi|cs)=/)
 })
 
-import { buildThemeXml } from '../src/theme'
+import { BUILT_IN_THEME_FONTS, buildThemeXml } from '../src/theme'
 
 describe('a theme pick shows before it is saved', () => {
   const STYLES =
@@ -209,6 +209,24 @@ describe('a theme pick shows before it is saved', () => {
       expect(live.themeFonts).toEqual(saved.themeFonts)
     })
   }
+
+  it('a colours-only pick on a document without a theme part keeps its faces', async () => {
+    const parsed = await parseDocx(await docx(false))
+    expect(parsed.docDefaults?.asciiFont).toBe('Aptos')
+    const live = await previewFontSettings(parsed, [], undefined, { colors: pick.colors })
+    const saved = await parseDocx(
+      await saveDocx(parsed, [{ kind: 'original', docxIndex: 0 }], { themeColors: pick.colors }),
+    )
+    for (const doc of [live, saved]) {
+      expect(doc.docDefaults?.asciiFont).toBe('Aptos')
+      expect(doc.styles.get('Heading1')?.display?.fontAscii).toBe(
+        parsed.styles.get('Heading1')?.display?.fontAscii,
+      )
+      expect(doc.themeFonts).toEqual(BUILT_IN_THEME_FONTS)
+      expect(doc.themeColors?.accent1).toBe('90C226')
+    }
+    expect(live.docDefaults).toEqual(saved.docDefaults)
+  })
 
   it('leaves the theme alone without a pick', async () => {
     const parsed = await parseDocx(await docx(true))

@@ -38,6 +38,15 @@ export function groupSections(sections: SectionInfo[], total: number): SectionGr
   return groups
 }
 
+/** the group a slide sits in; the lead group before the first section has a null id */
+export function sectionOfSlide(
+  sections: SectionInfo[],
+  total: number,
+  index: number,
+): SectionGroup | undefined {
+  return groupSections(sections, total)?.find((g) => index >= g.start && index < g.end)
+}
+
 export function setAllCollapsed(sections: SectionInfo[], collapsed: boolean): Set<string> {
   return new Set(collapsed ? sections.map((s) => s.id) : [])
 }

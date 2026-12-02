@@ -15,6 +15,7 @@ import { blocksToPmDoc } from '../src/renderer/editor/convert'
 import { editorExtensions, textboxSubExtensions } from '../src/renderer/editor/extensions'
 import { sendBackward, setFloatingWrap } from '../src/renderer/editor/floating-z-order'
 import { selectBoxAt, selectedBoxIndex } from '../src/renderer/editor/selected-box'
+import { selectedPictureSources } from '../src/renderer/reduce-pictures'
 
 const WPS_NS = 'xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"'
 const SHAPE_URI = 'http://schemas.microsoft.com/office/word/2010/wordprocessingShape'
@@ -137,11 +138,75 @@ describe('pressed box of a multi-drawing node', () => {
     }
   })
 
+  it('the pressed photo is a selected picture for Compress Pictures, the text box is not', async () => {
+    const { editor, pos, boxes } = await open()
+    editor.view.dispatch(selectBoxAt(editor.state.tr, pos, 1))
+    expect(selectedPictureSources(editor.state)).toEqual([boxes[1].fillImageDataUrl])
+    editor.view.dispatch(selectBoxAt(editor.state.tr, pos, 0))
+    expect(selectedPictureSources(editor.state)).toEqual([])
+  })
+
   it('moving the selection elsewhere forgets the pressed box', async () => {
     const { editor, pos } = await open()
     editor.view.dispatch(selectBoxAt(editor.state.tr, pos, 1))
     editor.commands.setTextSelection(1)
     editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, pos)))
+    expect(selectedBoxIndex(editor.state)).toBe(0)
+  })
+})
+
+describe('a plain click on one of several text boxes of a paragraph', () => {
+  const TEXT_BOX_RUN = PARAGRAPH_XML.slice(
+    '<w:p>'.length,
+    PARAGRAPH_XML.indexOf('<w:r><w:drawing><wp:anchor behindDoc="1"'),
+  )
+  const second = TEXT_BOX_RUN.replace(/id="4" name="Text Box 4"/g, 'id="5" name="Text Box 5"')
+    .replace('<wp:posOffset>100000<', '<wp:posOffset>1500000<')
+    .replace('<w:t>title</w:t>', '<w:t>other</w:t>')
+
+  async function openBoxes(bodyXml: string): Promise<{ editor: Editor; pos: number }> {
+    const parsed = await parseDocx(await buildDocx({ bodyXml, withImage: true }))
+    const element = document.createElement('div')
+    document.body.appendChild(element)
+    editor = new Editor({
+      element,
+      extensions: editorExtensions,
+      content: blocksToPmDoc(parsed.blocks) as never,
+    })
+    let pos = -1
+    editor.state.doc.descendants((node, at) => {
+      if (node.type.name === 'docProtected' && node.attrs.textboxes) pos = at
+      return pos === -1
+    })
+    return { editor, pos }
+  }
+
+  const click = (el: Element) => {
+    el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }))
+    el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, button: 0 }))
+  }
+
+  it('selects the paragraph with the clicked box as the one the ribbon addresses', async () => {
+    const { editor, pos } = await openBoxes(`<w:p>${TEXT_BOX_RUN}${second}</w:p>`)
+    const boxes = Array.from(editor.view.dom.querySelectorAll('.doc-textbox'))
+    expect(boxes).toHaveLength(2)
+    click(boxes[1])
+    expect(editor.state.selection).toBeInstanceOf(NodeSelection)
+    expect(editor.state.selection.from).toBe(pos)
+    expect(selectedBoxIndex(editor.state)).toBe(1)
+    click(boxes[0])
+    expect(selectedBoxIndex(editor.state)).toBe(0)
+    click(boxes[1])
+    sendBackward(editor)
+    const [first, moved] = editor.state.doc.nodeAt(pos)!.attrs.textboxes as TextboxDisplay[]
+    expect(moved.z).toBeLessThan(first.z ?? 0)
+  })
+
+  it('leaves a text box alone in its paragraph selected as before', async () => {
+    const { editor, pos } = await openBoxes(`<w:p>${TEXT_BOX_RUN}</w:p>`)
+    click(editor.view.dom.querySelector('.doc-textbox')!)
+    expect(editor.state.selection).toBeInstanceOf(NodeSelection)
+    expect(editor.state.selection.from).toBe(pos)
     expect(selectedBoxIndex(editor.state)).toBe(0)
   })
 })

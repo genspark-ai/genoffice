@@ -88,3 +88,57 @@ describe.each(['header', 'footer'] as const)('%s picture relationship roots', (k
     )
   })
 })
+
+it('an inserted picture in a nested header part resolves to the media folder', async () => {
+  const zip = await JSZip.loadAsync(
+    await buildDocx({
+      bodyXml: '<w:p><w:r><w:t>Body</w:t></w:r></w:p>',
+      headerXml: '<w:p><w:r><w:t>Logo</w:t></w:r></w:p>',
+    }),
+  )
+  const xml = await zip.file('word/header1.xml')!.async('string')
+  zip.remove('word/header1.xml')
+  zip.remove('word/_rels/header1.xml.rels')
+  zip.file('word/bands/header1.xml', xml)
+  for (const path of ['[Content_Types].xml', 'word/_rels/document.xml.rels']) {
+    const part = await zip.file(path)!.async('string')
+    zip.file(path, part.replaceAll('header1.xml', 'bands/header1.xml'))
+  }
+  const token = NEW_PICTURE_TOKEN_PREFIX + '1'
+  const header: HeaderFooter = {
+    text: 'Logo',
+    paras: [
+      {
+        runs: [
+          {
+            text: '',
+            image: {
+              dataUrl: 'data:image/png;base64,' + TINY_PNG_BASE64,
+              xml: inlinePictureDrawingXml({
+                rId: token,
+                docPrId: token,
+                widthPx: 32,
+                heightPx: 32,
+              }),
+            },
+          },
+        ],
+      },
+    ],
+    newPictures: { [token]: { base64: TINY_PNG_BASE64, mime: 'image/png' } },
+  }
+  const saved = await saveDocx(
+    await parseDocx(await zip.generateAsync({ type: 'uint8array' })),
+    [{ kind: 'original', docxIndex: 0 }],
+    { header },
+  )
+  const after = await JSZip.loadAsync(saved)
+  const rels = await after.file('word/bands/_rels/header1.xml.rels')!.async('string')
+  const target = /Target="([^"]+)"/.exec(rels)![1]
+  expect(target.startsWith('../media/')).toBe(true)
+  expect(await after.file('word/' + target.slice(3))!.async('base64')).toBe(TINY_PNG_BASE64)
+  const reopened = await parseDocx(saved)
+  expect(Object.values(reopened.hfParts ?? {})[0].images?.[0].dataUrl).toBe(
+    'data:image/png;base64,' + TINY_PNG_BASE64,
+  )
+})

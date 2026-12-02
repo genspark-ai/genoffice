@@ -161,9 +161,28 @@ Common mistakes
 
 ### addChart
 
-`{kind:"bar"|"barStacked"|"line"|"area"|"pie"|"doughnut"|"scatter"|"radar"|"comboBarLine",categories:[…],series:[{name,values:[…]}],offset,title?,colorScheme?:["#RRGGBB"],holeSizePct?}`
+`{kind:"bar"|"barStacked"|"line"|"area"|"pie"|"doughnut"|"scatter"|"radar"|"comboBarLine"|…,categories:[…],series:[{name,values:[…]}],offset,title?,colorScheme?:["#RRGGBB"],holeSizePct?}`
 
-Inserts a native, PowerPoint-editable chart.
+Inserts a native, PowerPoint-editable chart. Further kinds: `barPercentStacked`,
+`lineStacked`, `linePercentStacked`, `areaStacked`, `areaPercentStacked`,
+`lineNoMarkers`, `lineStackedNoMarkers`, `linePercentStackedNoMarkers` (lines
+without point markers; `line` and its stacked kinds mark every point),
+`lineMarkers`, `lineStackedMarkers`, `linePercentStackedMarkers` (a circle on
+every point, as PowerPoint writes a new one),
+`scatterMarkers` (markers only; `scatter` joins them with straight lines),
+`scatterSmoothMarkers`, `scatterSmooth`, `scatterStraightMarkers`,
+`scatterStraight`, `comboBarLinePrimary` (the line on the columns' own axis),
+`comboBarLineSecondary` (the line bare, on a secondary axis),
+`comboAreaColumn` (stacked areas, the last series as columns over them),
+`bubble` (series in pairs: y values, then sizes; `categories` are the x
+values), `stockHLC` and `stockOHLC` (three or four series in that order),
+`bubble3D` (the same, as spheres),
+`pie3D`, `bar3D` (3-D clustered column), `bar3DStacked`, `bar3DPercentStacked`,
+`bar3DStandard` (a row of columns per series; the three before it lie flat
+with `barDir:"bar"`), `line3D`, `area3D`, `area3DStacked`,
+`area3DPercentStacked`, `surface3D`, `contour`; and `waterfall`, `funnel`, `treemap`,
+`sunburst`, `histogram`, `pareto`, `boxWhisker`, which only PowerPoint 2016 or
+later and this app draw (other viewers leave the frame empty).
 
 | Field       | Type                                              | Notes                                                                                                                                                                                                     |
 | ----------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -211,15 +230,36 @@ Common mistakes
 
 ### addSmartArt
 
-`{layout,items:[…],offset}`
+`{layout,items:[…],offset,real?}`
 
-Inserts a SmartArt-style diagram built from grouped shapes.
+Inserts a SmartArt-style diagram built from grouped shapes. With `real: true`
+it is a real diagram instead: a graphic frame with its own data, layout, style
+and colour parts, which PowerPoint opens as SmartArt (Vertical Bullet List,
+Basic Process, Basic Cycle, Organization Chart, Basic Matrix, Basic Venn, Basic
+Pyramid). Fourteen more layouts are only ever a real diagram, with or without
+`real`: `verticalBlockList`, `horizontalBulletList`, `verticalChevronList`,
+`chevronList`, `continuousBlockProcess`, `pyramidList`, `basicTimeline`,
+`targetList`, `basicTarget`, `hierarchyList`, `radialList`,
+`verticalPictureAccentList`, `continuousPictureList`,
+`bendingPictureAccentList` (PowerPoint's layouts of those names; the last four
+have places for pictures, filled in the app). A real diagram is one object, not a group: its text is
+changed with `editSmartArtNode`, not with the text ops. `setFill` (a solid
+colour), `setStroke` (its colour) and `setFont` (bold, italic, underline,
+colour, font) on it apply to all its nodes at once, or with `node: [i]` (as in
+`editSmartArtNode`) to that one item. A real `matrix` draws its
+first four items, a real `venn`, `targetList` and `basicTarget` their first
+seven, `radialList` its first five; a real `list` shows an item's children in a block under it,
+`verticalBlockList` and `verticalChevronList` in a box beside it,
+`horizontalBulletList` in a box below it, `hierarchyList` in boxes of their own
+under it, a real `hierarchy` as boxes joined to it, level by level. Plain
+strings in a real `hierarchy` are the first over the rest.
 
-| Field  | Type                                                                                     | Notes                     |
-| ------ | ---------------------------------------------------------------------------------------- | ------------------------- |
-| layout | `"list"` / `"process"` / `"cycle"` / `"hierarchy"` / `"pyramid"` / `"matrix"` / `"venn"` |                           |
-| items  | string[]                                                                                 | 1..8 node texts, in order |
-| offset | `{x, y, cx, cy}` EMU                                                                     |                           |
+| Field  | Type                                                                                                                   | Notes                                                                                                                                 |
+| ------ | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| layout | `"list"` / `"process"` / `"cycle"` / `"hierarchy"` / `"pyramid"` / `"matrix"` / `"venn"`, or one of the fourteen above |                                                                                                                                       |
+| items  | array                                                                                                                  | Node texts, in order; an item may be `{text, children:[…]}` (tree levels in `hierarchy`, boxes in `hierarchyList`, bullets elsewhere) |
+| offset | `{x, y, cx, cy}` EMU                                                                                                   |                                                                                                                                       |
+| real   | boolean                                                                                                                | Optional; `true` writes a real diagram                                                                                                |
 
 ```json
 {
@@ -231,11 +271,199 @@ Inserts a SmartArt-style diagram built from grouped shapes.
 }
 ```
 
+### convertToSmartArt
+
+`{layout} — target.el = a text box, placeholder or shape with text`
+
+PowerPoint's "Convert to SmartArt". The element's paragraphs become the
+diagram's items (an indented paragraph nests under the one above: tree levels
+in `hierarchy`, bullets inside the node elsewhere; empty paragraphs are
+skipped). The diagram is a group of plain shapes that takes the element's
+frame, rotation and z-order; the element is deleted and the group's id is in
+the record's `created`. Run formatting is not carried over.
+
+| Field  | Type    | Notes                                                                              |
+| ------ | ------- | ---------------------------------------------------------------------------------- |
+| layout | string  | Same as `addSmartArt`                                                              |
+| real   | boolean | Optional, as in `addSmartArt`: a real diagram in the element's frame (not rotated) |
+
+```json
+{ "op": "convertToSmartArt", "target": { "slide": 0, "el": "e_TEXT" }, "layout": "process" }
+```
+
+### setSmartArtItems (not-ai-callable)
+
+`{items:[…]} — target.el = a real diagram (made with real: true)`
+
+Replaces the items of a real diagram (strings or `{text, children:[…]}`, as in
+`addSmartArt`). An item keeps the point at its place among its siblings, with
+its formatting; the cached drawing follows. The element keeps its id (also in
+the record's `after.elementId`). A diagram PowerPoint made is taken too: in a
+layout this app also has (`slides read` shows `diagram.edit: "all"`) like one
+of its own; in any other layout (`diagram.edit: "text"`) only with the same
+number and nesting of items, whose text is then replaced.
+
+### editSmartArtNode
+
+`{action,node?:[…],id?,text?,keepChildren?} — target.el = a real diagram`
+
+One of the SmartArt Design tab's actions on one item of a real diagram: one
+this app made, or one PowerPoint made in a layout this app also has (its own
+layout part stays in the file). `node` is the item's place as indexes from the
+top: `[1]` is the second item, `[1, 0]` the first item under it. The diagram
+keeps its nodes' formatting and is drawn again; the record's `after` has its
+`elementId` and `node`, the place of the item acted on (or added) afterwards.
+A PowerPoint diagram in any other layout (`slides read` shows
+`diagram.edit: "text"`) takes `setText` only: the text changes in the shape the
+file drew for the item, which stays where and as large as it was. A line feed
+in `text` is another paragraph of the same item, not another item.
+
+| Field        | Type      | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| action       | string    | `addAfter` / `addBefore` (a new item beside it), `addAbove` (a new item in its place, with it underneath), `addBelow` / `addBullet` (a new last item under it), `addAssistant` (the same, as an assistant: Organization Chart only; on an assistant it adds another assistant of the same item), `promote` / `demote` (a level up or down with what is under it, as in an outline), `moveBefore` / `moveAfter` (swap with its neighbour), `delete`, `setText` |
+| node         | integer[] | The item's place; required unless `id` is given                                                                                                                                                                                                                                                                                                                                                                                                               |
+| id           | string    | Instead of `node`: the item's model id in the data part (`dgm:pt modelId`), which names it wherever it has moved to                                                                                                                                                                                                                                                                                                                                           |
+| text         | string    | The new item's text for the add actions (empty when left out); required for `setText`                                                                                                                                                                                                                                                                                                                                                                         |
+| keepChildren | boolean   | `delete` only: the items under it take its place instead of going with it                                                                                                                                                                                                                                                                                                                                                                                     |
+
+```json
+{
+  "op": "editSmartArtNode",
+  "target": { "slide": 0, "el": "e_DIAGRAM" },
+  "action": "addAfter",
+  "node": [0],
+  "text": "Review"
+}
+```
+
+Common mistakes
+
+- Using the text ops on a diagram: its text is changed with `setText` here, one item at a time.
+- `promote` on a top-level item, `demote` or `moveBefore` on a first item, `delete` on the only item: refused, nothing changes.
+- Anything but `setText` on a diagram whose `diagram.edit` is `"text"`: refused; `convertSmartArt` to shapes first if its structure must change.
+
+### setSmartArtLayout
+
+`{layout} — target.el = a real diagram`
+
+Change Layout: the same items, with their text, levels and formatting, in
+another layout that exists as a real diagram (the `layout` names of
+`addSmartArt`).
+
+```json
+{ "op": "setSmartArtLayout", "target": { "slide": 0, "el": "e_DIAGRAM" }, "layout": "cycle" }
+```
+
+### setSmartArtDirection
+
+`{rtl:boolean} — target.el = a real diagram`
+
+Right to Left: `true` lays the diagram out as its mirror image (the first item
+at the right, a cycle counterclockwise), `false` back. For every layout but
+`list` and `pyramid`, which are the same in both directions and refuse it.
+
+```json
+{ "op": "setSmartArtDirection", "target": { "slide": 0, "el": "e_DIAGRAM" }, "rtl": true }
+```
+
+### setSmartArtColors
+
+`{colors?:string,accent?:1|2|3|4|5|6,recolorPictures?:boolean} — target.el = a real diagram`
+
+Change Colors: one of the choices of PowerPoint's gallery, written as a colours
+part of this app's own. `colors` names it: `accentN` (Colored Fill), with
+`Outline`, `Range` (Gradient Range), `Loop` (Gradient Loop) or `Clear`
+(Transparent Gradient Range) after it for the others of an accent, e.g.
+`accent2Outline`; `colorful`, `colorful2to3` … `colorful5to6`; `dark1Outline`,
+`dark2Outline`, `dark2Fill`. `accent: N` is short for `colors: "accentN"`. A
+range goes over the nodes from the first to the last. A colour set for all the
+nodes with `setFill` / `setStroke` goes; one set for a single node (`node`)
+stays.
+
+`recolorPictures` is PowerPoint's Recolor Pictures in SmartArt Graphic, alone
+or with a choice: `true` shows every picture of the diagram in two tones of the
+colour its place has and keeps them so through later colours and pictures,
+`false` shows them as they were put in. Refused for a diagram with no picture.
+
+```json
+{ "op": "setSmartArtColors", "target": { "slide": 0, "el": "e_DIAGRAM" }, "colors": "colorful" }
+```
+
+### setSmartArtStyle
+
+`{style:string} — target.el = a real diagram`
+
+SmartArt Styles: one of the choices of PowerPoint's gallery, written as a quick
+style part of this app's own: `simple` (Simple Fill), `whiteOutline`, `subtle`,
+`moderate`, `intense`, `polished`, `inset`, `cartoon`, `powder`, `brickScene`,
+`flatScene`, `metallicScene`, `sunsetScene`, `birdsEyeScene`.
+
+```json
+{ "op": "setSmartArtStyle", "target": { "slide": 0, "el": "e_DIAGRAM" }, "style": "moderate" }
+```
+
+### resetSmartArt
+
+`{} — target.el = a real diagram`
+
+Reset Graphic: takes off the fill, outline and font formatting set on the
+diagram or on single nodes. Items, levels and the layout stay. Refused when
+there is nothing to take off.
+
+```json
+{ "op": "resetSmartArt", "target": { "slide": 0, "el": "e_DIAGRAM" } }
+```
+
+### convertSmartArt
+
+`{to:"shapes"|"text"} — target.el = a real diagram`
+
+Convert to Shapes: the diagram becomes an ordinary group of shapes that looks
+the same, in its place and z-order. Convert to Text: it becomes a bulleted text
+box, one paragraph an item, indented by level. Either way the diagram is gone
+and the new element's id is in the record's `created`. Any diagram whose items
+`slides read` lists can be converted, PowerPoint's in any layout included.
+
+```json
+{ "op": "convertSmartArt", "target": { "slide": 0, "el": "e_DIAGRAM" }, "to": "shapes" }
+```
+
+### setSmartArtPicture (not-ai-callable)
+
+`{node?:[i]|id?,bytes:base64|dataURL,ext?}|{node?,id?,remove:true} — target.el = a real diagram in a picture layout`
+
+Puts a picture in a picture place of a real diagram, or takes it out. The
+picture layouts are `verticalPictureAccentList`, `continuousPictureList` and
+`bendingPictureAccentList` (one place a top-level item, named by `node` or
+`id`) and `radialList` (one place for the whole diagram: no `node`). The
+picture is cut to fill the place, keeping its proportions. It stays with its
+item through later edits and through a change to another picture layout
+(between `radialList` and the lists it goes with the first item); a layout
+without picture places drops it. A picture list PowerPoint made takes a
+picture where its own presentation has a place for one. Bytes payload from the
+UI file picker.
+
 ### addMedia (not-ai-callable)
 
 `{kind:"video"|"audio",bytes:base64|dataURL,ext,offset}`
 
 Embeds a video or audio file; bytes payload from the UI file picker.
+
+### addOleObject (not-ai-callable)
+
+`{bytes:base64|dataURL,ext:"docx"|"docm"|"doc"|"xlsx"|"xlsm"|"xlsb"|"xls"|"pptx"|"pptm"|"ppt"|"bin",icon:base64,offset,content?:{cx,cy}}`
+
+Embeds an Office file whole as an object (Insert > Object); bytes payload from the UI file picker or a new empty file, `icon` is the PNG drawn in the frame. `bin` is any other file as a Package object: `bytes` is then the compound file holding it, and it is shown as an icon only. Without `content` the object is shown as an icon; with it the object shows its content, `icon` is a picture of the file's first page and `content` that picture's unscaled size in EMU.
+
+### setOleObjectData (not-ai-callable)
+
+`{bytes:base64|dataURL,preview?:{png:base64,cx,cy}} — the embedded file of an object, replaced`
+
+Puts an edited copy of the file in the place of the one an embedded object
+holds (what the file's own app saved after the object was opened). The object,
+its icon and its place on the slide stay as they are. An object shown as its
+content takes `preview` (a picture of the edited file, `cx`/`cy` its unscaled
+size in EMU) as its new picture and keeps the scale it was shown at.
 
 ### addNarration (not-ai-callable)
 

@@ -6,7 +6,7 @@ Only fix objective defects supported by that geometry evidence:
 - clearly unintentional overlaps called out by the deterministic audit
 - objectively inconsistent alignment or spacing among repeated elements when the inventory proves it
 
-Use execute_slide_script and batch every change for this page into as few calls as possible; call read_slide first if you need fresher geometry than the inventory. Preserve the page's content, visual identity, and intended composition. After editing, use the tool's layout-audit feedback to correct any new defect.
+Use execute_slide_script and put every change for this page into one call: the page takes one fix, from the inventory as given, and there is no second call. Preserve the page's content, visual identity, and intended composition.
 
 Because you cannot see the rendering, DO NOT judge or change contrast, image crop/distortion, visual hierarchy, typography aesthetics, whitespace balance, colors, or any other appearance-dependent detail. Do not infer a visual problem that the inventory or audit does not establish.
 

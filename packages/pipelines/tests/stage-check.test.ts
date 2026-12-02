@@ -92,6 +92,39 @@ describe('style palette', () => {
     expect(offPaletteColors(p.spec, new Set(['#0E1A2B']))).toEqual(['#F5F5F5', '#1F3A5F'])
   })
 
+  it('reads the text and colors of tables and charts', () => {
+    const parsed = parsePageSpec(
+      JSON.stringify({
+        elements: [
+          {
+            type: 'table',
+            x: 0,
+            y: 0,
+            w: 400,
+            h: 100,
+            border: { color: '#DDDDDD' },
+            rows: [[{ text: 'Fuel', fill: '#1F3A5F', color: '#F5F5F5' }, '+31%']],
+          },
+          {
+            type: 'chart',
+            chart: 'pie',
+            x: 0,
+            y: 200,
+            w: 400,
+            h: 300,
+            title: 'Where the margin went',
+            categories: ['Wages'],
+            series: [{ name: 'Share', values: [18] }],
+            colors: ['#C2410C'],
+          },
+        ],
+      }),
+    )
+    if (!parsed.ok) throw new Error(parsed.error)
+    expect(pageColors(parsed.spec)).toEqual(['#DDDDDD', '#1F3A5F', '#F5F5F5', '#C2410C'])
+    expect(checkPageAgainstOutline({}, parsed.spec, { ...entry, image_queries: [] }, 0)).toEqual([])
+  })
+
   it('never flags white or black and skips the check without a palette', () => {
     const p = page({}, ['x'])
     p.spec.elements.push({

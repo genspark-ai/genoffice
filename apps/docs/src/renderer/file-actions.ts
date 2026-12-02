@@ -103,6 +103,7 @@ import {
   setHyphenation,
   type HyphenationSettings,
 } from './editor/hyphenation'
+import { forgetKeptIgnoredOnce } from './editor/spell-menu'
 import { setMathWrapRules } from './editor/math-wrap'
 import { documentTextContext } from './text-layout/document-context'
 import { setOpenDocumentText } from './text-layout/open-document'
@@ -402,8 +403,10 @@ export function hasUnanchoredComments(comments: CommentInfo[], blocks: Block[]):
     for (const r of b.runs ?? []) for (const id of r.commentIds ?? []) anchored.add(id)
     for (const row of b.table?.rows ?? [])
       for (const cell of row)
-        for (const p of cell.richParas ?? [])
+        for (const p of cell.richParas ?? []) {
+          for (const id of [...(p.commentStarts ?? []), ...(p.commentEnds ?? [])]) anchored.add(id)
           for (const r of p.runs) for (const id of r.commentIds ?? []) anchored.add(id)
+        }
     // bare w:commentReference on a text-less run never becomes a mark, but the
     // margin bubble overlay anchors it to the block (margin-annotations.ts)
     if (b.originalXml) {
@@ -532,6 +535,7 @@ function applyDocLayoutSettings(editor: Editor, parsed: ParsedDocFull): void {
   if (lang) editor.view.dom.setAttribute('lang', lang)
   else editor.view.dom.removeAttribute('lang')
   setHyphenation(editor, hyphenationConfigOf(parsed, parsed.autoHyphenation === true))
+  forgetKeptIgnoredOnce()
 }
 
 /**
@@ -877,7 +881,8 @@ export async function withDesignDefault(
     !look?.spacing &&
     !look?.page &&
     !look?.font &&
-    !look?.styles
+    !look?.styles &&
+    !look?.drawingGrid
   )
     return blank
   const parsed = await parseDocx(blank)
@@ -910,6 +915,7 @@ export async function withDesignDefault(
     themeFonts: look.fonts,
     themeColors: look.colors,
     themeFormat: look.format,
+    drawingGrid: look.drawingGrid,
     ...(page && section && fits
       ? {
           section,

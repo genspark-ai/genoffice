@@ -1,6 +1,6 @@
 /**
- * Plain-text reading of an OMML fragment for the equation run's fallback text
- * (what older readers, the GenOffice preview and `slides read` show):
+ * Plain-text reading of an OMML fragment: the equation run's display text
+ * (find, outline, `slides read`, and the drawing when no math font is at hand):
  * fractions as a/b, scripts as x^2 / x_i, radicals as √(x), n-ary operators
  * with their limits. Structure-only: anything unknown flattens to its text.
  */
@@ -140,7 +140,33 @@ function lin(n: Node): string {
   }
 }
 
+const LATIN_ALPHABETS = [0x1d400, 0x1d434, 0x1d468]
+const GREEK_ALPHABETS = [0x1d6a8, 0x1d6e2, 0x1d71c]
+
+/**
+ * Letters and digits of the mathematical alphabets (PowerPoint keeps its variables in
+ * the italic one) as the plain characters a reader types and searches for.
+ */
+function plainLetters(text: string): string {
+  return text.replace(/\u210e|[\u{1d400}-\u{1d7ff}]/gu, (ch) => {
+    if (ch === '\u210e') return 'h'
+    const cp = ch.codePointAt(0)!
+    for (const base of LATIN_ALPHABETS) {
+      const at = cp - base
+      if (at >= 0 && at < 52) return String.fromCharCode(at < 26 ? 0x41 + at : 0x61 + at - 26)
+    }
+    for (const base of GREEK_ALPHABETS) {
+      const at = cp - base
+      if (at >= 0 && at < 25) return String.fromCodePoint(0x391 + at)
+      if (at > 25 && at < 51) return String.fromCodePoint(0x3b1 + at - 26)
+    }
+    return cp >= 0x1d7ce && cp <= 0x1d7d7 ? String.fromCharCode(0x30 + cp - 0x1d7ce) : ch
+  })
+}
+
 /** `<m:oMath>…</m:oMath>` (or bare OMML children) → one line of plain text. */
 export function ommlToText(xml: string): string {
-  return lin(parse(xml)).replace(/\s+/g, ' ').trim()
+  return plainLetters(lin(parse(xml)))
+    .replace(/\s+/g, ' ')
+    .trim()
 }

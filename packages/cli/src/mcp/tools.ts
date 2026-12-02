@@ -410,7 +410,7 @@ export const TOOLS: ToolSpec[] = [
     verb: 'check',
     readOnly: true,
     description:
-      'Check a deck-flow file on disk: an outline.json (core hook and page plan) or one page spec, which is checked against outline.json and style.md beside it or one folder up. The deck_* tools call this for you; use it directly when the files were written by other means.',
+      'Check a deck-flow file on disk: an outline.json (core hook and page plan) or one page spec, which is checked against outline.json and style.json beside it or one folder up. The deck_* tools call this for you; use it directly when the files were written by other means.',
     positionals: [{ key: 'file', description: 'path of outline.json or a page .json' }],
     options: ['outline', 'page'],
   },

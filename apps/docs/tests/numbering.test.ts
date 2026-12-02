@@ -432,6 +432,38 @@ describe('computeListMarkers', () => {
     expect(substituteBullet('1.')).toBeNull()
   })
 
+  it('a symbol bullet on an atLeast item lifts the natural single line, without the inherited multiple', async () => {
+    const numberingXml =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n' +
+      '<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+      '<w:abstractNum w:abstractNumId="0">' +
+      '<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="&#xF0B7;"/>' +
+      '<w:rPr><w:rFonts w:ascii="Symbol" w:hAnsi="Symbol"/><w:sz w:val="20"/></w:rPr></w:lvl>' +
+      '</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>' +
+      '</w:numbering>'
+    const face = '<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/><w:sz w:val="22"/>'
+    const source = await buildDocx({
+      bodyXml:
+        '<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>' +
+        `<w:spacing w:line="27" w:lineRule="atLeast"/><w:rPr>${face}</w:rPr></w:pPr>` +
+        `<w:r><w:rPr>${face}</w:rPr><w:t>item</w:t></w:r></w:p>`,
+      numberingXml,
+    })
+    const parsed = await parseDocx(source)
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+    })
+    editor.storage.listNumbering.defs = parsed.numbering
+    editor.commands.setContent(blocksToPmDoc(parsed.blocks) as never)
+    const style = editor.view.dom.querySelector('.doc-li')!.getAttribute('style') ?? ''
+    // Symbol 10pt ascent 10.05 + Courier New 11pt descent 3.30: Word paces these lines 13.4
+    const lh = /--li-marker-lh: calc\(([\d.]+)pt/.exec(style)
+    expect(Number(lh?.[1])).toBeCloseTo(13.36, 1)
+    expect(style).toContain('(1 - 1) * var(--doc-line-factor,1.2) * 11pt')
+    editor.destroy()
+  })
+
   it('substitutes uncovered symbol bullets with the alias glyph at the declared size and follows the paragraph mark size', async () => {
     const numberingXml =
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n' +

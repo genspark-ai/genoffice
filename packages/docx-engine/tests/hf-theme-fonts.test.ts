@@ -56,9 +56,9 @@ describe('header/footer theme font references', () => {
     expect(footer.themeRFonts).toEqual({ fontAscii: 'Calibri' })
   })
 
-  it('leaves the style chain in charge when no theme part exists', async () => {
+  it("resolves against Word's own theme when no theme part exists", async () => {
     const doc = await parseWithFooter(THEMED, false)
-    expect(doc.footerParas![0].runs[0].fontAscii).toBeUndefined()
+    expect(doc.footerParas![0].runs[0].fontAscii).toBe('Aptos')
   })
 
   it('keeps explicit footer fonts untouched', async () => {

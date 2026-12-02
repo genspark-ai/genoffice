@@ -85,8 +85,8 @@ export const ko = {
   appScSpikeInsert: '스파이크 내용 삽입',
   appScPromoteHeading: '제목 수준 올리기',
   appScDemoteHeading: '제목 수준 내리기',
-  appScOutlineExpand: '제목 펼치기(개요 보기)',
-  appScOutlineCollapse: '제목 접기(개요 보기)',
+  appScOutlineExpand: '제목 펼치기',
+  appScOutlineCollapse: '제목 접기',
   appScLockFields: '필드 잠금',
   appScUnlockFields: '필드 잠금 해제',
   appScUnlinkFields: '필드 연결 끊기',
@@ -313,6 +313,7 @@ export const ko = {
   // Compare
   appCombineDone:
     '{name}과(와) 병합함: 삽입 {ins}건, 삭제 {del}건, 서식 변경 {fmt}건을 {author}의 변경 내용으로 표시했습니다.',
+  appCombineMoved: '이동: {n}개.',
   appCombineSame: '{name}의 텍스트가 이 문서와 같습니다. 병합할 내용이 없습니다.',
   appCombineSkipped: '서로 다르지만 그대로 둔 표 또는 개체: {n}개.',
   appCombineUnrelated: '{name}에는 이 문서와 공통된 단락이 없어 병합하지 않았습니다.',
@@ -365,6 +366,9 @@ export const ko = {
   appSaveShortcutTip: '저장 (⌘S)',
   appUndo: '실행 취소',
   appRedo: '다시 실행',
+  appUndoNamed: '{name} 실행 취소',
+  appRedoNamed: '{name} 다시 실행',
+  appUndoTyping: '입력',
   // Start screen
   appStartOpening: '여는 중…',
   appDocPwdTitle: '암호로 보호됨',

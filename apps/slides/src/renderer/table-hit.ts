@@ -38,6 +38,15 @@ export function tableCellAtPoint(
   )
 }
 
+/** Whether a point in table-local coordinates lies on the table's frame: the band along its outer edge that selects and moves the table instead of picking a cell (PowerPoint). */
+export function tableFrameHit(
+  box: { w: number; h: number },
+  point: { x: number; y: number },
+  band: number,
+): boolean {
+  return point.x < band || point.y < band || point.x > box.w - band || point.y > box.h - band
+}
+
 export function tableCellOverlayBox(
   box: {
     x: number

@@ -52,6 +52,7 @@ function fixture(disabled: string[] = [], overrides: KeyOverrides = {}) {
     aboutMenuItem: () => ({}),
     app: { name: 'Synthetic' },
     extraFileMenuItems: [],
+    docsMenuDecorator: null,
     shellHooks: null,
     activeCommandState: () => ({ checked: [], disabled }),
     COMMAND_ITEM_ID: 'docs-cmd:',

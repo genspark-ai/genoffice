@@ -14,11 +14,14 @@ import { collectFields, toggleAllFieldCodes } from '../src/renderer/editor/field
 import { inlineToRuns } from '../src/renderer/editor/convert'
 import {
   foldsForLevel,
+  hiddenOutlineHeadings,
+  outlineFolded,
   outlineViewKey,
   showOutlineLevel,
 } from '../src/renderer/editor/outline-view'
 import { currentBrowseObject, goToPosition, setBrowseObject } from '../src/renderer/editor/goto'
 import { parseCaretMove } from '../src/renderer/editor/caret-keys'
+import { headingKey } from '../src/renderer/editor/nav-outline'
 import { neighbourWindow } from '../src/renderer/window-order'
 import { MENU_COMMAND_HANDLERS, type CommandHost } from '../src/renderer/commands/menu-commands'
 
@@ -181,6 +184,33 @@ describe('Outline view levels', () => {
     expect(levels(foldsForLevel(refs, 1))).toEqual(['A', 'B'])
     expect(levels(foldsForLevel(refs, 2))).toEqual(['A1', 'B'])
     expect(foldsForLevel(refs, 3)).toEqual([])
+  })
+
+  it('hides a heading deeper than the level shown where the document skips levels', () => {
+    const refs = [
+      { level: 3, text: 'early' },
+      { level: 1, text: 'A' },
+      { level: 3, text: 'A deep' },
+      { level: 4, text: 'A deeper' },
+      { level: 2, text: 'A1' },
+      { level: 3, text: 'A1a' },
+      { level: 1, text: 'B' },
+    ]
+    const shown = (folds: string[]) => {
+      const hidden = hiddenOutlineHeadings(refs, new Set(folds))
+      return refs.filter((_, i) => !hidden.has(i)).map((ref) => ref.text)
+    }
+    const two = foldsForLevel(refs, 2)
+    expect(shown(two)).toEqual(['A', 'A1', 'B'])
+    expect(shown(foldsForLevel(refs, 1))).toEqual(['A', 'B'])
+    expect(shown(foldsForLevel(refs, 3))).toEqual(['early', 'A', 'A deep', 'A1', 'A1a', 'B'])
+    // A reads as folded, and opening it brings back only what is under it
+    const a = headingKey(refs[1]!)
+    expect(outlineFolded(new Set(two), a)).toBe(true)
+    expect(two).not.toContain(a)
+    const opened = two.filter((key) => !key.endsWith(`:${a}`))
+    expect(opened).toHaveLength(two.length - 1)
+    expect(shown(opened)).toEqual(['A', 'A deep', 'A deeper', 'A1', 'B'])
   })
 
   it('shows a level or every heading in Outline view only', () => {

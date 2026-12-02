@@ -610,6 +610,145 @@ test('page fields in text boxes and a page reference into a footnote are saved w
   }
 })
 
+const ENDNOTES =
+  `<?xml version="1.0" encoding="UTF-8"?><w:endnotes ${W}>` +
+  '<w:endnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:endnote>' +
+  '<w:endnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:endnote>' +
+  `<w:endnote w:id="2"><w:p><w:r><w:endnoteRef/></w:r>${text(' A first note')}</w:p></w:endnote>` +
+  '<w:endnote w:id="3"><w:p><w:r><w:endnoteRef/></w:r><w:bookmarkStart w:id="91" w:name="EndNoted"/>' +
+  `${text(' A note at the end of the document')}<w:bookmarkEnd w:id="91"/></w:p></w:endnote></w:endnotes>`
+
+const MANY_WORDS = Array.from({ length: 1100 }, (_, i) => `word${i}`).join(' ')
+/**
+ * A reference into an endnote from the first sheet, and a text box whose paragraph also holds
+ * text enough to run on to the next sheet.
+ */
+const ENDNOTE_BODY =
+  `<w:p>${text('Line 1')}<w:r><w:endnoteReference w:id="2"/></w:r><w:r><w:endnoteReference w:id="3"/></w:r></w:p>` +
+  `<w:p>${text('End note page: ')}${field('PAGEREF EndNoted \\h', '0', true)}</w:p>` +
+  textBox(63, 'TopAndBottom', text('Boxed ') + field('PAGE', '0', true)).replace(
+    /<\/w:p>$/,
+    `${text(MANY_WORDS)}</w:p>`,
+  ) +
+  para('Last line ')
+
+test('a page reference into an endnote, a text box in a paragraph over two sheets and a field put in under Multiple Pages are saved with their sheet', async () => {
+  test.setTimeout(180_000)
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genoffice-e2e-page-fields-endnote-')))
+  const docPath = join(dir, 'endnote.docx')
+  const zip = await JSZip.loadAsync(
+    await docx(ENDNOTE_BODY + `<w:sectPr>${FOOTER_REF}${PAGE_SETUP}</w:sectPr>`),
+  )
+  zip.file('word/endnotes.xml', ENDNOTES)
+  const rels = 'word/_rels/document.xml.rels'
+  zip.file(
+    rels,
+    (await zip.file(rels)!.async('string')).replace(
+      '</Relationships>',
+      '<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/endnotes" Target="endnotes.xml"/></Relationships>',
+    ),
+  )
+  const types = '[Content_Types].xml'
+  zip.file(
+    types,
+    (await zip.file(types)!.async('string')).replace(
+      '</Types>',
+      '<Override PartName="/word/endnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml"/></Types>',
+    ),
+  )
+  writeFileSync(docPath, await zip.generateAsync({ type: 'nodebuffer' }))
+  const launched = await launchShell({
+    onboardingSeen: true,
+    videoDir: VIDEO_DIR,
+    openFile: docPath,
+  })
+  try {
+    const { app } = launched
+    const page = await waitForPageWithUrl(app, '://docs/')
+    await expect(page.locator('.doc-page p', { hasText: 'Last line' }).first()).toBeVisible({
+      timeout: 30_000,
+    })
+    await expect(async () => {
+      await caretIn(page, 'Last line ')
+      await page.keyboard.type('!')
+      await expect(page.locator('.doc-page p', { hasText: 'Last line !' })).toHaveCount(1, {
+        timeout: 1000,
+      })
+    }).toPass({ timeout: 15_000 })
+    await page.waitForTimeout(2500)
+    // read off the DOM: the sheet that draws the endnote, and the sheets of the box and of its block
+    const drawn = await page.evaluate(() => {
+      const footers = [
+        ...document.querySelectorAll('.page-gap-hf.page-hf-footer'),
+        ...document.querySelectorAll('.page-wrap > .page-hf-footer'),
+      ]
+      const turns = footers.slice(0, -1).map((f) => f.getBoundingClientRect().top)
+      const sheetAt = (y: number) => turns.filter((t) => t < y).length
+      const numbers = footers.map((f) => (f.textContent ?? '').replace('Sheet', '').trim())
+      const box = document.querySelector('.doc-page .doc-textbox')?.getBoundingClientRect()
+      const block = document
+        .querySelector('.doc-page .doc-textbox')
+        ?.closest('.doc-page > *')
+        ?.getBoundingClientRect()
+      const holding = (words: string) =>
+        [...document.querySelectorAll('.page-wrap *')]
+          .filter((el) => (el.textContent ?? '').includes(words))
+          .sort((a, b) => (a.textContent ?? '').length - (b.textContent ?? '').length)[0]
+      const note = holding('A note at the end of the document')
+      const last = holding('Last line !')
+      return {
+        last: last ? sheetAt(last.getBoundingClientRect().top + 1) : -1,
+        numbers,
+        box: box ? [sheetAt(box.top + 1), sheetAt(box.bottom - 1)] : null,
+        block: block ? [sheetAt(block.top + 1), sheetAt(block.bottom - 1)] : null,
+        note: note ? sheetAt(note.getBoundingClientRect().top + 1) : -1,
+      }
+    })
+    await page.screenshot({ path: test.info().outputPath('page-fields-endnote.png') })
+    test.info().annotations.push({ type: 'drawn', description: JSON.stringify(drawn) })
+    expect(drawn.numbers.length).toBeGreaterThan(1)
+    expect(drawn.note).toBeGreaterThan(0)
+    expect(drawn.box).not.toBeNull()
+    await saveFromMenu(app)
+    await expect
+      .poll(async () => /Last line !+</.test(await part(docPath, 'word/document.xml')), {
+        timeout: 30_000,
+      })
+      .toBe(true)
+    const saved = savedFields(await part(docPath, 'word/document.xml'))
+    expect(saved.map((f) => f.instr)).toEqual(['PAGEREF EndNoted \\h', 'PAGE'])
+    expect(saved[0]).toMatchObject({ result: drawn.numbers[drawn.note], dirty: false })
+    // the box on one sheet takes that sheet, whatever its paragraph runs over; over two it waits
+    const [boxTop, boxBottom] = drawn.box!
+    if (boxTop === boxBottom)
+      expect(saved[1]).toMatchObject({ result: drawn.numbers[boxTop], dirty: false })
+    else expect(saved[1].dirty).toBe(true)
+    // the endnote was not typed into: its entry and its bookmark are the file's
+    expect(await part(docPath, 'word/endnotes.xml')).toBe(ENDNOTES)
+
+    // ---- Multiple Pages draws the same sheets as a grid: a field put in there takes its sheet ----
+    await page.locator('.ribbon-tab', { hasText: /^View$/ }).click()
+    await page.locator(':is(.rb-big, .rb-small)', { hasText: /^Multiple Pages$/ }).click()
+    await page.locator('.doc-zoom.multipage').waitFor({ timeout: 15_000 })
+    await insertField(app, page, 'Last line ', 'PAGE')
+    await saveFromMenu(app)
+    await expect
+      .poll(async () => savedFields(await part(docPath, 'word/document.xml')).length, {
+        timeout: 30_000,
+      })
+      .toBe(3)
+    const gridded = savedFields(await part(docPath, 'word/document.xml'))
+    expect(gridded[2]).toMatchObject({
+      instr: 'PAGE \\* MERGEFORMAT',
+      result: drawn.numbers[drawn.last],
+      dirty: false,
+    })
+  } finally {
+    await closeAndSaveVideo(launched, VIDEO_DIR)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 const LONG = 14
 const WORDS = Array.from({ length: 150 }, (_, i) => `word${i}`).join(' ')
 /** paragraphs of some ten lines, each with a bookmark that opens before its last word */

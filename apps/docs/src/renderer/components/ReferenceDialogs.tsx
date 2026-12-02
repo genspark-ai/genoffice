@@ -5,6 +5,7 @@ import type { Editor } from '@tiptap/core'
 import {
   CHAPTER_SEPARATORS,
   SEQ_NUMBER_FORMATS,
+  STYLEREF_NOT_FOUND,
   captionNumberingOfXml,
   generateCaptionXml,
   type Block,
@@ -752,6 +753,9 @@ export function CaptionModal({
     insertCaptionBlock(editor, blockOf(text.trim()), objectSelected ? position : 'below')
     renumberAfterInsert(editor, blocks, applied)
     onClose()
+    // the caption went in with Word's error text where the chapter number belongs: say why
+    if (chapter && shown.includes(STYLEREF_NOT_FOUND))
+      window.alert(t('ribbonCaptionNoChapterHeading', { n: chapter.style }))
   }
 
   if (formatting)

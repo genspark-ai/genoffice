@@ -62,7 +62,12 @@ async function clickMenu(app: ElectronApplication, path: string[]) {
       let items = Menu.getApplicationMenu()?.items
       let item: Electron.MenuItem | undefined
       for (const label of path) {
-        item = items?.find((candidate) => candidate.label === label)
+        item = items?.find(
+          (candidate) =>
+            candidate.label === label ||
+            // Undo and Redo name the step they would take
+            (/^(?:Undo|Redo)$/.test(label) && candidate.label.startsWith(`${label} `)),
+        )
         items = item?.submenu?.items
       }
       if (!item?.enabled) return false
@@ -232,7 +237,7 @@ const saveAs = async (app: ElectronApplication, out: string) => {
 }
 
 const COMPARE_MENU = ['Tools', 'Track Changes', 'Compare Documents…']
-const NEW_ONLY = ['moves', 'comments', 'headersFooters', 'notes', 'textBoxes', 'fields']
+const NEW_ONLY = ['comments', 'headersFooters', 'notes', 'textBoxes', 'fields']
 
 async function openReviewingPane(page: Page) {
   const toggle = page
@@ -294,7 +299,7 @@ test.describe('docs Compare Documents and Combine Documents', () => {
       await expect(target('revised')).toBeDisabled()
       for (const name of NEW_ONLY)
         await expect(dialog.locator(`input[name="compare-${name}"]`)).toBeDisabled()
-      for (const name of ['formatting', 'caseChanges', 'whiteSpace', 'tables'])
+      for (const name of ['moves', 'formatting', 'caseChanges', 'whiteSpace', 'tables'])
         await expect(dialog.locator(`input[name="compare-${name}"]`)).toBeChecked()
       // swapped, the open document is the revised one and the changes can go into it
       await dialog.locator('button[name="compare-swap"]').click()
@@ -463,7 +468,7 @@ test.describe('docs Compare Documents and Combine Documents', () => {
       await expect(dialog.locator('h2')).toHaveText('Compare Documents')
       await expect(dialog.locator('input[name="compare-target"][value="new"]')).toBeChecked()
       await expect(dialog.locator('input[name="compare-level"][value="word"]')).toBeChecked()
-      for (const name of [...NEW_ONLY, 'caseChanges', 'whiteSpace', 'tables']) {
+      for (const name of [...NEW_ONLY, 'moves', 'caseChanges', 'whiteSpace', 'tables']) {
         await expect(dialog.locator(`input[name="compare-${name}"]`)).toBeEnabled()
         await expect(dialog.locator(`input[name="compare-${name}"]`)).toBeChecked()
       }
@@ -542,6 +547,63 @@ test.describe('docs Compare Documents and Combine Documents', () => {
       const pane = await openReviewingPane(reopened)
       await expect(pane.locator('.review-row', { hasText: 'second' }).first()).toBeVisible()
       await expect(pane.locator('.review-pane-author').first()).toHaveText('Opposing Counsel')
+    } finally {
+      await closeAndSaveVideo(launched)
+    }
+  })
+
+  test('Compare asks first when a document holds tracked changes: No goes back to the dialog, Yes compares with them accepted', async () => {
+    test.setTimeout(240_000)
+    const abe = 'w:author="Abe Origin" w:date="2026-11-01T08:00:00Z"'
+    writeFileSync(
+      docPath,
+      await docxWith(
+        `<w:p>${run('The ')}<w:ins w:id="5" ${abe}>${run('old ')}</w:ins>${run('cat sat on the mat.')}</w:p>` +
+          para('Signed by both parties.'),
+      ),
+    )
+    writeFileSync(
+      revisedPath,
+      await docxSavedBy(['The old cat sat by the door.', 'Signed by both parties.'], REVISER),
+    )
+    const launched = await launchShell({
+      onboardingSeen: true,
+      videoDir: 'docs-compare-tracked-prompt',
+      openFile: docPath,
+    })
+    try {
+      const { app } = launched
+      const page = await waitForPageWithUrl(app, '://docs/')
+      await expect(
+        page.locator('.doc-page p', { hasText: 'Signed by both parties.' }).first(),
+      ).toBeVisible({ timeout: 30_000 })
+      const { dialog, ok } = await openDialog(app, page, COMPARE_MENU, revisedPath)
+      await ok.click()
+      const ask = page.locator('.cmp-ask')
+      await expect(ask).toBeVisible()
+      await expect(ask).toContainText('contain tracked changes')
+      await expect(ask).toContainText('treated as accepted')
+      await expect(dialog).toHaveCount(0)
+
+      // No: nothing is compared and the dialog is back as it was left
+      await ask.locator('button[name="compare-tracked-no"]').click()
+      await expect(ask).toHaveCount(0)
+      await expect(dialog).toBeVisible()
+      await expect(dialog.locator('select[name="compare-revised"] option:checked')).toHaveText(
+        'revised.docx',
+      )
+      await expect(page.locator('.status-msg')).not.toContainText('Comparison opened')
+
+      // Yes: the comparison runs, reading the tracked insertion as part of the text
+      await dialog.getByRole('button', { name: 'OK', exact: true }).click()
+      await ask.locator('button[name="compare-tracked-yes"]').click()
+      await expect(page.locator('.status-msg')).toContainText(
+        'Comparison opened in a new document:',
+      )
+      const result = await resultPage(app, page)
+      await expect(result.locator('.doc-ins').filter({ hasText: 'door' })).toHaveCount(1)
+      await expect(result.locator('.doc-del').filter({ hasText: 'mat' })).toHaveCount(1)
+      await expect(result.locator('.doc-ins').filter({ hasText: 'old' })).toHaveCount(0)
     } finally {
       await closeAndSaveVideo(launched)
     }
@@ -738,8 +800,8 @@ test.describe('docs Compare Documents and Combine Documents', () => {
       await expect(page.locator('.doc-page .doc-del')).toHaveCount(0)
 
       const result = await resultPage(app, page)
-      await expect(result.locator('.doc-ins').filter({ hasText: 'by the door' })).toHaveCount(1)
-      await expect(result.locator('.doc-del').filter({ hasText: 'on the mat' })).toHaveCount(1)
+      await expect(result.locator('.doc-ins').filter({ hasText: 'door' })).toHaveCount(1)
+      await expect(result.locator('.doc-del').filter({ hasText: 'mat' })).toHaveCount(1)
       await expect(result.locator('.doc-ins').filter({ hasText: 'old' })).toHaveCount(1)
       const pane = await openReviewingPane(result)
       await expect.poll(authorsIn(pane)).toEqual(['Abe Origin', 'Bea Revise', REVISER])
@@ -888,9 +950,12 @@ test.describe('docs Compare Documents and Combine Documents', () => {
       // written into the open document, formatting is compared too
       await expect(dialog.locator('input[name="compare-formatting"]')).toBeEnabled()
       await expect(dialog.locator('input[name="compare-formatting"]')).toBeChecked()
-      await expect(dialog.locator('input[name="compare-moves"]')).toBeDisabled()
+      // and so are moves: the sentence that changed place is one move, not a deletion and an insertion
+      await expect(dialog.locator('input[name="compare-moves"]')).toBeEnabled()
+      await expect(dialog.locator('input[name="compare-moves"]')).toBeChecked()
       await ok.click()
       await expect(page.locator('.status-msg')).toContainText('Combined with revised.docx')
+      await expect(page.locator('.status-msg')).toContainText('Moved: 1.')
       // the formatting changes are counted beside the insertions and deletions
       await expect(page.locator('.status-msg')).toContainText(/ [1-9]\d* formatting changes, /)
 
@@ -898,11 +963,26 @@ test.describe('docs Compare Documents and Combine Documents', () => {
       await expect(signedIn(page)).toHaveClass(/has-ppr-change/)
       await expect.poll(align(page)).toBe('center')
       await expect(page.locator('.doc-page table tr')).toHaveCount(3)
-      // a cell paragraph carries the record and is listed; the change bar is drawn for body paragraphs
-      await expect(page.locator('.doc-page td p', { hasText: 'Price' })).toHaveAttribute(
-        'data-ppr-change',
-        'true',
-      )
+      // a cell paragraph carries the record, is listed, and has a change bar beside it in the page margin
+      const price = page.locator('.doc-page td p', { hasText: 'Price' })
+      await expect(price).toHaveAttribute('data-ppr-change', 'true')
+      await expect
+        .poll(async () => {
+          const box = await price.boundingBox()
+          const bars = await page.locator('.change-bar').evaluateAll((els) =>
+            els.map((el) => {
+              const rect = el.getBoundingClientRect()
+              return [rect.top, rect.bottom]
+            }),
+          )
+          return (
+            !!box &&
+            bars.some(([top, bottom]) => top! <= box.y + 1 && bottom! >= box.y + box.height - 1)
+          )
+        })
+        .toBe(true)
+      // the bar is all that is drawn: the cell paragraph takes no indent or badge of its own
+      await expect(price).not.toHaveClass(/has-ppr-change/)
       let pane = await openReviewingPane(page)
       await expect(pane.locator('.review-row', { hasText: 'Paragraph formatted' })).toHaveCount(2)
       await expect(pane.locator('.review-pane-author')).toHaveText([REVISER])
@@ -916,6 +996,8 @@ test.describe('docs Compare Documents and Combine Documents', () => {
       let xml = await documentXml(docPath)
       expect(xml).toMatch(BODY_RECORD)
       expect(xml).toMatch(CELL_RECORD)
+      expect(xml.match(/<w:moveFrom /g)).toHaveLength(1)
+      expect(xml.match(/<w:moveTo /g)).toHaveLength(1)
       expect(xml).toMatch(/<w:del [^>]*><w:r>(?:<w:rPr>.*?<\/w:rPr>)?<w:drawing>/)
       expect(xml).toMatch(/<w:ins [^>]*><w:r>(?:<w:rPr>.*?<\/w:rPr>)?<w:drawing>/)
       const media = await mediaOf(docPath)
@@ -951,7 +1033,7 @@ test.describe('docs Compare Documents and Combine Documents', () => {
       page = await waitForPageWithUrl(app, '://docs/')
       await expect(signedIn(page)).toBeVisible({ timeout: 30_000 })
       await expect(page.locator('.doc-page table tr')).toHaveCount(3)
-      // a cell paragraph carries the record and is listed; the change bar is drawn for body paragraphs
+      // a cell paragraph carries the record and is listed
       await expect(page.locator('.doc-page td p', { hasText: 'Price' })).toHaveAttribute(
         'data-ppr-change',
         'true',

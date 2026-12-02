@@ -4,6 +4,7 @@ import type { Transaction } from '@tiptap/pm/state'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { searchPluginKey } from '../editor/extensions'
 import { HEADING_BODY_KEEP } from '../editor/heading-collapse'
+import { selectRanges } from '../editor/multi-select'
 import {
   HIGHLIGHT_CAP,
   RESULTS_LIST_CAP,
@@ -332,14 +333,14 @@ export function FindPanel({
     if (highlightAll) flushPending(queryRef.current)
     if (timerRef.current !== null) window.clearTimeout(timerRef.current)
     timerRef.current = null
-    const keep = (ranges: FindMatch[]) =>
+    const keep = (ranges: FindMatch[]) => {
+      const shown = ranges.slice(0, HIGHLIGHT_CAP)
       editor.view.dispatch(
-        editor.state.tr.setMeta(searchPluginKey, {
-          ranges: ranges.slice(0, HIGHLIGHT_CAP),
-          activeIndex: -1,
-          kept: true,
-        }),
+        editor.state.tr.setMeta(searchPluginKey, { ranges: shown, activeIndex: -1, kept: true }),
       )
+      // the hits are the selection too, so a formatting command reaches every one of them
+      selectRanges(editor.view, shown)
+    }
     const running = scanTokenRef.current
     if (running) running.aborted = true
     if (lateKeep) lateKeep.aborted = true

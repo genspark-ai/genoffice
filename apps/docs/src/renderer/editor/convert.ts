@@ -19,6 +19,7 @@ import {
   applyImageZOrder,
   applyShapeWrapAt,
   applyShapeZOrderAt,
+  moveShapeAnchorAt,
   patchImageParagraphXml,
   patchMathTokens,
   patchTableCellTexts,
@@ -64,6 +65,7 @@ import {
   type PropChangeInfo,
   type Run,
   type SaveBlock,
+  type ShapeAnchorMove,
   type SdtShell,
   type SectionInfo,
   type TableCell,
@@ -571,6 +573,7 @@ function blockToPmNode(
           previewText: block.previewText ?? '',
           imageDataUrl: block.imageDataUrl ?? null,
           imageVector: pictureVectorAttr(block.imageDataUrl, block.imageVectorUrl),
+          imageMetafile: block.imageMetafile ?? false,
           oleProgId: block.oleProgId ?? null,
           imageWidthPx: block.imageWidthPx ?? null,
           imageHeightPx: block.imageHeightPx ?? null,
@@ -640,6 +643,7 @@ function blockToPmNode(
           strayStyleId: block.strayStyleId ?? null,
           strayIndent: block.strayIndent ?? null,
           strayAlign: block.strayAlign ?? null,
+          strayBidi: block.strayBidi ?? null,
           strayList: block.strayList ?? null,
           formulaDisplay: block.formulaDisplay ?? null,
           chartDisplay: block.chartDisplay ?? null,
@@ -701,6 +705,10 @@ export function cellClipTwips(
 
 /** free side beside a text-anchored float below which Word's side text is only word fragments */
 const FLOAT_SIDE_MIN_TWIPS = 1440
+/** a w:tblpY band under one 12pt line hosts no anchor line (probe 2026-11-26: w:tblpY="1") */
+const FLOAT_BAND_MIN_TWIPS = 240
+/** side room under 0.25in takes no word; with more, a fitting word sits beside a w:tblpY="1" table (truths L853) */
+const FLOAT_WORD_ROOM_MIN_TWIPS = 360
 
 /** Word's per-line "next word fits" test beside a float (truths L858) passes
  *  trivially when the flow up to the next table has no words — blank or
@@ -826,8 +834,15 @@ export function tableModelToPmNode(
   )
   // a short table hung a positive w:tblpY below its anchor keeps floating: Word
   // fills that band with the anchor paragraph's lines, which only the float
-  // (shape-outside inset) reproduces
-  const bandFloat = (model.floatPos?.yTwips ?? 0) > 0 && minHeightTwips <= 6480
+  // (shape-outside inset) reproduces. Not a band under one line above a
+  // numeric-X table that leaves no word room: nothing sits above or beside it
+  const bandTwips = model.floatPos?.yTwips ?? 0
+  const lineless =
+    bandTwips < FLOAT_BAND_MIN_TWIPS &&
+    model.floatPos?.xSpec == null &&
+    sideRoom != null &&
+    sideRoom.roomTwips < FLOAT_WORD_ROOM_MIN_TWIPS
+  const bandFloat = bandTwips > 0 && !lineless && minHeightTwips <= 6480
   const floatNoSideRoom =
     (model.floatPos?.vertAnchor ?? 'text') === 'text' &&
     sideRoom != null &&
@@ -998,9 +1013,13 @@ function cellContentNodes(cell: TableCell): PmNode[] {
     // back into the save model (the regenerated cell XML re-emits the anchors)
     const bookmarks = 'bookmarks' in paragraph ? paragraph.bookmarks : undefined
     const hiddenBookmarks = 'hiddenBookmarks' in paragraph ? paragraph.hiddenBookmarks : undefined
+    const commentStarts = 'commentStarts' in paragraph ? paragraph.commentStarts : undefined
+    const commentEnds = 'commentEnds' in paragraph ? paragraph.commentEnds : undefined
     const bookmarkAttrs = {
       ...(bookmarks?.length ? { bookmarks } : {}),
       ...(hiddenBookmarks?.length ? { hiddenBookmarks } : {}),
+      ...(commentStarts?.length ? { commentStarts } : {}),
+      ...(commentEnds?.length ? { commentEnds } : {}),
       ...('pPrChange' in paragraph && paragraph.pPrChange
         ? { pPrChange: paragraph.pPrChange }
         : {}),
@@ -1172,6 +1191,8 @@ export function tableFormattingSignature(table: PmNode): string {
           paragraph.attrs?.styleId ?? null,
           nodeBookmarks(paragraph, 'bookmarks') ?? null,
           nodeBookmarks(paragraph, 'hiddenBookmarks') ?? null,
+          nodeBookmarks(paragraph, 'commentStarts') ?? null,
+          nodeBookmarks(paragraph, 'commentEnds') ?? null,
           // list toggles must force regeneration (the text patch keeps old pPr)
           paragraph.type === 'docListItem'
             ? [paragraph.attrs?.kind, paragraph.attrs?.numId, paragraph.attrs?.ilvl]
@@ -1207,6 +1228,7 @@ export function pmTableToModel(table: PmNode): TableModel {
     // the hoisted merge record is written once, on the first merged-away cell
     first: boolean
   }
+  const rangeEnds = { commentStarts: new Set<string>(), commentEnds: new Set<string>() }
   let active = new Map<number, ActiveSpan>()
   const rows: TableModel['rows'] = []
   let maximumColumns = 0
@@ -1409,6 +1431,12 @@ export function pmTableToModel(table: PmNode): TableModel {
           richParas: cellParas.map((paragraph) => {
             const bookmarks = nodeBookmarks(paragraph, 'bookmarks')
             const hiddenBookmarks = nodeBookmarks(paragraph, 'hiddenBookmarks')
+            // twins of a split paragraph all carry its comment ranges: the first keeps them
+            const fresh = (end: 'commentStarts' | 'commentEnds') => {
+              const ids = nodeBookmarks(paragraph, end)?.filter((id) => !rangeEnds[end].has(id))
+              for (const id of ids ?? []) rangeEnds[end].add(id)
+              return ids?.length ? { [end]: ids } : {}
+            }
             return {
               ...nodeFormat(paragraph),
               // the cell paragraph's w:pStyle rides along (generate.ts writes it
@@ -1421,6 +1449,8 @@ export function pmTableToModel(table: PmNode): TableModel {
               // would otherwise disappear when the cell rebuilds)
               ...(bookmarks?.length ? { bookmarks } : {}),
               ...(hiddenBookmarks?.length ? { hiddenBookmarks } : {}),
+              ...fresh('commentStarts'),
+              ...fresh('commentEnds'),
               ...(paragraph.type === 'docListItem' && paragraph.attrs?.numId
                 ? {
                     list: {
@@ -2557,7 +2587,7 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
           })
           continue
         }
-        const renumbered = seqRenumberedXml(node, original)
+        const renumbered = seqRenumberedXml(node, original, stepBase)
         if (renumbered) {
           changedCount++
           pushBlock({ kind: 'xml', xml: renumbered })
@@ -2578,6 +2608,7 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
         const textboxSizes = textboxSizesPatch(node, original)
         const textboxStyles = textboxStylesPatch(node, original)
         const shapeWrapChanges = shapeWrapPatchOf(node, original)
+        const shapeMoves = shapeMovesOf(node, original)
         const textboxOffsetX =
           node.attrs?.imageOffsetXEmu != null ? Number(node.attrs.imageOffsetXEmu) : undefined
         const textboxOffsetY =
@@ -2687,6 +2718,7 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
             textboxSizes ||
             textboxStyles ||
             textboxPositionChanged ||
+            shapeMoves.length > 0 ||
             shapeWrapChanges.length > 0) &&
           stepBase
         ) {
@@ -2711,6 +2743,10 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
             } else if (change.zChanged) {
               xml = applyShapeZOrderAt(xml, location, change.z ?? 0)
             }
+          }
+          for (const { index, shapeId, move } of shapeMoves) {
+            const drawingIndex = original.textboxes?.[index]?.drawingIndex
+            xml = moveShapeAnchorAt(xml, { shapeId, boxIndex: index, drawingIndex }, move)
           }
           const mirrored = node.attrs?.imageWrap as ImageWrap | typeof SHAPE_INLINE_WRAP | null
           // an inline shape has no position: a drag that preceded the inline
@@ -3258,6 +3294,7 @@ interface ImageBlockPatch {
   flipV?: boolean
   /** alternative text; '' removes; undefined = keep */
   altText?: string
+  crop?: { l: number; t: number; r: number; b: number }
 }
 
 /**
@@ -3356,6 +3393,15 @@ function imagePatchOf(node: PmNode, original: Block): ImageBlockPatch | null {
   if (flipV !== (original.imageFlipV ?? false)) patch.flipV = flipV
   const altText = String(node.attrs?.imageAlt ?? '')
   if (altText !== (original.imageAlt ?? '')) patch.altText = altText
+  // new bytes drop the file's crop with the old ones; a crop on the same bytes is written
+  const crop = node.attrs?.imageCrop as ImageBlockPatch['crop'] | null
+  const was = original.imageCrop
+  if (
+    crop &&
+    !node.attrs?.imageReplace &&
+    (['l', 't', 'r', 'b'] as const).some((side) => crop[side] !== (was?.[side] ?? 0))
+  )
+    patch.crop = crop
   const posH = (node.attrs?.imagePosH as ImageBlockPatch['posH'] | null) ?? null
   const posV = (node.attrs?.imagePosV as ImageBlockPatch['posV'] | null) ?? null
   if (
@@ -3497,9 +3543,16 @@ function nestedTextsDiff(
       const richTexts = parsedCellParaTexts(originalCell)
       if (text === originalCell.paras.join('\n') || text === richTexts.join('\n')) return null
       changed = true
-      if (cell.paras.length !== originalCell.paras.length) return cell.paras
+      // a writer that set the text alone leaves runs that no longer say it
+      const rich =
+        cell.richParas?.length === cell.paras.length &&
+        cell.richParas.every((p, i) => p.runs.map((run) => run.text).join('') === cell.paras[i])
+          ? cell.richParas
+          : null
+      const patch = (i: number): CellParaPatch => (rich ? { runs: rich[i].runs } : cell.paras[i])
+      if (cell.paras.length !== originalCell.paras.length) return cell.paras.map((_, i) => patch(i))
       return cell.paras.map((p, i) =>
-        p === originalCell.paras[i] || p === richTexts[i] ? null : p,
+        p === originalCell.paras[i] || p === richTexts[i] ? null : patch(i),
       )
     })
   })
@@ -3662,6 +3715,8 @@ function alignTextboxParasToReplay(
     if (!groups) return
     const next: (TextboxParaPatch | null)[] = []
     for (const [from, to] of groups) {
+      // trailing paragraphs dropped in the editor: a shorter list drops them from the box
+      if (from >= box.paras.length) break
       const touched = Array.from({ length: to - from }, (_, x) => from + x).some(
         (j) => j < patchList.length && patchList[j] != null,
       )
@@ -3670,7 +3725,6 @@ function alignTextboxParasToReplay(
         continue
       }
       const kept = box.paras.slice(from, Math.min(to, box.paras.length))
-      if (kept.length === 0) continue // dropped in the editor: no content to re-emit
       const first = box.paras[from]
       const m = first.listMarker
       const origIndent = origBox.paras[from]?.indentLeft ?? null
@@ -3814,6 +3868,34 @@ function shapeWrapPatchOf(
   return out
 }
 
+/** The boxes of a multi-drawing paragraph that were moved on their own, each by how far. */
+function shapeMovesOf(
+  node: { attrs?: Record<string, unknown> } | null,
+  original: Block,
+): Array<{ index: number; shapeId?: string; move: ShapeAnchorMove }> {
+  const boxes = node?.attrs?.textboxes as TextboxDisplay[] | undefined
+  const originals = original.textboxes
+  if (!Array.isArray(boxes) || !originals?.length) return []
+  const out: Array<{ index: number; shapeId?: string; move: ShapeAnchorMove }> = []
+  const count = Math.min(boxes.length, originals.length)
+  for (let i = 0; i < count; i++) {
+    const own = boxes[i].ownMove
+    if (!own) continue
+    const x = boxes[i].offsetXEmu ?? 0
+    const y = boxes[i].offsetYEmu ?? 0
+    out.push({
+      index: i,
+      shapeId: boxes[i].shapeId,
+      move: {
+        dxEmu: x - (originals[i].offsetXEmu ?? 0),
+        dyEmu: y - (originals[i].offsetYEmu ?? 0),
+        page: { xEmu: own.pageXEmu + x - own.atXEmu, yEmu: own.pageYEmu + y - own.atYEmu },
+      },
+    })
+  }
+  return out
+}
+
 const DIRTY_FIELD_BEGIN = /(<w:fldChar w:fldCharType="begin") w:dirty="true"/
 
 /**
@@ -3857,10 +3939,14 @@ function tocLineWithPage(xml: string, page: string): string {
 }
 
 /** a caption renumbered since the file was read: its XML with the new numbers, and the text typed into it since */
-function seqRenumberedXml(node: PmNode, original: Block): string | null {
+function seqRenumberedXml(
+  node: PmNode,
+  original: Block,
+  base = original.originalXml,
+): string | null {
   const renumber = node.attrs?.seqRenumber as SeqRenumber | null | undefined
-  if (!renumber || !original.originalXml) return null
-  const xml = rewriteSeqResultsXml(original.originalXml, renumber.results)
+  if (!renumber || !base) return null
+  const xml = rewriteSeqResultsXml(base, renumber.results)
   const current = (node.attrs?.fieldDisplay as FieldDisplay | null)?.left ?? ''
   const initial = original.fieldDisplay?.left ?? ''
   const edited = current !== (renumber.left ?? initial) && current !== initial

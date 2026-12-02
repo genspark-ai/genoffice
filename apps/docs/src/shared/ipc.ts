@@ -78,6 +78,10 @@ export type PickLinkFileResult = { url: string; name: string; path: string } | n
  */
 export type LinkSourceClaim = { path: string; bookmark?: string } | null
 
+/** what a linked picture can be read from: the three a file holds as they are, and those drawn again as PNG */
+export type LinkPictureMime =
+  'image/png' | 'image/jpeg' | 'image/gif' | 'image/bmp' | 'image/webp' | 'image/tiff'
+
 /** the source of a link read again: a document's bytes or a picture's, or why it could not be read */
 export type LinkSourceResult =
   | { ok: true; kind: 'document'; name: string; dataUrl: string }
@@ -86,7 +90,7 @@ export type LinkSourceResult =
       kind: 'picture'
       name: string
       base64: string
-      mime: 'image/png' | 'image/jpeg' | 'image/gif'
+      mime: LinkPictureMime
     }
   | { ok: false; reason: 'missing' | 'tooLarge' | 'unsupported' | 'password' | 'failed' }
 
@@ -598,7 +602,8 @@ export interface DesktopApi {
   getRecentFiles(): Promise<string[]>
   pickImage(): Promise<PickImageResult | null>
   pickDocx(): Promise<PickDocxResult>
-  pickLinkFile(): Promise<PickLinkFileResult>
+  /** `pictures` offers the formats a linked picture can be read from */
+  pickLinkFile(pictures?: boolean): Promise<PickLinkFileResult>
   /** Edit > Links: read the file a link names (a path or file: URL as the document states it) */
   readLinkSource(source: string, kind: 'document' | 'picture'): Promise<LinkSourceResult>
   /** Edit > Links > Open Source: false when there is no such local file */

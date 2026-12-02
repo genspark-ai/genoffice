@@ -384,6 +384,83 @@ describe('deleting the cropped areas of pictures', () => {
     )
   })
 
+  const shapeFill = (rId: string, fill: string) =>
+    `<w:drawing><wp:anchor><wp:extent cx="${INCH}" cy="${INCH}"/><a:graphic><a:graphicData>` +
+    `<wps:wsp><wps:spPr><a:blipFill><a:blip r:embed="${rId}"/>${fill}</a:blipFill></wps:spPr>` +
+    `</wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing>`
+  const withFallback = (choice: string, vml: string) =>
+    para(
+      `<mc:AlternateContent><mc:Choice Requires="wps">${choice}</mc:Choice><mc:Fallback>` +
+        `<w:pict><v:shape style="width:72pt;height:72pt">${vml}</v:shape></w:pict>` +
+        '</mc:Fallback></mc:AlternateContent>',
+    )
+  const cropOf = async (bodyXml: string) =>
+    (await planMediaReduction(await build(bodyXml), 96, { deleteCropped: true })).targets.find(
+      (target) => target.partPath === 'word/media/a.png',
+    )?.crop
+
+  it('names the crop of a picture that fills a shape, tiled or inset fills aside', async () => {
+    expect(await cropOf(para(shapeFill('rId1', CROP)))).toEqual({ l: 0.25, t: 0.5, r: 0.25, b: 0 })
+    // the shape's VML copy fills with the same bytes and has no crop of its own
+    expect(
+      await cropOf(withFallback(shapeFill('rId1', CROP), '<v:fill r:id="rId1" type="frame"/>')),
+    ).toEqual({ l: 0.25, t: 0.5, r: 0.25, b: 0 })
+    expect(await cropOf(para(shapeFill('rId1', '<a:srcRect l="25000"/><a:tile/>')))).toBeUndefined()
+    expect(
+      await cropOf(
+        para(
+          shapeFill('rId1', '<a:srcRect l="25000"/><a:stretch><a:fillRect l="10000"/></a:stretch>'),
+        ),
+      ),
+    ).toBeUndefined()
+  })
+
+  it('names the crop of a picture whose VML copy shows the same part, and of no other', async () => {
+    const same = '<v:imagedata r:id="rId1" croptop="32768f" cropleft="16384f" cropright=".25"/>'
+    expect(await cropOf(withFallback(inline('rId1', INCH, INCH, CROP), same))).toEqual({
+      l: 0.25,
+      t: 0.5,
+      r: 0.25,
+      b: 0,
+    })
+    for (const other of [
+      '<v:imagedata r:id="rId1" croptop="32768f"/>',
+      '<v:imagedata r:id="rId1" croptop="50%" cropleft="16384f" cropright="16384f"/>',
+    ])
+      expect(await cropOf(withFallback(inline('rId1', INCH, INCH, CROP), other))).toBeUndefined()
+    // a VML picture of its own, outside any fallback, is not a copy
+    expect(
+      await cropOf(
+        cropped('rId1') +
+          para('<w:pict><v:shape style="width:72pt;height:72pt">' + same + '</v:shape></w:pict>'),
+      ),
+    ).toBeUndefined()
+  })
+
+  it('takes the crop off a shape fill and off the VML copy of a cut picture', async () => {
+    const bytes = await build(
+      para(shapeFill('rId1', CROP)) +
+        withFallback(
+          inline('rId1', INCH, INCH, CROP),
+          '<v:imagedata r:id="rId1" croptop="32768f" cropleft="16384f" cropright="16384f" o:title=""/>',
+        ) +
+        withFallback(
+          inline('rId2', INCH, INCH, CROP),
+          '<v:imagedata r:id="rId2" croptop="32768f"/>',
+        ),
+    )
+    const out = await JSZip.loadAsync(
+      await replaceDocxParts(bytes, { 'word/media/a.png': new Uint8Array([9]) }, [
+        'word/media/a.png',
+      ]),
+    )
+    const doc = await out.file('word/document.xml')!.async('string')
+    expect(doc.match(/<a:srcRect/g)).toHaveLength(1)
+    expect(doc).toContain('<a:blipFill><a:blip r:embed="rId1"/><a:stretch>')
+    expect(doc).toContain('<v:imagedata r:id="rId1" o:title=""/>')
+    expect(doc).toContain('<v:imagedata r:id="rId2" croptop="32768f"/>')
+  })
+
   it('keeps the stored resolution when no quality is asked for', async () => {
     const [target] = (await planMediaReduction(await build(cropped('rId1')), null)).targets
     expect([target.widthPx, target.heightPx]).toEqual([Infinity, Infinity])

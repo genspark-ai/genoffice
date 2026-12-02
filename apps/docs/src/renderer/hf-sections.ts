@@ -17,12 +17,14 @@ import {
   pictureLinkToken,
   retargetImageBlip,
   withPictureLink,
+  type BlockLinkField,
   type HeaderFooter,
   type HfImage,
   type HfParagraph,
   type HfPartInfo,
   type HfPictureEdit,
   type HfPictureLink,
+  type LinkFieldEdit,
   type Run,
   type SectionInfo,
 } from '@genoffice/docx-engine'
@@ -295,6 +297,7 @@ export function hfTextCommit(prev: HeaderFooter | undefined, next: HeaderFooter)
   const { pictureOnly: _textKept, ...rest } = next
   const pictureEdits = prev?.pictureEdits ?? next.pictureEdits
   const pictureLinks = prev?.pictureLinks ?? next.pictureLinks
+  const linkFieldEdits = prev?.linkFieldEdits ?? next.linkFieldEdits
   // a commit that carries the runs but not what their placeholders stand for keeps the bytes
   const newPictures =
     prev?.newPictures || next.newPictures
@@ -304,6 +307,7 @@ export function hfTextCommit(prev: HeaderFooter | undefined, next: HeaderFooter)
     ...rest,
     ...(pictureEdits ? { pictureEdits } : {}),
     ...(pictureLinks ? { pictureLinks } : {}),
+    ...(linkFieldEdits ? { linkFieldEdits } : {}),
     ...(newPictures ? { newPictures } : {}),
   }
 }
@@ -458,6 +462,82 @@ export function withHfPictureLink(
         ...(paras ? { paras } : {}),
         ...(Object.keys(newPictures).length > 0 ? { newPictures } : {}),
         pictureLinks: { ...cur.pictureLinks, [drawing]: link },
+      },
+    },
+    links: state.links,
+  }
+}
+
+/** one INCLUDETEXT / LINK field of a header or footer part, as Edit > Links lists it */
+export interface HfFieldLinkRow extends BlockLinkField {
+  /** the first section whose strip shows the part */
+  si: number
+  kind: HfKind
+  variant: HfView
+}
+
+/**
+ * The link fields of every header and footer part a section shows, each part once, as Edit
+ * > Links left them. A part whose text was typed into is written anew from its runs, where a
+ * field is the text it showed: its fields are no longer there to list.
+ */
+export function hfFieldLinkRows(state: HfSectionState): HfFieldLinkRow[] {
+  const parts = state.parsed?.hfParts
+  if (!parts) return []
+  const rows: HfFieldLinkRow[] = []
+  const seen = new Set<string>()
+  state.sections.forEach((sec, si) => {
+    for (const kind of HF_KINDS)
+      for (const variant of HF_VIEWS) {
+        const rId = refOf(sec, kind, variant)
+        const fields = rId && !seen.has(rId) ? parts[rId]?.linkFields : undefined
+        if (!rId || !fields || state.links[linkKey(sec.lastBlockIndex, kind, variant)]) continue
+        seen.add(rId)
+        const pending =
+          state.edits[editKey(sec.lastBlockIndex, kind, variant)] ??
+          pendingForRef(state, kind, variant, rId)
+        if (pending && !pending.pictureOnly && !pending.keepContent) continue
+        for (const field of fields) {
+          const edit = pending?.linkFieldEdits?.[field.index]
+          if (edit?.broken) continue
+          rows.push({
+            index: field.index,
+            instr: edit?.instr ?? field.instr,
+            locked: edit?.locked ?? field.locked,
+            si,
+            kind,
+            variant,
+          })
+        }
+      }
+  })
+  return rows
+}
+
+/**
+ * The pending maps after Edit > Links changed a link field of section `si`'s strip. A strip
+ * with no pending content keeps its text bytes (pictureOnly).
+ */
+export function withHfFieldLink(
+  state: HfSectionState,
+  row: Pick<HfFieldLinkRow, 'si' | 'kind' | 'variant' | 'index'>,
+  change: LinkFieldEdit,
+): Pick<HfSectionState, 'edits' | 'links'> | null {
+  const target = hfCommitTarget(state, row.si, row.kind, row.variant)
+  if (!target) return null
+  const resolved = resolveHf(state, row.si, row.kind, row.variant).value ?? { text: '' }
+  const cur =
+    state.edits[target.key] ??
+    (Object.values(state.edits).includes(resolved) ? resolved : { ...resolved, pictureOnly: true })
+  return {
+    edits: {
+      ...state.edits,
+      [target.key]: {
+        ...cur,
+        linkFieldEdits: {
+          ...cur.linkFieldEdits,
+          [row.index]: { ...cur.linkFieldEdits?.[row.index], ...change },
+        },
       },
     },
     links: state.links,

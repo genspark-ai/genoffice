@@ -63,9 +63,38 @@ function markCacheBreakpoint(msg: WireMessage): void {
   if (last) last['cache_control'] = EPHEMERAL_CACHE
 }
 
-function anthropicMessages(messages: AgentMessage[], cache = false): unknown[] {
-  const wire = messages.map((m) => {
+/** What stands between the shared part of a user message and the rest when the two go as messages of their own. */
+const SHARED_PART_READ = 'Understood.'
+
+/**
+ * `ownMarkers`: the endpoint drops the request's markers and places its own, at
+ * the end of the system prompt and of user messages. A part of a message that
+ * other requests repeat is cached there only as a message of its own.
+ */
+function anthropicMessages(messages: AgentMessage[], cache = false, ownMarkers = false): unknown[] {
+  const split = new Set<unknown>()
+  const wire = messages.flatMap((m): unknown => {
     if (m.role === 'user') {
+      const shared = m.images?.length ? 0 : (m.cachePrefixChars ?? 0)
+      if (cache && ownMarkers && shared > 0 && shared < m.text.length) {
+        return [
+          { role: 'user', content: m.text.slice(0, shared) },
+          { role: 'assistant', content: SHARED_PART_READ },
+          { role: 'user', content: m.text.slice(shared) },
+        ]
+      }
+      if (cache && shared > 0 && shared < m.text.length) {
+        // The rest is this request's alone: marked, it would be written to the cache and never read
+        const msg = {
+          role: 'user',
+          content: [
+            { type: 'text', text: m.text.slice(0, shared), cache_control: EPHEMERAL_CACHE },
+            { type: 'text', text: m.text.slice(shared) },
+          ],
+        }
+        split.add(msg)
+        return msg
+      }
       // Keep plain-text content as a string; only upgrade to a content block array when images are present
       if (!m.images?.length) return { role: 'user', content: m.text }
       return {
@@ -105,7 +134,7 @@ function anthropicMessages(messages: AgentMessage[], cache = false): unknown[] {
     // Last two messages, so the hit-lookup from this turn's marker always has
     // the previous turn's entry within its walk-back window even when a turn
     // appended many blocks (parallel tool results).
-    for (const msg of wire.slice(-2)) markCacheBreakpoint(msg as WireMessage)
+    for (const msg of wire.slice(-2)) if (!split.has(msg)) markCacheBreakpoint(msg as WireMessage)
   }
   return wire
 }
@@ -260,7 +289,11 @@ async function anthropicTurn(
           cache && system
             ? [{ type: 'text', text: system, cache_control: EPHEMERAL_CACHE }]
             : system,
-        messages: anthropicMessages(messages, cache),
+        messages: anthropicMessages(
+          messages,
+          cache,
+          baseUrl.replace(/\/+$/, '') === GENSPARK_LLM_BASE_URLS.anthropic,
+        ),
         ...(tools.length > 0
           ? {
               tools: tools.map((t) => ({

@@ -100,7 +100,8 @@ describe('docStyleCss character formatting from styles.xml', () => {
       firstRow: { caps: 'all', color: '4F81BD', fontAscii: 'Cambria', charSpacingTwips: 20 },
     }
     const css = docStyleCss(parsedWith({ styleId: 'Calendar2', type: 'table', tableDisplay }))
-    const headerTr = 'tr[data-repeat-header="1"]:not(tr:not([data-repeat-header="1"]) ~ tr)'
+    const headerTr =
+      'tr[data-repeat-header="1"]:not(tr[data-repeat-header="0"] ~ tr):not(tr[data-gap-row] ~ tr)'
     const rule = css.split('\n').find((line) => line.includes('tr:first-child td'))
     const headed = 'table[data-tbl-style="Calendar2"]:not([data-tbl-nofirstrow])'
     expect(rule).toContain(`${headed} tr:first-child td`)

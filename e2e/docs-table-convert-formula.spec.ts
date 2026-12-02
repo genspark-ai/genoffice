@@ -291,14 +291,40 @@ test('a formula a document arrives with keeps its result until Update Field, and
 
     // the Insert tab's Table button converts text too, through the same command
     await page.locator('.doc-page p', { hasText: 'one' }).first().click()
+    const tableButton = page
+      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: 'Table' })
+      .first()
+    const convertItem = page.locator('[data-rb-panel] button', {
+      hasText: 'Convert Text to Table…',
+    })
+    const selected = () =>
+      page.evaluate(
+        () =>
+          !(window as unknown as { __aidocs: { editor: import('@tiptap/core').Editor } }).__aidocs
+            .editor.state.selection.empty,
+      )
     await page
       .locator('.ribbon-tab', { hasText: /^Insert$/ })
       .first()
       .click()
-    await page
-      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: 'Table' })
-      .first()
-      .click()
+    // with a bare caret there is nothing to convert, as in Word: the menu and the button agree
+    await expect
+      .poll(() => menuItem(app, ['Table', 'Convert', 'Convert Text to Table…']))
+      .toEqual({ enabled: false })
+    await tableButton.click()
+    await expect(convertItem).toBeDisabled()
+    await page.keyboard.press('Escape')
+    await expect(convertItem).toBeHidden()
+    // the paragraph selected with the keyboard, as a reader would
+    await page.keyboard.press('Home')
+    await page.keyboard.press('Shift+End')
+    await expect.poll(selected).toBe(true)
+    await expect
+      .poll(() => menuItem(app, ['Table', 'Convert', 'Convert Text to Table…']))
+      .toEqual({ enabled: true })
+    await tableButton.click()
+    await expect.poll(selected, { message: 'the selection outlives the dropdown' }).toBe(true)
+    await expect(convertItem).toBeEnabled()
     await page.locator('[data-rb-panel] button', { hasText: 'Convert Text to Table…' }).click()
     const toTable = page.locator('.convert-text-dialog')
     await expect(toTable.locator('input[name="separator"][value="tab"]')).toBeChecked()

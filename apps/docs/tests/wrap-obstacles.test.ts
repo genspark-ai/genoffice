@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
   bandGapRows,
+  bandSpans,
+  blockedRows,
+  firstWord,
   floatStacks,
+  pageBoxObstacles,
+  pageBoxObstaclesSig,
   placeLine,
   type FloatBox,
   type ObstacleRect,
@@ -66,6 +71,17 @@ describe('placeLine (Word probe 2026-10-13)', () => {
     expect(p.top).toBe(280)
     expect(p.left).toBeCloseTo(430 + 12)
     expect(p.right).toBe(COL)
+  })
+
+  it('no line, empty or not, goes into a side gap under 0.25in (probe 2026-11-26)', () => {
+    // 17.7pt left of the column end: Word refused "is" and pushed empty paragraphs below
+    const sliver = [{ left: -12, right: COL - 23.6, top: 0, bottom: 100 }]
+    expect(placeLine(sliver, 0, LINE, 0, COL, 10)).toEqual({ top: 100, left: 0, right: COL })
+    expect(placeLine(sliver, 0, LINE, 0, COL, 0)).toEqual({ top: 100, left: 0, right: COL })
+    // 24pt: taken
+    const gap = [{ left: -12, right: COL - 32, top: 0, bottom: 100 }]
+    expect(placeLine(gap, 0, LINE, 0, COL, 10)).toEqual({ top: 0, left: COL - 32, right: COL })
+    expect(placeLine(gap, 0, LINE, 0, COL, 0)).toEqual({ top: 0, left: COL - 32, right: COL })
   })
 
   it('an empty line fits any gap wider than a pixel', () => {
@@ -197,5 +213,155 @@ describe('floatStacks (Word probe 2026-11-02, D1-D3)', () => {
 
   it('no earlier floats: never', () => {
     expect(floatStacks(right(0, 172), [])).toBe(false)
+  })
+})
+
+describe('firstWord', () => {
+  const para = (html: string): HTMLElement => {
+    const p = document.createElement('p')
+    p.innerHTML = html
+    return p
+  }
+  const text = (p: HTMLElement) =>
+    firstWord(p)
+      .map((r) => r.toString())
+      .join('|')
+
+  it('joins the fragments an inline page gap splits the word into', () => {
+    const p = para(
+      '<span>Th<div class="page-gap page-gap-inline"><span>37</span></div>ere is</span>',
+    )
+    expect(text(p)).toBe('Th|ere')
+  })
+
+  it('runs across adjacent runs up to the first space and skips text box content', () => {
+    expect(
+      text(para('<span class="doc-textbox">Box</span> <span>3.</span><span>1  Data</span>')),
+    ).toBe('3.|1')
+    expect(text(para('<span>One </span><span>two</span>'))).toBe('One')
+    expect(firstWord(para('<span> </span>'))).toEqual([])
+  })
+})
+
+describe('pageBoxObstacles (genoffice#3029, frames placed on the page)', () => {
+  const rectOf = (left: number, width: number) => () =>
+    ({ left, width, top: 0, height: 0, right: left + width, bottom: 0 }) as DOMRect
+  const pm = document.createElement('div')
+  pm.style.paddingLeft = '120px'
+  pm.style.paddingRight = '120px'
+  pm.getBoundingClientRect = rectOf(40, 794)
+  document.body.appendChild(pm)
+  const boxEl = (data: Record<string, string>, left: number, width: number): HTMLElement => {
+    const el = document.createElement('div')
+    Object.assign(el.dataset, data)
+    el.getBoundingClientRect = rectOf(left, width)
+    pm.appendChild(el)
+    return el
+  }
+  const float = (el: HTMLElement, top: number, extra: object = {}) => ({
+    el,
+    top,
+    height: 150,
+    anchorTop: 400,
+    pinned: false,
+    pageRelV: true,
+    ...extra,
+  })
+  type Cuts = Parameters<typeof pageBoxObstacles>[2]
+  const cuts = (...boxes: number[][]) => boxes.map((b) => ({ boxes: b })) as unknown as Cuts
+
+  it('a wrapTopAndBottom frame takes the column width at its page rows', () => {
+    const el = boxEl({ pageBand: '1' }, 170, 264)
+    const out = pageBoxObstacles(pm, 1, cuts([], [0]), [float(el, 778)], 0)
+    expect(Array.from(out)).toEqual([
+      [1, [{ left: 120, right: 674, top: 378, bottom: 528, band: true, perLine: true }]],
+    ])
+  })
+
+  it('a side-wrapped frame keeps its own rectangle plus the wrap distances', () => {
+    const el = boxEl({ wrapSide: '1', wrapDist: '12 12 4 6' }, 170, 264)
+    const out = pageBoxObstacles(pm, 1, cuts([0]), [float(el, 778)], 0)
+    expect(out.get(0)).toEqual([{ left: 118, right: 406, top: 374, bottom: 534, perLine: true }])
+  })
+
+  it('a page-edge offset comes down by the header push of its page', () => {
+    const el = boxEl({ pageBand: '1' }, 170, 264)
+    const out = pageBoxObstacles(pm, 1, cuts([0]), [float(el, 778, { pageRelFromPage: true })], 30)
+    expect(out.get(0)?.[0].top).toBe(348)
+  })
+
+  it('skips boxes in front of text, anchor-relative boxes and columned pages', () => {
+    const front = boxEl({ noSpill: '1' }, 170, 264)
+    const flow = boxEl({ wrapSide: '1' }, 170, 264)
+    const band = boxEl({ pageBand: '1' }, 170, 264)
+    const floats = [float(front, 778), float(flow, 778, { pageRelV: false }), float(band, 778)]
+    expect(pageBoxObstacles(pm, 1, cuts([0, 1]), floats, 0).size).toBe(0)
+    const columned = [{ boxes: [2], regions: [{}] }] as unknown as Cuts
+    expect(pageBoxObstacles(pm, 1, columned, floats, 0).size).toBe(0)
+  })
+
+  it('the signature changes when a frame moves to another page', () => {
+    const el = boxEl({ pageBand: '1' }, 170, 264)
+    const sig = (c: Cuts) => pageBoxObstaclesSig(pageBoxObstacles(pm, 1, c, [float(el, 778)], 0))
+    expect(sig(cuts([0]))).toBe(sig(cuts([0])))
+    expect(sig(cuts([0]))).not.toBe(sig(cuts([], [0])))
+    expect(pageBoxObstaclesSig(new Map())).toBe('')
+  })
+})
+
+describe('bandSpans (a paragraph running into page-placed bands)', () => {
+  const band = (top: number, bottom: number): ObstacleRect => ({
+    left: 0,
+    right: COL,
+    top,
+    bottom,
+    band: true,
+  })
+
+  it('takes the bands between the first line and the last', () => {
+    expect(bandSpans([band(100, 250)], 20, 180, 18)).toEqual([[100, 250]])
+    // above the paragraph, inside its first line, at or below its end
+    expect(bandSpans([band(-50, 0), band(10, 60), band(180, 300)], 20, 180, 18)).toEqual([])
+  })
+
+  it('merges two rows of frames when no line fits between them', () => {
+    expect(bandSpans([band(260, 400), band(100, 250)], 20, 300, 18)).toEqual([[100, 400]])
+    expect(bandSpans([band(100, 250), band(270, 400)], 20, 300, 18)).toEqual([
+      [100, 250],
+      [270, 400],
+    ])
+  })
+})
+
+describe('blockedRows (frames that leave a line no place beside them)', () => {
+  const frame = (left: number, right: number, top: number, bottom: number): ObstacleRect => ({
+    left,
+    right,
+    top,
+    bottom,
+  })
+
+  it('two frames covering the column between them block their row', () => {
+    const row = [frame(0, 300, 100, 250), frame(310, COL, 100, 250)]
+    expect(blockedRows(row, 0, COL, LINE)).toEqual([{ left: 0, right: COL, top: 100, bottom: 250 }])
+  })
+
+  it('a frame that leaves a gap of 0.25in or more blocks nothing', () => {
+    expect(blockedRows([frame(0, 300, 100, 250)], 0, COL, LINE)).toEqual([])
+  })
+
+  it('a band over the top of a side frame blocks only down to the gap beside the frame', () => {
+    const rects = [frame(0, COL, 100, 130), frame(0, 300, 110, 400)]
+    expect(blockedRows(rects, 0, COL, LINE)).toEqual([
+      { left: 0, right: COL, top: 100, bottom: 130 },
+    ])
+  })
+
+  it('two rows of frames with a line of room between them are two rows', () => {
+    const rects = [frame(0, COL, 100, 250), frame(0, COL, 300, 400)]
+    expect(blockedRows(rects, 0, COL, LINE)).toEqual([
+      { left: 0, right: COL, top: 100, bottom: 250 },
+      { left: 0, right: COL, top: 300, bottom: 400 },
+    ])
   })
 })

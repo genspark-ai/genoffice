@@ -5,9 +5,9 @@
  * atom nodes showing the live number; layout-table rows and floating boxes
  * stay display-only and are spliced back around the edited paragraphs.
  */
-import { Editor, Extension, Node } from '@tiptap/core'
+import { Editor, Extension, Node, getSchema } from '@tiptap/core'
 import { Plugin, TextSelection, type EditorState } from '@tiptap/pm/state'
-import type { ResolvedPos } from '@tiptap/pm/model'
+import type { Node as ProseMirrorNode, ResolvedPos, Schema } from '@tiptap/pm/model'
 import type { EditorView } from '@tiptap/pm/view'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import {
@@ -36,7 +36,11 @@ import {
   type HfFieldKind,
   type HfFieldNumbers,
 } from './hf-field-lock'
+import { typedFieldCode } from './field-codes'
 import { hfCellGeometry, hfRowStyle } from './hf-dom'
+import { SpellMarksExtension, setSpellMarksActive } from './spell-marks'
+import { keepIgnoredOnce, restoreIgnoredOnce } from './spell-menu'
+import { keepStoryGrammar, restoreStoryGrammar } from './grammar-stories'
 import { hfIsBlank, hfParasOf } from './hf-text'
 
 const FIELD_MARKS: Record<HfFieldKind, string> = {
@@ -355,16 +359,32 @@ function fieldSplit(nodes: PmNode[]): PmNode[] {
   return out
 }
 
+const openCodeOf = (node: PmNode | undefined) =>
+  node?.type === 'text'
+    ? node.marks?.find((m) => m.type === 'instrField' && m.attrs?.codeEdit === true)
+    : undefined
+
+/** a page code still between its braces is committed as the live field it spells */
+function typedLiveField(nodes: PmNode[], i: number): HfFieldKind | null {
+  const open = openCodeOf(nodes[i])
+  const id = open?.attrs?.fieldId
+  if (!open || [nodes[i - 1], nodes[i + 1]].some((n) => openCodeOf(n)?.attrs?.fieldId === id))
+    return null
+  return liveHfFieldOf(typedFieldCode(nodes[i].text ?? ''))
+}
+
 function fieldJoin(nodes: PmNode[]): PmNode[] {
-  return nodes.map((node) =>
-    node.type === 'hfField'
-      ? {
-          type: 'text',
-          text: FIELD_MARKS[node.attrs?.kind as HfFieldKind] ?? PAGE_MARK,
-          ...(node.marks ? { marks: node.marks } : {}),
-        }
-      : node,
-  )
+  return nodes.map((node, i) => {
+    const typed = typedLiveField(nodes, i)
+    const kind = typed ?? (node.type === 'hfField' ? (node.attrs?.kind as HfFieldKind) : null)
+    if (!kind) return node
+    const marks = typed ? node.marks?.filter((m) => m.type !== 'instrField') : node.marks
+    return {
+      type: 'text',
+      text: FIELD_MARKS[kind] ?? PAGE_MARK,
+      ...(marks?.length ? { marks } : {}),
+    }
+  })
 }
 
 function cellParaNode(runs: Run[], props: HfCellParaProps | undefined): PmNode {
@@ -417,6 +437,27 @@ export function hfDocJson(value: HeaderFooter): PmNode {
   })
   if (content.length === 0) content.push({ type: 'docParagraph', attrs: { hfIndex: null } })
   return { type: 'doc', content }
+}
+
+let hfSchema: Schema | undefined
+const hfStoryDocs = new WeakMap<object, ProseMirrorNode | null>()
+
+/** a part's text as its editor holds it, read without opening one: positions are the editor's */
+export function hfStoryDoc(value: HeaderFooter | null | undefined): ProseMirrorNode | null {
+  if (!value) return null
+  // a part read from the file is wrapped anew on every resolve; its paragraphs are the same list
+  const key = value.paras?.length ? value.paras : value
+  let doc = hfStoryDocs.get(key)
+  if (doc === undefined) {
+    try {
+      hfSchema ??= getSchema(hfSubExtensions)
+      doc = hfSchema.nodeFromJSON(hfDocJson(value))
+    } catch {
+      doc = null
+    }
+    hfStoryDocs.set(key, doc)
+  }
+  return doc
 }
 
 /** node JSON with the schema's null defaults dropped, so an untouched cell compares equal */
@@ -650,6 +691,8 @@ export function mountHfEditor(
     /** the edited page's section page count (SECTIONPAGES); defaults to pageTotal */
     sectionPages?: string
     spellcheck: boolean
+    /** the part being edited: its Ignore Once words outlive the editor under this name */
+    storyKey?: string
     /** the paragraph a blank part starts with (Word: the Header / Footer style, hfBlankPara) */
     blank?: HfParagraph
     onCommit: (next: HeaderFooter) => void
@@ -661,10 +704,11 @@ export function mountHfEditor(
   let scheduleLive = () => {}
   const editor: Editor = new Editor({
     element: host,
-    extensions: hfSubExtensions,
+    extensions: [...hfSubExtensions, SpellMarksExtension],
     content: hfDocJson(value),
     editorProps: {
-      attributes: { class: 'page-hf-editor', spellcheck: opts.spellcheck ? 'true' : 'false' },
+      // the red lines are the page's own here too, not the browser's
+      attributes: { class: 'page-hf-editor', spellcheck: 'false' },
       handleKeyDown: (view, event) => {
         if (
           (event.key === 'End' || event.key === 'Home') &&
@@ -695,6 +739,11 @@ export function mountHfEditor(
       if (transaction.docChanged) scheduleLive()
     },
   })
+  if (opts.storyKey) {
+    restoreIgnoredOnce(opts.storyKey, editor)
+    restoreStoryGrammar(opts.storyKey, editor)
+  }
+  setSpellMarksActive(editor, opts.spellcheck)
   editor.view.dispatch(
     editor.state.tr.setMeta(hfFieldNumbersKey, {
       page: opts.pageNo,
@@ -752,6 +801,10 @@ export function mountHfEditor(
     const edited = changed()
     const next = commit ? edited : null
     // a discarded strip still counts: its owner drained or replaced what it held
+    if (opts.storyKey) {
+      keepIgnoredOnce(opts.storyKey, editor.state)
+      keepStoryGrammar(opts.storyKey, editor.state)
+    }
     subEditorClosing(editor, edited !== null)
     dropActiveSubEditor(editor)
     editor.destroy()

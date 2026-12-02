@@ -5,6 +5,7 @@
  */
 import type { Dispatch, MouseEvent as ReactMouseEvent, ReactNode, SetStateAction } from 'react'
 import type {
+  AnimDirection,
   AnimEffectKind,
   AnimTrigger,
   AnimationItem,
@@ -13,25 +14,98 @@ import type {
   GetLayoutsResult,
   GradientFillSpec,
   InsertKind,
+  TransitionInfo,
+  PictureFormatPatch,
+  SetEffectsPatch,
+  MergeShapesMode,
+  TextEffectsPatch,
   TransitionKind,
+  TransitionVariant,
+  TextVert,
 } from '../../shared/ipc'
 import type { InkTool } from '../ink'
+import type { EraserKind } from '../ink-erase'
 import type { InkPreset } from '../ink-presets'
 import type { WordArtPreset } from '@genoffice/ui'
+import type { EffectPaneSection } from '../effect-presets'
 import type { ChartPresetDef, IconDef, SmartArtDef } from '../insert-presets'
 import type { ZoomMode } from '../zoom-actions'
 import type { SlideThemePreset } from '../themes'
+import type { ThemeScheme } from '../theme-variants'
 import type { ChartStyleInfo } from '@genoffice/pptx-render'
 import { BUILTIN_FONT_FAMILIES } from '@genoffice/ui'
 import type { Model3dRotation } from '@genoffice/pptx-engine/model3d'
 import type { ContextElementType, ContextTabRequest } from './context-tabs'
+import type { DiagramNode, SmartArtPick } from '../smartart-design'
+import type { CommandId } from '../../shared/commands'
+import type { ArrangeState } from '../commands/arrange-menu'
+import type { AnimSequence } from '../animation-actions'
+import type { CropCommand } from '../picture-format-actions'
+import type { PictureEffectHost } from './RibbonPictureMenus'
 import { useI18n } from '../i18n/locale'
 import { layoutLabel } from '../layout-names'
+import { TEXT_DIRECTIONS } from '../text-direction'
 
 export type InsertDropKey =
-  'shapes' | 'icons' | 'chart' | 'smartart' | 'wordart' | 'zoom' | 'addanim'
+  | 'shapes'
+  | 'icons'
+  | 'chart'
+  | 'smartart'
+  | 'wordart'
+  | 'zoom'
+  | 'addanim'
+  | 'section'
+  | 'tableDelete'
+  | 'audio'
+  | 'equation'
+  | 'hideInk'
+  | 'tableSelect'
+  | 'clearRecording'
+  | 'paste'
+  | 'copy'
+  | 'columns'
+  | 'saAddShape'
+  | 'saLayouts'
+  | 'saColors'
+  | 'saStyles'
+  | 'saConvert'
+  | 'transEffect'
+  | 'transMore'
+  | 'animMore-entr'
+  | 'animMore-emph'
+  | 'animMore-exit'
+  | 'animMore-path'
+  | 'animPreview'
+  | 'animEffect'
+  | 'animTrigger'
+  | 'picCorrections'
+  | 'picColor'
+  | 'picArtistic'
+  | 'picChange'
+  | 'picCrop'
+  | 'picReset'
+  | 'picStyles'
+  | 'picEffects'
+  | 'shapeEffects'
+  | 'textEffects'
+  | 'mergeShapes'
+  | 'textFill'
+  | 'textOutline'
+  | 'shpEdit'
+  | 'shpForward'
+  | 'shpBackward'
+  | 'shpReorder'
+  | 'shpAlign'
+  | 'shpGroup'
+  | 'shpRotate'
+  | 'cellMargins'
+  | 'textDirection'
+  | 'alignText'
+  | 'convertSmartArt'
 
 export const BIG = 28
+/** glyph size of a stacked small row: what `.rb-small svg` paints */
+export const STACK_ICON = 14
 
 export type FormatCmd =
   | 'bold'
@@ -45,7 +119,7 @@ export type FormatCmd =
   | 'fontSizeDown'
 
 /** View modes: normal editing / outline / slide sorter / reading view. */
-export type SlidesViewMode = 'normal' | 'outline' | 'sorter' | 'reading'
+export type SlidesViewMode = 'normal' | 'outline' | 'sorter' | 'notes' | 'reading'
 
 /** Font dropdown candidates: the suite-wide list shared with docs and sheets
  * (Windows + macOS + Noto names; the current font is inserted first when not in the list) */
@@ -127,6 +201,27 @@ export function RbCaret() {
         strokeLinejoin="round"
       />
     </svg>
+  )
+}
+
+/** What PowerPoint's New Slide menu lists under the layouts */
+export function NewSlideMore({ onRun }: { onRun: (cmd: CommandId) => void }) {
+  const { t } = useI18n()
+  return (
+    <div className="rb-menu rb-layout-more">
+      <div className="rb-menu-sep" />
+      {(
+        [
+          ['duplicate-slide', 'appCtxDuplicateSlide'],
+          ['import-outline', 'ribbonOutlineMenu'],
+          ['reuse-slides', 'ribbonReuseSlidesMenu'],
+        ] as const
+      ).map(([cmd, labelKey]) => (
+        <button key={cmd} onClick={() => onRun(cmd)}>
+          {t(labelKey)}
+        </button>
+      ))}
+    </div>
   )
 }
 
@@ -248,7 +343,11 @@ export function Group({
             <button
               className={`rb-big ${collapse.open ? 'active' : ''}`}
               data-tip={label}
-              onMouseDown={(e) => e.stopPropagation()}
+              onMouseDown={(e) => {
+                // opening the folded group leaves the caret in the text being edited
+                e.preventDefault()
+                e.stopPropagation()
+              }}
               onClick={collapse.onToggle}
             >
               <span className="rb-big-icon">
@@ -278,6 +377,10 @@ export function Group({
 
 export interface Props {
   hasDoc: boolean
+  /** the file carries File > Always Open Read-Only */
+  readOnlyRecommended?: boolean
+  /** the deck is open read-only: the controls take no input, the tabs and the File menu still do */
+  locked?: boolean
   /** True when no slide has real content — the one-click AI actions grey out then */
   deckEmpty: boolean
   /** Undo/redo stack occupancy (pushed from the main process): the QAT buttons grey out when empty */
@@ -322,6 +425,10 @@ export interface Props {
   onFormatBackground: () => void
   /** Apply a built-in theme (colors + font scheme, applied to all pages) */
   onApplyTheme: (preset: SlideThemePreset) => void
+  /** The deck's theme colour scheme, null until read or when the deck has none */
+  themeScheme: ThemeScheme | null
+  /** Apply a variant: the theme's colour scheme alone */
+  onApplyVariant: (scheme: ThemeScheme) => void
   /** New blank slide (inherits the current page's layout background, empty content) */
   onAddSlide: () => void
   /** New slide with a given layout */
@@ -378,11 +485,15 @@ export interface Props {
   /** Open the find/replace panel (⌘F) */
   onFindReplace: () => void
   /** Animation "by paragraph" toggle (entrance effects split into one per paragraph) */
-  animByParagraph: boolean
-  onToggleAnimByParagraph: () => void
+  /** Effect Options > Sequence of the effect shown, or what the next one applied will use */
+  animSequence: AnimSequence
+  onAnimSequence: (mode: AnimSequence) => void
+  /** the object the Effect Options are for holds text: Sequence applies */
+  animHasText: boolean
+  autoPreview: boolean
+  onToggleAutoPreview: () => void
   /** Switch the current page's layout / reset layout (placeholders back in position) */
   onSetLayout: (layoutPath: string) => void
-  onResetLayout: () => void
   /** Slide size (EMU); the menu reads the current size when it opens, to mark the preset and orientation */
   onSlideSize: (cx: number, cy: number) => void
   getSlideSize: () => Promise<{ cx: number; cy: number } | null>
@@ -409,6 +520,18 @@ export interface Props {
   transition: TransitionKind
   /** Set the transition effect; allSlides=true applies to all pages */
   onTransition: (kind: TransitionKind, allSlides: boolean) => void
+  /** Direction, duration and advance settings of the current page's transition */
+  transitionInfo: TransitionInfo
+  /** Sound: no sound, Stop Previous Sound, or a WAV file picked through Other Sound… */
+  onTransitionSound: (choice: 'none' | 'stop' | 'other' | { loop: boolean }) => void
+  onTransitionOptions: (patch: {
+    variant?: TransitionVariant
+    durationMs?: number
+    advanceOnClick?: boolean
+    advanceMs?: number | null
+  }) => void
+  /** Give every slide this slide's transition and its settings */
+  onTransitionApplyAll: () => void
   // ── Animations tab ─────────────────────────────────────────────────────
   /** Selected shape's current animation effect (gallery highlight; null when no selection/no animation) */
   selectedAnimEffect: AnimEffectKind | null
@@ -425,13 +548,33 @@ export interface Props {
   onAddAnimation: (effect: AnimEffectKind) => void
   /** Append one motion-path animation to the selected shape (moves along a preset path) */
   onApplyMotionPath: (path: string) => void
+  /** Effect Options: timingAnim, a path effect, takes another path */
+  onAnimMotionPath: (path: string) => void
+  onAnimReversePath: () => void
+  /** Effect Options > Path > Edit Points: timingAnim's path shows its points on the slide */
+  animPathEditing: boolean
+  onAnimEditPath: () => void
+  /** Told which tab is showing, each time it changes */
+  onActiveTab?: (tab: string) => void
   /** Change timingAnim's trigger/duration/delay */
-  onAnimTiming: (patch: { trigger?: AnimTrigger; durationMs?: number; delayMs?: number }) => void
+  onAnimTiming: (patch: {
+    trigger?: AnimTrigger
+    durationMs?: number
+    delayMs?: number
+    direction?: AnimDirection
+  }) => void
+  /** Trigger > On Click of: the object whose click plays timingAnim; null puts it back in the slide's order */
+  onAnimTrigger: (triggerId: string | null) => void
+  /** The slide's objects by their Selection Pane names */
+  onListObjects: () => Promise<Array<{ sourceId: string; name: string }>>
   /** Animation pane (right side) toggle */
   animPaneOpen: boolean
   onToggleAnimPane: () => void
   /** Current page's animation count (preview button availability) */
   animCount: number
+  /** Animation Painter is waiting for the object to paint */
+  animPainterOn: boolean
+  canPaintAnimation: boolean
   /** Preview the current page's animations on the edit canvas */
   onAnimPreview: () => void
   /** Start the show (fromStart=true from the beginning, false from the current page) */
@@ -457,15 +600,19 @@ export interface Props {
   inkActiveId: string
   onInkPresets: (presets: InkPreset[]) => void
   onInkActivate: (id: string) => void
-  /** Current page's stroke count (clear button availability) */
+  /** Ink strokes on the current page, and in the whole deck (Delete All Ink availability) */
   inkCount: number
-  /** Clear all ink on the current page */
-  onInkClearAll: () => void
+  inkTotal: number
+  /** the kind the Draw tab's eraser is */
+  inkEraser: EraserKind
+  /** Review > Hide Ink is on */
+  inkHidden: boolean
   /** View mode (normal/outline/slide sorter/reading) */
   viewMode: SlidesViewMode
   onViewMode: (mode: SlidesViewMode) => void
   /** Enter the slide master editing view */
   onSlideMaster: () => void
+  onPageMaster: (kind: 'notes' | 'handout') => void
   /** Zoom to fit the window */
   onZoomFit: () => void
   showRuler: boolean
@@ -501,6 +648,8 @@ export interface Props {
   onOpenZoom: (mode: ZoomMode) => void
   /** Section Zoom is only offered when the deck has sections */
   hasSections: boolean
+  /** the current slide sits in a named section */
+  currentInSection: boolean
   /** Document page count / current page */
   slideCount: number
   currentSlide: number
@@ -508,6 +657,10 @@ export interface Props {
   onOpenHeaderFooter: () => void
   /** Open the equation dialog */
   onOpenEquation: () => void
+  /** Insert one of the built-in equations (LaTeX) */
+  onInsertEquation: (latex: string) => void
+  /** A press on the Equation control, before it can take focus from text being edited */
+  onEquationPress: () => void
   /** Open a dialog to insert video/audio */
   onInsertMedia: (kind: 'video' | 'audio') => void
   /** Open a dialog to insert a 3D model (embedded glb + poster placeholder) */
@@ -518,6 +671,12 @@ export interface Props {
   // ── Contextual tabs: table design / chart design / picture format ────────────────
   /** Current selection category used to expose and activate contextual tabs */
   contextElementType?: ContextElementType
+  /** the real diagram that is the one selected object: offers SmartArt Design */
+  smartArt?: DiagramNode | null
+  smartArtPick?: SmartArtPick | null
+  smartArtPaneOpen?: boolean
+  /** A series or data point is picked inside the selected chart: Shape Fill colours it */
+  chartPickActive?: boolean
   /** Turn the selected 3D model to one of the 3D Model Views */
   onModel3dView?: (rot: Model3dRotation) => void
   /** Double-click on the canvas asks for the object's tools tab */
@@ -533,16 +692,78 @@ export interface Props {
   chartColorSchemes?: Array<{ key: string; label: string; colors: string[] }> | null
   /** Whether the selected picture supports background removal (audio/video poster frames etc. don't) */
   contextPictureCanCutout?: boolean
-  /** Picture: enter crop mode */
-  onPictureCrop?: () => void
+  /** Crop ▾: crop mode, Auto Crop, Crop to Shape, Aspect Ratio, Fill, Fit, Reset */
+  onPictureCropCommand?: (cmd: CropCommand) => void
+  /** Color > Set Transparent Color: the next click on the picture names the colour */
+  onPictureTransparentColor?: () => void
+  /** the Format pane on the picture's colour, transparency and artistic effect */
+  onPictureOptions?: () => void
+  /** Picture Quality: the Compress Pictures dialog */
+  onPictureCompress?: () => void
+  /** Color Saturation, Color Tone and Artistic Effects on the selected pictures */
+  pictureEffectHost?: PictureEffectHost
   /** Crop mode is live — the Crop button shows its selected state */
   cropActive?: boolean
   /** Picture opacity (1 = opaque) */
   onPictureOpacity?: (opacity: number) => void
+  /** Corrections, Color, Picture Styles, Reset Picture */
+  onPictureFormat?: (patch: PictureFormatPatch) => void
+  /** Reset Picture & Size */
+  onPictureResetSize?: () => void
+  onPictureEffects?: (effects: SetEffectsPatch) => void
+  onPictureAltText?: () => void
+  /** Height / Width fields, view px */
+  onPictureSize?: (size: { w: number; h: number }) => void
+  /** The first selected picture: what the galleries preview and the size fields show */
+  contextPicture?: {
+    url?: string
+    lum?: { bright: number; contrast: number }
+    /** 1 = opaque */
+    opacity?: number
+    cropped?: boolean
+    /** the selection is this one picture, on the slide itself: size, crop and alt text apply */
+    single: boolean
+    /** one picture the crop handles can go up on: on the slide or in the entered group */
+    cropSingle?: boolean
+    /** some picture on the slide itself is selected and free: Aspect Ratio, Fill, Fit reach each */
+    croppable?: boolean
+    box: { w: number; h: number }
+    scale: number
+    sourceId: string
+    aspectLocked: boolean
+  } | null
+  /** Shape Effects on the selected shapes */
+  /** the selection holds something Shape Effects / Picture Effects can act on */
+  hasEffectTargets?: boolean
+  onShapeEffects?: (effects: SetEffectsPatch) => void
+  /** Text Outline of the selected shapes' text; null removes it */
+  onTextOutline?: (outline: { color?: string; widthPt?: number } | null) => void
+  /** Edit Points of the one selected shape; absent when it has no editable outline */
+  onEditPoints?: () => void
+  /** Reroute Connectors; absent when no selected connector is joined to a shape */
+  onRerouteConnectors?: () => void
+  /** Merge Shapes; absent unless two or more shapes with an outline are selected */
+  onMergeShapes?: (mode: MergeShapesMode) => void
+  /** Text Effects on the text of the selected shapes */
+  onTextEffects?: (effects: TextEffectsPatch) => void
+  /** the "… Options…" row of an effects gallery: the format pane, on that section */
+  onEffectOptions?: (pane: EffectPaneSection, text: boolean) => void
+  /** Alt Text of the one selected top-level object */
+  onObjectAltText?: () => void
+  /** Height / Width fields of the one selected top-level object, view px */
+  onObjectSize?: (size: { w: number; h: number }) => void
+  contextObject?: {
+    box: { w: number; h: number }
+    scale: number
+    sourceId: string
+    aspectLocked: boolean
+  } | null
+  /** Lock aspect ratio beside the size fields: written to that object */
+  onAspectLock?: (sourceId: string, locked: boolean) => void
   /** Picture: enter cutout (background removal) mode */
   onPictureCutout?: () => void
-  /** Picture: pick a file and swap the image in place */
-  onPictureReplace?: () => void
+  /** Change Picture ▾: swap the image in place for a file or the Clipboard's picture */
+  onPictureReplace?: (from: 'file' | 'clipboard') => void
   /** Picture: quarter turn (±90°) around its centre */
   onPictureRotate?: (deltaDeg: -90 | 90) => void
   /** Selected picture's current border (null = none) */
@@ -564,8 +785,33 @@ export interface Props {
   onEditTableStyle?: (op: Omit<EditTableStyleOp, 'slideIndex' | 'sourceId'>) => void
   /** Selected table's header-row/banded-rows current state (toggle display) */
   tableStyleFlags?: { firstRow: boolean; bandRow: boolean; rtl?: boolean } | null
-  /** Cell being edited in the selected table; shading applies to just this cell */
+  /** A cell is being edited or cells are picked in the selected table */
   tableActiveCell?: { row: number; col: number } | null
+  /** What the table tabs act on: the picked cells (null = the whole table) and what applies to them */
+  tableInfo?: {
+    cells: Array<{ row: number; col: number }> | null
+    canMerge: boolean
+    rowHeightPx: number | null
+    colWidthPx: number | null
+    /** the Cell Margins preset all of them are on */
+    cellMargins: 'normal' | 'none' | 'narrow' | 'wide' | null
+    /** each side's margin in EMU, null where the cells differ */
+    cellMarginsEmu: Record<'l' | 'r' | 't' | 'b', number | null>
+  } | null
+  /** View Gridlines is on */
+  tableGridlines?: boolean
+  /** What Text Direction and Align Text act on (picked cells, else text shapes) and the value they agree on */
+  textBody?: {
+    has: boolean
+    vert: TextVert | null
+    anchor: 'top' | 'middle' | 'bottom' | null
+  }
+  /** Convert to SmartArt has one text shape to take */
+  canConvertSmartArt?: boolean
+  /** slide px per 96-dpi px, for lengths shown in the app-wide unit */
+  viewScale?: number
+  /** Table Layout's Height / Width fields: the picked rows (columns) take the size, in slide px */
+  onTableSize?: (axis: 'rows' | 'cols', px: number) => void
   /** Execute a chart edit operation */
   onEditChart?: (op: Omit<EditChartOp, 'slideIndex' | 'sourceId'>) => void
   /** Open the chart data edit dialog */
@@ -584,8 +830,10 @@ export interface Props {
   ) => void
   /** Mirror the selection horizontally/vertically (a:xfrm flipH/flipV) */
   onFlip?: (axis: 'h' | 'v') => void
-  /** Whether distribute operations are allowed (≥3 selected elements) */
-  canDistribute?: boolean
+  /** runs a command of the shared table, as the menu bar does */
+  onCommand: (id: CommandId, payload?: string) => void
+  /** what the Arrange rows look at to decide whether they are enabled or checked */
+  arrange: ArrangeState
 }
 
 /** Ribbon locals + props handed to the extracted tab components; rebuilt every render. */
@@ -593,11 +841,13 @@ export interface RibbonTabCtx extends Pick<
   Props,
   | 'aiOpen'
   | 'brushMode'
-  | 'canDistribute'
+  | 'arrange'
   | 'canPaste'
   | 'curBulletChar'
   | 'curAlign'
   | 'curRtl'
+  | 'textBody'
+  | 'canConvertSmartArt'
   | 'curFontFamily'
   | 'curFontSizeMixed'
   | 'curFontSizePt'
@@ -619,6 +869,9 @@ export interface RibbonTabCtx extends Pick<
   | 'onDirection'
   | 'onArrange'
   | 'onFlip'
+  | 'onCommand'
+  | 'contextElementType'
+  | 'chartPickActive'
   | 'onCopy'
   | 'onCut'
   | 'onElementTextColor'
@@ -640,13 +893,15 @@ export interface RibbonTabCtx extends Pick<
   | 'onInsertWordArt'
   | 'onOpenZoom'
   | 'hasSections'
+  | 'currentInSection'
   | 'onNewComment'
   | 'onOpenEquation'
+  | 'onInsertEquation'
+  | 'onEquationPress'
   | 'onOpenHeaderFooter'
   | 'onOpenLink'
   | 'onParagraphFormat'
   | 'onPaste'
-  | 'onResetLayout'
   | 'onSetLayout'
   | 'onSlideShow'
   | 'onStrike'
@@ -660,6 +915,8 @@ export interface RibbonTabCtx extends Pick<
   | 'zoom'
 > {
   arrangeOpen: boolean
+  /** Quick Styles / Shape Fill / Shape Outline in their stacked Home form */
+  homeShapeControls: ReactNode
   closePanels: (keep: RibbonPanelKey[]) => void
   collapseOpen: string | null
   collapsedGroups: string[]
@@ -679,6 +936,7 @@ export interface RibbonTabCtx extends Pick<
   fmtBtn: (cmd: FormatCmd, label: ReactNode, title: string, className?: string) => ReactNode
   fontOpen: boolean
   iconColor: string
+  insertDrop: InsertDropKey | null
   lastBulletColor: string
   lastColor: string
   layoutOpen: boolean
@@ -714,4 +972,87 @@ export interface RibbonTabCtx extends Pick<
   tableDialogOpen: boolean
   tableHover: { r: number; c: number }
   tableOpen: boolean
+}
+
+const TEXT_DIRECTION_LABELS = {
+  horz: 'paneTextDirH',
+  vert: 'paneTextDirRot90',
+  vert270: 'paneTextDirRot270',
+  wordArtVert: 'paneTextDirStacked',
+} as const
+
+/** Text Direction ▾ (Home and Table Layout): PowerPoint's four directions and More Options… */
+export function TextDirectionMenu({
+  vert,
+  onPick,
+}: {
+  vert: TextVert | null
+  onPick: (payload: string) => void
+}) {
+  const { t } = useI18n()
+  return (
+    <div className="rb-menu" role="menu">
+      {TEXT_DIRECTIONS.map((v) => (
+        <button
+          key={v}
+          role="menuitemradio"
+          aria-checked={vert === v}
+          className={vert === v ? 'active' : ''}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => onPick(v)}
+        >
+          {t(TEXT_DIRECTION_LABELS[v])}
+        </button>
+      ))}
+      <div className="rb-menu-sep" />
+      <button
+        role="menuitem"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => onPick('options')}
+      >
+        {t('ribbonTextDirMore')}
+      </button>
+    </div>
+  )
+}
+
+const TEXT_ANCHOR_LABELS = [
+  ['top', 'paneVAlignTop'],
+  ['middle', 'paneVAlignMiddle'],
+  ['bottom', 'paneVAlignBottom'],
+] as const
+
+/** Align Text ▾ (Home): Top, Middle, Bottom and Align Text Options… */
+export function AlignTextMenu({
+  anchor,
+  onPick,
+}: {
+  anchor: 'top' | 'middle' | 'bottom' | null
+  onPick: (payload: string) => void
+}) {
+  const { t } = useI18n()
+  return (
+    <div className="rb-menu" role="menu">
+      {TEXT_ANCHOR_LABELS.map(([v, label]) => (
+        <button
+          key={v}
+          role="menuitemradio"
+          aria-checked={anchor === v}
+          className={anchor === v ? 'active' : ''}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => onPick(v)}
+        >
+          {t(label)}
+        </button>
+      ))}
+      <div className="rb-menu-sep" />
+      <button
+        role="menuitem"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => onPick('options')}
+      >
+        {t('ribbonAlignTextOptions')}
+      </button>
+    </div>
+  )
 }

@@ -595,7 +595,7 @@ describe('comparison: text that moved inside a paragraph or between two', () => 
     expect(texts(resolved(header, 'reject'))).toEqual([`${A} ${B} ${C}`, D, 'Page heading'])
   })
 
-  it('in table cells, a sentence that went to another cell is a move; not with Moves off, not under Combine', async () => {
+  it('in table cells, a sentence that went to another cell is a move, under Combine too; not with Moves off', async () => {
     const original = {
       bodyXml: INTRO + tbl([tr([`${A} ${B}`, C]), tr(['Bolt', 'ten dollars'])]) + SIGNED,
     }
@@ -619,7 +619,35 @@ describe('comparison: text that moved inside a paragraph or between two', () => 
     expect(off.body).not.toContain('w:moveFrom')
     expect(off.summary).toMatchObject({ moves: 0, insertions: 1, deletions: 1 })
     const combined = await compare(original, revised, { keepRevisions: true })
-    expect(combined.body).not.toContain('w:moveFrom')
+    expect(count(combined.body, /<w:moveFrom /g)).toBe(1)
+    expect(count(combined.body, /<w:moveTo /g)).toBe(1)
+    expect(combined.summary).toMatchObject({ moves: 1, insertions: 0, deletions: 0 })
+    expect(texts(resolved(combined.body, 'accept'))).toEqual(
+      expect.arrayContaining([A, `${C} ${B}`]),
+    )
+    expect(texts(resolved(combined.body, 'reject'))).toEqual(
+      expect.arrayContaining([`${A} ${B}`, C]),
+    )
+  })
+
+  it('under Combine, text that moved in a header is a move, and a change a side already tracks stays its own', async () => {
+    const HEADING = 'This page heading stays the same on both sides.'
+    const abes = `<w:ins w:id="90" ${ABE}>${r(' Added by Abe to the header some time ago.')}</w:ins>`
+    const { header, summary } = await compare(
+      {
+        bodyXml: INTRO + SIGNED,
+        headerXml: p(`${A} ${B} ${C}`) + p(r(HEADING) + abes),
+      },
+      { bodyXml: INTRO + SIGNED, headerXml: p(`${B} ${A} ${C}`) + p(HEADING) },
+      { keepRevisions: true },
+    )
+    expect(count(header, /<w:moveFrom w:id/g)).toBe(1)
+    expect(count(header, /<w:moveTo w:id/g)).toBe(1)
+    expect(header).toMatch(/<w:ins [^>]*w:author="Abe Origin"[^>]*>/)
+    expect(header).not.toMatch(/<w:move(?:From|To) [^>]*w:author="Abe Origin"/)
+    expect(summary).toMatchObject({ moves: 1, insertions: 0, deletions: 0 })
+    expect(texts(resolved(header, 'accept'))[0]).toBe(`${B} ${A} ${C}`)
+    expect(texts(resolved(header, 'reject'))[0]).toBe(`${A} ${B} ${C}`)
   })
 
   it('a sentence that changed place inside its paragraph is a move', async () => {

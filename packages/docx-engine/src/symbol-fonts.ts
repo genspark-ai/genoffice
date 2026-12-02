@@ -1158,3 +1158,38 @@ export function decodeSymbolText(
   }
   return out
 }
+
+const SYMBOL_CHARSET = 2
+
+/** fontTable faces declared symbol-encoded (w:charset 02) that have no table above and no
+ *  embedded copy; lowercased names. Word draws their U+F0xx codes with Symbol when the
+ *  face is missing */
+export function symbolCharsetFonts(
+  fontTable: ReadonlyArray<{ name: string; charset?: string; embedded?: unknown }>,
+): Set<string> {
+  const out = new Set<string>()
+  for (const font of fontTable) {
+    if (parseInt(font.charset ?? '', 16) !== SYMBOL_CHARSET || font.embedded) continue
+    if (!isSymbolFont(font.name)) out.add(font.name.trim().toLowerCase())
+  }
+  return out
+}
+
+/** Symbol stand-ins for text made only of U+F0xx codes (and spaces); null otherwise */
+export function decodeSymbolFallbackText(text: string): string | null {
+  let out = ''
+  let codes = 0
+  for (const ch of text) {
+    const code = ch.codePointAt(0) as number
+    if (code <= 0x20 || code === 0xa0) {
+      out += ch
+      continue
+    }
+    if (code < 0xf020 || code > 0xf0ff) return null
+    const mapped = decodeSymbolChar('symbol', code)
+    if (mapped === null) return null
+    out += mapped
+    codes++
+  }
+  return codes > 0 ? out : null
+}

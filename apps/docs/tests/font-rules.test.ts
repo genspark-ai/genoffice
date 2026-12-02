@@ -142,6 +142,16 @@ describe('lineHeightFactor = pins U resolver (line F wave 3)', () => {
   })
 })
 
+describe('Segoe UI Emoji text', () => {
+  it('lays Latin text out with the Segoe UI advances and keeps its own line factor', () => {
+    expect(cssFontFamily('Segoe UI Emoji')).toBe(
+      "'Segoe UI Emoji','Segoe UI GO','Noto Sans CJK GO','GenOffice PUA Blank',sans-serif",
+    )
+    expect(lineHeightFactor('Segoe UI Emoji')).toBe(1.0698)
+    expect(cssFontFamily('Segoe UI Symbol')).not.toContain('Segoe UI GO')
+  })
+})
+
 describe('factorSource', () => {
   it('names the layer that answered: resolver, pin, embedded, table or fallback', () => {
     expect(resolveFace('Calibri').factorSource).toBe('resolver')

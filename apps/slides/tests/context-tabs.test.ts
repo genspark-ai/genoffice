@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest'
 import {
   autoContextTabForElement,
   contextElementTypeForNode,
+  contextElementTypeForNodes,
   contextTabForElement,
+  contextTabsForElement,
   contextualTabFor,
 } from '../src/renderer/components/context-tabs'
 
@@ -33,6 +35,36 @@ describe('slides contextual ribbon tabs', () => {
     expect(contextElementTypeForNode(textShape)).toBe('textShape')
     expect(contextElementTypeForNode(emptyTextShape)).toBe('shape')
     expect(contextElementTypeForNode(textGroup)).toBe('textShape')
+  })
+
+  it('a multiple selection of shapes and groups gets the shape tools; a picture makes it mixed', () => {
+    const text = { lines: [{ runs: [{ text: 'Title' }] }] }
+    const shape = { type: 'shape', text: { lines: [] } } as unknown as RenderNode
+    const worded = { type: 'text', text } as unknown as RenderNode
+    const group = { type: 'group', children: [shape] } as unknown as RenderNode
+    const wordedGroup = { type: 'group', children: [worded] } as unknown as RenderNode
+    const picture = { type: 'picture' } as unknown as RenderNode
+    const table = { type: 'table' } as unknown as RenderNode
+    expect(contextElementTypeForNodes([shape, shape])).toBe('shape')
+    expect(contextElementTypeForNodes([shape, worded])).toBe('textShape')
+    expect(contextElementTypeForNodes([shape, group])).toBe('shape')
+    expect(contextElementTypeForNodes([shape, wordedGroup])).toBe('textShape')
+    expect(contextElementTypeForNodes([shape, picture])).toBe('mixed')
+    expect(contextElementTypeForNodes([group, picture])).toBe('mixed')
+    expect(contextElementTypeForNodes([shape, table])).toBeNull()
+    expect(contextElementTypeForNodes([shape, undefined])).toBeNull()
+    expect(contextElementTypeForNodes([shape])).toBeNull()
+  })
+
+  it('a text box is a shape: it gets Shape Format, a fill and an outline', () => {
+    const textBox = {
+      type: 'text',
+      text: { lines: [{ runs: [{ text: 'Body' }] }] },
+    } as unknown as RenderNode
+    const emptyTextBox = { type: 'text', text: { lines: [] } } as unknown as RenderNode
+    expect(contextElementTypeForNode(textBox)).toBe('textShape')
+    expect(contextElementTypeForNode(emptyTextBox)).toBe('shape')
+    expect(contextualTabFor(textBox)).toBe('shapeFormat')
   })
 
   it('an OLE preview is a shape (PowerPoint shows Shape Format for embedded objects)', () => {
@@ -70,5 +102,12 @@ describe('slides contextual ribbon tabs', () => {
     expect(contextualTabFor(node({ type: 'shape', line: {} }))).toBe('shapeFormat')
     expect(contextualTabFor(node({ type: 'group', children: [] }))).toBe('shapeFormat')
     expect(contextualTabFor(node({ type: 'placeholder-chip' }))).toBeNull()
+  })
+
+  it('offers Table Design and Table Layout for a table, one tab for anything else', () => {
+    expect(contextTabsForElement('table')).toEqual(['tableDesign', 'tableLayout'])
+    expect(contextTabsForElement('picture')).toEqual(['pictureFormat'])
+    expect(contextTabsForElement('textShape')).toEqual(['shapeFormat'])
+    expect(contextTabsForElement(null)).toEqual([])
   })
 })

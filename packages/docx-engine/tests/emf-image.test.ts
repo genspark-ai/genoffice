@@ -108,6 +108,7 @@ describe('parseDocx with emf media', () => {
     expect(block.type).toBe('image')
     expect(block.brokenImage).toBeUndefined()
     expect(block.imageDataUrl).toBe('data:image/png;base64,EMFPNG')
+    expect(block.imageMetafile).toBe(true)
     expect(block.imageWidthPx).toBe(96)
     expect(block.imageHeightPx).toBe(48)
   })
@@ -131,6 +132,7 @@ describe('parseDocx with emf media', () => {
     const block = doc.blocks[0]
     expect(block.type).toBe('image')
     expect(block.imageDataUrl).toBe('data:image/png;base64,EMFPNG')
+    expect(block.imageMetafile).toBe(true)
   })
 
   it('converts an emf picture inside a table cell', async () => {

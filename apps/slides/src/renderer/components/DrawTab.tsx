@@ -1,11 +1,14 @@
 import React, { useRef } from 'react'
 import { HIGHLIGHTER_ALPHA, isPenKind, type InkPenKind, type InkTool } from '../ink'
+import { ERASER_KINDS, type EraserKind } from '../ink-erase'
+import type { CommandId } from '../../shared/commands'
 import { colorsFor, newInkPreset, widthsFor, type InkPreset } from '../ink-presets'
 import { useI18n } from '../i18n/locale'
 import { BIG, Group, RbCaret, closeSiblingPanels, type RibbonPanelKey } from './ribbon-shared'
 import {
   IconCursor,
   IconEraser,
+  IconLasso,
   IconHighlighterPen,
   IconPalette,
   IconPen,
@@ -14,8 +17,15 @@ import {
   IconTrash,
 } from './icons'
 
-/** which Draw-tab popup is open: one pen slot's properties, or the Add menu */
-export type PenPanel = `slot:${string}` | 'add'
+/** which Draw-tab popup is open: one pen slot's properties, the Add menu, or the Eraser menu */
+export type PenPanel = `slot:${string}` | 'add' | 'eraser'
+
+const ERASER_LABEL = {
+  stroke: 'ribbonEraserStroke',
+  small: 'ribbonEraserSmall',
+  medium: 'ribbonEraserMedium',
+  segment: 'ribbonEraserSegment',
+} as const
 
 interface DrawTabProps {
   hasDoc: boolean
@@ -25,8 +35,8 @@ interface DrawTabProps {
   activeId: string
   onPresets: (presets: InkPreset[]) => void
   onActivate: (id: string) => void
-  inkCount: number
-  onClearAll: () => void
+  eraser: EraserKind
+  onCommand: (id: CommandId, payload?: string) => void
   panel: PenPanel | null
   setPanel: (panel: PenPanel | null) => void
   closePanels: (keep: RibbonPanelKey[]) => void
@@ -51,8 +61,8 @@ export function RibbonDrawTab({
   activeId,
   onPresets,
   onActivate,
-  inkCount,
-  onClearAll,
+  eraser,
+  onCommand,
   panel,
   setPanel,
   closePanels,
@@ -115,19 +125,70 @@ export function RibbonDrawTab({
           </span>
           <span>{t('ribbonGroupSelect')}</span>
         </button>
+        <div className="rb-drop-wrap">
+          <button
+            className={`rb-big rb-split ${tool === 'eraser' ? 'active' : ''}`}
+            disabled={!hasDoc}
+            data-tip={t('ribbonEraserTip')}
+            onClick={() => {
+              setPanel(null)
+              if (tool === 'eraser') onTool('select')
+              else onCommand('ink-eraser', eraser)
+            }}
+          >
+            <span className="rb-big-icon">
+              <span className="rb-split-main">
+                <IconEraser size={BIG} />
+              </span>
+              <span
+                className={`rb-caret-hit${panel === 'eraser' ? ' active' : ''}`}
+                role="button"
+                aria-label={t('ribbonEraserKinds')}
+                data-tip={t('ribbonEraserKinds')}
+                onMouseDown={onTriggerDown}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  if (hasDoc) setPanel(panel === 'eraser' ? null : 'eraser')
+                }}
+              >
+                <RbCaret />
+              </span>
+            </span>
+            <span>{t('ribbonEraser')}</span>
+          </button>
+          {panel === 'eraser' && (
+            <div className="rb-drop rb-menu" role="menu" onMouseDown={(e) => e.stopPropagation()}>
+              {ERASER_KINDS.map((kind) => (
+                <button
+                  key={kind}
+                  role="menuitemradio"
+                  aria-checked={eraser === kind}
+                  className={eraser === kind ? 'active' : ''}
+                  onClick={() => {
+                    setPanel(null)
+                    onCommand('ink-eraser', kind)
+                  }}
+                >
+                  {t(ERASER_LABEL[kind])}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         <button
-          className={`rb-big ${tool === 'eraser' ? 'active' : ''}`}
+          className={`rb-big ${tool === 'lasso' ? 'active' : ''}`}
           disabled={!hasDoc}
-          data-tip={t('ribbonEraserTip')}
+          aria-pressed={tool === 'lasso'}
+          data-tip={t('ribbonLassoSelectTip')}
           onClick={() => {
             setPanel(null)
-            onTool(tool === 'eraser' ? 'select' : 'eraser')
+            onCommand('ink-lasso')
           }}
         >
           <span className="rb-big-icon">
-            <IconEraser size={BIG} />
+            <IconLasso size={BIG} />
           </span>
-          <span>{t('ribbonEraser')}</span>
+          <span>{t('ribbonLassoSelect')}</span>
         </button>
       </Group>
       <div className="ribbon-sep" />
@@ -274,20 +335,6 @@ export function RibbonDrawTab({
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupPens')}</div>
       </div>
-      <div className="ribbon-sep" />
-      <Group label={t('ribbonGroupClear')}>
-        <button
-          className="rb-big"
-          disabled={!hasDoc || inkCount === 0}
-          data-tip={t('ribbonEraseAllTip')}
-          onClick={onClearAll}
-        >
-          <span className="rb-big-icon">
-            <IconEraser size={BIG} />
-          </span>
-          <span>{t('ribbonEraseAll')}</span>
-        </button>
-      </Group>
     </>
   )
 }

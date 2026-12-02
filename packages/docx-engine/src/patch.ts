@@ -1,5 +1,10 @@
 import JSZip from 'jszip'
-import { pictureLinkToken, resolvePictureLinkTokens, withPictureLink } from './link-fields'
+import {
+  applyLinkFieldEdits,
+  pictureLinkToken,
+  resolvePictureLinkTokens,
+  withPictureLink,
+} from './link-fields'
 import { bindUnboundPrefixes, ignorePrefix, rootNamespaces } from './xml-namespaces'
 import { maxDrawingId, regroupDrawings, type DrawingGroup } from './group-drawings'
 import {
@@ -1572,13 +1577,15 @@ export async function saveDocx(
     relsXml = relsXml.replace(/<Relationships\b([^>]*)\/>/, '<Relationships$1></Relationships>')
     const rIds = new Map<string, string>()
     const docPrIds = new Map<string, number>()
+    // a Target resolves against the part's folder, and media sits under word/
+    const up = '../'.repeat(Math.max(0, partPath.split('/').length - 2))
     const relate = (key: string, mediaPath: string): string => {
       let rId = rIds.get(key)
       if (rId === undefined) {
         rId = nextFreeRelId(relsXml)
         relsXml = relsXml.replace(
           '</Relationships>',
-          `<Relationship Id="${rId}" Type="${IMAGE_REL_TYPE}" Target="${mediaPath.replace(/^word\//, '')}"/></Relationships>`,
+          `<Relationship Id="${rId}" Type="${IMAGE_REL_TYPE}" Target="${up}${mediaPath.replace(/^word\//, '')}"/></Relationships>`,
         )
         rIds.set(key, rId)
       }
@@ -1631,7 +1638,9 @@ export async function saveDocx(
       originalXml && hf.pictureEdits
         ? patchHfPicturesXml(originalXml, hf.pictureEdits)
         : originalXml
-    const base = moved && hf.pictureLinks ? patchHfPictureLinksXml(moved, hf.pictureLinks) : moved
+    const linked = moved && hf.pictureLinks ? patchHfPictureLinksXml(moved, hf.pictureLinks) : moved
+    const base =
+      linked && hf.linkFieldEdits ? applyLinkFieldEdits(linked, hf.linkFieldEdits) : linked
     if (base && (hf.pictureOnly || hf.keepContent)) return base
     return headerFooterPartXml(kind, hf, undefined, base, options.pageCount)
   }
@@ -4180,7 +4189,7 @@ export function retargetImageBlip(xml: string, rId: string, svgRId?: string): st
   else if (/r:link="/.test(tag)) tag = tag.replace(/r:link="[^"]*"/, `r:embed="${rId}"`)
   else tag = tag.replace(/<a:blip\b/, `<a:blip r:embed="${rId}"`)
   const out = (xml.slice(0, blip.index) + tag + xml.slice(blip.index + blip[0].length))
-    .replace(/<a:srcRect\b[^>]*\/>/, '')
+    .replace(/<a:srcRect\b[^>]*?(?:\/>|>\s*<\/a:srcRect>)/, '')
     // A non-default fill window would clip the swapped bytes the same way a
     // crop would — reset it (the editor clears its imageFillRect in step)
     .replace(/<a:fillRect\b[^>]+\/>/, '<a:fillRect/>')

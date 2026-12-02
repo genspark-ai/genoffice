@@ -357,6 +357,26 @@ describe('buildBlockPlan: P2 space before', () => {
     expect(b.dropAtPageTop).toBe(false)
   })
 
+  it('text after a leading page break keeps the space before beyond the previous space after', () => {
+    // Word probe 2026-11-26: after 0 / before 200 keeps 10pt, after 60 / before 120 keeps 3pt,
+    // equal values sit flush; compat 15 included
+    const led = (after: number, before: number) => [
+      para([text('a')], { spaceAfter: after }),
+      para([pageBr, text('b')], { spaceBefore: before }),
+    ]
+    expect(plansOf(led(0, 200))[1].breakLeadSpacePt).toBe(10)
+    expect(plansOf(led(60, 120))[1].breakLeadSpacePt).toBe(3)
+    expect(plansOf(led(200, 200))[1].breakLeadSpacePt).toBeUndefined()
+    // a break-only paragraph or a break after text has no such lead
+    expect(
+      plansOf([para([text('a')]), para([pageBr], { spaceBefore: 200 })])[1].breakLeadSpacePt,
+    ).toBeUndefined()
+    expect(
+      plansOf([para([text('a')]), para([text('b'), pageBr, text('c')], { spaceBefore: 200 })])[1]
+        .breakLeadSpacePt,
+    ).toBeUndefined()
+  })
+
   it('legacy pageBreakBefore keeps the space before beyond the previous space after', () => {
     const legacy = { ...PROPS, pageBreakBeforeKeepsSpace: true }
     const pbb = (after: number) => [

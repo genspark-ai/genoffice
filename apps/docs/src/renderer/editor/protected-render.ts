@@ -15,7 +15,7 @@ import {
   cssAutoLineMult,
   balancedSpaceWideningOn,
   docEastAsiaLang,
-  cssGridLineBase,
+  cssInheritedLineBase,
   cssLineHeight,
   isCjk,
   mixedLatinLineFactor,
@@ -26,7 +26,7 @@ import {
   SPACE_ONLY_RE,
   inlineLiftLineMultiple,
 } from '../line-metrics'
-import { cjkDeclaredLineFactor, lineHeightFactor } from '../text-layout/font-rules'
+import { cjkDeclaredLineFactor, cssFontFamily, lineHeightFactor } from '../text-layout/font-rules'
 import {
   custGeomBackgroundCss,
   isStraightLineKind,
@@ -36,6 +36,7 @@ import {
 } from './shape-svg'
 import {
   pictureLayerDecls,
+  runPictureCropDecls,
   pictureTransformFns,
   quarterTurnInsetPx,
   quarterTurnMarginCss,
@@ -200,8 +201,12 @@ export function renderFieldSpec(field: FieldDisplay): DomSpec | null {
       // an 18pt grid)
       const ea = field.eaFontFamily
       const factor = Math.max(
-        field.pageFontFamily
-          ? mixedLatinLineFactor([field.fontFamily, field.pageFontFamily])
+        field.pageFontFamily || field.numFontFamily
+          ? mixedLatinLineFactor(
+              [field.fontFamily, field.pageFontFamily, field.numFontFamily].filter(
+                (f): f is string => !!f,
+              ),
+            )
           : lineHeightFactor(field.fontFamily),
         ea ? (cjkDeclaredLineFactor(ea) ?? lineHeightFactor(ea)) : 0,
       )
@@ -235,7 +240,12 @@ export function renderFieldSpec(field: FieldDisplay): DomSpec | null {
       bodyStyles.push(`--doc-toc-indent:${field.indentLeftTwips / 20}pt`)
     // Word: the number's tab jumps to the left stop, so the number is a cell at
     // least as wide as the stop; the first line keeps the paragraph's (hanging) indent
-    if (field.num && field.numTabTwips) numAttrs.style = `min-width:${field.numTabTwips / 20}pt`
+    const numStyles: string[] = []
+    if (field.num && field.numTabTwips) numStyles.push(`min-width:${field.numTabTwips / 20}pt`)
+    // the strut already holds the union of the faces on the line; the number's own box must not add to it
+    if (field.numFontFamily)
+      numStyles.push(`font-family:${cssFontFamily(field.numFontFamily)}`, 'line-height:0')
+    if (numStyles.length > 0) numAttrs.style = numStyles.join(';')
     if (field.hangTwips) bodyStyles.push(`--doc-toc-hang:${field.hangTwips / 20}pt`)
     if (field.rightTabTwips) bodyStyles.push(`--doc-toc-stop:${field.rightTabTwips / 20}pt`)
     if (bodyStyles.length > 0) bodyAttrs.style = bodyStyles.join(';')
@@ -287,7 +297,7 @@ export function renderFieldSpec(field: FieldDisplay): DomSpec | null {
       // strut must recompute from the field's own size/face, not the
       // wrapper's document-default computed box
       styles.push(
-        `line-height:${cssLineHeight(field.lineRule, field.lineRawTwips, field.lineSpacing) ?? cssGridLineBase()}`,
+        `line-height:${cssLineHeight(field.lineRule, field.lineRawTwips, field.lineSpacing) ?? cssInheritedLineBase()}`,
       )
       const mult = cssAutoLineMult(field.lineRule, field.lineRawTwips, field.lineSpacing)
       if (mult && mult !== 1) styles.push(`--doc-line-mult:${mult}`)
@@ -2682,6 +2692,7 @@ export function runSpanSpecs(run: Run, autoSpace?: AutoSpace, segs?: InlineSegme
     if (widthPx)
       styles.push(`width:${widthPx}px`, heightPx ? `height:${heightPx}px` : 'height:auto')
     styles.push(...pictureLayerDecls(run.image.layers))
+    styles.push(...runPictureCropDecls(run.image))
     const xf = pictureTransformFns(rotDeg, flipH, flipV)
     if (xf.length) styles.push(`transform:${xf.join(' ')}`)
     const qtMargin = quarterTurnMarginCss(quarterTurnInsetPx(widthPx ?? 0, heightPx ?? 0, rotDeg))
@@ -2856,6 +2867,7 @@ export function renderTextboxSpec(
   if (box.floating && !box.bandTopPx && !box.bandBottomPx && !box.wrapSide) {
     boxAttrs['data-no-spill'] = '1'
   }
+  if (box.floating && box.pageBand && box.pageRelV) boxAttrs['data-page-band'] = '1'
   // side-wrapped floating box: a page obstacle for every later line (syncWrapObstacles)
   if (box.floating && box.wrapSides) {
     boxAttrs['data-wrap-side'] = '1'

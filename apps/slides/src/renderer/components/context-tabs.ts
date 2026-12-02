@@ -4,7 +4,13 @@ import type { RenderNode } from '@genoffice/pptx-render'
 export type ContextElementType =
   'table' | 'chart' | 'picture' | 'model3d' | 'shape' | 'textShape' | 'mixed' | null
 export type ContextTab =
-  'tableDesign' | 'chartDesign' | 'pictureFormat' | 'model3dFormat' | 'shapeFormat'
+  | 'tableDesign'
+  | 'tableLayout'
+  | 'chartDesign'
+  | 'pictureFormat'
+  | 'model3dFormat'
+  | 'smartArtDesign'
+  | 'shapeFormat'
 /** Canvas request to activate a contextual tab (seq distinguishes repeated requests for the same tab) */
 export interface ContextTabRequest {
   tab: ContextTab
@@ -20,12 +26,38 @@ function nodeHasVisibleText(node: RenderNode): boolean {
   return node.type === 'group' && node.children.some(nodeHasVisibleText)
 }
 
+/** A shape or a text box: both take a fill, an outline and a shape style */
+export function isShapeNode(node: RenderNode | undefined | null): boolean {
+  return node?.type === 'shape' || node?.type === 'text'
+}
+
+/** A real diagram, drawn as a group: one object, formatted through its own parts */
+export function isDiagramNode(node: RenderNode | undefined | null): boolean {
+  return node?.type === 'group' && !!node.smartArt
+}
+
 export function contextElementTypeForNode(node: RenderNode): ContextElementType {
   if (node.type === 'picture' && node.model3d) return 'model3d'
   if (node.type === 'picture' && node.ole) return 'shape'
   if (node.type === 'table' || node.type === 'chart' || node.type === 'picture') return node.type
-  if (node.type === 'shape') return nodeHasVisibleText(node) ? 'textShape' : 'shape'
+  if (isShapeNode(node)) return nodeHasVisibleText(node) ? 'textShape' : 'shape'
   if (node.type === 'group') return nodeHasVisibleText(node) ? 'textShape' : 'shape'
+  return null
+}
+
+/**
+ * A multiple selection: shapes, text boxes and groups get the shape tools (each pick reaches
+ * every shape and the members of each group); one with a picture in it keeps the picture
+ * tools as 'mixed', where the outline spans the selection and picture-only tools stay off.
+ */
+export function contextElementTypeForNodes(
+  nodes: ReadonlyArray<RenderNode | undefined>,
+): ContextElementType {
+  if (nodes.length < 2) return null
+  if (nodes.every((n) => !!n && (isShapeNode(n) || n.type === 'group')))
+    return nodes.some((n) => nodeHasVisibleText(n!)) ? 'textShape' : 'shape'
+  if (nodes.every((n) => n && (isShapeNode(n) || n.type === 'picture' || n.type === 'group')))
+    return 'mixed'
   return null
 }
 
@@ -53,4 +85,11 @@ export function autoContextTabForElement(type: ContextElementType): ContextTab |
 /** Tab a double-click on a non-text object jumps to (PowerPoint opens the object's tools) */
 export function contextualTabFor(node: RenderNode): ContextTab | null {
   return contextTabForElement(contextElementTypeForNode(node))
+}
+
+/** Every tab a selection offers, in strip order: a table has Design and Layout */
+export function contextTabsForElement(type: ContextElementType): ContextTab[] {
+  const tab = contextTabForElement(type)
+  if (!tab) return []
+  return tab === 'tableDesign' ? ['tableDesign', 'tableLayout'] : [tab]
 }

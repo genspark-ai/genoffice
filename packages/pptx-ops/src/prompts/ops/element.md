@@ -171,6 +171,24 @@ Common mistakes
 - Using it on a plain shape: only connectors are accepted; for shapes use `setTransform`.
 - A `targetId` that is not on the slide: the op fails instead of silently detaching; pass `null` to detach.
 
+### rerouteConnectors
+
+`{} — no fields besides target (the connector)`
+
+PowerPoint's "Reroute Connectors": moves each attached end of a connector to
+the connection site (edge midpoint: top, left, bottom, right) of its shape that
+makes the connector shortest. With both ends attached the closest pair of sites
+wins; with one end attached the free end stays where it is. Succeeds without
+changes when the connector already uses the best sites. One connector per op.
+
+```json
+{ "op": "rerouteConnectors", "target": { "slide": 0, "el": "e_LINE" } }
+```
+
+Common mistakes
+
+- A connector with no attached end: the op fails; attach it with `setConnectorEndpoints` (`start`/`end`) or create it with `addConnector`.
+
 ### flipElements
 
 `{els:[id,…],axis:"h"|"v"} — target.el unused`
@@ -194,12 +212,16 @@ centers. Any element with a frame flips (shapes, text boxes, pictures, groups).
 
 Non-destructive crop of a picture: each side is the fraction of the source
 image removed from that edge. The frame stays; the remaining image stretches to
-fill it. Optionally pass `box` to shrink the frame in the same op.
+fill it. Optionally pass `box` to shrink the frame in the same op. With `group`
+(the top-level group's id) the picture is a member of that group, at any depth;
+its frame is then changed with `frame`, in the picture's own axes, so it holds
+whatever rotation or flip the picture and its groups have.
 
-| Field   | Type                         | Notes                                                                      |
-| ------- | ---------------------------- | -------------------------------------------------------------------------- |
-| srcRect | `{l?, t?, r?, b?}` or `null` | Each 0..1 (exclusive of 1); `l + r < 1` and `t + b < 1`; missing sides = 0 |
-| box     | `{x, y, cx, cy}` EMU         | Optional new frame applied together with the crop                          |
+| Field   | Type                         | Notes                                                                                                                                                   |
+| ------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| srcRect | `{l?, t?, r?, b?}` or `null` | Each 0..1 (exclusive of 1); `l + r < 1` and `t + b < 1`; missing sides = 0; a negative side leaves the frame empty past that edge                       |
+| box     | `{x, y, cx, cy}` EMU         | Optional new frame applied together with the crop                                                                                                       |
+| frame   | `{l, t, w, h}`               | Group members only: the new left and top edges and the new size as fractions of the present frame (`{l:0.1,t:0,w:0.8,h:1}` trims a tenth off each side) |
 
 ```json
 {
@@ -258,9 +280,11 @@ Common mistakes
 
 ### reorderElement
 
-`{dir:"front"|"back"|"forward"|"backward"}`
+`{dir:"front"|"back"|"forward"|"backward"} (group members: add group:"<top-level group id>", and "to" may give the place)`
 
-Changes the z-order (stacking) of an element on its slide.
+Changes the z-order (stacking) of an element on its slide. With `group`,
+`target.el` is a member of that group and moves among the members of its own
+group only; `to` is its place there (0 = back) instead of `dir`.
 
 ```json
 { "op": "reorderElement", "target": { "slide": 0, "el": "e_SHAPE" }, "dir": "back" }
@@ -269,6 +293,68 @@ Changes the z-order (stacking) of an element on its slide.
 Common mistakes
 
 - Repeating `front`/`back` on an element already at that extreme fails; check the outline order first.
+
+### setElementName (not-ai-callable)
+
+`{name} — the object name shown in the Selection Pane (group members: add group:"<top-level group id>")`
+
+Renames an object (`<p:cNvPr name>`). The slide is reparsed, so the element id
+changes; the record's `after.elementId` is the new one.
+
+With `group` this op, `setElementHidden` and `setElementLocked` act on one member
+of that group, at any depth: `target.el` is the member's element id or the `id`
+of its `<p:cNvPr>` (which also names a hidden member, left out of the outline).
+`after.elementId` is then the group's new id and `after.member` the member's
+`<p:cNvPr>` id.
+
+### setElementHidden (not-ai-callable)
+
+`{hidden:true|false} — hide or show an object (group members: add group)`
+
+Sets `<p:cNvPr hidden>`. A hidden object is not drawn on the slide, in the show
+or in exports, and stays in the file. The slide is reparsed, so element ids
+change; the record's `after.elementId` is the new one.
+
+### setElementLocked (not-ai-callable)
+
+`{locked:true|false} — lock or unlock an object (group members: add group)`
+
+PowerPoint's Lock, written as the object's DrawingML lock attributes (`noMove`,
+`noResize`, `noRot` and the rest of the set on `a:spLocks` or its sibling for
+the object's kind). A locked object is not moved, sized or rotated by hand; its
+text and formatting still change. The slide is reparsed, so element ids change;
+the record's `after.elementId` is the new one.
+
+### setElementAspectLock (not-ai-callable)
+
+`{locked:true|false} — Size > Lock aspect ratio on an object`
+
+Sets or removes `noChangeAspect` on the object's own lock list (`a:spLocks`,
+`a:picLocks` or the sibling for its kind). An object that has it is sized as a
+whole: a size typed for one side scales the other, and Shift+arrow changes both.
+The slide is reparsed, so element ids change; the record's `after.elementId` is
+the new one.
+
+### setElementAltText (not-ai-callable)
+
+`{text} — the alt text of an object; empty removes it`
+
+Sets `<p:cNvPr descr>`. The slide is reparsed, so element ids change; the
+record's `after.elementId` is the new one.
+
+### formatPicture (not-ai-callable)
+
+`{patch:{lum?,recolor?,imageEffects?,baked?,transparent?,geometry?,style?,reset?,size?}, group?, targets?:[{el,group?,baked?,imageEffects?}]} — Picture Format adjustments`
+
+Brightness/contrast (`<a:lum>`), a recolor (`<a:grayscl>`, `<a:duotone>`,
+`<a:biLevel>`), Set Transparent Color (`<a:clrChange>`), Crop to Shape
+(`geometry`), a picture style (frame geometry, outline and effects together),
+or Reset Picture. `imageEffects` (`saturation`, `colorTemp`, `artistic`) go in
+the blip's `a14:imgProps` layer and need `baked`: the picture with them applied
+(`{base64, ext}`), which becomes the main blip while the layer keeps the image
+as it was. `group` names the top-level group of a member picture; `targets`
+formats several pictures at once. The slide is reparsed, so element ids change;
+the record's `after.elementId` / `after.targets` are the new ones.
 
 ### groupElements
 
@@ -357,11 +443,39 @@ Common mistakes
 - Pictures, tables, charts and connectors: only text boxes and shapes take a path.
 - Points outside 0..w / 0..h draw outside the element box (allowed, but the selection frame stays the box).
 
+### mergeShapes
+
+`{ids:[id,id,…],mode:"union"|"combine"|"fragment"|"intersect"|"subtract"} — target.el unused`
+
+PowerPoint's "Merge Shapes". The first id becomes the result and keeps its
+fill, line, effects, text and name; the other shapes are deleted. The result is
+a freeform in an unrotated box (its bounding box); curves are approximated by
+short line segments.
+
+| Field | Type     | Notes                                                                                                                                                                 |
+| ----- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ids   | string[] | Two or more shapes or text boxes on `target.slide`; order matters                                                                                                     |
+| mode  | string   | `union` all areas; `combine` all areas minus the overlaps; `intersect` the common area; `subtract` the first minus the others; `fragment` every distinct region apart |
+
+`fragment` returns one shape per region (extra ones are text-less copies of the
+first, ids in the record's `created`); the other modes return one shape whose
+separate pieces and holes are sub-paths.
+
+```json
+{ "op": "mergeShapes", "target": { "slide": 0 }, "ids": ["e_SHAPE", "e_TEXT"], "mode": "union" }
+```
+
+Common mistakes
+
+- Lines, connectors, pictures, tables, charts or groups in `ids`: only closed shapes and text boxes merge (ungroup first).
+- `intersect` of shapes that do not overlap (or a `subtract` that removes everything): the op fails and nothing changes.
+
 ### setTextAnchor
 
-`{anchor:"top"|"middle"|"bottom"}`
+`{anchor:"top"|"middle"|"bottom"} (group members: add group:"<top-level group id>")`
 
-Vertical alignment of the text inside its box.
+Vertical alignment of the text inside its box. A member of a group takes it
+too, at any depth, named with its top-level group.
 
 ```json
 { "op": "setTextAnchor", "target": { "slide": 0, "el": "e_TEXT" }, "anchor": "middle" }
@@ -369,17 +483,22 @@ Vertical alignment of the text inside its box.
 
 ### setTextBodyProps
 
-`{props:{vert?:"horz"|"eaVert"|"vert"|"vert270"|"wordArtVert",autofit?:"none"|"shrink"|"resize",insets?:{l?,t?,r?,b?} (EMU),wrap?:boolean}}`
+`{props:{vert?:"horz"|"eaVert"|"vert"|"vert270"|"wordArtVert",autofit?:"none"|"shrink"|"resize",insets?:{l?,t?,r?,b?} (EMU),wrap?:boolean,numCol?:1..16,spcCol?:EMU,warp?:{prst}|null,text3d?:{camera?,bevel?}}} (group children: add group:"<group id>")`
 
-Text-body properties: writing direction, autofit behavior, internal margins and
-word wrap. Pass at least one property.
+Text-body properties: writing direction, autofit behavior, internal margins,
+word wrap and text columns. Pass at least one property.
 
-| Field         | Type                                                             | Notes                                                           |
-| ------------- | ---------------------------------------------------------------- | --------------------------------------------------------------- |
-| props.vert    | `"horz"` / `"eaVert"` / `"vert"` / `"vert270"` / `"wordArtVert"` | `"horz"` clears vertical text                                   |
-| props.autofit | `"none"` / `"shrink"` / `"resize"`                               | `shrink` scales text down on overflow, `resize` grows the shape |
-| props.insets  | `{l?, t?, r?, b?}` EMU                                           | Only the given sides change                                     |
-| props.wrap    | boolean                                                          | `false` lets a line overflow instead of wrapping                |
+| Field         | Type                                                             | Notes                                                                                |
+| ------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| props.vert    | `"horz"` / `"eaVert"` / `"vert"` / `"vert270"` / `"wordArtVert"` | `"horz"` clears vertical text                                                        |
+| props.autofit | `"none"` / `"shrink"` / `"resize"`                               | `shrink` scales text down on overflow, `resize` grows the shape                      |
+| props.insets  | `{l?, t?, r?, b?}` EMU                                           | Only the given sides change                                                          |
+| props.wrap    | boolean                                                          | `false` lets a line overflow instead of wrapping                                     |
+| props.numCol  | number 1..16                                                     | Text columns; `1` goes back to a single column                                       |
+| props.spcCol  | number (EMU)                                                     | Gap between columns; kept only with more than one column                             |
+| props.warp    | `{prst}` or `null`                                               | WordArt transform: a `prstTxWarp` name (`textArchUp`, `textWave1`, `textInflate`, …) |
+| props.text3d  | `{camera?, bevel?}`                                              | 3-D rotation and bevel of the text, as in `setEffects`                               |
+| group         | string                                                           | The top-level group of a member, at any depth                                        |
 
 ```json
 {
@@ -391,17 +510,21 @@ word wrap. Pass at least one property.
 
 ### setEffects
 
-`{effects:{shadow?:{color:"#RRGGBB(AA)",blurRad,dist,dirDeg,inner?,sx?,sy?,kxDeg?}|null,glow?:{color,radius}|null,reflection?:{blurRad,startA(0..1),endPos(0..1),dist}|null,softEdge?:EMU|null}} — null clears; EMU distances (12700/pt)`
+`{effects:{shadow?:{color:"#RRGGBB(AA)",blurRad,dist,dirDeg,inner?,sx?,sy?,kxDeg?}|null,glow?:{color,radius,scheme?}|null,reflection?:{blurRad,startA(0..1),endPos(0..1),dist,endA?}|null,softEdge?:EMU|null,camera?:{prst,rot?,fov?}|null,bevel?:{prst,w?,h?}|null,bevelBottom?:{prst,w?,h?}|null,lightRig?:{rig,dir?},material?,extrusion?:EMU|null,contour?:{w,color}|null}} — null clears; EMU distances (12700/pt)`
 
-Shadow, glow, reflection and soft-edge effects. Each key you pass is replaced;
+Shadow, glow, reflection, soft-edge, bevel and 3-D rotation effects. Each key you pass is replaced;
 `null` clears that effect; keys you omit stay as they are. Pass at least one key.
+A member of a group takes effects too, at any depth: `group:"<top-level group id>"`.
 
-| Field              | Type                                                                         | Notes                                                                         |
-| ------------------ | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| effects.shadow     | `{color, blurRad, dist, dirDeg, inner?, sx?, sy?, kxDeg?, kyDeg?}` or `null` | `color` may carry alpha `"#RRGGBBAA"`; `blurRad`/`dist` EMU; `dirDeg` degrees |
-| effects.glow       | `{color, radius}` or `null`                                                  | `radius` EMU                                                                  |
-| effects.reflection | `{blurRad, startA, endPos, dist}` or `null`                                  | `startA`/`endPos` fractions 0..1                                              |
-| effects.softEdge   | number EMU or `null`                                                         | Feather radius                                                                |
+| Field                                          | Type                                                                         | Notes                                                                                                                                                     |
+| ---------------------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| effects.shadow                                 | `{color, blurRad, dist, dirDeg, inner?, sx?, sy?, kxDeg?, kyDeg?}` or `null` | `color` may carry alpha `"#RRGGBBAA"`; `blurRad`/`dist` EMU; `dirDeg` degrees                                                                             |
+| effects.glow                                   | `{color, radius, scheme?}` or `null`                                         | `radius` EMU; `scheme` (`accent1`…) writes the colour as that theme colour                                                                                |
+| effects.reflection                             | `{blurRad, startA, endPos, dist, endA?}` or `null`                           | `startA`/`endPos`/`endA` fractions 0..1                                                                                                                   |
+| effects.softEdge                               | number EMU or `null`                                                         | Feather radius                                                                                                                                            |
+| effects.camera                                 | `{prst, rot?, fov?}` or `null`                                               | 3-D rotation: a camera preset (`isometricLeftDown`, `perspectiveRelaxed`, `obliqueTopLeft`, …); `rot:{lat,lon,rev}` in 60000ths of a degree               |
+| effects.bevel                                  | `{prst, w?, h?}` or `null`                                                   | Top bevel: `circle`, `relaxedInset`, `cross`, `coolSlant`, `angle`, `softRound`, `convex`, `slope`, `divot`, `riblet`, `hardEdge`, `artDeco`; `w`/`h` EMU |
+| effects.lightRig, material, extrusion, contour | see signature                                                                | `<a:lightRig rig dir>`, `<a:sp3d prstMaterial extrusionH contourW>`                                                                                       |
 
 ```json
 {
@@ -421,7 +544,7 @@ Shadow, glow, reflection and soft-edge effects. Each key you pass is replaced;
 
 Common mistakes
 
-- An empty `effects` object: at least one of shadow/glow/reflection/softEdge is required.
+- An empty `effects` object: at least one key is required.
 - Points for `dist`/`blurRad`: these are EMU (12700 per point).
 
 ### setLink
@@ -459,6 +582,49 @@ individual runs are set through `setText` run `link` fields.
   "link": { "kind": "action", "action": "nextslide" }
 }
 ```
+
+### setAction
+
+`{click?:{link,sound?,highlight?}|null,hover?:{link,sound?,highlight?}|null} (group members: add group:"<top-level group id>")`
+
+PowerPoint's Action Settings on a whole element: what a click (`click`) or the
+pointer moving over it (`hover`) does in the show. A side left out keeps what
+the element has; `null` removes it. Written as `a:hlinkClick` / `a:hlinkHover`.
+A shape or picture inside a group takes an action too, at any depth.
+
+| Field     | Type                                                 | Notes                                                                    |
+| --------- | ---------------------------------------------------- | ------------------------------------------------------------------------ |
+| link      | a `setLink` target, a custom show (below), or `null` | Required. `null` follows nothing (a sound or the highlight alone)        |
+| sound     | `{name, wavBase64}` or `"keep"`                      | A WAV file played with the action; `"keep"` leaves the sound already set |
+| highlight | boolean                                              | Flash the element when the action runs                                   |
+
+```json
+{
+  "op": "setAction",
+  "target": { "slide": 0, "el": "e_SHAPE" },
+  "click": { "link": { "kind": "action", "action": "nextslide" }, "highlight": true }
+}
+```
+
+```json
+{ "op": "setAction", "target": { "slide": 0, "el": "e_SHAPE" }, "hover": null }
+```
+
+`link` also takes `{kind:"customshow",id,return?}`: the show plays the custom
+show with that `id` (`slides read` lists the deck's `customShows`) from its
+first slide; with `return: true` it comes back to this slide when the custom
+show ends, without it the show goes on as the custom show and ends with it.
+
+`link` also takes a file outside the deck: `{kind:"file",target}` (Other File)
+or `{kind:"presentation",target,slide?,title?,slideId?}` (Other PowerPoint
+Presentation; `slide` counts from 1, `slideId` is that slide's `p:sldId id` in
+the other file). `target` is a `file:` URL or a path relative to the deck. The
+show asks before it opens the file.
+
+Common mistakes
+
+- Leaving `link` out: pass `null` when the action only plays a sound.
+- A sound that is not a WAV file: PowerPoint embeds action sounds as WAV only.
 
 ### alignElements
 

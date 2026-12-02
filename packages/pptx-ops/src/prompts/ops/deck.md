@@ -104,8 +104,8 @@ Related: `addSection`, `renameSection`, `removeSection`, `moveSection` for singl
 `{name,colors:{dk1?,lt1?,dk2?,lt2?,accent1?..accent6?,hlink?,folHlink?},majorFont?,minorFont?} — "#RRGGBB" slots, whole deck`
 
 Rewrites the theme color scheme (and optionally the heading/body fonts) of the
-whole deck, remapping explicit colors that matched the old scheme. Pages
-without their own background get the new `lt1` color.
+whole deck. Content that references scheme colors or theme fonts follows;
+explicit colors, fonts and page backgrounds stay as authored.
 
 | Field     | Type                                  | Notes                                                                                                  |
 | --------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------ |
@@ -141,6 +141,107 @@ Common mistakes
 
 - Alpha in scheme colors (`"#RRGGBBAA"`): theme slots take six hex digits only.
 - Passing `colors` as an array: it is a slot-to-color object.
+
+### replaceFont (not-ai-callable)
+
+`{from,to} — font names; whole deck`
+
+Rewrites every explicit `from` typeface (Latin, East Asian, complex script and
+symbol) on the slides, their layouts and masters, the notes pages, the notes
+and handout masters, charts and SmartArt, and the theme's heading/body fonts
+to `to`, as the Replace Fonts dialog does.
+
+### setThemeColors (not-ai-callable)
+
+`{name,colors} — the twelve scheme slots as "#RRGGBB"; whole deck`
+
+Swaps the theme's colour scheme and nothing else, as picking a variant on the
+Design tab does: content that refers to scheme colours follows, explicit colours
+and fonts stay.
+
+### setShowSetup (not-ai-callable)
+
+`{setup:{loop,showNarration,showAnimation,useTimings,range?,customShow?,type?}} — whole deck`
+
+Writes the Set Up Show dialog's choices into the deck's show properties:
+looping, playing narration and animations, advancing on saved timings, the
+slides to play — a 1-based `range:{start,end}`, or `customShow` (the id of a
+custom show), or neither for all — and the show `type` (`speaker`, `window` or
+`kiosk`; kept when omitted).
+
+### setProperties (not-ai-callable)
+
+`{core?:{title?,subject?,creator?,keywords?,description?,category?,…},app?:{company?,manager?,hyperlinkBase?},custom?:{name:value},customKinds?:{name:"text"|"number"|"bool"|"date"}} — whole deck`
+
+Writes the Properties dialog's fields into the docProps parts: `core` and `app`
+values are strings, `custom` values strings, numbers or booleans; `null`
+removes a property. A part the deck does not have yet is created when a value
+is set. `customKinds` states the type a custom value is stored as. A change to
+`app` also brings the part's HeadingPairs and TitlesOfParts (fonts used, theme,
+slide titles) in line with the deck.
+
+### setReadOnlyRecommended (not-ai-callable)
+
+`{on:boolean} — whole deck`
+
+File > Always Open Read-Only: marks the deck as one to open read-only (an
+extension of presProps), or takes the mark off. A recommendation only: the
+reader may still choose to edit.
+
+### setViewSettings (not-ai-callable)
+
+`{snapToGrid?,gridSpacing?,guides?:[{orient:"horz"|"vert",pos}]} — whole deck`
+
+The Grid and Guides choices PowerPoint keeps in the file: whether objects snap
+to the grid (the slide view in viewProps), the grid spacing in EMU, and the
+guides themselves (`pos` in EMU from the top or left edge of the slide; the
+whole list is replaced). Whether the guides show is kept by the app, not the
+file. Pass at least one.
+
+### setPartGuides (not-ai-callable)
+
+`{part:<path>,guides:[{orient:"horz"|"vert",pos}]} — one slide master or layout`
+
+The guides of a slide master or a slide layout, kept in that part's own
+extension list as PowerPoint keeps them (`pos` in EMU; the whole list is
+replaced, an empty one removes it). A guide with no colour of its own takes
+the one PowerPoint gives: orange-red on a master, amber on a layout.
+
+### setMasterPlaceholder (not-ai-callable)
+
+`{master:"notes"|"handout",placeholder:"hdr"|"dt"|"sldImg"|"body"|"ftr"|"sldNum",visible:boolean} — whole deck`
+
+Shows or hides one placeholder of the notes master or the handout master, as
+the check boxes of the Notes Master and Handout Master tabs do. Hiding removes
+the placeholder's shape; showing puts the default one back. A deck without the
+master gets PowerPoint's default one first. `sldImg` and `body` exist on the
+notes master only.
+
+### applyPageHeaderFooter (not-ai-callable)
+
+`{settings:{header:string|null,footer:string|null,date:string|null,dateAuto?:boolean,pageNumber:boolean}} — whole deck`
+
+Header and Footer > Notes and Handouts, Apply to All: the header, footer, date
+and page number of the notes pages and the printed handouts. `null` leaves an
+item off the pages; `dateAuto` makes the date a field that updates itself. The
+notes master and the handout master take the texts and a `<p:hf>` naming what
+is off, and every notes slide carries the placeholders that are on. A deck
+without the masters gets PowerPoint's default ones first.
+
+### setHandoutSetup (not-ai-callable)
+
+`{orientation:"portrait"|"landscape"} — whole deck`
+
+Handout Master's Handout Orientation: turns the page that notes and handouts
+share. Every placeholder frame on the two masters, and any a notes slide sets
+itself, keeps its share of the page. Slides Per Page is not kept in the file.
+
+### setCustomShows (not-ai-callable)
+
+`{shows:[{id,name,slideIndexes}]} — whole deck`
+
+Replaces the deck's custom shows, as the Custom Shows dialog does. Each show
+lists slides by index in play order; a slide may appear more than once.
 
 ### addSection
 

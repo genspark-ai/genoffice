@@ -7,14 +7,17 @@
 import { Editor } from '@tiptap/core'
 import { NodeSelection } from '@tiptap/pm/state'
 import { describe, expect, it } from 'vitest'
-import { parseDocx, type TextboxDisplay } from '@genoffice/docx-engine'
+import JSZip from 'jszip'
+import { parseDocx, saveDocx, type TextboxDisplay } from '@genoffice/docx-engine'
+import { docxWith, para, pictureRun, shapeParagraph } from '../../../e2e/docs-objects-fixture'
 import {
   buildDocx,
   IMAGE_PARAGRAPH_XML,
 } from '../../../packages/docx-engine/tests/helpers/build-docx'
 import { insertShapeAt } from '../src/renderer/components/ribbon-tabs'
-import { blocksToPmDoc } from '../src/renderer/editor/convert'
+import { blocksToPmDoc, pmDocToSavePlan, type PmNode } from '../src/renderer/editor/convert'
 import { editorExtensions } from '../src/renderer/editor/extensions'
+import { selectBoxAt } from '../src/renderer/editor/selected-box'
 import {
   SHAPE_INLINE_WRAP,
   boxWithZ,
@@ -157,6 +160,177 @@ describe('floating z-order commands', () => {
   })
 })
 
+describe('one step crosses ranks spaced the way Word writes them', () => {
+  it('moves a picture block past the nearest rank on either side', async () => {
+    const editor = await openAnchors()
+    setAttrs(editor, 0, { imageWrap: 'front', imageZOrder: 1024 })
+    setAttrs(editor, 1, { imageWrap: 'front', imageZOrder: 2048 })
+    select(editor, 0)
+    bringForward(editor)
+    expect(attrsOf(editor, 0).imageZOrder).toBe(2049)
+    sendBackward(editor)
+    expect(attrsOf(editor, 0).imageZOrder).toBe(2047)
+    close(editor)
+  })
+
+  it('moves a shape past a picture block and past a sibling box of its own paragraph', async () => {
+    const editor = await openDoc(
+      '<w:p><w:r><w:t>Body text</w:t></w:r></w:p>' + IMAGE_PARAGRAPH_XML,
+      true,
+    )
+    setAttrs(editor, 0, { imageWrap: 'front', imageZOrder: 3072 })
+    const pos = insertShape(editor)
+    const [box] = boxesOf(editor, pos)
+    setBoxes(editor, [
+      { ...box, floating: true, noWrap: true, z: 1024 },
+      { ...box, floating: true, noWrap: true, z: 2048 },
+    ])
+    bringForward(editor)
+    expect(boxesOf(editor, pos).map((b) => b.z)).toEqual([2049, 2048])
+    bringForward(editor)
+    expect(boxesOf(editor, pos).map((b) => b.z)).toEqual([3073, 2048])
+    sendBackward(editor)
+    expect(boxesOf(editor, pos)[0].z).toBe(3071)
+    close(editor)
+  })
+})
+
+describe('a step after a save has been read back', () => {
+  const ranked = (xml: string, rank: number) =>
+    xml.replace(/relativeHeight="\d+"/, `relativeHeight="${251658240 + rank}"`)
+  const ranksIn = (xml: string) =>
+    Array.from(xml.matchAll(/relativeHeight="(\d+)"/g), (m) => Number(m[1]) - 251658240)
+
+  async function opened(bytes: Uint8Array) {
+    const parsed = await parseDocx(bytes)
+    const element = document.createElement('div')
+    document.body.appendChild(element)
+    const editor = new Editor({
+      element,
+      extensions: editorExtensions,
+      content: blocksToPmDoc(parsed.blocks) as never,
+    })
+    const save = async () =>
+      saveDocx(parsed, pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks).saveBlocks)
+    return { editor, save }
+  }
+
+  const savedRanks = async (bytes: Uint8Array) =>
+    ranksIn(await (await JSZip.loadAsync(bytes)).file('word/document.xml')!.async('string'))
+
+  it('crosses a picture block that text wraps around, on the document parsed from the saved bytes', async () => {
+    const source = new Uint8Array(
+      await docxWith(
+        para('First') +
+          ranked(shapeParagraph(1, 40, 30, 120, 60), 1024) +
+          para('Second') +
+          ranked(shapeParagraph(2, 260, 20, 120, 60), 2048) +
+          para('Third') +
+          ranked(`<w:p>${pictureRun(3, 30, 20, 90, 70)}</w:p>`, 3072) +
+          para('Last'),
+      ),
+    )
+    const first = await opened(source)
+    select(first.editor, 0)
+    bringForward(first.editor)
+    const once = await first.save()
+    expect(await savedRanks(once)).toEqual([2049, 2048, 3072])
+    close(first.editor)
+
+    const second = await opened(once)
+    // the picture is read back with text wrapping square around it, and still has its rank
+    expect(attrsOf(second.editor, 2)).toEqual({ imageWrap: 'square-left', imageZOrder: 3072 })
+    select(second.editor, 0)
+    bringForward(second.editor)
+    expect(await savedRanks(await second.save())).toEqual([3073, 2048, 3072])
+
+    select(second.editor, 2)
+    sendBackward(second.editor)
+    expect(await savedRanks(await second.save())).toEqual([3073, 2048, 2047])
+    close(second.editor)
+  })
+
+  it('exchanges ranks with the neighbour when the rank past it is taken, before and after a re-read', async () => {
+    const source = new Uint8Array(
+      await docxWith(
+        para('First') +
+          ranked(shapeParagraph(1, 40, 30, 120, 60), 1024) +
+          para('Second') +
+          ranked(shapeParagraph(2, 260, 20, 120, 60), 1026) +
+          para('Third') +
+          ranked(`<w:p>${pictureRun(3, 30, 20, 90, 70)}</w:p>`, 1025) +
+          para('Last'),
+      ),
+    )
+    const first = await opened(source)
+    select(first.editor, 0)
+    bringForward(first.editor)
+    const once = await first.save()
+    expect(await savedRanks(once)).toEqual([1025, 1026, 1024])
+    first.editor.commands.undo()
+    expect(await savedRanks(await first.save())).toEqual([1024, 1026, 1025])
+    close(first.editor)
+
+    const second = await opened(once)
+    // the wrapped picture took the shape's rank and kept its wrap
+    expect(attrsOf(second.editor, 2)).toEqual({ imageWrap: 'square-left', imageZOrder: 1024 })
+    select(second.editor, 1)
+    sendBackward(second.editor)
+    expect(await savedRanks(await second.save())).toEqual([1026, 1025, 1024])
+    // a free rank past the neighbour is taken as before, and nobody else is renumbered
+    sendBackward(second.editor)
+    expect(await savedRanks(await second.save())).toEqual([1026, 1023, 1024])
+    select(second.editor, 0)
+    sendBackward(second.editor)
+    expect(await savedRanks(await second.save())).toEqual([1024, 1023, 1026])
+    expect(attrsOf(second.editor, 2)).toEqual({ imageWrap: 'square-left', imageZOrder: 1026 })
+    close(second.editor)
+  })
+
+  it('exchanges ranks between boxes of one paragraph and keeps the first box mirror in step', async () => {
+    const editor = await openDoc(
+      '<w:p><w:r><w:t>Body text</w:t></w:r></w:p>' + IMAGE_PARAGRAPH_XML,
+      true,
+    )
+    setAttrs(editor, 0, { imageWrap: 'front', imageZOrder: 0 })
+    const pos = insertShape(editor)
+    const [box] = boxesOf(editor, pos)
+    setBoxes(editor, [
+      { ...box, floating: true, noWrap: true, z: 1 },
+      { ...box, floating: true, noWrap: true, z: 2 },
+      { ...box, floating: true, noWrap: true, z: 3 },
+    ])
+    editor.view.dispatch(selectBoxAt(editor.state.tr, pos, 1))
+    sendBackward(editor)
+    expect(boxesOf(editor, pos).map((b) => b.z)).toEqual([2, 1, 3])
+    expect(editor.state.doc.nodeAt(pos)!.attrs.imageZOrder).toBe(2)
+    expect(attrsOf(editor, 0).imageZOrder).toBe(0)
+    // the picture block below is the neighbour now
+    sendBackward(editor)
+    expect(boxesOf(editor, pos).map((b) => b.z)).toEqual([2, -1, 3])
+    bringForward(editor)
+    bringForward(editor)
+    expect(boxesOf(editor, pos).map((b) => b.z)).toEqual([1, 2, 3])
+    expect(editor.state.doc.nodeAt(pos)!.attrs.imageZOrder).toBe(1)
+    expect(attrsOf(editor, 0)).toEqual({ imageWrap: 'front', imageZOrder: 0 })
+    close(editor)
+  })
+
+  it('counts a wrapped picture block for Bring to Front and Send to Back, and leaves one in line out', async () => {
+    const editor = await openAnchors()
+    setAttrs(editor, 0, { imageWrap: 'front', imageZOrder: 5 })
+    setAttrs(editor, 1, { imageWrap: 'topBottom', imageZOrder: 9 })
+    select(editor, 0)
+    bringToFront(editor)
+    expect(attrsOf(editor, 0).imageZOrder).toBe(10)
+    setAttrs(editor, 1, { imageWrap: null, imageZOrder: 40 })
+    select(editor, 0)
+    bringForward(editor)
+    expect(attrsOf(editor, 0).imageZOrder).toBe(11)
+    close(editor)
+  })
+})
+
 describe('shape box-model mapping', () => {
   const box = (extra: Partial<TextboxDisplay> = {}): TextboxDisplay => ({ paras: [], ...extra })
 
@@ -164,6 +338,7 @@ describe('shape box-model mapping', () => {
     expect(shapeWrapOf(box({ behind: true }))).toBe('behind')
     expect(shapeWrapOf(box({ wrapSide: 'left' }))).toBe('square-left')
     expect(shapeWrapOf(box({ wrapSide: 'right' }))).toBe('square-right')
+    expect(shapeWrapOf(box({ floating: true, pageBand: true }))).toBe('topBottom')
     expect(shapeWrapOf(box({ bandBottomPx: 40 }))).toBe('topBottom')
     expect(shapeWrapOf(box({ floating: true }))).toBe('front')
     expect(shapeWrapOf(box())).toBeNull()

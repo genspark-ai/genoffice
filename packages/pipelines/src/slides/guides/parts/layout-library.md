@@ -1,0 +1,4 @@
+- cover: `cover_typography_hero` (pure typography, no photo, huge title), `cover_minimal` (centered large title, a little accent color), `cover_split_color` (two color blocks side by side, 60/40), `cover_full_image_overlay` (full-bleed photo under an overlay, the title set over it), `cover_magazine` (magazine-style title over 60% of the page, partial imagery), `cover_split_image` (title on the left half, hero image on the right half)
+- content: `left_text_right_image`, `three_column_cards`, `hero_big_number`, `two_column_comparison`, `timeline_horizontal`, `full_image_text_overlay`
+- data: `kpi_cards_row` (a row of KPI cards), `chart_with_insight` (chart left, insight right), `two_by_two_grid` (2x2 quadrants)
+- closing: `closing_cta` (centered title plus the next step: contact info, a checklist or further reading), `closing_thank_you` (full-bleed thank-you page)

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_DECK_SPEC_RAW_CHARS, parseDeckSpec } from '../src/slides/deck-spec'
+import { getSlideNotes, getSlideTransition, openPptx } from '@genoffice/pptx-engine'
+import { buildDeckPptx, MAX_DECK_SPEC_RAW_CHARS, parseDeckSpec } from '../src/slides/deck-spec'
 import { parsePageSpec } from '../src/slides/page-spec'
 import type { OutlinePage } from '../src/slides/outline'
 import {
@@ -208,5 +209,148 @@ describe('staged-deck QA gate: palette agreement', () => {
     )
     expect(offPaletteColors(p.spec, new Set(['#0E1A2B']))).not.toContain('#FFFFFF')
     expect(offPaletteColors(p.spec, new Set())).toEqual([])
+  })
+})
+
+describe('deck spec slide size', () => {
+  const page = { elements: [textEl('Portrait page', { x: 40, y: 900, w: 700, h: 60 })] }
+
+  it('validates pages against the canvas of the size and builds the deck at it', async () => {
+    const parsed = parseDeckSpec(JSON.stringify({ size: [794, 1123], pages: [page] }))
+    if (!parsed.ok) throw new Error(parsed.error)
+    expect(parsed.spec.size).toEqual({ cx: 794 * 9525, cy: 1123 * 9525 })
+    expect(parsed.spec.pages[0]!.elements[0]).toMatchObject({ y: 900 })
+    const { bytes } = await buildDeckPptx(parsed.spec, { fetchImage: async () => null })
+    const opened = await openPptx(bytes)
+    expect(opened.deck.size).toEqual({ cx: 794 * 9525, cy: 1123 * 9525 })
+    expect(opened.deck.slides[0]!.elements[0]!.transform.offset).toMatchObject({
+      x: 40 * 9525,
+      y: 900 * 9525,
+    })
+  })
+
+  it('keeps 16:9 without a size, where the same element lies below the canvas', () => {
+    const parsed = parseDeckSpec(JSON.stringify({ pages: [page] }))
+    expect(parsed.ok).toBe(false)
+  })
+
+  it('ignores a size a pptx cannot store', () => {
+    const parsed = parseDeckSpec(
+      JSON.stringify({ size: [20, 20], pages: [{ elements: [textEl('Title')] }] }),
+    )
+    if (!parsed.ok) throw new Error(parsed.error)
+    expect(parsed.spec.size).toBeUndefined()
+  })
+})
+
+describe('page fields outside the canvas', () => {
+  const text = (t: string, extra = '') =>
+    `{"type":"text","x":80,"y":80,"w":600,"h":60,"paragraphs":[{"runs":[{"text":"${t}","sizePt":20}${extra}]}]}`
+  const deck = `{"pages":[
+    {"notes":"Open with the number.\\nPause.","transition":"fade","elements":[${text('One')}]},
+    {"notes":"Second page notes","transition":"push","elements":[${text('Two', ',{"text":"2","field":"slideNumber"}')}]},
+    {"transition":"swirl","elements":[${text('Three')}]}
+  ]}`
+
+  it('notes, transition and the slide number field reach every slide of the built deck', async () => {
+    const parsed = parseDeckSpec(deck)
+    if (!parsed.ok) throw new Error(parsed.error)
+    expect(parsed.issues).toEqual([
+      { page: 2, warnings: [expect.stringContaining('unknown transition "swirl"')] },
+    ])
+    const { bytes } = await buildDeckPptx(parsed.spec, { fetchImage: async () => null })
+    const opened = await openPptx(bytes)
+    const slides = opened.deck.slides
+    expect(slides.map((s) => getSlideNotes(opened.archive, s.path))).toEqual([
+      'Open with the number.\nPause.',
+      'Second page notes',
+      '',
+    ])
+    expect(slides.map((s) => getSlideTransition(s))).toEqual(['fade', 'push', 'none'])
+    expect(opened.archive.readText(slides[1]!.path)).toMatch(/<a:fld [^>]*type="slidenum"/)
+  })
+
+  it('takes the share and bubble chart kinds and pairs the bubble series', () => {
+    const chart = (kind: string, series: string) =>
+      `{"type":"chart","chart":"${kind}","x":80,"y":160,"w":640,"h":400,"horizontal":true,"categories":["1","2"],"series":[${series}]}`
+    const s = '{"name":"a","values":[1,2]}'
+    const parsed = parsePageSpec(
+      `{"elements":[${chart('barPercentStacked', `${s},${s}`)},${chart('areaStacked', s)},${chart('bubble', `${s},${s},${s}`)},${chart('bubble', s)}]}`,
+    )
+    if (!parsed.ok) throw new Error(parsed.error)
+    const charts = parsed.spec.elements.filter((e) => e.type === 'chart')
+    expect(charts.map((c) => [c.chart, c.series.length, c.horizontal ?? false])).toEqual([
+      ['barPercentStacked', 2, true],
+      ['areaStacked', 1, false],
+      ['bubble', 2, false],
+    ])
+    expect(parsed.warnings.filter((w) => w.includes('bubble'))).toHaveLength(2)
+  })
+})
+
+describe('what a page after the first references', () => {
+  it('a chart and a link on page 2 land in the deck with their parts', async () => {
+    const title =
+      '{"type":"text","x":80,"y":40,"w":600,"h":60,"paragraphs":[{"runs":[{"text":"T","sizePt":20,"link":"https://example.com/a"}]}]}'
+    const chart =
+      '{"type":"chart","chart":"bar","x":80,"y":160,"w":640,"h":400,"categories":["a","b"],"series":[{"name":"s","values":[1,2]}]}'
+    const parsed = parseDeckSpec(
+      `{"pages":[{"elements":[${title},${chart}]},{"elements":[${title},${chart}]}]}`,
+    )
+    if (!parsed.ok) throw new Error(parsed.error)
+    const { bytes } = await buildDeckPptx(parsed.spec, { fetchImage: async () => null })
+    const { archive, deck } = await openPptx(bytes)
+    const charts = new Set<string>()
+    for (const slide of deck.slides) {
+      const xml = archive.readText(slide.path)!
+      const rels = archive.readRels(slide.path)
+      const ids = [...xml.matchAll(/\sr:id="([^"]+)"/g)].map((m) => m[1]!)
+      expect(ids).toHaveLength(2)
+      for (const id of ids) expect(rels.get(id), `${slide.path} ${id}`).toBeDefined()
+      const chartRel = [...rels.values()].find((r) => r.type.endsWith('/chart'))!
+      const chartPath = `ppt/charts/${chartRel.target.split('/').pop()}`
+      expect(archive.has(chartPath)).toBe(true)
+      charts.add(chartPath)
+      const book = [...archive.readRels(chartPath).values()].find((r) =>
+        r.type.endsWith('/package'),
+      )
+      expect(book && archive.has(`ppt/embeddings/${book.target.split('/').pop()}`)).toBe(true)
+      expect([...rels.values()].some((r) => r.targetMode === 'External')).toBe(true)
+    }
+    expect(charts.size).toBe(2)
+    expect(archive.readText('[Content_Types].xml')!.match(/drawingml\.chart\+xml/g)).toHaveLength(2)
+  })
+})
+
+describe('ids of a merged page', () => {
+  it('a picture, a chart and a link on page 2 each keep their own relationship', async () => {
+    const png = Uint8Array.from(
+      atob(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      ),
+      (c) => c.charCodeAt(0),
+    )
+    const page = `{"elements":[
+      {"type":"chart","chart":"bar","x":80,"y":160,"w":400,"h":300,"categories":["a"],"series":[{"name":"s","values":[1]}]},
+      {"type":"text","x":80,"y":40,"w":600,"h":60,"paragraphs":[{"runs":[{"text":"T","sizePt":20,"link":"https://example.com/a"}]}]},
+      {"type":"image","url":"https://example.com/p.png","x":600,"y":160,"w":200,"h":200},
+      {"type":"image","url":"https://example.com/q.png","x":820,"y":160,"w":200,"h":200}
+    ]}`
+    const parsed = parseDeckSpec(`{"pages":[${page},${page}]}`)
+    if (!parsed.ok) throw new Error(parsed.error)
+    const { bytes } = await buildDeckPptx(parsed.spec, {
+      fetchImage: async () => ({ bytes: png, ext: 'png' }),
+    })
+    const { archive, deck } = await openPptx(bytes)
+    const slide = deck.slides[1]!
+    const xml = archive.readText(slide.path)!
+    const rels = archive.readRels(slide.path)
+    const kindOf = (attr: string, tag: string) =>
+      [...xml.matchAll(new RegExp(`<${tag}\\b[^>]*\\sr:${attr}="([^"]+)"`, 'g'))].map((m) =>
+        rels.get(m[1]!)?.type.split('/').pop(),
+      )
+    expect(kindOf('embed', 'a:blip')).toEqual(['image', 'image'])
+    expect(kindOf('id', 'c:chart')).toEqual(['chart'])
+    expect(kindOf('id', 'a:hlinkClick')).toEqual(['hyperlink'])
   })
 })

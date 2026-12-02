@@ -9,6 +9,7 @@ import type { Node as PmNode } from '@tiptap/pm/model'
 import { TextSelection } from '@tiptap/pm/state'
 import {
   compareDocuments,
+  hasTrackedRevisions,
   nextNoteId,
   labelUnattributedRevisions,
   parseDocx,
@@ -32,7 +33,7 @@ import {
   nextCommentId,
   removeCommentFromDoc,
   removeCommentsFromDoc,
-  wordRangeAtCaret,
+  commentRangeAtCaret,
   emptyParagraphAtCaret,
 } from './editor/comments'
 import { combineDocuments } from './editor/combine'
@@ -249,7 +250,7 @@ export function startNewComment(ctx: ReviewContext): void {
   if (!editor) return
   if (editor.state.selection.empty) {
     // Word anchors on the word under a collapsed caret rather than refusing
-    const word = wordRangeAtCaret(editor)
+    const word = commentRangeAtCaret(editor)
     if (word) editor.commands.setTextSelection(word)
     else if (emptyParagraphAtCaret(editor.state) === null) {
       ctx.setStatus(t('appSelectTextToComment'))
@@ -560,6 +561,14 @@ export async function pickCompareFile(): Promise<
   }
 }
 
+/** whether a side of a comparison holds tracked changes, which Compare reads as accepted */
+export async function compareSideTracked(ctx: ReviewContext, side: CompareSide): Promise<boolean> {
+  if (side.kind === 'file') return hasTrackedRevisions(side.bytes)
+  const editor = ctx.editor
+  if (!editor) return false
+  return collectRevisions(editor.state.doc).length > 0 || ctx.storyRevisions().length > 0
+}
+
 /**
  * Compare Documents / Combine Documents, as the dialog asked: into a new
  * document the whole comparison (body, tables, headers and footers, notes,
@@ -640,6 +649,7 @@ export async function runCompare(ctx: ReviewContext, request: CompareRequest): P
         },
         tables: request.settings.tables,
         formatting: request.settings.formatting,
+        moves: request.settings.moves,
         openIsRevised: request.target === 'revised',
         keepRevisions: request.mode === 'combine',
       },
@@ -649,12 +659,19 @@ export async function runCompare(ctx: ReviewContext, request: CompareRequest): P
       return
     }
     const changed =
-      summary.insertions + summary.deletions + summary.formatChanges + (summary.carried ?? 0) > 0
+      summary.insertions +
+        summary.deletions +
+        summary.formatChanges +
+        summary.moves +
+        (summary.carried ?? 0) >
+      0
     if (changed) {
       ctx.dirtyRef.current = true
       ctx.showAllMarkup()
     }
-    const left = summary.skipped > 0 ? ` ${t('appCombineSkipped', { n: summary.skipped })}` : ''
+    const left =
+      (summary.moves > 0 ? ` ${t('appCombineMoved', { n: summary.moves })}` : '') +
+      (summary.skipped > 0 ? ` ${t('appCombineSkipped', { n: summary.skipped })}` : '')
     ctx.setStatus(
       (changed
         ? t('appCombineDone', {

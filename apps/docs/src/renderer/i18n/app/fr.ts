@@ -86,8 +86,8 @@ export const fr = {
   appScSpikeInsert: 'Insérer le contenu du pique-notes',
   appScPromoteHeading: 'Hausser le titre',
   appScDemoteHeading: 'Abaisser le titre',
-  appScOutlineExpand: 'Développer le titre (mode Plan)',
-  appScOutlineCollapse: 'Réduire le titre (mode Plan)',
+  appScOutlineExpand: 'Développer le titre',
+  appScOutlineCollapse: 'Réduire le titre',
   appScLockFields: 'Verrouiller les champs',
   appScUnlockFields: 'Déverrouiller les champs',
   appScUnlinkFields: 'Dissocier les champs',
@@ -311,6 +311,7 @@ export const fr = {
   appWrongPassword: 'Mot de passe incorrect',
   appCombineDone:
     'Combiné avec {name} : {ins} insertions, {del} suppressions, {fmt} modifications de mise en forme, marquées comme modifications de {author}.',
+  appCombineMoved: 'Déplacements : {n}.',
   appCombineSame: '{name} contient le même texte que ce document ; rien à combiner.',
   appCombineSkipped: 'Tableaux ou objets différents laissés tels quels : {n}.',
   appCombineUnrelated:
@@ -363,6 +364,9 @@ export const fr = {
   appSaveShortcutTip: 'Enregistrer (⌘S)',
   appUndo: 'Annuler',
   appRedo: 'Rétablir',
+  appUndoNamed: 'Annuler {name}',
+  appRedoNamed: 'Rétablir {name}',
+  appUndoTyping: 'Frappe',
   appStartOpening: 'Ouverture…',
   appDocPwdTitle: 'Protégé par mot de passe',
   appDocPwdBody:

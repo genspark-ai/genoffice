@@ -208,3 +208,30 @@ describe('paired-form gridCol (extLst children)', () => {
     expect(after.colWidths).toHaveLength(2)
   })
 })
+
+describe('a cell alignment that is centred as well', () => {
+  it('writes anchorCtr on the tcPr, reads it back, and takes it away again', async () => {
+    const opened = await openPptx(await createBlankPptx())
+    const r = addTable(opened, 0, {
+      rows: 1,
+      cols: 2,
+      offset: { x: 0, y: 0, cx: 2000000, cy: 400000 },
+    })!
+    const tbl = r.slide.elements.find((e) => e.id === r.elementId) as TableElement
+    expect(setTableCellAnchor(r.slide, r.elementId, 0, 0, 'middle', true)).toBe(true)
+    expect(tbl.anchor.originalXml).toContain('<a:tcPr anchor="ctr" anchorCtr="1"')
+    expect(tbl.rows[0]![0]!.text).toMatchObject({ anchor: 'middle', anchorCtr: true })
+    expect(tbl.rows[0]![1]!.text?.anchorCtr).toBeUndefined()
+
+    const again = await openPptx(await savePptx(opened))
+    const reread = again.deck.slides[0]!.elements.find((e) => e.type === 'table') as TableElement
+    expect(reread.rows[0]![0]!.text).toMatchObject({ anchor: 'middle', anchorCtr: true })
+
+    // an alignment given with no word on centring leaves it; false takes it away
+    setTableCellAnchor(r.slide, r.elementId, 0, 0, 'bottom')
+    expect(tbl.anchor.originalXml).toContain('<a:tcPr anchor="b" anchorCtr="1"')
+    setTableCellAnchor(r.slide, r.elementId, 0, 0, 'bottom', false)
+    expect(tbl.anchor.originalXml).not.toContain('anchorCtr')
+    expect(tbl.rows[0]![0]!.text?.anchorCtr).toBeUndefined()
+  })
+})

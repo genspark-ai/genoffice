@@ -9,7 +9,8 @@ import {
 import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
-import { SettledParagraphCache, noteFloatTransaction } from './settled-measure'
+import { DeferredMeasure, SettledParagraphCache, noteFloatTransaction } from './settled-measure'
+import { applyDecorations, planDecorations } from './shrink-decorations'
 import { sameLine } from './justify-shrink'
 import {
   ANY_STANDARD_LINE_END,
@@ -554,6 +555,9 @@ class CjkPunctShrinkView {
   private lastSig = ''
   private results = new SettledParagraphCache<MeasuredShrink[]>(shiftShrinks, (r) => r.length === 0)
   private seenSigs = new Set<string>()
+  private afterEdit = new DeferredMeasure(() => this.measure())
+  /** the passes since an edit, until a layout input changes: only what the edit touched is measured */
+  private afterTyping = false
   /** per paragraph: the offsets of the line-start brackets trimmed last pass, and of those pinned */
   private trimmed = new WeakMap<ProseMirrorNode, Set<number>>()
   private pinned = new WeakMap<ProseMirrorNode, Set<number>>()
@@ -601,6 +605,7 @@ class CjkPunctShrinkView {
 
   /** layout input changed (resize, fonts, stylesheet): every paragraph re-measures */
   private invalidate() {
+    this.afterTyping = false
     this.results.clear()
     this.trimmed = new WeakMap()
     this.pinned = new WeakMap()
@@ -617,6 +622,10 @@ class CjkPunctShrinkView {
     if (view.state.doc !== prevState.doc) {
       // untouched paragraphs keep their settled results (keyed on node identity)
       this.restartConvergence()
+      this.afterTyping = true
+      // not on the keystroke: once typing pauses, or when a pagination pass asks
+      this.afterEdit.schedule()
+      return
     } else if (
       cjkPunctShrinkPluginKey.getState(view.state) === cjkPunctShrinkPluginKey.getState(prevState)
     ) {
@@ -632,6 +641,7 @@ class CjkPunctShrinkView {
     document.removeEventListener(PHASED_CONTENT_SETTLED_EVENT, this.onPhasedSettled)
     this.resizeObserver?.disconnect()
     if (this.retryRaf) cancelAnimationFrame(this.retryRaf)
+    this.afterEdit.cancel()
   }
 
   private scheduleRetry() {
@@ -644,6 +654,7 @@ class CjkPunctShrinkView {
   }
 
   private measure() {
+    this.afterEdit.cancel()
     if (this.retryRaf) {
       cancelAnimationFrame(this.retryRaf)
       this.retryRaf = 0
@@ -682,16 +693,13 @@ class CjkPunctShrinkView {
 
     const shrinks: MeasuredShrink[] = []
     let measurable = paras.length === 0
-    this.results.beginPass(view)
-    const topLevel = SettledParagraphCache.topLevelDom(view)
-    for (const para of paras) {
-      const measured = this.results.measure(
-        view,
-        para.node,
-        para.pos,
-        (el) => this.measureParagraph(para.node, para.pos, el),
-        topLevel.get(para.node),
-      )
+    const measuredAll = this.results.measureAll(
+      view,
+      paras,
+      (para, el) => this.measureParagraph(para.node, para.pos, el),
+      this.afterTyping,
+    )
+    for (const measured of measuredAll) {
       if (!measured) continue
       measurable = true
       shrinks.push(...measured)
@@ -736,10 +744,10 @@ class CjkPunctShrinkView {
         { hang: s.hang === true },
       ),
     )
+    const next = [...pins, ...decos]
+    planDecorations(old, next)
     view.dispatch(
-      view.state.tr
-        .setMeta(cjkPunctShrinkPluginKey, [...pins, ...decos])
-        .setMeta('addToHistory', false),
+      view.state.tr.setMeta(cjkPunctShrinkPluginKey, next).setMeta('addToHistory', false),
     )
   }
 
@@ -1313,8 +1321,7 @@ export const CjkPunctShrinkExtension = Extension.create({
           apply(tr, old) {
             noteFloatTransaction(tr)
             const meta = tr.getMeta(cjkPunctShrinkPluginKey) as Decoration[] | undefined
-            if (meta)
-              return meta.length > 0 ? DecorationSet.create(tr.doc, meta) : DecorationSet.empty
+            if (meta) return applyDecorations(old, tr.doc, meta)
             return old.map(tr.mapping, tr.doc)
           },
         },

@@ -187,4 +187,25 @@ describe('Hyperlink style rendering', () => {
     expect(render('Calibri').style.getPropertyValue('--doc-line-factor')).toBe('1.2745')
     expect(render().style.getPropertyValue('--doc-line-factor')).toBe('1.2261')
   })
+
+  it('counts a TOC number face like any inked face: inside the title box it adds nothing', () => {
+    const render = (fontFamily: string, numFontFamily: string) =>
+      DOMSerializer.renderSpec(
+        document,
+        renderFieldSpec({
+          kind: 'tocLine',
+          num: '1.2.3',
+          left: 'Article 1',
+          right: '5',
+          fontFamily,
+          numFontFamily,
+        }) as never,
+      ).dom as HTMLElement
+    const inside = render('Aptos', 'Arial')
+    expect(inside.style.getPropertyValue('--doc-line-factor')).toBe('1.2207')
+    expect(inside.querySelector<HTMLElement>('.doc-toc-num')?.style.lineHeight).toBe('0')
+    expect(render('Calibri', 'Century Gothic').style.getPropertyValue('--doc-line-factor')).toBe(
+      '1.2745',
+    )
+  })
 })

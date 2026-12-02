@@ -244,7 +244,17 @@ test('Insert Merge Field opens the list of merge fields once a recipient list is
     await caretIn(page, 'Dear', 'Dear'.length)
     await fire(app, page, 'Control+Shift+F', 'insert-merge-field')
     await expect(fields).toHaveText(['Name', 'City'])
-    await fields.filter({ hasText: /^City$/ }).click()
+    // the list takes the keys: arrows walk it, Escape leaves it, Enter picks
+    await expect(fields.nth(0)).toBeFocused()
+    await page.keyboard.press('ArrowUp')
+    await expect(fields.nth(1)).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(fields).toHaveCount(0)
+    await fire(app, page, 'Control+Shift+F', 'insert-merge-field')
+    await expect(fields.nth(0)).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(fields.nth(1)).toBeFocused()
+    await page.keyboard.press('Enter')
     await expect(fields).toHaveCount(0)
     await saveFromMenu(app)
     await expect

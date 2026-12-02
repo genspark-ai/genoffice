@@ -102,7 +102,12 @@ export function ensureDefaultContentType(opened: OpenedPptx, ext: string, mime: 
 }
 
 /** New media part: ppt/media/{prefix}N.ext, numbered max + 1 across the whole media dir. */
-function newMediaPart(opened: OpenedPptx, prefix: string, ext: string, bytes: Uint8Array): string {
+export function newMediaPart(
+  opened: OpenedPptx,
+  prefix: string,
+  ext: string,
+  bytes: Uint8Array,
+): string {
   let maxNum = 0
   for (const path of opened.archive.entries.keys()) {
     const m = /^ppt\/media\/[a-zA-Z]+(\d+)\./.exec(path)
@@ -114,7 +119,7 @@ function newMediaPart(opened: OpenedPptx, prefix: string, ext: string, bytes: Ui
 }
 
 /** Append relationships to the slide rels; returns the assigned rIds (in order). */
-function appendRels(
+export function appendRels(
   opened: OpenedPptx,
   slide: Slide,
   rels: Array<{ type: string; target: string; external?: boolean }>,

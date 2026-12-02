@@ -1179,15 +1179,16 @@ export function sameSectionInfos(a: readonly SectionInfo[], b: readonly SectionI
 export function assignSections(blocks: BlockBox[], sections: SectionInfo[]): void {
   const ends = sections.map((s) => s.lastBlockIndex)
   let prev = 0
+  let floor = 0
   for (const block of blocks) {
     let s = prev
+    // an unsaved break closed its section, for what was typed after it and for the
+    // half of a split paragraph after it, which has the docxIndex of the half before
+    for (let n = block.unsavedSectBreaksBefore ?? 0; n > 0 && sections[s]?.pendingBreak; n--)
+      floor = s = Math.min(s + 1, sections.length - 1)
     if (block.docxIndex !== undefined) {
       const i = ends.findIndex((end) => block.docxIndex! <= end)
-      s = i >= 0 ? i : ends.length - 1
-    } else {
-      // typed after an unsaved break: the break closed its section
-      for (let n = block.unsavedSectBreaksBefore ?? 0; n > 0 && sections[s]?.pendingBreak; n--)
-        s = Math.min(s + 1, sections.length - 1)
+      s = Math.max(i >= 0 ? i : ends.length - 1, floor)
     }
     block.section = s
     prev = s

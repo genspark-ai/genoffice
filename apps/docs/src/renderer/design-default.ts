@@ -1,4 +1,10 @@
-import type { SectionSettings, ThemeColors, ThemeFonts, ThemeFormat } from '@genoffice/docx-engine'
+import type {
+  DrawingGrid,
+  SectionSettings,
+  ThemeColors,
+  ThemeFonts,
+  ThemeFormat,
+} from '@genoffice/docx-engine'
 
 /** Format > Document > Default…: the page setup new blank documents start with */
 export interface PageDefault {
@@ -44,6 +50,8 @@ export interface DesignDefault {
   spacing?: { beforeTwips?: number; afterTwips: number; line: number }
   page?: PageDefault
   font?: FontDefault
+  /** Drawing Grid > Default…: the grid new blank documents carry */
+  drawingGrid?: DrawingGrid
 }
 
 const KEY = 'aidocs.designDefault'
@@ -66,13 +74,16 @@ function store(value: DesignDefault): void {
   }
 }
 
-/** the look replaces the kept one; the kept page setup and font stay */
-export function saveDesignDefault(look: Omit<DesignDefault, 'page' | 'font'>): void {
+/** the look replaces the kept one; the kept page setup, font and drawing grid stay */
+export function saveDesignDefault(
+  look: Omit<DesignDefault, 'page' | 'font' | 'drawingGrid'>,
+): void {
   const kept = loadDesignDefault()
   store({
     ...look,
     ...(kept?.page ? { page: kept.page } : {}),
     ...(kept?.font ? { font: kept.font } : {}),
+    ...(kept?.drawingGrid ? { drawingGrid: kept.drawingGrid } : {}),
   })
 }
 
@@ -84,4 +95,9 @@ export function savePageDefault(page: PageDefault): void {
 /** the font replaces the kept one; the kept look and page setup stay */
 export function saveFontDefault(font: FontDefault): void {
   store({ ...loadDesignDefault(), font })
+}
+
+/** the drawing grid replaces the kept one; everything else kept stays */
+export function saveDrawingGridDefault(drawingGrid: DrawingGrid): void {
+  store({ ...loadDesignDefault(), drawingGrid })
 }

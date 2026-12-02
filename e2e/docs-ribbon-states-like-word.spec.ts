@@ -317,3 +317,115 @@ test('a comment on an empty paragraph is shown beside it, saved as a range aroun
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('New Comment is live in an empty paragraph of a table cell, and the cell keeps the range', async () => {
+  test.setTimeout(240_000)
+  let session = await open(
+    VIDEO_DIR,
+    '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>' +
+      `<w:tr><w:tc>${para('in the cell')}<w:p/></w:tc></w:tr></w:tbl>` +
+      para('below'),
+    'empty-cell-comment.docx',
+  )
+  const { dir, docPath } = session
+  try {
+    let { app, page } = session
+    await expect(page.locator('.doc-page p', { hasText: 'below' })).toBeVisible({
+      timeout: 30_000,
+    })
+    const empty = (p: Page) => p.locator('.doc-page .doc-table td p').nth(1)
+    const caretInEmptyCellParagraph = (p: Page) =>
+      p.evaluate(() => {
+        const { selection } = (
+          window as never as {
+            __aidocs: {
+              editor: {
+                state: {
+                  selection: {
+                    empty: boolean
+                    $from: { depth: number; parent: { content: { size: number } } }
+                  }
+                }
+              }
+            }
+          }
+        ).__aidocs.editor.state
+        return selection.empty && selection.$from.parent.content.size === 0 && selection.$from.depth
+      })
+    await empty(page).click()
+    await expect.poll(() => caretInEmptyCellParagraph(page)).toBe(4)
+
+    await ribbonTab(page, 'Insert')
+    await expect(big(page, /^Comment$/)).toBeEnabled()
+    expect(await menuEnabled(app, ['Insert', 'Comment'])).toBe(true)
+
+    await ribbonTab(page, 'Review')
+    await big(page, 'New Comment').click()
+    const pane = page.locator('.comments-pane')
+    await pane.locator('.comment-compose textarea').fill('this cell line is empty')
+    await pane.locator('.comment-compose-actions button.primary').click()
+    await expect(pane.locator('.comment-thread').first()).toContainText('this cell line is empty')
+    const icon = page.locator('.page-margin-annotations .comment-balloon').first()
+    await expect(icon).toBeVisible()
+    const line = await empty(page).boundingBox()
+    const mark = await icon.boundingBox()
+    expect(Math.abs(mark!.y - line!.y)).toBeLessThan(line!.height)
+    await page.screenshot({ path: test.info().outputPath('empty-cell-paragraph-comment.png') })
+
+    await saveFromMenu(app)
+    await expect
+      .poll(
+        async () => {
+          const body = await savedBody(docPath)
+          const comments = await part(docPath, 'word/comments.xml')
+          const id =
+            /<w:comment\b[^>]*w:id="(\d+)"[^>]*>(?:(?!<\/w:comment>).)*this cell line is empty/.exec(
+              comments,
+            )?.[1]
+          const cell = /<w:tc>.*<\/w:tc>/.exec(body)?.[0] ?? ''
+          return {
+            comment: !!id,
+            aroundNothingInCell:
+              !!id &&
+              cell.includes(
+                `<w:commentRangeStart w:id="${id}"/><w:commentRangeEnd w:id="${id}"/>` +
+                  `<w:r><w:commentReference w:id="${id}"/></w:r></w:p>`,
+              ),
+            starts: (body.match(/<w:commentRangeStart\b/g) ?? []).length,
+            references: (body.match(/<w:commentReference\b/g) ?? []).length,
+            text: cell.includes('in the cell') && body.includes('below'),
+          }
+        },
+        { timeout: 30_000 },
+      )
+      .toEqual({ comment: true, aroundNothingInCell: true, starts: 1, references: 1, text: true })
+
+    // reopened: the thread is still at the cell's empty paragraph
+    await closeAndSaveVideo(session.launched, VIDEO_DIR)
+    const launched = await launchShell({
+      onboardingSeen: true,
+      videoDir: VIDEO_DIR,
+      openFile: docPath,
+    })
+    session = { ...session, launched }
+    app = launched.app
+    page = await waitForPageWithUrl(app, '://docs/')
+    await expect(page.locator('.doc-page p', { hasText: 'below' })).toBeVisible({
+      timeout: 30_000,
+    })
+    const reopened = page.locator('.page-margin-annotations .comment-bubble').first()
+    await expect(reopened).toContainText('this cell line is empty')
+    await expect(page.locator('.page-margin-annotations .comment-balloon')).toHaveCount(1)
+    await expect
+      .poll(async () =>
+        Math.abs(
+          (await page.locator('.page-margin-annotations .comment-balloon').first().boundingBox())!
+            .y - (await empty(page).boundingBox())!.y,
+        ),
+      )
+      .toBeLessThan(line!.height)
+  } finally {
+    await closeAndSaveVideo(session.launched, VIDEO_DIR)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

@@ -6,10 +6,11 @@
  * entirely, so ungrouping a group with rot=90/180/270 put every child back at
  * the unrotated position (and dropped the group's rotation from the child's own
  * rot) — wrong x/y/cx/cy for any rotated group, and doubly wrong combined with
- * non-uniform ext/chExt scaling (the scaled extents must swap for 90/270).
+ * non-uniform ext/chExt scaling.
  *
- * Expected values hand-derived by rotating the child box corners about the group
- * centre (rotation of a box = bbox of its rotated corners).
+ * Expected values hand-derived: the child's centre turns about the group centre,
+ * and off/ext stay those of the unrotated box, since the child's rot (its own plus
+ * the group's) is what turns it on the slide.
  */
 import { describe, it, expect } from 'vitest'
 import { appendRawElements, createBlankPptx, openPptx, ungroupElement } from '../src/index'
@@ -40,7 +41,7 @@ async function ungroupRot(groupRot: number, childrenXml: string) {
 }
 
 describe('ungroupElement quarter-turn group rotation', () => {
-  it('rot=90: child boxes rotate about the group centre, extents swap (non-uniform scale)', async () => {
+  it('rot=90: child boxes rotate about the group centre, extents keep (non-uniform scale)', async () => {
     // scale x2/x4: children fill the top-left / bottom-left quadrant of the group
     const fresh = await ungroupRot(
       5400000,
@@ -49,9 +50,9 @@ describe('ungroupElement quarter-turn group rotation', () => {
     const a = fresh.elements.find((e) => e.name === 'A')!
     const b = fresh.elements.find((e) => e.name === 'B')!
     // top-left quadrant rotated 90° CW lands in the top-right quadrant of the rotated bbox
-    expect(a.transform.offset).toEqual({ x: 3000, y: 4000, cx: 4000, cy: 2000 })
+    expect(a.transform.offset).toEqual({ x: 4000, y: 3000, cx: 2000, cy: 4000 })
     expect(a.transform.rot).toBe(5400000)
-    expect(b.transform.offset).toEqual({ x: -1000, y: 4000, cx: 4000, cy: 2000 })
+    expect(b.transform.offset).toEqual({ x: 0, y: 3000, cx: 2000, cy: 4000 })
     expect(b.transform.rot).toBe(5400000)
   })
 
@@ -63,11 +64,11 @@ describe('ungroupElement quarter-turn group rotation', () => {
     expect(a.transform.rot).toBe(10800000)
   })
 
-  it('rot=270: child boxes rotate about the group centre, extents swap', async () => {
+  it('rot=270: child boxes rotate about the group centre, extents keep', async () => {
     const fresh = await ungroupRot(16200000, sp('A', 0, 0, 1000, 1000))
     const a = fresh.elements.find((e) => e.name === 'A')!
     // top-left quadrant rotated 90° CCW lands in the bottom-left quadrant of the rotated bbox
-    expect(a.transform.offset).toEqual({ x: -1000, y: 6000, cx: 4000, cy: 2000 })
+    expect(a.transform.offset).toEqual({ x: 0, y: 5000, cx: 2000, cy: 4000 })
     expect(a.transform.rot).toBe(16200000)
   })
 
@@ -81,7 +82,7 @@ describe('ungroupElement quarter-turn group rotation', () => {
     expect(c90.transform.rot).toBe(10800000) // 90° child + 90° group = 180°
     expect(cneg.transform.rot).toBe(0) // -90° + 90° = 0 → no rot attribute
     // position math is independent of the child's own rot
-    expect(c90.transform.offset).toEqual({ x: 3000, y: 4000, cx: 4000, cy: 2000 })
+    expect(c90.transform.offset).toEqual({ x: 4000, y: 3000, cx: 2000, cy: 4000 })
   })
 
   it('non-quarter rot keeps the unrotated mapping (not exactly representable)', async () => {
@@ -119,7 +120,7 @@ describe('ungroupElement quarter-turn group rotation', () => {
     // the inner group is lifted with the mapped box + accumulated rotation
     const innerEl = fresh!.elements.find((e) => e.type === 'group') as GroupElement
     expect(innerEl).toBeDefined()
-    // inner fills the outer box → rotated 90° CW with it, extents swap
+    // inner fills the outer box → rotated 90° CW with it
     expect(innerEl.transform.offset).toEqual({ x: 1000, y: 2000, cx: 1000, cy: 1000 })
     expect(innerEl.transform.rot).toBe(5400000)
     // its own child space is kept verbatim: the inner group's rot carries the turn

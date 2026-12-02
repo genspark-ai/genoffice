@@ -1,3 +1,4 @@
+import type { BlockLinkField, LinkFieldEdits } from './link-fields'
 import type { RevisionResolution, TrackedChangeRecord } from './revision-xml'
 import type { DocumentProperties } from './doc-properties'
 import type { EffectivePPr, EffectiveRPr } from './resolve-props'
@@ -84,17 +85,32 @@ export interface TextReflection {
   distPt: number
 }
 
-/** a stop of a gradient text fill: where it sits (0..1), hex without '#', opacity 0..1 when below 1 */
+/**
+ * a stop of a gradient text fill: where it sits (0..1), hex without '#',
+ * opacity 0..1 when below 1. `color` is what is drawn; where it is `base`
+ * made brighter or darker by `brightness` percent (w14:lumMod / w14:lumOff
+ * the way Office writes a brightness), the two say how.
+ */
 export interface TextFillStop {
   pos: number
   color: string
   alpha?: number
+  base?: string
+  brightness?: number
+}
+
+/** w14:fillToRect: where a path gradient starts, each side in 1/1000 percent in from that edge */
+export interface TextFillRect {
+  l: number
+  t: number
+  r: number
+  b: number
 }
 
 /**
  * w14:textFill, what the glyphs are filled with. `angleDeg` of a linear
- * gradient is clockwise from pointing right; a `path` gradient spreads from
- * the centre instead.
+ * gradient is clockwise from pointing right (`scaled` is w14:lin's flag); a
+ * `path` gradient spreads from `fillToRect` instead, the centre without one.
  */
 export type TextFill =
   | { kind: 'none' }
@@ -103,7 +119,9 @@ export type TextFill =
       kind: 'gradient'
       stops: TextFillStop[]
       angleDeg: number
+      scaled?: boolean
       path?: 'circle' | 'rect' | 'shape'
+      fillToRect?: TextFillRect
     }
 
 /**
@@ -1370,7 +1388,9 @@ export interface HeaderFooter {
   pictureEdits?: Record<number, HfPictureEdit>
   /** what Edit > Links did to the part's linked pictures, keyed by HfLinkedPicture.drawing */
   pictureLinks?: Record<number, HfPictureLink>
-  /** only pictureEdits / pictureLinks changed: the part's text paragraphs keep their bytes */
+  /** what Edit > Links did to the link fields of the part (HfPartInfo.linkFields) */
+  linkFieldEdits?: LinkFieldEdits
+  /** only pictureEdits / pictureLinks / linkFieldEdits changed: the part's text paragraphs keep their bytes */
   pictureOnly?: boolean
   /** tracked changes the editor accepted / rejected in the part: replayed on the
    *  original bytes before the paragraphs regenerate */
@@ -1486,6 +1506,8 @@ export interface HfPartInfo {
   images?: HfImage[]
   /** the part's pictures linked to files, for Edit > Links */
   linkedPictures?: HfLinkedPicture[]
+  /** the INCLUDETEXT / LINK fields of the part's XML, text boxes included, for Edit > Links */
+  linkFields?: BlockLinkField[]
 }
 
 /** One display run of footnote/endnote body text (for page-bottom rendering; editing still uses plain text) */
@@ -1524,6 +1546,10 @@ export interface NoteInfo {
   noRefMark?: true
   /** the bookmarks that open inside the note, as the file has them (a note edited since is rewritten without them) */
   bookmarks?: string[]
+  /** the INCLUDETEXT / LINK fields of the note as the file has them, for Edit > Links */
+  linkFields?: BlockLinkField[]
+  /** what Edit > Links did to them: made in the note's own XML when it is written */
+  linkFieldEdits?: LinkFieldEdits
   /** a new note inserted with a custom mark: `text` opens with it, and the entry writes it as the superscript mark run */
   customMark?: string
   /** made in this session: the file holds no bytes for it, whatever entry once had its id */
@@ -1611,6 +1637,8 @@ export interface FieldDisplay {
   /** tocLine: effective ascii face of the page-number run when it differs from fontFamily;
    *  Word sizes the line by the max ascent plus the max descent of both faces */
   pageFontFamily?: string
+  /** tocLine: face of the outline-number run when it differs from the title's */
+  numFontFamily?: string
   /** tocLine whose leading result run is bold */
   bold?: boolean
   /** character style (w:rStyle) of the tocLine's leading result run */
@@ -1625,6 +1653,8 @@ export interface FieldDisplay {
   leader?: TabStop['leader']
   /** position (twips, from the column edge) of that right tab stop; absent = the column edge */
   rightTabTwips?: number
+  /** tocLine of a w:bidi paragraph: indents and the tab stop are measured from the right edge */
+  bidi?: boolean
   /** generated tocLine whose page follows the title after this separator, with no right tab (TOC \p, INDEX \e) */
   pageSep?: string
   /** generated tocLine that never shows a page number (TOC \n, a heading line) */
@@ -1855,6 +1885,10 @@ export interface TableParagraph extends ParaFormat {
   bookmarks?: string[]
   /** _-prefixed Word-internal bookmark names (_Ref/_Toc/_Hlk), re-emitted for the same reason */
   hiddenBookmarks?: string[]
+  /** comment ranges no run of the cell paragraph carries: they open here (see Block.commentStarts) */
+  commentStarts?: string[]
+  /** comment ranges no run of the cell paragraph carries: they close here */
+  commentEnds?: string[]
   /** list paragraph inside the cell (w:numPr) */
   list?: { kind: 'bullet' | 'ordered'; numId: string; ilvl: number }
 }
@@ -2259,6 +2293,8 @@ export interface Block {
   imageDataUrl?: string
   /** the same picture as the SVG its blip names (svgBlip): drawn instead of the bitmap, never saved from */
   imageVectorUrl?: string
+  /** the picture's part is a metafile (EMF / WMF): imageDataUrl is a bitmap drawn from it */
+  imageMetafile?: boolean
   /** OLE embed ProgID (o:OLEObject), e.g. "Excel.Sheet.12"; drives the friendly type caption */
   oleProgId?: string
   /** display size from wp:extent in CSS px (type === 'image') */
@@ -2395,6 +2431,8 @@ export interface Block {
   strayIndent?: StrayIndent
   /** w:jc of the anchor paragraph (direct or style): aligns the stray line */
   strayAlign?: ParaAlign
+  /** the anchor paragraph is right-to-left (own or inherited w:bidi); strayAlign is the visual value */
+  strayBidi?: true
   /** numbering reference of the anchor paragraph: its stray line carries the marker and counts in the list */
   strayList?: { numId: string; ilvl: number }
   /** text tokens of an OMML formula, in document order */
@@ -2503,7 +2541,7 @@ export interface TextboxParaDisplay extends ParaFormat {
    * record's summary for the review list, and the pre-change formatting
    * (modeled subset) a reject restores in the editor. The save-side revert
    * swaps the whole pPr for the record's old one read from the original
-   * bytes, so unmodeled properties revert faithfully too (#2892).
+   * bytes, so unmodeled properties revert faithfully too (genoffice#2892).
    */
   pPrChangeInfo?: { id?: string; author?: string; date?: string }
   /** the formatting the record's old w:pPr carries (undefined when it has none) */
@@ -2611,6 +2649,9 @@ export interface TextboxDisplay {
    *  absolutely at the offset from the paragraph's flow origin */
   offsetXEmu?: number
   offsetYEmu?: number
+  /** moved on its own among the drawings of its paragraph: where it stood on
+   *  its page (EMU from the paper's corner) when its offsets were `at` */
+  ownMove?: { pageXEmu: number; pageYEmu: number; atXEmu: number; atYEmu: number }
   /** wrapNone/behind/front anchors — or any anchored shape sharing its
    *  paragraph with other drawings — leave the flow like Word (absolute
    *  position, no flow height) instead of stacking as blocks */
@@ -2645,6 +2686,10 @@ export interface TextboxDisplay {
   /** wp:inline group child: the drawing's extent height (px). Grouped shapes
    *  place absolutely, so the anchor line reserves this height in flow (Word) */
   inlineExtentPx?: number
+  /** wrapTopAndBottom box at a page position its anchor paragraph cannot
+   *  reserve (the anchor's own place on the page is unknown at parse time):
+   *  the obstacle pass keeps the lines of its page out of its rows */
+  pageBand?: boolean
   /** the band's top edge (px, offset component of bandBottomPx); the renderer
    *  adds the live box height so in-editor autogrow moves the band with it */
   bandTopPx?: number
@@ -3207,6 +3252,8 @@ export interface ParsedDoc {
   inks: InkInfo[]
   /** theme font pair from word/theme/theme1.xml, null when the doc has no theme part */
   themeFonts?: ThemeFonts | null
+  /** settings.xml w:themeFontLang, kept for a document with no theme part */
+  themeFontLang?: Pick<ThemeFonts, 'eaLang' | 'bidiLang'>
   /** word/fontTable.xml entries (substitution hints), absent when the part is missing/empty */
   fontTable?: FontTableEntry[]
   /** faces embedded in the package (word/fonts), absent when none parse */

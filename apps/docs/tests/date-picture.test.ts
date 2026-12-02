@@ -8,6 +8,7 @@ import {
   dateTimePicturesFor,
   datePictureOf,
   formatDatePicture,
+  parseDateText,
   toFullWidth,
   wantsFullWidth,
 } from '../src/renderer/editor/date-picture'
@@ -79,5 +80,28 @@ describe('date-time pictures', () => {
     )
     expect(wantsFullWidth('DATE \\@ "yyyy/M/d" \\* DBCHAR')).toBe(true)
     expect(wantsFullWidth('DATE \\@ "yyyy/M/d"')).toBe(false)
+  })
+})
+
+describe('a date read from text', () => {
+  const ymd = (text: string) => {
+    const d = parseDateText(text)
+    return d ? [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()] : null
+  }
+
+  it('reads the forms that mean one date only', () => {
+    expect(ymd('2026-11-12')).toEqual([2026, 11, 12, 0, 0])
+    expect(ymd(' 2026-11-12 21:27 ')).toEqual([2026, 11, 12, 21, 27])
+    expect(ymd('November 12, 2026')).toEqual([2026, 11, 12, 0, 0])
+    expect(ymd('Nov. 12, 2026')).toEqual([2026, 11, 12, 0, 0])
+    expect(ymd('12 November 2026')).toEqual([2026, 11, 12, 0, 0])
+  })
+
+  it('leaves the rest: day or month first is not known, and a date that does not exist', () => {
+    expect(ymd('11/12/2026')).toBeNull()
+    expect(ymd('2026-02-30')).toBeNull()
+    expect(ymd('Novel 12, 2026')).toBeNull()
+    expect(ymd('2026-11-12 25:00')).toBeNull()
+    expect(ymd('Figure 2')).toBeNull()
   })
 })

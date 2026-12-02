@@ -96,4 +96,14 @@ describe('patchTextElementXml paragraph structure', () => {
     expect(out).toContain('<a:rPr lang="en-US" sz="1800"/><a:t>Bye</a:t></a:r>')
     expect(paragraphSlices(out)).toHaveLength(1)
   })
+
+  it('drops a field the model no longer has, though the runs left line up with the old plain runs', () => {
+    const xml =
+      '<p:sp><p:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="en-US"/><a:t>Printed </a:t></a:r>' +
+      '<a:fld id="{B5C3E2A1-7D4F-4E1B-9A60-3F2C8D10E955}" type="datetime1"><a:rPr lang="en-US"/><a:t>1/3/2020</a:t></a:fld>' +
+      '</a:p></p:txBody></p:sp>'
+    const patched = patchTextElementXml(model([[{ text: 'Printed ' }]]), xml)
+    expect(patched).not.toContain('<a:fld')
+    expect(patched).toContain('<a:t>Printed </a:t>')
+  })
 })

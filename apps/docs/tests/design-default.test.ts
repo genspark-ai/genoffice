@@ -59,6 +59,13 @@ describe('Set as Default on a new blank document', () => {
     expect(kept.columns).toBe(before.columns)
   })
 
+  it('writes the kept drawing grid into the settings of the new document', async () => {
+    const blank = await buildBlankDocx({})
+    const drawingGrid = { horizontalSpacing: 360, verticalSpacing: 240, displayVerticalEvery: 3 }
+    const parsed = await parseDocx(await withDesignDefault(blank, { drawingGrid }))
+    expect(parsed.drawingGrid).toMatchObject(drawingGrid)
+  })
+
   it('writes the kept font into the default paragraph style, next to kept spacing', async () => {
     const blank = await buildBlankDocx({})
     const parsed = await parseDocx(

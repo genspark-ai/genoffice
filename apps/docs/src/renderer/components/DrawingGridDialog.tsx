@@ -12,7 +12,10 @@ export interface DrawingGridResult {
   /** the grid to write, when a grid field was changed */
   grid?: DrawingGrid
   snap: boolean
+  snapObjects: boolean
   show: boolean
+  /** Default…: the grid new blank documents start with */
+  asDefault?: DrawingGrid
 }
 
 interface Fields {
@@ -77,16 +80,35 @@ export function drawingGridChanges(
   return changed ? out : undefined
 }
 
+/** every grid field as the dialog shows it, for the grid kept for new documents */
+export function drawingGridOfFields(fields: Fields): DrawingGrid {
+  return {
+    horizontalSpacing: Math.round(fields.hSpacing * 20),
+    verticalSpacing: Math.round(fields.vSpacing * 20),
+    displayHorizontalEvery: fields.verticalLines ? fields.vEvery : 0,
+    displayVerticalEvery: fields.hEvery,
+    ...(fields.useMargins
+      ? {}
+      : {
+          ownOrigin: true,
+          horizontalOrigin: Math.round(fields.hOrigin * 20),
+          verticalOrigin: Math.round(fields.vOrigin * 20),
+        }),
+  }
+}
+
 /** Word's Format > Document > Document Grid > Drawing Grid */
 export function DrawingGridDialog({
   grid,
   snap,
+  snapObjects,
   show,
   onApply,
   onClose,
 }: {
   grid: DrawingGrid | null
   snap: boolean
+  snapObjects: boolean
   show: boolean
   onApply: (result: DrawingGridResult) => void
   onClose: () => void
@@ -96,11 +118,25 @@ export function DrawingGridDialog({
   const [opened] = useState(() => fieldsOf(grid))
   const [value, setValue] = useState(opened)
   const [snapOn, setSnapOn] = useState(snap)
+  const [objectsOn, setObjectsOn] = useState(snapObjects)
   const [showOn, setShowOn] = useState(show)
   const valid =
     [value.hSpacing, value.vSpacing].every((v) => v >= MIN_SPACING_PT && v <= MAX_SPACING_PT) &&
     [value.vEvery, value.hEvery].every((v) => Number.isInteger(v) && v >= 1 && v <= MAX_EVERY) &&
     [value.hOrigin, value.vOrigin].every((v) => v >= 0 && v <= MAX_SPACING_PT)
+
+  // Word's Default… applies the dialog as OK does and keeps the grid for new documents
+  const apply = (keep: boolean) => {
+    if (!valid) return
+    onApply({
+      grid: drawingGridChanges(grid, opened, value),
+      snap: snapOn,
+      snapObjects: objectsOn,
+      show: showOn,
+      ...(keep ? { asDefault: drawingGridOfFields(value) } : {}),
+    })
+    onClose()
+  }
 
   const length = (key: 'hSpacing' | 'vSpacing' | 'hOrigin' | 'vOrigin', label: string) => (
     <>
@@ -148,13 +184,7 @@ export function DrawingGridDialog({
         onSubmit={(e) => {
           e.preventDefault()
           e.stopPropagation()
-          if (!valid) return
-          onApply({
-            grid: drawingGridChanges(grid, opened, value),
-            snap: snapOn,
-            show: showOn,
-          })
-          onClose()
+          apply(false)
         }}
       >
         <h2>{t('ribbonDocGridDrawing').replace(/\s*(?:…|\.\.\.)$/, '')}</h2>
@@ -168,6 +198,15 @@ export function DrawingGridDialog({
               onChange={(e) => setSnapOn(e.target.checked)}
             />
             {t('ribbonDrawGridSnapToGrid')}
+          </label>
+          <label className="tco-check">
+            <input
+              type="checkbox"
+              name="snapToObjects"
+              checked={objectsOn}
+              onChange={(e) => setObjectsOn(e.target.checked)}
+            />
+            {t('ribbonDrawGridSnapToObjects')}
           </label>
         </fieldset>
         <fieldset>
@@ -220,12 +259,19 @@ export function DrawingGridDialog({
           </div>
         </fieldset>
         <div className="modal-actions">
-          <button type="button" onClick={onClose}>
-            {t('ribbonCancel')}
-          </button>
-          <button type="submit" className="primary" disabled={!valid}>
-            {t('ribbonOk')}
-          </button>
+          <div className="tco-actions-right">
+            <button type="button" name="default" disabled={!valid} onClick={() => apply(true)}>
+              {t('ribbonDocDefault')}
+            </button>
+          </div>
+          <div className="tco-actions-right">
+            <button type="button" onClick={onClose}>
+              {t('ribbonCancel')}
+            </button>
+            <button type="submit" className="primary" disabled={!valid}>
+              {t('ribbonOk')}
+            </button>
+          </div>
         </div>
       </form>
     </div>

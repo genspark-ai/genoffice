@@ -32,7 +32,12 @@ async function clickMenu(app: ElectronApplication, path: string[]) {
       let items = Menu.getApplicationMenu()?.items
       let item: Electron.MenuItem | undefined
       for (const label of path) {
-        item = items?.find((candidate) => candidate.label === label)
+        item = items?.find(
+          (candidate) =>
+            candidate.label === label ||
+            // Undo and Redo name the step they would take
+            (/^(?:Undo|Redo)$/.test(label) && candidate.label.startsWith(`${label} `)),
+        )
         items = item?.submenu?.items
       }
       if (!item?.enabled) return false
@@ -242,7 +247,7 @@ test('Design > Themes > Save Current Theme writes a theme file, lists it under C
     app = launched.app
     page = await waitForPageWithUrl(app, '://docs/')
     const before = await look(page)
-    expect(before).toMatchObject(OFFICE)
+    expect(before).toMatchObject({ ...OFFICE, bodyFace: 'Aptos' })
     await openThemes(page)
     await gallery(page).getByTestId('theme-custom-Mine').click()
     await expect(gallery(page)).toBeHidden()

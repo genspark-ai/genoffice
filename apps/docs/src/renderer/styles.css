@@ -3755,6 +3755,27 @@ th[data-rev-fmt] {
   visibility: collapse;
 }
 
+/* merged cell crossing a page cut (stamped by syncPhantomRowspans): shifts only, so no row changes height.
+   Off while measuring. Written as "under a root that is not measuring, or under no root"
+   and never as :not(.measuring-natural *): that form makes the class change restyle every
+   element under the root (150k in a 330-page document, twice per pagination pass). */
+:where(.doc-page):not(.measuring-natural) [data-vm-cut],
+[data-vm-cut]:not(.doc-page *) {
+  vertical-align: top !important;
+}
+:where(.doc-page):not(.measuring-natural) [data-vm-cut] > [data-vm-part='fit'],
+[data-vm-cut]:not(.doc-page *) > [data-vm-part='fit'] {
+  translate: 0 var(--vm-lead, 0px);
+}
+:where(.doc-page):not(.measuring-natural) [data-vm-cut] > [data-vm-part='over'],
+[data-vm-cut]:not(.doc-page *) > [data-vm-part='over'] {
+  translate: 0 calc(var(--vm-over, 0px) + var(--vm-gap, 0px));
+}
+/* the preview clone drops the gap rows */
+.pv-clip [data-vm-cut] {
+  --vm-gap: 0px !important;
+}
+
 /* page border (w:pgBorders): per-page overlay boxes (see syncPageBorders);
    border color/width are document data and come inline from the sectPr */
 .page-border-overlays {
@@ -6538,13 +6559,15 @@ th[data-rev-fmt] {
    the previous page: display-only, the measuring pass keeps the declared margin (else a
    natural lead fits back, loses the gap, overflows again). !important beats the inline
    spacing style; otherwise unscoped so pv clones and direct print match */
-.page-break-lead:not(.measuring-natural *) {
+:where(.doc-page):not(.measuring-natural) .page-break-lead,
+.page-break-lead:not(.doc-page *) {
   margin-top: 0 !important;
 }
 
 /* the lead's own break keeps the part of its space before that exceeds the
    previous paragraph's space after (the rest fell at the page bottom) */
-.page-break-lead-trim:not(.measuring-natural *) {
+:where(.doc-page):not(.measuring-natural) .page-break-lead-trim,
+.page-break-lead-trim:not(.doc-page *) {
   margin-top: var(--lead-mt) !important;
 }
 
@@ -8148,12 +8171,16 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
 }
 
 /* anchor-paragraph text next to all-floating boxes keeps its flow line:
-   the wrapper takes the stray line's height instead of collapsing. flow-root
-   keeps the line's space-before inside, where Word's paragraph-relative box
-   offsets count from */
+   the wrapper takes the stray line's height instead of collapsing. The empty
+   table boxes keep the line's spacing inside, where Word's paragraph-relative
+   box offsets count from; a flow-root is pushed beside or below a floating table */
 .doc-protected.doc-protected-floating.doc-protected-floating-stray {
   height: auto;
-  display: flow-root;
+}
+.doc-protected.doc-protected-floating.doc-protected-floating-stray::before,
+.doc-protected.doc-protected-floating.doc-protected-floating-stray::after {
+  content: '';
+  display: table;
 }
 
 /* preview: an anchor-shifted box reaching above its page top rides --pv-anchor-lift
@@ -8388,7 +8415,7 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
 .doc-page .doc-run-lf {
   line-height: var(
     --doc-line-max,
-    calc(var(--doc-line-factor, 1.2) * 1em * var(--doc-line-mult, 1))
+    var(--doc-run-box, calc(var(--doc-line-factor, 1.2) * 1em * var(--doc-line-mult, 1)))
   );
 }
 
@@ -8815,6 +8842,14 @@ body.docs-run-pic-dragging .doc-run-pic-frame {
   padding-bottom: 0.22em;
 }
 
+/* an atLeast rule sizes a rule-only line from the stroke, never the run font:
+   max(rule value, stroke + 5pt) at any run face or size (probe 2026-11-26) */
+.doc-p-rule-atleast .doc-inline-rule {
+  line-height: max(var(--doc-rule-floor, 0pt), calc(var(--doc-rule-h, 1px) + 5pt));
+  padding-top: calc(1lh - 2.8pt - var(--doc-rule-h, 1px));
+  padding-bottom: 2.8pt;
+}
+
 /* ProseMirror's trailing separator/break after a final leaf node would open an
    extra empty line under the block rule (prosemirror.css forces the separator
    inline with !important) */
@@ -8953,7 +8988,7 @@ body.docs-run-pic-dragging .doc-run-pic-frame {
    line carries the entry's own first-line / hanging indent */
 .doc-toc-body {
   display: block;
-  padding-left: var(--doc-toc-indent, 0px);
+  padding-inline-start: var(--doc-toc-indent, 0px);
   text-indent: var(--doc-toc-hang, 0px);
 }
 
@@ -8998,12 +9033,12 @@ body.docs-run-pic-dragging .doc-run-pic-frame {
   white-space: pre;
   text-indent: 0;
   box-sizing: border-box;
-  padding-right: 8px;
+  padding-inline-end: 8px;
   vertical-align: baseline;
 }
 
 .doc-toc-num[style*='width'] {
-  padding-right: 0;
+  padding-inline-end: 0;
 }
 
 /* leader + page travel as one unbreakable unit: TabLayoutView sets --doc-toc-gap
@@ -13804,9 +13839,11 @@ body.docs-crop-active
   }
 
   /* editor-only affordance chips: Word/LibreOffice print the object (or nothing),
-     never a type label — the label text must not leak into exported PDFs */
+     never a type label — the label text must not leak into exported PDFs.
+     visibility (not display): the label gives the chip its height, and the
+     page windows were sliced with that height in the flow */
   .doc-protected-label {
-    display: none !important;
+    visibility: hidden !important;
   }
 
   /* header/footer measuring probe (hf-dom.ts): a body-level .doc-page box.
@@ -14364,6 +14401,16 @@ body.docs-crop-active
   border-right: 1px solid var(--border);
 }
 
+.style-area-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -3px;
+  width: 6px;
+  cursor: col-resize;
+  pointer-events: auto;
+}
+
 .style-area-name {
   position: absolute;
   left: 0;
@@ -14438,6 +14485,11 @@ body.docs-crop-active
 
 .heading-toggle:hover::before {
   background: var(--accent);
+}
+
+.heading-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 /* Outline view folds its own rows: a body folded on the page still lists its headings there */
@@ -14819,7 +14871,8 @@ body.docs-crop-active
 /* ---- Gridlines: alignment grid inside the text area (content-box = inside margins) ---- */
 
 /* a document that states a drawing grid sets the --docs-grid-* variables (gridlinesCss) */
-.show-grid .doc-page {
+.show-grid .doc-page,
+.page-grid {
   background-image:
     var(
       --docs-grid-columns,
@@ -14827,9 +14880,37 @@ body.docs-crop-active
     ),
     linear-gradient(to bottom, var(--docs-paper-grid) 1px, transparent 1px);
   background-size: var(--docs-grid-x, 24px) var(--docs-grid-y, 24px);
+}
+
+.show-grid .doc-page {
   background-position: var(--docs-grid-at, 0 0);
   background-origin: var(--docs-grid-box, content-box);
   background-clip: content-box;
+}
+
+/* Print Layout lays the grid page by page (syncPageGrids): one layer per page's
+   text area beside the document, none in the band between pages */
+.page-grids {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.page-grid {
+  position: absolute;
+}
+
+/* keyed on the layer itself: React owns the wrap's class list */
+.show-grid .page-wrap:has(> .page-grids) .doc-page {
+  background-image: none;
+  background-clip: border-box;
+}
+
+@media print {
+  .page-grids {
+    display: none;
+  }
 }
 
 /* ---- Split: read-only second pane with independent scrolling ---- */
@@ -15015,7 +15096,12 @@ ruby.doc-ruby[data-ruby-align='right'] > rt {
   vertical-align: -0.222em;
 }
 
-:is(.doc-inline-math, .doc-formula-math) :is(msub, msubsup) > :nth-child(2) {
+/* the parent is named again inside :where() ahead of :nth-child: a compound that is
+   only a position is tried on every element of the document, which marks every parent
+   as counting its children, and each block inserted anywhere then restyles its siblings */
+:is(.doc-inline-math, .doc-formula-math)
+  :is(msub, msubsup)
+  > :where(:is(msub, msubsup) > *):nth-child(2) {
   padding-bottom: 0.1em;
 }
 
@@ -15024,7 +15110,9 @@ ruby.doc-ruby[data-ruby-align='right'] > rt {
   padding-bottom: 0.38em;
 }
 
-:is(.doc-inline-math, .doc-formula-math) :is(munder, munderover) > :nth-child(2) {
+:is(.doc-inline-math, .doc-formula-math)
+  :is(munder, munderover)
+  > :where(:is(munder, munderover) > *):nth-child(2) {
   padding-top: 0.29em;
   padding-bottom: 0.22em;
 }
@@ -16303,6 +16391,14 @@ tr > .page-gap-cut {
   max-width: 100%;
 }
 
+/* w:noWrap belongs to the host cell alone: its white-space must not reach the
+   nested cells, whose w:br newlines need pre-wrap (the print clone has no
+   ProseMirror rule restoring it) */
+.doc-nested-table td,
+.doc-nested-table th {
+  white-space: pre-wrap;
+}
+
 /* picture-only cell paragraph (line-height 0 inline): the image sits on the line bottom */
 .doc-table .doc-p-picture > .doc-inline-img {
   vertical-align: bottom;
@@ -16880,14 +16976,16 @@ tr > .page-gap-cut {
     color var(--transition-fast);
 }
 
-.table-properties-segment input:checked + span {
+/* the label by class: a bare tag after + lands in the sibling invalidation set every
+   element answers to, and each block inserted in the page restyled every span after it */
+.table-properties-segment input:checked + .table-properties-segment-label {
   border-color: var(--border);
   background: var(--surface);
   box-shadow: var(--docs-shadow-chip);
   color: var(--text);
 }
 
-.table-properties-segment input:focus-visible + span {
+.table-properties-segment input:focus-visible + .table-properties-segment-label {
   box-shadow: 0 0 0 3px var(--docs-focus-ring);
 }
 
@@ -17255,11 +17353,20 @@ tr > .page-gap-cut {
    Only the run's own [data-doc-style] span carries the oversized font-size — outer
    comment/ins/del spans inherit the paragraph size and contribute nothing — so zero
    that span and everything nested inside it (intermediate marks, the decoration),
-   without touching ancestor spans that may also wrap real text. */
+   without touching ancestor spans that may also wrap real text. A symbol glyph
+   shares the run span with the whitespace beside it, so such a span keeps its line. */
 .doc-page .doc-ws-run,
-.doc-page span[data-doc-style]:has(.doc-ws-run),
-.doc-page span[data-doc-style]:has(.doc-ws-run) span {
+.doc-page span[data-doc-style]:has(.doc-ws-run):not(:has([data-sym-font])),
+.doc-page span[data-doc-style]:has(.doc-ws-run):not(:has([data-sym-font])) span {
   line-height: 0;
+}
+
+/* Word paints no run shading or highlight on the spaces that end a line
+   (probe 2026-11-26: paragraph end, before a line break, at a wrap). The span
+   may also hold filled text (same mark across a break): .doc-run-fill
+   decorations repaint it from their own inline style. */
+.doc-page span[data-doc-style]:has(.doc-trail-space) {
+  background-color: transparent !important;
 }
 
 /* Curly quotes in w:hint="eastAsia" runs: Word draws them with the East Asian
@@ -18299,6 +18406,15 @@ tr > .page-gap-cut {
   margin: 8px 0 0;
   font-size: 12px;
   color: var(--danger);
+}
+
+.cmp-ask {
+  max-width: 420px;
+}
+
+.cmp-ask p {
+  margin: 0 0 16px;
+  line-height: 1.5;
 }
 
 .tco-dialog fieldset {
@@ -19681,7 +19797,8 @@ tr > .page-gap-cut {
 .doc-protected.doc-multi-selected .doc-textbox,
 .doc-protected.doc-multi-selected .doc-img-wrap,
 img.doc-inline-img.doc-multi-selected,
-.doc-inline-img-anchor.doc-multi-selected > img {
+.doc-inline-img-anchor.doc-multi-selected > img,
+.doc-protected .doc-textbox.doc-box-selected {
   outline: 2px solid var(--word-blue);
 }
 
@@ -19984,6 +20101,80 @@ span[data-ea-brackets='curly']::after {
   width: 56px;
 }
 
+.text-fx-dialog .text-fx-gradient {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 8px;
+}
+
+.text-fx-dialog .text-fx-gradient .text-fx-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.text-fx-dialog .text-fx-gradient .text-fx-colors {
+  margin-top: 0;
+}
+
+.text-fx-dialog .text-fx-gradient label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.text-fx-dialog .text-fx-gradient input.wm-pct {
+  width: 56px;
+}
+
+.text-fx-dialog .text-fx-gradient input[type='color'] {
+  width: 28px;
+  height: 22px;
+  padding: 0;
+}
+
+.text-fx-dialog .text-fx-gradient input[type='range'] {
+  width: 96px;
+  height: auto;
+  border: none;
+  padding: 0;
+}
+
+.text-fx-dialog .text-fx-gradient-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 30px);
+  gap: 4px;
+}
+
+.text-fx-dialog [data-row='direction'] .text-fx-gradient-grid {
+  grid-template-columns: repeat(8, 30px);
+}
+
+.text-fx-dialog .text-fx-gradient-tile {
+  width: 30px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  /* the tile shows a gradient of the document on its paper */
+  background-color: var(--docs-paper);
+  cursor: pointer;
+}
+
+.text-fx-dialog .text-fx-gradient-tile.active {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.text-fx-dialog .text-fx-choice:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .text-fx-dialog .text-fx-choice {
   padding: 5px 10px;
   border: 1px solid var(--border);
@@ -20024,7 +20215,8 @@ span[data-ea-brackets='curly']::after {
   margin-top: 8px;
 }
 
-.text-fx-dialog .text-fx-swatch {
+.text-fx-dialog .text-fx-swatch,
+.text-fx-dialog .text-fx-stop {
   width: 20px;
   height: 20px;
   padding: 0;
@@ -20033,7 +20225,8 @@ span[data-ea-brackets='curly']::after {
   cursor: pointer;
 }
 
-.text-fx-dialog .text-fx-swatch.active {
+.text-fx-dialog .text-fx-swatch.active,
+.text-fx-dialog .text-fx-stop.active {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }

@@ -59,7 +59,11 @@ import { syncPreviewLineNumbers } from '../editor/line-numbers'
 import { syncPreviewColumnRules } from '../editor/column-rules'
 import type { EditorView } from '@tiptap/pm/view'
 import { revWhen, type AnchorBlock } from '../editor/margin-annotations'
-import { pageBorderArtStripStyle, pageBorderStyleOf } from '../editor/pagination-gaps'
+import {
+  pageBorderArtStripStyle,
+  pageBorderStyleOf,
+  stampCutSpansAt,
+} from '../editor/pagination-gaps'
 import { textColorValue } from '../editor/text-color'
 import { textOutlineCssValue } from '../editor/text-outline'
 import { noteMarkText } from '../note-format'
@@ -67,6 +71,7 @@ import { noteRowBox, noteRunClass } from '../editor/note-dom'
 import { useI18n } from '../i18n/locale'
 import {
   hfFloatPagePos,
+  hfFloatZIndex,
   hfImageHangsOnPara,
   hfFloatTransform,
   hfStripGeom,
@@ -111,6 +116,7 @@ import {
   canvasEditorEl,
   canvasFlowOrigin,
   cloneChildrenOf,
+  cloneWindowCount,
   hoistMarkedEls,
   isLaidOutAbsoluteBox,
   previewScrollEl,
@@ -314,7 +320,7 @@ function FloatHfImg({
     ...(img.widthPx ? { width: img.widthPx } : {}),
     ...(img.heightPx ? { height: img.heightPx } : {}),
     ...(img.washout ? { filter: hfWashoutFilter(img.washout) } : {}),
-    ...(img.behind ? {} : { zIndex: 1 }),
+    ...(img.behind ? {} : { zIndex: hfFloatZIndex(img) }),
   }
   if (img.wordArt) {
     return (
@@ -701,6 +707,11 @@ export function PaginationPreview({
         if (Math.abs(lift) > 0.5) el.style.setProperty('--pv-anchor-lift', `${lift}px`)
         else el.style.removeProperty('--pv-anchor-lift')
       })
+      stampCutSpansAt(
+        pm,
+        computed.slice(1).map((c) => c.start),
+        (y) => (y - origin) / factor,
+      )
       // stamp each page-pinned box's owning page on its canvas wrapper before
       // cloning so the per-page CSS rules can hide the copies on other pages
       for (const f of floats) {
@@ -902,14 +913,20 @@ export function PaginationPreview({
             )
           : [],
       )
-      // Per-page full clones explode on large documents (pages × doc DOM →
-      // renderer OOM / "Promise was collected" during printToPDF). Past the
-      // budget, snapshot per-block geometry and render pruned windows instead.
+      // Full clones explode on large documents (clones × doc DOM → renderer
+      // OOM / "Promise was collected" during printToPDF). Past the budget,
+      // snapshot per-block geometry and render pruned windows instead.
       const kidEls = Array.from(pm.children) as HTMLElement[]
       setCloneLang(pm.getAttribute('lang') ?? undefined)
       setSnappedWrapW(canvasWrapWidth(canvasChildWidths(kidEls, factor), canvasContentW))
       setCellPageBoxes(collectCellPageBoxes(pm))
-      if (shouldPruneClones(computed.length, kidEls.length, pm.getElementsByTagName('*').length)) {
+      if (
+        shouldPruneClones(
+          cloneWindowCount(computed),
+          kidEls.length,
+          pm.getElementsByTagName('*').length,
+        )
+      ) {
         const metas = cloneChildrenOf(kidEls, blocks, origin, factor)
         setCloneKids(metas)
         setHtml('')

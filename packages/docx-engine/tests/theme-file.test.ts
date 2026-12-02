@@ -87,7 +87,7 @@ describe('a theme as a file', () => {
     const saved = await themedDocxBytes(docx, facetPick)
     expect(await readThemeFileXml(saved)).toBe(await readDocxThemeXml(docx, facetPick))
     const bare = themeOfXml(await readDocxThemeXml(await themedDocx(false)))!
-    expect(bare.fonts.minor).toBe('Calibri')
+    expect(bare.fonts.minor).toBe('Aptos')
     expect(bare.colors.accent1).toBe('4472C4')
   })
 

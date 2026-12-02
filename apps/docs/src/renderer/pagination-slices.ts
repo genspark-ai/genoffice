@@ -238,6 +238,8 @@ function cutOnRowSeam(table: BlockBox, y: number): boolean {
 const BAND_KEEP_MIN_H = 14
 /** narrowest side gap text still wraps into beside a picture (px) */
 const WRAP_SLIVER_PX = 36
+// a shape-outside float still narrows a line that starts within a pixel of its bottom
+const SIDE_HANG_CLEAR_PX = 1
 
 export function computePageSlices(
   blocks: BlockBox[],
@@ -559,6 +561,8 @@ export function computeSectionedSlicesF2(
   let pendingBandBottom = 0
   // a side-wrapped drawing's overflow: the turning block is carried past it (floatCarries)
   let pendingBandCarry = false
+  // a block turning at its own top beside a side drawing that fits the page opens the next page past it
+  let sideHangBottom = 0
   let curFirstOfSection = true
   const bottomSlack = () => pageBottomSlackPx(geomOf(curSection), curFirstOfSection, curPageNo)
   let curBlockNotes = false
@@ -619,6 +623,19 @@ export function computeSectionedSlicesF2(
     pushColumn(y, headerH, headerTop)
   }
   const startPage = (y: number, section: number, headerH = 0, headerTop = 0) => {
+    const lead = blocks[curBi]
+    if (
+      pendingBandBottom <= 0 &&
+      lead &&
+      // a natural break drops the padded space before: the page opens below it
+      y >= lead.top - 0.5 &&
+      y <= lead.top + (lead.padBeforePx ?? 0) + 0.5 &&
+      sideHangBottom > y - (lead.carryAppliedPx ?? 0) + 0.5
+    ) {
+      pendingBandBottom = sideHangBottom + SIDE_HANG_CLEAR_PX
+      pendingBandCarry = true
+    }
+    sideHangBottom = 0
     // a bandKeep block overflowed the closing page: the next page starts below
     // the true box bottom, or the preview window would cut the box and re-pin it
     if (pendingBandBottom > 0) {
@@ -990,6 +1007,34 @@ export function computeSectionedSlicesF2(
     curBi = bi
     curBlockNotes = (block.footnoteExtraPx ?? 0) > 0
     if (curBlockNotes) pageNoteSepPx = noteSeparatorPx('footnote')
+    const hung = blocks[bi - 1]
+    if (hung?.sideFloatBottom !== undefined) {
+      // the hung block's height swallows an applied spacer: measure from the natural top
+      const carried = block.carryAppliedPx ?? 0
+      const hang = hung.sideFloatBottom - (block.top - carried)
+      if (hang > 0 && fits(hang + SIDE_HANG_CLEAR_PX - carried))
+        sideHangBottom = Math.max(sideHangBottom, hung.sideFloatBottom)
+    }
+    // off the drawing the carried block may fit again; dropping the carry would put it back
+    // beside it — unless it fits there too: beside the drawing it grows by the hang at most.
+    // The hang stays armed: a later turn at the block's top re-emits the carry like the spacer-less pass
+    if (
+      block.carryAppliedPx &&
+      sideHangBottom > block.top - block.carryAppliedPx + 0.5 &&
+      (block.section ?? curSection) === curSection &&
+      !colEmpty() &&
+      !(pendingBreak || block.breakBefore || pendingExtraBreaks || block.extraBreaksBefore) &&
+      !(pendingColBreak || block.colBreakBefore)
+    ) {
+      const natural = block.top - block.carryAppliedPx
+      const besideH =
+        block.height + (sideHangBottom - natural) + (block.lineBoxes?.[0]?.height ?? 0)
+      if (!fits(besideH - block.carryAppliedPx)) {
+        const pad = block.padBeforePx ?? 0
+        startPage(block.top + pad, curSection)
+        usedInCol -= pad
+      }
+    }
 
     // section change
     const bSection = block.section ?? curSection
@@ -2705,6 +2750,8 @@ function _placeParaBlock(
   }
 }
 
+const BREAK_SNAP_SLACK_PX = 1
+
 /**
  * Mid-paragraph page breaks (w:br type=page with text on both sides): the text
  * before each break is placed like a paragraph of its own, the page turns at
@@ -2732,7 +2779,9 @@ function _placeBrokenPara(
   const footnoteExtra = block.footnoteExtraPx ?? 0
   const textH = block.height - spaceBeforePx - spaceAfterPx - footnoteExtra
   const snap = (y: number): number => {
-    const lb = lineBoxes?.find((l) => l.offsetInBlock <= y && y < l.offsetInBlock + l.height)
+    // a line top derived from pixel-snapped ink rects lands up to 0.75px above the real one
+    const at = y + BREAK_SNAP_SLACK_PX
+    const lb = lineBoxes?.find((l) => l.offsetInBlock <= at && at < l.offsetInBlock + l.height)
     return lb ? lb.offsetInBlock : y
   }
   const snapped = [...new Set((block.innerBreaks ?? []).map(snap))]
@@ -2769,7 +2818,20 @@ function _placeBrokenPara(
       noteBands: bands?.length ? bands : undefined,
       footnoteExtraPx: segNotes || undefined,
     }
-    if (!first && !pageEmpty()) forcePage(seg.top, curSection)
+    // the text after a leading break keeps its space before at the new page top: the
+    // window opens that far up the (blank) break line and the margin above it, which
+    // the DOM lays out collapsed into the previous block's space after
+    const lead =
+      i === 1 && block.leadingBreakCut
+        ? Math.min(
+            block.breakLeadSpacePx ?? 0,
+            segStart + Math.max(spaceBeforePx, block.marginBeforePx ?? 0),
+          )
+        : 0
+    if (!first && !pageEmpty()) {
+      forcePage(seg.top - lead, curSection)
+      if (lead > 0) place(lead)
+    }
     // a leading break's own line never pushes the paragraph: Word ends the
     // page right there even when the line does not fit the remainder (probe
     // 2026-10-27: 6.8pt left, the text starts the next page, no blank sheet)

@@ -1,5 +1,5 @@
 /**
- * The underline variant survives the file→Univer load (#2912): a saved
+ * The underline variant survives the file→Univer load (genoffice#2912): a saved
  * `<u val="double">` used to come back as a single underline because every
  * mapping on the read side carried the on/off boolean only. The style load,
  * the rich-document base font, the run mapping and the journal's own run

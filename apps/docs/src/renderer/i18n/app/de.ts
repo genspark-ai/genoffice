@@ -86,8 +86,8 @@ export const de = {
   appScSpikeInsert: 'Inhalt der Sammlung einfügen',
   appScPromoteHeading: 'Überschrift höherstufen',
   appScDemoteHeading: 'Überschrift tieferstufen',
-  appScOutlineExpand: 'Überschrift erweitern (Gliederungsansicht)',
-  appScOutlineCollapse: 'Überschrift reduzieren (Gliederungsansicht)',
+  appScOutlineExpand: 'Überschrift erweitern',
+  appScOutlineCollapse: 'Überschrift reduzieren',
   appScLockFields: 'Felder sperren',
   appScUnlockFields: 'Feldsperre aufheben',
   appScUnlinkFields: 'Feldverknüpfung aufheben',
@@ -313,6 +313,7 @@ export const de = {
   appWrongPassword: 'Falsches Kennwort',
   appCombineDone:
     'Mit {name} kombiniert: {ins} Einfügungen, {del} Löschungen, {fmt} Formatierungsänderungen, als Änderungen von {author} markiert.',
+  appCombineMoved: 'Verschoben: {n}.',
   appCombineSame: '{name} hat denselben Text wie dieses Dokument; nichts zu kombinieren.',
   appCombineSkipped: 'Abweichende Tabellen oder Objekte, die unverändert blieben: {n}.',
   appCombineUnrelated:
@@ -367,6 +368,9 @@ export const de = {
   appSaveShortcutTip: 'Speichern (⌘S)',
   appUndo: 'Rückgängig',
   appRedo: 'Wiederholen',
+  appUndoNamed: 'Rückgängig: {name}',
+  appRedoNamed: 'Wiederholen: {name}',
+  appUndoTyping: 'Eingabe',
   appStartOpening: 'Wird geöffnet…',
   appDocPwdTitle: 'Kennwortgeschützt',
   appDocPwdBody: '„{name}“ ist kennwortgeschützt. Geben Sie das Kennwort ein, um es zu öffnen.',

@@ -44,6 +44,7 @@ import {
   TEXT_FORMAT_SWITCHES,
   formatFieldNumber,
   formatFieldText,
+  formatQuotedText,
   formatSwitch,
   formatSwitchOf,
   numericPictureOf,
@@ -240,16 +241,13 @@ function bookmarkTexts(xml: string): Map<string, string> {
 const sameSwitch = (list: readonly string[], name: string): boolean =>
   list.some((s) => s.toLowerCase() === name.toLowerCase())
 
-/** a REF whose result is the bookmark's text, in the case a `\*` asks for: `\h` leaves it so */
+/** a REF whose result is the bookmark's text, shaped by nothing but its `\*`, `\#` and `\@` switches */
 function plainRef(instr: string | null): boolean {
   if (!instr) return true
-  const format = formatSwitchOf(instr)
-  if (/\\\*\s*DBCHAR\b/i.test(instr) || (format && !sameSwitch(TEXT_FORMAT_SWITCHES, format)))
-    return false
   return (
     instr
       .replace(/^\s*(?:REF\s+)?(?:"[^"]+"|[^\s\\]+)/, '')
-      .replace(/\\h\b|\\\*\s+\S+/g, '')
+      .replace(/\\h\b|\\[*#@]\s*(?:"[^"]*"|\S+)/g, '')
       .trim() === ''
   )
 }
@@ -369,6 +367,35 @@ function headingsBound(doc: PmNode, byIndex: Map<number, Block>, fields: FieldRa
 }
 
 /**
+ * Where the SEQ / STYLEREF fields of a table's XML stand among its paragraphs in the editor,
+ * so a heading in the table is counted before the caption under it. Null when the styled
+ * paragraphs of the XML are not the ones the table holds now: the fields then count ahead
+ * of the table, as they did.
+ */
+function xmlFieldPlaces(
+  xml: string,
+  levels: ReadonlyMap<string, number>,
+  node: PmNode,
+  pos: number,
+): number[] | null {
+  const styledEnds: Array<{ styleId: string; end: number }> = []
+  node.descendants((child, at) => {
+    const styleId = child.isTextblock ? (child.attrs.styleId as string | null) : null
+    if (styleId) styledEnds.push({ styleId, end: pos + 1 + at + child.nodeSize })
+    return !child.isTextblock
+  })
+  const places: number[] = []
+  let seen = 0
+  let place = pos + 0.25
+  for (const event of numberingEventsOfXml(xml, levels)) {
+    if (event.kind === 'field') places[event.index] = place
+    else if (styledEnds[seen]?.styleId !== event.styleId) return null
+    else place = styledEnds[seen++].end - 0.5
+  }
+  return seen === styledEnds.length ? places : null
+}
+
+/**
  * Numbers each label's SEQ fields in document order and gives each STYLEREF the heading
  * it points at, with the references that quote a caption; returns how many changed.
  */
@@ -485,9 +512,16 @@ export function renumberSeqFields(
     // what the file holds inside an editable block (a caption in a table cell) is counted from its XML
     const idx = node.attrs.docxIndex as number | null | undefined
     const original = typeof idx === 'number' ? byIndex.get(idx)?.originalXml : undefined
-    if (original && NUMBERING_FIELD.test(original))
-      seqFieldsOfXml(original).forEach((field, i) => xmlSite(field, i, -1))
     const inner: Array<{ pos: number; run: () => void }> = []
+    if (original && NUMBERING_FIELD.test(original)) {
+      const places =
+        levels && !node.isTextblock ? xmlFieldPlaces(original, levels, node, pos) : null
+      seqFieldsOfXml(original).forEach((field, i) => {
+        const at = places?.[i]
+        if (at === undefined) xmlSite(field, i, -1)
+        else inner.push({ pos: at, run: () => xmlSite(field, i, -1) })
+      })
+    }
     if (levels) {
       if (node.isTextblock) inner.push({ pos, run: () => styledNode(node, pos) })
       else
@@ -638,9 +672,11 @@ export function renumberSeqFields(
       const change = quoted.get(String(ref.mark.attrs.name))
       if (!change || isFieldLocked(ref.mark) || !plainRef(ref.mark.attrs.instr as string | null))
         continue
-      const shaped = (text: string) => formatFieldText(ref.instr, text.trim())
-      if (tr.doc.textBetween(ref.from, ref.to, '').trim() !== shaped(change.from)) continue
-      writeField(tr, ref, shaped(change.to))
+      const was = formatQuotedText(ref.instr, change.from.trim())
+      const now = formatQuotedText(ref.instr, change.to.trim())
+      if (was === null || now === null) continue
+      if (tr.doc.textBetween(ref.from, ref.to, '').trim() !== was) continue
+      writeField(tr, ref, now)
       changed++
     }
   }
@@ -675,15 +711,20 @@ export interface PageSource {
   words?: PageWords
   /** the first page showing the header or footer of that kind of page in the section ending at block `sectionEnd` */
   hfPage?: (sectionEnd: number, variant: 'default' | 'first' | 'even') => PageFacts | null
-  /** the page that draws the footnote holding the bookmark; null when no footnote of the file holds it */
+  /** the page that draws the footnote or endnote holding the bookmark; null when no note of the file holds it */
   noteBookmarkPage?: (name: string) => PageFacts | null
+  /**
+   * The page the `nth` text box of the block at `pos` is drawn on; null when it lies over two.
+   * Undefined where the canvas does not say where a box is drawn: its block answers then.
+   */
+  boxPageAt?: (pos: number, nth: number) => PageFacts | null | undefined
 }
 
 /**
- * The footnote that holds the bookmark in the file. One whose text changed since is
- * written anew as plain text, without its bookmarks.
+ * The footnote, or the endnote, that holds the bookmark in the file. One whose text changed
+ * since is written anew as plain text, without its bookmarks.
  */
-export function footnoteOfBookmark(
+export function noteOfBookmark(
   name: string,
   notes: readonly NoteInfo[],
   fromFile: readonly NoteInfo[],
@@ -919,8 +960,9 @@ function eachTextboxBlock(doc: PmNode, visit: (node: PmNode, pos: number) => voi
 }
 
 /**
- * The page fields put into text boxes this session take the page of the block that holds
- * their box, when that block sits on one page. Sizes stay: only attributes change.
+ * The page fields put into text boxes this session take the page their box is drawn on, or
+ * that of the block holding it when that block sits on one page. Sizes stay: only attributes
+ * change.
  */
 function settleTextboxPageFields(
   tr: Transform,
@@ -939,8 +981,16 @@ function settleTextboxPageFields(
       }
       return page
     }
+    const drawn = new Map<number, PageFacts | null | undefined>()
+    // the box as drawn says more than its block: a block over two pages holds a box on one,
+    // and a box over two pages hangs from a block on one
+    const pageOfBox = (nth: number) => (): PageFacts | null => {
+      if (!drawn.has(nth)) drawn.set(nth, pages.boxPageAt?.(pos, nth))
+      const own = drawn.get(nth)
+      return own === undefined ? pageOfBlock() : own
+    }
     let touched = false
-    const boxes = (node.attrs.textboxes as TextboxDisplay[]).map((box) => ({
+    const boxes = (node.attrs.textboxes as TextboxDisplay[]).map((box, nth) => ({
       ...box,
       paras: box.paras.map((para) => ({
         ...para,
@@ -948,7 +998,7 @@ function settleTextboxPageFields(
           if (!waitsInBox(run, para.runs, at)) return run
           const text = pageFieldText(
             doc,
-            { instr: run.instrField!, page: pageOfBlock },
+            { instr: run.instrField!, page: pageOfBox(nth) },
             pages,
             byIndex,
           )

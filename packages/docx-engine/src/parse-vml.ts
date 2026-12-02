@@ -157,6 +157,54 @@ export function vmlColorHex(value: string | undefined): string | undefined {
   return VML_NAMED_COLORS[v.split(/[\s[]/, 1)[0]!.toLowerCase()]
 }
 
+/**
+ * A pict whose only drawn shape is a floating horizontal v:line (a connector
+ * under a letterhead): Word keeps the paragraph's own empty line and strokes
+ * the rule at the from/to offsets. Null for anything else.
+ */
+export function vmlFloatingRule(xml: string): {
+  ruleColorHex: string
+  ruleThicknessPx: number
+  ruleWidthPx: number
+  imageOffsetXEmu: number
+  imageOffsetYEmu: number
+} | null {
+  const shapes =
+    xml.match(/<v:(?:shape|rect|roundrect|oval|line|polyline|arc|curve|group)\b[^>]*>/g) ?? []
+  if (shapes.length !== 1 || !shapes[0]!.startsWith('<v:line')) return null
+  if (xml.includes('<v:imagedata') || xml.includes('<w:txbxContent')) return null
+  const tag = shapes[0]!
+  const attr = (name: string) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1]
+  const style = attr('style') ?? ''
+  if (vmlStyleProp(style, 'position') !== 'absolute') return null
+  if (/visibility:\s*hidden/.test(style) || /^(?:f|false|0)$/.test(attr('stroked') ?? ''))
+    return null
+  // page / margin relative lines do not follow the paragraph
+  for (const key of ['mso-position-horizontal-relative', 'mso-position-vertical-relative']) {
+    const rel = vmlStyleProp(style, key)
+    if (rel && rel !== 'text') return null
+  }
+  if (
+    vmlStyleProp(style, 'mso-position-horizontal') ||
+    vmlStyleProp(style, 'mso-position-vertical')
+  )
+    return null
+  const point = (value: string | undefined) => (value ?? '').split(',').map((v) => vmlLengthPx(v))
+  const [x1, y1] = point(attr('from'))
+  const [x2, y2] = point(attr('to'))
+  if (x1 == null || y1 == null || x2 == null || y2 == null) return null
+  if (Math.abs(y2 - y1) > 0.5 || Math.abs(x2 - x1) < 1) return null
+  const weight = vmlLengthPx(attr('strokeweight')) ?? 1
+  return {
+    ruleColorHex: (vmlColorHex(attr('strokecolor')) ?? '000000').toUpperCase(),
+    ruleThicknessPx: Math.max(1, Math.round(weight)),
+    ruleWidthPx: Math.round(Math.abs(x2 - x1)),
+    imageOffsetXEmu: Math.round(Math.min(x1, x2) * EMU_PER_PX),
+    // from / to run along the stroke's centre line
+    imageOffsetYEmu: Math.round((Math.min(y1, y2) - weight / 2) * EMU_PER_PX),
+  }
+}
+
 /** VML WordArt: a shape carrying its text in a v:textpath string attribute */
 export const VML_WORDART_RE = /<v:textpath[^>]*\bstring="/
 

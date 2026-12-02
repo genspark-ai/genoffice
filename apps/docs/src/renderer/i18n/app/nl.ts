@@ -86,8 +86,8 @@ export const nl = {
   appScSpikeInsert: 'Inhoud van Spike invoegen',
   appScPromoteHeading: 'Kop hoger niveau',
   appScDemoteHeading: 'Kop lager niveau',
-  appScOutlineExpand: 'Kop uitvouwen (overzichtsweergave)',
-  appScOutlineCollapse: 'Kop samenvouwen (overzichtsweergave)',
+  appScOutlineExpand: 'Kop uitvouwen',
+  appScOutlineCollapse: 'Kop samenvouwen',
   appScLockFields: 'Velden vergrendelen',
   appScUnlockFields: 'Velden ontgrendelen',
   appScUnlinkFields: 'Velden ontkoppelen',
@@ -312,6 +312,7 @@ export const nl = {
   appWrongPassword: 'Onjuist wachtwoord',
   appCombineDone:
     'Gecombineerd met {name}: {ins} invoegingen, {del} verwijderingen, {fmt} opmaakwijzigingen, gemarkeerd als wijzigingen van {author}.',
+  appCombineMoved: 'Verplaatst: {n}.',
   appCombineSame: '{name} heeft dezelfde tekst als dit document; niets te combineren.',
   appCombineSkipped: 'Afwijkende tabellen of objecten die ongewijzigd zijn gelaten: {n}.',
   appCombineUnrelated:
@@ -363,6 +364,9 @@ export const nl = {
   appSaveShortcutTip: 'Opslaan (⌘S)',
   appUndo: 'Ongedaan maken',
   appRedo: 'Opnieuw',
+  appUndoNamed: 'Ongedaan maken: {name}',
+  appRedoNamed: 'Opnieuw: {name}',
+  appUndoTyping: 'Typen',
   appStartOpening: 'Openen…',
   appDocPwdTitle: 'Met wachtwoord beveiligd',
   appDocPwdBody:

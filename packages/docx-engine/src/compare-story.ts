@@ -405,9 +405,23 @@ function trackedWriter(ctx: StoryDiffContext) {
     group = null
   }
   return {
-    add(pieces: Piece[], label: 'ins' | 'del' | null): void {
+    add(pieces: Piece[], label: 'ins' | 'del' | null, markId?: string, partial = false): void {
       let labelTag: string | undefined
-      const labelled = () => (labelTag ??= `<w:${label}${revisionAttrs(ctx)}>`)
+      // only a stretch that is all the comparison's own change, and all of it, can be read as a move
+      const whole =
+        !partial && pieces.every((piece) => piece.raw === undefined && !isTracked(piece))
+      const labelled = (): string => {
+        if (labelTag) return labelTag
+        const id = ctx.takeId()
+        if (label && whole)
+          ctx.fragments?.push({
+            kind: label,
+            id,
+            ...(markId ? { markId } : {}),
+            text: pieces.map((piece) => piece.text).join(''),
+          })
+        return (labelTag = `<w:${label}${revisionAttrs(ctx, id)}>`)
+      }
       for (const piece of pieces) {
         const run = runXml(piece, piece.del !== undefined || label === 'del')
         if (!run) continue
@@ -496,7 +510,12 @@ function changedParagraph(
         while (i < mine.length) {
           let j = i
           while (j < mine.length && isTracked(mine[j]!) === isTracked(mine[i]!)) j++
-          writer.add(mine.slice(i, j), isTracked(mine[i]!) ? null : 'del')
+          writer.add(
+            mine.slice(i, j),
+            isTracked(mine[i]!) ? null : 'del',
+            undefined,
+            j - i < mine.length,
+          )
           i = j
         }
       } else if (chunk.kind === 'ins') {
@@ -576,8 +595,9 @@ function wholeParagraph(
     }
     if (kind === 'ins') ctx.counts.insertions++
     else ctx.counts.deletions++
-    const pPr = markedPPr(foreign ? foreignPPr(p.pPr) : p.pPr, kind, ctx)
-    writer.add(pieces, kind)
+    const markId = ctx.takeId()
+    const pPr = markedPPr(foreign ? foreignPPr(p.pPr) : p.pPr, kind, ctx, markId)
+    writer.add(pieces, kind, markId)
     return `${open}${pPr}${ranges[0]}${writer.xml()}${ranges[1]}</w:p>`
   }
   const markId = ctx.takeId()

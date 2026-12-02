@@ -72,6 +72,8 @@ export interface ContextMenuState {
   balloon?: boolean
   /** footnote / endnote whose text or reference mark the click landed on */
   note?: NoteTarget | null
+  /** the header or footer being edited, when the click landed in it, and the position there */
+  story?: { editor: Editor; pos: number } | null
 }
 
 interface EditorContextMenuProps {
@@ -182,13 +184,22 @@ export function EditorContextMenu({
   const [submenu, setSubmenu] = useState<string | null>(null)
 
   const clickPos = menu.pos ?? editor.state.selection.from
-  const headingFold = menu.balloon || menu.note ? null : headingFoldAt(editor, clickPos)
+  const story = menu.story ?? null
+  const headingFold = menu.balloon || menu.note || story ? null : headingFoldAt(editor, clickPos)
   // ---- spelling section (Word: suggestions · Ignore · Add to Dictionary · AutoCorrect · Spelling…) ----
   const spellOn = spellcheckEnabled() && editor.isEditable && !menu.balloon && !menu.note
   const spell = useMemo((): SpellTarget | null => {
     if (!spellOn) return null
     const api = window.desktop
-    const own = misspellingAt(editor.state, clickPos, (w) => api.spellIsMisspelled?.(w) ?? false)
+    const wrong = (w: string) => api.spellIsMisspelled?.(w) ?? false
+    if (story) {
+      // a header or footer checks its own words, as the body does
+      const word = misspellingAt(story.editor.state, story.pos, wrong)
+      if (!word) return null
+      const suggestions = api.spellSuggestions?.(word.word) ?? []
+      return { word: word.word, pos: word.from, suggestions, marked: false, story: true }
+    }
+    const own = misspellingAt(editor.state, clickPos, wrong)
     if (own)
       return {
         word: own.word,
@@ -201,7 +212,7 @@ export function EditorContextMenu({
     const at = spellWordAt(editor.state.doc, clickPos)
     if (wordSetAside(menu.spell.word) || (at && spellingDismissed(editor.state, at))) return null
     return { ...menu.spell, pos: menu.pos ?? null, marked: true }
-  }, [editor, spellOn, clickPos, menu.spell, menu.pos])
+  }, [editor, spellOn, clickPos, menu.spell, menu.pos, story])
   const [spellLangs, setSpellLangs] = useState<SpellLanguages | null>(null)
   useEffect(() => {
     if (!spell) return
@@ -258,7 +269,12 @@ export function EditorContextMenu({
   const canComment = canCommentAt(editor)
   const canEdit = editor.isEditable
   // a misspelling under the pointer is the spelling checker's; a balloon's anchor is not a click on the text
-  const grammar = spell || menu.balloon ? null : grammarFindingAt(editor.state, clickPos)
+  const grammar =
+    spell || menu.balloon
+      ? null
+      : story
+        ? grammarFindingAt(story.editor.state, story.pos)
+        : grammarFindingAt(editor.state, clickPos)
   // Whether stopping the withholding is an option here. Decided from the live
   // selection rather than from a list kept alongside the document, so it cannot
   // drift from the marks the editor is actually carrying. A bare caret answers

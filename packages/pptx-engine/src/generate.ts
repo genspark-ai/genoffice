@@ -30,7 +30,20 @@ import type {
   PPrDirty,
 } from './types'
 import { escapeXmlText, escapeXmlAttr } from './xml-utils'
+import { ommlToText } from './omml-text'
 import { hasRedactExtIn, redactExtXml, syncRedactExt } from './redaction-xml'
+import { patchEffectLstInner, type EffectLstPatch } from './effects-xml'
+import {
+  MORPH_OPTIONS,
+  TRANSITION_DEFAULT_MS,
+  TRANSITION_RANDOM_MS,
+  TRANSITION_SPEED_ONLY,
+  readTransitionElement,
+  transitionElement,
+  transitionVariantsOf,
+  type SlideTransitionKind,
+  type SlideTransitionVariant,
+} from './transition-kinds'
 
 type BulletModel = NonNullable<Paragraph['bullet']>
 /** buSzPts wins over buSzPct (both never round-trip together). */
@@ -61,6 +74,9 @@ export function patchTextElementXml(el: TextElement, originalXml: string): strin
   // traced paragraph/run moved, that position holds another run's attributes, so the
   // model's own paragraphs are rebuilt from their traced runs instead.
   if (el.textMoved) return rebuildTxBody(el, originalXml)
+  // a field is not among the run spans: with one deleted, the runs left would line up
+  // with the old plain runs and the field would stay in the file
+  if (originalXml.includes('<a:fld')) return rebuildTxBody(el, originalXml)
 
   const modelParagraphs = el.text.paragraphs
   // Collect all model runs (flattened across paragraphs, incl. "\n" soft-break sentinels),
@@ -87,7 +103,12 @@ export function patchTextElementXml(el: TextElement, originalXml: string): strin
     paragraphsAligned &&
     runSpans.length === modelRuns.length &&
     runSpans.length > 0 &&
-    runSpans.every((s, i) => (s.kind === 'br' || !!s.newlineOnly) === isSoftBreakRun(modelRuns[i]!))
+    runSpans.every(
+      (s, i) =>
+        (s.kind === 'br' || !!s.newlineOnly) === isSoftBreakRun(modelRuns[i]!) &&
+        // an equation where a run was (or a run where an equation was) is not a patch of that run
+        !!s.raw === !!modelRuns[i]!.rawXml,
+    )
   if (aligned) {
     let out = ''
     let cursor = 0
@@ -99,7 +120,7 @@ export function patchTextElementXml(el: TextElement, originalXml: string): strin
         span.kind === 'br' || span.newlineOnly
           ? slice
           : span.raw
-            ? (modelRuns[i]!.rawXml ?? generateRunXml(modelRuns[i]!))
+            ? generateRunXml(modelRuns[i]!)
             : patchRun(slice, modelRuns[i]!)
       cursor = span.end
     }
@@ -270,17 +291,27 @@ interface Span {
   end: number
   kind: 'r' | 'br'
   newlineOnly?: boolean
-  /** an <mc:AlternateContent> math block standing in the run sequence */
+  /** an equation (a14:m, or the block wrapping one) standing in the run sequence */
   raw?: boolean
 }
 
 /** Locate all top-level <a:r>…</a:r> and <a:br/> (incl. paired form) spans in document order. */
 function findRunSpans(xml: string): Span[] {
   const spans: Span[] = []
-  const re = /<a:r>|<a:r\s[^>]*>|<a:br\b[^>]*\/>|<a:br\b[^>]*>|<mc:AlternateContent\b[^>]*>/g
+  const re =
+    /<a:r>|<a:r\s[^>]*>|<a:br\b[^>]*\/>|<a:br\b[^>]*>|<mc:AlternateContent\b[^>]*>|<a14:m\b[^>]*>/g
   let m: RegExpExecArray | null
   while ((m = re.exec(xml)) !== null) {
     const start = m.index
+    if (m[0].startsWith('<a14:m')) {
+      // the equation as PowerPoint writes it: a paragraph child with no wrapper of its own
+      const close = m[0].endsWith('/>') ? start : xml.indexOf('</a14:m>', re.lastIndex)
+      if (close < 0) break
+      const end = m[0].endsWith('/>') ? re.lastIndex : close + '</a14:m>'.length
+      spans.push({ start, end, kind: 'r', raw: true })
+      re.lastIndex = end
+      continue
+    }
     if (m[0].startsWith('<mc:AlternateContent')) {
       // Only a paragraph-level math block is a run; a shape-level AC anchor is scanned through
       const head = xml.slice(re.lastIndex, re.lastIndex + 400)
@@ -407,6 +438,17 @@ function patchRunProps(runXml: string, run: TextRun): string {
         ? '0'
         : undefined
     tag = setAttr(tag, 'baseline', blVal, /\sbaseline="[^"]*"/)
+    // Casing and character spacing: the model carries them only when the run states them
+    if (run.capExplicit != null) tag = setAttr(tag, 'cap', run.capExplicit, /\scap="[^"]*"/)
+    if (run.letterSpacing != null)
+      tag = setAttr(tag, 'spc', String(Math.round(run.letterSpacing * 100)), /\sspc="[^"]*"/)
+    if (run.kern != null)
+      tag = setAttr(tag, 'kern', String(Math.round(run.kern * 100)), /\skern="[^"]*"/)
+    if (run.lang != null && run.lang !== /\slang="([^"]*)"/.exec(tag)?.[1])
+      tag = setAttr(tag, 'lang', run.lang, /\slang="[^"]*"/)
+    const proofOff = /\snoProof="(?:1|true)"/.test(tag)
+    if (run.noProof != null && run.noProof !== proofOff)
+      tag = setBoolAttr(tag, 'noProof', run.noProof)
     tag = setAttr(
       tag,
       'sz',
@@ -428,6 +470,8 @@ function patchRunProps(runXml: string, run: TextRun): string {
     // user hasn't changed it → don't write, keep the original bytes (schemeClr with
     // lumMod/alpha modifiers stays linked to the theme); colorInherited = the rPr has
     // no solidFill at all → same deal, don't bake the resolved color in
+    // before the color: a fill injected below goes after a:ln
+    if (run.outlineDirty) runXml = patchRunOutline(runXml, run.outline)
     if (run.color && !run.colorFollowsTheme && !run.colorInherited) {
       runXml = patchRunColor(runXml, run.color)
     }
@@ -437,6 +481,12 @@ function patchRunProps(runXml: string, run: TextRun): string {
     if (run.fontFamily && !run.latinFont && !run.eaFont && !run.fontImplicit) {
       runXml = patchRunFont(runXml, run.fontFamily)
     }
+    if (run.eaFontDirty && run.eaFont) {
+      if (run.latinFontDirty && run.latinFont) runXml = patchRunFont(runXml, run.latinFont)
+      runXml = patchRunEaFont(runXml, run.eaFont)
+    }
+    if (run.underlineColorDirty) runXml = patchRunUnderlineFill(runXml, run.underlineColor)
+    if (run.effectsPatch) runXml = patchRunEffects(runXml, run.effectsPatch)
     runXml = patchRunHlink(runXml, run)
     // "Withheld from the model" is not one of the attributes patched above, so an
     // existing mark would be left alone here — which is right for an untouched
@@ -459,8 +509,14 @@ function patchRunProps(runXml: string, run: TextRun): string {
     const font =
       run.fontFamily && !run.fontImplicit && !run.latinFont && !run.eaFont
         ? fontSlotsXml(escapeXmlAttr(run.fontFamily))
-        : ''
-    const inner = color + font + hlinkXml(run) // schema order: fill before the font slots, hlinkClick after
+        : run.eaFontDirty && run.eaFont
+          ? `<a:ea typeface="${escapeXmlAttr(run.eaFont)}"/>`
+          : ''
+    const ln = run.outlineDirty && run.outline ? runOutlineXml(run.outline) : ''
+    const fxInner = run.effectsPatch ? patchEffectLstInner(undefined, run.effectsPatch) : ''
+    const fx = fxInner ? `<a:effectLst>${fxInner}</a:effectLst>` : ''
+    // schema order: line, fill, effects, uFill, the font slots, hlinkClick
+    const inner = ln + color + fx + underlineFillXml(run) + font + hlinkXml(run)
     const rpr = inner ? `<a:rPr${attrs}>${inner}</a:rPr>` : `<a:rPr${attrs}/>`
     runXml = runXml.replace(/(<a:r(?:\s[^>]*)?>)/, `$1${rpr}`)
   }
@@ -700,6 +756,113 @@ function patchRunFont(runXml: string, family: string): string {
   return out.slice(0, at) + block + out.slice(at)
 }
 
+/** <a:uFill> for the model's underline colour (empty when the underline follows the text). */
+function underlineFillXml(run: TextRun): string {
+  return run.underline && run.underlineColor
+    ? `<a:uFill><a:solidFill><a:srgbClr val="${hex6(run.underlineColor)}"/></a:solidFill></a:uFill>`
+    : ''
+}
+
+const U_FILL_TAGS = new Set(['a:uFillTx', 'a:uFill'])
+const AFTER_U_FILL = new Set(['a:latin', 'a:ea', 'a:cs', ...AFTER_FONT_SLOTS])
+
+/** Set, replace or drop the rPr's own <a:uFill>; a run whose rPr cannot be scanned is left as it is. */
+function patchRunUnderlineFill(runXml: string, color: string | undefined): string {
+  const fill = color
+    ? `<a:uFill><a:solidFill><a:srgbClr val="${hex6(color)}"/></a:solidFill></a:uFill>`
+    : ''
+  const rPr = ownRPr(runXml)
+  if (!rPr) return runXml
+  if (rPr.selfClosing) {
+    return fill
+      ? runXml.slice(0, rPr.start) + `<a:rPr${rPr.attrs}>${fill}</a:rPr>` + runXml.slice(rPr.end)
+      : runXml
+  }
+  const children = topLevelChildren(runXml, rPr.innerStart, rPr.innerEnd)
+  if (children.some((c) => !RPR_KNOWN_CHILDREN.has(c.name))) return runXml
+  const old = children.filter((c) => U_FILL_TAGS.has(c.name))
+  const at = old[0]?.start ?? children.find((c) => AFTER_U_FILL.has(c.name))?.start ?? rPr.innerEnd
+  let out = runXml
+  for (const c of [...old].reverse()) out = out.slice(0, c.start) + out.slice(c.end)
+  return out.slice(0, at) + fill + out.slice(at)
+}
+
+/** Set the rPr's own <a:ea> typeface, leaving a:latin and a:cs as the file has them. */
+function patchRunEaFont(runXml: string, family: string): string {
+  const esc = escapeXmlAttr(family)
+  const slot = `<a:ea typeface="${esc}"/>`
+  const rPr = ownRPr(runXml)
+  if (!rPr) return runXml
+  if (rPr.selfClosing) {
+    return runXml.slice(0, rPr.start) + `<a:rPr${rPr.attrs}>${slot}</a:rPr>` + runXml.slice(rPr.end)
+  }
+  const children = topLevelChildren(runXml, rPr.innerStart, rPr.innerEnd)
+  if (children.some((c) => !RPR_KNOWN_CHILDREN.has(c.name))) return runXml
+  const ea = children.find((c) => c.name === 'a:ea')
+  if (ea) {
+    return (
+      runXml.slice(0, ea.start) +
+      setTypeface(runXml.slice(ea.start, ea.end), esc) +
+      runXml.slice(ea.end)
+    )
+  }
+  const latin = children.find((c) => c.name === 'a:latin')
+  const at =
+    latin?.end ??
+    children.find((c) => c.name === 'a:cs' || AFTER_FONT_SLOTS.has(c.name))?.start ??
+    rPr.innerEnd
+  return runXml.slice(0, at) + slot + runXml.slice(at)
+}
+
+/** a:ln is the first child of CT_TextCharacterProperties: replace the run's own, or put one there */
+const runOutlineXml = (outline: NonNullable<TextRun['outline']>): string =>
+  `<a:ln${outline.noWidth ? '' : ` w="${Math.round(outline.widthEmu)}"`}><a:solidFill><a:srgbClr val="${hex6(outline.color)}"/></a:solidFill></a:ln>`
+
+function patchRunOutline(runXml: string, outline: TextRun['outline']): string {
+  const ln = outline ? runOutlineXml(outline) : ''
+  const rPr = ownRPr(runXml)
+  if (!rPr) return runXml
+  if (rPr.selfClosing) {
+    return ln
+      ? runXml.slice(0, rPr.start) + `<a:rPr${rPr.attrs}>${ln}</a:rPr>` + runXml.slice(rPr.end)
+      : runXml
+  }
+  const existing = topLevelChildren(runXml, rPr.innerStart, rPr.innerEnd).find(
+    (c) => c.name === 'a:ln',
+  )
+  return existing
+    ? runXml.slice(0, existing.start) + ln + runXml.slice(existing.end)
+    : runXml.slice(0, rPr.innerStart) + ln + runXml.slice(rPr.innerStart)
+}
+
+/** The run's <a:effectLst> after an effects edit: after the line and fill, ahead of everything else. */
+function patchRunEffects(runXml: string, patch: EffectLstPatch): string {
+  const rPr = ownRPr(runXml)
+  if (!rPr) return runXml
+  const wrap = (inner: string) => (inner ? `<a:effectLst>${inner}</a:effectLst>` : '')
+  if (rPr.selfClosing) {
+    const lst = wrap(patchEffectLstInner(undefined, patch))
+    return lst
+      ? runXml.slice(0, rPr.start) + `<a:rPr${rPr.attrs}>${lst}</a:rPr>` + runXml.slice(rPr.end)
+      : runXml
+  }
+  const children = topLevelChildren(runXml, rPr.innerStart, rPr.innerEnd)
+  const existing = children.find((c) => c.name === 'a:effectLst' || c.name === 'a:effectDag')
+  if (existing) {
+    if (existing.name !== 'a:effectLst') return runXml
+    const cur = runXml.slice(existing.start, existing.end)
+    const inner = /^<a:effectLst\b[^>]*>([\s\S]*)<\/a:effectLst>$/.exec(cur)?.[1]
+    return (
+      runXml.slice(0, existing.start) +
+      wrap(patchEffectLstInner(inner, patch)) +
+      runXml.slice(existing.end)
+    )
+  }
+  const before = children.filter((c) => c.name === 'a:ln' || FILL_TAGS.has(c.name)).at(-1)
+  const at = before?.end ?? rPr.innerStart
+  return runXml.slice(0, at) + wrap(patchEffectLstInner(undefined, patch)) + runXml.slice(at)
+}
+
 function patchRunColor(runXml: string, color: string): string {
   const hex = hex6(color)
   const fill = `<a:solidFill><a:srgbClr val="${hex}"/></a:solidFill>`
@@ -734,6 +897,7 @@ function buildRPrAttrs(run: TextRun): string {
   // The language tag picks the run's line-breaking rules: a rebuild must keep it
   if (run.lang != null) s += ` lang="${escapeXmlAttr(run.lang)}"`
   if (run.altLang != null) s += ` altLang="${escapeXmlAttr(run.altLang)}"`
+  if (run.noProof != null) s += ` noProof="${run.noProof ? '1' : '0'}"`
   if (run.fontSize != null && !run.fontSizeImplicit) s += ` sz="${szAttr(run.fontSize)}"`
   if (run.bold != null && !run.boldImplicit) s += ` b="${run.bold ? '1' : '0'}"`
   if (run.italic != null && !run.italicImplicit) s += ` i="${run.italic ? '1' : '0'}"`
@@ -912,8 +1076,84 @@ function defRPrXml(d: ParagraphDefaultRunProps): string {
   return inner ? `<a:defRPr${attrs}>${inner}</a:defRPr>` : `<a:defRPr${attrs}/>`
 }
 
+const A14_NS = 'http://schemas.microsoft.com/office/drawing/2010/main'
+const MATH_FALLBACK_LOCKS =
+  '<a:spLocks noRot="1" noChangeAspect="1" noMove="1" noResize="1" noEditPoints="1" ' +
+  'noAdjustHandles="1" noChangeArrowheads="1" noChangeShapeType="1" noTextEdit="1"/>'
+
+/**
+ * A shape or table that has come to hold an equation, wrapped the way PowerPoint
+ * wraps one: the object itself as the a14 Choice, and for readers without a14 a
+ * locked copy as the Fallback. PowerPoint fills that copy with a picture of the
+ * object; drawing one needs a rasteriser this layer does not have, so the copy
+ * keeps the text and shows each equation as its one-line reading.
+ */
+export function wrapMathAnchor(xml: string): string {
+  if (!/^<p:(?:sp|graphicFrame)\b/.test(xml)) return xml
+  const bare = /<a14:m\b[^>]*(?:\/>|>[\s\S]*?<\/a14:m>)/g
+  // an equation in a block of its own inside the paragraph (earlier files of this app) needs no wrapper
+  const own =
+    /<mc:AlternateContent\b[^>]*>\s*<mc:Choice\b[^>]*>\s*<a14:m\b[\s\S]*?<\/mc:AlternateContent>/g
+  if (!bare.test(xml.replace(own, ''))) return xml
+  const fallback = xml
+    .replace(own, (block) => /<mc:Fallback\b[^>]*>([\s\S]*?)<\/mc:Fallback>/.exec(block)?.[1] ?? '')
+    .replace(
+      bare,
+      (m) => `<a:r><a:rPr lang="en-US"/><a:t>${escapeXmlText(ommlToText(m))}</a:t></a:r>`,
+    )
+    .replace(/<p:cNvSpPr((?:"[^"]*"|[^">])*)\/>/, `<p:cNvSpPr$1>${MATH_FALLBACK_LOCKS}</p:cNvSpPr>`)
+  return (
+    `<mc:AlternateContent xmlns:mc="${MC_NS}"><mc:Choice xmlns:a14="${A14_NS}" Requires="a14">` +
+    `${xml}</mc:Choice><mc:Fallback>${fallback}</mc:Fallback></mc:AlternateContent>`
+  )
+}
+
+/**
+ * An equation's bytes, with the size and colour the run was given since it was read:
+ * every a:rPr inside the math states them, as PowerPoint writes a restyled equation.
+ */
+function equationXml(r: TextRun): string {
+  const raw = r.rawXml!
+  const math = /<a14:m\b[\s\S]*<\/a14:m>/.exec(raw)
+  if (!math) return raw
+  let out = math[0]
+  const sz = r.fontSize != null ? String(Math.round(r.fontSize * 100)) : undefined
+  const statedSz = /<a:rPr\b[^>]*?\ssz="(\d+)"/.exec(out)?.[1]
+  if (sz && (statedSz ? statedSz !== sz : !r.fontSizeImplicit)) {
+    out = out.replace(/<a:rPr\b[^>]*?(\/?)>/g, (tag) =>
+      /\ssz="\d+"/.test(tag)
+        ? tag.replace(/\ssz="\d+"/, ` sz="${sz}"`)
+        : tag.replace(/^<a:rPr/, `<a:rPr sz="${sz}"`),
+    )
+  }
+  const color = r.color && !r.colorInherited && !r.colorFollowsTheme ? hex6(r.color) : undefined
+  const statedColor = /<a:rPr\b[^>]*>\s*<a:solidFill>\s*<a:srgbClr val="([0-9A-Fa-f]{6})"\/>/.exec(
+    out,
+  )?.[1]
+  if (color && statedColor?.toUpperCase() !== color.toUpperCase()) {
+    const fill = `<a:solidFill><a:srgbClr val="${color}"/></a:solidFill>`
+    out = out
+      .replace(/<a:rPr\b([^>]*?)\/>/g, '<a:rPr$1></a:rPr>')
+      .replace(
+        /(<a:rPr\b[^>]*>)([\s\S]*?)(<\/a:rPr>)/g,
+        (_, open: string, inner: string, close: string) => {
+          const rest = inner.replace(
+            /<a:(?:solidFill|noFill|gradFill|pattFill|blipFill)\b(?:[^>]*\/>|[^>]*>[\s\S]*?<\/a:(?:solidFill|noFill|gradFill|pattFill|blipFill)>)/,
+            '',
+          )
+          // CT_TextCharacterProperties: the outline, then the fill, then the rest
+          const ln = /^<a:ln\b(?:[^>]*\/>|[\s\S]*?<\/a:ln>)/.exec(rest)?.[0] ?? ''
+          return `${open}${ln}${fill}${rest.slice(ln.length)}${close}`
+        },
+      )
+  }
+  return out === math[0]
+    ? raw
+    : raw.slice(0, math.index) + out + raw.slice(math.index + math[0].length)
+}
+
 function generateRunXml(r: TextRun): string {
-  if (r.rawXml) return r.rawXml
+  if (r.rawXml) return equationXml(r)
   // Soft-break sentinel → <a:br/>; embedded "\n" in text (new editor Shift+Enter input) splits into alternating run+br
   if (isSoftBreakRun(r)) return '<a:br/>'
   if (r.text.includes('\n') && !r.field) {
@@ -924,9 +1164,7 @@ function generateRunXml(r: TextRun): string {
   }
   const attrs = buildRPrAttrs(r)
   // Text outline (WordArt): the CT_TextCharacterProperties child order requires ln before fill
-  const ln = r.outline
-    ? `<a:ln w="${Math.round(r.outline.widthEmu)}"><a:solidFill><a:srgbClr val="${hex6(r.outline.color)}"/></a:solidFill></a:ln>`
-    : ''
+  const ln = r.outline ? runOutlineXml(r.outline) : ''
   // Color purely inherited (rPr has no solidFill) → don't write; the inheritance chain still resolves in PowerPoint.
   // A non-plain-srgb original (schemeClr/prstClr/srgbClr+mods) restores its captured node verbatim
   // so theme linkage and modifiers survive the rebuild; only a truly changed color bakes an srgbClr.
@@ -955,7 +1193,7 @@ function generateRunXml(r: TextRun): string {
   // requires to be the last child. rebuildTxBody regenerates rPr from the model
   // alone, so this is the only place the mark can come back on that path.
   const redact = r.redact ? redactExtXml(r.redact) : ''
-  const rprInner = ln + color + highlight + font + hlink
+  const rprInner = ln + color + highlight + underlineFillXml(r) + font + hlink
   const rPr = redact
     ? `<a:rPr${attrs}>${rprInner}<a:extLst>${redact}</a:extLst></a:rPr>`
     : rprInner
@@ -966,7 +1204,7 @@ function generateRunXml(r: TextRun): string {
   // Dynamic fields (slide number/date): <a:fld> has the same structure as <a:r>, text is the cached value, refreshed when PowerPoint opens
   if (r.field) {
     return (
-      `<a:fld id="{${fieldGuid()}}" type="${escapeXmlAttr(r.field)}">` +
+      `<a:fld id="${escapeXmlAttr(r.fieldId ?? `{${fieldGuid()}}`)}" type="${escapeXmlAttr(r.field)}">` +
       `${rPr}<a:t>${escapeXmlText(r.text)}</a:t></a:fld>`
     )
   }
@@ -1413,7 +1651,8 @@ export function patchPictureSrcRect(
   if (!srcRect) return xmlInner
 
   // Build the new srcRect (write only non-zero attributes; omitting 0 values follows OOXML minimalism)
-  const to5 = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 100000)
+  // a negative side leaves the frame empty past that edge of the image (Crop > Fit)
+  const to5 = (v: number) => Math.round(Math.max(-10, Math.min(1, v)) * 100000)
   const l = to5(srcRect.l)
   const t = to5(srcRect.t)
   const r = to5(srcRect.r)
@@ -1502,59 +1741,61 @@ export function patchSlideShowMasterSpXml(bodyPrefix: string, hidden: boolean): 
 
 // ── Slide transition patch ──────────────────────────────────────────────
 
-export type SlideTransitionKind =
-  | 'none'
-  | 'morph'
-  | 'fade'
-  | 'push'
-  | 'wipe'
-  | 'split'
-  | 'circle'
-  | 'cover'
-  | 'pull'
-  | 'dissolve'
-  | 'zoom'
-  | 'random'
-
-export const TRANSITION_KINDS = [
-  'none',
-  'morph',
-  'fade',
-  'push',
-  'wipe',
-  'split',
-  'circle',
-  'cover',
-  'pull',
-  'dissolve',
-  'zoom',
-  'random',
-] as const satisfies readonly SlideTransitionKind[]
-
-const TRANSITION_INNER: Record<Exclude<SlideTransitionKind, 'none' | 'morph'>, string> = {
-  fade: '<p:fade/>',
-  push: '<p:push dir="u"/>',
-  wipe: '<p:wipe dir="l"/>',
-  split: '<p:split orient="horz" dir="out"/>',
-  circle: '<p:circle/>',
-  cover: '<p:cover dir="l"/>',
-  pull: '<p:pull dir="l"/>',
-  dissolve: '<p:dissolve/>',
-  zoom: '<p:zoom/>',
-  random: '<p:random/>',
-}
+export {
+  TRANSITION_KINDS,
+  transitionVariantsOf,
+  type SlideTransitionKind,
+  type SlideTransitionVariant,
+} from './transition-kinds'
 
 /**
- * Morph transition: PowerPoint 2019+'s <p159:morph> (2015/main namespace), wrapped
+ * Morph transition: PowerPoint 2019+'s <p159:morph> (2015/09/main namespace), wrapped
  * in mc:AlternateContent — older PowerPoint uses the Fallback fade without erroring.
  */
-const MORPH_TRANSITION_XML =
+const morphTransitionXml = (option: SlideTransitionVariant | undefined): string =>
   '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">' +
-  '<mc:Choice xmlns:p159="http://schemas.microsoft.com/office/powerpoint/2015/main" Requires="p159">' +
-  '<p:transition xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" spd="slow" p14:dur="800">' +
-  '<p159:morph option="byObject"/></p:transition></mc:Choice>' +
+  '<mc:Choice xmlns:p159="http://schemas.microsoft.com/office/powerpoint/2015/09/main" Requires="p159">' +
+  `<p:transition spd="slow" xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" p14:dur="${TRANSITION_DEFAULT_MS.morph}">` +
+  `<p159:morph option="${option && MORPH_OPTIONS.includes(option) ? option : 'byObject'}"/></p:transition></mc:Choice>` +
   '<mc:Fallback><p:transition spd="slow"><p:fade/></p:transition></mc:Fallback>' +
   '</mc:AlternateContent>'
+
+const MC_NS = 'http://schemas.openxmlformats.org/markup-compatibility/2006'
+const P14_NS = 'http://schemas.microsoft.com/office/powerpoint/2010/main'
+const P15_NS = 'http://schemas.microsoft.com/office/powerpoint/2012/main'
+
+/**
+ * A new transition as PowerPoint writes it: the 2006 effects bare, the 2010 and 2012
+ * ones in an AlternateContent Choice with their duration, a fade as the Fallback.
+ */
+function transitionXml(
+  kind: Exclude<SlideTransitionKind, 'none' | 'morph'>,
+  variant?: SlideTransitionVariant | null,
+): string {
+  const { ns, xml } = transitionElement(kind, variant)
+  const speedOnly = TRANSITION_SPEED_ONLY[kind]
+  if (ns === 'p' && speedOnly) return `<p:transition spd="${speedOnly}">${xml}</p:transition>`
+  const dur = speedOnly
+    ? null
+    : kind === 'random'
+      ? TRANSITION_RANDOM_MS
+      : TRANSITION_DEFAULT_MS[kind]
+  const speed = speedOnly ?? speedOf(dur!)
+  // fast is the schema default, which PowerPoint leaves out
+  const spd = speed === 'fast' ? '' : ` spd="${speed}"`
+  const p14dur = dur == null ? '' : ` p14:dur="${dur}"`
+  const open =
+    ns === 'p15'
+      ? `<mc:Choice xmlns:p15="${P15_NS}" Requires="p15"><p:transition${spd} xmlns:p14="${P14_NS}"${p14dur}>`
+      : `<mc:Choice xmlns:p14="${P14_NS}" Requires="p14"><p:transition${spd}${p14dur}>`
+  // a reader without the 2010 duration plays an effect of its own time: the same one when
+  // it is a 2006 effect, a fade otherwise
+  const fallback = ns === 'p' ? xml : '<p:fade/>'
+  return (
+    `<mc:AlternateContent xmlns:mc="${MC_NS}">${open}${xml}</p:transition></mc:Choice>` +
+    `<mc:Fallback><p:transition${spd}>${fallback}</p:transition></mc:Fallback></mc:AlternateContent>`
+  )
+}
 
 const TRANSITION_RE = /<p:transition\b[^>]*\/>|<p:transition\b[^>]*>[\s\S]*?<\/p:transition>/
 /** AlternateContent-wrapped transition (only counts when Choice is immediately followed by p:transition, avoiding other AC blocks). */
@@ -1576,28 +1817,221 @@ function transitionInsertPos(body: string): number {
  * kept when switching effects. Returns
  * the new bodySuffix.
  */
-export function patchSlideTransitionXml(bodySuffix: string, kind: SlideTransitionKind): string {
+export function patchSlideTransitionXml(
+  bodySuffix: string,
+  kind: SlideTransitionKind,
+  variant?: SlideTransitionVariant,
+): string {
   const advTm = readSlideAdvanceTimeXml(bodySuffix)
+  const onClick = readSlideAdvanceOnClickXml(bodySuffix)
+  const keepAdvance = (body: string): string => {
+    const timed = advTm == null ? body : patchSlideAdvanceTimeXml(body, advTm)
+    return onClick ? timed : patchSlideAdvanceOnClickXml(timed, false)
+  }
+  // the sound belongs to the slide change, whatever effect draws it
+  const sound = SND_AC_RE.exec(
+    (AC_TRANSITION_RE.exec(bodySuffix) ?? TRANSITION_RE.exec(bodySuffix))?.[0] ?? '',
+  )?.[0]
+  const keepSound = (body: string): string =>
+    sound ? patchSlideTransitionSoundXml(body, sound) : body
   const stripped = bodySuffix.replace(AC_TRANSITION_RE, '').replace(TRANSITION_RE, '')
-  if (kind === 'none') return advTm == null ? stripped : patchSlideAdvanceTimeXml(stripped, advTm)
-  const xml =
-    kind === 'morph'
-      ? MORPH_TRANSITION_XML
-      : `<p:transition>${TRANSITION_INNER[kind]}</p:transition>`
+  if (kind === 'none') return keepSound(keepAdvance(stripped))
+  const xml = kind === 'morph' ? morphTransitionXml(variant) : transitionXml(kind, variant)
   const at = transitionInsertPos(stripped)
   if (at < 0) return stripped
-  const out = stripped.slice(0, at) + xml + stripped.slice(at)
-  return advTm == null ? out : patchSlideAdvanceTimeXml(out, advTm)
+  return keepSound(keepAdvance(stripped.slice(0, at) + xml + stripped.slice(at)))
+}
+
+// ── Transition sound (<p:sndAc> inside <p:transition>) ──────────────────
+
+const SND_AC_RE = /<p:sndAc\s*\/>|<p:sndAc\b[^>]*>[\s\S]*?<\/p:sndAc>/
+
+export type SlideTransitionSound =
+  { kind: 'none' } | { kind: 'stop' } | { kind: 'file'; name: string; loop: boolean; rId: string }
+
+/** The sound the slide's transition starts, or its "stop previous sound". */
+export function readSlideTransitionSoundXml(bodySuffix: string): SlideTransitionSound {
+  const block = (AC_TRANSITION_RE.exec(bodySuffix) ?? TRANSITION_RE.exec(bodySuffix))?.[0] ?? ''
+  const snd = SND_AC_RE.exec(block)?.[0] ?? ''
+  if (/<p:endSnd\b/.test(snd)) return { kind: 'stop' }
+  const start = /<p:stSnd\b([^>]*)>\s*<p:snd\b([^>]*)\/?>/.exec(snd)
+  const rId = start && /\br:embed="([^"]*)"/.exec(start[2]!)?.[1]
+  if (!start || !rId) return { kind: 'none' }
+  const name = /\bname="([^"]*)"/.exec(start[2]!)?.[1] ?? ''
+  return {
+    kind: 'file',
+    name: name
+      .replace(/&quot;/g, '"')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&'),
+    loop: /\bloop="(?:1|true)"/.test(start[1]!),
+    rId,
+  }
+}
+
+/**
+ * Put `sndAc` (a whole <p:sndAc> element, or null for no sound) into every
+ * <p:transition> of the slide: after the effect, ahead of an extLst. A slide
+ * without a transition gets one that carries the sound alone, as PowerPoint
+ * writes it; one left with nothing in it is removed.
+ */
+export function patchSlideTransitionSoundXml(bodySuffix: string, sndAc: string | null): string {
+  const m = AC_TRANSITION_RE.exec(bodySuffix) ?? TRANSITION_RE.exec(bodySuffix)
+  if (!m) {
+    const at = transitionInsertPos(bodySuffix)
+    if (!sndAc || at < 0) return bodySuffix
+    return `${bodySuffix.slice(0, at)}<p:transition>${sndAc}</p:transition>${bodySuffix.slice(at)}`
+  }
+  const block = m[0].replace(
+    /<p:transition\b([^>]*?)(?:\/>|>([\s\S]*?)<\/p:transition>)/g,
+    (_all, attrs: string, inner: string | undefined) => {
+      const rest = (inner ?? '').replace(SND_AC_RE, '')
+      const ext = rest.indexOf('<p:extLst')
+      const at = ext >= 0 ? ext : rest.length
+      const next = rest.slice(0, at) + (sndAc ?? '') + rest.slice(at)
+      return next ? `<p:transition${attrs}>${next}</p:transition>` : `<p:transition${attrs}/>`
+    },
+  )
+  const bare = block === '<p:transition/>'
+  return (
+    bodySuffix.slice(0, m.index) + (bare ? '' : block) + bodySuffix.slice(m.index + m[0].length)
+  )
+}
+
+const EFFECT_RE = /<([\w.]+):(?!transition\b|sndAc\b|extLst\b)(\w+)\b([^>]*?)\/?>/
+
+/** The effect element of the slide's transition (the Choice's, when it is wrapped). */
+function readEffect(bodySuffix: string): ReturnType<typeof readTransitionElement> {
+  const m = AC_TRANSITION_RE.exec(bodySuffix) ?? TRANSITION_RE.exec(bodySuffix)
+  const open = m && /<p:transition\b[^>]*>/.exec(m[0])
+  if (!m || !open || open[0].endsWith('/>')) return null
+  const inner = m[0].slice(open.index + open[0].length)
+  const el = EFFECT_RE.exec(inner.slice(0, inner.indexOf('</p:transition>')))
+  if (!el) return null
+  const attrs: Record<string, string> = {}
+  for (const a of el[3]!.matchAll(/([\w:]+)="([^"]*)"/g)) attrs[a[1]!] = a[2]!
+  return readTransitionElement(el[2]!, attrs)
 }
 
 /** Read the current transition from the bodySuffix (for UI echo; unmodeled effects map to 'none'). */
 export function readSlideTransitionXml(bodySuffix: string): SlideTransitionKind {
-  // AlternateContent wrapper first (morph, or PowerPoint's newer form with p14:dur)
+  return readEffect(bodySuffix)?.kind ?? 'none'
+}
+
+/** The variant the slide's transition is set to; null when it has none or one the model does not list. */
+export function readSlideTransitionVariantXml(bodySuffix: string): SlideTransitionVariant | null {
+  return readEffect(bodySuffix)?.variant ?? null
+}
+
+/** Change only the choice of the transition already set, keeping how long it runs; other kinds are left as they are. */
+export function patchSlideTransitionVariantXml(
+  bodySuffix: string,
+  variant: SlideTransitionVariant,
+): string {
+  const kind = readSlideTransitionXml(bodySuffix)
+  if (!transitionVariantsOf(kind).includes(variant)) return bodySuffix
+  const dur = readSlideTransitionDurationXml(bodySuffix)
+  const next = patchSlideTransitionXml(bodySuffix, kind, variant)
+  return dur == null ? next : patchSlideTransitionDurationXml(next, dur)
+}
+
+/**
+ * Give one slide the transition of another exactly as the file has it: effect,
+ * direction (listed or not), duration and advance settings. A source without a
+ * transition clears the target's.
+ */
+export function copySlideTransitionXml(fromSuffix: string, toSuffix: string): string {
+  const block = AC_TRANSITION_RE.exec(fromSuffix) ?? TRANSITION_RE.exec(fromSuffix)
+  // a sound names a part through the slide's own relationships: each slide keeps its own
+  const own = SND_AC_RE.exec(
+    (AC_TRANSITION_RE.exec(toSuffix) ?? TRANSITION_RE.exec(toSuffix))?.[0] ?? '',
+  )?.[0]
+  const stripped = toSuffix.replace(AC_TRANSITION_RE, '').replace(TRANSITION_RE, '')
+  const at = transitionInsertPos(stripped)
+  if (at < 0) return stripped
+  const copied = block ? stripped.slice(0, at) + block[0] + stripped.slice(at) : stripped
+  return patchSlideTransitionSoundXml(copied, own ?? null)
+}
+
+// ── Transition duration (<p:transition spd p14:dur>) and click advance (advClick) ────
+
+const SPEED_MS = { fast: 500, med: 750, slow: 1000 } as const
+
+function speedOf(ms: number): keyof typeof SPEED_MS {
+  return ms <= SPEED_MS.fast ? 'fast' : ms <= SPEED_MS.med ? 'med' : 'slow'
+}
+
+/** Duration in ms: the exact p14:dur when the file has one, else what spd stands for; null when neither is set. */
+export function readSlideTransitionDurationXml(bodySuffix: string): number | null {
   const m = AC_TRANSITION_RE.exec(bodySuffix) ?? TRANSITION_RE.exec(bodySuffix)
-  if (!m) return 'none'
-  if (/<[\w.]+:morph[\s/>]/.test(m[0])) return 'morph'
-  const kind = /<p:(fade|push|wipe|split|circle|cover|pull|dissolve|zoom|random)\b/.exec(m[0])?.[1]
-  return (kind as SlideTransitionKind | undefined) ?? 'none'
+  if (!m) return null
+  const dur = /\bp14:dur="(\d+)"/.exec(m[0])
+  if (dur) return Number(dur[1])
+  const spd = /\bspd="(fast|med|slow)"/.exec(m[0])
+  return spd ? SPEED_MS[spd[1] as keyof typeof SPEED_MS] : null
+}
+
+/**
+ * Set how long the transition runs. The exact time is a PowerPoint 2010 attribute,
+ * so it goes in an AlternateContent Choice; the Fallback keeps the nearest spd.
+ * A slide with no effect has nothing to time and is returned unchanged.
+ */
+export function patchSlideTransitionDurationXml(bodySuffix: string, ms: number): string {
+  if (readSlideTransitionXml(bodySuffix) === 'none') return bodySuffix
+  const dur = clampInt(ms, 0, 4294967295)
+  const withSpeed = (tag: string) =>
+    tag
+      .replace(/\s+spd="[^"]*"/, '')
+      .replace(/\s+p14:dur="[^"]*"/, '')
+      .replace(/^<p:transition/, `<p:transition spd="${speedOf(dur)}"`)
+  const ac = AC_TRANSITION_RE.exec(bodySuffix)
+  if (ac) {
+    let seen = 0
+    const block = ac[0].replace(/<p:transition\b[^>]*>/g, (tag, at: number) => {
+      const out = withSpeed(tag)
+      if (seen++ > 0) return out
+      const declared = /xmlns:p14=/.test(ac[0].slice(0, at) + tag)
+      return out.replace(
+        /^<p:transition/,
+        `<p:transition${declared ? '' : ` xmlns:p14="${P14_NS}"`} p14:dur="${dur}"`,
+      )
+    })
+    return bodySuffix.slice(0, ac.index) + block + bodySuffix.slice(ac.index + ac[0].length)
+  }
+  const bare = TRANSITION_RE.exec(bodySuffix)
+  if (!bare) return bodySuffix
+  const open = /^<p:transition\b[^>]*>/.exec(bare[0])![0]
+  const rest = bare[0].slice(open.length)
+  const fallback = withSpeed(open) + rest
+  const choice = withSpeed(open).replace(/^<p:transition/, `<p:transition p14:dur="${dur}"`) + rest
+  const block =
+    '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">' +
+    `<mc:Choice xmlns:p14="${P14_NS}" Requires="p14">${choice}</mc:Choice>` +
+    `<mc:Fallback>${fallback}</mc:Fallback></mc:AlternateContent>`
+  return bodySuffix.slice(0, bare.index) + block + bodySuffix.slice(bare.index + bare[0].length)
+}
+
+/** Whether a mouse click moves on from this slide (advClick, true when unset). */
+export function readSlideAdvanceOnClickXml(bodySuffix: string): boolean {
+  const m = AC_TRANSITION_RE.exec(bodySuffix) ?? TRANSITION_RE.exec(bodySuffix)
+  return !(m && /\badvClick="(0|false)"/.test(m[0]))
+}
+
+/** Turn click advance off (advClick="0") or back on (attribute removed). */
+export function patchSlideAdvanceOnClickXml(bodySuffix: string, onClick: boolean): string {
+  const setAttr = (block: string) =>
+    block.replace(/<p:transition\b[^>]*>/g, (tag) => {
+      const cleaned = tag.replace(/\s+advClick="[^"]*"/, '')
+      return onClick ? cleaned : cleaned.replace(/^<p:transition/, '<p:transition advClick="0"')
+    })
+  const m = AC_TRANSITION_RE.exec(bodySuffix) ?? TRANSITION_RE.exec(bodySuffix)
+  if (m)
+    return bodySuffix.slice(0, m.index) + setAttr(m[0]) + bodySuffix.slice(m.index + m[0].length)
+  if (onClick) return bodySuffix
+  const at = transitionInsertPos(bodySuffix)
+  if (at < 0) return bodySuffix
+  return bodySuffix.slice(0, at) + '<p:transition advClick="0"/>' + bodySuffix.slice(at)
 }
 
 // ── Auto-advance time patch (<p:transition advTm="ms">, for saving rehearsed timings) ────

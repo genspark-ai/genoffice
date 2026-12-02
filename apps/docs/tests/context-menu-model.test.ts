@@ -50,6 +50,19 @@ describe('right-click on a misspelled word', () => {
     })
   })
 
+  it('a word of the header or footer being edited says so, and Spelling… does not start at it', () => {
+    const rows = spellRows({ ...target, story: true }, true)
+    expect(JSON.parse((rows[0] as CtxEntry).payload!)).toMatchObject({ pos: 12, story: true })
+    expect(JSON.parse(byId(rows, 'spell-ignore-once').payload!)).toEqual({
+      pos: 12,
+      word: 'mispeled',
+      story: true,
+    })
+    const auto = byId(rows, 'spell-autocorrect')
+    expect(JSON.parse(auto.children![0].payload!)).toMatchObject({ story: true })
+    expect(byId(rows, 'spell-dialog').payload).toBeUndefined()
+  })
+
   it('AutoCorrect repeats the suggestions, each adding a replace pair', () => {
     const auto = byId(spellRows(target, true), 'spell-autocorrect')
     expect(auto.children!.map((c) => c.label)).toEqual(['misspelled', 'misled'])

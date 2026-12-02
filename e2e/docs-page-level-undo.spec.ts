@@ -27,7 +27,12 @@ const menuItem = (app: ElectronApplication, path: string[]) =>
     let items = Menu.getApplicationMenu()?.items
     let item: Electron.MenuItem | undefined
     for (const label of path) {
-      item = items?.find((candidate) => candidate.label === label)
+      item = items?.find(
+        (candidate) =>
+          candidate.label === label ||
+          // Undo and Redo name the step they would take
+          (/^(?:Undo|Redo)$/.test(label) && candidate.label.startsWith(`${label} `)),
+      )
       items = item?.submenu?.items
     }
     return item ? { enabled: item.enabled } : null
@@ -40,7 +45,12 @@ async function clickMenu(app: ElectronApplication, path: string[]) {
       let items = Menu.getApplicationMenu()?.items
       let item: Electron.MenuItem | undefined
       for (const label of path) {
-        item = items?.find((candidate) => candidate.label === label)
+        item = items?.find(
+          (candidate) =>
+            candidate.label === label ||
+            // Undo and Redo name the step they would take
+            (/^(?:Undo|Redo)$/.test(label) && candidate.label.startsWith(`${label} `)),
+        )
         items = item?.submenu?.items
       }
       if (!item?.enabled) return false
@@ -451,6 +461,8 @@ test('settings changed in the Footnote dialog and the note its Insert puts in ar
     await expect.poll(async () => (await menuItem(app, ['Edit', 'Undo']))?.enabled).toBe(false)
     await redo(app)
     await redo(app)
+    // the redone number format reaches the save only once the page has drawn it
+    await expect.poll(() => noteMarks(page)).toEqual(['a'])
     await saveAndSettle(app, page)
     await expect
       .poll(() => part(docPath, 'word/settings.xml'), { timeout: 30_000 })

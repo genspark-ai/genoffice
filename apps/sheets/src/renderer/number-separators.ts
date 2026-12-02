@@ -40,6 +40,13 @@ export function setNumberSeparators(sep: NumberSeparators): void {
   for (const listener of listeners) listener()
 }
 
+/** An en-US number text (`1,234.5`) in the region's separators (`1.234,5`). */
+export function numberTextToLocal(text: string): string {
+  const sep = getNumberSeparators()
+  if (!usesDecimalComma(sep)) return text
+  return text.replace(/[.,]/g, (ch) => (ch === '.' ? sep.decimal : sep.group))
+}
+
 /** Fires whenever the text a number displays as may have changed (display caches drop). */
 export function onNumberSeparatorsChange(listener: () => void): () => void {
   listeners.add(listener)

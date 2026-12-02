@@ -1,5 +1,5 @@
 /**
- * #2883: text numbers coerce by the session's separators, like Excel. The
+ * genoffice#2883: text numbers coerce by the session's separators, like Excel. The
  * reporter's workbook stores "15,68"-shaped text cells (pt-BR data), and
  * "=C6/5" refuses to compute — the en-US engine semantics leave the comma
  * shape at #VALUE! (the value the engine produces today, pinned below), and
@@ -64,7 +64,7 @@ async function session(lang: 'en' | 'pt'): Promise<Session> {
   }
 }
 
-describe('text numbers coerce by the session separators (#2883)', () => {
+describe('text numbers coerce by the session separators (genoffice#2883)', () => {
   let en: Session
   let pt: Session
   let coercion: { dispose(): void }
@@ -140,6 +140,17 @@ describe('the wrap arms for every session and lets go once (#2904 review)', () =
     coercion.dispose()
     univer.dispose()
   }, 45_000)
+
+  it('a signed comma decimal coerces like the unsigned one', () => {
+    const handle = installFormulaLocaleCoercion(() => 'pt')
+    const read = (raw: string) =>
+      (
+        StringValueObject.create(raw).convertToNumberObjectValue() as { getValue(): unknown }
+      ).getValue()
+    expect(read('-15,68')).toBe(-15.68)
+    expect(read('+1.234,5')).toBe(1234.5)
+    handle.dispose()
+  })
 
   it('two installs share one wrap; disposing in any order restores the engine once', async () => {
     const proto = StringValueObject.prototype as { convertToNumberObjectValue(): unknown }

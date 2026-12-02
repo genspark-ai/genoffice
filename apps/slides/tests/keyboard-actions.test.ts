@@ -5,6 +5,7 @@ import * as slideActions from '../src/renderer/slide-actions'
 import * as showActions from '../src/renderer/show-actions'
 import * as fileActions from '../src/renderer/file-actions'
 import * as styleActions from '../src/renderer/style-actions'
+import * as tableActions from '../src/renderer/table-actions'
 import type { ActionCtx } from '../src/renderer/action-context'
 
 vi.mock('../src/renderer/clipboard-actions', () => ({
@@ -25,6 +26,7 @@ vi.mock('../src/renderer/slide-actions', () => ({
 vi.mock('../src/renderer/file-actions', () => ({ flushActiveEdit: vi.fn(async () => {}) }))
 vi.mock('../src/renderer/arrange-actions', () => ({}))
 vi.mock('../src/renderer/show-actions', () => ({ startSlideShow: vi.fn() }))
+vi.mock('../src/renderer/table-actions', () => ({ clearTarget: vi.fn(), tabPick: vi.fn() }))
 vi.mock('../src/renderer/style-actions', () => ({
   onAlign: vi.fn(),
   onFontSizeStep: vi.fn(),
@@ -496,6 +498,9 @@ describe('arrow-key nudge', () => {
   const nudgeCtx = (selectedIds: string[], groupOf: Record<string, string> = {}) =>
     makeCtx({
       selectedIds,
+      // the selection's right edge is at 330: the next line of an 8 px grid is 6 px on
+      gridStepPx: 8,
+      zoom: 1,
       findNodeCtx: (id: string) =>
         boxes[id] ? { node: { box: boxes[id] }, groupId: groupOf[id] } : null,
       onTransform: vi.fn(async () => {}),
@@ -519,9 +524,9 @@ describe('arrow-key nudge', () => {
     const op = api.editTransformMulti.mock.calls[0]![0]
     expect(op.slideIndex).toBe(0)
     expect(op.items).toEqual([
-      { sourceId: 'a', xPx: 19.6, yPx: 20, wPx: 100, hPx: 50, rotationDeg: 0 },
-      { sourceId: 'b', xPx: 209.6, yPx: 40, wPx: 80, hPx: 80, rotationDeg: 15 },
-      { sourceId: 'c', xPx: 309.6, yPx: 300, wPx: 30, hPx: 30, rotationDeg: 0 },
+      { sourceId: 'a', xPx: 16, yPx: 20, wPx: 100, hPx: 50, rotationDeg: 0 },
+      { sourceId: 'b', xPx: 206, yPx: 40, wPx: 80, hPx: 80, rotationDeg: 15 },
+      { sourceId: 'c', xPx: 306, yPx: 300, wPx: 30, hPx: 30, rotationDeg: 0 },
     ])
     expect(ctx.onTransform).not.toHaveBeenCalled()
     expect(ctx.applySlide).toHaveBeenCalledWith(0, { nodes: [] })
@@ -532,10 +537,56 @@ describe('arrow-key nudge', () => {
     handleGlobalKeydown(ctx, arrow('ArrowUp', { shiftKey: true }))
     await vi.waitFor(() => expect(api.editTransformMulti).toHaveBeenCalledTimes(1))
     const items = api.editTransformMulti.mock.calls[0]![0].items
-    expect(items.map((it: { hPx: number }) => it.hPx)).toEqual([59.6, 89.6])
-    expect(items.map((it: { yPx: number }) => it.yPx)).toEqual([15.2, 35.2])
+    const rounded = (key: 'hPx' | 'yPx' | 'wPx') =>
+      items.map((it: Record<string, number>) => Number(it[key]!.toFixed(6)))
+    // Shift+Up: taller about the centre, the width as it was
+    expect(rounded('hPx')).toEqual([55, 88])
+    expect(rounded('yPx')).toEqual([17.5, 36])
+    expect(rounded('wPx')).toEqual([100, 80])
     expect(items[0]).not.toHaveProperty('groupId')
     expect(items[1].groupId).toBe('grp')
+  })
+
+  // PowerPoint, two rectangles selected: 540, 300, 100 x 60 and 540, 400, 80 x 40 after
+  // Shift+Right are 535, 300, 110 x 60 and 536, 400, 88 x 40; one with Lock aspect ratio on,
+  // 400, 420, 100 x 50, becomes 395, 417.5, 110 x 55
+  it('Shift+arrow sizes each object about its own centre, both ways only with Lock aspect ratio', async () => {
+    const measured = {
+      r1: { box: { x: 540, y: 300, w: 100, h: 60, rotationDeg: 0 } },
+      r2: { box: { x: 540, y: 400, w: 80, h: 40, rotationDeg: 0 } },
+      r3: { box: { x: 400, y: 420, w: 100, h: 50, rotationDeg: 0 }, aspectLocked: true },
+      // a picture whose file has no lock list is sized like any shape
+      pic: { type: 'picture', box: { x: 0, y: 0, w: 200, h: 100, rotationDeg: 0 } },
+    } as Record<string, { box: (typeof boxes)[string] }>
+    const ctx = makeCtx({
+      selectedIds: Object.keys(measured),
+      gridStepPx: 8,
+      zoom: 1,
+      findNodeCtx: (id: string) => (measured[id] ? { node: measured[id] } : null),
+      applySlide: vi.fn(),
+    })
+    handleGlobalKeydown(ctx, arrow('ArrowRight', { shiftKey: true }))
+    await vi.waitFor(() => expect(api.editTransformMulti).toHaveBeenCalledTimes(1))
+    const sized = api.editTransformMulti.mock.calls[0]![0].items.map((it: Record<string, number>) =>
+      [it.xPx, it.yPx, it.wPx, it.hPx].map((n) => Number(n!.toFixed(4))),
+    )
+    expect(sized).toEqual([
+      [535, 300, 110, 60],
+      [536, 400, 88, 40],
+      [395, 417.5, 110, 55],
+      [-10, 0, 220, 100],
+    ])
+    // Shift+Down: a tenth shorter, r1 as PowerPoint leaves it
+    api.editTransformMulti.mockClear()
+    handleGlobalKeydown(ctx, arrow('ArrowDown', { shiftKey: true }))
+    await vi.waitFor(() => expect(api.editTransformMulti).toHaveBeenCalledTimes(1))
+    const down = api.editTransformMulti.mock.calls[0]![0].items
+    expect(Number(down[0].yPx.toFixed(4))).toBe(302.7273)
+    expect(Number(down[0].hPx.toFixed(4))).toBe(54.5455)
+    expect(down[0].wPx).toBe(100)
+    expect([down[2].wPx, down[2].hPx].map((n: number) => Number(n.toFixed(4)))).toEqual([
+      90.9091, 45.4545,
+    ])
   })
 
   it('keeps a single element on the per-element transform path', async () => {
@@ -544,7 +595,7 @@ describe('arrow-key nudge', () => {
     await vi.waitFor(() => expect(ctx.onTransform).toHaveBeenCalledTimes(1))
     expect(ctx.onTransform).toHaveBeenCalledWith(
       'b',
-      { x: 200, y: 49.6, w: 80, h: 80, rotationDeg: 15 },
+      { x: 200, y: 48, w: 80, h: 80, rotationDeg: 15 },
       undefined,
       'grp',
     )
@@ -592,6 +643,25 @@ describe('new slide shortcut', () => {
     await flush()
     expect(e.defaultPrevented).toBe(true)
     expect(slideActions.addSlide).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves Shift+Command+F and Shift+Command+D to the menu bar on macOS only', () => {
+    const setFindOpen = vi.fn()
+    const ctx = () => makeCtx({ selectedIds: ['a'], setFindOpen })
+    const macFind = keydown('F', { shiftKey: true })
+    const macDuplicate = keydown('D', { shiftKey: true })
+    handleGlobalKeydown(ctx(), macFind, 'MacIntel')
+    handleGlobalKeydown(ctx(), macDuplicate, 'MacIntel')
+    expect(macFind.defaultPrevented).toBe(false)
+    expect(macDuplicate.defaultPrevented).toBe(false)
+    expect(setFindOpen).not.toHaveBeenCalled()
+    expect(clipboardActions.duplicateSelected).not.toHaveBeenCalled()
+
+    const winInit = { metaKey: false, ctrlKey: true, shiftKey: true }
+    handleGlobalKeydown(ctx(), keydown('F', winInit), 'Win32')
+    handleGlobalKeydown(ctx(), keydown('D', winInit), 'Win32')
+    expect(setFindOpen).toHaveBeenCalledWith(true)
+    expect(clipboardActions.duplicateSelected).toHaveBeenCalledTimes(1)
   })
 
   it('also takes Shift+Command+N on macOS but not on Windows', async () => {
@@ -663,12 +733,15 @@ describe('new slide shortcut', () => {
 })
 
 describe('arrow-key nudging with a selection', () => {
-  const STEP = 9.6
-
-  function makeNudgeCtx(zoom: number, nodes: Array<Record<string, unknown>>) {
+  function makeNudgeCtx(
+    zoom: number,
+    nodes: Array<Record<string, unknown>>,
+    gridStepPx: number | null = null,
+  ) {
     const onTransform = vi.fn()
     const ctx = makeCtx({
       zoom,
+      gridStepPx,
       onTransform,
       selectedIds: nodes.map((n) => n.sourceId as string),
       findNodeCtx: (id: string) => {
@@ -688,83 +761,75 @@ describe('arrow-key nudging with a selection', () => {
     document.body.innerHTML = ''
   })
 
-  it('moves by one 0.1 in grid step (9.6 px) on a plain arrow', () => {
-    const { ctx, onTransform } = makeNudgeCtx(1, [square()])
+  it('with Snap to Grid on, the first press takes the leading edge to the next grid line and each further one a grid step', () => {
+    // an 8 px grid; the right edge starts at 649.68
+    const node = square()
+    const { ctx, onTransform } = makeNudgeCtx(2, [node], 8)
     const e = keydown('ArrowRight', { metaKey: false })
-
     handleGlobalKeydown(ctx, e)
-
     expect(e.defaultPrevented).toBe(true)
-    expect(onTransform).toHaveBeenCalledTimes(1)
-    const box = onTransform.mock.calls[0]![1]
-    expect(box.x).toBeCloseTo(553.68 + STEP)
-    expect(box).toMatchObject({ y: 200, w: 96, h: 96 })
+    const first = onTransform.mock.calls[0]![1]
+    expect(first.x + first.w).toBeCloseTo(656)
+    expect(first).toMatchObject({ y: 200, w: 96, h: 96 })
+
+    node.box = first
+    handleGlobalKeydown(ctx, keydown('ArrowRight', { metaKey: false }))
+    expect(onTransform.mock.calls[1]![1].x).toBeCloseTo(first.x + 8)
+
+    // the Command key moves as the bare arrow does; up leads with the top edge
+    handleGlobalKeydown(ctx, keydown('ArrowUp', { metaKey: true }))
+    expect(onTransform.mock.calls[2]![1].y).toBeCloseTo(192)
   })
 
-  it('moves by one screen pixel (1 / zoom) with the command/control key', () => {
+  it('with Snap to Grid off a press is one screen pixel; Control is one pixel even with it on', () => {
     const { ctx, onTransform } = makeNudgeCtx(0.8, [square()])
-    handleGlobalKeydown(ctx, keydown('ArrowUp', { metaKey: true }))
+    handleGlobalKeydown(ctx, keydown('ArrowUp', { metaKey: false }))
     expect(onTransform.mock.calls[0]![1].y).toBeCloseTo(200 - 1 / 0.8)
 
-    onTransform.mockClear()
-    handleGlobalKeydown(ctx, keydown('ArrowLeft', { ctrlKey: true, metaKey: false }))
-    expect(onTransform.mock.calls[0]![1].x).toBeCloseTo(553.68 - 1 / 0.8)
+    const snapped = makeNudgeCtx(0.8, [square()], 8)
+    handleGlobalKeydown(snapped.ctx, keydown('ArrowLeft', { ctrlKey: true, metaKey: false }))
+    expect(snapped.onTransform.mock.calls[0]![1].x).toBeCloseTo(553.68 - 1 / 0.8)
   })
 
-  it('resizes about the center with Shift (72 pt square + Shift+Right = 79.2 pt wide)', () => {
-    const { ctx, onTransform } = makeNudgeCtx(1, [square()])
+  it('Shift+Right widens and Shift+Up heightens a shape by a tenth about its centre; Left and Down undo them', () => {
+    const node = square()
+    const { ctx, onTransform } = makeNudgeCtx(1, [node], 8)
+    const after = (key: string) => {
+      onTransform.mockClear()
+      handleGlobalKeydown(ctx, keydown(key, { metaKey: false, shiftKey: true }))
+      return onTransform.mock.calls[0]![1]
+    }
 
-    handleGlobalKeydown(ctx, keydown('ArrowRight', { metaKey: false, shiftKey: true }))
+    const wider = after('ArrowRight')
+    expect(wider.w).toBeCloseTo(105.6)
+    expect(wider.x).toBeCloseTo(553.68 - 4.8)
+    expect([wider.h, wider.y]).toEqual([96, 200])
 
-    const box = onTransform.mock.calls[0]![1]
-    expect(box.w).toBeCloseTo(105.6)
-    expect(box.x).toBeCloseTo(553.68 - 4.8)
-    expect(box).toMatchObject({ y: 200, h: 96 })
+    const taller = after('ArrowUp')
+    expect(taller.h).toBeCloseTo(105.6)
+    expect(taller.y).toBeCloseTo(200 - 4.8)
+    expect([taller.w, taller.x]).toEqual([96, 553.68])
+
+    node.box = wider
+    const narrow = after('ArrowLeft')
+    expect(narrow.w).toBeCloseTo(96)
+    expect(narrow.x).toBeCloseTo(553.68)
+    node.box = taller
+    const short = after('ArrowDown')
+    expect(short.h).toBeCloseTo(96)
+    expect(short.y).toBeCloseTo(200)
   })
 
-  it('shrinks with Shift+Left / Shift+Down and grows height with Shift+Up', () => {
-    const { ctx, onTransform } = makeNudgeCtx(1, [square()])
-
-    handleGlobalKeydown(ctx, keydown('ArrowLeft', { metaKey: false, shiftKey: true }))
-    expect(onTransform.mock.calls[0]![1]).toMatchObject({ x: 553.68 + 4.8, w: 96 - STEP, h: 96 })
-
+  it('an object with Lock aspect ratio on, as a picture has: any Shift+arrow scales both sides', () => {
+    const node = { ...square(), type: 'picture', aspectLocked: true }
+    const { ctx, onTransform } = makeNudgeCtx(1, [node], 8)
     handleGlobalKeydown(ctx, keydown('ArrowUp', { metaKey: false, shiftKey: true }))
-    expect(onTransform.mock.calls[1]![1].h).toBeCloseTo(96 + STEP)
-    expect(onTransform.mock.calls[1]![1].y).toBeCloseTo(200 - 4.8)
-
-    handleGlobalKeydown(ctx, keydown('ArrowDown', { metaKey: false, shiftKey: true }))
-    expect(onTransform.mock.calls[2]![1].h).toBeCloseTo(96 - STEP)
-    expect(onTransform.mock.calls[2]![1].y).toBeCloseTo(200 + 4.8)
+    const grown = onTransform.mock.calls[0]![1]
+    expect(grown.w).toBeCloseTo(105.6)
+    expect(grown.h).toBeCloseTo(105.6)
   })
 
-  it('never shrinks below one step', () => {
-    const tiny = { ...square(), box: { x: 100, y: 100, w: 12, h: 12, rotationDeg: 0 } }
-    const { ctx, onTransform } = makeNudgeCtx(1, [tiny])
-
-    handleGlobalKeydown(ctx, keydown('ArrowLeft', { metaKey: false, shiftKey: true }))
-
-    const box = onTransform.mock.calls[0]![1]
-    expect(box.w).toBeCloseTo(STEP)
-    expect(box.x).toBeCloseTo(100 + (12 - STEP) / 2)
-  })
-
-  it('leaves the axis the arrow does not change untouched, even when thinner than a step', () => {
-    const bar = { ...square(), box: { x: 100, y: 100, w: 96, h: 2, rotationDeg: 0 } }
-    const { ctx, onTransform } = makeNudgeCtx(1, [bar])
-
-    handleGlobalKeydown(ctx, keydown('ArrowRight', { metaKey: false, shiftKey: true }))
-    expect(onTransform.mock.calls[0]![1]).toMatchObject({ y: 100, h: 2, w: 96 + STEP })
-
-    handleGlobalKeydown(ctx, keydown('ArrowDown', { metaKey: false, shiftKey: true }))
-    expect(onTransform.mock.calls[1]![1]).toMatchObject({ x: 100, y: 100, w: 96, h: 2 })
-
-    handleGlobalKeydown(ctx, keydown('ArrowUp', { metaKey: false, shiftKey: true }))
-    expect(onTransform.mock.calls[2]![1].h).toBeCloseTo(2 + STEP)
-    expect(onTransform.mock.calls[2]![1].y).toBeCloseTo(100 - STEP / 2)
-    expect(onTransform.mock.calls[2]![1]).toMatchObject({ x: 100, w: 96 })
-  })
-
-  it('resizes every selected element about its own center, but only moves connectors', () => {
+  it('scales every selected element about its own centre, but only moves connectors', () => {
     const line = {
       sourceId: 'b',
       type: 'shape',
@@ -789,7 +854,19 @@ describe('arrow-key nudging with a selection', () => {
     expect(editTransformMulti).toHaveBeenCalledTimes(1)
     const items = editTransformMulti.mock.calls[0]![0].items
     expect(items).toHaveLength(2)
-    expect(items[1]).toMatchObject({ sourceId: 'b', xPx: STEP, wPx: 200 })
+    expect(items[1]).toMatchObject({ sourceId: 'b', xPx: 1, wPx: 200 })
+  })
+
+  it('Option+arrow turns the object 15 degrees, with Control one degree', () => {
+    const { ctx, onTransform } = makeNudgeCtx(1, [square()])
+    handleGlobalKeydown(ctx, keydown('ArrowRight', { metaKey: false, altKey: true }))
+    expect(onTransform.mock.calls[0]![1].rotationDeg).toBe(15)
+    handleGlobalKeydown(ctx, keydown('ArrowRight', { metaKey: false, altKey: true, ctrlKey: true }))
+    expect(onTransform.mock.calls[1]![1].rotationDeg).toBe(1)
+    handleGlobalKeydown(ctx, keydown('ArrowLeft', { metaKey: false, altKey: true, ctrlKey: true }))
+    expect(onTransform.mock.calls[2]![1].rotationDeg).toBe(359)
+    handleGlobalKeydown(ctx, keydown('ArrowRight', { metaKey: true, altKey: true }))
+    expect(onTransform).toHaveBeenCalledTimes(3)
   })
 
   it('leaves the caret alone while editing text', () => {
@@ -1103,20 +1180,20 @@ describe('Enter / F2 on a selected text shape', () => {
     document.body.innerHTML = ''
   })
 
-  it('Enter enters editing with the caret after the text', () => {
-    const ctx = editCtx(['txt'])
+  it('Enter enters editing with the whole text selected', () => {
+    const ctx = editCtx(['txt'], { groupId: 'g1' })
     const e = key('Enter')
     handleGlobalKeydown(ctx, e)
     expect(e.defaultPrevented).toBe(true)
-    expect(ctx.setEditing).toHaveBeenCalledWith({ sourceId: 'txt' })
+    expect(ctx.setEditing).toHaveBeenCalledWith({ sourceId: 'txt', selectAll: true, groupId: 'g1' })
   })
 
-  it('F2 enters editing with the whole text selected', () => {
-    const ctx = editCtx(['txt'], { groupId: 'g1' })
+  it('F2 enters editing with the caret after the text', () => {
+    const ctx = editCtx(['txt'])
     const e = key('F2')
     handleGlobalKeydown(ctx, e)
     expect(e.defaultPrevented).toBe(true)
-    expect(ctx.setEditing).toHaveBeenCalledWith({ sourceId: 'txt', selectAll: true, groupId: 'g1' })
+    expect(ctx.setEditing).toHaveBeenCalledWith({ sourceId: 'txt' })
   })
 
   it('a printable key still replaces the whole text', () => {
@@ -1168,5 +1245,269 @@ describe('Enter / F2 on a selected text shape', () => {
     handleGlobalKeydown(field, key('Enter'))
     handleGlobalKeydown(field, key('F2'))
     expect(field.setEditing).not.toHaveBeenCalled()
+  })
+})
+
+describe('Paste Special and the Animation Painter', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    document.body.innerHTML = ''
+    window.getSelection()?.removeAllRanges()
+  })
+
+  it('⌘V pastes; ⌃⌘V is left for the menu to open Paste Special', () => {
+    const paste = keydown('v')
+    handleGlobalKeydown(makeCtx(), paste)
+    expect(paste.defaultPrevented).toBe(true)
+    expect(clipboardActions.pasteClipboard).toHaveBeenCalledTimes(1)
+
+    const special = keydown('v', { ctrlKey: true })
+    handleGlobalKeydown(makeCtx(), special)
+    expect(special.defaultPrevented).toBe(false)
+    expect(clipboardActions.pasteClipboard).toHaveBeenCalledTimes(1)
+  })
+
+  it('Escape puts the Animation Painter down before it deselects', () => {
+    const setAnimPainter = vi.fn()
+    const setSelectedIds = vi.fn()
+    const ctx = makeCtx({
+      animPainter: [{ sourceId: 'a' }],
+      setAnimPainter,
+      setSelectedIds,
+      setStatus: vi.fn(),
+      selectedIds: ['a'],
+    })
+    const esc = keydown('Escape', { metaKey: false })
+    handleGlobalKeydown(ctx, esc)
+    expect(setAnimPainter).toHaveBeenCalledWith(null)
+    expect(setSelectedIds).not.toHaveBeenCalled()
+    expect(esc.defaultPrevented).toBe(true)
+  })
+})
+
+describe('a pick inside a chart', () => {
+  it('Escape steps from the point to its series, then to the chart, then deselects', () => {
+    const setChartPick = vi.fn()
+    const setSelectedIds = vi.fn()
+    const press = (chartPick: object | null) => {
+      const esc = keydown('Escape', { metaKey: false })
+      handleGlobalKeydown(
+        makeCtx({ selectedIds: ['c'], chartPick, setChartPick, setSelectedIds }),
+        esc,
+      )
+      expect(esc.defaultPrevented).toBe(true)
+    }
+    press({ sourceId: 'c', row: 1, pt: 2 })
+    expect(setChartPick).toHaveBeenLastCalledWith({ sourceId: 'c', row: 1 })
+    press({ sourceId: 'c', row: 1 })
+    expect(setChartPick).toHaveBeenLastCalledWith(null)
+    expect(setSelectedIds).not.toHaveBeenCalled()
+    press(null)
+    expect(setChartPick).toHaveBeenCalledTimes(2)
+    expect(setSelectedIds).toHaveBeenCalledWith([])
+  })
+})
+
+describe('cells picked in a table', () => {
+  const cells = [0, 1].flatMap((row) => [0, 1].map((col) => ({ row, col })))
+  const ref = { row: 0, col: 0 }
+  const pickCtx = () =>
+    makeCtx({
+      selectedIds: ['tbl'],
+      slide: { nodes: [{ type: 'table', sourceId: 'tbl', cells }] },
+      tableRange: { sourceId: 'tbl', anchor: ref, focus: ref },
+      setTableRange: vi.fn(),
+      setSelectedIds: vi.fn(),
+    })
+  const plain = (key: string) => new KeyboardEvent('keydown', { key, cancelable: true })
+
+  beforeEach(() => {
+    document.body.innerHTML = ''
+    ;(document.activeElement as HTMLElement | null)?.blur?.()
+  })
+
+  it('Tab, an arrow and Esc move or drop the pick while the focus is on the canvas', () => {
+    const ctx = pickCtx()
+    for (const key of ['Tab', 'ArrowRight', 'Escape']) {
+      const e = plain(key)
+      handleGlobalKeydown(ctx, e)
+      expect(e.defaultPrevented).toBe(true)
+    }
+    // Tab goes through the table action, which adds a row past the last cell
+    expect(tableActions.tabPick).toHaveBeenCalledWith(ctx, 1)
+    expect(ctx.setTableRange).toHaveBeenCalledTimes(2)
+    expect(ctx.setTableRange).toHaveBeenLastCalledWith(null)
+  })
+
+  it('leaves the same keys to a ribbon control that has the focus', () => {
+    const button = document.createElement('button')
+    document.body.append(button)
+    button.focus()
+    const ctx = pickCtx()
+    const tab = plain('Tab')
+    handleGlobalKeydown(ctx, tab)
+    expect(tab.defaultPrevented).toBe(false)
+    const enter = plain('Enter')
+    handleGlobalKeydown(ctx, enter)
+    expect(enter.defaultPrevented).toBe(false)
+    // an arrow there is what it is for any selected object, not a move of the pick
+    handleGlobalKeydown(ctx, plain('ArrowRight'))
+    expect(ctx.setTableRange).not.toHaveBeenCalled()
+  })
+
+  it('a typed character opens the anchor cell and replaces its text', () => {
+    const ctx = makeCtx({
+      selectedIds: ['tbl'],
+      slide: { nodes: [{ type: 'table', sourceId: 'tbl', cells }] },
+      tableRange: { sourceId: 'tbl', anchor: { row: 1, col: 0 }, focus: { row: 1, col: 1 } },
+      setEditing: vi.fn(),
+      setEditingCell: vi.fn(),
+    })
+    const e = plain('x')
+    handleGlobalKeydown(ctx, e)
+    expect(e.defaultPrevented).toBe(true)
+    expect(ctx.setEditingCell).toHaveBeenCalledWith({
+      sourceId: 'tbl',
+      row: 1,
+      col: 0,
+      replaceWith: 'x',
+    })
+  })
+
+  it('a typed character with the focus on a ribbon control does not open a cell', () => {
+    const button = document.createElement('button')
+    document.body.append(button)
+    button.focus()
+    const ctx = makeCtx({
+      selectedIds: ['tbl'],
+      slide: { nodes: [{ type: 'table', sourceId: 'tbl', cells }] },
+      tableRange: { sourceId: 'tbl', anchor: ref, focus: ref },
+      setEditingCell: vi.fn(),
+    })
+    handleGlobalKeydown(ctx, plain('x'))
+    expect(ctx.setEditingCell).not.toHaveBeenCalled()
+  })
+
+  it('Delete empties the picked cells, and never the table, whichever control has the focus', () => {
+    const button = document.createElement('button')
+    document.body.append(button)
+    button.focus()
+    const ctx = pickCtx()
+    for (const key of ['Delete', 'Backspace']) {
+      const e = plain(key)
+      handleGlobalKeydown(ctx, e)
+      expect(e.defaultPrevented).toBe(true)
+    }
+    expect(tableActions.clearTarget).toHaveBeenCalledTimes(2)
+    expect(clipboardActions.deleteSelected).not.toHaveBeenCalled()
+    handleGlobalKeydown(ctx, plain('Escape'))
+    expect(ctx.setTableRange).toHaveBeenLastCalledWith(null)
+    expect(ctx.setSelectedIds).not.toHaveBeenCalled()
+  })
+})
+
+describe('Tab cycle and Option+arrow rotation', () => {
+  const key = (k: string, init: KeyboardEventInit = {}) =>
+    new KeyboardEvent('keydown', { key: k, cancelable: true, ...init })
+  const box = { x: 10, y: 20, w: 100, h: 50, rotationDeg: 350 }
+  const nodes = [
+    { sourceId: 'bg', type: 'picture', background: true, box },
+    { sourceId: 'a', type: 'shape', box },
+    { sourceId: 'deco', type: 'shape', decoration: true, box },
+    {
+      sourceId: 'g',
+      type: 'group',
+      box,
+      children: [
+        { sourceId: 'g1', type: 'shape', box },
+        { sourceId: 'g2', type: 'shape', box },
+      ],
+    },
+    { sourceId: 'line', type: 'shape', line: {}, box },
+  ]
+  const ctxFor = (selectedIds: string[], over: Record<string, unknown> = {}) =>
+    makeCtx({
+      selectedIds,
+      slide: { nodes },
+      setSelectedIds: vi.fn(),
+      onTransform: vi.fn(async () => {}),
+      findNodeCtx: (id: string) => {
+        const top = nodes.find((n) => n.sourceId === id)
+        if (top) return { node: top }
+        const child = nodes[3]!.children!.find((n) => n.sourceId === id)
+        return child ? { node: child, groupId: 'g' } : null
+      },
+      ...over,
+    })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    document.body.innerHTML = ''
+  })
+
+  /** one Tab press from a selection: what is selected next, and the group it is inside */
+  const press = (sel: string | null, entered: string | null, shiftKey = false) => {
+    const ctx = ctxFor(sel ? [sel] : [], {
+      enteredGroupId: entered,
+      setEnteredGroupId: vi.fn(),
+      groupIdOf: (id: string) => (entered && ['g1', 'g2'].includes(id) ? entered : undefined),
+    })
+    handleGlobalKeydown(ctx, key('Tab', { shiftKey }))
+    const group = vi.mocked(ctx.setEnteredGroupId).mock.calls[0]
+    return {
+      id: (vi.mocked(ctx.setSelectedIds).mock.calls[0]![0] as string[])[0]!,
+      entered: group ? (group[0] as string | null) : entered,
+    }
+  }
+
+  it('Tab walks the objects back to front, goes into a group after selecting it, and wraps', () => {
+    const order: string[] = []
+    let at: { id: string | null; entered: string | null } = { id: null, entered: null }
+    for (let i = 0; i < 6; i++) {
+      at = press(at.id, at.entered)
+      order.push(`${at.id}${at.entered ? ` in ${at.entered}` : ''}`)
+    }
+    // the group, its two members, then out to the next object
+    expect(order).toEqual(['a', 'g', 'g1 in g', 'g2 in g', 'line', 'a'])
+  })
+
+  it('Shift+Tab walks back: from the first member to the group, from the next object to the last member', () => {
+    expect(press('g2', 'g', true)).toEqual({ id: 'g1', entered: 'g' })
+    expect(press('g1', 'g', true)).toEqual({ id: 'g', entered: null })
+    expect(press('g', null, true)).toEqual({ id: 'a', entered: null })
+    expect(press('a', null, true)).toEqual({ id: 'line', entered: null })
+    expect(press('line', null, true)).toEqual({ id: 'g2', entered: 'g' })
+  })
+
+  it('Option+Right and Option+Left turn the shape 15 degrees', () => {
+    const right = ctxFor(['a'])
+    const e = key('ArrowRight', { altKey: true })
+    handleGlobalKeydown(right, e)
+    expect(e.defaultPrevented).toBe(true)
+    expect(right.onTransform).toHaveBeenCalledWith(
+      'a',
+      { x: 10, y: 20, w: 100, h: 50, rotationDeg: 5 },
+      undefined,
+      undefined,
+    )
+    const left = ctxFor(['a'])
+    handleGlobalKeydown(left, key('ArrowLeft', { altKey: true }))
+    expect(vi.mocked(left.onTransform).mock.calls[0]![1]).toMatchObject({ rotationDeg: 335 })
+  })
+
+  it('Option+Up, a connector and the master view are left alone', () => {
+    const up = ctxFor(['a'])
+    const e = key('ArrowUp', { altKey: true })
+    handleGlobalKeydown(up, e)
+    expect(e.defaultPrevented).toBe(false)
+    const line = ctxFor(['line'])
+    handleGlobalKeydown(line, key('ArrowRight', { altKey: true }))
+    const master = ctxFor(['a'], { masterItems: [] })
+    handleGlobalKeydown(master, key('ArrowRight', { altKey: true }))
+    const table = ctxFor(['t'], {
+      findNodeCtx: () => ({ node: { sourceId: 't', type: 'table', box } }),
+    })
+    handleGlobalKeydown(table, key('ArrowRight', { altKey: true }))
+    for (const c of [up, line, master, table]) expect(c.onTransform).not.toHaveBeenCalled()
   })
 })

@@ -115,6 +115,7 @@ test.describe('Docs ribbon follows the window width', () => {
       }
       const ladder: Record<string, Form[]> = { pages: [], links: [], text: [], proofing: [] }
       const widths = [1700, 1500, 1300, 1100, 900]
+      const changes: Form[] = []
       const cardCounts: number[] = []
       for (const width of widths) {
         await resize(width)
@@ -128,6 +129,7 @@ test.describe('Docs ribbon follows the window width', () => {
         await shot(`insert-${width}`)
         await showTab(page, 'Review')
         ladder.proofing.push(await formOf(page, 'Word Count'))
+        changes.push(await formOf(page, 'Previous Change'))
         await shot(`review-${width}`)
         await showTab(page, 'Home')
         // the cards and the Styles button are one or the other
@@ -169,6 +171,13 @@ test.describe('Docs ribbon follows the window width', () => {
       // Word folds Links before Pages
       for (let i = 0; i < widths.length; i += 1) {
         expect(step[ladder.links[i]]).toBeGreaterThanOrEqual(step[ladder.pages[i]])
+      }
+
+      // Previous / Next Change go from buttons straight to icons, as in Word
+      expect(changes).not.toContain('stack')
+      expect(changes.at(-1)).not.toBe('buttons')
+      for (let i = 0; i < widths.length; i += 1) {
+        if (changes[i] !== 'buttons') expect(ladder.proofing[i]).not.toBe('buttons')
       }
 
       expect(cardCounts.at(-1)).toBe(0)

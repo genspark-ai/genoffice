@@ -9,12 +9,37 @@
  * independent right-side range + tick labels). Unrecognized types fall back to a
  * placeholder chip upstream.
  */
-import type { ChartModel, Fill } from '@genoffice/pptx-engine'
+import type { ChartModel, ChartWall, Fill } from '@genoffice/pptx-engine'
 import type { ChartRenderNode } from './render-tree'
 import type { PlacedBox } from './coords'
 import { emuToPx, ptToPx, type Viewport } from './coords'
 import type { FontMetricsProvider, RunStyle } from './metrics'
 import { resolveFill, type MediaResolver } from './fill'
+import {
+  AREA_SLAB,
+  FACE_SHADE,
+  LINE_RIBBON,
+  STAGE_FIT,
+  WALL_THICKNESS_PER_PCT,
+  eyeDistance,
+  fitStage,
+  hullOf,
+  paintOrder,
+  pieSolid,
+  polyPath,
+  resolveView3D,
+  gradientBandCount,
+  gradientBands,
+  gradientColorAt,
+  type StageGradient,
+  shadeOfNormal,
+  solidFaces,
+  sphereDiscs,
+  taperAt,
+  type BarShape3D,
+  type SolidSpec,
+  type Vec3,
+} from './chart-3d'
 
 /** Default series palette (approximation of PowerPoint's default theme accent sequence). */
 const PALETTE = ['#4472C4', '#ED7D31', '#A5A5A5', '#FFC000', '#5B9BD5', '#70AD47']
@@ -361,7 +386,120 @@ function shiftChartNode(node: ChartRenderNode, dy: number): void {
   for (const s of node.swatches) s.y += dy
   for (const w of node.wedges ?? []) w.cy += dy
   for (const p of node.paths ?? []) p.dy = (p.dy ?? 0) + dy
+  for (const p of node.picks ?? []) {
+    if ('cy' in p) p.cy += dy
+    else if ('py' in p) p.py += dy
+    else if ('poly' in p) for (let i = 1; i < p.poly.length; i += 2) p.poly[i] = p.poly[i]! + dy
+    else if ('y1' in p) {
+      p.y1 += dy
+      p.y2 += dy
+    } else p.y += dy
+  }
   if (node.plotRect) node.plotRect.y += dy
+}
+
+function pickRect(
+  node: ChartRenderNode,
+  row: number,
+  pt: number,
+  rect: { x: number; y: number; w: number; h: number },
+): void {
+  ;(node.picks ??= []).push({ row, pt, ...rect })
+}
+
+type BarLabelPos = 'outEnd' | 'inEnd' | 'ctr'
+
+/**
+ * The position a bar's label takes: the one the file names where bars have it, else beyond
+ * the end of a clustered bar and the middle of a stacked segment. A stacked bar has no
+ * outside end (PowerPoint does not offer it there), so one is never drawn beyond its segment.
+ */
+function barLabelPos(model: ChartModel, stacked: boolean): BarLabelPos {
+  const said = model.dataLabelPos
+  if (said === 'inEnd' || said === 'ctr') return said
+  return stacked ? 'ctr' : 'outEnd'
+}
+
+/**
+ * Where a bar's label lies along the bar's length, between the bar's ends `lo` and `hi` on
+ * screen: the middle for `ctr`, else the near edge of a text `extent` long, a `margin`
+ * inside or outside the end the value points to. One rule for columns (top to bottom) and
+ * bars (left to right), clustered and stacked.
+ */
+function barLabelAlong(
+  pos: BarLabelPos,
+  lo: number,
+  hi: number,
+  tipAtLo: boolean,
+  extent: number,
+  margin: number,
+  beyond = 0,
+): number {
+  if (pos === 'ctr') return (lo + hi) / 2
+  if (pos === 'inEnd') return tipAtLo ? lo + margin : hi - margin - extent
+  return tipAtLo ? lo - margin - extent - beyond : hi + margin + beyond
+}
+
+/** Whether an axis has a line to draw, and so tick marks: not when it is deleted or its line is switched off */
+const axisLineDrawn = (ax: { hidden?: boolean; lineHidden?: boolean } | undefined): boolean =>
+  !ax?.hidden && !ax?.lineHidden
+
+/** How far a major tick mark stands out from its axis line */
+const majorTickLen = (scale: number): number => ptToPx(4, scale)
+
+/** The tick PowerPoint draws for a stock series' `dot` marker: half the marker size long, a quarter thick */
+function stockDotTick(sizePt: number, scale: number): { lenPx: number; widthPx: number } {
+  return { lenPx: ptToPx(sizePt / 2, scale), widthPx: Math.max(1, ptToPx(sizePt / 4, scale)) }
+}
+
+type PickPoint = { x: number; y: number; pt: number }
+
+/**
+ * The picks of a series drawn through its points: each point, and when a line joins them
+ * each half of a segment for the point it ends at. A fill reaches the series, not one point.
+ */
+function pickLine(
+  node: ChartRenderNode,
+  row: number,
+  at: PickPoint[],
+  opts: { line: boolean; widthPx: number; markerR: number; closed?: boolean },
+): void {
+  const picks = (node.picks ??= [])
+  const fill = 'series' as const
+  if (opts.line && at.length >= 2) {
+    const last = opts.closed ? at.length : at.length - 1
+    for (let i = 0; i < last; i++) {
+      const a = at[i]!
+      const b = at[(i + 1) % at.length]!
+      const mx = (a.x + b.x) / 2
+      const my = (a.y + b.y) / 2
+      picks.push({ row, pt: a.pt, fill, x1: a.x, y1: a.y, x2: mx, y2: my, tol: opts.widthPx })
+      picks.push({ row, pt: b.pt, fill, x1: mx, y1: my, x2: b.x, y2: b.y, tol: opts.widthPx })
+    }
+  }
+  for (const p of at) picks.push({ row, pt: p.pt, fill, px: p.x, py: p.y, r: opts.markerR })
+}
+
+/**
+ * The picks of a filled band: the strip around each point, from halfway to its neighbours,
+ * between the band's top and `bottom`; the point itself sits on the top edge.
+ */
+function pickArea(node: ChartRenderNode, row: number, top: PickPoint[], bottom: number[]): void {
+  const picks = (node.picks ??= [])
+  const fill = 'series' as const
+  const mid = (a: number, b: number) => (a + b) / 2
+  top.forEach((p, i) => {
+    const l = top[i - 1] ?? p
+    const r = top[i + 1] ?? p
+    const bl = bottom[i - 1] ?? bottom[i]!
+    const br = bottom[i + 1] ?? bottom[i]!
+    const poly = [
+      ...[mid(l.x, p.x), mid(l.y, p.y), p.x, p.y, mid(r.x, p.x), mid(r.y, p.y)],
+      ...[mid(r.x, p.x), mid(br, bottom[i]!), p.x, bottom[i]!, mid(l.x, p.x), mid(bl, bottom[i]!)],
+    ]
+    picks.push({ row, pt: p.pt, fill, poly })
+  })
+  for (const p of top) picks.push({ row, pt: p.pt, fill, px: p.x, py: p.y, r: 0 })
 }
 
 /** Per-point picture/gradient fill (c:dPt blipFill) → bar `fill`; solid colors stay on `color`. */
@@ -387,35 +525,39 @@ function buildChartNodeInner(
   if (model.kind === 'pie') return buildPieNode(id, sourceId, model, box, vp, metrics, titleTopPx)
   if (model.kind === 'scatter') return buildScatterNode(id, sourceId, model, box, vp, metrics)
   if (model.kind === 'radar') return buildRadarNode(id, sourceId, model, box, vp, metrics)
+  if (model.kind === 'surface') return buildSurfaceNode(id, sourceId, model, box, vp, metrics)
   if (model.kind === 'funnel') return buildFunnelNode(id, sourceId, model, box, vp, metrics)
   if (model.kind === 'sunburst') return buildSunburstNode(id, sourceId, model, box, vp, metrics)
+  if (model.kind === 'treemap') return buildTreemapNode(id, sourceId, model, box, vp, metrics)
+  if (model.kind === 'waterfall') return buildWaterfallNode(id, sourceId, model, box, vp, metrics)
+  if (model.kind === 'histogram' || model.kind === 'pareto')
+    return buildBinnedNode(id, sourceId, model, box, vp, metrics)
+  if (model.kind === 'boxWhisker') return buildBoxWhiskerNode(id, sourceId, model, box, vp, metrics)
+  // 3-D bars in every grouping and direction, 3-D lines and 3-D areas stand on the stage,
+  // together where a plot area holds more than one of them; a chart that mixes them with a
+  // flat type, or horizontal bars with another type, stays on the flat pipeline
+  const stageKinds = new Set(model.series.map((s) => s.plotKind ?? model.kind))
+  if (
+    (model.kind === 'bar' || model.kind === 'line' || model.kind === 'area') &&
+    [...stageKinds].every((k) =>
+      k === 'bar' ? model.bar3D : k === 'line' ? model.line3D : k === 'area' && model.area3D,
+    ) &&
+    !(stageKinds.size > 1 && model.barDir === 'bar')
+  ) {
+    const staged = buildStage3DNode(id, sourceId, model, box, vp, metrics)
+    if (staged) return staged
+  }
   if (model.kind === 'bar' && model.barDir === 'bar') {
     return buildHBarNode(id, sourceId, model, box, vp, metrics, media)
-  }
-  // True 3D columns: non-stacked pure-bar charts only ('standard' spreads series along
-  // the depth axis, the 3D default); stacked/combo stay on the pseudo-3D path
-  if (
-    model.kind === 'bar' &&
-    model.bar3D &&
-    ['standard', 'clustered'].includes(model.grouping ?? 'clustered') &&
-    model.series.every((s) => !s.plotKind || s.plotKind === 'bar')
-  ) {
-    const b3 = buildBar3DNode(id, sourceId, model, box, vp, metrics)
-    if (b3) return b3
-  }
-  if (
-    model.kind === 'area' &&
-    model.area3D &&
-    model.series.every((s) => !s.plotKind || s.plotKind === 'area')
-  ) {
-    const a3 = buildArea3DNode(id, sourceId, model, box, vp, metrics)
-    if (a3) return a3
   }
   if (model.kind !== 'line' && model.kind !== 'bar' && model.kind !== 'area') return null
 
   const grouping =
     model.kind === 'bar' ? (model.grouping ?? 'clustered') : (model.grouping ?? 'standard')
   const stacked = grouping === 'stacked' || grouping === 'percentStacked'
+  // an area group beside another leading type stacks by its own grouping
+  const areaGrouping = model.areaGrouping ?? grouping
+  const areaStacked = areaGrouping === 'stacked' || areaGrouping === 'percentStacked'
   // Combo charts: each series dispatches by its own plotKind (bars draw bars, line/area draw lines), sharing the category axis
   const serKind = (ser: (typeof model.series)[number]) => ser.plotKind ?? model.kind
   const barSeriesIdx = model.series
@@ -523,6 +665,28 @@ function buildChartNodeInner(
     const overlayVals = model.series.filter((s) => !isStackSer(s) && !onSecAxis(s)).flatMap(numVals)
     dataMax = arrayMax(overlayVals, arrayMax(posSums, 0))
     dataMin = arrayMin(overlayVals, arrayMin(negSums, 0))
+  } else if (areaStacked) {
+    // only the areas pile up: the other series are measured as they are
+    const isArea = (s: (typeof model.series)[number]) => serKind(s) === 'area' && !onSecAxis(s)
+    const sums = (pick: (v: number) => number) =>
+      Array.from({ length: catCount }, (_, i) =>
+        model.series.reduce((a, s) => a + (isArea(s) ? pick(s.values[i] ?? 0) : 0), 0),
+      )
+    const others = model.series.filter((s) => !isArea(s) && !onSecAxis(s)).flatMap(numVals)
+    dataMax = arrayMax(
+      others,
+      arrayMax(
+        sums((v) => Math.max(v, 0)),
+        0,
+      ),
+    )
+    dataMin = arrayMin(
+      others,
+      arrayMin(
+        sums((v) => Math.min(v, 0)),
+        0,
+      ),
+    )
   } else {
     dataMax = arrayMax(priVals, 0)
     dataMin = arrayMin(priVals, 0)
@@ -941,7 +1105,8 @@ function buildChartNodeInner(
   // x axis at the category-axis crossing (autoZero clamped into the range; 3D stages
   // keep it on the front floor edge) + y axis (left, on the back wall; skipped when deleted)
   const crossY = depth3d ? plot.y + plot.h : yOf(Math.min(Math.max(0, min), max))
-  if (!model.catAxis?.lineHidden)
+  const catLine = axisLineDrawn(model.catAxis)
+  if (catLine)
     node.axisLines.push({
       x1: plot.x,
       y1: crossY,
@@ -951,7 +1116,8 @@ function buildChartNodeInner(
       widthPx: axisW,
     })
   const valAxisX = valRight ? plot.x + plot.w : plot.x + depth3d * 0.5
-  if (!valHidden && !model.valAxis?.lineHidden)
+  const tickLen = majorTickLen(vp.scale)
+  if (axisLineDrawn(model.valAxis)) {
     node.axisLines.push({
       x1: valAxisX,
       y1: plot.y - depth3d,
@@ -960,6 +1126,13 @@ function buildChartNodeInner(
       color: axisColor,
       widthPx: axisW,
     })
+    if (model.valAxis?.majorTickOut)
+      for (const t of ticks) {
+        const y = yOf(t) - depth3d
+        const x2 = valAxisX + (valRight ? tickLen : -tickLen)
+        node.axisLines.push({ x1: valAxisX, y1: y, x2, y2: y, color: axisColor, widthPx: axisW })
+      }
+  }
 
   // Secondary value axis (right): axis line + independent tick labels; gridlines are drawn for the primary only, so two grids don't fight
   if (sec) {
@@ -1036,6 +1209,19 @@ function buildChartNodeInner(
   // ── Category labels (all shown: horizontal, wrapped horizontal, or rotated when crowded) ──
   const n = Math.max(model.categories.length, 1)
   const slotW = plot.w / n
+  // category tick marks stand at the slot boundaries, below the axis line
+  if (model.catAxis?.majorTickOut && catLine)
+    for (let k = 0; k <= n; k++) {
+      const x = plot.x + k * slotW
+      node.axisLines.push({
+        x1: x,
+        y1: crossY,
+        x2: x,
+        y2: crossY + tickLen,
+        color: axisColor,
+        widthPx: axisW,
+      })
+    }
   // c:orientation maxMin on the category axis flips the category order (first slot on the right)
   const catSlot = model.catAxis?.reversed ? (i: number) => n - 1 - i : (i: number) => i
   // Category-axis vertical gridlines: majors at slot boundaries, minors at slot midpoints
@@ -1198,7 +1384,16 @@ function buildChartNodeInner(
   const dlSpcPx = model.dataLabelSpcPt ? ptToPx(model.dataLabelSpcPt, vp.scale) : 0
   const dlVertical = model.dataLabelRotDeg === -90
   // Data labels (c:dLbls showVal): white centered inside stacked segments, dark gray outside points/bars otherwise
-  const dLbl = (si: number, catIdx: number, cx: number, y: number, v: number, inside: boolean) => {
+  const dLbl = (
+    si: number,
+    catIdx: number,
+    cx: number,
+    y: number,
+    v: number,
+    inside: boolean,
+    // `cx` is the label's left edge instead of its middle
+    fromLeft = false,
+  ) => {
     if (!(model.series[si]?.dataLabels ?? model.dataLabels)) return
     const text = applyCaps(
       composeDataLabel(model, si, catIdx, fmtDataLabel(v, labelFmt(model, si))),
@@ -1214,7 +1409,7 @@ function buildChartNodeInner(
     const vert = dlVertical ? rotatedLabelOrigin(cx, y, w, size, inside) : null
     node.labels.push({
       text,
-      x: vert ? vert.x : cx - w / 2,
+      x: vert ? vert.x : fromLeft ? cx : cx - w / 2,
       y: vert ? vert.y : y,
       ...(vert ? { rotationDeg: -90 } : {}),
       ...(dlSpcPx ? { letterSpacingPx: dlSpcPx } : {}),
@@ -1225,6 +1420,22 @@ function buildChartNodeInner(
       ...((ov?.text != null ? ov.bold : dlBold) ? { bold: true } : {}),
       ...labelBoxOf(model, si, catIdx, w),
     })
+  }
+  // A column's label, where its position puts it: in the middle of the column in white, or a
+  // little inside or beyond the end its value points to
+  const columnLabel = (
+    si: number,
+    i: number,
+    cx: number,
+    yTop: number,
+    yBot: number,
+    tipAbove: boolean,
+    v: number,
+    stackedBar: boolean,
+  ) => {
+    const pos = barLabelPos(model, stackedBar)
+    const along = barLabelAlong(pos, yTop, yBot, tipAbove, dlSize, dlSize * 0.15, depth3d)
+    dLbl(si, i, cx, pos === 'ctr' ? along - dlSize * 0.55 : along, v, pos === 'ctr')
   }
   if (barSeriesIdx.length && stacked) {
     // Stacked columns: one bar per category, series accumulate along the value axis (positive up, negative down)
@@ -1255,7 +1466,8 @@ function buildChartNodeInner(
           color,
           ...pointFill(ser.pointFills?.[i]),
         })
-        dLbl(si, i, x + barW / 2, (yTop + yBot) / 2 - dlSize * 0.55, ser.values[i]!, true)
+        pickRect(node, si, i, { x, y: yTop, w: barW, h: Math.max(yBot - yTop, 0.5) })
+        columnLabel(si, i, x + barW / 2, yTop, yBot, v >= 0 !== rev, ser.values[i]!, true)
       })
     }
   } else if (barSeriesIdx.length) {
@@ -1285,17 +1497,10 @@ function buildChartNodeInner(
           color: ser.pointColors?.[i] ?? color,
           ...pointFill(ser.pointFills?.[i]),
         })
+        pickRect(node, si, i, { x, y: yTop, w: barW, h: Math.max(yBot - yTop, 0.5) })
         // 3D bars: the label clears the box's top face (its back edge rises depth3d above
         // the front top). The outer tip flips with a reversed axis (screen-space edges).
-        const tipAbove = v >= 0 !== rev
-        dLbl(
-          si,
-          i,
-          x + barW / 2,
-          tipAbove ? yTop - dlSize * 1.15 - depth3d : yBot + dlSize * 0.15 + depth3d,
-          v,
-          false,
-        )
+        columnLabel(si, i, x + barW / 2, yTop, yBot, v >= 0 !== rev, v, false)
       })
     })
   }
@@ -1304,6 +1509,11 @@ function buildChartNodeInner(
     const markerR = Math.max(2, ptToPx(3, vp.scale))
     // Stacked areas accumulate per category; percentStacked normalizes to column totals
     const areaCum: number[] = new Array(n).fill(0)
+    // where the line series pass each category, for drop lines and high-low lines
+    const lineYs: number[][] = []
+    // and where the tops of the areas do
+    const areaYs: number[][] = []
+    let areaPicksUnder = 0
     // Pure-line-chart stacking accumulator (see isStackSer)
     const lineCum: number[] = new Array(n).fill(0)
     const areaTotals: number[] = Array.from({ length: n }, (_, i) =>
@@ -1321,27 +1531,51 @@ function buildChartNodeInner(
       const color = seriesColor(si)
       // Stacked area: bands accumulate per category (even for sparse series) and label
       // at the band center; handled before the pts-based path and its length guard
-      if (k === 'area' && stacked && !secSer) {
+      if (k === 'area' && areaStacked && !secSer) {
         const top: number[] = []
         const bottom: number[] = []
         for (let i = 0; i < n; i++) {
           let v = ser.values[i] ?? 0
-          if (grouping === 'percentStacked') v = (v / (areaTotals[i] || 1)) * 100
+          if (areaGrouping === 'percentStacked') v = (v / (areaTotals[i] || 1)) * 100
           const x = plot.x + (catSlot(i) + 0.5) * slotW
           const y0 = yOf(areaCum[i]!)
           bottom.push(x, y0)
           areaCum[i]! += v
           const y1 = yOf(areaCum[i]!)
           top.push(x, y1)
+          ;(areaYs[i] ??= []).push(y1)
           if (ser.values[i] != null)
             dLbl(si, i, x, (y0 + y1) / 2 - dlSize * 0.55, ser.values[i]!, true)
         }
+        const picksBefore = node.picks?.length ?? 0
+        pickArea(
+          node,
+          si,
+          Array.from({ length: n }, (_, i) => ({ x: top[2 * i]!, y: top[2 * i + 1]!, pt: i })),
+          Array.from({ length: n }, (_, i) => bottom[2 * i + 1]!),
+        )
+        // what is drawn under the columns is also picked after them
+        if (model.areaUnderBars && node.picks) {
+          const own = node.picks.splice(picksBefore)
+          node.picks.splice(areaPicksUnder, 0, ...own)
+          areaPicksUnder += own.length
+        }
         for (let i = bottom.length - 2; i >= 0; i -= 2) top.push(bottom[i]!, bottom[i + 1]!)
-        node.polylines.push({ points: top, color, widthPx: 1, closed: true, fill: color })
+        if (model.areaUnderBars) {
+          // paths are painted before the bars: the columns of the combo stand in front
+          const d = top.reduce((out, v, i) => out + (i % 2 ? `${v} ` : `${i ? 'L' : 'M'}${v} `), '')
+          ;(node.paths ??= []).push({ d: `${d}Z`, fill: color })
+        } else {
+          node.polylines.push({ points: top, color, widthPx: 1, closed: true, fill: color })
+        }
         return
       }
       const lineStack = k === 'line' && stacked && !secSer && model.kind === 'line'
       const pts: number[] = []
+      const at: PickPoint[] = []
+      // a stock series is nothing but its marks, which no fill reaches
+      const pickMark = (x: number, y: number, w: number, h: number, pt: number) =>
+        (node.picks ??= []).push({ row: si, pt, fill: 'none', x, y: y - h / 2, w, h })
       ser.values.forEach((v, i) => {
         if (v == null || i >= n) return
         const x = plot.x + (catSlot(i) + 0.5) * slotW
@@ -1352,18 +1586,54 @@ function buildChartNodeInner(
         }
         const y = yOfSer(vv)
         pts.push(x, y)
-        if (k === 'line' && ser.marker) node.markers.push({ x, y, r: markerR, color })
-        dLbl(si, i, x, y - dlSize * 1.3, v, false)
+        at.push({ x, y, pt: i })
+        if (k === 'line' && ser.marker) {
+          // a stock close is a tick that starts on the high-low line and runs right
+          const tick = ser.markerDot
+            ? stockDotTick(ser.markerDot.size, vp.scale)
+            : // the `dash` this app wrote for a close before it wrote the dot
+              ser.markerDash && model.stock?.appWritten
+              ? { lenPx: markerR * 3, widthPx: Math.max(1.5, ptToPx(1.5, vp.scale)) }
+              : null
+          if (tick)
+            node.polylines.push({ points: [x, y, x + tick.lenPx, y], color, widthPx: tick.widthPx })
+          else node.markers.push({ x, y, r: markerR, color })
+          // picked over the tick's length, on a band a pointer can land on
+          if (ser.fromStock && tick)
+            pickMark(x, y, tick.lenPx, Math.max(tick.widthPx, markerR * 2), i)
+          else if (ser.fromStock) pickMark(x - markerR, y, markerR * 2, markerR * 2, i)
+        }
+        // c:dLblPos of a line's point: right of it, centred on it, or (unsaid) above it
+        const pos =
+          k === 'line' ? (pointLabelOverride(model, si, i)?.pos ?? model.dataLabelPos) : undefined
+        if (pos === 'r') dLbl(si, i, x + markerR + 4, y - dlSize * 0.55, v, false, true)
+        else if (pos === 'ctr') dLbl(si, i, x, y - dlSize * 0.55, v, false)
+        else dLbl(si, i, x, y - dlSize * 1.3, v, false)
+        if (k === 'line' && !ser.fromStock) (lineYs[i] ??= []).push(y)
+        if (k === 'area') (areaYs[i] ??= []).push(y)
       })
-      if (pts.length < 4) return
       // Stock series never connect points; whiskers/up-down bars are drawn below
       // (overlay line series from a combined c:lineChart keep their connectors)
       if (ser.fromStock) return
+      const serLineW = ser.lineWidthPt ? Math.max(1, ptToPx(ser.lineWidthPt, vp.scale)) : lineW
+      if (k !== 'area')
+        pickLine(node, si, at, {
+          line: at.length >= 2,
+          widthPx: serLineW,
+          markerR: ser.marker ? markerR : 0,
+        })
+      if (pts.length < 4) return
       if (k === 'area') {
         // Area chart: the polyline closes to the zero baseline (clamped to the axis when out of range), solid fill
         const sMin = secSer ? sec!.min : min
         const sMax = secSer ? sec!.max : max
         const baseY = yOfSer(Math.min(Math.max(0, sMin), sMax))
+        pickArea(
+          node,
+          si,
+          at,
+          at.map(() => baseY),
+        )
         node.polylines.push({
           points: [pts[0]!, baseY, ...pts, pts[pts.length - 2]!, baseY],
           color,
@@ -1372,7 +1642,7 @@ function buildChartNodeInner(
           fill: color,
         })
       } else {
-        const w = ser.lineWidthPt ? Math.max(1, ptToPx(ser.lineWidthPt, vp.scale)) : lineW
+        const w = serLineW
         node.polylines.push({
           points: pts,
           color,
@@ -1382,6 +1652,41 @@ function buildChartNodeInner(
         })
       }
     })
+    // c:dropLines: from each category's highest point to the category axis, wherever the
+    // value axis puts it; c:hiLowLines: from its highest to its lowest point
+    // an area's drop lines lie over its fills, so they are drawn after them
+    if (model.dropLines && model.kind === 'area') {
+      const widthPx = Math.max(1, ptToPx(0.75, vp.scale))
+      areaYs.forEach((ys, i) => {
+        if (!ys?.length) return
+        const x = plot.x + (catSlot(i) + 0.5) * slotW
+        const top = Math.min(...ys)
+        if (top !== crossY)
+          node.polylines.push({
+            points: [x, Math.min(top, crossY), x, Math.max(top, crossY)],
+            color: '#000000',
+            widthPx,
+          })
+      })
+    }
+    if (model.dropLines || model.hiLowLines) {
+      const widthPx = Math.max(1, ptToPx(0.75, vp.scale))
+      lineYs.forEach((ys, i) => {
+        if (!ys?.length) return
+        const x = plot.x + (catSlot(i) + 0.5) * slotW
+        const top = Math.min(...ys)
+        const to = model.dropLines ? crossY : Math.max(...ys)
+        if (to !== top)
+          node.axisLines.push({
+            x1: x,
+            y1: Math.min(top, to),
+            x2: x,
+            y2: Math.max(top, to),
+            color: '#000000',
+            widthPx,
+          })
+      })
+    }
   }
 
   // ── Stock whiskers / up-down bars ────────────────────────────────
@@ -1393,6 +1698,9 @@ function buildChartNodeInner(
     const openSer = stockSers.length >= 4 ? stockSers[0] : undefined
     const closeSer = stockSers.length >= 3 ? stockSers[stockSers.length - 1] : undefined
     const lineWidth = Math.max(1, ptToPx(1, vp.scale))
+    const widthOf = (line: { widthPt?: number } | undefined) =>
+      line?.widthPt ? Math.max(0.5, ptToPx(line.widthPt, vp.scale)) : lineWidth
+    const { hiLowLine, upBar, downBar } = model.stock
     const barW = slotW / (1 + (model.stock.gapWidthPct ?? 150) / 100)
     for (let i = 0; i < n; i++) {
       const vals = stockSers.map((s) => s.values[i]).filter((v): v is number => v != null)
@@ -1404,8 +1712,8 @@ function buildChartNodeInner(
           y1: yOfS(arrayMax(vals)),
           x2: x,
           y2: yOfS(arrayMin(vals)),
-          color: '#000000',
-          widthPx: lineWidth,
+          color: hiLowLine?.color ?? '#000000',
+          widthPx: widthOf(hiLowLine),
         })
       }
       const open = openSer?.values[i]
@@ -1413,12 +1721,13 @@ function buildChartNodeInner(
       if (model.stock.upDownBars && open != null && close != null && open !== close) {
         const y1 = yOfS(Math.max(open, close))
         const y2 = yOfS(Math.min(open, close))
+        const bar = close >= open ? upBar : downBar
         node.polylines.push({
           points: [x - barW / 2, y1, x + barW / 2, y1, x + barW / 2, y2, x - barW / 2, y2],
-          color: '#000000',
-          widthPx: lineWidth,
+          color: bar?.line?.color ?? '#000000',
+          widthPx: widthOf(bar?.line),
           closed: true,
-          fill: close >= open ? '#FFFFFF' : '#404040',
+          fill: bar?.fill ?? (close >= open ? '#FFFFFF' : '#404040'),
         })
       }
     }
@@ -1440,13 +1749,35 @@ function buildChartNodeInner(
       color: seriesColor(i),
       line: !!model.series[i] && serKind(model.series[i]!) === 'line',
       marker: !!model.series[i]?.marker,
+      stock:
+        !!model.series[i]?.fromStock && (!!model.stock?.appWritten || !!model.series[i]?.noLine),
+      dash: !!model.series[i]?.markerDash,
+      dot: model.series[i]?.markerDot,
     }))
     // A line series key is a ~2.25em line segment with its marker (PowerPoint measured 27px at
     // 12px text); every key in that legend takes the same width so the labels align
     const keyW = items.some((it) => it.line) ? legendSizePx * 2.25 : sw
     const itemWs = items.map((it) => keyW + 4 + legendMeasure(it.label) + legendSizePx * 0.5)
     const legendEntry = (x: number, y: number, it: (typeof items)[number]) => {
-      if (it.line) {
+      if (it.stock) {
+        // a stock series has no line of its own: its key is the mark it is drawn with, if any
+        const cy = y + legendSizePx * 0.55
+        if (it.dot) {
+          const tick = stockDotTick(it.dot.size, vp.scale)
+          node.polylines.push({
+            points: [x + (keyW - tick.lenPx) / 2, cy, x + (keyW + tick.lenPx) / 2, cy],
+            color: it.color,
+            widthPx: tick.widthPx,
+          })
+        } else if (it.dash)
+          node.polylines.push({
+            points: [x + keyW * 0.35, cy, x + keyW * 0.65, cy],
+            color: it.color,
+            widthPx: Math.max(1.5, ptToPx(1.5, vp.scale)),
+          })
+        else if (it.marker)
+          node.markers.push({ x: x + keyW / 2, y: cy, r: legendSizePx * 0.28, color: it.color })
+      } else if (it.line) {
         const cy = y + legendSizePx * 0.55
         node.polylines.push({
           points: [x, cy, x + keyW, cy],
@@ -1843,93 +2174,52 @@ function buildPieNode(
     ? Math.max(Math.min(plotW, plotH) / 2, 5) / (1 + 2 * maxExpl)
     : Math.max(pieHalfPx - pieReservePx, 5) / (1 + 2 * maxExpl)
   const cx = plotX + plotW / 2
-  let cy = plotY + plotH / 2
+  const cy = plotY + plotH / 2
   const innerR = (outerR * Math.min(Math.max(model.holePct ?? 0, 0), 90)) / 100
 
-  // Pseudo-3D pie: the tilted disc projects to an ellipse (ry = sin(rotX) · rx) with a darker
-  // side rim below the front-facing arcs; wedges become elliptical sector paths.
-  // Rim depth 0.38·ry, solid (ellipse+rim) at 81% of plot height and vertically centered —
-  // all three calibrated against PowerPoint (3D Pie-O12-PPT-Charts, rotX=30).
+  // A 3-D pie is a solid disc seen through the chart's c:view3D (rotY turns the first slice);
+  // its rim and cut faces are painted first, far slices before near ones, then the tops
   const p3d = !!model.pseudo3D && innerR === 0
-  const kY = p3d
-    ? Math.min(Math.max(Math.sin(((model.rotXDeg ?? 30) * Math.PI) / 180), 0.35), 0.9)
-    : 1
-  const DEPTH_K = 0.38
-  const rx = p3d
-    ? Math.max(Math.min(plotW / 2, (plotH * 0.81) / (kY * (2 + DEPTH_K))), 5) / (1 + 2 * maxExpl)
-    : outerR
-  const ry = rx * kY
-  const depth = p3d ? ry * DEPTH_K : 0
-  // cy intentionally uses the explosion-shrunk ry: PowerPoint re-centers the exploded solid
-  // (measured 10px down at explosion=25; this formula lands within 0.4px, fixed cy is ~11px off)
-  if (p3d) cy = plotY + (plotH - ry * (2 + DEPTH_K)) / 2 + ry
-  const explOffset = (startDeg: number, sweep: number, i: number) => {
-    const mid = ((startDeg + sweep / 2) * Math.PI) / 180
-    const off = explAt(i) * 2 * rx
-    return { dx: Math.cos(mid) * off, dy: Math.sin(mid) * off * kY }
-  }
-  const ptAt = (deg: number, dx = 0, dy = 0) => {
-    const t = (deg * Math.PI) / 180
-    return { x: cx + dx + Math.cos(t) * rx, y: cy + dy + Math.sin(t) * ry }
-  }
-  if (p3d) {
-    node.paths = node.paths ?? []
-    // Rim: the front half is the parametric range [0°, 180°) (screen lower half)
-    let a = -90 + (model.firstSliceAngDeg ?? 0)
-    vals.forEach((v, i) => {
-      if (v <= 0) return
-      const sweep = (v / total) * 360
-      const { dx, dy } = explOffset(a, sweep, i)
-      // Outline-only points have no rim (nothing to extrude)
-      if (ser.pointNoFill?.[i]) {
-        a += sweep
-        return
-      }
-      // normalize wedge interval into [-180, 180) then clamp to the front range [0, 180]
-      for (const off of [-360, 0, 360]) {
-        const b1 = Math.max(a + off, 0)
-        const b2 = Math.min(a + off + sweep, 180)
-        if (b2 <= b1) continue
-        const p1 = ptAt(b1, dx, dy)
-        const p2 = ptAt(b2, dx, dy)
-        const large = b2 - b1 > 180 ? 1 : 0
-        node.paths!.push({
-          d:
-            `M ${p1.x} ${p1.y} A ${rx} ${ry} 0 ${large} 1 ${p2.x} ${p2.y} ` +
-            `L ${p2.x} ${p2.y + depth} A ${rx} ${ry} 0 ${large} 0 ${p1.x} ${p1.y + depth} Z`,
-          fill: shade(sliceColor(i), 0.72),
-        })
-      }
-      a += sweep
+  const firstDeg =
+    -90 + (model.firstSliceAngDeg ?? 0) + (p3d ? resolveView3D('pie', model.view3D).rotY : 0)
+  const starts: number[] = []
+  vals.reduce((a, v, i) => {
+    starts[i] = a
+    return a + (v / total) * 360
+  }, firstDeg)
+  const solid = p3d
+    ? pieSolid(
+        resolveView3D('pie', { rotX: model.rotXDeg, ...model.view3D }),
+        vals.map((v, i) => ({
+          startDeg: starts[i]!,
+          sweepDeg: (v / total) * 360,
+          explode: explAt(i),
+          ...(ser.pointNoFill?.[i] ? { hollow: true } : {}),
+        })),
+        { x: plotX, y: plotY, w: plotW, h: plotH },
+      )
+    : null
+  if (solid) {
+    node.paths = solid.sides.map((f) => {
+      const fill = shade(sliceColor(f.slice), f.shade)
+      return { d: polyPath(f.pts), fill, stroke: fill, strokeWidthPx: 0.5 }
     })
+    for (const top of solid.tops) {
+      node.paths.push({ d: polyPath(top.pts), ...faceProps(top.slice) })
+      ;(node.picks ??= []).push({ row: 0, pt: top.slice, poly: top.pts.flat() })
+    }
   }
 
   // Wedges: start at 12 o'clock (Konva rotation 0 = 3 o'clock, hence -90°), clockwise
-  let angle = -90 + (model.firstSliceAngDeg ?? 0)
   vals.forEach((v, i) => {
     if (v <= 0) return
+    const angle = starts[i]!
     const sweep = (v / total) * 360
-    const { dx, dy } = explOffset(angle, sweep, i)
-    if (p3d) {
-      const p1 = ptAt(angle, dx, dy)
-      if (sweep >= 359.999) {
-        // Full circle: an SVG arc with coincident endpoints renders nothing, so use two half arcs
-        const pm = ptAt(angle + 180, dx, dy)
-        node.paths!.push({
-          d:
-            `M ${p1.x} ${p1.y} A ${rx} ${ry} 0 1 1 ${pm.x} ${pm.y} ` +
-            `A ${rx} ${ry} 0 1 1 ${p1.x} ${p1.y} Z`,
-          ...faceProps(i),
-        })
-      } else {
-        const p2 = ptAt(angle + sweep, dx, dy)
-        const large = sweep > 180 ? 1 : 0
-        node.paths!.push({
-          d: `M ${cx + dx} ${cy + dy} L ${p1.x} ${p1.y} A ${rx} ${ry} 0 ${large} 1 ${p2.x} ${p2.y} Z`,
-          ...faceProps(i),
-        })
-      }
-    } else {
+    const mid = ((angle + sweep / 2) * Math.PI) / 180
+    const dx = Math.cos(mid) * explAt(i) * 2 * outerR
+    const dy = Math.sin(mid) * explAt(i) * 2 * outerR
+    const top = solid?.tops.find((t) => t.slice === i)
+    if (!solid) {
       node.wedges!.push({
         cx: cx + dx,
         cy: cy + dy,
@@ -1940,6 +2230,16 @@ function buildPieNode(
         color: sliceColor(i),
         ...(ser.pointNoFill?.[i] ? { noFill: true } : {}),
         ...wedgeStroke(i),
+      })
+      ;(node.picks ??= []).push({
+        row: 0,
+        pt: i,
+        cx: cx + dx,
+        cy: cy + dy,
+        outerR,
+        innerR,
+        startDeg: angle,
+        sweepDeg: sweep,
       })
     }
     if (model.series[0]?.dataLabels ?? model.dataLabels) {
@@ -1961,15 +2261,14 @@ function buildPieNode(
       if (text)
         node.labels.push({
           text,
-          x: cx + dx + Math.cos(midRad) * (p3d ? rx * 0.66 : r) - dlW / 2,
-          y: cy + dy + Math.sin(midRad) * (p3d ? ry * 0.66 : r) - dlSize * 0.55,
+          x: (top ? top.label[0] : cx + dx + Math.cos(midRad) * r) - dlW / 2,
+          y: (top ? top.label[1] : cy + dy + Math.sin(midRad) * r) - dlSize * 0.55,
           fontSizePx: dlSize,
           color: ov?.color ?? '#FFFFFF',
           ...(dlBold ? { bold: true } : {}),
           ...labelBoxOf(model, 0, i, dlW),
         })
     }
-    angle += sweep
   })
 
   // Legend
@@ -2067,15 +2366,16 @@ function buildPieNode(
   return node
 }
 
-// ── True 3D columns (c:bar3DChart, right-angle axes): series spread along a depth axis ──
+// ── The 3-D stage of bars, lines and areas (c:bar3DChart in every grouping, direction and
+//    shape; c:line3DChart; c:area3DChart) ──
 
 /**
- * PowerPoint's default 3D column view (rAngAx=1) is a parallel skew projection:
- * x stays horizontal, y vertical, and depth leans right/up by rotY/rotX. Each series
- * occupies its own depth row (series 1 in front); gridlines live on the back wall
- * with slanted connectors down the left wall.
+ * Columns, horizontal bars, line ribbons and area slabs standing on a stage seen through
+ * the chart's c:view3D. Clustered and stacked marks share one depth row; `standard` ones
+ * take a row per series, series 1 in front. Value gridlines run over the back wall and on over
+ * the wall the value axis stands on.
  */
-function buildBar3DNode(
+function buildStage3DNode(
   id: string,
   sourceId: string,
   model: ChartModel,
@@ -2083,332 +2383,237 @@ function buildBar3DNode(
   vp: Viewport,
   metrics: FontMetricsProvider,
 ): ChartRenderNode | null {
-  const b3 = model.bar3D!
+  // the series of each chart type stand together: one depth row for a clustered or stacked
+  // type, a row per series for a `standard` one. Types on the series axis share its rows,
+  // lines in front, then bars, then areas; a type off it is laid out over the whole depth
+  type StageKind = 'bar' | 'line' | 'area'
+  interface StageGroup {
+    kind: StageKind
+    grouping: string
+    stacked: boolean
+    percent: boolean
+    series: number[]
+    rowStart: number
+    rows: number
+    frameRows: number
+    onSerAx: boolean
+    gapDepth: number
+  }
+  const plot3DOf = (k: StageKind) =>
+    k === 'area' ? model.area3D : k === 'line' ? model.line3D : model.bar3D
+  const groupingOf = (k: StageKind): string =>
+    k === 'line'
+      ? 'standard'
+      : k === 'bar'
+        ? (model.grouping ?? 'clustered')
+        : ((model.kind === 'area' ? model.grouping : model.areaGrouping) ?? 'standard')
+  const groups: StageGroup[] = []
+  const newGroup = (kind: StageKind, grouping: string, onSerAx: boolean): StageGroup => {
+    const g = {
+      kind,
+      grouping,
+      stacked: grouping === 'stacked' || grouping === 'percentStacked',
+      percent: grouping === 'percentStacked',
+      series: [],
+      rowStart: 0,
+      rows: 0,
+      frameRows: 0,
+      onSerAx,
+      gapDepth: Math.max(plot3DOf(kind)?.gapDepthPct ?? 150, 0) / 100,
+    }
+    groups.push(g)
+    return g
+  }
+  const plots3D = model.plots3D
+  if (plots3D && plots3D.reduce((a, p) => a + p.count, 0) === model.series.length) {
+    const kinds = new Set(plots3D.map((p) => p.kind))
+    let si = 0
+    for (const p of plots3D) {
+      const own = p.kind === 'line' ? 'standard' : (p.grouping ?? groupingOf(p.kind))
+      // columns side by side beside a line or an area stand a row per series, as PowerPoint
+      // draws (and saves) them
+      const grouping = p.kind === 'bar' && own === 'clustered' && kinds.size > 1 ? 'standard' : own
+      const g = newGroup(p.kind, grouping, p.onSerAx)
+      for (let k = 0; k < p.count; k++) g.series.push(si++)
+    }
+  } else
+    model.series.forEach((s, si) => {
+      const kind = (s.plotKind ?? model.kind) as StageKind
+      const g = groups.find((x) => x.kind === kind) ?? newGroup(kind, groupingOf(kind), true)
+      g.series.push(si)
+    })
+  for (const g of groups) g.rows = g.grouping === 'standard' ? g.series.length : 1
+  const frontFirst: StageKind[] = ['line', 'bar', 'area']
+  const sharing = groups.filter((g) => g.onSerAx)
+  const onAxis =
+    groups.length > 1
+      ? [...sharing].sort((a, b) => frontFirst.indexOf(a.kind) - frontFirst.indexOf(b.kind))
+      : sharing
+  const axisRows = onAxis.reduce((a, g) => a + g.rows, 0)
+  let rows = 0
+  for (const g of onAxis) {
+    g.rowStart = rows
+    g.frameRows = axisRows
+    rows += g.rows
+  }
+  for (const g of groups) {
+    if (!g.onSerAx) g.frameRows = g.rows
+    rows = Math.max(rows, g.frameRows)
+  }
+  const groupOf = (si: number) => groups.find((g) => g.series.includes(si)) ?? groups[0]!
+  const main = groups.find((g) => g.kind === model.kind) ?? groups[0]!
+  const barGroup = groups.find((g) => g.kind === 'bar')
+  const stageKind: StageKind = barGroup
+    ? 'bar'
+    : groups.some((g) => g.kind === 'area')
+      ? 'area'
+      : 'line'
+  const isArea = groups.length === 1 && main.kind === 'area'
+  const horizontal = model.kind === 'bar' && model.barDir === 'bar'
+  const stacked = main.stacked
+  const percent = groups.every((g) => g.percent)
+  const view = resolveView3D(stageKind, model.view3D)
+  const serAxLabels = groups.some((g) => plot3DOf(g.kind)?.serAxLabels) && axisRows > 1
+  const dt = model.dataTable
   const node = emptyChartNode(id, sourceId, box)
-  node.paths = []
+  const paths: NonNullable<ChartRenderNode['paths']> = (node.paths = [])
 
   const labelSizePx = ptToPx(model.valAxis?.labelSizePt ?? chartTextPt(model), vp.scale)
   const labelColor = model.valAxis?.labelColor ?? chartLabelDefault(model)
+  // under a data table the category labels are its header row, in the table's text
   const catLabelSizePx = ptToPx(
-    model.catAxis?.labelSizePt ?? model.valAxis?.labelSizePt ?? chartTextPt(model),
+    (horizontal ? undefined : dt?.sizePt) ??
+      model.catAxis?.labelSizePt ??
+      model.valAxis?.labelSizePt ??
+      chartTextPt(model),
     vp.scale,
   )
-  const catLabelColor = model.catAxis?.labelColor ?? labelColor
-  const style = (sizePx: number): RunStyle => ({
-    fontFamily: chartFont(model),
-    fontSizePx: sizePx,
-    bold: false,
-    italic: false,
-  })
-  const measure = (text: string, sizePx: number) => metrics.measure(text, style(sizePx))
+  const catLabelColor =
+    (horizontal ? undefined : dt?.textColor) ?? model.catAxis?.labelColor ?? labelColor
+  const measure = (text: string, sizePx: number) =>
+    metrics.measure(text, {
+      fontFamily: chartFont(model),
+      fontSizePx: sizePx,
+      bold: false,
+      italic: false,
+    })
   const palette = chartPalette(model)
+  // a series with a linear gradient paints its faces with it and stands for its middle colour
+  const gradOf = (fill: Fill | undefined): StageGradient | null => {
+    if (!fill) return null
+    const rf = resolveFill(fill, vp)
+    return rf.kind === 'gradient' && !rf.radial && rf.stops.length > 1
+      ? { stops: rf.stops, angleDeg: rf.angleDeg }
+      : null
+  }
+  const seriesGrads = model.series.map((s) => gradOf(s.gradFill))
   const seriesColor = (i: number) =>
-    model.series[i]?.color ?? palette[(model.series[i]?.paletteIdx ?? i) % palette.length]!
-
-  const allVals = model.series.flatMap((s) => s.values.filter((v): v is number => v != null))
-  if (!allVals.length) return null
-  const { min, max, ticks } = ppTicks(
-    model.valAxis?.min ?? arrayMin(allVals, 0),
-    model.valAxis?.max ?? arrayMax(allVals, 0),
-    model.valAxis?.min == null,
-    model.valAxis?.max == null,
-    false,
-    undefined,
-    true,
-  )
-
-  // ── Frame: tick labels left, category row bottom, legend ──
-  const pad = Math.max(4, box.w * 0.01)
-  const legendPos = model.legendPos
-  const legendH = legendPos === 't' || legendPos === 'b' ? labelSizePx * 1.6 : 0
-  // Value tick labels honor the same hide/reserve split as the 2D builders
-  const valLabelsOff =
-    !!model.valAxis?.hidden || !!model.valAxis?.tickLblHidden || !!model.valAxis?.tickLblGarbage
-  const valNoReserve = !!model.valAxis?.hidden || !!model.valAxis?.tickLblHidden
-  const tickLabels = ticks.map((t) => fmtNum(t))
-  const tickW = valNoReserve
-    ? 0
-    : arrayMax(
-        tickLabels.map((t) => measure(t, labelSizePx)),
-        0,
-      )
-  // Side legends draw on the right (addSeriesLegend's convention, matching the 2D builders)
-  const legendW =
-    legendPos === 'r' || legendPos === 'l'
-      ? labelSizePx +
-        arrayMax(
-          model.series.map((s) => measure(s.name ?? '', labelSizePx)),
-          0,
-        ) +
-        12
-      : 0
-  const nCats = arrayMax(
-    model.series.map((s) => s.values.length),
-    Math.max(model.categories.length, 1),
-  )
-  const nSer = Math.max(model.series.length, 1)
-  // Series names ride the depth axis on the right (c:serAx); PowerPoint lets them run
-  // into the legend gutter, so only half their width narrows the stage
-  const serAxW = b3.serAxLabels
-    ? (arrayMax(
-        model.series.map((s) => measure(s.name ?? '', catLabelSizePx)),
-        0,
-      ) +
-        8) /
-      2
-    : 0
-  const availX = pad + tickW + 8
-  const availR = box.w - pad - legendW - serAxW
-  const availY = pad + (legendPos === 't' ? legendH + 4 : 0) + labelSizePx * 0.6
-  const availB = box.h - pad - catLabelSizePx * 1.6 - (legendPos === 'b' ? legendH : 0)
-  const availW = Math.max(availR - availX, 20)
-  const availH = Math.max(availB - availY, 20)
-
-  // ── Stage: true rotation, orthographic projection (rAngAx keeps it parallel).
-  // Screen basis of the rotated stage axes (x right, y down, z backward = depth):
-  // the category axis leans slightly down-right, the depth axis up-right.
-  const sa = Math.sin((b3.rotX * Math.PI) / 180)
-  const ca = Math.cos((b3.rotX * Math.PI) / 180)
-  const sb = Math.sin((b3.rotY * Math.PI) / 180)
-  const cb = Math.cos((b3.rotY * Math.PI) / 180)
-  const gapW = (model.gapWidthPct ?? 150) / 100
-  // barW = (Wf/nCats)/(1+gapW); barD = barW·depthPercent; depth row = barD·(1+gapDepth)
-  const depthFactor = b3.depthPct / 100
-  const depthPerWf = (1 / nCats / (1 + gapW)) * depthFactor * (1 + b3.gapDepthPct / 100) * nSer
-  // Fit the projected bounding box into the frame; PowerPoint reserves breathing room
-  // around a 3D stage (measured on the default view), centered
-  const Wf = (availW * 0.88) / (cb + depthPerWf * sb)
-  const D = depthPerWf * Wf
-  const Hf = Math.max((availH * 0.84 - Wf * sa * sb - D * sa * cb) / ca, 20)
-  const projW = Wf * cb + D * sb
-  const projH = Hf * ca + Wf * sa * sb + D * sa * cb
-  // Sits slightly left/high of center (measured against PowerPoint's default 3D view)
-  const x0 = availX + (availW - projW) * 0.42
-  const yTop = availY + (availH - projH) * 0.3 + D * sa * cb // highest point: back-top-left corner
-  const px = (x: number, y: number, z: number): [number, number] => [
-    x0 + x * cb + z * sb,
-    yTop + y * ca + x * sa * sb - z * sa * cb,
-  ]
-  const P = (x: number, y: number, z: number) => {
-    const [sx, sy] = px(x, y, z)
-    return `${Math.round(sx * 100) / 100} ${Math.round(sy * 100) / 100}`
-  }
-
-  const yOf = (v: number) => Hf * (1 - (v - min) / (max - min || 1))
-
-  // ── Walls: back-wall horizontal gridlines + left-wall connectors + stage outline ──
-  const gridColor = model.valAxis?.gridColor ?? '#D9D9D9'
-  const wall = (x1: number, y1: number, z1: number, x2: number, y2: number, z2: number) => {
-    const [ax, ay] = px(x1, y1, z1)
-    const [bx, by] = px(x2, y2, z2)
-    node.gridLines.push({ x1: ax, y1: ay, x2: bx, y2: by, color: gridColor })
-  }
-  for (const t of ticks) {
-    const y = yOf(t)
-    wall(0, y, D, Wf, y, D) // back wall
-    wall(0, y, 0, 0, y, D) // left wall connector
-  }
-  // floor depth separators at the outer edges + stage outline
-  wall(0, Hf, 0, 0, Hf, D)
-  wall(Wf, Hf, 0, Wf, Hf, D)
-  wall(0, Hf, D, Wf, Hf, D)
-  wall(0, 0, D, 0, Hf, D)
-  const axisColor = model.valAxis?.lineColor ?? model.catAxis?.lineColor ?? '#888888'
-  const axisW = Math.max(1, ptToPx(1, vp.scale))
-  const [fblx, fbly] = px(0, Hf, 0)
-  const [fbrx, fbry] = px(Wf, Hf, 0)
-  if (!model.catAxis?.lineHidden)
-    node.axisLines.push({
-      x1: fblx,
-      y1: fbly,
-      x2: fbrx,
-      y2: fbry,
-      color: axisColor,
-      widthPx: axisW,
-    })
-
-  // ── Value tick labels along the front-left edge ──
-  if (!valLabelsOff)
-    ticks.forEach((t, i) => {
-      const [, sy] = px(0, yOf(t), 0)
-      node.labels.push({
-        text: tickLabels[i]!,
-        x: x0 - 6 - measure(tickLabels[i]!, labelSizePx),
-        y: sy - labelSizePx * 0.55,
-        fontSizePx: labelSizePx,
-        color: labelColor,
+    model.series[i]?.color ??
+    (seriesGrads[i]
+      ? gradientColorAt(seriesGrads[i]!, 0.5)
+      : palette[(model.series[i]?.paletteIdx ?? i) % palette.length]!)
+  /** One face of a solid: its series' gradient cut into bands, or its colour, at `tone` */
+  const paintFace = (
+    pts: Vec3[],
+    tone: number,
+    color: string,
+    grad: StageGradient | null,
+    seam: boolean,
+    solid?: Vec3[],
+    /** the whole face `pts` is a convex piece of: the gradient runs over all of it */
+    whole?: Vec3[],
+  ) => {
+    const toned = (c: string) => (tone === 1 ? c : shade(c, tone))
+    let bands = [{ pts, color }]
+    if (grad) {
+      const px = (solid ?? whole ?? pts).map(at)
+      const xs = px.map((q) => q[0])
+      const ys = px.map((q) => q[1])
+      const run = Math.hypot(arrayMax(xs) - arrayMin(xs), arrayMax(ys) - arrayMin(ys))
+      // the facets of a round side are each cut: fewer bands keep the path count down
+      const count = gradientBandCount(grad, run, solid ? 64 : 96)
+      bands = gradientBands(pts, cam, grad, count, solid, whole)
+    }
+    for (const band of bands) {
+      const fill = toned(band.color)
+      paths.push({
+        d: polyPath(band.pts.map(at)),
+        fill,
+        // bands and round sides meet edge to edge: a hairline closes the seam, and bands
+        // a couple of px thin need a whole px of it or the seams read as a grid
+        ...(seam || grad ? { stroke: fill, strokeWidthPx: grad ? 1 : 0.5 } : {}),
       })
-    })
-
-  // ── Bars: series si occupies depth row si (series 1 in front); painter back→front ──
-  const slotW = Wf / nCats
-  const barW = slotW / (1 + gapW)
-  const barD = barW * depthFactor
-  const depthSlot = barD * (1 + b3.gapDepthPct / 100)
-  const base = Math.max(min, 0)
-  for (let si = nSer - 1; si >= 0; si--) {
-    const ser = model.series[si]!
-    const z0 = si * depthSlot + (depthSlot - barD) / 2
-    const z1 = z0 + barD
-    for (let i = 0; i < nCats; i++) {
-      const v = ser.values[i]
-      if (v == null) continue
-      const bx = i * slotW + (slotW - barW) / 2
-      const yT = yOf(Math.max(v, base))
-      const yB = yOf(Math.min(v, base))
-      if (yB - yT < 0.5) continue
-      const color = ser.pointColors?.[i] ?? seriesColor(si)
-      // Visible faces with a right/up depth lean: front, top, right (calibrated shades)
-      node.paths.push(
-        {
-          d: `M ${P(bx, yT, z1)} L ${P(bx + barW, yT, z1)} L ${P(bx + barW, yT, z0)} L ${P(bx, yT, z0)} Z`,
-          fill: shade(color, 0.82),
-        },
-        {
-          d: `M ${P(bx + barW, yT, z0)} L ${P(bx + barW, yT, z1)} L ${P(bx + barW, yB, z1)} L ${P(bx + barW, yB, z0)} Z`,
-          fill: shade(color, 0.62),
-        },
-        {
-          d: `M ${P(bx, yT, z0)} L ${P(bx + barW, yT, z0)} L ${P(bx + barW, yB, z0)} L ${P(bx, yB, z0)} Z`,
-          fill: color,
-        },
-      )
     }
   }
 
-  // ── Category labels along the front-bottom edge ──
-  const catLabelsOff =
-    !!model.catAxis?.hidden || !!model.catAxis?.tickLblHidden || !!model.catAxis?.tickLblGarbage
-  if (!catLabelsOff)
-    model.categories.forEach((cat, i) => {
-      const [cxs, cys] = px((i + 0.5) * slotW, Hf, 0)
-      node.labels.push({
-        text: cat,
-        x: cxs - measure(cat, catLabelSizePx) / 2,
-        y: cys + catLabelSizePx * 0.4,
-        fontSizePx: catLabelSizePx,
-        color: catLabelColor,
-      })
-    })
-
-  // ── Series names along the right depth edge ──
-  if (b3.serAxLabels)
-    model.series.forEach((ser, si) => {
-      if (!ser.name) return
-      const [sx, sy] = px(Wf, Hf, si * depthSlot + depthSlot / 2)
-      node.labels.push({
-        text: ser.name,
-        x: sx + 6,
-        y: sy - catLabelSizePx * 0.35,
-        fontSizePx: catLabelSizePx,
-        color: catLabelColor,
-      })
-    })
-
-  // Right legend sits vertically centered next to the stage (PowerPoint default)
-  const legendYOff =
-    legendPos === 'r' || legendPos === 'l'
-      ? Math.max((availH - model.series.length * labelSizePx * 1.5) / 2, 0)
-      : 0
-  addSeriesLegend(
-    node,
-    model,
-    box,
-    { x: x0, y: availY + legendYOff, w: box.w - x0 - pad - legendW, h: availH },
-    labelSizePx,
-    measure,
-    pad,
-    seriesColor,
-  )
-  return node
-}
-
-// ── True 3D areas (c:area3DChart): area ribbons extruded along the depth axis ──
-
-/**
- * Same parallel-skew stage as buildBar3DNode. 'standard' grouping gives each series its
- * own depth row (series 1 in front); stacked/percentStacked pile all series into one
- * ribbon spanning a single row. Visible faces per ribbon: front silhouette (full color),
- * sloped roof along the top polyline, and the right end cap (bar3D shade table).
- */
-function buildArea3DNode(
-  id: string,
-  sourceId: string,
-  model: ChartModel,
-  box: PlacedBox,
-  vp: Viewport,
-  metrics: FontMetricsProvider,
-): ChartRenderNode | null {
-  const a3 = model.area3D!
-  const grouping = model.grouping ?? 'standard'
-  const stacked = grouping === 'stacked' || grouping === 'percentStacked'
-  const node = emptyChartNode(id, sourceId, box)
-  node.paths = []
-
-  const labelSizePx = ptToPx(model.valAxis?.labelSizePt ?? chartTextPt(model), vp.scale)
-  const labelColor = model.valAxis?.labelColor ?? chartLabelDefault(model)
-  const catLabelSizePx = ptToPx(
-    model.catAxis?.labelSizePt ?? model.valAxis?.labelSizePt ?? chartTextPt(model),
-    vp.scale,
-  )
-  const catLabelColor = model.catAxis?.labelColor ?? labelColor
-  const style = (sizePx: number): RunStyle => ({
-    fontFamily: chartFont(model),
-    fontSizePx: sizePx,
-    bold: false,
-    italic: false,
-  })
-  const measure = (text: string, sizePx: number) => metrics.measure(text, style(sizePx))
-  const palette = chartPalette(model)
-  const seriesColor = (i: number) =>
-    model.series[i]?.color ?? palette[(model.series[i]?.paletteIdx ?? i) % palette.length]!
-
   const allVals = model.series.flatMap((s) => s.values.filter((v): v is number => v != null))
   if (!allVals.length) return null
   const nCats = arrayMax(
     model.series.map((s) => s.values.length),
     Math.max(model.categories.length, 1),
   )
-  const nSer = Math.max(model.series.length, 1)
-  const catAbsTotals = Array.from({ length: nCats }, (_, i) =>
-    model.series.reduce((a, s) => a + Math.abs(s.values[i] ?? 0), 0),
+  // a type's shares and stacks are of its own series
+  const absTotals = new Map(
+    groups.map((g) => [
+      g,
+      Array.from({ length: nCats }, (_, i) =>
+        g.series.reduce((a, si) => a + Math.abs(model.series[si]!.values[i] ?? 0), 0),
+      ),
+    ]),
   )
-  const valueAt = (si: number, i: number): number => {
-    const v = model.series[si]?.values[i] ?? 0
-    if (grouping !== 'percentStacked') return v
-    return (v / (catAbsTotals[i] || 1)) * 100
+  const valueAt = (si: number, i: number): number | null => {
+    const v = model.series[si]?.values[i]
+    if (v == null) return null
+    const g = groupOf(si)
+    return g.percent ? (v / (absTotals.get(g)![i] || 1)) * 100 : v
   }
-  let dataMax: number
-  let dataMin: number
-  if (stacked) {
-    const posSums = Array.from({ length: nCats }, (_, i) =>
-      model.series.reduce((a, _s, si) => a + Math.max(valueAt(si, i), 0), 0),
+  const sums = (g: StageGroup, sign: 1 | -1) =>
+    Array.from({ length: nCats }, (_, i) =>
+      g.series.reduce((a, si) => {
+        const v = valueAt(si, i) ?? 0
+        return a + (sign > 0 ? Math.max(v, 0) : Math.min(v, 0))
+      }, 0),
     )
-    const negSums = Array.from({ length: nCats }, (_, i) =>
-      model.series.reduce((a, _s, si) => a + Math.min(valueAt(si, i), 0), 0),
+  const posSumsOf = new Map(groups.map((g) => [g, sums(g, 1)]))
+  const negSumsOf = new Map(groups.map((g) => [g, sums(g, -1)]))
+  let dataMax = -Infinity
+  let dataMin = Infinity
+  for (const g of groups) {
+    const vals = g.series.flatMap((si) =>
+      model.series[si]!.values.filter((v): v is number => v != null),
     )
-    dataMax = arrayMax(posSums, 0)
-    dataMin = arrayMin(negSums, 0)
-  } else {
-    dataMax = arrayMax(allVals, 0)
-    dataMin = arrayMin(allVals, 0)
+    let gMax = g.stacked ? arrayMax(posSumsOf.get(g)!, 0) : arrayMax(vals, 0)
+    let gMin = g.stacked ? arrayMin(negSumsOf.get(g)!, 0) : arrayMin(vals, 0)
+    if (g.percent) {
+      gMax = 100
+      gMin = gMin < 0 ? -100 : 0
+    }
+    dataMax = Math.max(dataMax, gMax)
+    dataMin = Math.min(dataMin, gMin)
   }
-  if (grouping === 'percentStacked') {
-    dataMax = 100
-    dataMin = dataMin < 0 ? -100 : 0
-  }
-  const autoMin = model.valAxis?.min == null && grouping !== 'percentStacked'
-  const autoMax = model.valAxis?.max == null && grouping !== 'percentStacked'
-  const tickArgs = [model.valAxis?.min ?? dataMin, model.valAxis?.max ?? dataMax] as const
-
+  // the points of an area stand on the category ticks, bars and ribbons between them
+  const slots = isArea ? Math.max(nCats - 1, 1) : nCats
+  // ── Room: the gutters of the two label rows, the legend and the series names ──
   const pad = Math.max(4, box.w * 0.01)
   const legendPos = model.legendPos
   const legendH = legendPos === 't' || legendPos === 'b' ? labelSizePx * 1.6 : 0
   const valLabelsOff =
     !!model.valAxis?.hidden || !!model.valAxis?.tickLblHidden || !!model.valAxis?.tickLblGarbage
   const valNoReserve = !!model.valAxis?.hidden || !!model.valAxis?.tickLblHidden
+  const catLabelsOff =
+    !!model.catAxis?.hidden || !!model.catAxis?.tickLblHidden || !!model.catAxis?.tickLblGarbage
+  const cats = displayCategories(model)
+  const catW = catLabelsOff
+    ? 0
+    : Math.min(
+        arrayMax(
+          cats.map((c) => measure(c, catLabelSizePx)),
+          0,
+        ),
+        box.w * 0.35,
+      )
   const legendW =
-    legendPos === 'r' || legendPos === 'l'
+    legendPos === 'r' || legendPos === 'l' || legendPos === 'tr'
       ? labelSizePx +
         arrayMax(
           model.series.map((s) => measure(s.name ?? '', labelSizePx)),
@@ -2416,7 +2621,7 @@ function buildArea3DNode(
         ) +
         12
       : 0
-  const serAxW = a3.serAxLabels
+  const serAxW = serAxLabels
     ? (arrayMax(
         model.series.map((s) => measure(s.name ?? '', catLabelSizePx)),
         0,
@@ -2424,200 +2629,473 @@ function buildArea3DNode(
         8) /
       2
     : 0
-  const catLabelsOff =
-    !!model.catAxis?.hidden || !!model.catAxis?.tickLblHidden || !!model.catAxis?.tickLblGarbage
-  const hasCatLabels = !catLabelsOff && model.categories.some((c) => !!c)
+  // ── Stage: its depth follows the bars' (or the ribbons') depth, one row per series
+  //    where the series stand behind one another ──
+  const gapW = (model.gapWidthPct ?? 150) / 100
+  const L = model.plotLayout
+  const fit =
+    STAGE_FIT[
+      L
+        ? 'manual'
+        : stageKind === 'area'
+          ? 'area'
+          : stageKind === 'line'
+            ? 'line'
+            : horizontal
+              ? 'hbar'
+              : view.rAngAx
+                ? 'barRightAngle'
+                : 'bar'
+    ]
+  const barsPerSlot = barGroup?.grouping === 'clustered' ? barGroup.series.length : 1
+  // a horizontal bar's thickness lies along the stage's height, which the fit decides
+  const catLenPerW = horizontal
+    ? view.hPct != null
+      ? view.hPct / 100
+      : (box.h * fit.hFill) / (box.w * fit.wFill)
+    : 1
+  const depthPerW =
+    stageKind !== 'bar'
+      ? Math.min(
+          Math.max(
+            ((isArea ? AREA_SLAB : LINE_RIBBON).rowPerSlot / slots) * (view.depthPct / 100) * rows,
+            LINE_RIBBON.minDepth,
+          ),
+          LINE_RIBBON.maxDepth,
+        )
+      : (catLenPerW / nCats / (barsPerSlot + gapW)) *
+        (view.depthPct / 100) *
+        (1 + (barGroup?.gapDepth ?? 1.5)) *
+        rows
+  // Axis titles: the one beside the stage reads bottom to top, the other lies under it
+  const sideAxis = horizontal ? model.catAxis : model.valAxis
+  const underAxis = horizontal ? model.valAxis : model.catAxis
+  const axisTitle = (a: ChartModel['valAxis'], dflt: number) => {
+    const sizePx = a?.titleSizePt ? ptToPx(a.titleSizePt, vp.scale) : dflt
+    const w = metrics.measure(a?.title ?? '', {
+      fontFamily: chartFont(model),
+      fontSizePx: sizePx,
+      bold: !!a?.titleBold,
+      italic: !!a?.titleItalic,
+    })
+    return { sizePx, w, reserve: a?.title && !a.titleOverlay ? sizePx * 1.2 : 0 }
+  }
+  const sideTitle = axisTitle(sideAxis, labelSizePx)
+  const underTitle = axisTitle(underAxis, catLabelSizePx)
+  // the series axis's title stands right of the series names, level with the axis's middle
+  const serAxis = serAxLabels ? model.serAxis : undefined
+  const serTitle = axisTitle(serAxis, catLabelSizePx)
+  const serTitleW = serTitle.reserve ? serTitle.w + serTitle.sizePx * 0.6 : 0
+  const sideTitleW = sideTitle.reserve ? sideTitle.reserve + labelSizePx * 0.7 : 0
+  const underTitleH = underTitle.reserve ? underTitle.reserve + catLabelSizePx * 0.4 : 0
 
-  // Depth layout: standard grouping = one row per series, stacked = a single shared row.
-  // Stage depth and ribbon thickness measured against PowerPoint (cht-chart-type deck,
-  // default view): D grows 0.135·Wf per extra row from a 0.225·Wf base; each ribbon sits
-  // flush at its row's front plane and fills 62% of the row slot.
-  const nRows = stacked ? 1 : nSer
-  const depthPerWf = 0.225 + 0.135 * (nRows - 1)
-  const rowPerWf = depthPerWf / nRows
-  const ribbonPerWf = rowPerWf * 0.62
-
-  const sa = Math.sin((a3.rotX * Math.PI) / 180)
-  const ca = Math.cos((a3.rotX * Math.PI) / 180)
-  const sb = Math.sin((a3.rotY * Math.PI) / 180)
-  const cb = Math.cos((a3.rotY * Math.PI) / 180)
-
-  // Two passes: the tick-interval cap follows the physical (projected) axis height,
-  // which itself depends on the label gutter width — refit once with the measured cap
-  const layoutPass = (maxIntervals?: number) => {
-    const t = ppTicks(tickArgs[0], tickArgs[1], autoMin, autoMax, false, maxIntervals, true)
-    const tickLabels = t.ticks.map((v) =>
-      grouping === 'percentStacked' ? `${fmtNum(v)}%` : fmtNum(v),
+  // Category labels under a stage that are too wide for their slot wrap to three lines,
+  // and turn 45° when that is not enough, as on a flat chart; c:tickLblSkip thins them
+  const lblSkip = Math.max(model.catAxis?.tickLblSkip ?? 1, 1)
+  const catRotDeg = model.catAxis?.labelRotDeg
+  const measureCat = (text: string) => measure(text, catLabelSizePx)
+  const maxCatW = arrayMax(cats.map(measureCat), 0)
+  // the width the stage is about to get: the frame less its gutters, or the plot area the
+  // file lays out
+  const stageW = L
+    ? Math.max(L.w * box.w, 20)
+    : Math.max(
+        box.w -
+          pad * 2 -
+          legendW -
+          serAxW -
+          serTitleW -
+          sideTitleW -
+          (valNoReserve ? 0 : measure(fmtNum(dataMax), labelSizePx)) -
+          8,
+        20,
+      ) * fit.wFill
+  const labelSlot = (stageW / slots) * lblSkip
+  // a thick floor pushes the category labels down by its thickness
+  const floorDrop =
+    !horizontal && model.walls?.floor?.fill && model.walls.floor.thicknessPct
+      ? model.walls.floor.thicknessPct * WALL_THICKNESS_PER_PCT * stageW
+      : 0
+  const crowded = !horizontal && !catLabelsOff && nCats > 1
+  const catWrap = (() => {
+    if (!crowded || catRotDeg != null || maxCatW <= labelSlot * 1.05) return null
+    const wrapped = cats.map((c) => wrapToWidth(c, labelSlot * 0.9, measureCat))
+    const fits = wrapped.every(
+      (ls) => ls.length <= 3 && ls.every((l) => measureCat(l) <= labelSlot * 1.05),
     )
+    return fits && wrapped.some((ls) => ls.length > 1) ? wrapped : null
+  })()
+  const catRotate =
+    !horizontal &&
+    !catLabelsOff &&
+    ((catRotDeg != null && catRotDeg !== 0) ||
+      (crowded && catRotDeg == null && !catWrap && maxCatW > labelSlot * 1.3))
+  const catRotUsed = catRotDeg != null && catRotDeg !== 0 ? catRotDeg : -45
+  const rotSin = Math.abs(Math.sin((catRotUsed * Math.PI) / 180))
+  const rotCos = Math.abs(Math.cos((catRotUsed * Math.PI) / 180))
+  const rotBandMax = box.h * ROT_BAND_MAX_FRAC
+  const catBandH = catRotate
+    ? Math.min(maxCatW * rotSin + catLabelSizePx * rotCos, rotBandMax) + catLabelSizePx * 0.2
+    : catLabelSizePx * (1.2 * (catWrap ? arrayMax(catWrap.map((l) => l.length)) : 1) + 0.4)
+
+  // The data table hangs under the stage: its key column shares the left gutter, its rows
+  // come under the category labels (under a header row of its own below horizontal bars)
+  const dtSizePx = dt ? ptToPx(dt.sizePt ?? chartTextPt(model), vp.scale) : 0
+  const dtRowH = dtSizePx * (horizontal ? DT_HBAR_ROW_EM : DT_ROW_EM)
+  const dtHeaderH = dt && horizontal ? dtSizePx * DT_HBAR_HEADER_EM : 0
+  const dtKeyW = dt ? dataTableKeyW(model, dt, dtSizePx, measure) : 0
+  const dtH = dt ? dtHeaderH + model.series.length * dtRowH : 0
+
+  // The value axis is laid out twice or more: its labels size the gutter, the gutter the
+  // stage, and a tall stage takes a finer unit as long as the labels keep their distance
+  const layout = (unit: number | undefined) => {
+    const t = ppTicks(
+      model.valAxis?.min ?? dataMin,
+      model.valAxis?.max ?? dataMax,
+      model.valAxis?.min == null && !percent,
+      model.valAxis?.max == null && !percent,
+      horizontal,
+      undefined,
+      true,
+      unit,
+    )
+    const tickLabels = t.ticks.map((v) => (percent ? `${fmtNum(v)}%` : fmtNum(v)))
     const tickW = valNoReserve
       ? 0
       : arrayMax(
-          tickLabels.map((s) => measure(s, labelSizePx)),
+          tickLabels.map((label) => measure(label, labelSizePx)),
           0,
         )
-    const availX = pad + tickW + 8
-    const availR = box.w - pad - legendW - serAxW
-    const availY = pad + (legendPos === 't' ? legendH + 4 : 0) + labelSizePx * 0.6
-    const availB =
-      box.h - pad - (hasCatLabels ? catLabelSizePx * 1.6 : 0) - (legendPos === 'b' ? legendH : 0)
-    const availW = Math.max(availR - availX, 20)
-    const availH = Math.max(availB - availY, 20)
-    // Fill factors measured against PowerPoint (cht-chart-type): the perspective camera
-    // (rAngAx=0) shrinks deeper stages, so both factors ease off as depth grows
-    const dd = depthPerWf - 0.225
-    const wFill = 0.88 * (1 - 0.35 * dd)
-    const hFill = 0.78 * (1 - 1.7 * dd)
-    const Wf = (availW * wFill) / (cb + depthPerWf * sb)
-    const D = depthPerWf * Wf
-    const Hf = Math.max((availH * hFill - Wf * sa * sb - D * sa * cb) / ca, 20)
-    const projW = Wf * cb + D * sb
-    const projH = Hf * ca + Wf * sa * sb + D * sa * cb
-    const x0 = availX + (availW - projW) * (0.42 + 1.5 * dd)
-    const yTop = availY + (availH - projH) * 0.37 + D * sa * cb
-    const cap = Math.max(2, Math.min(10, Math.floor(Hf / (labelSizePx * 1.75))))
-    return { ...t, tickLabels, availY, availH, Wf, D, Hf, x0, yTop, cap }
-  }
-  const { ticks, min, max, tickLabels, availY, availH, Wf, D, Hf, x0, yTop } = layoutPass(
-    layoutPass().cap,
-  )
+    // an area's first column reaches half a slot left of the stage
+    const leftGutter = Math.max(
+      (horizontal ? catW : tickW) + sideTitleW,
+      dt ? dtKeyW + (isArea ? stageW / slots / 2 : 0) : 0,
+    )
+    const bottomGutter =
+      (horizontal ? (valLabelsOff ? 0 : labelSizePx * 1.6) : catBandH + floorDrop) +
+      underTitleH +
+      dtH
+    const roomX = pad + leftGutter + 8
+    const roomY = pad + (legendPos === 't' ? legendH + 4 : 0) + labelSizePx * 0.6
+    // a plot area the file lays out by hand is the room, whatever the labels need
+    const room = L
+      ? {
+          x: L.x * box.w,
+          y: L.y * box.h,
+          w: Math.max(L.w * box.w, 20),
+          h: Math.max(L.h * box.h, 20),
+        }
+      : {
+          x: roomX,
+          y: roomY,
+          w: Math.max(box.w - pad - legendW - serAxW - serTitleW - roomX, 20),
+          h: Math.max(box.h - pad - bottomGutter - (legendPos === 'b' ? legendH : 0) - roomY, 20),
+        }
 
-  const px = (x: number, y: number, z: number): [number, number] => [
-    x0 + x * cb + z * sb,
-    yTop + y * ca + x * sa * sb - z * sa * cb,
+    return { ...t, tickLabels, room, stage: fitStage(view, depthPerW, room, fit) }
+  }
+  let laid = layout(model.valAxis?.majorUnit)
+  if (!horizontal && model.valAxis?.majorUnit == null) {
+    const stepOf = (l: typeof laid) => (l.ticks[1] ?? 0) - (l.ticks[0] ?? 0)
+    const apart = (l: typeof laid, step: number) => (l.stage.h * step) / (l.max - l.min || 1)
+    const pitch = labelSizePx * TICK_LABEL_PITCH_EM
+    // a low stage takes a coarser unit, a tall one a finer
+    for (let pass = 0; pass < 3 && stepOf(laid) > 0; pass++) {
+      const step = stepOf(laid)
+      if (laid.ticks.length > 3 && apart(laid, step) < pitch) laid = layout(ppUnitUp(step))
+      else if (apart(laid, ppUnitDown(step)) >= pitch) laid = layout(ppUnitDown(step))
+      else break
+    }
+  }
+  const { min, max, ticks, tickLabels, room, stage } = laid
+  const { cam, at } = stage
+  const valLen = horizontal ? stage.w : stage.h
+  const catLen = horizontal ? stage.h : stage.w
+  const vPos = (v: number) => valLen * ((v - min) / (max - min || 1))
+  const pt = (cat: number, val: number, z: number): Vec3 =>
+    horizontal ? [val, cat, z] : [cat, val, z]
+  const slot = catLen / slots
+  const reversed = !!model.catAxis?.reversed
+  const catPos = (i: number) => {
+    const k = reversed ? nCats - 1 - i : i
+    return isArea ? (nCats > 1 ? k * slot : catLen / 2) : (k + 0.5) * slot
+  }
+
+  // ── Walls: the one behind the marks, the one beside them and the floor. A wall with a
+  //    fill or a line of its own is painted, and the gridlines then lie over it ──
+  const looking = cam.viewAt([stage.w / 2, stage.h / 2, stage.d / 2])
+  const sideX = looking[0] <= 0 ? 0 : stage.w
+  const footY = looking[1] <= 0 ? 0 : stage.h
+  const { w: W, h: H, d: D } = stage
+  // horizontal bars stand on the upright wall: that one is their floor
+  const wallAt = {
+    back: [
+      [0, 0, D],
+      [W, 0, D],
+      [W, H, D],
+      [0, H, D],
+    ] as Vec3[],
+    upright: [
+      [sideX, 0, 0],
+      [sideX, 0, D],
+      [sideX, H, D],
+      [sideX, H, 0],
+    ] as Vec3[],
+    level: [
+      [0, footY, 0],
+      [W, footY, 0],
+      [W, footY, D],
+      [0, footY, D],
+    ] as Vec3[],
+  }
+  const painted: Array<[ChartWall | undefined, Vec3[]]> = [
+    [model.walls?.back, wallAt.back],
+    [horizontal ? model.walls?.floor : model.walls?.side, wallAt.upright],
+    [horizontal ? model.walls?.side : model.walls?.floor, wallAt.level],
   ]
-  const P = (x: number, y: number, z: number) => {
-    const [sx, sy] = px(x, y, z)
-    return `${Math.round(sx * 100) / 100} ${Math.round(sy * 100) / 100}`
-  }
-  const yOf = (v: number) => Hf * (1 - (v - min) / (max - min || 1))
-
-  // ── Walls, stage outline, front axis (bar3D conventions) ──
-  const gridColor = model.valAxis?.gridColor ?? '#D9D9D9'
-  const wall = (x1: number, y1: number, z1: number, x2: number, y2: number, z2: number) => {
-    const [ax, ay] = px(x1, y1, z1)
-    const [bx, by] = px(x2, y2, z2)
-    node.gridLines.push({ x1: ax, y1: ay, x2: bx, y2: by, color: gridColor })
-  }
-  for (const t of ticks) {
-    const y = yOf(t)
-    wall(0, y, D, Wf, y, D)
-    wall(0, y, 0, 0, y, D)
-  }
-  wall(0, Hf, 0, 0, Hf, D)
-  wall(Wf, Hf, 0, Wf, Hf, D)
-  wall(0, Hf, D, Wf, Hf, D)
-  wall(0, 0, D, 0, Hf, D)
-  const axisColor = model.valAxis?.lineColor ?? model.catAxis?.lineColor ?? '#888888'
-  const axisW = Math.max(1, ptToPx(1, vp.scale))
-  const [fblx, fbly] = px(0, Hf, 0)
-  const [fbrx, fbry] = px(Wf, Hf, 0)
-  if (!model.catAxis?.lineHidden)
-    node.axisLines.push({
-      x1: fblx,
-      y1: fbly,
-      x2: fbrx,
-      y2: fbry,
-      color: axisColor,
-      widthPx: axisW,
+  const wallsPainted = painted.some(([wall]) => wall?.fill || wall?.line)
+  for (const [wall, quad] of painted) {
+    if (!wall?.fill && !wall?.line) continue
+    paths.push({
+      d: polyPath(quad.map(at)),
+      fill: wall.fill ?? 'transparent',
+      ...(wall.line ? { stroke: wall.line, strokeWidthPx: 1 } : {}),
     })
+  }
+  // a floor with a thickness is a slab: its front edge and the edge away from the side wall
+  const floorStyle = horizontal ? undefined : model.walls?.floor
+  const slab = floorStyle?.fill && floorStyle.thicknessPct && footY === 0
+  // the category labels hang under the slab
+  const t = slab ? floorStyle.thicknessPct! * WALL_THICKNESS_PER_PCT * W : 0
+  if (slab) {
+    const farX = W - sideX
+    for (const [quad, tone] of [
+      [
+        [
+          [0, 0, 0],
+          [W, 0, 0],
+          [W, -t, 0],
+          [0, -t, 0],
+        ] as Vec3[],
+        FACE_SHADE.top,
+      ],
+      [
+        [
+          [farX, 0, 0],
+          [farX, 0, D],
+          [farX, -t, D],
+          [farX, -t, 0],
+        ] as Vec3[],
+        farX ? FACE_SHADE.right : FACE_SHADE.left,
+      ],
+    ] as const)
+      paths.push({ d: polyPath(quad.map(at)), fill: shade(floorStyle!.fill!, tone) })
+  }
+  const gridColor = majorGridColor(model.valAxis, model)
+  const wall = (a: Vec3, b: Vec3, color: string) => {
+    const [x1, y1] = at(a)
+    const [x2, y2] = at(b)
+    if (wallsPainted)
+      paths.push({
+        d: `M ${x1} ${y1} L ${x2} ${y2}`,
+        fill: 'transparent',
+        stroke: color,
+        strokeWidthPx: 1,
+      })
+    else node.gridLines.push({ x1, y1, x2, y2, color })
+  }
+  if (gridColor)
+    for (const t of ticks) {
+      const v = vPos(t)
+      if (horizontal) {
+        wall([v, 0, stage.d], [v, stage.h, stage.d], gridColor)
+        wall([v, footY, 0], [v, footY, stage.d], gridColor)
+      } else {
+        wall([0, v, stage.d], [stage.w, v, stage.d], gridColor)
+        wall([sideX, v, 0], [sideX, v, stage.d], gridColor)
+      }
+    }
+  // ── Axes: the category axis along the front of the floor, the series axis back along its
+  //    side, the value axis up (or along) the front edge; tick marks stand out from them ──
+  const tickLen = majorTickLen(vp.scale)
+  const axisW = Math.max(1, ptToPx(1, vp.scale))
+  const axisSeg = (a: [number, number], b: [number, number], color: string) =>
+    node.axisLines.push({ x1: a[0], y1: a[1], x2: b[0], y2: b[1], color, widthPx: axisW })
+  // away from the stage: down for an axis that lies, left for one that stands
+  const tickOut = (p: Vec3, lying: boolean, color: string) => {
+    const [x, y] = at(p)
+    axisSeg([x, y], lying ? [x, y + tickLen] : [x - tickLen, y], color)
+  }
+  if (axisLineDrawn(model.catAxis)) {
+    const color = model.catAxis?.lineColor ?? model.valAxis?.lineColor ?? '#888888'
+    axisSeg(at(pt(0, 0, 0)), at(pt(catLen, 0, 0)), color)
+    if (serAxLabels) axisSeg(at([stage.w, 0, 0]), at([stage.w, 0, stage.d]), color)
+    if (model.catAxis?.majorTickOut) {
+      const markSkip = Math.max(model.catAxis.tickMarkSkip ?? 1, 1)
+      for (let k = 0; k <= slots; k += markSkip) tickOut(pt(k * slot, 0, 0), !horizontal, color)
+    }
+  }
+  if (axisLineDrawn(model.valAxis)) {
+    const color = model.valAxis?.lineColor ?? model.catAxis?.lineColor ?? '#888888'
+    axisSeg(at(pt(0, 0, 0)), at(pt(0, valLen, 0)), color)
+    if (model.valAxis?.majorTickOut)
+      for (const t of ticks) tickOut(pt(0, vPos(t), 0), horizontal, color)
+  }
 
+  // ── Tick labels along the front edges ──
   if (!valLabelsOff)
     ticks.forEach((t, i) => {
-      const [, sy] = px(0, yOf(t), 0)
+      const text = tickLabels[i]!
+      const w = measure(text, labelSizePx)
+      const [sx, sy] = at(pt(0, vPos(t), 0))
       node.labels.push({
-        text: tickLabels[i]!,
-        x: x0 - 6 - measure(tickLabels[i]!, labelSizePx),
-        y: sy - labelSizePx * 0.55,
+        text,
+        x: horizontal ? sx - w / 2 : sx - 6 - w,
+        y: horizontal ? sy + labelSizePx * 0.4 : sy - labelSizePx * 0.55,
         fontSizePx: labelSizePx,
         color: labelColor,
       })
     })
-
-  // ── Ribbons: painter back→front. Category points sit on ticks (x spans the full stage). ──
-  const xOf = (i: number) => (nCats > 1 ? (i / (nCats - 1)) * Wf : Wf / 2)
-  const base = Math.min(Math.max(0, min), max)
-  const yBase = yOf(base)
-  const ribbonD = ribbonPerWf * Wf
-  const rowSlot = rowPerWf * Wf
-  const roof = (ys: number[], z0: number, z1: number, color: string) => {
-    for (let i = 0; i + 1 < nCats; i++)
-      node.paths!.push({
-        d: `M ${P(xOf(i), ys[i]!, z0)} L ${P(xOf(i + 1), ys[i + 1]!, z0)} L ${P(xOf(i + 1), ys[i + 1]!, z1)} L ${P(xOf(i), ys[i]!, z1)} Z`,
-        fill: shade(color, 0.82),
-        stroke: shade(color, 0.62),
-      })
+  const dtTop = Math.max(at([0, -t, 0])[1], at([stage.w, -t, 0])[1])
+  // Labels that would still run into one another are thinned, as PowerPoint does once
+  // wrapping and turning are not enough: every n-th is drawn
+  const catPitch = (() => {
+    if (nCats < 2) return Infinity
+    const a = at(pt(catPos(0), 0, 0))
+    const b = at(pt(catPos(1), 0, 0))
+    return horizontal ? Math.abs(b[1] - a[1]) : Math.abs(b[0] - a[0])
+  })()
+  const pitchNeeded = horizontal
+    ? catLabelSizePx * 1.15
+    : catRotate
+      ? catLabelSizePx / Math.max(rotSin, 0.2)
+      : 0
+  const drawSkip =
+    lblSkip *
+    (model.catAxis?.tickLblSkip == null && pitchNeeded > catPitch
+      ? Math.ceil(pitchNeeded / Math.max(catPitch, 0.5))
+      : 1)
+  // beside horizontal bars a name wider than its gutter wraps into the lines its slot holds
+  const sideLines = (cat: string): string[] => {
+    if (measureCat(cat) <= catW * 1.02) return [cat]
+    const room = Math.floor((catPitch * drawSkip) / (catLabelSizePx * 1.2))
+    const max = Math.min(Math.max(room, 1), 3)
+    const wrapped = wrapToWidth(cat, catW, measureCat)
+    const kept = wrapped.slice(0, max)
+    if (wrapped.length > max) kept[max - 1] = wrapped.slice(max - 1).join(' ')
+    return kept.map((line) => truncateToWidth(line, catW, measureCat))
   }
-  const endCap = (yT: number, yB: number, z0: number, z1: number, color: string) => {
-    if (yB - yT < 0.5) return
-    node.paths!.push({
-      d: `M ${P(Wf, yT, z0)} L ${P(Wf, yT, z1)} L ${P(Wf, yB, z1)} L ${P(Wf, yB, z0)} Z`,
-      fill: shade(color, 0.72),
-      stroke: shade(color, 0.62),
+  if (!catLabelsOff)
+    cats.forEach((cat0, i) => {
+      if (!cat0 || i >= nCats || i % drawSkip) return
+      const [sx, edgeY] = at(horizontal ? pt(catPos(i), 0, 0) : [catPos(i), -t, 0])
+      // over a data table the names are its header row, level whatever the camera
+      const sy = dt && !horizontal ? dtTop : edgeY
+      const label = { fontSizePx: catLabelSizePx, color: catLabelColor }
+      if (horizontal) {
+        const lines = sideLines(cat0)
+        lines.forEach((line, li) =>
+          node.labels.push({
+            text: line,
+            x: sx - 6 - measureCat(line),
+            y: sy - catLabelSizePx * (0.55 - 1.2 * (li - (lines.length - 1) / 2)),
+            ...label,
+          }),
+        )
+        return
+      }
+      if (catRotate) {
+        // turned about its left end: a label slanting up ends just under its tick
+        const maxW = rotSin > 0.01 ? (rotBandMax - catLabelSizePx * rotCos) / rotSin : Infinity
+        const cat = truncateToWidth(cat0, maxW, measureCat)
+        const w = measureCat(cat)
+        const up = catRotUsed < 0
+        node.labels.push({
+          text: cat,
+          x: up ? sx - w * rotCos - catLabelSizePx * 0.5 : sx - catLabelSizePx * 0.5,
+          y: sy + catLabelSizePx * 0.15 + (up ? w * rotSin : 0),
+          rotationDeg: catRotUsed,
+          ...label,
+        })
+        return
+      }
+      ;(catWrap?.[i] ?? [cat0]).forEach((line, li) =>
+        node.labels.push({
+          text: line,
+          x: sx - measureCat(line) / 2,
+          y: sy + catLabelSizePx * (0.4 + 1.2 * li),
+          ...label,
+        }),
+      )
+    })
+  if (dt && model.series.length) {
+    const [fx0] = at([0, -t, 0])
+    const [fx1] = at([stage.w, -t, 0])
+    const top = dtTop + (horizontal ? (valLabelsOff ? 0 : labelSizePx * 1.6) : 0)
+    // the columns stand under the categories as the camera shows them along the front edge;
+    // under horizontal bars they share the stage's width
+    const first = horizontal ? Math.min(fx0, fx1) : at([catPos(0), -t, 0])[0]
+    const last = horizontal ? Math.max(fx0, fx1) : at([catPos(nCats - 1), -t, 0])[0]
+    const colW = horizontal
+      ? (last - first) / nCats
+      : nCats > 1
+        ? Math.abs(last - first) / (nCats - 1)
+        : Math.abs(fx1 - fx0)
+    const plotX = horizontal ? first : Math.min(first, last) - colW / 2
+    addDataTable(node, model, dt, {
+      headerTop: top,
+      rowsTop: top + (horizontal ? dtHeaderH : catBandH),
+      rowH: dtRowH,
+      sizePx: dtSizePx,
+      left: plotX - Math.min(dtKeyW, Math.max(plotX - pad, 0)),
+      plotX,
+      plotW: colW * nCats,
+      nCols: nCats,
+      colOf: (i) => (!horizontal && last < first ? nCats - 1 - i : i),
+      ...(horizontal || nCats < 2
+        ? {}
+        : {
+            centres: Array.from({ length: nCats }, (_, i) => at([catPos(i), -t, 0])[0]).sort(
+              (a, b) => a - b,
+            ),
+          }),
+      textColor: dt.textColor ?? catLabelColor,
+      measure,
+      seriesColor,
+      lineWidthPx: Math.max(1.5, ptToPx(2.25, vp.scale)),
+      ...(horizontal ? { header: cats } : {}),
     })
   }
-  if (stacked) {
-    const z0 = 0
-    const z1 = ribbonD
-    const cum = new Array(nCats).fill(0) as number[]
-    let topYs: number[] | null = null
-    let topColor = ''
-    for (let si = 0; si < nSer; si++) {
-      const hasVals = model.series[si]!.values.some((v) => v != null)
-      if (!hasVals) continue
-      const y0s = cum.map((c) => yOf(c))
-      for (let i = 0; i < nCats; i++) cum[i] = cum[i]! + Math.max(valueAt(si, i), 0)
-      const y1s = cum.map((c) => yOf(c))
-      const color = seriesColor(si)
-      // Front band between the running sums (lower roofs sit flush under the next band)
-      const up = y1s.map((y, i) => `${i ? 'L' : 'M'} ${P(xOf(i), y, z0)}`).join(' ')
-      const down = [...y0s.keys()]
-        .reverse()
-        .map((i) => `L ${P(xOf(i), y0s[i]!, z0)}`)
-        .join(' ')
-      node.paths!.push({ d: `${up} ${down} Z`, fill: color, stroke: shade(color, 0.62) })
-      endCap(y1s[nCats - 1]!, y0s[nCats - 1]!, z0, z1, color)
-      topYs = y1s
-      topColor = color
-    }
-    if (topYs) roof(topYs, z0, z1, topColor)
-  } else {
-    for (let si = nSer - 1; si >= 0; si--) {
-      const ser = model.series[si]!
-      if (!ser.values.some((v) => v != null)) continue
-      const z0 = si * rowSlot
-      const z1 = z0 + ribbonD
-      const ys = Array.from({ length: nCats }, (_, i) => yOf(Math.max(valueAt(si, i), base)))
-      const color = seriesColor(si)
-      roof(ys, z0, z1, color)
-      endCap(ys[nCats - 1]!, yBase, z0, z1, color)
-      const up = ys.map((y, i) => `${i ? 'L' : 'M'} ${P(xOf(i), y, z0)}`).join(' ')
-      node.paths!.push({
-        d: `${up} L ${P(Wf, yBase, z0)} L ${P(0, yBase, z0)} Z`,
-        fill: color,
-        stroke: shade(color, 0.62),
-      })
-    }
-  }
-
-  // ── Category labels along the front-bottom edge ──
-  if (hasCatLabels)
-    model.categories.forEach((cat, i) => {
-      if (!cat) return
-      const [cxs, cys] = px(xOf(i), Hf, 0)
-      node.labels.push({
-        text: cat,
-        x: cxs - measure(cat, catLabelSizePx) / 2,
-        y: cys + catLabelSizePx * 0.4,
-        fontSizePx: catLabelSizePx,
-        color: catLabelColor,
-      })
+  // ── Axis titles: beside the stage reading upwards, and centred under it ──
+  if (sideAxis?.title)
+    node.labels.push({
+      text: sideAxis.title,
+      x: pad,
+      y: room.y + room.h / 2 + sideTitle.w / 2,
+      fontSizePx: sideTitle.sizePx,
+      color: sideAxis.titleColor ?? sideAxis.labelColor ?? labelColor,
+      ...(sideAxis.titleBold ? { bold: true } : {}),
+      ...(sideAxis.titleItalic ? { italic: true } : {}),
+      rotationDeg: -90,
     })
-
-  // ── Series names along the right depth edge (standard grouping only) ──
-  if (a3.serAxLabels && !stacked)
+  if (underAxis?.title)
+    node.labels.push({
+      text: underAxis.title,
+      x: room.x + (room.w - underTitle.w) / 2,
+      y: box.h - pad - (legendPos === 'b' ? legendH : 0) - underTitle.sizePx * 1.2,
+      fontSizePx: underTitle.sizePx,
+      color: underAxis.titleColor ?? underAxis.labelColor ?? labelColor,
+      ...(underAxis.titleBold ? { bold: true } : {}),
+      ...(underAxis.titleItalic ? { italic: true } : {}),
+    })
+  const rowSlotOf = (g: StageGroup) => stage.d / g.frameRows
+  let serNamesRight = Math.max(at([stage.w, 0, 0])[0], at([stage.w, 0, stage.d])[0]) + 6
+  if (serAxLabels)
     model.series.forEach((ser, si) => {
-      if (!ser.name) return
-      const [sx, sy] = px(Wf, Hf, si * rowSlot + rowSlot / 2)
+      const g = groupOf(si)
+      if (!ser.name || g.grouping !== 'standard' || !g.onSerAx) return
+      const [sx, sy] = at([stage.w, 0, (g.rowStart + g.series.indexOf(si) + 0.5) * rowSlotOf(g)])
+      serNamesRight = Math.max(serNamesRight, sx + 6 + measure(ser.name, catLabelSizePx))
       node.labels.push({
         text: ser.name,
         x: sx + 6,
@@ -2626,16 +3104,406 @@ function buildArea3DNode(
         color: catLabelColor,
       })
     })
+  if (serAxis?.title)
+    node.labels.push({
+      text: serAxis.title,
+      x: Math.min(serNamesRight + serTitle.sizePx * 0.5, box.w - pad - serTitle.w),
+      y: at([stage.w, 0, stage.d / 2])[1] - serTitle.sizePx * 0.55,
+      fontSizePx: serTitle.sizePx,
+      color: serAxis.titleColor ?? serAxis.labelColor ?? labelColor,
+      ...(serAxis.titleBold ? { bold: true } : {}),
+      ...(serAxis.titleItalic ? { italic: true } : {}),
+    })
+
+  const dlSize = model.dataLabelPt ? ptToPx(model.dataLabelPt, vp.scale) : labelSizePx
+  type LabelPlace = 'above' | 'below' | 'right' | 'left' | 'centre'
+  /** A point's label: where the file says (c:dLblPos), else where the mark has it by default */
+  const dataLabel = (
+    si: number,
+    i: number,
+    anchor: Vec3,
+    place: (pos: 'inEnd' | 'ctr' | 'r' | undefined) => LabelPlace,
+    middle: Vec3 = anchor,
+  ) => {
+    const ser = model.series[si]!
+    const raw = ser.values[i]
+    const ov = pointLabelOverride(model, si, i)
+    if (raw == null || !(ov ? !ov.hidden : (ser.dataLabels ?? model.dataLabels))) return
+    const text = composeDataLabel(model, si, i, fmtDataLabel(raw, labelFmt(model, si)))
+    if (!text) return
+    const w = metrics.measure(text, {
+      fontFamily: chartFont(model),
+      fontSizePx: dlSize,
+      bold: !!model.dataLabelBold,
+      italic: false,
+    })
+    const pos = (ov && 'pos' in ov ? ov.pos : undefined) ?? model.dataLabelPos
+    const where = place(pos)
+    const [sx, sy] = at(where === 'centre' ? middle : anchor)
+    const gap = dlSize * 0.3
+    node.labels.push({
+      text,
+      x: where === 'right' ? sx + gap : where === 'left' ? sx - gap - w : sx - w / 2,
+      y:
+        where === 'above'
+          ? sy - dlSize * 1.25
+          : where === 'below'
+            ? sy + dlSize * 0.2
+            : sy - dlSize * 0.55,
+      fontSizePx: dlSize,
+      color: ov?.color ?? labelColor,
+      ...(model.dataLabelBold ? { bold: true } : {}),
+      ...labelBoxOf(model, si, i, w),
+    })
+  }
+  // a point of a line or an area: above it, right of it, or on it
+  const pointPlace = (pos: 'inEnd' | 'ctr' | 'r' | undefined): LabelPlace =>
+    pos === 'r' ? 'right' : pos === 'ctr' ? 'centre' : 'above'
+
+  const base = Math.min(Math.max(0, min), max)
+  const drawRibbons = (g: StageGroup, only?: number) => {
+    // ── Ribbons: a flat strip per series, as deep as its row less the gap ──
+    const rowSlot = rowSlotOf(g)
+    const ribbonD = rowSlot / (1 + g.gapDepth)
+    const strips: Array<{ centre: Vec3; pts: Vec3[]; color: string }> = []
+    const ribbonPicks: Array<() => void> = []
+    g.series.forEach((si, k) => {
+      if (only != null && k !== only) return
+      const z0 = (g.rowStart + k) * rowSlot + (rowSlot - ribbonD) / 2
+      const z1 = z0 + ribbonD
+      const color = seriesColor(si)
+      const picks: PickPoint[] = []
+      for (let i = 0; i < nCats; i++) {
+        const v = valueAt(si, i)
+        if (v == null) continue
+        const here = Math.min(Math.max(v, min), max)
+        const [px, py] = at([catPos(i), vPos(here), (z0 + z1) / 2])
+        picks.push({ x: px, y: py, pt: i })
+        dataLabel(si, i, [catPos(i), vPos(here), z0], pointPlace)
+        const next = valueAt(si, i + 1)
+        if (next == null || i + 1 >= nCats) continue
+        const there = Math.min(Math.max(next, min), max)
+        const a: Vec3 = [catPos(i), vPos(here), z0]
+        const b: Vec3 = [catPos(i + 1), vPos(there), z0]
+        strips.push({
+          centre: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (z0 + z1) / 2],
+          pts: [a, b, [b[0], b[1], z1], [a[0], a[1], z1]],
+          color,
+        })
+      }
+      const [fx, fy] = at([0, 0, z0])
+      const [bx, by] = at([0, 0, z1])
+      ribbonPicks.unshift(() =>
+        pickLine(node, si, picks, {
+          line: true,
+          widthPx: Math.max(Math.hypot(bx - fx, by - fy), 4),
+          markerR: 0,
+        }),
+      )
+    })
+    // the ribbon in front is picked first where two cross
+    for (const pick of ribbonPicks) pick()
+    for (const strip of paintOrder(strips, cam, 0, 1)) {
+      const [a, b, c] = strip.pts as [Vec3, Vec3, Vec3]
+      // the strip's normal, turned to the side the eye is on
+      const u: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
+      const w: Vec3 = [c[0] - b[0], c[1] - b[1], c[2] - b[2]]
+      let n: Vec3 = [
+        u[1] * w[2] - u[2] * w[1],
+        u[2] * w[0] - u[0] * w[2],
+        u[0] * w[1] - u[1] * w[0],
+      ]
+      const len = Math.hypot(...n) || 1
+      n = [n[0] / len, n[1] / len, n[2] / len]
+      const sight = cam.viewAt(strip.centre)
+      if (n[0] * sight[0] + n[1] * sight[1] + n[2] * sight[2] > 0) n = [-n[0], -n[1], -n[2]]
+      const fill = shade(strip.color, shadeOfNormal(n))
+      paths.push({ d: polyPath(strip.pts.map(at)), fill, stroke: fill, strokeWidthPx: 0.5 })
+    }
+  }
+  const drawSlabs = (g: StageGroup, only?: number) => {
+    const stacked = g.stacked
+    const rowSlot = rowSlotOf(g)
+    // ── Areas: a slab per series, as deep as its row less the gap; stacked, the slabs of
+    //    one row lie on one another. Each is painted far faces first, its front last ──
+    const slabD = rowSlot / (1 + g.gapDepth)
+    const run = new Array<number>(nCats).fill(0)
+    const slabs: Array<{ centre: Vec3; si: number; z0: number; from: number[]; to: number[] }> = []
+    g.series.forEach((si, k) => {
+      if (only != null && k !== only) return
+      if (!model.series[si]!.values.some((v) => v != null)) return
+      const row = g.rowStart + (stacked ? 0 : k)
+      const z0 = row * rowSlot + (rowSlot - slabD) / 2
+      const from = run.map((v) => (stacked ? v : base))
+      const to = from.map((v, i) => {
+        const value = valueAt(si, i) ?? 0
+        return stacked ? v + Math.max(value, 0) : value
+      })
+      if (stacked) to.forEach((v, i) => (run[i] = v))
+      slabs.push({ centre: [stage.w / 2, 0, z0 + slabD / 2], si, z0, from, to })
+    })
+    const clamp = (v: number) => vPos(Math.min(Math.max(v, min), max))
+    // rows from the back; in one row the bands from the bottom
+    const ordered = stacked ? slabs : paintOrder(slabs, cam, 0, 1)
+    for (const slab of ordered) {
+      const color = seriesColor(slab.si)
+      const z1 = slab.z0 + slabD
+      const xs = slab.to.map((_, i) => catPos(i))
+      const top = slab.to.map(clamp)
+      const foot = slab.from.map(clamp)
+      const grad = seriesGrads[slab.si] ?? null
+      const face = (pts: Vec3[], normal: Vec3, far = 0, pieces?: Vec3[][]) => {
+        const mid = pts.reduce<Vec3>(
+          (a, q) => [a[0] + q[0] / pts.length, a[1] + q[1] / pts.length, a[2] + q[2] / pts.length],
+          [0, 0, 0],
+        )
+        const sight = cam.viewAt(mid)
+        if (normal[0] * sight[0] + normal[1] * sight[1] + normal[2] * sight[2] >= 0) return null
+        const tone = shadeOfNormal(normal)
+        return {
+          far,
+          paint: () => {
+            if (grad && pieces)
+              for (const piece of pieces) paintFace(piece, tone, color, grad, true, undefined, pts)
+            else paintFace(pts, tone, color, grad, true)
+          },
+        }
+      }
+      const outline = (z: number): Vec3[] => [
+        ...xs.map((x, i): Vec3 => [x, top[i]!, z]),
+        ...xs.map((x, i): Vec3 => [x, foot[i]!, z]).reverse(),
+      ]
+      const columns = (z: number): Vec3[][] =>
+        xs.slice(0, -1).map((x, i) => [
+          [x, top[i]!, z],
+          [xs[i + 1]!, top[i + 1]!, z],
+          [xs[i + 1]!, foot[i + 1]!, z],
+          [x, foot[i]!, z],
+        ])
+      const end = (i: number, side: 1 | -1) =>
+        face(
+          [
+            [xs[i]!, top[i]!, slab.z0],
+            [xs[i]!, top[i]!, z1],
+            [xs[i]!, foot[i]!, z1],
+            [xs[i]!, foot[i]!, slab.z0],
+          ],
+          [side, 0, 0],
+        )
+      const last = nCats - 1
+      const leftEnd = xs[0]! <= xs[last]! ? 0 : last
+      const roofs = xs.slice(0, -1).map((x, i) => {
+        // a band with another lying on it shows no roof there
+        if (stacked && (slab.to[i]! < run[i]! || slab.to[i + 1]! < run[i + 1]!)) return null
+        const dx = xs[i + 1]! - x
+        const dy = top[i + 1]! - top[i]!
+        const len = Math.hypot(dx, dy) || 1
+        // the roof looks up, away from the slab under it
+        const up = dx >= 0 ? 1 : -1
+        return face(
+          [
+            [x, top[i]!, slab.z0],
+            [xs[i + 1]!, top[i + 1]!, slab.z0],
+            [xs[i + 1]!, top[i + 1]!, z1],
+            [x, top[i]!, z1],
+          ],
+          [(-dy / len) * up, (dx / len) * up, 0],
+          cam.farKey(0, (x + xs[i + 1]!) / 2),
+        )
+      })
+      const faces = [
+        face(outline(z1), [0, 0, 1], 0, columns(z1)),
+        end(leftEnd, -1),
+        end(last - leftEnd, 1),
+        ...roofs.filter((f) => f != null).sort((a, b) => b.far - a.far),
+        face(outline(slab.z0), [0, 0, -1], 0, columns(slab.z0)),
+      ]
+      for (const f of faces) f?.paint()
+      const front = xs.map((x, i) => {
+        const [px, py] = at([x, top[i]!, slab.z0])
+        return { x: px, y: py, pt: i }
+      })
+      pickArea(
+        node,
+        slab.si,
+        front,
+        xs.map((x, i) => at([x, foot[i]!, slab.z0])[1]),
+      )
+      xs.forEach((x, i) => dataLabel(slab.si, i, [x, top[i]!, slab.z0], pointPlace))
+    }
+  }
+  interface BarSolid {
+    centre: Vec3
+    spec: SolidSpec
+    color: string
+    grad: StageGradient | null
+    si: number
+    i: number
+    stacked: boolean
+  }
+  // ── Bars: clustered side by side, stacked end on end, standard one row per series ──
+  const barSolids = (g: StageGroup, only: number | undefined, sharedRow: number): BarSolid[] => {
+    const { grouping, stacked } = g
+    const posSums = posSumsOf.get(g)!
+    const negSums = negSumsOf.get(g)!
+    const rowSlot = rowSlotOf(g)
+    const barW = slot / ((grouping === 'clustered' ? g.series.length : 1) + gapW)
+    const barD = rowSlot / (1 + g.gapDepth)
+    const solids: BarSolid[] = []
+    const run = { pos: new Array<number>(nCats).fill(0), neg: new Array<number>(nCats).fill(0) }
+    g.series.forEach((si, k) => {
+      if (only != null && k !== only) return
+      const ser = model.series[si]!
+      const shape: BarShape3D = ser.shape ?? model.barShape ?? 'box'
+      const toMax = shape === 'coneToMax' || shape === 'pyramidToMax'
+      for (let i = 0; i < nCats; i++) {
+        const v = valueAt(si, i)
+        if (v == null) continue
+        const up = v >= 0
+        let from = base
+        let to = Math.min(Math.max(v, min), max)
+        let tip = to
+        if (stacked) {
+          const acc = up ? run.pos : run.neg
+          from = Math.min(Math.max(acc[i]!, min), max)
+          acc[i] = acc[i]! + v
+          to = Math.min(Math.max(acc[i]!, min), max)
+          tip = up ? posSums[i]! : negSums[i]!
+        }
+        if (toMax) tip = up ? max : min
+        if (Math.abs(vPos(to) - vPos(from)) < 0.5 || ser.noFill) continue
+        const across =
+          grouping === 'clustered'
+            ? catPos(i) - (barW * g.series.length) / 2 + (k + 0.5) * barW
+            : catPos(i)
+        const depth = (g.rowStart + (grouping === 'standard' ? k : 0) + 0.5) * rowSlot
+        const spec: SolidSpec = {
+          shape,
+          valueAxis: horizontal ? 0 : 1,
+          across,
+          depth,
+          halfAcross: barW / 2,
+          halfDepth: barD / 2,
+          from: vPos(from),
+          to: vPos(to),
+          scaleFrom: taperAt(shape, from, base, tip),
+          scaleTo: taperAt(shape, to, base, tip),
+        }
+        solids.push({
+          // two types standing in one another: whichever starts nearer the floor is painted
+          // first, the later type over the earlier
+          centre: sharedRow
+            ? pt(across, spec.from + sharedRow, depth)
+            : pt(across, (spec.from + spec.to) / 2, depth),
+          spec,
+          color: ser.pointColors?.[i] ?? seriesColor(si),
+          grad: ser.pointColors?.[i]
+            ? null
+            : (gradOf(ser.pointFills?.[i]) ?? seriesGrads[si] ?? null),
+          si,
+          i,
+          stacked,
+        })
+      }
+    })
+    return solids
+  }
+  const drawBars = (solids: BarSolid[], shared: boolean) => {
+    const axis = horizontal ? 0 : 1
+    // an end that lies inside a bar of another type in the same place shows no cap
+    const buried = ({ spec }: BarSolid) =>
+      shared &&
+      solids.some(
+        (o) =>
+          Math.abs(o.spec.across - spec.across) < 1e-6 &&
+          Math.min(o.spec.from, o.spec.to) < spec.to - 1e-6 &&
+          spec.to < Math.max(o.spec.from, o.spec.to) - 1e-6,
+      )
+    for (const solid of paintOrder(solids, cam, horizontal ? 1 : 0, horizontal ? 0 : 1)) {
+      const outline: Array<[number, number]> = []
+      const all = solidFaces(solid.spec, cam)
+      const faces = buried(solid)
+        ? all.filter((f) => !f.pts.every((q) => Math.abs(q[axis] - solid.spec.to) < 1e-6))
+        : all
+      // the facets of a round side share one run of the gradient
+      const side = solid.grad ? faces.filter((f) => f.round).flatMap((f) => f.pts) : []
+      for (const face of faces) {
+        outline.push(...face.pts.map(at))
+        paintFace(
+          face.pts,
+          face.shade,
+          solid.color,
+          solid.grad,
+          !!face.round,
+          face.round && side.length ? side : undefined,
+        )
+      }
+      if (outline.length >= 3)
+        (node.picks ??= []).push({ row: solid.si, pt: solid.i, poly: hullOf(outline) })
+      const { spec, stacked } = solid
+      const front = spec.depth - spec.halfDepth
+      const rising = spec.to >= spec.from
+      // beyond the end of a clustered bar, the middle of a stacked segment, unless the file
+      // says inside the end or the middle
+      dataLabel(
+        solid.si,
+        solid.i,
+        pt(spec.across, spec.to, front),
+        (pos) =>
+          pos === 'ctr' || (stacked && pos !== 'inEnd')
+            ? 'centre'
+            : horizontal
+              ? rising === (pos !== 'inEnd')
+                ? 'right'
+                : 'left'
+              : rising === (pos !== 'inEnd')
+                ? 'above'
+                : 'below',
+        pt(spec.across, (spec.from + spec.to) / 2, front),
+      )
+    }
+  }
+  // one type alone is one call; of several, the far rows first, and bars of two types that
+  // stand in the same row together
+  const parts =
+    groups.length === 1
+      ? [{ g: main, only: undefined, z: 0 }]
+      : groups
+          .flatMap((g) =>
+            g.grouping === 'standard'
+              ? g.series.map((_, k) => ({ g, only: k as number | undefined, z: g.rowStart + k }))
+              : [{ g, only: undefined, z: g.rowStart }],
+          )
+          .map((part) => ({ ...part, z: (part.z + 0.5) * rowSlotOf(part.g) }))
+          .sort((a, b) => cam.farKey(2, b.z) - cam.farKey(2, a.z))
+  for (let k = 0; k < parts.length; k++) {
+    const { g, only, z } = parts[k]!
+    if (g.kind === 'line') drawRibbons(g, only)
+    else if (g.kind === 'area') drawSlabs(g, only)
+    else {
+      const sameRow = (q: (typeof parts)[number] | undefined) =>
+        q?.g.kind === 'bar' && Math.abs(q.z - z) < 1e-6
+      const solids: BarSolid[] = []
+      const shared = sameRow(parts[k + 1])
+      for (let n = 1; sameRow(parts[k]); k++, n++)
+        solids.push(...barSolids(parts[k]!.g, parts[k]!.only, shared ? n * 0.01 : 0))
+      k--
+      drawBars(solids, shared)
+    }
+  }
 
   const legendYOff =
     legendPos === 'r' || legendPos === 'l'
-      ? Math.max((availH - model.series.length * labelSizePx * 1.5) / 2, 0)
+      ? Math.max((room.h - model.series.length * labelSizePx * 1.5) / 2, 0)
       : 0
   addSeriesLegend(
     node,
-    model,
+    // side by side, horizontal bars are listed bottom to top; stacked, in series order
+    horizontal && stacked && model.legendOrder
+      ? { ...model, legendOrder: [...model.legendOrder].reverse() }
+      : model,
     box,
-    { x: x0, y: availY + legendYOff, w: box.w - x0 - pad - legendW, h: availH },
+    { x: room.x, y: room.y + legendYOff, w: box.w - room.x - pad - legendW, h: room.h },
     labelSizePx,
     measure,
     pad,
@@ -2670,6 +3538,9 @@ interface DataTableLayout {
   lineWidthPx: number
   /** header texts to draw (the vertical builder's header is the axis label band it already drew) */
   header?: string[]
+  /** Where each column slot is centred when the slots are not all one width: under a stage
+   *  seen in perspective */
+  centres?: number[]
 }
 
 /** Data table (c:dTable): a legend-key column left of the plot, one row per series, one
@@ -2697,9 +3568,13 @@ function addDataTable(
   if (dt.horzBorder)
     for (let r = 0; r < model.series.length; r++)
       line(left, L.rowsTop + r * rowH, right, L.rowsTop + r * rowH)
+  const centreOf = (slot: number) => L.centres?.[slot] ?? plotX + (slot + 0.5) * slotW
   if (dt.vertBorder) {
     line(plotX, L.headerTop, plotX, bottom)
-    for (let i = 1; i < nCols; i++) line(plotX + i * slotW, L.headerTop, plotX + i * slotW, bottom)
+    for (let i = 1; i < nCols; i++) {
+      const x = L.centres ? (centreOf(i - 1) + centreOf(i)) / 2 : plotX + i * slotW
+      line(x, L.headerTop, x, bottom)
+    }
   }
   const fitCell = (text: string, cx: number, y: number) => {
     const w = measure(text, sizePx)
@@ -2716,7 +3591,7 @@ function addDataTable(
   L.header?.forEach((text, i) => {
     if (i >= nCols) return
     const hdrH = L.rowsTop - L.headerTop
-    fitCell(text, plotX + (colOf(i) + 0.5) * slotW, L.headerTop + (hdrH - sizePx * 1.2) / 2)
+    fitCell(text, centreOf(colOf(i)), L.headerTop + (hdrH - sizePx * 1.2) / 2)
   })
   model.series.forEach((ser, si) => {
     const rowY = L.rowsTop + si * rowH
@@ -2752,7 +3627,7 @@ function addDataTable(
     const fmt = ser.valFmt ?? (ser.secondaryAxis ? model.valAxis2?.numFmt : model.valAxis?.numFmt)
     ser.values.forEach((v, i) => {
       if (v == null || i >= nCols) return
-      fitCell(fmtDataLabel(v, fmt), plotX + (colOf(i) + 0.5) * slotW, textY)
+      fitCell(fmtDataLabel(v, fmt), centreOf(colOf(i)), textY)
     })
   })
 }
@@ -2979,7 +3854,8 @@ function buildHBarNode(
   })
   const axisColor = model.valAxis?.lineColor ?? model.catAxis?.lineColor ?? '#888888'
   const axisW = Math.max(1, ptToPx(1, vp.scale))
-  if (!model.valAxis?.lineHidden)
+  const tickLen = majorTickLen(vp.scale)
+  if (axisLineDrawn(model.valAxis)) {
     node.axisLines.push({
       x1: plot.x,
       y1: plot.y + plot.h,
@@ -2988,7 +3864,21 @@ function buildHBarNode(
       color: axisColor,
       widthPx: axisW,
     })
-  if (!model.catAxis?.lineHidden)
+    if (model.valAxis?.majorTickOut)
+      for (const t of ticks) {
+        const x = xOf(t)
+        const y = plot.y + plot.h
+        node.axisLines.push({
+          x1: x,
+          y1: y,
+          x2: x,
+          y2: y + tickLen,
+          color: axisColor,
+          widthPx: axisW,
+        })
+      }
+  }
+  if (axisLineDrawn(model.catAxis)) {
     node.axisLines.push({
       x1: plot.x,
       y1: plot.y,
@@ -2997,6 +3887,21 @@ function buildHBarNode(
       color: axisColor,
       widthPx: axisW,
     })
+    if (model.catAxis?.majorTickOut) {
+      const rows = Math.max(model.categories.length, 1)
+      for (let k = 0; k <= rows; k++) {
+        const y = plot.y + (k * plot.h) / rows
+        node.axisLines.push({
+          x1: plot.x,
+          y1: y,
+          x2: plot.x - tickLen,
+          y2: y,
+          color: axisColor,
+          widthPx: axisW,
+        })
+      }
+    }
+  }
 
   if (model.valAxis?.title) {
     const a = model.valAxis
@@ -3071,6 +3976,23 @@ function buildHBarNode(
       ...labelBoxOf(model, si, catIdx, measure(text, size)),
     })
   }
+  // A bar's label, where its position puts it: centred on the bar in white, or just inside
+  // or beyond the end its value points to
+  const barLabel = (
+    si: number,
+    i: number,
+    xL: number,
+    xR: number,
+    yMid: number,
+    tipRight: boolean,
+    v: number,
+    stackedBar: boolean,
+  ) => {
+    const pos = barLabelPos(model, stackedBar)
+    const text = composeDataLabel(model, si, i, fmtDataLabel(v, labelFmt(model, si)))
+    const along = barLabelAlong(pos, xL, xR, !tipRight, measure(text, dlSize), 4)
+    dLbl(si, i, along, yMid, v, pos === 'ctr')
+  }
   if (stacked) {
     const barH = slotH / (1 + gap)
     for (let i = 0; i < n; i++) {
@@ -3096,7 +4018,8 @@ function buildHBarNode(
           color: ser.pointColors?.[i] ?? seriesColor(si),
           ...pointFill(ser.pointFills?.[i]),
         })
-        dLbl(si, i, (xL + xR) / 2, y + barH / 2, ser.values[i]!, true)
+        pickRect(node, si, i, { x: xL, y, w: Math.max(xR - xL, 0.5), h: barH })
+        barLabel(si, i, xL, xR, y + barH / 2, v >= 0 !== rev, ser.values[i]!, true)
       })
     }
   } else {
@@ -3125,10 +4048,9 @@ function buildHBarNode(
           color: ser.pointColors?.[i] ?? color,
           ...pointFill(ser.pointFills?.[i]),
         })
-        const lblText = composeDataLabel(model, si, i, fmtDataLabel(v, labelFmt(model, si)))
+        pickRect(node, si, i, { x: xL, y, w: Math.max(xR - xL, 0.5), h: barH })
         // outer tip flips with a reversed axis (screen-space edges)
-        const tipRight = v >= 0 !== rev
-        dLbl(si, i, tipRight ? xR + 4 : xL - 4 - measure(lblText, dlSize), y + barH / 2, v, false)
+        barLabel(si, i, xL, xR, y + barH / 2, v >= 0 !== rev, v, false)
       })
     })
   }
@@ -3242,10 +4164,25 @@ function buildScatterNode(
     yTicksR.ticks.map((t) => measure(fmtNum(t), labelSizePx)),
     0,
   )
-  const plotX = pad + yLabelW + 10
+  // room for the axis titles: the Y one stands on its side left of the labels, the X one
+  // lies under them
+  const titleSizePx = labelSizePx
+  const yTitleW = model.valAxis?.title ? titleSizePx * 1.2 + labelSizePx * 0.4 : 0
+  const xTitleH = model.catAxis?.title ? titleSizePx * 1.2 + labelSizePx * 0.3 : 0
+  const plotX = pad + yTitleW + yLabelW + 10
   const plotY = pad + (legendPos === 't' ? legendH + 4 : 0) + labelSizePx * 0.6
-  const plotR = box.w - pad - labelSizePx * 0.7
-  const plotB = box.h - pad - labelSizePx * 1.5 - (legendPos === 'b' ? legendH : 0)
+  // a legend at the right stands beside the plot, inside the chart
+  const legendSideW =
+    legendPos === 'r' && model.series.some((ser) => ser.name)
+      ? arrayMax(
+          model.series.map((ser) => measure(ser.name ?? '', labelSizePx)),
+          0,
+        ) +
+        labelSizePx * 1.6 +
+        8
+      : 0
+  const plotR = box.w - pad - labelSizePx * 0.7 - legendSideW
+  const plotB = box.h - pad - labelSizePx * 1.5 - xTitleH - (legendPos === 'b' ? legendH : 0)
   const plot = {
     x: plotX,
     y: plotY,
@@ -3258,6 +4195,35 @@ function buildScatterNode(
   const yOf = (v: number) =>
     plot.y + plot.h * (1 - (v - yTicksR.min) / (yTicksR.max - yTicksR.min || 1))
 
+  // Minor gridlines: five to a major step, never on a major line
+  const minorsOf = (r: { min: number; max: number; ticks: number[] }): number[] => {
+    const step = r.ticks.length > 1 ? (r.ticks[1]! - r.ticks[0]!) / 5 : 0
+    if (step <= 0) return []
+    const out: number[] = []
+    for (let k = 1; r.min + k * step < r.max - step * 1e-6; k++)
+      if (k % 5) out.push(r.min + k * step)
+    return out
+  }
+  const yMinor = minorGridColor(model.valAxis, model)
+  if (yMinor)
+    for (const v of minorsOf(yTicksR))
+      node.gridLines.push({
+        x1: plot.x,
+        y1: yOf(v),
+        x2: plot.x + plot.w,
+        y2: yOf(v),
+        color: yMinor,
+      })
+  const xMinor = minorGridColor(model.catAxis, model)
+  if (xMinor)
+    for (const v of minorsOf(xTicksR))
+      node.gridLines.push({
+        x1: xOf(v),
+        y1: plot.y,
+        x2: xOf(v),
+        y2: plot.y + plot.h,
+        color: xMinor,
+      })
   // Grid + ticks: y (horizontal grid) follows valAxis, x (vertical grid) follows the catAxis slot
   const yGrid = model.valAxis?.gridColor
   yTicksR.ticks.forEach((t) => {
@@ -3307,24 +4273,75 @@ function buildScatterNode(
   })
   const axisColor = model.valAxis?.lineColor ?? model.catAxis?.lineColor ?? '#888888'
   const axisW = Math.max(1, ptToPx(1, vp.scale))
-  if (!model.catAxis?.lineHidden)
+  const tickLen = majorTickLen(vp.scale)
+  const foot = plot.y + plot.h
+  if (axisLineDrawn(model.catAxis)) {
     node.axisLines.push({
       x1: plot.x,
-      y1: plot.y + plot.h,
+      y1: foot,
       x2: plot.x + plot.w,
-      y2: plot.y + plot.h,
+      y2: foot,
       color: axisColor,
       widthPx: axisW,
     })
-  if (!model.valAxis?.lineHidden)
+    if (model.catAxis?.majorTickOut)
+      for (const t of xTicksR.ticks) {
+        const x = xOf(t)
+        node.axisLines.push({
+          x1: x,
+          y1: foot,
+          x2: x,
+          y2: foot + tickLen,
+          color: axisColor,
+          widthPx: axisW,
+        })
+      }
+  }
+  if (axisLineDrawn(model.valAxis)) {
     node.axisLines.push({
       x1: plot.x,
       y1: plot.y,
       x2: plot.x,
-      y2: plot.y + plot.h,
+      y2: foot,
       color: axisColor,
       widthPx: axisW,
     })
+    if (model.valAxis?.majorTickOut)
+      for (const t of yTicksR.ticks) {
+        const y = yOf(t)
+        node.axisLines.push({
+          x1: plot.x,
+          y1: y,
+          x2: plot.x - tickLen,
+          y2: y,
+          color: axisColor,
+          widthPx: axisW,
+        })
+      }
+  }
+  if (model.catAxis?.title) {
+    const a = model.catAxis
+    node.labels.push({
+      text: a.title!,
+      x: plot.x + (plot.w - measure(a.title!, titleSizePx)) / 2,
+      y: box.h - pad - (legendPos === 'b' ? legendH : 0) - titleSizePx * 1.2,
+      fontSizePx: titleSizePx,
+      color: a.titleColor ?? labelColor,
+      ...(a.titleBold ? { bold: true } : {}),
+    })
+  }
+  if (model.valAxis?.title) {
+    const a = model.valAxis
+    node.labels.push({
+      text: a.title!,
+      x: pad,
+      y: plot.y + plot.h / 2 + measure(a.title!, titleSizePx) / 2,
+      fontSizePx: titleSizePx,
+      color: a.titleColor ?? labelColor,
+      ...(a.titleBold ? { bold: true } : {}),
+      rotationDeg: -90,
+    })
+  }
 
   // Series: scatterStyle decides the line/marker defaults; an explicit series marker overrides
   const st = model.scatterStyle ?? 'lineMarker'
@@ -3339,27 +4356,38 @@ function buildScatterNode(
     0,
   )
   const maxBubbleR = (Math.min(plot.w, plot.h) * 0.25 * ((model.bubbleScale ?? 100) / 100)) / 2
+  // a bubble series takes two rows of the chart data: its Y values, then its sizes
+  let dataRow = 0
   model.series.forEach((ser, si) => {
     const color = seriesColor(si)
     const pts = points[si]!
     const bubbles = ser.bubbleSizes
     const showMarker = ser.marker ?? defaultMarker
     const flat: number[] = []
+    const at: PickPoint[] = []
+    // the "category name" of an X Y point is its X value
+    const xNamed = {
+      ...model,
+      categories: ser.values.map((_, i) => fmtNum(ser.xValues?.[i] ?? i + 1)),
+    }
+    const row = dataRow
+    dataRow += bubbles ? 2 : 1
     pts.forEach((p) => {
       const x = xOf(p.x)
       const y = yOf(p.y)
       flat.push(x, y)
+      at.push({ x, y, pt: p.i })
       if (bubbles?.length && maxBubbleSize > 0) {
         const size = Math.abs(bubbles[p.i] ?? 0)
-        if (size > 0)
-          node.markers.push({
-            x,
-            y,
-            r:
-              maxBubbleR *
-              (model.bubbleSizeIsWidth ? size / maxBubbleSize : Math.sqrt(size / maxBubbleSize)),
-            color,
-          })
+        if (size > 0) {
+          const r =
+            maxBubbleR *
+            (model.bubbleSizeIsWidth ? size / maxBubbleSize : Math.sqrt(size / maxBubbleSize))
+          const fill = ser.pointColors?.[p.i] ?? color
+          if (ser.bubble3D) node.markers.push(...sphereDiscs(x, y, r, fill))
+          else node.markers.push({ x, y, r, color: fill })
+          ;(node.picks ??= []).push({ row, pt: p.i, px: x, py: y, r })
+        }
       } else if (showMarker) node.markers.push({ x, y, r: markerR, color })
       const cellLab = ser.pointLabels?.[p.i]
       if (cellLab) {
@@ -3380,19 +4408,34 @@ function buildScatterNode(
       }
       const text =
         (ser.dataLabels ?? model.dataLabels)
-          ? composeDataLabel(model, si, p.i, fmtNum(round12(p.y)))
+          ? composeDataLabel(xNamed, si, p.i, fmtNum(round12(p.y)))
           : ''
       if (text) {
+        // c:dLblPos r: right of the point and level with it; unsaid, above it
+        const right = (pointLabelOverride(model, si, p.i)?.pos ?? model.dataLabelPos) === 'r'
+        const size = Math.abs(bubbles?.[p.i] ?? 0)
+        const reach =
+          bubbles?.length && maxBubbleSize > 0 && size > 0
+            ? maxBubbleR *
+              (model.bubbleSizeIsWidth ? size / maxBubbleSize : Math.sqrt(size / maxBubbleSize))
+            : markerR
         node.labels.push({
           text,
-          x: x - measure(text, labelSizePx * 0.9) / 2,
-          y: y - labelSizePx * 1.3,
+          x: right ? x + reach + 4 : x - measure(text, labelSizePx * 0.9) / 2,
+          y: right ? y - labelSizePx * 0.55 : y - labelSizePx * 1.3,
           fontSizePx: labelSizePx * 0.9,
           color: model.defaultTextColor ?? '#404040',
         })
       }
     })
-    if (hasLine && !bubbles?.length && flat.length >= 4) {
+    const joined = hasLine && !ser.noLine && !bubbles?.length && flat.length >= 4
+    if (!bubbles?.length)
+      pickLine(node, row, at, {
+        line: joined,
+        widthPx: lineW,
+        markerR: showMarker ? markerR : 0,
+      })
+    if (joined) {
       node.polylines.push({
         points: flat,
         color,
@@ -3717,13 +4760,38 @@ function buildRadarNode(
   model.series.forEach((ser, si) => {
     const color = seriesColor(si)
     const flat: number[] = []
+    const at: PickPoint[] = []
     for (let i = 0; i < n; i++) {
       const v = ser.values[i]
       if (v == null) continue
       const [x, y] = ptAt(i, v)
       flat.push(x, y)
+      at.push({ x, y, pt: i })
       if (ser.marker ?? markerDefault) node.markers.push({ x, y, r: markerR, color })
     }
+    // a filled radar is picked anywhere inside it: the part of the polygon nearer to each point
+    if (filled && at.length >= 3)
+      at.forEach((p, i) => {
+        const l = at[(i + at.length - 1) % at.length]!
+        const r = at[(i + 1) % at.length]!
+        const poly = [
+          cx,
+          cy,
+          (l.x + p.x) / 2,
+          (l.y + p.y) / 2,
+          p.x,
+          p.y,
+          (r.x + p.x) / 2,
+          (r.y + p.y) / 2,
+        ]
+        ;(node.picks ??= []).push({ row: si, pt: p.pt, fill: 'series', poly })
+      })
+    pickLine(node, si, at, {
+      line: at.length >= 3,
+      widthPx: lineW,
+      markerR: (ser.marker ?? markerDefault) ? markerR : 0,
+      closed: true,
+    })
     if (flat.length >= 6) {
       node.polylines.push({
         points: flat,
@@ -3736,6 +4804,338 @@ function buildRadarNode(
   })
 
   addSeriesLegend(node, model, box, plot, labelSizePx, measure, pad, seriesColor)
+  return node
+}
+
+// ── Surface (c:surfaceChart / c:surface3DChart) ────────────────────────
+
+type SurfacePoint = [x: number, depth: number, value: number]
+
+/** The part of a polygon on one side of a value level (points interpolate along x, depth, value) */
+function clipAtValue(poly: SurfacePoint[], level: number, keepAbove: boolean): SurfacePoint[] {
+  const inside = (p: SurfacePoint) => (keepAbove ? p[2] >= level : p[2] <= level)
+  const out: SurfacePoint[] = []
+  poly.forEach((a, i) => {
+    const b = poly[(i + 1) % poly.length]!
+    if (inside(a)) out.push(a)
+    if (inside(a) !== inside(b)) {
+      const t = (level - a[2]) / (b[2] - a[2])
+      out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, level])
+    }
+  })
+  return out
+}
+
+/** Area of a polygon on the category-series plane; a sliver lying on a band boundary has none */
+function flatArea(poly: SurfacePoint[]): number {
+  let twice = 0
+  poly.forEach((a, i) => {
+    const b = poly[(i + 1) % poly.length]!
+    twice += a[0] * b[1] - b[0] * a[1]
+  })
+  return Math.abs(twice) / 2
+}
+
+/** The stretch of the segment a→b inside each value band it passes through */
+function segmentBands(
+  a: SurfacePoint,
+  b: SurfacePoint,
+  ticks: number[],
+): Array<{ band: number; from: SurfacePoint; to: SurfacePoint }> {
+  const at = (t: number): SurfacePoint => [
+    a[0] + (b[0] - a[0]) * t,
+    a[1] + (b[1] - a[1]) * t,
+    a[2] + (b[2] - a[2]) * t,
+  ]
+  const out: Array<{ band: number; from: SurfacePoint; to: SurfacePoint }> = []
+  for (let band = 0; band < ticks.length - 1; band++) {
+    const lo = ticks[band]!
+    const hi = ticks[band + 1]!
+    if (a[2] === b[2]) {
+      // a level edge on a boundary belongs to the band above it, the top one excepted
+      const last = band === ticks.length - 2
+      if (a[2] >= lo && (a[2] < hi || (last && a[2] <= hi))) out.push({ band, from: a, to: b })
+      continue
+    }
+    const t0 = Math.max(0, Math.min(1, (lo - a[2]) / (b[2] - a[2])))
+    const t1 = Math.max(0, Math.min(1, (hi - a[2]) / (b[2] - a[2])))
+    if (t0 !== t1) out.push({ band, from: at(Math.min(t0, t1)), to: at(Math.max(t0, t1)) })
+  }
+  return out
+}
+
+/**
+ * A surface: the series are rows along the depth axis, the categories columns, and the
+ * sheet between the values is coloured by the value band it passes through (one band per
+ * major unit of the value axis, listed in the legend). c:surface3DChart is projected with
+ * its c:view3D rotation, without perspective; c:surfaceChart is the view from above.
+ */
+function buildSurfaceNode(
+  id: string,
+  sourceId: string,
+  model: ChartModel,
+  box: PlacedBox,
+  vp: Viewport,
+  metrics: FontMetricsProvider,
+): ChartRenderNode | null {
+  const rows = model.series.length
+  const cols = arrayMax(
+    model.series.map((s) => s.values.length),
+    model.categories.length,
+  )
+  if (rows < 2 || cols < 2 || !model.surface) return null
+  const node = emptyChartNode(id, sourceId, box)
+  node.paths = []
+  const { threeD, wireframe } = model.surface
+
+  const labelSizePx = ptToPx(model.valAxis?.labelSizePt ?? chartTextPt(model), vp.scale)
+  const labelColor = model.valAxis?.labelColor ?? chartLabelDefault(model)
+  const measure = (text: string) =>
+    metrics.measure(text, {
+      fontFamily: chartFont(model),
+      fontSizePx: labelSizePx,
+      bold: false,
+      italic: false,
+    })
+  const allVals = model.series.flatMap((s) => s.values.filter((v): v is number => v != null))
+  const { min, max, ticks } = ppTicks(
+    model.valAxis?.min ?? arrayMin(allVals, 0),
+    model.valAxis?.max ?? arrayMax(allVals, 0),
+    model.valAxis?.min == null,
+    model.valAxis?.max == null,
+    false,
+    undefined,
+    true,
+    model.valAxis?.majorUnit,
+  )
+  const palette = chartPalette(model)
+  const bandColor = (band: number) => palette[band % palette.length]!
+  const valueAt = (r: number, c: number) =>
+    Math.min(max, Math.max(min, model.series[r]!.values[c] ?? 0))
+
+  // legend: one entry per band; a column lists the highest band first, like the surface itself
+  const legendPos = model.legendPos
+  const bands = ticks.slice(0, -1).map((lo, band) => ({
+    label: `${fmtNum(lo)}-${fmtNum(ticks[band + 1]!)}`,
+    color: bandColor(band),
+  }))
+  const sw = labelSizePx * 0.5
+  const itemW = (label: string) => sw + 4 + measure(label) + labelSizePx * 0.5
+  const sideLegend = legendPos === 'l' || legendPos === 'r' || legendPos === 'tr'
+  const sideLegendW = sideLegend
+    ? arrayMax(
+        bands.map((b) => itemW(b.label)),
+        0,
+      ) + 8
+    : 0
+  const rowLegendH = legendPos === 't' || legendPos === 'b' ? labelSizePx * 1.6 : 0
+
+  const pad = Math.max(6, Math.min(box.w, box.h) * 0.03)
+  const names = model.series.map((s) => s.name ?? '')
+  const nameW = arrayMax(names.map(measure), 0)
+  const tickW = arrayMax(
+    ticks.map((t) => measure(fmtNum(t))),
+    0,
+  )
+  const leftW = (threeD ? tickW : nameW) + 8
+  const rightW = threeD ? nameW + 8 : 0
+  const area = {
+    x: pad + leftW + (legendPos === 'l' ? sideLegendW : 0),
+    y: pad + (legendPos === 't' ? rowLegendH : 0) + labelSizePx * 0.5,
+    w: box.w - pad * 2 - leftW - rightW - sideLegendW,
+    h: box.h - pad * 2 - rowLegendH - labelSizePx * (threeD ? 2.6 : 2.1),
+  }
+  if (area.w < 10 || area.h < 10) return node
+
+  // unit space: x across the categories, depth across the series, value up — each 0..1
+  // a 3-D surface is seen through its c:view3D; the contour is the flat view from above
+  const view = resolveView3D('surface', model.view3D)
+  const HEIGHT = threeD && view.hPct != null ? view.hPct / 100 : 0.5
+  // the cells of a 3-D surface are square on the floor at 100% depth
+  const DEPTH = threeD
+    ? Math.min(Math.max(((rows - 1) / (cols - 1)) * (view.depthPct / 100), 0.2), 3)
+    : 1
+  const ry = ((threeD ? model.surface.rotY : 0) * Math.PI) / 180
+  const rx = ((threeD ? model.surface.rotX : 90) * Math.PI) / 180
+  const eyeDist = threeD ? eyeDistance(view, 1, HEIGHT, DEPTH) : 0
+  const raw = (x: number, d: number, v: number): [number, number, number] => {
+    const x1 = (x - 0.5) * Math.cos(ry) + (d - 0.5) * DEPTH * Math.sin(ry)
+    const z1 = -(x - 0.5) * Math.sin(ry) + (d - 0.5) * DEPTH * Math.cos(ry)
+    const up = (v - 0.5) * HEIGHT
+    const y1 = -(up * Math.cos(rx) + z1 * Math.sin(rx))
+    if (!eyeDist) return [x1, y1, z1]
+    const far = z1 * Math.cos(rx) - up * Math.sin(rx)
+    const k = eyeDist / (eyeDist + far)
+    return [x1 * k, y1 * k, far]
+  }
+  const corners = [0, 1].flatMap((x) => [0, 1].flatMap((d) => [0, 1].map((v) => raw(x, d, v))))
+  const loX = arrayMin(corners.map((p) => p[0]))
+  const hiX = arrayMax(corners.map((p) => p[0]))
+  const loY = arrayMin(corners.map((p) => p[1]))
+  const hiY = arrayMax(corners.map((p) => p[1]))
+  // the view from above fills the plot; a rotated box keeps its proportions
+  const sx = area.w / (hiX - loX || 1)
+  const sy = area.h / (hiY - loY || 1)
+  const scaleX = threeD ? Math.min(sx, sy) : sx
+  const scaleY = threeD ? Math.min(sx, sy) : sy
+  const offX = area.x + (area.w - (hiX - loX) * scaleX) / 2
+  const offY = area.y + (area.h - (hiY - loY) * scaleY) / 2
+  const project = (x: number, d: number, v: number): [number, number] => {
+    const p = raw(x, d, v)
+    return [offX + (p[0] - loX) * scaleX, offY + (p[1] - loY) * scaleY]
+  }
+  const norm = (v: number) => (v - min) / (max - min || 1)
+  const screen = (p: SurfacePoint) => project(p[0], p[1], norm(p[2]))
+  const colX = (c: number) => c / (cols - 1)
+  const rowD = (r: number) => r / (rows - 1)
+
+  const gridColor = model.valAxis?.gridColor ?? '#D9D9D9'
+  const line = (a: [number, number], b: [number, number], color = gridColor) =>
+    node.gridLines.push({ x1: a[0], y1: a[1], x2: b[0], y2: b[1], color })
+  // the walls behind the surface and the floor edges in front of it
+  const backD = raw(0.5, 1, 0.5)[2] >= raw(0.5, 0, 0.5)[2] ? 1 : 0
+  const backX = raw(1, 0.5, 0.5)[2] >= raw(0, 0.5, 0.5)[2] ? 1 : 0
+  if (threeD) {
+    for (const t of ticks) {
+      const v = norm(t)
+      line(project(0, backD, v), project(1, backD, v))
+      line(project(backX, 0, v), project(backX, 1, v))
+    }
+    for (const [x, d] of [
+      [backX, backD],
+      [1 - backX, backD],
+      [backX, 1 - backD],
+    ] as const)
+      line(project(x, d, 0), project(x, d, 1))
+    line(project(0, 1 - backD, 0), project(1, 1 - backD, 0))
+    line(project(1 - backX, 0, 0), project(1 - backX, 1, 0))
+  } else {
+    node.plotRect = { x: area.x, y: area.y, w: area.w, h: area.h, borderColor: gridColor }
+  }
+
+  // far cells first, so a nearer part of the sheet covers what lies behind it
+  const cells: Array<{ r: number; c: number; depth: number }> = []
+  for (let r = 0; r < rows - 1; r++)
+    for (let c = 0; c < cols - 1; c++)
+      cells.push({ r, c, depth: raw(colX(c + 0.5), rowD(r + 0.5), 0.5)[2] })
+  cells.sort((a, b) => b.depth - a.depth)
+  const lineW = Math.max(0.75, ptToPx(0.75, vp.scale))
+  const d = (pts: SurfacePoint[], close: boolean) =>
+    pts
+      .map(screen)
+      .map((p, i) => `${i ? 'L' : 'M'} ${p[0].toFixed(2)} ${p[1].toFixed(2)}`)
+      .join(' ') + (close ? ' Z' : '')
+  for (const { r, c } of cells) {
+    const quad: SurfacePoint[] = [
+      [colX(c), rowD(r), valueAt(r, c)],
+      [colX(c + 1), rowD(r), valueAt(r, c + 1)],
+      [colX(c + 1), rowD(r + 1), valueAt(r + 1, c + 1)],
+      [colX(c), rowD(r + 1), valueAt(r + 1, c)],
+    ]
+    const centre: SurfacePoint = [
+      colX(c + 0.5),
+      rowD(r + 0.5),
+      quad.reduce((sum, p) => sum + p[2], 0) / 4,
+    ]
+    const triangles = quad.map((p, i): SurfacePoint[] => [p, quad[(i + 1) % 4]!, centre])
+    for (const tri of triangles) {
+      for (let band = 0; band < ticks.length - 1; band++) {
+        const part = clipAtValue(clipAtValue(tri, ticks[band]!, true), ticks[band + 1]!, false)
+        if (part.length < 3 || flatArea(part) < 1e-9) continue
+        if (!wireframe) {
+          const fill = bandColor(band)
+          node.paths.push({ d: d(part, true), fill, stroke: fill, strokeWidthPx: 0.5 })
+        } else if (!threeD) {
+          // a contour in outline: the lines where the sheet crosses into the band above
+          const level = ticks[band + 1]!
+          if (band === ticks.length - 2) continue
+          part.forEach((p, i) => {
+            const q = part[(i + 1) % part.length]!
+            if (p[2] !== level || q[2] !== level) return
+            node.paths!.push({
+              d: d([p, q], false),
+              fill: 'transparent',
+              stroke: bandColor(band + 1),
+              strokeWidthPx: lineW,
+            })
+          })
+        }
+      }
+    }
+    if (!threeD) continue
+    // the mesh: each cell edge takes the colour of the band it runs through
+    quad.forEach((p, i) => {
+      for (const seg of segmentBands(p, quad[(i + 1) % 4]!, ticks))
+        node.paths!.push({
+          d: d([seg.from, seg.to], false),
+          fill: 'transparent',
+          stroke: wireframe ? bandColor(seg.band) : shade(bandColor(seg.band), 0.75),
+          strokeWidthPx: lineW,
+        })
+    })
+  }
+
+  const text = (label: string, x: number, y: number, color = labelColor) =>
+    node.labels.push({ text: label, x, y, fontSizePx: labelSizePx, color })
+  const catColor = model.catAxis?.labelColor ?? labelColor
+  const frontD = 1 - backD
+  const frontX = 1 - backX
+  model.categories.slice(0, cols).forEach((cat, c) => {
+    const [x, y] = project(colX(c), threeD ? frontD : 0, 0)
+    text(cat, x - measure(cat) / 2, y + labelSizePx * (threeD ? 0.9 : 0.4), catColor)
+  })
+  names.forEach((name, r) => {
+    if (!name) return
+    if (threeD) {
+      const [x, y] = project(frontX, rowD(r), 0)
+      const right = project(frontX, 0.5, 0)[0] >= project(backX, 0.5, 0)[0]
+      text(name, right ? x + 10 : x - 10 - measure(name), y - labelSizePx * 0.4, catColor)
+    } else {
+      const [x, y] = project(0, rowD(r), 0)
+      text(name, x - 6 - measure(name), y - labelSizePx * 0.55, catColor)
+    }
+  })
+  if (threeD) {
+    // the value axis runs up the box edge that is leftmost on screen
+    const edges = [0, 1].flatMap((x) =>
+      [0, 1].map((dd) => ({ x, d: dd, at: project(x, dd, 0)[0] })),
+    )
+    const edge = edges.reduce((a, b) => (b.at < a.at ? b : a))
+    for (const t of ticks) {
+      const [x, y] = project(edge.x, edge.d, norm(t))
+      const label = fmtNum(t)
+      text(label, x - 5 - measure(label), y - labelSizePx * 0.55)
+    }
+  }
+
+  if (legendPos) {
+    const legendColor = model.legendColor ?? labelColor
+    const entry = (b: (typeof bands)[number], x: number, y: number) => {
+      node.swatches.push({
+        x,
+        y: y + labelSizePx * 0.3,
+        w: sw,
+        h: labelSizePx * 0.5,
+        color: b.color,
+      })
+      text(b.label, x + sw + 4, y, legendColor)
+    }
+    if (sideLegend) {
+      const x = legendPos === 'l' ? pad : box.w - pad - sideLegendW + 8
+      let y = Math.max(pad, (box.h - bands.length * labelSizePx * 1.5) / 2)
+      for (const b of [...bands].reverse()) {
+        entry(b, x, y)
+        y += labelSizePx * 1.5
+      }
+    } else {
+      let x = Math.max((box.w - bands.reduce((sum, b) => sum + itemW(b.label), 0)) / 2, pad)
+      const y = legendPos === 't' ? pad : box.h - pad - labelSizePx * 1.2
+      for (const b of bands) {
+        entry(b, x, y)
+        x += itemW(b.label)
+      }
+    }
+  }
   return node
 }
 
@@ -3956,6 +5356,16 @@ function ppUnit(range: number): number {
   return ratio >= 5 ? p : ratio >= 2 ? p / 2 : p / 5
 }
 
+/** How far apart, in label heights, the value labels of a 3-D stage stay when its unit is refined */
+const TICK_LABEL_PITCH_EM = 1.5
+
+/** Next unit down the 1/2/5x10^k ladder. */
+function ppUnitDown(s: number): number {
+  const exp = Math.floor(Math.log10(Math.max(s, 1e-12)) + 1e-9)
+  const f = s / 10 ** exp
+  return (f > 3.5 ? 2 : f > 1.5 ? 1 : 0.5) * 10 ** exp
+}
+
 /** Next unit up the 1/2/5x10^k ladder. */
 function ppUnitUp(s: number): number {
   const exp = Math.floor(Math.log10(Math.max(s, 1e-12)))
@@ -4036,4 +5446,468 @@ function fmtNum(v: number): string {
   if (v === 0) return '0' // -0 from float tick accumulation would print "-0"
   if (Number.isInteger(v)) return v.toLocaleString('en-US')
   return String(v)
+}
+
+const CX_AXIS_TEXT = '#595959'
+const CX_GRID = '#D9D9D9'
+const CX_RULE = '#404040'
+
+/** Value axis on the left, a slot per category along the bottom: the frame the column-like
+ *  chartEx kinds share. Returns the plot rectangle and the value → y mapping. */
+function columnFrame(
+  node: ChartRenderNode,
+  model: ChartModel,
+  box: PlacedBox,
+  vp: Viewport,
+  metrics: FontMetricsProvider,
+  cats: string[],
+  lo: number,
+  hi: number,
+  rightLabels: string[] = [],
+) {
+  const sizePx = ptToPx(chartTextPt(model), vp.scale) * 0.9
+  const style: RunStyle = {
+    fontFamily: chartFont(model),
+    fontSizePx: sizePx,
+    bold: false,
+    italic: false,
+  }
+  const measure = (text: string) => metrics.measure(text, style)
+  const pad = Math.max(6, Math.min(box.w, box.h) * 0.03)
+  const { min, max, ticks } = ppTicks(Math.min(lo, 0), Math.max(hi, 0), true, true)
+  const tickText = ticks.map(fmtNum)
+  const leftW = arrayMax(tickText.map(measure), 0) + sizePx * 0.5
+  const rightW = rightLabels.length ? arrayMax(rightLabels.map(measure), 0) + sizePx * 0.5 : 0
+  const plot = {
+    x: pad + leftW,
+    y: pad + sizePx * 0.6,
+    w: Math.max(1, box.w - pad * 2 - leftW - rightW),
+    h: Math.max(1, box.h - pad * 2 - sizePx * 2.2),
+  }
+  const y = (v: number) => plot.y + plot.h * (1 - (v - min) / (max - min || 1))
+  ticks.forEach((t, i) => {
+    const ty = y(t)
+    node.gridLines.push({ x1: plot.x, y1: ty, x2: plot.x + plot.w, y2: ty, color: CX_GRID })
+    node.labels.push({
+      text: tickText[i]!,
+      x: plot.x - sizePx * 0.5 - measure(tickText[i]!),
+      y: ty - sizePx * 0.6,
+      fontSizePx: sizePx,
+      color: CX_AXIS_TEXT,
+    })
+  })
+  rightLabels.forEach((text, i) => {
+    const ty = plot.y + plot.h * (1 - i / Math.max(1, rightLabels.length - 1))
+    node.labels.push({
+      text,
+      x: plot.x + plot.w + sizePx * 0.5,
+      y: ty - sizePx * 0.6,
+      fontSizePx: sizePx,
+      color: CX_AXIS_TEXT,
+    })
+  })
+  node.axisLines.push({
+    x1: plot.x,
+    y1: y(0),
+    x2: plot.x + plot.w,
+    y2: y(0),
+    color: CX_GRID,
+    widthPx: 1,
+  })
+  const slotW = plot.w / Math.max(1, cats.length)
+  cats.forEach((cat, i) => {
+    if (!cat) return
+    const text = truncateToWidth(cat, slotW - 2, measure)
+    node.labels.push({
+      text,
+      x: plot.x + slotW * (i + 0.5) - measure(text) / 2,
+      y: plot.y + plot.h + sizePx * 0.5,
+      fontSizePx: sizePx,
+      color: CX_AXIS_TEXT,
+    })
+  })
+  return { plot, y, slotW, sizePx, measure }
+}
+
+/** Width of a column in a slot for a gap given in percent of the column width */
+const columnWidth = (slotW: number, gapPct: number) => slotW / (1 + gapPct / 100)
+
+function buildWaterfallNode(
+  id: string,
+  sourceId: string,
+  model: ChartModel,
+  box: PlacedBox,
+  vp: Viewport,
+  metrics: FontMetricsProvider,
+): ChartRenderNode | null {
+  const vals = model.series[0]?.values
+  if (!vals?.length) return null
+  const totals = new Set(model.waterfall?.subtotals ?? [])
+  // each point spans from the running total before it to the one after; a total starts at zero
+  let run = 0
+  const spans = vals.map((raw, i) => {
+    const v = raw ?? 0
+    const from = totals.has(i) ? 0 : run
+    run = totals.has(i) ? v : run + v
+    return { from, to: run, total: totals.has(i), v }
+  })
+  const ends = spans.flatMap((s) => [s.from, s.to])
+  const node = emptyChartNode(id, sourceId, box)
+  const cats = vals.map((_, i) => model.categories[i] ?? '')
+  const f = columnFrame(node, model, box, vp, metrics, cats, arrayMin(ends, 0), arrayMax(ends, 0))
+  const palette = chartPalette(model)
+  const w = columnWidth(f.slotW, model.gapWidthPct ?? 50)
+  spans.forEach((s, i) => {
+    const x = f.plot.x + f.slotW * i + (f.slotW - w) / 2
+    const top = f.y(Math.max(s.from, s.to))
+    const h = Math.abs(f.y(s.from) - f.y(s.to))
+    const color = s.total ? palette[2 % palette.length]! : palette[s.v < 0 ? 1 : 0]!
+    node.bars.push({ x, y: top, w, h: Math.max(h, 1), color })
+    if (i + 1 < spans.length) {
+      const ly = f.y(s.to)
+      node.gridLines.push({ x1: x + w, y1: ly, x2: x + f.slotW, y2: ly, color: CX_AXIS_TEXT })
+    }
+    if (model.dataLabels) {
+      const text = fmtNum(s.v)
+      node.labels.push({
+        text,
+        x: x + w / 2 - f.measure(text) / 2,
+        y: s.v < 0 && !s.total ? top + h + f.sizePx * 0.1 : top - f.sizePx * 1.3,
+        fontSizePx: f.sizePx,
+        color: CX_AXIS_TEXT,
+      })
+    }
+  })
+  return node
+}
+
+/** Excel's automatic histogram bins: Scott's normal reference rule, 3.49·σ·n^(−1/3) wide */
+export function histogramBins(
+  values: number[],
+  opts: { binWidth?: number; binCount?: number; closedRight: boolean },
+): { labels: string[]; counts: number[] } {
+  if (!values.length) return { labels: [], counts: [] }
+  const min = arrayMin(values)
+  const max = arrayMax(values)
+  const n = values.length
+  const mean = values.reduce((a, b) => a + b, 0) / n
+  const sd = n > 1 ? Math.sqrt(values.reduce((a, v) => a + (v - mean) ** 2, 0) / (n - 1)) : 0
+  // PowerPoint shows the automatic width at three significant digits (3.0029 → 3)
+  let width = opts.binCount
+    ? (max - min) / opts.binCount
+    : (opts.binWidth ?? Number((3.49 * sd * Math.cbrt(1 / n)).toPrecision(3)))
+  if (!(width > 0)) width = Math.max(max - min, 1)
+  const count = Math.min(1000, Math.max(1, opts.binCount ?? Math.ceil((max - min) / width - 1e-9)))
+  const counts: number[] = Array.from({ length: count }, () => 0)
+  for (const v of values) {
+    const pos = (v - min) / width
+    // closed on the right: a value on an edge belongs to the bin below, the minimum to the first
+    const raw = opts.closedRight ? Math.ceil(pos - 1e-9) - 1 : Math.floor(pos + 1e-9)
+    counts[Math.min(count - 1, Math.max(0, raw))]! += 1
+  }
+  const edge = (k: number) => String(Math.round((min + k * width) * 100) / 100)
+  const labels = counts.map((_, k) => {
+    const open = opts.closedRight ? (k === 0 ? '[' : '(') : '['
+    const close = opts.closedRight ? ']' : k === count - 1 ? ']' : ')'
+    return `${open}${edge(k)}, ${edge(k + 1)}${close}`
+  })
+  return { labels, counts }
+}
+
+/** A Pareto's columns: one per category label (values summed), largest first */
+export function paretoColumns(
+  categories: string[],
+  values: Array<number | null>,
+): { labels: string[]; sums: number[]; cumulative: number[] } {
+  const sums = new Map<string, number>()
+  values.forEach((v, i) => {
+    const key = categories[i] ?? ''
+    sums.set(key, (sums.get(key) ?? 0) + (v ?? 0))
+  })
+  const sorted = [...sums.entries()].sort((a, b) => b[1] - a[1])
+  const total = sorted.reduce((a, [, v]) => a + v, 0)
+  let run = 0
+  return {
+    labels: sorted.map(([k]) => k),
+    sums: sorted.map(([, v]) => v),
+    cumulative: sorted.map(([, v]) => (total > 0 ? (run += v) / total : 0)),
+  }
+}
+
+function buildBinnedNode(
+  id: string,
+  sourceId: string,
+  model: ChartModel,
+  box: PlacedBox,
+  vp: Viewport,
+  metrics: FontMetricsProvider,
+): ChartRenderNode | null {
+  const raw = model.series[0]?.values ?? []
+  const pareto = model.kind === 'pareto' ? paretoColumns(model.categories, raw) : null
+  const bins = pareto
+    ? { labels: pareto.labels, counts: pareto.sums }
+    : histogramBins(
+        raw.filter((v): v is number => v != null),
+        model.histogram ?? { closedRight: true },
+      )
+  if (!bins.counts.length) return null
+  const node = emptyChartNode(id, sourceId, box)
+  const pctLabels = pareto ? [0, 20, 40, 60, 80, 100].map((p) => `${p}%`) : []
+  const f = columnFrame(
+    node,
+    model,
+    box,
+    vp,
+    metrics,
+    bins.labels,
+    0,
+    arrayMax(bins.counts, 0),
+    pctLabels,
+  )
+  const palette = chartPalette(model)
+  const w = columnWidth(f.slotW, model.gapWidthPct ?? 0)
+  bins.counts.forEach((c, i) => {
+    const top = f.y(Math.max(c, 0))
+    node.bars.push({
+      // a hairline apart, so touching bins still read as separate columns
+      x: f.plot.x + f.slotW * i + (f.slotW - w) / 2 + 0.5,
+      y: top,
+      w: Math.max(1, w - 1),
+      h: Math.max(1, f.y(0) - top),
+      color: model.series[0]?.color ?? palette[0]!,
+    })
+  })
+  if (pareto) {
+    node.polylines.push({
+      points: pareto.cumulative.flatMap((p, i) => [
+        f.plot.x + f.slotW * (i + 0.5),
+        f.plot.y + f.plot.h * (1 - p),
+      ]),
+      color: palette[1 % palette.length]!,
+      widthPx: defaultLineWidthPx(model, vp.scale),
+    })
+  }
+  return node
+}
+
+/** Quartiles the way Excel's box and whisker computes them: QUARTILE.EXC or QUARTILE.INC */
+export function boxStats(sortedValues: number[], exclusive: boolean) {
+  const n = sortedValues.length
+  const at = (p: number) => {
+    // 1-based rank; EXC ranks over n+1, INC over n−1
+    const rank = exclusive ? p * (n + 1) : p * (n - 1) + 1
+    const clamped = Math.min(n, Math.max(1, rank))
+    const lo = Math.floor(clamped)
+    const frac = clamped - lo
+    const a = sortedValues[lo - 1]!
+    const b = sortedValues[Math.min(n, lo + 1) - 1]!
+    return a + (b - a) * frac
+  }
+  const q1 = at(0.25)
+  const median = at(0.5)
+  const q3 = at(0.75)
+  const reach = (q3 - q1) * 1.5
+  const inside = sortedValues.filter((v) => v >= q1 - reach && v <= q3 + reach)
+  return {
+    q1,
+    median,
+    q3,
+    mean: sortedValues.reduce((a, b) => a + b, 0) / n,
+    low: inside[0] ?? q1,
+    high: inside[inside.length - 1] ?? q3,
+    outliers: sortedValues.filter((v) => v < q1 - reach || v > q3 + reach),
+  }
+}
+
+function buildBoxWhiskerNode(
+  id: string,
+  sourceId: string,
+  model: ChartModel,
+  box: PlacedBox,
+  vp: Viewport,
+  metrics: FontMetricsProvider,
+): ChartRenderNode | null {
+  const opt = model.boxWhisker ?? {
+    exclusive: true,
+    meanMarker: true,
+    meanLine: false,
+    outliers: true,
+  }
+  // a box per series and distinct category label, in order of first appearance
+  const cats = [...new Set(model.series[0]?.values.map((_, i) => model.categories[i] ?? '') ?? [])]
+  const boxes = model.series.map((ser) =>
+    cats.map((cat) => {
+      const obs = ser.values
+        .filter((v, i): v is number => v != null && (model.categories[i] ?? '') === cat)
+        .sort((a, b) => a - b)
+      return obs.length ? { obs, ...boxStats(obs, opt.exclusive) } : null
+    }),
+  )
+  const all = boxes.flatMap((row) => row.flatMap((b) => (b ? b.obs : [])))
+  if (!all.length) return null
+  const node = emptyChartNode(id, sourceId, box)
+  const f = columnFrame(node, model, box, vp, metrics, cats, arrayMin(all), arrayMax(all))
+  const palette = chartPalette(model)
+  const groupW = columnWidth(f.slotW, model.gapWidthPct ?? 50)
+  const w = groupW / model.series.length
+  boxes.forEach((row, si) => {
+    const color = model.series[si]?.color ?? palette[si % palette.length]!
+    row.forEach((b, ci) => {
+      if (!b) return
+      const x = f.plot.x + f.slotW * ci + (f.slotW - groupW) / 2 + w * si + w * 0.1
+      const bw = w * 0.8
+      const mid = x + bw / 2
+      const rule = (x1: number, y1: number, x2: number, y2: number) =>
+        node.axisLines.push({ x1, y1, x2, y2, color: CX_RULE, widthPx: 1 })
+      // the median and mean lie on the box: polylines are painted after the bars, axis lines before
+      const mark = (x1: number, y1: number, x2: number, y2: number) =>
+        node.polylines.push({ points: [x1, y1, x2, y2], color: CX_RULE, widthPx: 1 })
+      node.bars.push({
+        x,
+        y: f.y(b.q3),
+        w: bw,
+        h: Math.max(1, f.y(b.q1) - f.y(b.q3)),
+        color,
+      })
+      mark(x, f.y(b.median), x + bw, f.y(b.median))
+      rule(mid, f.y(b.q3), mid, f.y(b.high))
+      rule(mid, f.y(b.q1), mid, f.y(b.low))
+      rule(mid - bw / 4, f.y(b.high), mid + bw / 4, f.y(b.high))
+      rule(mid - bw / 4, f.y(b.low), mid + bw / 4, f.y(b.low))
+      if (opt.meanLine) mark(x, f.y(b.mean), x + bw, f.y(b.mean))
+      if (opt.meanMarker) {
+        const arm = Math.max(2, f.sizePx * 0.25)
+        const my = f.y(b.mean)
+        mark(mid - arm, my - arm, mid + arm, my + arm)
+        mark(mid - arm, my + arm, mid + arm, my - arm)
+      }
+      if (opt.outliers)
+        for (const v of b.outliers)
+          node.markers.push({ x: mid, y: f.y(v), r: Math.max(2, f.sizePx * 0.2), color })
+    })
+  })
+  return node
+}
+
+interface TreemapItem {
+  value: number
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/** Squarified treemap: `items` (largest first) fill `rect` row by row along its shorter side,
+ *  each row closed when adding the next item would worsen its worst aspect ratio. */
+export function squarify<T extends { value: number }>(
+  items: T[],
+  rect: { x: number; y: number; w: number; h: number },
+): Array<T & TreemapItem> {
+  const out: Array<T & TreemapItem> = []
+  const total = items.reduce((a, it) => a + it.value, 0)
+  if (!(total > 0) || rect.w <= 0 || rect.h <= 0) return out
+  const scale = (rect.w * rect.h) / total
+  let { x, y, w, h } = rect
+  let row: T[] = []
+  const worst = (r: T[], side: number) => {
+    const sum = r.reduce((a, it) => a + it.value * scale, 0)
+    const max = Math.max(...r.map((it) => it.value * scale))
+    const min = Math.min(...r.map((it) => it.value * scale))
+    return Math.max((side * side * max) / (sum * sum), (sum * sum) / (side * side * min))
+  }
+  const flush = () => {
+    const sum = row.reduce((a, it) => a + it.value * scale, 0)
+    const side = Math.min(w, h)
+    const thick = sum / side
+    let off = 0
+    for (const it of row) {
+      const len = (it.value * scale) / thick
+      out.push(
+        w >= h
+          ? { ...it, x, y: y + off, w: thick, h: len }
+          : { ...it, x: x + off, y, w: len, h: thick },
+      )
+      off += len
+    }
+    if (w >= h) {
+      x += thick
+      w -= thick
+    } else {
+      y += thick
+      h -= thick
+    }
+    row = []
+  }
+  for (const it of items.filter((i) => i.value > 0)) {
+    const side = Math.min(w, h)
+    if (row.length && worst([...row, it], side) > worst(row, side)) flush()
+    row.push(it)
+  }
+  if (row.length) flush()
+  return out
+}
+
+function buildTreemapNode(
+  id: string,
+  sourceId: string,
+  model: ChartModel,
+  box: PlacedBox,
+  vp: Viewport,
+  metrics: FontMetricsProvider,
+): ChartRenderNode | null {
+  const tm = model.sunburst
+  if (!tm) return null
+  const node = emptyChartNode(id, sourceId, box)
+  const sizePx = ptToPx(chartTextPt(model), vp.scale) * 0.9
+  const style: RunStyle = {
+    fontFamily: chartFont(model),
+    fontSizePx: sizePx,
+    bold: false,
+    italic: false,
+  }
+  const measure = (text: string) => metrics.measure(text, style)
+  const pad = Math.max(6, Math.min(box.w, box.h) * 0.03)
+  // a leaf's branch is its outermost ancestor; a flat chart makes every leaf its own branch
+  const leaves = tm.sizes
+    .map((size, i) => {
+      const path = tm.levels.map((lvl) => lvl[i] ?? '').filter((t) => t !== '')
+      return { value: size ?? 0, label: path[0] ?? '', branch: path[path.length - 1] ?? '', i }
+    })
+    .filter((leaf) => leaf.value > 0)
+  if (!leaves.length) return null
+  const byBranch = new Map<string, typeof leaves>()
+  for (const leaf of leaves) byBranch.set(leaf.branch, [...(byBranch.get(leaf.branch) ?? []), leaf])
+  const desc = <T extends { value: number }>(a: T, b: T) => b.value - a.value
+  const branches = [...byBranch.entries()]
+    .map(([name, kids], order) => ({
+      name,
+      kids,
+      order,
+      value: kids.reduce((a, k) => a + k.value, 0),
+    }))
+    .sort(desc)
+  const palette = chartPalette(model)
+  const area = { x: pad, y: pad, w: box.w - pad * 2, h: box.h - pad * 2 }
+  for (const br of squarify(branches, area)) {
+    const color = palette[br.order % palette.length]!
+    for (const cell of squarify([...br.kids].sort(desc), br)) {
+      node.bars.push({
+        x: cell.x + 1,
+        y: cell.y + 1,
+        w: Math.max(1, cell.w - 2),
+        h: Math.max(1, cell.h - 2),
+        color: tm.pointColors?.[cell.i] ?? color,
+      })
+      if (cell.label && cell.h > sizePx * 1.6 && measure(cell.label) < cell.w - sizePx * 0.8) {
+        node.labels.push({
+          text: cell.label,
+          x: cell.x + sizePx * 0.4,
+          y: cell.y + sizePx * 0.3,
+          fontSizePx: sizePx,
+          color: '#FFFFFF',
+        })
+      }
+    }
+  }
+  return node
 }

@@ -43,6 +43,26 @@ export function useModalKeys(onClose: () => void) {
   return { ref, onKeyDown }
 }
 
+/**
+ * A dialog that walks the headers and footers opens them as it goes, and an open one takes the
+ * keyboard each time the page is laid out again: the keys stay with the dialog.
+ */
+export function useModalHoldsFocus(ref: { current: HTMLElement | null }): void {
+  useEffect(() => {
+    const back = (e: FocusEvent) => {
+      const modal = ref.current
+      const into = e.target instanceof Element ? e.target.closest('.page-hf-editor') : null
+      if (!modal || !into) return
+      // never Close or Cancel: Enter pressed while the next word is looked for would end the walk
+      const answer = modal.querySelector<HTMLElement>('button.primary:not(:disabled)')
+      if (!answer) modal.tabIndex = -1
+      ;(answer ?? modal).focus()
+    }
+    document.addEventListener('focusin', back)
+    return () => document.removeEventListener('focusin', back)
+  }, [ref])
+}
+
 export function focusOutsideModal(container: HTMLElement | null): boolean {
   const active = document.activeElement
   return !active || active === document.body || !container?.contains(active)

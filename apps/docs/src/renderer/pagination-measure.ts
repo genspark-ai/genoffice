@@ -98,6 +98,17 @@ export function lineLeadPx(el: HTMLElement): number {
 
 const ZERO_SLOT_PX = 0.05
 
+/** first text node with ink after `from` inside `el` */
+export function firstInkedText(el: Element, from: Element): Text | null {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  walker.currentNode = from
+  let text = walker.nextNode()
+  // an inline page gap a previous pass put after the break carries header/footer text
+  while (text && (!(text.textContent ?? '').trim() || text.parentElement?.closest('.page-gap')))
+    text = walker.nextNode()
+  return text?.parentElement ? (text as Text) : null
+}
+
 /**
  * Per-top-level-block buckets for the whole-flow scans below: one
  * querySelectorAll per selector over the flow instead of a subtree scan per
@@ -546,12 +557,24 @@ export function measureBlocks(
     // DOM holds (the shadow comparison keeps the two in step)
     const planned = plan && plan.breakCount === breakEls.length ? plan : undefined
     const gapAbove = (y: number) => gapRects.reduce((s, g) => (g.top <= y ? s + g.height : s), 0)
-    // Y of the line starting after a break: its ink top, element-relative and
-    // net of inline gaps a previous pass already inserted there
+    // Y of the line starting after a break: the line box top of its first ink
+    // (the ink rect is the content area, half the leading below the line top),
+    // element-relative and net of inline gaps a previous pass already inserted there
     const lineAfter = (r: Range, b: Element): number | undefined => {
+      const visible = (c: DOMRect) => c.height > 0 && c.width > 0
+      const text = firstInkedText(el, b)
+      if (text) r.selectNodeContents(text)
+      const ink = text ? Array.from(r.getClientRects?.() ?? []).find(visible) : undefined
+      if (ink) {
+        const lh = parseFloat(getComputedStyle(text!.parentElement!).lineHeight)
+        const inkH = ink.height / zoomFactor
+        const half = Number.isFinite(lh) && lh > inkH ? (lh - inkH) / 2 : 0
+        const top = (ink.top - rect.top - gapAbove(ink.top)) / zoomFactor
+        return Math.max(0, top - half)
+      }
       r.setStartAfter(b)
       r.setEnd(el, el.childNodes.length)
-      const first = Array.from(r.getClientRects?.() ?? []).find((c) => c.height > 0 && c.width > 0)
+      const first = Array.from(r.getClientRects?.() ?? []).find(visible)
       return first ? (first.top - rect.top - gapAbove(first.top)) / zoomFactor : undefined
     }
     // break-only paragraph: marked for dedicated placement — Word pushes it into a
@@ -689,6 +712,7 @@ export function measureBlocks(
     // page bottom keeps its line on that page (Word draws it below the paper
     // edge); only a paragraph with no more than one line below the picture
     let paraFloatBottom: number | undefined
+    let sideFloatBottom: number | undefined
     if (el.tagName === 'P') {
       const img = (imgsByBlock.get(el) ?? []).find((i) =>
         i.matches(
@@ -706,6 +730,14 @@ export function measureBlocks(
           (rect.bottom - b.bottom) / zoomFactor <= 1.6 * lh
         ) {
           paraFloatBottom = (b.bottom - origin - gapAccum) / zoomFactor
+        }
+        if (
+          b.height > 0 &&
+          b.bottom > rect.bottom + 0.5 * zoomFactor &&
+          getComputedStyle(img).float !== 'none'
+        ) {
+          const distB = Number((img.dataset.wrapDist ?? '').split(' ')[3]) || 0
+          sideFloatBottom = (b.bottom - origin - gapAccum) / zoomFactor + distB
         }
       }
     }
@@ -789,6 +821,7 @@ export function measureBlocks(
       ...(marginBeforePx !== undefined ? { marginBeforePx } : {}),
       ...(plan ? { dropAtPageTop: plan.dropAtPageTop } : {}),
       ...(plan?.forcedLeadSpacePt ? { forcedLeadSpacePx: (plan.forcedLeadSpacePt * 96) / 72 } : {}),
+      ...(plan?.breakLeadSpacePt ? { breakLeadSpacePx: (plan.breakLeadSpacePt * 96) / 72 } : {}),
       ...(plan?.sectionLeadSpacePt !== undefined
         ? { sectionLeadSpacePx: (plan.sectionLeadSpacePt * 96) / 72 }
         : {}),
@@ -801,6 +834,7 @@ export function measureBlocks(
       ...(floatTable ? { floatTable: true } : {}),
       ...plannedFloat,
       ...(bandKeep && keepFloatBottom !== undefined ? { floatBottom: keepFloatBottom } : {}),
+      ...(sideFloatBottom !== undefined ? { sideFloatBottom } : {}),
       ...(keepWhole
         ? {
             floatKeepWhole: true,
@@ -1031,6 +1065,19 @@ export function appendEndnotesBlock(
       : {}),
   })
   return { totalHeight: top + off, top }
+}
+
+/** where in the flow the end-of-document area starts the entry of endnote `id`; null when it is not listed there */
+export function endnoteFlowTop(
+  blocks: readonly BlockBox[],
+  items: ReadonlyArray<{ id: string }>,
+  id: string,
+): number | null {
+  const area = blocks.find((b) => b.isEndnotes && !b.el)
+  const line = area?.lineBoxes?.[items.findIndex((item) => item.id === id)]
+  if (!area || !line || area.lineBoxes!.length !== items.length) return null
+  // the first entry opens under the separator, on the page that draws both
+  return area.top + line.offsetInBlock
 }
 
 /**

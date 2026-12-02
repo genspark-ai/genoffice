@@ -27,6 +27,7 @@ import {
   hfPictureOnlyLine,
   hfVSpanBodyStyle,
   hfLeadIndentCss,
+  hfFlowRuns,
   hfIndentOverhangPx,
   hfInkOverhangPx,
   hfRowGeomOf,
@@ -59,6 +60,7 @@ import { fromHfParagraph, toStyleRecord } from '../editor/para-layout-spec'
 import { hfEditablePara, mountHfEditor, type HfEditorHandle } from '../editor/hf-editor'
 import { dkStyleProps } from '../editor/dark-page'
 import { INLINE_RULE_CLASS, inlineRuleStyle } from '../editor/inline-rule'
+import { runPictureCropStyle } from '../editor/image-rotation'
 import { textColorValue } from '../editor/text-color'
 import { declStyle, textFillDecls } from '../editor/text-effects'
 import { textOutlineCssValue } from '../editor/text-outline'
@@ -86,9 +88,9 @@ function runStyle(run: Run): React.CSSProperties {
   if (run.underline) style.textDecoration = 'underline'
   if (run.strike) style.textDecoration = `${style.textDecoration ?? ''} line-through`.trim()
   // authored color stays the declaration; the --dk-c twin feeds the dark page
-  if (run.color) {
-    style.color = textColorValue(run.color)
-    if (run.color !== 'auto') Object.assign(style, dkStyleProps({ color: run.color }))
+  if (face.color) {
+    style.color = textColorValue(face.color)
+    if (face.color !== 'auto') Object.assign(style, dkStyleProps({ color: face.color }))
   }
   if (face.sizeHalfPoints) style.fontSize = `${face.sizeHalfPoints / 2}pt`
   const letterSpacing = runLetterSpacingCss(run)
@@ -153,6 +155,7 @@ export function HeaderFooterArea({
   editRequest,
   onEditingChange,
   blank,
+  storyKey,
 }: {
   kind: 'header' | 'footer'
   value: HfValue
@@ -172,6 +175,8 @@ export function HeaderFooterArea({
   sectionPages?: number
   /** the paragraph a blank part starts editing with (Word: the Header / Footer style) */
   blank?: HfParagraph
+  /** the part shown: its Ignore Once words are kept under this name while it is closed */
+  storyKey?: string
   /** geometry override: on differing-width sections the strip is pinned to its own section's box */
   style?: React.CSSProperties
   /** page geometry: floating textboxes render at their anchor position (absent: stacked) */
@@ -214,8 +219,18 @@ export function HeaderFooterArea({
     pageTotal,
     sectionPages,
     blank,
+    storyKey,
   })
-  latest.current = { value, onCommit, onEditingChange, pageNo, pageTotal, sectionPages, blank }
+  latest.current = {
+    value,
+    onCommit,
+    onEditingChange,
+    pageNo,
+    pageTotal,
+    sectionPages,
+    blank,
+    storyKey,
+  }
   useEffect(() => {
     if (!editing) return
     const el = editRef.current
@@ -227,6 +242,7 @@ export function HeaderFooterArea({
       pageTotal: String(pt ?? 1),
       sectionPages: String(sp ?? pt ?? 1),
       spellcheck: spellcheckEnabled(),
+      storyKey: latest.current.storyKey,
       blank: latest.current.blank,
       onCommit: (next) => latest.current.onCommit(next),
       onExit: () => {
@@ -393,6 +409,7 @@ export function HfContent({
             style={{
               ...(run.image.widthPx ? { width: run.image.widthPx } : {}),
               ...(run.image.heightPx ? { height: run.image.heightPx } : {}),
+              ...runPictureCropStyle(run.image),
             }}
           />
         )}
@@ -509,7 +526,7 @@ export function HfContent({
               style={{ ...box.style, ...margins(i) }}
             >
               {para.runs.length === 0 ? ' ' : null}
-              {runSpans(para.runs, 'page-hf-run-img')}
+              {runSpans(hfFlowRuns(para), 'page-hf-run-img')}
             </div>
           )
         }

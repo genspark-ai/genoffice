@@ -4,6 +4,7 @@ import { Link } from '@tiptap/extension-link'
 import { Paragraph } from '@tiptap/extension-paragraph'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { MAX_PASTED_IMAGE_BYTES } from '../../shared/ipc'
+import { fromRemoteImageUrl, toRemoteImageUrl } from '../../shared/remote-image-url'
 import { t } from '../i18n/locale'
 import { showToast } from '../components/toast-bus'
 import { getImageHostConfig } from '../imageHostCache'
@@ -45,6 +46,7 @@ export function resolveImageSrc(src: string, baseDir: string | null = imageBaseD
     `md-asset://${path.startsWith('/') ? '' : '/'}${path.replace(/\\/g, '/').split('/').map(encodeSegment).join('/')}`
   // a Windows drive path would also match the URL-scheme regex — check it first
   if (src.startsWith('/') || /^[a-zA-Z]:[\\/]/.test(src)) return toAssetUrl(decodePath(src))
+  if (/^https?:\/\//i.test(src)) return toRemoteImageUrl(src)
   if (/^[a-z][a-z0-9+.-]*:/i.test(src)) return src
   if (!baseDir) return src
   return toAssetUrl(`${baseDir.replace(/\\/g, '/').replace(/\/$/, '')}/${decodePath(src)}`)
@@ -62,11 +64,13 @@ function decodePath(path: string): string {
 }
 
 /**
- * Reverse of {@link resolveImageSrc}: map a display URL (md-asset://) back to
- * the authored path so DOM-parsed content (copy/paste inside the editor) never
+ * Reverse of {@link resolveImageSrc}: map a display URL (md-asset://,
+ * md-remote://) back to the authored path so DOM-parsed content (copy/paste inside the editor) never
  * bakes display URLs into the stored document / serialized markdown.
  */
 export function unresolveImageSrc(src: string, baseDir: string | null = imageBaseDir): string {
+  const remote = fromRemoteImageUrl(src)
+  if (remote) return remote
   if (!src.startsWith('md-asset://')) return src
   // Reuse the guarded decoder: a lone `%` (e.g. in a file named `100%.png`)
   // throws a URIError from decodeURIComponent, and parseHTML calls this for

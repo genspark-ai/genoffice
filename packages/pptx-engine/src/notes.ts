@@ -10,13 +10,14 @@
  * main process's snapshot-style undo (shallow copy of entries) covers them.
  */
 import type { OpenedPptx } from './index'
-import { relsPathFor, resolveTarget, type PackageArchive } from './zip'
-import {
-  decodeNumericCharRefs,
-  escapeXmlText,
-  hasContentTypeOverride,
-  maxRelationshipIdNumber,
-} from './xml-utils'
+import { resolveTarget, type PackageArchive } from './zip'
+import { decodeNumericCharRefs, escapeXmlText } from './xml-utils'
+import { wrapMathAnchor } from './generate'
+import { ommlToText } from './omml-text'
+import { addContentTypeOverride, appendRelationship } from './part-registry'
+import { ensurePageMaster, newNotesSlideHfShapes } from './page-master'
+
+export { addContentTypeOverride, appendRelationship }
 
 const XMLDECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n'
 const NS_A = 'http://schemas.openxmlformats.org/drawingml/2006/main'
@@ -27,11 +28,8 @@ const REL_BASE = 'http://schemas.openxmlformats.org/officeDocument/2006/relation
 const NOTES_SLIDE_REL = `${REL_BASE}/notesSlide`
 const NOTES_MASTER_REL = `${REL_BASE}/notesMaster`
 const SLIDE_REL = `${REL_BASE}/slide`
-const THEME_REL = `${REL_BASE}/theme`
 
 const NOTES_SLIDE_CT = 'application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml'
-const NOTES_MASTER_CT =
-  'application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml'
 
 function setEntry(archive: PackageArchive, path: string, xml: string): void {
   archive.entries.set(path, Buffer.from(xml, 'utf8'))
@@ -74,31 +72,110 @@ export function getSlideNotes(archive: PackageArchive, slidePath: string): strin
   if (!xml) return ''
   const body = findBodySp(xml)
   if (!body) return ''
-  const tx = /<p:txBody>([\s\S]*?)<\/p:txBody>/.exec(body.xml)?.[1]
-  if (!tx) return ''
-  const paras = [...tx.matchAll(/<a:p>([\s\S]*?)<\/a:p>/g)].map((p) =>
-    [...p[1]!.matchAll(/<a:t(?:\s[^>]*[^/>])?>([\s\S]*?)<\/a:t>/g)]
-      .map((t) => unescapeXml(t[1]!))
-      .join(''),
-  )
+  const paras = notesParagraphs(body.xml).map((p) => p.text)
   // Drop trailing empty paragraphs (PowerPoint templates often carry an empty placeholder paragraph)
   while (paras.length && paras[paras.length - 1] === '') paras.pop()
   return paras.join('\n')
 }
 
-/** text (\n-separated) → notes txBody. */
-function buildNotesTxBody(text: string): string {
+const MATH_RE = /<a14:m\b[^>]*(?:\/>|>[\s\S]*?<\/a14:m>)/g
+
+/** An equation in the notes: the line of getSlideNotes it is on, what it reads as there, and its OMML. */
+export interface NotesEquation {
+  line: number
+  reading: string
+  omml: string
+}
+
+/** The equations of a slide's notes in reading order; a line's readings are in the order they stand in it. */
+export function getSlideNotesEquations(
+  archive: PackageArchive,
+  slidePath: string,
+): NotesEquation[] {
+  const notesPath = notesPathForSlide(archive, slidePath)
+  const xml = notesPath ? archive.readText(notesPath) : ''
+  const body = xml ? findBodySp(xml) : null
+  if (!body) return []
+  return notesParagraphs(body.xml).flatMap((p, line) =>
+    (p.xml.replace(/<mc:Fallback\b[\s\S]*?<\/mc:Fallback>/g, '').match(MATH_RE) ?? [])
+      .map((omml) => ({ line, reading: ommlToText(omml), omml }))
+      .filter((eq) => eq.reading),
+  )
+}
+
+/** The paragraphs of a notes body: their bytes, and their text with each equation as its reading. */
+function notesParagraphs(bodyXml: string): Array<{ xml: string; text: string }> {
+  const tx = /<p:txBody>([\s\S]*?)<\/p:txBody>/.exec(bodyXml)?.[1] ?? ''
+  return [...tx.matchAll(/<a:p>[\s\S]*?<\/a:p>|<a:p\/>/g)].map((p) => ({
+    xml: p[0],
+    text: [
+      ...p[0]
+        .replace(/<mc:Fallback\b[\s\S]*?<\/mc:Fallback>/g, '')
+        .replace(MATH_RE, (m) => `<a:t>${escapeXmlText(ommlToText(m))}</a:t>`)
+        .matchAll(/<a:t(?:\s[^>]*[^/>])?>([\s\S]*?)<\/a:t>/g),
+    ]
+      .map((t) => unescapeXml(t[1]!))
+      .join(''),
+  }))
+}
+
+/**
+ * text (\n-separated) → notes txBody. A line that is still the text of a paragraph with
+ * an equation keeps that paragraph's bytes: the notes are edited as plain text, and
+ * the equation in a line nobody changed is not turned into its reading. A line changed
+ * around its equations, standing where the paragraph stood, keeps them too; one whose
+ * equation's reading is gone is plain text.
+ */
+function buildNotesTxBody(text: string, old: Array<{ xml: string; text: string }> = []): string {
   const lines = text.split('\n')
-  const paras = lines.every((l) => l === '')
-    ? '<a:p><a:endParaRPr lang="zh-CN"/></a:p>'
-    : lines
-        .map((line) =>
-          line === ''
-            ? '<a:p><a:endParaRPr lang="zh-CN"/></a:p>'
-            : `<a:p><a:r><a:rPr lang="zh-CN" dirty="0"/><a:t>${escapeXmlText(line)}</a:t></a:r></a:p>`,
-        )
-        .join('')
-  return `<p:txBody><a:bodyPr/><a:lstStyle/>${paras}</p:txBody>`
+  if (lines.every((l) => l === ''))
+    return '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="zh-CN"/></a:p></p:txBody>'
+  const kept = old
+    .map((p, at) => ({ ...p, at, used: false }))
+    .filter((p) => p.xml.includes('<a14:m'))
+  // First the lines nobody changed: each takes its own paragraph back, whole. Only then
+  // the changed ones, so that a line which merely says what an equation reads as cannot
+  // take the equation of a line that is still there.
+  const out: Array<string | null> = lines.map((line) => {
+    const same = kept.find((p) => !p.used && p.text === line)
+    if (!same) return null
+    same.used = true
+    return same.xml
+  })
+  lines.forEach((line, i) => {
+    if (out[i] != null) return
+    // a line changed around its equations is the line that stands where the paragraph stood
+    const here = line === '' ? undefined : kept.find((p) => !p.used && p.at === i)
+    const around = here ? rewrittenAroundMath(line, here.xml) : null
+    if (around) here!.used = true
+    out[i] =
+      around ??
+      (line === '' ? '<a:p><a:endParaRPr lang="zh-CN"/></a:p>' : `<a:p>${textRun(line)}</a:p>`)
+  })
+  return `<p:txBody><a:bodyPr/><a:lstStyle/>${out.join('')}</p:txBody>`
+}
+
+const textRun = (text: string): string =>
+  text ? `<a:r><a:rPr lang="zh-CN" dirty="0"/><a:t>${escapeXmlText(text)}</a:t></a:r>` : ''
+
+/**
+ * A line whose text was changed around the equations of the paragraph it replaces: when
+ * the reading of every one of them is still in the line, in order, the line is that text
+ * with those equations in their places. Null when one is gone: the line is then plain text.
+ */
+function rewrittenAroundMath(line: string, paragraphXml: string): string | null {
+  const maths = paragraphXml.replace(/<mc:Fallback\b[\s\S]*?<\/mc:Fallback>/g, '').match(MATH_RE)
+  if (!maths?.length) return null
+  let from = 0
+  const parts: string[] = []
+  for (const math of maths) {
+    const reading = ommlToText(math)
+    const at = reading ? line.indexOf(reading, from) : -1
+    if (at < 0) return null
+    parts.push(textRun(line.slice(from, at)), math)
+    from = at + reading.length
+  }
+  return `<a:p>${parts.join('')}${textRun(line.slice(from))}</a:p>`
 }
 
 const NOTES_BODY_SP_OPEN =
@@ -119,12 +196,22 @@ export function setSlideNotes(opened: OpenedPptx, slideIndex: number, text: stri
   const xml = archive.readText(notesPath)
   if (!xml) return false
 
-  const txBody = buildNotesTxBody(text)
   const body = findBodySp(xml)
+  const txBody = buildNotesTxBody(text, body ? notesParagraphs(body.xml) : [])
   let next: string
   if (body) {
     const patched = body.xml.replace(/<p:txBody>[\s\S]*?<\/p:txBody>/, () => txBody)
-    next = xml.slice(0, body.start) + patched + xml.slice(body.end)
+    // PowerPoint wraps a notes body that holds an equation as it wraps a shape; the
+    // wrapper follows what the body holds now, its Fallback what the body says now
+    const open = xml.lastIndexOf('<mc:AlternateContent', body.start)
+    const wrapped =
+      open >= 0 &&
+      /^<mc:AlternateContent\b[^>]*>\s*<mc:Choice\b[^>]*>\s*$/.test(xml.slice(open, body.start))
+    const close = wrapped ? xml.indexOf('</mc:AlternateContent>', body.end) : -1
+    next =
+      close >= 0
+        ? xml.slice(0, open) + wrapMathAnchor(patched) + xml.slice(close + 23)
+        : xml.slice(0, body.start) + wrapMathAnchor(patched) + xml.slice(body.end)
   } else {
     next = xml.replace('</p:spTree>', () => `${NOTES_BODY_SP_OPEN}${txBody}</p:sp></p:spTree>`)
   }
@@ -132,99 +219,11 @@ export function setSlideNotes(opened: OpenedPptx, slideIndex: number, text: stri
   return true
 }
 
-/** Add an Override to [Content_Types].xml (skipped if already present). */
-export function addContentTypeOverride(
-  archive: PackageArchive,
-  partPath: string,
-  contentType: string,
-): void {
-  const ctPath = '[Content_Types].xml'
-  const ct = archive.readText(ctPath)
-  if (!ct || hasContentTypeOverride(ct, partPath)) return
-  setEntry(
-    archive,
-    ctPath,
-    ct.replace(
-      '</Types>',
-      () => `<Override PartName="/${partPath}" ContentType="${contentType}"/></Types>`,
-    ),
-  )
-}
-
-/** Append a relationship to a part's rels, creating the rels file if missing. Returns the new rId. */
-export function appendRelationship(
-  archive: PackageArchive,
-  partPath: string,
-  type: string,
-  target: string,
-): string {
-  const relsPath = relsPathFor(partPath)
-  let xml =
-    archive.readText(relsPath) ??
-    XMLDECL +
-      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>'
-  const maxRid = maxRelationshipIdNumber(xml)
-  const rid = `rId${maxRid + 1}`
-  xml = xml.replace(
-    '</Relationships>',
-    `<Relationship Id="${rid}" Type="${type}" Target="${target}"/></Relationships>`,
-  )
-  setEntry(archive, relsPath, xml)
-  return rid
-}
-
-/** Ensure a notesMaster exists and return its part path. Created and registered in the presentation if missing. */
-function ensureNotesMaster(archive: PackageArchive): string | null {
-  for (const path of archive.entries.keys()) {
-    if (/^ppt\/notesMasters\/notesMaster\d+\.xml$/.test(path)) return path
-  }
-  const path = 'ppt/notesMasters/notesMaster1.xml'
-  const emptyTree =
-    '<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>' +
-    '<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/>' +
-    '<a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr></p:spTree>'
-  const xml =
-    XMLDECL +
-    `<p:notesMaster xmlns:a="${NS_A}" xmlns:r="${NS_R}" xmlns:p="${NS_P}">` +
-    `<p:cSld>${emptyTree}</p:cSld>` +
-    '<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2"' +
-    ' accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>' +
-    '</p:notesMaster>'
-  setEntry(archive, path, xml)
-  addContentTypeOverride(archive, path, NOTES_MASTER_CT)
-  // rels: reuse an existing theme part (valid: multiple parts may point to the same theme)
-  const theme = [...archive.entries.keys()].find((p) => /^ppt\/theme\/theme\d+\.xml$/.test(p))
-  if (theme) appendRelationship(archive, path, THEME_REL, `../${theme.slice(4)}`)
-  // Register notesMasterIdLst in presentation.xml
-  const presPath = 'ppt/presentation.xml'
-  const pres = archive.readText(presPath)
-  if (pres) {
-    const existingList = /<p:notesMasterIdLst\b[^>]*(?:\/>|>[\s\S]*?<\/p:notesMasterIdLst>)/.exec(
-      pres,
-    )?.[0]
-    if (!existingList || existingList.endsWith('/>')) {
-      const rid = appendRelationship(
-        archive,
-        presPath,
-        NOTES_MASTER_REL,
-        'notesMasters/notesMaster1.xml',
-      )
-      const list = `<p:notesMasterIdLst><p:notesMasterId r:id="${rid}"/></p:notesMasterIdLst>`
-      const next = existingList
-        ? pres.replace(existingList, () => list)
-        : pres.includes('</p:sldMasterIdLst>')
-          ? pres.replace('</p:sldMasterIdLst>', () => `</p:sldMasterIdLst>${list}`)
-          : pres.replace('<p:sldIdLst>', () => `${list}<p:sldIdLst>`)
-      setEntry(archive, presPath, next)
-    }
-  }
-  return path
-}
-
 /** Create an empty notesSlide for a slide (part + rels + CT + slide rels); returns the part path. */
 function createNotesSlide(opened: OpenedPptx, slidePath: string): string | null {
   const { archive } = opened
-  if (!ensureNotesMaster(archive)) return null
+  const master = ensurePageMaster(archive, 'notes')
+  if (!master) return null
 
   let maxNum = 0
   for (const path of archive.entries.keys()) {
@@ -245,14 +244,12 @@ function createNotesSlide(opened: OpenedPptx, slidePath: string): string | null 
     '<p:nvPr><p:ph type="sldImg"/></p:nvPr></p:nvSpPr><p:spPr/></p:sp>' +
     NOTES_BODY_SP_OPEN +
     '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="zh-CN"/></a:p></p:txBody></p:sp>' +
+    newNotesSlideHfShapes(archive, 4) +
     '</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:notes>'
   setEntry(archive, notesPath, xml)
   addContentTypeOverride(archive, notesPath, NOTES_SLIDE_CT)
 
   // notesSlide rels: notesMaster + owning slide
-  const master = [...archive.entries.keys()].find((p) =>
-    /^ppt\/notesMasters\/notesMaster\d+\.xml$/.test(p),
-  )!
   appendRelationship(archive, notesPath, NOTES_MASTER_REL, `../${master.slice(4)}`)
   appendRelationship(archive, notesPath, SLIDE_REL, `../${slidePath.slice(4)}`)
 

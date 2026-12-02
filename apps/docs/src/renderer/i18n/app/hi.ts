@@ -85,8 +85,8 @@ export const hi = {
   appScSpikeInsert: 'स्पाइक की सामग्री सम्मिलित करें',
   appScPromoteHeading: 'शीर्षक का स्तर बढ़ाएँ',
   appScDemoteHeading: 'शीर्षक का स्तर घटाएँ',
-  appScOutlineExpand: 'शीर्षक विस्तृत करें (रूपरेखा दृश्य)',
-  appScOutlineCollapse: 'शीर्षक संक्षिप्त करें (रूपरेखा दृश्य)',
+  appScOutlineExpand: 'शीर्षक विस्तृत करें',
+  appScOutlineCollapse: 'शीर्षक संक्षिप्त करें',
   appScLockFields: 'फ़ील्ड लॉक करें',
   appScUnlockFields: 'फ़ील्ड अनलॉक करें',
   appScUnlinkFields: 'फ़ील्ड अनलिंक करें',
@@ -303,6 +303,7 @@ export const hi = {
   appWrongPassword: 'गलत पासवर्ड',
   appCombineDone:
     '{name} के साथ संयोजित: {ins} सम्मिलन, {del} विलोपन, {fmt} स्वरूपण परिवर्तन, {author} के परिवर्तनों के रूप में चिह्नित।',
+  appCombineMoved: 'स्थानांतरण: {n}।',
   appCombineSame: '{name} का पाठ इस दस्तावेज़ के समान है; संयोजित करने के लिए कुछ नहीं है।',
   appCombineSkipped: 'अलग होने पर भी ज्यों के त्यों छोड़ी गई तालिकाएँ या ऑब्जेक्ट: {n}।',
   appCombineUnrelated:
@@ -352,6 +353,9 @@ export const hi = {
   appSaveShortcutTip: 'सहेजें (⌘S)',
   appUndo: 'पूर्ववत करें',
   appRedo: 'फिर से करें',
+  appUndoNamed: '{name} पूर्ववत करें',
+  appRedoNamed: '{name} फिर से करें',
+  appUndoTyping: 'टाइपिंग',
   appStartOpening: 'खोला जा रहा है…',
   appDocPwdTitle: 'पासवर्ड से सुरक्षित',
   appDocPwdBody: '"{name}" पासवर्ड से सुरक्षित है। खोलने के लिए पासवर्ड दर्ज करें।',

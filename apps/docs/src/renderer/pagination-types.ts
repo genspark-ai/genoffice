@@ -83,6 +83,8 @@ export interface BlockBox {
    *  top + height by border/rounding): the closing page must reach it or the
    *  preview treats the box as spilling and re-pins it */
   floatBottom?: number
+  /** flow-coord bottom of the paragraph's own side-wrapped picture where it hangs below the text */
+  sideFloatBottom?: number
   /** floated w:tblpPr table with vertAnchor page/margin: target Y on the landing
    *  page (px from the page top for 'page', from the content top for 'margin');
    *  the engine resolves it into a --tblp-dy shift (SliceOutputs.floatVShifts) */
@@ -166,6 +168,8 @@ export interface BlockBox {
   /** BlockPlan.forcedLeadSpacePt (px): the space before an explicit break of
    *  this block keeps at the page top */
   forcedLeadSpacePx?: number
+  /** BlockPlan.breakLeadSpacePt (px) */
+  breakLeadSpacePx?: number
   /** BlockPlan.sectionLeadSpacePt (px): what the first paragraph of a forced
    *  section start keeps of its collapsed margin at the page top */
   sectionLeadSpacePx?: number

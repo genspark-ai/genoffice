@@ -1,0 +1,777 @@
+import React, { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { formatLength, parseLengthEmu } from '@genoffice/ui/measurement'
+
+import type { PictureFormatPatch, PictureImageEffects } from '../../shared/ipc'
+import {
+  effectItemLabel,
+  type EffectPaneSection,
+  type EffectPick,
+  type EffectSection,
+} from '../effect-presets'
+import { onMenuArrowKeys, RbSubmenu } from './RibbonSubmenu'
+import { useI18n } from '../i18n/locale'
+import { unitSuffixes, useMeasurementUnit } from '../measurement-unit'
+import { renderImageEffects } from '../picture-effects'
+import { mergeEffects, type CropCommand } from '../picture-format-actions'
+import {
+  ARTISTIC_PRESETS,
+  ASPECT_RATIOS,
+  CORRECTION_STEPS,
+  correctionFilter,
+  hueName,
+  lockedSize,
+  PICTURE_STYLES,
+  QUALITY_CHOICES,
+  RECOLOR_ACCENTS,
+  RECOLOR_PRESETS,
+  SATURATION_STEPS,
+  signedPercent,
+  TONE_STEPS,
+  TRANSPARENCY_STEPS,
+  type PictureStylePreset,
+} from '../picture-presets'
+import { useModalDialog } from './modal-dialog'
+import { ShapeGalleryContent } from './ShapeGalleryPopover'
+
+/** a pick must not take the focus: the menu closes on it, nothing else moves */
+const keepFocus = (e: React.MouseEvent) => e.preventDefault()
+
+function Thumb({ url, style }: { url?: string; style?: CSSProperties }) {
+  return (
+    <span
+      className="rb-pic-thumb"
+      style={{ ...(url ? { backgroundImage: `url("${url}")` } : {}), ...style }}
+    />
+  )
+}
+
+export function CorrectionsMenu({
+  url,
+  current,
+  onPick,
+}: {
+  url?: string
+  current?: { bright: number; contrast: number }
+  onPick: (lum: { bright: number; contrast: number }) => void
+}) {
+  const { t } = useI18n()
+  return (
+    <div className="rb-pic-menu">
+      <div className="rb-drop-title">{t('ribbonPicBrightnessContrast')}</div>
+      <div className="rb-pic-grid rb-pic-grid-5">
+        {CORRECTION_STEPS.map((contrast) =>
+          CORRECTION_STEPS.map((bright) => {
+            const step = (v: number) => (v === 0 ? t('ribbonPicNormalStep') : signedPercent(v))
+            const tip = t('ribbonPicBrightnessContrastTip', { b: step(bright), c: step(contrast) })
+            const on = (current?.bright ?? 0) === bright && (current?.contrast ?? 0) === contrast
+            return (
+              <button
+                key={`${bright}/${contrast}`}
+                className={`rb-pic-cell${on ? ' active' : ''}`}
+                data-tip={tip}
+                aria-label={tip}
+                onMouseDown={keepFocus}
+                onClick={() => onPick({ bright, contrast })}
+              >
+                <Thumb url={url} style={{ filter: correctionFilter(bright, contrast) }} />
+              </button>
+            )
+          }),
+        )}
+      </div>
+    </div>
+  )
+}
+
+type EffectChange = Parameters<typeof mergeEffects>[1]
+
+/** What the Color and Artistic Effects galleries need of the picture they are opened on */
+export interface PictureEffectHost {
+  /** the image the effects are applied to, and the effects the picture has now */
+  loadBase: () => Promise<{
+    image: HTMLImageElement
+    effects: PictureImageEffects | null
+  } | null>
+  onPick: (change: EffectChange) => void
+  /** null ends the preview */
+  onPreview: (change: EffectChange | null) => void
+}
+
+const THUMB_SIDE = 96
+
+/** One miniature per cell, rendered by the same pixel code that renders the picture */
+function useEffectThumbs(
+  host: PictureEffectHost,
+  cells: ReadonlyArray<{ key: string; change: EffectChange }>,
+): { thumbs: Map<string, string>; current: PictureImageEffects | null } {
+  const [state, setState] = useState<{
+    thumbs: Map<string, string>
+    current: PictureImageEffects | null
+  }>({ thumbs: new Map(), current: null })
+  useEffect(() => {
+    let live = true
+    void host.loadBase().then((base) => {
+      if (!live || !base) return
+      const small = renderImageEffects(base.image, {}, THUMB_SIDE)
+      const thumbs = new Map<string, string>()
+      for (const cell of cells)
+        thumbs.set(
+          cell.key,
+          renderImageEffects(small, mergeEffects(base.effects, cell.change)).toDataURL(),
+        )
+      setState({ thumbs, current: base.effects })
+    })
+    return () => {
+      live = false
+      host.onPreview(null)
+    }
+    // the cells are fixed tables and the host's callbacks change identity every render
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  return state
+}
+
+function EffectCell({
+  label,
+  thumb,
+  active,
+  change,
+  host,
+}: {
+  label: string
+  thumb?: string
+  active: boolean
+  change: EffectChange
+  host: PictureEffectHost
+}) {
+  return (
+    <button
+      className={`rb-pic-cell${active ? ' active' : ''}`}
+      data-tip={label}
+      aria-label={label}
+      aria-pressed={active}
+      onMouseDown={keepFocus}
+      onMouseEnter={() => host.onPreview(change)}
+      onMouseLeave={() => host.onPreview(null)}
+      onClick={() => host.onPick(change)}
+    >
+      <Thumb url={thumb} />
+    </button>
+  )
+}
+
+const SATURATION_CELLS = SATURATION_STEPS.map((saturation) => ({
+  key: `sat${saturation}`,
+  change: { saturation },
+}))
+const TONE_CELLS = TONE_STEPS.map((colorTemp) => ({
+  key: `tone${colorTemp}`,
+  change: { colorTemp },
+}))
+
+export function ColorMenu({
+  url,
+  host,
+  single,
+  onRecolor,
+  onMoreVariations,
+  onSetTransparent,
+  onOptions,
+}: {
+  url?: string
+  host: PictureEffectHost
+  /** one picture on the slide itself: what Set Transparent Color needs */
+  single: boolean
+  onRecolor: (recolor: PictureFormatPatch['recolor']) => void
+  /** a colour of the user's own for the Dark variation */
+  onMoreVariations: (hex: string) => void
+  onSetTransparent: () => void
+  onOptions: () => void
+}) {
+  const { t } = useI18n()
+  const { thumbs, current } = useEffectThumbs(host, [...SATURATION_CELLS, ...TONE_CELLS])
+  // the deck theme's colours by scheme name (dk2, lt2, accent1…): they name the two-tone rows
+  const [theme, setTheme] = useState<Record<string, string> | null>(null)
+  useEffect(() => {
+    let live = true
+    void window.slidesApi.getThemeColors().then((r) => live && setTheme(r?.colors ?? null))
+    return () => {
+      live = false
+    }
+  }, [])
+  const accentHex = (accent: number, kind: 'dark' | 'light') =>
+    theme?.[accent ? `accent${accent}` : kind === 'dark' ? 'dk2' : 'lt2']
+  const accentLabel = (accent: number, kind: 'dark' | 'light') => {
+    const hex = accentHex(accent, kind)
+    const plain =
+      accent === 0
+        ? t(kind === 'dark' ? 'ribbonPicText2Dark' : 'ribbonPicBg2Light')
+        : t(kind === 'dark' ? 'ribbonPicAccentDark' : 'ribbonPicAccentLight', { n: String(accent) })
+    return hex ? t('ribbonPicHueNamed', { color: t(hueName(hex)), name: plain }) : plain
+  }
+  return (
+    <div className="rb-pic-menu rb-pic-color">
+      <div className="rb-drop-title">{t('ribbonPicSaturation')}</div>
+      <div className="rb-pic-grid rb-pic-grid-7">
+        {SATURATION_CELLS.map((cell) => (
+          <EffectCell
+            key={cell.key}
+            label={t('ribbonPicSaturationTip', {
+              n: String(Math.round(cell.change.saturation * 100)),
+            })}
+            thumb={thumbs.get(cell.key)}
+            active={(current?.saturation ?? 1) === cell.change.saturation}
+            change={cell.change}
+            host={host}
+          />
+        ))}
+      </div>
+      <div className="rb-drop-title">{t('ribbonPicTone')}</div>
+      <div className="rb-pic-grid rb-pic-grid-7">
+        {TONE_CELLS.map((cell) => (
+          <EffectCell
+            key={cell.key}
+            label={t('ribbonPicToneTip', { n: String(cell.change.colorTemp) })}
+            thumb={thumbs.get(cell.key)}
+            active={(current?.colorTemp ?? 6500) === cell.change.colorTemp}
+            change={cell.change}
+            host={host}
+          />
+        ))}
+      </div>
+      <div className="rb-drop-title">{t('ribbonPicRecolor')}</div>
+      <div className="rb-pic-grid rb-pic-grid-7">
+        {RECOLOR_PRESETS.map((p) => {
+          const label = t(p.label, {
+            n: p.recolor?.kind === 'blackWhite' ? String(p.recolor.thresh * 100) : '',
+          })
+          return (
+            <button
+              key={p.key}
+              className="rb-pic-cell"
+              data-tip={label}
+              aria-label={label}
+              onMouseDown={keepFocus}
+              onClick={() => onRecolor(p.recolor)}
+            >
+              <Thumb url={url} style={{ filter: p.filter }} />
+            </button>
+          )
+        })}
+        {(['dark', 'light'] as const).flatMap((kind) =>
+          RECOLOR_ACCENTS.map((accent) => {
+            const label = accentLabel(accent, kind)
+            const hex = accentHex(accent, kind)
+            return (
+              <button
+                key={`${kind}${accent}`}
+                className="rb-pic-cell rb-pic-duotone"
+                data-tip={label}
+                aria-label={label}
+                onMouseDown={keepFocus}
+                onClick={() => onRecolor({ kind, accent })}
+              >
+                <Thumb
+                  url={url}
+                  style={{ filter: 'grayscale(1)', ...(hex ? { backgroundColor: hex } : {}) }}
+                />
+                {/* the theme colour over the grey picture stands for the two-tone result */}
+                {hex && (
+                  <span
+                    className={`rb-pic-tint rb-pic-tint-${kind}`}
+                    style={{ backgroundColor: hex }}
+                  />
+                )}
+              </button>
+            )
+          }),
+        )}
+      </div>
+      <div className="rb-menu-sep" />
+      <div className="rb-menu rb-pic-menu-items">
+        <label className="rb-menu-input">
+          {t('ribbonPicMoreVariations')}
+          <input
+            type="color"
+            aria-label={t('ribbonPicMoreVariations')}
+            defaultValue="#4472C4"
+            onChange={(e) => onMoreVariations(e.target.value)}
+          />
+        </label>
+        <button disabled={!single} onMouseDown={keepFocus} onClick={onSetTransparent}>
+          {t('ribbonPicSetTransparent')}
+        </button>
+        <button onMouseDown={keepFocus} onClick={onOptions}>
+          {t('ribbonPicColorOptions')}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+const ARTISTIC_CELLS = ARTISTIC_PRESETS.map((p) => ({
+  key: p.name ?? 'none',
+  label: p.label,
+  change: { artistic: p.name ? { name: p.name } : null } as EffectChange,
+}))
+
+export function ArtisticEffectsMenu({
+  host,
+  onOptions,
+}: {
+  host: PictureEffectHost
+  onOptions: () => void
+}) {
+  const { t } = useI18n()
+  const { thumbs, current } = useEffectThumbs(host, ARTISTIC_CELLS)
+  return (
+    <div className="rb-pic-menu rb-pic-artistic">
+      <div className="rb-pic-grid rb-pic-grid-5">
+        {ARTISTIC_CELLS.map((cell) => (
+          <EffectCell
+            key={cell.key}
+            label={t(cell.label)}
+            thumb={thumbs.get(cell.key)}
+            active={(current?.artistic?.name ?? 'none') === cell.key}
+            change={cell.change}
+            host={host}
+          />
+        ))}
+      </div>
+      <div className="rb-menu-sep" />
+      <div className="rb-menu rb-pic-menu-items">
+        <button onMouseDown={keepFocus} onClick={onOptions}>
+          {t('ribbonPicArtisticOptions')}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+export function TransparencyMenu({
+  url,
+  current,
+  onPick,
+  onOptions,
+}: {
+  url?: string
+  /** 0..1 opacity */
+  current?: number
+  onPick: (opacity: number) => void
+  onOptions: () => void
+}) {
+  const { t } = useI18n()
+  const now = Math.round((1 - (current ?? 1)) * 100)
+  return (
+    <div className="rb-pic-menu rb-pic-transparency">
+      <div className="rb-pic-grid rb-pic-grid-7">
+        {TRANSPARENCY_STEPS.map((pct) => {
+          const label = t('ribbonPicTransparencyTip', { n: String(pct) })
+          return (
+            <button
+              key={pct}
+              className={`rb-pic-cell rb-pic-checker${now === pct ? ' active' : ''}`}
+              data-tip={label}
+              aria-label={label}
+              aria-pressed={now === pct}
+              onMouseDown={keepFocus}
+              onClick={() => onPick(1 - pct / 100)}
+            >
+              <Thumb url={url} style={{ opacity: 1 - pct / 100 }} />
+            </button>
+          )
+        })}
+      </div>
+      <div className="rb-menu-sep" />
+      <div className="rb-menu rb-pic-menu-items">
+        <button onMouseDown={keepFocus} onClick={onOptions}>
+          {t('ribbonPicTransparencyOptions')}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/** Crop ▾ in PowerPoint's order, with its two submenus */
+export function CropMenu({
+  cropping,
+  cropped,
+  single,
+  croppable,
+  onCommand,
+}: {
+  cropping: boolean
+  cropped: boolean
+  /** one picture on the slide itself: what the crop handles need */
+  single: boolean
+  /** pictures on the slide itself, one or more: what every other item but Crop to Shape needs */
+  croppable: boolean
+  onCommand: (cmd: CropCommand) => void
+}) {
+  const { t } = useI18n()
+  const row = (kind: 'crop' | 'auto' | 'fill' | 'fit' | 'reset', label: string, off = false) => (
+    <button
+      className={kind === 'crop' && cropping ? 'active' : ''}
+      disabled={!(kind === 'crop' ? single : croppable) || off}
+      onMouseDown={keepFocus}
+      onClick={() => onCommand({ kind })}
+    >
+      {label}
+    </button>
+  )
+  return (
+    <div className="rb-menu rb-pic-crop" data-rb-menu="" onKeyDown={onMenuArrowKeys}>
+      {row('crop', t('ribbonCrop'))}
+      {row('auto', t('ribbonCropAuto'))}
+      <RbSubmenu label={t('ribbonCropToShape')} panelClass="rb-pic-crop-shapes">
+        <ShapeGalleryContent onPick={(prst) => onCommand({ kind: 'shape', prst })} />
+      </RbSubmenu>
+      <RbSubmenu label={t('ribbonCropAspect')} disabled={!croppable} panelClass="rb-pic-ratios">
+        {ASPECT_RATIOS.map((group) => (
+          <React.Fragment key={group.title}>
+            <div className="rb-drop-title">{t(group.title)}</div>
+            {group.ratios.map(([w, h]) => (
+              <button
+                key={`${w}:${h}`}
+                onMouseDown={keepFocus}
+                onClick={() => onCommand({ kind: 'aspect', w, h })}
+              >
+                {w}:{h}
+              </button>
+            ))}
+          </React.Fragment>
+        ))}
+      </RbSubmenu>
+      <div className="rb-menu-sep" />
+      {row('fill', t('ribbonCropFill'))}
+      {row('fit', t('ribbonCropFit'))}
+      <div className="rb-menu-sep" />
+      {row('reset', t('ribbonCropReset'), !cropped)}
+    </div>
+  )
+}
+
+/** Change Picture ▾: the two sources that are files on this machine */
+export function ChangePictureMenu({ onPick }: { onPick: (from: 'file' | 'clipboard') => void }) {
+  const { t } = useI18n()
+  const [hasImage, setHasImage] = useState(false)
+  useEffect(() => {
+    let live = true
+    void window.slidesApi.clipboardContents().then((c) => live && setHasImage(c.image))
+    return () => {
+      live = false
+    }
+  }, [])
+  return (
+    <div className="rb-menu">
+      <button onMouseDown={keepFocus} onClick={() => onPick('file')}>
+        {t('ribbonPicChangeFile')}
+      </button>
+      <button disabled={!hasImage} onMouseDown={keepFocus} onClick={() => onPick('clipboard')}>
+        {t('ribbonPicChangeClipboard')}
+      </button>
+    </div>
+  )
+}
+
+export function CompressPicturesDialog({
+  hasSelection,
+  onApply,
+  onClose,
+}: {
+  hasSelection: boolean
+  onApply: (choice: { ppi: number | null; deleteCropped: boolean; selectedOnly: boolean }) => void
+  onClose: () => void
+}) {
+  const { t } = useI18n()
+  const [quality, setQuality] = useState(0)
+  const [deleteCropped, setDeleteCropped] = useState(true)
+  const [selectedOnly, setSelectedOnly] = useState(false)
+  const { titleId, dialogProps } = useModalDialog(onClose)
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal rb-pic-compress" {...dialogProps} onClick={(e) => e.stopPropagation()}>
+        <h2 id={titleId}>{t('ribbonPicCompressTitle')}</h2>
+        <p className="rb-pic-compress-intro">{t('ribbonPicCompressIntro')}</p>
+        <label className="rb-pic-compress-row">
+          <span>{t('ribbonPicCompressQuality')}</span>
+          <select
+            autoFocus
+            value={quality}
+            aria-label={t('ribbonPicCompressQuality')}
+            onChange={(e) => setQuality(Number(e.target.value))}
+          >
+            {QUALITY_CHOICES.map((q, i) => (
+              <option key={q.label} value={i}>
+                {t(q.label)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <fieldset className="rb-pic-compress-scope">
+          <legend>{t('ribbonPicCompressOptions')}</legend>
+          <label className="dlg-check">
+            <input
+              type="checkbox"
+              checked={deleteCropped}
+              onChange={(e) => setDeleteCropped(e.target.checked)}
+            />
+            <span>{t('ribbonPicCompressDeleteCropped')}</span>
+          </label>
+        </fieldset>
+        <fieldset className="rb-pic-compress-scope">
+          <legend>{t('ribbonPicCompressApplyTo')}</legend>
+          <label className="dlg-radio">
+            <input
+              type="radio"
+              name="rb-pic-compress-scope"
+              checked={!selectedOnly}
+              onChange={() => setSelectedOnly(false)}
+            />
+            <span>{t('ribbonPicCompressAll')}</span>
+          </label>
+          <label className="dlg-radio">
+            <input
+              type="radio"
+              name="rb-pic-compress-scope"
+              checked={selectedOnly}
+              disabled={!hasSelection}
+              onChange={() => setSelectedOnly(true)}
+            />
+            <span>{t('ribbonPicCompressSelected')}</span>
+          </label>
+        </fieldset>
+        <div className="modal-actions">
+          <button onClick={onClose}>{t('ribbonCancel')}</button>
+          <button
+            className="primary"
+            onClick={() =>
+              onApply({ ppi: QUALITY_CHOICES[quality]!.ppi, deleteCropped, selectedOnly })
+            }
+          >
+            {t('ribbonOk')}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** a miniature of the style: frame shape, outline and a hint of its effects */
+function styleThumb(style: PictureStylePreset['style']): CSSProperties {
+  const o = style.outline
+  const radius =
+    style.prst === 'ellipse'
+      ? '50%'
+      : style.prst === 'roundRect'
+        ? '5px'
+        : style.prst === 'round2DiagRect'
+          ? '7px 0'
+          : undefined
+  return {
+    ...(radius ? { borderRadius: radius } : {}),
+    ...(style.prst === 'snip2DiagRect'
+      ? { clipPath: 'polygon(0 0, 78% 0, 100% 22%, 100% 100%, 22% 100%, 0 78%)' }
+      : {}),
+    ...(o
+      ? {
+          border: `${o.w > 100000 ? 4 : 2}px ${o.cmpd ? 'double' : 'solid'} ${o.color}`,
+          ...(o.cmpd ? { borderWidth: 4 } : {}),
+        }
+      : {}),
+    ...(style.shadow ? { boxShadow: '1px 2px 4px var(--rb-pic-thumb-shadow)' } : {}),
+    ...(style.softEdge
+      ? { maskImage: 'radial-gradient(closest-side, #000 55%, transparent 100%)' }
+      : {}),
+  }
+}
+
+export function PictureStylesMenu({
+  url,
+  onPick,
+}: {
+  url?: string
+  onPick: (style: PictureStylePreset['style']) => void
+}) {
+  const { t } = useI18n()
+  return (
+    <div className="rb-pic-menu">
+      <div className="rb-pic-grid rb-pic-grid-4 rb-pic-styles">
+        {PICTURE_STYLES.map((p) => (
+          <button
+            key={p.key}
+            className="rb-pic-cell"
+            data-tip={t(p.label)}
+            aria-label={t(p.label)}
+            onMouseDown={keepFocus}
+            onClick={() => onPick(p.style)}
+          >
+            <Thumb url={url} style={styleThumb(p.style)} />
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** Shape, Picture or Text Effects: PowerPoint's categories, each opening its gallery beside it. */
+export function EffectsMenu({
+  sections,
+  onPick,
+  onOptions,
+}: {
+  sections: EffectSection[]
+  onPick: (effects: EffectPick) => void
+  onOptions?: (pane: EffectPaneSection) => void
+}) {
+  const { t } = useI18n()
+  return (
+    <div className="rb-menu rb-pic-effects" data-rb-menu="" onKeyDown={onMenuArrowKeys}>
+      {sections.map((s) => (
+        <RbSubmenu key={s.id} label={t(s.title)} panelClass="rb-fx-items">
+          {s.groups.map((g, i) => (
+            <div key={i}>
+              {g.title && <div className="rb-drop-title">{t(g.title)}</div>}
+              <div
+                className={g.cols ? 'rb-pic-effects-grid' : undefined}
+                style={
+                  g.cols ? { gridTemplateColumns: `repeat(${g.cols}, max-content)` } : undefined
+                }
+              >
+                {g.items.map((item) => (
+                  <button
+                    key={item.key}
+                    onMouseDown={keepFocus}
+                    onClick={() => onPick(item.effects)}
+                  >
+                    {effectItemLabel(item, t)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+          {s.options && onOptions && (
+            <>
+              <div className="rb-menu-sep" />
+              <button onMouseDown={keepFocus} onClick={() => onOptions(s.options!.pane)}>
+                {t(s.options.label)}
+              </button>
+            </>
+          )}
+        </RbSubmenu>
+      ))}
+    </div>
+  )
+}
+
+/** Height / Width in the app-wide unit, with Lock Aspect Ratio */
+export function PictureSizeFields({
+  box,
+  scale,
+  disabled,
+  aspectLocked,
+  onAspectLock,
+  onCommit,
+}: {
+  /** the object's own Lock aspect ratio; ticking writes it */
+  aspectLocked: boolean
+  onAspectLock?: (locked: boolean) => void
+  /** view px */
+  box: { w: number; h: number } | null
+  /** view px per slide px */
+  scale: number
+  disabled: boolean
+  onCommit: (size: { w: number; h: number }) => void
+}) {
+  const { t } = useI18n()
+  const unit = useMeasurementUnit()
+  const suffixes = unitSuffixes(t)
+  const [lock, setLock] = useState(aspectLocked)
+  useEffect(() => setLock(aspectLocked), [aspectLocked])
+  const [draft, setDraft] = useState<{ side: 'w' | 'h'; text: string } | null>(null)
+  useEffect(() => setDraft(null), [box?.w, box?.h])
+  const shown = (side: 'w' | 'h') =>
+    draft?.side === side
+      ? draft.text
+      : box
+        ? formatLength((box[side] / scale) * 15, unit, suffixes[unit])
+        : ''
+  const commit = (side: 'w' | 'h') => {
+    const text = draft?.side === side ? draft.text : null
+    setDraft(null)
+    if (text === null || !box) return
+    const emu = parseLengthEmu(text, unit, suffixes)
+    if (emu === null || emu <= 0) return
+    onCommit(lockedSize(box, { [side]: (emu / 9525) * scale }, lock))
+  }
+  const field = (side: 'w' | 'h', label: string): ReactNode => (
+    <label className="rb-pic-size">
+      <span>{label}</span>
+      <input
+        className="rb-input-sm"
+        aria-label={label}
+        disabled={disabled || !box}
+        value={shown(side)}
+        onChange={(e) => setDraft({ side, text: e.target.value })}
+        onBlur={() => commit(side)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') commit(side)
+          else if (e.key === 'Escape') setDraft(null)
+        }}
+      />
+    </label>
+  )
+  return (
+    <div className="rb-col rb-pic-size-col">
+      {field('h', t('paneSizeHeight'))}
+      {field('w', t('paneSizeWidth'))}
+      <label className="rb-pic-size rb-pic-lock">
+        <input
+          type="checkbox"
+          checked={lock}
+          disabled={disabled || !box}
+          onChange={(e) => {
+            setLock(e.target.checked)
+            onAspectLock?.(e.target.checked)
+          }}
+        />
+        <span>{t('paneSizeLockRatio')}</span>
+      </label>
+    </div>
+  )
+}
+
+export function AltTextDialog({
+  initial,
+  onSave,
+  onClose,
+}: {
+  initial: string
+  onSave: (text: string) => void
+  onClose: () => void
+}) {
+  const { t } = useI18n()
+  const [text, setText] = useState(initial)
+  const { titleId, dialogProps } = useModalDialog(onClose)
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal rb-pic-alt" {...dialogProps} onClick={(e) => e.stopPropagation()}>
+        <h2 id={titleId}>{t('ribbonPicAltText')}</h2>
+        <p className="rb-pic-alt-hint">{t('ribbonPicAltTextHint')}</p>
+        <textarea
+          autoFocus
+          rows={5}
+          value={text}
+          aria-label={t('ribbonPicAltText')}
+          onChange={(e) => setText(e.target.value)}
+        />
+        <div className="modal-actions">
+          <button onClick={onClose}>{t('ribbonCancel')}</button>
+          <button className="primary" onClick={() => onSave(text)}>
+            {t('ribbonOk')}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}

@@ -32,6 +32,6 @@ describe('docxToText numeric character references', () => {
     const text = await docxToText(
       await docx('<w:p><w:r><w:t>&#65;&#x4e2d;&amp;&quot;</w:t></w:r></w:p>'),
     )
-    expect(text).toContain('A中&"')
+    expect(text).toContain('A\u4e2d&"')
   })
 })

@@ -165,7 +165,7 @@ describe('auto ink on dark shading', () => {
     const headed = 'table[data-tbl-style="DarkHead"]:not([data-tbl-nofirstrow])'
     const head = `${headed} tr:first-child`
     // header-row formatting also reaches the leading w:tblHeader rows
-    const lead = `${headed} tr[data-repeat-header="1"]:not(tr:not([data-repeat-header="1"]) ~ tr)`
+    const lead = `${headed} tr[data-repeat-header="1"]:not(tr[data-repeat-header="0"] ~ tr):not(tr[data-gap-row] ~ tr)`
     const headCells = (cell: string): string =>
       `${head} ${cell}, .doc-page ${head} ${cell.replace('td', 'th')}, .doc-page ${lead} ${cell}, .doc-page ${lead} ${cell.replace('td', 'th')}`
     expect(css).toContain(`${headCells('td')} { background:#1f1f1f;font-weight:600 }`)

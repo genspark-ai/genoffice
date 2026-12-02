@@ -126,12 +126,11 @@ describe('REF switches of a paragraph number', () => {
     expect(numberRefSwitches('REF _Ref1 \\r \\* Upper')).toEqual({
       context: 'relative',
       aboveBelow: false,
-      cased: 'REF _Ref1 \\r \\* Upper',
+      shaped: 'REF _Ref1 \\r \\* Upper',
     })
-    // a format this editor does not apply leaves the result to Word
-    expect(numberRefSwitches('REF _Ref1 \\r \\* roman')).toBeNull()
-    expect(numberRefSwitches('REF _Ref1 \\r \\# 0')).toBeNull()
-    expect(numberRefSwitches('REF _Ref1 \\r \\* DBCHAR')).toBeNull()
+    expect(numberRefSwitches('REF _Ref1 \\n \\d "-" \\# "00"')?.shaped).toBe(
+      'REF _Ref1 \\n  \\# "00"',
+    )
   })
 })
 
@@ -315,5 +314,27 @@ describe('paragraph-number references a Word file already holds', () => {
     expect(refreshNumberRefs(tr, editor.storage.listNumbering.defs, { words: WORDS })).toBe(1)
     editor.view.dispatch(tr)
     expect(refTexts(editor)).toEqual(['1.(a)', '2', '2'])
+  })
+
+  it('a number format, a numeric picture and a width on the reference shape the new number', async () => {
+    const { editor } = await open(
+      item('Scope') +
+        item('Terms', 1, '_Ref100') +
+        item('Notices', 0, '_Ref200') +
+        para(
+          ref('REF _Ref200 \\r \\* ROMAN \\h', 'II') +
+            ref('REF _Ref200 \\n \\# "00" \\h', '02') +
+            ref('REF _Ref200 \\r \\* Ordinal \\* MERGEFORMAT', '2nd') +
+            ref('REF _Ref200 \\r \\* DBCHAR', '\uff12') +
+            // not a value a number format shapes, and a format with no rule here: both stay
+            ref('REF _Ref100 \\w \\* roman \\h', '1.(a)') +
+            ref('REF _Ref200 \\r \\* KANJINUM3', '2'),
+        ),
+    )
+    insertItemBefore(editor, 0)
+    expect(refTexts(editor)).toEqual(['III', '03', '3rd', '\uff13', '1.(a)', '2'])
+    const tr = editor.state.tr
+    refreshNumberRefs(tr, editor.storage.listNumbering.defs, { words: WORDS })
+    expect(tr.docChanged).toBe(false)
   })
 })

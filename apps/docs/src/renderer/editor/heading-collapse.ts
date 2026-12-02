@@ -171,6 +171,7 @@ function toggleDom(label: string): HTMLElement {
   el.className = 'heading-toggle is-collapsed'
   el.contentEditable = 'false'
   el.setAttribute('role', 'button')
+  el.tabIndex = 0
   el.setAttribute('aria-expanded', 'false')
   el.setAttribute('aria-label', label)
   el.title = label
@@ -494,6 +495,27 @@ export const HeadingCollapseExtension = Extension.create<object, CollapseStorage
               const pos = view.posAtDOM(target, 0)
               const $pos = view.state.doc.resolve(pos)
               toggleAt(view, $pos.depth ? $pos.before(1) : pos, false)
+              return true
+            },
+            keydown(view, event) {
+              const target = event.target
+              if (!(target instanceof Element) || !target.classList.contains('heading-toggle'))
+                return false
+              const opens = event.key === 'Enter' || event.key === ' '
+              const leaves = event.key === 'Tab' || event.key === 'Escape'
+              // the editor's keymap would type into the text: every other key stays on the triangle
+              if (!opens && !leaves) return true
+              event.preventDefault()
+              const $pos = view.state.doc.resolve(view.posAtDOM(target, 0))
+              const heading = $pos.depth ? $pos.before(1) : $pos.pos
+              if (opens) toggleAt(view, heading, false)
+              // the caret takes the focus on the heading: an opened fold has no triangle left,
+              // and Tab or Escape is the way off one that stays
+              const at = Math.min(heading + 1, view.state.doc.content.size)
+              view.dispatch(
+                view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(at))),
+              )
+              view.focus()
               return true
             },
           },

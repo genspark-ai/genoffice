@@ -312,3 +312,318 @@ describe('measureNatural', () => {
     expect(fn).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('SettledParagraphCache.measureAll', () => {
+  function para(top: number, withGap: boolean) {
+    const el = document.createElement('p')
+    const gap = withGap ? document.createElement('span') : null
+    if (gap) {
+      gap.className = 'page-gap page-gap-inline'
+      gap.style.display = 'inline-block'
+      el.appendChild(gap)
+    }
+    el.getBoundingClientRect = () => ({ top, bottom: top + 10, height: 10, width: 100 }) as DOMRect
+    sized(el, () => ({ width: 100, height: 10 }))
+    return { el, gap }
+  }
+
+  function setup(items: Array<ReturnType<typeof para>>) {
+    const dom = document.createElement('div')
+    const view = {
+      dom,
+      nodeDOM: (pos: number) => items[pos].el,
+    } as unknown as EditorView
+    const paras = items.map((_, pos) => ({ node: {} as ProseMirrorNode, pos }))
+    const hiddenAt: string[][] = []
+    const cache = new SettledParagraphCache<number[]>(shiftAll)
+    const run = () =>
+      cache.measureAll(view, paras, (p) => {
+        hiddenAt[p.pos] = items.map((it) => it.gap?.style.display ?? '-')
+        return [p.pos]
+      })
+    return { dom, run, hiddenAt }
+  }
+
+  it('hides every inline gap for the whole pass, returns results in order and restores', () => {
+    const items = [para(0, true), para(20, false), para(40, true)]
+    const { run, hiddenAt } = setup(items)
+    expect(run()).toEqual([[0], [1], [2]])
+    for (const seen of hiddenAt) expect(seen).toEqual(['none', '-', 'none'])
+    expect(items.map((it) => it.gap?.style.display)).toEqual([
+      'inline-block',
+      undefined,
+      'inline-block',
+    ])
+  })
+
+  it('measures a paragraph beside a float with only its own gaps hidden', () => {
+    const items = [para(0, true), para(50, true), para(200, false)]
+    const { dom, run, hiddenAt } = setup(items)
+    const float = document.createElement('div')
+    float.className = 'doc-table doc-table-float-left'
+    float.getBoundingClientRect = () => ({ top: 40, bottom: 80 }) as DOMRect
+    dom.appendChild(float)
+    expect(run()).toEqual([[0], [1], [2]])
+    expect(hiddenAt[0]).toEqual(['none', 'none', '-'])
+    expect(hiddenAt[1]).toEqual(['inline-block', 'none', '-'])
+    expect(hiddenAt[2]).toEqual(['none', 'none', '-'])
+  })
+
+  it('measures the cells of a content-sized table one at a time when one holds a gap', () => {
+    const items = [para(0, true), para(20, false), para(40, true)]
+    const { run, hiddenAt } = setup(items)
+    const table = document.createElement('table')
+    table.className = 'doc-table doc-table-autofit-contents'
+    table.append(items[0].el, items[1].el)
+    expect(run()).toEqual([[0], [1], [2]])
+    expect(hiddenAt[0]).toEqual(['none', '-', 'inline-block'])
+    expect(hiddenAt[1]).toEqual(['inline-block', '-', 'inline-block'])
+    expect(hiddenAt[2]).toEqual(['none', '-', 'none'])
+  })
+
+  it('restores the gaps when a measurement throws', () => {
+    const items = [para(0, true), para(20, true)]
+    const { dom } = setup(items)
+    const view = { dom, nodeDOM: (pos: number) => items[pos].el } as unknown as EditorView
+    const cache = new SettledParagraphCache<number[]>(shiftAll)
+    const paras = items.map((_, pos) => ({ node: {} as ProseMirrorNode, pos }))
+    expect(() =>
+      cache.measureAll(view, paras, () => {
+        throw new Error('boom')
+      }),
+    ).toThrow('boom')
+    expect(items.map((it) => it.gap?.style.display)).toEqual(['inline-block', 'inline-block'])
+  })
+})
+
+describe('SettledParagraphCache.measureAll after an edit', () => {
+  function setup() {
+    const editor = makeEditor()
+    const para = (text: string) => ({ type: 'docParagraph', content: [{ type: 'text', text }] })
+    editor.commands.setContent({ type: 'doc', content: [para('one'), para('two'), para('three')] })
+    const cache = new SettledParagraphCache<number[]>(shiftAll)
+    const measured: number[] = []
+    const boxReads = { count: 0 }
+    const run = (afterEdit = true) => {
+      const paras: Array<{ node: ProseMirrorNode; pos: number }> = []
+      editor.state.doc.forEach((node, pos) => paras.push({ node, pos }))
+      measured.length = 0
+      return cache.measureAll(
+        editor.view,
+        paras,
+        (p) => {
+          measured.push(p.pos)
+          return [p.pos]
+        },
+        afterEdit,
+      )
+    }
+    const watchLast = () => {
+      const el = editor.view.dom.lastElementChild as HTMLElement
+      Object.defineProperty(el, 'offsetHeight', { get: () => (boxReads.count++, 20) })
+    }
+    run()
+    run()
+    watchLast()
+    return { editor, run, measured, boxReads }
+  }
+
+  it('measures the typed-in paragraph alone and re-bases the rest unasked', () => {
+    const { editor, run, measured, boxReads } = setup()
+    editor.view.dispatch(editor.state.tr.insertText('x', 7))
+    expect(run()).toEqual([[0], [5], [11]])
+    expect(measured).toEqual([5])
+    expect(boxReads.count).toBe(0)
+  })
+
+  it('asks every paragraph for its box when the pass does not follow an edit', () => {
+    const { editor, run, boxReads } = setup()
+    editor.view.dispatch(editor.state.tr.insertText('x', 7))
+    run(false)
+    expect(boxReads.count).toBeGreaterThan(0)
+  })
+
+  it('asks every paragraph again after an edit that is more than text in one paragraph', () => {
+    const { editor, run, boxReads } = setup()
+    editor.view.dispatch(editor.state.tr.split(7))
+    run()
+    expect(boxReads.count).toBeGreaterThan(0)
+  })
+
+  it('keeps to the typed-in paragraph over consecutive edits', () => {
+    const { editor, run, measured } = setup()
+    editor.view.dispatch(editor.state.tr.insertText('x', 7))
+    run()
+    editor.view.dispatch(editor.state.tr.insertText('y', 7))
+    expect(run()).toEqual([[0], [5], [12]])
+    expect(measured).toEqual([5])
+  })
+
+  it('asks every paragraph again after typing in a table that sizes itself to its content', () => {
+    const editor = makeEditor()
+    const para = (text: string) => ({ type: 'docParagraph', content: [{ type: 'text', text }] })
+    const cell = { type: 'docTableCell', content: [para('cell')] }
+    const table = { type: 'docTable', content: [{ type: 'docTableRow', content: [cell] }] }
+    editor.commands.setContent({ type: 'doc', content: [para('one'), table] })
+    const cache = new SettledParagraphCache<number[]>(shiftAll)
+    let boxReads = 0
+    const run = () =>
+      cache.measureAll(editor.view, [{ node: editor.state.doc.child(0), pos: 0 }], () => [0], true)
+    run()
+    run()
+    Object.defineProperty(editor.view.dom.firstElementChild, 'offsetHeight', {
+      get: () => (boxReads++, 20),
+    })
+    let inCell = -1
+    editor.state.doc.descendants((node, pos) => {
+      if (node.isTextblock && node.textContent === 'cell') inCell = pos + 1
+    })
+    // not a candidate itself, but the cell it widens re-wraps the others (jsdom tables are not fixed-layout)
+    editor.view.dispatch(editor.state.tr.insertText('x', inCell))
+    run()
+    expect(boxReads).toBeGreaterThan(0)
+  })
+
+  it('with a float, asks every paragraph again once an edited block stands taller', () => {
+    const editor = makeEditor()
+    const para = (text: string) => ({ type: 'docParagraph', content: [{ type: 'text', text }] })
+    editor.commands.setContent({ type: 'doc', content: [para('one'), para('two')] })
+    const dom = document.createElement('div')
+    const [first, second, float] = ['p', 'p', 'div'].map((tag) => document.createElement(tag))
+    float.className = 'doc-cell-boxes'
+    float.getBoundingClientRect = () => ({ top: 500, bottom: 600 }) as DOMRect
+    let firstHeight = 20
+    let boxReads = 0
+    sized(first, () => ({ width: 100, height: firstHeight }))
+    sized(second, () => (boxReads++, { width: 100, height: 20 }))
+    for (const el of [first, second])
+      el.getBoundingClientRect = () => ({ top: 0, bottom: 20 }) as DOMRect
+    dom.append(first, second, float)
+    Object.defineProperty(dom, 'offsetHeight', { get: () => 700 })
+    const cache = new SettledParagraphCache<number[]>(shiftAll)
+    const run = () => {
+      const view = {
+        dom,
+        state: editor.state,
+        nodeDOM: (pos: number) => (pos === 0 ? first : second),
+      } as unknown as EditorView
+      const paras: Array<{ node: ProseMirrorNode; pos: number }> = []
+      editor.state.doc.forEach((node, pos) => paras.push({ node, pos }))
+      boxReads = 0
+      cache.measureAll(view, paras, (p) => [p.pos], true)
+      // the pass snapshots each block once; the paragraph is asked on top of that
+      return boxReads
+    }
+    run()
+    run()
+    editor.view.dispatch(editor.state.tr.insertText('x', 1))
+    const typed = run()
+    firstHeight = 40
+    editor.view.dispatch(editor.state.tr.insertText('y', 1))
+    expect(run()).toBeGreaterThan(typed)
+  })
+
+  it('measures every place of a node that stands at several', () => {
+    const els = [0, 1, 2].map(() => document.createElement('p'))
+    // the two places are boxes of their own, and the one entry holds the last
+    els.forEach((el, i) => sized(el, () => ({ width: 100, height: 10 * (i + 1) })))
+    const view = {
+      dom: document.createElement('div'),
+      state: { doc: { resolve: () => ({ depth: 1 }) } },
+      nodeDOM: (pos: number) => els[pos],
+    } as unknown as EditorView
+    const twin = {} as ProseMirrorNode
+    const paras = [twin, {} as ProseMirrorNode, twin].map((node, pos) => ({ node, pos }))
+    const cache = new SettledParagraphCache<number[]>(shiftAll)
+    const measured: number[] = []
+    const run = () => {
+      measured.length = 0
+      return cache.measureAll(view, paras, (p) => (measured.push(p.pos), [p.pos]), true)
+    }
+    run()
+    run()
+    expect(run()).toEqual([[0], [1], [2]])
+    expect(measured).toEqual([0, 2])
+  })
+})
+
+describe('SettledParagraphCache.textblockDom', () => {
+  it('finds every textblock: top-level as topLevelDom does, nested as view.nodeDOM does', () => {
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: {
+        type: 'doc',
+        content: [
+          { type: 'docParagraph', content: [{ type: 'text', text: 'one' }] },
+          {
+            type: 'docTable',
+            content: [
+              {
+                type: 'docTableRow',
+                content: ['a', 'bc'].map((text) => ({
+                  type: 'docTableCell',
+                  content: [{ type: 'docParagraph', content: [{ type: 'text', text }] }],
+                })),
+              },
+            ],
+          },
+          { type: 'docParagraph' },
+        ],
+      },
+    })
+    liveEditors.push(editor)
+    const byPos = SettledParagraphCache.textblockDom(editor.view)
+    const topLevel = SettledParagraphCache.topLevelDom(editor.view)
+    const expected: number[] = []
+    editor.state.doc.descendants((n, pos) => {
+      if (!n.isTextblock) return true
+      expected.push(pos)
+      expect(byPos.get(pos)).toBe(topLevel.get(n) ?? editor.view.nodeDOM(pos))
+      return false
+    })
+    expect(expected.length).toBe(4)
+    expect(Array.from(byPos.keys())).toEqual(expected)
+  })
+})
+
+describe('DeferredMeasure', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('measures once after edits pause, however many arrive', async () => {
+    const { DeferredMeasure, EDIT_MEASURE_DELAY_MS } =
+      await import('../src/renderer/editor/settled-measure')
+    vi.useFakeTimers()
+    const measure = vi.fn()
+    const later = new DeferredMeasure(measure)
+    for (let i = 0; i < 5; i++) {
+      later.schedule()
+      vi.advanceTimersByTime(EDIT_MEASURE_DELAY_MS - 10)
+    }
+    expect(measure).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(20)
+    expect(measure).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(EDIT_MEASURE_DELAY_MS * 4)
+    expect(measure).toHaveBeenCalledTimes(1)
+  })
+
+  it('measures at once when a pagination pass asks, and not again when the wait runs out', async () => {
+    const { DeferredMeasure, EDIT_MEASURE_DELAY_MS, flushDeferredMeasures } =
+      await import('../src/renderer/editor/settled-measure')
+    vi.useFakeTimers()
+    const a = vi.fn()
+    const b = vi.fn()
+    const first = new DeferredMeasure(a)
+    const second = new DeferredMeasure(b)
+    first.schedule()
+    second.schedule()
+    second.cancel()
+    flushDeferredMeasures()
+    expect(a).toHaveBeenCalledTimes(1)
+    expect(b).not.toHaveBeenCalled()
+    flushDeferredMeasures()
+    vi.advanceTimersByTime(EDIT_MEASURE_DELAY_MS * 2)
+    expect(a).toHaveBeenCalledTimes(1)
+    expect(b).not.toHaveBeenCalled()
+  })
+})

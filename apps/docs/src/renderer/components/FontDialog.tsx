@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { withStepName } from '../commands/undo-names'
 import type { Editor } from '@tiptap/core'
 import type { Mark } from '@tiptap/pm/model'
 import type { Selection, Transaction } from '@tiptap/pm/state'
@@ -426,7 +427,7 @@ export function FontDialog({
     if (touched.has('strike')) chain = strike ? chain.setMark('strike') : chain.unsetMark('strike')
     if (touched.has('snapToGrid'))
       chain = chain.command(({ tr }) => setRunSnapToGrid(tr, ranges, snapToGrid))
-    chain.run()
+    withStepName('font-dialog', () => chain.run())
     onClose()
   }
 

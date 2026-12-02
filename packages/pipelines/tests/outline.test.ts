@@ -34,7 +34,7 @@ describe('parseOutline', () => {
     expect(r.outline.core_hook).toBe('Margins fell 40% while volume grew')
   })
 
-  it('flags unknown layouts, placeholders, repeats and a missing core hook', () => {
+  it('refuses placeholders and a missing core hook, and only warns about layouts and types', () => {
     const r = parseOutline(
       JSON.stringify({
         pages: [
@@ -45,23 +45,28 @@ describe('parseOutline', () => {
           }),
           page({ layout: 'hero_big_number' }),
           page({ type: 'data', layout: 'three_column_cards' }),
-          page({ type: 'closing', layout: 'closing_cta' }),
+          page({ type: 'agenda', layout: 'numbered_sections' }),
+          page({ type: 'closing', layout: '' }),
         ],
       }),
     )
     expect(r.ok).toBe(true)
     if (!r.ok) return
-    const errors = r.issues
-      .filter((i) => i.level === 'error')
-      .map((i) => `${i.page ?? '-'}: ${i.message}`)
-    expect(errors).toEqual(
+    const of = (level: string) =>
+      r.issues.filter((i) => i.level === level).map((i) => `${i.page ?? '-'}: ${i.message}`)
+    expect(of('error')).toEqual([
+      expect.stringContaining('1: placeholder "XX%"'),
+      expect.stringContaining('5: "layout" is missing'),
+      expect.stringContaining('-: "core_hook" is missing'),
+    ])
+    expect(of('warning')).toEqual(
       expect.arrayContaining([
-        expect.stringContaining('1: placeholder "XX%"'),
         expect.stringContaining('2: layout hero_big_number repeats'),
-        expect.stringContaining('3: "layout" three_column_cards is not a data variant'),
-        expect.stringContaining('-: "core_hook" is missing'),
+        expect.stringContaining('3: "layout" three_column_cards is not in the data library'),
+        expect.stringContaining('4: "type" agenda is not one of the usual'),
       ]),
     )
+    expect(r.outline.pages[4]).toMatchObject({ type: 'agenda', layout: 'numbered_sections' })
   })
 
   it('accepts apparel sizes such as XXL while still catching XX%', () => {

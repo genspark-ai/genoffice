@@ -271,3 +271,79 @@ describe('numbering level marker font', () => {
     expect(doc.numbering.get('1')!.levels[0].font).toBe('Wingdings')
   })
 })
+
+describe('symbol-charset face without a glyph table', () => {
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+  const fontTable = (extra = '') => ({
+    path: 'word/fontTable.xml',
+    xml:
+      `${XML_DECL}<w:fonts ${W}>` +
+      `<w:font w:name="Ornament Face"><w:charset w:val="02"/>${extra}</w:font>` +
+      '<w:font w:name="Calibri"><w:charset w:val="00"/></w:font></w:fonts>',
+    contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml',
+  })
+  const run = (font: string, text: string) =>
+    `<w:r><w:rPr><w:rFonts w:ascii="${font}" w:hAnsi="${font}"/></w:rPr><w:t>${text}</w:t></w:r>`
+  const runsOf = async (bodyXml: string, part = fontTable(), extraStylesXml?: string) =>
+    (await parseDocx(await buildDocx({ bodyXml, extraParts: [part], extraStylesXml }))).blocks[0]
+      .runs!
+
+  it('draws one private-use code as a symbol of its face with the Symbol stand-in', async () => {
+    const [r] = await runsOf(`<w:p>${run('Ornament Face', '&#xF053;')}</w:p>`)
+    expect(r.text).toBe('\u03A3')
+    expect(r.sym).toEqual({ font: 'Ornament Face', char: 'F053' })
+  })
+
+  it('splits a longer run into one symbol per code and keeps its spaces', async () => {
+    const runs = await runsOf(`<w:p>${run('Ornament Face', '&#xF046;&#xF020;&#xF044;')}</w:p>`)
+    expect(runs.map((r) => r.text)).toEqual(['\u03A6', ' ', '\u0394'])
+    expect(runs.map((r) => r.sym)).toEqual([
+      { font: 'Ornament Face', char: 'F046' },
+      undefined,
+      { font: 'Ornament Face', char: 'F044' },
+    ])
+  })
+
+  it('a field result folded into one run keeps its private-use codes', async () => {
+    const fld = (t: string) => `<w:r><w:fldChar w:fldCharType="${t}"/></w:r>`
+    const folded = (codes: string) =>
+      runsOf(
+        `<w:p>${fld('begin')}<w:r><w:instrText> REF mark </w:instrText></w:r>${fld('separate')}` +
+          `${run('Ornament Face', codes)}${fld('end')}</w:p>`,
+      )
+    expect((await folded('&#xF046;&#xF044;')).map((r) => r.text).join('')).toBe('\uF046\uF044')
+    expect((await folded('&#xF046;')).map((r) => r.text).join('')).toBe('\uF046')
+  })
+
+  it('reads a lone private-use space as a plain space', async () => {
+    const [r] = await runsOf(
+      `<w:p>${run('Ornament Face', '&#xF020;')}<w:r><w:t>x</w:t></w:r></w:p>`,
+    )
+    expect(r.text.startsWith(' ')).toBe(true)
+    expect(r.sym).toBeUndefined()
+  })
+
+  it('reads the face through the character style', async () => {
+    const style =
+      '<w:style w:type="character" w:styleId="Orn"><w:name w:val="Orn"/>' +
+      '<w:rPr><w:rFonts w:ascii="Ornament Face" w:hAnsi="Ornament Face"/></w:rPr></w:style>'
+    const [r] = await runsOf(
+      '<w:p><w:r><w:rPr><w:rStyle w:val="Orn"/></w:rPr><w:t>&#xF047;</w:t></w:r></w:p>',
+      fontTable(),
+      style,
+    )
+    expect(r.text).toBe('\u0393')
+  })
+
+  it('leaves ordinary text, other faces and embedded faces alone', async () => {
+    const [plain] = await runsOf(`<w:p>${run('Ornament Face', 'S')}</w:p>`)
+    expect(plain.text).toBe('S')
+    const [other] = await runsOf(`<w:p>${run('Calibri', '&#xF053;')}</w:p>`)
+    expect(other.text).toBe('\uF053')
+    const [embedded] = await runsOf(
+      `<w:p>${run('Ornament Face', '&#xF053;')}</w:p>`,
+      fontTable('<w:embedRegular r:id="rId9" w:fontKey="{00000000-0000-0000-0000-000000000000}"/>'),
+    )
+    expect(embedded.text).toBe('\uF053')
+  })
+})

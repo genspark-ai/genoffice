@@ -86,8 +86,8 @@ export const id = {
   appScSpikeInsert: 'Sisipkan Isi Spike',
   appScPromoteHeading: 'Naikkan Tingkat Judul',
   appScDemoteHeading: 'Turunkan Tingkat Judul',
-  appScOutlineExpand: 'Perluas Judul (Tampilan Kerangka)',
-  appScOutlineCollapse: 'Ciutkan Judul (Tampilan Kerangka)',
+  appScOutlineExpand: 'Perluas Judul',
+  appScOutlineCollapse: 'Ciutkan Judul',
   appScLockFields: 'Kunci Bidang',
   appScUnlockFields: 'Buka Kunci Bidang',
   appScUnlinkFields: 'Putuskan Tautan Bidang',
@@ -306,6 +306,7 @@ export const id = {
   appWrongPassword: 'Kata sandi salah',
   appCombineDone:
     'Digabungkan dengan {name}: {ins} penyisipan, {del} penghapusan, {fmt} perubahan format, ditandai sebagai perubahan oleh {author}.',
+  appCombineMoved: 'Dipindahkan: {n}.',
   appCombineSame: '{name} memiliki teks yang sama dengan dokumen ini; tidak ada yang digabungkan.',
   appCombineSkipped: 'Tabel atau objek yang berbeda dan dibiarkan apa adanya: {n}.',
   appCombineUnrelated:
@@ -355,6 +356,9 @@ export const id = {
   appSaveShortcutTip: 'Simpan (⌘S)',
   appUndo: 'Urungkan',
   appRedo: 'Ulangi',
+  appUndoNamed: 'Urungkan {name}',
+  appRedoNamed: 'Ulangi {name}',
+  appUndoTyping: 'Pengetikan',
   appStartOpening: 'Membuka…',
   appDocPwdTitle: 'Dilindungi Kata Sandi',
   appDocPwdBody: '"{name}" dilindungi kata sandi. Masukkan kata sandi untuk membukanya.',

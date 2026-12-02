@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { imageDpiFromBytes } from '@genoffice/pptx-render'
-import { pictureFrame } from '../src/main/picture-frame'
+import { gzipSync } from 'node:zlib'
+import { pictureFrame, pictureNaturalSize } from '../src/main/picture-frame'
 
 const PT = 12700
 const SLIDE = { width: 960 * PT, height: 540 * PT }
@@ -220,5 +221,68 @@ describe('imageDpiFromBytes', () => {
     expect(
       imageDpiFromBytes(Uint8Array.from([...ascii('GIF89a'), 10, 0, 10, 0, ...Array(8).fill(0)])),
     ).toBeUndefined()
+  })
+})
+
+describe('pictureNaturalSize', () => {
+  const le32 = (v: number) => [v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >>> 24) & 255]
+  const le16 = (v: number) => [v & 255, (v >> 8) & 255]
+
+  /** EMR_HEADER with the bounds and the frame given as left, top, right, bottom */
+  function emf(bounds: number[], frame: number[]): Uint8Array {
+    return Uint8Array.from([
+      ...le32(1),
+      ...le32(88),
+      ...bounds.flatMap(le32),
+      ...frame.flatMap(le32),
+      ...ascii(' EMF'),
+      ...Array(44).fill(0),
+    ])
+  }
+
+  /** placeable WMF header: key, handle, bounding box, units per inch */
+  function wmf(box: number[]): Uint8Array {
+    return Uint8Array.from([
+      ...le32(0x9ac6cdd7),
+      ...le16(0),
+      ...box.flatMap(le16),
+      ...le16(1440),
+      ...Array(8).fill(0),
+    ])
+  }
+
+  it("reads a bitmap's pixel grid", () => {
+    expect(pictureNaturalSize(png())).toEqual({ width: 2, height: 2 })
+  })
+
+  it("reads a metafile's frame, which a browser cannot decode", () => {
+    expect(pictureNaturalSize(emf([0, 0, 99, 49], [0, 0, 4000, 1000]))).toEqual({
+      width: 4000,
+      height: 1000,
+    })
+    // an empty frame falls back to the bounds
+    expect(pictureNaturalSize(emf([10, 10, 310, 110], [0, 0, 0, 0]))).toEqual({
+      width: 300,
+      height: 100,
+    })
+    expect(pictureNaturalSize(wmf([0, 0, 2880, 1440]))).toEqual({ width: 2880, height: 1440 })
+    // .emz / .wmz are the same bytes, gzipped
+    expect(pictureNaturalSize(gzipSync(emf([0, 0, 9, 9], [0, 0, 600, 200])))).toEqual({
+      width: 600,
+      height: 200,
+    })
+  })
+
+  it('has nothing to say without an image part, and asks the decoder for other formats', () => {
+    expect(pictureNaturalSize(undefined)).toBeNull()
+    expect(pictureNaturalSize(null)).toBeNull()
+    expect(pictureNaturalSize(new Uint8Array(0))).toBeNull()
+    const gif = Uint8Array.from([...ascii('GIF89a'), 10, 0, 5, 0, ...Array(16).fill(0)])
+    expect(pictureNaturalSize(gif)).toBeNull()
+    expect(pictureNaturalSize(gif, () => ({ width: 10, height: 5 }))).toEqual({
+      width: 10,
+      height: 5,
+    })
+    expect(pictureNaturalSize(gif, () => null)).toBeNull()
   })
 })

@@ -17,7 +17,7 @@ async function queryFamilies(): Promise<readonly string[]> {
   }
 }
 
-function loadSystemFontFamilies(): Promise<readonly string[]> {
+export function loadSystemFontFamilies(): Promise<readonly string[]> {
   if (cached) return Promise.resolve(cached)
   pending ??= queryFamilies().then((families) => {
     cached = families

@@ -144,6 +144,92 @@ describe('a SET or an ASK that Word has run', () => {
     ])
   })
 
+  const kinds = async (bodyXml: string) =>
+    (await parseDocx(await buildDocx({ bodyXml }))).blocks.slice(0, -1).map((b) => b.type)
+  const rulesOf = async (bodyXml: string) => {
+    const [block] = (await parseDocx(await buildDocx({ bodyXml }))).blocks
+    return {
+      type: block.type,
+      fields: (block.runs ?? [])
+        .filter((run: Run) => run.instrField)
+        .map((run: Run) => [run.instrField, run.fldBookmarkText]),
+      bookmarks: [...(block.bookmarks ?? []), ...(block.hiddenBookmarks ?? [])],
+    }
+  }
+  const text = (value: string) => `<w:r><w:t>${value}</w:t></w:r>`
+  const END_RUN = '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
+
+  it('is the field own bookmark when it closes right behind the last field character', async () => {
+    const behind =
+      field('SET Rate "5%"', `<w:bookmarkStart w:id="3" w:name="Rate"/>${text('5%')}`) +
+      '<w:bookmarkEnd w:id="3"/>'
+    expect(await rulesOf(`<w:p>${behind}${text(' after')}</w:p>`)).toEqual({
+      type: 'paragraph',
+      fields: [['SET Rate "5%"', '5%']],
+      bookmarks: [],
+    })
+    // text between the field and the end of its bookmark is under the bookmark too: left alone
+    expect(
+      await kinds(`<w:p>${behind.replace(END_RUN, `${END_RUN}${text(' and more')}`)}</w:p>`),
+    ).toEqual(['passthrough'])
+  })
+
+  it('is not kept from being edited by the end of another bookmark, or by the mark of the last edit', async () => {
+    const outer =
+      `<w:p><w:bookmarkStart w:id="9" w:name="Lead"/>${text('Lead ')}` +
+      field('SET Rate "5%"', `${held(3, 'Rate', '5%')}<w:bookmarkEnd w:id="9"/>`) +
+      '</w:p>'
+    expect(await rulesOf(outer)).toEqual({
+      type: 'paragraph',
+      fields: [['SET Rate "5%"', '5%']],
+      bookmarks: ['Lead'],
+    })
+    const edited =
+      '<w:p>' +
+      field(
+        'SET Rate "5%"',
+        `<w:bookmarkStart w:id="3" w:name="Rate"/><w:bookmarkStart w:id="5" w:name="_GoBack"/><w:bookmarkEnd w:id="5"/>${text('5%')}<w:bookmarkEnd w:id="3"/>`,
+      ) +
+      field(
+        'FILLIN "Who?"',
+        `<w:bookmarkStart w:id="6" w:name="_GoBack"/>${text('Ada')}<w:bookmarkEnd w:id="6"/>`,
+      ) +
+      '</w:p>'
+    expect(await rulesOf(edited)).toEqual({
+      type: 'paragraph',
+      fields: [
+        ['SET Rate "5%"', '5%'],
+        ['FILLIN "Who?"', undefined],
+      ],
+      bookmarks: ['_GoBack'],
+    })
+  })
+
+  it('stays as the file has it in the shapes a rewrite would change', async () => {
+    const stays = async (inner: string) =>
+      expect(await kinds(`<w:p>${inner}</w:p>`)).toEqual(['passthrough'])
+    // the bookmark of the field ends past the field: the end of another one stands in its result
+    await stays(
+      `<w:bookmarkStart w:id="9" w:name="Lead"/>${text('Lead ')}` +
+        field(
+          'SET Rate "5%"',
+          `<w:bookmarkStart w:id="3" w:name="Rate"/>${text('5%')}<w:bookmarkEnd w:id="9"/>`,
+        ) +
+        `${text(' tail')}<w:bookmarkEnd w:id="3"/>`,
+    )
+    // a second bookmark opens in the result: a rewrite would put it around the paragraph
+    await stays(
+      field(
+        'SET Rate "5%"',
+        `<w:bookmarkStart w:id="3" w:name="Rate"/><w:bookmarkStart w:id="4" w:name="Half"/>${text('5')}<w:bookmarkEnd w:id="4"/>${text('%')}<w:bookmarkEnd w:id="3"/>`,
+      ),
+    )
+    // a bookmark in the result of a field that names none
+    await stays(field('FILLIN "Who?"', held(3, 'Answer', 'Ada')))
+    // spelled another way than the field names it
+    await stays(field('SET Rate "5%"', held(3, 'RATE', '5%')))
+  })
+
   it('stays as the file has it when the bookmark is not the one the field names', async () => {
     const parsed = await parseDocx(
       await buildDocx({ bodyXml: `<w:p>${field('SET Rate "5%"', held(3, 'Other', '5%'))}</w:p>` }),

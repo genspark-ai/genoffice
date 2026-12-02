@@ -97,6 +97,21 @@ import sendEnterOff from '../assets/send-enter-off.png'
 import sendStop from '../assets/send-stop.png'
 import { IconNewChat, IconSidebarCollapse } from '../components/icons'
 
+const jsonByDoc = new WeakMap<object, RedactableNode>()
+
+/** The document as JSON, once per document: the scope chip asks on every
+ *  selection change, and serialising a long document each time made a drag
+ *  across text stutter. */
+function redactableDoc(editor: Editor): RedactableNode {
+  const { doc } = editor.state
+  let json = jsonByDoc.get(doc)
+  if (!json) {
+    json = doc.toJSON() as RedactableNode
+    jsonByDoc.set(doc, json)
+  }
+  return json
+}
+
 interface ToolActivity {
   name: string
   summary: string
@@ -1019,12 +1034,7 @@ export function AiPanel({
   const liveSelection = editor.state.selection
   const selectionText = liveSelection.empty
     ? ''
-    : redactTextBetween(
-        editor.getJSON() as RedactableNode,
-        liveSelection.from,
-        liveSelection.to,
-        '\n',
-      )
+    : redactTextBetween(redactableDoc(editor), liveSelection.from, liveSelection.to, '\n')
         .replace(/\s+/g, ' ')
         .trim()
   const hasScopeSelection = selectionText.length > 0
@@ -1037,9 +1047,7 @@ export function AiPanel({
   const selectionScopeQuote = (): AiScopeQuoteData | undefined => {
     const { from, to, empty } = editor.state.selection
     if (empty) return undefined
-    const text = redactTextBetween(editor.getJSON() as RedactableNode, from, to, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
+    const text = redactTextBetween(redactableDoc(editor), from, to, ' ').replace(/\s+/g, ' ').trim()
     if (!text) return undefined
     return {
       label: t('aiScopeSelection', { words: countWords(text) }),

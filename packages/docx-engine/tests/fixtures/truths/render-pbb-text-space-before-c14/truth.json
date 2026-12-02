@@ -25,8 +25,7 @@
       "control": 1,
       "expect": 20.16,
       "tol": 0.6,
-      "status": "failing",
-      "note": "C1: leading w:br page in the paragraph keeps its before in every mode; gen cuts the line and drops it"
+      "note": "C1: leading w:br page in the paragraph keeps its before in every mode"
     },
     {
       "kind": "pageTextTopDeltaPt",

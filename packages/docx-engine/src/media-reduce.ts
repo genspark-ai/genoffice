@@ -54,8 +54,8 @@ interface Need {
   unmeasured: boolean
   /** the crop of every sized use; null for a use that is not a plainly cropped picture */
   crops: Array<MediaCrop | null>
-  /** used somewhere a crop cannot be taken out of (a fallback, VML) */
-  mirrored: boolean
+  /** the crop of every use in a fallback: its VML copy's own, null where it has none to compare */
+  mirrorCrops: Array<MediaCrop | null>
 }
 
 interface Usage {
@@ -106,6 +106,23 @@ function vmlSize(style: string | undefined): { width: number; height: number } |
   return width > 0 && height > 0 ? { width, height } : null
 }
 
+/** a fallback use that shows whatever the bytes hold, uncropped */
+const FOLLOWS: MediaCrop = { l: 0, t: 0, r: 0, b: 0 }
+const VML_CROP_SIDES = { l: 'cropleft', t: 'croptop', r: 'cropright', b: 'cropbottom' } as const
+
+/** the crop of a v:imagedata: fractions, written plain or in 65536ths (`f`); null when unreadable */
+function vmlCrop(attrs: Map<string, string>): MediaCrop | null {
+  const crop = { l: 0, t: 0, r: 0, b: 0 }
+  for (const [side, attr] of Object.entries(VML_CROP_SIDES) as Array<[keyof MediaCrop, string]>) {
+    const value = attrs.get(attr)
+    if (value === undefined) continue
+    const m = /^(-?\d*\.?\d+)(f?)$/.exec(value.trim())
+    if (!m) return null
+    crop[side] = Number(m[1]) / (m[2] ? 65536 : 1)
+  }
+  return crop
+}
+
 /** share of the picture a crop rectangle leaves visible along one axis (1 = all of it) */
 function visibleShare(a: string | undefined, b: string | undefined): number {
   const cut = (Number(a) || 0) + (Number(b) || 0)
@@ -125,7 +142,13 @@ function collectNeeds(
   const needOf = (part: string): Need => {
     let need = needs.get(part)
     if (!need) {
-      need = { width: 0, height: 0, unmeasured: false, crops: [], mirrored: false }
+      need = {
+        width: 0,
+        height: 0,
+        unmeasured: false,
+        crops: [],
+        mirrorCrops: [],
+      }
       needs.set(part, need)
     }
     return need
@@ -177,7 +200,10 @@ function collectNeeds(
       const part = mediaByRel.get(value)
       if (!part || attr.startsWith('xmlns')) continue
       if (inFallback) {
-        needOf(part).mirrored = true
+        const need = needOf(part)
+        need.mirrorCrops.push(
+          name === 'v:imagedata' ? vmlCrop(attrs) : name === 'v:fill' ? FOLLOWS : null,
+        )
         continue
       }
       const drawing = [...stack].reverse().find((f) => f.drawing)?.drawing
@@ -189,7 +215,7 @@ function collectNeeds(
           cropY: 1,
           tiled: false,
           crop: null,
-          plain: parent.name === 'pic:blipFill',
+          plain: parent.name === 'pic:blipFill' || parent.name === 'a:blipFill',
         }
         ;(parent.usages ??= []).push(usage)
         pendingUsages.push({ part, usage })
@@ -199,7 +225,7 @@ function collectNeeds(
       const cropped = ['croptop', 'cropbottom', 'cropleft', 'cropright'].some((a) => attrs.has(a))
       const grouped = stack.some((f) => f.name === 'v:group')
       const need = needOf(part)
-      need.mirrored = true
+      need.mirrorCrops.push(null)
       if (name === 'v:imagedata' && shape && !cropped && !grouped) {
         need.width = Math.max(need.width, shape.width)
         need.height = Math.max(need.height, shape.height)
@@ -225,7 +251,13 @@ function collectNeeds(
 /** the one crop all uses of a part share, when cutting the picture down to it changes nothing on the page */
 function sharedCrop(need: Need): MediaCrop | undefined {
   const [first, ...rest] = need.crops
-  if (!first || need.mirrored) return undefined
+  if (!first) return undefined
+  // a VML copy goes along when it shows the same part; a shape's VML fill has no crop to keep
+  const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.002
+  const mirrors = (c: MediaCrop | null): boolean =>
+    c === FOLLOWS ||
+    (!!c && near(c.l, first.l) && near(c.t, first.t) && near(c.r, first.r) && near(c.b, first.b))
+  if (!need.mirrorCrops.every(mirrors)) return undefined
   const sides = [first.l, first.t, first.r, first.b]
   if (sides.some((v) => v < 0) || !sides.some((v) => v > 0)) return undefined
   if (first.l + first.r >= 0.99 || first.t + first.b >= 0.99) return undefined
@@ -519,7 +551,9 @@ export function croppedPixelRect(
   return { sx, sy, sw, sh, width: smaller?.width ?? sw, height: smaller?.height ?? sh }
 }
 
-const BLIP_FILL = /<pic:blipFill\b[^>]*>[\s\S]*?<\/pic:blipFill>/g
+const BLIP_FILL = /<(pic|a):blipFill\b[^>]*>[\s\S]*?<\/\1:blipFill>/g
+const VML_IMAGE = /<v:imagedata\b[^>]*>/g
+const VML_CROP = /\s+crop(?:top|bottom|left|right)="[^"]*"/g
 const SRC_RECT = /<a:srcRect\b[^>]*?(?:\/>|>\s*<\/a:srcRect>)/g
 
 /** takes the crop off every picture showing one of `uncropped`, whose bytes now hold only the visible part */
@@ -536,10 +570,15 @@ async function dropCrops(zip: JSZip, uncropped: ReadonlySet<string>): Promise<vo
     }
     if (ids.size === 0) continue
     const xml = await source.async('string')
-    const next = xml.replace(BLIP_FILL, (fill) => {
-      const id = /<a:blip\b[^>]*?\br:embed="([^"]*)"/.exec(fill)?.[1]
-      return id && ids.has(id) ? fill.replace(SRC_RECT, '') : fill
-    })
+    const next = xml
+      .replace(BLIP_FILL, (fill) => {
+        const id = /<a:blip\b[^>]*?\br:embed="([^"]*)"/.exec(fill)?.[1]
+        return id && ids.has(id) ? fill.replace(SRC_RECT, '') : fill
+      })
+      .replace(VML_IMAGE, (tag) => {
+        const id = /\br:id="([^"]*)"/.exec(tag)?.[1]
+        return id && ids.has(id) ? tag.replace(VML_CROP, '') : tag
+      })
     if (next !== xml) zip.file(source.name, next, { date: source.date })
   }
 }

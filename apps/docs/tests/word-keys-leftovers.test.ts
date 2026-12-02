@@ -10,7 +10,8 @@ import { inlineToRuns } from '../src/renderer/editor/convert'
 import { copyTextKey, copyTextModeOn, startCopyText } from '../src/renderer/editor/copy-text'
 import { markTocEntry, tocEntryInstruction } from '../src/renderer/editor/index-entry'
 import { tocEntryField } from '../src/renderer/editor/index-tables'
-import { ignoreSpellingOnce, misspellingAfter } from '../src/renderer/editor/spell-menu'
+import { misspellingAfterCaret, type ProofStory } from '../src/renderer/editor/proof-stories'
+import { ignoreSpellingOnce, spellingDismissed } from '../src/renderer/editor/spell-menu'
 import { MENU_COMMAND_HANDLERS, type CommandHost } from '../src/renderer/commands/menu-commands'
 import {
   assignChord,
@@ -179,6 +180,15 @@ describe('Copy Text (Shift+F2)', () => {
 
 describe('Next Misspelling (Option+F7)', () => {
   const wrong = (word: string) => word.startsWith('x')
+  const misspellingAfter = (state: Editor['state'], misspelled: (word: string) => boolean) => {
+    const body: ProofStory = {
+      doc: () => state.doc,
+      editor: () => editor,
+      open: () => Promise.resolve(editor),
+      dismissed: (word) => spellingDismissed(state, word),
+    }
+    return misspellingAfterCaret([body], 0, state.selection, misspelled)?.word ?? null
+  }
 
   it('takes the word at the caret, then the ones after it, and goes round the end', () => {
     make([para('good xone fine'), para('xtwo ok')])

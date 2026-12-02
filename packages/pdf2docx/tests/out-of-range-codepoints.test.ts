@@ -23,7 +23,7 @@ const sentinelChar = (code: number, x: number): PdfChar => {
 
 describe('normalizeRegionalFontArtifacts with out-of-range code points', () => {
   const scText =
-    '为加强全区各级行政机关政策解读工作规范政策执行强化政策落地保障公众权益办法说明这读们还进关问间'
+    '\u4e3a\u52a0\u5f3a\u5168\u533a\u5404\u7ea7\u884c\u653f\u673a\u5173\u653f\u7b56\u89e3\u8bfb\u5de5\u4f5c\u89c4\u8303\u653f\u7b56\u6267\u884c\u5f3a\u5316\u653f\u7b56\u843d\u5730\u4fdd\u969c\u516c\u4f17\u6743\u76ca\u529e\u6cd5\u8bf4\u660e\u8fd9\u8bfb\u4eec\u8fd8\u8fdb\u5173\u95ee\u95f4'
 
   it('skips sentinels above the Unicode ceiling instead of throwing', () => {
     const chars = [...scText].map((ch, i) =>

@@ -72,16 +72,33 @@ describe('assertZipInflatesWithinLimits', () => {
     ).resolves.toBeUndefined()
   })
 
-  it('ignores an EOCD signature written inside the archive comment', async () => {
-    // A comment may legally contain the EOCD signature. Taking the last bare
-    // signature reads an empty directory from the comment, skips every real
-    // entry, and lets a lying part through the gate unchecked.
+  it('refuses an empty directory planted in the archive comment', async () => {
     const good = await onePart(1024 * KB, 300)
     const eocd = good.length - 22
     const fake = Buffer.from('PK\u0005\u0006' + '\u0000'.repeat(18), 'latin1')
     const commented = Buffer.concat([good, fake])
     commented.writeUInt16LE(fake.length, eocd + 20)
-    await expect(assertZipInflatesWithinLimits(commented, LIMITS)).rejects.toThrow(/inflates past/)
+    await expect(assertZipInflatesWithinLimits(commented, LIMITS)).rejects.toThrow(/no entries/)
+  })
+
+  it('checks the directory a reader uses when a comment swallows a second archive', async () => {
+    // JSZip reads the last record, which here belongs to the lying archive
+    const honest = await onePart(300, 300, { method: 'store' })
+    const liar = 'word/media/big.bin'
+    const zip = new JSZip()
+    zip.file(liar, Buffer.alloc(1024 * KB), { compression: 'DEFLATE' })
+    const lying = (await zip.generateAsync({ type: 'nodebuffer' })) as Buffer
+    lying.writeUInt32LE(300, lying.lastIndexOf(Buffer.from(liar)) - 46 + 24)
+    const tail = Buffer.concat([lying, Buffer.from([0])])
+    const decoy = Buffer.concat([honest, tail])
+    decoy.writeUInt16LE(tail.length, honest.length - 22 + 20)
+    expect(Object.keys((await JSZip.loadAsync(decoy)).files)).toContain(liar)
+    await expect(assertZipInflatesWithinLimits(decoy, LIMITS)).rejects.toThrow()
+  })
+
+  it('accepts an honest archive followed by stray bytes', async () => {
+    const padded = Buffer.concat([await onePart(300, 300, { method: 'store' }), Buffer.from([0])])
+    await expect(assertZipInflatesWithinLimits(padded, LIMITS)).resolves.toBeUndefined()
   })
 
   it('accepts an honest archive that has a comment', async () => {

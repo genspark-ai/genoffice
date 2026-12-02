@@ -275,6 +275,16 @@ describe('watchRestoreLoadSignals — the wiring of the per-tab signals (review 
     expect(gone.fire('did-finish-load')).toBeUndefined()
   })
 
+  it('a tab that emits several signals still reports once', () => {
+    const loaded = vi.fn()
+    const wc = fakeWc()
+    watchRestoreLoadSignals(wc, { loaded })
+    wc.fire('did-fail-load')
+    wc.fire('did-finish-load')
+    wc.fire('render-process-gone')
+    expect(loaded).toHaveBeenCalledTimes(1)
+  })
+
   it('finish, fail and renderer-gone each answer — one report per tab', () => {
     for (const channel of ['did-finish-load', 'did-fail-load', 'render-process-gone']) {
       const loaded = vi.fn()

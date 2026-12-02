@@ -17,7 +17,8 @@
   },
   "dependencies": {
     "@genoffice/docx-engine": "*",
-    "@genoffice/pptx-engine": "*"
+    "@genoffice/pptx-engine": "*",
+    "@genoffice/pptx-render": "*"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",

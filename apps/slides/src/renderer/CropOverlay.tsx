@@ -13,6 +13,7 @@
  * covers the whole original (crop removed).
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { moveBack, type Matrix } from './crop-frame'
 import { useEscOverlay } from './esc-overlay'
 
 export interface CropRect {
@@ -36,6 +37,8 @@ interface Props {
   fullBox: NodeBox
   /** Source bitmap for the ghost preview (crop area beyond the current view) */
   imgSrc?: string
+  /** A turned or flipped picture, or one in such a group: `box` and `fullBox` are upright and this takes them to the slide */
+  matrix?: Matrix
   /** Absolute fractions of the full original image; null = crop removed */
   onConfirm: (rect: CropRect | null) => void
   onCancel: () => void
@@ -120,7 +123,7 @@ function srcRectFromRect(full: NodeBox, cx: number, cy: number, cw: number, ch: 
   return { l: clamp(l), t: clamp(t), r: clamp(r), b: clamp(b) }
 }
 
-export function CropOverlay({ box, fullBox, imgSrc, onConfirm, onCancel }: Props) {
+export function CropOverlay({ box, fullBox, imgSrc, matrix, onConfirm, onCancel }: Props) {
   useEscOverlay(true)
   // The frame starts at the current visible region; the ghost of the full original
   // renders behind it, so dragging outward reveals (and restores) cropped content.
@@ -160,8 +163,10 @@ export function CropOverlay({ box, fullBox, imgSrc, onConfirm, onCancel }: Props
     const onMove = (e: MouseEvent) => {
       const d = dragRef.current
       if (!d) return
-      const dx = e.clientX - d.startMouseX
-      const dy = e.clientY - d.startMouseY
+      // the pointer's move along the picture's own axes
+      const [dx, dy] = matrix
+        ? moveBack(matrix, e.clientX - d.startMouseX, e.clientY - d.startMouseY)
+        : [e.clientX - d.startMouseX, e.clientY - d.startMouseY]
       const MIN = 20
       let nx = d.startCx,
         ny = d.startCy,
@@ -222,7 +227,7 @@ export function CropOverlay({ box, fullBox, imgSrc, onConfirm, onCancel }: Props
       window.removeEventListener('mousemove', onMove)
       window.removeEventListener('mouseup', onUp)
     }
-  }, [fullBox])
+  }, [fullBox, matrix])
 
   // Keyboard: Enter confirm, Esc cancel
   useEffect(() => {
@@ -285,72 +290,81 @@ export function CropOverlay({ box, fullBox, imgSrc, onConfirm, onCancel }: Props
       }}
       style={{ position: 'absolute', inset: 0, cursor: 'default' }}
     >
-      {/* Ghost of the FULL original image: crisp inside the frame (masks dim the rest) */}
-      {imgSrc && (
-        <img
-          src={imgSrc}
-          alt=""
-          draggable={false}
-          style={{
-            position: 'absolute',
-            left: fullBox.x,
-            top: fullBox.y,
-            width: fullBox.w,
-            height: fullBox.h,
-            pointerEvents: 'none',
-          }}
-        />
-      )}
-
-      {/* Mask layer: translucent outside the crop frame, over the whole original */}
-      {/* top */}
       <div
-        className="crop-mask"
-        style={{ left: fullBox.x, top: fullBox.y, width: fullBox.w, height: cy - fullBox.y }}
-      />
-      {/* bottom */}
-      <div
-        className="crop-mask"
+        className="crop-turned"
         style={{
-          left: fullBox.x,
-          top: cy + ch,
-          width: fullBox.w,
-          height: fullBox.y + fullBox.h - cy - ch,
+          position: 'absolute',
+          inset: 0,
+          ...(matrix ? { transform: `matrix(${matrix.join(',')})`, transformOrigin: '0 0' } : {}),
         }}
-      />
-      {/* left (middle strip) */}
-      <div
-        className="crop-mask"
-        style={{ left: fullBox.x, top: cy, width: cx - fullBox.x, height: ch }}
-      />
-      {/* right (middle strip) */}
-      <div
-        className="crop-mask"
-        style={{ left: cx + cw, top: cy, width: fullBox.x + fullBox.w - cx - cw, height: ch }}
-      />
+      >
+        {/* Ghost of the FULL original image: crisp inside the frame (masks dim the rest) */}
+        {imgSrc && (
+          <img
+            src={imgSrc}
+            alt=""
+            draggable={false}
+            style={{
+              position: 'absolute',
+              left: fullBox.x,
+              top: fullBox.y,
+              width: fullBox.w,
+              height: fullBox.h,
+              pointerEvents: 'none',
+            }}
+          />
+        )}
 
-      {/* Crop frame border */}
-      <div
-        className="crop-frame"
-        style={{ left: cx, top: cy, width: cw, height: ch }}
-        onMouseDown={(e) => e.stopPropagation()}
-      />
-
-      {/* The 8 handles */}
-      {(Object.entries(handles) as [HandleId, { x: number; y: number }][]).map(([id, pos]) => (
+        {/* Mask layer: translucent outside the crop frame, over the whole original */}
+        {/* top */}
         <div
-          key={id}
-          className="crop-handle"
-          style={{
-            left: pos.x - HANDLE_HALF,
-            top: pos.y - HANDLE_HALF,
-            width: HANDLE_SIZE,
-            height: HANDLE_SIZE,
-            cursor: CURSOR[id],
-          }}
-          onMouseDown={(e) => onMouseDown(id, e)}
+          className="crop-mask"
+          style={{ left: fullBox.x, top: fullBox.y, width: fullBox.w, height: cy - fullBox.y }}
         />
-      ))}
+        {/* bottom */}
+        <div
+          className="crop-mask"
+          style={{
+            left: fullBox.x,
+            top: cy + ch,
+            width: fullBox.w,
+            height: fullBox.y + fullBox.h - cy - ch,
+          }}
+        />
+        {/* left (middle strip) */}
+        <div
+          className="crop-mask"
+          style={{ left: fullBox.x, top: cy, width: cx - fullBox.x, height: ch }}
+        />
+        {/* right (middle strip) */}
+        <div
+          className="crop-mask"
+          style={{ left: cx + cw, top: cy, width: fullBox.x + fullBox.w - cx - cw, height: ch }}
+        />
+
+        {/* Crop frame border */}
+        <div
+          className="crop-frame"
+          style={{ left: cx, top: cy, width: cw, height: ch }}
+          onMouseDown={(e) => e.stopPropagation()}
+        />
+
+        {/* The 8 handles */}
+        {(Object.entries(handles) as [HandleId, { x: number; y: number }][]).map(([id, pos]) => (
+          <div
+            key={id}
+            className="crop-handle"
+            style={{
+              left: pos.x - HANDLE_HALF,
+              top: pos.y - HANDLE_HALF,
+              width: HANDLE_SIZE,
+              height: HANDLE_SIZE,
+              cursor: CURSOR[id],
+            }}
+            onMouseDown={(e) => onMouseDown(id, e)}
+          />
+        ))}
+      </div>
     </div>
   )
 }

@@ -93,10 +93,21 @@ export interface SectionPatch {
   sectPrXml?: string
 }
 
+/** an unsaved section break the change made: redoing it models the break's section again */
+export interface MadeBreak {
+  /** where the section the break closes stands in the list */
+  index: number
+  sectPrXml: string
+  lastBlockIndex: number
+}
+
 /** the values one side of a change holds, only where the two sides differ */
 export interface PageSetupPatch {
   section?: SettingsPatch
+  /** by the section's place in the list that holds `madeBreak`'s section */
   sections?: Record<number, SectionPatch>
+  /** redo side only; undoing takes the break paragraph out, and its section follows it */
+  madeBreak?: MadeBreak
   trailingStartType?: SectionInfo['startType'] | null
   mirrorMargins?: boolean
   gutterAtTop?: boolean
@@ -188,15 +199,22 @@ const pgNumOf = (s: SectionInfo): PageNumberPatch => ({
 /**
  * What undoing and redoing a change put back; null when nothing changed, or
  * when sections were added or removed (their settings follow the break
- * paragraph in the document, not a patch by index).
+ * paragraph in the document, not a patch by index). `made`: the command put
+ * one unsaved break in, whose section stands there in `after`.
  */
 export function pageSetupChange(
   before: PageSetupState,
   after: PageSetupState,
+  made = -1,
 ): { undo: PageSetupPatch; redo: PageSetupPatch } | null {
-  if (before.sections.length !== after.sections.length) return null
+  const added = after.sections.length - before.sections.length
+  if (made >= 0 ? added !== 1 || !after.sections[made]?.pendingBreak : added !== 0) return null
   const undo: PageSetupPatch = {}
   const redo: PageSetupPatch = {}
+  if (made >= 0) {
+    const { sectPrXml, lastBlockIndex } = after.sections[made]!
+    redo.madeBreak = { index: made, sectPrXml, lastBlockIndex }
+  }
   if (before.section && after.section) {
     const diff = settingsDiff(before.section, after.section)
     if (diff) {
@@ -204,14 +222,16 @@ export function pageSetupChange(
       stateSectionNotes(diff[0], diff[1], before.sectionNotes.at(-1), after.sectionNotes.at(-1))
     }
   }
-  before.sections.forEach((prev, i) => {
-    const now = after.sections[i]!
+  after.sections.forEach((now, i) => {
+    // the break's section and the one after it are the two parts of one section of `before`
+    const was = made >= 0 && i > made ? i - 1 : i
+    const prev = before.sections[was]!
     const u: SectionPatch = {}
     const r: SectionPatch = {}
     const diff = prev.settings === now.settings ? null : settingsDiff(prev.settings, now.settings)
     if (diff) {
       ;[u.settings, r.settings] = diff
-      stateSectionNotes(diff[0], diff[1], before.sectionNotes[i], after.sectionNotes[i])
+      stateSectionNotes(diff[0], diff[1], before.sectionNotes[was], after.sectionNotes[i])
     }
     if (prev.startType !== now.startType) {
       u.startType = prev.startType
@@ -229,8 +249,10 @@ export function pageSetupChange(
       u.sectPrXml = prev.sectPrXml
       r.sectPrXml = now.sectPrXml
     }
-    if (Object.keys(u).length === 0) return
-    ;(undo.sections ??= {})[i] = u
+    // the break's own section leaves with the break: only redoing has values to give it
+    if (i === made) for (const key of Object.keys(u)) delete u[key as keyof SectionPatch]
+    if (Object.keys(r).length === 0) return
+    if (Object.keys(u).length > 0) (undo.sections ??= {})[i] = u
     ;(redo.sections ??= {})[i] = r
   })
   for (const key of SCALARS) {
@@ -258,11 +280,31 @@ export function pageSetupChange(
     undo.typography = { ...undo.typography, [key]: before.typography[key] }
     redo.typography = { ...redo.typography, [key]: after.typography[key] }
   }
-  return Object.keys(undo).length > 0 ? { undo, redo } : null
+  return Object.keys(undo).length > 0 || redo.madeBreak ? { undo, redo } : null
+}
+
+/** the list with the section of a break that is back in the document: the part of its owner up to the break */
+function withMadeBreak(sections: SectionInfo[], made: MadeBreak): SectionInfo[] {
+  const owner = sections[made.index]
+  if (!owner) return sections
+  const next = [...sections]
+  next.splice(
+    made.index,
+    1,
+    {
+      ...owner,
+      pendingBreak: true,
+      sectPrXml: made.sectPrXml,
+      lastBlockIndex: made.lastBlockIndex,
+    },
+    { ...owner, firstBlockIndex: made.lastBlockIndex + 1 },
+  )
+  return next
 }
 
 /** the section list with a patch's values put back; sections the patch names that are gone are skipped */
-export function patchSections(sections: SectionInfo[], patch: PageSetupPatch): SectionInfo[] {
+export function patchSections(all: SectionInfo[], patch: PageSetupPatch): SectionInfo[] {
+  const sections = patch.madeBreak ? withMadeBreak(all, patch.madeBreak) : all
   const byIndex = patch.sections
   if (!byIndex) return sections
   return sections.map((s, i) => {

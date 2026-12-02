@@ -31,7 +31,12 @@ const menuItems = (app: ElectronApplication, path: string[]): Promise<Item[]> =>
   app.evaluate(({ Menu }, path) => {
     let items = Menu.getApplicationMenu()?.items
     for (const label of path)
-      items = items?.find((candidate) => candidate.label === label)?.submenu?.items
+      items = items?.find(
+        (candidate) =>
+          candidate.label === label ||
+          // Undo and Redo name the step they would take
+          (/^(?:Undo|Redo)$/.test(label) && candidate.label.startsWith(`${label} `)),
+      )?.submenu?.items
     return (items ?? []).map((item) => ({
       label: item.label,
       enabled: item.enabled,
@@ -50,7 +55,12 @@ async function clickMenu(app: ElectronApplication, path: string[]) {
       let items = Menu.getApplicationMenu()?.items
       let item: Electron.MenuItem | undefined
       for (const label of path) {
-        item = items?.find((candidate) => candidate.label === label)
+        item = items?.find(
+          (candidate) =>
+            candidate.label === label ||
+            // Undo and Redo name the step they would take
+            (/^(?:Undo|Redo)$/.test(label) && candidate.label.startsWith(`${label} `)),
+        )
         items = item?.submenu?.items
       }
       if (!item?.enabled) return false
@@ -152,7 +162,7 @@ test('Edit > Repeat runs the last command on the new selection, is Redo after an
     // after an undo the item is Redo, and puts the change back
     await clickMenu(app, ['Edit', 'Undo'])
     await expect(paragraph(page, 'delta four')).toBeVisible()
-    await expect.poll(async () => (await repeatItem(app)).label).toBe('Redo')
+    await expect.poll(async () => (await repeatItem(app)).label).toBe('Redo Change Case')
     await clickMenu(app, ['Edit', 'Redo'])
     await expect(paragraph(page, 'DELTA four')).toBeVisible()
     // Shift+Cmd+Z stays Redo without a menu item of its own

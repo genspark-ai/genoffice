@@ -1,16 +1,20 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import { useI18n } from '../i18n/locale'
 import {
+  docHyphenation,
+  hasHyphenWords,
   hyphenationLoading,
+  hyphenationOf,
   hyphenationReady,
   nextManualCandidate,
   skipManualWord,
   type HyphenationSettings,
   type ManualCandidate,
 } from '../editor/hyphenation'
+import type { ProofStory } from '../editor/proof-stories'
 import { LengthInput } from './LengthInput'
-import { useModalKeys } from './modal-keys'
+import { useModalHoldsFocus, useModalKeys } from './modal-keys'
 
 type HyphenationChoice = HyphenationSettings & { auto: boolean }
 
@@ -137,43 +141,85 @@ const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => r
 async function probeSettled(editor: Editor): Promise<void> {
   for (let i = 0; i < 180; i++) {
     await frame()
-    const { on, dict } = editor.storage.hyphenation
+    const { on, dict } = hyphenationOf(editor)
     if (on && !hyphenationLoading() && (!dict || hyphenationReady(dict))) break
   }
   await frame()
   await frame()
 }
 
-/** Word's Manual Hyphenation: stops at each word that could break at a line end and asks where */
+/** `story` 0 is the body, the others follow in `stories` order */
+type ManualWord = ManualCandidate & { editor: Editor; story: number }
+
+/**
+ * Word's Manual Hyphenation: stops at each word that could break at a line end and asks where,
+ * through the body and then the headers, footers and text boxes.
+ */
 export function ManualHyphenationDialog({
   editor,
+  stories,
   onClose,
 }: {
   editor: Editor
+  /** the stories gone through after the body, as they stood when the dialog opened */
+  stories?: () => ProofStory[]
   onClose: () => void
 }) {
   const { t } = useI18n()
   const keys = useModalKeys(onClose)
-  const [after, setAfter] = useState(0)
-  const [found, setFound] = useState<ManualCandidate | 'done' | null>(null)
+  useModalHoldsFocus(keys.ref)
+  const others = useRef<ProofStory[] | null>(null)
+  others.current ??= stories?.() ?? []
+  const opened = useRef<ProofStory | null>(null)
+  const [at, setAt] = useState({ story: 0, after: 0 })
+  const [found, setFound] = useState<ManualWord | 'done' | null>(null)
   const [point, setPoint] = useState(0)
+
+  useEffect(
+    () => () => {
+      opened.current?.leave?.()
+      opened.current = null
+    },
+    [],
+  )
 
   useEffect(() => {
     let stale = false
     setFound(null)
-    void probeSettled(editor).then(() => {
-      if (stale || editor.isDestroyed) return
-      const next = nextManualCandidate(editor, after)
-      setFound(next ?? 'done')
-      if (next) {
+    const rest = others.current ?? []
+    const leave = (next: ProofStory | null) => {
+      if (opened.current && opened.current !== next) opened.current.leave?.()
+      opened.current = next
+    }
+    void (async () => {
+      for (let s = at.story; s <= rest.length; s++) {
+        const story = s === 0 ? null : rest[s - 1]
+        if (story) {
+          const text = story.doc()
+          // a story with nothing to break is not brought up
+          if (!text || !hasHyphenWords(text, docHyphenation())) continue
+        }
+        leave(story)
+        const target = story ? await story.open() : editor
+        if (stale) return
+        if (!target || target.isDestroyed || !target.isEditable) continue
+        await probeSettled(target)
+        if (stale) return
+        if (target.isDestroyed) continue
+        const next = nextManualCandidate(target, s === at.story ? at.after : 0)
+        if (!next) continue
+        setFound({ ...next, editor: target, story: s })
         setPoint(next.chosen)
         next.el.scrollIntoView({ block: 'center' })
+        return
       }
-    })
+      leave(null)
+      setFound('done')
+    })()
     return () => {
       stale = true
     }
-  }, [editor, after])
+  }, [editor, at])
 
   const word = found && found !== 'done' ? found : null
   const answer = (yes: boolean) => {
@@ -181,11 +227,11 @@ export function ManualHyphenationDialog({
     // the answered word goes at once: it must not take a second answer while the next is looked for
     setFound(null)
     if (yes) {
-      editor.view.dispatch(editor.state.tr.insertText('\u00ad', word.from + point))
-      setAfter(word.to + 1)
+      word.editor.view.dispatch(word.editor.state.tr.insertText('\u00ad', word.from + point))
+      setAt({ story: word.story, after: word.to + 1 })
     } else {
-      skipManualWord(editor, word.from)
-      setAfter(word.to)
+      skipManualWord(word.editor, word.from)
+      setAt({ story: word.story, after: word.to })
     }
   }
   const step = (by: 1 | -1) => {

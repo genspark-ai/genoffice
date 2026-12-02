@@ -1,26 +1,30 @@
 /**
  * Word's Spelling and Grammar dialog (Tools ▸ Spelling and Grammar): walks the misspelled words
  * and, with Check grammar ticked, the grammar findings of an AI check, from the caret on,
- * around the end of the document and back to where it started.
+ * around the end of the document and back to where it started, then through the headers,
+ * footers and text boxes. The findings of those are part of the same check.
  */
 import { useEffect, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import { useI18n } from '../i18n/locale'
-import { checkGrammar, type GrammarFinding } from '../ai/grammar'
+import { checkGrammarStories, type GrammarFinding } from '../ai/grammar'
 import {
   applyGrammarSuggestion,
   grammarState,
   ignoreGrammarFinding,
   setGrammarFindings,
 } from '../editor/grammar-marks'
+import { proofIssueFrom, replaceEveryWord, type ProofStory } from '../editor/proof-stories'
 import { ignoreSpellingOnce, spellingDismissed } from '../editor/spell-menu'
 import { nextMisspelling, spellWords, type SpellWord } from '../editor/spell-walk'
 import { checkGrammarEnabled, setCheckGrammarPref } from '../grammar-pref'
-import { useModalKeys } from './modal-keys'
+import { useModalHoldsFocus, useModalKeys } from './modal-keys'
 
 const CONTEXT_CHARS = 60
 
 type Issue = SpellWord & { grammar?: GrammarFinding }
+/** `story` 0 is the body, the others follow in `stories` order */
+type Found = Issue & { editor: Editor; story: number }
 
 interface GrammarNote {
   error?: string
@@ -31,25 +35,44 @@ const isMisspelled = (word: string) => window.desktop.spellIsMisspelled?.(word) 
 
 export function SpellingDialog({
   editor,
+  stories,
   onClose,
   grammarAt,
 }: {
   editor: Editor
+  /** the stories checked after the body, as they stood when the dialog opened */
+  stories?: () => ProofStory[]
   onClose: () => void
   /** the finding to open at, from Grammar… on its right-click menu: no new check is made */
   grammarAt?: string | null
 }) {
   const { t, lang } = useI18n()
   const keys = useModalKeys(onClose)
-  const opening = useRef(
-    (grammarAt && grammarState(editor.state)?.findings.find((f) => f.id === grammarAt)) || null,
-  )
-  const start = opening.current?.from ?? editor.state.selection.from
+  useModalHoldsFocus(keys.ref)
+  const others = useRef<ProofStory[] | null>(null)
+  others.current ??= stories?.() ?? []
+  const opening = useRef<{ story: number; pos: number } | null | undefined>(undefined)
+  if (opening.current === undefined) {
+    const has = (findings?: readonly GrammarFinding[]) =>
+      findings?.find((f) => f.id === grammarAt)?.from
+    const texts = [
+      grammarState(editor.state)?.findings,
+      ...others.current.map((s) => s.grammar?.()),
+    ]
+    const story = grammarAt ? texts.findIndex((findings) => has(findings) !== undefined) : -1
+    opening.current = story === -1 ? null : { story, pos: has(texts[story])! }
+  }
+  const start = opening.current?.story === 0 ? opening.current.pos : editor.state.selection.from
   /** where the check started; the walk wraps around the end and stops here */
   const stop = useRef(start)
   const skipped = useRef(new Set<string>())
-  const [at, setAt] = useState({ pos: start, wrapped: false })
-  const [found, setFound] = useState<Issue | 'done' | null>(null)
+  /** the story the walk brought up */
+  const opened = useRef<ProofStory | null>(null)
+  /** Change All answers: the stories not reached yet take them when the walk gets there */
+  const changedAll = useRef(new Map<string, string>())
+  // from a finding outside the body the walk goes on through the stories after it
+  const [at, setAt] = useState({ story: 0, pos: start, ...opening.current, wrapped: false })
+  const [found, setFound] = useState<Found | 'done' | null>(null)
   const [suggestions, setSuggestions] = useState<string[]>([])
   const [picked, setPicked] = useState<string | null>(null)
   // Grammar… on a finding walks the findings whatever the box was left at
@@ -62,14 +85,20 @@ export function SpellingDialog({
   useEffect(() => {
     if (grammar !== 'checking') return
     let cancelled = false
-    void checkGrammar(editor.state.doc, {
-      lang,
-      isMisspelled,
-      ignored: grammarState(editor.state)?.ignored,
-      cancelled: () => cancelled,
-    }).then((result) => {
+    const rest = others.current ?? []
+    void checkGrammarStories(
+      [editor.state.doc, ...rest.map((story) => (story.setGrammar ? story.doc() : null))],
+      {
+        lang,
+        isMisspelled,
+        ignored: (story) =>
+          story === 0 ? grammarState(editor.state)?.ignored : rest[story - 1].grammarIgnored?.(),
+        cancelled: () => cancelled,
+      },
+    ).then((result) => {
       if (cancelled || editor.isDestroyed) return
-      setGrammarFindings(editor, result.findings)
+      setGrammarFindings(editor, result.findings[0])
+      rest.forEach((story, i) => story.setGrammar?.(result.findings[i + 1]))
       setNote({
         error: result.error,
         capped:
@@ -84,53 +113,113 @@ export function SpellingDialog({
     }
   }, [editor, grammar, lang])
 
+  useEffect(
+    () => () => {
+      opened.current?.leave?.()
+      opened.current = null
+    },
+    [],
+  )
+
   useEffect(() => {
     if (grammar === 'checking') return setFound(null)
-    const { doc } = editor.state
     const misspelled = (word: string) => !skipped.current.has(word) && isMisspelled(word)
-    const findings = grammar === 'ready' ? (grammarState(editor.state)?.findings ?? []) : []
-    const nextIssue = (from: number, to: number): Issue | null => {
-      const word = nextMisspelling(doc, from, to, misspelled, (w) =>
-        spellingDismissed(editor.state, w),
-      )
-      const finding = findings.find((f) => f.to > from && f.to <= to)
-      if (finding && (!word || finding.from < word.from))
-        return { from: finding.from, to: finding.to, word: finding.quote, grammar: finding }
-      return word
+    const show = (target: Editor, story: number, next: Issue) => {
+      const offered = next.grammar
+        ? next.grammar.suggestions
+        : (window.desktop.spellSuggestions?.(next.word) ?? [])
+      setFound({ ...next, editor: target, story })
+      setSuggestions(offered)
+      setPicked(offered[0] ?? null)
+      target.commands.setTextSelection({ from: next.from, to: next.to })
+      const dom = target.view.domAtPos(next.from).node
+      ;(dom instanceof Element ? dom : dom.parentElement)?.scrollIntoView({ block: 'center' })
     }
-    let wrapped = at.wrapped
-    let next = nextIssue(at.pos, wrapped ? stop.current : doc.content.size)
-    if (!next && !wrapped) {
-      wrapped = true
-      next = nextIssue(0, stop.current)
+    const leave = (next: ProofStory | null) => {
+      if (opened.current && opened.current !== next) opened.current.leave?.()
+      opened.current = next
     }
-    if (!next) return setFound('done')
-    if (wrapped !== at.wrapped) return setAt({ pos: next.from, wrapped })
-    const offered = next.grammar
-      ? next.grammar.suggestions
-      : (window.desktop.spellSuggestions?.(next.word) ?? [])
-    setFound(next)
-    setSuggestions(offered)
-    setPicked(offered[0] ?? null)
-    editor.commands.setTextSelection({ from: next.from, to: next.to })
-    const dom = editor.view.domAtPos(next.from).node
-    ;(dom instanceof Element ? dom : dom.parentElement)?.scrollIntoView({ block: 'center' })
+    if (at.story === 0) {
+      const { doc } = editor.state
+      const findings = grammar === 'ready' ? (grammarState(editor.state)?.findings ?? []) : []
+      const nextIssue = (from: number, to: number): Issue | null => {
+        const word = nextMisspelling(doc, from, to, misspelled, (w) =>
+          spellingDismissed(editor.state, w),
+        )
+        const finding = findings.find((f) => f.to > from && f.to <= to)
+        if (finding && (!word || finding.from < word.from))
+          return { from: finding.from, to: finding.to, word: finding.quote, grammar: finding }
+        return word
+      }
+      let wrapped = at.wrapped
+      let next = nextIssue(at.pos, wrapped ? stop.current : doc.content.size)
+      if (!next && !wrapped) {
+        wrapped = true
+        next = nextIssue(0, stop.current)
+      }
+      if (next) {
+        if (wrapped !== at.wrapped) return setAt({ story: 0, pos: next.from, wrapped })
+        leave(null)
+        return show(editor, 0, next)
+      }
+    }
+    let stale = false
+    // the answered word goes while a header is brought up: it takes no second answer
+    setFound(null)
+    const rest = others.current ?? []
+    void (async () => {
+      let from = Math.max(at.story, 1) - 1
+      let pos = at.story === 0 ? 0 : at.pos
+      for (;;) {
+        const hit = proofIssueFrom(rest, from, pos, misspelled, grammar === 'ready')
+        if (!hit) break
+        if (hit.story !== from) pos = 0
+        from = hit.story
+        const story = rest[from]
+        leave(story)
+        const target = await story.open()
+        if (stale) return
+        // read again from the editor: a part that opens takes its findings with it
+        const issueFrom = (): Issue | null => {
+          if (!target || target.isDestroyed) return null
+          const next = proofIssueFrom([story], 0, pos, misspelled, grammar === 'ready')
+          return next && { ...next.word, grammar: next.grammar }
+        }
+        let issue = issueFrom()
+        // each pass takes one answered word out of the story
+        for (let i = changedAll.current.size; issue && target?.isEditable && i > 0; i--) {
+          const to = issue.grammar ? undefined : changedAll.current.get(issue.word)
+          if (to === undefined || replaceEveryWord(target, issue.word, to) === 0) break
+          issue = issueFrom()
+        }
+        if (issue && target) return show(target, from + 1, issue)
+        from++
+        pos = 0
+      }
+      leave(null)
+      setFound('done')
+    })()
+    return () => {
+      stale = true
+    }
   }, [editor, at, grammar])
 
   const word = found && found !== 'done' ? found : null
   const finding = word?.grammar ?? null
-  const resume = (pos: number) => setAt((cur) => ({ pos, wrapped: cur.wrapped }))
+  const target = word?.editor ?? editor
+  const resume = (pos: number) =>
+    setAt((cur) => ({ story: word?.story ?? cur.story, pos, wrapped: cur.wrapped }))
   const toggleGrammar = (on: boolean) => {
     setCheckGrammarPref(on)
     setWithGrammar(on)
     setNote({})
     setGrammar(on ? 'checking' : 'off')
-    if (found === 'done') setAt({ pos: stop.current, wrapped: false })
+    if (found === 'done') setAt({ story: 0, pos: stop.current, wrapped: false })
   }
   const ignoreOnce = () => {
     if (!word) return
-    if (finding) ignoreGrammarFinding(editor, finding.id)
-    else ignoreSpellingOnce(editor, word)
+    if (finding) ignoreGrammarFinding(target, finding.id)
+    else ignoreSpellingOnce(target, word)
     resume(word.to)
   }
   const skipAll = (remember?: (word: string) => Promise<unknown> | undefined) => {
@@ -140,31 +229,30 @@ export function SpellingDialog({
     resume(word.to)
   }
   const change = (all: boolean) => {
-    if (!word || picked === null || !editor.isEditable) return
+    if (!word || picked === null || !target.isEditable) return
     if (finding) {
-      const before = editor.state.doc.content.size
-      if (!applyGrammarSuggestion(editor, finding.id, picked)) return resume(word.to)
-      const grown = editor.state.doc.content.size - before
-      if (stop.current >= word.to) stop.current += grown
+      const before = target.state.doc.content.size
+      // the body takes the focus as before; a header or a text box is changed where it stands
+      if (!applyGrammarSuggestion(target, finding.id, picked, word.story === 0))
+        return resume(word.to)
+      const grown = target.state.doc.content.size - before
+      if (word.story === 0 && stop.current >= word.to) stop.current += grown
       return resume(word.to + grown)
     }
-    const { doc, schema } = editor.state
-    const targets = all ? spellWords(doc).filter((w) => w.word === word.word) : [word]
-    const tr = editor.state.tr
-    for (const target of targets.reverse())
-      tr.replaceWith(
-        target.from,
-        target.to,
-        schema.text(picked, doc.nodeAt(target.from)?.marks ?? []),
-      )
-    stop.current = tr.mapping.map(stop.current)
-    editor.view.dispatch(tr)
+    const { doc, schema } = target.state
+    const hits = all ? spellWords(doc).filter((w) => w.word === word.word) : [word]
+    const tr = target.state.tr
+    for (const hit of hits.reverse())
+      tr.replaceWith(hit.from, hit.to, schema.text(picked, doc.nodeAt(hit.from)?.marks ?? []))
+    if (word.story === 0) stop.current = tr.mapping.map(stop.current)
+    if (all && picked !== word.word) changedAll.current.set(word.word, picked)
+    target.view.dispatch(tr)
     resume(tr.mapping.map(word.to))
   }
 
   let context: [string, string, string] | null = null
   if (word) {
-    const $from = editor.state.doc.resolve(word.from)
+    const $from = target.state.doc.resolve(word.from)
     const offset = word.from - $from.start()
     const text = $from.parent.textBetween(0, $from.parent.content.size, undefined, ' ')
     context = [
@@ -256,13 +344,13 @@ export function SpellingDialog({
               <button
                 type="submit"
                 className="primary"
-                disabled={!word || picked === null || !editor.isEditable}
+                disabled={!word || picked === null || !target.isEditable}
               >
                 {t('appSpellingChange')}
               </button>
               <button
                 type="button"
-                disabled={!word || !!finding || picked === null || !editor.isEditable}
+                disabled={!word || !!finding || picked === null || !target.isEditable}
                 onClick={() => change(true)}
               >
                 {t('appSpellingChangeAll')}

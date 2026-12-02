@@ -7,6 +7,7 @@ import type {
   SlideDeck,
   SlideElement,
   TextElement,
+  TextRun,
   PictureElement,
   GroupElement,
   TableElement,
@@ -17,8 +18,21 @@ import type {
 // Subpath import: the renderer bundles this package, so pulling the engine's index
 // (Node-only imports like node:crypto) would break the browser build
 import { tableRowGridCols } from '@genoffice/pptx-engine/table-grid'
-import { elementDurableId, groupChildDurableId } from '@genoffice/pptx-engine/identity'
+import {
+  elementDurableId,
+  elementAspectLocked,
+  elementLocked,
+  groupChildDurableId,
+} from '@genoffice/pptx-engine/identity'
 import { isBackgroundLikeElement } from '@genoffice/pptx-engine/background-promote'
+import {
+  chartHasLabels,
+  chartLabelSpec,
+  comboSubKind,
+  isAreaColumnCombo,
+  lineSubKind,
+  scatterSubKind,
+} from '@genoffice/pptx-engine/chart-subkind'
 import { buildChartNode } from './build-chart'
 import type {
   RenderSlide,
@@ -48,6 +62,7 @@ import {
   type MediaResolver,
 } from './fill'
 import { layoutText, type TextLayoutInput } from './text-layout'
+import { formatDateField } from './date-field'
 import { HeuristicMetrics, type FontMetricsProvider } from './metrics'
 import { bevelFaceColor, buildCellBevel } from './cell-bevel'
 import {
@@ -56,18 +71,23 @@ import {
   connectorPoints,
   connectorBezier,
   presetPolygon,
+  actionButtonPath,
   presetPath,
 } from './preset-geometry'
 import {
   bevelMaterialFaceColor,
   buildBevelFaces,
   buildExtrusion,
+  contourUnderlay,
+  outlinePath,
+  type ExtrusionRender,
   inPlaneRotationDeg,
   flatCameraMirror,
   flattenSvgPath,
   ellipseRing,
   roundRectRing,
 } from './scene3d'
+import { pictureProjection, type PictureProjection } from './picture-3d'
 
 export interface BuildOptions {
   /** Target canvas width (px); height follows the slide aspect ratio. */
@@ -81,6 +101,8 @@ export interface BuildOptions {
    * If omitted, the cached text in <a:fld> is used (which may be stale from before slides were moved).
    */
   slideNo?: number
+  /** Date fields show this moment; unset keeps the text cached in the file. */
+  now?: Date
   /** Line-breaking language for text with no language tag anywhere (unset = no East Asian
    *  rules; see TextLayoutInput.defaultEaLang). */
   defaultEaLang?: DefaultEaLang
@@ -88,17 +110,29 @@ export interface BuildOptions {
 
 type DefaultEaLang = TextLayoutInput['defaultEaLang']
 
-/** Refresh slidenum field display to the current slide number (returns a replaced copy; returns the input as-is on no match, never mutates the model). */
-function withSlideNum(el: SlideElement, num: number): SlideElement {
+/**
+ * The text a field run shows now: the slide's number for slidenum, the current
+ * date for a date field; null leaves the cached text.
+ */
+function fieldText(r: TextRun, num: number | undefined, now: Date | undefined): string | null {
+  if (r.field === 'slidenum') return num != null ? String(num) : null
+  return now && r.field ? formatDateField(r.field, now, r.lang) : null
+}
+
+/** Refresh field display (returns a replaced copy; returns the input as-is on no match, never mutates the model). */
+function withFields(
+  el: SlideElement,
+  num: number | undefined,
+  now: Date | undefined,
+): SlideElement {
   if (el.type === 'group') {
     const g = el as GroupElement
-    const children = g.children.map((c) => withSlideNum(c, num))
+    const children = g.children.map((c) => withFields(c, num, now))
     return children.some((c, i) => c !== g.children[i]) ? { ...g, children } : el
   }
   const text = (el as TextElement).text
-  const hit = text?.paragraphs.some((p) =>
-    p.runs.some((r) => r.field === 'slidenum' && r.text !== String(num)),
-  )
+  const shown = (r: TextRun) => fieldText(r, num, now) ?? r.text
+  const hit = text?.paragraphs.some((p) => p.runs.some((r) => r.field && shown(r) !== r.text))
   if (!hit) return el
   return {
     ...el,
@@ -106,7 +140,7 @@ function withSlideNum(el: SlideElement, num: number): SlideElement {
       ...text!,
       paragraphs: text!.paragraphs.map((p) => ({
         ...p,
-        runs: p.runs.map((r) => (r.field === 'slidenum' ? { ...r, text: String(num) } : r)),
+        runs: p.runs.map((r) => (r.field && shown(r) !== r.text ? { ...r, text: shown(r) } : r)),
       })),
     },
   } as SlideElement
@@ -142,8 +176,8 @@ export function buildRenderSlide(
   const vp = makeViewport(size, opts.fitWidthPx)
   const metrics = opts.metrics ?? new HeuristicMetrics()
   const subNum =
-    opts.slideNo != null
-      ? (el: SlideElement) => withSlideNum(el, opts.slideNo!)
+    opts.slideNo != null || opts.now
+      ? (el: SlideElement) => withFields(el, opts.slideNo, opts.now)
       : (el: SlideElement) => el
   // <p:sp useBgFill="1">: painted with the slide's effective background (gradient geometry is
   // approximated in shape-local coords; such shapes are near-page-sized in practice)
@@ -228,6 +262,8 @@ function buildNode(
   if (node) {
     const durable = parentGroup ? groupChildDurableId(parentGroup, el) : elementDurableId(el)
     if (durable) node.durableId = durable
+    if (elementLocked(el, parentGroup)) node.locked = true
+    if (elementAspectLocked(el, parentGroup)) node.aspectLocked = true
   }
   return node
 }
@@ -256,8 +292,15 @@ function buildNodeInner(
       const appCreated = chartEl.descr === 'aislides-chart'
       // Unsupported chart types fall back to a placeholder chip
       const node =
-        buildChartNode(`r_${el.id}`, el.id, chartEl.chart, box, vp, metrics, media) ??
-        chipNode(el.id, box, 'chart', CHIP_LABEL['chart']!)
+        buildChartNode(
+          `r_${el.id}`,
+          el.id,
+          appCreated ? chartEl.chart : withoutOwnDrawnParts(chartEl.chart),
+          box,
+          vp,
+          metrics,
+          media,
+        ) ?? chipNode(el.id, box, 'chart', CHIP_LABEL['chart']!)
       if (appCreated && node.type === 'chart') {
         ;(node as import('./render-tree').ChartRenderNode).appCreated = true
       }
@@ -332,7 +375,45 @@ function buildNodeInner(
             cy: by > fy * 1.2 ? by : fy,
           },
         }
-        return buildGroup(pseudo, box, vp, metrics, media, defaultEaLang)
+        const group = buildGroup(pseudo, box, vp, metrics, media, defaultEaLang)
+        if (pt.diagram) {
+          const { layout, items } = pt.diagram
+          const sx = fx > 0 ? box.w / fx : 0
+          const sy = fy > 0 ? box.h / fy : 0
+          const nodes = (pt.diagram.nodes ?? []).map((n) => ({
+            path: n.path,
+            x: n.x * sx,
+            y: n.y * sy,
+            w: n.cx * sx,
+            h: n.cy * sy,
+            ...(n.rot ? { rot: n.rot } : {}),
+            ...(n.own ? { own: true as const } : {}),
+            ...(n.more ? { more: true as const } : {}),
+          }))
+          const slots = pt.diagram.slots?.map((slot) => ({
+            ...(slot.path ? { path: slot.path } : {}),
+            x: slot.x * sx,
+            y: slot.y * sy,
+            w: slot.cx * sx,
+            h: slot.cy * sy,
+            filled: slot.filled,
+          }))
+          group.smartArt = {
+            layout: layout ?? '',
+            items,
+            nodes,
+            ids: pt.diagram.ids ?? [],
+            ...(pt.diagram.textOnly ? { textOnly: true } : {}),
+            ...(pt.diagram.assts ? { assts: pt.diagram.assts } : {}),
+            ...(pt.diagram.rtl ? { rtl: true as const } : {}),
+            ...(pt.diagram.accent ? { accent: pt.diagram.accent } : {}),
+            ...(pt.diagram.colors ? { colors: pt.diagram.colors } : {}),
+            ...(pt.diagram.style ? { style: pt.diagram.style } : {}),
+            ...(pt.diagram.recolor ? { recolor: true as const } : {}),
+            ...(slots?.length ? { slots } : {}),
+          } as GroupRenderNode['smartArt']
+        }
+        return group
       }
       // OLE read-only preview: the embedded preview image stretches to fill the frame (ignoring the
       // pic's own xfrm) over an opaque white canvas (metafile previews are often transparent);
@@ -443,11 +524,14 @@ function buildShape(
     const poly = presetPolygon(el.presetGeometry, box.w, box.h, el.adjust)
     if (poly) node.polygonPoints = poly
     else {
-      const p = presetPath(el.presetGeometry, box.w, box.h, el.adjust)
+      const p =
+        presetPath(el.presetGeometry, box.w, box.h, el.adjust) ??
+        actionButtonPath(el.presetGeometry, box.w, box.h)
       if (p) {
         if (p.path) node.pathData = p.path
         if (p.fillPath) node.fillPathData = p.fillPath
         if (p.strokePath) node.strokePathData = p.strokePath
+        if (p.shadePath) node.shadePathData = p.shadePath
       }
     }
   }
@@ -464,7 +548,10 @@ function buildShape(
   if (glow) node.glow = glow
   const reflection = resolveReflection(el.reflection, vp)
   if (reflection) node.reflection = reflection
-  if (el.scene3d) applyScene3D(el, node, vp)
+  if (el.scene3d) {
+    node.scene3d = el.scene3d
+    applyScene3D(el, node, vp)
+  }
   if (el.text && el.text.paragraphs.length) {
     node.text = layoutText({
       body: el.text,
@@ -533,6 +620,31 @@ function applyScene3D(el: TextElement, node: ShapeRenderNode, vp: Viewport): voi
         if (tinted !== fill.color) node.fill = { ...fill, color: tinted }
       }
     }
+    // A contour is drawn straight on too. Laid under the shape's flat faces; where the
+    // shape has none of its own, its outline with its fill and line stands for them.
+    if (scene.contour && scene.contour.wEmu > 0 && fill.kind !== 'none') {
+      const contour = { wPx: emuToPx(scene.contour.wEmu, vp.scale), color: scene.contour.color }
+      const outline = outlinePath(rings)
+      const solid = node.fill.kind === 'solid' ? node.fill.color : frontColor
+      const flat: ExtrusionRender = node.extrusion ?? {
+        faces: [
+          { path: outline, color: solid, ...(fill.kind !== 'solid' ? { front: true } : {}) },
+          ...(node.stroke
+            ? [
+                {
+                  path: outline,
+                  color: 'transparent',
+                  stroke: node.stroke.color,
+                  strokeWidthPx: node.stroke.widthPx,
+                },
+              ]
+            : []),
+        ],
+        shadowPath: outline,
+        flat: true,
+      }
+      node.extrusion = { ...flat, faces: [contourUnderlay(outline, contour), ...flat.faces] }
+    }
     return
   }
   // PowerPoint colors the extruded walls with the outline color when one exists, else the fill.
@@ -546,6 +658,27 @@ function applyScene3D(el: TextElement, node: ShapeRenderNode, vp: Viewport): voi
     scene,
     frontColor,
     sideColor,
+    ...(scene.bevelTop && fill.kind !== 'none'
+      ? {
+          bevel: {
+            wPx: emuToPx(scene.bevelTop.wEmu, vp.scale),
+            hPx: emuToPx(scene.bevelTop.hEmu, vp.scale),
+            preset: scene.bevelTop.preset,
+          },
+        }
+      : {}),
+    ...(scene.bevelBottom
+      ? {
+          bevelBottom: {
+            wPx: emuToPx(scene.bevelBottom.wEmu, vp.scale),
+            hPx: emuToPx(scene.bevelBottom.hEmu, vp.scale),
+            preset: scene.bevelBottom.preset,
+          },
+        }
+      : {}),
+    ...(scene.contour
+      ? { contour: { wPx: emuToPx(scene.contour.wEmu, vp.scale), color: scene.contour.color } }
+      : {}),
     ...(node.stroke ? { strokeColor: node.stroke.color, strokeWidthPx: node.stroke.widthPx } : {}),
     ...(fill.kind !== 'solid' ? { frontUsesFill: true } : {}),
   })
@@ -579,6 +712,22 @@ function pictureClip(
   return undefined
 }
 
+/** The frame's outline as rings, for the 3-D pass. */
+function pictureRings(
+  preset: string | undefined,
+  clip: PictureRenderNode['clip'],
+  box: PlacedBox,
+): number[][] {
+  const rect = [[0, 0, box.w, 0, box.w, box.h, 0, box.h]]
+  if (!clip) return rect
+  if (clip.polygonPoints) return [clip.polygonPoints]
+  if (clip.cornerRadiusPx != null) return [roundRectRing(box.w, box.h, clip.cornerRadiusPx)]
+  // the ellipse clip is two arcs, which the flattener does not read
+  if (preset === 'ellipse' || !clip.pathData) return [ellipseRing(box.w, box.h, 96)]
+  const rings = flattenSvgPath(clip.pathData)
+  return rings.length ? rings : rect
+}
+
 function buildPicture(
   el: PictureElement,
   box: PlacedBox,
@@ -593,9 +742,11 @@ function buildPicture(
   const clip = geomPath
     ? { pathData: scaleUnitPath(geomPath, box.w, box.h) }
     : pictureClip(el.presetGeometry, box, el.adjust)
-  // scene3d flat 180° camera: the bitmap content mirrors, so fold it into the container flips
+  const stroke = resolveStroke(el.stroke, vp)
+  let projection: PictureProjection | undefined
   if (el.scene3d) {
-    const m = flatCameraMirror(el.scene3d)
+    // flat 180° camera: the bitmap content mirrors, so fold it into the container flips
+    const m = el.scene3d.bevelTop ? null : flatCameraMirror(el.scene3d)
     if (m)
       box = {
         ...box,
@@ -603,6 +754,25 @@ function buildPicture(
         flipV: box.flipV !== m.flipV,
         rotationDeg: box.rotationDeg + m.rotationDeg,
       }
+    // a picture turned over this way is still flat: its contour goes around it as it does
+    // around one seen straight on
+    const scene =
+      m && el.scene3d.contour
+        ? { cameraPreset: 'orthographicFront', contour: el.scene3d.contour }
+        : el.scene3d
+    if ((!m || el.scene3d.contour) && !el.model3d) {
+      const drawn = pictureProjection({
+        scene,
+        w: box.w,
+        h: box.h,
+        rings: pictureRings(el.presetGeometry, clip, box),
+        scale: emuToPx(1, vp.scale),
+        ...(stroke ? { strokeColor: stroke.color } : {}),
+        padPx: stroke ? stroke.widthPx / 2 : 0,
+      })
+      if (drawn?.spinDeg) box = { ...box, rotationDeg: box.rotationDeg + drawn.spinDeg }
+      projection = drawn?.projection
+    }
   }
   // An EMF plays back on an opaque white DC: PowerPoint shows a white panel for one
   // that never paints its background (PlanS academy banner, measured). A WMF is
@@ -638,8 +808,10 @@ function buildPicture(
     ...(el.lum ? { lum: el.lum } : {}),
     ...(el.clrChange ? { clrChange: el.clrChange } : {}),
     ...(el.biLevel != null ? { biLevel: el.biLevel } : {}),
+    ...(el.scene3d ? { scene3d: el.scene3d } : {}),
+    ...(projection ? { projection } : {}),
+    ...(el.imgEffects ? { imgEffects: el.imgEffects } : {}),
   }
-  const stroke = resolveStroke(el.stroke, vp)
   if (stroke) node.stroke = stroke
   const shadow = resolveShadow(el.shadow, vp)
   if (shadow) node.shadow = shadow
@@ -743,6 +915,30 @@ function buildTable(
       if (!cell.text || !cell.text.paragraphs.length) return
       const x = colX[cIdx] ?? 0
       const w = (colX[Math.min(cIdx + (cell.gridSpan ?? 1), colX.length - 1)] ?? x) - x
+      if (cell.text.vert) {
+        // vertical text runs down the cell: the row grows to hold it unwrapped, up to the slide height
+        const p = layoutText({
+          // start-aligned, so the extent is the text's own and not its place in the probe box
+          body: {
+            ...cell.text,
+            paragraphs: cell.text.paragraphs.map((para) => ({
+              ...para,
+              align: 'left',
+              rtl: false,
+            })),
+          },
+          boxWidthPx: w,
+          boxHeightPx: vp.heightPx,
+          metrics,
+          vp,
+          media,
+          defaultEaLang,
+          trimEdgeSpacing: true,
+        })
+        const needed = Math.min(p.contentHeight + p.insets.t + p.insets.b, vp.heightPx)
+        if (needed > (rowPx[r] ?? 0)) rowPx[r] = needed
+        return
+      }
       const probe = layoutText({
         body: cell.text,
         boxWidthPx: w,
@@ -869,6 +1065,74 @@ function buildTable(
   }
 }
 
+// the kinds written before PowerPoint's own were added are listed under the entry they draw as
+const entryOf = <K extends string>(kind: K) =>
+  (kind === 'scatter'
+    ? 'scatterStraightMarkers'
+    : kind === 'comboBarLine'
+      ? 'comboBarLineSecondary'
+      : kind) as
+    Exclude<K, 'scatter' | 'comboBarLine'> | 'scatterStraightMarkers' | 'comboBarLineSecondary'
+
+/**
+ * Tick marks, drop lines and high-low lines are drawn at this app's own length and weight,
+ * which is not PowerPoint's measured one: a chart from another application is drawn
+ * without them, as it was.
+ */
+function withoutOwnDrawnParts(m: ChartElement['chart']): ChartElement['chart'] {
+  if (!m.dropLines && !m.hiLowLines && !m.valAxis?.majorTickOut && !m.catAxis?.majorTickOut)
+    return m
+  const { dropLines: _drop, hiLowLines: _hiLow, ...rest } = m
+  const plain = <A extends { majorTickOut?: boolean }>(ax: A | undefined) => {
+    if (!ax) return ax
+    const { majorTickOut: _tick, ...axis } = ax
+    return axis as A
+  }
+  return {
+    ...rest,
+    ...(m.valAxis ? { valAxis: plain(m.valAxis) } : {}),
+    ...(m.catAxis ? { catAxis: plain(m.catAxis) } : {}),
+  }
+}
+
+/** The Change Chart Type entry a model is, or none when no entry describes it */
+function chartPresetKind(
+  m: ChartElement['chart'],
+  kind: import('./render-tree').ChartStyleInfo['kind'],
+): import('./render-tree').ChartStyleInfo['presetKind'] {
+  if (kind === 'unknown') return undefined
+  const stacked = m.grouping === 'stacked' || m.grouping === 'percentStacked'
+  const suffix = m.grouping === 'percentStacked' ? 'PercentStacked' : 'Stacked'
+  if (m.stock) return m.stock.upDownBars ? 'stockOHLC' : 'stockHLC'
+  if (m.surface) {
+    if (m.surface.threeD) return m.surface.wireframe ? 'surfaceWireframe3D' : 'surface3D'
+    return m.surface.wireframe ? 'contourWireframe' : 'contour'
+  }
+  if (kind === 'surface') return undefined
+  if (m.kind === 'scatter')
+    return m.series.some((s) => s.bubbleSizes)
+      ? m.series.some((s) => s.bubble3D)
+        ? 'bubble3D'
+        : 'bubble'
+      : entryOf(scatterSubKind(m))
+  if (m.kind === 'line' && m.line3D) return 'line3D'
+  if (m.kind === 'line') return `line${stacked ? suffix : ''}${lineSubKind(m) || 'Markers'}`
+  if (m.kind === 'area' && m.area3D) return `area3D${stacked ? suffix : ''}`
+  if (m.kind === 'area' && stacked) return `area${suffix}`
+  if (kind === 'comboBarLine') return entryOf(comboSubKind(m))
+  if (isAreaColumnCombo(m)) return 'comboAreaColumn'
+  if (m.kind === 'bar' && m.bar3D && (kind === 'bar3D' || kind === 'barStacked')) {
+    if (m.barDir === 'bar')
+      return m.grouping === 'standard' ? undefined : `barH3D${stacked ? suffix : ''}`
+    return m.grouping === 'standard' ? 'bar3DStandard' : `bar3D${stacked ? suffix : ''}`
+  }
+  if (m.kind === 'bar' && m.barDir === 'bar') {
+    if (kind === 'bar') return 'barH'
+    return kind === 'barStacked' ? `barH${suffix}` : undefined
+  }
+  return kind === 'barStacked' && m.grouping === 'percentStacked' ? 'barPercentStacked' : kind
+}
+
 /** ChartModel → style summary echoed to the Ribbon (kind maps to EditChartOp semantics; horizontal bars count as bar). */
 function chartStyleInfo(m: ChartElement['chart']): import('./render-tree').ChartStyleInfo {
   const kind =
@@ -886,18 +1150,36 @@ function chartStyleInfo(m: ChartElement['chart']): import('./render-tree').Chart
           : m.pseudo3D
             ? 'pie3D'
             : 'pie'
-        : m.kind === 'funnel' || m.kind === 'sunburst'
-          ? 'unknown'
-          : m.kind
+        : m.kind
+  const presetKind = chartPresetKind(m, kind)
+  const labelSpec = chartLabelSpec(m)
   return {
     kind,
+    ...(presetKind ? { presetKind } : {}),
     legendPos: m.legendPos == null ? 'none' : m.legendPos === 'tr' ? 'r' : m.legendPos,
-    dataLabels: !!m.dataLabels,
+    dataLabels: chartHasLabels(m),
     gridlines: !!m.valAxis?.gridColor,
+    ...(labelSpec ? { dataLabelSpec: labelSpec } : {}),
+    ...(m.valAxis?.majorTickOut ? { valAxisTickOut: true } : {}),
+    ...(m.catAxis?.majorTickOut ? { catAxisTickOut: true } : {}),
+    ...(m.catAxis?.hidden ? { catAxisHidden: true } : {}),
+    ...(m.catAxis?.lineHidden ? { catAxisLineHidden: true } : {}),
+    ...(m.dropLines ? { dropLines: true } : {}),
+    ...(m.hiLowLines ? { hiLowLines: true } : {}),
+    ...(m.valAxis?.minorGridColor || m.valAxis?.minorGridAuto ? { minorGridlines: true } : {}),
+    ...(m.dataTable ? { dataTable: true } : {}),
+    ...(m.catAxis?.gridColor ? { catGridlines: true } : {}),
+    ...(m.catAxis?.minorGridColor || m.catAxis?.minorGridAuto ? { catMinorGridlines: true } : {}),
+    ...(m.kind === 'pie' && (m.holePct ?? 0) > 0 ? { holeSizePct: m.holePct } : {}),
     ...(m.title ? { title: m.title } : {}),
+    ...(m.kind === 'pie' && m.series.length === 1 && m.series[0]!.name
+      ? { autoTitle: m.series[0]!.name }
+      : {}),
     ...(m.catAxis?.title ? { catAxisTitle: m.catAxis.title } : {}),
     ...(m.valAxis?.title ? { valAxisTitle: m.valAxis.title } : {}),
     ...(m.gapWidthPct != null ? { gapWidthPct: m.gapWidthPct } : {}),
+    ...(m.overlapPct ? { overlapPct: m.overlapPct } : {}),
+    ...(m.valAxis?.hidden ? { valAxisHidden: true } : {}),
   }
 }
 

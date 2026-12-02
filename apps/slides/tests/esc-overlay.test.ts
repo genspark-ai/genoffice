@@ -71,6 +71,30 @@ describe('useEscOverlay', () => {
     expect(second).toHaveBeenCalledTimes(1)
   })
 
+  it('leaves Escape to the overlay opened last, and to the one under it once that closes', () => {
+    const under = vi.fn()
+    const top = vi.fn()
+    mount(true, under)
+    const upper = createRoot(document.createElement('div'))
+    act(() => upper.render(createElement(Overlay, { open: true, onEscape: top })))
+
+    pressEscape()
+    expect(top).toHaveBeenCalledTimes(1)
+    expect(under).not.toHaveBeenCalled()
+
+    // an overlay that closes itself on Escape (no callback here) still shields the one under it
+    act(() => upper.render(createElement(Overlay, { open: false, onEscape: top })))
+    act(() => upper.render(createElement(Overlay, { open: true })))
+    pressEscape()
+    expect(under).not.toHaveBeenCalled()
+
+    act(() => upper.unmount())
+    expect(seen.open).toBe(true)
+    pressEscape()
+    expect(under).toHaveBeenCalledTimes(1)
+    expect(top).toHaveBeenCalledTimes(1)
+  })
+
   it('stops listening once the overlay closes', () => {
     const onEscape = vi.fn()
     mount(true, onEscape)

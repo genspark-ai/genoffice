@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   computePlayOrder,
+  hiddenSlideAfter,
   finishRehearse,
   formatClock,
   startRehearse,
@@ -39,6 +40,23 @@ describe('computePlayOrder (playback order)', () => {
 
   it('falls back to the starting slide when the result is empty', () => {
     expect(computePlayOrder([{ hidden: true }], 0, [99])).toEqual([0])
+  })
+
+  it('a hidden slide revealed with H joins the order in deck position', () => {
+    expect(computePlayOrder(slides, 0, undefined, new Set([1]))).toEqual([0, 1, 2, 3])
+    expect(computePlayOrder(slides, 3, [3, 1, 0], new Set([1]))).toEqual([3, 1, 0])
+  })
+
+  it('H finds the hidden slide right after the current one, once', () => {
+    const order = computePlayOrder(slides, 0)
+    expect(hiddenSlideAfter(slides, 0, order)).toBe(1)
+    expect(hiddenSlideAfter(slides, 2, order)).toBeNull()
+    expect(hiddenSlideAfter(slides, 3, order)).toBe(4)
+    expect(hiddenSlideAfter(slides, 0, computePlayOrder(slides, 0, undefined, new Set([1])))).toBe(
+      null,
+    )
+    expect(hiddenSlideAfter(slides, 3, [3, 0], [3, 1, 0])).toBe(1)
+    expect(hiddenSlideAfter(slides, 0, [3, 0], [3, 1, 0])).toBeNull()
   })
 
   it('returns no order for an out-of-range start slide', () => {
@@ -84,10 +102,14 @@ describe('advTm (auto-advance time) pptx patch', () => {
   it('with an existing transition, adds advTm on its opening tag; ms=null removes it', () => {
     const withFade = patchSlideTransitionXml(SUFFIX, 'fade')
     const out = patchSlideAdvanceTimeXml(withFade, 5000)
-    expect(out).toContain('<p:transition advTm="5000"><p:fade/></p:transition>')
+    // a Fade carries its duration in a Choice: the time goes on it and on the Fallback
+    expect(out).toContain(
+      '<p:transition spd="med" p14:dur="700" advTm="5000"><p:fade/></p:transition>',
+    )
+    expect(out).toContain('<p:transition spd="med" advTm="5000"><p:fade/></p:transition>')
     const cleared = patchSlideAdvanceTimeXml(out, null)
     expect(readSlideAdvanceTimeXml(cleared)).toBeNull()
-    expect(cleared).toContain('<p:transition><p:fade/></p:transition>')
+    expect(cleared).toContain('<p:transition spd="med" p14:dur="700"><p:fade/></p:transition>')
   })
 
   it('rewriting overwrites the old value instead of stacking attributes', () => {
