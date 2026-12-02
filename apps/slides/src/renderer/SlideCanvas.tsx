@@ -413,6 +413,8 @@ interface Props {
   onEditTableCell: (sourceId: string, row: number, col: number) => void
   /** Double-click an audio/video element: trigger the playback overlay */
   onPlayMedia?: (sourceId: string) => void
+  /** Double-click a plain picture: open it in the zoomable image viewer */
+  onViewImage?: (sourceId: string, dataUrl: string) => void
   /** Double-click a non-text object: activate its contextual ribbon tab */
   onOpenContextTab?: (tab: ContextTab) => void
   /** Right-click: hit element gives sourceId, blank area gives null; table hits include cell model coordinates */
@@ -845,6 +847,7 @@ export function SlideCanvas({
   onTableColResize,
   onTableRowResize,
   onPlayMedia,
+  onViewImage,
   onOpenContextTab,
   onContextMenu,
   images,
@@ -1466,6 +1469,7 @@ export function SlideCanvas({
             onTransformCancel={onTransformCancel}
             onEditTableCell={onEditTableCell}
             onPlayMedia={onPlayMedia}
+            onViewImage={onViewImage}
             onOpenContextTab={onOpenContextTab}
             onDragGuides={(g, sp) => {
               setGuides(g)
@@ -2032,6 +2036,7 @@ interface NodeProps {
   onTransform: Props['onTransform']
   onEditTableCell: Props['onEditTableCell']
   onPlayMedia?: Props['onPlayMedia']
+  onViewImage?: Props['onViewImage']
   onOpenContextTab?: Props['onOpenContextTab']
   onDragGuides: (g: Guide[], spacing?: SpacingIndicator[]) => void
   /** Set by the canvas when Escape cancels the gesture in flight: dragend/transformend restore instead of committing */
@@ -2078,6 +2083,7 @@ function NodeView({
   onTransform,
   onEditTableCell,
   onPlayMedia,
+  onViewImage,
   onOpenContextTab,
   onDragGuides,
   gestureCancelRef,
@@ -2438,6 +2444,7 @@ function NodeView({
               onTransform={onTransform}
               onEditTableCell={onEditTableCell}
               onPlayMedia={onPlayMedia}
+              onViewImage={onViewImage}
               onOpenContextTab={onOpenContextTab}
               onDragGuides={onDragGuides}
               gestureCancelRef={gestureCancelRef}
@@ -2514,6 +2521,7 @@ function NodeView({
     else if (action.kind === 'enterGroup') onGroupDblClick(e)
     else if (action.kind === 'editCell') onEditTableCell(node.sourceId, cell!.row, cell!.col)
     else if (action.kind === 'playMedia') onPlayMedia!(node.sourceId)
+    else if (action.kind === 'viewImage') onViewImage?.(node.sourceId, action.dataUrl)
     else onOpenContextTab?.(action.tab)
   }
   // Empty placeholder: canvas draws a gray click hint (edit canvas only, not in thumbnails/export)

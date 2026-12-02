@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const ar = {
+  appImageZoomIn: 'تكبير',
+  appImageZoomOut: 'تصغير',
+  appImageActualSize: 'الحجم الفعلي',
+  appImageFitWindow: 'ملاءمة النافذة',
+  appImageCloseEsc: 'إغلاق (Esc)',
   redactMenuLabel: 'إخفاء التحديد عن الذكاء الاصطناعي',
   redactDialogDesc:
     'يبقى ما تختاره في المستند وفي الملف؛ يرى النموذج العلامة أدناه. سمِّها ليعرف ما تمثّله.',

@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const zhTW = {
+  appImageZoomIn: '放大',
+  appImageZoomOut: '缩小',
+  appImageActualSize: '实际大小',
+  appImageFitWindow: '适应窗口',
+  appImageCloseEsc: '关闭 (Esc)',
   redactMenuLabel: '把選中的內容對 AI 隱藏',
   redactDialogDesc:
     '選取的內容會留在文件裡，AI 讀到的卻是下面的標記。給它起個名字，AI 才知道它是什麼。',

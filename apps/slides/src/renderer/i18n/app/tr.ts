@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const tr = {
+  appImageZoomIn: 'Yakınlaştır',
+  appImageZoomOut: 'Uzaklaştır',
+  appImageActualSize: 'Gerçek Boyut',
+  appImageFitWindow: 'Pencereye Sığdır',
+  appImageCloseEsc: 'Kapat (Esc)',
   redactMenuLabel: 'Seçimi AI’dan gizle',
   redactDialogDesc:
     'Seçim belgede ve dosyada kalır; model bunun yerine aşağıdaki yer tutucuyu görür. Modelin neyi temsil ettiğini bilmesi için adlandırın.',

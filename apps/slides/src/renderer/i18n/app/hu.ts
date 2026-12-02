@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const hu = {
+  appImageZoomIn: 'Nagyítás',
+  appImageZoomOut: 'Kicsinyítés',
+  appImageActualSize: 'Tényleges méret',
+  appImageFitWindow: 'Ablakhoz igazítás',
+  appImageCloseEsc: 'Bezárás (Esc)',
   redactMenuLabel: 'Kijelölés elrejtése az AI elől',
   redactDialogDesc:
     'A kijelölés megmarad a dokumentumban és a fájlban; a modell helyette az alábbi helyőrzőt látja. Nevezd el úgy, hogy a modell tudja, mit jelent.',

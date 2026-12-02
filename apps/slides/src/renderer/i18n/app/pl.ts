@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const pl = {
+  appImageZoomIn: 'Powiększ',
+  appImageZoomOut: 'Pomniejsz',
+  appImageActualSize: 'Rzeczywisty rozmiar',
+  appImageFitWindow: 'Dopasuj do okna',
+  appImageCloseEsc: 'Zamknij (Esc)',
   redactMenuLabel: 'Ukryj zaznaczenie przed AI',
   redactDialogDesc:
     'Zaznaczona zawartość zostaje w dokumencie i w pliku; model widzi tylko symbol. Nadaj mu nazwę, by wiedział, co oznacza.',

@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const de = {
+  appImageZoomIn: 'Vergrößern',
+  appImageZoomOut: 'Verkleinern',
+  appImageActualSize: 'Originalgröße',
+  appImageFitWindow: 'An Fenster anpassen',
+  appImageCloseEsc: 'Schließen (Esc)',
   redactMenuLabel: 'Auswahl vor der KI verbergen',
   redactDialogDesc:
     'Das Ausgewählte bleibt im Dokument und in der Datei; das Modell sieht nur den Platzhalter. Geben Sie ihm einen Namen.',

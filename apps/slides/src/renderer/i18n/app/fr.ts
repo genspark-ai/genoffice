@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const fr = {
+  appImageZoomIn: 'Zoom avant',
+  appImageZoomOut: 'Zoom arrière',
+  appImageActualSize: 'Taille réelle',
+  appImageFitWindow: 'Ajuster à la fenêtre',
+  appImageCloseEsc: 'Fermer (Échap)',
   redactMenuLabel: 'Masquer la sélection à l’IA',
   redactDialogDesc:
     'La sélection reste dans le document et dans le fichier ; le modèle ne voit que le marqueur ci-dessous. Donnez-lui un nom pour qu’il sache ce qu’il désigne.',
