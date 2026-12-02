@@ -9,7 +9,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path'
 
 /** the subset of Electron's `app` needed here (kept structural: this package has no Electron dependency) */
 export interface PathProvider {
-  getPath(name: 'userData' | 'documents'): string
+  getPath(name: 'userData' | 'documents' | 'home'): string
 }
 
 export const DEFAULT_SAVE_DIR_KEY = 'defaultSaveDir'
@@ -68,8 +68,12 @@ export function isUsableSaveDir(dir: string): boolean {
  * an unplugged drive or with revoked permissions degrades to the fallback
  * instead of breaking silent saves.
  */
-export function resolveDefaultSaveDir(configured: string | null, fallbackDir: string): string {
+export function resolveDefaultSaveDir(
+  configured: string | null,
+  fallback: string | (() => string),
+): string {
   if (configured && isUsableSaveDir(configured)) return configured
+  const fallbackDir = typeof fallback === 'function' ? fallback() : fallback
   if (!isUsableSaveDir(fallbackDir)) throw new Error(`default save dir not usable: ${fallbackDir}`)
   return fallbackDir
 }
@@ -77,6 +81,13 @@ export function resolveDefaultSaveDir(configured: string | null, fallbackDir: st
 /** convenience for the Electron mains: settings lookup + fallback in one call */
 export function configuredDefaultSaveDir(app: PathProvider): string {
   const settingsPath = join(app.getPath('userData'), 'app-settings.json')
-  const fallback = join(app.getPath('documents'), 'GenOffice')
-  return resolveDefaultSaveDir(readDefaultSaveDirSetting(settingsPath), fallback)
+  return resolveDefaultSaveDir(readDefaultSaveDirSetting(settingsPath), () => {
+    let base: string
+    try {
+      base = app.getPath('documents')
+    } catch {
+      base = app.getPath('home')
+    }
+    return join(base, 'GenOffice')
+  })
 }
