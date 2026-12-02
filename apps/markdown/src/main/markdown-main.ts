@@ -56,6 +56,7 @@ import {
 } from './asset-lifecycle'
 import { createMarkdownConversionSession, writeMarkdownConversion } from './conversion-lifecycle'
 import { normalizeMarkdownTheme, type MarkdownTheme } from '../shared/markdown-theme'
+import { normalizeMarkdownPageSize, type MarkdownPageSize } from '../shared/markdown-page'
 import { MARKDOWN_CHANNELS, MAX_PASTED_IMAGE_BYTES } from '../shared/ipc'
 import type {
   ImageHostConfig,
@@ -1137,6 +1138,32 @@ function registerMarkdownIpc(): void {
     },
   )
 
+  // ---- page geometry (view width + PDF export sheet, #2950) ----
+  ipcMain.handle(MARKDOWN_CHANNELS.getMarkdownPageSize, async (): Promise<MarkdownPageSize> => {
+    try {
+      const raw = JSON.parse(await readFile(imageHostConfigPath(), 'utf8'))
+      return normalizeMarkdownPageSize(raw?.markdownPageSize)
+    } catch {
+      return 'auto'
+    }
+  })
+
+  ipcMain.handle(
+    MARKDOWN_CHANNELS.setMarkdownPageSize,
+    async (_e, size: unknown): Promise<MarkdownPageSize> => {
+      const normalized = normalizeMarkdownPageSize(size)
+      let file: Record<string, unknown>
+      try {
+        file = JSON.parse(await readFile(imageHostConfigPath(), 'utf8'))
+      } catch {
+        file = {}
+      }
+      file.markdownPageSize = normalized
+      await atomicWriteFile(imageHostConfigPath(), Buffer.from(JSON.stringify(file, null, 2)))
+      return normalized
+    },
+  )
+
   ipcMain.handle(
     MARKDOWN_CHANNELS.uploadImage,
     async (
@@ -1259,7 +1286,7 @@ function registerMarkdownIpc(): void {
             )
       if (picked.canceled || !picked.filePath) return { ok: true, canceled: true }
       try {
-        const pdf = await printMarkdownPdf(request.html)
+        const pdf = await printMarkdownPdf(request.html, request.pageSize)
         await writeFile(picked.filePath, pdf)
         openExportedPdf(picked.filePath)
         return { ok: true, path: picked.filePath }
