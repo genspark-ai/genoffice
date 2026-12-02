@@ -1192,6 +1192,18 @@ function parseWorkbookFile(input: unknown): WorkbookFile {
         typeof table.showRowStripes !== 'boolean' ||
         typeof table.showColumnStripes !== 'boolean' ||
         (table.filterActive !== undefined && typeof table.filterActive !== 'boolean') ||
+        (table.filterColumns !== undefined &&
+          (!Array.isArray(table.filterColumns) ||
+            table.filterColumns.length > 1_000 ||
+            table.filterColumns.some((column: unknown) => {
+              // reuse the worksheet criteria guard: same shape, throw on junk
+              try {
+                parseAutoFilterColumn(column)
+                return false
+              } catch {
+                return true
+              }
+            }))) ||
         !isOptionalString(table.styleName) ||
         !isOptionalString(table.name) ||
         (table.columns !== undefined &&
@@ -1231,6 +1243,9 @@ function parseWorkbookFile(input: unknown): WorkbookFile {
         showRowStripes: table.showRowStripes,
         showColumnStripes: table.showColumnStripes,
         ...(table.filterActive === undefined ? {} : { filterActive: table.filterActive }),
+        ...(table.filterColumns === undefined
+          ? {}
+          : { filterColumns: table.filterColumns.map(parseAutoFilterColumn) }),
         ...(table.name === undefined ? {} : { name: table.name }),
         ...(table.columns === undefined ? {} : { columns: table.columns }),
         ...(table.styleName === undefined ? {} : { styleName: table.styleName }),

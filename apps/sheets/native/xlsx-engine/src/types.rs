@@ -282,6 +282,11 @@ pub struct TableInfo {
     /// stripes by visible order instead of physical row parity.
     #[serde(skip_serializing_if = "is_false")]
     pub filter_active: bool,
+    /// The autoFilter's live per-column criteria (same shape as the sheet
+    /// level's auto_filter_columns); colId is table-relative per OOXML.
+    /// Color/icon/dynamic/top10-only columns stay criteria-less.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub filter_columns: Vec<FilterColumnCriteria>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
