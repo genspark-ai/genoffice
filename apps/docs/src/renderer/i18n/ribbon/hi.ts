@@ -1670,6 +1670,7 @@ export const hi = {
   ribbonAsianSelect: 'पहले पाठ चुनें (एक ही अनुच्छेद में)',
   ribbonPgBase: 'आधार पाठ',
   ribbonPgRuby: 'ध्वन्यात्मक पाठ',
+  ribbonPgAutoReading: 'डिफ़ॉल्ट रीडिंग',
   ribbonPgDistance: 'रूबी पाठ की दूरी',
   ribbonEqOptTitle: 'समीकरण विकल्प',
   ribbonEqOptFont: 'गणित क्षेत्रों के लिए डिफ़ॉल्ट फ़ॉन्ट:',

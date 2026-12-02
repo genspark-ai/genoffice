@@ -1670,6 +1670,7 @@ export const ms = {
   ribbonAsianSelect: 'Pilih teks dahulu (dalam satu perenggan)',
   ribbonPgBase: 'Teks asas',
   ribbonPgRuby: 'Teks fonetik',
+  ribbonPgAutoReading: 'Bacaan lalai',
   ribbonPgDistance: 'Jarak teks fonetik',
   ribbonEqOptTitle: 'Pilihan Persamaan',
   ribbonEqOptFont: 'Fon lalai untuk kawasan matematik:',

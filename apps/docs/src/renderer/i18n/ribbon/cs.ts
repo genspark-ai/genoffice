@@ -1660,6 +1660,7 @@ export const cs = {
   ribbonAsianSelect: 'Nejprve vyberte text (v jednom odstavci)',
   ribbonPgBase: 'Základní text',
   ribbonPgRuby: 'Fonetický text',
+  ribbonPgAutoReading: 'Výchozí čtení',
   ribbonPgDistance: 'Vzdálenost fonetického textu',
   ribbonEqOptTitle: 'Možnosti rovnic',
   ribbonEqOptFont: 'Výchozí písmo matematických oblastí:',
