@@ -83,8 +83,8 @@ export const zh = {
   appScSpikeInsert: '插入图文场内容',
   appScPromoteHeading: '提升标题级别',
   appScDemoteHeading: '降低标题级别',
-  appScOutlineExpand: '展开标题（大纲视图）',
-  appScOutlineCollapse: '折叠标题（大纲视图）',
+  appScOutlineExpand: '展开标题',
+  appScOutlineCollapse: '折叠标题',
   appScLockFields: '锁定域',
   appScUnlockFields: '解除域锁定',
   appScUnlinkFields: '取消域链接',
@@ -301,6 +301,7 @@ export const zh = {
   // Compare
   appCombineDone:
     '已与 {name} 合并:插入 {ins} 处,删除 {del} 处,格式更改 {fmt} 处,修订作者为 {author}。',
+  appCombineMoved: '移动 {n} 处。',
   appCombineSame: '{name} 与当前文档文字相同,无需合并。',
   appCombineSkipped: '有差异但保持原样的表格或对象:{n} 个。',
   appCombineUnrelated: '{name} 与当前文档没有相同的段落,未合并。',
@@ -350,6 +351,9 @@ export const zh = {
   appSaveShortcutTip: '保存 (⌘S)',
   appUndo: '撤销',
   appRedo: '恢复',
+  appUndoNamed: '撤销{name}',
+  appRedoNamed: '恢复{name}',
+  appUndoTyping: '键入',
   // Start screen
   appStartOpening: '正在打开…',
   appDocPwdTitle: '文档已加密',

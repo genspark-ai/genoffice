@@ -69,11 +69,15 @@ describe('Insert → Comment', () => {
     expect(onCommand).toHaveBeenCalledWith('insert-comment')
   })
 
-  it('is disabled with nothing to anchor on', () => {
+  it('is live beside no word, and disabled in a paragraph that holds no text', () => {
     editor.destroy()
     editor = makeEditor('... ...')
-    const btn = renderInsertTab()
-    expect(btn.disabled).toBe(true)
+    expect(renderInsertTab().disabled).toBe(false)
+    editor.commands.setContent({
+      type: 'doc',
+      content: [{ type: 'docParagraph', content: [{ type: 'hardBreak' }] }],
+    })
+    expect(renderInsertTab().disabled).toBe(true)
   })
 
   it('is live in an empty paragraph, which holds the comment itself', () => {

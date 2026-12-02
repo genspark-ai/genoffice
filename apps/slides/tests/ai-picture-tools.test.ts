@@ -46,7 +46,6 @@ function mkAccess(): DeckAccess {
     applySlide: () => {},
     applyDeck: () => {},
     fitWidthPx: 1280,
-    retryBackoffMs: 0,
   } as unknown as DeckAccess
 }
 

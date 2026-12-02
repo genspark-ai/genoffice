@@ -24,6 +24,8 @@ export interface SpellTarget {
   pos: number | null
   /** the browser has the word marked, so its own replacement keeps the other marks of the paragraph */
   marked: boolean
+  /** the word is in the header or footer being edited, and `pos` is a position there */
+  story?: boolean
 }
 
 const SUGGESTIONS_SHOWN = 5
@@ -31,8 +33,9 @@ const SUGGESTIONS_SHOWN = 5
 /** Word's menu on a misspelled word: suggestions, Ignore, Ignore All, Add to Dictionary, AutoCorrect, Spelling… */
 export function spellRows(target: SpellTarget, canEdit: boolean): CtxRow[] {
   const { word, pos, marked } = target
+  const story = target.story ? { story: true } : {}
   const offered = target.suggestions.slice(0, SUGGESTIONS_SHOWN)
-  const pick = (to: string) => JSON.stringify({ pos, word, to, marked })
+  const pick = (to: string) => JSON.stringify({ pos, word, to, marked, ...story })
   const suggestions: CtxEntry[] = offered.map((to) => ({
     id: 'spell-suggestion',
     label: to,
@@ -50,7 +53,7 @@ export function spellRows(target: SpellTarget, canEdit: boolean): CtxRow[] {
       id: 'spell-ignore-once',
       labelKey: 'appSpellingIgnoreOnce',
       command: 'spell-ignore-once',
-      payload: JSON.stringify({ pos, word }),
+      payload: JSON.stringify({ pos, word, ...story }),
       disabled: pos === null,
     },
     {
@@ -81,7 +84,8 @@ export function spellRows(target: SpellTarget, canEdit: boolean): CtxRow[] {
       labelKey: 'ribbonSpellcheckBtn',
       ellipsis: true,
       command: 'tools-spelling',
-      payload: pos === null ? undefined : String(pos),
+      // the dialog walks the body: a position of a header is not one of its own
+      payload: pos === null || target.story ? undefined : String(pos),
     },
   ]
 }

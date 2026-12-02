@@ -6,9 +6,11 @@
  */
 import {
   ANIM_DIRECTIONS,
+  animDirectionFits,
   ANIM_EFFECTS,
   ANIM_TRIGGERS,
   animClassOf,
+  animDefaultDuration,
   elementDurableId,
   elementSpid,
   getSlideAnimations,
@@ -62,6 +64,11 @@ function elementBySpid(elements: SlideElement[], spid: number): SlideElement | u
   return undefined
 }
 
+function triggerRef(slide: Slide, spid: number): string | null {
+  const el = elementBySpid(slide.elements, spid)
+  return el ? (elementDurableId(el) ?? el.id) : null
+}
+
 /** The slide's timeline flattened for read surfaces (CLI `slides read`, AI context). */
 export function listSlideAnimations(slide: Slide): AnimationEntry[] {
   return getSlideAnimations(slide).map((a, seq) => {
@@ -79,7 +86,9 @@ export function listSlideAnimations(slide: Slide): AnimationEntry[] {
       ...(a.paragraph != null ? { paragraph: a.paragraph } : {}),
       ...(a.motionPath ? { motionPath: a.motionPath } : {}),
       ...(a.preset ? { preset: a.preset } : {}),
+      ...(a.pathPreset != null ? { preset: { id: a.pathPreset, cls: 'path', sub: 0 } } : {}),
       ...(a.presetXml ? { custom: true as const } : {}),
+      ...(a.triggerSpid != null ? { triggeredBy: triggerRef(slide, a.triggerSpid) } : {}),
     }
   })
 }
@@ -123,14 +132,6 @@ const CLASS_DEFAULT_EFFECT: Record<string, AnimEffectKind> = {
   exit: 'fadeOut',
   path: 'motionPath',
   mediacall: 'mediaPlay',
-}
-
-function defaultDuration(effect: AnimEffectKind): number {
-  if (effect === 'appear' || effect === 'disappear' || isMediaEffect(effect)) return 0
-  if (effect === 'spin' || effect === 'grow' || effect === 'bounce' || effect === 'motionPath')
-    return 2000
-  if (effect === 'pulse' || effect === 'teeter') return 1000
-  return 500
 }
 
 function parseEffect(op: Op): AnimEffectKind | undefined {
@@ -247,7 +248,7 @@ function buildAnimation(op: Op, el: SlideElement): SlideAnimation {
     spid,
     effect,
     trigger: parseTrigger(op),
-    durationMs: parseMs(op, 'duration', defaultDuration(effect)),
+    durationMs: parseMs(op, 'duration', animDefaultDuration(effect)),
     delayMs: parseMs(op, 'delay', 0),
   }
   if (isMediaEffect(effect)) {
@@ -269,6 +270,11 @@ function buildAnimation(op: Op, el: SlideElement): SlideAnimation {
     if (!DIRECTIONAL.has(effect)) {
       throw new GuidedError(
         `op "${op.op}": "direction" only applies to ${[...DIRECTIONAL].join('/')}, not ${effect}.`,
+      )
+    }
+    if (!animDirectionFits(effect, d)) {
+      throw new GuidedError(
+        `op "${op.op}": "${d}" is a flyIn/flyOut direction; ${effect} takes top, bottom, left or right.`,
       )
     }
     anim.direction = d

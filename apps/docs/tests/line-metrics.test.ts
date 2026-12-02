@@ -70,6 +70,7 @@ import {
   krCharsetRoute,
   isEaLayoutFace,
   cjkDeclaredLineFactor,
+  lineFactorDecision,
   lineHeightFactor,
   setEmbeddedLineMetrics,
   simsunGapLineFactor,
@@ -1499,10 +1500,29 @@ describe('Segoe UI (M365 cloud face)', () => {
       ['Segoe Print', 1.7651],
       ['Segoe Script', 1.606],
     ]
+    // pitch of the 12 pt probe lines, read on a 0.24 pt grid
+    const probed: Record<string, number> = {
+      'Segoe UI Emoji': 12.84,
+      'Segoe Print': 21.21,
+      'Segoe Script': 19.2,
+    }
     for (const [name, factor] of own) {
       expect(lineHeightFactor(name)).toBe(factor)
-      expect(cssFontFamily(name)).not.toContain("'Segoe UI GO'")
+      expect(Math.abs(lineHeightFactor(name) * 12 - probed[name]), name).toBeLessThan(0.12)
+      expect(fontBoxCss(cssFontFamily(name)), name).toEqual([
+        '--doc-font-box:initial',
+        '--doc-font-skew:initial',
+      ])
     }
+    expect(cssFontFamily('Segoe Print')).not.toContain("'Segoe UI GO'")
+    expect(cssFontFamily('Segoe Script')).not.toContain("'Segoe UI GO'")
+  })
+  it('Segoe UI Emoji borrows the Segoe UI advances, not its line (Word 2026-11-09, 2026-11-26)', () => {
+    expect(cssFontFamily('Segoe UI Emoji')).toBe(
+      "'Segoe UI Emoji','Segoe UI GO','Noto Sans CJK GO','GenOffice PUA Blank',sans-serif",
+    )
+    expect(lineFactorDecision('Segoe UI Emoji')).toEqual({ factor: 1.0698, source: 'pin' })
+    expect(lineHeightFactor('Segoe UI Emoji')).not.toBe(lineHeightFactor('Segoe UI'))
   })
   it('Helvetica keeps its pin under a style word; prefixed names follow the resolver (Word probe 2026-11-09)', () => {
     expect(lineHeightFactor('Helvetica')).toBe(1.2)

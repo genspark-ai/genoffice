@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./math": "./src/math.ts",
+    "./doc-properties": "./src/doc-properties.ts",
     "./metafile": "./src/metafile.ts",
     "./zip-splice": "./src/zip-splice.ts",
     "./lazy-media": "./src/lazy-media.ts"

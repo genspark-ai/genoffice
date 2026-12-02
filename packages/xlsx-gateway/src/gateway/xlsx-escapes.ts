@@ -30,18 +30,34 @@ const XML_NAMED_ENTITIES: Record<string, string> = {
 /// Single-pass decode of the XML named entities plus numeric character
 /// references (&#dd; / &#xhh;), which some producers use for non-ASCII text.
 export function decodeXmlText(input: string): string {
+  const codeOf = (ref: string): number =>
+    ref[0] === 'x' || ref[0] === 'X' ? Number.parseInt(ref.slice(1), 16) : Number(ref)
+  // the low half of a pair already written out with its high half
+  let consumedAt = -1
   return input.replace(
-    /&(?:#x([0-9A-Fa-f]+)|#([0-9]+)|(quot|apos|lt|gt|amp));/g,
-    (match, hex: string | undefined, dec: string | undefined, named: string | undefined) => {
+    /&(?:#(x[0-9A-Fa-f]+|[0-9]+)|(quot|apos|lt|gt|amp));(?=(?:&#(x[0-9A-Fa-f]+|[0-9]+);)?)/g,
+    (
+      match,
+      ref: string | undefined,
+      named: string | undefined,
+      next: string | undefined,
+      offset: number,
+    ) => {
       if (named !== undefined) return XML_NAMED_ENTITIES[named] ?? match
-      const code = hex !== undefined ? Number.parseInt(hex, 16) : Number(dec)
-      // a lone surrogate cannot be carried by XML 1.0 — keep the reference
-      // text, the same rule _xHHHH_ decoding applies, so a resave stays valid
-      return code >= 0xd800 && code <= 0xdfff
-        ? match
-        : code <= 0x10ffff
-          ? String.fromCodePoint(code)
-          : match
+      if (offset === consumedAt) return ''
+      const code = codeOf(ref!)
+      if (code >= 0xd800 && code <= 0xdfff) {
+        // some producers write an astral character as two surrogate references
+        const low = next === undefined ? -1 : codeOf(next)
+        if (code <= 0xdbff && low >= 0xdc00 && low <= 0xdfff) {
+          consumedAt = offset + match.length
+          return String.fromCharCode(code, low)
+        }
+        // a lone surrogate cannot be carried by XML 1.0 — keep the reference
+        // text, the same rule _xHHHH_ decoding applies, so a resave stays valid
+        return match
+      }
+      return code <= 0x10ffff ? String.fromCodePoint(code) : match
     },
   )
 }

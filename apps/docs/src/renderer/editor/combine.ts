@@ -49,6 +49,8 @@ export interface CombineOptions {
   tables?: boolean
   /** paragraphs and text that differ in their formatting alone are tracked formatting changes */
   formatting?: boolean
+  /** text taken out in one place and brought in at another is one move, not a deletion and an insertion */
+  moves?: boolean
   /**
    * The open document is the revised one and the other the original: what only
    * the open document has is marked inserted, what only the other has comes in
@@ -70,6 +72,8 @@ export interface CombineSummary {
   deletions: number
   /** text and paragraphs whose formatting alone changed */
   formatChanges: number
+  /** paragraphs and stretches of text that changed place */
+  moves: number
   /** tables, objects and inline objects that differ and were left as they are */
   skipped: number
   /** false when the two documents share no paragraph: nothing is written then */
@@ -83,6 +87,8 @@ const TABLE_TYPES = new Set(['docTable', 'docTableRow', 'docTableCell', 'docTabl
 const ATOM = '\uFFFC'
 const ATOM_FIRST = 0xe000
 const ATOM_LAST = 0xefff
+/** a moved stretch inside a paragraph is at least this many words, as in the new-document comparison */
+const MOVE_MIN_WORDS = 4
 const isAtom = (ch: string | undefined): boolean =>
   ch === ATOM ||
   (ch !== undefined && ch.charCodeAt(0) >= ATOM_FIRST && ch.charCodeAt(0) <= ATOM_LAST)
@@ -293,10 +299,62 @@ export function combineIntoTransaction(
     insertions: 0,
     deletions: 0,
     formatChanges: 0,
+    moves: 0,
     skipped: 0,
     related: true,
   }
   const ops: Op[] = []
+
+  /**
+   * Text the comparison takes out of this document or brings into it. One
+   * with a single twin on the other side is a move: both take its name once
+   * the whole document is planned, so the ops read `move` only when they run.
+   */
+  interface Stretch {
+    coming: boolean
+    key: string
+    move: string | null
+  }
+  const stretches: Stretch[] = []
+  const stretch = (coming: boolean, text: string, minWords = 1): Stretch | null => {
+    if (!options.moves || Array.from(text).some(isAtom)) return null
+    const spaced = text.replace(/\s+/g, ' ').trim()
+    if (!spaced || spaced.split(' ').length < minWords) return null
+    const found: Stretch = { coming, key: ignore.case ? spaced.toLowerCase() : spaced, move: null }
+    stretches.push(found)
+    return found
+  }
+  const moved = (mark: Mark, of: Stretch | null | undefined): Mark =>
+    of?.move ? mark.type.create({ ...mark.attrs, move: of.move }) : mark
+  const movedIn = (nodes: PmNode[], of: Stretch | null | undefined): PmNode[] =>
+    of?.move
+      ? nodes.map((node) =>
+          node.mark(node.marks.map((mark) => (mark.eq(comingMark) ? moved(mark, of) : mark))),
+        )
+      : nodes
+  const incomingStretch = new WeakMap<PmNode, Stretch>()
+  const movedParagraph = (node: PmNode): PmNode => {
+    const of = incomingStretch.get(node)
+    if (!of?.move) return node
+    const children: PmNode[] = []
+    node.forEach((child) => children.push(child))
+    return node.type.create(
+      { ...node.attrs, blockRevision: null, ...movedMarkAttrs(comingKind, comingMarkAttr) },
+      movedIn(children, of),
+    )
+  }
+  /** a paragraph that moved whole says so on its mark, as a comparison opened in a new document reads back */
+  const movedMarkAttrs = (kind: 'ins' | 'del', markAttr: string) => ({
+    [markAttr]: markRecord,
+    moveRevision: kind === 'del' ? 'from' : 'to',
+  })
+  const untracked = (node: PmNode): boolean => {
+    let plain = !node.attrs.paraMarkIns && !node.attrs.paraMarkDel
+    node.forEach((child) => {
+      if (trackedState(child.marks)) plain = false
+    })
+    return plain
+  }
 
   const left: Array<Unit & { node: PmNode; pos: number }> = []
   doc.forEach((node, pos) => {
@@ -447,7 +505,7 @@ export function combineIntoTransaction(
   }
 
   /** strike [from, to) of the compared text; a picture or an equation goes with it, any other object stays */
-  const strike = (text: LeftText, from: number, to: number): boolean => {
+  const strike = (text: LeftText, from: number, to: number, of?: Stretch | null): boolean => {
     let struck = false
     let i = from
     while (i < to) {
@@ -460,7 +518,7 @@ export function combineIntoTransaction(
       while (end < to && text.text[end] !== ATOM && text.at[end] === text.end[end - 1]) end++
       const a = text.at[i]!
       const b = text.end[end - 1]!
-      ops.push({ pos: a, run: (t) => t.addMark(a, b, goingMark) })
+      ops.push({ pos: a, run: (t) => t.addMark(a, b, moved(goingMark, of)) })
       struck = true
       i = end
     }
@@ -668,10 +726,13 @@ export function combineIntoTransaction(
       } else if (chunk.kind === 'del') {
         let struck = false
         let i = chunk.left![0]
+        const of = l.tracked.slice(i, chunk.left![1]).some(Boolean)
+          ? null
+          : stretch(false, l.text.slice(i, chunk.left![1]), MOVE_MIN_WORDS)
         while (i < chunk.left![1]) {
           let end = i
           while (end < chunk.left![1] && l.tracked[end] === l.tracked[i]) end++
-          if (!l.tracked[i] && strike(l, i, end)) struck = true
+          if (!l.tracked[i] && strike(l, i, end, of)) struck = true
           i = end
         }
         if (struck) summary.deletions++
@@ -680,9 +741,12 @@ export function combineIntoTransaction(
         const nodes = insertedInline(r, chunk.right![0], chunk.right![1])
         if (nodes.length === 0) continue
         const at = consumed === 0 ? pos + 1 : l.end[consumed - 1]!
-        ops.push({ pos: at, run: (t) => t.insert(at, nodes) })
-        if (theirs.slice(chunk.right![0], chunk.right![1]).some((flag) => !flag))
-          summary.insertions++
+        const fresh = theirs.slice(chunk.right![0], chunk.right![1])
+        const of = fresh.some(Boolean)
+          ? null
+          : stretch(true, r.text.slice(chunk.right![0], chunk.right![1]), MOVE_MIN_WORDS)
+        ops.push({ pos: at, run: (t) => t.insert(at, movedIn(nodes, of)) })
+        if (fresh.some((flag) => !flag)) summary.insertions++
       }
     }
   }
@@ -703,13 +767,15 @@ export function combineIntoTransaction(
           formatRuns(l, r, chunk.left![0], chunk.right![0], chunk.left![1] - chunk.left![0])
         consumed = chunk.left![1]
       } else if (chunk.kind === 'del') {
-        if (strike(l, chunk.left![0], chunk.left![1])) summary.deletions++
+        const of = stretch(false, l.text.slice(chunk.left![0], chunk.left![1]), MOVE_MIN_WORDS)
+        if (strike(l, chunk.left![0], chunk.left![1], of)) summary.deletions++
         consumed = chunk.left![1]
       } else {
         const nodes = insertedInline(r, chunk.right![0], chunk.right![1])
         if (nodes.length === 0) continue
         const at = consumed === 0 ? pos + 1 : l.end[consumed - 1]!
-        ops.push({ pos: at, run: (t) => t.insert(at, nodes) })
+        const of = stretch(true, r.text.slice(chunk.right![0], chunk.right![1]), MOVE_MIN_WORDS)
+        ops.push({ pos: at, run: (t) => t.insert(at, movedIn(nodes, of)) })
         summary.insertions++
       }
     }
@@ -739,18 +805,22 @@ export function combineIntoTransaction(
         run: (t) => t.setNodeMarkup(pos, undefined, { ...node.attrs, [goingMarkAttr]: markRecord }),
       })
     } else {
+      const of =
+        pendingInsertion || !untracked(node) ? null : stretch(false, leftText(node, pos).text)
       ops.push({
         pos,
         run: (t) => {
           if (!pendingInsertion)
             t.setNodeMarkup(pos, undefined, {
               ...node.attrs,
-              blockRevision: { kind: goingKind, ...record },
+              ...(of?.move
+                ? movedMarkAttrs(goingKind, goingMarkAttr)
+                : { blockRevision: { kind: goingKind, ...record } }),
             })
           // text someone already struck keeps that record
           node.forEach((child, offset) => {
             if (hasMark(child.marks, 'del')) return
-            t.addMark(pos + 1 + offset, pos + 1 + offset + child.nodeSize, goingMark)
+            t.addMark(pos + 1 + offset, pos + 1 + offset + child.nodeSize, moved(goingMark, of))
           })
         },
       })
@@ -794,7 +864,13 @@ export function combineIntoTransaction(
     } else if (content.length === 0) attrs[comingMarkAttr] = markRecord
     else attrs.blockRevision = { kind: comingKind, ...record }
     if (!whole && !inside) summary.insertions++
-    return schema.nodes[type]!.create(attrs, content)
+    const node = schema.nodes[type]!.create(attrs, content)
+    const of =
+      !whole && !inside && content.length > 0 && !theirs.some(Boolean)
+        ? stretch(true, text.text)
+        : null
+    if (of) incomingStretch.set(node, of)
+    return node
   }
 
   /** a table, row or cell of the other document as a node of this one, every paragraph in it coming in */
@@ -860,7 +936,7 @@ export function combineIntoTransaction(
       return
     }
     const node = incomingParagraph(json, at)
-    if (node) ops.push({ pos: at, run: (t) => t.insert(at, node) })
+    if (node) ops.push({ pos: at, run: (t) => t.insert(at, movedParagraph(node)) })
   }
 
   /** every piece of text in [from, to) that is not already struck goes */
@@ -1541,6 +1617,23 @@ export function combineIntoTransaction(
     } else if (mine.kind === 'text') diffParagraph(mine.node, mine.pos, theirs.json)
     else if (mine.kind === 'table') diffTable(mine, theirs.json, mine.text === theirs.text)
     else if (mine.text !== theirs.text) summary.skipped++
+  }
+
+  const twins = new Map<string, { coming: Stretch[]; going: Stretch[] }>()
+  for (const found of stretches) {
+    const sides = twins.get(found.key) ?? { coming: [], going: [] }
+    sides[found.coming ? 'coming' : 'going'].push(found)
+    twins.set(found.key, sides)
+  }
+  for (const { coming, going } of twins.values()) {
+    if (coming.length !== 1 || going.length !== 1) continue
+    let n = 1
+    while (moveNames.has(`move${n}`)) n++
+    moveNames.add(`move${n}`)
+    coming[0]!.move = going[0]!.move = `move${n}`
+    summary.moves++
+    summary.insertions--
+    summary.deletions--
   }
 
   // last position first, and at one position the later op first, so every

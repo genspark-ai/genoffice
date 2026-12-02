@@ -152,15 +152,13 @@ describe('menu command state', () => {
   })
 
   it('at a bare caret the commands that act on a selection are greyed out', () => {
-    const needs = ['format-fit-text', 'insert-autotext-new'] as const
+    const needs = ['convert-text-to-table', 'format-fit-text', 'insert-autotext-new'] as const
     const caret = disabled({ hasSelection: false })
     for (const id of needs) {
       expect(caret.has(id), id).toBe(true)
       expect(disabled({}).has(id), id).toBe(false)
     }
     expect([...caret].filter((id) => !id.startsWith('table-')).sort()).toEqual([...needs])
-    // Convert Text to Table takes the caret's paragraph when nothing is selected
-    expect(caret.has('convert-text-to-table')).toBe(false)
   })
 
   it('with a picture selected the commands that work on text or put some at the caret are greyed out', () => {
@@ -304,6 +302,16 @@ describe('menu command state', () => {
     expect(off.has('undo')).toBe(true)
     expect(off.has('redo')).toBe(false)
     expect(disabled({ canUndo: true, canRedo: false }).has('redo')).toBe(true)
+  })
+
+  it('Undo and Redo carry the name of their step only while they are available', () => {
+    const named = state({ undoName: 'Typing', redoName: 'Bold' })
+    expect(named.undoName).toBe('Typing')
+    expect(named.redoName).toBe('Bold')
+    const off = state({ canUndo: false, canRedo: false, undoName: 'Typing', redoName: 'Bold' })
+    expect('undoName' in off).toBe(false)
+    expect('redoName' in off).toBe(false)
+    expect('undoName' in state({ undoName: null })).toBe(false)
   })
 
   it('Repeat is Redo while there is something to redo, else the last command, else greyed out', () => {

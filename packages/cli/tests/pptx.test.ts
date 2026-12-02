@@ -221,6 +221,33 @@ describe('genoffice create/slides (pptx ops)', () => {
   })
 })
 
+describe('date fields in the read-out', () => {
+  it('reads a date field as the date now, and leaves the text the file caches', async () => {
+    const dir = tempDir()
+    const out = join(dir, 'date-field.pptx')
+    const create = opsFile(dir, 'create.json', [
+      {
+        op: 'addElement',
+        target: { slide: 0 },
+        kind: 'textbox',
+        offset: { x: INCH, y: INCH, cx: 4 * INCH, cy: INCH },
+        paragraphs: [
+          { runs: [{ text: 'As of ' }, { text: '1/3/2020', field: 'datetime1' }, { text: '.' }] },
+        ],
+      },
+    ])
+    expect((await run(['create', '--type', 'pptx', '--ops', create, '--out', out])).code).toBe(0)
+    const read = await run(['slides', 'read', out, '--json'])
+    const [box] = read.json().detail.pages[0].elements as Array<{ text: string }>
+    expect(box!.text).toMatch(/^As of \d{1,2}\/\d{1,2}\/\d{4}\.$/)
+    expect(box!.text).not.toContain('1/3/2020')
+    const zip = await JSZip.loadAsync(readFileSync(out))
+    expect(await zip.file('ppt/slides/slide1.xml')!.async('string')).toContain(
+      '<a:t>1/3/2020</a:t></a:fld>',
+    )
+  })
+})
+
 describe('local picture files', () => {
   it('fills the ext the op needs from the file name', async () => {
     const { inlineLocalFiles } = await import('../src/formats/pptx')
@@ -477,13 +504,14 @@ describe('slides animations and equations', () => {
     expect(page.animations[0].direction).toBe('left')
     expect(page.animations[0].durationMs).toBe(800)
     expect(page.elements[0].text).toContain('a/b')
+    expect(page.elements[0].equations).toEqual(['\\frac{a}{b}'])
 
     const zip = await JSZip.loadAsync(readFileSync(out))
     const slideXml = await zip.file('ppt/slides/slide1.xml')!.async('string')
     expect(slideXml).toContain('<p:timing>')
     expect(slideXml).toContain('presetClass="entr" presetSubtype="8"')
     expect(slideXml).toContain('<a14:m><m:oMathPara')
-    expect(slideXml).toMatch(/<mc:Fallback><a:r>[\s\S]*<a:t>a\/b<\/a:t>/)
+    expect(slideXml).toMatch(/<mc:Fallback><p:sp>[\s\S]*<a:t>a\/b<\/a:t>/)
 
     const remove = opsFile(dir, 'remove.json', [
       { op: 'removeAnimation', target: { slide: 0 }, seq: 0 },
@@ -568,5 +596,134 @@ describe('setLink / setText named show actions', () => {
     const rejected = await run(['slides', 'apply', out, '--ops', bad, '--json'])
     expect(rejected.code).not.toBe(0)
     expect(JSON.stringify(rejected.json())).toContain('nextslide, previousslide, firstslide')
+  })
+
+  it('setAction writes a mouse-over action and the highlight, and read reports them', async () => {
+    const dir = tempDir()
+    const out = join(dir, 'action-settings.pptx')
+    const create = opsFile(dir, 'create.json', [
+      {
+        op: 'addElement',
+        target: { slide: 0 },
+        kind: 'actionButtonHome',
+        offset: { x: INCH, y: INCH, cx: INCH, cy: INCH },
+      },
+    ])
+    expect((await run(['create', '--type', 'pptx', '--ops', create, '--out', out])).code).toBe(0)
+    const before = await run(['slides', 'read', out, '--json'])
+    const [button] = before.json().detail.pages[0].elements as Array<{ id: string }>
+    const edit = opsFile(dir, 'edit.json', [
+      {
+        op: 'setAction',
+        target: { slide: 0, el: button!.id },
+        click: { link: { kind: 'action', action: 'firstslide' }, highlight: true },
+        hover: { link: { kind: 'action', action: 'endshow' } },
+      },
+    ])
+    expect((await run(['slides', 'apply', out, '--ops', edit, '--json'])).code).toBe(0)
+
+    const zip = await JSZip.loadAsync(readFileSync(out))
+    const slideXml = await zip.file('ppt/slides/slide1.xml')!.async('string')
+    expect(slideXml).toContain('prst="actionButtonHome"')
+    expect(slideXml).toMatch(/<a:hlinkClick [^>]*jump=firstslide" highlightClick="1"\/>/)
+    expect(slideXml).toMatch(/<a:hlinkHover [^>]*jump=endshow"\/>/)
+
+    const after = await run(['slides', 'read', out, '--json'])
+    const [read] = after.json().detail.pages[0].elements as Array<{
+      link?: unknown
+      actions?: unknown
+    }>
+    expect(read!.link).toEqual({ kind: 'action', action: 'firstslide' })
+    expect(read!.actions).toEqual({
+      click: { link: { kind: 'action', action: 'firstslide' }, highlight: true },
+      hover: { link: { kind: 'action', action: 'endshow' } },
+    })
+  })
+
+  it('setAction links to a custom show, and read lists the shows and the link', async () => {
+    const dir = tempDir()
+    const out = join(dir, 'action-custom-show.pptx')
+    const create = opsFile(dir, 'create.json', [
+      {
+        op: 'addElement',
+        target: { slide: 0 },
+        kind: 'actionButtonHome',
+        offset: { x: INCH, y: INCH, cx: INCH, cy: INCH },
+      },
+      { op: 'setCustomShows', shows: [{ id: 4, name: 'Short', slideIndexes: [0] }] },
+    ])
+    expect((await run(['create', '--type', 'pptx', '--ops', create, '--out', out])).code).toBe(0)
+    const before = (await run(['slides', 'read', out, '--json'])).json().detail
+    expect(before.customShows).toEqual([{ id: 4, name: 'Short', slides: [0] }])
+    const target = { slide: 0, el: before.pages[0].elements[0].id as string }
+
+    const missing = opsFile(dir, 'missing.json', [
+      { op: 'setAction', target, click: { link: { kind: 'customshow', id: 5 } } },
+    ])
+    const refused = await run(['slides', 'apply', out, '--ops', missing, '--json'])
+    expect(refused.code).not.toBe(0)
+    expect(JSON.stringify(refused.json())).toContain('no custom show has id 5')
+
+    const edit = opsFile(dir, 'edit.json', [
+      { op: 'setAction', target, click: { link: { kind: 'customshow', id: 4, return: true } } },
+    ])
+    expect((await run(['slides', 'apply', out, '--ops', edit, '--json'])).code).toBe(0)
+    const zip = await JSZip.loadAsync(readFileSync(out))
+    expect(await zip.file('ppt/slides/slide1.xml')!.async('string')).toMatch(
+      /<a:hlinkClick [^>]*r:id="" action="ppaction:\/\/customshow\?id=4&amp;return=true"\/>/,
+    )
+    const [read] = (await run(['slides', 'read', out, '--json'])).json().detail.pages[0]
+      .elements as Array<{ link?: unknown; actions?: unknown }>
+    expect(read!.link).toBeUndefined()
+    expect(read!.actions).toEqual({ click: { link: { kind: 'customshow', id: 4, return: true } } })
+  })
+})
+
+describe('genoffice slides read: diagrams', () => {
+  it("lists the items of this app's diagram and of another application's, with what can be edited", async () => {
+    const { foreignDiagramDeck } = await import('../../pptx-engine/tests/dgm-foreign-fixture')
+    const dir = tempDir()
+    const read = async (name: string, buf: Buffer) => {
+      const path = join(dir, name)
+      writeFileSync(path, buf)
+      const r = await run(['slides', 'read', path, '--json'])
+      expect(r.code).toBe(0)
+      return r.json().detail.pages[0].elements.find((e: { kind?: string }) => e.kind === 'smartart')
+        .diagram
+    }
+    const items = [{ text: 'One', children: [{ text: 'A' }] }, 'Two']
+    const known = await read(
+      'known.pptx',
+      await foreignDiagramDeck('verticalBulletList', items, { officeName: 'vList2' }),
+    )
+    expect(known).toMatchObject({ layout: 'verticalBulletList', edit: 'all' })
+    expect(known.items.map((i: { text: string }) => i.text)).toEqual(['One', 'Two'])
+    expect(known.items[0].children[0]).toMatchObject({ text: 'A' })
+    expect(known.items[0].children[0].id).toMatch(/^\{[0-9A-F-]+\}$/)
+    const other = await read(
+      'other.pptx',
+      await foreignDiagramDeck('verticalBulletList', items, { officeName: 'radial9' }),
+    )
+    expect(other.edit).toBe('text')
+    expect(other.layout).toBeUndefined()
+    expect(other.items).toHaveLength(2)
+
+    const own = join(dir, 'own.pptx')
+    const ops = opsFile(dir, 'own.json', [
+      {
+        op: 'addSmartArt',
+        target: { slide: 0 },
+        layout: 'process',
+        items: ['x', 'y'],
+        real: true,
+        offset: { x: INCH, y: INCH, cx: 8 * INCH, cy: 3 * INCH },
+      },
+    ])
+    expect(
+      (await run(['create', '--type', 'pptx', '--ops', ops, '--out', own, '--json'])).code,
+    ).toBe(0)
+    const mine = await read('own.pptx', readFileSync(own))
+    expect(mine).toMatchObject({ layout: 'basicProcess', edit: 'all' })
+    expect(mine.items.map((i: { text: string }) => i.text)).toEqual(['x', 'y'])
   })
 })

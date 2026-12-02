@@ -17,13 +17,16 @@ import {
   withLinkSource,
   withPictureLink,
   type Block,
+  type BlockLinkField,
   type LinkFieldInfo,
+  type NoteInfo,
   type Run,
   type TextboxDisplay,
 } from '@genoffice/docx-engine'
 import type { LinkSourceResult } from '../../shared/ipc'
 import { fetchDocBytes } from '../doc-bytes'
-import type { HfPictureLinkRow } from '../hf-sections'
+import type { HfFieldLinkRow, HfPictureLinkRow } from '../hf-sections'
+import { storablePictureUrl, type StoredPictureMime } from './picture-decode'
 import { heldPictureToken } from './convert'
 import type { StringKey } from '../i18n/locale'
 import { insertFileBody, type InsertFileNotes, type InsertFileSource } from './insert-file'
@@ -41,7 +44,10 @@ export type DocLink =
       locked: boolean
       info: LinkFieldInfo
     }
-  /** a link field inside a block that is kept as XML */
+  /**
+   * A link field inside a block that is kept as XML. With `part` it is a field of a header,
+   * a footer or a note: the document has no place for it, and its part takes the change.
+   */
   | {
       type: 'blockField'
       pos: number
@@ -49,6 +55,7 @@ export type DocLink =
       instr: string
       locked: boolean
       info: LinkFieldInfo
+      part?: PartFieldPlace
     }
   /**
    * A picture that names the file it was inserted from: a picture block at
@@ -57,6 +64,39 @@ export type DocLink =
    * of a header or footer: the document has no place for it, and the strip takes the change.
    */
   | { type: 'picture'; pos: number; target: string; at?: PicturePlace; hf?: HfPictureLinkRow }
+
+/** where a link field outside the document's text is kept */
+export type PartFieldPlace =
+  { in: 'hf'; row: HfFieldLinkRow } | { in: 'note'; kind: 'footnote' | 'endnote'; id: string }
+
+/** a link field of a header, a footer or a note as a row of the list; null when its code is no link's */
+export function partFieldLink(field: BlockLinkField, part: PartFieldPlace): DocLink | null {
+  const info = parseLinkInstruction(field.instr)
+  const { index, instr, locked } = field
+  return info ? { type: 'blockField', pos: -1, index, instr, locked, info, part } : null
+}
+
+/** the link fields of the notes the file holds, as Edit > Links left them */
+export function noteFieldLinks(
+  kind: 'footnote' | 'endnote',
+  notes: readonly NoteInfo[],
+): DocLink[] {
+  return notes.flatMap((note) => {
+    // a note made or converted here is written from its text: the field is not in it
+    if (!note.linkFields || note.created || note.origin) return []
+    return note.linkFields.flatMap((field) => {
+      const edit = note.linkFieldEdits?.[field.index]
+      if (edit?.broken) return []
+      const shown = { ...field, ...(edit?.instr !== undefined ? { instr: edit.instr } : {}) }
+      if (edit?.locked !== undefined) shown.locked = edit.locked
+      return partFieldLink(shown, { in: 'note', kind, id: note.id }) ?? []
+    })
+  })
+}
+
+/** the link is kept outside the document: a header's or footer's picture or field, or a note's field */
+export const linkOutsideDoc = (link: DocLink): boolean =>
+  link.type === 'picture' ? !!link.hf : link.type === 'blockField' && !!link.part
 
 /** a linked picture of a header or footer as a row of the list */
 export const hfPictureLink = (row: HfPictureLinkRow): DocLink => ({
@@ -291,7 +331,7 @@ export function breakLinks(editor: Editor, links: DocLink[], blocks: Block[]): n
         if (!image || !putRunImage(tr, link, withRunImageLink(image, null))) continue
       } else tr.setNodeMarkup(link.pos, undefined, { ...node.attrs, imageLink: null })
       done++
-    } else {
+    } else if (!link.part) {
       const node = tr.doc.nodeAt(link.pos)
       // a later field of the same block went first, so this one's place in it stands
       if (
@@ -320,7 +360,7 @@ function editFieldIn(
       ...(change.instr !== undefined ? { linkBegin: change.instr } : {}),
       ...(change.locked !== undefined ? { locked: change.locked } : {}),
     })
-  } else if (link.type === 'blockField') {
+  } else if (link.type === 'blockField' && !link.part) {
     const node = tr.doc.nodeAt(link.pos)
     if (!node) return false
     if (!setBlockXml(tr, link.pos, editBlockLinkField(blockXml(node, blocks), link.index, change)))
@@ -453,15 +493,25 @@ function updateRunPicture(
   return { status: 'updated', leftOut: 0 }
 }
 
-type PictureRead = Extract<LinkSourceResult, { kind: 'picture' }>
+type PictureRead = Omit<Extract<LinkSourceResult, { kind: 'picture' }>, 'mime'> & {
+  mime: StoredPictureMime
+}
 
-/** the picture a link names, read again through the main process; or why it could not be read */
+/**
+ * The picture a link names, read again through the main process, in a form the file can
+ * hold (a BMP, WebP or TIFF comes back as PNG); or why it could not be read.
+ */
 export async function readLinkedPicture(
   target: string,
 ): Promise<PictureRead | Extract<LinkUpdateResult, { status: 'failed' }>> {
   const read = await window.desktop.readLinkSource(target, 'picture')
   if (!read.ok) return { status: 'failed', reason: read.reason }
-  return read.kind === 'picture' ? read : { status: 'failed', reason: 'unsupported' }
+  if (read.kind !== 'picture') return { status: 'failed', reason: 'unsupported' }
+  const stored = /^data:(image\/(?:png|jpeg|gif));base64,(.*)$/s.exec(
+    (await storablePictureUrl(`data:${read.mime};base64,${read.base64}`)) ?? '',
+  )
+  if (!stored) return { status: 'failed', reason: 'unsupported' }
+  return { ...read, mime: stored[1] as StoredPictureMime, base64: stored[2] }
 }
 
 async function updatePicture(

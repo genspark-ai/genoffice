@@ -86,8 +86,8 @@ export const pl = {
   appScSpikeInsert: 'Wstaw zawartość kolekcji',
   appScPromoteHeading: 'Podwyższ poziom nagłówka',
   appScDemoteHeading: 'Obniż poziom nagłówka',
-  appScOutlineExpand: 'Rozwiń nagłówek (widok konspektu)',
-  appScOutlineCollapse: 'Zwiń nagłówek (widok konspektu)',
+  appScOutlineExpand: 'Rozwiń nagłówek',
+  appScOutlineCollapse: 'Zwiń nagłówek',
   appScLockFields: 'Zablokuj pola',
   appScUnlockFields: 'Odblokuj pola',
   appScUnlinkFields: 'Rozłącz pola',
@@ -309,6 +309,7 @@ export const pl = {
   appWrongPassword: 'Nieprawidłowe hasło',
   appCombineDone:
     'Połączono z {name}: wstawienia: {ins}, usunięcia: {del}, zmiany formatowania: {fmt}, oznaczone jako zmiany autora {author}.',
+  appCombineMoved: 'Przeniesienia: {n}.',
   appCombineSame: '{name} ma ten sam tekst co ten dokument; nie ma czego łączyć.',
   appCombineSkipped: 'Różniące się tabele lub obiekty pozostawione bez zmian: {n}.',
   appCombineUnrelated:
@@ -359,6 +360,9 @@ export const pl = {
   appSaveShortcutTip: 'Zapisz (⌘S)',
   appUndo: 'Cofnij',
   appRedo: 'Ponów',
+  appUndoNamed: 'Cofnij: {name}',
+  appRedoNamed: 'Ponów: {name}',
+  appUndoTyping: 'Pisanie',
   appStartOpening: 'Otwieranie…',
   appDocPwdTitle: 'Chroniony hasłem',
   appDocPwdBody: '„{name}” jest chroniony hasłem. Wprowadź hasło, aby go otworzyć.',

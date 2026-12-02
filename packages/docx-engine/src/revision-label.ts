@@ -49,3 +49,13 @@ export async function labelUnattributedRevisions(
     count: total,
   }
 }
+
+/** whether any story of the document holds a tracked change */
+export async function hasTrackedRevisions(bytes: Uint8Array): Promise<boolean> {
+  const zip = await loadDocxZip(bytes)
+  for (const name of Object.keys(zip.files)) {
+    if (!STORY_PART.test(name)) continue
+    if ((await zip.file(name)!.async('string')).search(REVISION_TAG) !== -1) return true
+  }
+  return false
+}

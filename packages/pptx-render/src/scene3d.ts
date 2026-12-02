@@ -11,6 +11,8 @@
 export interface Scene3DProps {
   cameraPreset: string
   cameraRot?: { lat: number; lon: number; rev: number }
+  /** Field of view of a perspective camera, 60000ths of a degree; absent: the preset's own */
+  cameraFov?: number
   lightRig?: string
   lightDir?: string
   lightRot?: { lat: number; lon: number; rev: number }
@@ -19,6 +21,9 @@ export interface Scene3DProps {
   extrusionColor?: string
   material?: string
   bevelTop?: { wEmu: number; hEmu: number; preset: string }
+  bevelBottom?: { wEmu: number; hEmu: number; preset: string }
+  /** sp3d contourW and contourClr: a line of that width around the whole 3-D shape */
+  contour?: { wEmu: number; color: string }
 }
 
 export interface ExtrusionFaceRender {
@@ -30,6 +35,33 @@ export interface ExtrusionFaceRender {
   front?: boolean
   stroke?: string
   strokeWidthPx?: number
+  /** Over a bitmap front: a wash of black or white ('#RRGGBBAA') that dims or lifts the picture under it */
+  veil?: true
+}
+
+/** The light on a piece of a bitmap: what its pixels are multiplied by, per channel, and the highlight added (0..255) */
+export interface ReliefLight {
+  gain: [number, number, number]
+  add: number
+}
+
+/** One lit piece of a bitmap's surface: a strip of its bevel or a wall */
+export interface ReliefFaceRender extends ReliefLight {
+  /** Where the piece is drawn: a polygon, local px */
+  dst: number[]
+  /** The triangle of the flat frame it shows; absent when that is `dst` itself */
+  src?: number[]
+  /** A strip of a round bevel: the light at its inner edge, and the line (x0 y0 x1 y1) from the outer edge, where `gain` and `add` hold, to the inner */
+  inner?: ReliefLight & { axis: number[] }
+}
+
+export interface ReliefRender {
+  /** Walls and bevel strips, painter order */
+  faces: ReliefFaceRender[]
+  /** The raised face: its drawn outline and the map of its plane; absent when the bitmap stays where it is */
+  cap?: { path: string; plane: number[] }
+  /** The light on the face itself */
+  face: ReliefLight
 }
 
 export interface ExtrusionRender {
@@ -41,6 +73,10 @@ export interface ExtrusionRender {
   shadowPath?: string
   /** Straight-on bevel: the faces stay inside the flat outline, so flat-geometry effects still apply */
   flat?: boolean
+  /** Bitmap front: where its plane is drawn, a row-major 3x3 map of local px (see `projectPlanePoint`) */
+  plane?: number[]
+  /** Bitmap front under a bevel: the same surface as a mesh that carries the bitmap */
+  relief?: ReliefRender
 }
 
 /** The face whose fill backs the shadow silhouette: the front cap, else the last filled face (wireframes have none). */
@@ -187,6 +223,8 @@ interface RigLight {
   y: number
   z: number
   diffuse: boolean
+  /** false for a fill light, which leaves no highlight on a bevel or its face */
+  highlight: boolean
 }
 
 interface LightRig {
@@ -202,7 +240,8 @@ const L = (
   y: number,
   z: number,
   diffuse = true,
-): RigLight => ({ r, g, b, x, y, z, diffuse })
+  highlight = true,
+): RigLight => ({ r, g, b, x, y, z, diffuse, highlight })
 
 /** ST_LightRigType → ambient + individual lights ([MS-OI29500]; direction = travel direction of the light). */
 const LIGHT_RIGS: Record<string, LightRig> = {
@@ -227,7 +266,7 @@ const LIGHT_RIGS: Record<string, LightRig> = {
     ambient: 0.11,
     lights: [
       L(0.31, 0.32, 0.32, 0.6574, -0.7316, -0.1806),
-      L(0.45, 0.45, 0.45, -0.3539, -0.1505, -0.9231),
+      L(0.45, 0.45, 0.45, -0.3539, -0.1505, -0.9231, true, false),
       L(1.03, 1.02, 1.15, 0.672, -0.6185, -0.4073),
       L(0.41, 0.45, 0.48, -0.5781, 0.7976, 0.1722),
     ],
@@ -253,7 +292,7 @@ const LIGHT_RIGS: Record<string, LightRig> = {
     ambient: 0,
     lights: [
       L(0.53, 0.567, 0.661, 0.6574, -0.7316, -0.1806),
-      L(0.37, 0.461, 0.461, -0.2781, -0.4509, -0.8482),
+      L(0.37, 0.461, 0.461, -0.2781, -0.4509, -0.8482, true, false),
       L(0.649, 0.638, 0.904, 0.672, -0.6185, -0.4073),
       L(0.971, 1.19, 1.363, -0.1825, 0.968, 0.1722),
     ],
@@ -318,7 +357,7 @@ const LIGHT_RIGS: Record<string, LightRig> = {
     ambient: 0,
     lights: [
       L(0.669, 0.648, 0.596, 0.6574, -0.7316, -0.1806),
-      L(0.459, 0.454, 0.385, -0.2781, -0.4509, -0.8482),
+      L(0.459, 0.454, 0.385, -0.2781, -0.4509, -0.8482, true, false),
       L(0.9, 0.86, 0.83, 0.672, -0.6185, -0.4073),
       L(0.911, 0.846, 0.728, -0.1825, 0.968, 0.1722),
     ],
@@ -328,7 +367,7 @@ const LIGHT_RIGS: Record<string, LightRig> = {
     ambient: 0,
     lights: [
       L(0.667, 0.63, 0.527, 0.6574, -0.7316, -0.1806),
-      L(0.459, 0.459, 0.371, -0.2781, -0.4509, -0.8482),
+      L(0.459, 0.459, 0.371, -0.2781, -0.4509, -0.8482, true, false),
       L(0.826, 0.712, 0.638, 0.672, -0.6185, -0.4073),
       L(1.511, 1.319, 0.994, -0.1825, 0.968, 0.1722),
     ],
@@ -337,7 +376,7 @@ const LIGHT_RIGS: Record<string, LightRig> = {
     ambient: 0,
     lights: [
       L(0.672, 0.169, 0.169, 0.6574, -0.7316, -0.1806),
-      L(0.459, 0.448, 0.327, 0.0922, -0.3551, -0.9303),
+      L(0.459, 0.448, 0.327, 0.0922, -0.3551, -0.9303, true, false),
       L(0.775, 0.612, 0.502, 0.672, -0.6185, -0.4073),
       L(0.761, 0.69, 0.397, -0.424, 0.8891, 0.1722),
     ],
@@ -697,10 +736,159 @@ function insideRings(rings: number[][], x: number, y: number): boolean {
   return inside
 }
 
+// Every perspective preset's eye distance is this over the tangent of half its field of
+// view (45° for most, 80° for the heroic extremes), and a file's own fov moves the eye
+// along the same rule
+const EYE_AT_UNIT_TAN = 38451 * Math.tan(rad(22.5))
+
+/** Eye distance (1/100 mm) of a perspective camera for the scene's field of view */
+function eyeDistanceMm100(preset: CameraPreset, fov: number | undefined): number {
+  const deg = (fov ?? 0) * D
+  // a field of view of 0 or 180° has no eye to put anywhere
+  if (preset.parallel || deg <= 0 || deg >= 180) return preset.vz
+  return EYE_AT_UNIT_TAN / Math.tan(rad(deg / 2))
+}
+
 interface Face3 {
   verts: Vec3[]
+  /** A piece of a bitmap's surface where it stands (of a bevel strip `verts` are its footprint on the bitmap's plane) and the flat-frame points it carries */
+  raised?: Vec3[]
+  uv?: number[]
+  /** A strip of a round bevel: how far its section has turned at its outer and inner edge */
+  turn?: [number, number]
   normal: Vec3
-  kind: 'front' | 'back' | 'side'
+  kind: 'front' | 'back' | 'side' | 'bevel' | 'backBevel'
+}
+
+// The highlight of a straight-on bevel and of the face it surrounds, the same for every
+// material that shows one: measured across PowerPoint's circle bevel under threePt, where it
+// peaks at 1.5 times the face on the strips that turn the key light toward the eye, is gone
+// on a 45 degree chamfer, and lifts the face itself from 4777CD to 4B7BD0
+const BEVEL_SPEC = 0.19
+const BEVEL_SHININESS = 34
+// A tilted bevel shows a broader one: the material's own, by this much (one strip of
+// PowerPoint's tilted angle bevel, 1.28 times the face)
+const TILTED_SPEC_GAIN = 0.35
+// On a bitmap the same highlight is stronger: across PowerPoint's circle bevel of a picture
+// under threePt it adds 58 where the top band leans 23 degrees, half of that 12 degrees to
+// either side, and 5 on the face
+const RELIEF_SPEC = 0.29
+// A bitmap's round bevel is cut finer than a shape's and lit smoothly across each strip
+const RELIEF_ROUND_STEPS = 10
+
+/**
+ * Colour of a bevel strip or of the bevelled face. PowerPoint lights a bevel from where the
+ * rig's `dir` says (dir="t": the top band bright, the bottom one dark), which the rig table
+ * gives once the lights' vertical sense is mirrored. Checked straight on, on its circle bevel
+ * under the fifteen rigs: every band within 0.11 of the face's luminance but under soft,
+ * whose table is too contrasty. `view` is the eye's direction in the frame of `normal`;
+ * `tilted` names the material whose highlight a bevel seen at an angle shows.
+ */
+function shadeBevel(
+  base: [number, number, number],
+  normal: Vec3,
+  view: Vec3,
+  rig: LightRig,
+  lightXf: Mat3,
+  tilted?: MaterialParams,
+): string {
+  const { f, s } = bevelLight(normal, view, rig, lightXf, tilted)
+  return `#${toHex(base[0] * f[0]! + s)}${toHex(base[1] * f[1]! + s)}${toHex(base[2] * f[2]! + s)}`
+}
+
+/**
+ * The light `shadeBevel` puts on a surface: what its colour is multiplied by and the highlight
+ * added (0..255). `bitmap`: the surface carries a picture, which PowerPoint lights under a
+ * camera as it does straight on, face and all: the sharp highlight alone, wherever the eye is.
+ */
+function bevelLight(
+  normal: Vec3,
+  view: Vec3,
+  rig: LightRig,
+  lightXf: Mat3,
+  tilted?: MaterialParams,
+  bitmap = false,
+): { f: number[]; s: number } {
+  const mat = tilted ?? LAMBERT
+  const f = [rig.ambient * mat.ambient, rig.ambient * mat.ambient, rig.ambient * mat.ambient]
+  let spec = 0
+  let broad = 0
+  const wide = !!tilted && tilted.spec > 0 && !bitmap
+  for (const l of rig.lights) {
+    const dir = apply(lightXf, [-l.y, l.x, l.z])
+    const len = Math.hypot(dir[0], dir[1], dir[2]) || 1
+    const t: Vec3 = [-dir[0] / len, dir[1] / len, -dir[2] / len]
+    const d = Math.max(0, normal[0] * t[0] + normal[1] * t[1] + normal[2] * t[2])
+    if (l.diffuse) {
+      f[0]! += d * l.r * mat.diffuse
+      f[1]! += d * l.g * mat.diffuse
+      f[2]! += d * l.b * mat.diffuse
+    }
+    const strength = Math.max(l.r, l.g, l.b)
+    const sharp = l.highlight && (!tilted || bitmap)
+    if (d <= 0 || strength <= 0 || !(wide || sharp)) continue
+    const hx = t[0] + view[0]
+    const hy = t[1] + view[1]
+    const hz = t[2] + view[2]
+    const nh = Math.max(
+      0,
+      (normal[0] * hx + normal[1] * hy + normal[2] * hz) / (Math.hypot(hx, hy, hz) || 1),
+    )
+    if (wide) broad += Math.pow(nh, tilted.shin) * tilted.spec * TILTED_SPEC_GAIN * strength
+    if (sharp)
+      spec += Math.pow(nh, BEVEL_SHININESS) * (bitmap ? RELIEF_SPEC : BEVEL_SPEC) * strength
+  }
+  // tilted, the front face is drawn without the material's highlight: a strip that barely
+  // leans away from it takes next to none, so the bevel meets the face without a step
+  const lean = Math.min(1, (1 - Math.abs(normal[2])) / 0.15)
+  return { f, s: (spec + broad * lean) * 255 }
+}
+
+function reliefLight(light: { f: number[]; s: number }): ReliefLight {
+  const g = (i: number) => Math.round(Math.max(0, light.f[i]!) * 1000) / 1000
+  return { gain: [g(0), g(1), g(2)], add: Math.max(0, Math.min(255, Math.round(light.s))) }
+}
+
+/**
+ * The line across a strip along which its light runs: from its outer edge (a, b) straight
+ * over to the level of `inner`, a point of its inner edge.
+ */
+function stripAxis(a: number[], b: number[], inner: number[]): number[] {
+  const ex = b[0]! - a[0]!
+  const ey = b[1]! - a[1]!
+  const along = ((inner[0]! - a[0]!) * ex + (inner[1]! - a[1]!) * ey) / (ex * ex + ey * ey || 1)
+  return [a[0]!, a[1]!, inner[0]! - along * ex, inner[1]! - along * ey]
+}
+
+/**
+ * The normal of a quarter-round bevel where its section has turned `a` (0 at the walls, a
+ * right angle at the face), on an edge that faces `out` in the plane; `rise` over `run` is
+ * the bevel's height over its width.
+ */
+function roundNormal(out: [number, number], a: number, run: number, rise: number): Vec3 {
+  const h = rise * Math.cos(a)
+  const up = run * Math.sin(a)
+  const len = Math.hypot(h, up) || 1
+  return [(out[0] * h) / len, (out[1] * h) / len, up / len]
+}
+
+/** The rig as a straight-on bevel is lit by it: unlike the walls, its lights turn with the rig's own spin */
+function bevelLightXf(scene: Scene3DProps, rigXf: Mat3): Mat3 {
+  const revDeg = (scene.lightRot?.rev ?? 0) * D
+  return revDeg ? matMul(rotZ(rad(revDeg)), rigXf) : rigXf
+}
+
+/** Unit normal of a bevel strip, on the side that faces up out of the shape; null for a strip of no area */
+function stripNormal(v: Vec3[]): Vec3 | null {
+  const a: Vec3 = [v[1]![0] - v[0]![0], v[1]![1] - v[0]![1], v[1]![2] - v[0]![2]]
+  const b: Vec3 = [v[3]![0] - v[0]![0], v[3]![1] - v[0]![1], v[3]![2] - v[0]![2]]
+  const n: Vec3 = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+  const len = Math.hypot(n[0], n[1], n[2])
+  if (len < 1e-9) return null
+  // v[3] is v[0] moved into the shape: an upright strip faces away from that move
+  const up = n[2] !== 0 ? n[2] > 0 : n[0] * b[0] + n[1] * b[1] < 0
+  const s = (up ? 1 : -1) / len
+  return [n[0] * s, n[1] * s, n[2] * s]
 }
 
 export interface BuildExtrusionInput {
@@ -719,6 +907,14 @@ export interface BuildExtrusionInput {
   strokeWidthPx?: number
   /** Front cap keeps the shape's own non-solid fill (adapter substitutes it) */
   frontUsesFill?: boolean
+  /** Top bevel: the front cap is inset by `wPx` and the surface falls `hPx` to the outline */
+  bevel?: { wPx: number; hPx: number; preset: string }
+  /** Bottom bevel: the back cap is inset by `wPx` and the surface runs `hPx` further back from the walls */
+  bevelBottom?: { wPx: number; hPx: number; preset: string }
+  /** Contour: a line this wide, in this colour, around everything the shape shows */
+  contour?: { wPx: number; color: string }
+  /** The front is a bitmap the caller draws through `plane`: no front cap, the bevel as veils on its plane */
+  texture?: boolean
 }
 
 /**
@@ -770,6 +966,32 @@ export function flatCameraMirror(
   return { flipH, flipV, rotationDeg: rev === 0 ? 0 : -rev }
 }
 
+/**
+ * Where the camera puts a flat plane, as a 2x2 map about its centre: a point (x, y)
+ * lands on (a·x + c·y, b·x + d·y). Exact for parallel cameras; a perspective camera's
+ * foreshortening is left out. Null when the plane stays as it is.
+ */
+export function planeAffine(
+  scene: Scene3DProps,
+): { a: number; b: number; c: number; d: number } | null {
+  const preset = CAMERA_PRESETS[scene.cameraPreset]
+  if (!preset) return null
+  const lat = scene.cameraRot ? scene.cameraRot.lat * D : preset.rx
+  const lon = scene.cameraRot ? scene.cameraRot.lon * D : preset.ry
+  const rev = scene.cameraRot ? scene.cameraRot.rev * D : preset.rz
+  const m = cameraMatrix(lat, lon, rev)
+  const skew = preset.skewAmount / 100
+  const skewA = rad(preset.skewAngle)
+  const flat = (v: Vec3): [number, number] => [
+    v[0] - v[2] * skew * Math.cos(skewA),
+    v[1] - v[2] * skew * Math.sin(skewA),
+  ]
+  const [a, b] = flat(apply(m, [1, 0, 0]))
+  const [c, d] = flat(apply(m, [0, 1, 0]))
+  const same = (x: number, y: number) => Math.abs(x - y) < 1e-4
+  return same(a, 1) && same(b, 0) && same(c, 0) && same(d, 1) ? null : { a, b, c, d }
+}
+
 /** Light rig of a scene plus the transform that turns its dir/rot into the screen frame. */
 function rigOf(scene: Scene3DProps): { rig: LightRig; lightXf: Mat3 } {
   const rig = LIGHT_RIGS[scene.lightRig ?? ''] ?? LIGHT_RIGS.threePt!
@@ -813,8 +1035,8 @@ const POWDER_TINT: Record<string, [number, number, number]> = {
 }
 const POWDER_SCALE = 0.69
 const POWDER_CAP = 227
-/** Other materials keep the fill under the white rigs but take the rig's light color
- *  and intensity under the colored/dim ones (probe: matte gray under flood → 85%). */
+/** A straight-on shape with no bevel keeps the fill under the white rigs but takes the rig's
+ *  light color and intensity under the colored/dim ones (probe: matte gray under flood → 85%). */
 const FACE_MUL: Record<string, [number, number, number]> = {
   glow: [0.98, 0.98, 0.98],
   contrasting: [0.98, 0.98, 0.98],
@@ -825,29 +1047,6 @@ const FACE_MUL: Record<string, [number, number, number]> = {
   sunrise: [0.84, 0.78, 0.66],
   sunset: [0.85, 0.68, 0.53],
 }
-/**
- * Sign of the band normal's x/y before lighting, per rig, calibrated against PowerPoint:
- * the seven white rigs light the bands with the rig mirrored left-right relative to the
- * extrusion walls (chilly dir=t brightens top and RIGHT), glow follows the rig table as
- * written (left band 1.0, right 0.7), the colored rigs need the vertical sense flipped.
- * contrasting (specular-only lights) and twoPt (table intensities don't match) stay flat.
- */
-const BEVEL_RIG_SIGNS: Record<string, [number, number]> = {
-  chilly: [-1, 1],
-  threePt: [-1, 1],
-  flat: [-1, 1],
-  soft: [-1, 1],
-  harsh: [-1, 1],
-  balanced: [-1, 1],
-  brightRoom: [-1, 1],
-  glow: [1, 1],
-  flood: [1, -1],
-  freezing: [1, -1],
-  morning: [1, -1],
-  sunrise: [1, -1],
-  sunset: [1, -1],
-}
-
 /** #RRGGBBAA alpha suffix: translucent fills keep it on the face and the bands */
 const alphaOf = (hex: string): string => (/^#[0-9a-fA-F]{8}$/.test(hex) ? hex.slice(7) : '')
 const rgbHex = (c: number[], alpha = ''): string =>
@@ -871,54 +1070,13 @@ export function bevelMaterialFaceColor(fill: string, scene: Scene3DProps): strin
   return rgbHex(c, alphaOf(fill))
 }
 
-/**
- * Bevel cross-section as (inner position 0..1 across the band, slope angle deg) samples;
- * softRound/circle slope steeply at the rim and flatten toward the face, relaxedInset
- * flips halfway (an inset ring), the angled presets keep one slope. Negative = tilted inward.
- */
-function bevelProfile(preset: string): Array<[number, number]> {
-  switch (preset) {
-    case 'relaxedInset':
-      return [
-        [0.5, -35],
-        [1, 35],
-      ]
-    // probe: the chamfer presets light like an inward slope (top edge dark, bottom lit)
-    case 'angle':
-    case 'slope':
-    case 'hardEdge':
-    case 'coolSlant':
-    case 'artDeco':
-      return [[1, -30]]
-    case 'convex':
-    case 'cross':
-    case 'divot':
-    case 'riblet':
-      return [
-        [0.5, 40],
-        [1, 15],
-      ]
-    default:
-      // quarter-round: steep at the rim, flat at the face (probe: peak 3 px in, gone at the width)
-      return [
-        [0.12, 62],
-        [0.25, 48],
-        [0.4, 36],
-        [0.55, 25],
-        [0.72, 15],
-        [0.87, 7],
-        [1, 2],
-      ]
-  }
-}
-
 function norm2(x: number, y: number): [number, number] {
   const l = Math.hypot(x, y) || 1
   return [x / l, y / l]
 }
 
-/** Ring inset by `d` px along the per-vertex mitre (adjacent edge normals averaged). */
-function insetRing(ring: number[], rings: number[][], d: number): number[] {
+/** Ring inset by `d` px (outset when negative) along the per-vertex mitre (adjacent edge normals averaged). */
+export function insetRing(ring: number[], rings: number[][], d: number): number[] {
   const n = ring.length / 2
   const out: number[] = []
   for (let i = 0; i < n; i++) {
@@ -944,6 +1102,62 @@ function insetRing(ring: number[], rings: number[][], d: number): number[] {
   return out
 }
 
+// A bitmap is not relit: its bevel strips are worked out on a mid grey and laid over it as
+// the wash that takes the face's light to the strip's
+const VEIL_BASE = '#808080'
+
+function veilColor(strip: string, face: string): string | null {
+  const lum = (c: string) => {
+    const [r, g, b] = parseRgb(c)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+  const k = lum(strip) / Math.max(lum(face), 1)
+  if (Math.abs(k - 1) < 0.01) return null
+  return k < 1 ? `#000000${toHex((1 - k) * 255)}` : `#FFFFFF${toHex(Math.min(0.85, k - 1) * 255)}`
+}
+
+/**
+ * Where a map from `planeMap` draws the point (x, y) of the flat frame; null behind the eye.
+ */
+export function projectPlanePoint(m: number[], x: number, y: number): [number, number] | null {
+  const den = m[6]! * x + m[7]! * y + m[8]!
+  if (!(den > 1e-6)) return null
+  return [(m[0]! * x + m[1]! * y + m[2]!) / den, (m[3]! * x + m[4]! * y + m[5]!) / den]
+}
+
+/**
+ * The line of a bevelled shape, drawn over its faces: it follows the shape's outer contour,
+ * where the bevel meets the walls and from which the shadow is cast, not the inset front
+ * face. One rule for the straight-on bands and the tilted or extruded bevel.
+ */
+function bevelOutline(contour: string, stroke: string, widthPx = 1): ExtrusionFaceRender {
+  return { path: contour, color: 'transparent', stroke, strokeWidthPx: widthPx }
+}
+
+/** A closed outline of flattened rings as one path */
+export function outlinePath(rings: number[][]): string {
+  const r2 = (n: number) => Math.round(n * 100) / 100
+  return rings
+    .map((pts) => {
+      let d = ''
+      for (let i = 0; i < pts.length; i += 2)
+        d += `${i ? ' L' : 'M'} ${r2(pts[i]!)} ${r2(pts[i + 1]!)}`
+      return d + ' Z'
+    })
+    .join(' ')
+}
+
+/**
+ * The contour under one outline: stroked at twice its width and laid under what the outline
+ * holds, so the half outside it is the line that is seen.
+ */
+export function contourUnderlay(
+  path: string,
+  contour: { wPx: number; color: string },
+): ExtrusionFaceRender {
+  return { path, color: 'transparent', stroke: contour.color, strokeWidthPx: contour.wPx * 2 }
+}
+
 export interface BuildBevelInput {
   rings: number[][]
   w: number
@@ -957,12 +1171,14 @@ export interface BuildBevelInput {
   bevelPx: number
   strokeColor?: string
   strokeWidthPx?: number
+  /** The front is a bitmap: only the bands come back, as veils over it */
+  texture?: boolean
 }
 
 /**
- * Front-face bevel of a straight-on shape: concentric bands around the outline, each
- * segment shaded by the rig for its tilted normal, plus the flat inner face. Bands are
- * expressed relative to the flat face so the face itself stays exactly the (tinted) fill.
+ * Front-face bevel of a straight-on shape: the bevel's own cross-section seen from the front,
+ * as bands around the outline, each strip lit for the way it leans, and the face inside them
+ * lit the same way. One rule with the tilted bevel of `buildExtrusion`.
  */
 export function buildBevelFaces(input: BuildBevelInput): ExtrusionRender | null {
   const { rings, w, h, scene } = input
@@ -970,35 +1186,28 @@ export function buildBevelFaces(input: BuildBevelInput): ExtrusionRender | null 
   if (!outer || outer.length < 6 || input.bevelPx <= 0) return null
   // the flat material shows no bevel shading at all (probe), only the face
   if (scene.material === 'flat' || scene.material === 'legacyMatte') return null
-  const signs = BEVEL_RIG_SIGNS[scene.lightRig ?? 'threePt']
-  if (!signs) return null
+  const bevel = scene.bevelTop
   const bw = Math.min(input.bevelPx, w / 2, h / 2)
+  // the height in step with the width, so a clamped bevel keeps its slope
+  const bh = bevel && bevel.wEmu > 0 ? (bw * bevel.hEmu) / bevel.wEmu : bw
+  if (!(bh > 0)) return null
   const { rig, lightXf: rigXf } = rigOf(scene)
-  // On a flat bevel the rig's rev spin does turn the lights, counter to the z rotation
-  // sense used for `dir` (probe: glow rev=25° lights the top band from the strong left
-  // light and the bottom from the weak right one) — unlike extrusions, where a rev spin
-  // leaves the table directions alone
-  const revDeg = -(scene.lightRot?.rev ?? 0) * D
-  const lightXf = revDeg ? matMul(rotZ(rad(revDeg)), rigXf) : rigXf
-  const alpha = alphaOf(input.frontColor)
-  const face = parseRgb(bevelMaterialFaceColor(input.frontColor, scene))
-  const powder = scene.material === 'translucentPowder' || scene.material === 'powder'
-  // Bands are diffuse-only whatever the material (probe: matte, plastic, metal, warmMatte,
-  // dkEdge and softEdge share one profile — a specular term would darken the bands against
-  // the highlighted flat face). Contrast relative to the wall model ≈0.7×; translucentPowder
-  // is a softer ≈0.5×.
-  const bandMat = MATERIALS.matte!
-  const gain = powder ? 0.5 : 0.7
-  const flatT = lightTerms([0, 0, 1], rig, lightXf, bandMat, [0, 0, 1])
-  const relative = (normal: Vec3): string => {
-    const lit = lightTerms(normal, rig, lightXf, bandMat, normal)
-    const c = face.map((v, i) => {
-      const flatV = v * flatT.f[i]! + flatT.spec * 255
-      const litV = v * lit.f[i]! + lit.spec * 255
-      const ratio = flatV > 0 ? litV / flatV : 1
-      return v * (1 + (ratio - 1) * gain)
-    })
-    return rgbHex(c, alpha)
+  const lightXf = bevelLightXf(scene, rigXf)
+  const texture = !!input.texture
+  const alpha = texture ? '' : alphaOf(input.frontColor)
+  const base = parseRgb(texture ? VEIL_BASE : input.frontColor)
+  const powder = !texture && (scene.material === 'translucentPowder' || scene.material === 'powder')
+  const eye: Vec3 = [0, 0, 1]
+  const lit = (normal: Vec3) => parseRgb(shadeBevel(base, normal, eye, rig, lightXf))
+  const litFace = lit(eye)
+  const reliefAt = (normal: Vec3) =>
+    reliefLight(bevelLight(normal, eye, rig, lightXf, undefined, true))
+  const relief: ReliefFaceRender[] = []
+  // translucentPowder lifts the face toward the rig's light and shows a softer bevel
+  const face = powder ? parseRgb(bevelMaterialFaceColor(input.frontColor, scene)) : litFace
+  const band = (normal: Vec3): string => {
+    const c = lit(normal)
+    return rgbHex(powder ? c.map((v, i) => face[i]! + (v - litFace[i]!) * 0.7) : c, alpha)
   }
   const rnd = (v: number) => Math.round(v * 100) / 100
   const poly = (pts: number[]): string => {
@@ -1032,19 +1241,27 @@ export function buildBevelFaces(input: BuildBevelInput): ExtrusionRender | null 
     normals.push([nx, ny])
   }
   let prevRing = outer
-  for (const [pos, angleDeg] of bevelProfile(scene.bevelTop?.preset ?? 'circle')) {
-    const ring = insetRing(outer, rings, pos * bw)
-    const sin = Math.sin(rad(Math.abs(angleDeg)))
-    const cos = Math.cos(rad(Math.abs(angleDeg)))
-    const sign = angleDeg < 0 ? -1 : 1
-    for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n
-      const nrm = normals[i]
-      if (!nrm) continue
-      const nx = signs[0] * nrm[0]
-      const ny = signs[1] * nrm[1]
-      out.push({
-        path: poly([
+  const section = bevelSection(bevel?.preset ?? 'circle', texture ? RELIEF_ROUND_STEPS : undefined)
+  const round = texture && isRoundSection(section)
+  // softRound is lit as a groove: its bands take the light the opposite bands of a circle
+  // bevel take (PowerPoint under threePt: bottom 1.28 of the face, top 0.97)
+  const lean = bevel?.preset === 'softRound' ? -1 : 1
+  for (let k = 1; k < section.length; k++) {
+    const [inset, height] = section[k]!
+    const [inset0, height0] = section[k - 1]!
+    const ring = insetRing(outer, rings, inset * bw)
+    // the strip rises `rise` over `run` on its way in: its normal leans outward by that slope
+    const run = (inset - inset0) * bw
+    const rise = (height - height0) * bh
+    const len = Math.hypot(run, rise)
+    if (len > 1e-6 && run > 1e-6) {
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n
+        const nrm = normals[i]
+        if (!nrm) continue
+        const normal: Vec3 = [(lean * nrm[0] * rise) / len, (lean * nrm[1] * rise) / len, run / len]
+        const color = band(normal)
+        const quad = [
           prevRing[i * 2]!,
           prevRing[i * 2 + 1]!,
           prevRing[j * 2]!,
@@ -1053,27 +1270,101 @@ export function buildBevelFaces(input: BuildBevelInput): ExtrusionRender | null 
           ring[j * 2 + 1]!,
           ring[i * 2]!,
           ring[i * 2 + 1]!,
-        ]),
-        color: relative([nx * sin * sign, ny * sin * sign, cos]),
-      })
+        ]
+        if (texture) {
+          const steps = section.length - 1
+          const at = (ring: number) =>
+            reliefAt(roundNormal(nrm, (ring / steps) * (Math.PI / 2), bw, bh))
+          relief.push({
+            dst: quad.map(rnd),
+            ...(round ? at(k - 1) : reliefAt(normal)),
+            ...(round
+              ? {
+                  inner: {
+                    ...at(k),
+                    axis: stripAxis(quad.slice(0, 2), quad.slice(2, 4), quad.slice(6, 8)).map(rnd),
+                  },
+                }
+              : {}),
+          })
+        }
+        const veil = texture ? veilColor(color, rgbHex(litFace)) : null
+        if (texture && !veil) continue
+        out.push({
+          path: poly(quad),
+          ...(veil ? { color: veil, veil: true as const } : { color }),
+        })
+      }
     }
     prevRing = ring
   }
+  const contour = rings.map(poly).join(' ')
+  if (texture)
+    return {
+      faces: out,
+      shadowPath: contour,
+      flat: true,
+      relief: { faces: relief, face: reliefAt(eye) },
+    }
   out.push({
     path: [prevRing, ...rings.slice(1)].map(poly).join(' '),
     color: input.frontUsesFill ? input.frontColor : rgbHex(face, alpha),
     ...(input.frontUsesFill ? { front: true } : {}),
   })
-  if (input.strokeColor) {
-    out.push({
-      path: rings.map(poly).join(' '),
-      color: 'transparent',
-      stroke: input.strokeColor,
-      strokeWidthPx: input.strokeWidthPx ?? 1,
-    })
-  }
-  return { faces: out, shadowPath: rings.map(poly).join(' '), flat: true }
+  if (input.strokeColor) out.push(bevelOutline(contour, input.strokeColor, input.strokeWidthPx))
+  return { faces: out, shadowPath: contour, flat: true }
 }
+
+/**
+ * Bevel cross-section from the outline to the front face, as (inset 0..1 of the bevel
+ * width, height 0..1 of the bevel height) points. The circle is a quarter round and the
+ * angle a straight chamfer; the others carry the one point PowerPoint's silhouette of a
+ * tilted bevel gives away (how far the far corner stands above the outline), not their
+ * full relief.
+ */
+function bevelSection(preset: string, roundSteps = 6): Array<[number, number]> {
+  const line = (...mid: Array<[number, number]>): Array<[number, number]> => [
+    [0, 0],
+    ...mid,
+    [1, 1],
+  ]
+  switch (preset) {
+    case 'angle':
+    case 'artDeco':
+      return line()
+    // a rim that stands up at the outline and then leans gently in to the face
+    case 'slope':
+      return line([0.1, 0.9])
+    case 'hardEdge':
+      return line([0.1, 0.85])
+    case 'coolSlant':
+      return line([0.1, 0.4])
+    case 'relaxedInset':
+      return line([0.4, 1])
+    // a ledge, a step up, a ledge
+    case 'cross':
+      return line([0.45, 0.15], [0.55, 0.85])
+    case 'convex':
+      return line([0.5, 0.6])
+    case 'riblet':
+      return line([0.3, 0.7])
+    case 'divot':
+      return line([0.25, 0.75])
+    // a tight round at the outline, flat from there in
+    case 'softRound':
+      return line([0.06, 0.72], [0.25, 0.93])
+    default: {
+      const steps = roundSteps
+      return Array.from({ length: steps + 1 }, (_, k): [number, number] => {
+        const a = (k / steps) * (Math.PI / 2)
+        return [1 - Math.cos(a), Math.sin(a)]
+      })
+    }
+  }
+}
+
+/** The quarter round is the one section of more than three strips */
+const isRoundSection = (section: Array<[number, number]>) => section.length > 4
 
 export function buildExtrusion(input: BuildExtrusionInput): ExtrusionRender | null {
   const { rings, w, h, depthPx, scene } = input
@@ -1089,20 +1380,93 @@ export function buildExtrusion(input: BuildExtrusionInput): ExtrusionRender | nu
   const cx = w / 2
   const cy = h / 2
   const zOff = input.zPx
+  const texture = !!input.texture
+  // a wireframe has no surface to bevel
+  const bevel =
+    input.bevel &&
+    input.bevel.wPx > 0 &&
+    input.bevel.hPx > 0 &&
+    scene.material !== 'legacyWireframe'
+      ? input.bevel
+      : undefined
+  const bevelW = bevel ? Math.min(bevel.wPx, w / 2, h / 2) : 0
+  const bevelB =
+    input.bevelBottom &&
+    input.bevelBottom.wPx > 0 &&
+    input.bevelBottom.hPx > 0 &&
+    scene.material !== 'legacyWireframe'
+      ? input.bevelBottom
+      : undefined
+  const bevelBW = bevelB ? Math.min(bevelB.wPx, w / 2, h / 2) : 0
+  // the bevel stands on the walls: the outline sits its height behind the front face
+  const rimZ = zOff - (bevel?.hPx ?? 0)
 
-  // 3D mesh: front cap at z=zOff, back cap at z=zOff-depth, one wall per outline edge.
+  // 3D mesh: front cap at z=zOff, the bevel down to the outline, walls from there to the
+  // back cap, one per outline edge.
   const faces: Face3[] = []
   const frontRings: Vec3[][] = []
+  const rimRings: Vec3[][] = []
   const backRings: Vec3[][] = []
   for (const ring of rings) {
     const fr: Vec3[] = []
     const br: Vec3[] = []
     for (let i = 0; i < ring.length; i += 2) {
-      fr.push([ring[i]! - cx, ring[i + 1]! - cy, zOff])
-      br.push([ring[i]! - cx, ring[i + 1]! - cy, zOff - depthPx])
+      fr.push([ring[i]! - cx, ring[i + 1]! - cy, rimZ])
+      br.push([ring[i]! - cx, ring[i + 1]! - cy, rimZ - depthPx])
     }
-    frontRings.push(fr)
-    backRings.push(br)
+    rimRings.push(fr)
+    if (bevelB) {
+      // the same strips at the back: from the walls' far edge in, and further back
+      let prev = br
+      for (const [inset, height] of bevelSection(bevelB.preset).slice(1)) {
+        const moved = insetRing(ring, rings, inset * bevelBW)
+        const z = rimZ - depthPx - height * bevelB.hPx
+        const next: Vec3[] = br.map((_, i) => [moved[i * 2]! - cx, moved[i * 2 + 1]! - cy, z])
+        for (let i = 0; i < br.length; i++) {
+          const j = (i + 1) % br.length
+          const verts = [prev[i]!, prev[j]!, next[j]!, next[i]!]
+          const up = stripNormal(verts)
+          if (!up) continue
+          // of the strip's two normals the one that looks back is the outward one
+          faces.push({ verts, normal: [-up[0], -up[1], -up[2]], kind: 'backBevel' })
+        }
+        prev = next
+      }
+      backRings.push(prev)
+    } else backRings.push(br)
+    if (bevel) {
+      // strips between consecutive rings of the cross-section, each ring the outline
+      // moved into the shape and raised
+      let prev = fr
+      const section = bevelSection(bevel.preset, texture ? RELIEF_ROUND_STEPS : undefined)
+      const steps = section.length - 1
+      const round = texture && isRoundSection(section)
+      for (let k = 1; k <= steps; k++) {
+        const [inset, height] = section[k]!
+        const moved = insetRing(ring, rings, inset * bevelW)
+        const z = rimZ + height * bevel.hPx
+        const next: Vec3[] = fr.map((_, i) => [moved[i * 2]! - cx, moved[i * 2 + 1]! - cy, z])
+        for (let i = 0; i < fr.length; i++) {
+          const j = (i + 1) % fr.length
+          const verts = [prev[i]!, prev[j]!, next[j]!, next[i]!]
+          const normal = stripNormal(verts)
+          if (!normal) continue
+          // lit for the way it leans, drawn on the bitmap's own plane
+          const drawn = texture ? verts.map((v): Vec3 => [v[0], v[1], rimZ]) : verts
+          faces.push({
+            verts: drawn,
+            normal,
+            kind: 'bevel',
+            ...(texture ? { raised: verts, uv: verts.flatMap((v) => [v[0] + cx, v[1] + cy]) } : {}),
+            ...(round
+              ? { turn: [((k - 1) / steps) * (Math.PI / 2), (k / steps) * (Math.PI / 2)] }
+              : {}),
+          })
+        }
+        prev = next
+      }
+      frontRings.push(prev)
+    } else frontRings.push(fr)
     if (depthPx <= 0) continue
     for (let i = 0; i < fr.length; i++) {
       const j = (i + 1) % fr.length
@@ -1119,7 +1483,25 @@ export function buildExtrusion(input: BuildExtrusionInput): ExtrusionRender | nu
         nx = -nx
         ny = -ny
       }
-      faces.push({ verts: [fr[i]!, fr[j]!, br[j]!, br[i]!], normal: [nx, ny, 0], kind: 'side' })
+      const verts = [fr[i]!, fr[j]!, br[j]!, br[i]!]
+      // a bitmap's wall is drawn out of the pixels along that edge of it
+      const edge = (v: Vec3, d: number) => [v[0] + cx - nx * d, v[1] + cy - ny * d]
+      faces.push({
+        verts,
+        normal: [nx, ny, 0],
+        kind: 'side',
+        ...(texture && !scene.extrusionColor
+          ? {
+              raised: verts,
+              uv: [
+                ...edge(fr[i]!, 0.5),
+                ...edge(fr[j]!, 0.5),
+                ...edge(fr[j]!, 1.5),
+                ...edge(fr[i]!, 1.5),
+              ],
+            }
+          : {}),
+      })
     }
   }
 
@@ -1129,15 +1511,17 @@ export function buildExtrusion(input: BuildExtrusionInput): ExtrusionRender | nu
   const shapeNormals = faces.map((f) => f.normal)
   for (const f of faces) {
     f.verts = f.verts.map((v) => apply(m, v))
+    if (f.raised) f.raised = f.raised.map((v) => apply(m, v))
     f.normal = apply(m, f.normal)
   }
   const frontR = frontRings.map((r) => r.map((v) => apply(m, v)))
+  const rimR = rimRings.map((r) => r.map((v) => apply(m, v)))
   const backR = backRings.map((r) => r.map((v) => apply(m, v)))
   const frontNormal = apply(m, [0, 0, 1])
   const backNormal = apply(m, [0, 0, -1])
 
   // Projection to screen px (still centered at the shape center).
-  const eyeDist = preset.vz * PX_PER_MM100
+  const eyeDist = eyeDistanceMm100(preset, scene.cameraFov) * PX_PER_MM100
   const eyeX = preset.vx * PX_PER_MM100
   const eyeY = preset.vy * PX_PER_MM100
   const skew = preset.skewAmount / 100
@@ -1146,8 +1530,10 @@ export function buildExtrusion(input: BuildExtrusionInput): ExtrusionRender | nu
   const origY = preset.oy * h
   const project = (v: Vec3): [number, number] => {
     if (preset.parallel) {
-      // Oblique parallel projection: depth leaks into xy along the skew angle.
-      return [v[0] - v[2] * skew * Math.cos(skewA) + cx, v[1] - v[2] * skew * Math.sin(skewA) + cy]
+      // Oblique parallel projection: depth leaks into xy along the skew angle. The angle is
+      // counted in a frame with y up, this one has y down: what lies behind goes toward the
+      // side the camera is named for (obliqueTopRight: up and to the right, as in PowerPoint).
+      return [v[0] + v[2] * skew * Math.cos(skewA) + cx, v[1] - v[2] * skew * Math.sin(skewA) + cy]
     }
     const s = eyeDist / Math.max(eyeDist - (v[2] - 0), 1)
     return [
@@ -1156,9 +1542,44 @@ export function buildExtrusion(input: BuildExtrusionInput): ExtrusionRender | nu
     ]
   }
 
+  // The same projection for the plane z of the flat frame, as one map of its local px
+  const planeMap = (z: number): number[] => {
+    const row = (r: number): Vec3 => [
+      m[r * 3]!,
+      m[r * 3 + 1]!,
+      m[r * 3 + 2]! * z - m[r * 3]! * cx - m[r * 3 + 1]! * cy,
+    ]
+    const [vx, vy, vz] = [row(0), row(1), row(2)]
+    if (preset.parallel) {
+      const kx = -skew * Math.cos(skewA)
+      const ky = skew * Math.sin(skewA)
+      return [
+        vx[0] - vz[0] * kx,
+        vx[1] - vz[1] * kx,
+        vx[2] - vz[2] * kx + cx,
+        vy[0] - vz[0] * ky,
+        vy[1] - vz[1] * ky,
+        vy[2] - vz[2] * ky + cy,
+        0,
+        0,
+        1,
+      ]
+    }
+    const px = origX + eyeX
+    const py = origY + eyeY
+    const den: Vec3 = [-vz[0], -vz[1], eyeDist - vz[2]]
+    const num = (v: Vec3, p: number, c: number): Vec3 => [
+      (p + c) * den[0] + v[0] * eyeDist,
+      (p + c) * den[1] + v[1] * eyeDist,
+      (p + c) * den[2] + (v[2] - p) * eyeDist,
+    ]
+    return [...num(vx, px, cx), ...num(vy, py, cy), ...den]
+  }
+  const plane = texture ? { plane: planeMap(rimZ) } : {}
+
   const { rig, lightXf } = rigOf(scene)
 
-  const frontBase = parseRgb(input.frontColor)
+  const frontBase = parseRgb(texture ? VEIL_BASE : input.frontColor)
   const sideBase = parseRgb(scene.extrusionColor ?? input.sideColor)
   const wireframe = scene.material === 'legacyWireframe'
   // Material shading only for an explicit prstMaterial: the default (absent) keeps the
@@ -1166,6 +1587,10 @@ export function buildExtrusion(input: BuildExtrusionInput): ExtrusionRender | nu
   const mat = scene.material ? (MATERIALS[scene.material] ?? DEFAULT_MATERIAL) : LAMBERT
   // Caps keep the authored look — PowerPoint puts the material highlight on the walls only
   const capMat = { ...mat, spec: 0 }
+  // a file that names no material has PowerPoint's default one, whose sheen a bevel shows
+  const bevelMat = scene.material ? mat : DEFAULT_MATERIAL
+  // the camera matrix is orthonormal: its transpose takes the eye's direction back to the shape
+  const eyeInShape: Vec3 = [m[6], m[7], m[8]]
 
   const out: ExtrusionFaceRender[] = []
   const rnd = (n: number) => Math.round(n * 100) / 100
@@ -1203,7 +1628,7 @@ export function buildExtrusion(input: BuildExtrusionInput): ExtrusionRender | nu
       }
     }
     out.push({ path: capPath(frontR), color: 'transparent', stroke, strokeWidthPx: sw })
-    return { faces: out, wireframe: true }
+    return { faces: out, wireframe: true, ...plane }
   }
 
   // Painter order: back cap, walls far→near, front cap. Walls facing away from the
@@ -1211,7 +1636,7 @@ export function buildExtrusion(input: BuildExtrusionInput): ExtrusionRender | nu
   const viewDirAt = (verts: Vec3[]): Vec3 => {
     // Skewed parallel projection: the projector direction leans along the skew, so
     // side walls of an unrotated oblique box stay visible.
-    if (preset.parallel) return [skew * Math.cos(skewA), skew * Math.sin(skewA), 1]
+    if (preset.parallel) return [-skew * Math.cos(skewA), skew * Math.sin(skewA), 1]
     const cxv = verts.reduce((s, v) => s + v[0], 0) / verts.length
     const cyv = verts.reduce((s, v) => s + v[1], 0) / verts.length
     const czv = verts.reduce((s, v) => s + v[2], 0) / verts.length
@@ -1227,7 +1652,8 @@ export function buildExtrusion(input: BuildExtrusionInput): ExtrusionRender | nu
   // the camera with the rig attached (shade with shape-space normals, so the authored
   // appearance survives every preset and the back cap goes dark).
   const legacy = preset.skewAmount > 0 || scene.cameraPreset.startsWith('legacy')
-  if (backR[0] && facing(backNormal, backR[0])) {
+  // a bitmap with no depth is seen from behind as itself, mirrored: nothing stands in for it
+  if (backR[0] && facing(backNormal, backR[0]) && !(texture && depthPx <= 0)) {
     out.push({
       path: capPath(backR),
       color: legacy
@@ -1239,26 +1665,120 @@ export function buildExtrusion(input: BuildExtrusionInput): ExtrusionRender | nu
     .map((f, i) => i)
     .filter((i) => facing(faces[i]!.normal, faces[i]!.verts))
     .sort((a, b) => meanZ(faces[a]!.verts) - meanZ(faces[b]!.verts))
+  const bevelEye: Vec3 = legacy ? [0, 0, 1] : eyeInShape
+  const veilFace = texture
+    ? shadeBevel(frontBase, legacy ? frontNormal : [0, 0, 1], bevelEye, rig, lightXf, bevelMat)
+    : ''
+  const veils: ExtrusionFaceRender[] = []
   for (const i of wallIdx) {
     const f = faces[i]!
+    const lit = legacy ? f.normal : shapeNormals[i]!
+    if (texture && f.kind === 'bevel') {
+      const veil = veilColor(shadeBevel(frontBase, lit, bevelEye, rig, lightXf, bevelMat), veilFace)
+      if (veil) veils.push({ path: ringPath(f.verts), color: veil, veil: true })
+      continue
+    }
     out.push({
       path: ringPath(f.verts),
-      color: shade(sideBase, legacy ? f.normal : shapeNormals[i]!, rig, lightXf, mat, f.normal),
+      // a bevel is the front face turning down to the walls: it takes the face's colour;
+      // one at the back of a bitmap, which has no colour of its own, takes the walls'
+      color:
+        f.kind === 'bevel' || (f.kind === 'backBevel' && !texture)
+          ? shadeBevel(frontBase, lit, bevelEye, rig, lightXf, bevelMat)
+          : shade(sideBase, lit, rig, lightXf, mat, f.normal),
     })
   }
-  if (frontR[0] && facing(frontNormal, frontR[0])) {
+  let relief: ReliefRender | undefined
+  if (texture) {
+    // the veils lie on the front: none when it faces away
+    if (frontR[0] && facing(frontNormal, frontR[0])) {
+      out.push(...veils)
+      const strips = faces
+        .map((f, i) => ({ f, i }))
+        .filter(({ f }) => f.raised && f.uv && facing(f.normal, f.raised))
+        .sort((a, b) => meanZ(a.f.raised!) - meanZ(b.f.raised!))
+      if (strips.length) {
+        const lightAt = (shapeNormal: Vec3) =>
+          reliefLight(
+            bevelLight(
+              legacy ? apply(m, shapeNormal) : shapeNormal,
+              bevelEye,
+              rig,
+              lightXf,
+              bevelMat,
+              true,
+            ),
+          )
+        const pieces: ReliefFaceRender[] = []
+        for (const { f, i } of strips) {
+          const n = shapeNormals[i]!
+          const at = f.raised!.map(project)
+          // a wall is lit as the bevel that stands on it is
+          let light = lightAt(n)
+          let inner: ReliefFaceRender['inner']
+          const flat = Math.hypot(n[0], n[1])
+          if (f.turn && flat > 1e-9) {
+            const out: [number, number] = [n[0] / flat, n[1] / flat]
+            const turned = (a: number) => lightAt(roundNormal(out, a, bevelW, bevel!.hPx))
+            light = turned(f.turn[0])
+            inner = { ...turned(f.turn[1]), axis: stripAxis(at[0]!, at[1]!, at[3]!).map(rnd) }
+          }
+          // two triangles: each is one affine piece of the bitmap
+          for (const [a, b, c] of [
+            [0, 1, 3],
+            [1, 2, 3],
+          ] as const) {
+            const pick = (k: number) => [f.uv![k * 2]!, f.uv![k * 2 + 1]!]
+            pieces.push({
+              dst: [...at[a]!, ...at[b]!, ...at[c]!].map(rnd),
+              src: [...pick(a), ...pick(b), ...pick(c)].map(rnd),
+              ...light,
+              ...(inner ? { inner } : {}),
+            })
+          }
+        }
+        relief = {
+          faces: pieces,
+          cap: { path: capPath(frontR), plane: planeMap(zOff) },
+          face: lightAt([0, 0, 1]),
+        }
+      }
+    }
+  } else if (frontR[0] && facing(frontNormal, frontR[0])) {
     out.push({
       path: capPath(frontR),
       color: input.frontUsesFill
         ? input.frontColor
         : shade(frontBase, legacy ? frontNormal : [0, 0, 1], rig, lightXf, capMat, frontNormal),
       ...(input.frontUsesFill ? { front: true } : {}),
-      ...(input.strokeColor
+      ...(input.strokeColor && !bevel
         ? { stroke: input.strokeColor, strokeWidthPx: input.strokeWidthPx ?? 1 }
         : {}),
     })
+    // the line belongs to the front cap: seen and ordered with it, on a bevelled shape too
+    if (bevel && input.strokeColor && rimR[0])
+      out.push(bevelOutline(capPath(rimR), input.strokeColor, input.strokeWidthPx))
   }
+  // The contour is a line around all the shape shows: every face stroked at twice its width
+  // and laid under them all, so only the half outside the silhouette is seen
+  const contour = input.contour && input.contour.wPx > 0 ? input.contour : undefined
+  // a bitmap has no front cap among the faces: its outline stands in, where it faces the eye
+  const frontShown = !!rimR[0] && !!frontR[0] && facing(frontNormal, frontR[0])
+  const ringed: ExtrusionFaceRender[] = contour
+    ? [
+        ...out.filter((f) => !f.veil).map((f) => contourUnderlay(f.path, contour)),
+        // (a bitmap with no depth is drawn from behind too, as itself mirrored)
+        ...(texture && (frontShown || (depthPx <= 0 && !!rimR[0]))
+          ? [contourUnderlay(capPath(rimR), contour)]
+          : []),
+      ]
+    : []
   // The shadow hangs on the front cap: the back cap is culled on most cameras and a wall
   // would cast a sliver
-  return { faces: out, ...(frontR[0] ? { shadowPath: capPath(frontR) } : {}) }
+  return {
+    faces: [...ringed, ...out],
+    ...(rimR[0] ? { shadowPath: capPath(rimR) } : {}),
+    ...plane,
+    ...(relief ? { relief } : {}),
+  }
 }

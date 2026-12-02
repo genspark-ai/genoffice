@@ -222,6 +222,7 @@ test('the Columns dialog applies from the caret on and to the whole document', a
     await dialog.locator('button.primary').click()
     await expect(dialog).toBeHidden()
     // the paragraph with the caret stays in one column; what follows starts two on the same page
+    await saveFromMenu(app)
     await expect.poll(cols, { timeout: 30_000 }).toEqual(['1', '2 continuous'])
 
     // two sections now: This section is offered and is the default
@@ -239,6 +240,7 @@ test('the Columns dialog applies from the caret on and to the whole document', a
     await applyTo.selectOption('forward')
     await dialog.locator('button.primary').click()
     await expect(dialog).toBeHidden()
+    await saveFromMenu(app)
     await expect.poll(counts, { timeout: 30_000 }).toEqual(['1', '3', '3'])
 
     await caretIn(paragraph('cherry'))
@@ -333,6 +335,9 @@ test('the Document dialog applies from the caret on and sets the document grid',
     await page.screenshot({ path: test.info().outputPath('document-apply-to.png') })
     await dialog.locator('button.primary').click()
     await expect(dialog).toBeHidden()
+    // the section after the break starts on a page of its own
+    await expect(page.locator('.doc-page .page-gap')).toHaveCount(1)
+    await saveFromMenu(app)
     await expect
       .poll(
         async () =>
@@ -344,7 +349,6 @@ test('the Document dialog applies from the caret on and sets the document grid',
         { timeout: 30_000 },
       )
       .toEqual(['1440', '2880'])
-    // the section after the break starts on a page of its own
     await expect(page.locator('.doc-page .page-gap')).toHaveCount(1)
 
     // the grid: lines only on the section with the caret, lines snapped to its pitch

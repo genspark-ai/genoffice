@@ -12,7 +12,8 @@
  */
 import type { Fill, Stroke } from '@genoffice/pptx-engine'
 import type { PlacedBox } from './coords'
-import type { ExtrusionRender } from './scene3d'
+import type { PictureProjection } from './picture-3d'
+import type { ExtrusionRender, Scene3DProps } from './scene3d'
 
 export type RenderNodeType =
   | 'shape' // vector shape (may contain text)
@@ -40,6 +41,10 @@ export interface RenderNodeBase {
    * results/snapping, and marquee drags may start on top of it.
    */
   background?: boolean
+  /** PowerPoint's Lock: selectable and editable, but not moved, sized or rotated by hand */
+  locked?: boolean
+  /** Size > Lock aspect ratio (`noChangeAspect`): the object is sized as a whole */
+  aspectLocked?: boolean
 }
 
 /** Resolved render fill (RGBA / gradient stops / image dataUrl). */
@@ -173,6 +178,25 @@ export interface GlyphRun {
   underline: boolean
   /** Strikethrough (<a:rPr strike>) */
   strike?: boolean
+  /** Underline style other than a single line (<a:rPr u>: dbl, heavy, dotted, dash, wavy…) */
+  underlineStyle?: string
+  /** Underline colour when it is not the text's (<a:uFill>) */
+  underlineColor?: string
+  /** Two strike lines (strike="dblStrike") */
+  strikeDouble?: boolean
+  /** Casing the run is shown in; `text` is already cased, `srcText` is what the file holds */
+  cap?: 'small' | 'all'
+  srcText?: string
+  /** Small caps: a lowercase stretch, set at the reduced size */
+  capLower?: boolean
+  /** The model run's character spacing in points and its own East Asian face (theme references left out), as the file states them */
+  letterSpacingPt?: number
+  /** the run's own kerning threshold in points (a:rPr kern; 0 = off), when the file states one */
+  kernPt?: number
+  eaFont?: string
+  /** The run's own proofing language (a:rPr lang), and whether the spelling check skips it */
+  lang?: string
+  noProof?: boolean
   /** Text highlight color (<a:rPr><a:highlight>, drawn as a background behind the run) */
   highlight?: string
   /** Raw super/subscript baseline % (positive = superscript; for editor round-trips, the shift is baked into baselineY) */
@@ -218,10 +242,21 @@ export interface GlyphRun {
   startAt?: number
   /** Picture bullet: image data URL drawn in a widthPx × ascentPx box on the baseline (text is ''; ascentPx is the image height, widthPx follows its aspect) */
   image?: string
+  /**
+   * The run is an equation, drawn as `image` in a widthPx box from ascentPx above the
+   * baseline to descentPx below it; `text` is its one-line reading. One unit for the editor.
+   */
+  equation?: {
+    descentPx: number
+    /** the equation itself (the run's a14:m block), so a copy of the drawn unit is still the equation */
+    xml: string
+  }
   /** RTL direction-level run (Arabic/Hebrew): the renderer must set canvas direction=rtl so punctuation/neutral chars land on the far side */
   rtl?: boolean
   /** Source model run index (into Paragraph.runs); the editor uses it to merge fragments and trace back original formatting */
   srcRunIdx?: number
+  /** The run is a dynamic field of this type (slidenum, datetime1…): `text` is what it shows now */
+  field?: string
   /** Run hyperlink ("slide:N" or url, from TextRun.hyperlink); editor round-trips it, follow actions re-resolve live */
   link?: string
   /** The run font's real ascent (px); used by the renderer for baseline→top conversion (falls back to 0.8em) */
@@ -255,9 +290,27 @@ export interface TextLine {
   marLPx?: number
   /** First-line indent in px (editor display; only applies when the paragraph has no bullet) */
   indentPx?: number
+  /** On a paragraph's first line: its format in file units (Font / Paragraph dialogs) */
+  para?: ParaFormat
   /** Baseline offset minus the line's ascent, signed (canvas baseline = top + leadAbove + ascent;
    *  positive when the line box is taller than the glyphs, negative when shorter — the editor overlay compensates) */
   leadAbove?: number
+}
+
+export interface ParaFormat {
+  marLEmu: number
+  indentEmu: number
+  /** null = given as a percentage of the line */
+  spaceBeforePt: number | null
+  spaceAfterPt: number | null
+  lineSpacingPct?: number
+  lineExactPt?: number
+  /** the runs' casing; 'mixed' when they differ */
+  cap: 'none' | 'small' | 'all' | 'mixed'
+  /** the runs' a:rPr spc in points; null when they differ */
+  letterSpacingPt: number | null
+  /** the runs' a:rPr kern in points (0 = off); undefined when none states one, null when they differ */
+  kernPt?: number | null
 }
 
 export interface RenderTextLayout {
@@ -266,6 +319,8 @@ export interface RenderTextLayout {
   insets: { l: number; t: number; r: number; b: number }
   /** Vertical alignment */
   anchor: 'top' | 'middle' | 'bottom'
+  /** The text block is centred across the box as well (anchorCtr) */
+  anchorCtr?: boolean
   /** Font scale actually applied by autofit (<1 when shrinking) */
   fontScale: number
   /** Line-spacing reduction actually applied by autofit (0-0.2, tied to the fontScale step) */
@@ -278,6 +333,8 @@ export interface RenderTextLayout {
   wrap: boolean
   /** bodyPr autofit mode (noAutofit/normAutofit/spAutoFit), surfaced for the format pane */
   autofit?: 'none' | 'shrink' | 'resize'
+  /** bodyPr numCol / spcCol when the text flows in more than one column, surfaced for the Columns dialog */
+  columns?: { count: number; gapEmu: number }
   /** bodyPr vert. eaVert/wordArtVert: vertical column layout (lines = columns, right→left;
    * wordArtVert keeps Latin upright too). vert/vert270: whole-block rotation (lines keep
    * pre-rotation tops/heights; every run carries rotate90/rotate270). */
@@ -286,6 +343,8 @@ export interface RenderTextLayout {
   extrusion?: { color: string; dx: number; dy: number }
   /** WordArt envelope warp: the renderer bends glyphs along the preset's curves */
   txWarp?: { prst: string; adj?: Record<string, number> }
+  /** <a:bodyPr> scene3d/sp3d as the file has it (3-D rotation and bevel of the text) */
+  scene3d?: Scene3DProps
 }
 
 /** Connector/line endpoint arrow description (for rendering, sizes converted to px). */
@@ -317,6 +376,8 @@ export interface ShapeRenderNode extends RenderNodeBase {
   fillPathData?: string
   /** Stroke-only subpath (OOXML path fill="none", e.g. arcs, brackets) */
   strokePathData?: string
+  /** Subpath filled a shade darker than the shape and outlined (an action button's glyph) */
+  shadePathData?: string
   /** Connector/straight line: polyline points (local px, flips baked in) + head/tail arrow descriptions */
   line?: {
     points: number[]
@@ -336,6 +397,8 @@ export interface ShapeRenderNode extends RenderNodeBase {
   reflection?: RenderReflection
   /** scene3d+sp3d extrusion: pre-projected shaded faces (painter order) replacing the flat geometry */
   extrusion?: ExtrusionRender
+  /** scene3d/sp3d as the file has it, for the edit layer (camera, bevel) */
+  scene3d?: Scene3DProps
   text?: RenderTextLayout
 }
 
@@ -359,12 +422,22 @@ export interface PictureRenderNode extends RenderNodeBase {
   fill?: RenderFill
   /** [dark, light] duotone colors applied to the picture pixels */
   duotone?: [string, string]
+  /** scene3d/sp3d as the file has it, for the edit layer (camera, bevel) */
+  scene3d?: Scene3DProps
+  /** How that camera, depth and bevel are drawn; `box` stays the flat frame (selection, hit-testing) */
+  projection?: PictureProjection
   /** Brightness/contrast applied to the picture pixels (-1..1 each) */
   lum?: { bright: number; contrast: number }
   /** clrChange applied to the picture pixels before duotone */
   clrChange?: { from: string; to: string }
   /** biLevel threshold (0-1) applied to the picture pixels after clrChange, before duotone */
   biLevel?: number
+  /** Saturation (1 = 100%), colour temperature (K) and artistic effect; the image already shows them */
+  imgEffects?: {
+    saturation?: number
+    colorTemp?: number
+    artistic?: { name: string; trans?: number }
+  }
   /** Picture shape-geometry clip (picture styles): three channels matching shape geometry; clip when any is set */
   clip?: { cornerRadiusPx?: number; polygonPoints?: number[]; pathData?: string }
   /** Source image crop ratios (0..1, how much each side is cropped) */
@@ -398,6 +471,50 @@ export interface GroupRenderNode extends RenderNodeBase {
    */
   childScaleX?: number
   childScaleY?: number
+  /**
+   * A real diagram in one of this app's layouts, drawn as a group: one object whose
+   * children are a picture of its items. The items are edited as a list, not in place.
+   */
+  smartArt?: {
+    /** empty for a layout this app has no geometry for */
+    layout: string
+    /** only the text of the items can be changed: a diagram in such a layout */
+    textOnly?: boolean
+    items: SmartArtTextItem[]
+    /** where each item that has a shape of its own is drawn, in group-local px */
+    nodes: Array<{
+      path: number[]
+      x: number
+      y: number
+      w: number
+      h: number
+      rot?: number
+      /** the shape that holds the item's text */
+      own?: true
+      /** that shape lists other lines too */
+      more?: true
+    }>
+    /** the id of each item, in the order of the outline: names an item whatever its place */
+    ids: string[]
+    /** the ids of the items that are assistants */
+    assts?: string[]
+    /** runs right to left */
+    rtl?: true
+    /** the theme accent it is coloured in */
+    accent?: number
+    /** the choice of Change Colors and of SmartArt Styles its parts are, where they are one */
+    colors?: string
+    style?: string
+    /** its pictures are recoloured with it */
+    recolor?: true
+    /** the places for pictures, in group-local px; no path for the diagram's one place */
+    slots?: Array<{ path?: number[]; x: number; y: number; w: number; h: number; filled: boolean }>
+  }
+}
+
+export interface SmartArtTextItem {
+  text: string
+  children?: SmartArtTextItem[]
 }
 
 export interface ChipRenderNode extends RenderNodeBase {
@@ -478,14 +595,92 @@ export interface ChartStyleInfo {
     | 'scatter'
     | 'radar'
     | 'comboBarLine'
+    | 'funnel'
+    | 'sunburst'
+    | 'treemap'
+    | 'waterfall'
+    | 'histogram'
+    | 'pareto'
+    | 'boxWhisker'
+    | 'surface'
     | 'unknown'
+  /** The Change Chart Type entry this chart is (tells a horizontal bar and a 100% stacked
+   *  column from `kind`'s parents); absent when no entry describes it */
+  presetKind?:
+    | Exclude<ChartStyleInfo['kind'], 'unknown' | 'surface'>
+    | 'barH'
+    | 'barHStacked'
+    | 'barHPercentStacked'
+    | 'barPercentStacked'
+    | 'lineStacked'
+    | 'linePercentStacked'
+    | 'lineNoMarkers'
+    | 'lineStackedNoMarkers'
+    | 'linePercentStackedNoMarkers'
+    | 'lineMarkers'
+    | 'lineStackedMarkers'
+    | 'linePercentStackedMarkers'
+    | 'scatterMarkers'
+    | 'scatterSmoothMarkers'
+    | 'scatterSmooth'
+    | 'scatterStraightMarkers'
+    | 'scatterStraight'
+    | 'comboBarLinePrimary'
+    | 'comboBarLineSecondary'
+    | 'comboAreaColumn'
+    | 'areaStacked'
+    | 'areaPercentStacked'
+    | 'bubble'
+    | 'stockHLC'
+    | 'stockOHLC'
+    | 'surface3D'
+    | 'surfaceWireframe3D'
+    | 'contour'
+    | 'contourWireframe'
+    | 'bar3DStacked'
+    | 'bar3DPercentStacked'
+    | 'bar3DStandard'
+    | 'barH3D'
+    | 'barH3DStacked'
+    | 'barH3DPercentStacked'
+    | 'line3D'
+    | 'area3D'
+    | 'area3DStacked'
+    | 'area3DPercentStacked'
+    | 'bubble3D'
   legendPos: 'b' | 't' | 'l' | 'r' | 'none'
   dataLabels: boolean
+  /** Which marks are labelled, with what and where; absent for the plain values of every series */
+  dataLabelSpec?: {
+    on: 'all' | 'lastSeries' | 'lastPoint'
+    value?: boolean
+    seriesName?: boolean
+    categoryName?: boolean
+    percent?: boolean
+    pos?: 'inEnd' | 'ctr' | 'r'
+  }
+  valAxisTickOut?: boolean
+  catAxisTickOut?: boolean
+  catAxisHidden?: boolean
+  catAxisLineHidden?: boolean
+  dropLines?: boolean
+  hiLowLines?: boolean
   gridlines: boolean
+  minorGridlines?: boolean
+  /** Gridlines standing on the category axis (the X axis of an X Y chart) */
+  catGridlines?: boolean
+  catMinorGridlines?: boolean
+  /** A doughnut's hole, percent of its diameter */
+  holeSizePct?: number
+  dataTable?: boolean
   title?: string
+  /** What PowerPoint titles the chart when it has no title of its own: a pie's series name */
+  autoTitle?: string
   catAxisTitle?: string
   valAxisTitle?: string
   gapWidthPct?: number
+  overlapPct?: number
+  valAxisHidden?: boolean
 }
 
 export interface ChartRenderNode extends RenderNodeBase {
@@ -560,7 +755,34 @@ export interface ChartRenderNode extends RenderNodeBase {
     stroke?: string
     strokeWidthPx?: number
   }>
+  /** The data marks a click can pick (bars, pie wedges, the points, lines and areas of a
+   *  series), each with the data row and the point it stands for; nothing is drawn from these */
+  picks?: ChartPick[]
 }
+
+export type ChartPick = {
+  row: number
+  pt: number
+  /** What a fill can colour through this mark: only its series, or nothing. Absent: the
+   *  series and the point alike */
+  fill?: 'series' | 'none'
+} & (
+  | { x: number; y: number; w: number; h: number }
+  | {
+      cx: number
+      cy: number
+      outerR: number
+      innerR: number
+      startDeg: number
+      sweepDeg: number
+    }
+  /** A data point: a marker or a bubble of radius `r`, 0 where nothing marks the point */
+  | { px: number; py: number; r: number }
+  /** The half of a series line nearer to the point, `tol` its width */
+  | { x1: number; y1: number; x2: number; y2: number; tol: number }
+  /** The part of an area nearer to the point, as x, y pairs */
+  | { poly: number[] }
+)
 
 export type RenderNode =
   | ShapeRenderNode

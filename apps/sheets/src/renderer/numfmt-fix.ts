@@ -127,6 +127,17 @@ function safeFormat(pattern: string, value: number | string): string | null {
   }
 }
 
+/// A formatted number shown beside the grid (chart labels, the copied picture
+/// of a range): the region's separators, like the cells.
+export function formatNumberForDisplay(pattern: string, value: number): string {
+  return String(
+    numfmt.format(hostLocalePattern(pattern), value, {
+      throws: false,
+      locale: numfmtDisplayLocale(),
+    }),
+  )
+}
+
 /// Marker on `cell.custom` for a numeric cell whose shrinkToFit was baked
 /// into the font size at load: the #### rule stands down (Excel shrinks the
 /// formatted number instead of hashing it).

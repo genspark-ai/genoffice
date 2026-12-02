@@ -386,20 +386,20 @@ function duplicateGlyphs(tables: Map<string, Buffer>, aliases: AliasGlyph[]): vo
   const locaAt = (i: number): number => (step === 2 ? u16(loca, 2 * i) * 2 : u32(loca, 4 * i))
   const offsets: number[] = []
   for (let i = 0; i <= numGlyphs; i++) offsets.push(locaAt(i))
-  // appended glyphs start 4-aligned after the old data (short loca needs even offsets)
-  let pos = (offsets[numGlyphs] + 3) & ~3
-  const chunks: Buffer[] = [Buffer.alloc(pos - offsets[numGlyphs])]
+  // loca entry numGlyphs is both the end of the last old glyph and the start of the first
+  // alias, so each alias only appends its own end; an empty outline stays empty
+  let pos = offsets[numGlyphs]
+  if (step === 2 && pos % 2 !== 0) throw new Error('odd glyf end under a short loca')
+  const chunks: Buffer[] = []
   for (const alias of aliases) {
-    offsets.push(pos)
     const piece = Buffer.from(glyf.subarray(locaAt(alias.baseGid), locaAt(alias.baseGid + 1)))
+    // no padding: a short loca only yields even lengths, a long one takes any
     chunks.push(piece)
     pos += piece.length
-    const pad = (4 - (pos % 4)) % 4
-    chunks.push(Buffer.alloc(pad))
-    pos += pad
+    offsets.push(pos)
   }
-  offsets.push(pos)
-  const out = Buffer.concat([glyf, ...chunks])
+  if (step === 2 && pos > 0x1fffe) throw new Error('glyf outgrew the short loca')
+  const out = Buffer.concat([glyf.subarray(0, offsets[numGlyphs]), ...chunks])
   const newLoca = Buffer.alloc(offsets.length * step)
   offsets.forEach((off, i) => {
     if (step === 2) newLoca.writeUInt16BE(off / 2, 2 * i)
@@ -407,7 +407,41 @@ function duplicateGlyphs(tables: Map<string, Buffer>, aliases: AliasGlyph[]): vo
   })
   tables.set('glyf', out)
   tables.set('loca', newLoca)
+  duplicateMetrics(tables, 'hmtx', 'hhea', numGlyphs, aliases, true)
+  duplicateMetrics(tables, 'vmtx', 'vhea', numGlyphs, aliases, false)
   tables.get('maxp')!.writeUInt16BE(offsets.length - 1, 4) // numGlyphs grew by the aliases
+}
+
+/** Each alias takes its base glyph's advance and side bearing: a glyph past the long
+    metrics would otherwise inherit the last one's advance */
+function duplicateMetrics(
+  tables: Map<string, Buffer>,
+  mtx: 'hmtx' | 'vmtx',
+  hea: 'hhea' | 'vhea',
+  numGlyphs: number,
+  aliases: readonly AliasGlyph[],
+  required: boolean,
+): void {
+  const metrics = tables.get(mtx)
+  const header = tables.get(hea)
+  if (!metrics || !header) {
+    if (required) throw new Error(`${mtx} missing`)
+    return
+  }
+  const longCount = u16(header, 34)
+  if (longCount === 0 || longCount > numGlyphs) throw new Error(`${hea} metric count out of range`)
+  if (metrics.length < longCount * 4 + (numGlyphs - longCount) * 2)
+    throw new Error(`${mtx} shorter than maxp numGlyphs`)
+  const total = numGlyphs + aliases.length
+  const out = Buffer.alloc(total * 4)
+  for (let gid = 0; gid < total; gid++) {
+    const src = gid < numGlyphs ? gid : aliases[gid - numGlyphs]!.baseGid
+    out.writeUInt16BE(u16(metrics, Math.min(src, longCount - 1) * 4), gid * 4)
+    const bearing = src < longCount ? src * 4 + 2 : longCount * 4 + (src - longCount) * 2
+    out.writeInt16BE(metrics.readInt16BE(bearing), gid * 4 + 2)
+  }
+  tables.set(mtx, out)
+  header.writeUInt16BE(total, 34)
 }
 
 /** One format-4 subtable over the BMP pairs (delta-only segments; a 0xFFFF sentinel) */

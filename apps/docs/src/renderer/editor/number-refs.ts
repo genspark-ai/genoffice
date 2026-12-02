@@ -17,7 +17,7 @@ import {
 import { t } from '../i18n/locale'
 import { collectFields, isFieldLocked, type FieldRange } from './field-codes'
 import { writeField } from './field-results'
-import { TEXT_FORMAT_SWITCHES, formatFieldText, formatSwitchOf } from './field-switches'
+import { formatQuotedText } from './field-switches'
 import { TRACK_IGNORE } from './revisions'
 
 export interface NumberRefSwitches {
@@ -26,8 +26,8 @@ export interface NumberRefSwitches {
   separator?: string
   /** REF \p: where the paragraph is from here goes after the number */
   aboveBelow: boolean
-  /** the instruction, when its `\* Upper`, `Lower`, `FirstCap` or `Caps` shapes the result */
-  cased?: string
+  /** the instruction without its separator, when a `\*`, `\#` or `\@` switch shapes the result */
+  shaped?: string
 }
 
 export interface NumberRefWords {
@@ -35,7 +35,10 @@ export interface NumberRefWords {
   below: string
 }
 
-/** the switches of a REF that shows a paragraph number; null for any other field, or one whose format is Word's to apply */
+const SHAPING = /\\[#@]|\\\*\s*(?!MERGEFORMAT\b|CHARFORMAT\b)\S/i
+const SEPARATOR = /\\d\s+(?:"([^"]*)"|([^\s\\]+))/i
+
+/** the switches of a REF that shows a paragraph number; null for any other field */
 export function numberRefSwitches(instr: string | null | undefined): NumberRefSwitches | null {
   if (!instr || !/^\s*REF\s/i.test(instr)) return null
   const bare = instr.replace(/"[^"]*"/g, '""')
@@ -47,16 +50,12 @@ export function numberRefSwitches(instr: string | null | undefined): NumberRefSw
         ? 'none'
         : null
   if (!context) return null
-  const format = formatSwitchOf(bare)
-  const cased =
-    !!format && TEXT_FORMAT_SWITCHES.some((s) => s.toLowerCase() === format.toLowerCase())
-  if (/\\[#@]/.test(bare) || /\\\*\s*DBCHAR\b/i.test(bare) || (format && !cased)) return null
-  const separator = /\\d\s+(?:"([^"]*)"|([^\s\\]+))/i.exec(instr)
+  const separator = SEPARATOR.exec(instr)
   return {
     context,
     ...(separator ? { separator: separator[1] ?? separator[2] } : {}),
     aboveBelow: /\\p\b/i.test(bare),
-    ...(cased ? { cased: bare } : {}),
+    ...(SHAPING.test(bare) ? { shaped: instr.replace(SEPARATOR, '') } : {}),
   }
 }
 
@@ -122,7 +121,9 @@ function numberText(
     ...(here >= 0 ? { from: here } : {}),
     ...(switches.separator !== undefined ? { separator: switches.separator } : {}),
   })
-  const shaped = (text: string) => (switches.cased ? formatFieldText(switches.cased, text) : text)
+  // a format with no rule here, or one the number is not a value for, leaves the field as it is
+  const shaped = (text: string) =>
+    switches.shaped ? formatQuotedText(switches.shaped, text) : text
   if (number === null) return null
   if (!switches.aboveBelow) return shaped(number)
   if (!words) return null

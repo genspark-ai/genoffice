@@ -203,6 +203,7 @@ interface Props {
   /** the document's drawing grid, and this computer's snap and gridline switches */
   drawingGrid: DrawingGrid | null
   snapToGrid: boolean
+  snapToObjects: boolean
   showGrid: boolean
   /** Drawing Grid…'s own OK: applied at once, whatever this dialog ends with */
   onDrawingGrid: (result: DrawingGridResult) => void
@@ -233,6 +234,7 @@ export function DocumentDialog({
   canSuppressEndnotes,
   drawingGrid,
   snapToGrid,
+  snapToObjects,
   showGrid,
   onDrawingGrid,
   onApply,
@@ -783,6 +785,7 @@ export function DocumentDialog({
         <DrawingGridDialog
           grid={drawingGrid}
           snap={snapToGrid}
+          snapObjects={snapToObjects}
           show={showGrid}
           onApply={onDrawingGrid}
           onClose={() => setDrawingOpen(false)}

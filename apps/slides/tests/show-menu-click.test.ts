@@ -30,6 +30,7 @@ const resolved =
   getAnimations: resolved([]),
   getShapeKeys: resolved([]),
   getSlideLinks: resolved([]),
+  getSlideActions: resolved([]),
   getRunLinks: resolved([]),
   getMediaData: resolved(null),
   setShowFullScreen: resolved(undefined),
@@ -106,9 +107,10 @@ describe('slide show context menu clicks', () => {
     const { show } = await mountShow()
     const menu = openMenu(show)
     act(() => {
-      ;(menu.querySelector('.ctx-sub-host') as HTMLElement).dispatchEvent(
-        new MouseEvent('mouseover', { bubbles: true }),
-      )
+      const screen = Array.from(menu.querySelectorAll<HTMLElement>('.ctx-sub-host')).find((host) =>
+        host.textContent?.startsWith(t('paneShowMenuScreen')),
+      )!
+      screen.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
     })
     clickItem(menu.querySelector('.ctx-submenu') as HTMLElement, t('paneShowMenuBlack'))
     expect(show.querySelector('.ss-black')).not.toBeNull()
@@ -119,7 +121,8 @@ describe('slide show context menu clicks', () => {
     const { show, onExit } = await mountShow()
     clickItem(openMenu(show), t('paneShowMenuEnd'))
     expect(onExit).toHaveBeenCalledTimes(1)
-    expect(onExit).toHaveBeenCalledWith(0)
+    // nothing was drawn: no ink to keep
+    expect(onExit).toHaveBeenCalledWith(0, undefined)
   })
 
   it('the click that dismisses the menu does not advance', async () => {

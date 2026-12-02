@@ -361,21 +361,55 @@ function blockFieldSpans(xml: string): BlockFieldSpan[] {
     .map((field, index) => ({ ...field, index }))
 }
 
+interface ListedFieldSpan extends BlockFieldSpan {
+  /** the same field in the fallback copy of a drawing, which takes every change with it */
+  twin?: BlockFieldSpan
+}
+
+const FALLBACK_RE = /<mc:Fallback\b[^>]*>[\s\S]*?<\/mc:Fallback>/g
+
+/**
+ * The fields a reader shows. A text box is written twice, as a drawing and as its fallback
+ * copy: the fields of the copy are not listed, and each follows the field it copies when
+ * the two hold the same fields.
+ */
+function listedFieldSpans(xml: string): ListedFieldSpan[] {
+  const all = blockFieldSpans(xml)
+  if (all.length === 0 || !xml.includes('<mc:Fallback')) return all
+  const within = (field: BlockFieldSpan, start: number, end: number) =>
+    field.code.start >= start && field.endRun.end <= end
+  const copied = new Set<BlockFieldSpan>()
+  const twins = new Map<BlockFieldSpan, BlockFieldSpan>()
+  for (const m of xml.matchAll(FALLBACK_RE)) {
+    const copies = all.filter((f) => within(f, m.index, m.index + m[0].length))
+    for (const copy of copies) copied.add(copy)
+    const choice = xml.lastIndexOf('<mc:Choice', m.index)
+    const drawn = choice < 0 ? [] : all.filter((f) => !copied.has(f) && within(f, choice, m.index))
+    if (drawn.length === copies.length && drawn.every((f, i) => f.instr === copies[i].instr))
+      drawn.forEach((f, i) => twins.set(f, copies[i]))
+  }
+  return all
+    .filter((f) => !copied.has(f))
+    .map((field, index) => ({ ...field, index, twin: twins.get(field) }))
+}
+
 /** the link fields that begin and end inside one block's XML */
 export function blockLinkFields(xml: string): BlockLinkField[] {
   if (!xml.includes('<w:fldChar') || !/INCLUDETEXT|INCLUDEPICTURE|LINK/i.test(xml)) return []
-  return blockFieldSpans(xml).map(({ index, instr, locked }) => ({ index, instr, locked }))
+  return listedFieldSpans(xml).map(({ index, instr, locked }) => ({ index, instr, locked }))
 }
+
+const withoutField = (xml: string, field: BlockFieldSpan): string =>
+  xml.slice(0, field.code.start) +
+  xml.slice(field.code.end, field.endRun.start) +
+  xml.slice(field.endRun.end)
 
 /** Break Link on a block's field: its code and field characters go, its result stays */
 export function breakBlockLinkField(xml: string, index: number): string | null {
-  const field = blockFieldSpans(xml)[index]
+  const field = listedFieldSpans(xml)[index]
   if (!field) return null
-  return (
-    xml.slice(0, field.code.start) +
-    xml.slice(field.code.end, field.endRun.start) +
-    xml.slice(field.endRun.end)
-  )
+  // the copy stands after the field: taking it first leaves the field where it was found
+  return withoutField(field.twin ? withoutField(xml, field.twin) : xml, field)
 }
 
 /** a block's link field with another instruction and lock state */
@@ -384,8 +418,16 @@ export function editBlockLinkField(
   index: number,
   change: { instr?: string; locked?: boolean },
 ): string | null {
-  const field = blockFieldSpans(xml)[index]
+  const field = listedFieldSpans(xml)[index]
   if (!field) return null
+  return editedField(field.twin ? editedField(xml, field.twin, change) : xml, field, change)
+}
+
+function editedField(
+  xml: string,
+  field: BlockFieldSpan,
+  change: { instr?: string; locked?: boolean },
+): string {
   const locked = change.locked ?? field.locked
   const tag = xml
     .slice(field.beginTag.start, field.beginTag.end)
@@ -404,6 +446,40 @@ export function editBlockLinkField(
     )
   }
   return xml.slice(0, field.beginTag.start) + tag + code + xml.slice(field.code.end)
+}
+
+/** what Edit > Links did to a link field of a part kept as XML */
+export interface LinkFieldEdit {
+  instr?: string
+  locked?: boolean
+  /** Break Link: the field is gone, its result stays */
+  broken?: true
+}
+
+/** by the place of the field among the link fields of the XML as the file has it */
+export type LinkFieldEdits = Record<number, LinkFieldEdit>
+
+/** the link fields of `xml` as the edits leave them: a broken one is not listed */
+export function editedBlockLinkFields(xml: string, edits?: LinkFieldEdits): BlockLinkField[] {
+  return blockLinkFields(xml).flatMap((field) => {
+    const edit = edits?.[field.index]
+    if (!edit) return [field]
+    if (edit.broken) return []
+    return [{ ...field, instr: edit.instr ?? field.instr, locked: edit.locked ?? field.locked }]
+  })
+}
+
+/** `xml` with the edits made in it; one that finds no field leaves the XML as it is */
+export function applyLinkFieldEdits(xml: string, edits: LinkFieldEdits): string {
+  let out = xml
+  // from the last: a field taken out leaves the ones before it their places
+  for (const index of Object.keys(edits)
+    .map(Number)
+    .sort((a, b) => b - a)) {
+    const { broken, ...change } = edits[index]
+    out = (broken ? breakBlockLinkField(out, index) : editBlockLinkField(out, index, change)) ?? out
+  }
+  return out
 }
 
 /** the outside file the first picture of a block is linked to, when its blip names one */

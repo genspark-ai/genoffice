@@ -86,8 +86,8 @@ export const it = {
   appScSpikeInsert: 'Inserisci contenuto della raccolta',
   appScPromoteHeading: 'Alza di livello il titolo',
   appScDemoteHeading: 'Abbassa di livello il titolo',
-  appScOutlineExpand: 'Espandi titolo (visualizzazione Struttura)',
-  appScOutlineCollapse: 'Comprimi titolo (visualizzazione Struttura)',
+  appScOutlineExpand: 'Espandi titolo',
+  appScOutlineCollapse: 'Comprimi titolo',
   appScLockFields: 'Blocca campi',
   appScUnlockFields: 'Sblocca campi',
   appScUnlinkFields: 'Scollega campi',
@@ -309,6 +309,7 @@ export const it = {
   appWrongPassword: 'Password errata',
   appCombineDone:
     'Combinato con {name}: {ins} inserimenti, {del} eliminazioni, {fmt} modifiche di formattazione, contrassegnati come modifiche di {author}.',
+  appCombineMoved: 'Spostamenti: {n}.',
   appCombineSame: '{name} ha lo stesso testo di questo documento; niente da combinare.',
   appCombineSkipped: 'Tabelle o oggetti diversi lasciati così come sono: {n}.',
   appCombineUnrelated:
@@ -360,6 +361,9 @@ export const it = {
   appSaveShortcutTip: 'Salva (⌘S)',
   appUndo: 'Annulla',
   appRedo: 'Ripristina',
+  appUndoNamed: 'Annulla {name}',
+  appRedoNamed: 'Ripristina {name}',
+  appUndoTyping: 'Digitazione',
   appStartOpening: 'Apertura…',
   appDocPwdTitle: 'Protetto da password',
   appDocPwdBody: '"{name}" è protetto da password. Inserisci la password per aprirlo.',

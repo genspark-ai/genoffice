@@ -9,12 +9,14 @@ import { namedActionOf } from './named-action'
 import { XMLParser } from 'fast-xml-parser'
 import { layoutHierTree, parseHierConstraints } from './dgm-hier'
 import { scanSlide, type SpElement } from './scan'
+import { ommlToText } from './omml-text'
 import { tableRowGridCols } from './table-grid'
 import {
   type EaScript,
   type Theme,
   eaScriptOfLang,
   resolveFontRef,
+  csScriptOfText,
   resolveSchemeColor,
   themeWithOverride,
 } from './theme'
@@ -63,6 +65,9 @@ import type {
 } from './types'
 import { COORD_MAX } from './generate'
 import { parseChartXml } from './chart'
+import { readForeignDiagram } from './dgm-foreign'
+import { layDiagramOut } from './dgm-nodes'
+import { dgmBaseId, dgmPartId, ownDgmLayout, ownDgmLayoutVersion, readDgmItems } from './dgm-model'
 import { parseChartExXml } from './chartex'
 import { parseCustGeom } from './custgeom'
 import {
@@ -72,8 +77,9 @@ import {
   type TablePartStyle,
   type TableStyleFlags,
 } from './table-style'
-import { decodeNumericCharRefs, percentFraction, percentPoints } from './xml-utils'
+import { decodeNumericCharRefs, escapeXmlText, percentFraction, percentPoints } from './xml-utils'
 import { readRedactLabel } from './redaction-xml'
+import { originalPictureRid, readImageEffects } from './picture-format'
 
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -132,6 +138,8 @@ export interface ParseContext {
   diagramLayouts?: Map<string, string>
   /** SmartArt: diagramColors rId (dgm:relIds@r:cs) → color definition part content */
   diagramColors?: Map<string, string>
+  /** SmartArt: diagramQuickStyle rId (dgm:relIds@r:qs) → quick style part content */
+  diagramQuickStyles?: Map<string, string>
   /** Placeholder geometry inheritance table: from the slideLayout (read-only) */
   layoutPlaceholders?: PlaceholderMap
   /** Placeholder geometry inheritance table: from the slideMaster (read-only, fallback when the layout lacks it) */
@@ -157,6 +165,8 @@ export interface ParseContext {
   chartThemeOverrides?: Map<string, string>
   /** Diagram data rId → the drawing part's own image rels (SmartArt picture fills) */
   diagramMediaRels?: Map<string, Map<string, string>>
+  /** Diagram data rId → the data part's own image rels (the pictures of a diagram this app lays out) */
+  diagramDataMediaRels?: Map<string, Map<string, string>>
   /** ppt/tableStyles.xml source (table style definitions, read-only) */
   tableStyles?: string
   /** Legacy VML previews: oleObj spid → preview image zip path (v:shape/v:imagedata) */
@@ -327,14 +337,29 @@ const BARE_MATH_RE = /<a14:m\b[^>]*(?:\/>|>[\s\S]*?<\/a14:m>)/g
  * Equations are paragraph children fast-xml-parser would file outside the run
  * list (losing their position and, on rebuild, the block itself). They become a
  * run carrying the block verbatim (base64 in an attribute, TextRun.rawXml after
- * parseRun) with the Fallback's text — or the m:t tokens — as its display text.
+ * parseRun), its first a:rPr (the size and colour the math is set in) and a
+ * one-line reading as its display text.
  */
 function mathBlockAsRun(block: string): string {
   const fallback = /<mc:Fallback\b[^>]*>([\s\S]*?)<\/mc:Fallback>/.exec(block)?.[1] ?? ''
-  const texts = (m: string) =>
-    [...m.matchAll(/<(?:a|m):t(?:\s[^>]*)?>([\s\S]*?)<\/(?:a|m):t>/g)].map((x) => x[1]!).join('')
-  const text = texts(fallback) || texts(block)
-  return `<a:r gxRaw="${utf8ToBase64(block)}"><a:rPr/><a:t>${text}</a:t></a:r>`
+  const fallbackText = [...fallback.matchAll(/<a:t(?:\s[^>]*)?>([\s\S]*?)<\/a:t>/g)]
+    .map((x) => x[1]!)
+    .join('')
+  const math = /<a14:m\b[\s\S]*?<\/a14:m>/.exec(block)?.[0] ?? block
+  const text = fallbackText || escapeXmlText(ommlToText(math))
+  const rPr = /<a:rPr\b[^>]*\/>|<a:rPr\b[^>]*>[\s\S]*?<\/a:rPr>/.exec(math)?.[0] ?? '<a:rPr/>'
+  return `<a:r gxRaw="${utf8ToBase64(block)}">${rPr}<a:t>${text}</a:t></a:r>`
+}
+
+/**
+ * The p:sp PowerPoint writes for a shape that holds an equation: the Choice
+ * (a14) is the real shape, the Fallback a picture of it for older readers.
+ */
+export function isMathChoiceBlock(xml: string): boolean {
+  return (
+    /^<mc:AlternateContent\b[^>]*>\s*<mc:Choice\b[^>]*>\s*<p:sp\b/.test(xml) &&
+    xml.slice(0, xml.indexOf('</mc:Choice>') >>> 0).includes('<a14:m')
+  )
 }
 
 function utf8ToBase64(s: string): string {
@@ -420,6 +445,12 @@ function parseShapeFragment(
         if (!gf) continue
         const el = graphicFramePassthrough(gf, anchor, ctx)
         if (el && el.type !== 'passthrough') return el
+      }
+      if (isMathChoiceBlock(fragXml)) {
+        const spRaw = choices[0]?.['p:sp']
+        const el = parseSpShape(Array.isArray(spRaw) ? spRaw[0] : spRaw, anchor, ctx, fragXml)
+        el.mathChoice = true
+        return el
       }
       const fb = node['mc:Fallback']
       const picRaw = fb?.['p:pic']
@@ -559,7 +590,7 @@ function parseSpShape(
   let shadow = parseShadow(spPr, ctx)
   let glow = parseGlow(spPr, ctx)
   const reflection = parseReflection(spPr)
-  const scene3d = parseScene3D(spPr, ctx)
+  let scene3d = parseScene3D(spPr, ctx)
   const softEdgeRad = spPr?.['a:effectLst']?.['a:softEdge']?.['@_rad']
   // <a:fillOverlay> holds a second fill element directly (a:gradFill/…), so parseFill reads it like an spPr
   const overlayNode = spPr?.['a:effectLst']?.['a:fillOverlay']
@@ -588,15 +619,22 @@ function parseSpShape(
     }
     // explicit <a:ln><a:noFill/> (stroke === null) wins over the lnRef template
     if (stroke === undefined) stroke = styleRefStroke(node, ctx)
-    if (!shadow && !glow) {
-      const ref = style['a:effectRef']
-      const idx = parseInt(String(ref?.['@_idx'] ?? '0'), 10) || 0
-      const phClr = resolveColorNode(ref, ctx)
-      const es = idx > 0 ? ctx.theme?.effectStyles?.[idx - 1]?.['a:effectStyle'] : undefined
-      if (es) {
-        const tplCtx = { ...ctx, phClr }
+    const effectRef = style['a:effectRef']
+    const effectIdx = parseInt(String(effectRef?.['@_idx'] ?? '0'), 10) || 0
+    const es =
+      effectIdx > 0 ? ctx.theme?.effectStyles?.[effectIdx - 1]?.['a:effectStyle'] : undefined
+    if (es) {
+      const tplCtx = { ...ctx, phClr: resolveColorNode(effectRef, ctx) }
+      if (!shadow && !glow) {
         shadow = parseShadow(es, tplCtx)
         glow = parseGlow(es, tplCtx)
+      }
+      // The effect style's scene and 3-D format stand in for the ones the shape does not
+      // carry itself: its own a:scene3d or a:sp3d replaces the style's, each on its own
+      const tpl = es as Record<string, unknown>
+      if (tpl['a:scene3d'] !== undefined || tpl['a:sp3d'] !== undefined) {
+        const own = (key: 'a:scene3d' | 'a:sp3d') => (spPr?.[key] !== undefined ? spPr : tpl)[key]
+        scene3d = parseScene3D({ 'a:scene3d': own('a:scene3d'), 'a:sp3d': own('a:sp3d') }, tplCtx)
       }
     }
     const fontColor = resolveColorNode(style['a:fontRef'], ctx)
@@ -806,6 +844,7 @@ function parseReflection(spPr: any): import('./types').ReflectionEffect | undefi
     startA: r['@_stA'] != null ? intOr(r['@_stA'], 100000) / 100000 : 1,
     endPos: r['@_endPos'] != null ? intOr(r['@_endPos'], 100000) / 100000 : 1,
     dist: intOr(r['@_dist'], 0),
+    ...(r['@_endA'] != null ? { endA: intOr(r['@_endA'], 0) / 100000 } : {}),
   }
 }
 
@@ -847,6 +886,12 @@ function parseScene3D(spPr: any, ctx: ParseContext): import('./types').Scene3D |
   }
   const rig = s3['a:lightRig']
   const bevelT = sp3d?.['a:bevelT']
+  const bevelB = sp3d?.['a:bevelB']
+  const bevel = (node: any) => ({
+    wEmu: intOr(node?.['@_w'], 76200),
+    hEmu: intOr(node?.['@_h'], 76200),
+    preset: typeof node?.['@_prst'] === 'string' ? node['@_prst'] : 'circle',
+  })
   const extrusionClr = sp3d?.['a:extrusionClr']
   const extrusionColor =
     extrusionClr && typeof extrusionClr === 'object'
@@ -854,9 +899,14 @@ function parseScene3D(spPr: any, ctx: ParseContext): import('./types').Scene3D |
       : undefined
   const cameraRot = rot(camera)
   const lightRot = rot(rig)
+  const contourW = intOr(sp3d?.['@_contourW'], 0)
+  const contourClr = sp3d?.['a:contourClr']
+  const contourColor =
+    contourClr && typeof contourClr === 'object' ? resolveColorNode(contourClr, ctx) : undefined
   return {
     cameraPreset,
     ...(cameraRot ? { cameraRot } : {}),
+    ...(camera['@_fov'] != null ? { cameraFov: intOr(camera['@_fov'], 0) } : {}),
     ...(rig?.['@_rig'] ? { lightRig: rig['@_rig'] } : {}),
     ...(rig?.['@_dir'] ? { lightDir: rig['@_dir'] } : {}),
     ...(lightRot ? { lightRot } : {}),
@@ -864,14 +914,12 @@ function parseScene3D(spPr: any, ctx: ParseContext): import('./types').Scene3D |
     ...(sp3d?.['@_z'] != null ? { zEmu: intOr(sp3d['@_z'], 0) } : {}),
     ...(extrusionColor ? { extrusionColor } : {}),
     ...(sp3d?.['@_prstMaterial'] ? { material: sp3d['@_prstMaterial'] } : {}),
-    ...(bevelT !== undefined
-      ? {
-          bevelTop: {
-            wEmu: intOr(bevelT?.['@_w'], 76200),
-            hEmu: intOr(bevelT?.['@_h'], 76200),
-            preset: typeof bevelT?.['@_prst'] === 'string' ? bevelT['@_prst'] : 'circle',
-          },
-        }
+    ...(bevelT !== undefined ? { bevelTop: bevel(bevelT) } : {}),
+    ...(bevelB !== undefined ? { bevelBottom: bevel(bevelB) } : {}),
+    // a width with no colour named is drawn in black, as PowerPoint draws it; a colour with
+    // no width draws nothing and is kept, so the width can be given later
+    ...(contourW > 0 || contourColor
+      ? { contour: { wEmu: contourW, color: contourColor ?? '#000000' } }
       : {}),
   }
 }
@@ -1044,6 +1092,20 @@ function parseGroup(
     })
     if (budget.remaining <= 0) break
   }
+  // A member with an equation sits in a markup-compatibility block; its Choice is the shape
+  const blocks = node['mc:AlternateContent']
+  const blockList: any[] = Array.isArray(blocks) ? blocks : blocks ? [blocks] : []
+  blockList.forEach((block, i) => {
+    const slice = byTag['mc:AlternateContent']?.[i]
+    if (!slice || !isMathChoiceBlock(slice.xml) || budget.remaining <= 0) return
+    budget.remaining--
+    const choice = Array.isArray(block['mc:Choice']) ? block['mc:Choice'][0] : block['mc:Choice']
+    const sp = Array.isArray(choice?.['p:sp']) ? choice['p:sp'][0] : choice?.['p:sp']
+    const el = sp ? parseGroupChild('p:sp', sp, childCtx, slice.xml, depth + 1, budget) : null
+    if (!el) return
+    el.mathChoice = true
+    ordered.push({ el, start: slice.start })
+  })
   // fast-xml-parser batches same-name children; the slice offsets restore document order (z-order)
   ordered.sort((a, b) => a.start - b.start)
   group.children = ordered.map((o) => o.el)
@@ -1114,7 +1176,7 @@ interface GroupChildSlice {
  */
 function sliceGroupChildren(xml: string): GroupChildSlice[] {
   const out: GroupChildSlice[] = []
-  const tags = new Set<string>(GROUP_CHILD_TAGS)
+  const tags = new Set<string>([...GROUP_CHILD_TAGS, 'mc:AlternateContent'])
   GROUP_TAG_RE.lastIndex = 0
   let depth = 0
   let start = -1
@@ -1149,7 +1211,9 @@ function sliceGroupChildren(xml: string): GroupChildSlice[] {
 
 /** Direct child fragments of a p:grpSp in document order (depth-aware: nested groups stay one slice). */
 export function sliceGroupChildXmls(grpXml: string): string[] {
-  return sliceGroupChildren(grpXml).map((s) => s.xml)
+  return sliceGroupChildren(grpXml)
+    .filter((s) => s.name !== 'mc:AlternateContent' || isMathChoiceBlock(s.xml))
+    .map((s) => s.xml)
 }
 
 // ── p:pic (picture) ──────────────────────────────────────────────────
@@ -1251,6 +1315,11 @@ function parsePicture(
   const clrChange = parseClrChange(blip, ctx)
   const lum = parseLum(blip)
   const biLevel = parseBiLevel(blip)
+  const rawPic = rawXml || anchor.originalXml
+  const imgEffects = readImageEffects(rawPic)
+  const layerId = originalPictureRid(rawPic) ?? imgPropsLayerId(blip)
+  const layerRef = (layerId && ctx.mediaRels?.get(layerId)) || undefined
+  const layerBurnt = !layerRef && /<a14:imgLayer\b/.test(rawPic)
   // Audio/video: a:videoFile/a:audioFile under p:nvPr; blipFill is the poster frame.
   // p14-only media (extLst p14:media r:embed, no legacy tag) resolves the same way.
   const nvPr = node['p:nvPicPr']?.['p:nvPr']
@@ -1298,6 +1367,9 @@ function parsePicture(
     ...(clrChange ? { clrChange } : {}),
     ...(lum ? { lum } : {}),
     ...(biLevel != null ? { biLevel } : {}),
+    ...(imgEffects ? { imgEffects } : {}),
+    ...(layerRef ? { layerRef } : {}),
+    ...(layerBurnt ? { layerBurnt: true as const } : {}),
     ...(stroke ? { stroke } : {}),
     ...(shadow ? { shadow } : {}),
     ...(glow ? { glow } : {}),
@@ -1467,6 +1539,7 @@ function graphicFramePassthrough(node: any, anchor: ByteAnchor, ctx: ParseContex
         anchor,
         transform: parseXfrm(node['p:xfrm']),
         name: cNvPr?.['@_name'],
+        ...(cNvPr?.['@_descr'] ? { descr: cNvPr['@_descr'] } : {}),
         chart: model,
       } satisfies ChartElement
     }
@@ -1501,6 +1574,8 @@ function graphicFramePassthrough(node: any, anchor: ByteAnchor, ctx: ParseContex
     if (model) {
       const cNvPr = node['p:nvGraphicFramePr']?.['p:cNvPr']
       const descr: string | undefined = cNvPr?.['@_descr'] || undefined
+      // any other deck's stock chart keeps the marks it has been drawn with
+      if (model.stock && descr === 'aislides-chart') model.stock.appWritten = true
       return {
         id: uid('chart'),
         type: 'chart',
@@ -1529,32 +1604,72 @@ function graphicFramePassthrough(node: any, anchor: ByteAnchor, ctx: ParseContex
   // SmartArt read-only preview: dgm:relIds@r:dm → prerendered drawing part (assembled in index.ts)
   if (kind === 'smartart') {
     const dm = data?.['dgm:relIds']?.['@_r:dm']
-    const drawingXml = dm ? ctx.diagramDrawings?.get(String(dm)) : undefined
-    if (drawingXml) {
-      // Picture-fill rIds inside the drawing resolve against the drawing part's own rels
-      const drawingRels = dm ? ctx.diagramMediaRels?.get(String(dm)) : undefined
-      // PowerPoint re-renders SmartArt from data+colors, so the drawing part's cached
-      // text color can be stale — resolve the truth per modelId from the color part
-      const csRel = data?.['dgm:relIds']?.['@_r:cs']
-      const txColors = diagramTextColors(
-        dm ? ctx.diagramDatas?.get(String(dm)) : undefined,
-        csRel ? ctx.diagramColors?.get(String(csRel)) : undefined,
-        ctx,
-      )
-      const shapes = parseDiagramDrawing(
-        drawingXml,
-        drawingRels ? { ...ctx, mediaRels: drawingRels } : ctx,
-        txColors,
-      )
-      // A single text-less shape is a stub (writers emit just a background rect);
-      // fall through to the layout fallback instead of drawing one giant block
-      const meaningful =
-        shapes.length > 1 ||
-        shapes.some((sh: any) =>
-          sh.text?.paragraphs?.some((par: any) => par.runs?.some((r: any) => r.text?.trim())),
-        )
-      if (shapes.length && meaningful) el.previewShapes = shapes
+    // A layout of this app's own is laid out here from the data part, at the frame's
+    // size: the cached drawing is what other readers show, and may be older than both
+    const loRel = data?.['dgm:relIds']?.['@_r:lo']
+    const ownLayout = ownDgmLayout(loRel ? ctx.diagramLayouts?.get(String(loRel)) : undefined)
+    const ownData = ownLayout && dm ? ctx.diagramDatas?.get(String(dm)) : undefined
+    if (ownLayout && ownData && transform) {
+      const { cx, cy } = transform.offset
+      const ownColors = data?.['dgm:relIds']?.['@_r:cs']
+      const version = ownDgmLayoutVersion(ctx.diagramLayouts?.get(String(loRel)) ?? '')
+      const { drawing: drawn, ...said } = layDiagramOut(ownLayout, ownData, cx, cy, {
+        version,
+        colorsXml: ownColors ? ctx.diagramColors?.get(String(ownColors)) : undefined,
+        face: ctx.theme?.minorFont,
+        quickStyleXml: ctx.diagramQuickStyles?.get(String(data?.['dgm:relIds']?.['@_r:qs'] ?? '')),
+        resolveColor: (xml) => resolveDiagramColor(xml, ctx),
+      })
+      el.diagram = {
+        layout: ownLayout,
+        version,
+        items: readDgmItems(ownData),
+        drawn,
+        ...said,
+      }
+      // the drawing is laid out from the data part, whose relationships name its pictures
+      const ownRels = ctx.diagramDataMediaRels?.get(String(dm))
+      const shapes = ownDiagramShapes(drawn, ownRels ? { ...ctx, mediaRels: ownRels } : ctx)
+      if (shapes.length) el.previewShapes = shapes
     }
+    const csRel = data?.['dgm:relIds']?.['@_r:cs']
+    const dataXml = dm ? ctx.diagramDatas?.get(String(dm)) : undefined
+    const colorsXml = csRel ? ctx.diagramColors?.get(String(csRel)) : undefined
+    const cachedXml = dm ? ctx.diagramDrawings?.get(String(dm)) : undefined
+    const foreign =
+      !ownLayout && dataXml && transform
+        ? readForeignDiagram({
+            layoutXml: loRel ? ctx.diagramLayouts?.get(String(loRel)) : undefined,
+            dataXml,
+            drawingXml: cachedXml,
+            colorsXml,
+            quickStyleXml: ctx.diagramQuickStyles?.get(
+              String(data?.['dgm:relIds']?.['@_r:qs'] ?? ''),
+            ),
+            cx: transform.offset.cx,
+            cy: transform.offset.cy,
+            face: ctx.theme?.minorFont,
+          })
+        : undefined
+    if (foreign && !foreign.cached) {
+      // the file's drawing is this app's own for these parts: laid out like one of its diagrams
+      const shapes = ownDiagramShapes(foreign.drawn, ctx)
+      if (shapes.length) {
+        el.diagram = foreign
+        el.previewShapes = shapes
+      }
+    }
+    if (cachedXml && !el.previewShapes) {
+      const shapes = cachedDiagramShapes(
+        cachedXml,
+        dataXml,
+        colorsXml,
+        ctx,
+        dm ? ctx.diagramMediaRels?.get(String(dm)) : undefined,
+      )
+      if (shapes.length) el.previewShapes = shapes
+    }
+    if (foreign?.cached && (foreign.layout || el.previewShapes)) el.diagram = foreign
     if (!el.previewShapes?.length && transform) {
       // No prerendered drawing — or an empty one (unfinished writers): lay the
       // node tree out ourselves, dispatched on the layout part's uniqueId
@@ -1563,9 +1678,8 @@ function graphicFramePassthrough(node: any, anchor: ByteAnchor, ctx: ParseContex
         const lo = data?.['dgm:relIds']?.['@_r:lo']
         const cs = data?.['dgm:relIds']?.['@_r:cs']
         const layoutXml = lo ? ctx.diagramLayouts?.get(String(lo)) : undefined
-        const uniqueId = layoutXml
-          ? /\buniqueId="([^"]+)"/.exec(layoutXml)?.[1]?.split('/').pop()
-          : undefined
+        const partId = dgmPartId(layoutXml)
+        const uniqueId = partId ? dgmBaseId(partId).split('/').pop() : undefined
         const colorsXml = cs ? ctx.diagramColors?.get(String(cs)) : undefined
         const shapes = layoutDiagramFallback(
           dataXml,
@@ -1601,6 +1715,35 @@ function graphicFramePassthrough(node: any, anchor: ByteAnchor, ctx: ParseContex
     }
   }
   return el
+}
+
+/**
+ * The shapes of a diagram's cached drawing as another application wrote it; none when the
+ * drawing is a stub. `drawingRels` are the picture relationships of the drawing part itself.
+ */
+export function cachedDiagramShapes(
+  drawingXml: string,
+  dataXml: string | undefined,
+  colorsXml: string | undefined,
+  ctx: ParseContext,
+  drawingRels: Map<string, string> | undefined,
+): SlideElement[] {
+  // PowerPoint re-renders SmartArt from data+colors, so the drawing part's cached
+  // text color can be stale — resolve the truth per modelId from the color part
+  const txColors = diagramTextColors(dataXml, colorsXml, ctx)
+  const shapes = parseDiagramDrawing(
+    drawingXml,
+    drawingRels ? { ...ctx, mediaRels: drawingRels } : ctx,
+    txColors,
+  )
+  // A single text-less shape is a stub (writers emit just a background rect);
+  // the caller falls through to the layout fallback instead of drawing one giant block
+  const meaningful =
+    shapes.length > 1 ||
+    shapes.some((sh: any) =>
+      sh.text?.paragraphs?.some((par: any) => par.runs?.some((r: any) => r.text?.trim())),
+    )
+  return shapes.length && meaningful ? shapes : []
 }
 
 /**
@@ -1643,6 +1786,16 @@ function diagramTextColors(
   return out
 }
 
+/** A colour element of a diagram's colours part as the slide's theme resolves it */
+export function resolveDiagramColor(colorXml: string, ctx: ParseContext): string | undefined {
+  const node = parser.parse(`<x>${colorXml}</x>`)?.x
+  return node ? resolveColorNode(node, ctx) : undefined
+}
+
+/** The shapes of a drawing this app wrote for one of its own layouts; `ctx` needs the theme alone */
+export const ownDiagramShapes = (drawingXml: string, ctx: ParseContext): SlideElement[] =>
+  parseDiagramDrawing(drawingXml, ctx)
+
 function parseDiagramDrawing(
   drawingXml: string,
   parentCtx: ParseContext,
@@ -1672,8 +1825,13 @@ function parseDiagramDrawing(
   if (!spTree) return []
   const spsRaw = spTree['p:sp']
   const sps: any[] = Array.isArray(spsRaw) ? spsRaw : spsRaw ? [spsRaw] : []
+  // custGeom (connector lines of org charts / radial layouts) parses from the raw slice
+  const rawSps = xml.match(/<p:sp[\s>][\s\S]*?<\/p:sp>/g) ?? []
+  const rawOf = (i: number): string | undefined =>
+    rawSps.length === sps.length ? rawSps[i] : undefined
   const out: SlideElement[] = []
-  for (let sp of sps) {
+  for (const [i, spNode] of sps.entries()) {
+    let sp = spNode
     // The preview layer has no byte fidelity (never written back); the anchor is a placeholder
     const anchor: ByteAnchor = { spIndex: -1, originalXml: '', range: [0, 0] }
     // Text color truth comes from the color part (see diagramTextColors); explicit run
@@ -1695,7 +1853,7 @@ function parseDiagramDrawing(
     if (txXfrm && typeof txXfrm === 'object' && txBody) {
       const shapeOnly = { ...sp }
       delete shapeOnly['p:txBody']
-      const shapeEl = parseSpShape(shapeOnly, anchor, ctx)
+      const shapeEl = parseSpShape(shapeOnly, anchor, ctx, rawOf(i))
       if (shapeEl.type !== 'passthrough') out.push(shapeEl)
       const spRot = parseInt(sp['p:spPr']?.['a:xfrm']?.['@_rot'] ?? '0', 10) || 0
       const txRot = parseInt(txXfrm['@_rot'] ?? '0', 10) || 0
@@ -1719,7 +1877,7 @@ function parseDiagramDrawing(
       if (textEl.type !== 'passthrough') out.push(textEl)
       continue
     }
-    const el = parseSpShape(sp, anchor, ctx)
+    const el = parseSpShape(sp, anchor, ctx, rawOf(i))
     if (el.type !== 'passthrough') out.push(el)
   }
   for (const el of out) if ('text' in el && el.text) splitDiagramParagraphs(el.text)
@@ -3312,7 +3470,7 @@ function parseTableCell(
         const csFont = resolveFontRef(`${pre}-cs`, ctx.theme)
         if (latinFont) Object.assign(level, { latinFont, latinFontRef: `${pre}-lt` })
         if (eaFont) Object.assign(level, { eaFont, eaFontRef: `${pre}-ea` })
-        if (csFont) level.csFont = csFont
+        if (csFont) Object.assign(level, { csFont, csFontRef: `${pre}-cs` })
       }
       if (part.font?.latin) {
         level.latinFont = part.font.latin
@@ -3322,7 +3480,10 @@ function parseTableCell(
         level.eaFont = part.font.ea
         delete level.eaFontRef
       }
-      if (part.font?.cs) level.csFont = part.font.cs
+      if (part.font?.cs) {
+        level.csFont = part.font.cs
+        delete level.csFontRef
+      }
       styleChain.push({ levels: [level], src: 'table style' })
     }
     // Cell text without its own size sits on presentation.xml defaultTextStyle like any
@@ -3333,12 +3494,16 @@ function parseTableCell(
     // Cell vertical alignment and insets come from tcPr (bodyPr is usually empty in tables)
     const anchorMap: Record<string, TextBody['anchor']> = { t: 'top', ctr: 'middle', b: 'bottom' }
     if (tcPr['@_anchor']) text.anchor = anchorMap[tcPr['@_anchor']]
+    if (String(tcPr['@_anchorCtr']) === '1' || tcPr['@_anchorCtr'] === 'true') text.anchorCtr = true
     text.insets = {
       l: intOr(tcPr['@_marL'], 91440),
       r: intOr(tcPr['@_marR'], 91440),
       t: intOr(tcPr['@_marT'], 45720),
       b: intOr(tcPr['@_marB'], 45720),
     }
+    const vert = tcPr['@_vert']
+    if (vert === 'vert' || vert === 'vert270' || vert === 'wordArtVert' || vert === 'eaVert')
+      text.vert = vert
     cell.text = text
   }
 
@@ -3441,9 +3606,13 @@ function withInheritedExt(xfrm: any, own: Transform, inherited: Transform): Tran
 
 // ── Fill ─────────────────────────────────────────────────────────────
 
-/** <a:lum bright/contrast>: legacy picture brightness/contrast (attribute per-100k -> -1..1). */
+/**
+ * Picture brightness/contrast (attribute per-100k -> -1..1): the legacy <a:lum>,
+ * or the <a14:brightnessContrast> PowerPoint itself writes into the blip's
+ * imgProps extension, which is the one it shows when both are present.
+ */
 function parseLum(blipNode: any): { bright: number; contrast: number } | undefined {
-  const lum = blipNode?.['a:lum']
+  const lum = imgPropsBrightnessContrast(blipNode) ?? blipNode?.['a:lum']
   if (lum === undefined) return undefined
   const attrs = lum && typeof lum === 'object' ? lum : {}
   const pct = (v: unknown) =>
@@ -3452,6 +3621,25 @@ function parseLum(blipNode: any): { bright: number; contrast: number } | undefin
   const contrast = pct(attrs['@_contrast'])
   if (!bright && !contrast) return undefined
   return { bright, contrast }
+}
+
+function imgPropsLayerId(blipNode: any): string | undefined {
+  const list = (v: any): any[] => (Array.isArray(v) ? v : v == null ? [] : [v])
+  for (const ext of list(blipNode?.['a:extLst']?.['a:ext']))
+    for (const layer of list(ext?.['a14:imgProps']?.['a14:imgLayer']))
+      if (layer?.['@_r:embed']) return String(layer['@_r:embed'])
+  return undefined
+}
+
+function imgPropsBrightnessContrast(blipNode: any): unknown {
+  const list = (v: any): any[] => (Array.isArray(v) ? v : v == null ? [] : [v])
+  for (const ext of list(blipNode?.['a:extLst']?.['a:ext']))
+    for (const layer of list(ext?.['a14:imgProps']?.['a14:imgLayer']))
+      for (const effect of list(layer?.['a14:imgEffect'])) {
+        const found = list(effect?.['a14:brightnessContrast'])[0]
+        if (found !== undefined) return found
+      }
+  return undefined
 }
 
 /** <a:biLevel thresh>: black/white threshold in 1/1000 %, default 50%. */
@@ -3750,13 +3938,14 @@ function parseTextBody(
     }
   }
 
-  // WordArt preset text warp (<a:prstTxWarp prst avLst>): read-only display, the original
-  // bodyPr bytes carry it through save
+  const bodyScene3d = parseScene3D(bodyPr, ctx)
+
+  // WordArt preset text warp (<a:prstTxWarp prst avLst>)
   let txWarp: TextBody['txWarp']
   const warpNode = bodyPr['a:prstTxWarp']
   if (warpNode && typeof warpNode === 'object' && warpNode['@_prst']) {
     const prst = String(warpNode['@_prst'])
-    if (prst !== 'textNoShape' && prst !== 'textPlain') {
+    if (prst !== 'textNoShape') {
       const adj: Record<string, number> = {}
       const gds = warpNode['a:avLst']?.['a:gd']
       for (const gd of Array.isArray(gds) ? gds : gds ? [gds] : []) {
@@ -3788,6 +3977,7 @@ function parseTextBody(
       ? { numCol: intOr(bodyPr['@_numCol'], 1), spcCol: intOr(bodyPr['@_spcCol'], 0) }
       : {}),
     ...(extrusion3d ? { extrusion3d } : {}),
+    ...(bodyScene3d ? { scene3d: bodyScene3d } : {}),
     ...(txWarp ? { txWarp } : {}),
   }
 }
@@ -3833,12 +4023,16 @@ function parseParagraph(
   // A paragraph defRPr naming a concrete ea face replaces the level's theme ref, not just its resolution
   if (runDflt && paraStyle?.eaFont && !paraStyle.eaFontRef) delete runDflt.eaFontRef
   if (runDflt && paraStyle?.latinFont && !paraStyle.latinFontRef) delete runDflt.latinFontRef
+  if (runDflt && paraStyle?.csFont && !paraStyle.csFontRef) delete runDflt.csFontRef
   const defRPr = paraStyle ? parseParagraphDefRPr(defRPrNode, paraStyle) : undefined
   const runsRaw = p['a:r'] ? (Array.isArray(p['a:r']) ? p['a:r'] : [p['a:r']]) : []
   const runs: TextRun[] = runsRaw.map((r: any) => {
     const run = parseRun(r, ctx, runDflt)
     // a:fld rewritten to a:r by parseShapeFragment (a genuine a:r never carries @_type)
-    if (r?.['@_type']) run.field = String(r['@_type'])
+    if (r?.['@_type']) {
+      run.field = String(r['@_type'])
+      if (r['@_id']) run.fieldId = String(r['@_id'])
+    }
     if (r?.['@_gxRaw']) run.rawXml = base64ToUtf8(String(r['@_gxRaw']))
     return run
   })
@@ -3848,7 +4042,10 @@ function parseParagraph(
   const fldsRaw = p['a:fld'] ? (Array.isArray(p['a:fld']) ? p['a:fld'] : [p['a:fld']]) : []
   for (const f of fldsRaw) {
     const run = parseRun(f, ctx, runDflt)
-    if (f?.['@_type']) run.field = String(f['@_type'])
+    if (f?.['@_type']) {
+      run.field = String(f['@_type'])
+      if (f['@_id']) run.fieldId = String(f['@_id'])
+    }
     runs.push(run)
   }
 
@@ -4045,7 +4242,7 @@ function parseParagraphDefRPr(defRPrNode: any, style: LevelTextStyle): Paragraph
 }
 
 // East Asian (OOXML a:ea bucket): Chinese/Japanese + Hangul (jamo/syllables), matching the EAW fullwidth ranges in metrics
-const CJK_RE =
+export const CJK_RE =
   /[\u1100-\u11ff\u2e80-\u303e\u3041-\u33ff\u3400-\u9fff\ua960-\ua97f\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]/
 // Complex Script (OOXML a:cs bucket): Hebrew/Arabic/Indic/Thai/Lao/Myanmar/Khmer + presentation forms
 const CS_RE =
@@ -4157,7 +4354,13 @@ function parseRun(r: any, ctx: ParseContext, dflt?: LevelTextStyle): TextRun {
   const ea =
     resolveFontRef(rPr['a:ea']?.['@_typeface'] ?? dflt?.eaFontRef, ctx.theme, eaScript) ??
     dflt?.eaFont
-  const cs = resolveFontRef(rPr['a:cs']?.['@_typeface'], ctx.theme, eaScript) ?? dflt?.csFont
+  const cs =
+    resolveFontRef(
+      rPr['a:cs']?.['@_typeface'] ?? dflt?.csFontRef,
+      ctx.theme,
+      eaScript,
+      csScriptOfText(text),
+    ) ?? dflt?.csFont
   const sym = resolveFontRef(rPr['a:sym']?.['@_typeface'], ctx.theme)
   // Symbol-slot characters (Wingdings dots/checkmarks stored as U+F0xx PUA) draw with a:sym,
   // not the latin font; applied when the run is entirely PUA (the common single-glyph case)
@@ -4226,8 +4429,13 @@ function parseRun(r: any, ctx: ParseContext, dflt?: LevelTextStyle): TextRun {
   if (lnNode && typeof lnNode === 'object' && lnNode['a:solidFill']) {
     const lnColor = resolveColorNode(lnNode['a:solidFill'], ctx)
     if (lnColor) {
-      const w = lnNode['@_w'] != null ? parseInt(lnNode['@_w'], 10) : 9525
-      outline = { color: lnColor, widthEmu: Number.isFinite(w) ? w : 9525 }
+      const stated = lnNode['@_w'] != null
+      const w = stated ? parseInt(lnNode['@_w'], 10) : 9525
+      outline = {
+        color: lnColor,
+        widthEmu: Number.isFinite(w) ? w : 9525,
+        ...(stated ? {} : { noWidth: true }),
+      }
     }
   }
   const runShadow = parseShadow(rPr, ctx) ?? dflt?.shadow
@@ -4258,7 +4466,7 @@ function parseRun(r: any, ctx: ParseContext, dflt?: LevelTextStyle): TextRun {
     const own = rPr[slot]?.['@_typeface']
     if (own != null) return themeFontSource(String(own)) ?? 'run'
     const ref =
-      slot === 'a:latin' ? dflt?.latinFontRef : slot === 'a:ea' ? dflt?.eaFontRef : undefined
+      slot === 'a:latin' ? dflt?.latinFontRef : slot === 'a:ea' ? dflt?.eaFontRef : dflt?.csFontRef
     const layer =
       slot === 'a:latin'
         ? dflt?.src?.latinFont
@@ -4298,6 +4506,11 @@ function parseRun(r: any, ctx: ParseContext, dflt?: LevelTextStyle): TextRun {
     underline: (uAttr !== undefined && uAttr !== 'none') || linkUnderline,
     ...(uAttr !== undefined && uAttr !== 'none' ? { underlineStyle: String(uAttr) } : {}),
     ...(uAttr === 'none' ? { underlineExplicitNone: true } : {}),
+    ...(() => {
+      const uFill = rPr['a:uFill']?.['a:solidFill']
+      const c = uFill ? resolveColorNode(uFill, ctx) : undefined
+      return c ? { underlineColor: c } : {}
+    })(),
     ...(linkUnderline ? { underlineImplicit: true } : {}),
     // "Withheld from the model": the label is read off our own extension in the
     // rPr, never off the text. The words stay; only the model's view changes.
@@ -4319,6 +4532,9 @@ function parseRun(r: any, ctx: ParseContext, dflt?: LevelTextStyle): TextRun {
     ...(eaLang ? { eaLang } : {}),
     ...(rPr['@_lang'] != null ? { lang: String(rPr['@_lang']) } : {}),
     ...(rPr['@_altLang'] != null ? { altLang: String(rPr['@_altLang']) } : {}),
+    ...(rPr['@_noProof'] != null
+      ? { noProof: rPr['@_noProof'] === '1' || rPr['@_noProof'] === 'true' }
+      : {}),
     color,
     ...(colorFollowsTheme ? { colorFollowsTheme } : {}),
     // Captured independent of resolution (a themeless parse still must not bake values in)

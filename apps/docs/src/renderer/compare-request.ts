@@ -53,7 +53,6 @@ export const ALL_COMPARE_SETTINGS: CompareDialogSettings = {
 
 /** written into the open document, only its body is compared: these need the new-document comparison */
 const NEW_DOCUMENT_ONLY: ReadonlySet<CompareSettingKey> = new Set([
-  'moves',
   'comments',
   'headersFooters',
   'notes',

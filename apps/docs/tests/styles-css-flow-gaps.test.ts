@@ -53,6 +53,17 @@ describe('styles.css flow gaps', () => {
     )
   })
 
+  it('an anchor line next to a floating table is not pushed beside or below it', () => {
+    // a formatting-context root may not overlap a float: in a wide container it
+    // moved beside the table, in a page-wide one below it. Word starts the
+    // anchor paragraph at the table top. Empty table boxes hold the margins instead
+    const stray = '.doc-protected.doc-protected-floating.doc-protected-floating-stray'
+    expect(rule(stray)).toMatch(/height:\s*auto/)
+    expect(rule(stray)).not.toMatch(/display|overflow|contain/)
+    expect(rule(`${stray}::before`)).toMatch(/display:\s*table/)
+    expect(rule(`${stray}::after`)).toMatch(/display:\s*table/)
+  })
+
   it('charts reveal their direct-child resize handle (they have no rotator)', () => {
     expect(rule('.doc-protected-textboxes:hover > .box-rotator > .box-resize-handle')).toMatch(
       /opacity:\s*1/,

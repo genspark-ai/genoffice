@@ -42,6 +42,14 @@ describe('fitSteps', () => {
     ])
   })
 
+  it('buttons with one rank for both steps go straight to icons, after the stacks of that rank', () => {
+    const els = [
+      stack('proofing', { wide: '1', collapse: '2' }),
+      stack('changes', { wide: '1', collapse: '1' }),
+    ]
+    expect(names(els)).toEqual(['proofing>stack', 'changes>icons', 'proofing>icons'])
+  })
+
   it('a group becomes a menu where its rank puts it, after the unranked stacks unless ranked below them', () => {
     const els = [
       stack('pages', { wide: '2', menu: '4' }),

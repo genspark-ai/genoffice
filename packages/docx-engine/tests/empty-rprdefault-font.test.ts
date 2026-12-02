@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseDocx } from '../src/index'
+import { parseDocx, previewFontSettings } from '../src/index'
 import { buildDocx } from './helpers/build-docx'
 
 const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
@@ -68,7 +68,7 @@ describe('docDefaults without any Latin font slot', () => {
     expect(doc.docDefaults?.asciiFont).toBe('Arial')
   })
 
-  it('a theme part keeps the current resolution (no Times fallback)', async () => {
+  it('a theme part does not change it: the theme body face needs a reference', async () => {
     const doc = await parseDocx(
       await buildDocx({
         bodyXml: BODY,
@@ -76,19 +76,119 @@ describe('docDefaults without any Latin font slot', () => {
         extraParts: [THEME_PART],
       }),
     )
-    expect(doc.docDefaults?.asciiFont).toBeUndefined()
-    expect(doc.docDefaults?.sizeHalfPoints).toBeUndefined()
+    expect(doc.docDefaults?.asciiFont).toBe('Times New Roman')
+    expect(doc.docDefaults?.sizeHalfPoints).toBe(20)
   })
 
-  it('theme reference without a theme part is left unresolved', async () => {
+  it('rPr with a size and an eastAsia-only rFonts under a theme part', async () => {
+    const doc = await parseDocx(
+      await buildDocx({
+        bodyXml: BODY,
+        stylesXml: stylesXml(
+          '<w:rPrDefault><w:rPr><w:rFonts w:eastAsiaTheme="minorEastAsia" w:cstheme="minorBidi"/>' +
+            '<w:sz w:val="24"/></w:rPr></w:rPrDefault>',
+        ),
+        extraParts: [THEME_PART],
+      }),
+    )
+    expect(doc.docDefaults?.asciiFont).toBe('Times New Roman')
+    expect(doc.docDefaults?.sizeHalfPoints).toBe(24)
+  })
+
+  it('a Latin theme reference under a theme part takes the theme body face', async () => {
     const doc = await parseDocx(
       await buildDocx({
         bodyXml: BODY,
         stylesXml: stylesXml(
           '<w:rPrDefault><w:rPr><w:rFonts w:asciiTheme="minorHAnsi" w:hAnsiTheme="minorHAnsi"/></w:rPr></w:rPrDefault>',
         ),
+        extraParts: [THEME_PART],
       }),
     )
-    expect(doc.docDefaults?.asciiFont).toBeUndefined()
+    expect(doc.docDefaults?.asciiFont).toBe('Calibri')
+  })
+
+  it("no rPrDefault element: Word's own defaults, the theme body face at 12 pt", async () => {
+    const themed = await parseDocx(
+      await buildDocx({ bodyXml: BODY, stylesXml: stylesXml(''), extraParts: [THEME_PART] }),
+    )
+    expect(themed.docDefaults?.asciiFont).toBe('Calibri')
+    expect(themed.docDefaults?.sizeHalfPoints).toBe(24)
+    expect(themed.docDefaults?.sizeCsHalfPoints).toBe(24)
+    const themeless = await parseDocx(await buildDocx({ bodyXml: BODY, stylesXml: stylesXml('') }))
+    expect(themeless.docDefaults?.asciiFont).toBe('Aptos')
+    expect(themeless.docDefaults?.eastAsiaFont).toBe('DengXian')
+    expect(themeless.docDefaults?.sizeHalfPoints).toBe(24)
+  })
+})
+
+describe('theme references without a theme part', () => {
+  const THEMED =
+    '<w:rFonts w:asciiTheme="minorHAnsi" w:hAnsiTheme="minorHAnsi" w:eastAsiaTheme="minorEastAsia" w:cstheme="minorBidi"/>'
+  const settings = (lang: string) => ({
+    path: 'word/settings.xml',
+    xml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings ${NS}>${lang}</w:settings>`,
+    contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml',
+  })
+
+  it("resolve against Word's own theme and drop the literal names", async () => {
+    const doc = await parseDocx(
+      await buildDocx({
+        bodyXml: BODY,
+        stylesXml: stylesXml(
+          '<w:rPrDefault><w:rPr><w:sz w:val="21"/>' +
+            THEMED.replace('/>', ' w:ascii="Georgia" w:hAnsi="Georgia" w:eastAsia="SimSun"/>') +
+            '</w:rPr></w:rPrDefault>',
+        ),
+      }),
+    )
+    expect(doc.docDefaults?.asciiFont).toBe('Aptos')
+    expect(doc.docDefaults?.eastAsiaFont).toBe('DengXian')
+    expect(doc.docDefaults?.sizeHalfPoints).toBe(21)
+    expect(doc.themeFonts ?? null).toBeNull()
+  })
+
+  it('follow themeFontLang for the East Asian slot', async () => {
+    const doc = await parseDocx(
+      await buildDocx({
+        bodyXml: BODY,
+        stylesXml: stylesXml(`<w:rPrDefault><w:rPr>${THEMED}</w:rPr></w:rPrDefault>`),
+        extraParts: [settings('<w:themeFontLang w:val="en-US" w:eastAsia="ja-JP"/>')],
+      }),
+    )
+    expect(doc.docDefaults?.asciiFont).toBe('Aptos')
+    expect(doc.docDefaults?.eastAsiaFont).toBe('Yu Mincho')
+  })
+
+  it('keep themeFontLang when a style or theme edit is previewed', async () => {
+    const doc = await parseDocx(
+      await buildDocx({
+        bodyXml: BODY,
+        stylesXml: stylesXml(`<w:rPrDefault><w:rPr>${THEMED}</w:rPr></w:rPrDefault>`),
+        extraParts: [settings('<w:themeFontLang w:val="en-US" w:eastAsia="ko-KR"/>')],
+      }),
+    )
+    expect(doc.themeFonts ?? null).toBeNull()
+    expect(doc.docDefaults?.eastAsiaFont).toBe('Malgun Gothic')
+    const styled = await previewFontSettings(doc, [{ styleId: 'Normal', rPr: { bold: true } }])
+    expect(styled.docDefaults?.eastAsiaFont).toBe('Malgun Gothic')
+    expect(styled.themeFonts).toBeNull()
+    const themed = await previewFontSettings(doc, [], undefined, {
+      fonts: { major: 'Georgia', minor: 'Verdana' },
+    })
+    expect(themed.docDefaults?.asciiFont).toBe('Verdana')
+    expect(themed.themeFonts?.eaLang).toBe('ko-KR')
+  })
+
+  it('resolve the heading slots of a run', async () => {
+    const doc = await parseDocx(
+      await buildDocx({
+        bodyXml:
+          '<w:p><w:r><w:rPr><w:rFonts w:asciiTheme="majorHAnsi" w:hAnsiTheme="majorHAnsi" w:eastAsiaTheme="majorEastAsia"/></w:rPr><w:t>Heading run</w:t></w:r></w:p>',
+        stylesXml: stylesXml(`<w:rPrDefault><w:rPr>${THEMED}</w:rPr></w:rPrDefault>`),
+      }),
+    )
+    const run = doc.blocks[0].runs![0]
+    expect(run.fontAscii ?? run.font).toBe('Aptos Display')
   })
 })

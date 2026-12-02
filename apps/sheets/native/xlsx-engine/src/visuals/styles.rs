@@ -323,7 +323,7 @@ pub(crate) fn parse_font(font: Node<'_, '_>, colors: &ColorContext) -> FontStyle
             .and_then(|node| node.attribute("val"))
             // Only the OOXML variants beyond single survive; a foreign
             // writer's token degrades to plain single instead of failing
-            // the whole load (#2912).
+            // the whole load (genoffice#2912).
             .filter(|value| {
                 *value == "double" || *value == "singleAccounting" || *value == "doubleAccounting"
             })

@@ -45,6 +45,44 @@ describe('dedupeAliasGlyphs', () => {
     const plain = await subsetTtf(file, 'plain')
     expect(dedupeAliasGlyphs(plain)).toEqual(plain)
   })
+
+  it('an alias glyph keeps the advance of the glyph it copies', async () => {
+    const path = SANS_PATHS.find((p) => existsSync(p))
+    if (!path) return
+    const file = readFileSync(path)
+    const face = await subsetTtf(file, 'a b\u00A0c one-two\u00ADthree')
+    const table = (tag: string): Buffer => {
+      for (let i = 0; i < face.readUInt16BE(4); i++) {
+        const rec = 12 + i * 16
+        if (face.toString('latin1', rec, rec + 4) === tag)
+          return face.subarray(face.readUInt32BE(rec + 8)).subarray(0, face.readUInt32BE(rec + 12))
+      }
+      throw new Error(`no ${tag} table`)
+    }
+    const numGlyphs = table('maxp').readUInt16BE(4)
+    const hmtx = table('hmtx')
+    expect(table('hhea').readUInt16BE(34)).toBe(numGlyphs)
+    expect(hmtx.length).toBe(numGlyphs * 4)
+    const advance = (cp: number) => hmtx.readUInt16BE(mappedGlyph(face, cp) * 4)
+    const long = table('head').readUInt16BE(50) === 1
+    const loca = table('loca')
+    expect(loca.length).toBe((numGlyphs + 1) * (long ? 4 : 2))
+    const at = (i: number) => (long ? loca.readUInt32BE(i * 4) : loca.readUInt16BE(i * 2) * 2)
+    const outline = (cp: number) => {
+      const gid = mappedGlyph(face, cp)
+      return table('glyf').subarray(at(gid), at(gid + 1))
+    }
+    // which pairs share a glyph depends on the face found on this machine
+    const pairs = [
+      [0x20, 0xa0],
+      [0x2d, 0xad],
+    ].filter(([base, alias]) => mappedGlyph(file, base!) === mappedGlyph(file, alias!))
+    for (const [base, alias] of pairs) {
+      expect(mappedGlyph(face, alias!)).not.toBe(mappedGlyph(face, base!))
+      expect(advance(alias!)).toBe(advance(base!))
+      expect(outline(alias!).equals(outline(base!))).toBe(true)
+    }
+  })
 })
 
 /**

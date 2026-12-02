@@ -18,6 +18,15 @@ const enginePptx = (name: string) =>
 
 // ── bent connector elbows ─────────────────────────────────────────────────
 
+describe('connectorPoints: the two straight lines', () => {
+  it('line falls to the right, lineInv rises to the right, and a flip turns either over', () => {
+    expect(connectorPoints('line', 100, 60, false, false)).toEqual([0, 0, 100, 60])
+    expect(connectorPoints('lineInv', 100, 60, false, false)).toEqual([0, 60, 100, 0])
+    expect(connectorPoints('lineInv', 100, 60, false, true)).toEqual([0, 0, 100, 60])
+    expect(connectorPoints('straightConnector1', 100, 60, false, false)).toEqual([0, 0, 100, 60])
+  })
+})
+
 describe('connectorPoints: bentConnector3 adj controls elbow position', () => {
   it('adj1=50000 → elbow at horizontal center (default)', () => {
     const pts = connectorPoints('bentConnector3', 100, 60, false, false, { adj1: 50000 })

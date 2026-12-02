@@ -1,5 +1,5 @@
 /**
- * The writing view's font picker plumbing (#2654 next cut): names are CSS
+ * The writing view's font picker plumbing (genoffice#2654 next cut): names are CSS
  * string values so quotes and rule characters never ride through, the picked
  * face rides in front of the view's own stack (a missing font just falls
  * through), and the choice persists across sessions.

@@ -90,6 +90,27 @@ export function addMultiSelectRanges(view: EditorView, ranges: readonly MultiSel
   addRanges(view, ranges)
 }
 
+/**
+ * Make `ranges` the selection, as Word's Find does with every item found: the
+ * live selection stays on the range it already holds, or takes the first, and
+ * the others join as added ranges.
+ */
+export function selectRanges(view: EditorView, ranges: readonly MultiSelectRange[]): void {
+  const real = ranges.filter((r) => r.from < r.to)
+  if (real.length === 0) return
+  clearMultiSelect(view)
+  const { from, to } = view.state.selection
+  const live = real.find((r) => r.from === from && r.to === to) ?? real[0]
+  if (live.from !== from || live.to !== to)
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, live.from, live.to)),
+    )
+  addRanges(
+    view,
+    real.filter((r) => r !== live),
+  )
+}
+
 /** append the ranges that are not added yet; a re-click must not stack copies */
 function addRanges(view: EditorView, ranges: readonly MultiSelectRange[]): void {
   const add: MultiSelectRange[] = []

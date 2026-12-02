@@ -86,8 +86,8 @@ export const pt = {
   appScSpikeInsert: 'Inserir conteúdo do Spike',
   appScPromoteHeading: 'Promover título',
   appScDemoteHeading: 'Rebaixar título',
-  appScOutlineExpand: 'Expandir título (modo Estrutura de Tópicos)',
-  appScOutlineCollapse: 'Recolher título (modo Estrutura de Tópicos)',
+  appScOutlineExpand: 'Expandir título',
+  appScOutlineCollapse: 'Recolher título',
   appScLockFields: 'Bloquear campos',
   appScUnlockFields: 'Desbloquear campos',
   appScUnlinkFields: 'Desvincular campos',
@@ -305,6 +305,7 @@ export const pt = {
   appWrongPassword: 'Senha incorreta',
   appCombineDone:
     'Combinado com {name}: {ins} inserções, {del} exclusões, {fmt} alterações de formatação, marcadas como alterações de {author}.',
+  appCombineMoved: 'Movimentações: {n}.',
   appCombineSame: '{name} tem o mesmo texto que este documento; nada a combinar.',
   appCombineSkipped: 'Tabelas ou objetos diferentes que foram deixados como estão: {n}.',
   appCombineUnrelated:
@@ -354,6 +355,9 @@ export const pt = {
   appSaveShortcutTip: 'Salvar (⌘S)',
   appUndo: 'Desfazer',
   appRedo: 'Refazer',
+  appUndoNamed: 'Desfazer {name}',
+  appRedoNamed: 'Refazer {name}',
+  appUndoTyping: 'Digitação',
   appStartOpening: 'Abrindo…',
   appDocPwdTitle: 'Protegido por senha',
   appDocPwdBody: '"{name}" está protegido por senha. Digite a senha para abri-lo.',

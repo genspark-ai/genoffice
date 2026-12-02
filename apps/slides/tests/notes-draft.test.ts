@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   notesBaselineAfterFlush,
   notesDraftIndex,
+  notesLoadedFor,
   retargetNotesDraft,
   startNotesDraft,
 } from '../src/shared/notes-draft'
@@ -74,5 +75,14 @@ describe('retargetNotesDraft (genoffice#900)', () => {
     expect(notesDraftIndex(anon, [{}, {}])).toBe(1)
     expect(notesDraftIndex(anon, [{}])).toBe(-1)
     expect(retargetNotesDraft(anon, [{}, {}], '')).toBe(anon)
+  })
+})
+
+describe('notesLoadedFor', () => {
+  it('is false for the page just turned to until its own notes are loaded', () => {
+    const loaded = { index: 0, text: 'notes of the first slide' }
+    expect(notesLoadedFor(loaded, 0)).toBe(true)
+    expect(notesLoadedFor(loaded, 1)).toBe(false)
+    expect(notesLoadedFor(null, 0)).toBe(false)
   })
 })

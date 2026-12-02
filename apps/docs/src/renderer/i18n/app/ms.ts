@@ -86,8 +86,8 @@ export const ms = {
   appScSpikeInsert: 'Sisipkan Kandungan Spike',
   appScPromoteHeading: 'Naikkan Aras Tajuk',
   appScDemoteHeading: 'Turunkan Aras Tajuk',
-  appScOutlineExpand: 'Kembangkan Tajuk (Paparan Rangka)',
-  appScOutlineCollapse: 'Runtuhkan Tajuk (Paparan Rangka)',
+  appScOutlineExpand: 'Kembangkan Tajuk',
+  appScOutlineCollapse: 'Runtuhkan Tajuk',
   appScLockFields: 'Kunci Medan',
   appScUnlockFields: 'Buka Kunci Medan',
   appScUnlinkFields: 'Nyahpaut Medan',
@@ -308,6 +308,7 @@ export const ms = {
   appWrongPassword: 'Kata laluan salah',
   appCombineDone:
     'Digabungkan dengan {name}: {ins} sisipan, {del} pemadaman, {fmt} perubahan format, ditanda sebagai perubahan oleh {author}.',
+  appCombineMoved: 'Dipindahkan: {n}.',
   appCombineSame:
     '{name} mempunyai teks yang sama dengan dokumen ini; tiada apa-apa untuk digabungkan.',
   appCombineSkipped: 'Jadual atau objek yang berbeza dan dibiarkan seadanya: {n}.',
@@ -358,6 +359,9 @@ export const ms = {
   appSaveShortcutTip: 'Simpan (⌘S)',
   appUndo: 'Buat asal',
   appRedo: 'Buat semula',
+  appUndoNamed: 'Buat asal {name}',
+  appRedoNamed: 'Buat semula {name}',
+  appUndoTyping: 'Menaip',
   appStartOpening: 'Membuka…',
   appDocPwdTitle: 'Dilindungi Kata Laluan',
   appDocPwdBody: '"{name}" dilindungi kata laluan. Masukkan kata laluan untuk membukanya.',

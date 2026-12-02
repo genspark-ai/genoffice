@@ -100,29 +100,46 @@ const xmlAttr = (attrs: string, name: string) =>
   new RegExp(`\\bw:${name}="([^"]*)"`).exec(attrs)?.[1]
 
 /**
- * The top-level block each bookmark of the file closes in, by name. A
+ * Where the bookmarks of the file open and close, by name, as top-level blocks. `starts`
+ * lists only those opened between two blocks: they open with the block that follows. A
  * bookmark made here sits on one paragraph and is not listed.
  */
-function bookmarkEnds(editor: Editor, blocks: Block[]): Map<string, number> {
-  const open = new Map<string, { name: string; pos: number }>()
+function bookmarkSpans(
+  editor: Editor,
+  blocks: Block[],
+): { starts: Map<string, number>; ends: Map<string, number> } {
+  const open = new Map<string, { name: string; pos: number | null }>()
+  const starts = new Map<string, number>()
   const ends = new Map<string, number>()
   let before: number | null = null
   editor.state.doc.forEach((node, pos) => {
+    // a mark standing between two blocks draws nothing: it is no place a range can end on
+    const between = node.type.name === 'docProtected' && node.attrs.invisibleMarker === true
+    if (!between)
+      for (const start of open.values())
+        if (start.pos === null) {
+          start.pos = pos
+          starts.set(start.name, pos)
+        }
     const xml = xmlOfNode(node as never, blocks)
     for (const m of xml.includes('<w:bookmark') ? xml.matchAll(BOOKMARK_TAG) : []) {
       const id = xmlAttr(m[2], 'id')
       if (id === undefined) continue
-      if (m[1] === 'Start') open.set(id, { name: xmlAttr(m[2], 'name') ?? '', pos })
+      if (m[1] === 'Start')
+        open.set(id, { name: xmlAttr(m[2], 'name') ?? '', pos: between ? null : pos })
       else if (open.has(id)) {
         const start = open.get(id)!
+        open.delete(id)
+        // opened and closed with no block between: it holds nothing
+        if (start.pos === null) continue
         // closed ahead of a later block's text: the bookmark took the paragraph mark before it
         const leads = start.pos !== pos && !/<w:t[\s>]/.test(xml.slice(0, m.index))
-        ends.set(start.name, leads && before !== null ? before : pos)
+        ends.set(start.name, (between || leads) && before !== null ? before : pos)
       }
     }
-    before = pos
+    if (!between) before = pos
   })
-  return ends
+  return { starts, ends }
 }
 
 /** puts a table in at the caret, or in place of the one it replaces */
@@ -214,8 +231,11 @@ function indexFieldNodes(
     const $pos = doc.resolve(pos)
     return $pos.depth === 0 ? pos : $pos.before(1)
   }
-  const bookmarks = new Map(collectBookmarks(doc).map((b) => [b.name, topOf(b.pos)]))
-  const ends = bookmarkEnds(editor, blocks)
+  const { starts, ends } = bookmarkSpans(editor, blocks)
+  const bookmarks = new Map([
+    ...starts,
+    ...collectBookmarks(doc).map((b) => [b.name, topOf(b.pos)] as const),
+  ])
   const marks: Array<IndexMark & { pos: number; end?: number }> = []
   doc.forEach((block, pos) => {
     block.descendants((node) => {

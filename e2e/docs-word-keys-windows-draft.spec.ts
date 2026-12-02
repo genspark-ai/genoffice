@@ -429,6 +429,43 @@ test('Outline view shows levels from the keyboard, and the keypad keys do what W
   }
 })
 
+test('Show Level hides a heading deeper than the level where the document skips levels', async () => {
+  test.skip(!IS_MAC, SKIP)
+  test.setTimeout(180_000)
+  const userDataDir = userData()
+  const { dir, docPath } = await newDoc(
+    styled('Heading1', 'Gamma') +
+      styled('Heading3', 'Gamma deep') +
+      styled('Heading2', 'Gamma two') +
+      styled('Heading1', 'Delta') +
+      para('Last paragraph'),
+  )
+  const { launched, page } = await open(docPath, userDataDir)
+  try {
+    const shownHeadings = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>('.doc-page > :is(h1, h2, h3)')]
+          .filter((el) => el.offsetParent !== null)
+          .map((el) => el.textContent?.replace(/[⊕⊖]/g, '').trim()),
+      )
+    await caretIn(page, 'Gamma', 1)
+    await page.keyboard.press('Alt+Meta+O')
+    await expect(page.locator('.outline-handle').first()).toBeVisible()
+    await page.keyboard.press('Control+Shift+2')
+    await expect.poll(shownHeadings).toEqual(['Gamma', 'Gamma two', 'Delta'])
+    // Gamma reads as folded; opening it brings its deeper heading back
+    await expect(page.locator('.outline-handle').first()).toHaveText('⊕')
+    await page.locator('.outline-handle').first().click()
+    await expect.poll(shownHeadings).toEqual(['Gamma', 'Gamma deep', 'Gamma two', 'Delta'])
+    await page.keyboard.press('Control+Shift+1')
+    await expect.poll(shownHeadings).toEqual(['Gamma', 'Delta'])
+    await page.keyboard.press('Control+Shift+A')
+    await expect.poll(shownHeadings).toHaveLength(4)
+  } finally {
+    await close(launched, dir, userDataDir)
+  }
+})
+
 test('the Window menu is Word’s, Split and the window chords work, and a second window is reached from the keyboard', async () => {
   test.setTimeout(180_000)
   const userDataDir = userData()
@@ -549,12 +586,12 @@ test('Draft comes back after a header is edited from it, and the style area name
     await width.fill('1')
     await page.getByRole('button', { name: 'Close', exact: true }).click()
     await expect(names).toHaveText([
-      'Heading1',
+      'Heading 1',
       'Normal',
-      'Heading2',
-      'Heading3',
-      'Heading1',
-      'Heading2',
+      'Heading 2',
+      'Heading 3',
+      'Heading 1',
+      'Heading 2',
       'Normal',
     ])
     // each name sits on the first line of its paragraph, left of the text, which keeps its width
@@ -577,7 +614,13 @@ test('Draft comes back after a header is edited from it, and the style area name
     expect(await textLeft()).toBeGreaterThan(before.left)
 
     await clickMenu(app, 'View', 'Outline')
-    await expect(names).toHaveText(['Heading1', 'Heading2', 'Heading3', 'Heading1', 'Heading2'])
+    await expect(names).toHaveText([
+      'Heading 1',
+      'Heading 2',
+      'Heading 3',
+      'Heading 1',
+      'Heading 2',
+    ])
     await clickMenu(app, 'View', 'Print Layout')
     await expect(print).toBeVisible()
     await expect(names).toHaveCount(0)

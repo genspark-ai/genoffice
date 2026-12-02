@@ -48,7 +48,10 @@ export function fitSteps(els: HTMLElement[]): FitStep[] {
         index,
         at: Math.max(wide ? rank(wide) : -Infinity, rank(collapse)),
       }
-      return wide ? [{ el, to: 'stack', index, at: rank(wide) }, icons] : [icons]
+      // one rank for both: Word takes these buttons straight to icons
+      return wide && wide !== collapse
+        ? [{ el, to: 'stack', index, at: rank(wide) }, icons]
+        : [icons]
     })
     .sort((a, b) => a.at - b.at || weight[a.to] - weight[b.to] || b.index - a.index)
     .map(({ el, to }) => ({ el, to }))
@@ -85,8 +88,11 @@ export function fitRibbon(body: HTMLElement): void {
     if (body.scrollWidth <= body.clientWidth) return
     // what a group's menu holds keeps its captions
     if (to !== 'menu' && el.closest(`.${GROUP_MENU}`)) continue
-    if (to === 'icons') el.classList.add(TIGHT)
-    else if (to === 'icon') el.classList.add(BIG_TIGHT)
+    if (to === 'icons') {
+      el.classList.add(TIGHT)
+      el.classList.remove(WIDE)
+      for (const caption of captions(el)) caption.style.maxWidth = ''
+    } else if (to === 'icon') el.classList.add(BIG_TIGHT)
     else if (to === 'gone') el.classList.add(GONE)
     else if (to === 'tight') el.classList.add(GROUP_TIGHT)
     else if (to === 'menu') {

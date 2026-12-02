@@ -8,15 +8,34 @@
  * view rebuild, not an edit, and stays in the shim.
  */
 import {
+  copySlideTransition,
+  PAGE_MASTER_PLACEHOLDERS,
+  setHandoutSetup,
+  readViewSettings,
+  setViewSettings,
+  guidePartKind,
+  parsePartGuides,
+  patchSlideXml,
+  samePartGuides,
+  writePartGuidesXml,
+  type DeckGuide,
+  type ViewSettings,
+  type PageOrientation,
+  pageMasterPath,
+  setPageMasterPlaceholder,
+  applyPageHeaderFooter,
+  readPageHeaderFooter,
+  type PageHeaderFooter,
+  type PageMasterKind,
+  type PageMasterPlaceholder,
   addPicture,
   addSection,
   addSlideComment,
   applyHeaderFooter,
   applyThemeToArchive,
-  commitSaved,
-  materializeSlide,
-  remapDeckColors,
+  readThemeScheme,
   reparseDeck,
+  commitSaved,
   deleteSlide,
   deleteSlideComment,
   duplicateSlide,
@@ -32,11 +51,20 @@ import {
   removeSection,
   renameSection,
   replaceAllInDeck,
+  replaceFontInArchive,
+  readCustomShows,
+  readShowSetup,
+  setCustomShows,
+  setShowSetup,
+  type CustomShowDef,
+  type ShowSetup,
   resetSlideBackground,
   resetSlideLayout,
   setSections,
   setSlideAdvanceTime,
   setSlideAnimations,
+  setSlideTransitionSound,
+  setSlideTransitionSoundLoop,
   setSlideBackground,
   setSlideBackgroundImage,
   setSlideBgGraphicsHidden,
@@ -45,15 +73,17 @@ import {
   setSlideNotes,
   setSlideSize,
   setSlideTransition,
+  setSlideTransitionOptions,
   elementSpid,
   matchesElementRef,
   ANIM_EFFECTS,
   ANIM_TRIGGERS,
+  resolveTransitionKind,
   TRANSITION_KINDS,
   type SectionInfo,
   type ThemeSpec,
   type SlideAnimation,
-  type SlideTransitionKind,
+  type SlideTransitionVariant,
   type TextElement,
 } from '@genoffice/pptx-engine'
 import {
@@ -476,7 +506,7 @@ register({
   validate(op, ctx) {
     resolveSlide(ctx, op)
     // An unmapped kind would serialize as literal element text ("undefined")
-    if (!TRANSITION_KINDS.includes(op.kind as (typeof TRANSITION_KINDS)[number])) {
+    if (!resolveTransitionKind(String(op.kind))) {
       throw new GuidedError(
         `op "setTransition" needs "kind": one of [${TRANSITION_KINDS.join(', ')}].`,
       )
@@ -484,8 +514,97 @@ register({
   },
   apply(op, ctx): OpRecord {
     const { slide } = resolveSlide(ctx, op)
-    setSlideTransition(slide, op.kind as SlideTransitionKind)
+    // a variant the kind does not have is dropped: the kind's own default is written
+    const { kind, variant } = resolveTransitionKind(String(op.kind), op.variant as string)!
+    setSlideTransition(slide, kind, variant)
     return { op, after: op.kind }
+  },
+})
+
+register({
+  name: 'copyTransition',
+  validate(op, ctx) {
+    resolveSlide(ctx, op)
+    if (!Number.isInteger(op.from) || !ctx.opened.deck.slides[op.from as number]) {
+      throw new GuidedError('op "copyTransition" needs "from": the index of an existing slide.')
+    }
+  },
+  apply(op, ctx): OpRecord {
+    const { slide } = resolveSlide(ctx, op)
+    copySlideTransition(ctx.opened.deck.slides[op.from as number]!, slide)
+    return { op, after: true }
+  },
+})
+
+register({
+  name: 'setTransitionOptions',
+  validate(op, ctx) {
+    resolveSlide(ctx, op)
+    if (
+      op.durationMs !== undefined &&
+      (typeof op.durationMs !== 'number' || !Number.isFinite(op.durationMs) || op.durationMs < 0)
+    ) {
+      throw new GuidedError(
+        'op "setTransitionOptions" needs "durationMs": non-negative milliseconds.',
+      )
+    }
+  },
+  apply(op, ctx): OpRecord {
+    const { slide } = resolveSlide(ctx, op)
+    setSlideTransitionOptions(slide, {
+      ...(typeof op.variant === 'string' ? { variant: op.variant as SlideTransitionVariant } : {}),
+      ...(typeof op.durationMs === 'number' ? { durationMs: Math.round(op.durationMs) } : {}),
+      ...(typeof op.advanceOnClick === 'boolean' ? { advanceOnClick: op.advanceOnClick } : {}),
+    })
+    return { op, after: true }
+  },
+})
+
+register({
+  name: 'setTransitionSound',
+  validate(op, ctx) {
+    resolveSlide(ctx, op)
+    const sound = op.sound as { name?: unknown; wavBase64?: unknown } | string | undefined
+    if (sound === undefined && typeof op.loop === 'boolean') return
+    if (sound === 'none' || sound === 'stop') return
+    if (
+      !sound ||
+      typeof sound !== 'object' ||
+      typeof sound.name !== 'string' ||
+      !sound.name ||
+      typeof sound.wavBase64 !== 'string' ||
+      // every WAV opens with RIFF
+      !sound.wavBase64.startsWith('UklGR')
+    ) {
+      throw new GuidedError(
+        'op "setTransitionSound" needs "sound": "none", "stop", or {name, wavBase64} with a WAV file; or "loop": true/false for the sound already set.',
+      )
+    }
+  },
+  apply(op, ctx): OpRecord {
+    const { index, slide } = resolveSlide(ctx, op)
+    if (op.sound === undefined) {
+      if (!setSlideTransitionSoundLoop(slide, op.loop as boolean)) {
+        throw new GuidedError(
+          'op "setTransitionSound": "loop" changes nothing (no sound on the slide, or already so).',
+        )
+      }
+      return { op, after: { loop: op.loop } }
+    }
+    const sound = op.sound as { name: string; wavBase64: string } | 'none' | 'stop'
+    const changed = setSlideTransitionSound(
+      ctx.opened,
+      index,
+      typeof sound === 'string'
+        ? { kind: sound }
+        : {
+            kind: 'file',
+            name: sound.name,
+            bytes: new Uint8Array(Buffer.from(sound.wavBase64, 'base64')),
+          },
+    )
+    if (!changed) throw new GuidedError('op "setTransitionSound": nothing changed (same sound).')
+    return { op, after: typeof sound === 'string' ? sound : sound.name }
   },
 })
 
@@ -506,6 +625,10 @@ register({
     return { op, after: op.ms }
   },
 })
+
+/** A kept effect block may only aim at the shape its item names. */
+const targetsOnly = (presetXml: string, spid: number): boolean =>
+  [...presetXml.matchAll(/<p:spTgt\s[^>]*\bspid="(\d+)"/g)].every((m) => Number(m[1]) === spid)
 
 // sourceId → spid mapping happens here (model concern): animations address
 // shapes by spid in <p:timing>, but callers speak element ids.
@@ -537,6 +660,18 @@ register({
           throw new GuidedError(`op "setAnimations": items[${i}].${f} must be >= 0 milliseconds.`)
         }
       }
+      if (raw.triggerId != null) {
+        if (typeof raw.triggerId !== 'string' || !raw.triggerId) {
+          throw new GuidedError(
+            `op "setAnimations": items[${i}].triggerId must be an element id on the slide.`,
+          )
+        }
+        if (String(raw.effect).startsWith('media')) {
+          throw new GuidedError(
+            `op "setAnimations": items[${i}] is a media effect; "triggerId" is for entrance, emphasis, exit and motion path effects.`,
+          )
+        }
+      }
     }
   },
   apply(op, ctx): OpRecord {
@@ -553,6 +688,15 @@ register({
         unresolved.push(String(raw.sourceId))
         continue
       }
+      let triggerSpid: number | null = null
+      if (raw.triggerId != null) {
+        const by = slide.elements.find((x) => matchesElementRef(x, String(raw.triggerId)))
+        triggerSpid = by ? elementSpid(by) : null
+        if (triggerSpid == null) {
+          unresolved.push(String(raw.triggerId))
+          continue
+        }
+      }
       anims.push({
         spid,
         effect: raw.effect as SlideAnimation['effect'],
@@ -562,12 +706,16 @@ register({
         ...(raw.motionPath != null
           ? { motionPath: raw.motionPath as SlideAnimation['motionPath'] }
           : {}),
+        ...(typeof raw.pathPreset === 'number' ? { pathPreset: raw.pathPreset } : {}),
         ...(raw.paragraph != null ? { paragraph: raw.paragraph as number } : {}),
         ...(typeof raw.direction === 'string'
           ? { direction: raw.direction as SlideAnimation['direction'] }
           : {}),
-        ...(typeof raw.presetXml === 'string' ? { presetXml: raw.presetXml } : {}),
+        ...(typeof raw.presetXml === 'string' && targetsOnly(raw.presetXml, spid)
+          ? { presetXml: raw.presetXml }
+          : {}),
         ...(el!.type === 'picture' && el!.media ? { mediaKind: el!.media.kind } : {}),
+        ...(triggerSpid != null ? { triggerSpid } : {}),
       })
     }
     if (unresolved.length) {
@@ -606,6 +754,375 @@ register({
       throw new GuidedError(`op "findReplace": "${op.find}" was not found anywhere in the deck.`)
     }
     return { op, after: { count, changedSlides } }
+  },
+})
+
+const THEME_COLOR_SLOTS = [
+  'dk1',
+  'lt1',
+  'dk2',
+  'lt2',
+  'accent1',
+  'accent2',
+  'accent3',
+  'accent4',
+  'accent5',
+  'accent6',
+  'hlink',
+  'folHlink',
+] as const
+
+// Entry surgery like applyTheme: unsaved edits are baked first, and the shim
+// reparses the deck afterwards so resolved fonts refresh.
+register({
+  name: 'replaceFont',
+  validate(op) {
+    if (typeof op.from !== 'string' || !op.from) {
+      throw new GuidedError('op "replaceFont" needs "from": the font to replace.')
+    }
+    if (typeof op.to !== 'string' || !op.to.trim()) {
+      throw new GuidedError('op "replaceFont" needs "to": the font to use instead.')
+    }
+    if (op.from === op.to) {
+      throw new GuidedError('op "replaceFont": "from" and "to" are the same font.')
+    }
+  },
+  apply(op, ctx): OpRecord {
+    commitSaved(ctx.opened)
+    const r = replaceFontInArchive(ctx.opened, op.from as string, (op.to as string).trim())
+    if (r.changedSlides.length === 0 && r.themes === 0 && r.otherParts === 0) {
+      throw new GuidedError(`op "replaceFont": nothing in the deck uses "${op.from}".`)
+    }
+    return { op, after: r }
+  },
+})
+
+// A variant keeps the theme and swaps its colours: only the theme parts'
+// clrScheme is rewritten — no explicit colour is remapped, no background added.
+register({
+  name: 'setThemeColors',
+  validate(op) {
+    if (typeof op.name !== 'string' || !op.name) {
+      throw new GuidedError('op "setThemeColors" needs "name": the colour scheme name.')
+    }
+    const colors = op.colors as Record<string, unknown> | undefined
+    for (const k of THEME_COLOR_SLOTS) {
+      const v = colors?.[k]
+      if (typeof v !== 'string' || !/^#?[0-9a-fA-F]{6}$/.test(v.trim())) {
+        throw new GuidedError(`op "setThemeColors": colors.${k} must be a "#RRGGBB" string.`)
+      }
+    }
+  },
+  apply(op, ctx): OpRecord {
+    const colors = op.colors as Record<string, string>
+    const hex = (c: string) => c.trim().replace(/^#/, '').toUpperCase()
+    // sysClr slots become srgbClr on a rewrite, so compare colours, not the XML
+    const current = readThemeScheme(ctx.opened)
+    if (
+      !current ||
+      (current.name === op.name &&
+        THEME_COLOR_SLOTS.every((k) => current.colors[k] === hex(colors[k]!)))
+    ) {
+      throw new GuidedError(
+        current
+          ? 'op "setThemeColors": the deck already has these theme colours.'
+          : 'op "setThemeColors": the deck has no theme colour scheme to replace.',
+      )
+    }
+    commitSaved(ctx.opened)
+    const patched = applyThemeToArchive(ctx.opened, { name: op.name as string, colors })
+    return { op, after: { patched } }
+  },
+})
+
+register({
+  name: 'setShowSetup',
+  validate(op) {
+    const s = op.setup as Partial<ShowSetup> | undefined
+    if (typeof s !== 'object' || s === null) {
+      throw new GuidedError('op "setShowSetup" needs "setup".')
+    }
+    for (const name of ['loop', 'showNarration', 'showAnimation', 'useTimings'] as const) {
+      if (typeof s[name] !== 'boolean') {
+        throw new GuidedError(`op "setShowSetup": "setup.${name}" must be true or false.`)
+      }
+    }
+    const r = s.range
+    if (
+      r != null &&
+      !(Number.isInteger(r.start) && Number.isInteger(r.end) && r.start >= 1 && r.end >= r.start)
+    ) {
+      throw new GuidedError('op "setShowSetup": "setup.range" needs 1-based "start" <= "end".')
+    }
+    if (s.customShow != null && !(Number.isInteger(s.customShow) && s.customShow >= 0)) {
+      throw new GuidedError('op "setShowSetup": "setup.customShow" is the id of a custom show.')
+    }
+    if (s.customShow != null && r != null) {
+      throw new GuidedError(
+        'op "setShowSetup": give "setup.range" or "setup.customShow", not both.',
+      )
+    }
+    if (s.type != null && !['speaker', 'window', 'kiosk'].includes(s.type)) {
+      throw new GuidedError('op "setShowSetup": "setup.type" is "speaker", "window" or "kiosk".')
+    }
+  },
+  apply(op, ctx): OpRecord {
+    const s = op.setup as ShowSetup
+    const now = readShowSetup(ctx.opened)
+    const setup: ShowSetup = {
+      ...s,
+      range: s.range ?? null,
+      customShow: s.customShow ?? null,
+      type: s.type ?? now.type,
+    }
+    if (
+      setup.customShow !== null &&
+      !readCustomShows(ctx.opened).some((show) => show.id === setup.customShow)
+    ) {
+      throw new GuidedError(`op "setShowSetup": no custom show has id ${setup.customShow}.`)
+    }
+    if (!setShowSetup(ctx.opened, setup)) {
+      throw new GuidedError('op "setShowSetup": nothing changed (same settings as before).')
+    }
+    return { op, after: setup }
+  },
+})
+
+register({
+  name: 'setViewSettings',
+  validate(op) {
+    if (op.snapToGrid !== undefined && typeof op.snapToGrid !== 'boolean') {
+      throw new GuidedError('op "setViewSettings": "snapToGrid" must be true or false.')
+    }
+    const spacing = op.gridSpacing
+    if (spacing !== undefined && !(typeof spacing === 'number' && spacing > 0)) {
+      throw new GuidedError('op "setViewSettings": "gridSpacing" is a positive number of EMU.')
+    }
+    const guides = op.guides
+    if (
+      guides !== undefined &&
+      !(
+        Array.isArray(guides) &&
+        guides.every(
+          (g: Partial<DeckGuide> | null) =>
+            !!g &&
+            (g.orient === 'horz' || g.orient === 'vert') &&
+            typeof g.pos === 'number' &&
+            Number.isFinite(g.pos),
+        )
+      )
+    ) {
+      throw new GuidedError(
+        'op "setViewSettings": "guides" is a list of {orient:"horz"|"vert",pos} with pos in EMU.',
+      )
+    }
+    if ([op.snapToGrid, spacing, guides].every((v) => v === undefined)) {
+      throw new GuidedError(
+        'op "setViewSettings" needs "snapToGrid", "gridSpacing" or "guides" (whether guides show is not kept in the file).',
+      )
+    }
+  },
+  apply(op, ctx): OpRecord {
+    const patch: Partial<Omit<ViewSettings, 'showGuides'>> = {
+      ...(op.snapToGrid !== undefined ? { snapToGrid: op.snapToGrid as boolean } : {}),
+      ...(op.gridSpacing !== undefined ? { gridSpacing: op.gridSpacing as number } : {}),
+      ...(op.guides !== undefined ? { guides: op.guides as DeckGuide[] } : {}),
+    }
+    if (!setViewSettings(ctx.opened, patch)) {
+      throw new GuidedError('op "setViewSettings": nothing changed (same settings as before).')
+    }
+    return { op, after: readViewSettings(ctx.opened) }
+  },
+})
+
+const isGuideList = (guides: unknown): guides is DeckGuide[] =>
+  Array.isArray(guides) &&
+  guides.every(
+    (g: Partial<DeckGuide> | null) =>
+      !!g &&
+      (g.orient === 'horz' || g.orient === 'vert') &&
+      typeof g.pos === 'number' &&
+      Number.isFinite(g.pos),
+  )
+
+register({
+  name: 'setPartGuides',
+  validate(op, ctx) {
+    const part = op.part
+    if (typeof part !== 'string' || !guidePartKind(part) || !ctx.opened.archive.has(part)) {
+      throw new GuidedError(
+        'op "setPartGuides": "part" is the path of a slide master or slide layout of the deck.',
+      )
+    }
+    if (!isGuideList(op.guides)) {
+      throw new GuidedError(
+        'op "setPartGuides": "guides" is a list of {orient:"horz"|"vert",pos} with pos in EMU.',
+      )
+    }
+  },
+  apply(op, ctx): OpRecord {
+    const part = op.part as string
+    const kind = guidePartKind(part)!
+    const guides = op.guides as DeckGuide[]
+    const { archive } = ctx.opened
+    // a model of the part open in this transaction (the master view's) keeps the list in its tail
+    const model = ctx.parts.get(part)
+    const before = model ? patchSlideXml(model) : (archive.readText(part) ?? '')
+    if (samePartGuides(parsePartGuides(before, kind), guides, kind)) {
+      throw new GuidedError('op "setPartGuides": nothing changed (same guides as before).')
+    }
+    if (model) {
+      model.bodySuffix = writePartGuidesXml(model.bodySuffix, kind, guides)
+      model.originalXml = writePartGuidesXml(model.originalXml, kind, guides)
+      ctx.touchedParts.add(part)
+    }
+    const next = model ? patchSlideXml(model) : writePartGuidesXml(before, kind, guides)
+    archive.entries.set(part, Buffer.from(next, 'utf8'))
+    return { op, after: { guides: parsePartGuides(next, kind) } }
+  },
+})
+
+register({
+  name: 'setMasterPlaceholder',
+  validate(op) {
+    const kind = op.master as PageMasterKind
+    if (kind !== 'notes' && kind !== 'handout') {
+      throw new GuidedError('op "setMasterPlaceholder": "master" is "notes" or "handout".')
+    }
+    const types = PAGE_MASTER_PLACEHOLDERS[kind]
+    if (!types.includes(op.placeholder as PageMasterPlaceholder)) {
+      throw new GuidedError(
+        `op "setMasterPlaceholder": "placeholder" is one of [${types.join(', ')}] on the ${kind} master.`,
+      )
+    }
+    if (typeof op.visible !== 'boolean') {
+      throw new GuidedError('op "setMasterPlaceholder": "visible" must be true or false.')
+    }
+  },
+  apply(op, ctx): OpRecord {
+    const kind = op.master as PageMasterKind
+    const { archive } = ctx.opened
+    const changed = setPageMasterPlaceholder(
+      archive,
+      kind,
+      op.placeholder as PageMasterPlaceholder,
+      op.visible as boolean,
+    )
+    if (!changed) {
+      throw new GuidedError(
+        `op "setMasterPlaceholder": the ${kind} master already ${op.visible ? 'shows' : 'hides'} "${String(op.placeholder)}".`,
+      )
+    }
+    // the part's bytes changed under any model of it parsed earlier in the transaction
+    const path = pageMasterPath(archive, kind)
+    if (path) {
+      ctx.parts.delete(path)
+      ctx.touchedParts.delete(path)
+    }
+    return { op, after: op.visible }
+  },
+})
+
+register({
+  name: 'applyPageHeaderFooter',
+  validate(op) {
+    const s = op.settings as Partial<PageHeaderFooter> | null | undefined
+    if (typeof s !== 'object' || s === null) {
+      throw new GuidedError('op "applyPageHeaderFooter" needs "settings".')
+    }
+    for (const key of ['header', 'footer', 'date'] as const) {
+      if (s[key] !== null && typeof s[key] !== 'string') {
+        throw new GuidedError(
+          `op "applyPageHeaderFooter": "settings.${key}" is the text, or null to leave it off the pages.`,
+        )
+      }
+    }
+    if (typeof s.pageNumber !== 'boolean') {
+      throw new GuidedError(
+        'op "applyPageHeaderFooter": "settings.pageNumber" must be true or false.',
+      )
+    }
+  },
+  apply(op, ctx): OpRecord {
+    const { archive } = ctx.opened
+    if (!applyPageHeaderFooter(archive, op.settings as PageHeaderFooter)) {
+      throw new GuidedError(
+        'op "applyPageHeaderFooter": nothing changed (same settings as before).',
+      )
+    }
+    // the parts' bytes changed under any model of them parsed earlier in the transaction
+    for (const kind of ['notes', 'handout'] as const) {
+      const path = pageMasterPath(archive, kind)
+      if (path) {
+        ctx.parts.delete(path)
+        ctx.touchedParts.delete(path)
+      }
+    }
+    return { op, after: readPageHeaderFooter(archive) }
+  },
+})
+
+register({
+  name: 'setHandoutSetup',
+  validate(op) {
+    const o = op.orientation
+    if (o !== 'portrait' && o !== 'landscape') {
+      throw new GuidedError('op "setHandoutSetup": "orientation" is "portrait" or "landscape".')
+    }
+  },
+  apply(op, ctx): OpRecord {
+    const setup = { orientation: op.orientation as PageOrientation }
+    if (!setHandoutSetup(ctx.opened, setup)) {
+      throw new GuidedError('op "setHandoutSetup": nothing changed (same settings as before).')
+    }
+    // a turned page rewrites the masters under any model parsed earlier in the transaction
+    for (const kind of ['notes', 'handout'] as const) {
+      const path = pageMasterPath(ctx.opened.archive, kind)
+      if (path) {
+        ctx.parts.delete(path)
+        ctx.touchedParts.delete(path)
+      }
+    }
+    return { op, after: setup }
+  },
+})
+
+register({
+  name: 'setCustomShows',
+  validate(op) {
+    const shows = op.shows as Partial<CustomShowDef>[] | undefined
+    if (!Array.isArray(shows)) throw new GuidedError('op "setCustomShows" needs "shows".')
+    const ids = new Set<number>()
+    for (const show of shows) {
+      if (!Number.isInteger(show.id) || show.id! < 0 || ids.has(show.id!)) {
+        throw new GuidedError('op "setCustomShows": each show needs its own whole-number "id".')
+      }
+      ids.add(show.id!)
+      if (typeof show.name !== 'string' || !show.name.trim()) {
+        throw new GuidedError('op "setCustomShows": each show needs a "name".')
+      }
+      if (!Array.isArray(show.slideIndexes) || !show.slideIndexes.every(Number.isInteger)) {
+        throw new GuidedError('op "setCustomShows": "slideIndexes" is a list of slide indexes.')
+      }
+    }
+  },
+  apply(op, ctx): OpRecord {
+    const count = ctx.opened.deck.slides.length
+    // a show with no slides is not kept
+    const shows = (op.shows as CustomShowDef[])
+      .map((show) => ({
+        id: show.id,
+        name: show.name,
+        slideIndexes: show.slideIndexes.filter((index) => index >= 0 && index < count),
+      }))
+      .filter((show) => show.slideIndexes.length > 0)
+    const setup = readShowSetup(ctx.opened)
+    const dropped = setup.customShow !== null && !shows.some((s) => s.id === setup.customShow)
+    const changed = setCustomShows(ctx.opened, shows)
+    // the show Set Up Show names is gone: the deck plays all its slides again
+    if (dropped) setShowSetup(ctx.opened, { ...setup, customShow: null })
+    if (!changed) throw new GuidedError('op "setCustomShows": nothing changed (same shows).')
+    return { op, after: shows }
   },
 })
 
@@ -730,10 +1247,9 @@ register({
 
 // ── applyTheme ──────────────────────────────────────────────────────────
 // Theme swap as entry surgery: bake unsaved edits first (dirty slices saved
-// later would overwrite the surgery), patch theme parts + remap explicit
-// colors, then give background-less slides the theme base color so dark
-// themes don't leave white pages. The whole-deck reparse that refreshes
-// resolved colors afterwards is a derived view rebuild and stays in the shim.
+// later would overwrite the surgery), then patch the theme parts. Slides keep
+// their authored colors, fonts and backgrounds, as in PowerPoint. The reparse
+// that refreshes resolved colors afterwards stays in the shim.
 register({
   name: 'applyTheme',
   validate(op) {
@@ -761,23 +1277,8 @@ register({
     }
     commitSaved(ctx.opened)
     const patched = applyThemeToArchive(ctx.opened, spec)
-    const remapped = remapDeckColors(ctx.opened, spec)
-    let backgrounds = 0
-    const lt1 = spec.colors.lt1
-    if ((patched > 0 || remapped > 0) && lt1) {
-      // The remap is entry surgery only — refresh the in-memory model from the
-      // remapped bytes first, or materializing a background below would rewrite
-      // exactly those slides from the stale model and undo the remap
-      ctx.opened.deck.slides = reparseDeck(ctx.opened).deck.slides
-      const slides = ctx.opened.deck.slides
-      for (let i = 0; i < slides.length; i++) {
-        const s = slides[i]!
-        if (s.background) continue
-        setSlideBackground(ctx.opened, s, `#${lt1.replace(/^#/, '')}`)
-        materializeSlide(ctx.opened, i)
-        backgrounds++
-      }
-    }
-    return { op, after: { patched, remapped, backgrounds } }
+    // Callers other than the ribbon shim never reparse: resolved colors must not stay on the old theme
+    if (patched > 0) ctx.opened.deck.slides = reparseDeck(ctx.opened).deck.slides
+    return { op, after: { patched } }
   },
 })

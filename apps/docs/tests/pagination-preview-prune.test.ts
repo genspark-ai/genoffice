@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   canvasWrapWidth,
   cloneChildGeom,
+  cloneWindowCount,
   prunedCloneHtml,
   shouldPruneClones,
   type CloneChild,
@@ -18,15 +19,15 @@ const kid = (partial: Partial<CloneChild> & Pick<CloneChild, 'html' | 'vTop' | '
 const spacerHeights = (html: string): number[] =>
   [...html.matchAll(/pv-prune-spacer" style="[^"]*height:([\d.]+)px/g)].map((m) => Number(m[1]))
 
-// window pad is 2000px (CLONE_PRUNE_PAD): from=10000/to=11000 keeps [8000, 13000]
+// window pad is 1000px (CLONE_PRUNE_PAD): from=10000/to=11000 keeps [9000, 12000]
 const FROM = 10000
 const TO = 11000
 
 describe('prunedCloneHtml', () => {
   it('keeps in-window blocks verbatim without spacers', () => {
     const kids = [
-      kid({ html: '<p id="a"></p>', vTop: 8100, vBottom: 8200 }),
-      kid({ html: '<p id="b"></p>', vTop: 8300, vBottom: 8400 }),
+      kid({ html: '<p id="a"></p>', vTop: 9100, vBottom: 9200 }),
+      kid({ html: '<p id="b"></p>', vTop: 9300, vBottom: 9400 }),
     ]
     const out = prunedCloneHtml(kids, FROM, TO)
     expect(out).toBe('<p id="a"></p><p id="b"></p>')
@@ -45,14 +46,14 @@ describe('prunedCloneHtml', () => {
 
   it('spacer after a mid-run kept block excludes the space before it', () => {
     const kids = [
-      kid({ html: '<p id="a"></p>', vTop: 8100, vBottom: 8200, mb: 10 }),
+      kid({ html: '<p id="a"></p>', vTop: 9100, vBottom: 9200, mb: 10 }),
       kid({ html: '<p id="p1"></p>', vTop: 13500, vBottom: 14000 }),
-      kid({ html: '<p id="b"></p>', vTop: 8500, vBottom: 8600, mt: 20 }),
+      kid({ html: '<p id="b"></p>', vTop: 9500, vBottom: 9600, mt: 20 }),
     ]
     // contrived order aside: any kept block after a pruned run gets a spacer
-    // based on the previous kept block's margin edge (8200 + 10)
+    // based on the previous kept block's margin edge (9200 + 10)
     const out = prunedCloneHtml(kids, FROM, TO)
-    expect(spacerHeights(out)).toEqual([8500 - 20 - (8200 + 10)])
+    expect(spacerHeights(out)).toEqual([9500 - 20 - (9200 + 10)])
   })
 
   it('advances the flow base across zero-height markers (regression: stale spacer base)', () => {
@@ -72,14 +73,94 @@ describe('prunedCloneHtml', () => {
     // base would re-add the 3000px already consumed and shift B a page down
     expect(spacerHeights(out)).toEqual([3000, 9000 - 20 - 3000])
   })
+
+  it('an out-of-flow marker stays in the clone without anchoring the spacer', () => {
+    const kids = [
+      kid({ html: '<i id="cursor"></i>', vTop: -96, vBottom: -96, zero: true, outOfFlow: true }),
+      kid({ html: '<p id="p"></p>', vTop: 0, vBottom: 500 }),
+      kid({ html: '<p id="a"></p>', vTop: 9500, vBottom: 9700 }),
+    ]
+    const out = prunedCloneHtml(kids, FROM, TO)
+    expect(out).toContain('id="cursor"')
+    expect(spacerHeights(out)).toEqual([9500])
+  })
+
+  it('keeps the float a kept block wraps around, and spaces from its static position', () => {
+    const kids = [
+      kid({ html: '<p id="p"></p>', vTop: 0, vBottom: 8590 }),
+      kid({ html: '<table id="f"></table>', vTop: 8600, vBottom: 8950, mt: 4, float: true }),
+      kid({ html: '<p id="beside"></p>', vTop: 8610, vBottom: 8700 }),
+      kid({ html: '<p id="a"></p>', vTop: 8800, vBottom: 9300, mt: 6 }),
+    ]
+    const out = prunedCloneHtml(kids, FROM, TO)
+    expect(out).toContain('id="f"')
+    expect(out).not.toContain('id="beside"')
+    expect(out.indexOf('id="f"')).toBeLessThan(out.indexOf('id="a"'))
+    expect(spacerHeights(out)).toEqual([8600 - 4, 8800 - 6 - (8600 - 4)])
+  })
+
+  it('keeps a block whose own float hangs beside a kept block', () => {
+    const kids = [
+      kid({ html: '<p id="p"></p>', vTop: 0, vBottom: 8500 }),
+      kid({ html: '<p id="host"></p>', vTop: 8500, vBottom: 8600, reach: 8900 }),
+      kid({ html: '<p id="beside"></p>', vTop: 8600, vBottom: 8700 }),
+      kid({ html: '<p id="a"></p>', vTop: 8700, vBottom: 9300 }),
+    ]
+    const out = prunedCloneHtml(kids, FROM, TO)
+    expect(out).toContain('id="host"')
+    expect(out).not.toContain('id="beside"')
+    expect(spacerHeights(out)).toEqual([8500, 8700 - 8600])
+  })
+
+  it('drops a float that ends above every kept block', () => {
+    const kids = [
+      kid({ html: '<table id="f"></table>', vTop: 8000, vBottom: 8400, float: true }),
+      kid({ html: '<p id="a"></p>', vTop: 8800, vBottom: 9300 }),
+    ]
+    expect(prunedCloneHtml(kids, FROM, TO)).not.toContain('id="f"')
+  })
+
+  it('keeps a block whose drawing paints into the window', () => {
+    const kids = [
+      kid({ html: '<p id="up"></p>', vTop: 12500, vBottom: 12600, inkTop: 11800 }),
+      kid({ html: '<p id="down"></p>', vTop: 8000, vBottom: 8100, inkBottom: 9400 }),
+      kid({ html: '<p id="far"></p>', vTop: 7000, vBottom: 7100, inkBottom: 8900 }),
+    ]
+    const out = prunedCloneHtml(kids, FROM, TO)
+    expect(out).toContain('id="up"')
+    expect(out).toContain('id="down"')
+    expect(out).not.toContain('id="far"')
+  })
+})
+
+describe('cloneWindowCount', () => {
+  it('counts one clone per page, column window and repeated header', () => {
+    const col = {}
+    const headed = { repeatHeader: { top: 0, height: 20 } }
+    expect(cloneWindowCount([{}, {}, headed])).toBe(4)
+    expect(
+      cloneWindowCount([
+        {},
+        { regions: [{ columns: [col] }, { columns: [col, col, headed] }, { columns: [col] }] },
+        // a page-level header is not mounted on a page of regions
+        { ...headed, regions: [{ columns: [col, col] }] },
+      ]),
+    ).toBe(1 + 6 + 2)
+  })
 })
 
 describe('shouldPruneClones', () => {
   it('keeps full clones for a document that fits both budgets', () => {
-    expect(shouldPruneClones(20, 500, 20_000)).toBe(false)
+    expect(shouldPruneClones(22, 200, 7_000)).toBe(false)
   })
 
-  it('prunes once pages x blocks passes the block budget', () => {
+  it('prunes a short document whose column windows multiply a heavy DOM', () => {
+    // 20 pages stay under the element budget; the 59 clones they mount do not
+    expect(shouldPruneClones(20, 505, 9_500)).toBe(false)
+    expect(shouldPruneClones(59, 505, 9_500)).toBe(true)
+  })
+
+  it('prunes once clones x blocks passes the block budget', () => {
     expect(shouldPruneClones(300, 500, 1_000)).toBe(true)
   })
 

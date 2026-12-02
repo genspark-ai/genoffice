@@ -676,6 +676,8 @@ export function makeGapEl(m: GapMetrics, kind: GapKind, cols?: number): HTMLElem
     // painting can leak the neighboring row's border/fill through a cell-less
     // display:table-row, leaving a colored remnant in the gray page gutter.
     gap.className = 'page-gap page-gap-inline page-gap-table'
+    // a row that is not a header row, for the table styles' header-run selector
+    gap.setAttribute('data-gap-row', '')
     const cell = document.createElement('td')
     // colSpan must equal the table's real column count: a larger span widens the
     // column grid, and in a fixed-layout table WITHOUT a <colgroup> (AI-inserted
@@ -1899,6 +1901,7 @@ export function syncPhantomRowspans(root: HTMLElement): void {
   const isPhantom = (tr: HTMLTableRowElement) =>
     tr.classList.contains('page-gap') || tr.classList.contains('page-repeat-header')
   const grown = new Set<HTMLTableCellElement>()
+  const cutSpans: Array<[HTMLTableCellElement, HTMLTableRowElement, HTMLTableRowElement]> = []
   const withPhantoms: HTMLTableElement[] = []
   for (const table of Array.from(root.querySelectorAll('table'))) {
     const real: HTMLTableRowElement[] = []
@@ -1923,9 +1926,13 @@ export function syncPhantomRowspans(root: HTMLElement): void {
         if (base <= 1) continue
         // phantoms strictly inside the span [start, start+base): each boundary counts once
         let extra = 0
-        for (let r = start + 1; r < Math.min(start + base, real.length); r++)
+        let resume = -1
+        for (let r = start + 1; r < Math.min(start + base, real.length); r++) {
+          if (resume < 0 && phantomsBefore[r] > 0 && hasGapBefore(real[r])) resume = r
           extra += phantomsBefore[r]
+        }
         if (extra === 0) continue
+        if (resume >= 0) cutSpans.push([td, tr, real[resume]])
         if (td.getAttribute('data-base-rowspan') !== String(base))
           td.setAttribute('data-base-rowspan', String(base))
         if (td.rowSpan !== base + extra) td.rowSpan = base + extra
@@ -1943,6 +1950,144 @@ export function syncPhantomRowspans(root: HTMLElement): void {
   }
   // after the restore: the occupancy below reads the final rowspans
   for (const table of withPhantoms) fitPhantomRows(table, isPhantom)
+  // collapsed gap rows have no height to read
+  if (root.classList.contains('measuring-natural')) return
+  const placed = new Set<HTMLTableCellElement>()
+  for (const [td, tr, resume] of cutSpans) if (placeCutSpan(td, tr, resume)) placed.add(td)
+  for (const td of Array.from(root.querySelectorAll<HTMLTableCellElement>('[data-vm-cut]')))
+    if (!placed.has(td)) clearCutSpan(td)
+}
+
+function hasGapBefore(tr: HTMLTableRowElement): boolean {
+  for (let p = tr.previousElementSibling; p; p = p.previousElementSibling) {
+    if (p.classList.contains('page-gap')) return true
+    if (!p.classList.contains('page-repeat-header')) return false
+  }
+  return false
+}
+
+/** Word aligns a merged cell inside its part above the page cut (`room`); blocks that do not fit open the next part */
+export function cutSpanPlacement(
+  align: 'top' | 'middle' | 'bottom',
+  room: number,
+  blocks: ReadonlyArray<{ top: number; bottom: number }>,
+): { fit: number; lead: number } {
+  let fit = 0
+  while (fit < blocks.length && blocks[fit].bottom <= room + 0.5) fit++
+  const slack = Math.max(0, room - (fit > 0 ? blocks[fit - 1].bottom : 0))
+  return { fit, lead: align === 'middle' ? slack / 2 : align === 'bottom' ? slack : 0 }
+}
+
+function clearCutSpan(td: HTMLElement): void {
+  td.removeAttribute('data-vm-cut')
+  for (const v of ['--vm-lead', '--vm-over', '--vm-gap']) td.style.removeProperty(v)
+  for (const el of Array.from(td.querySelectorAll(':scope > [data-vm-part]')))
+    el.removeAttribute('data-vm-part')
+}
+
+function placeCutSpan(
+  td: HTMLTableCellElement,
+  row: HTMLTableRowElement,
+  resume: HTMLTableRowElement,
+): boolean {
+  let gapTop: HTMLElement = resume
+  for (let p = resume.previousElementSibling; p instanceof HTMLTableRowElement;) {
+    if (!p.classList.contains('page-gap') && !p.classList.contains('page-repeat-header')) break
+    gapTop = p
+    p = p.previousElementSibling
+  }
+  const zoom = td.offsetHeight > 0 ? td.getBoundingClientRect().height / td.offsetHeight : 0
+  if (!(zoom > 0)) return false
+  const y = gapTop.getBoundingClientRect().top
+  return stampCutSpan(
+    td,
+    (y - row.getBoundingClientRect().top) / zoom,
+    (resume.getBoundingClientRect().top - y) / zoom,
+  )
+}
+
+/** `above`: cell top to the cut; `gap`: what the canvas draws between the two parts */
+function stampCutSpan(td: HTMLTableCellElement, above: number, gap: number): boolean {
+  const win = td.ownerDocument.defaultView
+  if (!win || above <= 0 || td.querySelector('.page-gap')) return false
+  const flow = Array.from(td.children).filter((el): el is HTMLElement => {
+    if (!(el instanceof HTMLElement) || el.offsetHeight <= 0) return false
+    const pos = win.getComputedStyle(el).position
+    return pos !== 'absolute' && pos !== 'fixed'
+  })
+  if (flow.length === 0) return false
+  const cs = win.getComputedStyle(td)
+  const origin = flow[0].offsetTop - (parseFloat(win.getComputedStyle(flow[0]).marginTop) || 0)
+  const blocks = flow.map((el) => ({
+    top: el.offsetTop - origin,
+    bottom: el.offsetTop - origin + el.offsetHeight,
+  }))
+  const va = td.style.verticalAlign
+  const align = va === 'middle' || va === 'bottom' ? va : 'top'
+  const room = above - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0)
+  const { fit, lead } = cutSpanPlacement(align, room, blocks)
+  if (fit === blocks.length && lead < 0.05) return false
+  const setVar = (name: string, px: number) => {
+    const v = `${px.toFixed(1)}px`
+    if (td.style.getPropertyValue(name) !== v) td.style.setProperty(name, v)
+  }
+  if (!td.hasAttribute('data-vm-cut')) td.setAttribute('data-vm-cut', '')
+  setVar('--vm-lead', lead)
+  setVar('--vm-over', fit < blocks.length ? above - blocks[fit].top : 0)
+  setVar('--vm-gap', gap)
+  for (const el of Array.from(td.querySelectorAll(':scope > [data-vm-part]')))
+    if (!flow.includes(el as HTMLElement)) el.removeAttribute('data-vm-part')
+  flow.forEach((el, i) => {
+    const part = i < fit ? 'fit' : 'over'
+    if (el.getAttribute('data-vm-part') !== part) el.setAttribute('data-vm-part', part)
+  })
+  return true
+}
+
+/** the print preview's canvas has no gap rows: cells a page start crosses between rows are stamped before cloning */
+export function stampCutSpansAt(
+  root: HTMLElement,
+  pageStarts: readonly number[],
+  yOf: (clientY: number) => number,
+): void {
+  // root is the live editor: unobserved, or ProseMirror re-parses the stamped cells
+  const obs = (root as { editor?: { view?: { domObserver?: { stop(): void; start(): void } } } })
+    .editor?.view?.domObserver
+  obs?.stop()
+  try {
+    stampCutSpans(root, pageStarts, yOf)
+  } finally {
+    obs?.start()
+  }
+}
+
+function stampCutSpans(
+  root: HTMLElement,
+  pageStarts: readonly number[],
+  yOf: (clientY: number) => number,
+): void {
+  const placed = new Set<HTMLElement>()
+  const cells = pageStarts.length
+    ? Array.from(root.querySelectorAll<HTMLTableCellElement>('td[rowspan], th[rowspan]'))
+    : []
+  for (const td of cells) {
+    const tr = td.parentElement
+    if (td.rowSpan <= 1 || !(tr instanceof HTMLTableRowElement)) continue
+    const rect = td.getBoundingClientRect()
+    const top = yOf(rect.top)
+    const bottom = yOf(rect.bottom)
+    const cut = pageStarts.find((y) => y > top + 1 && y < bottom - 1)
+    if (cut === undefined) continue
+    let row: Element | null = tr.nextElementSibling
+    for (let n = 1; n < td.rowSpan && row; n++, row = row.nextElementSibling) {
+      const rowTop = yOf(row.getBoundingClientRect().top)
+      if (Math.abs(rowTop - cut) > 2) continue
+      if (stampCutSpan(td, rowTop - top, 0)) placed.add(td)
+      break
+    }
+  }
+  for (const td of Array.from(root.querySelectorAll<HTMLTableCellElement>('[data-vm-cut]')))
+    if (!placed.has(td)) clearCutSpan(td)
 }
 
 const decoKey = (d: Decoration) => `${d.from}:${(d.spec as { key?: string }).key ?? ''}`

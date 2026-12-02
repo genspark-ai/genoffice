@@ -61,6 +61,8 @@ export interface LevelTextStyle {
    *  script, since an empty theme <a:ea/> picks the per-script font only once the script is known */
   eaFontRef?: string
   csFont?: string
+  /** Unresolved cs theme ref, re-resolved per run like eaFontRef (empty theme <a:cs/> → per-script font) */
+  csFontRef?: string
   /** East Asian script of the level's defRPr lang/altLang (steers empty-ea theme refs on runs without a lang of their own) */
   eaScript?: EaScript
   /** Line-breaking language of a level whose defRPr carries lang/altLang: its East Asian
@@ -429,8 +431,10 @@ export function parseDefRPrStyle(
   const ea = resolveFontRef(eaAttr, theme, eaScript)
   if (ea) out.eaFont = ea
   if (eaAttr?.startsWith('+')) out.eaFontRef = eaAttr
-  const cs = resolveFontRef(typefaceAttr(defRPr['a:cs']), theme, eaScript)
+  const csAttr = typefaceAttr(defRPr['a:cs'])
+  const cs = resolveFontRef(csAttr, theme, eaScript)
   if (cs) out.csFont = cs
+  if (csAttr?.startsWith('+')) out.csFontRef = csAttr
   return Object.keys(out).length ? out : undefined
 }
 
@@ -474,6 +478,13 @@ export function parseMasterTextStyles(
   } catch {
     return {}
   }
+  // a notes master styles its notes text with <p:notesStyle> alone
+  const notesStyle = parseLstStyleLevels(
+    asXmlNode(doc['p:notesMaster'])['p:notesStyle'],
+    theme,
+    src,
+  )
+  if (notesStyle) return { body: notesStyle }
   const txRaw = asXmlNode(doc['p:sldMaster'])['p:txStyles']
   if (!txRaw) return {}
   const tx = asXmlNode(txRaw)
@@ -689,6 +700,7 @@ export function mergeTextStyleChain(
     }
     if (out.csFont == null && lvl.csFont != null) {
       out.csFont = lvl.csFont
+      if (lvl.csFontRef != null) out.csFontRef = lvl.csFontRef
       src.csFont = from
     }
     if (out.eaScript == null && lvl.eaScript != null) out.eaScript = lvl.eaScript

@@ -8,7 +8,9 @@ import {
 import {
   computePageBoundaries,
   effectivePageBreaks,
+  movePageBreak,
   printablePagePt,
+  snapBoundaryIndex,
 } from '../src/renderer/page-break-preview'
 import type { LazyWorkbookState } from '../src/renderer/univer-state'
 
@@ -54,6 +56,94 @@ describe('computePageBoundaries', () => {
 
   it('an oversized single row never yields a boundary at index 0', () => {
     expect(computePageBoundaries(() => 1000, 2, 200, 1, [])).toEqual([{ index: 1, manual: false }])
+  })
+})
+
+describe('snapBoundaryIndex', () => {
+  const cols100 = () => 100
+
+  it('snaps to the nearest edge in either direction', () => {
+    expect(snapBoundaryIndex(cols100, 10, 5, 40)).toBe(5)
+    expect(snapBoundaryIndex(cols100, 10, 5, 60)).toBe(6)
+    expect(snapBoundaryIndex(cols100, 10, 5, 260)).toBe(8)
+    expect(snapBoundaryIndex(cols100, 10, 5, -160)).toBe(3)
+  })
+
+  it('stops at the sheet edges and steps over hidden columns', () => {
+    expect(snapBoundaryIndex(cols100, 10, 5, 5000)).toBe(10)
+    expect(snapBoundaryIndex(cols100, 10, 5, -5000)).toBe(0)
+    expect(snapBoundaryIndex((index) => (index === 5 ? 0 : 100), 10, 5, 60)).toBe(7)
+  })
+})
+
+describe('movePageBreak', () => {
+  // 100px columns are 75pt; a 400pt page fits five, so the auto break sits at 5.
+  const base = {
+    sizeOf: () => 100,
+    count: 12,
+    printableSizePt: 400,
+    scale: 1,
+    manual: [] as number[],
+    boundaries: [
+      { index: 5, manual: false },
+      { index: 10, manual: false },
+    ],
+  }
+
+  it('pulling an automatic break inward makes it manual at the drop', () => {
+    expect(movePageBreak({ ...base, from: 5, to: 3 })).toEqual({ breaks: [3], removed: false })
+  })
+
+  it('pushing a break outward shrinks the scale so the page still fits', () => {
+    const moved = movePageBreak({ ...base, from: 5, to: 6 })
+    expect(moved).toEqual({ breaks: [6], scale: 0.88, removed: false })
+    expect(computePageBoundaries(base.sizeOf, 12, 400, 0.88, [6])[0]).toEqual({
+      index: 6,
+      manual: true,
+    })
+  })
+
+  it('measures the stretched page from the boundary before the dragged one', () => {
+    const moved = movePageBreak({ ...base, from: 10, to: 11 })
+    expect(moved?.scale).toBe(0.88)
+  })
+
+  it('swallows the manual breaks it is dragged across', () => {
+    const moved = movePageBreak({
+      ...base,
+      manual: [2, 4],
+      boundaries: [
+        { index: 2, manual: true },
+        { index: 4, manual: true },
+      ],
+      from: 2,
+      to: 5,
+    })
+    expect(moved).toEqual({ breaks: [5], removed: false })
+  })
+
+  it('swallows crossed manual breaks on an inward drag too', () => {
+    const moved = movePageBreak({
+      ...base,
+      manual: [2, 4, 8],
+      boundaries: [
+        { index: 2, manual: true },
+        { index: 4, manual: true },
+        { index: 8, manual: true },
+      ],
+      from: 8,
+      to: 3,
+    })
+    expect(moved).toEqual({ breaks: [2, 3], removed: false })
+  })
+
+  it('a manual break dropped on the sheet edge is removed; an automatic one stays', () => {
+    expect(movePageBreak({ ...base, manual: [3], from: 3, to: 12 })).toEqual({
+      breaks: [],
+      removed: true,
+    })
+    expect(movePageBreak({ ...base, from: 5, to: 0 })).toBeNull()
+    expect(movePageBreak({ ...base, from: 5, to: 5 })).toBeNull()
   })
 })
 

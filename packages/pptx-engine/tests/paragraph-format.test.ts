@@ -5,7 +5,7 @@
 import { describe, it, expect } from 'vitest'
 import { parseSlide } from '../src/parse'
 import { generateParagraphXml } from '../src/generate'
-import { patchedElementXml, setElementParagraphFormat } from '../src/index'
+import { patchedElementXml, setElementFont, setElementParagraphFormat } from '../src/index'
 import { parseMasterTextStyles } from '../src/placeholder'
 import type { TextElement } from '../src/types'
 
@@ -490,5 +490,65 @@ describe('East Asian wrap flags', () => {
     expect(generateParagraphXml(b!)).not.toMatch(/hangingPunct/)
     expect(generateParagraphXml(c!)).toContain('hangingPunct="1"')
     expect(generateParagraphXml(c!)).not.toMatch(/eaLnBrk/)
+  })
+})
+
+describe('indentation, exact line spacing, casing and character spacing', () => {
+  const BODY =
+    '<a:bodyPr/><a:p><a:pPr><a:lnSpc><a:spcPct val="150000"/></a:lnSpc></a:pPr>' +
+    '<a:r><a:rPr lang="en-US" sz="1800"/><a:t>Hello</a:t></a:r></a:p>'
+
+  it('writes marL / indent and replaces a percentage line spacing by exact points', () => {
+    const { slide, el } = parseOne(BODY)
+    expect(
+      setElementParagraphFormat(slide, el.id, {
+        marLEmu: 685800,
+        indentEmu: -228600,
+        lineSpacingPt: 18,
+      }),
+    ).toBe(true)
+    const out = patchedElementXml(el)
+    expect(out).toContain('marL="685800"')
+    expect(out).toContain('indent="-228600"')
+    expect(out).toContain('<a:lnSpc><a:spcPts val="1800"/></a:lnSpc>')
+    expect(out).not.toContain('spcPct')
+    expect(out).toContain('<a:t>Hello</a:t>')
+
+    const back = parseSlide({
+      path: 'ppt/slides/slide1.xml',
+      slideXml: slideWith(out),
+      ctx: {},
+    }).elements[0] as TextElement
+    const p = back.text!.paragraphs[0]!
+    expect([p.marL, p.indent, p.lineExact, p.lineHeight]).toEqual([685800, -228600, 18, undefined])
+  })
+
+  it('a percentage set afterwards replaces the exact spacing again', () => {
+    const { slide, el } = parseOne(BODY)
+    setElementParagraphFormat(slide, el.id, { lineSpacingPt: 18 })
+    setElementParagraphFormat(slide, el.id, { lineSpacingPct: 200 })
+    const out = patchedElementXml(el)
+    expect(out).toContain('<a:spcPct val="200000"/>')
+    expect(out).not.toContain('spcPts')
+  })
+
+  it('writes cap and spc on the runs, and an explicit cap="none" to switch casing off', () => {
+    const { slide, el } = parseOne(BODY)
+    expect(setElementFont(slide, el.id, { cap: 'small', letterSpacingPt: 1.5 })).toBe(true)
+    let out = patchedElementXml(el)
+    expect(out).toContain('cap="small"')
+    expect(out).toContain('spc="150"')
+
+    const back = parseSlide({
+      path: 'ppt/slides/slide1.xml',
+      slideXml: slideWith(out),
+      ctx: {},
+    })
+    const again = back.elements[0] as TextElement
+    expect(again.text!.paragraphs[0]!.runs[0]).toMatchObject({ cap: 'small', letterSpacing: 1.5 })
+    setElementFont(back, again.id, { cap: 'none', letterSpacingPt: -2 })
+    out = patchedElementXml(again)
+    expect(out).toContain('cap="none"')
+    expect(out).toContain('spc="-200"')
   })
 })

@@ -5,6 +5,9 @@
  * exposes each extracted action as a stable `useCallback(() => impl(ctxRef.current, ...))`
  * wrapper, so module functions always see the latest state without stale closures.
  */
+import type { PageHeaderFooter } from '../shared/ipc'
+import type { SmartArtPick } from './smartart-design'
+import type { EffectPaneSection } from './effect-presets'
 import type { NarrationTake } from './narration/use-recording'
 import type { PathCmd } from './edit-points'
 import type React from 'react'
@@ -13,12 +16,19 @@ import type {
   AnimationItem,
   GetLayoutsResult,
   LinkTargetOp,
+  ObjectActions,
   MasterPartItem,
+  MasterViewKind,
   PasteSlideMode,
   SectionInfo,
+  ShowSetup,
   TransitionKind,
 } from '../shared/ipc'
+import type { AnimSequence } from './animation-actions'
 import type { BrushFormat } from './format-brush'
+import type { AlignTarget } from './commands/arrange-menu'
+import type { TableRange } from './table-range'
+import type { ChartSelection } from './chart-pick'
 import type { InkTool } from './ink'
 import type { SlidesViewMode } from './components/ribbon-shared'
 import type { CustomShow } from './slideshow-utils'
@@ -49,7 +59,12 @@ export interface EditingCellState {
   sourceId: string
   row: number
   col: number
+  /** the key that opened the cell: it replaces the cell's text, as on a selected shape */
+  replaceWith?: string
 }
+
+/** Presenter View: the slides it plays and the Set Up Show it began with */
+export type PresenterState = Pick<SlideShowState, 'startAt' | 'customOrder' | 'setup'>
 
 export interface SlideShowState {
   startAt: number
@@ -57,11 +72,14 @@ export interface SlideShowState {
   rehearse?: boolean
   /** Slide Show > Record: the show records the narration of each slide */
   record?: boolean
+  /** Set Up Show as the deck stored it when the show began */
+  setup?: ShowSetup
 }
 
 export type CtxMenuState =
   | { kind: 'element'; x: number; y: number; targetId: string; cell?: { row: number; col: number } }
-  | { kind: 'canvas'; x: number; y: number }
+  /** `guide` is the drawing guide the menu was opened on */
+  | { kind: 'canvas'; x: number; y: number; guide?: number }
   /** Inside the text edit overlay; collapsed = caret only (nothing to cut/copy) */
   | { kind: 'text'; x: number; y: number; collapsed: boolean }
   | { kind: 'thumb'; x: number; y: number; index: number }
@@ -73,6 +91,12 @@ export type CtxMenuState =
 
 export interface CropTargetState {
   sourceId: string
+  /** the entered group the picture is a member of */
+  groupId?: string
+  /** the picture's own turn and flip: `box` and `fullBox` are upright, in the space its box lies in */
+  turn?: { rotationDeg: number; flipH: boolean; flipV: boolean }
+  /** takes that upright space to the slide (CSS matrix); absent when it is the slide's */
+  matrix?: [number, number, number, number, number, number]
   /** Current (possibly cropped) on-screen box */
   box: { x: number; y: number; w: number; h: number }
   srcRect?: { l: number; t: number; r: number; b: number }
@@ -94,6 +118,13 @@ export interface EditPointsState {
 export interface CutoutTargetState {
   sourceId: string
   dataUrl: string
+}
+
+export interface ActionDialogState {
+  sourceId: string
+  /** the group being edited, when the object is one of its members */
+  groupId?: string
+  initial: ObjectActions
 }
 
 export interface LinkDialogState {
@@ -132,6 +163,8 @@ export interface HfDialogState {
   footer: string | null
   slideNum: boolean
   date: string | null
+  /** the Notes and Handouts tab; absent when the deck could not be read */
+  pages?: PageHeaderFooter
 }
 
 export interface ChartDataDialogInit {
@@ -142,7 +175,12 @@ export interface ChartDataDialogInit {
 }
 
 /** App state bundle passed to every extracted action; refreshed each render. */
+/** Where the format pane opens: Size & Properties, Text Box, or a section of the shape's or the text's Effects */
+export type FormatSection = 'size' | 'textbox' | EffectPaneSection | `text-${EffectPaneSection}`
+
 export interface ActionCtx {
+  /** the context as it is now: what an action reads after it has waited for something */
+  latest: () => ActionCtx
   // Document
   slides: RenderSlide[]
   setSlides: Set<RenderSlide[]>
@@ -166,6 +204,18 @@ export interface ActionCtx {
   setEditing: Set<EditingState | null>
   editingCell: EditingCellState | null
   setEditingCell: Set<EditingCellState | null>
+  /** the cells selected in the selected table, when no cell is being edited */
+  tableRange: TableRange | null
+  setTableRange: Set<TableRange | null>
+  /** the series or point picked inside the selected chart */
+  chartPick: ChartSelection | null
+  setChartPick: Set<ChartSelection | null>
+  /** the item picked inside the selected real diagram */
+  smartArtPick: SmartArtPick | null
+  setSmartArtPick: Set<SmartArtPick | null>
+  /** the Text Pane of the SmartArt Design tab is shown beside a selected diagram */
+  smartArtPaneOpen: boolean
+  setSmartArtPaneOpen: Set<boolean>
   enteredGroupId: string | null
   setEnteredGroupId: Set<string | null>
   enteredGroupNode: GroupRenderNode | null
@@ -195,17 +245,31 @@ export interface ActionCtx {
   setAnimations: Set<AnimationItem[]>
   selAnim: number
   setSelAnim: Set<number>
-  setHoverAnim: Set<{ nonce: number; items: AnimationItem[] } | null>
+  /** `applied` marks the preview of an effect just applied: leaving the gallery button does not stop it */
+  setHoverAnim: Set<{ nonce: number; items: AnimationItem[]; applied?: boolean } | null>
   setTransition: Set<TransitionKind>
-  animByParagraph: boolean
+  /** Animation Painter: the animations picked up, waiting for the object to give them to */
+  animPainter: AnimationItem[] | null
+  setAnimPainter: Set<AnimationItem[] | null>
+  animSequence: AnimSequence
+  setAnimSequence: Set<AnimSequence>
+  autoPreview: boolean
+  /** The deck's colour scheme (dk1, lt1, accent1 … -> RRGGBB); null before it is read */
+  themeColors: Record<string, string> | null
   timingIdx: number
 
   // Show / presenter / rehearse
   slideShow: SlideShowState | null
   setSlideShow: Set<SlideShowState | null>
-  presenter: { startAt: number } | null
-  setPresenter: Set<{ startAt: number } | null>
+  presenter: PresenterState | null
+  setPresenter: Set<PresenterState | null>
+  customShows: CustomShow[]
   setCustomShows: Set<CustomShow[]>
+  /** Set Up Show as the deck stores it, read when the deck opens or changes; null until that read lands */
+  showSetup: ShowSetup | null
+  /** The read now under way, for a show started before it lands */
+  showSetupLoadRef: { current: Promise<ShowSetup | null> | null }
+  setShowSetup: Set<ShowSetup | null>
   setCustomShowDlgOpen: Set<boolean>
   pendingRehearse: number[] | null
   setPendingRehearse: Set<number[] | null>
@@ -227,6 +291,10 @@ export interface ActionCtx {
   setCropTarget: Set<CropTargetState | null>
   /** Some overlay (menu, dialog, popover, crop, media, draw mode) owns Escape */
   overlayOpen: boolean
+  /** opened read-only: nothing of the deck can be changed until the reader chooses Edit Anyway */
+  readOnly: boolean
+  /** the file carries File > Always Open Read-Only */
+  readOnlyRecommended: boolean
   cutoutTarget: CutoutTargetState | null
   setCutoutTarget: Set<CutoutTargetState | null>
   editPointsTarget: EditPointsState | null
@@ -237,6 +305,8 @@ export interface ActionCtx {
     path: { w: number; h: number; cmds: PathCmd[] },
     preview: boolean,
   ) => void
+  /** Action Settings is open for this object, showing what it has */
+  setActionDialog: Set<ActionDialogState | null>
   linkDialog: LinkDialogState | null
   setLinkDialog: Set<LinkDialogState | null>
   redactDialog: RedactDialogState | null
@@ -252,6 +322,8 @@ export interface ActionCtx {
   zoom: number
   setZoom: Set<number>
   masterItems: MasterPartItem[] | null
+  /** which master the open master view is on */
+  masterView: MasterViewKind
   /** slideLayout list of the open deck (null until fetched) */
   layouts: GetLayoutsResult['layouts'] | null
   showRuler: boolean
@@ -260,6 +332,18 @@ export interface ActionCtx {
   toggleRuler: () => void
   toggleGrid: () => void
   toggleGuides: () => void
+  smartGuides: boolean
+  snapToGrid: boolean
+  /** the grid's spacing in slide px while Snap to Grid is on; null while it is off */
+  gridStepPx: number | null
+  toggleSmartGuides: () => void
+  toggleSnapToGrid: () => void
+  addGuide: (axis: 'v' | 'h') => void
+  deleteGuide: (index: number) => void
+  setGuideColor: (index: number, color: string) => void
+  /** what the align commands align to right now */
+  alignTo: AlignTarget
+  setAlignPref: Set<AlignTarget | null>
 
   // Screen recording
   recorderRef: { current: { rec: MediaRecorder; stream: MediaStream } | null }
@@ -287,9 +371,13 @@ export interface ActionCtx {
   /** Open the format-background pane (canvas context menu entry) */
   openBgFormat: () => void
   /** Open the format pane for the selection; 'size' lands on its Size & Properties tab */
-  openFormat: (section?: 'size') => void
+  openFormat: (section?: FormatSection) => void
   /** Open the comments pane with the composer focused */
   newComment: () => void
   /** Open the "Change Shape" gallery popover for a shape (context menu entry) */
   openChangeShape: (targetId: string, x: number, y: number) => void
+  /** Open the Alt Text dialog for a top-level object */
+  openAltText: (sourceId: string) => void
+  /** the Text Pane of a real diagram, on the item at `path` when given */
+  openSmartArtText: (sourceId: string, path?: number[], point?: { x: number; y: number }) => void
 }

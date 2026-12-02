@@ -563,7 +563,7 @@ export function registerSlidesOnlyAiIpc(): void {
     'ai:save-sidecar',
     async (
       event,
-      data: { topic: string; styleSkill: string; createdAt: string },
+      data: { topic: string; styleSkill: string; createdAt: string; coreHook?: string },
     ): Promise<{ ok: boolean }> => {
       try {
         const session = sessions.get(event.sender.id)
@@ -574,6 +574,28 @@ export function registerSlidesOnlyAiIpc(): void {
         return { ok: true }
       } catch {
         return { ok: false }
+      }
+    },
+  )
+
+  ipcMain.handle(
+    'ai:load-sidecar',
+    async (event): Promise<{ topic?: string; styleSkill: string; coreHook?: string } | null> => {
+      try {
+        const draftPath = sessions.get(event.sender.id)?.path
+        if (!draftPath || !/\.pptx$/i.test(draftPath)) return null
+        const raw: unknown = JSON.parse(
+          readFileSync(draftPath.replace(/\.pptx$/i, '.styleskill.json'), 'utf-8'),
+        )
+        const data = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+        if (typeof data.styleSkill !== 'string' || !data.styleSkill.trim()) return null
+        return {
+          styleSkill: data.styleSkill,
+          ...(typeof data.topic === 'string' ? { topic: data.topic } : {}),
+          ...(typeof data.coreHook === 'string' ? { coreHook: data.coreHook } : {}),
+        }
+      } catch {
+        return null
       }
     },
   )

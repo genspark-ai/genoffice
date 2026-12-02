@@ -338,12 +338,17 @@ test('a section break of the other document comes along with its page setup', as
     expect(wide).toBeLessThan(xml.indexOf('Imported tail'))
     // the section the break closes is laid out on its wider paper, what follows on the host's:
     // the text column of the first is the wider one (12960 against 9360 twips)
+    // a paragraph has no box while the page is redrawn from the file just written
     const columnOf = async (text: string) =>
-      (await page.locator('.doc-page p', { hasText: text }).first().boundingBox())!.width
+      (await page.locator('.doc-page p', { hasText: text }).first().boundingBox())?.width ?? 0
     await expect
-      .poll(async () => (await columnOf('Wide part')) / (await columnOf('Host last')), {
-        timeout: 30_000,
-      })
+      .poll(
+        async () => {
+          const [wide, host] = [await columnOf('Wide part'), await columnOf('Host last')]
+          return host > 0 ? wide / host : 0
+        },
+        { timeout: 30_000 },
+      )
       .toBeGreaterThan(1.2)
     await page.screenshot({ path: test.info().outputPath('section-came-along.png') })
   } finally {

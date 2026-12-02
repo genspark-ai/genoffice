@@ -200,6 +200,66 @@ describe('linked pictures outside the picture blocks', () => {
     expect(out.xml).not.toContain('aidocs-')
   })
 
+  it('Update Now from a BMP, a WebP or a TIFF keeps the picture as the PNG it is drawn again as', async () => {
+    const { parsed, editor } = await opened(BODY, RELS)
+    const fresh =
+      'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEElEQVR42mNkYGD4z8DAwAAABQABAfmB5wAAAABJRU5ErkJggg=='
+    const sources: Record<string, { mime: string; base64: string }> = {
+      'file:///pics/seal.png': { mime: 'image/bmp', base64: btoa('BM-not-read-here') },
+      'file:///pics/logo.png': { mime: 'image/webp', base64: btoa('RIFF-broken') },
+    }
+    const env = globalThis as unknown as Record<string, unknown>
+    ;(env.window as { desktop?: unknown }).desktop = {
+      readLinkSource: async (target: string) => ({ ok: true, kind: 'picture', ...sources[target] }),
+    }
+    const kept = { bitmap: env.createImageBitmap, canvas: env.OffscreenCanvas, image: env.Image }
+    // jsdom draws nothing: the canvas is stood in for, and reads the BMP but not the broken WebP
+    env.createImageBitmap = async (blob: Blob) => {
+      if (blob.type !== 'image/bmp') throw new Error('cannot decode')
+      return { width: 2, height: 1, close: () => {} }
+    }
+    env.OffscreenCanvas = class {
+      getContext = () => ({ drawImage: () => {} })
+      convertToBlob = async () =>
+        new Blob([Uint8Array.from(atob(fresh), (ch) => ch.charCodeAt(0)) as BlobPart], {
+          type: 'image/png',
+        })
+    }
+    env.Image = class {
+      naturalWidth = 2
+      naturalHeight = 1
+      onload: (() => void) | null = null
+      set src(_: string) {
+        queueMicrotask(() => this.onload?.())
+      }
+    }
+    const links = () => collectLinks(editor.state.doc, parsed.blocks)
+    const results = []
+    try {
+      for (const i of [1, 0])
+        results.push(await updateLink(editor, links()[i], { list: () => [], add: () => {} }))
+    } finally {
+      env.createImageBitmap = kept.bitmap
+      env.OffscreenCanvas = kept.canvas
+      env.Image = kept.image
+    }
+    expect(results).toEqual([
+      { status: 'failed', reason: 'unsupported' },
+      { status: 'updated', leftOut: 0 },
+    ])
+    const out = await saved(editor, parsed)
+    const zip = await JSZip.loadAsync(out.bytes)
+    const media = Object.keys(zip.files).filter((name) => name.startsWith('word/media/'))
+    expect(media.every((name) => /\.png$/.test(name))).toBe(true)
+    const stored = await Promise.all(media.map((name) => zip.file(name)!.async('base64')))
+    expect(stored).toContain(fresh)
+    expect(linkedTargets(out)).toEqual([
+      'file:///pics/seal.png',
+      'file:///pics/logo.png',
+      'file:///pics/boxed.png',
+    ])
+  })
+
   it('a picture inserted with Link to File into a table cell keeps the link through a save', async () => {
     const { parsed, editor } = await opened(
       `<w:p>${text('Body')}</w:p>${TABLE}`,

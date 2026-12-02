@@ -1,7 +1,21 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react'
 import type { Editor } from '@tiptap/core'
 import { useI18n } from '../i18n/locale'
-import { defaultParagraphStyleId, styleLabel, type StyleMap } from '../style-gallery'
+import { setStyleAreaTwips, STYLE_AREA_MAX_TWIPS } from '../style-area'
+import { paragraphStyleLabel, type StyleMap } from '../style-gallery'
+
+const TWIPS_PER_PX = 15
+/** dragged narrower than this the area closes, as Word's does at the window edge */
+const CLOSE_BELOW_PX = 12
+const TABLE_PARTS = new Set(['docTable', 'docTableRow', 'docTableCell', 'docTableHeader'])
+/** cells side by side share a line: the first paragraph on it is the one named */
+const SAME_LINE_PX = 6
+
+/** the width a drag of the boundary by `dx` px leaves, in px; 0 closes the area */
+export function draggedStyleAreaPx(startPx: number, dx: number): number {
+  const px = Math.min(STYLE_AREA_MAX_TWIPS / TWIPS_PER_PX, startPx + dx)
+  return px < CLOSE_BELOW_PX ? 0 : Math.round(px)
+}
 
 /**
  * The style area of Draft and Outline views: a column left of the text that
@@ -20,10 +34,7 @@ export function StyleArea({
   const { t } = useI18n()
   const layerRef = useRef<HTMLDivElement>(null)
   const labelRef = useRef((styleId: string | null): string => styleId ?? '')
-  labelRef.current = (styleId) => {
-    const info = styles?.get(styleId ?? defaultParagraphStyleId(styles) ?? 'Normal')
-    return info ? styleLabel(info, t) : (styleId ?? t('ribbonStyleNormal'))
-  }
+  labelRef.current = (styleId) => paragraphStyleLabel(styleId, styles, t)
 
   useEffect(() => {
     const layer = layerRef.current
@@ -39,11 +50,15 @@ export function StyleArea({
       band.style.top = `${pane.getBoundingClientRect().top - pane.scrollTop - layerTop}px`
       band.style.height = `${pane.scrollHeight}px`
       let used = 1
-      view.state.doc.forEach((node, offset) => {
-        if (!node.isTextblock) return
+      let lowest = -Infinity
+      view.state.doc.descendants((node, offset) => {
+        if (!node.isTextblock) return TABLE_PARTS.has(node.type.name)
         const el = view.nodeDOM(offset)
         // Outline view hides body text: a hidden paragraph has no row
-        if (!(el instanceof HTMLElement) || el.offsetParent === null) return
+        if (!(el instanceof HTMLElement) || el.offsetParent === null) return false
+        const top = el.getBoundingClientRect().top
+        if (top < lowest + SAME_LINE_PX) return false
+        lowest = top
         let row = layer.children[used] as HTMLElement | undefined
         if (!row) {
           row = document.createElement('div')
@@ -52,8 +67,9 @@ export function StyleArea({
         }
         const name = labelRef.current(node.attrs.styleId as string | null)
         if (row.textContent !== name) row.textContent = name
-        row.style.top = `${(el.getBoundingClientRect().top - layerTop).toFixed(1)}px`
+        row.style.top = `${(top - layerTop).toFixed(1)}px`
         used++
+        return false
       })
       while (layer.children.length > used) layer.lastElementChild?.remove()
     }
@@ -71,9 +87,29 @@ export function StyleArea({
     }
   }, [editor, widthPx, styles])
 
+  const startDrag = (event: ReactMouseEvent) => {
+    const pane = layerRef.current?.closest<HTMLElement>('.editor-scroll')
+    if (event.button !== 0 || !pane) return
+    event.preventDefault()
+    const startX = event.clientX
+    const widthAt = (e: MouseEvent) => draggedStyleAreaPx(widthPx, e.clientX - startX)
+    const onMove = (e: MouseEvent) => pane.style.setProperty('--style-area-w', `${widthAt(e)}px`)
+    const onUp = (e: MouseEvent) => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+      // put back what React wrote, for the drag that ends where it began
+      pane.style.setProperty('--style-area-w', `${widthPx}px`)
+      setStyleAreaTwips(widthAt(e) * TWIPS_PER_PX)
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+  }
+
   return (
     <div className="style-area" ref={layerRef} aria-hidden="true">
-      <div className="style-area-band" />
+      <div className="style-area-band">
+        <div className="style-area-grip" onMouseDown={startDrag} />
+      </div>
     </div>
   )
 }

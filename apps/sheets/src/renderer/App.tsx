@@ -2511,7 +2511,7 @@ export function App({
     const excel365Disposable = installExcel365Functions(runtime)
     // Text numbers coerce by the session's separators, like Excel: "15,68"
     // computes as 15.68 under a comma-decimal language instead of the #VALUE!
-    // the engine's en-US parse leaves there (#2883).
+    // the engine's en-US parse leaves there (genoffice#2883).
     const localeCoercionDisposable = installFormulaLocaleCoercion(getLang)
     // Repeated *IF(S) '=' compares on text columns survive the inverted-
     // index cache when the criteria was number-coerced ("2026-06").
@@ -4637,6 +4637,19 @@ export function App({
           columns: (fileSheet?.columnCount ?? 0) + netAxisDelta(ops, 'column'),
         },
         `page-break-${pageBreakIdRef.current}`,
+        (patch, removed) => {
+          const current = lazyWorkbookRef.current
+          if (!current) return
+          recordPageSetup(current.editJournal, sheetId, patch)
+          setPendingEdits(journalSize(current.editJournal))
+          const note =
+            patch.scale !== undefined
+              ? t('appPrintScaleNote', { scale: patch.scale })
+              : t(removed ? 'appBreakRemoved' : 'appBreakInserted')
+          setMessage(t('appPageSetupRecorded', { note }))
+          // The dragged line is one of the layers this replaces.
+          setTimeout(() => installPageBreakLayers(sheetId), 0)
+        },
       ),
     )
   }

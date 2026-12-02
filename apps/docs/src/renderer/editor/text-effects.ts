@@ -1,6 +1,7 @@
 import type {
   TextEffect,
   TextFill,
+  TextFillRect,
   TextFxOwn,
   TextGlow,
   TextReflection,
@@ -47,9 +48,17 @@ export function textFillGradientCss(fill: Extract<TextFill, { kind: 'gradient' }
     .join(',')
   // one stop is one colour: CSS wants two to draw anything
   const list = fill.stops.length === 1 ? `${stops},${stops}` : stops
-  return fill.path
-    ? `radial-gradient(${fill.path === 'circle' ? 'circle' : 'ellipse'},${list})`
-    : `linear-gradient(${Math.round((fill.angleDeg + 90) * 100) / 100}deg,${list})`
+  if (!fill.path)
+    return `linear-gradient(${Math.round((fill.angleDeg + 90) * 100) / 100}deg,${list})`
+  // a rectangular or a path gradient is drawn as an ellipse: CSS has neither
+  const shape = fill.path === 'circle' ? 'circle' : 'ellipse'
+  const rect = fill.fillToRect
+  const at = (near: number, far: number) => Math.round((near + 100000 - far) / 20) / 100
+  const x = rect ? at(rect.l, rect.r) : 50
+  const y = rect ? at(rect.t, rect.b) : 50
+  return x === 50 && y === 50
+    ? `radial-gradient(${shape},${list})`
+    : `radial-gradient(${shape} at ${x}% ${y}%,${list})`
 }
 
 /**
@@ -122,6 +131,11 @@ const validStop = (stop: unknown): boolean => {
   return !!s && typeof s.pos === 'number' && typeof s.color === 'string'
 }
 
+const validRect = (rect: unknown): rect is TextFillRect => {
+  const r = rect as Record<string, unknown> | null
+  return !!r && ['l', 't', 'r', 'b'].every((side) => Number.isFinite(r[side]))
+}
+
 /** a TextFill as it was stored in an attribute; undefined when it is not one */
 export function textFillOfJson(value: unknown): TextFill | undefined {
   const fill = value as Partial<TextFill> | null
@@ -143,7 +157,9 @@ export function textFillOfJson(value: unknown): TextFill | undefined {
       kind: 'gradient',
       stops: fill.stops,
       angleDeg: typeof fill.angleDeg === 'number' ? fill.angleDeg : 0,
+      ...(fill.scaled === true && !fill.path ? { scaled: true } : {}),
       ...(fill.path ? { path: fill.path } : {}),
+      ...(fill.path && validRect(fill.fillToRect) ? { fillToRect: fill.fillToRect } : {}),
     }
   return undefined
 }

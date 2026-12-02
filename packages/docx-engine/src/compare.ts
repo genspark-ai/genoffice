@@ -614,8 +614,8 @@ function planBody(
   return { blocks, summary, newPictures: objects.pictures, storyMoves: names.next }
 }
 
-/** moves are read in the stories of a comparison; a combination keeps each side's own changes apart */
-const storyMoves = (setup: Setup): boolean => setup.settings.moves && !setup.keepRevisions
+/** moves are read in the stories; under a combination only among the changes the comparison itself makes */
+const storyMoves = (setup: Setup): boolean => setup.settings.moves
 
 /**
  * Text the comparison deleted in one place of a story (a header, a footer,

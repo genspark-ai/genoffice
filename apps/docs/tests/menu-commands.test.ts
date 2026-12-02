@@ -15,7 +15,7 @@ import {
   type CommandHost,
 } from '../src/renderer/commands/menu-commands'
 import { setActiveSubEditor } from '../src/renderer/editor/active-editor'
-import { editorExtensions } from '../src/renderer/editor/extensions'
+import { editorExtensions, textboxSubExtensions } from '../src/renderer/editor/extensions'
 import { grammarState, setGrammarFindings } from '../src/renderer/editor/grammar-marks'
 import { ignoredOnce } from '../src/renderer/editor/spell-menu'
 import { autocorrectLists } from '../src/renderer/autocorrect-pref'
@@ -389,6 +389,28 @@ describe('menu command handlers', () => {
     expect(grammarState(editor.state)!.findings).toHaveLength(0)
     expect(grammarState(editor.state)!.ignored.has('k')).toBe(true)
     expect(editor.getText()).toBe('plain paragraph')
+
+    // a finding of a header, footer or text box is changed and ignored in the editor that holds it
+    const element = document.createElement('div')
+    document.body.append(element)
+    const story = new Editor({
+      element,
+      extensions: textboxSubExtensions,
+      content: {
+        type: 'doc',
+        content: [{ type: 'docParagraph', content: [{ type: 'text', text: 'plain box' }] }],
+      },
+    })
+    setGrammarFindings(story, [{ ...finding, id: 'g-story' }])
+    runMenuCommand(host, 'grammar-replace', JSON.stringify({ id: 'g-story', text: 'simple' }))
+    expect(story.getText()).toBe('simple box')
+    expect(editor.getText()).toBe('plain paragraph')
+    setGrammarFindings(story, [{ ...finding, id: 'g-story', quote: 'simpl', key: 'k2' }])
+    runMenuCommand(host, 'grammar-ignore', 'g-story')
+    expect(grammarState(story.state)!.ignored.has('k2')).toBe(true)
+    expect(grammarState(editor.state)!.ignored.has('k2')).toBe(false)
+    story.destroy()
+    element.remove()
     editor.destroy()
   })
 
@@ -1299,6 +1321,62 @@ describe('menu command handlers', () => {
     runMenuCommand(host, 'spell-replace', 'not json')
     expect(host.review.replaceMisspelling).toHaveBeenCalledTimes(2)
     expect(autocorrectLists().replace).not.toContainEqual(['mispeled', 'misspelled'])
+    editor.destroy()
+  })
+
+  it('the spelling items opened on a word of the header being edited act on the header, not the body', () => {
+    const editor = makeEditor()
+    editor.commands.setContent({
+      type: 'doc',
+      content: [{ type: 'docParagraph', content: [{ type: 'text', text: 'a mispeled word' }] }],
+    })
+    const host = makeHost({ editor })
+    const el = document.createElement('div')
+    document.body.append(el)
+    const commits: Array<{ paras?: Array<{ runs: Array<{ text: string }> }> }> = []
+    const handle = mountHfEditor(el, {
+      value: { text: '', paras: [{ align: 'left', runs: [{ text: 'A hedder here' }] }] },
+      pageNo: '1',
+      pageTotal: '1',
+      spellcheck: true,
+      onCommit: (next) => commits.push(next),
+      onExit: () => el.remove(),
+    })
+    setActiveSubEditor(handle.editor)
+    const strip = handle.editor
+    const at = strip.state.doc.textContent.indexOf('hedder') + 1
+
+    const once = JSON.stringify({ pos: at, word: 'hedder', story: true })
+    runMenuCommand(host, 'spell-ignore-once', once)
+    expect(ignoredOnce(strip.state, at, at + 6)).toBe(true)
+    expect(ignoredOnce(editor.state, at, at + 6)).toBe(false)
+    expect(host.review.respell).toHaveBeenCalledTimes(1)
+
+    const pick = JSON.stringify({
+      pos: at,
+      word: 'hedder',
+      to: 'header',
+      marked: false,
+      story: true,
+    })
+    runMenuCommand(host, 'spell-replace', pick)
+    expect(strip.state.doc.textContent).toBe('A header here')
+    expect(editor.getText()).toBe('a mispeled word')
+    expect(host.review.replaceMisspelling).not.toHaveBeenCalled()
+
+    // with the strip closed there is nothing left to act on
+    handle.exit()
+    expect(
+      commits
+        .at(-1)
+        ?.paras?.[0].runs.map((r) => r.text)
+        .join(''),
+    ).toBe('A header here')
+    runMenuCommand(host, 'spell-replace', pick)
+    runMenuCommand(host, 'spell-ignore-once', once)
+    expect(host.review.replaceMisspelling).not.toHaveBeenCalled()
+    expect(host.review.respell).toHaveBeenCalledTimes(1)
+    expect(editor.getText()).toBe('a mispeled word')
     editor.destroy()
   })
 
@@ -2284,7 +2362,7 @@ describe('menu command handlers', () => {
     editor.destroy()
   })
 
-  it('bring forward and send backward move the selected picture one rank; an unknown step does nothing', () => {
+  it('bring forward and send backward move the selected picture past the nearest rank; an unknown step does nothing', () => {
     const picture = (z: number) => ({
       type: 'docProtected',
       attrs: {
@@ -2305,10 +2383,11 @@ describe('menu command handlers', () => {
     const rank = () => editor.state.doc.firstChild!.attrs.imageZOrder
 
     runMenuCommand(host, 'arrange-order', 'forward')
-    expect(rank()).toBe(4)
+    expect(rank()).toBe(10)
     runMenuCommand(host, 'arrange-order', 'backward')
+    expect(rank()).toBe(8)
     runMenuCommand(host, 'arrange-order', 'backward')
-    expect(rank()).toBe(2)
+    expect(rank()).toBe(7)
     runMenuCommand(host, 'arrange-order', 'front')
     expect(rank()).toBe(10)
     runMenuCommand(host, 'arrange-order', 'back')

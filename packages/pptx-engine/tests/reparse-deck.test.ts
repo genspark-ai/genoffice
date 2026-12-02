@@ -9,7 +9,6 @@ import {
   reparseDeck,
   addElement,
   applyThemeToArchive,
-  remapDeckColors,
   type ThemeSpec,
 } from '../src/index'
 
@@ -60,7 +59,6 @@ describe('reparseDeck', () => {
 
     commitSaved(opened)
     expect(applyThemeToArchive(opened, SPEC)).toBeGreaterThan(0)
-    remapDeckColors(opened, SPEC)
     const reparsed = reparseDeck(opened)
 
     // The pre-surgery edit survives, and the new theme is what a save→reopen would see

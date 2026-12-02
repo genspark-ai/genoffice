@@ -7,6 +7,7 @@ import type { Editor } from '@tiptap/core'
 import type { Mark } from '@tiptap/pm/model'
 import { TextSelection, type EditorState } from '@tiptap/pm/state'
 import { collectFields, PAGE_FIELD_INSTR, typedFieldCode, type FieldRange } from './field-codes'
+import { liveHfFieldOf } from './hf-field-lock'
 import { nextFieldId } from './source-citations'
 
 /** the field still shows the code being typed */
@@ -55,9 +56,19 @@ export function closeFieldCodes(
       tr.delete(field.from, field.to)
       continue
     }
+    const kept = markType.removeFromSet(state.doc.nodeAt(field.from)?.marks ?? [])
+    // a header or footer keeps a page number live, as Insert > Page Number leaves it
+    const live = state.schema.nodes.hfField ? liveHfFieldOf(instr) : null
+    if (live) {
+      tr.replaceWith(
+        field.from,
+        field.to,
+        state.schema.nodes.hfField.create({ kind: live }, null, kept),
+      )
+      continue
+    }
     const value = valueOf(instr)
     const mark = markType.create({ instr, dirty: !value || PAGE_FIELD_INSTR.test(instr) })
-    const kept = markType.removeFromSet(state.doc.nodeAt(field.from)?.marks ?? [])
     tr.replaceWith(field.from, field.to, state.schema.text(value || ' ', [...kept, mark]))
   }
   view.dispatch(tr)

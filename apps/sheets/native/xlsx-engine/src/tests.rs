@@ -5177,7 +5177,7 @@ fn encrypted_workbook_reports_password_protection() {
 }
 
 /// A rich run's rPr keeps the underline variant through the file read
-/// (#2912): double and bare-single stay distinguishable for the renderer. A
+/// (genoffice#2912): double and bare-single stay distinguishable for the renderer. A
 /// foreign writer's token stays underlined but degrades to plain single —
 /// passing it through would fail the preload's run validation and reject
 /// the whole file.

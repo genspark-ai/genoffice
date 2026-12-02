@@ -79,6 +79,7 @@ import {
   formatHeadlessEnvelope,
   headlessExitCode,
   parseHeadlessExportArgv,
+  isHiddenExportPath,
   setHeadlessMode,
   type HeadlessArgvParse,
   showOpenDialogWithMemory,
@@ -185,6 +186,7 @@ import {
   registerDocsIpc,
   exportDocsHeadless,
   setDocsExtraFileMenuItems,
+  setDocsMenuDecorator,
   setDocsMenuGate,
   setDocsShellHooks,
   createAiDocument,
@@ -252,8 +254,10 @@ import {
   readSlidesRecentFiles,
   replaceSlidesRecentFile,
   setSlidesCloseTabHook,
+  setSlidesNewDeckHook,
   setSlidesExtraFileMenuItems,
   setSlidesOpenedHook,
+  setSlidesFileMovedHook,
   setSlidesHostWindowHook,
   setSlidesShellWindow,
   setSlidesShowBleed,
@@ -272,8 +276,10 @@ import {
   setPdfSaveAsInFlight,
 } from '../../../pdf/src/main/pdf-main'
 import { PDF_CHANNELS } from '../../../pdf/src/shared/ipc'
-import { convertPdfFileToDocxLocalWithPrompt, PdfLoadError } from './pdf2docx-local'
+import { convertPdfFileToDocxLocalWithPrompt, ensurePdfium, PdfLoadError } from './pdf2docx-local'
 import { convertPdfFileToPptxLocalWithPrompt } from './pdf2pptx-local'
+import { renderObjectPreview, type ObjectPreviewDeps } from './object-preview'
+import { extract as pdfExtract } from '../../../../packages/pdf2docx/src'
 import { convertPdfFileToXlsxLocalWithPrompt } from './pdf2xlsx-local'
 import { closePdfPasswordDialog, promptPdfPassword } from './pdf-password-dialog'
 import {
@@ -571,11 +577,41 @@ configureSheetsRuntime({
   // creation flow, like the pdf app below.
   createDocument: createAiDocument,
 })
+const OBJECT_PREVIEW_TIMEOUT_MS = 45_000
+const objectPreviewDeps: ObjectPreviewDeps = {
+  exportPdf: (module, input, outPath) =>
+    module === 'docs'
+      ? exportDocsHeadless(input, outPath, 'pdf', OBJECT_PREVIEW_TIMEOUT_MS)
+      : module === 'sheets'
+        ? exportSheetsPdfHeadless(input, outPath, OBJECT_PREVIEW_TIMEOUT_MS)
+        : exportSlidesPdfHeadless(input, outPath, OBJECT_PREVIEW_TIMEOUT_MS),
+  firstPage: async (pdf, scale) => {
+    const pdfium = await ensurePdfium()
+    const drawn = pdfExtract.withPdfDocument(pdfium, pdf, (doc) => {
+      const page = pdfium._FPDF_LoadPage(doc, 0)
+      if (!page) return null
+      try {
+        return pdfExtract.renderPagePng(pdfium, page, scale)
+      } finally {
+        pdfium._FPDF_ClosePage(page)
+      }
+    })
+    if (!drawn) return null
+    const image = nativeImage.createFromBuffer(Buffer.from(drawn.data))
+    return { pixels: image.toBitmap(), ...image.getSize() }
+  },
+  toPng: (page, rect) =>
+    nativeImage
+      .createFromBitmap(Buffer.from(page.pixels), { width: page.width, height: page.height })
+      .crop(rect)
+      .toPNG(),
+}
 configureSlidesRuntime({
   preloadPath: join(SLIDES_OUT, 'preload', 'index.js'),
   rendererDevUrl: process.env.SLIDES_RENDERER_URL,
   rendererFilePath: join(SLIDES_OUT, 'renderer', 'index.html'),
   openGeneratedPath: (path) => openGeneratedDocument(path),
+  renderObjectPreview: (bytes, ext) => renderObjectPreview(bytes, ext, objectPreviewDeps),
 })
 configurePdfRuntime({
   preloadPath: join(PDF_OUT, 'preload', 'index.js'),
@@ -4521,19 +4557,23 @@ function createShellWindow(): void {
     if (focused && focused !== win) focused.close()
     else manager.closeActiveTab()
   })
+  setSlidesNewDeckHook(() => newSlideTab())
   // When ⌘O opens a file inside a tab, sync the tab title/path (used for de-dup by path) and record it as recent.
   // The first save / save-as fires this too, so applyPendingDir also runs here.
   setSheetsWorkbookOpenedHook((wc, path) => {
+    if (isHiddenExportPath(path)) return
     manager.setTabFileFor(wc.id, path)
     detachedSetFileFor(wc.id, path)
     recordRecentFile(path)
   })
   setSlidesOpenedHook((wc, path) => {
+    if (isHiddenExportPath(path)) return
     manager.setTabFileFor(wc.id, path)
     detachedSetFileFor(wc.id, path)
     recordRecentFile(path)
     applyPendingDir(wc.id, path)
   })
+  setSlidesFileMovedHook(afterFileMoved)
   // docs' save-as / silent first save lands on a new path → sync the tab title too
   setDocsFileSavedHook((wc, path) => {
     manager.setTabFileFor(wc.id, path)
@@ -4545,6 +4585,7 @@ function createShellWindow(): void {
   // contract as the sheets/slides opened hooks (a plain save to the original
   // path never renames the tab, so the open must — r115)
   setDocsFileOpenedHook((wcId, path) => {
+    if (isHiddenExportPath(path)) return
     manager.setTabFileFor(wcId, path)
     detachedSetFileFor(wcId, path)
     recordRecentFile(path)
@@ -4732,6 +4773,7 @@ function openDocumentPath(filePath: string): boolean {
  * overwrite the file we just exported.
  */
 function openGeneratedDocument(filePath: string): boolean {
+  if (isHiddenExportPath(filePath)) return true
   if (tabManager && PDF_RE.test(filePath)) {
     const existing = tabManager.findPdfTabByPath(filePath)
     if (existing) {
@@ -7306,6 +7348,10 @@ function installBackToHomeItems(): void {
   const inDocs =
     process.platform === 'darwin' ? { ...backToHomeItem, accelerator: undefined } : backToHomeItem
   setDocsExtraFileMenuItems([inDocs])
+  setDocsMenuDecorator(() => {
+    withUserGuide()
+    withViewMenu()
+  })
   setSheetsExtraFileMenuItems([backToHomeItem])
   setSlidesExtraFileMenuItems([backToHomeItem])
 }
@@ -7793,12 +7839,12 @@ app.whenReady().then(async () => {
 /**
  * The last session's documents ahead of the launch paths. The restore is
  * armed while it runs and disarmed once the documents have finished loading
- * — or once a grace period has passed, whichever comes first (#2891, review
- * of #2905): one crashed launch no longer costs the whole list, but a
+ * — or once a grace period has passed, whichever comes first (genoffice#2891, review
+ * of genoffice#2905): one crashed launch no longer costs the whole list, but a
  * document that crashes the app at launch twice in a row still drops it —
  * the crash-loop guard. The writes straddle the open on purpose: a crash
  * between them is what the arm records. Excluded folders never reopen
- * (#2906).
+ * (genoffice#2906).
  */
 function openWithLastSession(launchPaths: readonly string[]): void {
   const settings = readAppSettings(APP_SETTINGS_PATH())
@@ -7828,7 +7874,7 @@ let pendingRestoreRelease: RestoreRelease | null = null
 /**
  * Disarm the restore only once the restored documents have actually finished
  * loading — or once the app has survived the grace period, whichever comes
- * first (review of #2905). `openLaunchPaths` merely creates the tabs; the
+ * first (review of genoffice#2905). `openLaunchPaths` merely creates the tabs; the
  * documents load asynchronously afterwards, so disarming in the same tick
  * would let a document that crashes the app mid-load be restored again on
  * every launch, forever. Each tab this launch created carries the
@@ -7879,7 +7925,7 @@ app.on('before-quit', () => {
   stopMcpSync()
   // a quit path that skips the window 'closed' event must not leave a
   // still-armed restore behind: it would count as a crashed attempt at the
-  // next launch (review of #2905). Idempotent with the closed-handler flush.
+  // next launch (review of genoffice#2905). Idempotent with the closed-handler flush.
   pendingRestoreRelease?.flush()
 })
 

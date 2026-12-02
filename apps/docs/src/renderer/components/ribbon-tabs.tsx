@@ -1293,7 +1293,7 @@ export function ReviewTab({
             </button>
             {dropdown === 'rejectRev' && revisionMenu('reject')}
           </div>
-          <div className="rb-col rb-pair" data-collapse="1">
+          <div className="rb-col rb-pair" data-wide="1" data-collapse="1">
             <button
               className="rb-small"
               disabled={!hasDoc}

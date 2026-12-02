@@ -95,7 +95,8 @@ function roundRectPath(w: number, h: number, r: number): PathCmd[] {
  * renderer only approximates as a rectangle.
  */
 export function shapeToEditablePath(node: ShapeRenderNode): PathCmd[] | null {
-  if (node.line || node.fillPathData || node.strokePathData || !node.box) return null
+  if (node.line || node.fillPathData || node.strokePathData || node.shadePathData || !node.box)
+    return null
   const { w, h } = node.box
   if (!(w > 0 && h > 0)) return null
   if (node.pathData) return parseSvgPath(node.pathData)
@@ -112,8 +113,9 @@ export function shapeToEditablePath(node: ShapeRenderNode): PathCmd[] | null {
   return null
 }
 
-export function canEditPoints(node: { type: string } | undefined): boolean {
-  if (!node || (node.type !== 'shape' && node.type !== 'text')) return false
+export function canEditPoints(node: { type: string; locked?: boolean } | undefined): boolean {
+  // Lock forbids it (noEditPoints): PowerPoint greys the row on a locked shape
+  if (!node || node.locked || (node.type !== 'shape' && node.type !== 'text')) return false
   return shapeToEditablePath(node as ShapeRenderNode) != null
 }
 

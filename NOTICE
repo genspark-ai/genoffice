@@ -45,6 +45,18 @@ Copyright © 1991-2026 Unicode, Inc. This data is distributed under Unicode
 License v3. The complete copyright and permission notice is reproduced in
 LICENSE-UNICODE.txt.
 
+WordNet
+
+apps/slides/src/renderer/assets/thesaurus-en.txt, the word list behind Slides'
+Tools > Thesaurus, is derived from the WordNet database files (npm package
+wordnet-db 3.1.14) by tools/slides-thesaurus/build.mjs:
+https://wordnet.princeton.edu
+
+WordNet 3.0 Copyright 2006 by Princeton University. All rights reserved. The
+database is distributed under the WordNet license, which permits the
+modification and redistribution this application performs. The complete
+license is reproduced in LICENSE-WORDNET.txt.
+
 Fluent UI System Icons
 
 apps/docs/src/renderer/icon-library/icons.json contains the outlines of the

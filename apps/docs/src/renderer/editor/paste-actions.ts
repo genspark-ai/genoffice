@@ -6,6 +6,7 @@
  */
 import type { Editor } from '@tiptap/core'
 import { insertImageFromDataUrl } from '../components/ribbon-tabs'
+import { REDRAWN_PICTURE_MIMES, storablePictureUrl } from './picture-decode'
 import {
   beginForeignPaste,
   defaultPasteMode,
@@ -44,8 +45,9 @@ export async function readClipboardPayload(): Promise<ClipboardPayload> {
   return payload
 }
 
-// what Change Picture can put in a picture's place: the bitmaps the save writes as they are
-const PICTURE_TYPES = ['image/png', 'image/jpeg', 'image/gif']
+// what Change Picture can put in a picture's place: the bitmaps the save writes as they
+// are, then those drawn again as PNG
+const PICTURE_TYPES = ['image/png', 'image/jpeg', 'image/gif', ...REDRAWN_PICTURE_MIMES]
 
 async function clipboardPictureBlob(): Promise<Blob | null> {
   try {
@@ -72,12 +74,13 @@ export async function clipboardHasPicture(): Promise<boolean> {
 export async function readClipboardPicture(): Promise<string | null> {
   const image = await clipboardPictureBlob()
   if (!image) return null
-  return new Promise((resolve) => {
+  const url = await new Promise<string | null>((resolve) => {
     const reader = new FileReader()
     reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null)
     reader.onerror = () => resolve(null)
     reader.readAsDataURL(image)
   })
+  return url && storablePictureUrl(url)
 }
 
 function clipboardEvent(html: string | null, text: string): ClipboardEvent {

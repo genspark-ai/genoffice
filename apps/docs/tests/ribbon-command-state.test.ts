@@ -83,6 +83,9 @@ describe('ribbon command state', () => {
       expect(offByDocument(id, picture), id).toBe(true)
       expect(offByDocument(id, cells), id).toBe(true)
     }
+    // Insert > Table > Convert Text to Table…
+    expect(offByDocument('convert-text-to-table', open)).toBe(true)
+    expect(offByDocument('convert-text-to-table', { ...open, hasSelection: true })).toBe(false)
   })
 
   it('controls that need something the document does not have yet are greyed until it does', () => {

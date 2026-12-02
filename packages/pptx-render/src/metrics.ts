@@ -50,6 +50,16 @@ export interface FontMetrics {
   externalLeading?: number
 }
 
+/** One glyph's outline at 1000 units per em, y down, origin on the baseline. */
+export interface GlyphOutline {
+  /** SVG path data; empty for a glyph with no ink */
+  d: string
+  advance: number
+  /** ink extent above and below the baseline (bottom is negative for ink that ends above it) */
+  top: number
+  bottom: number
+}
+
 export interface FontMetricsProvider {
   /** Line metrics for this font + size. */
   metrics(style: RunStyle): FontMetrics
@@ -71,6 +81,12 @@ export interface FontMetricsProvider {
    * substitutions — PowerPoint has those fonts and kerns them. Unimplemented = never.
    */
   substituted?(style: RunStyle): boolean
+  /**
+   * Outline of one character in the style's family, or in a math face when that
+   * family lacks it; null when no font at hand has the glyph. Equations are
+   * typeset from these, so a provider without it leaves them as text.
+   */
+  glyphOutline?(char: string, style: RunStyle): GlyphOutline | null
 }
 
 // ── Grapheme clusters ───────────────────────────────────────────────

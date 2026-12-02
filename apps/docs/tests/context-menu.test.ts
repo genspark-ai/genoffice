@@ -143,7 +143,7 @@ describe('EditorContextMenu', () => {
     spaced.destroy()
   })
 
-  it('New Comment is live in an empty paragraph and off at a caret beside no word', () => {
+  it('New Comment is live in an empty paragraph and beside no word, and off where there is no text', () => {
     const newComment = (paragraph: Record<string, unknown>) => {
       const editor = new Editor({
         element: document.createElement('div'),
@@ -160,7 +160,8 @@ describe('EditorContextMenu', () => {
       return disabled
     }
     expect(newComment({ attrs: { docxIndex: 0 } })).toBe(false)
-    expect(newComment({ content: [{ type: 'text', text: '... ...' }] })).toBe(true)
+    expect(newComment({ content: [{ type: 'text', text: '... ...' }] })).toBe(false)
+    expect(newComment({ content: [{ type: 'hardBreak' }] })).toBe(true)
   })
 
   it('enables everything and routes New Comment / Font… when text is selected', () => {
@@ -247,6 +248,55 @@ describe('EditorContextMenu', () => {
     expect(locked.items[1].disabled).toBe(true)
     expect(locked.items[3].disabled).toBe(false)
     locked.unmount()
+    editor.destroy()
+  })
+
+  it('on a grammar mark of an open header or a text box in text mode: the finding of that text, not of the body', () => {
+    const editor = createEditor()
+    const story = createEditor()
+    const finding = {
+      id: 'g-story',
+      from: 5,
+      to: 11,
+      quote: 'market',
+      message: 'Use the plural here.',
+      suggestions: ['markets'],
+      key: 'k',
+    }
+    setGrammarFindings(story, [finding])
+    setGrammarFindings(editor, [{ ...finding, id: 'g-body', from: 12, to: 20, quote: 'research' }])
+    const onCommand = vi.fn()
+    const labelsAt = (pos: number) => {
+      const { container, unmount } = render(
+        createElement(
+          EditorContextMenu,
+          menuProps(editor, {
+            onCommand,
+            menu: { x: 10, y: 10, pos: null, story: { editor: story, pos } },
+          }),
+        ),
+      )
+      const items = [...container.querySelectorAll<HTMLButtonElement>('.ctx-menu > .ctx-item')]
+      return { items, labels: items.map((b) => b.textContent), unmount }
+    }
+    const on = labelsAt(7)
+    expect(on.labels.slice(0, 4)).toEqual([
+      'Use the plural here.',
+      'markets',
+      'Ignore Once',
+      'Grammar\u2026',
+    ])
+    act(() => on.items[1].click())
+    expect(onCommand).toHaveBeenLastCalledWith(
+      'grammar-replace',
+      JSON.stringify({ id: 'g-story', text: 'markets' }),
+    )
+    on.unmount()
+    // where the body has a finding the story has none
+    const off = labelsAt(15)
+    expect(off.labels).not.toContain('Ignore Once')
+    off.unmount()
+    story.destroy()
     editor.destroy()
   })
 
@@ -580,10 +630,15 @@ describe('EditorContextMenu picture items', () => {
     expect(text.onCommand).toHaveBeenLastCalledWith('picture-replace-icon')
     text.unmount()
 
-    // a picture in a format the save cannot write as it is does not count
-    const other = await open(['image/webp'])
+    // a picture in a format that is neither written as it is nor drawn again as PNG does not count
+    const other = await open(['image/svg+xml'])
     expect(other.items[2].disabled).toBe(true)
     other.unmount()
+    for (const redrawn of ['image/webp', 'image/bmp', 'image/tiff']) {
+      const offered = await open([redrawn])
+      expect(offered.items[2].disabled).toBe(false)
+      offered.unmount()
+    }
 
     const picture = await open(['text/html', 'image/png'])
     expect(picture.items[2].disabled).toBe(false)

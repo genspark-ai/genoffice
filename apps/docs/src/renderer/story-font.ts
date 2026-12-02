@@ -1,5 +1,5 @@
 /**
- * The writing view's face, picked by the user (#2654 next cut). One face set
+ * The writing view's face, picked by the user (genoffice#2654 next cut). One face set
  * by the view, never by the document — the bundled writing faces (Monaspace
  * Neon, IBM Plex Mono, SIL OFL) come first, and any installed font can take
  * over. The choice persists in localStorage and lands as one CSS rule that

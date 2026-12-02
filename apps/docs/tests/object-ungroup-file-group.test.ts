@@ -12,6 +12,8 @@ import {
   type PmNode,
 } from '../src/renderer/editor/convert'
 import { editorExtensions } from '../src/renderer/editor/extensions'
+import { isPageObjectSelected, pageObjects } from '../src/renderer/editor/page-objects'
+import { selectBoxAt } from '../src/renderer/editor/selected-box'
 import {
   canGroupObjects,
   canUngroupObjects,
@@ -107,6 +109,18 @@ const offsets = (xml: string, axis: 'H' | 'V'): number[] =>
 
 describe('ungrouping a group that came with the file', () => {
   const body = para('Lead') + group('', THREE, '<w:r><w:t>beside</w:t></w:r>') + para('Tail')
+
+  it('the Selection Pane marks only the pressed member of a selected group', async () => {
+    const { editor } = await open(group('', THREE))
+    const [pos] = objects(editor)
+    select(editor, pos)
+    const rows = () =>
+      pageObjects(editor.state.doc).map((o) => isPageObjectSelected(editor.state, o))
+    expect(rows()).toEqual([true, false, false])
+    editor.view.dispatch(selectBoxAt(editor.state.tr, pos, 2))
+    expect(rows()).toEqual([false, false, true])
+    editor.destroy()
+  })
 
   it('leaves one floating object per child, all selected, where the children stood', async () => {
     const { editor, blocks } = await open(body)

@@ -27,6 +27,11 @@ export function startNotesDraft(
   return { index, text, base, partPath }
 }
 
+/** Whether the loaded notes are this slide's: false while a page just turned to is still loading. */
+export function notesLoadedFor(loaded: LoadedNotes | null, index: number): boolean {
+  return loaded?.index === index
+}
+
 /**
  * The baseline after a flush was read back from the document. A flush for a
  * slide the baseline has moved away from (a late slide-switch write) leaves the

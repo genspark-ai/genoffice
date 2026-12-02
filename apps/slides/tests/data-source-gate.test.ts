@@ -65,7 +65,6 @@ function mkAccess(extra: Record<string, unknown> = {}): DeckAccess {
     applySlide: () => {},
     applyDeck: () => {},
     fitWidthPx: 1280,
-    retryBackoffMs: 0,
     ...extra,
   } as unknown as DeckAccess
 }

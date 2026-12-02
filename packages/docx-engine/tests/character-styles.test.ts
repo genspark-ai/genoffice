@@ -226,9 +226,23 @@ describe('linkedStyle (w:link) and docDefaults backfill', () => {
 
   it('empty East Asian slot + explicit w:lang w:eastAsia backfills the locale default face', async () => {
     const JSZip = (await import('jszip')).default
-    const withDefaults = async (rPr: string) => {
+    const emptyEaTheme = {
+      path: 'word/theme/theme1.xml',
+      xml:
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="T">' +
+        '<a:themeElements><a:fontScheme name="T">' +
+        '<a:majorFont><a:latin typeface="Calibri Light"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont>' +
+        '<a:minorFont><a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont>' +
+        '</a:fontScheme></a:themeElements></a:theme>',
+      contentType: 'application/vnd.openxmlformats-officedocument.theme+xml',
+    }
+    const withDefaults = async (rPr: string, themed = true) => {
       const zip = await JSZip.loadAsync(
-        await buildDocx({ bodyXml: '<w:p><w:r><w:t>x</w:t></w:r></w:p>' }),
+        await buildDocx({
+          bodyXml: '<w:p><w:r><w:t>x</w:t></w:r></w:p>',
+          extraParts: themed ? [emptyEaTheme] : [],
+        }),
       )
       const stylesXml = await zip.file('word/styles.xml')!.async('string')
       zip.file(
@@ -253,6 +267,9 @@ describe('linkedStyle (w:link) and docDefaults backfill', () => {
     expect(en.docDefaults?.eastAsiaFont).toBeUndefined()
     const none = await withDefaults(rFonts)
     expect(none.docDefaults?.eastAsiaFont).toBeUndefined()
+    // no theme part: Word's own theme fills the slot and w:lang does not count
+    const themeless = await withDefaults(`${rFonts}<w:lang w:eastAsia="ko-KR"/>`, false)
+    expect(themeless.docDefaults?.eastAsiaFont).toBe('DengXian')
     // explicit literal face wins over the lang backfill
     const literal = await withDefaults('<w:rFonts w:eastAsia="Gulim"/><w:lang w:eastAsia="ko-KR"/>')
     expect(literal.docDefaults?.eastAsiaFont).toBe('Gulim')

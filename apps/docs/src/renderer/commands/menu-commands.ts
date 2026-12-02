@@ -72,7 +72,11 @@ import type { ViewMode } from '../components/ribbon-tabs'
 import type { TableDialogKind } from '../components/TableDialogs'
 import { getActiveSubEditor } from '../editor/active-editor'
 import { wordRangeAtCaret } from '../editor/comments'
-import { applyGrammarSuggestion, ignoreGrammarFinding } from '../editor/grammar-marks'
+import {
+  applyGrammarSuggestion,
+  grammarEditorOf,
+  ignoreGrammarFinding,
+} from '../editor/grammar-marks'
 import { repeatable, runRecorded } from './repeat'
 import type { EqLayoutKind } from '../editor/eq-layout'
 import { fontSymbolContent, parseFontSymbolPayload } from '../editor/font-symbol'
@@ -80,6 +84,7 @@ import { ALIGN_FRAMES, ALIGN_MODES, alignSelectedObjects } from '../editor/objec
 import { groupSelectedObjects, ungroupSelectedObjects } from '../editor/object-group'
 import { nextNoteRefPos, noteRefNear, noteRefPos } from '../editor/note-nav'
 import { ignoreSpellingOnce, spellWordAt } from '../editor/spell-menu'
+import { applySpellingSuggestion } from '../editor/spell-replace'
 import { autocorrectLists, setAutocorrectList, upsertEntry } from '../autocorrect-pref'
 import { applyCase, type CaseMode } from '../editor/case-transform'
 import { COVER_PRESETS, insertCoverPage, removeCoverPage } from '../editor/cover-pages'
@@ -1064,7 +1069,12 @@ interface SpellPick {
   word: string
   to?: string
   marked: boolean
+  /** the word is in the header or footer being edited */
+  story: boolean
 }
+
+/** the open header or footer, or the text box Next Misspelling stopped in */
+const spellStory = (): Editor | null => getActiveSubEditor()
 
 /** payload of the spelling items: the right-clicked word, where it is, and the replacement picked */
 function spellPick(payload: string | undefined): SpellPick | null {
@@ -1076,10 +1086,17 @@ function spellPick(payload: string | undefined): SpellPick | null {
       word: raw.word,
       to: typeof raw.to === 'string' ? raw.to : undefined,
       marked: raw.marked === true,
+      story: raw.story === true,
     }
   } catch {
     return null
   }
+}
+
+function replaceMisspelling(host: CommandHost, pick: SpellPick, to: string): void {
+  if (!pick.story) return host.review.replaceMisspelling(pick.pos, pick.word, to, pick.marked)
+  const story = spellStory()
+  if (story?.isEditable) applySpellingSuggestion(story, pick.pos, pick.word, to)
 }
 
 const isNoteKind = (kind: string | undefined): kind is 'footnote' | 'endnote' =>
@@ -1715,7 +1732,7 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
   },
   'mark-toc-entry': inserting((_, __, host) => host.openMarkTocEntry()),
   'spell-next': (host) => {
-    if (bodyTarget(host)) host.nextMisspelling()
+    if (formatTarget(host)) host.nextMisspelling()
   },
   'copy-text': (host) => {
     const editor = keyTarget(host)
@@ -1999,22 +2016,23 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
   'grammar-replace': (host, payload) => {
     if (!payload || !host.hasDoc || !host.editor) return
     const { id, text } = JSON.parse(payload) as { id: string; text: string }
-    applyGrammarSuggestion(host.editor, id, text)
+    // the finding may be in an open header or footer or in a text box: that editor takes the change
+    applyGrammarSuggestion(grammarEditorOf(id, host.editor) ?? host.editor, id, text)
   },
   'grammar-ignore': (host, payload) => {
-    if (payload && host.hasDoc && host.editor) ignoreGrammarFinding(host.editor, payload)
+    if (payload && host.hasDoc && host.editor)
+      ignoreGrammarFinding(grammarEditorOf(payload, host.editor) ?? host.editor, payload)
   },
   'grammar-dialog': (host, payload) => {
     if (payload && host.hasDoc) host.checkSpelling(payload)
   },
   'spell-replace': (host, payload) => {
     const pick = spellPick(payload)
-    if (pick?.to && bodyEditable(host))
-      host.review.replaceMisspelling(pick.pos, pick.word, pick.to, pick.marked)
+    if (pick?.to && bodyEditable(host)) replaceMisspelling(host, pick, pick.to)
   },
   'spell-ignore-once': (host, payload) => {
     const pick = spellPick(payload)
-    const { editor } = host
+    const editor = pick?.story ? spellStory() : host.editor
     if (!host.hasDoc || !editor || !pick) return
     const word = spellWordAt(editor.state.doc, pick.pos ?? -1)
     if (word?.word !== pick.word) return
@@ -2032,7 +2050,7 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
     const pick = spellPick(payload)
     if (!pick?.to || !bodyEditable(host)) return
     setAutocorrectList('replace', upsertEntry(autocorrectLists().replace, pick.word, pick.to))
-    host.review.replaceMisspelling(pick.pos, pick.word, pick.to, pick.marked)
+    replaceMisspelling(host, pick, pick.to)
   },
   // payload: kind, where to go (the note's text or its mark in the body), id
   'note-goto': (host, payload) => {
@@ -2603,6 +2621,8 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
   },
   // body paragraphs: a caret in a table or a text box has no text to turn into one
   'convert-text-to-table': inserting((editor, _, host) => {
+    // as in Word, there has to be text selected to convert
+    if (editor.state.selection.empty) return
     if (bodyTarget(host) && textToTableScope(editor.state)) host.openTableDialog('textToTable')
   }),
   'table-convert-to-text': tableDialog('tableToText'),

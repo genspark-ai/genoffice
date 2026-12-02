@@ -20,7 +20,7 @@ export interface GrammarMarksState {
 }
 
 type GrammarMeta =
-  | { set: GrammarFinding[] }
+  | { set: readonly GrammarFinding[]; ignored?: ReadonlySet<string> }
   | { remove: string; ignore?: boolean }
   | { hidden: boolean }
   | { resetIgnored: true }
@@ -28,6 +28,11 @@ type GrammarMeta =
 
 export const grammarKey = new PluginKey<GrammarMarksState>('grammarMarks')
 export const GRAMMAR_HIGHLIGHT = 'docs-grammar'
+
+/** the editors that hold findings: the body, an open header or footer, the text boxes */
+const holders = new Set<Editor>()
+/** Hide Grammar Errors as the window has it now; an editor made later starts from it */
+let hiddenNow: boolean | null = null
 
 const quoteAt = (doc: PmNode, from: number, to: number) =>
   liveTextPieces(doc, from, to)
@@ -86,6 +91,7 @@ function apply(tr: Transaction, prev: GrammarMarksState, oldState: EditorState):
       findings: meta.set.filter(
         (f) => f.to <= tr.doc.content.size && quoteAt(tr.doc, f.from, f.to) === f.quote,
       ),
+      ignored: meta.ignored ?? next.ignored,
     }
   if ('remove' in meta) {
     const gone = next.findings.find((f) => f.id === meta.remove)
@@ -101,14 +107,45 @@ function apply(tr: Transaction, prev: GrammarMarksState, oldState: EditorState):
   return next
 }
 
-function drawMarks(view: EditorView, drawn: AbstractRange[]): AbstractRange[] {
+interface DrawnRange {
+  range: Range
+  /** where the range was put: the browser moves a boundary whose text node is changed or taken away */
+  ends: [Node, number, Node, number]
+}
+
+interface Drawn {
+  ranges: DrawnRange[]
+  /** the findings the ranges were made from: a change of text or of the list replaces the array */
+  findings: readonly GrammarFinding[]
+}
+
+const NONE: readonly GrammarFinding[] = []
+
+// the view re-renders text without a state change of ours
+const intact = ({ range, ends }: DrawnRange) =>
+  range.startContainer === ends[0] &&
+  range.startOffset === ends[1] &&
+  range.endContainer === ends[2] &&
+  range.endOffset === ends[3] &&
+  ends[0].isConnected &&
+  ends[2].isConnected
+
+/** the ranges of the findings to show; an update that changed neither them nor their text nodes makes none */
+function drawMarks(view: EditorView, drawn: Drawn, textModeOnly: boolean): Drawn {
   const highlight = pageHighlight(GRAMMAR_HIGHLIGHT)
-  if (!highlight) return []
-  for (const range of drawn) highlight.delete(range)
+  if (!highlight) return drawn
   const state = grammarKey.getState(view.state)
-  if (!state || state.hidden) return []
-  const next: AbstractRange[] = []
-  for (const finding of state.findings) {
+  const findings =
+    state && !state.hidden && (view.editable || !textModeOnly) ? state.findings : NONE
+  if (
+    findings === drawn.findings &&
+    findings.length === drawn.ranges.length &&
+    drawn.ranges.every(intact)
+  )
+    return drawn
+  for (const { range } of drawn.ranges) highlight.delete(range)
+  const ranges: DrawnRange[] = []
+  for (const finding of findings) {
     try {
       const start = view.domAtPos(finding.from, 1)
       const end = view.domAtPos(finding.to, -1)
@@ -116,36 +153,47 @@ function drawMarks(view: EditorView, drawn: AbstractRange[]): AbstractRange[] {
       range.setStart(start.node, start.offset)
       range.setEnd(end.node, end.offset)
       highlight.add(range)
-      next.push(range)
+      ranges.push({ range, ends: [start.node, start.offset, end.node, end.offset] })
     } catch {
       // a position the view has no DOM for yet is drawn on the next update
     }
   }
-  return next
+  return { ranges, findings }
 }
 
-export const GrammarMarksExtension = Extension.create({
+export const GrammarMarksExtension = Extension.create<{ textModeOnly: boolean }>({
   name: 'grammarMarks',
 
+  addOptions() {
+    // a text box shows its marks while its text is being edited
+    return { textModeOnly: false }
+  },
+
   addProseMirrorPlugins() {
+    const { editor } = this
+    const { textModeOnly } = this.options
     return [
       new Plugin<GrammarMarksState>({
         key: grammarKey,
         state: {
-          init: () => ({ findings: [], hidden: grammarHidden(), ignored: new Set<string>() }),
+          init: () => ({
+            findings: [],
+            hidden: hiddenNow ?? grammarHidden(),
+            ignored: new Set<string>(),
+          }),
           apply,
         },
         view(view) {
-          let drawn = drawMarks(view, [])
+          holders.add(editor)
+          let drawn = drawMarks(view, { ranges: [], findings: NONE }, textModeOnly)
           return {
             update(updated) {
-              // the view re-renders text nodes without a state change of ours, so the ranges are rebuilt each time
-              if (drawn.length > 0 || grammarKey.getState(updated.state)?.findings.length)
-                drawn = drawMarks(updated, drawn)
+              drawn = drawMarks(updated, drawn, textModeOnly)
             },
             destroy() {
+              holders.delete(editor)
               const highlight = pageHighlight(GRAMMAR_HIGHLIGHT)
-              for (const range of drawn) highlight?.delete(range)
+              for (const { range } of drawn.ranges) highlight?.delete(range)
             },
           }
         },
@@ -160,13 +208,36 @@ const send = (editor: Editor, meta: GrammarMeta) =>
 export const grammarState = (state: EditorState): GrammarMarksState | undefined =>
   grammarKey.getState(state)
 
-export function setGrammarFindings(editor: Editor, findings: GrammarFinding[]): void {
-  send(editor, { set: findings })
+/** the findings of a check; `ignored` also puts back what Ignore Once had set aside in this text */
+export function setGrammarFindings(
+  editor: Editor,
+  findings: readonly GrammarFinding[],
+  ignored?: ReadonlySet<string>,
+): void {
+  send(editor, ignored ? { set: findings, ignored } : { set: findings })
 }
 
 export function setGrammarMarksHidden(editor: Editor, hidden: boolean): void {
   if (grammarState(editor.state)?.hidden !== hidden) send(editor, { hidden })
 }
+
+const live = () => [...holders].filter((editor) => !editor.isDestroyed)
+
+/** Hide Grammar Errors in the body and in every header, footer and text box that has an editor */
+export function setGrammarHiddenEverywhere(hidden: boolean): void {
+  hiddenNow = hidden
+  for (const editor of live()) setGrammarMarksHidden(editor, hidden)
+}
+
+export function resetIgnoredGrammarEverywhere(): void {
+  for (const editor of live()) resetIgnoredGrammar(editor)
+}
+
+/** the editor whose text the finding is in: `first` when it is there, else a header, footer or text box */
+export const grammarEditorOf = (id: string, first?: Editor | null): Editor | null =>
+  [...(first ? [first] : []), ...live()].find((editor) =>
+    grammarState(editor.state)?.findings.some((f) => f.id === id),
+  ) ?? null
 
 /** Ignore Once: the finding goes, and the next check does not bring it back */
 export function ignoreGrammarFinding(editor: Editor, id: string): void {
@@ -185,7 +256,12 @@ export function grammarFindingAt(state: EditorState, pos: number): GrammarFindin
 }
 
 /** Replaces the finding's words with a suggestion as one undo step; inline objects and deleted text inside it stay. */
-export function applyGrammarSuggestion(editor: Editor, id: string, replacement: string): boolean {
+export function applyGrammarSuggestion(
+  editor: Editor,
+  id: string,
+  replacement: string,
+  focus = true,
+): boolean {
   const finding = grammarState(editor.state)?.findings.find((f) => f.id === id)
   if (!finding || !editor.isEditable) return false
   const pieces = liveTextPieces(editor.state.doc, finding.from, finding.to)
@@ -193,9 +269,7 @@ export function applyGrammarSuggestion(editor: Editor, id: string, replacement: 
     send(editor, { remove: id })
     return false
   }
-  return editor
-    .chain()
-    .focus()
+  return (focus ? editor.chain().focus() : editor.chain())
     .command(({ tr }) => {
       for (const piece of pieces.slice(1).reverse()) tr.delete(piece.from, piece.to)
       tr.insertText(replacement, pieces[0].from, pieces[0].to)

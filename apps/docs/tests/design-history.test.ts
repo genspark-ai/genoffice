@@ -1,4 +1,5 @@
 import { Editor } from '@tiptap/core'
+import { undoDepth } from '@tiptap/pm/history'
 import type { Transaction } from '@tiptap/pm/state'
 import {
   OFFICE_THEMES,
@@ -18,6 +19,7 @@ import {
   recordDesignStep,
   replayedDesign,
   replaysDesign,
+  waitingDesignSlot,
   withDesignSide,
   withStyleUpsert,
   type DesignSlot,
@@ -212,5 +214,31 @@ describe('a Design change as an undo step', () => {
     await late
     expect(landed.at(-1)).toBe('late: dropped')
     await change.stated
+  })
+})
+
+describe('a style pick replaced before it arrived', () => {
+  it('gives its step to the pick that replaces it, unless something was done since', () => {
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: { type: 'doc', content: [{ type: 'docParagraph' }] },
+    })
+    const slot: DesignSlot = { change: null }
+    recordDesignStep(editor, slot)
+    const waiting = { slot, doc: editor.state.doc }
+    const depth = undoDepth(editor.state)
+    expect(waitingDesignSlot(null, editor.state.doc)).toBeNull()
+    expect(waitingDesignSlot(waiting, editor.state.doc)).toBe(slot)
+    // the replacing pick records nothing of its own: the history holds the one step
+    expect(undoDepth(editor.state)).toBe(depth)
+
+    // undone, arrived, or followed by an edit: the step is no longer free to take
+    expect(
+      waitingDesignSlot({ slot: { change: null, undone: true }, doc: waiting.doc }, waiting.doc),
+    ).toBeNull()
+    editor.commands.insertContent('typed')
+    expect(waitingDesignSlot(waiting, editor.state.doc)).toBeNull()
+    editor.destroy()
   })
 })

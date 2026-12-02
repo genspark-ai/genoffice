@@ -33,6 +33,8 @@ const PART_SCHEMA = [
   ],
   [/^ppt\/(presentation|presProps|viewProps|commentAuthors)\.xml$/, 'pml.xsd'],
   [/^ppt\/charts\/chart[^/]*\.xml$/, 'dml-chart.xsd'],
+  // the cached drawing (dsp) is an extension with no schema here
+  [/^ppt\/diagrams\/(data|layout|quickStyle|colors)[^/]*\.xml$/, 'dml-diagram.xsd'],
   [/^ppt\/theme\/theme[^/]*\.xml$/, 'dml-main.xsd'],
   [/^ppt\/tableStyles\.xml$/, 'dml-main.xsd'],
 ]

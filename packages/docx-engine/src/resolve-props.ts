@@ -66,6 +66,8 @@ export interface ResolveCtx {
   themeFonts?: ThemeFonts | null
   themeColors?: ThemeColors | null
   compat: ResolveCompat
+  /** symbol-charset faces of the font table drawn with Symbol stand-ins (symbolCharsetFonts) */
+  symbolFallbackFonts?: ReadonlySet<string>
   /** the table a cell paragraph sits in (conditions in ascending precedence: the last one wins) */
   table?: { styleId?: string; cond: TableCond[] }
   /** per-ctx caches (filled lazily) */

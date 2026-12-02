@@ -1,3 +1,5 @@
+import { pictureCropOf } from '@genoffice/docx-engine'
+
 /**
  * DrawingML picture transform (pic a:xfrm rot / flipH / flipV) as CSS.
  * Flips mirror the source and rot turns the result; CSS applies functions
@@ -134,6 +136,38 @@ export function pictureLayerDecls(layers: PictureLayer[] | null | undefined): st
     'object-fit:none',
     'object-position:-100000px -100000px',
   ]
+}
+
+/**
+ * The crop its file gives a picture in a line of text (a:srcRect, or the VML
+ * crop attributes), as declarations of its <img>: the kept window is drawn
+ * over the whole extent, a negative side leaves that share of it empty, and
+ * the box itself stays what the file says. A picture of layers has none (each
+ * layer carries its own).
+ */
+export function runPictureCropDecls(image: { xml?: string | null; layers?: unknown }): string[] {
+  const crop = image.layers ? null : pictureCropOf(image.xml ?? '')
+  if (!crop) return []
+  const { l, t, r, b } = crop
+  // Word draws nothing once the crop leaves no part of the picture
+  if (l + r >= 1 || t + b >= 1) return ['object-fit:none', 'object-position:-100000px -100000px']
+  const pct = (v: number) => `${Number((v * 100).toFixed(3))}%`
+  // the window is stretched over the extent, also where the host's pictures keep their proportions
+  return [`object-view-box:inset(${pct(t)} ${pct(r)} ${pct(b)} ${pct(l)})`, 'object-fit:fill']
+}
+
+/** runPictureCropDecls as a style object (the header / footer strips are drawn through React too) */
+export function runPictureCropStyle(image: {
+  xml?: string | null
+  layers?: unknown
+}): Record<string, string> {
+  return Object.fromEntries(
+    runPictureCropDecls(image).map((decl) => {
+      const at = decl.indexOf(':')
+      const name = decl.slice(0, at).replace(/-(\w)/g, (_, ch: string) => ch.toUpperCase())
+      return [name, decl.slice(at + 1)]
+    }),
+  )
 }
 
 function edge(start: number, size: number): string {

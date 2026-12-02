@@ -1,4 +1,5 @@
 import { loadDocxZip } from './zip-load'
+import { builtInThemeFonts } from './parse-props'
 import { parseStyles } from './parse-styles'
 import {
   mergeDefaultFontsXml,
@@ -22,7 +23,7 @@ export type { ThemeEdit }
 /** the theme a save of `edit` would leave in the file, read back the way a parse reads it */
 export function previewTheme(
   themeXml: string | undefined,
-  parsed: Pick<ParsedDoc, 'themeFonts' | 'themeColors'>,
+  parsed: Pick<ParsedDoc, 'themeFonts' | 'themeColors' | 'themeFontLang'>,
   edit: ThemeEdit,
 ): { themeFonts: ThemeFonts | null; themeColors: ThemeColors | null } {
   if (!edit.fonts && !edit.colors) {
@@ -30,7 +31,7 @@ export function previewTheme(
   }
   const xml = editedThemeXml(themeXml, edit)
   const themeFonts = readThemeFonts(xml)
-  const { eaLang, bidiLang } = parsed.themeFonts ?? {}
+  const { eaLang, bidiLang } = parsed.themeFonts ?? parsed.themeFontLang ?? {}
   if (themeFonts && eaLang) themeFonts.eaLang = eaLang
   if (themeFonts && bidiLang) themeFonts.bidiLang = bidiLang
   return { themeFonts, themeColors: readThemeColors(xml) }
@@ -67,6 +68,10 @@ export async function previewFontSettings(
   if (defaults) xml = mergeDefaultFontsXml(xml, defaults)
   zip.file('word/styles.xml', xml)
   const live = previewTheme(await zip.file(THEME_PART_PATH)?.async('string'), parsed, theme ?? {})
-  const resolved = await parseStyles(zip, live.themeColors, live.themeFonts)
+  const resolved = await parseStyles(
+    zip,
+    live.themeColors,
+    live.themeFonts ?? builtInThemeFonts(parsed.themeFontLang),
+  )
   return { ...resolved, ...live }
 }

@@ -238,6 +238,43 @@ describe('collapsing in the editor', () => {
     expect(visible(editor)).toHaveLength(NESTED.length)
   })
 
+  it('the triangle is a tab stop: Enter or Space on it expands, other keys stay off the text', () => {
+    for (const key of ['Enter', ' ']) {
+      const editor = createEditor(NESTED)
+      foldHeading(editor, 'collapse', posOf(editor, 'Alpha'))
+      const toggle = editor.view.dom.querySelector<HTMLElement>('.heading-toggle.is-collapsed')!
+      expect(toggle.tabIndex).toBe(0)
+      const before = editor.state.doc.textContent
+      toggle.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }))
+      expect(visible(editor)).not.toHaveLength(NESTED.length)
+      toggle.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+      expect(visible(editor)).toHaveLength(NESTED.length)
+      expect(editor.state.doc.textContent).toBe(before)
+      expect(editor.state.selection.$from.parent.textContent).toBe('Alpha')
+    }
+  })
+
+  it('Tab, Shift+Tab or Escape on the triangle goes back to the heading text, fold kept', () => {
+    for (const init of [{ key: 'Tab' }, { key: 'Tab', shiftKey: true }, { key: 'Escape' }]) {
+      const editor = createEditor(NESTED)
+      document.body.appendChild(editor.view.dom)
+      foldHeading(editor, 'collapse', posOf(editor, 'Alpha'))
+      caretAtEnd(editor, 'intro')
+      const toggle = editor.view.dom.querySelector<HTMLElement>('.heading-toggle.is-collapsed')!
+      toggle.focus()
+      expect(document.activeElement).toBe(toggle)
+      const before = editor.state.doc.textContent
+      const event = new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true })
+      toggle.dispatchEvent(event)
+      expect(event.defaultPrevented).toBe(true)
+      expect(document.activeElement).toBe(editor.view.dom)
+      expect(editor.state.selection.$from.parent.textContent).toBe('Alpha')
+      expect(visible(editor)).not.toHaveLength(NESTED.length)
+      expect(editor.state.doc.textContent).toBe(before)
+      editor.view.dom.remove()
+    }
+  })
+
   it('a selection landing in a hidden body opens it (Find, Go To, the navigation pane)', () => {
     const editor = createEditor(NESTED)
     foldHeading(editor, 'collapse-all')

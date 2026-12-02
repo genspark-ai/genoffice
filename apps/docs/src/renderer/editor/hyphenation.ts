@@ -633,17 +633,10 @@ export function setDocHyphenation(config: HyphenationConfig): void {
   publishDocHyphenation()
 }
 
-/**
- * Hands the document's hyphenation rules to the editor; the page follows at once.
- * `elsewhere` goes to text boxes, strips and notes: a manual run probes the body alone.
- */
-export function setHyphenation(
-  editor: Editor,
-  config: HyphenationConfig,
-  elsewhere: HyphenationConfig = config,
-): void {
+/** Hands the document's hyphenation rules to the editor and to the text boxes, strips and notes; the page follows at once. */
+export function setHyphenation(editor: Editor, config: HyphenationConfig): void {
   const storage = editor.storage.hyphenation
-  setDocHyphenation(elsewhere)
+  setDocHyphenation(config)
   // a manual run's answers go with the rules they were given under
   if (!hyphenationPluginKey.getState(editor.state)?.skip.length && sameConfig(storage, config))
     return
@@ -674,10 +667,31 @@ export interface ManualCandidate {
 const isBroken = (span: Element) =>
   !span.classList.contains('doc-shy-off') && span.getBoundingClientRect().width > 0.01
 
+/** the rules the editor's text is cut under: its own, or the document's in a text box or a strip */
+export const hyphenationOf = (editor: Editor): Readonly<HyphenationConfig> =>
+  editor.extensionManager.extensions.some(
+    (ext) =>
+      ext.name === 'hyphenation' && (ext.options as { followDocument?: boolean }).followDocument,
+  )
+    ? docConfig
+    : editor.storage.hyphenation
+
+/** whether any word of the text has a place to break under the rules */
+export function hasHyphenWords(doc: ProseMirrorNode, config: HyphenationConfig): boolean {
+  let found = false
+  doc.descendants((node) => {
+    if (found) return false
+    if (!node.isTextblock) return true
+    found = blockHyphenWords(node, config).length > 0
+    return false
+  })
+  return found
+}
+
 /** the first word after `after` that ends a line at one of its candidates */
 export function nextManualCandidate(editor: Editor, after: number): ManualCandidate | null {
   const { view } = editor
-  const config = editor.storage.hyphenation
+  const config = hyphenationOf(editor)
   for (const span of Array.from(view.dom.querySelectorAll('.doc-hyph .doc-shy'))) {
     if (!isBroken(span)) continue
     let pos: number

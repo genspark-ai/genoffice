@@ -168,10 +168,10 @@ describe('eastAsia theme slot', () => {
     expect(doc.blocks[0].runs![0].font).toBe('SimHei')
   })
 
-  it('a theme ref without a theme part falls back to the literal', async () => {
+  it("a theme ref without a theme part resolves against Word's own theme", async () => {
     const para = `<w:p><w:r><w:rPr>${HEADING_RFONTS}</w:rPr><w:t>标题</w:t></w:r></w:p>`
     const doc = await parseDocx(await buildDocx({ bodyXml: para }))
-    expect(doc.blocks[0].runs![0].font).toBe('Noto Sans CJK SC')
+    expect(doc.blocks[0].runs![0].font).toBe('DengXian Light')
   })
 
   it('themeFontLang ja resolves empty slots to Yu Gothic (major) / Yu Mincho (minor)', async () => {

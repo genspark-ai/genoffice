@@ -15,6 +15,36 @@
  */
 import type { Slide, SlideElement } from './types'
 import { creationIdExtXml, creationIdXml } from './xml-utils'
+import { isAspectLockedXml, isLockedXml } from './object-lock'
+
+/** The bytes of a group member from its own cNvPr on, found in its group's bytes. */
+function memberXml(el: SlideElement, group: SlideElement): string | null {
+  const nvId = (el as { nvId?: number | string }).nvId
+  const xml = group.anchor?.originalXml
+  const open = xml && nvId != null ? new RegExp(`<p:cNvPr\\b[^>]*\\bid="${nvId}"`).exec(xml) : null
+  return open ? xml!.slice(open.index) : null
+}
+
+/**
+ * PowerPoint's Lock on an object. A member's lock list sits in its group's bytes; a member
+ * of a group inside a group has none to read here and counts as free.
+ */
+export function elementLocked(el: SlideElement, group?: SlideElement): boolean {
+  if (!group) return isLockedXml(el.anchor?.originalXml)
+  const xml = memberXml(el, group)
+  return !!xml && isLockedXml(xml)
+}
+
+/**
+ * Lock aspect ratio on an object. A group member's lock list sits in its group's bytes; one
+ * whose group has none of its own to read (a group inside a group) goes by its kind, a
+ * picture keeping its proportions as PowerPoint inserts it.
+ */
+export function elementAspectLocked(el: SlideElement, group?: SlideElement): boolean {
+  if (!group) return isAspectLockedXml(el.anchor?.originalXml)
+  const xml = memberXml(el, group)
+  return xml ? isAspectLockedXml(xml) : el.type === 'picture'
+}
 
 const CREATION_ID_RE = /<a16:creationId[^>]*\bid="\{?([0-9A-Fa-f-]{36})\}?"/
 

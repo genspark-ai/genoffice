@@ -23,6 +23,7 @@ import {
   cssExactLineCap,
   cssLeadTop,
   cssLineHeight,
+  docLatinBoxCss,
   fontBoxCss,
   autoSpacingPt,
   spaceBeforeProp,
@@ -164,6 +165,7 @@ export function docThemeCss(
     rules.push(
       `.page-wrap, .doc-page, .pv-page { --doc-latin-chain:${docLatinChainCss(fonts.minor)} }`,
     )
+    rules.push(`.page-wrap, .doc-page, .pv-page { ${docLatinBoxCss(fonts.minor).join(';')} }`)
   }
   // No blanket heading rule: Word gives a heading the theme major face only
   // through an asciiTheme/hAnsiTheme reference in its style chain, which
@@ -639,6 +641,7 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
     rules.push(
       `.page-wrap, .doc-page, .pv-page { --doc-latin-chain:${docLatinChainCss(baseLatin)} }`,
     )
+    rules.push(`.page-wrap, .doc-page, .pv-page { ${docLatinBoxCss(baseLatin).join(';')} }`)
     // no size anywhere (HWP exports): Word's built-in default is 10pt, not the editor's 11pt
     const sizeHalf = normal?.sizeHalfPoints ?? dd?.sizeHalfPoints ?? 20
     if (sizeHalf) {
@@ -893,7 +896,12 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
       else if (t.firstRow.caps === 'small') decls.push('font-variant-caps:small-caps')
       // Word extends header-row formatting over the leading w:tblHeader rows;
       // kept as a comma list because the ink helpers split on ','
-      const headerTr = 'tr[data-repeat-header="1"]:not(tr:not([data-repeat-header="1"]) ~ tr)'
+      // "no row before it that is not a header": every row says which it is
+      // (data-repeat-header 1 or 0, a gap row data-gap-row). Written as
+      // tr:not([data-repeat-header="1"]) ~ tr the left side names nothing, and
+      // each block inserted in the page then restyled every cell after it
+      const headerTr =
+        'tr[data-repeat-header="1"]:not(tr[data-repeat-header="0"] ~ tr):not(tr[data-gap-row] ~ tr)'
       const headed = `${sel}:not([data-tbl-nofirstrow])`
       const firstRowSel = [`${headed} tr:first-child`, `${headed} ${headerTr}`]
         .flatMap((tr) => [`${tr} td`, `${tr} th`])
@@ -1016,7 +1024,10 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
       // the strut alias tail must follow the style's own chain, not the doc base
       decls.push(`--doc-grid-strut-tail:${styleFamily}`)
       if (d.fontAscii)
-        decls.push(`--doc-latin-chain:${docLatinChainCss(styleLatin ?? d.fontAscii)}`)
+        decls.push(
+          `--doc-latin-chain:${docLatinChainCss(styleLatin ?? d.fontAscii)}`,
+          ...docLatinBoxCss(styleLatin ?? d.fontAscii),
+        )
       // style-declared EA face re-anchors the CJK line factor for its paragraphs
       // (runs without their own fonts resolve --doc-line-factor-cjk through this);
       // an empty-theme-slot backfill is not a document choice and stays silent
@@ -1035,7 +1046,7 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
         ...fontBoxCss(cssFontFamily(styleLatin)),
       )
       decls.push(`--doc-grid-strut-tail:${cssFontFamily(styleLatin)}`)
-      decls.push(`--doc-latin-chain:${docLatinChainCss(styleLatin)}`)
+      decls.push(`--doc-latin-chain:${docLatinChainCss(styleLatin)}`, ...docLatinBoxCss(styleLatin))
     }
     // Latin lines of a paragraph style follow the style's own face, not the
     // body font (Cambria headings under a Calibri body: 1.172 vs 1.22)
@@ -1166,6 +1177,16 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
     if (afterAuto) decls.push(`margin-bottom:${cssGridSpacingPt(autoPt)}`)
     else if (afterTwips !== undefined)
       decls.push(`margin-bottom:${cssGridSpacingPt(afterTwips / 20)}`)
+    // inside the flow-root holder a stray line's space after cannot collapse with the next space before
+    if (!afterAuto && afterTwips && !d.contextualSpacing) {
+      const id = CSS.escape(info.styleId)
+      const stray = `[data-style="${id}"].doc-textbox-stray`
+      const holder = `.doc-page > .doc-protected-floating-stray[data-line-style="${id}"]:has(> ${stray})`
+      rules.push(
+        `${holder} { margin-bottom:${cssGridSpacingPt(afterTwips / 20)} }`,
+        `${holder} > ${stray} { margin-bottom:0 }`,
+      )
+    }
     // style-level auto spacing collapses to 0 between two list items (Word),
     // mirroring the .sp-auto-* rules for direct autospacing (styles.css);
     // un-!important so a direct explicit margin (inline, auto turned off) wins —

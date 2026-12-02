@@ -46,7 +46,17 @@ describe('slides modal semantics', () => {
   it('ChartTypeDialog is a labelled modal that closes on Escape', async () => {
     const onClose = vi.fn()
     const { container } = await mount(
-      createElement(ChartTypeDialog, { current: 'bar', onConfirm: () => {}, onClose }),
+      createElement(ChartTypeDialog, {
+        info: {
+          kind: 'bar',
+          presetKind: 'bar',
+          legendPos: 'b',
+          dataLabels: false,
+          gridlines: true,
+        },
+        onConfirm: () => {},
+        onClose,
+      }),
     )
     expectDialogSemantics(container)
     await act(async () => {

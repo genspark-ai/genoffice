@@ -51,8 +51,14 @@ const BALLOON_ICON_X = 48
 const STRIP_INSET = 20
 const BALLOON_STACK_GAP = 2
 
-const REV_SELECTOR =
+/**
+ * What a change bar is drawn beside. A cell paragraph whose formatting changed
+ * is found by the attribute it always carries: the class that marks a body
+ * paragraph also indents it, which inside a cell would move the text.
+ */
+export const REV_SELECTOR =
   '.doc-ins, .doc-del, .has-move-from, .has-move-to, .has-rpr-change, .has-ppr-change, ' +
+  'td [data-ppr-change], th [data-ppr-change], ' +
   'tr.row-rev-ins, tr.row-rev-del, td.cell-rev-ins, th.cell-rev-ins, td.cell-rev-del, th.cell-rev-del'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -874,13 +880,15 @@ export function syncMarginAnnotations(
   const rangeHolders = () => {
     if (holders) return holders
     holders = new Map()
-    view?.state.doc.forEach((node, offset) => {
+    view?.state.doc.descendants((node, offset) => {
+      if (!node.isBlock) return false
       const starts = node.attrs.commentStarts as string[] | null
-      if (!Array.isArray(starts)) return
+      if (!Array.isArray(starts)) return !node.isTextblock
       const dom = view.nodeDOM(offset)
-      if (!(dom instanceof HTMLElement)) return
+      if (!(dom instanceof HTMLElement)) return false
       // split twins all carry the range: the first holds it, as in navigation and the saved file
       for (const id of starts) if (!holders!.has(id)) holders!.set(id, dom)
+      return false
     })
     return holders
   }

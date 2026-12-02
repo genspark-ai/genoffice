@@ -2464,7 +2464,7 @@ function parseRichRuns(input: unknown): WorkbookRichRun[] {
     ) {
       throw new Error('Invalid workbook rich text response.')
     }
-    // The variant beyond single rides along (#2912); a foreign token outside
+    // The variant beyond single rides along (genoffice#2912); a foreign token outside
     // the OOXML enum degrades to plain single instead of failing the load.
     const underlineStyle =
       run.underlineStyle === 'double' ||
@@ -4027,7 +4027,7 @@ function parseCellStyle(input: unknown): WorkbookCellStyle {
   }
   // Only the OOXML variants beyond single survive; an unexpected <u val>
   // (a foreign writer's token) degrades to plain single instead of failing
-  // the whole load (#2912).
+  // the whole load (genoffice#2912).
   const underlineStyle =
     input.underlineStyle === 'double' ||
     input.underlineStyle === 'singleAccounting' ||

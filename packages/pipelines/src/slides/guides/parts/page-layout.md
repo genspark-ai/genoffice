@@ -1,0 +1,4 @@
+- A text box placed by hand has no inner padding and moves nothing around it: give it the height its wrapped lines need (a line is about sizePt*1.8 px tall; a CJK character about sizePt*1.35 px wide, a Latin one about sizePt*0.7 px).
+- Text must not overflow its box or overlap other text.
+- Sizes, fonts and colors come from the deck style. When it is a JSON object, that means its named styles and color names; when it is prose, its title and body sizes, its font families written exactly (weight is "bold", never part of the name) and its muted color for secondary text. Labels inside a diagram, captions and footers may be smaller than the body size. A cover or a closing page is not a content page: unless the style says otherwise, its title may be far larger and its composition bolder.
+- A page whose content ends halfway down reads unfinished: let the body reach the bottom margin.

@@ -4,7 +4,7 @@
  * text is not a number at all. Univer's engine parses text numbers with the
  * en-US rules only — a comma never reads as a decimal separator, so a
  * comma-decimal workbook's formulas refuse to compute at all ("15,68" →
- * #VALUE! everywhere; #2883).
+ * #VALUE! everywhere; genoffice#2883).
  *
  * The wrap re-parses the strict comma-decimal shapes by the app language's
  * decimal separator before the engine sees the value. A lone "1,234" is part
@@ -39,11 +39,11 @@ const COMMA_DECIMAL_LANGS = new Set<Lang>([
 
 /** strict comma-decimal shapes: an integer with a comma fraction ("5,47"),
     optionally with dotted thousands groups in front ("1.234,56"), or a bare
-    comma fraction with no grouping ("1,234"). That last shape reads as 1.234
+    comma fraction with no grouping ("1,234"), each with an optional sign. That last shape reads as 1.234
     in a comma-decimal session — Excel's own answer ("12,345" is 12.345 there,
     not a grouped 12345) — so the wrap converts it too; the dot-decimal
     sessions never reach the wrap at all (the language test inside). */
-const COMMA_DECIMAL = /^(?:\d{1,3}(?:\.\d{3})+|\d+),\d+$/
+const COMMA_DECIMAL = /^[+-]?(?:\d{1,3}(?:\.\d{3})+|\d+),\d+$/
 
 /** the numeric value of a strict comma-decimal string ("15,68" → 15.68) */
 export function parseCommaDecimal(raw: string): number {

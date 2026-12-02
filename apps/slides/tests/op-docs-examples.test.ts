@@ -8,6 +8,7 @@
 import { describe, it, expect, beforeAll } from 'vitest'
 import {
   addChart,
+  addDiagram,
   addElement,
   addPicture,
   addSection,
@@ -66,6 +67,13 @@ beforeAll(async () => {
       offset: box(2000000, 1000000),
     }),
   ).toBeTruthy()
+  expect(
+    addDiagram(opened, 0, {
+      layout: 'basicProcess',
+      items: ['One', 'Two'],
+      offset: box(4000000, 3000000),
+    }),
+  ).toBeTruthy()
   const a = addElement(slide(), { kind: 'rect', offset: box(4000000, 0) }).id
   const b = addElement(slide(), { kind: 'ellipse', offset: box(4000000, 1000000) }).id
   expect(groupElements(opened, 0, [a, b])).toBeTruthy()
@@ -92,6 +100,7 @@ beforeAll(async () => {
     e_CHART: pick((e) => e.type === 'chart', 'chart'),
     e_GROUP: pick((e) => e.type === 'group', 'group'),
     e_CHILD: group?.children[0]?.id ?? '',
+    e_DIAGRAM: pick((e) => e.type === 'passthrough' && !!e.diagram, 'diagram'),
     SECTION_ID: section,
   }
   // The fixture contract the docs rely on (see prompts/ops/_format.md)

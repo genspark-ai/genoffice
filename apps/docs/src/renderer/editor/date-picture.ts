@@ -106,6 +106,32 @@ export function formatDatePicture(date: Date, picture: string, lang?: string): s
   })
 }
 
+const MONTH_NAME = MONTHS.map((m) => m.slice(0, 3).toLowerCase())
+
+function dateOf(year: number, month: number, day: number, time: string | undefined): Date | null {
+  const [h = 0, min = 0, sec = 0] = (time ?? '').split(':').map(Number)
+  const date = new Date(year, month, day, h, min, sec)
+  return date.getMonth() === month && date.getDate() === day && h < 24 && min < 60 && sec < 60
+    ? date
+    : null
+}
+
+/** a date written so that it reads one way only: year first, or with the month by its English name */
+export function parseDateText(text: string): Date | null {
+  const value = text.trim()
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ](\d{1,2}:\d{2}(?::\d{2})?))?$/.exec(value)
+  if (iso) return dateOf(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]), iso[4])
+  const named =
+    /^([A-Za-z]{3,9})\.? (\d{1,2}), (\d{4})$/.exec(value) ??
+    /^(\d{1,2}) ([A-Za-z]{3,9})\.? (\d{4})$/.exec(value)
+  if (!named) return null
+  const [word, day] = /^\d/.test(named[1]) ? [named[2], named[1]] : [named[1], named[2]]
+  const month = MONTH_NAME.indexOf(word.slice(0, 3).toLowerCase())
+  const full = month < 0 ? '' : MONTHS[month].toLowerCase()
+  if (word.toLowerCase() !== full && word.toLowerCase() !== full.slice(0, 3)) return null
+  return dateOf(Number(named[3]), month, Number(day), undefined)
+}
+
 /** the picture of a field instruction such as `DATE \@ "MMMM d, yyyy"`, or null without one */
 export function datePictureOf(instr: string): string | null {
   const m = /\\@\s*(?:"([^"]*)"|(\S+))/.exec(instr)

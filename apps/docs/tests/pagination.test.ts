@@ -368,6 +368,140 @@ describe('anchored drawings at the page bottom (probes 2026-10-13 / 2026-11-03)'
     expect(out.floatCarries).toEqual([{ blockTop: 740, carryPx: 120.1 }])
   })
 
+  it('carries a block turning the page past a side drawing that still fits the closing page (probe 2026-11-26)', () => {
+    const out: SliceOutputs = { floatPullUps: [], floatCarries: [] }
+    // a two-line anchor paragraph whose own picture hangs to 780; the next block starts beside it
+    const hung = [block(0, 500), block(500, 40, { sideFloatBottom: 780 }), block(540, 300)]
+    const slices = computeSectionedSlicesF2(hung, geoms, 840, out)
+    expect(slices.map((s) => s.start)).toEqual([0, 781])
+    expect(out.floatCarries).toEqual([{ blockTop: 540, carryPx: 241.1 }])
+    // the applied spacer sits inside the anchor paragraph's measured height
+    const carried = [
+      block(0, 500),
+      block(500, 281.1, { sideFloatBottom: 780 }),
+      { ...block(781.1, 300), carryAppliedPx: 241.1 },
+    ]
+    expect(computeSectionedSlicesF2(carried, geoms, 1081.1, out).map((s) => s.start)).toEqual([
+      0, 781.1,
+    ])
+    expect(out.floatCarries).toEqual([{ blockTop: 540, carryPx: 241.1 }])
+    // reflowed shorter off the drawing, it still opens the next page
+    const shorter = carried.map((b) => (b.carryAppliedPx ? { ...b, height: 100 } : b))
+    expect(computeSectionedSlicesF2(shorter, geoms, 881.1, out).map((s) => s.start)).toEqual([
+      0, 781.1,
+    ])
+    expect(out.floatCarries).toEqual([{ blockTop: 540, carryPx: 241.1 }])
+  })
+
+  it('drops the carry once the block fits beside the drawing (text above it deleted)', () => {
+    const out: SliceOutputs = { floatPullUps: [], floatCarries: [] }
+    const roomy = [
+      block(0, 100),
+      block(100, 281.1, { sideFloatBottom: 380 }),
+      { ...block(381.1, 300), carryAppliedPx: 241.1 },
+    ]
+    expect(computeSectionedSlicesF2(roomy, geoms, 681.1, out).map((s) => s.start)).toEqual([0])
+    expect(out.floatCarries).toEqual([])
+  })
+
+  it('carries a block whose padded space before is dropped at the turn', () => {
+    const out: SliceOutputs = { floatPullUps: [], floatCarries: [] }
+    const padded = [
+      block(0, 500),
+      block(500, 40, { sideFloatBottom: 780 }),
+      block(540, 300, { padBeforePx: 20 }),
+    ]
+    expect(computeSectionedSlicesF2(padded, geoms, 840, out).map((s) => s.start)).toEqual([0, 781])
+    expect(out.floatCarries).toEqual([{ blockTop: 540, carryPx: 241.1 }])
+    const carried = [
+      block(0, 500),
+      block(500, 281.1, { sideFloatBottom: 780 }),
+      { ...block(781.1, 300, { padBeforePx: 20 }), carryAppliedPx: 241.1 },
+    ]
+    expect(computeSectionedSlicesF2(carried, geoms, 1081.1, out).map((s) => s.start)).toEqual([
+      0, 801.1,
+    ])
+    expect(out.floatCarries).toEqual([{ blockTop: 540, carryPx: 241.1 }])
+  })
+
+  // re-measures like the app: an emitted carry becomes a spacer inside the hung block's height
+  const settle = (natural: BlockBox[], passes = 5) => {
+    const out: SliceOutputs = { floatPullUps: [], floatCarries: [] }
+    let blocks = natural
+    const seen: { starts: number[]; carries: unknown }[] = []
+    for (let p = 0; p < passes; p++) {
+      const last = blocks[blocks.length - 1]
+      const slices = computeSectionedSlicesF2(blocks, geoms, last.top + last.height, out)
+      const carries = out.floatCarries!.map((c) => ({ ...c }))
+      seen.push({ starts: slices.map((s) => s.start), carries })
+      const carry = carries[0]
+      const at = carry ? natural.findIndex((b) => b.top === carry.blockTop) : -1
+      blocks = natural.map((b, i) =>
+        at < 0 || i < at - 1
+          ? b
+          : i === at - 1
+            ? { ...b, height: b.height + carry.carryPx }
+            : {
+                ...b,
+                top: b.top + carry.carryPx,
+                ...(i === at ? { carryAppliedPx: carry.carryPx } : {}),
+              },
+      )
+    }
+    return seen
+  }
+
+  it.each([
+    ['a forced break', [block(340, 100, { breakBefore: true })]],
+    ['keepNext', [block(340, 100, { keepNext: true }), block(440, 400)]],
+    ['a natural turn', [block(340, 600)]],
+  ])('a carried block turned by %s settles: every pass after the first agrees', (_, tail) => {
+    const seen = settle([block(0, 300), block(300, 40, { sideFloatBottom: 580 }), ...tail])
+    expect(seen[0]).toEqual({ starts: [0, 581], carries: [{ blockTop: 340, carryPx: 241.1 }] })
+    for (const pass of seen.slice(1))
+      expect(pass).toEqual({ starts: [0, 581.1], carries: [{ blockTop: 340, carryPx: 241.1 }] })
+  })
+
+  it('a block that fits beside the drawing is never carried, pass after pass', () => {
+    const seen = settle([block(0, 100), block(100, 40, { sideFloatBottom: 380 }), block(140, 300)])
+    for (const pass of seen) expect(pass).toEqual({ starts: [0], carries: [] })
+  })
+
+  it('a carried block with an explicit break keeps its padded space before', () => {
+    const seen = settle([
+      block(0, 300),
+      block(300, 40, { sideFloatBottom: 580 }),
+      block(340, 300, { breakBefore: true, padBeforePx: 20 }),
+    ])
+    for (const pass of seen.slice(1))
+      expect(pass).toEqual({ starts: [0, 581.1], carries: [{ blockTop: 340, carryPx: 241.1 }] })
+  })
+
+  it('a carried block with an explicit column break keeps its padded space before', () => {
+    const seen = settle([
+      block(0, 500),
+      block(500, 40, { sideFloatBottom: 780 }),
+      block(540, 300, { colBreakBefore: true, padBeforePx: 20 }),
+    ])
+    for (const pass of seen.slice(1))
+      expect(pass).toEqual({ starts: [0, 781.1], carries: [{ blockTop: 540, carryPx: 241.1 }] })
+  })
+
+  it('leaves a turn below the side drawing and a drawing past the body alone', () => {
+    const out: SliceOutputs = { floatPullUps: [], floatCarries: [] }
+    const below = [
+      block(0, 500),
+      block(500, 40, { sideFloatBottom: 600 }),
+      block(540, 100),
+      block(640, 300),
+    ]
+    expect(computeSectionedSlicesF2(below, geoms, 940, out).map((s) => s.start)).toEqual([0, 640])
+    expect(out.floatCarries).toEqual([])
+    const past = [block(0, 500), block(500, 40, { sideFloatBottom: 900 }), block(540, 300)]
+    expect(computeSectionedSlicesF2(past, geoms, 840, out).map((s) => s.start)).toEqual([0, 540])
+    expect(out.floatCarries).toEqual([])
+  })
+
   it('a line-less block taller than a titlePg first page but not than a regular page opens the next page', () => {
     const firstPage: SectionGeom[] = [
       { contentHeight: 800, firstContentHeight: 500, forceBreak: false },
@@ -746,6 +880,55 @@ describe('multi-section slicing', () => {
     ]
     assignSections(blocks, sections)
     expect(blocks.map((b) => b.section)).toEqual([0, 0, 0, 1, 1])
+  })
+
+  it('assignSections: the half of a split paragraph after an unsaved break is in the next section', () => {
+    // Enter leaves both halves with the docxIndex of the paragraph they were
+    const sections = [
+      sec({}, { lastBlockIndex: 0, pendingBreak: true }),
+      sec({}, { firstBlockIndex: 1, lastBlockIndex: 9 }),
+    ]
+    const blocks = [
+      block(0, 10, { docxIndex: 0 }),
+      block(10, 10, { docxIndex: 0 }),
+      block(20, 10, { docxIndex: 0, unsavedSectBreaksBefore: 1 }),
+      block(30, 10, { docxIndex: 0 }),
+      block(40, 10, {}),
+      block(50, 10, { docxIndex: 1 }),
+    ]
+    assignSections(blocks, sections)
+    expect(blocks.map((b) => b.section)).toEqual([0, 0, 1, 1, 1, 1])
+  })
+
+  it('assignSections: two unsaved breaks inside one split paragraph make three sections', () => {
+    const sections = [
+      sec({}, { lastBlockIndex: 4, pendingBreak: true }),
+      sec({}, { firstBlockIndex: 5, lastBlockIndex: 4, pendingBreak: true }),
+      sec({}, { firstBlockIndex: 5, lastBlockIndex: 9 }),
+    ]
+    const blocks = [
+      block(0, 10, { docxIndex: 4 }),
+      block(10, 10, { docxIndex: 4, unsavedSectBreaksBefore: 1 }),
+      block(20, 10, { docxIndex: 4, unsavedSectBreaksBefore: 1 }),
+      block(30, 10, { docxIndex: 5 }),
+    ]
+    assignSections(blocks, sections)
+    expect(blocks.map((b) => b.section)).toEqual([0, 1, 2, 2])
+  })
+
+  it('assignSections: a break the model does not hold leaves a block where its docxIndex puts it', () => {
+    const sections = [
+      sec({}, { lastBlockIndex: 1 }),
+      sec({}, { firstBlockIndex: 2, lastBlockIndex: 9 }),
+    ]
+    const blocks = [
+      block(0, 10, { docxIndex: 0 }),
+      block(10, 10, { docxIndex: 0, unsavedSectBreaksBefore: 1 }),
+      block(20, 10, { docxIndex: 1 }),
+      block(30, 10, { docxIndex: 2, unsavedSectBreaksBefore: 1 }),
+    ]
+    assignSections(blocks, sections)
+    expect(blocks.map((b) => b.section)).toEqual([0, 0, 0, 1])
   })
 })
 
@@ -2190,6 +2373,32 @@ describe('computeSectionedSlicesF2 — mid-paragraph page breaks (innerBreaks)',
     expect(slices.map((s) => [s.start, s.end])).toEqual([
       [0, 107.5],
       [107.5, 157.5],
+    ])
+  })
+
+  it('the text after a leading break keeps its lead space at the new page top', () => {
+    // the window opens 10px up the blank break line (Word keeps the space before there)
+    const geoms = [{ contentHeight: 100, forceBreak: false }]
+    const para = lineBlock(93, [14.5, 20], {
+      innerBreaks: [14.5],
+      leadingBreakCut: true,
+      breakLeadSpacePx: 10,
+    })
+    const slices = computeSectionedSlicesF2([block(0, 93), para, block(127.5, 30)], geoms, 157.5)
+    expect(slices.map((s) => [s.start, s.end])).toEqual([
+      [0, 97.5],
+      [97.5, 157.5],
+    ])
+  })
+
+  it('a break Y just above its line top still cuts at that line, not before the break line', () => {
+    // ink rects are pixel-snapped: the derived line top (21.25) sits under the real one (21.51)
+    const geoms = [{ contentHeight: 100, forceBreak: false }]
+    const para = lineBlock(50, [21.51, 21.51], { innerBreaks: [21.25], leadingBreakCut: true })
+    const slices = computeSectionedSlicesF2([block(0, 50), para, block(93.02, 30)], geoms, 123.02)
+    expect(slices.map((s) => [s.start, s.end])).toEqual([
+      [0, 71.51],
+      [71.51, 123.02],
     ])
   })
 

@@ -24,12 +24,17 @@ import {
   elementDurableId,
   groupChildDurableId,
   listMasterParts,
+  pageMasterPath,
   matchesElementRef,
+  diagramNodeLook,
   parseMasterPart,
+  setDiagramFormat,
+  setDiagramNodeFormat,
   slideDurableId,
+  type DiagramFormatPatch,
 } from '@genoffice/pptx-engine'
 export { elementDurableId, matchesElementRef, slideDurableId }
-import type { OpenedPptx, Slide, SlideElement } from '@genoffice/pptx-engine'
+import type { OpenedPptx, PassthroughElement, Slide, SlideElement } from '@genoffice/pptx-engine'
 
 export class GuidedError extends Error {}
 
@@ -217,10 +222,16 @@ export function opNames(): string[] {
 function resolvePart(ctx: OpContext, op: Op, part: string): Slide {
   let slide = ctx.parts.get(part)
   if (!slide) {
-    const known = listMasterParts(ctx.opened.archive)
-    if (!known.some((p) => p.partPath === part)) {
+    // slide masters and layouts, then the notes and handout masters the deck has
+    const known = [
+      ...listMasterParts(ctx.opened.archive).map((p) => p.partPath),
+      ...(['notes', 'handout'] as const)
+        .map((kind) => pageMasterPath(ctx.opened.archive, kind))
+        .filter((p): p is string => !!p),
+    ]
+    if (!known.includes(part)) {
       throw new GuidedError(
-        `op "${op.op}": no master/layout part "${part}". Available: [${known.map((p) => p.partPath).join(', ')}].`,
+        `op "${op.op}": no master/layout part "${part}". Available: [${known.join(', ')}].`,
       )
     }
     const parsed = parseMasterPart(ctx.opened.archive, part)
@@ -308,6 +319,51 @@ export function resolveElement(
     )
   }
   return { index, slide, el }
+}
+
+/**
+ * The target when it is a real diagram in one of this app's layouts: a format op
+ * on it is laid on the diagram's own parts, for every step at once. Null for any
+ * other element, which the op then resolves as it always did.
+ */
+export function resolveDiagram(
+  ctx: OpContext,
+  op: Op,
+): { index: number; el: PassthroughElement } | null {
+  if (op.group || op.target?.part) return null
+  const { index, slide } = resolveSlide(ctx, op)
+  const id = op.target?.el
+  const el = typeof id === 'string' ? slide.elements.find((x) => matchesElementRef(x, id)) : null
+  return el?.type === 'passthrough' && el.diagram && !el.diagram.textOnly ? { index, el } : null
+}
+
+/**
+ * A format pick on a diagram: on the one item `op.node` names (indexes from the top), else
+ * on every item at once. False when nothing changed.
+ */
+export function formatDiagram(
+  ctx: OpContext,
+  op: Op,
+  diagram: { index: number; el: PassthroughElement },
+  patch: DiagramFormatPatch,
+): boolean {
+  if (op.node === undefined)
+    return setDiagramFormat(ctx.opened, diagram.index, diagram.el.id, patch)
+  const path = op.node
+  if (!Array.isArray(path) || !path.length || !path.every((i) => Number.isInteger(i) && i >= 0)) {
+    throw new GuidedError(
+      `op "${op.op}": "node" is the place of one item of the diagram as indexes from the top, e.g. [1] or [1, 0]; leave it out for every item.`,
+    )
+  }
+  if (patch.fill || patch.lineColor) {
+    const look = diagramNodeLook(ctx.opened, diagram.index, diagram.el.id, path as number[])
+    if (look && !look.hasShape) {
+      throw new GuidedError(
+        `op "${op.op}": that item of the diagram has no shape of its own to fill or outline; it is text in the shape of the item above it.`,
+      )
+    }
+  }
+  return setDiagramNodeFormat(ctx.opened, diagram.index, diagram.el.id, path as number[], patch)
 }
 
 /** Group ops carry the group's top-level id (parse-time or durable); returns the

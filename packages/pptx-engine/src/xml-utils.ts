@@ -170,6 +170,7 @@ const CANONICAL_NS_PREFIX: Record<string, string> = {
   'http://schemas.microsoft.com/office/drawing/2012/chart': 'c15',
   'http://schemas.microsoft.com/office/powerpoint/2010/main': 'p14',
   'http://schemas.microsoft.com/office/powerpoint/2012/main': 'p15',
+  'http://schemas.microsoft.com/office/powerpoint/2015/09/main': 'p159',
   'http://schemas.microsoft.com/office/powerpoint/2015/main': 'p159',
   'urn:schemas-microsoft-com:vml': 'v',
   'http://schemas.openxmlformats.org/package/2006/relationships': '',

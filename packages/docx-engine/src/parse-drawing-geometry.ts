@@ -9,6 +9,7 @@ import type {
   TextGlow,
   TextOutline,
   TextFill,
+  TextFillRect,
   TextFillStop,
   TextReflection,
   TextShadow,
@@ -439,6 +440,28 @@ export function resolveAnchorPagePos(
 }
 
 /**
+ * X of a drawing anchored to a side-margin strip (relativeFrom leftMargin /
+ * rightMargin, by posOffset or wp:align inside the strip), as an EMU offset
+ * from the text area's left edge. Undefined for every other anchor.
+ */
+export function sideMarginXEmu(
+  meta: DrawingAnchorMeta,
+  sect: SectionSettings | undefined,
+): number | undefined {
+  if (!sect || (meta.relH !== 'leftMargin' && meta.relH !== 'rightMargin')) return undefined
+  const left = meta.relH === 'leftMargin'
+  const stripW = (left ? sect.marginLeft : sect.marginRight) * EMU_PER_TWIP
+  const origin = left
+    ? -stripW
+    : (sect.pageWidth - sect.marginLeft - sect.marginRight) * EMU_PER_TWIP
+  if (meta.offsetXEmu !== undefined) return origin + meta.offsetXEmu
+  const w = meta.extentXEmu ?? 0
+  if (meta.alignH === 'center') return origin + Math.round((stripW - w) / 2)
+  if (meta.alignH === 'right') return origin + stripW - w
+  return meta.alignH === 'left' ? origin : undefined
+}
+
+/**
  * Page/margin-relative V placement (wp14:pctPosVOffset or wp:align) as an EMU
  * offset from the body top, independent of how X is anchored. Undefined for
  * plain posOffset or paragraph/line-relative anchors.
@@ -591,6 +614,59 @@ function w14OpacityOf(node: XNode): number | undefined {
   return raw > 0 && raw <= 100000 ? Math.round((1 - raw / 100000) * 1000) / 1000 : undefined
 }
 
+const LUM_ONLY: ReadonlySet<string> = new Set(['w14:lumMod', 'w14:lumOff', 'w14:alpha'])
+
+/**
+ * The colour of a stop as a base made brighter or darker, where its
+ * transforms are the pair Office writes for a brightness: lumMod + lumOff
+ * making 100%, or a lumMod alone.
+ */
+function w14BrightnessOf(
+  node: XNode,
+  theme?: ThemeColors | null,
+): { base: string; brightness: number } | undefined {
+  const colorNode = findChild(node, 'w14:srgbClr') ?? findChild(node, 'w14:schemeClr')
+  if (!colorNode) return undefined
+  const kids = childrenOf(colorNode)
+  const other = (kid: XNode) => {
+    const name = nameOf(kid)
+    return name !== undefined && !LUM_ONLY.has(name)
+  }
+  if (kids.some(other)) return undefined
+  const val = (name: string): number | null => {
+    const kid = findChild(colorNode, name)
+    if (!kid) return null
+    const v = parseInt(attrsOf(kid)['w14:val'] ?? '', 10)
+    return Number.isFinite(v) && v >= 0 && v <= 100000 ? v : NaN
+  }
+  const mod = val('w14:lumMod')
+  const off = val('w14:lumOff')
+  if (mod === null || Number.isNaN(mod) || Number.isNaN(off)) return undefined
+  const brightness =
+    off === null || off === 0 ? (mod - 100000) / 1000 : mod + off === 100000 ? off / 1000 : null
+  if (brightness === null || brightness === 0) return undefined
+  let base: string | undefined = attrsOf(colorNode)['w14:val']
+  if (nameOf(colorNode) === 'w14:schemeClr') {
+    const slot = SCHEME_CLR_SLOTS[base ?? '']
+    if (!slot) return undefined
+    base = (theme?.[slot] as string | undefined) ?? DEFAULT_THEME_COLORS[slot]
+  }
+  const hex = (base ?? '').trim().toUpperCase()
+  return /^[0-9A-F]{6}$/.test(hex) ? { base: hex, brightness } : undefined
+}
+
+/** w14:fillToRect of a path gradient, the sides it leaves out being 0; a path without one starts at the centre */
+function w14FillToRectOf(pathNode: XNode): TextFillRect | undefined {
+  const node = findChild(pathNode, 'w14:fillToRect')
+  if (!node) return undefined
+  const attrs = attrsOf(node)
+  const side = (name: string): number => {
+    const v = parseInt(attrs[name] ?? '', 10)
+    return Number.isFinite(v) ? v : 0
+  }
+  return { l: side('w14:l'), t: side('w14:t'), r: side('w14:r'), b: side('w14:b') }
+}
+
 /** w14:textFill as it is: no fill, a colour with its transparency, or a gradient with its stops */
 export function w14TextFillOf(rPr: XNode, theme?: ThemeColors | null): TextFill | undefined {
   const tf = findChild(rPr, 'w14:textFill')
@@ -617,17 +693,26 @@ export function w14TextFillOf(rPr: XNode, theme?: ThemeColors | null): TextFill 
       pos: Math.min(1, pos / 100000),
       color: rgbHex(rgb),
       ...(alpha !== undefined ? { alpha } : {}),
+      ...w14BrightnessOf(gs, theme),
     })
   }
   if (stops.length === 0) return undefined
   stops.sort((a, b) => a.pos - b.pos)
-  const ang = parseInt(attrsOf(findChild(grad, 'w14:lin') ?? {})['w14:ang'] ?? '', 10)
-  const path = attrsOf(findChild(grad, 'w14:path') ?? {})['w14:path']
+  const lin = attrsOf(findChild(grad, 'w14:lin') ?? {})
+  const ang = parseInt(lin['w14:ang'] ?? '', 10)
+  const scaled = lin['w14:scaled'] === '1' || lin['w14:scaled'] === 'true'
+  const pathNode = findChild(grad, 'w14:path')
+  const path = attrsOf(pathNode ?? {})['w14:path']
+  const spreads = pathNode && (path === 'circle' || path === 'rect' || path === 'shape')
+  const rect = spreads ? w14FillToRectOf(pathNode) : undefined
+  const centred = !!rect && [rect.l, rect.t, rect.r, rect.b].every((side) => side === 50000)
   return {
     kind: 'gradient',
     stops,
     angleDeg: Number.isFinite(ang) ? Math.round(ang / 600) / 100 : 0,
-    ...(path === 'circle' || path === 'rect' || path === 'shape' ? { path } : {}),
+    ...(scaled && !spreads ? { scaled } : {}),
+    ...(spreads ? { path } : {}),
+    ...(rect && !centred ? { fillToRect: rect } : {}),
   }
 }
 

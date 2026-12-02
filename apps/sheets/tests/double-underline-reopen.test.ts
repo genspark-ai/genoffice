@@ -86,7 +86,7 @@ describe('double underline after saving and reopening', () => {
     expect(parsePreloadStyle({ ...plain, underlineStyle: 'double' }).underlineStyle).toBe('double')
     expect(parsePreloadStyle(plain).underlineStyle).toBeUndefined()
     // A foreign writer's <u val> token degrades to plain single instead of
-    // failing the whole load (#2912).
+    // failing the whole load (genoffice#2912).
     const degraded = parsePreloadStyle({ ...plain, underlineStyle: 'wavy' })
     expect(degraded.underlineStyle).toBeUndefined()
     expect(degraded.underline).toBe(true)

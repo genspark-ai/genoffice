@@ -1,13 +1,10 @@
 /**
- * Math in a slide: PowerPoint 2010+ stores an equation as a paragraph-level
- * <mc:AlternateContent> whose Choice (a14) carries OMML and whose Fallback is
- * a plain run. The engine keeps that block as a TextRun.rawXml with the
- * linearized text as its display text, so older readers and our renderer see
- * the fallback while PowerPoint shows the typeset formula.
+ * insertEquation: an equation typed as LaTeX, as a paragraph of an existing
+ * text body or in a text box of its own.
  */
 import { latexToOmml } from '@genoffice/docx-engine/math'
-import { addElement, type Paragraph, type TextElement, type TextRun } from '@genoffice/pptx-engine'
-import { ommlToText } from './omml-linear'
+import { addElement, type Paragraph, type TextElement } from '@genoffice/pptx-engine'
+import { equationRun } from '../equation-run'
 import {
   GuidedError,
   register,
@@ -16,26 +13,6 @@ import {
   type Op,
   type OpRecord,
 } from './registry'
-
-const MC_NS = 'http://schemas.openxmlformats.org/markup-compatibility/2006'
-const A14_NS = 'http://schemas.microsoft.com/office/drawing/2010/main'
-const M_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/math'
-
-function escapeText(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-}
-
-/** The run PowerPoint writes for an inline equation, with `text` as its fallback. */
-export function equationRun(latex: string): TextRun {
-  const inner = latexToOmml(latex)
-  const oMath = `<m:oMath xmlns:m="${M_NS}">${inner}</m:oMath>`
-  const text = ommlToText(oMath) || latex.trim()
-  const rawXml =
-    `<mc:AlternateContent xmlns:mc="${MC_NS}"><mc:Choice xmlns:a14="${A14_NS}" Requires="a14">` +
-    `<a14:m><m:oMathPara xmlns:m="${M_NS}"><m:oMathParaPr><m:jc m:val="centerGroup"/></m:oMathParaPr>${oMath}</m:oMathPara></a14:m>` +
-    `</mc:Choice><mc:Fallback><a:r><a:rPr lang="en-US" dirty="0"/><a:t>${escapeText(text)}</a:t></a:r></mc:Fallback></mc:AlternateContent>`
-  return { text, rawXml }
-}
 
 function requireLatex(op: Op): string {
   if (typeof op.latex !== 'string' || !op.latex.trim()) {
@@ -105,7 +82,14 @@ register({
     const paragraph: Paragraph = { runs: [run], align: 'center' }
     if (box) {
       const { slide } = resolveSlide(ctx, op)
-      const el = addElement(slide, { kind: 'textbox', offset: box, paragraphs: [paragraph] })
+      // the text box PowerPoint makes for a new equation: no wrap, no insets, sized by its content
+      const el = addElement(slide, {
+        kind: 'textbox',
+        offset: box,
+        paragraphs: [{ runs: [run] }],
+        bodyPr: { wrap: 'none', insetsEmu: { l: 0, t: 0, r: 0, b: 0 }, autoFit: 'resize' },
+        noFill: true,
+      })
       return { op, created: [el.id], after: { text: run.text } }
     }
     const { el } = resolveElement(ctx, op, { types: ['text', 'shape'] })

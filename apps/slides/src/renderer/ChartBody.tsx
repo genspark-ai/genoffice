@@ -19,6 +19,8 @@ export function ChartBody({
 }) {
   return (
     <>
+      {/* a click anywhere in the frame selects the chart, not only on what it draws */}
+      <Rect x={0} y={0} width={chart.box.w} height={chart.box.h} fill="rgba(0,0,0,0)" />
       {chart.bgFill && (
         <Rect
           x={0}

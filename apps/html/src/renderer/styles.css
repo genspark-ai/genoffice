@@ -2896,14 +2896,14 @@ html.genoffice-popover-open .ribbon-tabs {
 }
 
 .ai-clarify-answered-q {
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--color-text-primary);
   margin: 0 0 2px;
 }
 
 .ai-clarify-answered-a {
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 400;
   color: var(--color-text-secondary);
   margin: 0;

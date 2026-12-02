@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { measureBlocks } from '../src/renderer/pagination'
+import { firstInkedText } from '../src/renderer/pagination-measure'
 
 const rectOf = (top: number, height: number, width = 100) =>
   ({
@@ -155,5 +156,16 @@ describe('measureBlocks — whole-flow break scan (genoffice#526 bucketing)', ()
     expect(blocks[3].height).toBe(30)
     expect(blocks[3].breakAfter).toBe(true)
     expect(blocks[4].emptyPara).toBeUndefined()
+  })
+})
+
+describe('firstInkedText — the line after a leading page break', () => {
+  it('skips the header and footer text of an inline page gap a previous pass inserted', () => {
+    const p = document.createElement('p')
+    p.innerHTML =
+      '<br class="doc-page-br"><span class="page-gap page-gap-inline">' +
+      '<span class="page-hf-footer">footer 16</span><span class="page-hf-header">header</span>' +
+      '</span><span> </span><span>Heading text</span>'
+    expect(firstInkedText(p, p.querySelector('br')!)?.textContent).toBe('Heading text')
   })
 })

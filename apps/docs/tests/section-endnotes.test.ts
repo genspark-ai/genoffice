@@ -91,6 +91,34 @@ describe('section endnotes', () => {
     expect(toTheEnd.tail.map((i) => i.id)).toEqual(['b', 'c', 'd', 'lost'])
   })
 
+  it('the half of a split paragraph after an unsaved break is in the next section', () => {
+    const sectPrXml = '<w:sectPr><w:pgSz w:w="12240"/></w:sectPr>'
+    const { state } = open([
+      para(0, 'split'),
+      para(0, 'in two'),
+      {
+        type: 'docProtected',
+        attrs: { blockType: 'passthrough', genXml: `<w:p><w:pPr>${sectPrXml}</w:pPr></w:p>` },
+      } as never,
+      para(0, 'and three'),
+      para(null, 'typed'),
+      para(1, 'end'),
+    ])
+    const pending = [
+      { lastBlockIndex: 0, sectPrXml, pendingBreak: true },
+      { lastBlockIndex: 1, sectPrXml },
+    ]
+    const blocks = topBlockSections(state.doc, pending)
+    expect(blocks.sectionOf).toEqual([0, 0, 0, 1, 1, 1])
+    expect(blocks.closed).toEqual([true, true])
+    // without the break in the model every half stays with its docxIndex
+    const saved = [
+      { lastBlockIndex: 0, sectPrXml },
+      { lastBlockIndex: 1, sectPrXml },
+    ]
+    expect(topBlockSections(state.doc, saved).sectionOf).toEqual([0, 0, 0, 0, 0, 1])
+  })
+
   it('a section whose break paragraph was deleted hands its notes on', () => {
     const { state } = open([para(0, 'one', 'a'), para(2, 'two', 'b'), para(3, 'break two')])
     const homes = endnoteHomesOf(state.doc, SECTIONS)

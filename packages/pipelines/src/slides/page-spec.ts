@@ -11,13 +11,30 @@
  * this module stays testable in plain Node and usable from the genoffice CLI.
  */
 import {
+  addChart,
   addElement,
   addPicture,
+  appendRawElements,
+  buildTableGridXml,
   createBlankPptx,
   editPictureSrcRect,
+  ensureRunLinkRels,
+  isPresetShapeType,
   openPptx,
   promoteSlideBackground,
   savePptx,
+  setElementEffects,
+  setElementFill,
+  setElementTextBodyProps,
+  setSlideNotes,
+  setSlideSize,
+  setSlideTransition,
+  setPictureOpacity,
+  setShapeCustomGeometry,
+  strokePatchToModel,
+  type CustGeomPathCmd,
+  type NewChartKind,
+  type NewTableCellSpec,
   type Paragraph,
   type TextElement,
   type TextRun,
@@ -25,38 +42,69 @@ import {
 import { buildRenderSlide, EMU_PER_PX_96, type FontMetricsProvider } from '@genoffice/pptx-render'
 import { coverCropFractions } from './cover-crop'
 import { parseLenientJson } from './lenient-json'
+import { pathBounds, svgPathToCmds } from './svg-path'
 
 export const SPEC_CANVAS_W = 1280
 export const SPEC_CANVAS_H = 720
 
-const MAX_ELEMENTS = 48
+export interface SlideSizeEmu {
+  cx: number
+  cy: number
+}
+
+const MIN_SLIDE_EMU = 914400
+const MAX_SLIDE_EMU = 51206400
+
+/** A size a .pptx can store (1 to 56 inches a side), or undefined. */
+export function validSlideSize(v: unknown): SlideSizeEmu | undefined {
+  const { cx, cy } = (v && typeof v === 'object' ? v : {}) as { cx?: unknown; cy?: unknown }
+  const side = (n: unknown): n is number =>
+    typeof n === 'number' && Number.isInteger(n) && n >= MIN_SLIDE_EMU && n <= MAX_SLIDE_EMU
+  return side(cx) && side(cy) ? { cx, cy } : undefined
+}
+
+/** The spec canvas of a slide size: its extent in px at 96 dpi, so 1 px stays 0.75 pt on every size. */
+export function canvasForSlideSize(size: SlideSizeEmu): { w: number; h: number } {
+  return { w: Math.round(size.cx / EMU_PER_PX_96), h: Math.round(size.cy / EMU_PER_PX_96) }
+}
+
+const MAX_ELEMENTS = 120
 const MAX_IMAGES = 8
 const MAX_TEXT_LEN = 4000
+const MAX_TABLES = 4
+const MAX_TABLE_ROWS = 40
+const MAX_TABLE_COLS = 20
+const MAX_CHARTS = 4
+const MAX_CHART_CATEGORIES = 60
+const MAX_CHART_SERIES = 12
 
-/** Preset geometries the spec may use; unknown kinds fall back to rect instead of emitting invalid prst XML. */
-const SHAPE_KINDS = new Set([
-  'rect',
-  'roundRect',
-  'ellipse',
-  'triangle',
-  'rightArrow',
-  'leftArrow',
-  'upArrow',
-  'downArrow',
-  'chevron',
-  'diamond',
-  'parallelogram',
-  'trapezoid',
-  'hexagon',
-  'pentagon',
-  'pie',
-  'donut',
-  'star5',
-  'heart',
-  'cloud',
+const MAX_NOTES_LEN = 8000
+
+const CHART_KINDS = new Set<SpecChartKind>([
+  'bar',
+  'barStacked',
+  'barPercentStacked',
   'line',
-  'lineArrow',
+  'area',
+  'areaStacked',
+  'areaPercentStacked',
+  'bubble',
+  'pie',
+  'doughnut',
+  'scatter',
+  'radar',
+  'comboBarLine',
 ])
+const HORIZONTAL_KINDS = new Set<SpecChartKind>(['bar', 'barStacked', 'barPercentStacked'])
+/** The 2006 transitions: every reader plays them as written. */
+const TRANSITIONS = ['fade', 'push', 'wipe', 'split', 'cover'] as const
+export type SpecTransition = (typeof TRANSITIONS)[number]
+const LEGEND_POS = { top: 't', bottom: 'b', left: 'l', right: 'r', none: 'none' } as const
+
+const LINE_KINDS = new Set(['line', 'lineArrow', 'lineArrowDouble'])
+const MAX_PATH_LEN = 20000
+/** Custom-geometry units per path unit: the part stores integers, an icon's 24-unit box needs the decimals. */
+const PATH_SCALE = 1000
 
 export interface SpecRun {
   text: string
@@ -65,6 +113,16 @@ export interface SpecRun {
   italic?: boolean
   color?: string
   font?: string
+  /** letter spacing in pt (may be negative) */
+  spacingPt?: number
+  underline?: boolean
+  strike?: boolean
+  baseline?: 'super' | 'sub'
+  highlight?: string
+  /** http(s) URL the run links to */
+  link?: string
+  /** The run is the slide's number, kept right when slides move; `text` is the value shown until then */
+  field?: 'slideNumber'
 }
 
 export interface SpecParagraph {
@@ -73,7 +131,10 @@ export interface SpecParagraph {
   lineSpacingPct?: number
   spaceBeforePt?: number
   spaceAfterPt?: number
-  bullet?: boolean
+  /** true = a bullet; 'number' = 1. 2. 3. */
+  bullet?: boolean | 'number'
+  /** indent level 0 to 8 */
+  level?: number
 }
 
 interface SpecBase {
@@ -83,38 +144,128 @@ interface SpecBase {
   h: number
 }
 
+/** Drop shadow in canvas px, as in CSS box-shadow; `inset` draws it inside the shape. */
+export interface SpecShadow {
+  color: string
+  x: number
+  y: number
+  blur: number
+  inset?: boolean
+}
+
 export interface SpecShape extends SpecBase {
   type: 'shape'
   shape: string
   fill?: string
-  stroke?: { color: string; widthPt: number }
+  /** Gradient fill; wins over `fill`. Linear angle in degrees clockwise: 0 runs left to right, 90 top to bottom; `radial` spreads from the center. */
+  gradient?: { angle: number; radial?: boolean; stops: { pos: number; color: string }[] }
+  stroke?: { color: string; widthPt: number; dash?: 'dash' | 'dot' }
+  shadow?: SpecShadow
+  /** Soft halo around the shape; radius in canvas px */
+  glow?: { color: string; radius: number }
+  /** `shape: "path"`: outline commands in path units, stretched from `box` onto the element box */
+  path?: { cmds: CustGeomPathCmd[]; box: { x: number; y: number; w: number; h: number } }
+  /** degrees clockwise around the box center */
+  rot?: number
   paragraphs?: SpecParagraph[]
   valign?: 'top' | 'middle' | 'bottom'
   /** mirror the shape horizontally (an arrow points the other way) */
   flipH?: boolean
   /** mirror vertically; a `line` box draws bottom-left to top-right */
   flipV?: boolean
+  /** roundRect corner radius in canvas px; absent keeps PowerPoint's default rounding */
+  radius?: number
 }
 
 export interface SpecText extends SpecBase {
   type: 'text'
   paragraphs: SpecParagraph[]
   valign?: 'top' | 'middle' | 'bottom'
+  /** East Asian vertical writing: lines run top to bottom, columns right to left */
+  vertical?: boolean
+  rot?: number
 }
 
 export interface SpecImage extends SpecBase {
   type: 'image'
   url: string
+  /** Crop to an ellipse, or to rounded corners of `radius` canvas px */
+  mask?: 'ellipse'
+  radius?: number
+  /** 0 to 1 */
+  opacity?: number
+  /** Which part of the picture the cover crop keeps: 0 to 1 across and down, the center when absent */
+  focus?: { x: number; y: number }
+  shadow?: SpecShadow
+  rot?: number
 }
 
-export type SpecElement = SpecShape | SpecText | SpecImage
+export interface SpecTableCell {
+  paragraphs: SpecParagraph[]
+  fill?: string
+  valign?: 'top' | 'middle' | 'bottom'
+  colSpan?: number
+  rowSpan?: number
+}
+
+export interface SpecTable extends SpecBase {
+  type: 'table'
+  /** Row-major; a cell covered by a neighbour's colSpan/rowSpan is not listed (as in HTML). */
+  rows: SpecTableCell[][]
+  /** Relative column widths / row heights; scaled to fill w and h. */
+  colWidths?: number[]
+  rowHeights?: number[]
+  border?: { color: string; widthPt: number; sides?: 'all' | 'horizontal' }
+  /** Cell padding in canvas px: left/right and top/bottom; absent keeps PowerPoint's default margins */
+  padding?: { x: number; y: number }
+}
+
+export type SpecChartKind = Extract<
+  NewChartKind,
+  | 'bar'
+  | 'barStacked'
+  | 'barPercentStacked'
+  | 'line'
+  | 'area'
+  | 'areaStacked'
+  | 'areaPercentStacked'
+  | 'pie'
+  | 'doughnut'
+  | 'scatter'
+  | 'bubble'
+  | 'radar'
+  | 'comboBarLine'
+>
+
+export interface SpecChart extends SpecBase {
+  type: 'chart'
+  chart: SpecChartKind
+  categories: string[]
+  series: { name: string; values: number[] }[]
+  title?: string
+  colors?: string[]
+  /** Color of the chart's own text; absent takes the color most of the page's text is set in */
+  color?: string
+  legend?: keyof typeof LEGEND_POS
+  dataLabels?: boolean
+  /** the bar kinds only: horizontal bars */
+  horizontal?: boolean
+  holeSizePct?: number
+}
+
+export type SpecElement = SpecShape | SpecText | SpecImage | SpecTable | SpecChart
 
 export interface PageSpec {
   background?: string
   elements: SpecElement[]
+  /** Speaker notes, paragraphs separated by newlines */
+  notes?: string
+  /** How the show moves onto this slide */
+  transition?: SpecTransition
 }
 
 const EMU_PER_PT = 12700
+const LIST_INDENT_EMU = 228600
 
 function asRecord(v: unknown): Record<string, unknown> {
   return v && typeof v === 'object' ? (v as Record<string, unknown>) : {}
@@ -168,12 +319,38 @@ export interface ParseSpecOptions {
   localImages?: boolean
 }
 
+/** Set on the elements a layout container was expanded into (layout-containers.ts). */
+export const ELEMENT_NAME_KEY = '_from'
+/** Set on a page by a pass that ran before the parser and has warnings of its own to report. */
+export const PAGE_WARNINGS_KEY = '_warnings'
+
+function elementName(rawEl: unknown, index: number): string {
+  const from = asRecord(rawEl)[ELEMENT_NAME_KEY]
+  return typeof from === 'string' && /^\d{1,3}(\.\d{1,3}){0,6}$/.test(from) ? from : String(index)
+}
+
+export interface ParsedPageSpec {
+  ok: true
+  spec: PageSpec
+  warnings: string[]
+  /** For each kept element, the number the warnings call it by: its index in the author's array, or `3.1` for child 1 of the container at 3 */
+  names: string[]
+}
+
 export function parsePageSpec(
   raw: string,
   canvasW = SPEC_CANVAS_W,
   canvasH = SPEC_CANVAS_H,
   opts: ParseSpecOptions = {},
-): { ok: true; spec: PageSpec; warnings: string[] } | { ok: false; error: string } {
+): ParsedPageSpec | { ok: false; error: string } {
+  const found = extractPageSpecJson(raw)
+  return found.ok ? parsePageSpecObject(found.value, canvasW, canvasH, opts) : found
+}
+
+/** The JSON object in raw model output, fences and prose around it ignored; not yet validated. */
+export function extractPageSpecJson(
+  raw: string,
+): { ok: true; value: unknown } | { ok: false; error: string } {
   const text = String(raw ?? '')
   const start = text.indexOf('{')
   if (start < 0) return { ok: false, error: 'no JSON object found in the output' }
@@ -191,7 +368,7 @@ export function parsePageSpec(
     if (wide.ok) result = wide
   }
   if (!result.ok) return { ok: false, error: `invalid JSON: ${result.error}` }
-  return parsePageSpecObject(result.value, canvasW, canvasH, opts)
+  return { ok: true, value: result.value }
 }
 
 /** Same validation as parsePageSpec for an already-parsed JSON value (one page of a deck spec). */
@@ -200,21 +377,24 @@ export function parsePageSpecObject(
   canvasW = SPEC_CANVAS_W,
   canvasH = SPEC_CANVAS_H,
   opts: ParseSpecOptions = {},
-): { ok: true; spec: PageSpec; warnings: string[] } | { ok: false; error: string } {
+): ParsedPageSpec | { ok: false; error: string } {
   const root = asRecord(parsed)
   const rawEls = Array.isArray(root.elements) ? root.elements : []
   if (rawEls.length === 0) return { ok: false, error: 'the "elements" array is missing or empty' }
 
-  const warnings: string[] = []
+  // what an earlier pass over the page (style names) could not resolve
+  const warnings: string[] = Array.isArray(root[PAGE_WARNINGS_KEY])
+    ? (root[PAGE_WARNINGS_KEY] as unknown[]).filter((w): w is string => typeof w === 'string')
+    : []
   const elements: SpecElement[] = []
-  /** Index each retained element had in the model's own array, so duplicate
-      advice still names the element numbers the model wrote. */
-  const keptRawIdx: number[] = []
-  const keep = (el: SpecElement, rawIdx: number): void => {
+  const keptNames: string[] = []
+  const keep = (el: SpecElement, name: string): void => {
     elements.push(el)
-    keptRawIdx.push(rawIdx)
+    keptNames.push(name)
   }
   let images = 0
+  let tables = 0
+  let charts = 0
 
   const parseParagraphs = (v: unknown): SpecParagraph[] => {
     if (!Array.isArray(v)) return []
@@ -225,8 +405,11 @@ export function parsePageSpecObject(
       const runs: SpecRun[] = []
       for (const r of runsRaw) {
         const rr = asRecord(r)
-        const t = typeof rr.text === 'string' ? rr.text.slice(0, MAX_TEXT_LEN) : ''
+        const field = rr.field === 'slideNumber'
+        const typed = typeof rr.text === 'string' ? rr.text.slice(0, MAX_TEXT_LEN) : ''
+        const t = field && !typed.trim() ? '1' : typed
         const sizePt = num(rr.sizePt)
+        const spacingPt = num(rr.spacingPt)
         runs.push({
           text: t,
           ...(sizePt ? { sizePt: Math.min(Math.max(sizePt, 6), 160) } : {}),
@@ -236,6 +419,15 @@ export function parsePageSpecObject(
           ...(typeof rr.font === 'string' && rr.font.trim()
             ? { font: rr.font.trim().slice(0, 80) }
             : {}),
+          ...(spacingPt ? { spacingPt: Math.min(Math.max(spacingPt, -10), 40) } : {}),
+          ...(rr.underline === true ? { underline: true } : {}),
+          ...(rr.strike === true ? { strike: true } : {}),
+          ...(rr.baseline === 'super' || rr.baseline === 'sub' ? { baseline: rr.baseline } : {}),
+          ...(normColor(rr.highlight) ? { highlight: normColor(rr.highlight)!.slice(0, 7) } : {}),
+          ...(typeof rr.link === 'string' && /^https?:\/\/\S+$/i.test(rr.link.trim())
+            ? { link: rr.link.trim().slice(0, 2000) }
+            : {}),
+          ...(field ? { field: 'slideNumber' as const } : {}),
         })
       }
       if (runs.length === 0) runs.push({ text: '' })
@@ -243,6 +435,7 @@ export function parsePageSpecObject(
       const lineSpacingPct = num(pr.lineSpacingPct)
       const spaceBeforePt = num(pr.spaceBeforePt)
       const spaceAfterPt = num(pr.spaceAfterPt)
+      const level = num(pr.level)
       out.push({
         runs,
         ...(align === 'left' || align === 'center' || align === 'right' || align === 'justify'
@@ -255,13 +448,15 @@ export function parsePageSpecObject(
         ...(spaceAfterPt !== undefined
           ? { spaceAfterPt: Math.min(Math.max(spaceAfterPt, 0), 96) }
           : {}),
-        ...(pr.bullet === true ? { bullet: true } : {}),
+        ...(pr.bullet === true || pr.bullet === 'number' ? { bullet: pr.bullet } : {}),
+        ...(level && level >= 1 ? { level: Math.min(Math.floor(level), 8) } : {}),
       })
     }
     return out
   }
 
-  for (const [i, rawEl] of rawEls.entries()) {
+  for (const [at, rawEl] of rawEls.entries()) {
+    const i = elementName(rawEl, at)
     if (elements.length >= MAX_ELEMENTS) {
       warnings.push(`element cap ${MAX_ELEMENTS} reached; the rest were dropped`)
       break
@@ -288,7 +483,23 @@ export function parsePageSpecObject(
       warnings.push(`element ${i}: outside the ${canvasW}x${canvasH} canvas, dropped`)
       continue
     }
-    const base = { x: cx, y: cy, w: cw, h: ch }
+    const rotRaw = num(el.rot)
+    const rot = rotRaw ? ((rotRaw % 360) + 360) % 360 : 0
+    // A picture or a textless shape may run past the canvas (a circle half off a corner);
+    // anything that carries content is pulled back inside.
+    const bleeds =
+      el.type === 'image' ||
+      (el.type === 'shape' &&
+        !parseParagraphs(el.paragraphs).some((p) => p.runs.some((r) => r.text.trim())))
+    const base = bleeds
+      ? {
+          x: Math.max(x, -2 * canvasW),
+          y: Math.max(y, -2 * canvasH),
+          w: Math.min(w, 4 * canvasW),
+          h: Math.min(h, 4 * canvasH),
+        }
+      : { x: cx, y: cy, w: cw, h: ch }
+    const turned = rot ? { rot } : {}
     const type = el.type
 
     if (type === 'image') {
@@ -305,7 +516,32 @@ export function parsePageSpecObject(
         continue
       }
       images += 1
-      keep({ type: 'image', url, ...base }, i)
+      const imgRadius = num(el.radius)
+      const opacity = num(el.opacity)
+      const imgShadow = parseShadow(el.shadow)
+      const focusRaw = Array.isArray(el.focus) ? el.focus.map((v) => num(v)) : []
+      const unit = (v: number) => Math.min(Math.max(v, 0), 1)
+      const focus =
+        focusRaw.length === 2 && focusRaw[0] !== undefined && focusRaw[1] !== undefined
+          ? { x: unit(focusRaw[0]), y: unit(focusRaw[1]) }
+          : undefined
+      keep(
+        {
+          type: 'image',
+          url,
+          ...base,
+          ...(el.mask === 'ellipse'
+            ? { mask: 'ellipse' as const }
+            : imgRadius && imgRadius > 0
+              ? { radius: Math.min(imgRadius, Math.min(base.w, base.h) / 2) }
+              : {}),
+          ...(opacity !== undefined && opacity < 1 ? { opacity: Math.max(opacity, 0) } : {}),
+          ...(focus && (focus.x !== 0.5 || focus.y !== 0.5) ? { focus } : {}),
+          ...(imgShadow ? { shadow: imgShadow } : {}),
+          ...turned,
+        },
+        i,
+      )
       continue
     }
 
@@ -322,6 +558,8 @@ export function parsePageSpecObject(
           ...base,
           paragraphs,
           ...(valign === 'top' || valign === 'middle' || valign === 'bottom' ? { valign } : {}),
+          ...(el.vertical === true ? { vertical: true } : {}),
+          ...turned,
         },
         i,
       )
@@ -330,7 +568,14 @@ export function parsePageSpecObject(
 
     if (type === 'shape') {
       let shape = typeof el.shape === 'string' ? el.shape.trim() : 'rect'
-      if (!SHAPE_KINDS.has(shape)) {
+      let path: SpecShape['path']
+      if (shape === 'path') {
+        path = parsePath(el.path, el.viewBox)
+        if (!path) {
+          warnings.push(`element ${i}: shape "path" without usable path data, dropped`)
+          continue
+        }
+      } else if (!LINE_KINDS.has(shape) && !isPresetShapeType(shape)) {
         warnings.push(`element ${i}: unknown shape "${shape}", using rect`)
         shape = 'rect'
       }
@@ -338,14 +583,31 @@ export function parsePageSpecObject(
       const strokeRec = asRecord(el.stroke)
       const strokeColor = normColor(strokeRec.color)
       const strokeWidth = num(strokeRec.widthPt)
+      const dash: 'dash' | 'dot' | undefined =
+        strokeRec.dash === 'dash' || strokeRec.dash === 'dot' ? strokeRec.dash : undefined
       const stroke = strokeColor
-        ? { color: strokeColor, widthPt: Math.min(Math.max(strokeWidth ?? 1, 0.25), 24) }
+        ? {
+            color: strokeColor,
+            widthPt: Math.min(Math.max(strokeWidth ?? 1, 0.25), 24),
+            ...(dash ? { dash } : {}),
+          }
         : undefined
-      const isLine = shape === 'line' || shape === 'lineArrow'
-      if (!fill && !stroke && !isLine) {
+      const gradient = parseGradient(el.gradient)
+      const shadow = parseShadow(el.shadow)
+      const isLine = LINE_KINDS.has(shape)
+      const glowRec = asRecord(el.glow)
+      const glowColor = normColor(glowRec.color)
+      const glowRadius = num(glowRec.radius)
+      if (!fill && !gradient && !stroke && !isLine) {
         warnings.push(`element ${i}: shape without fill or stroke, dropped`)
         continue
       }
+      const radiusRaw = num(el.radius)
+      const radius =
+        radiusRaw !== undefined && radiusRaw >= 0 && (shape === 'rect' || shape === 'roundRect')
+          ? Math.min(radiusRaw, Math.min(base.w, base.h) / 2)
+          : undefined
+      if (radius) shape = 'roundRect'
       const paragraphs = parseParagraphs(el.paragraphs)
       const valign = el.valign
       keep(
@@ -354,11 +616,167 @@ export function parsePageSpecObject(
           shape,
           ...base,
           ...(fill ? { fill } : {}),
+          ...(gradient && !isLine ? { gradient } : {}),
           ...(stroke ? { stroke } : {}),
+          ...(shadow && !isLine ? { shadow } : {}),
+          ...(glowColor && glowRadius && glowRadius > 0 && !isLine
+            ? { glow: { color: glowColor, radius: Math.min(glowRadius, 100) } }
+            : {}),
+          ...(path ? { path } : {}),
+          ...turned,
           ...(paragraphs.some((p) => p.runs.some((r) => r.text.trim())) ? { paragraphs } : {}),
           ...(valign === 'top' || valign === 'middle' || valign === 'bottom' ? { valign } : {}),
           ...(el.flipH === true ? { flipH: true } : {}),
           ...(el.flipV === true ? { flipV: true } : {}),
+          ...(radius !== undefined && shape === 'roundRect' ? { radius } : {}),
+        },
+        i,
+      )
+      continue
+    }
+
+    if (type === 'table') {
+      if (tables >= MAX_TABLES) {
+        warnings.push(`element ${i}: table cap ${MAX_TABLES} reached, dropped`)
+        continue
+      }
+      const defaults = {
+        sizePt: num(el.sizePt),
+        color: normColor(el.color),
+        font:
+          typeof el.font === 'string' && el.font.trim() ? el.font.trim().slice(0, 80) : undefined,
+      }
+      const rowsRaw = (Array.isArray(el.rows) ? el.rows : []).slice(0, MAX_TABLE_ROWS)
+      const rows = rowsRaw.map((row) =>
+        (Array.isArray(row) ? row : [])
+          .slice(0, MAX_TABLE_COLS)
+          .map((cell) => parseTableCell(cell, defaults, parseParagraphs)),
+      )
+      if (
+        !rows.some((row) =>
+          row.some((c) => c.paragraphs.some((p) => p.runs.some((r) => r.text.trim()))),
+        )
+      ) {
+        warnings.push(`element ${i}: table without any cell text, dropped`)
+        continue
+      }
+      if (Array.isArray(el.rows) && el.rows.length > MAX_TABLE_ROWS) {
+        warnings.push(
+          `element ${i}: table row cap ${MAX_TABLE_ROWS} reached; the rest were dropped`,
+        )
+      }
+      const borderRec = asRecord(el.border)
+      const borderColor = normColor(borderRec.color)
+      const sizes = (v: unknown): number[] | undefined => {
+        if (!Array.isArray(v)) return undefined
+        const out = v.map((n) => num(n))
+        return out.every((n) => n !== undefined && n > 0) ? (out as number[]) : undefined
+      }
+      const colWidths = sizes(el.colWidths)
+      const rowHeights = sizes(el.rowHeights)
+      const padRaw = Array.isArray(el.padding) ? el.padding : [el.padding, el.padding]
+      const padX = num(padRaw[0])
+      const padY = num(padRaw[1])
+      const pad = (v: number) => Math.min(Math.max(v, 0), 60)
+      tables += 1
+      keep(
+        {
+          type: 'table',
+          ...base,
+          rows,
+          ...(colWidths ? { colWidths } : {}),
+          ...(rowHeights ? { rowHeights } : {}),
+          ...(padX !== undefined && padY !== undefined
+            ? { padding: { x: pad(padX), y: pad(padY) } }
+            : {}),
+          ...(borderColor
+            ? {
+                border: {
+                  color: borderColor,
+                  widthPt: Math.min(Math.max(num(borderRec.widthPt) ?? 1, 0.25), 12),
+                  ...(borderRec.sides === 'horizontal' ? { sides: 'horizontal' as const } : {}),
+                },
+              }
+            : {}),
+        },
+        i,
+      )
+      continue
+    }
+
+    if (type === 'chart') {
+      if (charts >= MAX_CHARTS) {
+        warnings.push(`element ${i}: chart cap ${MAX_CHARTS} reached, dropped`)
+        continue
+      }
+      const kind = el.chart as SpecChartKind
+      if (!CHART_KINDS.has(kind)) {
+        warnings.push(`element ${i}: unknown chart "${String(el.chart)}", dropped`)
+        continue
+      }
+      const categories = (Array.isArray(el.categories) ? el.categories : [])
+        .slice(0, MAX_CHART_CATEGORIES)
+        .map((c) => String(c ?? '').slice(0, 200))
+      const series: SpecChart['series'] = []
+      for (const [si, sRaw] of (Array.isArray(el.series) ? el.series : []).entries()) {
+        if (series.length >= MAX_CHART_SERIES) break
+        const sr = asRecord(sRaw)
+        const values = (Array.isArray(sr.values) ? sr.values : []).map((v) => num(v))
+        // A hole in the data stays a hole: a made-up 0 would be drawn as a real figure.
+        if (values.length === 0 || values.some((v) => v === undefined)) {
+          warnings.push(
+            `element ${i}: chart series ${si} has missing or non-numeric values, dropped`,
+          )
+          continue
+        }
+        if (values.length !== categories.length) {
+          warnings.push(
+            `element ${i}: chart series ${si} has ${values.length} values for ${categories.length} categories`,
+          )
+        }
+        series.push({
+          name: typeof sr.name === 'string' ? sr.name.slice(0, 200) : `Series ${si + 1}`,
+          values: (values as number[]).slice(0, categories.length),
+        })
+      }
+      if (categories.length === 0 || series.length === 0) {
+        warnings.push(
+          `element ${i}: chart needs categories and at least one numeric series, dropped`,
+        )
+        continue
+      }
+      const colors = (Array.isArray(el.colors) ? el.colors : [])
+        .map((c) => normColor(c)?.slice(0, 7))
+        .filter((c): c is string => !!c)
+      if (kind === 'bubble' && series.length % 2) {
+        warnings.push(
+          `element ${i}: a bubble chart takes series in pairs (values, then sizes); ${series.length < 2 ? 'dropped' : 'the last series was dropped'}`,
+        )
+        series.pop()
+        if (series.length === 0) continue
+      }
+      const hole = num(el.holeSizePct)
+      charts += 1
+      keep(
+        {
+          type: 'chart',
+          ...base,
+          chart: kind,
+          categories,
+          series,
+          ...(typeof el.title === 'string' && el.title.trim()
+            ? { title: el.title.trim().slice(0, 200) }
+            : {}),
+          ...(colors.length ? { colors } : {}),
+          ...(normColor(el.color) ? { color: normColor(el.color)!.slice(0, 7) } : {}),
+          ...(typeof el.legend === 'string' && el.legend in LEGEND_POS
+            ? { legend: el.legend as keyof typeof LEGEND_POS }
+            : {}),
+          ...(el.dataLabels === true ? { dataLabels: true } : {}),
+          ...(el.horizontal === true && HORIZONTAL_KINDS.has(kind) ? { horizontal: true } : {}),
+          ...(hole !== undefined && kind === 'doughnut'
+            ? { holeSizePct: Math.min(Math.max(hole, 10), 90) }
+            : {}),
         },
         i,
       )
@@ -374,15 +792,190 @@ export function parsePageSpecObject(
       error: `no valid elements (${warnings.join('; ') || 'all dropped'})`,
     }
   }
-  warnings.push(...duplicateTextWarnings(elements, keptRawIdx))
+  warnings.push(...duplicateTextWarnings(elements, keptNames))
+  const notes = typeof root.notes === 'string' ? root.notes.trim().slice(0, MAX_NOTES_LEN) : ''
+  const transition = TRANSITIONS.find((t) => t === root.transition)
+  if (root.transition != null && root.transition !== 'none' && !transition) {
+    warnings.push(
+      `unknown transition "${String(root.transition)}", left out (one of ${TRANSITIONS.join(', ')})`,
+    )
+  }
   return {
     ok: true,
     spec: {
       ...(normColor(root.background) ? { background: normColor(root.background) } : {}),
       elements,
+      ...(notes ? { notes } : {}),
+      ...(transition ? { transition } : {}),
     },
     warnings,
+    names: keptNames,
   }
+}
+
+/** At least two stops with valid colors; positions are percentages along the gradient line. */
+function parseGradient(raw: unknown): SpecShape['gradient'] | undefined {
+  const rec = asRecord(raw)
+  const stops = (Array.isArray(rec.stops) ? rec.stops : [])
+    .map((s) => ({ pos: num(asRecord(s).pos), color: normColor(asRecord(s).color) }))
+    .filter((s): s is { pos: number; color: string } => s.pos !== undefined && !!s.color)
+    .map((s) => ({ pos: Math.min(Math.max(s.pos, 0), 100), color: s.color }))
+    .slice(0, 8)
+  if (stops.length < 2) return undefined
+  return {
+    angle: (((num(rec.angle) ?? 0) % 360) + 360) % 360,
+    ...(rec.radial === true ? { radial: true } : {}),
+    stops,
+  }
+}
+
+/** SVG path data plus its viewBox (`[w, h]` or `[minX, minY, w, h]`); without one the path's own bounds are the box. */
+function parsePath(d: unknown, viewBox: unknown): SpecShape['path'] | undefined {
+  if (typeof d !== 'string' || d.length > MAX_PATH_LEN) return undefined
+  const cmds = svgPathToCmds(d)
+  if (!cmds) return undefined
+  const vb = Array.isArray(viewBox) ? viewBox.map((v) => num(v)) : []
+  const box =
+    vb.length === 4 && vb.every((v) => v !== undefined)
+      ? { x: vb[0]!, y: vb[1]!, w: vb[2]!, h: vb[3]! }
+      : vb.length === 2 && vb.every((v) => v !== undefined)
+        ? { x: 0, y: 0, w: vb[0]!, h: vb[1]! }
+        : pathBounds(cmds)
+  return box.w > 0 && box.h > 0 ? { cmds, box } : undefined
+}
+
+function parseShadow(raw: unknown): SpecShadow | undefined {
+  const rec = asRecord(raw)
+  const color = normColor(rec.color)
+  if (!color) return undefined
+  const px = (v: unknown, min: number, max: number) => Math.min(Math.max(num(v) ?? 0, min), max)
+  return {
+    color,
+    x: px(rec.x, -100, 100),
+    y: px(rec.y, -100, 100),
+    blur: px(rec.blur, 0, 200),
+    ...(rec.inset === true ? { inset: true } : {}),
+  }
+}
+
+/** A cell is a string, `{text, ...run style, align}`, or `{paragraphs}`; table-level text defaults fill unset run fields. */
+function parseTableCell(
+  raw: unknown,
+  defaults: { sizePt?: number; color?: string; font?: string },
+  parseParagraphs: (v: unknown) => SpecParagraph[],
+): SpecTableCell {
+  const rec =
+    typeof raw === 'string' || typeof raw === 'number' ? { text: String(raw) } : asRecord(raw)
+  const authored = Array.isArray(rec.paragraphs)
+    ? rec.paragraphs
+    : [{ align: rec.align, runs: [{ ...rec, text: typeof rec.text === 'string' ? rec.text : '' }] }]
+  const paragraphs = parseParagraphs(authored).map((p) => ({
+    ...p,
+    runs: p.runs.map((r) => ({
+      ...r,
+      ...(r.sizePt === undefined && defaults.sizePt
+        ? { sizePt: Math.min(Math.max(defaults.sizePt, 6), 160) }
+        : {}),
+      ...(r.color === undefined && defaults.color ? { color: defaults.color } : {}),
+      ...(r.font === undefined && defaults.font ? { font: defaults.font } : {}),
+    })),
+  }))
+  const span = (v: unknown): number | undefined => {
+    const n = num(v)
+    return n !== undefined && n >= 2 ? Math.min(Math.floor(n), MAX_TABLE_ROWS) : undefined
+  }
+  const fill = normColor(rec.fill)
+  const valign = rec.valign
+  const colSpan = span(rec.colSpan)
+  const rowSpan = span(rec.rowSpan)
+  return {
+    paragraphs,
+    ...(fill ? { fill } : {}),
+    ...(valign === 'top' || valign === 'middle' || valign === 'bottom' ? { valign } : {}),
+    ...(colSpan ? { colSpan } : {}),
+    ...(rowSpan ? { rowSpan } : {}),
+  }
+}
+
+/**
+ * Lays the authored cells onto the full grid the table part needs: every row
+ * lists one entry per column, and a slot under a span is a merged-covered cell.
+ */
+function tableGrid(table: SpecTable): NewTableCellSpec[][] {
+  const taken: boolean[][] = table.rows.map(() => [])
+  const placed: { r: number; c: number; cell: SpecTableCell; cs: number; rs: number }[] = []
+  let cols = 0
+  table.rows.forEach((row, r) => {
+    let c = 0
+    for (const cell of row) {
+      while (taken[r]![c]) c++
+      if (c >= MAX_TABLE_COLS) break
+      const cs = Math.min(cell.colSpan ?? 1, MAX_TABLE_COLS - c)
+      const rs = Math.min(cell.rowSpan ?? 1, table.rows.length - r)
+      for (let dr = 0; dr < rs; dr++) for (let dc = 0; dc < cs; dc++) taken[r + dr]![c + dc] = true
+      placed.push({ r, c, cell, cs, rs })
+      c += cs
+      cols = Math.max(cols, c)
+    }
+  })
+  const grid: NewTableCellSpec[][] = table.rows.map(() =>
+    Array.from({ length: cols }, () => ({}) as NewTableCellSpec),
+  )
+  for (const { r, c, cell, cs, rs } of placed) {
+    for (let dr = 0; dr < rs; dr++) {
+      for (let dc = 0; dc < cs; dc++) {
+        if (dr === 0 && dc === 0) continue
+        grid[r + dr]![c + dc] =
+          dc > 0 ? { hMerge: true, ...(dr > 0 ? { vMerge: true } : {}) } : { vMerge: true }
+      }
+    }
+    grid[r]![c] = {
+      paragraphs: toEngineParagraphs(cell.paragraphs),
+      ...(cs > 1 ? { gridSpan: cs } : {}),
+      ...(rs > 1 ? { rowSpan: rs } : {}),
+      ...(cell.fill ? { fillColor: cell.fill } : {}),
+      anchor: cell.valign === 'top' ? 't' : cell.valign === 'bottom' ? 'b' : 'ctr',
+    }
+  }
+  return grid
+}
+
+/** A pie's colors belong to its slices; the series color would paint every slice the same. */
+function chartColors(
+  el: SpecChart,
+): { colorScheme: string[] } | { pointColors: string[][] } | Record<string, never> {
+  const colors = el.colors
+  if (!colors) return {}
+  // One series of bars with several colors: a color per bar, the way to pick one bar out.
+  const perPoint =
+    el.chart === 'pie' ||
+    el.chart === 'doughnut' ||
+    (el.chart === 'bar' && el.series.length === 1 && colors.length > 1)
+  if (!perPoint) return { colorScheme: colors }
+  return { pointColors: [el.categories.map((_c, i) => colors[i % colors.length]!)] }
+}
+
+/** The color most of the page's text is set in (by characters), for text that has none of its own. */
+function dominantTextColor(spec: PageSpec): string | undefined {
+  const weight = new Map<string, number>()
+  for (const el of spec.elements) {
+    if (el.type !== 'text' && el.type !== 'shape') continue
+    for (const p of el.paragraphs ?? []) {
+      for (const r of p.runs) {
+        if (r.color) weight.set(r.color, (weight.get(r.color) ?? 0) + r.text.length)
+      }
+    }
+  }
+  let best: string | undefined
+  for (const [color, n] of weight) if (best === undefined || n > weight.get(best)!) best = color
+  return best?.slice(0, 7)
+}
+
+/** `total` EMU split by the authored proportions, or evenly when they do not match the grid. */
+function splitEmu(total: number, count: number, weights: number[] | undefined): number[] {
+  const w = weights?.length === count ? weights : Array.from({ length: count }, () => 1)
+  const sum = w.reduce((a, b) => a + b, 0)
+  return w.map((v) => Math.max(1, Math.round((total * v) / sum)))
 }
 
 /** Text of a spec element for the duplicate check, or null when it has none. */
@@ -424,8 +1017,11 @@ export function nearDuplicateTextWarnings(rawEls: unknown[]): string[] {
   )
 }
 
-function duplicateTextWarnings(els: readonly unknown[], rawIdx: readonly number[]): string[] {
-  const texts: { i: number; text: string; norm: string }[] = []
+function duplicateTextWarnings(
+  els: readonly unknown[],
+  rawIdx: readonly (number | string)[],
+): string[] {
+  const texts: { i: number | string; text: string; norm: string }[] = []
   for (let k = 0; k < els.length; k++) {
     const text = rawElementText(els[k])
     if (text === null) continue
@@ -489,6 +1085,7 @@ async function growTextBoxesToContent(
     const growPx = needH - node.box.h
     if (growPx < 0.5) continue
     const tel = el as TextElement
+    if (tel.text?.vert) continue
     const offset = { ...tel.transform.offset, cy: Math.max(1, Math.round(needH * EMU_PER_PX_96)) }
     if (t.anchor === 'middle') offset.y -= Math.round((growPx / 2) * EMU_PER_PX_96)
     else if (t.anchor === 'bottom') offset.y -= Math.round(growPx * EMU_PER_PX_96)
@@ -508,6 +1105,13 @@ function toEngineParagraphs(paragraphs: SpecParagraph[]): Paragraph[] {
       ...(r.italic ? { italic: true } : {}),
       ...(r.color ? { color: r.color } : {}),
       ...(r.font ? { fontFamily: r.font, latinFont: r.font, eaFont: r.font } : {}),
+      ...(r.spacingPt ? { letterSpacing: r.spacingPt } : {}),
+      ...(r.underline ? { underline: true } : {}),
+      ...(r.strike ? { strike: true } : {}),
+      ...(r.baseline ? { baseline: r.baseline === 'super' ? 30 : -25 } : {}),
+      ...(r.highlight ? { highlight: r.highlight } : {}),
+      ...(r.link ? { hyperlink: r.link } : {}),
+      ...(r.field ? { field: 'slidenum' } : {}),
     }))
     return {
       runs,
@@ -515,9 +1119,19 @@ function toEngineParagraphs(paragraphs: SpecParagraph[]): Paragraph[] {
       ...(p.lineSpacingPct ? { lineHeight: p.lineSpacingPct } : {}),
       ...(p.spaceBeforePt !== undefined ? { spaceBefore: p.spaceBeforePt } : {}),
       ...(p.spaceAfterPt !== undefined ? { spaceAfter: p.spaceAfterPt } : {}),
+      ...(p.level ? { level: p.level } : {}),
       ...(p.bullet
-        ? { bullet: { type: 'char' as const, char: '•' }, marL: 228600, indent: -228600 }
-        : {}),
+        ? {
+            bullet:
+              p.bullet === 'number'
+                ? { type: 'number' as const }
+                : { type: 'char' as const, char: '•' },
+            marL: LIST_INDENT_EMU * ((p.level ?? 0) + 1),
+            indent: -LIST_INDENT_EMU,
+          }
+        : p.level
+          ? { marL: LIST_INDENT_EMU * p.level }
+          : {}),
     }
   })
 }
@@ -531,9 +1145,12 @@ export async function buildPagePptx(
   spec: PageSpec,
   deps: BuildPageDeps,
   canvasW = SPEC_CANVAS_W,
+  slideSize?: SlideSizeEmu,
 ): Promise<{ bytes: Uint8Array; imageFailures: string[]; imageWarnings: string[] }> {
   const opened = await openPptx(await createBlankPptx())
-  const slide = opened.deck.slides[0]!
+  if (slideSize) setSlideSize(opened, slideSize.cx, slideSize.cy)
+  // Inserting a table or chart reparses the slide, so the reference is refreshed after each.
+  let slide = opened.deck.slides[0]!
   const scale = opened.deck.size.cx / canvasW
   const toEmu = (px: number) => Math.round(px * scale)
   const anchorOf = (
@@ -543,7 +1160,31 @@ export async function buildPagePptx(
   // Zero insets: the spec's boxes are exact; PowerPoint's default 0.1in/0.05in
   // insets would shift every text off its planned spot.
   const zeroInsets = { l: 0, t: 0, r: 0, b: 0 }
+  const turn = (
+    el: { transform: TextElement['transform']; dirtyTransform?: boolean },
+    rot?: number,
+  ) => {
+    if (!rot) return
+    el.transform = { ...el.transform, rot: Math.round(rot * 60000) }
+    el.dirtyTransform = true
+  }
+  const shadowPatch = (sh: SpecShadow) => ({
+    color: sh.color,
+    blurRad: toEmu(sh.blur),
+    dist: toEmu(Math.hypot(sh.x, sh.y)),
+    dirDeg: ((Math.atan2(sh.y, sh.x) * 180) / Math.PI + 360) % 360,
+    ...(sh.inset ? { inner: true } : {}),
+  })
+  // A link needs its relationship before the run XML is written.
+  const linked = (paragraphs: SpecParagraph[]): Paragraph[] => {
+    const out = toEngineParagraphs(paragraphs)
+    ensureRunLinkRels(opened, 0, out)
+    return out
+  }
 
+  const pageTextColor = spec.elements.some((el) => el.type === 'chart')
+    ? dominantTextColor(spec)
+    : undefined
   const imageFailures: string[] = []
   const imageWarnings: string[] = []
   const fetched = new Map<string, { bytes: Uint8Array; ext: string } | null>()
@@ -580,33 +1221,104 @@ export async function buildPagePptx(
         imageFailures.push(el.url)
         continue
       }
-      const pic = addPicture(opened, slide, { bytes: img.bytes, ext: img.ext, offset })
+      const pic = addPicture(opened, slide, {
+        bytes: img.bytes,
+        ext: img.ext,
+        offset,
+        ...(el.mask === 'ellipse'
+          ? { geometry: { prst: 'ellipse' } }
+          : el.radius
+            ? {
+                geometry: {
+                  prst: 'roundRect',
+                  adjustments: { adj: Math.round((el.radius / Math.min(el.w, el.h)) * 100000) },
+                },
+              }
+            : {}),
+      })
       if (!pic) {
         imageFailures.push(el.url)
         continue
       }
       const dims = deps.imageDims?.(img.bytes) ?? null
       if (dims) {
-        const crop = coverCropFractions(dims.width, dims.height, el.w, el.h)
+        const crop = coverCropFractions(dims.width, dims.height, el.w, el.h, el.focus)
         if (crop) {
           editPictureSrcRect(slide, pic.id, crop)
           const warning = heavyCropWarning(el, dims, crop)
           if (warning) imageWarnings.push(warning)
         }
       }
+      if (el.opacity !== undefined) setPictureOpacity(slide, pic.id, el.opacity)
+      if (el.shadow) setElementEffects(slide, pic.id, { shadow: shadowPatch(el.shadow) })
+      turn(pic, el.rot)
+      continue
+    }
+    if (el.type === 'table') {
+      const cells = tableGrid(el)
+      const margins = el.padding && {
+        l: toEmu(el.padding.x),
+        r: toEmu(el.padding.x),
+        t: toEmu(el.padding.y),
+        b: toEmu(el.padding.y),
+      }
+      for (const row of cells) {
+        for (const cell of row) {
+          if (!cell.paragraphs) continue
+          ensureRunLinkRels(opened, 0, cell.paragraphs)
+          if (margins) cell.marginsEmu = margins
+        }
+      }
+      const cols = cells[0]?.length ?? 0
+      if (!cols) continue
+      const xml = buildTableGridXml(slide, {
+        offset,
+        colWidthsEmu: splitEmu(offset.cx, cols, el.colWidths),
+        rowHeightsEmu: splitEmu(offset.cy, cells.length, el.rowHeights),
+        cells,
+        ...(el.border
+          ? {
+              border: {
+                color: el.border.color,
+                widthEmu: Math.round(el.border.widthPt * EMU_PER_PT),
+                ...(el.border.sides === 'horizontal' ? { scope: 'horizontal' as const } : {}),
+              },
+            }
+          : { noLines: true }),
+      })
+      slide = appendRawElements(opened, 0, [xml])?.slide ?? slide
+      continue
+    }
+    if (el.type === 'chart') {
+      const added = addChart(opened, 0, {
+        kind: el.chart,
+        categories: el.categories,
+        series: el.series,
+        offset,
+        ...(el.title ? { title: el.title } : {}),
+        ...chartColors(el),
+        ...((el.color ?? pageTextColor) ? { textColor: el.color ?? pageTextColor } : {}),
+        ...(el.legend ? { legendPos: LEGEND_POS[el.legend] } : {}),
+        ...(el.dataLabels ? { dataLabels: true } : {}),
+        ...(el.horizontal ? { barDir: 'bar' as const } : {}),
+        ...(el.holeSizePct ? { holeSizePct: el.holeSizePct } : {}),
+      })
+      slide = added?.slide ?? slide
       continue
     }
     if (el.type === 'text') {
-      addElement(slide, {
+      const box = addElement(slide, {
         kind: 'textbox',
         offset,
-        paragraphs: toEngineParagraphs(el.paragraphs),
+        paragraphs: linked(el.paragraphs),
         bodyPr: { wrap: 'square', anchor: anchorOf(el.valign, 't'), insetsEmu: zeroInsets },
       })
+      if (el.vertical) setElementTextBodyProps(slide, box.id, { vert: 'eaVert' })
+      turn(box, el.rot)
       continue
     }
-    addElement(slide, {
-      kind: el.shape,
+    const added = addElement(slide, {
+      kind: el.path ? 'rect' : el.shape,
       offset,
       ...(el.fill ? { fillColor: el.fill } : {}),
       ...(el.stroke
@@ -619,14 +1331,57 @@ export async function buildPagePptx(
         : {}),
       ...(el.flipH ? { flipH: true } : {}),
       ...(el.flipV ? { flipV: true } : {}),
-      ...(el.paragraphs ? { paragraphs: toEngineParagraphs(el.paragraphs) } : {}),
+      ...(el.radius !== undefined
+        ? { adjustments: { adj: Math.round((el.radius / Math.min(el.w, el.h)) * 100000) } }
+        : {}),
+      ...(el.paragraphs ? { paragraphs: linked(el.paragraphs) } : {}),
       ...(el.paragraphs
         ? { bodyPr: { wrap: 'square', anchor: anchorOf(el.valign, 'ctr'), insetsEmu: zeroInsets } }
         : {}),
     })
+    if (el.path) {
+      const { cmds, box } = el.path
+      setShapeCustomGeometry(slide, added.id, {
+        w: box.w * PATH_SCALE,
+        h: box.h * PATH_SCALE,
+        cmds: cmds.map((c) => ({
+          op: c.op,
+          pts: c.pts.map((v, k) => (v - (k % 2 ? box.y : box.x)) * PATH_SCALE),
+        })),
+      })
+    }
+    // Round ends and joins are what an icon's stroked outline is drawn with.
+    if (el.stroke && (el.stroke.dash || el.path)) {
+      added.stroke = strokePatchToModel({
+        color: el.stroke.color,
+        widthEmu: Math.round(el.stroke.widthPt * EMU_PER_PT),
+        ...(el.stroke.dash ? { dash: el.stroke.dash === 'dot' ? 'sysDot' : 'dash' } : {}),
+        ...(el.path ? { cap: 'rnd' as const, join: 'round' as const } : {}),
+      })
+      added.dirtyStroke = true
+    }
+    if (!el.fill && !el.gradient && !LINE_KINDS.has(el.shape)) {
+      setElementFill(opened, slide, added.id, 'none')
+    } else if (el.gradient) {
+      setElementFill(opened, slide, added.id, {
+        ...(el.gradient.radial
+          ? { radial: true }
+          : { angle: Math.round(el.gradient.angle * 60000) }),
+        stops: el.gradient.stops.map((s) => ({ pos: s.pos / 100, color: s.color })),
+      })
+    }
+    if (el.shadow || el.glow) {
+      setElementEffects(slide, added.id, {
+        ...(el.shadow ? { shadow: shadowPatch(el.shadow) } : {}),
+        ...(el.glow ? { glow: { color: el.glow.color, radius: toEmu(el.glow.radius) } } : {}),
+      })
+    }
+    turn(added, el.rot)
   }
 
   promoteSlideBackground(slide, opened.deck.size)
+  if (spec.transition) setSlideTransition(slide, spec.transition)
+  if (spec.notes) setSlideNotes(opened, 0, spec.notes)
   let bytes = await savePptx(opened)
   if (deps.fontMetrics) bytes = (await growTextBoxesToContent(bytes, deps.fontMetrics)) ?? bytes
   return { bytes, imageFailures, imageWarnings }
@@ -648,6 +1403,11 @@ function heavyCropWarning(
 ): string | null {
   const kept = (1 - crop.l - crop.r) * (1 - crop.t - crop.b)
   if (kept >= HEAVY_CROP_KEEP) return null
-  const axis = crop.t > 0 ? 'top and bottom' : 'left and right'
-  return `image ${el.url}: the ${Math.round(el.w)}×${Math.round(el.h)} box shows only ${Math.round(kept * 100)}% of the ${dims.width}×${dims.height} picture (center crop, ${axis} cut off); size the box nearer the picture's aspect ratio or crop the file first`
+  const sides = [
+    crop.t > 0 && 'top',
+    crop.b > 0 && 'bottom',
+    crop.l > 0 && 'left',
+    crop.r > 0 && 'right',
+  ].filter(Boolean)
+  return `image ${el.url}: the ${Math.round(el.w)}×${Math.round(el.h)} box shows only ${Math.round(kept * 100)}% of the ${dims.width}×${dims.height} picture (${el.focus ? 'cover crop' : 'center crop'}, ${sides.join(' and ')} cut off); size the box nearer the picture's aspect ratio or crop the file first`
 }

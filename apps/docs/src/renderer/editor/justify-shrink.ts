@@ -3,7 +3,8 @@ import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { rangeSlot } from '../dom-range'
-import { SettledParagraphCache, noteFloatTransaction } from './settled-measure'
+import { DeferredMeasure, SettledParagraphCache, noteFloatTransaction } from './settled-measure'
+import { applyDecorations, planDecorations } from './shrink-decorations'
 import { PHASED_CONTENT_SETTLED_EVENT, isPhasedContentPending } from '../phased-content'
 import { DOC_CSS_COMMITTED_EVENT, WRAP_WIDTHS_COMMITTED_EVENT } from './cjk-punct-shrink'
 
@@ -255,6 +256,9 @@ export function sameLine(
 class JustifyShrinkView {
   private lastSig = ''
   private seenSigs = new Set<string>()
+  private afterEdit = new DeferredMeasure(() => this.measure())
+  /** the passes since an edit, until a layout input changes: only what the edit touched is measured */
+  private afterTyping = false
   private frozen = false
   private retryRaf = 0
   private retries = 0
@@ -301,6 +305,7 @@ class JustifyShrinkView {
 
   /** layout input changed (resize, fonts): every paragraph re-measures */
   private invalidate() {
+    this.afterTyping = false
     this.results.clear()
     this.restartConvergence()
   }
@@ -317,6 +322,10 @@ class JustifyShrinkView {
     if (view.state.doc !== prevState.doc) {
       // untouched paragraphs keep their settled results (keyed on node identity)
       this.restartConvergence()
+      this.afterTyping = true
+      // not on the keystroke: once typing pauses, or when a pagination pass asks
+      this.afterEdit.schedule()
+      return
     } else if (
       justifyShrinkPluginKey.getState(view.state) === justifyShrinkPluginKey.getState(prevState)
     ) {
@@ -332,6 +341,7 @@ class JustifyShrinkView {
     document.removeEventListener(PHASED_CONTENT_SETTLED_EVENT, this.onPhasedSettled)
     this.resizeObserver?.disconnect()
     if (this.retryRaf) cancelAnimationFrame(this.retryRaf)
+    this.afterEdit.cancel()
   }
 
   private scheduleRetry() {
@@ -344,6 +354,7 @@ class JustifyShrinkView {
   }
 
   private measure() {
+    this.afterEdit.cancel()
     if (this.retryRaf) {
       cancelAnimationFrame(this.retryRaf)
       this.retryRaf = 0
@@ -380,16 +391,13 @@ class JustifyShrinkView {
 
     const shrinks: MeasuredShrink[] = []
     let measurable = paras.length === 0
-    this.results.beginPass(view)
-    const topLevel = SettledParagraphCache.topLevelDom(view)
-    for (const para of paras) {
-      const measured = this.results.measure(
-        view,
-        para.node,
-        para.pos,
-        (el) => this.measureParagraph(para.node, para.pos, el),
-        topLevel.get(para.node),
-      )
+    const measuredAll = this.results.measureAll(
+      view,
+      paras,
+      (para, el) => this.measureParagraph(para.node, para.pos, el),
+      this.afterTyping,
+    )
+    for (const measured of measuredAll) {
       if (!measured) continue
       measurable = true
       shrinks.push(...measured)
@@ -418,6 +426,7 @@ class JustifyShrinkView {
         style: `word-spacing:${-s.perChar}px`,
       }),
     )
+    planDecorations(old, decos)
     view.dispatch(
       view.state.tr.setMeta(justifyShrinkPluginKey, decos).setMeta('addToHistory', false),
     )
@@ -771,11 +780,9 @@ export const JustifyShrinkExtension = Extension.create({
           apply(tr, old) {
             noteFloatTransaction(tr)
             const meta = tr.getMeta(justifyShrinkPluginKey) as Decoration[] | undefined
-            if (meta)
-              // create() consumes (nulls out) entries of the array it is given;
-              // the meta array must survive for the App-level 'transaction'
-              // listener that re-anchors the pagination pass on it
-              return meta.length > 0 ? DecorationSet.create(tr.doc, [...meta]) : DecorationSet.empty
+            // the meta array must survive for the App-level 'transaction'
+            // listener that re-anchors the pagination pass on it
+            if (meta) return applyDecorations(old, tr.doc, meta)
             return old.map(tr.mapping, tr.doc)
           },
         },

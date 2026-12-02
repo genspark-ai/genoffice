@@ -15,6 +15,10 @@ node tools/ooxml-validate/validate-pptx.mjs --base original.pptx edited.pptx   #
 node tools/ooxml-validate/validate-pptx.mjs --json ...                # machine-readable
 ```
 
+Diagram parts under `ppt/diagrams/` (data, layout, quick style, colours) are
+validated against `dml-diagram.xsd`; the cached drawing part is a Microsoft
+extension with no schema here and is skipped.
+
 Requires `xmllint` (macOS ships it; Debian/Ubuntu: `libxml2-utils`).
 
 Consumers: `packages/pptx-engine/tests/ooxml-schema.test.ts` (engine output

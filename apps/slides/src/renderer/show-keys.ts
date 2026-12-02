@@ -1,9 +1,27 @@
 /**
- * Pure key handling for slide shows (PowerPoint keyset): navigation keys, B / . and W / ,
- * blackout toggles, digits + Enter go-to. No React/DOM dependency so the mapping is unit-testable.
+ * Pure key handling for slide shows (PowerPoint for Mac keyset): navigation keys, B / . and W / ,
+ * blackout toggles, digits + Enter go-to, H for a hidden slide, E to erase ink, pointer keys. No React/DOM dependency so the mapping is unit-testable.
  */
 
 export type ShowScreen = 'none' | 'black' | 'white'
+
+/** 'arrow' is PowerPoint's Automatic; 'visible' its Visible, which here shows the arrow the same way */
+export type ShowPointer =
+  'arrow' | 'visible' | 'hidden' | 'pen' | 'laser' | 'highlighter' | 'eraser'
+
+/** Automatic hides the arrow once the mouse has rested this long; any move brings it back */
+export const POINTER_IDLE_MS = 3000
+
+/** the pointers that draw on or wipe the slide instead of clicking it */
+export const isInkPointer = (p: ShowPointer): p is 'pen' | 'highlighter' | 'eraser' =>
+  p === 'pen' || p === 'highlighter' || p === 'eraser'
+
+/** Modifier keys of the keydown; Cmd and Ctrl count as the same chord key */
+export interface ShowKeyMods {
+  metaKey?: boolean
+  ctrlKey?: boolean
+  altKey?: boolean
+}
 
 export interface ShowKeyState {
   screen: ShowScreen
@@ -21,6 +39,10 @@ export type ShowKeyAction =
   | { type: 'last' }
   /** 1-based slide number as printed in the deck */
   | { type: 'goto'; slideNumber: number }
+  /** H: play the slide after this one when it is hidden */
+  | { type: 'nextHidden' }
+  | { type: 'eraseInk' }
+  | { type: 'pointer'; mode: ShowPointer | 'toggle' }
   /** Key consumed without navigating (digit buffered, buffer cleared, screen toggled or restored) */
   | { type: 'none' }
 
@@ -32,28 +54,47 @@ const NAV_KEYS: Record<string, 'next' | 'prev' | 'first' | 'last'> = {
   ' ': 'next',
   Enter: 'next',
   PageDown: 'next',
+  n: 'next',
   ArrowLeft: 'prev',
   ArrowUp: 'prev',
   PageUp: 'prev',
+  p: 'prev',
+  Backspace: 'prev',
+  Delete: 'prev',
   Home: 'first',
   End: 'last',
 }
 
 const SCREEN_KEYS: Record<string, ShowScreen> = {
   b: 'black',
-  B: 'black',
   '.': 'black',
   w: 'white',
-  W: 'white',
   ',': 'white',
+}
+
+/** Cmd/Ctrl chords: P pen, L laser pointer, A arrow, H and I hide the pointer; the eraser and the highlighter have none */
+const POINTER_CHORDS: Record<string, ShowPointer> = {
+  p: 'pen',
+  l: 'laser',
+  a: 'arrow',
+  h: 'hidden',
+  i: 'hidden',
 }
 
 /** Maps a keydown to the next state + action; null = not a show key (leave the event alone) */
 export function reduceShowKey(
   state: ShowKeyState,
-  key: string,
+  rawKey: string,
+  mods: ShowKeyMods = {},
 ): { state: ShowKeyState; action: ShowKeyAction } | null {
-  if (key === 'Escape') {
+  const key = rawKey.length === 1 ? rawKey.toLowerCase() : rawKey
+  if (mods.altKey) return null
+  if (mods.metaKey || mods.ctrlKey) {
+    if (key === '.') return { state, action: { type: 'exit' } }
+    const mode = POINTER_CHORDS[key]
+    return mode ? { state, action: { type: 'pointer', mode } } : null
+  }
+  if (key === 'Escape' || key === '-') {
     if (state.digits) return { state: { ...state, digits: '' }, action: NONE }
     return { state, action: { type: 'exit' } }
   }
@@ -69,6 +110,11 @@ export function reduceShowKey(
       state: { ...state, digits: '' },
       action: { type: 'goto', slideNumber: parseInt(state.digits, 10) },
     }
+  }
+  if (key === 'h') return { state: { ...state, digits: '' }, action: { type: 'nextHidden' } }
+  if (key === 'e') return { state: { ...state, digits: '' }, action: { type: 'eraseInk' } }
+  if (key === '=') {
+    return { state: { ...state, digits: '' }, action: { type: 'pointer', mode: 'toggle' } }
   }
   const nav = NAV_KEYS[key]
   if (!nav) return null
@@ -109,8 +155,50 @@ export function reduceAudienceNav(
   return { state: { ...state, digits: '' }, action: { type: action } }
 }
 
+/** = shows or hides the pointer; any other mode is set as asked */
+export function nextPointer(current: ShowPointer, mode: ShowPointer | 'toggle'): ShowPointer {
+  if (mode !== 'toggle') return mode
+  return current === 'hidden' ? 'arrow' : 'hidden'
+}
+
 /** Stack of play-order positions left behind by navigation ("Last Viewed" walks it back) */
 export function pushVisited(stack: readonly number[], pos: number): number[] {
   if (stack[stack.length - 1] === pos) return [...stack]
   return [...stack.slice(-99), pos]
+}
+
+/**
+ * Where a click in the audience window lands on the slide, 0..1 of its box;
+ * null beside the slide, where a click only moves the show on.
+ */
+export function slideClickPoint(
+  box: { left: number; top: number; width: number; height: number },
+  clientX: number,
+  clientY: number,
+): { x: number; y: number } | null {
+  if (box.width <= 0 || box.height <= 0) return null
+  const x = (clientX - box.left) / box.width
+  const y = (clientY - box.top) / box.height
+  return x < 0 || y < 0 || x > 1 || y > 1 ? null : { x, y }
+}
+
+/**
+ * Whether the show may move at all: advance, go back, jump, restart or end.
+ * Not while the keep-ink question is up: only its answer ends the show.
+ */
+export const showMayMove = (asking: boolean): boolean => !asking
+
+/**
+ * What a click on the slide does in Presenter View, in its own pane or sent
+ * from the audience window: nothing while the show may not move or a pen tool
+ * or the laser is up, lift a black or white screen, else act (an object's
+ * action, a trigger, or next).
+ */
+export function slideClickDoes(
+  toolUp: boolean,
+  screen: ShowScreen,
+  asking = false,
+): 'nothing' | 'restore' | 'act' {
+  if (toolUp || !showMayMove(asking)) return 'nothing'
+  return screen === 'none' ? 'act' : 'restore'
 }

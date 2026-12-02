@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { withStepName } from '../commands/undo-names'
 import type { Editor } from '@tiptap/core'
 import type { StyleInfo, StyleParaProps } from '@genoffice/docx-engine'
 import { Dropdown } from '@genoffice/ui'
@@ -193,7 +194,8 @@ export function ParagraphDialog({
   const specialAttrs = () =>
     specialIndentAttrs(special, (effectiveSizeHalfPoints(editor, styles) ?? 20) * 10)
 
-  const apply = () => {
+  const apply = () => withStepName('paragraph-dialog', applyNow)
+  const applyNow = () => {
     if (!editor.isEditable) return
     const ptToTwips = (pt: number) => (pt > 0 ? spaceTwips(pt) : null)
     const spacing = lineSpacingAttrs(line)

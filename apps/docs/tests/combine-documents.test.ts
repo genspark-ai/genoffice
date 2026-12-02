@@ -113,6 +113,7 @@ describe('Combine Documents writes the differences as tracked changes', () => {
       insertions: 1,
       deletions: 0,
       formatChanges: 0,
+      moves: 0,
       skipped: 0,
       related: true,
     })
@@ -206,6 +207,7 @@ describe('Combine Documents writes the differences as tracked changes', () => {
       insertions: 0,
       deletions: 1,
       formatChanges: 0,
+      moves: 0,
       skipped: 0,
       related: true,
     })
@@ -245,6 +247,7 @@ describe('Combine Documents writes the differences as tracked changes', () => {
       insertions: 0,
       deletions: 0,
       formatChanges: 0,
+      moves: 0,
       skipped: 0,
       related: true,
     })
@@ -292,6 +295,7 @@ describe('Combine Documents writes the differences as tracked changes', () => {
       insertions: 1,
       deletions: 1,
       formatChanges: 0,
+      moves: 0,
       skipped: 0,
       related: true,
     })
@@ -312,6 +316,7 @@ describe('Combine Documents writes the differences as tracked changes', () => {
       insertions: 1,
       deletions: 0,
       formatChanges: 0,
+      moves: 0,
       skipped: 0,
       related: true,
     })
@@ -404,6 +409,7 @@ describe('the comparison settings of the dialog switch what is written into the 
       insertions: 0,
       deletions: 0,
       formatChanges: 0,
+      moves: 0,
       skipped: 0,
       related: true,
     })
@@ -442,6 +448,7 @@ describe('the comparison settings of the dialog switch what is written into the 
       insertions: 0,
       deletions: 0,
       formatChanges: 0,
+      moves: 0,
       skipped: 0,
       related: true,
     })
@@ -459,6 +466,7 @@ describe('the comparison settings of the dialog switch what is written into the 
       insertions: 2,
       deletions: 2,
       formatChanges: 0,
+      moves: 0,
       skipped: 0,
       related: true,
     })

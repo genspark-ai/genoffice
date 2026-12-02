@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { FieldDisplay } from '@genoffice/docx-engine'
 import { renderFieldSpec } from '../src/renderer/editor/protected-render'
-import { tocLeaderGap } from '../src/renderer/editor/decoration-extensions'
+import { tocLeaderGap, tocLineFreeGap } from '../src/renderer/editor/decoration-extensions'
 
 type Span = [string, Record<string, string>, string]
 
@@ -113,5 +113,33 @@ describe('tocLeaderGap', () => {
   it('drops leader + page filling the next line when the title runs past the stop', () => {
     expect(tocLeaderGap(500, 40, 500, 20, 1)).toBe(440)
     expect(tocLeaderGap(520, 40, 500, 20, 1)).toBe(440)
+  })
+})
+
+describe('tocLineFreeGap', () => {
+  const geom = { pageWidth: 20, minGap: 1 }
+  const body = { left: 100, right: 700, padLeft: 0, padRight: 0 }
+
+  it('an LTR entry measures the stop from the column left edge', () => {
+    const g = { ...geom, rtl: false, body, columnStart: 100, titleLast: { left: 100, right: 300 } }
+    expect(tocLineFreeGap({ ...g, stop: 500 })).toBe(280)
+    expect(tocLineFreeGap({ ...g, stop: 900 })).toBe(380)
+    expect(tocLineFreeGap({ ...g, stop: null })).toBe(380)
+  })
+
+  it('an RTL entry measures the stop leftwards from the column right edge', () => {
+    const g = { ...geom, rtl: true, body, columnStart: 700, titleLast: { left: 500, right: 700 } }
+    expect(tocLineFreeGap({ ...g, stop: 500 })).toBe(280)
+    // a stop past the column pins the page number at the left edge
+    expect(tocLineFreeGap({ ...g, stop: 900 })).toBe(380)
+    expect(tocLineFreeGap({ ...g, stop: null })).toBe(380)
+  })
+
+  it('the start indent of an RTL entry is its right padding', () => {
+    const indented = { ...body, padRight: 30 }
+    const g = { ...geom, rtl: true, body: indented, columnStart: 700, stop: 600 }
+    expect(tocLineFreeGap({ ...g, titleLast: { left: 470, right: 670 } })).toBe(350)
+    // a title running past the stop drops leader + page to a full line from the indent
+    expect(tocLineFreeGap({ ...g, titleLast: { left: 90, right: 670 } })).toBe(550)
   })
 })

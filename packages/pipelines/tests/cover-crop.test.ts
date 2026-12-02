@@ -39,4 +39,22 @@ describe('coverCropFractions', () => {
     expect(coverCropFractions(0, 0, 400, 300)).toBeNull()
     expect(coverCropFractions(800, 600, 0, 300)).toBeNull()
   })
+
+  it('crops towards the focus instead of evenly', () => {
+    expect(coverCropFractions(2000, 1000, 400, 400, { x: 0, y: 0.5 })).toEqual({
+      l: 0,
+      t: 0,
+      r: 0.5,
+      b: 0,
+    })
+    expect(coverCropFractions(2000, 1000, 400, 400, { x: 1, y: 0.5 })).toEqual({
+      l: 0.5,
+      t: 0,
+      r: 0,
+      b: 0,
+    })
+    const tall = coverCropFractions(1000, 2000, 400, 400, { x: 0.5, y: 0.2 })!
+    expect(tall.t).toBeCloseTo(0.1)
+    expect(tall.b).toBeCloseTo(0.4)
+  })
 })

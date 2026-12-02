@@ -13,6 +13,8 @@ import {
   syncCutOverlays,
   syncPageSheets,
   syncPhantomRowspans,
+  cutSpanPlacement,
+  stampCutSpansAt,
   clampCellBoxTops,
   pinCellBoxesToPage,
   clampCellImageTops,
@@ -1266,7 +1268,7 @@ describe('page-break-lead margin drop', () => {
   )
   it('is display-only: the measuring pass still sees the declared space-before', () => {
     expect(css).toMatch(
-      /\.page-break-lead:not\(\.measuring-natural \*\)\s*\{\s*margin-top: 0 !important;/,
+      /:where\(\.doc-page\):not\(\.measuring-natural\) \.page-break-lead,\s*\.page-break-lead:not\(\.doc-page \*\)\s*\{\s*margin-top: 0 !important;/,
     )
     expect(css).not.toMatch(/\n\.page-break-lead\s*\{/)
   })
@@ -1346,5 +1348,119 @@ describe('a single shape rides the chrome rotator layer', () => {
     expect(found[0].top).toBe(120)
     expect(found[0].height).toBe(113)
     editor.destroy()
+  })
+})
+
+// Word probe 2026-11-26: six 40.5pt rows, columns merged over all six with one
+// 12pt line (or nine), the page turning after row 1 to 5
+describe('vertically merged cell across a page cut', () => {
+  const lines = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ top: i * 12, bottom: i * 12 + 12 }))
+
+  it('aligns inside the part above the cut, not over the whole merge', () => {
+    // cut after row 3 of 6: Word centres the line 54.7pt down the 121.4pt part
+    expect(cutSpanPlacement('middle', 121.4, lines(1))).toEqual({ fit: 1, lead: 54.7 })
+    expect(cutSpanPlacement('bottom', 121.4, lines(1))).toEqual({ fit: 1, lead: 121.4 - 12 })
+    expect(cutSpanPlacement('top', 121.4, lines(1))).toEqual({ fit: 1, lead: 0 })
+  })
+
+  it('keeps the blocks that fit above the cut and aligns those', () => {
+    // nine lines over an 80.9pt part: six stay (4.45pt lead when centred), three move on
+    const placed = cutSpanPlacement('middle', 80.9, lines(9))
+    expect(placed.fit).toBe(6)
+    expect(placed.lead).toBeCloseTo(4.45, 2)
+    expect(cutSpanPlacement('bottom', 80.9, lines(9)).lead).toBeCloseTo(8.9, 2)
+    expect(cutSpanPlacement('top', 80.9, lines(9))).toEqual({ fit: 6, lead: 0 })
+  })
+
+  it('moves everything on when not even the first block fits', () => {
+    expect(cutSpanPlacement('middle', 10, lines(2))).toEqual({ fit: 0, lead: 5 })
+  })
+
+  const box = (el: Element, top: number, height: number, offsetTop = top) => {
+    Object.defineProperty(el, 'offsetHeight', { configurable: true, value: height })
+    Object.defineProperty(el, 'offsetTop', { configurable: true, value: offsetTop })
+    el.getBoundingClientRect = () =>
+      ({ top, bottom: top + height, height, left: 0, right: 0, width: 0, x: 0, y: top }) as DOMRect
+  }
+  const build = (align: string, paras: number) => {
+    const root = document.createElement('div')
+    root.innerHTML =
+      '<table><tbody>' +
+      `<tr><td>a</td><td rowspan="4" style="padding: 0; vertical-align: ${align}">` +
+      '<p>x</p>'.repeat(paras) +
+      '</td></tr><tr><td>b</td></tr><tr><td>c</td></tr><tr><td>d</td></tr></tbody></table>'
+    document.body.appendChild(root)
+    const rows = Array.from(root.querySelectorAll('tr'))
+    rows.forEach((tr, i) => box(tr, 100 + i * 40, 40))
+    const td = root.querySelector<HTMLElement>('td[rowspan]')!
+    box(td, 100, 160)
+    Array.from(td.children).forEach((p, i) => box(p, 0, 12, i * 12))
+    return { root, td }
+  }
+
+  it('stamps a merged cell the page turns inside, between two of its rows', () => {
+    const { root, td } = build('middle', 1)
+    stampCutSpansAt(root, [180], (y) => y)
+    expect(td.hasAttribute('data-vm-cut')).toBe(true)
+    expect(td.style.getPropertyValue('--vm-lead')).toBe('34.0px')
+    expect(td.style.getPropertyValue('--vm-gap')).toBe('0.0px')
+    expect(td.children[0].getAttribute('data-vm-part')).toBe('fit')
+    // the turn moved away: the stamp goes
+    stampCutSpansAt(root, [400], (y) => y)
+    expect(td.hasAttribute('data-vm-cut')).toBe(false)
+    expect(td.style.getPropertyValue('--vm-lead')).toBe('')
+    expect(td.children[0].hasAttribute('data-vm-part')).toBe(false)
+    root.remove()
+  })
+
+  it('stamps the live editor with its DOM observer stopped', () => {
+    const { root, td } = build('middle', 1)
+    const calls: string[] = []
+    const domObserver = {
+      stop: () => calls.push('stop'),
+      start: () => calls.push(td.hasAttribute('data-vm-cut') ? 'start after stamp' : 'start'),
+    }
+    Object.assign(root, { editor: { view: { domObserver } } })
+    stampCutSpansAt(root, [180], (y) => y)
+    expect(calls).toEqual(['stop', 'start after stamp'])
+    root.remove()
+  })
+
+  it('marks the blocks that open the next page and how far they move', () => {
+    const { root, td } = build('top', 5)
+    stampCutSpansAt(root, [140], (y) => y)
+    expect(Array.from(td.children).map((p) => p.getAttribute('data-vm-part'))).toEqual([
+      'fit',
+      'fit',
+      'fit',
+      'over',
+      'over',
+    ])
+    // the fourth block sits 36px down the cell and the next part starts at 40px
+    expect(td.style.getPropertyValue('--vm-over')).toBe('4.0px')
+    root.remove()
+  })
+
+  it('leaves a cell alone when the turn falls inside a row or the cell is top-aligned and fits', () => {
+    const inside = build('middle', 1)
+    stampCutSpansAt(inside.root, [150], (y) => y)
+    expect(inside.td.hasAttribute('data-vm-cut')).toBe(false)
+    inside.root.remove()
+    const top = build('top', 1)
+    stampCutSpansAt(top.root, [180], (y) => y)
+    expect(top.td.hasAttribute('data-vm-cut')).toBe(false)
+    top.root.remove()
+  })
+
+  it('applies the shifts outside the measuring state and drops the gap in the preview clone', () => {
+    const css = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), '../src/renderer/styles.css'),
+      'utf8',
+    )
+    expect(css).toMatch(
+      /:where\(\.doc-page\):not\(\.measuring-natural\) \[data-vm-cut\] > \[data-vm-part='over'\],\s*\[data-vm-cut\]:not\(\.doc-page \*\) > \[data-vm-part='over'\] \{\s*translate: 0 calc\(var\(--vm-over, 0px\) \+ var\(--vm-gap, 0px\)\);/,
+    )
+    expect(css).toMatch(/\.pv-clip \[data-vm-cut\] \{\s*--vm-gap: 0px !important;/)
   })
 })

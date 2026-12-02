@@ -10,7 +10,8 @@ import type { RenderSlide } from '@genoffice/pptx-render'
 import type { ShapeKey } from '../../shared/ipc'
 import type { NodeAnimState } from '../animation-play'
 import { AnimatedSlideStage } from '../components/AnimatedSlide'
-import { MorphStage } from '../components/MorphStage'
+import { MorphStage, morphOption } from '../components/MorphStage'
+import { STAGE_BACKDROP, STAGE_CONTENT } from '../transition-options'
 
 export class FrameRenderer {
   private readonly container: HTMLDivElement
@@ -43,6 +44,18 @@ export class FrameRenderer {
     return this.capture()
   }
 
+  /**
+   * The slide's background (with the master's and layout's shapes) and its content, each
+   * on its own canvas: what a Dynamic Content transition holds and what it moves.
+   */
+  slideParts(
+    slide: RenderSlide,
+    states: Map<string, NodeAnimState>,
+  ): { backdrop: HTMLCanvasElement; content: HTMLCanvasElement } {
+    this.slideFrame(slide, states)
+    return { backdrop: this.capture(STAGE_CONTENT), content: this.capture(STAGE_BACKDROP) }
+  }
+
   /** The Morph tween between two slides at raw progress 0..1. */
   morphFrame(
     from: RenderSlide,
@@ -50,6 +63,7 @@ export class FrameRenderer {
     fromKeys: ShapeKey[],
     toKeys: ShapeKey[],
     progress: number,
+    option?: string | null,
   ): HTMLCanvasElement {
     this.mount(
       <MorphStage
@@ -60,6 +74,7 @@ export class FrameRenderer {
         images={this.images}
         width={this.width}
         progress={progress}
+        option={morphOption(option)}
         onDone={() => undefined}
         stageRef={(s) => (this.stage = s)}
       />,
@@ -71,20 +86,31 @@ export class FrameRenderer {
     flushSync(() => this.root.render(el))
   }
 
-  private capture(): HTMLCanvasElement {
+  /** The stage as a canvas of the output size; `without` leaves that part of the slide out. */
+  private capture(without?: string): HTMLCanvasElement {
     const stage = this.stage
     if (!stage) throw new Error('video export: stage did not mount')
-    // react-konva schedules a batchDraw; the frame is needed now
-    for (const layer of stage.getLayers()) layer.draw()
-    // pixelRatio 1: the layer canvases are devicePixelRatio-sized, the output is not
-    const drawn = stage.toCanvas({ pixelRatio: 1 })
+    const left = without ? stage.findOne(`.${without}`) : undefined
+    left?.visible(false)
+    let drawn: HTMLCanvasElement
+    try {
+      // react-konva schedules a batchDraw; the frame is needed now
+      for (const layer of stage.getLayers()) layer.draw()
+      // pixelRatio 1: the layer canvases are devicePixelRatio-sized, the output is not
+      drawn = stage.toCanvas({ pixelRatio: 1 })
+    } finally {
+      left?.visible(true)
+    }
     const out = document.createElement('canvas')
     out.width = this.width
     out.height = this.height
     const ctx = out.getContext('2d')
     if (!ctx) throw new Error('video export: no 2d context')
-    ctx.fillStyle = '#000'
-    ctx.fillRect(0, 0, this.width, this.height)
+    // the content alone stays see-through: it is drawn over a background
+    if (without !== STAGE_BACKDROP) {
+      ctx.fillStyle = '#000'
+      ctx.fillRect(0, 0, this.width, this.height)
+    }
     ctx.drawImage(drawn, 0, 0, this.width, this.height)
     return out
   }

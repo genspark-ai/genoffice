@@ -1,4 +1,5 @@
 import {
+  type TextboxDisplay,
   croppedPixelRect,
   planMediaReduction,
   rasterInfo,
@@ -10,7 +11,7 @@ import {
 } from '@genoffice/docx-engine'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { NodeSelection, type EditorState } from '@tiptap/pm/state'
-import { selectedObjectPositions } from './editor/object-multi-select'
+import { selectedObjectUnits } from './editor/object-multi-select'
 
 /** Word's picture qualities: for printing, for the screen, for e-mail */
 export const REDUCE_PPI = [220, 150, 96] as const
@@ -253,7 +254,15 @@ export function selectedPictureSources(state: EditorState): string[] {
         out.add(attrs.imageDataUrl)
     }
   }
-  for (const pos of selectedObjectPositions(state)) take(state.doc.nodeAt(pos))
+  for (const { pos, box } of selectedObjectUnits(state)) {
+    const node = state.doc.nodeAt(pos)
+    if (box === null) take(node)
+    else {
+      // a picture among the drawings of its paragraph is drawn as a filled box
+      const shown = (node?.attrs.textboxes as TextboxDisplay[] | null)?.[box]
+      if (shown?.picture && shown.fillImageDataUrl) out.add(shown.fillImageDataUrl)
+    }
+  }
   const { selection } = state
   if (selection instanceof NodeSelection) take(selection.node)
   else if (!selection.empty) state.doc.nodesBetween(selection.from, selection.to, (n) => take(n))

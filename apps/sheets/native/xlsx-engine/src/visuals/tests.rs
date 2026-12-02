@@ -2196,7 +2196,7 @@ fn anchor_properties_read_edit_as_alt_text_hyperlink_and_picture_xfrm() {
     assert!(shape.edit_as.is_none() && shape.alt_text.is_none() && shape.hyperlink.is_none());
 }
 
-/// A font's <u val> carries the variant through (#2912): double and the
+/// A font's <u val> carries the variant through (genoffice#2912): double and the
 /// accounting forms ride underline_style; a bare <u/> and "single" stay None.
 /// A foreign writer's token stays underlined but degrades to plain single —
 /// passing it through would fail the preload's style validation and reject

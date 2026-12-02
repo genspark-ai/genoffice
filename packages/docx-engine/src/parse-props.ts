@@ -35,7 +35,9 @@ import type {
   ThemeFonts,
 } from './types'
 import type { AutoSpace } from './types'
-import { resolveThemeColor } from './theme'
+import { BUILT_IN_THEME_FONTS, resolveThemeColor } from './theme'
+
+export { BUILT_IN_THEME_FONTS }
 import { isOn } from './checkbox-control'
 
 /** No run un-hides itself and nothing anchors here (bookmarks, comments, sectPr,
@@ -548,11 +550,14 @@ function scanMergeRules(xml: string): RanRuleFields | null {
     parent: Frame | null
     children: number
     ok: boolean
-    /** bookmarks opened inside the field, and whether each sits whole in its result */
-    bookmarks: string[]
-    bookmarksWhole: boolean
-    closed: number
+    /** bookmarks opened inside the field: `whole` when in its result, not among its instruction */
+    bookmarks: Array<{ name: string; id: string; whole: boolean }>
+    /** ids of the bookmarks closed inside the field */
+    closed: Set<string>
   }
+  const idOf = (tag: string) => /\bw:id="([^"]*)"/.exec(tag)?.[1] ?? ''
+  // where Word last edited: it marks no content, and Word puts it anew on every save
+  const marksNothing = (name: string) => name === '_GoBack'
   const ran: RanRuleFields = { names: new Set(), fields: new Set() }
   let rules = 0
   const stack: Frame[] = []
@@ -570,13 +575,13 @@ function scanMergeRules(xml: string): RanRuleFields | null {
       continue
     }
     if (m[0].startsWith('<w:bookmarkStart')) {
-      if (!top) continue
-      top.bookmarks.push(decodeEntities(/\bw:name="([^"]*)"/.exec(m[0])?.[1] ?? ''))
-      if (!top.inResult) top.bookmarksWhole = false
+      const name = decodeEntities(/\bw:name="([^"]*)"/.exec(m[0])?.[1] ?? '')
+      if (top && !marksNothing(name))
+        top.bookmarks.push({ name, id: idOf(m[0]), whole: top.inResult })
       continue
     }
     if (m[0].startsWith('<w:bookmarkEnd')) {
-      if (top) top.closed++
+      if (top) top.closed.add(idOf(m[0]))
       continue
     }
     const type = /\bw:fldCharType\s*=\s*["'](begin|separate|end)["']/.exec(m[0])?.[1]
@@ -593,8 +598,7 @@ function scanMergeRules(xml: string): RanRuleFields | null {
         children: 0,
         ok: true,
         bookmarks: [],
-        bookmarksWhole: true,
-        closed: 0,
+        closed: new Set(),
       })
     } else if (type === 'separate') {
       if (top) top.inResult = true
@@ -610,15 +614,18 @@ function scanMergeRules(xml: string): RanRuleFields | null {
         const nth = rules++
         if (frame.bookmarks.length === 0) continue
         // a SET or an ASK Word has run keeps its bookmark in the result: only the
-        // one it names, opened and closed there, is the field's own
-        const [name] = frame.bookmarks
+        // one it names, opened there and closed with the result, is the field's own.
+        // The end of a bookmark opened ahead of the field is no mark of the field's
+        const [mark] = frame.bookmarks
         const own =
-          frame.bookmarks.length === 1 &&
-          frame.closed === 1 &&
-          frame.bookmarksWhole &&
-          name === ruleBookmarkName(frame.own)
-        if (!own) return null
-        ran.names.add(name)
+          frame.bookmarks.length === 1 && mark.whole && mark.name === ruleBookmarkName(frame.own)
+        // closed right behind the field's last character: the same text is under it
+        const closesBehind = () =>
+          new RegExp(`^\\s*</w:r>\\s*<w:bookmarkEnd\\b[^>]*\\bw:id="${mark.id}"`).test(
+            xml.slice(m!.index + m![0].length),
+          )
+        if (!own || !(frame.closed.has(mark.id) || closesBehind())) return null
+        ran.names.add(mark.name)
         ran.fields.add(nth)
       }
     }
@@ -931,9 +938,19 @@ export function resolveCharIndents(
 
 /**
  * w:sz governing a run-less paragraph's line height: the paragraph-mark rPr
- * (pPr/w:rPr), else the last run's rPr — those runs are all empty and get
- * dropped, but Word still sizes the empty line by them (1pt spacer lines).
+ * (pPr/w:rPr), else the last break run's rPr. A run holding nothing (an empty
+ * w:t, a page-break hint) never sizes the line (Word probe 2026-11-26: sz 40 / sz 4 empty
+ * runs under an 11pt mark lay the 11pt line, in a cell too).
  */
+function isEmptyRun(r: XNode): boolean {
+  return childrenOf(r).every((c) => {
+    const name = nameOf(c)
+    return (
+      name === 'w:rPr' || name === 'w:lastRenderedPageBreak' || (name === 'w:t' && textOf(c) === '')
+    )
+  })
+}
+
 export function emptyParaSizeHalfPoints(
   pNode: XNode,
   pPr: XNode | undefined,
@@ -956,6 +973,7 @@ export function emptyParaSizeHalfPoints(
   let sz = pPr ? sizeOf(findChild(pPr, 'w:rPr'), true) : undefined
   if (!sz && !markOnly) {
     for (const r of findChildren(pNode, 'w:r')) {
+      if (isEmptyRun(r)) continue
       const v = sizeOf(findChild(r, 'w:rPr'))
       if (v) sz = v
     }
@@ -986,6 +1004,7 @@ export function emptyParaMarkFont(
   let font = pPr ? pick(findChild(pPr, 'w:rPr')) : undefined
   if (!font && !markOnly) {
     for (const r of findChildren(pNode, 'w:r')) {
+      if (isEmptyRun(r)) continue
       const v = pick(findChild(r, 'w:rPr'))
       if (v) font = v
     }
@@ -1180,6 +1199,15 @@ export function themeLangEaSlotFont(
   return byLang ? (eaRef === 'majorEastAsia' ? byLang.major : byLang.minor) : undefined
 }
 
+/** BUILT_IN_THEME_FONTS under the document's w:themeFontLang */
+export function builtInThemeFonts(lang?: Pick<ThemeFonts, 'eaLang' | 'bidiLang'>): ThemeFonts {
+  return {
+    ...BUILT_IN_THEME_FONTS,
+    ...(lang?.eaLang ? { eaLang: lang.eaLang } : {}),
+    ...(lang?.bidiLang ? { bidiLang: lang.bidiLang } : {}),
+  }
+}
+
 /** w:rFonts with theme references resolved: theme attrs supersede same-slot literal
  * values (ECMA-376 §17.3.2.26). Unresolvable references fall back to the literal,
  * except an empty eastAsia theme slot: Word keeps the theme's authority and renders
@@ -1187,7 +1215,7 @@ export function themeLangEaSlotFont(
  * A filled EA slot still yields to the script table's themeFontLang face (themeScriptEaFont). */
 export function themedRFonts(
   attrs: Record<string, string | undefined>,
-  fonts: ThemeFonts | null | undefined,
+  docFonts: ThemeFonts | null | undefined,
 ): {
   ascii?: string
   hAnsi?: string
@@ -1196,6 +1224,7 @@ export function themedRFonts(
   eaSlotEmpty?: boolean
   themed?: { ascii?: boolean; hAnsi?: boolean; eastAsia?: boolean }
 } {
+  const fonts = docFonts ?? BUILT_IN_THEME_FONTS
   const themeVal = (ref: string | undefined): string | undefined => {
     if (!ref || !fonts) return undefined
     switch (ref) {

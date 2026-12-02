@@ -1,12 +1,19 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Editor } from '@tiptap/core'
-import type { Block, HfPictureLink } from '@genoffice/docx-engine'
+import {
+  withLinkAutomatic,
+  withLinkSource,
+  type Block,
+  type HfPictureLink,
+  type LinkFieldEdit,
+} from '@genoffice/docx-engine'
 import { HF_COMMIT_EVENT } from '../editor/hf-editor'
 import type { InsertFileNotes } from '../editor/insert-file'
 import {
   breakLinks,
   collectLinks,
   hfPictureLink,
+  linkOutsideDoc,
   linkSourceOf,
   linkStatusKey as statusKey,
   linkTypeOf,
@@ -35,7 +42,7 @@ const fileName = (source: string): string => source.split(/[\\/]/).pop() || sour
 /** picks the file a link is to name from now on */
 async function pickSource(link: DocLink): Promise<{ path: string; url: string } | null> {
   if (link.type === 'picture') {
-    const picked = await window.desktop.pickImage()
+    const picked = await window.desktop.pickLinkFile(true)
     return picked ? { path: picked.path, url: picked.url } : null
   }
   if (readsDocument(link.info)) {
@@ -46,10 +53,23 @@ async function pickSource(link: DocLink): Promise<{ path: string; url: string } 
   return picked ? { path: picked.path, url: picked.url } : null
 }
 
-/** the linked pictures of the headers and footers, and the way a change to one reaches its strip */
+/**
+ * The linked pictures of the headers and footers, and the way a change to one reaches its
+ * strip. `join`: the change belongs to the action that made the last entry of the undo history.
+ */
 export interface HfLinkHost {
   rows: HfPictureLinkRow[]
-  set: (row: HfPictureLinkRow, change: Pick<HfPictureLink, 'target' | 'bytes'>) => boolean
+  set: (
+    row: HfPictureLinkRow,
+    change: Pick<HfPictureLink, 'target' | 'bytes'>,
+    join?: boolean,
+  ) => boolean
+}
+
+/** the link fields of the headers, footers and notes, and the way a change to one reaches its part */
+export interface PartLinkHost {
+  links: DocLink[]
+  set: (link: DocLink, change: LinkFieldEdit, join?: boolean) => boolean
 }
 
 /**
@@ -63,12 +83,14 @@ export function LinksDialog({
   blocks,
   notes,
   hf,
+  parts,
   onClose,
 }: {
   editor: Editor
   blocks: Block[]
   notes: InsertFileNotes
   hf?: HfLinkHost
+  parts?: PartLinkHost
   onClose: () => void
 }) {
   const { t } = useI18n()
@@ -84,16 +106,35 @@ export function LinksDialog({
     window.dispatchEvent(new Event(HF_COMMIT_EVENT))
   }, [])
   const hfRows = hf?.rows
-  // the document's links, then those of its headers and footers
+  const partLinks = parts?.links
+  // the document's links, then those of its headers and footers, then those of its notes
   const links = useMemo(
-    () => [...collectLinks(editor.state.doc, blocks), ...(hfRows ?? []).map(hfPictureLink)],
+    () => [
+      ...collectLinks(editor.state.doc, blocks),
+      ...(hfRows ?? []).map(hfPictureLink),
+      ...(partLinks ?? []),
+    ],
     // eslint-disable-next-line react-hooks/exhaustive-deps -- version stands for the document's state
-    [editor, blocks, version, hfRows],
+    [editor, blocks, version, hfRows, partLinks],
   )
-  /** the link of a row as it stands now; a header's keeps its row while the document's move */
+  /** the link of a row as it stands now; one outside the document keeps its row while the document's move */
   const linkAt = (at: number): DocLink | undefined => {
     const inDoc = collectLinks(editor.state.doc, blocks)
-    return at < inDoc.length ? inDoc[at] : links[at]?.type === 'picture' ? links[at] : undefined
+    if (at < inDoc.length) return inDoc[at]
+    return links[at] && linkOutsideDoc(links[at]) ? links[at] : undefined
+  }
+  /** a change to each field kept outside the document; the first joins what the document's fields took */
+  const editParts = (
+    targets: DocLink[],
+    change: (link: DocLink) => LinkFieldEdit | null,
+    joined: boolean,
+  ): number => {
+    let done = 0
+    for (const target of targets) {
+      const next = target.type === 'blockField' && target.part ? change(target) : null
+      if (next && parts?.set(target, next, joined || done > 0)) done++
+    }
+    return done
   }
   const inList = picked.filter((i) => i < links.length)
   const rows = inList.length > 0 || links.length === 0 ? inList : [links.length - 1]
@@ -153,6 +194,10 @@ export function LinksDialog({
     const source = await pickSource(link)
     if (!source) return
     if (link.type === 'picture' && link.hf) return update(link, row, source.url)
+    if (link.type === 'blockField' && link.part) {
+      editParts([link], () => ({ instr: withLinkSource(link.instr, source.path) }), false)
+      return refresh()
+    }
     if (!setLinkSource(editor, link, blocks, source)) return
     const next = collectLinks(editor.state.doc, blocks)[row]
     if (next && linkUpdatable(next)) await update(next, row)
@@ -164,13 +209,25 @@ export function LinksDialog({
     if (!opened) setStatus((s) => ({ ...s, [row]: 'ribbonLinksMissing' }))
   }
   const setAutomatic = (on: boolean) => {
-    if (setLinksAutomatic(editor, oles, blocks, on) > 0) refresh()
+    const inDoc = setLinksAutomatic(editor, oles, blocks, on)
+    const outside = editParts(
+      oles,
+      (entry) => (entry.type === 'picture' ? null : { instr: withLinkAutomatic(entry.instr, on) }),
+      inDoc > 0,
+    )
+    if (inDoc + outside > 0) refresh()
+  }
+  const setLocked = (on: boolean) => {
+    const inDoc = setLinksLocked(editor, fields, blocks, on)
+    if (inDoc + editParts(fields, () => ({ locked: on }), inDoc > 0) > 0) refresh()
   }
   const breakLink = () => {
     if (chosen.length === 0 || !window.confirm(t('ribbonLinksBreakConfirm'))) return
-    breakLinks(editor, chosen, blocks)
+    let done = breakLinks(editor, chosen, blocks)
     for (const entry of chosen)
-      if (entry.type === 'picture' && entry.hf) hf?.set(entry.hf, { target: null })
+      if (entry.type === 'picture' && entry.hf && hf?.set(entry.hf, { target: null }, done > 0))
+        done++
+    editParts(chosen, () => ({ broken: true }), done > 0)
     setStatus({})
     const next = Math.max(0, rows[0] - 1)
     setPicked([next])
@@ -288,9 +345,7 @@ export function LinksDialog({
               name="links-locked"
               checked={locked}
               disabled={!editable || fields.length === 0}
-              onChange={(e) => {
-                if (setLinksLocked(editor, fields, blocks, e.target.checked) > 0) refresh()
-              }}
+              onChange={(e) => setLocked(e.target.checked)}
             />
             {t('ribbonLinksLocked')}
           </label>

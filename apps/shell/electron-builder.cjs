@@ -925,19 +925,19 @@ const config = {
 // individually (Smart App Control, WDAC/AppLocker, AV heuristics) block
 // unsigned child processes — the unsigned xlsx-sidecar.exe died with
 // "spawn UNKNOWN" on such machines even though the installer itself was
-// signed. When CI exports GENOFFICE_WIN_SIGN_MODE ("test" = alpha
-// self-signed PFX, "production" = DigiCert KeyLocker — the two modes of
-// scripts/win-sign.cjs, whose env-var contract applies here too), every
-// binary electron-builder signs for win (GenOffice.exe, the NSIS
-// uninstaller, and the installer) goes through that script. The static
-// extraResources binaries (xlsx-sidecar.exe, win-clipboard-helper.exe,
-// win-ocr.exe) are signed by the workflow before packaging since
-// electron-builder does not sign extraResources. Unset (local / fork builds) keeps the old behavior:
+// signed. Release builds are signed outside electron-builder, by the
+// pipeline's signing jobs, so nothing is configured here for them.
+// GENOFFICE_WIN_SIGN_MODE=test is the alpha path for every other CI build:
+// each binary electron-builder signs for win (GenOffice.exe, the NSIS
+// uninstaller, elevate.exe and the installer) goes through
+// scripts/win-sign.cjs with the self-signed PFX, and the workflow signs the
+// static extraResources binaries before packaging, since electron-builder
+// does not sign those. Unset (release, local and fork builds):
 // electron-builder has no signing config and packages everything unsigned.
 const winSignMode = process.env.GENOFFICE_WIN_SIGN_MODE
 if (winSignMode) {
-  if (winSignMode !== 'test' && winSignMode !== 'production') {
-    throw new Error(`GENOFFICE_WIN_SIGN_MODE must be "test" or "production", got "${winSignMode}"`)
+  if (winSignMode !== 'test') {
+    throw new Error(`GENOFFICE_WIN_SIGN_MODE must be "test" or unset, got "${winSignMode}"`)
   }
   config.win.signtoolOptions = {
     // Single pass per file: the sha1+sha256 dual-signing default is a

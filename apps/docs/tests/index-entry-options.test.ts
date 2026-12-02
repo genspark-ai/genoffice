@@ -1,6 +1,8 @@
 /** Mark Index Entry: the XE field's switches, Mark All, and the index that reads them. */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Editor } from '@tiptap/core'
+import { parseDocx } from '@genoffice/docx-engine'
+import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import {
   indexEntryOptions,
@@ -11,7 +13,7 @@ import {
   type IndexEntry,
 } from '../src/renderer/editor/index-entry'
 import { indexLines, insertIndex } from '../src/renderer/commands/reference-commands'
-import { pmDocToSavePlan, type PmNode } from '../src/renderer/editor/convert'
+import { blocksToPmDoc, pmDocToSavePlan, type PmNode } from '../src/renderer/editor/convert'
 
 const entry = (over: Partial<IndexEntry>): IndexEntry => ({
   main: 'Fruit',
@@ -156,6 +158,61 @@ describe('a page range entry', () => {
     expect(lines).toEqual([
       ['Orchards', '1\u20136'],
       ['Rows', '7\u20138'],
+    ])
+    editor.destroy()
+  })
+})
+
+describe('a page range whose bookmark opens or closes between two paragraphs', () => {
+  it('opens with the paragraph after its start and closes with the one before its end', async () => {
+    const p = (text: string, inner = '') =>
+      `<w:p>${inner}<w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`
+    const parsed = await parseDocx(
+      await buildDocx({
+        bodyXml:
+          p('Apples grow.', '<w:bookmarkStart w:id="7" w:name="Orchard"/>') +
+          p('Apples fall.') +
+          p('Apples keep.') +
+          '<w:bookmarkEnd w:id="7"/>' +
+          p('Pears too.') +
+          '<w:bookmarkStart w:id="8" w:name="Row"/>' +
+          p('Row one.') +
+          p('Row two.') +
+          // marks of other ranges stand between the last paragraph and the end
+          '<w:bookmarkStart w:id="9" w:name="Empty"/><w:bookmarkEnd w:id="9"/>' +
+          '<w:bookmarkEnd w:id="8"/>' +
+          p('end'),
+      }),
+    )
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: blocksToPmDoc(parsed.blocks) as never,
+    })
+    markIndexEntries(editor, [occurrenceEnds(editor, 'fall')[0]!], 'Orchards', '\\r Orchard')
+    markIndexEntries(editor, [occurrenceEnds(editor, 'too')[0]!], 'Rows', '\\r Row')
+    markIndexEntries(editor, [occurrenceEnds(editor, 'one')[0]!], 'Nothing', '\\r Empty')
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1)
+    const paragraphs: number[] = []
+    editor.state.doc.forEach((node, pos) => {
+      if (node.type.name === 'docParagraph') paragraphs.push(pos)
+    })
+    // paragraph n starts on page 2n+1 and ends on the page after it; a mark between two has no page
+    const pagesOf = (positions: number[], edge?: 'top' | 'bottom') =>
+      positions.map((pos) =>
+        paragraphs.includes(pos) ? paragraphs.indexOf(pos) * 2 + (edge === 'bottom' ? 2 : 1) : 99,
+      )
+    insertIndex(editor, parsed.blocks, pagesOf)
+    const lines: Array<[string, string]> = []
+    editor.state.doc.forEach((node) => {
+      const shown = node.attrs.fieldDisplay as { left: string; right: string } | undefined
+      if (shown && /Index\d/.test(String(node.attrs.genXml))) lines.push([shown.left, shown.right])
+    })
+    expect(lines).toEqual([
+      // a bookmark that holds nothing gives no range: the entry stands where it was marked
+      ['Nothing', '9'],
+      ['Orchards', '1\u20136'],
+      ['Rows', '9\u201312'],
     ])
     editor.destroy()
   })

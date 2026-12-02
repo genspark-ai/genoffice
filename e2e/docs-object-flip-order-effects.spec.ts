@@ -349,9 +349,9 @@ test('Text Effects sets how see-through the text fill is, and the file says so',
     // the dialog opens on what the text has; a gradient has no transparency of its own here
     dialog = await open(app, page)
     await expect(dialog.locator('input[name="fillTransparency"]')).toHaveValue('40')
-    await dialog.locator('[data-fx="fill"] .text-fx-choice', { hasText: /^Linear Down$/ }).click()
+    await dialog.locator('[data-fx="fill"] .text-fx-choice', { hasText: /^Gradient fill$/ }).click()
     await expect(dialog.locator('input[name="fillTransparency"]')).toHaveCount(0)
-    await dialog.locator('[data-fx="fill"] .text-fx-choice', { hasText: /^None$/ }).click()
+    await dialog.locator('[data-fx="fill"] .text-fx-choice', { hasText: /^Solid fill$/ }).click()
     await dialog.locator('input[name="fillTransparency"]').fill('0')
     await dialog.locator('button.primary').click()
     await expect.poll(() => fillOf(page)).toBeNull()

@@ -184,6 +184,81 @@ describe('w14:textFill (what the page draws)', () => {
     expect(recoloured.xml).toContain(`<w:color w:val="C00000"/>${srgb('C00000')}`)
   })
 
+  it('reads where a path gradient starts and what w14:lin says of scaling, and writes both back', async () => {
+    const corner =
+      '<w14:path w14:path="rect"><w14:fillToRect w14:l="100000" w14:t="100000" w14:r="0" w14:b="0"/></w14:path>'
+    const stops = gs(0, 'FF0000') + gs(100000, '0000FF')
+    const fromCorner = (await firstRun(gradFill(stops, corner))).textFill
+    expect(fromCorner).toMatchObject({
+      path: 'rect',
+      fillToRect: { l: 100000, t: 100000, r: 0, b: 0 },
+    })
+    const centre =
+      '<w14:path w14:path="shape"><w14:fillToRect w14:l="50000" w14:t="50000" w14:r="50000" w14:b="50000"/></w14:path>'
+    const fromCentre = (await firstRun(gradFill(stops, centre))).textFill
+    expect(fromCentre).toEqual({
+      kind: 'gradient',
+      stops: expect.any(Array),
+      angleDeg: 0,
+      path: 'shape',
+    })
+    // a path that names no start is one from the centre, and is written as one
+    const bare = (await firstRun(gradFill(stops, '<w14:path w14:path="circle"/>'))).textFill
+    expect(bare).toEqual({
+      kind: 'gradient',
+      stops: expect.any(Array),
+      angleDeg: 0,
+      path: 'circle',
+    })
+    const rewritten = await saved([{ text: 'g', color: 'FF0000', fxOwn: { textFill: bare! } }])
+    expect(rewritten.xml).toContain(gradFill(stops, centre.replace('shape', 'circle')))
+    const lin = '<w14:lin w14:ang="16200000" w14:scaled="1"/>'
+    const scaled = (await firstRun(gradFill(stops, lin))).textFill
+    expect(scaled).toMatchObject({ angleDeg: 270, scaled: true })
+    for (const [fill, spread] of [
+      [fromCorner, corner],
+      [fromCentre, centre],
+      [scaled, lin],
+    ] as const) {
+      const { xml } = await saved([{ text: 'g', color: 'FF0000', fxOwn: { textFill: fill! } }])
+      expect(xml).toContain(gradFill(stops, spread))
+    }
+  })
+
+  it('reads the lumMod / lumOff pair of a stop as a brightness and writes it the way Office does', async () => {
+    const lum = (mod: number, off?: number) =>
+      `<w14:lumMod w14:val="${mod}"/>` + (off === undefined ? '' : `<w14:lumOff w14:val="${off}"/>`)
+    const stops =
+      gs(0, '4472C4', lum(5000, 95000)) +
+      gs(50000, '4472C4', lum(60000)) +
+      gs(80000, '4472C4', lum(50000, 20000)) +
+      gs(100000, '4472C4', lum(75000) + '<w14:shade w14:val="50000"/>')
+    const fill = (await firstRun(gradFill(stops))).textFill
+    expect(fill).toMatchObject({
+      stops: [
+        { pos: 0, base: '4472C4', brightness: 95 },
+        { pos: 0.5, base: '4472C4', brightness: -40 },
+        { pos: 0.8 },
+        { pos: 1 },
+      ],
+    })
+    if (fill?.kind !== 'gradient') throw new Error('not a gradient')
+    // a pair that is not a brightness, or one among other transforms, stays the colour it makes
+    expect(fill.stops[2]).not.toHaveProperty('brightness')
+    expect(fill.stops[3]).not.toHaveProperty('base')
+    const { xml, runs } = await saved([{ text: 'g', color: '4472C4', fxOwn: { textFill: fill } }])
+    expect(xml).toContain(gs(0, '4472C4', lum(5000, 95000)) + gs(50000, '4472C4', lum(60000)))
+    expect(runs[0].textFill).toEqual(fill)
+    const faint = {
+      ...fill,
+      stops: [{ pos: 0, color: 'A2B9E2', base: '4472C4', brightness: 50, alpha: 0.8 }],
+    }
+    const written = await saved([{ text: 'g', color: '4472C4', fxOwn: { textFill: faint } }])
+    expect(written.xml).toContain(
+      gs(0, '4472C4', lum(50000, 50000) + '<w14:alpha w14:val="20000"/>'),
+    )
+  })
+
   it('hands the fill back to the colour when a gradient set in the editor is taken off', async () => {
     const { xml } = await saved([
       { text: 'g', color: '4472C4', fxOwn: { fill: '4472C4', textFill: null } },

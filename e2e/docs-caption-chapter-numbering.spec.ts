@@ -471,3 +471,106 @@ test('a document from Word with chapter-numbered captions opens with its numbers
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a chapter number asked for in a document without a heading of that level brings a message when the caption goes in', async () => {
+  test.setTimeout(120_000)
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genoffice-e2e-caption-no-chapter-')))
+  const docPath = join(dir, 'plain.docx')
+  writeFileSync(docPath, await docx(para('Intro') + para('Body')))
+  const launched = await launchShell({
+    onboardingSeen: true,
+    videoDir: VIDEO_DIR,
+    openFile: docPath,
+  })
+  try {
+    const { app } = launched
+    const page = await waitForPageWithUrl(app, '://docs/')
+    await expect(page.locator('.doc-page p', { hasText: 'Body' }).first()).toBeVisible({
+      timeout: 30_000,
+    })
+    await opened(page)
+    const caption = page.locator('.caption-dialog')
+    const numbering = page.locator('.caption-dialog[aria-label="Caption Numbering"]')
+    const messages: string[] = []
+    page.on('dialog', (shown) => {
+      messages.push(shown.message())
+      void shown.accept()
+    })
+
+    // without a chapter number nothing is said
+    await caretIn(page, 'Intro')
+    await clickMenu(app, ['Insert', 'Caption…'])
+    await caption.locator('input[name="caption-text"]').fill('Plain')
+    await caption.locator('button[name="ok"]').click()
+    await expect(captionsOnPage(page)).toHaveText(['Figure 1 Plain'])
+    expect(messages).toEqual([])
+
+    await caretIn(page, 'Body')
+    await clickMenu(app, ['Insert', 'Caption…'])
+    await caption.locator('button[name="caption-numbering"]').click()
+    await numbering.locator('input[name="caption-chapter"]').check()
+    await numbering.locator('select[name="caption-chapter-style"]').selectOption('2')
+    await numbering.locator('button[name="ok"]').click()
+    await expect(numbering).toBeHidden()
+    await caption.locator('input[name="caption-text"]').fill('Lone')
+    await caption.locator('button[name="ok"]').click()
+    await expect(caption).toBeHidden()
+    await expect.poll(() => messages).toHaveLength(1)
+    expect(messages[0]).toContain('Heading 2')
+    // the caption is in the document all the same, as Word leaves it
+    await expect(captionsOnPage(page).last()).toContainText('Lone')
+    await expect(captionsOnPage(page)).toHaveCount(2)
+  } finally {
+    await closeAndSaveVideo(launched)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a chapter heading inside a table counts before the caption under it: the caption after the table keeps its number through a save', async () => {
+  test.setTimeout(180_000)
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genoffice-e2e-caption-chapter-table-')))
+  const docPath = join(dir, 'table.docx')
+  const table =
+    '<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/></w:tblPr><w:tblGrid><w:gridCol w:w="6000"/></w:tblGrid>' +
+    `<w:tr><w:tc>${chapter('Beta')}${para('Cell text')}${wordCaption('2', '1', 'In the table')}</w:tc></w:tr></w:tbl>`
+  writeFileSync(
+    docPath,
+    await docx(
+      chapter('Alpha') +
+        wordCaption('1', '1', 'One') +
+        table +
+        wordCaption('2', '2', 'After') +
+        para('Closing line'),
+    ),
+  )
+  const launched = await launchShell({
+    onboardingSeen: true,
+    videoDir: VIDEO_DIR,
+    openFile: docPath,
+  })
+  try {
+    const { app } = launched
+    const page = await waitForPageWithUrl(app, '://docs/')
+    await expect(page.locator('.doc-page p', { hasText: 'Closing line' })).toBeVisible({
+      timeout: 30_000,
+    })
+    await opened(page)
+    await expect(async () => {
+      await caretIn(page, 'Closing line')
+      await page.keyboard.type('!')
+      await expect(page.locator('.doc-page p', { hasText: 'Closing line!' })).toHaveCount(1, {
+        timeout: 1000,
+      })
+    }).toPass({ timeout: 15_000 })
+    const xml = await save(app, page, docPath, 'Closing line!')
+    expect(savedCaptions(xml).map((c) => c.text)).toEqual([
+      'Figure 1‑1 One',
+      'Figure 2‑1 In the table',
+      'Figure 2‑2 After',
+    ])
+    expect(xml).not.toContain('w:dirty')
+  } finally {
+    await closeAndSaveVideo(launched)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

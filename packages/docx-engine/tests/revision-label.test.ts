@@ -2,6 +2,7 @@ import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
 import {
   compareDocuments,
+  hasTrackedRevisions,
   labelUnattributedRevisions,
   labelUnattributedRevisionsXml,
   parseDocx,
@@ -75,5 +76,28 @@ describe('tracked changes that name no author', () => {
     expect(authorOf('quietly')).toBe('Olga Original')
     expect(authorOf('and slowly')).toBe('Abe Origin')
     expect(authorOf('today')).toBe('Rae Visor')
+  })
+})
+
+describe('whether a document holds tracked changes', () => {
+  const ins =
+    '<w:ins w:id="1" w:author="Abe" w:date="2026-01-01T00:00:00Z">' + r('added') + '</w:ins>'
+
+  it('finds one in the body, in a header, and a formatting change; text that only looks like one is not', async () => {
+    expect(await hasTrackedRevisions(await buildDocx({ bodyXml: p(r('plain')) }))).toBe(false)
+    expect(await hasTrackedRevisions(await buildDocx({ bodyXml: p(r('kept ') + ins) }))).toBe(true)
+    expect(
+      await hasTrackedRevisions(await buildDocx({ bodyXml: p(r('plain')), headerXml: p(ins) })),
+    ).toBe(true)
+    const formatted =
+      '<w:p><w:pPr><w:jc w:val="center"/><w:pPrChange w:id="2" w:author="Abe"><w:pPr/></w:pPrChange></w:pPr>' +
+      r('centered') +
+      '</w:p>'
+    expect(await hasTrackedRevisions(await buildDocx({ bodyXml: formatted }))).toBe(true)
+    expect(
+      await hasTrackedRevisions(
+        await buildDocx({ bodyXml: p(r('&lt;w:ins w:id="1"&gt; and w:insideH')) }),
+      ),
+    ).toBe(false)
   })
 })

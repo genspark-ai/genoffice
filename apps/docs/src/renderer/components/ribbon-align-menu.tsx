@@ -1,8 +1,12 @@
 import { useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import { useI18n, type StringKey } from '../i18n/locale'
-import { effectiveAlignFrame, type AlignFrame, type AlignMode } from '../editor/object-align'
-import { selectedObjectPositions } from '../editor/object-multi-select'
+import {
+  alignableCount,
+  effectiveAlignFrame,
+  type AlignFrame,
+  type AlignMode,
+} from '../editor/object-align'
 import { IconAlignObjects, IconCaret } from './icons'
 import { useRunCommand } from './ribbon-command'
 import { BIG, toggleDropdown, type SetDropdown } from './ribbon-tabs'
@@ -52,7 +56,7 @@ export function AlignObjectsMenu({
 }) {
   const { t } = useI18n()
   const runCommand = useRunCommand()
-  const objectCount = selectedObjectPositions(editor.state).length
+  const objectCount = alignableCount(editor.state)
   // Word: several objects line up against each other unless the user picked the page or the margin
   const [alignFrame, setAlignFrame] = useState<AlignFrame | null>(null)
   const alignAgainst = effectiveAlignFrame(alignFrame ?? 'objects', objectCount)

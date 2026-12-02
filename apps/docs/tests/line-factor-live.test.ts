@@ -7,6 +7,7 @@ import { Editor } from '@tiptap/core'
 import { afterEach, describe, expect, it } from 'vitest'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import { lineHeightFactor, setDocFontTable } from '../src/renderer/text-layout/font-rules'
+import { cssMinorityRunBox, shadowLineGrowthPt } from '../src/renderer/line-metrics'
 
 const factorOf = (editor: Editor, index = 0): string => {
   const p = editor.view.dom.querySelectorAll('p')[index] as HTMLElement
@@ -194,13 +195,13 @@ describe('declared run fonts drive the Latin factor and the paragraph face', () 
     editor.destroy()
   })
 
-  it('a run inheriting the body font keeps the doc var via max() and no paragraph face', () => {
+  it('a declared run beside an inheriting one: the strut takes the smaller factor, no paragraph face', () => {
     const editor = new Editor({
       element: document.createElement('div'),
       extensions: editorExtensions,
       content: fontParagraph([{ text: 'declared ', font: 'Calibri' }, { text: 'inherited' }]),
     })
-    expect(factorOf(editor)).toBe('max(var(--doc-line-factor-latin,1.2), 1.2207)')
+    expect(factorOf(editor)).toBe('min(1.2207, var(--doc-line-factor-latin,1.2))')
     const p = editor.view.dom.querySelector('p') as HTMLElement
     expect(p.style.fontFamily).toBe('')
     editor.destroy()
@@ -677,5 +678,244 @@ describe('per-line factors in mixed-script paragraphs', () => {
     const exact = open(mixedDoc({ lineRule: 'exact', lineRawTwips: 240 }))
     expect(stretches(exact)).toHaveLength(0)
     exact.destroy()
+  })
+})
+
+describe('Latin runs of different faces size their own lines', () => {
+  const mixed = (lineRule?: string) =>
+    ({
+      type: 'doc',
+      content: [
+        {
+          type: 'docParagraph',
+          attrs: lineRule ? { lineRule, lineRawTwips: 300 } : {},
+          content: [
+            {
+              type: 'text',
+              text: 'serif body text ',
+              marks: [
+                {
+                  type: 'docTextStyle',
+                  attrs: { fontAscii: 'Times New Roman', sizeHalfPoints: 24 },
+                },
+              ],
+            },
+            { type: 'text', text: 'default face' },
+            {
+              type: 'text',
+              text: ' more serif text',
+              marks: [
+                {
+                  type: 'docTextStyle',
+                  attrs: { fontAscii: 'Times New Roman', sizeHalfPoints: 24 },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }) as never
+
+  const make = (content: never) =>
+    new Editor({ element: document.createElement('div'), extensions: editorExtensions, content })
+
+  it('the strut takes the smallest factor and each run carries its own', () => {
+    const editor = make(mixed())
+    const times = String(lineHeightFactor('Times New Roman'))
+    expect(factorOf(editor)).toBe(`min(${times}, var(--doc-line-factor-latin,1.2))`)
+    const lifted = [...editor.view.dom.querySelectorAll<HTMLElement>('.doc-run-lf')]
+    expect(
+      lifted.map((el) => [el.textContent, el.style.getPropertyValue('--doc-line-factor')]),
+    ).toEqual([
+      ['serif body text ', times],
+      ['default face', 'var(--doc-line-factor-latin,1.2)'],
+      [' more serif text', times],
+    ])
+    editor.destroy()
+  })
+
+  it('a run off the majority face takes the box that unions with it', () => {
+    const editor = make(mixed())
+    const [serif, inherited] = [...editor.view.dom.querySelectorAll<HTMLElement>('.doc-run-lf')]
+    expect(serif.style.getPropertyValue('--doc-run-box')).toBe('')
+    expect(inherited.style.getPropertyValue('--doc-run-box')).toContain('var(--rb-t)')
+    expect(inherited.style.getPropertyValue('--rb-d')).toContain('var(--doc-latin-descent)')
+    editor.destroy()
+    const floor = make(mixed('atLeast'))
+    for (const el of floor.view.dom.querySelectorAll<HTMLElement>('.doc-run-lf'))
+      expect(el.style.getPropertyValue('--doc-run-box')).toBe('')
+    floor.destroy()
+  })
+
+  it('a run declaring only an eastAsia face votes with the inheriting runs', () => {
+    const run = (text: string, attrs?: Record<string, unknown>) => ({
+      type: 'text',
+      text,
+      ...(attrs ? { marks: [{ type: 'docTextStyle', attrs }] } : {}),
+    })
+    const editor = make({
+      type: 'doc',
+      content: [
+        {
+          type: 'docParagraph',
+          content: [
+            run('eastAsia slot only, twenty', { font: 'SimSun' }),
+            run(' inherited '),
+            run('serif minority', { fontAscii: 'Times New Roman', sizeHalfPoints: 24 }),
+          ],
+        },
+      ],
+    } as never)
+    const p = editor.view.dom.querySelector('p') as HTMLElement
+    expect(p.style.fontFamily).toBe('')
+    const [ea] = [...editor.view.dom.querySelectorAll<HTMLElement>('.doc-run-lf')]
+    expect(ea.style.getPropertyValue('--doc-line-factor')).toBe('var(--doc-line-factor-latin,1.2)')
+    expect(ea.style.fontFamily).toBe('')
+    editor.destroy()
+  })
+
+  it('one face keeps the paragraph factor and adds no run boxes', () => {
+    const editor = make(sizedParagraph('plain text', 24))
+    expect(factorOf(editor)).toBe('var(--doc-line-factor-latin,1.2)')
+    expect(editor.view.dom.querySelector('.doc-run-lf')).toBeNull()
+    editor.destroy()
+  })
+
+  it('exact lines never lift', () => {
+    const editor = make(mixed('exact'))
+    expect(editor.view.dom.querySelector('.doc-run-lf')).toBeNull()
+    editor.destroy()
+  })
+})
+
+describe('w14:shadow runs grow the lines they are on', () => {
+  const SHADOW = JSON.stringify({ color: '000000', alpha: 0.6, blurPt: 3, distPt: 1.5, dirDeg: 45 })
+  const run = (text: string, shadow: boolean) => ({
+    type: 'text',
+    text,
+    marks: [
+      {
+        type: 'docTextStyle',
+        attrs: {
+          fontAscii: 'Arial',
+          sizeHalfPoints: 26,
+          ...(shadow ? { textShadow: SHADOW } : {}),
+        },
+      },
+    ],
+  })
+  const make = (runs: unknown[]) =>
+    new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: { type: 'doc', content: [{ type: 'docParagraph', content: runs }] } as never,
+    })
+  const arial = String(lineHeightFactor('Arial'))
+
+  it('Word probe: 3pt blur, 1.5pt at 45 degrees adds 2 x 3 x k at every size', () => {
+    const shadow = { blurPt: 3, distPt: 1.5, dirDeg: 45 }
+    expect(shadowLineGrowthPt(shadow, 11.5)).toBeCloseTo(1.65, 1)
+    expect(shadowLineGrowthPt(shadow, 24)).toBeCloseTo(2.74, 1)
+    expect(shadowLineGrowthPt(shadow, 36)).toBeCloseTo(3.78, 1)
+    // an offset past the blur grows one side only
+    expect(shadowLineGrowthPt({ blurPt: 0, distPt: 4, dirDeg: 90 }, 36)).toBeCloseTo(2.52, 1)
+    expect(shadowLineGrowthPt({ blurPt: 0, distPt: 0, dirDeg: 45 }, 13)).toBe(0)
+  })
+
+  it('a fully shadowed paragraph lifts its runs, the strut keeps the face factor', () => {
+    const editor = make([run('shadowed heading', true)])
+    const lift =
+      Math.round((shadowLineGrowthPt({ blurPt: 3, distPt: 1.5, dirDeg: 45 }, 13) / 13) * 1e4) / 1e4
+    expect(factorOf(editor)).toBe(arial)
+    const el = editor.view.dom.querySelector<HTMLElement>('.doc-run-lf')
+    expect(el?.style.getPropertyValue('--doc-line-factor')).toBe(`calc(${arial} + ${lift})`)
+    editor.destroy()
+  })
+
+  it('one shadowed run lifts only its own box', () => {
+    const editor = make([run('plain ', false), run('shadowed', true), run(' plain', false)])
+    const lifted = [...editor.view.dom.querySelectorAll<HTMLElement>('.doc-run-lf')]
+    expect(lifted.map((el) => el.textContent)).toEqual(['shadowed'])
+    expect(lifted[0].style.getPropertyValue('--doc-line-factor')).toMatch(/^calc\(/)
+    expect(factorOf(editor)).toBe(arial)
+    editor.destroy()
+  })
+})
+
+describe('minority run box: the union with the majority box is max ascent + max descent', () => {
+  // Chromium boxes (hhea ascent / descent) and Word factors / descents of the two faces
+  const TIMES = { asc: 0.8911, desc: 0.2163, factor: 1.1499, wordDesc: 0.2163 }
+  const CALIBRI = { asc: 0.75, desc: 0.25, factor: 1.2207, wordDesc: 0.2686 }
+  const timesChain = "'Times New Roman','Liberation Serif',serif"
+  const calibriChain = "Calibri,'Carlito GO',sans-serif"
+
+  const evaluate = (decls: string[], em: number, mult: number): number => {
+    const vars = new Map<string, string>([['--doc-line-mult', String(mult)]])
+    for (const d of decls) vars.set(d.slice(0, d.indexOf(':')), d.slice(d.indexOf(':') + 1))
+    const expand = (v: string): string =>
+      v.replace(/var\((--[\w-]+)(?:,[^()]*)?\)/g, (_, name) => `(${expand(vars.get(name)!)})`)
+    const js = expand(vars.get('--doc-run-box')!)
+      .replace(/calc\(/g, '(')
+      .replace(/\b(min|max)\(/g, 'Math.$1(')
+      .replace(/([\d.]+)pt/g, '$1')
+      .replace(/1em/g, String(em))
+    return new Function(`return ${js}`)() as number
+  }
+  const union = (
+    ref: typeof TIMES,
+    refPt: number,
+    run: typeof TIMES,
+    runPt: number,
+    box: number,
+    mult: number,
+  ) => {
+    const half = (face: typeof TIMES, pt: number, line: number) =>
+      (line - (face.asc + face.desc) * pt) / 2
+    const r = half(ref, refPt, ref.factor * refPt * mult)
+    const m = half(run, runPt, box)
+    return (
+      Math.max(ref.asc * refPt + r, run.asc * runPt + m) +
+      Math.max(ref.desc * refPt + r, run.desc * runPt + m)
+    )
+  }
+  const word = (a: typeof TIMES, aPt: number, b: typeof TIMES, bPt: number, mult: number) =>
+    (Math.max((a.factor - a.wordDesc) * aPt, (b.factor - b.wordDesc) * bPt) +
+      Math.max(a.wordDesc * aPt, b.wordDesc * bPt)) *
+    mult
+
+  it.each([
+    ['a deeper descent only', TIMES, 12, timesChain, CALIBRI, 11, calibriChain, 259 / 240],
+    ['a taller ascent only', CALIBRI, 11, calibriChain, TIMES, 12, timesChain, 1],
+    ['both sides taller', TIMES, 10, timesChain, CALIBRI, 11, calibriChain, 1.15],
+    ['inside the majority box', TIMES, 14, timesChain, CALIBRI, 9, calibriChain, 1],
+  ] as const)('%s', (_, ref, refPt, refChain, run, runPt, runChain, mult) => {
+    const refFamily = ref === TIMES ? 'Times New Roman' : 'Calibri'
+    const runFamily = run === TIMES ? 'Times New Roman' : 'Calibri'
+    const decls = cssMinorityRunBox(
+      { family: refFamily, chain: refChain, sizePt: refPt },
+      { family: runFamily, chain: runChain },
+      String(run.factor),
+      'inherited',
+    )
+    const box = evaluate(decls, runPt, mult)
+    expect(union(ref, refPt, run, runPt, box, mult)).toBeCloseTo(
+      word(ref, refPt, run, runPt, mult),
+      2,
+    )
+  })
+
+  it('Calibri 11 in Times New Roman 12 at 259/240 lays the 15.3pt line Word does', () => {
+    expect(word(TIMES, 12, CALIBRI, 11, 259 / 240)).toBeCloseTo(15.28, 1)
+  })
+
+  it('an unknown face keeps its own box', () => {
+    expect(
+      cssMinorityRunBox(
+        { family: 'Times New Roman', chain: timesChain, sizePt: 12 },
+        { family: 'No Such Face', chain: "'No Such Face',serif" },
+        '1.2',
+        1,
+      ),
+    ).toEqual([])
   })
 })

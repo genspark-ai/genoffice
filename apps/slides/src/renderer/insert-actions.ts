@@ -4,13 +4,23 @@
  * header/footer, equations, media, 3D models, and screen recording.
  * Functions take the ActionCtx built fresh per call.
  */
-import type { InsertKind, LinkTargetOp } from '../shared/ipc'
+import { caretOffset, editCommitted, flushActiveEdit, restoreCaret } from './active-edit'
+import type { ActionOp, InsertKind, LinkTargetOp, PageHeaderFooter } from '../shared/ipc'
+import { actionButtonOf } from '../shared/action-buttons'
+import { drawObjectIcon } from './object-icon'
 import type { ActionCtx } from './action-context'
-import { applySelectionLink, saveEditSelection, selectionLink } from './TextEditOverlay'
+import {
+  applySelectionLink,
+  placeEquationAtCaret,
+  retypeEquation,
+  saveEditSelection,
+  selectionLink,
+} from './TextEditOverlay'
 import { FIT_WIDTH } from './app-constants'
 import { fileExt } from '../shared/media-kinds'
 import type { WordArtPreset } from '@genoffice/ui'
 import {
+  chartInsertDefaults,
   chartSampleData,
   iconSvg,
   type ChartPresetDef,
@@ -19,18 +29,13 @@ import {
 } from './insert-presets'
 import { t } from './i18n/locale'
 import { isLineDrawKind, type DrawRect } from './draw-shape'
-import {
-  EQUATION_BODY_PR,
-  EQUATION_FONT_FAMILY,
-  EQUATION_FONT_PT,
-  equationInsertFrame,
-  graphicFrameInsertFrame,
-} from './insert-defaults'
-import { defaultShapeStyle } from './default-shape'
+import { equationInsertFrame, graphicFrameInsertFrame } from './insert-defaults'
+import { defaultShapeStyle, defaultTextBoxStyle } from './default-shape'
 import { tableInsertSpec } from './table-insert'
 import { textBoxInsertSpec } from './textbox-insert'
 import { WORDART_FONT_PT, wordArtInsertSpec } from './wordart-insert'
 import { insertSlideZooms } from './zoom-actions'
+import { insertedStatusKey } from './smartart-convert'
 
 /**
  * Run fn as one history batch: every edit inside collapses into a single undo
@@ -83,9 +88,169 @@ export async function insertShapeAt(
       })
       if (f) updated = f
     }
+    // an action button starts with its jump, and PowerPoint opens Action Settings on it
+    const button = actionButtonOf(kind)
+    let sourceId = r.sourceId
+    if (button?.jump) {
+      const linked = await window.slidesApi.setActions({
+        slideIndex: current,
+        sourceId,
+        click: { link: { kind: 'action', action: button.jump } },
+      })
+      if (linked) {
+        updated = linked.slide
+        sourceId = linked.sourceId
+      }
+    }
     ctx.applySlide(current, updated)
-    ctx.setSelectedIds([r.sourceId])
+    ctx.setSelectedIds([sourceId])
+    if (button) {
+      ctx.setActionDialog({
+        sourceId,
+        initial: await window.slidesApi.getActions(current, sourceId),
+      })
+    }
   })
+}
+
+export async function openActionSettings(ctx: ActionCtx): Promise<void> {
+  if (!ctx.slide || ctx.selectedIds.length !== 1) return
+  const sourceId = ctx.selectedIds[0]!
+  const found = ctx.findNodeCtx(sourceId)
+  if (!found) return
+  const { groupId } = found
+  await flushActiveEdit(ctx)
+  ctx.setActionDialog({
+    sourceId,
+    ...(groupId ? { groupId } : {}),
+    initial: await window.slidesApi.getActions(ctx.current, sourceId, groupId),
+  })
+}
+
+export async function applyActions(
+  ctx: ActionCtx,
+  sourceId: string,
+  op: { click?: ActionOp | null; hover?: ActionOp | null },
+  groupId?: string,
+): Promise<void> {
+  ctx.setActionDialog(null)
+  if (op.click === undefined && op.hover === undefined) return
+  const updated = await window.slidesApi.setActions({
+    slideIndex: ctx.current,
+    sourceId,
+    ...(groupId ? { groupId } : {}),
+    ...op,
+  })
+  if (!updated) {
+    ctx.setStatus(t('ribbonStatusActionFailed'))
+    return
+  }
+  ctx.applySlide(ctx.current, updated.slide)
+  // the re-read gave the group a new id too: stay inside it, on the member
+  if (updated.groupId) ctx.setEnteredGroupId(updated.groupId)
+  ctx.setSelectedIds([updated.sourceId])
+  ctx.setStatus(t('ribbonStatusActionSet'))
+}
+
+/**
+ * Insert > Object: an Office file embedded whole, picked from disk or (`create`)
+ * made empty and opened in its app straight away, as PowerPoint does. It is shown
+ * as its icon, or as its content when Display as icon is off and the file can be drawn.
+ */
+export async function insertObject(
+  ctx: ActionCtx,
+  displayAsIcon: boolean,
+  create?: { ext: 'docx' | 'xlsx' | 'pptx'; label: string },
+): Promise<void> {
+  if (!ctx.slide) return
+  const slideIndex = ctx.current
+  const picked = create ? null : await window.slidesApi.pickObjectFile()
+  if (!create && !picked) return
+  if (picked?.blocked) {
+    ctx.setStatus(t('ribbonStatusObjectProgram'))
+    return
+  }
+  const icon = create
+    ? drawObjectIcon(create.label, create.ext)
+    : drawObjectIcon(picked!.name, picked!.ext)
+  if (!displayAsIcon) ctx.setStatus(t('ribbonStatusObjectDrawing'))
+  const r = await window.slidesApi.insertObject({
+    slideIndex,
+    ...(create ? { create: create.ext } : { token: picked!.token }),
+    displayAsIcon,
+    iconBase64: icon.base64,
+    wPx: icon.wPx,
+    hPx: icon.hPx,
+    fitWidthPx: FIT_WIDTH,
+  })
+  if (!r) {
+    ctx.setStatus(t('ribbonStatusObjectFailed'))
+    return
+  }
+  ctx.applySlide(r.slideIndex, r.slide)
+  // selection is of the slide on screen: the user may have gone to another one meanwhile
+  if (ctx.current === r.slideIndex) ctx.setSelectedIds([r.sourceId])
+  ctx.setStatus(t(r.asContent ? 'ribbonStatusObjectInsertedContent' : 'ribbonStatusObjectInserted'))
+  if (create) await window.slidesApi.openObject(r.slideIndex, r.sourceId, objectOpenLabels())
+}
+
+/** What the main process asks before a Package object's file leaves the deck for the system to open. */
+const objectOpenLabels = () => ({
+  ask: t('ribbonActionOpenAsk'),
+  warn: t('ribbonObjectOpenWarn'),
+  open: t('ribbonActionOpenBtn'),
+  cancel: t('ribbonCancel'),
+  missing: t('ribbonStatusObjectNotOpened'),
+  blocked: t('ribbonObjectFileBlocked'),
+})
+
+/** Double-click on an embedded object: its file opens in the system's app for it. */
+export async function openEmbeddedObject(ctx: ActionCtx, sourceId: string): Promise<void> {
+  const opened = await window.slidesApi.openObject(ctx.current, sourceId, objectOpenLabels())
+  if (!opened) ctx.setStatus(t('ribbonStatusObjectNotOpened'))
+}
+
+/** Insert > Screenshot: the captured window, or the part of the screen clipped, as a picture. */
+export async function insertScreenshot(
+  ctx: ActionCtx,
+  shot: { base64: string; width: number; height: number },
+): Promise<void> {
+  if (!ctx.slide) return
+  const slideIndex = ctx.current
+  const r = await window.slidesApi.addImageBytes({
+    slideIndex,
+    base64: shot.base64,
+    ext: 'png',
+    fitWidthPx: FIT_WIDTH,
+    naturalPx: { width: shot.width, height: shot.height },
+  })
+  if (r && !('error' in r)) {
+    ctx.applySlide(slideIndex, r.slide)
+    ctx.setSelectedIds([r.sourceId])
+  }
+}
+
+/** Audio > Record Audio: the take as a WAV audio object on the slide. */
+export async function insertRecordedAudio(
+  ctx: ActionCtx,
+  name: string,
+  wavBase64: string,
+): Promise<void> {
+  if (!ctx.slide) return
+  const slideIndex = ctx.current
+  const r = await window.slidesApi.addMediaBytes({
+    slideIndex,
+    kind: 'audio',
+    base64: wavBase64,
+    ext: 'wav',
+    fitWidthPx: FIT_WIDTH,
+    name,
+  })
+  if (r) {
+    ctx.applySlide(slideIndex, r.slide)
+    ctx.setSelectedIds([r.sourceId])
+    ctx.setStatus(t('appStatusAudioInserted'))
+  }
 }
 
 /** Draw-mode commit for Insert > Text Box: empty one-line box at the gesture, straight into typing. */
@@ -102,6 +267,7 @@ export async function insertTextBoxAt(ctx: ActionCtx, rect: DrawRect): Promise<v
     hPx: spec.h,
     fitWidthPx: FIT_WIDTH,
     bodyPr: spec.bodyPr,
+    ...defaultTextBoxStyle(),
   })
   if (!r) return
   ctx.applySlide(current, r.slide)
@@ -186,11 +352,16 @@ export async function insertIcon(ctx: ActionCtx, def: IconDef, color: string): P
 export async function insertChart(ctx: ActionCtx, kind: ChartPresetDef['kind']): Promise<void> {
   const { slide, current } = ctx
   if (!slide) return
+  // text still being typed is committed first: the slide the insert returns would replace it.
+  // A pick from the ribbon has already blurred the editor, and its commit is still in flight
+  await flushActiveEdit(ctx)
+  await editCommitted(ctx)
   const data = chartSampleData(kind)
   const frame = graphicFrameInsertFrame(slide)
   const r = await window.slidesApi.addChart({
     slideIndex: current,
     kind,
+    ...chartInsertDefaults(kind, data, t('ribbonChartTitle')),
     categories: data.categories,
     series: data.series,
     xPx: frame.x,
@@ -223,7 +394,7 @@ export async function insertSmartArt(ctx: ActionCtx, def: SmartArtDef): Promise<
   if (r) {
     ctx.applySlide(current, r.slide)
     ctx.setSelectedIds([r.sourceId])
-    ctx.setStatus(t('appStatusSmartArtInserted', { name: def.label }))
+    ctx.setStatus(t(insertedStatusKey(def.layout), { name: def.label }))
   }
 }
 
@@ -342,7 +513,22 @@ export async function insertZoom(ctx: ActionCtx, target: number): Promise<void> 
 
 export async function openHeaderFooter(ctx: ActionCtx): Promise<void> {
   if (!ctx.slide) return
-  ctx.setHfDialog(await window.slidesApi.getHeaderFooter(ctx.current))
+  const [slide, pages] = await Promise.all([
+    window.slidesApi.getHeaderFooter(ctx.current),
+    window.slidesApi.getPageHeaderFooter(),
+  ])
+  ctx.setHfDialog({ ...slide, ...(pages ? { pages } : {}) })
+}
+
+/** Header and Footer > Notes and Handouts, Apply to All */
+export async function applyPageHf(ctx: ActionCtx, settings: PageHeaderFooter): Promise<void> {
+  ctx.setHfDialog(null)
+  if (await window.slidesApi.applyPageHeaderFooter(settings)) {
+    ctx.setDirty(true)
+    ctx.setStatus(t('appStatusHfNotesApplied'))
+  } else {
+    ctx.setStatus(t('appStatusHfUnchanged'))
+  }
 }
 
 export async function applyHf(
@@ -362,36 +548,84 @@ export async function applyHf(
   }
 }
 
+/** Where an equation goes when it is not a box of its own: the text that was open, at its caret or over one of its equations. */
+export interface EquationTarget {
+  sourceId: string
+  /** characters before the caret when the text was last open */
+  caret?: number
+  /** the equation being changed, by paragraph and run */
+  replace?: { para: number; run: number }
+  /** the text is this cell of the table `sourceId` */
+  cell?: { row: number; col: number }
+}
+
+/** The text that is open for typing, as the place a new equation would go; undefined when none is. */
+export function equationTargetNow(ctx: ActionCtx): EquationTarget | undefined {
+  if (!document.querySelector('.slide-text-editor')) return undefined
+  const cell = ctx.editingCell
+  if (cell)
+    return { sourceId: cell.sourceId, cell: { row: cell.row, col: cell.col }, caret: caretOffset() }
+  const sourceId = ctx.editing?.sourceId
+  return sourceId ? { sourceId, caret: caretOffset() } : undefined
+}
+
+/** The text editor once it has mounted, filled and taken focus; null if it never does. */
+async function openedEditor(): Promise<HTMLElement | null> {
+  for (let i = 0; i < 40; i++) {
+    const root = document.querySelector<HTMLElement>('.slide-text-editor')
+    if (root?.childElementCount && document.activeElement === root) return root
+    await new Promise((r) => setTimeout(r, 25))
+  }
+  return null
+}
+
 /**
- * Equations: approximated as Cambria Math italic text (Unicode math symbols) for pptx compatibility.
- * PowerPoint drops a 1 in square centered on the slide that auto-fits the math and opens it for editing.
+ * A real equation from LaTeX. With text open it goes into that text (PowerPoint puts it
+ * at the caret); otherwise into a text box of its own, centred on the slide and sized to
+ * the equation.
  */
-export async function insertEquation(ctx: ActionCtx, text: string): Promise<void> {
+export async function insertEquation(
+  ctx: ActionCtx,
+  latex: string,
+  target?: EquationTarget,
+): Promise<void> {
   ctx.setEqDialogOpen(false)
   const { slide, current } = ctx
   if (!slide) return
+  if (target && ctx.findNodeCtx(target.sourceId)) {
+    await flushActiveEdit(ctx)
+    await editCommitted(ctx)
+    if (target.cell) ctx.setEditingCell({ sourceId: target.sourceId, ...target.cell })
+    else ctx.startEdit(target.sourceId)
+    const root = await openedEditor()
+    if (root && target.caret !== undefined) await restoreCaret(target.caret)
+    const placed =
+      root &&
+      (target.replace
+        ? retypeEquation(root, target.replace.para, target.replace.run, latex)
+        : placeEquationAtCaret(root, latex))
+    await flushActiveEdit(ctx)
+    await editCommitted(ctx)
+    if (placed) {
+      ctx.setStatus(t('appStatusEquationInserted'))
+      return
+    }
+    if (target.replace) return
+  }
   const frame = equationInsertFrame(slide)
-  const r = await window.slidesApi.addElement({
+  const r = await window.slidesApi.insertEquation({
     slideIndex: current,
-    kind: 'textbox',
+    latex,
     xPx: frame.x,
     yPx: frame.y,
     wPx: frame.w,
     hPx: frame.h,
     fitWidthPx: FIT_WIDTH,
-    bodyPr: EQUATION_BODY_PR,
-    paragraphs: [
-      {
-        runs: [
-          { text, fontSize: EQUATION_FONT_PT, italic: true, fontFamily: EQUATION_FONT_FAMILY },
-        ],
-      },
-    ],
   })
   if (r) {
     ctx.applySlide(current, r.slide)
     ctx.setSelectedIds([r.sourceId])
-    ctx.setEditing({ sourceId: r.sourceId })
+    ctx.setDirty(true)
     ctx.setStatus(t('appStatusEquationInserted'))
   }
 }

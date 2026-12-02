@@ -368,7 +368,7 @@ describe('genoffice slides check', () => {
         pages: [
           outlinePage('The squeeze', 'cover', 'cover_typography_hero'),
           outlinePage('Costs', 'content', 'hero_big_number'),
-          outlinePage('Rates', 'content', 'hero_big_number'),
+          outlinePage('Rates', 'content', ''),
           outlinePage('Thanks', 'closing', 'closing_cta'),
         ],
       }),
@@ -378,7 +378,31 @@ describe('genoffice slides check', () => {
     expect(r.json().message).toContain('1 error(s) in the outline')
     expect(r.json().detail.kind).toBe('outline')
     expect(r.json().detail.issues).toEqual([
-      { page: 2, level: 'error', message: expect.stringContaining('repeats the previous page') },
+      { page: 2, level: 'error', message: expect.stringContaining('"layout" is missing') },
+    ])
+
+    writeFileSync(
+      outline,
+      JSON.stringify({
+        core_hook: 'Margins fell 40% while volume grew',
+        pages: [
+          outlinePage('The squeeze', 'cover', 'cover_typography_hero'),
+          outlinePage('Costs', 'content', 'hero_big_number'),
+          outlinePage('Rates', 'content', 'hero_big_number'),
+          outlinePage('Routes', 'content', 'route_map_with_legend'),
+          outlinePage('Thanks', 'closing', 'closing_cta'),
+        ],
+      }),
+    )
+    const loose = await run(['slides', 'check', outline, '--json'])
+    expect(loose.code).toBe(0)
+    expect(loose.json().detail.issues).toEqual([
+      {
+        page: 3,
+        level: 'warning',
+        message: expect.stringContaining('is not in the content library'),
+      },
+      { page: 2, level: 'warning', message: expect.stringContaining('repeats the previous page') },
     ])
 
     writeFileSync(
@@ -397,6 +421,53 @@ describe('genoffice slides check', () => {
     expect(warn.json().detail.issues).toEqual([
       { page: 0, level: 'warning', message: 'the first page is not a cover' },
     ])
+  })
+
+  it('checks and builds a page laid out with row and column containers', async () => {
+    const dir = tempDir()
+    const para = (t: string, sizePt: number) => ({
+      type: 'text',
+      paragraphs: [{ runs: [{ text: t, sizePt, color: '#112233' }] }],
+    })
+    const card = (children: unknown[]) => ({
+      type: 'column',
+      fill: '#EEEEEE',
+      radius: 16,
+      padding: 24,
+      children,
+    })
+    const page = join(dir, 'cards.json')
+    writeFileSync(
+      page,
+      JSON.stringify({
+        elements: [
+          {
+            type: 'row',
+            x: 80,
+            y: 200,
+            w: 1120,
+            gap: 24,
+            children: [
+              card([para('Fuel', 24), para('Diesel stayed above the 2022 level all year', 14)]),
+              card([para('Wages', 24), { type: 'shape', shape: 'rect', h: 20 }]),
+            ],
+          },
+        ],
+      }),
+    )
+    const check = await run(['slides', 'check', page, '--json'])
+    expect(check.code).toBe(0)
+    expect(check.json().detail).toMatchObject({
+      warnings: ['element 0.1.1: shape without fill or stroke, dropped'],
+      audit: [],
+    })
+
+    const out = join(dir, 'cards.pptx')
+    const built = await run(['create', '--type', 'pptx', '--spec', page, '--out', out, '--json'])
+    expect(built.code).toBe(0)
+    const zip = await JSZip.loadAsync(readFileSync(out))
+    const slide = await zip.file('ppt/slides/slide1.xml')!.async('string')
+    expect(slide.match(/<p:sp>/g)).toHaveLength(5)
   })
 
   it('builds and audits a single page spec', async () => {
@@ -547,7 +618,7 @@ describe('staged deck folder: outline and style checks', () => {
     expect(solo.json().detail.outline).toBeNull()
     expect(solo.json().detail.notes).toEqual([
       expect.stringContaining('no outline.json'),
-      expect.stringContaining('no style.md'),
+      expect.stringContaining('no style.json'),
     ])
   })
 
@@ -731,10 +802,114 @@ async function slideTextsInOrder(pptx: string): Promise<string[]> {
 }
 
 describe('genoffice guide slides design|spec', () => {
+  it('resolves style names against a style.json beside the pages', async () => {
+    const dir = tempDir()
+    const pages = join(dir, 'pages')
+    mkdirSync(pages)
+    writeFileSync(
+      join(dir, 'style.json'),
+      JSON.stringify({
+        colors: { background: '#0B1220', text: '#E8EEF7', surface: '#131C2E' },
+        fonts: { body: 'Arial' },
+        text: { title: { sizePt: 36, bold: true }, body: { sizePt: 16 } },
+        boxes: { card: { fill: 'surface', radius: 12, padding: 24 } },
+      }),
+    )
+    writeFileSync(
+      join(pages, '01.json'),
+      JSON.stringify({
+        background: 'background',
+        elements: [
+          {
+            type: 'text',
+            style: 'title',
+            text: 'Exports hit a record',
+            x: 80,
+            y: 60,
+            w: 900,
+            h: 60,
+          },
+          {
+            type: 'column',
+            style: 'card',
+            x: 80,
+            y: 200,
+            w: 400,
+            children: [{ type: 'text', style: 'nope', text: 'Up 19.3% on the year' }],
+          },
+        ],
+      }),
+    )
+    const check = await run(['slides', 'check', join(pages, '01.json'), '--json'])
+    expect(check.code).toBe(0)
+    expect(check.json().detail.warnings).toEqual([
+      'element 1.0: unknown style "nope", its text keeps the defaults',
+    ])
+
+    const out = join(dir, 'deck.pptx')
+    const built = await run(['create', '--type', 'pptx', '--spec', pages, '--out', out, '--json'])
+    expect(built.code).toBe(0)
+    const zip = await JSZip.loadAsync(readFileSync(out))
+    const slide = await zip.file('ppt/slides/slide1.xml')!.async('string')
+    expect(slide).toContain('sz="3600" b="1"')
+    expect(slide).toContain('<a:srgbClr val="131C2E"/>')
+    expect(slide.match(/<p:sp>/g)).toHaveLength(3)
+  })
+
+  it('prints a generation request as the app sends it', async () => {
+    const dir = tempDir()
+    const req = join(dir, 'page.json')
+    writeFileSync(
+      req,
+      JSON.stringify({
+        canvasW: 1280,
+        canvasH: 720,
+        style: 'STYLE',
+        coreHook: 'HOOK',
+        pageIndex: 2,
+        totalPages: 5,
+        title: 'Costs',
+        layout: 'kpi_cards_row',
+        brief: 'Three figures',
+      }),
+    )
+    const page = await run(['slides', 'prompt', req, '--stage', 'page', '--json'])
+    expect(page.code).toBe(0)
+    const detail = page.json().detail
+    expect(detail).toMatchObject({ stage: 'page', promptVersion: 10 })
+    expect(detail.system).toContain('## Canvas\n1280x720 px')
+    expect(detail.user).toBe(
+      "This is the deck's unified style (this page must follow it strictly to stay consistent across pages):\nSTYLE\n\n" +
+        'Deck-wide narrative Core Hook: HOOK\n\nNow design page 2/5.\n' +
+        'Title: Costs\nLayout: kpi_cards_row\nContent brief (use real data/facts): Three figures' +
+        "\n\nReturn only this page's spec JSON.",
+    )
+
+    writeFileSync(req, JSON.stringify({ topic: 'Logistics review', count: 5 }))
+    const outline = await run(['slides', 'prompt', req, '--stage', 'outline', '--json'])
+    expect(outline.json().detail.user).toBe(
+      'Topic: Logistics review\nPlan 5 pages in total.\nOutput the JSON.',
+    )
+    const style = await run(['slides', 'prompt', req, '--stage', 'style', '--json'])
+    expect(style.json().detail.user).toBe(
+      'Topic and style preferences: Logistics review\nOutput the Style Skill.',
+    )
+
+    const missing = await run(['slides', 'prompt', req, '--stage', 'page', '--json'])
+    expect(missing.code).not.toBe(0)
+    expect(missing.json().message).toContain('a page request needs canvasW, canvasH, style')
+    const noSpec = await run(['slides', 'prompt', req, '--stage', 'repair', '--json'])
+    expect(noSpec.json().message).toMatch(/a repair request needs .*spec, issues$/)
+    const noStage = await run(['slides', 'prompt', req, '--json'])
+    expect(noStage.json().message).toContain('--stage must be one of style, outline, page, repair')
+  })
+
   it('prints the deck design workflow and the spec reference', async () => {
     const design = await run(['guide', 'slides', 'design'])
     expect(design.code).toBe(0)
-    expect(design.stdout).toContain('Style sheet first')
+    expect(design.stdout).toContain('The style first')
+    expect(design.stdout).toContain('`deck/style.json`')
+    expect(design.stdout).toContain('it comes from the subject')
     expect(design.stdout).toContain('three_column_cards')
     const spec = await run(['guide', 'slides', 'spec'])
     expect(spec.stdout).toContain('1280 × 720')

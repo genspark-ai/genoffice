@@ -23,6 +23,7 @@ import {
   pctOf,
   reflowColumns,
 } from '../ai/table-ops'
+import { rowPageExtraPx } from './table-row-drag'
 import { TRACK_IGNORE, activeTracking, revisionDateNow, withTrackMarker } from './revisions'
 
 /** cells (by position in the table) covering grid columns [left, right) */
@@ -477,7 +478,10 @@ export function distributeRowsEvenly(view: EditorView): boolean {
   const heights: number[] = []
   for (let i = from; i < to; i++) {
     const dom = view.nodeDOM(offsets[i])
-    if (dom instanceof HTMLElement) heights.push(dom.getBoundingClientRect().height / zoom)
+    if (!(dom instanceof HTMLElement)) continue
+    const painted = dom.getBoundingClientRect().height / zoom
+    const own = dom instanceof HTMLTableRowElement ? painted - rowPageExtraPx(dom) : painted
+    heights.push(own > 0 ? own : painted)
   }
   const avgPx = heights.reduce((a, b) => a + b, 0) / Math.max(1, heights.length)
   if (!(avgPx > 0)) return false

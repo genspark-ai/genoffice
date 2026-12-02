@@ -9,7 +9,7 @@ import { blocksToPmDoc, pmDocToSavePlan, type PmNode } from '../src/renderer/edi
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import { collectFields } from '../src/renderer/editor/field-codes'
 import {
-  footnoteOfBookmark,
+  noteOfBookmark,
   hasWaitingPageField,
   refreshPageFields,
   replaceFieldRuns,
@@ -19,6 +19,7 @@ import {
 } from '../src/renderer/editor/field-results'
 import { withHfFieldResults } from '../src/renderer/hf-sections'
 import { pageAtCanvasY, type PageCut } from '../src/renderer/pagination-cuts'
+import { endnoteFlowTop } from '../src/renderer/pagination-measure'
 
 type Parsed = Awaited<ReturnType<typeof parseDocx>>
 
@@ -319,6 +320,63 @@ describe('PAGEREF', () => {
     expect(before.child(0).eq(editor.state.doc.child(0))).toBe(true)
   })
 
+  it('a box drawn on one page gives its page though the block that holds it runs over two', async () => {
+    const { editor, parsed } = await open(BOXED)
+    const asked: Array<[number, number]> = []
+    const pages = layout(editor, (block, edge) => page(block === 1 && edge === 'bottom' ? 3 : 2), {
+      boxPageAt: (pos, nth) => {
+        asked.push([editor.state.doc.resolve(pos).index(0), nth])
+        return page(3)
+      },
+    })
+    allowDirtyFields()
+    const xml = await save(editor, parsed, pages)
+    expect(results(xml)).toEqual(['PAGE=4', 'NUMPAGES=9', 'PAGEREF=3', 'PAGEREF=? dirty', 'PAGE=8'])
+    expect(asked).toEqual([[1, 0]])
+  })
+
+  it('a box that lies over two pages keeps its page waiting though its block sits on one', async () => {
+    const { editor, parsed } = await open(BOXED)
+    const pages = layout(editor, (block) => page(block === 1 ? 2 : 0), { boxPageAt: () => null })
+    allowDirtyFields()
+    const xml = await save(editor, parsed, pages)
+    expect(results(xml)).toEqual([
+      'PAGE=? dirty',
+      'NUMPAGES=9',
+      'PAGEREF=1',
+      'PAGEREF=? dirty',
+      'PAGE=8',
+    ])
+    // where the canvas does not say where the box is drawn, its block answers
+    const again = await open(BOXED)
+    const byBlock = layout(again.editor, (block) => page(block === 1 ? 2 : 0), {
+      boxPageAt: () => undefined,
+    })
+    expect(results(await save(again.editor, again.parsed, byBlock))[0]).toBe('PAGE=3')
+  })
+
+  it('the end-of-document area tells where each endnote starts in the flow', () => {
+    const area = {
+      top: 900,
+      height: 70,
+      isEndnotes: true,
+      lineBoxes: [
+        { offsetInBlock: 0, height: 30 },
+        { offsetInBlock: 30, height: 20 },
+        { offsetInBlock: 50, height: 20 },
+      ],
+    }
+    const blocks = [{ top: 0, height: 880 }, area]
+    const items = [{ id: '2' }, { id: '3' }, { id: '4' }]
+    expect(endnoteFlowTop(blocks, items, '2')).toBe(900)
+    expect(endnoteFlowTop(blocks, items, '4')).toBe(950)
+    expect(endnoteFlowTop(blocks, items, '9')).toBeNull()
+    // an area laid out from another list of notes answers for none of them
+    expect(endnoteFlowTop(blocks, items.slice(1), '3')).toBeNull()
+    // a row at the end of a section is not the area
+    expect(endnoteFlowTop([{ ...area, el: document.createElement('div') }], items, '2')).toBeNull()
+  })
+
   it('a document that was not changed keeps the fields of its text boxes as the file has them', async () => {
     const { editor, parsed } = await open(BOXED)
     const before = editor.state.doc
@@ -344,15 +402,15 @@ describe('PAGEREF', () => {
       { id: '2', text: 'First note' },
       { id: '3', text: 'Second note', bookmarks: ['Noted', '_GoBack'] },
     ]
-    expect(footnoteOfBookmark('Noted', fromFile, fromFile)).toBe('3')
-    expect(footnoteOfBookmark('Other', fromFile, fromFile)).toBeNull()
+    expect(noteOfBookmark('Noted', fromFile, fromFile)).toBe('3')
+    expect(noteOfBookmark('Other', fromFile, fromFile)).toBeNull()
     // typed into: the entry is written anew as plain text
     const typed = [fromFile[0], { ...fromFile[1], text: 'Second note!' }]
-    expect(footnoteOfBookmark('Noted', typed, fromFile)).toBeNull()
-    expect(footnoteOfBookmark('Noted', [fromFile[0]], fromFile)).toBeNull()
+    expect(noteOfBookmark('Noted', typed, fromFile)).toBeNull()
+    expect(noteOfBookmark('Noted', [fromFile[0]], fromFile)).toBeNull()
     // an endnote converted into footnote 3 is not the note the file has under that id
     const converted = [{ ...fromFile[1], origin: { kind: 'endnote' as const, id: '3' } }]
-    expect(footnoteOfBookmark('Noted', converted, fromFile)).toBeNull()
+    expect(noteOfBookmark('Noted', converted, fromFile)).toBeNull()
   })
 
   it('a bookmark made here opens its paragraph: the page of its first line, though it ends on the next', async () => {

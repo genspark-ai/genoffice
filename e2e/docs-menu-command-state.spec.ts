@@ -257,10 +257,14 @@ const editItems = (app: ElectronApplication, labels: string[]) =>
     // Repeat is worded by what it would do
     const names = (label: string) =>
       label === 'Repeat' ? ["Can't Repeat", 'Repeat', 'Redo'] : [label]
+    // Undo and Redo name the step they would take ("Undo Typing")
+    const worded = (candidate: string, name: string) =>
+      candidate === name || (/^(?:Undo|Redo)$/.test(name) && candidate.startsWith(`${name} `))
     return labels.map(
       (label) =>
-        edit?.submenu?.items.find((candidate) => names(label).includes(candidate.label))?.enabled ??
-        null,
+        edit?.submenu?.items.find((candidate) =>
+          names(label).some((name) => worded(candidate.label, name)),
+        )?.enabled ?? null,
     )
   }, labels)
 

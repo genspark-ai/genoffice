@@ -2,6 +2,7 @@ import type { Editor } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import type { ActionCommandId } from '../../shared/commands'
 import { editsDocument } from './menu-state'
+import { withCommandName } from './undo-names'
 
 /**
  * Edit > Repeat runs the last command again on the current selection. An editing
@@ -34,7 +35,7 @@ export function runRecorded(
   if (!editsDocument(command)) return run()
   const before = snapshot(editors())
   const prior = last
-  run()
+  withCommandName(command, run)
   // the handler ran another command, which is the one to repeat
   if (last !== prior) return
   const after = snapshot(editors())

@@ -16,16 +16,43 @@ import type { RenderNode, RenderSlide, ShapeRenderNode } from '@genoffice/pptx-r
 import type { AnimationItem } from '../../shared/ipc'
 import {
   buildSteps,
+  buildTriggerSteps,
   computeMediaCommands,
   computeNodeStates,
+  fireTrigger,
+  triggerCursorsOf,
+  triggerSyncOf,
   parseParaStateKey,
+  animGroupProps,
+  buildUnitOf,
+  pieceAnimState,
+  resolveAnimState,
+  paragraphBodyState,
+  unbuiltAnimState,
+  withTriggerStates,
   type AnimStep,
   type MediaCommand,
   type NodeAnimState,
+  type TriggerCursor,
+  type TriggerSync,
 } from '../animation-play'
 import { useI18n } from '../i18n/locale'
+import { drawAnimMask, lettersOnly, restyleText, tintNode, withoutText } from '../anim-draw'
+import {
+  MAX_ANIM_PIECES,
+  animPieces,
+  animTextOf,
+  buildSlots,
+  canCutText,
+  lineParagraphs,
+  pieceNode,
+  reflowText,
+  restylePieces,
+} from '../anim-text'
+import { measureRun } from './MorphStage'
 import { fillToKonva } from '../konva-adapter'
 import { StaticNode } from '../NodeBody'
+import { STAGE_BACKDROP, STAGE_CONTENT } from '../transition-options'
 
 export interface AnimPlayer {
   /** animStateKey (sourceId or sourceId+paragraph index) → current visual state (targets without animation aren't in the Map) */
@@ -44,8 +71,19 @@ export interface AnimPlayer {
   epoch: number
   /** Advance: playing → complete the current step immediately; otherwise play the next step. Returns false when nothing to play */
   advance: () => boolean
-  /** Load a page's animations; 'fresh' = initial state (auto steps auto-play), 'all' = everything-played state */
-  load: (items: AnimationItem[], mode: 'fresh' | 'all') => void
+  /** Ids of the objects whose click plays effects on this page */
+  triggerIds: ReadonlySet<string>
+  /** A click on a trigger object plays its sequence's next step. Returns false when the object triggers nothing */
+  fire: (triggerId: string) => boolean
+  /** Where each fired trigger sequence stands (broadcast by the presenter to the audience window) */
+  triggerSync: TriggerSync
+  /** Mirror the presenter's trigger sequences (audience window) */
+  seekTriggers: (items: AnimationItem[], sync: TriggerSync) => void
+  /**
+   * Load a page's animations; 'fresh' = initial state (auto steps auto-play), 'all' = everything-played state.
+   * clickable = the view passes clicks on objects to fire(); elsewhere triggered effects stay unplayed and shown.
+   */
+  load: (items: AnimationItem[], mode: 'fresh' | 'all', clickable?: boolean) => void
   /**
    * Jump to an absolute cursor (audience window mirroring the presenter); playing=true plays the
    * current step pointed by played from its start. media: 'keep' = same page, commands reached
@@ -71,6 +109,54 @@ export function useAnimPlayer(canvasHpx: number, canvasWpx?: number): AnimPlayer
   const [elapsed, setElapsed] = useState(0)
   const stateRef = useRef(state)
   stateRef.current = state
+  const [triggers, setTriggers] = useState<{
+    steps: Map<string, AnimStep[]>
+    cursors: Record<string, TriggerCursor>
+  }>({ steps: new Map(), cursors: {} })
+  const [triggerNow, setTriggerNow] = useState(0)
+  const triggersRef = useRef(triggers)
+  triggersRef.current = triggers
+
+  useEffect(() => {
+    const running = Object.entries(triggers.cursors).filter(([, c]) => c.startedAt != null)
+    if (running.length === 0) return
+    let raf = 0
+    const tick = () => {
+      const now = performance.now()
+      const done = running.filter(
+        ([id, c]) => now - c.startedAt! >= (triggers.steps.get(id)?.[c.played]?.totalMs ?? 0),
+      )
+      if (done.length) {
+        setTriggers((s) => ({
+          ...s,
+          cursors: {
+            ...s.cursors,
+            ...Object.fromEntries(
+              done.map(([id, c]) => [id, { played: c.played + 1, startedAt: null }]),
+            ),
+          },
+        }))
+      } else {
+        setTriggerNow(now)
+        raf = requestAnimationFrame(tick)
+      }
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [triggers])
+
+  const fire = useCallback((triggerId: string): boolean => {
+    const s = triggersRef.current
+    const steps = s.steps.get(triggerId)
+    if (!steps?.length) return false
+    const now = performance.now()
+    setTriggerNow(now)
+    setTriggers({
+      ...s,
+      cursors: { ...s.cursors, [triggerId]: fireTrigger(steps, s.cursors[triggerId], now) },
+    })
+    return true
+  }, [])
 
   // rAF drives the current step's progress; when finished, stops at step end automatically (awaiting the next trigger)
   useEffect(() => {
@@ -90,9 +176,16 @@ export function useAnimPlayer(canvasHpx: number, canvasWpx?: number): AnimPlayer
     return () => cancelAnimationFrame(raf)
   }, [state])
 
-  const load = useCallback((items: AnimationItem[], mode: 'fresh' | 'all') => {
+  const seekTriggers = useCallback((items: AnimationItem[], sync: TriggerSync) => {
+    const now = performance.now()
+    setTriggerNow(now)
+    setTriggers({ steps: buildTriggerSteps(items), cursors: triggerCursorsOf(sync, now) })
+  }, [])
+
+  const load = useCallback((items: AnimationItem[], mode: 'fresh' | 'all', clickable = false) => {
     const steps = buildSteps(items)
     setElapsed(0)
+    setTriggers({ steps: clickable ? buildTriggerSteps(items) : new Map(), cursors: {} })
     setState((s) =>
       mode === 'all'
         ? {
@@ -155,17 +248,25 @@ export function useAnimPlayer(canvasHpx: number, canvasWpx?: number): AnimPlayer
     return false
   }, [])
 
-  const states = useMemo(
-    () =>
+  const states = useMemo(() => {
+    const w = canvasWpx ?? (canvasHpx * 16) / 9
+    return withTriggerStates(
       computeNodeStates(
         state.steps,
         state.played,
         state.startedAt != null ? elapsed : null,
         canvasHpx,
-        canvasWpx ?? (canvasHpx * 16) / 9,
+        w,
       ),
-    [state, elapsed, canvasHpx, canvasWpx],
-  )
+      triggers.steps,
+      triggers.cursors,
+      triggerNow,
+      canvasHpx,
+      w,
+    )
+  }, [state, elapsed, triggers, triggerNow, canvasHpx, canvasWpx])
+  const triggerIds = useMemo(() => new Set(triggers.steps.keys()), [triggers.steps])
+  const triggerSync = useMemo(() => triggerSyncOf(triggers.cursors), [triggers.cursors])
 
   const mediaCmds = useMemo(
     () => computeMediaCommands(state.steps, state.played, state.startedAt != null ? elapsed : null),
@@ -181,6 +282,10 @@ export function useAnimPlayer(canvasHpx: number, canvasWpx?: number): AnimPlayer
     played: state.played,
     epoch: state.epoch,
     advance,
+    triggerIds,
+    fire,
+    triggerSync,
+    seekTriggers,
     load,
     seek,
   }
@@ -213,6 +318,20 @@ export function AnimatedSlideStage({
     arr.push({ para: pk.para, st })
     paraStates.set(pk.sourceId, arr)
   }
+  // the master's and layout's shapes below the slide's own; one drawn among them stays in its place
+  const firstOwn = slide.nodes.findIndex((n) => !n.decoration)
+  const contentFrom = firstOwn < 0 ? slide.nodes.length : firstOwn
+  const animNode = (n: RenderNode): React.ReactElement => (
+    <AnimNode
+      key={n.id}
+      node={n}
+      images={images}
+      canvasW={slide.widthPx}
+      canvasH={slide.heightPx}
+      st={n.decoration ? undefined : states.get(n.sourceId)}
+      paraSts={n.decoration ? undefined : paraStates.get(n.sourceId)}
+    />
+  )
   return (
     <Stage
       width={width}
@@ -222,24 +341,195 @@ export function AnimatedSlideStage({
       ref={stageRef}
     >
       <Layer scaleX={scale} scaleY={scale} listening={false}>
-        <Rect
-          x={0}
-          y={0}
-          width={slide.widthPx}
-          height={slide.heightPx}
-          {...(Object.keys(bg).length ? bg : { fill: '#ffffff' })}
-        />
-        {slide.nodes.map((n) => (
-          <AnimNode
-            key={n.id}
-            node={n}
-            images={images}
-            st={n.decoration ? undefined : states.get(n.sourceId)}
-            paraSts={n.decoration ? undefined : paraStates.get(n.sourceId)}
+        {/* what a Dynamic Content transition holds still: the background and the master's and layout's own shapes */}
+        <Group name={STAGE_BACKDROP} listening={false}>
+          <Rect
+            x={0}
+            y={0}
+            width={slide.widthPx}
+            height={slide.heightPx}
+            {...(Object.keys(bg).length ? bg : { fill: '#ffffff' })}
           />
-        ))}
+          {slide.nodes.slice(0, contentFrom).map(animNode)}
+        </Group>
+        <Group name={STAGE_CONTENT} listening={false}>
+          {slide.nodes.slice(contentFrom).map(animNode)}
+        </Group>
       </Layer>
     </Stage>
+  )
+}
+
+/** An effect on a paragraph changes the text: the shape's own fill and line are not its target. */
+function textOnly(st: NodeAnimState): NodeAnimState {
+  if (!st.colors?.fill && !st.colors?.stroke) return st
+  return { ...st, colors: st.colors.text ? { text: st.colors.text } : undefined }
+}
+
+/** A node with the colours and the font style its effects give it. */
+function styledFor(plain: RenderNode, st: NodeAnimState, para?: number): RenderNode {
+  const tinted = st.colors ? tintNode(plain, st.colors) : plain
+  return st.text ? restyleText(tinted, st.text, para) : tinted
+}
+
+type ParaState = { para: number; st: NodeAnimState }
+
+/**
+ * The node with its text set again in the font styles its effects give it, lines broken
+ * anew; null when no style is in force or the text has no layout made for one of them.
+ */
+function reflowed(plain: RenderNode, st: NodeAnimState | undefined, paras: ParaState[]) {
+  const text = animTextOf(plain)
+  if (!text || (!st?.text && !paras.some((p) => p.st.text))) return null
+  const flowed = reflowText(text, (para) => {
+    const own = paras.find((p) => p.para === para)?.st
+    const from = own?.text ? own : st?.text ? st : undefined
+    return from && { style: from.text!, variants: from.textVariants }
+  })
+  return flowed && ({ ...plain, text: flowed } as RenderNode)
+}
+
+/** How much wider a run is in a font style than in its own, at the same size */
+function widened(run: Parameters<typeof measureRun>[0], style: NonNullable<NodeAnimState['text']>) {
+  const own = measureRun(run, run.text)
+  const styled = measureRun(
+    {
+      ...run,
+      bold: style.bold ?? run.bold,
+      italic: style.italic ?? run.italic,
+      fontFamily: style.font ?? run.fontFamily,
+    },
+    run.text,
+  )
+  return own > 0 && styled > 0 ? styled / own : 1
+}
+
+/** A state applied to what it wraps: its transform about the middle of `box`, and its reveal cut to the box. */
+function AnimLayer({
+  st,
+  box: b,
+  margin: m,
+  children,
+}: {
+  st: NodeAnimState
+  box: { x: number; y: number; w: number; h: number }
+  margin: number
+  children: React.ReactNode
+}) {
+  const clip = st.clip
+  const masks = st.masks
+  const clipFunc = masks?.length
+    ? (ctx: Context): [CanvasFillRule] => [
+        drawAnimMask(ctx, masks, { x: b.x - m, y: b.y - m, w: b.w + 2 * m, h: b.h + 2 * m }),
+      ]
+    : clip != null
+      ? (ctx: Context) => {
+          // Wipe/split: clip the visible area to the node's bounding box
+          const r = wipedRect(clip, { x: b.x, y: b.y, w: b.w, h: b.h })
+          // The fixed edge and the two edges across the wipe are widened outward by m so strokes aren't clipped
+          const sideways = clip.mode === 'left' || clip.mode === 'right'
+          const top = sideways || clip.mode === 'top' ? m : 0
+          const btm = sideways || clip.mode === 'btm' ? m : 0
+          const left = !sideways || clip.mode === 'left' ? m : 0
+          const right = !sideways || clip.mode === 'right' ? m : 0
+          ctx.rect(r.x - left, r.y - top, r.w + left + right, r.h + top + btm)
+        }
+      : undefined
+  return (
+    <Group {...animGroupProps(st, b.x + b.w / 2, b.y + b.h / 2)} clipFunc={clipFunc}>
+      {masks?.length && (st.innerDx || st.innerDy) ? (
+        <Group x={st.innerDx ?? 0} y={st.innerDy ?? 0} listening={false}>
+          {children}
+        </Group>
+      ) : (
+        children
+      )}
+    </Group>
+  )
+}
+
+/**
+ * The letters or words of a text, each at its own moment of the effects built on them.
+ * Null when the text cannot be cut (the caller then plays it whole).
+ */
+function builtText({
+  node,
+  raw,
+  para,
+  images,
+  canvasW,
+  canvasH,
+}: {
+  node: RenderNode
+  /** the state before its effects are worked out: each piece has its own box and time */
+  raw: NodeAnimState
+  para?: number
+  images: Map<string, HTMLImageElement>
+  canvasW: number
+  canvasH: number
+}): React.ReactElement | null {
+  const unit = buildUnitOf(raw)
+  if (!unit || !canCutText(node)) return null
+  const cut = animPieces(node, unit, para, measureRun)
+  if (!cut.length || cut.length > MAX_ANIM_PIECES) return null
+  const paraOf = lineParagraphs(animTextOf(node)!.lines)
+  const slots = buildSlots(
+    cut.map((piece) => paraOf[piece.line]!),
+    unit,
+  )
+  const last = slots[slots.length - 1]!
+  const states = cut.map((piece, i) => {
+    const st = resolveAnimState(
+      pieceAnimState(raw, i, cut.length, { slot: slots[i]!, last }),
+      piece.box,
+      canvasW,
+      canvasH,
+    )
+    return para == null ? st : textOnly(st)
+  })
+  const styles = states.map((st) => st.text)
+  let from = node
+  let pieces = cut
+  if (styles.some(Boolean)) {
+    // once every piece is in the same style the text is set as that style breaks it
+    const same = styles.every((s) => JSON.stringify(s) === JSON.stringify(styles[0]))
+    const flowed = same
+      ? reflowed(
+          node,
+          para == null ? states[0] : undefined,
+          para == null ? [] : [{ para, st: states[0]! }],
+        )
+      : null
+    const recut = flowed ? animPieces(flowed, unit, para, measureRun) : []
+    if (flowed && recut.length === cut.length) {
+      from = flowed
+      pieces = recut
+    } else pieces = restylePieces(node, cut, styles, widened)
+  }
+  // pieces are drawn in the shape's unturned frame, and the lot turned with the shape
+  const turn = node.box.rotationDeg
+  const flat = turn ? ({ ...from, box: { ...from.box, rotationDeg: 0 } } as RenderNode) : from
+  const drawn = pieces.map((piece, i) => {
+    const st = states[i]!
+    if (st.hidden) return null
+    const one = pieceNode(flat, piece.line, piece.runs)
+    return (
+      <AnimLayer key={i} st={st} box={piece.box} margin={piece.box.h * 0.25}>
+        <StaticNode node={st.colors ? tintNode(one, st.colors) : one} images={images} />
+      </AnimLayer>
+    )
+  })
+  return (
+    <Group
+      listening={false}
+      x={node.box.centerX}
+      y={node.box.centerY}
+      offsetX={node.box.centerX}
+      offsetY={node.box.centerY}
+      rotation={turn}
+    >
+      {drawn}
+    </Group>
   )
 }
 
@@ -253,11 +543,14 @@ export function AnimPreviewOverlay({
   images,
   items,
   onDone,
+  passive,
 }: {
   slide: RenderSlide
   images: Map<string, HTMLImageElement>
   items: AnimationItem[]
   onDone: () => void
+  /** AutoPreview of an effect just applied: it plays without taking clicks from the slide under it */
+  passive?: boolean
 }) {
   const { t } = useI18n()
   const player = useAnimPlayer(slide.heightPx, slide.widthPx)
@@ -282,7 +575,11 @@ export function AnimPreviewOverlay({
   }, [player.playing, player.pending, player.advance, onDone]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className="anim-preview-overlay" onClick={onDone} data-tip={t('paneAnimClickToEnd')}>
+    <div
+      className={`anim-preview-overlay${passive ? ' anim-preview-passive' : ''}`}
+      onClick={onDone}
+      data-tip={passive ? undefined : t('paneAnimClickToEnd')}
+    >
       <AnimatedSlideStage
         slide={slide}
         images={images}
@@ -293,30 +590,19 @@ export function AnimPreviewOverlay({
   )
 }
 
-/** Transform Group props driven by st (scale/rotation around (cx,cy) + offset/opacity). */
-function stateGroupProps(st: NodeAnimState, cx: number, cy: number) {
-  return {
-    x: cx + st.dx,
-    y: cy + st.dy,
-    offsetX: cx,
-    offsetY: cy,
-    scaleX: st.scale * st.scaleX,
-    scaleY: st.scale,
-    rotation: st.rotationDeg,
-    opacity: st.opacity,
-    listening: false as const,
-  }
-}
-
 /** Wipe/split clip: narrows the visible area within rect according to t/mode. */
 function wipedRect(
   clip: NonNullable<NodeAnimState['clip']>,
-  rect: { y: number; h: number },
-): { y: number; h: number } {
+  rect: { x: number; y: number; w: number; h: number },
+): { x: number; y: number; w: number; h: number } {
+  if (clip.mode === 'left' || clip.mode === 'right') {
+    const visW = rect.w * clip.t
+    return { ...rect, x: clip.mode === 'left' ? rect.x : rect.x + rect.w - visW, w: visW }
+  }
   const visH = rect.h * clip.t
-  if (clip.mode === 'top') return { y: rect.y, h: visH }
-  if (clip.mode === 'mid') return { y: rect.y + (rect.h - visH) / 2, h: visH }
-  return { y: rect.y + (rect.h - visH), h: visH }
+  if (clip.mode === 'top') return { ...rect, h: visH }
+  if (clip.mode === 'mid') return { ...rect, y: rect.y + (rect.h - visH) / 2, h: visH }
+  return { ...rect, y: rect.y + (rect.h - visH), h: visH }
 }
 
 /**
@@ -342,19 +628,44 @@ function paragraphSpans(node: RenderNode): Array<{ y0: number; y1: number }> {
 }
 
 function AnimNode({
-  node,
+  node: plain,
   images,
-  st,
-  paraSts,
+  canvasW,
+  canvasH,
+  st: rawSt,
+  paraSts: rawParaSts,
 }: {
   node: RenderNode
   images: Map<string, HTMLImageElement>
+  /** Slide size (px): behaviour-driven effects are worked out against it */
+  canvasW: number
+  canvasH: number
   st?: NodeAnimState
   /** Per-paragraph animation states for this node (only paragraphs covered by paragraph animations are listed) */
   paraSts?: Array<{ para: number; st: NodeAnimState }>
 }) {
-  const b = node.box
-  const spans = paraSts?.length ? paragraphSpans(node) : []
+  const b = plain.box
+  const st = rawSt && resolveAnimState(rawSt, b, canvasW, canvasH)
+  const ownSpans = rawParaSts?.length ? paragraphSpans(plain) : []
+  const paraSts = rawParaSts?.map((p) => {
+    const s = ownSpans[p.para]
+    const band = s ? { x: b.x, y: s.y0, w: b.w, h: s.y1 - s.y0 } : b
+    return { para: p.para, st: resolveAnimState(p.st, band, canvasW, canvasH) }
+  })
+  // a font style in force sets the text again: its lines break anew and what follows moves
+  const flowed = reflowed(
+    plain,
+    st,
+    (paraSts ?? []).filter((p) => ownSpans[p.para] && !p.st.hidden),
+  )
+  const node = flowed
+    ? st?.colors
+      ? tintNode(flowed, st.colors)
+      : flowed
+    : st
+      ? styledFor(plain, st)
+      : plain
+  const spans = rawParaSts?.length ? paragraphSpans(node) : []
   // Paragraph indexes may go out of range after text edits: paragraph animations without a matching line range are ignored whole-box
   const active = (paraSts ?? []).filter((p) => spans[p.para]).sort((x, y) => x.para - y.para)
   const cx = b.x + b.w / 2
@@ -364,22 +675,25 @@ function AnimNode({
   if (!active.length) {
     if (!st) return <StaticNode node={node} images={images} />
     if (st.hidden) return null
-    const clip = st.clip
-    const clipFunc =
-      clip != null
-        ? (ctx: Context) => {
-            // Wipe/split: clip the visible area to the node's bounding box
-            const r = wipedRect(clip, { y: b.y, h: b.h })
-            // The fixed top/bottom edge is widened outward by m so edge strokes aren't clipped
-            const top = clip.mode === 'top' ? m : 0
-            const btm = clip.mode === 'btm' ? m : 0
-            ctx.rect(b.x - m, r.y - top, b.w + 2 * m, r.h + top + btm)
-          }
-        : undefined
+    // built by letter or by word: the shape's body plays the effect once, its text piece by piece
+    const letters = builtText({ node: plain, raw: rawSt!, images, canvasW, canvasH })
+    if (letters) {
+      const body = resolveAnimState(unbuiltAnimState(rawSt!), b, canvasW, canvasH)
+      return (
+        <Group listening={false}>
+          {!body.hidden && (
+            <AnimLayer st={body} box={b} margin={m}>
+              <StaticNode node={withoutText(styledFor(plain, body))} images={images} />
+            </AnimLayer>
+          )}
+          {letters}
+        </Group>
+      )
+    }
     return (
-      <Group {...stateGroupProps(st, cx, cy)} clipFunc={clipFunc}>
+      <AnimLayer st={st} box={b} margin={m}>
         <StaticNode node={node} images={images} />
-      </Group>
+      </AnimLayer>
     )
   }
 
@@ -388,7 +702,7 @@ function AnimNode({
   // clipping — shape fill/stroke moves along with the paragraph strip; placeholder text boxes usually have no fill, acceptable approximation.
   if (st?.hidden) return null
   return (
-    <Group {...(st ? stateGroupProps(st, cx, cy) : { listening: false as const })}>
+    <Group {...(st ? animGroupProps(st, cx, cy) : { listening: false as const })}>
       <Group
         listening={false}
         clipFunc={(ctx: Context) => {
@@ -409,19 +723,73 @@ function AnimNode({
         .map((p) => {
           const s = spans[p.para]!
           const cyP = (s.y0 + s.y1) / 2
+          const own = { x: b.x - m, y: s.y0, w: b.w + 2 * m, h: s.y1 - s.y0 }
+          const clipTo =
+            (band: typeof own, by: NodeAnimState = p.st) =>
+            (ctx: Context) => {
+              // a reveal filter on one paragraph is cut to its lines with a wipe of the same progress
+              const mask = by.masks?.[0]
+              const t = mask ? (mask.out ? 1 - mask.t : mask.t) : 1
+              const r = by.clip
+                ? wipedRect(by.clip, band)
+                : mask
+                  ? wipedRect({ t, mode: 'left' }, band)
+                  : band
+              ctx.rect(r.x, r.y, r.w, r.h)
+            }
+          const raw = rawParaSts!.find((r) => r.para === p.para)!.st
+          const letters = builtText({ node: plain, raw, para: p.para, images, canvasW, canvasH })
+          if (letters) {
+            // the band of the shape under the paragraph plays the effect once, as it does unbuilt
+            const body = paragraphBodyState(
+              raw,
+              { x: b.x, y: s.y0, w: b.w, h: s.y1 - s.y0 },
+              canvasW,
+              canvasH,
+            )
+            return (
+              <Group key={p.para} listening={false}>
+                {!body.hidden && (
+                  <Group {...animGroupProps(body, cx, cyP)} clipFunc={clipTo(own, body)}>
+                    <StaticNode node={withoutText(plain)} images={images} />
+                  </Group>
+                )}
+                {letters}
+              </Group>
+            )
+          }
+          const only = textOnly(p.st)
+          const styled = flowed
+            ? only.colors
+              ? tintNode(node, only.colors)
+              : node
+            : styledFor(plain, only, p.para)
+          const grow = flowed ? 0 : ((p.st.text?.size ?? 1) - 1) / 2
+          if (grow <= 0) {
+            return (
+              // Paragraph line range; narrowed within the range during wipe. No top/bottom margin, avoiding bleeding into adjacent paragraphs
+              <Group key={p.para} {...animGroupProps(p.st, cx, cyP)} clipFunc={clipTo(own)}>
+                <StaticNode node={styled} images={images} />
+              </Group>
+            )
+          }
+          // Text grown by a font-size effect needs the room it grows into, about its own middle.
+          // Only its letters go there: the shape under them stays in the paragraph's own band,
+          // so neither the neighbours' letters nor the fill over them are drawn a second time.
+          const room = {
+            x: own.x - b.w * grow,
+            y: own.y - own.h * grow,
+            w: own.w + b.w * grow * 2,
+            h: own.h * (1 + grow * 2),
+          }
           return (
-            <Group
-              key={p.para}
-              {...stateGroupProps(p.st, cx, cyP)}
-              clipFunc={(ctx: Context) => {
-                // Paragraph line range; narrowed within the range during wipe. No top/bottom margin, avoiding bleeding into adjacent paragraphs
-                const r = p.st.clip
-                  ? wipedRect(p.st.clip, { y: s.y0, h: s.y1 - s.y0 })
-                  : { y: s.y0, h: s.y1 - s.y0 }
-                ctx.rect(b.x - m, r.y, b.w + 2 * m, r.h)
-              }}
-            >
-              <StaticNode node={node} images={images} />
+            <Group key={p.para} {...animGroupProps(p.st, cx, cyP)}>
+              <Group clipFunc={clipTo(own)}>
+                <StaticNode node={withoutText(styled)} images={images} />
+              </Group>
+              <Group clipFunc={clipTo(room)}>
+                <StaticNode node={lettersOnly(styled)} images={images} />
+              </Group>
             </Group>
           )
         })}

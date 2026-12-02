@@ -22,7 +22,12 @@ const menuItem = (app: ElectronApplication, path: string[]) =>
     let items = Menu.getApplicationMenu()?.items
     let item: Electron.MenuItem | undefined
     for (const label of path) {
-      item = items?.find((candidate) => candidate.label === label)
+      item = items?.find(
+        (candidate) =>
+          candidate.label === label ||
+          // Undo and Redo name the step they would take
+          (/^(?:Undo|Redo)$/.test(label) && candidate.label.startsWith(`${label} `)),
+      )
       items = item?.submenu?.items
     }
     return item ? { enabled: item.enabled } : null
@@ -35,7 +40,12 @@ async function clickMenu(app: ElectronApplication, path: string[]) {
       let items = Menu.getApplicationMenu()?.items
       let item: Electron.MenuItem | undefined
       for (const label of path) {
-        item = items?.find((candidate) => candidate.label === label)
+        item = items?.find(
+          (candidate) =>
+            candidate.label === label ||
+            // Undo and Redo name the step they would take
+            (/^(?:Undo|Redo)$/.test(label) && candidate.label.startsWith(`${label} `)),
+        )
         items = item?.submenu?.items
       }
       if (!item?.enabled) return false

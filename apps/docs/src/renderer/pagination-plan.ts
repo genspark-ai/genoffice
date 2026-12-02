@@ -54,6 +54,9 @@ export interface BlockPlan {
    *  top: the part its margin adds beyond the previous paragraph's space after
    *  (Word probe 2026-11-02: compat 14 after=200 -> before=400 keeps 10 pt) */
   forcedLeadSpacePt?: number
+  /** space before (pt) the text after a leading in-paragraph page break keeps at the
+   *  page top: what exceeds the previous block's space after */
+  breakLeadSpacePt?: number
   /** space before (pt) the first paragraph of a forced section start keeps at the
    *  page top: the same excess over the previous paragraph's space after (Word
    *  probe 2026-11-08, every compat mode); 0 trims the margin away */
@@ -472,6 +475,9 @@ export function buildBlockPlan(
           : undefined
       const forcedLeadSpacePt =
         pageBreakBefore && props.pageBreakBeforeKeepsSpace ? leadExcessPt : undefined
+      // Word probe 2026-11-26: the text after a leading page break keeps the excess in every mode
+      const breakLeadSpacePt =
+        c.leadingCut && c.hasText ? (index > 0 ? leadExcessPt : spaceBeforePt) : undefined
       const sectionLeadSpacePt =
         sectionFirst && !forcedLeadSpacePt && leadExcessPt !== undefined ? leadExcessPt : undefined
       plan = {
@@ -497,6 +503,7 @@ export function buildBlockPlan(
           (docxIndex !== undefined && props.forcedSectionStarts?.has(docxIndex))
         ),
         ...(forcedLeadSpacePt !== undefined ? { forcedLeadSpacePt } : {}),
+        ...(breakLeadSpacePt ? { breakLeadSpacePt } : {}),
         ...(sectionLeadSpacePt !== undefined ? { sectionLeadSpacePt } : {}),
       }
     } else {

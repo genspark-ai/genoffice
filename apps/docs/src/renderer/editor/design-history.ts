@@ -204,6 +204,22 @@ export function pendingDesign(clock: DesignClock, slot: DesignSlot): () => 'appl
   return () => (clock.current !== at ? null : slot.undone ? 'keep' : 'apply')
 }
 
+/** a step recorded for a change still reading the file, and the document that step left */
+export interface WaitingDesign {
+  slot: DesignSlot
+  doc: PMNode
+}
+
+/**
+ * The step a newer style change takes over instead of recording its own: the
+ * one of a change it replaces before that change arrived, while nothing else
+ * was done since. Otherwise the replaced change would leave a step that undoes nothing.
+ */
+export function waitingDesignSlot(waiting: WaitingDesign | null, doc: PMNode): DesignSlot | null {
+  if (!waiting || waiting.slot.change || waiting.slot.undone || waiting.doc !== doc) return null
+  return waiting.slot
+}
+
 export class DesignStep extends Step {
   constructor(
     readonly slot: DesignSlot,

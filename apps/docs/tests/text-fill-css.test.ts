@@ -39,6 +39,14 @@ describe('w14:textFill on the page', () => {
     ])
     expect(decls[4]).toMatch(/^--dk-bgi:linear-gradient\(90deg,/)
     expect(textFillDecls({ ...GRADIENT, path: 'circle' })[0]).toContain('radial-gradient(circle,')
+    // a gradient starts where its w14:fillToRect is; the centre is written as before
+    const from = (l: number, t: number, r: number, b: number, path: 'circle' | 'rect' = 'circle') =>
+      textFillDecls({ ...GRADIENT, path, fillToRect: { l, t, r, b } })[0]
+    expect(from(50000, 50000, 50000, 50000)).toContain('radial-gradient(circle,')
+    expect(from(0, 0, 0, 0)).toContain('radial-gradient(circle,')
+    expect(from(100000, 100000, 0, 0)).toContain('radial-gradient(circle at 100% 100%,')
+    expect(from(0, 0, 100000, 100000, 'rect')).toContain('radial-gradient(ellipse at 0% 0%,')
+    expect(from(50000, -80000, 50000, 180000)).toContain('radial-gradient(circle at 50% -80%,')
     // a span that paints a highlight or shading keeps its plain colour
     expect(textFillDecls(GRADIENT, true)).toEqual([])
   })

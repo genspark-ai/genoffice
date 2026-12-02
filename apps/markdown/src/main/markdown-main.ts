@@ -57,6 +57,7 @@ import {
 import { createMarkdownConversionSession, writeMarkdownConversion } from './conversion-lifecycle'
 import { normalizeMarkdownTheme, type MarkdownTheme } from '../shared/markdown-theme'
 import { MARKDOWN_CHANNELS, MAX_PASTED_IMAGE_BYTES } from '../shared/ipc'
+import { fromRemoteImageUrl } from '../shared/remote-image-url'
 import type {
   ImageHostConfig,
   WikiBacklink,
@@ -80,6 +81,7 @@ import {
   EXPORT_IMAGE_EXTS,
   EXPORT_IMAGE_MIME_BY_EXT,
   remoteExportImageMime,
+  type ExportImageMime,
 } from '../shared/export-image-mime'
 import type {
   ExportDocxRequest,
@@ -749,21 +751,27 @@ async function resolveSaveTarget(
 const DISPLAY_IMAGE_EXTS = new Set(Object.keys(EXPORT_IMAGE_MIME_BY_EXT))
 
 /**
- * `![x](https://…)` for the DOCX export: downloaded here so the renderer's
- * origin restrictions do not apply; the SSRF guard keeps the model-writable
- * URL off private hosts.
+ * `![x](https://…)` for the editor canvas and the DOCX export: downloaded here
+ * so the renderer never requests a remote host; the SSRF guard keeps the
+ * model-writable URL off private hosts.
  */
-async function readRemoteImage(url: string): Promise<ImageData | null> {
+async function downloadRemoteImage(
+  url: string,
+): Promise<{ bytes: Uint8Array; mime: ExportImageMime } | null> {
   try {
     const resp = await fetchRemoteImage(url)
     if (!resp?.ok) return null
     const bytes = await readBodyCapped(resp, MAX_REMOTE_IMAGE_BYTES)
     const mime = remoteExportImageMime(bytes, resp.headers.get('content-type'), url)
-    if (!mime) return null
-    return { base64: Buffer.from(bytes).toString('base64'), mime }
+    return mime ? { bytes, mime } : null
   } catch {
     return null
   }
+}
+
+async function readRemoteImage(url: string): Promise<ImageData | null> {
+  const image = await downloadRemoteImage(url)
+  return image && { base64: Buffer.from(image.bytes).toString('base64'), mime: image.mime }
 }
 
 /**
@@ -806,6 +814,16 @@ function registerImageProtocol(): void {
     }
     if (!served) return new Response(null, { status: 403 })
     return net.fetch(pathToFileURL(served).toString())
+  })
+
+  protocol.handle('md-remote', async (request) => {
+    const url = fromRemoteImageUrl(request.url)
+    if (!url) return new Response(null, { status: 400 })
+    const image = await downloadRemoteImage(url)
+    if (!image) return new Response(null, { status: 404 })
+    return new Response(Buffer.from(image.bytes), {
+      headers: { 'content-type': image.mime, 'x-content-type-options': 'nosniff' },
+    })
   })
 }
 

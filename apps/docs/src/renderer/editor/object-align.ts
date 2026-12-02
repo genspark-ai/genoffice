@@ -1,15 +1,19 @@
 import type { Editor } from '@tiptap/core'
 import type { Node as PmNode } from '@tiptap/pm/model'
-import type { Transaction } from '@tiptap/pm/state'
+import { NodeSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { imageDropPages } from './extensions'
 import type { TextboxDisplay } from '@genoffice/docx-engine'
 import { SHAPE_INLINE_WRAP, shapeWrapOf } from './floating-z-order'
 import {
-  selectedObjectPositions,
-  setObjectSelection,
+  drawingElement,
+  isSharedDrawing,
+  keepObjectSelection,
+  selectedObjectUnits,
+  type ObjectUnit,
   type OffsetFrame,
 } from './object-multi-select'
+import { selectBoxAt, selectedBoxIndex } from './selected-box'
 
 const EMU_PER_PX = 9525
 
@@ -239,7 +243,7 @@ function shiftObjects(
     tr.setNodeMarkup(pos, undefined, movedAttrs(node, dx, dy, side))
   }
   if (!tr.docChanged) return follows
-  view.dispatch(setObjectSelection(tr, selectedObjectPositions(state)))
+  view.dispatch(keepObjectSelection(tr, state))
   return tr
 }
 
@@ -351,7 +355,7 @@ function writePaperOffsets(
       imageOffsetFrame: frame,
     })
   }
-  if (tr.docChanged) view.dispatch(setObjectSelection(tr, selectedObjectPositions(state)))
+  if (tr.docChanged) view.dispatch(keepObjectSelection(tr, state))
 }
 
 /** the object says where it is with offsets of its own, not a preset place or an inherited one */
@@ -395,35 +399,197 @@ export function pinObjectOffsets(view: EditorView, positions: number[]): Transac
   return pinned
 }
 
+interface OwnBox {
+  pos: number
+  index: number
+  box: TextboxDisplay
+}
+
+/** the pressed drawing of a paragraph that anchors several: each floats on an anchor of its own */
+function ownBoxOf(state: EditorState): OwnBox | null {
+  const sel = state.selection
+  if (!(sel instanceof NodeSelection) || sel.node.type.name !== 'docProtected') return null
+  const boxes = sel.node.attrs.textboxes as TextboxDisplay[] | null
+  const index = selectedBoxIndex(state)
+  if (!Array.isArray(boxes) || !isSharedDrawing(sel.node, index)) return null
+  return { pos: sel.from, index, box: boxes[index] }
+}
+
+/** how many objects Align has to work on: the selected floating objects, drawings among those of their paragraph included */
+export const alignableCount = (state: EditorState): number => selectedObjectUnits(state).length
+
+/** the selected object as it shows, client px; null when it is not laid out */
+export function unitBox(view: EditorView, unit: ObjectUnit): Box | null {
+  if (unit.box === null) return objectBox(view, unit.pos)
+  const rect = drawingElement(view, unit)?.getBoundingClientRect()
+  if (!rect || rect.width <= 0 || rect.height <= 0) return null
+  return { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+}
+
+export interface DrawingMove {
+  unit: ObjectUnit
+  from: Box
+  to: Box
+}
+
+/**
+ * Moves drawings of shared paragraphs, each on its own anchor, from where
+ * they show to `to` (client px), in one edit that joins the step of the edit
+ * it `follows`. Returns the edit; undefined when nothing had to move.
+ */
+export function moveDrawingsTo(
+  view: EditorView,
+  moves: DrawingMove[],
+  follows?: Transaction,
+): Transaction | undefined {
+  const zoom = pageZoom()
+  const { state } = view
+  const tr = state.tr
+  if (follows) tr.setMeta('appendedTransaction', follows)
+  for (const { unit, from, to } of moves) {
+    const node = tr.doc.nodeAt(unit.pos)
+    if (unit.box === null || !node || !isSharedDrawing(node, unit.box)) continue
+    const dx = (to.left - from.left) / zoom
+    const dy = (to.top - from.top) / zoom
+    const paper = pageFrame(view, to, false, zoom)
+    if (!paper || (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5)) continue
+    const boxes = node.attrs.textboxes as TextboxDisplay[]
+    const moved = ownMoved(boxes[unit.box], dx, dy, paperCorner(boxes[unit.box], from, to, paper))
+    tr.setNodeMarkup(unit.pos, undefined, {
+      ...node.attrs,
+      textboxes: boxes.map((box, i) => (i === unit.box ? moved : box)),
+    })
+  }
+  if (!tr.docChanged) return undefined
+  view.dispatch(keepObjectSelection(tr, state))
+  return tr
+}
+
+/** where a drawing shown at `from` stands on its page once at `to`, document px from the paper's corner */
+function paperCorner(
+  shown: TextboxDisplay,
+  from: Box,
+  to: Box,
+  paper: Box,
+): { x: number; y: number } {
+  const zoom = pageZoom()
+  // from the middle: a turned shape's corner is not the corner of what shows
+  const width = shown.widthPx ?? from.width / zoom
+  const height = shown.heightPx ?? from.height / zoom
+  return {
+    x: (to.left + from.width / 2 - paper.left) / zoom - width / 2,
+    y: (to.top + from.height / 2 - paper.top) / zoom - height / 2,
+  }
+}
+
+/** `box` moved by (dx, dy) document px, noting where that leaves it on its page */
+function ownMoved(
+  box: TextboxDisplay,
+  dx: number,
+  dy: number,
+  page: { x: number; y: number },
+): TextboxDisplay {
+  const offsetXEmu = (box.offsetXEmu ?? 0) + Math.round(dx * EMU_PER_PX)
+  const offsetYEmu = (box.offsetYEmu ?? 0) + Math.round(dy * EMU_PER_PX)
+  return {
+    ...box,
+    offsetXEmu,
+    offsetYEmu,
+    ownMove: {
+      pageXEmu: Math.round(page.x * EMU_PER_PX),
+      pageYEmu: Math.round(page.y * EMU_PER_PX),
+      atXEmu: offsetXEmu,
+      atYEmu: offsetYEmu,
+    },
+  }
+}
+
+/**
+ * Moves one drawing of a multi-drawing paragraph by (dx, dy) document px and
+ * notes where that leaves it on its page (px from the paper's corner), for
+ * the save of an axis the file places by alignment.
+ */
+export function moveOwnBox(
+  editor: Editor,
+  dx: number,
+  dy: number,
+  page: { x: number; y: number },
+): boolean {
+  const { state, view } = editor
+  const own = ownBoxOf(state)
+  if (!own) return false
+  const node = state.doc.nodeAt(own.pos)!
+  const moved = ownMoved(own.box, dx, dy, page)
+  const textboxes = (node.attrs.textboxes as TextboxDisplay[]).map((box, i) =>
+    i === own.index ? moved : box,
+  )
+  const tr = state.tr.setNodeMarkup(own.pos, undefined, { ...node.attrs, textboxes })
+  view.dispatch(selectBoxAt(tr, own.pos, own.index))
+  return true
+}
+
+/** One drawing among those of its paragraph lines up against the page or its text area. */
+function alignOwnBox(editor: Editor, own: OwnBox, mode: AlignMode, frame: AlignFrame): boolean {
+  const { view } = editor
+  const dom = view.nodeDOM(own.pos)
+  const el = dom instanceof HTMLElement ? dom.querySelectorAll('.doc-textbox')[own.index] : null
+  const rect = el?.getBoundingClientRect()
+  if (!rect || rect.width <= 0 || rect.height <= 0) return false
+  const box: Box = { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+  const zoom = pageZoom()
+  const against = pageFrame(view, box, frame === 'margin', zoom)
+  const paper = pageFrame(view, box, false, zoom)
+  if (!against || !paper) return false
+  const target = alignedBoxes([box], mode, against)[0]
+  const dx = (target.left - box.left) / zoom
+  const dy = (target.top - box.top) / zoom
+  if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return false
+  return moveOwnBox(editor, dx, dy, paperCorner(own.box, box, target, paper))
+}
+
 /** Align or distribute the selected floating objects. False when nothing is selected or laid out. */
 export function alignSelectedObjects(editor: Editor, mode: AlignMode, frame: AlignFrame): boolean {
   const { view } = editor
-  const positions = selectedObjectPositions(view.state)
-  const measured = positions.flatMap((pos) => {
-    const box = objectBox(view, pos)
-    return box ? [{ pos, box }] : []
+  const units = selectedObjectUnits(view.state)
+  const own = units.length === 1 && units[0].box !== null ? ownBoxOf(view.state) : null
+  if (own) {
+    const moved = alignOwnBox(editor, own, mode, effectiveAlignFrame(frame, 1))
+    view.focus()
+    return moved
+  }
+  const measured = units.flatMap((unit) => {
+    const box = unitBox(view, unit)
+    return box ? [{ unit, box }] : []
   })
   if (measured.length === 0) return false
   const boxes = measured.map((m) => m.box)
   const zoom = pageZoom()
   const against = effectiveAlignFrame(frame, measured.length)
-  const targets = new Map<number, Box>()
+  const to: Array<Box | null> = measured.map(() => null)
   if (against === 'objects') {
-    alignedBoxes(boxes, mode, boundsOf(boxes)).forEach((box, i) =>
-      targets.set(measured[i].pos, box),
-    )
+    alignedBoxes(boxes, mode, boundsOf(boxes)).forEach((box, i) => (to[i] = box))
   } else if (mode === 'distribute-h' || mode === 'distribute-v') {
     // spread over the page the first object is on
     const page = pageFrame(view, boxes[0], against === 'margin', zoom)
     if (!page) return false
-    alignedBoxes(boxes, mode, page).forEach((box, i) => targets.set(measured[i].pos, box))
+    alignedBoxes(boxes, mode, page).forEach((box, i) => (to[i] = box))
   } else {
-    for (const { pos, box } of measured) {
+    measured.forEach(({ box }, i) => {
       const page = pageFrame(view, box, against === 'margin', zoom)
-      if (page) targets.set(pos, alignedBoxes([box], mode, page)[0])
-    }
+      if (page) to[i] = alignedBoxes([box], mode, page)[0]
+    })
   }
-  const moved = moveObjectsTo(view, targets)
+  const targets = new Map<number, Box>()
+  const drawings: DrawingMove[] = []
+  measured.forEach(({ unit, box }, i) => {
+    const target = to[i]
+    if (!target) return
+    if (unit.box === null) targets.set(unit.pos, target)
+    else drawings.push({ unit, from: box, to: target })
+  })
+  // the drawings of shared paragraphs first: one undo takes the whole selection back
+  const shared = moveDrawingsTo(view, drawings)
+  const moved = moveObjectsTo(view, targets, shared) || !!shared
   view.focus()
   return moved
 }

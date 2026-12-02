@@ -10,7 +10,11 @@ import {
   mergeQcPages,
   createSlideFixSkill,
   isUnsupportedImageInputError,
+  lookIsClean,
+  oneFixOnly,
+  QC_ONE_FIX_REFUSAL,
   isQcEnabled,
+  qcGaveNoVerdict,
   qcSlidePage,
   settingsSupportVision,
 } from '../src/renderer/ai/slide-qc'
@@ -64,12 +68,12 @@ describe('mergeQcPages', () => {
 })
 
 describe('createSlideFixSkill', () => {
-  it('exposes only read_slide and execute_slide_script', () => {
+  it('exposes only execute_slide_script', () => {
     const skill = createSlideFixSkill(access)
-    expect(skill.tools.map((t) => t.name).sort()).toEqual(['execute_slide_script', 'read_slide'])
+    expect(skill.tools.map((t) => t.name)).toEqual(['execute_slide_script'])
   })
 
-  it('delegates execution to the slides executor (read_slide works)', async () => {
+  it('delegates execution to the slides executor', async () => {
     const one: DeckAccess = {
       ...access,
       getSlides: () => [
@@ -165,6 +169,139 @@ describe('vision capability fallback', () => {
     expect(streamed).toBe(false)
   })
 
+  const blank: DeckAccess = {
+    ...access,
+    getSlides: () => [{ widthPx: 1280, heightPx: 720, scale: 1, nodes: [] } as never],
+  }
+  const shot = { mediaType: 'image/png', data: 'AAAA' } as never
+  /** a transport that answers each request with the next reply and keeps what it was asked */
+  const scripted = (replies: string[]) => {
+    const asked: AgentStreamRequest[] = []
+    const transport: AgentTransport = {
+      stream: (next, callbacks) => {
+        asked.push(next)
+        queueMicrotask(() => {
+          callbacks.onDelta(replies[asked.length - 1] ?? 'OK')
+          callbacks.onDone()
+        })
+        return { cancel: () => {} }
+      },
+    }
+    return { transport, asked }
+  }
+  const textOf = (r: AgentStreamRequest | undefined) => {
+    const message = r?.messages[0]
+    return message?.role === 'user' ? message.text : ''
+  }
+
+  it('a page the audit measured nothing on is only looked at: the picture, no inventory, no tools', async () => {
+    const { transport, asked } = scripted(['"OK".'])
+    const result = await qcSlidePage({ access: blank, transport, pageIndex: 0, screenshot: shot })
+    expect(result).toMatchObject({ ok: true, edited: false, reply: 'OK' })
+    expect(asked).toHaveLength(1)
+    expect(asked[0]!.tools ?? []).toEqual([])
+    expect(asked[0]!.system).toContain('What you are unsure of is not a defect')
+    expect(asked[0]!.system).toContain('- unreadable contrast')
+    expect(textOf(asked[0])).not.toContain('Element inventory')
+  })
+
+  it('what the look found is what the fix is asked to fix, with the design left as it is', async () => {
+    const { transport, asked } = scripted([
+      'The caption runs over the photo at the bottom right',
+      'OK',
+    ])
+    await qcSlidePage({ access: blank, transport, pageIndex: 0, screenshot: shot })
+    expect(asked).toHaveLength(2)
+    const fix = asked[1]!
+    expect((fix.tools ?? []).map((t) => t.name)).toEqual(['execute_slide_script'])
+    expect(fix.system).toContain('The design is not yours to change')
+    expect(fix.system).not.toMatch(/professional polish|visual hierarchy|rebalance/)
+    expect(textOf(fix)).toContain('- The caption runs over the photo at the bottom right')
+    expect(textOf(fix)).toContain('Fix these and only these')
+    expect(textOf(fix)).toContain('Element inventory')
+    expect(textOf(fix)).not.toContain('Deck style')
+  })
+
+  it('a page takes one fix: a second script after one that changed it is refused', async () => {
+    const ran: string[] = []
+    // the first script fails and changes nothing, the second changes the page
+    const outcomes = [
+      { output: 'script error', isError: true, mutated: false, summary: '' },
+      { output: 'applied', mutated: true, summary: '' },
+    ]
+    const guarded = oneFixOnly(async (c) => {
+      ran.push(c.name)
+      return outcomes[Math.min(ran.length - 1, outcomes.length - 1)]!
+    })
+    const call = (name: string) => ({ id: String(ran.length), name, input: {} }) as never
+    expect((await guarded(call('execute_slide_script'))).isError).toBe(true)
+    expect((await guarded(call('execute_slide_script'))).mutated).toBe(true)
+    const third = await guarded(call('execute_slide_script'))
+    expect(third).toMatchObject({ output: QC_ONE_FIX_REFUSAL, isError: true, mutated: false })
+    expect(ran).toHaveLength(2)
+    // reading the page is still allowed
+    await guarded(call('read_slide'))
+    expect(ran).toHaveLength(3)
+  })
+
+  it('a look stopped by the user fixes nothing, whatever it had said so far', async () => {
+    const stop = new AbortController()
+    const asked: AgentStreamRequest[] = []
+    const transport: AgentTransport = {
+      stream: (next, callbacks) => {
+        asked.push(next)
+        queueMicrotask(() => {
+          callbacks.onDelta('The caption runs over the photo')
+          stop.abort()
+          callbacks.onDone()
+        })
+        return { cancel: () => {} }
+      },
+    }
+    const result = await qcSlidePage({
+      access: blank,
+      transport,
+      pageIndex: 0,
+      screenshot: shot,
+      signal: stop.signal,
+    })
+    expect(asked).toHaveLength(1)
+    expect(result).toMatchObject({ edited: false, reply: '' })
+  })
+
+  it('reads OK however it is dressed, and nothing else as OK', () => {
+    for (const ok of ['OK', 'ok.', ' "OK" ', 'Ok!']) expect(lookIsClean(ok)).toBe(true)
+    for (const no of ['OK, but the title is clipped', 'The title is clipped', ''])
+      expect(lookIsClean(no)).toBe(false)
+  })
+
+  it('a check that ends at the output cap with nothing said is no verdict on the page', async () => {
+    const transport: AgentTransport = {
+      stream: (_next, callbacks) => {
+        queueMicrotask(() => {
+          callbacks.onStopReason?.('max_tokens')
+          callbacks.onDone()
+        })
+        return { cancel: () => {} }
+      },
+    }
+    const one: DeckAccess = {
+      ...access,
+      getSlides: () => [{ widthPx: 1280, heightPx: 720, scale: 1, nodes: [] } as never],
+    }
+    const result = await qcSlidePage({
+      access: one,
+      transport,
+      pageIndex: 0,
+      screenshot: { mediaType: 'image/png', data: 'AAAA' } as never,
+    })
+    expect(result).toMatchObject({ edited: false, reply: '', truncated: true })
+    expect(qcGaveNoVerdict(result)).toBe(true)
+    // a page it did change before the cap keeps its edits and is reported as fixed
+    expect(qcGaveNoVerdict({ truncated: true, edited: true })).toBe(false)
+    expect(qcGaveNoVerdict({ edited: false })).toBe(false)
+  })
+
   it('runs an audited geometry issue without attaching an image', async () => {
     let request: AgentStreamRequest | undefined
     const transport: AgentTransport = {
@@ -188,7 +325,8 @@ describe('vision capability fallback', () => {
             {
               type: 'picture',
               sourceId: 'picture-1',
-              box: { x: 1270, y: 20, w: 100, h: 100, rotationDeg: 0 },
+              // off the slide entirely: a picture merely crossing an edge is a bleed, not an issue
+              box: { x: 1300, y: 20, w: 100, h: 100, rotationDeg: 0 },
             },
           ],
         } as never,

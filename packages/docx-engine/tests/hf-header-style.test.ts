@@ -126,3 +126,30 @@ describe('header and footer paragraph styles', () => {
     expect(styles).not.toContain('w:styleId="Header"')
   })
 })
+
+describe('a strip paragraph shaded by its style', () => {
+  const BAND_STYLE =
+    '<w:style w:type="paragraph" w:customStyle="1" w:styleId="Band"><w:name w:val="Band"/><w:basedOn w:val="Normal"/>' +
+    '<w:pPr><w:shd w:val="clear" w:color="auto" w:fill="7E97AD"/></w:pPr>' +
+    '<w:rPr><w:color w:val="FFFFFF"/></w:rPr></w:style>'
+
+  it('shows the style fill and ink without making them direct formatting', async () => {
+    const doc = await docWithHeader('<w:pStyle w:val="Band"/>', BAND_STYLE)
+    const para = Object.values(doc.hfParts ?? {})[0].paras[0]
+    expect(para.shadingDisplay).toBe('7E97AD')
+    expect(para.shadingFill).toBeUndefined()
+    expect(para.runs[0].color).toBeUndefined()
+    expect(para.runs[0].effective).toMatchObject({ color: 'FFFFFF' })
+    expect(para.runs[0].effective?.source.color).toBe('paraStyle')
+  })
+
+  it('a direct w:shd stays the paragraph fill', async () => {
+    const doc = await docWithHeader(
+      '<w:pStyle w:val="Band"/><w:shd w:val="clear" w:color="auto" w:fill="112233"/>',
+      BAND_STYLE,
+    )
+    const para = Object.values(doc.hfParts ?? {})[0].paras[0]
+    expect(para.shadingFill).toBe('112233')
+    expect(para.shadingDisplay).toBeUndefined()
+  })
+})

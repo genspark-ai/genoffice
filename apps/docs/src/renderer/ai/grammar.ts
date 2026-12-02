@@ -265,15 +265,30 @@ const desktopChat: GrammarChat = async (systemPrompt, user) => {
   return window.desktop.aiChat({ settings, system: systemPrompt, user })
 }
 
+/** the findings of each text checked, in the order the texts were given */
+export interface GrammarStoriesResult extends Omit<GrammarCheckResult, 'findings'> {
+  findings: GrammarFinding[][]
+}
+
+interface CheckOptions {
+  lang: string
+  chat?: GrammarChat
+  cancelled?: () => boolean
+  isMisspelled?: (word: string) => boolean
+}
+
 /**
- * One check of the document as it is now. A failed request ends the check and
- * is reported with what the earlier requests found.
+ * One check of the document's texts as they are now: the body, then each header, footer and
+ * text box. They share the batches and the cap; each finding is located in the text its
+ * paragraph came from. A failed request ends the check and is reported with what the earlier
+ * requests found.
  */
-export async function checkGrammar(
-  doc: PmNode,
-  options: MapOptions & { lang: string; chat?: GrammarChat; cancelled?: () => boolean },
-): Promise<GrammarCheckResult> {
-  const paragraphs = grammarParagraphs(doc)
+export async function checkGrammarStories(
+  docs: ReadonlyArray<PmNode | null>,
+  options: CheckOptions & { ignored?: (story: number) => ReadonlySet<string> | undefined },
+): Promise<GrammarStoriesResult> {
+  const perStory = docs.map((doc) => (doc ? grammarParagraphs(doc) : []))
+  const paragraphs = perStory.flat()
   const { batches, checked } = grammarBatches(paragraphs)
   const chat = options.chat ?? desktopChat
   const items: GrammarReplyItem[] = []
@@ -296,10 +311,30 @@ export async function checkGrammar(
       break
     }
   }
+  let first = 0
+  const findings = perStory.map((own, story) => {
+    const start = first
+    first += own.length
+    return mapGrammarFindings(
+      own,
+      items
+        .filter((it) => it.p >= start && it.p < start + own.length)
+        .map((it) => ({ ...it, p: it.p - start })),
+      { isMisspelled: options.isMisspelled, ignored: options.ignored?.(story) },
+    )
+  })
   return {
-    findings: mapGrammarFindings(paragraphs, items, options),
+    findings,
     checked,
     total: paragraphs.length,
     ...(error === undefined ? {} : { error }),
   }
+}
+
+export async function checkGrammar(
+  doc: PmNode,
+  options: MapOptions & CheckOptions,
+): Promise<GrammarCheckResult> {
+  const result = await checkGrammarStories([doc], { ...options, ignored: () => options.ignored })
+  return { ...result, findings: result.findings[0] }
 }

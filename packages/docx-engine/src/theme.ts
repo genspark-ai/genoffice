@@ -357,6 +357,18 @@ const OFFICE_FMT_SCHEME =
 
 const DEFAULT_FONTS: ThemeFonts = { major: 'Calibri Light', minor: 'Calibri', eastAsia: '' }
 
+/** The theme Word resolves references against when the package has no theme part
+ *  (Word probe 2026-11-26): Aptos / Aptos Display, Han and kana in DengXian /
+ *  DengXian Light, themeFontLang ja-JP Yu Mincho / Yu Gothic Light, ko-KR Malgun Gothic. */
+export const BUILT_IN_THEME_FONTS: ThemeFonts = {
+  major: 'Aptos Display',
+  minor: 'Aptos',
+  eastAsia: 'DengXian',
+  majorEastAsia: 'DengXian Light',
+  majorScripts: { Jpan: 'Yu Gothic Light', Hang: 'Malgun Gothic' },
+  minorScripts: { Jpan: 'Yu Mincho', Hang: 'Malgun Gothic' },
+}
+
 function clrSchemeXml(colors: ThemeColors): string {
   const c = (tag: (typeof READ_TAGS)[number]) =>
     `<a:${tag}>${slotColorXml(tag, colors[tag] ?? DEFAULT_THEME_COLORS[tag]!)}</a:${tag}>`
@@ -440,7 +452,8 @@ export function editedThemeXml(themeXml: string | undefined, edit: ThemeEdit): s
   const { fonts, colors, format } = edit
   if (themeXml === undefined) {
     return buildThemeXml(
-      fonts ?? { major: 'Calibri Light', minor: 'Calibri', eastAsia: '' },
+      // a pick that names no fonts keeps the faces the document had without a theme part
+      fonts ?? BUILT_IN_THEME_FONTS,
       colors ?? {},
       format ?? undefined,
     )

@@ -2,7 +2,7 @@ import { Extension, type Editor } from '@tiptap/core'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import { spellWords, wordsOfBlock, type SpellWord } from './spell-walk'
+import { wordsOfBlock, type SpellWord } from './spell-walk'
 
 type IgnoreOnceMeta = { add: { from: number; to: number } } | { clear: true }
 
@@ -51,6 +51,38 @@ export function clearIgnoredOnce(editor: Editor): void {
   editor.view.dispatch(editor.state.tr.setMeta(spellIgnoreOnceKey, { clear: true }))
 }
 
+/** Ignore Once words of the headers and footers that are closed, by the part they are in */
+const keptOnce = new Map<string, SpellWord[]>()
+
+/** a header or footer closes: the words it had set aside are remembered for the part */
+export function keepIgnoredOnce(key: string, state: EditorState): void {
+  const kept = (spellIgnoreOnceKey.getState(state)?.find() ?? []).map((d) => ({
+    from: d.from,
+    to: d.to,
+    word: state.doc.textBetween(d.from, d.to),
+  }))
+  if (kept.length > 0) keptOnce.set(key, kept)
+  else keptOnce.delete(key)
+}
+
+/** the part opens again: the words still standing where they were are set aside as before */
+export function restoreIgnoredOnce(key: string, editor: Editor): void {
+  for (const kept of keptOnce.get(key) ?? []) {
+    const word = spellWordAt(editor.state.doc, kept.from)
+    if (word?.from === kept.from && word.to === kept.to && word.word === kept.word)
+      ignoreSpellingOnce(editor, word)
+  }
+}
+
+export const keptIgnoredOnce = (key: string, word: SpellWord): boolean =>
+  keptOnce
+    .get(key)
+    ?.some((k) => k.from === word.from && k.to === word.to && k.word === word.word) ?? false
+
+export function forgetKeptIgnoredOnce(): void {
+  keptOnce.clear()
+}
+
 /**
  * Words Ignore All or Add to Dictionary set aside in this session. The word
  * lookup of the page does not see the session dictionary on every platform,
@@ -97,30 +129,4 @@ export function misspellingAt(
 /** Ignore Once on this occurrence, or Ignore All / Add to Dictionary on the word, took it out of the check */
 export function spellingDismissed(state: EditorState, word: SpellWord): boolean {
   return wordSetAside(word.word) || ignoredOnce(state, word.from, word.to)
-}
-
-/**
- * Word's Next Misspelling: the first misspelled word from the caret on (the
- * one the caret is in counts, a selected one does not), going round the end
- * of the document; null when there is none.
- */
-export function misspellingAfter(
-  state: EditorState,
-  misspelled: (word: string) => boolean,
-): SpellWord | null {
-  const { empty, to } = state.selection
-  const known = new Map<string, boolean>()
-  const wrong = (word: SpellWord): boolean => {
-    if (spellingDismissed(state, word)) return false
-    let bad = known.get(word.word)
-    if (bad === undefined) known.set(word.word, (bad = misspelled(word.word)))
-    return bad
-  }
-  const words = spellWords(state.doc)
-  const ahead = (word: SpellWord) => (empty ? word.to >= to : word.from >= to)
-  return (
-    words.find((word) => ahead(word) && wrong(word)) ??
-    words.find((word) => !ahead(word) && wrong(word)) ??
-    null
-  )
 }

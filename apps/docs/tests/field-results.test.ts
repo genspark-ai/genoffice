@@ -3,6 +3,7 @@ import JSZip from 'jszip'
 import {
   formatSeqNumber,
   generateCaptionXml,
+  STYLEREF_NOT_FOUND,
   parseDocx,
   saveDocx,
   type FieldDisplay,
@@ -14,6 +15,7 @@ import { executeOps } from '../src/renderer/ai/ops'
 import { blocksToPmDoc, pmDocToSavePlan, type PmNode } from '../src/renderer/editor/convert'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import { collectFields, setFieldInstr } from '../src/renderer/editor/field-codes'
+import { formatQuotedText } from '../src/renderer/editor/field-switches'
 import { collectCaptions } from '../src/renderer/commands/reference-commands'
 import { insertCrossReference, listRefTargets } from '../src/renderer/editor/cross-reference'
 import {
@@ -173,6 +175,42 @@ describe('caption numbers are saved in document order, without w:dirty', () => {
     )
     insertCaption(editor, parsed, topPos(editor, 1), 'Figure', 'New')
     expect(refTexts(editor)).toEqual(['FIGURE 3 TWO', 'Figure 2 Two'])
+  })
+
+  it('a full-width reference to a caption follows its number; one whose text its format does not shape stays', async () => {
+    const wide = (text: string) =>
+      text.replace(/[!-~]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 0xfee0))
+    const { editor, parsed } = await open(
+      CAPTIONS.replace(
+        refTo('_Ref111', 'Figure 2 Two'),
+        `<w:p>${field('REF _Ref111 \\* DBCHAR \\h', wide('Figure 2 Two'))}${field('REF _Ref111 \\# "0.00"', 'Figure 2 Two')}${field('REF _Ref111 \\@ "yyyy"', 'Figure 2 Two')}</w:p>`,
+      ),
+    )
+    insertCaption(editor, parsed, topPos(editor, 1), 'Figure', 'New')
+    expect(refTexts(editor)).toEqual([wide('Figure 3 Two'), 'Figure 2 Two', 'Figure 2 Two'])
+  })
+
+  it('the switches of a field that quotes text shape a number or a date, and leave what they cannot', () => {
+    expect(formatQuotedText('REF a \\h', 'Two')).toBe('Two')
+    expect(formatQuotedText('REF a \\* Caps \\* MERGEFORMAT', 'two words')).toBe('Two Words')
+    expect(formatQuotedText('REF a \\* roman', '12')).toBe('xii')
+    expect(formatQuotedText('REF a \\* ROMAN \\h', ' 12 ')).toBe('XII')
+    expect(formatQuotedText('REF a \\* CardText', '21')).toBe('twenty-one')
+    expect(formatQuotedText('REF a \\* Ordinal', '3')).toBe('3rd')
+    expect(formatQuotedText('REF a \\# "#,##0.00"', '1234.5')).toBe('1,234.50')
+    expect(formatQuotedText('REF a \\# 000 \\* MERGEFORMAT', '7')).toBe('007')
+    expect(formatQuotedText('REF a \\@ "MMMM d, yyyy"', '2026-11-12')).toBe('November 12, 2026')
+    expect(formatQuotedText('REF a \\@ "yyyy-MM-dd" \\* Upper', '12 November 2026')).toBe(
+      '2026-11-12',
+    )
+    expect(formatQuotedText('REF a \\* roman', 'Figure 2')).toBeNull()
+    expect(formatQuotedText('REF a \\* roman', '0')).toBeNull()
+    expect(formatQuotedText('REF a \\# "0.00"', 'two')).toBeNull()
+    expect(formatQuotedText('REF a \\@ "yyyy"', '11/12/2026')).toBeNull()
+    expect(formatQuotedText('REF a \\* KANJINUM3', '3')).toBeNull()
+    expect(formatQuotedText('REF a \\* SBCHAR', 'Two')).toBeNull()
+    expect(formatQuotedText('REF a \\* DBCHAR \\* Upper', 'Two')).toBeNull()
+    expect(formatQuotedText('REF a \\# 0 \\* roman', '3')).toBeNull()
   })
 
   it('undo takes the caption and the renumbering back in one step', async () => {
@@ -615,6 +653,48 @@ describe('captions numbered by chapter', () => {
     ).toEqual(shown(editor))
   })
 
+  it('a chapter heading inside a table is counted before the caption under it in that table', async () => {
+    const table =
+      '<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/></w:tblPr><w:tblGrid><w:gridCol w:w="6000"/></w:tblGrid>' +
+      `<w:tr><w:tc>${chapter('Beta')}${p('Text')}${fromWord('2', '1', 'In the table')}</w:tc></w:tr></w:tbl>`
+    const { editor, parsed } = await openNumbered(
+      chapter('Alpha') + fromWord('1', '1', 'One') + table + fromWord('2', '2', 'After') + p('End'),
+    )
+    expect(unreliable(editor, parsed)).toEqual([])
+    insertChaptered(editor, parsed, topPos(editor, 4), 'Last')
+    expect(shown(editor)).toEqual([
+      'Figure 1\u20111 One',
+      'Figure 2\u20112 After',
+      'Figure 2\u20113 Last',
+    ])
+    const { xml } = await save(editor, parsed)
+    expect(numbersOf(xml)).toEqual(['1\u20111', '2\u20111', '2\u20112', '2\u20113'])
+    expect(xml).not.toContain('w:dirty')
+  })
+
+  it('a table whose styled paragraphs changed since the file counts its captions ahead of it, as before', async () => {
+    const table =
+      '<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/></w:tblPr><w:tblGrid><w:gridCol w:w="6000"/></w:tblGrid>' +
+      `<w:tr><w:tc>${chapter('Beta')}${fromWord('2', '1', 'In the table')}</w:tc></w:tr></w:tbl>`
+    const { editor, parsed } = await openNumbered(
+      chapter('Alpha') + fromWord('1', '1', 'One') + table + fromWord('2', '2', 'After') + p('End'),
+    )
+    let heading = -1
+    editor.state.doc.descendants((node, pos) => {
+      if (node.textContent === 'Beta' && node.isTextblock) heading = pos
+    })
+    editor.view.dispatch(
+      editor.state.tr.setNodeMarkup(heading, undefined, {
+        ...editor.state.doc.nodeAt(heading)!.attrs,
+        styleId: 'Heading2',
+      }),
+    )
+    const tr = editor.state.tr
+    renumberSeqFields(tr, parsed.blocks, { headings: numberingContextOf(editor) })
+    editor.view.dispatch(tr)
+    expect(shown(editor)).toEqual(['Figure 1\u20111 One', 'Figure 1\u20113 After'])
+  })
+
   it('a chapter put in the middle renumbers the chapters and restarts the count on save', async () => {
     const { editor, parsed } = await openNumbered(WORD_FILE)
     insertChapter(editor, topPos(editor, 2), 'Inserted')
@@ -646,6 +726,26 @@ describe('captions numbered by chapter', () => {
     expect(shown(bare.editor)).toEqual([
       'Figure Error! No text of specified style in document.\u20111 Alone',
     ])
+  })
+
+  it('the preview of a chapter-numbered caption says when no heading of the level is there', async () => {
+    const attrsOf = (xml: string) => ({
+      docxIndex: null,
+      blockType: 'passthrough',
+      label: 'Caption',
+      genXml: xml,
+      fieldDisplay: { kind: 'text', left: textOfXml(xml) },
+    })
+    const xml = generateCaptionXml('Figure', 1, '', { chapter: BY_CHAPTER.chapter })
+    const bare = await openNumbered(p('Intro') + p('End'))
+    expect(captionPreview(bare.editor, bare.parsed.blocks, attrsOf(xml))).toContain(
+      STYLEREF_NOT_FOUND,
+    )
+    const headed = await openNumbered(chapter('Alpha') + p('End'))
+    headed.editor.commands.setTextSelection(headed.editor.state.doc.content.size - 1)
+    expect(captionPreview(headed.editor, headed.parsed.blocks, attrsOf(xml))).toBe(
+      'Figure 1\u20111',
+    )
   })
 
   it('results that are not what the headings give are left as the file has them', async () => {

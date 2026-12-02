@@ -23,7 +23,12 @@ import {
   type NoteParagraphReader,
 } from './notes'
 import { scanBody, type BodyElement } from './scan'
-import { LINK_SOURCE_PREFIX, linkFieldRewrites, pictureLinkTarget } from './link-fields'
+import {
+  blockLinkFields,
+  LINK_SOURCE_PREFIX,
+  linkFieldRewrites,
+  pictureLinkTarget,
+} from './link-fields'
 import {
   hfReferenceRId,
   hfReferenceTags,
@@ -38,7 +43,12 @@ import {
   parseSourcesXml,
   type CitationStyleId,
 } from './sources'
-import { decodeSymbolText, symbolGlyph } from './symbol-fonts'
+import {
+  decodeSymbolFallbackText,
+  decodeSymbolText,
+  symbolCharsetFonts,
+  symbolGlyph,
+} from './symbol-fonts'
 import { readZoteroDocumentData } from './zotero-doc-props'
 import { emptyDocumentProperties, readDocumentProperties } from './doc-properties'
 import { computeListMarkerInfos, type ListItemRef } from './list-markers'
@@ -187,6 +197,7 @@ import {
   lineBoxOf,
   resolveAnchorPagePos,
   resolveAnchorPageYEmu,
+  sideMarginXEmu,
   topLevelDrawings,
   w14GlowOf,
   w14ReflectionOf,
@@ -265,6 +276,7 @@ import {
   tabStopsOf,
   tableLookOf,
   themedRFonts,
+  builtInThemeFonts,
   txbxHasStructuredContent,
 } from './parse-props'
 import {
@@ -315,6 +327,7 @@ import {
   anchorRelV,
   vmlCoordPx,
   vmlFloatAnchor,
+  vmlFloatingRule,
   vmlFraction,
   vmlGroupScale,
   vmlPathToNormD,
@@ -442,13 +455,17 @@ export async function parseDocx(
     throw new Error('not a docx: missing word/document.xml')
   }
   const documentXml = await zip.file(docPath)!.async('string')
+  if (options.expandAltChunks !== false) {
+    const whole = await wholeBodyChunkDocx(zip, docPath, documentXml)
+    if (whole) return parseDocx(whole, { ...options, expandAltChunks: false })
+  }
 
   const theme = await parseTheme(zip)
   const {
     styles,
     docDefaults,
     listStyles: listStyleHeads,
-  } = await parseStyles(zip, theme.colors, theme.fonts)
+  } = await parseStyles(zip, theme.colors, theme.rFonts)
   const headingStyleIds = new Map<number, string>()
   let listParagraphStyleId: string | undefined
   for (const info of styles.values()) {
@@ -528,17 +545,19 @@ export async function parseDocx(
     ...(defaultParaStyle ? { defaultParaStyle } : {}),
     docDefaults,
     numbering,
-    themeFonts: theme.fonts,
+    themeFonts: theme.rFonts,
     themeColors: theme.colors,
     compat,
   }
+  const symbolFallbackFonts = symbolCharsetFonts(fontTable)
+  if (symbolFallbackFonts.size > 0) resolver.symbolFallbackFonts = symbolFallbackFonts
   const resolveDiff: ResolveDiff[] | undefined = options.shadowResolve ? [] : undefined
   // note paragraphs read through the same run extraction and resolver as the body
   const noteCtx = {
     rels: new Map(),
     noteNumbers: new Map(),
     themeColors: theme.colors,
-    themeFonts: theme.fonts,
+    themeFonts: theme.rFonts,
     styles,
     xmlSpacePreserve: false,
     resolver,
@@ -581,7 +600,7 @@ export async function parseDocx(
     noteNumFmts,
     compatibilityMode,
     themeColors: theme.colors,
-    themeFonts: theme.fonts,
+    themeFonts: theme.rFonts,
     mediaByRid,
     oleMathByRid,
     externalTxbxByRid,
@@ -755,7 +774,7 @@ export async function parseDocx(
       theme.colors,
       styles,
       compatibilityMode,
-      theme.fonts,
+      theme.rFonts,
       resolver,
       docPath,
     )
@@ -778,7 +797,7 @@ export async function parseDocx(
     styles,
     theme.colors,
     compatibilityMode,
-    theme.fonts,
+    theme.rFonts,
     resolver,
     docPath,
   )
@@ -842,6 +861,7 @@ export async function parseDocx(
     ...(citationStyle ? { citationStyle } : {}),
     inks,
     themeFonts: theme.fonts,
+    ...(theme.lang ? { themeFontLang: theme.lang } : {}),
     themeColors: theme.colors,
     ...(fontTable.length > 0 ? { fontTable } : {}),
     ...(embeddedFonts.length > 0 ? { embeddedFonts } : {}),
@@ -1027,6 +1047,72 @@ const INVISIBLE_BODY_MARKERS = new Set([
   'w:customXmlDelRangeStart',
   'w:customXmlDelRangeEnd',
 ])
+
+const SECT_PR = /<w:sectPr\b[^>]*\/>|<w:sectPr\b[\s\S]*?<\/w:sectPr>/
+const WHOLE_BODY_CHUNK = new RegExp(
+  '^\\s*(<w:altChunk\\b[^>]*\\/>|<w:altChunk\\b[^>]*>[\\s\\S]*?<\\/w:altChunk>)' +
+    '((?:\\s*(?:<w:p\\b[^>]*\\/>|<w:p\\b[^>]*>\\s*<\\/w:p>))*)' +
+    `\\s*(${SECT_PR.source})?\\s*$`,
+)
+
+/**
+ * A body that is one w:altChunk and nothing else is that chunk's document: its
+ * docx (the chunk itself, or the host's conversion of it) under this file's
+ * page setup. Opened as such, an edit saves into the content it changed; left
+ * as a chunk beside its expansion, the save wrote the edited block after a
+ * chunk that still held the old one. Null for any other body, or when the
+ * page setup points at header or footer parts of this file.
+ */
+async function wholeBodyChunkDocx(
+  zip: JSZip,
+  docPath: string,
+  documentXml: string,
+): Promise<Uint8Array | null> {
+  const bodyStart = documentXml.indexOf('<w:body>')
+  const bodyEnd = documentXml.lastIndexOf('</w:body>')
+  if (bodyStart === -1 || bodyEnd === -1) return null
+  const body = WHOLE_BODY_CHUNK.exec(documentXml.slice(bodyStart + '<w:body>'.length, bodyEnd))
+  if (!body) return null
+  const [, chunk, emptyParas, sectPr = ''] = body
+  if (/\sr:id\s*=/.test(sectPr)) return null
+  const rId = /\br:id\s*=\s*["']([^"']+)["']/.exec(chunk)?.[1]
+  if (!rId) return null
+  try {
+    const rels = await parseRels(zip, docPath.replace(/([^/]+)$/, '_rels/$1.rels'))
+    const bytes = await altChunkToDocx(
+      zip,
+      rels,
+      rId,
+      async (path) => {
+        const { defaults, overrides } = await contentTypesOf(zip)
+        return overrides.get(`/${path}`) ?? defaults.get(path.split('.').pop()?.toLowerCase() ?? '')
+      },
+      docPath,
+    )
+    if (!bytes) return null
+    const inner = await loadDocxZip(bytes)
+    const innerPath = await resolveMainDocumentPath(inner)
+    const innerXml = innerPath ? await inner.file(innerPath)!.async('string') : null
+    const innerEnd = innerXml?.lastIndexOf('</w:body>') ?? -1
+    if (!innerPath || !innerXml || innerEnd === -1) return null
+    let contentEnd = innerEnd
+    const lastSect = innerXml.lastIndexOf('<w:sectPr', innerEnd)
+    const own = lastSect === -1 ? null : SECT_PR.exec(innerXml.slice(lastSect, innerEnd))
+    if (own && innerXml.slice(lastSect + own[0].length, innerEnd).trim() === '') {
+      contentEnd = lastSect
+    }
+    inner.file(
+      innerPath,
+      innerXml.slice(0, contentEnd) +
+        emptyParas +
+        (sectPr || innerXml.slice(contentEnd, innerEnd)) +
+        innerXml.slice(innerEnd),
+    )
+    return await inner.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
+  } catch {
+    return null
+  }
+}
 
 /**
  * Display blocks for a w:altChunk: the chunk becomes a docx (directly, or via
@@ -1667,6 +1753,20 @@ async function buildBlock(
       if (displayable && objects.length > 0)
         return buildTextParagraph(base, xml, ctx, true, el.start)
     }
+    const vmlRule =
+      el.name === 'w:p' && !detect.includes('<w:object') && plainText(detect).trim() === ''
+        ? vmlFloatingRule(detect)
+        : null
+    if (vmlRule) {
+      return {
+        ...base,
+        type: 'passthrough',
+        label: 'Drawing object',
+        decorative: true,
+        ...vmlRule,
+        anchorLine: anchorLineOf(xml, ctx) ?? {},
+      }
+    }
     const ole = await oleDisplay(detect, ctx, xml)
     return {
       ...base,
@@ -1962,6 +2062,7 @@ async function buildBlock(
               ...(stray.styleId ? { strayStyleId: stray.styleId } : {}),
               ...(stray.indent ? { strayIndent: stray.indent } : {}),
               ...(stray.align ? { strayAlign: stray.align } : {}),
+              ...(stray.bidi ? { strayBidi: true as const } : {}),
               ...(stray.list ? { strayList: stray.list } : {}),
             }
           : {}),
@@ -2932,6 +3033,7 @@ function strayParaRuns(
   styleId?: string
   indent?: StrayIndent
   align?: ParaAlign
+  bidi?: true
   list?: { numId: string; ilvl: number }
 } | null {
   try {
@@ -2973,11 +3075,18 @@ function strayParaRuns(
       ...(styleId ? { styleId } : {}),
       ...(indent ? { indent } : {}),
       ...(align ? { align } : {}),
+      ...(eff.bidi ? { bidi: true as const } : {}),
       ...(list ? { list } : {}),
     }
   } catch {
     return null
   }
+}
+
+/** the text color every paragraph inherits: the default paragraph style's, else rPrDefault's */
+function declaredDefaultColor(ctx: BuildContext): string | undefined {
+  const color = ctx.defaultParaStyle?.display?.color ?? ctx.docDefaults?.color
+  return color && color !== 'auto' ? color : undefined
 }
 
 /** paragraphs (and tables, one display line per row) of a w:txbxContent node */
@@ -3077,7 +3186,7 @@ function collectTxbxParas(
       // tracked paragraph-property change: the record summary rides the display
       // model so the review list can show it, and the old formatting (modeled
       // subset) is what a reject restores in the editor — the save-side revert
-      // swaps the whole pPr from the record in the original bytes (#2892)
+      // swaps the whole pPr from the record in the original bytes (genoffice#2892)
       const pPrChange = pPr ? findChild(pPr, 'w:pPrChange') : undefined
       if (pPrChange) {
         const attrs = attrsOf(pPrChange)
@@ -3090,7 +3199,7 @@ function collectTxbxParas(
         if (oldPpr)
           // an old pPr with no modeled keys still counts ({}): Word writes an
           // empty <w:pPr/> for "no direct formatting before the change", and a
-          // reject must restore that state, not fall back to accept (#2892)
+          // reject must restore that state, not fall back to accept (genoffice#2892)
           para.pPrChangeOld =
             extractParaFormat(
               oldPpr,
@@ -3413,7 +3522,8 @@ function extractTextboxes(
         // blue shape references lt1, which is why Word and PowerPoint show white text
         // on it without writing a color on any run. Runs with their own w:color win.
         const fontColor = colorNodeHex(findChild(styleNode, 'a:fontRef'), ctx.themeColors)
-        if (fontColor) box.textColor = fontColor
+        // only automatic text takes it: a color the document defaults declare outranks it
+        if (fontColor && !declaredDefaultColor(ctx)) box.textColor = fontColor
       }
       const prst = prstOf
       if (prst && prst !== 'rect') box.prst = prst
@@ -3521,7 +3631,11 @@ function extractTextboxes(
       if (relXAbsolute) box.pageRelX = true
       return
     }
-    if (meta.offsetXEmu !== undefined) {
+    const sideXEmu = sideMarginXEmu(meta, opts?.section)
+    if (sideXEmu !== undefined) {
+      box.offsetXEmu = (box.offsetXEmu ?? 0) + sideXEmu
+      box.pageRelX = true
+    } else if (meta.offsetXEmu !== undefined) {
       box.offsetXEmu = (box.offsetXEmu ?? 0) + meta.offsetXEmu
       if (relXAbsolute) box.pageRelX = true
       if (meta.relH === 'page') box.pageRelXFrom = 'page'
@@ -3664,6 +3778,8 @@ function extractTextboxes(
       box.floating = true
     }
     if (meta.noWrap || multiDrawing || pageVFloat) box.floating = true
+    if (meta.topBottom && box.floating && pageAbsV && box.bandBottomPx === undefined && !grouped)
+      box.pageBand = true
     if (!meta.noWrap && !meta.topBottom) {
       box.wrapSides = true
       if (box.floating) {
@@ -5205,9 +5321,12 @@ function extractRuns(
           res,
           ctx.xmlSpacePreserve,
         )
-        if (cached) {
-          fieldCached += cached.text
-          fieldCachedRuns.push(cached)
+        for (const piece of cached ? symbolFallbackRuns(cached) : []) {
+          // a result folded into one run keeps the face but not sym: it carries the codes themselves
+          fieldCached += symbolStandIns.has(piece)
+            ? String.fromCodePoint(parseInt(piece.sym!.char, 16))
+            : piece.text
+          fieldCachedRuns.push(piece)
         }
       }
       return
@@ -5299,7 +5418,7 @@ function extractRuns(
           const cs = inheritedCsFont(run.styleId, pStyleId, ctx)
           if (cs) run.csFont = cs
         }
-        pushRun(run, rev)
+        for (const piece of symbolFallbackRuns(run)) pushRun(piece, rev)
       }
     }
   }
@@ -5899,7 +6018,59 @@ function buildRun(
       if (run.rawRPr) run.rawRPr = run.rawRPr.replace(/<w:rFonts[^>]*\/>/, '')
     }
   }
+  const fallbackFont = symFont ?? eff.fonts.ascii
+  if (
+    fallbackFont &&
+    !run.sym &&
+    !run.image &&
+    res.rctx.symbolFallbackFonts?.has(fallbackFont.trim().toLowerCase())
+  ) {
+    const decoded = decodeSymbolFallbackText(run.text)
+    if (decoded !== null) {
+      // one glyph stays a symbol of its face (saved as w:sym, drawn by the face when installed)
+      if ([...run.text].length === 1) {
+        if (decoded !== ' ') {
+          run.sym = {
+            font: fallbackFont,
+            char: run.text.codePointAt(0)!.toString(16).toUpperCase(),
+          }
+          symbolStandIns.add(run)
+        }
+        run.text = decoded
+      } else pendingSymbolFallback.set(run, fallbackFont)
+    }
+  }
   return run
+}
+
+/** runs of several codes in a missing symbol-charset face, waiting to be split per glyph */
+const pendingSymbolFallback = new WeakMap<Run, string>()
+/** symbol runs whose text is a Symbol stand-in for a code of a missing face */
+const symbolStandIns = new WeakSet<Run>()
+
+/** one run per glyph, so each saves as the w:sym of its own code instead of its stand-in letter */
+function symbolFallbackRuns(run: Run): Run[] {
+  const font = pendingSymbolFallback.get(run)
+  if (!font) return [run]
+  const out: Run[] = []
+  for (const ch of run.text) {
+    const mapped = decodeSymbolFallbackText(ch)
+    const last = out[out.length - 1]
+    if (mapped === null || mapped === ' ') {
+      const text = mapped ?? ch
+      if (last && !last.sym) last.text += text
+      else out.push({ ...run, text })
+    } else {
+      const piece = {
+        ...run,
+        text: mapped,
+        sym: { font, char: ch.codePointAt(0)!.toString(16).toUpperCase() },
+      }
+      symbolStandIns.add(piece)
+      out.push(piece)
+    }
+  }
+  return out
 }
 
 /** the run's own w14 OpenType elements; a key is present only when its element is */
@@ -6523,6 +6694,7 @@ function applyTableStyleDisplay(
 
 const ANCHOR_HOSTS = new Set(['w:drawing', 'w:pict'])
 const MATH_HOSTS = new Set(['m:oMath'])
+const COMMENT_RANGE_ENDS = new Set(['w:commentRangeStart', 'w:commentRangeEnd'])
 const TXBX_CONTENT = new Set(['w:txbxContent'])
 const WP_INLINE = new Set(['wp:inline'])
 const WP_ANCHOR = new Set(['wp:anchor'])
@@ -6808,6 +6980,12 @@ function extractCell(
     const cellBookmarkNames = hasDeepChild(p, new Set(['w:bookmarkStart']))
       ? bookmarkNamesOf(stripTextboxes(serializeXNode(p)), runs)
       : { bookmarks: undefined, hiddenBookmarks: undefined }
+    const cellCommentEnds = hasDeepChild(p, COMMENT_RANGE_ENDS)
+      ? crossParaCommentMarkers(
+          stripTextboxes(serializeXNode(p)),
+          new Set(runs.flatMap((run) => run.commentIds ?? [])),
+        )
+      : null
     const cellPPrChange = pPrChangeInfoOf(pPr, ctx)
     richParas.push({
       ...format,
@@ -6817,6 +6995,8 @@ function extractCell(
       ...(cellBookmarkNames.hiddenBookmarks
         ? { hiddenBookmarks: cellBookmarkNames.hiddenBookmarks }
         : {}),
+      ...(cellCommentEnds?.commentStarts ? { commentStarts: cellCommentEnds.commentStarts } : {}),
+      ...(cellCommentEnds?.commentEnds ? { commentEnds: cellCommentEnds.commentEnds } : {}),
       ...(emptySz ? { emptyRunSizeHalfPoints: emptySz } : {}),
       ...(emptyFont ? { emptyRunFontFamily: emptyFont } : {}),
       ...(markSz ? { markSizeHalfPoints: markSz } : {}),
@@ -6937,6 +7117,11 @@ async function hfImages(
     if (ac >= 0 && inFallbackOf(at) < 0) choiceProduced.add(ac)
   }
   const out: HfImage[] = []
+  const zOf = new Map<HfImage, number>()
+  const stackOf = (frag: string): number | undefined => {
+    const z = Number(/<wp:anchor[^>]*\brelativeHeight="(\d+)"/.exec(frag)?.[1] ?? NaN)
+    return Number.isFinite(z) ? z : undefined
+  }
   /** w:jc of the paragraph containing offset `at` (inline images follow it) */
   const paraAlignAt = (at: number): HfImage['align'] => {
     const pStart = Math.max(partXml.lastIndexOf('<w:p ', at), partXml.lastIndexOf('<w:p>', at))
@@ -6954,6 +7139,8 @@ async function hfImages(
     if (/<wp:anchor[\s>]/.test(frag) && frag.includes('<wpg:wgp')) {
       const children = await hfGroupPictures(zip, rels, frag, partPath)
       if (children) {
+        const z = stackOf(frag)
+        if (z !== undefined) for (const child of children) zOf.set(child, z)
         out.push(...children)
         recordProduced(m.index!)
         continue
@@ -6989,6 +7176,8 @@ async function hfImages(
     }
     if (/<wp:anchor[\s>]/.test(frag)) {
       image.floating = true
+      const z = stackOf(frag)
+      if (z !== undefined) zOf.set(image, z)
       const anchorTag = /<wp:anchor[^>]*>/.exec(frag)?.[0] ?? ''
       if (/behindDoc="(?:1|true)"/.test(anchorTag)) image.behind = true
       const wrap = /<wp:wrap(None|Square|Tight|Through|TopAndBottom)[\s/>]/.exec(frag)?.[1]
@@ -7102,6 +7291,16 @@ async function hfImages(
     recordProduced(m.index!)
     out.push(image)
   }
+  return hfImagesInStackOrder(out, zOf)
+}
+
+/** Anchored drawings paint by wp:anchor relativeHeight, not markup order: the
+ *  ranked ones trade places among their own slots, lowest first. */
+function hfImagesInStackOrder<T extends object>(images: T[], zOf: Map<T, number>): T[] {
+  const slots = images.flatMap((image, i) => (zOf.has(image) ? [i] : []))
+  const ranked = slots.map((i) => images[i]).sort((a, b) => zOf.get(a)! - zOf.get(b)!)
+  const out = [...images]
+  slots.forEach((slot, k) => (out[slot] = ranked[k]))
   return out
 }
 
@@ -7808,7 +8007,7 @@ function renderField(xml: string, field: FieldFrame, page: { hasPageNumber: bool
   // a locked page field shows the number it was saved with, not the page it stands on:
   // it stays a field with its result (Word's Lock Fields), its markers set aside from the strip below
   if (
-    /^\s*(?:PAGE|NUMPAGES|SECTIONPAGES)\b/.test(field.instr) &&
+    /^\s*(?:PAGE|NUMPAGES|SECTIONPAGES)\b/i.test(field.instr) &&
     field.children.length === 0 &&
     field.separateEnd >= 0 &&
     /\bw:fldLock\s*=\s*["'](?:true|1)["']/.test(/^<w:fldChar\b[^>]*>/.exec(span)?.[0] ?? '')
@@ -7818,13 +8017,13 @@ function renderField(xml: string, field: FieldFrame, page: { hasPageNumber: bool
   // DOCPROPERTY instruction must not make the parent a PAGE field
   // (genoffice#2458 — the span is matched by nesting depth, so the parent's
   // instruction is its own and the child's instruction stays the child's)
-  if (/^\s*SECTIONPAGES\b/.test(field.instr)) {
+  if (/^\s*SECTIONPAGES\b/i.test(field.instr)) {
     return emit(`<w:r>${rPr}<w:t>${SECTION_PAGES_MARK}</w:t></w:r>`)
   }
-  if (/^\s*NUMPAGES\b/.test(field.instr)) {
+  if (/^\s*NUMPAGES\b/i.test(field.instr)) {
     return emit(`<w:r>${rPr}<w:t>${TOTAL_PAGES_MARK}</w:t></w:r>`)
   }
-  if (/^\s*PAGE\b/.test(field.instr)) {
+  if (/^\s*PAGE\b/i.test(field.instr)) {
     page.hasPageNumber = true
     return emit(`<w:r>${rPr}<w:t>${PAGE_MARK}</w:t></w:r>`)
   }
@@ -7895,10 +8094,10 @@ function hfContentFromXml(
     /<w:fldSimple[^>]*w:instr\s*=\s*["']([^"']*)["'][^>]*(?:\/>|>([\s\S]*?)<\/w:fldSimple>)/g,
     (whole, instr: string, inner: string | undefined) => {
       const rPr = inner ? (/<w:rPr>[\s\S]*?<\/w:rPr>/.exec(inner)?.[0] ?? '') : ''
-      if (/^\s*SECTIONPAGES\b/.test(instr))
+      if (/^\s*SECTIONPAGES\b/i.test(instr))
         return `<w:r>${rPr}<w:t>${SECTION_PAGES_MARK}</w:t></w:r>`
-      if (/^\s*NUMPAGES\b/.test(instr)) return `<w:r>${rPr}<w:t>${TOTAL_PAGES_MARK}</w:t></w:r>`
-      if (/^\s*PAGE\b/.test(instr)) {
+      if (/^\s*NUMPAGES\b/i.test(instr)) return `<w:r>${rPr}<w:t>${TOTAL_PAGES_MARK}</w:t></w:r>`
+      if (/^\s*PAGE\b/i.test(instr)) {
         hasPageNumber = true
         return `<w:r>${rPr}<w:t>${PAGE_MARK}</w:t></w:r>`
       }
@@ -8025,12 +8224,15 @@ async function parseAllHfParts(
       xml === raw && /\br:link\s*=/.test(xml)
         ? hfLinkedPictures(xml, await parseRels(zip, path.replace(/([^/]+)$/, '_rels/$1.rels')))
         : []
+    // fields are counted in the bytes the save edits: not in a part read without its deletions
+    const linkFields = xml === raw ? blockLinkFields(xml) : []
     out[rId] = {
       text: content.text,
       hasPageNumber: content.hasPageNumber,
       paras: content.paras,
       ...(images.length > 0 ? { images } : {}),
       ...(linked.length > 0 ? { linkedPictures: linked } : {}),
+      ...(linkFields.length > 0 ? { linkFields } : {}),
     }
   }
   return out
@@ -8102,9 +8304,12 @@ function hfStyledParaFormat(pNode: XNode, ctx: BuildContext): ParaFormat {
   const direct = pPr ? extractParaFormat(pPr) : undefined
   const rctx = resolverOf(ctx)
   const eff = resolveParagraphProps(pPr, rctx)
+  const ownShd = !!pPr && findChild(pPr, 'w:shd') !== undefined
   return {
     ...withoutResolvedGeometry(direct),
     ...effectiveParaFormat(eff, rctx.compat, { lineSources: hfLineSources(eff, false) }),
+    // display only: a saved strip keeps the fill on its style
+    ...(!ownShd && eff.shading ? { shadingDisplay: eff.shading } : {}),
   }
 }
 
@@ -8882,22 +9087,27 @@ async function parseSources(
   return { sources: parseSourcesXml(xml), style: citationStyleOfXml(xml) }
 }
 
-async function parseTheme(
-  zip: JSZip,
-): Promise<{ fonts: ThemeFonts | null; colors: ThemeColors | null }> {
+async function parseTheme(zip: JSZip): Promise<{
+  fonts: ThemeFonts | null
+  colors: ThemeColors | null
+  /** the theme w:rFonts references resolve against: the document's, else Word's own */
+  rFonts: ThemeFonts
+  /** w:themeFontLang of a document with no theme part */
+  lang?: Pick<ThemeFonts, 'eaLang' | 'bidiLang'>
+}> {
   // no theme part: Word still resolves schemeClr/themeColor references
   // against the built-in Office palette, so a missing part must not null out
   // the color context (themeless docx4j/mc test docs, sample real_run2 09/10)
   const file = zip.file(THEME_PART_PATH)
-  if (!file) return { fonts: null, colors: { ...DEFAULT_THEME_COLORS } }
-  const xml = await file.async('string')
-  const fonts = readThemeFonts(xml)
-  if (fonts) {
-    const { eaLang, bidiLang } = await readThemeFontLang(zip)
-    if (eaLang) fonts.eaLang = eaLang
-    if (bidiLang) fonts.bidiLang = bidiLang
-  }
-  return { fonts, colors: readThemeColors(xml) }
+  const xml = file ? await file.async('string') : undefined
+  const fonts = xml ? readThemeFonts(xml) : null
+  const { eaLang, bidiLang } = await readThemeFontLang(zip)
+  const rFonts = fonts ?? builtInThemeFonts()
+  if (eaLang) rFonts.eaLang = eaLang
+  if (bidiLang) rFonts.bidiLang = bidiLang
+  const colors = xml ? readThemeColors(xml) : { ...DEFAULT_THEME_COLORS }
+  const lang = !fonts && (eaLang || bidiLang) ? { eaLang, bidiLang } : undefined
+  return { fonts, colors, rFonts, ...(lang ? { lang } : {}) }
 }
 
 /** settings.xml w:themeFontLang w:eastAsia / w:bidi */
@@ -9679,6 +9889,8 @@ async function attachImageVector(block: Block, xml: string, ctx: BuildContext): 
   const path = relPartPath(ctx, svgBlipRIdOf(xml))
   const url = path ? await mediaPartDataUrl(ctx.zip, path) : null
   if (url) block.imageVectorUrl = url
+  const part = relPartPath(ctx, /<a:blip\b[^>]*?\br:embed="([^"]+)"/.exec(xml)?.[1])
+  if (part && isMetafileMime(await imagePartMime(ctx.zip, part))) block.imageMetafile = true
 }
 
 /** drawing kinds that need a display path of their own rather than a run image */
