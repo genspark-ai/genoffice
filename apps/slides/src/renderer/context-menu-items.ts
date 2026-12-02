@@ -385,6 +385,12 @@ export function buildCtxItems(
       return n && !n.locked && (n.type === 'text' || n.type === 'shape' || n.type === 'picture')
     })
   const smartArtPicture = single ? smartArtPictureTarget(ctx) : null
+  // a picture the viewer can show: one with image data of its own, that is not a media poster
+  // frame (those play)
+  const viewablePicture =
+    node?.type === 'picture' && node.dataUrl && !node.media
+      ? { sourceId: node.sourceId, dataUrl: node.dataUrl }
+      : null
   // Ungroup: single selection and it's a group
   const canUngroup = single && node?.type === 'group' && !node.locked && !node.smartArt
   const canRegroup =
@@ -679,6 +685,14 @@ export function buildCtxItems(
                 onClick: () => void pictureFormatActions.replacePictureFromClipboard(ctx),
               },
             ],
+          } as CtxItem,
+        ]
+      : []),
+    ...(viewablePicture
+      ? [
+          {
+            label: t('appCtxViewPicture'),
+            onClick: () => ctx.openPictureViewer(viewablePicture.sourceId, viewablePicture.dataUrl),
           } as CtxItem,
         ]
       : []),

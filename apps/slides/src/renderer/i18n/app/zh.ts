@@ -1,5 +1,10 @@
 /** app strings, zh: defines the key set every other locale shard must match. */
 export const zh = {
+  appImageZoomIn: '放大',
+  appImageZoomOut: '缩小',
+  appImageActualSize: '实际大小',
+  appImageFitWindow: '适应窗口',
+  appImageCloseEsc: '关闭 (Esc)',
   redactMenuLabel: '把选中的内容对 AI 隐藏',
   redactDialogDesc:
     '选中的内容会留在文档和文件里，AI 读到的却是下面的标记。给它起个名字，AI 才知道它是什么。',
@@ -342,6 +347,7 @@ export const zh = {
   appCtxSetDefaultShape: '设置为默认形状',
   appCtxSetDefaultTextBox: '设置为默认文本框样式',
   appCtxViewAltText: '查看替代文字…',
+  appCtxViewPicture: '查看图片',
   appCtxChangeShape: '更改形状…',
   appCtxEditPoints: '编辑顶点',
   appCtxGroup: '组合',

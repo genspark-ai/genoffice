@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const vi = {
+  appImageZoomIn: 'Phóng to',
+  appImageZoomOut: 'Thu nhỏ',
+  appImageActualSize: 'Kích thước thực tế',
+  appImageFitWindow: 'Vừa với cửa sổ',
+  appImageCloseEsc: 'Đóng (Esc)',
   redactMenuLabel: 'Ẩn phần đã chọn khỏi AI',
   redactDialogDesc:
     'Nội dung đã chọn vẫn còn trong tài liệu và tệp; mô hình chỉ thấy placeholder bên dưới. Đặt tên để mô hình biết nó đại diện cho điều gì.',
@@ -354,6 +359,7 @@ export const vi = {
   appCtxSetDefaultShape: 'Đặt làm hình mặc định',
   appCtxSetDefaultTextBox: 'Đặt làm kiểu hộp văn bản mặc định',
   appCtxViewAltText: 'Xem văn bản thay thế…',
+  appCtxViewPicture: 'Xem hình ảnh',
   appCtxChangeShape: 'Đổi hình dạng…',
   appCtxEditPoints: 'Chỉnh sửa điểm',
   appCtxGroup: 'Nhóm',

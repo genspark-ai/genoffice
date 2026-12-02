@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const ru = {
+  appImageZoomIn: 'Увеличить',
+  appImageZoomOut: 'Уменьшить',
+  appImageActualSize: 'Реальный размер',
+  appImageFitWindow: 'По размеру окна',
+  appImageCloseEsc: 'Закрыть (Esc)',
   redactMenuLabel: 'Скрыть выделение от ИИ',
   redactDialogDesc:
     'Выбранное остается в документе и в файле, а модель видит только метку. Дайте ей имя, чтобы было понятно, что она обозначает.',
@@ -359,6 +364,7 @@ export const ru = {
   appCtxSetDefaultShape: 'Сделать фигурой по умолчанию',
   appCtxSetDefaultTextBox: 'Назначить стилем надписи по умолчанию',
   appCtxViewAltText: 'Просмотреть замещающий текст…',
+  appCtxViewPicture: 'Просмотреть рисунок',
   appCtxChangeShape: 'Изменить фигуру…',
   appCtxEditPoints: 'Начать изменение узлов',
   appCtxGroup: 'Группировать',

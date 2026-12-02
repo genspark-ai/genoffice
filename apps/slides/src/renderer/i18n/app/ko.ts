@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const ko = {
+  appImageZoomIn: '확대',
+  appImageZoomOut: '축소',
+  appImageActualSize: '실제 크기',
+  appImageFitWindow: '창에 맞추기',
+  appImageCloseEsc: '닫기 (Esc)',
   redactMenuLabel: '선택한 부분을 AI에서 숨기기',
   redactDialogDesc:
     '선택한 내용은 그대로 두고 AI에게는 아래 자리표시자만 보냅니다. 이름을 붙이면 AI가 무엇을 뜻하는지 알 수 있습니다.',
@@ -352,6 +357,7 @@ export const ko = {
   appCtxSetDefaultShape: '기본 도형으로 설정',
   appCtxSetDefaultTextBox: '기본 텍스트 상자 스타일로 설정',
   appCtxViewAltText: '대체 텍스트 보기…',
+  appCtxViewPicture: '그림 보기',
   appCtxChangeShape: '도형 모양 변경…',
   appCtxEditPoints: '점 편집',
   appCtxGroup: '그룹',

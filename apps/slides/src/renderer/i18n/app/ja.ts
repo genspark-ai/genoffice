@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const ja = {
+  appImageZoomIn: '拡大',
+  appImageZoomOut: '縮小',
+  appImageActualSize: '実際のサイズ',
+  appImageFitWindow: 'ウィンドウに合わせる',
+  appImageCloseEsc: '閉じる (Esc)',
   redactMenuLabel: '選択範囲をAIから隠す',
   redactDialogDesc:
     '選択した内容はドキュメントとファイルに残り、AI には下のマーカーしか見えません。名前をつけると、何を表すかAIが理解できます。',
@@ -359,6 +364,7 @@ export const ja = {
   appCtxSetDefaultShape: '既定の図形に設定',
   appCtxSetDefaultTextBox: '既定のテキスト ボックスのスタイルに設定',
   appCtxViewAltText: '代替テキストを表示…',
+  appCtxViewPicture: '図を表示',
   appCtxChangeShape: '図形の変更…',
   appCtxEditPoints: '頂点の編集',
   appCtxGroup: 'グループ化',
