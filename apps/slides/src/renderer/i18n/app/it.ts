@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const it = {
+  appImageZoomIn: 'Ingrandisci',
+  appImageZoomOut: 'Riduci',
+  appImageActualSize: 'Dimensioni reali',
+  appImageFitWindow: 'Adatta alla finestra',
+  appImageCloseEsc: 'Chiudi (Esc)',
   redactMenuLabel: 'Nascondi la selezione all’IA',
   redactDialogDesc:
     'Il contenuto selezionato resta nel documento e nel file; il modello vede solo il segnaposto. Dai un nome perché sappia cosa rappresenta.',

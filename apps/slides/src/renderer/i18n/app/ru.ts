@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const ru = {
+  appImageZoomIn: 'Увеличить',
+  appImageZoomOut: 'Уменьшить',
+  appImageActualSize: 'Реальный размер',
+  appImageFitWindow: 'По размеру окна',
+  appImageCloseEsc: 'Закрыть (Esc)',
   redactMenuLabel: 'Скрыть выделение от ИИ',
   redactDialogDesc:
     'Выбранное остается в документе и в файле, а модель видит только метку. Дайте ей имя, чтобы было понятно, что она обозначает.',

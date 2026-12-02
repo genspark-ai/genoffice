@@ -29,4 +29,11 @@ describe('printOptionsFor', () => {
       height: 355600,
     })
   })
+
+  it('passes the duplex choice through as duplexMode and omits it when unset', () => {
+    expect(printOptionsFor({ ...REQUEST, deviceName: '', duplex: 'longEdge' }).duplexMode).toBe(
+      'longEdge',
+    )
+    expect('duplexMode' in printOptionsFor(REQUEST)).toBe(false)
+  })
 })

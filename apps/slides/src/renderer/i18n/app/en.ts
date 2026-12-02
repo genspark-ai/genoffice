@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const en = {
+  appImageZoomIn: 'Zoom in',
+  appImageZoomOut: 'Zoom out',
+  appImageActualSize: 'Actual Size',
+  appImageFitWindow: 'Fit to Window',
+  appImageCloseEsc: 'Close (Esc)',
   redactMenuLabel: 'Hide the selection from AI',
   redactDialogDesc:
     'The selection stays in the document and in the file; the model sees the placeholder below instead. Name it so the model knows what it stands for.',

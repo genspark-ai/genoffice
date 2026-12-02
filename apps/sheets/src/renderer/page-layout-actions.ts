@@ -431,6 +431,8 @@ export interface PrintOutputSettings {
   readonly deviceName: string | null
   readonly copies: number
   readonly collate: boolean
+  /// Which sides of the sheet carry the job; null = the printer's default.
+  readonly duplex: 'simplex' | 'longEdge' | 'shortEdge' | null
   /// 1-based inclusive job page range; null prints every page.
   readonly pages: { readonly from: number; readonly to: number } | null
 }
@@ -537,6 +539,7 @@ export function createPrintPreviewHost(ctx: PageLayoutContext): PrintPreviewHost
         ...(output.deviceName === null ? {} : { deviceName: output.deviceName }),
         copies: output.copies,
         collate: output.collate,
+        ...(output.duplex === null ? {} : { duplex: output.duplex }),
       })
       if (result.ok) return t('appPrintSent')
       return result.error === undefined ? t('appPrintCanceled') : t('appPrintFailed')

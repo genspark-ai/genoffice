@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const th = {
+  appImageZoomIn: 'ขยาย',
+  appImageZoomOut: 'ย่อ',
+  appImageActualSize: 'ขนาดจริง',
+  appImageFitWindow: 'พอดีกับหน้าต่าง',
+  appImageCloseEsc: 'ปิด (Esc)',
   redactMenuLabel: 'ซ่อนส่วนที่เลือกจาก AI',
   redactDialogDesc:
     'เนื้อหาที่เลือกยังอยู่ในเอกสารและไฟล์ แต่ AI จะเห็นเพียงตัวแทนด้านล่าง ตั้งชื่อเพื่อให้ AI รู้ว่าแทนอะไร',

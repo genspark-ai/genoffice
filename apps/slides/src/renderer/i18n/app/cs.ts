@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const cs = {
+  appImageZoomIn: 'Přiblížit',
+  appImageZoomOut: 'Oddálit',
+  appImageActualSize: 'Skutečná velikost',
+  appImageFitWindow: 'Přizpůsobit oknu',
+  appImageCloseEsc: 'Zavřít (Esc)',
   redactMenuLabel: 'Skrýt výběr před AI',
   redactDialogDesc:
     'Vybraný obsah zůstane v dokumentu i v souboru; model uvidí jen zástupný symbol. Pojmenujte ho, aby věděl, co zastupuje.',

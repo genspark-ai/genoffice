@@ -27,6 +27,7 @@ describe('slides double-click action', () => {
   })
 
   it('opens the object tools tab for pictures, charts and connectors', () => {
+    // a picture without image data keeps the PowerPoint gesture (the tools tab)
     expect(dblClickActionFor(node({ type: 'picture' }), topLevel)).toEqual({
       kind: 'openTab',
       tab: 'pictureFormat',
@@ -39,6 +40,26 @@ describe('slides double-click action', () => {
       kind: 'openTab',
       tab: 'shapeFormat',
     })
+  })
+
+  it('views a plain picture in the zoomable viewer, media frames keep playing', () => {
+    expect(
+      dblClickActionFor(node({ type: 'picture', dataUrl: 'data:image/png;base64,x' }), topLevel),
+    ).toEqual({
+      kind: 'viewImage',
+      dataUrl: 'data:image/png;base64,x',
+    })
+    // the media action outranks the viewer even when the poster frame carries data
+    expect(
+      dblClickActionFor(node({ type: 'picture', media: 'audio', dataUrl: 'data:x' }), topLevel),
+    ).toEqual({ kind: 'playMedia' })
+    // an unwritable host (no playback either) still views the picture
+    expect(
+      dblClickActionFor(node({ type: 'picture', dataUrl: 'data:x' }), {
+        ...topLevel,
+        canPlayMedia: false,
+      }),
+    ).toEqual({ kind: 'viewImage', dataUrl: 'data:x' })
   })
 
   it('opens Table Design when the double-click misses every cell', () => {

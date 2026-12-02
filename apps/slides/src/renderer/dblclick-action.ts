@@ -6,6 +6,7 @@ export type DblClickAction =
   | { kind: 'enterGroup' }
   | { kind: 'editCell' }
   | { kind: 'playMedia' }
+  | { kind: 'viewImage'; dataUrl: string }
   | { kind: 'openTab'; tab: ContextTab }
 
 export interface DblClickContext {
@@ -24,6 +25,10 @@ export function dblClickActionFor(node: RenderNode, ctx: DblClickContext): DblCl
     if (node.type === 'group' && ctx.canEnterGroup) return { kind: 'enterGroup' }
     if (node.type === 'table' && ctx.hitCell) return { kind: 'editCell' }
     if (node.type === 'picture' && node.media && ctx.canPlayMedia) return { kind: 'playMedia' }
+    // A plain picture opens in the zoomable viewer (WPS-style double-click
+    // viewing, issue #3016); media poster frames keep the playback action.
+    if (node.type === 'picture' && !node.media && node.dataUrl)
+      return { kind: 'viewImage', dataUrl: node.dataUrl }
   }
   const tab = contextualTabFor(node)
   return tab ? { kind: 'openTab', tab } : null
