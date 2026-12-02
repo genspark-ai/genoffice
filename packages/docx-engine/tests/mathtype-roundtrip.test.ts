@@ -151,6 +151,85 @@ async function buildMathTypeDocx(bodyXml: string, oleBase64 = SAMPLE_OLE_B64): P
 }
 
 describe('MathType OLE decoding and round-trip', () => {
+  it('keeps a hidden section field and the cached number beside the untouched OLE equation', async () => {
+    const begin = '<w:r><w:fldChar w:fldCharType="begin"/></w:r>'
+    const end = '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
+    const chapter =
+      begin +
+      '<w:r><w:instrText> MACROBUTTON MTEditEquationSection2 </w:instrText></w:r>' +
+      begin +
+      '<w:r><w:instrText> SEQ MTSec \\r 1 \\h </w:instrText></w:r>' +
+      end +
+      end
+    const mark = '<w:fldSimple w:instr=" SEQ MTEqn "><w:r><w:t>5</w:t></w:r></w:fldSimple>'
+    const input = await buildMathTypeDocx(
+      '<w:p>' + chapter + '<w:r>' + OBJECT_XML + '</w:r>' + mark + '</w:p>',
+    )
+    const doc = await parseDocx(input)
+    const [section, equation, number] = doc.blocks[0].runs!
+    expect(section).toMatchObject({ text: '', mathTypeFieldXml: chapter })
+    expect(equation.math?.oleXml).toContain('Equation.DSMT4')
+    expect(number).toMatchObject({ text: '5', mathTypeFieldXml: mark })
+    const out = await JSZip.loadAsync(await saveDocx(doc, [{ kind: 'original', docxIndex: 0 }]))
+    const original = await JSZip.loadAsync(input)
+    for (const path of ['word/document.xml', 'word/embeddings/oleObject1.bin']) {
+      expect(await out.file(path)!.async('uint8array')).toEqual(
+        await original.file(path)!.async('uint8array'),
+      )
+    }
+  })
+
+  it.each([
+    '<w:fldSimple w:instr=" MACROBUTTON OtherMacro "><w:r><w:t>Click</w:t></w:r></w:fldSimple>',
+    '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> MACROBUTTON MTPlaceRef (1)</w:instrText></w:r>',
+    '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:bookmarkStart w:id="2" w:name="Number"/>' +
+      '<w:r><w:instrText> MACROBUTTON MTPlaceRef (1)</w:instrText></w:r>' +
+      '<w:r><w:fldChar w:fldCharType="end"/></w:r><w:bookmarkEnd w:id="2"/>',
+  ])('leaves unsupported or incomplete fields on the protected path', async (field) => {
+    const doc = await parseDocx(
+      await buildMathTypeDocx('<w:p><w:r>' + OBJECT_XML + '</w:r>' + field + '</w:p>'),
+    )
+    expect(doc.blocks[0]).toMatchObject({ type: 'passthrough', label: 'Field (MACROBUTTON)' })
+    expect(doc.blocks[0].originalXml).toContain(field)
+  })
+
+  it('keeps MathType sequence fields beside converted math without an OLE or macro', async () => {
+    const math = '<m:oMath><m:r><m:t>a</m:t></m:r></m:oMath>'
+    const counter = '<w:fldSimple w:instr=" SEQ MTEqn "><w:r><w:t>2</w:t></w:r></w:fldSimple>'
+    const doc = await parseDocx(await buildDocx({ bodyXml: '<w:p>' + math + counter + '</w:p>' }))
+    expect(doc.blocks[0].runs?.[1]).toMatchObject({ text: '2', mathTypeFieldXml: counter })
+  })
+
+  it.each([
+    { mtFirst: true, withOle: true },
+    { mtFirst: false, withOle: true },
+    { mtFirst: true, withOle: false },
+  ])(
+    'leaves native caption counters protected (MathType first: $mtFirst, OLE: $withOle)',
+    async ({ mtFirst, withOle }) => {
+      const counter = (name: string) =>
+        '<w:fldSimple w:instr=" SEQ ' + name + ' "><w:r><w:t>1</w:t></w:r></w:fldSimple>'
+      const names = mtFirst ? ['MTEqn', 'Equation'] : ['Equation', 'MTEqn']
+      const object = withOle ? '<w:r>' + OBJECT_XML + '</w:r>' : ''
+      const doc = await parseDocx(
+        await buildMathTypeDocx('<w:p>' + object + names.map(counter).join('') + '</w:p>'),
+      )
+      expect(doc.blocks[0].type).toBe('passthrough')
+      expect(doc.blocks[0].fieldDisplay?.kind).toBe('text')
+    },
+  )
+
+  it('recognizes a MathType number whose instruction is split between runs', async () => {
+    const field =
+      '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
+      '<w:r><w:instrText xml:space="preserve"> MACROBUTTON M</w:instrText></w:r>' +
+      '<w:r><w:instrText>TPlace</w:instrText></w:r>' +
+      '<w:r><w:instrText xml:space="preserve">Ref (5)</w:instrText></w:r>' +
+      '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
+    const doc = await parseDocx(await buildDocx({ bodyXml: '<w:p>' + field + '</w:p>' }))
+    expect(doc.blocks[0].runs?.[0]).toMatchObject({ text: '(5)', mathTypeFieldXml: field })
+  })
+
   it('decodes a standalone MathType paragraph to vector MathML and preserves OLE bytes on untouched save', async () => {
     const src = await buildMathTypeDocx(
       `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/></w:rPr>${OBJECT_XML}</w:r></w:p>`,

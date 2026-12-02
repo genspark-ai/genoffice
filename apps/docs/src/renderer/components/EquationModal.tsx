@@ -15,6 +15,7 @@ import {
   equationBlockJson,
   inlineEquationNodeFromOmml,
   inlineEquationNodeJson,
+  keepMathParagraph,
 } from '../editor/equation'
 import { mathLimits } from '../editor/math-defaults'
 import { equationAutoCorrect } from './equation-autocorrect'
@@ -159,6 +160,7 @@ export function EquationModal({
           : inlineEquationNodeJson(latex, display)
         const tr = editor.state.tr.setNodeMarkup(editTarget.pos, undefined, {
           ...next.attrs,
+          omml: keepMathParagraph(String(node.attrs.omml ?? ''), String(next.attrs?.omml ?? '')),
           sizeHalfPoints: node.attrs.sizeHalfPoints ?? null,
         })
         editor.view.dispatch(tr)

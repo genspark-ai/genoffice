@@ -76,7 +76,9 @@ export {
 } from './key-customizations'
 export { setAltChunkHtmlConverter, type AltChunkHtmlConverter } from './alt-chunk'
 export { tocLevelOf } from './parse-fields'
+export { readEquationNumberField } from './equation-number-fields'
 export {
+  bookmarkNamesOf,
   EMPTY_EA_THEME_FONT,
   mergeStyleBorders,
   shdPatternDisplay,

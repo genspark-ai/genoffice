@@ -284,12 +284,13 @@ export function tableModelText(model: TableModel | null | undefined): string {
 /**
  * Text an atomic leaf contributes to a word count. No doc schema defines
  * `spec.leafText`, so the nodes with text of their own are named here: inline
- * math, a ruby base, and a table nested in a cell (an atom drawn from its
+ * math, equation numbers, a ruby base, and a table nested in a cell (an atom drawn from its
  * model, whose words Word counts like any other); every other atom
  * contributes nothing.
  */
 export function leafTextForWordCount(leaf: ProseMirrorNode): string {
-  if (leaf.type.name === 'docInlineMath') return String(leaf.attrs.text ?? '')
+  if (leaf.type.name === 'docInlineMath' || leaf.type.name === 'docMathTypeField')
+    return String(leaf.attrs.text ?? '')
   if (leaf.type.name === 'docRuby') return String(leaf.attrs.base ?? '')
   if (leaf.type.name === 'docEqLayout') return eqLayoutText(leaf.attrs)
   if (leaf.type.name === 'docNestedTable') {

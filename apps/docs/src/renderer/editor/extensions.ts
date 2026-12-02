@@ -96,6 +96,8 @@ import {
   ommlToMathML,
   parseLazyMediaUrl,
   patchMathTokens,
+  bookmarkNamesOf,
+  readEquationNumberField,
   type ChartDisplay,
   type DiagramDisplay,
   type DocDefaults,
@@ -213,6 +215,7 @@ import {
   type PmNode as PmJson,
 } from './convert'
 import { inlineMathML } from './equation'
+import { copiedMathKey, mathClipboardPlugin, pastedMathAttrs } from './math-clipboard'
 import { constrainTableWidthAtCell } from './table-sizing'
 import { tableColumnDrag } from './table-column-drag'
 import { tableRowDrag } from './table-row-drag'
@@ -748,6 +751,45 @@ export const DocRuby = Node.create({
   },
 })
 
+/** A MathType field's cached label is display text. Its DOCX XML stays in the model. */
+export const DocMathTypeField = Node.create({
+  name: 'docMathTypeField',
+  inline: true,
+  group: 'inline',
+  atom: true,
+  addAttributes() {
+    // Populate these together from the field XML, including when pasting clipboard HTML.
+    const attr = { default: null, rendered: false, parseHTML: () => null }
+    return {
+      text: { ...attr, default: '' },
+      xml: attr,
+      bookmarks: attr,
+      hiddenBookmarks: attr,
+    }
+  },
+  parseHTML() {
+    return [
+      {
+        tag: 'span[data-doc-mathtype-field]',
+        getAttrs: (el) => {
+          const field = readEquationNumberField(el.getAttribute('data-doc-mathtype-field') ?? '')
+          const xml = field?.mathTypeFieldXml
+          return xml ? { text: field.text, xml, ...bookmarkNamesOf(xml) } : false
+        },
+      },
+    ]
+  },
+  renderText({ node }) {
+    return String(node.attrs.text ?? '')
+  },
+  renderHTML({ node }) {
+    return ['span', { 'data-doc-mathtype-field': node.attrs.xml }, String(node.attrs.text ?? '')]
+  },
+  addProseMirrorPlugins() {
+    return [mathClipboardPlugin(this.editor)]
+  },
+})
+
 /**
  * Enclosed characters (a character inside a circle, square, triangle or
  * diamond) and combined characters (two half-size lines in one character's
@@ -1204,7 +1246,7 @@ export const DocInlineMath = Node.create({
   atom: true,
   selectable: true,
   addAttributes() {
-    return {
+    const attrs = {
       omml: { default: '' },
       mathml: { default: '' },
       latex: { default: null as string | null },
@@ -1222,15 +1264,28 @@ export const DocInlineMath = Node.create({
       /** came from an m:oMathPara (display equation in a table cell) */
       display: { default: false },
     }
+    // Only the in-process clipboard entry can supply XML or rendering attributes.
+    return Object.fromEntries(
+      Object.entries(attrs).map(([name, attr]) => [name, { ...attr, parseHTML: () => null }]),
+    )
   },
   parseHTML() {
-    return [{ tag: 'span[data-inline-math]' }]
+    return [
+      {
+        tag: 'span[data-inline-math]',
+        getAttrs: (el) => pastedMathAttrs(this.editor, el.getAttribute('data-math-copy')),
+      },
+    ]
   },
   renderText({ node }) {
     return String(node.attrs.text ?? '')
   },
   renderHTML({ node }) {
-    return ['span', inlineMathDomAttrs(node), String(node.attrs.text ?? '')]
+    return [
+      'span',
+      { ...inlineMathDomAttrs(node), 'data-math-copy': copiedMathKey(node) },
+      String(node.attrs.text ?? ''),
+    ]
   },
   addNodeView() {
     return ({ node, getPos }) => {
@@ -8313,6 +8368,7 @@ export const editorExtensions = [
   DocXeMark,
   DocRuby,
   DocEqLayout,
+  DocMathTypeField,
   DocInlineImage,
   DocInlineMath,
   DocParagraph,

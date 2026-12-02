@@ -105,8 +105,15 @@ export function listGoToItems(doc: PmNode, target: GoToTarget): GoToItem[] {
         if (mark && !(lastField && mark.eq(lastField)))
           items.push({ pos, label: node.text?.slice(0, 60) ?? '' })
         lastField = node.isInline ? mark : null
-        if (node.type.name === 'docEqLayout' || (sealed && node.attrs.fieldDisplay))
-          items.push({ pos, label: String(node.attrs.previewText ?? '').slice(0, 60) })
+        if (
+          node.type.name === 'docEqLayout' ||
+          node.type.name === 'docMathTypeField' ||
+          (sealed && node.attrs.fieldDisplay)
+        )
+          items.push({
+            pos,
+            label: String(node.attrs.text ?? node.attrs.previewText ?? '').slice(0, 60),
+          })
         return !sealed
       }
       case 'graphic':

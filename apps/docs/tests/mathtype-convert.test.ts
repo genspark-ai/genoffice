@@ -1,3 +1,9 @@
+import { executeOps } from '../src/renderer/ai/ops'
+import { placeholderSource } from '../src/renderer/ai/redact'
+import { redactTextBetween, type RedactableNode } from '../src/renderer/ai/redact-view'
+import { listGoToItems } from '../src/renderer/editor/goto'
+import { renumberSeqFields } from '../src/renderer/editor/field-results'
+import { documentTextForWordCount } from '../src/renderer/word-count'
 import { Editor } from '@tiptap/core'
 import { createElement } from 'react'
 import { flushSync } from 'react-dom'
@@ -9,6 +15,7 @@ import { EquationModal, type MathEditTarget } from '../src/renderer/components/E
 import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
 import { serializeRangeToHtml } from '../src/renderer/ai/protocol'
 import { blocksToPmDoc, pmDocToSavePlan, type PmNode } from '../src/renderer/editor/convert'
+import { addBookmark, collectBookmarks, goToBookmark } from '../src/renderer/editor/cross-reference'
 import { equationBlockJson, inlineEquationNodeJson } from '../src/renderer/editor/equation'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import { applyRevisions, collectRevisions } from '../src/renderer/editor/revisions'
@@ -129,6 +136,8 @@ const RELS =
 async function openMathTypeDoc(bodyXml: string, oleBase64 = SAMPLE_OLE_B64) {
   const source = await buildDocx({
     bodyXml,
+    docRootExtraAttrs:
+      'xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"',
     extraRels: RELS,
     binaryParts: [
       {
@@ -196,6 +205,300 @@ function fill(input: HTMLInputElement, value: string) {
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
 }
+
+describe('numbered MathType equations', () => {
+  const instruction = (code: string) => '<w:r><w:instrText>' + code + '</w:instrText></w:r>'
+  const fieldChar = (kind: string) => '<w:r><w:fldChar w:fldCharType="' + kind + '"/></w:r>'
+  const field = (code: string, result = '') =>
+    fieldChar('begin') + instruction(code) + result + fieldChar('end')
+  const counter = '<w:fldSimple w:instr=" SEQ MTEqn \\c ">' + instruction('3') + '</w:fldSimple>'
+  const number = field(
+    ' MACROBUTTON MTPlaceRef ',
+    field(' SEQ MTEqn \\h ') + instruction('(') + counter + instruction(')'),
+  )
+  const reference = field(' REF EqNum \\h ', fieldChar('separate') + '<w:r><w:t>(3)</w:t></w:r>')
+  const numbered =
+    '<w:bookmarkStart w:id="7" w:name="EqNum"/>' + number + '<w:bookmarkEnd w:id="7"/>'
+  const object = '<w:r>' + OBJECT_XML + '</w:r>'
+
+  it('keeps a cut number editable and navigable when pasted into ordinary text', async () => {
+    const { editor, parsed } = await openMathTypeDoc(
+      '<w:p>' +
+        object +
+        numbered +
+        '</w:p><w:p><w:r><w:t xml:space="preserve">See </w:t></w:r></w:p>',
+    )
+    try {
+      const [anchor] = collectBookmarks(editor.state.doc)
+      goToBookmark(editor, anchor)
+      const { dom } = editor.view.serializeForClipboard(editor.state.selection.content())
+      editor.commands.deleteSelection()
+      editor.commands.setTextSelection(editor.state.doc.content.size - 1)
+      editor.view.pasteHTML(dom.innerHTML, new Event('paste') as ClipboardEvent)
+      const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+      const saved = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
+      expect(saved.blocks[0].originalXml).not.toContain('w:bookmarkStart')
+      expect(saved.blocks[1].type).toBe('paragraph')
+      expect(saved.blocks[1].runs?.map((r) => r.text).join('')).toBe('See (3)')
+      const reopened = editor.schema.nodeFromJSON(blocksToPmDoc(saved.blocks))
+      expect(collectBookmarks(reopened)).toEqual([
+        expect.objectContaining({ name: 'EqNum', preview: '(3)' }),
+      ])
+    } finally {
+      editor.destroy()
+    }
+  })
+
+  it.each(['body', 'table'])(
+    'preserves a numbered display group when editing nearby text in the %s',
+    async (where) => {
+      const zone = (term: string) => '<m:oMath><m:r><m:t>' + term + '</m:t></m:r></m:oMath>'
+      const group =
+        '<m:oMathPara><m:oMathParaPr><m:jc m:val="right"/></m:oMathParaPr>' +
+        zone('x') +
+        zone('y') +
+        '</m:oMathPara>'
+      const p =
+        '<w:p>' + zone('a') + group + zone('z') + numbered + '<w:r><w:t>tail</w:t></w:r></w:p>'
+      const { editor, parsed } = await openMathTypeDoc(
+        where === 'body' ? p : '<w:tbl><w:tr><w:tc>' + p + '</w:tc></w:tr></w:tbl>',
+      )
+      try {
+        let end = -1
+        editor.state.doc.descendants((node, pos) => {
+          if (node.isText && node.text === 'tail') end = pos + node.nodeSize
+        })
+        expect(end).toBeGreaterThan(0)
+        editor.view.dispatch(editor.state.tr.insertText('!', end))
+        const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+        const saved = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
+        const xml = saved.blocks[0].originalXml
+        expect(xml).toContain(zone('a') + group + zone('z'))
+        expect(xml).toContain('tail!')
+        expect(xml).toContain(number)
+      } finally {
+        editor.destroy()
+      }
+    },
+  )
+
+  it('keeps the native Word caption path when a SEQ Equation field follows OMML', async () => {
+    const math = '<m:oMath><m:r><m:t>v</m:t></m:r></m:oMath>'
+    const caption = (n: number) =>
+      '<w:p>' +
+      math +
+      '<w:r><w:tab/><w:t>(</w:t></w:r>' +
+      field(' SEQ Equation ', fieldChar('separate') + '<w:r><w:t>' + n + '</w:t></w:r>') +
+      '<w:r><w:t>)</w:t></w:r></w:p>'
+    const { editor, parsed } = await openMathTypeDoc(caption(1) + caption(2))
+    try {
+      const [first, second] = parsed.blocks
+      expect(first.fieldDisplay?.kind).toBe('text')
+      expect(second.fieldDisplay?.kind).toBe('text')
+      const tr = editor.state.tr.delete(0, editor.state.doc.child(0).nodeSize)
+      expect(renumberSeqFields(tr, parsed.blocks)).toBe(1)
+      editor.view.dispatch(tr)
+      const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+      const saved = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
+      const captions = saved.blocks.filter((block) => block.fieldDisplay?.kind === 'text')
+      expect(captions).toHaveLength(1)
+      expect(captions[0].originalXml).toContain('<w:t>1</w:t>')
+      expect(captions[0].originalXml).toContain(math)
+    } finally {
+      editor.destroy()
+    }
+  })
+
+  it('keeps an OLE caption in the native Word sequence without changing its embedding', async () => {
+    const caption = (n: number, equation = '') =>
+      '<w:p>' +
+      equation +
+      '<w:r><w:t>(</w:t></w:r>' +
+      field(' SEQ Equation ', fieldChar('separate') + '<w:r><w:t>' + n + '</w:t></w:r>') +
+      '<w:r><w:t>)</w:t></w:r></w:p>'
+    const { editor, parsed } = await openMathTypeDoc(caption(1) + caption(2, object) + caption(3))
+    try {
+      const oleCaption = parsed.blocks[1]
+      expect(oleCaption).toMatchObject({ type: 'passthrough', fieldDisplay: { kind: 'text' } })
+      const tr = editor.state.tr.delete(0, editor.state.doc.child(0).nodeSize)
+      expect(renumberSeqFields(tr, parsed.blocks)).toBe(1)
+      editor.view.dispatch(tr)
+      const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+      const saved = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
+      expect(saved.blocks[0].originalXml).toBe(oleCaption.originalXml)
+      expect(saved.blocks[1].fieldDisplay).toMatchObject({ kind: 'text', left: '(2)' })
+    } finally {
+      editor.destroy()
+    }
+  })
+
+  it('counts and locates the label and uses one redaction position for its atom', async () => {
+    const { editor } = await openMathTypeDoc(
+      '<w:p>' + object + numbered + '<w:r><w:t>tail</w:t></w:r></w:p>',
+    )
+    try {
+      const [bookmark] = collectBookmarks(editor.state.doc)
+      expect(listGoToItems(editor.state.doc, 'field')).toEqual([
+        { pos: bookmark.pos, label: '(3)' },
+      ])
+      expect(documentTextForWordCount(editor.state.doc)).toContain('(3)tail')
+      const after = bookmark.pos + 1
+      expect(redactTextBetween(editor.getJSON() as RedactableNode, after, after + 4)).toBe('tail')
+      editor.commands.setTextSelection({ from: after, to: after + 4 })
+      editor.commands.setRedaction('private')
+      expect(redactTextBetween(editor.getJSON() as RedactableNode, after, after + 4)).toBe(
+        placeholderSource('private'),
+      )
+    } finally {
+      editor.destroy()
+    }
+  })
+
+  it.each(['inside', 'outside'])(
+    'cuts and pastes a field with a bookmark %s its macro',
+    async (where) => {
+      const start = '<w:bookmarkStart w:id="7" w:name="EqNum"/>'
+      const end = '<w:bookmarkEnd w:id="7"/>'
+      const section =
+        '<w:fldSimple w:instr=" SEQ MTSec \\c ">' + instruction('2') + '</w:fldSimple>'
+      const label = instruction('(') + section + instruction('.') + counter + instruction(')')
+      const macro = (prompt: string) =>
+        field(' MACROBUTTON MTPlaceRef \\* MERGEFORMAT ', field(' SEQ MTEqn \\h ') + prompt)
+      const fieldXml = where === 'inside' ? macro(start + label + end) : start + macro(label) + end
+      const chapter = field(' MACROBUTTON MTEditEquationSection2 ', field(' SEQ MTSec \\r 2 \\h '))
+      const tab = '<w:r><w:tab/></w:r>'
+      const ref = field(
+        ' REF EqNum \\* Charformat \\! \\* MERGEFORMAT ',
+        fieldChar('separate') + instruction('(2.3)'),
+      )
+      const button = field(' GOTOBUTTON EqNum ', ref)
+      const { editor, parsed } = await openMathTypeDoc(
+        '<w:p>' + chapter + tab + object + tab + fieldXml + '</w:p><w:p>' + button + '</w:p>',
+      )
+      try {
+        const [anchor] = collectBookmarks(editor.state.doc)
+        expect(anchor).toMatchObject({ name: 'EqNum', preview: '(2.3)' })
+        goToBookmark(editor, anchor)
+        const expected = editor.state.doc.nodeAt(anchor.pos)!.attrs
+        const { dom } = editor.view.serializeForClipboard(editor.state.selection.content())
+        editor.commands.deleteSelection()
+        expect(collectBookmarks(editor.state.doc)).toEqual([])
+        expect(editor.view.pasteHTML(dom.innerHTML, new Event('paste') as ClipboardEvent)).toBe(
+          true,
+        )
+        expect(editor.state.doc.nodeAt(anchor.pos)!.attrs).toEqual(expected)
+        expect(collectBookmarks(editor.state.doc)).toEqual([anchor])
+        // Edit the equation so the save has to generate the pasted XML.
+        const tr = editor.state.tr
+        editor.state.doc.descendants((node, pos) => {
+          if (node.type.name === 'docInlineMath')
+            tr.setNodeMarkup(pos, undefined, inlineEquationNodeJson(node.attrs.latex).attrs)
+        })
+        editor.view.dispatch(tr)
+        const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+        expect(plan.changedCount).toBe(1)
+        const saved = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
+        expect(saved.blocks[0].originalXml).toContain(fieldXml)
+        expect(saved.blocks[0].runs?.find((r) => r.mathTypeFieldXml === fieldXml)?.text).toBe(
+          '(2.3)',
+        )
+        expect(saved.blocks[0].originalXml).toContain('<m:oMath>')
+        expect(saved.blocks[0].originalXml).not.toContain('<w:object')
+        expect(saved.blocks[1].originalXml).toContain(button)
+        expect(saved.blocks[1].originalXml).toBe(parsed.blocks[1].originalXml)
+      } finally {
+        editor.destroy()
+      }
+    },
+  )
+
+  it('resolves a new REF to the number instead of the entire equation paragraph', async () => {
+    const { editor } = await openMathTypeDoc(
+      '<w:p>' + object + numbered + '</w:p><w:p><w:r><w:t>See </w:t></w:r></w:p>',
+    )
+    try {
+      const outcome = executeOps(editor, [
+        { op: 'insertField', target: { blockIndexes: [1] }, type: 'REF', args: 'EqNum' },
+      ])
+      expect(outcome.ok, outcome.error).toBe(true)
+      expect(editor.state.doc.child(1).textContent).toMatch(/\(3\)$/)
+    } finally {
+      editor.destroy()
+    }
+  })
+
+  it('moves a number bookmark without duplicating it or disturbing the field', async () => {
+    const { editor, parsed } = await openMathTypeDoc(
+      '<w:p>' + object + numbered + '</w:p><w:p><w:r><w:t>Replacement</w:t></w:r></w:p>',
+    )
+    try {
+      editor.commands.setTextSelection(editor.state.doc.content.size - 1)
+      expect(addBookmark(editor, 'EqNum')).toBe(true)
+      const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+      const saved = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
+      expect(saved.blocks[0].originalXml).toContain(number)
+      expect(saved.blocks[0].originalXml).not.toContain('w:bookmarkStart')
+      expect(saved.blocks[1].bookmarks).toEqual(['EqNum'])
+    } finally {
+      editor.destroy()
+    }
+  })
+
+  it.each(['body', 'table'])(
+    'converts just one of two equations next to a bookmarked number in the %s',
+    async (where) => {
+      const p = '<w:p>' + object + '<w:r><w:tab/></w:r>' + object + numbered + '</w:p>'
+      const { editor, parsed } = await openMathTypeDoc(
+        (where === 'body' ? p : '<w:tbl><w:tr><w:tc>' + p + '</w:tc></w:tr></w:tbl>') +
+          '<w:p>' +
+          reference +
+          '</w:p>',
+      )
+      try {
+        const equations: number[] = []
+        editor.state.doc.descendants((node, pos) => {
+          if (node.type.name === 'docInlineMath') equations.push(pos)
+        })
+        expect(equations).toHaveLength(2)
+        const [bookmark] = collectBookmarks(editor.state.doc)
+        expect(bookmark).toMatchObject({ name: 'EqNum', preview: '(3)' })
+        goToBookmark(editor, bookmark)
+        expect(editor.state.doc.nodeAt(editor.state.selection.from)?.type.name).toBe(
+          'docMathTypeField',
+        )
+        expect(pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks).changedCount).toBe(0)
+        const second = equations[1]
+        const latex = editor.state.doc.nodeAt(second)!.attrs.latex
+        editor.view.dispatch(
+          editor.state.tr.setNodeMarkup(second, undefined, inlineEquationNodeJson(latex).attrs),
+        )
+        const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+        expect(plan.changedCount).toBe(1)
+        const saved = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
+        const xml = saved.blocks[0].originalXml!
+        expect(xml.match(/<w:object\b/g)).toHaveLength(1)
+        expect(xml.match(/<m:oMath>/g)).toHaveLength(1)
+        expect(xml.indexOf('<w:object')).toBeLessThan(xml.indexOf('<m:oMath>'))
+        expect(xml).toContain(number)
+        expect(xml.match(/w:bookmarkStart\b/g)).toHaveLength(1)
+        expect(xml).toMatch(/<w:bookmarkStart\b[^>]*\/><w:r><w:fldChar w:fldCharType="begin"/)
+        expect(xml).toContain(fieldChar('end') + '<w:bookmarkEnd')
+        expect(saved.blocks[1].originalXml).toBe(parsed.blocks[1].originalXml)
+        const runs =
+          where === 'body'
+            ? saved.blocks[0].runs!
+            : saved.blocks[0].table!.rows[0][0].richParas![0].runs
+        expect(runs.filter((r) => r.math).map((r) => Boolean(r.math!.oleXml))).toEqual([
+          true,
+          false,
+        ])
+        expect(runs.find((r) => r.mathTypeFieldXml)?.text).toBe('(3)')
+      } finally {
+        editor.destroy()
+      }
+    },
+  )
+})
 
 describe('MathType editor rendering and conversion', () => {
   it('renders inline MathType as display-style MathML without negative position overlap and keeps untouched save clean', async () => {

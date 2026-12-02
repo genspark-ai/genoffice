@@ -687,6 +687,7 @@ import {
 } from './components/WatermarkDialog'
 import { CropDialog, CutoutDialog } from './components/PictureDialogs'
 import { setGroupFileBlocks } from './editor/object-group'
+import { pastedMathBookmarks, setMathClipboardDocument } from './editor/math-clipboard'
 import { replaceSelectedPictureBytes, selectSubEditorPicture } from './editor/picture-bytes'
 import {
   AdjustListIndentsDialog,
@@ -2265,7 +2266,9 @@ export function App() {
               // transformPasted — apply the armed paste mode to foreign
               // fragments here too (r181; the empty paragraph's pilcrow
               // memory lives in storedMarks, caret-marks.ts)
-              let content = parsed.content
+              let content = editorRef.current
+                ? pastedMathBookmarks(parsed.content, editorRef.current)
+                : parsed.content
               if (isForeignPasteHtml(html)) {
                 const schema = view.state.schema
                 const markType = schema.marks.docTextStyle
@@ -2375,6 +2378,9 @@ export function App() {
       forceRender()
     },
   })
+  useEffect(() => {
+    if (editor) setMathClipboardDocument(editor, fileBlocks)
+  }, [editor, fileBlocks])
   useEffect(() => {
     saveTrackChangesOptions(tcOptions)
     trackChangesOptionsState.current = tcOptions
