@@ -3267,6 +3267,7 @@ export function registerSheetsIpc(): void {
         emptySource: prepared.emptySource,
         unsavedNew: prepared.unsavedNew,
         password,
+        progressive: true,
       })
     } catch (error) {
       await discardPreparedOpen(prepared)
@@ -5311,6 +5312,7 @@ async function openWorkbookSession(
     emptySource?: boolean | undefined
     unsavedNew?: boolean | undefined
     password?: string | undefined
+    progressive?: boolean | undefined
   },
 ): Promise<WorkbookFile> {
   const {
@@ -5323,6 +5325,7 @@ async function openWorkbookSession(
     emptySource,
     unsavedNew,
     password,
+    progressive,
   } = options ?? {}
   // Only a CFB container (the encrypted wrapper) is read into memory; a plain
   // zip package keeps the streamed copy + file digest so large workbooks do
@@ -5341,7 +5344,7 @@ async function openWorkbookSession(
   const snapshotPath = await snapshotWorkbook(path, snapshotBytes)
   try {
     const [rawOpened, digest, fileBytes, restoreTargetSha, csvSourceSha] = await Promise.all([
-      client.open(snapshotPath, getUiLang(), systemShortDate()),
+      client.open(snapshotPath, getUiLang(), systemShortDate(), progressive),
       sourceBytes
         ? createHash('sha256').update(sourceBytes).digest('hex')
         : sha256File(snapshotPath),
