@@ -12,7 +12,7 @@ import type { PictureRenderNode, RenderNode, RenderSlide } from '@genoffice/pptx
  */
 
 export type InkPenKind = 'pen' | 'highlighter' | 'pencil'
-export type InkTool = 'select' | InkPenKind | 'eraser'
+export type InkTool = 'select' | InkPenKind | 'eraser' | 'lasso'
 
 export const isPenKind = (tool: InkTool): tool is InkPenKind =>
   tool === 'pen' || tool === 'highlighter' || tool === 'pencil'

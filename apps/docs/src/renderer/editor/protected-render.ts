@@ -15,7 +15,7 @@ import {
   cssAutoLineMult,
   balancedSpaceWideningOn,
   docEastAsiaLang,
-  cssGridLineBase,
+  cssInheritedLineBase,
   cssLineHeight,
   isCjk,
   mixedLatinLineFactor,
@@ -26,15 +26,17 @@ import {
   SPACE_ONLY_RE,
   inlineLiftLineMultiple,
 } from '../line-metrics'
-import { cjkDeclaredLineFactor, lineHeightFactor } from '../text-layout/font-rules'
+import { cjkDeclaredLineFactor, cssFontFamily, lineHeightFactor } from '../text-layout/font-rules'
 import {
   custGeomBackgroundCss,
+  isStraightLineKind,
   shapeBackgroundCss,
   shapePaths,
   shapeTextInsetsPx,
 } from './shape-svg'
 import {
   pictureLayerDecls,
+  runPictureCropDecls,
   pictureTransformFns,
   quarterTurnInsetPx,
   quarterTurnMarginCss,
@@ -67,6 +69,7 @@ import {
   positionDecl,
   reflectionDecl,
   textEffectDecls,
+  textFillDecls,
 } from './text-effects'
 import { t } from '../i18n/locale'
 import {
@@ -198,8 +201,12 @@ export function renderFieldSpec(field: FieldDisplay): DomSpec | null {
       // an 18pt grid)
       const ea = field.eaFontFamily
       const factor = Math.max(
-        field.pageFontFamily
-          ? mixedLatinLineFactor([field.fontFamily, field.pageFontFamily])
+        field.pageFontFamily || field.numFontFamily
+          ? mixedLatinLineFactor(
+              [field.fontFamily, field.pageFontFamily, field.numFontFamily].filter(
+                (f): f is string => !!f,
+              ),
+            )
           : lineHeightFactor(field.fontFamily),
         ea ? (cjkDeclaredLineFactor(ea) ?? lineHeightFactor(ea)) : 0,
       )
@@ -233,7 +240,12 @@ export function renderFieldSpec(field: FieldDisplay): DomSpec | null {
       bodyStyles.push(`--doc-toc-indent:${field.indentLeftTwips / 20}pt`)
     // Word: the number's tab jumps to the left stop, so the number is a cell at
     // least as wide as the stop; the first line keeps the paragraph's (hanging) indent
-    if (field.num && field.numTabTwips) numAttrs.style = `min-width:${field.numTabTwips / 20}pt`
+    const numStyles: string[] = []
+    if (field.num && field.numTabTwips) numStyles.push(`min-width:${field.numTabTwips / 20}pt`)
+    // the strut already holds the union of the faces on the line; the number's own box must not add to it
+    if (field.numFontFamily)
+      numStyles.push(`font-family:${cssFontFamily(field.numFontFamily)}`, 'line-height:0')
+    if (numStyles.length > 0) numAttrs.style = numStyles.join(';')
     if (field.hangTwips) bodyStyles.push(`--doc-toc-hang:${field.hangTwips / 20}pt`)
     if (field.rightTabTwips) bodyStyles.push(`--doc-toc-stop:${field.rightTabTwips / 20}pt`)
     if (bodyStyles.length > 0) bodyAttrs.style = bodyStyles.join(';')
@@ -285,7 +297,7 @@ export function renderFieldSpec(field: FieldDisplay): DomSpec | null {
       // strut must recompute from the field's own size/face, not the
       // wrapper's document-default computed box
       styles.push(
-        `line-height:${cssLineHeight(field.lineRule, field.lineRawTwips, field.lineSpacing) ?? cssGridLineBase()}`,
+        `line-height:${cssLineHeight(field.lineRule, field.lineRawTwips, field.lineSpacing) ?? cssInheritedLineBase()}`,
       )
       const mult = cssAutoLineMult(field.lineRule, field.lineRawTwips, field.lineSpacing)
       if (mult && mult !== 1) styles.push(`--doc-line-mult:${mult}`)
@@ -2460,7 +2472,8 @@ export function textboxFloatPlacement(box: TextboxDisplay, opts?: { inCell?: boo
   // (100% = 0px collapses the cap below the floor, pinning every in-cell
   // float at the page edge) and position from the cell anyway: no clamp.
   const geom = resolveAnchor(textboxAnchor(box), {}, TEXTBOX_CTX)
-  const rawLeftPx = (geom.x ?? 0).toFixed(1)
+  // a vertical line's band straddles the stroke
+  const rawLeftPx = ((geom.x ?? 0) - (box.lineVert ? (box.widthPx ?? 0) / 2 : 0)).toFixed(1)
   const leftCss =
     box.widthPx && !box.pagePinned && !box.pageRelX && !opts?.inCell
       ? `clamp(calc(0px - var(--doc-margin-left,0px)), ${rawLeftPx}px, ` +
@@ -2499,10 +2512,24 @@ export function textboxBoxStyle(
     box.fillImageDataUrl && box.prst && !box.pathData
       ? (shapePaths(box.prst, boxW, boxH)?.main ?? null)
       : null
+  // a:xfrm flipH / flipV: the outline is mirrored and the text stays upright,
+  // as in Word. A picture can only turn over with its whole box, so a picture
+  // box without text is mirrored whole. A straight line's flips pick its ends
+  const flipped = (box.flipH || box.flipV) && !isStraightLineKind(box.prst)
+  const flipsWhole = flipped && !!box.fillImageDataUrl && box.paras.length === 0
+  const mirror = flipped && !flipsWhole ? { h: box.flipH, v: box.flipV } : undefined
   const geomCss = picClip
     ? null
     : box.pathData
-      ? custGeomBackgroundCss(box.pathData, boxW, boxH, fill, box.borderColor, box.borderWidthPx)
+      ? custGeomBackgroundCss(
+          box.pathData,
+          boxW,
+          boxH,
+          fill,
+          box.borderColor,
+          box.borderWidthPx,
+          mirror,
+        )
       : box.prst
         ? shapeBackgroundCss(
             box.prst,
@@ -2510,8 +2537,9 @@ export function textboxBoxStyle(
             boxH,
             fill,
             box.borderColor,
-            { diag: box.lineDiag, flipH: box.flipH, flipV: box.flipV },
+            { diag: box.lineDiag, vert: box.lineVert, flipH: box.flipH, flipV: box.flipV },
             box.borderWidthPx,
+            mirror,
           )
         : null
   const waStyle = box.wordArtId ? WORDART_CSS[box.wordArtId] : undefined
@@ -2525,7 +2553,11 @@ export function textboxBoxStyle(
     : ''
   // the editor's chrome layer (.box-rotator) carries the rotation so the
   // selection handles turn with the box; the box itself stays unturned there
-  const transforms = [box.rotDeg && !opts?.editorChrome ? `rotate(${box.rotDeg}deg)` : '']
+  const transforms = [
+    box.rotDeg && !opts?.editorChrome ? `rotate(${box.rotDeg}deg)` : '',
+    flipsWhole && box.flipH ? 'scaleX(-1)' : '',
+    flipsWhole && box.flipV ? 'scaleY(-1)' : '',
+  ]
   // the float slot normally lives on the box; in the editor's chrome the
   // rotator mirrors it and the box goes static inside (see textboxFloatPlacement)
   const floatPos = opts?.editorChrome ? '' : textboxFloatPlacement(box, opts)
@@ -2660,6 +2692,7 @@ export function runSpanSpecs(run: Run, autoSpace?: AutoSpace, segs?: InlineSegme
     if (widthPx)
       styles.push(`width:${widthPx}px`, heightPx ? `height:${heightPx}px` : 'height:auto')
     styles.push(...pictureLayerDecls(run.image.layers))
+    styles.push(...runPictureCropDecls(run.image))
     const xf = pictureTransformFns(rotDeg, flipH, flipV)
     if (xf.length) styles.push(`transform:${xf.join(' ')}`)
     const qtMargin = quarterTurnMarginCss(quarterTurnInsetPx(widthPx ?? 0, heightPx ?? 0, rotDeg))
@@ -2695,6 +2728,7 @@ function textSpanSpec(
     run.dstrike ? doubleStrikeDecl() : '',
     run.glow ? glowDecl(run.glow) : '',
     run.textReflection ? reflectionDecl(run.textReflection) : '',
+    run.textFill && !paperColorEffect(run.textEffect) ? textFillDecls(run.textFill).join(';') : '',
     run.positionHalfPoints ? positionDecl(run.positionHalfPoints) : '',
     run.caps === 'all' ? 'text-transform:uppercase' : '',
     run.caps === 'small' ? 'font-variant-caps:small-caps' : '',
@@ -2710,7 +2744,9 @@ function textSpanSpec(
   const attrs: Record<string, string> = {}
   if (runStyle) attrs.style = runStyle
   if (run.styleId) attrs['data-style'] = run.styleId
-  const revClass = [run.ins && 'doc-ins', run.del && 'doc-del'].filter(Boolean).join(' ')
+  const revClass = [run.ins && 'doc-ins', run.del && 'doc-del', run.offGrid && 'doc-off-grid']
+    .filter(Boolean)
+    .join(' ')
   if (revClass) attrs.class = revClass
   // cs-slot run: styles.css .doc-cs-mixed collapses its line box
   if (cs) attrs['data-cs'] = ''
@@ -2831,6 +2867,7 @@ export function renderTextboxSpec(
   if (box.floating && !box.bandTopPx && !box.bandBottomPx && !box.wrapSide) {
     boxAttrs['data-no-spill'] = '1'
   }
+  if (box.floating && box.pageBand && box.pageRelV) boxAttrs['data-page-band'] = '1'
   // side-wrapped floating box: a page obstacle for every later line (syncWrapObstacles)
   if (box.floating && box.wrapSides) {
     boxAttrs['data-wrap-side'] = '1'

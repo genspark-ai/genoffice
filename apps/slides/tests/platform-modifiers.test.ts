@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   isDuplicateDragModifier,
+  isSnapOverrideModifier,
   isToggleModifier,
   nextSelection,
   type ModifierKeys,
@@ -69,5 +70,19 @@ describe('nextSelection', () => {
   it('null clears regardless of the modifier', () => {
     expect(nextSelection(['a'], null, true)).toEqual([])
     expect(nextSelection(['a'], null, false)).toEqual([])
+  })
+})
+
+describe('isSnapOverrideModifier', () => {
+  it('mac: Cmd drags past the guides; Option stays the duplicate key', () => {
+    expect(isSnapOverrideModifier(keys({ metaKey: true }), true)).toBe(true)
+    expect(isSnapOverrideModifier(keys({ altKey: true }), true)).toBe(false)
+    expect(isSnapOverrideModifier(keys(), true)).toBe(false)
+  })
+
+  it('Windows/Linux: Alt drags past the guides; Ctrl stays the duplicate key', () => {
+    expect(isSnapOverrideModifier(keys({ altKey: true }), false)).toBe(true)
+    expect(isSnapOverrideModifier(keys({ ctrlKey: true }), false)).toBe(false)
+    expect(isSnapOverrideModifier(keys({ metaKey: true }), false)).toBe(false)
   })
 })

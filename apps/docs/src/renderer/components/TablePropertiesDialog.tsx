@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { withStepName } from '../commands/undo-names'
 import type { Editor } from '@tiptap/core'
 import type { Command } from '@tiptap/pm/state'
 import { isInTable, selectedRect } from '@tiptap/pm/tables'
@@ -435,13 +436,14 @@ export function TablePropertiesDialog({
     reload()
   }
   const ok = () => {
-    if (editableOrToast(editor)) {
-      applyTableValue(editor, tableValue, tableTouched, sectionContentWidthPx)
-      commitRow()
-      commitColumn()
-      commitCell()
-      commitAlt()
-    }
+    if (editableOrToast(editor))
+      withStepName('label:ribbonTableProperties', () => {
+        applyTableValue(editor, tableValue, tableTouched, sectionContentWidthPx)
+        commitRow()
+        commitColumn()
+        commitCell()
+        commitAlt()
+      })
     onClose()
   }
 
@@ -554,7 +556,7 @@ export function TablePropertiesDialog({
                       checked={tableValue.autoFit === mode}
                       onChange={() => updateTable('autoFit', { autoFit: mode })}
                     />
-                    <span>{t(label)}</span>
+                    <span className="table-properties-segment-label">{t(label)}</span>
                   </label>
                 ))}
               </div>
@@ -576,7 +578,7 @@ export function TablePropertiesDialog({
                       checked={tableValue.align === mode}
                       onChange={() => updateTable('align', { align: mode })}
                     />
-                    <span>{t(label)}</span>
+                    <span className="table-properties-segment-label">{t(label)}</span>
                   </label>
                 ))}
               </div>
@@ -598,7 +600,7 @@ export function TablePropertiesDialog({
                       checked={tableValue.wrap === mode}
                       onChange={() => updateTable('wrap', { wrap: mode })}
                     />
-                    <span>{t(label)}</span>
+                    <span className="table-properties-segment-label">{t(label)}</span>
                   </label>
                 ))}
               </div>
@@ -747,7 +749,7 @@ export function TablePropertiesDialog({
                       checked={cell.vAlign === mode}
                       onChange={() => updateCell({ vAlign: mode })}
                     />
-                    <span>{t(label)}</span>
+                    <span className="table-properties-segment-label">{t(label)}</span>
                   </label>
                 ))}
               </div>

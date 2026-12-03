@@ -6,32 +6,42 @@ import {
   maxDrawingId,
   splitGroupParagraph,
   type Block,
+  type GroupCorner,
   type TextboxDisplay,
   type UngroupedMember,
 } from '@genoffice/docx-engine'
-import { setObjectDragFollower, type ObjectDragFollow } from './extensions'
+import { setObjectDragFollower, setSharedDrawingDrag, type ObjectDragFollow } from './extensions'
 import {
   boundsOf,
+  moveDrawingsTo,
   moveObjectsTo,
   objectBox,
   pageZoom,
   pinObjectOffsets,
+  unitBox,
   type Box,
+  type DrawingMove,
 } from './object-align'
 import {
   groupMates,
   holdObjectSelection,
   isFileGroup,
   isFloatingObject,
+  keepObjectSelection,
   newGroupId,
   releaseHeldObjects,
+  sameUnit,
   selectedObjectPositions,
+  selectedObjectUnits,
   setCarriedSettler,
   setObjectSelection,
+  setObjectUnits,
   type GroupBox,
   type GroupMemberSource,
+  type ObjectUnit,
 } from './object-multi-select'
 import { textboxBandBottom } from './obstacle-plan'
+import { isStraightLineKind } from './shape-svg'
 
 const EMU_PER_PX = 9525
 
@@ -54,18 +64,12 @@ function canJoinGroup(state: EditorState, pos: number): boolean {
 
 /** Group: several objects selected that are not one group already. */
 export function canGroupObjects(state: EditorState): boolean {
+  // a drawing among those of its paragraph is not a node: a group's members are nodes
+  if (selectedObjectUnits(state).some((unit) => unit.box !== null)) return false
   const selected = selectedObjectPositions(state)
   if (selected.length < 2 || !selected.every((pos) => canJoinGroup(state, pos))) return false
   const ids = new Set(selected.map((pos) => state.doc.nodeAt(pos)?.attrs.groupId ?? null))
   return ids.size > 1 || ids.has(null)
-}
-
-/** Ungroup: a group among the selected objects. */
-export function canUngroupObjects(state: EditorState): boolean {
-  return selectedObjectPositions(state).some((pos) => {
-    const node = state.doc.nodeAt(pos)
-    return !!node?.attrs.groupId || isFileGroupNode(node)
-  })
 }
 
 /** each member's box inside the bounds of them all, document px; null when one is not laid out */
@@ -104,7 +108,7 @@ export function groupSelectedObjects(editor: Editor): boolean {
     const node = tr.doc.nodeAt(pos)!
     tr.setNodeMarkup(pos, undefined, { ...node.attrs, groupId, groupBox: boxes[i] })
   })
-  view.dispatch(setObjectSelection(tr, selectedObjectPositions(view.state)))
+  view.dispatch(keepObjectSelection(tr, view.state))
   view.focus()
   return true
 }
@@ -144,15 +148,20 @@ function fileGroupMembers(
   node: PmNode,
   source: GroupMemberSource,
   nextId: number,
+  corner?: GroupCorner,
 ): PmNode[] | null {
-  const split = splitGroupParagraph(source.xml, 0, nextId)
+  const split = splitGroupParagraph(source.xml, 0, nextId, corner)
   const shown = node.attrs.textboxes as TextboxDisplay[]
   if (!split || shown.length !== source.boxes.length) return null
   // text flowing above and below one band cannot be kept in place around separate drawings
   if (shown.some((box) => textboxBandBottom(box) > 0)) return null
-  // how far the group was moved since it was read
-  const movedX = Number(node.attrs.imageOffsetXEmu ?? source.xEmu) - source.xEmu
-  const movedY = Number(node.attrs.imageOffsetYEmu ?? source.yEmu) - source.yEmu
+  // how far the group was moved since it was read; a corner taken from the page is where it is now
+  const movedX = split.fromCorner.h
+    ? 0
+    : Number(node.attrs.imageOffsetXEmu ?? source.xEmu) - source.xEmu
+  const movedY = split.fromCorner.v
+    ? 0
+    : Number(node.attrs.imageOffsetYEmu ?? source.yEmu) - source.yEmu
   const out: PmNode[] = []
   for (const [index, member] of split.members.entries()) {
     const own = source.boxes.flatMap((box, i) => (box.groupPath?.[0] === index ? [i] : []))
@@ -194,6 +203,106 @@ function fileGroupMembers(
   return out
 }
 
+/** stands for the corner while only asking whether a group placed by alignment can be taken apart */
+const ANY_CORNER: GroupCorner = { xEmu: 0, yEmu: 0 }
+
+/**
+ * The children whose drawn box says where the group's corner is, with the
+ * index of that box: one box of its own, and not a line, whose box is a band
+ * around its stroke.
+ */
+function cornerMembers(
+  members: readonly UngroupedMember[],
+  boxes: readonly TextboxDisplay[],
+): Array<{ member: UngroupedMember; at: number }> {
+  return members.flatMap((member, index) => {
+    const own = boxes.flatMap((box, i) => (box.groupPath?.[0] === index ? [i] : []))
+    return member.kind === 'group' || own.length !== 1 || isStraightLineKind(boxes[own[0]].prst)
+      ? []
+      : [{ member, at: own[0] }]
+  })
+}
+
+/**
+ * Where the page drew the corner of the file group at `pos`, from its
+ * paragraph's box: what a group placed by alignment has in place of offsets.
+ * Read off one child's drawn box; a turned box is known by its centre only.
+ */
+function drawnGroupCorner(
+  view: EditorView,
+  pos: number,
+  source: GroupMemberSource,
+): GroupCorner | null {
+  const probe = splitGroupParagraph(source.xml, 0, 1, ANY_CORNER)
+  const dom = view.nodeDOM(pos)
+  if (!probe || !(dom instanceof HTMLElement)) return null
+  const drawn = Array.from(dom.querySelectorAll<HTMLElement>('.doc-textbox')).filter(
+    (el) => !el.parentElement?.closest('.doc-textbox'),
+  )
+  if (drawn.length !== source.boxes.length) return null
+  const frame = dom.getBoundingClientRect()
+  const zoom = pageZoom()
+  let turned: GroupCorner | null = null
+  for (const { member, at } of cornerMembers(probe.members, source.boxes)) {
+    const rect = drawn[at].getBoundingClientRect()
+    if (!source.boxes[at].rotDeg) {
+      return {
+        xEmu: Math.round(((rect.left - frame.left) / zoom) * EMU_PER_PX - member.box.x),
+        yEmu: Math.round(((rect.top - frame.top) / zoom) * EMU_PER_PX - member.box.y),
+      }
+    }
+    const midX = ((rect.left + rect.right) / 2 - frame.left) / zoom
+    const midY = ((rect.top + rect.bottom) / 2 - frame.top) / zoom
+    turned ??= {
+      xEmu: Math.round(midX * EMU_PER_PX - member.box.x - member.box.cx / 2),
+      yEmu: Math.round(midY * EMU_PER_PX - member.box.y - member.box.cy / 2),
+    }
+  }
+  return turned
+}
+
+/** the children of a group placed by alignment, as far as can be told before its corner is measured */
+function alignedGroupMembers(node: PmNode, source: GroupMemberSource): PmNode[] | null {
+  const probe = splitGroupParagraph(source.xml, 0, 1, ANY_CORNER)
+  // with no child to read the corner off, Ungroup would be offered and do nothing
+  if (!probe || cornerMembers(probe.members, source.boxes).length === 0) return null
+  return fileGroupMembers(node, source, 1, ANY_CORNER)
+}
+
+let fileBlocks: readonly Block[] = []
+
+/** the open file as read: where a file group's XML is found when no caller hands it over */
+export function setGroupFileBlocks(blocks: readonly Block[]): void {
+  fileBlocks = blocks
+}
+
+const splittable = new WeakMap<readonly Block[], WeakMap<PmNode, boolean>>()
+
+/** a file group Ungroup can take apart: not one in line, or with text banded around it */
+function canSplitFileGroup(node: PmNode, blocks: readonly Block[]): boolean {
+  let known = splittable.get(blocks)
+  if (!known) splittable.set(blocks, (known = new WeakMap()))
+  let can = known.get(node)
+  if (can === undefined) {
+    const source = groupSource(node, blocks)
+    can =
+      !!source && (fileGroupMembers(node, source, 1) ?? alignedGroupMembers(node, source)) !== null
+    known.set(node, can)
+  }
+  return can
+}
+
+/** Ungroup: a group among the selected objects that can be taken apart. */
+export function canUngroupObjects(
+  state: EditorState,
+  blocks: readonly Block[] = fileBlocks,
+): boolean {
+  return selectedObjectPositions(state).some((pos) => {
+    const node = state.doc.nodeAt(pos)
+    return !!node?.attrs.groupId || (isFileGroupNode(node) && canSplitFileGroup(node!, blocks))
+  })
+}
+
 function highestDrawingId(doc: PmNode, blocks: readonly Block[]): number {
   let max = 0
   for (const block of blocks)
@@ -206,10 +315,13 @@ function highestDrawingId(doc: PmNode, blocks: readonly Block[]): number {
 }
 
 /** Takes the selected groups apart; a file group needs `blocks`, the file as read, for its XML. */
-export function ungroupSelectedObjects(editor: Editor, blocks: readonly Block[] = []): boolean {
+export function ungroupSelectedObjects(
+  editor: Editor,
+  blocks: readonly Block[] = fileBlocks,
+): boolean {
   const { view } = editor
   const { state } = view
-  if (!canUngroupObjects(state)) return false
+  if (!canUngroupObjects(state, blocks)) return false
   const selected = selectedObjectPositions(state)
   const tr = state.tr
   let nextId = highestDrawingId(state.doc, blocks) + 1
@@ -224,7 +336,11 @@ export function ungroupSelectedObjects(editor: Editor, blocks: readonly Block[] 
     }
     if (!isFileGroupNode(node)) continue
     const source = groupSource(node, blocks)
-    const members = source && fileGroupMembers(node, source, nextId)
+    const corner = source && drawnGroupCorner(view, pos, source)
+    const members =
+      source &&
+      (fileGroupMembers(node, source, nextId) ??
+        (corner ? fileGroupMembers(node, source, nextId, corner) : null))
     if (!members) continue
     nextId += members.length
     split.set(pos, members.length)
@@ -284,10 +400,7 @@ export function settleCarried(view: EditorView): void {
     })
   })
   if (!tr.docChanged) return
-  const selected = selectedObjectPositions(view.state)
-  view.dispatch(
-    (selected.length > 0 ? setObjectSelection(tr, selected) : tr).setMeta('addToHistory', false),
-  )
+  view.dispatch(keepObjectSelection(tr, view.state).setMeta('addToHistory', false))
 }
 
 /**
@@ -320,16 +433,13 @@ export function refreshGroupBoxes(editor: Editor): void {
     })
   }
   if (!tr.docChanged) return
-  const selected = selectedObjectPositions(view.state)
-  view.dispatch(
-    (selected.length > 0 ? setObjectSelection(tr, selected) : tr).setMeta('addToHistory', false),
-  )
+  view.dispatch(keepObjectSelection(tr, view.state).setMeta('addToHistory', false))
 }
 
-/** the elements that show the object at `pos`: what a drag slides along with the pointer */
-function dragVisuals(view: EditorView, pos: number): HTMLElement[] {
-  const node = view.state.doc.nodeAt(pos)
-  const dom = view.nodeDOM(pos)
+/** the elements that show the object: what a drag slides along with the pointer */
+function dragVisuals(view: EditorView, unit: ObjectUnit): HTMLElement[] {
+  const node = view.state.doc.nodeAt(unit.pos)
+  const dom = view.nodeDOM(unit.pos)
   if (!node || !(dom instanceof HTMLElement)) return []
   if (node.type.name === 'docInlineImage') {
     const img = dom instanceof HTMLImageElement ? dom : dom.querySelector('img')
@@ -340,8 +450,55 @@ function dragVisuals(view: EditorView, pos: number): HTMLElement[] {
     return img ? [img] : []
   }
   // a turned box sits inside the rotator that owns its slot
-  const boxes = Array.from(dom.querySelectorAll<HTMLElement>('.doc-textbox'))
+  const all = Array.from(dom.querySelectorAll<HTMLElement>('.doc-textbox'))
+  const boxes = unit.box === null ? all : all.slice(unit.box, unit.box + 1)
   return boxes.map((box) => box.closest<HTMLElement>('.box-rotator') ?? box)
+}
+
+interface Riding {
+  units: ObjectUnit[]
+  starts: Array<Box | null>
+  slide: (dx: number, dy: number) => void
+  rest: () => void
+}
+
+/** the objects that follow a drag, measured where they stand, with what slides them along */
+function ridingObjects(view: EditorView, units: ObjectUnit[]): Riding {
+  const visuals = units
+    .flatMap((unit) => dragVisuals(view, unit))
+    .map((el) => ({ el, transform: el.style.transform }))
+  return {
+    units,
+    starts: units.map((unit) => unitBox(view, unit)),
+    slide(dx, dy) {
+      for (const { el, transform } of visuals)
+        el.style.transform = `translate(${dx}px, ${dy}px)${transform ? ` ${transform}` : ''}`
+    },
+    rest() {
+      for (const { el, transform } of visuals) el.style.transform = transform
+    },
+  }
+}
+
+/**
+ * Moves the objects that rode along by (dx, dy) client px from where they
+ * started, `now` being where each is in the document by now. The move joins
+ * the undo step of the edit before it.
+ */
+function dropRiding(view: EditorView, riding: Riding, now: ObjectUnit[], dx: number, dy: number) {
+  if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return
+  const targets = new Map<number, Box>()
+  const drawings: DrawingMove[] = []
+  now.forEach((unit, i) => {
+    const start = riding.starts[i]
+    if (!start) return
+    const to = { ...start, left: start.left + dx, top: start.top + dy }
+    if (unit.box === null) targets.set(unit.pos, to)
+    // the drop may have shifted the paragraph that anchors it: from where it shows now
+    else drawings.push({ unit, from: unitBox(view, unit) ?? start, to })
+  })
+  moveDrawingsTo(view, drawings, view.state.tr)
+  moveObjectsTo(view, targets, view.state.tr)
 }
 
 /**
@@ -352,36 +509,77 @@ function dragVisuals(view: EditorView, pos: number): HTMLElement[] {
  */
 export function beginObjectDrag(view: EditorView, pos: number): ObjectDragFollow {
   const before = objectBox(view, pos)
-  const others = selectedObjectPositions(view.state).filter((p) => p !== pos)
-  const starts = new Map(others.map((p) => [p, objectBox(view, p)]))
-  // the drag handler slides the pressed object itself
-  const riding = others
-    .flatMap((p) => dragVisuals(view, p))
-    .map((el) => ({ el, transform: el.style.transform }))
+  const pressed = selectedObjectUnits(view.state)[0]
+  const others = selectedObjectUnits(view.state).filter((unit) => unit.pos !== pos)
+  const riding = ridingObjects(view, others)
   holdObjectSelection(view)
   return {
-    move(dx, dy) {
-      for (const { el, transform } of riding)
-        el.style.transform = `translate(${dx}px, ${dy}px)${transform ? ` ${transform}` : ''}`
-    },
+    move: riding.slide,
     drop(droppedAt) {
-      for (const { el, transform } of riding) el.style.transform = transform
-      const held = releaseHeldObjects(view)
+      riding.rest()
+      const held = releaseHeldObjects(view).filter((unit) => unit.pos !== droppedAt)
       const after = objectBox(view, droppedAt)
       if (!before || !after || held.length !== others.length) return
-      const dx = after.left - before.left
-      const dy = after.top - before.top
-      const targets = new Map<number, Box>()
-      held.forEach((p, i) => {
-        const start = starts.get(others[i])
-        if (start) targets.set(p, { ...start, left: start.left + dx, top: start.top + dy })
-      })
-      view.dispatch(setObjectSelection(view.state.tr, [droppedAt, ...held]))
+      const primary = pressed?.pos === pos ? { ...pressed, pos: droppedAt } : null
+      view.dispatch(
+        setObjectUnits(view.state.tr, [primary ?? { pos: droppedAt, box: null }, ...held]),
+      )
       // part of the drag: one undo takes the whole selection back
-      if (Math.abs(dx) >= 0.5 || Math.abs(dy) >= 0.5) moveObjectsTo(view, targets, view.state.tr)
+      dropRiding(view, riding, held, after.left - before.left, after.top - before.top)
     },
   }
 }
 
+const DRAG_THRESHOLD_PX = 3
+
+/**
+ * A press on a drawing of a shared paragraph that is selected with other
+ * objects drags them all. The paragraph's own drag moves every drawing it
+ * anchors, so this one takes the press instead: each selected object moves
+ * by the pointer's travel, the paragraph's other drawings stay.
+ */
+function dragSharedDrawing(view: EditorView, event: MouseEvent): boolean {
+  const units = selectedObjectUnits(view.state)
+  if (units.length < 2 || units[0].box === null) return false
+  const riding = ridingObjects(view, units)
+  const zoom = pageZoom()
+  const startX = event.clientX
+  const startY = event.clientY
+  let dragging = false
+  const onMove = (e: MouseEvent) => {
+    const dx = e.clientX - startX
+    const dy = e.clientY - startY
+    const limit = DRAG_THRESHOLD_PX * zoom
+    if (!dragging && Math.abs(dx) < limit && Math.abs(dy) < limit) return
+    dragging = true
+    riding.slide(dx / zoom, dy / zoom)
+  }
+  const onUp = (e: MouseEvent) => {
+    window.removeEventListener('mousemove', onMove)
+    window.removeEventListener('mouseup', onUp)
+    riding.rest()
+    if (!dragging) return
+    const now = selectedObjectUnits(view.state)
+    if (now.length !== units.length || !now.every((unit, i) => sameUnit(unit, units[i]))) return
+    const dx = e.clientX - startX
+    const dy = e.clientY - startY
+    const drawings: DrawingMove[] = []
+    const targets = new Map<number, Box>()
+    units.forEach((unit, i) => {
+      const start = riding.starts[i]
+      if (!start) return
+      const to = { ...start, left: start.left + dx, top: start.top + dy }
+      if (unit.box === null) targets.set(unit.pos, to)
+      else drawings.push({ unit, from: start, to })
+    })
+    const moved = moveDrawingsTo(view, drawings)
+    moveObjectsTo(view, targets, moved)
+  }
+  window.addEventListener('mousemove', onMove)
+  window.addEventListener('mouseup', onUp)
+  return true
+}
+
 setObjectDragFollower(beginObjectDrag)
+setSharedDrawingDrag(dragSharedDrawing)
 setCarriedSettler(settleCarried)

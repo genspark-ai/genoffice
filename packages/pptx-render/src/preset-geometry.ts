@@ -10,7 +10,7 @@
  */
 
 /** Connector/line presets (rendered as polylines instead of closed shapes). */
-const CONNECTOR_RE = /^(line|straightConnector\d?|bentConnector\d|curvedConnector\d)$/
+const CONNECTOR_RE = /^(line|lineInv|straightConnector\d?|bentConnector\d|curvedConnector\d)$/
 
 export function isConnectorPreset(preset: string | undefined): boolean {
   return !!preset && CONNECTOR_RE.test(preset)
@@ -35,8 +35,8 @@ export function connectorPoints(
   if (/^bentConnector|^curvedConnector/.test(preset)) {
     pts = bentConnectorPts(preset, w, h, adjust)
   } else {
-    // line / straightConnector: the two ends of a straight line
-    pts = [0, 0, w, h]
+    // line / straightConnector: the two ends of a straight line; lineInv is the other diagonal
+    pts = preset === 'lineInv' ? [0, h, w, 0] : [0, 0, w, h]
   }
   if (flipH) for (let i = 0; i < pts.length; i += 2) pts[i] = w - pts[i]!
   if (flipV) for (let i = 1; i < pts.length; i += 2) pts[i] = h - pts[i]!
@@ -686,6 +686,9 @@ export function isPillPreset(preset: string | undefined): boolean {
 
 // ── SVG path channel (arc/bezier presets) ────────────────────────────
 
+/** How much darker than the shape a shaded subpath is filled: black laid over the shape's own fill. */
+export const SHADE_FILL = 'rgba(0,0,0,0.25)'
+
 export interface PresetPathResult {
   /** Main path, fill + stroke */
   path?: string
@@ -693,6 +696,8 @@ export interface PresetPathResult {
   fillPath?: string
   /** Stroke-only subpath (OOXML path fill="none", e.g. arcs/brackets/decorative lines) */
   strokePath?: string
+  /** Subpath filled a shade darker than the shape and outlined (the glyph of an action button) */
+  shadePath?: string
 }
 
 const R2 = (v: number) => Math.round(v * 100) / 100
@@ -1558,6 +1563,114 @@ export function presetPath(
     default:
       return null
   }
+}
+
+/**
+ * Action buttons: the button's rectangle and its glyph, which sits in a square
+ * three quarters of the short side, centred. The glyphs follow the shapes of
+ * the preset definitions without their finer shading steps.
+ * Kept out of presetPath: only the slide renderer draws them, so the other
+ * apps that share presetPath keep drawing these presets as they did.
+ */
+export function actionButtonPath(
+  preset: string | undefined,
+  w: number,
+  h: number,
+): PresetPathResult | null {
+  if (!preset || w <= 0 || h <= 0) return null
+  if (!preset.startsWith('actionButton')) return null
+  const path = new PathB().M(0, 0).L(w, 0).L(w, h).L(0, h).Z().d()
+  const side = Math.min(w, h) * 0.75
+  const x = (u: number) => w / 2 - side / 2 + u * side
+  const y = (v: number) => h / 2 - side / 2 + v * side
+  const g = new PathB()
+  const poly = (...pts: number[]) => {
+    g.M(x(pts[0]!), y(pts[1]!))
+    for (let i = 2; i < pts.length; i += 2) g.L(x(pts[i]!), y(pts[i + 1]!))
+    g.Z()
+  }
+  const ring = (u: number, v: number, r: number, ccw = false) =>
+    ellipseSub(g, x(u), y(v), r * side, r * side, ccw)
+  switch (preset) {
+    case 'actionButtonBlank':
+      return { path }
+    case 'actionButtonBackPrevious':
+      poly(0, 0.5, 1, 0, 1, 1)
+      break
+    case 'actionButtonForwardNext':
+      poly(1, 0.5, 0, 0, 0, 1)
+      break
+    case 'actionButtonBeginning':
+      poly(0, 0, 0.125, 0, 0.125, 1, 0, 1)
+      poly(0.25, 0.5, 1, 0, 1, 1)
+      break
+    case 'actionButtonEnd':
+      poly(0.875, 0, 1, 0, 1, 1, 0.875, 1)
+      poly(0.75, 0.5, 0, 0, 0, 1)
+      break
+    case 'actionButtonHome':
+      poly(
+        ...[0.5, 0, 0.6875, 0.1875, 0.6875, 0.0625, 0.8125, 0.0625, 0.8125, 0.3125],
+        ...[1, 0.5, 0.875, 0.5, 0.875, 1, 0.125, 1, 0.125, 0.5, 0, 0.5],
+      )
+      poly(0.4375, 1, 0.4375, 0.75, 0.5625, 0.75, 0.5625, 1)
+      break
+    case 'actionButtonInformation':
+      ring(0.5, 0.5, 0.5)
+      ring(0.5, 0.2, 0.08, true)
+      poly(
+        ...[0.34, 0.36, 0.59, 0.36, 0.59, 0.78, 0.67, 0.78, 0.67, 0.84],
+        ...[0.34, 0.84, 0.34, 0.78, 0.42, 0.78, 0.42, 0.42, 0.34, 0.42],
+      )
+      break
+    case 'actionButtonHelp':
+      ring(0.5, 0.5, 0.5)
+      ring(0.5, 0.8, 0.065, true)
+      g.M(x(0.3), y(0.36))
+        .C(x(0.3), y(0.08), x(0.72), y(0.08), x(0.72), y(0.34))
+        .C(x(0.72), y(0.5), x(0.56), y(0.5), x(0.56), y(0.66))
+        .L(x(0.44), y(0.66))
+        .C(x(0.44), y(0.46), x(0.6), y(0.46), x(0.6), y(0.34))
+        .C(x(0.6), y(0.22), x(0.42), y(0.22), x(0.42), y(0.36))
+        .Z()
+      break
+    case 'actionButtonReturn':
+      // a U-turn: down the left leg, round the bottom, up to an arrow head pointing up
+      g.M(x(0), y(0.125))
+        .L(x(0.25), y(0.125))
+        .L(x(0.25), y(0.625))
+        .C(x(0.25), y(0.72), x(0.3), y(0.75), x(0.375), y(0.75))
+        .L(x(0.5), y(0.75))
+        .C(x(0.58), y(0.75), x(0.625), y(0.72), x(0.625), y(0.625))
+        .L(x(0.625), y(0.5))
+        .L(x(0.5), y(0.5))
+        .L(x(0.75), y(0.125))
+        .L(x(1), y(0.5))
+        .L(x(0.875), y(0.5))
+        .L(x(0.875), y(0.625))
+        .C(x(0.875), y(0.87), x(0.75), y(1), x(0.5), y(1))
+        .L(x(0.375), y(1))
+        .C(x(0.13), y(1), x(0), y(0.87), x(0), y(0.625))
+        .Z()
+      break
+    case 'actionButtonMovie':
+      // a camera: the body, and the lens flaring out to the right
+      poly(0, 0.3, 0.7, 0.3, 0.7, 0.42, 1, 0.26, 1, 0.74, 0.7, 0.58, 0.7, 0.7, 0, 0.7)
+      break
+    case 'actionButtonDocument':
+      poly(0.125, 0, 0.625, 0, 0.875, 0.25, 0.875, 1, 0.125, 1)
+      poly(0.625, 0, 0.625, 0.25, 0.875, 0.25)
+      break
+    case 'actionButtonSound':
+      poly(0, 0.3125, 0.25, 0.3125, 0.625, 0, 0.625, 1, 0.25, 0.6875, 0, 0.6875)
+      poly(0.75, 0.28, 1, 0.16, 1, 0.22, 0.75, 0.34)
+      poly(0.75, 0.47, 1, 0.47, 1, 0.53, 0.75, 0.53)
+      poly(0.75, 0.66, 1, 0.78, 1, 0.84, 0.75, 0.72)
+      break
+    default:
+      return null
+  }
+  return { path, shadePath: g.d() }
 }
 
 /** Appends a callout tail triangle to an existing path (same positioning rules as wedgeCalloutPolygon). */

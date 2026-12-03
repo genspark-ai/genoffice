@@ -1481,6 +1481,7 @@ describe('bodyPr numCol columns', () => {
     expect(layout.lines[4]!.top).toBe(0)
     expect(layout.lines[4]!.runs[0]!.baselineY).toBeLessThan(layout.lines[3]!.runs[0]!.baselineY)
     expect(layout.contentHeight).toBeCloseTo(layout.lines[3]!.top + layout.lines[3]!.height, 1)
+    expect(layout.columns).toEqual({ count: 2, gapEmu: 0 })
   })
 
   it('single column behavior unchanged when numCol absent', () => {
@@ -1492,6 +1493,7 @@ describe('bodyPr numCol columns', () => {
       vp,
     })
     expect(layout.lines.length).toBe(1)
+    expect(layout.columns).toBeUndefined()
   })
 })
 

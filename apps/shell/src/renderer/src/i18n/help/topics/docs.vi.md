@@ -20,6 +20,8 @@ Các thẻ: **Trang chủ / Chèn / Vẽ / Bố trí / Thiết kế / Tham khả
 - **Chế độ xem**: năm cách nhìn tệp — **Bố trí in**, **Bố trí Web**, **Dàn bài**, **Chế độ đọc** và **Xem trước trang**; thu nhỏ/phóng to/100 %/chiều rộng trang/một trang; **Ngăn AI**; **Chế độ tối**; thước kẻ, đường lưới và ngăn điều hướng; **Tab mới**, **Tách** và **Chuyển tab**; **hộp thoại phím tắt bàn phím** có thể tìm kiếm.
   - **Chế độ tối** làm tối trang và vùng vẽ xung quanh, chứ không bao giờ làm tối dải ruy-băng — đó là cách Word chia sự khác biệt giữa một mặt phẳng chỉnh sửa tối và một cửa sổ tối. Lựa chọn này được ghi nhớ và dù thế nào cũng thắng chủ đề của ứng dụng.
   - **Tách** mở ra một ngăn thứ hai bên dưới, cuộn độc lập và phản chiếu ngăn đầu tiên; đóng lại bằng dấu × trên mép của nó.
+  - **Câu chuyện** trong tab Chế độ xem là mặt viết một cột không có chi tiết trang trí trang, để viết mà không có định dạng của tài liệu; thanh dưới cùng có **Danh sách / Tập trung / Rời câu chuyện**, và Tập trung giữ dòng bạn đang gõ ở giữa cửa sổ trong khi phần còn lại mờ đi.
+- **Dàn ý suy luận**: các đoạn trông như tiêu đề nhưng không có kiểu tiêu đề sẽ xuất hiện với dấu suy luận trong chế độ xem **Dàn bài** và chế độ xem **Câu chuyện** — nhưng chỉ khi tài liệu không có bất kỳ kiểu tiêu đề thật nào; áp dụng kiểu tiêu đề để biến chúng thành tiêu đề thật.
 
 ## Ngăn điều hướng
 
@@ -39,7 +41,7 @@ Các thẻ: **Trang chủ / Chèn / Vẽ / Bố trí / Thiết kế / Tham khả
 
 Nhấp chuột phải ở bất kỳ đâu trong nội dung — menu đi theo thứ bạn nhấp vào. Các nhóm chính:
 
-- **Bảng tạm**: cắt / sao chép / dán / **dán văn bản thuần**.
+- **Bảng tạm**: cắt / sao chép / dán / **dán văn bản thuần**. **Dán và khớp định dạng** trong menu Chỉnh sửa dán văn bản thuần, không phân tích Markdown.
 - **Phông chữ, đoạn văn**: đổi họ phông và cỡ, in đậm/nghiêng/gạch chân, căn chỉnh/thụt lề/rãnh dòng mà không cần vào dải ruy-bâng.
 - **Từ đồng nghĩa**: liệt kê các từ đồng nghĩa của từ đã chọn; nhấp vào một từ để thay thế.
 - **Dịch** (AI): dịch phần đã chọn sang ngôn ngữ đích (tiếng Anh, Trung giản thể, Nhật, Hàn, Pháp, Đức, Tây Ban Nha, ...) qua bảng AI.
@@ -76,3 +78,5 @@ Nhấp chuột phải ở bất kỳ đâu trong nội dung — menu đi theo th
 ## In
 
 ctrl+P qua hộp thoại của hệ thống, trang WYSIWYG.
+
+- **Xem trước khi in theo con trỏ**: mở In sẽ đến thẳng trang có con trỏ thay vì luôn là trang 1.

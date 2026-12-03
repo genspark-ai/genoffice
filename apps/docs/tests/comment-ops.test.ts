@@ -11,7 +11,12 @@ import {
   nextCommentId,
   removeCommentFromDoc,
 } from '../src/renderer/editor/comments'
-import { pmDocToSavePlan } from '../src/renderer/editor/convert'
+import { generateTableModelXml } from '@genoffice/docx-engine'
+import {
+  pmDocToSavePlan,
+  pmTableToModel,
+  tableFormattingSignature,
+} from '../src/renderer/editor/convert'
 
 interface JsonNode {
   type: string
@@ -200,12 +205,17 @@ describe('a comment on an empty paragraph', () => {
     editor.destroy()
   })
 
-  it('has nowhere to go at a caret beside no word, or in a table cell', () => {
+  it('has nowhere to go in a paragraph that holds only an object, or in an empty one of a table cell', () => {
     const editor = createEditor([para(text('... ...'))])
     select(editor, 5, 5)
-    expect(canCommentAt(editor)).toBe(false)
+    // text without a word still gives a character to hold on to
+    expect(canCommentAt(editor)).toBe(true)
     expect(addCommentToSelection(editor, '1')).toBe(false)
     editor.destroy()
+    const object = createEditor([para({ type: 'hardBreak' })])
+    select(object, 1, 1)
+    expect(canCommentAt(object)).toBe(false)
+    object.destroy()
     const table = createEditor([
       {
         type: 'docTable',
@@ -219,8 +229,65 @@ describe('a comment on an empty paragraph', () => {
     ])
     table.commands.focus('start')
     expect(table.state.selection.$from.parent.content.size).toBe(0)
-    expect(canCommentAt(table)).toBe(false)
+    expect(canCommentAt(table)).toBe(true)
     table.destroy()
+  })
+})
+
+describe('a comment on an empty paragraph of a table cell', () => {
+  const cellParagraphs = (...content: JsonNode[]): JsonNode => ({
+    type: 'docTable',
+    content: [{ type: 'docTableRow', content: [{ type: 'docTableCell', content }] }],
+  })
+  const heldBy = (editor: Editor) => {
+    const held: unknown[] = []
+    editor.state.doc.descendants((node) => {
+      if (node.isTextblock) held.push([node.attrs.commentStarts, node.attrs.commentEnds])
+    })
+    return held
+  }
+
+  it('is held by the cell paragraph and written into the cell once', () => {
+    const editor = createEditor([cellParagraphs(para(text('above')), para())])
+    // doc > table > row > cell: the second paragraph opens at 11
+    select(editor, 11, 11)
+    expect(editor.state.selection.$from.parent.content.size).toBe(0)
+    expect(canCommentAt(editor)).toBe(true)
+    expect(addCommentToSelection(editor, '1')).toBe(true)
+    expect(heldBy(editor)).toEqual([
+      [null, null],
+      [['1'], ['1']],
+    ])
+    expect(commentAnchors(editor.state.doc)).toEqual([{ id: '1', from: 11, to: 11 }])
+    editor.commands.splitBlock()
+    const table = (editor.getJSON() as unknown as { content: never[] }).content[0]
+    const cell = pmTableToModel(table).rows[0]![0]!
+    expect(cell.richParas?.map((p) => [p.commentStarts, p.commentEnds])).toEqual([
+      [undefined, undefined],
+      [['1'], ['1']],
+      [undefined, undefined],
+    ])
+    const xml = generateTableModelXml(pmTableToModel(table))
+    expect(xml.match(/<w:commentRangeStart w:id="1"\/>/g)).toHaveLength(1)
+    expect(xml).toContain(
+      '<w:commentRangeStart w:id="1"/><w:commentRangeEnd w:id="1"/><w:r><w:commentReference w:id="1"/></w:r>',
+    )
+    removeCommentFromDoc(editor, '1')
+    expect(heldBy(editor).flat()).toEqual([null, null, null, null, null, null])
+    editor.destroy()
+  })
+
+  it('makes the table differ from the one that was opened', () => {
+    const editor = createEditor([cellParagraphs(para())])
+    const before = tableFormattingSignature(
+      (editor.getJSON() as unknown as { content: never[] }).content[0],
+    )
+    editor.commands.focus('start')
+    addCommentToSelection(editor, '4')
+    const after = tableFormattingSignature(
+      (editor.getJSON() as unknown as { content: never[] }).content[0],
+    )
+    expect(after).not.toBe(before)
   })
 })
 

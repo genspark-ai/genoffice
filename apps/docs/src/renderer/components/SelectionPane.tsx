@@ -1,11 +1,12 @@
 import type { Editor } from '@tiptap/core'
 import {
   isPageObjectSelected,
+  pageObjectUnit,
   pageObjects,
   selectPageObject,
   type PageObjectKind,
 } from '../editor/page-objects'
-import { toggleObjectSelection } from '../editor/object-multi-select'
+import { toggleObjectUnit } from '../editor/object-multi-select'
 import { useI18n, type StringKey } from '../i18n/locale'
 
 const KIND_LABELS: Record<PageObjectKind, StringKey> = {
@@ -46,8 +47,8 @@ export function SelectionPane({ editor, onClose }: { editor: Editor; onClose: ()
               onClick={(event) => {
                 // Shift or the command key adds a floating object to those selected, like on the page
                 const adding = event.shiftKey || event.metaKey || event.ctrlKey
-                if (!adding || !toggleObjectSelection(editor.view, object.pos))
-                  selectPageObject(editor, object)
+                const unit = adding ? pageObjectUnit(editor.state, object) : null
+                if (!unit || !toggleObjectUnit(editor.view, unit)) selectPageObject(editor, object)
               }}
             >
               <span>

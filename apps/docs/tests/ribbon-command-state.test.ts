@@ -36,6 +36,7 @@ const open = {
   hasTableOfFigures: false,
   hasIndex: false,
   hasTableOfAuthorities: false,
+  hasLinks: false,
   hasMergeSource: false,
   windowsDetached: false,
 }
@@ -82,6 +83,9 @@ describe('ribbon command state', () => {
       expect(offByDocument(id, picture), id).toBe(true)
       expect(offByDocument(id, cells), id).toBe(true)
     }
+    // Insert > Table > Convert Text to Table…
+    expect(offByDocument('convert-text-to-table', open)).toBe(true)
+    expect(offByDocument('convert-text-to-table', { ...open, hasSelection: true })).toBe(false)
   })
 
   it('controls that need something the document does not have yet are greyed until it does', () => {
@@ -89,6 +93,7 @@ describe('ribbon command state', () => {
       ['update-table-of-figures', 'hasTableOfFigures'],
       ['update-index', 'hasIndex'],
       ['toa-update', 'hasTableOfAuthorities'],
+      ['edit-links', 'hasLinks'],
       ['show-comments', 'hasComments'],
       ['view-merge-windows', 'windowsDetached'],
       ['mailings-edit-recipients', 'hasMergeSource'],

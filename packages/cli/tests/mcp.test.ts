@@ -273,8 +273,8 @@ describe('mcp server', () => {
       expect(forbiddenConstructs(schema), tool.name).toEqual([])
     }
     const bytes = JSON.stringify(list).length
-    // 92 KB: the docs catalog grew with set_properties (the document properties op)
-    expect(bytes).toBeLessThanOrEqual(92 * 1024)
+    // 98 KB: the slides catalog grew with the chart, show, table, format and diagram ops
+    expect(bytes).toBeLessThanOrEqual(98 * 1024)
     expect(bytes).toBeGreaterThan(60 * 1024)
   })
 
@@ -486,7 +486,32 @@ describe('mcp server', () => {
     const started = start.json()
     expect(started.detail.pages.map((p: { title: string }) => p.title)).toEqual(['Cover', 'Close'])
     expect(started.detail.guides.design).toContain('style')
+    // Prose is the style sheet earlier clients send; the deck style itself is an object
     expect(existsSync(join(deck, 'style.md'))).toBe(true)
+    expect(started.detail.next).toContain('re-reading style.md')
+    expect(existsSync(join(deck, 'style.json'))).toBe(false)
+    const styled = join(dir, 'styled-deck')
+    const outline = {
+      core_hook: 'One page',
+      pages: [outlinePage('Cover', 'cover', 'cover_typography_hero')],
+    }
+    const asObject = await call('deck_start', {
+      dir: styled,
+      style: {
+        colors: { background: '#FFFFFF', text: '#112233' },
+        fonts: { body: 'Arial' },
+        text: { title: { sizePt: 36, bold: true } },
+      },
+      outline,
+    })
+    expect(asObject.isError).toBe(false)
+    expect(asObject.json().detail.next).toContain('re-reading style.json')
+    expect(JSON.parse(readFileSync(join(styled, 'style.json'), 'utf-8')).colors.text).toBe(
+      '#112233',
+    )
+    const noStyle = await call('deck_start', { dir: styled, style: { colors: {} }, outline })
+    expect(noStyle.isError).toBe(true)
+    expect(noStyle.json().message).toContain('style:')
 
     const blocked = await call('deck_build', { dir: deck })
     expect(blocked.isError).toBe(true)

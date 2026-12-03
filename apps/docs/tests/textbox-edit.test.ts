@@ -3,6 +3,7 @@ import { Editor } from '@tiptap/core'
 import { parseDocx, saveDocx, type TextboxDisplay } from '@genoffice/docx-engine'
 import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
 import { blocksToPmDoc, pmDocToSavePlan, type PmNode } from '../src/renderer/editor/convert'
+import { textboxEditorsIn } from '../src/renderer/editor/active-editor'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 
 const TXBX_CONTENT =
@@ -257,6 +258,36 @@ const TEXTLESS_SHAPE_PARAGRAPH =
   '<a:solidFill><a:srgbClr val="4472C4"/></a:solidFill></wps:spPr>' +
   '<wps:bodyPr rot="0"/></wps:wsp>' +
   '</a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>'
+
+describe('text mode of a text box', () => {
+  it('stays on through a press on a dialog or a menu, and ends with a press on the page', async () => {
+    const { editor } = await openTextboxDoc()
+    document.body.append(editor.view.dom)
+    const [box] = textboxEditorsIn(editor.view.dom)
+    expect(box.editor.isEditable).toBe(false)
+    const press = (className: string) => {
+      const el = document.createElement('div')
+      el.className = className
+      const button = el.appendChild(document.createElement('button'))
+      document.body.append(el)
+      button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+      el.remove()
+    }
+    for (const outside of ['modal-backdrop', 'modal', 'ctx-menu']) {
+      box.setEditing(true)
+      press(outside)
+      expect(box.editor.isEditable).toBe(true)
+      // what the dialog's Change does next
+      const size = box.editor.state.doc.content.size
+      box.editor.view.dispatch(box.editor.state.tr.insertText('x', 1))
+      expect(box.editor.state.doc.content.size).toBe(size + 1)
+    }
+    press('page-canvas')
+    expect(box.editor.isEditable).toBe(false)
+    editor.destroy()
+    document.body.replaceChildren()
+  })
+})
 
 describe('first text on a textless shape', () => {
   it('typing into an imported textless shape injects a centered text body on save', async () => {

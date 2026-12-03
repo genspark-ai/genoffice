@@ -72,7 +72,8 @@ function partMedia(archive: PackageArchive, partPath: string): Map<string, strin
 export function parseMasterPart(archive: PackageArchive, partPath: string): Slide | null {
   const xml = archive.readText(partPath)
   if (!xml) return null
-  const isMaster = partPath.includes('/slideMasters/')
+  // a notes or handout master stands alone like a slide master: its own theme, no layer above it
+  const isMaster = /\/(?:slide|notes|handout)Masters\//.test(partPath)
 
   let masterPath: string | undefined = isMaster ? partPath : undefined
   if (!isMaster) {

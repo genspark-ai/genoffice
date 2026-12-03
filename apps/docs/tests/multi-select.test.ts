@@ -7,6 +7,7 @@ import {
   clearMultiSelect,
   isMultiSelectModifier,
   multiSelectRanges,
+  selectRanges,
 } from '../src/renderer/editor/multi-select'
 
 /**
@@ -258,6 +259,36 @@ describe('MultiSelect', () => {
     // delete exactly the range
     editor.commands.deleteRange({ from: 7, to: 12 })
     expect(multiSelectRanges(editor.view)).toEqual([])
+  })
+
+  it('selectRanges selects them all, so one formatting command reaches each (Find highlight all)', () => {
+    const editor = makeEditor('alpha bravo alpha charlie alpha')
+    const hits = [
+      { from: 1, to: 6 },
+      { from: 13, to: 18 },
+      { from: 27, to: 32 },
+    ]
+    editor.view.dispatch(
+      editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 13, 18)),
+    )
+    selectRanges(editor.view, hits)
+    // the hit already selected stays the live one
+    expect(editor.state.selection.from).toBe(13)
+    expect(allSelectedRanges(editor.state)).toEqual(hits)
+    editor.commands.toggleMark('bold')
+    const bold: string[] = []
+    editor.state.doc.descendants((node) => {
+      if (node.isText && node.marks.some((m) => m.type.name === 'bold')) bold.push(node.text!)
+    })
+    expect(bold).toEqual(['alpha', 'alpha', 'alpha'])
+
+    const other = makeEditor('alpha bravo alpha')
+    selectRanges(other.view, [
+      { from: 1, to: 6 },
+      { from: 13, to: 18 },
+    ])
+    expect(other.state.selection.from).toBe(1)
+    expect(multiSelectRanges(other.view)).toEqual([{ from: 13, to: 18 }])
   })
 
   it('clearMultiSelect drops every added range', () => {

@@ -201,6 +201,37 @@ const EA_SCRIPT_TAG: Record<Exclude<EaScript, 'han'>, string> = {
 }
 const HAN_SCRIPT_TAGS = ['Jpan', 'Hans', 'Hant']
 
+const CS_SCRIPT_RANGES: [RegExp, string][] = [
+  [/[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff\ufb50-\ufdff\ufe70-\ufeff]/, 'Arab'],
+  [/[\u0590-\u05ff\ufb1d-\ufb4f]/, 'Hebr'],
+  [/[\u0e00-\u0e7f]/, 'Thai'],
+  [/[\u0900-\u097f]/, 'Deva'],
+  [/[\u0980-\u09ff]/, 'Beng'],
+  [/[\u0a00-\u0a7f]/, 'Guru'],
+  [/[\u0a80-\u0aff]/, 'Gujr'],
+  [/[\u0b00-\u0b7f]/, 'Orya'],
+  [/[\u0b80-\u0bff]/, 'Taml'],
+  [/[\u0c00-\u0c7f]/, 'Telu'],
+  [/[\u0c80-\u0cff]/, 'Knda'],
+  [/[\u0d00-\u0d7f]/, 'Mlym'],
+  [/[\u0d80-\u0dff]/, 'Sinh'],
+  [/[\u0e80-\u0eff]/, 'Laoo'],
+  [/[\u1000-\u109f]/, 'Mymr'],
+  [/[\u1780-\u17ff]/, 'Khmr'],
+  [/[\u0700-\u074f]/, 'Syrc'],
+  [/[\u0780-\u07bf]/, 'Thaa'],
+]
+
+/** fontScheme script tag (Arab/Hebr/Thai…) of the first complex-script character in the text. */
+export function csScriptOfText(text: string): string | undefined {
+  let best: { at: number; tag: string } | undefined
+  for (const [re, tag] of CS_SCRIPT_RANGES) {
+    const at = text.search(re)
+    if (at >= 0 && (!best || at < best.at)) best = { at, tag }
+  }
+  return best?.tag
+}
+
 /** East Asian script of a BCP-47 lang/altLang tag (ja-JP → ja, zh-TW → tc, zh-CN → sc). */
 export function eaScriptOfLang(tag: unknown): Exclude<EaScript, 'han'> | undefined {
   const t = String(tag ?? '').toLowerCase()
@@ -217,6 +248,9 @@ export function resolveFontRef(
   /** Script of the text using an ea theme ref: with an empty <a:ea typeface=""/> PowerPoint
    *  takes the fontScheme's per-script entry (Jpan/Hang/Hans/Hant) before the Latin font. */
   eaScript?: EaScript,
+  /** Script of the text using a cs theme ref: an empty <a:cs typeface=""/> takes the
+   *  fontScheme's per-script entry (Arab/Hebr/Thai…) before the Latin font. */
+  csScript?: string,
 ): string | undefined {
   if (!typeface) return undefined
   if (!typeface.startsWith('+')) return typeface
@@ -226,6 +260,8 @@ export function resolveFontRef(
     const han = HAN_SCRIPT_TAGS.filter((t) => fonts[t])
     return han.length === 1 ? fonts[han[0]!] : undefined
   }
+  const csScriptFont = (fonts: Record<string, string> | undefined): string | undefined =>
+    csScript ? fonts?.[csScript] : undefined
   switch (typeface) {
     case '+mj-lt':
       return theme?.majorFont
@@ -236,9 +272,9 @@ export function resolveFontRef(
     case '+mn-ea':
       return theme?.minorEaFont ?? scriptFont(theme?.minorScriptFonts) ?? theme?.minorFont
     case '+mj-cs':
-      return theme?.majorCsFont ?? theme?.majorFont
+      return theme?.majorCsFont ?? csScriptFont(theme?.majorScriptFonts) ?? theme?.majorFont
     case '+mn-cs':
-      return theme?.minorCsFont ?? theme?.minorFont
+      return theme?.minorCsFont ?? csScriptFont(theme?.minorScriptFonts) ?? theme?.minorFont
     default:
       return theme?.minorFont
   }

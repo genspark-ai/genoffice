@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
 import { draftAutoBreaks, syncDraftBreaks } from '../src/renderer/editor/draft-view'
+import { draggedStyleAreaPx } from '../src/renderer/components/StyleArea'
 import type { PageCut, PageLead } from '../src/renderer/pagination-cuts'
 
 const cut = (start: number, lead: PageLead): PageCut => ({ start, lead }) as PageCut
@@ -52,5 +53,14 @@ describe('draft view page breaks', () => {
     expect(tops()).toEqual(['300px'])
     syncDraftBreaks(layer, [])
     expect(layer.childElementCount).toBe(0)
+  })
+})
+
+describe('the style area boundary', () => {
+  it('follows the drag, stops at the widest Preferences allows, and closes near the edge', () => {
+    expect(draggedStyleAreaPx(96, 40.4)).toBe(136)
+    expect(draggedStyleAreaPx(96, 900)).toBe(288)
+    expect(draggedStyleAreaPx(96, -80)).toBe(16)
+    expect(draggedStyleAreaPx(96, -90)).toBe(0)
   })
 })

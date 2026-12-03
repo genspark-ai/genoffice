@@ -321,7 +321,12 @@ pub(crate) fn parse_font(font: Node<'_, '_>, colors: &ColorContext) -> FontStyle
             .children()
             .find(|node| node.has_tag_name("u"))
             .and_then(|node| node.attribute("val"))
-            .filter(|value| *value == "double")
+            // Only the OOXML variants beyond single survive; a foreign
+            // writer's token degrades to plain single instead of failing
+            // the whole load (genoffice#2912).
+            .filter(|value| {
+                *value == "double" || *value == "singleAccounting" || *value == "doubleAccounting"
+            })
             .map(ToOwned::to_owned),
         strikethrough: font
             .children()

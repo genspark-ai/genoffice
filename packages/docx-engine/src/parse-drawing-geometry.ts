@@ -8,6 +8,9 @@ import type {
   SectionSettings,
   TextGlow,
   TextOutline,
+  TextFill,
+  TextFillRect,
+  TextFillStop,
   TextReflection,
   TextShadow,
   TextboxDisplay,
@@ -35,6 +38,18 @@ export const LINE_PRSTS = new Set([
   'curvedConnector3',
   'curvedConnector4',
 ])
+
+/** a:xfrm flipH / flipV onto a display box */
+export function applyXfrmFlips(
+  box: { flipH?: boolean; flipV?: boolean },
+  xfrmAttrs: Record<string, string>,
+): void {
+  if (xfrmAttrs['flipH'] === '1' || xfrmAttrs['flipH'] === 'true') box.flipH = true
+  if (xfrmAttrs['flipV'] === '1' || xfrmAttrs['flipV'] === 'true') box.flipV = true
+}
+
+/** the box a level or vertical line takes across its stroke */
+export const LINE_BAND_PX = 12
 
 /** wps line shape → display-only line box (synthetic prst carries the arrow ends) */
 export function lineBoxOf(
@@ -77,12 +92,10 @@ export function lineBoxOf(
   const cy = ext ? parseInt(attrsOf(ext)['cy'] ?? '', 10) : NaN
   if (Number.isFinite(cx) && cx > 0) box.widthPx = Math.round((cx * (ctm?.sx ?? 1)) / EMU_PER_PX)
   const straight = box.prst === 'line' || box.prst === 'lineArrow' || box.prst === 'lineArrowDouble'
+  const vertical = straight && cx === 0 && Number.isFinite(cy) && cy > 0
   // flips apply at any height: Word's horizontal lines carry cy="0", and a
   // flipH there still reverses which tip holds the arrow
-  if (straight) {
-    if (xfrmAttrs['flipH'] === '1' || xfrmAttrs['flipH'] === 'true') box.flipH = true
-    if (xfrmAttrs['flipV'] === '1' || xfrmAttrs['flipV'] === 'true') box.flipV = true
-  }
+  applyXfrmFlips(box, xfrmAttrs)
   // a:xfrm rot (60000ths of a degree) and a:ln w (EMU) round-trip on lines the
   // same way they do on text-bearing shapes, so a rotated/resized connector
   // keeps its transform across save and reload
@@ -96,7 +109,10 @@ export function lineBoxOf(
     box.minHeightPx = box.heightPx
     // a real vertical extent means the connector runs corner to corner
     // (≤12 px stays level: our own inserted lines keep a 12 px grab band)
-    if (straight && (box.heightPx > 12 || box.flipH || box.flipV)) box.lineDiag = true
+    if (vertical) {
+      box.lineVert = true
+      box.widthPx = LINE_BAND_PX
+    } else if (straight && (box.heightPx > 12 || box.flipH || box.flipV)) box.lineDiag = true
   } else {
     // zero-height extent = Word's horizontal line; keep a 12 px grab band
     box.heightPx = 12
@@ -424,6 +440,28 @@ export function resolveAnchorPagePos(
 }
 
 /**
+ * X of a drawing anchored to a side-margin strip (relativeFrom leftMargin /
+ * rightMargin, by posOffset or wp:align inside the strip), as an EMU offset
+ * from the text area's left edge. Undefined for every other anchor.
+ */
+export function sideMarginXEmu(
+  meta: DrawingAnchorMeta,
+  sect: SectionSettings | undefined,
+): number | undefined {
+  if (!sect || (meta.relH !== 'leftMargin' && meta.relH !== 'rightMargin')) return undefined
+  const left = meta.relH === 'leftMargin'
+  const stripW = (left ? sect.marginLeft : sect.marginRight) * EMU_PER_TWIP
+  const origin = left
+    ? -stripW
+    : (sect.pageWidth - sect.marginLeft - sect.marginRight) * EMU_PER_TWIP
+  if (meta.offsetXEmu !== undefined) return origin + meta.offsetXEmu
+  const w = meta.extentXEmu ?? 0
+  if (meta.alignH === 'center') return origin + Math.round((stripW - w) / 2)
+  if (meta.alignH === 'right') return origin + stripW - w
+  return meta.alignH === 'left' ? origin : undefined
+}
+
+/**
  * Page/margin-relative V placement (wp14:pctPosVOffset or wp:align) as an EMU
  * offset from the body top, independent of how X is anchored. Undefined for
  * plain posOffset or paragraph/line-relative anchors.
@@ -567,6 +605,129 @@ export function w14TextFillHex(rPr: XNode, theme?: ThemeColors | null): string |
     .filter((rgb): rgb is number[] => rgb !== null)
   if (stops.length === 0) return undefined
   return rgbHex([0, 1, 2].map((i) => stops.reduce((sum, rgb) => sum + rgb[i], 0) / stops.length))
+}
+
+/** w14:alpha is how transparent the colour is: the opacity it leaves, when below 1 */
+function w14OpacityOf(node: XNode): number | undefined {
+  const colorNode = findChild(node, 'w14:srgbClr') ?? findChild(node, 'w14:schemeClr')
+  const raw = parseInt(attrsOf(findChild(colorNode ?? {}, 'w14:alpha') ?? {})['w14:val'] ?? '', 10)
+  return raw > 0 && raw <= 100000 ? Math.round((1 - raw / 100000) * 1000) / 1000 : undefined
+}
+
+const LUM_ONLY: ReadonlySet<string> = new Set(['w14:lumMod', 'w14:lumOff', 'w14:alpha'])
+
+/**
+ * The colour of a stop as a base made brighter or darker, where its
+ * transforms are the pair Office writes for a brightness: lumMod + lumOff
+ * making 100%, or a lumMod alone.
+ */
+function w14BrightnessOf(
+  node: XNode,
+  theme?: ThemeColors | null,
+): { base: string; brightness: number } | undefined {
+  const colorNode = findChild(node, 'w14:srgbClr') ?? findChild(node, 'w14:schemeClr')
+  if (!colorNode) return undefined
+  const kids = childrenOf(colorNode)
+  const other = (kid: XNode) => {
+    const name = nameOf(kid)
+    return name !== undefined && !LUM_ONLY.has(name)
+  }
+  if (kids.some(other)) return undefined
+  const val = (name: string): number | null => {
+    const kid = findChild(colorNode, name)
+    if (!kid) return null
+    const v = parseInt(attrsOf(kid)['w14:val'] ?? '', 10)
+    return Number.isFinite(v) && v >= 0 && v <= 100000 ? v : NaN
+  }
+  const mod = val('w14:lumMod')
+  const off = val('w14:lumOff')
+  if (mod === null || Number.isNaN(mod) || Number.isNaN(off)) return undefined
+  const brightness =
+    off === null || off === 0 ? (mod - 100000) / 1000 : mod + off === 100000 ? off / 1000 : null
+  if (brightness === null || brightness === 0) return undefined
+  let base: string | undefined = attrsOf(colorNode)['w14:val']
+  if (nameOf(colorNode) === 'w14:schemeClr') {
+    const slot = SCHEME_CLR_SLOTS[base ?? '']
+    if (!slot) return undefined
+    base = (theme?.[slot] as string | undefined) ?? DEFAULT_THEME_COLORS[slot]
+  }
+  const hex = (base ?? '').trim().toUpperCase()
+  return /^[0-9A-F]{6}$/.test(hex) ? { base: hex, brightness } : undefined
+}
+
+/** w14:fillToRect of a path gradient, the sides it leaves out being 0; a path without one starts at the centre */
+function w14FillToRectOf(pathNode: XNode): TextFillRect | undefined {
+  const node = findChild(pathNode, 'w14:fillToRect')
+  if (!node) return undefined
+  const attrs = attrsOf(node)
+  const side = (name: string): number => {
+    const v = parseInt(attrs[name] ?? '', 10)
+    return Number.isFinite(v) ? v : 0
+  }
+  return { l: side('w14:l'), t: side('w14:t'), r: side('w14:r'), b: side('w14:b') }
+}
+
+/** w14:textFill as it is: no fill, a colour with its transparency, or a gradient with its stops */
+export function w14TextFillOf(rPr: XNode, theme?: ThemeColors | null): TextFill | undefined {
+  const tf = findChild(rPr, 'w14:textFill')
+  if (!tf) return undefined
+  if (findChild(tf, 'w14:noFill')) return { kind: 'none' }
+  const solid = findChild(tf, 'w14:solidFill')
+  if (solid) {
+    const rgb = w14ColorRgb(solid, theme)
+    if (!rgb) return undefined
+    const alpha = w14OpacityOf(solid)
+    return { kind: 'solid', color: rgbHex(rgb), ...(alpha !== undefined ? { alpha } : {}) }
+  }
+  const grad = findChild(tf, 'w14:gradFill')
+  const gsLst = findChild(grad ?? {}, 'w14:gsLst')
+  if (!grad || !gsLst) return undefined
+  const stops: TextFillStop[] = []
+  for (const gs of childrenOf(gsLst)) {
+    if (nameOf(gs) !== 'w14:gs') continue
+    const rgb = w14ColorRgb(gs, theme)
+    const pos = parseInt(attrsOf(gs)['w14:pos'] ?? '', 10)
+    if (!rgb || !(pos >= 0)) continue
+    const alpha = w14OpacityOf(gs)
+    stops.push({
+      pos: Math.min(1, pos / 100000),
+      color: rgbHex(rgb),
+      ...(alpha !== undefined ? { alpha } : {}),
+      ...w14BrightnessOf(gs, theme),
+    })
+  }
+  if (stops.length === 0) return undefined
+  stops.sort((a, b) => a.pos - b.pos)
+  const lin = attrsOf(findChild(grad, 'w14:lin') ?? {})
+  const ang = parseInt(lin['w14:ang'] ?? '', 10)
+  const scaled = lin['w14:scaled'] === '1' || lin['w14:scaled'] === 'true'
+  const pathNode = findChild(grad, 'w14:path')
+  const path = attrsOf(pathNode ?? {})['w14:path']
+  const spreads = pathNode && (path === 'circle' || path === 'rect' || path === 'shape')
+  const rect = spreads ? w14FillToRectOf(pathNode) : undefined
+  const centred = !!rect && [rect.l, rect.t, rect.r, rect.b].every((side) => side === 50000)
+  return {
+    kind: 'gradient',
+    stops,
+    angleDeg: Number.isFinite(ang) ? Math.round(ang / 600) / 100 : 0,
+    ...(scaled && !spreads ? { scaled } : {}),
+    ...(spreads ? { path } : {}),
+    ...(rect && !centred ? { fillToRect: rect } : {}),
+  }
+}
+
+/** the fill where it shows something a text colour of `color` would not */
+export function textFillBeyondColor(
+  fill: TextFill | undefined,
+  color: string | undefined,
+): TextFill | undefined {
+  if (!fill) return undefined
+  if (fill.kind === 'solid' && fill.alpha === undefined) {
+    return color !== undefined && fill.color.toUpperCase() !== color.toUpperCase()
+      ? fill
+      : undefined
+  }
+  return fill
 }
 
 /** w14:textOutline stroke (solid fills only; gradient/noFill outlines are not drawn) */

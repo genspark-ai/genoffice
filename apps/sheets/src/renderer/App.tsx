@@ -9,6 +9,7 @@ import {
   columnLetter,
   disposeVisuals,
   ensureLazyRangeLoaded,
+  formulaClosureStatus,
   journalRangeSnapshot,
   lazyWorkbookCellReader,
   loadSnapshotIntoUniver,
@@ -110,6 +111,7 @@ import '@univerjs/preset-sheets-conditional-formatting/lib/index.css'
 import {
   INTERCEPTOR_POINT,
   SheetInterceptorService,
+  SheetPermissionCheckController,
   UniverSheetsCorePreset,
 } from '@univerjs/preset-sheets-core'
 import UniverPresetSheetsCoreEnUS from '@univerjs/preset-sheets-core/locales/en-US'
@@ -152,6 +154,7 @@ import {
   type AgentImage,
 } from '@genoffice/agent-core'
 import { imageGenerationAvailable, type AiSettings } from '@genoffice/ai-provider/browser'
+import { sendRoute } from '../ai/agent-configured'
 import { type WorkbookOperation } from '@genoffice/xlsx-gateway/domain/workbook-dsl'
 import {
   columnLabel,
@@ -172,8 +175,13 @@ import { cfRuleUnsaveableReason, iconSetSaveable } from '@genoffice/xlsx-gateway
 import type { SheetRedactionState } from '@genoffice/xlsx-gateway/gateway/xlsx-redaction'
 import { statesOnScreen } from './redact-marks-shift'
 import { installLazyFindBridge } from './lazy-find'
-import { startFullLoad } from './full-load'
-import { autoFullLoadsAtOpen, opensInFormulaMode, workbookCellCounts } from './load-budget'
+import { startFullLoad, startProgressiveFullLoad } from './full-load'
+import {
+  autoFullLoadsAtOpen,
+  opensInFormulaMode,
+  progressiveFullLoadMode,
+  workbookCellCounts,
+} from './load-budget'
 import { installReplaceAutoSearch } from './replace-autosearch'
 import { FindReplacePanel } from './FindReplacePanel'
 import { SpellingDialog } from './SpellingDialog'
@@ -390,6 +398,7 @@ import {
   effectiveSheetProtection,
   fileSheetProtection,
   installSheetProtectionGuard,
+  setProgressivePreviewEditable,
 } from './sheet-protection'
 import type { SheetProtectionAllow } from '@genoffice/xlsx-gateway/gateway/xlsx-protection'
 import { installCtrlDragFill } from './ctrl-drag-fill'
@@ -419,7 +428,11 @@ import { prepareLargeFilterPanel, streamedFilterTarget } from './LargeFilterPane
 import { installForceStringMarkGate, installLongTextRender } from './long-text-render'
 import { installAutofitWrapBudget } from './autofit-wrap-budget'
 import { installAutofitLinePitch } from './autofit-line-pitch'
-import { installHeaderUnhideDebounce, installRangeThemeVisibilityGate } from './load-perf-patches'
+import {
+  installHeaderUnhideDebounce,
+  installRangeThemeVisibilityGate,
+  installSparseRowGeometry,
+} from './load-perf-patches'
 import { installSparseSheetRender } from './sparse-sheet-render'
 import { installCopyAnimationIdle } from './copy-animation-idle'
 import { installNumberAsTextAlertSeverity } from './number-as-text-alert'
@@ -427,6 +440,8 @@ import { installFormulaStreamHold } from './formula-stream-hold'
 import { installRichTextBidiFix } from './rich-text-bidi-fix'
 import { installRtlTextDirectionFix } from './rtl-text-fix'
 import { installRtlGridMirror } from './rtl-grid-mirror'
+import { installGridlinePrecision } from './gridline-precision'
+import { installDeferredVerticalThumb } from './vertical-thumb-scroll'
 import { installVertAlignRender } from './vert-align-render'
 import { installMultiRowAutofit } from './autofit-multi-row'
 import { registerExcelJumpNav } from './excel-jump-nav'
@@ -470,10 +485,12 @@ import { installNotePopupCard, type NotePopupCard } from './note-hover-card'
 import { collectNotePictures, type NotePicture, type PendingNotePicture } from './note-pictures'
 import { handleRemoveNotePicture } from './note-picture-actions'
 import { installFormulaNullResultFix } from './formula-null-result'
+import { installNumberSeparators } from './number-separators-runtime'
 import { installNumberFormatFix } from './numfmt-fix'
 import { installIfsEmptySetFix } from './ifs-empty-set'
 import { installExcel365Aggregators } from './excel-365-aggregators'
 import { installExcel365Functions } from './excel-365-functions'
+import { installFormulaLocaleCoercion } from './formula-locale-coercion'
 import { installCriteriaCompareCacheFix } from './criteria-compare-cache'
 import { installRateFallback } from './rate-function'
 import {
@@ -891,6 +908,12 @@ export function App({
       new URLSearchParams(window.location.search).get('openingWorkbook') === '1',
   )
   const [emptyCsvNotice, setEmptyCsvNotice] = useState(false)
+  const [progressivePreview, setProgressivePreview] = useState<
+    'appReadOnlyIndexing' | 'appReadOnlyMetadataFailed' | null
+  >(null)
+  const previewLock = useRef<string | null>(null)
+  const lastPreviewToast = useRef(0)
+  const installingFileSkeleton = useRef(false)
   /// Zoom of the active sheet in percent, echoed by the status-bar slider.
   const [zoomPercent, setZoomPercent] = useState(100)
   const [statusBarFuncs, setStatusBarFuncs] = useState<readonly StatusBarFunc[]>(() =>
@@ -1331,7 +1354,7 @@ export function App({
   }
 
   // ---- AI: real LLM agent (falls back to the deterministic planner above
-  // when no provider is configured — see isAgentConfigured/handleSend) ----
+  // when no provider is configured — see sendRoute/handleSend) ----
   const [aiSettings, setAiSettingsState] = useState<AiSettings | null>(null)
   const aiSettingsRef = useRef<AiSettings | null>(null)
   aiSettingsRef.current = aiSettings
@@ -1856,17 +1879,6 @@ export function App({
         },
       },
     })
-  }
-
-  function isAgentConfigured(): boolean {
-    const settings = aiSettingsRef.current
-    if (!settings) return false
-    const config = settings.providers[settings.provider]
-    if (!config?.model) return false
-    // Genspark's key never lands in the settings file; the main process injects
-    // it from the gsk login state. When logged out, requests return an error
-    // guiding sign-in — not intercepted here.
-    return settings.provider === 'genspark' || !!config.apiKey
   }
 
   /** Image attachments read as base64 and sent multimodal with this user message
@@ -2404,7 +2416,9 @@ export function App({
     // sheetView rightToLeft="1": mirror the grid geometry (column A on the
     // right, headers on the right) while keeping logical indices.
     installSparseSheetRender()
+    installGridlinePrecision()
     installRtlGridMirror()
+    installDeferredVerticalThumb()
     // Univer defines the right-to-left command/mutation pair but never
     // registers it; without this the View tab's toggle would silently no-op.
     installRightToLeftCommand(runtime)
@@ -2424,6 +2438,7 @@ export function App({
     // canvas line box (Calibri 10: 12.75 pt per line, not ~10 pt).
     installAutofitLinePitch()
     installHeaderUnhideDebounce()
+    installSparseRowGeometry()
     installRangeThemeVisibilityGate(runtime)
     // The dashed border on a copied range is a per-frame animation. It must
     // not keep repainting the scene while nobody is looking at it.
@@ -2494,6 +2509,9 @@ export function App({
       runtime,
       () => lazyWorkbookRef.current?.file.date1904 === true,
     )
+    // Decimal-comma regions: the grid, the editors and the formula bar speak
+    // the region's notation; the model stays canonical.
+    const numberSeparatorsDisposable = installNumberSeparators(runtime)
     const errorAlignDisposable = installErrorValueAlignment(runtime)
     // CELL("filename") resolves the session's on-disk path; converted
     // imports (needsSaveAs) count as never-saved, like Excel.
@@ -2510,6 +2528,10 @@ export function App({
     // GROUPBY/PIVOTBY with Excel's bare-function argument shape.
     const excel365AggregatorsDisposable = installExcel365Aggregators(runtime)
     const excel365Disposable = installExcel365Functions(runtime)
+    // Text numbers coerce by the session's separators, like Excel: "15,68"
+    // computes as 15.68 under a comma-decimal language instead of the #VALUE!
+    // the engine's en-US parse leaves there (genoffice#2883).
+    const localeCoercionDisposable = installFormulaLocaleCoercion(getLang)
     // Repeated *IF(S) '=' compares on text columns survive the inverted-
     // index cache when the criteria was number-coerced ("2026-06").
     const criteriaCompareCacheDisposable = installCriteriaCompareCacheFix()
@@ -2525,11 +2547,18 @@ export function App({
     const arrowCollapseDisposable = installArrowCollapse(runtime)
     const sheetProtectionDisposable = installSheetProtectionGuard(runtime, {
       getState: () => lazyWorkbookRef.current,
+      notifyPreview: notifyPreviewWait,
       notify: (message) => {
         setMessage(message)
         showToast(message, 'error')
       },
     })
+    const previewPermissionSub = runtime.univer
+      .__getInjector()
+      .get(SheetPermissionCheckController)
+      .triggerPermissionUIEvent$.subscribe(() => {
+        if (previewLock.current !== null) notifyPreviewWait()
+      })
     const streamedColumnWidthDisposable = installStreamedColumnWidth(runtime, lazyWorkbookRef)
     const ctrlDragFillDisposable = installCtrlDragFill(runtime)
     // The grid's right-click item that withholds the selected cells from the
@@ -2740,8 +2769,16 @@ export function App({
       runtime.univerAPI.Event.ActiveSheetChanged,
       ({ activeSheet }) => {
         setActiveSheetId(activeSheet.getSheetId())
+        if (installingFileSkeleton.current) return
+        syncProgressivePreview(activeSheet.getSheetId())
         setAiSelectionAskAnchor(null)
-        void loadVisibleRange(runtime, lazyWorkbookRef, activeSheet, setMessage)
+        const state = lazyWorkbookRef.current
+        const sheetId = activeSheet.getSheetId()
+        const viewport = loadVisibleRange(runtime, lazyWorkbookRef, activeSheet, setMessage)
+        if (state?.closure.bySheet) {
+          const afterViewport = () => loadProgressiveSheetIndexes(runtime, state, sheetId)
+          void viewport.then(afterViewport, afterViewport)
+        }
         // formula view is per-sheet (sheetView/@showFormulas)
         applyShowFormulasView(runtime, lazyWorkbookRef.current, activeSheet.getSheetId())
         // zoom is per-sheet state; echo the new sheet's level
@@ -2771,6 +2808,11 @@ export function App({
         const sheetId = event.worksheet.getSheetId()
         const sheet = state.file.sheets.find((candidate) => candidate.id === sheetId)
         if (!sheet) return
+        if (sheet.progressive && !state.sheetProtections.has(sheetId)) {
+          event.cancel = true
+          notifyPreviewWait()
+          return
+        }
         // Pivot output is baked into the worksheet; editing it would corrupt
         // the file's pivot semantics. Protected in every load mode.
         if (
@@ -2838,7 +2880,12 @@ export function App({
           (id) => id === SET_RANGE_VALUES_MUTATION,
           cellValueBounds,
         )
-        if (resultSync) queueChartDataSync(resultSync.sheetId, resultSync.bounds)
+        // Only after a user edit: the recalculation on open and volatile
+        // cells must not journal a chart edit into an untouched workbook.
+        const resultState = lazyWorkbookRef.current
+        if (resultSync && (!resultState || journalSize(resultState.editJournal) > 0)) {
+          queueChartDataSync(resultSync.sheetId, resultSync.bounds)
+        }
         if (options?.fromFormula) return
         // The copy finished (or failed); a stale source must not claim a
         // later, unrelated insert-sheet.
@@ -3435,13 +3482,16 @@ export function App({
         if (
           !state.formulaMode &&
           contentEdited &&
-          state.closure.status === 'unavailable' &&
+          formulaClosureStatus(
+            state,
+            runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()?.getSheetId(),
+          ) === 'unavailable' &&
           state.recalc.failures < RECALC_MAX_FAILURES
         ) {
           queueFormulaRecalc(runtime, lazyWorkbookRef, setMessage)
         } else if (
           !state.formulaMode &&
-          state.closure.status !== 'active' &&
+          formulaClosureStatus(state, params.subUnitId) !== 'active' &&
           recorded.some((entry) => entry.formula)
         ) {
           setMessage(t('appFormulaRecordedPartial'))
@@ -4015,6 +4065,7 @@ export function App({
       tsvClipboardDisposable.dispose()
       formulaViewDisposable.dispose()
       formulaTextDisposable.dispose()
+      numberSeparatorsDisposable.dispose()
       formulaBarAutosizeDisposable.dispose()
       fxButtonDisposable.dispose()
       pickRelayDisposable.dispose()
@@ -4028,12 +4079,19 @@ export function App({
       ifsEmptySetDisposable.dispose()
       excel365AggregatorsDisposable.dispose()
       excel365Disposable.dispose()
+      localeCoercionDisposable.dispose()
       criteriaCompareCacheDisposable.dispose()
       formulaLexerFixDisposable.dispose()
       sheetRenameFixDisposable.dispose()
       selectionWrapGuardDisposable.dispose()
       arrowCollapseDisposable.dispose()
       sheetProtectionDisposable.dispose()
+      previewPermissionSub.unsubscribe()
+      const currentWorkbook = runtime.univerAPI.getActiveWorkbook()
+      if (currentWorkbook && previewLock.current === currentWorkbook.getId()) {
+        setProgressivePreviewEditable(runtime, currentWorkbook, true)
+        previewLock.current = null
+      }
       streamedColumnWidthDisposable.dispose()
       ctrlDragFillDisposable.dispose()
       redactMenuDisposable.dispose()
@@ -4120,7 +4178,6 @@ export function App({
     // skills ride with this one message only: the chips clear like attachments do
     const sentSkills = overrideInstruction ? [] : attachedSkillsRef.current
     if (sentSkills.length > 0) setAttachedSkills([])
-    const agentConfigured = isAgentConfigured()
     // Retry re-sends in place: drop the failed bubble and its error reply instead
     // of stacking a "Not sent" duplicate above the resent copy.
     const alreadyPersisted = retryIndex !== undefined && chat[retryIndex]?.persisted === true
@@ -4161,7 +4218,7 @@ export function App({
     // real LLM configured → let the agent read context and propose operations;
     // otherwise fall back to the local, deterministic regex planner
     // (kept for offline use and for the fixed micro-DSL it still supports).
-    if (agentConfigured) {
+    if (sendRoute(aiSettingsRef.current, instruction) === 'agent') {
       runAgent(instruction, sentAtts, sentSkills)
       return
     }
@@ -4628,6 +4685,19 @@ export function App({
           columns: (fileSheet?.columnCount ?? 0) + netAxisDelta(ops, 'column'),
         },
         `page-break-${pageBreakIdRef.current}`,
+        (patch, removed) => {
+          const current = lazyWorkbookRef.current
+          if (!current) return
+          recordPageSetup(current.editJournal, sheetId, patch)
+          setPendingEdits(journalSize(current.editJournal))
+          const note =
+            patch.scale !== undefined
+              ? t('appPrintScaleNote', { scale: patch.scale })
+              : t(removed ? 'appBreakRemoved' : 'appBreakInserted')
+          setMessage(t('appPageSetupRecorded', { note }))
+          // The dragged line is one of the layers this replaces.
+          setTimeout(() => installPageBreakLayers(sheetId), 0)
+        },
       ),
     )
   }
@@ -5118,6 +5188,65 @@ export function App({
     return state.hyperlinkTargets.get(sheetId)?.get(`${row}:${column}`) ?? null
   }
 
+  function notifyPreviewWait(): void {
+    const now = Date.now()
+    if (now - lastPreviewToast.current < 800) return
+    lastPreviewToast.current = now
+    const activeSheetId = univerRef.current?.univerAPI
+      .getActiveWorkbook()
+      ?.getActiveSheet()
+      ?.getSheetId()
+    const failed =
+      activeSheetId && lazyWorkbookRef.current?.metadataScanFailedSheets?.has(activeSheetId)
+    showToast(t(failed ? 'appReadOnlyMetadataFailed' : 'appReadOnlyIndexing'), 'info', 'top-right')
+  }
+
+  function syncProgressivePreview(sheetId: string): void {
+    const state = lazyWorkbookRef.current
+    const runtime = univerRef.current
+    const workbook = runtime?.univerAPI.getActiveWorkbook()
+    if (!runtime || !workbook || !state || workbook.getId() !== `file-${state.file.sha256}`) {
+      setProgressivePreview(null)
+      return
+    }
+    const preview =
+      lazySheetMeta(state, sheetId)?.progressive === true && !state.sheetProtections.has(sheetId)
+    if (preview && previewLock.current !== workbook.getId()) {
+      setProgressivePreviewEditable(runtime, workbook, false)
+      previewLock.current = workbook.getId()
+    } else if (!preview && previewLock.current === workbook.getId()) {
+      setProgressivePreviewEditable(runtime, workbook, true)
+      previewLock.current = null
+    }
+    setProgressivePreview(
+      !preview
+        ? null
+        : state.metadataScanFailedSheets?.has(sheetId)
+          ? 'appReadOnlyMetadataFailed'
+          : 'appReadOnlyIndexing',
+    )
+  }
+
+  function loadProgressiveSheetIndexes(
+    runtime: UniverRuntime,
+    state: LazyWorkbookState,
+    sheetId: string,
+  ): void {
+    const current = () =>
+      lazyWorkbookRef.current === state &&
+      runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()?.getSheetId() === sheetId
+    if (!current()) return
+    void loadRowOutlines(state, lazyWorkbookRef, sheetId)
+    setTimeout(() => {
+      if (!current()) return
+      if (formulaClosureStatus(state, sheetId) === 'unavailable') {
+        queueFormulaRecalc(runtime, lazyWorkbookRef, setMessage)
+      } else {
+        void activateFormulaClosure(runtime, lazyWorkbookRef, setMessage)
+      }
+    }, 1500)
+  }
+
   async function openLazyWorkbook(
     opened: WorkbookFile,
     opts?: { continueChat?: boolean; onInitialRangeLoaded?: () => void },
@@ -5134,6 +5263,21 @@ export function App({
       ),
     }
     const cellCounts = workbookCellCounts(selected.sheets)
+    const progressive = selected.sheets.some((sheet) => sheet.progressive)
+    let initialViewportReady = false
+    function scheduleProgressiveFullLoad(): void {
+      if (!initialViewportReady || !progressiveFullLoadMode(state.file.sheets)) return
+      const load = (): void => {
+        const runtime = univerRef.current
+        if (!runtime || lazyWorkbookRef.current !== state || state.flags.preloadComplete) return
+        if (isCellEditing()) {
+          setTimeout(load, AUTO_FULL_LOAD_DELAY_MS)
+          return
+        }
+        void startProgressiveFullLoad(runtime, lazyWorkbookRef, state, setMessage)
+      }
+      setTimeout(load, AUTO_FULL_LOAD_DELAY_MS)
+    }
     setWorkbookFile(selected)
     // Calculation mode is workbook state: the next file starts automatic,
     // in the engine and in the menu alike.
@@ -5183,6 +5327,48 @@ export function App({
       appliedFilterSheets: new Set(),
       appliedDvSheets: new Set(),
       decorationsPendingSheets: new Set(),
+      ...(progressive
+        ? {
+            deferredSparklines: new Map(),
+            metadataScanFailedSheets: new Set(),
+            onMetadataScanFailed: (sheetId: string) => {
+              if (lazyWorkbookRef.current !== state) return
+              const active = univerRef.current?.univerAPI
+                .getActiveWorkbook()
+                ?.getActiveSheet()
+                ?.getSheetId()
+              if (active === sheetId) syncProgressivePreview(sheetId)
+            },
+            onProgressiveSheetReady: (sheetId: string) => {
+              const runtime = univerRef.current
+              if (!runtime || lazyWorkbookRef.current !== state) return
+              const active = runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()?.getSheetId()
+              if (active !== sheetId) return
+              syncProgressivePreview(sheetId)
+              if (state.deferredSparklines?.get(sheetId)?.length) {
+                queueSparklineInstall(
+                  runtime,
+                  lazyWorkbookRef,
+                  sparklineDisposablesRef,
+                  sparklineTimerRef,
+                )
+              }
+            },
+            onProgressiveCountsChanged: (recalcFitsBudget: boolean) => {
+              if (lazyWorkbookRef.current !== state) return
+              setWorkbookFile((file) =>
+                file && lazyWorkbookRef.current === state
+                  ? { ...file, sheets: state.file.sheets }
+                  : file,
+              )
+              scheduleProgressiveFullLoad()
+              const runtime = univerRef.current
+              if (initialViewportReady && recalcFitsBudget && runtime) {
+                queueFormulaRecalc(runtime, lazyWorkbookRef, setMessage)
+              }
+            },
+          }
+        : {}),
       hyperlinkTargets: new Map(),
       frozenStripKeys: new Map(),
       frozenRowStripKeys: new Map(),
@@ -5191,10 +5377,14 @@ export function App({
       showFormulaSheets: new Set(
         selected.sheets.filter((sheet) => sheet.showFormulas).map((sheet) => sheet.id),
       ),
-      formulaMode: opensInFormulaMode(cellCounts),
+      formulaMode: !progressive && opensInFormulaMode(cellCounts),
       editJournal: createEditJournal(),
       flags: { preloadComplete: false, preloadRunning: false },
-      closure: { status: 'idle', pinned: new Map() },
+      closure: {
+        status: 'idle',
+        pinned: new Map(),
+        ...(progressive ? { bySheet: new Map() } : {}),
+      },
       formulaText: new Map(),
       formulaTextTruncated: new Set(),
       sharedFormulaGroups: new Map(),
@@ -5232,7 +5422,7 @@ export function App({
       }
     }
     lazyWorkbookRef.current = state
-    void loadRowOutlines(state, lazyWorkbookRef)
+    if (!progressive) void loadRowOutlines(state, lazyWorkbookRef)
     // The cells the reader withheld, read once per open: every read tool asks
     // about cells, so a lazy read would either cost an archive read per call or
     // leave a window in which the model sees the real values. The next workbook
@@ -5354,7 +5544,19 @@ export function App({
     slicersDirtyRef.current = false
     removedSlicerPartsRef.current = []
     disposeVisuals(visualDisposablesRef.current)
-    loadWorkbookSkeleton(univerRef.current, selected)
+    const previousRuntime = univerRef.current
+    const previousWorkbook = previousRuntime?.univerAPI.getActiveWorkbook()
+    if (previousRuntime && previousWorkbook && previewLock.current === previousWorkbook.getId()) {
+      setProgressivePreviewEditable(previousRuntime, previousWorkbook, true)
+    }
+    previewLock.current = null
+    setProgressivePreview(null)
+    installingFileSkeleton.current = progressive
+    try {
+      loadWorkbookSkeleton(univerRef.current, selected)
+    } finally {
+      installingFileSkeleton.current = false
+    }
     applyWorkbookNotes(univerRef.current, selected)
     threadStore.load(selected)
     // a save reopens the same workbook: the user goes on with the comment they were on
@@ -5434,6 +5636,8 @@ export function App({
         // apply the opening sheet's formula view (sheetView/@showFormulas)
         applyShowFormulasView(runtime, state, worksheet.getSheetId())
         setActiveSheetId(worksheet.getSheetId())
+        if (progressive) setZoomPercent(Math.round(worksheet.getZoom() * 100))
+        syncProgressivePreview(worksheet.getSheetId())
         queueVisualInstall(
           runtime,
           lazyWorkbookRef,
@@ -5444,7 +5648,7 @@ export function App({
           shapeEditRef,
         )
         // A post-save reinstall lands back where the user was; anything else
-        // (fresh opens) starts at the first sheet's origin. Falls back to the
+        // (fresh opens) starts at the active sheet's origin. Falls back to the
         // origin when the stashed sheet no longer exists.
         const restore = viewRestoreRef.current
         viewRestoreRef.current = null
@@ -5469,7 +5673,7 @@ export function App({
         }
         // getVisibleRange lags the jump by a frame (same as name-box goto) —
         // anchor the first stream at the restored cell, not the stale origin.
-        void loadVisibleRange(
+        const initialRange = loadVisibleRange(
           runtime,
           lazyWorkbookRef,
           restoredSheet ?? worksheet,
@@ -5477,26 +5681,36 @@ export function App({
           restore && restoredSheet
             ? { row: restore.viewRow, column: restore.viewColumn }
             : undefined,
-        ).then(
-          () => opts?.onInitialRangeLoaded?.(),
-          (error: unknown) => {
-            setMessage(error instanceof Error ? error.message : t('appLoadRangeFailed'))
-            opts?.onInitialRangeLoaded?.()
-          },
+          progressive,
         )
+        const afterViewport = () => {
+          opts?.onInitialRangeLoaded?.()
+          if (progressive) {
+            initialViewportReady = true
+            scheduleProgressiveFullLoad()
+            loadProgressiveSheetIndexes(runtime, state, (restoredSheet ?? worksheet).getSheetId())
+          }
+        }
+        void initialRange.then(afterViewport, (error: unknown) => {
+          setMessage(error instanceof Error ? error.message : t('appLoadRangeFailed'))
+          afterViewport()
+        })
         if (state.formulaMode) {
           void startFullLoad(runtime, lazyWorkbookRef, setMessage)
         } else {
-          // Deferred so first paint and initial streaming win the sidecar.
-          setTimeout(() => {
-            void activateFormulaClosure(runtime, lazyWorkbookRef, setMessage)
-          }, 1500)
+          if (!progressive) {
+            setTimeout(() => {
+              if (lazyWorkbookRef.current === state) {
+                void activateFormulaClosure(runtime, lazyWorkbookRef, setMessage)
+              }
+            }, 1500)
+          }
           // A streamed book within the Full Load budget scrolls badly: every
           // viewport past the ±80-row/±8-column buffer waits on a sidecar
           // round-trip before it paints. Print already makes such books
           // resident silently; take the same path unprompted once open and
           // closure activation have settled, and scrolling stops streaming.
-          if (autoFullLoadsAtOpen(cellCounts)) {
+          if (!progressive && autoFullLoadsAtOpen(cellCounts)) {
             setTimeout(() => {
               // Guarded: by now another workbook may own the view, and
               // startFullLoad reads the ref — it would load that one instead.
@@ -6173,7 +6387,13 @@ export function App({
         }
         selectionFormat={selectionFormat}
         formatPainterActive={formatPainterActive}
-        statusMessage={openingWorkbook ? t('appOpeningWorkbook') : message}
+        statusMessage={
+          openingWorkbook
+            ? t('appOpeningWorkbook')
+            : progressivePreview
+              ? t(progressivePreview)
+              : message
+        }
         emptyCsvNotice={emptyCsvNotice}
         onOpenWorkbook={() => void handleInspectWorkbook()}
         onDismissEmptyCsvNotice={() => setEmptyCsvNotice(false)}

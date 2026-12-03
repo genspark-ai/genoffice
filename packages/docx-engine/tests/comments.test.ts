@@ -1,6 +1,6 @@
 import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
-import { parseDocx, saveDocx, type SaveBlock } from '../src/index'
+import { generateTableModelXml, parseDocx, saveDocx, type SaveBlock } from '../src/index'
 import { buildDocx, TINY_PNG_BASE64 } from './helpers/build-docx'
 
 const XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n'
@@ -89,6 +89,43 @@ describe('comment parsing', () => {
     // (handled by run.commentIds)
     expect(doc.blocks[0].commentStarts).toBeUndefined()
     expect(doc.blocks[0].commentEnds).toBeUndefined()
+  })
+
+  it('reads a range around nothing in a cell paragraph, and writes it back with the cell', async () => {
+    const doc = await parseDocx(
+      await buildDocx({
+        bodyXml:
+          '<w:tbl><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc>' +
+          '<w:p><w:r><w:t>text</w:t></w:r></w:p>' +
+          '<w:p><w:commentRangeStart w:id="2"/><w:commentRangeEnd w:id="2"/>' +
+          '<w:r><w:commentReference w:id="2"/></w:r></w:p>' +
+          '</w:tc></w:tr></w:tbl><w:p/>',
+        extraParts: [
+          {
+            path: 'word/comments.xml',
+            xml: COMMENTS_XML,
+            contentType:
+              'application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml',
+          },
+        ],
+      }),
+    )
+    const table = doc.blocks.find((b) => b.table)!.table!
+    const [first, held] = table.rows[0]![0]!.richParas!
+    expect(first!.commentStarts).toBeUndefined()
+    expect(held!.commentStarts).toEqual(['2'])
+    expect(held!.commentEnds).toEqual(['2'])
+    expect(generateTableModelXml(table)).toContain(
+      '<w:commentRangeStart w:id="2"/><w:commentRangeEnd w:id="2"/>' +
+        '<w:r><w:commentReference w:id="2"/></w:r></w:p>',
+    )
+    // a range that only closes in a cell paragraph keeps its end too
+    delete held!.commentStarts
+    const closing = generateTableModelXml(table)
+    expect(closing).not.toContain('w:commentRangeStart')
+    expect(closing).toContain(
+      '<w:commentRangeEnd w:id="2"/><w:r><w:commentReference w:id="2"/></w:r></w:p>',
+    )
   })
 
   it('tracks a cross-paragraph range spelled with single quotes', async () => {

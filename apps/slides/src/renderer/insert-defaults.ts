@@ -1,7 +1,7 @@
 /**
  * Insert-menu default frames measured on PowerPoint for Mac (960 x 540 and 720 x 540 pt decks):
- *  - Equation: a 1 in square text box centered on the slide, wrap="none" + spAutoFit so it
- *    follows the typed math, Cambria Math italic at the 18 pt body default.
+ *  - Equation: asked for in a 1 in square centered on the slide; the box is then fitted to the
+ *    equation around that centre.
  *  - Chart / SmartArt: a graphic frame 2/3 of the slide width in a 3:2 aspect, centered
  *    (640 x 426.7 pt on 16:9, 480 x 320 pt on 4:3 — width-relative, not height-relative).
  *  - Slide / Section Zoom: thumbnails at 1/4 of the slide size, centered; several tiles
@@ -21,9 +21,6 @@ export interface InsertFrame {
 }
 
 export const EQUATION_BOX_PX = Math.round(72 * PX_PER_PT)
-export const EQUATION_FONT_PT = 18
-export const EQUATION_FONT_FAMILY = 'Cambria Math'
-export const EQUATION_BODY_PR = { wrap: 'none', autoFit: 'resize' } as const
 
 /** widthPx is always the FIT_WIDTH viewport; scale = viewport px per 96 dpi px, so absolute pt sizes multiply by it */
 type SlideSize = { widthPx: number; heightPx: number; scale: number }

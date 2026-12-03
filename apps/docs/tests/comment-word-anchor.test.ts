@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
 import { editorExtensions } from '../src/renderer/editor/extensions'
-import { wordRangeAtCaret } from '../src/renderer/editor/comments'
+import { commentRangeAtCaret, wordRangeAtCaret } from '../src/renderer/editor/comments'
 
 interface JsonNode {
   type: string
@@ -95,6 +95,43 @@ describe('wordRangeAtCaret', () => {
     setCaret(ed, 5) // "done|."
     const range = wordRangeAtCaret(ed)
     expect(range && textAt(ed, range)).toBe('done')
+    ed.destroy()
+  })
+})
+
+describe('commentRangeAtCaret', () => {
+  const at = (content: JsonNode[], pos: number) => {
+    const ed = createEditor(content)
+    setCaret(ed, pos)
+    const range = commentRangeAtCaret(ed)
+    const found = range && textAt(ed, range)
+    ed.destroy()
+    return found
+  }
+
+  it('is the word at the caret when there is one', () => {
+    expect(at([para(text('alpha beta gamma'))], 3)).toBe('alpha')
+  })
+
+  it('between two spaces takes the word before the caret, and the one after when none is before', () => {
+    // "alpha  beta": the caret between the two spaces
+    expect(at([para(text('alpha  beta'))], 7)).toBe('alpha')
+    // "  beta": nothing before the caret
+    expect(at([para(text('  beta'))], 2)).toBe('beta')
+    // after a full stop and a space the sentence's last word is nearest
+    expect(at([para(text('End. '))], 6)).toBe('End')
+  })
+
+  it('in text without a word takes the nearest character, and nothing in a paragraph without text', () => {
+    expect(at([para(text('... ---'))], 5)).toBe(' ')
+    expect(at([para({ type: 'hardBreak' })], 1)).toBeNull()
+    expect(at([para()], 1)).toBeNull()
+  })
+
+  it('is nothing for a selection', () => {
+    const ed = createEditor([para(text('alpha beta'))])
+    ed.view.dispatch(ed.state.tr.setSelection(TextSelection.create(ed.state.doc, 1, 4)))
+    expect(commentRangeAtCaret(ed)).toBeNull()
     ed.destroy()
   })
 })

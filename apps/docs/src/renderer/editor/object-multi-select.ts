@@ -4,6 +4,7 @@ import { NodeSelection, Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import type { TextboxDisplay } from '@genoffice/docx-engine'
 import { shapeWrapOf } from './floating-z-order'
+import { selectBoxAt, selectedBoxIndex } from './selected-box'
 
 /** what a moved shape's offsets measure from, per axis */
 export interface OffsetFrame {
@@ -27,6 +28,8 @@ export interface GroupMemberSource {
   /** the anchor's offsets, EMU */
   xEmu: number
   yEmu: number
+  /** carried behind a paragraph of text (a shape that left a table cell with it), not behind another drawing */
+  behindText?: boolean
 }
 
 /**
@@ -36,14 +39,29 @@ export interface GroupMemberSource {
  */
 interface ObjectSelectState {
   primary: number
-  extras: number[]
+  /** the drawing the primary was when it is one of several in its paragraph: another one pressed there ends the selection */
+  primaryBox: number | null
+  extras: ObjectUnit[]
   /**
    * The other objects of a drag in progress. A drop can move the dragged
    * object's node, which ends the selection; these keep following the
    * document so the drop can take them along.
    */
-  held: number[]
+  held: ObjectUnit[]
 }
+
+/**
+ * One selected object: a node, or one drawing (`box`, its index among the
+ * node's boxes) of a paragraph that anchors several, which the page holds as
+ * one node.
+ */
+export interface ObjectUnit {
+  pos: number
+  box: number | null
+}
+
+export const sameUnit = (a: ObjectUnit, b: ObjectUnit): boolean =>
+  a.pos === b.pos && a.box === b.box
 
 const key = new PluginKey<ObjectSelectState | null>('docObjectMultiSelect')
 
@@ -63,55 +81,138 @@ export function isFloatingObject(node: PmNode | null | undefined): boolean {
   return node.attrs.blockType === 'image' && !!node.attrs.imageWrap
 }
 
-function primaryOf(state: EditorState): number | null {
-  const sel = state.selection
-  return sel instanceof NodeSelection && isFloatingObject(sel.node) ? sel.from : null
+/** one drawing among those of its paragraph: it floats on an anchor of its own */
+export function isSharedDrawing(node: PmNode | null | undefined, box: number): boolean {
+  if (node?.type.name !== 'docProtected') return false
+  const boxes = node.attrs.textboxes as TextboxDisplay[] | null
+  if (!Array.isArray(boxes) || boxes.length < 2 || isFileGroup(boxes)) return false
+  return !!boxes[box]?.floating && !boxes[box].grouped
 }
 
-/** the selected floating objects, the primary one first; empty when the selection is not on one */
-export function selectedObjectPositions(state: EditorState): number[] {
+const isUnit = (doc: PmNode, unit: ObjectUnit): boolean =>
+  unit.box === null
+    ? isFloatingObject(doc.nodeAt(unit.pos))
+    : isSharedDrawing(doc.nodeAt(unit.pos), unit.box)
+
+/** `box` of the node at `pos` as a unit of the selection; null when it is not an object selected with others */
+export function objectUnitAt(doc: PmNode, pos: number, box: number | null): ObjectUnit | null {
+  const node = doc.nodeAt(pos)
+  if (isFloatingObject(node)) return { pos, box: null }
+  return box !== null && isSharedDrawing(node, box) ? { pos, box } : null
+}
+
+/** where the selection's node stands when it is an object, or holds the drawings of a shared paragraph */
+function primaryPosOf(state: EditorState): number | null {
+  const sel = state.selection
+  if (!(sel instanceof NodeSelection)) return null
+  if (isFloatingObject(sel.node)) return sel.from
+  const boxes = sel.node.attrs.textboxes as TextboxDisplay[] | null
+  return Array.isArray(boxes) && boxes.some((_, i) => isSharedDrawing(sel.node, i))
+    ? sel.from
+    : null
+}
+
+function primaryOf(state: EditorState): ObjectUnit | null {
+  const pos = primaryPosOf(state)
+  if (pos === null) return null
+  return objectUnitAt(state.doc, pos, selectedBoxIndex(state))
+}
+
+/** the objects riding along with `primary`; null when the selection has moved on from them */
+function ridingWith(state: EditorState, primary: ObjectUnit): ObjectSelectState | null {
+  const s = key.getState(state)
+  return s && s.primary === primary.pos && s.primaryBox === primary.box ? s : null
+}
+
+/**
+ * The selected objects, the primary one first; empty when the selection is
+ * not on one. A drawing pressed among those of its paragraph is one, alone or
+ * with others.
+ */
+export function selectedObjectUnits(state: EditorState): ObjectUnit[] {
   const primary = primaryOf(state)
   if (primary === null) return []
-  const s = key.getState(state)
-  return s && s.primary === primary ? [primary, ...s.extras] : [primary]
+  const s = ridingWith(state, primary)
+  return s ? [primary, ...s.extras.filter((unit) => !sameUnit(unit, primary))] : [primary]
+}
+
+/** the selected floating objects that are nodes of their own, the primary one first */
+export function selectedObjectPositions(state: EditorState): number[] {
+  return selectedObjectUnits(state).flatMap((unit) => (unit.box === null ? [unit.pos] : []))
+}
+
+/** Selects `units` together, the first as the primary object. */
+export function setObjectUnits(tr: Transaction, units: ObjectUnit[]): Transaction {
+  const [primary, ...extras] = units
+  if (primary === undefined) return tr.setMeta(key, null)
+  const selected =
+    primary.box === null
+      ? tr.setSelection(NodeSelection.create(tr.doc, primary.pos))
+      : selectBoxAt(tr, primary.pos, primary.box)
+  return selected.setMeta(
+    key,
+    extras.length > 0 ? { primary: primary.pos, primaryBox: primary.box, extras, held: [] } : null,
+  )
 }
 
 /** Selects `positions` together, the first as the primary object. */
 export function setObjectSelection(tr: Transaction, positions: number[]): Transaction {
-  const [primary, ...extras] = positions
-  if (primary === undefined) return tr.setMeta(key, null)
-  return tr
-    .setSelection(NodeSelection.create(tr.doc, primary))
-    .setMeta(key, extras.length > 0 ? { primary, extras, held: [] } : null)
+  return setObjectUnits(
+    tr,
+    positions.map((pos) => ({ pos, box: null })),
+  )
+}
+
+/**
+ * `tr` with the objects of `state` selected again: an edit of a selected
+ * object's node would otherwise let go of the ones selected with it.
+ */
+export function keepObjectSelection(tr: Transaction, state: EditorState): Transaction {
+  const units = selectedObjectUnits(state)
+  // one drawing pressed among its paragraph's stays selected through the edit as it is
+  if (units.length === 0 || (units.length === 1 && units[0].box !== null)) return tr
+  return setObjectUnits(tr, units)
 }
 
 /**
  * Shift+click on an object: adds it to the selection, or takes it out when it
  * is already there. False when the object stands alone and stays selected.
  */
-export function toggleObjectSelection(view: EditorView, pos: number): boolean {
+export function toggleObjectUnit(view: EditorView, unit: ObjectUnit): boolean {
   const { state } = view
-  if (!isFloatingObject(state.doc.nodeAt(pos))) return false
-  const current = selectedObjectPositions(state)
+  if (!isUnit(state.doc, unit)) return false
+  const current = selectedObjectUnits(state)
   // a group goes in or comes out whole
-  const unit = [pos, ...groupMates(state.doc, [pos]).filter((p) => p !== pos)]
-  const next = current.includes(pos)
-    ? current.filter((p) => !unit.includes(p))
-    : [...current, ...unit.filter((p) => !current.includes(p))]
+  const mates =
+    unit.box === null
+      ? groupMates(state.doc, [unit.pos])
+          .filter((p) => p !== unit.pos)
+          .map((pos): ObjectUnit => ({ pos, box: null }))
+      : []
+  const whole = [unit, ...mates]
+  const has = (list: ObjectUnit[], u: ObjectUnit) => list.some((other) => sameUnit(other, u))
+  const next = has(current, unit)
+    ? current.filter((u) => !has(whole, u))
+    : [...current, ...whole.filter((u) => !has(current, u))]
   if (next.length === 0) return false
-  view.dispatch(setObjectSelection(state.tr, next))
+  view.dispatch(setObjectUnits(state.tr, next))
   view.focus()
   return true
 }
 
+export function toggleObjectSelection(view: EditorView, pos: number): boolean {
+  return toggleObjectUnit(view, { pos, box: null })
+}
+
 /** Keeps the objects selected with the primary one through the drag that is starting. */
 export function holdObjectSelection(view: EditorView): void {
-  const s = key.getState(view.state)
+  const primary = primaryOf(view.state)
+  const s = primary && ridingWith(view.state, primary)
   if (s && s.extras.length > 0) view.dispatch(view.state.tr.setMeta(key, { ...s, held: s.extras }))
 }
 
 /** The objects held since the drag began, where they are now; the hold ends. */
-export function releaseHeldObjects(view: EditorView): number[] {
+export function releaseHeldObjects(view: EditorView): ObjectUnit[] {
   const s = key.getState(view.state)
   if (!s || s.held.length === 0) return []
   view.dispatch(
@@ -189,9 +290,13 @@ function regroupPasted(trs: readonly Transaction[], state: EditorState): Transac
 function strandedCarried(state: EditorState): Transaction | null {
   const tr = state.tr
   let anchored = false
+  let onText = false
   state.doc.forEach((node, pos) => {
     const member = node.type.name === 'docProtected' && !!node.attrs.member
-    if (node.attrs.carried && !anchored) {
+    const behindText = member && !!(node.attrs.member as GroupMemberSource).behindText
+    const held = behindText ? onText : anchored
+    onText = node.isTextblock || (onText && held && !!node.attrs.carried)
+    if (node.attrs.carried && !held) {
       const down = Math.round(Number(node.attrs.carriedDy ?? 0) * 9525)
       tr.setNodeMarkup(pos, undefined, {
         ...node.attrs,
@@ -272,8 +377,14 @@ function copyObjects(view: EditorView, event: ClipboardEvent, cut: boolean): boo
   // text being edited inside one of the objects is what the user is copying, not the objects
   const nested = (event.target as Element | null)?.closest?.(NESTED_EDITORS)
   if (nested && nested !== view.dom) return false
-  const positions = selectedObjectPositions(view.state)
-  if (positions.length < 2 || !event.clipboardData) return false
+  const units = selectedObjectUnits(view.state)
+  if (units.length < 2 || !event.clipboardData) return false
+  const positions = wholeNodesOf(view.state.doc, units)
+  // one drawing cannot leave its paragraph without the others: nothing is copied or cut
+  if (!positions) {
+    event.preventDefault()
+    return true
+  }
   const slice = objectsSlice(view.state, positions)
   const { dom } = view.serializeForClipboard(slice)
   event.preventDefault()
@@ -282,6 +393,24 @@ function copyObjects(view: EditorView, event: ClipboardEvent, cut: boolean): boo
   event.clipboardData.setData('text/plain', slice.content.textBetween(0, slice.content.size, '\n'))
   if (cut && view.editable) deleteObjects(view, positions)
   return true
+}
+
+/**
+ * The nodes the units cover; null when a paragraph's drawings are only partly
+ * among them. The file writer takes a paragraph's drawings as they were read,
+ * so one of them cannot be removed alone.
+ */
+function wholeNodesOf(doc: PmNode, units: ObjectUnit[]): number[] | null {
+  const out = new Set<number>()
+  for (const unit of units) {
+    if (unit.box !== null) {
+      const boxes = doc.nodeAt(unit.pos)?.attrs.textboxes as TextboxDisplay[] | null
+      const all = boxes?.every((_, i) => units.some((u) => u.pos === unit.pos && u.box === i))
+      if (!all) return null
+    }
+    out.add(unit.pos)
+  }
+  return [...out]
 }
 
 function deleteObjects(view: EditorView, positions: number[]): void {
@@ -298,7 +427,7 @@ function deleteObjects(view: EditorView, positions: number[]): void {
  *   about behind-text objects the DOM target never reaches)
  */
 export function objectMultiSelectPlugin(
-  objectAt: (view: EditorView, event: MouseEvent) => number | null,
+  objectAt: (view: EditorView, event: MouseEvent) => ObjectUnit | null,
 ): Plugin<ObjectSelectState | null> {
   return new Plugin<ObjectSelectState | null>({
     key,
@@ -308,17 +437,25 @@ export function objectMultiSelectPlugin(
         const meta = tr.getMeta(key) as ObjectSelectState | null | undefined
         if (meta !== undefined) return meta
         if (!prev) return null
-        const follow = (positions: number[]) =>
-          positions
-            .map((pos) => tr.mapping.map(pos))
-            .filter((pos) => isFloatingObject(state.doc.nodeAt(pos)))
+        const follow = (units: ObjectUnit[]) =>
+          units
+            .map((unit) => ({ pos: tr.mapping.map(unit.pos), box: unit.box }))
+            .filter((unit) => isUnit(state.doc, unit))
         const primary = tr.mapping.map(prev.primary)
         const held = follow(prev.held)
-        // the selection moved on: only a hold outlives it, until the drag lets go
-        if (primaryOf(state) !== primary)
-          return held.length > 0 ? { primary: primaryOf(state) ?? -1, extras: [], held } : null
-        const extras = follow(prev.extras).filter((pos) => pos !== primary)
-        return extras.length > 0 || held.length > 0 ? { primary, extras, held } : null
+        // picking another drawing of the primary one's paragraph moves on too, on the same node
+        const moved =
+          primaryPosOf(state) !== primary ||
+          (prev.primaryBox !== null && selectedBoxIndex(state) !== prev.primaryBox)
+        // only a hold outlives the selection, until the drag lets go
+        if (moved)
+          return held.length > 0
+            ? { primary: primaryPosOf(state) ?? -1, primaryBox: null, extras: [], held }
+            : null
+        const extras = follow(prev.extras).filter(
+          (unit) => !(unit.pos === primary && unit.box === prev.primaryBox),
+        )
+        return extras.length > 0 || held.length > 0 ? { ...prev, primary, extras, held } : null
       },
     },
     appendTransaction(trs, _old, state) {
@@ -327,12 +464,16 @@ export function objectMultiSelectPlugin(
       const stranded = trs.some((tr) => tr.docChanged) ? strandedCarried(state) : null
       if (stranded) return stranded
       // a group selects whole: picking one member brings the others along
-      const selected = selectedObjectPositions(state)
+      const units = selectedObjectUnits(state)
+      const selected = units.flatMap((unit) => (unit.box === null ? [unit.pos] : []))
       if (selected.length === 0) return null
       const missing = groupMates(state.doc, selected).filter((pos) => !selected.includes(pos))
       if (missing.length === 0) return null
       const held = key.getState(state)?.held ?? []
-      const tr = setObjectSelection(state.tr, [...selected, ...missing])
+      const tr = setObjectUnits(state.tr, [
+        ...units,
+        ...missing.map((pos): ObjectUnit => ({ pos, box: null })),
+      ])
       return held.length > 0
         ? tr.setMeta(key, { ...(tr.getMeta(key) as ObjectSelectState), held })
         : tr
@@ -342,20 +483,24 @@ export function objectMultiSelectPlugin(
         const stops = carriedStopsOf(state.doc)
         const s = key.getState(state)
         if (!s && stops.length === 0) return null
-        const extras = (s?.extras ?? []).flatMap((pos) => {
-          const node = state.doc.nodeAt(pos)
-          return node
-            ? [Decoration.node(pos, pos + node.nodeSize, { class: 'doc-multi-selected' })]
-            : []
-        })
+        // one drawing of a shared paragraph is framed on its own box, not on the node
+        const extras = selectedObjectUnits(state)
+          .slice(1)
+          .flatMap(({ pos, box }) => {
+            const node = box === null ? state.doc.nodeAt(pos) : null
+            return node
+              ? [Decoration.node(pos, pos + node.nodeSize, { class: 'doc-multi-selected' })]
+              : []
+          })
         return DecorationSet.create(state.doc, [...stops, ...extras])
       },
       // Delete takes every selected object, not only the primary one
       handleKeyDown(view, event) {
         if (event.key !== 'Backspace' && event.key !== 'Delete') return false
-        const positions = selectedObjectPositions(view.state)
-        if (positions.length < 2 || !view.editable) return false
-        deleteObjects(view, positions)
+        const units = selectedObjectUnits(view.state)
+        if (units.length < 2 || !view.editable) return false
+        const positions = wholeNodesOf(view.state.doc, units)
+        if (positions) deleteObjects(view, positions)
         return true
       },
     },
@@ -368,22 +513,28 @@ export function objectMultiSelectPlugin(
         if ((event.button !== 0 && !menu) || !view.editable) return
         // a grip of the selected object resizes or turns it, whatever keys are held
         if ((event.target as Element | null)?.closest?.(OBJECT_GRIPS)) return
-        const selected = selectedObjectPositions(view.state)
+        const selected = selectedObjectUnits(view.state)
         if (selected.length === 0) return
         const adding = !menu && (event.shiftKey || event.metaKey || event.ctrlKey)
         if (!adding && selected.length < 2) return
-        const pos = objectAt(view, event)
-        if (pos === null || !isFloatingObject(view.state.doc.nodeAt(pos))) return
+        const hit = objectAt(view, event)
+        const unit = hit && objectUnitAt(view.state.doc, hit.pos, hit.box)
+        if (!unit) return
         if (adding) {
           event.preventDefault()
           event.stopPropagation()
-          toggleObjectSelection(view, pos)
-        } else if (selected.includes(pos) && pos !== selected[0]) {
+          toggleObjectUnit(view, unit)
+        } else if (selected.some((u) => sameUnit(u, unit))) {
           // a press on one of the selected objects grabs them all: it becomes
           // the primary one and the press goes on to the drag handlers
-          view.dispatch(
-            setObjectSelection(view.state.tr, [pos, ...selected.filter((p) => p !== pos)]),
-          )
+          if (!sameUnit(unit, selected[0]))
+            view.dispatch(
+              setObjectUnits(view.state.tr, [unit, ...selected.filter((u) => !sameUnit(u, unit))]),
+            )
+        } else if (unit.pos === selected[0].pos) {
+          // another drawing of the primary one's paragraph: the node selection
+          // does not move, so the selection has to be told it is over
+          view.dispatch(view.state.tr.setMeta(key, null).setMeta('addToHistory', false))
         }
       }
       // ahead of the handlers that copy the primary object alone
@@ -393,8 +544,10 @@ export function objectMultiSelectPlugin(
       view.dom.addEventListener('mousedown', onDown, true)
       view.dom.addEventListener('copy', onClipboard, true)
       view.dom.addEventListener('cut', onClipboard, true)
+      let framed: HTMLElement[] = []
       return {
         update: (current, prev) => {
+          framed = frameSelectedDrawings(current, framed)
           if (current.state.doc === prev.doc || carriedStopsOf(current.state.doc).length === 0)
             return
           // a dispatch from inside the update would re-enter the view
@@ -403,6 +556,7 @@ export function objectMultiSelectPlugin(
           })
         },
         destroy: () => {
+          for (const el of framed) el.classList.remove(BOX_SELECTED)
           view.dom.removeEventListener('mousedown', onDown, true)
           view.dom.removeEventListener('copy', onClipboard, true)
           view.dom.removeEventListener('cut', onClipboard, true)
@@ -410,6 +564,40 @@ export function objectMultiSelectPlugin(
       }
     },
   })
+}
+
+const BOX_SELECTED = 'doc-box-selected'
+
+/** the element that shows one drawing of the node at `pos` */
+export function drawingElement(view: EditorView, unit: ObjectUnit): HTMLElement | null {
+  if (unit.box === null) return null
+  const dom = view.nodeDOM(unit.pos)
+  if (!(dom instanceof HTMLElement)) return null
+  return dom.querySelectorAll<HTMLElement>('.doc-textbox')[unit.box] ?? null
+}
+
+let drawingLookups = 0
+/** how many drawings the selection frames have looked up on the page so far */
+export const frameLookupCount = (): number => drawingLookups
+
+/**
+ * The frames on the drawings of shared paragraphs that are selected with
+ * other objects. The node view redraws its boxes on its own, so the class is
+ * put back after every update: one lookup per such drawing, none while there
+ * is none.
+ */
+function frameSelectedDrawings(view: EditorView, framed: HTMLElement[]): HTMLElement[] {
+  const units = key.getState(view.state) ? selectedObjectUnits(view.state) : []
+  const drawings = units.length > 1 ? units.filter((unit) => unit.box !== null) : []
+  if (drawings.length === 0 && framed.length === 0) return framed
+  const next = drawings.flatMap((unit) => {
+    drawingLookups++
+    const el = drawingElement(view, unit)
+    return el ? [el] : []
+  })
+  for (const el of framed) if (!next.includes(el)) el.classList.remove(BOX_SELECTED)
+  for (const el of next) el.classList.add(BOX_SELECTED)
+  return next
 }
 
 /** the editors of text inside an object: a text box's, a table cell's */

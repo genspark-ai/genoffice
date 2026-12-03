@@ -51,6 +51,7 @@ validates against a fixture deck, and that the files contain no CJK text.
 | `e_LINE`     | a straight connector on slide 0 |
 | `e_GROUP`    | a group on slide 0              |
 | `e_CHILD`    | a direct child of that group    |
+| `e_DIAGRAM`  | a real diagram on slide 0       |
 | `SECTION_ID` | an existing section GUID        |
 
 The fixture deck has exactly two slides (indices 0 and 1; durable ids `s_1`

@@ -248,6 +248,14 @@ describe('motion paths', () => {
     expect(done.dx).toBeCloseTo(0.5 * W, 5)
   })
 
+  it('a path that starts away from the node, as a reversed one does, starts the node there and ends where it sits', () => {
+    const steps = buildSteps([
+      item({ sourceId: 'a', effect: 'motionPath', motionPath: 'M 0.25 0 L 0 0', durationMs: 1000 }),
+    ])
+    expect(computeNodeStates(steps, 0, 0.001, H, W).get('a')!.dx).toBeCloseTo(0.25 * W, 2)
+    expect(computeNodeStates(steps, 1, null, H, W).get('a')!.dx).toBeCloseTo(0, 5)
+  })
+
   it('legacy items without motionPath fall back to the default path (no crash)', () => {
     const steps = buildSteps([item({ sourceId: 'a', effect: 'motionPath', durationMs: 1000 })])
     const done = computeNodeStates(steps, 1, null, H, W).get('a')!

@@ -20,6 +20,7 @@ Elke editor kan het AI-paneel oproepen: selecteer iets, geef een instructie en z
 - **PDF**: vragen en antwoorden en samenvattingen op basis van geselecteerde tekst of pagina's.
 - **Markdown / HTML**: herschrijven, uitbreiden, vertalen.
 - **Start ▸ Ask AI** antwoordt uit uw bestanden met ster en citeert ze — het kennisbank-paneel heeft een eigen sectie in het hoofdstuk Start, en het AI-paneel van Docs heeft dezelfde vaardigheid.
+- In het Ask-invoerveld opent het typen van **@** de bestandskiezer van de kennisbank, om een bestand in de vraag te refereren.
 
 ## Terugdraaien en veiligheid
 

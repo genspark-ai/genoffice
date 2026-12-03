@@ -3,7 +3,8 @@ import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { EditorView } from '@tiptap/pm/view'
 import { insideFloatTable, isPageTurn } from './pagination-gaps'
-import { pageReaderShadow } from '../pagination-cuts'
+import { pageReaderShadow, topPushAt, type PageCut } from '../pagination-cuts'
+import type { FloatBox as MeasuredFloat } from '../pagination-types'
 import { appliedFloatShift } from './layout-health'
 import { TopLevelPositions } from './top-level-pos'
 import {
@@ -50,13 +51,16 @@ export interface ObstacleRect {
   bottom: number
   /** wrapTopAndBottom band: a pushed paragraph keeps its space-before below it */
   band?: boolean
-  /** header drawing reaching into the body: lines flow beside it one by one
-   *  (a float inside the paragraph), not the whole paragraph at one gap */
+  /** placed on the page, not from an anchor paragraph (a header drawing
+   *  reaching into the body, a page-placed frame): lines flow past it one by
+   *  one (a float inside the paragraph), not the whole paragraph at one gap */
   perLine?: boolean
 }
 
 /** smallest free row (px) between bands worth laying paragraphs into */
 const MIN_BAND_GAP = 4
+/** Word lays no line, empty ones included, into a side gap under 0.25in (probe 2026-11-26) */
+export const MIN_SIDE_GAP_PX = 24
 
 export interface LinePlacement {
   top: number
@@ -67,9 +71,10 @@ export interface LinePlacement {
 /**
  * Word's per-line wrap rule (probes 2026-10-13): a line that crosses a
  * side-wrapped drawing takes the widest free gap of its column when the gap
- * holds the line's first word (no fixed minimum: a 40pt gap took a 25pt
- * word, a 60pt gap refused a 90pt one), else it moves down to the bottom of
- * the drawing that blocks it (not a whole-line step) and tries again.
+ * holds the line's first word and is at least 0.25in wide (a 40pt gap took a
+ * 25pt word, a 60pt gap refused a 90pt one, a 17.7pt gap refused "is"), else
+ * it moves down to the bottom of the drawing that blocks it (not a whole-line
+ * step) and tries again.
  */
 export function placeLine(
   rects: readonly ObstacleRect[],
@@ -80,7 +85,7 @@ export function placeLine(
   needW: number,
 ): LinePlacement {
   let y = top
-  const need = Math.max(needW, 1)
+  const need = Math.max(needW, MIN_SIDE_GAP_PX)
   for (let guard = 0; guard < 64; guard++) {
     const hit = rects.filter(
       (r) => r.top < y + lineH && r.bottom > y && r.right > colLeft && r.left < colRight,
@@ -182,10 +187,126 @@ interface FloatSpec {
   side: 'left' | 'right'
   width: number
   height: number
+  /** flow px between the previous float of the paragraph (or its first line top) and this one */
+  lead?: number
 }
 
 /** header obstacles of a page (hfBodyObstacles): column px, y from the page's body top */
 export type HeaderObstaclesOf = (pageIdx: number) => readonly ObstacleRect[]
+
+/** wrapped boxes positioned on each page (pageBoxObstacles): pm px, y from the page's body top */
+export type PageBoxObstacles = ReadonlyMap<number, readonly ObstacleRect[]>
+
+/**
+ * Word keeps a wrapped drawing placed against the page or margin at that
+ * place on its anchor's page and lays every line of the page around it, the
+ * lines above the anchor included. The anchor's page comes from the previous
+ * pass's cuts, like the header obstacles. A wrapTopAndBottom box takes the
+ * whole column width; pages laid out in columns are left alone.
+ */
+export function pageBoxObstacles(
+  pm: HTMLElement,
+  factor: number,
+  cuts: readonly PageCut[],
+  floats: readonly MeasuredFloat[],
+  firstPagePush: number,
+): Map<number, ObstacleRect[]> {
+  const out = new Map<number, ObstacleRect[]>()
+  let frame: { left: number; colLeft: number; colRight: number } | undefined
+  cuts.forEach((cut, page) => {
+    if (cut.regions) return
+    for (const i of cut.boxes) {
+      const f = floats[i]
+      if (!f || !f.pageRelV || f.pinned || !f.el.isConnected) continue
+      const band = f.el.dataset.pageBand === '1'
+      if (!band && f.el.dataset.wrapSide !== '1') continue
+      if (!frame) {
+        const r = pm.getBoundingClientRect()
+        const cs = getComputedStyle(pm)
+        const colLeft = parseFloat(cs.paddingLeft) || 0
+        frame = {
+          left: r.left,
+          colLeft,
+          colRight: r.width / factor - (parseFloat(cs.paddingRight) || 0),
+        }
+      }
+      const r = f.el.getBoundingClientRect()
+      const [l, rr, t, b] = band ? [0, 0, 0, 0] : distOf(f.el)
+      const push = f.pageRelFromPage ? (topPushAt(cuts, page) ?? firstPagePush) : 0
+      const top = f.top - f.anchorTop - push
+      const left = (r.left - frame.left) / factor
+      const rect: ObstacleRect = band
+        ? {
+            left: frame.colLeft,
+            right: frame.colRight,
+            top,
+            bottom: top + f.height,
+            band: true,
+            perLine: true,
+          }
+        : {
+            left: left - l,
+            right: left + r.width / factor + rr,
+            top: top - t,
+            bottom: top + f.height + b,
+            perLine: true,
+          }
+      const list = out.get(page)
+      if (list) list.push(rect)
+      else out.set(page, [rect])
+    }
+  })
+  return out
+}
+
+/**
+ * Rows of obstacles no line fits beside: a band, or side-wrapped frames that
+ * cover the column between them. Each row runs from an obstacle's top to the
+ * first place a line fits again (placeLine), so a frame that leaves a gap
+ * lower down blocks only the rows above the gap.
+ */
+export function blockedRows(
+  rects: readonly ObstacleRect[],
+  colLeft: number,
+  colRight: number,
+  lineH: number,
+): ObstacleRect[] {
+  const out: ObstacleRect[] = []
+  for (const top of [...new Set(rects.map((o) => o.top))].sort((a, b) => a - b)) {
+    const last = out[out.length - 1]
+    if (last && top < last.bottom) continue
+    const bottom = placeLine(rects, top, lineH, colLeft, colRight, 0).top
+    if (bottom > top) out.push({ left: colLeft, right: colRight, top, bottom })
+  }
+  return out
+}
+
+/**
+ * The bands a paragraph's later lines run into: those starting below its
+ * first line (`from`) and above its last (`to`), merged where the row between
+ * two holds no line.
+ */
+export function bandSpans(
+  bands: readonly ObstacleRect[],
+  from: number,
+  to: number,
+  lineH: number,
+): Array<[number, number]> {
+  const out: Array<[number, number]> = []
+  for (const o of [...bands].sort((a, b) => a.top - b.top)) {
+    if (o.top < from || o.top >= to || o.bottom <= o.top) continue
+    const last = out[out.length - 1]
+    if (last && o.top - last[1] < lineH) last[1] = Math.max(last[1], o.bottom)
+    else out.push([o.top, o.bottom])
+  }
+  return out
+}
+
+/** what a pass seeded, to tell whether the next one would seed the same */
+export const pageBoxObstaclesSig = (m: PageBoxObstacles): string =>
+  Array.from(m, ([page, rects]) =>
+    [page, ...rects.flatMap((r) => [r.left, r.right, r.top, r.bottom].map(Math.round))].join(','),
+  ).join(';')
 
 // last values written per element: a follow-up pass is only worth scheduling
 // when this pass decided differently, not when it re-asserts a value another
@@ -217,6 +338,7 @@ export function syncWrapObstacles(
   pageLeads: ReadonlyMap<Element, number> = new Map(),
   /** header drawings reaching into each page's body: seeded at every page start */
   headerObstaclesOf?: HeaderObstaclesOf,
+  pageBoxes?: PageBoxObstacles,
 ): boolean {
   const pmRect = pm.getBoundingClientRect()
   const rel = (r: DOMRect): ObstacleRect => ({
@@ -232,9 +354,11 @@ export function syncWrapObstacles(
   const floats: FloatBox[] = []
   // the canvas padding is the first page's margins; the header rectangles of
   // a page are column px from its body top (the gap widget's bottom edge)
-  const pmCs = headerObstaclesOf ? getComputedStyle(pm) : null
+  const pmCs = headerObstaclesOf || pageBoxes?.size ? getComputedStyle(pm) : null
   const colLeftPm = pmCs ? parseFloat(pmCs.paddingLeft) || 0 : 0
   const seedHeader = (pageIdx: number, bodyTop: number) => {
+    for (const o of pageBoxes?.get(pageIdx) ?? [])
+      rects.push({ ...o, top: o.top + bodyTop, bottom: o.bottom + bodyTop })
     if (!headerObstaclesOf) return
     for (const o of headerObstaclesOf(pageIdx)) {
       rects.push({
@@ -339,24 +463,31 @@ export function syncWrapObstacles(
       ),
     )
   }
-  for (const f of lineFloats) {
+  lineFloats.forEach((f, i) => {
     const range = positions.of(f.el)
-    if (!range) continue
-    const style = `float:${f.side};width:${px(f.width)};height:${px(f.height)}`
-    decos.push(
-      Decoration.widget(
-        range.from + 1,
-        () => {
-          const span = document.createElement('span')
-          span.className = 'doc-hf-wrap-float'
-          span.contentEditable = 'false'
-          span.style.cssText = style
-          return span
-        },
-        { side: -1, key: `hf-float-${style}` },
-      ),
-    )
-  }
+    if (!range) return
+    const box = `float:${f.side};width:${px(f.width)};height:${px(f.height)}`
+    // a zero-width float lowers the box: a margin would shorten the lines above it
+    const styles =
+      f.lead === undefined
+        ? [box]
+        : [`float:${f.side};clear:${f.side};width:0;height:${px(f.lead)}`, `${box};clear:${f.side}`]
+    for (const style of styles) {
+      decos.push(
+        Decoration.widget(
+          range.from + 1,
+          () => {
+            const span = document.createElement('span')
+            span.className = 'doc-hf-wrap-float'
+            span.contentEditable = 'false'
+            span.style.cssText = style
+            return span
+          },
+          { side: -1, key: `hf-float-${f.lead === undefined ? '' : `${i}-`}${style}` },
+        ),
+      )
+    }
+  })
   const prev = key.getState(view.state)
   const prevKeys = (prev ? prev.find() : []).map(specKey).join('|')
   const nextKeys = decos.map(specKey).join('|')
@@ -798,21 +929,28 @@ const isWrapper = (el: Element | null): boolean =>
   el.classList.contains('doc-protected-floating') &&
   !el.classList.contains('doc-protected-pagepinned')
 
-function firstWord(el: HTMLElement): Range | null {
+/** the first word's fragments; an inline page gap splits its text node in two */
+export function firstWord(el: HTMLElement): Range[] {
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
     acceptNode: (n) =>
-      /\S/.test(n.nodeValue ?? '') && !n.parentElement?.closest('.doc-textbox, .doc-anchor-strut')
-        ? NodeFilter.FILTER_ACCEPT
-        : NodeFilter.FILTER_SKIP,
+      n.parentElement?.closest('.doc-textbox, .doc-anchor-strut, .page-gap')
+        ? NodeFilter.FILTER_REJECT
+        : NodeFilter.FILTER_ACCEPT,
   })
-  const node = walker.nextNode() as Text | null
-  if (!node) return null
-  const m = /^(\s*)(\S+)/.exec(node.nodeValue ?? '')
-  if (!m) return null
-  const range = document.createRange()
-  range.setStart(node, m[1].length)
-  range.setEnd(node, m[1].length + m[2].length)
-  return range
+  const out: Range[] = []
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    const text = node.nodeValue ?? ''
+    const m = out.length ? /^()(\S*)/.exec(text) : /^(\s*)(\S+)/.exec(text)
+    if (!m) continue
+    if (m[2]) {
+      const range = document.createRange()
+      range.setStart(node, m[1].length)
+      range.setEnd(node, m[1].length + m[2].length)
+      out.push(range)
+    }
+    if (m[1].length + m[2].length < text.length) break
+  }
+  return out
 }
 
 function placeParagraph(
@@ -854,13 +992,43 @@ function placeParagraph(
     (o) => o.top < top + lineH && o.bottom > top && o.right > colLeft && o.left < colRight,
   )
   const external = hits.length > 0
-  if (!external && imgs.length === 0) return false
+  // a paragraph that starts above page-placed frames and runs into them
+  // resumes below them: a column-wide float inside the paragraph, lowered to
+  // the frames (lines beside a frame that leaves a gap stay as they are)
+  if (!external && imgs.length === 0) {
+    const spans = bandSpans(
+      blockedRows(
+        rects.filter((o) => o.perLine && o.right > colLeft && o.left < colRight),
+        colLeft,
+        colRight,
+        lineH,
+      ),
+      top + lineH,
+      // the last line's bottom, less a pixel: only a line box that really
+      // overlaps the frames is moved below them, and with it the paragraph's
+      // end, so the float never reaches into the next block
+      r.bottom - (parseFloat(cs.borderBottomWidth) || 0) - (parseFloat(cs.paddingBottom) || 0) - 1,
+      lineH,
+    )
+    let from = top
+    for (const [a, b] of spans) {
+      lineFloats.push({
+        el,
+        side: 'left',
+        width: colRight - colLeft,
+        height: b - a,
+        lead: a - from,
+      })
+      from = b
+    }
+    return spans.length > 0
+  }
   // summed fragment widths: layout-independent even when an earlier pass
   // left the word broken across lines in a too-narrow gap
-  const word = firstWord(el)
-  const needW = word
-    ? Array.from(word.getClientRects()).reduce((w, r) => w + r.width, 0) / factor
-    : 0
+  const needW =
+    firstWord(el)
+      .flatMap((word) => Array.from(word.getClientRects()))
+      .reduce((w, r) => w + r.width, 0) / factor
   // the paragraph's own run pictures become overlays at their anchor offsets
   // (data-obs-mode CSS); their rectangles join the obstacle set from here on
   const marginLeft = parseFloat(cs.getPropertyValue('--doc-margin-left')) || 0

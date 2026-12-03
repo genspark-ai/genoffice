@@ -1,9 +1,10 @@
 /**
- * A section break brings a save of its own. A Save pressed before that save
- * has finished queues behind it, and used to be built from the document as it
- * was before the first save reloaded it: the file lost the break and held one
- * paragraph twice. Both ways to a break are driven here with no wait before
- * the Save.
+ * A section break from the Layout tab brings a save of its own. A Save pressed
+ * before that save has finished queues behind it, and used to be built from
+ * the document as it was before the first save reloaded it: the file lost the
+ * break and held one paragraph twice. Both ways to a break are driven here
+ * with no wait before the Save; the break of "This point forward" is saved by
+ * that Save alone.
  */
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import JSZip from 'jszip'

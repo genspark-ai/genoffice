@@ -7,7 +7,12 @@
  */
 // Deep import: preset-geometry is dependency-free, keeping the heavy render/engine
 // sources out of every consumer app's type graph
-import { isPillPreset, presetPath, presetPolygon } from '@genoffice/pptx-render/preset-geometry'
+import {
+  actionButtonPath,
+  isPillPreset,
+  presetPath,
+  presetPolygon,
+} from '@genoffice/pptx-render/preset-geometry'
 
 export interface ShapeGalleryShape {
   prst: string
@@ -223,8 +228,9 @@ export function shapePreviewPath(prst: string, w: number, h: number): string | n
   }
   const poly = presetPolygon(prst, w, h)
   if (poly) return polygonPathD(poly)
-  const path = presetPath(prst, w, h)
-  if (path) return [path.path, path.fillPath, path.strokePath].filter(Boolean).join(' ')
+  const path = presetPath(prst, w, h) ?? actionButtonPath(prst, w, h)
+  if (path)
+    return [path.path, path.fillPath, path.strokePath, path.shadePath].filter(Boolean).join(' ')
   // Alternate Process is a rounded rectangle, not a pill like Terminator
   if (prst === 'roundRect' || prst === 'flowChartAlternateProcess')
     return roundRectPathD(w, h, Math.min(w, h) * 0.16667)

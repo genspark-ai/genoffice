@@ -8,6 +8,7 @@
  */
 import {
   deleteElement as engineDeleteElement,
+  diagramLook,
   editGroupChildStroke,
   findGroupChild,
   setElementFill,
@@ -22,6 +23,8 @@ import {
   requireFinite,
   requireGradientStops,
   requireHexColor,
+  formatDiagram,
+  resolveDiagram,
   resolveElement,
   resolveGroup,
   resolveGroupChildId,
@@ -45,6 +48,11 @@ register({
 })
 
 // ── setFill ─────────────────────────────────────────────────────────────
+const diagramOnly = (name: string, what: string): GuidedError =>
+  new GuidedError(`op "${name}": the steps of a diagram take ${what}, set for all of them at once.`)
+const unchanged = (name: string, id: string): GuidedError =>
+  new GuidedError(`op "${name}": diagram "${id}" already has this. Nothing was changed.`)
+
 register({
   name: 'setFill',
   validate(op, ctx) {
@@ -64,10 +72,22 @@ register({
       resolveGroup(op, index, slide.elements)
       return
     }
+    if (resolveDiagram(ctx, op)) {
+      if (typeof op.fill !== 'string' || op.fill === 'none')
+        throw diagramOnly('setFill', 'a solid fill colour')
+      return
+    }
     resolveElement(ctx, op, { types: ['text', 'shape'], allowPart: true })
   },
   apply(op, ctx): OpRecord {
     const fill = op.fill as string | GradientFillPatch
+    const diagram = resolveDiagram(ctx, op)
+    if (diagram) {
+      if (!formatDiagram(ctx, op, diagram, { fill: fill as string })) {
+        throw unchanged('setFill', diagram.el.id)
+      }
+      return { op, after: fill }
+    }
     if (op.group) {
       const { index, slide } = resolveSlide(ctx, op)
       const groupId = resolveGroup(op, index, slide.elements)
@@ -117,11 +137,37 @@ register({
       resolveGroup(op, index, slide.elements)
       return
     }
+    const diagram = resolveDiagram(ctx, op)
+    if (diagram) {
+      // A pick the steps cannot take is refused before anything is written. An op carries a
+      // whole outline, so what was picked is what differs from the outline they have.
+      const stroke = op.stroke as (StrokePatch & { gradient?: unknown }) | null
+      const now = diagramLook(diagram.el).line
+      const other =
+        !stroke ||
+        !!stroke.gradient ||
+        Math.abs(stroke.widthEmu - (now?.widthEmu ?? stroke.widthEmu)) > 1 ||
+        (stroke.dash ?? 'solid') !== (now?.dash ?? 'solid') ||
+        !!stroke.cap ||
+        !!stroke.join ||
+        (!!stroke.compound && stroke.compound !== 'sng')
+      if (other) throw diagramOnly('setStroke', 'an outline colour')
+      return
+    }
     // Pictures are strokable too (picture border)
     resolveElement(ctx, op, { types: ['text', 'shape', 'picture'], allowPart: true })
   },
   apply(op, ctx): OpRecord {
     const patch = op.stroke as StrokePatch | null
+    const diagram = resolveDiagram(ctx, op)
+    if (diagram) {
+      // the width and the dash of a step's outline are its quick style's, not a pick's
+      const lineColor = (patch as { color: string }).color
+      if (!formatDiagram(ctx, op, diagram, { lineColor })) {
+        throw unchanged('setStroke', diagram.el.id)
+      }
+      return { op, after: patch }
+    }
     if (op.group) {
       const { index, slide } = resolveSlide(ctx, op)
       const groupId = resolveGroup(op, index, slide.elements)

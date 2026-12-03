@@ -93,6 +93,52 @@ describe('floating textbox anchor line', () => {
     expect(plain[1].class ?? '').not.toContain('doc-run-lf')
   })
 
+  const strayOf = (attrs: Record<string, unknown>) => {
+    const out = DocProtected.config.renderHTML!.call(
+      DocProtected as never,
+      {
+        node: {
+          attrs: {
+            blockType: 'passthrough',
+            docxIndex: 3,
+            label: 'Text box',
+            textboxes: [{ paras: [], floating: true, widthPx: 37, heightPx: 33 }],
+            strayRuns: [{ text: 'Heading', rtl: true }],
+            strayIndent: { leftTwips: 400, rightTwips: 200, firstLineTwips: 720 },
+            ...attrs,
+          },
+        },
+        HTMLAttributes: {},
+      } as never,
+    ) as unknown as unknown[]
+    return out
+      .slice(2)
+      .find(
+        (c) => Array.isArray(c) && (c[1] as Record<string, string>).class === 'doc-textbox-stray',
+      ) as [string, Record<string, string>, ...unknown[]]
+  }
+
+  it('lays the stray line of a bidi anchor paragraph out right to left', () => {
+    const style = strayOf({ strayBidi: true })[1].style
+    expect(style).toContain('direction:rtl')
+    expect(style).toContain('margin-right:20pt')
+    expect(style).toContain('margin-left:10pt')
+    expect(style).toContain('text-indent:36pt')
+    expect(strayOf({ strayBidi: true, strayAlign: 'left' })[1].style).toContain('text-align:left')
+  })
+
+  it('isolates runs without w:rtl inside the bidi stray line', () => {
+    const stray = strayOf({ strayBidi: true, strayRuns: [{ text: 'Heading' }] })
+    expect((stray[2] as [string, Record<string, string>])[1].class).toBe('doc-ltr-runs')
+  })
+
+  it('keeps the left-to-right stray line as it was', () => {
+    const style = strayOf({})[1].style
+    expect(style).not.toContain('direction')
+    expect(style).toContain('margin-left:20pt')
+    expect(style).toContain('margin-right:10pt')
+  })
+
   it('falls back to the bare strut without a format', () => {
     expect(childTags(spec(null))).toContainEqual(['div', 'doc-anchor-strut'])
   })
@@ -247,5 +293,33 @@ describe('ruleOverlays attribute', () => {
     ] as { keepOnSplit?: boolean; rendered?: boolean }
     expect(attr.keepOnSplit).toBe(false)
     expect(attr.rendered).toBe(false)
+  })
+})
+
+describe('anchor paragraph style on the wrapper', () => {
+  const attrsOf = (extra: Record<string, unknown>) =>
+    (
+      DocProtected.config.renderHTML!.call(
+        DocProtected as never,
+        {
+          node: {
+            attrs: {
+              blockType: 'image',
+              docxIndex: 1,
+              anchorLine: { styleId: 'ListParagraph' },
+              ...extra,
+            },
+          },
+          HTMLAttributes: {},
+        } as never,
+      ) as unknown as [string, Record<string, string>]
+    )[1]
+
+  it('names the style when the wrapper holds the line', () => {
+    expect(attrsOf({ invisibleMarker: true })['data-line-style']).toBe('ListParagraph')
+  })
+
+  it('leaves it off when the line sits beside a side-wrapped picture as its own sibling', () => {
+    expect(attrsOf({ imageWrap: 'square-left' })['data-line-style']).toBeUndefined()
   })
 })

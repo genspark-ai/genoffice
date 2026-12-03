@@ -5,13 +5,18 @@ import {
   copySelected,
   cutSelected,
   deleteSelected,
+  pasteAs,
   pasteParagraphs,
 } from '../src/renderer/clipboard-actions'
+import { flushActiveEdit } from '../src/renderer/active-edit'
+import { restoreEditSelection } from '../src/renderer/TextEditOverlay'
 import { renderSelectionToPngBase64 } from '../src/renderer/selection-image'
 
 vi.mock('../src/renderer/selection-image', () => ({ renderSelectionToPngBase64: vi.fn() }))
 vi.mock('../src/renderer/export-render', () => ({ renderSlidesToPngBase64: vi.fn() }))
 vi.mock('../src/renderer/i18n/locale', () => ({ t: (key: string) => key }))
+vi.mock('../src/renderer/TextEditOverlay', () => ({ restoreEditSelection: vi.fn(() => true) }))
+vi.mock('../src/renderer/active-edit', () => ({ flushActiveEdit: vi.fn(async () => {}) }))
 
 function setup() {
   const api = {
@@ -156,5 +161,79 @@ describe('pasteParagraphs', () => {
     const chars = out.paragraphs.flatMap((p) => p.runs.map((r) => r.text)).join('').length
     expect(chars).toBeLessThanOrEqual(1_000_000)
     expect(pasteParagraphs('a\n'.repeat(60_000)).truncated).toBe(true)
+  })
+})
+
+describe('Paste Special pastes the clipboard as the one format picked', () => {
+  function pasteSetup(over: Record<string, unknown> = {}) {
+    const api = {
+      pasteSlide: vi.fn(async (_op: unknown) => null),
+      pasteElements: vi.fn(async () => ({ slide: {}, sourceIds: ['n1'] })),
+      clipboardExternal: vi.fn(async (only?: string) =>
+        only === 'image'
+          ? { kind: 'image', base64: 'AAAA', ext: 'png' }
+          : { kind: 'text', text: 'one\ntwo' },
+      ),
+      addElement: vi.fn(async (_op: unknown) => ({ slide: {}, sourceId: 't1' })),
+      nativeClipboard: vi.fn(async (_op: string) => {}),
+    }
+    vi.stubGlobal('window', { slidesApi: api })
+    const ctx = {
+      current: 2,
+      selectedSlides: [1, 2],
+      slide: { nodes: [], widthPx: 1280, heightPx: 720 },
+      editing: null,
+      editingCell: null,
+      applySlide: vi.fn(),
+      setSelectedIds: vi.fn(),
+      setEditing: vi.fn(),
+      setStatus: vi.fn(),
+      ...over,
+    } as unknown as ActionCtx
+    return { api, ctx }
+  }
+
+  it('a slide in the mode the format stands for, after the last selected slide', async () => {
+    const { api, ctx } = pasteSetup()
+    await pasteAs(ctx, 'slide-source')
+    expect(api.pasteSlide).toHaveBeenCalledWith(
+      expect.objectContaining({ afterIndex: 2, mode: 'source' }),
+    )
+  })
+
+  it('copied objects as objects, without asking what else the clipboard holds', async () => {
+    const { api, ctx } = pasteSetup()
+    await pasteAs(ctx, 'object')
+    expect(api.pasteElements).toHaveBeenCalledTimes(1)
+    expect(api.clipboardExternal).not.toHaveBeenCalled()
+    expect(ctx.setSelectedIds).toHaveBeenCalledWith(['n1'])
+  })
+
+  it('plain text on the slide as a text box of its lines', async () => {
+    const { api, ctx } = pasteSetup()
+    await pasteAs(ctx, 'text')
+    expect(api.clipboardExternal).toHaveBeenCalledWith('text')
+    expect(api.addElement.mock.calls[0]![0]).toMatchObject({
+      kind: 'textbox',
+      paragraphs: [{ runs: [{ text: 'one' }] }, { runs: [{ text: 'two' }] }],
+    })
+  })
+
+  it('an object picked while text is being edited: the edit is committed, then the object lands on the slide', async () => {
+    const { api, ctx } = pasteSetup({ editing: { sourceId: 's1' } })
+    await pasteAs(ctx, 'object')
+    expect(restoreEditSelection).toHaveBeenCalledTimes(1)
+    expect(flushActiveEdit).toHaveBeenCalledWith(ctx)
+    expect(api.pasteElements).toHaveBeenCalledTimes(1)
+    expect(api.nativeClipboard).not.toHaveBeenCalled()
+  })
+
+  it('text into the text being edited: at the caret, formatted or matching what is there', async () => {
+    const { api, ctx } = pasteSetup({ editing: { sourceId: 's1' } })
+    await pasteAs(ctx, 'html')
+    await pasteAs(ctx, 'text')
+    expect(restoreEditSelection).toHaveBeenCalledTimes(2)
+    expect(api.nativeClipboard.mock.calls.map((c) => c[0])).toEqual(['paste', 'pasteAndMatchStyle'])
+    expect(api.addElement).not.toHaveBeenCalled()
   })
 })

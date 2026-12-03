@@ -70,6 +70,38 @@ describe('comparison settings: formatting', () => {
     expect(xml).not.toContain('w:rPrChange')
     expect(summary).toMatchObject({ formatChanges: 0, changedParagraphs: 0 })
   })
+
+  it('tracks run formatting across repeated-word runs and normalizes ignored case/whitespace per token', async () => {
+    const leftBody =
+      '<w:p><w:r><w:t xml:space="preserve">alpha beta alpha </w:t></w:r>' +
+      '<w:r><w:t>alpha</w:t></w:r>' +
+      '<w:r><w:t xml:space="preserve"> beta alpha</w:t></w:r></w:p>'
+    const rightFmt =
+      '<w:p><w:r><w:t xml:space="preserve">alpha beta alpha </w:t></w:r>' +
+      '<w:r><w:rPr><w:b/></w:rPr><w:t>alpha</w:t></w:r>' +
+      '<w:r><w:t xml:space="preserve"> beta alpha</w:t></w:r></w:p>'
+    const withFmt = await compare({ bodyXml: leftBody }, { bodyXml: rightFmt })
+    expect(withFmt.summary).toMatchObject({ formatChanges: 1, insertions: 0, deletions: 0 })
+    expect(withFmt.xml).toContain('w:rPrChange')
+    expect(withFmt.xml).not.toContain('<w:del ')
+    expect(withFmt.xml).not.toContain('<w:ins ')
+    const withoutFmt = await compare(
+      { bodyXml: leftBody },
+      { bodyXml: rightFmt },
+      { formatting: false },
+    )
+    expect(withoutFmt.summary).toMatchObject({ formatChanges: 0, changedParagraphs: 0 })
+    const caseWsDiff = await compare(
+      { bodyXml: p('Alpha beta  gamma delta one') },
+      { bodyXml: p('alpha   BETA gamma DELTA two') },
+      { caseChanges: false, whiteSpace: false },
+    )
+    expect(caseWsDiff.summary).toMatchObject({
+      changedParagraphs: 1,
+      deletions: 1,
+      insertions: 1,
+    })
+  })
 })
 
 describe('comparison settings: moves', () => {

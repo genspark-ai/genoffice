@@ -186,6 +186,40 @@ describe('ommlToLatex', () => {
     expect(ommlToLatex(omml)).toBe('{x}^{2}+1=0')
   })
 
+  it('decompiles a Word matrix with column settings and control properties', () => {
+    const cell = (value: number) => '<m:e><m:r><m:t>' + value + '</m:t></m:r></m:e>'
+    const matrix =
+      '<m:m><m:mPr><m:mcs><m:mc><m:mcPr><m:count m:val="2"/><m:mcJc m:val="center"/>' +
+      '</m:mcPr></m:mc></m:mcs><m:ctrlPr><w:rPr><w:i/></w:rPr></m:ctrlPr></m:mPr>' +
+      '<m:mr>' +
+      cell(1) +
+      cell(0) +
+      '</m:mr><m:mr>' +
+      cell(0) +
+      cell(1) +
+      '</m:mr></m:m>'
+    const omml =
+      '<m:oMath><m:d><m:dPr><m:begChr m:val="["/><m:endChr m:val="]"/></m:dPr>' +
+      '<m:e>' +
+      matrix +
+      '</m:e></m:d></m:oMath>'
+    expect(ommlToLatex(omml)).toBe('\\begin{bmatrix} 1 & 0 \\\\ 0 & 1 \\end{bmatrix}')
+  })
+
+  it('decompiles a delimited Word equation array as cases', () => {
+    const omml =
+      '<m:oMath><m:d><m:dPr><m:begChr m:val="{"/><m:endChr m:val=""/></m:dPr><m:e>' +
+      '<m:eqArr><m:e><m:r><m:t>a</m:t></m:r></m:e><m:e><m:r><m:t>b</m:t></m:r></m:e></m:eqArr>' +
+      '</m:e></m:d></m:oMath>'
+    expect(ommlToLatex(omml)).toBe('\\begin{cases} a \\\\ b \\end{cases}')
+  })
+
+  it.each(['box', 'borderBox', 'phant'])('keeps a wrapped operator in LaTeX (%s)', (wrapper) => {
+    const run = (text: string) => '<m:r><m:t>' + text + '</m:t></m:r>'
+    const op = '<m:' + wrapper + '><m:e>' + run('=') + '</m:e></m:' + wrapper + '>'
+    expect(ommlToLatex('<m:oMath>' + run('a') + op + run('b') + '</m:oMath>')).toBe('a=b')
+  })
+
   it('returns null for structures outside the subset', () => {
     expect(
       ommlToLatex(

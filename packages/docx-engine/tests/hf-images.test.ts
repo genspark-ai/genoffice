@@ -779,3 +779,40 @@ describe('saving a header whose paragraph mixes text and an inline picture', () 
     expect(hdr).toContain('Confidential')
   })
 })
+
+describe('anchored header pictures sharing an area', () => {
+  const anchor = (id: number, relativeHeight: number, cx: number) =>
+    `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${relativeHeight}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">` +
+    '<wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH>' +
+    '<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>' +
+    `<wp:extent cx="${cx}" cy="190500"/><wp:wrapNone/><wp:docPr id="${id}" name="Picture ${id}"/>` +
+    '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+    '<pic:pic><pic:blipFill><a:blip r:embed="rId1"/></pic:blipFill></pic:pic>' +
+    '</a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>'
+  const header = (runs: string) =>
+    HEADER_XML.replace(
+      /<w:p>[\s\S]*<\/w:hdr>/,
+      `<w:p>${runs}<w:r><w:t>Title</w:t></w:r></w:p></w:hdr>`,
+    )
+
+  it('paint by relativeHeight: the higher one last, whatever the markup order', async () => {
+    const doc = await parseDocx(
+      await buildHeaderLogoDocx(
+        header(anchor(1, 251661312, 381000) + anchor(2, 251659264, 952500)),
+      ),
+    )
+    const images = Object.values(doc.hfParts ?? {})[0].images!
+    expect(images.map((im) => im.widthPx)).toEqual([100, 40])
+    expect(images.map((im) => im.drawing)).toEqual([1, 0])
+  })
+
+  it('markup order stands when it already is the stacking order', async () => {
+    const doc = await parseDocx(
+      await buildHeaderLogoDocx(
+        header(anchor(1, 251659264, 381000) + anchor(2, 251661312, 952500)),
+      ),
+    )
+    const images = Object.values(doc.hfParts ?? {})[0].images!
+    expect(images.map((im) => im.widthPx)).toEqual([40, 100])
+  })
+})

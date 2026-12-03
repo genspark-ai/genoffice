@@ -86,6 +86,18 @@ describe('shape-style fontRef supplies the text color', () => {
     expect((await boxOf(plain))?.textColor).toBeUndefined()
   })
 
+  it('yields to a text color the default paragraph style declares', async () => {
+    const stylesXml =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+      '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/>' +
+      '<w:rPr><w:color w:val="595959"/></w:rPr></w:style></w:styles>'
+    const doc = await parseDocx(
+      await buildDocx({ bodyXml: anchorParagraph(styledWsp('lt1'), SHAPE_URI), stylesXml }),
+    )
+    expect(doc.blocks[0].textboxes?.[0]?.textColor).toBeUndefined()
+  })
+
   it('anchor="ctr" still reaches vAlign alongside the color', async () => {
     expect((await boxOf(styledWsp('lt1')))?.vAlign).toBe('center')
   })
@@ -308,6 +320,42 @@ describe('grouped and sibling pictures', () => {
     ])
     // the original bytes still save verbatim
     expect(img?.xml).toContain('<wpg:wgp')
+  })
+
+  it('a grouped picture keeps its own source crop and placed proportions', async () => {
+    const pic = (id: string, y: number, cy: number, srcRect: string) =>
+      `<pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="Picture ${id}"/><pic:cNvPicPr/></pic:nvPicPr>` +
+      `<pic:blipFill><a:blip r:embed="rId10"/>${srcRect}<a:stretch/></pic:blipFill>` +
+      `<pic:spPr><a:xfrm><a:off x="100000" y="${y}"/><a:ext cx="952500" cy="${cy}"/></a:xfrm>` +
+      `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>`
+    // the child space starts at x = 100000: the pictures sit at the group's left edge
+    const group =
+      `<wpg:wgp ${WPG_NS}><wpg:cNvGrpSpPr/><wpg:grpSpPr>` +
+      `<a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="1905000"/>` +
+      `<a:chOff x="100000" y="0"/><a:chExt cx="952500" cy="1905000"/></a:xfrm></wpg:grpSpPr>` +
+      pic('2', 0, 952500, '<a:srcRect l="50000" b="25000"/>') +
+      pic('3', 952500, 476250, '') +
+      pic('4', 1428750, 476250, '<a:srcRect l="-10000"/>') +
+      `</wpg:wgp>`
+    const para =
+      `<w:p><w:r><w:drawing><wp:inline><wp:extent cx="952500" cy="1905000"/>` +
+      `<wp:docPr id="9" name="Group 9"/><a:graphic><a:graphicData uri="${GROUP_URI}">${group}` +
+      `</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`
+    const doc = await parseDocx(await buildDocx({ bodyXml: para, withImage: true }))
+    const img = doc.blocks[0].runs?.[0]?.image
+    expect(img?.layers).toEqual([
+      {
+        dataUrl: img!.dataUrl,
+        x: 0,
+        y: 0,
+        w: 1,
+        h: 0.5,
+        crop: { l: 0.5, t: 0, r: 0, b: 0.25 },
+        aspect: 1,
+      },
+      { dataUrl: img!.dataUrl, x: 0, y: 0.5, w: 1, h: 0.25 },
+      { dataUrl: img!.dataUrl, x: 0, y: 0.75, w: 1, h: 0.25 },
+    ])
   })
 
   it('a group holding a shape next to its pictures keeps the photo-box route', async () => {
@@ -700,5 +748,65 @@ describe('label group over an inline chart picture', () => {
     expect(centered.blocks[0].strayAlign).toBe('center')
     const plain = await parseDocx(await buildDocx({ bodyXml: paragraph(''), withImage: true }))
     expect(plain.blocks[0].strayAlign).toBeUndefined()
+  })
+})
+
+describe('anchor paragraph direction and side-margin origins', () => {
+  const labelWsp =
+    `<wps:wsp ${WPS_NS}><wps:cNvSpPr/><wps:spPr>` +
+    `<a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="476250"/></a:xfrm>` +
+    `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>` +
+    `<a:solidFill><a:srgbClr val="4472C4"/></a:solidFill></wps:spPr>` +
+    `<wps:txbx><w:txbxContent><w:p><w:r><w:t>1</w:t></w:r></w:p></w:txbxContent></wps:txbx>` +
+    `<wps:bodyPr/></wps:wsp>`
+  const withText = (pPr: string, relH = 'column') =>
+    anchorParagraph(labelWsp, SHAPE_URI)
+      .replace('<w:p>', `<w:p>${pPr}`)
+      .replace('relativeFrom="column"', `relativeFrom="${relH}"`)
+      .replace(/<\/w:p>$/, '<w:r><w:t>Heading</w:t></w:r></w:p>')
+  const blockOf = async (bodyXml: string) =>
+    (await parseDocx(await buildDocx({ bodyXml }))).blocks[0]
+
+  it('flags the stray line of a bidi anchor paragraph, with the visual alignment', async () => {
+    const block = await blockOf(withText('<w:pPr><w:bidi/><w:jc w:val="left"/></w:pPr>'))
+    expect(block.strayRuns?.map((r) => r.text).join('')).toBe('Heading')
+    expect(block.strayBidi).toBe(true)
+    expect(block.strayAlign).toBe('right')
+  })
+
+  it('leaves a left-to-right anchor paragraph unflagged', async () => {
+    const block = await blockOf(withText(''))
+    expect(block.strayRuns?.length).toBe(1)
+    expect(block.strayBidi).toBeUndefined()
+  })
+
+  // default test section: 11906 wide, 1440 margins -> text area 9026 twips
+  it('measures a rightMargin offset from the right edge of the text area', async () => {
+    const box = (await blockOf(withText('', 'rightMargin'))).textboxes?.[0]
+    expect(box?.offsetXEmu).toBe(9026 * 635 + 100000)
+    expect(box?.pageRelX).toBe(true)
+  })
+
+  it('measures a leftMargin offset from the page edge', async () => {
+    const box = (await blockOf(withText('', 'leftMargin'))).textboxes?.[0]
+    expect(box?.offsetXEmu).toBe(100000 - 1440 * 635)
+  })
+
+  it('aligns a drawing inside the right margin strip', async () => {
+    const aligned = (align: string) =>
+      withText('', 'rightMargin').replace(
+        '<wp:posOffset>100000</wp:posOffset>',
+        `<wp:align>${align}</wp:align>`,
+      )
+    expect((await blockOf(aligned('left'))).textboxes?.[0]?.offsetXEmu).toBe(9026 * 635)
+    expect((await blockOf(aligned('right'))).textboxes?.[0]?.offsetXEmu).toBe(
+      9026 * 635 + 1440 * 635 - 952500,
+    )
+  })
+
+  it('keeps a column offset as written', async () => {
+    const box = (await blockOf(withText(''))).textboxes?.[0]
+    expect(box?.offsetXEmu).toBe(100000)
+    expect(box?.pageRelX).toBeUndefined()
   })
 })

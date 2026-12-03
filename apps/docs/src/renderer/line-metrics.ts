@@ -244,6 +244,24 @@ export function mixedLatinLineFactor(fonts: ReadonlyArray<string>): number {
 }
 
 /**
+ * Height (pt, single spacing) a w14:shadow run adds to the lines it is on.
+ * Word probe 2026-11-26 (Arial / Calibri / Times New Roman, 11.5-36pt): the
+ * line grows by k x max(0, blur - dy) above and k x max(0, blur + dy) below,
+ * dy the downward offset and k = 0.0145 x (size + 7.5); the face does not
+ * matter, the line multiple scales it, a shadow on the mark alone adds nothing.
+ */
+export function shadowLineGrowthPt(
+  shadow: { blurPt: number; distPt: number; dirDeg: number },
+  sizePt: number,
+): number {
+  if (!(sizePt > 0)) return 0
+  const k = 0.0145 * (sizePt + 7.5)
+  const dy = shadow.distPt * Math.sin((shadow.dirDeg * Math.PI) / 180)
+  const growth = k * (Math.max(0, shadow.blurPt - dy) + Math.max(0, shadow.blurPt + dy))
+  return Math.round(growth * 1000) / 1000
+}
+
+/**
  * Extra height (pt) a number/bullet drawn larger than the item text adds to the
  * first line, or null when it is not larger. Word probe 2026-10-20 (TNR 12pt
  * text, level w:sz 14/18/22pt): the line grows by the marker's ascent + line gap
@@ -952,6 +970,14 @@ export function cssGridLineBase(): string {
   return 'var(--doc-line-grid,var(--doc-line-factor,1.2))'
 }
 
+/** cssGridLineBase under the style / docDefaults auto multiple (a fixed style rule pins it to 1) */
+export function cssInheritedLineBase(): string {
+  return (
+    'var(--doc-line-grid,calc(var(--doc-line-factor,1.2) * ' +
+    '(1 + (var(--doc-line-mult,1) - 1) * (1 - var(--doc-line-fixed,0)))))'
+  )
+}
+
 /**
  * Paragraph strut font-size from the smallest run-declared size. Word sizes
  * each line by the runs on it, and every run already lays its own inline box
@@ -1152,6 +1178,62 @@ export function cssCsDigitLiftExpr(
 }
 
 const round4 = (n: number) => Math.round(n * 1e4) / 1e4
+
+/** Word descent and Chromium box skew of an inherited Latin face, read by cssMinorityRunBox */
+export function docLatinBoxCss(ascii: string): string[] {
+  const box = chromiumBox(docLatinChainCss(ascii))
+  const face = latinFace(ascii)
+  if (!box || !face || face.metrics.eastAsian)
+    return ['--doc-latin-descent:initial', '--doc-latin-skew:initial']
+  return [
+    `--doc-latin-descent:${round4(face.metrics.descent)}`,
+    `--doc-latin-skew:${round4(box.ascent - box.descent)}`,
+  ]
+}
+
+/**
+ * --doc-run-box of a run beside the paragraph's majority runs (`ref`): Word lays
+ * the line at max ascent + max descent of the faces on it, the leading on the
+ * ascent side (probe 2026-11-07). Chromium centres each box on its own content
+ * area, so a run at its own line-height sticks out below or above the majority
+ * box (Calibri 11 in Times New Roman 12: 16.0pt for Word's 15.3). The box is
+ * the height whose union with the majority box is that sum. `run` null: the
+ * inherited face, resolved through the document vars (docLatinBoxCss).
+ */
+export function cssMinorityRunBox(
+  ref: { family: string; chain: string; sizePt: number },
+  run: { family: string; chain: string } | null,
+  factor: string,
+  multiple: number | 'inherited',
+): string[] {
+  const refBox = chromiumBox(ref.chain)
+  const refFace = latinFace(ref.family)
+  if (!refBox || !refFace || refFace.metrics.eastAsian || !(ref.sizePt > 0)) return []
+  let descent = 'var(--doc-latin-descent)'
+  let skew = 'var(--doc-latin-skew)'
+  if (run) {
+    const box = chromiumBox(run.chain)
+    const face = latinFace(run.family)
+    if (!box || !face || face.metrics.eastAsian) return []
+    descent = String(round4(face.metrics.descent))
+    skew = String(round4(box.ascent - box.descent))
+  }
+  const M = multiple === 'inherited' ? 'var(--doc-line-mult,1)' : String(multiple)
+  const f0 = lineHeightFactor(ref.family)
+  const d0 = refFace.metrics.descent
+  const pt = (n: number) => `${round4(n * ref.sizePt)}pt`
+  const k0 = pt(refBox.ascent - refBox.descent)
+  const over = (side: string) => `calc(2 * ${M} * var(${side}))`
+  return [
+    `--rb-a:max(0pt, (${factor} - ${descent}) * 1em - ${pt(f0 - d0)})`,
+    `--rb-d:max(0pt, ${descent} * 1em - ${pt(d0)})`,
+    `--rb-t:calc(${M} * (${pt(f0)} + 2 * var(--rb-a)) + ${k0} - ${skew} * 1em)`,
+    `--rb-b:calc(${M} * (${pt(f0)} + 2 * var(--rb-d)) - ${k0} + ${skew} * 1em)`,
+    `--doc-run-box:calc(min(var(--rb-t), var(--rb-b)) + ` +
+      `min(max(0pt, (var(--rb-t) - var(--rb-b)) / 2), ${over('--rb-a')}) + ` +
+      `min(max(0pt, (var(--rb-b) - var(--rb-t)) / 2), ${over('--rb-d')}))`,
+  ]
+}
 
 /** auto/multiple factor of a spacing declaration (grid span snapping scales by it) */
 export function cssAutoLineMult(

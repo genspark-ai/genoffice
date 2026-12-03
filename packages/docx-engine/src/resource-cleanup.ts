@@ -41,6 +41,7 @@ function xmlAttr(tag: string, name: string): string | undefined {
 }
 
 function decodeXmlEntities(value: string): string {
+  if (!value.includes('&')) return value
   const codePoint = (match: string, raw: string, radix: number) => {
     const value = parseInt(raw, radix)
     return Number.isInteger(value) && value >= 0 && value <= 0x10ffff
@@ -160,7 +161,9 @@ export function referencedRelationshipIds(xml: string): Set<string> {
   const attributeRe = /\s[A-Za-z_][\w.:-]*\s*=\s*(?:"([^"]*)"|'([^']*)')/g
   let attribute: RegExpExecArray | null
   while ((attribute = attributeRe.exec(xml)) !== null) {
-    const value = decodeXmlEntities(attribute[1] ?? attribute[2])
+    const raw = attribute[1] ?? attribute[2]
+    if (raw.length < 3 || (raw[0] !== 'r' && raw[0] !== 'R' && !raw.includes('&'))) continue
+    const value = decodeXmlEntities(raw)
     if (/^rId[\w.-]*$/i.test(value)) ids.add(value)
   }
   return ids

@@ -2,7 +2,7 @@ import type { Editor } from '@tiptap/core'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { NodeSelection, type EditorState } from '@tiptap/pm/state'
 import type { TextboxDisplay } from '@genoffice/docx-engine'
-import { selectedObjectPositions } from './object-multi-select'
+import { objectUnitAt, selectedObjectUnits, type ObjectUnit } from './object-multi-select'
 import { selectBoxAt, selectedBoxIndex } from './selected-box'
 
 export type PageObjectKind = 'picture' | 'textBox' | 'shape'
@@ -52,9 +52,21 @@ export function pageObjects(doc: PmNode): PageObject[] {
 export function isPageObjectSelected(state: EditorState, object: PageObject): boolean {
   const sel = state.selection
   if (!(sel instanceof NodeSelection)) return false
-  if (sel.from !== object.pos) return selectedObjectPositions(state).includes(object.pos)
-  return object.index === null || selectedBoxIndex(state) === object.index
+  const units = selectedObjectUnits(state)
+  if (sel.from !== object.pos)
+    return units.some(
+      (unit) => unit.pos === object.pos && (unit.box === null || unit.box === object.index),
+    )
+  if (object.index === null || selectedBoxIndex(state) === object.index) return true
+  // another drawing of the selected paragraph, selected along with the pressed one
+  return units.some(
+    (unit) => unit.pos === object.pos && unit.box !== null && unit.box === object.index,
+  )
 }
+
+/** `object` as one of several objects selected together; null when it cannot be */
+export const pageObjectUnit = (state: EditorState, object: PageObject): ObjectUnit | null =>
+  objectUnitAt(state.doc, object.pos, object.index)
 
 /** Selects an object and brings it into view. False when the document changed under the list. */
 export function selectPageObject(editor: Editor, object: PageObject): boolean {

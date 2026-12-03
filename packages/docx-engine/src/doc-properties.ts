@@ -62,6 +62,7 @@ const APP_PROPERTIES: Record<string, string> = {
   charactersWithSpaces: 'CharactersWithSpaces',
   sharedDoc: 'SharedDoc',
   hyperlinksChanged: 'HyperlinksChanged',
+  hyperlinkBase: 'HyperlinkBase',
   appVersion: 'AppVersion',
   manager: 'Manager',
 }
@@ -404,14 +405,19 @@ export function patchAppPropertiesXml(xml: string, changes: Record<string, strin
 
 /** an app.xml element goes where the schema sequence puts it */
 function setAppElement(xml: string, local: string, value: string): string {
+  return setAppElementXml(xml, local, escapeXmlText(value))
+}
+
+/** as a property value, but the content is XML of its own (the vt:vector of HeadingPairs, say) */
+export function setAppElementXml(xml: string, local: string, inner: string): string {
   let found = false
   const out = xml.replace(elementRe(local), (_match, openPrefix, attrs) => {
     found = true
     const name = `${openPrefix ?? ''}${local}`
-    return `<${name}${attrs}>${escapeXmlText(value)}</${name}>`
+    return `<${name}${attrs}>${inner}</${name}>`
   })
   if (found) return out
-  const element = `<${local}>${escapeXmlText(value)}</${local}>`
+  const element = `<${local}>${inner}</${local}>`
   const at = APP_PROPERTY_ORDER.indexOf(local)
   for (const other of APP_PROPERTY_ORDER) {
     if (APP_PROPERTY_ORDER.indexOf(other) <= at) continue
@@ -419,6 +425,12 @@ function setAppElement(xml: string, local: string, value: string): string {
     if (match) return xml.slice(0, match.index) + element + xml.slice(match.index)
   }
   return insertElement(xml, element)
+}
+
+/** the XML inside an app.xml element, null when the part does not carry it */
+export function appElementXml(xml: string, local: string): string | null {
+  const match = elementRe(local).exec(xml)
+  return match ? (match[3] ?? '') : null
 }
 
 /** the type a new custom property gets when the value cannot be typed */

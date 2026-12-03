@@ -1,9 +1,11 @@
 /** Insert tab of the slides ribbon. Extracted from Ribbon.tsx. */
+import { Fragment, type ReactNode } from 'react'
 import type { InsertKind } from '../../shared/ipc'
 import { platformShortcuts } from '@genoffice/i18n'
 import { WORDART_PRESETS, wordArtStrokePx } from '@genoffice/ui'
 import {
-  CHART_GALLERY,
+  CHART_CATEGORIES,
+  EQUATION_GALLERY,
   ICON_COLORS,
   ICON_GALLERY,
   SHAPE_GALLERY,
@@ -15,18 +17,22 @@ import { TableInsertDialog } from './InsertDialogs'
 import { ShapePreview, SmartArtPreview } from './gallery-previews'
 import {
   Icon3d,
+  IconAction,
   IconAudio,
   IconChart,
   IconComment,
   IconDateTime,
   IconEquation,
+  IconSymbol,
   IconFooter,
   IconIconLib,
   IconLink,
   IconNewSlide,
+  IconObject,
   IconPageNumber,
   IconPicture,
   IconScreenRec,
+  IconScreenshot,
   IconShapes,
   IconSmartArt,
   IconTable,
@@ -40,6 +46,7 @@ import {
   BIG,
   Group,
   LayoutList,
+  NewSlideMore,
   RbCaret,
   closeSiblingPanels,
   type RibbonTabCtx,
@@ -53,6 +60,31 @@ const ZOOM_LABEL = {
   section: 'ribbonZoomSection',
   slide: 'ribbonZoomSlide',
 } as const
+
+export function InsertShapeGallery({ onPick }: { onPick: (kind: InsertKind) => void }) {
+  return (
+    <div className="rb-shape-gallery">
+      {SHAPE_GALLERY.map((group) => (
+        <div key={group.group}>
+          <div className="rb-drop-title">{group.group}</div>
+          <div className="rb-shape-grid">
+            {group.shapes.map((s) => (
+              <button
+                key={s.prst}
+                className="rb-shape-cell"
+                data-tip={s.label}
+                aria-label={s.label}
+                onClick={() => onPick(s.prst as InsertKind)}
+              >
+                <ShapePreview prst={s.prst} size={18} />
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
 
 export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
   const {
@@ -78,6 +110,12 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
     hasSections,
     onNewComment,
     onOpenEquation,
+    onInsertEquation,
+    onEquationPress,
+    onCommand,
+    collapsedGroups,
+    collapseOpen,
+    setCollapseOpen,
     onOpenHeaderFooter,
     onOpenLink,
     onToggleScreenRecord,
@@ -96,6 +134,15 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
     tableHover,
     tableOpen,
   } = rb
+  const fold = (groupId: string, icon: ReactNode) => ({
+    collapsed: collapsedGroups.includes(groupId),
+    open: collapseOpen === groupId,
+    onToggle: () => {
+      closePanels(['collapse'])
+      setCollapseOpen((v) => (v === groupId ? null : groupId))
+    },
+    icon,
+  })
   return (
     <>
       <Group label={t('ribbonGroupSlides')}>
@@ -137,6 +184,12 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
                 onPick={(path) => {
                   setLayoutOpen(false)
                   onAddSlideWithLayout(path)
+                }}
+              />
+              <NewSlideMore
+                onRun={(cmd) => {
+                  setLayoutOpen(false)
+                  onCommand(cmd)
                 }}
               />
             </div>
@@ -207,7 +260,11 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
         </div>
       </Group>
       <div className="ribbon-sep" />
-      <Group label={t('ribbonGroupImages')}>
+      <Group
+        label={t('ribbonGroupImages')}
+        groupId="insertImages"
+        collapse={fold('insertImages', <IconPicture size={BIG} />)}
+      >
         <button
           className="rb-big"
           disabled={!hasDoc}
@@ -219,6 +276,36 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
           </span>
           <span>{t('ribbonPicture')}</span>
         </button>
+        <button
+          className="rb-big"
+          disabled={!hasDoc}
+          onClick={() => onCommand('insert-screenshot')}
+          data-tip={t('ribbonScreenshotTip')}
+        >
+          <span className="rb-big-icon">
+            <IconScreenshot size={BIG} />
+          </span>
+          <span>{t('ribbonScreenshot')}</span>
+        </button>
+      </Group>
+      <div className="ribbon-sep" />
+      <Group
+        label={t('ribbonGroupIllustrations')}
+        groupId="insertIllustrations"
+        collapse={fold('insertIllustrations', <IconShapes size={BIG} />)}
+      >
+        {dropBig(
+          'shapes',
+          <IconShapes size={BIG} />,
+          t('ribbonShapes'),
+          t('ribbonShapesTip'),
+          <InsertShapeGallery
+            onPick={(kind) => {
+              setInsertDrop(null)
+              onPickShape(kind)
+            }}
+          />,
+        )}
         {dropBig(
           'icons',
           <IconIconLib size={BIG} />,
@@ -276,38 +363,6 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
           </span>
           <span>{t('ribbon3dModel')}</span>
         </button>
-      </Group>
-      <div className="ribbon-sep" />
-      <Group label={t('ribbonGroupIllustrations')}>
-        {dropBig(
-          'shapes',
-          <IconShapes size={BIG} />,
-          t('ribbonShapes'),
-          t('ribbonShapesTip'),
-          <div className="rb-shape-gallery">
-            {SHAPE_GALLERY.map((group) => (
-              <div key={group.group}>
-                <div className="rb-drop-title">{group.group}</div>
-                <div className="rb-shape-grid">
-                  {group.shapes.map((s) => (
-                    <button
-                      key={s.prst}
-                      className="rb-shape-cell"
-                      data-tip={s.label}
-                      aria-label={s.label}
-                      onClick={() => {
-                        setInsertDrop(null)
-                        onPickShape(s.prst as InsertKind)
-                      }}
-                    >
-                      <ShapePreview prst={s.prst} size={18} />
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>,
-        )}
         {dropBig(
           'smartart',
           <IconSmartArt size={BIG} />,
@@ -336,44 +391,39 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
           t('ribbonChart'),
           t('ribbonChartTip'),
           <div className="rb-menu rb-menu-wide">
-            {CHART_GALLERY.map((def) => (
-              <button
-                key={def.kind}
-                onClick={() => {
-                  setInsertDrop(null)
-                  onInsertChart(def.kind)
-                }}
-              >
-                <span className="rb-menu-glyph rb-menu-thumb">
-                  <ChartKindThumb kind={def.kind} width={40} />
-                </span>
-                {def.label}
-              </button>
+            {CHART_CATEGORIES.map((category) => (
+              <Fragment key={category.title}>
+                <div className="rb-menu-cat">{t(category.title)}</div>
+                {category.groups.map((group) => (
+                  <Fragment key={group.title}>
+                    <div className="rb-menu-subhead">{t(group.title)}</div>
+                    {group.kinds.map(([kind, label]) => (
+                      <button
+                        key={kind}
+                        onClick={() => {
+                          setInsertDrop(null)
+                          onInsertChart(kind)
+                        }}
+                      >
+                        <span className="rb-menu-glyph rb-menu-thumb">
+                          <ChartKindThumb kind={kind} width={40} />
+                        </span>
+                        {t(label)}
+                      </button>
+                    ))}
+                  </Fragment>
+                ))}
+              </Fragment>
             ))}
           </div>,
         )}
       </Group>
       <div className="ribbon-sep" />
-      <Group label={t('ribbonGroupLinks')}>
-        <button
-          className="rb-big"
-          data-keep-edit=""
-          disabled={!hasDoc || (!hasSelection && !editing)}
-          onMouseDown={(e) => {
-            // While editing, keep the editor selection alive so the link applies to it (run-level)
-            if (editing) {
-              e.preventDefault()
-              saveEditSelection()
-            }
-          }}
-          onClick={onOpenLink}
-          title={hasSelection || editing ? t('ribbonLinkTip') : t('ribbonLinkTipDisabled')}
-        >
-          <span className="rb-big-icon">
-            <IconLink size={BIG} />
-          </span>
-          <span>{t('ribbonLink')}</span>
-        </button>
+      <Group
+        label={t('ribbonGroupLinks')}
+        groupId="insertLinks"
+        collapse={fold('insertLinks', <IconLink size={BIG} />)}
+      >
         {dropBig(
           'zoom',
           <IconZoomJump size={BIG} />,
@@ -394,6 +444,36 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
             ))}
           </div>,
         )}
+        <button
+          className="rb-big"
+          data-keep-edit=""
+          disabled={!hasDoc || (!hasSelection && !editing)}
+          onMouseDown={(e) => {
+            // While editing, keep the editor selection alive so the link applies to it (run-level)
+            if (editing) {
+              e.preventDefault()
+              saveEditSelection()
+            }
+          }}
+          onClick={onOpenLink}
+          title={hasSelection || editing ? t('ribbonLinkTip') : t('ribbonLinkTipDisabled')}
+        >
+          <span className="rb-big-icon">
+            <IconLink size={BIG} />
+          </span>
+          <span>{t('ribbonLink')}</span>
+        </button>
+        <button
+          className="rb-big"
+          disabled={!hasDoc || !hasSelection || editing}
+          onClick={() => onCommand('action-settings')}
+          data-tip={t('ribbonActionTip')}
+        >
+          <span className="rb-big-icon">
+            <IconAction size={BIG} />
+          </span>
+          <span>{t('ribbonAction')}</span>
+        </button>
       </Group>
       <div className="ribbon-sep" />
       <Group label={t('ribbonGroupComments')}>
@@ -410,7 +490,11 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
         </button>
       </Group>
       <div className="ribbon-sep" />
-      <Group label={t('ribbonShapeGroupText')}>
+      <Group
+        label={t('ribbonShapeGroupText')}
+        groupId="insertText"
+        collapse={fold('insertText', <IconTextBox size={BIG} />)}
+      >
         <button
           className="rb-big"
           disabled={!hasDoc}
@@ -421,6 +505,17 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
             <IconTextBox size={BIG} />
           </span>
           <span>{t('ribbonTextBox')}</span>
+        </button>
+        <button
+          className="rb-big"
+          disabled={!hasDoc}
+          onClick={onOpenHeaderFooter}
+          data-tip={t('ribbonHeaderFooterTip')}
+        >
+          <span className="rb-big-icon">
+            <IconFooter size={BIG} />
+          </span>
+          <span>{t('ribbonHeaderFooter')}</span>
         </button>
         {dropBig(
           'wordart',
@@ -454,17 +549,6 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
         <button
           className="rb-big"
           disabled={!hasDoc}
-          onClick={onOpenHeaderFooter}
-          data-tip={t('ribbonHeaderFooterTip')}
-        >
-          <span className="rb-big-icon">
-            <IconFooter size={BIG} />
-          </span>
-          <span>{t('ribbonHeaderFooter')}</span>
-        </button>
-        <button
-          className="rb-big"
-          disabled={!hasDoc}
           onClick={() => onInsertField('datetime')}
           data-tip={t('ribbonDateTimeTip')}
         >
@@ -484,23 +568,84 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
           </span>
           <span>{t('ribbonSlideNumber')}</span>
         </button>
-      </Group>
-      <div className="ribbon-sep" />
-      <Group label={t('ribbonGroupSymbols')}>
         <button
           className="rb-big"
           disabled={!hasDoc}
-          onClick={onOpenEquation}
-          data-tip={t('ribbonEquationTip')}
+          onClick={() => onCommand('insert-object')}
+          data-tip={t('ribbonObjectTip')}
         >
           <span className="rb-big-icon">
-            <IconEquation size={BIG} />
+            <IconObject size={BIG} />
           </span>
-          <span>{t('ribbonEquation')}</span>
+          <span>{t('ribbonObject')}</span>
         </button>
       </Group>
       <div className="ribbon-sep" />
-      <Group label={t('ribbonGroupMedia')}>
+      <Group
+        label={t('ribbonGroupSymbols')}
+        groupId="insertSymbols"
+        collapse={fold('insertSymbols', <IconEquation size={BIG} />)}
+      >
+        {/* the press is where the caret is still in the text an equation would go into */}
+        <span className="rb-drop-wrap" onMouseDownCapture={onEquationPress}>
+          {dropBig(
+            'equation',
+            <IconEquation size={BIG} />,
+            t('ribbonEquation'),
+            t('ribbonEquationTip'),
+            <div className="rb-menu rb-menu-wide" role="menu">
+              {EQUATION_GALLERY.map((eq) => (
+                <button
+                  key={eq.key}
+                  role="menuitem"
+                  onClick={() => {
+                    setInsertDrop(null)
+                    onInsertEquation(eq.latex)
+                  }}
+                >
+                  {eq.label}
+                </button>
+              ))}
+              <div className="rb-menu-sep" />
+              <button
+                role="menuitem"
+                onClick={() => {
+                  setInsertDrop(null)
+                  onOpenEquation()
+                }}
+              >
+                {t('ribbonInsertNewEquation')}
+              </button>
+            </div>,
+          )}
+        </span>
+        <button
+          className="rb-big"
+          disabled={!hasDoc || !editing}
+          // the caret stays in the text the symbol goes into
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => onCommand('insert-symbol')}
+        >
+          <span className="rb-big-icon">
+            <IconSymbol size={BIG} />
+          </span>
+          <span>{t('ribbonSymbol')}</span>
+        </button>
+      </Group>
+      <div className="ribbon-sep" />
+      <Group
+        label={t('ribbonGroupMedia')}
+        groupId="insertMedia"
+        collapse={{
+          collapsed: collapsedGroups.includes('insertMedia'),
+          open: collapseOpen === 'insertMedia',
+          onToggle: () => {
+            closePanels(['collapse'])
+            setCollapseOpen((v) => (v === 'insertMedia' ? null : 'insertMedia'))
+          },
+          icon: <IconVideo size={BIG} />,
+        }}
+      >
         <button
           className="rb-big"
           disabled={!hasDoc}
@@ -512,17 +657,32 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
           </span>
           <span>{t('ribbonVideo')}</span>
         </button>
-        <button
-          className="rb-big"
-          disabled={!hasDoc}
-          onClick={() => onInsertMedia('audio')}
-          data-tip={t('ribbonAudioTip')}
-        >
-          <span className="rb-big-icon">
-            <IconAudio size={BIG} />
-          </span>
-          <span>{t('ribbonAudio')}</span>
-        </button>
+        {dropBig(
+          'audio',
+          <IconAudio size={BIG} />,
+          t('ribbonAudio'),
+          t('ribbonAudioTip'),
+          <div className="rb-menu" role="menu">
+            <button
+              role="menuitem"
+              onClick={() => {
+                setInsertDrop(null)
+                onInsertMedia('audio')
+              }}
+            >
+              {t('ribbonAudioFromFile')}
+            </button>
+            <button
+              role="menuitem"
+              onClick={() => {
+                setInsertDrop(null)
+                onCommand('record-audio')
+              }}
+            >
+              {t('ribbonRecordAudio')}
+            </button>
+          </div>,
+        )}
         <button
           className={`rb-big ${recording ? 'active rb-recording' : ''}`}
           disabled={!hasDoc}

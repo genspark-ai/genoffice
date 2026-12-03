@@ -15,7 +15,7 @@ import { type TabStop } from '@genoffice/docx-engine'
  */
 
 import { SearchHighlight, type ListNumberingStorage } from './extensions'
-import { revisionDisplayState } from './marks'
+import { revisionDisplayState, runFillDecls } from './marks'
 import type { RevisionDisplayMode } from './revision-view'
 import {
   affectsBorderGroup,
@@ -34,6 +34,17 @@ const alignRange = rangeSlot()
 
 export const searchPluginKey = new PluginKey<DecorationSet>('docSearch')
 
+const hasKeptHits = (set: DecorationSet | undefined): boolean =>
+  !!set &&
+  set !== DecorationSet.empty &&
+  set.find(undefined, undefined, (spec) => spec.kept === true).length > 0
+
+function dropKeptHits(view: EditorView): boolean {
+  if (hasKeptHits(searchPluginKey.getState(view.state)))
+    view.dispatch(view.state.tr.setMeta(searchPluginKey, { ranges: [], activeIndex: 0 }))
+  return false
+}
+
 /** decorates search hits; FindPanel pushes ranges via setMeta(searchPluginKey) */
 export const SearchHighlightExtension = Extension.create({
   name: 'docSearch',
@@ -50,18 +61,30 @@ export const SearchHighlightExtension = Extension.create({
                 tr.doc,
                 meta.ranges.map((r, i) =>
                   // inline-rules: allow — search highlight
-                  Decoration.inline(r.from, r.to, {
-                    class: i === meta.activeIndex ? 'search-hit search-hit-active' : 'search-hit',
-                  }),
+                  Decoration.inline(
+                    r.from,
+                    r.to,
+                    {
+                      class: i === meta.activeIndex ? 'search-hit search-hit-active' : 'search-hit',
+                    },
+                    { kept: meta.kept === true },
+                  ),
                 ),
               )
             }
+            if (tr.docChanged && hasKeptHits(old)) return DecorationSet.empty
             return old.map(tr.mapping, tr.doc)
           },
         },
         props: {
           decorations(state) {
             return this.getState(state)
+          },
+          handleDOMEvents: {
+            mousedown: (view) => dropKeptHits(view),
+            // a key that belongs to an input method composition must not meet a transaction
+            keydown: (view, event) =>
+              event.isComposing || event.keyCode === 229 ? false : dropKeptHits(view),
           },
         },
       }),
@@ -160,11 +183,17 @@ export const ResolvedCommentsExtension = Extension.create({
  */
 function textDecorationState(
   key: PluginKey<DecorationSet>,
-  decosOf: (node: ProseMirrorNode, pos: number, out: Decoration[]) => void,
+  decosOf: (
+    node: ProseMirrorNode,
+    pos: number,
+    out: Decoration[],
+    parent: ProseMirrorNode | null,
+    index: number,
+  ) => void,
 ) {
   const scan = (root: ProseMirrorNode, base: number, out: Decoration[]) =>
-    root.descendants((node, pos) => {
-      if (node.isText) decosOf(node, base + pos, out)
+    root.descendants((node, pos, parent, index) => {
+      if (node.isText) decosOf(node, base + pos, out, parent, index)
     })
   const full = (doc: ProseMirrorNode) => {
     const decos: Decoration[] = []
@@ -496,8 +525,39 @@ export function tocLeaderGap(
   return Math.max(0, stopRight - lineLeft - pageWidth)
 }
 
+export interface TocLineGeometry {
+  rtl: boolean
+  /** padding box of the entry body and its inline paddings (client px) */
+  body: { left: number; right: number; padLeft: number; padRight: number }
+  /** the title's last line fragment nearest the line end */
+  titleLast: { left: number; right: number }
+  /** the column: the wrapper's margin box edge on the paragraph's start side */
+  columnStart: number | null
+  /** right tab stop from that edge (client px); null = the body's end edge */
+  stop: number | null
+  pageWidth: number
+  minGap: number
+}
+
+/**
+ * tocLeaderGap on the inline axis of the entry: an RTL entry starts at the
+ * right edge, its stop is measured leftwards from there and the page number
+ * closes the line on the left.
+ */
+export function tocLineFreeGap(g: TocLineGeometry): number {
+  const sign = g.rtl ? -1 : 1
+  const left = g.body.left + g.body.padLeft
+  const right = g.body.right - g.body.padRight
+  const start = sign * (g.rtl ? right : left)
+  const end = sign * (g.rtl ? left : right)
+  const stop =
+    g.stop !== null && g.columnStart !== null ? Math.min(end, sign * g.columnStart + g.stop) : end
+  const titleEnd = sign * (g.rtl ? g.titleLast.left : g.titleLast.right)
+  return tocLeaderGap(titleEnd, start, stop, g.pageWidth, g.minGap)
+}
+
 /** last client rect of a node's contents, taking a wrapped line's trailing fragment */
-function lastLineRect(el: HTMLElement): DOMRect | null {
+function lastLineRect(el: HTMLElement, rtl: boolean): DOMRect | null {
   const range = alignRange()
   range.selectNodeContents(el)
   const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0 || r.height > 0)
@@ -506,7 +566,7 @@ function lastLineRect(el: HTMLElement): DOMRect | null {
   for (const r of rects)
     if (
       r.bottom > last.bottom + 0.5 ||
-      (Math.abs(r.bottom - last.bottom) <= 0.5 && r.right > last.right)
+      (Math.abs(r.bottom - last.bottom) <= 0.5 && (rtl ? r.left < last.left : r.right > last.right))
     )
       last = r
   return last
@@ -759,27 +819,36 @@ class TabLayoutView {
       const bodyRect = body.getBoundingClientRect()
       if (bodyRect.width === 0) continue
       const zoom = el.getBoundingClientRect().width / el.offsetWidth
-      const titleLast = lastLineRect(title)
-      if (!titleLast) continue
       const cs = getComputedStyle(body)
-      const bodyLeft = bodyRect.left + (parseFloat(cs.paddingLeft) || 0) * zoom
-      const bodyRight = bodyRect.right - (parseFloat(cs.paddingRight) || 0) * zoom
+      const rtl = cs.direction === 'rtl'
+      const titleLast = lastLineRect(title, rtl)
+      if (!titleLast) continue
       // the right tab stop is measured from the column edge (the wrapper's margin box)
       const stopPt = parseFloat(cs.getPropertyValue('--doc-toc-stop'))
       const wrap = el.parentElement
-      const stopX =
-        Number.isFinite(stopPt) && wrap
-          ? Math.min(
-              bodyRight,
-              wrap.getBoundingClientRect().left +
-                ((stopPt * 96) / 72 - (parseFloat(getComputedStyle(wrap).marginLeft) || 0)) * zoom,
-            )
-          : bodyRight
-      const pageW = page.getBoundingClientRect().width
-      // Word fills a gap narrower than one leader glyph with nothing but still
-      // keeps the number on the line; a tiny positive min keeps it measurable
-      const minGap = 1 * zoom
-      const free = tocLeaderGap(titleLast.right, bodyLeft, stopX, pageW, minGap)
+      const wrapRect = wrap?.getBoundingClientRect()
+      const wrapCs = wrap ? getComputedStyle(wrap) : null
+      const free = tocLineFreeGap({
+        rtl,
+        body: {
+          left: bodyRect.left,
+          right: bodyRect.right,
+          padLeft: (parseFloat(cs.paddingLeft) || 0) * zoom,
+          padRight: (parseFloat(cs.paddingRight) || 0) * zoom,
+        },
+        titleLast,
+        columnStart:
+          wrapRect && wrapCs
+            ? rtl
+              ? wrapRect.right + (parseFloat(wrapCs.marginRight) || 0) * zoom
+              : wrapRect.left - (parseFloat(wrapCs.marginLeft) || 0) * zoom
+            : null,
+        stop: Number.isFinite(stopPt) ? ((stopPt * 96) / 72) * zoom : null,
+        pageWidth: page.getBoundingClientRect().width,
+        // Word fills a gap narrower than one leader glyph with nothing but still
+        // keeps the number on the line; a tiny positive min keeps it measurable
+        minGap: 1 * zoom,
+      })
       // a unit sized to the exact free width overflows by sub-pixel rounding and
       // wraps anyway: give back one layout px (Word's number is flush right)
       const gapPx = free > 0 ? Math.max(0, free / zoom - TOC_GAP_SLACK_PX) : 0
@@ -1038,6 +1107,8 @@ class TabLayoutView {
   }
 }
 
+const IS_MAC = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform)
+
 export const TabStopExtension = Extension.create({
   name: 'tabStops',
   addStorage() {
@@ -1064,9 +1135,17 @@ export const TabStopExtension = Extension.create({
       if (isInTable(this.editor.state)) return false
       return true
     }
+    // Word for Mac's ⌃Tab / ⌥Tab: a tab character where Tab itself moves on (a table cell, a list)
+    const tabCharacter = () => {
+      const { state, view } = this.editor
+      if (!this.editor.isEditable || !state.selection.$from.parent.isTextblock) return false
+      view.dispatch(state.tr.insertText('\t').scrollIntoView())
+      return true
+    }
     return {
       Tab: insertTab,
       'Shift-Tab': swallowShiftTab,
+      ...(IS_MAC ? { 'Ctrl-Tab': tabCharacter, 'Alt-Tab': tabCharacter } : {}),
     }
   },
   addProseMirrorPlugins() {
@@ -1174,6 +1253,66 @@ export const WsRunLineHeightExtension = Extension.create({
           if (!styled) return
           // inline-rules: allow — formatting-mark display of a whitespace run
           decos.push(Decoration.inline(pos, pos + node.nodeSize, { class: 'doc-ws-run' }))
+        }),
+      ),
+    ]
+  },
+})
+
+// ---- run shading / highlight on the spaces that end a line ----
+
+const trailSpacePluginKey = new PluginKey<DecorationSet>('trailSpaceFill')
+
+const fillMarkOf = (node: ProseMirrorNode) =>
+  node.marks.find((m) => m.type.name === 'docTextStyle' && (m.attrs.shading || m.attrs.highlight))
+
+/** only spaces follow up to the paragraph end or the next break */
+function endsItsLine(parent: ProseMirrorNode, index: number): boolean {
+  for (let i = index + 1; i < parent.childCount; i++) {
+    const next = parent.child(i)
+    if (next.type.name === 'hardBreak') return true
+    if (!next.isText || !/^ +$/.test(next.text ?? '')) return false
+  }
+  return true
+}
+
+const isTrailSpace = (parent: ProseMirrorNode, index: number) =>
+  /^ +$/.test(parent.child(index).text ?? '') && endsItsLine(parent, index)
+
+/**
+ * Word paints no run shading or highlight on the spaces that end a line (a
+ * paragraph end or a line break; the text before them and a space between
+ * words stay filled). Covers a run that is nothing but those spaces. The
+ * stylesheet clears the run span holding the space, so the siblings that can
+ * share that span (same mark, e.g. across a marked break) repaint the fill.
+ */
+export const TrailingSpaceFillExtension = Extension.create({
+  name: 'trailSpaceFill',
+  addProseMirrorPlugins() {
+    return [
+      new Plugin(
+        textDecorationState(trailSpacePluginKey, (node, pos, decos, parent, index) => {
+          if (!parent || !node.text || !/^ +$/.test(node.text)) return
+          const fill = fillMarkOf(node)
+          if (!fill || !endsItsLine(parent, index)) return
+          // inline-rules: allow — fill suppression of a whitespace run
+          decos.push(Decoration.inline(pos, pos + node.nodeSize, { class: 'doc-trail-space' }))
+          const shares = (i: number) => parent.child(i).marks.some((m) => m.eq(fill))
+          let first = index
+          let at = pos
+          while (first > 0 && shares(first - 1)) at -= parent.child(--first).nodeSize
+          // the first line-end space of a span repaints all of it
+          for (let i = first; i < index; i++) if (isTrailSpace(parent, i)) return
+          const style = runFillDecls(fill.attrs).join(';')
+          for (let i = first; i < parent.childCount && shares(i); i++) {
+            const sibling = parent.child(i)
+            if (sibling.type.name !== 'hardBreak' && !isTrailSpace(parent, i))
+              decos.push(
+                // inline-rules: allow — the run's own fill, repainted beside a cleared space
+                Decoration.inline(at, at + sibling.nodeSize, { class: 'doc-run-fill', style }),
+              )
+            at += sibling.nodeSize
+          }
         }),
       ),
     ]

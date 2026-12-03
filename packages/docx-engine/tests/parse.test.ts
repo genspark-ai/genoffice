@@ -228,13 +228,17 @@ describe('empty paragraph line size', () => {
       '<w:p><w:r><w:t>before</w:t></w:r></w:p>' +
       // paragraph-mark rPr wins
       '<w:p><w:pPr><w:rPr><w:sz w:val="2"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="4"/></w:rPr><w:t></w:t></w:r></w:p>' +
-      // no pPr rPr: falls back to the (dropped) empty run
-      '<w:p><w:r><w:rPr><w:sz w:val="16"/></w:rPr><w:t></w:t></w:r></w:p>'
+      // no pPr rPr: an empty run never sizes the line (Word probe 2026-11-26), a break run does
+      '<w:p><w:r><w:rPr><w:sz w:val="16"/></w:rPr><w:t></w:t></w:r></w:p>' +
+      '<w:p><w:r><w:rPr><w:sz w:val="16"/></w:rPr><w:br w:type="page"/></w:r></w:p>' +
+      '<w:p><w:r><w:rPr><w:sz w:val="16"/></w:rPr><w:lastRenderedPageBreak/></w:r></w:p>'
     const doc = await parseDocx(await buildDocx({ bodyXml }))
     expect(doc.blocks[0].format?.emptyRunSizeHalfPoints).toBeUndefined()
     expect(doc.blocks[1].runs).toEqual([])
     expect(doc.blocks[1].format?.emptyRunSizeHalfPoints).toBe(2)
-    expect(doc.blocks[2].format?.emptyRunSizeHalfPoints).toBe(16)
+    expect(doc.blocks[2].format?.emptyRunSizeHalfPoints).toBeUndefined()
+    expect(doc.blocks[3].format?.emptyRunSizeHalfPoints).toBe(16)
+    expect(doc.blocks[4].format?.emptyRunSizeHalfPoints).toBeUndefined()
   })
 
   it('records the paragraph-mark w:sz of a list item (Word sizes the marker from it)', async () => {
@@ -257,6 +261,37 @@ describe('empty paragraph line size', () => {
     expect(doc.blocks[1].format?.markSizeHalfPoints).toBeUndefined()
     // plain paragraphs do not carry it
     expect(doc.blocks[2].format?.markSizeHalfPoints).toBeUndefined()
+  })
+
+  it("records the colour and highlight a list item's paragraph mark declares itself", async () => {
+    const numberingXml =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n' +
+      '<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+      '<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/>' +
+      '<w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum>' +
+      '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>'
+    const stylesXml =
+      '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+      '<w:style w:type="paragraph" w:styleId="Clause"><w:name w:val="Clause"/>' +
+      '<w:rPr><w:color w:val="0F4761"/></w:rPr></w:style></w:styles>'
+    const item = (mark: string) =>
+      '<w:p><w:pPr><w:pStyle w:val="Clause"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>' +
+      `${mark}</w:pPr><w:r><w:t>text</w:t></w:r></w:p>`
+    const bodyXml =
+      item('<w:rPr><w:color w:val="auto"/><w:highlight w:val="yellow"/></w:rPr>') +
+      item('<w:rPr><w:color w:val="C00000"/><w:highlight w:val="none"/></w:rPr>') +
+      // the style colour is not the mark's own: the renderer's cascade carries it
+      item('') +
+      '<w:p><w:pPr><w:rPr><w:color w:val="auto"/><w:highlight w:val="yellow"/></w:rPr></w:pPr>' +
+      '<w:r><w:t>plain</w:t></w:r></w:p>'
+    const doc = await parseDocx(await buildDocx({ bodyXml, numberingXml, stylesXml }))
+    expect(doc.blocks[0].format?.markColor).toBe('auto')
+    expect(doc.blocks[0].format?.markHighlight).toBe('yellow')
+    expect(doc.blocks[1].format?.markColor).toBe('C00000')
+    expect(doc.blocks[1].format?.markHighlight).toBeUndefined()
+    expect(doc.blocks[2].format?.markColor).toBeUndefined()
+    expect(doc.blocks[3].format?.markColor).toBeUndefined()
+    expect(doc.blocks[3].format?.markHighlight).toBeUndefined()
   })
 
   // Word probe 2026-09-11: a space-only paragraph lays out like an empty one,
@@ -308,7 +343,7 @@ describe('empty paragraph line size', () => {
     const bodyXml =
       '<w:p><w:r><w:t>before</w:t></w:r></w:p>' +
       '<w:p><w:pPr><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/></w:rPr></w:pPr></w:p>' +
-      // no pPr rPr: falls back to the (dropped) empty run
+      // no pPr rPr: the dropped empty run lends no face either
       '<w:p><w:r><w:rPr><w:rFonts w:ascii="Arial"/></w:rPr><w:t></w:t></w:r></w:p>' +
       // East Asian slot only: the inherited Latin face keeps sizing the line
       // (Word probe 2026-09-05: a DengXian-only mark lays a 12pt line at the
@@ -317,7 +352,7 @@ describe('empty paragraph line size', () => {
     const doc = await parseDocx(await buildDocx({ bodyXml }))
     expect(doc.blocks[0].format?.emptyRunFontFamily).toBeUndefined()
     expect(doc.blocks[1].format?.emptyRunFontFamily).toBe('Times New Roman')
-    expect(doc.blocks[2].format?.emptyRunFontFamily).toBe('Arial')
+    expect(doc.blocks[2].format?.emptyRunFontFamily).toBeUndefined()
     expect(doc.blocks[3].format?.emptyRunFontFamily).toBeUndefined()
   })
 })

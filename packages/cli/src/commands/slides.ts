@@ -22,7 +22,18 @@ import {
   replaceSlideFromSpec,
   stageContext,
 } from '../formats/slide-spec'
-import { parseOutline } from '@genoffice/pipelines/slides'
+import {
+  outlineRequest,
+  pageRepairRequest,
+  pageRequest,
+  parseOutline,
+  PROMPT_VERSION,
+  styleRequest,
+  type OutlineRequest,
+  type PageRepairRequest,
+  type PageRequest,
+  type StyleRequest,
+} from '@genoffice/pipelines/slides'
 import { readOpsInput } from '../ops-input'
 import type { TxnResult } from '@genoffice/pptx-ops'
 import type { CommandContext, CommandDef } from '../registry'
@@ -35,9 +46,9 @@ import { emuPer, isReadUnit, READ_UNITS, type ReadUnit } from '../length-units'
 export const slidesCommand: CommandDef = {
   name: 'slides',
   summary:
-    'Read, edit, audit or render a .pptx with the ops and layout audit the in-app AI uses; check an outline or page spec; rebuild one slide from its spec.',
+    'Read, edit, audit or render a .pptx with the ops and layout audit the in-app AI uses; check an outline or page spec; rebuild one slide from its spec; print a generation request as the app sends it.',
   usage:
-    'slides <read|apply|audit|render|replace> <file.pptx> [options] | slides check <outline.json|page.json>',
+    'slides <read|apply|audit|render|replace> <file.pptx> [options] | slides check <outline.json|page.json> | slides prompt <request.json> --stage <style|outline|page|repair>',
   options: [
     {
       name: 'slide',
@@ -92,6 +103,12 @@ export const slidesCommand: CommandDef = {
         "check <page.json>: the 0-based outline entry the page is checked against (default: the file's position among its folder's page files)",
     },
     {
+      name: 'stage',
+      value: 'name',
+      description:
+        'prompt: which generation request the file holds: style, outline, page, or repair (a page request with the spec that built with defects, its issues and notes); prints its system and user text. A page or repair request may set "variant": "flat" for the prompt of a page written out without containers, style names or notes',
+    },
+    {
       name: 'scale',
       value: 'n',
       description: 'render: pixels per point (default 1 = 960x540 for a 16:9 deck; 2 doubles it)',
@@ -112,10 +129,12 @@ export const slidesCommand: CommandDef = {
         return check(file, args, ctx)
       case 'replace':
         return replace(file, args, ctx)
+      case 'prompt':
+        return prompt(file, args, ctx)
       default:
         throw new CliError(
           EXIT.usage,
-          'expected "slides read|apply|audit|render|replace <file.pptx>" or "slides check <outline.json|page.json>"',
+          'expected "slides read|apply|audit|render|replace <file.pptx>", "slides check <outline.json|page.json>" or "slides prompt <request.json> --stage <style|outline|page|repair>"',
           undefined,
           {
             reason: verb === undefined ? 'missing_argument' : 'invalid_argument',
@@ -299,6 +318,90 @@ async function audit(
  * single page spec, told apart by their shape. Errors exit 1 so a script can
  * gate on them; warnings are advice.
  */
+const PROMPT_STAGES = ['style', 'outline', 'page', 'repair'] as const
+
+/**
+ * The system and user text of one generation request, built by the functions
+ * the app's AI panel calls, so a request assembled outside the app (a training
+ * sample, an evaluation run) is the one a model gets in production.
+ */
+async function prompt(
+  file: string | undefined,
+  args: Parameters<CommandDef['run']>[0],
+  ctx: CommandContext,
+): Promise<CommandResult> {
+  const stage = flagString(args, 'stage')
+  if (!stage || !(PROMPT_STAGES as readonly string[]).includes(stage)) {
+    throw new CliError(
+      EXIT.usage,
+      `--stage must be one of ${PROMPT_STAGES.join(', ')}`,
+      undefined,
+      {
+        reason: stage ? 'invalid_argument' : 'missing_argument',
+      },
+    )
+  }
+  const path = resolveInput(file, ctx)
+  let request: unknown
+  try {
+    request = JSON.parse(readFileSync(path, 'utf-8'))
+  } catch (err) {
+    throw new CliError(
+      EXIT.usage,
+      `${basename(path)}: invalid JSON (${(err as Error).message})`,
+      undefined,
+      { reason: 'invalid_json' },
+    )
+  }
+  if (!request || typeof request !== 'object' || Array.isArray(request)) {
+    throw new CliError(EXIT.usage, `${basename(path)}: expected one request object`, undefined, {
+      reason: 'invalid_argument',
+    })
+  }
+  const missing = PROMPT_REQUIRED[stage as (typeof PROMPT_STAGES)[number]].filter(
+    (key) => (request as Record<string, unknown>)[key] === undefined,
+  )
+  if (missing.length) {
+    throw new CliError(
+      EXIT.usage,
+      `${basename(path)}: a ${stage} request needs ${missing.join(', ')}`,
+      undefined,
+      { reason: 'invalid_argument' },
+    )
+  }
+  const text =
+    stage === 'style'
+      ? styleRequest(request as StyleRequest)
+      : stage === 'outline'
+        ? outlineRequest(request as OutlineRequest)
+        : stage === 'repair'
+          ? pageRepairRequest({ images: [], ...(request as Omit<PageRepairRequest, 'images'>) })
+          : pageRequest({ images: [], ...(request as Omit<PageRequest, 'images'>) })
+  return {
+    summary: `${stage} request: system ${text.system.length} chars, user ${text.user.length} chars`,
+    detail: { stage, promptVersion: PROMPT_VERSION, system: text.system, user: text.user },
+  }
+}
+
+const PAGE_REQUIRED = [
+  'canvasW',
+  'canvasH',
+  'style',
+  'coreHook',
+  'pageIndex',
+  'totalPages',
+  'title',
+  'layout',
+  'brief',
+] as const
+
+const PROMPT_REQUIRED: Record<(typeof PROMPT_STAGES)[number], readonly string[]> = {
+  style: ['topic'],
+  outline: ['topic', 'count'],
+  page: PAGE_REQUIRED,
+  repair: [...PAGE_REQUIRED, 'spec', 'issues'],
+}
+
 async function check(
   file: string | undefined,
   args: Parameters<CommandDef['run']>[0],
@@ -322,7 +425,7 @@ async function check(
       issues: r.issues,
       notes: style
         ? []
-        : ['no style.md beside the outline: write the style sheet before the pages'],
+        : ['no style.json beside the outline: write the deck style before the pages'],
       next: 'write pages/01.json … one file per outline page, running `genoffice slides check <page.json>` on each',
     }
     if (errors.length) {
@@ -358,7 +461,7 @@ async function check(
           offPalette,
           ...(offPalette.length
             ? {
-                note: 'colors the style sheet does not name; add them to style.md or use the palette',
+                note: `colors the deck style does not name; add them to ${basename(stage.style.file)} or use its colors`,
               }
             : {}),
         }

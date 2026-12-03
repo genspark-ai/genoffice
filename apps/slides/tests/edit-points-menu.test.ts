@@ -10,7 +10,12 @@ vi.mock('../src/renderer/konva-adapter', () => ({
 vi.mock('../src/renderer/clipboard-actions', () => ({}))
 vi.mock('../src/renderer/slide-actions', () => ({}))
 vi.mock('../src/renderer/show-actions', () => ({}))
-vi.mock('../src/renderer/arrange-actions', () => ({ regroupCandidates: () => null }))
+vi.mock('../src/renderer/arrange-actions', () => ({
+  regroupCandidates: () => null,
+  lockTargets: () => [],
+  canReorderObjects: () => false,
+  canReorderOverlapping: () => false,
+}))
 vi.mock('../src/renderer/insert-actions', () => ({}))
 vi.mock('../src/renderer/picture-edit-actions', () => ({ canSaveAsPicture: () => false }))
 vi.mock('../src/renderer/table-actions', () => ({}))

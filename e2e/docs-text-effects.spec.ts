@@ -59,6 +59,7 @@ test('text effects are set from the dialog, shown, saved and read back', async (
       dialog.locator(`[data-fx="${group}"] .text-fx-choice`, { hasText: label }).click()
     // nothing is on yet
     await expect(dialog.locator('.text-fx-choice.active')).toHaveText([
+      'Solid fill',
       'None',
       'None',
       'None',

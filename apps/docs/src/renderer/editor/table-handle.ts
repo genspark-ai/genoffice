@@ -5,7 +5,7 @@ import { TableMap } from '@tiptap/pm/tables'
 import { t } from '../i18n/locale'
 import { paintPreview, restorePreview, scaleTableGrid, startPreview } from './table-column-drag'
 import { setTableGridAtCell, tableGridAtCell } from './table-sizing'
-import { previewRowHeights, rowChromePx } from './table-row-drag'
+import { ownRowHeight, previewRowHeights, rowChromePx } from './table-row-drag'
 
 /**
  * Word-style table move handle: a small ⣿-cross button floating at the top-left
@@ -88,7 +88,7 @@ function rowStarts(view: EditorView, tablePos: number): RowStart[] {
     const pos = tablePos + 1 + offset
     const tr = view.nodeDOM(pos)
     if (!(tr instanceof HTMLTableRowElement)) return
-    const cssHeight = tr.offsetHeight
+    const cssHeight = ownRowHeight(tr)
     if (cssHeight > 0) rows.push({ pos, cssHeight })
   })
   return rows

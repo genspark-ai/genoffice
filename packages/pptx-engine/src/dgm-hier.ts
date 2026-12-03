@@ -33,6 +33,11 @@ export interface HierConstraints {
   trunkOff: number
   hangIndent: number
   fontMax: number
+  /**
+   * Assistants two to a row, left and right of the line down, as the hierarchy algorithm's
+   * second arrangement sets them; without it, all in one row at the left.
+   */
+  asstPairs?: boolean
 }
 
 export interface HierBox {
@@ -53,6 +58,12 @@ export interface HierLine {
    *  point; the trunk segment shared by a parent's children points at the
    *  first child. */
   to?: HierTreeNode
+}
+
+/** One connection as a single line with its bends: from the item above to `to` */
+export interface HierLink {
+  pts: Array<[number, number]>
+  to: HierTreeNode
 }
 
 const DEFAULTS: HierConstraints = {
@@ -114,22 +125,28 @@ interface Sub {
   r: number[]
   boxes: Array<{ node: HierTreeNode; cx: number; row: number }>
   lines: HierLine[]
+  links: HierLink[]
 }
 
 const isLeafAsst = (c: HierTreeNode) => !!c.asst && !c.children.length
 const kidsOf = (n: HierTreeNode) => n.children.filter((c) => !isLeafAsst(c))
 const asstsOf = (n: HierTreeNode) => n.children.filter(isLeafAsst)
 
+const asstRowsOf = (n: HierTreeNode, pairs: boolean): number => {
+  const count = asstsOf(n).length
+  return pairs ? Math.ceil(count / 2) : count ? 1 : 0
+}
+
 type Branch = 'std' | 'hangR' | 'hangL'
 
 /** Whole-tree row count with every branch laid out standard (incl. assistant rows). */
-function stdRowsOf(node: HierTreeNode): number {
+function stdRowsOf(node: HierTreeNode, pairs = false): number {
   const kids = kidsOf(node)
-  const asstRows = asstsOf(node).length ? 1 : 0
+  const asstRows = asstRowsOf(node, pairs)
   if (!kids.length) return 1 + asstRows
   let deepest = 0
   for (const kid of kids) {
-    const rows = stdRowsOf(kid)
+    const rows = stdRowsOf(kid, pairs)
     if (rows > deepest) deepest = rows
   }
   return 1 + asstRows + deepest
@@ -169,6 +186,8 @@ function shiftSub(sub: Sub, dx: number, dRow: number, into: Sub, dy: number) {
   for (const b of sub.boxes) into.boxes.push({ node: b.node, cx: b.cx + dx, row: b.row + dRow })
   for (const ln of sub.lines)
     into.lines.push({ ...ln, x1: ln.x1 + dx, y1: ln.y1 + dy, x2: ln.x2 + dx, y2: ln.y2 + dy })
+  for (const link of sub.links)
+    into.links.push({ to: link.to, pts: link.pts.map(([x, y]) => [x + dx, y + dy]) })
   into.rows = Math.max(into.rows, dRow + sub.rows)
 }
 
@@ -180,6 +199,7 @@ export function layoutHierTree(
 ): {
   boxes: HierBox[]
   lines: Array<{ x: number; y: number; cx: number; cy: number; to?: HierTreeNode }>
+  links: HierLink[]
   boxW: number
 } | null {
   if (!roots.length) return null
@@ -188,38 +208,81 @@ export function layoutHierTree(
   const rowTop = (row: number) => row * pitch
   let stdRows = 0
   for (const root of roots) {
-    const rows = stdRowsOf(root)
+    const rows = stdRowsOf(root, !!cons.asstPairs)
     if (rows > stdRows) stdRows = rows
   }
 
   const layout = (node: HierTreeNode, depth: number): Sub => {
     const kids = kidsOf(node)
     const assts = asstsOf(node)
-    const out: Sub = { rows: 1, l: [-0.5], r: [0.5], boxes: [{ node, cx: 0, row: 0 }], lines: [] }
+    const out: Sub = {
+      rows: 1,
+      l: [-0.5],
+      r: [0.5],
+      boxes: [{ node, cx: 0, row: 0 }],
+      lines: [],
+      links: [],
+    }
     if (!kids.length && !assts.length) return out
 
     const branch = branchOf(node, depth, kids, stdRows)
     const mir = branch === 'hangL' ? -1 : 1
     const trunkX = branch === 'std' ? 0 : mir * (cons.trunkOff - 0.5)
-    const childRow0 = 1 + (assts.length ? 1 : 0)
+    const pairs = !!cons.asstPairs
+    const childRow0 = 1 + asstRowsOf(node, pairs)
 
     if (assts.length) {
       // Leaf assistants: own row between the parent and its children, tucked
       // beside the trunk with a sp/2 elbow (PowerPoint measured)
       const asstMidY = rowTop(1) + bh / 2
-      assts.forEach((a, j) => {
-        const right = trunkX - cons.sp / 2 - j * (1 + cons.sibSp)
-        out.boxes.push({ node: a, cx: right - 0.5, row: 1 })
-        out.lines.push({ x1: right, y1: asstMidY, x2: trunkX, y2: asstMidY, to: a })
-        out.l[1] = Math.min(out.l[1] ?? Infinity, right - 1)
-        out.r[1] = Math.max(out.r[1] ?? -Infinity, trunkX)
-      })
-      out.rows = 2
+      if (pairs) {
+        assts.forEach((a, j) => {
+          const row = 1 + Math.floor(j / 2)
+          const side = j % 2 ? 1 : -1
+          const near = trunkX + (side * cons.sp) / 2
+          const midY = rowTop(row) + bh / 2
+          out.boxes.push({ node: a, cx: near + side * 0.5, row })
+          out.lines.push({ x1: near, y1: midY, x2: trunkX, y2: midY, to: a })
+          out.links.push({
+            to: a,
+            pts: [
+              [trunkX, bh],
+              [trunkX, midY],
+              [near, midY],
+            ],
+          })
+          out.l[row] = Math.min(out.l[row] ?? trunkX, side < 0 ? near - 1 : trunkX)
+          out.r[row] = Math.max(out.r[row] ?? trunkX, side > 0 ? near + 1 : trunkX)
+        })
+        out.rows = childRow0
+      } else
+        assts.forEach((a, j) => {
+          const right = trunkX - cons.sp / 2 - j * (1 + cons.sibSp)
+          out.boxes.push({ node: a, cx: right - 0.5, row: 1 })
+          out.lines.push({ x1: right, y1: asstMidY, x2: trunkX, y2: asstMidY, to: a })
+          out.links.push({
+            to: a,
+            pts: [
+              [trunkX, bh],
+              [trunkX, asstMidY],
+              [right, asstMidY],
+            ],
+          })
+          out.l[1] = Math.min(out.l[1] ?? Infinity, right - 1)
+          out.r[1] = Math.max(out.r[1] ?? -Infinity, trunkX)
+        })
+      if (!pairs) out.rows = 2
     }
 
     if (!kids.length) {
       // assistant-only: trunk still drops to the assistant elbow
-      out.lines.push({ x1: trunkX, y1: bh, x2: trunkX, y2: rowTop(1) + bh / 2, to: assts[0] })
+      out.lines.push({
+        x1: trunkX,
+        y1: bh,
+        x2: trunkX,
+        y2: rowTop(childRow0 - 1) + bh / 2,
+        to: assts[0],
+      })
       return out
     }
 
@@ -247,13 +310,42 @@ export function layoutHierTree(
         }
       }
       const mid = (offs[0]! + offs[offs.length - 1]!) / 2
-      const busY = rowTop(childRow0) - cons.sp / 2
-      out.lines.push({ x1: trunkX, y1: bh, x2: trunkX, y2: busY, to: kids[0] })
+      const top = rowTop(childRow0)
+      // Past paired assistants each line bends where PowerPoint bends one that is told to
+      // bend at its beginning: half the straight distance between its ends down from the item.
+      const bendY = (cx: number): number =>
+        pairs && assts.length
+          ? Math.min(bh + Math.hypot(top - bh, cx - trunkX) / 2, top)
+          : top - cons.sp / 2
+      const bends = subs.map((_sub, i) => bendY(offs[i]! - mid))
+      out.lines.push({
+        x1: trunkX,
+        y1: bh,
+        x2: trunkX,
+        y2: bends.reduce((low, y) => Math.max(low, y), bh),
+        to: kids[0],
+      })
       for (let i = 0; i < subs.length; i++) {
         const cx = offs[i]! - mid
+        const busY = bends[i]!
         out.lines.push({ x1: trunkX, y1: busY, x2: cx, y2: busY, to: kids[i] })
-        out.lines.push({ x1: cx, y1: busY, x2: cx, y2: rowTop(childRow0), to: kids[i] })
-        shiftSub(subs[i]!, cx, childRow0, out, rowTop(childRow0))
+        out.lines.push({ x1: cx, y1: busY, x2: cx, y2: top, to: kids[i] })
+        out.links.push({
+          to: kids[i]!,
+          pts:
+            cx === trunkX
+              ? [
+                  [trunkX, bh],
+                  [cx, top],
+                ]
+              : [
+                  [trunkX, bh],
+                  [trunkX, busY],
+                  [cx, busY],
+                  [cx, top],
+                ],
+        })
+        shiftSub(subs[i]!, cx, childRow0, out, top)
       }
     } else {
       // Hanging: children stack below the trunk, boxes starting at parent-left
@@ -264,6 +356,14 @@ export function layoutHierTree(
         const cx = mir * (cons.hangIndent - 0.5 + 0.5)
         const midY = rowTop(row) + bh / 2
         out.lines.push({ x1: trunkX, y1: midY, x2: cx - mir * 0.5, y2: midY, to: kids[i] })
+        out.links.push({
+          to: kids[i]!,
+          pts: [
+            [trunkX, bh],
+            [trunkX, midY],
+            [cx - mir * 0.5, midY],
+          ],
+        })
         shiftSub(sub, cx, row, out, rowTop(row))
         lastMidY = midY
         row += sub.rows
@@ -274,7 +374,7 @@ export function layoutHierTree(
   }
 
   // Top level (hierChild1): root subtrees pack like siblings
-  const top: Sub = { rows: 0, l: [], r: [], boxes: [], lines: [] }
+  const top: Sub = { rows: 0, l: [], r: [], boxes: [], lines: [], links: [] }
   const merged: { l: number[]; r: number[] } = { l: [], r: [] }
   let placed = 0
   for (const r of roots) {
@@ -325,5 +425,9 @@ export function layoutHierTree(
     cy: Math.abs(ln.y2 - ln.y1) * scale,
     ...(ln.to ? { to: ln.to } : {}),
   }))
-  return { boxes, lines, boxW: scale }
+  const links = top.links.map((link) => ({
+    to: link.to,
+    pts: link.pts.map(([x, y]): [number, number] => [offX + x * scale, offY + y * scale]),
+  }))
+  return { boxes, lines, links, boxW: scale }
 }

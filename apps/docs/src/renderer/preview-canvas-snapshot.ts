@@ -298,30 +298,55 @@ export interface CloneChild {
   mb: number
   /** zero-height marker (hidden bookmarks etc.): always kept, never worth pruning */
   zero: boolean
+  /** absolutely positioned or undisplayed (the gap cursor widget): kept, but no flow position to anchor a spacer on */
+  outOfFlow?: boolean
+  /** CSS float: takes no flow height, so a spacer after it starts at its static position */
+  float?: boolean
+  /** bottom of the block's floats when they hang below its box: the blocks beside them wrap */
+  reach?: number
+  /** extent of the block's drawings where they paint outside its box */
+  inkTop?: number
+  inkBottom?: number
 }
 
 /**
- * Per-page full-document clones cost pages × doc DOM; past this budget (top-level
- * blocks × pages) a 300+-page document OOMs the renderer during preview/export
- * ("Promise was collected"), so pages switch to pruned clones: blocks outside the
- * page window collapse into fixed-height spacers.
+ * Full-document clones cost clones × doc DOM; past this budget (top-level
+ * blocks × clones) a 300+-page document OOMs the renderer during preview/export
+ * ("Promise was collected"), so the windows switch to pruned clones: blocks
+ * outside the window collapse into fixed-height spacers.
  */
 export const CLONE_PRUNE_BUDGET = 150_000
 /**
- * Blocks under-count a document whose blocks are individually huge (page-long
- * tables, heavily run-split paragraphs): a 112-page report of 869 blocks but
- * 87k elements stayed under the block budget, so the preview carried 9.7 M
- * nodes and each chunked printToPDF took minutes. Elements are what Blink
- * pays for, so they get their own budget. 1.7 M nodes (107 pages of 16k
- * elements) still took 23 minutes to open against 3 pruned.
+ * Elements are what Blink pays for: about 3.5 KB each while the preview stands
+ * and as much again per print job, which rebuilds every clone's layout tree.
+ * 800k cloned elements (59 column windows of a 20-page, 14k-element document)
+ * peaked at 9 GB during export; 150k stay near 2.7 GB.
  */
-export const CLONE_PRUNE_ELEMENT_BUDGET = 1_000_000
-/** window slack around a page (px): keeps neighbours whose floats/overflow bleed into the page */
-export const CLONE_PRUNE_PAD = 2000
+export const CLONE_PRUNE_ELEMENT_BUDGET = 200_000
+/** window slack around a page (px) for paint the block boxes and their measured ink do not cover */
+export const CLONE_PRUNE_PAD = 1000
 
-/** Per-page clones of the whole document are affordable only within both budgets. */
-export function shouldPruneClones(pages: number, blocks: number, elements: number): boolean {
-  return pages * blocks >= CLONE_PRUNE_BUDGET || pages * elements >= CLONE_PRUNE_ELEMENT_BUDGET
+/** Clones the preview mounts: one per page, per column window and per repeated table header. */
+export function cloneWindowCount(
+  slices: ReadonlyArray<{
+    repeatHeader?: unknown
+    regions?: ReadonlyArray<{ columns: ReadonlyArray<{ repeatHeader?: unknown }> }>
+  }>,
+): number {
+  let n = 0
+  for (const s of slices) {
+    if (!s.regions) {
+      n += s.repeatHeader ? 2 : 1
+      continue
+    }
+    for (const r of s.regions) for (const c of r.columns) n += c.repeatHeader ? 2 : 1
+  }
+  return n
+}
+
+/** Full-document clones are affordable only within both budgets. */
+export function shouldPruneClones(clones: number, blocks: number, elements: number): boolean {
+  return clones * blocks >= CLONE_PRUNE_BUDGET || clones * elements >= CLONE_PRUNE_ELEMENT_BUDGET
 }
 
 /**
@@ -376,15 +401,40 @@ export function cloneChildGeom(
   }
 }
 
-/** pruned clone for one page window: blocks intersecting [from-pad, to+pad] verbatim, pruned runs as spacers */
+/** pruned clone for one page window: blocks whose box or ink meets [from-pad, to+pad] verbatim, pruned runs as spacers */
 export function prunedCloneHtml(kids: CloneChild[], from: number, to: number): string {
   const lo = from - CLONE_PRUNE_PAD
   const hi = to + CLONE_PRUNE_PAD
+  const keep = kids.map(
+    (c) =>
+      c.zero || !!c.outOfFlow || ((c.inkBottom ?? c.vBottom) > lo && (c.inkTop ?? c.vTop) < hi),
+  )
+  // a kept block wraps around the floats beside it: without them it lays out
+  // shorter than the pass measured and everything below it rides up
+  const floats = kids.flatMap((c, i) => (!keep[i] && (c.float || c.reach !== undefined) ? [i] : []))
+  for (let grew = floats.length > 0; grew;) {
+    grew = false
+    for (const i of floats) {
+      if (keep[i]) continue
+      const f = kids[i]
+      const bottom = f.reach ?? f.vBottom
+      const beside = (k: CloneChild, j: number) =>
+        keep[j] && !k.zero && !k.outOfFlow && !k.float && k.vTop < bottom && k.vBottom > f.vTop
+      if (kids.some(beside)) {
+        keep[i] = true
+        grew = true
+      }
+    }
+  }
   const parts: string[] = []
   let lastKept: CloneChild | null = null
   let pruned = false
-  for (const c of kids) {
-    if (!c.zero && (c.vBottom <= lo || c.vTop >= hi)) {
+  for (const [i, c] of kids.entries()) {
+    if (c.outOfFlow) {
+      parts.push(c.html)
+      continue
+    }
+    if (!keep[i]) {
       pruned = true
       continue
     }
@@ -392,7 +442,11 @@ export function prunedCloneHtml(kids: CloneChild[], from: number, to: number): s
       // spacer replaces the pruned run; its height re-derives the next block's
       // border-box top from the previous kept block's margin edge (spacers
       // suppress margin collapse, so both adjacent margins apply in full)
-      const base = lastKept ? lastKept.vBottom + lastKept.mb : 0
+      const base = !lastKept
+        ? 0
+        : lastKept.float
+          ? lastKept.vTop - lastKept.mt
+          : lastKept.vBottom + lastKept.mb
       const h = Math.max(0, c.vTop - c.mt - base)
       parts.push(
         `<div class="pv-prune-spacer" style="margin:0;border:0;padding:0;height:${h}px"></div>`,
@@ -486,6 +540,8 @@ export function verticalPageCss(
       const idx = b.el.dataset.idx
       if (idx === undefined) continue
       const sel = `${page} .pv-content > [data-idx="${idx}"]`
+      // an upright table is whole on the page it starts on and keeps its canvas place there
+      if (b.el.classList.contains('doc-vert-table') && b.top < slice.start - 0.5) continue
       if (!b.el.classList.contains('doc-vert-block')) {
         rules.push(`${sel}{visibility:visible;}`)
         continue
@@ -823,13 +879,35 @@ export function cloneChildrenOf(
         el.classList.contains('doc-table-float-right')) &&
       !el.classList.contains('doc-table-float-flow')
     if (!cssFloat) gapAccum += innerGap
+    let floatBottom = rect.bottom
+    let inkTopPx = rect.top
+    let inkBottomPx = rect.bottom
+    for (const d of el.getElementsByTagName('*')) {
+      const r = d.getBoundingClientRect()
+      if (r.width <= 0 && r.height <= 0) continue
+      inkTopPx = Math.min(inkTopPx, r.top)
+      inkBottomPx = Math.max(inkBottomPx, r.bottom)
+      if (r.bottom > floatBottom && window.getComputedStyle(d).float !== 'none') {
+        floatBottom = r.bottom
+      }
+    }
+    const hang = (floatBottom - rect.bottom) / factor
+    const inkAbove = (rect.top - inkTopPx) / factor
+    const inkBelow = (inkBottomPx - rect.bottom) / factor
     metas.push({
       html: cloneBlockHtml(el),
       vTop,
       vBottom: vTop + h,
+      ...(cs.float !== 'none' ? { float: true } : {}),
+      ...(hang > 0.5 ? { reach: vTop + h + hang } : {}),
+      ...(inkAbove > 0.5 ? { inkTop: vTop - inkAbove } : {}),
+      ...(inkBelow > 0.5 ? { inkBottom: vTop + h + inkBelow } : {}),
       mt: parseFloat(cs.marginTop) || 0,
       mb: parseFloat(cs.marginBottom) || 0,
       zero: rect.height <= 0,
+      ...(cs.display === 'none' || cs.position === 'absolute' || cs.position === 'fixed'
+        ? { outOfFlow: true }
+        : {}),
     })
   }
   return metas

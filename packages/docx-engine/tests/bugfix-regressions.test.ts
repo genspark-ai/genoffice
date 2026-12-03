@@ -315,6 +315,30 @@ describe('duplicated w:tcW takes the last occurrence (B7)', () => {
   })
 })
 
+describe('duplicated w:tblW takes the last occurrence', () => {
+  const TC = (w: number, t: string) =>
+    `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>${t}</w:t></w:r></w:p></w:tc>`
+  const tbl = (tblW: string) =>
+    `<w:tbl><w:tblPr>${tblW}</w:tblPr>` +
+    '<w:tblGrid><w:gridCol w:w="2271"/><w:gridCol w:w="2271"/></w:tblGrid>' +
+    `<w:tr>${TC(864, 'A')}${TC(2880, 'B')}</w:tr></w:tbl>`
+  const DXA = '<w:tblW w:w="3744" w:type="dxa"/>'
+  const AUTO = '<w:tblW w:type="auto" w:w="0"/>'
+
+  it('a stale auto width before the dxa one lays the table out like the dxa width alone', async () => {
+    const both = await parseDocx(await buildDocx({ bodyXml: tbl(AUTO + DXA) }))
+    const only = await parseDocx(await buildDocx({ bodyXml: tbl(DXA) }))
+    const stale = await parseDocx(await buildDocx({ bodyXml: tbl(AUTO) }))
+    const pick = (t: NonNullable<(typeof both.blocks)[0]['table']>) => ({
+      colWidthsTwips: t.colWidthsTwips,
+      autoFit: t.autoFit,
+      dxaWidth: t.dxaWidth,
+    })
+    expect(pick(both.blocks[0].table!)).toEqual(pick(only.blocks[0].table!))
+    expect(pick(both.blocks[0].table!)).not.toEqual(pick(stale.blocks[0].table!))
+  })
+})
+
 describe('trHeight hRule round-trip', () => {
   const TBL =
     '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>' +

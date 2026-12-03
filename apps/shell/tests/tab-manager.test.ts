@@ -295,6 +295,28 @@ describe('opening tabs', () => {
     ])
   })
 
+  it('inserts a new Docs tab after the targeted Docs tab before publishing the order', () => {
+    const first = manager.openDocsTab('/tmp/a.docx')
+    const last = manager.openDocsTab('/tmp/b.docx')
+    const publishedOrders: string[][] = []
+    onChanged.mockImplementation(() => publishedOrders.push(manager.list().map((tab) => tab.id)))
+
+    const dropped = manager.openDocsTab('/tmp/résumé #1.docx', { afterTabId: first })
+
+    expect(publishedOrders).toEqual([['home', first, dropped, last]])
+    expect(manager.list().find((tab) => tab.active)?.id).toBe(dropped)
+  })
+
+  it('appends a dropped Docs tab when the targeted tab has closed', () => {
+    const closed = manager.openDocsTab('/tmp/closed.docx')
+    const remaining = manager.openDocsTab('/tmp/remaining.docx')
+    manager.closeTabWithoutPrompt(closed)
+
+    const dropped = manager.openDocsTab('/tmp/dropped.docx', { afterTabId: closed })
+
+    expect(manager.list().map((tab) => tab.id)).toEqual(['home', remaining, dropped])
+  })
+
   it('uses module default titles for pathless tabs', () => {
     manager.openSheetsTab()
     manager.openSlidesTab()

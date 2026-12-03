@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from 'react'
+import { useEffect, useRef, type KeyboardEvent } from 'react'
 import { mergeFieldInstruction } from '@genoffice/docx-engine'
 import type { MergeDataSource } from '../../shared/ipc'
 import { useI18n } from '../i18n/locale'
@@ -21,6 +21,7 @@ import {
   IconFinishMerge,
 } from './icons'
 import { RbCommand, useCommandGreyed, useRunCommand } from './ribbon-command'
+import { RbGroupMenu } from './ribbon-group-menu'
 import { BIG, type SetDropdown, toggleDropdown } from './ribbon-tabs'
 import type { MergeRange } from '../mail-merge/range'
 
@@ -50,6 +51,52 @@ export interface MailingsTabProps {
 const typedNumber = (text: string): number | null => {
   const n = Number(text.trim())
   return text.trim() !== '' && Number.isInteger(n) ? n : null
+}
+
+/** the merge fields as a list the keys walk: it takes the focus as it opens, and Escape gives it back */
+function MergeFieldList({
+  title,
+  fields,
+  onPick,
+  onClose,
+}: {
+  title: string
+  fields: string[]
+  onPick: (name: string) => void
+  onClose: () => void
+}) {
+  const list = useRef<HTMLDivElement>(null)
+  const cameFrom = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    cameFrom.current = document.activeElement as HTMLElement | null
+    list.current?.querySelector<HTMLElement>('.rb-field-item')?.focus()
+  }, [])
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      e.stopPropagation()
+      onClose()
+      cameFrom.current?.focus()
+      return
+    }
+    const items = [...e.currentTarget.querySelectorAll<HTMLElement>('.rb-field-item')]
+    const at = items.indexOf(document.activeElement as HTMLElement)
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: items.length - 1 }[e.key]
+    if (to === undefined || items.length === 0) return
+    e.preventDefault()
+    items[(to + items.length) % items.length]?.focus()
+  }
+  return (
+    <div ref={list} data-rb-panel="" className="rb-field-list" onKeyDown={onKeyDown}>
+      <div className="rb-drop-title">{title}</div>
+      {fields.map((name) => (
+        // command-exempt: picks a row of the list; the list's owner runs insert-field
+        <button key={name} className="rb-field-item" onClick={() => onPick(name)}>
+          {name}
+        </button>
+      ))}
+    </div>
+  )
 }
 
 const blurOnEnter = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -115,7 +162,10 @@ export function MailingsTab({
 
   return (
     <>
-      <div className="ribbon-group">
+      <div className="ribbon-group" data-menu="2">
+        <RbGroupMenu name={t('ribbonGroupMailingsCreate')}>
+          <IconEnvelope size={BIG} />
+        </RbGroupMenu>
         <div className="ribbon-group-items">
           <RbCommand cmd="tools-envelopes" look="big">
             <IconEnvelope size={BIG} />
@@ -173,19 +223,18 @@ export function MailingsTab({
               <span>{t('ribbonMailingsInsertField')}</span>
             </button>
             {dropdown === 'mergefield' && source && (
-              <div data-rb-panel="" className="rb-field-list">
-                <div className="rb-drop-title">{t('ribbonMailingsFields')}</div>
-                {source.fields.map((name) => (
-                  <button key={name} className="rb-field-item" onClick={() => insertField(name)}>
-                    {name}
-                  </button>
-                ))}
-              </div>
+              <MergeFieldList
+                title={t('ribbonMailingsFields')}
+                fields={source.fields}
+                onPick={insertField}
+                onClose={() => setDropdown(() => null)}
+              />
             )}
           </div>
           <div className="rb-split-wrap">
             <button
               className="rb-big"
+              data-icon="1"
               disabled={rulesOff}
               data-tip={t('ribbonRules')}
               onClick={() => toggleDropdown(setDropdown, 'rules')}
@@ -224,7 +273,7 @@ export function MailingsTab({
               </div>
             )}
           </div>
-          <RbCommand cmd="mailings-update-labels" look="big">
+          <RbCommand cmd="mailings-update-labels" look="big" iconAt={1}>
             <IconLabels size={BIG} />
           </RbCommand>
         </div>

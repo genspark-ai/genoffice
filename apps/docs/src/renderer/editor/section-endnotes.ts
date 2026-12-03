@@ -36,11 +36,13 @@ export function topBlockSections(
   const closed = sections.map(() => false)
   const sectionOf: number[] = []
   let cur = 0
+  // the halves of a split paragraph share its docxIndex: past an unsaved break they are the next section's
+  let floor = 0
   doc.forEach((node) => {
     const di = node.attrs?.docxIndex as number | null | undefined
     if (di !== null && di !== undefined) {
       const s = sections.findIndex((sec) => di <= sec.lastBlockIndex)
-      cur = s >= 0 ? s : Math.max(last, 0)
+      cur = Math.max(s >= 0 ? s : Math.max(last, 0), floor)
       if (sections[cur]?.lastBlockIndex === di && !sections[cur]?.pendingBreak) closed[cur] = true
       sectionOf.push(cur)
       return
@@ -56,6 +58,7 @@ export function topBlockSections(
     ) {
       closed[cur] = true
       cur = Math.min(cur + 1, Math.max(last, 0))
+      floor = cur
     }
   })
   if (last >= 0) closed[last] = true
@@ -152,6 +155,7 @@ function rowEl(item: PageNoteItem, first: boolean): HTMLElement {
   row.contentEditable = 'false'
   row.title = t('appEditEndnote')
   row.dataset.noteId = item.id
+  row.dataset.noteRow = 'endnote'
   for (const [k, v] of Object.entries(box.style)) {
     if (k.startsWith('--')) row.style.setProperty(k, v)
     else row.style[k as 'lineHeight'] = v

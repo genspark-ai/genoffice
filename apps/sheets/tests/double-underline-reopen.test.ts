@@ -73,7 +73,7 @@ const binary =
   fileURLToPath(new URL('../native/xlsx-engine/target/release/xlsx-sidecar', import.meta.url))
 
 describe('double underline after saving and reopening', () => {
-  it('the preload retains double, accepts legacy styles, and rejects unknown subtypes', () => {
+  it('the preload retains double, accepts legacy styles, and degrades unknown subtypes', () => {
     const plain = {
       bold: false,
       italic: false,
@@ -85,9 +85,11 @@ describe('double underline after saving and reopening', () => {
     }
     expect(parsePreloadStyle({ ...plain, underlineStyle: 'double' }).underlineStyle).toBe('double')
     expect(parsePreloadStyle(plain).underlineStyle).toBeUndefined()
-    expect(() => parsePreloadStyle({ ...plain, underlineStyle: 'wavy' })).toThrow(
-      'Invalid workbook style response.',
-    )
+    // A foreign writer's <u val> token degrades to plain single instead of
+    // failing the whole load (genoffice#2912).
+    const degraded = parsePreloadStyle({ ...plain, underlineStyle: 'wavy' })
+    expect(degraded.underlineStyle).toBeUndefined()
+    expect(degraded.underline).toBe(true)
   })
 
   it('the actual ribbon/journal/save/sidecar/import path retains the second line', async () => {

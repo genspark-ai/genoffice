@@ -5,11 +5,15 @@ import { isAbsolute, resolve } from 'node:path'
 import {
   builtinTableStyleName,
   createBlankPptx,
+  getSlideActions,
   getSlideLinks,
   getSlideNotes,
   listSlideLayouts,
   openPptx,
+  readCustomShows,
   savePptx,
+  type ActionTarget,
+  type ElementAction,
   type LinkTarget,
   type OpenedPptx,
   type Paragraph,
@@ -18,6 +22,7 @@ import {
 } from '@genoffice/pptx-engine'
 import {
   elementDurableId,
+  equationLatex,
   listSlideAnimations,
   runTxn,
   slideDurableId,
@@ -25,6 +30,7 @@ import {
   type Op,
   type TxnResult,
 } from '@genoffice/pptx-ops'
+import { formatDateField } from '@genoffice/pptx-render'
 import { CliError, EXIT } from '../result'
 import { clipText } from '../preview'
 import { fromEmu, type ReadUnit } from '../length-units'
@@ -35,6 +41,7 @@ const BYTES_FIELDS: Record<string, string[]> = {
   addPicture: ['bytes'],
   replacePicture: ['bytes'],
   addMedia: ['bytes', 'poster.bytes'],
+  setOleObjectData: ['bytes', 'preview.png'],
   setImageFill: ['source.bytes'],
   setBackground: ['source.bytes'],
 }
@@ -158,13 +165,35 @@ export interface ElementSummary {
   text?: string
   /** the text was clipped to the preview length; `--full` or `--max-chars` returns the rest */
   truncated?: true
+  /** the equations in the text, in order: LaTeX where one can be derived, else the reading `text` has */
+  equations?: string[]
   effective?: EffectiveStyle
   /** whole-element hyperlink: url, slide jump or named show action (`setLink` writes it) */
   link?: LinkTarget
+  /** Action Settings beyond the click's link: a mouse-over action, a sound, the highlight (`setAction` writes them) */
+  actions?: { click?: ActionSummary; hover?: ActionSummary }
   rows?: number
   cols?: number
   style?: { id: string; name: string | null; flags: string[] }
   children?: ElementSummary[]
+  /**
+   * a diagram whose items can be edited: `edit` is "text" when only their text can
+   * (`editSmartArtNode` with `setText`), and each item's `id` names it in `editSmartArtNode`
+   */
+  diagram?: { layout?: string; edit: 'all' | 'text'; items: DiagramItemSummary[] }
+}
+
+export interface DiagramItemSummary {
+  id?: string
+  text: string
+  children?: DiagramItemSummary[]
+}
+
+export interface ActionSummary {
+  link: ActionTarget | null
+  /** the sound's file name */
+  sound?: string
+  highlight?: true
 }
 
 export interface LayoutSummary {
@@ -189,6 +218,8 @@ export interface DeckSummary {
   size: { cx: number; cy: number; unit?: ReadUnit; inches: { width: number; height: number } }
   emu_per_inch: number
   layouts?: LayoutSummary[]
+  /** the deck's custom shows; a `setAction` link `{kind:"customshow",id}` names one by `id` */
+  customShows?: Array<{ id: number; name: string; slides: number[] }>
   pages: SlideSummary[]
 }
 
@@ -212,6 +243,11 @@ export function describeDeck(
     .map(({ slide, index }) => summarizeSlide(opened, slide, index, full, maxChars))
   if (unit !== 'emu')
     for (const page of pages) for (const el of page.elements) convertBoxes(el, unit)
+  const customShows = readCustomShows(opened).map((s) => ({
+    id: s.id,
+    name: s.name,
+    slides: s.slideIndexes,
+  }))
   return {
     slides: deck.slides.length,
     size: {
@@ -225,6 +261,7 @@ export function describeDeck(
     },
     emu_per_inch: EMU_PER_INCH,
     ...(layouts ? { layouts: describeLayouts(opened) } : {}),
+    ...(customShows.length ? { customShows } : {}),
     pages,
   }
 }
@@ -259,10 +296,24 @@ function summarizeSlide(
   maxChars: number,
 ): SlideSummary {
   const links = new Map(getSlideLinks(opened, index).map((l) => [l.elementId, l.target]))
+  const actions = new Map(getSlideActions(opened, index).map((a) => [a.elementId, a]))
   const out: SlideSummary = {
     index,
     id: slideDurableId(slide),
-    elements: slide.elements.map((el) => summarizeElement(el, full, maxChars, links)),
+    elements: slide.elements.map((el) => {
+      const summary = summarizeElement(el, full, maxChars, links)
+      const { click, hover } = actions.get(el.id) ?? {}
+      const own = click?.link?.kind
+      // these three are not links `setLink` knows: only `actions` can show them
+      const beyondLink = own === 'customshow' || own === 'file' || own === 'presentation'
+      if (hover || click?.sound || click?.highlight || beyondLink) {
+        summary.actions = {
+          ...(click ? { click: actionSummary(click) } : {}),
+          ...(hover ? { hover: actionSummary(hover) } : {}),
+        }
+      }
+      return summary
+    }),
   }
   const animations = listSlideAnimations(slide)
   if (animations.length) out.animations = animations
@@ -271,6 +322,14 @@ function summarizeSlide(
     if (notes) out.notes = notes
   }
   return out
+}
+
+function actionSummary(action: ElementAction): ActionSummary {
+  return {
+    link: action.link,
+    ...(action.sound ? { sound: action.sound.name } : {}),
+    ...(action.highlight ? { highlight: true as const } : {}),
+  }
 }
 
 function summarizeElement(
@@ -295,6 +354,11 @@ function summarizeElement(
       const { text, truncated } = clipText(paragraphsText(el.text?.paragraphs ?? []), maxChars)
       if (text) out.text = text
       if (truncated) out.truncated = true
+      const equations = (el.text?.paragraphs ?? [])
+        .flatMap((p) => p.runs)
+        .filter((r) => r.rawXml)
+        .map((r) => equationLatex(r) ?? r.text)
+      if (equations.length) out.equations = equations
       const effective = effectiveStyle(el.text?.paragraphs ?? [])
       if (effective) out.effective = effective
       break
@@ -331,6 +395,24 @@ function summarizeElement(
       break
     case 'passthrough':
       out.kind = el.kind
+      if (el.diagram) {
+        const ids = [...(el.diagram.ids ?? [])]
+        const list = (items: typeof el.diagram.items): DiagramItemSummary[] =>
+          items.map((item) => {
+            const id = ids.shift()
+            const children = list((item.children ?? []) as typeof el.diagram.items)
+            return {
+              ...(id ? { id } : {}),
+              text: item.text,
+              ...(children.length ? { children } : {}),
+            }
+          })
+        out.diagram = {
+          ...(el.diagram.layout ? { layout: el.diagram.layout } : {}),
+          edit: el.diagram.textOnly ? 'text' : 'all',
+          items: list(el.diagram.items),
+        }
+      }
       break
   }
   return out
@@ -353,8 +435,16 @@ function effectiveStyle(paragraphs: Paragraph[]): EffectiveStyle | undefined {
   }
 }
 
-function paragraphsText(paragraphs: { runs: { text: string }[] }[]): string {
-  return paragraphs.map((p) => p.runs.map((r) => r.text).join('')).join('\n')
+/** A date field reads as the app shows it: the date now, not the text the file cached. */
+function paragraphsText(
+  paragraphs: { runs: { text: string; field?: string; lang?: string }[] }[],
+  now = new Date(),
+): string {
+  return paragraphs
+    .map((p) =>
+      p.runs.map((r) => (r.field && formatDateField(r.field, now, r.lang)) || r.text).join(''),
+    )
+    .join('\n')
 }
 
 function round(n: number): number {

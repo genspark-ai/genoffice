@@ -287,7 +287,8 @@ export function declaredTableWidths(
     }
   }
   const fixedLayout = attrsOf(findChild(tblPrNode ?? {}, 'w:tblLayout') ?? {})['w:type'] === 'fixed'
-  const tblWNode = findChild(tblPrNode ?? {}, 'w:tblW')
+  // duplicated w:tblW: Word keeps the last occurrence, as for w:tcW
+  const tblWNode = findChildren(tblPrNode ?? {}, 'w:tblW').at(-1)
   const tblW = attrsOf(tblWNode ?? {})
   const legacyHang = legacy
     ? (cellMar?.left ?? DEFAULT_TABLE_CELL_MAR) + (cellMar?.right ?? DEFAULT_TABLE_CELL_MAR)
@@ -458,7 +459,7 @@ export function hfTableGrid(
   tbl: XNode,
   tblPr: XNode | undefined,
 ): { gridCols: number[]; tblWidth: number; pctWidth: boolean } {
-  const tblW = attrsOf(findChild(tblPr ?? {}, 'w:tblW') ?? {})
+  const tblW = attrsOf(findChildren(tblPr ?? {}, 'w:tblW').at(-1) ?? {})
   const grid = findChild(tbl, 'w:tblGrid')
   const gridCols = grid
     ? findChildren(grid, 'w:gridCol').map((g) => Number(attrsOf(g)['w:w']) || 0)
@@ -476,7 +477,7 @@ export function hfCellWidth(
   col: number,
   span: number,
 ): { widthTwips: number; widthIsPct: boolean } {
-  const a = attrsOf(findChild(tcPr ?? {}, 'w:tcW') ?? {})
+  const a = attrsOf(findChildren(tcPr ?? {}, 'w:tcW').at(-1) ?? {})
   const v = Number(a['w:w'])
   const widthIsPct = a['w:type'] === 'pct'
   const declared = !widthIsPct && Number.isFinite(v) && v > 0 ? v : 0

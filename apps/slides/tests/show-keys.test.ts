@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   gotoPosition,
   INITIAL_SHOW_KEYS,
+  nextPointer,
   pushVisited,
   reduceAudienceNav,
   reduceShowKey,
@@ -148,5 +149,55 @@ describe('pushVisited', () => {
     expect(pushVisited([0], 0)).toEqual([0])
     expect(pushVisited([0], 2)).toEqual([0, 2])
     expect(pushVisited([0, 2], 0)).toEqual([0, 2, 0])
+  })
+})
+
+describe('PowerPoint for Mac show keys', () => {
+  const act = (key: string, mods = {}) => reduceShowKey(INITIAL_SHOW_KEYS, key, mods)?.action
+
+  it('N, P and Delete move like the arrows', () => {
+    expect(act('n')).toEqual({ type: 'next' })
+    expect(act('N')).toEqual({ type: 'next' })
+    expect(act('p')).toEqual({ type: 'prev' })
+    expect(act('Backspace')).toEqual({ type: 'prev' })
+    expect(act('Delete')).toEqual({ type: 'prev' })
+  })
+
+  it('- and Cmd+. end the show; - first drops typed digits like Esc', () => {
+    expect(act('-')).toEqual({ type: 'exit' })
+    expect(act('.', { metaKey: true })).toEqual({ type: 'exit' })
+    expect(run(['4', '-']).action).toEqual({ type: 'none' })
+    expect(run(['b', '-']).action).toEqual({ type: 'exit' })
+  })
+
+  it('H asks for the hidden next slide and E erases the ink', () => {
+    expect(act('h')).toEqual({ type: 'nextHidden' })
+    expect(act('E')).toEqual({ type: 'eraseInk' })
+  })
+
+  it('= toggles the pointer; Cmd/Ctrl chords pick pen, laser, arrow or hide it', () => {
+    expect(act('=')).toEqual({ type: 'pointer', mode: 'toggle' })
+    // PowerPoint's A does nothing in a show
+    expect(act('a')).toBeUndefined()
+    expect(act('p', { metaKey: true })).toEqual({ type: 'pointer', mode: 'pen' })
+    expect(act('l', { ctrlKey: true })).toEqual({ type: 'pointer', mode: 'laser' })
+    // the eraser tool and the highlighter have no key; E wipes the slide's ink
+    expect(act('e', { metaKey: true })).toBeUndefined()
+    expect(act('e')).toEqual({ type: 'eraseInk' })
+    expect(act('a', { metaKey: true })).toEqual({ type: 'pointer', mode: 'arrow' })
+    expect(act('i', { metaKey: true })).toEqual({ type: 'pointer', mode: 'hidden' })
+    expect(nextPointer('arrow', 'toggle')).toBe('hidden')
+    expect(nextPointer('hidden', 'toggle')).toBe('arrow')
+    expect(nextPointer('pen', 'toggle')).toBe('hidden')
+    expect(nextPointer('hidden', 'pen')).toBe('pen')
+  })
+
+  it('a chord is never read as the plain key', () => {
+    expect(act('b', { metaKey: true })).toBeUndefined()
+    expect(act('w', { ctrlKey: true })).toBeUndefined()
+    expect(act('n', { altKey: true })).toBeUndefined()
+    expect(act('Enter', { altKey: true })).toBeUndefined()
+    const blacked = reduceShowKey({ screen: 'black', digits: '' }, 'p', { metaKey: true })
+    expect(blacked?.state.screen).toBe('black')
   })
 })

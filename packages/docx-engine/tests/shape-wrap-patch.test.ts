@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { applyShapeWrapAt, applyShapeZOrderAt, buildShapeParagraphXml } from '../src/generate'
+import {
+  applyShapeWrapAt,
+  applyShapeZOrderAt,
+  buildShapeParagraphXml,
+  moveShapeAnchorAt,
+} from '../src/generate'
 
 const SHAPE_XML = buildShapeParagraphXml({ prst: 'rect', withTextbox: true })
 const POSITION_H = SHAPE_XML.match(/<wp:positionH[\s\S]*?<\/wp:positionH>/)![0]
@@ -126,5 +131,49 @@ describe('shape targeting by cNvPr id', () => {
 
   it('does not throw on a shape id with regex metacharacters', () => {
     expect(applyShapeWrapAt(two, { shapeId: 'a(1', boxIndex: 0 }, 'behind')).toBe(two)
+  })
+})
+
+describe('moving one shape drawing', () => {
+  const OFFSET_V =
+    '<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>'
+
+  it('adds the distance to an offset and writes an aligned axis from the page corner', () => {
+    expect(POSITION_H).toContain('<wp:align>')
+    expect(POSITION_V).toBe(OFFSET_V)
+    const out = moveShapeAnchorAt(
+      SHAPE_XML,
+      { boxIndex: 0 },
+      { dxEmu: 5, dyEmu: -7, page: { xEmu: 1000, yEmu: 2000 } },
+    )
+    expect(out).toContain(
+      '<wp:positionH relativeFrom="page"><wp:posOffset>1000</wp:posOffset></wp:positionH>',
+    )
+    expect(out).toContain(OFFSET_V.replace('>0<', '>-7<'))
+  })
+
+  it('leaves an aligned axis alone when the place on the page is not known, and a shape that did not move', () => {
+    expect(moveShapeAnchorAt(SHAPE_XML, { boxIndex: 0 }, { dxEmu: 5, dyEmu: 0 })).toBe(SHAPE_XML)
+  })
+
+  it('keeps the alignment of an axis the shape did not move along', () => {
+    const out = moveShapeAnchorAt(
+      SHAPE_XML,
+      { boxIndex: 0 },
+      { dxEmu: 0, dyEmu: 9, page: { xEmu: 1000, yEmu: 2000 } },
+    )
+    expect(out).toContain(POSITION_H)
+    expect(out).toContain(OFFSET_V.replace('>0<', '>9<'))
+  })
+
+  it('leaves a position Word wrote twice and an inline shape as they are', () => {
+    const twice = SHAPE_XML.replace(
+      POSITION_H,
+      `<mc:AlternateContent><mc:Choice Requires="wp14">${POSITION_H}</mc:Choice><mc:Fallback>${POSITION_H}</mc:Fallback></mc:AlternateContent>`,
+    )
+    const move = { dxEmu: 5, dyEmu: 5, page: { xEmu: 1, yEmu: 1 } }
+    expect(moveShapeAnchorAt(twice, { boxIndex: 0 }, move)).toBe(twice)
+    const inline = applyShapeWrapAt(SHAPE_XML, { boxIndex: 0 }, null)
+    expect(moveShapeAnchorAt(inline, { boxIndex: 0 }, move)).toBe(inline)
   })
 })

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { currentAfterRemoval, groupSections, setAllCollapsed } from '../src/renderer/section-groups'
+import {
+  currentAfterRemoval,
+  groupSections,
+  sectionOfSlide,
+  setAllCollapsed,
+} from '../src/renderer/section-groups'
 
 const sections = [
   { id: 'A', name: 'Intro', slideIndices: [1, 2] },
@@ -22,6 +27,15 @@ describe('groupSections', () => {
     expect(groups).toEqual([{ id: 'A', name: 'All', start: 0, end: 3 }])
     expect(groupSections([], 3)).toBeNull()
     expect(groupSections(sections, 0)).toBeNull()
+  })
+})
+
+describe('sectionOfSlide', () => {
+  it('finds the section around a slide, and the id-less lead group before the first one', () => {
+    expect(sectionOfSlide(sections, 6, 0)?.id).toBeNull()
+    expect(sectionOfSlide(sections, 6, 2)?.id).toBe('A')
+    expect(sectionOfSlide(sections, 6, 3)?.id).toBe('C')
+    expect(sectionOfSlide([], 6, 0)).toBeUndefined()
   })
 })
 

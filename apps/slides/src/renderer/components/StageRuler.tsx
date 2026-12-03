@@ -22,10 +22,12 @@ export function StageRuler({
   slideLen,
   origin,
   wrapRef,
+  locked = false,
   onGuidePreview,
   onGuideCommit,
 }: {
   vertical?: boolean
+  locked?: boolean
   unit: RulerUnit
   zoom: number
   /** slide length along this ruler's axis, unscaled slide px */
@@ -127,6 +129,7 @@ export function StageRuler({
     <div
       ref={rootRef}
       className={`ruler ${vertical ? 'ruler-v' : 'ruler-h'}`}
+      inert={locked}
       onPointerDown={startGuideDrag}
     >
       {ticks.map((tk) =>

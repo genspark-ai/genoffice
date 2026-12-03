@@ -103,7 +103,7 @@ export function addNarration(
 }
 
 /** The deck's presProps part, created and registered when missing. */
-function presPropsPath(opened: OpenedPptx): string | null {
+export function presPropsPath(opened: OpenedPptx): string | null {
   const { archive } = opened
   for (const rel of archive.readRels(PRES_PATH).values()) {
     if (rel.type === PRES_PROPS_REL) return resolveTarget(PRES_PATH, rel.target)
@@ -123,7 +123,7 @@ function presPropsPath(opened: OpenedPptx): string | null {
   return path
 }
 
-const SHOW_PR_FOLLOWERS = /<p:(?:clrMru|extLst)\b|<\/p:presentationPr>/
+export const SHOW_PR_FOLLOWERS = /<p:(?:clrMru|extLst)\b|<\/p:presentationPr>/
 
 /**
  * Sets presProps' `showNarration` (its schema default is off, so PowerPoint would not play the

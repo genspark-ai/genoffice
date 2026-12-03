@@ -10,8 +10,12 @@ import { loadDocxZip } from './zip-load'
 
 const EMU_PER_INCH = 914400
 
+/** the picture formats a host can decode: the last four are stored again as PNG or JPEG */
+export type RasterMime =
+  'image/png' | 'image/jpeg' | 'image/gif' | 'image/bmp' | 'image/webp' | 'image/tiff'
+
 export type MediaKeepReason =
-  /** not PNG or JPEG */
+  /** a metafile, SVG or other format with no pixels to resample */
   | 'format'
   /** shown somewhere whose size cannot be read (tiled fill, VML group, chart, …), or nowhere */
   | 'unmeasured'
@@ -26,7 +30,7 @@ export interface MediaCrop {
 
 export interface MediaReductionTarget {
   partPath: string
-  mime: 'image/png' | 'image/jpeg'
+  mime: RasterMime
   /** pixels the largest use needs of the whole picture at the target resolution; Infinity keeps the stored size */
   widthPx: number
   heightPx: number
@@ -50,8 +54,8 @@ interface Need {
   unmeasured: boolean
   /** the crop of every sized use; null for a use that is not a plainly cropped picture */
   crops: Array<MediaCrop | null>
-  /** used somewhere a crop cannot be taken out of (a fallback, VML) */
-  mirrored: boolean
+  /** the crop of every use in a fallback: its VML copy's own, null where it has none to compare */
+  mirrorCrops: Array<MediaCrop | null>
 }
 
 interface Usage {
@@ -102,6 +106,23 @@ function vmlSize(style: string | undefined): { width: number; height: number } |
   return width > 0 && height > 0 ? { width, height } : null
 }
 
+/** a fallback use that shows whatever the bytes hold, uncropped */
+const FOLLOWS: MediaCrop = { l: 0, t: 0, r: 0, b: 0 }
+const VML_CROP_SIDES = { l: 'cropleft', t: 'croptop', r: 'cropright', b: 'cropbottom' } as const
+
+/** the crop of a v:imagedata: fractions, written plain or in 65536ths (`f`); null when unreadable */
+function vmlCrop(attrs: Map<string, string>): MediaCrop | null {
+  const crop = { l: 0, t: 0, r: 0, b: 0 }
+  for (const [side, attr] of Object.entries(VML_CROP_SIDES) as Array<[keyof MediaCrop, string]>) {
+    const value = attrs.get(attr)
+    if (value === undefined) continue
+    const m = /^(-?\d*\.?\d+)(f?)$/.exec(value.trim())
+    if (!m) return null
+    crop[side] = Number(m[1]) / (m[2] ? 65536 : 1)
+  }
+  return crop
+}
+
 /** share of the picture a crop rectangle leaves visible along one axis (1 = all of it) */
 function visibleShare(a: string | undefined, b: string | undefined): number {
   const cut = (Number(a) || 0) + (Number(b) || 0)
@@ -121,7 +142,13 @@ function collectNeeds(
   const needOf = (part: string): Need => {
     let need = needs.get(part)
     if (!need) {
-      need = { width: 0, height: 0, unmeasured: false, crops: [], mirrored: false }
+      need = {
+        width: 0,
+        height: 0,
+        unmeasured: false,
+        crops: [],
+        mirrorCrops: [],
+      }
       needs.set(part, need)
     }
     return need
@@ -173,7 +200,10 @@ function collectNeeds(
       const part = mediaByRel.get(value)
       if (!part || attr.startsWith('xmlns')) continue
       if (inFallback) {
-        needOf(part).mirrored = true
+        const need = needOf(part)
+        need.mirrorCrops.push(
+          name === 'v:imagedata' ? vmlCrop(attrs) : name === 'v:fill' ? FOLLOWS : null,
+        )
         continue
       }
       const drawing = [...stack].reverse().find((f) => f.drawing)?.drawing
@@ -185,7 +215,7 @@ function collectNeeds(
           cropY: 1,
           tiled: false,
           crop: null,
-          plain: parent.name === 'pic:blipFill',
+          plain: parent.name === 'pic:blipFill' || parent.name === 'a:blipFill',
         }
         ;(parent.usages ??= []).push(usage)
         pendingUsages.push({ part, usage })
@@ -195,7 +225,7 @@ function collectNeeds(
       const cropped = ['croptop', 'cropbottom', 'cropleft', 'cropright'].some((a) => attrs.has(a))
       const grouped = stack.some((f) => f.name === 'v:group')
       const need = needOf(part)
-      need.mirrored = true
+      need.mirrorCrops.push(null)
       if (name === 'v:imagedata' && shape && !cropped && !grouped) {
         need.width = Math.max(need.width, shape.width)
         need.height = Math.max(need.height, shape.height)
@@ -221,7 +251,13 @@ function collectNeeds(
 /** the one crop all uses of a part share, when cutting the picture down to it changes nothing on the page */
 function sharedCrop(need: Need): MediaCrop | undefined {
   const [first, ...rest] = need.crops
-  if (!first || need.mirrored) return undefined
+  if (!first) return undefined
+  // a VML copy goes along when it shows the same part; a shape's VML fill has no crop to keep
+  const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.002
+  const mirrors = (c: MediaCrop | null): boolean =>
+    c === FOLLOWS ||
+    (!!c && near(c.l, first.l) && near(c.t, first.t) && near(c.r, first.r) && near(c.b, first.b))
+  if (!need.mirrorCrops.every(mirrors)) return undefined
   const sides = [first.l, first.t, first.r, first.b]
   if (sides.some((v) => v < 0) || !sides.some((v) => v > 0)) return undefined
   if (first.l + first.r >= 0.99 || first.t + first.b >= 0.99) return undefined
@@ -230,11 +266,20 @@ function sharedCrop(need: Need): MediaCrop | undefined {
   return rest.every(same) ? first : undefined
 }
 
-function rasterMime(partPath: string): MediaReductionTarget['mime'] | null {
-  const ext = partPath.split('.').pop()?.toLowerCase()
-  if (ext === 'png') return 'image/png'
-  if (ext === 'jpg' || ext === 'jpeg') return 'image/jpeg'
-  return null
+const RASTER_EXTENSIONS: Record<string, RasterMime> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  bmp: 'image/bmp',
+  dib: 'image/bmp',
+  webp: 'image/webp',
+  tif: 'image/tiff',
+  tiff: 'image/tiff',
+}
+
+function rasterMime(partPath: string): RasterMime | null {
+  return RASTER_EXTENSIONS[partPath.split('.').pop()?.toLowerCase() ?? ''] ?? null
 }
 
 /**
@@ -294,11 +339,14 @@ export async function planMediaReduction(
 }
 
 export interface RasterInfo {
-  mime: 'image/png' | 'image/jpeg'
+  mime: RasterMime
+  /** 0 for a TIFF, whose size is known once it is decoded */
   width: number
   height: number
   /** a canvas round trip keeps what the picture shows: one frame, upright, 1 or 3 colour channels */
   resamplable: boolean
+  /** what the resampled picture is stored as: JPEG only for pixels that were lossy and opaque already */
+  output: 'image/png' | 'image/jpeg'
 }
 
 function pngInfo(bytes: Uint8Array): RasterInfo | null {
@@ -316,6 +364,7 @@ function pngInfo(bytes: Uint8Array): RasterInfo | null {
     width: view.getUint32(16),
     height: view.getUint32(20),
     resamplable: !animated,
+    output: 'image/png',
   }
 }
 
@@ -356,6 +405,7 @@ function jpegInfo(bytes: Uint8Array): RasterInfo | null {
         width: view.getUint16(at + 7),
         height: view.getUint16(at + 5),
         resamplable: orientation === 1 && (channels === 1 || channels === 3),
+        output: 'image/jpeg',
       }
     }
     if (marker === 0xda) return null
@@ -364,12 +414,92 @@ function jpegInfo(bytes: Uint8Array): RasterInfo | null {
   return null
 }
 
+const ascii = (bytes: Uint8Array, at: number, length: number): string =>
+  String.fromCharCode(...bytes.subarray(at, at + length))
+
+/** one frame only: an animation would lose all but its first picture */
+function gifInfo(bytes: Uint8Array): RasterInfo | null {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const table = (packed: number): number => (packed & 0x80 ? 3 * 2 ** ((packed & 7) + 1) : 0)
+  const subBlocks = (from: number): number => {
+    let at = from
+    while (at < bytes.length && bytes[at] !== 0) at += 1 + bytes[at]
+    return at + 1
+  }
+  let frames = 0
+  let at = 13 + table(bytes[10])
+  while (at < bytes.length && frames < 2) {
+    const block = bytes[at]
+    if (block === 0x2c) {
+      frames++
+      at = subBlocks(at + 10 + table(bytes[at + 9]) + 1)
+    } else if (block === 0x21) at = subBlocks(at + 2)
+    else break
+  }
+  return {
+    mime: 'image/gif',
+    width: view.getUint16(6, true),
+    height: view.getUint16(8, true),
+    resamplable: frames === 1,
+    output: 'image/png',
+  }
+}
+
+function bmpInfo(bytes: Uint8Array): RasterInfo | null {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const core = view.getUint32(14, true) === 12
+  const width = core ? view.getUint16(18, true) : view.getInt32(18, true)
+  const height = core ? view.getUint16(20, true) : Math.abs(view.getInt32(22, true))
+  return { mime: 'image/bmp', width, height, resamplable: width > 0, output: 'image/png' }
+}
+
+function webpInfo(bytes: Uint8Array): RasterInfo | null {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const lossy = (at: number): { width: number; height: number } => ({
+    width: view.getUint16(at + 14, true) & 0x3fff,
+    height: view.getUint16(at + 16, true) & 0x3fff,
+  })
+  const lossless = (at: number): { width: number; height: number } => {
+    const bits = view.getUint32(at + 9, true)
+    return { width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1 }
+  }
+  const info = (
+    size: { width: number; height: number },
+    output: RasterInfo['output'],
+    resamplable = true,
+  ): RasterInfo => ({ mime: 'image/webp', ...size, resamplable, output })
+  const first = ascii(bytes, 12, 4)
+  if (first === 'VP8 ') return info(lossy(12), 'image/jpeg')
+  if (first === 'VP8L') return info(lossless(12), 'image/png')
+  if (first !== 'VP8X') return null
+  const flags = bytes[20]
+  const size = {
+    width: 1 + (view.getUint32(24, true) & 0xffffff),
+    height: 1 + (view.getUint32(27, true) & 0xffffff),
+  }
+  let opaqueLossy = !(flags & 0x10)
+  for (let at = 30; opaqueLossy && at + 8 <= bytes.length;) {
+    const name = ascii(bytes, at, 4)
+    if (name === 'VP8L') opaqueLossy = false
+    if (name === 'VP8 ' || name === 'VP8L') break
+    at += 8 + view.getUint32(at + 4, true) + (view.getUint32(at + 4, true) & 1)
+  }
+  // an animation has many frames, and Exif may turn the picture: neither survives a canvas
+  return info(size, opaqueLossy ? 'image/jpeg' : 'image/png', !(flags & 0x0a))
+}
+
 /** what the bytes themselves say they are: an extension can lie */
 export function rasterInfo(bytes: Uint8Array): RasterInfo | null {
   try {
     if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47)
       return pngInfo(bytes)
     if (bytes[0] === 0xff && bytes[1] === 0xd8) return jpegInfo(bytes)
+    const magic = ascii(bytes, 0, 4)
+    if (magic === 'GIF8') return gifInfo(bytes)
+    if (magic.startsWith('BM')) return bmpInfo(bytes)
+    if (magic === 'RIFF' && ascii(bytes, 8, 4) === 'WEBP') return webpInfo(bytes)
+    if (magic === 'II*\0' || magic === 'MM\0*')
+      return { mime: 'image/tiff', width: 0, height: 0, resamplable: true, output: 'image/png' }
   } catch {
     /* truncated header */
   }
@@ -421,7 +551,9 @@ export function croppedPixelRect(
   return { sx, sy, sw, sh, width: smaller?.width ?? sw, height: smaller?.height ?? sh }
 }
 
-const BLIP_FILL = /<pic:blipFill\b[^>]*>[\s\S]*?<\/pic:blipFill>/g
+const BLIP_FILL = /<(pic|a):blipFill\b[^>]*>[\s\S]*?<\/\1:blipFill>/g
+const VML_IMAGE = /<v:imagedata\b[^>]*>/g
+const VML_CROP = /\s+crop(?:top|bottom|left|right)="[^"]*"/g
 const SRC_RECT = /<a:srcRect\b[^>]*?(?:\/>|>\s*<\/a:srcRect>)/g
 
 /** takes the crop off every picture showing one of `uncropped`, whose bytes now hold only the visible part */
@@ -438,23 +570,98 @@ async function dropCrops(zip: JSZip, uncropped: ReadonlySet<string>): Promise<vo
     }
     if (ids.size === 0) continue
     const xml = await source.async('string')
-    const next = xml.replace(BLIP_FILL, (fill) => {
-      const id = /<a:blip\b[^>]*?\br:embed="([^"]*)"/.exec(fill)?.[1]
-      return id && ids.has(id) ? fill.replace(SRC_RECT, '') : fill
-    })
+    const next = xml
+      .replace(BLIP_FILL, (fill) => {
+        const id = /<a:blip\b[^>]*?\br:embed="([^"]*)"/.exec(fill)?.[1]
+        return id && ids.has(id) ? fill.replace(SRC_RECT, '') : fill
+      })
+      .replace(VML_IMAGE, (tag) => {
+        const id = /\br:id="([^"]*)"/.exec(tag)?.[1]
+        return id && ids.has(id) ? tag.replace(VML_CROP, '') : tag
+      })
     if (next !== xml) zip.file(source.name, next, { date: source.date })
   }
 }
 
+const RELATIONSHIP = /<Relationship\b[^>]*>/g
+const OUTPUT_EXTENSION = { 'image/png': 'png', 'image/jpeg': 'jpeg' } as const
+
 /**
- * The package with the bytes of some parts replaced under the same names.
- * The parts in `uncropped` were cut down to what their crop showed, so the
- * crop comes off the pictures that use them.
+ * Gives each part of `stored` the extension of the format its bytes now are:
+ * the part moves, every relationship to it follows, and the package declares
+ * the extension. Returns old name to new name.
+ */
+async function renameConverted(
+  zip: JSZip,
+  stored: Record<string, keyof typeof OUTPUT_EXTENSION>,
+): Promise<Map<string, string>> {
+  const moved = new Map<string, string>()
+  for (const [name, mime] of Object.entries(stored)) {
+    const entry = zip.file(name)
+    const ext = OUTPUT_EXTENSION[mime]
+    if (!entry || rasterMime(name) === mime) continue
+    const stem = name.replace(/\.[^./]*$/, '')
+    let next = `${stem}.${ext}`
+    for (let n = 2; zip.file(next); n++) next = `${stem}-${n}.${ext}`
+    zip.file(next, await entry.async('uint8array'), { date: entry.date })
+    zip.remove(name)
+    moved.set(name, next)
+  }
+  if (moved.size === 0) return moved
+  for (const relsPath of Object.keys(zip.files)) {
+    const m = /^((?:.*\/)?)_rels\/([^/]+)\.rels$/.exec(relsPath)
+    const rels = m && zip.file(relsPath)
+    if (!m || !rels) continue
+    const xml = await rels.async('string')
+    const next = xml.replace(RELATIONSHIP, (tag) => {
+      const attrs = attrsOfTag(tag)
+      const target = attrs.get('Target')
+      if (!target || attrs.get('TargetMode') === 'External') return tag
+      const to = moved.get(resolveRelationshipTargetPath(`${m[1]}${m[2]}`, target) ?? '')
+      if (!to) return tag
+      const file = to.slice(to.lastIndexOf('/') + 1)
+      return tag.replace(
+        /(\bTarget\s*=\s*["'])([^"']*)/,
+        (_, head: string, old: string) => head + old.replace(/[^/]*$/, file),
+      )
+    })
+    if (next !== xml) zip.file(relsPath, next, { date: rels.date })
+  }
+  const types = zip.file('[Content_Types].xml')
+  if (types) {
+    let xml = await types.async('string')
+    for (const [from, to] of moved) {
+      // an Override names the old part; the Default of the new extension speaks for it now
+      xml = xml.replace(/<Override\b[^>]*>/g, (tag) =>
+        attrsOfTag(tag).get('PartName') === `/${from}` ? '' : tag,
+      )
+      const ext = to.slice(to.lastIndexOf('.') + 1)
+      const declared = [...xml.matchAll(/<Default\b[^>]*>/g)].some(
+        (d) => attrsOfTag(d[0]).get('Extension')?.toLowerCase() === ext,
+      )
+      if (!declared) {
+        xml = xml.replace(
+          /(<Types\b[^>]*>)/,
+          `$1<Default Extension="${ext}" ContentType="image/${ext}"/>`,
+        )
+      }
+    }
+    zip.file(types.name, xml, { date: types.date })
+  }
+  return moved
+}
+
+/**
+ * The package with the bytes of some parts replaced. A part keeps its name
+ * unless `stored` says its bytes are now another format. The parts in
+ * `uncropped` were cut down to what their crop showed, so the crop comes off
+ * the pictures that use them.
  */
 export async function replaceDocxParts(
   bytes: Uint8Array,
   parts: Record<string, Uint8Array>,
   uncropped: Iterable<string> = [],
+  stored: Record<string, 'image/png' | 'image/jpeg'> = {},
 ): Promise<Uint8Array> {
   const zip = await JSZip.loadAsync(bytes)
   for (const [name, data] of Object.entries(parts)) {
@@ -462,7 +669,8 @@ export async function replaceDocxParts(
     if (!entry) throw new Error(`no such part: ${name}`)
     zip.file(name, data, { date: entry.date })
   }
-  const cropless = new Set(uncropped)
+  const moved = await renameConverted(zip, stored)
+  const cropless = new Set([...uncropped].map((name) => moved.get(name) ?? name))
   if (cropless.size > 0) await dropCrops(zip, cropless)
   for (const [name, entry] of Object.entries(zip.files)) if (entry.dir) delete zip.files[name]
   return zip.generateAsync({

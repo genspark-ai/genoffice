@@ -98,4 +98,24 @@ describe('bindUnboundPrefixes on a part the save creates', () => {
       r: 'urn:r',
     })
   })
+
+  it('skips prolog comments/PIs without full-string copies and tracks nested scope pops', () => {
+    const prolog = `${DECL}\n<!-- <fakeRoot a:x="1"/> -->\n<?app target="ignore"?>\n`
+    const xml =
+      `${prolog}<w:hdr ${W}>` +
+      '<w:p xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:r/></w:p>' +
+      '<w:p><wp:inline/></w:p>' +
+      '</w:hdr>'
+    const out = bindUnboundPrefixes(xml)
+    expect(rootNamespaces(out)).not.toHaveProperty('a')
+    expect(out).toContain(
+      `<w:hdr ${W} xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">`,
+    )
+    const afterPop = bindUnboundPrefixes(
+      `${prolog}<w:hdr ${W}>` +
+        '<w:p xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:r/></w:p>' +
+        '<w:p><a:r/></w:p></w:hdr>',
+    )
+    expect(rootNamespaces(afterPop)).toHaveProperty('a')
+  })
 })

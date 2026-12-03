@@ -100,9 +100,13 @@ describe('runsToInline image runs', () => {
           wrapDistRightEmu: null,
           border: null,
           lineCenterV: false,
+          link: null,
           rotDeg: null,
           flipH: false,
           flipV: false,
+          zOrder: null,
+          zOrderWas: null,
+          zNormalized: false,
           layers: null,
           rule: null,
           rawRPr: null,
@@ -151,9 +155,13 @@ describe('runsToInline image runs', () => {
           wrapDistRightEmu: null,
           border: null,
           lineCenterV: false,
+          link: null,
           rotDeg: null,
           flipH: false,
           flipV: false,
+          zOrder: null,
+          zOrderWas: null,
+          zNormalized: false,
           layers: null,
           rule: null,
           rawRPr: null,
@@ -439,6 +447,72 @@ describe('oversize floating tables (w:tblpPr) lose the float', () => {
     expect(convert([picture(200), nextTable]).attrs!.tblFloat).toBeNull()
     expect(convert([para(''), para(' '), nextTable]).attrs!.tblFloat).toBeNull()
     expect(convert([]).attrs!.tblFloat).toBeNull()
+  })
+
+  it('a column-wide text-anchored float with a 1-twip w:tblpY flows inline at its w:tblpX (probe 2026-11-26)', () => {
+    const convert = (yTwips: number, followers: Block[]) =>
+      tableModelToPmNode(
+        {
+          rows: [row, row],
+          colWidthsTwips: [2386, 6640],
+          floatSide: 'left',
+          floatPos: {
+            xTwips: 180,
+            yTwips,
+            vertAnchor: 'text',
+            distanceTwips: { left: 180, right: 180 },
+          },
+        },
+        null,
+        null,
+        null,
+        9026,
+        9026,
+        11906,
+        false,
+        undefined,
+        followers,
+      )
+    const blank = { type: 'paragraph', runs: [{ text: '' }] } as Block
+    const text = { type: 'paragraph', runs: [{ text: 'after' }] } as Block
+    // no band above the table: the empty anchor line and the text follow it like an in-flow table
+    const node = convert(1, [blank, text])
+    expect(node.attrs!.tblFloatSuppressed).toBe(true)
+    expect(node.attrs!.tblFloatXTwips).toBe(180)
+    // a band of a line or more still hosts the anchor's lines above the float
+    expect(convert(300, [blank, text]).attrs!.tblFloat).toBe('left')
+  })
+
+  it('a 1-twip w:tblpY float with word room beside it, or placed by a keyword, keeps floating (truths L853)', () => {
+    const convert = (grid: number, xSpec?: 'center') =>
+      tableModelToPmNode(
+        {
+          rows: [row, row],
+          colWidthsTwips: [grid],
+          floatSide: 'left',
+          floatPos: {
+            xTwips: 0,
+            yTwips: 1,
+            vertAnchor: 'text',
+            horzAnchor: 'margin',
+            xSpec,
+            distanceTwips: { right: 180 },
+          },
+        },
+        null,
+        null,
+        null,
+        10080,
+        10080,
+        12240,
+        false,
+        undefined,
+        [{ type: 'paragraph', runs: [{ text: 'a longer word' }] } as Block],
+      )
+    // 39pt of room: Word sets a fitting first word beside the table
+    expect(convert(9120).attrs!.tblFloat).toBe('left')
+    expect(convert(9600).attrs!.tblFloatSuppressed).toBe(true)
+    expect(convert(11000, 'center').attrs!.tblFloat).toBe('left')
   })
 
   it('a text-anchored float with at least 1in beside it keeps floating', () => {

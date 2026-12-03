@@ -2,7 +2,17 @@ import type { Editor } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import type { Transaction } from '@tiptap/pm/state'
 import { Step, StepResult } from '@tiptap/pm/transform'
-import type { NoteProps, SectionInfo, SectionSettings } from '@genoffice/docx-engine'
+import type {
+  KinsokuCustom,
+  NoteProps,
+  PageNumberChapter,
+  PictureWatermarkSpec,
+  SectionInfo,
+  SectionSettings,
+  Watermark,
+  WatermarkSpec,
+} from '@genoffice/docx-engine'
+import type { SpacingControl } from './cjk-punct-shrink'
 import type { HyphenationSettings } from './hyphenation'
 import { TRACK_IGNORE } from './revisions'
 
@@ -29,6 +39,47 @@ export interface PageSetupState {
   sectionNotes: NotePropsByKind[]
   autoHyphenation: boolean
   hyphenation: HyphenationSettings
+  pageColor: string | null
+  watermark: WatermarkState
+  typography: Typography
+}
+
+export interface WatermarkState {
+  text: string | null
+  style: Omit<WatermarkSpec, 'text'> | null
+  picture: PictureWatermarkSpec | null
+  /** false: the watermark is the file's own, which the save leaves alone */
+  dirty: boolean
+}
+
+export interface WatermarkSide {
+  state: WatermarkState
+  /** the reading of the file `state` was held on */
+  parsed?: object
+  /** the file's own watermark said in full, for when a save has since written another */
+  stated?: Promise<Watermark | null>
+}
+
+/** a watermark the save is to write (null: none) */
+export function watermarkStateOf(spec: Watermark | null): WatermarkState {
+  const wm = typeof spec === 'string' ? { text: spec } : spec
+  if (wm && 'image' in wm) return { text: null, style: null, picture: wm, dirty: true }
+  if (!wm) return { text: null, style: null, picture: null, dirty: true }
+  const { text, ...style } = wm
+  return { text, style: Object.keys(style).length > 0 ? style : null, picture: null, dirty: true }
+}
+
+/** the document-wide East Asian line rules in effect */
+export interface Typography {
+  spacingControl: SpacingControl
+  strictKinsoku: boolean
+  kinsokuCustom: KinsokuCustom | null
+}
+
+export interface PageNumberPatch {
+  fmt?: string
+  start?: number
+  chapter: PageNumberChapter | null
 }
 
 type SettingsPatch = Partial<SectionSettings>
@@ -36,14 +87,27 @@ type SettingsPatch = Partial<SectionSettings>
 export interface SectionPatch {
   settings?: SettingsPatch
   startType?: SectionInfo['startType']
+  titlePg?: boolean
+  pgNum?: PageNumberPatch
   /** a section behind an unsaved break: the sectPr its break paragraph holds */
   sectPrXml?: string
+}
+
+/** an unsaved section break the change made: redoing it models the break's section again */
+export interface MadeBreak {
+  /** where the section the break closes stands in the list */
+  index: number
+  sectPrXml: string
+  lastBlockIndex: number
 }
 
 /** the values one side of a change holds, only where the two sides differ */
 export interface PageSetupPatch {
   section?: SettingsPatch
+  /** by the section's place in the list that holds `madeBreak`'s section */
   sections?: Record<number, SectionPatch>
+  /** redo side only; undoing takes the break paragraph out, and its section follows it */
+  madeBreak?: MadeBreak
   trailingStartType?: SectionInfo['startType'] | null
   mirrorMargins?: boolean
   gutterAtTop?: boolean
@@ -52,6 +116,9 @@ export interface PageSetupPatch {
   notes?: Partial<NotePropsByKind>
   autoHyphenation?: boolean
   hyphenation?: Partial<HyphenationSettings>
+  pageColor?: string | null
+  watermark?: WatermarkSide
+  typography?: Partial<Typography>
 }
 
 const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b)
@@ -83,6 +150,7 @@ const SCALARS = [
   'titlePg',
   'evenOddHf',
   'autoHyphenation',
+  'pageColor',
 ] as const
 
 const NOTE_KINDS = ['footnote', 'endnote'] as const
@@ -122,18 +190,31 @@ function stateSectionNotes(
   }
 }
 
+const pgNumOf = (s: SectionInfo): PageNumberPatch => ({
+  ...(s.pageNumberFmt !== undefined ? { fmt: s.pageNumberFmt } : {}),
+  ...(s.pageNumberStart !== undefined ? { start: s.pageNumberStart } : {}),
+  chapter: s.pageNumberChapter ?? null,
+})
+
 /**
  * What undoing and redoing a change put back; null when nothing changed, or
  * when sections were added or removed (their settings follow the break
- * paragraph in the document, not a patch by index).
+ * paragraph in the document, not a patch by index). `made`: the command put
+ * one unsaved break in, whose section stands there in `after`.
  */
 export function pageSetupChange(
   before: PageSetupState,
   after: PageSetupState,
+  made = -1,
 ): { undo: PageSetupPatch; redo: PageSetupPatch } | null {
-  if (before.sections.length !== after.sections.length) return null
+  const added = after.sections.length - before.sections.length
+  if (made >= 0 ? added !== 1 || !after.sections[made]?.pendingBreak : added !== 0) return null
   const undo: PageSetupPatch = {}
   const redo: PageSetupPatch = {}
+  if (made >= 0) {
+    const { sectPrXml, lastBlockIndex } = after.sections[made]!
+    redo.madeBreak = { index: made, sectPrXml, lastBlockIndex }
+  }
   if (before.section && after.section) {
     const diff = settingsDiff(before.section, after.section)
     if (diff) {
@@ -141,25 +222,37 @@ export function pageSetupChange(
       stateSectionNotes(diff[0], diff[1], before.sectionNotes.at(-1), after.sectionNotes.at(-1))
     }
   }
-  before.sections.forEach((was, i) => {
-    const now = after.sections[i]!
+  after.sections.forEach((now, i) => {
+    // the break's section and the one after it are the two parts of one section of `before`
+    const was = made >= 0 && i > made ? i - 1 : i
+    const prev = before.sections[was]!
     const u: SectionPatch = {}
     const r: SectionPatch = {}
-    const diff = was.settings === now.settings ? null : settingsDiff(was.settings, now.settings)
+    const diff = prev.settings === now.settings ? null : settingsDiff(prev.settings, now.settings)
     if (diff) {
       ;[u.settings, r.settings] = diff
-      stateSectionNotes(diff[0], diff[1], before.sectionNotes[i], after.sectionNotes[i])
+      stateSectionNotes(diff[0], diff[1], before.sectionNotes[was], after.sectionNotes[i])
     }
-    if (was.startType !== now.startType) {
-      u.startType = was.startType
+    if (prev.startType !== now.startType) {
+      u.startType = prev.startType
       r.startType = now.startType
     }
-    if (was.pendingBreak && now.pendingBreak && was.sectPrXml !== now.sectPrXml) {
-      u.sectPrXml = was.sectPrXml
+    if (prev.titlePg !== now.titlePg) {
+      u.titlePg = prev.titlePg
+      r.titlePg = now.titlePg
+    }
+    if (!same(pgNumOf(prev), pgNumOf(now))) {
+      u.pgNum = pgNumOf(prev)
+      r.pgNum = pgNumOf(now)
+    }
+    if (prev.pendingBreak && now.pendingBreak && prev.sectPrXml !== now.sectPrXml) {
+      u.sectPrXml = prev.sectPrXml
       r.sectPrXml = now.sectPrXml
     }
-    if (Object.keys(u).length === 0) return
-    ;(undo.sections ??= {})[i] = u
+    // the break's own section leaves with the break: only redoing has values to give it
+    if (i === made) for (const key of Object.keys(u)) delete u[key as keyof SectionPatch]
+    if (Object.keys(r).length === 0) return
+    if (Object.keys(u).length > 0) (undo.sections ??= {})[i] = u
     ;(redo.sections ??= {})[i] = r
   })
   for (const key of SCALARS) {
@@ -178,11 +271,40 @@ export function pageSetupChange(
     undo.hyphenation = { ...undo.hyphenation, [key]: before.hyphenation[key] }
     redo.hyphenation = { ...redo.hyphenation, [key]: after.hyphenation[key] }
   }
-  return Object.keys(undo).length > 0 ? { undo, redo } : null
+  if (!same(before.watermark, after.watermark)) {
+    undo.watermark = { state: before.watermark }
+    redo.watermark = { state: after.watermark }
+  }
+  for (const key of ['spacingControl', 'strictKinsoku', 'kinsokuCustom'] as const) {
+    if (same(before.typography[key], after.typography[key])) continue
+    undo.typography = { ...undo.typography, [key]: before.typography[key] }
+    redo.typography = { ...redo.typography, [key]: after.typography[key] }
+  }
+  return Object.keys(undo).length > 0 || redo.madeBreak ? { undo, redo } : null
+}
+
+/** the list with the section of a break that is back in the document: the part of its owner up to the break */
+function withMadeBreak(sections: SectionInfo[], made: MadeBreak): SectionInfo[] {
+  const owner = sections[made.index]
+  if (!owner) return sections
+  const next = [...sections]
+  next.splice(
+    made.index,
+    1,
+    {
+      ...owner,
+      pendingBreak: true,
+      sectPrXml: made.sectPrXml,
+      lastBlockIndex: made.lastBlockIndex,
+    },
+    { ...owner, firstBlockIndex: made.lastBlockIndex + 1 },
+  )
+  return next
 }
 
 /** the section list with a patch's values put back; sections the patch names that are gone are skipped */
-export function patchSections(sections: SectionInfo[], patch: PageSetupPatch): SectionInfo[] {
+export function patchSections(all: SectionInfo[], patch: PageSetupPatch): SectionInfo[] {
+  const sections = patch.madeBreak ? withMadeBreak(all, patch.madeBreak) : all
   const byIndex = patch.sections
   if (!byIndex) return sections
   return sections.map((s, i) => {
@@ -192,6 +314,12 @@ export function patchSections(sections: SectionInfo[], patch: PageSetupPatch): S
       ...s,
       ...(p.settings && { settings: { ...s.settings, ...p.settings } }),
       ...(p.startType && { startType: p.startType }),
+      ...(p.titlePg !== undefined && { titlePg: p.titlePg }),
+      ...(p.pgNum && {
+        pageNumberFmt: p.pgNum.fmt,
+        pageNumberStart: p.pgNum.start,
+        pageNumberChapter: p.pgNum.chapter ?? undefined,
+      }),
       ...(p.sectPrXml !== undefined && s.pendingBreak && { sectPrXml: p.sectPrXml }),
     }
   })

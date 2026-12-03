@@ -21,6 +21,7 @@ import {
   ensureCreationId,
   materializeSlide,
   patchSlideXml,
+  syncDiagramFrames,
   type OpenedPptx,
   type Slide,
 } from '@genoffice/pptx-engine'
@@ -123,6 +124,18 @@ const STRUCTURAL_OR_DECK_OPS = new Set([
   'findReplace',
   'applyHeaderFooter',
   'applyTheme',
+  'replaceFont',
+  'setThemeColors',
+  'setShowSetup',
+  'setCustomShows',
+  'setMasterPlaceholder',
+  'applyPageHeaderFooter',
+  'setHandoutSetup',
+  'setViewSettings',
+  'setPartGuides',
+  'setProperties',
+  'setReadOnlyRecommended',
+  'setTransitionSound',
   'setSections',
   'addSection',
   'renameSection',
@@ -335,6 +348,7 @@ export function runTxn(opened: OpenedPptx, req: TxnRequest): TxnResult {
       }
     }
     flushTouchedParts(opened, ctx)
+    syncDiagramFrames(opened)
     return { applied: true, records }
   }
 
@@ -353,7 +367,11 @@ export function runTxn(opened: OpenedPptx, req: TxnRequest): TxnResult {
       failures.push({ index: i, op, error: withUsage(op, message(e)) })
     }
   }
-  if (records.length > 0) flushTouchedParts(opened, ctx)
+  if (records.length > 0) {
+    flushTouchedParts(opened, ctx)
+    // whatever op changed a diagram's frame, the diagram is laid out for it before the edit is over
+    syncDiagramFrames(opened)
+  }
   failures.sort((a, b) => a.index - b.index)
   return {
     applied: records.length > 0,

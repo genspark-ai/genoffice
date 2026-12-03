@@ -36,9 +36,11 @@ describe('shape gallery previews', () => {
   })
 
   it('renders pairwise distinct previews', () => {
+    // the Custom action button is a plain rectangle by definition, as PowerPoint draws it
+    const drawn = prsts.filter((prst) => prst !== 'actionButtonBlank')
     expectUnique(
       new Map(
-        prsts.map((prst) => {
+        drawn.map((prst) => {
           const { w, h } = shapePreviewBox(prst, 18)
           return [prst, `${w}x${h}:${shapePreviewPath(prst, w, h)}`]
         }),
