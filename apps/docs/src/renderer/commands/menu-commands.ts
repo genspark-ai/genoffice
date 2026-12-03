@@ -45,6 +45,7 @@ import {
   OFFICE_THEME_COLORS,
   OFFICE_THEME_FONTS,
   STYLE_SET_IDS,
+  type CellBorder,
   type StyleSetId,
 } from '@genoffice/docx-engine'
 import { WORDART_PRESETS } from '@genoffice/ui'
@@ -2617,6 +2618,28 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
     tableCommand(() => {
       host.defineTableStyle({ styleId: preset.styleId, sourceXml: tablePresetStyleXml(preset) })
       return applyTablePreset(preset)
+    })(host)
+  },
+  // Border Painter on or off
+  'table-border-painter': tableCommand((editor) => {
+    const painter = editor.storage.tableBorderPainter
+    painter.active = !painter.active
+    painter.onChange?.(painter.active)
+    editor.view.dispatch(editor.state.tr)
+  }),
+  // payload: the pen as JSON {style, szEighths, color}; choosing one turns the
+  // Border Painter on, as in Word
+  'table-pen': (host, payload) => {
+    if (payload === undefined) return
+    const pen = JSON.parse(payload) as CellBorder
+    tableCommand((editor) => {
+      const painter = editor.storage.tableBorderPainter
+      painter.pen = pen
+      if (!painter.active) {
+        painter.active = true
+        painter.onChange?.(true)
+        editor.view.dispatch(editor.state.tr)
+      }
     })(host)
   },
   // body paragraphs: a caret in a table or a text box has no text to turn into one

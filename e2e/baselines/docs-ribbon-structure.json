@@ -1184,10 +1184,6 @@
     },
     {
       "group": "Table Styles",
-      "controls": []
-    },
-    {
-      "group": "Shading",
       "controls": [
         {
           "name": "Shading",
@@ -1205,6 +1201,11 @@
           "popup": true
         },
         {
+          "name": "Line Style",
+          "tag": "button",
+          "popup": true
+        },
+        {
           "name": "Line Weight",
           "tag": "button",
           "popup": true
@@ -1215,13 +1216,17 @@
           "popup": true
         },
         {
-          "name": "Borders",
+          "name": "Bottom Border",
           "tag": "button"
         },
         {
           "name": "Borders",
           "tag": "button",
           "popup": true
+        },
+        {
+          "name": "Border Painter",
+          "tag": "button"
         }
       ]
     }
