@@ -502,6 +502,7 @@ export function TabBar() {
           return (
             <div
               key={tab.id}
+              data-docs-drop-tab-id={tab.kind === 'docs' ? tab.id : undefined}
               className={`tab-item ${tab.kind === 'home' ? 'tab-home' : ''} ${tab.active ? 'active' : ''} ${tab.dormant ? 'tab-dormant' : ''} ${dragVisual?.id === tab.id ? 'drag-source' : ''}`}
               // long file names ellipsize in the strip — hover reveals the
               // full title and where the file is (the close button's own tooltip still wins there)

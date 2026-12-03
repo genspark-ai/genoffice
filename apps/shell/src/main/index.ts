@@ -4732,19 +4732,23 @@ function showAppWarning(message: string): void {
  * and route through the normal File > Open pipeline; detached editor windows
  * can host the drop target, so the shell must reveal itself after opening.
  */
-const droppedFilesDeps = () => ({
-  openDocumentPath,
+const droppedFilesDeps = (placement?: DocsDropPlacement) => ({
+  openDocumentPath: (path: string) => openDocumentPath(path, placement),
   revealShellWindow,
   showWarning: showAppWarning,
   unsupportedMessage: (exts: string[]) => tm('errUnsupportedExt', { ext: exts.join(', ') }),
 })
 
 function registerDroppedFilesIpc(): void {
-  ipcMain.on(DROP_OPEN_CHANNEL, (event, raw: unknown) => {
+  ipcMain.on(DROP_OPEN_CHANNEL, (event, raw: unknown, afterTabId: unknown) => {
     // the drop itself is the user action: grant the paths for this view so
     // editor reads of what was just dropped verify against the ledger
     sharedPathGrants().grant(event.sender.id, seenFilePaths(raw))
-    handleDroppedFiles(raw, droppedFilesDeps())
+    const placement =
+      event.sender === shellWindow?.webContents && typeof afterTabId === 'string'
+        ? { afterTabId }
+        : undefined
+    handleDroppedFiles(raw, droppedFilesDeps(placement))
   })
   // the grant-ledger feed for page-handled drops (AI attachment panels,
   // image inserts) and clipboard file pastes: the preload bridge records
@@ -4755,8 +4759,8 @@ function registerDroppedFilesIpc(): void {
 }
 
 /** the single router: extension decides which module owns the file; false = nothing opened */
-function openDocumentPath(filePath: string): boolean {
-  const opened = routeDocumentPath(filePath)
+function openDocumentPath(filePath: string, placement?: DocsDropPlacement): boolean {
+  const opened = routeDocumentPath(filePath, placement)
   if (opened) {
     recordStarPromptDocOpen()
     // extension only — never the file name or path
@@ -4785,7 +4789,12 @@ function openGeneratedDocument(filePath: string): boolean {
   return openDocumentPath(filePath)
 }
 
-function routeDocumentPath(filePath: string): boolean {
+/** Tracks the last insertion anchor for one drop of one or more Docs files. */
+interface DocsDropPlacement {
+  afterTabId: string
+}
+
+function routeDocumentPath(filePath: string, placement?: DocsDropPlacement): boolean {
   if (!existsSync(filePath)) return false
   // a detached editor window already shows this file — focus it, never a second copy
   if (focusDetachedByPath(filePath)) return true
@@ -4794,7 +4803,11 @@ function routeDocumentPath(filePath: string): boolean {
     recordRecentFile(filePath)
     const existing = tabManager.findDocsTabByPath(filePath)
     if (existing) tabManager.activateTab(existing)
-    else tabManager.openDocsTab(filePath)
+    else {
+      const newTabId = tabManager.openDocsTab(filePath, placement)
+      // Advance only for new tabs so existing files keep their positions.
+      if (placement) placement.afterTabId = newTabId
+    }
     return true
   }
   if (XLSX_RE.test(filePath)) {
