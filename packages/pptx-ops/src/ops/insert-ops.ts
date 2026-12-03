@@ -6,19 +6,33 @@
  */
 import {
   addChart,
+  addDiagram,
   addElement,
   addMedia,
+  addOleObject,
+  isOlePackageExt,
+  setOleObjectData,
+  OLE_PACKAGE_KINDS,
+  type OleObjectExt,
+  type OlePreview,
   addModel3d,
   addNarration,
   addPicture,
   addSmartArt,
   addTable,
   clearNarration,
+  convertTextToDiagram,
+  convertTextToSmartArt,
   MAX_INSERT_TABLE_DIM,
   pasteElements,
+  DIAGRAM_ONLY_LAYOUTS,
+  isDiagramOnlyLayout,
+  realDiagramLayout,
   replacePictureBytes,
   setModel3dView,
+  setDiagramItems,
   setShowNarration,
+  smartArtItemsFromParagraphs,
   type NewChartKind,
   type NewChartOptions,
   type NewElementOptions,
@@ -33,8 +47,11 @@ import {
   requireFinite,
   requireHexColor,
   resolveElement,
+  resolveGroup,
+  resolveGroupChildId,
   resolveSlide,
   type Op,
+  type OpContext,
   type OpRecord,
 } from './registry'
 
@@ -174,7 +191,10 @@ register({
 register({
   name: 'replacePicture',
   validate(op, ctx) {
-    resolveElement(ctx, op)
+    if (op.group) {
+      const { index, slide } = resolveSlide(ctx, op)
+      resolveGroup(op, index, slide.elements)
+    } else resolveElement(ctx, op)
     fillExtFromDataUrl(op)
     reqBytes(op)
     if (typeof op.ext !== 'string' || !op.ext) {
@@ -182,18 +202,21 @@ register({
     }
   },
   apply(op, ctx): OpRecord {
-    const { slide, el } = resolveElement(ctx, op)
-    const ok = replacePictureBytes(
-      ctx.opened,
-      slide,
-      el.id,
-      reqBytes(op),
-      String(op.ext),
-      op.keepSrcRect === true ? { keepSrcRect: true } : undefined,
-    )
+    // a member of a group, at any depth, is named by its own id beside the group's
+    const grouped = op.group ? resolveSlide(ctx, op) : null
+    const groupId = grouped ? resolveGroup(op, grouped.index, grouped.slide.elements) : undefined
+    const top = grouped ? null : resolveElement(ctx, op)
+    const slide = grouped ? grouped.slide : top!.slide
+    const id = grouped
+      ? resolveGroupChildId(slide, groupId!, String(op.target?.el ?? ''))
+      : top!.el.id
+    const ok = replacePictureBytes(ctx.opened, slide, id, reqBytes(op), String(op.ext), {
+      ...(op.keepSrcRect === true ? { keepSrcRect: true } : {}),
+      ...(groupId ? { groupId } : {}),
+    })
     if (!ok) {
       throw new GuidedError(
-        `op "replacePicture": element "${el.id}" is not a picture or the format ".${String(op.ext)}" is unsupported.`,
+        `op "replacePicture": element "${id}" is not a picture or the format ".${String(op.ext)}" is unsupported.`,
       )
     }
     return { op }
@@ -290,11 +313,50 @@ register({
       offset: reqRect(op),
       ...(op.colorScheme ? { colorScheme: op.colorScheme as string[] } : {}),
       ...(typeof op.holeSizePct === 'number' ? { holeSizePct: op.holeSizePct } : {}),
+      // what an insert from the ribbon adds to look like PowerPoint's new chart
+      ...(op.gridlines === true ? { gridlines: true } : {}),
+      ...(typeof op.gapWidthPct === 'number' ? { gapWidthPct: op.gapWidthPct } : {}),
+      ...(typeof op.overlapPct === 'number' ? { overlapPct: op.overlapPct } : {}),
+      ...(op.catAxisTickOut === true ? { catAxisTickOut: true } : {}),
     })
     if (!r) throw new GuidedError('op "addChart": the chart could not be inserted.')
     return { op, created: [r.elementId] }
   },
 })
+
+const isSmartArtNode = (v: unknown): boolean => {
+  const node = v as { text?: unknown; children?: unknown } | null
+  return (
+    typeof node === 'object' &&
+    node !== null &&
+    typeof node.text === 'string' &&
+    (node.children === undefined ||
+      (Array.isArray(node.children) && node.children.every(isSmartArtNode)))
+  )
+}
+const isSmartArtItem = (v: unknown): boolean => typeof v === 'string' || isSmartArtNode(v)
+
+const GROUP_LAYOUTS = ['list', 'process', 'cycle', 'hierarchy', 'pyramid', 'matrix', 'venn']
+const SMARTART_LAYOUTS = [...GROUP_LAYOUTS, ...DIAGRAM_ONLY_LAYOUTS]
+const REAL_LAYOUTS = GROUP_LAYOUTS.filter((layout) => realDiagramLayout(layout))
+  .map((layout) => `"${layout}"`)
+  .join(' / ')
+
+/**
+ * `real: true` asks for a diagram with its own parts; only some layouts have one, and the
+ * layouts that exist as nothing else are one whatever `real` says.
+ */
+function reqRealLayout(op: Op) {
+  if (isDiagramOnlyLayout(op.layout)) return realDiagramLayout(op.layout)
+  if (op.real === undefined || op.real === false) return null
+  const real = op.real === true ? realDiagramLayout(op.layout as string) : null
+  if (!real) {
+    throw new GuidedError(
+      `op "${op.op}": "real": true is available for "layout": ${REAL_LAYOUTS}; leave it out for a group of shapes.`,
+    )
+  }
+  return real
+}
 
 register({
   name: 'addSmartArt',
@@ -304,16 +366,113 @@ register({
     if (typeof op.layout !== 'string' || !Array.isArray(op.items)) {
       throw new GuidedError('op "addSmartArt" needs "layout" and "items".')
     }
+    if (!SMARTART_LAYOUTS.includes(op.layout)) {
+      throw new GuidedError(`op "addSmartArt" needs "layout": ${SMARTART_LAYOUTS.join('/')}.`)
+    }
+    if (!op.items.every(isSmartArtItem)) {
+      throw new GuidedError(
+        'op "addSmartArt": each item is a string or {text: string, children?: [items]}.',
+      )
+    }
+    reqRealLayout(op)
   },
   apply(op, ctx): OpRecord {
     const { index } = resolveSlide(ctx, op)
-    const r = addSmartArt(ctx.opened, index, {
-      layout: op.layout as Parameters<typeof addSmartArt>[2]['layout'],
-      items: op.items as Parameters<typeof addSmartArt>[2]['items'],
-      offset: reqRect(op),
-    })
+    const real = reqRealLayout(op)
+    const items = op.items as Parameters<typeof addSmartArt>[2]['items']
+    // plain texts in "hierarchy" are one item over the rest, as the group of shapes has them
+    const flatTree =
+      real === 'organizationChart' &&
+      items.length > 1 &&
+      items.every((it) => typeof it === 'string')
+    const r = real
+      ? addDiagram(ctx.opened, index, {
+          layout: real,
+          items: flatTree
+            ? [
+                {
+                  text: items[0] as string,
+                  children: items.slice(1).map((text) => ({ text: text as string })),
+                },
+              ]
+            : items,
+          offset: reqRect(op),
+        })
+      : addSmartArt(ctx.opened, index, {
+          layout: op.layout as Parameters<typeof addSmartArt>[2]['layout'],
+          items: op.items as Parameters<typeof addSmartArt>[2]['items'],
+          offset: reqRect(op),
+        })
     if (!r) throw new GuidedError('op "addSmartArt": the diagram could not be inserted.')
     return { op, created: [r.elementId] }
+  },
+})
+
+function resolveConvertSource(ctx: OpContext, op: Op) {
+  const r = resolveElement(ctx, op, { types: ['text', 'shape'] })
+  if (!SMARTART_LAYOUTS.includes(op.layout as string)) {
+    throw new GuidedError(`op "convertToSmartArt" needs "layout": ${SMARTART_LAYOUTS.join('/')}.`)
+  }
+  const paragraphs = 'text' in r.el ? r.el.text?.paragraphs : undefined
+  if (!paragraphs || !smartArtItemsFromParagraphs(paragraphs).length) {
+    throw new GuidedError(
+      `op "convertToSmartArt": element "${r.el.id}" has no text to convert. Nothing was changed.`,
+    )
+  }
+  return { ...r, real: reqRealLayout(op) }
+}
+
+register({
+  name: 'convertToSmartArt',
+  validate(op, ctx) {
+    resolveConvertSource(ctx, op)
+  },
+  apply(op, ctx): OpRecord {
+    const { index, el, real } = resolveConvertSource(ctx, op)
+    const r = real
+      ? convertTextToDiagram(ctx.opened, index, el.id, real)
+      : convertTextToSmartArt(
+          ctx.opened,
+          index,
+          el.id,
+          op.layout as Parameters<typeof convertTextToSmartArt>[3],
+        )
+    if (!r) throw new GuidedError('op "convertToSmartArt": the diagram could not be built.')
+    return { op, before: { removed: [el.id] }, created: [r.elementId] }
+  },
+})
+
+register({
+  name: 'setSmartArtItems',
+  validate(op, ctx) {
+    resolveElement(ctx, op)
+    if (!Array.isArray(op.items) || !op.items.length || !op.items.every(isSmartArtItem)) {
+      throw new GuidedError(
+        'op "setSmartArtItems" needs "items": one or more strings or {text: string, children?: [items]}.',
+      )
+    }
+  },
+  apply(op, ctx): OpRecord {
+    const { index, el } = resolveElement(ctx, op)
+    if (el.type !== 'passthrough' || !el.diagram) {
+      throw new GuidedError(
+        `op "setSmartArtItems": element "${el.id}" is not a diagram this app can rewrite (a real diagram whose items it reads).`,
+      )
+    }
+    const r = setDiagramItems(
+      ctx.opened,
+      index,
+      el.id,
+      op.items as Parameters<typeof setDiagramItems>[3],
+    )
+    if (!r) {
+      throw new GuidedError(
+        el.diagram.textOnly
+          ? `op "setSmartArtItems": diagram "${el.id}" is in a layout this app cannot lay out: give the same items with other text (the number and nesting of items must stay), or it already has this text. Nothing was changed.`
+          : `op "setSmartArtItems": element "${el.id}" already has these items. Nothing was changed.`,
+      )
+    }
+    return { op, after: { elementId: r.elementId } }
   },
 })
 
@@ -353,6 +512,71 @@ register({
     })
     if (!added) throw new GuidedError('op "addMedia": the media could not be embedded.')
     return { op, created: [added.elementId] }
+  },
+})
+
+/** `{cx, cy}` in EMU, both above zero */
+function reqSize(value: unknown, opName: string, field: string): { cx: number; cy: number } {
+  const size = value as { cx?: unknown; cy?: unknown } | null
+  const [cx, cy] = [Number(size?.cx), Number(size?.cy)]
+  if (!(cx > 0) || !(cy > 0) || !Number.isFinite(cx + cy)) {
+    throw new GuidedError(`op "${opName}" needs "${field}" with cx and cy in EMU, above zero.`)
+  }
+  return { cx: Math.round(cx), cy: Math.round(cy) }
+}
+
+// ── addOleObject (Insert > Object from a file, as an icon or as its content) ──
+register({
+  name: 'addOleObject',
+  validate(op, ctx) {
+    resolveSlide(ctx, op)
+    reqRect(op)
+    reqBytes(op)
+    if (typeof op.ext !== 'string' || (op.ext !== 'bin' && !isOlePackageExt(op.ext))) {
+      throw new GuidedError(
+        `op "addOleObject" needs "ext": one of ${Object.keys(OLE_PACKAGE_KINDS).join(', ')} (the file is embedded whole and opens in its own app), or bin for the compound file of a Package object.`,
+      )
+    }
+    if (op.ext === 'bin' && op.content !== undefined) {
+      throw new GuidedError('op "addOleObject": a Package object (bin) is shown as an icon only.')
+    }
+    op.icon = coerceBytes(op.icon, 'addOleObject', 'icon')
+    if (op.content !== undefined) reqSize(op.content, 'addOleObject', 'content')
+  },
+  apply(op, ctx): OpRecord {
+    const { index } = resolveSlide(ctx, op)
+    const added = addOleObject(ctx.opened, index, {
+      bytes: reqBytes(op),
+      ext: op.ext as OleObjectExt,
+      icon: op.icon as Uint8Array,
+      offset: reqRect(op),
+      ...(op.content ? { content: reqSize(op.content, 'addOleObject', 'content') } : {}),
+    })
+    if (!added) throw new GuidedError('op "addOleObject": the file could not be embedded.')
+    return { op, created: [added.elementId] }
+  },
+})
+
+register({
+  name: 'setOleObjectData',
+  validate(op, ctx) {
+    resolveElement(ctx, op)
+    reqBytes(op)
+    if (op.preview !== undefined) {
+      const preview = op.preview as Record<string, unknown>
+      reqSize(preview, 'setOleObjectData', 'preview')
+      preview.png = coerceBytes(preview.png, 'setOleObjectData', 'preview.png')
+    }
+  },
+  apply(op, ctx): OpRecord {
+    const { slide, el } = resolveElement(ctx, op)
+    const preview = op.preview as OlePreview | undefined
+    if (!setOleObjectData(ctx.opened, slide, el, reqBytes(op), preview)) {
+      throw new GuidedError(
+        `op "setOleObjectData": element "${el.id}" is not an embedded Office file, or already holds these bytes.`,
+      )
+    }
+    return { op }
   },
 })
 
@@ -448,8 +672,15 @@ register({
     if (!Array.isArray(op.items) || op.items.length === 0) {
       throw new GuidedError('op "pasteElements" needs "items": copied element data.')
     }
-    if (typeof op.dx !== 'number' || typeof op.dy !== 'number') {
-      throw new GuidedError('op "pasteElements" needs "dx"/"dy" (EMU offsets).')
+    // dx/dy are added to the pasted a:off attributes verbatim (no clamp in the
+    // engine) — NaN/Infinity would serialize as x="NaN"/x="Infinity"
+    if (
+      typeof op.dx !== 'number' ||
+      typeof op.dy !== 'number' ||
+      !Number.isFinite(op.dx) ||
+      !Number.isFinite(op.dy)
+    ) {
+      throw new GuidedError('op "pasteElements" needs "dx"/"dy": finite EMU offsets.')
     }
   },
   apply(op, ctx): OpRecord {

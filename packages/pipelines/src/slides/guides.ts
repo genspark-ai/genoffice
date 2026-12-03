@@ -1,3 +1,4 @@
+import { DESIGN_PARTS, fillTemplate } from './design-parts'
 import designMd from './guides/design.md?raw'
 import specMd from './guides/spec.md?raw'
 
@@ -7,8 +8,8 @@ export const SLIDES_GUIDES: Readonly<
 > = {
   design: {
     description:
-      'Deck design workflow: style sheet first, then a page-by-page outline with layout variants, text sizing rules, anti-patterns and the QC loop',
-    content: designMd,
+      'Deck design workflow: the deck style first, then a page-by-page outline, the page layout rules, anti-patterns and the QC loop',
+    content: fillTemplate(designMd, DESIGN_PARTS),
   },
   spec: {
     description:

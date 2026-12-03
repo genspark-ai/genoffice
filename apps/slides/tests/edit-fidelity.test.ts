@@ -19,7 +19,17 @@ import {
   releaseEditorLayoutConstraints,
   releaseFragmentsAtEdit,
   applySelectionParagraphFormat,
+  applySelectionRunMarks,
+  selectionRunMarks,
+  selectionSourceParagraphs,
+  type RunMarks,
 } from '../src/renderer/TextEditOverlay'
+import {
+  indentToFile,
+  paragraphDialogPatch,
+  readParagraphValues,
+} from '../src/renderer/text-dialogs'
+import type { ActionCtx } from '../src/renderer/action-context'
 import { applyEditParagraphs, collectParagraphFormatPatches } from '@genoffice/pptx-ops'
 
 const vp = makeViewport({ cx: 12192000, cy: 6858000 }, 1280) // scale = 1
@@ -165,6 +175,35 @@ describe('run fragmentation: layout fragments merge back into original runs by s
     expect(out[0]!.runs.map((r) => r.srcRun)).toEqual([0, 1])
     expect(out[0]!.runs[0]!.bold).toBe(true)
     expect(out[0]!.runs[1]!.bold).toBe(false)
+  })
+
+  it('a super/subscript run keeps its size through an edit: the 2/3 size it is shown at is not read back', () => {
+    const paras: Paragraph[] = [
+      {
+        runs: [
+          { text: 'x', fontSize: 20 },
+          { text: '2', fontSize: 20, baseline: 30 },
+          { text: 'i', fontSize: 20, baseline: -25 },
+        ],
+      },
+    ]
+    const once = roundTrip(paras)[0]!.runs
+    expect(once.map((r) => r.fontSize)).toEqual([20, 20, 20])
+    expect(once.map((r) => r.baseline)).toEqual([0, 30, -25])
+    const twice = roundTrip([
+      { runs: once.map(({ text, fontSize, baseline }) => ({ text, fontSize, baseline })) },
+    ])
+    expect(twice[0]!.runs.map((r) => r.fontSize)).toEqual([20, 20, 20])
+  })
+
+  it('a size set on a super/subscript run while editing is committed as set', () => {
+    const div = document.createElement('div')
+    document.body.appendChild(div)
+    populateEditorDom(div, layout([{ runs: [{ text: '2', fontSize: 20, baseline: 30 }] }]).lines)
+    const span = div.querySelector<HTMLElement>('span[data-script-size]')!
+    span.style.fontSize = '32px'
+    expect(extractParagraphs(div, 1)[0]!.runs[0]!.fontSize).toBe(24)
+    div.remove()
   })
 
   it('spaces swallowed by auto-wrap are restored exactly via trailingSpace (lossless text)', () => {
@@ -1405,5 +1444,354 @@ describe('paragraph direction rtl: overlay marks + patch collection', () => {
     expect(out[0]!.rtl).toBeUndefined()
     expect(out[1]!.rtl).toBe(true)
     expect(collectParagraphFormatPatches(out)).toEqual([{ index: 1, patch: { rtl: true } }])
+  })
+})
+
+describe('casing, spacing, decoration styles, offset and Asian face through the editor', () => {
+  const HEAD =
+    '<p:sp><p:nvSpPr><p:cNvPr id="5" name="T"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>' +
+    '<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="9144000" cy="1000000"/></a:xfrm></p:spPr>' +
+    '<p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0"/><a:lstStyle/><a:p>'
+  const TAIL = '</a:p></p:txBody></p:sp>'
+  const CAPS =
+    '<a:r><a:rPr lang="en-US" sz="2000" cap="small" spc="300"/><a:t>small Caps here</a:t></a:r>'
+  const WAVY =
+    '<a:r><a:rPr lang="en-US" sz="2000" u="wavy" strike="dblStrike"><a:uFill><a:solidFill>' +
+    '<a:srgbClr val="FF0000"/></a:solidFill></a:uFill></a:rPr><a:t> wavy</a:t></a:r>'
+  const RAISED =
+    '<a:r><a:rPr lang="en-US" sz="2000" baseline="40000"><a:latin typeface="Arial"/>' +
+    '<a:ea typeface="SimSun"/></a:rPr><a:t>x\u4e2d</a:t></a:r>'
+  const PLAIN = '<a:r><a:rPr lang="en-US" sz="2000"/><a:t> plain words</a:t></a:r>'
+  const ORIGINAL = HEAD + CAPS + WAVY + RAISED + PLAIN + TAIL
+  // as parse leaves a run that states no weight, slant or colour of its own
+  const INHERITED = {
+    bold: false,
+    boldImplicit: true,
+    italic: false,
+    italicImplicit: true,
+    color: '#000000',
+    colorFollowsTheme: true,
+    colorInherited: true,
+    fontSize: 20,
+  }
+  const model = (): Paragraph[] => [
+    {
+      runs: [
+        {
+          ...INHERITED,
+          text: 'small Caps here',
+          cap: 'small',
+          capExplicit: 'small',
+          letterSpacing: 3,
+        },
+        {
+          ...INHERITED,
+          text: ' wavy',
+          underline: true,
+          underlineStyle: 'wavy',
+          underlineColor: '#FF0000',
+          strike: true,
+          strikeStyle: 'dblStrike',
+        },
+        {
+          ...INHERITED,
+          text: 'x\u4e2d',
+          baseline: 40,
+          fontFamily: 'SimSun',
+          latinFamily: 'Arial',
+          latinFont: 'Arial',
+          eaFont: 'SimSun',
+        },
+        { ...INHERITED, text: ' plain words' },
+      ],
+    },
+  ]
+
+  /** One edit session: open on the paragraphs, change the DOM, commit, and patch the file text. */
+  function edit(paras: Paragraph[], xml: string, mutate?: (div: HTMLElement) => void) {
+    const div = document.createElement('div')
+    div.setAttribute('contenteditable', 'true')
+    document.body.appendChild(div)
+    populateEditorDom(div, layout(paras).lines)
+    mutate?.(div)
+    const edited = extractParagraphs(div, 1)
+    div.remove()
+    const next = applyEditParagraphs(paras, edited)
+    const el = { id: 'e1', type: 'text', text: { paragraphs: next } } as unknown as TextElement
+    return { paras: next, xml: patchTextElementXml(el, xml), edited }
+  }
+
+  /** Select `word` inside the text of source run `src` and set marks on it. */
+  function mark(div: HTMLElement, src: number, word: string, marks: RunMarks) {
+    const walker = document.createTreeWalker(div, NodeFilter.SHOW_TEXT)
+    const texts: Text[] = []
+    for (let n = walker.nextNode(); n; n = walker.nextNode())
+      if (n.parentElement?.closest(`[data-src-run="${src}"]`)) texts.push(n as Text)
+    const whole = texts.map((t) => t.data).join('')
+    const from = whole.indexOf(word)
+    expect(from).toBeGreaterThanOrEqual(0)
+    const at = (offset: number, end: boolean): [Text, number] => {
+      let seen = 0
+      for (const t of texts) {
+        if (offset < seen + t.data.length || (end && offset === seen + t.data.length))
+          return [t, offset - seen]
+        seen += t.data.length
+      }
+      throw new Error('offset past the run')
+    }
+    const range = document.createRange()
+    range.setStart(...at(from, false))
+    range.setEnd(...at(from + word.length, true))
+    const sel = window.getSelection()!
+    sel.removeAllRanges()
+    sel.addRange(range)
+    const shown = selectionRunMarks()
+    expect(applySelectionRunMarks(marks)).toBe(true)
+    return shown
+  }
+
+  it('two commits that change nothing leave every byte', () => {
+    const first = edit(model(), ORIGINAL)
+    expect(first.xml).toBe(ORIGINAL)
+    const second = edit(first.paras, first.xml)
+    expect(second.xml).toBe(ORIGINAL)
+  })
+
+  it('a cased run is edited in the letters the file holds, at the size the file holds', () => {
+    const div = document.createElement('div')
+    document.body.appendChild(div)
+    populateEditorDom(div, layout(model()).lines)
+    const caps = div.querySelector<HTMLElement>('[data-src-run="0"]')!
+    expect(caps.textContent).toBe('small Caps here')
+    // the run opens on a lowercase stretch, which is laid out reduced
+    expect(parseFloat(caps.style.fontSize)).toBeCloseTo((20 * 96) / 72, 3)
+    div.remove()
+    expect(edit(model(), ORIGINAL).edited[0]!.runs[0]).toMatchObject({
+      text: 'small Caps here',
+      fontSize: 20,
+      cap: 'small',
+      letterSpacing: 3,
+    })
+  })
+
+  it('typing into each run twice keeps its casing, spacing, lines, offset and faces', () => {
+    const type = (div: HTMLElement) => {
+      for (const src of [0, 1, 2]) {
+        const last = [
+          ...div.querySelectorAll(`[data-src-run="${src}"] [data-layout-fragment]`),
+        ].pop()!
+        last.textContent += 'q'
+      }
+    }
+    const first = edit(model(), ORIGINAL, type)
+    const second = edit(first.paras, first.xml, type)
+    expect(second.xml).toBe(
+      HEAD +
+        CAPS.replace('here<', 'hereqq<') +
+        WAVY.replace('wavy<', 'wavyqq<') +
+        RAISED.replace('\u4e2d<', '\u4e2dqq<') +
+        PLAIN +
+        TAIL,
+    )
+  })
+
+  it('small caps and spacing set on a selection make a run of their own', () => {
+    const out = edit(model(), ORIGINAL, (div) => {
+      const shown = mark(div, 3, 'plain', { cap: 'small', letterSpacingPt: 2 })
+      expect(shown).toMatchObject({ cap: 'none', letterSpacingPt: 0 })
+      expect(selectionRunMarks()).toMatchObject({ cap: 'small', letterSpacingPt: 2 })
+    })
+    expect(out.edited[0]!.runs.slice(3).map((r) => [r.text, r.cap, r.letterSpacing])).toEqual([
+      [' ', undefined, undefined],
+      ['plain', 'small', 2],
+      [' words', undefined, undefined],
+    ])
+    expect(out.xml).toContain('cap="small" spc="200"')
+    expect(out.xml).toContain('<a:t>plain</a:t>')
+    // a run was split, so the paragraph is rebuilt: the other runs come out with what they had
+    const bare = (run: string) => run.replace(' lang="en-US"', '')
+    expect(out.xml).toContain(bare(CAPS) + bare(WAVY) + bare(RAISED))
+    // and the marks hold through the next edit
+    const again = edit(out.paras, out.xml)
+    expect(again.xml).toBe(out.xml)
+  })
+
+  it('a proofing language and the no-proofing flag set on a selection make a run of their own', () => {
+    const out = edit(model(), ORIGINAL, (div) => {
+      const shown = mark(div, 3, 'plain', { lang: 'fr-FR', noProof: true })
+      expect(shown).toMatchObject({ lang: '', noProof: false })
+      expect(selectionRunMarks()).toMatchObject({ lang: 'fr-FR', noProof: true })
+      expect(div.querySelector<HTMLElement>('[data-lang="fr-FR"]')!.dataset.noProof).toBe('1')
+    })
+    expect(out.edited[0]!.runs.slice(3).map((r) => [r.text, r.lang, r.noProof])).toEqual([
+      [' ', undefined, undefined],
+      ['plain', 'fr-FR', true],
+      [' words', undefined, undefined],
+    ])
+    expect(out.xml).toContain('<a:rPr lang="fr-FR" noProof="1" sz="2000"/><a:t>plain</a:t>')
+    const marked = out.paras[0]!.runs.find((r) => r.text === 'plain')!
+    expect(marked).toMatchObject({ lang: 'fr-FR', noProof: true, eaLang: 'none' })
+    // the marks hold through the next edit, and proofing can be turned back on
+    const again = edit(out.paras, out.xml)
+    expect(again.xml).toBe(out.xml)
+    const back = edit(out.paras, out.xml, (div) => mark(div, 4, 'plain', { noProof: false }))
+    expect(back.xml).toContain('<a:rPr lang="fr-FR" noProof="0" sz="2000"/><a:t>plain</a:t>')
+  })
+
+  it('casing taken off part of a cased run leaves the rest cased', () => {
+    const out = edit(model(), ORIGINAL, (div) => mark(div, 0, 'Caps', { cap: 'none' }))
+    const runs = out.paras[0]!.runs
+    expect(runs.slice(0, 3).map((r) => [r.text, r.cap ?? 'none'])).toEqual([
+      ['small ', 'small'],
+      ['Caps', 'none'],
+      [' here', 'small'],
+    ])
+    expect(out.xml).toContain('cap="none"')
+  })
+
+  it('an underline style with a colour and a double strikethrough set on a selection', () => {
+    const out = edit(model(), ORIGINAL, (div) =>
+      mark(div, 3, 'words', {
+        underlineStyle: 'dotted',
+        underlineColor: '#00AA00',
+        strikeStyle: 'dblStrike',
+      }),
+    )
+    const run = out.paras[0]!.runs.find((r) => r.text === 'words')!
+    expect(run).toMatchObject({
+      underline: true,
+      underlineStyle: 'dotted',
+      underlineColor: '#00AA00',
+      strike: true,
+      strikeStyle: 'dblStrike',
+    })
+    expect(out.xml).toMatch(
+      /u="dotted" strike="dblStrike"[^>]*><a:uFill><a:solidFill><a:srgbClr val="00AA00"\/><\/a:solidFill><\/a:uFill><\/a:rPr><a:t>words</,
+    )
+    expect(edit(out.paras, out.xml).xml).toBe(out.xml)
+  })
+
+  it('an underline colour set back to the text colour drops a:uFill and keeps the style', () => {
+    const out = edit(model(), ORIGINAL, (div) => {
+      expect(mark(div, 1, ' wavy', { underlineColor: '' })).toMatchObject({
+        underlineStyle: 'wavy',
+        underlineColor: '#FF0000',
+        strikeStyle: 'dblStrike',
+      })
+    })
+    expect(out.xml).not.toContain('<a:uFill>')
+    expect(out.xml).toContain('u="wavy"')
+  })
+
+  it('an offset and an Asian face set on a selection are written as stated', () => {
+    const out = edit(model(), ORIGINAL, (div) => {
+      expect(mark(div, 3, 'plain', { baselinePct: 55, eaFont: 'KaiTi' })).toMatchObject({
+        baselinePct: 0,
+        eaFont: '',
+      })
+      // shown reduced by the stylesheet, so no size is read back
+      expect(div.querySelector<HTMLElement>('[data-baseline="55"]')!.style.fontSize).toBe('')
+    })
+    const run = out.paras[0]!.runs.find((r) => r.text === 'plain')!
+    expect(run).toMatchObject({ baseline: 55, eaFont: 'KaiTi', fontSize: 20 })
+    expect(out.xml).toMatch(/baseline="55000"[^>]*><a:ea typeface="KaiTi"\/><\/a:rPr><a:t>plain</)
+    expect(edit(out.paras, out.xml).xml).toBe(out.xml)
+    // the offset the file had is kept where it was not touched, and can be taken off
+    const flat = edit(model(), ORIGINAL, (div) => mark(div, 2, 'x', { baselinePct: 0 }))
+    expect(flat.paras[0]!.runs.map((r) => [r.text, r.baseline ?? 0]).slice(2, 4)).toEqual([
+      ['x', 0],
+      ['\u4e2d', 40],
+    ])
+  })
+  it('an outlined run keeps its outline through typing, and both halves keep it when it is split', () => {
+    const OUTLINED =
+      '<a:r><a:rPr lang="en-US" sz="2000"><a:ln w="19050"><a:solidFill><a:srgbClr val="0000FF"/>' +
+      '</a:solidFill></a:ln></a:rPr><a:t>outlined words</a:t></a:r>'
+    const xml = HEAD + OUTLINED + TAIL
+    const paras = (): Paragraph[] => [
+      {
+        runs: [
+          { ...INHERITED, text: 'outlined words', outline: { color: '#0000FF', widthEmu: 19050 } },
+        ],
+      },
+    ]
+    const type = (div: HTMLElement) => {
+      const last = [...div.querySelectorAll('[data-src-run="0"] [data-layout-fragment]')].pop()!
+      last.textContent += 'q'
+    }
+    const first = edit(paras(), xml, type)
+    const second = edit(first.paras, first.xml, type)
+    expect(second.xml).toBe(HEAD + OUTLINED.replace('words<', 'wordsqq<') + TAIL)
+
+    const split = edit(paras(), xml, (div) => void mark(div, 0, 'words', { cap: 'all' }))
+    expect(split.paras[0]!.runs.map((r) => r.outline)).toEqual([
+      { color: '#0000FF', widthEmu: 19050 },
+      { color: '#0000FF', widthEmu: 19050 },
+    ])
+    expect(split.xml.match(/<a:ln w="19050">/g)).toHaveLength(2)
+  })
+})
+
+describe('Format > Paragraph while typing: the paragraphs under the caret', () => {
+  const paras = (): Paragraph[] => [
+    { runs: [{ text: 'first', fontSize: 18 }], marL: 457200, indent: -228600 },
+    { runs: [{ text: 'second', fontSize: 18 }], marL: 914400 },
+  ]
+
+  it('opens with the caret paragraph, and a first-line indent set there lands only there', () => {
+    const lines = layout(paras()).lines
+    const div = document.createElement('div')
+    div.setAttribute('contenteditable', 'true')
+    document.body.appendChild(div)
+    populateEditorDom(div, lines)
+    const second = div.querySelectorAll<HTMLElement>('[data-src-para]')[1]!
+    const range = document.createRange()
+    range.selectNodeContents(second)
+    range.collapse(false)
+    const sel = window.getSelection()!
+    sel.removeAllRanges()
+    sel.addRange(range)
+    expect(selectionSourceParagraphs()).toEqual([1])
+
+    const ctx = {
+      editing: { sourceId: 'a' },
+      editingCell: null,
+      selectedIds: ['a'],
+      findNodeCtx: () => ({ node: { sourceId: 'a', type: 'shape', text: { lines } } }),
+    } as unknown as ActionCtx
+    const initial = readParagraphValues(ctx, 'left')
+    // the two paragraphs differ, the one being typed in does not
+    expect(initial).toMatchObject({ beforeTextEmu: 914400, special: 'none', byEmu: 0 })
+
+    const patch = paragraphDialogPatch(initial, { ...initial, special: 'firstLine', byEmu: 457200 })
+    expect(patch).toEqual(indentToFile(914400, 'firstLine', 457200))
+    expect(applySelectionParagraphFormat(patch)).toBe(true)
+    const edited = extractParagraphs(div, 1)
+    div.remove()
+    expect(collectParagraphFormatPatches(edited)).toEqual([
+      { index: 1, patch: { marLEmu: 914400, indentEmu: 457200 } },
+    ])
+  })
+
+  it('a selection across paragraphs that differ still opens blank where they differ', () => {
+    const lines = layout(paras()).lines
+    const div = document.createElement('div')
+    div.setAttribute('contenteditable', 'true')
+    document.body.appendChild(div)
+    populateEditorDom(div, lines)
+    const range = document.createRange()
+    range.selectNodeContents(div)
+    const sel = window.getSelection()!
+    sel.removeAllRanges()
+    sel.addRange(range)
+    expect(selectionSourceParagraphs()).toEqual([0, 1])
+    const ctx = {
+      editing: { sourceId: 'a' },
+      editingCell: null,
+      selectedIds: ['a'],
+      findNodeCtx: () => ({ node: { sourceId: 'a', type: 'shape', text: { lines } } }),
+    } as unknown as ActionCtx
+    expect(readParagraphValues(ctx, 'left')).toMatchObject({ beforeTextEmu: null, special: '' })
+    div.remove()
   })
 })

@@ -189,7 +189,14 @@ describe('mc:AlternateContent-anchored shapes', () => {
     expect(setElementParagraphFormat(slide, el.id, { align: 'center' })).toBe(true)
     const xml = await savedSlideXml(opened)
     expect(xml).toContain('<a14:m/>')
-    expect((xml.match(/algn="ctr"/g) ?? []).length).toBe(1)
+    // the shape is its Choice: both of its paragraphs are centred, and the Fallback is the
+    // same shape as text
+    const [choiceXml, fallbackXml] = xml
+      .slice(xml.indexOf('<mc:AlternateContent'), xml.indexOf('</mc:AlternateContent>'))
+      .split('<mc:Fallback>')
+    expect(choiceXml!.match(/algn="ctr"/g)).toHaveLength(2)
+    expect(fallbackXml!.match(/algn="ctr"/g)).toHaveLength(2)
+    expect(fallbackXml).not.toContain('a14:m')
   })
 
   it('shape fill is mirrored onto the same-tag Choice so PowerPoint shows it too', async () => {

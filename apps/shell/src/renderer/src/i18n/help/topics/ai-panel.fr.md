@@ -20,6 +20,7 @@ Chaque éditeur peut appeler le panneau IA: sélectionnez quelque chose, donnez 
 - **PDF**: questions et résumés sur le texte ou les pages sélectionnées.
 - **Markdown / HTML**: réécriture, développement, traduction.
 - **Accueil ▸ Ask AI** répond à partir de vos fichiers étoilés et les cite — le panneau de base de connaissances a sa propre section au chapitre Accueil, et le panneau IA de Docs porte la même compétence.
+- Dans la zone de question, taper **@** ouvre le sélecteur de fichiers de la base de connaissances, pour en référencer un dans la question.
 
 ## Retour arrière et sécurité
 

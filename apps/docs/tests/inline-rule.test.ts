@@ -73,6 +73,44 @@ describe('VML horizontal rule sharing a text paragraph', () => {
     editor.destroy()
   })
 
+  it('sizes an atLeast rule-only paragraph from the stroke, not the run font (probe 2026-11-26)', () => {
+    const para = (attrs: Record<string, unknown>, content: object[]) => ({
+      type: 'docParagraph',
+      attrs: { docxIndex: 0, ...attrs },
+      content,
+    })
+    const rule = {
+      type: 'docInlineImage',
+      attrs: { dataUrl: '', xml: HR_XML, rule: { ...RULE, sizeHalfPoints: 24 } },
+      marks: [{ type: 'bold' }, { type: 'docTextStyle', attrs: { sizeHalfPoints: 24 } }],
+    }
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: {
+        type: 'doc',
+        content: [
+          para({ lineRule: 'atLeast', lineRawTwips: 27 }, [rule]),
+          para({ lineRule: 'exact', lineRawTwips: 240 }, [rule]),
+          para({ lineSpacing: 1 }, [rule]),
+          para({ lineRule: 'atLeast', lineRawTwips: 27 }, [rule, { type: 'text', text: 'Title' }]),
+        ],
+      },
+    })
+    const [atLeast, exact, auto, withText] = Array.from(
+      editor.view.dom.querySelectorAll('p'),
+    ) as HTMLElement[]
+    expect(atLeast.classList.contains('doc-p-rule-atleast')).toBe(true)
+    expect(atLeast.style.getPropertyValue('--doc-rule-floor')).toBe('1.35pt')
+    for (const p of [exact, auto, withText])
+      expect(p.classList.contains('doc-p-rule-atleast')).toBe(false)
+    const css = readFileSync(join(__dirname, '../src/renderer/styles.css'), 'utf8')
+    expect(css).toContain(
+      'line-height: max(var(--doc-rule-floor, 0pt), calc(var(--doc-rule-h, 1px) + 5pt));',
+    )
+    editor.destroy()
+  })
+
   it('hides the trailing break behind a rule run wrapped in bold / size marks (Word: one line, probe 2026-11-02)', () => {
     const editor = new Editor({
       element: document.createElement('div'),

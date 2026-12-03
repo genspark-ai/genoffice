@@ -194,6 +194,9 @@ const homeApi: HomeApi = {
   async kbRead(path, offset) {
     return ipcRenderer.invoke('kb:read', { path, offset })
   },
+  async kbGrantMention(path) {
+    return ipcRenderer.invoke('kb:grant-mention', path)
+  },
   async kbCreateDocument(request) {
     return ipcRenderer.invoke('kb:create-document', request)
   },
@@ -913,4 +916,9 @@ const tabsApi: TabsApi = {
 contextBridge.exposeInMainWorld('aiOfficeTabs', tabsApi)
 
 // open documents dragged from the OS anywhere over Home or the tab strip
-installDropOpenBridge()
+installDropOpenBridge((target) => {
+  if (!(target instanceof Element)) return undefined
+  return (
+    target.closest('[data-docs-drop-tab-id]')?.getAttribute('data-docs-drop-tab-id') ?? undefined
+  )
+})

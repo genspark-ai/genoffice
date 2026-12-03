@@ -9,6 +9,7 @@ import {
   collectUsedStyleIds,
   headingStyleId,
   quickStyleEntries,
+  paragraphStyleLabel,
   styleLabel,
   stylePreviewCss,
   styleInstanceRanges,
@@ -243,6 +244,15 @@ describe('quick style gallery (Word order and hiding)', () => {
     expect(styleLabel(styles.get('Heading1')!, t as never)).toBe('ribbonStyleHeading1')
     expect(styleLabel({ name: 'heading 7' }, t as never)).toBe('H 7')
     expect(styleLabel({ name: 'caption' }, t as never)).toBe('Caption')
+    // a document without a styles part: the built-in name, never the bare id
+    expect(paragraphStyleLabel('Heading1', undefined, t as never)).toBe('ribbonStyleHeading1')
+    expect(paragraphStyleLabel(null, undefined, t as never)).toBe('ribbonStyleNormal')
+    expect(paragraphStyleLabel('ListParagraph', undefined, t as never)).toBe(
+      'ribbonStyleListParagraph',
+    )
+    expect(paragraphStyleLabel('CustomerNote', undefined, t as never)).toBe('Customer Note')
+    expect(paragraphStyleLabel('TOC1', new Map(), t as never)).toBe('TOC 1')
+    expect(paragraphStyleLabel('Heading1', styles, t as never)).toBe('ribbonStyleHeading1')
     const intense = stylePreviewCss(styles.get('IntenseEmphasis')!)
     expect(intense.fontStyle).toBe('italic')
     expect(intense.color).toBe('#2F5496')

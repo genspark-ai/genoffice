@@ -13,7 +13,9 @@ import {
 import { endpointSupportsVision, type AiSettings } from '@genoffice/ai-provider/browser'
 import { auditSlideLayout } from '@genoffice/pipelines/slides/layout-audit'
 import { createSlidesSkill, formatSlideDump, type DeckAccess } from './slides-skill'
-import qcVisualPrompt from './prompts/qc-visual.md?raw'
+import { DESIGN_PARTS, fillTemplate } from '@genoffice/pipelines/slides/design-parts'
+import qcLookMd from './prompts/qc-look.md?raw'
+import qcVisualMd from './prompts/qc-visual.md?raw'
 import qcGeometryPrompt from './prompts/qc-geometry.md?raw'
 import { redactionCount } from './redact-view'
 
@@ -45,6 +47,9 @@ export function isQcEnabled(): boolean {
 
 /** Cost ceiling per generation run — beyond this the tail pages are skipped (reported to the user) */
 export const QC_MAX_PAGES = 20
+
+/** Pages in a row whose check ended at the output cap with nothing done, after which the pass stops: each is a full cap spent for no answer */
+export const QC_MAX_TRUNCATED_IN_A_ROW = 2
 
 /**
  * Whether a rendered picture of this slide may go to the model.
@@ -115,8 +120,12 @@ export function mergeQcPages(
   }
 }
 
-/** Only the two tools the QC pass needs: fresh geometry reads + atomic layout scripts */
-const QC_TOOL_ALLOWLIST = new Set(['read_slide', 'execute_slide_script'])
+/** What a second script gets back after one has changed the page */
+export const QC_ONE_FIX_REFUSAL =
+  'This page has had its one fix; nothing more is changed. Reply with one short line saying what you fixed.'
+
+/** The one tool the fix has: an atomic layout script. The inventory in the request is fresh, and a read would spend the fix's only tool turn. */
+const QC_TOOL_ALLOWLIST = new Set(['execute_slide_script'])
 
 export interface QcPageResult {
   /** page still exists and the pass ran */
@@ -128,7 +137,14 @@ export interface QcPageResult {
   /** deterministic audit issue counts before/after (rollback signal: after > before) */
   preIssues: number
   postIssues: number
+  /** the run ended at the output cap: an empty reply is then no verdict on the page */
+  truncated?: boolean
   error?: string
+}
+
+/** A page whose check gave no verdict: the run stopped at the output cap before it changed or said anything. */
+export function qcGaveNoVerdict(r: Pick<QcPageResult, 'truncated' | 'edited'>): boolean {
+  return r.truncated === true && !r.edited
 }
 
 export interface QcPageOptions {
@@ -142,14 +158,56 @@ export interface QcPageOptions {
 }
 
 /** Wrap createSlidesSkill with the appropriate QC prompt and two-tool allowlist (executor shared). */
+/**
+ * A page takes one fix: once a script has changed the page, another in the same turn is
+ * refused, so a fix cannot turn into a run of them.
+ */
+export function oneFixOnly(execute: AgentSkill['executeTool']): AgentSkill['executeTool'] {
+  let fixed = false
+  return async (call, signal) => {
+    if (fixed && call.name === 'execute_slide_script') {
+      return { output: QC_ONE_FIX_REFUSAL, isError: true, mutated: false, summary: '' }
+    }
+    const execution = await execute(call, signal)
+    if (execution.mutated) fixed = true
+    return execution
+  }
+}
+
 export function createSlideFixSkill(access: DeckAccess, hasScreenshot = true): AgentSkill {
   const full = createSlidesSkill(access)
   return {
     id: 'slides-qc',
-    systemPrompt: hasScreenshot ? qcVisualPrompt : qcGeometryPrompt,
+    systemPrompt: hasScreenshot ? fillTemplate(qcVisualMd, DESIGN_PARTS) : qcGeometryPrompt,
     tools: full.tools.filter((tool) => QC_TOOL_ALLOWLIST.has(tool.name)),
-    executeTool: full.executeTool,
+    executeTool: oneFixOnly(full.executeTool),
   }
+}
+
+/** The kinds of defect, as the fixer's own list names them: one list for the look and the fix */
+const QC_DEFECT_KINDS = DESIGN_PARTS.qc_defects!.split('\n')
+  .filter((line) => line.startsWith('- '))
+  .join('\n')
+
+/**
+ * The look that comes before any fix: the picture and the kinds of defect, no
+ * inventory and no tools. A page the audit measured nothing on is first only
+ * looked at, and most pages end there. Handing a model the coordinates and the
+ * tools to hunt for defects that may not exist is what kept one reasoning to
+ * its output cap without an answer.
+ */
+export function createSlideLookSkill(access: DeckAccess): AgentSkill {
+  return {
+    id: 'slides-qc-look',
+    systemPrompt: fillTemplate(qcLookMd, { qc_defect_kinds: QC_DEFECT_KINDS }),
+    tools: [],
+    executeTool: createSlidesSkill(access).executeTool,
+  }
+}
+
+/** Whether the look found the page clean: "OK", whatever quotes or full stop came with it */
+export function lookIsClean(reply: string): boolean {
+  return /^["'`\s]*ok["'`.!\s]*$/i.test(reply)
 }
 
 function buildQcInstruction(
@@ -157,17 +215,25 @@ function buildQcInstruction(
   dump: string,
   issues: string[],
   hasScreenshot: boolean,
+  seen = '',
 ): string {
-  const auditStr = issues.length
-    ? hasScreenshot
-      ? `Deterministic geometry audit already flags:\n${issues.map((s) => `- ${s}`).join('\n')}\n(These are hints — the screenshot is the ground truth; it may show more or reveal a flagged item is fine.)`
-      : `Deterministic geometry audit flags:\n${issues.map((s) => `- ${s}`).join('\n')}\n(Only make changes supported by these findings and the inventory; no screenshot is available.)`
-    : 'The deterministic geometry audit found nothing — trust the screenshot for visual defects it cannot measure (contrast, alignment, crowding).'
+  const auditStr = seen
+    ? `A look at the screenshot found:\n${seen
+        .split('\n')
+        .map((s) => s.trim().replace(/^[-*]\s*/, ''))
+        .filter(Boolean)
+        .map((s) => `- ${s}`)
+        .join('\n')}\n(Fix these and only these; the screenshot is the ground truth.)`
+    : issues.length
+      ? hasScreenshot
+        ? `Deterministic geometry audit already flags:\n${issues.map((s) => `- ${s}`).join('\n')}\n(These are hints — the screenshot is the ground truth; it may show more or reveal a flagged item is fine.)`
+        : `Deterministic geometry audit flags:\n${issues.map((s) => `- ${s}`).join('\n')}\n(Only make changes supported by these findings and the inventory; no screenshot is available.)`
+      : 'The deterministic geometry audit found nothing — trust the screenshot for the defects it cannot measure (unreadable contrast, a badly cropped picture, text under a shape).'
   const rendering = hasScreenshot
     ? 'The attached image is its current rendering.'
     : 'No image is attached; inspect only the inventory and deterministic audit.'
   const task = hasScreenshot
-    ? 'Inspect the screenshot, fix objective layout defects first, then apply restrained professional polish when clearly beneficial.'
+    ? 'Inspect the screenshot and fix the objective layout defects; leave the design as it is.'
     : 'Fix only objective geometry defects established by the audit and inventory.'
   return `Slide ${pageIndex + 1} (slideIndex ${pageIndex}) was just auto-generated. ${rendering}
 
@@ -208,42 +274,79 @@ export function qcSlidePage(opts: QcPageOptions): Promise<QcPageResult> {
       postIssues: 0,
     })
   }
-  const instruction = buildQcInstruction(
-    pageIndex,
-    formatSlideDump(slide),
-    preIssues,
-    screenshot !== null,
-  )
-
+  const fix = (seen = ''): Promise<QcPageResult> => {
+    const instruction = buildQcInstruction(
+      pageIndex,
+      formatSlideDump(slide),
+      preIssues,
+      screenshot !== null,
+      seen,
+    )
+    return runFix(instruction)
+  }
+  // The audit measured a defect, or there is no picture to look at: straight to the fix
+  if (!screenshot || preIssues.length > 0) return fix()
   return new Promise((resolve) => {
-    let edited = false
-    const finish = (r: { reply: string; error?: string }) => {
-      const after = access.getSlides()[pageIndex]
-      resolve({
-        ok: true,
-        edited,
-        reply: r.reply.trim(),
-        preIssues: preIssues.length,
-        postIssues: after ? auditSlideLayout(after).length : 0,
-        ...(r.error !== undefined ? { error: r.error } : {}),
-      })
-    }
+    const none = (r: Partial<QcPageResult>) =>
+      resolve({ ok: true, edited: false, reply: '', preIssues: 0, postIssues: 0, ...r })
     const loop = new AgentLoop({
       transport,
-      skill: createSlideFixSkill(access, screenshot !== null),
-      // audit feedback inside execute_slide_script output drives at most a couple of fix rounds
-      maxTurns: 6,
+      skill: createSlideLookSkill(access),
+      maxTurns: 1,
       ...(systemSuffix ? { systemSuffix } : {}),
       events: {
-        onToolExecuted: ({ execution }) => {
-          if (execution.mutated) edited = true
+        onDone: ({ text, truncated, cancelled }) => {
+          const reply = text.trim()
+          // stopped mid-look: what it had said so far is not a finding to act on
+          if (cancelled || signal?.aborted) none({})
+          else if (truncated && !reply) none({ truncated: true })
+          else if (!reply || lookIsClean(reply)) none({ reply: 'OK' })
+          else void fix(reply).then(resolve)
         },
-        onDone: ({ text }) => finish({ reply: text }),
-        onError: (error) => finish({ reply: '', error }),
+        onError: (error) => none({ error }),
       },
     })
     const onAbort = () => loop.cancel()
     signal?.addEventListener('abort', onAbort, { once: true })
-    loop.run(instruction, screenshot ? [screenshot] : undefined)
+    loop.run(
+      `Slide ${pageIndex + 1} was just auto-generated. The attached image is its current rendering.`,
+      [screenshot],
+    )
   })
+
+  function runFix(instruction: string): Promise<QcPageResult> {
+    return new Promise((resolve) => {
+      let edited = false
+      const finish = (r: { reply: string; error?: string; truncated?: boolean }) => {
+        const after = access.getSlides()[pageIndex]
+        resolve({
+          ok: true,
+          edited,
+          reply: r.reply.trim(),
+          preIssues: preIssues.length,
+          postIssues: after ? auditSlideLayout(after).length : 0,
+          ...(r.truncated ? { truncated: true } : {}),
+          ...(r.error !== undefined ? { error: r.error } : {}),
+        })
+      }
+      const loop = new AgentLoop({
+        transport,
+        skill: createSlideFixSkill(access, screenshot !== null),
+        // two requests at the most: the script, then the closing line
+        maxTurns: 1,
+        ...(systemSuffix ? { systemSuffix } : {}),
+        events: {
+          onToolExecuted: ({ execution }) => {
+            if (execution.mutated) edited = true
+          },
+          onDone: ({ text, truncated }) =>
+            finish({ reply: text, ...(truncated ? { truncated } : {}) }),
+          onError: (error) => finish({ reply: '', error }),
+        },
+      })
+      const onAbort = () => loop.cancel()
+      signal?.addEventListener('abort', onAbort, { once: true })
+      loop.run(instruction, screenshot ? [screenshot] : undefined)
+    })
+  }
 }

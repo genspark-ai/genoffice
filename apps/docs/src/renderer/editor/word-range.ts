@@ -33,6 +33,26 @@ export function wordSegmentAt(text: string, off: number): Span | null {
   return { start, end }
 }
 
+/** the word-like segment nearest `off` in a text whose caret touches none: the one before it first */
+export function nearestWordSegment(text: string, off: number): Span | null {
+  let before: Span | null = null
+  if (WORD_SEGMENTER) {
+    for (const seg of WORD_SEGMENTER.segment(text)) {
+      if (!seg.isWordLike) continue
+      const span = { start: seg.index, end: seg.index + seg.segment.length }
+      if (span.start >= off) return before ?? span
+      before = span
+    }
+    return before
+  }
+  for (const m of text.matchAll(/[\p{L}\p{N}_]+/gu)) {
+    const span = { start: m.index, end: m.index + m[0].length }
+    if (span.start >= off) return before ?? span
+    before = span
+  }
+  return before
+}
+
 /** Word's word unit as a mouse gesture sees it: the word plus the spaces that follow it */
 export function wordUnitAt(text: string, off: number): Span | null {
   const seg = wordSegmentAt(text, off)

@@ -1,7 +1,10 @@
 import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
-import { BooleanNumber, numfmt } from '@univerjs/core'
+import { BooleanNumber } from '@univerjs/core'
 import { Dropdown, shapePreviewPath, useDismissablePopover } from '@genoffice/ui'
+
+import { formatNumberForDisplay } from './numfmt-fix'
+import { numberTextToLocal } from './number-separators'
 
 import type { createUniver } from './create-univer'
 
@@ -148,6 +151,9 @@ function shapeRunStyle(run: ShapeParagraph['runs'][number] | undefined, withDeco
     ...(run.bold ? { fontWeight: 700 } : {}),
     ...(run.italic ? { fontStyle: 'italic' } : {}),
     ...(withDecoration && run.underline ? { textDecoration: 'underline' } : {}),
+    ...(withDecoration && run.underline && run.underlineStyle === 'dbl'
+      ? { textDecorationStyle: 'double' as const }
+      : {}),
     ...(run.size ? { fontSize: shapeRunFontSize(run.size) } : {}),
     ...(withDecoration && run.caps === 'all' ? { textTransform: 'uppercase' as const } : {}),
     ...(withDecoration && run.caps === 'small' ? { fontVariantCaps: 'small-caps' as const } : {}),
@@ -3775,7 +3781,7 @@ type ChartLabelPosition = ChartMetadata['dataLabelPosition']
 function formatPieValue(value: number, formatCode: string | undefined): string {
   if (formatCode && formatCode !== 'General') {
     try {
-      return numfmt.format(formatCode, value, { throws: false }).trim()
+      return formatNumberForDisplay(formatCode, value).trim()
     } catch {
       // Unparseable format: fall through to the plain rendering.
     }
@@ -3813,18 +3819,18 @@ function formatLabelValue(
   // Full format codes (currency symbols, literals) go through numfmt like
   // the axis; the digit-count shorthand below only backs up codes it rejects.
   try {
-    const text = numfmt.format(formatCode, value, { throws: false })
+    const text = formatNumberForDisplay(formatCode, value)
     if (typeof text === 'string' && text.trim() !== '') return text.trim()
   } catch {
     // fall through to the shorthand rendering
   }
   const decimals = /0\.(0+)/.exec(formatCode)?.[1]?.length ?? 0
-  if (formatCode.includes('%')) return `${(value * 100).toFixed(decimals)}%`
+  if (formatCode.includes('%')) return numberTextToLocal(`${(value * 100).toFixed(decimals)}%`)
   const fixed = value.toFixed(decimals)
-  if (!formatCode.includes(',')) return fixed
+  if (!formatCode.includes(',')) return numberTextToLocal(fixed)
   const [whole, fraction] = fixed.split('.')
   const grouped = Number(whole).toLocaleString('en-US')
-  return fraction ? `${grouped}.${fraction}` : grouped
+  return numberTextToLocal(fraction ? `${grouped}.${fraction}` : grouped)
 }
 
 /// Corner note when the drawing shows fewer categories than the data has.
@@ -4003,7 +4009,7 @@ function CategoryGroupBand({
 export function formatAxisValue(value: number, numberFormat: string | undefined): string {
   if (numberFormat && numberFormat !== 'General' && !numberFormat.includes('%')) {
     try {
-      const text = numfmt.format(numberFormat, value, { throws: false })
+      const text = formatNumberForDisplay(numberFormat, value)
       if (typeof text === 'string' && text !== '') return text
     } catch {
       // fall through to the plain rendering
@@ -4012,7 +4018,7 @@ export function formatAxisValue(value: number, numberFormat: string | undefined)
   if (numberFormat?.includes('%')) return `${Math.round(value * 100)}%`
   // Excel prints full numbers on value axes; abbreviating disagreed with the data labels.
   const clean = Number(value.toPrecision(12))
-  return clean.toLocaleString('en-US', { maximumFractionDigits: 4 })
+  return numberTextToLocal(clean.toLocaleString('en-US', { maximumFractionDigits: 4 }))
 }
 
 function VerticalAxis({
@@ -4715,12 +4721,12 @@ function RadarChart({
 
 /// Scatter tick labels keep sub-integer precision that formatAxisValue's
 /// one-decimal rounding would collapse (0.04 → "0.0").
-function formatScatterTick(value: number, format: string | undefined): string {
+export function formatScatterTick(value: number, format: string | undefined): string {
   if (format !== undefined && format !== 'General') {
-    return formatCategoryLabel(String(value), format)
+    return formatNumberForDisplay(format, value)
   }
   if (Number.isInteger(value) || Math.abs(value) >= 1e4) return formatAxisValue(value, undefined)
-  return String(Number(value.toPrecision(4)))
+  return numberTextToLocal(String(Number(value.toPrecision(4))))
 }
 
 export function ScatterChart({

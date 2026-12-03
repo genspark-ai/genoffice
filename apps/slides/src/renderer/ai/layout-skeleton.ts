@@ -295,6 +295,40 @@ export function extractLayoutSkeleton(slides: RenderSlide[]): LayoutSkeleton | n
   }
 }
 
+/**
+ * The skeleton on a canvas of the same shape (its boxes are px on the canvas it
+ * was taken from, whatever width that was); null when the shapes differ.
+ */
+export function fitSkeletonToCanvas(
+  skeleton: LayoutSkeleton,
+  canvas: { w: number; h: number },
+): LayoutSkeleton | null {
+  const k = canvas.w / skeleton.canvas.w
+  if (!Number.isFinite(k) || k <= 0 || Math.abs(skeleton.canvas.h * k - canvas.h) > 2) return null
+  if (Math.abs(k - 1) < 0.001) return skeleton
+  const fit = <T extends SkeletonBox>(b: T): T => ({
+    ...b,
+    x: Math.round(b.x * k),
+    y: Math.round(b.y * k),
+    w: Math.round(b.w * k),
+    h: Math.round(b.h * k),
+  })
+  const role = (r: RoleSkeleton | undefined): RoleSkeleton | undefined =>
+    r && {
+      ...r,
+      // sizePt was read off the canvas too (px * 0.75), so it scales with the boxes
+      ...(r.title ? { title: { ...fit(r.title), sizePt: Math.round(r.title.sizePt * k) } } : {}),
+      ...(r.brandImage ? { brandImage: fit(r.brandImage) } : {}),
+      ...(r.accents ? { accents: r.accents.map(fit) } : {}),
+    }
+  const out: LayoutSkeleton = { canvas: { ...canvas } }
+  for (const key of ['cover', 'content', 'closing'] as const) {
+    const scaled = role(skeleton[key])
+    if (scaled) out[key] = scaled
+  }
+  return out
+}
+
 /** One prompt line per pinned feature; empty when the role carries no skeleton data. */
 export function formatSkeletonForPrompt(skeleton: LayoutSkeleton, role: SkeletonRole): string {
   const r = skeleton[role]

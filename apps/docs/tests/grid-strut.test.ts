@@ -12,6 +12,7 @@ import type { ParsedDocFull } from '@genoffice/docx-engine'
 import { docStyleCss } from '../src/renderer/doc-style-css'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import { declaredStrutFace, resetStrutFaces } from '../src/renderer/text-layout/strut-face'
+import { setOpenDocumentText } from '../src/renderer/text-layout/open-document'
 
 ;(globalThis as { CSS?: unknown }).CSS ??= { escape: (s: string) => s }
 
@@ -46,6 +47,39 @@ describe('blockAttrs .doc-grid-strut class', () => {
       run.style.fontFamily,
     )
     editor.destroy()
+  })
+
+  it('one declared East Asian face takes the strut only where balanced spaces sit in the line', () => {
+    const hangul = '\ub2e4\ub78c\uc950 \ud5cc'
+    const face = { font: 'Batang', fontAscii: 'Batang' }
+    const mount = (...t: string[]) =>
+      new Editor({
+        element: document.createElement('div'),
+        extensions: editorExtensions,
+        content: para(t.map((part) => text(part, face))),
+      })
+    const plain = mount(hangul)
+    expect(pOf(plain).classList.contains('doc-grid-strut')).toBe(false)
+    plain.destroy()
+    setOpenDocumentText({ balancedSpaces: true })
+    try {
+      const balanced = mount(hangul)
+      expect(pOf(balanced).classList.contains('doc-grid-strut')).toBe(true)
+      balanced.destroy()
+      const unspaced = mount(hangul.replace(' ', ''))
+      expect(pOf(unspaced).classList.contains('doc-grid-strut')).toBe(false)
+      unspaced.destroy()
+      // a space between two Latin words is not widened and stays in its text node
+      const latinSpace = mount('\ub2e4\ub78c\uc950abc def\ud5cc')
+      expect(pOf(latinSpace).classList.contains('doc-grid-strut')).toBe(false)
+      expect(pOf(latinSpace).querySelector('.doc-balanced-space')).toBeNull()
+      latinSpace.destroy()
+      const acrossRuns = mount('abc', ' \ud5cc')
+      expect(pOf(acrossRuns).classList.contains('doc-grid-strut')).toBe(true)
+      acrossRuns.destroy()
+    } finally {
+      setOpenDocumentText(null)
+    }
   })
 
   it('a declared Latin + East Asian face pair marks the paragraph', () => {

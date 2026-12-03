@@ -363,7 +363,12 @@ export class TabManager {
 
   openDocsTab(
     openPath?: string,
-    options?: { newBlank?: boolean; aiContent?: AiDocContent; resultDoc?: ResultDoc },
+    options?: {
+      newBlank?: boolean
+      aiContent?: AiDocContent
+      resultDoc?: ResultDoc
+      afterTabId?: string
+    },
   ): string {
     const view = createDocsView(openPath)
     const id = `t${this.nextId++}`
@@ -373,7 +378,12 @@ export class TabManager {
     this.shellWindow.contentView.addChildView(view)
     view.setVisible(false)
     this.trackHtmlFullScreen(view)
-    this.tabs.push({
+    const afterTabId = options?.afterTabId
+    const targetIndex =
+      afterTabId === undefined
+        ? -1
+        : this.tabs.findIndex((tab) => tab.kind === 'docs' && tab.id === afterTabId)
+    this.tabs.splice(targetIndex < 0 ? this.tabs.length : targetIndex + 1, 0, {
       id,
       lastActiveAt: Date.now(),
       kind: 'docs',

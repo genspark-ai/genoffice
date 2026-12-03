@@ -6,6 +6,7 @@ import { blocksToPmDoc, pmTableToModel, type PmNode } from '../src/renderer/edit
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import { scaleTableGrid } from '../src/renderer/editor/table-column-drag'
 import { scaleRowHeights } from '../src/renderer/editor/table-handle'
+import { ownRowHeight } from '../src/renderer/editor/table-row-drag'
 
 // three 4000-twip columns: 266.67px each, 800px in all
 const TABLE =
@@ -76,6 +77,43 @@ describe('scaleRowHeights (Word corner drag)', () => {
   it('scales every row by the same factor and stops at the row minimum', () => {
     expect(scaleRowHeights([20, 40], 30)).toEqual([30, 60])
     expect(scaleRowHeights([20, 40], -100)).toEqual([4, 8])
+  })
+})
+
+describe('ownRowHeight', () => {
+  afterEach(() => {
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', offsetHeight)
+  })
+
+  function splitRow(): HTMLTableRowElement {
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      get(this: HTMLElement) {
+        if (this.tagName === 'TR') return 350
+        return this.classList.contains('page-gap-inline') ? Number(this.dataset.h) : 0
+      },
+    })
+    const table = document.createElement('table')
+    table.innerHTML =
+      '<tr><td><p>a</p><div class="page-gap-inline" data-h="180"></div><p>b</p></td>' +
+      '<td><div class="page-gap-inline" data-h="200"></div></td></tr>'
+    return table.rows[0]
+  }
+
+  it('leaves out the page gap of a row split over two pages', () => {
+    // cells stand side by side: the tallest gap is the row's, not the sum
+    expect(ownRowHeight(splitRow())).toBe(150)
+  })
+
+  it('leaves out the fill under the last fragment of a split row', () => {
+    const tr = splitRow()
+    tr.dataset.splitExtra = '40.5'
+    expect(ownRowHeight(tr)).toBe(109.5)
+  })
+
+  it('is the painted height of a row the paginator did not touch', () => {
+    layoutRows()
+    expect(ownRowHeight(document.createElement('tr'))).toBe(30)
   })
 })
 

@@ -6,21 +6,32 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useEscOverlay } from '../esc-overlay'
+import type { HandoutPick } from '../../shared/handout-page'
 import type { RenderSlide } from '@genoffice/pptx-render'
 import { useI18n } from '../i18n/locale'
 import {
   buildPrintDocumentHtml,
-  currentRangeIndices,
-  parsePrintRange,
+  defaultPrintOrientation,
+  isHandoutLayout,
   printPageCount,
   type PrintLayout,
-  type PrintOrder,
   type PrintOrientation,
 } from '../../shared/print-html'
 import { renderSlidesToPngBase64 } from '../export-render'
-import type { PrintDuplex, PrinterInfo, PrinterOption } from '../../shared/ipc'
+import { outlineOf } from '../outline'
+import { notesMathOf } from '../notes-math'
+import type { NotesMath } from '../../shared/notes-math'
+import type { CustomShow } from '../slideshow-utils'
+import type {
+  NotesPageFrames,
+  HandoutPageTexts,
+  NotesPageText,
+  PrintDuplex,
+  PrinterInfo,
+  PrinterOption,
+} from '../../shared/ipc'
 
-type RangeMode = 'all' | 'current' | 'custom'
+type RangeMode = 'all' | 'range' | 'selected' | 'show'
 
 const IS_MAC = navigator.platform.toLowerCase().includes('mac')
 /** the escape hatch: hand the job to the OS print dialog instead of printing here */
@@ -31,28 +42,53 @@ export function PrintDialog({
   slides,
   images,
   current,
+  selectedSlides,
+  customShows,
+  handoutPerPage,
+  content,
+  covered,
+  onHeaderFooter,
   onClose,
   setStatus,
 }: {
   /** The whole deck, hidden pages included (the hidden toggle filters at print time) */
   slides: RenderSlide[]
   images: Map<string, HTMLImageElement>
-  /** Current page index, for the "current slide" range */
+  /** Current page index: what "selected slides" prints when no thumbnail is picked */
   current: number
+  /** the slides picked in the thumbnail list */
+  selectedSlides: readonly number[]
+  customShows: readonly CustomShow[]
+  /** changes identity whenever an edit has landed in what is printed: the one thing the preview is rebuilt from */
+  content: object
+  /** the Header and Footer dialog is open over this one: it stands aside and leaves Escape to it */
+  covered: boolean
+  onHeaderFooter: () => void
+  /** Slides Per Page picked on the Handout Master this session; null when none was */
+  handoutPerPage: HandoutPick | null
   onClose: () => void
   setStatus: (s: string) => void
 }) {
   useEscOverlay(true)
   const { t } = useI18n()
-  const [pngs, setPngs] = useState<string[] | null>(null)
   const [notes, setNotes] = useState<string[]>([])
+  const [notesMaths, setNotesMaths] = useState<NotesMath[][]>([])
+  const [notesFrames, setNotesFrames] = useState<NotesPageFrames | null>(null)
+  const [notesTexts, setNotesTexts] = useState<NotesPageText[][]>([])
+  const [handoutTexts, setHandoutTexts] = useState<HandoutPageTexts | null>(null)
+  // a choice made while the pages are still rendering is not replaced by the deck's own
+  const picked = useRef({ layout: false })
   const [layout, setLayout] = useState<PrintLayout>('full')
   const [rangeMode, setRangeMode] = useState<RangeMode>('all')
-  const [customRange, setCustomRange] = useState('')
-  const [orientation, setOrientation] = useState<PrintOrientation>('portrait')
-  const [order, setOrder] = useState<PrintOrder>('horizontal')
-  const [frame, setFrame] = useState(false)
+  const [rangeFrom, setRangeFrom] = useState('1')
+  const [rangeTo, setRangeTo] = useState(String(slides.length))
+  const [showId, setShowId] = useState(customShows[0]?.id ?? '')
+  // what was picked by hand; until then each layout shows PowerPoint's own start
+  const [pickedOrientation, setOrientation] = useState<PrintOrientation | null>(null)
+  const [pickedFrame, setFrame] = useState<boolean | null>(null)
+  const [slideNumbers, setSlideNumbers] = useState(true)
   const [includeHidden, setIncludeHidden] = useState(false)
+  const [handoutLandscape, setHandoutLandscape] = useState(false)
   const [printing, setPrinting] = useState(false)
   // the printer section: '' = the OS default, a name = that queue, SYSTEM = the OS dialog
   const [printers, setPrinters] = useState<PrinterInfo[]>([])
@@ -62,7 +98,24 @@ export function PrintDialog({
   const [printDuplex, setPrintDuplex] = useState<PrintDuplex>('simplex')
   const [driverOptions, setDriverOptions] = useState<PrinterOption[]>([])
   const [driverChoices, setDriverChoices] = useState<Record<string, string>>({})
-  const blobUrlsRef = useRef<string[]>([])
+  // The slides as pictures, with the addresses the preview shows them by: made together, for
+  // one set of slides, and let go together when the next set replaces them or the dialog closes.
+  const [bitmaps, setBitmaps] = useState<{
+    slides: RenderSlide[]
+    pngs: string[]
+    urls: string[]
+  } | null>(null)
+  const bitmapsRef = useRef(bitmaps)
+  bitmapsRef.current = bitmaps
+  useEffect(
+    () => () => {
+      for (const url of bitmapsRef.current?.urls ?? []) URL.revokeObjectURL(url)
+    },
+    [],
+  )
+  // pictures of other slides than the ones on hand are not shown or printed
+  const pngs = bitmaps?.slides === slides ? bitmaps.pngs : null
+  const urls = bitmaps?.slides === slides ? bitmaps.urls : null
   // Only the newest printer-options request may fill the dropdowns: a slow
   // answer for an earlier queue must not land after a later selection's.
   const driverOptionsRequest = useRef(0)
@@ -87,31 +140,56 @@ export function PrintDialog({
   // bitmaps feed the preview (as blob URLs) and the print job (as base64).
   useEffect(() => {
     let alive = true
+    // the bitmaps stand while the slides are the ones they were made from; the texts are read again
+    const stale = bitmapsRef.current?.slides !== slides
     void (async () => {
       try {
-        const rendered = await renderSlidesToPngBase64(slides, images)
+        const rendered = stale ? await renderSlidesToPngBase64(slides, images) : null
         const noteTexts = await Promise.all(slides.map((_s, i) => window.slidesApi.getNotes(i)))
-        if (!alive) return
-        blobUrlsRef.current = rendered.map((b64) =>
-          URL.createObjectURL(
-            new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: 'image/png' }),
-          ),
+        const noteEquations = await Promise.all(
+          slides.map((_s, i) => window.slidesApi.getNotesEquations(i)),
         )
+        const frames = await window.slidesApi.notesPageFrames()
+        const texts = await window.slidesApi.notesPageTexts(slides.map((_s, i) => i))
+        const handout = await window.slidesApi.handoutSetup()
+        const handoutPages = await window.slidesApi.handoutPageTexts(slides.length)
+        if (!alive) return
+        setNotesTexts(texts)
+        setHandoutTexts(handoutPages)
+        // the deck's handout setup is where the dialog starts
+        setHandoutLandscape(handout?.orientation === 'landscape')
+        // this session's pick on the Handout Master, else what the file's print properties name
+        const perPage = handoutPerPage ?? handout?.slidesPerPage
+        if (perPage && perPage !== 1 && !picked.current.layout)
+          setLayout(perPage === 'outline' ? 'outline' : `handout${perPage}`)
+        // a deck without a notes master prints its notes pages as it always has
+        setNotesFrames(frames?.fromMaster ? frames.frames : null)
         setNotes(noteTexts)
-        setPngs(rendered)
+        setNotesMaths(noteEquations.map(notesMathOf))
+        if (!rendered) return
+        for (const url of bitmapsRef.current?.urls ?? []) URL.revokeObjectURL(url)
+        setBitmaps({
+          slides,
+          pngs: rendered,
+          urls: rendered.map((b64) =>
+            URL.createObjectURL(
+              new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: 'image/png' }),
+            ),
+          ),
+        })
       } catch (err) {
         if (alive) setStatus(t('appPrintFailed', { error: String(err) }))
       }
     })()
     return () => {
       alive = false
-      for (const url of blobUrlsRef.current) URL.revokeObjectURL(url)
-      blobUrlsRef.current = []
     }
+    // `content` says an edit landed; nothing else rebuilds the preview
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [content])
 
   useEffect(() => {
+    if (covered) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation()
@@ -120,7 +198,7 @@ export function PrintDialog({
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [onClose])
+  }, [onClose, covered])
 
   useEffect(() => {
     let alive = true
@@ -135,34 +213,96 @@ export function PrintDialog({
     }
   }, [])
 
-  /** 0-based deck indices selected by the range options (before the hidden filter) */
+  // an upright sheet unless the handout master is turned; slides start across the page
+  const orientation =
+    pickedOrientation ??
+    (handoutLandscape && (isHandoutLayout(layout) || layout === 'outline')
+      ? 'landscape'
+      : defaultPrintOrientation(layout))
+  const frameAllowed = layout === 'full' || isHandoutLayout(layout)
+  const frame = frameAllowed && (pickedFrame ?? isHandoutLayout(layout))
+  const numbered = isHandoutLayout(layout) && slideNumbers
+  const hasHidden = slides.some((s) => s.hidden)
+
+  /** 0-based deck indices selected by the range options (before the hidden filter); null = not a range */
   const rangeIndices = useMemo<number[] | null>(() => {
     if (rangeMode === 'all') return slides.map((_s, i) => i)
-    if (rangeMode === 'current') return currentRangeIndices(current, slides.length)
-    return parsePrintRange(customRange, slides.length)
-  }, [rangeMode, customRange, slides, current])
+    if (rangeMode === 'selected') {
+      const picks = selectedSlides.filter((i) => i >= 0 && i < slides.length)
+      return picks.length
+        ? [...picks].sort((a, b) => a - b)
+        : current < slides.length
+          ? [current]
+          : []
+    }
+    if (rangeMode === 'show')
+      return (customShows.find((show) => show.id === showId)?.slideIndices ?? []).filter(
+        (i) => i >= 0 && i < slides.length,
+      )
+    const from = Number(rangeFrom)
+    const to = Number(rangeTo)
+    if (
+      !Number.isInteger(from) ||
+      !Number.isInteger(to) ||
+      from < 1 ||
+      to > slides.length ||
+      from > to
+    )
+      return null
+    return Array.from({ length: to - from + 1 }, (_v, k) => from - 1 + k)
+  }, [rangeMode, rangeFrom, rangeTo, showId, customShows, selectedSlides, slides, current])
 
   const selected = useMemo(
-    () => (rangeIndices ?? []).filter((i) => includeHidden || !slides[i].hidden),
-    [rangeIndices, includeHidden, slides],
+    () => (rangeIndices ?? []).filter((i) => (includeHidden && hasHidden) || !slides[i].hidden),
+    [rangeIndices, includeHidden, hasHidden, slides],
   )
-  const rangeInvalid = rangeMode === 'custom' && rangeIndices === null
-  const pageCount = printPageCount(selected.length, layout)
+  const rangeInvalid = rangeMode === 'range' && rangeIndices === null
+  const outline = useMemo(
+    () =>
+      layout === 'outline'
+        ? selected.map((i) => ({ number: i + 1, ...outlineOf(slides[i]) }))
+        : undefined,
+    [layout, selected, slides],
+  )
+  const pageCount = printPageCount(
+    selected.length,
+    layout,
+    outline && { items: outline, orientation },
+  )
 
   const previewHtml = useMemo(() => {
-    if (!pngs || selected.length === 0) return null
+    if (!urls || selected.length === 0) return null
     const first = slides[selected[0]]
     return buildPrintDocumentHtml({
-      srcs: selected.map((i) => blobUrlsRef.current[i]),
+      srcs: selected.map((i) => urls[i]!),
       ratio: first.widthPx / first.heightPx,
       layout,
       notes: selected.map((i) => notes[i] ?? ''),
+      notesMaths: selected.map((i) => notesMaths[i] ?? []),
+      notesFrames,
+      notesTexts: selected.map((i) => notesTexts[i] ?? []),
+      handoutTexts,
       orientation,
-      order,
       frame,
+      ...(numbered ? { numbers: selected.map((i) => i + 1) } : {}),
+      ...(outline ? { outline } : {}),
       preview: true,
     })
-  }, [pngs, selected, slides, layout, notes, orientation, order, frame])
+  }, [
+    urls,
+    selected,
+    slides,
+    layout,
+    notes,
+    notesMaths,
+    notesFrames,
+    notesTexts,
+    handoutTexts,
+    orientation,
+    frame,
+    numbered,
+    outline,
+  ])
 
   /** Scale the preview document so one page fits the pane width (iframe body zoom) */
   const applyZoom = useCallback(() => {
@@ -208,10 +348,19 @@ export function PrintDialog({
         widthPx: first.widthPx,
         heightPx: first.heightPx,
         layout,
-        ...(layout === 'notes' ? { notes: selected.map((i) => notes[i] ?? '') } : {}),
-        ...(layout !== 'full' ? { orientation } : {}),
-        ...(layout !== 'full' && layout !== 'notes' ? { order } : {}),
-        ...(frame && layout === 'full' ? { frame: true } : {}),
+        ...(layout === 'notes'
+          ? {
+              notes: selected.map((i) => notes[i] ?? ''),
+              notesMaths: selected.map((i) => notesMaths[i] ?? []),
+              notesFrames,
+              notesTexts: selected.map((i) => notesTexts[i] ?? []),
+            }
+          : {}),
+        orientation,
+        ...(isHandoutLayout(layout) || layout === 'outline' ? { handoutTexts } : {}),
+        ...(frame ? { frame: true } : {}),
+        ...(numbered ? { numbers: selected.map((i) => i + 1) } : {}),
+        ...(outline ? { outline } : {}),
         ...(job ? { job } : {}),
       })
       if (r.ok) onClose()
@@ -230,12 +379,15 @@ export function PrintDialog({
     ['handout6', t('appPrintLayoutHandout6')],
     ['handout9', t('appPrintLayoutHandout9')],
     ['notes', t('appPrintLayoutNotes')],
+    ['outline', t('appPrintLayoutOutline')],
   ]
-  // A single column (or no grid at all) leaves the order option nothing to swap
-  const orderMatters = layout !== 'full' && layout !== 'notes' && layout !== 'handout3'
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div
+      className="modal-backdrop"
+      style={covered ? { display: 'none' } : undefined}
+      onClick={onClose}
+    >
       <div
         ref={dialogRef}
         className="modal print-dialog"
@@ -277,8 +429,43 @@ export function PrintDialog({
                 <input
                   type="radio"
                   name="print-range"
-                  checked={rangeMode === 'current'}
-                  onChange={() => setRangeMode('current')}
+                  value="range"
+                  checked={rangeMode === 'range'}
+                  onChange={() => setRangeMode('range')}
+                />
+                {t('appPrintRangeCustom')}
+              </label>
+              <div className={`print-range-fromto ${rangeInvalid ? 'invalid' : ''}`}>
+                <label>
+                  {t('appPrintRangeFrom')}
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    name="print-from"
+                    value={rangeFrom}
+                    onFocus={() => setRangeMode('range')}
+                    onChange={(e) => setRangeFrom(e.target.value)}
+                  />
+                </label>
+                <label>
+                  {t('appPrintRangeTo')}
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    name="print-to"
+                    value={rangeTo}
+                    onFocus={() => setRangeMode('range')}
+                    onChange={(e) => setRangeTo(e.target.value)}
+                  />
+                </label>
+              </div>
+              <label className="print-radio">
+                <input
+                  type="radio"
+                  name="print-range"
+                  value="selected"
+                  checked={rangeMode === 'selected'}
+                  onChange={() => setRangeMode('selected')}
                 />
                 {t('appPrintRangeCurrent')}
               </label>
@@ -286,20 +473,30 @@ export function PrintDialog({
                 <input
                   type="radio"
                   name="print-range"
-                  checked={rangeMode === 'custom'}
-                  onChange={() => setRangeMode('custom')}
+                  value="show"
+                  disabled={customShows.length === 0}
+                  checked={rangeMode === 'show'}
+                  onChange={() => setRangeMode('show')}
                 />
-                {t('appPrintRangeCustom')}
+                {t('appPrintRangeShows')}
               </label>
-              <input
-                type="text"
-                className={`print-range-input ${rangeInvalid ? 'invalid' : ''}`}
-                placeholder={t('appPrintRangeHint')}
-                value={customRange}
-                disabled={rangeMode !== 'custom'}
-                onFocus={() => setRangeMode('custom')}
-                onChange={(e) => setCustomRange(e.target.value)}
-              />
+              <select
+                className="print-select"
+                name="print-show"
+                aria-label={t('appPrintRangeShows')}
+                disabled={customShows.length === 0}
+                value={showId}
+                onChange={(e) => {
+                  setShowId(e.target.value)
+                  setRangeMode('show')
+                }}
+              >
+                {customShows.map((show) => (
+                  <option key={show.id} value={show.id}>
+                    {show.name}
+                  </option>
+                ))}
+              </select>
             </fieldset>
             <fieldset>
               <legend>{t('appPrintLayoutGroup')}</legend>
@@ -308,35 +505,16 @@ export function PrintDialog({
                   <input
                     type="radio"
                     name="print-layout"
+                    value={k}
                     checked={layout === k}
-                    onChange={() => setLayout(k)}
+                    onChange={() => {
+                      picked.current.layout = true
+                      setLayout(k)
+                    }}
                   />
                   {label}
                 </label>
               ))}
-            </fieldset>
-            <fieldset>
-              <legend>{t('appPrintOrderGroup')}</legend>
-              <label className="print-radio">
-                <input
-                  type="radio"
-                  name="print-order"
-                  disabled={!orderMatters}
-                  checked={order === 'horizontal'}
-                  onChange={() => setOrder('horizontal')}
-                />
-                {t('appPrintOrderHorizontal')}
-              </label>
-              <label className="print-radio">
-                <input
-                  type="radio"
-                  name="print-order"
-                  disabled={!orderMatters}
-                  checked={order === 'vertical'}
-                  onChange={() => setOrder('vertical')}
-                />
-                {t('appPrintOrderVertical')}
-              </label>
             </fieldset>
             <fieldset>
               <legend>{t('appPrintOrientation')}</legend>
@@ -344,7 +522,7 @@ export function PrintDialog({
                 <input
                   type="radio"
                   name="print-orientation"
-                  disabled={layout === 'full'}
+                  value="portrait"
                   checked={orientation === 'portrait'}
                   onChange={() => setOrientation('portrait')}
                 />
@@ -354,7 +532,7 @@ export function PrintDialog({
                 <input
                   type="radio"
                   name="print-orientation"
-                  disabled={layout === 'full'}
+                  value="landscape"
                   checked={orientation === 'landscape'}
                   onChange={() => setOrientation('landscape')}
                 />
@@ -365,7 +543,18 @@ export function PrintDialog({
               <label className="print-radio">
                 <input
                   type="checkbox"
-                  disabled={layout !== 'full'}
+                  name="print-hidden"
+                  disabled={!hasHidden}
+                  checked={includeHidden && hasHidden}
+                  onChange={(e) => setIncludeHidden(e.target.checked)}
+                />
+                {t('appPrintHidden')}
+              </label>
+              <label className="print-radio">
+                <input
+                  type="checkbox"
+                  name="print-frame"
+                  disabled={!frameAllowed}
                   checked={frame}
                   onChange={(e) => setFrame(e.target.checked)}
                 />
@@ -374,11 +563,16 @@ export function PrintDialog({
               <label className="print-radio">
                 <input
                   type="checkbox"
-                  checked={includeHidden}
-                  onChange={(e) => setIncludeHidden(e.target.checked)}
+                  name="print-numbers"
+                  disabled={!isHandoutLayout(layout)}
+                  checked={numbered}
+                  onChange={(e) => setSlideNumbers(e.target.checked)}
                 />
-                {t('appPrintHidden')}
+                {t('appPrintSlideNumbers')}
               </label>
+              <button type="button" name="print-header-footer" onClick={onHeaderFooter}>
+                {t('appPrintHeaderFooter')}
+              </button>
             </fieldset>
             <fieldset>
               <legend>{t('appPrintPrinter')}</legend>

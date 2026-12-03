@@ -1,10 +1,11 @@
 /**
- * Preset data for the Insert tab: shape gallery / icon gallery / WordArt / SmartArt / chart samples / equation templates.
+ * Preset data for the Insert tab: shape gallery / icon gallery / WordArt / SmartArt / chart samples / built-in equations.
  * Display names go through i18n (lazy getters, follow language switches); prst/id/geometry data stay unchanged.
  */
 import { SHAPE_GALLERY_GROUPS } from '@genoffice/ui'
 import { t, type StringKey } from './i18n/locale'
-import type { SmartArtLayout } from '../../../../packages/pptx-engine/src/smartart-layout'
+import { ACTION_BUTTONS } from '../shared/action-buttons'
+import type { SmartArtChoice } from '../../../../packages/pptx-engine/src/smartart-layout'
 
 // ── Shape gallery ─────────────────────────────────────────────────────────────
 
@@ -29,13 +30,19 @@ const shapeGroup = (key: StringKey, shapes: ShapeDef[]): { group: string; shapes
 })
 
 /** Built from the cross-app shared gallery so every app shows the same shapes. */
-export const SHAPE_GALLERY: Array<{ group: string; shapes: ShapeDef[] }> = SHAPE_GALLERY_GROUPS.map(
-  (g) =>
+export const SHAPE_GALLERY: Array<{ group: string; shapes: ShapeDef[] }> = [
+  ...SHAPE_GALLERY_GROUPS.map((g) =>
     shapeGroup(
       g.groupKey as StringKey,
       g.shapes.map((sh) => shape(sh.prst, sh.labelKey as StringKey)),
     ),
-)
+  ),
+  // PowerPoint only: the last group of its Shapes gallery
+  shapeGroup(
+    'ribbonActionButtons',
+    ACTION_BUTTONS.map((b) => shape(b.prst, `ribbonActionBtn${b.name}`)),
+  ),
+]
 
 // ── Icon gallery (24px stroke style, rasterized then inserted as PNG images) ──────────────
 
@@ -165,7 +172,7 @@ export const ICON_COLORS = ['#404040', '#4472C4', '#ED7D31', '#70AD47', '#C00000
 // ── SmartArt layouts ──────────────────────────────────────────────────
 
 export interface SmartArtDef {
-  layout: SmartArtLayout
+  layout: SmartArtChoice
   label: string
   defaultItems: string[]
 }
@@ -184,18 +191,34 @@ const smartArt = (
   },
 })
 
+const THREE_ITEMS: StringKey[] = [
+  'ribbonSmartArtItem1',
+  'ribbonSmartArtItem2',
+  'ribbonSmartArtItem3',
+]
+
+// In the order of PowerPoint's categories (List, Process, Cycle, Hierarchy, Relationship,
+// Matrix, Pyramid), each layout once, under the first category that has it.
 export const SMARTART_GALLERY: SmartArtDef[] = [
-  smartArt('list', 'ribbonSmartArtList', [
-    'ribbonSmartArtItem1',
-    'ribbonSmartArtItem2',
-    'ribbonSmartArtItem3',
-  ]),
+  smartArt('list', 'ribbonSmartArtVerticalBulletList', THREE_ITEMS),
+  smartArt('horizontalBulletList', 'ribbonSmartArtHorizontalBulletList', THREE_ITEMS),
+  smartArt('bendingPictureAccentList', 'ribbonSmartArtBendingPictureAccentList', THREE_ITEMS),
+  smartArt('continuousPictureList', 'ribbonSmartArtContinuousPictureList', THREE_ITEMS),
+  smartArt('verticalPictureAccentList', 'ribbonSmartArtVerticalPictureAccentList', THREE_ITEMS),
+  smartArt('verticalBlockList', 'ribbonSmartArtVerticalBlockList', THREE_ITEMS),
+  smartArt('verticalChevronList', 'ribbonSmartArtVerticalChevronList', THREE_ITEMS),
+  smartArt('pyramidList', 'ribbonSmartArtPyramidList', THREE_ITEMS),
+  smartArt('targetList', 'ribbonSmartArtTargetList', THREE_ITEMS),
+  smartArt('hierarchyList', 'ribbonSmartArtHierarchyList', THREE_ITEMS),
   smartArt('process', 'ribbonSmartArtProcess', [
     'ribbonSmartArtPlan',
     'ribbonSmartArtDo',
     'ribbonSmartArtCheck',
     'ribbonSmartArtAct',
   ]),
+  smartArt('continuousBlockProcess', 'ribbonSmartArtContinuousBlockProcess', THREE_ITEMS),
+  smartArt('basicTimeline', 'ribbonSmartArtBasicTimeline', THREE_ITEMS),
+  smartArt('chevronList', 'ribbonSmartArtChevronList', THREE_ITEMS),
   smartArt('cycle', 'ribbonSmartArtCycle', [
     'ribbonSmartArtAnalyze',
     'ribbonSmartArtDesign',
@@ -208,22 +231,16 @@ export const SMARTART_GALLERY: SmartArtDef[] = [
     'ribbonSmartArtMarketing',
     'ribbonSmartArtOps',
   ]),
-  smartArt('pyramid', 'ribbonSmartArtPyramid', [
-    'ribbonSmartArtItem1',
-    'ribbonSmartArtItem2',
-    'ribbonSmartArtItem3',
-  ]),
+  smartArt('radialList', 'ribbonSmartArtRadialList', THREE_ITEMS),
+  smartArt('basicTarget', 'ribbonSmartArtBasicTarget', THREE_ITEMS),
+  smartArt('venn', 'ribbonSmartArtVenn', THREE_ITEMS),
   smartArt('matrix', 'ribbonSmartArtMatrix', [
     'ribbonSmartArtStrength',
     'ribbonSmartArtWeakness',
     'ribbonSmartArtOpportunity',
     'ribbonSmartArtThreat',
   ]),
-  smartArt('venn', 'ribbonSmartArtVenn', [
-    'ribbonSmartArtItem1',
-    'ribbonSmartArtItem2',
-    'ribbonSmartArtItem3',
-  ]),
+  smartArt('pyramid', 'ribbonSmartArtPyramid', THREE_ITEMS),
 ]
 
 // ── Chart sample data (default presets, editable after insertion) ────────────────
@@ -232,42 +249,289 @@ export interface ChartPresetDef {
   kind:
     | 'bar'
     | 'bar3D'
+    | 'bar3DStacked'
+    | 'bar3DPercentStacked'
+    | 'bar3DStandard'
+    | 'barH3D'
+    | 'barH3DStacked'
+    | 'barH3DPercentStacked'
+    | 'line3D'
+    | 'area3D'
+    | 'area3DStacked'
+    | 'area3DPercentStacked'
     | 'barStacked'
     | 'barPercentStacked'
     | 'barH'
+    | 'barHStacked'
+    | 'barHPercentStacked'
     | 'line'
+    | 'lineStacked'
+    | 'linePercentStacked'
     | 'area'
+    | 'areaStacked'
+    | 'areaPercentStacked'
     | 'pie'
     | 'pie3D'
     | 'doughnut'
     | 'scatter'
+    | 'bubble'
+    | 'bubble3D'
+    | 'stockHLC'
+    | 'stockOHLC'
+    | 'surface3D'
+    | 'surfaceWireframe3D'
+    | 'contour'
+    | 'contourWireframe'
     | 'radar'
     | 'comboBarLine'
+    | 'lineNoMarkers'
+    | 'lineStackedNoMarkers'
+    | 'linePercentStackedNoMarkers'
+    | 'lineMarkers'
+    | 'lineStackedMarkers'
+    | 'linePercentStackedMarkers'
+    | 'scatterMarkers'
+    | 'scatterSmoothMarkers'
+    | 'scatterSmooth'
+    | 'scatterStraightMarkers'
+    | 'scatterStraight'
+    | 'comboBarLinePrimary'
+    | 'comboBarLineSecondary'
+    | 'comboAreaColumn'
+    | ChartexKind
   label: string
 }
 
-const chart = (kind: ChartPresetDef['kind'], key: StringKey): ChartPresetDef => ({
+/** Kinds of the 2014 chart extension (PowerPoint's Treemap … Funnel entries) */
+export type ChartexKind =
+  'treemap' | 'sunburst' | 'histogram' | 'pareto' | 'boxWhisker' | 'waterfall' | 'funnel'
+
+const CHARTEX_KINDS: ReadonlySet<string> = new Set<ChartexKind>([
+  'treemap',
+  'sunburst',
+  'histogram',
+  'pareto',
+  'boxWhisker',
+  'waterfall',
+  'funnel',
+])
+
+export const isChartexKind = (kind: string | undefined): kind is ChartexKind =>
+  kind != null && CHARTEX_KINDS.has(kind)
+
+type ChartKind = ChartPresetDef['kind']
+
+/**
+ * PowerPoint's Insert > Chart: its categories, the sub-headings inside each, and under
+ * them the kinds this app draws, by PowerPoint's names and in its order. Every list of
+ * chart kinds (the ribbon gallery, Change Chart Type, the right-click menu) reads this.
+ */
+export const CHART_CATEGORIES: ReadonlyArray<{
+  title: StringKey
+  groups: ReadonlyArray<{
+    title: StringKey
+    kinds: ReadonlyArray<readonly [kind: ChartKind, label: StringKey]>
+  }>
+}> = [
+  {
+    title: 'ribbonChartKindBar',
+    groups: [
+      {
+        title: 'ribbonChartSub2DColumn',
+        kinds: [
+          ['bar', 'ribbonChartGalleryBar'],
+          ['barStacked', 'ribbonChartGalleryBarStacked'],
+          ['barPercentStacked', 'ribbonChartKindBarPercentStacked'],
+        ],
+      },
+      {
+        title: 'ribbonChartSub3DColumn',
+        kinds: [
+          ['bar3D', 'ribbonChartKindBar3D'],
+          ['bar3DStacked', 'ribbonChartKindBar3DStacked'],
+          ['bar3DPercentStacked', 'ribbonChartKindBar3DPercentStacked'],
+          ['bar3DStandard', 'ribbonChartSub3DColumn'],
+        ],
+      },
+      {
+        title: 'ribbonChartSub2DBar',
+        kinds: [
+          ['barH', 'ribbonChartKindBarHClustered'],
+          ['barHStacked', 'ribbonChartKindBarHStacked'],
+          ['barHPercentStacked', 'ribbonChartKindBarHPercentStacked'],
+        ],
+      },
+      {
+        title: 'ribbonChartSub3DBar',
+        kinds: [
+          ['barH3D', 'ribbonChartKindBarH3D'],
+          ['barH3DStacked', 'ribbonChartKindBarH3DStacked'],
+          ['barH3DPercentStacked', 'ribbonChartKindBarH3DPercentStacked'],
+        ],
+      },
+    ],
+  },
+  {
+    title: 'ribbonChartKindLine',
+    groups: [
+      {
+        title: 'ribbonChartSub2DLine',
+        kinds: [
+          ['lineNoMarkers', 'ribbonChartKindLine'],
+          ['lineStackedNoMarkers', 'ribbonChartKindLineStacked'],
+          ['linePercentStackedNoMarkers', 'ribbonChartKindLinePercentStacked'],
+          ['lineMarkers', 'ribbonChartKindLineMarkers'],
+          ['lineStackedMarkers', 'ribbonChartKindLineStackedMarkers'],
+          ['linePercentStackedMarkers', 'ribbonChartKindLinePercentStackedMarkers'],
+        ],
+      },
+      { title: 'ribbonChartKindLine3D', kinds: [['line3D', 'ribbonChartKindLine3D']] },
+      {
+        title: 'ribbonChartSub2DArea',
+        kinds: [
+          ['area', 'ribbonChartKindArea'],
+          ['areaStacked', 'ribbonChartKindAreaStacked'],
+          ['areaPercentStacked', 'ribbonChartKindAreaPercentStacked'],
+        ],
+      },
+      {
+        title: 'ribbonChartKindArea3D',
+        kinds: [
+          ['area3D', 'ribbonChartKindArea3D'],
+          ['area3DStacked', 'ribbonChartKindArea3DStacked'],
+          ['area3DPercentStacked', 'ribbonChartKindArea3DPercentStacked'],
+        ],
+      },
+    ],
+  },
+  {
+    title: 'ribbonChartKindPie',
+    groups: [
+      { title: 'ribbonChartSub2DPie', kinds: [['pie', 'ribbonChartKindPie']] },
+      { title: 'ribbonChartKindPie3D', kinds: [['pie3D', 'ribbonChartKindPie3D']] },
+      { title: 'ribbonChartGalleryDoughnut', kinds: [['doughnut', 'ribbonChartGalleryDoughnut']] },
+    ],
+  },
+  {
+    title: 'ribbonChartCatHierarchy',
+    groups: [
+      { title: 'ribbonChartKindTreemap', kinds: [['treemap', 'ribbonChartKindTreemap']] },
+      { title: 'ribbonChartKindSunburst', kinds: [['sunburst', 'ribbonChartKindSunburst']] },
+    ],
+  },
+  {
+    title: 'ribbonChartCatStatistical',
+    groups: [
+      {
+        title: 'ribbonChartKindHistogram',
+        kinds: [
+          ['histogram', 'ribbonChartKindHistogram'],
+          ['pareto', 'ribbonChartKindPareto'],
+        ],
+      },
+      { title: 'ribbonChartKindBoxWhisker', kinds: [['boxWhisker', 'ribbonChartKindBoxWhisker']] },
+    ],
+  },
+  {
+    title: 'ribbonChartCatScatter',
+    groups: [
+      {
+        title: 'ribbonChartKindScatter',
+        kinds: [
+          ['scatterMarkers', 'ribbonChartKindScatter'],
+          ['scatterSmoothMarkers', 'ribbonChartKindScatterSmoothMarkers'],
+          ['scatterSmooth', 'ribbonChartKindScatterSmooth'],
+          ['scatterStraightMarkers', 'ribbonChartKindScatterLinesMarkers'],
+          ['scatterStraight', 'ribbonChartKindScatterStraight'],
+        ],
+      },
+      {
+        title: 'ribbonChartKindBubble',
+        kinds: [
+          ['bubble', 'ribbonChartKindBubble'],
+          ['bubble3D', 'ribbonChartKindBubble3D'],
+        ],
+      },
+    ],
+  },
+  {
+    title: 'ribbonChartKindWaterfall',
+    groups: [
+      { title: 'ribbonChartKindWaterfall', kinds: [['waterfall', 'ribbonChartKindWaterfall']] },
+      { title: 'ribbonChartKindFunnel', kinds: [['funnel', 'ribbonChartKindFunnel']] },
+      {
+        title: 'ribbonChartSubStock',
+        kinds: [
+          ['stockHLC', 'ribbonChartKindStockHLC'],
+          ['stockOHLC', 'ribbonChartKindStockOHLC'],
+        ],
+      },
+      {
+        title: 'ribbonChartSubSurface',
+        kinds: [
+          ['surface3D', 'ribbonChartKindSurface3D'],
+          ['surfaceWireframe3D', 'ribbonChartKindSurfaceWireframe3D'],
+          ['contour', 'ribbonChartKindContour'],
+          ['contourWireframe', 'ribbonChartKindContourWireframe'],
+        ],
+      },
+      { title: 'ribbonChartKindRadar', kinds: [['radar', 'ribbonChartKindRadar']] },
+    ],
+  },
+  {
+    title: 'ribbonChartCatCombo',
+    groups: [
+      {
+        title: 'ribbonChartCatCombo',
+        kinds: [
+          ['comboBarLinePrimary', 'ribbonChartKindComboPrimary'],
+          ['comboBarLineSecondary', 'ribbonChartKindComboSecondary'],
+          ['comboAreaColumn', 'ribbonChartKindComboAreaColumn'],
+        ],
+      },
+    ],
+  },
+]
+
+/**
+ * What PowerPoint gives a chart inserted from its ribbon, for the kinds aligned so far: a
+ * title, major value gridlines, and for bars their spacing. Its title is automatic: the
+ * series name on a pie, "Chart Title" otherwise. Other kinds are inserted bare, as before.
+ */
+export function chartInsertDefaults(
+  kind: ChartPresetDef['kind'],
+  data: { series: Array<{ name: string }> },
+  chartTitle: string,
+): {
+  title?: string
+  gridlines?: boolean
+  gapWidthPct?: number
+  overlapPct?: number
+  catAxisTickOut?: boolean
+} {
+  if (kind === 'bar')
+    return { title: chartTitle, gridlines: true, gapWidthPct: 219, overlapPct: -27 }
+  if (kind === 'barH') return { title: chartTitle, gridlines: true, gapWidthPct: 182 }
+  if (kind === 'lineNoMarkers') return { title: chartTitle, gridlines: true }
+  // the value gridlines of a 3-D chart run over its walls
+  if (/^(bar|barH|line|area)3D/.test(kind)) return { title: chartTitle, gridlines: true }
+  if (kind === 'pie') return { title: data.series[0]?.name || chartTitle }
+  // a new area chart has tick marks on its category axis
+  if (kind === 'area' || kind === 'areaStacked')
+    return { title: chartTitle, gridlines: true, catAxisTickOut: true }
+  return {}
+}
+
+/** Every chart kind with its name, in gallery order */
+export const CHART_KIND_LABELS: ReadonlyArray<readonly [kind: ChartKind, label: StringKey]> =
+  CHART_CATEGORIES.flatMap((category) => category.groups.flatMap((group) => group.kinds))
+
+export const CHART_GALLERY: ChartPresetDef[] = CHART_KIND_LABELS.map(([kind, key]) => ({
   kind,
   get label() {
     return t(key)
   },
-})
-
-export const CHART_GALLERY: ChartPresetDef[] = [
-  chart('bar', 'ribbonChartGalleryBar'),
-  chart('barStacked', 'ribbonChartGalleryBarStacked'),
-  chart('barPercentStacked', 'ribbonChartKindBarPercentStacked'),
-  chart('barH', 'ribbonChartKindBarH'),
-  chart('bar3D', 'ribbonChartKindBar3D'),
-  chart('line', 'ribbonChartKindLine'),
-  chart('area', 'ribbonChartKindArea'),
-  chart('pie', 'ribbonChartKindPie'),
-  chart('pie3D', 'ribbonChartKindPie3D'),
-  chart('doughnut', 'ribbonChartGalleryDoughnut'),
-  chart('scatter', 'ribbonChartKindScatter'),
-  chart('radar', 'ribbonChartKindRadar'),
-  chart('comboBarLine', 'ribbonChartKindCombo'),
-]
+}))
 
 export function chartSampleData(kind: ChartPresetDef['kind']): {
   categories: string[]
@@ -280,11 +544,52 @@ export function chartSampleData(kind: ChartPresetDef['kind']): {
       series: [{ name: t('ribbonSampleSales'), values: [8.2, 3.2, 1.4, 1.2] }],
     }
   }
-  if (kind === 'scatter') {
-    // Categories are the X values (numeric strings; the engine writes c:xVal)
+  if (kind.startsWith('scatter')) {
+    // PowerPoint's sample; the categories are the X values (the engine writes c:xVal)
     return {
-      categories: ['0.7', '1.8', '2.6', '3.2', '4.5', '5.1'],
-      series: [{ name: t('ribbonSampleYValues'), values: [2.7, 3.2, 0.8, 1.2, 1.9, 2.5] }],
+      categories: ['0.7', '1.8', '2.6'],
+      series: [{ name: t('ribbonSampleYValues'), values: [2.7, 3.2, 0.8] }],
+    }
+  }
+  if (kind === 'bubble' || kind === 'bubble3D') {
+    // PowerPoint's sample: an X column, then the Y values and the size of each bubble
+    return {
+      categories: ['0.7', '1.8', '2.6'],
+      series: [
+        { name: t('ribbonSampleYValues'), values: [2.7, 3.2, 0.8] },
+        { name: t('paneSizeSection'), values: [10, 4, 8] },
+      ],
+    }
+  }
+  if (kind === 'stockHLC' || kind === 'stockOHLC') {
+    // PowerPoint's sample of each kind: the two do not share their prices
+    const [open, high, low, close] =
+      kind === 'stockOHLC'
+        ? [
+            [44, 25, 38, 50, 34],
+            [55, 57, 57, 58, 36],
+            [11, 12, 13, 11, 5],
+            [25, 38, 50, 34, 18],
+          ]
+        : [[], [55, 57, 57, 58, 58], [11, 12, 13, 11, 35], [32, 35, 34, 35, 43]]
+    const hlc = [
+      { name: t('ribbonSampleHigh'), values: high! },
+      { name: t('ribbonSampleLow'), values: low! },
+      { name: t('ribbonSampleClose'), values: close! },
+    ]
+    return {
+      categories: ['1/5/2002', '1/6/2002', '1/7/2002', '1/8/2002', '1/9/2002'],
+      series: kind === 'stockOHLC' ? [{ name: t('ribbonSampleOpen'), values: open! }, ...hlc] : hlc,
+    }
+  }
+  if (kind === 'area3D' || kind === 'area3DStacked' || kind === 'area3DPercentStacked') {
+    // PowerPoint's sample for a 3-D area: five dates, two series
+    return {
+      categories: ['1/5/2002', '1/6/2002', '1/7/2002', '1/8/2002', '1/9/2002'],
+      series: [
+        { name: t('ribbonSampleSeriesN', { n: 1 }), values: [32, 32, 28, 12, 15] },
+        { name: t('ribbonSampleSeriesN', { n: 2 }), values: [12, 12, 12, 21, 28] },
+      ],
     }
   }
   if (kind === 'comboBarLine') {
@@ -296,6 +601,40 @@ export function chartSampleData(kind: ChartPresetDef['kind']): {
         { name: t('ribbonSampleCost'), values: [2.4, 1.8, 2.6, 2.8] },
         { name: t('ribbonSampleGrowth'), values: [2.0, 1.2, 2.6, 3.4] },
       ],
+    }
+  }
+  const categoryN = (count: number) =>
+    Array.from({ length: count }, (_, i) => t('ribbonSampleCategoryN', { n: i + 1 }))
+  const one = (values: number[]) => [{ name: t('ribbonSampleSeriesN', { n: 1 }), values }]
+  if (kind === 'waterfall')
+    return { categories: categoryN(5), series: one([4.3, 2.5, -1.8, 3.5, -2]) }
+  if (kind === 'funnel') return { categories: categoryN(5), series: one([50, 40, 30, 20, 10]) }
+  if (kind === 'treemap' || kind === 'sunburst')
+    return { categories: categoryN(6), series: one([8, 6, 5, 4, 3, 2]) }
+  if (kind === 'pareto') return { categories: categoryN(5), series: one([4.3, 2.5, 3.5, 4.5, 1.2]) }
+  if (kind === 'histogram') {
+    // observations, one per row: the chart counts them into bins
+    const values = [2, 3, 3, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 7, 7, 8, 9, 11]
+    return { categories: values.map((_, i) => String(i + 1)), series: one(values) }
+  }
+  if (kind === 'boxWhisker') {
+    // PowerPoint's sample: three series of 22 observations, each row under its category
+    const names = categoryN(3)
+    const rows = [9, 7, 6].flatMap((count, i) => Array.from({ length: count }, () => names[i]!))
+    const observed = [
+      [
+        -7, -10, -28, 47, 11, -24, -24, 36, 10, -78, 47, -24, -17, -12, -11, 17, 14, 46, -18, 19,
+        -26, -20,
+      ],
+      [-3, 1, -6, 10, 34, 128, 22, -12, -28, 6, 31, 3, 12, -12, -13, 6, 15, 41, 16, 10, 23, 16],
+      [-24, 11, 34, -19, 4, 27, 27, -3, 44, 50, 91, -8, 36, 16, 24, 46, 14, -6, 48, 23, 23, -18],
+    ]
+    return {
+      categories: rows,
+      series: observed.map((values, i) => ({
+        name: t('ribbonSampleSeriesN', { n: i + 1 }),
+        values,
+      })),
     }
   }
   if (kind === 'radar') {
@@ -323,31 +662,69 @@ export function chartSampleData(kind: ChartPresetDef['kind']): {
   }
 }
 
-// ── Equation templates (Unicode math text, inserted as Cambria Math text boxes) ─────────────
-
+/** Insert > Equation: PowerPoint's built-in equations, in its order, as LaTeX. */
 export interface EquationDef {
+  key: StringKey
   label: string
-  text: string
+  latex: string
 }
 
-const eq = (key: StringKey, text: string): EquationDef => ({
-  text,
+const eq = (key: StringKey, latex: string): EquationDef => ({
+  key,
+  latex,
   get label() {
     return t(key)
   },
 })
 
 export const EQUATION_GALLERY: EquationDef[] = [
-  eq('ribbonEqQuadratic', 'x = (−b ± √(b² − 4ac)) / 2a'),
-  eq('ribbonEqPythagorean', 'a² + b² = c²'),
-  eq('ribbonEqEuler', 'e^(iπ) + 1 = 0'),
-  eq('ribbonEqMassEnergy', 'E = mc²'),
-  eq('ribbonEqCircleArea', 'A = πr²'),
-  eq('ribbonEqArithSum', '∑ₖ₌₁ⁿ k = n(n+1)/2'),
-  eq('ribbonEqGaussian', '∫₋∞^∞ e^(−x²) dx = √π'),
-  eq('ribbonEqNaturalLog', 'lim(x→∞) (1 + 1/x)ˣ = e'),
-  eq('ribbonEqMean', 'x̄ = (1/n) ∑ᵢ xᵢ'),
-  eq('ribbonEqStdDev', 'σ = √( ∑(xᵢ − μ)² / n )'),
-  eq('ribbonEqFourier', 'F(ω) = ∫₋∞^∞ f(t) e^(−iωt) dt'),
-  eq('ribbonEqNormalDist', 'f(x) = (1/(σ√(2π))) e^(−(x−μ)²/2σ²)'),
+  eq('ribbonEqCircleArea', 'A=\\pi r^2'),
+  eq('ribbonEqBinomial', '(x+a)^n=\\sum_{k=0}^{n}\\binom{n}{k}x^k a^{n-k}'),
+  eq('ribbonEqExpansionSum', '(1+x)^n=1+\\frac{nx}{1!}+\\frac{n(n-1)x^2}{2!}+\\cdots'),
+  eq(
+    'ribbonEqFourier',
+    'f(x)=a_0+\\sum_{n=1}^{\\infty}\\left(a_n\\cos\\frac{n\\pi x}{L}+b_n\\sin\\frac{n\\pi x}{L}\\right)',
+  ),
+  eq('ribbonEqPythagorean', 'a^2+b^2=c^2'),
+  eq('ribbonEqQuadratic', 'x=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}'),
+  eq(
+    'ribbonEqTaylor',
+    'e^x=1+\\frac{x}{1!}+\\frac{x^2}{2!}+\\frac{x^3}{3!}+\\cdots,\\quad -\\infty<x<\\infty',
+  ),
+  eq(
+    'ribbonEqTrig1',
+    '\\sin\\alpha\\pm\\sin\\beta=2\\sin\\frac{1}{2}(\\alpha\\pm\\beta)\\cos\\frac{1}{2}(\\alpha\\mp\\beta)',
+  ),
+  eq(
+    'ribbonEqTrig2',
+    '\\cos\\alpha+\\cos\\beta=2\\cos\\frac{1}{2}(\\alpha+\\beta)\\cos\\frac{1}{2}(\\alpha-\\beta)',
+  ),
+]
+
+/**
+ * Home > Convert to SmartArt: the layouts of PowerPoint's gallery this app can
+ * build, under PowerPoint's names and in its order. A layout it lacks (Basic
+ * Pyramid) is still inserted from Insert > SmartArt and by the command itself.
+ */
+export const CONVERT_SMARTART: ReadonlyArray<{ layout: SmartArtChoice; key: StringKey }> = [
+  { layout: 'list', key: 'ribbonSmartArtVerticalBulletList' },
+  { layout: 'verticalBlockList', key: 'ribbonSmartArtVerticalBlockList' },
+  { layout: 'verticalPictureAccentList', key: 'ribbonSmartArtVerticalPictureAccentList' },
+  { layout: 'targetList', key: 'ribbonSmartArtTargetList' },
+  { layout: 'horizontalBulletList', key: 'ribbonSmartArtHorizontalBulletList' },
+  { layout: 'hierarchy', key: 'ribbonSmartArtHierarchy' },
+  { layout: 'hierarchyList', key: 'ribbonSmartArtHierarchyList' },
+  { layout: 'continuousPictureList', key: 'ribbonSmartArtContinuousPictureList' },
+  { layout: 'radialList', key: 'ribbonSmartArtRadialList' },
+  { layout: 'cycle', key: 'ribbonSmartArtCycle' },
+  { layout: 'verticalChevronList', key: 'ribbonSmartArtVerticalChevronList' },
+  { layout: 'chevronList', key: 'ribbonSmartArtChevronList' },
+  { layout: 'continuousBlockProcess', key: 'ribbonSmartArtContinuousBlockProcess' },
+  { layout: 'basicTimeline', key: 'ribbonSmartArtBasicTimeline' },
+  { layout: 'process', key: 'ribbonSmartArtProcess' },
+  { layout: 'bendingPictureAccentList', key: 'ribbonSmartArtBendingPictureAccentList' },
+  { layout: 'pyramidList', key: 'ribbonSmartArtPyramidList' },
+  { layout: 'matrix', key: 'ribbonSmartArtMatrix' },
+  { layout: 'venn', key: 'ribbonSmartArtVenn' },
+  { layout: 'basicTarget', key: 'ribbonSmartArtBasicTarget' },
 ]

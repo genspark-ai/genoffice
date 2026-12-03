@@ -110,6 +110,17 @@ function collectEntries(nodes: RenderNode[]): AuditEntry[] {
   return out
 }
 
+/** Where the element is seen: its frame turned about its own center (a label set at 90 degrees stands, not lies). */
+function seenBox<T extends AuditEntry>(e: T): T {
+  const rad = (e.rotationDeg * Math.PI) / 180
+  const sin = Math.abs(Math.sin(rad))
+  if (sin < 1e-6) return e
+  const cos = Math.abs(Math.cos(rad))
+  const w = e.w * cos + e.h * sin
+  const h = e.w * sin + e.h * cos
+  return { ...e, x: e.x + (e.w - w) / 2, y: e.y + (e.h - h) / 2, w, h }
+}
+
 function groupHasText(g: GroupRenderNode): boolean {
   for (const c of g.children) {
     if (c.type === 'group') {
@@ -258,7 +269,10 @@ export function auditSlideFindings(
   const H = slide.heightPx
   const boxOf = (e: AuditEntry): AuditBox => ({ x: e.x, y: e.y, w: e.w, h: e.h })
   // Strict comparisons: a box touching the canvas edge from outside still reads as out_of_bounds.
-  const offSlide = (e: AuditEntry): boolean => e.x + e.w < 0 || e.y + e.h < 0 || e.x > W || e.y > H
+  const offSlide = (entry: AuditEntry): boolean => {
+    const e = seenBox(entry)
+    return e.x + e.w < 0 || e.y + e.h < 0 || e.x > W || e.y > H
+  }
   const distortions = new Map<AuditEntry, Distortion>()
   if (opts.pictureSize) {
     for (const e of entries) {
@@ -268,7 +282,8 @@ export function auditSlideFindings(
       if (d) distortions.set(e, d)
     }
   }
-  const outside = (e: AuditEntry, tolerance = EDGE_TOLERANCE_PX): string[] => {
+  const outside = (entry: AuditEntry, tolerance = EDGE_TOLERANCE_PX): string[] => {
+    const e = seenBox(entry)
     const parts: string[] = []
     if (e.x < -tolerance) parts.push(`${Math.round(-e.x)}px past the left edge`)
     if (e.y < -tolerance) parts.push(`${Math.round(-e.y)}px past the top edge`)
@@ -307,8 +322,16 @@ export function auditSlideFindings(
       x = e.x + (e.w - w) / 2
       y = e.y + (e.h - h) / 2
     }
-    const box = { x: clamp(x, 0, W - w), y: clamp(y, 0, H - h), w, h }
-    const same = box.x === e.x && box.y === e.y && box.w === e.w && box.h === e.h
+    // The frame is placed so that what is seen of it (the frame turned about its center)
+    // lies inside the canvas; for an upright element the two are the same box.
+    const seen = seenBox({ ...e, x, y, w, h })
+    const dx = clamp(seen.x, 0, W - seen.w) - seen.x
+    const dy = clamp(seen.y, 0, H - seen.h) - seen.y
+    const box = { x: x + dx, y: y + dy, w, h }
+    // A turned element taller or wider than the slide cannot be brought inside by moving it:
+    // no suggestion, as for a grow that would not fit.
+    const same =
+      seen.w > W || seen.h > H || (box.x === e.x && box.y === e.y && box.w === e.w && box.h === e.h)
     const plan: Plan = {
       grewW,
       grewH,
@@ -340,6 +363,8 @@ export function auditSlideFindings(
   for (const e of entries) {
     if (findings.length >= budgetFor(3)) break
     const off = offSlide(e)
+    // A picture or a textless shape running past an edge is a bleed, not a mistake.
+    if (!off && !e.hasText && (e.type === 'shape' || e.type === 'picture')) continue
     const parts = off ? outside(e, 0) : outside(e)
     if (!parts.length) continue
     findings.push({
@@ -412,8 +437,8 @@ export function auditSlideFindings(
   const content = entries.filter((e) => isContent(e) && e.w * e.h < W * H * BACKGROUND_AREA_RATIO)
   for (let i = 0; i < content.length; i++) {
     for (let j = i + 1; j < content.length; j++) {
-      const a = content[i]!
-      const b = content[j]!
+      const a = seenBox(content[i]!)
+      const b = seenBox(content[j]!)
       // Only report text<->text and text<->media; media-on-media (e.g. a chart on an image) is often intentional design, don't report
       if (!a.hasText && !b.hasText) continue
       const ix = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)

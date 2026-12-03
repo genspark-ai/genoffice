@@ -164,3 +164,42 @@ describe('body VML shapes without text', () => {
     }
   })
 })
+
+describe('a paragraph holding only a floating horizontal v:line', () => {
+  const line = (attrs: string) =>
+    '<w:p><w:pPr><w:rPr><w:sz w:val="20"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="20"/></w:rPr><w:pict>' +
+    `<v:line id="c1" style="position:absolute;left:0;text-align:left;flip:y;z-index:1" ${attrs}/>` +
+    '</w:pict></w:r></w:p><w:p><w:r><w:t>after</w:t></w:r></w:p>'
+  const RULE = line('from="30pt,6pt" to="450pt,6pt" strokecolor="#336699" strokeweight="1.5pt"')
+
+  it('is a rule over the paragraph own empty line, not an object chip', async () => {
+    const block = (await parseDocx(await buildDocx({ bodyXml: RULE }))).blocks[0]
+    expect(block.type).toBe('passthrough')
+    expect(block.label).toBe('Drawing object')
+    expect(block.decorative).toBe(true)
+    expect(block.ruleColorHex).toBe('336699')
+    expect(block.ruleThicknessPx).toBe(2)
+    expect(block.ruleWidthPx).toBe(Math.round((420 * 96) / 72))
+    expect(block.imageOffsetXEmu).toBe(30 * 12700)
+    expect(block.imageOffsetYEmu).toBe(5.25 * 12700)
+    expect(block.anchorLine?.format?.emptyRunSizeHalfPoints).toBe(20)
+  })
+
+  it('a slanted or page-relative line stays on the object path', async () => {
+    for (const xml of [
+      line('from="10pt,4pt" to="200pt,40pt"'),
+      line('from="10pt,4pt" to="200pt,4pt"').replace(
+        'z-index:1',
+        'z-index:1;mso-position-vertical-relative:page',
+      ),
+    ]) {
+      const block = (await parseDocx(await buildDocx({ bodyXml: xml }))).blocks[0]
+      expect(block.decorative).toBeFalsy()
+    }
+  })
+
+  it('saves back unchanged', async () => {
+    const bytes = await buildDocx({ bodyXml: RULE })
+    expect(await unchangedSave(bytes)).toBe(bytes)
+  })
+})

@@ -24,6 +24,8 @@ import { declaredStrutFace } from './strut-face'
 export interface TextLineBoxOptions {
   /** --doc-line-factor value; defaults to paraLineFactor (the live path passes the per-line strut) */
   factor?: string
+  /** strut face of a paragraph whose minority runs inherit theirs (perLineFactors) */
+  face?: string
   /** apply the smallest-run strut size (notes keep their reservation size) */
   strut?: boolean
 }
@@ -39,7 +41,7 @@ export function textParaLineBox(para: LayoutPara, opts: TextLineBoxOptions = {})
   const styles = [`--doc-line-factor:${factor}`]
   const classes: string[] = []
   if (textHasCjk(para.text)) styles.push('--doc-lead-gap:0px')
-  const fam = paraDeclaredFontFamily(para)
+  const fam = paraDeclaredFontFamily(para) ?? opts.face ?? null
   if (fam) {
     // the declared face's box places the glyphs (Word probe 2026-11-05: a Times /
     // Georgia / Arial / Cambria paragraph under a Calibri Normal rests its own

@@ -4,7 +4,8 @@
  * t maps back to (slide, transition progress | animation cursor) through this table.
  */
 import type { AnimStep } from '../animation-play'
-import type { TransitionKind } from '../../shared/ipc'
+import type { TransitionInfo, TransitionKind, TransitionVariant } from '../../shared/ipc'
+import { RANDOM_POOL, TRANSITION_DEFAULT_MS } from '../transition-options'
 
 /** Pause between two animation steps that would each wait for a click in a live show. */
 export const STEP_GAP_MS = 500
@@ -13,36 +14,14 @@ export const ANIM_HOLD_MS = 1000
 
 export type PlayedTransition = Exclude<TransitionKind, 'none' | 'random'>
 
-/** Duration of each transition, matching the show's CSS approximations and the Morph tween. */
-export const TRANSITION_MS: Record<PlayedTransition, number> = {
-  morph: 500,
-  fade: 500,
-  push: 500,
-  wipe: 600,
-  split: 550,
-  circle: 600,
-  cover: 500,
-  pull: 500,
-  dissolve: 600,
-  zoom: 500,
-}
-
-const RANDOM_POOL: PlayedTransition[] = [
-  'fade',
-  'push',
-  'wipe',
-  'split',
-  'circle',
-  'cover',
-  'pull',
-  'dissolve',
-  'zoom',
-]
+export { TRANSITION_DEFAULT_MS as TRANSITION_MS }
 
 export interface SlideInput {
   /** Index into the deck (hidden slides are not passed) */
   index: number
   transition: TransitionKind
+  /** Direction and duration the slide's transition is set to; left out, the kind's own */
+  transitionOptions?: Pick<TransitionInfo, 'variant' | 'durationMs'>
   /** Saved advance time (rehearsal / recording), when any */
   advanceMs: number | null
   /** Total length of the slide's recorded narration */
@@ -64,6 +43,8 @@ export interface SlideSegment {
   /** Whole segment, transition included */
   durationMs: number
   transition: PlayedTransition | null
+  /** Direction the transition plays in; null is the kind's own */
+  variant: TransitionVariant | null
   transitionMs: number
   steps: AnimStep[]
   /** Start of each step, relative to the segment start */
@@ -88,7 +69,9 @@ export function buildTimeline(slides: SlideInput[], opts: TimelineOptions): Slid
   let cursor = 0
   slides.forEach((s, slot) => {
     const transition = resolveTransition(s.transition, slot)
-    const transitionMs = transition ? TRANSITION_MS[transition] : 0
+    // as in the show, a "random" slide plays another kind with that kind's defaults
+    const own = s.transition !== 'random' ? s.transitionOptions : undefined
+    const transitionMs = transition ? (own?.durationMs ?? TRANSITION_DEFAULT_MS[transition]) : 0
     const stepStartsMs: number[] = []
     let at = transitionMs
     s.steps.forEach((step, i) => {
@@ -106,6 +89,7 @@ export function buildTimeline(slides: SlideInput[], opts: TimelineOptions): Slid
       startMs: cursor,
       durationMs,
       transition,
+      variant: transition ? (own?.variant ?? null) : null,
       transitionMs,
       steps: s.steps,
       stepStartsMs,

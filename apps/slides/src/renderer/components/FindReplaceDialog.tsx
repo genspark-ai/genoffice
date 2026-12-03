@@ -29,8 +29,8 @@ function layoutText(text?: RenderTextLayout): string {
   text.lines.forEach((l, i) => {
     if (i > 0 && l.paraStart !== false) out += '\n'
     out += l.runs
-      .filter((r) => !r.isBullet)
-      .map((r) => r.text)
+      // an equation is not text to find: a break in the line, as replace sees it
+      .map((r) => (r.isBullet ? '' : r.equation ? '\n' : r.text))
       .join('')
     if (l.trailingSpace) out += l.trailingText ?? ' '
   })

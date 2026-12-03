@@ -128,4 +128,28 @@ describe('textbox paragraphs', () => {
     expect(p?.classList.contains('doc-cs-mixed')).toBe(true)
     editor.destroy()
   })
+
+  const paraStyle = (attrs: Record<string, unknown>, text: string) => {
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: [DocDocument, DocText, TextboxParagraph, TextStyleMark],
+      content: {
+        type: 'doc',
+        content: [{ type: 'docParagraph', attrs, content: [{ type: 'text', text }] }],
+      } as never,
+    })
+    const style = editor.view.dom.querySelector('.doc-textbox-para')?.getAttribute('style') ?? ''
+    editor.destroy()
+    return style
+  }
+
+  it('lays a bidi textbox paragraph out right to left', () => {
+    expect(paraStyle({ bidiInherited: true }, '1')).toContain('direction: rtl')
+    expect(paraStyle({ bidi: true }, 'Latin')).toContain('direction: rtl')
+    expect(paraStyle({}, AR)).toContain('direction: rtl')
+  })
+
+  it('leaves a left-to-right textbox paragraph without a direction', () => {
+    expect(paraStyle({}, 'Latin')).not.toContain('direction')
+  })
 })

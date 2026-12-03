@@ -52,11 +52,14 @@ const ATTR = /\s([A-Za-z_][\w.-]*):([\w.-]+)\s*=/g
 // markup-compatibility attributes name prefixes in their value; those must be declared too
 const PREFIX_LIST =
   /\s(?:Requires|[A-Za-z_][\w.-]*:(?:Ignorable|MustUnderstand|ProcessContent))\s*=\s*(?:"([^"]*)"|'([^']*)')/g
-const ROOT = /<([A-Za-z_][\w.-]*:)?[A-Za-z_][\w.-]*(?:\s(?:"[^"]*"|'[^']*'|[^"'>])*)?>/
+const ROOT = /<([A-Za-z_][\w.-]*:)?[A-Za-z_][\w.-]*(?:\s(?:"[^"]*"|'[^']*'|[^"'>])*)?>/g
 const DECLARATION = /\sxmlns:([A-Za-z_][\w.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
 
-const rootOf = (xml: string) =>
-  ROOT.exec(xml.replace(PROLOG, (prolog) => ' '.repeat(prolog.length)))
+const rootOf = (xml: string): RegExpExecArray | null => {
+  const prolog = PROLOG.exec(xml)
+  ROOT.lastIndex = prolog ? prolog[0].length : 0
+  return ROOT.exec(xml)
+}
 
 /** the prefixes a part's root declares, with their namespaces */
 export function rootNamespaces(xml: string): Record<string, string> {
@@ -99,13 +102,21 @@ export function bindUnboundPrefixes(xml: string, donors: Record<string, string> 
   const wanted = new Set(candidates)
   const unbound = new Set<string>()
   const scopes: string[][] = []
-  const bound = (p: string) => scopes.some((declared) => declared.includes(p))
+  const activeCounts = new Map<string, number>()
+  const bound = (p: string) => (activeCounts.get(p) ?? 0) > 0
   TAG.lastIndex = rootMatch.index
   let tag: RegExpExecArray | null
   while ((tag = TAG.exec(xml)) !== null && unbound.size < wanted.size) {
     if (tag[2] === undefined) continue
     if (tag[1] === '/') {
-      scopes.pop()
+      const popped = scopes.pop()
+      if (popped) {
+        for (const p of popped) {
+          const next = (activeCounts.get(p) ?? 0) - 1
+          if (next <= 0) activeCounts.delete(p)
+          else activeCounts.set(p, next)
+        }
+      }
       continue
     }
     const attrs = tag[3] ?? ''
@@ -127,10 +138,34 @@ export function bindUnboundPrefixes(xml: string, donors: Record<string, string> 
         }
     }
     for (const p of used) if (!declared.includes(p) && !bound(p)) unbound.add(p)
-    if (!attrs.trimEnd().endsWith('/')) scopes.push(declared)
+    if (!attrs.trimEnd().endsWith('/')) {
+      scopes.push(declared)
+      for (const p of declared) activeCounts.set(p, (activeCounts.get(p) ?? 0) + 1)
+    }
   }
   if (unbound.size === 0) return xml
   const declarations = [...unbound].map((p) => ` xmlns:${p}="${namespaces[p]}"`).join('')
   const at = rootMatch.index + root.length - 1
   return xml.slice(0, at) + declarations + xml.slice(at)
+}
+
+/**
+ * List a prefix in the root's mc:Ignorable, so a reader that does not know its
+ * namespace skips the elements instead of refusing the part. A root that lists
+ * it already keeps its bytes.
+ */
+export function ignorePrefix(xml: string, prefix: string): string {
+  const rootMatch = rootOf(xml)
+  if (!rootMatch) return xml
+  const root = rootMatch[0]
+  const listed = /\smc:Ignorable\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(root)
+  let next: string
+  if (listed) {
+    const tokens = (listed[1] ?? listed[2] ?? '').split(/\s+/).filter(Boolean)
+    if (tokens.includes(prefix)) return xml
+    next = root.replace(listed[0], ` mc:Ignorable="${[...tokens, prefix].join(' ')}"`)
+  } else {
+    next = `${root.slice(0, -1)} mc:Ignorable="${prefix}">`
+  }
+  return xml.slice(0, rootMatch.index) + next + xml.slice(rootMatch.index + root.length)
 }

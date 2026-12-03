@@ -6,13 +6,21 @@
  */
 import type { OutlineIssue, OutlinePage } from './outline'
 import { PLACEHOLDER } from './outline'
-import type { PageSpec } from './page-spec'
+import type { PageSpec, SpecElement, SpecParagraph } from './page-spec'
+
+function elementParagraphs(el: SpecElement): SpecParagraph[] {
+  if (el.type === 'table') return el.rows.flatMap((row) => row.flatMap((c) => c.paragraphs))
+  if (el.type === 'shape' || el.type === 'text') return el.paragraphs ?? []
+  return []
+}
 
 export function pageText(spec: PageSpec): string {
   const parts: string[] = []
   for (const el of spec.elements) {
-    if (el.type === 'image') continue
-    for (const p of el.paragraphs ?? []) for (const r of p.runs) parts.push(r.text)
+    for (const p of elementParagraphs(el)) for (const r of p.runs) parts.push(r.text)
+    if (el.type === 'chart') {
+      parts.push(...(el.title ? [el.title] : []), ...el.categories, ...el.series.map((s) => s.name))
+    }
   }
   return parts.join('\n')
 }
@@ -25,12 +33,17 @@ export function pageColors(spec: PageSpec): string[] {
   }
   add(spec.background)
   for (const el of spec.elements) {
-    if (el.type === 'image') continue
     if (el.type === 'shape') {
       add(el.fill)
+      for (const stop of el.gradient?.stops ?? []) add(stop.color)
       add(el.stroke?.color)
+    } else if (el.type === 'table') {
+      add(el.border?.color)
+      for (const row of el.rows) for (const c of row) add(c.fill)
+    } else if (el.type === 'chart') {
+      for (const c of el.colors ?? []) add(c)
     }
-    for (const p of el.paragraphs ?? []) for (const r of p.runs) add(r.color)
+    for (const p of elementParagraphs(el)) for (const r of p.runs) add(r.color)
   }
   return [...seen]
 }

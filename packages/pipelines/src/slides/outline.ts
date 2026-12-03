@@ -4,7 +4,8 @@
  * page). The check mirrors the rules that stage is prompted with, so a CLI
  * agent gets them as findings instead of relying on having read them.
  */
-import { MAX_DECK_PAGES } from './deck-spec'
+/** Free of the pptx engine, like the prompts: the renderer imports this file on its own. */
+export const MAX_DECK_PAGES = 60
 
 export const PAGE_TYPES = ['cover', 'content', 'data', 'closing'] as const
 export type PageType = (typeof PAGE_TYPES)[number]
@@ -12,7 +13,7 @@ export type PageType = (typeof PAGE_TYPES)[number]
 export const LAYOUT_VARIANTS: Readonly<Record<PageType, readonly string[]>> = {
   cover: [
     'cover_typography_hero',
-    'cover_dark_minimal',
+    'cover_minimal',
     'cover_split_color',
     'cover_full_image_overlay',
     'cover_magazine',
@@ -32,7 +33,8 @@ export const LAYOUT_VARIANTS: Readonly<Record<PageType, readonly string[]>> = {
 
 export interface OutlinePage {
   title: string
-  type: PageType
+  /** Usually a PageType; another word when the author's page is none of them */
+  type: string
   layout: string
   brief: string
   image_queries: string[]
@@ -51,7 +53,11 @@ export interface OutlineIssue {
   message: string
 }
 
-export const PLACEHOLDER = /\bXX+(?:%|\b)|\blorem\b|\bTBD\b|\bTODO\b|\{\{|\[insert\b|\bN\/A\b/i
+const FILLER = /\bXX+(?:%|\b)|\blorem\b|\{\{|\[insert\b/i
+/** Words a source can use in earnest: a figure not disclosed, a date not set, a to-do app. */
+const STAND_IN_WORD = /\bTBD\b|\bTODO\b|\bN\/A\b/i
+export const PLACEHOLDER = new RegExp(`${FILLER.source}|${STAND_IN_WORD.source}`, 'i')
+const STAND_IN_FINDING = new RegExp(`^placeholder "(?:${STAND_IN_WORD.source})"`, 'i')
 const HAS_CJK = new RegExp('[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]')
 const MIN_BRIEF = 40
 /** Raw LLM outline budget; larger payloads are rejected before JSON.parse. */
@@ -97,17 +103,38 @@ export function parseOutline(
     issues.push({
       level: 'error',
       message:
-        '"core_hook" is missing: one sentence with tension, a number or a counter-intuitive contrast',
+        '"core_hook" is missing: the one idea the deck should leave with its audience, in one short sentence',
     })
   const topic = typeof root.topic === 'string' ? root.topic.trim() : undefined
   checkDeck(pages, issues)
   return { ok: true, outline: { ...(topic ? { topic } : {}), core_hook: coreHook, pages }, issues }
 }
 
+/**
+ * What is wrong enough with a parsed outline to ask for it again, one line per
+ * defect. Deck-level findings are left out of a later batch, which only
+ * repeats the hook it was given, and so is a stand-in word with no filler
+ * beside it: asked to replace a true "N/A", a model invents the figure. An
+ * outline with no pages to build is not usable, however few lines that takes
+ * to say.
+ */
+export function outlineDefects(
+  outline: unknown,
+  opts: { firstBatch: boolean },
+): { usable: boolean; defects: string[] } {
+  const r = parseOutline(JSON.stringify(outline))
+  if (!r.ok) return { usable: false, defects: [r.error] }
+  const defects = r.issues
+    .filter((i) => i.level === 'error' && (i.page !== undefined || opts.firstBatch))
+    .filter((i) => !STAND_IN_FINDING.test(i.message))
+    .map((i) => (i.page !== undefined ? `page ${i.page + 1}: ${i.message}` : i.message))
+  return { usable: true, defects }
+}
+
 function normalizePage(raw: unknown, i: number, issues: OutlineIssue[]): OutlinePage {
   const p = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const title = typeof p.title === 'string' ? p.title.trim() : ''
-  const type = typeof p.type === 'string' ? (p.type.trim() as PageType) : ('' as PageType)
+  const type = typeof p.type === 'string' ? p.type.trim() : ''
   const layout = typeof p.layout === 'string' ? p.layout.trim() : ''
   const brief = typeof p.brief === 'string' ? p.brief.trim() : ''
   const queries = Array.isArray(p.image_queries) ? p.image_queries : []
@@ -115,19 +142,19 @@ function normalizePage(raw: unknown, i: number, issues: OutlineIssue[]): Outline
   const warn = (message: string) => issues.push({ page: i, level: 'warning', message })
 
   if (!title) err('"title" is missing')
-  if (!(PAGE_TYPES as readonly string[]).includes(type)) {
-    err(`"type" must be one of ${PAGE_TYPES.join(', ')}`)
-  } else if (!layout) {
-    err(`"layout" is missing; pick one of ${LAYOUT_VARIANTS[type].join(', ')}`)
-  } else if (!LAYOUT_VARIANTS[type].includes(layout)) {
-    err(
-      `"layout" ${layout} is not a ${type} variant; pick one of ${LAYOUT_VARIANTS[type].join(', ')}`,
-    )
+  // The four types and the library are the usual vocabulary, not a closed list.
+  const known = (PAGE_TYPES as readonly string[]).includes(type)
+  if (!type) err(`"type" is missing: usually one of ${PAGE_TYPES.join(', ')}`)
+  else if (!known) warn(`"type" ${type} is not one of the usual ${PAGE_TYPES.join(', ')}`)
+  if (!layout) err('"layout" is missing: a short name for how the page is composed')
+  else if (known && !LAYOUT_VARIANTS[type as PageType].includes(layout)) {
+    warn(`"layout" ${layout} is not in the ${type} library; fine when none of them fits`)
   }
   if (!brief) err('"brief" is missing: what goes in each region, with the real facts and figures')
   else if (brief.length < MIN_BRIEF)
     warn(`"brief" is thin (${brief.length} chars); name the content of every region`)
-  const placeholder = PLACEHOLDER.exec(brief) ?? PLACEHOLDER.exec(title)
+  const placeholder =
+    FILLER.exec(brief) ?? FILLER.exec(title) ?? PLACEHOLDER.exec(brief) ?? PLACEHOLDER.exec(title)
   if (placeholder)
     err(
       `placeholder "${placeholder[0]}" in the copy; every figure and name comes from the material`,
@@ -172,7 +199,7 @@ function checkDeck(pages: OutlinePage[], issues: OutlineIssue[]): void {
     if (cur.p.layout && cur.p.layout === prev.p.layout && cur.i === prev.i + 1) {
       issues.push({
         page: cur.i,
-        level: 'error',
+        level: 'warning',
         message: `layout ${cur.p.layout} repeats the previous page's; vary the composition`,
       })
     }

@@ -233,6 +233,22 @@ test.describe('sheets: ribbon batch-3 features', () => {
       await expect(sheets.locator('.page-break-watermark').first()).toBeVisible()
       await sheets.screenshot({ path: screenshotPath('sheets-page-break-preview') })
 
+      // ── the fixture's content ends at B1, so dragging the manual column
+      // break one column right drops it on the sheet edge, which removes it ──
+      const colHandle = sheets.locator('.page-break-col.manual .page-break-handle')
+      await expect(colHandle).toHaveCount(1)
+      const handleBox = await colHandle.boundingBox()
+      if (!handleBox) throw new Error('page break handle has no box')
+      const grabY = handleBox.y + handleBox.height / 2
+      await sheets.mouse.move(handleBox.x + 3, grabY)
+      await sheets.mouse.down()
+      await sheets.mouse.move(handleBox.x + 3 + 87, grabY, { steps: 8 })
+      await expect(sheets.locator('.page-break-drag-guide')).toHaveCount(1)
+      await sheets.mouse.up()
+      await expect(status).toContainText('page break removed')
+      await expect(sheets.locator('.page-break-drag-guide')).toHaveCount(0)
+      await expect(colHandle).toHaveCount(0)
+
       // ── View > Formula Bar toggle hides Univer's fx row and comes back ──
       const fxBar = sheets.locator('[data-u-comp="formula-bar"]')
       await expect(fxBar).toBeVisible()
@@ -271,7 +287,7 @@ test.describe('sheets: ribbon batch-3 features', () => {
         const sheet = sheetXml(workbook)
         expect(sheet).toContain('<rowBreaks count="1" manualBreakCount="1">')
         expect(sheet).toContain('<brk id="2" max="16383" man="1"/>')
-        expect(sheet).toContain('<brk id="1" max="1048575" man="1"/>')
+        expect(sheet).not.toContain('max="1048575" man="1"')
         expect(sheet).toContain('<protectedRange sqref="A1:B2" name="Range1"/>')
         expect(archiveEntry(workbook, 'xl/workbook.xml')).toContain('lockStructure="1"')
         const theme = archiveEntry(workbook, 'xl/theme/theme1.xml')

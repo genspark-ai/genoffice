@@ -5,10 +5,12 @@ import {
   PAGE_MARK,
   parseDocx,
   saveDocx,
+  SECTION_PAGES_MARK,
   TOTAL_PAGES_MARK,
   type HeaderFooter,
   type SaveBlock,
 } from '@genoffice/docx-engine'
+import { closeFieldCodes, insertFieldChars } from '../src/renderer/editor/field-chars'
 import { hfPageNumberOnly } from '../src/renderer/editor/hf-dom'
 import {
   atHfCellEdge,
@@ -19,6 +21,8 @@ import {
   mountHfEditor,
   type HfEditorHandle,
 } from '../src/renderer/editor/hf-editor'
+import { setSpellMarksActive, spellMarkWords } from '../src/renderer/editor/spell-marks'
+import { ignoreSpellingOnce } from '../src/renderer/editor/spell-menu'
 import type { PmNode } from '../src/renderer/editor/convert'
 
 const handles: HfEditorHandle[] = []
@@ -267,6 +271,37 @@ describe('hfDocJson / hfValueFromDoc', () => {
 })
 
 describe('mountHfEditor', () => {
+  it('marks misspelled words itself when spelling is on, with the markers of the browser off', () => {
+    const host = document.createElement('div')
+    document.body.append(host)
+    const handle = mountHfEditor(host, {
+      value: RICH,
+      pageNo: '1',
+      pageTotal: '1',
+      spellcheck: true,
+      onCommit: () => {},
+      onExit: () => host.remove(),
+    })
+    handles.push(handle)
+    const { state, view } = handle.editor
+    expect(view.dom.getAttribute('spellcheck')).toBe('false')
+    const words = spellMarkWords(state, 0, state.doc.content.size, (word) => word === 'second')
+    expect(words.map((w) => w.word)).toEqual(['second'])
+    // Ignore Once takes the line off that occurrence, as in the body
+    ignoreSpellingOnce(handle.editor, words[0])
+    const after = handle.editor.state
+    expect(spellMarkWords(after, 0, after.doc.content.size, (word) => word === 'second')).toEqual(
+      [],
+    )
+    // off: the same editor draws none
+    const { editor } = mount(RICH)
+    expect(spellMarkWords(editor.state, 0, editor.state.doc.content.size, () => true)).toEqual([])
+    // turned on while the strip is open
+    setSpellMarksActive(editor, true)
+    const on = editor.state
+    expect(spellMarkWords(on, 0, on.doc.content.size, (word) => word === 'logo')).toHaveLength(1)
+  })
+
   it('renders field atoms with the live numbers and commits typed formatting on exit', () => {
     const commits: HeaderFooter[] = []
     const { host, handle, editor } = mount(RICH, (next) => commits.push(next))
@@ -348,6 +383,49 @@ describe('mountHfEditor', () => {
     expect(runs.map((r) => r.text).join('')).toBe(`${PAGE_MARK} / ${TOTAL_PAGES_MARK}2026-09-23`)
     expect(runs.at(-1)).toMatchObject({ text: '2026-09-23', instrField: 'DATE' })
     expect(commits[0].pageNumber).toBe(true)
+  })
+
+  it('a page code typed between field braces becomes the live field on Update Field', () => {
+    const commits: HeaderFooter[] = []
+    const { host, handle, editor } = mount({ text: '' }, (next) => commits.push(next))
+    const typeCode = (code: string) => {
+      editor.commands.focus('end')
+      expect(insertFieldChars(editor)).toBe(true)
+      editor.commands.insertContent(code)
+    }
+    editor.commands.insertContent('Page ')
+    typeCode('page')
+    expect(closeFieldCodes(editor, () => '7')).toBe(1)
+    editor.commands.focus('end')
+    editor.commands.insertContent(' of ')
+    typeCode('NUMPAGES')
+    typeCode('PAGE \\* roman')
+    expect(closeFieldCodes(editor, () => '7')).toBe(2)
+    expect(
+      Array.from(host.querySelectorAll('.hf-field'), (f) => f.getAttribute('data-hf-num')),
+    ).toEqual(['3', '9'])
+    handle.exit()
+    const runs = commits[0].paras![0].runs
+    expect(runs.map((r) => r.text).join('')).toBe(`Page ${PAGE_MARK} of ${TOTAL_PAGES_MARK}7`)
+    // a page field with a switch keeps the cached form
+    expect(runs.map((r) => r.instrField ?? null)).toEqual([null, 'PAGE \\* roman'])
+    expect(commits[0].pageNumber).toBe(true)
+  })
+
+  it('a page code left between its braces is committed as the live field', () => {
+    const commits: HeaderFooter[] = []
+    const { handle, editor } = mount({ text: '' }, (next) => commits.push(next))
+    insertFieldChars(editor)
+    editor.commands.insertContent('SECTIONPAGES')
+    editor.commands.focus('end')
+    insertFieldChars(editor)
+    editor.commands.insertContent('DATE')
+    handle.exit()
+    const runs = commits[0].paras![0].runs
+    expect(runs.map((r) => [r.text, r.instrField ?? null, r.fldDirty ?? false])).toEqual([
+      [SECTION_PAGES_MARK, null, false],
+      [' ', 'DATE', true],
+    ])
   })
 })
 

@@ -147,6 +147,9 @@ function scanParts(bytes: Uint8Array): ScannedPart[] {
   if (end < 0) throw new Error('zip: end of central directory not found')
   let eocd = -1
   for (let i = end; i >= Math.max(0, end - 0xffff); i--) {
+    // The last signature is the record the readers behind this gate use, so
+    // it is the one to check: skipping it for an earlier, tidier record lets a
+    // comment hide the directory that actually gets read.
     if (at(i, 4) === EOCD_SIG) {
       eocd = i
       break
@@ -165,6 +168,9 @@ function scanParts(bytes: Uint8Array): ScannedPart[] {
   if (cdOffset > bytes.byteLength || cdSize > bytes.byteLength - cdOffset) {
     throw new Error('zip: corrupt central directory')
   }
+  // No reader opens a package without parts; an empty record is how a
+  // signature planted in the archive comment would skip every real entry.
+  if (count === 0) throw new Error('zip: archive has no entries')
   const parts: ScannedPart[] = []
   let pos = cdOffset
   for (let i = 0; i < count; i++) {
@@ -281,6 +287,9 @@ export async function inflateRawWithinCap(
   raw: Uint8Array,
   maxBytes: number,
 ): Promise<Uint8Array | null> {
+  // `seen > maxBytes` is false when the cap is NaN, which used to let the whole
+  // stream through; treat any invalid cap as a failed gate.
+  if (!Number.isFinite(maxBytes) || maxBytes < 0) return null
   let seen = 0
   const chunks: Uint8Array[] = []
   try {

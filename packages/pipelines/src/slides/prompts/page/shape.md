@@ -1,0 +1,2 @@
+{"background":"#RRGGBB","notes":"...","transition":"fade","elements":[...]}
+"notes" are the speaker notes: two to five sentences the presenter says on this slide (its point, the figure to stress, the bridge to the next page), paragraphs separated by \n, in the language of the slide; never a copy of the slide text. "transition" is fade, push, wipe, split or cover: the one the deck style names, otherwise fade.

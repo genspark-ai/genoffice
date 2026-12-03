@@ -1,18 +1,6 @@
 import { defineStrings } from '@genoffice/i18n'
 
 const en = {
-  ribbonTableStylesCustom: 'Custom',
-  ribbonTableStylesPlain: 'Plain Tables',
-  ribbonTableStylesGrid: 'Grid Tables',
-  ribbonTableStylesList: 'List Tables',
-  ribbonTableStyleClear: 'Clear',
-  ribbonTableStylesMore: 'More table styles',
-  ribbonTableStylesPrev: 'Previous styles',
-  ribbonTableStylesNext: 'Next styles',
-  ribbonBorderLineStyle: 'Line Style',
-  ribbonThemeBorders: 'Theme Borders',
-  ribbonBorderPainter: 'Border Painter',
-  ribbonBorderPainterTip: 'Draw the pen on the cell edges you click or drag over. Esc stops.',
   ribbonTableStyleOptions: 'Table Style Options',
   ribbonTableFirstRow: 'Header Row',
   ribbonTableLastRow: 'Total Row',
@@ -34,19 +22,6 @@ const en = {
 }
 
 const ru: Record<keyof typeof en, string> = {
-  ribbonTableStylesCustom: 'Настраиваемые',
-  ribbonTableStylesPlain: 'Простые таблицы',
-  ribbonTableStylesGrid: 'Таблицы-сетки',
-  ribbonTableStylesList: 'Таблицы-списки',
-  ribbonTableStyleClear: 'Очистить',
-  ribbonTableStylesMore: 'Другие стили таблиц',
-  ribbonTableStylesPrev: 'Предыдущие стили',
-  ribbonTableStylesNext: 'Следующие стили',
-  ribbonBorderLineStyle: 'Тип линии',
-  ribbonThemeBorders: 'Границы темы',
-  ribbonBorderPainter: 'Раскраска границ',
-  ribbonBorderPainterTip:
-    'Рисует выбранной линией по краям ячеек, по которым вы щёлкаете или проводите. Esc — выход.',
   ribbonTableStyleOptions: 'Параметры стилей таблиц',
   ribbonTableFirstRow: 'Строка заголовка',
   ribbonTableLastRow: 'Строка итогов',
@@ -68,19 +43,6 @@ const ru: Record<keyof typeof en, string> = {
 }
 
 const hu: Record<keyof typeof en, string> = {
-  ribbonTableStylesCustom: 'Egyéni',
-  ribbonTableStylesPlain: 'Egyszerű táblázatok',
-  ribbonTableStylesGrid: 'Rácsos táblázatok',
-  ribbonTableStylesList: 'Listatáblázatok',
-  ribbonTableStyleClear: 'Törlés',
-  ribbonTableStylesMore: 'További táblázatstílusok',
-  ribbonTableStylesPrev: 'Előző stílusok',
-  ribbonTableStylesNext: 'Következő stílusok',
-  ribbonBorderLineStyle: 'Vonalstílus',
-  ribbonThemeBorders: 'Téma szegélyei',
-  ribbonBorderPainter: 'Szegélyfestő',
-  ribbonBorderPainterTip:
-    'A toll vonalát rajzolja a cellák rákattintott vagy végighúzott szélére. Esc: kilépés.',
   ribbonTableStyleOptions: 'Táblázatstílus-beállítások',
   ribbonTableFirstRow: 'Fejlécsor',
   ribbonTableLastRow: 'Összegsor',

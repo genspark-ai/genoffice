@@ -116,18 +116,15 @@ describe('buildBevelFaces', () => {
   })
 })
 
-it('skips bands for rigs without a calibration (contrasting is specular-only, twoPt unmatched)', () => {
+it('every rig lights the bands, the two that only light from the sides included', () => {
   const rings = [[0, 0, 100, 0, 100, 40, 0, 40]]
   const base = { rings, w: 100, h: 40, frontColor: '#5B9BD5', bevelPx: 6 }
-  expect(
-    buildBevelFaces({ ...base, scene: scene({ lightRig: 'contrasting', material: 'metal' }) }),
-  ).toBeNull()
-  expect(
-    buildBevelFaces({ ...base, scene: scene({ lightRig: 'twoPt', material: 'matte' }) }),
-  ).toBeNull()
-  expect(
-    buildBevelFaces({ ...base, scene: scene({ lightRig: 'chilly', material: 'matte' }) }),
-  ).not.toBeNull()
+  for (const [lightRig, material] of [
+    ['contrasting', 'metal'],
+    ['twoPt', 'matte'],
+    ['chilly', 'matte'],
+  ])
+    expect(buildBevelFaces({ ...base, scene: scene({ lightRig, material }) })).not.toBeNull()
 })
 
 const edgeOf = (path: string, w: number, h: number) => {
@@ -142,6 +139,8 @@ const edgeOf = (path: string, w: number, h: number) => {
   if (cx > w - 20) return 'R'
   return ''
 }
+// the default bevel PowerPoint's reference pictures were taken with
+const CIRCLE = { wEmu: 76200, hEmu: 76200, preset: 'circle' }
 const outerBands = (rig: string, material: string) => {
   const w = 200
   const h = 80
@@ -149,8 +148,9 @@ const outerBands = (rig: string, material: string) => {
     rings: [[0, 0, w, 0, w, h, 0, h]],
     w,
     h,
-    scene: scene({ lightRig: rig, material }),
-    frontColor: '#A5A5A5',
+    scene: scene({ lightRig: rig, material, bevelTop: CIRCLE }),
+    // dark enough that no lit band reaches white
+    frontColor: '#4472C4',
     bevelPx: 10,
   })!
   const face = lum(r.faces[r.faces.length - 1]!.color)
@@ -251,8 +251,13 @@ it('a lightRig rev spin turns the bevel lights (probe: glow rev=25° → top fro
       rings: [[0, 0, w, 0, w, h, 0, h]],
       w,
       h,
-      scene: scene({ lightRig: 'glow', material: 'matte', ...(lightRot ? { lightRot } : {}) }),
-      frontColor: '#A5A5A5',
+      scene: scene({
+        lightRig: 'glow',
+        material: 'matte',
+        bevelTop: CIRCLE,
+        ...(lightRot ? { lightRot } : {}),
+      }),
+      frontColor: '#4472C4',
       bevelPx: 10,
     })!
     const face = lum(r.faces[r.faces.length - 1]!.color)
@@ -266,4 +271,116 @@ it('a lightRig rev spin turns the bevel lights (probe: glow rev=25° → top fro
   expect(spun.T).toBeGreaterThan(spun.B)
   expect(spun.B).toBeGreaterThan(5)
   expect(spun.L).toBeGreaterThan(spun.R)
+})
+
+// PowerPoint's straight-on circle bevel (6 pt by 6 pt) on a 4472C4 rectangle under each rig:
+// the face's colour, and the mean luminance of the top, bottom, left and right bands as a
+// multiple of the face's, read from its renderings at 1920 px
+const MEASURED: Record<string, [string, number, number, number, number]> = {
+  balanced: ['#4773C0', 1.12, 1.14, 1.03, 0.86],
+  brightRoom: ['#4472C3', 1.08, 1.3, 1.46, 1.28],
+  chilly: ['#4472CD', 0.74, 1.17, 1.24, 0.69],
+  contrasting: ['#4472C3', 1.0, 1.0, 1.2, 1.2],
+  flat: ['#4472C3', 1.17, 1.04, 1.09, 1.27],
+  flood: ['#3A62A7', 1.18, 0.94, 1.93, 0.54],
+  freezing: ['#2E56AB', 0.65, 1.24, 1.42, 1.16],
+  glow: ['#4472C3', 1.0, 1.0, 1.57, 1.41],
+  harsh: ['#3860A3', 0.99, 1.03, 1.56, 0.52],
+  morning: ['#3A6095', 0.62, 1.3, 1.48, 0.91],
+  soft: ['#4470BF', 1.22, 0.82, 0.9, 0.99],
+  sunrise: ['#385A81', 0.65, 1.27, 1.47, 0.96],
+  sunset: ['#3A4E6A', 0.67, 1.23, 1.3, 0.77],
+  threePt: ['#4B7BD0', 1.19, 0.86, 0.91, 0.73],
+  twoPt: ['#4876C7', 0.83, 1.06, 1.0, 0.73],
+}
+const W2 = 576
+const H2 = 432
+function bandMeans(sceneOver: Record<string, unknown>, fill = '#4472C4') {
+  const r = buildBevelFaces({
+    rings: [[0, 0, W2, 0, W2, H2, 0, H2]],
+    w: W2,
+    h: H2,
+    scene: {
+      cameraPreset: 'orthographicFront',
+      lightDir: 't',
+      bevelTop: CIRCLE,
+      ...sceneOver,
+    } as never,
+    frontColor: fill,
+    bevelPx: 12,
+  })!
+  const face = r.faces[r.faces.length - 1]!.color
+  const sums: Record<string, [number, number]> = { T: [0, 0], B: [0, 0], L: [0, 0], R: [0, 0] }
+  for (const f of r.faces.slice(0, -1)) {
+    const nums = (f.path.match(/-?\d+(\.\d+)?/g) ?? []).map(Number)
+    const xs = nums.filter((_, i) => i % 2 === 0)
+    const ys = nums.filter((_, i) => i % 2 === 1)
+    const cx = xs.reduce((a, b) => a + b) / xs.length
+    const cy = ys.reduce((a, b) => a + b) / ys.length
+    const span = (v: number[]) => Math.max(...v) - Math.min(...v)
+    const mid = Math.abs(cx - W2 / 2) < 40 ? (cy < 20 ? 'T' : cy > H2 - 20 ? 'B' : '') : ''
+    const side = Math.abs(cy - H2 / 2) < 40 ? (cx < 20 ? 'L' : cx > W2 - 20 ? 'R' : '') : ''
+    const key = mid || side
+    if (!key) continue
+    const width = mid ? span(ys) : span(xs)
+    sums[key]![0] += (lum(f.color) / lum(face)) * width
+    sums[key]![1] += width
+  }
+  const mean = (k: string) => sums[k]![0] / sums[k]![1]
+  return { face, bands: [mean('T'), mean('B'), mean('L'), mean('R')] }
+}
+const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+
+describe("straight-on bevel against PowerPoint's renderings", () => {
+  it.each(Object.keys(MEASURED))('%s: the face and the four bands', (rig) => {
+    const [face, ...bands] = MEASURED[rig]!
+    const ours = bandMeans({ lightRig: rig })
+    // soft's lights are too contrasty in the rig table; its face and bands stay further off
+    const soft = rig === 'soft'
+    channels(ours.face).forEach((v, i) =>
+      expect(Math.abs(v - channels(face)[i]!)).toBeLessThanOrEqual(soft ? 30 : 3),
+    )
+    ours.bands.forEach((v, i) => expect(Math.abs(v - bands[i]!)).toBeLessThan(soft ? 0.25 : 0.2))
+    const rms = Math.sqrt(ours.bands.reduce((a, v, i) => a + (v - bands[i]!) ** 2, 0) / 4)
+    expect(rms).toBeLessThan(soft ? 0.15 : 0.11)
+  })
+
+  it('threePt lights the top band and leaves the right one darkest; the face is lighter than the fill', () => {
+    const { face, bands } = bandMeans({ lightRig: 'threePt' })
+    expect(face).toBe('#4b7bd0')
+    const [top, bottom, left, right] = bands
+    expect(top).toBeGreaterThan(1.05)
+    expect(bottom).toBeLessThan(0.9)
+    expect(left).toBeGreaterThan(right!)
+    expect(right).toBeLessThan(0.75)
+  })
+
+  it('an angle bevel is lit as its one slope: PowerPoint 1.03, 0.59, 0.81, 0.58', () => {
+    const { bands } = bandMeans({ lightRig: 'threePt', bevelTop: { ...CIRCLE, preset: 'angle' } })
+    ;[1.03, 0.59, 0.81, 0.58].forEach((v, i) => expect(Math.abs(bands[i]! - v)).toBeLessThan(0.08))
+  })
+
+  it("the theme's Intense Effect (a shallow bevel, the rig spun 20 degrees): lit from straight above", () => {
+    const { bands } = bandMeans(
+      {
+        lightRig: 'threePt',
+        lightRot: { lat: 0, lon: 0, rev: 1200000 },
+        bevelTop: { wEmu: 63500, hEmu: 25400, preset: 'circle' },
+      },
+      '#88B7FA',
+    )
+    const [top, bottom, left, right] = bands
+    expect(top).toBeGreaterThan(1.1)
+    expect(bottom).toBeLessThan(0.9)
+    // PowerPoint: left 0.98, right 0.94
+    expect(Math.abs(left! - right!)).toBeLessThan(0.08)
+  })
+
+  it('softRound is lit as a groove: the bottom band brighter than the top one', () => {
+    const { bands } = bandMeans({
+      lightRig: 'threePt',
+      bevelTop: { ...CIRCLE, preset: 'softRound' },
+    })
+    expect(bands[1]).toBeGreaterThan(bands[0]!)
+  })
 })

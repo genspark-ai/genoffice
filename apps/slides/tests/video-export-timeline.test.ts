@@ -41,6 +41,31 @@ describe('buildTimeline', () => {
     expect(totalDurationMs(segs)).toBe(6000 + TRANSITION_MS.wipe)
   })
 
+  it("plays the slide's own direction and duration; a random slide plays the kind's own", () => {
+    const set = { variant: 'fromLeft' as const, durationMs: 1500 }
+    const segs = buildTimeline(
+      [
+        { index: 0, transition: 'wipe', transitionOptions: set, ...base },
+        { index: 1, transition: 'random', transitionOptions: set, ...base },
+        {
+          index: 2,
+          transition: 'push',
+          transitionOptions: { variant: null, durationMs: null },
+          ...base,
+        },
+        { index: 3, transition: 'none', transitionOptions: set, ...base },
+      ],
+      { defaultSlideMs: 3000, useTimings: true },
+    )
+    expect(segs[0]).toMatchObject({ variant: 'fromLeft', transitionMs: 1500, durationMs: 4500 })
+    expect(segs[1]).toMatchObject({
+      variant: null,
+      transitionMs: TRANSITION_MS[segs[1]!.transition!],
+    })
+    expect(segs[2]).toMatchObject({ variant: null, transitionMs: TRANSITION_MS.push })
+    expect(segs[3]).toMatchObject({ transition: null, variant: null, transitionMs: 0 })
+  })
+
   it('honors a saved advance time only when timings are used', () => {
     const slide = { index: 0, transition: 'none' as const, ...base, advanceMs: 12000 }
     expect(buildTimeline([slide], { defaultSlideMs: 5000, useTimings: true })[0]!.durationMs).toBe(

@@ -52,6 +52,22 @@ describe('Border Painter', () => {
     editor.destroy()
   })
 
+  it('undoes one drag as one step, whatever cells it crossed', async () => {
+    const editor = await open()
+    const pen = { style: 'single', szEighths: 12, color: '0070C0' }
+    const [a, b, c, d] = cellPositions(editor)
+    const before = editor.state.doc
+    // a drag down the left column, then along the bottom row: edges that do not touch
+    const stroke = paintEdge(editor.view, a!, 'left', pen)
+    paintEdge(editor.view, c!, 'left', pen, stroke)
+    paintEdge(editor.view, d!, 'bottom', pen, stroke)
+    expect(b).toBeDefined()
+    expect(editor.state.doc.eq(before)).toBe(false)
+    editor.commands.undo()
+    expect(editor.state.doc.eq(before)).toBe(true)
+    editor.destroy()
+  })
+
   it('starts off with a black half-point pen', async () => {
     const editor = await open()
     expect(editor.storage.tableBorderPainter).toMatchObject({

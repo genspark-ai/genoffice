@@ -195,6 +195,31 @@ function krNoBreakJoiners(p: InlineParagraph): number[] {
   return out
 }
 
+/** Word never breaks a line after a slash; Chromium does before a letter
+ *  ("mmmm/|mmmm", probe 2026-11-26). The pair is glued in place; a seam between
+ *  two runs, or one another rule already wraps, takes a word joiner instead */
+function slashGlue(p: InlineParagraph, taken: Segment[]): { glued: Segment[]; joiners: number[] } {
+  const glued: Segment[] = []
+  const joiners: number[] = []
+  let prevSlash = false
+  for (const run of p.runs) {
+    const t = run.text
+    if (!t) {
+      prevSlash = false
+      continue
+    }
+    for (let i = 0; i < t.length; i++) {
+      if (!(i === 0 ? prevSlash : t[i - 1] === '/') || !/[A-Za-z\u00c0-\u024f]/.test(t[i])) continue
+      const from = run.offset + i - 1
+      const to = run.offset + i + 1
+      if (i === 0 || taken.some((s) => s.from < to && from < s.to)) joiners.push(run.offset + i)
+      else glued.push({ from, to, cls: 'doc-nobreak' })
+    }
+    prevSlash = t.endsWith('/')
+  }
+  return { glued, joiners }
+}
+
 const MIDDLE_DOT = '\u00b7'
 
 /** Word's line-start / line-end character set reaches Latin text through the East Asian
@@ -448,10 +473,16 @@ export function inlineSegments(p: InlineParagraph): InlineSegments {
     }
     segments.push(...subtractOverlaps(whole, segments))
   }
+  const joiners = p.wordWrap && textHasHangul(text) ? krNoBreakJoiners(p) : []
+  if (text.includes('/')) {
+    const slash = slashGlue(p, segments)
+    segments.push(...slash.glued)
+    for (const at of slash.joiners) if (!joiners.includes(at)) joiners.push(at)
+    joiners.sort((x, y) => x - y)
+  }
   segments.push(
     ...whitespaceRuns(p).filter((w) => !segments.some((s) => s.from < w.to && w.from < s.to)),
   )
-  const joiners = p.wordWrap && textHasHangul(text) ? krNoBreakJoiners(p) : []
   return { segments, joiners }
 }
 

@@ -34,7 +34,24 @@ import type {
   GroupRenderNode,
 } from '@genoffice/pptx-render'
 import { boxPivotProps, fillToKonva, isConnectorNode, isEditableText } from './konva-adapter'
-import { tableCellAtPoint, tableCellOverlayBox, tableLocalPointFromStage } from './table-hit'
+import {
+  tableCellAtPoint,
+  tableCellOverlayBox,
+  tableFrameHit,
+  tableLocalPointFromStage,
+} from './table-hit'
+import { CANVAS_COLORS } from './canvas-colors'
+import { MotionPathHandles } from './MotionPathHandles'
+import { drawPendingLayers } from './konva-hit'
+import {
+  chartPickAt,
+  nextChartSelection,
+  pickHandles,
+  pickedMarks,
+  type ChartSelection,
+} from './chart-pick'
+import { tableGridlineSegments } from './table-gridlines'
+import { cellAt, cellsInRange, type TableRange } from './table-range'
 import { EDGE_GRIP_PX, isPromptPlaceholder, textHitAtPoint } from './text-hit-area'
 import type { EditCaret, EditPointsState } from './action-context'
 import {
@@ -66,10 +83,24 @@ import {
   vertices,
   type PathCmd,
 } from './edit-points'
-import { isDuplicateDragModifier, isMac, isToggleModifier } from './platform-modifiers'
+import {
+  isDuplicateDragModifier,
+  isMac,
+  isSnapOverrideModifier,
+  isToggleModifier,
+} from './platform-modifiers'
 import { constrainAxis } from './drag-axis-lock'
 import { dblClickActionFor } from './dblclick-action'
 import type { ContextTab } from './components/context-tabs'
+import {
+  diagramOf,
+  emptySmartArtFirstLines,
+  emptySmartArtNodes,
+  samePath,
+  smartArtNodeAt,
+  type SmartArtPick,
+} from './smartart-design'
+import { emptySlotAt, PICTURE_ICON_BOX, PICTURE_ICON_PATH, slotIconBox } from './smartart-picture'
 
 /** Luminance (0..1) + alpha (0..1) pair — the unit the background-darkness composite works in. */
 type LumAlpha = { lum: number; alpha: number }
@@ -411,8 +442,26 @@ interface Props {
   ) => void
   /** Double-click a table cell: row/col are model coordinates */
   onEditTableCell: (sourceId: string, row: number, col: number) => void
+  /** The cells picked in the selected table (drawn highlighted), and the pick/extend callback */
+  tableRange?: TableRange | null
+  onTableRange?: (range: TableRange | null) => void
+  /** The series or data point picked inside the selected chart, and the pick callback */
+  chartPick?: ChartSelection | null
+  onChartPick?: (pick: ChartSelection | null) => void
+  /** View Gridlines: dashed lines along the cell edges that have no border */
+  tableGridlines?: boolean
   /** Double-click an audio/video element: trigger the playback overlay */
   onPlayMedia?: (sourceId: string) => void
+  /** Double-click on an embedded object (OLE): open its file */
+  onOpenObject?: (sourceId: string) => void
+  /** double-click on a real diagram: its items are edited as text */
+  /** `at`: where in the diagram the double-click fell (group-local px) */
+  onEditSmartArt?: (sourceId: string, path?: number[], at?: { x: number; y: number }) => void
+  /** the item picked inside the selected diagram */
+  smartArtPick?: SmartArtPick | null
+  onSmartArtPick?: (pick: SmartArtPick | null) => void
+  /** a click on the icon of an empty picture place of the selected diagram */
+  onSmartArtPicture?: (sourceId: string, path?: number[]) => void
   /** Double-click a non-text object: activate its contextual ribbon tab */
   onOpenContextTab?: (tab: ContextTab) => void
   /** Right-click: hit element gives sourceId, blank area gives null; table hits include cell model coordinates */
@@ -482,7 +531,26 @@ interface Props {
   ) => void
   onEditPointsVertex?: (vertex: number | null) => void
   onEditPointsDragging?: (dragging: boolean) => void
+  /** The motion path of the effect picked on the Animations tab, drawn from its object; `editing` shows its points */
+  motionPath?: { sourceId: string; path: string; editing: boolean } | null
+  onMotionPath?: (path: string) => void
+  /** Grid and Guides: what a drag or a resize snaps to */
+  snap?: SnapOptions
 }
+
+export interface SnapOptions {
+  /** Smart Guides: snap to the other objects and the slide's edges and centre */
+  smart: boolean
+  /** Snap to Grid: the grid spacing in slide px, or null when off */
+  gridStep: number | null
+  /** the drawing guides on show, in slide px */
+  guideV: number[]
+  guideH: number[]
+}
+
+/** the nearest grid line, when Snap to Grid is on */
+export const snapToGridLine = (value: number, step: number | null | undefined): number =>
+  step && step > 0 ? Math.round(value / step) * step : value
 
 /**
  * Canvas bleed margin (slide px): PowerPoint's edit view draws elements that extend past the
@@ -842,9 +910,19 @@ export function SlideCanvas({
   onEditText,
   onTransform,
   onEditTableCell,
+  tableRange,
+  onTableRange,
+  chartPick,
+  onChartPick,
+  smartArtPick,
+  onSmartArtPick,
+  onSmartArtPicture,
+  tableGridlines,
   onTableColResize,
   onTableRowResize,
   onPlayMedia,
+  onOpenObject,
+  onEditSmartArt,
   onOpenContextTab,
   onContextMenu,
   images,
@@ -865,11 +943,26 @@ export function SlideCanvas({
   onEditPoints,
   onEditPointsVertex,
   onEditPointsDragging,
+  motionPath,
+  onMotionPath,
+  snap,
   ref,
 }: Props) {
   const trRef = useRef<Konva.Transformer>(null)
   const layerRef = useRef<Konva.Layer>(null)
   const stageRef = useRef<Konva.Stage>(null)
+  useEffect(() => {
+    const stage = stageRef.current
+    const el = stage?.container()
+    if (!stage || !el) return
+    // ahead of Konva's own listeners, which sit on the element inside
+    const flush = () => drawPendingLayers(stage.getLayers())
+    const events = ['pointerdown', 'mousedown', 'touchstart'] as const
+    for (const name of events) el.addEventListener(name, flush, true)
+    return () => {
+      for (const name of events) el.removeEventListener(name, flush, true)
+    }
+  }, [])
 
   useImperativeHandle(ref, () => ({
     startNodeDrag(sourceId, ev) {
@@ -1101,9 +1194,11 @@ export function SlideCanvas({
   }, [drawMode, onDrawCancel])
 
   // Resize modifiers (PowerPoint): Shift keeps the aspect ratio and snaps rotation to 15° steps;
-  // Ctrl on Windows scales about the center (Konva itself honours Alt/Option for that).
+  // Ctrl on Windows scales about the center (Konva itself honours Alt/Option for that);
+  // Cmd on mac (Alt elsewhere) sizes without snapping.
   const [shiftHeld, setShiftHeld] = useState(false)
   const [ctrlHeld, setCtrlHeld] = useState(false)
+  const [snapOff, setSnapOff] = useState(false)
   useEffect(() => {
     const setSnaps = (fine: boolean) => {
       const tr = trRef.current
@@ -1115,11 +1210,13 @@ export function SlideCanvas({
       setSnaps(e.shiftKey)
       setShiftHeld(e.shiftKey)
       setCtrlHeld(e.ctrlKey)
+      setSnapOff(isSnapOverrideModifier(e))
     }
     const onBlur = () => {
       setSnaps(false)
       setShiftHeld(false)
       setCtrlHeld(false)
+      setSnapOff(false)
     }
     window.addEventListener('keydown', onKey)
     window.addEventListener('keyup', onKey)
@@ -1222,11 +1319,15 @@ export function SlideCanvas({
   }, [selectedIds, slide, enteredGroupId, editPoints?.sourceId])
 
   // Snap target edges of the other elements (excluding the dragged selection and decoration layer) + page center lines
+  const smartGuides = snap?.smart !== false
+  const selectionLocked = selectedIds.some((id) => findNodeDeep(slide.nodes, id)?.locked)
   const snapTargets = (excludeIds: string[]): SnapTarget[] => {
-    const list: SnapTarget[] = [
+    const list: SnapTarget[] = snap ? [{ v: snap.guideV, h: snap.guideH }] : []
+    if (!smartGuides) return list
+    list.push(
       { v: [slide.widthPx / 2], h: [slide.heightPx / 2] }, // Page center
       { v: [0, slide.widthPx], h: [0, slide.heightPx] }, // Page edges
-    ]
+    )
     for (const n of slide.nodes) {
       if (excludeIds.includes(n.sourceId) || n.decoration || n.background) continue
       const b = n.box
@@ -1238,7 +1339,9 @@ export function SlideCanvas({
   // Neighbor boxes for equal-spacing snapping (same exclusion rules as snapTargets)
   const spacingBoxes = (excludeIds: string[]) =>
     slide.nodes
-      .filter((n) => !excludeIds.includes(n.sourceId) && !n.decoration && !n.background)
+      .filter(
+        (n) => smartGuides && !excludeIds.includes(n.sourceId) && !n.decoration && !n.background,
+      )
       .map((n) => ({ x: n.box.x, y: n.box.y, w: n.box.w, h: n.box.h }))
 
   // Bounding box of a multi-select drag (snapped as a whole; if it contains group children the coordinate systems differ, so degrade to no snapping)
@@ -1301,24 +1404,26 @@ export function SlideCanvas({
       const bottomMoved = Math.abs(next.y + next.height - (old.y + old.height)) > eps
       if (!sized?.w && leftMoved !== rightMoved) {
         const edge = (leftMoved ? next.x : next.x + next.width) - off.x
-        const v = nearest(edge, 'v')
+        const guide = nearest(edge, 'v')
+        const v = guide ?? (snap?.gridStep ? snapToGridLine(edge, snap.gridStep) : null)
         if (v != null) {
           if (leftMoved) {
             out.width = next.x + next.width - (v + off.x)
             out.x = v + off.x
           } else out.width = v + off.x - next.x
-          guides.push({ axis: 'v', pos: v })
+          if (guide != null) guides.push({ axis: 'v', pos: v })
         }
       }
       if (!sized?.h && topMoved !== bottomMoved) {
         const edge = (topMoved ? next.y : next.y + next.height) - off.y
-        const h = nearest(edge, 'h')
+        const guide = nearest(edge, 'h')
+        const h = guide ?? (snap?.gridStep ? snapToGridLine(edge, snap.gridStep) : null)
         if (h != null) {
           if (topMoved) {
             out.height = next.y + next.height - (h + off.y)
             out.y = h + off.y
           } else out.height = h + off.y - next.y
-          guides.push({ axis: 'h', pos: h })
+          if (guide != null) guides.push({ axis: 'h', pos: h })
         }
       }
     }
@@ -1418,7 +1523,9 @@ export function SlideCanvas({
           const pos = raw ? { x: raw.x - CANVAS_BLEED, y: raw.y - CANVAS_BLEED } : null
           if (n && n.type === 'table' && pos) {
             const local = tableLocalPointFromStage(pos, n.box)
-            const hit = tableCellAtPoint(n, local)
+            // the frame is the table itself, as for a click: its menu, not a cell's
+            const onFrame = tableFrameHit(n.box, local, EDGE_GRIP_PX / Math.max(zoom, 0.1))
+            const hit = onFrame ? undefined : tableCellAtPoint(n, local)
             if (hit) cell = { row: hit.row, col: hit.col }
           }
         }
@@ -1465,7 +1572,17 @@ export function SlideCanvas({
             gestureCancelRef={gestureCancelRef}
             onTransformCancel={onTransformCancel}
             onEditTableCell={onEditTableCell}
+            tableRange={tableRange?.sourceId === n.sourceId ? tableRange : null}
+            onTableRange={onTableRange}
+            chartPick={chartPick?.sourceId === n.sourceId ? chartPick : null}
+            onChartPick={onChartPick}
+            smartArtPick={smartArtPick?.sourceId === n.sourceId ? smartArtPick : null}
+            onSmartArtPick={onSmartArtPick}
+            onSmartArtPicture={onSmartArtPicture}
+            tableGridlines={tableGridlines}
             onPlayMedia={onPlayMedia}
+            onOpenObject={onOpenObject}
+            onEditSmartArt={onEditSmartArt}
             onOpenContextTab={onOpenContextTab}
             onDragGuides={(g, sp) => {
               setGuides(g)
@@ -1483,6 +1600,8 @@ export function SlideCanvas({
             selectedIds={selectedIds}
             selBBox={selBBox}
             spacingBoxes={spacingBoxes}
+            gridStep={snap?.gridStep}
+            selectionLocked={selectionLocked}
             suppressClickRef={suppressClickRef}
             selStroke={selStroke}
             selHairline={hairline}
@@ -1721,7 +1840,8 @@ export function SlideCanvas({
           selectedIds.length === 1 &&
           (() => {
             const n = slide.nodes.find((x) => x.sourceId === selectedIds[0])
-            if (!n || !isConnectorNode(n) || n.decoration || n.box.rotationDeg) return null
+            if (!n || !isConnectorNode(n) || n.decoration || n.locked || n.box.rotationDeg)
+              return null
             const line = (n as ShapeRenderNode).line
             if (!line || line.points.length < 4) return null
             return (
@@ -1744,7 +1864,9 @@ export function SlideCanvas({
       <Layer x={CANVAS_BLEED} y={CANVAS_BLEED} listening={!drawMode}>
         <Transformer
           ref={trRef}
-          rotateEnabled
+          // a locked object keeps its frame and gives up its handles
+          rotateEnabled={!selectionLocked}
+          resizeEnabled={!selectionLocked}
           // Rotating locks onto the 45° multiples when within a few degrees (PowerPoint-style snap)
           rotationSnaps={ROTATION_SNAPS}
           rotationSnapTolerance={ROTATION_SNAP_TOLERANCE}
@@ -1767,6 +1889,7 @@ export function SlideCanvas({
             // A locked ratio (Shift, pictures) wins over every snap: a snapped edge would break it
             if (
               ratioLocked ||
+              snapOff ||
               next.rotation !== old.rotation ||
               Math.abs(next.width - old.width) + Math.abs(next.height - old.height) < 1e-6
             )
@@ -1837,6 +1960,25 @@ export function SlideCanvas({
                 onSelectVertex={(v) => onEditPointsVertex?.(v)}
                 onChange={(path, preview) => onEditPoints(id, path, preview)}
                 onDragging={(dragging) => onEditPointsDragging?.(dragging)}
+              />
+            )
+          })()}
+        {motionPath &&
+          onMotionPath &&
+          !editingText &&
+          (() => {
+            const n = slide.nodes.find((x) => x.sourceId === motionPath.sourceId && !x.decoration)
+            if (!n) return null
+            return (
+              <MotionPathHandles
+                path={motionPath.path}
+                origin={{ x: n.box.x + n.box.w / 2, y: n.box.y + n.box.h / 2 }}
+                slideW={slide.widthPx}
+                slideH={slide.heightPx}
+                zoom={zoom}
+                chromeScale={chromeScale}
+                editing={motionPath.editing}
+                onChange={onMotionPath}
               />
             )
           })()}
@@ -2031,7 +2173,17 @@ interface NodeProps {
   onEditText: (id: string, caret?: EditCaret) => void
   onTransform: Props['onTransform']
   onEditTableCell: Props['onEditTableCell']
+  tableRange?: TableRange | null
+  onTableRange?: Props['onTableRange']
+  chartPick?: ChartSelection | null
+  onChartPick?: Props['onChartPick']
+  smartArtPick?: SmartArtPick | null
+  onSmartArtPick?: Props['onSmartArtPick']
+  onSmartArtPicture?: Props['onSmartArtPicture']
+  tableGridlines?: boolean
   onPlayMedia?: Props['onPlayMedia']
+  onOpenObject?: Props['onOpenObject']
+  onEditSmartArt?: Props['onEditSmartArt']
   onOpenContextTab?: Props['onOpenContextTab']
   onDragGuides: (g: Guide[], spacing?: SpacingIndicator[]) => void
   /** Set by the canvas when Escape cancels the gesture in flight: dragend/transformend restore instead of committing */
@@ -2066,6 +2218,10 @@ interface NodeProps {
   selStroke?: string
   /** Selection-chrome stroke width (canvas px, zoom- and raster-compensated) */
   selHairline?: number
+  /** Snap to Grid spacing in slide px; absent when off */
+  gridStep?: number | null
+  /** something in the selection is locked: the selection moves together or not at all */
+  selectionLocked?: boolean
 }
 
 /** Throttle interval for live resize preview (ms): each preview runs an IPC round-trip + full-page relayout */
@@ -2077,7 +2233,17 @@ function NodeView({
   onEditText,
   onTransform,
   onEditTableCell,
+  tableRange,
+  onTableRange,
+  chartPick,
+  onChartPick,
+  smartArtPick,
+  onSmartArtPick,
+  onSmartArtPicture,
+  tableGridlines,
   onPlayMedia,
+  onOpenObject,
+  onEditSmartArt,
   onOpenContextTab,
   onDragGuides,
   gestureCancelRef,
@@ -2099,8 +2265,14 @@ function NodeView({
   suppressClickRef,
   selStroke = '#232425',
   selHairline,
+  gridStep,
+  selectionLocked,
 }: NodeProps) {
   const { t } = useI18n()
+  const gridlines = useMemo(
+    () => (tableGridlines && node.type === 'table' ? tableGridlineSegments(node.cells) : []),
+    [tableGridlines, node],
+  )
   // screenshot automation (fidelity-compare) hides the hint to match print output; the
   // event-backed store re-renders even when no slide switch follows (single-slide decks)
   const hidePhPrompts = useSyncExternalStore(subscribeHidePhPrompts, getHidePhPrompts)
@@ -2131,6 +2303,12 @@ function NodeView({
   /** Live drag position: the ghost toggle re-renders mid-drag, and the controlled x/y from
    * boxPivotProps must not teleport the node back to the model position (same idea as gesturePosRef). */
   const dragPosRef = useRef<{ x: number; y: number } | null>(null)
+  /** the cell a press started on, while the button is held: moving over other cells extends the pick */
+  const cellDragRef = useRef<{ row: number; col: number } | null>(null)
+  /** the already-picked cell a press landed on again (its click opens the cell) */
+  const pressedCellRef = useRef<{ row: number; col: number } | null>(null)
+  /** set while a frame press re-fires mousedown to arm Konva's drag */
+  const armingDragRef = useRef(false)
   useLayoutEffect(() => {
     const g = groupRef.current
     if (g && dragPosRef.current && g.isDragging()) g.position(dragPosRef.current)
@@ -2186,7 +2364,44 @@ function NodeView({
   // An unselected full-page background rubber-bands on drag (Stage-level marquee); selecting it first
   // makes it movable, so a full-bleed picture can still be repositioned like in PowerPoint.
   const selected = !!selectedIds?.includes(node.sourceId)
-  const draggable = node.type !== 'placeholder-chip' && (!node.background || selected)
+  // A table on its own is worked cell by cell (PowerPoint): a press inside picks cells and a
+  // drag there extends the pick; the band along its outer edge selects and moves the table.
+  // Among other selected objects it moves with them like any node.
+  const tableNode = node.type === 'table' ? node : null
+  const cellMode = !!tableNode && !!onTableRange && !(selected && (selectedIds?.length ?? 0) > 1)
+  const draggable =
+    node.type !== 'placeholder-chip' &&
+    (!node.background || selected) &&
+    !cellMode &&
+    !node.locked &&
+    !(selected && selectionLocked)
+  const tablePoint = (e: Konva.KonvaEventObject<MouseEvent>) => {
+    const pos = e.target.getStage()?.getPointerPosition()
+    return pos ? tableLocalPointFromStage(pos, box, CANVAS_BLEED) : null
+  }
+  const onTableFrame = (e: Konva.KonvaEventObject<MouseEvent>): boolean => {
+    const local = tablePoint(e)
+    return !!local && tableFrameHit(box, local, EDGE_GRIP_PX / Math.max(zoom, 0.1))
+  }
+  // with cells picked, Shift extends the pick instead of toggling the table in the selection
+  const togglesSelection = (evt: MouseEvent) =>
+    isToggleModifier(evt) && !(evt.shiftKey && !!tableRange)
+  const pickCell = (e: Konva.KonvaEventObject<MouseEvent>, extend: boolean) => {
+    if (node.type !== 'table' || !onTableRange) return null
+    const local = tablePoint(e)
+    const hit = local ? tableCellAtPoint(node, local) : null
+    if (!hit) return null
+    const ref = { row: hit.row, col: hit.col }
+    const anchor = extend && tableRange ? tableRange.anchor : ref
+    if (
+      !tableRange ||
+      tableRange.focus.row !== ref.row ||
+      tableRange.focus.col !== ref.col ||
+      tableRange.anchor !== anchor
+    )
+      onTableRange({ sourceId: node.sourceId, anchor, focus: ref })
+    return anchor
+  }
   // Rotation/flip pivot on the box center (boxPivotProps): the Konva position IS the box
   // center, so model x/y = position − half size — including mid-gesture, since the offset
   // point stays the drawn box's center under any scale.
@@ -2201,8 +2416,50 @@ function NodeView({
     dragDistance: 6 / Math.max(zoom, 0.1),
     // Over the text of an editable shape the pointer is an I-beam (a click there places the caret);
     // anywhere else on a movable node it is the move cursor, like PowerPoint/WPS
-    onMouseMove: (e: Konva.KonvaEventObject<MouseEvent>) =>
-      setStageCursor(e, !draggable ? '' : editable && clickOnText() ? 'text' : 'move'),
+    onMouseMove: (e: Konva.KonvaEventObject<MouseEvent>) => {
+      if (cellDragRef.current && e.evt.buttons === 1) pickCell(e, true)
+      else cellDragRef.current = null
+      if (cellMode) setStageCursor(e, onTableFrame(e) ? 'move' : 'text')
+      else setStageCursor(e, !draggable ? '' : editable && clickOnText() ? 'text' : 'move')
+    },
+    onMouseDown: (e: Konva.KonvaEventObject<MouseEvent>) => {
+      if (e.evt.button !== 0 || !cellMode || !tableNode || armingDragRef.current) return
+      if (togglesSelection(e.evt)) return
+      const g = groupRef.current
+      // the button may come up outside the table, where no node handler sees it
+      const release = () => {
+        cellDragRef.current = null
+        g?.draggable(false)
+        window.removeEventListener('mouseup', release)
+      }
+      window.addEventListener('mouseup', release)
+      if (onTableFrame(e)) {
+        // the frame: no cells picked, and the press can turn into a move — arm Konva's drag
+        // on the node for this press only (same re-fired mousedown as startNodeDrag)
+        pressedCellRef.current = null
+        if (tableRange) onTableRange?.(null)
+        if (!selected) onSelect(node.sourceId)
+        if (g) {
+          g.draggable(true)
+          armingDragRef.current = true
+          g.fire('mousedown', { evt: e.evt, type: 'mousedown', target: g, currentTarget: g }, false)
+          armingDragRef.current = false
+        }
+        return
+      }
+      const single =
+        tableRange && !e.evt.shiftKey && cellsInRange(tableNode.cells, tableRange).length === 1
+          ? tableRange.anchor
+          : null
+      if (!selected) onSelect(node.sourceId)
+      const anchor = pickCell(e, e.evt.shiftKey)
+      cellDragRef.current = anchor
+      // a press on the one cell already picked: the click that follows opens it
+      pressedCellRef.current =
+        anchor && single && cellAt(tableNode.cells, single) === cellAt(tableNode.cells, anchor)
+          ? anchor
+          : null
+    },
     onMouseLeave: (e: Konva.KonvaEventObject<MouseEvent>) => setStageCursor(e, ''),
     onClick: (e: Konva.KonvaEventObject<MouseEvent>) => {
       if (suppressClickRef?.current) {
@@ -2216,6 +2473,36 @@ function NodeView({
       // guard keeps an existing multi-selection.
       if (e.evt.button !== 0) return
       const additive = isToggleModifier(e.evt)
+      // a table's cells and frame are handled on mousedown, where a drag can extend the pick
+      // or move the table; the click only opens the cell that was already the one picked
+      if (cellMode && tableNode && !togglesSelection(e.evt)) {
+        const again = pressedCellRef.current
+        pressedCellRef.current = null
+        if (again && tableRange && cellsInRange(tableNode.cells, tableRange).length === 1)
+          onEditTableCell(node.sourceId, again.row, again.col)
+        return
+      }
+      // a chart from another application is not edited from the canvas: nothing to pick in it
+      if (node.type === 'chart' && node.appCreated && onChartPick && !additive) {
+        // the first click selects the chart; from then on a click on a data mark picks inside it
+        const pos = e.target.getStage()?.getPointerPosition()
+        const local = pos ? tableLocalPointFromStage(pos, box, CANVAS_BLEED) : null
+        const alone = selected && selectedIds?.length === 1
+        const hit = alone && local ? chartPickAt(node, local.x, local.y) : null
+        const next = nextChartSelection(chartPick ?? null, node.sourceId, hit)
+        if (next || chartPick) onChartPick(next)
+      }
+      const diagram = diagramOf(node)
+      if (diagram && onSmartArtPick && !additive) {
+        // the first click selects the diagram; from then on a click on an item's shape picks it
+        const alone = selected && selectedIds?.length === 1
+        const path = alone ? smartArtPathAt(e) : null
+        const next = path ? { sourceId: node.sourceId, path } : null
+        if (next || smartArtPick) onSmartArtPick(next)
+        // the icon of an empty picture place asks for a picture, as PowerPoint's does
+        const slot = alone ? smartArtSlotAt(e) : null
+        if (slot) onSmartArtPicture?.(node.sourceId, slot.path)
+      }
       onSelect(node.sourceId, additive)
       // Single left click on the text itself starts editing with the caret at the click
       // (PowerPoint/WPS); the frame around the text only selects, so it stays the drag grip.
@@ -2248,8 +2535,9 @@ function NodeView({
       const raw = lock ? { x: box.x + lock.dx, y: box.y + lock.dy } : free
       if (lock) t.position({ x: raw.x + box.w / 2, y: raw.y + box.h / 2 })
       dragPosRef.current = { x: t.x(), y: t.y() }
-      // Children in in-group editing use a different coordinate system from page snap targets; don't snap
-      if (insideGroupId) {
+      // Children in in-group editing use a different coordinate system from page snap targets; don't snap.
+      // Cmd (mac) / Alt held moves freely, past every guide (PowerPoint).
+      if (insideGroupId || (e.evt && isSnapOverrideModifier(e.evt))) {
         onDragGuides([])
         return
       }
@@ -2295,6 +2583,9 @@ function NodeView({
           indicators.push(...sp.indicators.filter((i) => i.axis === 'y'))
         }
       }
+      // an axis no guide caught lands on the grid
+      if (snapX && fx == null && gridStep) fx = snapToGridLine(bb.x, gridStep)
+      if (snapY && fy == null && gridStep) fy = snapToGridLine(bb.y, gridStep)
       if (fx != null) t.x(raw.x + (fx - bb.x) + box.w / 2)
       if (fy != null) t.y(raw.y + (fy - bb.y) + box.h / 2)
       dragPosRef.current = { x: t.x(), y: t.y() }
@@ -2438,6 +2729,8 @@ function NodeView({
               onTransform={onTransform}
               onEditTableCell={onEditTableCell}
               onPlayMedia={onPlayMedia}
+              onOpenObject={onOpenObject}
+              onEditSmartArt={onEditSmartArt}
               onOpenContextTab={onOpenContextTab}
               onDragGuides={onDragGuides}
               gestureCancelRef={gestureCancelRef}
@@ -2499,6 +2792,18 @@ function NodeView({
     const pos = e.target.getStage()?.getPointerPosition()
     return pos ? tableCellAtPoint(node, tableLocalPointFromStage(pos, box, CANVAS_BLEED)) : null
   }
+  const smartArtPathAt = (e: Konva.KonvaEventObject<Event>): number[] | null => {
+    const diagram = diagramOf(node)
+    const pos = e.target.getStage()?.getPointerPosition()
+    const local = diagram && pos ? tableLocalPointFromStage(pos, box, CANVAS_BLEED) : null
+    return diagram && local ? smartArtNodeAt(diagram, local.x, local.y) : null
+  }
+  const smartArtSlotAt = (e: Konva.KonvaEventObject<Event>) => {
+    const diagram = diagramOf(node)
+    const pos = e.target.getStage()?.getPointerPosition()
+    const local = diagram && pos ? tableLocalPointFromStage(pos, box, CANVAS_BLEED) : null
+    return diagram && local ? emptySlotAt(diagram, local.x, local.y) : null
+  }
   // Text edit > enter group > edit cell > media playback > the object's contextual tab (PowerPoint)
   const onNodeDblClick = (e: Konva.KonvaEventObject<Event>, caret?: EditCaret) => {
     const cell = tableCellHit(e)
@@ -2507,6 +2812,8 @@ function NodeView({
       insideGroup: !!insideGroupId,
       canEnterGroup: !!onEnterGroup,
       canPlayMedia: !!onPlayMedia,
+      canOpenObject: !!onOpenObject,
+      canEditSmartArt: !!onEditSmartArt,
       hitCell: !!cell,
     })
     if (!action) return
@@ -2514,7 +2821,15 @@ function NodeView({
     else if (action.kind === 'enterGroup') onGroupDblClick(e)
     else if (action.kind === 'editCell') onEditTableCell(node.sourceId, cell!.row, cell!.col)
     else if (action.kind === 'playMedia') onPlayMedia!(node.sourceId)
-    else onOpenContextTab?.(action.tab)
+    else if (action.kind === 'openObject') onOpenObject!(node.sourceId)
+    else if (action.kind === 'editSmartArt') {
+      const pos = e.target.getStage()?.getPointerPosition()
+      onEditSmartArt!(
+        node.sourceId,
+        smartArtPathAt(e) ?? undefined,
+        pos ? tableLocalPointFromStage(pos, box, CANVAS_BLEED) : undefined,
+      )
+    } else onOpenContextTab?.(action.tab)
   }
   // Empty placeholder: canvas draws a gray click hint (edit canvas only, not in thumbnails/export)
   const phPrompt = (() => {
@@ -2567,6 +2882,116 @@ function NodeView({
             editingText && editingText.sourceId === node.sourceId ? editingText.cell : undefined
           }
         />
+        {gridlines.map((points, i) => (
+          <Line
+            key={`gridline_${i}`}
+            points={points}
+            stroke={CANVAS_COLORS.tableGridline.stroke}
+            strokeWidth={chromeHairline(zoom)}
+            strokeScaleEnabled={false}
+            dash={[3, 3]}
+            listening={false}
+          />
+        ))}
+        {node.type === 'table' &&
+          tableRange &&
+          cellsInRange(node.cells, tableRange).map((c) => (
+            <Rect
+              key={`cellsel_${c.row}_${c.col}`}
+              x={c.x}
+              y={c.y}
+              width={c.w}
+              height={c.h}
+              fill={CANVAS_COLORS.cellSelection.fill}
+              listening={false}
+            />
+          ))}
+        {emptySmartArtNodes(hidePhPrompts ? null : diagramOf(node)).map((n, i) => (
+          <Text
+            key={`smartartprompt_${i}`}
+            text={t('ribbonSmartArtTextPlaceholder')}
+            x={n.x}
+            y={n.y}
+            width={n.w}
+            height={n.h}
+            align="center"
+            verticalAlign="middle"
+            fontSize={Math.max(8, Math.min(24, n.h * 0.3, n.w * 0.18))}
+            fill={CANVAS_COLORS.smartArtPrompt.fill}
+            listening={false}
+          />
+        ))}
+        {emptySmartArtFirstLines(hidePhPrompts ? null : diagramOf(node)).map((line, i) => (
+          <Text
+            key={`smartartfirstline_${i}`}
+            text={t('ribbonSmartArtTextPlaceholder')}
+            x={line.x}
+            y={line.y}
+            width={line.w}
+            height={line.h}
+            align={line.align}
+            verticalAlign="middle"
+            fontSize={line.fontSize}
+            fill={CANVAS_COLORS.smartArtPrompt.fill}
+            listening={false}
+          />
+        ))}
+        {diagramOf(node)
+          ?.smartArt.slots?.filter((slot) => !slot.filled)
+          .map((slot, i) => {
+            const icon = slotIconBox(slot)
+            return (
+              <Path
+                key={`smartartslot_${i}`}
+                x={icon.x}
+                y={icon.y}
+                data={PICTURE_ICON_PATH}
+                scaleX={icon.size / PICTURE_ICON_BOX}
+                scaleY={icon.size / PICTURE_ICON_BOX}
+                fill={CANVAS_COLORS.smartArtPicture.fill}
+                fillRule="evenodd"
+                stroke={CANVAS_COLORS.smartArtPicture.halo}
+                strokeWidth={1}
+                listening={false}
+              />
+            )
+          })}
+        {smartArtPick &&
+          diagramOf(node)
+            ?.smartArt.nodes.filter((n) => samePath(n.path, smartArtPick.path))
+            .map((n, i) => (
+              <Rect
+                key={`smartartpick_${i}`}
+                x={n.x + n.w / 2}
+                y={n.y + n.h / 2}
+                offsetX={n.w / 2}
+                offsetY={n.h / 2}
+                width={n.w}
+                height={n.h}
+                rotation={n.rot ?? 0}
+                stroke={CANVAS_COLORS.smartArtPick.stroke}
+                strokeWidth={chromeHairline(zoom)}
+                strokeScaleEnabled={false}
+                dash={[4, 3]}
+                listening={false}
+              />
+            ))}
+        {node.type === 'chart' &&
+          chartPick &&
+          pickedMarks(node, chartPick)
+            .flatMap(pickHandles)
+            .map((p, i) => (
+              <Circle
+                key={`chartpick_${i}`}
+                x={p.x}
+                y={p.y}
+                radius={3.5 / Math.max(zoom, 0.1)}
+                fill={CANVAS_COLORS.chartPick.fill}
+                stroke={CANVAS_COLORS.chartPick.stroke}
+                strokeWidth={1 / Math.max(zoom, 0.1)}
+                listening={false}
+              />
+            ))}
         {/* Multi-select: PowerPoint-style per-element border so every selected element is visibly selected
           (the shared Transformer only draws one combined box). Lives inside the node group so it follows drags/transforms. */}
         {multiDrag && !isConnectorNode(node) && (

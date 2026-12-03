@@ -1,6 +1,6 @@
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import type { Transaction } from '@tiptap/pm/state'
-import { AddMarkStep, RemoveMarkStep, ReplaceStep } from '@tiptap/pm/transform'
+import { AddMarkStep, RemoveMarkStep, ReplaceStep, type Step } from '@tiptap/pm/transform'
 import type { EditorView } from '@tiptap/pm/view'
 
 /** CSS floats: the only layout where a paragraph's vertical position changes its line breaks */
@@ -19,6 +19,45 @@ const FLOAT_SELECTOR = [
   '.doc-cell-boxes',
 ].join(', ')
 
+/**
+ * How long a shrink loop waits after an edit before it measures. Measuring on
+ * the keystroke itself walked every candidate paragraph of the document twice
+ * before the typed character was painted (0.3 s per key on a 380-page
+ * document); the decorations in place move with the text meanwhile, and the
+ * loop measures once typing pauses or a pagination pass asks.
+ */
+export const EDIT_MEASURE_DELAY_MS = 250
+
+const waiting = new Set<() => void>()
+
+/** run `measure` once edits pause; a later call for the same `measure` restarts the wait */
+export class DeferredMeasure {
+  private timer = 0
+  private readonly run = () => {
+    this.cancel()
+    this.measure()
+  }
+
+  constructor(private readonly measure: () => void) {}
+
+  schedule(): void {
+    if (this.timer) window.clearTimeout(this.timer)
+    this.timer = window.setTimeout(this.run, EDIT_MEASURE_DELAY_MS)
+    waiting.add(this.run)
+  }
+
+  cancel(): void {
+    if (this.timer) window.clearTimeout(this.timer)
+    this.timer = 0
+    waiting.delete(this.run)
+  }
+}
+
+/** measure now what is waiting for a pause: a pagination pass must not slice lines the shrink loops are about to move */
+export function flushDeferredMeasures(): void {
+  for (const run of Array.from(waiting)) run()
+}
+
 /** float bands of one editor state, shared by every cache measuring against it */
 const floatBandsByState = new WeakMap<object, number[][]>()
 /** the float elements of the last scan of one editor; null once a transaction may have added one */
@@ -27,7 +66,10 @@ let floatScan: { dom: Element; els: Element[] } | null = null
 /** Only a transaction that inserts something other than text can add a float:
  *  plain typing keeps the element list and re-reads the boxes. */
 export function noteFloatTransaction(tr: Transaction): void {
-  if (!floatScan || !tr.docChanged) return
+  if (!tr.docChanged || noted.has(tr)) return
+  noted.add(tr)
+  noteEdit(tr)
+  if (!floatScan) return
   for (const step of tr.steps) {
     if (step instanceof AddMarkStep || step instanceof RemoveMarkStep) continue
     if (step instanceof ReplaceStep && step.slice.openStart === 0 && step.slice.openEnd === 0) {
@@ -42,15 +84,64 @@ export function noteFloatTransaction(tr: Transaction): void {
   }
 }
 
-function floatBandsOf(view: EditorView): number[][] {
-  const state = (view as { state?: object }).state
-  const cached = state && floatBandsByState.get(state)
-  if (cached) return cached
+/** both shrink plugins report every transaction */
+const noted = new WeakSet<Transaction>()
+/** counts the transactions that may have changed a paragraph other than the ones they replaced */
+let structureGen = 0
+/** the textblocks edited since then (start positions), each with the serial of its last edit */
+let edits: Array<{ pos: number; serial: number }> = []
+let editSerial = 0
+
+function noteEdit(tr: Transaction): void {
+  const local = tr.steps.every((step, i) => editsOneTextblock(step, tr.docs[i]))
+  if (!local || edits.length >= EDITED_PARAGRAPHS_MAX) {
+    structureGen++
+    edits = []
+    return
+  }
+  for (const edit of edits) edit.pos = tr.mapping.map(edit.pos, -1)
+  tr.steps.forEach((step, i) => {
+    const from = (step as ReplaceStep).from
+    const pos = tr.mapping.slice(i + 1).map(tr.docs[i].resolve(from).before(), -1)
+    const known = edits.find((edit) => edit.pos === pos)
+    if (known) known.serial = ++editSerial
+    else edits.push({ pos, serial: ++editSerial })
+  })
+}
+
+/**
+ * A step that changes the text or the marks inside one textblock: that
+ * paragraph is a new node, and every other paragraph keeps its node, its
+ * width and so its lines. Anything else (a split, a deleted column, a table
+ * attribute, an inline picture that others wrap around) can re-wrap
+ * paragraphs whose nodes it left alone.
+ */
+function editsOneTextblock(step: Step, doc: ProseMirrorNode): boolean {
+  const replace = step instanceof ReplaceStep
+  if (!replace && !(step instanceof AddMarkStep || step instanceof RemoveMarkStep)) return false
+  const $from = doc.resolve(step.from)
+  if (!$from.parent.isTextblock || !$from.sameParent(doc.resolve(step.to))) return false
+  if (!replace) return true
+  let text = step.slice.openStart === 0 && step.slice.openEnd === 0
+  const check = (n: ProseMirrorNode) => {
+    if (!n.isText) text = false
+  }
+  step.slice.content.forEach(check)
+  doc.nodesBetween(step.from, step.to, (n, pos) => {
+    if (pos >= step.from) check(n)
+  })
+  return text
+}
+
+/** more unsettled paragraphs than this and one pass over all of them is cheaper */
+const EDITED_PARAGRAPHS_MAX = 24
+
+function readFloatBands(view: EditorView): number[][] {
   if (!floatScan || floatScan.dom !== view.dom || floatScan.els.some((f) => !f.isConnected))
     floatScan = { dom: view.dom, els: Array.from(view.dom.querySelectorAll(FLOAT_SELECTOR)) }
   // a floating table the paginator flows in place (doc-table-float-flow, a
   // decoration class) is not a float for this pass
-  const bands = floatScan.els
+  return floatScan.els
     .filter((f) => !f.classList.contains('doc-table-float-flow'))
     .map((f) => {
       const r = f.getBoundingClientRect()
@@ -60,8 +151,37 @@ function floatBandsOf(view: EditorView): number[][] {
         r.bottom + (parseFloat(cs.marginBottom) || 0),
       ]
     })
+}
+
+function floatBandsOf(view: EditorView): number[][] {
+  const state = (view as { state?: object }).state
+  const cached = state && floatBandsByState.get(state)
+  if (cached) return cached
+  const bands = readFloatBands(view)
   if (state) floatBandsByState.set(state, bands)
   return bands
+}
+
+const AUTOFIT_TABLE = '.doc-table-autofit-contents, .doc-table-autofit-window'
+
+/** the content-sized tables around an element, innermost first */
+function autofitTablesOf(el: Element): Element[] {
+  const tables: Element[] = []
+  for (let t = el.closest(AUTOFIT_TABLE); t; t = t.parentElement?.closest(AUTOFIT_TABLE) ?? null)
+    tables.push(t)
+  return tables
+}
+
+/** false inside a table that sizes its columns to what the cells hold */
+function inFixedTables(el: Element): boolean {
+  for (let t = el.closest('table'); t; t = t.parentElement?.closest('table') ?? null)
+    if (getComputedStyle(t).tableLayout !== 'fixed') return false
+  return true
+}
+
+function besideFloat(el: HTMLElement, bands: number[][]): boolean {
+  const r = el.getBoundingClientRect()
+  return bands.some(([top, bottom]) => r.top < bottom && r.bottom > top)
 }
 
 /**
@@ -81,6 +201,16 @@ export function measureNatural<T>(el: HTMLElement, fn: () => T): T {
   } finally {
     gaps.forEach((g, i) => (g.style.display = prev[i]))
   }
+}
+
+interface ViewDescLike {
+  node?: ProseMirrorNode | null
+  dom?: Node
+  /** what view.nodeDOM answers with */
+  nodeDOM?: Node | null
+  children?: ViewDescLike[]
+  size: number
+  border: number
 }
 
 interface Entry<T> {
@@ -123,6 +253,13 @@ export class SettledParagraphCache<T> {
   private results = new Map<ProseMirrorNode, Entry<T>>()
   private floatBands: number[][] = []
   private gen = 0
+  /** structureGen when every candidate was last measured against its box; -1 before */
+  private measuredAt = -1
+  private heightAtPass = -1
+  /** with floats: how tall each top-level block stood at the last pass */
+  private blockHeights: Map<Element, number> | null = null
+  /** editSerial at the last pass over every candidate */
+  private editsSeen = 0
 
   /**
    * @param shift re-bases a stored result to a paragraph that moved by delta
@@ -137,6 +274,9 @@ export class SettledParagraphCache<T> {
 
   clear(): void {
     this.results.clear()
+    this.measuredAt = -1
+    this.heightAtPass = -1
+    this.blockHeights = null
   }
 
   /** once per pass: vertical bands beside which text wraps; drops paragraphs the previous pass never visited */
@@ -161,6 +301,30 @@ export class SettledParagraphCache<T> {
     return map
   }
 
+  /**
+   * Every textblock's DOM by document position, off the view descriptors in
+   * one walk: view.nodeDOM(pos) for a paragraph in a table descends from the
+   * document root each time. A top-level block answers with its outermost
+   * element as topLevelDom does (a node decoration may wrap it), a nested one
+   * with what view.nodeDOM gives.
+   */
+  static textblockDom(view: EditorView): Map<number, HTMLElement> {
+    const map = new Map<number, HTMLElement>()
+    const walk = (desc: ViewDescLike, start: number, top: boolean) => {
+      let pos = start
+      for (const child of desc.children ?? []) {
+        if (child.node?.isTextblock) {
+          const el = top ? child.dom : child.nodeDOM
+          if (el instanceof HTMLElement) map.set(pos, el)
+        } else if (child.node) walk(child, pos + child.border, false)
+        pos += child.size
+      }
+    }
+    const root = (view as { docView?: ViewDescLike }).docView
+    if (root) walk(root, 0, true)
+    return map
+  }
+
   measure(
     view: EditorView,
     node: ProseMirrorNode,
@@ -173,15 +337,158 @@ export class SettledParagraphCache<T> {
     return measureNatural(el, () => this.measureEl(node, pos, el, measureParagraph))
   }
 
+  /**
+   * One pass over every candidate paragraph, in order. Hiding one paragraph's
+   * inline gaps and reading its box lays the whole document out twice, so a
+   * keystroke in a long document paid that for every paragraph cut by a page;
+   * here all of them are hidden in one write. A paragraph beside a float
+   * wraps by where it sits, which the other paragraphs' hidden gaps move, and
+   * a content-sized table takes its column widths from what its cells hold,
+   * a gap included: those paragraphs are still measured one at a time with
+   * only their own gaps hidden.
+   */
+  measureAll<P extends { node: ProseMirrorNode; pos: number }>(
+    view: EditorView,
+    paras: readonly P[],
+    measureParagraph: (para: P, el: HTMLElement) => T | null,
+    afterEdit = false,
+  ): Array<T | null> {
+    this.beginPass(view)
+    // beside a float a paragraph wraps by where it sits: with floats, the
+    // document and every edited block must stand as tall as at the last pass
+    // (one paragraph a line taller can cost the next a line, the total unchanged)
+    const floats = this.floatBands.length > 0
+    const height = floats ? view.dom.offsetHeight : -1
+    const moved = height !== this.heightAtPass
+    const stood = this.blockHeights
+    this.heightAtPass = height
+    this.blockHeights = floats
+      ? new Map(Array.from(view.dom.children, (el) => [el, (el as HTMLElement).offsetHeight]))
+      : null
+    if (afterEdit && !moved && this.measuredAt === structureGen) {
+      const edited = this.measureEdited(view, paras, measureParagraph, stood)
+      if (edited) return edited
+    }
+    this.measuredAt = structureGen
+    this.editsSeen = editSerial
+    const byPos = SettledParagraphCache.textblockDom(view)
+    const els = paras.map((para) => {
+      const el = byPos.get(para.pos) ?? view.nodeDOM(para.pos)
+      return el instanceof HTMLElement ? el : null
+    })
+    const out: Array<T | null> = els.map(() => null)
+    const measureAt = (i: number, el: HTMLElement, keyOnTop: boolean) =>
+      this.measureEl(
+        paras[i].node,
+        paras[i].pos,
+        el,
+        (e) => measureParagraph(paras[i], e),
+        keyOnTop,
+      )
+    const gaps = els.flatMap((el) =>
+      el ? Array.from(el.querySelectorAll<HTMLElement>('.page-gap-inline')) : [],
+    )
+    if (gaps.length === 0) {
+      els.forEach((el, i) => {
+        if (el) out[i] = measureAt(i, el, true)
+      })
+      return out
+    }
+    const bands = this.floatBands
+    const beside = bands.length > 0 ? els.map((el) => !!el && besideFloat(el, bands)) : null
+    const resized = new Set(gaps.flatMap(autofitTablesOf))
+    const alone: number[] = []
+    const shown = gaps.map((g) => g.style.display)
+    for (const g of gaps) g.style.display = 'none'
+    try {
+      const movedBands = beside ? readFloatBands(view) : []
+      els.forEach((el, i) => {
+        if (!el) return
+        if (
+          beside?.[i] ||
+          (movedBands.length > 0 && besideFloat(el, movedBands)) ||
+          (resized.size > 0 && autofitTablesOf(el).some((t) => resized.has(t)))
+        )
+          alone.push(i)
+        else out[i] = measureAt(i, el, false)
+      })
+    } finally {
+      gaps.forEach((g, i) => (g.style.display = shown[i]))
+    }
+    for (const i of alone) {
+      const el = els[i]!
+      out[i] = measureNatural(el, () => measureAt(i, el, true))
+    }
+    return out
+  }
+
+  /**
+   * The pass after typing: only the paragraphs without a settled result are
+   * measured, each with its own gaps hidden. The settled ones are not even
+   * asked for their box, which would lay the document out. null when that
+   * shortcut does not hold: floats (a paragraph beside one wraps by where it
+   * sits), a table that sizes its columns to its content, or too many
+   * paragraphs to measure one at a time.
+   */
+  private measureEdited<P extends { node: ProseMirrorNode; pos: number }>(
+    view: EditorView,
+    paras: readonly P[],
+    measureParagraph: (para: P, el: HTMLElement) => T | null,
+    stood: Map<Element, number> | null,
+  ): Array<T | null> | null {
+    // every edited paragraph, a shrink candidate or not: its text sets the
+    // column widths of a content-sized table, and its height where the rest sit
+    for (const edit of edits) {
+      if (edit.serial <= this.editsSeen) continue
+      const el = view.nodeDOM(edit.pos)
+      if (!(el instanceof HTMLElement) || !inFixedTables(el)) return null
+      if (!this.blockHeights) continue
+      let top: HTMLElement = el
+      while (top.parentElement && top.parentElement !== view.dom) top = top.parentElement
+      if (stood?.get(top) !== this.blockHeights.get(top)) return null
+    }
+    // one node standing at several places (a pasted or generated repeat) has
+    // one cache entry between them, so none of its places can be taken on trust
+    const seen = new Set<ProseMirrorNode>()
+    const repeated = new Set<ProseMirrorNode>()
+    for (const { node } of paras) (seen.has(node) ? repeated : seen).add(node)
+    const open: number[] = []
+    for (let i = 0; i < paras.length; i++) {
+      if (!repeated.has(paras[i].node) && this.results.get(paras[i].node)?.settled) continue
+      if (open.push(i) > EDITED_PARAGRAPHS_MAX) return null
+    }
+    const els = open.map((i) => {
+      let el = view.nodeDOM(paras[i].pos)
+      if (view.state.doc.resolve(paras[i].pos).depth === 0)
+        while (el?.parentNode && el.parentNode !== view.dom) el = el.parentNode
+      return el instanceof HTMLElement ? el : null
+    })
+    for (const el of els) if (!el || !inFixedTables(el)) return null
+    const out = paras.map((para) => {
+      const entry = this.results.get(para.node)
+      if (!entry?.settled || repeated.has(para.node)) return null
+      entry.gen = this.gen
+      return entry.pos === para.pos ? entry.result : this.shift(entry.result, para.pos - entry.pos)
+    })
+    open.forEach((i, k) => {
+      const el = els[k]!
+      out[i] = measureNatural(el, () =>
+        this.measureEl(paras[i].node, paras[i].pos, el, (e) => measureParagraph(paras[i], e)),
+      )
+    })
+    return out
+  }
+
   private measureEl(
     node: ProseMirrorNode,
     pos: number,
     el: HTMLElement,
     measureParagraph: (el: HTMLElement) => T | null,
+    keyOnTop = true,
   ): T | null {
     // layout px: a page-zoom transform changes no line break
     let rectKey = `${el.offsetHeight}:${el.offsetWidth}`
-    if (this.floatBands.length > 0) {
+    if (keyOnTop && this.floatBands.length > 0) {
       const r = el.getBoundingClientRect()
       if (this.floatBands.some(([top, bottom]) => r.top < bottom && r.bottom > top))
         rectKey = `${r.top}:${rectKey}`

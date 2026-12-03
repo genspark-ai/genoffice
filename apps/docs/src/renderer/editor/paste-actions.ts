@@ -6,6 +6,7 @@
  */
 import type { Editor } from '@tiptap/core'
 import { insertImageFromDataUrl } from '../components/ribbon-tabs'
+import { REDRAWN_PICTURE_MIMES, storablePictureUrl } from './picture-decode'
 import {
   beginForeignPaste,
   defaultPasteMode,
@@ -42,6 +43,44 @@ export async function readClipboardPayload(): Promise<ClipboardPayload> {
     }
   }
   return payload
+}
+
+// what Change Picture can put in a picture's place: the bitmaps the save writes as they
+// are, then those drawn again as PNG
+const PICTURE_TYPES = ['image/png', 'image/jpeg', 'image/gif', ...REDRAWN_PICTURE_MIMES]
+
+async function clipboardPictureBlob(): Promise<Blob | null> {
+  try {
+    for (const item of await navigator.clipboard.read()) {
+      const type = PICTURE_TYPES.find((candidate) => item.types.includes(candidate))
+      if (type) return await item.getType(type)
+    }
+  } catch {
+    /* clipboard unavailable or denied */
+  }
+  return null
+}
+
+export async function clipboardHasPicture(): Promise<boolean> {
+  try {
+    const items = await navigator.clipboard.read()
+    return items.some((item) => PICTURE_TYPES.some((type) => item.types.includes(type)))
+  } catch {
+    return false
+  }
+}
+
+/** the picture on the clipboard as a data URL; null when it holds none */
+export async function readClipboardPicture(): Promise<string | null> {
+  const image = await clipboardPictureBlob()
+  if (!image) return null
+  const url = await new Promise<string | null>((resolve) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null)
+    reader.onerror = () => resolve(null)
+    reader.readAsDataURL(image)
+  })
+  return url && storablePictureUrl(url)
 }
 
 function clipboardEvent(html: string | null, text: string): ClipboardEvent {
@@ -93,7 +132,7 @@ export function pastePayload(
     if (!html.trim() && !text.trim()) return false
     void clipboardPicture(html, text).then((picture) => {
       if (!picture) return
-      void insertImageFromDataUrl(editor, picture.dataUrl, 'Picture (pasted)', {
+      void insertImageFromDataUrl(editor, picture.dataUrl, 'Picture (pasted)', undefined, {
         width: picture.widthPx,
         height: picture.heightPx,
       })
@@ -104,7 +143,7 @@ export function pastePayload(
     // Only the document editor installs the transformPasted / handlePaste
     // lanes that consume the mode handshake; text-box and header/footer
     // sub-editors must not arm it (the mode would leak into the next paste)
-    const consumes = Boolean(editor.view.someProp('transformPasted'))
+    const consumes = Boolean(editor.view.props.transformPasted)
     if (consumes) {
       if (mode) forceNextPasteMode(mode)
       if (beginForeignPaste(html)) {

@@ -4,11 +4,20 @@
  * latest App state through ActionCtx.
  */
 import type { GroupRenderNode, RenderNode, RenderSlide } from '@genoffice/pptx-render'
-import type { ReorderDirection } from '../shared/ipc'
+import type { EditGroupMemberOp, ReorderDirection } from '../shared/ipc'
 import type { ActionCtx, UngroupedSet } from './action-context'
 import { FIT_WIDTH } from './app-constants'
-import { inkNodesOf, rasterizeStroke, type InkStroke } from './ink'
+import { inkNodesOf, rasterizeStroke, type InkPoint, type InkStroke } from './ink'
+import {
+  ERASER_RADIUS,
+  erasePart,
+  eraseSegment,
+  lassoHits,
+  pageStroke,
+  type EraserKind,
+} from './ink-erase'
 import { t } from './i18n/locale'
+import type { AlignTarget } from './commands/arrange-menu'
 
 const GROUPABLE = new Set(['text', 'shape', 'picture'])
 
@@ -18,7 +27,8 @@ export async function groupSelected(ctx: ActionCtx): Promise<void> {
   const nodes = selectedIds
     .map((id) => slide.nodes.find((n) => n.sourceId === id))
     .filter(Boolean) as RenderNode[]
-  if (nodes.some((n) => !GROUPABLE.has(n.type))) return
+  // a locked object stays out of groups, as its lock says
+  if (nodes.some((n) => !GROUPABLE.has(n.type) || n.locked)) return
   const result = await window.slidesApi.groupElements({
     slideIndex: current,
     sourceIds: selectedIds,
@@ -36,7 +46,7 @@ export async function ungroupSelected(ctx: ActionCtx): Promise<void> {
   if (!slide || selectedIds.length !== 1) return
   const id = selectedIds[0]!
   const node = slide.nodes.find((n) => n.sourceId === id)
-  if (!node || node.type !== 'group') return
+  if (!node || node.type !== 'group' || node.locked || node.smartArt) return
   const groupNode = node as GroupRenderNode
   const childIds = groupNode.children.map((c) => c.sourceId)
   const updated = await window.slidesApi.ungroupElement({
@@ -105,11 +115,72 @@ export async function regroupSelected(ctx: ActionCtx): Promise<void> {
 export type AlignOp =
   'left' | 'center-h' | 'right' | 'top' | 'center-v' | 'bottom' | 'distribute-h' | 'distribute-v'
 
+interface Rect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+function boundsOf(rects: readonly Rect[]): Rect {
+  const x = Math.min(...rects.map((r) => r.x))
+  const y = Math.min(...rects.map((r) => r.y))
+  return {
+    x,
+    y,
+    w: Math.max(...rects.map((r) => r.x + r.w)) - x,
+    h: Math.max(...rects.map((r) => r.y + r.h)) - y,
+  }
+}
+
 /**
- * Align/distribute selected elements.
- * Coordinates are computed in the renderer (pure geometry) and updated in bulk via batchEditTransform.
- * - align: 6 alignments (relative to the bounding box; to the page for single selection)
- * - distribute: 'horizontal' | 'vertical' (≥3 elements)
+ * Where an align or distribute puts each rect, or null when it has nothing to do.
+ * Aligning to the selection uses the rects' own bounds and spreads the middle
+ * ones between the two outermost (three or more); aligning to the slide uses
+ * the slide and spaces the rects evenly between its edges.
+ */
+export function alignedPositions(
+  rects: readonly Rect[],
+  op: AlignOp,
+  alignTo: AlignTarget,
+  slide: { w: number; h: number },
+): Array<{ x: number; y: number }> | null {
+  if (rects.length === 0) return null
+  const toSlide = alignTo === 'slide'
+  const container = toSlide ? { x: 0, y: 0, w: slide.w, h: slide.h } : boundsOf(rects)
+  if (op === 'distribute-h' || op === 'distribute-v') {
+    if (!toSlide && rects.length < 3) return null
+    const horizontal = op === 'distribute-h'
+    const lo = (r: Rect) => (horizontal ? r.x : r.y)
+    const len = (r: Rect) => (horizontal ? r.w : r.h)
+    const order = rects.map((r, i) => ({ r, i })).sort((a, b) => lo(a.r) - lo(b.r))
+    const span = horizontal ? container.w : container.h
+    const total = order.reduce((sum, { r }) => sum + len(r), 0)
+    const gap = (span - total) / (toSlide ? rects.length + 1 : rects.length - 1)
+    const out = rects.map((r) => ({ x: r.x, y: r.y }))
+    let cursor = (horizontal ? container.x : container.y) + (toSlide ? gap : 0)
+    for (const { r, i } of order) {
+      out[i] = horizontal ? { x: cursor, y: r.y } : { x: r.x, y: cursor }
+      cursor += len(r) + gap
+    }
+    return out
+  }
+  return rects.map((r) => {
+    let { x, y } = r
+    if (op === 'left') x = container.x
+    else if (op === 'center-h') x = container.x + (container.w - r.w) / 2
+    else if (op === 'right') x = container.x + container.w - r.w
+    else if (op === 'top') y = container.y
+    else if (op === 'center-v') y = container.y + (container.h - r.h) / 2
+    else if (op === 'bottom') y = container.y + container.h - r.h
+    return { x, y }
+  })
+}
+
+/**
+ * Align or distribute the selection, relative to the slide or to itself as
+ * the Align to Slide / Align Selected Objects pick says. A locked object keeps
+ * its place and still counts as part of the selection it is aligned with.
  */
 export async function alignSelected(ctx: ActionCtx, op: AlignOp): Promise<void> {
   const { slide, selectedIds, current } = ctx
@@ -117,84 +188,24 @@ export async function alignSelected(ctx: ActionCtx, op: AlignOp): Promise<void> 
   const nodes = selectedIds
     .map((id) => slide.nodes.find((n) => n.sourceId === id))
     .filter(Boolean) as RenderNode[]
-  if (nodes.length === 0) return
-
-  // Bounding box helpers
-  const bbox = (rs: Array<{ x: number; y: number; w: number; h: number }>) => {
-    let minX = Infinity,
-      minY = Infinity,
-      maxX = -Infinity,
-      maxY = -Infinity
-    for (const r of rs) {
-      minX = Math.min(minX, r.x)
-      minY = Math.min(minY, r.y)
-      maxX = Math.max(maxX, r.x + r.w)
-      maxY = Math.max(maxY, r.y + r.h)
-    }
-    return { x: minX, y: minY, w: maxX - minX, h: maxY - minY }
-  }
-
-  const rects = nodes.map((n) => ({ x: n.box.x, y: n.box.y, w: n.box.w, h: n.box.h }))
-  // Single selection aligns relative to the page
-  const container =
-    nodes.length === 1 ? { x: 0, y: 0, w: slide.widthPx, h: slide.heightPx } : bbox(rects)
-
-  let newPositions: Array<{ x: number; y: number }>
-
-  if (op === 'distribute-h' || op === 'distribute-v') {
-    if (nodes.length < 3) return
-    // Distribute
-    const kind = op === 'distribute-h' ? 'horizontal' : 'vertical'
-    if (kind === 'horizontal') {
-      const indexed = rects.map((r, i) => ({ r, i })).sort((a, b) => a.r.x - b.r.x)
-      const first = indexed[0]!,
-        last = indexed[indexed.length - 1]!
-      const totalSpan = last.r.x + last.r.w - first.r.x
-      const totalWidth = indexed.reduce((s, { r }) => s + r.w, 0)
-      const gap = (totalSpan - totalWidth) / (rects.length - 1)
-      newPositions = rects.map((r) => ({ x: r.x, y: r.y }))
-      let cursor = first.r.x
-      for (const { r, i } of indexed) {
-        newPositions[i] = { x: cursor, y: rects[i]!.y }
-        cursor += r.w + gap
-      }
-    } else {
-      const indexed = rects.map((r, i) => ({ r, i })).sort((a, b) => a.r.y - b.r.y)
-      const first = indexed[0]!,
-        last = indexed[indexed.length - 1]!
-      const totalSpan = last.r.y + last.r.h - first.r.y
-      const totalHeight = indexed.reduce((s, { r }) => s + r.h, 0)
-      const gap = (totalSpan - totalHeight) / (rects.length - 1)
-      newPositions = rects.map((r) => ({ x: r.x, y: r.y }))
-      let cursor = first.r.y
-      for (const { r, i } of indexed) {
-        newPositions[i] = { x: rects[i]!.x, y: cursor }
-        cursor += r.h + gap
-      }
-    }
-  } else {
-    // Align
-    newPositions = rects.map((r) => {
-      let x = r.x,
-        y = r.y
-      if (op === 'left') x = container.x
-      else if (op === 'center-h') x = container.x + (container.w - r.w) / 2
-      else if (op === 'right') x = container.x + container.w - r.w
-      else if (op === 'top') y = container.y
-      else if (op === 'center-v') y = container.y + (container.h - r.h) / 2
-      else if (op === 'bottom') y = container.y + container.h - r.h
-      return { x, y }
-    })
-  }
-
-  const items = nodes.map((n, i) => ({
-    sourceId: n.sourceId,
-    xPx: newPositions[i]!.x,
-    yPx: newPositions[i]!.y,
-    wPx: n.box.w,
-    hPx: n.box.h,
-    rotationDeg: n.box.rotationDeg,
-  }))
+  const positions = alignedPositions(
+    nodes.map((n) => ({ x: n.box.x, y: n.box.y, w: n.box.w, h: n.box.h })),
+    op,
+    ctx.alignTo,
+    { w: slide.widthPx, h: slide.heightPx },
+  )
+  if (!positions) return
+  const items = nodes
+    .map((n, i) => ({
+      sourceId: n.sourceId,
+      xPx: positions[i]!.x,
+      yPx: positions[i]!.y,
+      wPx: n.box.w,
+      hPx: n.box.h,
+      rotationDeg: n.box.rotationDeg,
+    }))
+    .filter((_, i) => !nodes[i]!.locked)
+  if (items.length === 0) return
 
   const updated = await window.slidesApi.batchEditTransform({
     slideIndex: current,
@@ -205,6 +216,133 @@ export async function alignSelected(ctx: ActionCtx, op: AlignOp): Promise<void> 
     ctx.applySlide(current, updated)
     ctx.setDirty(true)
   }
+}
+
+/** Top-level objects that overlap the given one, itself included */
+export function overlappingIds(slide: Pick<RenderSlide, 'nodes'>, sourceId: string): string[] {
+  const nodes = slide.nodes.filter((n) => !n.decoration)
+  const target = nodes.find((n) => n.sourceId === sourceId)
+  const a = target?.box
+  if (!target || !a) return []
+  return nodes
+    .filter((n) => {
+      const b = n.box
+      if (!b) return false
+      return (
+        n === target || (a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h)
+      )
+    })
+    .map((n) => n.sourceId)
+}
+
+/** Reorder Objects needs two objects to put in a different order */
+export const canReorderObjects = (ctx: Pick<ActionCtx, 'slide'>): boolean =>
+  (ctx.slide?.nodes ?? []).filter((n) => !n.decoration).length >= 2
+
+/** Reorder Overlapping Objects needs one picked object with something over or under it */
+export const canReorderOverlapping = (ctx: Pick<ActionCtx, 'slide' | 'selectedIds'>): boolean =>
+  !!ctx.slide &&
+  ctx.selectedIds.length === 1 &&
+  overlappingIds(ctx.slide, ctx.selectedIds[0]!).length >= 2
+
+/**
+ * The objects the lock commands act on: the picked top-level objects, or the one being
+ * typed in; inside a group, its picked members.
+ */
+export function lockTargets(ctx: ActionCtx): RenderNode[] {
+  if (ctx.enteredGroupId) {
+    return ctx.selectedIds.flatMap((id) => {
+      const found = ctx.findNodeCtx(id)
+      return found?.groupId === ctx.enteredGroupId ? [found.node] : []
+    })
+  }
+  const ids =
+    ctx.selectedIds.length > 0
+      ? ctx.selectedIds
+      : ctx.editing && !ctx.editing.groupId
+        ? [ctx.editing.sourceId]
+        : []
+  const nodes = ctx.slide?.nodes ?? []
+  return ids.flatMap((id) => nodes.find((n) => n.sourceId === id && !n.decoration) ?? [])
+}
+
+/**
+ * Lock or unlock top-level objects, or with `aspect` their aspect ratio. Locking reparses the slide and renews its
+ * element ids, so the selection is carried over by position.
+ */
+export async function setObjectsLocked(
+  ctx: ActionCtx,
+  sourceIds: string[],
+  locked: boolean,
+  aspect = false,
+): Promise<void> {
+  const { slide, current } = ctx
+  if (!slide || sourceIds.length === 0) return
+  const places = ctx.selectedIds.map((id) => slide.nodes.findIndex((n) => n.sourceId === id))
+  const updated = await window.slidesApi.setObjectsLocked({
+    slideIndex: current,
+    sourceIds,
+    locked,
+    ...(aspect ? { aspect } : {}),
+  })
+  if (!updated) return
+  ctx.applySlide(current, updated)
+  const kept = updated.nodes.length === slide.nodes.length
+  ctx.setSelectedIds(
+    kept ? places.flatMap((at) => (at >= 0 ? [updated.nodes[at]!.sourceId] : [])) : [],
+  )
+  ctx.setDirty(true)
+}
+
+/**
+ * Rename, hide, lock or move members of a top-level group. The slide is re-read and its
+ * ids renewed: the group stays entered or selected, and what was picked is found by place.
+ */
+export async function editGroupMembers(
+  ctx: ActionCtx,
+  groupId: string,
+  members: string[],
+  edit: EditGroupMemberOp['edit'],
+): Promise<void> {
+  const { slide, current } = ctx
+  if (!slide || members.length === 0) return
+  const childrenOf = (nodes: RenderNode[], id: string): RenderNode[] => {
+    const group = nodes.find((n) => n.sourceId === id)
+    return group?.type === 'group' ? group.children : []
+  }
+  const entered = ctx.enteredGroupId === groupId
+  const before = entered ? childrenOf(slide.nodes, groupId) : slide.nodes
+  const places = ctx.selectedIds.map((id) => before.findIndex((n) => n.sourceId === id))
+  const r = await window.slidesApi.editGroupMember({ slideIndex: current, groupId, members, edit })
+  if (!r) return
+  ctx.applySlide(current, r.slide)
+  const after = entered ? childrenOf(r.slide.nodes, r.groupId) : r.slide.nodes
+  // a member hidden or moved changes the places: nothing stays picked then
+  const kept = after.length === before.length && !('to' in edit)
+  if (entered) ctx.setEnteredGroupId(r.groupId)
+  ctx.setSelectedIds(kept ? places.flatMap((at) => (at >= 0 ? [after[at]!.sourceId] : [])) : [])
+  ctx.setDirty(true)
+}
+
+/** Lock when anything picked is still unlocked, otherwise unlock; `way` says which outright */
+export async function toggleLock(ctx: ActionCtx, way?: boolean): Promise<void> {
+  const targets = lockTargets(ctx)
+  if (targets.length === 0) return
+  const lock = way ?? targets.some((n) => !n.locked)
+  if (ctx.enteredGroupId) {
+    await editGroupMembers(
+      ctx,
+      ctx.enteredGroupId,
+      targets.filter((n) => !!n.locked !== lock).map((n) => n.sourceId),
+      { locked: lock },
+    )
+    return
+  }
+  await setObjectsLocked(
+    ctx,
+    targets.map((n) => n.sourceId),
+    lock,
+  )
 }
 
 export async function reorderSelected(
@@ -244,11 +382,12 @@ export async function commitInk(ctx: ActionCtx, stroke: InkStroke): Promise<void
  * them on the model.
  */
 export async function flipSelected(ctx: ActionCtx, axis: 'h' | 'v'): Promise<void> {
-  if (ctx.selectedIds.length === 0) return
-  const groupId = ctx.groupIdOf(ctx.selectedIds[0]!)
+  const sourceIds = ctx.selectedIds.filter((id) => !ctx.findNodeCtx(id)?.node.locked)
+  if (sourceIds.length === 0) return
+  const groupId = ctx.groupIdOf(sourceIds[0]!)
   const updated = await window.slidesApi.flipElements({
     slideIndex: ctx.current,
-    sourceIds: ctx.selectedIds,
+    sourceIds,
     axis,
     ...(groupId ? { groupId } : {}),
   })
@@ -274,7 +413,7 @@ export async function rotateSelected(ctx: ActionCtx, deltaDeg: number): Promise<
   }> = []
   for (const id of ctx.selectedIds) {
     const found = ctx.findNodeCtx(id)
-    if (!found) continue
+    if (!found || found.node.locked) continue
     const { node, groupId } = found
     const isConnector =
       (node.type === 'shape' || node.type === 'text') && !!(node as { line?: unknown }).line
@@ -346,11 +485,68 @@ export async function eraseInk(ctx: ActionCtx, sourceIds: string[]): Promise<voi
   if (updated) ctx.applySlide(ctx.current, updated)
 }
 
-export async function clearInk(ctx: ActionCtx): Promise<void> {
+/** Small / Medium / Segment Eraser lifted: the strokes its path touched give way to what is left of them. */
+export async function eraseInkPath(
+  ctx: ActionCtx,
+  kind: Exclude<EraserKind, 'stroke'>,
+  path: InkPoint[],
+): Promise<void> {
   if (!ctx.slide) return
-  await eraseInk(
-    ctx,
-    inkNodesOf(ctx.slide).map((e) => e.node.sourceId),
-  )
+  const entries = inkNodesOf(ctx.slide).map((entry) => ({ entry, page: pageStroke(entry) }))
+  const radius = ERASER_RADIUS[kind]
+  const remove: string[] = []
+  const add: InkStroke[] = []
+  for (const { entry, page } of entries) {
+    const left =
+      kind === 'segment'
+        ? eraseSegment(
+            page,
+            entries.filter((other) => other.entry !== entry).map((other) => other.page),
+            path,
+            radius,
+          )
+        : erasePart(page, path, radius)
+    if (!left) continue
+    remove.push(entry.node.sourceId)
+    add.push(...left)
+  }
+  if (!remove.length) return
+  const updated = await window.slidesApi.replaceInk({
+    slideIndex: ctx.current,
+    remove,
+    add: add.map((stroke) => {
+      const { base64, xPx, yPx, wPx, hPx, payload } = rasterizeStroke(stroke)
+      return { base64, xPx, yPx, wPx, hPx, payload }
+    }),
+    fitWidthPx: FIT_WIDTH,
+  })
+  if (updated) ctx.applySlide(ctx.current, updated)
+}
+
+/** Lasso Select lifted: the ink inside the loop becomes the selection, ready to move or delete. */
+export function lassoInk(ctx: ActionCtx, loop: InkPoint[]): void {
+  if (!ctx.slide) return
+  const ids = lassoHits(inkNodesOf(ctx.slide), loop)
+  if (!ids.length) return
+  ctx.setInkTool('select')
+  ctx.setSelectedIds(ids)
+}
+
+/** Review > Hide Ink > Delete All Ink on Slide / in Presentation, one undo step. */
+export async function deleteAllInk(ctx: ActionCtx, scope: 'slide' | 'presentation'): Promise<void> {
+  const targets = ctx.slides
+    .map((slide, slideIndex) => ({
+      slideIndex,
+      sourceIds: inkNodesOf(slide).map((entry) => entry.node.sourceId),
+    }))
+    .filter(
+      (t) => t.sourceIds.length > 0 && (scope === 'presentation' || t.slideIndex === ctx.current),
+    )
+  if (!targets.length) return
+  const updated = await window.slidesApi.deleteInk(targets)
+  if (!updated) return
+  ctx.setSlides(updated)
+  ctx.setSelectedIds(ctx.selectedIds.filter((id) => !targets.some((t) => t.sourceIds.includes(id))))
+  ctx.setDirty(true)
   ctx.setStatus(t('appStatusInkCleared'))
 }

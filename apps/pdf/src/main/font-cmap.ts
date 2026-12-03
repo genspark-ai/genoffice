@@ -67,6 +67,16 @@ function glyphId(font: Buffer, sub: Subtable, cp: number): number {
 
 const hasGlyph = (font: Buffer, sub: Subtable, cp: number): boolean => glyphId(font, sub, cp) !== 0
 
+/** Glyph id the face's cmap maps `cp` to (0 = unmapped) */
+export function mappedGlyph(font: Buffer, cp: number): number {
+  try {
+    const sub = cmapSubtable(font)
+    return sub ? glyphId(font, sub, cp) : 0
+  } catch {
+    return 0
+  }
+}
+
 /** True when the font maps every drawn char of text (unparseable font = false).
     Only line breaks are excluded: Unicode spaces (NBSP, U+3000, …) are drawn like any
     glyph and must be mapped — \s would silently exempt them. */

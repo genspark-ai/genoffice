@@ -1,14 +1,17 @@
+import type { ShowSetup } from '../shared/ipc'
 import { mergeSlideUpdate } from '../shared/slide-update'
 /**
  * Slide-show tab actions extracted from App.tsx: starting shows,
  * presenter view, custom shows, rehearsal timings, and hiding slides.
  * Functions take the ActionCtx built fresh per call.
  */
-import type { ActionCtx } from './action-context'
+import type { ActionCtx, SlideShowState } from './action-context'
 import { recordedSlides } from './narration/encode'
 import type { NarrationTake } from './narration/use-recording'
-import type { CustomShow } from './slideshow-utils'
+import { fromStoredShows, showStart, toStoredShows, type CustomShow } from './slideshow-utils'
 import { t } from './i18n/locale'
+import { rasterizeStroke } from './ink'
+import { editorStrokes, type ShowInk } from './show-ink'
 
 /** Instant black curtain under the upcoming show (body::after overlay): painted on the
  *  very next frame after the click, it hides the React mount + window-snap latency.
@@ -20,31 +23,118 @@ export function liftShowCurtain(): void {
   document.body.classList.remove('show-curtain')
 }
 
-export function startSlideShow(ctx: ActionCtx, fromStart: boolean): void {
-  if (ctx.slides.length === 0 || ctx.slideShow || ctx.presenter) return
+/** A show is waiting for the deck's setup to be read: no second one starts meanwhile */
+let awaitingSetup = false
+
+/**
+ * Starts the show `state` describes. With the deck's setup in hand that is at
+ * once; right after a deck opened it waits for the read under way, and gives
+ * up if another deck's read has replaced it or another mode started meanwhile.
+ */
+function beginShow<S extends SlideShowState>(
+  ctx: ActionCtx,
+  state: (setup: ShowSetup | null) => S,
+  // the presenter view keeps its own state; every other show is the slide show's
+  setSlideShow: (set: S | ((running: S | null) => S | null)) => void = ctx.setSlideShow as never,
+): void {
+  if (awaitingSetup) return
   dropShowCurtain()
   ctx.setEditing(null)
   ctx.setCtxMenu(null)
-  // From start: jump to the first unhidden slide (if all hidden, still start at slide 1)
-  const first = ctx.slides.findIndex((s) => !s.hidden)
-  ctx.setSlideShow({ startAt: fromStart ? Math.max(0, first) : ctx.current })
+  if (ctx.showSetup) {
+    setSlideShow(state(ctx.showSetup))
+    return
+  }
+  const { showSetupLoadRef } = ctx
+  const load = showSetupLoadRef.current
+  awaitingSetup = true
+  void Promise.resolve(load).then((setup) => {
+    awaitingSetup = false
+    if (showSetupLoadRef.current !== load) {
+      liftShowCurtain()
+      return
+    }
+    setSlideShow((running) => running ?? state(setup))
+  })
 }
 
-export function exitSlideShow(ctx: ActionCtx, lastIndex: number): void {
-  ctx.setSlideShow(null)
-  ctx.setCurrent(lastIndex)
+export function startSlideShow(ctx: ActionCtx, fromStart: boolean): void {
+  if (ctx.slides.length === 0 || ctx.slideShow || ctx.presenter) return
+  beginShow(ctx, showPlan(ctx, fromStart))
 }
 
-/** Update the custom show list overwrite-style and persist */
-export function updateCustomShows(ctx: ActionCtx, shows: CustomShow[]): void {
-  ctx.setCustomShows(shows)
-  if (ctx.path) {
-    try {
-      localStorage.setItem(`ai-slides-custom-shows:${ctx.path}`, JSON.stringify(shows))
-    } catch {
-      // Degrade to memory-only when localStorage is full/unavailable
+/** Where a show starts and which slides it plays, by Set Up Show: its range or the custom show it names. */
+function showPlan(
+  ctx: ActionCtx,
+  fromStart: boolean,
+): (setup: ShowSetup | null) => { startAt: number; customOrder?: number[]; setup?: ShowSetup } {
+  const { slides, current, customShows } = ctx
+  return (setup) => {
+    const named =
+      setup?.customShow == null
+        ? undefined
+        : customShows.find((s) => s.id === String(setup.customShow))?.slideIndices
+    return {
+      ...showStart(slides, current, fromStart, setup?.range, named),
+      ...(setup ? { setup } : {}),
     }
   }
+}
+
+export function exitSlideShow(ctx: ActionCtx, lastIndex: number, ink?: ShowInk): void {
+  ctx.setSlideShow(null)
+  ctx.setCurrent(lastIndex)
+  if (ink) void keepShowInk(ctx, ink)
+}
+
+/**
+ * Keep at the end of a show: the strokes go onto their slides as the Draw
+ * tab's ink, all in one undo step.
+ */
+export async function keepShowInk(ctx: ActionCtx, ink: ShowInk): Promise<void> {
+  const width = ctx.slides[0]?.widthPx
+  if (!width) return
+  const slides = Object.entries(ink).flatMap(([index, strokes]) => {
+    const slide = ctx.slides[Number(index)]
+    if (!slide) return []
+    const add = editorStrokes(strokes, slide.widthPx, slide.heightPx).map((stroke) => {
+      const { base64, xPx, yPx, wPx, hPx, payload } = rasterizeStroke(stroke)
+      return { base64, xPx, yPx, wPx, hPx, payload }
+    })
+    return add.length ? [{ slideIndex: Number(index), add }] : []
+  })
+  if (!slides.length) return
+  const updated = await window.slidesApi.addInkToSlides({ fitWidthPx: width, slides })
+  if (!updated) return
+  ctx.setSlides(updated)
+  ctx.setDirty(true)
+}
+
+/**
+ * Writes the Custom Shows dialog's list into the file when it differs from
+ * what the file has: one undo step for everything done in the dialog.
+ */
+export async function commitCustomShows(
+  ctx: ActionCtx,
+  fileShows: { current: string },
+): Promise<void> {
+  const stored = toStoredShows(ctx.customShows, ctx.slides.length, (n) =>
+    t('paneCsdDefaultName', { n }),
+  )
+  const json = JSON.stringify(stored)
+  if (json === fileShows.current) {
+    // a show left without slides was not stored: it leaves the list too
+    if (stored.length !== ctx.customShows.length) ctx.setCustomShows(fromStoredShows(stored))
+    return
+  }
+  if (!(await window.slidesApi.setCustomShows(stored))) return
+  fileShows.current = json
+  ctx.setCustomShows(fromStoredShows(stored))
+  ctx.setDirty(true)
+  // shows made before they were kept in the file lived here
+  if (ctx.path) localStorage.removeItem(`ai-slides-custom-shows:${ctx.path}`)
+  // a removed show is no longer the one Set Up Show names
+  void window.slidesApi.getShowSetup().then(ctx.setShowSetup)
 }
 
 /** Play a custom show: only its included slides (filtering out-of-range indexes stale after deletions) */
@@ -55,21 +145,19 @@ export function playCustomShow(ctx: ActionCtx, show: CustomShow): void {
     ctx.setStatus(t('appStatusCustomShowEmpty'))
     return
   }
-  dropShowCurtain()
-  ctx.setEditing(null)
-  ctx.setCtxMenu(null)
   ctx.setCustomShowDlgOpen(false)
-  ctx.setSlideShow({ startAt: order[0]!, customOrder: order })
+  beginShow(ctx, (setup) => ({
+    startAt: order[0]!,
+    customOrder: order,
+    ...(setup ? { setup } : {}),
+  }))
 }
 
 /** Rehearsal timing: show from the start and record each slide's dwell time */
 export function startRehearseShow(ctx: ActionCtx): void {
   if (ctx.slides.length === 0 || ctx.slideShow || ctx.presenter) return
-  dropShowCurtain()
-  ctx.setEditing(null)
-  ctx.setCtxMenu(null)
-  const first = ctx.slides.findIndex((s) => !s.hidden)
-  ctx.setSlideShow({ startAt: Math.max(0, first), rehearse: true })
+  const plan = showPlan(ctx, true)
+  beginShow(ctx, (setup) => ({ ...plan(setup), rehearse: true }))
 }
 
 /** Rehearsal ended: stash per-slide seconds; after exiting the show, prompt "save?" */
@@ -93,11 +181,8 @@ export async function saveRehearseTimings(ctx: ActionCtx): Promise<void> {
 
 export function startRecordShow(ctx: ActionCtx, fromStart: boolean): void {
   if (ctx.slides.length === 0 || ctx.slideShow || ctx.presenter) return
-  dropShowCurtain()
-  ctx.setEditing(null)
-  ctx.setCtxMenu(null)
-  const first = ctx.slides.findIndex((s) => !s.hidden)
-  ctx.setSlideShow({ startAt: fromStart ? Math.max(0, first) : ctx.current, record: true })
+  const plan = showPlan(ctx, fromStart)
+  beginShow(ctx, (setup) => ({ ...plan(setup), record: true }))
 }
 
 /** Recording ended: once the microphone stops, prompt "keep the recording?" */
@@ -119,6 +204,8 @@ export async function saveRecording(ctx: ActionCtx): Promise<void> {
     ctx.setSlides(all)
     ctx.setDirty(true)
     ctx.setStatus(t('appStatusRecordSaved', { count: slides.length }))
+    // keeping a recording turns narration and timings on in the deck's show setup
+    void window.slidesApi.getShowSetup().then(ctx.setShowSetup)
   } catch {
     ctx.setStatus(t('appStatusRecordFailed'))
   }
@@ -136,23 +223,26 @@ export async function clearNarration(ctx: ActionCtx, all: boolean): Promise<void
 /** Presenter view (single-window version, entry aligned with the show) */
 export function startPresenterView(ctx: ActionCtx, fromStart: boolean): void {
   if (ctx.slides.length === 0 || ctx.slideShow || ctx.presenter) return
-  dropShowCurtain()
-  ctx.setEditing(null)
-  ctx.setCtxMenu(null)
-  const first = ctx.slides.findIndex((s) => !s.hidden)
-  ctx.setPresenter({ startAt: fromStart ? Math.max(0, first) : ctx.current })
+  beginShow(ctx, showPlan(ctx, fromStart), ctx.setPresenter)
 }
 
-export function exitPresenterView(ctx: ActionCtx, lastIndex: number): void {
+export function exitPresenterView(ctx: ActionCtx, lastIndex: number, ink?: ShowInk): void {
   ctx.setPresenter(null)
   ctx.setCurrent(lastIndex)
+  if (ink) void keepShowInk(ctx, ink)
 }
 
 /** "Switch to normal show" inside presenter view: seamlessly turns into a full-screen show in this window */
 export function switchPresenterToShow(ctx: ActionCtx, lastIndex: number): void {
+  // the show goes on with the slides and the setup the presenter view was playing
+  const { customOrder, setup } = ctx.presenter ?? {}
   ctx.setPresenter(null)
   ctx.setCurrent(lastIndex)
-  ctx.setSlideShow({ startAt: lastIndex })
+  ctx.setSlideShow({
+    startAt: lastIndex,
+    ...(customOrder?.includes(lastIndex) ? { customOrder } : {}),
+    ...(setup ? { setup } : {}),
+  })
 }
 
 /** Hide/unhide a thumbnail selection as one undo step; the selection stays put */

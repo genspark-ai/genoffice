@@ -70,6 +70,7 @@ import {
   krCharsetRoute,
   isEaLayoutFace,
   cjkDeclaredLineFactor,
+  lineFactorDecision,
   lineHeightFactor,
   setEmbeddedLineMetrics,
   simsunGapLineFactor,
@@ -939,7 +940,7 @@ describe('cssFontFamily', () => {
       "'游ゴシック','Yu Gothic GO','Yu Gothic Sans GO','Yu Gothic','GenOffice Hiragino Sans','Meiryo','Noto Sans JP','GenOffice Sans KR',sans-serif",
     )
     expect(cssFontFamily('ＭＳ Ｐ明朝')).toBe(
-      "'\uff2d\uff33 \uff30\u660e\u671d','Yu Mincho','GenOffice Hiragino Mincho','GenOffice MS Mincho','Noto Serif JP','GenOffice Batang','GenOffice Serif KR',serif",
+      "'\uff2d\uff33 \uff30\u660e\u671d','MS PMincho GO','MS PMincho JA GO','Yu Mincho','GenOffice Hiragino Mincho','GenOffice MS Mincho','Noto Serif JP','GenOffice Batang','GenOffice Serif KR',serif",
     )
     expect(cssFontFamily('Meiryo')).toContain("'GenOffice Hiragino Sans'")
     expect(cssFontFamily('Meiryo')).not.toContain('CJK SC')
@@ -1058,11 +1059,14 @@ describe('cssFontFamily', () => {
     // Berlin Sans FB Demi rides its bold alias; the regular cut is unprobed
     expect(cssFontFamily('Berlin Sans FB Demi')).toContain("'Berlin Sans FB GO'")
     expect(cssFontFamily('Berlin Sans FB')).not.toContain("'Berlin Sans FB GO'")
-    // MS Mincho shares the fixed-pitch Latin alias; other JP names are untouched
+    // MS Mincho shares the fixed-pitch Latin alias; MS PMincho has its own proportional pair
     expect(cssFontFamily('ＭＳ ゴシック 太字')).not.toContain("'MS Gothic GO'")
     expect(cssFontFamily('MS Mincho')).toMatch(/^'MS Mincho','MS Mincho GO',/)
     expect(cssFontFamily('\uFF2D\uFF33 \u660E\u671D')).toContain("'MS Mincho GO'")
-    expect(cssFontFamily('MS PMincho')).not.toContain(' GO')
+    expect(cssFontFamily('MS PMincho')).toMatch(/^'MS PMincho','MS PMincho GO','MS PMincho JA GO',/)
+    expect(cssFontFamily('\uFF2D\uFF33 \uFF30\u660E\u671D')).toContain("'MS PMincho JA GO'")
+    expect(docLatinChainCss('MS PMincho')).not.toContain('JA GO')
+    expect(monospaceAdvanceEm("'MS PMincho','MS PMincho GO'")).toBeNull()
     expect(monospaceAdvanceEm("'ＭＳ ゴシック','MS Gothic GO'")).toBe(0.5)
     expect(monospaceAdvanceEm("'MS Mincho','MS Mincho GO'")).toBe(0.5)
     expect(monospaceAdvanceEm("'MS PGothic'")).toBeNull()
@@ -1496,10 +1500,29 @@ describe('Segoe UI (M365 cloud face)', () => {
       ['Segoe Print', 1.7651],
       ['Segoe Script', 1.606],
     ]
+    // pitch of the 12 pt probe lines, read on a 0.24 pt grid
+    const probed: Record<string, number> = {
+      'Segoe UI Emoji': 12.84,
+      'Segoe Print': 21.21,
+      'Segoe Script': 19.2,
+    }
     for (const [name, factor] of own) {
       expect(lineHeightFactor(name)).toBe(factor)
-      expect(cssFontFamily(name)).not.toContain("'Segoe UI GO'")
+      expect(Math.abs(lineHeightFactor(name) * 12 - probed[name]), name).toBeLessThan(0.12)
+      expect(fontBoxCss(cssFontFamily(name)), name).toEqual([
+        '--doc-font-box:initial',
+        '--doc-font-skew:initial',
+      ])
     }
+    expect(cssFontFamily('Segoe Print')).not.toContain("'Segoe UI GO'")
+    expect(cssFontFamily('Segoe Script')).not.toContain("'Segoe UI GO'")
+  })
+  it('Segoe UI Emoji borrows the Segoe UI advances, not its line (Word 2026-11-09, 2026-11-26)', () => {
+    expect(cssFontFamily('Segoe UI Emoji')).toBe(
+      "'Segoe UI Emoji','Segoe UI GO','Noto Sans CJK GO','GenOffice PUA Blank',sans-serif",
+    )
+    expect(lineFactorDecision('Segoe UI Emoji')).toEqual({ factor: 1.0698, source: 'pin' })
+    expect(lineHeightFactor('Segoe UI Emoji')).not.toBe(lineHeightFactor('Segoe UI'))
   })
   it('Helvetica keeps its pin under a style word; prefixed names follow the resolver (Word probe 2026-11-09)', () => {
     expect(lineHeightFactor('Helvetica')).toBe(1.2)
@@ -1887,6 +1910,21 @@ describe('Korean line metrics', () => {
     expect(cssFontFamily('DM Sans')).toBe(
       "'DM Sans','GenOffice DM Sans','Noto Sans CJK SC',sans-serif",
     )
+    // Barlow is a cloud face Word renders real (corpus 2026-11-19: 1.2 = hhea);
+    // Barlow Condensed keeps its own alias
+    expect(lineHeightFactor('Barlow')).toBe(1.2)
+    expect(cssFontFamily('Barlow')).toBe(
+      "'Barlow','GenOffice Barlow','Noto Sans CJK SC',sans-serif",
+    )
+    expect(cssFontFamily('Barlow Condensed')).toContain("'Barlow Condensed GO'")
+    // the MT tag is not a style word: Abadi MT with a roman entry is Cambria, not the cloud Abadi
+    setDocFontTable([{ name: 'Abadi MT', family: 'roman' }])
+    try {
+      expect(cssFontFamily('Abadi MT')).toContain("'Caladea'")
+      expect(lineHeightFactor('Abadi MT')).toBe(lineHeightFactor('Cambria'))
+    } finally {
+      setDocFontTable(null)
+    }
   })
 
   it('hangul wraps at word boundaries like Word, not per syllable', () => {

@@ -295,7 +295,49 @@ describe('buildRenderSlide (end-to-end on real fixture)', () => {
     expect(glyphText(withoutNo)).toBe('Pg3')
   })
 
-  it('a bevelled shape under a rig without band calibration still takes the rig face tint', async () => {
+  it('a date field shows opts.now in its format, and its cached text without it', async () => {
+    const { deck } = await openPptx(enginePptx('01_standard_business.pptx'))
+    const run = (field: string, lang?: string) => ({ text: 'old', fontSize: 12, field, lang })
+    const el: any = {
+      id: 'sp_date',
+      type: 'text',
+      anchor: { spIndex: -1, originalXml: '', range: [0, 0] },
+      transform: {
+        offset: { x: 0, y: 0, cx: 9144000, cy: 914400 },
+        rot: 0,
+        flipH: false,
+        flipV: false,
+      },
+      text: {
+        paragraphs: [
+          { runs: [run('datetime1')] },
+          { runs: [run('datetime4', 'en-US')] },
+          { runs: [run('datetimeFigureOut')] },
+          { runs: [{ text: 'old', fontSize: 12 }] },
+        ],
+        insets: { l: 0, t: 0, r: 0, b: 0 },
+      },
+    }
+    const custom = { ...deck.slides[0]!, elements: [el], decorations: [] }
+    const lines = (rs: any) =>
+      rs.nodes[0].text.lines.map((l: any) => l.runs.map((r: any) => r.text).join(''))
+    const now = new Date(2026, 10, 29, 15, 4, 5)
+    expect(lines(buildRenderSlide(custom, deck.size, { fitWidthPx: 1280, now }))).toEqual([
+      '11/29/2026',
+      'November 29, 2026',
+      '11/29/2026',
+      'old',
+    ])
+    expect(el.text.paragraphs[0].runs[0].text).toBe('old')
+    expect(lines(buildRenderSlide(custom, deck.size, { fitWidthPx: 1280 }))).toEqual([
+      'old',
+      'old',
+      'old',
+      'old',
+    ])
+  })
+
+  it('a bevelled translucentPowder shape takes the rig face tint on the face inside its bands', async () => {
     const { deck } = await openPptx(enginePptx('01_standard_business.pptx'))
     const slide = deck.slides[0]!
     const el: any = {
@@ -321,9 +363,10 @@ describe('buildRenderSlide (end-to-end on real fixture)', () => {
     const node = buildRenderSlide({ ...slide, elements: [el], decorations: [] }, deck.size, {
       fitWidthPx: 1280,
     }).nodes[0] as any
-    expect(node.extrusion).toBeUndefined()
-    // 0.69 x 165 + 54 (contrasting powder additive) = 168
-    expect(node.fill.color.toLowerCase()).toBe('#a8a8a8')
+    // 0.69 x 165 + 54 (contrasting powder additive) = 168, on the face inside the bands
+    const faces = node.extrusion.faces
+    expect(faces[faces.length - 1].color.toLowerCase()).toBe('#a8a8a8')
+    expect(faces.length).toBeGreaterThan(4)
   })
 
   it('renders tables as table nodes with positioned cells (no more chip)', async () => {

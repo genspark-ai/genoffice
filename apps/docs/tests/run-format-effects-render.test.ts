@@ -11,6 +11,7 @@ import { editorExtensions } from '../src/renderer/editor/extensions'
 import { renderFieldSpec } from '../src/renderer/editor/protected-render'
 import {
   charScaleXDecls,
+  charScaleXFits,
   glowDecl,
   textAlignDecl,
   textEffectDecls,
@@ -90,6 +91,7 @@ describe('editor run rendering', () => {
   it('scales a single glyph with w:w instead of letter-spacing it', async () => {
     const spans = await renderSpans(
       '<w:p><w:r><w:rPr><w:w w:val="33"/></w:rPr><w:t>x</w:t></w:r>' +
+        '<w:r><w:t xml:space="preserve"> </w:t></w:r>' +
         '<w:r><w:rPr><w:w w:val="50"/></w:rPr><w:t xml:space="preserve">two words</w:t></w:r></w:p>',
     )
     const single = spans.find((s) => s.textContent === 'x')!
@@ -99,6 +101,36 @@ describe('editor run rendering', () => {
     const spaced = spans.find((s) => s.textContent === 'two words')!
     expect(spaced.style.letterSpacing).not.toBe('')
     expect(spaced.style.transform).toBe('')
+  })
+
+  it('falls back to letter-spacing when w:w runs split a Latin word across runs', async () => {
+    const spans = await renderSpans(
+      '<w:p><w:r><w:rPr><w:w w:val="105"/></w:rPr><w:t>de</w:t></w:r>' +
+        '<w:r><w:rPr><w:w w:val="111"/></w:rPr><w:t>rmatosis</w:t></w:r></w:p>',
+    )
+    expect(spans).toHaveLength(2)
+    for (const span of spans) {
+      expect(span.style.display).toBe('')
+      expect(span.style.transform).toBe('')
+      expect(span.style.letterSpacing).not.toBe('')
+    }
+  })
+
+  it('letter-spaces a scaled East Asian run long enough to wrap', async () => {
+    const short = '\u65e5\u672c\u8a9e'
+    const long = '\u65e5\u672c\u8a9e\u306e\u6587'.repeat(4)
+    const spans = await renderSpans(
+      `<w:p><w:r><w:rPr><w:w w:val="85"/></w:rPr><w:t>${short}</w:t></w:r>` +
+        `<w:r><w:rPr><w:b/><w:w w:val="85"/></w:rPr><w:t>${long}</w:t></w:r></w:p>`,
+    )
+    const box = spans.find((s) => s.textContent === short)!
+    expect(box.style.transform).toBe('scaleX(0.85)')
+    const flow = spans.find((s) => s.textContent === long)!
+    expect(flow.style.transform).toBe('')
+    expect(flow.style.display).toBe('')
+    expect(flow.style.letterSpacing).toMatch(/^-0\.\d+em$/)
+    expect(charScaleXFits('unbreakablelatinword')).toBe(true)
+    expect(charScaleXFits('two words')).toBe(false)
   })
 
   it('lowers a run by its w:position', async () => {
@@ -154,5 +186,26 @@ describe('Hyperlink style rendering', () => {
       ).dom as HTMLElement
     expect(render('Calibri').style.getPropertyValue('--doc-line-factor')).toBe('1.2745')
     expect(render().style.getPropertyValue('--doc-line-factor')).toBe('1.2261')
+  })
+
+  it('counts a TOC number face like any inked face: inside the title box it adds nothing', () => {
+    const render = (fontFamily: string, numFontFamily: string) =>
+      DOMSerializer.renderSpec(
+        document,
+        renderFieldSpec({
+          kind: 'tocLine',
+          num: '1.2.3',
+          left: 'Article 1',
+          right: '5',
+          fontFamily,
+          numFontFamily,
+        }) as never,
+      ).dom as HTMLElement
+    const inside = render('Aptos', 'Arial')
+    expect(inside.style.getPropertyValue('--doc-line-factor')).toBe('1.2207')
+    expect(inside.querySelector<HTMLElement>('.doc-toc-num')?.style.lineHeight).toBe('0')
+    expect(render('Calibri', 'Century Gothic').style.getPropertyValue('--doc-line-factor')).toBe(
+      '1.2745',
+    )
   })
 })

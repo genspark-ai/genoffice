@@ -81,7 +81,7 @@ describe('images mixed with text', () => {
       ['link', 'https://github.com/sindresorhus/awesome'],
     ])
     expect(editor.getHTML()).toContain(
-      '<a target="_blank" rel="noopener noreferrer nofollow" href="https://github.com/sindresorhus/awesome"><img src="https://x/badge.svg" alt="Awesome"></a>',
+      '<a target="_blank" rel="noopener noreferrer nofollow" href="https://github.com/sindresorhus/awesome"><img src="md-remote:///https%3A%2F%2Fx%2Fbadge.svg" alt="Awesome"></a>',
     )
     expect(save()).toBe(source)
 

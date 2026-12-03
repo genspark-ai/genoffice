@@ -623,10 +623,12 @@ describe('buildChartSpaceXml 3D kinds (generate → parse round-trip)', () => {
     expect(m.rotXDeg).toBe(30)
     expect(m.series[0]!.values).toEqual([3, 1, 2])
   })
-  it('bar3D writes c:bar3DChart with three axes + c:view3D and parses back as pseudo-3D bar', () => {
+  it('bar3D writes c:bar3DChart + c:view3D as PowerPoint does and parses back as pseudo-3D bar', () => {
     const xml = buildChartSpaceXml({ kind: 'bar3D', ...data })
     expect(xml).toContain('<c:bar3DChart>')
-    expect(xml).toContain('<c:serAx>')
+    // clustered columns share one depth row: no series axis, a third axis id of 0
+    expect(xml).not.toContain('<c:serAx>')
+    expect(xml).toContain('<c:axId val="0"/></c:bar3DChart>')
     expect(xml).toContain('<c:view3D><c:rotX val="15"/>')
     const m = parseChartXml(xml)!
     expect(m.kind).toBe('bar')

@@ -31,7 +31,12 @@ const menuItems = (app: ElectronApplication, path: string[]): Promise<Item[]> =>
   app.evaluate(({ Menu }, path) => {
     let items = Menu.getApplicationMenu()?.items
     for (const label of path)
-      items = items?.find((candidate) => candidate.label === label)?.submenu?.items
+      items = items?.find(
+        (candidate) =>
+          candidate.label === label ||
+          // Undo and Redo name the step they would take
+          (/^(?:Undo|Redo)$/.test(label) && candidate.label.startsWith(`${label} `)),
+      )?.submenu?.items
     return (items ?? []).map((item) => ({
       label: item.label,
       enabled: item.enabled,
@@ -50,7 +55,12 @@ async function clickMenu(app: ElectronApplication, path: string[]) {
       let items = Menu.getApplicationMenu()?.items
       let item: Electron.MenuItem | undefined
       for (const label of path) {
-        item = items?.find((candidate) => candidate.label === label)
+        item = items?.find(
+          (candidate) =>
+            candidate.label === label ||
+            // Undo and Redo name the step they would take
+            (/^(?:Undo|Redo)$/.test(label) && candidate.label.startsWith(`${label} `)),
+        )
         items = item?.submenu?.items
       }
       if (!item?.enabled) return false
@@ -152,7 +162,7 @@ test('Edit > Repeat runs the last command on the new selection, is Redo after an
     // after an undo the item is Redo, and puts the change back
     await clickMenu(app, ['Edit', 'Undo'])
     await expect(paragraph(page, 'delta four')).toBeVisible()
-    await expect.poll(async () => (await repeatItem(app)).label).toBe('Redo')
+    await expect.poll(async () => (await repeatItem(app)).label).toBe('Redo Change Case')
     await clickMenu(app, ['Edit', 'Redo'])
     await expect(paragraph(page, 'DELTA four')).toBeVisible()
     // Shift+Cmd+Z stays Redo without a menu item of its own
@@ -296,16 +306,22 @@ test("File, Edit and Tools carry Word's remaining items at Word's place", async 
       'Paste Special…',
       'Paste and Match Formatting',
     ])
-    expect(edit[paste + 2].role?.toLowerCase()).toBe('pasteandmatchstyle')
-    // Word's Links… between them is not built, so it is not listed and one separator stays
+    // its click arms the plain paste, which a role item would never run
+    expect(edit[paste + 2].role).toBeUndefined()
+    expect(edit[paste + 2].accelerator).toBe(
+      process.platform === 'darwin' ? 'CmdOrCtrl+Alt+Shift+V' : 'CmdOrCtrl+Shift+V',
+    )
     const find = labels.indexOf('Find')
-    expect(labels.slice(find, find + 3)).toEqual(['Find', '---', 'Select Data…'])
+    expect(labels.slice(find, find + 5)).toEqual(['Find', '---', 'Links…', '---', 'Select Data…'])
 
-    // there is no grammar checking: nothing sits between Hide Spelling Errors and the separator
+    // the grammar marks of an AI check can be hidden: the toggle follows Hide Spelling Errors
     const spelling = await menuItems(app, ['Tools', 'Spelling and Grammar'])
     const hideSpelling = spelling.findIndex((item) => item.label === 'Hide Spelling Errors')
-    expect(spelling[hideSpelling + 1].type).toBe('separator')
-    expect(spelling.map((item) => item.label)).not.toContain('Hide Grammar Errors')
+    expect(spelling[hideSpelling + 1]).toMatchObject({
+      label: 'Hide Grammar Errors',
+      type: 'checkbox',
+    })
+    expect(spelling[hideSpelling + 2].type).toBe('separator')
 
     // Open Recent ends in a separator and More…, which opens the Open dialog
     const recent = await menuItems(app, ['File', 'Open Recent'])

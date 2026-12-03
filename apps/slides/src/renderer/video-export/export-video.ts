@@ -15,7 +15,7 @@ import {
   type SlideInput,
   type SlideSegment,
 } from './timeline'
-import { drawTransition } from './transitions'
+import { drawTransition, WHOLE_PAGE } from './transitions'
 
 export const VIDEO_FPS = 30
 
@@ -124,6 +124,7 @@ export async function exportVideo(
       return {
         index: k,
         transition: p.transition,
+        ...(p.timing.transition ? { transitionOptions: p.timing.transition } : {}),
         advanceMs: p.timing.advanceMs,
         narrationMs: p.narration ? (p.narration.samples.length / AUDIO_SAMPLE_RATE) * 1000 : 0,
         steps: buildSteps(p.anims.filter((a) => a.effect !== 'motionPath' || !!a.motionPath)),
@@ -171,6 +172,21 @@ export async function exportVideo(
       return c
     }
     /** Last frame of the previous segment: the page the transition leaves. */
+    type Parts = ReturnType<FrameRenderer['slideParts']>
+    let heldFor: { index: number; from: Parts; to: Parts } | null = null
+    /** Both pages of a Dynamic Content transition with background and content apart; made once per transition. */
+    const heldParts = (prev: SlideSegment, seg: SlideSegment): { from: Parts; to: Parts } => {
+      if (heldFor?.index !== seg.index) {
+        const parts = (s: SlideSegment, played: number): Parts =>
+          renderer.slideParts(
+            shown[s.index]!,
+            computeNodeStates(s.steps, played, null, first.heightPx, first.widthPx),
+          )
+        heldFor = { index: seg.index, from: parts(prev, prev.steps.length), to: parts(seg, 0) }
+      }
+      return heldFor
+    }
+
     const leavingFrame = (seg: SlideSegment): HTMLCanvasElement => {
       const prev = segments[seg.index - 1]
       if (!prev) return black
@@ -216,18 +232,35 @@ export async function exportVideo(
             from.keys,
             to.keys,
             u,
+            seg.variant,
           )
         } else {
           const kind = seg.transition === 'morph' ? 'fade' : seg.transition
-          drawTransition(
-            cctx,
-            leavingFrame(seg),
-            restFrame(seg, 0),
-            kind,
-            u,
-            size.width,
-            size.height,
-          )
+          const held = prevSeg && WHOLE_PAGE.includes(kind) ? heldParts(prevSeg, seg) : null
+          if (held) {
+            drawTransition(
+              cctx,
+              held.from.content,
+              held.to.content,
+              kind,
+              u,
+              size.width,
+              size.height,
+              seg.variant,
+              { prev: held.from.backdrop, next: held.to.backdrop },
+            )
+          } else {
+            drawTransition(
+              cctx,
+              leavingFrame(seg),
+              restFrame(seg, 0),
+              kind,
+              u,
+              size.width,
+              size.height,
+              seg.variant,
+            )
+          }
           frame = compose
         }
       } else {

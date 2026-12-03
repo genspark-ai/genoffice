@@ -1,5 +1,5 @@
 import { Extension } from '@tiptap/core'
-import { Plugin } from '@tiptap/pm/state'
+import { Plugin, type Transaction } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { TableMap } from '@tiptap/pm/tables'
 import type { CellBorder, CellBorders } from '@genoffice/docx-engine'
@@ -62,8 +62,20 @@ function cellAt(view: EditorView, el: Element | null) {
   return { dom, pos, cell, table, tableStart: $cell.start(-1) }
 }
 
-/** draws the pen on one side of a cell and on the neighbour sharing that edge */
-export function paintEdge(view: EditorView, cellPos: number, side: Side, pen: CellBorder): void {
+/**
+ * Draws the pen on one side of a cell and on the neighbour sharing that edge,
+ * and returns the transaction. `stroke` is the first transaction of the same
+ * drag: the history joins the later ones to it, so one drag undoes as one
+ * step whatever cells it crossed (the history alone only merges edits that
+ * touch each other).
+ */
+export function paintEdge(
+  view: EditorView,
+  cellPos: number,
+  side: Side,
+  pen: CellBorder,
+  stroke: Transaction | null = null,
+): Transaction {
   const { state } = view
   const $cell = state.doc.resolve(cellPos)
   const table = $cell.node(-1)
@@ -90,7 +102,9 @@ export function paintEdge(view: EditorView, cellPos: number, side: Side, pen: Ce
     for (let r = rect.top; r < rect.bottom; r++) across.push(r * map.width + rect.right)
   for (const pos of new Set(across.map((index) => map.map[index])))
     setSide(tableStart + pos, OPPOSITE[side])
+  if (stroke) tr = tr.setMeta('appendedTransaction', stroke)
   view.dispatch(tr)
+  return tr
 }
 
 export const TableBorderPainterExtension = Extension.create<object, TableBorderPainterStorage>({
@@ -106,6 +120,8 @@ export const TableBorderPainterExtension = Extension.create<object, TableBorderP
     const storage = this.storage
     let painting = false
     let last = ''
+    // the drag's first transaction, which the rest of the drag joins
+    let stroke: Transaction | null = null
     const paintAt = (view: EditorView, event: MouseEvent) => {
       const hit = cellAt(view, event.target as Element | null)
       if (!hit) return false
@@ -114,7 +130,8 @@ export const TableBorderPainterExtension = Extension.create<object, TableBorderP
       const key = `${hit.pos}:${side}`
       if (key !== last) {
         last = key
-        paintEdge(view, hit.pos, side, storage.pen)
+        const tr = paintEdge(view, hit.pos, side, storage.pen, stroke)
+        stroke ??= tr
       }
       return true
     }
@@ -134,6 +151,7 @@ export const TableBorderPainterExtension = Extension.create<object, TableBorderP
             mousedown(view, event) {
               if (!storage.active || event.button !== 0 || !view.editable) return false
               last = ''
+              stroke = null
               if (!paintAt(view, event)) return false
               painting = true
               event.preventDefault()

@@ -321,6 +321,15 @@ export function importClipboardParts(
   return writeParts(archive, parts, contentTypes, reusableParts(archive, parts))
 }
 
+/** Write dependency parts under free names (never sharing a part already in the target); source path → written path. */
+export function importSlideParts(
+  archive: PackageArchive,
+  parts: Readonly<Record<string, string>>,
+  contentTypes: Readonly<Record<string, string>>,
+): Map<string, string> {
+  return writeParts(archive, parts, contentTypes)
+}
+
 export function materializeSlideBundle(
   archive: PackageArchive,
   bundle: SlideBundle,

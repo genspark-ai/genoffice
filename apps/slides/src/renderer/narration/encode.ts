@@ -38,3 +38,14 @@ export async function recordedSlides(
     void context.close()
   }
 }
+
+/** A whole take as one WAV, for Insert > Audio > Record Audio. */
+export async function takeAsWav(audio: Blob): Promise<string> {
+  const context = new AudioContext({ sampleRate: NARRATION_SAMPLE_RATE })
+  try {
+    const decoded = await context.decodeAudioData(await audio.arrayBuffer())
+    return bytesToBase64(encodeWav(mono(decoded), decoded.sampleRate))
+  } finally {
+    void context.close()
+  }
+}

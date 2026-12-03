@@ -10,7 +10,7 @@ import type { Node as PmNode } from '@tiptap/pm/model'
 import type { EditorState } from '@tiptap/pm/state'
 import type { CommentInfo } from '@genoffice/docx-engine'
 import { TRACK_IGNORE } from './revisions'
-import { wordSegmentAt } from './word-range'
+import { nearestWordSegment, wordSegmentAt } from './word-range'
 
 /** smallest unused numeric comment id */
 export function nextCommentId(comments: CommentInfo[]): string {
@@ -34,25 +34,52 @@ export function wordRangeAtCaret(editor: Editor): { from: number; to: number } |
   return { from: start + seg.start, to: start + seg.end }
 }
 
+/**
+ * What a new comment holds on to at a collapsed caret: the word there, or in
+ * a paragraph whose caret touches no word the nearest one, the one before the
+ * caret first. A paragraph without a word gives its nearest character.
+ */
+export function commentRangeAtCaret(editor: Editor): { from: number; to: number } | null {
+  const word = wordRangeAtCaret(editor)
+  if (word) return word
+  const { $from, empty } = editor.state.selection
+  if (!empty || !$from.parent.isTextblock) return null
+  const text = $from.parent.textBetween(0, $from.parent.content.size, '\0', '\0')
+  const start = $from.start()
+  const at = $from.parentOffset
+  const seg = nearestWordSegment(text, at)
+  if (seg) return { from: start + seg.start, to: start + seg.end }
+  const isText = (offset: number) => offset >= 0 && offset < text.length && text[offset] !== '\0'
+  for (let reach = 0; reach <= text.length; reach++) {
+    const offset = [at - 1 - reach, at + reach].find(isText)
+    if (offset !== undefined) return { from: start + offset, to: start + offset + 1 }
+  }
+  return null
+}
+
 const idList = (value: unknown): string[] => (Array.isArray(value) ? (value as string[]) : [])
 
+const CELL_TYPES = new Set(['docTableCell', 'docTableHeader'])
+
 /**
- * The empty body paragraph the caret is in, as its position: a comment there
- * has no text to mark, so the paragraph holds its range, opening and closing
- * around nothing (what Word writes for a comment on an empty paragraph).
- * Null anywhere else; a table cell's paragraphs carry no ranges of their own.
+ * The empty paragraph of the body or of a table cell the caret is in, as its
+ * position: a comment there has no text to mark, so the paragraph holds its
+ * range, opening and closing around nothing (what Word writes for a comment
+ * on an empty paragraph). Null anywhere else.
  */
 export function emptyParagraphAtCaret(state: EditorState): number | null {
   const { $from, empty } = state.selection
-  if (!empty || $from.depth !== 1 || !$from.parent.isTextblock) return null
+  if (!empty || !$from.parent.isTextblock) return null
+  const inCell = $from.depth === 4 && CELL_TYPES.has($from.node(3).type.name)
+  if ($from.depth !== 1 && !inCell) return null
   if ($from.parent.content.size > 0 || !$from.parent.type.spec.attrs?.commentStarts) return null
   return $from.before()
 }
 
-/** whether New Comment has something to hold on to: a selection, the word at the caret, or an empty paragraph */
+/** whether New Comment has something to hold on to: a selection, text in the caret's paragraph, or an empty paragraph */
 export const canCommentAt = (editor: Editor): boolean =>
   !editor.state.selection.empty ||
-  wordRangeAtCaret(editor) !== null ||
+  commentRangeAtCaret(editor) !== null ||
   emptyParagraphAtCaret(editor.state) !== null
 
 /** attach `id` to the selection's text, or to the empty paragraph a bare caret is in; false with neither */

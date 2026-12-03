@@ -416,6 +416,26 @@
   font-display: block;
 }
 
+/* Barlow is an M365 cloud font Word downloads and renders real (corpus
+ * 2026-11-19: PDF embeds Barlow-Bold, 36pt heading pitch 43.2 = hhea 1.2).
+ * Helvetica Bold runs ~10% wider, so the real Latin subset is bundled
+ * (tools/build-barlow-font.py). A locally installed Barlow still precedes
+ * this face in the chain. */
+@font-face {
+  font-family: 'GenOffice Barlow';
+  src: url('./GenOfficeBarlow-Regular-subset.woff2') format('woff2');
+  font-weight: normal;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: 'GenOffice Barlow';
+  src: url('./GenOfficeBarlow-Bold-subset.woff2') format('woff2');
+  font-weight: bold;
+  font-style: normal;
+  font-display: block;
+}
+
 /* Latin-range backstops closing dual-slot / eastAsia-only chains: Word
  * substitutes a missing w:ascii face with a Latin font and never draws Latin
  * glyphs from the eastAsia slot (probe 2026-08-23). The range covers letters,
@@ -719,6 +739,39 @@
   src: url('@genoffice/ui/fonts/Carlito-Regular.ttf') format('truetype');
   unicode-range: U+2070-2071, U+2074-2094;
   font-weight: normal;
+  font-style: normal;
+  font-display: block;
+}
+
+/*
+ * Writing-view faces (SIL OFL 1.1). The story view sets its own type
+ * ('Monaspace Neon', then 'IBM Plex Mono' — styles.css --story-face);
+ * bundling them means the writing view reads the same on a machine that
+ * has neither installed. Upstream files, unmodified, under their own
+ * names (nothing here is a Modified Version, so no Reserved Font Name
+ * applies). Monaspace Neon ships as the upstream variable TTF — glyf
+ * outlines, wght 200-800 — so bold and the heavier writing weights come
+ * from one file. CJK and other non-Latin text falls through the
+ * --story-face stack to the system faces, as before.
+ */
+@font-face {
+  font-family: 'Monaspace Neon';
+  src: url('./MonaspaceNeon-VF.ttf') format('truetype-variations');
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('./IBMPlexMono-Regular.ttf') format('truetype');
+  font-weight: normal;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('./IBMPlexMono-Bold.ttf') format('truetype');
+  font-weight: bold;
   font-style: normal;
   font-display: block;
 }

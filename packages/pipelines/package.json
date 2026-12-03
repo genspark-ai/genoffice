@@ -8,7 +8,11 @@
   "exports": {
     ".": "./src/index.ts",
     "./slides": "./src/slides/index.ts",
-    "./slides/layout-audit": "./src/slides/layout-audit.ts"
+    "./slides/layout-audit": "./src/slides/layout-audit.ts",
+    "./slides/design-parts": "./src/slides/design-parts.ts",
+    "./slides/prompts": "./src/slides/prompts.ts",
+    "./slides/deck-style": "./src/slides/deck-style.ts",
+    "./slides/outline": "./src/slides/outline.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

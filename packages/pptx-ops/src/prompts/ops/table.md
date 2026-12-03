@@ -35,10 +35,14 @@ Common mistakes
 
 ### tableMerge
 
-`{kind:"merge-right"|"merge-down"|"split",row,col}`
+`{kind:"merge-right"|"merge-down"|"merge-range"|"split",row,col,row2?,col2?,cols?,rows?,cells?}`
 
-Merges the cell at (row, col) with its right or lower neighbor, or splits a
-merged cell back into its grid cells.
+Merges the cell at (row, col) with its right or lower neighbor, merges the
+rectangle from (row, col) to (row2, col2) into its top-left cell
+(`merge-range`), or splits a merged cell back into its grid cells. `split`
+with `cols` and/or `rows` divides any cell into that many columns and rows
+(the table keeps its size, the text stays in the first piece); `cells` splits
+several cells at once.
 
 ```json
 {
@@ -56,10 +60,18 @@ Common mistakes
 
 ### tableStructure
 
-`{kind:"insert-row"|"delete-row"|"insert-col"|"delete-col",index,before?}`
+`{kind:"insert-row"|"delete-row"|"insert-col"|"delete-col",index,before?,count?}`
 
 Inserts or deletes a row or column. Insert goes after `index` unless
-`before:true`.
+`before:true`. `count` (default 1) is how many: a delete takes that many rows
+or columns from `index` on, an insert adds that many beside it.
+
+Merged cells are kept, as in PowerPoint. A row or column inserted inside a
+merged cell becomes part of it (the cell grows); one inserted at its edge is
+made of plain cells.
+Deleting a row or column a merged cell covers shrinks the cell; when that row
+or column holds the cell's text, the text and formatting move to what is left
+of the cell.
 
 ```json
 {
@@ -81,7 +93,8 @@ Inserts or deletes a row or column. Insert goes after `index` unless
 
 Common mistakes
 
-- Tables with merged cells refuse row/column surgery: split the merges first (`tableMerge` with `kind:"split"`).
+- Splitting merges before inserting or deleting: not needed, and it loses the merge.
+- Deleting every row or column, or past the last one: the op refuses.
 
 ### setTableRowHeight
 
@@ -95,9 +108,11 @@ Sets one row's height in EMU (the table frame grows or shrinks accordingly).
 
 ### setTableCellAnchor
 
-`{row,col,anchor:"top"|"middle"|"bottom"}`
+`{row,col,anchor:"top"|"middle"|"bottom",centered?:boolean}`
 
-Vertical alignment of the text inside one cell.
+Vertical alignment of the text inside one cell. `centered:true` also centres the
+text block across the cell (Top Centered, Middle Centered, Bottom Centered);
+`false` takes that away.
 
 ```json
 {
@@ -106,6 +121,42 @@ Vertical alignment of the text inside one cell.
   "row": 0,
   "col": 1,
   "anchor": "middle"
+}
+```
+
+### setTableCellTextDirection
+
+`{cells:[{row,col}],vert:"horz"|"vert"|"vert270"|"wordArtVert"|"eaVert"}`
+
+Text direction of every cell listed: `vert` turns the text 90° clockwise,
+`vert270` 270°, `wordArtVert` stacks the letters, `horz` is the default.
+
+```json
+{
+  "op": "setTableCellTextDirection",
+  "target": { "slide": 0, "el": "e_TABLE" },
+  "cells": [{ "row": 0, "col": 0 }],
+  "vert": "vert270"
+}
+```
+
+### setTableCellMargins
+
+`{cells:[{row,col}],margins:{l?,r?,t?,b?}|null}`
+
+Space between the cell border and its text, in EMU, on every cell listed.
+A side you leave out keeps what each cell has.
+`null` puts the default back (0.1 in left and right, 0.05 in top and bottom).
+
+```json
+{
+  "op": "setTableCellMargins",
+  "target": { "slide": 0, "el": "e_TABLE" },
+  "cells": [
+    { "row": 0, "col": 0 },
+    { "row": 0, "col": 1 }
+  ],
+  "margins": { "l": 45720, "r": 45720, "t": 45720, "b": 45720 }
 }
 ```
 

@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildCtxItems } from '../src/renderer/context-menu-items'
-import * as styleActions from '../src/renderer/style-actions'
 import { t } from '../src/renderer/i18n/locale'
 import type { ActionCtx } from '../src/renderer/action-context'
 
@@ -12,9 +11,7 @@ vi.mock('../src/renderer/arrange-actions', () => ({}))
 vi.mock('../src/renderer/insert-actions', () => ({}))
 vi.mock('../src/renderer/picture-edit-actions', () => ({}))
 vi.mock('../src/renderer/table-actions', () => ({}))
-vi.mock('../src/renderer/style-actions', () => ({
-  onBackground: vi.fn().mockResolvedValue(undefined),
-}))
+vi.mock('../src/renderer/style-actions', () => ({}))
 
 function makeThumbCtx(index: number) {
   return {
@@ -38,18 +35,10 @@ function makeThumbCtx(index: number) {
 describe('thumbnail context-menu background entries', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it('change-background-picture opens the picker for the clicked slide', () => {
-    const ctx = makeThumbCtx(2)
-    const item = buildCtxItems(ctx).find((i) => i?.label === t('appCtxChangeBgImage'))
-    expect(item).toBeTruthy()
-    item?.onClick?.()
-    expect(ctx.setCurrent).toHaveBeenCalledWith(2)
-    expect(styleActions.onBackground).toHaveBeenCalledWith(ctx, {
-      kind: 'image',
-      mode: 'stretch',
-      pick: true,
-      slideIndex: 2,
-    })
+  it('has no picture entry of its own: Format Background is where a picture is set', () => {
+    const labels = buildCtxItems(makeThumbCtx(2)).map((i) => i?.label)
+    expect(labels).not.toContain(t('appCtxChangeBgImage'))
+    expect(labels).toContain(t('appCtxFormatBackground'))
   })
 
   it('format-background selects the clicked slide then opens the pane', () => {

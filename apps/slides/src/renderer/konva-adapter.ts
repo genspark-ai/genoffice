@@ -17,7 +17,7 @@ import type {
   PictureRenderNode,
   GlyphRun,
 } from '@genoffice/pptx-render'
-import { patternGrid } from '@genoffice/pptx-render'
+import { decorationLines, patternGrid, wavePoints } from '@genoffice/pptx-render'
 import { classifyCjkScript } from '../shared/cjk-script'
 
 /**
@@ -620,8 +620,10 @@ export interface ShadowOverlay {
 const shadowOverlayCache = new Map<string, ShadowOverlay | null>()
 
 /** algn anchor → local point of the shape box the perspective transform pivots on ('b' is the OOXML default). */
-function algnPoint(algn: string | undefined, w: number, h: number): [number, number] {
+export function algnPoint(algn: string | undefined, w: number, h: number): [number, number] {
   const a = algn ?? 'b'
+  // 'ctr' is the middle; its letters are not sides
+  if (a === 'ctr') return [w / 2, h / 2]
   const x = a.includes('l') ? 0 : a.includes('r') ? w : w / 2
   const y = a.includes('t') ? 0 : a.includes('b') ? h : h / 2
   return [x, y]
@@ -1455,6 +1457,13 @@ export function presetToShapeKind(preset: string | undefined): ShapeKind {
   }
 }
 
+export interface GlyphDecoration {
+  points: number[]
+  stroke: string
+  strokeWidth: number
+  dash?: number[]
+}
+
 /** Absolute positioning of one glyph run as Konva Text (relative to the text box top-left). */
 export interface GlyphDraw {
   text: string
@@ -1466,6 +1475,10 @@ export interface GlyphDraw {
   fill: string
   fontStyle: string // 'bold' | 'italic' | 'bold italic' | 'normal'
   textDecoration: string // 'underline' / 'line-through' space-joined combination, '' = none
+  /** Underline styles, an underline colour or a double strike, as polylines relative to the node origin */
+  decorations?: GlyphDecoration[]
+  /** With decorations: the single-line form, for draws that place each character themselves */
+  plainDecoration?: string
   /** Letter spacing (px/char, may be negative) — layout width already includes it; drawing must feed it to Konva too */
   letterSpacing?: number
   /** Text outline (WordArt): stroke first then fill, so the stroke does not eat into glyph interiors */
@@ -1493,6 +1506,7 @@ export interface GlyphDraw {
   /** WordArt warp transforms (per-character; position is the char center when offsets are set) */
   scaleX?: number
   scaleY?: number
+  skewX?: number
   offsetX?: number
   offsetY?: number
   /** Picture bullet: image data URL drawn in an x/y/imageW/imageH box instead of text */
@@ -1733,6 +1747,9 @@ export function glyphToDraw(run: GlyphRun): GlyphDraw {
   if (effectiveBold) styleParts.push('bold')
   if (run.italic) styleParts.push('italic')
   const family = displayFontFamily(run.fontFamily)
+  // rotated runs keep the node's own single line: the primitives are laid out unrotated
+  const lines = run.rotate90 || run.rotate270 ? [] : decorationLines(run)
+  const drawn = (kind: 'underline' | 'strike') => lines.some((l) => l.kind === kind)
   return {
     text: run.text,
     x: run.x,
@@ -1741,9 +1758,25 @@ export function glyphToDraw(run: GlyphRun): GlyphDraw {
     fontFamily: family,
     fill: normalizeColor(run.color),
     fontStyle: styleParts.join(' ') || 'normal',
-    textDecoration: [run.underline ? 'underline' : '', run.strike ? 'line-through' : '']
+    textDecoration: [
+      run.underline && !drawn('underline') ? 'underline' : '',
+      run.strike && !drawn('strike') ? 'line-through' : '',
+    ]
       .filter(Boolean)
       .join(' '),
+    ...(lines.length
+      ? {
+          plainDecoration: [run.underline ? 'underline' : '', run.strike ? 'line-through' : '']
+            .filter(Boolean)
+            .join(' '),
+          decorations: lines.map((l) => ({
+            points: wavePoints(l),
+            stroke: normalizeColor(l.color ?? run.color),
+            strokeWidth: l.thickness,
+            ...(l.dash ? { dash: l.dash } : {}),
+          })),
+        }
+      : {}),
     ...((run.letterSpacingPx ?? 0) + (run.justifyExtraPx ?? 0)
       ? { letterSpacing: (run.letterSpacingPx ?? 0) + (run.justifyExtraPx ?? 0) }
       : run.kerningOff && !run.rtl
@@ -1805,7 +1838,7 @@ export function glyphToDraw(run: GlyphRun): GlyphDraw {
       ? {
           image: run.image,
           imageW: run.widthPx,
-          imageH: run.ascentPx ?? run.fontSizePx * 0.8,
+          imageH: (run.ascentPx ?? run.fontSizePx * 0.8) + (run.equation?.descentPx ?? 0),
           y: run.baselineY - (run.ascentPx ?? run.fontSizePx * 0.8),
         }
       : {}),

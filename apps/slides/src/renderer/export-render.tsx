@@ -10,7 +10,8 @@ import { Layer, Stage } from 'react-konva'
 import type { RenderNode, RenderSlide } from '@genoffice/pptx-render'
 import { SlideThumb } from './SlideThumb'
 import { StaticNode } from './NodeBody'
-import { rotatedBounds, type NodeRaster } from './export-svg'
+import { drawnOverhang, rotatedBounds, type NodeRaster } from './export-svg'
+import { nextFrame } from './next-frame'
 
 /** Pixel ratio of the exported bitmap (2x hi-res, 1280 viewport width → 2560px PNG) */
 const EXPORT_PIXEL_RATIO = 2
@@ -60,7 +61,7 @@ export async function renderSlidesToImageBase64(
         )
       })
       // Wait one frame for Konva to finish batchDraw, then capture
-      await new Promise((r) => requestAnimationFrame(r))
+      await nextFrame()
       if (format === 'jpg') {
         // Same pixel size as toDataURL with the same pixelRatio
         const src = stage.toCanvas({ pixelRatio })
@@ -99,10 +100,11 @@ export async function rasterizeSlideNode(
   pixelRatio: number = EXPORT_PIXEL_RATIO,
 ): Promise<NodeRaster | null> {
   const b = rotatedBounds(node.box)
-  const x = Math.floor(b.x - NODE_RASTER_PAD)
-  const y = Math.floor(b.y - NODE_RASTER_PAD)
-  const w = Math.ceil(b.w + 2 * NODE_RASTER_PAD)
-  const h = Math.ceil(b.h + 2 * NODE_RASTER_PAD)
+  const pad = NODE_RASTER_PAD + Math.ceil(drawnOverhang(node))
+  const x = Math.floor(b.x - pad)
+  const y = Math.floor(b.y - pad)
+  const w = Math.ceil(b.w + 2 * pad)
+  const h = Math.ceil(b.h + 2 * pad)
   if (w < 1 || h < 1) return null
   const container = document.createElement('div')
   container.style.cssText = 'position:fixed;left:-100000px;top:0;pointer-events:none;'
@@ -125,7 +127,7 @@ export async function rasterizeSlideNode(
         </Stage>,
       )
     })
-    await new Promise((r) => requestAnimationFrame(r))
+    await nextFrame()
     const href = stage.toDataURL({ mimeType: 'image/png', pixelRatio, x, y, width: w, height: h })
     return { href, x, y, w, h }
   } finally {

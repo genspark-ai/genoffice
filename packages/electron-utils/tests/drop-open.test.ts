@@ -248,6 +248,22 @@ describe('installDropOpenBridge', () => {
     }
   })
 
+  it('forwards the tab id resolved from the drop target with the file paths', () => {
+    electronMocks.getPathForFile.mockReturnValue('/tmp/report.docx')
+    const win = fakeWindow()
+    const target = new EventTarget()
+    const getTargetTabId = vi.fn(() => 't1')
+    ;(globalThis as GlobalWithWindow).window = win
+    installDropOpenBridge(getTargetTabId)
+    try {
+      win.fire('drop', { ...fileDrag(['report.docx']), target })
+      expect(getTargetTabId).toHaveBeenCalledWith(target)
+      expect(electronMocks.send).toHaveBeenCalledWith(DROP_OPEN_CHANNEL, ['/tmp/report.docx'], 't1')
+    } finally {
+      uninstall(win)
+    }
+  })
+
   it('records a page-claimed drop in the ledger but never opens it', async () => {
     electronMocks.getPathForFile.mockImplementation((f: { name: string }) => `/tmp/${f.name}`)
     const win = install()

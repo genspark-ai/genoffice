@@ -32,13 +32,13 @@ describe('buildChartexPartXml', () => {
     expect(display.series).toEqual([{ name: 'Amount', values: [100, -40, 60] }])
   })
 
-  it('a treemap and a sunburst size by the value and have no axes; the rest plot it on two', () => {
+  it('a treemap and a sunburst size by the value and have no axes; a funnel has only the category axis', () => {
     const treemap = buildChartexPartXml({ kind: 'pie', ...DATA }, 'treemap')
     expect(treemap).toContain('<cx:numDim type="size">')
     expect(treemap).not.toContain('<cx:axis ')
     const funnel = buildChartexPartXml({ kind: 'bar', ...DATA }, 'funnel')
     expect(funnel).toContain('<cx:numDim type="val">')
-    expect(funnel.match(/<cx:axis /g)).toHaveLength(2)
+    expect(funnel.match(/<cx:axis /g)).toHaveLength(1)
   })
 
   it('a histogram bins its clustered columns; a Pareto adds the line on a percentage axis', () => {

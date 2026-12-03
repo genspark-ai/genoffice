@@ -54,7 +54,7 @@ describe('parseChartExXml', () => {
   })
 
   it('unsupported layoutId returns null', () => {
-    expect(parseChartExXml(FUNNEL.replace('layoutId="funnel"', 'layoutId="waterfall"'))).toBeNull()
+    expect(parseChartExXml(FUNNEL.replace('layoutId="funnel"', 'layoutId="regionMap"'))).toBeNull()
   })
 
   it('caps hostile ptCount and ignores negative idx', () => {
@@ -68,5 +68,88 @@ describe('parseChartExXml', () => {
     expect(m.categories?.length).toBeLessThanOrEqual(10000)
     expect(m.categories?.[0]).toBe('C1')
     expect((m as { categories?: string[] }).categories).not.toContain('NEG')
+  })
+
+  const part = (series: string, extra = '') =>
+    '<cx:chartSpace xmlns:cx="http://schemas.microsoft.com/office/drawing/2014/chartex">' +
+    '<cx:chartData><cx:data id="0"><cx:strDim type="cat"><cx:lvl ptCount="4">' +
+    '<cx:pt idx="0">A</cx:pt><cx:pt idx="1">B</cx:pt><cx:pt idx="2">A</cx:pt><cx:pt idx="3">C</cx:pt>' +
+    '</cx:lvl></cx:strDim><cx:numDim type="val"><cx:lvl ptCount="4">' +
+    '<cx:pt idx="0">5</cx:pt><cx:pt idx="1">-3</cx:pt><cx:pt idx="2">8</cx:pt><cx:pt idx="3">10</cx:pt>' +
+    `</cx:lvl></cx:numDim></cx:data>${extra}</cx:chartData>` +
+    `<cx:chart><cx:plotArea><cx:plotAreaRegion>${series}</cx:plotAreaRegion>` +
+    '<cx:axis id="0"><cx:catScaling gapWidth="0.5"/></cx:axis><cx:axis id="1"><cx:valScaling/></cx:axis>' +
+    '</cx:plotArea></cx:chart></cx:chartSpace>'
+  const ser = (layoutId: string, layoutPr = '', dataId = 0) =>
+    `<cx:series layoutId="${layoutId}"><cx:tx><cx:txData><cx:v>S${dataId}</cx:v></cx:txData></cx:tx>` +
+    `<cx:dataId val="${dataId}"/>${layoutPr ? `<cx:layoutPr>${layoutPr}</cx:layoutPr>` : ''}</cx:series>`
+
+  it('waterfall: the points named as subtotals, the gap between columns, the series name', () => {
+    const m = parseChartExXml(
+      part(ser('waterfall', '<cx:subtotals><cx:idx val="3"/><cx:idx val="9"/></cx:subtotals>')),
+    )!
+    expect(m.kind).toBe('waterfall')
+    expect(m.waterfall).toEqual({ subtotals: [3] })
+    expect(m.gapWidthPct).toBe(50)
+    expect(m.series[0]).toMatchObject({ name: 'S0', values: [5, -3, 8, 10] })
+  })
+
+  it('a clusteredColumn is a histogram with its bins; with a paretoLine beside it, a Pareto', () => {
+    const histogram = parseChartExXml(
+      part(
+        ser(
+          'clusteredColumn',
+          '<cx:binning intervalClosed="l"><cx:binCount val="3"/></cx:binning>',
+        ),
+      ),
+    )!
+    expect(histogram.kind).toBe('histogram')
+    expect(histogram.histogram).toEqual({ closedRight: false, binCount: 3 })
+    const pareto = parseChartExXml(
+      part(
+        ser('clusteredColumn', '<cx:aggregation/>') +
+          '<cx:series layoutId="paretoLine" ownerIdx="0"><cx:axisId val="2"/></cx:series>',
+      ),
+    )!
+    expect(pareto.kind).toBe('pareto')
+    expect(pareto.series).toHaveLength(1)
+  })
+
+  it('bins with an overflow, and a Pareto over bins, keep the chip', () => {
+    expect(parseChartExXml(part(ser('clusteredColumn', '<cx:binning overflow="9"/>')))).toBeNull()
+    expect(
+      parseChartExXml(
+        part(
+          ser('clusteredColumn', '<cx:binning intervalClosed="r"/>') +
+            '<cx:series layoutId="paretoLine" ownerIdx="0"/>',
+        ),
+      ),
+    ).toBeNull()
+  })
+
+  it('box and whisker: every series with its own data, the quartile method and what is shown', () => {
+    const second =
+      '<cx:data id="1"><cx:numDim type="val"><cx:lvl ptCount="2">' +
+      '<cx:pt idx="0">1</cx:pt><cx:pt idx="1">2</cx:pt></cx:lvl></cx:numDim></cx:data>'
+    const pr =
+      '<cx:visibility meanLine="1" meanMarker="0" outliers="1"/><cx:statistics quartileMethod="inclusive"/>'
+    const m = parseChartExXml(part(ser('boxWhisker', pr) + ser('boxWhisker', pr, 1), second))!
+    expect(m.kind).toBe('boxWhisker')
+    expect(m.series.map((s) => s.values)).toEqual([
+      [5, -3, 8, 10],
+      [1, 2],
+    ])
+    expect(m.boxWhisker).toEqual({
+      exclusive: false,
+      meanMarker: false,
+      meanLine: true,
+      outliers: true,
+    })
+  })
+
+  it('treemap: the same hierarchy and sizes a sunburst reads', () => {
+    const m = parseChartExXml(part(ser('treemap')))!
+    expect(m.kind).toBe('treemap')
+    expect(m.sunburst).toEqual({ levels: [['A', 'B', 'A', 'C']], sizes: [5, -3, 8, 10] })
   })
 })

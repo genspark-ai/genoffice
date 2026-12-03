@@ -118,7 +118,7 @@ test.describe('docs table operations', () => {
       // ---- double border via Table Design: Line Style, then Borders ▾ › All Borders
       await editorPage.locator('.ribbon-tab', { hasText: 'Table Design' }).click()
       await editorPage.getByRole('button', { name: 'Line Style' }).click()
-      await editorPage.locator('.tbl-pen-menu button[aria-label="double"]').click()
+      await editorPage.locator('.tbl-pen-menu button[aria-label="Double line"]').click()
       await editorPage.locator('.rb-big-split-caret', { hasText: 'Borders' }).click()
       await editorPage.locator('.layout-menu button', { hasText: 'All Borders' }).click()
       await expect(cell(0, 3)).toHaveCSS('border-top-style', 'double')

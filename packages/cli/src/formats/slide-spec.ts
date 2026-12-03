@@ -3,6 +3,8 @@ import { basename, extname, join, resolve } from 'node:path'
 import {
   auditDeck,
   buildDeckPptx,
+  expandDeckLayout,
+  parseDeckStyle,
   checkPageAgainstOutline,
   offPaletteColors,
   parseDeckSpec,
@@ -39,6 +41,28 @@ import { loadPdfium } from './pdf'
  */
 const metrics = new HeuristicMetrics()
 
+/**
+ * What the expansion before the parser works with: the metrics, and the deck
+ * style when a `style.json` sits beside the spec or one folder up, so pages can
+ * refer to its text styles, box styles and colors by name.
+ */
+function layoutEnv(dir: string | undefined, ctx: PathContext) {
+  const file =
+    dir === undefined
+      ? undefined
+      : [join(dir, 'style.json'), join(dir, '..', 'style.json')].find(
+          (p) => existsSync(p) && statSync(p).isFile(),
+        )
+  if (!file) return { fontMetrics: metrics }
+  const parsed = parseDeckStyle(
+    readFileSync(assertAllowed(resolve(file), ctx.env, 'read'), 'utf-8'),
+  )
+  if (!parsed.ok) {
+    throw new CliError(EXIT.usage, `${basename(file)}: ${parsed.error}`, undefined, INVALID)
+  }
+  return { fontMetrics: metrics, style: parsed.style }
+}
+
 export interface BuiltDeck {
   bytes: Uint8Array
   pages: number
@@ -70,7 +94,9 @@ export async function buildDeckFromSpec(
   ctx: PathContext,
   specDir?: string,
 ): Promise<BuiltDeck> {
-  const parsed = parseDeckSpec(text, { localImages: true })
+  const parsed = parseDeckSpec(await expandDeckLayout(text, layoutEnv(specDir, ctx)), {
+    localImages: true,
+  })
   if (!parsed.ok) throw new CliError(EXIT.usage, `${source}: ${parsed.error}`, undefined, INVALID)
   const built = await buildDeckPptx(parsed.spec, specDeps(ctx, specDir))
   return {
@@ -118,7 +144,8 @@ export function listPageFiles(dir: string): string[] {
       (f) =>
         extname(f).toLowerCase() === '.json' &&
         !f.startsWith('.') &&
-        f.toLowerCase() !== 'outline.json',
+        f.toLowerCase() !== 'outline.json' &&
+        f.toLowerCase() !== 'style.json',
     )
     .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
     .map((f) => join(dir, f))
@@ -127,7 +154,7 @@ export function listPageFiles(dir: string): string[] {
 /**
  * The other files of the staged deck flow, looked up beside a page (or pages
  * folder) and one level up: `deck/pages/01.json` finds `deck/outline.json` and
- * `deck/style.md`.
+ * `deck/style.json`.
  */
 export interface StageFiles {
   outline?: string
@@ -140,7 +167,8 @@ export function findStageFiles(dir: string, ctx: PathContext): StageFiles {
   const out: StageFiles = {}
   const outline = find('outline.json')
   if (outline) out.outline = assertAllowed(resolve(outline), ctx.env, 'read')
-  const style = find('style.md')
+  // style.md: the sheet decks made before style.json were written from
+  const style = find('style.json') ?? find('style.md')
   if (style) out.style = assertAllowed(resolve(style), ctx.env, 'read')
   return out
 }
@@ -176,7 +204,7 @@ export function stageContext(
     }
   } else {
     out.notes.push(
-      'no style.md beside the page files or one folder up: write the style sheet (colors, fonts, layout library) before the pages',
+      'no style.json beside the page files or one folder up: write the deck style (genoffice guide slides design) before the pages',
     )
   }
   return out
@@ -254,7 +282,10 @@ export async function buildDeckFromDir(
       )
     }
   }
-  const parsed = parseDeckSpec(JSON.stringify({ pages }), { localImages: true })
+  const parsed = parseDeckSpec(
+    await expandDeckLayout(JSON.stringify({ pages }), layoutEnv(dir, ctx)),
+    { localImages: true },
+  )
   if (!parsed.ok) throw new CliError(EXIT.usage, `${dir}: ${parsed.error}`, undefined, INVALID)
   const named = (i: number) => ({ file: basename(files[i]!) })
 
@@ -343,7 +374,11 @@ export async function checkPageSpec(
   ctx: PathContext,
   stage?: { context: StageContext; page: number },
 ): Promise<PageCheck> {
-  const one = parseOnePage(text, source, 'a page file holds exactly')
+  const one = parseOnePage(
+    await expandDeckLayout(text, layoutEnv(dirnameOf(source), ctx)),
+    source,
+    'a page file holds exactly',
+  )
   const built = await buildDeckPptx({ pages: [one.spec] }, specDeps(ctx, dirnameOf(source)))
   const audit = await auditDeckBytes(built.bytes)
   return {
@@ -367,7 +402,11 @@ export async function replaceSlideFromSpec(
   ctx: PathContext,
   stage?: StageContext,
 ): Promise<{ warnings: string[]; imageFailures: string[]; stage?: StageFindings }> {
-  const one = parseOnePage(text, source, 'replace takes')
+  const one = parseOnePage(
+    await expandDeckLayout(text, layoutEnv(dirnameOf(source), ctx)),
+    source,
+    'replace takes',
+  )
   const findings = stage ? stageFindings(one.raw, one.spec, index, stage) : undefined
   const errors = findings?.outline.filter((o) => o.level === 'error') ?? []
   if (errors.length) {

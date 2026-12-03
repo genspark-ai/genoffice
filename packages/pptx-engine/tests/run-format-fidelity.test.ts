@@ -455,3 +455,271 @@ describe('recolor replaces non-srgb fills instead of duplicating solidFill', () 
     expect(nofill).not.toContain('noFill')
   })
 })
+
+describe('underline colour (a:uFill), strike style, offset', () => {
+  const FILLED =
+    '<a:r><a:rPr u="wavy"><a:solidFill><a:srgbClr val="112233"/></a:solidFill>' +
+    '<a:uFill><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:uFill>' +
+    '<a:latin typeface="Arial"/></a:rPr><a:t>x</a:t></a:r>'
+  const restyle = (runXml: string, patch: Parameters<typeof setElementFont>[2]) => {
+    const { slide, el } = parseEl(runXml)
+    expect(setElementFont(slide, el.id, patch)).toBe(true)
+    return { el, out: patchTextElementXml(el, el.anchor.originalXml) }
+  }
+
+  it('reads the colour and keeps its bytes through a text-only edit', () => {
+    const { el } = parseEl(FILLED)
+    const r = el.text!.paragraphs[0]!.runs[0]!
+    expect(r).toMatchObject({ underline: true, underlineStyle: 'wavy', underlineColor: '#FF0000' })
+    r.text = 'y'
+    expect(patchTextElementXml(el, el.anchor.originalXml)).toContain(
+      FILLED.replace('<a:t>x<', '<a:t>y<'),
+    )
+  })
+
+  it('writes a style and a colour onto a run with no properties of its own', () => {
+    const { out } = restyle('<a:r><a:rPr/><a:t>x</a:t></a:r>', {
+      underlineStyle: 'dotted',
+      underlineColor: '#00AA00',
+    })
+    expect(out).toContain(
+      '<a:rPr u="dotted"><a:uFill><a:solidFill><a:srgbClr val="00AA00"/></a:solidFill></a:uFill></a:rPr>',
+    )
+    expect(
+      restyle('<a:r><a:t>x</a:t></a:r>', { underlineStyle: 'dbl', underlineColor: '#00AA00' }).out,
+    ).toMatch(/<a:rPr[^>]* u="dbl"[^>]*><a:uFill>.*<\/a:uFill><\/a:rPr><a:t>x</)
+  })
+
+  it('places a:uFill after the fill, effects and highlight and before the font slots', () => {
+    const { out } = restyle(
+      '<a:r><a:rPr u="sng"><a:solidFill><a:srgbClr val="112233"/></a:solidFill><a:effectLst/>' +
+        '<a:highlight><a:srgbClr val="FFFF00"/></a:highlight><a:latin typeface="Arial"/>' +
+        '<a:hlinkClick r:id="rId2"/></a:rPr><a:t>x</a:t></a:r>',
+      { underlineColor: '#00AA00' },
+    )
+    expect(out).toMatch(
+      /<\/a:highlight><a:uFill>.*<\/a:uFill><a:latin typeface="Arial"\/><a:hlinkClick/,
+    )
+  })
+
+  it('replaces a colour, and drops it for an underline that follows the text or is taken off', () => {
+    expect(restyle(FILLED, { underlineColor: '#0000FF' }).out).toContain(
+      FILLED.replace('FF0000', '0000FF'),
+    )
+    const auto = restyle(FILLED, { underlineColor: null })
+    expect(auto.out).not.toContain('a:uFill')
+    expect(auto.out).toContain('u="wavy"')
+    expect(auto.out).toContain('<a:latin typeface="Arial"/>')
+    const off = restyle(FILLED, { underline: false })
+    expect(off.out).not.toContain('a:uFill')
+    expect(off.out).toContain('u="none"')
+    // an a:uFillTx (follow the text) is the same slot
+    const tx = restyle('<a:r><a:rPr u="sng"><a:uFillTx/></a:rPr><a:t>x</a:t></a:r>', {
+      underlineColor: '#00AA00',
+    })
+    expect(tx.out).not.toContain('a:uFillTx')
+    expect(tx.out).toContain('<a:uFill><a:solidFill><a:srgbClr val="00AA00"/>')
+  })
+
+  it('leaves a colour unset on a run that is not underlined', () => {
+    const { el, out } = restyle('<a:r><a:rPr/><a:t>x</a:t></a:r>', { underlineColor: '#00AA00' })
+    expect(el.text!.paragraphs[0]!.runs[0]!.underlineColor).toBeUndefined()
+    expect(out).not.toContain('a:uFill')
+  })
+
+  it('a rebuilt run carries the colour in schema order', () => {
+    const { slide, el } = parseEl(FILLED)
+    setElementFont(slide, el.id, { underlineColor: '#0000FF' })
+    el.text!.paragraphs[0]!.runs.push({ text: ' added' }) // forces the rebuild path
+    const out = patchTextElementXml(el, el.anchor.originalXml)
+    expect(out).toMatch(
+      /u="wavy"[^>]*><a:solidFill><a:srgbClr val="112233"\/><\/a:solidFill><a:uFill><a:solidFill><a:srgbClr val="0000FF"\/><\/a:solidFill><\/a:uFill><a:latin typeface="Arial"/,
+    )
+  })
+
+  it('writes a double strikethrough and turns it back to a single one', () => {
+    const dbl = restyle('<a:r><a:rPr/><a:t>x</a:t></a:r>', { strikeStyle: 'dblStrike' })
+    expect(dbl.out).toContain('strike="dblStrike"')
+    expect(dbl.el.text!.paragraphs[0]!.runs[0]).toMatchObject({
+      strike: true,
+      strikeStyle: 'dblStrike',
+    })
+    const sng = restyle('<a:r><a:rPr strike="dblStrike"/><a:t>x</a:t></a:r>', {
+      strikeStyle: 'sngStrike',
+    })
+    expect(sng.out).toContain('strike="sngStrike"')
+    expect(
+      restyle('<a:r><a:rPr strike="dblStrike"/><a:t>x</a:t></a:r>', { strike: false }).out,
+    ).toContain('strike="noStrike"')
+  })
+
+  it('writes the offset in thousandths of a percent, and 0 only over an offset the run had', () => {
+    expect(restyle('<a:r><a:rPr/><a:t>x</a:t></a:r>', { baselinePct: 30 }).out).toContain(
+      'baseline="30000"',
+    )
+    expect(
+      restyle('<a:r><a:rPr baseline="30000"/><a:t>x</a:t></a:r>', { baselinePct: -25 }).out,
+    ).toContain('baseline="-25000"')
+    expect(
+      restyle('<a:r><a:rPr baseline="30000"/><a:t>x</a:t></a:r>', { baselinePct: 0 }).out,
+    ).toContain('baseline="0"')
+    expect(restyle('<a:r><a:rPr/><a:t>x</a:t></a:r>', { baselinePct: 0 }).out).not.toContain(
+      'baseline',
+    )
+  })
+})
+
+describe('an East Asian face of its own (a:ea)', () => {
+  const reface = (runXml: string, patch: Parameters<typeof setElementFont>[2]) => {
+    const { slide, el } = parseEl(runXml)
+    expect(setElementFont(slide, el.id, patch)).toBe(true)
+    return { el, out: patchTextElementXml(el, el.anchor.originalXml) }
+  }
+
+  it('sets a:ea next to a:latin and leaves the Latin and complex-script faces', () => {
+    const { el, out } = reface(
+      '<a:r><a:rPr><a:latin typeface="Arial"/><a:cs typeface="Amiri"/></a:rPr><a:t>x\u4e2d</a:t></a:r>',
+      { eaFontFamily: 'SimSun' },
+    )
+    expect(out).toContain(
+      '<a:latin typeface="Arial"/><a:ea typeface="SimSun"/><a:cs typeface="Amiri"/>',
+    )
+    // East Asian text now draws with it, its Latin characters with a:latin
+    expect(el.text!.paragraphs[0]!.runs[0]).toMatchObject({
+      fontFamily: 'SimSun',
+      latinFamily: 'Arial',
+      latinFont: 'Arial',
+      eaFont: 'SimSun',
+    })
+  })
+
+  it('replaces the face a run already names, attributes kept', () => {
+    const { out } = reface(
+      '<a:r><a:rPr><a:latin typeface="Arial"/><a:ea typeface="KaiTi" charset="-122"/></a:rPr><a:t>x</a:t></a:r>',
+      { eaFontFamily: 'SimSun' },
+    )
+    expect(out).toContain('<a:latin typeface="Arial"/><a:ea typeface="SimSun" charset="-122"/>')
+  })
+
+  it('a run that names no face gets only a:ea, so its Latin text keeps following the theme', () => {
+    const bare = reface('<a:r><a:rPr sz="1800"/><a:t>x</a:t></a:r>', { eaFontFamily: 'SimSun' })
+    expect(bare.out).toContain('<a:rPr sz="1800"><a:ea typeface="SimSun"/></a:rPr>')
+    expect(bare.out).not.toContain('a:latin')
+    expect(bare.el.text!.paragraphs[0]!.runs[0]!.fontFamily).not.toBe('SimSun')
+    const none = reface('<a:r><a:t>x</a:t></a:r>', { eaFontFamily: 'SimSun' })
+    expect(none.out).toMatch(/<a:rPr[^>]*><a:ea typeface="SimSun"\/><\/a:rPr><a:t>x</)
+    expect(none.out).not.toContain('a:latin')
+  })
+
+  it('goes before a hyperlink and after an underline fill', () => {
+    const { out } = reface(
+      '<a:r><a:rPr u="sng"><a:uFill><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:uFill>' +
+        '<a:hlinkClick r:id="rId2"/></a:rPr><a:t>x</a:t></a:r>',
+      { eaFontFamily: 'SimSun' },
+    )
+    expect(out).toContain('</a:uFill><a:ea typeface="SimSun"/><a:hlinkClick')
+  })
+
+  it('set together with a font: the font goes to a:latin, the Asian face to a:ea', () => {
+    const { out } = reface(
+      '<a:r><a:rPr><a:latin typeface="Calibri"/><a:ea typeface="KaiTi"/></a:rPr><a:t>x\u4e2d</a:t></a:r>',
+      { fontFamily: 'Arial', eaFontFamily: 'SimSun' },
+    )
+    expect(out).toContain('<a:latin typeface="Arial"/><a:ea typeface="SimSun"/>')
+  })
+
+  it('reopens as set, and a rebuilt run carries both faces', () => {
+    const { slide, el } = parseEl(
+      '<a:r><a:rPr><a:latin typeface="Arial"/></a:rPr><a:t>x\u4e2d</a:t></a:r>',
+    )
+    setElementFont(slide, el.id, { eaFontFamily: 'SimSun' })
+    el.text!.paragraphs[0]!.runs.push({ text: ' added' }) // forces the rebuild path
+    const out = patchTextElementXml(el, el.anchor.originalXml)
+    expect(out).toContain('<a:latin typeface="Arial"/><a:ea typeface="SimSun"/>')
+    const again = parseSlide({
+      path: 'ppt/slides/slide1.xml',
+      slideXml: slideWith(out),
+      ctx: {},
+    }).elements[0] as TextElement
+    expect(again.text!.paragraphs[0]!.runs[0]).toMatchObject({
+      fontFamily: 'SimSun',
+      latinFamily: 'Arial',
+      eaFont: 'SimSun',
+    })
+  })
+})
+
+describe('text outline on a run (<a:rPr><a:ln>)', () => {
+  const PLAIN = '<a:r><a:rPr lang="en" sz="1800"/><a:t>outlined</a:t></a:r>'
+
+  it('setElementFont writes a solid outline before the fill, and null takes it away', () => {
+    const { slide, el } = parseEl(PLAIN)
+    expect(
+      setElementFont(slide, el.id, {
+        color: '#FF0000',
+        outline: { color: '#0000FF', widthEmu: 12700 },
+      }),
+    ).toBe(true)
+    const out = patchTextElementXml(el, el.anchor.originalXml)
+    expect(out).toContain(
+      '<a:ln w="12700"><a:solidFill><a:srgbClr val="0000FF"/></a:solidFill></a:ln>',
+    )
+    expect(out.indexOf('<a:ln ')).toBeLessThan(out.indexOf('<a:srgbClr val="FF0000"/>'))
+
+    const reparsed = parseEl(out.slice(out.indexOf('<a:r>'), out.indexOf('</a:p>')))
+    expect(reparsed.el.text!.paragraphs[0]!.runs[0]!.outline).toEqual({
+      color: '#0000FF',
+      widthEmu: 12700,
+    })
+
+    expect(setElementFont(reparsed.slide, reparsed.el.id, { outline: null })).toBe(true)
+    expect(patchTextElementXml(reparsed.el, reparsed.el.anchor.originalXml)).not.toContain('<a:ln')
+  })
+
+  it('a run with no rPr of its own gets one holding the outline, and it reads back', () => {
+    const { slide, el } = parseEl('<a:r><a:t>bare</a:t></a:r>')
+    expect(setElementFont(slide, el.id, { outline: { color: '#00B050', widthEmu: 19050 } })).toBe(
+      true,
+    )
+    const out = patchTextElementXml(el, el.anchor.originalXml)
+    expect(out).toMatch(
+      /<a:r><a:rPr[^>]*><a:ln w="19050"><a:solidFill><a:srgbClr val="00B050"\/><\/a:solidFill><\/a:ln>/,
+    )
+    const reparsed = parseEl(out.slice(out.indexOf('<a:r>'), out.indexOf('</a:p>')))
+    expect(reparsed.el.text!.paragraphs[0]!.runs[0]!.outline).toEqual({
+      color: '#00B050',
+      widthEmu: 19050,
+    })
+  })
+
+  it('a weight alone keeps the outline colour, and a colour alone keeps the weight', () => {
+    const { slide, el } = parseEl(
+      '<a:r><a:rPr lang="en"><a:ln w="12700"><a:solidFill><a:srgbClr val="0000FF"/></a:solidFill></a:ln></a:rPr><a:t>x</a:t></a:r>',
+    )
+    setElementFont(slide, el.id, { outline: { widthEmu: 38100 } })
+    expect(el.text!.paragraphs[0]!.runs[0]!.outline).toEqual({ color: '#0000FF', widthEmu: 38100 })
+    setElementFont(slide, el.id, { outline: { color: '#FF0000' } })
+    expect(el.text!.paragraphs[0]!.runs[0]!.outline).toEqual({ color: '#FF0000', widthEmu: 38100 })
+  })
+
+  it('a first outline is drawn at 0.75 pt in the text colour; a colour alone states no width', () => {
+    const red = parseEl(
+      '<a:r><a:rPr lang="en"><a:solidFill><a:srgbClr val="C00000"/></a:solidFill></a:rPr><a:t>x</a:t></a:r>',
+    )
+    setElementFont(red.slide, red.el.id, { outline: { widthEmu: 28575 } })
+    expect(red.el.text!.paragraphs[0]!.runs[0]!.outline).toEqual({
+      color: '#C00000',
+      widthEmu: 28575,
+    })
+    const bare = parseEl('<a:r><a:t>x</a:t></a:r>')
+    setElementFont(bare.slide, bare.el.id, { outline: { color: '#112233' } })
+    expect(bare.el.text!.paragraphs[0]!.runs[0]!.outline).toEqual({
+      color: '#112233',
+      widthEmu: 9525,
+      noWidth: true,
+    })
+    const none = parseEl('<a:r><a:t>x</a:t></a:r>')
+    setElementFont(none.slide, none.el.id, { outline: { widthEmu: 12700 } })
+    expect(none.el.text!.paragraphs[0]!.runs[0]!.outline?.widthEmu).toBe(12700)
+  })
+})

@@ -271,7 +271,7 @@ describe('op validation (guided errors)', () => {
 
   it('setTransition rejects unmapped kinds (they would serialize as literal text)', () => {
     const r = runTxn(opened, {
-      ops: [{ op: 'setTransition', target: { slide: 0 }, kind: 'flip' }],
+      ops: [{ op: 'setTransition', target: { slide: 0 }, kind: 'swirl' }],
     })
     expect(r.applied).toBe(false)
     expect(r.failures![0]!.error).toContain('one of')
@@ -1046,9 +1046,9 @@ describe('part addressing (master/layout chrome)', () => {
 })
 
 describe('applyTheme op', () => {
-  it('background fallback does not clobber the explicit color remap', () => {
+  it('explicit fills and inherited backgrounds stay as authored', () => {
     const r0 = runTxn(opened, {
-      ops: [{ op: 'setFill', target: { slide: 0, el: cardId }, fill: '#4472C4' }], // old accent1
+      ops: [{ op: 'setFill', target: { slide: 0, el: cardId }, fill: '#4472C4' }],
     })
     expect(r0.applied).toBe(true)
     const r = runTxn(opened, {
@@ -1058,12 +1058,9 @@ describe('applyTheme op', () => {
     const slideXml = Buffer.from(
       opened.archive.entries.get(opened.deck.slides[0]!.path) as Uint8Array,
     ).toString('utf8')
-    // The remap rebinds the explicit old-accent fill to the scheme slot; the
-    // in-op model refresh must not let a later materialize write the stale
-    // pre-remap bytes back over it
-    expect(slideXml.toUpperCase()).not.toContain('4472C4')
-    // The refreshed model resolves the new theme (master bg -> lt1), so the
-    // fallback correctly leaves inherited backgrounds alone
+    expect(slideXml.toUpperCase()).toContain('4472C4')
+    expect(slideXml).not.toContain('<p:bg>')
+    // The model already resolves the new theme (master bg -> lt1) without a caller-side reparse
     expect(opened.deck.slides[0]!.background).toMatchObject({ color: '#112233' })
   })
 

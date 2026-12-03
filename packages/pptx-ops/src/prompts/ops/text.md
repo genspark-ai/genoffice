@@ -64,14 +64,16 @@ Applies the given properties to every run of the element (or every cell of a
 table) and leaves everything else untouched. Use it for "make the title blue
 and bold" style requests; use `setText` when the words change.
 
-| Field                                | Type        | Notes                                          |
-| ------------------------------------ | ----------- | ---------------------------------------------- |
-| font.fontFamily                      | string      | Omit to keep the theme font (recommended)      |
-| font.fontSizePt                      | number > 0  | Points                                         |
-| font.fontSizeStep                    | {dir, mode} | Relative per run: 'ladder' rung or 'point' ±1  |
-| font.bold, italic, underline, strike | boolean     | Only the keys you pass change                  |
-| font.color                           | `"#RRGGBB"` | Explicit color; clears theme-color inheritance |
-| group                                | string      | Only for a direct child of a group             |
+| Field                                | Type             | Notes                                                         |
+| ------------------------------------ | ---------------- | ------------------------------------------------------------- |
+| font.fontFamily                      | string           | Omit to keep the theme font (recommended)                     |
+| font.fontSizePt                      | number > 0       | Points                                                        |
+| font.fontSizeStep                    | {dir, mode}      | Relative per run: 'ladder' rung or 'point' ±1                 |
+| font.bold, italic, underline, strike | boolean          | Only the keys you pass change                                 |
+| font.color                           | `"#RRGGBB"`      | Explicit color; clears theme-color inheritance                |
+| font.shadow, glow, reflection        | object or `null` | Text effects, shaped as in `setEffects`; `null` removes one   |
+| font.lang, font.noProof              | string, boolean  | Proofing language tag (`"en-US"`); `noProof` skips spelling   |
+| group                                | string           | For a member of a group, at any depth: the top-level group id |
 
 ```json
 {
@@ -110,7 +112,7 @@ bullets, spacing, direction, indent level.
 | format.spaceBeforePt, format.spaceAfterPt | number >= 0                                     | Points                                       |
 | format.rtl                                | boolean                                         | Base direction                               |
 | format.indentDelta                        | 1 or -1                                         | Shift the list level (clamped 0..8)          |
-| group                                     | string                                          | Only for a direct child of a group           |
+| group                                     | string                                          | For a member of a group, at any depth        |
 
 ```json
 {
@@ -131,9 +133,10 @@ Common mistakes
 
 Adds a typeset equation (PowerPoint's own math format) as a centered paragraph
 at the `position` (`"end"`, default, or `"start"`) of a text or shape element,
-or in a new text box at `box` (EMU, unit suffixes allowed). Older readers and
-the GenOffice preview show the linearized text (`E=mc²`); PowerPoint 2010+
-renders the formula. LaTeX subset: `\frac`, `\sqrt[n]`, `^`, `_`,
+or in a new text box at `box` (EMU, unit suffixes allowed; the box PowerPoint
+makes for an equation: no wrap, no insets, sized to its content). PowerPoint
+2010+ and GenOffice draw the formula; older readers show its one-line reading
+(`E=mc^2`). LaTeX subset: `\frac`, `\sqrt[n]`, `^`, `_`,
 `\sum`/`\int`/`\prod` with limits, `\left(` `\right)`, matrices, Greek
 letters, accents, `\text{}`.
 

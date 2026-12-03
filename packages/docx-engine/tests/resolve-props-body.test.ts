@@ -166,13 +166,13 @@ describe('paragraph format from the resolver', () => {
     expect(f.effective!.source.indentLeft).toBe('direct')
   })
 
-  it('a run-less line without a sized mark still takes the dropped empty run size', async () => {
+  it('a dropped empty run never sizes a run-less line, the mark does', async () => {
     const body =
       p('', '<w:r><w:rPr><w:sz w:val="2"/></w:rPr></w:r>') +
       p('<w:rPr><w:sz w:val="16"/></w:rPr>', '<w:r><w:rPr><w:sz w:val="2"/></w:rPr></w:r>') +
       p('', '<w:r><w:rPr><w:sz w:val="2"/></w:rPr><w:t xml:space="preserve"> </w:t></w:r>')
     const doc = await parseDocx(await buildDocx({ bodyXml: body, stylesXml: styles('') }))
-    expect(doc.blocks[0].format?.emptyRunSizeHalfPoints).toBe(2)
+    expect(doc.blocks[0].format?.emptyRunSizeHalfPoints).toBeUndefined()
     expect(doc.blocks[1].format?.emptyRunSizeHalfPoints).toBe(16)
     expect(doc.blocks[2].format?.emptyRunSizeHalfPoints).toBeUndefined()
   })

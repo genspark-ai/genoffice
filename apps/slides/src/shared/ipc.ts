@@ -8,8 +8,21 @@ import type { AiPanelPrefs } from '@genoffice/ui'
  * renderer sends edit intents (text/geometry changes) back to the main process, which applies
  * them to the model and rebuilds the RenderSlide.
  */
-import type { RenderSlide } from '@genoffice/pptx-render'
-import type { CustGeomPathCmd, SlideComment, SectionInfo } from '@genoffice/pptx-engine'
+import type { RenderSlide, TextLine } from '@genoffice/pptx-render'
+import type { NotesMath } from './notes-math'
+import type { CommandId, CommandMenuState } from './commands'
+import type {
+  CustGeomPathCmd,
+  NotesEquation,
+  PictureFormatPatch,
+  SlideComment,
+  SectionInfo,
+} from '@genoffice/pptx-engine'
+import type {
+  SlideTransitionKind,
+  SlideTransitionVariant,
+} from '@genoffice/pptx-engine/transition-kinds'
+import type { AnimPresetKind } from '@genoffice/pptx-engine/anim-presets'
 import type { FontSizeStep } from '@genoffice/pptx-ops/font-size'
 // the font catalog's shape is the store's to declare, not a copy kept in step by hand
 import type { CatalogEntry as FontCatalogEntry } from '@genoffice/electron-utils/font-store'
@@ -34,6 +47,7 @@ import type {
   ScriptEditOp,
   ApplyEditScriptOp,
   LinkTargetOp,
+  ActionTargetOp,
 } from '@genoffice/pptx-ops'
 
 // edit payload types moved to the op package; re-exported so IPC consumers keep one import site
@@ -45,9 +59,26 @@ export type {
   ScriptEditOp,
   ApplyEditScriptOp,
   LinkTargetOp,
+  ActionTargetOp,
 }
 
-export type { SlideComment, SectionInfo } from '@genoffice/pptx-engine'
+export type {
+  SlideComment,
+  SectionInfo,
+  HandoutSetup,
+  NotesPageFrames,
+  NotesPageText,
+  PageHeaderFooter,
+  PageMasterPlaceholder,
+} from '@genoffice/pptx-engine'
+import type {
+  HandoutSetup,
+  NotesPageFrames,
+  NotesPageText,
+  PageHeaderFooter,
+  PageMasterKind,
+  PageMasterPlaceholder,
+} from '@genoffice/pptx-engine'
 
 // Canonical definitions of AI-related types live in @genoffice/ai-provider / @genoffice/agent-core (shared with docs)
 export type {
@@ -70,6 +101,20 @@ export interface AutoSaveDefault {
   updatedAt: number
 }
 
+/** One object an edit reaches: top-level, or a direct child of the group named */
+export interface ElementTarget {
+  sourceId: string
+  groupId?: string
+}
+
+export interface SetEffectsOp {
+  slideIndex: number
+  sourceId: string
+  effects: SetEffectsPatch
+  /** every object to change, as one undo step; without it, `sourceId` alone */
+  targets?: ElementTarget[]
+}
+
 /** Effects patch for setEffects (mirrors pptx-engine's EffectsPatch): null clears an
  * effect, undefined leaves it untouched. Distances/radii in EMU (12700 per pt),
  * colors #RRGGBB or #RRGGBBAA. */
@@ -86,11 +131,61 @@ export interface SetEffectsPatch {
     kxDeg?: number
     kyDeg?: number
     algn?: string
+    /** black written by name, as PowerPoint's shadow gallery does */
+    blackAsPreset?: boolean
+    /** outer shadow that turns with the shape (PowerPoint's presets); left out, it does not */
+    rotWithShape?: boolean
   } | null
-  glow?: { color: string; radius: number } | null
-  /** startA/endPos as 0..1 fractions, blurRad/dist in EMU */
-  reflection?: { blurRad: number; startA: number; endPos: number; dist: number } | null
+  /** `scheme` names the theme colour (accent1…) `color` is, written with PowerPoint's saturation */
+  glow?: { color: string; radius: number; scheme?: string } | null
+  /** startA/endPos/endA as 0..1 fractions, blurRad/dist in EMU; endA is 0.003 when left out */
+  reflection?: {
+    blurRad: number
+    startA: number
+    endPos: number
+    dist: number
+    endA?: number
+  } | null
   softEdge?: number | null
+  /** 3-D rotation: <a:camera prst>, rot in 60,000ths of a degree; null is the flat camera */
+  camera?: {
+    prst: string
+    rot?: { lat: number; lon: number; rev: number }
+    /** field of view, 60,000ths of a degree */
+    fov?: number
+  } | null
+  /** null puts back the three-point rig a scene starts with */
+  lightRig?: { rig: string; dir?: string; rot?: { lat: number; lon: number; rev: number } } | null
+  /** Top bevel <a:bevelT>: preset name, width and height in EMU */
+  bevel?: { prst: string; w?: number; h?: number } | null
+  /** Bottom bevel <a:bevelB> */
+  bevelBottom?: { prst: string; w?: number; h?: number } | null
+  material?: string | null
+  /** Depth <a:sp3d extrusionH> (EMU) */
+  extrusion?: number | null
+  /** a width of 0 writes the contour colour alone */
+  contour?: { w: number; color: string } | null
+}
+
+/** Text Effects on the text of whole objects: run effects plus the body's transform and 3-D */
+export interface TextEffectsPatch {
+  shadow?: SetEffectsPatch['shadow']
+  glow?: SetEffectsPatch['glow']
+  reflection?: SetEffectsPatch['reflection']
+  /** WordArt transform (prstTxWarp name); null removes it */
+  warp?: { prst: string } | null
+  camera?: SetEffectsPatch['camera']
+  bevel?: SetEffectsPatch['bevel']
+  /** depth of the text's 3-D body, which PowerPoint sets with a text bevel */
+  extrusion?: SetEffectsPatch['extrusion']
+}
+
+export type MergeShapesMode = 'union' | 'combine' | 'fragment' | 'intersect' | 'subtract'
+
+export interface SetTextEffectsOp {
+  slideIndex: number
+  targets: ElementTarget[]
+  effects: TextEffectsPatch
 }
 
 export interface OpenResult {
@@ -101,6 +196,53 @@ export interface OpenResult {
   /** Theme body default font (fallback shown in the font box when the selection has no text element) */
   defaultFont?: string
 }
+
+/** a file of the templates folder, as the New from Template gallery shows it */
+export interface TemplateEntry {
+  name: string
+  /** the preview picture the template carries, as a data URL */
+  thumbnail?: string
+}
+
+export interface DeckFileInfo {
+  path: string
+  sizeBytes: number
+  createdMs: number
+  modifiedMs: number
+}
+
+export type CustomPropertyKind = 'text' | 'number' | 'bool' | 'date'
+
+/** File > Properties: the docProps parts by friendly key, and the file itself when it is on disk */
+export interface DeckPropertiesInfo {
+  core: Record<string, string>
+  app: Record<string, string>
+  /** `kind` is null for a stored type the dialog has no type for */
+  custom: Array<{ name: string; value: string; kind: CustomPropertyKind | null }>
+  /** the Content tab: fonts used, themes and a title per slide, as the deck is now */
+  contents: { fonts: string[]; themes: string[]; titles: string[] }
+  file: DeckFileInfo | null
+}
+
+/** a value per key; null removes the property */
+export interface DeckPropertyChanges {
+  core?: Record<string, string | null>
+  app?: Record<string, string | null>
+  custom?: Record<string, string | number | boolean | null>
+  customKinds?: Record<string, CustomPropertyKind>
+}
+
+export interface ReadOnlyState {
+  /** the file asks to be opened read-only (File > Always Open Read-Only) */
+  recommended: boolean
+  /** this session is read-only: no edit is applied */
+  readOnly: boolean
+  /** the recommendation has been answered in this session */
+  asked: boolean
+}
+
+export type FileMoveResult =
+  { ok: true; path: string } | { ok: false; error: 'missing' | 'badName' | 'exists' | 'failed' }
 
 // ---- Chat attachments (local files fed to the agent via tools; structure copied from apps/docs) ----
 
@@ -227,8 +369,37 @@ export interface SetElementFontOp {
   strike?: boolean
   /** Font color #RRGGBB */
   color?: string
+  /** Character casing; 'none' overrides an inherited one */
+  cap?: 'none' | 'small' | 'all'
+  /** Character spacing in points (0 = normal, negative = condensed) */
+  letterSpacingPt?: number
+  /** kerning threshold in points; 0 turns kerning off */
+  kernPt?: number
+  /** Underline style (a:rPr u value) and colour (null = the text's own) */
+  underlineStyle?: string
+  underlineColor?: string | null
+  strikeStyle?: 'sngStrike' | 'dblStrike'
+  /** Superscript / subscript offset in percent (0 = neither) */
+  baselinePct?: number
+  /** East Asian face, leaving the Latin one as it is */
+  eaFontFamily?: string
+  /** Proofing language (a BCP 47 tag) and whether the spelling check skips the text */
+  lang?: string
+  noProof?: boolean
+  /** children of selected groups, changed in the same undo step as `sourceIds` */
+  members?: Array<Required<ElementTarget>>
+  /** the one item of the real diagram in `sourceIds` the pick is for; every item when left out */
+  smartArtNode?: number[]
+  /** Text outline (EMU width); null removes it */
+  outline?: { color?: string; widthEmu?: number } | null
+  /** Text effects on every run; null removes one */
+  shadow?: SetEffectsPatch['shadow']
+  glow?: SetEffectsPatch['glow']
+  reflection?: SetEffectsPatch['reflection']
   /** In-group editing: all sourceIds are direct children of that group */
   groupId?: string
+  /** a single table in sourceIds: only these cells */
+  cells?: Array<{ row: number; col: number }>
 }
 
 /**
@@ -239,6 +410,10 @@ export interface SetElementFontOp {
 export interface SetElementParagraphFormatOp {
   slideIndex: number
   sourceIds: string[]
+  /** children of selected groups, changed in the same undo step as `sourceIds` */
+  members?: Array<Required<ElementTarget>>
+  /** a single table in sourceIds: only these cells */
+  cells?: Array<{ row: number; col: number }>
   /** 'char' bullet dot / 'number' numbered / 'blip' picture / 'none' explicitly none */
   bullet?: 'char' | 'number' | 'blip' | 'none'
   /** Custom bullet character (with bullet: 'char'; defaults to '•') */
@@ -259,6 +434,11 @@ export interface SetElementParagraphFormatOp {
   bulletColor?: string
   /** Line spacing (%, 100 = single) */
   lineSpacingPct?: number
+  /** Exact line spacing (pt) */
+  lineSpacingPt?: number
+  /** Left indent and first-line indent (EMU; a negative first-line indent hangs) */
+  marLEmu?: number
+  indentEmu?: number
   /** Space before / after (pt) */
   spaceBeforePt?: number
   spaceAfterPt?: number
@@ -301,9 +481,25 @@ export interface MasterPartItem {
   slide: RenderSlide
 }
 
+/** Which master the editing view is on: the slide master with its layouts, or one of the page masters */
+export type MasterViewKind = 'slide' | PageMasterKind
+
 export interface MasterEnterResult {
+  view: MasterViewKind
   /** master first, its layouts after; on entry the main process has already set items[0] as the edit target */
   items: MasterPartItem[]
+}
+
+export interface NotesFramesInfo {
+  frames: NotesPageFrames
+  /** false when the deck has no notes master and the frames are the default master's */
+  fromMaster: boolean
+}
+
+/** Show or hide one placeholder of the notes or handout master being edited */
+export interface MasterSetPlaceholderOp {
+  placeholder: PageMasterPlaceholder
+  visible: boolean
 }
 
 export interface MasterEditTextOp {
@@ -371,6 +567,24 @@ export interface FindReplaceOp {
 export type InsertKind = 'textbox' | (string & {})
 
 /** Add-element intent: pixel coordinates (relative to the fitWidth viewport); the main process converts back to EMU. */
+/** Where the text holding an equation is, when it is not a shape of the slide itself */
+export interface EquationPlace {
+  /** sourceId is a member of this group */
+  groupId?: string
+  /** sourceId is a table, the text is this cell's */
+  cell?: { row: number; col: number }
+}
+
+export interface InsertEquationOp {
+  slideIndex: number
+  latex: string
+  xPx: number
+  yPx: number
+  wPx: number
+  hPx: number
+  fitWidthPx: number
+}
+
 export interface AddElementOp {
   slideIndex: number
   kind: InsertKind
@@ -436,6 +650,8 @@ export interface EditFillOp {
   fill: string | GradientFillSpec
   /** In-group editing: sourceId is a direct child of that group */
   groupId?: string
+  /** the one item of a real diagram the pick is for; every item when left out */
+  smartArtNode?: number[]
 }
 
 /**
@@ -469,6 +685,8 @@ export interface EditStrokeOp {
   } | null
   /** In-group editing: sourceId is a direct child of that group */
   groupId?: string
+  /** the one item of a real diagram the pick is for; every item when left out */
+  smartArtNode?: number[]
 }
 
 /**
@@ -548,8 +766,7 @@ export interface AddTableOp {
 
 /**
  * Apply a theme (Design tab theme gallery): rewrite the color/font scheme in the package's
- * theme*.xml (scheme-referenced colors follow), and remap the deck's explicit colors wholesale
- * to the new theme palette; the main process reparses and sends back the full RenderSlide set.
+ * theme*.xml (scheme-referenced colors follow, explicit ones stay); the main process reparses and sends back the full RenderSlide set.
  */
 export interface ApplyThemeOp {
   /** Theme name (written into clrScheme name) */
@@ -561,24 +778,76 @@ export interface ApplyThemeOp {
   fitWidthPx: number
 }
 
-export type TransitionKind =
-  | 'none'
-  | 'morph'
-  | 'fade'
-  | 'push'
-  | 'wipe'
-  | 'split'
-  | 'circle'
-  | 'cover'
-  | 'pull'
-  | 'dissolve'
-  | 'zoom'
-  | 'random'
+/** Design > Variants: the theme's colour scheme alone, fonts and layouts as they are */
+export interface SetThemeColorsOp {
+  name: string
+  /** dk1/lt1/dk2/lt2/accent1..6/hlink/folHlink -> RRGGBB */
+  colors: Record<string, string>
+  fitWidthPx: number
+}
+
+export interface ReplaceFontOp {
+  from: string
+  to: string
+  fitWidthPx: number
+}
+
+/** Slide Show > Set Up Show, as the deck's show properties store it */
+export interface ShowSetup {
+  loop: boolean
+  showNarration: boolean
+  showAnimation: boolean
+  useTimings: boolean
+  /** 1-based first and last slide to play; null plays all, or the custom show */
+  range: { start: number; end: number } | null
+  /** id of the custom show to play */
+  customShow: number | null
+  type: 'speaker' | 'window' | 'kiosk'
+}
+
+/** A custom show as the deck's presentation part lists it */
+export interface StoredCustomShow {
+  id: number
+  name: string
+  /** slide indexes in play order */
+  slideIndexes: number[]
+}
+
+export type TransitionKind = SlideTransitionKind
+
+/** The choice a transition is set to (Transitions > Effect Options). */
+export type TransitionVariant = SlideTransitionVariant
+
+/** Everything the Transitions tab and the show read about one slide's transition. */
+export interface TransitionInfo {
+  kind: TransitionKind
+  /** null when the kind has no choices, or the file has one the app does not list */
+  variant: TransitionVariant | null
+  /** ms; null when the file leaves it to the effect */
+  durationMs: number | null
+  advanceOnClick: boolean
+  advanceMs: number | null
+  /** the sound the slide change starts; left out, none */
+  sound?: TransitionSound
+}
+
+/** Transitions > Sound: a WAV kept in the deck, or PowerPoint's Stop Previous Sound. */
+export type TransitionSound =
+  { kind: 'none' } | { kind: 'stop' } | { kind: 'file'; name: string; loop: boolean }
+
+export interface SetTransitionSoundOp {
+  slideIndex: number
+  /** left out when only `loop` changes */
+  sound?: 'none' | 'stop' | { name: string; wavBase64: string }
+  /** Loop Until Next Sound, on the sound the slide has */
+  loop?: boolean
+}
 
 // ── Shape animations (the "Animations" tab) ──────────────────────────
 
-/** Reveal direction for the directional effects. 'bottom' reveals upward (default). */
-export type AnimDirection = 'top' | 'bottom' | 'left' | 'right'
+/** Reveal direction for the directional effects. 'bottom' reveals upward (default); the corners are fly only. */
+export type AnimDirection =
+  'top' | 'bottom' | 'left' | 'right' | 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight'
 
 export type AnimEffectKind =
   | 'appear'
@@ -605,6 +874,8 @@ export type AnimEffectKind =
   | 'mediaPlay'
   | 'mediaPause'
   | 'mediaStop' // media commands on a video/audio shape
+  // the rest of PowerPoint's galleries, each written and played from its own behaviours
+  | AnimPresetKind
 
 export type AnimTrigger = 'onClick' | 'withPrev' | 'afterPrev'
 
@@ -619,11 +890,43 @@ export interface AnimationItem {
   delayMs: number
   /** Path when effect='motionPath' (SVG subset M/L/C/Z, coordinates 0..1 relative to slide width/height) */
   motionPath?: string
+  /** PowerPoint's preset path the effect is (its presetID), while motionPath is still that preset's */
+  pathPreset?: number
   /** Wipe/fly direction (enters only when the engine models one); the player reads it
    *  so a top wipe does not play bottom-up. Defaults per effect when absent. */
   direction?: AnimDirection
   /** Per-paragraph animation: 0-based paragraph number; default = the whole shape */
   paragraph?: number
+  /** Trigger > On Click of: the object whose click plays the effect, outside the slide's own order */
+  triggerId?: string
+  /** that object's name (filled by the main process) */
+  triggerName?: string
+  /**
+   * The effect's own XML, for one the file wrote differently from what `effect` writes:
+   * it is saved back as it came and played from its behaviours. Whatever changes the
+   * effect itself (another target, length, direction, paragraph) drops it.
+   */
+  presetXml?: string
+  /** The theme colours an effect that names one plays with (slot -> RRGGBB) */
+  schemeColors?: Record<string, string>
+  /** Letters or words of the target's text, for an effect built by letter or by word (filled by the main process) */
+  buildUnits?: number
+  /** Intervals from the first piece's start to the last one's, when not one per piece (filled by the main process) */
+  buildSteps?: number
+  /** The target of a built effect draws a fill or a line of its own (filled by the main process) */
+  buildBody?: boolean
+  /** The target's text laid out in the font styles the effect passes through (filled by the main process) */
+  textVariants?: AnimTextVariant[]
+}
+
+/** A text laid out again with a font style an effect gives it: the lines as they then break. */
+export interface AnimTextVariant {
+  bold?: boolean
+  italic?: boolean
+  font?: string
+  /** The font size as a multiple of the text's own */
+  size: number
+  lines: TextLine[]
 }
 
 /** Element pairing key for Morph transitions: cNvPr id / name are stable across pages; sourceId is per-page temporary. */
@@ -633,16 +936,35 @@ export interface ShapeKey {
   name: string
 }
 
+export type NativeClipboardOp = 'cut' | 'copy' | 'paste' | 'pasteAndMatchStyle'
+
+export interface ClipboardContents {
+  /** 'slide' and 'elements' mean the last copy was made in this app */
+  source: 'slide' | 'elements' | 'external'
+  image: boolean
+  text: boolean
+}
+
 /** Overwrite-set the whole page's animation list (add/remove/reorder/param changes all use this). */
 export interface SetAnimationsOp {
   slideIndex: number
-  items: Array<Omit<AnimationItem, 'targetName'>>
+  items: Array<Omit<AnimationItem, 'targetName' | 'triggerName'>>
 }
 
 /** Set the transition effect; slideIndex=-1 applies to all pages. */
 export interface SetTransitionOp {
   slideIndex: number
   kind: TransitionKind
+  variant?: TransitionVariant
+}
+
+/** Change parts of the transition a slide already has; keys left out stay. advanceMs null clears the timed advance. */
+export interface SetTransitionOptionsOp {
+  slideIndex: number
+  variant?: TransitionVariant
+  durationMs?: number
+  advanceOnClick?: boolean
+  advanceMs?: number | null
 }
 
 /** Batch-write each page's auto-advance time (<p:transition advTm>, ms; ms=null clears). Used by rehearsal timing save. */
@@ -655,6 +977,12 @@ export interface ShowTiming {
   advanceMs: number | null
   /** Element ids of the slide's recorded narration pictures, hidden during the show */
   narrationIds: string[]
+  /** false when the slide's "On Mouse Click" is off; left out, a click moves on */
+  advanceOnClick?: boolean
+  /** direction and duration the slide's transition is set to; left out, the kind's own */
+  transition?: Pick<TransitionInfo, 'variant' | 'durationMs'>
+  /** the sound the slide change starts or stops; left out, none */
+  sound?: TransitionSound
 }
 
 /** Slide Show > Record: each recorded slide's narration (16-bit WAV) and time on screen. */
@@ -773,6 +1101,28 @@ export interface DeckChange {
   order?: string[]
 }
 
+/** A deck opened beside the session to take slides from (no slides: it could not be read) */
+export interface ReuseSource {
+  path: string
+  slides: RenderSlide[]
+}
+
+export interface ReuseInsertOp {
+  /** indexes into the source deck, in the order they are inserted */
+  slideIndexes: number[]
+  afterIndex: number
+  fitWidthPx: number
+  /** bring the source layout, master and theme along instead of taking this deck's */
+  keepSource: boolean
+}
+
+export interface ImportOutlineOp {
+  afterIndex: number
+  fitWidthPx: number
+}
+
+export type ImportOutlineResult = PasteSlideResult | { error: 'unreadable' | 'empty' }
+
 export interface PasteSlideResult extends SlideUpdate {
   /** First pasted slide ('picture': the anchor slide the bitmaps landed on) */
   index: number
@@ -828,12 +1178,145 @@ export interface ReorderElementOp {
   dir: ReorderDirection
 }
 
+/** One row of the Selection Pane: a top-level object of a slide, frontmost first. */
+export interface SlideObjectRow {
+  /** the render node's sourceId; a hidden object has no node */
+  sourceId: string
+  name: string
+  hidden: boolean
+  kind: string
+  locked: boolean
+  /** what the object keeps when an edit re-reads the slide and renews `sourceId` */
+  key?: string
+  /** a group's members, frontmost first */
+  children?: SlideObjectChildRow[]
+}
+/** A member of a group in the Selection Pane, frontmost first among the members of its group */
+export interface SlideObjectChildRow {
+  /** the render node's sourceId; a hidden member has no node and takes `nv:<nvId>` */
+  sourceId: string
+  /** the `id` of the member's `<p:cNvPr>`: what names it to `editGroupMember` */
+  nvId: string
+  name: string
+  kind: string
+  hidden: boolean
+  locked: boolean
+  children?: SlideObjectChildRow[]
+}
+/**
+ * Members of a top-level group renamed, hidden, locked or moved among the members of
+ * their own group (`to`: the place there, 0 = back), as one undo step. Each of `members`
+ * is a sourceId or an nvId.
+ */
+export interface EditGroupMemberOp {
+  slideIndex: number
+  groupId: string
+  members: string[]
+  edit: { name: string } | { hidden: boolean } | { locked: boolean } | { to: number }
+}
+export interface SetObjectsLockedOp {
+  slideIndex: number
+  sourceIds: string[]
+  locked: boolean
+  /** Size > Lock aspect ratio rather than Lock */
+  aspect?: boolean
+}
+/** Moves one top-level object to a place in the stacking order (0 = back) */
+export interface MoveObjectOp {
+  slideIndex: number
+  sourceId: string
+  toIndex: number
+}
+/** A whole new stacking order for the slide, back to front; every top-level object once */
+export interface SetObjectOrderOp {
+  slideIndex: number
+  sourceIds: string[]
+}
+/** A drawing guide: `v` runs top to bottom; `pos` is the fraction of the slide's width or height */
+export interface ViewGuide {
+  axis: 'v' | 'h'
+  pos: number
+  /** the guide's own XML in the file (its colour), carried back unchanged */
+  inner?: string
+  /** `#RRGGBB` when the file names a plain colour; sent back changed, it becomes the guide's colour */
+  color?: string
+  /** false for a guide the file does not mark as drawn by hand; carried back unchanged */
+  userDrawn?: boolean
+}
+/** Grid and Guides as the file keeps them */
+export interface DeckViewSettings {
+  /** what a file written with the flag says; null when it has none and the app's own choice holds */
+  showGuides: boolean | null
+  snapToGrid: boolean
+  /** the grid spacing as a fraction of the slide's width */
+  gridSpacing: number
+  /** the same spacing in EMU, for the Grid Options dialog */
+  gridSpacingEmu: number
+  guides: ViewGuide[] | null
+}
+export interface SetViewSettingsOp {
+  snapToGrid?: boolean
+  gridSpacingEmu?: number
+  guides?: ViewGuide[]
+}
+/** the guides a slide shows from its layout and its master, or a layout from its master; not editable there */
+export interface InheritedGuides {
+  layout: ViewGuide[]
+  master: ViewGuide[]
+}
+export interface SetObjectsHiddenOp {
+  slideIndex: number
+  sourceIds: string[]
+  hidden: boolean
+}
+export interface RenameObjectOp {
+  slideIndex: number
+  sourceId: string
+  name: string
+}
+export type { PictureFormatPatch }
+/** Corrections, Color, Picture Styles and Reset Picture on the Picture Format tab */
+export interface FormatPictureOp {
+  slideIndex: number
+  sourceId: string
+  patch: PictureFormatPatch
+  /** the renderer could not measure the image: `patch.size` takes its height from the image part */
+  sizeFromImage?: boolean
+  /** every picture the pick reaches (default: `sourceId` alone), each with its own baked image */
+  targets?: Array<
+    ElementTarget & {
+      baked?: { base64: string; ext: string }
+      imageEffects?: PictureFormatPatch['imageEffects']
+    }
+  >
+}
+export interface PictureTargetRef {
+  slideIndex: number
+  sourceId: string
+  groupId?: string
+}
+export type PictureImageEffects = NonNullable<PictureFormatPatch['imageEffects']>
+/** Compress Pictures: `sourceIds` limits it to those pictures of `slideIndex`; `ppi` null keeps the resolution */
+export interface CompressPicturesOp {
+  slideIndex: number
+  sourceIds?: string[]
+  ppi: number | null
+  deleteCropped: boolean
+}
+export interface SetAltTextOp {
+  slideIndex: number
+  sourceId: string
+  text: string
+}
+
 /** Table cell text edit: row/col are the model coordinates carried by the render node's cells. */
 export interface EditTableCellOp {
   slideIndex: number
   sourceId: string
   row: number
   col: number
+  /** every cell given the paragraphs in one step; `row`/`col` are ignored when set */
+  cells?: Array<{ row: number; col: number }>
   paragraphs: EditParagraph[]
 }
 
@@ -844,15 +1327,25 @@ export interface TableStructureIpcOp {
   kind: 'insert-row' | 'delete-row' | 'insert-col' | 'delete-col'
   index: number
   before?: boolean
+  /** how many rows or columns: deleted from `index` on, or inserted beside it (default 1) */
+  count?: number
 }
 
 /** Merge/split cells (row/col are model coordinates; col is the tc index). */
 export interface TableMergeIpcOp {
   slideIndex: number
   sourceId: string
-  kind: 'merge-right' | 'merge-down' | 'split'
+  kind: 'merge-right' | 'merge-down' | 'merge-range' | 'split'
   row: number
   col: number
+  /** merge-range: the opposite corner of the rectangle */
+  row2?: number
+  col2?: number
+  /** split: how many columns and rows each cell becomes; left out, a merged cell goes back to its grid cells */
+  cols?: number
+  rows?: number
+  /** split with counts: every cell given; `row`/`col` are ignored when set */
+  cells?: Array<{ row: number; col: number }>
 }
 
 /** Drag-resize column width (pixel value; the main process converts back to EMU). */
@@ -860,6 +1353,8 @@ export interface SetTableColWidthOp {
   slideIndex: number
   sourceId: string
   col: number
+  /** every column given the same width in one step; `col` is ignored when set */
+  cols?: number[]
   wPx: number
   fitWidthPx: number
 }
@@ -869,8 +1364,38 @@ export interface SetTableRowHeightOp {
   slideIndex: number
   sourceId: string
   row: number
+  /** every row given the same height in one step; `row` is ignored when set */
+  rows?: number[]
   hPx: number
   fitWidthPx: number
+}
+
+/** Rows or columns `from`..`to` (inclusive) share their total size equally. */
+export interface DistributeTableOp {
+  slideIndex: number
+  sourceId: string
+  axis: 'rows' | 'cols'
+  from: number
+  to: number
+}
+
+/** Cell margins in EMU on the cells given; null = PowerPoint's default margins. */
+export interface SetTableCellMarginsOp {
+  slideIndex: number
+  sourceId: string
+  cells: Array<{ row: number; col: number }>
+  /** a side left out keeps what each cell has */
+  margins: Partial<Record<'l' | 'r' | 't' | 'b', number>> | null
+}
+
+export type TextVert = 'horz' | 'eaVert' | 'vert' | 'vert270' | 'wordArtVert'
+
+/** Text direction of the cells given. */
+export interface SetTableCellVertOp {
+  slideIndex: number
+  sourceId: string
+  cells: Array<{ row: number; col: number }>
+  vert: TextVert
 }
 
 /** Vertical alignment of cell text. */
@@ -879,13 +1404,21 @@ export interface SetTableCellAnchorOp {
   sourceId: string
   row: number
   col: number
+  /** every cell given the anchor in one step; `row`/`col` are ignored when set */
+  cells?: Array<{ row: number; col: number }>
   anchor: 'top' | 'middle' | 'bottom'
+  /** the text block centred across the cell as well; left out, that is not touched */
+  centered?: boolean
 }
 
 /** Picture crop edit: a null srcRect resets to the full image. */
 export interface EditPictureSrcRectOp {
   slideIndex: number
   sourceId: string
+  /** the group the picture is a member of: its frame then changes by `frame`, not `boxPx` */
+  groupId?: string
+  /** a member's new frame in its own axes: left and top edges and size, as fractions of the present frame */
+  frame?: { l: number; t: number; w: number; h: number }
   /** Crop ratio per edge 0..1; null = remove the crop (full image) */
   srcRect: { l: number; t: number; r: number; b: number } | null
   /** Crop confirm also shrinks the element frame to the on-screen crop frame; applied
@@ -893,6 +1426,13 @@ export interface EditPictureSrcRectOp {
    * the fitWidthPx viewport (rotation is left unchanged). Requires fitWidthPx. */
   boxPx?: { x: number; y: number; w: number; h: number }
   fitWidthPx?: number
+}
+
+/** The crop of several pictures of one slide, as one undo step. */
+export interface EditPictureSrcRectsOp {
+  slideIndex: number
+  fitWidthPx: number
+  items: Array<Pick<EditPictureSrcRectOp, 'sourceId' | 'groupId' | 'frame' | 'srcRect' | 'boxPx'>>
 }
 
 /** Group elements: merge ≥2 editable elements into one group. */
@@ -1021,18 +1561,68 @@ export interface AddChartOp {
   kind:
     | 'bar'
     | 'bar3D'
+    | 'bar3DStacked'
+    | 'bar3DPercentStacked'
+    | 'bar3DStandard'
+    | 'barH3D'
+    | 'barH3DStacked'
+    | 'barH3DPercentStacked'
+    | 'line3D'
+    | 'area3D'
+    | 'area3DStacked'
+    | 'area3DPercentStacked'
     | 'barStacked'
     | 'barPercentStacked'
     | 'barH'
+    | 'barHStacked'
+    | 'barHPercentStacked'
     | 'line'
+    | 'lineStacked'
+    | 'linePercentStacked'
     | 'area'
+    | 'areaStacked'
+    | 'areaPercentStacked'
     | 'pie'
     | 'pie3D'
     | 'doughnut'
     | 'scatter'
+    | 'bubble'
+    | 'bubble3D'
+    | 'stockHLC'
+    | 'stockOHLC'
+    | 'surface3D'
+    | 'surfaceWireframe3D'
+    | 'contour'
+    | 'contourWireframe'
     | 'radar'
     | 'comboBarLine'
+    | 'lineNoMarkers'
+    | 'lineStackedNoMarkers'
+    | 'linePercentStackedNoMarkers'
+    | 'lineMarkers'
+    | 'lineStackedMarkers'
+    | 'linePercentStackedMarkers'
+    | 'scatterMarkers'
+    | 'scatterSmoothMarkers'
+    | 'scatterSmooth'
+    | 'scatterStraightMarkers'
+    | 'scatterStraight'
+    | 'comboBarLinePrimary'
+    | 'comboBarLineSecondary'
+    | 'comboAreaColumn'
+    | 'treemap'
+    | 'sunburst'
+    | 'histogram'
+    | 'pareto'
+    | 'boxWhisker'
+    | 'waterfall'
+    | 'funnel'
   title?: string
+  /** Major value gridlines and bar spacing, as PowerPoint gives a new chart of the kind */
+  gridlines?: boolean
+  gapWidthPct?: number
+  overlapPct?: number
+  catAxisTickOut?: boolean
   categories: string[]
   series: Array<{ name: string; values: number[] }>
   xPx: number
@@ -1042,16 +1632,80 @@ export interface AddChartOp {
   fitWidthPx: number
 }
 
-/** Insert SmartArt (simplified shape-group version). */
+/** Insert SmartArt: a real diagram where the layout has one, else a shape group. */
 export interface AddSmartArtOp {
   slideIndex: number
-  layout: 'list' | 'process' | 'cycle' | 'hierarchy' | 'pyramid' | 'matrix' | 'venn'
+  layout:
+    | 'list'
+    | 'process'
+    | 'cycle'
+    | 'hierarchy'
+    | 'pyramid'
+    | 'matrix'
+    | 'venn'
+    | 'verticalBlockList'
+    | 'horizontalBulletList'
+    | 'verticalChevronList'
+    | 'chevronList'
+    | 'continuousBlockProcess'
+    | 'pyramidList'
+    | 'basicTimeline'
+    | 'targetList'
+    | 'basicTarget'
+    | 'hierarchyList'
+    | 'radialList'
+    | 'verticalPictureAccentList'
+    | 'continuousPictureList'
+    | 'bendingPictureAccentList'
   items: string[]
   xPx: number
   yPx: number
   wPx: number
   hPx: number
   fitWidthPx: number
+}
+
+export type SmartArtNodeAction =
+  | 'addAfter'
+  | 'addBefore'
+  | 'addAbove'
+  | 'addBelow'
+  | 'addBullet'
+  | 'addAssistant'
+  | 'promote'
+  | 'demote'
+  | 'moveBefore'
+  | 'moveAfter'
+  | 'delete'
+  | 'setText'
+
+/** One of the SmartArt Design tab's edits of a real diagram */
+export type SmartArtEdit =
+  | {
+      kind: 'node'
+      action: SmartArtNodeAction
+      /** the item's place: its index among the top-level items, then under each parent */
+      node: number[]
+      /** the item's model id: when given it names the item, wherever it has moved to */
+      id?: string
+      text?: string
+      keepChildren?: boolean
+    }
+  | { kind: 'layout'; layout: AddSmartArtOp['layout'] }
+  /** a choice of Change Colors, and of SmartArt Styles, by its key */
+  | { kind: 'colors'; colors: string }
+  /** Recolor Pictures in SmartArt Graphic, on or off */
+  | { kind: 'recolorPictures'; on: boolean }
+  | { kind: 'style'; style: string }
+  | { kind: 'direction'; rtl: boolean }
+  | { kind: 'reset' }
+  | { kind: 'convert'; to: 'shapes' | 'text' }
+  /** a picture into a place of the diagram, or out of it; no `node` for the diagram's one place */
+  | { kind: 'picture'; node?: number[]; base64?: string; ext?: string; remove?: true }
+export interface SmartArtEditOp {
+  slideIndex: number
+  sourceId: string
+  edit: SmartArtEdit
 }
 
 /**
@@ -1134,6 +1788,97 @@ export interface SetLinkOp {
   target: LinkTargetOp | null
 }
 
+/** One side of Action Settings as the dialog shows it. */
+export interface ActionInfo {
+  /** null: None, or an action that is kept but not followed (see `other`) */
+  link: ActionTargetOp | null
+  /** the ppaction:// of an action the app keeps but does not follow (a program, a macro…) */
+  other?: string
+  /** the sound's name; `rId` finds its WAV for the show */
+  sound?: { name: string; rId: string }
+  highlight?: boolean
+}
+
+/** A file picked for Hyperlink to: Other File… / Other PowerPoint Presentation… */
+export interface ActionFilePick {
+  /** the file: URL the link is written with */
+  target: string
+  name: string
+  /** a presentation's slide titles, in order; absent when the app could not read it */
+  slides?: string[]
+  /** each slide's id in that presentation, beside `slides` */
+  slideIds?: number[]
+}
+
+/** The words of the prompts the main process puts up before it opens a linked file */
+export interface ActionFileLabels {
+  /** `{name}` is the file's name */
+  ask: string
+  warn: string
+  open: string
+  cancel: string
+  missing: string
+  blocked: string
+}
+
+export interface ObjectActions {
+  click?: ActionInfo
+  hover?: ActionInfo
+}
+
+export interface ActionOp {
+  link: ActionTargetOp | null
+  /** a WAV picked for this action, or `keep` for the sound it has */
+  sound?: { name: string; wavBase64: string } | 'keep'
+  highlight?: boolean
+}
+
+/** A side left out is not touched; null removes it. */
+export interface SetActionsOp {
+  slideIndex: number
+  sourceId: string
+  /** the top-level group `sourceId` is a member of */
+  groupId?: string
+  click?: ActionOp | null
+  hover?: ActionOp | null
+}
+
+/** Ink kept from a slide show: every slide's strokes written in one undo step. */
+export interface AddInkToSlidesOp {
+  fitWidthPx: number
+  slides: Array<{ slideIndex: number; add: Array<Omit<AddInkOp, 'slideIndex' | 'fitWidthPx'>> }>
+}
+
+/** Ink strokes swapped for what an eraser left of them, as one undo step. */
+export interface ReplaceInkOp {
+  slideIndex: number
+  remove: string[]
+  add: Array<Omit<AddInkOp, 'slideIndex' | 'fitWidthPx'>>
+  fitWidthPx: number
+}
+
+export interface ScreenSourceInfo {
+  id: string
+  name: string
+  kind: 'screen' | 'window'
+  thumbnail: string
+}
+
+export interface InsertObjectOp {
+  slideIndex: number
+  /** what pickObjectFile handed out for the chosen file; absent for a new object */
+  token?: string
+  /** a new, empty object of this kind instead of a file */
+  create?: 'docx' | 'xlsx' | 'pptx'
+  /** false: the object shows its content (its first page) when the file can be drawn */
+  displayAsIcon?: boolean
+  /** the icon picture, PNG base64 */
+  iconBase64: string
+  wPx: number
+  hPx: number
+  fitWidthPx: number
+}
+
 /** Header/footer (applied to all pages). */
 export interface HeaderFooterOp {
   footer?: string | null
@@ -1176,17 +1921,62 @@ export interface EditChartOp {
   kind?:
     | 'bar'
     | 'bar3D'
+    | 'bar3DStacked'
+    | 'bar3DPercentStacked'
+    | 'bar3DStandard'
+    | 'barH3D'
+    | 'barH3DStacked'
+    | 'barH3DPercentStacked'
+    | 'line3D'
+    | 'area3D'
+    | 'area3DStacked'
+    | 'area3DPercentStacked'
     | 'barStacked'
     | 'barPercentStacked'
     | 'barH'
+    | 'barHStacked'
+    | 'barHPercentStacked'
     | 'line'
+    | 'lineStacked'
+    | 'linePercentStacked'
     | 'area'
+    | 'areaStacked'
+    | 'areaPercentStacked'
     | 'pie'
     | 'pie3D'
     | 'doughnut'
     | 'scatter'
+    | 'bubble'
+    | 'bubble3D'
+    | 'stockHLC'
+    | 'stockOHLC'
+    | 'surface3D'
+    | 'surfaceWireframe3D'
+    | 'contour'
+    | 'contourWireframe'
     | 'radar'
     | 'comboBarLine'
+    | 'lineNoMarkers'
+    | 'lineStackedNoMarkers'
+    | 'linePercentStackedNoMarkers'
+    | 'lineMarkers'
+    | 'lineStackedMarkers'
+    | 'linePercentStackedMarkers'
+    | 'scatterMarkers'
+    | 'scatterSmoothMarkers'
+    | 'scatterSmooth'
+    | 'scatterStraightMarkers'
+    | 'scatterStraight'
+    | 'comboBarLinePrimary'
+    | 'comboBarLineSecondary'
+    | 'comboAreaColumn'
+    | 'treemap'
+    | 'sunburst'
+    | 'histogram'
+    | 'pareto'
+    | 'boxWhisker'
+    | 'waterfall'
+    | 'funnel'
   /** Replace data (rebuilds the chart part); undefined = unchanged */
   categories?: string[]
   series?: Array<{ name: string; values: number[] }>
@@ -1196,16 +1986,54 @@ export interface EditChartOp {
   /** Chart element toggles (undefined = unchanged; styles not specified during a rebuild keep the current state) */
   legendPos?: 'b' | 't' | 'r' | 'l' | 'none'
   dataLabels?: boolean
+  /** Which marks are labelled, with what and where; without it `dataLabels` are the values
+   *  of every series */
+  dataLabelSpec?: {
+    on: 'all' | 'lastSeries' | 'lastPoint'
+    value?: boolean
+    seriesName?: boolean
+    categoryName?: boolean
+    percent?: boolean
+    pos?: 'inEnd' | 'ctr' | 'r'
+  }
+  /** Major tick marks standing out from the value / category axis */
+  valAxisTickOut?: boolean
+  catAxisTickOut?: boolean
+  /** Delete the category axis, or draw it without its line */
+  catAxisHidden?: boolean
+  catAxisLineHidden?: boolean
+  /** Line charts: drop lines to the axis, lines from the highest to the lowest point */
+  dropLines?: boolean
+  hiLowLines?: boolean
   gridlines?: boolean
+  minorGridlines?: boolean
+  /** Gridlines standing on the category axis: the X axis of an X Y chart */
+  catGridlines?: boolean
+  catMinorGridlines?: boolean
+  /** A doughnut's hole, percent of its diameter */
+  holeSizePct?: number
+  /** The data table under the category axis */
+  dataTable?: boolean
   /** Axis title: '' = clear */
   catAxisTitle?: string
   valAxisTitle?: string
   /** Bar gap % (c:gapWidth) */
   gapWidthPct?: number
+  /** Overlap of the bars in a clustered category, % (c:overlap; 0 = none) */
+  overlapPct?: number
+  /** Hide the value axis (c:delete) */
+  valAxisHidden?: boolean
   /** Switch rows/columns: categories <-> series */
   switchRowCol?: boolean
-  /** Per-point fill overrides, seriesIdx → pointIdx → color (null clears back to the series color) */
+  /** Per-point fill overrides, data row → pointIdx → color (null clears back to the series color) */
   pointColors?: Record<number, Record<number, string | null>>
+  /** One series' color, by data row */
+  seriesColors?: Record<number, string>
+  /** 3-D columns and bars: the solid one series is drawn as, by data row (c:ser/c:shape) */
+  seriesShapes?: Record<
+    number,
+    'box' | 'cylinder' | 'cone' | 'coneToMax' | 'pyramid' | 'pyramidToMax'
+  >
 }
 
 // ── Export (PDF / images) ─────────────────────────────────────────────
@@ -1294,20 +2122,37 @@ export interface ExportPdfResult {
 }
 
 /** Print: same page assembly as ExportPdfOp, using the system print dialog. */
+/** The handout master's page (EMU) and what each printed handout page shows in its corners */
+export interface HandoutPageTexts {
+  page: { cx: number; cy: number }
+  pages: NotesPageText[][]
+}
+
 export interface PrintSlidesOp {
   pngsBase64: string[]
   widthPx: number
   heightPx: number
   /** Layout: full slides / handouts (N per page) / notes pages (slide + notes text) */
-  layout?: 'full' | 'handout2' | 'handout3' | 'handout4' | 'handout6' | 'handout9' | 'notes'
+  layout?:
+    'full' | 'handout2' | 'handout3' | 'handout4' | 'handout6' | 'handout9' | 'notes' | 'outline'
   /** Per-page notes text for the notes layout (same order as pngsBase64) */
   notes?: string[]
-  /** Paper orientation for handout/notes pages (full pages always follow the slide ratio) */
+  /** Per-page equations of the notes: each is printed in place of its reading */
+  notesMaths?: NotesMath[][]
+  /** The notes master's boxes for the notes layout; null without a notes master */
+  notesFrames?: NotesPageFrames | null
+  /** Per-page header, date, footer and page number for the notes layout */
+  notesTexts?: NotesPageText[][]
+  /** The handout master's header, date, footer and page number, per handout page */
+  handoutTexts?: HandoutPageTexts | null
+  /** Paper orientation; full-page slides across the page print on a page of the slide's own shape */
   orientation?: 'portrait' | 'landscape'
-  /** Thumbnail order across the handout grid (row-first vs column-first) */
-  order?: 'horizontal' | 'vertical'
-  /** Border around full-page slides */
+  /** Frame slides: a border around full-page slides and handout thumbnails */
   frame?: boolean
+  /** Print slide numbers on handouts: each slide's number, in the order of pngsBase64 */
+  numbers?: number[]
+  /** The Outline layout's text, a slide each */
+  outline?: Array<{ number: number; title: string; lines: string[] }>
   /** A printer the dialog picked: present = print silently with these job
    *  options (macOS routes through lp); absent = the system print dialog. */
   job?: PrintJobOptions
@@ -1329,36 +2174,43 @@ export interface ShowSyncState {
   black: boolean
   /** Presenter toggled white screen (W key); absent from older presenters */
   white?: boolean
+  /** Trigger sequences fired on this page, by trigger object: steps done, one running or not */
+  triggers?: Record<string, { played: number; playing: boolean }>
 }
 
 /** Presenter ink/laser event; coordinates are 0..1 normalized relative to the slide area (laser x<0 = off) */
 export type ShowInkEvent =
   | { type: 'laser'; x: number; y: number }
-  | { type: 'stroke-start'; x: number; y: number; color: string }
+  | { type: 'stroke-start'; x: number; y: number; color: string; tool?: 'pen' | 'highlighter' }
   | { type: 'stroke-move'; x: number; y: number }
+  /** the strokes of the slide now on screen, after an erase or a slide change */
+  | {
+      type: 'set'
+      strokes: Array<{ tool: 'pen' | 'highlighter'; color: string; points: number[] }>
+    }
   | { type: 'clear' }
 
 /** Navigation actions sent back from the audience window (click/keypress) */
-export type AudienceNavAction = 'next' | 'prev' | 'exit'
+export type AudienceNavAction =
+  | 'next'
+  | 'prev'
+  | 'exit'
+  /** a click on the slide, at 0..1 of its width and height: the presenter decides what it sets off */
+  | { click: { x: number; y: number } }
 
-export type MenuCommand =
-  | 'open'
-  | 'save'
-  | 'save-as'
-  | 'name-with-ai'
-  | 'export-pdf'
-  | 'export-images'
-  | 'export-images-jpg'
-  | 'export-video'
-  | 'print'
-  | 'zoom-in'
-  | 'zoom-out'
-  | 'zoom-reset'
-  | 'undo'
-  | 'redo'
-  | 'cut'
-  | 'copy'
-  | 'paste'
+export type MenuCommand = CommandId
+
+/** One generated page: the marker that lands it, and what a corrected spec could still fix. */
+export interface LocalPageResult {
+  ok: boolean
+  marker?: string
+  error?: string
+  imageFailures?: string[]
+  /** Dropped elements and layout findings, in the spec author's element numbers */
+  issues?: string[]
+  /** Text heights measured with the real fonts, sent along with `issues` */
+  notes?: string[]
+}
 
 export interface SlidesApi {
   /** current UI language (persisted by the shell in app-settings.json) */
@@ -1422,7 +2274,12 @@ export interface SlidesApi {
   headlessExportDone: (result: { ok: boolean; error?: string }) => void
   /** New blank presentation (single blank 16:9 page, untitled) */
   /** `size` (EMU): the "Use for New Presentations" slide size; omitted keeps the 16:9 template */
-  newBlank: (fitWidthPx: number, size?: { cx: number; cy: number }) => Promise<OpenResult>
+  newBlank: (
+    fitWidthPx: number,
+    size?: { cx: number; cy: number },
+    /** the saved Grid and Guides default: snap and spacing a new deck starts with */
+    grid?: { snapToGrid: boolean; gridSpacingEmu: number },
+  ) => Promise<OpenResult>
   /** Land generated pages: each pageMarkers entry is a marker (genpptx:<path>) redeemable for a one-slide pptx.
    *  mode="append" merges the new pages onto the existing deck (appendedFrom = existing page count);
    *  mode="replace_at" redoes page atIndex in place from a single marker (other pages untouched, undoable, replacedIndex = that page's index);
@@ -1448,7 +2305,11 @@ export interface SlidesApi {
   /** Single-page generation: a JSON slide spec (LLM output) built directly into a one-slide pptx; the marker goes into a landGeneratedPages pageMarkers slot */
   localGeneratePage: (op: {
     specJson: string
-  }) => Promise<{ ok: boolean; marker?: string; error?: string; imageFailures?: string[] }>
+    /** Slide size the page is built at (EMU); absent = 16:9 */
+    size?: { cx: number; cy: number }
+    /** The deck's Style Skill; when it is a style object, the page may refer to its styles and colors by name */
+    style?: string
+  }) => Promise<LocalPageResult>
   editText: (op: EditTextOp) => Promise<RenderSlide | null>
   /** Change font/size on selected elements wholesale (elements without text ignored; returns null if all ignored) */
   setElementFont: (op: SetElementFontOp) => Promise<RenderSlide | null>
@@ -1475,6 +2336,7 @@ export interface SlidesApi {
   getRenderSlides: () => Promise<RenderSlide[] | null>
   /** Update the picture crop srcRect (0..1 ratios; null = full image); returns the updated page */
   editPictureSrcRect: (op: EditPictureSrcRectOp) => Promise<RenderSlide | null>
+  editPictureSrcRects: (op: EditPictureSrcRectsOp) => Promise<RenderSlide | null>
   /** Whole-picture opacity */
   editPictureOpacity: (op: EditPictureOpacityOp) => Promise<RenderSlide | null>
   /** Shape picture fill (the main process shows the image picker dialog; cancel returns null) */
@@ -1502,28 +2364,58 @@ export interface SlidesApi {
   setTextAnchor: (op: {
     slideIndex: number
     sourceId: string
+    /** every shape given, in one undo step; `sourceId` is ignored when set */
+    sourceIds?: string[]
+    /** group members, named with their top-level group, in the same undo step */
+    members?: Array<Required<ElementTarget>>
     anchor: 'top' | 'middle' | 'bottom'
   }) => Promise<RenderSlide | null>
   /** Shape/picture effects (shadow / glow / soft edge); null clears an effect */
-  setEffects: (op: {
+  setEffects: (op: SetEffectsOp) => Promise<RenderSlide | null>
+  /** Text Effects on every target, as one undo step */
+  setTextEffects: (op: SetTextEffectsOp) => Promise<RenderSlide | null>
+  /** Merge Shapes: the first id keeps its formatting and becomes the result; null when nothing is left */
+  mergeShapes: (op: {
+    slideIndex: number
+    ids: string[]
+    mode: MergeShapesMode
+  }) => Promise<RenderSlide | null>
+  /** Convert to SmartArt: the text shape becomes a shape group of that layout, in its place */
+  convertToSmartArt: (op: {
     slideIndex: number
     sourceId: string
-    effects: SetEffectsPatch
-  }) => Promise<RenderSlide | null>
+    layout: AddSmartArtOp['layout']
+  }) => Promise<{ slide: RenderSlide; sourceId: string } | null>
+  /** Reroute Connectors: each connector moves to the nearest connection sites of the shapes it joins */
+  rerouteConnectors: (op: { slideIndex: number; ids: string[] }) => Promise<RenderSlide | null>
   /** Text box body properties (direction / autofit / internal margins / wrap) */
   setTextBodyProps: (op: {
     slideIndex: number
     sourceId: string
+    /** set for a direct child of a group */
+    groupId?: string
+    /** every shape given, in one undo step; `sourceId`/`groupId` are ignored when set */
+    targets?: Array<{ sourceId: string; groupId?: string }>
     props: {
       vert?: 'horz' | 'eaVert' | 'vert' | 'vert270' | 'wordArtVert'
       autofit?: 'none' | 'shrink' | 'resize'
       /** Internal margins (EMU); only the provided sides are written */
       insets?: Partial<{ l: number; t: number; r: number; b: number }>
       wrap?: boolean
+      numCol?: number
+      /** Gap between columns (EMU) */
+      spcCol?: number
     }
   }) => Promise<RenderSlide | null>
-  /** External clipboard content probe (internal/slide = last copy came from this app) */
-  clipboardExternal: () => Promise<
+  /** What a paste could take from the clipboard right now, for Paste Special */
+  clipboardContents: () => Promise<ClipboardContents>
+  /**
+   * External clipboard content probe (internal/slide = last copy came from this app).
+   * `only` reads that one kind whatever else is there, markers of this app included.
+   */
+  clipboardExternal: (
+    only?: 'image' | 'text',
+  ) => Promise<
     | { kind: 'internal' }
     | { kind: 'slide' }
     | { kind: 'image'; base64: string; ext: string }
@@ -1535,6 +2427,16 @@ export interface SlidesApi {
   /** Ungroup; children promoted to top level (coordinates converted), returns the updated page */
   ungroupElement: (op: UngroupElementOp) => Promise<RenderSlide | null>
   addElement: (op: AddElementOp) => Promise<{ slide: RenderSlide; sourceId: string } | null>
+  /** A new equation, typed as LaTeX, in a text box of its own */
+  insertEquation: (op: InsertEquationOp) => Promise<{ slide: RenderSlide; sourceId: string } | null>
+  /** The LaTeX of an equation in a shape's text; null when it has none this app can write back */
+  equationLatex: (
+    slideIndex: number,
+    sourceId: string,
+    para: number,
+    run: number,
+    where?: EquationPlace,
+  ) => Promise<string | null>
   deleteElement: (op: DeleteElementOp) => Promise<RenderSlide | null>
   /** Multi-selection delete in one undo step */
   deleteElements: (op: DeleteElementsOp) => Promise<RenderSlide | null>
@@ -1547,6 +2449,12 @@ export interface SlidesApi {
   pasteSlide: (op: PasteSlideOp) => Promise<PasteSlideResult | null>
   /** Redo the just-completed paste with another mode; null when anything else touched the deck since */
   repasteSlide: (op: RepasteSlideOp) => Promise<PasteSlideResult | null>
+  /** Reuse Slides: pick a deck and get its pages; null = the picker was cancelled */
+  reusePick: (fitWidthPx: number) => Promise<ReuseSource | null>
+  reuseInsert: (op: ReuseInsertOp) => Promise<PasteSlideResult | null>
+  reuseClose: () => Promise<void>
+  /** Slides From > Outline: pick a text, Markdown or Word file; null = cancelled */
+  importOutline: (op: ImportOutlineOp) => Promise<ImportOutlineResult | null>
   /** Is there a slide on the clipboard? (drives the Paste Slide menu item) */
   hasSlideClipboard: () => Promise<boolean>
   /** Is there anything a paste would act on (internal elements/slide, or external image/text)? Drives the Paste menu item */
@@ -1559,9 +2467,40 @@ export interface SlidesApi {
   duplicateSlides: (op: DuplicateSlidesOp) => Promise<(SlideUpdate & { index: number }) | null>
   /** Bring element to front/back or move one layer forward/backward */
   reorderElement: (op: ReorderElementOp) => Promise<RenderSlide | null>
+  listObjects: (slideIndex: number) => Promise<SlideObjectRow[]>
+  setObjectsHidden: (op: SetObjectsHiddenOp) => Promise<RenderSlide | null>
+  renameObject: (op: RenameObjectOp) => Promise<{ slide: RenderSlide; sourceId: string } | null>
+  setObjectsLocked: (op: SetObjectsLockedOp) => Promise<RenderSlide | null>
+  moveObject: (op: MoveObjectOp) => Promise<RenderSlide | null>
+  /** the answer names the group's id after the re-read */
+  editGroupMember: (
+    op: EditGroupMemberOp,
+  ) => Promise<{ slide: RenderSlide; groupId: string } | null>
+  setObjectOrder: (op: SetObjectOrderOp) => Promise<RenderSlide | null>
+  getViewSettings: () => Promise<DeckViewSettings | null>
+  /** not an undo step: the view follows the user, not the edit history */
+  setViewSettings: (op: SetViewSettingsOp) => Promise<boolean>
+  /** the guides of the slide master or layout open in Slide Master view */
+  masterGuides: () => Promise<ViewGuide[]>
+  masterSetGuides: (guides: ViewGuide[]) => Promise<boolean>
+  /** by slide index; or, for a layout open in Slide Master view, by its part path */
+  inheritedGuides: (of: number | string) => Promise<InheritedGuides>
+  /** the slide is reparsed: `sourceId` is the picture's new id */
+  formatPicture: (
+    op: FormatPictureOp,
+  ) => Promise<{ slide: RenderSlide; sourceId: string; targets: ElementTarget[] } | null>
+  /** The image a picture's saturation, tone and artistic effect are applied to, and those it has now */
+  pictureEffectSource: (
+    op: PictureTargetRef,
+  ) => Promise<{ base64: string; ext: string; effects: PictureImageEffects | null } | null>
+  compressPictures: (
+    op: CompressPicturesOp,
+  ) => Promise<{ changed: number; savedBytes: number; slides: RenderSlide[] | null } | null>
+  getAltText: (op: { slideIndex: number; sourceId: string }) => Promise<string>
+  setAltText: (op: SetAltTextOp) => Promise<{ slide: RenderSlide; sourceId: string } | null>
   /** Table cell text edit */
   editTableCell: (op: EditTableCellOp) => Promise<RenderSlide | null>
-  /** Row/column insert/delete (tables with merged cells refused, returns null); ids change after reparse, requiring a whole-page replace and reselect */
+  /** Row/column insert/delete (null when refused); ids change after reparse, requiring a whole-page replace and reselect */
   tableStructure: (
     op: TableStructureIpcOp,
   ) => Promise<{ slide: RenderSlide; sourceId: string } | null>
@@ -1570,7 +2509,10 @@ export interface SlidesApi {
   /** Drag-resize column width (element id stable) */
   setTableColWidth: (op: SetTableColWidthOp) => Promise<RenderSlide | null>
   setTableRowHeight: (op: SetTableRowHeightOp) => Promise<RenderSlide | null>
+  distributeTable: (op: DistributeTableOp) => Promise<RenderSlide | null>
   setTableCellAnchor: (op: SetTableCellAnchorOp) => Promise<RenderSlide | null>
+  setTableCellMargins: (op: SetTableCellMarginsOp) => Promise<RenderSlide | null>
+  setTableCellVert: (op: SetTableCellVertOp) => Promise<RenderSlide | null>
   editFill: (op: EditFillOp) => Promise<RenderSlide | null>
   editStroke: (op: EditStrokeOp) => Promise<RenderSlide | null>
   /** Mirror selected elements horizontally/vertically */
@@ -1604,6 +2546,10 @@ export interface SlidesApi {
   addChart: (op: AddChartOp) => Promise<{ slide: RenderSlide; sourceId: string } | null>
   /** Insert SmartArt (simplified shape-group version) */
   addSmartArt: (op: AddSmartArtOp) => Promise<{ slide: RenderSlide; sourceId: string } | null>
+  /** the slide is reparsed: `sourceId` is the id of the diagram, or of what it was converted to; `node` is where the item acted on is */
+  smartArtEdit: (
+    op: SmartArtEditOp,
+  ) => Promise<{ slide: RenderSlide; sourceId: string; node?: number[] } | null>
   /** Insert a renderer-generated bitmap (rasterized icon library etc.) */
   addImageBytes: (
     op: AddImageBytesOp,
@@ -1639,6 +2585,49 @@ export interface SlidesApi {
   getLink: (slideIndex: number, sourceId: string) => Promise<LinkTargetOp | null>
   /** All element hyperlinks on a slide (groups included) — slideshow click hit-testing */
   getSlideLinks: (slideIndex: number) => Promise<Array<{ sourceId: string; target: LinkTargetOp }>>
+  /** Action Settings of one top-level object */
+  getActions: (slideIndex: number, sourceId: string, groupId?: string) => Promise<ObjectActions>
+  /** the slide is re-read: `sourceId` is the object's new id, `groupId` that of a member's group */
+  setActions: (
+    op: SetActionsOp,
+  ) => Promise<{ slide: RenderSlide; sourceId: string; groupId?: string } | null>
+  /** Every object of the slide with a click or mouse-over action, for the show */
+  getSlideActions: (slideIndex: number) => Promise<Array<{ sourceId: string } & ObjectActions>>
+  /** The WAV of an action's sound as a data URL */
+  getActionSoundUrl: (slideIndex: number, rId: string) => Promise<string | null>
+  /** Insert > Object: pick an Office file to embed; the token names it to insertObject */
+  pickObjectFile: () => Promise<
+    { token: string; name: string; ext: string; blocked?: undefined } | { blocked: true } | null
+  >
+  /**
+   * `asContent`: the object went in showing its content, not the icon. `slideIndex` is
+   * where the slide is now (drawing the content takes a moment, and slides may have moved).
+   */
+  insertObject: (op: InsertObjectOp) => Promise<{
+    slide: RenderSlide
+    slideIndex: number
+    sourceId: string
+    asContent: boolean
+  } | null>
+  /**
+   * Opens a copy of the file embedded in an object with the system's app for it; what that
+   * app saves to the copy goes back into the object. false when there is none.
+   */
+  openObject: (slideIndex: number, sourceId: string, labels: ActionFileLabels) => Promise<boolean>
+  replaceInk: (op: ReplaceInkOp) => Promise<RenderSlide | null>
+  /** Adds ink to several slides in one undo step; the slides come back re-rendered */
+  addInkToSlides: (op: AddInkToSlidesOp) => Promise<RenderSlide[] | null>
+  /** Deletes the given ink of several slides in one undo step; the slides come back re-rendered */
+  deleteInk: (
+    targets: Array<{ slideIndex: number; sourceIds: string[] }>,
+  ) => Promise<RenderSlide[] | null>
+  /** Insert > Screenshot: what the OS lets us capture (this window left out) */
+  screenSources: () => Promise<{ status: 'ok' | 'denied'; sources: ScreenSourceInfo[] }>
+  /** Grabs one source; `hideWindow` takes this window out of the picture first (Screen Clipping) */
+  captureScreenSource: (op: {
+    id: string
+    hideWindow?: boolean
+  }) => Promise<{ base64: string; width: number; height: number } | null>
   /** Run-level hyperlinks on a slide (resolved live); keyed by element + paragraph + run indexes */
   getRunLinks: (
     slideIndex: number,
@@ -1651,12 +2640,65 @@ export interface SlidesApi {
   getHeaderFooter: (
     slideIndex: number,
   ) => Promise<{ footer: string | null; slideNum: boolean; date: string | null }>
-  /** Apply a theme (color/font scheme + per-page background); returns the reparsed full RenderSlide set, null = no-op, { error } = failed (state rolled back) */
+  /** Header and Footer > Notes and Handouts as the deck has it */
+  getPageHeaderFooter: () => Promise<PageHeaderFooter | null>
+  /** Apply to All on that tab; false when nothing changed */
+  applyPageHeaderFooter: (settings: PageHeaderFooter) => Promise<boolean>
+  /** Apply a theme (color/font scheme); returns the reparsed full RenderSlide set, null = no-op, { error } = failed (state rolled back) */
   applyTheme: (op: ApplyThemeOp) => Promise<RenderSlide[] | { error: string } | null>
+  /** the fonts Replace Fonts can act on: explicit ones on the slides and the theme's own */
+  listReplaceableFonts: () => Promise<string[]>
+  replaceFont: (op: ReplaceFontOp) => Promise<RenderSlide[] | { error: string } | null>
+  /** the deck's theme colour scheme, or null when it has none */
+  getThemeColors: () => Promise<{ name: string; colors: Record<string, string> } | null>
+  /** One undo step; null when nothing changed */
+  setThemeColors: (op: SetThemeColorsOp) => Promise<RenderSlide[] | null>
+  /** Writes a copy of the deck as a .potx; the deck keeps its own file */
+  saveAsTemplate: (
+    defaultName: string,
+    previewPng?: string,
+  ) => Promise<{ ok: boolean; path?: string; error?: string }>
+  /** Opens a .potx as a new untitled deck in this window: one of the templates folder by name, else one the reader picks */
+  newFromTemplate: (fitWidthPx: number, fromGallery?: string) => Promise<OpenResult | null>
+  listTemplates: () => Promise<TemplateEntry[]>
+  getProperties: () => Promise<DeckPropertiesInfo | null>
+  /** One undo step; false when nothing changed */
+  setProperties: (changes: DeckPropertyChanges) => Promise<boolean>
+  getReadOnly: () => Promise<ReadOnlyState>
+  /** One undo step; false when nothing changed */
+  setReadOnlyRecommended: (on: boolean) => Promise<boolean>
+  /** The reader's answer to the recommendation, or Edit Anyway */
+  setReadOnly: (on: boolean) => Promise<void>
+  renameFile: (name: string) => Promise<FileMoveResult>
+  /** null when the folder dialog was cancelled */
+  moveFile: () => Promise<FileMoveResult | null>
+  /** The languages of the text being edited, for the spelling check; null puts back what was set before */
+  setSpellLanguages: (langs: string[] | null) => Promise<void>
+  getShowSetup: () => Promise<ShowSetup | null>
+  /** One undo step; false when nothing changed */
+  setShowSetup: (setup: ShowSetup) => Promise<boolean>
+  getCustomShows: () => Promise<StoredCustomShow[]>
+  /** One undo step; false when nothing changed */
+  setCustomShows: (shows: StoredCustomShow[]) => Promise<boolean>
   /** Set the transition effect (takes effect in PowerPoint shows of the saved pptx); returns success */
   setTransition: (op: SetTransitionOp) => Promise<boolean>
   /** The current page's transition effect (echoed on page switch) */
   getTransition: (slideIndex: number) => Promise<TransitionKind>
+  getTransitionInfo: (slideIndex: number) => Promise<TransitionInfo>
+  setTransitionOptions: (op: SetTransitionOptionsOp) => Promise<boolean>
+  setTransitionSound: (op: SetTransitionSoundOp) => Promise<boolean>
+  /** Other Sound…: a WAV file the user picks; null when the dialog is cancelled */
+  pickSoundFile: (title: string) => Promise<{ name: string; wavBase64: string } | null>
+  pickActionFile: (
+    kind: 'file' | 'presentation',
+    labels: { title: string; filter: string },
+  ) => Promise<ActionFilePick | null>
+  /** Asks, then opens the file a link names in the system's app for it; false when it did not open */
+  openActionFile: (target: string, labels: ActionFileLabels) => Promise<boolean>
+  /** the slide's transition sound as a data URL for the show; null when it has none */
+  getTransitionSoundUrl: (slideIndex: number) => Promise<string | null>
+  /** Give every other slide the transition, direction, duration and advance settings of one slide, in one undo step; false when no slide was changed */
+  applyTransitionToAll: (slideIndex: number) => Promise<boolean>
   getShowTiming: (slideIndex: number) => Promise<ShowTiming>
   /** Batch-write each page's auto-advance time (rehearsal timing save; the saved pptx auto-advances in PowerPoint shows); returns success */
   setAdvanceTimes: (op: SetAdvanceTimesOp) => Promise<boolean>
@@ -1696,6 +2738,8 @@ export interface SlidesApi {
   moveSlides: (op: MoveSlidesOp) => Promise<(SlideUpdate & { sections: SectionInfo[] }) | null>
   /** Plain text of the current page's speaker notes ('' when there are none) */
   getNotes: (slideIndex: number) => Promise<string>
+  /** The equations in a page's notes: the line of getNotes each is on, its reading there, and its OMML */
+  getNotesEquations: (slideIndex: number) => Promise<NotesEquation[]>
   /** Overwrite-write notes (into the pptx's notesSlide part); returns success */
   setNotes: (op: SetNotesOp) => Promise<boolean>
   /** All comments on a page (in add order) */
@@ -1705,7 +2749,9 @@ export interface SlidesApi {
   /** Delete a comment; returns the page's updated comment list, null on failure */
   deleteComment: (op: DeleteCommentOp) => Promise<SlideComment[] | null>
   /** System clipboard while text-editing (webContents.cut/copy/paste, for menu command echo) */
-  nativeClipboard: (op: 'cut' | 'copy' | 'paste') => Promise<void>
+  nativeClipboard: (op: NativeClipboardOp) => Promise<void>
+  /** macOS: the system Character Viewer, which types into the focused text; false where there is none */
+  showCharacterViewer: () => Promise<boolean>
   /** Nestable history transaction; all edits between begin/end become one undo step.
       The outermost end registers an AI rollback point and returns its id (null when nothing changed). */
   beginHistoryBatch: () => Promise<boolean>
@@ -1749,6 +2795,12 @@ export interface SlidesApi {
     series: Array<{ name: string; values: number[] }>
     seriesColors: Array<string | undefined>
     pointColors: Array<Array<string | undefined> | undefined>
+    /** Rows of `series` that hold a bubble series' sizes */
+    sizeRows: number[]
+    /** 3-D columns and bars: the solid each series is drawn as */
+    seriesShapes?: Array<
+      'box' | 'cylinder' | 'cone' | 'coneToMax' | 'pyramid' | 'pyramidToMax' | null
+    >
   } | null>
   /** Export as images: shows the directory picker dialog, cancel returns null */
   pickExportDir: () => Promise<string | null>
@@ -1788,10 +2840,19 @@ export interface SlidesApi {
   setAutoSavePref: (on: boolean) => void
   isDirty: () => Promise<boolean>
   getRecentFiles: () => Promise<string[]>
-  onMenuCommand: (handler: (command: MenuCommand) => void) => () => void
+  /** viaKey: true for the item's chord, false for a click on it, absent when the source is unknown */
+  onMenuCommand: (
+    handler: (command: MenuCommand, payload?: string, viaKey?: boolean) => void,
+  ) => () => void
+  /** tells the menu bar which toggle commands are on */
+  reportCommandState: (state: CommandMenuState) => void
   onOpened: (handler: (result: OpenResult) => void) => () => void
   /** The file was renamed externally (shell Home list rename) — pushes the new path, the renderer updates the title bar */
   onRenamed: (handler: (newPath: string) => void) => () => void
+  /** another window of this deck switched it between read-only and editable */
+  onReadOnly: (handler: (readOnly: boolean) => void) => () => void
+  /** an edit was refused because the deck is open read-only */
+  onReadOnlyBlocked: (handler: () => void) => () => void
   getAiSettings: () => Promise<AiSettings>
   setAiSettings: (settings: AiSettings) => Promise<void>
   /** ai-settings.json was rewritten by any renderer; re-read it */
@@ -1884,7 +2945,10 @@ export interface SlidesApi {
     topic: string
     styleSkill: string
     createdAt: string
+    coreHook?: string
   }) => Promise<{ ok: boolean }>
+  /** The style the open deck was generated with, read back from its sidecar; null without one */
+  loadStyleSidecar: () => Promise<{ topic?: string; styleSkill: string; coreHook?: string } | null>
   /** Store styleSkill in userData/style-templates/<name>.json */
   saveStyleTemplate: (
     name: string,
@@ -1914,7 +2978,18 @@ export interface SlidesApi {
   getLayouts: () => Promise<GetLayoutsResult | null>
   // ── Master edit view ──────────────────────────────────────────────
   /** Enter master view: returns render trees of [master, ...layouts]; items[0] is the current edit target */
-  masterEnter: (fitWidthPx: number) => Promise<MasterEnterResult | null>
+  masterEnter: (fitWidthPx: number, view?: MasterViewKind) => Promise<MasterEnterResult | null>
+  masterSetPlaceholder: (op: MasterSetPlaceholderOp) => Promise<RenderSlide | null>
+  /** Handout Master's Slides Per Page and Handout Orientation, as the file has them */
+  handoutSetup: () => Promise<HandoutSetup | null>
+  /** Change them from the open handout master; the master comes back laid out on the page as it now is */
+  masterSetHandoutSetup: (op: Pick<HandoutSetup, 'orientation'>) => Promise<RenderSlide | null>
+  /** Header, date, footer and page number of each given slide's notes page */
+  notesPageTexts: (slideIndexes: number[]) => Promise<NotesPageText[][]>
+  /** the header, date, footer and page number of each printed handout page, first page first */
+  handoutPageTexts: (pages: number) => Promise<HandoutPageTexts | null>
+  /** Where the notes master puts the slide image and the notes: the deck's own, else PowerPoint's default one */
+  notesPageFrames: () => Promise<NotesFramesInfo | null>
   /** Switch the edit target part (re-parses that part) */
   masterOpen: (partPath: string) => Promise<RenderSlide | null>
   /** Exit master view: returns the full RenderSlide set rebuilt along the new inheritance chain */

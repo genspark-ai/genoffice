@@ -61,7 +61,13 @@ export function addTokenUsage(
 }
 
 export type AgentMessage =
-  | { role: 'user'; text: string; images?: AgentImage[] | undefined }
+  | {
+      role: 'user'
+      text: string
+      images?: AgentImage[] | undefined
+      /** How much of the start of `text` other requests repeat word for word; a provider whose prompt cache is opt-in ends the cached part there */
+      cachePrefixChars?: number | undefined
+    }
   /** reasoning: opaque vendor thinking captured during the turn; interleaved-thinking
    * models (MiniMax M3, DeepSeek V4) degrade in tool loops unless it is echoed back */
   | {

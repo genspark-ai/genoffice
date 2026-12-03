@@ -20,6 +20,7 @@ const BODY: MenuStateInput = {
   inTable: false,
   inTextBox: false,
   spellcheck: true,
+  grammarHidden: false,
   readOnlyRecommended: false,
   onDisk: true,
   view: {
@@ -27,6 +28,7 @@ const BODY: MenuStateInput = {
     readMode: false,
     ruler: false,
     grid: false,
+    split: false,
     navigation: false,
     thumbnails: false,
     markup: false,
@@ -46,6 +48,7 @@ const BODY: MenuStateInput = {
   hasTableOfFigures: true,
   hasIndex: true,
   hasTableOfAuthorities: true,
+  hasLinks: true,
   hasMergeSource: true,
   windowsDetached: true,
   labelSheet: true,
@@ -108,6 +111,17 @@ describe('menu command state', () => {
     expect(state({ spellcheck: false }).checked).toContain('tools-hide-spelling')
   })
 
+  it('Hide Grammar Errors is a live toggle, ticked while the grammar marks are hidden', () => {
+    expect(PLANNED.has('tools-hide-grammar')).toBe(false)
+    expect(state({}).disabled).not.toContain('tools-hide-grammar')
+    expect(state({}).checked).not.toContain('tools-hide-grammar')
+    expect(state({ grammarHidden: true }).checked).toContain('tools-hide-grammar')
+    expect(state({ hasDoc: false }).disabled).toContain('tools-hide-grammar')
+    // a suggestion edits the document; ignoring one and opening the dialog do not
+    expect(state({ editable: false }).disabled).toContain('grammar-replace')
+    expect(state({ editable: false }).disabled).not.toContain('grammar-ignore')
+  })
+
   it('a command that only holds its place in the menu is always greyed out', () => {
     expect(PLANNED.size).toBeGreaterThan(0)
     for (const over of [{}, { hasDoc: false }, { inTable: true }] as Partial<MenuStateInput>[])
@@ -138,15 +152,13 @@ describe('menu command state', () => {
   })
 
   it('at a bare caret the commands that act on a selection are greyed out', () => {
-    const needs = ['format-fit-text', 'insert-autotext-new'] as const
+    const needs = ['convert-text-to-table', 'format-fit-text', 'insert-autotext-new'] as const
     const caret = disabled({ hasSelection: false })
     for (const id of needs) {
       expect(caret.has(id), id).toBe(true)
       expect(disabled({}).has(id), id).toBe(false)
     }
     expect([...caret].filter((id) => !id.startsWith('table-')).sort()).toEqual([...needs])
-    // Convert Text to Table takes the caret's paragraph when nothing is selected
-    expect(caret.has('convert-text-to-table')).toBe(false)
   })
 
   it('with a picture selected the commands that work on text or put some at the caret are greyed out', () => {
@@ -292,6 +304,16 @@ describe('menu command state', () => {
     expect(disabled({ canUndo: true, canRedo: false }).has('redo')).toBe(true)
   })
 
+  it('Undo and Redo carry the name of their step only while they are available', () => {
+    const named = state({ undoName: 'Typing', redoName: 'Bold' })
+    expect(named.undoName).toBe('Typing')
+    expect(named.redoName).toBe('Bold')
+    const off = state({ canUndo: false, canRedo: false, undoName: 'Typing', redoName: 'Bold' })
+    expect('undoName' in off).toBe(false)
+    expect('redoName' in off).toBe(false)
+    expect('undoName' in state({ undoName: null })).toBe(false)
+  })
+
   it('Repeat is Redo while there is something to redo, else the last command, else greyed out', () => {
     expect(state({ canRedo: true, canRepeat: true }).repeat).toBe('redo')
     expect(state({ canRedo: false, canRepeat: true }).repeat).toBe('repeat')
@@ -388,6 +410,7 @@ describe('menu command state', () => {
       hasIndex: ['update-index'],
       hasTableOfFigures: ['update-table-of-figures'],
       hasTableOfAuthorities: ['toa-update'],
+      hasLinks: ['edit-links'],
       hasComments: ['show-comments'],
       windowsDetached: ['view-merge-windows'],
     } as const

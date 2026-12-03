@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   tableCellAtPoint,
   tableCellOverlayBox,
+  tableFrameHit,
   tableLocalPointFromStage,
 } from '../src/renderer/table-hit'
 
@@ -55,5 +56,24 @@ describe('table cell hit testing', () => {
       { x: 60, y: 40, w: 60, h: 40 },
     )
     expect(overlay).toMatchObject({ x: 110, y: 100, w: 60, h: 40, rotationDeg: 90 })
+  })
+})
+
+describe('the frame of a table', () => {
+  const box = { w: 120, h: 80 }
+
+  it('is the band along the outer edge, on every side', () => {
+    for (const point of [
+      { x: 2, y: 40 },
+      { x: 118, y: 40 },
+      { x: 60, y: 2 },
+      { x: 60, y: 78 },
+    ])
+      expect(tableFrameHit(box, point, 4)).toBe(true)
+  })
+
+  it('leaves the inside of the cells to the cells, also along the inner grid lines', () => {
+    expect(tableFrameHit(box, { x: 60, y: 40 }, 4)).toBe(false)
+    expect(tableFrameHit(box, { x: 5, y: 5 }, 4)).toBe(false)
   })
 })

@@ -35,7 +35,9 @@ import type {
   ThemeFonts,
 } from './types'
 import type { AutoSpace } from './types'
-import { resolveThemeColor } from './theme'
+import { BUILT_IN_THEME_FONTS, resolveThemeColor } from './theme'
+
+export { BUILT_IN_THEME_FONTS }
 import { isOn } from './checkbox-control'
 
 /** No run un-hides itself and nothing anchors here (bookmarks, comments, sectPr,
@@ -149,17 +151,39 @@ export function noteMarkBookmarks(xml: string): Map<string, string[]> {
   return out
 }
 
+function* bookmarkStartsIn(xml: string): Iterable<string> {
+  for (const m of xml.matchAll(/<w:bookmarkStart [^>]*w:name=(?:"([^"]+)"|'([^']+)')/g))
+    yield decodeEntities(m[1] ?? m[2] ?? '')
+}
+
+/** Bookmarks carried inside the numbering field disappear with it when the field is deleted. */
+export function mathTypeFieldBookmarkNames(runs: readonly Run[] = []): Set<string> {
+  const names = new Set<string>()
+  for (const run of runs) {
+    if (!run.mathTypeFieldXml) continue
+    for (const name of bookmarkStartsIn(run.mathTypeFieldXml)) names.add(name)
+  }
+  return names
+}
+
 /** user bookmark names starting in this paragraph; Word internals (_Toc/_Ref/_GoBack…) split out as hiddenBookmarks */
-export function bookmarkNamesOf(xml: string): {
+export function bookmarkNamesOf(
+  xml: string,
+  runs?: readonly Run[],
+): {
   bookmarks: string[] | undefined
   hiddenBookmarks: string[] | undefined
 } {
+  if (!xml.includes('<w:bookmarkStart')) return { bookmarks: undefined, hiddenBookmarks: undefined }
   const names: string[] = []
   const hidden: string[] = []
-  // a bookmark on a note mark stays on the mark: the run carries it
-  const onMarks = new Set([...noteMarkBookmarks(xml).values()].flat())
-  for (const m of xml.matchAll(/<w:bookmarkStart [^>]*w:name=(?:"([^"]+)"|'([^']+)')/g)) {
-    const name = decodeEntities(m[1] ?? m[2] ?? '')
+  // a bookmark on a note mark, or in the result of a SET / ASK, stays there: the run carries it
+  const onMarks = new Set([
+    ...[...noteMarkBookmarks(xml).values()].flat(),
+    ...ranRuleFields(xml).names,
+    ...mathTypeFieldBookmarkNames(runs),
+  ])
+  for (const name of bookmarkStartsIn(xml)) {
     if (onMarks.has(name)) continue
     // A _ prefix marks Word internal bookmarks (_Ref/_Toc/_Hlk): hidden from the UI, but
     // they must be re-emitted when the paragraph rebuilds, otherwise REF cross-references
@@ -425,6 +449,14 @@ export function ptabDisplayStops(pNode: XNode): import('./types').TabStop[] {
  */
 /** paragraphs whose only fields are XE / REF stay editable (extractRuns round-trips them) */
 /** Simple instructions foldable into an editable inline-field run (the cached result is the display text) */
+/**
+ * How the two ends of a link field reach the run reader: each end is handed
+ * over as a closed field of its own carrying this instruction, so a result
+ * that runs across paragraphs reads as ordinary content between two markers.
+ * It is never written to a file.
+ */
+export const LINK_MARK_INSTR_RE = /^\s*GENOFFICE\.LINK(BEGIN|END)(?: ([\s\S]*))?$/
+
 export const SIMPLE_INLINE_FIELD_RE =
   /^\s*(DATE|TIME|CREATEDATE|SAVEDATE|NUMPAGES|FILENAME|AUTHOR|PAGEREF|NOTEREF|PAGE)\b/
 
@@ -481,17 +513,56 @@ export const MERGE_RULE_INSTR_RE = /^\s*(?:IF|SKIPIF|NEXTIF)\s[^«]*«[^»]+»/
  * Anything else (a PAGE operand, a field in the result) stays byte-preserved.
  */
 export function mergeIfsFoldable(xml: string): boolean {
+  return scanMergeRules(xml) !== null
+}
+
+/** the SET and ASK fields of a paragraph that Word has run */
+export interface RanRuleFields {
+  /** the bookmarks they hold in their results */
+  names: Set<string>
+  /** which they are among the paragraph's top-level rule fields, counted from 0 */
+  fields: Set<number>
+}
+
+/**
+ * The SET and ASK fields of the paragraph that hold a bookmark in their
+ * result: Word writes the text it gave the bookmark there, under the bookmark
+ * itself. Such a bookmark belongs to its field, not to the paragraph.
+ */
+export function ranRuleFields(xml: string): RanRuleFields {
+  const none = { names: new Set<string>(), fields: new Set<number>() }
+  if (!xml.includes('<w:bookmarkStart') || !/\b(?:SET|ASK)\s/.test(xml)) return none
+  return scanMergeRules(xml) ?? none
+}
+
+/** the bookmark a SET or an ASK instruction names */
+export const ruleBookmarkName = (instr: string): string | undefined =>
+  /^\s*(?:SET|ASK)\s+(?:"([^"]+)"|([^\s"]+))/
+    .exec(instr)
+    ?.slice(1)
+    .find((name) => name)
+
+/** null when a mail-merge rule field of the paragraph cannot fold; else its SET / ASK fields that have run */
+function scanMergeRules(xml: string): RanRuleFields | null {
   interface Frame {
     own: string
     inResult: boolean
     parent: Frame | null
     children: number
     ok: boolean
-    bookmark: boolean
+    /** bookmarks opened inside the field: `whole` when in its result, not among its instruction */
+    bookmarks: Array<{ name: string; id: string; whole: boolean }>
+    /** ids of the bookmarks closed inside the field */
+    closed: Set<string>
   }
+  const idOf = (tag: string) => /\bw:id="([^"]*)"/.exec(tag)?.[1] ?? ''
+  // where Word last edited: it marks no content, and Word puts it anew on every save
+  const marksNothing = (name: string) => name === '_GoBack'
+  const ran: RanRuleFields = { names: new Set(), fields: new Set() }
+  let rules = 0
   const stack: Frame[] = []
   const re =
-    /<w:fldChar\b[^>]*>|<w:fldSimple\b|<w:bookmarkStart\b|<w:instrText\b[^>]*>([\s\S]*?)<\/w:instrText>/g
+    /<w:fldChar\b[^>]*>|<w:fldSimple\b|<w:bookmark(?:Start|End)\b[^>]*>|<w:instrText\b[^>]*>([\s\S]*?)<\/w:instrText>/g
   let m: RegExpExecArray | null
   while ((m = re.exec(xml)) !== null) {
     const top = stack[stack.length - 1]
@@ -504,7 +575,13 @@ export function mergeIfsFoldable(xml: string): boolean {
       continue
     }
     if (m[0].startsWith('<w:bookmarkStart')) {
-      if (top) top.bookmark = true
+      const name = decodeEntities(/\bw:name="([^"]*)"/.exec(m[0])?.[1] ?? '')
+      if (top && !marksNothing(name))
+        top.bookmarks.push({ name, id: idOf(m[0]), whole: top.inResult })
+      continue
+    }
+    if (m[0].startsWith('<w:bookmarkEnd')) {
+      if (top) top.closed.add(idOf(m[0]))
       continue
     }
     const type = /\bw:fldCharType\s*=\s*["'](begin|separate|end)["']/.exec(m[0])?.[1]
@@ -520,7 +597,8 @@ export function mergeIfsFoldable(xml: string): boolean {
         parent: top ?? null,
         children: 0,
         ok: true,
-        bookmark: false,
+        bookmarks: [],
+        closed: new Set(),
       })
     } else if (type === 'separate') {
       if (top) top.inResult = true
@@ -530,14 +608,29 @@ export function mergeIfsFoldable(xml: string): boolean {
       if (frame.parent) {
         if (bareMergeFieldName(frame.own) === null) frame.parent.ok = false
       } else if (/^\s*(?:IF|SKIPIF|NEXTIF)\b/.test(frame.own)) {
-        if (!frame.ok || frame.children === 0 || /[«»]/.test(frame.own)) return false
+        if (!frame.ok || frame.children === 0 || /[«»]/.test(frame.own)) return null
       } else if (MERGE_CONTROL_FIELD_RE.test(frame.own)) {
-        // a SET or an ASK Word has run keeps its bookmark in the result
-        if (frame.children > 0 || frame.bookmark) return false
+        if (frame.children > 0) return null
+        const nth = rules++
+        if (frame.bookmarks.length === 0) continue
+        // a SET or an ASK Word has run keeps its bookmark in the result: only the
+        // one it names, opened there and closed with the result, is the field's own.
+        // The end of a bookmark opened ahead of the field is no mark of the field's
+        const [mark] = frame.bookmarks
+        const own =
+          frame.bookmarks.length === 1 && mark.whole && mark.name === ruleBookmarkName(frame.own)
+        // closed right behind the field's last character: the same text is under it
+        const closesBehind = () =>
+          new RegExp(`^\\s*</w:r>\\s*<w:bookmarkEnd\\b[^>]*\\bw:id="${mark.id}"`).test(
+            xml.slice(m!.index + m![0].length),
+          )
+        if (!own || !(frame.closed.has(mark.id) || closesBehind())) return null
+        ran.names.add(mark.name)
+        ran.fields.add(nth)
       }
     }
   }
-  return true
+  return ran
 }
 
 /** every fldChar closes inside the paragraph: a stray end (the last TOC entry
@@ -591,14 +684,16 @@ function fieldsNested(xml: string): boolean {
 /** Complex-field instructions, one string per field: Word splits a long
  * instruction (Mendeley/Zotero JSON) over several w:instrText runs, so the
  * fragments must be joined before any instruction regex sees them. Nested
- * fields contribute their own entry. */
+ * fields contribute their own entry. A tracked-deleted field carries its
+ * instruction in w:delInstrText — the same string for classification. */
 export function fieldInstructions(xml: string): string[] {
   const out: string[] = []
   const stack: { text: string; inResult: boolean }[] = []
-  const re = /<w:fldChar\b[^>]*>|<w:instrText\b[^>]*>([\s\S]*?)<\/w:instrText>/g
+  const re =
+    /<w:fldChar\b[^>]*>|<w:(?:instrText|delInstrText)\b[^>]*>([\s\S]*?)<\/w:(?:instrText|delInstrText)>/g
   let m: RegExpExecArray | null
   while ((m = re.exec(xml)) !== null) {
-    if (m[0].startsWith('<w:instrText')) {
+    if (/^<w:(?:instrText|delInstrText)/.test(m[0])) {
       const top = stack[stack.length - 1]
       if (top && !top.inResult) top.text += decodeEntities(m[1])
       else if (!top) out.push(decodeEntities(m[1]))
@@ -618,6 +713,21 @@ export function fieldInstructions(xml: string): string[] {
   return out
 }
 
+/** every w:del holding a deleted field instruction wraps the field's whole
+ * begin..end span, as Word writes it (a field is deleted as one unit): a
+ * partially deleted field — its end still live — cannot fold into one run and
+ * must stay byte-preserved */
+function deletedFieldsWhole(xml: string): boolean {
+  for (const del of xml.match(/<w:del(?:\s[^>]*)?(?<!\/)>[\s\S]*?<\/w:del>/g) ?? []) {
+    if (!del.includes('<w:delInstrText')) continue
+    // a deletion holding part of an instruction but no field of its own is an edit
+    // inside a live field code
+    if (!/<w:fldChar\b[^>]*\bw:fldCharType\s*=\s*["']begin["']/.test(del)) return false
+    if (!fieldCharsBalanced(del)) return false
+  }
+  return true
+}
+
 export function onlyXeFields(xml: string): boolean {
   // fldSimple instructions fold too (extractRuns turns XE / REF / simple
   // fields into the same runs as the fldChar form); one without w:instr can't
@@ -628,6 +738,7 @@ export function onlyXeFields(xml: string): boolean {
   const instrs = fieldInstructions(xml)
   if (instrs.length === 0 && simple.length === 0) return false
   if (!fieldCharsBalanced(xml)) return false
+  if (!deletedFieldsWhole(xml)) return false
   // an instruction-less field stays editable unless it nests another field,
   // which the empty-instruction run could not carry through a save
   if (instrs.some((text) => text.trim() === '') && fieldsNested(xml)) return false
@@ -651,6 +762,7 @@ export function onlyXeFields(xml: string): boolean {
     return (
       text.trim() === '' ||
       /^\s*(?:XE|TA|TC)[\s"\\]/.test(text) ||
+      LINK_MARK_INSTR_RE.test(text) ||
       /^\s*REF\s/.test(text) ||
       ZOTERO_INLINE_FIELD_RE.test(text) ||
       SIMPLE_INLINE_FIELD_RE.test(text) ||
@@ -826,9 +938,19 @@ export function resolveCharIndents(
 
 /**
  * w:sz governing a run-less paragraph's line height: the paragraph-mark rPr
- * (pPr/w:rPr), else the last run's rPr — those runs are all empty and get
- * dropped, but Word still sizes the empty line by them (1pt spacer lines).
+ * (pPr/w:rPr), else the last break run's rPr. A run holding nothing (an empty
+ * w:t, a page-break hint) never sizes the line (Word probe 2026-11-26: sz 40 / sz 4 empty
+ * runs under an 11pt mark lay the 11pt line, in a cell too).
  */
+function isEmptyRun(r: XNode): boolean {
+  return childrenOf(r).every((c) => {
+    const name = nameOf(c)
+    return (
+      name === 'w:rPr' || name === 'w:lastRenderedPageBreak' || (name === 'w:t' && textOf(c) === '')
+    )
+  })
+}
+
 export function emptyParaSizeHalfPoints(
   pNode: XNode,
   pPr: XNode | undefined,
@@ -851,6 +973,7 @@ export function emptyParaSizeHalfPoints(
   let sz = pPr ? sizeOf(findChild(pPr, 'w:rPr'), true) : undefined
   if (!sz && !markOnly) {
     for (const r of findChildren(pNode, 'w:r')) {
+      if (isEmptyRun(r)) continue
       const v = sizeOf(findChild(r, 'w:rPr'))
       if (v) sz = v
     }
@@ -881,6 +1004,7 @@ export function emptyParaMarkFont(
   let font = pPr ? pick(findChild(pPr, 'w:rPr')) : undefined
   if (!font && !markOnly) {
     for (const r of findChildren(pNode, 'w:r')) {
+      if (isEmptyRun(r)) continue
       const v = pick(findChild(r, 'w:rPr'))
       if (v) font = v
     }
@@ -1075,6 +1199,15 @@ export function themeLangEaSlotFont(
   return byLang ? (eaRef === 'majorEastAsia' ? byLang.major : byLang.minor) : undefined
 }
 
+/** BUILT_IN_THEME_FONTS under the document's w:themeFontLang */
+export function builtInThemeFonts(lang?: Pick<ThemeFonts, 'eaLang' | 'bidiLang'>): ThemeFonts {
+  return {
+    ...BUILT_IN_THEME_FONTS,
+    ...(lang?.eaLang ? { eaLang: lang.eaLang } : {}),
+    ...(lang?.bidiLang ? { bidiLang: lang.bidiLang } : {}),
+  }
+}
+
 /** w:rFonts with theme references resolved: theme attrs supersede same-slot literal
  * values (ECMA-376 §17.3.2.26). Unresolvable references fall back to the literal,
  * except an empty eastAsia theme slot: Word keeps the theme's authority and renders
@@ -1082,7 +1215,7 @@ export function themeLangEaSlotFont(
  * A filled EA slot still yields to the script table's themeFontLang face (themeScriptEaFont). */
 export function themedRFonts(
   attrs: Record<string, string | undefined>,
-  fonts: ThemeFonts | null | undefined,
+  docFonts: ThemeFonts | null | undefined,
 ): {
   ascii?: string
   hAnsi?: string
@@ -1091,6 +1224,7 @@ export function themedRFonts(
   eaSlotEmpty?: boolean
   themed?: { ascii?: boolean; hAnsi?: boolean; eastAsia?: boolean }
 } {
+  const fonts = docFonts ?? BUILT_IN_THEME_FONTS
   const themeVal = (ref: string | undefined): string | undefined => {
     if (!ref || !fonts) return undefined
     switch (ref) {
@@ -1172,6 +1306,7 @@ function sameStyle(a: Run, b: Run): boolean {
   if (a.sym || b.sym) return false
   if (a.ruby || b.ruby) return false
   if (a.eqLayout || b.eqLayout) return false
+  if (a.mathTypeFieldXml !== undefined || b.mathTypeFieldXml !== undefined) return false
   if (a.image || b.image) return false
   return (
     (a.rawRPr ?? '') === (b.rawRPr ?? '') &&
@@ -1192,6 +1327,8 @@ function sameStyle(a: Run, b: Run): boolean {
     (a.link?.rId ?? '') === (b.link?.rId ?? '') &&
     a.link?.anchor === b.link?.anchor &&
     a.link?.history === b.link?.history &&
+    a.link?.targetFrame === b.link?.targetFrame &&
+    a.link?.docLocation === b.link?.docLocation &&
     (a.link?.plain ?? false) === (b.link?.plain ?? false) &&
     (a.commentIds ?? []).join(',') === (b.commentIds ?? []).join(',') &&
     sameRevision(a.ins, b.ins) &&
@@ -1303,11 +1440,53 @@ export function tableLookOf(tblPr: XNode | undefined): NonNullable<TableModel['t
   }
 }
 
-function borderLinesOf(node: XNode | undefined, withInside: true): TableBorders | undefined
+/**
+ * A table colour's theme reference against the live palette. Word's cached hex
+ * stands while it still says the same colour (the resolution here is off by a
+ * rounding step at most), so a document on its own theme reads as it always did.
+ */
+function themedTableHex(
+  resolved: string | null | undefined,
+  cached: string | undefined,
+): string | undefined {
+  if (!resolved) return cached
+  if (!cached || !/^[0-9a-fA-F]{6}$/.test(cached)) return resolved
+  const near = [0, 2, 4].every(
+    (i) =>
+      Math.abs(parseInt(resolved.slice(i, i + 2), 16) - parseInt(cached.slice(i, i + 2), 16)) <= 2,
+  )
+  return near ? cached : resolved
+}
 
-function borderLinesOf(node: XNode | undefined, withInside: false): CellBorders | undefined
+/** shdDisplayFill for table, row and cell shading: a w:themeFill follows the theme */
+export function tableShdFill(
+  shd: XNode | undefined,
+  theme?: ThemeColors | null,
+): string | undefined {
+  const cached = shdDisplayFill(shd)
+  if (!shd || !theme) return cached
+  const a = attrsOf(shd)
+  if (!a['w:themeFill'] && !a['w:themeColor']) return cached
+  return themedTableHex(shdDisplayFill(shd, theme), cached)
+}
 
-function borderLinesOf(node: XNode | undefined, withInside: boolean): TableBorders | undefined {
+function borderLinesOf(
+  node: XNode | undefined,
+  withInside: true,
+  theme?: ThemeColors | null,
+): TableBorders | undefined
+
+function borderLinesOf(
+  node: XNode | undefined,
+  withInside: false,
+  theme?: ThemeColors | null,
+): CellBorders | undefined
+
+function borderLinesOf(
+  node: XNode | undefined,
+  withInside: boolean,
+  theme?: ThemeColors | null,
+): TableBorders | undefined {
   if (!node) return undefined
   const ALIAS: Record<string, keyof TableBorders> = {
     'w:top': 'top',
@@ -1327,10 +1506,18 @@ function borderLinesOf(node: XNode | undefined, withInside: boolean): TableBorde
     if (!child || borders[side]) continue
     const a = attrsOf(child)
     if (!a['w:val']) continue
+    const cached = a['w:color'] ? stripHash(a['w:color']) : undefined
+    const color =
+      theme && a['w:themeColor']
+        ? themedTableHex(
+            resolveThemeColor(a['w:themeColor'], theme, a['w:themeTint'], a['w:themeShade']),
+            cached,
+          )
+        : cached
     borders[side] = {
       style: a['w:val'],
       ...(a['w:sz'] ? { szEighths: Number(a['w:sz']) || undefined } : {}),
-      ...(a['w:color'] ? { color: stripHash(a['w:color']) } : {}),
+      ...(color ? { color } : {}),
     }
   }
   return Object.keys(borders).length > 0 ? borders : undefined
@@ -1451,23 +1638,26 @@ export function mergedBorderLinesOf(
   parent: XNode | undefined,
   tag: string,
   withInside: true,
+  theme?: ThemeColors | null,
 ): TableBorders | undefined
 
 export function mergedBorderLinesOf(
   parent: XNode | undefined,
   tag: string,
   withInside: false,
+  theme?: ThemeColors | null,
 ): CellBorders | undefined
 
 export function mergedBorderLinesOf(
   parent: XNode | undefined,
   tag: string,
   withInside: boolean,
+  theme?: ThemeColors | null,
 ): TableBorders | undefined {
   if (!parent) return undefined
   let merged: TableBorders | undefined
   for (const node of findChildren(parent, tag)) {
-    const b = borderLinesOf(node, withInside as true)
+    const b = borderLinesOf(node, withInside as true, theme)
     if (b) merged = { ...merged, ...b }
   }
   return merged

@@ -2,7 +2,8 @@
  * Page Break Preview overlay (View tab): page boundaries drawn as float DOM
  * layers anchored to cell ranges, so they scroll and zoom with the grid.
  * Manual breaks are solid blue, automatic ones dashed; each page carries a
- * centered watermark label. Boundaries are computed from the session's page
+ * centered watermark label; a boundary line drags to a new row/column the way
+ * Excel's does. Boundaries are computed from the session's page
  * setup (paper, margins, orientation, scale) against current row heights and
  * column widths — the same pt math the PDF export uses.
  */
@@ -78,6 +79,76 @@ export function computePageBoundaries(
   return boundaries
 }
 
+/// The row/column edge nearest to a drag of `deltaPx` (sheet pixels) away
+/// from the edge before `from`; 0 and `count` are the sheet's own edges.
+export function snapBoundaryIndex(
+  sizeOf: (index: number) => number,
+  count: number,
+  from: number,
+  deltaPx: number,
+): number {
+  let index = from
+  let remaining = Math.abs(deltaPx)
+  if (deltaPx > 0) {
+    while (index < count) {
+      const size = sizeOf(index)
+      if (remaining < size / 2) break
+      remaining -= size
+      index += 1
+    }
+  } else {
+    while (index > 0) {
+      const size = sizeOf(index - 1)
+      if (remaining < size / 2) break
+      remaining -= size
+      index -= 1
+    }
+  }
+  return index
+}
+
+export interface PageBreakMove {
+  readonly sizeOf: (index: number) => number
+  readonly count: number
+  readonly printableSizePt: number
+  readonly scale: number
+  readonly manual: readonly number[]
+  readonly boundaries: readonly PageBoundary[]
+  readonly from: number
+  readonly to: number
+}
+
+/// Excel's drag rule: the dragged boundary becomes a manual break where it
+/// is dropped, and dropped on the sheet edge a manual break is removed. A
+/// page stretched past the printable size shrinks the print scale until it
+/// fits, since an automatic break would otherwise reappear inside it.
+export function movePageBreak(
+  move: PageBreakMove,
+): { breaks: number[]; scale?: number; removed: boolean } | null {
+  const { from, to, count, manual } = move
+  if (to === from) return null
+  if (to <= 0 || to >= count) {
+    if (!manual.includes(from)) return null
+    return { breaks: manual.filter((index) => index !== from), removed: true }
+  }
+  const low = Math.min(from, to)
+  const high = Math.max(from, to)
+  const kept = manual
+    .filter((index) => index <= low || index >= high)
+    .filter((index) => index !== from)
+  const breaks = [...new Set([...kept, to])].sort((a, b) => a - b)
+  if (to < from) return { breaks, removed: false }
+  const pageStart = Math.max(
+    0,
+    ...move.boundaries.map((boundary) => boundary.index).filter((index) => index < from),
+  )
+  let pageSizePt = 0
+  for (let index = pageStart; index < to; index += 1) pageSizePt += move.sizeOf(index) * 0.75
+  const fit = pageSizePt > 0 ? move.printableSizePt / pageSizePt : move.scale
+  if (fit >= move.scale) return { breaks, removed: false }
+  return { breaks, scale: Math.max(0.1, Math.floor(fit * 100 - 1e-6) / 100), removed: false }
+}
+
 /// Effective print scale: explicit scale, or fit-to-width against the
 /// content's total width (fit-to-height is approximated the same way the
 /// export pipeline does — width only).
@@ -127,6 +198,62 @@ const MAX_EXTENT_ROWS = 20_000
 const MAX_EXTENT_COLUMNS = 2_000
 const MAX_BOUNDARY_LINES = 200
 
+function BreakLine(props: {
+  axis: 'row' | 'col'
+  manual: boolean
+  onDrag: ((deltaPx: number) => void) | undefined
+}): React.JSX.Element {
+  const { axis, onDrag } = props
+  const startDrag = (event: React.PointerEvent<HTMLDivElement>): void => {
+    if (event.button !== 0 || !onDrag) return
+    // Univer's layer wrapper forwards pointer events to the grid canvas.
+    event.stopPropagation()
+    event.preventDefault()
+    const handle = event.currentTarget
+    const { pointerId } = event
+    const start = axis === 'col' ? event.clientX : event.clientY
+    const rect = handle.getBoundingClientRect()
+    const guide = document.createElement('div')
+    guide.className = `page-break-drag-guide ${axis}`
+    const place = (position: number): void => {
+      if (axis === 'col') {
+        guide.style.left = `${position}px`
+        guide.style.top = `${rect.top}px`
+        guide.style.height = `${rect.height}px`
+      } else {
+        guide.style.top = `${position}px`
+        guide.style.left = `${rect.left}px`
+        guide.style.width = `${rect.width}px`
+      }
+    }
+    place(start)
+    document.body.append(guide)
+    handle.setPointerCapture(pointerId)
+    const onMove = (moveEvent: PointerEvent): void => {
+      moveEvent.stopPropagation()
+      place(axis === 'col' ? moveEvent.clientX : moveEvent.clientY)
+    }
+    const finish = (endEvent: PointerEvent): void => {
+      endEvent.stopPropagation()
+      handle.removeEventListener('pointermove', onMove)
+      handle.removeEventListener('pointerup', finish)
+      handle.removeEventListener('pointercancel', finish)
+      guide.remove()
+      if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId)
+      if (endEvent.type !== 'pointerup') return
+      onDrag((axis === 'col' ? endEvent.clientX : endEvent.clientY) - start)
+    }
+    handle.addEventListener('pointermove', onMove)
+    handle.addEventListener('pointerup', finish)
+    handle.addEventListener('pointercancel', finish)
+  }
+  return (
+    <div className={`page-break-line page-break-${axis}${props.manual ? ' manual' : ''}`}>
+      {onDrag ? <div className={`page-break-handle ${axis}`} onPointerDown={startDrag} /> : null}
+    </div>
+  )
+}
+
 export function installPageBreakPreview(
   runtime: UniverRuntime,
   worksheet: UniverWorksheet,
@@ -136,6 +263,8 @@ export function installPageBreakPreview(
   /// getLastRow/getLastColumn only see the rows already loaded into Univer.
   extent: { rows: number; columns: number },
   idPrefix: string,
+  /// Receives the page-setup patch a dragged boundary produces.
+  onBreaksChange?: (patch: PageSetupJournalState, removed: boolean) => void,
 ): Disposable[] {
   const rows = Math.min(Math.max(worksheet.getLastRow() + 1, extent.rows, 1), MAX_EXTENT_ROWS)
   const columns = Math.min(
@@ -148,20 +277,52 @@ export function installPageBreakPreview(
     contentWidthPt += worksheet.getColumnWidth(column) * 0.75
   }
   const scale = effectiveScale(pageSetup, contentWidthPt, page.width)
+  const rowHeight = (index: number): number => worksheet.getRowHeight(index)
+  const columnWidth = (index: number): number => worksheet.getColumnWidth(index)
   const rowBoundaries = computePageBoundaries(
-    (index) => worksheet.getRowHeight(index),
+    rowHeight,
     rows,
     page.height,
     scale,
     breaks.rowBreaks,
   ).slice(0, MAX_BOUNDARY_LINES)
   const colBoundaries = computePageBoundaries(
-    (index) => worksheet.getColumnWidth(index),
+    columnWidth,
     columns,
     page.width,
     scale,
     breaks.colBreaks,
   ).slice(0, MAX_BOUNDARY_LINES)
+  const dragHandler = (
+    axis: 'row' | 'col',
+    from: number,
+  ): ((deltaPx: number) => void) | undefined => {
+    if (!onBreaksChange) return undefined
+    const sizeOf = axis === 'row' ? rowHeight : columnWidth
+    const count = axis === 'row' ? rows : columns
+    return (deltaPx) => {
+      const moved = movePageBreak({
+        sizeOf,
+        count,
+        printableSizePt: axis === 'row' ? page.height : page.width,
+        scale,
+        manual: axis === 'row' ? breaks.rowBreaks : breaks.colBreaks,
+        boundaries: axis === 'row' ? rowBoundaries : colBoundaries,
+        from,
+        to: snapBoundaryIndex(sizeOf, count, from, deltaPx / (worksheet.getZoom() || 1)),
+      })
+      if (!moved) return
+      onBreaksChange(
+        {
+          ...(axis === 'row' ? { rowBreaks: moved.breaks } : { colBreaks: moved.breaks }),
+          ...(moved.scale !== undefined
+            ? { scale: Math.round(moved.scale * 100), fitToPage: false }
+            : {}),
+        },
+        moved.removed,
+      )
+    }
+  }
 
   const disposables: Disposable[] = []
   const layer = (
@@ -185,17 +346,6 @@ export function installPageBreakPreview(
   layer(`${idPrefix}-outline`, 0, 0, rows, columns, () => (
     <div className="page-break-line page-break-outline" />
   ))
-  rowBoundaries.forEach((boundary, index) => {
-    layer(`${idPrefix}-row-${index}`, boundary.index, 0, 1, columns, () => (
-      <div className={`page-break-line page-break-row${boundary.manual ? ' manual' : ''}`} />
-    ))
-  })
-  colBoundaries.forEach((boundary, index) => {
-    layer(`${idPrefix}-col-${index}`, 0, boundary.index, rows, 1, () => (
-      <div className={`page-break-line page-break-col${boundary.manual ? ' manual' : ''}`} />
-    ))
-  })
-
   // Page watermarks, numbered down-then-over like Excel's default page order.
   const rowEdges = [0, ...rowBoundaries.map((boundary) => boundary.index), rows]
   const colEdges = [0, ...colBoundaries.map((boundary) => boundary.index), columns]
@@ -222,5 +372,19 @@ export function installPageBreakPreview(
       )
     }
   }
+  // Lines go in last: a later layer sits on top, and a watermark layer over a
+  // line would swallow the drag.
+  rowBoundaries.forEach((boundary, index) => {
+    const onDrag = dragHandler('row', boundary.index)
+    layer(`${idPrefix}-row-${index}`, boundary.index, 0, 1, columns, () => (
+      <BreakLine axis="row" manual={boundary.manual} onDrag={onDrag} />
+    ))
+  })
+  colBoundaries.forEach((boundary, index) => {
+    const onDrag = dragHandler('col', boundary.index)
+    layer(`${idPrefix}-col-${index}`, 0, boundary.index, rows, 1, () => (
+      <BreakLine axis="col" manual={boundary.manual} onDrag={onDrag} />
+    ))
+  })
   return disposables
 }

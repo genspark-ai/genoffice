@@ -20,6 +20,8 @@ Pestañas: **Inicio / Insertar / Dibujar / Disposición / Diseño / Referencias 
 - **Vista**: cinco maneras de mirar el archivo — **Diseño de impresión**, **Diseño web**, **Esquema**, **Modo de lectura** y **Vista previa de páginas**; alejar/acercar/100 %/ancho de página/una página; **Panel de IA**; **Modo oscuro**; regla, líneas de la cuadrícula y el panel de navegación; **Nueva pestaña**, **Dividir** y **Cambiar de pestaña**; el cuadro de diálogo de **atajos de teclado** en el que se puede buscar.
   - **Modo oscuro** oscurece la página y el lienzo que la rodea, nunca la cinta — la división de Word entre una superficie de edición oscura y una ventana oscura. La elección se recuerda y gana sobre el tema de la aplicación en cualquier caso.
   - **Dividir** abre un segundo panel debajo que se desplaza de forma independiente y refleja el primero; ciérralo con la × de su borde.
+  - **Historia** en la pestaña Vista es una superficie de escritura de una sola columna sin los adornos de la página, para escribir sin el formato del documento; la barra inferior ofrece **Lista / Enfoque / Salir de Historia**, y Enfoque mantiene la línea en la que escribes en el centro de la ventana mientras el resto se atenúa.
+- **Esquema inferido**: los párrafos que parecen títulos pero no tienen estilo de título aparecen marcados como inferidos en la vista **Esquema** y en la vista **Historia** — pero solo mientras el documento no contenga ningún estilo de título real; al aplicar un estilo de título se convierten en reales.
 
 ## El panel de navegación
 
@@ -39,7 +41,7 @@ Pestañas: **Inicio / Insertar / Dibujar / Disposición / Diseño / Referencias 
 
 Haga clic derecho en cualquier parte del cuerpo: el menú se ajusta a lo que ha pulsado. Principales grupos:
 
-- **Portapapeles**: cortar / copiar / pegar / **Texto Unicode sin formato**.
+- **Portapapeles**: cortar / copiar / pegar / **Texto Unicode sin formato**. **Pegar y hacer coincidir formato** en el menú Edición pega texto plano sin analizar Markdown.
 - **Fuente, párrafo**: cambiar familia y tamaño, negrita/cursiva/subrayado, alineación/sangría/interlineado sin pasar por la cinta de opciones.
 - **Sinónimos**: muestra sinónimos de la palabra seleccionada; haga clic en uno para sustituirla.
 - **Traducir** (IA): traduce la selección al idioma de destino (inglés, chino simplificado, japonés, coreano, francés, alemán, español, …) a través del panel de IA.
@@ -76,3 +78,5 @@ Haga clic derecho en cualquier parte del cuerpo: el menú se ajusta a lo que ha 
 ## Imprimir
 
 ctrl+P a través del cuadro de diálogo del sistema, con páginas WYSIWYG.
+
+- **Vista previa de impresión en el cursor**: abrir Imprimir va directamente a la página donde está el cursor en vez de a la página 1.

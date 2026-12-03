@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 
 /**
@@ -19,7 +19,8 @@ export function useModalKeys(onClose: () => void) {
   }, [])
 
   // Clicking a canvas/img inside the modal blurs to body, where the React handler never sees Esc.
-  useEffect(() => {
+  // A layout effect: Esc pressed as the dialog appears, before it has the focus, closes it too.
+  useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || !focusOutsideModal(ref.current)) return
       e.preventDefault()
@@ -40,6 +41,26 @@ export function useModalKeys(onClose: () => void) {
   }
 
   return { ref, onKeyDown }
+}
+
+/**
+ * A dialog that walks the headers and footers opens them as it goes, and an open one takes the
+ * keyboard each time the page is laid out again: the keys stay with the dialog.
+ */
+export function useModalHoldsFocus(ref: { current: HTMLElement | null }): void {
+  useEffect(() => {
+    const back = (e: FocusEvent) => {
+      const modal = ref.current
+      const into = e.target instanceof Element ? e.target.closest('.page-hf-editor') : null
+      if (!modal || !into) return
+      // never Close or Cancel: Enter pressed while the next word is looked for would end the walk
+      const answer = modal.querySelector<HTMLElement>('button.primary:not(:disabled)')
+      if (!answer) modal.tabIndex = -1
+      ;(answer ?? modal).focus()
+    }
+    document.addEventListener('focusin', back)
+    return () => document.removeEventListener('focusin', back)
+  }, [ref])
 }
 
 export function focusOutsideModal(container: HTMLElement | null): boolean {

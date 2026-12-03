@@ -20,6 +20,7 @@ import {
   indentTwipsOf,
   mergeCharIndents,
   mergedBorderLinesOf,
+  tableShdFill,
   paraBorderSidesOf,
   rowBandSizeOf,
   shdDisplayFill,
@@ -27,7 +28,7 @@ import {
   themeLangEaSlotFont,
   themedRFonts,
 } from './parse-props'
-import { w14TextOutlineOf } from './parse-drawing-geometry'
+import { textFillBeyondColor, w14TextFillOf, w14TextOutlineOf } from './parse-drawing-geometry'
 import { xmlFlagOn } from './section'
 import type {
   DocDefaults,
@@ -49,6 +50,13 @@ const BUILT_IN_PARA_DEFAULTS: Pick<
   DocDefaults,
   'spaceAfterTwips' | 'lineRawTwips' | 'lineRule' | 'lineSpacing'
 > = { spaceAfterTwips: 160, lineRawTwips: 276, lineRule: 'auto', lineSpacing: 1.15 }
+
+const WORD_RPR_DEFAULT_RFONTS: Record<string, string | undefined> = {
+  'w:asciiTheme': 'minorHAnsi',
+  'w:hAnsiTheme': 'minorHAnsi',
+  'w:eastAsiaTheme': 'minorEastAsia',
+  'w:cstheme': 'minorBidi',
+}
 
 /** Word probe 2026-09-12 (Word 365): a package with no styles part at all lays its
  *  text out in Word's built-in Normal — Aptos 12pt on top of the spacing above. */
@@ -175,17 +183,31 @@ export async function parseStyles(
   if (!defaultsNode) docDefaults = { ...BUILT_IN_PARA_DEFAULTS }
   else {
     const dd: DocDefaults = {}
-    const rPr = findChild(findChild(defaultsNode, 'w:rPrDefault') ?? {}, 'w:rPr')
-    const sz = rPr ? attrsOf(findChild(rPr, 'w:sz') ?? {})['w:val'] : undefined
+    const rPrDefault = findChild(defaultsNode, 'w:rPrDefault')
+    const rPr = findChild(rPrDefault ?? {}, 'w:rPr')
+    // no rPrDefault element: Word supplies its own, the theme body faces at 12 pt
+    const sz = rPrDefault
+      ? rPr
+        ? attrsOf(findChild(rPr, 'w:sz') ?? {})['w:val']
+        : undefined
+      : '24'
     if (sz) dd.sizeHalfPoints = parseInt(sz, 10) || undefined
-    const szCs = rPr ? attrsOf(findChild(rPr, 'w:szCs') ?? {})['w:val'] : undefined
+    const szCs = rPrDefault
+      ? rPr
+        ? attrsOf(findChild(rPr, 'w:szCs') ?? {})['w:val']
+        : undefined
+      : '24'
     if (szCs) dd.sizeCsHalfPoints = parseInt(szCs, 10) || undefined
-    const rfAttrs = rPr ? attrsOf(findChild(rPr, 'w:rFonts') ?? {}) : {}
+    const rfAttrs = !rPrDefault
+      ? WORD_RPR_DEFAULT_RFONTS
+      : rPr
+        ? attrsOf(findChild(rPr, 'w:rFonts') ?? {})
+        : {}
     const ddRf = themedRFonts(rfAttrs, themeFonts)
     if (ddRf.ascii ?? ddRf.hAnsi) dd.asciiFont = ddRf.ascii ?? ddRf.hAnsi
-    // no Latin slot at all and no theme to take it from (docx-npm output):
-    // Word falls back to its legacy Times New Roman, not the Office theme body face
-    else if (!themeFonts?.minor && !rfAttrs['w:asciiTheme'] && !rfAttrs['w:hAnsiTheme']) {
+    // an rPrDefault naming no Latin slot is Times New Roman in Word (10 pt without
+    // w:sz): the theme body face applies only through a theme reference
+    else if (!rfAttrs['w:asciiTheme'] && !rfAttrs['w:hAnsiTheme']) {
       dd.asciiFont = 'Times New Roman'
       if (!sz) dd.sizeHalfPoints = 20
     }
@@ -205,10 +227,7 @@ export async function parseStyles(
       if (eaDefault) {
         const ddEaTheme =
           ddRf.eaSlotEmpty && themeFonts
-            ? themeLangEaSlotFont(
-                themeFonts,
-                rPr ? attrsOf(findChild(rPr, 'w:rFonts') ?? {})['w:eastAsiaTheme'] : undefined,
-              )
+            ? themeLangEaSlotFont(themeFonts, rfAttrs['w:eastAsiaTheme'])
             : undefined
         dd.eastAsiaFont = ddEaTheme ?? eaDefault
         dd.eaFromLang = true
@@ -256,6 +275,7 @@ export async function parseStyles(
       dd.spaceAfterAuto =
         spacingAttrs['w:afterAutospacing'] === '1' || spacingAttrs['w:afterAutospacing'] === 'true'
     if (pPr && onOffOf(pPr, 'w:suppressAutoHyphens')) dd.suppressAutoHyphens = true
+    if (pPr && onOffOf(pPr, 'w:adjustRightInd') === false) dd.adjustRightInd = false
     if (pPr && onOffOf(pPr, 'w:bidi')) dd.bidi = true
     if (pPr && onOffOf(pPr, 'w:widowControl') === false) dd.widowControl = false
     const ddBorders = pPr ? paraBorderSidesOf(pPr, theme) : undefined
@@ -344,6 +364,10 @@ export async function parseStyles(
       type,
       headingLevel,
       headingOutlineOff: outlineOffIds.has(styleId) ? true : undefined,
+      collapsed:
+        type === 'paragraph'
+          ? onOffOf(findChild(styleNode, 'w:pPr') ?? {}, 'w15:collapsed')
+          : undefined,
       basedOn,
       semiHidden: onOffOf(styleNode, 'w:semiHidden'),
       qFormat: onOffOf(styleNode, 'w:qFormat'),
@@ -437,6 +461,8 @@ export async function parseStyles(
       info.headingLevel = parent.headingLevel
       info.headingLevelInherited = true
     }
+    if (info.collapsed === undefined && parent?.collapsed !== undefined)
+      info.collapsed = parent.collapsed
     if (info.type === 'paragraph' && (ownNumPrs.has(styleId) || parent?.numPr)) {
       info.numPr = mergeNumPr(ownNumPrs.get(styleId) ?? {}, parent?.numPr)
     }
@@ -505,6 +531,7 @@ export async function parseStyles(
     'bdr',
     'shading',
     'textOutline',
+    'textFill',
   ] as const
   for (const [fromId, toId] of linkedIds) {
     const a = styles.get(fromId)
@@ -598,8 +625,12 @@ function tableStyleDisplayOf(
 ): TableStyleDisplay | undefined {
   const display: TableStyleDisplay = {}
   const shdFill = (node: XNode | undefined): string | undefined => {
-    const fill = node ? attrsOf(findChild(node, 'w:shd') ?? {})['w:fill'] : undefined
-    return fill && fill !== 'auto' ? stripHash(fill) : undefined
+    const shd = node ? findChild(node, 'w:shd') : undefined
+    const a = attrsOf(shd ?? {})
+    const fill = a['w:fill'] && a['w:fill'] !== 'auto' ? stripHash(a['w:fill']) : undefined
+    // a pattern keeps its literal fill here: its ink is not part of this model
+    const plain = !a['w:val'] || a['w:val'] === 'clear' || a['w:val'] === 'nil'
+    return plain && a['w:themeFill'] ? (tableShdFill(shd, theme) ?? fill) : fill
   }
   const baseFill = shdFill(findChild(styleNode, 'w:tcPr'))
   if (baseFill) display.fill = baseFill
@@ -645,7 +676,7 @@ function tableStyleDisplayOf(
         const spc = parseInt(attrsOf(findChild(rPr, 'w:spacing') ?? {})['w:val'] ?? '', 10)
         if (!Number.isNaN(spc)) fmt.charSpacingTwips = spc
       }
-      const borders = mergedBorderLinesOf(tcPr, 'w:tcBorders', false)
+      const borders = mergedBorderLinesOf(tcPr, 'w:tcBorders', false, theme)
       if (borders) fmt.borders = borders
       const tcMar = cellMarginsOf(findChild(tcPr ?? {}, 'w:tcMar'))
       if (tcMar) fmt.cellMarTwips = tcMar
@@ -654,7 +685,7 @@ function tableStyleDisplayOf(
     } else if (type === 'band1Horz' || type === 'band2Horz') {
       if (fill) display[type === 'band1Horz' ? 'band1Fill' : 'band2Fill'] = fill
       const fmt: TableCondFormat = {}
-      const borders = mergedBorderLinesOf(tcPr, 'w:tcBorders', false)
+      const borders = mergedBorderLinesOf(tcPr, 'w:tcBorders', false, theme)
       if (borders) fmt.borders = borders
       const tcMar = cellMarginsOf(findChild(tcPr ?? {}, 'w:tcMar'))
       if (tcMar) fmt.cellMarTwips = tcMar
@@ -664,7 +695,7 @@ function tableStyleDisplayOf(
   const styleTblPr = findChild(styleNode, 'w:tblPr')
   const bandSize = rowBandSizeOf(styleTblPr)
   if (bandSize) display.rowBandSize = bandSize
-  const borders = mergedBorderLinesOf(styleTblPr, 'w:tblBorders', true)
+  const borders = mergedBorderLinesOf(styleTblPr, 'w:tblBorders', true, theme)
   if (borders) display.borders = borders
   const cellMar = cellMarginsOf(findChild(styleTblPr ?? {}, 'w:tblCellMar'))
   if (cellMar) display.cellMarTwips = cellMar
@@ -770,8 +801,9 @@ function styleDisplayOf(
     if (!Number.isNaN(spc)) display.charSpacingTwips = spc
     const kern = attrsOf(findChild(rPr, 'w:kern') ?? {})['w:val']
     if (kern !== undefined) display.kernHalfPoints = parseInt(kern, 10) || 0
-    const eaLang = attrsOf(findChild(rPr, 'w:lang') ?? {})['w:eastAsia']
-    if (eaLang) display.eastAsiaLang = eaLang
+    const langAttrs = attrsOf(findChild(rPr, 'w:lang') ?? {})
+    if (langAttrs['w:eastAsia']) display.eastAsiaLang = langAttrs['w:eastAsia']
+    if (langAttrs['w:val']) display.lang = langAttrs['w:val']
     const capsOn = onOffOf(rPr, 'w:caps')
     const smallCapsOn = onOffOf(rPr, 'w:smallCaps')
     if (capsOn) display.caps = 'all'
@@ -781,9 +813,13 @@ function styleDisplayOf(
     if (shading) display.shading = shading
     const outline = w14TextOutlineOf(rPr, theme)
     if (outline) display.textOutline = outline
+    const textFill = textFillBeyondColor(w14TextFillOf(rPr, theme), display.color)
+    if (textFill) display.textFill = textFill
     // w:specVanish marks a style separator, not hidden text
     const vanish = onOffOf(rPr, 'w:vanish')
     if (vanish !== undefined && onOffOf(rPr, 'w:specVanish') !== true) display.vanish = vanish
+    const snap = onOffOf(rPr, 'w:snapToGrid')
+    if (snap !== undefined) display.snapToGrid = snap
   }
   const pPr = findChild(styleNode, 'w:pPr')
   if (pPr) {
@@ -827,6 +863,10 @@ function styleDisplayOf(
     {
       const sah = onOffOf(pPr, 'w:suppressAutoHyphens')
       if (sah !== undefined) display.suppressAutoHyphens = sah
+    }
+    {
+      const ari = onOffOf(pPr, 'w:adjustRightInd')
+      if (ari !== undefined) display.adjustRightInd = ari
     }
     {
       // tri-state so a child style's explicit off survives the basedOn merge

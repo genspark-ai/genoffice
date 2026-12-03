@@ -820,8 +820,8 @@ describe('table (p:graphicFrame a:tbl) parsing', () => {
       ctx: {},
     })
     const run = (slide.elements[0] as any).rows[0][1].text.paragraphs[0].runs[0]
-    // the m:t tokens are the display text, and the block rides in rawXml for save
-    expect(run.text).toBe('E=mc2')
+    // a one-line reading is the display text, and the block rides in rawXml for save
+    expect(run.text).toBe('E=mc^2')
     expect(run.rawXml).toContain('<m:sup><m:r><m:t>2</m:t></m:r></m:sup>')
   })
 
