@@ -4513,10 +4513,10 @@ export function App() {
 
   // Refresh on Open: once per opened document, after all of it has streamed in
   const zoteroRefreshedGenerationRef = useRef(-1)
-  const openedParsed = doc?.parsed
+  const zoteroOpenedParsed = doc?.parsed
   useEffect(() => {
     // Zotero is looked for at startup: a document opened before the answer waits for it
-    if (!openedParsed || !editor || !zoteroInstalled) return
+    if (!zoteroOpenedParsed || !editor || !zoteroInstalled) return
     const generation = currentDocGeneration()
     if (zoteroRefreshedGenerationRef.current === generation) return
     let live = true
@@ -4543,7 +4543,7 @@ export function App() {
     return () => {
       live = false
     }
-  }, [openedParsed, editor, zoteroInstalled])
+  }, [zoteroOpenedParsed, editor, zoteroInstalled])
 
   /** Pasted list items lacking a numId (schema default null; saving would lose list semantics):
    *  reuse the numId of an existing same-kind instance, otherwise fall back to creating a definition */

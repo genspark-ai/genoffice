@@ -18046,6 +18046,21 @@ tr > .page-gap-cut {
   font-size: 12.5px;
 }
 
+.zotero-library-more {
+  margin: 6px 4px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-6);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.zotero-library-more:hover:not(:disabled) {
+  background: var(--hover);
+}
+
 .zotero-library-actions {
   display: flex;
   justify-content: flex-end;

@@ -102,15 +102,29 @@ describe('Zotero local API', () => {
   })
 
   it('lists one collection, and refuses a key that is not one', async () => {
-    const fetchImpl = vi.fn().mockResolvedValue(reply([article]))
-    const result = await listZoteroCollectionItems('QRST2345', 'load', fetchImpl)
-    expect(result.ok).toBe(true)
+    const fetchImpl = vi.fn().mockResolvedValue(reply([article], { total: 1 }))
+    const result = await listZoteroCollectionItems('QRST2345', 'load', 0, fetchImpl)
+    expect(result).toMatchObject({ ok: true, value: { total: 1 } })
     const url = String(fetchImpl.mock.calls[0][0])
     expect(url).toContain('/collections/QRST2345/items/top?')
     expect(url).toContain('q=load')
-    const bad = await listZoteroCollectionItems('../items', '', fetchImpl)
+    const bad = await listZoteroCollectionItems('../items', '', 0, fetchImpl)
     expect(bad).toMatchObject({ ok: false, errorCode: 'bad-request' })
     expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
+  it('pages a listing longer than one page and tells how long it is', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(reply([article], { total: 250 }))
+    const result = await listZoteroCollectionItems(null, '', 200, fetchImpl)
+    expect(result).toMatchObject({ ok: true, value: { total: 250 } })
+    const url = String(fetchImpl.mock.calls[0][0])
+    expect(url).toContain('/items/top?limit=100&start=200')
+    // without Total-Results, what came back is the whole listing
+    const bare = vi.fn().mockResolvedValue(reply([article, article]))
+    expect(await listZoteroCollectionItems(null, '', 0, bare)).toMatchObject({
+      ok: true,
+      value: { total: 2 },
+    })
   })
 
   it('reads the CSL-JSON and citation of each item, in the order asked', async () => {

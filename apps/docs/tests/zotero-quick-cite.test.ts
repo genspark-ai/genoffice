@@ -216,6 +216,35 @@ describe('inserting a Quick Cite citation', () => {
   })
 })
 
+describe('a Refresh with nothing to change', () => {
+  it('leaves an opened document clean, with no undo step', async () => {
+    // a document as opened: one citation Zotero already formatted
+    const ed = makeEditor('See ')
+    ed.commands.setTextSelection(ed.state.doc.content.size - 1)
+    insertZoteroCitation(ed, [smith])
+    const controller = new ZoteroDocumentController(ed, { get: () => '', set: () => {} })
+    const call = (command: string, args: unknown[]) =>
+      controller.handle({ requestId: 'test', command, args })
+    const [ids, codes] = (await call('Document_getFields', [1, 'Field'])) as [unknown[], string[]]
+    const text = (await call('Field_getText', [1, ids[0]])) as string
+    const opened = ed.state.doc
+    let updates = 0
+    ed.on('update', () => updates++)
+
+    // what Zotero sends for every field on Refresh, with the same code and text
+    await call('Field_setCode', [1, ids[0], codes[0]])
+    await call('Field_setText', [1, ids[0], text, false])
+    // no document change at all: nothing dirties it and nothing goes on the undo stack
+    expect(ed.state.doc).toBe(opened)
+    expect(updates).toBe(0)
+
+    // a real change still lands
+    await call('Field_setText', [1, ids[0], '(Smith, 2021)', false])
+    expect(ed.getText()).toBe('See (Smith, 2021)')
+    expect(updates).toBe(1)
+  })
+})
+
 describe('citeFromZotero', () => {
   const prefs = '<data><style id="http://www.zotero.org/styles/ieee"/></data>'
 

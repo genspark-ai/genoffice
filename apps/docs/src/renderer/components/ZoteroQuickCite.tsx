@@ -4,6 +4,12 @@ import { useI18n, type StringKey } from '../i18n/locale'
 import { IS_MAC } from '../keybindings'
 import { ZoteroItemText, useZoteroItems } from './zotero-items'
 
+/** an input method is composing: its keys are not the bar's */
+function isComposing(event: { nativeEvent: { isComposing?: boolean }; keyCode?: number }): boolean {
+  // Safari ends the composition before keydown, and marks that Enter with keyCode 229
+  return event.nativeEvent.isComposing === true || event.keyCode === 229
+}
+
 export interface ZoteroQuickCiteProps {
   /** cites the items at the caret; resolves to the message to show when it could not */
   onCite(keys: string[]): Promise<StringKey | null>
@@ -67,6 +73,9 @@ export function ZoteroQuickCite({ onCite, onClose }: ZoteroQuickCiteProps) {
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    // an input method (Chinese, Japanese, Korean…) uses Enter and the arrows to
+    // pick and confirm its candidates: they are its keys until it finishes
+    if (isComposing(event)) return
     if (event.key === 'ArrowDown') {
       event.preventDefault()
       setActive((i) => Math.min(items.length - 1, i + 1))
@@ -101,7 +110,7 @@ export function ZoteroQuickCite({ onCite, onClose }: ZoteroQuickCiteProps) {
       role="dialog"
       aria-label={t('zoteroQuickCite')}
       onKeyDown={(event) => {
-        if (event.key !== 'Escape') return
+        if (event.key !== 'Escape' || isComposing(event)) return
         event.preventDefault()
         onClose()
       }}

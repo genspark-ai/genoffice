@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { ZoteroLocalItem, ZoteroLocalResult } from '../../shared/ipc'
+import type { ZoteroLocalItem, ZoteroLocalItemPage, ZoteroLocalResult } from '../../shared/ipc'
 import type { StringKey } from '../i18n/locale'
 import { zoteroLocalErrorKey } from '../zotero/quick-cite'
 
@@ -13,6 +13,8 @@ export interface ZoteroItemsState {
   error: StringKey | null
   /** the request these items answer: while a newer one loads they are the previous answer */
   key: string | null
+  /** how many items the whole listing holds, for a paged one (null: the items are all) */
+  total: number | null
 }
 
 /**
@@ -22,7 +24,7 @@ export interface ZoteroItemsState {
  */
 export function useZoteroItems(
   key: string,
-  load: () => Promise<ZoteroLocalResult<ZoteroLocalItem[]>>,
+  load: () => Promise<ZoteroLocalResult<ZoteroLocalItem[] | ZoteroLocalItemPage>>,
   delay = ZOTERO_SEARCH_DEBOUNCE_MS,
 ): ZoteroItemsState {
   const [state, setState] = useState<ZoteroItemsState>({
@@ -30,6 +32,7 @@ export function useZoteroItems(
     loading: false,
     error: null,
     key: null,
+    total: null,
   })
   useEffect(() => {
     let live = true
@@ -38,21 +41,28 @@ export function useZoteroItems(
       load().then(
         (result) => {
           if (!live) return
-          if (result.ok) setState({ items: result.value, loading: false, error: null, key })
-          else {
+          if (result.ok) {
+            const value = result.value
+            setState(
+              Array.isArray(value)
+                ? { items: value, loading: false, error: null, key, total: null }
+                : { items: value.items, loading: false, error: null, key, total: value.total },
+            )
+          } else {
             console.error('Zotero local API failed', result.error)
             setState({
               items: [],
               loading: false,
               error: zoteroLocalErrorKey(result.errorCode),
               key,
+              total: null,
             })
           }
         },
         (error: unknown) => {
           if (!live) return
           console.error('Zotero local API failed', error)
-          setState({ items: [], loading: false, error: 'zoteroOperationError', key })
+          setState({ items: [], loading: false, error: 'zoteroOperationError', key, total: null })
         },
       )
     }, delay)

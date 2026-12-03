@@ -6,16 +6,18 @@
  * the machine, and Zotero itself still formats and refreshes the citations
  * through its word-processor integration.
  */
-import type {
-  ZoteroLocalCiteData,
-  ZoteroLocalCollection,
-  ZoteroLocalItem,
-  ZoteroLocalResult,
+import {
+  ZOTERO_LOCAL_PAGE,
+  type ZoteroLocalCiteData,
+  type ZoteroLocalCollection,
+  type ZoteroLocalItem,
+  type ZoteroLocalItemPage,
+  type ZoteroLocalResult,
 } from '../shared/ipc'
 
 const BASE = 'http://127.0.0.1:23119/api/users/0'
 const TIMEOUT_MS = 8_000
-const PAGE = 100
+const PAGE = ZOTERO_LOCAL_PAGE
 /** a library this size is listed whole; past it the pane pages through search */
 const MAX_COLLECTIONS = 2_000
 /** item keys are 8 characters from Zotero's own alphabet */
@@ -148,12 +150,17 @@ export async function listZoteroCollections(
   }
 }
 
-/** the items of one collection (or the whole library for null), optionally filtered */
+/**
+ * One page of a collection's items (the whole library for null), optionally
+ * filtered, from `start`, with how many the listing holds in all: the pane
+ * shows the first page and fetches the next ones on request.
+ */
 export async function listZoteroCollectionItems(
   collectionKey: string | null,
   query = '',
+  start = 0,
   fetchImpl: Fetch = fetch,
-): Promise<ZoteroLocalResult<ZoteroLocalItem[]>> {
+): Promise<ZoteroLocalResult<ZoteroLocalItemPage>> {
   if (collectionKey !== null && !ITEM_KEY_RE.test(collectionKey)) {
     return { ok: false, errorCode: 'bad-request', error: 'Invalid collection key' }
   }
@@ -161,8 +168,20 @@ export async function listZoteroCollectionItems(
     const scope = collectionKey ? `/collections/${collectionKey}/items/top` : '/items/top'
     const q = query.trim().slice(0, 200)
     const filter = q ? `&q=${encodeURIComponent(q)}&qmode=titleCreatorYear` : ''
-    const { body } = await getJson(`${scope}?limit=${PAGE}&sort=title${filter}`, fetchImpl)
-    return { ok: true, value: asItems(body).filter(citable).map(toItem) }
+    const from = Math.max(0, Math.trunc(start))
+    const { body, total } = await getJson(
+      `${scope}?limit=${PAGE}&start=${from}&sort=title${filter}`,
+      fetchImpl,
+    )
+    const page = asItems(body)
+    return {
+      ok: true,
+      value: {
+        items: page.filter(citable).map(toItem),
+        // a server that does not send Total-Results: what came back is all there is
+        total: total > 0 ? total : from + page.length,
+      },
+    }
   } catch (error) {
     return failure(error)
   }

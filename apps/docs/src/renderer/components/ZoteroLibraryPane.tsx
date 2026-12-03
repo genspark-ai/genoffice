@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useState, type MouseEvent } from 'react'
-import type { ZoteroLocalCollection, ZoteroLocalItem } from '../../shared/ipc'
+import {
+  ZOTERO_LOCAL_PAGE,
+  type ZoteroLocalCollection,
+  type ZoteroLocalItem,
+} from '../../shared/ipc'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { zoteroLocalErrorKey } from '../zotero/quick-cite'
 import { ZoteroItemText, useZoteroItems } from './zotero-items'
@@ -87,10 +91,41 @@ export function ZoteroLibraryPane({ onCite, onClose }: ZoteroLibraryPaneProps) {
   }, [reload])
 
   const trimmed = query.trim()
-  const { items, loading, error } = useZoteroItems(
-    `${collection ?? ''}\n${trimmed}\n${reload}`,
-    () => window.desktop.zoteroCollectionItems(collection, trimmed),
+  const listKey = `${collection ?? ''}\n${trimmed}\n${reload}`
+  const first = useZoteroItems(listKey, () =>
+    window.desktop.zoteroCollectionItems(collection, trimmed),
   )
+  // the pages after the first, fetched on request; they belong to one listing
+  const [more, setMore] = useState<{ key: string; items: ZoteroLocalItem[]; pages: number }>({
+    key: '',
+    items: [],
+    pages: 0,
+  })
+  const [loadingMore, setLoadingMore] = useState(false)
+  const extra = more.key === listKey ? more : { key: listKey, items: [], pages: 0 }
+  const items = extra.items.length > 0 ? [...first.items, ...extra.items] : first.items
+  const { loading, error } = first
+  const fetchedRows = (1 + extra.pages) * ZOTERO_LOCAL_PAGE
+  const hasMore = first.key === listKey && first.total !== null && fetchedRows < first.total
+  const loadMore = async () => {
+    if (loadingMore || !hasMore) return
+    setLoadingMore(true)
+    try {
+      const result = await window.desktop.zoteroCollectionItems(collection, trimmed, fetchedRows)
+      if (result.ok) {
+        setMore({
+          key: listKey,
+          items: [...extra.items, ...result.value.items],
+          pages: extra.pages + 1,
+        })
+      } else {
+        console.error('Zotero local API failed', result.error)
+        setCiteError(zoteroLocalErrorKey(result.errorCode))
+      }
+    } finally {
+      setLoadingMore(false)
+    }
+  }
   const tree = useMemo(() => collectionTree(collections), [collections])
   // a collection deleted in Zotero falls back to the whole library
   useEffect(() => {
@@ -185,6 +220,18 @@ export function ZoteroLibraryPane({ onCite, onClose }: ZoteroLibraryPaneProps) {
               </button>
             )
           })}
+        {!message && hasMore && (
+          <button
+            type="button"
+            className="zotero-library-more"
+            disabled={loadingMore}
+            data-testid="zotero-library-more"
+            // command-exempt: fetches the next page of the listing, nothing in the document
+            onClick={() => void loadMore()}
+          >
+            {t('zoteroShowMore', { shown: items.length, total: first.total ?? items.length })}
+          </button>
+        )}
       </div>
       {picked.length > 0 && (
         <div className="zotero-library-actions">

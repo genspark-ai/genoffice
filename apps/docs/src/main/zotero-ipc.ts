@@ -50,11 +50,14 @@ export function registerZoteroIpc(): void {
     searchZoteroItems(typeof query === 'string' ? query : ''),
   )
   ipcMain.handle('zotero:local-collections', () => listZoteroCollections())
-  ipcMain.handle('zotero:local-collection-items', (_event, key: unknown, query: unknown) =>
-    listZoteroCollectionItems(
-      typeof key === 'string' ? key : null,
-      typeof query === 'string' ? query : '',
-    ),
+  ipcMain.handle(
+    'zotero:local-collection-items',
+    (_event, key: unknown, query: unknown, start: unknown) =>
+      listZoteroCollectionItems(
+        typeof key === 'string' ? key : null,
+        typeof query === 'string' ? query : '',
+        typeof start === 'number' && Number.isInteger(start) && start >= 0 ? start : 0,
+      ),
   )
   ipcMain.handle('zotero:local-cite-data', (_event, keys: unknown, style: unknown) =>
     zoteroCiteData(

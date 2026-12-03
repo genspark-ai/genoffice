@@ -7,6 +7,7 @@ import type { ZoteroLocalItem } from '../src/shared/ipc'
 import { Ribbon } from '../src/renderer/components/Ribbon'
 import { computeFormatState } from '../src/renderer/components/ribbon-format-state'
 import { ZoteroQuickCite } from '../src/renderer/components/ZoteroQuickCite'
+import { ZoteroLibraryPane } from '../src/renderer/components/ZoteroLibraryPane'
 import { ZOTERO_SEARCH_DEBOUNCE_MS } from '../src/renderer/components/zotero-items'
 import { runMenuCommand, type CommandHost } from '../src/renderer/commands/menu-commands'
 import { editorExtensions } from '../src/renderer/editor/extensions'
@@ -125,11 +126,53 @@ describe('Quick Cite bar', () => {
     expect(document.activeElement).toBe(input)
   })
 
+  it('leaves Enter and the arrows to an input method that is composing', async () => {
+    const { input, onCite } = mount()
+    type(input, 'paper')
+    await settle()
+    key(input, 'ArrowDown', { isComposing: true })
+    await act(async () => key(input, 'Enter', { isComposing: true }))
+    // Safari's form of the same Enter
+    await act(async () => key(input, 'Enter', { keyCode: 229 }))
+    expect(onCite).not.toHaveBeenCalled()
+    // once it is done, Enter cites the item highlighted before (the first)
+    await act(async () => key(input, 'Enter'))
+    expect(onCite).toHaveBeenCalledWith(['ABCD2345'])
+  })
+
   it('closes on Escape without citing', () => {
     const { input, onCite, onClose } = mount()
     key(input, 'Escape')
     expect(onClose).toHaveBeenCalledTimes(1)
     expect(onCite).not.toHaveBeenCalled()
+  })
+})
+
+describe('Library pane', () => {
+  it('says the listing goes on and fetches the next page on request', async () => {
+    vi.useFakeTimers()
+    const many = (from: number, count: number) =>
+      Array.from({ length: count }, (_, i) =>
+        item(`K${String(from + i).padStart(7, '2')}`, `Paper ${from + i}`),
+      )
+    const zoteroCollectionItems = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, value: { items: many(0, 100), total: 150 } })
+      .mockResolvedValueOnce({ ok: true, value: { items: many(100, 50), total: 150 } })
+    vi.stubGlobal('desktop', {
+      zoteroCollections: vi.fn().mockResolvedValue({ ok: true, value: [] }),
+      zoteroCollectionItems,
+    })
+    act(() => root.render(createElement(ZoteroLibraryPane, { onCite: vi.fn(), onClose: vi.fn() })))
+    await settle()
+    expect(container.querySelectorAll('[role="option"]')).toHaveLength(100)
+    const more = container.querySelector<HTMLButtonElement>('[data-testid="zotero-library-more"]')!
+    expect(more.textContent).toBe(t('zoteroShowMore', { shown: 100, total: 150 }))
+    await act(async () => more.click())
+    await act(async () => {})
+    expect(zoteroCollectionItems).toHaveBeenLastCalledWith(null, '', 100)
+    expect(container.querySelectorAll('[role="option"]')).toHaveLength(150)
+    expect(container.querySelector('[data-testid="zotero-library-more"]')).toBeNull()
   })
 })
 

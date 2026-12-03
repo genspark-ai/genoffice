@@ -390,6 +390,11 @@ export class ZoteroDocumentController {
         ? transaction.replaceWith(field.blockFrom, field.blockTo, Fragment.fromArray(nodes))
         : transaction.replace(field.from, field.to, new Slice(Fragment.fromArray(nodes), 1, 1))
     }
+    // A Refresh sets the text of every field, changed or not. Writing back what
+    // is already there would mark an untouched document edited and leave an
+    // undo step the user never made; unchanged parts of the tree compare by
+    // identity, so the check costs little.
+    if (transaction.doc.eq(this.editor.state.doc)) return
     this.editor.view.dispatch(transaction)
   }
 

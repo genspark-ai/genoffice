@@ -88,8 +88,8 @@ const api: DesktopApi = {
   zoteroCommand: (command) => ipcRenderer.invoke('zotero:command', command),
   zoteroSearch: (query) => ipcRenderer.invoke('zotero:local-search', query),
   zoteroCollections: () => ipcRenderer.invoke('zotero:local-collections'),
-  zoteroCollectionItems: (collectionKey, query) =>
-    ipcRenderer.invoke('zotero:local-collection-items', collectionKey, query),
+  zoteroCollectionItems: (collectionKey, query, start) =>
+    ipcRenderer.invoke('zotero:local-collection-items', collectionKey, query, start ?? 0),
   zoteroCiteData: (keys, style) => ipcRenderer.invoke('zotero:local-cite-data', keys, style),
   onZoteroRequest: (handler) => {
     const listener = (_event: IpcRendererEvent, request: ZoteroRendererRequest) => handler(request)

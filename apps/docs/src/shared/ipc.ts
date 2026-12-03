@@ -368,6 +368,15 @@ export interface ZoteroLocalCiteData {
 }
 
 /** off: the local API setting is disabled; unreachable: Zotero is not running */
+/** items per page of a local API listing (the Web API's own maximum) */
+export const ZOTERO_LOCAL_PAGE = 100
+
+/** a page of a listing, with how many items the whole listing holds */
+export interface ZoteroLocalItemPage {
+  items: ZoteroLocalItem[]
+  total: number
+}
+
 export type ZoteroLocalErrorCode = 'off' | 'unreachable' | 'bad-response' | 'bad-request'
 
 export type ZoteroLocalResult<T> =
@@ -506,10 +515,12 @@ export interface DesktopApi {
   /** Zotero's local API (read-only, 127.0.0.1): Quick Cite and the library pane */
   zoteroSearch(query: string): Promise<ZoteroLocalResult<ZoteroLocalItem[]>>
   zoteroCollections(): Promise<ZoteroLocalResult<ZoteroLocalCollection[]>>
+  /** one page of a collection's items (the whole library for null), from `start` */
   zoteroCollectionItems(
     collectionKey: string | null,
     query: string,
-  ): Promise<ZoteroLocalResult<ZoteroLocalItem[]>>
+    start?: number,
+  ): Promise<ZoteroLocalResult<ZoteroLocalItemPage>>
   zoteroCiteData(keys: string[], style: string): Promise<ZoteroLocalResult<ZoteroLocalCiteData[]>>
   respondToZotero(response: ZoteroRendererResponse): void
   openDocx(): Promise<OpenDocxResult>
