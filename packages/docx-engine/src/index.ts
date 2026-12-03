@@ -21,6 +21,13 @@ export {
 } from './content-control'
 export { reconcileGridColumns } from './table-widths'
 export {
+  effectiveCellBorders,
+  effectiveCellFill,
+  styledCell,
+  type StyledCell,
+  type StyledCellAt,
+} from './table-style-cells'
+export {
   parseDocx,
   paraCsFormat,
   styleRunFormat,

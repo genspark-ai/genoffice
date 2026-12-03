@@ -309,6 +309,7 @@ import { TableFormulaExtension } from './table-formula'
 import { MergePreviewExtension } from './merge-preview'
 import { FormattingMarksExtension } from './formatting-marks'
 import { TableBorderPainterExtension } from './table-border-painter'
+import { TableStyleLayerExtension } from './table-style-apply'
 import { AiQueueAnchorsExtension } from './ai-queue-anchors'
 import { CheckboxToggleExtension } from './checkbox-toggle'
 import { DoubleClickWordExtension } from './dblclick-word'
@@ -3224,6 +3225,14 @@ export function rowHeightCss(
   return `height:calc(${fixed})`
 }
 
+/** the lines a cell shows: its own on each side, else its table style's (display only) */
+export function cellLines(node: PmNode): Record<string, unknown> | null {
+  const own = node.attrs.borders as Record<string, unknown> | null
+  const style = node.attrs.styleBorders as Record<string, unknown> | null
+  if (!style) return own
+  return own ? { ...style, ...own } : style
+}
+
 function tableCellHtml(node: PmNode): Record<string, string> {
   const attrs: Record<string, string> = {}
   // gap placeholders never save back as w:tc, so typed text would vanish — keep
@@ -3501,7 +3510,7 @@ export function tableEdgeBorders(node: PmNode): { left: BorderLine[]; right: Bor
       cells.push({
         start: col,
         end: col + span,
-        borders: cell.attrs.borders as GridCell['borders'],
+        borders: cellLines(cell) as GridCell['borders'],
       })
       col += span
     })
@@ -3665,8 +3674,9 @@ export const DocTable = Node.create({
       tblStyleId: { default: null as string | null },
       tblLook: { default: null as Record<string, boolean> | null },
       tblLookEdited: { default: false },
-      /** a table style was applied: the table's own w:tblBorders go on save (Word) */
-      tblBordersCleared: { default: false },
+      /** the borders are the table style's, not the table's own: drawn, never saved
+       *  (a styled table without w:tblBorders, or one a style was applied to) */
+      bordersFromStyle: { default: false },
       /** SDT shell JSON when the table is a content-control member (chrome hit-testing) */
       sdtShell: { default: null as string | null },
       /** RTL table (tblPr w:bidiVisual): columns right to left */
@@ -3928,7 +3938,7 @@ export const DocTableRow = Node.create({
     const cellMars: CellMarTwips[] = []
     node.forEach((cell) => {
       if (cell.attrs.gridGap) return
-      cellBorders.push(cell.attrs.borders as Record<string, BorderLine> | null)
+      cellBorders.push(cellLines(cell) as Record<string, BorderLine> | null)
       cellMars.push(cell.attrs.cellMar as CellMarTwips)
     })
     const styles = rowPadVarsCss(cellMars)
@@ -8589,6 +8599,7 @@ const declaredExtensions = [
   CheckboxToggleExtension,
   DoubleClickWordExtension,
   TableBorderPainterExtension,
+  TableStyleLayerExtension,
   SpellIgnoreOnceExtension,
   SpellMarksExtension,
   OutlineViewExtension,

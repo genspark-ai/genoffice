@@ -185,7 +185,7 @@ import {
   toggleRepeatHeaderRows,
   setTableLookOption,
 } from '../editor/table-properties'
-import { applyTableStyle, restyleTable } from '../editor/table-style-apply'
+import { applyTableStyle } from '../editor/table-style-apply'
 import { textToTableScope } from '../editor/table-convert'
 import { showToast } from '../components/toast-bus'
 import { t } from '../i18n/locale'
@@ -2623,13 +2623,9 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
     const [name, value] = payload.split('=')
     const option = TABLE_LOOK_OPTIONS.find((k) => k === name)
     if (!option || (value !== 'true' && value !== 'false')) return
-    tableCommand((editor) => {
-      if (!setTableLookOption(option, value === 'true')(editor.state, editor.view.dispatch)) return
-      // only the style's look follows the options; the cells' own formatting stays
-      const styleId = editor.getAttributes('docTable').tblStyleId as string | null
-      const display = styleId ? host.tableStyleDisplay(styleId) : undefined
-      if (display) restyleTable(display)(editor.state, editor.view.dispatch)
-    })(host)
+    // the style layer follows the new options (TableStyleLayerExtension); the
+    // cells' own formatting stays
+    tableCommand(() => setTableLookOption(option, value === 'true'))(host)
   },
   // Border Painter on or off
   'table-border-painter': tableCommand((editor) => {

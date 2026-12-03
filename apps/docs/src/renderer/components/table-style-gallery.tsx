@@ -8,7 +8,7 @@ import {
   type TableStyleDisplay,
   type ThemeColors,
 } from '@genoffice/docx-engine'
-import { styledCell } from '../editor/table-style-apply'
+import { styledCellWithLines } from '../editor/table-style-apply'
 import { loadBuiltInTableStyleInfos } from '../editor/built-in-table-style-infos'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { IconCaret } from './icons'
@@ -66,7 +66,7 @@ export function TableStyleThumb({
   for (let row = 0; row < ROWS; row++) {
     for (let col = 0; col < COLS; col++) {
       const at = { row, rows: ROWS, col, span: 1, cols: COLS }
-      const { fill, borders } = styledCell(display, look, at)
+      const { fill, borders } = styledCellWithLines(display, look, at)
       const x = col * CELL_W
       const y = row * CELL_H
       const key = `${row}-${col}`

@@ -3031,8 +3031,15 @@ function tableCellXml(
   if (cellMerge && !cellMerge.resolved && merge === 'continue' && !rawTcPr.includes('<w:cellMerge'))
     setTcPrChild(children, 'w:cellMerge', cellMergeXml(cellMerge))
   // With borders unmodeled (undefined), leave the raw tcBorders alone; clearing borders
-  // uses explicit none
-  if (cell.borders) setTcPrChild(children, 'w:tcBorders', cellBordersXml(cell.borders))
+  // uses explicit none. An empty set means the cell has no lines of its own any more
+  // (a table style was applied over them): its w:tcBorders goes.
+  if (cell.borders) {
+    setTcPrChild(
+      children,
+      'w:tcBorders',
+      Object.keys(cell.borders).length > 0 ? cellBordersXml(cell.borders) : null,
+    )
+  }
   setTcPrChild(
     children,
     'w:shd',

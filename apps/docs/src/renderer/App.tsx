@@ -157,6 +157,7 @@ import {
   listStylesXml,
   styleRestoreUpserts,
   styleSetUpserts,
+  builtInTableStyle,
   styleSetXmlOf,
   themeOfXml,
   themedDocxBytes,
@@ -1762,6 +1763,8 @@ export function App() {
   const fontSettingsVersionRef = useRef(0)
   const fontSettingsPendingRef = useRef<Promise<void> | null>(null)
   const [styleUpserts, setStyleUpserts] = useState<Record<string, StyleUpsert>>({})
+  const styleUpsertsRef = useRef(styleUpserts)
+  styleUpsertsRef.current = styleUpserts
   const [comments, setCommentsState] = useState<CommentInfo[]>([])
   // Synchronous mirror of the comments state: an agent turn can run several
   // reply_comment calls with no render in between, and each id allocation
@@ -4445,6 +4448,24 @@ export function App() {
   }, [editor, fieldValue, doc, layoutNow])
 
   // editorRef: lets the handlePaste closure (the useEditor config exists before the instance) reach the instance
+  /**
+   * A table style as drawn: the document's own, else Word's built-in one. A
+   * built-in style the gallery wrote into this document in this session reads
+   * as the built-in one (under the document's theme), so it looks the same
+   * before and after the document's style list is read again.
+   */
+  function tableStyleDisplayOf(styleId: string) {
+    const builtIn = builtInTableStylesRef.current?.get(styleId)?.tableDisplay
+    const pending = styleUpsertsRef.current[styleId]
+    if (builtIn && pending?.sourceXml === builtInTableStyle(styleId)?.xml) return builtIn
+    return ribbonStylesRef.current?.get(styleId)?.tableDisplay ?? builtIn
+  }
+
+  // the table style layer reads the same table styles as the gallery's command
+  useEffect(() => {
+    if (!editor) return
+    editor.storage.tableStyleLayer.lookup = (styleId) => tableStyleDisplayOf(styleId)
+  }, [editor])
   useEffect(() => {
     editorRef.current = editor
     zoteroControllerRef.current = null
@@ -9233,9 +9254,7 @@ export function App() {
     hasStyle: (styleId) =>
       !!ribbonStylesRef.current?.has(styleId) ||
       (!!aiStyleUpsertsRef.current[styleId] && !aiStyleUpsertsRef.current[styleId].remove),
-    tableStyleDisplay: (styleId) =>
-      ribbonStylesRef.current?.get(styleId)?.tableDisplay ??
-      builtInTableStylesRef.current?.get(styleId)?.tableDisplay,
+    tableStyleDisplay: (styleId) => tableStyleDisplayOf(styleId),
     showObjectFormatTab: () => {
       const tab = formatState.imageSelected
         ? 'pictureFormat'

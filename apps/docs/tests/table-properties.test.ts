@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
 import { blocksToPmDoc, pmTableToModel, type PmNode } from '../src/renderer/editor/convert'
 import { measureWidthIn } from '../src/renderer/components/TablePropertiesDialog'
-import { applyTableStyle, restyleTable } from '../src/renderer/editor/table-style-apply'
+import { applyTableStyle } from '../src/renderer/editor/table-style-apply'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import {
   repeatHeaderState,
@@ -306,13 +306,15 @@ describe('editable table properties', () => {
       tblStyleId: 'GridTable4-Accent1',
       tblLook: { firstRow: true, bandedRows: true },
       tblLookEdited: true,
-      borders: null,
-      tblBordersCleared: true,
+      // the table's lines are the style's: drawn, and not saved as its own
+      borders: display!.borders,
+      bordersFromStyle: true,
     })
     // Word's "Apply and Clear Formatting": the cells' own formatting is gone ...
     const header = table.content![0].content![0].attrs!
     const banded = table.content![1].content![0].attrs!
-    expect(banded).toMatchObject({ fill: null, borders: null })
+    // (an empty set: no lines of its own, so the save drops any w:tcBorders)
+    expect(banded).toMatchObject({ fill: null, borders: {} })
     // ... and the look is the style's, drawn but never saved in the cells
     expect(header).toMatchObject({ fill: null, styleFill: display!.firstRow!.fill })
     expect(header.styleBorders).toMatchObject({ top: { style: 'single' } })
@@ -321,7 +323,9 @@ describe('editable table properties', () => {
     expect(editor.view.dom.querySelector('td')!.style.backgroundColor).toBe('rgb(21, 96, 130)')
     const model = pmTableToModel(table)
     expect(model).toMatchObject({ tblStyleId: 'GridTable4-Accent1', borders: {} })
-    expect(model.rows.flat().every((cell) => !cell.fill && !cell.borders)).toBe(true)
+    expect(
+      model.rows.flat().every((cell) => !cell.fill && Object.keys(cell.borders ?? {}).length === 0),
+    ).toBe(true)
     const xml = generateTableModelXml(model, TABLE_WITH_BORDERS)
     expect(xml).toContain('<w:tblStyle w:val="GridTable4-Accent1"/>')
     expect(xml).not.toContain('<w:tblBorders>')
@@ -330,9 +334,10 @@ describe('editable table properties', () => {
     expect(applyTableStyle(null, undefined)(editor.state, editor.view.dispatch)).toBe(true)
     table = editor.getJSON().content![0] as unknown as PmNode
     expect(table.attrs!.tblStyleId).toBeNull()
+    expect(table.attrs).toMatchObject({ borders: {}, bordersFromStyle: false })
     expect(table.content![0].content![0].attrs).toMatchObject({
       fill: null,
-      borders: null,
+      borders: {},
       styleFill: null,
       styleBorders: null,
     })
@@ -341,7 +346,9 @@ describe('editable table properties', () => {
 
   it("Table Style Options move the style's look and keep the cells' own formatting", async () => {
     const editor = await openTable()
-    const display = (await builtInTableStyleInfos()).get('GridTable4-Accent1')!.tableDisplay
+    const infos = await builtInTableStyleInfos()
+    const display = infos.get('GridTable4-Accent1')!.tableDisplay
+    editor.storage.tableStyleLayer.lookup = (id) => infos.get(id)?.tableDisplay
     applyTableStyle('GridTable4-Accent1', display)(editor.state, editor.view.dispatch)
     // a cell shaded after the style was applied
     editor.view.dispatch(
@@ -350,8 +357,8 @@ describe('editable table properties', () => {
         fill: 'FFFF00',
       }),
     )
+    // the style layer follows the option by itself
     setTableLookOption('firstRow', false)(editor.state, editor.view.dispatch)
-    restyleTable(display)(editor.state, editor.view.dispatch)
     const table = editor.getJSON().content![0] as unknown as PmNode
     // without a header row, row 1 is the first band
     expect(table.content![0].content![0].attrs!.styleFill).toBe(display!.band1Fill)

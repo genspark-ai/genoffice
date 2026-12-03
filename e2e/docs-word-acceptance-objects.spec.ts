@@ -95,8 +95,10 @@ test('Insert > Table makes a 3 x 3 table that Tab walks and extends; Table Layou
     // Word's built-in Grid Table 4 Accent 1, from the full gallery
     await page.locator('[data-ribbon-body] .tbl-gallery-more').click()
     await page.locator('.tbl-gallery-panel .tbl-thumb[aria-label="Grid Table 4 Accent 1"]').click()
-    // the style's header shading shows before the save writes the style out
-    await expect(cell(page, 'a1b1')).toHaveCSS('background-color', 'rgb(21, 96, 130)')
+    // the style's header shading shows before the save writes the style out. This
+    // document has no theme part, which Docs reads in its fallback Office palette
+    // (accent1 4472C4); Word uses the current one there (156082), a separate gap
+    await expect(cell(page, 'a1b1')).toHaveCSS('background-color', 'rgb(68, 114, 196)')
     await ribbon(page, 'Shading').click()
     await page.locator('.gcp-palette .gcp-swatch[title="Yellow"]').click()
     await expect(cell(page, 'b2')).toHaveCSS('background-color', 'rgb(255, 255, 0)')
