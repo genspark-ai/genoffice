@@ -3353,6 +3353,9 @@ export const workbookExportPdfRequestSchema = z
     deviceName: z.string().max(255).optional(),
     copies: z.number().int().min(1).max(999).optional(),
     collate: z.boolean().optional(),
+    /// Print only: which sides of the sheet carry the job. Absent = the
+    /// printer's own default (simplex on most).
+    duplex: z.enum(['simplex', 'longEdge', 'shortEdge']).optional(),
   })
   .strict()
 

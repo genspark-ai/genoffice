@@ -113,6 +113,7 @@ export function PrintDialog({
   const [deviceName, setDeviceName] = useState(DEFAULT_PRINTER)
   const [copies, setCopies] = useState(1)
   const [collate, setCollate] = useState(true)
+  const [duplex, setDuplex] = useState<'simplex' | 'longEdge' | 'shortEdge'>('simplex')
   const [pagesMode, setPagesMode] = useState<'all' | 'range'>('all')
   const [from, setFrom] = useState(1)
   const [to, setTo] = useState(1)
@@ -296,6 +297,19 @@ export function PrintDialog({
                 onChange={(event) => setCollate(event.target.checked)}
               />
               {t('dlgPrintCollate')}
+            </label>
+            <label>
+              {t('dlgPrintDuplex')}
+              <select
+                value={duplex}
+                onChange={(event) =>
+                  setDuplex(event.target.value as 'simplex' | 'longEdge' | 'shortEdge')
+                }
+              >
+                <option value="simplex">{t('dlgPrintDuplexOff')}</option>
+                <option value="longEdge">{t('dlgPrintDuplexLong')}</option>
+                <option value="shortEdge">{t('dlgPrintDuplexShort')}</option>
+              </select>
             </label>
             <label className="dialog-span">
               {t('dlgPrintRange')}
@@ -540,6 +554,7 @@ export function PrintDialog({
                   deviceName: deviceName === SYSTEM_DIALOG ? null : deviceName,
                   copies,
                   collate,
+                  duplex,
                   pages,
                 }),
               )
