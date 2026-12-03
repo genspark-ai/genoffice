@@ -19,7 +19,7 @@
  * parts back once per transaction (the flush also re-materializes every deck
  * slide, because slides resolve inherited styles against the chrome).
  */
-import { NAMED_ACTIONS } from '@genoffice/pptx-engine'
+import { NAMED_ACTIONS, LINKABLE_SCHEME_SLOTS } from '@genoffice/pptx-engine'
 import {
   elementDurableId,
   groupChildDurableId,
@@ -44,6 +44,38 @@ export function requireHexColor(value: unknown, opName: string, field: string): 
   if (typeof value !== 'string' || !/^#?[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?$/.test(value.trim())) {
     throw new GuidedError(
       `op "${opName}": "${field}" must be a hex color "#RRGGBB" (or "#RRGGBBAA"), got ${JSON.stringify(value)}.`,
+    )
+  }
+}
+
+/** A theme-linked color pick: a slot from the engine's allow-list plus optional
+    whole-number shade modifiers 0..100000. The engine's writer owns the allow-list
+    and the range rules; this surfaces its refusal as a guided plan-time error. */
+export function requireSchemeColor(value: unknown, opName: string, field: string): void {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new GuidedError(
+      `op "${opName}": "${field}" must be { scheme, lumMod?, lumOff? } (a theme slot and optional 0..100000 modifiers).`,
+    )
+  }
+  const spec = value as { scheme?: unknown; lumMod?: unknown; lumOff?: unknown }
+  if (!(LINKABLE_SCHEME_SLOTS as readonly unknown[]).includes(spec.scheme)) {
+    throw new GuidedError(
+      `op "${opName}": "${field}.scheme" must be one of ${LINKABLE_SCHEME_SLOTS.join(', ')}, got ${JSON.stringify(spec.scheme)}.`,
+    )
+  }
+  for (const mod of ['lumMod', 'lumOff'] as const) {
+    const v = spec[mod]
+    if (v !== undefined && (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v > 100000)) {
+      throw new GuidedError(`op "${opName}": "${field}.${mod}" must be a whole number 0..100000.`)
+    }
+  }
+}
+
+/** The resolved shade that goes beside a theme-linked pick: "#RRGGBB", never with alpha. */
+export function requireSchemeShade(value: unknown, opName: string, field: string): void {
+  if (typeof value !== 'string' || !/^#?[0-9A-Fa-f]{6}$/.test(value)) {
+    throw new GuidedError(
+      `op "${opName}": "${field}" must be the resolved shade "#RRGGBB" (a theme color has no alpha), got ${JSON.stringify(value)}.`,
     )
   }
 }
