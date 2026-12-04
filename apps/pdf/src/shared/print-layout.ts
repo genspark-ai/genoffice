@@ -8,12 +8,15 @@
  *   custom scale, on the document's own paper or a chosen one.
  * - Multiple: 2, 4, 6, 9 or 16 pages per sheet, in Acrobat's four orders,
  *   with an optional border round each page.
+ * - Poster: each page enlarged by a tile scale and printed across as many
+ *   sheets as it covers, the tiles overlapping by a set margin, with cut marks
+ *   and labels (page, row, column) if asked.
  * - Booklet: the pages in saddle-stitch order, two per side of a landscape
  *   sheet, padded with blank pages to a multiple of four; both sides, the
  *   front or the back sides only, a range of sheets, left or right binding.
  */
 
-export type PrintMode = 'size' | 'multiple' | 'booklet'
+export type PrintMode = 'size' | 'poster' | 'multiple' | 'booklet'
 export type PrintSizing = 'fit' | 'actual' | 'shrink' | 'custom'
 export type PrintPaper = 'document' | 'A4' | 'A3' | 'A5' | 'Letter' | 'Legal'
 export type PrintOrientation = 'auto' | 'portrait' | 'landscape'
@@ -42,6 +45,12 @@ export interface PrintLayout {
   reverse: boolean
   /** Acrobat's "Document and Markups": annotations with the Print flag are printed */
   markups: boolean
+  /** Poster: the page's enlargement, percent */
+  posterScale: number
+  /** Poster: how far neighbouring tiles overlap, in points */
+  posterOverlap: number
+  posterCutMarks: boolean
+  posterLabels: boolean
 }
 
 export const DEFAULT_PRINT_LAYOUT: PrintLayout = {
@@ -57,6 +66,10 @@ export const DEFAULT_PRINT_LAYOUT: PrintLayout = {
   paper: 'document',
   reverse: false,
   markups: true,
+  posterScale: 200,
+  posterOverlap: 0,
+  posterCutMarks: false,
+  posterLabels: false,
 }
 
 /** A page as it shows: its crop box, turned by its /Rotate */
@@ -80,6 +93,10 @@ export interface PlannedSheet {
   items: SheetItem[]
   /** border rectangles round the placed pages (Multiple's "Print page border") */
   borders: { x: number; y: number; width: number; height: number }[]
+  /** Poster cut marks: where the next tile's overlap begins */
+  lines?: { x1: number; y1: number; x2: number; y2: number }[]
+  /** Poster labels: page, row and column of the tile */
+  label?: { x: number; y: number; text: string }
 }
 
 /** Paper sizes in points, portrait */
@@ -305,6 +322,60 @@ function planBooklet(pages: readonly PageBox[], layout: PrintLayout): PlannedShe
   return out
 }
 
+/** Rows and columns of tiles a page scaled to `width` x `height` takes on `paper` */
+export function posterTiles(
+  width: number,
+  height: number,
+  paper: PageBox,
+  overlap: number,
+): { cols: number; rows: number; stepX: number; stepY: number } {
+  const stepX = Math.max(1, paper.width - overlap)
+  const stepY = Math.max(1, paper.height - overlap)
+  const cols = Math.max(1, Math.ceil((width - overlap) / stepX - 1e-9))
+  const rows = Math.max(1, Math.ceil((height - overlap) / stepY - 1e-9))
+  return { cols, rows, stepX, stepY }
+}
+
+function planPoster(pages: readonly PageBox[], layout: PrintLayout): PlannedSheet[] {
+  const out: PlannedSheet[] = []
+  const scale = Math.min(Math.max(layout.posterScale, 1), 1000) / 100
+  const overlap = Math.max(0, layout.posterOverlap)
+  pages.forEach((page, index) => {
+    const width = page.width * scale
+    const height = page.height * scale
+    const landscape =
+      layout.orientation === 'auto' ? page.width > page.height : layout.orientation === 'landscape'
+    const paper = oriented(paperFor(layout, page), landscape)
+    const { cols, rows, stepX, stepY } = posterTiles(width, height, paper, overlap)
+    // tiles run from the top-left corner, row by row
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const sheet: PlannedSheet = {
+          width: paper.width,
+          height: paper.height,
+          items: [{ page: index, x: -col * stepX, y: paper.height - height + row * stepY, scale }],
+          borders: [],
+        }
+        if (layout.posterCutMarks && overlap > 0) {
+          sheet.lines = []
+          if (col < cols - 1) sheet.lines.push({ x1: stepX, y1: 0, x2: stepX, y2: paper.height })
+          if (row < rows - 1)
+            sheet.lines.push({
+              x1: 0,
+              y1: paper.height - stepY,
+              x2: paper.width,
+              y2: paper.height - stepY,
+            })
+        }
+        if (layout.posterLabels)
+          sheet.label = { x: 8, y: 8, text: `${index + 1} (${row + 1},${col + 1})` }
+        out.push(sheet)
+      }
+    }
+  })
+  return out
+}
+
 /** Booklet sheets a document of `pageCount` pages folds into */
 export function bookletSheetCount(pageCount: number): number {
   return Math.max(1, Math.ceil(pageCount / 4))
@@ -317,7 +388,9 @@ export function planPrintSheets(pages: readonly PageBox[], layout: PrintLayout):
       ? planMultiple(pages, layout)
       : layout.mode === 'booklet'
         ? planBooklet(pages, layout)
-        : planSize(pages, layout)
+        : layout.mode === 'poster'
+          ? planPoster(pages, layout)
+          : planSize(pages, layout)
   return layout.reverse ? sheets.reverse() : sheets
 }
 
@@ -331,7 +404,7 @@ export function sanitizePrintLayout(raw: unknown): PrintLayout {
   const int = (v: unknown, lo: number, hi: number): number | undefined =>
     typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi ? v : undefined
   return {
-    mode: pick(r.mode, ['size', 'multiple', 'booklet'], d.mode),
+    mode: pick(r.mode, ['size', 'poster', 'multiple', 'booklet'], d.mode),
     sizing: pick(r.sizing, ['fit', 'actual', 'shrink', 'custom'], d.sizing),
     customScale: int(r.customScale, 1, 1000) ?? d.customScale,
     perSheet: int(r.perSheet, 2, 16) ?? d.perSheet,
@@ -349,5 +422,12 @@ export function sanitizePrintLayout(raw: unknown): PrintLayout {
     paper: pick(r.paper, ['document', 'A4', 'A3', 'A5', 'Letter', 'Legal'], d.paper),
     reverse: r.reverse === true,
     markups: r.markups !== false,
+    posterScale: int(r.posterScale, 1, 1000) ?? d.posterScale,
+    posterOverlap:
+      typeof r.posterOverlap === 'number' && r.posterOverlap >= 0 && r.posterOverlap <= 144
+        ? r.posterOverlap
+        : d.posterOverlap,
+    posterCutMarks: r.posterCutMarks === true,
+    posterLabels: r.posterLabels === true,
   }
 }

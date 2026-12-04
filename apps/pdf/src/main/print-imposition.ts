@@ -16,6 +16,7 @@ import {
   PDFNumber,
   PDFRef,
   PDFStream,
+  StandardFonts,
   degrees,
   rgb,
   type PDFEmbeddedPage,
@@ -188,6 +189,7 @@ export async function imposePrintPdf(
     }),
   )
   const byPage = new Map(used.map((index, k) => [index, embedded[k]!]))
+  let font: Awaited<ReturnType<PDFDocument['embedFont']>> | undefined
   for (const planned of plan) {
     const sheet = out.addPage([planned.width, planned.height])
     for (const item of planned.items) {
@@ -196,6 +198,26 @@ export async function imposePrintPdf(
     for (const b of planned.borders) {
       // document content, not UI chrome: Acrobat's thin black page border
       sheet.drawRectangle({ ...b, borderColor: rgb(0, 0, 0), borderWidth: 0.5 })
+    }
+    for (const l of planned.lines ?? []) {
+      // poster cut marks: a thin dashed line where the next tile's overlap begins
+      sheet.drawLine({
+        start: { x: l.x1, y: l.y1 },
+        end: { x: l.x2, y: l.y2 },
+        thickness: 0.5,
+        color: rgb(0, 0, 0),
+        dashArray: [4, 3],
+      })
+    }
+    if (planned.label) {
+      font ??= await out.embedFont(StandardFonts.Helvetica)
+      sheet.drawText(planned.label.text, {
+        x: planned.label.x,
+        y: planned.label.y,
+        size: 7,
+        font,
+        color: rgb(0, 0, 0),
+      })
     }
   }
   return out.save({ useObjectStreams: false })
