@@ -3,6 +3,7 @@ import {
   FIX_ONE_PIXEL_BLUR_OFFSET,
   getColor,
   Spreadsheet,
+  Viewport,
   type SpreadsheetSkeleton,
   type UniverRenderingContext2D,
 } from '@univerjs/engine-render'
@@ -117,6 +118,31 @@ function snapHeaderSizes(): void {
   })
 }
 
+/// The viewport caches the sheet with a margin of `bufferEdge` scene units
+/// and copies the cache back from that margin. Scaled by the zoom the margin
+/// can land between device pixels; the cache translation rounds it and the
+/// copy does not, which moved every gridline a pixel off its header separator
+/// at zooms like 110%. A margin snapped to whole device pixels keeps the two
+/// in step.
+function snapViewportBufferEdges(): void {
+  const proto = Viewport.prototype as unknown as {
+    calcViewportInfo(...args: unknown[]): { bufferEdgeX?: number; bufferEdgeY?: number } | null
+    scene?: { scaleX?: number; scaleY?: number }
+  }
+  const original = proto.calcViewportInfo
+  if (!original) return
+  proto.calcViewportInfo = function (this: typeof proto, ...args: unknown[]) {
+    const info = original.apply(this, args)
+    if (!info) return info
+    const pixelRatio = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1
+    const scaleX = (this.scene?.scaleX || 1) * pixelRatio
+    const scaleY = (this.scene?.scaleY || 1) * pixelRatio
+    if (info.bufferEdgeX) info.bufferEdgeX = Math.round(info.bufferEdgeX * scaleX) / scaleX
+    if (info.bufferEdgeY) info.bufferEdgeY = Math.round(info.bufferEdgeY * scaleY) / scaleY
+    return info
+  }
+}
+
 let installed = false
 
 /** Keep one-pixel gridlines whole: distant ones drawn in viewport-local coordinates, and the
@@ -128,6 +154,7 @@ export function installGridlinePrecision(): void {
   if (!original || !prototype._drawGapAreas) return
   installed = true
   snapHeaderSizes()
+  snapViewportBufferEdges()
   // The viewport paints the sheet into a cache canvas and copies it to the
   // screen, unsmoothed, at the row-header width times the zoom: Excel for
   // Mac's 100% draws at 0.75, so a 46px header lands the copy on a half
