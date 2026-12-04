@@ -159,3 +159,20 @@ export function numberFormatLabel(pattern: string): string {
   if (/[0#?]/.test(bare)) return 'Number'
   return 'Custom'
 }
+
+/**
+ * Which alignment buttons read as pressed, as on Excel's Home tab. A cell
+ * without a vertical alignment draws its text at the bottom, so Bottom Align
+ * reads pressed; one without a horizontal alignment is General, which none of
+ * Left, Center and Right stands for. Nothing is pressed without a selection.
+ */
+export function alignmentEcho(format: SelectionFormat | null): {
+  vertical: string | null
+  horizontal: string | null
+} {
+  if (!format) return { vertical: null, horizontal: null }
+  return {
+    vertical: format.verticalAlignment ?? 'bottom',
+    horizontal: format.horizontalAlignment,
+  }
+}
