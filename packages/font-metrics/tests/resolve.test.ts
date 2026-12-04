@@ -17,7 +17,11 @@ const data = JSON.parse(
   readFileSync(new URL('../word-faces.json', import.meta.url), 'utf8'),
 ) as WordFacesData
 
-function ctxWith(hints: Record<string, FaceHints> = {}, installed?: Record<string, number>) {
+function ctxWith(
+  hints: Record<string, FaceHints> = {},
+  installed?: Record<string, number>,
+  matchesLocalizedNames?: boolean,
+) {
   return storeContext(data, {
     hints: (key) => hints[key],
     installed: installed
@@ -34,6 +38,7 @@ function ctxWith(hints: Record<string, FaceHints> = {}, installed?: Record<strin
               }
             : null
       : undefined,
+    matchesLocalizedNames,
   })
 }
 
@@ -176,6 +181,30 @@ describe('resolveFace', () => {
     expect(symbol?.source).toBe('dfonts')
     expect(symbol?.lineFactor).toBe(1.2251)
     expect(resolveFace('Foo Sans', ctxWith({}, { 'foo sans': 1.3 }))?.lineFactor).toBe(1.3)
+  })
+
+  it('a Han-lettered name substitutes to SimSun while missing, on every platform', () => {
+    // probe 2026-08-23: missing ideograph-named faces substitute SimSun — the
+    // FontSubstitutes table row reaches SimSun before the han step does
+    expect(resolveFace('方正小标宋简体', ctxWith())?.family).toBe('SimSun')
+    expect(resolveFace('方正小标宋简体', ctxWith({}, {}, true))).toMatchObject({
+      family: 'SimSun',
+      substituted: true,
+      path: ['方正小标宋简体', 'simsun'],
+    })
+  })
+
+  it('an installed Han-lettered name lays out as itself where Word matches localized names', () => {
+    // Windows matches the registry's localized family name (issue #3044): the
+    // installed 方正小标宋简体 must draw as itself, not be substituted to SimSun
+    const installed = { '方正小标宋简体': 1.3 }
+    expect(resolveFace('方正小标宋简体', ctxWith({}, installed, true))).toMatchObject({
+      family: '方正小标宋简体',
+      substituted: false,
+      source: 'installed',
+    })
+    // Word for Mac cannot match localized names: the substitution stands
+    expect(resolveFace('方正小标宋简体', ctxWith({}, installed))?.substituted).toBe(true)
   })
 
   it('falls to Calibri with a fontTable entry, Cambria with w:family roman or no entry', () => {
