@@ -92,6 +92,12 @@
   --sheets-shadow-slicer: 0 6px 18px rgb(15 40 30 / 14%);
   --sheets-shadow-toast: 0 4px 16px rgb(0 0 0 / 18%);
   --sheets-shadow-composer: 0 6px 30px rgb(0 0 0 / 8%);
+  /* View ▸ Page Layout: the desk the pages lie on, and their rulers */
+  --sheets-page-layout-bg: #e4e4e4;
+  --sheets-page-shadow: 0 1px 4px rgb(0 0 0 / 22%);
+  --sheets-ruler-bg: #ffffff;
+  --sheets-ruler-margin: #d6d6d6;
+  --sheets-ruler-ink: #6b6b6b;
 
   /* Same stack as docs/slides — an Inter fallback here made ribbon labels
      render in a different face than the other apps on machines with Inter */
@@ -137,6 +143,11 @@
   --sheets-validation-prompt-border: #8f8663;
   --sheets-validation-prompt-ink: #f2ecd0;
   --sheets-validation-prompt-shadow: rgb(0 0 0 / 45%);
+  --sheets-page-layout-bg: #1b1b1b;
+  --sheets-page-shadow: 0 1px 6px rgb(0 0 0 / 70%);
+  --sheets-ruler-bg: #2b2b2b;
+  --sheets-ruler-margin: #3c3c3c;
+  --sheets-ruler-ink: #a3a3a3;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -171,6 +182,11 @@
     --sheets-validation-prompt-border: #8f8663;
     --sheets-validation-prompt-ink: #f2ecd0;
     --sheets-validation-prompt-shadow: rgb(0 0 0 / 45%);
+    --sheets-page-layout-bg: #1b1b1b;
+    --sheets-page-shadow: 0 1px 6px rgb(0 0 0 / 70%);
+    --sheets-ruler-bg: #2b2b2b;
+    --sheets-ruler-margin: #3c3c3c;
+    --sheets-ruler-ink: #a3a3a3;
   }
 }
 
@@ -1690,13 +1706,17 @@ html.genoffice-popover-open .ribbon-tabs {
   align-content: center;
 }
 
-/* The View tab's Show group holds five toggles. Stacked in one column they
-   need 83px and the ribbon band has 75px, so the last one — the
-   cross-highlight toggle — was sliced off by the band's overflow clip.
-   Two columns fit with room to spare. */
+/* The View tab's Show group: two columns, as on Excel's View tab, so the
+   toggles fit the ribbon band's height. */
 .check-column.check-column-view {
-  grid-template-columns: repeat(2, max-content);
+  grid-template-rows: repeat(3, auto);
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
   column-gap: 14px;
+}
+
+.check-item:disabled {
+  opacity: 0.45;
 }
 
 /* Page Layout's Gridlines/Headings column captions. */
@@ -6190,6 +6210,52 @@ textarea:focus {
   padding: 14px 12px;
   font-size: 12px;
   color: var(--text-muted);
+}
+
+/* View ▸ Page Layout: the printed pages laid over the grid canvas, which
+   keeps the formula bar and the sheet tabs in reach. */
+.page-layout-view {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  background: var(--sheets-page-layout-bg);
+}
+
+.page-layout-frame {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: var(--sheets-page-layout-bg);
+}
+
+.page-layout-message {
+  margin: auto;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+/* View ▸ Zoom: Excel's percent box over Zoom to 100%. */
+.zoom-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 4px;
+  font-size: 12px;
+}
+
+.zoom-box input {
+  width: 64px;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.styles-row.as-button.active {
+  background: var(--accent-soft);
 }
 
 .watch-table {
