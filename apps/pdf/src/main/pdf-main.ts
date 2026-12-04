@@ -51,6 +51,7 @@ function validPrintPages(pages: unknown): number[] | undefined {
 }
 import { CertificateEncryptionError, WrongPasswordError, decryptDocument } from './pdf-crypt'
 import { imposePrintPdf } from './print-imposition'
+import { STANDARD_PAPERS, queryPaperSizes } from '@genoffice/electron-utils/paper-sizes'
 import { sanitizePrintLayout } from '../shared/print-layout'
 import { buildExportImagePaths, hasValidExportPageNumbers } from './export-images'
 import type {
@@ -1315,6 +1316,14 @@ function registerPdfIpc(): void {
       sanitizePrintLayout(req.layout),
     )
   }
+
+  // Page Setup's papers: the queue's own on the Mac (its PPD, as macOS shows
+  // them), the standard papers elsewhere and for "Any printer"
+  ipcMain.handle(PDF_CHANNELS.paperSizes, async (_e, queue: unknown) =>
+    process.platform === 'darwin' && typeof queue === 'string' && queue
+      ? queryPaperSizes(queue)
+      : { sizes: [...STANDARD_PAPERS] },
+  )
 
   ipcMain.handle(PDF_CHANNELS.printImposed, async (e, request: unknown) => {
     try {

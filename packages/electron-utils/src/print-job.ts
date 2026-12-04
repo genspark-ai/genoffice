@@ -19,6 +19,8 @@ export interface PrintJobOptions {
   driverOptions?: readonly { readonly name: string; readonly value: string }[]
   /** Acrobat's "Print in grayscale" */
   grayscale?: boolean
+  /** the queue's paper keyword from Page Setup (`A4`, `Letter`…), sent to lp as media */
+  media?: string
 }
 
 export interface PrinterInfo {
@@ -45,6 +47,7 @@ export function printJobOptions(raw: unknown): {
   driverOptions?: { readonly name: string; readonly value: string }[]
   /** false = grayscale: Electron's print option, and lp's print-color-mode */
   color?: boolean
+  media?: string
 } {
   if (typeof raw !== 'object' || raw === null) return { silent: false }
   const job = raw as Record<string, unknown>
@@ -79,6 +82,7 @@ export function printJobOptions(raw: unknown): {
     }
   }
   if (job.grayscale === true) out.color = false
+  if (isValidOptionValue(job.media)) out.media = job.media
   if (!silent) return out
   if (job.deviceName !== '') out.deviceName = job.deviceName as string
   if (

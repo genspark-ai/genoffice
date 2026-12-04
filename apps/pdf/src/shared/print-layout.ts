@@ -18,7 +18,8 @@
 
 export type PrintMode = 'size' | 'poster' | 'multiple' | 'booklet'
 export type PrintSizing = 'fit' | 'actual' | 'shrink' | 'custom'
-export type PrintPaper = 'document' | 'A4' | 'A3' | 'A5' | 'Letter' | 'Legal'
+/** 'document' = each page's own size; otherwise a paper keyword (a queue's `A4`, `Letter`…) */
+export type PrintPaper = string
 export type PrintOrientation = 'auto' | 'portrait' | 'landscape'
 export type MultipleOrder = 'horizontal' | 'horizontalReversed' | 'vertical' | 'verticalReversed'
 export type BookletSubset = 'both' | 'front' | 'back'
@@ -41,6 +42,9 @@ export interface PrintLayout {
   sheetTo?: number
   orientation: PrintOrientation
   paper: PrintPaper
+  /** the paper's portrait size in points, as Page Setup read it from the printer;
+   *  without it a known keyword (A4, Letter…) gives the size */
+  paperSize?: PageBox
   /** last sheet first */
   reverse: boolean
   /** Acrobat's "Document and Markups": annotations with the Print flag are printed */
@@ -99,8 +103,8 @@ export interface PlannedSheet {
   label?: { x: number; y: number; text: string }
 }
 
-/** Paper sizes in points, portrait */
-const PAPER: Record<Exclude<PrintPaper, 'document'>, PageBox> = {
+/** Paper sizes in points, portrait, for keywords without a size from the printer */
+const PAPER: Record<string, PageBox> = {
   A4: { width: 595.28, height: 841.89 },
   A3: { width: 841.89, height: 1190.55 },
   A5: { width: 419.53, height: 595.28 },
@@ -131,7 +135,8 @@ function oriented(box: PageBox, landscape: boolean): PageBox {
 
 /** The paper for `page`: the page's own size, or the chosen paper */
 function paperFor(layout: PrintLayout, page: PageBox): PageBox {
-  return layout.paper === 'document' ? page : PAPER[layout.paper]
+  if (layout.paper === 'document') return page
+  return layout.paperSize ?? PAPER[layout.paper] ?? page
 }
 
 /** The scale one page takes in a box of the given size */
@@ -394,6 +399,19 @@ export function planPrintSheets(pages: readonly PageBox[], layout: PrintLayout):
   return layout.reverse ? sheets.reverse() : sheets
 }
 
+function validBox(v: unknown): v is PageBox {
+  if (typeof v !== 'object' || v === null) return false
+  const { width, height } = v as Record<string, unknown>
+  return (
+    typeof width === 'number' &&
+    typeof height === 'number' &&
+    width >= 36 &&
+    height >= 36 &&
+    width <= 20_000 &&
+    height <= 20_000
+  )
+}
+
 /** The layout fields carried over IPC, checked: anything malformed falls back to the default */
 export function sanitizePrintLayout(raw: unknown): PrintLayout {
   const d = DEFAULT_PRINT_LAYOUT
@@ -419,7 +437,9 @@ export function sanitizePrintLayout(raw: unknown): PrintLayout {
     ...(int(r.sheetFrom, 1, 100_000) !== undefined ? { sheetFrom: r.sheetFrom as number } : {}),
     ...(int(r.sheetTo, 1, 100_000) !== undefined ? { sheetTo: r.sheetTo as number } : {}),
     orientation: pick(r.orientation, ['auto', 'portrait', 'landscape'], d.orientation),
-    paper: pick(r.paper, ['document', 'A4', 'A3', 'A5', 'Letter', 'Legal'], d.paper),
+    paper:
+      typeof r.paper === 'string' && /^[A-Za-z0-9_.+-]{1,64}$/.test(r.paper) ? r.paper : d.paper,
+    ...(validBox(r.paperSize) ? { paperSize: r.paperSize } : {}),
     reverse: r.reverse === true,
     markups: r.markups !== false,
     posterScale: int(r.posterScale, 1, 1000) ?? d.posterScale,

@@ -6,6 +6,8 @@ import type { PrinterOption } from '@genoffice/electron-utils/printer-options'
 import type { PrintLayout } from './print-layout'
 export type { PrintDuplex, PrintJobOptions, PrinterInfo }
 export type { PrinterOption }
+export type { PaperSize } from '@genoffice/electron-utils/paper-sizes'
+import type { PaperSize } from '@genoffice/electron-utils/paper-sizes'
 
 /** largest slice readFileChunk hands over IPC; the renderer loops over them */
 export const PDF_READ_CHUNK_BYTES = 8 * 1024 * 1024
@@ -72,6 +74,7 @@ export const PDF_CHANNELS = {
   printImposed: 'pdf:print-imposed',
   imposePrint: 'pdf:impose-print',
   saveImposedPdf: 'pdf:save-imposed-pdf',
+  paperSizes: 'pdf:paper-sizes',
   printerOptions: 'pdf:printer-options',
   printers: 'pdf:printers',
   fileRenamed: 'pdf:file-renamed',
@@ -1275,6 +1278,8 @@ export interface PdfApi {
   saveImposedPdf(
     request: ImposePrintRequest & { suggestedName: string },
   ): Promise<{ ok: true; savedPath: string } | { ok: false; error: string }>
+  /** the papers a queue offers for Page Setup ('' = any printer: the standard papers) */
+  paperSizes(queue: string): Promise<{ sizes: PaperSize[]; defaultName?: string }>
   /** installed printers for the in-app print dialog */
   listPrinters(): Promise<PrinterInfo[]>
   /** the driver option groups a queue advertises (quality, color, media type),

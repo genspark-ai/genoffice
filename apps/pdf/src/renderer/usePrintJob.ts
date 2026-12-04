@@ -5,7 +5,7 @@ import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { filterPageParity, maySpoolOriginal, printPdf, type PageParity } from './print'
 import { readFileBytes } from './file-bytes'
 import { DOC_OPTS, parsePageRanges } from './view-config'
-import type { PrintDuplex, PrinterInfo, PrinterOption } from '../shared/ipc'
+import type { PaperSize, PrintDuplex, PrinterInfo, PrinterOption } from '../shared/ipc'
 import {
   DEFAULT_PRINT_LAYOUT,
   bookletSheetCount,
@@ -65,11 +65,40 @@ export function usePrintJob(input: PrintJobInput) {
   // kept between prints like Acrobat's, the booklet sheet range aside
   const [printLayout, setPrintLayout] = useState<PrintLayout>(DEFAULT_PRINT_LAYOUT)
   const [printGrayscale, setPrintGrayscale] = useState(false)
+  // the papers the chosen printer offers (the standard ones for the default
+  // printer and the system dialog), for the Paper field and Page Setup
+  const [paperSizes, setPaperSizes] = useState<PaperSize[]>([])
   // layouts are drawn from the file, which an on-disk password keeps unreadable here
   const layoutLocked = diskPasswordRef.current !== null
   const [printing, setPrinting] = useState(false)
   // currentPage only tracks scroll, so it can outlive a page deletion
   const printCurrentPage = Math.max(1, Math.min(currentPage, pageCount))
+
+  /** The papers `queue` offers ('' = any printer), for Page Setup's Format For */
+  const loadPaperSizes = (queue: string) =>
+    window.pdfApi
+      .paperSizes(queue === PRINT_SYSTEM_DIALOG ? '' : queue)
+      .catch((): { sizes: PaperSize[]; defaultName?: string } => ({ sizes: [] }))
+
+  /** Pick the printer: its driver option groups and its papers come with it */
+  const choosePrinter = (name: string) => {
+    const request = ++driverOptionsRequest.current
+    setPrintDevice(name)
+    setDriverChoices({})
+    setDriverOptions([])
+    void loadPaperSizes(name).then((r) => {
+      if (request === driverOptionsRequest.current) setPaperSizes(r.sizes)
+    })
+    if (name && name !== PRINT_SYSTEM_DIALOG && IS_MAC)
+      void window.pdfApi
+        .printerOptions(name)
+        .then((options) => {
+          if (request === driverOptionsRequest.current) setDriverOptions(options)
+        })
+        .catch(() => {
+          if (request === driverOptionsRequest.current) setDriverOptions([])
+        })
+  }
 
   const openPrintDlg = () => {
     setPrintMode('all')
@@ -86,6 +115,7 @@ export function usePrintJob(input: PrintJobInput) {
       .listPrinters()
       .then(setPrinters)
       .catch(() => undefined)
+    void loadPaperSizes(printDevice).then((r) => setPaperSizes(r.sizes))
   }
 
   /** Print: save first (markups/forms/page ops all into the file), then reload from the file to render, avoiding a destroyed old doc */
@@ -112,6 +142,7 @@ export function usePrintJob(input: PrintJobInput) {
               )
               .map((g) => ({ name: g.name, value: driverChoices[g.name]! })),
             ...(printGrayscale ? { grayscale: true } : {}),
+            ...(printLayout.paper !== 'document' ? { media: printLayout.paper } : {}),
           }
     const layout = layoutLocked ? DEFAULT_PRINT_LAYOUT : printLayout
     // a booklet's landscape sheets turn over on their short edge
@@ -305,6 +336,9 @@ export function usePrintJob(input: PrintJobInput) {
     layoutIsPlain: isPlainLayout(printLayout),
     saveLayoutAsPdf,
     printPreview,
+    paperSizes,
+    choosePrinter,
+    loadPaperSizes,
   }
 }
 

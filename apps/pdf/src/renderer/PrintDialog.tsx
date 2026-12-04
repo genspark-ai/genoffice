@@ -6,10 +6,11 @@
  */
 import { useState } from 'react'
 import { useI18n, type StringKey } from './i18n/locale'
-import { IS_MAC, PRINT_DUPLEX_MODES, PRINT_SYSTEM_DIALOG, type PrintJobApi } from './usePrintJob'
+import { PRINT_DUPLEX_MODES, PRINT_SYSTEM_DIALOG, type PrintJobApi } from './usePrintJob'
 import type { PageParity } from './print'
 import type { PrintDuplex } from '../shared/ipc'
 import { PrintPreview } from './PrintPreview'
+import { PageSetupDialog } from './PageSetupDialog'
 import {
   PER_SHEET_CHOICES,
   type BookletBinding,
@@ -17,7 +18,6 @@ import {
   type MultipleOrder,
   type PrintLayout,
   type PrintMode,
-  type PrintPaper,
   type PrintSizing,
 } from '../shared/print-layout'
 
@@ -48,7 +48,6 @@ const BINDINGS: [BookletBinding, StringKey][] = [
   ['left', 'printBindingLeft'],
   ['right', 'printBindingRight'],
 ]
-const PAPERS: PrintPaper[] = ['document', 'A4', 'A3', 'A5', 'Letter', 'Legal']
 const POINTS_PER_MM = 72 / 25.4
 
 const clampInt = (value: string, lo: number, hi: number, fallback: number): number => {
@@ -271,6 +270,7 @@ export function PrintDialog({ print }: { print: PrintJobApi }) {
   const { t } = useI18n()
   const [moreOptions, setMoreOptions] = useState(false)
   const [advanced, setAdvanced] = useState(false)
+  const [pageSetup, setPageSetup] = useState(false)
   // the mask covers the whole app, so mount only when open
   if (!print.printDlg) return null
   const layout = print.printLayout
@@ -294,23 +294,7 @@ export function PrintDialog({ print }: { print: PrintJobApi }) {
               <select
                 className="pdf-modal-input"
                 value={print.printDevice}
-                onChange={(e) => {
-                  const request = ++print.driverOptionsRequest.current
-                  print.setPrintDevice(e.target.value)
-                  print.setDriverChoices({})
-                  print.setDriverOptions([])
-                  if (e.target.value && IS_MAC)
-                    void window.pdfApi
-                      .printerOptions(e.target.value)
-                      .then((options) => {
-                        if (request === print.driverOptionsRequest.current)
-                          print.setDriverOptions(options)
-                      })
-                      .catch(() => {
-                        if (request === print.driverOptionsRequest.current)
-                          print.setDriverOptions([])
-                      })
-                }}
+                onChange={(e) => print.choosePrinter(e.target.value)}
               >
                 <option value="">{t('printDefaultPrinter')}</option>
                 {print.printers.map((p) => (
@@ -410,13 +394,25 @@ export function PrintDialog({ print }: { print: PrintJobApi }) {
                 className="pdf-modal-input"
                 value={layout.paper}
                 disabled={locked}
-                onChange={(e) => set({ paper: e.target.value as PrintPaper })}
+                onChange={(e) => {
+                  const size = print.paperSizes.find((p) => p.name === e.target.value)
+                  set(
+                    size
+                      ? { paper: size.name, paperSize: { width: size.width, height: size.height } }
+                      : { paper: 'document', paperSize: undefined },
+                  )
+                }}
               >
-                {PAPERS.map((paper) => (
-                  <option key={paper} value={paper}>
-                    {paper === 'document' ? t('printPaperDocument') : paper}
+                <option value="document">{t('printPaperDocument')}</option>
+                {print.paperSizes.map((p) => (
+                  <option key={p.name} value={p.name}>
+                    {p.label}
                   </option>
                 ))}
+                {layout.paper !== 'document' &&
+                  !print.paperSizes.some((p) => p.name === layout.paper) && (
+                    <option value={layout.paper}>{layout.paper}</option>
+                  )}
               </select>
             </label>
           </div>
@@ -599,6 +595,14 @@ export function PrintDialog({ print }: { print: PrintJobApi }) {
         <div className="pdf-modal-actions">
           <button
             type="button"
+            className="pdf-modal-btn pdf-print-setup"
+            disabled={locked}
+            onClick={() => setPageSetup(true)}
+          >
+            {t('printPageSetup')}
+          </button>
+          <button
+            type="button"
             className="pdf-modal-btn pdf-print-save"
             disabled={print.layoutIsPlain || locked}
             onClick={() => void print.saveLayoutAsPdf()}
@@ -613,6 +617,7 @@ export function PrintDialog({ print }: { print: PrintJobApi }) {
           </button>
         </div>
       </div>
+      {pageSetup && <PageSetupDialog print={print} onClose={() => setPageSetup(false)} />}
     </div>
   )
 }
