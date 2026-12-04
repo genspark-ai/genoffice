@@ -1447,6 +1447,9 @@ export const hi = {
   appFindTitle: 'ढूँढें और चुनें ⌘F',
   appReplace: 'बदलें',
   appGoTo: 'इस पर जाएँ',
+  appModeReady: 'तैयार',
+  appModeEnter: 'दर्ज करें',
+  appModeEdit: 'संपादित करें',
   appInsertCells: 'सेल सम्मिलित करें…',
   appDeleteCells: 'सेल हटाएँ…',
   appProtectedCellBlocked:

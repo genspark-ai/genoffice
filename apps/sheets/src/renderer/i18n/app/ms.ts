@@ -1449,6 +1449,9 @@ export const ms = {
   appFindTitle: 'Cari & Pilih ⌘F',
   appReplace: 'Ganti',
   appGoTo: 'Pergi Ke',
+  appModeReady: 'Sedia',
+  appModeEnter: 'Masukkan',
+  appModeEdit: 'Edit',
   appInsertCells: 'Sisip Sel…',
   appDeleteCells: 'Padam Sel…',
   appProtectedCellBlocked:
