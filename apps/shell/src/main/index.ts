@@ -402,6 +402,7 @@ import { createFileViaCli } from './mcp/headless-cli'
 import { homeCliContext, runHomeCli, type HomeCliDeps } from './home-cli'
 import { sanitizeFileBase } from './mcp/tools/document-tools'
 import { runHeadlessExport, type HeadlessExporters } from './headless-export'
+import { tabKeyAction } from './tab-keys'
 import { TabManager } from './tab-manager'
 import { tabMenuTemplate, type TabMenuActions, isProgramFile } from './tab-menu'
 import { runTabDocumentAction, type TabDocumentAction } from './tab-document-actions'
@@ -4336,6 +4337,33 @@ function installGrantRelease(): void {
   })
 }
 
+/** Next / previous tab and Ctrl+F4 (tab-keys.ts), for the shell window and
+ *  every tab in it. A detached editor window has no tabs to move between;
+ *  Ctrl+F4 there closes it, as ⌘W does. */
+function installTabKeys(): void {
+  const isMac = process.platform === 'darwin'
+  app.on('web-contents-created', (_event, contents) => {
+    contents.on('before-input-event', (event, input) => {
+      const action = tabKeyAction(input, isMac)
+      if (!action) return
+      const inShell =
+        contents === shellWindow?.webContents ||
+        tabManager?.tabIdForWebContents(contents.id) !== undefined
+      if (action === 'close') {
+        // a slide show, the manual or a dialog window keeps its own Ctrl+F4
+        const owner = BrowserWindow.fromWebContents(contents)
+        if (!inShell && !(owner && isDetachedEditorWindow(owner))) return
+        event.preventDefault()
+        closeFocusedEditor()
+        return
+      }
+      if (!inShell) return
+      event.preventDefault()
+      tabManager?.activateAdjacentTab(action === 'next' ? 1 : -1)
+    })
+  })
+}
+
 function installUiScale(): void {
   currentUiScale = readUiScale(APP_SETTINGS_PATH())
   app.on('web-contents-created', (_event, contents) => {
@@ -7360,16 +7388,16 @@ function installBackToHomeItems(): void {
     accelerator: 'Shift+CmdOrCtrl+H',
     click: () => tabManager?.openHomeTab(),
   }
-  // in Docs on the Mac ⇧⌘H is Replace, as in Word
-  const inDocs =
+  // on the Mac ⇧⌘H is Replace, as in Word, Excel and PowerPoint
+  const inEditor =
     process.platform === 'darwin' ? { ...backToHomeItem, accelerator: undefined } : backToHomeItem
-  setDocsExtraFileMenuItems([inDocs])
+  setDocsExtraFileMenuItems([inEditor])
   setDocsMenuDecorator(() => {
     withUserGuide()
     withViewMenu()
   })
-  setSheetsExtraFileMenuItems([backToHomeItem])
-  setSlidesExtraFileMenuItems([backToHomeItem])
+  setSheetsExtraFileMenuItems([inEditor])
+  setSlidesExtraFileMenuItems([inEditor])
 }
 
 /** The Settings view lives in the Home tab, so every app's menu points here:
@@ -7795,6 +7823,7 @@ app.whenReady().then(async () => {
   })
   installGrantRelease()
   installUiScale()
+  installTabKeys()
   createShellWindow()
   // deferred to ready: labels need currentLang(), which reads app.getLocale()
   installBackToHomeItems()
