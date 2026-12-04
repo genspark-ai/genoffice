@@ -154,7 +154,9 @@ describe('pushVisited', () => {
 })
 
 describe('PowerPoint for Mac show keys', () => {
-  const act = (key: string, mods = {}) => reduceShowKey(INITIAL_SHOW_KEYS, key, mods)?.action
+  // the Mac's keys unless a test says otherwise
+  const act = (key: string, mods = {}, mac = true) =>
+    reduceShowKey(INITIAL_SHOW_KEYS, key, mods, mac)?.action
 
   it('N, P and Delete move like the arrows', () => {
     expect(act('n')).toEqual({ type: 'next' })
@@ -181,12 +183,20 @@ describe('PowerPoint for Mac show keys', () => {
     // PowerPoint's A does nothing in a show
     expect(act('a')).toBeUndefined()
     expect(act('p', { metaKey: true })).toEqual({ type: 'pointer', mode: 'pen' })
-    expect(act('l', { ctrlKey: true })).toEqual({ type: 'pointer', mode: 'laser' })
+    expect(act('l', { metaKey: true })).toEqual({ type: 'pointer', mode: 'laser' })
+    // Ctrl on Windows; on the Mac Control is no command key
+    expect(act('l', { ctrlKey: true }, false)).toEqual({ type: 'pointer', mode: 'laser' })
+    expect(act('l', { metaKey: true }, false)).toBeUndefined()
+    expect(act('l', { ctrlKey: true })).toBeUndefined()
     // the eraser tool and the highlighter have no key; E wipes the slide's ink
     expect(act('e', { metaKey: true })).toBeUndefined()
     expect(act('e')).toEqual({ type: 'eraseInk' })
     expect(act('a', { metaKey: true })).toEqual({ type: 'pointer', mode: 'arrow' })
     expect(act('i', { metaKey: true })).toEqual({ type: 'pointer', mode: 'hidden' })
+    // ⌘H is the Mac's Hide: PowerPoint for Mac hides the pointer on ⌃H, Windows on Ctrl+H
+    expect(act('h', { metaKey: true })).toBeUndefined()
+    expect(act('h', { ctrlKey: true })).toEqual({ type: 'pointer', mode: 'hidden' })
+    expect(act('h', { ctrlKey: true }, false)).toEqual({ type: 'pointer', mode: 'hidden' })
     expect(nextPointer('arrow', 'toggle')).toBe('hidden')
     expect(nextPointer('hidden', 'toggle')).toBe('arrow')
     expect(nextPointer('pen', 'toggle')).toBe('hidden')
@@ -198,7 +208,7 @@ describe('PowerPoint for Mac show keys', () => {
     expect(act('w', { ctrlKey: true })).toBeUndefined()
     expect(act('n', { altKey: true })).toBeUndefined()
     expect(act('Enter', { altKey: true })).toBeUndefined()
-    const blacked = reduceShowKey({ screen: 'black', digits: '' }, 'p', { metaKey: true })
+    const blacked = reduceShowKey({ screen: 'black', digits: '' }, 'p', { metaKey: true }, true)
     expect(blacked?.state.screen).toBe('black')
   })
 })

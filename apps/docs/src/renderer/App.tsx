@@ -63,6 +63,7 @@ import {
   createZoomWheelClassifier,
   useAutoSavePref,
   useAiSidebarEnabled,
+  isCommandKey,
 } from '@genoffice/ui'
 import { commentAnchors, commentIdsAt, wordRangeAtCaret } from './editor/comments'
 import { isCommandLetter } from './command-letter'
@@ -8535,7 +8536,7 @@ export function App() {
         // the looser tests below would also take these chords (Find answers any ⌘F)
         return
       }
-      if ((e.metaKey || e.ctrlKey) && isCommandLetter(e, 'o')) {
+      if (isCommandKey(e) && isCommandLetter(e, 'o')) {
         e.preventDefault()
         void openFile()
       }
@@ -8557,20 +8558,14 @@ export function App() {
         }
       }
       // Go To: ⌥⌘G on the Mac (Word for Mac), Ctrl+G elsewhere
-      if (
-        (e.metaKey || e.ctrlKey) &&
-        !e.shiftKey &&
-        e.altKey === IS_MAC &&
-        e.code === 'KeyG' &&
-        doc
-      ) {
+      if (isCommandKey(e) && !e.shiftKey && e.altKey === IS_MAC && e.code === 'KeyG' && doc) {
         e.preventDefault()
         setShowFind(true)
         setFindFocusGoTo((n) => n + 1)
       }
       // Word dialog shortcuts: Font ⌘D / Paragraph ⌥⌘M / Hyperlink ⌘K
       if (
-        (e.metaKey || e.ctrlKey) &&
+        isCommandKey(e) &&
         !e.shiftKey &&
         !e.altKey &&
         isCommandLetter(e, 'd') &&
@@ -8580,12 +8575,12 @@ export function App() {
         e.preventDefault()
         setShowFontDialog(true)
       }
-      if ((e.metaKey || e.ctrlKey) && e.altKey && e.code === 'KeyM' && doc && canEdit) {
+      if (isCommandKey(e) && e.altKey && e.code === 'KeyM' && doc && canEdit) {
         e.preventDefault()
         setShowParaDialog(true)
       }
       if (
-        (e.metaKey || e.ctrlKey) &&
+        isCommandKey(e) &&
         !e.shiftKey &&
         !e.altKey &&
         isCommandLetter(e, 'k') &&
@@ -8620,14 +8615,7 @@ export function App() {
         r: 'right',
         j: 'justify',
       }
-      if (
-        (e.metaKey || e.ctrlKey) &&
-        !e.shiftKey &&
-        !e.altKey &&
-        e.key in ALIGN_KEYS &&
-        editor &&
-        canEdit
-      ) {
+      if (isCommandKey(e) && !e.shiftKey && !e.altKey && e.key in ALIGN_KEYS && editor && canEdit) {
         e.preventDefault()
         // route into a focused textbox sub-editor, like the ribbon does
         const target = getActiveSubEditor() ?? editor
@@ -8637,7 +8625,7 @@ export function App() {
       // layouts (AZERTY) make e.key unreliable
       const SPACING_KEYS: Record<string, number> = { Digit1: 1, Digit2: 2, Digit5: 1.5 }
       if (
-        (e.metaKey || e.ctrlKey) &&
+        isCommandKey(e) &&
         !e.shiftKey &&
         !e.altKey &&
         e.code in SPACING_KEYS &&
@@ -8660,14 +8648,7 @@ export function App() {
         e.preventDefault()
         if (!getActiveSubEditor()) applyParagraphStyle(editor, 'p', ribbonStylesRef.current)
       }
-      if (
-        (e.metaKey || e.ctrlKey) &&
-        e.altKey &&
-        !e.shiftKey &&
-        e.code in STYLE_KEYS &&
-        editor &&
-        canEdit
-      ) {
+      if (isCommandKey(e) && e.altKey && !e.shiftKey && e.code in STYLE_KEYS && editor && canEdit) {
         e.preventDefault()
         // textboxes have no heading nodes — same gate as the ribbon style gallery
         if (!getActiveSubEditor())
@@ -8675,7 +8656,7 @@ export function App() {
       }
       // Word grow/shrink font ⇧⌘. / ⇧⌘, — via the ribbon closure so bursts stay coalesced
       if (
-        (e.metaKey || e.ctrlKey) &&
+        isCommandKey(e) &&
         e.shiftKey &&
         !e.altKey &&
         (e.code === 'Period' || e.code === 'Comma') &&
@@ -8687,7 +8668,7 @@ export function App() {
       }
       // Word's one-point nudge ⌘] / ⌘[
       if (
-        (e.metaKey || e.ctrlKey) &&
+        isCommandKey(e) &&
         !e.shiftKey &&
         !e.altKey &&
         (e.code === 'BracketRight' || e.code === 'BracketLeft') &&
@@ -8713,7 +8694,7 @@ export function App() {
             : e.code === 'Comma'
               ? 'subscript'
               : null
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && vertAlign && editor && canEdit) {
+      if (isCommandKey(e) && !e.altKey && vertAlign && editor && canEdit) {
         e.preventDefault()
         runCommand(vertAlign)
       }
@@ -8739,7 +8720,7 @@ export function App() {
         const out = IS_MAC ? macOutdentKey : e.shiftKey
         if (!getActiveSubEditor()) stepParagraphIndent(editor, out ? -1 : 1)
       }
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.code === 'KeyT' && editor && canEdit) {
+      if (isCommandKey(e) && !e.altKey && e.code === 'KeyT' && editor && canEdit) {
         e.preventDefault()
         if (!getActiveSubEditor()) stepHangingIndent(editor, e.shiftKey ? -1 : 1)
       }
@@ -8753,12 +8734,12 @@ export function App() {
         if (editor && !getActiveSubEditor()) clearParagraphFormatting(editor)
       }
       // Formatting marks: ⌘8 in Word for Mac, Ctrl+Shift+8 on Windows
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.code === 'Digit8' && doc) {
+      if (isCommandKey(e) && !e.altKey && e.code === 'Digit8' && doc) {
         e.preventDefault()
         runCommand('show-marks')
       }
       // Track changes ⇧⌘E; forced by an editing restriction it cannot be turned off
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.code === 'KeyE' && doc) {
+      if (isCommandKey(e) && e.shiftKey && !e.altKey && e.code === 'KeyE' && doc) {
         e.preventDefault()
         if (!isProtected && !trackChangesForced) toggleTrackChangesByUser()
       }
@@ -8769,13 +8750,13 @@ export function App() {
       }
       // New comment ⌥⌘A (Word for Mac; Windows Word's Ctrl+Alt+M stays on the
       // Paragraph dialog here)
-      if ((e.metaKey || e.ctrlKey) && e.altKey && e.code === 'KeyA' && doc && canEdit) {
+      if (isCommandKey(e) && e.altKey && e.code === 'KeyA' && doc && canEdit) {
         e.preventDefault()
         runCommand('insert-comment')
       }
       // Footnote ⌥⌘F, endnote ⌥⌘E on the Mac / Ctrl+Alt+D on Windows. The
       // endnote key is platform-exclusive: ⌥⌘D belongs to the macOS Dock.
-      if ((e.metaKey || e.ctrlKey) && e.altKey && doc && canEdit) {
+      if (isCommandKey(e) && e.altKey && doc && canEdit) {
         const endnoteCode = IS_MAC ? 'KeyE' : 'KeyD'
         const note = e.code === 'KeyF' ? 'footnote' : e.code === endnoteCode ? 'endnote' : null
         if (note) {
