@@ -4509,6 +4509,8 @@ function runFragmentXml(run: Run, insideLink: boolean): string {
       : ''
     return `<w:r>${markerRPr}<${tag} w:customMarkFollows="1" w:id="${escapeXmlAttr(run.noteRef.id)}"/>${markText}</w:r>`
   }
+  const deletedInstr = !!run.del && run.del.move === undefined
+  const instrTag = deletedInstr ? 'w:delInstrText' : 'w:instrText'
   if (run.refField !== undefined) {
     // cross-reference: full REF field, run text is the cached display result;
     // the original instruction (with its switches) is written back verbatim
@@ -4516,7 +4518,7 @@ function runFragmentXml(run: Run, insideLink: boolean): string {
     const instr = run.refInstr ?? ` REF ${name} \\h `
     return (
       `<w:r><w:fldChar w:fldCharType="begin"${fieldFlags(run)}/></w:r>` +
-      `<w:r><w:instrText xml:space="preserve">${escapeXmlText(instr)}</w:instrText></w:r>` +
+      `<w:r><${instrTag} xml:space="preserve">${escapeXmlText(instr)}</${instrTag}></w:r>` +
       '<w:r><w:fldChar w:fldCharType="separate"/></w:r>' +
       generateRunXml(
         { ...run, refField: undefined, fldDirty: undefined, fldLock: undefined },
@@ -4546,7 +4548,6 @@ function runFragmentXml(run: Run, insideLink: boolean): string {
     // A preserved begin run (form fields: w:ffData) replaces the bare begin, and the run text is a
     // synthesized glyph Word must not see as a cached result — Word draws the box from ffData.
     // A tracked-deleted field keeps Word's form: the instruction rides w:delInstrText.
-    const deletedInstr = !!run.del && run.del.move === undefined
     const instrXml =
       fieldInstructionXml(run.instrField, deletedInstr) +
       '<w:r><w:fldChar w:fldCharType="separate"/></w:r>'
@@ -4630,7 +4631,7 @@ function runFragmentXml(run: Run, insideLink: boolean): string {
       fieldCodeRuns(` ${kept} `, run.taRuns)
         .map(
           (piece) =>
-            `<w:r>${fieldTextRPr(piece)}<w:instrText xml:space="preserve">${escapeXmlText(piece.text)}</w:instrText></w:r>`,
+            `<w:r>${fieldTextRPr(piece)}<${instrTag} xml:space="preserve">${escapeXmlText(piece.text)}</${instrTag}></w:r>`,
         )
         .join('') +
       '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
@@ -4639,9 +4640,9 @@ function runFragmentXml(run: Run, insideLink: boolean): string {
     const term = run.xeTerm.replace(/"/g, '')
     xml +=
       '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
-      `<w:r><w:instrText xml:space="preserve"> XE "${escapeXmlText(term)}" ${
+      `<w:r><${instrTag} xml:space="preserve"> XE "${escapeXmlText(term)}" ${
         run.xeSwitches ? escapeXmlText(run.xeSwitches) + ' ' : ''
-      }</w:instrText></w:r>` +
+      }</${instrTag}></w:r>` +
       '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
   }
   return xml
