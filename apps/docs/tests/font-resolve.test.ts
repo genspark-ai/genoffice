@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   prefetchFaces,
   resolveDeclaredFace,
+  setFontMetricsPlatform,
   setFontMetricsProvider,
   setResolverFontTable,
 } from '../src/renderer/font-resolve'
@@ -19,7 +20,10 @@ beforeEach(() => {
   globalThis.__fontResolveDiff = []
 })
 
-afterEach(() => setFontMetricsProvider(undefined))
+afterEach(() => {
+  setFontMetricsProvider(undefined)
+  setFontMetricsPlatform(undefined)
+})
 
 const flush = () => new Promise((r) => setTimeout(r, 0))
 
@@ -175,13 +179,31 @@ describe('installed Latin OS/2 win metrics', () => {
     codePageRange1: 0x0000001f,
   }
 
-  it('uses OS/2 win metrics when USE_TYPO_METRICS is off and win exceeds hhea', async () => {
+  it('uses OS/2 win metrics on Windows when USE_TYPO_METRICS is off and win exceeds hhea', async () => {
+    setFontMetricsPlatform('Win32')
     setFontMetricsProvider((f) => Promise.resolve(f === 'book antiqua' ? bookAntiqua : null))
     await prefetchFaces(['Book Antiqua'])
     expect(lineHeightFactor('Book Antiqua')).toBe(1.2427)
   })
 
-  it('keeps hhea metrics when USE_TYPO_METRICS is set', async () => {
+  it('keeps hhea metrics on non-Windows platforms and uses win metrics on Windows', async () => {
+    setFontMetricsProvider((f) => Promise.resolve(f === 'book antiqua' ? bookAntiqua : null))
+
+    setFontMetricsPlatform('MacIntel')
+    await prefetchFaces(['Book Antiqua'])
+    expect(lineHeightFactor('Book Antiqua')).toBe(1.2056)
+
+    setFontMetricsPlatform('Linux x86_64')
+    await prefetchFaces(['Book Antiqua'])
+    expect(lineHeightFactor('Book Antiqua')).toBe(1.2056)
+
+    setFontMetricsPlatform('Win32')
+    await prefetchFaces(['Book Antiqua'])
+    expect(lineHeightFactor('Book Antiqua')).toBe(1.2427)
+  })
+
+  it('keeps hhea metrics on Windows when USE_TYPO_METRICS is set', async () => {
+    setFontMetricsPlatform('Win32')
     setFontMetricsProvider((f) =>
       Promise.resolve(f === 'book antiqua' ? { ...bookAntiqua, useTypoMetrics: true } : null),
     )
@@ -189,7 +211,8 @@ describe('installed Latin OS/2 win metrics', () => {
     expect(lineHeightFactor('Book Antiqua')).toBe(1.2056)
   })
 
-  it('keeps hhea metrics when hhea already equals or exceeds win', async () => {
+  it('keeps hhea metrics on Windows when hhea already equals or exceeds win', async () => {
+    setFontMetricsPlatform('Win32')
     // Times New Roman: hhea (1825 + 443 + 87) / 2048 = 1.1499 > win (1825 + 443) / 2048 = 1.1074
     const tnr = {
       unitsPerEm: 2048,

@@ -24,9 +24,15 @@ const UNKNOWN = Symbol('unknown')
 const installed = new Map<string, StoredFace | null | typeof UNKNOWN>()
 const inflight = new Map<string, Promise<void>>()
 let provider: ((family: string) => Promise<FaceVerticalMetrics | null>) | null | undefined
+let platformOverride: string | undefined
 let hints = new Map<string, FaceHints>()
 let embedded = new Map<string, FaceMetrics>()
 const resolved = new Map<string, ResolvedFace | null>()
+
+function isWindowsPlatform(): boolean {
+  const platform = platformOverride ?? (typeof navigator !== 'undefined' ? navigator.platform : '')
+  return /^win/i.test(platform)
+}
 
 function fromVertical(key: string, m: FaceVerticalMetrics): StoredFace {
   const u = m.unitsPerEm
@@ -34,9 +40,14 @@ function fromVertical(key: string, m: FaceVerticalMetrics): StoredFace {
   const hheaTotal = (m.hheaAscender - m.hheaDescender + m.hheaLineGap) / u
   // Word on Windows meters Latin faces without OS/2 USE_TYPO_METRICS (fsSelection bit 7)
   // by OS/2 usWinAscent + usWinDescent when that exceeds the hhea box (e.g. Book Antiqua
-  // Regular: win 2545/2048 = 1.2427 vs hhea 2469/2048 = 1.2056).
+  // Regular: win 2545/2048 = 1.2427 vs hhea 2469/2048 = 1.2056). Keep hhea on non-Windows
+  // platforms where system faces (e.g. macOS Palatino, Hoefler Text) carry much taller win boxes.
   const winTotal =
-    !eastAsian && !m.useTypoMetrics && m.winAscent != null && m.winDescent != null
+    isWindowsPlatform() &&
+    !eastAsian &&
+    !m.useTypoMetrics &&
+    m.winAscent != null &&
+    m.winDescent != null
       ? (m.winAscent + m.winDescent) / u
       : 0
   const useWin = winTotal > hheaTotal
@@ -49,6 +60,14 @@ function fromVertical(key: string, m: FaceVerticalMetrics): StoredFace {
     xAvg: m.xAvgCharWidth == null ? null : m.xAvgCharWidth / u,
     eastAsian,
   }
+}
+
+/** test seam: overrides navigator.platform for OS-specific vertical metric rules */
+export function setFontMetricsPlatform(platform: string | undefined): void {
+  platformOverride = platform
+  installed.clear()
+  inflight.clear()
+  resolved.clear()
 }
 
 /** test seam: replaces window.desktop.fontMetrics; null disables the index */
