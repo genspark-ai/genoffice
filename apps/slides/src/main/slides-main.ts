@@ -7724,16 +7724,16 @@ export function buildSlidesMenu(): Menu {
     ],
     'extra-file-items':
       extraFileMenuItems.length > 0 ? [{ type: 'separator' }, ...extraFileMenuItems] : [],
+    // ⌘W / Ctrl+W closes the presentation, as in PowerPoint on both platforms
+    // (Ctrl+F4 too: tab-keys.ts in the shell)
     close: [
       closeActiveTabHook
         ? {
-            label: isMac ? tm('menuClose') : tm('menuQuit'),
-            accelerator: isMac ? 'CmdOrCtrl+W' : 'CmdOrCtrl+Q',
+            label: tm('menuClose'),
+            accelerator: 'CmdOrCtrl+W',
             click: () => closeActiveTabHook?.(),
           }
-        : isMac
-          ? { role: 'close', label: tm('menuClose') }
-          : { role: 'quit', label: tm('menuQuit') },
+        : { role: 'close', label: tm('menuClose') },
     ],
     settings: [{ type: 'separator' }, settingsMenuItem(labels)],
     'dev-tools': [{ type: 'separator' }, toggleDevToolsItem(labels)],
