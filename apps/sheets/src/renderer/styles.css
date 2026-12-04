@@ -1891,6 +1891,14 @@ button.check-item:hover {
   white-space: nowrap;
 }
 
+/* Excel's mode indicator (Ready / Enter / Edit) leads the status bar */
+.status-mode {
+  flex: none;
+  min-width: 44px;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
 .status-msg {
   display: block;
   min-width: 0;
@@ -7781,4 +7789,34 @@ body:has(.note-pictures-pane) .threaded-comments-pane {
   background: var(--color-btn-primary);
   color: var(--color-btn-primary-text);
   border-color: transparent;
+}
+
+/* ---- Sheet tab bar in Excel's order: ‹ › | tabs | + ----
+ * Univer's sheet bar renders [add + sheet list] [tabs] [scroll arrows, only
+ * while the tabs overflow]. Reordered as Excel draws it: the scroll arrows
+ * lead, the add button follows the last tab. While the tabs fit, Univer
+ * leaves its arrows out, so two inert chevrons hold their place, the way
+ * Excel shows its arrows disabled. */
+#univer-container footer > section > div:first-child > div:first-child {
+  order: 2;
+  margin-left: 8px;
+}
+
+#univer-container footer > section > div:first-child > div:nth-child(2) {
+  order: 1;
+}
+
+#univer-container footer > section > div:first-child > div:nth-child(3) {
+  order: 0;
+}
+
+#univer-container footer > section > div:first-child:not(:has(> div:nth-child(3)))::before {
+  order: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 10px 0 4px;
+  color: var(--text-muted);
+  content: '\2039\00a0\00a0\00a0\203A';
+  font-size: 15px;
+  pointer-events: none;
 }

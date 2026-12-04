@@ -1490,6 +1490,9 @@ export const pt = {
   appFindTitle: 'Localizar e Selecionar ⌘F',
   appReplace: 'Substituir',
   appGoTo: 'Ir para',
+  appModeReady: 'Pronto',
+  appModeEnter: 'Inserir',
+  appModeEdit: 'Editar',
   appInsertCells: 'Inserir células…',
   appDeleteCells: 'Excluir células…',
   appProtectedCellBlocked:
