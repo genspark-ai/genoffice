@@ -5,8 +5,10 @@
  */
 import { DOCS_FORMULA_BAR_EDITOR_UNIT_ID_KEY, DOCS_NORMAL_EDITOR_UNIT_ID_KEY } from '@univerjs/core'
 import { IEditorService } from '@univerjs/docs-ui'
+import { LexerTreeBuilder } from '@univerjs/engine-formula'
 import { IFormulaEditorManagerService } from '@univerjs/sheets-ui'
 
+import { normalizePlusMinusFormula } from './formula-prefix'
 import { columnLabel, pickedRangeRef, type PreviewValue } from './function-arguments'
 import { formulaToCanonical, getNumberSeparators } from './number-separators'
 import type { UniverRuntime } from './univer-state'
@@ -129,7 +131,20 @@ export function createFunctionArgumentsHost(
         await workbook.endEditingAsync(false)
       }
       const cellFormula = worksheet.getRange(row, col, 1, 1).getFormula()
-      const formula = editedFormula ?? cellFormula
+      const rawFormula = editedFormula ?? cellFormula
+      let formula = rawFormula
+      let nextCaret = caret
+      if (!rawFormula.startsWith('=') && editedFormula !== null) {
+        const normalized = normalizePlusMinusFormula(
+          rawFormula,
+          runtime.univer.__getInjector().get(LexerTreeBuilder),
+          { separators: getNumberSeparators() },
+        )
+        if (normalized) {
+          formula = normalized
+          nextCaret = Math.min(normalized.length, caret + 1)
+        }
+      }
       const isFormula = formula.startsWith('=')
       return {
         unitId: workbook.getId(),
@@ -139,7 +154,7 @@ export function createFunctionArgumentsHost(
         col,
         label: `${columnLabel(col)}${row + 1}`,
         formula: isFormula ? formula : '',
-        caret: isFormula ? (editorText === null ? formula.length : caret) : 0,
+        caret: isFormula ? (editorText === null ? formula.length : nextCaret) : 0,
         editorText,
       }
     },
