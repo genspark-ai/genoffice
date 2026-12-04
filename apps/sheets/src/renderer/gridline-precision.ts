@@ -98,20 +98,21 @@ function snapHeaderSizes(): void {
   const proto = SheetSkeleton.prototype as unknown as {
     _rowHeaderWidth: number
     _columnHeaderHeight: number
-    scaleX: number
-    scaleY: number
+    worksheet?: { getZoomRatio?(): number }
   }
+  // the skeleton's own scale stays 1; the zoom lives on the worksheet
+  const deviceScale = (skeleton: typeof proto) => skeleton.worksheet?.getZoomRatio?.() || 1
   const pixelRatio = () => (typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1)
   Object.defineProperty(proto, 'rowHeaderWidth', {
     configurable: true,
     get(this: typeof proto) {
-      return wholePixelHeaderSize(this._rowHeaderWidth, this.scaleX, pixelRatio())
+      return wholePixelHeaderSize(this._rowHeaderWidth, deviceScale(this), pixelRatio())
     },
   })
   Object.defineProperty(proto, 'columnHeaderHeight', {
     configurable: true,
     get(this: typeof proto) {
-      return wholePixelHeaderSize(this._columnHeaderHeight, this.scaleY, pixelRatio())
+      return wholePixelHeaderSize(this._columnHeaderHeight, deviceScale(this), pixelRatio())
     },
   })
 }
