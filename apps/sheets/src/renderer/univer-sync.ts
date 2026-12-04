@@ -6,6 +6,7 @@ import { keepActiveSheet } from './sheet-focus'
  * (snapshots, edit journal, lazy streaming state) and the live Univer
  * spreadsheet instance. Extracted from App.tsx; they hold no React state.
  */
+import { ratioFromPercent } from './zoom-range'
 import {
   BaselineOffset,
   BooleanNumber,
@@ -540,8 +541,10 @@ export function loadWorkbookSkeleton(runtime: UniverRuntime | null, file: Workbo
             ),
             ...toUniverFreeze(sheet.freeze),
             // Excel restores the saved normal-view zoom on open; without it
-            // a sheet authored at 70% opens cropped to the 100% viewport.
-            ...(sheet.zoomScale === undefined ? {} : { zoomRatio: sheet.zoomScale / 100 }),
+            // a sheet authored at 70% opens cropped to the 100% viewport. The
+            // percent is Excel's: Univer draws it at the platform's base
+            // (zoom-range.ts), 100% included
+            zoomRatio: ratioFromPercent(sheet.zoomScale ?? 100),
             columnData: createColumnData(sheet, file.styles, columnCount),
             cellData: {},
           },
