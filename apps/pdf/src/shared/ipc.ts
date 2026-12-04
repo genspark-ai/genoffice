@@ -75,6 +75,7 @@ export const PDF_CHANNELS = {
   imposePrint: 'pdf:impose-print',
   saveImposedPdf: 'pdf:save-imposed-pdf',
   paperSizes: 'pdf:paper-sizes',
+  printerDuplex: 'pdf:printer-duplex',
   printerOptions: 'pdf:printer-options',
   printers: 'pdf:printers',
   fileRenamed: 'pdf:file-renamed',
@@ -1281,6 +1282,9 @@ export interface PdfApi {
   /** the papers a queue offers and its default paper, for Page Setup ('' = the system's
    *  default printer, '*' = any printer: the standard papers) */
   paperSizes(queue: string): Promise<{ sizes: PaperSize[]; defaultName?: string }>
+  /** whether a queue prints two-sided by itself ('' = the system's default printer);
+   *  null where it cannot be told (other platforms, no driver data) */
+  printerDuplex(queue: string): Promise<boolean | null>
   /** installed printers for the in-app print dialog */
   listPrinters(): Promise<PrinterInfo[]>
   /** the driver option groups a queue advertises (quality, color, media type),

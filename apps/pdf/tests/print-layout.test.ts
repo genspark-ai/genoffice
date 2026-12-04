@@ -221,3 +221,51 @@ describe('Page Setup paper', () => {
     expect(bad.paperSize).toBeUndefined()
   })
 })
+
+describe('manual two-sided passes', () => {
+  const pagesOf = (sheets: ReturnType<typeof planPrintSheets>) =>
+    sheets.map((s) => s.items.map((i) => i.page))
+
+  it('prints the booklet fronts, then the backs, in reverse when asked', () => {
+    expect(
+      pagesOf(planPrintSheets(pages(8), layout({ mode: 'booklet', sidePass: 'front' }))),
+    ).toEqual([
+      [7, 0],
+      [5, 2],
+    ])
+    expect(
+      pagesOf(planPrintSheets(pages(8), layout({ mode: 'booklet', sidePass: 'back' }))),
+    ).toEqual([
+      [1, 6],
+      [3, 4],
+    ])
+    expect(
+      pagesOf(
+        planPrintSheets(pages(8), layout({ mode: 'booklet', sidePass: 'back', backReverse: true })),
+      ),
+    ).toEqual([
+      [3, 4],
+      [1, 6],
+    ])
+  })
+
+  it('splits ordinary sheets into odd fronts and even backs, a blank behind a last odd front', () => {
+    expect(pagesOf(planPrintSheets(pages(5), layout({ sidePass: 'front' })))).toEqual([
+      [0],
+      [2],
+      [4],
+    ])
+    expect(pagesOf(planPrintSheets(pages(5), layout({ sidePass: 'back' })))).toEqual([[1], [3], []])
+    expect(
+      pagesOf(planPrintSheets(pages(5), layout({ sidePass: 'back', backReverse: true }))),
+    ).toEqual([[], [3], [1]])
+  })
+
+  it('never prints a pass as the plain file', () => {
+    expect(isPlainLayout(layout({ sidePass: 'front' }))).toBe(false)
+    expect(sanitizePrintLayout({ sidePass: 'back', backReverse: true })).toMatchObject({
+      sidePass: 'back',
+      backReverse: true,
+    })
+  })
+})

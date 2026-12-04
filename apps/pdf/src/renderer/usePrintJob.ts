@@ -68,6 +68,17 @@ export function usePrintJob(input: PrintJobInput) {
   // the papers the chosen printer offers (the standard ones for the default
   // printer and the system dialog), for the Paper field and Page Setup
   const [paperSizes, setPaperSizes] = useState<PaperSize[]>([])
+  // Manual two-sided printing: on by itself for a printer that cannot turn the
+  // paper over (its driver offers no Duplex), and the user's own choice above that
+  const [printerCanDuplex, setPrinterCanDuplex] = useState<boolean | null>(null)
+  const [manualDuplexChoice, setManualDuplexChoice] = useState<boolean | null>(null)
+  const manualDuplex = manualDuplexChoice ?? printerCanDuplex === false
+  const [backReverse, setBackReverse] = useState(false)
+  // the fronts are out: the prompt to turn the stack over, and the backs still to print
+  const [manualDuplexPrompt, setManualDuplexPrompt] = useState<{ edge: 'short' | 'long' } | null>(
+    null,
+  )
+  const printBacksRef = useRef<((reverse: boolean) => Promise<void>) | null>(null)
   // a paper the user picked stays; until then the printer's own default paper is used
   const paperChosenRef = useRef(false)
   /** Take a printer's papers; the paper follows its default unless the user picked one it has */
@@ -103,6 +114,12 @@ export function usePrintJob(input: PrintJobInput) {
       .paperSizes(queue === PRINT_SYSTEM_DIALOG ? '' : queue)
       .catch((): { sizes: PaperSize[]; defaultName?: string } => ({ sizes: [] }))
 
+  /** Whether `queue` turns the paper over by itself; null when it cannot be told */
+  const loadDuplex = (queue: string) =>
+    window.pdfApi
+      .printerDuplex(queue === PRINT_SYSTEM_DIALOG ? '' : queue)
+      .catch((): boolean | null => null)
+
   /** Pick the printer: its driver option groups and its papers come with it */
   const choosePrinter = (name: string) => {
     const request = ++driverOptionsRequest.current
@@ -111,6 +128,11 @@ export function usePrintJob(input: PrintJobInput) {
     setDriverOptions([])
     void loadPaperSizes(name).then((r) => {
       if (request === driverOptionsRequest.current) takePapers(r)
+    })
+    setManualDuplexChoice(null)
+    setPrinterCanDuplex(null)
+    void loadDuplex(name).then((can) => {
+      if (request === driverOptionsRequest.current) setPrinterCanDuplex(can)
     })
     if (name && name !== PRINT_SYSTEM_DIALOG && IS_MAC)
       void window.pdfApi
@@ -139,6 +161,7 @@ export function usePrintJob(input: PrintJobInput) {
       .then(setPrinters)
       .catch(() => undefined)
     void loadPaperSizes(printDevice).then(takePapers)
+    void loadDuplex(printDevice).then(setPrinterCanDuplex)
   }
 
   /** Print: save first (markups/forms/page ops all into the file), then reload from the file to render, avoiding a destroyed old doc */
@@ -173,43 +196,66 @@ export function usePrintJob(input: PrintJobInput) {
       job && layout.mode === 'booklet' && layout.bookletSubset === 'both'
         ? { ...job, duplex: 'shortEdge' as const }
         : job
+    /** Prints the laid-out sheets of `sheetLayout`; true once they reached the printer */
+    const printLaidOut = async (
+      sheetLayout: PrintLayout,
+      passJob: typeof job,
+    ): Promise<boolean> => {
+      // the sheets are laid out in the main process from the flushed file
+      if (passJob && IS_MAC) {
+        const r = await window.pdfApi.printImposed({
+          ...passJob,
+          path: filePath,
+          ...(pages ? { pages } : {}),
+          layout: sheetLayout,
+        })
+        if (!r.ok && r.error) opFailed(r.error)
+        return r.ok
+      }
+      const imposed = await window.pdfApi.imposePrint({
+        path: filePath,
+        ...(pages ? { pages } : {}),
+        layout: sheetLayout,
+      })
+      if (!imposed.ok) {
+        opFailed(imposed.error)
+        return false
+      }
+      const sheets = await getDocument({
+        data: await readFileBytes(window.pdfApi, imposed.path),
+        ...DOC_OPTS,
+      }).promise
+      try {
+        await printPdf(sheets, undefined, passJob, {
+          grayscale: printGrayscale,
+          sheetPaper: true,
+        })
+      } finally {
+        void sheets.loadingTask.destroy()
+      }
+      return true
+    }
+    // two-sided by hand: the fronts now, the backs once the stack is turned over
+    const twoSided =
+      layout.mode === 'booklet' ? layout.bookletSubset === 'both' : printDuplex !== 'simplex'
+    const manual = manualDuplex && twoSided && !layoutLocked
     try {
       await flushThen(async () => {
         setPrinting(true)
         try {
-          if (!isPlainLayout(layout)) {
-            // the sheets are laid out in the main process from the flushed file
-            if (sheetJob && IS_MAC) {
-              const r = await window.pdfApi.printImposed({
-                ...sheetJob,
-                path: filePath,
-                ...(pages ? { pages } : {}),
-                layout,
-              })
-              if (!r.ok && r.error) opFailed(r.error)
-              return
+          if (manual) {
+            const passJob = job ? { ...job, duplex: 'simplex' as const } : undefined
+            if (!(await printLaidOut({ ...layout, sidePass: 'front' }, passJob))) return
+            printBacksRef.current = async (reverse) => {
+              await printLaidOut({ ...layout, sidePass: 'back', backReverse: reverse }, passJob)
             }
-            const imposed = await window.pdfApi.imposePrint({
-              path: filePath,
-              ...(pages ? { pages } : {}),
-              layout,
+            setManualDuplexPrompt({
+              edge: layout.mode === 'booklet' || printDuplex === 'shortEdge' ? 'short' : 'long',
             })
-            if (!imposed.ok) {
-              opFailed(imposed.error)
-              return
-            }
-            const sheets = await getDocument({
-              data: await readFileBytes(window.pdfApi, imposed.path),
-              ...DOC_OPTS,
-            }).promise
-            try {
-              await printPdf(sheets, undefined, sheetJob, {
-                grayscale: printGrayscale,
-                sheetPaper: true,
-              })
-            } finally {
-              void sheets.loadingTask.destroy()
-            }
+            return
+          }
+          if (!isPlainLayout(layout)) {
+            await printLaidOut(layout, sheetJob)
             return
           }
           if (job && IS_MAC && maySpoolOriginal(diskPasswordRef.current)) {
@@ -238,6 +284,26 @@ export function usePrintJob(input: PrintJobInput) {
     } finally {
       printBusyRef.current = false
     }
+  }
+
+  /** The turned-over stack is back in the tray: print the back sides */
+  const printBackSides = async () => {
+    const printBacks = printBacksRef.current
+    setManualDuplexPrompt(null)
+    printBacksRef.current = null
+    if (!printBacks) return
+    setPrinting(true)
+    try {
+      await printBacks(backReverse)
+    } catch (err) {
+      opFailed(err instanceof Error ? err.message : String(err))
+    } finally {
+      setPrinting(false)
+    }
+  }
+  const cancelBackSides = () => {
+    setManualDuplexPrompt(null)
+    printBacksRef.current = null
   }
 
   /** The dialog's page selection as 1-based file pages; empty = nothing matches */
@@ -363,6 +429,14 @@ export function usePrintJob(input: PrintJobInput) {
     choosePrinter,
     choosePaper,
     loadPaperSizes,
+    manualDuplex,
+    setManualDuplex: (on: boolean) => setManualDuplexChoice(on),
+    printerCanDuplex,
+    backReverse,
+    setBackReverse,
+    manualDuplexPrompt,
+    printBackSides,
+    cancelBackSides,
   }
 }
 

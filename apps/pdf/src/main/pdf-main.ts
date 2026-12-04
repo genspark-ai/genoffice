@@ -36,7 +36,11 @@ import {
   printPdfViaCups,
   printToPdfOptionsFor,
 } from '@genoffice/electron-utils/print-cups'
-import { DRIVER_OPTION_NAMES, queryPrinterOptions } from '@genoffice/electron-utils/printer-options'
+import {
+  DRIVER_OPTION_NAMES,
+  queryPrinterOptions,
+  queueHasDuplex,
+} from '@genoffice/electron-utils/printer-options'
 import { copyFileExclusiveSync } from '@genoffice/electron-utils/copy-file'
 
 /** 1-based file page positions for the lp `-P` page-list: integers within a
@@ -1331,6 +1335,12 @@ function registerPdfIpc(): void {
     if (!name) return standard
     const found = await queryPaperSizes(name)
     return { ...found, defaultName: found.defaultName ?? standard.defaultName }
+  })
+
+  ipcMain.handle(PDF_CHANNELS.printerDuplex, async (_e, queue: unknown) => {
+    if (process.platform !== 'darwin' || typeof queue !== 'string') return null
+    const name = queue || (await defaultPrinterName())
+    return name ? ((await queueHasDuplex(name)) ?? null) : null
   })
 
   ipcMain.handle(PDF_CHANNELS.printImposed, async (e, request: unknown) => {

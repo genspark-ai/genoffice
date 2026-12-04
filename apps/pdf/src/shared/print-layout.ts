@@ -55,6 +55,11 @@ export interface PrintLayout {
   posterOverlap: number
   posterCutMarks: boolean
   posterLabels: boolean
+  /** Manual two-sided printing: this pass prints only the front or only the back
+   *  sides (booklet sides; otherwise the odd and the even sheets) */
+  sidePass?: 'front' | 'back'
+  /** the back pass, last sheet first, for printers that stack their output face up */
+  backReverse?: boolean
 }
 
 export const DEFAULT_PRINT_LAYOUT: PrintLayout = {
@@ -120,7 +125,8 @@ export function isPlainLayout(layout: PrintLayout): boolean {
     layout.orientation === 'auto' &&
     (layout.sizing !== 'custom' || layout.customScale === 100) &&
     !layout.reverse &&
-    layout.markups
+    layout.markups &&
+    layout.sidePass === undefined
   )
 }
 
@@ -321,8 +327,9 @@ function planBooklet(pages: readonly PageBox[], layout: PrintLayout): PlannedShe
   const out: PlannedSheet[] = []
   for (let n = from; n <= to; n++) {
     const { front, back } = sides[n - 1]!
-    if (layout.bookletSubset !== 'back') out.push(side(front))
-    if (layout.bookletSubset !== 'front') out.push(side(back))
+    const subset = layout.sidePass ?? layout.bookletSubset
+    if (subset !== 'back') out.push(side(front))
+    if (subset !== 'front') out.push(side(back))
   }
   return out
 }
@@ -396,7 +403,22 @@ export function planPrintSheets(pages: readonly PageBox[], layout: PrintLayout):
         : layout.mode === 'poster'
           ? planPoster(pages, layout)
           : planSize(pages, layout)
-  return layout.reverse ? sheets.reverse() : sheets
+  const ordered = layout.reverse ? sheets.reverse() : sheets
+  if (!layout.sidePass || layout.mode === 'booklet') return passOrder(ordered, layout)
+  // two-sided by hand: the odd sheets are the fronts, the even ones their backs;
+  // a last front without a back gets a blank, so the turned stack stays in step
+  const fronts = ordered.filter((_s, i) => i % 2 === 0)
+  if (layout.sidePass === 'front') return fronts
+  const backs = fronts.map(
+    (front, i) =>
+      ordered[i * 2 + 1] ?? { width: front.width, height: front.height, items: [], borders: [] },
+  )
+  return passOrder(backs, layout)
+}
+
+/** the back pass in reverse when asked (booklet backs included) */
+function passOrder(sheets: PlannedSheet[], layout: PrintLayout): PlannedSheet[] {
+  return layout.sidePass === 'back' && layout.backReverse ? [...sheets].reverse() : sheets
 }
 
 function validBox(v: unknown): v is PageBox {
@@ -449,5 +471,7 @@ export function sanitizePrintLayout(raw: unknown): PrintLayout {
         : d.posterOverlap,
     posterCutMarks: r.posterCutMarks === true,
     posterLabels: r.posterLabels === true,
+    ...(r.sidePass === 'front' || r.sidePass === 'back' ? { sidePass: r.sidePass } : {}),
+    ...(r.backReverse === true ? { backReverse: true } : {}),
   }
 }

@@ -1716,6 +1716,27 @@ button {
   min-width: 0;
 }
 
+/* Two-sided by hand: the prompt to turn the stack over between the passes */
+.pdf-duplex-dialog {
+  width: min(460px, calc(100vw - 32px));
+  margin-top: 120px;
+}
+
+.pdf-duplex-picture {
+  align-self: center;
+  color: var(--text-secondary);
+}
+
+.pdf-duplex-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text);
+}
+
 /* Page Setup, as macOS draws it: the sheet on the left, the fields on the right */
 .pdf-page-setup {
   width: min(660px, calc(100vw - 32px));
