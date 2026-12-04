@@ -92,7 +92,9 @@ function patch(): void {
   if (byViewport) {
     view._scrollToViewportPosCore = function (this: ViewportLike, ...args: unknown[]) {
       const result = byViewport.apply(this, args)
-      if (this.viewportKey === 'viewMain') resync(this)
+      // a drag also echoes back through here (the sheet's scroll operation);
+      // the range holds until the pointer is released
+      if (this.viewportKey === 'viewMain' && !draggedViewports.has(this)) resync(this)
       return result
     }
   }
