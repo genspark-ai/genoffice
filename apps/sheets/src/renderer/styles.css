@@ -5976,6 +5976,22 @@ textarea:focus {
   max-height: calc(100vh - 16px) !important;
 }
 
+/* The right-click menu at the pitch of a macOS menu, as Excel shows it. Univer
+ * gives every item a 32px minimum and 4px between items, 36px a row, so the
+ * cell menu stands about 870px tall. Items take 24px with no gap between them;
+ * the 4px above and below each separator stays, so the groups still read
+ * apart. Submenus portal to body and get the same rows. */
+.univer-popup > section > .univer-overflow-y-auto,
+.univer-popup > section > .univer-overflow-y-auto .univer-grid,
+[data-u-context-menu-submenu] .univer-grid {
+  row-gap: 0;
+}
+
+.univer-popup > section > .univer-overflow-y-auto button.univer-min-h-8,
+[data-u-context-menu-submenu] button.univer-min-h-8 {
+  min-height: 24px;
+}
+
 .ai-msg-undelivered {
   margin-top: 6px;
   display: flex;
