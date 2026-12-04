@@ -11,6 +11,7 @@ import type { PageParity } from './print'
 import type { PrintDuplex } from '../shared/ipc'
 import { PrintPreview } from './PrintPreview'
 import { PageSetupDialog } from './PageSetupDialog'
+import { ManualDuplexDialog } from './ManualDuplexDialog'
 import {
   PER_SHEET_CHOICES,
   type BookletBinding,
@@ -260,7 +261,9 @@ function ModeFields({ print }: { print: PrintJobApi }) {
         </select>
       </label>
       {layout.bookletSubset === 'both' && (
-        <div className="pdf-modal-hint">{t('printBookletDuplexHint')}</div>
+        <div className="pdf-modal-hint">
+          {t(print.manualDuplex ? 'printManualDuplexHint' : 'printBookletDuplexHint')}
+        </div>
       )}
     </div>
   )
@@ -272,8 +275,11 @@ export function PrintDialog({ print }: { print: PrintJobApi }) {
   const [advanced, setAdvanced] = useState(false)
   const [pageSetup, setPageSetup] = useState(false)
   // the mask covers the whole app, so mount only when open
-  if (!print.printDlg) return null
+  // the prompt between the passes of a two-sided print by hand outlives the dialog
+  if (!print.printDlg) return <ManualDuplexDialog print={print} />
   const layout = print.printLayout
+  const twoSided =
+    layout.mode === 'booklet' ? layout.bookletSubset === 'both' : print.printDuplex !== 'simplex'
   const set = (patch: Partial<PrintLayout>) => print.setPrintLayout((l) => ({ ...l, ...patch }))
   const systemDialog = print.printDevice === PRINT_SYSTEM_DIALOG
   const locked = print.layoutLocked
@@ -372,7 +378,7 @@ export function PrintDialog({ print }: { print: PrintJobApi }) {
               <select
                 className="pdf-modal-input"
                 value={print.printDuplex}
-                disabled={systemDialog}
+                disabled={systemDialog && !print.manualDuplex}
                 onChange={(e) => print.setPrintDuplex(e.target.value as PrintDuplex)}
               >
                 {PRINT_DUPLEX_MODES.map((m) => (
@@ -412,6 +418,21 @@ export function PrintDialog({ print }: { print: PrintJobApi }) {
               </select>
             </label>
           </div>
+          {twoSided && (
+            <div className="pdf-print-row">
+              <label className="pdf-modal-check">
+                <input
+                  type="checkbox"
+                  checked={print.manualDuplex}
+                  onChange={(e) => print.setManualDuplex(e.target.checked)}
+                />
+                {t('printManualDuplex')}
+              </label>
+              {print.printerCanDuplex === false && (
+                <span className="pdf-modal-hint">{t('printManualDuplexHint')}</span>
+              )}
+            </div>
+          )}
         </Section>
 
         <div className="pdf-print-body">

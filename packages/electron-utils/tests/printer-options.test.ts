@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { parseLpOptions, queryPrinterOptions } from '../src/printer-options'
+import { duplexFromLpOptions, parseLpOptions, queryPrinterOptions } from '../src/printer-options'
 import { lpArgumentsFor } from '../src/print-cups'
 import { printJobOptions } from '../src/print-job'
 
@@ -97,5 +97,16 @@ describe('driver options through the job', () => {
         ],
       }),
     ).toEqual(['-d', 'HP', '-o', 'cupsPrintQuality=High', '-o', 'ColorModel=Gray'])
+  })
+})
+
+describe('duplexFromLpOptions', () => {
+  it('knows a queue that prints two-sided by itself, and one that cannot', () => {
+    expect(
+      duplexFromLpOptions('Duplex/2-Sided Printing: *None DuplexNoTumble DuplexTumble\n'),
+    ).toBe(true)
+    expect(duplexFromLpOptions('Duplex/2-Sided Printing: *None\n')).toBe(false)
+    expect(duplexFromLpOptions('ColorModel/Color: *RGB Gray\n')).toBe(false)
+    expect(duplexFromLpOptions('')).toBeUndefined()
   })
 })
