@@ -1,4 +1,4 @@
-import { BooleanNumber } from '@univerjs/core'
+import { BooleanNumber, SheetSkeleton } from '@univerjs/core'
 import {
   FIX_ONE_PIXEL_BLUR_OFFSET,
   getColor,
@@ -81,6 +81,41 @@ function* distinctBoundaries(
   for (const row of boundaryRows(accumulation, start, end)) yield accumulation[row]!
 }
 
+/// A header size that puts the sheet on a whole device pixel: Univer offsets
+/// the grid by the row-header width (and the column-header height) times the
+/// zoom, and at Excel for Mac's 0.75 a 46px header lands on 34.5. The column
+/// headers and the cached grid then round that half pixel apart, and every
+/// gridline missed its header separator by a pixel, one way or the other
+/// depending on the zoom and the screen. Snapping the size keeps both on the
+/// same whole-pixel origin at every zoom.
+export function wholePixelHeaderSize(size: number, scale: number, pixelRatio: number): number {
+  const device = scale * pixelRatio
+  if (!size || !(device > 0)) return size
+  return Math.max(1, Math.round(size * device)) / device
+}
+
+function snapHeaderSizes(): void {
+  const proto = SheetSkeleton.prototype as unknown as {
+    _rowHeaderWidth: number
+    _columnHeaderHeight: number
+    scaleX: number
+    scaleY: number
+  }
+  const pixelRatio = () => (typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1)
+  Object.defineProperty(proto, 'rowHeaderWidth', {
+    configurable: true,
+    get(this: typeof proto) {
+      return wholePixelHeaderSize(this._rowHeaderWidth, this.scaleX, pixelRatio())
+    },
+  })
+  Object.defineProperty(proto, 'columnHeaderHeight', {
+    configurable: true,
+    get(this: typeof proto) {
+      return wholePixelHeaderSize(this._columnHeaderHeight, this.scaleY, pixelRatio())
+    },
+  })
+}
+
 let installed = false
 
 /** Keep one-pixel gridlines whole: distant ones drawn in viewport-local coordinates, and the
@@ -91,6 +126,7 @@ export function installGridlinePrecision(): void {
   const original = prototype._drawAuxiliary
   if (!original || !prototype._drawGapAreas) return
   installed = true
+  snapHeaderSizes()
   // The viewport paints the sheet into a cache canvas and copies it to the
   // screen, unsmoothed, at the row-header width times the zoom: Excel for
   // Mac's 100% draws at 0.75, so a 46px header lands the copy on a half
