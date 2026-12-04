@@ -8,7 +8,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { open, readFile, stat, writeFile } from 'node:fs/promises'
+import { open, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { BrowserWindow, WebContentsView, app, dialog, ipcMain, shell } from 'electron'
 import type { WebContents } from 'electron'
@@ -50,6 +50,8 @@ function validPrintPages(pages: unknown): number[] | undefined {
   return clean.length === pages.length ? clean : undefined
 }
 import { CertificateEncryptionError, WrongPasswordError, decryptDocument } from './pdf-crypt'
+import { imposePrintPdf } from './print-imposition'
+import { sanitizePrintLayout } from '../shared/print-layout'
 import { buildExportImagePaths, hasValidExportPageNumbers } from './export-images'
 import type {
   ExportImagesRequest,
@@ -1288,6 +1290,73 @@ function registerPdfIpc(): void {
     // validated against the opened document, spooled as lp's -P page-list
     const pages = validPrintPages(req.pages)
     return printFileViaCups(req.path, opts, pages)
+  })
+
+  // Page layouts (Acrobat's Page Sizing & Handling): the sheets are laid out
+  // here from the flushed, granted file, still vector (print-imposition.ts)
+  const imposedFor = async (
+    sender: Electron.WebContents,
+    request: unknown,
+  ): Promise<Uint8Array> => {
+    const req = (typeof request === 'object' && request !== null ? request : {}) as Record<
+      string,
+      unknown
+    >
+    if (typeof req.path !== 'string' || !allowedByWc.get(sender.id)?.has(req.path)) {
+      throw new Error('pdf: path not granted to this view')
+    }
+    const pages = validPrintPages(req.pages)
+    if (req.pages !== undefined && pages === undefined) {
+      throw new Error('pdf: malformed page selection')
+    }
+    return imposePrintPdf(
+      new Uint8Array(await readFile(req.path)),
+      pages,
+      sanitizePrintLayout(req.layout),
+    )
+  }
+
+  ipcMain.handle(PDF_CHANNELS.printImposed, async (e, request: unknown) => {
+    try {
+      const bytes = await imposedFor(e.sender, request)
+      return await printPdfViaCups(bytes, printJobOptions(request))
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+
+  ipcMain.handle(PDF_CHANNELS.imposePrint, async (e, request: unknown) => {
+    try {
+      const bytes = await imposedFor(e.sender, request)
+      // one file per view, overwritten by the next job and removed with the view
+      const target = join(app.getPath('temp'), `genoffice-print-${e.sender.id}.pdf`)
+      await writeFile(target, bytes)
+      let granted = allowedByWc.get(e.sender.id)
+      if (!granted) allowedByWc.set(e.sender.id, (granted = new Set()))
+      if (!granted.has(target)) {
+        granted.add(target)
+        e.sender.once('destroyed', () => void rm(target, { force: true }).catch(() => undefined))
+      }
+      return { ok: true, path: target }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+
+  ipcMain.handle(PDF_CHANNELS.saveImposedPdf, async (e, request: unknown) => {
+    try {
+      const bytes = await imposedFor(e.sender, request)
+      const name = (request as { suggestedName?: unknown }).suggestedName
+      const targetPath = uniqueGeneratedPdfPath(
+        configuredDefaultSaveDir(app),
+        typeof name === 'string' && name ? name : 'print-layout.pdf',
+      )
+      await writeFile(targetPath, bytes)
+      openGeneratedPdf(targetPath)
+      return { ok: true, savedPath: targetPath }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
   })
 
   ipcMain.handle(PDF_CHANNELS.readFile, async (e, path: unknown) => {

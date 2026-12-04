@@ -6,6 +6,12 @@ import { filterPageParity, maySpoolOriginal, printPdf, type PageParity } from '.
 import { readFileBytes } from './file-bytes'
 import { DOC_OPTS, parsePageRanges } from './view-config'
 import type { PrintDuplex, PrinterInfo, PrinterOption } from '../shared/ipc'
+import {
+  DEFAULT_PRINT_LAYOUT,
+  bookletSheetCount,
+  isPlainLayout,
+  type PrintLayout,
+} from '../shared/print-layout'
 
 /** the escape hatch: hand the job to the OS print dialog instead of printing here */
 export const PRINT_SYSTEM_DIALOG = '\u0000system-dialog'
@@ -46,6 +52,12 @@ export function usePrintJob(input: PrintJobInput) {
   // earlier queue must not overwrite the current queue's groups
   const driverOptionsRequest = useRef(0)
   const [driverChoices, setDriverChoices] = useState<Record<string, string>>({})
+  // Acrobat's Page Sizing & Handling, orientation, paper, comments and forms;
+  // kept between prints like Acrobat's, the booklet sheet range aside
+  const [printLayout, setPrintLayout] = useState<PrintLayout>(DEFAULT_PRINT_LAYOUT)
+  const [printGrayscale, setPrintGrayscale] = useState(false)
+  // layouts are drawn from the file, which an on-disk password keeps unreadable here
+  const layoutLocked = diskPasswordRef.current !== null
   const [printing, setPrinting] = useState(false)
   // currentPage only tracks scroll, so it can outlive a page deletion
   const printCurrentPage = Math.max(1, Math.min(currentPage, pageCount))
@@ -55,6 +67,10 @@ export function usePrintJob(input: PrintJobInput) {
     setPrintInput(String(printCurrentPage))
     setPrintInvalid(false)
     setPrintParity('all')
+    setPrintLayout((l) => {
+      const { sheetFrom: _from, sheetTo: _to, ...rest } = l
+      return rest
+    })
     setPrintDlg(true)
     window.pdfApi
       .listPrinters()
@@ -85,11 +101,53 @@ export function usePrintJob(input: PrintJobInput) {
                   driverChoices[g.name] !== undefined && driverChoices[g.name] !== g.defaultValue,
               )
               .map((g) => ({ name: g.name, value: driverChoices[g.name]! })),
+            ...(printGrayscale ? { grayscale: true } : {}),
           }
+    const layout = layoutLocked ? DEFAULT_PRINT_LAYOUT : printLayout
+    // a booklet's landscape sheets turn over on their short edge
+    const sheetJob =
+      job && layout.mode === 'booklet' && layout.bookletSubset === 'both'
+        ? { ...job, duplex: 'shortEdge' as const }
+        : job
     try {
       await flushThen(async () => {
         setPrinting(true)
         try {
+          if (!isPlainLayout(layout)) {
+            // the sheets are laid out in the main process from the flushed file
+            if (sheetJob && IS_MAC) {
+              const r = await window.pdfApi.printImposed({
+                ...sheetJob,
+                path: filePath,
+                ...(pages ? { pages } : {}),
+                layout,
+              })
+              if (!r.ok && r.error) opFailed(r.error)
+              return
+            }
+            const imposed = await window.pdfApi.imposePrint({
+              path: filePath,
+              ...(pages ? { pages } : {}),
+              layout,
+            })
+            if (!imposed.ok) {
+              opFailed(imposed.error)
+              return
+            }
+            const sheets = await getDocument({
+              data: await readFileBytes(window.pdfApi, imposed.path),
+              ...DOC_OPTS,
+            }).promise
+            try {
+              await printPdf(sheets, undefined, sheetJob, {
+                grayscale: printGrayscale,
+                sheetPaper: true,
+              })
+            } finally {
+              void sheets.loadingTask.destroy()
+            }
+            return
+          }
           if (job && IS_MAC && maySpoolOriginal(diskPasswordRef.current)) {
             // macOS named printer: lp spools the flushed file itself — the
             // vector original reaches the driver untouched, instead of a
@@ -103,7 +161,7 @@ export function usePrintJob(input: PrintJobInput) {
           const data = await readFileBytes(window.pdfApi, filePath)
           const pdoc = await getDocument({ data, ...DOC_OPTS }).promise
           try {
-            await printPdf(pdoc, pages, job)
+            await printPdf(pdoc, pages, job, { grayscale: printGrayscale })
           } finally {
             void pdoc.loadingTask.destroy()
           }
@@ -118,21 +176,49 @@ export function usePrintJob(input: PrintJobInput) {
     }
   }
 
-  /** Print dialog confirm: visible page numbers → 1-based file pages */
-  const confirmPrint = () => {
+  /** The dialog's page selection as 1-based file pages; empty = nothing matches */
+  const selectedPages = (): number[] => {
     const pages =
       printMode === 'all'
         ? Array.from({ length: pageCount }, (_x, i) => i + 1)
         : printMode === 'current'
           ? [printCurrentPage]
           : parsePageRanges(printInput, pageCount)
-    const subset = pages ? filterPageParity(pages, printParity) : []
+    return pages ? filterPageParity(pages, printParity) : []
+  }
+  const wholeDocument = printMode === 'all' && printParity === 'all'
+  /** booklet sheets the current selection folds into, for the sheet range */
+  const printBookletSheets = bookletSheetCount(selectedPages().length)
+
+  /** Print dialog confirm: visible page numbers → 1-based file pages */
+  const confirmPrint = () => {
+    const subset = selectedPages()
     if (subset.length === 0) {
       setPrintInvalid(true)
       return
     }
     setPrintDlg(false)
-    void printDoc(printMode === 'all' && printParity === 'all' ? undefined : subset)
+    void printDoc(wholeDocument ? undefined : subset)
+  }
+
+  /** "Save as PDF": the laid-out sheets as a new file in the default save folder, opened in a tab */
+  const saveLayoutAsPdf = async () => {
+    const subset = selectedPages()
+    if (subset.length === 0) {
+      setPrintInvalid(true)
+      return
+    }
+    setPrintDlg(false)
+    const base = (filePath.split(/[\\/]/).pop() ?? 'document').replace(/\.pdf$/i, '')
+    await flushThen(async () => {
+      const r = await window.pdfApi.saveImposedPdf({
+        path: filePath,
+        ...(wholeDocument ? {} : { pages: subset }),
+        layout: printLayout,
+        suggestedName: `${base}-${printLayout.mode}.pdf`,
+      })
+      if (!r.ok) opFailed(r.error)
+    })
   }
 
   return {
@@ -164,6 +250,14 @@ export function usePrintJob(input: PrintJobInput) {
     printCurrentPage,
     openPrintDlg,
     confirmPrint,
+    printLayout,
+    setPrintLayout,
+    printGrayscale,
+    setPrintGrayscale,
+    layoutLocked,
+    printBookletSheets,
+    layoutIsPlain: isPlainLayout(printLayout),
+    saveLayoutAsPdf,
   }
 }
 
