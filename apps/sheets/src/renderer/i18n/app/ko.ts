@@ -1468,6 +1468,7 @@ export const ko = {
   appFindTitle: '찾기 및 선택 ⌘F',
   appReplace: '바꾸기',
   appGoTo: '이동',
+  appFindSelect: '찾기 및 선택',
   appModeReady: '준비',
   appModeEnter: '입력',
   appModeEdit: '편집',

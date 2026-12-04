@@ -1449,6 +1449,7 @@ export const ms = {
   appFindTitle: 'Cari & Pilih ⌘F',
   appReplace: 'Ganti',
   appGoTo: 'Pergi Ke',
+  appFindSelect: 'Cari & Pilih',
   appModeReady: 'Sedia',
   appModeEnter: 'Masukkan',
   appModeEdit: 'Edit',

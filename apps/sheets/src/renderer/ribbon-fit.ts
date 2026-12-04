@@ -1,34 +1,65 @@
-/// Adaptive ribbon, in two steps that only start once the band would scroll:
+/// Adaptive ribbon in Excel's manner. Nothing changes while the band fits;
+/// once it would scroll, the band goes tight (TIGHT_CLASS: narrower padding,
+/// gaps and icon buttons), and then its groups shrink one step at a time,
+/// stopping as soon as the band fits. A group has three steps:
 ///
-/// 1. The band goes tight (TIGHT_CLASS): narrower padding, gaps and icon
-///    buttons. Where everything fits it is never set, so the band keeps the
-///    metrics it shares with Docs and Slides.
-/// 2. If it still overflows, groups show their small labeled buttons and menu
-///    triggers as icons only, the rightmost group first, stopping as soon as
-///    the band fits. Every affected control carries `data-tip`, so its name
-///    still shows on hover.
+/// - MEDIUM_CLASS: its tall buttons become small labelled rows, three to a
+///   column (Excel's Cells: Insert / Delete / Format).
+/// - ICONS_ONLY_CLASS: labelled buttons, rows and menu triggers keep only
+///   their icons. Every affected control carries `data-tip`, so its name
+///   still shows on hover.
+/// - COLLAPSED_CLASS: the group folds into one button named after it, which
+///   drops the whole group down as a popup (Excel's "Editing", "Font").
 ///
-/// Widen the window and both steps undo. Large buttons are left to the compact
-/// density (⌥⌘K), which keeps its own metrics.
+/// The order is Excel's own for each tab (ribbon-scaling.ts). If the band
+/// still overflows once that list is spent, every group shrinks step by step,
+/// rightmost first, and only when all are folded does the band scroll. Widen
+/// the window and everything undoes. The compact density (⌥⌘K) has no room
+/// for stacked rows, so there the rows step is skipped.
+
+import { RIBBON_SCALING, type ScalingStep } from './ribbon-scaling'
 
 export const TIGHT_CLASS = 'ribbon-tight'
+export const MEDIUM_CLASS = 'ribbon-medium'
 export const ICONS_ONLY_CLASS = 'icons-only'
+export const COLLAPSED_CLASS = 'ribbon-collapsed'
+
+/// the group's own tall buttons: not the Genspark entry, not the fold button
+const TALL_BUTTONS = '.ribbon-tool.large:not(.ai-entry):not(.ribbon-group-fold)'
+
+const STEPS = [MEDIUM_CLASS, ICONS_ONLY_CLASS, COLLAPSED_CLASS] as const
+type Step = (typeof STEPS)[number]
 
 interface FitClassList {
   readonly classList: Pick<DOMTokenList, 'add' | 'remove'>
 }
 
+interface FitGroup extends FitClassList {
+  /// the group's label key (`data-group`), matched against the scaling order
+  getAttribute?(name: string): string | null
+  /// present on real DOM groups; used to find the tall buttons and count controls
+  querySelectorAll?(selector: string): ArrayLike<unknown>
+  /// present on real DOM groups; a step must make the group narrower
+  readonly offsetWidth?: number
+}
+
 interface FitRibbon extends FitClassList {
+  /// the tab the band shows (`data-ribbon-body`), which picks the scaling order
+  getAttribute?(name: string): string | null
   readonly scrollWidth: number
   readonly clientWidth: number
-  querySelectorAll(selector: string): ArrayLike<FitClassList>
+  querySelectorAll(selector: string): ArrayLike<FitGroup>
 }
 
 export interface FitResult {
   /// the tight metrics are on
   readonly tight: boolean
-  /// how many groups are icon-only, counted from the right
+  /// groups showing their tall buttons as small rows
+  readonly medium: number
+  /// groups showing icons only
   readonly iconsOnly: number
+  /// groups folded into one button
+  readonly collapsed: number
 }
 
 function overflows(ribbon: FitRibbon): boolean {
@@ -36,21 +67,101 @@ function overflows(ribbon: FitRibbon): boolean {
   return ribbon.scrollWidth > ribbon.clientWidth + 1
 }
 
+/// A group can go medium when it holds two or more tall buttons (one tall
+/// button, like Paste or the Genspark entry, stays tall until it folds).
+function canGoMedium(group: FitGroup): boolean {
+  return (group.querySelectorAll?.(TALL_BUTTONS).length ?? 0) >= 2
+}
+
+/// A group holding a single control (New Comment, Link) keeps it: folding it
+/// would swap a one-click button for a dropdown of that same button.
+function canFold(group: FitGroup): boolean {
+  return (group.querySelectorAll?.(':scope > .ribbon-group-content button').length ?? 2) > 1
+}
+
+const STEP_CLASS: Record<ScalingStep, Step> = {
+  rows: MEDIUM_CLASS,
+  icons: ICONS_ONLY_CLASS,
+  fold: COLLAPSED_CLASS,
+}
+
 /// Fit one band. Starts from the untouched band, so a wider window gets its
-/// metrics and labels back. The class changes and the width reads all happen
-/// before the next paint, so nothing flickers.
-export function fitRibbon(ribbon: FitRibbon): FitResult {
+/// metrics and labels back. Steps run in the tab's Excel order, then the
+/// generic fallback; a step that would not make its group narrower (a chart
+/// group laid out as rows can come out wider) is skipped. Last, the tight
+/// metrics go again if the band fits without them. The class changes and the
+/// width reads all happen before the next paint, so nothing flickers.
+export function fitRibbon(
+  ribbon: FitRibbon,
+  options: {
+    compact?: boolean
+    /// overrides the order looked up from the band's tab
+    order?: readonly (readonly [string, ScalingStep])[]
+  } = {},
+): FitResult {
   const groups = Array.from(ribbon.querySelectorAll(':scope > .ribbon-group'))
   ribbon.classList.remove(TIGHT_CLASS)
-  for (const group of groups) group.classList.remove(ICONS_ONLY_CLASS)
-  if (!overflows(ribbon)) return { tight: false, iconsOnly: 0 }
+  for (const group of groups) for (const step of STEPS) group.classList.remove(step)
+  const none = { medium: 0, iconsOnly: 0, collapsed: 0 }
+  if (!overflows(ribbon)) return { tight: false, ...none }
   ribbon.classList.add(TIGHT_CLASS)
-  let iconsOnly = 0
-  for (let i = groups.length - 1; i >= 0 && overflows(ribbon); i--) {
-    groups[i]!.classList.add(ICONS_ONLY_CLASS)
-    iconsOnly++
+
+  const flags = groups.map(() => new Set<Step>())
+  // a folded group drops down at full size, so it shows none of the earlier steps
+  const paint = (i: number): void => {
+    const group = groups[i]!
+    const set = flags[i]!
+    for (const step of STEPS) {
+      const on = step === COLLAPSED_CLASS || !set.has(COLLAPSED_CLASS) ? set.has(step) : false
+      if (on) group.classList.add(step)
+      else group.classList.remove(step)
+    }
   }
-  return { tight: true, iconsOnly }
+  const tryStep = (i: number, step: Step): void => {
+    const group = groups[i]!
+    const set = flags[i]!
+    if (set.has(step) || set.has(COLLAPSED_CLASS)) return
+    if (step === MEDIUM_CLASS && (options.compact || !canGoMedium(group))) return
+    if (step === COLLAPSED_CLASS && !canFold(group)) return
+    const before = group.offsetWidth
+    set.add(step)
+    paint(i)
+    const after = group.offsetWidth
+    if (before !== undefined && after !== undefined && after >= before) {
+      set.delete(step)
+      paint(i)
+    }
+  }
+
+  const tab = ribbon.getAttribute?.('data-ribbon-body') ?? ''
+  const order = options.order ?? RIBBON_SCALING[tab] ?? []
+  const indexOf = new Map(groups.map((group, i) => [group.getAttribute?.('data-group') ?? '', i]))
+  fitted: {
+    for (const [key, step] of order) {
+      if (!overflows(ribbon)) break fitted
+      const i = indexOf.get(key)
+      if (i !== undefined) tryStep(i, STEP_CLASS[step])
+    }
+    for (const step of STEPS) {
+      for (let i = groups.length - 1; i >= 0; i--) {
+        if (!overflows(ribbon)) break fitted
+        tryStep(i, step)
+      }
+    }
+  }
+  ribbon.classList.remove(TIGHT_CLASS)
+  const tight = overflows(ribbon)
+  if (tight) ribbon.classList.add(TIGHT_CLASS)
+
+  const shown = (step: Step) =>
+    flags.filter((set) => set.has(step) && (step === COLLAPSED_CLASS || !set.has(COLLAPSED_CLASS)))
+      .length
+  return {
+    tight,
+    medium: shown(MEDIUM_CLASS),
+    iconsOnly: shown(ICONS_ONLY_CLASS),
+    collapsed: shown(COLLAPSED_CLASS),
+  }
 }
 
 /// Keep every band under `header` fitted: on resize (window, interface scale),
@@ -63,8 +174,9 @@ export function installRibbonFit(header: HTMLElement): () => void {
   let frame = 0
   const run = (): void => {
     frame = 0
+    const compact = header.classList.contains('ribbon-compact')
     for (const ribbon of header.querySelectorAll<HTMLElement>('[data-ribbon-body]')) {
-      fitRibbon(ribbon)
+      fitRibbon(ribbon, { compact })
     }
   }
   const schedule = (): void => {
