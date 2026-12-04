@@ -17,6 +17,8 @@ export interface PrintJobOptions {
   /** driver options picked from the queue's advertised groups (quality,
    * color, media type) — charset-guarded before they become lp arguments */
   driverOptions?: readonly { readonly name: string; readonly value: string }[]
+  /** Acrobat's "Print in grayscale" */
+  grayscale?: boolean
 }
 
 export interface PrinterInfo {
@@ -41,6 +43,8 @@ export function printJobOptions(raw: unknown): {
   pageSizeIn?: { readonly width: number; readonly height: number }
   pageSize?: { readonly width: number; readonly height: number }
   driverOptions?: { readonly name: string; readonly value: string }[]
+  /** false = grayscale: Electron's print option, and lp's print-color-mode */
+  color?: boolean
 } {
   if (typeof raw !== 'object' || raw === null) return { silent: false }
   const job = raw as Record<string, unknown>
@@ -74,6 +78,7 @@ export function printJobOptions(raw: unknown): {
       height: Math.round(size.height * MICRONS_PER_INCH),
     }
   }
+  if (job.grayscale === true) out.color = false
   if (!silent) return out
   if (job.deviceName !== '') out.deviceName = job.deviceName as string
   if (

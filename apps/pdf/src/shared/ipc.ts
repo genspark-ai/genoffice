@@ -3,6 +3,7 @@ import type { Lang } from '@genoffice/i18n'
 import type { AiSettings, AiStreamChunk, AiStreamRequest } from '@genoffice/ai-provider'
 import type { PrintDuplex, PrintJobOptions, PrinterInfo } from '@genoffice/electron-utils/print-job'
 import type { PrinterOption } from '@genoffice/electron-utils/printer-options'
+import type { PrintLayout } from './print-layout'
 export type { PrintDuplex, PrintJobOptions, PrinterInfo }
 export type { PrinterOption }
 
@@ -68,6 +69,9 @@ export const PDF_CHANNELS = {
   printRequest: 'pdf:print-request',
   print: 'pdf:print',
   printFile: 'pdf:print-file',
+  printImposed: 'pdf:print-imposed',
+  imposePrint: 'pdf:impose-print',
+  saveImposedPdf: 'pdf:save-imposed-pdf',
   printerOptions: 'pdf:printer-options',
   printers: 'pdf:printers',
   fileRenamed: 'pdf:file-renamed',
@@ -942,6 +946,14 @@ export type MergePdfResult =
   | { ok: true; canceled: true }
   | { ok: false; error: string }
 
+/** A print-dialog page layout (Acrobat's Page Sizing & Handling) applied to the
+ *  flushed file: `pages` are 1-based file pages, undefined = the whole document */
+export interface ImposePrintRequest {
+  path: string
+  pages?: number[]
+  layout: PrintLayout
+}
+
 /** N-up imposition (WPS "merge pages"): every perSheet pages onto one sheet, saved as a new file */
 export interface MergePagesRequest {
   path: string
@@ -1251,6 +1263,18 @@ export interface PdfApi {
   printFile(
     job: PrintJobOptions & { path: string; pages?: number[] },
   ): Promise<{ ok: boolean; error?: string }>
+  /** macOS CUPS route for a page layout: main lays the sheets out (vector) and
+   *  spools them through lp */
+  printImposed(job: PrintJobOptions & ImposePrintRequest): Promise<{ ok: boolean; error?: string }>
+  /** The laid-out sheets as a PDF the view may read (a per-view temp file), for the
+   *  raster print route */
+  imposePrint(
+    request: ImposePrintRequest,
+  ): Promise<{ ok: true; path: string } | { ok: false; error: string }>
+  /** The laid-out sheets saved as a new PDF in the default save folder, then opened */
+  saveImposedPdf(
+    request: ImposePrintRequest & { suggestedName: string },
+  ): Promise<{ ok: true; savedPath: string } | { ok: false; error: string }>
   /** installed printers for the in-app print dialog */
   listPrinters(): Promise<PrinterInfo[]>
   /** the driver option groups a queue advertises (quality, color, media type),

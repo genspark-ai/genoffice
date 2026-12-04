@@ -1627,6 +1627,70 @@ button {
   margin: 0;
 }
 
+/* Print dialog: Acrobat's two columns, the page sizing and handling on the right */
+.pdf-print-modal {
+  max-width: min(760px, calc(100vw - 32px));
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+}
+
+.pdf-print-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(260px, 1fr));
+  gap: 18px;
+}
+
+@media (max-width: 680px) {
+  .pdf-print-columns {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pdf-print-column,
+.pdf-print-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pdf-print-layout {
+  border: none;
+  margin: 0;
+  padding: 0;
+}
+
+.pdf-print-layout:disabled {
+  opacity: 0.55;
+}
+
+.pdf-modal-subtitle {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.pdf-modal-row .pdf-print-number {
+  flex: none;
+  width: 64px;
+}
+
+.pdf-print-sheets {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1.6;
+}
+
+.pdf-print-unit {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.pdf-print-save {
+  margin-right: auto;
+}
+
 /* N-up option buttons fill the row instead of hugging the right edge */
 .pdf-modal-actions.merge-pages-options {
   justify-content: stretch;
@@ -3885,6 +3949,11 @@ button {
 
   .pdf-print-root img + img {
     break-before: page;
+  }
+
+  /* Print in grayscale (the print dialog's checkbox) */
+  .pdf-print-root.grayscale img {
+    filter: grayscale(1);
   }
 }
 

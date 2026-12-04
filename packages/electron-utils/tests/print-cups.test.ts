@@ -212,3 +212,12 @@ describe('printOutcome', () => {
     expect(printOutcome(false, undefined, true)).toEqual({ ok: false })
   })
 })
+
+describe('lpArgumentsFor: grayscale', () => {
+  it('asks the queue for monochrome when color is off', () => {
+    expect(lpArgumentsFor({ deviceName: 'HP', color: false })).toContain(
+      'print-color-mode=monochrome',
+    )
+    expect(lpArgumentsFor({ deviceName: 'HP' })).not.toContain('print-color-mode=monochrome')
+  })
+})
