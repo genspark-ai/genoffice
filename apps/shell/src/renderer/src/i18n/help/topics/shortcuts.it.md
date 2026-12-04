@@ -6,12 +6,13 @@ Ogni editor ha le proprie combinazioni di tasti, e solo poche funzionano ovunque
 
 **Quasi nulla di quanto segue è globale.** Le tre chiavi di accesso qui sotto lo sono; tutto il resto appartiene all’applicazione che hai davanti, e cambia quando cambi scheda.
 
-| Azione                                                   | macOS | Windows / Linux |
-| -------------------------------------------------------- | ----- | --------------- |
-| Apri la guida utente — funziona ovunque nell’app         | F1    | F1              |
-| Comprimi / espandi il nastro — ogni editor               | ⌥⌘R   | Ctrl+F1         |
-| Barra compatta — solo Docs                               | ⌥⌘K   | Ctrl+Alt+K      |
-| Apri il foglio delle scorciatoie da tastiera — solo Word | ⌘/    | Ctrl+/          |
+| Azione                                                   | macOS     | Windows / Linux           |
+| -------------------------------------------------------- | --------- | ------------------------- |
+| Apri la guida utente — funziona ovunque nell’app         | F1        | F1                        |
+| Comprimi / espandi il nastro — ogni editor               | ⌥⌘R       | Ctrl+F1                   |
+| Barra compatta — solo Docs                               | ⌥⌘K       | Ctrl+Alt+K                |
+| Apri il foglio delle scorciatoie da tastiera — solo Word | ⌘/        | Ctrl+/                    |
+| Scheda successiva / precedente — ovunque nell'app        | ⇧⌘] / ⇧⌘[ | Ctrl+Tab / Ctrl+Shift+Tab |
 
 - **F1 apre questo manuale**, non il foglio delle scorciatoie. Il tasto appartiene al menu dell’applicazione, quindi funziona allo stesso modo da Word, Sheets, Slides, PDF o dalla scheda Home.
 - **L’interruttore del nastro è `Ctrl+F1`, oppure `⌥⌘R` su macOS.** Premere `F1` da solo non fa nulla — F1 è il manuale, e il tasto del nastro non condivide deliberatamente quella combinazione. `Ctrl+F1` è accettata anche su macOS, ma `⌥⌘R` è il tasto che usa Office per Mac.
@@ -26,7 +27,7 @@ Ogni editor ha le proprie combinazioni di tasti, e solo poche funzionano ovunque
 
 - La colonna macOS usa i simboli familiari: `⌘` Command, `⌥` Option, `⇧` Shift, `⌃` Control.
 - La colonna Windows / Linux li scrive per esteso: `Ctrl`, `Alt`, `Shift`.
-- Dove GenOffice ha davvero bisogno di tasti diversi sulle due piattaforme, la tabella lo mostra. I casi comuni sono `⌃H` per Trova e sostituisci (su macOS `⌘H` è per Nascondi), `⌥⌘G` per Vai a e il tasto di chiusura di Slides.
+- Dove GenOffice ha davvero bisogno di tasti diversi sulle due piattaforme, la tabella lo mostra. I casi comuni sono `⌃H` per Trova e sostituisci (su macOS `⌘H` è per Nascondi) e `⌥⌘G` per Vai a.
 - Una combinazione che funziona solo con una selezione viene scritta nella colonna Azione invece di avere una colonna tutta sua, così la tabella resta larga tre colonne.
 
 ## Word
@@ -384,18 +385,18 @@ La scorciatoia di Excel per il filtro, Ctrl+Shift+L, non fa nulla su Windows o L
 
 ### Finestra
 
-| Azione                                                                 | macOS      | Windows / Linux |
-| ---------------------------------------------------------------------- | ---------- | --------------- |
-| Salva la cartella di lavoro                                            | ⌘S         | Ctrl+S          |
-| Salva come                                                             | ⇧⌘S        | Ctrl+Shift+S    |
-| Apri una cartella di lavoro                                            | ⌘O         | Ctrl+O          |
-| Stampa                                                                 | ⌘P         | Ctrl+P          |
-| Chiudi la cartella di lavoro (macOS) / Esci dall’app (Windows e Linux) | ⌘W         | Ctrl+Q          |
-| Apri la guida utente                                                   | F1         | F1              |
-| Ingrandisci                                                            | ⌘=         | Ctrl+=          |
-| Zoom con la rotella del mouse                                          | ⌘ + scorri | Ctrl + scorri   |
-| Mostra o nascondi le formule nelle celle                               | ⌘`         | Ctrl+`          |
-| Espandi o comprimi la barra delle formule                              | ⌘⇧U        | Ctrl+Shift+U    |
+| Azione                                    | macOS      | Windows / Linux  |
+| ----------------------------------------- | ---------- | ---------------- |
+| Salva la cartella di lavoro               | ⌘S         | Ctrl+S           |
+| Salva come                                | ⇧⌘S        | Ctrl+Shift+S     |
+| Apri una cartella di lavoro               | ⌘O         | Ctrl+O           |
+| Stampa                                    | ⌘P         | Ctrl+P           |
+| Chiudi la cartella di lavoro              | ⌘W         | Ctrl+W / Ctrl+F4 |
+| Apri la guida utente                      | F1         | F1               |
+| Ingrandisci                               | ⌘=         | Ctrl+=           |
+| Zoom con la rotella del mouse             | ⌘ + scorri | Ctrl + scorri    |
+| Mostra o nascondi le formule nelle celle  | ⌘`         | Ctrl+`           |
+| Espandi o comprimi la barra delle formule | ⌘⇧U        | Ctrl+Shift+U     |
 
 ## Slides
 
@@ -403,18 +404,18 @@ GenOffice Slides è un editor di presentazioni in stile PowerPoint. La maggior p
 
 ### File e applicazione
 
-| Azione                            | macOS | Windows / Linux |
-| --------------------------------- | ----- | --------------- |
-| Salva                             | ⌘S    | Ctrl+S          |
-| Salva come                        | ⇧⌘S   | Ctrl+Shift+S    |
-| Apri                              | ⌘O    | Ctrl+O          |
-| Chiudi la scheda corrente         | ⌘W    | Ctrl+Q          |
-| Stampa                            | ⌘P    | Ctrl+P          |
-| Annulla                           | ⌘Z    | Ctrl+Z          |
-| Ripeti                            | ⇧⌘Z   | Ctrl+Shift+Z    |
-| Ripeti (combinazione alternativa) | ⌘Y    | Ctrl+Y          |
+| Azione                            | macOS | Windows / Linux  |
+| --------------------------------- | ----- | ---------------- |
+| Salva                             | ⌘S    | Ctrl+S           |
+| Salva come                        | ⇧⌘S   | Ctrl+Shift+S     |
+| Apri                              | ⌘O    | Ctrl+O           |
+| Chiudi la scheda corrente         | ⌘W    | Ctrl+W / Ctrl+F4 |
+| Stampa                            | ⌘P    | Ctrl+P           |
+| Annulla                           | ⌘Z    | Ctrl+Z           |
+| Ripeti                            | ⇧⌘Z   | Ctrl+Shift+Z     |
+| Ripeti (combinazione alternativa) | ⌘Y    | Ctrl+Y           |
 
-Chiudere una scheda è l’unico punto in cui le due piattaforme si separano completamente: `⌘W` su macOS e, su Windows e Linux, Ctrl+Q, che esce dall’intera applicazione invece che dalla scheda.
+⌘W su macOS e Ctrl+W (o Ctrl+F4) su Windows e Linux chiudono la scheda, come in PowerPoint; l'app resta aperta.
 
 ### Modifica
 

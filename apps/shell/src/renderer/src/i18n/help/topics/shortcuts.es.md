@@ -6,12 +6,13 @@ Cada editor tiene sus propias combinaciones de teclas, y solo unas cuantas funci
 
 **Casi nada de esto es global.** Las tres teclas de acceso de abajo sí lo son; todo lo que viene después pertenece a la aplicación que tengas delante, y cambia cuando cambias de pestaña.
 
-| Acción                                                     | macOS | Windows / Linux |
-| ---------------------------------------------------------- | ----- | --------------- |
-| Abrir la guía del usuario — funciona en toda la aplicación | F1    | F1              |
-| Plegar / desplegar la cinta — todos los editores           | ⌥⌘R   | Ctrl+F1         |
-| Cinta compacta — solo Docs                                 | ⌥⌘K   | Ctrl+Alt+K      |
-| Abrir la hoja de atajos de teclado — solo Word             | ⌘/    | Ctrl+/          |
+| Acción                                                             | macOS     | Windows / Linux           |
+| ------------------------------------------------------------------ | --------- | ------------------------- |
+| Abrir la guía del usuario — funciona en toda la aplicación         | F1        | F1                        |
+| Plegar / desplegar la cinta — todos los editores                   | ⌥⌘R       | Ctrl+F1                   |
+| Cinta compacta — solo Docs                                         | ⌥⌘K       | Ctrl+Alt+K                |
+| Abrir la hoja de atajos de teclado — solo Word                     | ⌘/        | Ctrl+/                    |
+| Pestaña siguiente / anterior — en cualquier parte de la aplicación | ⇧⌘] / ⇧⌘[ | Ctrl+Tab / Ctrl+Shift+Tab |
 
 - **F1 abre este manual**, no la hoja de atajos. La tecla pertenece al menú de la aplicación, así que funciona igual desde Word, Sheets, Slides, PDF o la pestaña Home.
 - **El conmutador de la cinta es `Ctrl+F1`, o `⌥⌘R` en macOS.** Pulsar `F1` a secas no hace nada — F1 es el manual, y la tecla de la cinta deliberadamente no la comparte. `Ctrl+F1` también se acepta en macOS, aunque `⌥⌘R` es la tecla que usa Office para Mac.
@@ -26,7 +27,7 @@ Cada editor tiene sus propias combinaciones de teclas, y solo unas cuantas funci
 
 - La columna de macOS usa los símbolos habituales: `⌘` Command, `⌥` Option, `⇧` Shift, `⌃` Control.
 - La columna de Windows / Linux los escribe: `Ctrl`, `Alt`, `Shift`.
-- Donde GenOffice necesita de verdad teclas distintas en las dos plataformas, la tabla lo muestra. Los casos habituales son `⌃H` para Buscar y reemplazar (en macOS, `⌘H` es para Ocultar), `⌥⌘G` para Ir a, y la tecla de cierre de Slides.
+- Donde GenOffice necesita de verdad teclas distintas en las dos plataformas, la tabla lo muestra. Los casos habituales son `⌃H` para Buscar y reemplazar (en macOS, `⌘H` es para Ocultar) y `⌥⌘G` para Ir a.
 - Una combinación que solo funciona con una selección se escribe en la columna Acción en lugar de tener su propia columna, para que la tabla siga teniendo tres columnas.
 
 ## Word
@@ -384,18 +385,18 @@ El atajo de filtro de Excel, Ctrl+Shift+L, no hace nada en Windows ni en Linux. 
 
 ### Ventana
 
-| Acción                                                             | macOS     | Windows / Linux |
-| ------------------------------------------------------------------ | --------- | --------------- |
-| Guardar el libro                                                   | ⌘S        | Ctrl+S          |
-| Guardar como                                                       | ⇧⌘S       | Ctrl+Shift+S    |
-| Abrir un libro                                                     | ⌘O        | Ctrl+O          |
-| Imprimir                                                           | ⌘P        | Ctrl+P          |
-| Cerrar el libro (macOS) / Salir de la aplicación (Windows y Linux) | ⌘W        | Ctrl+Q          |
-| Abrir la guía del usuario                                          | F1        | F1              |
-| Acercar                                                            | ⌘=        | Ctrl+=          |
-| Zoom con la rueda del ratón                                        | ⌘ + rueda | Ctrl + rueda    |
-| Mostrar u ocultar las fórmulas en las celdas                       | ⌘`        | Ctrl+`          |
-| Ampliar o reducir la barra de fórmulas                             | ⌘⇧U       | Ctrl+Shift+U    |
+| Acción                                       | macOS     | Windows / Linux  |
+| -------------------------------------------- | --------- | ---------------- |
+| Guardar el libro                             | ⌘S        | Ctrl+S           |
+| Guardar como                                 | ⇧⌘S       | Ctrl+Shift+S     |
+| Abrir un libro                               | ⌘O        | Ctrl+O           |
+| Imprimir                                     | ⌘P        | Ctrl+P           |
+| Cerrar el libro                              | ⌘W        | Ctrl+W / Ctrl+F4 |
+| Abrir la guía del usuario                    | F1        | F1               |
+| Acercar                                      | ⌘=        | Ctrl+=           |
+| Zoom con la rueda del ratón                  | ⌘ + rueda | Ctrl + rueda     |
+| Mostrar u ocultar las fórmulas en las celdas | ⌘`        | Ctrl+`           |
+| Ampliar o reducir la barra de fórmulas       | ⌘⇧U       | Ctrl+Shift+U     |
 
 ## Slides
 
@@ -403,18 +404,18 @@ GenOffice Slides es un editor de presentaciones al estilo de PowerPoint. La mayo
 
 ### Archivo y aplicación
 
-| Acción                            | macOS | Windows / Linux |
-| --------------------------------- | ----- | --------------- |
-| Guardar                           | ⌘S    | Ctrl+S          |
-| Guardar como                      | ⇧⌘S   | Ctrl+Shift+S    |
-| Abrir                             | ⌘O    | Ctrl+O          |
-| Cerrar la pestaña actual          | ⌘W    | Ctrl+Q          |
-| Imprimir                          | ⌘P    | Ctrl+P          |
-| Deshacer                          | ⌘Z    | Ctrl+Z          |
-| Rehacer                           | ⇧⌘Z   | Ctrl+Shift+Z    |
-| Rehacer (combinación alternativa) | ⌘Y    | Ctrl+Y          |
+| Acción                            | macOS | Windows / Linux  |
+| --------------------------------- | ----- | ---------------- |
+| Guardar                           | ⌘S    | Ctrl+S           |
+| Guardar como                      | ⇧⌘S   | Ctrl+Shift+S     |
+| Abrir                             | ⌘O    | Ctrl+O           |
+| Cerrar la pestaña actual          | ⌘W    | Ctrl+W / Ctrl+F4 |
+| Imprimir                          | ⌘P    | Ctrl+P           |
+| Deshacer                          | ⌘Z    | Ctrl+Z           |
+| Rehacer                           | ⇧⌘Z   | Ctrl+Shift+Z     |
+| Rehacer (combinación alternativa) | ⌘Y    | Ctrl+Y           |
 
-Cerrar una pestaña es el único sitio donde las dos plataformas se separan por completo: `⌘W` en macOS, y en Windows y Linux Ctrl+Q, que sale de toda la aplicación en lugar de de la pestaña.
+⌘W en macOS y Ctrl+W (o Ctrl+F4) en Windows y Linux cierran la pestaña, como en PowerPoint; la aplicación sigue abierta.
 
 ### Edición
 
