@@ -5992,6 +5992,13 @@ textarea:focus {
   min-height: 24px;
 }
 
+/* A submenu Univer keeps for its 500 ms close delay once the pointer has
+ * moved to another item: hidden at once (context-submenu-switch.ts). */
+[data-u-context-menu-submenu][data-submenu-stale] {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
 .ai-msg-undelivered {
   margin-top: 6px;
   display: flex;
