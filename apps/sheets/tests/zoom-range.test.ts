@@ -28,11 +28,9 @@ describe('zoom range', () => {
   })
 
   it("draws 100% at Excel for Mac's size on a Mac, at Univer's own elsewhere", () => {
-    expect(sheetZoomBase('MacIntel', 2)).toBe(0.75)
-    expect(sheetZoomBase('Win32', 2)).toBe(1)
-    expect(sheetZoomBase('Linux x86_64', 2)).toBe(1)
-    // a one-pixel-per-point monitor keeps 1:1, so gridlines stay whole pixels
-    expect(sheetZoomBase('MacIntel', 1)).toBe(1)
+    expect(sheetZoomBase('MacIntel')).toBe(0.75)
+    expect(sheetZoomBase('Win32')).toBe(1)
+    expect(sheetZoomBase('Linux x86_64')).toBe(1)
     // the percent shown and saved stays Excel's, both ways
     expect(ratioFromPercent(100, 0.75)).toBe(0.75)
     expect(ratioFromPercent(200, 0.75)).toBe(1.5)
