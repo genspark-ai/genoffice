@@ -396,11 +396,7 @@ export function PrintDialog({ print }: { print: PrintJobApi }) {
                 disabled={locked}
                 onChange={(e) => {
                   const size = print.paperSizes.find((p) => p.name === e.target.value)
-                  set(
-                    size
-                      ? { paper: size.name, paperSize: { width: size.width, height: size.height } }
-                      : { paper: 'document', paperSize: undefined },
-                  )
+                  print.choosePaper(size ?? 'document')
                 }}
               >
                 <option value="document">{t('printPaperDocument')}</option>

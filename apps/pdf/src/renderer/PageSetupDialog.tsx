@@ -58,7 +58,7 @@ export function PageSetupDialog({ print, onClose }: { print: PrintJobApi; onClos
   // the paper list follows the printer being formatted for
   useEffect(() => {
     let stale = false
-    void print.loadPaperSizes(formatFor).then((r) => {
+    void print.loadPaperSizes(formatFor || '*').then((r) => {
       if (stale) return
       setPapers(r.sizes)
       setPaper((current) =>
@@ -83,11 +83,9 @@ export function PageSetupDialog({ print, onClose }: { print: PrintJobApi; onClos
 
   const apply = () => {
     if (formatFor && formatFor !== print.printDevice) print.choosePrinter(formatFor)
+    if (chosen) print.choosePaper(chosen)
     print.setPrintLayout((l) => ({
       ...l,
-      ...(chosen
-        ? { paper: chosen.name, paperSize: { width: chosen.width, height: chosen.height } }
-        : {}),
       orientation: landscape ? 'landscape' : 'portrait',
       ...(scaleApplies
         ? scaling === 100

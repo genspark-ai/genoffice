@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { execFile } from 'node:child_process'
 
-import { STANDARD_PAPERS, parsePpdPaperSizes, queryPaperSizes } from '../src/paper-sizes'
+import {
+  STANDARD_PAPERS,
+  defaultPrinterName,
+  parsePpdPaperSizes,
+  queryPaperSizes,
+  standardPapers,
+} from '../src/paper-sizes'
 
 const PPD = `*PPD-Adobe: "4.3"
 *OpenUI *PageSize/Media Size: PickOne
@@ -60,5 +66,21 @@ describe('queryPaperSizes', () => {
       fakeExec(null),
     )
     expect(none.sizes).toEqual([...STANDARD_PAPERS])
+  })
+})
+
+describe('defaultPrinterName and standardPapers', () => {
+  it("reads the system's default queue from lpstat -d", async () => {
+    expect(
+      await defaultPrinterName(fakeExec('system default destination: EPSON_L3250_Series\n')),
+    ).toBe('EPSON_L3250_Series')
+    expect(await defaultPrinterName(fakeExec('no system default destination\n'))).toBeUndefined()
+    expect(await defaultPrinterName(fakeExec(null))).toBeUndefined()
+  })
+
+  it('defaults to A4, and to Letter where Letter is the usual paper', () => {
+    expect(standardPapers('id').defaultName).toBe('A4')
+    expect(standardPapers('en-GB').defaultName).toBe('A4')
+    expect(standardPapers('en-US').defaultName).toBe('Letter')
   })
 })

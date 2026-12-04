@@ -82,6 +82,26 @@ function fromKeywords(names: readonly string[]): PaperSize[] {
   return out
 }
 
+/** The system's default print queue on the Mac (`lpstat -d`), or undefined */
+export async function defaultPrinterName(
+  execFileFn: typeof execFile = execFile,
+): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    execFileFn('/usr/bin/lpstat', ['-d'], (err, stdout) => {
+      if (err) return resolve(undefined)
+      const name = /:\s*(\S+)\s*$/.exec(String(stdout).trim())?.[1]
+      resolve(name && isValidPaperName(name) ? name : undefined)
+    })
+  })
+}
+
+/** The standard papers, with the locale's usual one as the default */
+export function standardPapers(locale = 'en'): { sizes: PaperSize[]; defaultName: string } {
+  // Letter in the US, Canada, Mexico and the Philippines; A4 everywhere else
+  const letter = /^(en-US|en-CA|es-MX|fil|en-PH)/i.test(locale)
+  return { sizes: [...STANDARD_PAPERS], defaultName: letter ? 'Letter' : 'A4' }
+}
+
 /** The papers `queue` offers; any failure falls back to the standard papers. */
 export async function queryPaperSizes(
   queue: string,
