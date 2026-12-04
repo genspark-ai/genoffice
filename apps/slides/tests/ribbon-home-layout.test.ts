@@ -49,6 +49,26 @@ const read = (rel: string) => readFileSync(join(here, '..', rel), 'utf8')
 const homeSrc = read('src/renderer/components/RibbonHomeTab.tsx')
 const ribbonSrc = read('src/renderer/components/Ribbon.tsx')
 const css = read('src/renderer/styles.css')
+
+/** Ribbon.tsx's FIT_ORDER table, comments and the menu-bar-only spread left out */
+function fitTable(): string {
+  const start = ribbonSrc.indexOf('const FIT_ORDER')
+  return ribbonSrc
+    .slice(start, ribbonSrc.indexOf('\n}\n', start))
+    .replace(/^\s*\/\/.*$/gm, '')
+    .replace(/\.\.\.\(IS_MAC[^\n]*\n/, '')
+}
+
+/** a tab's steps: `group` for a fold, `group:kind` for a layout step */
+function fitOrder(tab: string): string[] {
+  const table = fitTable()
+  const start = table.indexOf(`\n  ${tab}: [`)
+  const next = table.slice(start + 1).search(/\n {2}\w+: \[/)
+  const list = table.slice(start + tab.length + 5, next < 0 ? undefined : start + 1 + next)
+  return [...list.matchAll(/\[\s*'(\w+)',\s*'(\w+)',?\s*\]|'(\w+)'/g)].map(
+    (m) => m[3] ?? `${m[1]}:${m[2]}`,
+  )
+}
 const appSrc = read('src/renderer/App.tsx')
 const sharedSrc = read('src/renderer/components/ribbon-shared.tsx')
 
@@ -102,12 +122,19 @@ describe('slides Home tab layout', () => {
     expect(homeSrc).toMatch(/const MENU_BAR_VISIBLE = IS_MAC\n/)
   })
 
-  it('folds the new groups first when the window narrows, then Font, and the AI group last of all', () => {
-    expect(ribbonSrc).toMatch(/\? \['drawing', 'homeInsert', 'slides', 'font', 'ai'\]/)
-    // where the menu bar is hidden Home has two more groups, which fold before the AI group
-    expect(ribbonSrc).toMatch(
-      /: \['drawing', 'homeInsert', 'slides', 'font', 'homeEditing', 'homeShow', 'clipboard', 'ai'\]/,
-    )
+  it("takes Home in PowerPoint's order: row labels, then Drawing, Insert, Slides and Font fold, the AI group last of all", () => {
+    expect(fitOrder('home')).toEqual([
+      'homeInsert:icons',
+      'drawing:icons',
+      'slides:icons',
+      'drawing',
+      'homeInsert',
+      'slides',
+      'font',
+      'ai',
+    ])
+    // where the menu bar is hidden Home has three more groups, which fold before the AI group
+    expect(ribbonSrc).toContain("...(IS_MAC ? [] : ['homeEditing', 'homeShow', 'clipboard']),")
     for (const id of [
       'drawing',
       'homeInsert',
@@ -134,37 +161,54 @@ describe('slides Home tab layout', () => {
     expect([...at].sort((a, b) => a - b)).toEqual(at)
   })
 
-  it('gives every group named in a fold order a foldable form on its tab', () => {
+  it('gives every group named in a fit order a foldable form, and a marked button to lay out', () => {
     const insertSrc = read('src/renderer/components/RibbonInsertTab.tsx')
-    const order = (tab: string): string[] => {
-      const start = ribbonSrc.indexOf(`\n  ${tab}: [`)
-      const list = ribbonSrc.slice(start, ribbonSrc.indexOf(']', start))
-      return [...list.matchAll(/'(\w+)'/g)].map((m) => m[1]!)
-    }
-    expect(order('insert')).toEqual([
-      'insertMedia',
+    expect(fitOrder('insert')).toEqual([
+      'insertText:stack',
+      'insertIllustrations:rows',
       'insertSymbols',
+      'insertMedia',
       'insertLinks',
       'insertText',
-      'insertImages',
       'insertIllustrations',
+      'insertImages',
     ])
-    for (const id of order('insert').slice(1)) expect(insertSrc).toContain(`fold('${id}',`)
-    expect(order('view')).toEqual(['viewShow', 'viewZoom', 'viewMaster'])
-    expect(order('design')).toEqual(['designVariants', 'designThemes', 'designCustomize'])
-    expect(order('slideShow')).toEqual(['showSetUp'])
-    expect(order('animations').at(-1)).toBe('animTiming')
-    expect(order('tableLayout').at(-1)).toBe('tblRows')
+    // Media builds its fold inline; the others go through fold()
+    for (const id of fitOrder('insert').filter((s) => !s.includes(':') && s !== 'insertMedia'))
+      expect(insertSrc).toContain(`fold('${id}',`)
+    expect(fitOrder('view')).toEqual(['viewShow', 'viewZoom', 'viewMaster'])
+    expect(fitOrder('design')).toEqual(['designCustomize', 'designThemes', 'designVariants'])
+    expect(fitOrder('slideShow')).toEqual([
+      'showSetUp:rows',
+      'showStart:rows',
+      'showStart:stack',
+      'showSetUp',
+    ])
+    expect(fitOrder('review')).toEqual([
+      'reviewProofing',
+      'reviewProtect',
+      'reviewComments',
+      'reviewLanguage',
+    ])
+    expect(fitOrder('animations').at(-1)).toBe('animTiming')
+    expect(fitOrder('tableLayout').at(-1)).toBe('tblRows')
     const sources = ribbonSrc + homeSrc + insertSrc
-    const table = ribbonSrc.slice(
-      ribbonSrc.indexOf('const COLLAPSE_ORDER'),
-      ribbonSrc.indexOf('\n}\n', ribbonSrc.indexOf('const COLLAPSE_ORDER')),
-    )
-    const ids = [...table.matchAll(/'(\w+)'/g)].map((m) => m[1]!)
-    expect(ids.length).toBeGreaterThan(30)
-    for (const id of ids) {
+    const tabs = [...fitTable().matchAll(/\n {2}(\w+): \[/g)].map((m) => m[1]!)
+    const steps = tabs.flatMap(fitOrder)
+    expect(steps.length).toBeGreaterThan(30)
+    for (const step of steps) {
+      const [id, kind] = step.split(':') as [string, string | undefined]
+      if (kind === 'rows' || kind === 'stack') {
+        // the group holds tall buttons marked to become rows
+        const start = sources.indexOf(`groupId="${id}"`)
+        expect(start, id).toBeGreaterThan(-1)
+        const group = sources.slice(start, sources.indexOf('</Group>', start))
+        expect(/data-fit-row|\n\s+true,\n\s+\)\}/.test(group), id).toBe(true)
+        continue
+      }
+      if (kind === 'icons') continue
       const foldable =
-        sources.includes(`picFold('${id}',`) ||
+        new RegExp(`picFold\\(\\s*'${id}',`).test(sources) ||
         sources.includes(`fold('${id}',`) ||
         sources.includes(`collapsedGroups.includes('${id}')`) ||
         // the animation groups are built in a loop over their ids

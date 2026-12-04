@@ -1228,6 +1228,92 @@ button {
   cursor: default;
 }
 
+/* ---- PowerPoint's shrinking ribbon (components/ribbon-fit.ts) ----
+ * rows: the tall buttons marked data-fit-row become small labelled rows,
+ * three to a column, beside the ones that stay tall. icons: the group's
+ * small rows (and those rows) keep only their icons; the name stays in the
+ * tooltip. A drop-down panel inside the group keeps its labels. */
+.ribbon-group[data-rbfit~='rows'] > .ribbon-group-items {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(3, auto);
+  align-content: center;
+  align-items: center;
+  column-gap: 2px;
+}
+
+.ribbon-group[data-rbfit~='rows'] > .ribbon-group-items > * {
+  grid-row: 1 / -1;
+}
+
+.ribbon-group[data-rbfit~='rows']
+  > .ribbon-group-items
+  > :is([data-fit-row], :has(> [data-fit-row])) {
+  grid-row: auto;
+}
+
+.ribbon-group[data-rbfit~='rows']
+  > .ribbon-group-items
+  > :is([data-fit-row='alone'], :has(> [data-fit-row='alone'])) {
+  grid-row: 1 / -1;
+}
+
+.ribbon-group[data-rbfit~='rows'] .rb-big[data-fit-row] {
+  flex-direction: row;
+  justify-self: start;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 3px;
+}
+
+.ribbon-group[data-rbfit~='rows'] .rb-big[data-fit-row] .rb-big-icon {
+  display: contents;
+}
+
+.ribbon-group[data-rbfit~='rows'] .rb-big[data-fit-row] :is(svg, img):not(.rb-caret) {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  /* the small rows' stroke: 2.15 units x 14/24, about 1.25px */
+  stroke-width: 2.15;
+}
+
+.ribbon-group[data-rbfit~='rows'] .rb-big[data-fit-row] .ai-feature-icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* the caret follows the label, as on a small row */
+.ribbon-group[data-rbfit~='rows'] .rb-big[data-fit-row] .rb-caret {
+  order: 1;
+  margin-left: 0;
+}
+
+.ribbon-group[data-rbfit~='rows'] .rb-big[data-fit-row]:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.ribbon-group[data-rbfit~='rows'] .rb-big[data-fit-row].active {
+  background: var(--active-bg);
+}
+
+.ribbon-group[data-rbfit~='icons'] .rb-small:not(.rb-drop *) > span,
+.ribbon-group[data-rbfit~='icons'] .rb-big[data-fit-row] > span:not(.rb-big-icon) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.ribbon-group[data-rbfit~='icons'] .rb-small:not(.rb-drop *) {
+  position: relative;
+}
+
 /* Checkbox rows (View tab's Show group): one column-flow grid so the second
    column's rows sit level with the first's (notes ↔ ruler, thumbnail pane ↔
    gridlines) instead of each column centering independently */

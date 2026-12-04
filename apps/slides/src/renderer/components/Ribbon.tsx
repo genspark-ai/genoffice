@@ -237,6 +237,15 @@ import {
 } from './context-tabs'
 import { MODEL3D_VIEWS } from '../model3d/views'
 import {
+  FIT_ATTR,
+  fitAttrs,
+  foldedGroups,
+  nextFitLevel,
+  stepGroup,
+  stepsFor,
+  type FitStep,
+} from './ribbon-fit'
+import {
   defaultNewSlideSize,
   isPortrait,
   matchSlideSizePreset,
@@ -750,30 +759,57 @@ function TableToggleBtn({
   )
 }
 
-/** per-tab priority for responsive collapse: when the ribbon
- * body overflows, these groups (in order) fold into a single dropdown button */
-const COLLAPSE_ORDER: Record<string, string[]> = {
+/** Per tab, the steps that keep the ribbon inside the window, in the order
+ * PowerPoint for Mac takes them as its window narrows from 1700px to 700px
+ * (ribbon-fit.ts). A bare id folds that group into one drop-down button. */
+const FIT_ORDER: Record<string, readonly FitStep[]> = {
   tableDesign: ['tblBorders', 'tblStyles'],
   tableLayout: ['tblAlign', 'tblCellSize', 'tblMerge', 'tblRows'],
   chartDesign: ['chartStyles'],
-  // the AI group folds last, only when nothing else is left to fold; the two
-  // groups in the middle exist only where the menu bar is hidden
-  home: IS_MAC
-    ? ['drawing', 'homeInsert', 'slides', 'font', 'ai']
-    : ['drawing', 'homeInsert', 'slides', 'font', 'homeEditing', 'homeShow', 'clipboard', 'ai'],
+  // PowerPoint drops the labels of Insert's and Drawing's small rows, then
+  // Slides', folds Drawing, Insert, Slides and Font; the AI group folds last,
+  // only when nothing else is left. The groups after Font exist only where
+  // the menu bar is hidden
+  home: [
+    ['homeInsert', 'icons'],
+    ['drawing', 'icons'],
+    ['slides', 'icons'],
+    'drawing',
+    'homeInsert',
+    'slides',
+    'font',
+    ...(IS_MAC ? [] : ['homeEditing', 'homeShow', 'clipboard']),
+    'ai',
+  ],
+  // Date & Time, Slide Number and Object go to a column of icons, then 3D
+  // Models, SmartArt and Chart to labelled rows, before any group folds
   insert: [
-    'insertMedia',
+    ['insertText', 'stack'],
+    ['insertIllustrations', 'rows'],
     'insertSymbols',
+    'insertMedia',
     'insertLinks',
     'insertText',
-    'insertImages',
     'insertIllustrations',
+    'insertImages',
   ],
-  review: ['reviewProtect', 'reviewLanguage'],
-  animations: ['animMedia', 'animExit', 'animEmph', 'animEntr', 'animAdvanced', 'animTiming'],
-  design: ['designVariants', 'designThemes', 'designCustomize'],
-  slideShow: ['showSetUp'],
+  review: ['reviewProofing', 'reviewProtect', 'reviewComments', 'reviewLanguage'],
+  animations: [
+    'animMedia',
+    'animExit',
+    'animEmph',
+    'animEntr',
+    ['animAdvanced', 'stack'],
+    'animAdvanced',
+    'animTiming',
+  ],
+  design: ['designCustomize', 'designThemes', 'designVariants'],
+  // Set Up's Hide Slide / Rehearse Timings / Record go to rows, then Custom
+  // Slide Show to a row and to its icon; last, Set Up folds
+  slideShow: [['showSetUp', 'rows'], ['showStart', 'rows'], ['showStart', 'stack'], 'showSetUp'],
   transitions: ['transGallery'],
+  // PowerPoint's View tab fits at 700px; these only step in for the wider
+  // labels here
   view: ['viewShow', 'viewZoom', 'viewMaster'],
   pictureFormat: ['picArrange', 'picStyles', 'picAdjust'],
   shapeFormat: ['shpArrange', 'shpWordArt', 'shpStyles', 'shpSize'],
@@ -1503,8 +1539,9 @@ export function Ribbon({
   const [tableHover, setTableHover] = useState({ r: 0, c: 0 })
   const [tableDialogOpen, setTableDialogOpen] = useState(false)
   const [layoutOpen, setLayoutOpen] = useState(false)
-  // responsive-collapse state (see the collapse effect below)
-  const [collapsedGroups, setCollapsedGroups] = useState<string[]>([])
+  // responsive-fit state (see the fit effect below): the tab's steps, and how many are taken
+  const [fit, setFit] = useState<{ steps: FitStep[]; level: number }>({ steps: [], level: 0 })
+  const collapsedGroups = useMemo(() => foldedGroups(fit.steps, fit.level), [fit])
   const [collapseOpen, setCollapseOpen] = useState<string | null>(null)
   const [translateOpen, setTranslateOpen] = useState(false)
   const [arrangeOpen, setArrangeOpen] = useState(false)
@@ -1597,12 +1634,10 @@ export function Ribbon({
   // the shell app:chrome-pressed relay; panels survive via stopPropagation.
   useDismissablePopover(anyPanelOpen, closePanels)
 
-  // ── Responsive collapse (PowerPoint model): the collapsed set is a pure
-  // function of the current width, never of resize history — pick the fewest
-  // COLLAPSE_ORDER groups whose folding lets the full inline layout fit.
-  // Expanded/collapsed widths are cached per group so the required width is
-  // computable in every state (before the first fold the collapsed width is
-  // an estimate, corrected by measurement as soon as the group first folds).
+  // ── Responsive fit (PowerPoint model, ribbon-fit.ts): the tab's FIT_ORDER
+  // steps are taken one at a time until the band fits, and given back as it
+  // widens. Layout steps are CSS on the group and are tried before the frame
+  // paints; a fold re-renders, and the effect picks up from there.
   const collapse = useRibbonCollapse('ai-slides-ribbon-collapsed', {
     collapse: t('ribbonCollapse'),
     expand: t('ribbonExpand'),
@@ -1619,53 +1654,41 @@ export function Ribbon({
       ?.querySelector('.ribbon-tab.active')
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [tab, contextTabKey])
-  const inlineWidthsRef = useRef(new Map<string, number>())
-  const collapsedWidthsRef = useRef(new Map<string, number>())
+  /** per tab and level, the width the band took one level down */
+  const fitNeedRef = useRef(new Map<string, Map<number, number>>())
   useLayoutEffect(() => {
-    setCollapsedGroups([])
+    setFit({ steps: [], level: 0 })
     setCollapseOpen(null)
   }, [tab])
+  const compactBand = collapse.density === 'compact'
   useLayoutEffect(() => {
     const el = bodyRef.current
     if (!el) return
-    // a group the tab is not showing has nothing to fold: counting it would leave the next one open
-    const order = (COLLAPSE_ORDER[tab] ?? []).filter((g) =>
-      el.querySelector(`[data-rbgroup="${g}"]`),
+    // a group the tab is not showing has no step to take: counting it would leave the next one out
+    const steps = stepsFor(FIT_ORDER[tab] ?? [], compactBand).filter((s) =>
+      el.querySelector(`[data-rbgroup="${stepGroup(s)}"]`),
     )
-    if (!order.length) return
+    const needKey = `${tab}:${compactBand ? 'compact' : 'full'}`
+    let need = fitNeedRef.current.get(needKey)
+    if (!need) fitNeedRef.current.set(needKey, (need = new Map()))
+    const sameSteps = steps.length === fit.steps.length && steps.every((s, i) => s === fit.steps[i])
+    const layOut = (level: number) => {
+      for (const [group, value] of fitAttrs(steps, level)) {
+        const groupEl = el.querySelector<HTMLElement>(`[data-rbgroup="${group}"]`)
+        if (!groupEl) continue
+        if (value) groupEl.setAttribute(FIT_ATTR, value)
+        else groupEl.removeAttribute(FIT_ATTR)
+      }
+    }
     const evaluate = () => {
       // hidden (collapsed ribbon): offsets read 0 and would poison the width caches
       if (!el.clientWidth) return
       const kids = Array.from(el.children) as HTMLElement[]
       if (!kids.length) return
-      const first = kids[0]!
-      const last = kids[kids.length - 1]!
-      let fullWidth = last.offsetLeft + last.offsetWidth - first.offsetLeft
-      // refresh width caches and normalize the measured extent to "all expanded"
-      const saving = (g: string) =>
-        Math.max(
-          0,
-          (inlineWidthsRef.current.get(g) ?? 240) - (collapsedWidthsRef.current.get(g) ?? 68),
-        )
-      for (const g of order) {
-        const groupEl = el.querySelector<HTMLElement>(`[data-rbgroup="${g}"]`)
-        if (!groupEl) continue
-        if (collapsedGroups.includes(g)) {
-          collapsedWidthsRef.current.set(g, groupEl.offsetWidth)
-          fullWidth += saving(g)
-        } else {
-          inlineWidthsRef.current.set(g, groupEl.offsetWidth)
-        }
-      }
-      // fewest folded groups whose savings make the layout fit `avail`
-      const fitCount = (avail: number) => {
-        let need = fullWidth
-        let k = 0
-        while (k < order.length && need > avail) {
-          need -= saving(order[k]!)
-          k++
-        }
-        return k
+      const used = () => {
+        const first = kids[0]!
+        const last = kids[kids.length - 1]!
+        return last.offsetLeft + last.offsetWidth - first.offsetLeft
       }
       // clientWidth includes the band's own padding, which the groups cannot use
       const style = getComputedStyle(el)
@@ -1673,15 +1696,19 @@ export function Ribbon({
         el.clientWidth -
         (parseFloat(style.paddingLeft) || 0) -
         (parseFloat(style.paddingRight) || 0)
-      const mustCollapse = fitCount(room)
-      // integer offset* measurements make the normalized width jitter by a
-      // couple of px — demand a little real slack before unfolding so a
-      // borderline width can't oscillate
-      const next =
-        mustCollapse >= collapsedGroups.length
-          ? mustCollapse
-          : Math.min(Math.max(fitCount(room - 8), mustCollapse), collapsedGroups.length)
-      if (next !== collapsedGroups.length) setCollapsedGroups(order.slice(0, next))
+      const current = sameSteps ? fit.level : 0
+      const level = nextFitLevel({
+        steps,
+        level: current,
+        room,
+        need,
+        measure: (n) => {
+          layOut(n)
+          return used()
+        },
+      })
+      layOut(level)
+      if (!sameSteps || level !== fit.level) setFit({ steps, level })
     }
     evaluate()
     const ro = new ResizeObserver(evaluate)
@@ -1690,7 +1717,7 @@ export function Ribbon({
     // locale, contextual controls) — watch every group as well
     el.querySelectorAll<HTMLElement>('.ribbon-group').forEach((g) => ro.observe(g))
     return () => ro.disconnect()
-  }, [tab, collapsedGroups])
+  }, [tab, fit, compactBand])
 
   // Contextual tab auto-switch: pictures/tables/charts jump to their format
   // tab; shapes only reveal Shape Format (PowerPoint parity, so Home stays put for
@@ -1731,12 +1758,15 @@ export function Ribbon({
     title: string,
     content: ReactNode,
     disabled = !hasDoc,
+    /** one of the tall buttons PowerPoint lays out as a small row when space runs out (ribbon-fit.ts) */
+    fitRow = false,
   ) => (
     <div className="rb-drop-wrap">
       <button
         className={`rb-big ${insertDrop === key ? 'active' : ''}`}
         disabled={disabled}
         data-tip={title}
+        data-fit-row={fitRow || undefined}
         onMouseDown={(e) => {
           e.stopPropagation()
           closeSiblingPanels(e, closePanels, 'insert')
@@ -3294,6 +3324,7 @@ export function Ribbon({
                 disabled={!hasDoc}
                 onClick={onToggleAnimPane}
                 data-tip={t('ribbonAnimPaneTip')}
+                data-fit-row
               >
                 <span className="rb-big-icon">
                   <IconNavPane size={BIG} />
@@ -3314,6 +3345,7 @@ export function Ribbon({
                   }}
                 />,
                 !hasDoc || !timingAnim || animClassOf(timingAnim.effect) === 'media',
+                true,
               )}
               <button
                 className={`rb-big ${animPainterOn ? 'active' : ''}`}
@@ -3321,6 +3353,7 @@ export function Ribbon({
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => onCommand('animation-painter')}
                 data-tip={t('ribbonAnimPainterTip')}
+                data-fit-row
               >
                 <span className="rb-big-icon">
                   <IconFormatPainter size={BIG} />
@@ -3406,7 +3439,7 @@ export function Ribbon({
           </>
         ) : tab === 'slideShow' ? (
           <>
-            <Group label={t('ribbonGroupStartShow')}>
+            <Group label={t('ribbonGroupStartShow')} groupId="showStart">
               <button
                 className="rb-big"
                 disabled={!hasDoc}
@@ -3445,6 +3478,8 @@ export function Ribbon({
                 disabled={!hasDoc}
                 onClick={onCustomShow}
                 data-tip={t('ribbonCustomShowTip')}
+                // the one row of its column: centred on the group, not at its top
+                data-fit-row="alone"
               >
                 <span className="rb-big-icon">
                   <IconCustomShow size={BIG} />
@@ -3474,6 +3509,7 @@ export function Ribbon({
                 disabled={!hasDoc}
                 onClick={onToggleHidden}
                 data-tip={currentHidden ? t('ribbonUnhideSlideTip') : t('ribbonHideSlideTip')}
+                data-fit-row
               >
                 <span className="rb-big-icon">
                   <IconHideSlide size={BIG} />
@@ -3485,6 +3521,7 @@ export function Ribbon({
                 disabled={!hasDoc}
                 onClick={onRehearse}
                 data-tip={t('ribbonRehearseTip')}
+                data-fit-row
               >
                 <span className="rb-big-icon">
                   <IconRehearse size={BIG} />
@@ -3498,6 +3535,7 @@ export function Ribbon({
                   onMouseDown={(e) => closeSiblingPanels(e, closePanels, 'record')}
                   onClick={() => setRecordOpen((v) => !v)}
                   data-tip={t('ribbonRecordTip')}
+                  data-fit-row
                 >
                   <span className="rb-big-icon">
                     <IconRecord size={BIG} />
@@ -3601,7 +3639,16 @@ export function Ribbon({
           </Group>
         ) : tab === 'review' ? (
           <>
-            <Group label={t('ribbonGroupProofing')}>
+            <Group
+              label={t('ribbonGroupProofing')}
+              groupId="reviewProofing"
+              collapse={picFold(
+                'reviewProofing',
+                <span className="ai-feature-icon" aria-hidden="true">
+                  <img src={iconSpelling} width={22} height={22} alt="" />
+                </span>,
+              )}
+            >
               <button
                 className="rb-big"
                 disabled={!hasDoc}
@@ -3689,7 +3736,11 @@ export function Ribbon({
               </button>
             </Group>
             <div className="ribbon-sep" />
-            <Group label={t('ribbonGroupComments')}>
+            <Group
+              label={t('ribbonGroupComments')}
+              groupId="reviewComments"
+              collapse={picFold('reviewComments', <IconComment size={BIG} />)}
+            >
               <button
                 className="rb-big"
                 disabled={!hasDoc}
