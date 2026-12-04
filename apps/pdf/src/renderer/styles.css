@@ -1705,15 +1705,78 @@ button {
 }
 
 /* a label of fixed width, its control taking the rest of the row */
-.pdf-print-modal .pdf-print-field > span:first-child {
+:is(.pdf-print-modal, .pdf-page-setup) .pdf-print-field > span:first-child {
   flex: none;
   min-width: 92px;
 }
 
-.pdf-print-modal .pdf-print-field > .pdf-modal-input,
-.pdf-print-modal .pdf-print-field > select.pdf-modal-input {
+:is(.pdf-print-modal, .pdf-page-setup) .pdf-print-field > .pdf-modal-input,
+:is(.pdf-print-modal, .pdf-page-setup) .pdf-print-field > select.pdf-modal-input {
   flex: 1;
   min-width: 0;
+}
+
+/* Page Setup, as macOS draws it: the sheet on the left, the fields on the right */
+.pdf-page-setup {
+  width: min(660px, calc(100vw - 32px));
+  margin-top: 120px;
+}
+
+.pdf-page-setup-title {
+  text-align: center;
+}
+
+.pdf-page-setup-body {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+}
+
+@media (max-width: 640px) {
+  .pdf-page-setup-body {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pdf-page-setup-picture {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 230px;
+  border-radius: 10px;
+  background: var(--surface-subtle);
+}
+
+.pdf-page-setup-sheet {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  transition:
+    width 0.15s ease,
+    height 0.15s ease;
+}
+
+.pdf-page-setup-margin {
+  position: absolute;
+  inset: 7px;
+  border: 1px dashed var(--text-secondary);
+}
+
+.pdf-page-setup-sheet-name {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.pdf-page-setup-fields .pdf-print-row {
+  gap: 4px 14px;
+}
+
+.pdf-page-setup-fields svg {
+  color: var(--text-secondary);
 }
 
 .pdf-print-inline {

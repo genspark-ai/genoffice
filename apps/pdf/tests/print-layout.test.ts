@@ -203,3 +203,21 @@ describe('planPrintSheets: poster', () => {
     expect(planPrintSheets([A4], layout({ mode: 'poster', posterScale: 100 }))).toHaveLength(1)
   })
 })
+
+describe('Page Setup paper', () => {
+  it("takes the printer's paper size over the keyword table", () => {
+    const f4 = { width: 609.45, height: 935.43 }
+    const [sheet] = planPrintSheets([A4], layout({ paper: 'FanFoldGermanLegal', paperSize: f4 }))
+    expect(sheet!.width).toBeCloseTo(f4.width)
+    expect(sheet!.height).toBeCloseTo(f4.height)
+  })
+
+  it('keeps a valid keyword and size from IPC, and drops a malformed one', () => {
+    const s = sanitizePrintLayout({ paper: 'A4.Fullbleed', paperSize: { width: 595, height: 842 } })
+    expect(s.paper).toBe('A4.Fullbleed')
+    expect(s.paperSize).toEqual({ width: 595, height: 842 })
+    const bad = sanitizePrintLayout({ paper: 'A4; rm -rf', paperSize: { width: 1, height: 2 } })
+    expect(bad.paper).toBe('document')
+    expect(bad.paperSize).toBeUndefined()
+  })
+})
