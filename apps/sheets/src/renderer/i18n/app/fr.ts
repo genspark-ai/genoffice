@@ -1516,6 +1516,7 @@ export const fr = {
   appFindTitle: 'Rechercher et sélectionner ⌘F',
   appReplace: 'Remplacer',
   appGoTo: 'Atteindre',
+  appFindSelect: 'Rechercher et sélectionner',
   appInsertCells: 'Insérer des cellules…',
   appDeleteCells: 'Supprimer des cellules…',
   appProtectedCellBlocked:

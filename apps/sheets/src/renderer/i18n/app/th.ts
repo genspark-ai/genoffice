@@ -1409,6 +1409,7 @@ export const th = {
   appFindTitle: 'ค้นหาและเลือก ⌘F',
   appReplace: 'แทนที่',
   appGoTo: 'ไปที่',
+  appFindSelect: 'ค้นหาและเลือก',
   appInsertCells: 'แทรกเซลล์…',
   appDeleteCells: 'ลบเซลล์…',
   appProtectedCellBlocked:

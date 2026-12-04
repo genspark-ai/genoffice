@@ -1465,6 +1465,7 @@ export const ru = {
   appFindTitle: 'Найти и выделить ⌘F',
   appReplace: 'Заменить',
   appGoTo: 'Перейти',
+  appFindSelect: 'Найти и выделить',
   appInsertCells: 'Вставить ячейки…',
   appDeleteCells: 'Удалить ячейки…',
   appProtectedCellBlocked:

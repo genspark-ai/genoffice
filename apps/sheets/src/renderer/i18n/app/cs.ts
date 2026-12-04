@@ -1448,6 +1448,7 @@ export const cs = {
   appFindTitle: 'Najít a vybrat ⌘F',
   appReplace: 'Nahradit',
   appGoTo: 'Přejít na',
+  appFindSelect: 'Najít a vybrat',
   appInsertCells: 'Vložit buňky…',
   appDeleteCells: 'Odstranit buňky…',
   appProtectedCellBlocked:

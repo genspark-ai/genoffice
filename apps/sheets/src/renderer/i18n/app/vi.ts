@@ -1437,6 +1437,7 @@ export const vi = {
   appFindTitle: 'Tìm & Chọn ⌘F',
   appReplace: 'Thay thế',
   appGoTo: 'Đi tới',
+  appFindSelect: 'Tìm & Chọn',
   appInsertCells: 'Chèn ô…',
   appDeleteCells: 'Xóa ô…',
   appProtectedCellBlocked:

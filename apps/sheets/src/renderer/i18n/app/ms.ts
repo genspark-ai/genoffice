@@ -1449,6 +1449,7 @@ export const ms = {
   appFindTitle: 'Cari & Pilih ⌘F',
   appReplace: 'Ganti',
   appGoTo: 'Pergi Ke',
+  appFindSelect: 'Cari & Pilih',
   appInsertCells: 'Sisip Sel…',
   appDeleteCells: 'Padam Sel…',
   appProtectedCellBlocked:

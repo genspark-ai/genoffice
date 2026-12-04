@@ -1478,6 +1478,7 @@ export const tr = {
   appFindTitle: 'Bul ve Seç ⌘F',
   appReplace: 'Değiştir',
   appGoTo: 'Git',
+  appFindSelect: 'Bul ve Seç',
   appInsertCells: 'Hücre Ekle…',
   appDeleteCells: 'Hücre Sil…',
   appProtectedCellBlocked:

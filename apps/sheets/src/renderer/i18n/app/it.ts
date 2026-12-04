@@ -1489,6 +1489,7 @@ export const it = {
   appFindTitle: 'Trova e seleziona ⌘F',
   appReplace: 'Sostituisci',
   appGoTo: 'Vai a',
+  appFindSelect: 'Trova e seleziona',
   appInsertCells: 'Inserisci celle…',
   appDeleteCells: 'Elimina celle…',
   appProtectedCellBlocked:

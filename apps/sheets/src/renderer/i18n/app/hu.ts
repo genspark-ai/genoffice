@@ -1471,6 +1471,7 @@ export const hu = {
   appFindTitle: 'Keresés és kijelölés ⌘F',
   appReplace: 'Csere',
   appGoTo: 'Ugrás',
+  appFindSelect: 'Keresés és kijelölés',
   appInsertCells: 'Cellák beszúrása…',
   appDeleteCells: 'Cellák törlése…',
   appProtectedCellBlocked:
