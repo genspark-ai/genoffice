@@ -1113,7 +1113,7 @@ export function ExcelShell({
           {/* Status bar spans the sheet column only — the AI dock keeps the full window height (unified with docs/slides). */}
           <footer className="status-bar" onContextMenu={openStatsMenu}>
             <div className="status-left">
-              <span className="status-mode" role="status">
+              <span className="status-mode">
                 {t(CELL_MODE_LABEL[cellMode])}
               </span>
               {/* Formula view is per sheet and survives a save, so a sheet can
