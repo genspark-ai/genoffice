@@ -83,18 +83,41 @@ function patch(): void {
     )
   }
 
-  // after a scroll the virtual size follows the view, and the thumb with it
+  // After a wheel, keyboard or programmatic scroll the virtual size follows
+  // the view, and the thumb with it. A thumb drag keeps the range it started
+  // with (the mapping under the pointer must not shift mid-drag, as in
+  // Excel) and is settled once the pointer is released.
   const view = Viewport.prototype as unknown as Record<string, (...args: unknown[]) => unknown>
-  for (const method of ['_scrollToViewportPosCore', '_scrollToBarPosCore']) {
-    const original = view[method]
-    if (!original) continue
-    view[method] = function (this: ViewportLike, ...args: unknown[]) {
-      const result = original.apply(this, args)
+  const byViewport = view._scrollToViewportPosCore
+  if (byViewport) {
+    view._scrollToViewportPosCore = function (this: ViewportLike, ...args: unknown[]) {
+      const result = byViewport.apply(this, args)
       if (this.viewportKey === 'viewMain') resync(this)
       return result
     }
   }
+  const byBar = view._scrollToBarPosCore
+  if (byBar) {
+    view._scrollToBarPosCore = function (this: ViewportLike, ...args: unknown[]) {
+      const result = byBar.apply(this, args)
+      if (this.viewportKey === 'viewMain') draggedViewports.add(this)
+      return result
+    }
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener(
+      'pointerup',
+      () => {
+        for (const viewport of draggedViewports) resync(viewport)
+        draggedViewports.clear()
+      },
+      true,
+    )
+  }
 }
+
+/// main viewports scrolled by their bar since the last pointer release
+const draggedViewports = new Set<ViewportLike>()
 
 function resync(viewport: ViewportLike): void {
   const scrollBar = viewport.getScrollBar()
