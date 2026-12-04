@@ -37,6 +37,7 @@ import {
 import { installEditorScrollFollow } from './editor-scroll-follow'
 import { installGridGrowth } from './grid-growth'
 import { installSplit, isViewSplit, type SplitController } from './sheet-split'
+import { installCanvasResize } from './canvas-resize'
 import {
   pollUntilReady,
   runHeadlessRendererExport,
@@ -442,6 +443,7 @@ import { installRichTextBidiFix } from './rich-text-bidi-fix'
 import { installRtlTextDirectionFix } from './rtl-text-fix'
 import { installRtlGridMirror } from './rtl-grid-mirror'
 import { installGridlinePrecision } from './gridline-precision'
+import { installExcelSelectionBorder } from './selection-border'
 import { installDeferredVerticalThumb } from './vertical-thumb-scroll'
 import { installVertAlignRender } from './vert-align-render'
 import { installMultiRowAutofit } from './autofit-multi-row'
@@ -2457,6 +2459,9 @@ export function App({
     // View ▸ Split: panes drawn as a freeze that stays out of the journal
     const split = installSplit(runtime, setSplitActive)
     splitRef.current = split
+    // the canvas follows its host even while the page is too busy for Univer's
+    // idle-time resize
+    const canvasResizeDispose = installCanvasResize(runtime)
     // Univer places the open cell editor once; keep it on its cell while the
     // grid scrolls (the bridge refresh is a no-op when no editor is open)
     const editorScrollFollow = installEditorScrollFollow(runtime)
@@ -2510,6 +2515,8 @@ export function App({
     // right, headers on the right) while keeping logical indices.
     installSparseSheetRender()
     installGridlinePrecision()
+    // Excel's two-pixel selection outline
+    installExcelSelectionBorder()
     installRtlGridMirror()
     installDeferredVerticalThumb()
     // Univer defines the right-to-left command/mutation pair but never
@@ -4155,6 +4162,7 @@ export function App({
       gridGrowthDispose()
       split.dispose()
       splitRef.current = null
+      canvasResizeDispose()
       editorScrollFollow.dispose()
       wrapMeasureDisposable.dispose()
       prefersDark.removeEventListener('change', applyUniverDark)
