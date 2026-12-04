@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { handleGlobalKeydown } from '../src/renderer/keyboard-actions'
+
+// Command chords are the Mac's (⌘ only there; Ctrl elsewhere): the tests that take no
+// platform argument are Mac tests, the Windows ones pass 'Win32'
+Object.defineProperty(navigator, 'platform', { value: 'MacIntel', configurable: true })
 import * as clipboardActions from '../src/renderer/clipboard-actions'
 import * as slideActions from '../src/renderer/slide-actions'
 import * as showActions from '../src/renderer/show-actions'
@@ -776,19 +780,28 @@ describe('arrow-key nudging with a selection', () => {
     handleGlobalKeydown(ctx, keydown('ArrowRight', { metaKey: false }))
     expect(onTransform.mock.calls[1]![1].x).toBeCloseTo(first.x + 8)
 
-    // the Command key moves as the bare arrow does; up leads with the top edge
-    handleGlobalKeydown(ctx, keydown('ArrowUp', { metaKey: true }))
+    // up leads with the top edge
+    handleGlobalKeydown(ctx, keydown('ArrowUp', { metaKey: false }))
     expect(onTransform.mock.calls[2]![1].y).toBeCloseTo(192)
   })
 
-  it('with Snap to Grid off a press is one screen pixel; Control is one pixel even with it on', () => {
+  it('with Snap to Grid off a press is one screen pixel; ⌘ (Mac) / Ctrl (Windows) is one pixel even with it on', () => {
     const { ctx, onTransform } = makeNudgeCtx(0.8, [square()])
     handleGlobalKeydown(ctx, keydown('ArrowUp', { metaKey: false }))
     expect(onTransform.mock.calls[0]![1].y).toBeCloseTo(200 - 1 / 0.8)
 
-    const snapped = makeNudgeCtx(0.8, [square()], 8)
-    handleGlobalKeydown(snapped.ctx, keydown('ArrowLeft', { ctrlKey: true, metaKey: false }))
-    expect(snapped.onTransform.mock.calls[0]![1].x).toBeCloseTo(553.68 - 1 / 0.8)
+    // PowerPoint for Mac nudges with ⌘: ⌃+arrows belong to Mission Control there
+    const mac = makeNudgeCtx(0.8, [square()], 8)
+    handleGlobalKeydown(mac.ctx, keydown('ArrowLeft', { metaKey: true }), 'MacIntel')
+    expect(mac.onTransform.mock.calls[0]![1].x).toBeCloseTo(553.68 - 1 / 0.8)
+
+    const windows = makeNudgeCtx(0.8, [square()], 8)
+    handleGlobalKeydown(
+      windows.ctx,
+      keydown('ArrowLeft', { ctrlKey: true, metaKey: false }),
+      'Win32',
+    )
+    expect(windows.onTransform.mock.calls[0]![1].x).toBeCloseTo(553.68 - 1 / 0.8)
   })
 
   it('Shift+Right widens and Shift+Up heightens a shape by a tenth about its centre; Left and Down undo them', () => {
