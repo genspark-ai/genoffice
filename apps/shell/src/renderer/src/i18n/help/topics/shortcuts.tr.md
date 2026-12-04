@@ -6,12 +6,13 @@ Her düzenleyicinin kendi tuş atamaları vardır ve bunlardan yalnızca birkaç
 
 **Buradaki neredeyse hiçbir şey genel değildir.** Aşağıdaki üç erişim tuşu geneldir; onlardan sonraki her şey önünüzdeki uygulamaya aittir ve sekme değiştirdiğinizde değişir.
 
-| Eylem                                                     | macOS | Windows / Linux |
-| --------------------------------------------------------- | ----- | --------------- |
-| Kullanıcı Kılavuzunu aç — uygulamanın her yerinde çalışır | F1    | F1              |
-| Şeridi daralt / genişlet — her düzenleyici                | ⌥⌘R   | Ctrl+F1         |
-| Şeridi sıkıştır — yalnızca Docs                           | ⌥⌘K   | Ctrl+Alt+K      |
-| Klavye Kısayolları sayfasını aç — yalnızca Word           | ⌘/    | Ctrl+/          |
+| Eylem                                                     | macOS     | Windows / Linux           |
+| --------------------------------------------------------- | --------- | ------------------------- |
+| Kullanıcı Kılavuzunu aç — uygulamanın her yerinde çalışır | F1        | F1                        |
+| Şeridi daralt / genişlet — her düzenleyici                | ⌥⌘R       | Ctrl+F1                   |
+| Şeridi sıkıştır — yalnızca Docs                           | ⌥⌘K       | Ctrl+Alt+K                |
+| Klavye Kısayolları sayfasını aç — yalnızca Word           | ⌘/        | Ctrl+/                    |
+| Sonraki / önceki sekme — uygulamanın her yerinde          | ⇧⌘] / ⇧⌘[ | Ctrl+Tab / Ctrl+Shift+Tab |
 
 - **F1 bu kılavuzu açar**, kısayol sayfasını değil. Uygulama menüsüne aittir; bu yüzden Word, Sheets, Slides, PDF veya Giriş sekmesinden aynı şekilde çalışır.
 - **Şerit anahtarı `Ctrl+F1`, macOS'te `⌥⌘R`.** Yalnız `F1`'e basmak hiçbir şey yapmaz — F1 kılavuzdur ve şerit tuşu bilerek onu paylaşmaz. `Ctrl+F1` macOS'te de kabul edilir, ancak `⌥⌘R` Office for Mac'in kullandığı tuştur.
@@ -26,7 +27,7 @@ Her düzenleyicinin kendi tuş atamaları vardır ve bunlardan yalnızca birkaç
 
 - macOS sütunu tanıdık simgeleri kullanır: `⌘` Command, `⌥` Option, `⇧` Shift, `⌃` Control.
 - Windows / Linux sütunu bunları açık yazar: `Ctrl`, `Alt`, `Shift`.
-- GenOffice'in iki platformda gerçekten farklı tuşlara ihtiyaç duyduğu yerlerde tablo bunu gösterir. Yaygın durumlar Bul ve Değiştir için `⌃H` (macOS'te `⌘H` Gizle'ye aittir), Git için `⌥⌘G` ve Slides'ın kapatma tuşudur.
+- GenOffice'in iki platformda gerçekten farklı tuşlara ihtiyaç duyduğu yerlerde tablo bunu gösterir. Yaygın durumlar Bul ve Değiştir için `⌃H` (macOS'te `⌘H` Gizle'ye aittir) ve Git için `⌥⌘G` tuşlarıdır.
 - Yalnızca bir seçimle çalışan bir tuş bileşimi, ayrı bir sütun yerine Eylem sütununda yazılır; böylece tablo üç sütun genişliğinde kalır.
 
 ## Word
@@ -384,18 +385,18 @@ Excel'in filtre kısayolu Ctrl+Shift+L, Windows ve Linux'ta hiçbir şey yapmaz.
 
 ### Pencere
 
-| Eylem                                                               | macOS        | Windows / Linux |
-| ------------------------------------------------------------------- | ------------ | --------------- |
-| Çalışma kitabını kaydet                                             | ⌘S           | Ctrl+S          |
-| Farklı Kaydet                                                       | ⇧⌘S          | Ctrl+Shift+S    |
-| Çalışma kitabı aç                                                   | ⌘O           | Ctrl+O          |
-| Yazdır                                                              | ⌘P           | Ctrl+P          |
-| Çalışma kitabını kapat (macOS) / Uygulamadan çık (Windows ve Linux) | ⌘W           | Ctrl+Q          |
-| Kullanıcı Kılavuzunu aç                                             | F1           | F1              |
-| Yakınlaştır                                                         | ⌘=           | Ctrl+=          |
-| Fare tekerleğiyle yakınlaştır                                       | ⌘ + kaydırma | Ctrl + kaydırma |
-| Hücrelerde formülleri göster veya gizle                             | ⌘`           | Ctrl+`          |
-| Formül çubuğunu genişlet veya daralt                                | ⌘⇧U          | Ctrl+Shift+U    |
+| Eylem                                   | macOS        | Windows / Linux  |
+| --------------------------------------- | ------------ | ---------------- |
+| Çalışma kitabını kaydet                 | ⌘S           | Ctrl+S           |
+| Farklı Kaydet                           | ⇧⌘S          | Ctrl+Shift+S     |
+| Çalışma kitabı aç                       | ⌘O           | Ctrl+O           |
+| Yazdır                                  | ⌘P           | Ctrl+P           |
+| Çalışma kitabını kapat                  | ⌘W           | Ctrl+W / Ctrl+F4 |
+| Kullanıcı Kılavuzunu aç                 | F1           | F1               |
+| Yakınlaştır                             | ⌘=           | Ctrl+=           |
+| Fare tekerleğiyle yakınlaştır           | ⌘ + kaydırma | Ctrl + kaydırma  |
+| Hücrelerde formülleri göster veya gizle | ⌘`           | Ctrl+`           |
+| Formül çubuğunu genişlet veya daralt    | ⌘⇧U          | Ctrl+Shift+U     |
 
 ## Slides
 
@@ -403,18 +404,18 @@ GenOffice Slides, PowerPoint tarzı bir sunu düzenleyicisidir. Çoğu tuş nere
 
 ### Dosya ve uygulama
 
-| Eylem                       | macOS | Windows / Linux |
-| --------------------------- | ----- | --------------- |
-| Kaydet                      | ⌘S    | Ctrl+S          |
-| Farklı kaydet               | ⇧⌘S   | Ctrl+Shift+S    |
-| Aç                          | ⌘O    | Ctrl+O          |
-| Geçerli sekmeyi kapat       | ⌘W    | Ctrl+Q          |
-| Yazdır                      | ⌘P    | Ctrl+P          |
-| Geri Al                     | ⌘Z    | Ctrl+Z          |
-| Yinele                      | ⇧⌘Z   | Ctrl+Shift+Z    |
-| Yinele (alternatif bileşim) | ⌘Y    | Ctrl+Y          |
+| Eylem                       | macOS | Windows / Linux  |
+| --------------------------- | ----- | ---------------- |
+| Kaydet                      | ⌘S    | Ctrl+S           |
+| Farklı kaydet               | ⇧⌘S   | Ctrl+Shift+S     |
+| Aç                          | ⌘O    | Ctrl+O           |
+| Geçerli sekmeyi kapat       | ⌘W    | Ctrl+W / Ctrl+F4 |
+| Yazdır                      | ⌘P    | Ctrl+P           |
+| Geri Al                     | ⌘Z    | Ctrl+Z           |
+| Yinele                      | ⇧⌘Z   | Ctrl+Shift+Z     |
+| Yinele (alternatif bileşim) | ⌘Y    | Ctrl+Y           |
 
-Sekme kapatma, iki platformun tamamen ayrıldığı tek yerdir: macOS'te ⌘W; Windows ve Linux'ta ise sekmeyi değil tüm uygulamayı kapatan Ctrl+Q.
+macOS'te ⌘W, Windows ve Linux'ta Ctrl+W (veya Ctrl+F4), PowerPoint'te olduğu gibi sekmeyi kapatır; uygulama açık kalır.
 
 ### Düzenleme
 

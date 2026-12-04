@@ -6,12 +6,13 @@ Elke editor heeft een eigen toetsenindeling en slechts een paar werken overal. D
 
 **Vrijwel niets hiervan is globaal.** De drie toegangstoetsen hieronder wel; alles daarna hoort bij de toepassing die voor je ligt en verandert zodra je van tabblad wisselt.
 
-| Actie                                                    | macOS | Windows / Linux |
-| -------------------------------------------------------- | ----- | --------------- |
-| De gebruikershandleiding openen — werkt overal in de app | F1    | F1              |
-| Lint in- of uitklappen — elke editor                     | ⌥⌘R   | Ctrl+F1         |
-| Lint compact — alleen Docs                               | ⌥⌘K   | Ctrl+Alt+K      |
-| Het blad Sneltoetsen openen — alleen Word                | ⌘/    | Ctrl+/          |
+| Actie                                                    | macOS     | Windows / Linux           |
+| -------------------------------------------------------- | --------- | ------------------------- |
+| De gebruikershandleiding openen — werkt overal in de app | F1        | F1                        |
+| Lint in- of uitklappen — elke editor                     | ⌥⌘R       | Ctrl+F1                   |
+| Lint compact — alleen Docs                               | ⌥⌘K       | Ctrl+Alt+K                |
+| Het blad Sneltoetsen openen — alleen Word                | ⌘/        | Ctrl+/                    |
+| Volgend / vorig tabblad — overal in de app               | ⇧⌘] / ⇧⌘[ | Ctrl+Tab / Ctrl+Shift+Tab |
 
 - **F1 opent deze handleiding**, niet het sneltoetsenblad. De toets hoort bij het toepassingsmenu en werkt dus vanuit Word, Sheets, Slides, PDF of het tabblad Home.
 - **De linttoets is `Ctrl+F1`, of `⌥⌘R` op macOS.** Een kale `F1` doet niets — F1 is de handleiding, en de linttoets deelt die toets bewust niet. `Ctrl+F1` werkt ook op macOS, maar `⌥⌘R` is de toets die Office voor Mac gebruikt.
@@ -26,7 +27,7 @@ Elke editor heeft een eigen toetsenindeling en slechts een paar werken overal. D
 
 - De macOS-kolom gebruikt de vertrouwde symbolen: `⌘` Command, `⌥` Option, `⇧` Shift, `⌃` Control.
 - De Windows / Linux-kolom schrijft ze uit: `Ctrl`, `Alt`, `Shift`.
-- Waar GenOffice op de twee platformen echt verschillende toetsen nodig heeft, toont de tabel dat. De gangbare gevallen zijn `⌃H` voor Zoeken en vervangen (macOS heeft `⌘H` voor Verbergen), `⌥⌘G` voor Ga naar en de sluittoets van Slides.
+- Waar GenOffice op de twee platformen echt verschillende toetsen nodig heeft, toont de tabel dat. De gangbare gevallen zijn `⌃H` voor Zoeken en vervangen (macOS heeft `⌘H` voor Verbergen) en `⌥⌘G` voor Ga naar.
 - Een combinatie die alleen met een selectie werkt, staat in de kolom Actie in plaats van een eigen kolom, zodat een tabel drie kolommen breed blijft.
 
 ## Word
@@ -384,18 +385,18 @@ De sneltoets voor filteren van Excel, Ctrl+Shift+L, doet niets op Windows of Lin
 
 ### Venster
 
-| Actie                                                            | macOS        | Windows / Linux |
-| ---------------------------------------------------------------- | ------------ | --------------- |
-| De werkmap opslaan                                               | ⌘S           | Ctrl+S          |
-| Opslaan als                                                      | ⇧⌘S          | Ctrl+Shift+S    |
-| Een werkmap openen                                               | ⌘O           | Ctrl+O          |
-| Afdrukken                                                        | ⌘P           | Ctrl+P          |
-| De werkmap sluiten (macOS) / De app afsluiten (Windows en Linux) | ⌘W           | Ctrl+Q          |
-| De gebruikershandleiding openen                                  | F1           | F1              |
-| Inzoomen                                                         | ⌘=           | Ctrl+=          |
-| Zoomen met het muiswiel                                          | ⌘ + scrollen | Ctrl + scrollen |
-| Formules in de cellen tonen of verbergen                         | ⌘`           | Ctrl+`          |
-| De formulebalk uitvouwen of inklappen                            | ⌘⇧U          | Ctrl+Shift+U    |
+| Actie                                    | macOS        | Windows / Linux  |
+| ---------------------------------------- | ------------ | ---------------- |
+| De werkmap opslaan                       | ⌘S           | Ctrl+S           |
+| Opslaan als                              | ⇧⌘S          | Ctrl+Shift+S     |
+| Een werkmap openen                       | ⌘O           | Ctrl+O           |
+| Afdrukken                                | ⌘P           | Ctrl+P           |
+| De werkmap sluiten                       | ⌘W           | Ctrl+W / Ctrl+F4 |
+| De gebruikershandleiding openen          | F1           | F1               |
+| Inzoomen                                 | ⌘=           | Ctrl+=           |
+| Zoomen met het muiswiel                  | ⌘ + scrollen | Ctrl + scrollen  |
+| Formules in de cellen tonen of verbergen | ⌘`           | Ctrl+`           |
+| De formulebalk uitvouwen of inklappen    | ⌘⇧U          | Ctrl+Shift+U     |
 
 ## Slides
 
@@ -403,18 +404,18 @@ GenOffice Slides is een presentatie-editor in de stijl van PowerPoint. De meeste
 
 ### Bestand en app
 
-| Actie                                       | macOS | Windows / Linux |
-| ------------------------------------------- | ----- | --------------- |
-| Opslaan                                     | ⌘S    | Ctrl+S          |
-| Opslaan als                                 | ⇧⌘S   | Ctrl+Shift+S    |
-| Openen                                      | ⌘O    | Ctrl+O          |
-| Huidig tabblad sluiten                      | ⌘W    | Ctrl+Q          |
-| Afdrukken                                   | ⌘P    | Ctrl+P          |
-| Ongedaan maken                              | ⌘Z    | Ctrl+Z          |
-| Opnieuw uitvoeren                           | ⇧⌘Z   | Ctrl+Shift+Z    |
-| Opnieuw uitvoeren (alternatieve combinatie) | ⌘Y    | Ctrl+Y          |
+| Actie                                       | macOS | Windows / Linux  |
+| ------------------------------------------- | ----- | ---------------- |
+| Opslaan                                     | ⌘S    | Ctrl+S           |
+| Opslaan als                                 | ⇧⌘S   | Ctrl+Shift+S     |
+| Openen                                      | ⌘O    | Ctrl+O           |
+| Huidig tabblad sluiten                      | ⌘W    | Ctrl+W / Ctrl+F4 |
+| Afdrukken                                   | ⌘P    | Ctrl+P           |
+| Ongedaan maken                              | ⌘Z    | Ctrl+Z           |
+| Opnieuw uitvoeren                           | ⇧⌘Z   | Ctrl+Shift+Z     |
+| Opnieuw uitvoeren (alternatieve combinatie) | ⌘Y    | Ctrl+Y           |
 
-Een tabblad sluiten is de enige plek waar de twee platformen volledig uit elkaar gaan: ⌘W op macOS, en op Windows en Linux Ctrl+Q, dat de hele app afsluit in plaats van het tabblad.
+⌘W op macOS en Ctrl+W (of Ctrl+F4) op Windows en Linux sluiten het tabblad, zoals in PowerPoint; de app blijft open.
 
 ### Bewerken
 

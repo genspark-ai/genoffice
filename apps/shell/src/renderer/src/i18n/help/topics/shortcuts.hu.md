@@ -6,12 +6,13 @@ Minden szerkesztőnek megvannak a saját billentyűhozzárendelései, és csak n
 
 **Itt szinte semmi sem globális.** Az alábbi három billentyű az; minden, ami ezután szerepel, az éppen előtted lévő alkalmazáshoz tartozik, és lapváltáskor változik.
 
-| Művelet                                                              | macOS | Windows / Linux |
-| -------------------------------------------------------------------- | ----- | --------------- |
-| A Felhasználói útmutató megnyitása — az alkalmazásban bárhol működik | F1    | F1              |
-| Menüszalag összecsukása / kibontása — minden szerkesztőben           | ⌥⌘R   | Ctrl+F1         |
-| Menüszalag kompakt módra váltása — csak a Docsban                    | ⌥⌘K   | Ctrl+Alt+K      |
-| A Billentyűparancsok panel megnyitása — csak a Wordben               | ⌘/    | Ctrl+/          |
+| Művelet                                                              | macOS     | Windows / Linux           |
+| -------------------------------------------------------------------- | --------- | ------------------------- |
+| A Felhasználói útmutató megnyitása — az alkalmazásban bárhol működik | F1        | F1                        |
+| Menüszalag összecsukása / kibontása — minden szerkesztőben           | ⌥⌘R       | Ctrl+F1                   |
+| Menüszalag kompakt módra váltása — csak a Docsban                    | ⌥⌘K       | Ctrl+Alt+K                |
+| A Billentyűparancsok panel megnyitása — csak a Wordben               | ⌘/        | Ctrl+/                    |
+| Következő / előző lap — bárhol az alkalmazásban                      | ⇧⌘] / ⇧⌘[ | Ctrl+Tab / Ctrl+Shift+Tab |
 
 - **Az F1 ezt az útmutatót nyitja meg**, nem a billentyűparancsok paneljét. Ez az alkalmazásmenü része, ezért Word, Sheets, Slides, PDF, sőt a Kezdőlap lap felől is ugyanúgy működik.
 - **A menüszalag megjelenítését a `Ctrl+F1` kapcsolja, macOS-en az `⌥⌘R`.** Az önmagában lenyomott `F1` nem csinál semmit — az F1 az útmutatóé, és a menüszalag billentyűje szándékosan nem osztozik rajta. A `Ctrl+F1` macOS-en is elfogadott, bár az `⌥⌘R` az a billentyű, amelyet az Office for Mac használ.
@@ -26,7 +27,7 @@ Minden szerkesztőnek megvannak a saját billentyűhozzárendelései, és csak n
 
 - A macOS oszlop a megszokott szimbólumokat használja: `⌘` Command, `⌥` Option, `⇧` Shift, `⌃` Control.
 - A Windows / Linux oszlop szövegesen írja őket ki: `Ctrl`, `Alt`, `Shift`.
-- Ahol a GenOffice a két platformon valóban eltérő billentyűt igényel, azt a táblázat mutatja. A jellemző esetek: `⌃H` a Keresés és csere parancshoz (macOS-en a `⌘H` az Elrejtés funkcióé), `⌥⌘G` az Ugráshoz, valamint a Slides bezáró billentyűje.
+- Ahol a GenOffice a két platformon valóban eltérő billentyűt igényel, azt a táblázat mutatja. A jellemző esetek: `⌃H` a Keresés és csere parancshoz (macOS-en a `⌘H` az Elrejtés funkcióé) és `⌥⌘G` az Ugráshoz.
 - Az olyan kombinációt, amely csak kijelölés mellett működik, a Művelet oszlopban jelöljük, külön oszlop helyett, így a táblázat három oszlopos marad.
 
 ## Word
@@ -384,18 +385,18 @@ Az Excel szűrési billentyűparancsa, a Ctrl+Shift+L, nem csinál semmit Window
 
 ### Ablak
 
-| Művelet                                                                     | macOS        | Windows / Linux |
-| --------------------------------------------------------------------------- | ------------ | --------------- |
-| A munkafüzet mentése                                                        | ⌘S           | Ctrl+S          |
-| Mentés másként                                                              | ⇧⌘S          | Ctrl+Shift+S    |
-| Munkafüzet megnyitása                                                       | ⌘O           | Ctrl+O          |
-| Nyomtatás                                                                   | ⌘P           | Ctrl+P          |
-| A munkafüzet bezárása (macOS) / Kilépés az alkalmazásból (Windows és Linux) | ⌘W           | Ctrl+Q          |
-| A Felhasználói útmutató megnyitása                                          | F1           | F1              |
-| Nagyítás                                                                    | ⌘=           | Ctrl+=          |
-| Nagyítás az egérgörgővel                                                    | ⌘ + görgetés | Ctrl + görgetés |
-| A képletek megjelenítése vagy elrejtése a cellákban                         | ⌘`           | Ctrl+`          |
-| A szerkesztőléc kibontása vagy összecsukása                                 | ⌘⇧U          | Ctrl+Shift+U    |
+| Művelet                                             | macOS        | Windows / Linux  |
+| --------------------------------------------------- | ------------ | ---------------- |
+| A munkafüzet mentése                                | ⌘S           | Ctrl+S           |
+| Mentés másként                                      | ⇧⌘S          | Ctrl+Shift+S     |
+| Munkafüzet megnyitása                               | ⌘O           | Ctrl+O           |
+| Nyomtatás                                           | ⌘P           | Ctrl+P           |
+| A munkafüzet bezárása                               | ⌘W           | Ctrl+W / Ctrl+F4 |
+| A Felhasználói útmutató megnyitása                  | F1           | F1               |
+| Nagyítás                                            | ⌘=           | Ctrl+=           |
+| Nagyítás az egérgörgővel                            | ⌘ + görgetés | Ctrl + görgetés  |
+| A képletek megjelenítése vagy elrejtése a cellákban | ⌘`           | Ctrl+`           |
+| A szerkesztőléc kibontása vagy összecsukása         | ⌘⇧U          | Ctrl+Shift+U     |
 
 ## Slides
 
@@ -403,18 +404,18 @@ A GenOffice Slides egy PowerPoint-stílusú bemutatószerkesztő. A legtöbb bil
 
 ### Fájl és alkalmazás
 
-| Művelet                      | macOS | Windows / Linux |
-| ---------------------------- | ----- | --------------- |
-| Mentés                       | ⌘S    | Ctrl+S          |
-| Mentés másként               | ⇧⌘S   | Ctrl+Shift+S    |
-| Megnyitás                    | ⌘O    | Ctrl+O          |
-| Aktuális lap bezárása        | ⌘W    | Ctrl+Q          |
-| Nyomtatás                    | ⌘P    | Ctrl+P          |
-| Visszavonás                  | ⌘Z    | Ctrl+Z          |
-| Újra                         | ⇧⌘Z   | Ctrl+Shift+Z    |
-| Újra (alternatív kombináció) | ⌘Y    | Ctrl+Y          |
+| Művelet                      | macOS | Windows / Linux  |
+| ---------------------------- | ----- | ---------------- |
+| Mentés                       | ⌘S    | Ctrl+S           |
+| Mentés másként               | ⇧⌘S   | Ctrl+Shift+S     |
+| Megnyitás                    | ⌘O    | Ctrl+O           |
+| Aktuális lap bezárása        | ⌘W    | Ctrl+W / Ctrl+F4 |
+| Nyomtatás                    | ⌘P    | Ctrl+P           |
+| Visszavonás                  | ⌘Z    | Ctrl+Z           |
+| Újra                         | ⇧⌘Z   | Ctrl+Shift+Z     |
+| Újra (alternatív kombináció) | ⌘Y    | Ctrl+Y           |
 
-A lap bezárása az egyetlen pont, ahol a két platform teljesen szétválik: macOS-en ⌘W, Windowson és Linuxon pedig Ctrl+Q, amely az egész alkalmazást zárja be, nem csak a lapot.
+A ⌘W macOS-en, illetve a Ctrl+W (vagy Ctrl+F4) Windowson és Linuxon bezárja a lapot, ahogy a PowerPointban; az alkalmazás nyitva marad.
 
 ### Szerkesztés
 
