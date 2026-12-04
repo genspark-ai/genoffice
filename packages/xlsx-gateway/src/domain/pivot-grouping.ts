@@ -113,7 +113,9 @@ export function groupValue(
     }
     return { label: MONTH_LABELS[parts.month - 1]!, sort: parts.month }
   }
-  const numeric = typeof value === 'number' ? value : Number(String(value).trim())
+  const text = typeof value === 'number' ? '' : String(value).trim()
+  // Number('') is 0: whitespace-only text would otherwise count as zero
+  const numeric = typeof value === 'number' ? value : text === '' ? NaN : Number(text)
   if (!Number.isFinite(numeric)) return { label: String(value), sort: null }
   const start = grouping.rangeStart ?? 0
   const step = grouping.rangeStep
