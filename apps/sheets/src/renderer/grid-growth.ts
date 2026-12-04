@@ -37,6 +37,13 @@ const ROW_LOOKAHEAD = 200
 /// row is a couple of lines tall, so the axes need different steps to cover the
 /// same distance.
 const COLUMN_STEP = 26
+
+/// How many shown columns / rows the grid keeps past the last one on screen.
+/// The lookahead above counts from the first: a viewport wider than it (a
+/// zoomed-out sheet, a wide window, Excel for Mac's denser 100%) would
+/// otherwise show the grid's end with nothing past it.
+const COLUMN_MARGIN = 6
+const ROW_MARGIN = 50
 const ROW_STEP = 200
 
 /// How far past the grid a hidden run of rows is followed looking for rows that
@@ -57,6 +64,15 @@ export interface GridEdge {
   /// every column and row counts as shown.
   readonly isColumnVisible?: (column: number) => boolean
   readonly isRowVisible?: (row: number) => boolean
+  /// last column and row on screen, when known: the grid keeps a margin past them
+  readonly endColumn?: number
+  readonly endRow?: number
+}
+
+/** where the lookahead is counted from: the first line on screen, or later when the
+ *  screen shows more lines than the lookahead and the grid must reach past its end */
+function lookaheadFrom(start: number, end: number | undefined, lookahead: number, margin: number) {
+  return end === undefined ? start : Math.max(start, end + margin - lookahead)
 }
 
 export interface GridGrowth {
@@ -73,7 +89,7 @@ export interface GridGrowth {
  */
 export function nextGridGrowth(edge: GridEdge): GridGrowth | null {
   const columnCount = grownCount(
-    edge.startColumn,
+    lookaheadFrom(edge.startColumn, edge.endColumn, COLUMN_LOOKAHEAD, COLUMN_MARGIN),
     edge.columnCount,
     COLUMN_LOOKAHEAD,
     COLUMN_STEP,
@@ -82,7 +98,7 @@ export function nextGridGrowth(edge: GridEdge): GridGrowth | null {
     edge.isColumnVisible,
   )
   const rowCount = grownCount(
-    edge.startRow,
+    lookaheadFrom(edge.startRow, edge.endRow, ROW_LOOKAHEAD, ROW_MARGIN),
     edge.rowCount,
     ROW_LOOKAHEAD,
     ROW_STEP,
@@ -195,6 +211,19 @@ const SET_ACTIVE_SHEET_OPERATION = 'sheet.operation.set-worksheet-active'
  *
  * Returns a disposer.
  */
+/** the last column and row the viewport shows, when the render unit can tell */
+function visibleEnd(worksheet: unknown): { endColumn?: number; endRow?: number } {
+  try {
+    const range = (
+      worksheet as { getVisibleRange?(): { endColumn: number; endRow: number } }
+    ).getVisibleRange?.()
+    return range ? { endColumn: range.endColumn, endRow: range.endRow } : {}
+  } catch {
+    // no render unit yet
+    return {}
+  }
+}
+
 export function installGridGrowth(runtime: UniverRuntime): () => void {
   let disposed = false
   // The render unit appears after install, so resolve it per use and cache only
@@ -225,9 +254,11 @@ export function installGridGrowth(runtime: UniverRuntime): () => void {
     const worksheet = runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()
     if (!worksheet) return false
     const sheet = worksheet.getSheet()
+    const end = visibleEnd(worksheet)
     const growth = nextGridGrowth({
       startColumn,
       startRow,
+      ...end,
       columnCount: worksheet.getMaxColumns(),
       rowCount: worksheet.getMaxRows(),
       isColumnVisible: (column) => sheet.getColVisible(column),
@@ -311,11 +342,18 @@ export function installGridGrowth(runtime: UniverRuntime): () => void {
     // grow. This trades backstop coverage for the walk — see the note above.
     // Only shown lines count: a sheet that opens with its last columns hidden
     // has no scroll command to wait for, so this is where it grows.
-    const columnsAhead = visibleAhead(lastColumn, columnCount, COLUMN_LOOKAHEAD + 1, (column) =>
-      sheet.getColVisible(column),
+    const end = visibleEnd(worksheet)
+    const columnsAhead = visibleAhead(
+      lookaheadFrom(lastColumn, end.endColumn, COLUMN_LOOKAHEAD, COLUMN_MARGIN),
+      columnCount,
+      COLUMN_LOOKAHEAD + 1,
+      (column) => sheet.getColVisible(column),
     )
-    const rowsAhead = visibleAhead(lastRow, worksheet.getMaxRows(), ROW_LOOKAHEAD + 1, (row) =>
-      sheet.getRowVisible(row),
+    const rowsAhead = visibleAhead(
+      lookaheadFrom(lastRow, end.endRow, ROW_LOOKAHEAD, ROW_MARGIN),
+      worksheet.getMaxRows(),
+      ROW_LOOKAHEAD + 1,
+      (row) => sheet.getRowVisible(row),
     )
     if (columnsAhead > COLUMN_LOOKAHEAD && rowsAhead > ROW_LOOKAHEAD) return
     // before the render unit exists the viewport is where the last command left it

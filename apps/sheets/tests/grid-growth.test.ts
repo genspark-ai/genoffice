@@ -142,6 +142,15 @@ describe('nextGridGrowth', () => {
     expect(visibleAhead(10, 26, 21)).toBe(16)
   })
 
+  it('keeps a margin past the last column on screen when more fit than the lookahead', () => {
+    // at Excel for Mac's density a 1600px window shows A:Z from A1: the grid
+    // must reach past Z although the first column is far from the end
+    expect(nextGridGrowth({ ...BLANK, endColumn: 25 })).toEqual({ columnCount: 52, rowCount: 1000 })
+    expect(nextGridGrowth({ ...BLANK, endColumn: 12 })).toBeNull()
+    // rows the same way: 960 rows on screen of a 1000-row grid
+    expect(nextGridGrowth({ ...BLANK, endRow: 960 })?.rowCount).toBe(1200)
+  })
+
   it('keeps scrolling right working past the original 26 columns', () => {
     // the reported symptom: a blank sheet stops at Z. Walk the viewport the
     // way a scrollbar drag does — the grid must extend ahead of the cursor
