@@ -1278,7 +1278,8 @@ export interface PdfApi {
   saveImposedPdf(
     request: ImposePrintRequest & { suggestedName: string },
   ): Promise<{ ok: true; savedPath: string } | { ok: false; error: string }>
-  /** the papers a queue offers for Page Setup ('' = any printer: the standard papers) */
+  /** the papers a queue offers and its default paper, for Page Setup ('' = the system's
+   *  default printer, '*' = any printer: the standard papers) */
   paperSizes(queue: string): Promise<{ sizes: PaperSize[]; defaultName?: string }>
   /** installed printers for the in-app print dialog */
   listPrinters(): Promise<PrinterInfo[]>

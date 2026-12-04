@@ -68,6 +68,29 @@ export function usePrintJob(input: PrintJobInput) {
   // the papers the chosen printer offers (the standard ones for the default
   // printer and the system dialog), for the Paper field and Page Setup
   const [paperSizes, setPaperSizes] = useState<PaperSize[]>([])
+  // a paper the user picked stays; until then the printer's own default paper is used
+  const paperChosenRef = useRef(false)
+  /** Take a printer's papers; the paper follows its default unless the user picked one it has */
+  const takePapers = (r: { sizes: PaperSize[]; defaultName?: string }) => {
+    setPaperSizes(r.sizes)
+    setPrintLayout((l) => {
+      if (paperChosenRef.current && r.sizes.some((p) => p.name === l.paper)) return l
+      if (paperChosenRef.current && l.paper === 'document') return l
+      const paper = r.sizes.find((p) => p.name === r.defaultName) ?? r.sizes[0]
+      return paper
+        ? { ...l, paper: paper.name, paperSize: { width: paper.width, height: paper.height } }
+        : l
+    })
+  }
+  /** The user's paper: a printer paper, or 'document' for each page's own size */
+  const choosePaper = (paper: PaperSize | 'document') => {
+    paperChosenRef.current = true
+    setPrintLayout((l) =>
+      paper === 'document'
+        ? { ...l, paper: 'document', paperSize: undefined }
+        : { ...l, paper: paper.name, paperSize: { width: paper.width, height: paper.height } },
+    )
+  }
   // layouts are drawn from the file, which an on-disk password keeps unreadable here
   const layoutLocked = diskPasswordRef.current !== null
   const [printing, setPrinting] = useState(false)
@@ -87,7 +110,7 @@ export function usePrintJob(input: PrintJobInput) {
     setDriverChoices({})
     setDriverOptions([])
     void loadPaperSizes(name).then((r) => {
-      if (request === driverOptionsRequest.current) setPaperSizes(r.sizes)
+      if (request === driverOptionsRequest.current) takePapers(r)
     })
     if (name && name !== PRINT_SYSTEM_DIALOG && IS_MAC)
       void window.pdfApi
@@ -115,7 +138,7 @@ export function usePrintJob(input: PrintJobInput) {
       .listPrinters()
       .then(setPrinters)
       .catch(() => undefined)
-    void loadPaperSizes(printDevice).then((r) => setPaperSizes(r.sizes))
+    void loadPaperSizes(printDevice).then(takePapers)
   }
 
   /** Print: save first (markups/forms/page ops all into the file), then reload from the file to render, avoiding a destroyed old doc */
@@ -338,6 +361,7 @@ export function usePrintJob(input: PrintJobInput) {
     printPreview,
     paperSizes,
     choosePrinter,
+    choosePaper,
     loadPaperSizes,
   }
 }
