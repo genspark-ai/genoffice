@@ -12,7 +12,25 @@ const EXTRA_BOUND = 0.4
 const MAX_EXTRA_ROWS = 64
 const GRIDLINE_PRECISION_LIMIT = 2 ** 23
 
+interface CacheCanvas {
+  getPixelRatio(): number
+  getContext(): UniverRenderingContext2D
+  getCanvasEle(): HTMLCanvasElement
+}
+
 interface GridlineRenderer {
+  _applyCache(
+    cacheCanvas: CacheCanvas,
+    ctx: UniverRenderingContext2D | undefined,
+    sx?: number,
+    sy?: number,
+    sw?: number,
+    sh?: number,
+    dx?: number,
+    dy?: number,
+    dw?: number,
+    dh?: number,
+  ): void
   getSkeleton(): SpreadsheetSkeleton | undefined
   forceDisableGridlines: boolean
   isPrinting: boolean
@@ -65,13 +83,44 @@ function* distinctBoundaries(
 
 let installed = false
 
-/** Draw distant gridlines in viewport-local coordinates to preserve one-pixel strokes. */
+/** Keep one-pixel gridlines whole: distant ones drawn in viewport-local coordinates, and the
+ * cached sheet copied to the screen on whole device pixels. */
 export function installGridlinePrecision(): void {
   if (installed) return
   const prototype = Spreadsheet.prototype as unknown as GridlineRenderer
   const original = prototype._drawAuxiliary
   if (!original || !prototype._drawGapAreas) return
   installed = true
+  // The viewport paints the sheet into a cache canvas and copies it to the
+  // screen, unsmoothed, at the row-header width times the zoom: Excel for
+  // Mac's 100% draws at 0.75, so a 46px header lands the copy on a half
+  // device pixel (34.5). The GPU copies the quad as two triangles that round
+  // that half pixel apart, and the one-pixel gridlines in the upper triangle
+  // fell between pixels: vertical lines vanished in a diagonal staircase. The
+  // copy keeps its size and lands on whole device pixels instead.
+  const applyCache = prototype._applyCache
+  if (applyCache) {
+    prototype._applyCache = function (cacheCanvas, ctx, sx, sy, sw, sh, dx, dy, dw, dh) {
+      if (!ctx) return
+      const ratio = cacheCanvas.getPixelRatio()
+      const whole = (v = 0) => Math.round(v * ratio) / ratio
+      const width = whole(sw)
+      const height = whole(sh)
+      return applyCache.call(
+        this,
+        cacheCanvas,
+        ctx,
+        whole(sx),
+        whole(sy),
+        width,
+        height,
+        whole(dx),
+        whole(dy),
+        dw === sw ? width : whole(dw),
+        dh === sh ? height : whole(dh),
+      )
+    }
+  }
   prototype._drawAuxiliary = function (ctx) {
     const skeleton = this.getSkeleton()
     const segment = skeleton?.rowColumnSegment
