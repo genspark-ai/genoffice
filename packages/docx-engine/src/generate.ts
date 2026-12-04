@@ -3031,8 +3031,15 @@ function tableCellXml(
   if (cellMerge && !cellMerge.resolved && merge === 'continue' && !rawTcPr.includes('<w:cellMerge'))
     setTcPrChild(children, 'w:cellMerge', cellMergeXml(cellMerge))
   // With borders unmodeled (undefined), leave the raw tcBorders alone; clearing borders
-  // uses explicit none
-  if (cell.borders) setTcPrChild(children, 'w:tcBorders', cellBordersXml(cell.borders))
+  // uses explicit none. An empty set means the cell has no lines of its own any more
+  // (a table style was applied over them): its w:tcBorders goes.
+  if (cell.borders) {
+    setTcPrChild(
+      children,
+      'w:tcBorders',
+      Object.keys(cell.borders).length > 0 ? cellBordersXml(cell.borders) : null,
+    )
+  }
   setTcPrChild(
     children,
     'w:shd',
@@ -3419,12 +3426,15 @@ function tableModelXml(
     model.indentTwips && Math.round(model.indentTwips) !== 0
       ? `<w:tblInd w:w="${Math.round(model.indentTwips)}" w:type="dxa"/>`
       : ''
+  // an empty border set means none of the table's own: a table style draws them
+  const noOwnBorders = !!model.borders && Object.keys(model.borders).length === 0
   let tblPr = resolvedProps(
     originalTblPr ??
-      `<w:tblPr><w:tblW w:w="${totalWidth}" w:type="dxa"/>${tblInd}${borders}</w:tblPr>`,
+      `<w:tblPr><w:tblW w:w="${totalWidth}" w:type="dxa"/>${tblInd}${noOwnBorders ? '' : borders}</w:tblPr>`,
     'w:tblPrChange',
     model.tblPrChange,
   )
+  if (originalTblPr && noOwnBorders) tblPr = setTblPrChild(tblPr, 'w:tblBorders', null)
   // Table style reference: '' = remove, non-empty = replace/insert (tblStyle is the
   // first tblPr child)
   if (model.tblStyleId !== undefined) {

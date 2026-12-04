@@ -24,7 +24,9 @@ describe('table styles in the editor', () => {
   it('renders style-derived header fill and stays byte-identical untouched', async () => {
     const source = await buildDocx({ bodyXml: TABLE, extraStylesXml: STYLE })
     const parsed = await parseDocx(source)
-    expect(parsed.blocks[0].table!.rows[0][0].fill).toBe('4472C4')
+    // the style's header fill is drawn from the style layer, not made the cell's own
+    expect(parsed.blocks[0].table!.rows[0][0].fill).toBeUndefined()
+    expect(parsed.blocks[0].table!.rows[0][0].styleFill).toBe('4472C4')
 
     const editor = new Editor({
       element: document.createElement('div'),
