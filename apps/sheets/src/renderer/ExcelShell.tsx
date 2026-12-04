@@ -3449,17 +3449,20 @@ function Ribbon({
             { value: 'freeze-first-col', label: t('appFreezeFirstCol') },
             { value: 'unfreeze', label: t('appUnfreeze') },
           ])}
-          <div className="row-stack">
-            <button
-              className={`styles-row as-button${splitActive ? ' active' : ''}`}
-              aria-pressed={splitActive}
-              data-tip={t('appSplitTip')}
-              onClick={() => onCommand('toggle-split')}
-            >
+          {/* Split as a tall button beside Freeze Panes, pressed while on */}
+          <button
+            className={`ribbon-tool as-button large${splitActive ? ' is-current' : ''}`}
+            aria-pressed={splitActive}
+            data-tip={t('appSplitTip')}
+            onClick={() => onCommand('toggle-split')}
+          >
+            <span className="tool-icon-row">
               <ToolSymbol symbol="⊞" />
-              {t('appSplit')}
-            </button>
-          </div>
+            </span>
+            <span>
+              <strong>{t('appSplit')}</strong>
+            </span>
+          </button>
         </RibbonGroup>
       </div>
     )
