@@ -14,17 +14,11 @@ const RATIO_MAX = 4
  * on a Mac, 37 rows where Excel shows 53. On a Mac the percent the user sees,
  * and the one the file saves (sheetView/@zoomScale), stay Excel's, and Univer
  * draws at three quarters of it.
- *
- * Only on a Retina screen (two or more device pixels per point): on a one-
- * pixel-per-point monitor three quarters puts the one-pixel gridlines on
- * quarter pixels, and Chromium drops whole runs of the vertical ones. The
- * base is read once, when the window opens.
  */
 export function sheetZoomBase(
   platform: string = typeof navigator === 'undefined' ? '' : navigator.platform,
-  pixelRatio: number = typeof window === 'undefined' ? 2 : window.devicePixelRatio,
 ): number {
-  return /mac/i.test(platform) && pixelRatio >= 2 ? 0.75 : 1
+  return /mac/i.test(platform) ? 0.75 : 1
 }
 
 export const SHEET_ZOOM_BASE = sheetZoomBase()
