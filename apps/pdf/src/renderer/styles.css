@@ -203,7 +203,8 @@ button {
 
 .ribbon {
   flex-shrink: 0;
-  background: var(--chrome-bg);
+  /* Office's grey chrome; the command band sits on it as a raised card */
+  background: var(--ribbon-frame-bg);
   border-bottom: 1px solid var(--border-strong);
   user-select: none;
 }
@@ -311,6 +312,10 @@ button {
      padding, keeping the 80px band and the content area unchanged; Chromium
      paints a thumb only while the row actually overflows. */
   padding-bottom: 1px;
+  margin: 2px 8px 6px;
+  border-radius: 8px;
+  background: var(--chrome-bg);
+  box-shadow: var(--ribbon-card-shadow);
 }
 
 .ribbon-body::-webkit-scrollbar {
