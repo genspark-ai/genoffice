@@ -177,6 +177,15 @@ export interface AiProviderMeta {
   needsCliPath?: boolean
   /** the settings page refreshes `models` from the vendor's own /models route; the shipped list is the offline fallback */
   liveModels?: boolean
+  /** keep the shipped `models` in a separate recommended section when `liveModels` returns discovered ids */
+  separateDiscoveredModels?: boolean
+}
+
+export interface PartitionedModels {
+  /** Curated built-in models kept intact as the recommended group. */
+  recommended: string[]
+  /** Discovered model ids not already in `recommended`, deduped in server order. */
+  discovered: string[]
 }
 
 /** Image generation / media analysis backends (separate from the chat provider) */

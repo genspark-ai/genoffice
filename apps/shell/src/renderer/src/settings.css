@@ -1013,9 +1013,17 @@
   align-items: center;
 }
 
-.set-ai-endpoint-row .set-dd {
+.set-ai-endpoint-row .set-dd,
+.set-ai-endpoint-row .set-input {
   flex: 1;
   min-width: 0;
+}
+
+.set-dd-section {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  letter-spacing: 0.02em;
 }
 
 /* ── custom endpoint profile pane ── */
@@ -1143,7 +1151,8 @@
     justify-content: flex-end;
   }
 
-  .set-pane-ai-model .set-ai-endpoint-row .set-dd {
+  .set-pane-ai-model .set-ai-endpoint-row .set-dd,
+  .set-pane-ai-model .set-ai-endpoint-row .set-input {
     flex: 1 1 100%;
   }
 }

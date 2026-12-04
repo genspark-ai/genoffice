@@ -85,6 +85,9 @@ describe('provider registry', () => {
 
   it('routes GPT-5.4+ and GPT-6 to the Responses API and older ids to Chat Completions', () => {
     for (const model of [
+      'gpt-6.2-astra',
+      'gpt-6.2-sol',
+      'gpt-6.2-pro',
       'gpt-6.1-terra',
       'gpt-6.1-sol',
       'gpt-6-astra',

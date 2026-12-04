@@ -48,12 +48,13 @@ export function reconcileActiveIndex(
   return forward >= 0 ? forward : nextEnabledIndex(options, Math.min(start, options.length - 1), -1)
 }
 
-export function filterOptions<T extends { readonly value: string; readonly label: string }>(
-  options: ReadonlyArray<T>,
-  query: string,
-): T[] {
+export function filterOptions<
+  T extends { readonly value: string; readonly label: string; readonly disabled?: boolean },
+>(options: ReadonlyArray<T>, query: string): T[] {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean)
+  if (terms.length === 0) return [...options]
   return options.filter((o) => {
+    if (o.disabled) return false
     const hay = `${o.value} ${o.label}`.toLowerCase()
     return terms.every((term) => hay.includes(term))
   })

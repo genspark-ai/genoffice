@@ -9,6 +9,7 @@ import {
   cloudToolsEnabled,
   defaultAiSettings,
   maxOutputTokensOf,
+  partitionLiveModels,
   resolveAiSettings,
 } from '../src/providers'
 import type { AiProviderId } from '../src/types'
@@ -193,6 +194,36 @@ describe('provider model catalog', () => {
     const gemini = AI_PROVIDERS.find((provider) => provider.id === 'gemini')!
     expect(gemini.models.slice(0, 2)).toEqual(['gemini-4-argon', 'gemini-3.8-flash'])
     expect(gemini.defaultModel).toBe('gemini-3.8-flash')
+  })
+
+  it('includes gpt-6.2-sol and gpt-6.2-astra in OpenAI and enables separated live model discovery', () => {
+    const openai = AI_PROVIDERS.find((provider) => provider.id === 'openai')!
+    expect(openai.models).toContain('gpt-6.2-sol')
+    expect(openai.models).toContain('gpt-6.2-astra')
+    expect(openai.models).toContain(openai.defaultModel)
+    expect(openai.liveModels).toBe(true)
+    expect(openai.separateDiscoveredModels).toBe(true)
+  })
+})
+
+describe('partitionLiveModels', () => {
+  it('keeps recommended models separate and deduplicates discovered ids in server order', () => {
+    expect(
+      partitionLiveModels(
+        ['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra'],
+        ['gpt-6.2-sol', 'gpt-6.2-pro', '  ', 'dall-e-3', 'gpt-6.2-pro', ' gpt-6.1-terra '],
+      ),
+    ).toEqual({
+      recommended: ['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra'],
+      discovered: ['gpt-6.2-pro', 'dall-e-3'],
+    })
+  })
+
+  it('preserves the bundled recommended list when discovery returns empty', () => {
+    expect(partitionLiveModels(['gpt-6.2-astra', 'gpt-6.2-sol'], [])).toEqual({
+      recommended: ['gpt-6.2-astra', 'gpt-6.2-sol'],
+      discovered: [],
+    })
   })
 })
 
