@@ -8,6 +8,7 @@ import {
   multipleCell,
   multipleGrid,
   planPrintSheets,
+  posterTiles,
   sanitizePrintLayout,
   type PrintLayout,
 } from '../src/shared/print-layout'
@@ -154,7 +155,7 @@ describe('isPlainLayout and sanitizePrintLayout', () => {
   it('falls back to the default for anything malformed', () => {
     expect(sanitizePrintLayout(null)).toEqual(DEFAULT_PRINT_LAYOUT)
     const s = sanitizePrintLayout({
-      mode: 'poster',
+      mode: 'tile',
       perSheet: 99,
       paper: 'A4',
       binding: 'right',
@@ -165,5 +166,40 @@ describe('isPlainLayout and sanitizePrintLayout', () => {
     expect(s.paper).toBe('A4')
     expect(s.binding).toBe('right')
     expect(s.sheetFrom).toBe(2)
+  })
+})
+
+describe('planPrintSheets: poster', () => {
+  it('spreads a page at 200% over 2 by 2 sheets of its paper, top-left tile first', () => {
+    const sheets = planPrintSheets([A4], layout({ mode: 'poster', posterScale: 200 }))
+    expect(sheets).toHaveLength(4)
+    const [first, second, third] = sheets
+    // the top-left tile shows the page's top-left corner: the page's top edge at the sheet's top
+    expect(first!.items[0]!.x).toBeCloseTo(0)
+    expect(first!.items[0]!.y + A4.height * 2).toBeCloseTo(A4.height)
+    expect(second!.items[0]!.x).toBeCloseTo(-A4.width)
+    expect(third!.items[0]!.y).toBeCloseTo(first!.items[0]!.y + A4.height)
+  })
+
+  it('adds tiles for the overlap, and the cut marks and labels asked for', () => {
+    expect(posterTiles(A4.width * 2, A4.height * 2, A4, 36)).toMatchObject({ cols: 3, rows: 3 })
+    const sheets = planPrintSheets(
+      [A4],
+      layout({
+        mode: 'poster',
+        posterScale: 200,
+        posterOverlap: 36,
+        posterCutMarks: true,
+        posterLabels: true,
+      }),
+    )
+    expect(sheets).toHaveLength(9)
+    expect(sheets[0]!.lines).toHaveLength(2)
+    expect(sheets[8]!.lines).toHaveLength(0)
+    expect(sheets[1]!.label?.text).toBe('1 (1,2)')
+  })
+
+  it('prints a page that fits on one sheet as one tile', () => {
+    expect(planPrintSheets([A4], layout({ mode: 'poster', posterScale: 100 }))).toHaveLength(1)
   })
 })

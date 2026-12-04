@@ -68,6 +68,23 @@ describe('imposePrintPdf', () => {
     expect(width).toBeGreaterThan(height)
   })
 
+  it('tiles a poster and writes its labels', async () => {
+    const doc = await sample(1)
+    const bytes = await imposePrintPdf(
+      await doc.save(),
+      undefined,
+      layout({
+        mode: 'poster',
+        posterScale: 200,
+        posterLabels: true,
+        posterCutMarks: true,
+        posterOverlap: 18,
+      }),
+    )
+    const out = await PDFDocument.load(bytes)
+    expect(out.getPageCount()).toBe(9)
+  })
+
   it('refuses a selection with no pages in the document', async () => {
     const doc = await sample(2)
     await expect(imposePrintPdf(await doc.save(), [9], DEFAULT_PRINT_LAYOUT)).rejects.toThrow()

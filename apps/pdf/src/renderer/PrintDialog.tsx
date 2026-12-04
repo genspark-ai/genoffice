@@ -1,8 +1,15 @@
-/** The PDF print dialog; every field comes off usePrintJob's return value, it owns no state. */
-import { useI18n } from './i18n/locale'
+/**
+ * The PDF print dialog, laid out as Acrobat's: printer, copies and grayscale on
+ * top; Pages to Print, Page Sizing & Handling, Orientation and Comments & Forms
+ * down the left; a preview of the printed sheets on the right. Every field
+ * comes off usePrintJob's return value; the dialog owns only what is open.
+ */
+import { useState } from 'react'
+import { useI18n, type StringKey } from './i18n/locale'
 import { IS_MAC, PRINT_DUPLEX_MODES, PRINT_SYSTEM_DIALOG, type PrintJobApi } from './usePrintJob'
 import type { PageParity } from './print'
 import type { PrintDuplex } from '../shared/ipc'
+import { PrintPreview } from './PrintPreview'
 import {
   PER_SHEET_CHOICES,
   type BookletBinding,
@@ -10,14 +17,13 @@ import {
   type MultipleOrder,
   type PrintLayout,
   type PrintMode,
-  type PrintOrientation,
   type PrintPaper,
   type PrintSizing,
 } from '../shared/print-layout'
-import type { StringKey } from './i18n/locale'
 
 const MODES: [PrintMode, StringKey][] = [
   ['size', 'printModeSize'],
+  ['poster', 'printModePoster'],
   ['multiple', 'printModeMultiple'],
   ['booklet', 'printModeBooklet'],
 ]
@@ -42,48 +48,35 @@ const BINDINGS: [BookletBinding, StringKey][] = [
   ['left', 'printBindingLeft'],
   ['right', 'printBindingRight'],
 ]
-const ORIENTATIONS: [PrintOrientation, StringKey][] = [
-  ['auto', 'printOrientationAuto'],
-  ['portrait', 'printOrientationPortrait'],
-  ['landscape', 'printOrientationLandscape'],
-]
 const PAPERS: PrintPaper[] = ['document', 'A4', 'A3', 'A5', 'Letter', 'Legal']
+const POINTS_PER_MM = 72 / 25.4
 
-/** Acrobat's Page Sizing & Handling column: mode, its options, orientation, paper, comments */
-function PrintLayoutFields({ print }: { print: PrintJobApi }) {
+const clampInt = (value: string, lo: number, hi: number, fallback: number): number => {
+  const n = Math.round(Number(value))
+  return Number.isFinite(n) && value.trim() !== '' ? Math.min(hi, Math.max(lo, n)) : fallback
+}
+
+/** One of the dialog's boxed groups */
+function Section({ title, children }: { title?: string; children: React.ReactNode }) {
+  return (
+    <section className="pdf-print-section">
+      {title && <div className="pdf-print-section-title">{title}</div>}
+      {children}
+    </section>
+  )
+}
+
+/** The options of the chosen Page Sizing & Handling mode */
+function ModeFields({ print }: { print: PrintJobApi }) {
   const { t } = useI18n()
   const layout = print.printLayout
   const set = (patch: Partial<PrintLayout>) => print.setPrintLayout((l) => ({ ...l, ...patch }))
-  const locked = print.layoutLocked
   const sheets = print.printBookletSheets
-  const sheetNumber = (value: string, fallback: number) => {
-    const n = Math.round(Number(value))
-    return Number.isFinite(n) ? Math.min(sheets, Math.max(1, n)) : fallback
-  }
-  return (
-    <fieldset className="pdf-print-layout" disabled={locked}>
-      <div className="pdf-modal-subtitle">{t('printLayoutTitle')}</div>
-      <div
-        className="pdf-modal-actions merge-pages-options"
-        role="radiogroup"
-        aria-label={t('printLayoutTitle')}
-      >
-        {MODES.map(([mode, label]) => (
-          <button
-            key={mode}
-            type="button"
-            role="radio"
-            aria-checked={layout.mode === mode}
-            className={`pdf-modal-btn${layout.mode === mode ? ' primary' : ''}`}
-            onClick={() => set({ mode })}
-          >
-            {t(label)}
-          </button>
-        ))}
-      </div>
-      {layout.mode === 'size' &&
-        SIZINGS.map(([sizing, label]) => (
-          <label key={sizing} className="pdf-modal-row">
+  if (layout.mode === 'size')
+    return (
+      <div className="pdf-print-options">
+        {SIZINGS.map(([sizing, label]) => (
+          <label key={sizing} className="pdf-print-inline">
             <input
               type="radio"
               name="print-sizing"
@@ -92,193 +85,211 @@ function PrintLayoutFields({ print }: { print: PrintJobApi }) {
             />
             <span>{t(label)}</span>
             {sizing === 'custom' && (
-              <input
-                className="pdf-modal-input pdf-print-number"
-                type="number"
-                min={1}
-                max={1000}
-                value={layout.customScale}
-                disabled={layout.sizing !== 'custom'}
-                aria-label={t('printSizingCustom')}
-                onChange={(e) =>
-                  set({
-                    customScale: Math.min(
-                      1000,
-                      Math.max(1, Math.round(Number(e.target.value)) || 100),
-                    ),
-                  })
-                }
-              />
+              <>
+                <input
+                  className="pdf-modal-input pdf-print-number"
+                  type="number"
+                  min={1}
+                  max={1000}
+                  value={layout.customScale}
+                  disabled={layout.sizing !== 'custom'}
+                  aria-label={t('printSizingCustom')}
+                  onChange={(e) =>
+                    set({ customScale: clampInt(e.target.value, 1, 1000, layout.customScale) })
+                  }
+                />
+                <span className="pdf-print-unit">%</span>
+              </>
             )}
-            {sizing === 'custom' && <span className="pdf-print-unit">%</span>}
           </label>
         ))}
-      {layout.mode === 'multiple' && (
-        <>
-          <label className="pdf-modal-row pdf-print-field">
-            <span>{t('printPerSheet')}</span>
-            <select
-              className="pdf-modal-input"
-              value={layout.perSheet}
-              onChange={(e) => set({ perSheet: Number(e.target.value) })}
-            >
-              {PER_SHEET_CHOICES.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="pdf-modal-row pdf-print-field">
-            <span>{t('printPageOrder')}</span>
-            <select
-              className="pdf-modal-input"
-              value={layout.order}
-              onChange={(e) => set({ order: e.target.value as MultipleOrder })}
-            >
-              {ORDERS.map(([order, label]) => (
-                <option key={order} value={order}>
-                  {t(label)}
-                </option>
-              ))}
-            </select>
+      </div>
+    )
+  if (layout.mode === 'poster')
+    return (
+      <div className="pdf-print-options">
+        <label className="pdf-print-field">
+          <span>{t('printPosterScale')}</span>
+          <span className="pdf-print-inline">
+            <input
+              className="pdf-modal-input pdf-print-number"
+              type="number"
+              min={1}
+              max={1000}
+              value={layout.posterScale}
+              onChange={(e) =>
+                set({ posterScale: clampInt(e.target.value, 1, 1000, layout.posterScale) })
+              }
+            />
+            <span className="pdf-print-unit">%</span>
+          </span>
+        </label>
+        <label className="pdf-print-field">
+          <span>{t('printPosterOverlap')}</span>
+          <span className="pdf-print-inline">
+            <input
+              className="pdf-modal-input pdf-print-number"
+              type="number"
+              min={0}
+              max={50}
+              value={Math.round(layout.posterOverlap / POINTS_PER_MM)}
+              onChange={(e) =>
+                set({
+                  posterOverlap:
+                    clampInt(e.target.value, 0, 50, layout.posterOverlap / POINTS_PER_MM) *
+                    POINTS_PER_MM,
+                })
+              }
+            />
+            <span className="pdf-print-unit">mm</span>
+          </span>
+        </label>
+        <div className="pdf-print-checks">
+          <label className="pdf-modal-check">
+            <input
+              type="checkbox"
+              checked={layout.posterCutMarks}
+              onChange={(e) => set({ posterCutMarks: e.target.checked })}
+            />
+            {t('printPosterCutMarks')}
           </label>
           <label className="pdf-modal-check">
             <input
               type="checkbox"
-              checked={layout.pageBorder}
-              onChange={(e) => set({ pageBorder: e.target.checked })}
+              checked={layout.posterLabels}
+              onChange={(e) => set({ posterLabels: e.target.checked })}
             />
-            {t('printPageBorder')}
+            {t('printPosterLabels')}
           </label>
-        </>
-      )}
-      {layout.mode === 'booklet' && (
-        <>
-          <label className="pdf-modal-row pdf-print-field">
-            <span>{t('printBookletSubset')}</span>
-            <select
-              className="pdf-modal-input"
-              value={layout.bookletSubset}
-              onChange={(e) => set({ bookletSubset: e.target.value as BookletSubset })}
-            >
-              {SUBSETS.map(([subset, label]) => (
-                <option key={subset} value={subset}>
-                  {t(label)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="pdf-modal-row pdf-print-field">
-            <span>{t('printBookletSheets')}</span>
-            <span className="pdf-print-sheets">
-              <input
-                className="pdf-modal-input pdf-print-number"
-                type="number"
-                min={1}
-                max={sheets}
-                value={layout.sheetFrom ?? 1}
-                aria-label={t('printBookletSheets')}
-                onChange={(e) => set({ sheetFrom: sheetNumber(e.target.value, 1) })}
-              />
-              <span>–</span>
-              <input
-                className="pdf-modal-input pdf-print-number"
-                type="number"
-                min={1}
-                max={sheets}
-                value={Math.min(layout.sheetTo ?? sheets, sheets)}
-                aria-label={t('printBookletSheets')}
-                onChange={(e) => set({ sheetTo: sheetNumber(e.target.value, sheets) })}
-              />
-              <span className="pdf-print-unit">{t('printBookletSheetsOf', { n: sheets })}</span>
-            </span>
-          </div>
-          <label className="pdf-modal-row pdf-print-field">
-            <span>{t('printBinding')}</span>
-            <select
-              className="pdf-modal-input"
-              value={layout.binding}
-              onChange={(e) => set({ binding: e.target.value as BookletBinding })}
-            >
-              {BINDINGS.map(([binding, label]) => (
-                <option key={binding} value={binding}>
-                  {t(label)}
-                </option>
-              ))}
-            </select>
-          </label>
-          {layout.bookletSubset === 'both' && (
-            <div className="pdf-modal-hint">{t('printBookletDuplexHint')}</div>
-          )}
-        </>
-      )}
-      <div className="pdf-print-divider" />
-      {layout.mode !== 'booklet' && (
-        <label className="pdf-modal-row pdf-print-field">
-          <span>{t('printOrientation')}</span>
+        </div>
+      </div>
+    )
+  if (layout.mode === 'multiple')
+    return (
+      <div className="pdf-print-options">
+        <label className="pdf-print-field">
+          <span>{t('printPerSheet')}</span>
           <select
             className="pdf-modal-input"
-            value={layout.orientation}
-            onChange={(e) => set({ orientation: e.target.value as PrintOrientation })}
+            value={layout.perSheet}
+            onChange={(e) => set({ perSheet: Number(e.target.value) })}
           >
-            {ORIENTATIONS.map(([orientation, label]) => (
-              <option key={orientation} value={orientation}>
+            {PER_SHEET_CHOICES.map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="pdf-print-field">
+          <span>{t('printPageOrder')}</span>
+          <select
+            className="pdf-modal-input"
+            value={layout.order}
+            onChange={(e) => set({ order: e.target.value as MultipleOrder })}
+          >
+            {ORDERS.map(([order, label]) => (
+              <option key={order} value={order}>
                 {t(label)}
               </option>
             ))}
           </select>
         </label>
-      )}
-      <label className="pdf-modal-row pdf-print-field">
-        <span>{t('printPaper')}</span>
+        <label className="pdf-modal-check">
+          <input
+            type="checkbox"
+            checked={layout.pageBorder}
+            onChange={(e) => set({ pageBorder: e.target.checked })}
+          />
+          {t('printPageBorder')}
+        </label>
+      </div>
+    )
+  return (
+    <div className="pdf-print-options">
+      <label className="pdf-print-field">
+        <span>{t('printBookletSubset')}</span>
         <select
           className="pdf-modal-input"
-          value={layout.paper}
-          onChange={(e) => set({ paper: e.target.value as PrintPaper })}
+          value={layout.bookletSubset}
+          onChange={(e) => set({ bookletSubset: e.target.value as BookletSubset })}
         >
-          {PAPERS.map((paper) => (
-            <option key={paper} value={paper}>
-              {paper === 'document' ? t('printPaperDocument') : paper}
+          {SUBSETS.map(([subset, label]) => (
+            <option key={subset} value={subset}>
+              {t(label)}
             </option>
           ))}
         </select>
       </label>
-      <label className="pdf-modal-row pdf-print-field">
-        <span>{t('printMarkups')}</span>
+      <div className="pdf-print-field">
+        <span>{t('printBookletSheets')}</span>
+        <span className="pdf-print-inline">
+          <input
+            className="pdf-modal-input pdf-print-number"
+            type="number"
+            min={1}
+            max={sheets}
+            value={Math.min(layout.sheetFrom ?? 1, sheets)}
+            aria-label={t('printBookletSheets')}
+            onChange={(e) => set({ sheetFrom: clampInt(e.target.value, 1, sheets, 1) })}
+          />
+          <span>–</span>
+          <input
+            className="pdf-modal-input pdf-print-number"
+            type="number"
+            min={1}
+            max={sheets}
+            value={Math.min(layout.sheetTo ?? sheets, sheets)}
+            aria-label={t('printBookletSheets')}
+            onChange={(e) => set({ sheetTo: clampInt(e.target.value, 1, sheets, sheets) })}
+          />
+          <span className="pdf-print-unit">{t('printBookletSheetsOf', { n: sheets })}</span>
+        </span>
+      </div>
+      <label className="pdf-print-field">
+        <span>{t('printBinding')}</span>
         <select
           className="pdf-modal-input"
-          value={layout.markups ? 'on' : 'off'}
-          onChange={(e) => set({ markups: e.target.value === 'on' })}
+          value={layout.binding}
+          onChange={(e) => set({ binding: e.target.value as BookletBinding })}
         >
-          <option value="on">{t('printMarkupsOn')}</option>
-          <option value="off">{t('printMarkupsOff')}</option>
+          {BINDINGS.map(([binding, label]) => (
+            <option key={binding} value={binding}>
+              {t(label)}
+            </option>
+          ))}
         </select>
       </label>
-      <label className="pdf-modal-check">
-        <input
-          type="checkbox"
-          checked={layout.reverse}
-          onChange={(e) => set({ reverse: e.target.checked })}
-        />
-        {t('printReverse')}
-      </label>
-      {locked && <div className="pdf-modal-hint">{t('printLayoutLocked')}</div>}
-    </fieldset>
+      {layout.bookletSubset === 'both' && (
+        <div className="pdf-modal-hint">{t('printBookletDuplexHint')}</div>
+      )}
+    </div>
   )
 }
 
 export function PrintDialog({ print }: { print: PrintJobApi }) {
   const { t } = useI18n()
+  const [moreOptions, setMoreOptions] = useState(false)
+  const [advanced, setAdvanced] = useState(false)
   // the mask covers the whole app, so mount only when open
   if (!print.printDlg) return null
+  const layout = print.printLayout
+  const set = (patch: Partial<PrintLayout>) => print.setPrintLayout((l) => ({ ...l, ...patch }))
+  const systemDialog = print.printDevice === PRINT_SYSTEM_DIALOG
+  const locked = print.layoutLocked
   return (
     <div className="pdf-modal-mask" onClick={() => print.setPrintDlg(false)}>
-      <div className="pdf-modal pdf-print-modal" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="pdf-modal pdf-print-modal"
+        role="dialog"
+        aria-label={t('print')}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="pdf-modal-title">{t('print')}</div>
-        <div className="pdf-print-columns">
-          <div className="pdf-print-column">
-            <label className="pdf-modal-row pdf-print-field">
+
+        <Section>
+          <div className="pdf-print-row">
+            <label className="pdf-print-field pdf-print-grow">
               <span>{t('printPrinter')}</span>
               <select
                 className="pdf-modal-input"
@@ -310,56 +321,20 @@ export function PrintDialog({ print }: { print: PrintJobApi }) {
                 <option value={PRINT_SYSTEM_DIALOG}>{t('printSystemDialog')}</option>
               </select>
             </label>
-            <div className="pdf-modal-row pdf-print-field">
-              <label className="pdf-print-copies">
-                <span>{t('printCopies')}</span>
-                <input
-                  className="pdf-modal-input"
-                  type="number"
-                  min={1}
-                  max={999}
-                  value={print.printCopies}
-                  disabled={print.printDevice === PRINT_SYSTEM_DIALOG}
-                  onChange={(e) =>
-                    print.setPrintCopies(
-                      Math.min(999, Math.max(1, Math.round(Number(e.target.value)) || 1)),
-                    )
-                  }
-                />
-              </label>
-              <label className="pdf-modal-check">
-                <input
-                  type="checkbox"
-                  checked={print.printCollate}
-                  disabled={print.printDevice === PRINT_SYSTEM_DIALOG || print.printCopies < 2}
-                  onChange={(e) => print.setPrintCollate(e.target.checked)}
-                />
-                {t('printCollate')}
-              </label>
-            </div>
-            <label className="pdf-modal-row pdf-print-field">
-              <span>{t('printDuplex')}</span>
-              <select
-                className="pdf-modal-input"
-                value={print.printDuplex}
-                disabled={print.printDevice === PRINT_SYSTEM_DIALOG}
-                onChange={(e) => print.setPrintDuplex(e.target.value as PrintDuplex)}
+            {print.driverOptions.length > 0 && (
+              <button
+                type="button"
+                className={`pdf-modal-btn${advanced ? ' primary' : ''}`}
+                aria-expanded={advanced}
+                onClick={() => setAdvanced((v) => !v)}
               >
-                {PRINT_DUPLEX_MODES.map((m) => (
-                  <option key={m} value={m}>
-                    {t(
-                      m === 'simplex'
-                        ? 'printDuplexOff'
-                        : m === 'longEdge'
-                          ? 'printDuplexLong'
-                          : 'printDuplexShort',
-                    )}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {print.driverOptions.map((group) => (
-              <label key={group.name} className="pdf-modal-row pdf-print-field">
+                {t('printAdvanced')}
+              </button>
+            )}
+          </div>
+          {advanced &&
+            print.driverOptions.map((group) => (
+              <label key={group.name} className="pdf-print-field">
                 <span>{group.translation}</span>
                 <select
                   className="pdf-modal-input"
@@ -376,77 +351,29 @@ export function PrintDialog({ print }: { print: PrintJobApi }) {
                 </select>
               </label>
             ))}
-            <div className="pdf-print-divider" />
-            <label className="pdf-modal-row">
+          <div className="pdf-print-row">
+            <label className="pdf-print-inline">
+              <span>{t('printCopies')}</span>
               <input
-                type="radio"
-                name="print-range"
-                checked={print.printMode === 'all'}
-                onChange={() => {
-                  print.setPrintMode('all')
-                  print.setPrintInvalid(false)
-                }}
+                className="pdf-modal-input pdf-print-number"
+                type="number"
+                min={1}
+                max={999}
+                value={print.printCopies}
+                disabled={systemDialog}
+                onChange={(e) => print.setPrintCopies(clampInt(e.target.value, 1, 999, 1))}
               />
-              <span>{t('printRangeAll')}</span>
             </label>
-            <label className="pdf-modal-row">
-              <input
-                type="radio"
-                name="print-range"
-                checked={print.printMode === 'current'}
-                onChange={() => {
-                  print.setPrintMode('current')
-                  print.setPrintInvalid(false)
-                }}
-              />
-              <span>
-                {t('printRangeCurrent')} ({print.printCurrentPage})
-              </span>
-            </label>
-            <label className="pdf-modal-row">
-              <input
-                type="radio"
-                name="print-range"
-                checked={print.printMode === 'custom'}
-                onChange={() => print.setPrintMode('custom')}
-              />
-              <span>{t('printRangeCustom')}</span>
-            </label>
-            {print.printMode === 'custom' && (
-              <input
-                className={`pdf-modal-input${print.printInvalid ? ' invalid' : ''}`}
-                value={print.printInput}
-                placeholder={t('printRangeHint')}
-                autoFocus
-                onChange={(e) => {
-                  print.setPrintInput(e.target.value)
-                  print.setPrintInvalid(false)
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') print.confirmPrint()
-                  else if (e.key === 'Escape') print.setPrintDlg(false)
-                }}
-              />
-            )}
-            <label className="pdf-modal-row pdf-print-field">
-              <span>{t('printSubset')}</span>
-              <select
-                className="pdf-modal-input"
-                value={print.printParity}
-                onChange={(e) => {
-                  print.setPrintParity(e.target.value as PageParity)
-                  print.setPrintInvalid(false)
-                }}
-              >
-                <option value="all">{t('printSubsetAll')}</option>
-                <option value="odd">{t('printSubsetOdd')}</option>
-                <option value="even">{t('printSubsetEven')}</option>
-              </select>
-            </label>
-            {print.printInvalid && print.printMode !== 'custom' && (
-              <div className="pdf-modal-hint pdf-print-empty">{t('printSubsetEmpty')}</div>
-            )}
             <label className="pdf-modal-check">
+              <input
+                type="checkbox"
+                checked={print.printCollate}
+                disabled={systemDialog || print.printCopies < 2}
+                onChange={(e) => print.setPrintCollate(e.target.checked)}
+              />
+              {t('printCollate')}
+            </label>
+            <label className="pdf-modal-check pdf-print-push">
               <input
                 type="checkbox"
                 checked={print.printGrayscale}
@@ -455,22 +382,233 @@ export function PrintDialog({ print }: { print: PrintJobApi }) {
               {t('printGrayscale')}
             </label>
           </div>
-          <div className="pdf-print-column">
-            <PrintLayoutFields print={print} />
+          <div className="pdf-print-row">
+            <label className="pdf-print-field pdf-print-grow">
+              <span>{t('printDuplex')}</span>
+              <select
+                className="pdf-modal-input"
+                value={print.printDuplex}
+                disabled={systemDialog}
+                onChange={(e) => print.setPrintDuplex(e.target.value as PrintDuplex)}
+              >
+                {PRINT_DUPLEX_MODES.map((m) => (
+                  <option key={m} value={m}>
+                    {t(
+                      m === 'simplex'
+                        ? 'printDuplexOff'
+                        : m === 'longEdge'
+                          ? 'printDuplexLong'
+                          : 'printDuplexShort',
+                    )}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="pdf-print-field pdf-print-grow">
+              <span>{t('printPaper')}</span>
+              <select
+                className="pdf-modal-input"
+                value={layout.paper}
+                disabled={locked}
+                onChange={(e) => set({ paper: e.target.value as PrintPaper })}
+              >
+                {PAPERS.map((paper) => (
+                  <option key={paper} value={paper}>
+                    {paper === 'document' ? t('printPaperDocument') : paper}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
+        </Section>
+
+        <div className="pdf-print-body">
+          <div className="pdf-print-column">
+            <Section title={t('printPagesToPrint')}>
+              <div className="pdf-print-row">
+                <label className="pdf-print-inline">
+                  <input
+                    type="radio"
+                    name="print-range"
+                    checked={print.printMode === 'all'}
+                    onChange={() => {
+                      print.setPrintMode('all')
+                      print.setPrintInvalid(false)
+                    }}
+                  />
+                  <span>{t('printPagesAll')}</span>
+                </label>
+                <label className="pdf-print-inline">
+                  <input
+                    type="radio"
+                    name="print-range"
+                    checked={print.printMode === 'current'}
+                    onChange={() => {
+                      print.setPrintMode('current')
+                      print.setPrintInvalid(false)
+                    }}
+                  />
+                  <span>
+                    {t('printPagesCurrent')} ({print.printCurrentPage})
+                  </span>
+                </label>
+                <label className="pdf-print-inline pdf-print-grow">
+                  <input
+                    type="radio"
+                    name="print-range"
+                    checked={print.printMode === 'custom'}
+                    onChange={() => print.setPrintMode('custom')}
+                  />
+                  <span>{t('printPagesRange')}</span>
+                  <input
+                    className={`pdf-modal-input${print.printInvalid && print.printMode === 'custom' ? ' invalid' : ''}`}
+                    value={print.printInput}
+                    placeholder={t('printRangeHint')}
+                    onFocus={() => print.setPrintMode('custom')}
+                    onChange={(e) => {
+                      print.setPrintMode('custom')
+                      print.setPrintInput(e.target.value)
+                      print.setPrintInvalid(false)
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') print.confirmPrint()
+                      else if (e.key === 'Escape') print.setPrintDlg(false)
+                    }}
+                  />
+                </label>
+              </div>
+              <button
+                type="button"
+                className="pdf-print-disclosure"
+                aria-expanded={moreOptions}
+                onClick={() => setMoreOptions((v) => !v)}
+              >
+                <span className={`pdf-print-caret${moreOptions ? ' open' : ''}`}>▸</span>
+                {t('printMoreOptions')}
+              </button>
+              {moreOptions && (
+                <div className="pdf-print-options">
+                  <label className="pdf-print-field">
+                    <span>{t('printOddEven')}</span>
+                    <select
+                      className="pdf-modal-input"
+                      value={print.printParity}
+                      onChange={(e) => {
+                        print.setPrintParity(e.target.value as PageParity)
+                        print.setPrintInvalid(false)
+                      }}
+                    >
+                      <option value="all">{t('printSubsetAll')}</option>
+                      <option value="odd">{t('printSubsetOdd')}</option>
+                      <option value="even">{t('printSubsetEven')}</option>
+                    </select>
+                  </label>
+                  <label className="pdf-modal-check">
+                    <input
+                      type="checkbox"
+                      checked={layout.reverse}
+                      disabled={locked}
+                      onChange={(e) => set({ reverse: e.target.checked })}
+                    />
+                    {t('printReverse')}
+                  </label>
+                </div>
+              )}
+              {print.printInvalid && (
+                <div className="pdf-modal-hint pdf-print-empty">{t('printSubsetEmpty')}</div>
+              )}
+            </Section>
+
+            <fieldset className="pdf-print-fieldset" disabled={locked}>
+              <Section title={t('printLayoutTitle')}>
+                <div
+                  className="pdf-print-modes"
+                  role="radiogroup"
+                  aria-label={t('printLayoutTitle')}
+                >
+                  {MODES.map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      role="radio"
+                      aria-checked={layout.mode === mode}
+                      className={`pdf-print-mode${layout.mode === mode ? ' active' : ''}`}
+                      onClick={() => set({ mode })}
+                    >
+                      {t(label)}
+                    </button>
+                  ))}
+                </div>
+                <ModeFields print={print} />
+              </Section>
+
+              {layout.mode !== 'booklet' && (
+                <Section title={t('printOrientation')}>
+                  <div className="pdf-print-row">
+                    <label className="pdf-print-inline">
+                      <input
+                        type="radio"
+                        name="print-orientation"
+                        checked={layout.orientation === 'portrait'}
+                        disabled={layout.orientation === 'auto'}
+                        onChange={() => set({ orientation: 'portrait' })}
+                      />
+                      <span>{t('printOrientationPortrait')}</span>
+                    </label>
+                    <label className="pdf-print-inline">
+                      <input
+                        type="radio"
+                        name="print-orientation"
+                        checked={layout.orientation === 'landscape'}
+                        disabled={layout.orientation === 'auto'}
+                        onChange={() => set({ orientation: 'landscape' })}
+                      />
+                      <span>{t('printOrientationLandscape')}</span>
+                    </label>
+                  </div>
+                  <label className="pdf-modal-check">
+                    <input
+                      type="checkbox"
+                      checked={layout.orientation === 'auto'}
+                      onChange={(e) => set({ orientation: e.target.checked ? 'auto' : 'portrait' })}
+                    />
+                    {t('printAutoRotate')}
+                  </label>
+                </Section>
+              )}
+
+              <Section title={t('printMarkups')}>
+                <select
+                  className="pdf-modal-input"
+                  value={layout.markups ? 'on' : 'off'}
+                  onChange={(e) => set({ markups: e.target.value === 'on' })}
+                >
+                  <option value="on">{t('printMarkupsOn')}</option>
+                  <option value="off">{t('printMarkupsOff')}</option>
+                </select>
+              </Section>
+            </fieldset>
+            {locked && <div className="pdf-modal-hint">{t('printLayoutLocked')}</div>}
+          </div>
+
+          <Section>
+            <PrintPreview source={print.printPreview} grayscale={print.printGrayscale} />
+          </Section>
         </div>
+
         <div className="pdf-modal-actions">
           <button
+            type="button"
             className="pdf-modal-btn pdf-print-save"
-            disabled={print.layoutIsPlain || print.layoutLocked}
+            disabled={print.layoutIsPlain || locked}
             onClick={() => void print.saveLayoutAsPdf()}
           >
             {t('printSaveAsPdf')}
           </button>
-          <button className="pdf-modal-btn" onClick={() => print.setPrintDlg(false)}>
+          <button type="button" className="pdf-modal-btn" onClick={() => print.setPrintDlg(false)}>
             {t('cancel')}
           </button>
-          <button className="pdf-modal-btn primary" onClick={print.confirmPrint}>
+          <button type="button" className="pdf-modal-btn primary" onClick={print.confirmPrint}>
             {t('print')}
           </button>
         </div>

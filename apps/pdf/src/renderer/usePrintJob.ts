@@ -1,5 +1,5 @@
 /** The print dialog's fields, the driver option groups a queue advertises, and the print path. */
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 // legacy build: same reasoning as App.tsx — embedded font parsing needs it
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { filterPageParity, maySpoolOriginal, printPdf, type PageParity } from './print'
@@ -18,6 +18,15 @@ export const PRINT_SYSTEM_DIALOG = '\u0000system-dialog'
 export const PRINT_DUPLEX_MODES: PrintDuplex[] = ['simplex', 'longEdge', 'shortEdge']
 
 export const IS_MAC = navigator.platform.toLowerCase().includes('mac')
+
+/** What the print preview shows: a file this view may read, and which of its
+ *  pages in order (undefined = every page, as laid-out sheets come) */
+export interface PrintPreviewSource {
+  path: string
+  pages?: number[]
+  /** bumped on every rebuild: the laid-out sheets reuse one file path */
+  version: number
+}
 
 export interface PrintJobInput {
   /** The flushed file on disk; the print re-reads it so the destroyed old doc never matters */
@@ -64,7 +73,8 @@ export function usePrintJob(input: PrintJobInput) {
 
   const openPrintDlg = () => {
     setPrintMode('all')
-    setPrintInput(String(printCurrentPage))
+    // Acrobat fills the page box with the whole range
+    setPrintInput(pageCount > 1 ? `1-${pageCount}` : '1')
     setPrintInvalid(false)
     setPrintParity('all')
     setPrintLayout((l) => {
@@ -190,6 +200,42 @@ export function usePrintJob(input: PrintJobInput) {
   /** booklet sheets the current selection folds into, for the sheet range */
   const printBookletSheets = bookletSheetCount(selectedPages().length)
 
+  // The dialog's preview: the file's own pages for a plain print, otherwise the
+  // laid-out sheets the main process writes for this view (the same file the
+  // raster print route reads). Rebuilt a moment after the last change.
+  const [printPreview, setPrintPreview] = useState<PrintPreviewSource | null>(null)
+  const previewKey = printDlg
+    ? JSON.stringify([filePath, printLayout, printMode, printInput, printParity, layoutLocked])
+    : ''
+  useEffect(() => {
+    if (!previewKey) return
+    let stale = false
+    const timer = setTimeout(() => {
+      const pages = selectedPages()
+      if (pages.length === 0 || layoutLocked) {
+        setPrintPreview(null)
+        return
+      }
+      if (isPlainLayout(printLayout)) {
+        setPrintPreview({ path: filePath, pages, version: Date.now() })
+        return
+      }
+      void window.pdfApi
+        .imposePrint({ path: filePath, ...(wholeDocument ? {} : { pages }), layout: printLayout })
+        .then((r) => {
+          if (stale) return
+          setPrintPreview(r.ok ? { path: r.path, version: Date.now() } : null)
+        })
+        .catch(() => {
+          if (!stale) setPrintPreview(null)
+        })
+    }, 300)
+    return () => {
+      stale = true
+      clearTimeout(timer)
+    }
+  }, [previewKey])
+
   /** Print dialog confirm: visible page numbers → 1-based file pages */
   const confirmPrint = () => {
     const subset = selectedPages()
@@ -258,6 +304,7 @@ export function usePrintJob(input: PrintJobInput) {
     printBookletSheets,
     layoutIsPlain: isPlainLayout(printLayout),
     saveLayoutAsPdf,
+    printPreview,
   }
 }
 
