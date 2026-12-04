@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type {
   ChartRenderNode,
   GroupRenderNode,
+  PictureRenderNode,
   PlacedBox,
   RenderNode,
   RenderSlide,
@@ -458,5 +459,49 @@ describe('vector export: geometry helpers', () => {
     expect(b.h).toBeCloseTo(100)
     expect(b.x).toBeCloseTo(25)
     expect(b.y).toBeCloseTo(-25)
+  })
+})
+
+describe('vector export: picture bytes', () => {
+  const url = 'genoffice-slide-media://archive/photo?mime=image%2Fjpeg'
+  const original = 'data:image/jpeg;base64,/9j/AAAA'
+
+  function loadedImage(): HTMLImageElement {
+    const img = document.createElement('img')
+    img.src = url
+    Object.defineProperty(img, 'naturalWidth', { value: 40 })
+    Object.defineProperty(img, 'naturalHeight', { value: 30 })
+    img.width = 40
+    img.height = 30
+    return img
+  }
+
+  const picture = (over: Partial<PictureRenderNode> = {}): PictureRenderNode => ({
+    id: 'p1',
+    type: 'picture',
+    sourceId: 's1',
+    box: box(10, 20, 200, 150),
+    dataUrl: url,
+    ...over,
+  })
+
+  it('embeds the original JPEG instead of a canvas re-encode', async () => {
+    const img = loadedImage()
+    const { svg } = await renderSlideToSvg(slide([picture()]), new Map([[url, img]]), {
+      originals: new Map([[img, original]]),
+    })
+    expect(svg).toContain(`href="${original}"`)
+    expect(svg).not.toContain('data:image/png')
+  })
+
+  it('embeds the original JPEG of a cropped picture', async () => {
+    const img = loadedImage()
+    const { svg } = await renderSlideToSvg(
+      slide([picture({ srcRect: { l: 0.25, t: 0, r: 0, b: 0.5 } })]),
+      new Map([[url, img]]),
+      { originals: new Map([[img, original]]) },
+    )
+    expect(svg).toContain(`href="${original}"`)
+    expect(svg).toContain('viewBox="10 0 30 15"')
   })
 })
