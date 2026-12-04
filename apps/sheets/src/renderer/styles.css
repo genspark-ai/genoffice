@@ -8078,8 +8078,77 @@ body:has(.note-pictures-pane) .threaded-comments-pane {
   anchor-name: --ribbon-group;
 }
 
+/* The fold button is deliberately not a .ribbon-tool: it always exists (hidden
+ * until the group folds) and carries the group's name, so it must not answer
+ * for the group's own buttons. It wears the tall-button look on its own. */
 .ribbon .ribbon-group.ribbon-collapsed > .ribbon-group-fold {
   display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  padding: 2px 4px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ribbon-group-fold .tool-icon-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+.ribbon-group-fold:hover .tool-icon-row {
+  background: var(--ribbon-hover);
+}
+
+.ribbon-group-fold .tool-symbol {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  font-size: 23px;
+  font-weight: 400;
+}
+
+.ribbon-group-fold .tool-symbol svg {
+  width: 28px;
+  height: 28px;
+  stroke-width: 1.3; /* 28px → ~1.5px */
+}
+
+.ribbon-group-fold strong {
+  display: block;
+  min-width: min-content;
+  max-width: 64px;
+  min-height: 2.2em;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.1;
+  text-align: center;
+  white-space: normal;
+  text-wrap: balance;
+}
+
+/* the compact band shows the glyph only, like its other tall buttons */
+.ribbon-compact .ribbon-group-fold > span:not(.tool-icon-row) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.ribbon-compact .ribbon-group-fold .tool-icon-row {
+  min-height: 22px;
 }
 
 .ribbon .ribbon-group.ribbon-collapsed > .ribbon-group-content {

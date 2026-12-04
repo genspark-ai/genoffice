@@ -4634,7 +4634,7 @@ function RibbonGroup({
     >
       <button
         type="button"
-        className="ribbon-tool as-button large ribbon-group-fold"
+        className="ribbon-group-fold"
         aria-haspopup="true"
         aria-expanded={open}
         data-tip={label}
