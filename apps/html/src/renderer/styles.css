@@ -132,7 +132,8 @@ body,
 .ribbon {
   flex: 0 0 auto;
   border-bottom: 1px solid var(--border);
-  background: var(--surface);
+  /* Office's grey chrome; the command band sits on it as a raised card */
+  background: var(--ribbon-frame-bg);
   user-select: none;
   color: var(--text-primary);
 }
@@ -164,6 +165,10 @@ html.genoffice-popover-open .ribbon-tabs {
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
+  margin: 2px 8px 6px;
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--ribbon-card-shadow);
 }
 
 .ribbon-body::-webkit-scrollbar {
