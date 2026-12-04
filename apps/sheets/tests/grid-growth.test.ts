@@ -3,9 +3,9 @@ import { CommandType, ICommandService, IUndoRedoService, LogLevel, Univer } from
 import { UniverSheetsPlugin } from '@univerjs/sheets'
 import '@univerjs/sheets/facade'
 import { FUniver } from '@univerjs/core/lib/facade'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
-import { installGridGrowth, nextGridGrowth } from '../src/renderer/grid-growth'
+import { installGridGrowth, nextGridGrowth, visibleAhead } from '../src/renderer/grid-growth'
 import type { UniverRuntime } from '../src/renderer/univer-state'
 
 /// A blank workbook's grid, and a viewport parked at A1.
@@ -95,6 +95,60 @@ describe('nextGridGrowth', () => {
       rowCount: 1_048_500,
     })
     expect(near?.rowCount).toBe(1_048_576)
+  })
+
+  it('does not count hidden columns as room ahead', () => {
+    // the reported file: data in A:F, G:Z hidden, so the 26-column grid shows
+    // nothing past F and Excel's AA onward never appeared
+    const hiddenGtoZ = (column: number) => column < 6 || column > 25
+    const growth = nextGridGrowth({ ...BLANK, isColumnVisible: hiddenGtoZ })
+    expect(growth).toEqual({ columnCount: 52, rowCount: 1000 })
+    // and the grown grid has its lookahead, so it does not grow again
+    expect(nextGridGrowth({ ...BLANK, columnCount: 52, isColumnVisible: hiddenGtoZ })).toBeNull()
+    // with every column shown, the same grid is left alone as before
+    expect(nextGridGrowth({ ...BLANK, isColumnVisible: () => true })).toBeNull()
+  })
+
+  it('takes every step a long hidden run needs at once', () => {
+    // A:C shown, D:CV hidden: one step of 26 is not enough, and a sheet just
+    // opened has no further scroll event to take the next one
+    const growth = nextGridGrowth({
+      ...BLANK,
+      isColumnVisible: (column) => column < 3 || column > 99,
+    })
+    expect(growth?.columnCount).toBe(130)
+  })
+
+  it('does not count hidden rows as room ahead either', () => {
+    // rows 11:1500 hidden in a 1000-row grid: the rows past them have to come in
+    const growth = nextGridGrowth({ ...BLANK, isRowVisible: (row) => row < 10 || row >= 1500 })
+    expect(growth).toEqual({ columnCount: 26, rowCount: 1800 })
+  })
+
+  it('leaves a grid alone when everything past the data is hidden', () => {
+    // the "hide every unused column and row" look: Excel shows nothing past it either
+    expect(
+      nextGridGrowth({
+        ...BLANK,
+        isColumnVisible: (column) => column < 6,
+        isRowVisible: (row) => row < 20,
+      }),
+    ).toBeNull()
+  })
+
+  it('counts only shown lines ahead, and stops at the limit', () => {
+    expect(visibleAhead(0, 26, 21, (c) => c < 6)).toBe(6)
+    expect(visibleAhead(0, 1_000_000, 21, () => true)).toBe(21)
+    expect(visibleAhead(10, 26, 21)).toBe(16)
+  })
+
+  it('keeps a margin past the last column on screen when more fit than the lookahead', () => {
+    // at Excel for Mac's density a 1600px window shows A:Z from A1: the grid
+    // must reach past Z although the first column is far from the end
+    expect(nextGridGrowth({ ...BLANK, endColumn: 25 })).toEqual({ columnCount: 52, rowCount: 1000 })
+    expect(nextGridGrowth({ ...BLANK, endColumn: 12 })).toBeNull()
+    // rows the same way: 960 rows on screen of a 1000-row grid
+    expect(nextGridGrowth({ ...BLANK, endRow: 960 })?.rowCount).toBe(1200)
   })
 
   it('keeps scrolling right working past the original 26 columns', () => {
@@ -203,6 +257,27 @@ describe('grid growth and the undo stack', () => {
       expect(undoStackLength(undoRedoService)).toBe(0)
     } finally {
       dispose()
+    }
+  })
+
+  it('grows a sheet that opens with its last columns hidden, with no scroll at all', async () => {
+    const { univer, univerAPI, undoRedoService, worksheet } = bootBlankWorkbook()
+    const unitId = UNIT_ID
+    univerAPI.syncExecuteCommand('sheet.mutation.set-col-hidden', {
+      unitId,
+      subUnitId: SHEET_ID,
+      ranges: [{ startRow: 0, endRow: 999, startColumn: 6, endColumn: 25 }],
+    })
+    expect(worksheet.getSheet().getColVisible(10)).toBe(false)
+    vi.useFakeTimers()
+    const dispose = installGridGrowth({ univer, univerAPI } as unknown as UniverRuntime)
+    try {
+      vi.advanceTimersByTime(300)
+      expect(worksheet.getMaxColumns()).toBe(52)
+      expect(undoStackLength(undoRedoService)).toBe(0)
+    } finally {
+      dispose()
+      vi.useRealTimers()
     }
   })
 
