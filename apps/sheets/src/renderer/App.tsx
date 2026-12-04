@@ -35,8 +35,10 @@ import {
   noteSidecarCrash,
 } from './univer-sync'
 import { installEditorScrollFollow } from './editor-scroll-follow'
+import { installCellModeWatch, type CellMode } from './cell-mode'
 import { installHeaderEcho } from './header-echo'
 import { installGridGrowth } from './grid-growth'
+import { installCanvasResize } from './canvas-resize'
 import {
   pollUntilReady,
   runHeadlessRendererExport,
@@ -442,6 +444,7 @@ import { installRichTextBidiFix } from './rich-text-bidi-fix'
 import { installRtlTextDirectionFix } from './rtl-text-fix'
 import { installRtlGridMirror } from './rtl-grid-mirror'
 import { installGridlinePrecision } from './gridline-precision'
+import { installExcelSelectionBorder } from './selection-border'
 import { installDeferredVerticalThumb } from './vertical-thumb-scroll'
 import { installVertAlignRender } from './vert-align-render'
 import { installMultiRowAutofit } from './autofit-multi-row'
@@ -896,6 +899,7 @@ export function App({
   }
   const [changeWorkbookPasswordOpen, setChangeWorkbookPasswordOpen] = useState(false)
   const [message, setMessage] = useState(t('appReadyInitial'))
+  const [cellMode, setCellMode] = useState<CellMode>('ready')
   const sheetTabActions = useMemo(
     () => createSheetTabActions({ univerRef, lazyWorkbookRef, notify: setMessage }),
     [],
@@ -2365,9 +2369,14 @@ export function App({
     // the grid is sized to the data, so a blank sheet stops scrolling a few
     // columns past its last cell; this extends it ahead of the viewport
     const gridGrowthDispose = installGridGrowth(runtime)
+    // the canvas follows its host even while the page is too busy for Univer's
+    // idle-time resize
+    const canvasResizeDispose = installCanvasResize(runtime)
     // Univer places the open cell editor once; keep it on its cell while the
     // grid scrolls (the bridge refresh is a no-op when no editor is open)
     const editorScrollFollow = installEditorScrollFollow(runtime)
+    // Excel's Ready / Enter / Edit indicator in the status bar
+    const cellModeDispose = installCellModeWatch(runtime, setCellMode)
     // Load-time wrap-row measures queue until Univer's auto-height
     // interceptor exists (lifecycle Rendered).
     const wrapMeasureDisposable = installWrapMeasureLifecycle(runtime)
@@ -2418,6 +2427,8 @@ export function App({
     // right, headers on the right) while keeping logical indices.
     installSparseSheetRender()
     installGridlinePrecision()
+    // Excel's two-pixel selection outline
+    installExcelSelectionBorder()
     installRtlGridMirror()
     installDeferredVerticalThumb()
     // Univer defines the right-to-left command/mutation pair but never
@@ -4059,7 +4070,9 @@ export function App({
       undoRedoSub.unsubscribe()
       findRevealDispose()
       gridGrowthDispose()
+      canvasResizeDispose()
       editorScrollFollow.dispose()
+      cellModeDispose()
       wrapMeasureDisposable.dispose()
       prefersDark.removeEventListener('change', applyUniverDark)
       dateTextDisposable.dispose()
@@ -6391,6 +6404,7 @@ export function App({
         }
         selectionFormat={selectionFormat}
         formatPainterActive={formatPainterActive}
+        cellMode={cellMode}
         statusMessage={
           openingWorkbook
             ? t('appOpeningWorkbook')

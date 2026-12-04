@@ -1498,6 +1498,9 @@ export const ja = {
   appFindTitle: '検索と選択 ⌘F',
   appReplace: '置換',
   appGoTo: 'ジャンプ',
+  appModeReady: '準備完了',
+  appModeEnter: '入力',
+  appModeEdit: '編集',
   appInsertCells: 'セルの挿入…',
   appDeleteCells: 'セルの削除…',
   appProtectedCellBlocked:
