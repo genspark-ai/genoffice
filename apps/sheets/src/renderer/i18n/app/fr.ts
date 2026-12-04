@@ -1517,6 +1517,9 @@ export const fr = {
   appReplace: 'Remplacer',
   appGoTo: 'Atteindre',
   appFindSelect: 'Rechercher et sélectionner',
+  appModeReady: 'Prêt',
+  appModeEnter: 'Entrer',
+  appModeEdit: 'Modifier',
   appInsertCells: 'Insérer des cellules…',
   appDeleteCells: 'Supprimer des cellules…',
   appProtectedCellBlocked:

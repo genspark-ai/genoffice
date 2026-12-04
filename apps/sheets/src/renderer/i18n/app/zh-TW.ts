@@ -1356,6 +1356,9 @@ export const zhTW = {
   appReplace: '取代',
   appGoTo: '到',
   appFindSelect: '尋找與選取',
+  appModeReady: '就緒',
+  appModeEnter: '輸入',
+  appModeEdit: '編輯',
   appInsertCells: '插入儲存格…',
   appDeleteCells: '刪除儲存格…',
   appProtectedCellBlocked:

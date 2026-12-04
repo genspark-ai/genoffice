@@ -1450,6 +1450,9 @@ export const ms = {
   appReplace: 'Ganti',
   appGoTo: 'Pergi Ke',
   appFindSelect: 'Cari & Pilih',
+  appModeReady: 'Sedia',
+  appModeEnter: 'Masukkan',
+  appModeEdit: 'Edit',
   appInsertCells: 'Sisip Sel…',
   appDeleteCells: 'Padam Sel…',
   appProtectedCellBlocked:

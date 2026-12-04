@@ -1505,6 +1505,9 @@ export const de = {
   appReplace: 'Ersetzen',
   appGoTo: 'Gehe zu',
   appFindSelect: 'Suchen und Auswählen',
+  appModeReady: 'Bereit',
+  appModeEnter: 'Eingeben',
+  appModeEdit: 'Bearbeiten',
   appInsertCells: 'Zellen einfügen…',
   appDeleteCells: 'Zellen löschen…',
   appProtectedCellBlocked:

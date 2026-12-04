@@ -1387,6 +1387,9 @@ export const he = {
   appReplace: 'החלף',
   appGoTo: 'עבור אל',
   appFindSelect: 'חיפוש ובחירה',
+  appModeReady: 'מוכן',
+  appModeEnter: 'הזנה',
+  appModeEdit: 'עריכה',
   appInsertCells: 'הוסף תאים…',
   appDeleteCells: 'מחק תאים…',
   appProtectedCellBlocked:

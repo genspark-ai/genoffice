@@ -1491,6 +1491,9 @@ export const pt = {
   appReplace: 'Substituir',
   appGoTo: 'Ir para',
   appFindSelect: 'Localizar e Selecionar',
+  appModeReady: 'Pronto',
+  appModeEnter: 'Inserir',
+  appModeEdit: 'Editar',
   appInsertCells: 'Inserir células…',
   appDeleteCells: 'Excluir células…',
   appProtectedCellBlocked:

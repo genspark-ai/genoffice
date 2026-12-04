@@ -1493,6 +1493,9 @@ export const es = {
   appReplace: 'Reemplazar',
   appGoTo: 'Ir a',
   appFindSelect: 'Buscar y seleccionar',
+  appModeReady: 'Listo',
+  appModeEnter: 'Introducir',
+  appModeEdit: 'Modificar',
   appInsertCells: 'Insertar celdas…',
   appDeleteCells: 'Eliminar celdas…',
   appProtectedCellBlocked:

@@ -1448,6 +1448,9 @@ export const id = {
   appReplace: 'Ganti',
   appGoTo: 'Buka',
   appFindSelect: 'Temukan & Pilih',
+  appModeReady: 'Siap',
+  appModeEnter: 'Masukkan',
+  appModeEdit: 'Edit',
   appInsertCells: 'Sisipkan Sel…',
   appDeleteCells: 'Hapus Sel…',
   appProtectedCellBlocked:

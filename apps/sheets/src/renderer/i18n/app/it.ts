@@ -1490,6 +1490,9 @@ export const it = {
   appReplace: 'Sostituisci',
   appGoTo: 'Vai a',
   appFindSelect: 'Trova e seleziona',
+  appModeReady: 'Pronto',
+  appModeEnter: 'Invio',
+  appModeEdit: 'Modifica',
   appInsertCells: 'Inserisci celle…',
   appDeleteCells: 'Elimina celle…',
   appProtectedCellBlocked:

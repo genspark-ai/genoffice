@@ -1479,6 +1479,9 @@ export const tr = {
   appReplace: 'Değiştir',
   appGoTo: 'Git',
   appFindSelect: 'Bul ve Seç',
+  appModeReady: 'Hazır',
+  appModeEnter: 'Gir',
+  appModeEdit: 'Düzenle',
   appInsertCells: 'Hücre Ekle…',
   appDeleteCells: 'Hücre Sil…',
   appProtectedCellBlocked:

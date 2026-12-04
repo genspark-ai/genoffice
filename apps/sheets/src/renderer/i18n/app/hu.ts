@@ -1472,6 +1472,9 @@ export const hu = {
   appReplace: 'Csere',
   appGoTo: 'Ugrás',
   appFindSelect: 'Keresés és kijelölés',
+  appModeReady: 'Kész',
+  appModeEnter: 'Beírás',
+  appModeEdit: 'Szerkesztés',
   appInsertCells: 'Cellák beszúrása…',
   appDeleteCells: 'Cellák törlése…',
   appProtectedCellBlocked:
