@@ -24,7 +24,7 @@ import type {
 } from '../../shared/home-api'
 import type { IntegrationsApi } from '../../shared/integrations-api'
 import { markText } from '../../shared/text-marks'
-import { useDismissablePopover, useEscapeToClose } from '@genoffice/ui'
+import { useDismissablePopover, useEscapeToClose, isCommandKey } from '@genoffice/ui'
 import { fileCountLabel, visiblePageCount } from './counts'
 import { useI18n } from './locale'
 import type { I18n, StringKey } from './locale'
@@ -1768,7 +1768,7 @@ export function Home() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return
+      if (!isCommandKey(event) || event.altKey || event.shiftKey) return
       if (event.key !== 'f' && event.key !== 'p') return
       const input = searchInputRef.current
       if (!input) return

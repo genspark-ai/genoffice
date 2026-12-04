@@ -4,6 +4,7 @@
  * The handler reads the latest App state through ActionCtx, so App attaches it
  * once with an empty dependency list.
  */
+import { isCommandKey } from '@genoffice/ui/command-key'
 import { nextTabStop, tabStops } from './tab-walk'
 import { cellAt, stepRange, type RangeStep } from './table-range'
 import { deleteSelectedVertex } from './edit-points-actions'
@@ -94,7 +95,9 @@ export function handleGlobalKeydown(
   platform = navigator.platform,
 ): void {
   if (ctx.slideShow || ctx.presenter) return // In show/presenter view: navigation keys are handled by those views
-  const mod = e.metaKey || e.ctrlKey
+  const mac = /mac/i.test(platform)
+  // ⌘ on the Mac, Ctrl elsewhere: Control stays with the Mac's text keys (⌃E end of line…)
+  const mod = isCommandKey(e, mac)
   const inField = inTextField()
   const { editing, selectedIds, slide } = ctx
   // F5 show from start / ⇧F5 from current slide
@@ -122,7 +125,6 @@ export function handleGlobalKeydown(
   // PowerPoint's new-slide chord: Ctrl+M on Windows, ⇧⌘N on mac. The renderer sees ⌘M
   // before the menu accelerator (measured), so it must stay untouched there for Minimize.
   // Commits an open text edit and the notes draft first, in save()'s order.
-  const mac = /mac/i.test(platform)
   if (
     mod &&
     !e.altKey &&
@@ -541,7 +543,8 @@ export function handleGlobalKeydown(
   else return
   e.preventDefault()
   // PowerPoint tiers: an arrow moves to the next grid line while Snap to Grid is on and one
-  // screen pixel while it is off, Control always one pixel; Shift changes the width (Left /
+  // screen pixel while it is off, ⌘ (Mac) / Ctrl always one pixel — on the Mac ⌃+arrows belong to
+  // Mission Control; Shift changes the width (Left /
   // Right) or the height (Up / Down) about the centre, both for an object with Lock aspect
   // ratio on, as a picture has from the start.
   // A multi-selection commits as one undo step.
@@ -573,7 +576,7 @@ export function handleGlobalKeydown(
       lo,
       hi,
       ux + uy > 0 ? 1 : -1,
-      e.ctrlKey ? null : ctx.gridStepPx,
+      mod ? null : ctx.gridStepPx,
       1 / (ctx.zoom || 1),
     )
     for (const m of moved) {
