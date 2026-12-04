@@ -35,8 +35,12 @@ import {
   noteSidecarCrash,
 } from './univer-sync'
 import { installEditorScrollFollow } from './editor-scroll-follow'
+import { installCellModeWatch, type CellMode } from './cell-mode'
+import { installHeaderEcho } from './header-echo'
 import { installGridGrowth } from './grid-growth'
 import { installSplit, isViewSplit, type SplitController } from './sheet-split'
+// Excel's scrollbar rail; patched at import, before the first sheet renders
+import './scrollbar-track'
 import { installCanvasResize } from './canvas-resize'
 import {
   pollUntilReady,
@@ -901,6 +905,7 @@ export function App({
   }
   const [changeWorkbookPasswordOpen, setChangeWorkbookPasswordOpen] = useState(false)
   const [message, setMessage] = useState(t('appReadyInitial'))
+  const [cellMode, setCellMode] = useState<CellMode>('ready')
   const sheetTabActions = useMemo(
     () => createSheetTabActions({ univerRef, lazyWorkbookRef, notify: setMessage }),
     [],
@@ -2465,6 +2470,8 @@ export function App({
     // Univer places the open cell editor once; keep it on its cell while the
     // grid scrolls (the bridge refresh is a no-op when no editor is open)
     const editorScrollFollow = installEditorScrollFollow(runtime)
+    // Excel's Ready / Enter / Edit indicator in the status bar
+    const cellModeDispose = installCellModeWatch(runtime, setCellMode)
     // Load-time wrap-row measures queue until Univer's auto-height
     // interceptor exists (lifecycle Rendered).
     const wrapMeasureDisposable = installWrapMeasureLifecycle(runtime)
@@ -2777,6 +2784,8 @@ export function App({
     crossHighlightRef.current = installCrossHighlight(runtime, {
       theme: () => (isDarkTheme() ? 'dark' : 'light'),
     })
+    // Excel's headers: grey labels, the selected rows/columns in bold green
+    const headerEcho = installHeaderEcho(runtime, () => (isDarkTheme() ? 'dark' : 'light'))
     const gutterHost = document.querySelector<HTMLElement>('.workbook-area')
     outlineGutterRef.current = gutterHost
       ? installOutlineGutter({
@@ -4164,6 +4173,7 @@ export function App({
       splitRef.current = null
       canvasResizeDispose()
       editorScrollFollow.dispose()
+      cellModeDispose()
       wrapMeasureDisposable.dispose()
       prefersDark.removeEventListener('change', applyUniverDark)
       dateTextDisposable.dispose()
@@ -4224,6 +4234,7 @@ export function App({
       setFindReplaceService(null)
       crossHighlightRef.current?.dispose()
       crossHighlightRef.current = null
+      headerEcho.dispose()
       outlineGutterRef.current?.dispose()
       outlineGutterRef.current = null
       scrollDisposable.dispose()
@@ -6518,6 +6529,7 @@ export function App({
         }
         selectionFormat={selectionFormat}
         formatPainterActive={formatPainterActive}
+        cellMode={cellMode}
         statusMessage={
           openingWorkbook
             ? t('appOpeningWorkbook')

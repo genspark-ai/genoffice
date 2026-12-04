@@ -1399,6 +1399,9 @@ export const he = {
   appFindTitle: 'חפש ובחר ⌘F',
   appReplace: 'החלף',
   appGoTo: 'עבור אל',
+  appModeReady: 'מוכן',
+  appModeEnter: 'הזנה',
+  appModeEdit: 'עריכה',
   appInsertCells: 'הוסף תאים…',
   appDeleteCells: 'מחק תאים…',
   appProtectedCellBlocked:

@@ -1518,6 +1518,9 @@ export const de = {
   appFindTitle: 'Suchen und Auswählen ⌘F',
   appReplace: 'Ersetzen',
   appGoTo: 'Gehe zu',
+  appModeReady: 'Bereit',
+  appModeEnter: 'Eingeben',
+  appModeEdit: 'Bearbeiten',
   appInsertCells: 'Zellen einfügen…',
   appDeleteCells: 'Zellen löschen…',
   appProtectedCellBlocked:

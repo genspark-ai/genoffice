@@ -1461,6 +1461,9 @@ export const id = {
   appFindTitle: 'Temukan & Pilih ⌘F',
   appReplace: 'Ganti',
   appGoTo: 'Buka',
+  appModeReady: 'Siap',
+  appModeEnter: 'Masukkan',
+  appModeEdit: 'Edit',
   appInsertCells: 'Sisipkan Sel…',
   appDeleteCells: 'Hapus Sel…',
   appProtectedCellBlocked:
