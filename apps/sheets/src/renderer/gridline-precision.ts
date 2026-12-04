@@ -104,6 +104,10 @@ export function installGridlinePrecision(): void {
       if (!ctx) return
       const ratio = cacheCanvas.getPixelRatio()
       const whole = (v = 0) => Math.round(v * ratio) / ratio
+      // the destination rounds down: the headers draw their own lines at the
+      // same offset, and a half pixel rounded up put every gridline one
+      // device pixel right of its header separator
+      const down = (v = 0) => Math.floor(v * ratio + 1e-6) / ratio
       const width = whole(sw)
       const height = whole(sh)
       return applyCache.call(
@@ -114,8 +118,8 @@ export function installGridlinePrecision(): void {
         whole(sy),
         width,
         height,
-        whole(dx),
-        whole(dy),
+        down(dx),
+        down(dy),
         dw === sw ? width : whole(dw),
         dh === sh ? height : whole(dh),
       )
