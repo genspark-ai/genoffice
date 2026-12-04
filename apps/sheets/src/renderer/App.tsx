@@ -38,6 +38,8 @@ import { installEditorScrollFollow } from './editor-scroll-follow'
 import { installCellModeWatch, type CellMode } from './cell-mode'
 import { installHeaderEcho } from './header-echo'
 import { installGridGrowth } from './grid-growth'
+// Excel's scrollbar rail; patched at import, before the first sheet renders
+import './scrollbar-track'
 import { installCanvasResize } from './canvas-resize'
 import {
   pollUntilReady,
