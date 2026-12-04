@@ -1692,6 +1692,7 @@ export const vi = {
   ribbonAsianSelect: 'Hãy chọn văn bản trước (trong một đoạn)',
   ribbonPgBase: 'Văn bản gốc',
   ribbonPgRuby: 'Văn bản phiên âm',
+  ribbonPgAutoReading: 'Cách đọc mặc định',
   ribbonPgDistance: 'Khoảng cách chữ phiên âm',
   ribbonEqOptTitle: 'Tùy chọn phương trình',
   ribbonEqOptFont: 'Phông mặc định cho vùng toán học:',

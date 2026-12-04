@@ -59,6 +59,28 @@ export function PhoneticGuideDialog({
   const hasRestyle = Object.keys(restyled).length > 0
   const [reading, setReading] = useState(rt)
   const [baseText, setBaseText] = useState(base)
+  // Word's "Default reading": type nothing and let the library read the Han
+  // base for you. pinyin-pro is lazy (a few hundred KB of dictionary data),
+  // loaded on the first click only.
+  const [autoLoading, setAutoLoading] = useState(false)
+  const hasHanBase = /[\u2e80-\u9fff\uf900-\ufaff]/.test(baseText)
+  const fillDefaultReading = async (): Promise<void> => {
+    if (autoLoading || !baseText.trim()) return
+    setAutoLoading(true)
+    try {
+      const { pinyin } = await import('pinyin-pro')
+      // nonZh runs come back space-padded ('see 月亮, now' → 'see  yue liang , now'):
+      // pull the padding off punctuation and collapse the doubles it leaves
+      setReading(
+        pinyin(baseText, { toneType: 'none', nonZh: 'consecutive', type: 'string' })
+          .replace(/\s+([,.!?;:])/g, '$1')
+          .replace(/ {2,}/g, ' ')
+          .trim(),
+      )
+    } finally {
+      setAutoLoading(false)
+    }
+  }
   // a guide with a placement not offered here keeps it until another is picked
   const kept = rt !== '' && align === null
   const [placement, setPlacement] = useState<RubyAlign | ''>(align ?? (kept ? '' : 'center'))
@@ -113,6 +135,16 @@ export function PhoneticGuideDialog({
               onChange={(e) => setReading(e.target.value)}
             />
           </label>
+          {hasHanBase && (
+            <button
+              type="button"
+              className="pg-auto"
+              disabled={autoLoading}
+              onClick={() => void fillDefaultReading()}
+            >
+              {t('ribbonPgAutoReading')}
+            </button>
+          )}
         </div>
         <div className="modal-row margin-row">
           <label>

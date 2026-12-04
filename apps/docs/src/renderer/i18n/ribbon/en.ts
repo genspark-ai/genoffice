@@ -1691,6 +1691,7 @@ export const en = {
   ribbonAsianSelect: 'Select the text first (within one paragraph)',
   ribbonPgBase: 'Base text',
   ribbonPgRuby: 'Ruby text',
+  ribbonPgAutoReading: 'Default reading',
   ribbonPgDistance: 'Ruby text distance',
   ribbonEqOptTitle: 'Equation Options',
   ribbonEqOptFont: 'Default font for math areas:',
