@@ -1,4 +1,5 @@
 import { focusWorksheet } from './sheet-focus'
+import { SHEET_ZOOM_BASE, clampZoomPercent, percentFromRatio, ratioFromPercent } from './zoom-range'
 import {
   activateFormulaClosure,
   applyDefinedNames,
@@ -1156,8 +1157,9 @@ export function App({
   const refreshSelectionFormatRef = useRef<() => void>(() => {})
   /// Every zoom entry point (Ctrl+wheel, the status-bar slider, the +/- buttons)
   /// goes through the one function the grid installs, so all of them keep
-  /// working while a cell is being edited.
-  const applyZoomRef = useRef<(zoom: number) => void>(() => {})
+  /// working while a cell is being edited. It takes the percent the user sees
+  /// (zoom-range.ts).
+  const applyZoomRef = useRef<(percent: number) => void>(() => {})
   const chartEditRef = useRef<(chartPath: string, edit: ChartEditData) => void>(() => {})
   const chartVectorRef = useRef<(chartPath: string, range: string) => Promise<ChartVectorRead>>(
     () => Promise.reject(new Error('Workbook not ready.')),
@@ -2442,17 +2444,21 @@ export function App({
     /// Two things the command did for us have to be done here: the facade's
     /// SheetZoomChanged event only fires for the command, and the editor
     /// overlay sits wherever Univer last placed it — on open, or on the last
-    /// scroll — so it is re-placed on the next frame.
-    const applyZoom = (zoom: number): void => {
+    /// scroll — so it is re-placed on the next frame. It takes the percent the
+    /// user sees and draws it at the platform's ratio (zoom-range.ts).
+    const applyZoom = (percent: number): void => {
       const workbook = runtime.univerAPI.getActiveWorkbook()
       const sheet = workbook?.getActiveSheet()
       if (!workbook || !sheet) return
-      void runtime.univer.__getInjector().get(ICommandService).executeCommand(SET_ZOOM_OPERATION, {
-        unitId: workbook.getId(),
-        subUnitId: sheet.getSheetId(),
-        zoomRatio: zoom,
-      })
-      setZoomPercent(Math.round(zoom * 100))
+      void runtime.univer
+        .__getInjector()
+        .get(ICommandService)
+        .executeCommand(SET_ZOOM_OPERATION, {
+          unitId: workbook.getId(),
+          subUnitId: sheet.getSheetId(),
+          zoomRatio: ratioFromPercent(percent),
+        })
+      setZoomPercent(clampZoomPercent(percent))
       editorScrollFollow.refresh()
     }
     applyZoomRef.current = applyZoom
@@ -2849,7 +2855,7 @@ export function App({
       runtime.univerAPI.Event.SheetZoomChanged,
       ({ worksheet }) => {
         setAiSelectionAskAnchor(null)
-        setZoomPercent(Math.round(worksheet.getZoom() * 100))
+        setZoomPercent(percentFromRatio(worksheet.getZoom()))
       },
     )
     // In-cell editor open/closed, read by the AutoSave tick: saving reloads
@@ -2896,7 +2902,7 @@ export function App({
         // formula view is per-sheet (sheetView/@showFormulas)
         applyShowFormulasView(runtime, lazyWorkbookRef.current, activeSheet.getSheetId())
         // zoom is per-sheet state; echo the new sheet's level
-        setZoomPercent(Math.round(activeSheet.getZoom() * 100))
+        setZoomPercent(percentFromRatio(activeSheet.getZoom()))
         refreshSelectionFormatRef.current()
         visualViewportKeyRef.current = ''
         if (!lazyWorkbookRef.current) {
@@ -3090,6 +3096,15 @@ export function App({
                 pendingCopySource = undefined
               } else {
                 recordSheetInsert(state.editJournal, id, name)
+                // a new sheet starts at Univer's own 1.0, not at what 100% draws
+                // at on this platform (zoom-range.ts): it would show larger than
+                // the workbook's other sheets
+                if (SHEET_ZOOM_BASE !== 1) {
+                  setTimeout(() => {
+                    const added = runtime.univerAPI.getActiveWorkbook()?.getSheetBySheetId(id)
+                    if (added && added.getZoom() === 1) added.zoom(ratioFromPercent(100))
+                  }, 0)
+                }
               }
             }
           } else if (event.id === 'sheet.mutation.remove-sheet') {
@@ -3410,7 +3425,8 @@ export function App({
             !isSheetRemoved(state.editJournal, zoom.subUnitId)
           ) {
             recordPageSetup(state.editJournal, zoom.subUnitId, {
-              zoomScale: Math.min(400, Math.max(10, Math.round(zoom.zoomRatio * 100))),
+              // the percent the user sees, which is Excel's (zoom-range.ts)
+              zoomScale: percentFromRatio(zoom.zoomRatio),
             })
             setPendingEdits(journalSize(state.editJournal))
           }
@@ -4086,8 +4102,12 @@ export function App({
     const disposeWheelZoom = gridHost
       ? installWheelZoomSteps(gridHost, {
           isCellEditing: () => editingCellRef.current,
-          getZoom: () => runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()?.getZoom(),
-          setZoom: applyZoom,
+          // the steps run on the percent the user sees (zoom-range.ts)
+          getZoom: () => {
+            const ratio = runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()?.getZoom()
+            return ratio === undefined ? undefined : ratio / SHEET_ZOOM_BASE
+          },
+          setZoom: (zoom) => applyZoom(zoom * 100),
         })
       : () => undefined
     let selectionAskRaf: number | null = null
@@ -4963,7 +4983,7 @@ export function App({
       chartEditRef,
       shapeEditRef,
       refreshSelectionFormatRef,
-      applyZoom: (zoom) => applyZoomRef.current(zoom),
+      applyZoom: (percent) => applyZoomRef.current(percent),
       selectedVisual,
       selectedChart,
       setMessage,
@@ -5867,7 +5887,7 @@ export function App({
         // apply the opening sheet's formula view (sheetView/@showFormulas)
         applyShowFormulasView(runtime, state, worksheet.getSheetId())
         setActiveSheetId(worksheet.getSheetId())
-        if (progressive) setZoomPercent(Math.round(worksheet.getZoom() * 100))
+        if (progressive) setZoomPercent(percentFromRatio(worksheet.getZoom()))
         syncProgressivePreview(worksheet.getSheetId())
         queueVisualInstall(
           runtime,
