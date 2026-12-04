@@ -6,8 +6,10 @@
 import type { RenderSlide } from '@genoffice/pptx-render'
 import type { ExportPdfPage } from '../shared/ipc'
 import { collectExportFontCss } from './export-fonts'
+import { fetchExportJpegs } from './export-jpeg'
 import { rasterizeSlideNode, renderSlidesToPngBase64 } from './export-render'
 import { renderSlideToSvg } from './export-svg'
+import { collectSlideImageUrls } from './slide-image-urls'
 
 export interface PdfExportPages {
   pages: ExportPdfPage[]
@@ -20,11 +22,20 @@ export async function renderSlidesToPdfPages(
 ): Promise<PdfExportPages> {
   const pages: ExportPdfPage[] = []
   const fonts = new Set<string>()
+  // JPEG pictures keep their own bytes (DCTDecode in the PDF) instead of a full-size PNG
+  const originals = new Map<HTMLImageElement, string>()
+  for (const [url, dataUrl] of await fetchExportJpegs(
+    [...collectSlideImageUrls(slides)].filter((url) => images.has(url)),
+  )) {
+    const img = images.get(url)
+    if (img) originals.set(img, dataUrl)
+  }
   for (const [i, slide] of slides.entries()) {
     try {
       const page = await renderSlideToSvg(slide, images, {
         rasterizeNode: (node) => rasterizeSlideNode(node, slide, images),
         idPrefix: `p${i + 1}-`,
+        originals,
       })
       for (const f of page.fontFamilies) fonts.add(f)
       pages.push({ svg: page.svg })
