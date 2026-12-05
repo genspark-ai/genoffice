@@ -592,6 +592,39 @@ describe('bmpToPng', () => {
     expect(pixelAt(raw, 1, 1)).toEqual([255, 255, 255])
   })
 
+  it('keeps a declared alpha mask even when every pixel is transparent', () => {
+    // 2x2 32-bit BITMAPV3INFOHEADER BI_BITFIELDS with an alpha mask; all four
+    // pixels have alpha 0. The old scan saw no used alpha and emitted an opaque
+    // RGB PNG, turning a fully transparent image into a solid one.
+    const size = 14 + 56 + 16
+    const bmp = new Uint8Array(size)
+    const view = new DataView(bmp.buffer)
+    bmp[0] = 0x42
+    bmp[1] = 0x4d
+    view.setUint32(2, size, true)
+    view.setUint32(10, 14 + 56, true)
+    view.setUint32(14, 56, true) // BITMAPV3INFOHEADER: holds the alpha mask
+    view.setInt32(18, 2, true)
+    view.setInt32(22, 2, true)
+    view.setUint16(26, 1, true)
+    view.setUint16(28, 32, true)
+    view.setUint32(30, 3, true) // BI_BITFIELDS
+    view.setUint32(54, 0x000000ff, true) // red
+    view.setUint32(58, 0x0000ff00, true) // green
+    view.setUint32(62, 0x00ff0000, true) // blue
+    view.setUint32(66, 0xff000000, true) // alpha
+    view.setUint32(70, 0x00ff0000, true) // blue, transparent
+    view.setUint32(74, 0x0000ff00, true) // green, transparent
+    view.setUint32(78, 0x000000ff, true) // red, transparent
+    view.setUint32(82, 0x00ffffff, true) // white, transparent
+    const png = bmpToPng(bmp)!
+    expect(png).not.toBeNull()
+    expect(png[25]).toBe(6) // RGBA
+    const raw = pngRaw(png)
+    expect(pixelAt(raw, 0, 1)).toEqual([0, 0, 255, 0])
+    expect(pixelAt(raw, 1, 0)).toEqual([255, 255, 255, 0])
+  })
+
   it('refuses RLE-compressed bitmaps', () => {
     const bmp = tinyBmp()
     new DataView(bmp.buffer).setUint32(30, 1, true) // BI_RLE8
