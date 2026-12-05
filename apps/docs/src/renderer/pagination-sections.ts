@@ -13,6 +13,7 @@ import type {
   SectionGeom,
   SectionHfHeights,
   ColumnCutShape,
+  ColumnTurnShape,
   ColumnSplitShape,
 } from './pagination-types'
 
@@ -503,12 +504,18 @@ export function columnLayoutSpecs(
         widthPx !== undefined && widthPx === col.widthPx
           ? columnCutShape(b, cols, k, anchorOf)
           : undefined
+      const turn =
+        !cut && widthPx !== undefined && widthPx === col.widthPx
+          ? columnTurnShape(b, cols, k, nextFlowBlock(blocks, bi, slices[col.page + 1]), anchorOf)
+          : undefined
       specs.push({
         el: b.el,
         ...(widthPx !== undefined ? { widthPx: blockColumnWidth(b.el, widthPx) } : {}),
-        dx: col.dx,
+        // a turned paragraph's box sits in the tail's column, lifted with the head's
+        dx: turn ? cols[k + 1].dx : col.dx,
         dy: col.dy,
         ...(cut ? { cut } : {}),
+        ...(turn ? { turn } : {}),
       })
     }
   })
@@ -606,10 +613,12 @@ const isTableBlock = (el: HTMLElement) =>
  *  content-box blocks, padding/borders: the CSS width is the box, so a block
  *  sized to the full column overflows its window by its indent and the
  *  preview clips the last glyphs of every line */
-/** Columns a cut may run through: same page, same region, a real column width. */
+/** Columns a cut may run through: same page, same region, a real column width
+ *  (a turn: the next page's first column of the same section). */
 interface CutCol {
   start: number
   end: number
+  section: number
   widthPx: number | undefined
   dx: number
   dy: number
@@ -650,8 +659,41 @@ function columnCutShape(
   const pitch = cols[k + 1].dx - col.dx
   for (let j = k + 1; j <= last; j++)
     if (Math.abs(cols[j].dx - cols[j - 1].dx - pitch) > 0.5) return undefined
-  // a plain paragraph: a node view's own DOM (contenteditable=false) keeps v1
-  if (el.tagName !== 'P' || el.getAttribute('contenteditable') === 'false') return undefined
+  const box = plainParagraphBox(b, col.widthPx)
+  if (!box) return undefined
+  const { padTop, lineWidthPx, heightPx } = box
+  const elTop = b.top + (b.spaceBeforePx ?? 0)
+  if (pitch <= lineWidthPx) return undefined
+  // each fragment starts at the box's content top; the line after a cut
+  // belongs at its column's start (same page: page-gap offsets cancel out)
+  const contentTop = elTop + padTop + col.dy
+  const offsetsPx = cuts.map((y) => y - elTop)
+  const liftsPx = cuts.map((y, i) => y + cols[k + 1 + i].dy - contentTop)
+  const anchors = anchorOf ? offsetsPx.map((off) => anchorOf(el, off)) : undefined
+  return {
+    count: cuts.length + 1,
+    lineWidthPx,
+    gapPx: pitch - lineWidthPx,
+    heightPx,
+    offsetsPx,
+    liftsPx,
+    ...(anchors ? { anchors } : {}),
+  }
+}
+
+/**
+ * Box facts of a plain left-to-right paragraph a cut or turn shape can paint,
+ * or undefined: a node view's own DOM (contenteditable=false) keeps v1, and a
+ * shaded or bordered box would paint across the widened multicol/turn box.
+ */
+function plainParagraphBox(
+  b: BlockBox,
+  colWidthPx: number,
+):
+  | { cs: CSSStyleDeclaration; padTop: number; lineWidthPx: number; heightPx: number }
+  | undefined {
+  const el = b.el
+  if (!el || el.tagName !== 'P' || el.getAttribute('contenteditable') === 'false') return undefined
   const cs = getComputedStyle(el)
   const px = (v: string) => parseFloat(v) || 0
   const padTop = px(cs.paddingTop) + px(cs.borderTopWidth)
@@ -668,26 +710,84 @@ function columnCutShape(
       0
   if (cs.direction === 'rtl' || painted) return undefined
   const borderBox = cs.boxSizing === 'border-box'
-  const lineWidthPx = blockColumnWidth(el, col.widthPx) - (borderBox ? padH : 0)
-  const elTop = b.top + (b.spaceBeforePx ?? 0)
+  const lineWidthPx = blockColumnWidth(el, colWidthPx) - (borderBox ? padH : 0)
   const heightPx =
     (b.domHeight ??
       b.height - (b.spaceBeforePx ?? 0) - (b.spaceAfterPx ?? 0) - (b.footnoteExtraPx ?? 0)) - padV
-  if (lineWidthPx <= 0 || heightPx <= 0 || pitch <= lineWidthPx) return undefined
-  // each fragment starts at the box's content top; the line after a cut
-  // belongs at its column's start (same page: page-gap offsets cancel out)
-  const contentTop = elTop + padTop + col.dy
-  const offsetsPx = cuts.map((y) => y - elTop)
-  const liftsPx = cuts.map((y, i) => y + cols[k + 1 + i].dy - contentTop)
-  const anchors = anchorOf ? offsetsPx.map((off) => anchorOf(el, off)) : undefined
+  if (lineWidthPx <= 0 || heightPx <= 0) return undefined
+  return { cs, padTop, lineWidthPx, heightPx }
+}
+
+/** the first in-flow block after blocks[from - 1], when it starts on `page`
+ *  (null: none follows; undefined: it starts on a later page, past a page gap) */
+function nextFlowBlock(
+  blocks: BlockBox[],
+  from: number,
+  page: PageSlice | undefined,
+): BlockBox | null | undefined {
+  for (let i = from; i < blocks.length; i++) {
+    const nb = blocks[i]
+    if (!nb.el || nb.floated) continue
+    return page && nb.top < page.end - 0.5 ? nb : undefined
+  }
+  return null
+}
+
+/**
+ * Turn shape of a paragraph whose head ends its page's last column and whose
+ * tail opens the first column of the next page (the engine cut it at that
+ * page turn), or undefined: the paragraph does not turn there, its tail runs
+ * past that column or into another section's geometry, the next block starts
+ * past another page turn (its page gap's margin would collapse with the
+ * returned lift), or it is not a plain left-to-right paragraph.
+ * `next` is the block after it (null: none).
+ */
+function columnTurnShape(
+  b: BlockBox,
+  cols: CutCol[],
+  k: number,
+  next: BlockBox | null | undefined,
+  anchorOf?: (el: HTMLElement, offsetPx: number) => { node: Node; charOffset: number } | null,
+): ColumnTurnShape | undefined {
+  const el = b.el
+  const col = cols[k]
+  const tail = cols[k + 1]
+  if (!el || !tail || col.widthPx === undefined || next === undefined) return undefined
+  const bottom = b.top + b.height - (b.footnoteExtraPx ?? 0) - (b.spaceAfterPx ?? 0)
+  if (bottom <= col.end + 0.5 || bottom > tail.end + 0.5) return undefined
+  // the next page's first column, of the same section (same column geometry),
+  // at the page's own top
+  if (
+    tail.page !== col.page + 1 ||
+    tail.region !== 0 ||
+    tail.section !== col.section ||
+    tail.widthPx !== col.widthPx ||
+    Math.abs(tail.dy) > 0.5
+  )
+    return undefined
+  const shiftPx = col.dx - tail.dx
+  const liftPx = -col.dy
+  const box = plainParagraphBox(b, col.widthPx)
+  if (!box || shiftPx <= box.lineWidthPx || liftPx <= 0.5) return undefined
+  const { cs, padTop, heightPx } = box
+  const offsetPx = tail.start - (b.top + (b.spaceBeforePx ?? 0))
+  const headPx = offsetPx - padTop
+  const tailPx = heightPx - headPx
+  if (headPx <= 1 || tailPx <= 1) return undefined
+  // collapsing margins: the measured gap to the next block was the larger of
+  // the two; a negative margin-bottom adds to the next block's margin-top
+  const mb = parseFloat(cs.marginBottom) || 0
+  const mt = next?.el ? parseFloat(getComputedStyle(next.el).marginTop) || 0 : 0
+  if (mb < 0 || mt < 0) return undefined
+  const anchor = anchorOf ? anchorOf(el, offsetPx) : undefined
   return {
-    count: cuts.length + 1,
-    lineWidthPx,
-    gapPx: pitch - lineWidthPx,
-    heightPx,
-    offsetsPx,
-    liftsPx,
-    ...(anchors ? { anchors } : {}),
+    shiftPx,
+    headPx,
+    tailPx,
+    liftPx,
+    marginBottomPx: (next ? Math.max(mb - mt, 0) : mb) - liftPx,
+    offsetPx,
+    ...(anchor !== undefined ? { anchor } : {}),
   }
 }
 

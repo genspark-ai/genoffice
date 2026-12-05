@@ -4556,6 +4556,31 @@ describe('computeSectionedSlicesF2 — multi-column flow', () => {
     expect(cols[1].start).toBe(150)
   })
 
+  it('seamTurns cuts at the page turn from the last column like Word', () => {
+    const turn = [
+      { contentHeight: 200, forceBreak: false, cols: 2, seamCuts: true as const, seamTurns: true as const },
+    ]
+    // the second paragraph has 2 lines of room at the bottom of the last column
+    const blocks = [lineBlock(0, [50, 50, 50, 50, 50, 50]), lineBlock(300, [50, 50, 50, 50])]
+    const slices = computeSectionedSlicesF2(blocks, turn, 500)
+    expect(slices).toHaveLength(2)
+    // 2 lines end the page, 2 open the next one's first column
+    expect(slices[1].start).toBe(400)
+    expect(slices[1].regions![0].columns[0]).toMatchObject({ start: 400, end: 500 })
+  })
+
+  it('seamTurns keeps widow/orphan control at the page turn', () => {
+    const turn = [
+      { contentHeight: 200, forceBreak: false, cols: 2, seamCuts: true as const, seamTurns: true as const },
+    ]
+    // one line of room: an orphan, so the paragraph moves whole
+    const blocks = [lineBlock(0, [50, 50, 50, 50, 50, 50, 50]), lineBlock(350, [50, 50, 50, 50])]
+    expect(computeSectionedSlicesF2(blocks, turn, 550)[1].start).toBe(350)
+    // three lines of room for four: the last line alone would be a widow
+    const three = [lineBlock(0, [50, 50, 50, 50, 50]), lineBlock(250, [50, 50, 50, 50])]
+    expect(computeSectionedSlicesF2(three, turn, 450)[1].start).toBe(350)
+  })
+
   it('an explicit-width column seam keeps the line cut (the painter realizes it)', () => {
     const unequal = [{ contentHeight: 200, forceBreak: false, cols: 2, colWidths: [300, 200] }]
     const blocks = [lineBlock(0, [50, 50]), lineBlock(100, [50, 50, 50, 50])]
@@ -5454,6 +5479,144 @@ describe('computeSectionedSlicesF2 — multi-column flow', () => {
     ]
     expect(columnLayoutSpecs(blocks, turned, secs, anchor)[1].cut).toBeUndefined()
     for (const el of els) el.remove()
+  })
+
+  describe('columnLayoutSpecs: a paragraph turned at a page turn', () => {
+    // two pages of one two-column region (100px columns); the second
+    // paragraph's 2 head lines end page 0's right column, its 2 tail lines
+    // open page 1's left column
+    const pages = (secondEnd = 200): PageSlice[] => [
+      {
+        start: 0,
+        end: 200,
+        section: 1,
+        physHeight: 100,
+        regions: [
+          {
+            top: 0,
+            height: 100,
+            section: 1,
+            columns: [
+              { start: 0, end: 100 },
+              { start: 100, end: 200 },
+            ],
+          },
+        ],
+      },
+      {
+        start: 200,
+        end: secondEnd,
+        section: 1,
+        physHeight: 100,
+        regions: [
+          {
+            top: 0,
+            height: 100,
+            section: 1,
+            columns: [
+              { start: 200, end: 300 },
+              { start: 300, end: secondEnd },
+            ],
+          },
+        ],
+      },
+    ]
+    const secs = [sec({}), sec({ columns: 2 }, { startType: 'continuous' })]
+    const make = () => {
+      const els = Array.from({ length: 3 }, () => document.createElement('p'))
+      // attached: jsdom computes margins, background and direction only for connected elements
+      document.body.append(...els)
+      els[1].style.paddingTop = '4px'
+      els[1].style.marginBottom = '8px'
+      els[2].style.marginTop = '3px'
+      const blocks: BlockBox[] = [
+        // the right column's first block (the left one is left empty)
+        { ...lineBlock(100, [20, 20]), section: 1, el: els[0] },
+        // element top 146 (6px space before), content top 150: head lines
+        // 150-200, tail lines 200-240
+        {
+          ...lineBlock(140, [20, 20, 20, 20]),
+          section: 1,
+          el: els[1],
+          spaceBeforePx: 6,
+          domHeight: 94,
+        },
+        { ...lineBlock(240, [20]), section: 1, el: els[2] },
+      ]
+      return { els, blocks }
+    }
+
+    it('places the box in the tail column, lifted with the head, with float and margin geometry', () => {
+      const { els, blocks } = make()
+      const g = sectionColGeom(secs[1])
+      const seen: number[] = []
+      const specs = columnLayoutSpecs(blocks, pages(320), secs, (_el, off) => {
+        seen.push(off)
+        return { node: els[1], charOffset: off }
+      })
+      const turn = specs[1].turn!
+      expect(turn).toBeDefined()
+      expect(specs[1].cut).toBeUndefined()
+      // the tail's column x (the first), the head's column lift (100 stacked px)
+      expect(specs[1]).toMatchObject({ dx: 0, dy: -100 })
+      expect(turn.shiftPx).toBeCloseTo(g.colWidthPx + g.gapPx, 3)
+      expect(turn.liftPx).toBe(100)
+      // the tail starts at the page start 200: 54 below the element top
+      expect(turn.offsetPx).toBe(54)
+      expect(seen).toEqual([54])
+      expect(turn.anchor).toEqual({ node: els[1], charOffset: 54 })
+      // content heights: 94 - 4 padding = 90, head 50 (54 - 4), tail 40
+      expect(turn.headPx).toBe(50)
+      expect(turn.tailPx).toBe(40)
+      // margins collapsed to max(8, 3) = 8: the lift comes off what the next
+      // block's 3px margin-top does not already cover
+      expect(turn.marginBottomPx).toBe(5 - 100)
+      expect(specs[0].turn).toBeUndefined()
+      expect(specs[2].turn).toBeUndefined()
+      for (const el of els) el.remove()
+    })
+
+    it('has no turn when the paragraph is last, its tail spills, the next block turns a page or the box is shaded', () => {
+      const { els, blocks } = make()
+      const anchor = () => ({ node: els[1], charOffset: 0 })
+      // the paragraph is the last block: only its own margin is left to give back
+      expect(columnLayoutSpecs(blocks.slice(0, 2), pages(320), secs, anchor)[1].turn).toMatchObject({
+        marginBottomPx: 8 - 100,
+      })
+      // the next block opens a later page: its page gap would collapse with the margin
+      const three: PageSlice[] = [
+        ...pages(240),
+        {
+          start: 240,
+          end: 260,
+          section: 1,
+          physHeight: 100,
+          regions: [{ top: 0, height: 100, section: 1, columns: [{ start: 240, end: 260 }] }],
+        },
+      ]
+      expect(columnLayoutSpecs(blocks, three, secs, anchor)[1].turn).toBeUndefined()
+      // the tail runs past the next page's first column
+      const short = pages(320)
+      short[1].regions![0].columns = [
+        { start: 200, end: 210 },
+        { start: 210, end: 320 },
+      ]
+      expect(columnLayoutSpecs(blocks, short, secs, anchor)[1].turn).toBeUndefined()
+      // the next page holds another section's columns
+      const other = pages(320)
+      other[1] = { ...other[1], section: 2 }
+      other[1].regions = [{ ...other[1].regions![0], section: 2 }]
+      const threeSecs = [...secs, sec({ columns: 3 }, { startType: 'continuous' })]
+      expect(columnLayoutSpecs(blocks, other, threeSecs, anchor)[1].turn).toBeUndefined()
+      // a shaded box would paint across both columns
+      els[1].style.backgroundColor = 'rgb(255, 255, 0)'
+      expect(columnLayoutSpecs(blocks, pages(320), secs, anchor)[1].turn).toBeUndefined()
+      expect(columnLayoutSpecs(blocks, pages(320), secs, anchor)[1]).toMatchObject({
+        dx: sectionColGeom(secs[1]).colWidthPx + sectionColGeom(secs[1]).gapPx,
+        dy: -100,
+      })
+      for (const el of els) el.remove()
+    })
   })
 
   it('vAlignShiftSpecs: center/bottom pages translate whole blocks into the free space', () => {

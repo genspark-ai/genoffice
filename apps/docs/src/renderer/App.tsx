@@ -427,7 +427,7 @@ import {
 import { newObstacleShadow, obstaclePlanDiffs } from './editor/obstacle-plan'
 import { MultipageGrid, snapshotCanvas, type CanvasSnapshot } from './components/MultipageGrid'
 import { layoutMultipage, multipageColumns, multipageZoomForColumns } from './multipage'
-import { setColumnLayout } from './editor/column-layout'
+import { setColumnLayout, turnGap } from './editor/column-layout'
 import { pageMargins } from './page-margins'
 import { measurePageBoxes, publishPageBoxes } from './editor/page-boxes'
 import { syncLineNumbers } from './editor/line-numbers'
@@ -6415,6 +6415,9 @@ export function App() {
           // when the canvas column layout is inactive, measure as full-width single flow
           dropCols: colMode === 'none' || viewMode !== 'print',
           seamCuts: colMode === 'mixed' && viewMode === 'print' && !readMode,
+          // a turn shape keeps one translate per paragraph: mirrored pages
+          // move every other page sideways, so their turns push whole
+          seamTurns: !mirrorMargins,
           blockMetaOf,
           ...(hasVertical ? { inlineExtraOf: blockInlineExtraPx } : {}),
           factor,
@@ -6546,6 +6549,10 @@ export function App() {
       const tGaps0 = performance.now()
       if (editor) {
         const gaps: PageGapSpec[] = []
+        // mid-paragraph gaps by their paragraph: a paragraph the column layout
+        // turns from a page's last column to the next page's first carries its
+        // gap at the tail's x and with the head's lift (turnGap below)
+        const lineGapOf = new Map<HTMLElement, PageGapSpec>()
         // in-table gap height per split floating table (its anchor paragraph
         // skips the same distance to start beside the last portion)
         const carryGaps = new Map<number, number>()
@@ -7186,7 +7193,7 @@ export function App() {
             }
             // fold the block's offset from the paper edge (page margin + indent) into negative margins so the gap spans exactly the paper width
             const elRect = b.el.getBoundingClientRect()
-            gaps.push({
+            const lineGap: PageGapSpec = {
               pos,
               page: k + 1,
               boundaryY: slice.start,
@@ -7198,7 +7205,9 @@ export function App() {
               ...(pullUp > 0.5 ? { pullUp } : {}),
               ...(notes ? { notes, notesKey } : {}),
               ...hfProps,
-            })
+            }
+            gaps.push(lineGap)
+            lineGapOf.set(b.el, lineGap)
             markShown()
           })
           // first page has no gap widget; its floating header images ride a
@@ -7387,6 +7396,16 @@ export function App() {
                 lineStartAnchor(el, off, factor, lineRectsOf),
               )
             : []
+        for (const spec of colSpecs) {
+          if (!spec.turn) continue
+          const gap = lineGapOf.get(spec.el)
+          if (gap) turnGap(gap, spec, spec.turn)
+          else {
+            // no gap inside the paragraph to carry the turn: paint it whole in the head's column
+            spec.dx += spec.turn.shiftPx
+            delete spec.turn
+          }
+        }
         pm.classList.remove('measuring-natural')
         setPageGaps(editor.view, gaps, firstPageFloats, layoutBatch)
         stage('pageGaps')

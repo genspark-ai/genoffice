@@ -54,6 +54,9 @@ export interface PassContext {
   /** the canvas paints column regions through the mixed-column painter, which
    *  realizes paragraph cuts at equal-width LTR column seams (SectionGeom.seamCuts) */
   seamCuts?: boolean
+  /** with seamCuts: the painter also realizes a cut at the page turn from a
+   *  section's last column to the first column of its next page (SectionGeom.seamTurns) */
+  seamTurns?: boolean
   blockMetaOf?: BlockMetaOf
   /** set when a section lays its footnote area out in columns: the columns a
    *  section gives, and where the pass reports the re-slicings text columns took */
@@ -117,8 +120,10 @@ export function prepareFlow(inputs: PassInputs, ctx: PassContext): PreparedFlow 
   } else if (ctx.seamCuts) {
     geoms.forEach((g, i) => {
       // RTL columns fill right to left: the painter's split shape is LTR only
-      if ((g.cols ?? 1) > 1 && !g.colWidths && !(secList?.[i] && sectionBidi(secList[i])))
+      if ((g.cols ?? 1) > 1 && !g.colWidths && !(secList?.[i] && sectionBidi(secList[i]))) {
         g.seamCuts = true
+        if (ctx.seamTurns) g.seamTurns = true
+      }
     })
   }
   // floating boxes below the flow end still need pages to land on; boxes

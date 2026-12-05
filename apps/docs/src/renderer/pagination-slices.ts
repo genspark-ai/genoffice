@@ -959,11 +959,12 @@ export function computeSectionedSlicesF2(
   // equal-width column seams the canvas cannot paint a line cut at push the
   // paragraph whole (see _placeParaBlock). A seamCuts section cuts like Word
   // at a seam inside the page (the mixed-column painter shows the paragraph
-  // as one multicol box); a page turn still pushes: the box's fragments
-  // cannot jump back to the first column of the next page
+  // as one multicol box), a seamTurns one also at the page turn from its last
+  // column to the next page's first (the painter's turn shape)
   const noCutColH = (): (() => number) | undefined => {
     const g = geomOf(curSection)
-    return colCount > 1 && g.colWidths === undefined && !(g.seamCuts && colIdx + 1 < colCount)
+    const painted = g.seamCuts && (colIdx + 1 < colCount || g.seamTurns)
+    return colCount > 1 && g.colWidths === undefined && !painted
       ? () => Math.min(capColH(), freshColH())
       : undefined
   }
@@ -2605,7 +2606,8 @@ function _placeParaBlock(
   forcePage?: (y: number, section: number) => void,
   /** live capacity of the column a whole push would land in, when line cuts must
    *  be avoided (equal-width multi-column seams the painter cannot realize a cut
-   *  at: every seam of a uniform-multicol canvas, a page turn of a mixed one) */
+   *  at: every seam of a uniform-multicol canvas, a page turn of a mixed one
+   *  without seamTurns) */
   noCutColH?: () => number,
 ) {
   if (

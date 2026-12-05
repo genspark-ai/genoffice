@@ -425,8 +425,12 @@ export interface SectionGeom {
   /** the canvas paints this section's equal-width columns through the
    *  mixed-column painter, which realizes a paragraph cut at a column seam
    *  inside a page (editor/column-layout.ts): paragraphs split line by line
-   *  there like Word; a page turn still pushes them whole */
+   *  there like Word */
   seamCuts?: true
+  /** with seamCuts: the painter also realizes a cut at the page turn from the
+   *  section's last column to the first column of its next page (ColumnTurnShape),
+   *  so paragraphs split line by line there too instead of moving whole */
+  seamTurns?: true
   /** sectPr w:textDirection vertical flow: the flow axis is horizontal, so
    *  contentHeight is the page's side-margin width (fill extent) and
    *  contentWidth the body height (line length) */
@@ -650,6 +654,10 @@ export interface ColumnBlockPlacement {
   /** paragraph the engine cut line by line across consecutive equal-width
    *  columns of one region: painted as one multicol box (see ColumnCutShape) */
   cut?: ColumnCutShape
+  /** paragraph the engine cut at a page turn, from its section's last column
+   *  to the first column of the next page: dx is the tail's column, dy the
+   *  head's (see ColumnTurnShape) */
+  turn?: ColumnTurnShape
   /** first block of a section that opens a new page: clears the previous
    *  section's CSS floats so a page-bottom floating table cannot push it */
   sectionPageStart?: true
@@ -679,6 +687,41 @@ export interface ColumnCutShape {
   /** per cut: DOM position where that line starts, resolved in the unsplit
    *  (measuring) state; the painter turns these into editor positions */
   anchors?: Array<{ node: Node; charOffset: number } | null>
+}
+
+/**
+ * Paint geometry of a paragraph cut at a page turn of equal-width columns
+ * (px): head lines at the bottom of the page's last column, tail lines at the
+ * top of the next page's first column, the page gap between them inside the
+ * paragraph. The element spans from the tail's column to the head's
+ * (shiftPx wider) and is translated by the tail's column dx and the head's
+ * column dy. A left float as tall as the head pushes the head lines over
+ * into their column; a right float as tall as the tail, placed after the gap,
+ * keeps the tail lines in theirs. The page gap inside takes liftPx less pull
+ * (the tail lays out that much lower, so it paints at its own page top, the
+ * gap where a block gap would be), and the element's bottom margin gives the
+ * same distance back, so the next block stays where the engine measured it.
+ */
+export interface ColumnTurnShape {
+  /** head column's left minus the tail column's left (a paragraph split off
+   *  the turned one goes back to the head's column: dx + shiftPx) */
+  shiftPx: number
+  /** content-box heights of the head lines and of the tail lines */
+  headPx: number
+  tailPx: number
+  /** how far the head's column paints above its stacked flow place (−dy) */
+  liftPx: number
+  /** margin-bottom that returns liftPx to the flow (collapsing with the next
+   *  block's margin-top as the measured margins did) */
+  marginBottomPx: number
+  /** element-relative Y of the first tail line (lineBoxes space) */
+  offsetPx: number
+  /** DOM position where the first tail line starts, resolved in the unsplit
+   *  (measuring) state */
+  anchor?: { node: Node; charOffset: number } | null
+  /** editor position of the tail start, when resolved before the page gaps
+   *  change the paragraph's DOM (the gap at the turn sits there) */
+  pos?: number
 }
 
 /** Geometry of the float that rewraps part of a straddling paragraph (px,

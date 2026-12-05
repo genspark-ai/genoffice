@@ -3656,6 +3656,46 @@ th[data-rev-fmt] {
   margin-top: var(--cut-lift, 0px);
 }
 
+/* a paragraph cut at a page turn, from the page's last column to the next
+   page's first (columnLayoutSpecs turn shape): one element spanning both
+   columns' x range, translated by the tail column's dx and the head column's
+   dy. A left float as tall as the head pushes the head lines over into their
+   column; a right float after the page gap keeps the tail lines in theirs. The
+   gap inside takes less pull (--gap-turn-mt), so the tail lays out low enough
+   to paint at its page top, and the bottom margin gives that back to the flow.
+   A new block formatting context keeps the floats from the blocks around it.
+   Display-state only, like the cut. */
+.doc-page .doc-col-turn-float {
+  display: none;
+}
+.editor-scroll .doc-page:not(.measuring-columns):not(.measuring-natural) .doc-col-turn {
+  display: flow-root;
+  width: calc(var(--col-w) + var(--turn-f)) !important;
+  max-width: none !important;
+  margin-bottom: var(--turn-mb) !important;
+}
+.editor-scroll
+  .doc-page:not(.measuring-columns):not(.measuring-natural)
+  .doc-col-turn
+  .doc-col-turn-float {
+  display: block;
+  width: var(--turn-f);
+  pointer-events: none;
+  user-select: none;
+}
+.doc-page .doc-col-turn-float-head {
+  float: left;
+}
+.doc-page .doc-col-turn-float-tail {
+  float: right;
+}
+.editor-scroll
+  .doc-page:not(.measuring-columns):not(.measuring-natural)
+  .doc-col-turn
+  .page-gap-turn {
+  margin-top: var(--gap-turn-mt) !important;
+}
+
 /* --page-cx: the block's page centered on a wider shared paper (differing-width
    documents); page-relative anchors below undo the column shift only */
 .editor-scroll .doc-page:not(.measuring-columns) .doc-col-block {
