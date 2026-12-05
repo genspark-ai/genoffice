@@ -2786,6 +2786,8 @@ export interface StyleDisplay {
   sizeHalfPoints?: number
   /** w:kern threshold in half-points (0 = explicitly off) */
   kernHalfPoints?: number
+  /** w14 OpenType typography (ligatures, number forms, stylistic sets, contextual alternates) */
+  otf?: RunOpenType
   /** hex without '#', or 'auto' (explicit w:color auto resetting a basedOn colour) */
   color?: string
   bold?: boolean
@@ -3005,6 +3007,8 @@ export interface DocDefaults {
   indentChars?: CharIndents
   /** rPrDefault w:kern threshold in half-points (0 = explicitly off) */
   kernHalfPoints?: number
+  /** rPrDefault w14 OpenType typography */
+  otf?: RunOpenType
   /** default Latin font (rPrDefault w:rFonts w:ascii) */
   asciiFont?: string
   /** default Chinese font (rPrDefault w:rFonts w:eastAsia) — determines the CJK line-height factor */

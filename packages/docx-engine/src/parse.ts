@@ -101,7 +101,6 @@ import type {
   RevisionInfo,
   RuleOverlay,
   Run,
-  RunOpenType,
   SectionSettings,
   SourceInfo,
   StrayIndent,
@@ -318,7 +317,7 @@ import {
   rowGridEdges,
   tableWidthFields,
 } from './table-widths'
-import { paraCsFormat, parseStyles, runBorderOf } from './parse-styles'
+import { paraCsFormat, parseStyles, runBorderOf, w14OpenTypeOf } from './parse-styles'
 import {
   VML_PICT_RID_RE,
   VML_WORDART_RE,
@@ -6071,33 +6070,6 @@ function symbolFallbackRuns(run: Run): Run[] {
     }
   }
   return out
-}
-
-/** the run's own w14 OpenType elements; a key is present only when its element is */
-function w14OpenTypeOf(rPr: XNode): RunOpenType | undefined {
-  const val = (tag: string) => {
-    const node = findChild(rPr, tag)
-    return node ? (attrsOf(node)['w14:val'] ?? '') : undefined
-  }
-  const off = (v: string) => v === '0' || v === 'false' || v === 'off'
-  const out: RunOpenType = {}
-  const ligatures = val('w14:ligatures')
-  if (ligatures) out.ligatures = ligatures
-  const numForm = val('w14:numForm')
-  if (numForm === 'default' || numForm === 'lining' || numForm === 'oldStyle') out.numForm = numForm
-  const numSpacing = val('w14:numSpacing')
-  if (numSpacing === 'default' || numSpacing === 'proportional' || numSpacing === 'tabular')
-    out.numSpacing = numSpacing
-  const sets = findChild(rPr, 'w14:stylisticSets')
-  if (sets) {
-    out.stylisticSets = childrenOf(sets)
-      .filter((n) => nameOf(n) === 'w14:styleSet' && !off(attrsOf(n)['w14:val'] ?? ''))
-      .map((n) => parseInt(attrsOf(n)['w14:id'] ?? '', 10))
-      .filter((id) => id >= 1 && id <= 20)
-  }
-  const alts = val('w14:cntxtAlts')
-  if (alts !== undefined) out.cntxtAlts = !off(alts)
-  return Object.keys(out).length > 0 ? out : undefined
 }
 
 /** shadow mode: extractRun's former direct rPr reader for the keys the resolver now owns */

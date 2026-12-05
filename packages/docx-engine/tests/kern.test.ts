@@ -38,3 +38,32 @@ describe('w:kern parsing', () => {
     expect(runs.map((r) => r.kernHalfPoints)).toEqual([undefined, 0, 32])
   })
 })
+
+describe('w14 OpenType typography of styles', () => {
+  const W14 = 'xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"'
+  const styles =
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    `<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ${W14}>` +
+    '<w:docDefaults><w:rPrDefault><w:rPr><w14:numForm w14:val="oldStyle"/></w:rPr></w:rPrDefault></w:docDefaults>' +
+    '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/>' +
+    '<w:rPr><w:kern w:val="20"/><w14:ligatures w14:val="all"/>' +
+    '<w14:stylisticSets><w14:styleSet w14:id="5"/></w14:stylisticSets><w14:cntxtAlts/></w:rPr></w:style>' +
+    '<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/>' +
+    '<w:rPr><w14:ligatures w14:val="none"/></w:rPr></w:style>' +
+    '</w:styles>'
+
+  it('exposes them at docDefaults and style level, merged per element through basedOn', async () => {
+    const parsed = await parseDocx(await buildDocx({ bodyXml: BODY, stylesXml: styles }))
+    expect(parsed.docDefaults?.otf).toEqual({ numForm: 'oldStyle' })
+    expect(parsed.styles.get('Normal')?.display?.otf).toEqual({
+      ligatures: 'all',
+      stylisticSets: [5],
+      cntxtAlts: true,
+    })
+    expect(parsed.styles.get('Quote')?.display?.otf).toEqual({
+      ligatures: 'none',
+      stylisticSets: [5],
+      cntxtAlts: true,
+    })
+  })
+})

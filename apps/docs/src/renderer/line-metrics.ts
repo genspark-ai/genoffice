@@ -25,7 +25,7 @@
 
 import { isEastAsianFaceName, isJapaneseFaceName, isKoreanFaceName } from './text-layout/face-info'
 import { openDocumentText } from './text-layout/open-document'
-import type { DocGrid } from '@genoffice/docx-engine'
+import type { DocGrid, RunOpenType } from '@genoffice/docx-engine'
 import { LINE_GRIDS } from './char-grid'
 import {
   isCjkLetterChar,
@@ -617,6 +617,46 @@ export function wordKerns(
 ): boolean | undefined {
   if (kernHalfPoints === undefined) return undefined
   return kernHalfPoints > 0 && (sizeHalfPoints === undefined || sizeHalfPoints >= kernHalfPoints)
+}
+
+/**
+ * Faces of Word's font store whose pair kerning is only a legacy 'kern' table
+ * (no GPOS 'kern' feature). Verified per face against Word output: Word's PDFs
+ * of a manuscript (Garamond 11pt, w:kern 20) are unkerned while its Normal carries w14
+ * ligatures, stylistic set 5 and contextual alternates (1305 word boxes match
+ * the unkerned advances, 2 the kerned), and kerned once only the w14 elements
+ * are taken out (1022 to 276); Times New Roman 7.02, whose kerning is GPOS,
+ * stays kerned under w14 ligatures (397 to 8 in another manuscript).
+ */
+const LEGACY_KERN_FACES: ReadonlySet<string> = new Set(['garamond'])
+
+/** the run asks for Word 2010 OpenType typography (Font > Advanced > OpenType Features) */
+export function otfTypographyOn(otf: RunOpenType | undefined): boolean {
+  if (!otf) return false
+  return (
+    (otf.ligatures !== undefined && otf.ligatures.toLowerCase() !== 'none') ||
+    (otf.numForm !== undefined && otf.numForm !== 'default') ||
+    (otf.numSpacing !== undefined && otf.numSpacing !== 'default') ||
+    (otf.stylisticSets?.length ?? 0) > 0 ||
+    otf.cntxtAlts === true
+  )
+}
+
+/**
+ * wordKerns for text in `face` under the w14 typography in effect: Word lays
+ * such text out through its OpenType engine, which kerns from GPOS only, so a
+ * face kerned by a legacy 'kern' table alone stays unkerned there.
+ */
+export function wordKernsFace(
+  kernHalfPoints: number | undefined,
+  sizeHalfPoints: number | undefined,
+  face: string | undefined,
+  otf: RunOpenType | undefined,
+): boolean | undefined {
+  const on = wordKerns(kernHalfPoints, sizeHalfPoints)
+  if (on && face && LEGACY_KERN_FACES.has(face.trim().toLowerCase()) && otfTypographyOn(otf))
+    return false
+  return on
 }
 
 export function fontKerningCss(run: {
