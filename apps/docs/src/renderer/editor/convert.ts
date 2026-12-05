@@ -893,6 +893,7 @@ export function tableModelToPmNode(
       tblAutoFit: model.autoFit ?? (model.autoLayout ? 'contents' : 'fixed'),
       tblAutoFitEdited: false,
       tblFixedLayout: model.fixedLayout ?? false,
+      tblDrawFixed: model.drawFixed ?? false,
       tblDxaWidth: model.dxaWidth ?? false,
       tblOverWide: resolved.overWide,
       // w:tblpPr supersedes w:tblInd: a float keeps only the legacy cell-margin hang

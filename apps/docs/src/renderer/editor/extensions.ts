@@ -3649,6 +3649,8 @@ export const DocTable = Node.create({
       tblAutoFitEdited: { default: false },
       /** literal w:tblLayout fixed: declared widths hold, no fit-to-page narrowing */
       tblFixedLayout: { default: false },
+      /** display only (not saved): a pct table drawn fixed at the grid Word saved */
+      tblDrawFixed: { default: false },
       /** explicit dxa w:tblW: a left-aligned table holds its declared width like a fixed layout */
       tblDxaWidth: { default: false },
       /** grid wider than the text column (display-only): w:noWrap cells wrap like Word's */
@@ -3694,7 +3696,13 @@ export const DocTable = Node.create({
     // Imported auto-layout tables may carry a display-only expanded width from
     // the fidelity pass. Keep that measured grid until the user explicitly
     // chooses AutoFit Contents (the command clears widthPx).
-    const displayAutoFit = autoFit === 'contents' && node.attrs.widthPx ? 'fixed' : autoFit
+    // A pct table whose grid is Word's saved layout draws fixed at it too, until
+    // the user picks an AutoFit mode
+    const displayAutoFit =
+      (autoFit === 'contents' && node.attrs.widthPx) ||
+      (node.attrs.tblDrawFixed && !node.attrs.tblAutoFitEdited)
+        ? 'fixed'
+        : autoFit
     attrs.class += ` doc-table-autofit-${displayAutoFit}`
     const tblFloated =
       !node.attrs.tblFloatSuppressed &&

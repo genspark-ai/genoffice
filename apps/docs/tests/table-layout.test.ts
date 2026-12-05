@@ -260,6 +260,39 @@ describe('056 noWrap pins', () => {
   })
 })
 
+describe('pct table drawn at the grid Word saved', () => {
+  // Word probe 2026-12-05 (appendix table, tblW 5000 pct, tcW dxa = gridCol, autofit):
+  // Word keeps the saved columns and breaks "observational" / "concerns" inside
+  // the word; it does not widen a column to its widest word
+  const saved = (layoutGrid: boolean): TableModel => ({
+    rows: [[cell('Study'), cell('concerns')]],
+    colWidthsTwips: [6000, 600],
+    colWidthsPct: [(6000 / 6600) * 100, (600 / 6600) * 100],
+    widthPct: 100,
+    autoLayout: true,
+    autoFit: 'window',
+    ...(layoutGrid ? { layoutGrid: true } : {}),
+  })
+
+  it('keeps the resolved saved grid: no growth to the widest word', () => {
+    const laid = layoutTableColumns(saved(true), { avail: 6600, fit: 6600 }, tenPx)
+    expect(laid.phases).toEqual(['pct-resolve'])
+    expect(laid.widths).toEqual([6000, 600])
+    // drawn as those absolute widths, fixed (the browser's pct path would widen them)
+    expect(laid.changed).toBe(true)
+    expect(laid.savedLayout).toBe(true)
+    const expanded = expandAutofitColWidths(saved(true), 6600, 6600, null)
+    expect(expanded.drawFixed).toBe(true)
+    expect(expanded.widthPct).toBeUndefined()
+  })
+
+  it('a pct grid that is not a saved layout still grows to its widest word', () => {
+    const laid = layoutTableColumns(saved(false), { avail: 6600, fit: 6600 }, tenPx)
+    expect(laid.phases).toContain('grow-min')
+    expect(laid.widths![1]).toBeGreaterThan(600)
+  })
+})
+
 describe('cell text measured at the size its paragraph style gives it', () => {
   // px per character = the run's half-point size, so the width shows which size was used
   const bySize: TextMeasure = {
