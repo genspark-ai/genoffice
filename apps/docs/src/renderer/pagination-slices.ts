@@ -1659,9 +1659,15 @@ export function computeSectionedSlicesF2(
         for (let n = 0; n < ls.length - minL; n++) h += ls[n].height
         return b.height - h > freshColH() ? undefined : h
       }
+      // a column of a region opened mid-page (continuous column change) is no
+      // fresh column: Word keeps the chain together there and moves it on until
+      // a column at the page top takes it (probe 2026-12-05: a keepNext heading
+      // 50px above the footer in a two-column region opens the next page with
+      // its paragraph instead of staying alone in the left column)
+      const fullCol = () => regionTop <= 0.01
       let avail = capColH() - usedInCol
       let used = 0
-      let colTop = colEmpty()
+      let colTop = colEmpty() && fullCol()
       let segStart = bi
       chain: for (let k = bi; k <= effectiveChainEnd; k++) {
         const b = blocks[k]
@@ -1710,12 +1716,12 @@ export function computeSectionedSlicesF2(
             break chain
           }
           // the chain head opens the column: its padded space-before is dropped
-          const moved = !colEmpty()
+          const moved = !colEmpty() || !fullCol()
           if (moved) advancePastPad()
-          avail = freshColH()
+          avail = fullCol() ? freshColH() : capColH()
           used = moved ? -(block.padBeforePx ?? 0) : 0
           for (let j = bi; j < k; j++) used += blocks[j].height
-          colTop = true
+          colTop = fullCol()
         }
         // the run already opens its column: the keep is dropped here
         if (used + b.height - (b.spaceAfterPx ?? 0) - (b.lineLeadPx ?? 0) <= avail + 0.01) {

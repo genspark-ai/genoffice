@@ -4592,6 +4592,42 @@ describe('computeSectionedSlicesF2 — multi-column flow', () => {
     expect(regions[1].columns[1].start).toBe(160)
   })
 
+  it('a keepNext heading at the top of a mid-page column region keeps with its paragraph: the pair turns the page', () => {
+    // Word probe 2026-12-05 (a journal template's Introduction): a two-column
+    // continuous section opens 50px above the footer. Heading (30) + the anchor's
+    // first two lines (40) fit neither column of that short region, and a fresh
+    // page would hold them, so the keep stands and both open page 2. Without
+    // keepNext Word leaves the heading at the region top.
+    const blocks = (keep: boolean): BlockBox[] => [
+      { ...lineBlock(0, [150]), section: 0 },
+      { ...lineBlock(150, [30], { keepNext: keep }), section: 1 },
+      { ...lineBlock(180, [20, 20, 20, 20, 20, 20]), section: 1 },
+    ]
+    const geoms = [
+      { contentHeight: 200, forceBreak: false },
+      { contentHeight: 200, forceBreak: false, cols: 2 },
+    ]
+    const kept = computeSectionedSlicesF2(blocks(true), geoms, 300)
+    expect(kept[1]?.start).toBe(150)
+    const loose = computeSectionedSlicesF2(blocks(false), geoms, 300)
+    expect(loose[0].regions![1].columns[0].start).toBe(150)
+  })
+
+  it('a keepNext heading that fits with its anchor in a mid-page column region stays there', () => {
+    const blocks: BlockBox[] = [
+      { ...lineBlock(0, [100]), section: 0 },
+      { ...lineBlock(100, [30], { keepNext: true }), section: 1 },
+      { ...lineBlock(130, [20, 20, 20, 20, 20, 20]), section: 1 },
+    ]
+    const geoms = [
+      { contentHeight: 200, forceBreak: false },
+      { contentHeight: 200, forceBreak: false, cols: 2 },
+    ]
+    const slices = computeSectionedSlicesF2(blocks, geoms, 250)
+    expect(slices).toHaveLength(1)
+    expect(slices[0].regions![1].columns[0].start).toBe(100)
+  })
+
   it('a region opened on a shorter host page is bounded by the host capacity (prod-sas 043)', () => {
     // Section 0's first (titlePg) page holds only 150px; the continuous
     // two-column section declares 200 — its region on the host page must end
