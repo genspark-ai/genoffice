@@ -15,12 +15,12 @@ import type { ParsedDocFull, StyleDisplay, StyleInfo, TextboxDisplay } from '@ge
 import { docStyleCss } from '../src/renderer/doc-style-css'
 import { renderTextboxSpec } from '../src/renderer/editor/protected-render'
 import { TextStyleMark } from '../src/renderer/editor/marks'
+import { fontKerningCss, wordKerns } from '../src/renderer/line-metrics'
 import {
-  fontKerningCss,
   otfTypographyOn,
-  wordKerns,
+  wordFaceKerning,
   wordKernsFace,
-} from '../src/renderer/line-metrics'
+} from '../src/renderer/text-layout/font-rules'
 
 ;(globalThis as { CSS?: unknown }).CSS ??= { escape: (s: string) => s }
 
@@ -109,6 +109,30 @@ describe('kerning under w14 OpenType typography', () => {
     expect(wordKernsFace(2, 24, 'Times New Roman', { ligatures: 'standardContextual' })).toBe(true)
     expect(wordKernsFace(undefined, 22, 'Garamond', SS5)).toBeUndefined()
     expect(wordKernsFace(28, 22, 'Garamond', undefined)).toBe(false)
+  })
+
+  // Word for Mac 16.115's own font files: GPOS kern, a legacy 'kern' table only, or neither
+  it('reads the kerning source of the face Word draws from its own copy', () => {
+    expect(wordFaceKerning('Times New Roman')).toBe('unlisted')
+    expect(wordFaceKerning('Calibri')).toBe('unlisted')
+    expect(wordFaceKerning(' GARAMOND ')).toBe('legacy')
+    expect(wordFaceKerning('Gill Sans MT')).toBe('legacy')
+    expect(wordFaceKerning('Bookman Old Style')).toBe('none')
+    expect(wordFaceKerning('Verdana')).toBe('legacy')
+    expect(wordFaceKerning('Verdana', true)).toBe('none')
+    expect(wordFaceKerning('Verdana', false, true)).toBe('none')
+    expect(wordFaceKerning(undefined)).toBe('unlisted')
+  })
+
+  it('never kerns a face Word has no kerning for, and unkerns legacy faces under w14 only', () => {
+    // macOS Bookman Old Style carries a 'kern' table; Word's copy carries none
+    expect(wordKernsFace(20, 22, 'Bookman Old Style', undefined)).toBe(false)
+    expect(wordKernsFace(20, 22, 'Gill Sans MT', undefined)).toBe(true)
+    expect(wordKernsFace(20, 22, 'Gill Sans MT', { ligatures: 'standard' })).toBe(false)
+    expect(wordKernsFace(20, 22, 'Verdana', undefined, true)).toBe(false)
+    expect(wordKernsFace(20, 22, 'Verdana', undefined)).toBe(true)
+    expect(wordKernsFace(20, 22, 'Calibri', { ligatures: 'all', cntxtAlts: true })).toBe(true)
+    expect(wordKernsFace(undefined, 22, 'Bookman Old Style', undefined)).toBeUndefined()
   })
 
   // a manuscript: Normal = Garamond 11pt, w:kern 20, w14 ligatures all + ss05 + calt

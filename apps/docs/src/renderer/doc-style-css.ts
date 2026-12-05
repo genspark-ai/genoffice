@@ -29,7 +29,6 @@ import {
   spaceBeforeProp,
   scaledLatinLineFactor,
   wordKerns,
-  wordKernsFace,
 } from './line-metrics'
 import {
   cjkDeclaredLineFactor,
@@ -38,6 +37,7 @@ import {
   cssFontFamily,
   docLatinChainCss,
   declaredFaceMissing,
+  wordKernsFace,
   missingCjkFace,
   isEaLayoutFace,
   isKoreanLayoutFace,
@@ -524,8 +524,11 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
     sizeHalf: number,
     face: string | undefined,
     otf: typeof docOtf,
-  ) => wordKernsFace(kernHalf, sizeHalf, face, otfLayout ? otf : undefined)
-  const docKerns = kernsIn(docKernHalf, docSizeHalf, docFace, docOtf) === true
+    bold?: boolean,
+    italic?: boolean,
+  ) => wordKernsFace(kernHalf, sizeHalf, face, otfLayout ? otf : undefined, bold, italic)
+  const docKerns =
+    kernsIn(docKernHalf, docSizeHalf, docFace, docOtf, normal?.bold, normal?.italic) === true
   // styles.css defaults document text to font-kerning:none (Word kerns only under w:kern)
   if (docKerns) {
     rules.push('.page-wrap, .doc-page, .pv-page { font-kerning:normal }')
@@ -1080,6 +1083,8 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
           d.sizeHalfPoints ?? docSizeHalf,
           d.fontAscii ?? docFace,
           d.otf ? { ...docOtf, ...d.otf } : docOtf,
+          d.bold ?? normal?.bold,
+          d.italic ?? normal?.italic,
         ) === true
       if (d.kernHalfPoints !== undefined || d.sizeHalfPoints || on !== docKerns)
         decls.push(`font-kerning:${on ? 'normal' : 'none'}`)
