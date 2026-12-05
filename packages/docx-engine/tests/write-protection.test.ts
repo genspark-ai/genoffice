@@ -336,6 +336,50 @@ describe('removePersonalInformation', () => {
     expect(docXml).not.toContain('张三')
   })
 
+  it('removeDateAndTime saves comments and revisions without dates, as Word does', async () => {
+    // every user file carrying the flag (Word for Mac reviews) has no w:date on a
+    // comment or revision; a content control's date picker is document data
+    const settingsXml = (dates: boolean) => ({
+      path: 'word/settings.xml',
+      xml:
+        `${XML_DECL}<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
+        `<w:removePersonalInformation/>${dates ? '<w:removeDateAndTime/>' : ''}</w:settings>`,
+      contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml',
+    })
+    const settingsRel =
+      '<Relationship Id="rId41" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>'
+    const datedComments = {
+      ...commentsPart,
+      xml: commentsPart.xml.replace('w:initials="ZS"', 'w:initials="ZS" w:date="2026-01-01T00:00:00Z"'),
+    }
+    const picker =
+      '<w:sdt><w:sdtPr><w:date w:fullDate="2026-02-03T00:00:00Z"><w:dateFormat w:val="d/M/yyyy"/></w:date></w:sdtPr>' +
+      '<w:sdtContent><w:p><w:r><w:t>3/2/2026</w:t></w:r></w:p></w:sdtContent></w:sdt>'
+    const save = async (dates: boolean) => {
+      const parsed = await parseDocx(
+        await buildDocx({
+          bodyXml: bodyWithRevision + picker,
+          extraRels: commentsRel + settingsRel,
+          extraParts: [datedComments, settingsXml(dates)],
+        }),
+      )
+      expect(parsed.removeDateAndTime ?? false).toBe(dates)
+      const zip = await JSZip.loadAsync(await saveDocx(parsed, originalBlocks(parsed), {}))
+      return {
+        doc: await zip.file('word/document.xml')!.async('string'),
+        comments: await zip.file('word/comments.xml')!.async('string'),
+      }
+    }
+    const scrubbed = await save(true)
+    expect(scrubbed.doc).not.toMatch(/\sw:date=/)
+    expect(scrubbed.comments).not.toMatch(/\sw:date=/)
+    expect(scrubbed.doc).toContain('<w:date w:fullDate="2026-02-03T00:00:00Z">')
+    expect(scrubbed.doc).toContain('<w:dateFormat w:val="d/M/yyyy"/>')
+    const kept = await save(false)
+    expect(kept.doc).toContain('w:date="2026-01-01T00:00:00Z"')
+    expect(kept.comments).toContain('w:date="2026-01-01T00:00:00Z"')
+  })
+
   it('false removes the settings flag and leaves authors alone', async () => {
     const parsed = await parseDocx(await buildDocx({ bodyXml: bodyWithRevision }))
     const withFlag = await parseDocx(
