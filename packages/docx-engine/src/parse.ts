@@ -7709,7 +7709,15 @@ async function parseLayoutSettings(zip: JSZip): Promise<{
       (tag) => tag.includes(` w:name="${name}"`) && /\sw:val="(?:1|true|on)"/.test(tag),
     )
   const overrideTableStyle = compatOn('overrideTableStyleFontSizeAndJustification')
-  const trackBottom = compatOn('useWord2013TrackBottomHyphenation')
+  // [MS-DOCX] 2.3.8: an absent useWord2013TrackBottomHyphenation counts as true (the
+  // hyphenated line moves to the next page or column); 2.3.7: allowHyphenationAtTrackBottom
+  // on overrides it. LibreOffice imports the same mapping (tdf#160518).
+  const compatPresent = (name: string) =>
+    (xml.match(/<w:compatSetting\b[^>]*>/g) ?? []).some((tag) => tag.includes(` w:name="${name}"`))
+  const trackBottom =
+    !compatOn('allowHyphenationAtTrackBottom') &&
+    (!compatPresent('useWord2013TrackBottomHyphenation') ||
+      compatOn('useWord2013TrackBottomHyphenation'))
   const tab = /<w:defaultTabStop[^>]*w:val="(-?\d+)"/.exec(xml)
   const zone = /<w:hyphenationZone[^>]*w:val="(\d+)"/.exec(xml)
   const hyphenLimit = /<w:consecutiveHyphenLimit[^>]*w:val="(\d+)"/.exec(xml)

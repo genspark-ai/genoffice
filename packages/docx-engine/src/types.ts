@@ -3338,8 +3338,10 @@ export interface ParsedDoc {
   /** settings.xml compatSetting overrideTableStyleFontSizeAndJustification (Word 2013+ documents):
    *  the default paragraph style's own font size and justification outrank the table style's */
   overrideTableStyleFontSizeAndJustification?: boolean
-  /** settings.xml compatSetting useWord2013TrackBottomHyphenation: the last line of a page or
-   *  column never ends in an automatic hyphen (the line moves to the next page) */
+  /** the last line of a page or column never ends in an automatic hyphen (the line moves to
+   *  the next page): compatSetting useWord2013TrackBottomHyphenation true or absent, and
+   *  allowHyphenationAtTrackBottom not on ([MS-DOCX] 2.3.7, 2.3.8). Its false value moves only
+   *  the hyphenated word, which the renderer does not reproduce (the line stays) */
   trackBottomHyphenation?: boolean
   /** settings.xml w:defaultTabStop in twips (absent = Word's 720); 0 = zero-width default tabs */
   defaultTabStopTwips?: number

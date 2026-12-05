@@ -70,7 +70,7 @@ describe('parseCompatibilityMode', () => {
     ).toBeUndefined()
   })
 
-  it('reads useWord2013TrackBottomHyphenation', async () => {
+  it('reads useWord2013TrackBottomHyphenation and allowHyphenationAtTrackBottom', async () => {
     const parsed = async (compat: string) =>
       parseDocx(
         await buildDocx({
@@ -99,6 +99,20 @@ describe('parseCompatibilityMode', () => {
         )
       ).trackBottomHyphenation,
     ).toBeUndefined()
+    // [MS-DOCX] 2.3.8: absent counts as true; 2.3.7: allowHyphenationAtTrackBottom overrides it
+    expect((await parsed('')).trackBottomHyphenation).toBe(true)
+    expect(
+      (
+        await parsed(
+          `<w:compatSetting w:name="allowHyphenationAtTrackBottom" ${URI} w:val="1"/>` +
+            `<w:compatSetting w:name="useWord2013TrackBottomHyphenation" ${URI} w:val="1"/>`,
+        )
+      ).trackBottomHyphenation,
+    ).toBeUndefined()
+    expect(
+      (await parsed(`<w:compatSetting w:name="allowHyphenationAtTrackBottom" ${URI} w:val="0"/>`))
+        .trackBottomHyphenation,
+    ).toBe(true)
   })
 
   it('ignores other settings and defaults to 0', async () => {
