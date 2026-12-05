@@ -956,6 +956,17 @@ export function computeSectionedSlicesF2(
           )
     return fresh - (curBlockNotes ? noteSeparatorPx('footnote') : 0)
   }
+  // equal-width column seams the canvas cannot paint a line cut at push the
+  // paragraph whole (see _placeParaBlock). A seamCuts section cuts like Word
+  // at a seam inside the page (the mixed-column painter shows the paragraph
+  // as one multicol box); a page turn still pushes: the box's fragments
+  // cannot jump back to the first column of the next page
+  const noCutColH = (): (() => number) | undefined => {
+    const g = geomOf(curSection)
+    return colCount > 1 && g.colWidths === undefined && !(g.seamCuts && colIdx + 1 < colCount)
+      ? () => Math.min(capColH(), freshColH())
+      : undefined
+  }
   // whether height h fits in the current column (runaway degrade: everything fits)
   const fits = (h: number): boolean => runaway || usedInCol + h <= capColH() + 0.01
   // whether the current column is empty (just changed columns or at column top)
@@ -1760,9 +1771,7 @@ export function computeSectionedSlicesF2(
           curSection,
           colCount > 1,
           (y, section) => startPage(breakY(y), section),
-          colCount > 1 && geomOf(curSection).colWidths === undefined
-            ? () => Math.min(capColH(), freshColH())
-            : undefined,
+          noCutColH(),
         )
         queueBreakAfter(block)
         if (block.colBreakAfter) pendingColBreak = true
@@ -1828,9 +1837,7 @@ export function computeSectionedSlicesF2(
       curSection,
       colCount > 1,
       (y, section) => startPage(breakY(y), section),
-      colCount > 1 && geomOf(curSection).colWidths === undefined
-        ? () => Math.min(capColH(), freshColH())
-        : undefined,
+      noCutColH(),
     )
     queueBreakAfter(block)
     if (block.colBreakAfter) pendingColBreak = true
@@ -2597,7 +2604,8 @@ function _placeParaBlock(
   multiCol = false,
   forcePage?: (y: number, section: number) => void,
   /** live capacity of the column a whole push would land in, when line cuts must
-   *  be avoided (equal-width multi-column seams: the painter has no cut realization) */
+   *  be avoided (equal-width multi-column seams the painter cannot realize a cut
+   *  at: every seam of a uniform-multicol canvas, a page turn of a mixed one) */
   noCutColH?: () => number,
 ) {
   if (
@@ -2776,10 +2784,9 @@ function _placeParaBlock(
     splitLine = bottomLineWhole(lineBoxes, splitLine, widowOn ? 2 : 1)
   }
 
-  // equal-width column seam: the mixed-column painter places blocks whole into
-  // the column containing their top (column-layout v1), so a line cut here has
-  // no paint realization — the head column's tail runs under the seam band and
-  // the next column opens with a hole where the tail was reserved. Push the
+  // equal-width column seam without a paint realization for a line cut (see
+  // noCutColH): the head column's tail would run under the seam band and the
+  // next column open with a hole where the tail was reserved. Push the
   // paragraph whole instead when it fits an empty column of this region
   // (otherwise the cut stays: a push could never fit and would only recreate
   // the overflow). Unequal-width cuts stay: columnLineSplits paints those.

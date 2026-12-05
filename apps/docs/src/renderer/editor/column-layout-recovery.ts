@@ -12,16 +12,21 @@ interface ParagraphLayout {
   continuation: LayoutAttrs
 }
 
-/** The producer explicitly opts in only layouts safe to carry across a split. */
+/** The producer explicitly opts in only layouts safe to carry across a split.
+ *  `recovered` is what the first resulting paragraph keeps when it differs
+ *  from the live attrs (a measured cut shape belongs to the unsplit paragraph). */
 export function columnDecoration(
   from: number,
   to: number,
   attrs: LayoutAttrs,
   continuation?: LayoutAttrs,
+  recovered: LayoutAttrs = attrs,
 ): Decoration {
   return Decoration.node(from, to, attrs, {
     key: `col-${attrs.class}-${attrs.style}`,
-    ...(continuation ? { paragraphLayout: { attrs, continuation } satisfies ParagraphLayout } : {}),
+    ...(continuation
+      ? { paragraphLayout: { attrs: recovered, continuation } satisfies ParagraphLayout }
+      : {}),
   })
 }
 

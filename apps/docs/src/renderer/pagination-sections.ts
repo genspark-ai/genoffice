@@ -12,6 +12,7 @@ import type {
   PageSlice,
   SectionGeom,
   SectionHfHeights,
+  ColumnCutShape,
   ColumnSplitShape,
 } from './pagination-types'
 
@@ -362,12 +363,18 @@ export function sectionBidi(s: SectionInfo): boolean {
  * the head or the tail at the narrower one (columnLineSplits); any other
  * block whose lines run on into narrower columns takes the narrowest of them
  * (a narrow-wrapped head beats a tail clipped by its column).
+ * A paragraph whose lines run on into the next equal-width columns of the same
+ * region takes a cut shape instead (columnCutShape): the painter shows it as
+ * one multicol box, head lines at the column bottom, tail lines at the next
+ * column tops. `anchorOf` resolves where each tail starts in the DOM (call it
+ * in the unsplit measuring state); without it the shape carries no anchors.
  * Floated/eless blocks are skipped.
  */
 export function columnLayoutSpecs(
   blocks: BlockBox[],
   slices: PageSlice[],
   sections: SectionInfo[],
+  anchorOf?: (el: HTMLElement, offsetPx: number) => { node: Node; charOffset: number } | null,
 ): ColumnBlockPlacement[] {
   const specs: ColumnBlockPlacement[] = []
   if (blocks.length === 0) return specs
@@ -406,9 +413,12 @@ export function columnLayoutSpecs(
     dx: number
     dy: number
     natural: boolean
+    /** owning page and region (column runs a cut may cross) */
+    page: number
+    region: number
   }
   const cols: Col[] = []
-  for (const slice of slices) {
+  slices.forEach((slice, page) => {
     if (!slice.regions) {
       cols.push({
         start: slice.start,
@@ -419,12 +429,14 @@ export function columnLayoutSpecs(
         dx: 0,
         dy: 0,
         natural: true,
+        page,
+        region: -1,
       })
-      continue
+      return
     }
-    for (const region of slice.regions) {
+    slice.regions.forEach((region, ri) => {
       const sec = sections[Math.max(0, Math.min(region.section, sections.length - 1))]
-      if (!sec) continue
+      if (!sec) return
       const geom = sectionColGeom(sec)
       const rtl = geom.cols > 1 && sectionBidi(sec)
       // left edge of each column (LTR): cumulative widths + gaps
@@ -452,10 +464,12 @@ export function columnLayoutSpecs(
           dy,
           // untouched single-column region at its natural place: no decorations
           natural: widthPx === undefined && Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01,
+          page,
+          region: ri,
         })
       }
-    }
-  }
+    })
+  })
   let bi = 0
   cols.forEach((col, k) => {
     while (bi < blocks.length && blocks[bi].top < col.end - 0.5) {
@@ -485,11 +499,16 @@ export function columnLayoutSpecs(
           widthPx = Math.min(widthPx, next.widthPx)
         }
       }
+      const cut =
+        widthPx !== undefined && widthPx === col.widthPx
+          ? columnCutShape(b, cols, k, anchorOf)
+          : undefined
       specs.push({
         el: b.el,
         ...(widthPx !== undefined ? { widthPx: blockColumnWidth(b.el, widthPx) } : {}),
         dx: col.dx,
         dy: col.dy,
+        ...(cut ? { cut } : {}),
       })
     }
   })
@@ -587,6 +606,91 @@ const isTableBlock = (el: HTMLElement) =>
  *  content-box blocks, padding/borders: the CSS width is the box, so a block
  *  sized to the full column overflows its window by its indent and the
  *  preview clips the last glyphs of every line */
+/** Columns a cut may run through: same page, same region, a real column width. */
+interface CutCol {
+  start: number
+  end: number
+  widthPx: number | undefined
+  dx: number
+  dy: number
+  page: number
+  region: number
+}
+
+/**
+ * Cut shape of a paragraph whose lines run past its column's end into the next
+ * columns of the same region (the engine cut it at those column starts), or
+ * undefined: the block ends in its column, its tail turns a page (no paint
+ * realization: the multicol fragments cannot jump back to the left column of
+ * the next page), or it is not a plain left-to-right paragraph (a shaded or
+ * bordered box would paint across the whole multicol width).
+ */
+function columnCutShape(
+  b: BlockBox,
+  cols: CutCol[],
+  k: number,
+  anchorOf?: (el: HTMLElement, offsetPx: number) => { node: Node; charOffset: number } | null,
+): ColumnCutShape | undefined {
+  const el = b.el
+  const col = cols[k]
+  if (!el || col.widthPx === undefined) return undefined
+  const bottom = b.top + b.height - (b.footnoteExtraPx ?? 0) - (b.spaceAfterPx ?? 0)
+  if (bottom <= col.end + 0.5) return undefined
+  const cuts: number[] = []
+  let last = k
+  for (let j = k + 1; j < cols.length && cols[j].start < bottom - 0.5; j++) {
+    const next = cols[j]
+    if (next.page !== col.page || next.region !== col.region || next.widthPx !== col.widthPx)
+      return undefined
+    cuts.push(next.start)
+    last = j
+  }
+  // the tail runs past the region's last column (page turn): not realizable
+  if (cuts.length === 0 || bottom > cols[last].end + 0.5) return undefined
+  const pitch = cols[k + 1].dx - col.dx
+  for (let j = k + 1; j <= last; j++)
+    if (Math.abs(cols[j].dx - cols[j - 1].dx - pitch) > 0.5) return undefined
+  // a plain paragraph: a node view's own DOM (contenteditable=false) keeps v1
+  if (el.tagName !== 'P' || el.getAttribute('contenteditable') === 'false') return undefined
+  const cs = getComputedStyle(el)
+  const px = (v: string) => parseFloat(v) || 0
+  const padTop = px(cs.paddingTop) + px(cs.borderTopWidth)
+  const padV = padTop + px(cs.paddingBottom) + px(cs.borderBottomWidth)
+  const padH =
+    px(cs.paddingLeft) + px(cs.paddingRight) + px(cs.borderLeftWidth) + px(cs.borderRightWidth)
+  const painted =
+    (cs.backgroundColor !== '' && !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(cs.backgroundColor)) ||
+    (cs.backgroundImage !== '' && cs.backgroundImage !== 'none') ||
+    px(cs.borderTopWidth) +
+      px(cs.borderBottomWidth) +
+      px(cs.borderLeftWidth) +
+      px(cs.borderRightWidth) >
+      0
+  if (cs.direction === 'rtl' || painted) return undefined
+  const borderBox = cs.boxSizing === 'border-box'
+  const lineWidthPx = blockColumnWidth(el, col.widthPx) - (borderBox ? padH : 0)
+  const elTop = b.top + (b.spaceBeforePx ?? 0)
+  const heightPx =
+    (b.domHeight ??
+      b.height - (b.spaceBeforePx ?? 0) - (b.spaceAfterPx ?? 0) - (b.footnoteExtraPx ?? 0)) - padV
+  if (lineWidthPx <= 0 || heightPx <= 0 || pitch <= lineWidthPx) return undefined
+  // each fragment starts at the box's content top; the line after a cut
+  // belongs at its column's start (same page: page-gap offsets cancel out)
+  const contentTop = elTop + padTop + col.dy
+  const offsetsPx = cuts.map((y) => y - elTop)
+  const liftsPx = cuts.map((y, i) => y + cols[k + 1 + i].dy - contentTop)
+  const anchors = anchorOf ? offsetsPx.map((off) => anchorOf(el, off)) : undefined
+  return {
+    count: cuts.length + 1,
+    lineWidthPx,
+    gapPx: pitch - lineWidthPx,
+    heightPx,
+    offsetsPx,
+    liftsPx,
+    ...(anchors ? { anchors } : {}),
+  }
+}
+
 function blockColumnWidth(el: HTMLElement, colW: number): number {
   return Math.max(0, colW - blockInlineExtraPx(el))
 }

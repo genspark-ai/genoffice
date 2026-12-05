@@ -4529,6 +4529,33 @@ describe('computeSectionedSlicesF2 — multi-column flow', () => {
     expect(cols[1].start).toBe(100)
   })
 
+  it('a column seam the painter realizes (seamCuts) cuts the paragraph line by line like Word', () => {
+    const seam = [{ contentHeight: 200, forceBreak: false, cols: 2, seamCuts: true as const }]
+    const blocks = [lineBlock(0, [50, 50]), lineBlock(100, [50, 50, 50, 50])]
+    const slices = computeSectionedSlicesF2(blocks, seam, 300)
+    expect(slices).toHaveLength(1)
+    const cols = slices[0].regions![0].columns
+    expect(cols[0]).toMatchObject({ start: 0, end: 200 })
+    expect(cols[1].start).toBe(200) // 2 lines stay at the column bottom, 2 open the next
+  })
+
+  it('seamCuts still pushes whole at a page turn (the painter cannot jump back a column)', () => {
+    const seam = [{ contentHeight: 200, forceBreak: false, cols: 2, seamCuts: true as const }]
+    // the second paragraph has 2 lines of room at the bottom of the last column
+    const blocks = [lineBlock(0, [50, 50, 50, 50, 50, 50]), lineBlock(300, [50, 50, 50, 50])]
+    const slices = computeSectionedSlicesF2(blocks, seam, 500)
+    expect(slices).toHaveLength(2)
+    expect(slices[1].start).toBe(300)
+  })
+
+  it('seamCuts keeps widow/orphan control at the seam', () => {
+    const seam = [{ contentHeight: 200, forceBreak: false, cols: 2, seamCuts: true as const }]
+    // one line of room: an orphan, so the paragraph moves whole
+    const blocks = [lineBlock(0, [50, 50, 50]), lineBlock(150, [50, 50, 50, 50])]
+    const cols = computeSectionedSlicesF2(blocks, seam, 350)[0].regions![0].columns
+    expect(cols[1].start).toBe(150)
+  })
+
   it('an explicit-width column seam keeps the line cut (the painter realizes it)', () => {
     const unequal = [{ contentHeight: 200, forceBreak: false, cols: 2, colWidths: [300, 200] }]
     const blocks = [lineBlock(0, [50, 50]), lineBlock(100, [50, 50, 50, 50])]
@@ -5313,6 +5340,120 @@ describe('computeSectionedSlicesF2 — multi-column flow', () => {
     // the single-column body pulls up over the vacated stacked space (region top 20, col start offset 60)
     expect(specs[3]).toMatchObject({ el: els[3], dx: 0, dy: -40 })
     expect(specs[3].widthPx).toBeUndefined()
+  })
+
+  it('columnLayoutSpecs: a paragraph cut at equal-width seams gets a multicol cut shape', () => {
+    const els = Array.from({ length: 3 }, () => document.createElement('p'))
+    els[1].style.paddingTop = '4px'
+    els[1].style.marginLeft = '10px'
+    // p0 fills 60 of the first column; p1 (4px padding + 10 lines) runs on into
+    // the second (cut at 100) and the third (cut at 200) of one 100px region
+    const blocks: BlockBox[] = [
+      { ...lineBlock(0, [20, 20, 20]), section: 1, el: els[0] },
+      {
+        ...lineBlock(60, [20, 20, 20, 20, 20, 20, 20, 20, 20, 20]),
+        section: 1,
+        el: els[1],
+        spaceBeforePx: 6,
+        domHeight: 204,
+      },
+      { ...lineBlock(270, [20]), section: 1, el: els[2] },
+    ]
+    blocks[1].height += 10
+    const slices: PageSlice[] = [
+      {
+        start: 0,
+        end: 290,
+        section: 1,
+        physHeight: 100,
+        regions: [
+          {
+            top: 0,
+            height: 100,
+            section: 1,
+            columns: [
+              { start: 0, end: 100 },
+              { start: 100, end: 200 },
+              { start: 200, end: 290 },
+            ],
+          },
+        ],
+      },
+    ]
+    const secs = [sec({}), sec({ columns: 3, colSpace: 720 }, { startType: 'continuous' })]
+    const g = sectionColGeom(secs[1])
+    const seen: number[] = []
+    const specs = columnLayoutSpecs(blocks, slices, secs, (_el, off) => {
+      seen.push(off)
+      return { node: els[1], charOffset: off }
+    })
+    const cut = specs[1].cut!
+    expect(cut.count).toBe(3)
+    // element top = 60 + 6 (space before); cut offsets are element-relative
+    expect(cut.offsetsPx).toEqual([34, 134])
+    expect(seen).toEqual([34, 134])
+    // content top 70 sits 70 below the region top: each tail line rises onto its column top
+    expect(cut.liftsPx).toEqual([-70, -70])
+    expect(cut.heightPx).toBe(200)
+    expect(cut.lineWidthPx).toBeCloseTo(g.colWidthPx - 10, 3)
+    expect(cut.lineWidthPx + cut.gapPx).toBeCloseTo(g.colWidthPx + g.gapPx, 3)
+    // placement is still the head's column
+    expect(specs[1]).toMatchObject({ dx: 0, dy: 0 })
+    expect(specs[0].cut).toBeUndefined()
+    expect(specs[2].cut).toBeUndefined()
+  })
+
+  it('columnLayoutSpecs: no cut shape when the tail turns the page or the box is shaded', () => {
+    const els = Array.from({ length: 2 }, () => document.createElement('p'))
+    // attached: jsdom computes background and direction only for connected elements
+    document.body.append(...els)
+    const blocks: BlockBox[] = [
+      { ...lineBlock(0, [20, 20, 20]), section: 1, el: els[0] },
+      { ...lineBlock(60, [20, 20, 20, 20]), section: 1, el: els[1] },
+    ]
+    const twoCols = (ends: number[]): PageSlice[] => [
+      {
+        start: 0,
+        end: ends[1],
+        section: 1,
+        physHeight: 80,
+        regions: [
+          {
+            top: 0,
+            height: 80,
+            section: 1,
+            columns: [
+              { start: 0, end: ends[0] },
+              { start: ends[0], end: ends[1] },
+            ],
+          },
+        ],
+      },
+    ]
+    const secs = [sec({}), sec({ columns: 2 }, { startType: 'continuous' })]
+    const anchor = () => ({ node: els[1], charOffset: 0 })
+    // same-page seam at 100: a cut shape
+    expect(columnLayoutSpecs(blocks, twoCols([100, 140]), secs, anchor)[1].cut?.count).toBe(2)
+    // shaded paragraph: its box would paint across both columns
+    els[1].style.backgroundColor = 'rgb(255, 255, 0)'
+    expect(columnLayoutSpecs(blocks, twoCols([100, 140]), secs, anchor)[1].cut).toBeUndefined()
+    els[1].style.backgroundColor = ''
+    // right-to-left paragraph: multicol fragments would run the wrong way
+    els[1].style.direction = 'rtl'
+    expect(columnLayoutSpecs(blocks, twoCols([100, 140]), secs, anchor)[1].cut).toBeUndefined()
+    els[1].style.direction = ''
+    // the tail runs past the region's last column into the next page
+    const turned: PageSlice[] = [
+      { ...twoCols([30, 100])[0] },
+      {
+        start: 100,
+        end: 140,
+        section: 1,
+        regions: [{ top: 0, height: 80, section: 1, columns: [{ start: 100, end: 140 }] }],
+      },
+    ]
+    expect(columnLayoutSpecs(blocks, turned, secs, anchor)[1].cut).toBeUndefined()
+    for (const el of els) el.remove()
   })
 
   it('vAlignShiftSpecs: center/bottom pages translate whole blocks into the free space', () => {

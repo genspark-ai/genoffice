@@ -422,6 +422,11 @@ export interface SectionGeom {
   colWidths?: number[]
   /** nextColumn start with the same column count as the previous section: advance one column at the boundary */
   colBreakStart?: boolean
+  /** the canvas paints this section's equal-width columns through the
+   *  mixed-column painter, which realizes a paragraph cut at a column seam
+   *  inside a page (editor/column-layout.ts): paragraphs split line by line
+   *  there like Word; a page turn still pushes them whole */
+  seamCuts?: true
   /** sectPr w:textDirection vertical flow: the flow axis is horizontal, so
    *  contentHeight is the page's side-margin width (fill extent) and
    *  contentWidth the body height (line length) */
@@ -642,9 +647,38 @@ export interface ColumnBlockPlacement {
   /** paragraph straddling two columns of different widths: widthPx is the wider
    *  one and a leading float shape narrows the head or the tail lines */
   split?: ColumnSplitShape
+  /** paragraph the engine cut line by line across consecutive equal-width
+   *  columns of one region: painted as one multicol box (see ColumnCutShape) */
+  cut?: ColumnCutShape
   /** first block of a section that opens a new page: clears the previous
    *  section's CSS floats so a page-bottom floating table cannot push it */
   sectionPageStart?: true
+}
+
+/**
+ * Paint geometry of a paragraph cut at the seams of consecutive equal-width
+ * columns (px). The element becomes a CSS multicol box of `count` fragments,
+ * one per column: the fragment pitch (lineWidthPx + gapPx) is the column
+ * pitch, and the box keeps its measured content height, so the flow below it
+ * stays where the engine measured it. Each cut is a forced column break that
+ * lifts the line after it onto its column's top.
+ */
+export interface ColumnCutShape {
+  /** column fragments (cuts + 1) */
+  count: number
+  /** the paragraph's line width (content box) in one column */
+  lineWidthPx: number
+  /** fragment gap: column pitch minus the line width */
+  gapPx: number
+  /** measured content-box height: the multicol height */
+  heightPx: number
+  /** per cut: element-relative Y of the first line after it (lineBoxes space) */
+  offsetsPx: number[]
+  /** per cut: margin-top of the forced break (negative: up to the column top) */
+  liftsPx: number[]
+  /** per cut: DOM position where that line starts, resolved in the unsplit
+   *  (measuring) state; the painter turns these into editor positions */
+  anchors?: Array<{ node: Node; charOffset: number } | null>
 }
 
 /** Geometry of the float that rewraps part of a straddling paragraph (px,

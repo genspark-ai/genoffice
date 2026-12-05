@@ -335,3 +335,97 @@ describe('column and mixed-paper layout between an edit and the next pagination 
     expect(editor.view.dom.querySelectorAll('td .doc-col-block')).toHaveLength(0)
   })
 })
+
+describe('a paragraph cut across equal-width column seams', () => {
+  const TEXT = 'head lines of the paragraph tail lines of the paragraph'
+  const TAIL = TEXT.indexOf('tail')
+
+  function cutEditor(anchorAt: number | null = TAIL) {
+    const editor = openEditor([TEXT, 'next paragraph'])
+    const p = editor.view.dom.children[0] as HTMLElement
+    const text = p.firstChild as Text
+    setColumnLayout(editor.view, [
+      {
+        el: p,
+        widthPx: 300,
+        dx: 0,
+        dy: 0,
+        cut: {
+          count: 2,
+          lineWidthPx: 300,
+          gapPx: 24,
+          heightPx: 120,
+          offsetsPx: [60],
+          liftsPx: [-40],
+          anchors: [anchorAt === null ? null : { node: text, charOffset: anchorAt }],
+        },
+      },
+    ])
+    return { editor, p }
+  }
+
+  it('paints one multicol node with a forced break where the tail starts', () => {
+    const { editor, p } = cutEditor()
+    expect(p.classList.contains('doc-col-cut')).toBe(true)
+    expect(p.style.getPropertyValue('--cut-n')).toBe('2')
+    expect(p.style.getPropertyValue('--cut-w')).toBe('624px')
+    expect(p.style.getPropertyValue('--cut-g')).toBe('24px')
+    expect(p.style.getPropertyValue('--cut-h')).toBe('120px')
+    const brks = p.querySelectorAll<HTMLElement>('.doc-col-cut-brk')
+    expect(brks).toHaveLength(1)
+    expect(brks[0].style.getPropertyValue('--cut-lift')).toBe('-40px')
+    expect(brks[0].querySelector('.doc-col-cut-col')).not.toBeNull()
+    // one ProseMirror node; the break sits between the head and the tail text
+    expect(editor.state.doc.childCount).toBe(2)
+    expect(brks[0].previousSibling?.textContent).toBe(TEXT.slice(0, TAIL))
+    expect(brks[0].nextSibling?.textContent).toBe(TEXT.slice(TAIL))
+    // the break is not editable content
+    expect(brks[0].contentEditable).toBe('false')
+  })
+
+  it('keeps the paragraph one node while typing at the tail start and in the head', () => {
+    const { editor, p } = cutEditor()
+    // typing at the first tail position lands in the tail, after the break
+    editor.commands.insertContentAt(1 + TAIL, 'X')
+    editor.commands.insertContentAt(2, 'Y')
+    expect(editor.state.doc.childCount).toBe(2)
+    expect(editor.state.doc.firstChild!.textContent).toBe(
+      'hYead lines of the paragraph Xtail lines of the paragraph',
+    )
+    const brk = p.querySelector('.doc-col-cut-brk')!
+    expect(brk.nextSibling?.textContent?.startsWith('Xtail')).toBe(true)
+    // a selection across the seam spans head and tail of the same node
+    editor.commands.setTextSelection({ from: 3, to: 3 + TAIL + 3 })
+    expect(editor.state.selection.$from.parent).toBe(editor.state.selection.$to.parent)
+    expect(editor.state.doc.textBetween(3, 3 + TAIL + 3)).toContain('Xta')
+  })
+
+  it('does not carry the multicol box onto either paragraph after Enter', () => {
+    const { editor } = cutEditor()
+    editor.commands.setTextSelection(6)
+    expect(editor.commands.splitBlock()).toBe(true)
+    expect(editor.state.doc.childCount).toBe(3)
+    for (const el of Array.from(editor.view.dom.children).slice(0, 2)) {
+      expect(el.classList.contains('doc-col-block')).toBe(true)
+      expect(el.classList.contains('doc-col-cut')).toBe(false)
+      expect((el as HTMLElement).style.getPropertyValue('--cut-h')).toBe('')
+    }
+  })
+
+  it('paints the block whole (no cut) when a break cannot be placed', () => {
+    for (const at of [null, 0]) {
+      const { p } = cutEditor(at)
+      expect(p.classList.contains('doc-col-block')).toBe(true)
+      expect(p.classList.contains('doc-col-cut')).toBe(false)
+      expect(p.style.getPropertyValue('--cut-n')).toBe('')
+      expect(p.querySelectorAll('.doc-col-cut-brk')).toHaveLength(0)
+    }
+  })
+
+  it('lets the next pass clear the cut', () => {
+    const { editor, p } = cutEditor()
+    setColumnLayout(editor.view, [{ el: p, widthPx: 300, dx: 0, dy: 0 }])
+    expect(p.classList.contains('doc-col-cut')).toBe(false)
+    expect(p.querySelectorAll('.doc-col-cut-brk')).toHaveLength(0)
+  })
+})

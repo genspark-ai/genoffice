@@ -1,10 +1,10 @@
 import { charCellSpacingCss } from '../char-grid'
 import { Extension } from '@tiptap/core'
-import { Plugin, PluginKey } from '@tiptap/pm/state'
+import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { EditorView } from '@tiptap/pm/view'
 import { splitFloatStyle } from '../pagination-lines'
-import type { ColumnSplitShape, VerticalBlockSpec } from '../pagination-types'
+import type { ColumnCutShape, ColumnSplitShape, VerticalBlockSpec } from '../pagination-types'
 import { TopLevelPositions } from './top-level-pos'
 import type { LayoutBatch } from './pagination-gaps'
 import { columnDecoration, mapColumnDecorations } from './column-layout-recovery'
@@ -24,8 +24,14 @@ const key = new PluginKey<DecorationSet>('columnLayout')
  * state, whose CSS neutralizes the transforms (widths stay — the engine's line
  * boxes must reflect column wrapping).
  *
- * v1 granularity: a block is placed whole into the column containing its top;
- * a block the engine split across columns paints overflowing its column bottom.
+ * A block is placed into the column containing its top. A paragraph the
+ * engine cut at the seams of the next equal-width columns of the same region
+ * (ColumnCutShape) is painted as one CSS multicol box whose fragments are those
+ * columns: a widget at each cut forces the column break and lifts the next
+ * line onto its column's top, and the box keeps its measured height, so the
+ * flow below does not move. It stays one ProseMirror node, edited, selected
+ * and hit-tested natively in every fragment. Any other block the engine split
+ * across columns (its tail turns a page) paints overflowing its column bottom.
  */
 export const ColumnLayoutExtension = Extension.create({
   name: 'columnLayout',
@@ -46,7 +52,13 @@ export const ColumnLayoutExtension = Extension.create({
           decorations(state) {
             return key.getState(state)
           },
+          handleKeyDown(view, event) {
+            if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return false
+            if (event.ctrlKey || event.metaKey || event.altKey) return false
+            return cutLineMove(view, event.key === 'ArrowUp' ? -1 : 1, event.shiftKey)
+          },
         },
+        view: () => ({ update: (view) => caretIntoTail(view) }),
       }),
     ]
   },
@@ -87,8 +99,235 @@ export interface ColumnBlockSpec {
   /** paragraph straddling two columns of different widths: a leading float
    *  (doc-col-split-float) rewraps the head or the tail at the narrower width */
   split?: ColumnSplitShape
+  /** paragraph cut across the seams of consecutive equal-width columns:
+   *  painted as one multicol box (doc-col-cut); needs its anchors */
+  cut?: ColumnCutShape
   /** first block of a page-opening section (doc-sect-page-start: clear floats) */
   sectionPageStart?: true
+}
+
+const CUT_CLASS = 'doc-col-cut'
+
+/** the fragment (column) a screen x falls in, and that fragment's left edge */
+function cutFragments(p: HTMLElement): {
+  fragOf: (x: number) => number
+  leftOf: (f: number) => number
+} {
+  const box = p.getBoundingClientRect()
+  const scale = p.offsetWidth > 0 ? box.width / p.offsetWidth : 1
+  const n = parseFloat(p.style.getPropertyValue('--cut-n')) || 1
+  const w = parseFloat(p.style.getPropertyValue('--cut-w')) || p.offsetWidth
+  const g = parseFloat(p.style.getPropertyValue('--cut-g')) || 0
+  const pitch = Math.max(((w + g) / n) * scale, 1)
+  const cs = getComputedStyle(p)
+  const left0 =
+    box.left + ((parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.paddingLeft) || 0)) * scale
+  return {
+    fragOf: (x) => Math.max(0, Math.min(n - 1, Math.floor((x - left0 + 1) / pitch))),
+    leftOf: (f) => left0 + f * pitch,
+  }
+}
+
+interface CutLine {
+  frag: number
+  top: number
+  bottom: number
+  /** positions on the line with their caret x (screen px) */
+  stops: Array<{ pos: number; left: number }>
+}
+
+/**
+ * Up/Down inside a paragraph painted across column fragments. Chromium's own
+ * line motion loses its way in a multicol box whose later fragments are lifted
+ * by a negative margin (Up sticks on a tail line, Down jumps to the line end
+ * or out of the paragraph), so the paragraph's lines are rebuilt from the
+ * caret coordinates of its positions (layout reads, no hit test: the next
+ * line can be a column and a screen away) and the caret goes to the next or
+ * previous line in reading order at the same offset within its fragment; the
+ * last head line's Down is the first tail line of the next column. Past the
+ * paragraph's first/last line the caret goes to the block painted right
+ * above/below in the same column; anything else stays native.
+ */
+function cutLineMove(view: EditorView, dir: -1 | 1, extend: boolean): boolean {
+  const { selection, doc } = view.state
+  const $head = selection.$head
+  if ($head.depth < 1 || !$head.parent.isTextblock) return false
+  const p = view.nodeDOM($head.before(1)) as HTMLElement | null
+  if (!p?.classList?.contains(CUT_CLASS)) return false
+  const { fragOf, leftOf } = cutFragments(p)
+  // where the caret renders: at a wrap the start of the next line (the line
+  // after a cut break has no box of its own before it, so never side -1 there)
+  const coords = (pos: number): { left: number; top: number; bottom: number } | null => {
+    for (const side of [1, -1]) {
+      try {
+        const c = view.coordsAtPos(pos, side)
+        if (Number.isFinite(c.top) && Number.isFinite(c.left) && c.bottom > c.top) return c
+      } catch {
+        /* try the other side */
+      }
+    }
+    return null
+  }
+  const from = $head.start(1)
+  const to = $head.end(1)
+  const lines: CutLine[] = []
+  let at = -1
+  let caretLeft = 0
+  for (let q = from; q <= to; q++) {
+    const c = coords(q)
+    if (!c) continue
+    const frag = fragOf(c.left)
+    const mid = (c.top + c.bottom) / 2
+    let line = lines.at(-1)
+    if (!line || line.frag !== frag || mid < line.top || mid > line.bottom) {
+      line = { frag, top: c.top, bottom: c.bottom, stops: [] }
+      lines.push(line)
+    }
+    line.stops.push({ pos: q, left: c.left })
+    if (q === $head.pos) {
+      at = lines.length - 1
+      caretLeft = c.left
+    }
+  }
+  // the line the caret is drawn on: at a soft wrap Chromium draws it at the
+  // end of the upper line, while the position measures as the lower line's start
+  const domSel = (view.root as Document).getSelection?.()
+  if (domSel?.focusNode && domSel.isCollapsed && p.contains(domSel.focusNode)) {
+    try {
+      const range = document.createRange()
+      range.setStart(domSel.focusNode, domSel.focusOffset)
+      const r = range.getClientRects()[0]
+      if (r && r.height > 0) {
+        const mid = (r.top + r.bottom) / 2
+        const drawn = lines.findIndex(
+          (l) => l.frag === fragOf(r.left) && mid >= l.top - 1 && mid <= l.bottom + 1,
+        )
+        if (drawn >= 0) {
+          at = drawn
+          caretLeft = r.left
+        }
+      }
+    } catch {
+      /* element-boundary offsets: keep the measured line */
+    }
+  }
+  if (at < 0) return false
+  const ti = at + dir
+  const target = lines[ti]
+  let pos: number | null = null
+  if (target) {
+    const want = leftOf(target.frag) + (caretLeft - leftOf(lines[at].frag))
+    let best = Infinity
+    target.stops.forEach((s, i) => {
+      // a soft-wrapped line's first position draws at the end of the line
+      // above: its first character stands in for the line start
+      const wrapStart = i === 0 && ti > 0 && lines[ti - 1].frag === target.frag
+      if (wrapStart && target.stops.length > 1) return
+      const d = Math.abs(s.left - want)
+      if (d < best) {
+        best = d
+        pos = s.pos
+      }
+    })
+  } else {
+    // past the paragraph's first/last line: the block painted right above the
+    // head or below the tail in the same column (a page turn stays native)
+    const edge = dir < 0 ? lines[at].top : lines[at].bottom
+    for (let step = 4; step <= 80 && pos === null; step += 4) {
+      const top = edge + dir * step
+      // page-gap chrome (header/footer strips) is not text to land in
+      const under = (view.root as Document).elementFromPoint?.(caretLeft, top)
+      if (
+        !under ||
+        !view.dom.contains(under) ||
+        under.closest('.page-gap, [contenteditable="false"]')
+      )
+        continue
+      const hit = view.posAtCoords({ left: caretLeft, top })
+      if (hit && (hit.pos < from - 1 || hit.pos > to + 1)) pos = hit.pos
+    }
+  }
+  if (pos === null) return false
+  const $pos = doc.resolve(pos)
+  if (!$pos.parent.inlineContent) return false
+  const next = extend
+    ? TextSelection.create(doc, selection.anchor, pos)
+    : TextSelection.create(doc, pos)
+  view.dispatch(view.state.tr.setSelection(next).scrollIntoView())
+  return true
+}
+
+/**
+ * A collapsed selection right at a cut is drawn by ProseMirror between the
+ * paragraph's children, after the break widget: Chromium resolves that
+ * element boundary to the break block and paints no caret. Move the DOM
+ * caret into the first text of the tail (the same document position).
+ */
+function caretIntoTail(view: EditorView): void {
+  const { selection } = view.state
+  if (!selection.empty || !view.hasFocus()) return
+  const domSel = (view.root as Document).getSelection?.()
+  const node = domSel?.focusNode
+  if (!domSel || !node || node.nodeType !== 1 || !domSel.isCollapsed) return
+  const prev = node.childNodes[domSel.focusOffset - 1] as HTMLElement | undefined
+  if (!prev?.classList?.contains('doc-col-cut-brk')) return
+  const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
+  walker.currentNode = prev
+  const text = walker.nextNode()
+  if (!text || !node.contains(text)) return
+  if (view.posAtDOM(text, 0) !== selection.head) return
+  domSel.collapse(text, 0)
+}
+
+/** forced column break at a cut: the inline-block ends the head's last line
+ *  as an ordinary wrap (it stays justified), the block breaks the column and
+ *  its margin lifts the tail onto the column top */
+function cutBreakEl(liftPx: number): HTMLElement {
+  const wrap = document.createElement('span')
+  wrap.className = 'doc-col-cut-brk'
+  wrap.contentEditable = 'false'
+  wrap.setAttribute('aria-hidden', 'true')
+  wrap.style.setProperty('--cut-lift', `${round2(liftPx)}px`)
+  const fill = document.createElement('span')
+  fill.className = 'doc-col-cut-fill'
+  const brk = document.createElement('span')
+  brk.className = 'doc-col-cut-col'
+  wrap.append(fill, brk)
+  return wrap
+}
+
+/** editor position of a cut anchor (a text offset, or the slot before an element) */
+function anchorPos(view: EditorView, a: { node: Node; charOffset: number }): number | null {
+  try {
+    if (a.node.nodeType === 3) return view.posAtDOM(a.node, a.charOffset)
+    const parent = a.node.parentNode
+    if (!parent) return null
+    return view.posAtDOM(parent, Array.prototype.indexOf.call(parent.childNodes, a.node))
+  } catch {
+    return null
+  }
+}
+
+/** the cut positions strictly inside the paragraph, or null (no realization) */
+function cutPositions(
+  view: EditorView,
+  cut: ColumnCutShape,
+  from: number,
+  to: number,
+): number[] | null {
+  if (!cut.anchors || cut.anchors.length !== cut.count - 1) return null
+  const out: number[] = []
+  for (const a of cut.anchors) {
+    const pos = a ? anchorPos(view, a) : null
+    if (pos === null || pos <= from + 1 || pos >= to - 1 || pos <= (out.at(-1) ?? 0)) return null
+    out.push(pos)
+  }
+  return out
+}
+
+function cutStyle(cut: ColumnCutShape): string {
+  const w = cut.count * cut.lineWidthPx + (cut.count - 1) * cut.gapPx
+  return `;--cut-n:${cut.count};--cut-w:${round2(w)}px;--cut-g:${round2(cut.gapPx)}px;--cut-h:${round2(cut.heightPx)}px`
 }
 
 const SPLIT_CLASS = 'doc-col-split-float'
@@ -103,6 +342,10 @@ function splitFloatEl(style: string): HTMLElement {
 }
 
 const PATCH_PROPS = [
+  '--cut-n',
+  '--cut-w',
+  '--cut-g',
+  '--cut-h',
   '--col-w',
   '--col-dx',
   '--col-dy',
@@ -122,6 +365,7 @@ const PATCH_PROPS = [
 ]
 
 const PATCH_CLASSES = [
+  CUT_CLASS,
   'doc-col-block',
   'doc-grid-block',
   'doc-grid-nosnap',
@@ -212,17 +456,45 @@ export function setColumnLayout(
       (spec.vertical?.table ? `--vert-tbl-h:${round2(spec.vertical.table.heightPx)}px;` : '') +
       (spec.vertical?.insetPx ? `--vert-inset:${round2(spec.vertical.insetPx)}px;` : '') +
       `--col-dx:${round2(spec.dx)}px;--col-dy:${round2(spec.dy)}px`
-    const cls = specClass(spec)
-    styleOf.set(spec.el, { style, cls })
     const range = positions.of(spec.el)
+    // a cut realizes only with every break placed inside the paragraph
+    const cuts = range && spec.cut ? cutPositions(view, spec.cut, range.from, range.to) : null
+    const cls = cuts ? `${specClass(spec)} ${CUT_CLASS}` : specClass(spec)
+    const ownStyle = cuts && spec.cut ? style + cutStyle(spec.cut) : style
+    styleOf.set(spec.el, { style: ownStyle, cls })
     if (!range) continue
     const { from, to } = range
     // Vertical placements and split-column floats depend on measured block
     // extents. Leave them on the existing mapping/pagination path instead of
     // copying stale coordinates or a float shape onto newly split paragraphs.
+    // A cut's multicol box is never carried: a paragraph split off it is whole.
     const continuation =
       spec.vertical || spec.split ? undefined : { class: specClass(spec, false), style }
-    decos.push(columnDecoration(from, to, { class: cls, style }, continuation))
+    decos.push(
+      columnDecoration(
+        from,
+        to,
+        { class: cls, style: ownStyle },
+        continuation,
+        cuts ? { class: specClass(spec), style } : undefined,
+      ),
+    )
+    if (cuts && spec.cut) {
+      const lifts = spec.cut.liftsPx
+      cuts.forEach((pos, i) => {
+        const lift = lifts[i] ?? 0
+        decos.push(
+          Decoration.widget(pos, () => cutBreakEl(lift), {
+            side: -1,
+            key: `col-cut-${round2(lift)}`,
+            ignoreSelection: true,
+            // outside the run's mark spans: a block nested in an inline box
+            // loses its margin at the forced break (Chromium truncates it)
+            marks: [],
+          }),
+        )
+      })
+    }
     const split = splitOf.get(spec.el)
     if (split)
       decos.push(

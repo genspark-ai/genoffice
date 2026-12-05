@@ -6414,6 +6414,7 @@ export function App() {
           titlePg,
           // when the canvas column layout is inactive, measure as full-width single flow
           dropCols: colMode === 'none' || viewMode !== 'print',
+          seamCuts: colMode === 'mixed' && viewMode === 'print' && !readMode,
           blockMetaOf,
           ...(hasVertical ? { inlineExtraOf: blockInlineExtraPx } : {}),
           factor,
@@ -7377,16 +7378,20 @@ export function App() {
         const ledgered = cuts.some((c) => c.gap)
         setFloatVShifts(editor.view, floatVEls, layoutBatch)
         stage('floatV')
+        // mixed-column canvas: paint the engine's regions via per-block width/translate
+        // decorations. Built while the natural measuring state still holds: a paragraph
+        // cut at column seams resolves where its tail lines start in the plain flow
+        const colSpecs =
+          viewMode === 'print' && !readMode && colMode === 'mixed' && secList
+            ? columnLayoutSpecs(blocks, slices, secList, (el, off) =>
+                lineStartAnchor(el, off, factor, lineRectsOf),
+              )
+            : []
         pm.classList.remove('measuring-natural')
         setPageGaps(editor.view, gaps, firstPageFloats, layoutBatch)
         stage('pageGaps')
         // Draft keeps what decides where lines wrap, so its page breaks are the print layout's
         const wrapsAsPrint = (viewMode === 'print' || viewMode === 'draft') && !readMode
-        // mixed-column canvas: paint the engine's regions via per-block width/translate decorations
-        const colSpecs =
-          viewMode === 'print' && !readMode && colMode === 'mixed' && secList
-            ? columnLayoutSpecs(blocks, slices, secList)
-            : []
         // unequal columns: a block's width follows the column it lands in,
         // which follows its measured height — one more pass per change, and a
         // block ping-ponging between columns is pinned to its narrower width
