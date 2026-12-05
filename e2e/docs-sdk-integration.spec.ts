@@ -275,6 +275,7 @@ test('a browser host owns pathless storage while native inspection and advisory 
       }
     }
     const page = await browser.newPage()
+    const compactShortcut = process.platform === 'darwin' ? 'Meta+Alt+k' : 'Control+Alt+k'
     page.on('pageerror', (error) => errors.push(error.message))
     await page.goto(`http://127.0.0.1:${address.port}/?empty`)
     await page.waitForFunction(() => (window as unknown as FixtureWindow).sdkReady)
@@ -310,12 +311,24 @@ test('a browser host owns pathless storage while native inspection and advisory 
       ),
     ).toBe(true)
     const instructionInput = page.locator('.ai-ask-pop-input')
+    const selectFixtureText = async (text: string) => {
+      await body.focus()
+      // Exercise the real DOM selection without relying on platform word-navigation shortcuts.
+      await body.evaluate((element, value) => {
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const start = node.textContent!.indexOf(value)
+          if (start < 0) continue
+          window.getSelection()!.setBaseAndExtent(node, start, node, start + value.length)
+          document.dispatchEvent(new Event('selectionchange'))
+          return
+        }
+        throw new Error(`Missing selection fixture: ${value}`)
+      }, text)
+      await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe(text)
+    }
     const openSelectionPrompt = async () => {
-      await body.click()
-      await body.press('Control+Home')
-      // Select the known fixture text without Electron's native word-navigation command.
-      for (let index = 0; index < 'same'.length; index++) await body.press('Shift+ArrowRight')
-      await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('same')
+      await selectFixtureText('same')
       await expect(page.locator('.ai-ask-trigger')).toBeVisible()
       await page.locator('.ai-ask-trigger').click()
       await expect(instructionInput).toBeFocused()
@@ -356,9 +369,7 @@ test('a browser host owns pathless storage while native inspection and advisory 
         instruction: 'Polish this passage without changing its meaning',
       })
       expect(action.context).toContain('Selected text (4 characters): "same"')
-      await body.click()
-      await page.keyboard.press('Control+End')
-      await page.keyboard.press('Control+Shift+ArrowLeft')
+      await selectFixtureText('invalid')
       await expect
         .poll(() =>
           page.evaluate(() => {
@@ -614,14 +625,14 @@ test('a browser host owns pathless storage while native inspection and advisory 
         theme,
       )
       for (const compact of [false, true]) {
-        if (compact) await page.keyboard.press('Control+Alt+k')
+        if (compact) await page.keyboard.press(compactShortcut)
         const parity = await measureHomeParity()
         expect(parity.native.glyphWidth).toBe(22)
         expect(parity.styles).toEqual(parity.native)
         expect(parity.extensions).toHaveLength(3)
         for (const extension of parity.extensions) expect(extension).toEqual(parity.native)
       }
-      await page.keyboard.press('Control+Alt+k')
+      await page.keyboard.press(compactShortcut)
     }
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'))
     await page.getByRole('button', { name: 'Home action', exact: true }).click()
@@ -709,13 +720,13 @@ test('a browser host owns pathless storage while native inspection and advisory 
     }
     expect(menuColors[0]).not.toBe(menuColors[1])
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'))
-    await page.keyboard.press('Control+Alt+k')
+    await page.keyboard.press(compactShortcut)
     await expect(page.locator('.ribbon')).toHaveClass(/ribbon-compact/)
     const compactParity = await measureNativeParity()
     expect(compactParity.extension).toEqual(compactParity.native)
     await expect(extensionTrigger).toBeVisible()
     await expect(extensionPopup).toBeVisible()
-    await page.keyboard.press('Control+Alt+k')
+    await page.keyboard.press(compactShortcut)
     const band = await page.locator('.ribbon-body').boundingBox()
     const popup = await extensionPopup.boundingBox()
     expect(popup!.y).toBeGreaterThanOrEqual(band!.y)
@@ -899,9 +910,7 @@ test('a browser host owns pathless storage while native inspection and advisory 
           `print page ${index}`,
         ).toBe(true)
     }
-    await body.click()
-    await page.keyboard.press('Control+Home')
-    await page.keyboard.press('Control+Shift+ArrowRight')
+    await selectFixtureText('same')
     await page.locator('.ai-ask-trigger').click()
     await instructionInput.fill('An unfinished request belongs to this document')
     await page.evaluate(async () => {

@@ -9,6 +9,7 @@ const translate = createI18n(strings)
 
 export type StringKey = keyof typeof strings.zh
 export type TFunc = (key: StringKey, params?: Params) => string
+export type LocalizedStatus = (translate: TFunc) => string
 
 // mirror for non-React modules (pagination, editor extensions, AI tools …);
 // set before first render and on every language switch

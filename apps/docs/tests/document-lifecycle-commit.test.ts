@@ -104,6 +104,7 @@ async function fixture() {
     dirtyRef: { current: true },
     saveInFlightRef: { current: false },
     saveIncompleteRef: { current: false },
+    setLocalizedStatus: undefined,
     commitDocumentState: (operation: () => void) => flushSync(operation),
   }
   const ctx = new Proxy(base, {

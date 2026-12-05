@@ -90,6 +90,9 @@ public:
     void configureResources(const QStringList& attachments, const QStringList& knowledge, Completion done);
     /** Trusted native menu entry; uses the editor's existing manual command handler. */
     void triggerMenuCommand(const QString& command, const QString& payload = {});
+    /** Update this widget's UI locale on the GUI thread without reloading its document.
+     *  Returns false for unsupported language IDs, leaving the current locale unchanged. */
+    bool setLanguage(const QString& language);
     QString nativeText(const QString& key) const;
 signals:
     void ready();
@@ -121,6 +124,8 @@ private:
     void hostEvent(const QString& name, const QJsonArray& args = {});
     void serviceCall(const QJsonValue& id, const QString& method, const QJsonArray& args);
     void serviceNotify(const QString& method, const QJsonArray& args);
+    void refreshStatusText();
+    void showStatus(const QString& key, const QString& detail = {});
     void fail(const QString& message);
     void stopBackend();
     void acceptClose();
@@ -128,7 +133,10 @@ private:
     void resolveCloseCheck(bool allowed);
     void requestCloseState();
     DocsQtOptions options_;
+    QJsonObject nativeLocales_;
     QJsonObject nativeStrings_;
+    QString statusKey_ = QStringLiteral("dlgOpenDoc");
+    QString statusDetail_;
     QJsonObject mcpState_{{"status", "stopped"}};
     QHash<QString, Completion> pending_;
     QHash<QString, Completion> sdkPending_;

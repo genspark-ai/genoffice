@@ -99,7 +99,7 @@ import {
   type InkAnnotation,
   type InkTool,
 } from './editor/ink'
-import { t, getLang } from './i18n/locale'
+import { t, getLang, type LocalizedStatus } from './i18n/locale'
 import {
   isBlankDocument,
   parseHtmlFragment,
@@ -138,6 +138,11 @@ export type PendingPdfExport = {
 }
 
 /** The App state the file actions need; built fresh per call. */
+function setFileStatus(ctx: FileActionContext, message: LocalizedStatus) {
+  if (ctx.setLocalizedStatus) ctx.setLocalizedStatus(message)
+  else ctx.setStatus(message(t))
+}
+
 export interface FileActionContext {
   beforeDocumentReplace?(): void
   /** Publish a replacement or saved baseline and its authored stores before lifecycle completion. */
@@ -154,6 +159,7 @@ export interface FileActionContext {
   printAutoOpenedPreviewRef: { current: boolean }
   setShowPrintDialog: (show: boolean) => void
   setStatus: (status: string) => void
+  setLocalizedStatus?: (message: LocalizedStatus) => void
   setRecent: (paths: string[]) => void
   setShowAi: (show: boolean) => void
   setDoc: Dispatch<SetStateAction<DocState | null>>
@@ -606,13 +612,13 @@ export async function loadFile(
     if (!currentOpen()) return 'superseded'
     const tier = openTierFor(docWeight(parsed.blocks))
     if (tier === 'refuse') {
-      const msg = t('appDocTooLargeBlocks', {
+      const params = {
         name: result.name,
         blocks: parsed.blocks.length,
         chars: docTextLength(parsed.blocks),
-      })
-      ctx.setStatus(msg)
-      showToast(msg, 'error')
+      }
+      setFileStatus(ctx, (t) => t('appDocTooLargeBlocks', params))
+      showToast(t('appDocTooLargeBlocks', params), 'error')
       // like a parse failure: a tab with no document falls back to a blank one
       return 'failed'
     }
@@ -730,17 +736,19 @@ export async function loadFile(
       const missing = checkMissingFonts(collectDocFonts(parsed))
       // one status line per open: the Read Mode explanation outranks the rest
       if (tier === 'readOnly') {
-        ctx.setStatus(t('appDocLargeReadOnly', { blocks: parsed.blocks.length }))
+        setFileStatus(ctx, (t) => t('appDocLargeReadOnly', { blocks: parsed.blocks.length }))
       } else if (tier === 'lite') {
-        ctx.setStatus(t('appDocLargeSpellOff', { blocks: parsed.blocks.length }))
+        setFileStatus(ctx, (t) => t('appDocLargeSpellOff', { blocks: parsed.blocks.length }))
       } else if (missing.length > 0) {
         const names = missing
           .slice(0, 3)
           .map((m) => (m.substitute ? `${m.name} → ${m.substitute}` : m.name))
           .join(', ')
-        ctx.setStatus(t('appFontsMissing', { names: missing.length > 3 ? `${names}…` : names }))
+        setFileStatus(ctx, (t) =>
+          t('appFontsMissing', { names: missing.length > 3 ? `${names}…` : names }),
+        )
       } else {
-        ctx.setStatus(t('appOpenedFile', { name: result.name }))
+        setFileStatus(ctx, (t) => t('appOpenedFile', { name: result.name }))
       }
     })
     void getDocsHost().getRecentFiles().then(ctx.setRecent)
@@ -748,7 +756,7 @@ export async function loadFile(
   } catch (err) {
     if (generation !== openGeneration) return 'superseded'
     // visible failure: the status-bar line alone is easy to miss under the start screen
-    ctx.setStatus(t('appOpenFailed', { error: String(err) }))
+    setFileStatus(ctx, (t) => t('appOpenFailed', { error: String(err) }))
     showToast(t('appOpenFailed', { error: String(err) }), 'error')
     return 'failed'
   }
@@ -887,12 +895,12 @@ export async function newFile(ctx: FileActionContext): Promise<boolean | undefin
       ctx.dirtyRef.current = false
       // same rule as the first render, so the "open in new documents" setting holds for Cmd+N too
       ctx.setShowAi(aiPanelInitiallyOpen('aidocs.showAi'))
-      ctx.setStatus(t('appNewDocCreated'))
+      setFileStatus(ctx, (t) => t('appNewDocCreated'))
     })
     return true
   } catch (err) {
     if (generation !== openGeneration) return
-    ctx.setStatus(t('appNewFailed', { error: String(err) }))
+    setFileStatus(ctx, (t) => t('appNewFailed', { error: String(err) }))
     return false
   }
 }
@@ -1239,7 +1247,7 @@ export function save(
     if (!ctx.editor || !hasActiveDocumentDraft(ctx.editor)) return true
     const message = t('appDocumentDraftPending')
     explicitTarget?.onError?.(message, 'invalid_input')
-    if (!auto) ctx.setStatus(message)
+    if (!auto) setFileStatus(ctx, (t) => t('appDocumentDraftPending'))
     return false
   }
   if (!draftSettled()) return Promise.resolve(false)
@@ -1449,7 +1457,8 @@ async function saveOnce(
           result.error ?? 'The host did not commit the document',
           result.errorCode,
         )
-        if (result.error) ctx.setStatus(t('appSaveFailed', { error: result.error }))
+        if (result.error)
+          setFileStatus(ctx, (t) => t('appSaveFailed', { error: result.error ?? '' }))
         return false
       }
       explicitTarget?.onEffect?.('written', committedPath)
@@ -1461,7 +1470,7 @@ async function saveOnce(
         return false
       }
       if (saveAs && (typeof result.adopt !== 'boolean' || (result.adopt && !result.document))) {
-        ctx.setStatus(
+        setFileStatus(ctx, (t) =>
           t('appSaveFailed', {
             error: 'The host must explicitly adopt an identified copy or export without switching',
           }),
@@ -1490,7 +1499,7 @@ async function saveOnce(
       if (!result.ok) {
         if (result.committed === true) explicitTarget.onEffect?.('written')
         else if (result.committed === false) explicitTarget.onEffect?.('refused')
-        ctx.setStatus(t('appSaveFailed', { error: result.error ?? '' }))
+        setFileStatus(ctx, (t) => t('appSaveFailed', { error: result.error ?? '' }))
         showToast(t('appSaveFailed', { error: result.error ?? '' }), 'error')
         explicitTarget.onError?.(result.error ?? '', result.errorCode)
         return false
@@ -1528,8 +1537,8 @@ async function saveOnce(
         : await getDocsHost().saveDocxNew(dialogNameFor(newDocName, autoName, doc.fileName), buffer)
       if (!result.ok) {
         if (result.error) {
-          ctx.setStatus(t('appSaveFailed', { error: result.error }))
-          if (!auto) showToast(t('appSaveFailed', { error: result.error }), 'error')
+          setFileStatus(ctx, (t) => t('appSaveFailed', { error: result.error ?? '' }))
+          if (!auto) showToast(t('appSaveFailed', { error: result.error ?? '' }), 'error')
         }
         return false
       }
@@ -1543,7 +1552,7 @@ async function saveOnce(
         // external-modified: the main process already prompted (or the autosave
         // deferred to a manual save) — stay dirty, no second dialog/error banner
         if (result.reason !== 'external-modified') {
-          ctx.setStatus(t('appSaveFailed', { error: result.error ?? '' }))
+          setFileStatus(ctx, (t) => t('appSaveFailed', { error: result.error ?? '' }))
           if (!auto) showToast(t('appSaveFailed', { error: result.error ?? '' }), 'error')
         }
         return false
@@ -1582,9 +1591,8 @@ async function saveOnce(
             }
           : prev,
       )
-      ctx.setStatus(
-        auto ? t('appAutoSavedAt', { time: new Date().toLocaleTimeString() }) : t('appSaved'),
-      )
+      const time = new Date().toLocaleTimeString()
+      setFileStatus(ctx, (t) => (auto ? t('appAutoSavedAt', { time }) : t('appSaved')))
       // No success toast: the doc is still dirty (state raced the save), and the
       // close-guard's saveUntilPersisted retries would repeat it on every pass —
       // the converging complete save below toasts once.
@@ -1727,14 +1735,13 @@ async function saveOnce(
         before: stateSnapshot,
         after: ctx.getDocumentStateVersion(),
       })
-    ctx.setStatus(
-      auto ? t('appAutoSavedAt', { time: new Date().toLocaleTimeString() }) : t('appSaved'),
-    )
+    const time = new Date().toLocaleTimeString()
+    setFileStatus(ctx, (t) => (auto ? t('appAutoSavedAt', { time }) : t('appSaved')))
     if (!auto) showToast(t('appSaved'))
     return true
   } catch (err) {
     explicitTarget?.onError?.(String(err))
-    ctx.setStatus(t('appSaveFailed', { error: String(err) }))
+    setFileStatus(ctx, (t) => t('appSaveFailed', { error: String(err) }))
     if (!auto) showToast(t('appSaveFailed', { error: String(err) }), 'error')
     return false
   } finally {
@@ -1811,7 +1818,9 @@ async function printGroupsMerged(
         queue.unshift({ ...g, to: mid }, { ...g, from: mid + 1 })
         continue
       }
-      ctx.setStatus(t('appExportPdfFailed', { error: part.error ?? t('appPrintGroupFailed') }))
+      setFileStatus(ctx, (t) =>
+        t('appExportPdfFailed', { error: part.error ?? t('appPrintGroupFailed') }),
+      )
       return false
     }
   } finally {
@@ -1820,13 +1829,13 @@ async function printGroupsMerged(
   }
   const result = await getDocsHost().saveMergedPdf(fileName, parts, outPath, links)
   const mixed = groups.some((g) => g.w !== groups[0].w || g.h !== groups[0].h)
-  ctx.setStatus(
+  setFileStatus(ctx, (t) =>
     result.ok
       ? mixed
         ? t('appExportedPdfMixed', { path: result.path ?? '', n: parts.length })
         : t('appExportedPdf', { path: result.path ?? '' })
       : result.error
-        ? t('appExportPdfFailed', { error: result.error })
+        ? t('appExportPdfFailed', { error: result.error ?? '' })
         : t('appExportPdfCanceled'),
   )
   return result.ok
@@ -1852,7 +1861,7 @@ let printJobActive = false
 
 export function canOutputDocument(ctx: FileActionContext): boolean {
   if (!ctx.editor || !hasActiveDocumentDraft(ctx.editor)) return true
-  ctx.setStatus(t('appDocumentDraftPending'))
+  setFileStatus(ctx, (t) => t('appDocumentDraftPending'))
   return false
 }
 
@@ -1863,12 +1872,12 @@ export async function exportPdf(ctx: FileActionContext, outPath?: string): Promi
   await waitForFullContent()
   if (!canOutputDocument(ctx)) return false
   if (printJobActive || ctx.pendingMixedExportRef.current) {
-    ctx.setStatus(t('appExportingPdf'))
+    setFileStatus(ctx, (t) => t('appExportingPdf'))
     return false
   }
   printJobActive = true
   try {
-    ctx.setStatus(t('appExportingPdf'))
+    setFileStatus(ctx, (t) => t('appExportingPdf'))
     // with the pagination preview open: group by actual pv-page size. Mixed paper →
     // print group by group (other pages hidden for printing), then merge in page order
     // with pdf-lib; each page keeps its section's paper size
@@ -1900,18 +1909,18 @@ export async function exportPdf(ctx: FileActionContext, outPath?: string): Promi
       if (g) {
         const result = await getDocsHost().exportPdf(doc.fileName, g.w, g.h, outPath, scale, links)
         if (result.ok) {
-          ctx.setStatus(t('appExportedPdf', { path: result.path ?? '' }))
+          setFileStatus(ctx, (t) => t('appExportedPdf', { path: result.path ?? '' }))
           return true
         }
         if (!result.error) {
-          ctx.setStatus(t('appExportPdfCanceled'))
+          setFileStatus(ctx, (t) => t('appExportPdfCanceled'))
           return false
         }
         // whole-document print job failed: retry the same pages in smaller jobs
         // and merge (the failed attempt already authorized result.path)
         const retryPath = outPath ?? result.path
         if (pvPages.length > 1 && retryPath) {
-          ctx.setStatus(t('appExportingPdf'))
+          setFileStatus(ctx, (t) => t('appExportingPdf'))
           return await printGroupsMerged(
             ctx,
             doc.fileName,
@@ -1922,7 +1931,7 @@ export async function exportPdf(ctx: FileActionContext, outPath?: string): Promi
             links,
           )
         }
-        ctx.setStatus(t('appExportPdfFailed', { error: result.error }))
+        setFileStatus(ctx, (t) => t('appExportPdfFailed', { error: result.error ?? '' }))
         return false
       }
     }
@@ -1938,7 +1947,7 @@ export async function exportPdf(ctx: FileActionContext, outPath?: string): Promi
           : []
       ).map((st) => `${st.pageWidth}x${st.pageHeight}`),
     )
-    if (sizes.size > 1) ctx.setStatus(t('appMixedExportOpening'))
+    if (sizes.size > 1) setFileStatus(ctx, (t) => t('appMixedExportOpening'))
     return deferExportToPreview(ctx, outPath)
   } finally {
     clearPrintZoom()
@@ -1957,9 +1966,9 @@ export async function exportImages(ctx: FileActionContext): Promise<boolean> {
   if (!doc || !canOutputDocument(ctx)) return false
   const target = await getDocsHost().pickExportImagesTarget()
   if (!target) return false
-  ctx.setStatus(t('appExportingImages'))
+  setFileStatus(ctx, (t) => t('appExportingImages'))
   const fail = (error: string) => {
-    ctx.setStatus(t('appExportImagesFailed', { error }))
+    setFileStatus(ctx, (t) => t('appExportImagesFailed', { error }))
     return false
   }
   // The PDF stage keeps its own status lines (progress, busy, cancel, failure
@@ -1976,6 +1985,9 @@ export async function exportImages(ctx: FileActionContext): Promise<boolean> {
     ...ctx,
     setStatus: (s) => {
       if (!pdfDone.some((re) => re.test(s))) ctx.setStatus(s)
+    },
+    setLocalizedStatus: (message) => {
+      if (!pdfDone.some((re) => re.test(message(t)))) setFileStatus(ctx, message)
     },
   }
   if (!(await exportPdf(staged, target.pdfPath))) {
@@ -1994,7 +2006,7 @@ export async function exportImages(ctx: FileActionContext): Promise<boolean> {
     const pdfDoc = await task.promise
     try {
       const count = pdfDoc.numPages
-      ctx.setStatus(t('appExportImagesProgress', { count }))
+      setFileStatus(ctx, (t) => t('appExportImagesProgress', { count }))
       const pad = count >= 100 ? 3 : 2
       const canvas = document.createElement('canvas')
       for (let i = 1; i <= count; i++) {
@@ -2019,7 +2031,7 @@ export async function exportImages(ctx: FileActionContext): Promise<boolean> {
         )
         if (!r.ok) return fail(r.error ?? '')
       }
-      ctx.setStatus(t('appExportImagesDone', { count, dir: target.dir }))
+      setFileStatus(ctx, (t) => t('appExportImagesDone', { count, dir: target.dir }))
       return true
     } finally {
       await task.destroy()
@@ -2035,7 +2047,7 @@ export async function exportHtml(ctx: FileActionContext, outPath?: string): Prom
   if (!doc || !editor || !canOutputDocument(ctx)) return false
   await waitForFullContent()
   if (!canOutputDocument(ctx)) return false
-  ctx.setStatus(t('appExportingHtml'))
+  setFileStatus(ctx, (t) => t('appExportingHtml'))
   const root = editor.view.dom as HTMLElement
   const textWidthPx = Number.parseFloat(
     getComputedStyle(root).getPropertyValue('--section-content-w'),
@@ -2046,11 +2058,11 @@ export async function exportHtml(ctx: FileActionContext, outPath?: string): Prom
     textWidthPx: Number.isFinite(textWidthPx) ? textWidthPx : root.clientWidth,
   })
   const result = await getDocsHost().exportHtml(doc.fileName, html, outPath)
-  ctx.setStatus(
+  setFileStatus(ctx, (t) =>
     result.ok
       ? t('appExportedHtml', { path: result.path ?? '' })
       : result.error
-        ? t('appExportHtmlFailed', { error: result.error })
+        ? t('appExportHtmlFailed', { error: result.error ?? '' })
         : t('appExportHtmlCanceled'),
   )
   return result.ok
@@ -2062,16 +2074,16 @@ export async function exportMarkdown(ctx: FileActionContext, outPath?: string): 
   if (!doc || !editor || !canOutputDocument(ctx)) return false
   await waitForFullContent()
   if (!canOutputDocument(ctx)) return false
-  ctx.setStatus(t('appExportingMarkdown'))
+  setFileStatus(ctx, (t) => t('appExportingMarkdown'))
   const { markdown, images } = documentToMarkdown(editor)
   const result = await getDocsHost().exportMarkdown(doc.fileName, markdown, images, outPath)
   const dropped = result.imagesDropped ?? 0
-  ctx.setStatus(
+  setFileStatus(ctx, (t) =>
     result.ok
       ? t('appExportedMarkdown', { path: result.path ?? '' }) +
-          (dropped > 0 ? ` ${t('appExportMarkdownImagesDropped', { count: dropped })}` : '')
+        (dropped > 0 ? ` ${t('appExportMarkdownImagesDropped', { count: dropped })}` : '')
       : result.error
-        ? t('appExportMarkdownFailed', { error: result.error })
+        ? t('appExportMarkdownFailed', { error: result.error ?? '' })
         : t('appExportMarkdownCanceled'),
   )
   return result.ok
