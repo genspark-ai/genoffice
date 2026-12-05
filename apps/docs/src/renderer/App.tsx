@@ -648,7 +648,7 @@ import {
   sectionWithPageBorder,
 } from './components/BordersShadingDialog'
 import { RULE_FIELD_INSTR, ruleNeedsList, type MergeRule } from './mail-merge/rules'
-import { checkMissingFonts, collectDocFonts, docFontsCoveredBy } from './font-check'
+import { checkMissingFonts, collectDocTextFonts, docFontsCoveredBy } from './font-check'
 import { fontSubstituteOf, setFontSubstitute } from './font-substitutes'
 import { convertFontsInEditor } from './editor/convert-fonts'
 import {
@@ -13286,7 +13286,7 @@ export function App() {
       {doc && showFontSubstitution && (
         <FontSubstitutionDialog
           fonts={checkMissingFonts(
-            [...new Set([...collectDocFonts(doc.parsed), ...fontsBeingRestored(fontConversions)])],
+            [...new Set([...collectDocTextFonts(doc.parsed), ...fontsBeingRestored(fontConversions)])],
             fontSubstituteOf,
           ).filter((font) => !(font.name in (fontConversions?.pending ?? {})))}
           onSubstitute={setFontSubstitute}
