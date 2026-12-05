@@ -83,7 +83,8 @@ private slots:
         QVERIFY2(!ready.isEmpty(), failed.isEmpty() ? "Editor did not become ready" : qPrintable(failed.front()[0].toString()));
 
         const auto label = [](foraoffice::DocsQtEditor& editor) {
-            return script(editor, "({language:document.documentElement.lang,file:document.querySelector('.ribbon-tab-file')?.textContent.trim()})").value("result").toObject();
+            return script(editor, "({language:document.documentElement.lang,file:document.querySelector('.ribbon-tab-file')?.textContent.trim(),"
+                "status:document.querySelector('.status-msg')?.textContent.trim()})").value("result").toObject();
         };
         QCOMPARE(label(*editor).value("language").toString(), QString("zh-CN"));
         const auto fileZh = label(*editor).value("file").toString();
@@ -97,8 +98,11 @@ private slots:
         const auto before = call(*editor, "documents.state").value("result").toObject();
         QVERIFY(before.value("dirty").toBool());
 
+        const auto statusZh = label(*editor).value("status").toString();
+        QVERIFY(!statusZh.isEmpty());
         QVERIFY(editor->setLanguage("en"));
         QTRY_COMPARE_WITH_TIMEOUT(label(*editor).value("language").toString(), QString("en-US"), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(label(*editor).value("status").toString().contains("Blank document created"), 5000);
         QCOMPARE(label(*editor).value("file").toString(), QString("File"));
         QVERIFY(editor->nativeText("dlgSaveAs") != nativeZh);
         QVERIFY(!editor->setLanguage("unknown"));
@@ -107,6 +111,7 @@ private slots:
         QVERIFY(editor->setLanguage("zh"));
         QTRY_COMPARE_WITH_TIMEOUT(label(*editor).value("language").toString(), QString("zh-CN"), 5000);
         QCOMPARE(label(*editor).value("file").toString(), fileZh);
+        QCOMPARE(label(*editor).value("status").toString(), statusZh);
         QCOMPARE(editor->nativeText("dlgSaveAs"), nativeZh);
         QCOMPARE(call(*editor, "documents.state").value("result").toObject(), before);
         QCOMPARE(call(*editor, "find", {{"query", "Unsaved locale test"}}).value("result").toObject().value("matches").toArray().size(), 1);
