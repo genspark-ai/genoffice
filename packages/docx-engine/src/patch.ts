@@ -174,6 +174,7 @@ import {
   paragraphPermMarkers,
   restoreParagraphPermMarkers,
 } from './perm-ranges'
+import { restoreLostInlineControls } from './inline-sdt-restore'
 import { saveMathPr, type MathPrEdit } from './math-pr'
 
 /**
@@ -2431,6 +2432,7 @@ export async function saveDocx(
   }
   // before regrouping: `placed` indexes `parts` as built above
   if (documentXml.includes('<w:perm')) rehomeLostPermMarkers(parts, placed, elements, documentXml)
+  if (documentXml.includes('<w:sdt')) restoreLostInlineControls(parts, placed, elements, documentXml)
   if (options.groups?.length || options.carried?.length) {
     const lead = detachedOpaque.length
     const at = <T extends { block: number }>(item: T): T => ({ ...item, block: item.block + lead })
