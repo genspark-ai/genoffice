@@ -1,5 +1,5 @@
 import type { BlockLinkField, LinkFieldEdits } from './link-fields'
-import type { RevisionResolution, TrackedChangeRecord } from './revision-xml'
+import type { RevisionResolution, RevisionXmlMode, TrackedChangeRecord } from './revision-xml'
 import type { DocumentProperties } from './doc-properties'
 import type { EffectivePPr, EffectiveRPr } from './resolve-props'
 import type { MathPr } from './math-pr'
@@ -1879,6 +1879,7 @@ export interface TableParagraph extends ParaFormat {
   runs: Run[]
   /** the paragraph's tracked property change (w:pPrChange) as the editor holds it: JSON of Block.pPrChangeInfo; absent = none */
   pPrChange?: string
+  pPrResolution?: { source: string; mode: RevisionXmlMode }
   /** w:pStyle of the cell paragraph (style CSS: fonts/spacing reach cell content) */
   styleId?: string
   /** bookmark names whose w:bookmarkStart/End sit in the cell paragraph (REF/TOC anchors) */
