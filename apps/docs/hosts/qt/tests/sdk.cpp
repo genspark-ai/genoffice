@@ -72,6 +72,52 @@ std::unique_ptr<foraoffice::DocsQtEditor> instructionEditor(QTemporaryDir& works
 class SdkTests final : public QObject {
     Q_OBJECT
 private slots:
+    void changesLanguageWithoutReplacingTheLiveDocument() {
+        QTemporaryDir workspace;
+        auto editor = instructionEditor(workspace);
+        QVERIFY(editor->setLanguage("zh"));
+        QSignalSpy ready(editor.get(), &foraoffice::DocsQtEditor::ready);
+        QSignalSpy failed(editor.get(), &foraoffice::DocsQtEditor::failed);
+        editor->show();
+        QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty() || !failed.isEmpty(), 90000);
+        QVERIFY2(!ready.isEmpty(), failed.isEmpty() ? "Editor did not become ready" : qPrintable(failed.front()[0].toString()));
+
+        const auto label = [](foraoffice::DocsQtEditor& editor) {
+            return script(editor, "({language:document.documentElement.lang,file:document.querySelector('.ribbon-tab-file')?.textContent.trim()})").value("result").toObject();
+        };
+        QCOMPARE(label(*editor).value("language").toString(), QString("zh-CN"));
+        const auto fileZh = label(*editor).value("file").toString();
+        const auto nativeZh = editor->nativeText("dlgSaveAs");
+        QVERIFY(!fileZh.isEmpty());
+        QVERIFY(call(*editor, "documents.new").value("result").toBool());
+        const auto edit = script(*editor, "(async()=>{const c=window.docsEditor.runtime.connect({id:'locale-test'});c.context();"
+            "try{return await c.execute({id:'insert',name:'insert_content',input:{html:'<p>Unsaved locale test</p>'}})}finally{c.close()}})()");
+        QVERIFY2(edit.value("ok").toBool() && !edit.value("result").toObject().value("isError").toBool(),
+            qPrintable(QString::fromUtf8(QJsonDocument(edit).toJson())));
+        const auto before = call(*editor, "documents.state").value("result").toObject();
+        QVERIFY(before.value("dirty").toBool());
+
+        QVERIFY(editor->setLanguage("en"));
+        QTRY_COMPARE_WITH_TIMEOUT(label(*editor).value("language").toString(), QString("en-US"), 5000);
+        QCOMPARE(label(*editor).value("file").toString(), QString("File"));
+        QVERIFY(editor->nativeText("dlgSaveAs") != nativeZh);
+        QVERIFY(!editor->setLanguage("unknown"));
+        QCOMPARE(label(*editor).value("language").toString(), QString("en-US"));
+
+        QVERIFY(editor->setLanguage("zh"));
+        QTRY_COMPARE_WITH_TIMEOUT(label(*editor).value("language").toString(), QString("zh-CN"), 5000);
+        QCOMPARE(label(*editor).value("file").toString(), fileZh);
+        QCOMPARE(editor->nativeText("dlgSaveAs"), nativeZh);
+        QCOMPARE(call(*editor, "documents.state").value("result").toObject(), before);
+        QCOMPARE(call(*editor, "find", {{"query", "Unsaved locale test"}}).value("result").toObject().value("matches").toArray().size(), 1);
+        QCOMPARE(ready.size(), 1);
+        const auto undo = script(*editor, "(async()=>{const c=window.docsEditor.runtime.connect({id:'locale-undo'});c.context();"
+            "try{return await c.execute({id:'undo',name:'document_history',input:{action:'undo'}})}finally{c.close()}})()");
+        QVERIFY2(undo.value("ok").toBool() && !undo.value("result").toObject().value("isError").toBool(),
+            qPrintable(QString::fromUtf8(QJsonDocument(undo).toJson())));
+        QVERIFY(call(*editor, "find", {{"query", "Unsaved locale test"}}).value("result").toObject().value("matches").toArray().isEmpty());
+    }
+
     void replacingAnInstructionResolverIsReentrant() {
         QTemporaryDir workspace;
         auto editor = instructionEditor(workspace);

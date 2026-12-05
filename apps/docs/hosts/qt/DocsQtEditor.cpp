@@ -177,18 +177,18 @@ DocsQtEditor::DocsQtEditor(DocsQtOptions options, QWidget* parent) : QWidget(par
     closeTimer_->setSingleShot(true);
     connect(closeTimer_, &QTimer::timeout, this, [this] {
         resolveCloseCheck(false);
-        status_->setText(nativeText("closeNoReplyMsg")); status_->show();
+        showStatus(QStringLiteral("closeNoReplyMsg"));
     });
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     QFile localeFile(QDir(options_.packageRoot).filePath("qt/native-strings.json"));
     if (localeFile.open(QIODevice::ReadOnly)) {
-        const auto locales = QJsonDocument::fromJson(localeFile.readAll()).object();
-        if (!locales.contains(options_.language)) options_.language = QStringLiteral("en");
-        nativeStrings_ = locales.value(options_.language).toObject();
+        nativeLocales_ = QJsonDocument::fromJson(localeFile.readAll()).object();
+        if (!nativeLocales_.contains(options_.language)) options_.language = QStringLiteral("en");
+        nativeStrings_ = nativeLocales_.value(options_.language).toObject();
     }
     setLayoutDirection(options_.language == "ar" || options_.language == "he" ? Qt::RightToLeft : Qt::LeftToRight);
-    status_ = new QLabel(nativeText("dlgOpenDoc"), this);
+    status_ = new QLabel(nativeText(statusKey_), this);
     status_->setTextFormat(Qt::PlainText);
     status_->setWordWrap(true);
     layout->addWidget(status_);
@@ -438,6 +438,18 @@ void DocsQtEditor::hostEvent(const QString& name, const QJsonArray& args) {
 void DocsQtEditor::triggerMenuCommand(const QString& command, const QString& payload) {
     if (ready_ && !stopping_) hostEvent(QStringLiteral("onMenuCommand"), {command, payload});
 }
+bool DocsQtEditor::setLanguage(const QString& language) {
+    Q_ASSERT(QThread::currentThread() == thread());
+    const auto strings = nativeLocales_.value(language).toObject();
+    if (strings.isEmpty()) return false;
+    if (options_.language == language) return true;
+    options_.language = language;
+    nativeStrings_ = strings;
+    setLayoutDirection(language == "ar" || language == "he" ? Qt::RightToLeft : Qt::LeftToRight);
+    refreshStatusText();
+    if (ready_ && !stopping_) hostEvent(QStringLiteral("onLanguageChanged"), {language});
+    return true;
+}
 QString DocsQtEditor::nativeText(const QString& key) const { return nativeStrings_.value(key).toString(key); }
 void DocsQtEditor::setServiceHandler(const QString& service, ServiceHandler handler) {
     Q_ASSERT(QThread::currentThread() == thread());
@@ -521,7 +533,13 @@ void DocsQtEditor::fromRenderer(const QString& source) {
     const auto params = message.value("params").toObject();
     if (method == "services.call") serviceCall(id, params.value("method").toString(), params.value("args").toArray());
     else if (method == "services.notify") serviceNotify(params.value("method").toString(), params.value("args").toArray());
-    else if (method == "editor.ready") { ready_ = true; status_->hide(); emit ready(); }
+    else if (method == "editor.ready") {
+        ready_ = true;
+        status_->hide();
+        // The locale may have changed since the renderer requested its initial value.
+        hostEvent(QStringLiteral("onLanguageChanged"), {options_.language});
+        emit ready();
+    }
     else if (method == "editor.disposed") { ready_ = false; editorRequests_.clear(); stopBackend(); }
     else if (method == "sdk.ribbonAction") {
         if (ready_ && !stopping_) emit ribbonActionTriggered(params.value("actionId").toString(), params);
@@ -730,12 +748,23 @@ void DocsQtEditor::serviceNotify(const QString& method, const QJsonArray& args) 
         else resolveCloseCheck(false);
     } else if (method == "reportCloseSaveResult" && closeCheck_) {
         if (args.at(0).toBool()) requestCloseState();
-        else { resolveCloseCheck(false); status_->setText(nativeText("closeUnsavedMsg")); status_->show(); }
+        else { resolveCloseCheck(false); showStatus(QStringLiteral("closeUnsavedMsg")); }
     }
 }
+void DocsQtEditor::refreshStatusText() {
+    status_->setText(nativeText(statusKey_).replace(QStringLiteral("{error}"), statusDetail_));
+}
+
+void DocsQtEditor::showStatus(const QString& key, const QString& detail) {
+    statusKey_ = key;
+    statusDetail_ = detail;
+    refreshStatusText();
+    status_->show();
+}
+
 void DocsQtEditor::fail(const QString& message) {
     mcpState_ = {{"status", "failed"}};
-    status_->setText(nativeText("qtHostError").replace("{error}", message)); status_->show();
+    showStatus(QStringLiteral("qtHostError"), message);
     const auto pending = std::move(pending_); pending_.clear();
     const auto sdkPending = std::move(sdkPending_); sdkPending_.clear();
     QPointer<DocsQtEditor> self(this);

@@ -860,6 +860,15 @@ viewer. Without it those files are created successfully with `opened: false`.
 `setActionHandler` forwards editor-originated actions and scoped grants to an
 external conversation; `--harness-stdio` demonstrates that handoff without a model.
 
+Set `DocsQtOptions.language` for the initial UI language and call
+`DocsQtEditor::setLanguage(language)` on the GUI thread to update a running
+widget. Use an SDK language ID such as `zh`, `en`, or `zh-TW`. An unsupported ID
+returns `false` without changing the current language. The change updates editor
+chrome and the widget's own native texts without reloading or saving the
+document. It applies to dialogs opened afterwards and to the visible host status
+label. Host-defined menus, ribbon labels and OS-provided dialog controls retain
+their own localization.
+
 Qt hosts use `setInstructionResolver(InstructionResolver)` for the same optional
 built-in instruction hook. Its request is the JSON representation of
 `DocsAiInstructionRequest`; it includes stable operation IDs and translation
