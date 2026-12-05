@@ -7859,6 +7859,118 @@ export function floatingObjectUnitAt(view: EditorView, event: MouseEvent): Objec
   return { pos, box: box >= 0 ? box : null }
 }
 
+/** a top-level block an in-line picture can be moved next to (client px) */
+export interface InlineMoveBlock {
+  /** document position before the block */
+  pos: number
+  /** document position after it */
+  end: number
+  left: number
+  right: number
+  top: number
+  bottom: number
+}
+
+/**
+ * Where an in-line picture let go at (x, y) goes: before or after the block
+ * under the pointer (its upper or lower half), the nearest block when the
+ * pointer is between blocks or columns. Null when no block was measured.
+ */
+export function inlineMoveTarget(
+  blocks: readonly InlineMoveBlock[],
+  x: number,
+  y: number,
+): { pos: number; block: InlineMoveBlock; after: boolean } | null {
+  let best: InlineMoveBlock | null = null
+  let bestDist = Infinity
+  for (const b of blocks) {
+    const dx = x < b.left ? b.left - x : x > b.right ? x - b.right : 0
+    const dy = y < b.top ? b.top - y : y > b.bottom ? y - b.bottom : 0
+    const dist = Math.hypot(dx, dy)
+    if (dist < bestDist) {
+      best = b
+      bestDist = dist
+    }
+  }
+  if (!best) return null
+  const after = y > (best.top + best.bottom) / 2
+  return { pos: after ? best.end : best.pos, block: best, after }
+}
+
+/**
+ * Drag of an in-line picture: past the click threshold an insertion bar marks
+ * the text place the picture goes to (Word moves an In Line with Text picture
+ * like a character and never floats it); the drop moves the picture block
+ * there with its attributes unchanged. A drop back on its own place, or on a
+ * tracked-change picture, moves nothing.
+ */
+function startInlinePictureMove(view: EditorView, pos: number, event: MouseEvent): void {
+  const startX = event.clientX
+  const startY = event.clientY
+  let blocks: InlineMoveBlock[] | null = null
+  let bar: HTMLElement | null = null
+  let target: ReturnType<typeof inlineMoveTarget> = null
+  const measure = (): InlineMoveBlock[] => {
+    if (blocks) return blocks
+    blocks = []
+    view.state.doc.forEach((child, p) => {
+      if (p === pos) return
+      const dom = view.nodeDOM(p)
+      if (!(dom instanceof HTMLElement)) return
+      const r = dom.getBoundingClientRect()
+      if (r.width === 0 && r.height === 0) return
+      blocks!.push({
+        pos: p,
+        end: p + child.nodeSize,
+        left: r.left,
+        right: r.right,
+        top: r.top,
+        bottom: r.bottom,
+      })
+    })
+    return blocks
+  }
+  const showBar = (t: NonNullable<typeof target>) => {
+    if (!bar) {
+      bar = document.createElement('div')
+      bar.className = 'doc-inline-move-bar'
+      document.body.appendChild(bar)
+    }
+    const y = t.after ? t.block.bottom : t.block.top
+    bar.style.left = `${t.block.left}px`
+    bar.style.width = `${Math.max(0, t.block.right - t.block.left)}px`
+    bar.style.top = `${y - 1}px`
+  }
+  const end = () => {
+    window.removeEventListener('mousemove', onMove)
+    window.removeEventListener('mouseup', onUp)
+    bar?.remove()
+    document.body.classList.remove('docs-inline-pic-moving')
+  }
+  const onMove = (e: MouseEvent) => {
+    // the same 3px click threshold as a floating object's drag
+    if (!blocks && Math.abs(e.clientX - startX) < 3 && Math.abs(e.clientY - startY) < 3) return
+    document.body.classList.add('docs-inline-pic-moving')
+    target = inlineMoveTarget(measure(), e.clientX, e.clientY)
+    if (target) showBar(target)
+  }
+  const onUp = () => {
+    end()
+    if (!blocks || !target) return
+    const node = view.state.doc.nodeAt(pos)
+    if (!node || node.attrs.blockRevision) return
+    // dropping right before or after itself leaves it where it is
+    if (target.pos === pos || target.pos === pos + node.nodeSize) return
+    const tr = view.state.tr.delete(pos, pos + node.nodeSize)
+    const at = tr.mapping.map(target.pos)
+    tr.insert(at, node)
+    tr.setSelection(NodeSelection.create(tr.doc, at))
+    view.dispatch(tr.scrollIntoView())
+  }
+  window.addEventListener('mousemove', onMove)
+  window.addEventListener('mouseup', onUp)
+}
+
 function floatingObjectDragPlugin(): Plugin {
   return new Plugin({
     props: {
@@ -7929,6 +8041,12 @@ function floatingObjectDragPlugin(): Plugin {
           // pressed among objects selected with it, a drawing of a shared paragraph moves with them
           if (sharedDrawingDrag?.(view, event)) return true
           if (isPictureBox && boxes.length > 1) return true
+          // an in-line picture is a character of its paragraph (Word: In Line with
+          // Text): a drag moves it to another place in the text, never off the text
+          if (imgBody && isImage && !handle && !node.attrs.imageWrap) {
+            startInlinePictureMove(view, pos, event)
+            return true
+          }
           const follow = objectDragFollower?.(view, pos)
 
           const zoomEl = document.querySelector('.doc-zoom') as HTMLElement | null
