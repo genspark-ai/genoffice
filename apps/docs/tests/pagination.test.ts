@@ -71,6 +71,7 @@ import {
   type TableRowBox,
 } from '../src/renderer/pagination'
 import { bottomLineWhole } from '../src/renderer/pagination-slices'
+import { hyphenEndLines } from '../src/renderer/pagination-lines'
 import { rowFillAttrs } from '../src/renderer/editor/pagination-gaps'
 import { renderFieldSpec } from '../src/renderer/editor/protected-render'
 import { bodyWindowHeight, verticalPageCss } from '../src/renderer/components/PaginationPreview'
@@ -6102,6 +6103,53 @@ describe('computeSectionedSlicesF2 — multi-cell rows split per cell (Word row 
     // pages that never hold two lines: the rule yields after one held page (no stall)
     const tiny = planRowSplit(row, 60, 200, () => 20)
     expect(tiny).toMatchObject({ lastFragment: 20, target: 120 })
+  })
+
+  it('a cell fragment does not end on a hyphenated line (useWord2013TrackBottomHyphenation)', () => {
+    // a manuscript's abstract row: a one-line label cell beside an 8-line text cell, room
+    // for two lines; the second ends in an automatic hyphen ("fol-"). Word's print
+    // PDF moves the row whole: the hyphenated line goes on, leaving one line
+    // behind, which the orphan rule does not allow
+    const row = (hyphenEnd?: boolean[]): TableRowBox => ({
+      height: 160,
+      contentBottom: 160,
+      cells: [
+        { ...linesOf(1, 20, 1), alignDy: 0, alignFrac: 0 },
+        { ...linesOf(8, 20, 8), alignDy: 0, alignFrac: 0, ...(hyphenEnd ? { hyphenEnd } : {}) },
+      ],
+    })
+    const second = [false, true, false, false, false, false, false, false]
+    expect(planRowSplit(row(second), 45, 200, () => 200)).toBe('nofit')
+    // without the flag two lines stay on the page
+    expect(planRowSplit(row(), 45, 200, () => 200)).toMatchObject({ lastFragment: 120 })
+    // more room: only the hyphenated line moves on (4 of 5 fitting lines stay)
+    const fifth = [false, false, false, false, true, false, false, false]
+    const plan = planRowSplit(row(fifth), 105, 200, () => 200)
+    expect(plan !== 'nofit' && plan?.rules).toContainEqual({
+      from: 0,
+      cell: 1,
+      child: 0,
+      clipBottom: 80,
+    })
+    // legacy layout (no cell widow control) keeps the single line
+    const legacy = planRowSplit(row(second), 45, 200, () => 200, false)
+    expect(legacy !== 'nofit' && legacy?.rules).toContainEqual({
+      from: 0,
+      cell: 1,
+      child: 0,
+      clipBottom: 140,
+    })
+  })
+
+  it('hyphenEndLines flags the cell line each drawn hyphen sits on', () => {
+    const lines: Array<[number, number]> = [
+      [0, 20],
+      [20, 40],
+      [40, 60],
+    ]
+    expect(hyphenEndLines(lines, [30])).toEqual([false, true, false])
+    expect(hyphenEndLines(lines, [])).toBeUndefined()
+    expect(hyphenEndLines(lines, [90])).toBeUndefined()
   })
 
   it('a paragraph ending mid-cell needs its space-after below the last line (Word probe 2026-10-20)', () => {

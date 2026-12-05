@@ -1100,7 +1100,54 @@ function cellBoxOf(
       ? 0
       : parseFloat(getComputedStyle(ch).marginTop) || 0,
   )
-  return { ...cellLinesOf(shifted), childBox, childAfter, childBefore, alignDy, alignFrac }
+  const lines = cellLinesOf(shifted)
+  const hyphenEnd = cellHyphenEnds(cell, lines.lines, toBand, alignDy)
+  return {
+    ...lines,
+    childBox,
+    childAfter,
+    childBefore,
+    alignDy,
+    alignFrac,
+    ...(hyphenEnd ? { hyphenEnd } : {}),
+  }
+}
+
+/** per line of a cell: the line ends in a drawn automatic hyphen, when the
+ *  document keeps such a line off a page bottom (useWord2013TrackBottomHyphenation);
+ *  undefined when the rule is off or no line ends in one */
+function cellHyphenEnds(
+  cell: HTMLElement,
+  lines: Array<[number, number]>,
+  toBand: (r: DOMRect) => [number, number],
+  alignDy: number,
+): boolean[] | undefined {
+  const config = docHyphenation()
+  if (!config.on || !config.bottomWhole) return undefined
+  const ys: number[] = []
+  for (const span of cell.querySelectorAll('.doc-shy:not(.doc-shy-off)')) {
+    if (span.closest('.page-gap, .page-float-host')) continue
+    // a candidate the line breaker did not take draws nothing
+    const r = span.getBoundingClientRect()
+    if (r.width <= 0.01 || r.height <= 0) continue
+    const [t, b] = toBand(r)
+    ys.push((t + b) / 2 - alignDy)
+  }
+  return hyphenEndLines(lines, ys)
+}
+
+/** Pure core of cellHyphenEnds: flags the line band each hyphen's mid Y falls in */
+export function hyphenEndLines(
+  lines: ReadonlyArray<readonly [number, number]>,
+  ys: readonly number[],
+): boolean[] | undefined {
+  if (ys.length === 0) return undefined
+  const out = lines.map(() => false)
+  for (const y of ys) {
+    const i = lines.findIndex(([t, b]) => y >= t - 0.5 && y <= b + 0.5)
+    if (i >= 0) out[i] = true
+  }
+  return out.some(Boolean) ? out : undefined
 }
 
 /** Pure core of cellBoxOf: rect entries → clustered lines (same overlap rule as

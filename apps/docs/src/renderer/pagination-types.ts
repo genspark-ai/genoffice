@@ -305,6 +305,9 @@ export interface RowCellBox {
   alignDy: number
   /** 0 top, 0.5 middle, 1 bottom */
   alignFrac: number
+  /** per line: it ends in an automatic hyphen and the document keeps such a
+   *  line off a page bottom (useWord2013TrackBottomHyphenation); absent = none */
+  hyphenEnd?: boolean[]
 }
 
 /** One column of a multi-column page: a content range in the continuous flow (in-column break semantics match pages) */
