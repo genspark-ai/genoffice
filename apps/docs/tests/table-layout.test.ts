@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TableModel } from '@genoffice/docx-engine'
 import {
+  cellMeasurePx,
   clampColumnWidths,
   distributeContentAutofit,
   expandAutofitColWidths,
@@ -256,6 +257,40 @@ describe('056 noWrap pins', () => {
       legacyIndent: false,
     })
     expect(r.overWide).toBe(true)
+  })
+})
+
+describe('cell text measured at the size its paragraph style gives it', () => {
+  // px per character = the run's half-point size, so the width shows which size was used
+  const bySize: TextMeasure = {
+    wordPx: (runs) => Math.max(0, ...runs.map((r) => r.text.length * (r.sizeHalfPoints ?? 0))),
+    linePx: (runs) => runs.reduce((sum, r) => sum + r.text.length * (r.sizeHalfPoints ?? 0), 0),
+    measured: true,
+  }
+  const para = (source: string) => ({
+    effective: { mark: { sizeHalfPoints: 16, source: { sizeHalfPoints: source } } },
+    runs: [{ text: 'secondary' }],
+  })
+  const defaults = { sizeHalfPoints: 24 }
+
+  it('a run without its own size takes the paragraph style size (pandoc Compact, 8 pt), not the document default', () => {
+    const cellOf = (source: string) =>
+      ({ paras: ['secondary'], richParas: [para(source)] }) as unknown as TableModel['rows'][0][0]
+    expect(cellMeasurePx(cellOf('paraStyle'), 'word', bySize, defaults)).toBe(9 * 16)
+    expect(cellMeasurePx(cellOf('tableStyle'), 'line', bySize, defaults)).toBe(9 * 16)
+  })
+
+  it('size set only on the paragraph mark is not inherited by the runs', () => {
+    const cell = { paras: ['secondary'], richParas: [para('direct')] } as unknown as TableModel['rows'][0][0]
+    expect(cellMeasurePx(cell, 'word', bySize, defaults)).toBe(9 * 24)
+  })
+
+  it("a run's own size still wins", () => {
+    const own = {
+      paras: ['secondary'],
+      richParas: [{ ...para('paraStyle'), runs: [{ text: 'secondary', sizeHalfPoints: 20 }] }],
+    } as unknown as TableModel['rows'][0][0]
+    expect(cellMeasurePx(own, 'word', bySize, defaults)).toBe(9 * 20)
   })
 })
 
