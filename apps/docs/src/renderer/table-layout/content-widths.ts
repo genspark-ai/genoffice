@@ -88,22 +88,32 @@ export function cellMeasurePx(
         if (!r.text) continue
         // Latin words render in the ascii slot; `font` may be the East Asian face;
         // complex-script text (and every character of an rtl run) takes the cs chain
-        // the run's own formatting first (an edit sets it), then the run resolved
-        // through its style chain at parse, then the paragraph style for runs
-        // built without one, then the document defaults
+        // the run's own formatting first (an edit sets it), then what a style
+        // gave the run when it was parsed, then the paragraph style for runs
+        // built without one, then the document defaults the renderer draws
+        // unstyled text with (a builtin/docDefaults value in the resolved run
+        // is not what the page shows, so it is not measured)
         const eff = r.effective
+        const styled = (key: string) => {
+          const src = eff?.source?.[key]
+          return src === 'paraStyle' || src === 'charStyle' || src === 'tableStyle' || src === 'direct'
+        }
         const family =
           r.csFont && (r.cs || textHasComplexScript(r.text))
             ? r.csFont
-            : (r.fontAscii ?? r.font ?? eff?.fonts?.ascii ?? inherited.font ?? defaults?.font)
+            : (r.fontAscii ??
+              r.font ??
+              (styled('ascii') ? eff?.fonts?.ascii : undefined) ??
+              inherited.font ??
+              defaults?.font)
         const size =
           r.sizeHalfPoints ??
-          eff?.sizeHalfPoints ??
+          (styled('sizeHalfPoints') ? eff?.sizeHalfPoints : undefined) ??
           inherited.sizeHalfPoints ??
           defaults?.sizeHalfPoints
         const eastAsiaLang = r.eastAsiaLang ?? para.eastAsiaLang ?? defaults?.eastAsiaLang
-        const bold = r.bold ?? eff?.bold ?? inherited.bold
-        const italic = r.italic ?? eff?.italic ?? inherited.italic
+        const bold = r.bold ?? (styled('bold') ? eff?.bold : undefined) ?? inherited.bold
+        const italic = r.italic ?? (styled('italic') ? eff?.italic : undefined) ?? inherited.italic
         runs.push({
           text: r.text,
           ...(family ? { fontFamily: family } : {}),
