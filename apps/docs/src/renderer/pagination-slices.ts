@@ -2538,6 +2538,17 @@ export function keepDemandLines(widowOn: boolean, nLines: number): number {
   return nLines <= 3 ? nLines : 2
 }
 
+/**
+ * The first line of the next page when the page may not end in a hyphenated
+ * line: lines move on until the last one left ends in a whole word; -1 (move
+ * the paragraph) when fewer than `minKeep` lines would stay behind.
+ */
+export function bottomLineWhole(lineBoxes: LineBox[], splitLine: number, minKeep: number): number {
+  let split = splitLine
+  while (split > 0 && lineBoxes[split - 1].hyphenEnd) split--
+  return split >= minKeep ? split : -1
+}
+
 function _placeParaBlock(
   block: BlockBox,
   lineBoxes: LineBox[] | null,
@@ -2722,6 +2733,14 @@ function _placeParaBlock(
   } else {
     // only 1 line: push the whole paragraph
     splitLine = -1
+  }
+
+  // Word 2013+ (useWord2013TrackBottomHyphenation) ends no page on a hyphenated
+  // word: the line moves on with the rest of the paragraph, under the same
+  // orphan minimum (a manuscript's Word print PDF: 8 pages leave that line's room empty,
+  // none of 32 ends in a hyphen)
+  if (splitLine > 0 && lineBoxes[splitLine - 1].hyphenEnd) {
+    splitLine = bottomLineWhole(lineBoxes, splitLine, widowOn ? 2 : 1)
   }
 
   // equal-width column seam: the mixed-column painter places blocks whole into

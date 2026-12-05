@@ -14,6 +14,9 @@ export interface LineBox {
   offsetInBlock: number
   height: number
   lead?: boolean
+  /** the line ends in an automatic hyphen and the document keeps such a line off
+   *  the bottom of a page (useWord2013TrackBottomHyphenation) */
+  hyphenEnd?: boolean
 }
 export interface BlockBox {
   top: number

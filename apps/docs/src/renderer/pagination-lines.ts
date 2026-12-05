@@ -1,6 +1,7 @@
 // DOM line-box sampling for page-crossing blocks (cached per element), the
 // line-split re-slice, table row cut positions and line anchors.
 import { rangeSlot } from './dom-range'
+import { docHyphenation } from './editor/hyphenation'
 import { applyBlockMeta, blockGapRects, lineLeadPx, unshiftRunRect } from './pagination-measure'
 import { CapacityWindows, SortedYs } from './pagination-index'
 import { blockInlineExtraPx } from './pagination-sections'
@@ -690,6 +691,7 @@ export function fillLineBoxes(
     }
     if (boundaries.length > 0) {
       block.lineBoxes = tileBoxes(boundaries, textH)
+      markHyphenEnds(block.el, block.lineBoxes, zoomFactor)
       changed = true
     }
   }
@@ -1265,12 +1267,44 @@ function joinedParagraphs(el: HTMLElement): HTMLElement[] {
   return out
 }
 
-function domLineRects(el: HTMLElement, zoomFactor: number): DomLineRect[] {
-  const roots = joinedParagraphs(el)
+/** height of the in-block page gaps above a viewport Y (they are not part of the text) */
+function inlineGapAbove(roots: HTMLElement[]): (top: number) => number {
   const gaps = roots.flatMap((root) =>
     Array.from(root.querySelectorAll('.page-gap-inline')).map((g) => g.getBoundingClientRect()),
   )
-  const gapAbove = (top: number) => gaps.reduce((s, g) => (g.top <= top ? s + g.height : s), 0)
+  return (top: number) => gaps.reduce((s, g) => (g.top <= top ? s + g.height : s), 0)
+}
+
+/** in-block Y (the line offsets' space) of every automatic hyphen drawn at a line end */
+function hyphenEndYs(el: HTMLElement, zoomFactor: number): number[] {
+  const roots = joinedParagraphs(el)
+  const gapAbove = inlineGapAbove(roots)
+  const elTop = el.getBoundingClientRect().top
+  const out: number[] = []
+  for (const root of roots) {
+    for (const span of root.querySelectorAll('.doc-shy:not(.doc-shy-off)')) {
+      // a candidate the line breaker did not take draws nothing
+      const r = span.getBoundingClientRect()
+      if (r.width <= 0.01 || r.height <= 0) continue
+      out.push((r.top + r.height / 2 - elTop - gapAbove(r.top)) / zoomFactor)
+    }
+  }
+  return out
+}
+
+/** flags the line boxes that end in an automatic hyphen when the document keeps those off a page bottom */
+function markHyphenEnds(el: HTMLElement, boxes: LineBox[], zoomFactor: number): void {
+  const config = docHyphenation()
+  if (!config.on || !config.bottomWhole) return
+  for (const y of hyphenEndYs(el, zoomFactor)) {
+    const box = boxes.find((b) => b.offsetInBlock <= y && y < b.offsetInBlock + b.height)
+    if (box) box.hyphenEnd = true
+  }
+}
+
+function domLineRects(el: HTMLElement, zoomFactor: number): DomLineRect[] {
+  const roots = joinedParagraphs(el)
+  const gapAbove = inlineGapAbove(roots)
   const range = lineRange()
   const rects: Array<{ r: DOMRect; node: Text | Element }> = []
   for (const root of roots) {

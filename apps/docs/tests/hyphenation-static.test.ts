@@ -22,6 +22,7 @@ const OFF: HyphenationConfig = {
   caps: true,
   limit: 0,
   zonePx: 0,
+  bottomWhole: false,
 }
 const ON: HyphenationConfig = { ...OFF, on: true, dict: 'en-us' }
 
@@ -74,12 +75,12 @@ describe('hyphenation outside the body editor', () => {
   it('cuts the texts of a paragraph at the break points, a word across runs as one word', () => {
     setDocHyphenation(ON)
     expect(hyphenPieces(['An international table'])).toEqual([
-      ['An in', 'ter', 'na', 'tion', 'al ta', 'ble'],
+      ['An in', 'ter', 'na', 'tional ta', 'ble'],
     ])
-    // in-ter-na-tion-al, whichever run a syllable sits in
+    // in-ter-na-tional (no two-letter tail), whichever run a syllable sits in
     expect(hyphenPieces(['An inter', 'national', ' table'])).toEqual([
       ['An in', 'ter'],
-      ['', 'na', 'tion', 'al'],
+      ['', 'na', 'tional'],
       [' ta', 'ble'],
     ])
     expect(hyphenPieces(['a into the'])).toBeNull()
@@ -90,18 +91,18 @@ describe('hyphenation outside the body editor', () => {
     expect(hyphenPieces(['INTERNATIONAL'])).toBeNull()
     expect(hyphenPieces(['INTERNATIONAL table'])).toEqual([['INTERNATIONAL ta', 'ble']])
     setDocHyphenation(ON)
-    expect(hyphenPieces(['INTERNATIONAL'])).toEqual([['IN', 'TER', 'NA', 'TION', 'AL']])
+    expect(hyphenPieces(['INTERNATIONAL'])).toEqual([['IN', 'TER', 'NA', 'TIONAL']])
   })
 
   it('draws a header strip and a note with the break points and without changing their text', () => {
     setDocHyphenation(ON)
     const header = strip(['An inter', 'national table'])
     expect(header.classList.contains(STATIC_HYPH_CLASS)).toBe(true)
-    expect(header.querySelectorAll('.doc-shy')).toHaveLength(5)
+    expect(header.querySelectorAll('.doc-shy')).toHaveLength(4)
     expect(header.querySelector('.page-hf-para')!.textContent).toBe('An international table')
     const note = noteRow('international')
     expect(note.classList.contains(STATIC_HYPH_CLASS)).toBe(true)
-    expect(note.querySelectorAll('.doc-shy')).toHaveLength(4)
+    expect(note.querySelectorAll('.doc-shy')).toHaveLength(3)
     expect(note.textContent).toBe('1international')
   })
 
@@ -112,15 +113,15 @@ describe('hyphenation outside the body editor', () => {
     hyphenateDom(box)
     expect(box.classList.contains(STATIC_HYPH_CLASS)).toBe(true)
     const [first, second] = Array.from(box.querySelectorAll('.doc-textbox-para'))
-    expect(first.querySelectorAll('.doc-shy')).toHaveLength(5)
+    expect(first.querySelectorAll('.doc-shy')).toHaveLength(4)
     expect(first.textContent).toBe('An international table')
     // the bold run keeps its syllables and its formatting
     expect(first.children[1].getAttribute('style')).toBe('font-weight:700')
-    expect(first.children[1].querySelectorAll('.doc-shy')).toHaveLength(3)
-    expect(second.querySelectorAll('.doc-shy')).toHaveLength(4)
+    expect(first.children[1].querySelectorAll('.doc-shy')).toHaveLength(2)
+    expect(second.querySelectorAll('.doc-shy')).toHaveLength(3)
     // a second pass adds nothing
     hyphenateDom(box)
-    expect(box.querySelectorAll('.doc-shy')).toHaveLength(9)
+    expect(box.querySelectorAll('.doc-shy')).toHaveLength(7)
     unhyphenateDom(box)
     expect(box.outerHTML).toBe(before)
   })

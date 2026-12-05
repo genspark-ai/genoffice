@@ -70,6 +70,7 @@ import {
   type SectionGeom,
   type TableRowBox,
 } from '../src/renderer/pagination'
+import { bottomLineWhole } from '../src/renderer/pagination-slices'
 import { rowFillAttrs } from '../src/renderer/editor/pagination-gaps'
 import { renderFieldSpec } from '../src/renderer/editor/protected-render'
 import { bodyWindowHeight, verticalPageCss } from '../src/renderer/components/PaginationPreview'
@@ -1947,6 +1948,35 @@ describe('computeSectionedSlicesF2 — line-level pagination', () => {
     const slices = computeSectionedSlicesF2([beforeBlock, mainBlock], geoms, 350)
     expect(slices.length).toBe(2)
     expect(slices[1].start).toBe(250) // 2+2 split; a whole push would start at 150
+  })
+
+  it('a page does not end in a hyphenated line: that line moves to the next page (useWord2013TrackBottomHyphenation)', () => {
+    // 150px used of 400: lines 1-5 fit, line 5 ends in an automatic hyphen ->
+    // Word leaves its room empty and opens the next page with it (8 pages of a 33-page manuscript)
+    const beforeBlock = lineBlock(0, [50, 50, 50])
+    const mainBlock = lineBlock(150, [50, 50, 50, 50, 50, 50, 50], { widowControl: true })
+    mainBlock.lineBoxes![4].hyphenEnd = true
+    const geoms = [{ contentHeight: 400, forceBreak: false }]
+    const slices = computeSectionedSlicesF2([beforeBlock, mainBlock], geoms, 500)
+    expect(slices.map((s) => s.start)).toEqual([0, 350])
+    // without the flag the page holds the hyphenated line
+    mainBlock.lineBoxes![4].hyphenEnd = undefined
+    expect(
+      computeSectionedSlicesF2([beforeBlock, mainBlock], geoms, 500).map((s) => s.start),
+    ).toEqual([0, 400])
+  })
+
+  it('a hyphenated bottom line that would leave one line behind moves the whole paragraph', () => {
+    const beforeBlock = lineBlock(0, [50, 50, 50, 50])
+    const mainBlock = lineBlock(200, [50, 50, 50, 50], { widowControl: true })
+    mainBlock.lineBoxes![1].hyphenEnd = true
+    const geoms = [{ contentHeight: 300, forceBreak: false }]
+    expect(
+      computeSectionedSlicesF2([beforeBlock, mainBlock], geoms, 400).map((s) => s.start),
+    ).toEqual([0, 200])
+    expect(bottomLineWhole(mainBlock.lineBoxes!, 2, 2)).toBe(-1)
+    expect(bottomLineWhole(mainBlock.lineBoxes!, 2, 1)).toBe(1)
+    expect(bottomLineWhole(mainBlock.lineBoxes!, 3, 2)).toBe(3)
   })
 
   it('widowControl: an over-page paragraph whose first cut would orphan one line starts on the next page', () => {

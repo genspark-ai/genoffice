@@ -7698,16 +7698,18 @@ async function parseLayoutSettings(zip: JSZip): Promise<{
   doNotExpandShiftReturn?: boolean
   doNotUseHTMLParagraphAutoSpacing?: boolean
   overrideTableStyleFontSizeAndJustification?: boolean
+  trackBottomHyphenation?: boolean
   mathPr?: MathPr
 }> {
   const file = zip.file('word/settings.xml')
   if (!file) return {}
   const xml = await file.async('string')
-  const overrideTableStyle = (xml.match(/<w:compatSetting\b[^>]*>/g) ?? []).some(
-    (tag) =>
-      /\sw:name="overrideTableStyleFontSizeAndJustification"/.test(tag) &&
-      /\sw:val="(?:1|true|on)"/.test(tag),
-  )
+  const compatOn = (name: string) =>
+    (xml.match(/<w:compatSetting\b[^>]*>/g) ?? []).some(
+      (tag) => tag.includes(` w:name="${name}"`) && /\sw:val="(?:1|true|on)"/.test(tag),
+    )
+  const overrideTableStyle = compatOn('overrideTableStyleFontSizeAndJustification')
+  const trackBottom = compatOn('useWord2013TrackBottomHyphenation')
   const tab = /<w:defaultTabStop[^>]*w:val="(-?\d+)"/.exec(xml)
   const zone = /<w:hyphenationZone[^>]*w:val="(\d+)"/.exec(xml)
   const hyphenLimit = /<w:consecutiveHyphenLimit[^>]*w:val="(\d+)"/.exec(xml)
@@ -7738,6 +7740,7 @@ async function parseLayoutSettings(zip: JSZip): Promise<{
       ? { doNotUseHTMLParagraphAutoSpacing: true }
       : {}),
     ...(overrideTableStyle ? { overrideTableStyleFontSizeAndJustification: true } : {}),
+    ...(trackBottom ? { trackBottomHyphenation: true } : {}),
   }
 }
 

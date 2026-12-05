@@ -51,6 +51,16 @@ describe('hyphenation patterns', () => {
     expect(split('de', 'Silbentrennung')).toEqual(['Sil', 'ben', 'tren', 'nung'])
   })
 
+  it('carries at least three letters of an English word to the next line, as Word does', () => {
+    // the patterns alone offer cod-ed, employ-ee, stat-ed (Word's print PDF: never)
+    expect(split('en-us', 'coded')).toEqual(['coded'])
+    expect(split('en-us', 'stated')).toEqual(['stated'])
+    expect(split('en-us', 'employee')).toEqual(['em', 'ployee'])
+    expect(split('en-us', 'reformulated')).toEqual(['re', 'for', 'mu', 'lated'])
+    // two letters stay on the line before the break
+    expect(split('en-us', 'mobility')).toEqual(['mo', 'bil', 'ity'])
+  })
+
   it('leaves short words whole', () => {
     expect(breakPoints('en-us', 'into')).toEqual([])
     expect(hyphenWords('a into the', 'en-us', true)).toEqual([])
@@ -62,7 +72,8 @@ describe('hyphenation patterns', () => {
       [3, 16, 'international'],
       [17, 22, 'table'],
     ])
-    expect(words[0].points).toEqual([2, 5, 7, 11])
+    // in-ter-na-tion(-al): the two-letter tail stays on the line
+    expect(words[0].points).toEqual([2, 5, 7])
   })
 
   it('skips words in capitals only when told to', () => {
@@ -132,6 +143,14 @@ describe('hyphenation settings of a document', () => {
     expect(hyphenationConfigOf(parsed, true).zonePx).toBe(20)
     expect(hyphenationZoneApplies({ ...parsed, compatibilityMode: 15 })).toBe(false)
     expect(hyphenationConfigOf({ ...parsed, compatibilityMode: 15 }, true).zonePx).toBe(0)
+  })
+
+  it('keeps hyphenated lines off page bottoms only where the document says so', () => {
+    const parsed = { docDefaults: { lang: 'en-US' }, compatibilityMode: 15 }
+    expect(hyphenationConfigOf(parsed, true).bottomWhole).toBe(false)
+    const track = { ...parsed, trackBottomHyphenation: true }
+    expect(hyphenationConfigOf(track, true).bottomWhole).toBe(true)
+    expect(hyphenationConfigOf(track, false).bottomWhole).toBe(false)
   })
 })
 
