@@ -68,4 +68,15 @@ describe('home-screen locale tables', () => {
   it.each(locales)('locale %s calls the app AI Markdown on the quick-create card', (locale) => {
     expect(strings[locale].newMarkdown).toBe('AI Markdown')
   })
+
+  /**
+   * The local MCP server builds one driver per open family (docs, slides and
+   * sheets — see app-mcp.ts), so its description under Settings › Integrations
+   * must not fall back to calling it a Word-only server.
+   */
+  it('describes the local MCP server as driving all three editors', () => {
+    const description = (strings.en as Record<string, string>).intgMcpHttpDesc
+    expect(description).toContain('Word, PowerPoint or Excel editor')
+    expect(description).not.toMatch(/Word documents only/)
+  })
 })
