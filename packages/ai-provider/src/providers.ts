@@ -2,7 +2,13 @@ import { normalizeCustomProfile } from './custom-profile'
 import { resolveCustomEndpoints } from './custom-endpoints'
 import { defaultAiMediaSettings, resolveAiMediaSettings } from './media'
 import { defaultAiSearchSettings, resolveAiSearchSettings } from './search-settings'
-import type { AiProviderId, AiProviderMeta, AiSettings, LegacyAiSettings } from './types'
+import type {
+  AiProviderId,
+  AiProviderMeta,
+  AiSettings,
+  LegacyAiSettings,
+  PartitionedModels,
+} from './types'
 
 /**
  * Genspark server-side LLM proxy endpoints. All three protocols share the
@@ -146,8 +152,13 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     // modelUsesResponsesApi), which is the only route where they call tools
     // with reasoning on (live-verified 2026-10-27). 6.1 Terra (2026-10-26,
     // $1/$5) is the default: cheaper than 5.6 Terra, and the 5.6 tiers have
-    // left OpenAI's models page.
+    // left OpenAI's models page. Live discovery refreshes GET /v1/models
+    // while keeping this curated list separate from discovered ids.
+    liveModels: true,
+    separateDiscoveredModels: true,
     models: [
+      'gpt-6.2-astra',
+      'gpt-6.2-sol',
       'gpt-6.1-terra',
       'gpt-6.1-sol',
       'gpt-6-astra',
@@ -563,6 +574,34 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     needsBaseUrl: true,
   },
 ]
+
+/**
+ * Separate curated recommended models from provider-discovered model ids so
+ * discovery never implies tool-calling support and recommended models are not
+ * duplicated in the discovered section.
+ */
+export function partitionLiveModels(
+  recommendedModels: readonly string[],
+  discoveredModels: readonly string[],
+): PartitionedModels {
+  const recommended: string[] = []
+  const recommendedSet = new Set<string>()
+  for (const raw of recommendedModels) {
+    const id = raw.trim()
+    if (!id || recommendedSet.has(id)) continue
+    recommendedSet.add(id)
+    recommended.push(id)
+  }
+  const discovered: string[] = []
+  const seen = new Set<string>()
+  for (const raw of discoveredModels) {
+    const id = raw.trim()
+    if (!id || recommendedSet.has(id) || seen.has(id)) continue
+    seen.add(id)
+    discovered.push(id)
+  }
+  return { recommended, discovered }
+}
 
 /**
  * Fresh settings with every provider's default model and an empty key,

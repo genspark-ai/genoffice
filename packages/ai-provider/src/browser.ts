@@ -10,6 +10,7 @@ export type {
   AiProviderMeta,
   AiSettings,
   CodexModelCatalog,
+  PartitionedModels,
 } from './types'
 export {
   AI_PROVIDERS,
@@ -19,6 +20,7 @@ export {
   MAX_MAX_OUTPUT_TOKENS,
   MIN_MAX_OUTPUT_TOKENS,
   clampMaxOutputTokens,
+  partitionLiveModels,
 } from './providers'
 export {
   activeCustomEndpoint,

@@ -8,8 +8,12 @@ import {
   aiPanelFontPx,
   clampAiCustomFontSize,
 } from '@genoffice/ui'
-import type { AiFontSize, AiPanelPrefs, AiPanelSide } from '@genoffice/ui'
-import { getProviderAdapter, thinkingShapeFor } from '@genoffice/ai-provider/browser'
+import type { AiFontSize, AiPanelPrefs, AiPanelSide, DropdownOption } from '@genoffice/ui'
+import {
+  getProviderAdapter,
+  partitionLiveModels,
+  thinkingShapeFor,
+} from '@genoffice/ai-provider/browser'
 import type {
   DecisionEndpoint,
   DefaultAppStatus,
@@ -45,6 +49,7 @@ import type {
   AiMediaProviderMeta,
   AiMediaSettings,
   AiProtocol,
+  AiProviderId,
   AiSearchProviderMeta,
   AiSearchSettings,
   AiSettings,
@@ -448,26 +453,38 @@ function AiModelPane({ t }: { t: TFunc }) {
   const listedForRef = useRef('')
   /** the capability declarations that probe answered with, for the save merge */
   const probedProfilesRef = useRef<AiCustomModelProfile[] | undefined>(undefined)
+  /** bumped whenever a newer probe starts or the active target changes, dropping stale replies */
+  const probeSeqRef = useRef(0)
+  const [refreshingModels, setRefreshingModels] = useState(false)
+  const [discoveredByProvider, setDiscoveredByProvider] = useState<
+    Partial<Record<string, string[]>>
+  >({})
+  const [manualModel, setManualModel] = useState(false)
 
-  useEffect(() => {
-    if (!endpointProvider) return
-    // A list belonging to a different server — or to no server, once the address
-    // is cleared — is misinformation, so it goes the moment the address changes:
-    // the free-text box is the honest thing to show while the answer is unknown.
-    if (listedForRef.current && listedForRef.current !== endpointBaseUrl) {
-      listedForRef.current = ''
-      probedProfilesRef.current = undefined
-      setCatalog(foldModels(endpointProvider, shippedModelsRef.current.get(endpointProvider) ?? []))
-    }
-    if (!endpointBaseUrl || !window.aiOffice.getCustomModels) return
-    let cancelled = false
-    const timer = setTimeout(() => {
+  const probeModels = useCallback(
+    (target: {
+      provider: AiProviderId
+      baseUrl: string
+      apiKey: string
+      api?: AiCustomProtocol
+      separateDiscovered?: boolean
+    }) => {
+      if (!target.baseUrl || !window.aiOffice.getCustomModels) return
+      const seq = ++probeSeqRef.current
+      setRefreshingModels(true)
       void window.aiOffice
-        .getCustomModels(endpointBaseUrl, endpointApiKey, endpointApi)
+        .getCustomModels(target.baseUrl, target.apiKey, target.api)
         .then((live) => {
           // A server that will not answer leaves the current list alone: a blip
           // must not wipe a picker mid-use.
-          if (cancelled || !live || live.models.length === 0) return
+          if (seq !== probeSeqRef.current || !live || live.models.length === 0) return
+          listedForRef.current = target.baseUrl
+          if (target.separateDiscovered) {
+            const shipped = shippedModelsRef.current.get(target.provider) ?? []
+            const { discovered } = partitionLiveModels(shipped, live.models)
+            setDiscoveredByProvider((current) => ({ ...current, [target.provider]: discovered }))
+            return
+          }
           // A hand-typed id is pinned to the top so it never vanishes from the
           // picker. The catalog is the only thing written — writing settings
           // here would revert whatever the user typed while the probe was in
@@ -475,19 +492,70 @@ function AiModelPane({ t }: { t: TFunc }) {
           const selected = selectedModelRef.current.trim()
           const models =
             selected && !live.models.includes(selected) ? [selected, ...live.models] : live.models
-          listedForRef.current = endpointBaseUrl
           probedProfilesRef.current = live.profiles
-          setCatalog(foldModels(endpointProvider, models))
+          setCatalog(foldModels(target.provider, models))
         })
         .catch(() => undefined)
+        .finally(() => {
+          if (seq === probeSeqRef.current) setRefreshingModels(false)
+        })
+    },
+    [],
+  )
+
+  const separateDiscovered = liveEntry?.separateDiscoveredModels
+  const liveDefaultBaseUrl = liveEntry?.defaultBaseUrl
+  useEffect(() => {
+    if (!endpointProvider) return
+    // A list belonging to a different server — or to no server, once the address
+    // is cleared — is misinformation, so it goes the moment the address changes:
+    // the free-text box (or bundled list for built-in providers) stays honest while unknown.
+    if (listedForRef.current && listedForRef.current !== endpointBaseUrl) {
+      listedForRef.current = ''
+      probedProfilesRef.current = undefined
+      if (separateDiscovered) {
+        setDiscoveredByProvider((current) => ({ ...current, [endpointProvider]: [] }))
+      } else {
+        setCatalog(
+          foldModels(endpointProvider, shippedModelsRef.current.get(endpointProvider) ?? []),
+        )
+      }
+    }
+    if (!endpointBaseUrl || !window.aiOffice.getCustomModels) return
+    // Official OpenAI /v1/models requires an API key; skip automatic unauthenticated
+    // probes on the default endpoint so opening Settings without a key avoids 401s.
+    if (
+      endpointProvider === 'openai' &&
+      !endpointApiKey.trim() &&
+      endpointBaseUrl === liveDefaultBaseUrl
+    ) {
+      return
+    }
+    const timer = setTimeout(() => {
+      probeModels({
+        provider: endpointProvider,
+        baseUrl: endpointBaseUrl,
+        apiKey: endpointApiKey,
+        api: endpointApi,
+        separateDiscovered,
+      })
     }, CUSTOM_MODELS_DEBOUNCE_MS)
-    // React's own cleanup drops a superseded reply, so a slow answer from the
-    // previous address can never overwrite a fast one from the current address.
+    // Bump the sequence on cleanup so a slow answer from the previous address
+    // or provider can never overwrite a fast one from the current target.
     return () => {
-      cancelled = true
+      probeSeqRef.current += 1
+      setRefreshingModels(false)
       clearTimeout(timer)
     }
-  }, [endpointProvider, endpointBaseUrl, endpointApiKey, endpointApi])
+  }, [
+    endpointProvider,
+    endpointBaseUrl,
+    endpointApiKey,
+    endpointApi,
+    separateDiscovered,
+    liveDefaultBaseUrl,
+    probeModels,
+  ])
 
   if (!settings) return null
   const provider = settings.provider
@@ -600,6 +668,9 @@ function AiModelPane({ t }: { t: TFunc }) {
     touch()
   }
   const selectProvider = (id: AiSettings['provider']) => {
+    listedForRef.current = ''
+    probedProfilesRef.current = undefined
+    setManualModel(false)
     // cloud tools cannot be off with genspark (chat runs through gsk anyway)
     setSettings({
       ...settings,
@@ -759,34 +830,106 @@ function AiModelPane({ t }: { t: TFunc }) {
           )}
         </>
       )}
-      <div className="set-field">
-        <div className="set-field-text">
-          <label className="set-field-label">{t('setAiModelId')}</label>
-        </div>
-        {meta && meta.models.length > 0 ? (
-          <Dropdown
-            className="set-dd"
-            value={config.model || meta.defaultModel}
-            ariaLabel={t('setAiModelId')}
-            options={meta.models.map((m) => ({
-              value: m,
-              label: m,
-            }))}
-            onPick={(m) => updateConfig({ model: m })}
-            searchPlaceholder={meta.models.length > 12 ? t('setAiModelSearch') : undefined}
-          />
-        ) : (
-          <input
-            id="set-ai-model"
-            className="set-input"
-            type="text"
-            value={config.model}
-            placeholder="model-id"
-            spellCheck={false}
-            onChange={(e) => updateConfig({ model: e.target.value })}
-          />
-        )}
-      </div>
+      {(() => {
+        const discoveredModels = meta?.separateDiscoveredModels
+          ? (discoveredByProvider[provider] ?? [])
+          : []
+        const hasDropdownOptions = Boolean(meta && meta.models.length > 0)
+        const modelOptions: DropdownOption<string>[] =
+          meta && meta.separateDiscoveredModels && discoveredModels.length > 0
+            ? [
+                {
+                  value: '__section:recommended',
+                  label: t('setAiModelsRecommended'),
+                  disabled: true,
+                  render: <span className="set-dd-section">{t('setAiModelsRecommended')}</span>,
+                },
+                ...meta.models.map((m) => ({ value: m, label: m })),
+                {
+                  value: '__section:discovered',
+                  label: t('setAiModelsDiscovered'),
+                  disabled: true,
+                  render: <span className="set-dd-section">{t('setAiModelsDiscovered')}</span>,
+                },
+                ...discoveredModels.map((m) => ({ value: m, label: m })),
+              ]
+            : (meta?.models ?? []).map((m) => ({ value: m, label: m }))
+        const totalModelCount = (meta?.models.length ?? 0) + discoveredModels.length
+        const showManualInput = !hasDropdownOptions || manualModel
+        return (
+          <div className="set-field">
+            <div className="set-field-text">
+              <label
+                className="set-field-label"
+                htmlFor={showManualInput ? 'set-ai-model' : undefined}
+              >
+                {t('setAiModelId')}
+              </label>
+            </div>
+            {hasDropdownOptions || liveEntry ? (
+              <div className="set-ai-endpoint-row">
+                {!showManualInput ? (
+                  <Dropdown
+                    className="set-dd"
+                    value={config.model || meta!.defaultModel}
+                    ariaLabel={t('setAiModelId')}
+                    options={modelOptions}
+                    onPick={(m) => updateConfig({ model: m })}
+                    searchPlaceholder={totalModelCount > 12 ? t('setAiModelSearch') : undefined}
+                  />
+                ) : (
+                  <input
+                    id="set-ai-model"
+                    className="set-input"
+                    type="text"
+                    value={config.model}
+                    placeholder={meta?.defaultModel || 'model-id'}
+                    spellCheck={false}
+                    onChange={(e) => updateConfig({ model: e.target.value.trim() })}
+                  />
+                )}
+                {liveEntry && (
+                  <button
+                    className="set-btn"
+                    type="button"
+                    disabled={refreshingModels || !endpointBaseUrl}
+                    onClick={() =>
+                      probeModels({
+                        provider: liveEntry.id,
+                        baseUrl: endpointBaseUrl,
+                        apiKey: endpointApiKey,
+                        api: endpointApi,
+                        separateDiscovered: liveEntry.separateDiscoveredModels,
+                      })
+                    }
+                  >
+                    {refreshingModels ? t('setAiModelRefreshing') : t('setAiModelRefresh')}
+                  </button>
+                )}
+                {hasDropdownOptions && (
+                  <button
+                    className="set-btn"
+                    type="button"
+                    onClick={() => setManualModel((prev) => !prev)}
+                  >
+                    {manualModel ? t('setAiModelList') : t('setAiModelManual')}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <input
+                id="set-ai-model"
+                className="set-input"
+                type="text"
+                value={config.model}
+                placeholder="model-id"
+                spellCheck={false}
+                onChange={(e) => updateConfig({ model: e.target.value.trim() })}
+              />
+            )}
+          </div>
+        )
+      })()}
       {thinkingLevels.length > 0 ? (
         <div className="set-field">
           <div className="set-field-text">

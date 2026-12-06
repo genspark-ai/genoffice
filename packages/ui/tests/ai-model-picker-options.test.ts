@@ -26,6 +26,16 @@ describe('aiModelPickerGroups', () => {
     expect(groups[0]!.models).toEqual(['claude-next', ...anthropicModels])
   })
 
+  it('lists gpt-6.2-sol and gpt-6.2-astra for OpenAI and keeps manual models first', () => {
+    const settings = defaultAiSettings()
+    settings.providers.openai = { apiKey: 'sk-test', model: 'gpt-6.2-custom' }
+    const groups = aiModelPickerGroups(settings, false)
+    const openaiGroup = groups.find((g) => g.id === 'openai')!
+    expect(openaiGroup.models[0]).toBe('gpt-6.2-custom')
+    expect(openaiGroup.models).toContain('gpt-6.2-sol')
+    expect(openaiGroup.models).toContain('gpt-6.2-astra')
+  })
+
   it('needs a base URL for custom endpoints', () => {
     const settings = defaultAiSettings()
     settings.providers.custom = { apiKey: '', model: 'llama', baseUrl: '' }
