@@ -85,8 +85,9 @@ export const nl = {
   dlgQueriesKindOther: 'Gegevensverbinding',
   dlgQueriesLoaded: '{rows} rijen → {target}',
   dlgQueriesConnectionOnly: 'Alleen verbinding',
+  dlgQueriesRefresh: 'Vernieuwen',
   dlgQueriesNote:
-    'Query’s vernieuwen wordt nog niet ondersteund. Ze blijven in het bestand, dus Excel kan ze nog steeds vernieuwen; de getoonde rijen zijn de laatst opgeslagen resultaten.',
+    'Queries die hier niet vernieuwd worden, blijven in het bestand staan, zodat Excel ze nog steeds kan vernieuwen.',
   dlgQueriesGoHint: 'Klik om de geladen rijen te selecteren',
   dlgQueriesError: 'De verbindingen van de werkmap kunnen niet worden gelezen: {error}',
   dlgPasteSpecialTitle: 'Plakken speciaal',

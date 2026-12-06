@@ -84,8 +84,9 @@ export const id = {
   dlgQueriesKindOther: 'Koneksi data',
   dlgQueriesLoaded: '{rows} baris → {target}',
   dlgQueriesConnectionOnly: 'Hanya koneksi',
+  dlgQueriesRefresh: 'Segarkan',
   dlgQueriesNote:
-    'Penyegaran kueri belum didukung. Kueri tetap tersimpan di file sehingga Excel masih bisa menyegarkannya; baris yang ditampilkan adalah hasil simpanan terakhir.',
+    'Kueri yang tidak dapat disegarkan di sini tetap disimpan di dalam berkas, sehingga Excel masih dapat menyegarkannya.',
   dlgQueriesGoHint: 'Klik untuk memilih baris yang dimuat',
   dlgQueriesError: 'Koneksi buku kerja tidak dapat dibaca: {error}',
   dlgPasteSpecialTitle: 'Tempel Spesial',

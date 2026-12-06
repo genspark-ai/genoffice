@@ -406,6 +406,24 @@ textarea:disabled {
   color: var(--text-muted);
 }
 
+/* Queries & Connections: a row that can refresh here ends with a Refresh button. */
+.queries-list li {
+  display: flex;
+}
+
+.queries-list li > button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.queries-list .query-refresh {
+  flex: none;
+  width: auto;
+  border-left: 1px solid var(--border);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
 .excel-header {
   position: relative;
   z-index: 10;
