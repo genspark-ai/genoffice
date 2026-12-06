@@ -2350,8 +2350,20 @@ function _placeTable(
         }
         turnedForMinH = true
       }
+      // a can't-split row taller than a page cannot stay whole anywhere: Word
+      // moves it to a new page when it starts below text and splits it where
+      // that page ends; an exact row has no cut points and stays atomic
+      const tallCantSplit = !!row.cantSplit && row.height > contentH + 0.01
+      if (tallCantSplit && !pageEmpty() && !turnedForMinH) {
+        if (turnBeforeRow(ri, repeatH)) {
+          ri = -1
+          continue
+        }
+        turnedForMinH = true
+      }
+      const splittable = !row.cantSplit || tallCantSplit
       const keepWhole = row.isHeader && ri < leadHeaderRows && row.height <= contentH + 0.01
-      if (row.cells && !row.cantSplit && !keepWhole && onRowSplit) {
+      if (row.cells && splittable && !keepWhole && onRowSplit) {
         let firstFragment = true
         const turn = (placed: number, y: number) => {
           // the notes ride the first fragment (the references sit in the row head)
@@ -2384,12 +2396,12 @@ function _placeTable(
           continue
         }
       }
-      let cuts = !row.cantSplit && !keepWhole && row.cutYs ? [...row.cutYs] : []
+      let cuts = splittable && !keepWhole && row.cutYs ? [...row.cutYs] : []
       let segTurns = 0
       let lastTurnPrev = 0
       // an authored break among the cuts turns the page even when the segment
       // would fit (a single-cell row has no cell boxes, so this is its only path)
-      const forced = !row.cantSplit && !keepWhole ? (row.forcedCuts ?? []) : []
+      const forced = splittable && !keepWhole ? (row.forcedCuts ?? []) : []
       const placeSegments = (bounds: number[]) => {
         let prev = 0
         for (const cut of bounds) {
@@ -2438,7 +2450,7 @@ function _placeTable(
       // rows keep the fill glued to the last segment: a clipped fill would desync
       // bookkeeping from DOM height, leaking shading/empty rows past the page edge.
       if (row.height > contentH + 0.01) {
-        if (!row.cantSplit && contentEnd > contentH) {
+        if (splittable && contentEnd > contentH) {
           // A fixed-height row can be taller than a page while containing only one
           // text band, so DOM line sampling may provide too few natural cuts. Keep
           // every segment page-sized; natural inter-band cuts remain preferred and
