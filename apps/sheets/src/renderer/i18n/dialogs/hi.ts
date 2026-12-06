@@ -82,8 +82,9 @@ export const hi = {
   dlgQueriesKindOther: 'डेटा कनेक्शन',
   dlgQueriesLoaded: '{rows} पंक्तियाँ → {target}',
   dlgQueriesConnectionOnly: 'केवल कनेक्शन',
+  dlgQueriesRefresh: 'रीफ़्रेश करें',
   dlgQueriesNote:
-    'क्वेरी रीफ़्रेश करना अभी समर्थित नहीं है। वे फ़ाइल में बनी रहती हैं, इसलिए Excel उन्हें अब भी रीफ़्रेश कर सकता है; दिखाई गई पंक्तियाँ आख़िरी बार सहेजे गए परिणाम हैं।',
+    'जो क्वेरी यहाँ रीफ़्रेश नहीं होतीं, वे फ़ाइल में बनी रहती हैं, इसलिए Excel उन्हें अभी भी रीफ़्रेश कर सकता है।',
   dlgQueriesGoHint: 'लोड की गई पंक्तियाँ चुनने के लिए क्लिक करें',
   dlgQueriesError: 'वर्कबुक के कनेक्शन नहीं पढ़े जा सके: {error}',
   dlgPasteSpecialTitle: 'विशेष चिपकाएँ',

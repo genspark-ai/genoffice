@@ -19,18 +19,26 @@ function qualifiedRange(destination: NonNullable<Query['destination']>): string 
   return `'${destination.sheet.replaceAll("'", "''")}'!${destination.range}`
 }
 
-/// Data › Queries & Connections, read-only (genoffice#2051): the workbook's
-/// Power Query queries and data connections, and where each one's rows are
-/// loaded. Clicking a loaded query selects its rows. Refresh is not offered:
-/// there is no query engine yet, and the parts stay in the file for Excel.
+/// Data › Queries & Connections (genoffice#2051): the workbook's Power Query
+/// queries and data connections, and where each one's rows are loaded.
+/// Clicking a loaded query selects its rows. A loaded query the app can
+/// refresh (a web query, genoffice#2363) ends with a Refresh button that runs
+/// the Data menu's refresh; the dialog closes on it and the status bar reports
+/// the outcome. The other queries stay in the file for Excel.
 export function QueriesDialog({
   load,
   onGo,
+  refreshable = [],
+  onRefresh,
   onClose,
 }: {
   readonly load: () => Promise<WorkbookQueriesResult>
   /// Returns an error message, or null on success (Go To's resolver).
   readonly onGo: (ref: string) => string | null
+  /// the connections the app can refresh; a row's is the one with its name
+  readonly refreshable?: readonly { readonly id: string; readonly name: string }[]
+  /// Refreshes a connection by id (the Data menu's refresh command)
+  readonly onRefresh?: (connectionId: string) => void
   readonly onClose: () => void
 }): React.JSX.Element {
   const { t } = useI18n()
@@ -56,6 +64,16 @@ export function QueriesDialog({
     else setError(failure)
   }
 
+  // a connection-only row has nowhere to write the refreshed rows
+  const refreshConnection = (query: Query) =>
+    query.destination && onRefresh ? refreshable.find((c) => c.name === query.name) : undefined
+
+  const refresh = (connectionId: string): void => {
+    onRefresh?.(connectionId)
+    onClose()
+  }
+
+  const rows = queries ?? []
   const modal = useModalDialog(onClose)
   return (
     <div className="dialog-backdrop" onClick={onClose}>
@@ -69,10 +87,11 @@ export function QueriesDialog({
         <header>{t('dlgQueriesTitle')}</header>
         <section className="dialog-body">
           {queries?.length === 0 && <p className="dialog-note">{t('dlgQueriesEmpty')}</p>}
-          {queries && queries.length > 0 && (
-            <ul className="goto-name-list">
-              {queries.map((query, index) => {
+          {rows.length > 0 && (
+            <ul className="goto-name-list queries-list">
+              {rows.map((query, index) => {
                 const destination = query.destination
+                const connection = refreshConnection(query)
                 const detail = [
                   t(KIND_KEY[query.kind]),
                   destination
@@ -96,12 +115,23 @@ export function QueriesDialog({
                       <strong>{query.name}</strong>
                       <span>{detail}</span>
                     </button>
+                    {connection && (
+                      <button
+                        type="button"
+                        className="query-refresh"
+                        onClick={() => refresh(connection.id)}
+                      >
+                        {t('dlgQueriesRefresh')}
+                      </button>
+                    )}
                   </li>
                 )
               })}
             </ul>
           )}
-          {queries && queries.length > 0 && <p className="dialog-note">{t('dlgQueriesNote')}</p>}
+          {rows.some((query) => !refreshConnection(query)) && (
+            <p className="dialog-note">{t('dlgQueriesNote')}</p>
+          )}
           {error && (
             <p className="dialog-note dialog-error" role="alert">
               {t('dlgQueriesError', { error })}

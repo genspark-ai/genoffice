@@ -82,8 +82,8 @@ export const he = {
   dlgQueriesKindOther: 'חיבור נתונים',
   dlgQueriesLoaded: '{rows} שורות ← {target}',
   dlgQueriesConnectionOnly: 'חיבור בלבד',
-  dlgQueriesNote:
-    'רענון שאילתות עדיין אינו נתמך. הן נשמרות בקובץ, כך ש-Excel עדיין יכול לרענן אותן; השורות המוצגות הן התוצאות שנשמרו לאחרונה.',
+  dlgQueriesRefresh: 'רענן',
+  dlgQueriesNote: 'שאילתות שאינן מתרעננות כאן נשמרות בקובץ, כך ש-Excel עדיין יכול לרענן אותן.',
   dlgQueriesGoHint: 'לחצו כדי לבחור את השורות שנטענו',
   dlgQueriesError: 'לא ניתן לקרוא את החיבורים של חוברת העבודה: {error}',
   dlgPasteSpecialTitle: 'הדבקה מיוחדת',

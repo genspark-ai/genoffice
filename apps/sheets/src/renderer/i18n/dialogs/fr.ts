@@ -87,8 +87,9 @@ export const fr = {
   dlgQueriesKindOther: 'Connexion de données',
   dlgQueriesLoaded: '{rows} lignes → {target}',
   dlgQueriesConnectionOnly: 'Connexion uniquement',
+  dlgQueriesRefresh: 'Actualiser',
   dlgQueriesNote:
-    "L'actualisation des requêtes n'est pas encore prise en charge. Elles restent dans le fichier, donc Excel peut toujours les actualiser ; les lignes affichées sont les derniers résultats enregistrés.",
+    'Les requêtes qui ne s’actualisent pas ici restent dans le fichier ; Excel peut toujours les actualiser.',
   dlgQueriesGoHint: 'Cliquer pour sélectionner les lignes chargées',
   dlgQueriesError: 'Impossible de lire les connexions du classeur : {error}',
   dlgPasteSpecialTitle: 'Collage spécial',
