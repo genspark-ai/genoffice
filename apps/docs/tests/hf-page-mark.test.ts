@@ -352,6 +352,22 @@ describe('page-number substitution (PAGE_MARK)', () => {
     const wrap = el.querySelector<HTMLElement>('.page-hf-images')
     expect(wrap?.style.justifyContent).toBe('flex-end')
   })
+
+  it('an in-line header picture keeps the width its file gives, past the margin when wider', () => {
+    // a 468pt banner in a narrower header; Word draws it at 468pt (its print PDF)
+    const value: HeaderFooter = { text: '', pageNumber: false, paras: [{ runs: [] }] }
+    const el = makeGapHfEl({
+      kind: 'header',
+      value,
+      images: [{ dataUrl: 'data:image/png;base64,', widthPx: 624, heightPx: 80 }],
+      pageNo: 1,
+      pageTotal: 1,
+    })
+    const img = el.querySelector<HTMLElement>('.page-hf-images img')!
+    expect(img.style.width).toBe('624px')
+    expect(img.style.maxWidth).toBe('none')
+    expect(img.style.flexShrink).toBe('0')
+  })
 })
 
 describe('restingHfAreaVariant (variant the canvas edge areas follow)', () => {
