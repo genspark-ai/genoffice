@@ -6,12 +6,13 @@ Mỗi trình soạn thảo có tổ hợp phím riêng, và chỉ vài tổ hợ
 
 **Gần như không gì ở đây là phạm vi toàn cục.** Ba phím truy cập bên dưới thì có; mọi thứ sau đó thuộc về ứng dụng đang ở trước mặt bạn, và thay đổi khi bạn chuyển thẻ.
 
-| Hành động                                                 | macOS | Windows / Linux |
-| --------------------------------------------------------- | ----- | --------------- |
-| Mở Hướng dẫn sử dụng — dùng được ở mọi nơi trong ứng dụng | F1    | F1              |
-| Thu gọn / mở rộng Ribbon — mọi trình soạn thảo            | ⌥⌘R   | Ctrl+F1         |
-| Ruy-băng gọn — chỉ Docs                                   | ⌥⌘K   | Ctrl+Alt+K      |
-| Mở bảng Phím tắt — chỉ Word                               | ⌘/    | Ctrl+/          |
+| Hành động                                                 | macOS     | Windows / Linux           |
+| --------------------------------------------------------- | --------- | ------------------------- |
+| Mở Hướng dẫn sử dụng — dùng được ở mọi nơi trong ứng dụng | F1        | F1                        |
+| Thu gọn / mở rộng Ribbon — mọi trình soạn thảo            | ⌥⌘R       | Ctrl+F1                   |
+| Ruy-băng gọn — chỉ Docs                                   | ⌥⌘K       | Ctrl+Alt+K                |
+| Mở bảng Phím tắt — chỉ Word                               | ⌘/        | Ctrl+/                    |
+| Thẻ tiếp theo / trước đó — ở bất kỳ đâu trong ứng dụng    | ⇧⌘] / ⇧⌘[ | Ctrl+Tab / Ctrl+Shift+Tab |
 
 - **F1 mở sổ tay này**, không phải bảng phím tắt. Nó thuộc về menu ứng dụng, nên hoạt động như nhau kể cả từ Word, Sheets, Slides, PDF hay thẻ Trang chủ.
 - **Phím bật/tắt Ribbon là `Ctrl+F1`, hoặc `⌥⌘R` trên macOS.** Nhấn `F1` trần không làm gì — F1 là sổ tay, còn phím của Ribbon cố ý không dùng chung với nó. `Ctrl+F1` cũng được chấp nhận trên macOS, dù `⌥⌘R` mới là phím mà Office for Mac dùng.
@@ -26,7 +27,7 @@ Mỗi trình soạn thảo có tổ hợp phím riêng, và chỉ vài tổ hợ
 
 - Cột macOS dùng các ký hiệu quen thuộc: `⌘` Command, `⌥` Option, `⇧` Shift, `⌃` Control.
 - Cột Windows / Linux viết tên đầy đủ: `Ctrl`, `Alt`, `Shift`.
-- Khi GenOffice thực sự cần phím khác nhau trên hai nền tảng, bảng sẽ ghi rõ. Các trường hợp thường gặp là `⌃H` cho Tìm và Thay thế (macOS dành `⌘H` cho Ẩn), `⌥⌘G` cho Đi tới, và phím đóng của Slides.
+- Khi GenOffice thực sự cần phím khác nhau trên hai nền tảng, bảng sẽ ghi rõ. Các trường hợp thường gặp là `⌃H` cho Tìm và Thay thế (macOS dành `⌘H` cho Ẩn) và `⌥⌘G` cho Đi tới.
 - Một tổ hợp phím chỉ chạy khi có vùng được chọn thì được viết trong cột Hành động thay vì tách thành cột riêng, để bảng vẫn chỉ rộng ba cột.
 
 ## Word
@@ -384,18 +385,18 @@ Phím lọc của Excel là Ctrl+Shift+L, không làm gì trên Windows hay Linu
 
 ### Cửa sổ
 
-| Hành động                                                    | macOS         | Windows / Linux  |
-| ------------------------------------------------------------ | ------------- | ---------------- |
-| Lưu sổ làm việc                                              | ⌘S            | Ctrl+S           |
-| Lưu dưới dạng                                                | ⇧⌘S           | Ctrl+Shift+S     |
-| Mở sổ làm việc                                               | ⌘O            | Ctrl+O           |
-| In                                                           | ⌘P            | Ctrl+P           |
-| Đóng sổ làm việc (macOS) / Thoát ứng dụng (Windows và Linux) | ⌘W            | Ctrl+Q           |
-| Mở Hướng dẫn sử dụng                                         | F1            | F1               |
-| Phóng to                                                     | ⌘=            | Ctrl+=           |
-| Thu phóng bằng lăn chuột                                     | ⌘ + lăn chuột | Ctrl + lăn chuột |
-| Hiện hoặc ẩn công thức trong các ô                           | ⌘`            | Ctrl+`           |
-| Mở rộng hoặc thu gọn thanh công thức                         | ⌘⇧U           | Ctrl+Shift+U     |
+| Hành động                            | macOS         | Windows / Linux  |
+| ------------------------------------ | ------------- | ---------------- |
+| Lưu sổ làm việc                      | ⌘S            | Ctrl+S           |
+| Lưu dưới dạng                        | ⇧⌘S           | Ctrl+Shift+S     |
+| Mở sổ làm việc                       | ⌘O            | Ctrl+O           |
+| In                                   | ⌘P            | Ctrl+P           |
+| Đóng sổ làm việc                     | ⌘W            | Ctrl+W / Ctrl+F4 |
+| Mở Hướng dẫn sử dụng                 | F1            | F1               |
+| Phóng to                             | ⌘=            | Ctrl+=           |
+| Thu phóng bằng lăn chuột             | ⌘ + lăn chuột | Ctrl + lăn chuột |
+| Hiện hoặc ẩn công thức trong các ô   | ⌘`            | Ctrl+`           |
+| Mở rộng hoặc thu gọn thanh công thức | ⌘⇧U           | Ctrl+Shift+U     |
 
 ## Slides
 
@@ -403,18 +404,18 @@ GenOffice Slides là một trình soạn thảo trình chiếu kiểu PowerPoint
 
 ### Tệp và ứng dụng
 
-| Hành động                 | macOS | Windows / Linux |
-| ------------------------- | ----- | --------------- |
-| Lưu                       | ⌘S    | Ctrl+S          |
-| Lưu dưới dạng             | ⇧⌘S   | Ctrl+Shift+S    |
-| Mở                        | ⌘O    | Ctrl+O          |
-| Đóng thẻ hiện tại         | ⌘W    | Ctrl+Q          |
-| In                        | ⌘P    | Ctrl+P          |
-| Hoàn tác                  | ⌘Z    | Ctrl+Z          |
-| Làm lại                   | ⇧⌘Z   | Ctrl+Shift+Z    |
-| Làm lại (tổ hợp thay thế) | ⌘Y    | Ctrl+Y          |
+| Hành động                 | macOS | Windows / Linux  |
+| ------------------------- | ----- | ---------------- |
+| Lưu                       | ⌘S    | Ctrl+S           |
+| Lưu dưới dạng             | ⇧⌘S   | Ctrl+Shift+S     |
+| Mở                        | ⌘O    | Ctrl+O           |
+| Đóng thẻ hiện tại         | ⌘W    | Ctrl+W / Ctrl+F4 |
+| In                        | ⌘P    | Ctrl+P           |
+| Hoàn tác                  | ⌘Z    | Ctrl+Z           |
+| Làm lại                   | ⇧⌘Z   | Ctrl+Shift+Z     |
+| Làm lại (tổ hợp thay thế) | ⌘Y    | Ctrl+Y           |
 
-Đóng một thẻ là chỗ hai nền tảng chia hẳn: ⌘W trên macOS, còn trên Windows và Linux là Ctrl+Q, phím đó thoát cả ứng dụng chứ không phải thẻ.
+⌘W trên macOS và Ctrl+W (hoặc Ctrl+F4) trên Windows và Linux đóng thẻ, giống như trong PowerPoint; ứng dụng vẫn mở.
 
 ### Chỉnh sửa
 
