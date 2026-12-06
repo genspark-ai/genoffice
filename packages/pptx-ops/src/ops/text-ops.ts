@@ -51,6 +51,8 @@ import {
   register,
   requireFinite,
   requireHexColor,
+  requireSchemeColor,
+  requireSchemeShade,
   requireLinkTarget,
   resolveDiagram,
   resolveElement,
@@ -308,6 +310,7 @@ register({
     }
     const font = op.font as {
       color?: unknown
+      colorScheme?: unknown
       fontSizePt?: unknown
       fontSizeStep?: unknown
       cap?: unknown
@@ -321,6 +324,15 @@ register({
       lang?: unknown
       noProof?: unknown
       outline?: { color?: unknown; widthEmu?: unknown } | null
+    }
+    if (font.colorScheme !== undefined) {
+      requireSchemeColor(font.colorScheme, 'setFont', 'font.colorScheme')
+      if (font.color === undefined) {
+        throw new GuidedError(
+          'op "setFont": "font.colorScheme" needs "font.color" (the resolved #RRGGBB shade) beside it.',
+        )
+      }
+      requireSchemeShade(font.color, 'setFont', 'font.color')
     }
     if (font.color !== undefined) requireHexColor(font.color, 'setFont', 'font.color')
     if (font.cap !== undefined && !['none', 'small', 'all'].includes(font.cap as string)) {
@@ -419,6 +431,8 @@ register({
         ['italic', taken],
         ['underline', taken],
         ['color', taken],
+        // a theme-linked colour: the diagram is drawn with the resolved 'color' beside it
+        ['colorScheme', taken],
         ['fontFamily', taken],
         ['fontSizePt', (v) => Math.abs((v as number) - (now.fontSizePt ?? (v as number))) <= 0.01],
         // the Font dialog sends a plain underline as on, with the single style beside it

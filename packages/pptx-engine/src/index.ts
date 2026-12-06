@@ -75,6 +75,7 @@ import {
   type SlideTransitionVariant,
   type StrokePatch,
 } from './generate'
+import { schemeClrNodeXml, type SchemeColorSpec } from './scheme-color'
 import {
   GLOW_SAT_MOD,
   has3dPatch,
@@ -317,6 +318,12 @@ export {
   type SlideTransitionVariant,
   type StrokePatch,
 } from './generate'
+export {
+  LINKABLE_SCHEME_SLOTS,
+  schemeClrNodeXml,
+  schemeFillXml,
+  type SchemeColorSpec,
+} from './scheme-color'
 export {
   addElement,
   addPicture,
@@ -2370,6 +2377,27 @@ function mirrorEffects(el: SlideElement, patch: EffectsPatch): void {
 }
 
 /**
+ * A theme-linked solid fill: the slot and shade modifiers are written as a
+ * schemeClr node, `color` is the resolved colour the model shows until the next read.
+ */
+export interface SchemeFillPatch extends SchemeColorSpec {
+  color: string
+}
+
+const RESOLVED_HEX = /^#?[0-9a-f]{6}$/i
+
+/** The resolved #RRGGBB shade a theme-linked pick must carry; refused before anything changes. */
+function assertResolvedHex(color: unknown, what: string): void {
+  if (typeof color !== 'string' || !RESOLVED_HEX.test(color)) {
+    throw new Error(`${what} needs color, the resolved #RRGGBB shade`)
+  }
+}
+
+export function isSchemeFillPatch(fill: unknown): fill is SchemeFillPatch {
+  return typeof fill === 'object' && fill !== null && 'scheme' in fill
+}
+
+/**
  * Shape fill (top-level or one-level group child). The XML patch is baked into
  * the owning fragment so a dropped picture fill can immediately release its
  * obsolete relationship and unshared media.
@@ -2378,7 +2406,7 @@ export function setElementFill(
   opened: OpenedPptx,
   slide: Slide,
   elementId: string,
-  fill: string | GradientFillPatch,
+  fill: string | GradientFillPatch | SchemeFillPatch,
   opts: { groupId?: string } = {},
 ): boolean {
   let grp: GroupElement | undefined
@@ -2398,8 +2426,15 @@ export function setElementFill(
     if (!el || (el.type !== 'text' && el.type !== 'shape')) return false
   }
 
-  const model =
-    typeof fill === 'string'
+  if (isSchemeFillPatch(fill)) assertResolvedHex(fill.color, 'a theme-linked fill')
+  // A theme-linked pick writes a schemeClr (refused up front when the slot or a
+  // modifier is out of range); every other pick writes what it always did.
+  const patch: FillPatch = isSchemeFillPatch(fill) ? { schemeClrXml: schemeClrNodeXml(fill) } : fill
+  // The fill is written into the element bytes here, as for every pick; the model
+  // colour is only for display.
+  const model = isSchemeFillPatch(fill)
+    ? { type: 'solid' as const, color: fill.color.startsWith('#') ? fill.color : `#${fill.color}` }
+    : typeof fill === 'string'
       ? fill === 'none'
         ? { type: 'none' as const }
         : { type: 'solid' as const, color: fill }
@@ -2415,13 +2450,13 @@ export function setElementFill(
         })()
   const previousXml = patchSlideXml(slide)
   if (grp && child) {
-    if (!patchGroupChildXml(grp, child, (xml) => patchElementFill(xml, fill))) return false
+    if (!patchGroupChildXml(grp, child, (xml) => patchElementFill(xml, patch))) return false
     ;(child as TextElement).fill = model
   } else if (el) {
     el.anchor.originalXml = patchAnchorXml(
       el,
       patchedElementXml(el),
-      (x) => patchElementFill(x, fill),
+      (x) => patchElementFill(x, patch),
       true,
     )
     ;(el as TextElement).fill = model
@@ -4569,6 +4604,8 @@ export interface ElementFontPatch {
   underline?: boolean
   /** #RRGGBB (explicit color: clears theme-link/inheritance flags) */
   color?: string
+  /** A theme-linked pick: written as a schemeClr node; `color` carries the resolved shade. */
+  colorScheme?: SchemeColorSpec
   /** a:rPr cap; 'none' is written explicitly so it overrides an inherited casing */
   cap?: 'none' | 'small' | 'all'
   /** a:rPr spc in points (0 = normal, negative = condensed) */
@@ -4624,11 +4661,19 @@ export function setRunLang(r: TextRun, lang: string): void {
 /** Per-run size rewrite (relative grow/shrink); undefined = the run inherits its size. */
 export type FontSizeMap = (pt: number | undefined) => number
 
+/** A theme-linked text colour needs its resolved shade and a valid slot; throws before any change. */
+function checkFontColorScheme(patch: ElementFontPatch): void {
+  if (!patch.colorScheme) return
+  assertResolvedHex(patch.color, 'colorScheme')
+  schemeClrNodeXml(patch.colorScheme)
+}
+
 function applyFontPatch(
   paragraphs: Paragraph[],
   patch: ElementFontPatch,
   sizeMap?: FontSizeMap,
 ): void {
+  const colorNodeXml = patch.colorScheme ? schemeClrNodeXml(patch.colorScheme) : undefined
   for (const p of paragraphs) {
     // Empty paragraph (e.g. a blank table cell): leave an empty marker run so the
     // format persists and text typed later inherits it
@@ -4681,6 +4726,7 @@ function applyFontPatch(
         delete r.colorFollowsTheme
         delete r.colorInherited
         delete r.colorNodeXml
+        if (colorNodeXml) r.colorNodeXml = colorNodeXml
       }
       if (patch.cap !== undefined) {
         r.capExplicit = patch.cap
@@ -4760,6 +4806,7 @@ export function setElementFont(
   /** a table: only these cells (default every cell) */
   cells?: ReadonlyArray<{ row: number; col: number }>,
 ): boolean {
+  checkFontColorScheme(patch)
   const el = slide.elements.find((e) => e.id === elementId)
   if (!el) return false
   const apply = (paragraphs: Paragraph[]) => applyFontPatch(paragraphs, patch, sizeMap)
@@ -6524,6 +6571,7 @@ export function setGroupChildFont(
   patch: ElementFontPatch,
   sizeMap?: FontSizeMap,
 ): boolean {
+  checkFontColorScheme(patch)
   const found = findGroupMember(slide, groupId, childId)
   const child = found?.chain.at(-1)
   if (!child || (child.type !== 'text' && child.type !== 'shape')) return false
