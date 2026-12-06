@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const th = {
+  appImageZoomIn: 'ขยาย',
+  appImageZoomOut: 'ย่อ',
+  appImageActualSize: 'ขนาดจริง',
+  appImageFitWindow: 'พอดีกับหน้าต่าง',
+  appImageCloseEsc: 'ปิด (Esc)',
   redactMenuLabel: 'ซ่อนส่วนที่เลือกจาก AI',
   redactDialogDesc:
     'เนื้อหาที่เลือกยังอยู่ในเอกสารและไฟล์ แต่ AI จะเห็นเพียงตัวแทนด้านล่าง ตั้งชื่อเพื่อให้ AI รู้ว่าแทนอะไร',
@@ -350,6 +355,7 @@ export const th = {
   appCtxSetDefaultShape: 'ตั้งเป็นรูปร่างเริ่มต้น',
   appCtxSetDefaultTextBox: 'ตั้งเป็นสไตล์กล่องข้อความเริ่มต้น',
   appCtxViewAltText: 'ดูข้อความแสดงแทน…',
+  appCtxViewPicture: 'ดูรูปภาพ',
   appCtxChangeShape: 'เปลี่ยนรูปร่าง…',
   appCtxEditPoints: 'แก้ไขจุด',
   appCtxGroup: 'จัดกลุ่ม',

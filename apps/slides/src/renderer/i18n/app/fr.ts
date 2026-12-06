@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const fr = {
+  appImageZoomIn: 'Zoom avant',
+  appImageZoomOut: 'Zoom arrière',
+  appImageActualSize: 'Taille réelle',
+  appImageFitWindow: 'Ajuster à la fenêtre',
+  appImageCloseEsc: 'Fermer (Échap)',
   redactMenuLabel: 'Masquer la sélection à l’IA',
   redactDialogDesc:
     'La sélection reste dans le document et dans le fichier ; le modèle ne voit que le marqueur ci-dessous. Donnez-lui un nom pour qu’il sache ce qu’il désigne.',
@@ -367,6 +372,7 @@ export const fr = {
   appCtxSetDefaultShape: 'Définir comme forme par défaut',
   appCtxSetDefaultTextBox: 'Définir comme style de zone de texte par défaut',
   appCtxViewAltText: 'Afficher le texte de remplacement…',
+  appCtxViewPicture: 'Afficher l’image',
   appCtxChangeShape: 'Modifier la forme…',
   appCtxEditPoints: 'Modifier les points',
   appCtxGroup: 'Grouper',

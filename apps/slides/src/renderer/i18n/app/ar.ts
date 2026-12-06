@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const ar = {
+  appImageZoomIn: 'تكبير',
+  appImageZoomOut: 'تصغير',
+  appImageActualSize: 'الحجم الفعلي',
+  appImageFitWindow: 'ملاءمة النافذة',
+  appImageCloseEsc: 'إغلاق (Esc)',
   redactMenuLabel: 'إخفاء التحديد عن الذكاء الاصطناعي',
   redactDialogDesc:
     'يبقى ما تختاره في المستند وفي الملف؛ يرى النموذج العلامة أدناه. سمِّها ليعرف ما تمثّله.',
@@ -352,6 +357,7 @@ export const ar = {
   appCtxSetDefaultShape: 'تعيين كشكل افتراضي',
   appCtxSetDefaultTextBox: 'تعيين كنمط مربع النص الافتراضي',
   appCtxViewAltText: 'عرض النص البديل…',
+  appCtxViewPicture: 'عرض الصورة',
   appCtxChangeShape: 'تغيير الشكل…',
   appCtxEditPoints: 'تحرير النقاط',
   appCtxGroup: 'تجميع',
