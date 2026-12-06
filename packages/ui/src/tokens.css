@@ -23,6 +23,10 @@
   --surface: #ffffff;
   --surface-subtle: #f6f7f9;
   --chrome-bg: #ffffff;
+  /* Office's ribbon on Mac: grey chrome around the command band, which sits on
+     it as a raised card */
+  --ribbon-frame-bg: #eeeff1;
+  --ribbon-card-shadow: 0 1px 3px rgb(0 0 0 / 10%), 0 0 0 1px rgb(0 0 0 / 5%);
   --canvas: #e6e6e6;
   --border: #e3e6ea;
   --border-subtle: #efefef;
@@ -103,6 +107,8 @@
   --surface: #1e1e1e;
   --surface-subtle: #2a2a2a;
   --chrome-bg: #252525;
+  --ribbon-frame-bg: #1a1a1a;
+  --ribbon-card-shadow: 0 0 0 1px rgb(255 255 255 / 8%);
   --canvas: #2b2b2b;
   --border: #3a3a3a;
   --border-subtle: #3a3a3a;
@@ -164,6 +170,8 @@
     --surface: #1e1e1e;
     --surface-subtle: #2a2a2a;
     --chrome-bg: #252525;
+    --ribbon-frame-bg: #1a1a1a;
+    --ribbon-card-shadow: 0 0 0 1px rgb(255 255 255 / 8%);
     --canvas: #2b2b2b;
     --border: #3a3a3a;
     --border-subtle: #3a3a3a;
