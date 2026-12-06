@@ -100,3 +100,59 @@ describe('a picture paragraph dropped into a line of text', () => {
     editor.destroy()
   })
 })
+
+describe('a copy of a dragged picture (Option-drag on a Mac, Ctrl-drag elsewhere)', () => {
+  it('lands in the line as a picture of its own and leaves the original', async () => {
+    const source = await buildDocx({
+      bodyXml:
+        '<w:p><w:r><w:t xml:space="preserve">Hello world</w:t></w:r></w:p>' + CENTERED_PICTURE,
+      withImage: true,
+    })
+    const parsed = await parseDocx(source)
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: blocksToPmDoc(parsed.blocks) as never,
+    })
+    let picturePos = -1
+    editor.state.doc.forEach((node, pos) => {
+      if (node.type.name === 'docProtected') picturePos = pos
+    })
+    const wrapper = editor.view.nodeDOM(picturePos) as HTMLElement
+    const imageBox = wrapper.querySelector<HTMLElement>('.doc-img-wrap')!
+    imageBox.getBoundingClientRect = () => new DOMRect(200, 100, 100, 100)
+    editor.view.posAtCoords = () => ({ pos: 1 + 6, inside: -1 })
+    editor.view.coordsAtPos = () => ({ left: 160, right: 160, top: 40, bottom: 56 })
+    const mac = /mac/i.test(navigator.platform)
+    imageBox.dispatchEvent(
+      new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 250, clientY: 150 }),
+    )
+    window.dispatchEvent(
+      new MouseEvent('mousemove', { clientX: 160, clientY: 48, altKey: mac, ctrlKey: !mac }),
+    )
+    expect(document.body.classList.contains('docs-inline-pic-copy')).toBe(true)
+    window.dispatchEvent(
+      new MouseEvent('mouseup', { clientX: 160, clientY: 48, altKey: mac, ctrlKey: !mac }),
+    )
+    expect(document.body.classList.contains('docs-inline-pic-copy')).toBe(false)
+    // the bytes are read before the copy lands
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const line = editor.state.doc.child(0)
+    expect(line.content.content.map((n) => n.text ?? n.type.name)).toEqual([
+      'Hello ',
+      'docInlineImage',
+      'world',
+    ])
+    // a new picture: no drawing of its own yet, the save writes one
+    expect(line.child(1).attrs.xml).toBe('')
+    expect(editor.state.doc.child(1).type.name).toBe('docProtected')
+
+    const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+    const saved = await saveDocx(parsed, plan.saveBlocks)
+    const xml = await (await JSZip.loadAsync(saved)).file('word/document.xml')!.async('string')
+    expect(xml.match(/<w:drawing>/g)!.length).toBe(2)
+    const ids = [...xml.matchAll(/<wp:docPr id="(\d+)"/g)].map((m) => m[1])
+    expect(new Set(ids).size).toBe(ids.length)
+    editor.destroy()
+  })
+})

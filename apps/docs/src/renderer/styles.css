@@ -7300,6 +7300,12 @@ body.docs-inline-pic-moving * {
   cursor: default !important;
 }
 
+/* Option-drag (Ctrl on Windows) drops a copy */
+body.docs-inline-pic-copy,
+body.docs-inline-pic-copy * {
+  cursor: copy !important;
+}
+
 body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   cursor: default;
 }

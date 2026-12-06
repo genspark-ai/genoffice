@@ -8016,7 +8016,7 @@ function startInlinePictureMove(
     window.removeEventListener('mouseup', onUp)
     mark?.remove()
     ghost?.remove()
-    document.body.classList.remove('docs-inline-pic-moving')
+    document.body.classList.remove('docs-inline-pic-moving', 'docs-inline-pic-copy')
   }
   const onMove = (e: MouseEvent) => {
     // the same 3px click threshold as a floating object's drag
@@ -8027,6 +8027,7 @@ function startInlinePictureMove(
       startGhost()
     }
     if (ghost) ghost.style.transform = `translate(${e.clientX - startX}px, ${e.clientY - startY}px)`
+    document.body.classList.toggle('docs-inline-pic-copy', copyHeld(e))
     textDrop = intoText ? nearestTextDrop(view, e.clientX, e.clientY) : null
     // a run picture over itself goes nowhere
     if (textDrop && kind === 'run' && (textDrop.pos === pos || textDrop.pos === pos + 1))
@@ -8036,11 +8037,17 @@ function startInlinePictureMove(
     else if (target) showBar(target)
     else mark?.remove()
   }
-  const onUp = () => {
+  const onUp = (e: MouseEvent) => {
     end()
     if (!started || (!target && !textDrop)) return
     const node = view.state.doc.nodeAt(pos)
-    if (!node || node.attrs.blockRevision) return
+    if (!node) return
+    // a copy lands in a line of text and leaves the picture where it is
+    if (copyHeld(e)) {
+      if (textDrop) void copyPictureInto(view, node, textDrop.pos)
+      return
+    }
+    if (node.attrs.blockRevision) return
     if (textDrop) {
       if (kind === 'block') {
         view.dispatch(pictureIntoLine(view, pos, node, textDrop.pos).scrollIntoView())
@@ -8064,6 +8071,53 @@ function startInlinePictureMove(
   }
   window.addEventListener('mousemove', onMove)
   window.addEventListener('mouseup', onUp)
+}
+
+/** the modifier that turns a picture drag into a copy: Option on a Mac, Ctrl elsewhere (Word) */
+const copyHeld = (e: MouseEvent): boolean => (IS_MAC ? e.altKey : e.ctrlKey)
+
+/** the picture's bytes as a data URL a new picture can be saved from (PNG, JPEG, GIF) */
+async function pictureDataUrl(src: string): Promise<string | null> {
+  if (/^data:image\/(?:png|jpeg|gif);base64,/.test(src)) return src
+  try {
+    const blob = await (await fetch(src)).blob()
+    if (!/^image\/(?:png|jpeg|gif)$/.test(blob.type)) return null
+    return await new Promise<string | null>((resolve) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null)
+      reader.onerror = () => resolve(null)
+      reader.readAsDataURL(blob)
+    })
+  } catch {
+    return null
+  }
+}
+
+/**
+ * A copy of the dragged picture dropped into a line of text (Option-drag on a
+ * Mac, Ctrl-drag elsewhere, as in Word): a new in-line picture from the same
+ * bytes, saved as a picture of its own (its own drawing id and media part, so
+ * the file never holds two drawings with one id). A picture whose bytes are not
+ * PNG, JPEG or GIF is not copied.
+ */
+async function copyPictureInto(view: EditorView, source: PmNode, into: number): Promise<void> {
+  const a = source.attrs
+  const block = source.type.name === 'docProtected'
+  const dataUrl = await pictureDataUrl(String((block ? a.imageDataUrl : a.dataUrl) ?? ''))
+  if (!dataUrl || view.isDestroyed) return
+  const at = Math.min(into, view.state.doc.content.size)
+  if (!view.state.doc.resolve(at).parent.isTextblock) return
+  const copy = view.state.schema.nodes.docInlineImage.create({
+    dataUrl,
+    widthPx: block ? a.imageWidthPx : a.widthPx,
+    heightPx: block ? a.imageHeightPx : a.heightPx,
+    rotDeg: (block ? a.imageRotDeg : a.rotDeg) ?? null,
+    flipH: !!(block ? a.imageFlipH : a.flipH),
+    flipV: !!(block ? a.imageFlipV : a.flipV),
+  })
+  const tr = view.state.tr.insert(at, copy)
+  tr.setSelection(NodeSelection.create(tr.doc, at))
+  view.dispatch(tr.scrollIntoView())
 }
 
 /**
