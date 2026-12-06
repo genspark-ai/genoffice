@@ -85,15 +85,15 @@ export function bmpToPng(bytes: Uint8Array): Uint8Array | null {
     }
   }
 
-  // 32-bit DIBs only carry alpha when some pixel actually uses it
-  let hasAlpha = false
-  if (bitCount === 32) {
+  // 32-bit DIBs only carry alpha when some pixel actually uses it. A declared
+  // alpha mask is the exception: fully transparent pixels are still alpha data,
+  // while mask-less BI_RGB files use the fourth byte as padding.
+  let hasAlpha = masks !== null && masks.a !== 0
+  if (bitCount === 32 && !hasAlpha) {
     for (let y = 0; y < height && !hasAlpha; y++) {
       const row = pixelOffset + y * stride
       for (let x = 0; x < width; x++) {
-        // a mask layout only has alpha through a mask, and bit 0 of a 0 mask is 0
-        const used = masks ? view.getUint32(row + x * 4, true) & masks.a : bytes[row + x * 4 + 3]
-        if (used !== 0) {
+        if (bytes[row + x * 4 + 3] !== 0) {
           hasAlpha = true
           break
         }
