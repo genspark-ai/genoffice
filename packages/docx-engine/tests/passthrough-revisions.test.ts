@@ -84,6 +84,27 @@ describe('passthrough block revision records', () => {
     expect(doc.blocks[0].revisionRecords).toBeUndefined()
   })
 
+  it('keeps a deletion inside a simple field result on the XML revision path', async () => {
+    const xml =
+      '<w:p><w:fldSimple w:instr=" REF _Ref123 ">' +
+      `<w:del w:id="8" ${AT}><w:r><w:delText>Old result</w:delText></w:r></w:del>` +
+      '<w:r><w:t>Kept result</w:t></w:r></w:fldSimple></w:p>'
+    const doc = await parseDocx(await buildDocx({ bodyXml: xml }))
+    expect(doc.blocks[0].type).toBe('passthrough')
+    expect(doc.blocks[0].revisionRecords).toEqual([
+      { kind: 'del', author: 'A', date: '2026-01-01T00:00:00Z', id: '8' },
+    ])
+  })
+
+  it('keeps a field editable when the deletion follows it', async () => {
+    const xml =
+      '<w:p><w:fldSimple w:instr=" REF _Ref123 ">' +
+      '<w:r><w:t>Field result</w:t></w:r></w:fldSimple>' +
+      `<w:del w:id="8" ${AT}><w:r><w:delText>Trailing text</w:delText></w:r></w:del></w:p>`
+    const doc = await parseDocx(await buildDocx({ bodyXml: xml }))
+    expect(doc.blocks[0].type).toBe('paragraph')
+  })
+
   it('readTrackedChangeRecords maps kinds and skips revision-free fragments', () => {
     expect(
       readTrackedChangeRecords(
