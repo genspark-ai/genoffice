@@ -1131,6 +1131,71 @@ export function cellLinesOf(
  *  taller than the row pitch), and chain-merging them would swallow a whole
  *  nested table into one cut-less band (fdo48718), so a merge needs substantial
  *  overlap relative to the smaller band. */
+/** count of values in sorted `xs` that are <= v */
+function countAtMost(xs: readonly number[], v: number): number {
+  let lo = 0
+  let hi = xs.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (xs[mid] <= v) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
+
+/** count of values in sorted `xs` that are < v */
+function countBelow(xs: readonly number[], v: number): number {
+  let lo = 0
+  let hi = xs.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (xs[mid] < v) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
+
+/** whether y falls strictly inside any line box shrunk by 2px each side (the union
+ *  of the open intervals (top + 2, bottom - 2), searched by binary search) */
+function insideLineTest(cellLines: ReadonlyArray<ReadonlyArray<[number, number]>>) {
+  const spans = cellLines
+    .flat()
+    .map(([t, b]): [number, number] => [t + 2, b - 2])
+    .filter(([a, b]) => b > a)
+    .sort((x, y) => x[0] - y[0])
+  const merged: Array<[number, number]> = []
+  for (const [a, b] of spans) {
+    const last = merged[merged.length - 1]
+    // open intervals: (a1, b1) and (a2, b2) cover one run only when a2 < b1
+    if (last && a < last[1]) last[1] = Math.max(last[1], b)
+    else merged.push([a, b])
+  }
+  const starts = merged.map(([a]) => a)
+  return (y: number): boolean => {
+    // the last run starting strictly below y
+    let lo = 0
+    let hi = starts.length
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (starts[mid] < y) lo = mid + 1
+      else hi = mid
+    }
+    return lo > 0 && y < merged[lo - 1][1]
+  }
+}
+
+/** a paragraph's lines as counts above / below a cut y (2px tolerance each way) */
+function paraCounts(lines: ReadonlyArray<[number, number]>) {
+  const bottoms = lines.map(([, b]) => b).sort((a, b) => a - b)
+  const tops = lines.map(([t]) => t).sort((a, b) => a - b)
+  return {
+    /** lines whose bottom is at or above y + 2 */
+    above: (y: number) => countAtMost(bottoms, y + 2),
+    /** lines whose top is at or below y - 2 */
+    below: (y: number) => tops.length - countBelow(tops, y - 2),
+  }
+}
+
 function clusterLineBands(bands: Array<[number, number]>): Array<[number, number]> {
   const sorted = [...bands].sort((a, b) => a[0] - b[0])
   const lines: Array<[number, number]> = []
@@ -1174,18 +1239,24 @@ export function cellCutYs(
     }
   }
   candidates.sort((a, b) => a - b)
+  // a row of a long table holds many lines: each test is a binary search, not a
+  // scan of every line per candidate (a table of 739 rows and 14k cells spent
+  // most of its export in this filter)
+  const inside = insideLineTest(cellLines)
+  const paras = paraLines.map(paraCounts)
   const cuts: number[] = []
   for (const y of candidates) {
     if (y <= 2 || y >= rowHeight - 2) continue
     // 2px tolerance: grazing line boxes of tight table rows overlap their row
     // boundary by ~1px, and the between-rows midpoint must stay a legal cut
-    if (cellLines.some((lines) => lines.some(([t, b]) => y > t + 2 && y < b - 2))) continue
+    if (inside(y)) continue
     if (
-      paraLines.some((lines) => {
-        const above = lines.filter(([, b]) => b <= y + 2).length
-        const below = lines.filter(([t]) => t >= y - 2).length
+      paras.some((para) => {
+        const above = para.above(y)
+        if (above === 0) return false
+        const below = para.below(y)
         // the cut is inside this paragraph only when lines exist on both sides
-        return above > 0 && below > 0 && (above < 2 || below < 2)
+        return below > 0 && (above < 2 || below < 2)
       })
     )
       continue
