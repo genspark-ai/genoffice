@@ -1498,6 +1498,7 @@ export const ja = {
   appFindTitle: '検索と選択 ⌘F',
   appReplace: '置換',
   appGoTo: 'ジャンプ',
+  appFindSelect: '検索と選択',
   appModeReady: '準備完了',
   appModeEnter: '入力',
   appModeEdit: '編集',

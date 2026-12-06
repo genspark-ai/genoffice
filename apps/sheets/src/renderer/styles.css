@@ -861,6 +861,32 @@ html.genoffice-popover-open .ribbon-tabs {
   background: transparent;
 }
 
+/* AI Check / AI Analyze: two slim rows beside the tall Genspark entry. */
+.ai-stack {
+  display: grid;
+  gap: 2px;
+  align-content: center;
+}
+
+.ribbon-tool.as-button.ai-entry.ai-mini {
+  min-width: 0;
+  height: 28px;
+  gap: 6px;
+  padding: 2px 8px 2px 4px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.ribbon-tool.ai-mini .tool-icon-row {
+  display: contents;
+}
+
+.ribbon-tool.ai-entry.ai-mini .ai-feature-icon,
+.ribbon-tool.ai-entry.ai-mini .ai-feature-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
 /* ---- Compact ribbon (⌥⌘K / Ctrl+Alt+K), docs parity, see #362 ----
  * The middle density: the band stays and every command stays reachable, it
  * just drops the tall buttons to icon-only on a shorter band. The band keeps
@@ -938,6 +964,24 @@ html.genoffice-popover-open .ribbon-tabs {
 
 .ribbon-compact .tool-stack {
   grid-auto-flow: column;
+}
+
+/* Home's stacked rows (AutoSum / Fill / Clear, AI Check / AI Analyze) run
+ * side by side on the short band, and the split Paste drops its label like
+ * every other tall button. */
+.ribbon-compact .mini-stack,
+.ribbon-compact .ai-stack {
+  grid-auto-flow: column;
+}
+
+.ribbon-compact .split-large-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* The Insert tab's chart-type cluster is a 3×3 grid of 17px cells (53px
@@ -1100,6 +1144,147 @@ html.genoffice-popover-open .ribbon-tabs {
 .tool-stack button.is-active,
 .tool-stack button.is-active:hover {
   background: var(--ribbon-active);
+}
+
+/* Home's Clipboard column carries Excel's labels beside the glyphs. */
+.tool-stack.labeled button {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 5px;
+  padding: 0 6px 0 4px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.tool-stack.labeled .tool-symbol {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+}
+
+/* Excel's split Paste: the glyph pastes, the caret opens Paste Special.
+   The pair shares the tall button's hover plate; the caret half darkens on
+   its own so the two targets read apart. */
+.ribbon-tool.large.split-large .tool-icon-row {
+  gap: 0;
+  padding: 0;
+}
+
+.split-large-main,
+.split-large-label {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.split-large-main {
+  display: grid;
+  align-self: stretch;
+  place-items: center;
+  padding: 3px 1px 3px 4px;
+}
+
+.split-large-caret {
+  position: relative;
+  display: grid;
+  align-self: stretch;
+  place-items: center;
+  width: 14px;
+  border-radius: 0 4px 4px 0;
+}
+
+.split-large-caret:hover {
+  background: var(--ribbon-active);
+}
+
+/* Tall buttons as Excel draws them: icon on top, a label allowed two lines
+   ("Conditional / Formatting", "Recently / Used"), so a band of them stays
+   narrow enough to keep the small buttons' labels. The label box always
+   reserves both lines so one- and two-line buttons keep their icons level;
+   a single long word widens the box rather than spilling. The Genspark
+   entries keep the one-line metrics they share with Docs and Slides, and
+   the compact band keeps its own. */
+.excel-header:not(.ribbon-compact) .ribbon-tool.large:not(.ai-entry) {
+  justify-content: flex-start;
+  gap: 2px;
+  padding: 2px 4px;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-tool.large:not(.ai-entry) .tool-icon-row {
+  flex: 0 0 auto;
+  padding-block: 1px;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-tool.large:not(.ai-entry) strong {
+  display: block;
+  min-width: min-content;
+  max-width: 64px;
+  min-height: 2.2em;
+  font-size: 11px;
+  line-height: 1.1;
+  /* centred line by line ("Page / Layout"): button elements otherwise take
+     the .as-button left alignment */
+  text-align: center;
+  white-space: normal;
+  text-wrap: balance;
+}
+
+/* A pressed tall button (the current view, Split while on, the current
+   chart type) shows one plate over icon and label, as Excel marks it. */
+.excel-header:not(.ribbon-compact) .ribbon-tool.large.is-current:not(.ai-entry),
+.excel-header:not(.ribbon-compact) .ribbon-tool.large.active:not(.ai-entry) {
+  border-radius: 4px;
+  background: var(--ribbon-active);
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-tool.large.is-current:not(.ai-entry) .tool-icon-row,
+.excel-header:not(.ribbon-compact) .ribbon-tool.large.active:not(.ai-entry) .tool-icon-row {
+  background: transparent;
+}
+
+/* AutoSum / Fill / Clear: three slim rows beside the tall Editing buttons. */
+.inline-tools.mini-stack {
+  display: grid;
+  gap: 1px;
+  align-content: center;
+  justify-items: start;
+}
+
+.inline-tools.mini-stack button,
+.inline-tools.mini-stack .color-tool-caret,
+.mini-stack .menu-select > .select-like {
+  height: 20px;
+}
+
+.mini-stack .menu-select > .select-like {
+  border: none;
+  background: transparent;
+  padding: 0 6px 0 4px;
+}
+
+.mini-stack .menu-select > .select-like:hover {
+  background: var(--ribbon-hover);
+}
+
+/* hairline between clusters of one control row (B I U | borders | fill) */
+.inline-tools .inline-sep {
+  display: block;
+  width: 1px;
+  min-width: 0;
+  height: 18px;
+  margin: 0 2px;
+  padding: 0;
+  border-radius: 0;
+  background: var(--border);
+  cursor: default;
+}
+
+.inline-tools .inline-sep:hover {
+  background: var(--border);
 }
 
 .inline-tools button.labeled {
@@ -7819,6 +8004,214 @@ body:has(.note-pictures-pane) .threaded-comments-pane {
   background: var(--color-btn-primary);
   color: var(--color-btn-primary-text);
   border-color: transparent;
+}
+
+/* ---- Excel's shrinking ribbon (ribbon-fit.ts) ----
+ * Medium: a group's tall buttons become small labelled rows, three to a
+ * column (Excel's Cells: Insert / Delete / Format). */
+.excel-header:not(.ribbon-compact) .ribbon-group.ribbon-medium > .ribbon-group-content {
+  flex-flow: column wrap;
+  align-content: flex-start;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px 4px;
+  /* three 20px rows and their 1px gaps */
+  max-height: 64px;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-group.ribbon-medium .ribbon-tool.large:not(.ai-entry) {
+  flex-direction: row;
+  justify-content: flex-start;
+  align-self: auto;
+  gap: 5px;
+  min-width: 0;
+  height: 20px;
+  padding: 0 6px 0 4px;
+}
+
+.excel-header:not(.ribbon-compact)
+  .ribbon-group.ribbon-medium
+  .ribbon-tool.large:not(.ai-entry):hover {
+  background: var(--ribbon-hover);
+}
+
+/* icon, then label, then the caret, as Excel's small rows read */
+.excel-header:not(.ribbon-compact)
+  .ribbon-group.ribbon-medium
+  .ribbon-tool.large:not(.ai-entry)
+  .tool-icon-row {
+  display: contents;
+}
+
+.excel-header:not(.ribbon-compact)
+  .ribbon-group.ribbon-medium
+  .ribbon-tool.large:not(.ai-entry)
+  .chev {
+  order: 2;
+}
+
+.excel-header:not(.ribbon-compact)
+  .ribbon-group.ribbon-medium
+  .ribbon-tool.large:not(.ai-entry)
+  .tool-symbol {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  font-size: 13px;
+}
+
+.excel-header:not(.ribbon-compact)
+  .ribbon-group.ribbon-medium
+  .ribbon-tool.large:not(.ai-entry)
+  .tool-symbol
+  svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.9; /* 16px → ~1.25px */
+}
+
+.excel-header:not(.ribbon-compact)
+  .ribbon-group.ribbon-medium
+  .ribbon-tool.large:not(.ai-entry)
+  > span:not(.tool-icon-row) {
+  order: 1;
+}
+
+.excel-header:not(.ribbon-compact)
+  .ribbon-group.ribbon-medium
+  .ribbon-tool.large:not(.ai-entry)
+  strong {
+  min-width: 0;
+  max-width: none;
+  min-height: 0;
+  font-size: 12px;
+  line-height: normal;
+  text-align: left;
+  white-space: nowrap;
+}
+
+/* medium and icons only: the rows keep their glyphs; the names stay in the
+   accessibility tree and the tooltip */
+.excel-header:not(.ribbon-compact)
+  .ribbon-group.ribbon-medium.icons-only
+  .ribbon-tool.large:not(.ai-entry)
+  > span:not(.tool-icon-row) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Folded: the group shows one button named after it ("Editing", "Font"),
+ * which drops the whole group down at full size. */
+.ribbon-group {
+  anchor-scope: --ribbon-group;
+}
+
+.ribbon-group-fold {
+  display: none;
+  anchor-name: --ribbon-group;
+}
+
+/* The fold button is deliberately not a .ribbon-tool: it always exists (hidden
+ * until the group folds) and carries the group's name, so it must not answer
+ * for the group's own buttons. It wears the tall-button look on its own. */
+.ribbon .ribbon-group.ribbon-collapsed > .ribbon-group-fold {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  padding: 2px 4px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ribbon-group-fold .tool-icon-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+.ribbon-group-fold:hover .tool-icon-row {
+  background: var(--ribbon-hover);
+}
+
+.ribbon-group-fold .tool-symbol {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  font-size: 23px;
+  font-weight: 400;
+}
+
+.ribbon-group-fold .tool-symbol svg {
+  width: 28px;
+  height: 28px;
+  stroke-width: 1.3; /* 28px → ~1.5px */
+}
+
+.ribbon-group-fold strong {
+  display: block;
+  min-width: min-content;
+  max-width: 64px;
+  min-height: 2.2em;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.1;
+  text-align: center;
+  white-space: normal;
+  text-wrap: balance;
+}
+
+/* the compact band shows the glyph only, like its other tall buttons */
+.ribbon-compact .ribbon-group-fold > span:not(.tool-icon-row) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.ribbon-compact .ribbon-group-fold .tool-icon-row {
+  min-height: 22px;
+}
+
+.ribbon .ribbon-group.ribbon-collapsed > .ribbon-group-content {
+  display: none;
+}
+
+.ribbon .ribbon-group.ribbon-collapsed[data-group-open] > .ribbon-group-fold .tool-icon-row {
+  background: var(--ribbon-active);
+}
+
+.ribbon .ribbon-group.ribbon-collapsed[data-group-open] > .ribbon-group-content {
+  position: fixed;
+  position-anchor: --ribbon-group;
+  top: calc(anchor(bottom) + 4px);
+  left: anchor(left);
+  position-try-fallbacks: flip-inline;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  height: 74px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow-menu);
 }
 
 /* ---- Sheet tab bar in Excel's order: ‹ › | tabs | + ----
