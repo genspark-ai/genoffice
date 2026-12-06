@@ -106,3 +106,22 @@ describe('forcedCutYs — reads the break positions', () => {
     expect([...ys].sort((a, b) => a - b)).toEqual([80, 200])
   })
 })
+
+// MS-DOCX 2.3.8 (useWord2013TrackBottomHyphenation, also when absent): no page
+// or column ends on a line ending in an automatic hyphen. A row split on its
+// cut list alone (one cell) takes no cut right below such a line.
+describe('cellCutYs — no cut below a hyphenated line', () => {
+  const lines: Array<[number, number]> = [
+    [0, 20],
+    [20, 40],
+    [40, 60],
+  ]
+  it('drops the cut under the line that ends in a hyphen', () => {
+    expect(cellCutYs([lines], 60)).toEqual([20, 40])
+    // the hyphen sits on the second line: no page may end after it
+    expect(cellCutYs([lines], 60, undefined, [], [[30]])).toEqual([20])
+  })
+  it('keeps every cut without hyphens', () => {
+    expect(cellCutYs([lines], 60, undefined, [], [[]])).toEqual([20, 40])
+  })
+})
