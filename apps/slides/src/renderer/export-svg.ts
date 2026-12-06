@@ -74,6 +74,8 @@ export interface SvgExportOptions {
   rasterizeNode?: (node: RenderNode) => Promise<NodeRaster | null>
   /** Def id prefix: every page shares one print document, so ids must not repeat across pages */
   idPrefix?: string
+  /** Original-bytes data URLs per image element, used instead of a canvas re-encode */
+  originals?: ReadonlyMap<HTMLImageElement, string>
 }
 
 type Origin = { x: number; y: number }
@@ -131,8 +133,16 @@ function splitAlpha(color: string): { color: string; opacity?: number } {
 
 const hrefCache = new WeakMap<object, string>()
 
-/** data: URL for an image source; non-data sources (blob:, protocol URLs) are re-encoded. */
-function imageHref(src: ImageSource): string | null {
+/**
+ * data: URL for an image source; non-data sources (blob:, protocol URLs) are re-encoded
+ * unless `originals` holds their bytes.
+ */
+function imageHref(
+  src: ImageSource,
+  originals?: ReadonlyMap<HTMLImageElement, string>,
+): string | null {
+  const original = src instanceof HTMLImageElement ? originals?.get(src) : undefined
+  if (original) return original
   const hit = hrefCache.get(src)
   if (hit) return hit
   let out: string | null = null
@@ -319,7 +329,12 @@ class PageBuilder {
     readonly images: Map<string, HTMLImageElement>,
     readonly rasters: Map<string, NodeRaster>,
     private readonly idPrefix: string,
+    private readonly originals?: ReadonlyMap<HTMLImageElement, string>,
   ) {}
+
+  href(src: ImageSource): string | null {
+    return imageHref(src, this.originals)
+  }
 
   id(kind: string): string {
     return `${this.idPrefix}${kind}${++this.ids}`
@@ -376,7 +391,7 @@ class PageBuilder {
 
   /** A shape-sized image used as a fill: no-repeat pattern anchored at the shape origin. */
   imagePattern(src: ImageSource, w: number, h: number, o: Origin, repeat = false): string | null {
-    const href = imageHref(src)
+    const href = this.href(src)
     if (!href) return null
     const id = this.id('pt')
     const size = srcSize(src)
@@ -569,7 +584,7 @@ class PageBuilder {
   }
 
   image(src: ImageSource, a: Record<string, string | number | undefined>): string {
-    const href = imageHref(src)
+    const href = this.href(src)
     if (!href) return ''
     return el('image', { href, preserveAspectRatio: 'none', ...a })
   }
@@ -1008,7 +1023,7 @@ function emitPicture(b: PageBuilder, pic: PictureRenderNode): string {
     const crop = 'crop' in cropProps ? cropProps.crop : undefined
     if (crop && !tiny) {
       // Konva crop: a source sub-rect stretched into the destination box
-      const href = imageHref(drawn)
+      const href = b.href(drawn)
       const size = srcSize(drawn)
       if (href) {
         const scale = size.w / Math.max(srcSize(img).w, 1)
@@ -1723,7 +1738,7 @@ export async function renderSlideToSvg(
   for (const node of slide.nodes) if (needsRaster(node)) await rasterize(node)
 
   const build = (): { b: PageBuilder; body: string; failed: RenderNode[] } => {
-    const b = new PageBuilder(images, rasters, opts.idPrefix ?? '')
+    const b = new PageBuilder(images, rasters, opts.idPrefix ?? '', opts.originals)
     const failed: RenderNode[] = []
     const bg = b.fillPaint(slide.background, slide.widthPx, slide.heightPx)
     let body = el('rect', {

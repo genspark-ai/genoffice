@@ -29,9 +29,6 @@
   --sheets-ai-error-bg: rgb(198 40 40 / 8%);
   --sheets-notice-border: rgb(33 115 70 / 25%);
   --sheets-statusbar-bg: #f3f4f6;
-  /* Excel-style header: grey chrome around a raised white ribbon card */
-  --sheets-chrome-bg: #eeeff1;
-  --sheets-ribbon-card-shadow: 0 1px 3px rgb(0 0 0 / 10%), 0 0 0 1px rgb(0 0 0 / 5%);
   --sheets-statusbar-border: #e1e4e8;
   --sheets-statusbar-hover: rgb(0 0 0 / 8%);
   --sheets-zoom-slider: #8a8886;
@@ -127,8 +124,6 @@
   --sheets-ai-error-bg: rgb(242 139 130 / 12%);
   --sheets-notice-border: rgb(52 168 83 / 35%);
   --sheets-statusbar-bg: #252525;
-  --sheets-chrome-bg: #1a1a1a;
-  --sheets-ribbon-card-shadow: 0 0 0 1px rgb(255 255 255 / 8%);
   --sheets-statusbar-border: #3a3a3a;
   --sheets-statusbar-hover: rgb(255 255 255 / 10%);
   --sheets-zoom-slider: #777;
@@ -165,8 +160,6 @@
     --sheets-ai-error-border: rgb(242 139 130 / 45%);
     --sheets-ai-error-bg: rgb(242 139 130 / 12%);
     --sheets-notice-border: rgb(52 168 83 / 35%);
-    --sheets-chrome-bg: #1a1a1a;
-    --sheets-ribbon-card-shadow: 0 0 0 1px rgb(255 255 255 / 8%);
     --sheets-statusbar-bg: #252525;
     --sheets-statusbar-border: #3a3a3a;
     --sheets-statusbar-hover: rgb(255 255 255 / 10%);
@@ -435,13 +428,13 @@ textarea:disabled {
   /* same divider weight as the docs/slides ribbons: their --border-strong, no drop shadow */
   border-bottom: 1px solid var(--border-strong);
   /* Excel's grey chrome; the ribbon band sits on it as a raised card */
-  background: var(--sheets-chrome-bg);
+  background: var(--ribbon-frame-bg);
 }
 
 .excel-header .ribbon {
   margin: 2px 8px 6px;
   border-radius: 8px;
-  box-shadow: var(--sheets-ribbon-card-shadow);
+  box-shadow: var(--ribbon-card-shadow);
 }
 
 /* The ribbon's dropdown popovers render inside this header, so their z-index
@@ -478,7 +471,7 @@ textarea:disabled {
   /* same tab-row metrics as PowerPoint's ribbon (slides app): 5px top inset, no
      bottom padding, no divider line — the row blends into the band below */
   padding: 5px 10px 0;
-  background: var(--sheets-chrome-bg);
+  background: var(--ribbon-frame-bg);
   /* the tab row doubles as the frameless-window drag region */
   -webkit-app-region: drag;
   user-select: none;
@@ -6008,6 +6001,29 @@ textarea:focus {
  * 16px matches Univer's own 8px viewport padding on each side. */
 .univer-popup > section > .univer-overflow-y-auto {
   max-height: calc(100vh - 16px) !important;
+}
+
+/* The right-click menu at the pitch of a macOS menu, as Excel shows it. Univer
+ * gives every item a 32px minimum and 4px between items, 36px a row, so the
+ * cell menu stands about 870px tall. Items take 24px with no gap between them;
+ * the 4px above and below each separator stays, so the groups still read
+ * apart. Submenus portal to body and get the same rows. */
+.univer-popup > section > .univer-overflow-y-auto,
+.univer-popup > section > .univer-overflow-y-auto .univer-grid,
+[data-u-context-menu-submenu] .univer-grid {
+  row-gap: 0;
+}
+
+.univer-popup > section > .univer-overflow-y-auto button.univer-min-h-8,
+[data-u-context-menu-submenu] button.univer-min-h-8 {
+  min-height: 24px;
+}
+
+/* A submenu Univer keeps for its 500 ms close delay once the pointer has
+ * moved to another item: hidden at once (context-submenu-switch.ts). */
+[data-u-context-menu-submenu][data-submenu-stale] {
+  visibility: hidden !important;
+  pointer-events: none !important;
 }
 
 .ai-msg-undelivered {

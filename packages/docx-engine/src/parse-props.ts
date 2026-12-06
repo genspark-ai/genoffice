@@ -728,6 +728,24 @@ function deletedFieldsWhole(xml: string): boolean {
   return true
 }
 
+/** Folding a field into one run loses deletions of individual result runs.
+ * Keep these paragraphs on the XML revision path until those deletions resolve. */
+function hasDeletionInsideField(xml: string): boolean {
+  if (!/<w:del(?=[\s/>])/.test(xml)) return false
+  const tags =
+    /<w:fldChar\b[^>]*\bw:fldCharType\s*=\s*["'](begin|end)["'][^>]*>|<(\/?w:fldSimple)(?=[\s/>])[^>]*>|<w:del(?=[\s/>])[^>]*>/g
+  let complexDepth = 0
+  let simpleDepth = 0
+  for (const [tag, charType, simple] of xml.matchAll(tags)) {
+    if (charType) complexDepth += charType === 'begin' ? 1 : -1
+    else if (simple === '/w:fldSimple') simpleDepth--
+    else if (simple) {
+      if (!tag.endsWith('/>')) simpleDepth++
+    } else if (!tag.endsWith('/>') && (complexDepth > 0 || simpleDepth > 0)) return true
+  }
+  return false
+}
+
 export function onlyXeFields(xml: string): boolean {
   // fldSimple instructions fold too (extractRuns turns XE / REF / simple
   // fields into the same runs as the fldChar form); one without w:instr can't
@@ -738,7 +756,7 @@ export function onlyXeFields(xml: string): boolean {
   const instrs = fieldInstructions(xml)
   if (instrs.length === 0 && simple.length === 0) return false
   if (!fieldCharsBalanced(xml)) return false
-  if (!deletedFieldsWhole(xml)) return false
+  if (!deletedFieldsWhole(xml) || hasDeletionInsideField(xml)) return false
   // an instruction-less field stays editable unless it nests another field,
   // which the empty-instruction run could not carry through a save
   if (instrs.some((text) => text.trim() === '') && fieldsNested(xml)) return false
