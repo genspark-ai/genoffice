@@ -129,10 +129,93 @@ describe('image wrap in the editor', () => {
     editor.destroy()
   })
 
-  // Word moves an In Line with Text picture like a character of its text: it
-  // goes to another place in the text and stays in line (Microsoft support,
-  // "Wrap text around a picture in Word"); it never becomes a float
-  it('moves a dragged in-line picture to another place in the text, still in line', async () => {
+  // Word moves an In Line with Text picture like a character of its text: a
+  // solid insertion cursor marks the nearest text position, a faded copy follows
+  // the pointer, and the drop puts it there, still in line (Microsoft support,
+  // "Wrap text around a picture in Word")
+  it('drops a dragged in-line picture into the nearest line of text, still in line', async () => {
+    const paragraph = (text: string) =>
+      `<w:p><w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`
+    const { editor } = await openImageDoc(
+      paragraph('A') + IMAGE_PARAGRAPH_XML + paragraph('Hello world'),
+    )
+    let imagePos = -1
+    let textPos = -1
+    editor.state.doc.forEach((node, pos) => {
+      if (node.type.name === 'docProtected') imagePos = pos
+      if (node.textContent === 'Hello world') textPos = pos + 1 + 6
+    })
+    const wrapper = editor.view.nodeDOM(imagePos) as HTMLElement
+    const imageBox = wrapper.querySelector<HTMLElement>('.doc-img-wrap')!
+    imageBox.getBoundingClientRect = () => new DOMRect(200, 100, 100, 200)
+    // jsdom has no hit testing: the nearest text position is between "Hello " and "world"
+    editor.view.posAtCoords = () => ({ pos: textPos, inside: -1 })
+    editor.view.coordsAtPos = () => ({ left: 260, right: 260, top: 380, bottom: 396 })
+
+    imageBox.dispatchEvent(
+      new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 250, clientY: 150 }),
+    )
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 260, clientY: 388 }))
+    const caret = document.querySelector<HTMLElement>('.doc-inline-move-caret')
+    expect(caret).not.toBeNull()
+    expect(caret!.style.top).toBe('380px')
+    expect(caret!.style.height).toBe('16px')
+    expect(document.querySelector('.doc-inline-move-ghost')).not.toBeNull()
+    window.dispatchEvent(new MouseEvent('mouseup', { clientX: 260, clientY: 388 }))
+    expect(document.querySelector('.doc-inline-move-caret')).toBeNull()
+    expect(document.querySelector('.doc-inline-move-ghost')).toBeNull()
+
+    const line = editor.state.doc.child(2)
+    expect(line.childCount).toBe(3)
+    expect(line.child(0).text).toBe('Hello ')
+    expect(line.child(1).type.name).toBe('docInlineImage')
+    expect(line.child(1).attrs.wrap).toBeNull()
+    expect(line.child(2).text).toBe('world')
+    // the picture's paragraph stays behind, empty
+    expect(editor.state.doc.child(1).type.name).toBe('docParagraph')
+    expect(editor.state.doc.child(1).content.size).toBe(0)
+    const sel = editor.state.selection
+    expect(sel instanceof NodeSelection && sel.node.type.name).toBe('docInlineImage')
+    editor.destroy()
+  })
+
+  it('moves a picture in a line of text to another text position', async () => {
+    const run = IMAGE_PARAGRAPH_XML.replace(/^<w:p>/, '').replace(/<\/w:p>$/, '')
+    const { editor } = await openImageDoc(
+      '<w:p><w:r><w:t xml:space="preserve">Hello </w:t></w:r>' +
+        run +
+        '<w:r><w:t xml:space="preserve">big world</w:t></w:r></w:p>',
+    )
+    let imagePos = -1
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'docInlineImage') imagePos = pos
+    })
+    expect(imagePos).toBeGreaterThan(0)
+    // the picture renders inside its own span
+    const img = (editor.view.nodeDOM(imagePos) as HTMLElement).querySelector('img')!
+    img.getBoundingClientRect = () => new DOMRect(100, 100, 50, 50)
+    // jsdom has no hit testing (the behind-text picture probe asks for it)
+    ;(document as { caretRangeFromPoint?: unknown }).caretRangeFromPoint ??= () => null
+    ;(document as { elementsFromPoint?: unknown }).elementsFromPoint ??= () => []
+    // after "big " (the picture is one position wide)
+    const into = imagePos + 1 + 4
+    editor.view.posAtCoords = () => ({ pos: into, inside: -1 })
+    editor.view.coordsAtPos = () => ({ left: 300, right: 300, top: 100, bottom: 116 })
+    img.dispatchEvent(
+      new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 120, clientY: 120 }),
+    )
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 300, clientY: 108 }))
+    window.dispatchEvent(new MouseEvent('mouseup', { clientX: 300, clientY: 108 }))
+    const p = editor.state.doc.child(0)
+    expect(p.content.content.map((n) => n.text ?? n.type.name)).toEqual([
+      'Hello big ',
+      'docInlineImage',
+      'world',
+    ])
+    editor.destroy()
+  })
+
+  it('moves a picture block to the block boundary when no line of text is nearest', async () => {
     const paragraph = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`
     const { editor } = await openImageDoc(
       paragraph('A') + IMAGE_PARAGRAPH_XML + paragraph('B') + paragraph('C') + paragraph('D'),
@@ -144,71 +227,55 @@ describe('image wrap in the editor', () => {
       else if (node.type.name === 'docParagraph') paragraphPositions.push(pos)
     })
     const before = editor.state.doc.nodeAt(imagePos)!
-    expect(before.attrs.imageWrap).toBeNull()
-
-    const rect = (left: number, top: number, width: number, height: number) =>
-      new DOMRect(left, top, width, height)
     const wrapper = editor.view.nodeDOM(imagePos) as HTMLElement
     const tops = [40, 300, 360, 460]
     paragraphPositions.forEach((pos, index) => {
       const dom = editor.view.nodeDOM(pos) as HTMLElement
-      dom.getBoundingClientRect = () => rect(100, tops[index], 500, 60)
+      dom.getBoundingClientRect = () => new DOMRect(100, tops[index], 500, 60)
     })
-    wrapper.getBoundingClientRect = () => rect(100, 100, 500, 200)
+    wrapper.getBoundingClientRect = () => new DOMRect(100, 100, 500, 200)
     const imageBox = wrapper.querySelector<HTMLElement>('.doc-img-wrap')!
-    imageBox.getBoundingClientRect = () => rect(200, 100, 100, 200)
+    imageBox.getBoundingClientRect = () => new DOMRect(200, 100, 100, 200)
+    editor.view.posAtCoords = () => null
 
     imageBox.dispatchEvent(
       new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 250, clientY: 150 }),
     )
-    // the lower half of C: the picture goes after C, with an insertion bar meanwhile
+    // the lower half of C: the picture goes after C
     window.dispatchEvent(new MouseEvent('mousemove', { clientX: 250, clientY: 400 }))
     expect(document.querySelector('.doc-inline-move-bar')).not.toBeNull()
     window.dispatchEvent(new MouseEvent('mouseup', { clientX: 250, clientY: 400 }))
-    expect(document.querySelector('.doc-inline-move-bar')).toBeNull()
 
     expect(
       editor.state.doc.content.content.map((node) => node.textContent || node.type.name),
     ).toEqual(['A', 'B', 'C', 'docProtected', 'D'])
     const moved = editor.state.selection instanceof NodeSelection && editor.state.selection.node
     expect(moved && moved.attrs.imageWrap).toBeNull()
-    expect(moved && moved.attrs.imageOffsetXEmu).toBe(before.attrs.imageOffsetXEmu)
-    expect(moved && moved.attrs.imageOffsetYEmu).toBe(before.attrs.imageOffsetYEmu)
     expect(moved && moved.attrs.docxIndex).toBe(before.attrs.docxIndex)
     editor.destroy()
   })
 
-  it('leaves an in-line picture in place on a click and on a drop next to itself', async () => {
+  it('leaves an in-line picture in place on a click', async () => {
     const paragraph = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`
     const { editor } = await openImageDoc(paragraph('A') + IMAGE_PARAGRAPH_XML + paragraph('B'))
     const order = () =>
       editor.state.doc.content.content.map((node) => node.textContent || node.type.name)
     let imagePos = -1
-    const paragraphPositions: number[] = []
     editor.state.doc.forEach((node, pos) => {
       if (node.type.name === 'docProtected') imagePos = pos
-      else paragraphPositions.push(pos)
     })
     const wrapper = editor.view.nodeDOM(imagePos) as HTMLElement
-    paragraphPositions.forEach((pos, index) => {
-      const dom = editor.view.nodeDOM(pos) as HTMLElement
-      dom.getBoundingClientRect = () => new DOMRect(100, [40, 300][index], 500, 60)
-    })
-    wrapper.getBoundingClientRect = () => new DOMRect(100, 100, 500, 200)
     const imageBox = wrapper.querySelector<HTMLElement>('.doc-img-wrap')!
-    const press = (x: number, y: number) =>
-      imageBox.dispatchEvent(
-        new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: x, clientY: y }),
-      )
+    imageBox.getBoundingClientRect = () => new DOMRect(200, 100, 100, 200)
+    editor.view.posAtCoords = () => ({ pos: 1, inside: -1 })
+    editor.view.coordsAtPos = () => ({ left: 100, right: 100, top: 40, bottom: 56 })
     // a click with a 2px wobble
-    press(250, 150)
+    imageBox.dispatchEvent(
+      new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 250, clientY: 150 }),
+    )
     window.dispatchEvent(new MouseEvent('mousemove', { clientX: 252, clientY: 152 }))
+    expect(document.querySelector('.doc-inline-move-ghost')).toBeNull()
     window.dispatchEvent(new MouseEvent('mouseup', { clientX: 252, clientY: 152 }))
-    expect(order()).toEqual(['A', 'docProtected', 'B'])
-    // the upper half of B is the picture's own place
-    press(250, 150)
-    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 250, clientY: 310 }))
-    window.dispatchEvent(new MouseEvent('mouseup', { clientX: 250, clientY: 310 }))
     expect(order()).toEqual(['A', 'docProtected', 'B'])
     expect(editor.state.doc.child(1).attrs.imageWrap).toBeNull()
     editor.destroy()

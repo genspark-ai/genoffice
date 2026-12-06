@@ -82,6 +82,7 @@ export {
   bookmarkNamesOf,
   EMPTY_EA_THEME_FONT,
   mergeStyleBorders,
+  rawPPrOf,
   shdPatternDisplay,
   themeLangEaSlotFont,
 } from './parse-props'

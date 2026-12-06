@@ -7282,6 +7282,19 @@ th[data-rev-fmt] {
   pointer-events: none;
 }
 
+/* over a line of text: a solid insertion cursor twice the caret's width, as in Word */
+.doc-inline-move-caret {
+  width: 2px;
+}
+
+/* the dragged in-line picture's faded copy under the pointer */
+.doc-inline-move-ghost {
+  position: fixed;
+  z-index: 999;
+  opacity: 0.5;
+  pointer-events: none;
+}
+
 body.docs-inline-pic-moving,
 body.docs-inline-pic-moving * {
   cursor: default !important;
