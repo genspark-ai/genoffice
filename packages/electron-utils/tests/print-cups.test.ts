@@ -212,3 +212,19 @@ describe('printOutcome', () => {
     expect(printOutcome(false, undefined, true)).toEqual({ ok: false })
   })
 })
+
+describe('lpArgumentsFor: grayscale', () => {
+  it('asks the queue for monochrome when color is off', () => {
+    expect(lpArgumentsFor({ deviceName: 'HP', color: false })).toContain(
+      'print-color-mode=monochrome',
+    )
+    expect(lpArgumentsFor({ deviceName: 'HP' })).not.toContain('print-color-mode=monochrome')
+  })
+})
+
+describe('lpArgumentsFor: Page Setup paper', () => {
+  it('sends the chosen paper as media', () => {
+    expect(lpArgumentsFor({ deviceName: 'HP', media: 'A4' })).toContain('media=A4')
+    expect(lpArgumentsFor({ deviceName: 'HP', media: 'A4; rm' })).not.toContain('media=A4; rm')
+  })
+})
