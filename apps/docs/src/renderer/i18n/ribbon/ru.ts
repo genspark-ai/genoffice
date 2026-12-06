@@ -1699,6 +1699,7 @@ export const ru = {
   ribbonAsianSelect: 'Сначала выделите текст (в пределах одного абзаца)',
   ribbonPgBase: 'Основной текст',
   ribbonPgRuby: 'Фонетический текст',
+  ribbonPgAutoReading: 'Чтение по умолчанию',
   ribbonPgDistance: 'Расстояние до фонетического текста',
   ribbonEqOptTitle: 'Параметры уравнений',
   ribbonEqOptFont: 'Шрифт по умолчанию для математических областей:',

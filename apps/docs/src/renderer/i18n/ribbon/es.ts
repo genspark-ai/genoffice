@@ -1713,6 +1713,7 @@ export const es = {
   ribbonAsianSelect: 'Seleccione primero el texto (dentro de un párrafo)',
   ribbonPgBase: 'Texto base',
   ribbonPgRuby: 'Texto fonético',
+  ribbonPgAutoReading: 'Lectura predeterminada',
   ribbonPgDistance: 'Distancia del texto fonético',
   ribbonEqOptTitle: 'Opciones de ecuación',
   ribbonEqOptFont: 'Fuente predeterminada para las áreas matemáticas:',
