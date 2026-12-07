@@ -9,6 +9,7 @@ import {
   shiftPendingEdit,
 } from '../src/renderer/text-edit-preview'
 import type { LocalTextEdit } from '../src/renderer/text-edit-preview'
+import { paragraphsFromCommit } from '../src/renderer/text-wrap'
 
 const block: TextBlock = {
   rect: [50, 676, 250, 712],
@@ -31,6 +32,36 @@ describe('blockMoveInput', () => {
     expect(input.newText).toBe('first line\nsecond line\nthird')
     expect(input.oldText).toBe(input.blockSource)
     expect(input.align).toBeUndefined()
+  })
+})
+
+describe('blockMoveInput on a box of several paragraphs', () => {
+  /** A bullet item whose continuation hangs 12pt in, then a second item */
+  const list: TextBlock = {
+    rect: [50, 664, 250, 712],
+    fontSize: 10,
+    lineHeight: 12,
+    align: 'left',
+    lines: [
+      { text: '• First item runs', y: 700, rect: [50, 698, 200, 712], fontSize: 10 },
+      { text: 'onto a second line', y: 688, rect: [62, 686, 210, 700], fontSize: 10 },
+      { text: '• Second item', y: 670, rect: [50, 668, 160, 682], fontSize: 10 },
+    ],
+    breaks: [2],
+  }
+
+  it("records each line's own x, so the moved box reopens with its indents", () => {
+    const input = blockMoveInput(0, list, [5, -30])
+    expect(input.lineXOffsets).toEqual([0, 12, 0])
+    expect(input.lineBaselines).toEqual([670, 658, 640])
+    // what reopening the pending move rebuilds: the hanging line keeps its 12pt
+    const paras = paragraphsFromCommit(
+      input.blockSource!,
+      input.newText,
+      input.lineBaselines,
+      input.lineXOffsets,
+    )
+    expect(paras?.[0]?.lines.map((l) => l.x)).toEqual([0, 12])
   })
 })
 

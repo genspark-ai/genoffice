@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { encodeStyle } from '../src/renderer/color-runs'
 import { mergeTextDraft } from '../src/renderer/text-edit-preview'
 import type { LocalTextEdit, TextDraft } from '../src/renderer/text-edit-preview'
 import type { TextBlock } from '../src/renderer/text-block'
@@ -377,6 +378,13 @@ describe('mergeTextDraft: a box of several paragraphs', () => {
         )[0]!.input
         expect(input.lineXOffsets).toBeUndefined()
       }
+    })
+
+    it('a selection set in another size re-wraps every paragraph as well', () => {
+      const value = blockText(list)
+      const charStyles = Array.from(value, (_, i) => (i === 0 ? encodeStyle({ size: 20 }) : ''))
+      const input = editsOf(mergeTextDraft([], { ...listDraft(value), charStyles }, open))[0]!.input
+      expect(input.lineXOffsets).toBeUndefined()
     })
 
     it('a reopened commit keeps its lines: untouched it merges nothing, edited it keeps the rest', () => {

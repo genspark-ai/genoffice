@@ -16,7 +16,7 @@ import type { DocFontStyle } from './doc-font'
 import { EDIT_FONTS, SYNTHETIC_BOLD_STROKE_EM, systemFontFamily } from '../shared/ipc'
 import type { TextEditInput, TextEditValidation, TextInsertInput } from '../shared/ipc'
 import { reflowOverflows, type TextBlock } from './text-block'
-import { blockText, layoutBoxParagraphs, measurePt, wrapText } from './text-wrap'
+import { blockText, joinBlockLines, layoutBoxParagraphs, measurePt, wrapText } from './text-wrap'
 import type { BoxParagraph } from './text-wrap'
 
 export const EDIT_FONT_BY_ID = new Map<string, (typeof EDIT_FONTS)[number]>(
@@ -192,13 +192,14 @@ export const shiftRect = (
 /** Pure move of an untouched block: the engine translates the original text objects
     as-is (fonts/kerning/leading survive byte-identical); newText keeps the document's
     own visual lines so the pending preview stacks them the way the page draws them
-    (a box of several paragraphs also keeps each line's own baseline) */
+    (a box of several paragraphs also keeps each line's own baseline and x, so a
+    later edit of the moved box keeps its untouched paragraphs where they sit) */
 export const blockMoveInput = (
   origIdx: number,
   block: TextBlock,
   d: readonly [number, number],
 ): TextEditInput => {
-  const lines = block.lines.map((l) => l.text)
+  const lines = block.lines.map((l) => joinBlockLines([l.text]))
   const oldText = blockText(block)
   return {
     pageIndex: origIdx,
@@ -211,7 +212,12 @@ export const blockMoveInput = (
     align: block.align !== 'left' ? block.align : undefined,
     blockSource: oldText,
     translate: [d[0], d[1]],
-    ...(block.breaks?.length ? { lineBaselines: block.lines.map((l) => l.y + d[1]) } : {}),
+    ...(block.breaks?.length
+      ? {
+          lineBaselines: block.lines.map((l) => l.y + d[1]),
+          lineXOffsets: block.lines.map((l) => l.rect[0] - block.rect[0]),
+        }
+      : {}),
   }
 }
 
@@ -712,8 +718,24 @@ export function mergeTextDraft(
       // lines the paragraphs above it gained or lost; one whose text is unchanged
       // keeps its own lines. A new size, face or weight for the whole box
       // re-wraps them all: a wider face would push a kept line past the edge.
+      // A selection set in another size, face or weight counts too: its line may
+      // no longer fit the measure it was broken to
+      const selectionRestyled = (d.charStyles ?? []).some((k) => {
+        if (!k) return false
+        const cs = decodeStyle(k)
+        return (
+          cs.size !== undefined ||
+          cs.font !== undefined ||
+          cs.bold !== undefined ||
+          cs.italic !== undefined
+        )
+      })
       const restyled =
-        scale !== 1 || d.font !== undefined || d.bold !== undefined || d.italic !== undefined
+        scale !== 1 ||
+        d.font !== undefined ||
+        d.bold !== undefined ||
+        d.italic !== undefined ||
+        selectionRestyled
       const paras = d.block.paras
       const texts = paras?.map((p) => p.text) ?? d.oldText.split('\n')
       const value = d.value.split('\n')
