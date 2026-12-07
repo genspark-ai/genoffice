@@ -18,6 +18,16 @@ beforeAll(async () => {
 const LETTER: PaperSize = { name: 'Letter', label: 'US Letter', width: 612, height: 792 }
 const A4: PaperSize = { name: 'A4', label: 'A4', width: 595.28, height: 841.89 }
 
+interface Deferred<T> {
+  promise: Promise<T>
+  resolve: (value: T) => void
+}
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((r) => (resolve = r))
+  return { promise, resolve }
+}
+
 let root: Root | null = null
 let host: HTMLElement | null = null
 
@@ -95,5 +105,36 @@ describe('print dialog paper', () => {
       media: 'Letter',
       layout: { paper: 'Letter' },
     })
+  })
+
+  it('ignores the papers and duplex of a printer switched away from before they arrive', async () => {
+    const papers = new Map<string, Deferred<{ sizes: PaperSize[]; defaultName?: string }>>()
+    const duplex = new Map<string, Deferred<boolean | null>>()
+    const api = mount({
+      paperSizes: (queue: string) => {
+        const d = deferred<{ sizes: PaperSize[]; defaultName?: string }>()
+        papers.set(queue, d)
+        return d.promise
+      },
+      printerDuplex: (queue: string) => {
+        const d = deferred<boolean | null>()
+        duplex.set(queue, d)
+        return d.promise
+      },
+    })
+    // the dialog opens on the system default printer ('' to the main process)
+    act(() => api().openPrintDlg())
+    const opened = { papers: papers.get('')!, duplex: duplex.get('')! }
+    act(() => api().choosePrinter('Home'))
+    papers.get('Home')!.resolve({ sizes: [LETTER], defaultName: 'Letter' })
+    duplex.get('Home')!.resolve(false)
+    await settle()
+    // the first printer answers late
+    opened.papers.resolve({ sizes: [A4], defaultName: 'A4' })
+    opened.duplex.resolve(true)
+    await settle()
+    expect(api().paperSizes).toEqual([LETTER])
+    expect(api().printLayout.paper).toBe('Letter')
+    expect(api().printerCanDuplex).toBe(false)
   })
 })

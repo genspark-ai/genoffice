@@ -149,8 +149,14 @@ export function usePrintJob(input: PrintJobInput) {
       .listPrinters()
       .then(setPrinters)
       .catch(() => undefined)
-    void loadPaperSizes(printDevice).then(takePapers)
-    void loadDuplex(printDevice).then(setPrinterCanDuplex)
+    // a printer picked before these answer has its own requests: these are then stale
+    const request = driverOptionsRequest.current
+    void loadPaperSizes(printDevice).then((r) => {
+      if (request === driverOptionsRequest.current) takePapers(r)
+    })
+    void loadDuplex(printDevice).then((can) => {
+      if (request === driverOptionsRequest.current) setPrinterCanDuplex(can)
+    })
   }
 
   /** Print: save first (markups/forms/page ops all into the file), then reload from the file to render, avoiding a destroyed old doc */
