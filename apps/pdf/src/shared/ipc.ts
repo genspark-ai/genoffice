@@ -553,6 +553,10 @@ export interface TextInsertInput {
 export interface TextEditValidation {
   /** null = the edit would apply; string = reason it would be skipped */
   reason: string | null
+  /** The engine's own reading of the matched run, when the edit's text could not
+      read some of its glyphs (U+0000 or dropped); the editor repairs its draft from
+      it (repairUnread) before anything is typed, so the edit then matches as is */
+  engineText?: string
   /** Ink bounds [x1,y1,x2,y2] of the matched text objects (PDF user space). The renderer's
       edit rect is a pdf.js layout box (font metrics); glyph ink can poke out of it, so the
       preview cover must use the engine's real bounds or remnants of the old run show through */

@@ -16,6 +16,7 @@ import type { DocFontStyle } from './doc-font'
 import { EDIT_FONTS, SYNTHETIC_BOLD_STROKE_EM, systemFontFamily } from '../shared/ipc'
 import type { TextEditInput, TextEditValidation, TextInsertInput } from '../shared/ipc'
 import { reflowOverflows, type TextBlock } from './text-block'
+import { repairUnread } from '../shared/unread-chars'
 import { blockText, joinBlockLines, layoutBoxParagraphs, measurePt, wrapText } from './text-wrap'
 import type { BoxParagraph } from './text-wrap'
 
@@ -940,6 +941,25 @@ export const previewsTextEdit = (
     colors. Selection colors only while the draft is pristine — the runs are offsets
     into oldText, and once typing starts they no longer align (the engine-side
     rebuild still preserves the colors on save). */
+/** A draft whose text the page view could not fully read (glyphs as U+0000, or
+    dropped) takes the engine's reading of the run before anything is typed, so the
+    editor shows "Tax (0% on $5.00)" rather than blanks and the edit then matches its
+    run exactly. Selection styles pin the draft's char positions: with those, only a
+    same-length repair (blanks filled) applies. */
+export const repairDraftFromEngine = (d: TextDraft, v: TextEditValidation): TextDraft => {
+  if (v.engineText === undefined) return d
+  if (d.value !== (d.foldBase ?? d.oldText)) return d
+  const fixed = repairUnread(d.oldText, v.engineText)
+  if (!fixed || fixed === d.oldText) return d
+  if (d.charStyles && fixed.length !== d.oldText.length) return d
+  return {
+    ...d,
+    oldText: fixed,
+    value: fixed,
+    ...(d.foldBase !== undefined ? { foldBase: fixed } : {}),
+  }
+}
+
 export const seedDraftColors = (d: TextDraft, v: TextEditValidation): TextDraft => {
   let next = d
   // Ink indistinguishable from the box behind it would vanish; keep default ink then

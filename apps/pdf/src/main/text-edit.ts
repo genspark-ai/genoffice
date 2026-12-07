@@ -15,6 +15,7 @@ import type {
 } from '../shared/ipc'
 import { SYNTHETIC_BOLD_STROKE_EM, systemFontFamily } from '../shared/ipc'
 import { foldRadicals } from '../shared/radicals'
+import { UNREAD_CHAR, repairUnread } from '../shared/unread-chars'
 import { chainLayers } from '../shared/x-layers'
 import {
   SHARED_TEMPLATE_REASON,
@@ -665,6 +666,10 @@ interface PageTextObj {
   /** Enclosing Form XObjects, outermost first; empty for page-owned text */
   chain: FormChain
   ordinals: readonly number[]
+  /** Loose box of each char of `text` (page space), when the page's chars line up
+      with it one to one — tells apart two equal stretches of one object (two
+      "$5.00" cells of a row drawn as one object) */
+  chars?: Rect[]
 }
 
 /**
@@ -738,6 +743,29 @@ function collectTextObjects(m: Pdfium, page: number, textPage: number): PageText
     })
   })
   for (const p of [bl, bb, br, bt]) m._free(p)
+  // One pass over the page's chars: each page-owned object's char boxes, in order
+  const boxes = new Map<number, Rect[]>()
+  for (const t of out) if (t.chain.length === 0) boxes.set(t.obj, [])
+  const r = m._malloc(16)
+  try {
+    const total = m._FPDFText_CountChars(textPage)
+    for (let i = 0; i < total; i++) {
+      const list = boxes.get(m._FPDFText_GetTextObject(textPage, i))
+      if (!list) continue
+      if (!m._FPDFText_GetLooseCharBox(textPage, i, r)) {
+        list.push([0, 0, 0, 0])
+        continue
+      }
+      const [left, top, right, bottom] = Array.from(m.HEAPF32.subarray(r >> 2, (r >> 2) + 4))
+      list.push([left!, bottom!, right!, top!])
+    }
+  } finally {
+    m._free(r)
+  }
+  for (const t of out) {
+    const list = boxes.get(t.obj)
+    if (list && list.length === t.text.length) t.chars = list
+  }
   return out
 }
 
@@ -861,6 +889,9 @@ interface PlannedMatch {
   /** A fragment inside one container object: its [start, end) in the container's
       text and the replacement for that stretch alone */
   fragment?: { start: number; end: number; text: string }
+  /** The engine's own text of the matched objects, when it reads glyphs the edit's
+      text could not (the editor shows this instead) */
+  engineText?: string
 }
 
 /** Split same-baseline objects into z-stacked layers: an earlier multi-line edit that
@@ -939,6 +970,56 @@ const joinRows = (objs: PageTextObj[]): string =>
  * may start or end mid-object — the uncovered head/tail of the edge objects is kept
  * verbatim around the replacement, like the single-container fragment path.
  */
+/** The occurrence of `target` (folded units) in one object's text that sits on the
+    edit rect: an object can carry the same text twice (two "$5.00" cells of one row),
+    and the first occurrence is then the wrong one half the time. Falls back to the
+    first occurrence when the object's char boxes are unknown. */
+function bestOccurrence(
+  o: PageTextObj,
+  eng: { units: string[]; idx: number[]; end: number[] },
+  target: string[],
+  rect: Rect,
+): number {
+  let at = indexOfUnits(eng.units, target)
+  if (at < 0 || !o.chars) return at
+  let best = at
+  let bestScore = -1
+  while (at >= 0) {
+    const start = eng.idx[at]!
+    const end = eng.end[at + target.length - 1]!
+    let score = 0
+    for (let k = start; k < end; k++) {
+      const c = o.chars[k]
+      if (c) score += overlapArea(c, rect)
+    }
+    if (score > bestScore) {
+      bestScore = score
+      best = at
+    }
+    const next = indexOfUnits(eng.units.slice(at + 1), target)
+    at = next < 0 ? -1 : at + 1 + next
+  }
+  return best
+}
+
+/** Union of an object's char boxes over raw [start, end); null when unknown */
+function occurrenceBounds(o: PageTextObj, start: number, end: number): Rect | null {
+  if (!o.chars) return null
+  let x1 = Infinity
+  let y1 = Infinity
+  let x2 = -Infinity
+  let y2 = -Infinity
+  for (let k = start; k < end; k++) {
+    const c = o.chars[k]
+    if (!c || c[2] <= c[0]) continue
+    x1 = Math.min(x1, c[0])
+    y1 = Math.min(y1, c[1])
+    x2 = Math.max(x2, c[2])
+    y2 = Math.max(y2, c[3])
+  }
+  return x2 > x1 ? [x1, y1, x2, y2] : null
+}
+
 function matchByText(objects: PageTextObj[], edit: TextEditInput): PlannedMatch | null {
   const target = foldMap(edit.oldText)
   if (target.units.length === 0) return null
@@ -965,7 +1046,17 @@ function matchByText(objects: PageTextObj[], edit: TextEditInput): PlannedMatch 
   while (at >= 0) {
     const endU = at + target.units.length - 1
     const set = touching.slice(objAt[at]!, objAt[endU]! + 1)
-    const b = matchBounds(set)
+    // Inside one object, score the occurrence's own glyphs: the object's bounds are
+    // the same for every occurrence and would always pick the first
+    const own =
+      set.length === 1
+        ? occurrenceBounds(
+            set[0]!,
+            eng.idx[at]! - rawStartOf[objAt[at]!]!,
+            eng.end[endU]! - rawStartOf[objAt[at]!]!,
+          )
+        : null
+    const b = own ?? matchBounds(set)
     const score = overlapArea(b, edit.rect) / Math.max((b[2] - b[0]) * (b[3] - b[1]), 1e-6)
     if (score > 0 && (!best || score > best.score)) best = { at, score }
     const next = indexOfUnits(eng.units.slice(at + 1), target.units)
@@ -1011,6 +1102,23 @@ function matchByText(objects: PageTextObj[], edit: TextEditInput): PlannedMatch 
   }
 }
 
+/** Two folded texts of one run read by different extractors: same length (4+ chars),
+    differing only where the edited text has unread chars, plus at most a tenth of
+    the chars (at least one) read differently */
+export function nearlySameText(engine: string, edited: string): boolean {
+  const x = [...engine]
+  const y = [...edited]
+  if (x.length !== y.length || x.length < 4) return false
+  let differ = 0
+  let unread = 0
+  for (let i = 0; i < x.length; i++) {
+    if (x[i] === y[i]) continue
+    if (UNREAD_CHAR.test(y[i]!)) unread++
+    else differ++
+  }
+  return differ + unread > 0 && differ <= Math.max(1, Math.floor(x.length / 10))
+}
+
 /**
  * Resolve an edit to concrete text objects. Primary rule: objects sitting mostly inside
  * the edit's rect whose joined text equals oldText — tried in content-stream order, then
@@ -1023,7 +1131,13 @@ function matchByText(objects: PageTextObj[], edit: TextEditInput): PlannedMatch 
  * containment threshold. All comparisons are NFKC-folded (norm) and the replacement
  * is spliced against the engine's own text to keep unedited codepoints.
  */
-function matchEdit(objects: PageTextObj[], edit: TextEditInput): PlannedMatch | { reason: string } {
+function matchEdit(
+  objects: PageTextObj[],
+  edit: TextEditInput,
+  /** Validation only: also accept a run whose glyphs the editor's text dropped
+      outright — the editor then takes the engine's text before anything is typed */
+  locateOnly = false,
+): PlannedMatch | { reason: string } {
   // A replacement with no printable characters deletes the matched run: normalize
   // whitespace-only forms to '' so the splice helpers (which treat '\n' structurally)
   // never see them and the apply path removes the objects without drawing anything back
@@ -1052,6 +1166,30 @@ function matchEdit(objects: PageTextObj[], edit: TextEditInput): PlannedMatch | 
       }
     }
   }
+  // The same run read two ways: the page view's extractor and the engine can
+  // disagree on a glyph or two of one font (a parenthesis one reads as U+0544, the
+  // other as "("). Objects mostly inside the rect whose text has the same length and
+  // differs in at most a tenth of its chars are the edited run; the splice keeps the
+  // engine's own codepoints wherever the user changed nothing.
+  for (const set of candidates) {
+    if (set.length === 0) continue
+    const streamJoin = set.map((o) => o.text).join('')
+    for (const joined of [streamJoin, joinX(set), joinRows(set)]) {
+      const same = nearlySameText(norm(joined), oldKey)
+      if (!same && !(locateOnly && repairUnread(edit.oldText, joined) !== null)) continue
+      return {
+        matches: set,
+        engineText: joined,
+        newText:
+          edit.newText === ''
+            ? ''
+            : edit.lineLeading !== undefined
+              ? mergeEngineCodepoints(joined, edit.oldText, edit.newText)
+              : spliceIntoEngine(joined, edit.oldText, edit.newText),
+        whole: true,
+      }
+    }
+  }
   const container = objects
     .map((o) => ({ o, cover: rectCoverage(o.bounds, edit.rect) }))
     .filter((c) => c.cover >= 0.5)
@@ -1060,7 +1198,7 @@ function matchEdit(objects: PageTextObj[], edit: TextEditInput): PlannedMatch | 
     const raw = container.text
     const eng = foldMap(raw)
     const target = foldMap(edit.oldText)
-    const at = indexOfUnits(eng.units, target.units)
+    const at = bestOccurrence(container, eng, target.units, edit.rect)
     if (at >= 0) {
       const rawStart = eng.idx[at]!
       // Slice to the END of the last matched unit, not the next unit's start: the gap
@@ -3196,7 +3334,7 @@ async function validateTextEditsInner(
       try {
         const objects = collectTextObjects(m, page, textPage)
         for (const e of pageEdits) {
-          const res = matchEdit(objects, e)
+          const res = matchEdit(objects, e, true)
           if ('reason' in res) {
             results[indexOf.get(e)!] = { reason: res.reason }
             continue
@@ -3266,6 +3404,7 @@ async function validateTextEditsInner(
             invisible: res.matches.some(
               (t) => m._FPDFTextObj_GetTextRenderMode(t.obj) === FPDF_TEXTRENDERMODE_INVISIBLE,
             ),
+            ...(res.engineText !== undefined ? { engineText: res.engineText } : {}),
           }
         }
       } finally {

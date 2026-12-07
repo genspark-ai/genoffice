@@ -301,6 +301,7 @@ import {
   textInsertPreviewStyle,
   textEditPreviewParts,
   textEditPreviewContent,
+  repairDraftFromEngine,
   seedDraftColors,
   draftOwnedEditIds,
   previewsTextEdit,
@@ -3508,7 +3509,7 @@ export default function App() {
             // layer's invisible form), so the eye toggle follows the data here too
             if (v.invisible) next = { ...next, invisible: true }
             next = seedDraftColors(next, v)
-            return next
+            return repairDraftFromEngine(next, v)
           })
         })
         .catch(() => {
@@ -3740,7 +3741,7 @@ export default function App() {
             // reopened still offers it.
             if (v.invisible) next = { ...next, invisible: true }
             next = seedDraftColors(next, v)
-            return next
+            return repairDraftFromEngine(next, v)
           })
         })
         .catch(() => {
