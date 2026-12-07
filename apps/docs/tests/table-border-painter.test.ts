@@ -1,10 +1,17 @@
 import { Editor } from '@tiptap/core'
+import { TextSelection } from '@tiptap/pm/state'
 import { parseDocx } from '@genoffice/docx-engine'
 import { describe, expect, it } from 'vitest'
 import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
 import { blocksToPmDoc, type PmNode } from '../src/renderer/editor/convert'
 import { editorExtensions } from '../src/renderer/editor/extensions'
-import { nearestSide, paintEdge } from '../src/renderer/editor/table-border-painter'
+import { HEADING_COLLAPSE_KEEP } from '../src/renderer/editor/heading-collapse'
+import { PERM_REGIONS_LOAD } from '../src/renderer/editor/perm-regions'
+import {
+  nearestSide,
+  paintEdge,
+  switchBorderPainter,
+} from '../src/renderer/editor/table-border-painter'
 
 const cell = (text: string) => `<w:tc><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`
 const TABLE =
@@ -12,13 +19,32 @@ const TABLE =
   '<w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid>' +
   `<w:tr>${cell('A')}${cell('B')}</w:tr><w:tr>${cell('C')}${cell('D')}</w:tr></w:tbl>`
 
-async function open(): Promise<Editor> {
-  const parsed = await parseDocx(await buildDocx({ bodyXml: TABLE }))
+const PARA = (text: string, pPr = '') =>
+  `<w:p>${pPr ? `<w:pPr>${pPr}</w:pPr>` : ''}<w:r><w:t>${text}</w:t></w:r></w:p>`
+
+async function open(bodyXml = TABLE): Promise<Editor> {
+  const parsed = await parseDocx(await buildDocx({ bodyXml }))
   return new Editor({
     element: document.createElement('div'),
     extensions: editorExtensions,
     content: blocksToPmDoc(parsed.blocks) as never,
   })
+}
+
+/** the caret into the cell at `cellPos` */
+function caretIn(editor: Editor, cellPos: number) {
+  const { state } = editor
+  editor.view.dispatch(state.tr.setSelection(TextSelection.near(state.doc.resolve(cellPos + 2))))
+}
+
+/** the caret into the first top-level paragraph holding `text` */
+function caretInText(editor: Editor, text: string) {
+  let at = -1
+  editor.state.doc.forEach((node, pos) => {
+    if (at < 0 && node.isTextblock && node.textContent.includes(text)) at = pos + 1
+  })
+  expect(at).toBeGreaterThan(-1)
+  editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, at)))
 }
 
 function cellPositions(editor: Editor): number[] {
@@ -74,6 +100,63 @@ describe('Border Painter', () => {
       active: false,
       pen: { style: 'single', szEighths: 4, color: '000000' },
     })
+    editor.destroy()
+  })
+
+  it('turns off when the selection leaves the table', async () => {
+    const editor = await open(PARA('before') + TABLE + PARA('after'))
+    const painter = editor.storage.tableBorderPainter
+    const told: boolean[] = []
+    painter.onChange = (active) => told.push(active)
+    const [a] = cellPositions(editor)
+    caretIn(editor, a!)
+    switchBorderPainter(painter, editor.view, true)
+    expect(editor.view.dom.classList.contains('table-border-painting')).toBe(true)
+    // moving within the table keeps it on
+    caretIn(editor, cellPositions(editor)[3]!)
+    expect(painter.active).toBe(true)
+    caretInText(editor, 'after')
+    expect(painter.active).toBe(false)
+    expect(told).toEqual([true, false])
+    expect(editor.view.dom.classList.contains('table-border-painting')).toBe(false)
+    // a later press on a cell is the editor's again (it places the caret): it paints nothing
+    const before = editor.state.doc
+    const cell = editor.view.dom.querySelector('td')!
+    const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 })
+    // jsdom has no hit testing for the editor's own caret placement
+    const doc = document as { elementFromPoint?: unknown }
+    const hitTest = doc.elementFromPoint
+    doc.elementFromPoint = () => null
+    try {
+      cell.dispatchEvent(press)
+    } finally {
+      doc.elementFromPoint = hitTest
+    }
+    expect(editor.state.doc.eq(before)).toBe(true)
+    editor.destroy()
+  })
+
+  it('turns off when another document is loaded, and stays on through the reload after a save', async () => {
+    const editor = await open(TABLE + PARA('after'))
+    const painter = editor.storage.tableBorderPainter
+    const load = (keep: boolean) => {
+      const { state } = editor
+      const tr = state.tr.replaceWith(0, state.doc.content.size, state.doc.content)
+      tr.setSelection(TextSelection.near(tr.doc.resolve(cellPositions(editor)[0]! + 2)))
+      tr.setMeta(PERM_REGIONS_LOAD, true)
+      if (keep) tr.setMeta(HEADING_COLLAPSE_KEEP, true)
+      editor.view.dispatch(tr)
+    }
+    caretIn(editor, cellPositions(editor)[0]!)
+    switchBorderPainter(painter, editor.view, true)
+    // the same document shown again after a save, the caret still in the table
+    load(true)
+    expect(painter.active).toBe(true)
+    // another document, the caret in its table
+    load(false)
+    expect(painter.active).toBe(false)
+    await Promise.resolve()
+    expect(editor.view.dom.classList.contains('table-border-painting')).toBe(false)
     editor.destroy()
   })
 })

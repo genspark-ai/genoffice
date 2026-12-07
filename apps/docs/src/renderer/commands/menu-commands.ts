@@ -177,6 +177,7 @@ import {
   setCellTextDirection,
 } from '../editor/table-ops'
 import { formulaPlace } from '../editor/table-formula'
+import { switchBorderPainter } from '../editor/table-border-painter'
 import {
   setTableAutoFit,
   toggleRepeatHeaderRows,
@@ -2623,9 +2624,7 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
   // Border Painter on or off
   'table-border-painter': tableCommand((editor) => {
     const painter = editor.storage.tableBorderPainter
-    painter.active = !painter.active
-    painter.onChange?.(painter.active)
-    editor.view.dispatch(editor.state.tr)
+    switchBorderPainter(painter, editor.view, !painter.active)
   }),
   // payload: the pen as JSON {style, szEighths, color}; choosing one turns the
   // Border Painter on, as in Word
@@ -2635,11 +2634,7 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
     tableCommand((editor) => {
       const painter = editor.storage.tableBorderPainter
       painter.pen = pen
-      if (!painter.active) {
-        painter.active = true
-        painter.onChange?.(true)
-        editor.view.dispatch(editor.state.tr)
-      }
+      switchBorderPainter(painter, editor.view, true)
     })(host)
   },
   // body paragraphs: a caret in a table or a text box has no text to turn into one

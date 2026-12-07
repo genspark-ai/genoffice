@@ -1,15 +1,19 @@
 import { Extension } from '@tiptap/core'
-import { Plugin, type Transaction } from '@tiptap/pm/state'
+import { Plugin, PluginKey, type Transaction } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
-import { TableMap } from '@tiptap/pm/tables'
+import { TableMap, isInTable } from '@tiptap/pm/tables'
 import type { CellBorder, CellBorders } from '@genoffice/docx-engine'
+import { HEADING_COLLAPSE_KEEP } from './heading-collapse'
+import { PERM_REGIONS_LOAD } from './perm-regions'
 
 /**
  * Word's Border Painter (Table Design ▸ Borders): while it is on, a click on a
  * cell draws the current pen (line style, weight, color) on the cell edge
  * nearest the pointer, and dragging keeps drawing on each edge passed. The
  * neighbour across the edge gets the same line, so the collapsed border reads
- * the same from both cells. Escape, or the button again, turns it off.
+ * the same from both cells. Escape, or the button again, turns it off, and so
+ * does the selection leaving the table or another document taking the
+ * editor's place: a later click in a table then places the caret again.
  */
 
 type Side = 'top' | 'right' | 'bottom' | 'left'
@@ -107,6 +111,25 @@ export function paintEdge(
   return tr
 }
 
+/** turns the Border Painter on or off and redraws its pointer */
+export function switchBorderPainter(
+  storage: TableBorderPainterStorage,
+  view: EditorView,
+  active: boolean,
+): void {
+  if (storage.active === active) return
+  storage.active = active
+  storage.onChange?.(active)
+  view.dispatch(view.state.tr)
+}
+
+/**
+ * Plugin state: a token replaced whenever a whole other document is loaded in
+ * (a file opened, a new one, an AI rollback); the reload after a save shows
+ * the same document and keeps it.
+ */
+const loadKey = new PluginKey<object>('tableBorderPainterLoad')
+
 export const TableBorderPainterExtension = Extension.create<object, TableBorderPainterStorage>({
   name: 'tableBorderPainter',
   addStorage() {
@@ -137,14 +160,38 @@ export const TableBorderPainterExtension = Extension.create<object, TableBorderP
     }
     return [
       new Plugin({
-        props: {
-          attributes: (): Record<string, string> =>
-            storage.active ? { class: 'table-border-painting' } : {},
-          handleKeyDown(_view, event) {
-            if (!storage.active || event.key !== 'Escape') return false
+        key: loadKey,
+        state: {
+          init: () => ({}),
+          apply: (tr, token) =>
+            tr.getMeta(PERM_REGIONS_LOAD) && !tr.getMeta(HEADING_COLLAPSE_KEEP) ? {} : token,
+        },
+        // the painter works on the table the selection is in: it goes off when
+        // the selection leaves it (a click in body text) or another document
+        // is loaded, so a later click in a table places the caret
+        view: () => ({
+          update(view, prevState) {
+            if (!storage.active) return
+            const loaded = loadKey.getState(view.state) !== loadKey.getState(prevState)
+            if (!loaded && isInTable(view.state)) return
+            painting = false
             storage.active = false
             storage.onChange?.(false)
-            _view.dispatch(_view.state.tr)
+            // the pointer was drawn for the loaded document while the painter
+            // was still on: redraw it, after this update (a dispatch from
+            // inside the view's own update would re-enter it)
+            if (loaded)
+              queueMicrotask(() => {
+                if (!view.isDestroyed) view.dispatch(view.state.tr)
+              })
+          },
+        }),
+        props: {
+          attributes: (state): Record<string, string> =>
+            storage.active && isInTable(state) ? { class: 'table-border-painting' } : {},
+          handleKeyDown(view, event) {
+            if (!storage.active || event.key !== 'Escape') return false
+            switchBorderPainter(storage, view, false)
             return true
           },
           handleDOMEvents: {
