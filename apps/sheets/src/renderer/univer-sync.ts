@@ -1,4 +1,5 @@
 import { keepActiveSheet } from './sheet-focus'
+import { resetStaleEditorContext } from './context-reset'
 /**
  * Univer runtime synchronization helpers for the sheets renderer.
  *
@@ -325,6 +326,7 @@ function loadSnapshotIntoUniverInner(
     ),
   })
   focusCreatedUnit(runtime, workbookId)
+  resetStaleEditorContext(runtime)
 
   // Replay demo-mode formatting and layout after the rebuild (snapshot is
   // the source of truth; cellData above carries only values/formulas).
@@ -550,6 +552,7 @@ export function loadWorkbookSkeleton(runtime: UniverRuntime | null, file: Workbo
     ),
   })
   focusCreatedUnit(runtime, `file-${file.sha256}`)
+  resetStaleEditorContext(runtime)
   // Excel opens on workbookView/@activeTab; Univer defaults to the first
   // visible sheet. Skip hidden targets (stale activeTab in the file).
   const activeMeta = [file.sheets[file.activeTab], ...file.sheets].find(
