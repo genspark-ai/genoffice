@@ -960,10 +960,11 @@ export function computeSectionedSlicesF2(
   // paragraph whole (see _placeParaBlock). A seamCuts section cuts like Word
   // at a seam inside the page (the mixed-column painter shows the paragraph
   // as one multicol box), a seamTurns one also at the page turn from its last
-  // column to the next page's first (the painter's turn shape)
-  const noCutColH = (): (() => number) | undefined => {
+  // column to the next page's first (the painter's turn shape); a block the
+  // painter has no cut shape for (noSeamCut) moves whole at both
+  const noCutColH = (block: BlockBox): (() => number) | undefined => {
     const g = geomOf(curSection)
-    const painted = g.seamCuts && (colIdx + 1 < colCount || g.seamTurns)
+    const painted = g.seamCuts && !block.noSeamCut && (colIdx + 1 < colCount || g.seamTurns)
     return colCount > 1 && g.colWidths === undefined && !painted
       ? () => Math.min(capColH(), freshColH())
       : undefined
@@ -1786,7 +1787,7 @@ export function computeSectionedSlicesF2(
           curSection,
           colCount > 1,
           (y, section) => startPage(breakY(y), section),
-          noCutColH(),
+          noCutColH(block),
         )
         queueBreakAfter(block)
         if (block.colBreakAfter) pendingColBreak = true
@@ -1856,7 +1857,7 @@ export function computeSectionedSlicesF2(
       curSection,
       colCount > 1,
       (y, section) => startPage(breakY(y), section),
-      noCutColH(),
+      noCutColH(block),
     )
     queueBreakAfter(block)
     if (block.colBreakAfter) pendingColBreak = true

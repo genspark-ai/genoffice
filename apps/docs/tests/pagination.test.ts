@@ -53,6 +53,7 @@ import {
   pageAt,
   visiblePageCount,
   liveSections,
+  markSeamCutBlocks,
   pageNumbers,
   applyBlockMeta,
   resolveNoteBands,
@@ -4591,6 +4592,73 @@ describe('computeSectionedSlicesF2 — multi-column flow', () => {
     // three lines of room for four: the last line alone would be a widow
     const three = [lineBlock(0, [50, 50, 50, 50, 50]), lineBlock(250, [50, 50, 50, 50])]
     expect(computeSectionedSlicesF2(three, turn, 450)[1].start).toBe(350)
+  })
+
+  // the blocks the mixed-column painter has no cut shape for, beside the plain
+  // paragraph it does cut (real elements: markSeamCutBlocks reads their style)
+  const seamKinds = (): Array<[string, HTMLElement]> => {
+    const el = (html: string) => {
+      const host = document.createElement('div')
+      host.innerHTML = html
+      return host.firstElementChild as HTMLElement
+    }
+    return [
+      ['shaded paragraph', el('<p style="background-color: #e0e0e0">text</p>')],
+      ['bordered paragraph', el('<p style="border-top: 1px solid #000">text</p>')],
+      ['list item', el('<div class="doc-li"><p>text</p></div>')],
+      ['heading', el('<h2>text</h2>')],
+      ['RTL paragraph', el('<p dir="rtl" style="direction: rtl">text</p>')],
+    ]
+  }
+  const seamPlace = (el: HTMLElement, place: (b: BlockBox) => void) => {
+    document.body.appendChild(el)
+    try {
+      const b = lineBlock(0, [50, 50, 50, 50], { el })
+      markSeamCutBlocks([b])
+      place(b)
+    } finally {
+      el.remove()
+    }
+  }
+
+  it('seamCuts moves a block the painter cannot cut whole at the seam', () => {
+    const seam = [{ contentHeight: 200, forceBreak: false, cols: 2, seamCuts: true as const }]
+    const placeAt = (b: BlockBox) => {
+      const blocks = [lineBlock(0, [50, 50]), { ...b, top: 100 }]
+      return computeSectionedSlicesF2(blocks, seam, 300)[0].regions![0].columns[1].start
+    }
+    // a plain paragraph is cut: 2 lines end the first column
+    seamPlace(document.createElement('p'), (b) => {
+      expect(b.noSeamCut).toBeUndefined()
+      expect(placeAt(b)).toBe(200)
+    })
+    for (const [kind, el] of seamKinds()) {
+      seamPlace(el, (b) => {
+        expect(b.noSeamCut, kind).toBe(true)
+        // moved whole: the next column opens with the block's first line
+        expect(placeAt(b), kind).toBe(100)
+      })
+    }
+  })
+
+  it('seamTurns moves a block the painter cannot cut whole at the page turn', () => {
+    const turn = [
+      {
+        contentHeight: 200,
+        forceBreak: false,
+        cols: 2,
+        seamCuts: true as const,
+        seamTurns: true as const,
+      },
+    ]
+    const placeAt = (b: BlockBox) => {
+      const blocks = [lineBlock(0, [50, 50, 50, 50, 50, 50]), { ...b, top: 300 }]
+      return computeSectionedSlicesF2(blocks, turn, 500)[1].start
+    }
+    seamPlace(document.createElement('p'), (b) => expect(placeAt(b)).toBe(400))
+    for (const [kind, el] of seamKinds()) {
+      seamPlace(el, (b) => expect(placeAt(b), kind).toBe(300))
+    }
   })
 
   it('an explicit-width column seam keeps the line cut (the painter realizes it)', () => {

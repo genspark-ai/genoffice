@@ -12,7 +12,13 @@ import { noteSeparatorPx } from './line-metrics'
 import type { NoteColumns } from './note-columns'
 import { appendEndnotesBlock, appendFloatSpillBlock, applyBlockMeta } from './pagination-measure'
 import { noteColumnsPass, type NoteColumnsStats } from './pagination-note-columns'
-import { assignSections, liveSections, sectionBidi, sectionGeoms } from './pagination-sections'
+import {
+  assignSections,
+  liveSections,
+  markSeamCutBlocks,
+  sectionBidi,
+  sectionGeoms,
+} from './pagination-sections'
 import type {
   BlockBox,
   BlockMetaOf,
@@ -125,6 +131,8 @@ export function prepareFlow(inputs: PassInputs, ctx: PassContext): PreparedFlow 
         if (ctx.seamTurns) g.seamTurns = true
       }
     })
+    // the painter cuts plain paragraphs only: every other block moves whole
+    if (geoms.some((g) => g.seamCuts)) markSeamCutBlocks(blocks)
   }
   // floating boxes below the flow end still need pages to land on; boxes
   // reaching only into the last page's bottom margin stay there (Word draws

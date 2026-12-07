@@ -146,6 +146,12 @@ export interface BlockBox {
    *  of the remaining text rewrapped at tailWidthPx; k runs 0..n (n = line
    *  count at the head width). Same coordinate space as lineBoxes offsets. */
   colWraps?: ColWrapTable[]
+  /** the mixed-column painter has no cut or turn shape for this block's kind
+   *  (markSeamCutBlocks: a heading, list item, shaded/bordered or RTL paragraph,
+   *  a node view): a seamCuts/seamTurns section moves it whole at a column
+   *  seam or page turn like a uniform-multicol one, so the engine never
+   *  reserves a tail the painter would paint in the head column */
+  noSeamCut?: true
 
   // ── F2 line-level page-split extensions ─────────────────────────────────
   /**

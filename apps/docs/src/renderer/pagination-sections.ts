@@ -682,22 +682,17 @@ function columnCutShape(
 }
 
 /**
- * Box facts of a plain left-to-right paragraph a cut or turn shape can paint,
- * or undefined: a node view's own DOM (contenteditable=false) keeps v1, and a
- * shaded or bordered box would paint across the widened multicol/turn box.
+ * Computed style of a block the mixed-column painter can show cut at a seam
+ * or page turn (a plain left-to-right paragraph), or undefined: a heading or
+ * list item, a node view's own DOM (contenteditable=false), a shaded or
+ * bordered box (it would paint across the widened multicol/turn box) or an
+ * RTL paragraph. The engine reads the same answer (markSeamCutBlocks), so a
+ * block the painter cannot cut is never cut by the engine either.
  */
-function plainParagraphBox(
-  b: BlockBox,
-  colWidthPx: number,
-): { cs: CSSStyleDeclaration; padTop: number; lineWidthPx: number; heightPx: number } | undefined {
-  const el = b.el
-  if (!el || el.tagName !== 'P' || el.getAttribute('contenteditable') === 'false') return undefined
+function seamCutStyle(el: HTMLElement): CSSStyleDeclaration | undefined {
+  if (el.tagName !== 'P' || el.getAttribute('contenteditable') === 'false') return undefined
   const cs = getComputedStyle(el)
   const px = (v: string) => parseFloat(v) || 0
-  const padTop = px(cs.paddingTop) + px(cs.borderTopWidth)
-  const padV = padTop + px(cs.paddingBottom) + px(cs.borderBottomWidth)
-  const padH =
-    px(cs.paddingLeft) + px(cs.paddingRight) + px(cs.borderLeftWidth) + px(cs.borderRightWidth)
   const painted =
     (cs.backgroundColor !== '' && !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(cs.backgroundColor)) ||
     (cs.backgroundImage !== '' && cs.backgroundImage !== 'none') ||
@@ -706,7 +701,39 @@ function plainParagraphBox(
       px(cs.borderLeftWidth) +
       px(cs.borderRightWidth) >
       0
-  if (cs.direction === 'rtl' || painted) return undefined
+  return cs.direction === 'rtl' || painted ? undefined : cs
+}
+
+/**
+ * Flags the blocks the mixed-column painter has no cut shape for
+ * (BlockBox.noSeamCut, by seamCutStyle): the engine moves those whole at a seamCuts section's
+ * column seams and page turns instead of reserving a tail the painter would
+ * leave in the head column. Synthetic blocks (no element) keep the cut.
+ */
+export function markSeamCutBlocks(blocks: BlockBox[]): void {
+  for (const b of blocks) {
+    if (!b.el || b.floated) continue
+    if (seamCutStyle(b.el)) delete b.noSeamCut
+    else b.noSeamCut = true
+  }
+}
+
+/**
+ * Box facts of a plain left-to-right paragraph a cut or turn shape can paint,
+ * or undefined (see seamCutStyle).
+ */
+function plainParagraphBox(
+  b: BlockBox,
+  colWidthPx: number,
+): { cs: CSSStyleDeclaration; padTop: number; lineWidthPx: number; heightPx: number } | undefined {
+  const el = b.el
+  const cs = el && seamCutStyle(el)
+  if (!el || !cs) return undefined
+  const px = (v: string) => parseFloat(v) || 0
+  const padTop = px(cs.paddingTop) + px(cs.borderTopWidth)
+  const padV = padTop + px(cs.paddingBottom) + px(cs.borderBottomWidth)
+  const padH =
+    px(cs.paddingLeft) + px(cs.paddingRight) + px(cs.borderLeftWidth) + px(cs.borderRightWidth)
   const borderBox = cs.boxSizing === 'border-box'
   const lineWidthPx = blockColumnWidth(el, colWidthPx) - (borderBox ? padH : 0)
   const heightPx =
