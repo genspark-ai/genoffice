@@ -90,11 +90,18 @@ import { boundChatHistory } from './chat-retention'
 import { createElectronTransport } from './transport'
 import { useI18n, t as tModule, aiLangDirective, type StringKey } from '../i18n/locale'
 import { createFileNav, Markdown } from '@genoffice/ui'
-import { AiComposer, AiScopeQuote, AiTypingIndicator, type AiScopeQuoteData } from '@genoffice/ui'
-import { GensparkMark } from '../components/icons'
-import sendEnterOn from '../assets/send-enter-on.png'
-import sendEnterOff from '../assets/send-enter-off.png'
-import sendStop from '../assets/send-stop.png'
+import {
+  GensparkChat,
+  GensparkComposer,
+  GensparkEmptyState,
+  GensparkLoginButton,
+  GensparkMark,
+  GensparkPanel,
+  GensparkRetryIcon,
+  AiScopeQuote,
+  AiTypingIndicator,
+  type AiScopeQuoteData,
+} from '@genoffice/ui'
 import { IconNewChat, IconSidebarCollapse } from '../components/icons'
 
 const jsonByDoc = new WeakMap<object, RedactableNode>()
@@ -1437,11 +1444,12 @@ export function AiPanel({
   }
 
   return (
-    <aside
+    <GensparkPanel
       ref={asideRef}
+      title={t('aiPanelTitle')}
       style={{ width: '100%' }}
       dir={isRtl ? 'rtl' : undefined}
-      className={`ai-panel${dragOver ? ' ai-panel-dragover' : ''}${resizing ? ' ai-panel-resizing' : ''}`}
+      className={`${dragOver ? 'ai-panel-dragover' : ''}${resizing ? ' ai-panel-resizing' : ''}`}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) {
           e.preventDefault()
@@ -1453,20 +1461,17 @@ export function AiPanel({
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(false)
       }}
       onDrop={onDrop}
-    >
-      <div
-        className="ai-panel-resizer"
-        onPointerDown={startResize}
-        role="separator"
-        aria-orientation="vertical"
-        aria-label={t('aiPanelTitle')}
-      />
-      <div className="ai-panel-header">
-        <span className="ai-panel-title">
-          <GensparkMark size={22} />
-          {t('aiPanelTitle')}
-        </span>
-        <div className="ai-panel-header-actions">
+      leading={
+        <div
+          className="ai-panel-resizer"
+          onPointerDown={startResize}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={t('aiPanelTitle')}
+        />
+      }
+      actions={
+        <>
           <AiPanelSideButton
             lang={lang}
             onMove={(side) => window.desktop.setAiPanelPrefs({ side })}
@@ -1491,10 +1496,10 @@ export function AiPanel({
               <IconSidebarCollapse size={15} />
             </button>
           )}
-        </div>
-      </div>
-
-      <div ref={logRef} className="ai-chat" onScroll={onLogScroll}>
+        </>
+      }
+    >
+      <GensparkChat ref={logRef} onScroll={onLogScroll}>
         {/* past conversation (read-only transcript, not fed to the model), shown continuously with the current turn */}
         {historicChat.length > 0 && (
           <>
@@ -1519,30 +1524,23 @@ export function AiPanel({
           </>
         )}
         {chat.length === 0 && historicChat.length === 0 && (
-          <div className="ai-chat-empty">
-            <div className="ai-chat-empty-title">
-              {t(docEmpty ? 'aiEmptyDraftTitle' : 'aiEmptyTitle')}
-            </div>
-            <div className="ai-chat-empty-body">
-              {t(docEmpty ? 'aiEmptyDraftBody1' : 'aiEmptyBody1')}
-              <br />
-              {t(docEmpty ? 'aiEmptyDraftBody2' : 'aiEmptyBody2')}
-            </div>
-            <div className="ai-starter-list">
-              {(docEmpty ? DRAFT_STARTER_PROMPTS : EDIT_STARTER_PROMPTS).map((p) => (
-                <button
-                  key={p}
-                  className="ai-starter"
-                  onClick={() => {
-                    setInput(t(p))
-                    inputRef.current?.focus()
-                  }}
-                >
-                  {t(p)}
-                </button>
-              ))}
-            </div>
-          </div>
+          <GensparkEmptyState
+            title={t(docEmpty ? 'aiEmptyDraftTitle' : 'aiEmptyTitle')}
+            body={
+              <>
+                {t(docEmpty ? 'aiEmptyDraftBody1' : 'aiEmptyBody1')}
+                <br />
+                {t(docEmpty ? 'aiEmptyDraftBody2' : 'aiEmptyBody2')}
+              </>
+            }
+            prompts={(docEmpty ? DRAFT_STARTER_PROMPTS : EDIT_STARTER_PROMPTS).map((p) => ({
+              label: t(p),
+              onSelect: () => {
+                setInput(t(p))
+                inputRef.current?.focus()
+              },
+            }))}
+          />
         )}
         {chat.map((entry, i) => {
           if (
@@ -1617,9 +1615,9 @@ export function AiPanel({
                 <div className="ai-msg-error">{t('aiErrorPrefix', { error: entry.error })}</div>
               )}
               {entry.loginRequired && (
-                <button className="ai-login-btn" onClick={() => void window.desktop.aiGskLogin()}>
+                <GensparkLoginButton onClick={() => void window.desktop.aiGskLogin()}>
                   {t('aiGskLoginBtn')}
-                </button>
+                </GensparkLoginButton>
               )}
               {showToolbar && (
                 <div className="ai-msg-toolbar">
@@ -1660,23 +1658,7 @@ export function AiPanel({
                       aria-label={t('aiRegenerateTitle')}
                       data-tip={t('aiRegenerateTitle')}
                     >
-                      {/* 24-canvas glyph at 18px (near-full-bleed paths, sized for optical
-                          parity with the copy icon): stroke 1.5 paints 1.125px (1:16) */}
-                      <svg
-                        style={{ width: 18, height: 18 }}
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden
-                      >
-                        <path d="M3.68881 9.85339C4.1791 8.0054 5.28205 6.30704 6.9459 5.09101C10.8046 2.27085 16.2188 3.11279 19.0389 6.97147C19.7242 7.90904 20.1932 8.93842 20.4553 10.0001" />
-                        <path d="M2.00452 8.46411L2.87229 10.7059C2.96814 10.9535 3.24658 11.0765 3.4942 10.9807L5.73594 10.1129" />
-                        <path d="M20.3308 14.4908C19.8405 16.3388 18.7376 18.0372 17.0738 19.2532C13.215 22.0734 7.80083 21.2314 4.98071 17.3728C4.22167 16.3342 3.72792 15.183 3.48686 13.9999" />
-                        <path d="M22.0151 15.8801L21.1474 13.6384C21.0515 13.3908 20.7731 13.2677 20.5255 13.3636L18.2837 14.2314" />
-                      </svg>
+                      <GensparkRetryIcon />
                     </button>
                   )}
                   {entry.snapshot && (
@@ -1700,7 +1682,7 @@ export function AiPanel({
             </div>
           )
         })}
-      </div>
+      </GensparkChat>
 
       <div className="ai-composer">
         {attachNotice && <div className="ai-attach-notice">{attachNotice}</div>}
@@ -1821,7 +1803,7 @@ export function AiPanel({
           onSend={sendQueue}
           onFocus={(qid) => onQueueFocus?.(qid)}
         />
-        <AiComposer
+        <GensparkComposer
           queueStrip={
             <AiQueueStrip
               items={msgQueue.queued}
@@ -1948,10 +1930,6 @@ export function AiPanel({
           hintIdleTitle={t('aiHintIdleTitle')}
           sendLabel={t('aiSend')}
           stopLabel={t('aiStop')}
-          iconOnly
-          sendIconEnabled={<img src={sendEnterOn} alt="" aria-hidden />}
-          sendIconDisabled={<img src={sendEnterOff} alt="" aria-hidden />}
-          stopIcon={<img src={sendStop} alt="" aria-hidden />}
           textareaRef={inputRef}
           onChange={setInput}
           onSend={run}
@@ -1984,7 +1962,7 @@ export function AiPanel({
           }
         />
       </div>
-    </aside>
+    </GensparkPanel>
   )
 }
 

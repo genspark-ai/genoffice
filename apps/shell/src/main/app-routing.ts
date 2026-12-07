@@ -7,6 +7,7 @@ const DOCX_RE = /\.(docx|doc|dot|odt|ott|hwpx|hwp)$/i
 const XLSX_RE = /\.(xlsx|xlsm|xls|csv|tsv|ods|ots)$/i
 const PPTX_RE = /\.(pptx|ppt|odp|otp)$/i
 const PDF_RE = /\.pdf$/i
+export const WHITEBOARD_RE = /\.whiteboard$/i
 const HTML_RE = /\.html?$/i
 
 const TEXT_RE = /\.(md|markdown|txt|json)$/i
@@ -20,6 +21,7 @@ export function appForPath(path: string): DocumentTabKind | undefined {
   if (PDF_RE.test(path)) return 'pdf'
   if (TEXT_RE.test(path)) return 'markdown'
   if (HTML_RE.test(path)) return 'html'
+  if (WHITEBOARD_RE.test(path)) return 'whiteboard'
   return undefined
 }
 

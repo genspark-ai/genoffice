@@ -51,6 +51,12 @@ import menuPdfIcon1x from './assets/menu-pdf.png?asset'
 import menuPdfIcon2x from './assets/menu-pdf@2x.png?asset'
 import menuMdIcon1x from './assets/menu-md.png?asset'
 import menuMdIcon2x from './assets/menu-md@2x.png?asset'
+import {
+  configureWhiteboard,
+  registerWhiteboardIpc,
+  requestWhiteboardSave,
+  whiteboardFileRenamed,
+} from '../../../whiteboard/src/main/whiteboard-main'
 import menuHtmlIcon1x from './assets/menu-html.png?asset'
 import menuHtmlIcon2x from './assets/menu-html@2x.png?asset'
 import menuHomeIcon1x from './assets/menu-home.png?asset'
@@ -360,6 +366,7 @@ import { isMoveSource, isUserVisibleFile, type FileTargetSources } from './file-
 import {
   DOCX_RE,
   HTML_RE,
+  WHITEBOARD_RE,
   PDF_RE,
   PPTX_RE,
   TEXT_RE,
@@ -555,6 +562,9 @@ function bundledCliRunner(): ReturnType<typeof createCliRunner> {
 const MARKDOWN_OUT = app.isPackaged
   ? join(process.resourcesPath, 'modules', 'markdown')
   : join(APPS_ROOT, 'markdown', 'out')
+const WHITEBOARD_OUT = app.isPackaged
+  ? join(process.resourcesPath, 'modules', 'whiteboard')
+  : join(APPS_ROOT, 'whiteboard', 'out')
 const HTML_OUT = app.isPackaged
   ? join(process.resourcesPath, 'modules', 'html')
   : join(APPS_ROOT, 'html', 'out')
@@ -4057,6 +4067,7 @@ function afterFileMoved(oldPath: string, newPath: string): void {
     else if (t.kind === 'docs') docsFileRenamed(t.webContents, oldPath, newPath)
     else if (t.kind === 'sheets') sheetsFileRenamed(t.webContents, oldPath, newPath)
     else if (t.kind === 'markdown') markdownFileRenamed(t.webContents, oldPath, newPath)
+    else if (t.kind === 'whiteboard') whiteboardFileRenamed(t.webContents, newPath)
     else if (t.kind === 'html') htmlFileRenamed(t.webContents, oldPath, newPath)
     else if (t.kind === 'pdf') pdfFileRenamed(t.webContents, oldPath, newPath)
   }
@@ -4226,6 +4237,9 @@ function applyMenuFor(kind: TabKind): void {
       break
     case 'markdown':
       buildMarkdownMenu()
+      break
+    case 'whiteboard':
+      buildHomeMenu(true)
       break
     case 'html':
       buildHtmlMenu()
@@ -4429,17 +4443,19 @@ function createShellWindow(): void {
     // no extension: these tabs have no file on disk yet; the title becomes the
     // real filename (the localized untitled default + .docx etc.) once the first save lands
     (kind) =>
-      kind === 'help'
-        ? tm('menuUserGuide')
-        : kind === 'docs'
-          ? tm('untitledDoc')
-          : kind === 'slides'
-            ? tm('untitledDeck')
-            : kind === 'markdown'
-              ? tm('untitledMarkdown')
-              : kind === 'html'
-                ? tm('untitledHtml')
-                : tm('untitledSheet'),
+      kind === 'whiteboard'
+        ? whiteboardLabel()
+        : kind === 'help'
+          ? tm('menuUserGuide')
+          : kind === 'docs'
+            ? tm('untitledDoc')
+            : kind === 'slides'
+              ? tm('untitledDeck')
+              : kind === 'markdown'
+                ? tm('untitledMarkdown')
+                : kind === 'html'
+                  ? tm('untitledHtml')
+                  : tm('untitledSheet'),
     // the tab strip is interface chrome, so its height follows the scale
     () => currentUiScale,
   )
@@ -4708,6 +4724,7 @@ const OPEN_DIALOG_EXTENSIONS = [
   'json',
   'html',
   'htm',
+  'whiteboard',
 ]
 
 function notifyUnsupportedFile(filePath: string): void {
@@ -4851,6 +4868,13 @@ function routeDocumentPath(filePath: string, placement?: DocsDropPlacement): boo
     const existing = tabManager.findHtmlTabByPath(filePath)
     if (existing) tabManager.activateTab(existing)
     else tabManager.openHtmlTab(filePath)
+    return true
+  }
+  if (WHITEBOARD_RE.test(filePath)) {
+    recordRecentFile(filePath)
+    const existing = tabManager.findWhiteboardTabByPath(filePath)
+    if (existing) tabManager.activateTab(existing)
+    else tabManager.openWhiteboardTab(filePath)
     return true
   }
   notifyUnsupportedFile(filePath)
@@ -5054,6 +5078,19 @@ function newMarkdownTab(): void {
     bindPendingDir('markdown', tabManager?.openMarkdownTab())
     recordStarPromptDocOpen()
     analytics.track('file_new', { kind: 'md' })
+  } catch (err) {
+    surfaceNewTabError(err)
+  }
+}
+
+function whiteboardLabel(): string {
+  return currentLang().startsWith('zh') ? '白板' : 'Whiteboard'
+}
+
+function newWhiteboardTab(opts?: NewFileOpts): void {
+  try {
+    rememberPendingDir('whiteboard', opts)
+    tabManager?.openWhiteboardTab(undefined, newFileDir('whiteboard'))
   } catch (err) {
     surfaceNewTabError(err)
   }
@@ -5416,6 +5453,7 @@ function registerHomeIpc(): void {
         { name: tm('filterPdf'), extensions: ['pdf'] },
         { name: tm('filterMarkdown'), extensions: ['md', 'markdown', 'txt', 'json'] },
         { name: tm('filterHtml'), extensions: ['html', 'htm'] },
+        { name: whiteboardLabel(), extensions: ['whiteboard'] },
       ],
       properties: ['openFile', 'multiSelections'],
     })
@@ -5447,6 +5485,10 @@ function registerHomeIpc(): void {
     rememberPendingDir('markdown', opts)
     newMarkdownTab()
   })
+
+  ipcMain.handle(HOME_CHANNELS.newWhiteboard, (_event, opts?: NewFileOpts) =>
+    newWhiteboardTab(opts),
+  )
 
   ipcMain.handle(HOME_CHANNELS.newHtml, (_event, opts?: NewFileOpts) => {
     rememberPendingDir('html', opts)
@@ -6152,6 +6194,7 @@ const TAB_MENU_ICON: Record<TabKind, keyof MenuIconSet> = {
   pdf: 'pdf',
   markdown: 'md',
   html: 'html',
+  whiteboard: 'home',
   help: 'home',
 }
 
@@ -6319,6 +6362,7 @@ function tabMenuActions(): TabMenuActions {
           void requestHtmlSave(contents, mode)
         },
         printHtml: sendHtmlPrintRequest,
+        saveWhiteboard: requestWhiteboardSave,
       },
       id,
       action,
@@ -6494,6 +6538,7 @@ function registerTabsIpc(): void {
         icon: menuIcons().html,
         click: () => newHtmlTab(),
       },
+      { label: whiteboardLabel(), click: () => newWhiteboardTab() },
       {
         label: tm('menuNewPdf'),
         icon: menuIcons().pdf,
@@ -6523,7 +6568,7 @@ async function openFileViaDialog(): Promise<void> {
   if (!result.canceled) for (const path of result.filePaths) openDocumentPath(path)
 }
 
-function buildHomeMenu(): void {
+function buildHomeMenu(whiteboard = false): void {
   const labels = appMenuLabels(currentLang())
   // macOS only: the application menu is spelled out so it can carry a
   // Settings entry of our own (role:'appMenu' is a fixed template)
@@ -6549,6 +6594,7 @@ function buildHomeMenu(): void {
         { label: tm('menuNewSlide'), click: () => newSlideTab() },
         { label: tm('menuNewMarkdown'), click: () => newMarkdownTab() },
         { label: tm('menuNewHtml'), click: () => newHtmlTab() },
+        { label: whiteboardLabel(), click: () => newWhiteboardTab() },
         { label: tm('menuNewPdf'), click: () => void newPdfTab() },
         { type: 'separator' },
         {
@@ -6557,6 +6603,30 @@ function buildHomeMenu(): void {
           click: () => void openFileViaDialog(),
         },
         { type: 'separator' },
+        ...(whiteboard
+          ? [
+              {
+                label: tm('menuSave'),
+                accelerator: 'CmdOrCtrl+S',
+                click: () => {
+                  const target = activeEditorTarget('whiteboard', () =>
+                    tabManager?.activeWhiteboardTab(),
+                  )
+                  if (target) requestWhiteboardSave(target.webContents)
+                },
+              },
+              {
+                label: tm('menuSaveAs'),
+                accelerator: 'CmdOrCtrl+Shift+S',
+                click: () => {
+                  const target = activeEditorTarget('whiteboard', () =>
+                    tabManager?.activeWhiteboardTab(),
+                  )
+                  if (target) requestWhiteboardSave(target.webContents, true)
+                },
+              },
+            ]
+          : []),
         { role: 'close', label: tm('menuClose') },
         { type: 'separator' },
         settingsMenuItem(labels),
@@ -7579,6 +7649,21 @@ async function runHeadlessExportEntry(
 }
 
 app.whenReady().then(async () => {
+  configureWhiteboard({
+    preloadPath: join(WHITEBOARD_OUT, 'preload', 'index.js'),
+    rendererFile: join(WHITEBOARD_OUT, 'renderer', 'index.html'),
+    rendererUrl: process.env.WHITEBOARD_RENDERER_URL,
+    language: currentLang,
+    theme: currentTheme,
+    aiModelSettings: true,
+    defaultDir: defaultSaveDir,
+    saved: (wc, path) => {
+      tabManager?.setTabFileFor(wc.id, path)
+      detachedSetFileFor(wc.id, path)
+      recordRecentFile(path)
+    },
+  })
+  registerWhiteboardIpc()
   // the editors take the ceiling before anything can be opened: the headless
   // export opens documents too
   setDelimitedImportLimit(currentCsvImportLimitMb() * 1024 * 1024)
