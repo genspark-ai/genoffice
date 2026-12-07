@@ -485,6 +485,57 @@ describe('edit_text', () => {
 })
 
 describe('edit_block', () => {
+  /** An address set line under line: one box of five one-line paragraphs (the
+      e-mail line sets the measure, so the shorter lines read as hard breaks) */
+  const address = (): SearchIndex => {
+    const lines: [string, number][] = [
+      ['Bill to', 30],
+      ['Fulan', 22],
+      ['Bandung', 36],
+      ['Indonesia', 40],
+      ['mail@example.co.id', 110],
+    ]
+    let text = ''
+    const items = lines.map(([t, w], i) => {
+      const start = text.length
+      text += (i ? ' ' : '') + t
+      return { start: start + (i ? 1 : 0), end: text.length, x: 250, y: 700 - i * 13.5, w, h: 9 }
+    })
+    return [{ text, lower: text.toLowerCase(), items }]
+  }
+
+  it('rewrites only the paragraph the anchor falls in, keeping the rest of its box', async () => {
+    const deps = makeDeps({ searchIndex: () => Promise.resolve(address()) })
+    const result = await executePdfTool(
+      deps,
+      call('edit_block', { page: 1, paragraph_text: 'Bandung', new_text: 'Jakarta' }),
+    )
+    expect(result.isError).toBeUndefined()
+    const input = vi.mocked(deps.editText).mock.calls[0]![0]
+    expect(input.newText).toBe('Bill to\nFulan\nJakarta\nIndonesia\nmail@example.co.id')
+    expect(input.lineBaselines?.[0]).toBe(input.origin?.[1])
+  })
+
+  it('deletes just that paragraph of a stacked box when new_text is empty', async () => {
+    const deps = makeDeps({ searchIndex: () => Promise.resolve(address()) })
+    await executePdfTool(
+      deps,
+      call('edit_block', { page: 1, paragraph_text: 'Fulan', new_text: '' }),
+    )
+    const input = vi.mocked(deps.editText).mock.calls[0]![0]
+    expect(input.newText).toBe('Bill to\nBandung\nIndonesia\nmail@example.co.id')
+  })
+
+  it('asks for a fragment inside one paragraph when the anchor spans two', async () => {
+    const deps = makeDeps({ searchIndex: () => Promise.resolve(address()) })
+    const result = await executePdfTool(
+      deps,
+      call('edit_block', { page: 1, paragraph_text: 'Fulan Bandung', new_text: 'x' }),
+    )
+    expect(result.isError).toBe(true)
+    expect(deps.editText).not.toHaveBeenCalled()
+  })
+
   it('deletes the whole paragraph when new_text is empty', async () => {
     const deps = makeDeps()
     const result = await executePdfTool(

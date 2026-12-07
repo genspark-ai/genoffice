@@ -49,8 +49,10 @@ interface Frag {
 
 /** Left/right/center edge agreement tolerance, in font sizes */
 const EDGE_TOL_EM = 0.6
-/** Widest baseline gap between stacked paragraphs of one box, in font sizes */
-const MAX_STACK_GAP_EM = 5.5
+/** Widest baseline gap between stacked paragraphs of one box, in font sizes of
+    the larger line: 5 em still joins (50pt at 10pt, 67pt at 13.5pt), 5.2 em splits.
+    The small allowance absorbs rounding in extracted baselines. */
+const MAX_STACK_GAP_EM = 5.05
 /** Line widths within ± this (pt) of each other mark a table column */
 const TABLE_WIDTH_TOL = 0.5
 /** Widest first-line or hanging indent a left-set paragraph carries, in font sizes */
@@ -275,7 +277,19 @@ export function groupPageBlocks(entry: PageEntry, rules: readonly PageRule[] = [
   // Paragraphs inside each group, then boxes: stacks of paragraphs that share a
   // left edge, font size and column. Each box lists its paragraph starts as breaks.
   const paras = open.flatMap(splitParagraphs)
-  return stackParagraphs(paras, lines, rules).flatMap(splitTableColumn).map(toBlock)
+  // A table column is told apart before stacking: its lines are cells, boxes of
+  // their own that neither join a stack nor take one (two columns of cells one
+  // above the other must not merge into a box of mixed widths)
+  const cells = new Set<Para>()
+  const units = paras.flatMap((p) => {
+    if (!isTableColumn([p])) return [p]
+    return p.lines.map((l) => {
+      const cell: Para = { lines: [l], leads: [] }
+      cells.add(cell)
+      return cell
+    })
+  })
+  return stackParagraphs(units, lines, rules, cells).flatMap(splitTableColumn).map(toBlock)
 }
 
 const extent = (lines: BlockLine[]): [number, number, number, number] => {
@@ -410,6 +424,8 @@ interface Stack {
   rect: [number, number, number, number]
   /** Left-set: only left-set paragraphs stack */
   left: boolean
+  /** A table cell: stands alone */
+  cell?: boolean
 }
 
 /** Stack paragraphs (top to bottom) into boxes. A paragraph joins the box above
@@ -418,7 +434,12 @@ interface Stack {
     the box's last, the font sizes agree, no drawn rule separates them, and the
     grown box would cover no other line — so a neighbouring column on the same
     baselines keeps its own box, and no box spans a heading or a column. */
-function stackParagraphs(paras: Para[], lines: BlockLine[], rules: readonly PageRule[]): Para[][] {
+function stackParagraphs(
+  paras: Para[],
+  lines: BlockLine[],
+  rules: readonly PageRule[],
+  cells: ReadonlySet<Para> = new Set(),
+): Para[][] {
   const order = paras
     .map((p) => {
       const rect = extent(p.lines)
@@ -433,7 +454,7 @@ function stackParagraphs(paras: Para[], lines: BlockLine[], rules: readonly Page
     let best: Stack | null = null
     let bestGap = Infinity
     for (const s of stacks) {
-      if (!left || !s.left) continue
+      if (!left || !s.left || s.cell || cells.has(p)) continue
       const lastPara = s.paras[s.paras.length - 1]!
       const last = lastPara.lines[lastPara.lines.length - 1]!
       const gap = last.y - first.y
@@ -472,7 +493,7 @@ function stackParagraphs(paras: Para[], lines: BlockLine[], rules: readonly Page
       ]
       for (const l of p.lines) owner.set(l, best)
     } else {
-      const s: Stack = { paras: [p], rect, left }
+      const s: Stack = { paras: [p], rect, left, ...(cells.has(p) ? { cell: true } : {}) }
       stacks.push(s)
       for (const l of p.lines) owner.set(l, s)
     }
@@ -480,14 +501,28 @@ function stackParagraphs(paras: Para[], lines: BlockLine[], rules: readonly Page
   return stacks.map((s) => s.paras)
 }
 
+/** Narrower than this (in font sizes), equal-width lines read as table cells even
+    when they could pass for wraps; prose wrapped to one width runs much wider */
+const TABLE_CELL_MAX_EM = 12
+
 /** A stack of two or more lines that all share one width is a table column, not
-    text: each line becomes its own box. One differing width keeps the stack. */
+    text: each line becomes its own box. One differing width keeps the stack. A
+    paragraph wrapped full to its measure (justified, CJK) also has equal widths:
+    it stays one box unless its lines are cell-narrow or already read as separate
+    paragraphs. */
 function splitTableColumn(paras: Para[]): Para[][] {
+  if (!isTableColumn(paras)) return [paras]
+  return paras.flatMap((p) => p.lines).map((l) => [{ lines: [l], leads: [] }])
+}
+
+function isTableColumn(paras: Para[]): boolean {
   const lines = paras.flatMap((p) => p.lines)
-  if (lines.length < 2) return [paras]
+  if (lines.length < 2) return false
   const widths = lines.map(lineWidth)
-  if (Math.max(...widths) - Math.min(...widths) > TABLE_WIDTH_TOL * 2) return [paras]
-  return lines.map((l) => [{ lines: [l], leads: [] }])
+  if (Math.max(...widths) - Math.min(...widths) > TABLE_WIDTH_TOL * 2) return false
+  const fs = Math.max(...lines.map((l) => l.fontSize))
+  const wrapped = paras.length === 1
+  return !(wrapped && widths[0]! >= fs * TABLE_CELL_MAX_EM)
 }
 
 function toBlock(paras: Para[]): TextBlock {

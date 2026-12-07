@@ -555,6 +555,30 @@ describe('groupPageBlocks: boxes of stacked paragraphs', () => {
     ).toHaveLength(3)
   })
 
+  it('keeps a paragraph wrapped full to its measure as one box (justified, CJK)', () => {
+    // Every line spans the column, the last one too: equal widths, but prose-wide
+    const got = boxes([
+      line10('The quick brown fox jumps over the lazy dog and', 700, 250),
+      line10('then keeps running across the wide green field', 686, 250),
+      line10('until the evening comes and the sun goes down.', 672, 250),
+    ])
+    expect(got).toHaveLength(1)
+    expect(got[0]!.texts).toHaveLength(3)
+  })
+
+  it('keeps two cell columns one above the other apart, cell by cell', () => {
+    // Each run shares one width, the two runs differ: still cells, never one box
+    const got = boxes([
+      line10('K value 1', 700, 40.6),
+      line10('K value 2', 686, 40.6),
+      line10('K value 3', 672, 40.6),
+      line10('L value 1', 627, 38.9),
+      line10('L value 2', 613, 38.9),
+      line10('L value 3', 599, 38.9),
+    ])
+    expect(got).toHaveLength(6)
+  })
+
   it('keeps a stack where only some widths match as one box', () => {
     const got = boxes([
       line10('Subtotal', 700, 71.7),
@@ -565,10 +589,11 @@ describe('groupPageBlocks: boxes of stacked paragraphs', () => {
     expect(got[0]!.texts).toHaveLength(3)
   })
 
-  it('joins stacked lines up to 5.5 font sizes apart and splits beyond', () => {
+  it('joins stacked lines up to 5 font sizes apart and splits beyond', () => {
     expect(boxes([line10('Upper line', 700, 60), line10('Lower', 650, 30)])).toEqual([
       { texts: ['Upper line', 'Lower'], breaks: [1] },
     ])
+    expect(boxes([line10('Upper line', 700, 60), line10('Lower', 648, 30)])).toHaveLength(2)
     expect(boxes([line10('Upper line', 700, 60), line10('Lower', 640, 30)])).toHaveLength(2)
   })
 

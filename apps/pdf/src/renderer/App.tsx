@@ -192,6 +192,7 @@ import type { RedactPattern } from './redact-patterns'
 import type { SearchIndex, SearchMatch } from './search'
 import { mapDocFont, type DocFontStyle } from './doc-font'
 import { groupPageBlocks, type TextBlock } from './text-block'
+import { extractPageRules, type PageRule } from './page-rules'
 import {
   blockParagraphGaps,
   blockText,
@@ -2686,12 +2687,23 @@ export default function App() {
     const index = getSearchIndex()
     if (!index) return
     let stale = false
-    void index.then((entries) => {
+    void index.then(async (entries) => {
+      if (stale) return
+      // A table's row rules separate the lines on either side of them into boxes
+      // of their own; a page whose operator list cannot be read clusters without
+      const rulesOf = async (i: number): Promise<PageRule[]> => {
+        try {
+          return await extractPageRules(await doc.getPage(i + 1))
+        } catch {
+          return []
+        }
+      }
+      const pageRules = await Promise.all(missing.map((i) => rulesOf(i)))
       if (stale) return
       const grouped = new Map<number, TextBlock[]>()
-      for (const i of missing) {
+      for (const [k, i] of missing.entries()) {
         const entry = entries[i]
-        grouped.set(i, entry ? groupPageBlocks(entry) : [])
+        grouped.set(i, entry ? groupPageBlocks(entry, pageRules[k]) : [])
       }
       setPageBlocks((prev) => {
         const next = new Map(prev)

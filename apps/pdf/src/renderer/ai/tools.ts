@@ -2254,6 +2254,23 @@ async function editBlock(deps: PdfAiDeps, input: Record<string, unknown>): Promi
   const located = await locateBlock(deps, r.origIdx, anchor)
   if ('bad' in located) return err(located.bad, summary)
   const { block } = located
+  // A box can stack several paragraphs (an address, lines set one under another):
+  // the tool rewrites the one paragraph the anchor falls in and keeps the others
+  const squash = (s: string) => s.replace(/\s+/g, '')
+  const boxParas = blockText(block).split('\n')
+  const hit = boxParas.flatMap((p, i) => (squash(p).includes(squash(anchor)) ? [i] : []))
+  if (boxParas.length > 1 && hit.length !== 1) {
+    return err(
+      hit.length === 0
+        ? `"${anchor}" runs across paragraphs on page ${r.origIdx + 1}; pass a fragment from inside one paragraph`
+        : `${hit.length} paragraphs on page ${r.origIdx + 1} contain "${anchor}"; pass a longer, unique fragment`,
+      summary,
+    )
+  }
+  const k = boxParas.length > 1 ? hit[0]! : 0
+  const boxText = [...boxParas.slice(0, k), ...(newText ? [newText] : []), ...boxParas.slice(k + 1)]
+    .join('\n')
+    .trim()
   const size = newFontSize ?? block.fontSize
   const widthPt = block.rect[2] - block.rect[0]
   // Measure with the face that will actually be embedded: an explicit font choice
@@ -2267,7 +2284,7 @@ async function editBlock(deps: PdfAiDeps, input: Record<string, unknown>): Promi
   if (align !== 'left' && align !== 'center' && align !== 'right') {
     return err('align must be one of left, center, right', summary)
   }
-  const paras = newText
+  const paras = boxText
     .split('\n')
     .map((p) => (p.trim() ? wrapText(p, widthPt, size, cssFamily, cssStyle) : []))
   const lines = paras.flat()
@@ -2305,7 +2322,7 @@ async function editBlock(deps: PdfAiDeps, input: Record<string, unknown>): Promi
             return Math.max(0, align === 'center' ? slack / 2 : slack)
           }),
     align: align === 'left' ? undefined : align,
-    blockSource: newText,
+    blockSource: boxText,
   })
   if (reason) return err(`The edit could not be applied: ${reason}`, summary)
   deps.gotoPage(r.origIdx + 1)
