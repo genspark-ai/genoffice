@@ -45,6 +45,9 @@ export interface PrintLayout {
   /** the paper's portrait size in points, as Page Setup read it from the printer;
    *  without it a known keyword (A4, Letter…) gives the size */
   paperSize?: PageBox
+  /** the user picked the paper; until then it is the printer's default, which by
+   *  itself leaves the file to print as it is */
+  paperChosen?: boolean
   /** last sheet first */
   reverse: boolean
   /** Acrobat's "Document and Markups": annotations with the Print flag are printed */
@@ -117,17 +120,61 @@ const PAPER: Record<string, PageBox> = {
   Legal: { width: 612, height: 1008 },
 }
 
-/** Whether the layout prints the file exactly as it is: each page on its own paper, unscaled */
+/** Whether the layout prints the file exactly as it is: each page on its own paper,
+ *  unscaled. The printer's default paper the dialog shows does not count as a
+ *  choice; only a paper the user picked lays the pages out again. */
 export function isPlainLayout(layout: PrintLayout): boolean {
   return (
     layout.mode === 'size' &&
-    layout.paper === 'document' &&
+    (layout.paper === 'document' || !layout.paperChosen) &&
     layout.orientation === 'auto' &&
     (layout.sizing !== 'custom' || layout.customScale === 100) &&
     !layout.reverse &&
     layout.markups &&
     layout.sidePass === undefined
   )
+}
+
+/** A paper a printer offers, as far as the layout needs it */
+export interface PrinterPaper {
+  readonly name: string
+  readonly width: number
+  readonly height: number
+}
+
+/** A printer's papers arrived: the layout shows its default paper, unless the user
+ *  already picked one it has, or each page's own size */
+export function withPrinterPapers(
+  layout: PrintLayout,
+  sizes: readonly PrinterPaper[],
+  defaultName: string | undefined,
+): PrintLayout {
+  if (
+    layout.paperChosen &&
+    (layout.paper === 'document' || sizes.some((p) => p.name === layout.paper))
+  )
+    return layout
+  const paper = sizes.find((p) => p.name === defaultName) ?? sizes[0]
+  if (!paper) return layout
+  const { paperChosen: _chosen, ...rest } = layout
+  return { ...rest, paper: paper.name, paperSize: { width: paper.width, height: paper.height } }
+}
+
+/** The user's own paper: a printer paper, or 'document' for each page's own size */
+export function withChosenPaper(
+  layout: PrintLayout,
+  paper: PrinterPaper | 'document',
+): PrintLayout {
+  if (paper === 'document') {
+    const { paperSize: _size, ...rest } = layout
+    return { ...rest, paper: 'document', paperChosen: true }
+  }
+  return {
+    ...layout,
+    paper: paper.name,
+    paperSize: { width: paper.width, height: paper.height },
+    paperChosen: true,
+  }
 }
 
 function portrait(box: PageBox): PageBox {

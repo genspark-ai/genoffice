@@ -10,6 +10,8 @@ import {
   DEFAULT_PRINT_LAYOUT,
   bookletSheetCount,
   isPlainLayout,
+  withChosenPaper,
+  withPrinterPapers,
   type PrintLayout,
 } from '../shared/print-layout'
 
@@ -79,28 +81,15 @@ export function usePrintJob(input: PrintJobInput) {
     null,
   )
   const printBacksRef = useRef<((reverse: boolean) => Promise<void>) | null>(null)
-  // a paper the user picked stays; until then the printer's own default paper is used
-  const paperChosenRef = useRef(false)
-  /** Take a printer's papers; the paper follows its default unless the user picked one it has */
+  /** Take a printer's papers; the paper shown follows its default unless the user
+   *  picked one it has. The default alone leaves a plain print plain. */
   const takePapers = (r: { sizes: PaperSize[]; defaultName?: string }) => {
     setPaperSizes(r.sizes)
-    setPrintLayout((l) => {
-      if (paperChosenRef.current && r.sizes.some((p) => p.name === l.paper)) return l
-      if (paperChosenRef.current && l.paper === 'document') return l
-      const paper = r.sizes.find((p) => p.name === r.defaultName) ?? r.sizes[0]
-      return paper
-        ? { ...l, paper: paper.name, paperSize: { width: paper.width, height: paper.height } }
-        : l
-    })
+    setPrintLayout((l) => withPrinterPapers(l, r.sizes, r.defaultName))
   }
   /** The user's paper: a printer paper, or 'document' for each page's own size */
   const choosePaper = (paper: PaperSize | 'document') => {
-    paperChosenRef.current = true
-    setPrintLayout((l) =>
-      paper === 'document'
-        ? { ...l, paper: 'document', paperSize: undefined }
-        : { ...l, paper: paper.name, paperSize: { width: paper.width, height: paper.height } },
-    )
+    setPrintLayout((l) => withChosenPaper(l, paper))
   }
   // layouts are drawn from the file, which an on-disk password keeps unreadable here
   const layoutLocked = diskPasswordRef.current !== null
@@ -188,7 +177,10 @@ export function usePrintJob(input: PrintJobInput) {
               )
               .map((g) => ({ name: g.name, value: driverChoices[g.name]! })),
             ...(printGrayscale ? { grayscale: true } : {}),
-            ...(printLayout.paper !== 'document' ? { media: printLayout.paper } : {}),
+            // a plain print keeps to the file's own path, without a paper of ours
+            ...(printLayout.paper !== 'document' && !isPlainLayout(printLayout) && !layoutLocked
+              ? { media: printLayout.paper }
+              : {}),
           }
     const layout = layoutLocked ? DEFAULT_PRINT_LAYOUT : printLayout
     // a booklet's landscape sheets turn over on their short edge

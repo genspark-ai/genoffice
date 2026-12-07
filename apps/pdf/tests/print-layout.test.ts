@@ -10,6 +10,8 @@ import {
   planPrintSheets,
   posterTiles,
   sanitizePrintLayout,
+  withChosenPaper,
+  withPrinterPapers,
   type PrintLayout,
 } from '../src/shared/print-layout'
 
@@ -219,6 +221,55 @@ describe('Page Setup paper', () => {
     const bad = sanitizePrintLayout({ paper: 'A4; rm -rf', paperSize: { width: 1, height: 2 } })
     expect(bad.paper).toBe('document')
     expect(bad.paperSize).toBeUndefined()
+  })
+})
+
+describe("the printer's default paper", () => {
+  const papers = [
+    { name: 'Letter', width: 612, height: 792 },
+    { name: 'A4', width: 595.28, height: 841.89 },
+  ]
+
+  it('is shown once the papers load, and an untouched print stays plain', () => {
+    const loaded = withPrinterPapers(DEFAULT_PRINT_LAYOUT, papers, 'A4')
+    expect(loaded.paper).toBe('A4')
+    expect(loaded.paperSize).toEqual({ width: 595.28, height: 841.89 })
+    expect(isPlainLayout(loaded)).toBe(true)
+    // another printer's papers: still the default, still plain
+    const other = withPrinterPapers(loaded, papers, 'Letter')
+    expect(other.paper).toBe('Letter')
+    expect(isPlainLayout(other)).toBe(true)
+  })
+
+  it('lays the pages out again once the user picks a paper, and keeps the pick', () => {
+    const loaded = withPrinterPapers(DEFAULT_PRINT_LAYOUT, papers, 'A4')
+    const picked = withChosenPaper(loaded, papers[0]!)
+    expect(picked.paper).toBe('Letter')
+    expect(isPlainLayout(picked)).toBe(false)
+    expect(withPrinterPapers(picked, papers, 'A4').paper).toBe('Letter')
+    // a printer without the picked paper falls back to its own default
+    const fallback = withPrinterPapers(picked, [papers[1]!], 'A4')
+    expect(fallback.paper).toBe('A4')
+    expect(isPlainLayout(fallback)).toBe(true)
+  })
+
+  it("keeps each page's own size when the user picks it", () => {
+    const own = withChosenPaper(withPrinterPapers(DEFAULT_PRINT_LAYOUT, papers, 'A4'), 'document')
+    expect(own.paper).toBe('document')
+    expect(own.paperSize).toBeUndefined()
+    expect(isPlainLayout(own)).toBe(true)
+    expect(withPrinterPapers(own, papers, 'A4').paper).toBe('document')
+  })
+
+  it('is the sheet once a layout asks for one', () => {
+    const booklet = {
+      ...withPrinterPapers(DEFAULT_PRINT_LAYOUT, papers, 'Letter'),
+      mode: 'booklet' as const,
+    }
+    expect(isPlainLayout(booklet)).toBe(false)
+    const [sheet] = planPrintSheets(pages(4), booklet)
+    expect(sheet!.width).toBeCloseTo(792)
+    expect(sheet!.height).toBeCloseTo(612)
   })
 })
 

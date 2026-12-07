@@ -82,11 +82,17 @@ export function PageSetupDialog({ print, onClose }: { print: PrintJobApi; onClos
   const scaleApplies = layout.mode === 'size'
 
   const apply = () => {
-    if (formatFor && formatFor !== print.printDevice) print.choosePrinter(formatFor)
-    if (chosen) print.choosePaper(chosen)
+    const printerChanged = Boolean(formatFor) && formatFor !== print.printDevice
+    if (printerChanged) print.choosePrinter(formatFor)
+    // OK without a change leaves the print as it was: the printer's default paper
+    // shown here, or an untouched orientation, is not a choice of its own
+    if (chosen && (chosen.name !== layout.paper || printerChanged)) print.choosePaper(chosen)
+    const turned = landscape !== (layout.orientation === 'landscape')
     print.setPrintLayout((l) => ({
       ...l,
-      orientation: landscape ? 'landscape' : 'portrait',
+      ...(turned
+        ? { orientation: landscape ? ('landscape' as const) : ('portrait' as const) }
+        : {}),
       ...(scaleApplies
         ? scaling === 100
           ? l.sizing === 'custom'
