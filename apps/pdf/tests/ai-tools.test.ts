@@ -15,6 +15,14 @@ import {
 import type { LocalTextEdit, LocalTextInsert } from '../src/renderer/text-edit-preview'
 import type { TextBlock } from '../src/renderer/text-block'
 import type { TextEditInput } from '../src/shared/ipc'
+import { extractPageRules } from '../src/renderer/page-rules'
+
+// The editor reads a page's rules from pdf.js; the fake documents here have none,
+// and a test can hand one in for a page
+vi.mock('../src/renderer/page-rules', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/renderer/page-rules')>()
+  return { ...real, extractPageRules: vi.fn(async () => []) }
+})
 import { measurePt } from '../src/renderer/text-wrap'
 
 /** Two pages: "Hello World" and "foo bar foo" */
@@ -524,6 +532,21 @@ describe('edit_block', () => {
     )
     const input = vi.mocked(deps.editText).mock.calls[0]![0]
     expect(input.newText).toBe('Bill to\nBandung\nIndonesia\nmail@example.co.id')
+  })
+
+  it("finds its box with the page's rules, as the editor does", async () => {
+    // A rule between "Fulan" and "Bandung": the box below it starts at "Bandung"
+    vi.mocked(extractPageRules).mockResolvedValueOnce([[240, 683.3, 400, 683.3]])
+    const deps = makeDeps({ searchIndex: () => Promise.resolve(address()) })
+    await executePdfTool(
+      deps,
+      call('edit_block', { page: 1, paragraph_text: 'Bandung', new_text: 'Jakarta' }),
+    )
+    const input = vi.mocked(deps.editText).mock.calls[0]![0]
+    // Without the rule the box would reach up to "Bill to"
+    expect(input.oldText.startsWith('Bandung\n')).toBe(true)
+    expect(input.oldText).not.toContain('Fulan')
+    expect(input.newText.startsWith('Jakarta\n')).toBe(true)
   })
 
   it('asks for a fragment inside one paragraph when the anchor spans two', async () => {

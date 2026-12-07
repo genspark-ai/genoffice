@@ -566,6 +566,32 @@ describe('groupPageBlocks: boxes of stacked paragraphs', () => {
     expect(got[0]!.texts).toHaveLength(3)
   })
 
+  it('keeps a wrapped list item whole among one-line items', () => {
+    // Items: [200 + 80], [120], [200 + 90], [110] — most lines end short, yet a
+    // full-measure line still wraps onto its continuation
+    const got = boxes([
+      line10('First item runs the full measure and', 700, 200),
+      line10('wraps here', 686, 80),
+      line10('Second item short', 672, 120),
+      line10('Third item also runs the full measure', 658, 200),
+      line10('and wraps', 644, 90),
+      line10('Fourth item', 630, 110),
+    ])
+    expect(got).toEqual([
+      {
+        texts: [
+          'First item runs the full measure and',
+          'wraps here',
+          'Second item short',
+          'Third item also runs the full measure',
+          'and wraps',
+          'Fourth item',
+        ],
+        breaks: [2, 3, 5],
+      },
+    ])
+  })
+
   it('keeps two cell columns one above the other apart, cell by cell', () => {
     // Each run shares one width, the two runs differ: still cells, never one box
     const got = boxes([

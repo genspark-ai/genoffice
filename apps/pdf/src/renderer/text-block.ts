@@ -53,6 +53,9 @@ const EDGE_TOL_EM = 0.6
     the larger line: 5 em still joins (50pt at 10pt, 67pt at 13.5pt), 5.2 em splits.
     The small allowance absorbs rounding in extracted baselines. */
 const MAX_STACK_GAP_EM = 5.05
+/** In a stack of hard lines, a line filling at least this share of the measure
+    may still wrap onto the next */
+const HARD_LINE_FILL = 0.8
 /** Line widths within ± this (pt) of each other mark a table column */
 const TABLE_WIDTH_TOL = 0.5
 /** Widest first-line or hanging indent a left-set paragraph carries, in font sizes */
@@ -392,15 +395,22 @@ function splitParagraphs(p: Para): Para[] {
 
   // A run at one even leading where most lines end short is a stack of hard
   // lines (an address, a contact or signature block), not wrapped prose, which
-  // leaves at most one short line per paragraph. Its remaining lines are hard
-  // lines too: the email under "Indonesia" in an address is one token as wide as
-  // the block, so no wrap test can tell it from a wrapped long word.
+  // leaves at most one short line per paragraph. Its other short lines end hard
+  // too: the email under "Indonesia" in an address is one token as wide as the
+  // block, so no wrap test can tell it from a wrapped long word. A line that runs
+  // near the run's measure may still wrap on, as a list item does onto its
+  // continuation line.
   start = 0
   for (let j = 1; j <= n; j++) {
     if (j < n && !jump[j]) continue
     let ends = 0
     for (let k = start + 1; k < j; k++) if (wrapEnd[k]) ends++
-    if (ends * 2 > j - 1 - start) for (let k = start + 1; k < j; k++) wrapEnd[k] = true
+    if (ends * 2 > j - 1 - start) {
+      let measure = 0
+      for (let k = start; k < j; k++) measure = Math.max(measure, lineWidth(p.lines[k]!))
+      for (let k = start + 1; k < j; k++)
+        if (lineWidth(p.lines[k - 1]!) < measure * HARD_LINE_FILL) wrapEnd[k] = true
+    }
     start = j
   }
 

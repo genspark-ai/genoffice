@@ -23,6 +23,7 @@ import type {
   TextInsertInput,
 } from '../../shared/ipc'
 import { groupPageBlocks } from '../text-block'
+import { extractPageRules, type PageRule } from '../page-rules'
 import type { TextBlock } from '../text-block'
 import {
   blockParagraphGaps,
@@ -2203,7 +2204,16 @@ async function locateBlock(
   if (!entry) return { bad: `Page ${origIdx + 1} has no extractable text` }
   const squash = (s: string) => s.replace(/\s+/g, '')
   const key = squash(anchor)
-  const hits = groupPageBlocks(entry).filter((b) =>
+  // The same boxes the editor shows: a table's row rules split them there too, so
+  // an edit here addresses the box a click would pick
+  let rules: PageRule[] = []
+  try {
+    const doc = deps.doc()
+    if (doc) rules = await extractPageRules(await doc.getPage(origIdx + 1))
+  } catch {
+    rules = []
+  }
+  const hits = groupPageBlocks(entry, rules).filter((b) =>
     squash(b.lines.map((l) => l.text).join('')).includes(key),
   )
   if (hits.length === 0) {
