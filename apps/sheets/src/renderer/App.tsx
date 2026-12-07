@@ -494,6 +494,7 @@ import { collectNotePictures, type NotePicture, type PendingNotePicture } from '
 import { handleRemoveNotePicture } from './note-picture-actions'
 import { installFormulaNullResultFix } from './formula-null-result'
 import { installNumberSeparators } from './number-separators-runtime'
+import { installLeadingSignFormula } from './leading-sign-formula'
 import { installNumberFormatFix } from './numfmt-fix'
 import { installIfsEmptySetFix } from './ifs-empty-set'
 import { installExcel365Aggregators } from './excel-365-aggregators'
@@ -2530,6 +2531,8 @@ export function App({
     // Decimal-comma regions: the grid, the editors and the formula bar speak
     // the region's notation; the model stays canonical.
     const numberSeparatorsDisposable = installNumberSeparators(runtime)
+    // Excel's `+20*20` / `-B1*C1` entry commits a formula (#3065)
+    const leadingSignFormulaDisposable = installLeadingSignFormula(runtime)
     const errorAlignDisposable = installErrorValueAlignment(runtime)
     // CELL("filename") resolves the session's on-disk path; converted
     // imports (needsSaveAs) count as never-saved, like Excel.
@@ -4092,6 +4095,7 @@ export function App({
       formulaViewDisposable.dispose()
       formulaTextDisposable.dispose()
       numberSeparatorsDisposable.dispose()
+      leadingSignFormulaDisposable.dispose()
       formulaBarAutosizeDisposable.dispose()
       fxButtonDisposable.dispose()
       pickRelayDisposable.dispose()
