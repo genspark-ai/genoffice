@@ -701,6 +701,12 @@ export default function App() {
     from: [number, number]
     to: [number, number]
   } | null>(null)
+  /** The paragraph box picked as an object by a first click: framed, moved by its
+      border or the arrow keys, removed by Delete; a click on it again edits its text */
+  const [blockSel, setBlockSel] = useState<{ origIdx: number; idx: number } | null>(null)
+  useEffect(() => {
+    if (textDraft || !editTextMode) setBlockSel(null)
+  }, [textDraft, editTextMode])
   /** When a grip drag releases, the browser still synthesizes a click at the drop
       point — which would open an editor for whatever text sits under it. Timestamped
       so a missed click (release outside the window) can't swallow a later real one.
@@ -3340,6 +3346,64 @@ export default function App() {
       layouts — vertically stacked cells read as a "paragraph"), committing could only
       ever fail with textEditNoMatch, so degrade to the line-level editor for that
       span instead. */
+  /** The editor draft for a clustered block: its pending edit reopened when one owns
+      the block, else a fresh paragraph draft (pending line edits inside it folded) */
+  const blockDraftOf = (
+    origIdx: number,
+    block: TextBlock,
+  ): { draft: TextDraft; reopened: boolean } | null => {
+    const pending = pendingEditFor(origIdx, block)
+    if (pending) return { draft: pendingDraft(pending), reopened: true }
+    const oldText = joinBlockLines(block.lines.map((l) => l.text))
+    if (!oldText.trim()) return null
+    const rect: [number, number, number, number] = [...block.rect]
+    const fold = foldBlockValue(origIdx, block, oldText)
+    return {
+      reopened: false,
+      draft: {
+        origIdx,
+        rect,
+        oldText,
+        fontSize: block.fontSize,
+        value: fold?.value ?? oldText,
+        paper: samplePaper(origIdx, rect),
+        charStyles: fold?.charStyles,
+        editId: fold?.editId,
+        foldedIds: fold && fold.foldedIds.length > 0 ? fold.foldedIds : undefined,
+        foldBase: fold?.value,
+        foldStyles: fold?.charStyles,
+        // The folded edits' eye state rides in: a revealed line keeps the paragraph
+        // editor's eye on (and rides the commit past a text edit), and an edit on
+        // the bake layer keeps offering the eye. foldReveal pins what the fold
+        // seeded so an untouched commit still keeps the folded edits.
+        reveal: fold?.reveal,
+        foldReveal: fold?.reveal,
+        invisible: fold?.invisible,
+        block: {
+          leftPt: block.rect[0],
+          firstBaseline: block.lines[0]!.y,
+          widthPt: block.rect[2] - block.rect[0],
+          lineHeight: block.lineHeight,
+          align: block.align,
+          bottomPt: block.rect[1],
+        },
+      },
+    }
+  }
+
+  /** Delete on a picked box: the whole paragraph goes, as one undoable edit */
+  const deleteBlock = (origIdx: number, block: TextBlock) => {
+    const made = blockDraftOf(origIdx, block)
+    if (!made) return
+    const d = made.draft
+    const merged = mergeTextDraft(textEdits, { ...d, value: '' })
+    // A deletion ('' skips the block reflow) can never overflow
+    if (!merged || merged === 'overflow') return
+    applyEditOps(textEditListOps(textEdits, merged))
+    const committed = d.editId ? merged.find((e) => e.id === d.editId) : merged[merged.length - 1]
+    if (committed) validateTextEdit(committed)
+  }
+
   const startBlockEdit = (
     origIdx: number,
     block: TextBlock,
@@ -3348,50 +3412,19 @@ export default function App() {
   ) => {
     // A pending edit already owns this block (a move, or a block edit whose preview
     // no longer covers the click point): reopen it instead of drafting a duplicate
-    const pending = pendingEditFor(origIdx, block)
-    if (pending) {
-      setSelected(null)
-      draftSelectedRef.current = false
-      draftPreselectRef.current = null
-      setTextDraft(pendingDraft(pending))
-      return
-    }
-    const oldText = joinBlockLines(block.lines.map((l) => l.text))
-    if (!oldText.trim()) return
-    const rect: [number, number, number, number] = [...block.rect]
-    const fold = foldBlockValue(origIdx, block, oldText)
+    const made = blockDraftOf(origIdx, block)
+    if (!made) return
     setSelected(null)
     draftSelectedRef.current = false
+    if (made.reopened) {
+      draftPreselectRef.current = null
+      setTextDraft(made.draft)
+      return
+    }
+    const { rect, oldText } = made.draft
     // Preselect offsets are into oldText; folded pending edits shift them
-    draftPreselectRef.current = preselect && (fold?.value ?? oldText) === oldText ? preselect : null
-    setTextDraft({
-      origIdx,
-      rect,
-      oldText,
-      fontSize: block.fontSize,
-      value: fold?.value ?? oldText,
-      paper: samplePaper(origIdx, rect),
-      charStyles: fold?.charStyles,
-      editId: fold?.editId,
-      foldedIds: fold && fold.foldedIds.length > 0 ? fold.foldedIds : undefined,
-      foldBase: fold?.value,
-      foldStyles: fold?.charStyles,
-      // The folded edits' eye state rides in: a revealed line keeps the paragraph
-      // editor's eye on (and rides the commit past a text edit), and an edit on
-      // the bake layer keeps offering the eye. foldReveal pins what the fold
-      // seeded so an untouched commit still keeps the folded edits.
-      reveal: fold?.reveal,
-      foldReveal: fold?.reveal,
-      invisible: fold?.invisible,
-      block: {
-        leftPt: block.rect[0],
-        firstBaseline: block.lines[0]!.y,
-        widthPt: block.rect[2] - block.rect[0],
-        lineHeight: block.lineHeight,
-        align: block.align,
-        bottomPt: block.rect[1],
-      },
-    })
+    draftPreselectRef.current = preselect && made.draft.value === oldText ? preselect : null
+    setTextDraft(made.draft)
     seedDraftFont(origIdx, rect)
     if (filePath) {
       const probe: TextEditInput = {
@@ -3518,6 +3551,27 @@ export default function App() {
     if (!readOnly && dragEditFromSelection(origIdx, e)) {
       e.stopPropagation()
       return
+    }
+    // The first click on a paragraph box picks the box as an object; a click on the
+    // picked box edits its text. Alt+click edits at once, as the line fallback does.
+    if (!e.altKey && !readOnly) {
+      const blocks = pageBlocks.get(origIdx) ?? []
+      const pageBox = e.currentTarget.getBoundingClientRect()
+      const [px, py] = viewToPdf(
+        pageGeom(origIdx),
+        (e.clientX - pageBox.left) / scale,
+        (e.clientY - pageBox.top) / scale,
+      )
+      const hit = blocks.findIndex((b) => {
+        const r = blockDrawRect(origIdx, b)
+        return px >= r[0] && px <= r[2] && py >= r[1] && py <= r[3]
+      })
+      if (hit < 0) setBlockSel(null)
+      else if (!(blockSel?.origIdx === origIdx && blockSel.idx === hit)) {
+        e.stopPropagation()
+        setBlockSel({ origIdx, idx: hit })
+        return
+      }
     }
     const span = (e.target as HTMLElement).closest('.textLayer span')
     const caret = caretFromPoint(e)
@@ -7536,6 +7590,7 @@ export default function App() {
         else if (textDraft) setTextDraft(null)
         else if (pendingTextInsert) setPendingTextInsert(null)
         else if (imagePick) setImagePick(null)
+        else if (blockSel) setBlockSel(null)
         else if (editTextMode) setEditTextMode(false)
         else if (editImageMode) setEditImageMode(false)
         else if (pendingSign) setPendingSign(null)
@@ -7550,6 +7605,36 @@ export default function App() {
         return
       }
       if (inEditable) return
+      // A picked paragraph box: Delete removes it, the arrows nudge it (Shift: ×10)
+      const pickedBlock =
+        blockSel && editTextMode && !textDraft && !readOnly
+          ? pageBlocks.get(blockSel.origIdx)?.[blockSel.idx]
+          : undefined
+      if (pickedBlock && blockSel) {
+        if (e.key === 'Delete' || e.key === 'Backspace') {
+          e.preventDefault()
+          deleteBlock(blockSel.origIdx, pickedBlock)
+          setBlockSel(null)
+          return
+        }
+        if (e.key.startsWith('Arrow')) {
+          e.preventDefault()
+          const step = NUDGE_PTS * (e.shiftKey ? 10 : 1)
+          const [vx, vy] =
+            e.key === 'ArrowLeft'
+              ? [-step, 0]
+              : e.key === 'ArrowRight'
+                ? [step, 0]
+                : e.key === 'ArrowUp'
+                  ? [0, -step]
+                  : [0, step]
+          const geom = pageGeom(blockSel.origIdx)
+          const [ax, ay] = viewToPdf(geom, 0, 0)
+          const [bx, by] = viewToPdf(geom, vx, vy)
+          commitBlockMove(blockSel.origIdx, pickedBlock, [bx - ax, by - ay])
+          return
+        }
+      }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedFormFieldIds.length > 0) {
         e.preventDefault()
         deleteSelectedFormFields()
@@ -9783,6 +9868,7 @@ export default function App() {
                               const box = pdfRectToCss(geom, drawRect, scale)
                               const hovered =
                                 blockHover?.origIdx === origIdx && blockHover.idx === i
+                              const picked = blockSel?.origIdx === origIdx && blockSel.idx === i
                               const dragging = blockDrag?.origIdx === origIdx && blockDrag.idx === i
                               const dragCss: CSSProperties = dragging
                                 ? {
@@ -9827,11 +9913,11 @@ export default function App() {
                                 <Fragment key={i}>
                                   <div
                                     className={`pdf-textblock-box${hovered ? ' is-hover' : ''}${
-                                      textDraft ? ' is-faded' : ''
-                                    }`}
+                                      picked && !textDraft ? ' is-picked' : ''
+                                    }${textDraft ? ' is-faded' : ''}`}
                                     style={{ ...box, ...dragCss }}
                                   />
-                                  {(hovered || dragging) && !textDraft && (
+                                  {(hovered || picked || dragging) && !textDraft && (
                                     <div
                                       className="pdf-textblock-frame"
                                       style={{ ...box, ...dragCss }}

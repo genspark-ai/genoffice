@@ -2895,6 +2895,11 @@ button {
   outline-color: var(--pdf-textblock-ring-hover);
   background: var(--pdf-textblock-hover-bg);
 }
+/* The box picked as an object (first click): a solid frame — its border moves it,
+   the arrow keys nudge it, Delete removes it, a click inside edits its text */
+.pdf-textblock-box.is-picked {
+  outline: 1.5px solid var(--pdf-textblock-ring-hover);
+}
 .pdf-textblock-box.is-faded {
   opacity: 0.2;
 }
