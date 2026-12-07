@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { PDFArray, PDFDict, PDFDocument, PDFName, PDFStream, degrees } from 'pdf-lib'
+import {
+  PDFArray,
+  PDFDict,
+  PDFDocument,
+  PDFName,
+  PDFRawStream,
+  PDFStream,
+  decodePDFRawStream,
+  degrees,
+} from 'pdf-lib'
 
 import { flattenPrintableAnnotations, imposePrintPdf } from '../src/main/print-imposition'
 import { DEFAULT_PRINT_LAYOUT, type PrintLayout } from '../src/shared/print-layout'
@@ -102,6 +111,42 @@ describe('flattenPrintableAnnotations', () => {
     expect(xobjects?.keys().some((k) => k.asString().startsWith('/GOAnnot'))).toBe(true)
     const contents = page.node.Contents()
     expect(contents instanceof PDFArray || contents instanceof PDFStream).toBe(true)
+  })
+
+  it('draws the annotation on a page without a content stream (an inserted blank page)', async () => {
+    const doc = await PDFDocument.create()
+    doc.addPage(A4)
+    expect(doc.getPage(0).node.Contents()).toBeUndefined()
+    addAnnotation(doc, 0, 4)
+    flattenPrintableAnnotations(doc)
+    const contents = doc.getPage(0).node.Contents()
+    expect(contents).toBeInstanceOf(PDFArray)
+    const drawn = (contents as PDFArray)
+      .asArray()
+      .map((ref) => doc.context.lookup(ref, PDFStream))
+      .map((stream) => new TextDecoder('latin1').decode(stream.getContents()))
+      .join('\n')
+    expect(drawn).toMatch(/\/GOAnnot\S* Do/)
+  })
+
+  it('prints the annotation of a blank page in a laid-out print', async () => {
+    const doc = await PDFDocument.create()
+    doc.addPage(A4)
+    addAnnotation(doc, 0, 4)
+    const bytes = await imposePrintPdf(
+      await doc.save({ useObjectStreams: false }),
+      undefined,
+      layout({ mode: 'multiple', perSheet: 2 }),
+    )
+    // the printed page's own content draws the appearance
+    const out = await PDFDocument.load(bytes)
+    const drawn = out.context
+      .enumerateIndirectObjects()
+      .map(([, object]) => object)
+      .filter((object): object is PDFRawStream => object instanceof PDFRawStream)
+      .map((stream) => new TextDecoder('latin1').decode(decodePDFRawStream(stream).decode()))
+      .join('\n')
+    expect(drawn).toMatch(/\/GOAnnot\S* Do/)
   })
 
   it('leaves out annotations that do not print or are hidden', async () => {

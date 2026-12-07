@@ -69,6 +69,9 @@ export function flattenPrintableAnnotations(doc: PDFDocument): void {
   for (const page of doc.getPages()) {
     const annots = page.node.Annots()
     if (!annots) continue
+    // a page with no content stream (an inserted blank page) gets an empty one,
+    // so the appearances below have a content array to be drawn into
+    if (!page.node.Contents()) page.node.set(PDFName.of('Contents'), context.obj([]))
     page.node.normalize()
     const ops: string[] = []
     for (let i = 0; i < annots.size(); i++) {
@@ -113,7 +116,8 @@ export function flattenPrintableAnnotations(doc: PDFDocument): void {
     if (ops.length === 0) continue
     const start = context.register(context.stream('q'))
     const end = context.register(context.stream(`Q\n${ops.join('\n')}`))
-    page.node.wrapContentStreams(start, end)
+    if (!page.node.wrapContentStreams(start, end))
+      throw new Error('pdf: the page has no content array for its annotations')
   }
 }
 
