@@ -2900,6 +2900,8 @@ button {
    Delete removes it, a click inside edits its text */
 .pdf-textblock-box.is-picked {
   outline: 1px solid var(--object-select);
+  /* Clear of the text, so the handles on this line never cover a glyph */
+  outline-offset: 3px;
 }
 .pdf-textblock-box.is-faded {
   opacity: 0.2;
@@ -2907,7 +2909,8 @@ button {
 
 /* Border grips of the hovered block (WPS-style move): the frame itself is
    pointer-transparent so clicks inside still reach the text layer; only the
-   four edge strips take the pointer and start a drag-to-move */
+   four edge strips take the pointer and start a drag-to-move. The strips lie
+   wholly outside the box, so even a one-glyph table cell stays clickable. */
 .pdf-textblock-frame {
   position: absolute;
   z-index: 4;
@@ -2920,32 +2923,32 @@ button {
   touch-action: none;
 }
 .pdf-textblock-grip.grip-t {
-  top: -7px;
-  right: -5px;
-  left: -5px;
+  top: -10px;
+  right: -10px;
+  left: -10px;
   height: 9px;
 }
 .pdf-textblock-grip.grip-b {
-  right: -5px;
-  bottom: -7px;
-  left: -5px;
+  right: -10px;
+  bottom: -10px;
+  left: -10px;
   height: 9px;
 }
 .pdf-textblock-grip.grip-l {
-  top: -5px;
-  bottom: -5px;
-  left: -7px;
+  top: -10px;
+  bottom: -10px;
+  left: -10px;
   width: 9px;
 }
 .pdf-textblock-grip.grip-r {
-  top: -5px;
-  right: -7px;
-  bottom: -5px;
+  top: -10px;
+  right: -10px;
+  bottom: -10px;
   width: 9px;
 }
 
-/* Width handles of the picked box, centred on its frame line (outline offset 2px,
-   1px wide): px sizes, so they keep their on-screen size at every zoom. No top or
+/* Width handles of the picked box, centred on its frame line (outline offset 3px,
+   1px wide), wholly outside the text: px sizes, so they keep their on-screen size at every zoom. No top or
    bottom middle handle: a box's height follows its text. */
 .pdf-textblock-handle {
   position: absolute;
@@ -2960,20 +2963,20 @@ button {
 .pdf-textblock-handle.h-nw,
 .pdf-textblock-handle.h-w,
 .pdf-textblock-handle.h-sw {
-  left: -6px;
+  left: -7px;
 }
 .pdf-textblock-handle.h-ne,
 .pdf-textblock-handle.h-e,
 .pdf-textblock-handle.h-se {
-  right: -6px;
+  right: -7px;
 }
 .pdf-textblock-handle.h-nw,
 .pdf-textblock-handle.h-ne {
-  top: -6px;
+  top: -7px;
 }
 .pdf-textblock-handle.h-sw,
 .pdf-textblock-handle.h-se {
-  bottom: -6px;
+  bottom: -7px;
 }
 .pdf-textblock-handle.h-w,
 .pdf-textblock-handle.h-e {

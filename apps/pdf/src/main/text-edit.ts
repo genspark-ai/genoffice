@@ -1167,11 +1167,21 @@ function matchEdit(
     }
   }
   // The same run read two ways: the page view's extractor and the engine can
-  // disagree on a glyph or two of one font (a parenthesis one reads as U+0544, the
-  // other as "("). Objects mostly inside the rect whose text has the same length and
-  // differs in at most a tenth of its chars are the edited run; the splice keeps the
-  // engine's own codepoints wherever the user changed nothing.
-  for (const set of candidates) {
+  // disagree on a glyph or two of one font (pdf.js reads a parenthesis the font's
+  // ToUnicode leaves out as U+0000, or drops it). Objects whose text differs from
+  // the edit's only in such glyphs are the edited run; the splice keeps the engine's
+  // own codepoints wherever the user changed nothing. The page view's rect can stop
+  // short of a glyph it could not read (a closing parenthesis past its right edge),
+  // so the objects merely touching the rect are tried as well.
+  const pad = Math.max(2, edit.fontSize * 0.2)
+  const near: Rect = [
+    edit.rect[0] - pad,
+    edit.rect[1] - pad,
+    edit.rect[2] + pad,
+    edit.rect[3] + pad,
+  ]
+  const touching = readingOrder(objects.filter((o) => overlapArea(o.bounds, near) > 0))
+  for (const set of [...candidates, touching]) {
     if (set.length === 0) continue
     const streamJoin = set.map((o) => o.text).join('')
     for (const joined of [streamJoin, joinX(set), joinRows(set)]) {

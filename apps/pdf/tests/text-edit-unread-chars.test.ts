@@ -102,6 +102,32 @@ describe('a run the page view read with blanks or gaps', () => {
     expect(repairUnread('Tax 0% on $5.00', v!.engineText!)).toBe('Tax (0% on $5.00)')
   })
 
+  it('is found when the rect stops short of a glyph read as a blank', async () => {
+    // Drawn in pieces like the receipt: the closing parenthesis is an object of its
+    // own just past the right edge of the rect the page view hands in
+    const doc = await PDFDocument.create()
+    const page = doc.addPage([595, 842])
+    const font = await doc.embedFont(StandardFonts.Helvetica)
+    const pieces = ['Tax (', '0% on $5.00', ')']
+    let x = 50
+    for (const t of pieces) {
+      page.drawText(t, { x, y: 700, size: 14, font })
+      x += font.widthOfTextAtSize(t, 14)
+    }
+    const closeAt = x - font.widthOfTextAtSize(')', 14)
+    const [v] = await validateTextEdits(await doc.save(), [
+      {
+        pageIndex: 0,
+        rect: [49, 697, closeAt - 0.8, 710],
+        oldText: 'Tax \u0000 0% on $5.00\u0000',
+        newText: 'Tax \u0000 0% on $5.00\u0000',
+        fontSize: 14,
+      },
+    ])
+    expect(v!.reason).toBeNull()
+    expect(repairUnread('Tax \u0000 0% on $5.00\u0000', v!.engineText!)).toBe('Tax ( 0% on $5.00)')
+  })
+
   it('is repaired in an untouched draft only', () => {
     const draft = {
       origIdx: 0,
