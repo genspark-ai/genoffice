@@ -342,6 +342,7 @@ import {
   pageRelVTarget,
   tableFloatInlineLeftCss,
 } from './anchor-geometry'
+import type { InlineDrawingRun } from './inline-drawing-run'
 
 /** height of one single-spaced line at 8pt and up (Word: 8pt x 1.15 = 12.3px):
  *  a picture offset by less cannot have a whole line of its paragraph above it */
@@ -4467,6 +4468,8 @@ export const DocProtected = Node.create({
       imageDataUrl: { default: null as string | null },
       /** the picture as an SVG, drawn instead of the bitmap (see PictureVector) */
       imageVector: { default: null as PictureVector | null, rendered: false },
+      /** a file's in-line picture paragraph: its picture run, for a drop into a line of text */
+      imageDrawingRun: { default: null as InlineDrawingRun | null, rendered: false },
       imageMetafile: { default: false, rendered: false },
       oleProgId: { default: null as string | null },
       /** display size in CSS px (blockType === 'image'), editable via drag handles */
@@ -7867,6 +7870,302 @@ export function floatingObjectUnitAt(view: EditorView, event: MouseEvent): Objec
   return { pos, box: box >= 0 ? box : null }
 }
 
+/** a top-level block an in-line picture can be moved next to (client px) */
+export interface InlineMoveBlock {
+  /** document position before the block */
+  pos: number
+  /** document position after it */
+  end: number
+  left: number
+  right: number
+  top: number
+  bottom: number
+}
+
+/**
+ * Where an in-line picture let go at (x, y) goes: before or after the block
+ * under the pointer (its upper or lower half), the nearest block when the
+ * pointer is between blocks or columns. Null when no block was measured.
+ */
+export function inlineMoveTarget(
+  blocks: readonly InlineMoveBlock[],
+  x: number,
+  y: number,
+): { pos: number; block: InlineMoveBlock; after: boolean } | null {
+  let best: InlineMoveBlock | null = null
+  let bestDist = Infinity
+  for (const b of blocks) {
+    const dx = x < b.left ? b.left - x : x > b.right ? x - b.right : 0
+    const dy = y < b.top ? b.top - y : y > b.bottom ? y - b.bottom : 0
+    const dist = Math.hypot(dx, dy)
+    if (dist < bestDist) {
+      best = b
+      bestDist = dist
+    }
+  }
+  if (!best) return null
+  const after = y > (best.top + best.bottom) / 2
+  return { pos: after ? best.end : best.pos, block: best, after }
+}
+
+/** a picture block that can become a picture run of a line: it carries its run, nothing the run cannot draw */
+function pictureCanEnterLine(picture: PmNode): boolean {
+  const a = picture.attrs
+  return !!a.imageDrawingRun && !a.imageCrop && !a.imageReplace && !a.imageFillRect
+}
+
+/**
+ * The text position nearest the pointer, in any paragraph: where a dragged
+ * In Line with Text picture lands in Word (the nearest position of the text
+ * it belongs to), with the caret box there.
+ * Null when the nearest position is not in a line of text.
+ */
+function nearestTextDrop(
+  view: EditorView,
+  x: number,
+  y: number,
+): { pos: number; left: number; top: number; bottom: number } | null {
+  const hit = view.posAtCoords({ left: x, top: y })
+  if (!hit) return null
+  const $pos = view.state.doc.resolve(hit.pos)
+  if (!$pos.parent.isTextblock) return null
+  const c = view.coordsAtPos(hit.pos)
+  return { pos: hit.pos, left: c.left, top: c.top, bottom: c.bottom }
+}
+
+/**
+ * Drag of an In Line with Text picture, as Word does it: past the click
+ * threshold a faded copy of
+ * the picture follows the pointer and a solid insertion cursor, twice the
+ * caret's width, marks the nearest text position; the drop puts the picture
+ * there, still in line and selected, in one undo step. A picture paragraph
+ * becomes a picture run of that line and leaves its paragraph behind empty,
+ * as Word leaves the paragraph mark. A picture block that cannot sit in a line
+ * (cropped, replaced), or a pointer nearest no line of text, falls back to a
+ * bar at the block boundary under the pointer. A drop on its own place, or on
+ * a tracked-change picture, moves nothing.
+ */
+function startInlinePictureMove(
+  view: EditorView,
+  pos: number,
+  event: MouseEvent,
+  kind: 'block' | 'run',
+  img: HTMLElement | null,
+): void {
+  const startX = event.clientX
+  const startY = event.clientY
+  const picture = view.state.doc.nodeAt(pos)
+  const intoText = kind === 'run' || (!!picture && pictureCanEnterLine(picture))
+  let started = false
+  let blocks: InlineMoveBlock[] | null = null
+  let mark: HTMLElement | null = null
+  let ghost: HTMLElement | null = null
+  let target: ReturnType<typeof inlineMoveTarget> = null
+  let textDrop: ReturnType<typeof nearestTextDrop> = null
+  const startRect = img?.getBoundingClientRect() ?? null
+  const measure = (): InlineMoveBlock[] => {
+    if (blocks) return blocks
+    blocks = []
+    view.state.doc.forEach((child, p) => {
+      if (p === pos) return
+      const dom = view.nodeDOM(p)
+      if (!(dom instanceof HTMLElement)) return
+      const r = dom.getBoundingClientRect()
+      if (r.width === 0 && r.height === 0) return
+      blocks!.push({
+        pos: p,
+        end: p + child.nodeSize,
+        left: r.left,
+        right: r.right,
+        top: r.top,
+        bottom: r.bottom,
+      })
+    })
+    return blocks
+  }
+  const markEl = (): HTMLElement => {
+    if (!mark) {
+      mark = document.createElement('div')
+      document.body.appendChild(mark)
+    }
+    return mark
+  }
+  const showBar = (t: NonNullable<typeof target>) => {
+    const el = markEl()
+    el.className = 'doc-inline-move-bar'
+    const y = t.after ? t.block.bottom : t.block.top
+    el.style.left = `${t.block.left}px`
+    el.style.width = `${Math.max(0, t.block.right - t.block.left)}px`
+    el.style.top = `${y - 1}px`
+    el.style.height = ''
+  }
+  const showCaret = (d: NonNullable<typeof textDrop>) => {
+    const el = markEl()
+    el.className = 'doc-inline-move-bar doc-inline-move-caret'
+    el.style.left = `${d.left - 1}px`
+    el.style.width = ''
+    el.style.top = `${d.top}px`
+    el.style.height = `${Math.max(1, d.bottom - d.top)}px`
+  }
+  const startGhost = () => {
+    if (!img || !startRect || !(img instanceof HTMLImageElement)) return
+    const g = document.createElement('img')
+    g.src = img.currentSrc || img.src
+    g.className = 'doc-inline-move-ghost'
+    g.style.left = `${startRect.left}px`
+    g.style.top = `${startRect.top}px`
+    g.style.width = `${startRect.width}px`
+    g.style.height = `${startRect.height}px`
+    document.body.appendChild(g)
+    ghost = g
+  }
+  const end = () => {
+    window.removeEventListener('mousemove', onMove)
+    window.removeEventListener('mouseup', onUp)
+    mark?.remove()
+    ghost?.remove()
+    document.body.classList.remove('docs-inline-pic-moving', 'docs-inline-pic-copy')
+  }
+  const onMove = (e: MouseEvent) => {
+    // the same 3px click threshold as a floating object's drag
+    if (!started && Math.abs(e.clientX - startX) < 3 && Math.abs(e.clientY - startY) < 3) return
+    if (!started) {
+      started = true
+      document.body.classList.add('docs-inline-pic-moving')
+      startGhost()
+    }
+    if (ghost) ghost.style.transform = `translate(${e.clientX - startX}px, ${e.clientY - startY}px)`
+    document.body.classList.toggle('docs-inline-pic-copy', copyHeld(e))
+    textDrop = intoText ? nearestTextDrop(view, e.clientX, e.clientY) : null
+    // a run picture over itself goes nowhere
+    if (textDrop && kind === 'run' && (textDrop.pos === pos || textDrop.pos === pos + 1))
+      textDrop = null
+    target = textDrop || kind === 'run' ? null : inlineMoveTarget(measure(), e.clientX, e.clientY)
+    if (textDrop) showCaret(textDrop)
+    else if (target) showBar(target)
+    else mark?.remove()
+  }
+  const onUp = (e: MouseEvent) => {
+    end()
+    if (!started || (!target && !textDrop)) return
+    const node = view.state.doc.nodeAt(pos)
+    if (!node) return
+    // a copy lands in a line of text and leaves the picture where it is
+    if (copyHeld(e)) {
+      if (textDrop) void copyPictureInto(view, node, textDrop.pos)
+      return
+    }
+    if (node.attrs.blockRevision) return
+    if (textDrop) {
+      if (kind === 'block') {
+        view.dispatch(pictureIntoLine(view, pos, node, textDrop.pos).scrollIntoView())
+        return
+      }
+      const tr = view.state.tr.delete(pos, pos + node.nodeSize)
+      const at = tr.mapping.map(textDrop.pos)
+      tr.insert(at, node)
+      tr.setSelection(NodeSelection.create(tr.doc, at))
+      view.dispatch(tr.scrollIntoView())
+      return
+    }
+    if (!target) return
+    // dropping right before or after itself leaves it where it is
+    if (target.pos === pos || target.pos === pos + node.nodeSize) return
+    const tr = view.state.tr.delete(pos, pos + node.nodeSize)
+    const at = tr.mapping.map(target.pos)
+    tr.insert(at, node)
+    tr.setSelection(NodeSelection.create(tr.doc, at))
+    view.dispatch(tr.scrollIntoView())
+  }
+  window.addEventListener('mousemove', onMove)
+  window.addEventListener('mouseup', onUp)
+}
+
+/** the modifier that turns a picture drag into a copy: Option on a Mac, Ctrl elsewhere (Word) */
+const copyHeld = (e: MouseEvent): boolean => (IS_MAC ? e.altKey : e.ctrlKey)
+
+/** the picture's bytes as a data URL a new picture can be saved from (PNG, JPEG, GIF) */
+async function pictureDataUrl(src: string): Promise<string | null> {
+  if (/^data:image\/(?:png|jpeg|gif);base64,/.test(src)) return src
+  try {
+    const blob = await (await fetch(src)).blob()
+    if (!/^image\/(?:png|jpeg|gif)$/.test(blob.type)) return null
+    return await new Promise<string | null>((resolve) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null)
+      reader.onerror = () => resolve(null)
+      reader.readAsDataURL(blob)
+    })
+  } catch {
+    return null
+  }
+}
+
+/**
+ * A copy of the dragged picture dropped into a line of text (Option-drag on a
+ * Mac, Ctrl-drag elsewhere, as in Word): a new in-line picture from the same
+ * bytes, saved as a picture of its own (its own drawing id and media part, so
+ * the file never holds two drawings with one id). A picture whose bytes are not
+ * PNG, JPEG or GIF is not copied.
+ */
+async function copyPictureInto(view: EditorView, source: PmNode, into: number): Promise<void> {
+  const a = source.attrs
+  const block = source.type.name === 'docProtected'
+  const dataUrl = await pictureDataUrl(String((block ? a.imageDataUrl : a.dataUrl) ?? ''))
+  if (!dataUrl || view.isDestroyed) return
+  const at = Math.min(into, view.state.doc.content.size)
+  if (!view.state.doc.resolve(at).parent.isTextblock) return
+  const copy = view.state.schema.nodes.docInlineImage.create({
+    dataUrl,
+    widthPx: block ? a.imageWidthPx : a.widthPx,
+    heightPx: block ? a.imageHeightPx : a.heightPx,
+    rotDeg: (block ? a.imageRotDeg : a.rotDeg) ?? null,
+    flipH: !!(block ? a.imageFlipH : a.flipH),
+    flipV: !!(block ? a.imageFlipV : a.flipV),
+  })
+  const tr = view.state.tr.insert(at, copy)
+  tr.setSelection(NodeSelection.create(tr.doc, at))
+  view.dispatch(tr.scrollIntoView())
+}
+
+/**
+ * The picture paragraph at `pos` moved into a line of text at `into`: its
+ * picture run goes there as an in-line picture (its drawing saved verbatim),
+ * and the paragraph stays behind empty with its own style and alignment, its
+ * file anchor kept so its paragraph properties save as they were.
+ */
+export function pictureIntoLine(
+  view: EditorView,
+  pos: number,
+  node: PmNode,
+  into: number,
+): Transaction {
+  const a = node.attrs
+  const run = a.imageDrawingRun as InlineDrawingRun
+  const { schema } = view.state
+  const image = schema.nodes.docInlineImage.create({
+    dataUrl: a.imageDataUrl,
+    vector: a.imageVector ?? null,
+    widthPx: a.imageWidthPx,
+    heightPx: a.imageHeightPx,
+    xml: run.xml,
+    rawRPr: run.rawRPr,
+    rotDeg: a.imageRotDeg ?? null,
+    flipH: !!a.imageFlipH,
+    flipV: !!a.imageFlipV,
+  })
+  const left = schema.nodes.docParagraph.create({
+    docxIndex: a.docxIndex ?? null,
+    styleId: a.styleId ?? null,
+    align: a.imageAlign ?? null,
+  })
+  const tr = view.state.tr.replaceWith(pos, pos + node.nodeSize, left)
+  const at = tr.mapping.map(into)
+  tr.insert(at, image)
+  tr.setSelection(NodeSelection.create(tr.doc, at))
+  return tr
+}
+
 function floatingObjectDragPlugin(): Plugin {
   return new Plugin({
     props: {
@@ -7875,6 +8174,34 @@ function floatingObjectDragPlugin(): Plugin {
           if (event.button !== 0) return false
           const target = event.target as HTMLElement | null
           if (!target) return false
+          // a picture in a line of text: Word's In Line with Text drag
+          const runImg = target.closest?.('img.doc-inline-img') as HTMLImageElement | null
+          if (
+            runImg &&
+            view.editable &&
+            !event.shiftKey &&
+            !document.body.classList.contains('docs-crop-active')
+          ) {
+            let runPos = -1
+            view.state.doc.descendants((node, p) => {
+              if (runPos !== -1) return false
+              if (node.type.name !== 'docInlineImage') return true
+              // the picture renders inside its own span (doc-inline-pic)
+              const dom = view.nodeDOM(p)
+              if (dom === runImg || (dom instanceof HTMLElement && dom.contains(runImg))) runPos = p
+              return runPos === -1
+            })
+            const runNode = runPos === -1 ? null : view.state.doc.nodeAt(runPos)
+            if (runNode && !runNode.attrs.wrap && !runNode.attrs.rule) {
+              event.preventDefault()
+              view.dispatch(
+                view.state.tr.setSelection(NodeSelection.create(view.state.doc, runPos)),
+              )
+              view.focus()
+              startInlinePictureMove(view, runPos, event, 'run', runImg)
+              return true
+            }
+          }
           // Activate on the move handle of an image block, anywhere on the
           // image body (Word parity: grab the picture itself), or on a
           // textbox/shape body — its text isn't edited in place, so the
@@ -7937,6 +8264,12 @@ function floatingObjectDragPlugin(): Plugin {
           // pressed among objects selected with it, a drawing of a shared paragraph moves with them
           if (sharedDrawingDrag?.(view, event)) return true
           if (isPictureBox && boxes.length > 1) return true
+          // an in-line picture is a character of its paragraph (Word: In Line with
+          // Text): a drag moves it to another place in the text, never off the text
+          if (imgBody && isImage && !handle && !node.attrs.imageWrap) {
+            startInlinePictureMove(view, pos, event, 'block', imgBody.querySelector('img'))
+            return true
+          }
           const follow = objectDragFollower?.(view, pos)
 
           const zoomEl = document.querySelector('.doc-zoom') as HTMLElement | null
