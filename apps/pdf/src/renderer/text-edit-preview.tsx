@@ -17,6 +17,7 @@ import { EDIT_FONTS, SYNTHETIC_BOLD_STROKE_EM, systemFontFamily } from '../share
 import type { TextEditInput, TextEditValidation, TextInsertInput } from '../shared/ipc'
 import { reflowOverflows, type TextBlock } from './text-block'
 import { repairUnread } from '../shared/unread-chars'
+import { spliceSeedLooks } from './seed-looks'
 import { blockText, joinBlockLines, layoutBoxParagraphs, measurePt, wrapText } from './text-wrap'
 import type { BoxParagraph } from './text-wrap'
 
@@ -967,6 +968,8 @@ export const repairDraftFromEngine = (d: TextDraft, v: TextEditValidation): Text
     oldText: fixed,
     value: fixed,
     ...(d.foldBase !== undefined ? { foldBase: fixed } : {}),
+    // The display looks follow the chars put back (each takes its neighbour's)
+    ...(d.seedLooks ? { seedLooks: spliceSeedLooks(d.value, d.seedLooks, fixed) } : {}),
   }
 }
 
