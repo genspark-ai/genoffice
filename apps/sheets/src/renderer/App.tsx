@@ -42,6 +42,7 @@ import { installVirtualScrollbar } from './virtual-scrollbar'
 // Excel's scrollbar rail; patched at import, before the first sheet renders
 import './scrollbar-track'
 import { installCanvasResize } from './canvas-resize'
+import { installDarkCanvasFloor } from './dark-canvas-floor'
 import {
   pollUntilReady,
   runHeadlessRendererExport,
@@ -2356,6 +2357,9 @@ export function App({
     // must precede the first render: the filter render module registers at
     // lifecycle Rendered, and Excel draws no outline around a filtered range
     installFilterRangeOutlineSuppression(runtime)
+    // dark mode: white canvas surfaces (the formula bar's editor) land on the
+    // chrome's dark tone instead of inverting to pure black (#2838)
+    installDarkCanvasFloor(runtime)
     installVeryHiddenSheetGuard(runtime, lazyWorkbookRef)
     loadSnapshotIntoUniver(runtime, initialSnapshot, 'new-workbook', 'Untitled')
     univerRef.current = runtime
