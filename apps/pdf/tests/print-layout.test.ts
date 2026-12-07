@@ -273,6 +273,79 @@ describe("the printer's default paper", () => {
   })
 })
 
+describe('reverse order on two sides', () => {
+  const pagesOf = (sheets: ReturnType<typeof planPrintSheets>) =>
+    sheets.map((s) => s.items.map((i) => i.page))
+
+  it('turns over the pieces of paper by hand, each front with its own back', () => {
+    // three pages: paper 1 holds pages 1 / 2, paper 2 holds page 3 / blank
+    expect(
+      pagesOf(planPrintSheets(pages(3), layout({ reverse: true, sidePass: 'front' }))),
+    ).toEqual([[2], [0]])
+    expect(pagesOf(planPrintSheets(pages(3), layout({ reverse: true, sidePass: 'back' })))).toEqual(
+      [[], [1]],
+    )
+    expect(
+      pagesOf(planPrintSheets(pages(4), layout({ reverse: true, sidePass: 'front' }))),
+    ).toEqual([[2], [0]])
+    expect(pagesOf(planPrintSheets(pages(4), layout({ reverse: true, sidePass: 'back' })))).toEqual(
+      [[3], [1]],
+    )
+    expect(
+      pagesOf(
+        planPrintSheets(pages(3), layout({ reverse: true, sidePass: 'back', backReverse: true })),
+      ),
+    ).toEqual([[1], []])
+  })
+
+  it('pairs the sides for a printer that turns the paper itself', () => {
+    expect(pagesOf(planPrintSheets(pages(3), layout({ reverse: true, twoSided: true })))).toEqual([
+      [2],
+      [],
+      [0],
+      [1],
+    ])
+    expect(pagesOf(planPrintSheets(pages(4), layout({ reverse: true, twoSided: true })))).toEqual([
+      [2],
+      [3],
+      [0],
+      [1],
+    ])
+    // one side only: nothing to pair, no blank
+    expect(pagesOf(planPrintSheets(pages(1), layout({ reverse: true, twoSided: true })))).toEqual([
+      [0],
+    ])
+    // in order, two-sided needs no change
+    expect(pagesOf(planPrintSheets(pages(3), layout({ twoSided: true })))).toEqual([[0], [1], [2]])
+    expect(sanitizePrintLayout({ twoSided: true }).twoSided).toBe(true)
+  })
+
+  it('reverses a two-sided booklet by its sheets, each front before its back', () => {
+    expect(pagesOf(planPrintSheets(pages(8), layout({ mode: 'booklet', reverse: true })))).toEqual([
+      [5, 2],
+      [3, 4],
+      [7, 0],
+      [1, 6],
+    ])
+    expect(
+      pagesOf(
+        planPrintSheets(pages(8), layout({ mode: 'booklet', reverse: true, sidePass: 'front' })),
+      ),
+    ).toEqual([
+      [5, 2],
+      [7, 0],
+    ])
+    expect(
+      pagesOf(
+        planPrintSheets(pages(8), layout({ mode: 'booklet', reverse: true, sidePass: 'back' })),
+      ),
+    ).toEqual([
+      [3, 4],
+      [1, 6],
+    ])
+  })
+})
+
 describe('manual two-sided passes', () => {
   const pagesOf = (sheets: ReturnType<typeof planPrintSheets>) =>
     sheets.map((s) => s.items.map((i) => i.page))

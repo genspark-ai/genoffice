@@ -159,6 +159,14 @@ export function usePrintJob(input: PrintJobInput) {
     })
   }
 
+  /** The layout as the chosen printer prints it: two-sided output pairs the sheets */
+  const sheetLayoutFor = (layout: PrintLayout): PrintLayout =>
+    layout.mode !== 'booklet' &&
+    printDuplex !== 'simplex' &&
+    (printDevice !== PRINT_SYSTEM_DIALOG || manualDuplex)
+      ? { ...layout, twoSided: true }
+      : layout
+
   /** Print: save first (markups/forms/page ops all into the file), then reload from the file to render, avoiding a destroyed old doc */
   // Synchronous re-entry guard: the menu accelerator and the renderer's own ⌘P can both
   // fire, and the `printing` state only updates after the async flush has started
@@ -188,7 +196,7 @@ export function usePrintJob(input: PrintJobInput) {
               ? { media: printLayout.paper }
               : {}),
           }
-    const layout = layoutLocked ? DEFAULT_PRINT_LAYOUT : printLayout
+    const layout = layoutLocked ? DEFAULT_PRINT_LAYOUT : sheetLayoutFor(printLayout)
     // a booklet's landscape sheets turn over on their short edge
     const sheetJob =
       job && layout.mode === 'booklet' && layout.bookletSubset === 'both'
@@ -322,8 +330,9 @@ export function usePrintJob(input: PrintJobInput) {
   // laid-out sheets the main process writes for this view (the same file the
   // raster print route reads). Rebuilt a moment after the last change.
   const [printPreview, setPrintPreview] = useState<PrintPreviewSource | null>(null)
+  const previewLayout = sheetLayoutFor(printLayout)
   const previewKey = printDlg
-    ? JSON.stringify([filePath, printLayout, printMode, printInput, printParity, layoutLocked])
+    ? JSON.stringify([filePath, previewLayout, printMode, printInput, printParity, layoutLocked])
     : ''
   useEffect(() => {
     if (!previewKey) return
@@ -334,12 +343,12 @@ export function usePrintJob(input: PrintJobInput) {
         setPrintPreview(null)
         return
       }
-      if (isPlainLayout(printLayout)) {
+      if (isPlainLayout(previewLayout)) {
         setPrintPreview({ path: filePath, pages, version: Date.now() })
         return
       }
       void window.pdfApi
-        .imposePrint({ path: filePath, ...(wholeDocument ? {} : { pages }), layout: printLayout })
+        .imposePrint({ path: filePath, ...(wholeDocument ? {} : { pages }), layout: previewLayout })
         .then((r) => {
           if (stale) return
           setPrintPreview(r.ok ? { path: r.path, version: Date.now() } : null)
@@ -378,7 +387,7 @@ export function usePrintJob(input: PrintJobInput) {
       const r = await window.pdfApi.saveImposedPdf({
         path: filePath,
         ...(wholeDocument ? {} : { pages: subset }),
-        layout: printLayout,
+        layout: sheetLayoutFor(printLayout),
         suggestedName: `${base}-${printLayout.mode}.pdf`,
       })
       if (!r.ok) opFailed(r.error)

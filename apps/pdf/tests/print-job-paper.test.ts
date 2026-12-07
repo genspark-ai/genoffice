@@ -107,6 +107,28 @@ describe('print dialog paper', () => {
     })
   })
 
+  it('sends a reversed two-sided print with its sheets paired', async () => {
+    const printImposed = vi.fn(async () => ({ ok: true }))
+    const api = mount({
+      paperSizes: async () => ({ sizes: [A4], defaultName: 'A4' }),
+      printerDuplex: async () => true,
+      printImposed,
+    })
+    act(() => api().choosePrinter('Office'))
+    act(() => api().openPrintDlg())
+    await settle()
+    act(() => {
+      api().setPrintDuplex('longEdge')
+      api().setPrintLayout((l) => ({ ...l, reverse: true }))
+    })
+    act(() => api().confirmPrint())
+    await settle()
+    expect((printImposed.mock.calls[0] as unknown[])[0]).toMatchObject({
+      duplex: 'longEdge',
+      layout: { reverse: true, twoSided: true },
+    })
+  })
+
   it('ignores the papers and duplex of a printer switched away from before they arrive', async () => {
     const papers = new Map<string, Deferred<{ sizes: PaperSize[]; defaultName?: string }>>()
     const duplex = new Map<string, Deferred<boolean | null>>()
