@@ -1,8 +1,9 @@
-/** Paragraph clustering over the per-page search-index items (PDF user space).
+/** Text-box clustering over the per-page search-index items (PDF user space).
     Lines first (baseline bucketing, split at column gutters), then paragraphs
-    (leading + x-overlap + font-size heuristics). Deliberately conservative:
-    splitting a paragraph in two is recoverable (line-level editing still works),
-    merging across columns is not. */
+    (leading + x-overlap + font-size heuristics), then boxes: stacks of paragraphs
+    on one left edge, whose paragraph starts become the box's breaks. Deliberately
+    conservative: splitting a box in two is recoverable (line-level editing still
+    works), merging across columns is not. */
 
 import type { PageEntry } from './search'
 
@@ -34,6 +35,9 @@ export interface TextBlock {
   breaks?: number[]
 }
 
+/** A drawn rule, [x1, y1, x2, y2] in PDF user space (y-up) */
+export type PageRule = readonly [number, number, number, number]
+
 interface Frag {
   x: number
   y: number
@@ -45,6 +49,10 @@ interface Frag {
 
 /** Left/right/center edge agreement tolerance, in font sizes */
 const EDGE_TOL_EM = 0.6
+/** Widest baseline gap between stacked paragraphs of one box, in font sizes */
+const MAX_STACK_GAP_EM = 5.5
+/** Line widths within ± this (pt) of each other mark a table column */
+const TABLE_WIDTH_TOL = 0.5
 /** Widest first-line or hanging indent a left-set paragraph carries, in font sizes */
 const MAX_INDENT_EM = 2.5
 
@@ -185,7 +193,9 @@ export function reflowOverflows(
   })
 }
 
-export function groupPageBlocks(entry: PageEntry): TextBlock[] {
+/** The page's text boxes. `rules` are the page's drawn rules: a horizontal rule
+    between two lines keeps them in separate boxes. */
+export function groupPageBlocks(entry: PageEntry, rules: readonly PageRule[] = []): TextBlock[] {
   const frags: Frag[] = []
   for (const it of entry.items) {
     if (it.rot || !(it.w > 0) || !(it.h > 0)) continue
@@ -241,6 +251,7 @@ export function groupPageBlocks(entry: PageEntry): TextBlock[] {
       // Over-merges this causes are undone by the outlier re-split below.
       const maxGap = p.leads.length ? median(p.leads) * 1.5 : fs * 2.5
       if (gap > maxGap) continue
+      if (rules.length && ruleBetween(last, ln, rules)) continue
       let x1 = Infinity
       let x2 = -Infinity
       for (const l of p.lines) {
@@ -261,103 +272,248 @@ export function groupPageBlocks(entry: PageEntry): TextBlock[] {
     } else open.push({ lines: [ln], leads: [] })
   }
 
-  // Split after paragraph-final short lines: adjacent paragraphs that share
-  // leading, font size and x-extent (labeled footer paragraphs, stacked body
-  // paragraphs, list items) are indistinguishable by leading alone. A real wrap
-  // leaves at most the next line's first wrap-unit unfilled, so an internal
-  // line falling shorter than that is a paragraph end, not a wrapped line.
-  // Left-set text only: centered/right-set lines are ragged on the right by design.
-  // A line that a wrap cannot explain starts a new paragraph too (startsNewParagraph).
-  for (let i = open.length - 1; i >= 0; i--) {
-    const p = open[i]!
-    if (p.lines.length < 2) continue
-    let x1 = Infinity
-    let x2 = -Infinity
-    for (const l of p.lines) {
-      x1 = Math.min(x1, l.rect[0])
-      x2 = Math.max(x2, l.rect[2])
+  // Paragraphs inside each group, then boxes: stacks of paragraphs that share a
+  // left edge, font size and column. Each box lists its paragraph starts as breaks.
+  const paras = open.flatMap(splitParagraphs)
+  return stackParagraphs(paras, lines, rules).flatMap(splitTableColumn).map(toBlock)
+}
+
+const extent = (lines: BlockLine[]): [number, number, number, number] => {
+  let x1 = Infinity
+  let y1 = Infinity
+  let x2 = -Infinity
+  let y2 = -Infinity
+  for (const l of lines) {
+    x1 = Math.min(x1, l.rect[0])
+    y1 = Math.min(y1, l.rect[1])
+    x2 = Math.max(x2, l.rect[2])
+    y2 = Math.max(y2, l.rect[3])
+  }
+  return [x1, y1, x2, y2]
+}
+
+const lineWidth = (l: BlockLine): number => l.rect[2] - l.rect[0]
+
+const blockFontSize = (lines: BlockLine[]): number =>
+  dominant(lines.map((l) => [l.fontSize, lineWidth(l)]))
+
+/** Whether a drawn horizontal rule separates `upper` from the line below it: the
+    rule is (near-)horizontal, sits in the space between the upper line's rect
+    bottom and the lower line's rect top, and runs under both lines. An underline
+    sits inside the upper line's descender strip and does not count. */
+function ruleBetween(upper: BlockLine, lower: BlockLine, rules: readonly PageRule[]): boolean {
+  for (const [ax, ay, bx, by] of rules) {
+    const rx1 = Math.min(ax, bx)
+    const rx2 = Math.max(ax, bx)
+    if (Math.abs(by - ay) > Math.max(1, (rx2 - rx1) * 0.02)) continue
+    const ry = (ay + by) / 2
+    if (ry > upper.rect[1] || ry < lower.rect[3]) continue
+    const under = (l: BlockLine) => Math.min(rx2, l.rect[2]) - Math.max(rx1, l.rect[0]) > 0
+    if (under(upper) && under(lower)) return true
+  }
+  return false
+}
+
+/** One attachment group's paragraphs, top to bottom. A line opens a paragraph
+    after a paragraph-final short line, when a wrap cannot explain it
+    (startsNewParagraph), or at a leading jump. */
+function splitParagraphs(p: Para): Para[] {
+  const n = p.lines.length
+  if (n < 2) return [p]
+  let x1 = Infinity
+  let x2 = -Infinity
+  for (const l of p.lines) {
+    x1 = Math.min(x1, l.rect[0])
+    x2 = Math.max(x2, l.rect[2])
+  }
+  const fs = blockFontSize(p.lines)
+  const leftSet = inferAlign(p.lines, x1, x2, fs) === 'left'
+
+  // Paragraph-final short lines: adjacent paragraphs that share leading, font
+  // size and x-extent (labeled footer paragraphs, stacked body paragraphs, list
+  // items) are indistinguishable by leading alone. A real wrap leaves at most the
+  // next line's first wrap-unit unfilled, so an internal line falling shorter
+  // than that is a paragraph end, not a wrapped line. Left-set text only:
+  // centered/right-set lines are ragged on the right by design. A line that a
+  // wrap cannot explain starts a new paragraph too (startsNewParagraph).
+  const wrapEnd = new Array<boolean>(n).fill(false)
+  let start = 0
+  for (let j = 1; j < n; j++) {
+    const prev = p.lines[j - 1]!
+    const ln = p.lines[j]!
+    const shortfall = x2 - prev.rect[2]
+    if (
+      (leftSet && shortfall > firstTokenWidth(ln.text, ln.fontSize) + ln.fontSize * 1.5) ||
+      startsNewParagraph(p.lines.slice(start, j), ln, fs, leftSet, x2)
+    ) {
+      wrapEnd[j] = true
+      start = j
     }
-    const fs = dominant(p.lines.map((l) => [l.fontSize, l.rect[2] - l.rect[0]]))
-    const leftSet = inferAlign(p.lines, x1, x2, fs) === 'left'
-    const parts: Para[] = []
-    let cur: Para = { lines: [p.lines[0]!], leads: [] }
-    for (let j = 1; j < p.lines.length; j++) {
-      const prev = p.lines[j - 1]!
-      const ln = p.lines[j]!
-      const shortfall = x2 - prev.rect[2]
-      if (
-        (leftSet && shortfall > firstTokenWidth(ln.text, ln.fontSize) + ln.fontSize * 1.5) ||
-        startsNewParagraph(cur.lines, ln, fs, leftSet, x2)
-      ) {
-        parts.push(cur)
-        cur = { lines: [ln], leads: [] }
-      } else {
-        cur.leads.push(p.leads[j - 1]!)
-        cur.lines.push(ln)
-      }
-    }
-    parts.push(cur)
-    if (parts.length > 1) open.splice(i, 1, ...parts)
   }
 
-  // Re-split where an internal gap is an outlier against the paragraph's own
-  // (lower-)median leading: the generous bootstrap can glue a stray same-size
-  // line (a heading, a list row) to the paragraph below, but real paragraphs
-  // keep a consistent leading, so a boundary shows up as a jump. Two-line
-  // groups have no consensus leading and fall back to a font-size cap.
-  const split: Para[] = []
-  for (const p of open) {
-    if (p.leads.length === 0) {
-      split.push(p)
-      continue
-    }
-    if (p.leads.length === 1) {
-      // A 2-line group has no internal consensus to compare against; fall back to
-      // the font size: designed leading tops out around 2× (CJK body text), so a
-      // lone gap beyond that is the generous bootstrap gluing a stray line
-      const fs = Math.max(p.lines[0]!.fontSize, p.lines[1]!.fontSize)
-      if (p.leads[0]! > fs * 2.1) {
-        split.push({ lines: [p.lines[0]!], leads: [] }, { lines: [p.lines[1]!], leads: [] })
-      } else split.push(p)
-      continue
-    }
-    const med = lowMedian(p.leads)
-    let cur: Para = { lines: [p.lines[0]!], leads: [] }
-    for (let i = 1; i < p.lines.length; i++) {
-      const lead = p.leads[i - 1]!
+  // Leading jumps, judged inside each piece the pass above left: an internal gap
+  // that is an outlier against the piece's own (lower-)median leading. The
+  // generous bootstrap can glue a stray same-size line (a heading, a list row) to
+  // the paragraph below, but real paragraphs keep a consistent leading, so a
+  // boundary shows up as a jump. Two-line pieces have no consensus leading and
+  // fall back to a font-size cap.
+  const jump = new Array<boolean>(n).fill(false)
+  start = 0
+  for (let j = 1; j <= n; j++) {
+    if (j < n && !wrapEnd[j]) continue
+    const leads = p.leads.slice(start, j - 1)
+    if (leads.length === 1) {
+      // Designed leading tops out around 2× (CJK body text), so a lone gap beyond
+      // that is the generous bootstrap gluing a stray line
+      const size = Math.max(p.lines[start]!.fontSize, p.lines[start + 1]!.fontSize)
+      if (leads[0]! > size * 2.1) jump[start + 1] = true
+    } else if (leads.length > 1) {
+      const med = lowMedian(leads)
       // Paragraph spacing of a third of the leading (6pt after 14pt lines) is a
       // boundary; baselines inside one paragraph drift far less
-      if (lead > med * 1.25) {
-        split.push(cur)
-        cur = { lines: [p.lines[i]!], leads: [] }
-      } else {
-        cur.leads.push(lead)
-        cur.lines.push(p.lines[i]!)
-      }
+      for (let k = start + 1; k < j; k++) if (p.leads[k - 1]! > med * 1.25) jump[k] = true
     }
-    split.push(cur)
+    start = j
   }
 
-  return split.map((p) => {
-    let x1 = Infinity
-    let y1 = Infinity
-    let x2 = -Infinity
-    let y2 = -Infinity
-    for (const l of p.lines) {
-      x1 = Math.min(x1, l.rect[0])
-      y1 = Math.min(y1, l.rect[1])
-      x2 = Math.max(x2, l.rect[2])
-      y2 = Math.max(y2, l.rect[3])
+  // A run at one even leading where most lines end short is a stack of hard
+  // lines (an address, a contact or signature block), not wrapped prose, which
+  // leaves at most one short line per paragraph. Its remaining lines are hard
+  // lines too: the email under "Indonesia" in an address is one token as wide as
+  // the block, so no wrap test can tell it from a wrapped long word.
+  start = 0
+  for (let j = 1; j <= n; j++) {
+    if (j < n && !jump[j]) continue
+    let ends = 0
+    for (let k = start + 1; k < j; k++) if (wrapEnd[k]) ends++
+    if (ends * 2 > j - 1 - start) for (let k = start + 1; k < j; k++) wrapEnd[k] = true
+    start = j
+  }
+
+  const parts: Para[] = []
+  let cur: Para = { lines: [p.lines[0]!], leads: [] }
+  for (let j = 1; j < n; j++) {
+    if (wrapEnd[j] || jump[j]) {
+      parts.push(cur)
+      cur = { lines: [p.lines[j]!], leads: [] }
+    } else {
+      cur.leads.push(p.leads[j - 1]!)
+      cur.lines.push(p.lines[j]!)
     }
-    const fontSize = dominant(p.lines.map((l) => [l.fontSize, l.rect[2] - l.rect[0]]))
-    return {
-      rect: [x1, y1, x2, y2],
-      fontSize,
-      lineHeight: p.leads.length ? median(p.leads) : fontSize * 1.2,
-      align: inferAlign(p.lines, x1, x2, fontSize),
-      lines: p.lines,
+  }
+  parts.push(cur)
+  return parts
+}
+
+interface Stack {
+  paras: Para[]
+  rect: [number, number, number, number]
+  /** Left-set: only left-set paragraphs stack */
+  left: boolean
+}
+
+/** Stack paragraphs (top to bottom) into boxes. A paragraph joins the box above
+    when its left edge matches the box's (ragged right edges do not matter), both
+    are left-set, its first baseline is at most MAX_STACK_GAP_EM font sizes below
+    the box's last, the font sizes agree, no drawn rule separates them, and the
+    grown box would cover no other line — so a neighbouring column on the same
+    baselines keeps its own box, and no box spans a heading or a column. */
+function stackParagraphs(paras: Para[], lines: BlockLine[], rules: readonly PageRule[]): Para[][] {
+  const order = paras
+    .map((p) => {
+      const rect = extent(p.lines)
+      const left = inferAlign(p.lines, rect[0], rect[2], blockFontSize(p.lines)) === 'left'
+      return { p, rect, left }
+    })
+    .sort((a, b) => b.p.lines[0]!.y - a.p.lines[0]!.y || a.rect[0] - b.rect[0])
+  const owner = new Map<BlockLine, Stack>()
+  const stacks: Stack[] = []
+  for (const { p, rect, left } of order) {
+    const first = p.lines[0]!
+    let best: Stack | null = null
+    let bestGap = Infinity
+    for (const s of stacks) {
+      if (!left || !s.left) continue
+      const lastPara = s.paras[s.paras.length - 1]!
+      const last = lastPara.lines[lastPara.lines.length - 1]!
+      const gap = last.y - first.y
+      const fs = Math.max(last.fontSize, first.fontSize)
+      if (!(gap > 0) || gap > fs * MAX_STACK_GAP_EM || gap >= bestGap) continue
+      // Mixed sizes stay apart: rebuilding a box redraws it at one font size, so
+      // a heading merged into its body would come back at the body's size
+      if (Math.abs(last.fontSize - first.fontSize) > fs * 0.1) continue
+      if (Math.abs(s.rect[0] - rect[0]) > fs * EDGE_TOL_EM) continue
+      if (rules.length && ruleBetween(last, first, rules)) continue
+      const x1 = Math.min(s.rect[0], rect[0])
+      const x2 = Math.max(s.rect[2], rect[2])
+      const top = s.paras[0]!.lines[0]!.y
+      const bottom = p.lines[p.lines.length - 1]!.y
+      const covers = lines.some((l) => {
+        const o = owner.get(l)
+        if (o === s || p.lines.includes(l)) return false
+        const tol = l.fontSize * 0.3
+        return (
+          l.y < top + tol &&
+          l.y > bottom - tol &&
+          Math.min(x2, l.rect[2]) - Math.max(x1, l.rect[0]) > 0
+        )
+      })
+      if (covers) continue
+      best = s
+      bestGap = gap
     }
-  })
+    if (best) {
+      best.paras.push(p)
+      best.rect = [
+        Math.min(best.rect[0], rect[0]),
+        Math.min(best.rect[1], rect[1]),
+        Math.max(best.rect[2], rect[2]),
+        Math.max(best.rect[3], rect[3]),
+      ]
+      for (const l of p.lines) owner.set(l, best)
+    } else {
+      const s: Stack = { paras: [p], rect, left }
+      stacks.push(s)
+      for (const l of p.lines) owner.set(l, s)
+    }
+  }
+  return stacks.map((s) => s.paras)
+}
+
+/** A stack of two or more lines that all share one width is a table column, not
+    text: each line becomes its own box. One differing width keeps the stack. */
+function splitTableColumn(paras: Para[]): Para[][] {
+  const lines = paras.flatMap((p) => p.lines)
+  if (lines.length < 2) return [paras]
+  const widths = lines.map(lineWidth)
+  if (Math.max(...widths) - Math.min(...widths) > TABLE_WIDTH_TOL * 2) return [paras]
+  return lines.map((l) => [{ lines: [l], leads: [] }])
+}
+
+function toBlock(paras: Para[]): TextBlock {
+  const lines = paras.flatMap((p) => p.lines)
+  const rect = extent(lines)
+  const fontSize = blockFontSize(lines)
+  const breaks: number[] = []
+  let at = 0
+  for (const p of paras) {
+    if (at > 0) breaks.push(at)
+    at += p.lines.length
+  }
+  // Dominant leading: the paragraphs' own line pitch; a box of one-line
+  // paragraphs (an address) has only the pitch between them
+  const inner = paras.flatMap((p) => p.leads)
+  const all = lines.slice(1).map((l, i) => lines[i]!.y - l.y)
+  const leads = inner.length ? inner : all
+  return {
+    rect,
+    fontSize,
+    lineHeight: leads.length ? median(leads) : fontSize * 1.2,
+    // Paragraphs stack only on a shared left edge, so a box of several is left-set
+    align: paras.length > 1 ? 'left' : inferAlign(lines, rect[0], rect[2], fontSize),
+    lines,
+    ...(breaks.length ? { breaks } : {}),
+  }
 }
 
 /** Whether `ln` cannot be a wrapped continuation of the paragraph `lines` (top to
