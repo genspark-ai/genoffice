@@ -83,8 +83,9 @@ export const vi = {
   dlgQueriesKindOther: 'Kết nối dữ liệu',
   dlgQueriesLoaded: '{rows} hàng → {target}',
   dlgQueriesConnectionOnly: 'Chỉ kết nối',
+  dlgQueriesRefresh: 'Làm mới',
   dlgQueriesNote:
-    'Chưa hỗ trợ làm mới truy vấn. Truy vấn vẫn được giữ trong tệp nên Excel vẫn làm mới được; các hàng hiển thị là kết quả lưu gần nhất.',
+    'Các truy vấn không làm mới được ở đây vẫn được giữ trong tệp nên Excel vẫn có thể làm mới chúng.',
   dlgQueriesGoHint: 'Bấm để chọn các hàng đã tải',
   dlgQueriesError: 'Không đọc được các kết nối của sổ làm việc: {error}',
   dlgPasteSpecialTitle: 'Dán đặc biệt',

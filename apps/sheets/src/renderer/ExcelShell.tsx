@@ -1388,6 +1388,8 @@ export function ExcelShell({
         <QueriesDialog
           load={onReadWorkbookQueries}
           onGo={onGoToReference}
+          refreshable={queryConnections}
+          onRefresh={(connectionId) => onCommand(`query-refresh:${connectionId}`)}
           onClose={() => setShowQueries(false)}
         />
       )}

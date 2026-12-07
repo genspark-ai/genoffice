@@ -80,8 +80,8 @@ export const zhTW = {
   dlgQueriesKindOther: '資料連線',
   dlgQueriesLoaded: '{rows} 列 → {target}',
   dlgQueriesConnectionOnly: '僅連線',
-  dlgQueriesNote:
-    '尚不支援重新整理查詢。查詢保存在檔案中，Excel 仍可重新整理；這裡顯示的是上次儲存的結果。',
+  dlgQueriesRefresh: '重新整理',
+  dlgQueriesNote: '此處無法重新整理的查詢會保留在檔案中，Excel 仍可重新整理。',
   dlgQueriesGoHint: '按一下以選取載入的列',
   dlgQueriesError: '無法讀取活頁簿的連線：{error}',
   dlgPasteSpecialTitle: '選擇性貼上',
