@@ -524,6 +524,7 @@ import {
 import { IRenderManagerService as PageLayoutRenderManager } from '@univerjs/engine-render'
 import { assemblePrintHtml, PrintError } from './print-html'
 import type { PageLayoutResult } from './PageLayoutView'
+import { usePageLayout } from './use-page-layout'
 import {
   csvNeutralizeFormulasEnabled,
   handleExportCsv as handleExportCsvImpl,
@@ -1021,87 +1022,20 @@ export function App({
   // View ▸ Page Layout: the active sheet as printed pages over the grid
   const [pageLayoutView, setPageLayoutView] = useState(false)
   const [showRuler, setShowRuler] = useState(true)
-  const [pageLayoutResult, setPageLayoutResult] = useState<PageLayoutResult | null>(null)
-  const [pageLayoutRevision, setPageLayoutRevision] = useState(0)
-  const [pageLayoutActiveCell, setPageLayoutActiveCell] = useState<{
-    row: number
-    column: number
-  } | null>(null)
   // Page Layout follows the sheet: a change to cells, rows or page setup lays
   // the pages out again, and the selection is outlined where it prints
-  useEffect(() => {
-    if (!pageLayoutView) return
-    const runtime = univerRef.current
-    if (!runtime) return
-    let timer = 0
-    const readActive = () => {
-      const range = runtime.univerAPI.getActiveWorkbook()?.getActiveRange()
-      if (!range) return
-      const row = range.getRow()
-      const column = range.getColumn()
-      setPageLayoutActiveCell((prev) =>
-        prev && prev.row === row && prev.column === column ? prev : { row, column },
-      )
-    }
-    readActive()
-    const subscription = runtime.univerAPI.onCommandExecuted((command: { id?: string }) => {
-      const id = command?.id ?? ''
-      if (id === 'sheet.operation.set-selections') readActive()
-      if (!id.includes('.mutation.') || id === SET_FROZEN_MUTATION) return
-      window.clearTimeout(timer)
-      timer = window.setTimeout(() => setPageLayoutRevision((n) => n + 1), 400)
-    })
-    return () => {
-      window.clearTimeout(timer)
-      subscription?.dispose?.()
-    }
-  }, [pageLayoutView])
-  useEffect(() => {
-    if (!pageLayoutView) return
-    let live = true
-    const timer = window.setTimeout(() => {
-      void (async () => {
-        const host = await openPrintPreviewHost(pageLayoutContext())
-        if (!live) return
-        if (!host) {
-          setPageLayoutResult({ ok: false, message: t('appPageLayoutUnavailable') })
-          return
-        }
-        try {
-          const job = await host.buildJob('active', {})
-          const document = job.documents[0]
-          if (!live) return
-          if (!document) {
-            setPageLayoutResult({ ok: false, message: t('appPrintNothing') })
-            return
-          }
-          setPageLayoutResult({
-            ok: true,
-            build: {
-              html: assemblePrintHtml(job.documents).html,
-              pages: document.pages.map((record) => record.page),
-              paper: document.paper,
-              margins: document.margins,
-            },
-          })
-        } catch (error) {
-          if (!live) return
-          if (!(error instanceof PrintError)) console.error('Page Layout failed', error)
-          setPageLayoutResult({
-            ok: false,
-            message: error instanceof PrintError ? error.message : t('appPageLayoutUnavailable'),
-          })
-        }
-      })()
-    }, 150)
-    return () => {
-      live = false
-      window.clearTimeout(timer)
-    }
-    // pageLayoutContext and t are rebuilt every render; the inputs that change
-    // the pages are the view, the sheet, the cells (revision) and page setup (journal)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pageLayoutView, pageLayoutRevision, activeSheetId, pendingEdits])
+  const {
+    result: pageLayoutResult,
+    setResult: setPageLayoutResult,
+    activeCell: pageLayoutActiveCell,
+    setActiveCell: setPageLayoutActiveCell,
+  } = usePageLayout({
+    active: pageLayoutView,
+    getRuntime: () => univerRef.current,
+    sheetId: activeSheetId,
+    journalSize: pendingEdits,
+    build: buildPageLayout,
+  })
   const splitRef = useRef<SplitController | null>(null)
   const [linksOpen, setLinksOpen] = useState(false)
   const [linkStatuses, setLinkStatuses] = useState<ExternalLinkRow[]>([])
@@ -7002,6 +6936,32 @@ export function App({
       )}
     </>
   )
+
+  /** the active sheet laid out as printed pages, for View ▸ Page Layout */
+  async function buildPageLayout(): Promise<PageLayoutResult> {
+    const host = await openPrintPreviewHost(pageLayoutContext())
+    if (!host) return { ok: false, message: t('appPageLayoutUnavailable') }
+    try {
+      const job = await host.buildJob('active', {})
+      const document = job.documents[0]
+      if (!document) return { ok: false, message: t('appPrintNothing') }
+      return {
+        ok: true,
+        build: {
+          html: assemblePrintHtml(job.documents).html,
+          pages: document.pages.map((record) => record.page),
+          paper: document.paper,
+          margins: document.margins,
+        },
+      }
+    } catch (error) {
+      if (!(error instanceof PrintError)) console.error('Page Layout failed', error)
+      return {
+        ok: false,
+        message: error instanceof PrintError ? error.message : t('appPageLayoutUnavailable'),
+      }
+    }
+  }
 
   /** the grid canvas Page Layout covers (the formula bar and sheet tabs stay usable) */
   function gridCanvas(): HTMLElement | null {
