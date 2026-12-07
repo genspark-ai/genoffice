@@ -1,5 +1,5 @@
 import { Extension } from '@tiptap/core'
-import { Plugin, PluginKey, type Transaction } from '@tiptap/pm/state'
+import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { TableMap, isInTable } from '@tiptap/pm/tables'
 import type { CellBorder, CellBorders } from '@genoffice/docx-engine'
@@ -67,8 +67,24 @@ function cellAt(view: EditorView, el: Element | null) {
 }
 
 /**
- * Draws the pen on one side of a cell and on the neighbour sharing that edge,
- * and returns the transaction. `stroke` is the first transaction of the same
+ * Whether the editor would take `tr` as an edit of its own: every
+ * filterTransaction hook (editing restrictions, locked sections, the
+ * streaming tail) passes it as it stands, before a drag's meta joins it to the
+ * stroke. A guard lets an appended transaction through as the follow-up of an
+ * edit it already allowed, so each edge is judged here, unjoined.
+ */
+function allowedAsEdit(state: EditorState, tr: Transaction): boolean {
+  return state.plugins.every((plugin) => {
+    const filter = plugin.spec.filterTransaction
+    return !filter || filter.call(plugin, tr, state)
+  })
+}
+
+/**
+ * Draws the pen on one side of a cell and on the neighbour sharing that edge.
+ * Returns the transaction when it was applied, null when the editor refused
+ * it (restricted editing, a locked section): a refused edge changes nothing
+ * and starts no stroke. `stroke` is the first applied transaction of the same
  * drag: the history joins the later ones to it, so one drag undoes as one
  * step whatever cells it crossed (the history alone only merges edits that
  * touch each other).
@@ -79,7 +95,7 @@ export function paintEdge(
   side: Side,
   pen: CellBorder,
   stroke: Transaction | null = null,
-): Transaction {
+): Transaction | null {
   const { state } = view
   const $cell = state.doc.resolve(cellPos)
   const table = $cell.node(-1)
@@ -106,9 +122,10 @@ export function paintEdge(
     for (let r = rect.top; r < rect.bottom; r++) across.push(r * map.width + rect.right)
   for (const pos of new Set(across.map((index) => map.map[index])))
     setSide(tableStart + pos, OPPOSITE[side])
+  if (!allowedAsEdit(state, tr)) return null
   if (stroke) tr = tr.setMeta('appendedTransaction', stroke)
   view.dispatch(tr)
-  return tr
+  return view.state.doc === state.doc ? null : tr
 }
 
 /** turns the Border Painter on or off and redraws its pointer */
@@ -154,6 +171,7 @@ export const TableBorderPainterExtension = Extension.create<object, TableBorderP
       if (key !== last) {
         last = key
         const tr = paintEdge(view, hit.pos, side, storage.pen, stroke)
+        // only an edge the editor took starts the stroke the rest joins
         stroke ??= tr
       }
       return true
