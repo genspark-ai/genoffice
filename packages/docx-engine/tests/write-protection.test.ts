@@ -350,7 +350,10 @@ describe('removePersonalInformation', () => {
       '<Relationship Id="rId41" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>'
     const datedComments = {
       ...commentsPart,
-      xml: commentsPart.xml.replace('w:initials="ZS"', 'w:initials="ZS" w:date="2026-01-01T00:00:00Z"'),
+      xml: commentsPart.xml.replace(
+        'w:initials="ZS"',
+        'w:initials="ZS" w:date="2026-01-01T00:00:00Z"',
+      ),
     }
     const picker =
       '<w:sdt><w:sdtPr><w:date w:fullDate="2026-02-03T00:00:00Z"><w:dateFormat w:val="d/M/yyyy"/></w:date></w:sdtPr>' +

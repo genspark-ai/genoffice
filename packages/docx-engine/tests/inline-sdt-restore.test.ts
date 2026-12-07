@@ -32,7 +32,9 @@ describe('inline content controls of a rewritten paragraph', () => {
   it('a dropdown and a date picker come back around their text after another word changed', () => {
     // what the generator writes for the edited paragraph: plain runs only
     const rewritten =
-      '<w:p>' + run('Skema hibah Penelitian Dasar diajukan pada 5 Desember 2026 oleh tim pengusul.') + '</w:p>'
+      '<w:p>' +
+      run('Skema hibah Penelitian Dasar diajukan pada 5 Desember 2026 oleh tim pengusul.') +
+      '</w:p>'
     const out = restoreParagraphControls(original, rewritten)
     expect(out).toContain(sdt(drop, run('Penelitian Dasar')))
     expect(out).toContain(sdt(date, run('5 Desember 2026')))
@@ -43,7 +45,8 @@ describe('inline content controls of a rewritten paragraph', () => {
 
   it('an empty control goes back to where it stood', () => {
     const props = '<w:sdtPr><w:tag w:val="goog_rdk_0"/><w:id w:val="7"/></w:sdtPr>'
-    const before = '<w:p>' + run('Judul ') + `<w:sdt>${props}<w:sdtContent/></w:sdt>` + run('naskah') + '</w:p>'
+    const before =
+      '<w:p>' + run('Judul ') + `<w:sdt>${props}<w:sdtContent/></w:sdt>` + run('naskah') + '</w:p>'
     const after = '<w:p>' + run('Judul naskah baru') + '</w:p>'
     const out = restoreParagraphControls(before, after)
     expect(out).toContain(`<w:sdt>${props}<w:sdtContent/></w:sdt>`)
@@ -53,7 +56,9 @@ describe('inline content controls of a rewritten paragraph', () => {
 
   it('a control whose own text the user changed is not wrapped around other text', () => {
     const rewritten =
-      '<w:p>' + run('Skema hibah Penelitian Terapan diajukan pada 5 Desember 2026 oleh pengusul.') + '</w:p>'
+      '<w:p>' +
+      run('Skema hibah Penelitian Terapan diajukan pada 5 Desember 2026 oleh pengusul.') +
+      '</w:p>'
     const out = restoreParagraphControls(original, rewritten)
     expect(out).not.toContain('w:dropDownList')
     expect(out).toContain(sdt(date, run('5 Desember 2026')))
@@ -71,8 +76,10 @@ describe('inline content controls of a rewritten paragraph', () => {
     expect(restoreParagraphControls(original, original)).toBe(original)
   })
 
-  it('saveDocx keeps a form paragraph\'s controls when the paragraph is edited', async () => {
-    const parsed = await parseDocx(await buildDocx({ bodyXml: original + '<w:p>' + run('Paragraf kedua.') + '</w:p>' }))
+  it("saveDocx keeps a form paragraph's controls when the paragraph is edited", async () => {
+    const parsed = await parseDocx(
+      await buildDocx({ bodyXml: original + '<w:p>' + run('Paragraf kedua.') + '</w:p>' }),
+    )
     const p0 = parsed.blocks.find((b) => b.docxIndex === 0)!
     expect(p0.inlineContentControls?.length).toBe(2)
     // the editor rewrites the first paragraph from its model
@@ -80,7 +87,14 @@ describe('inline content controls of a rewritten paragraph', () => {
       {
         kind: 'generated',
         docxIndex: 0,
-        block: { kind: 'paragraph', runs: [{ text: 'Skema hibah Penelitian Dasar diajukan pada 5 Desember 2026 oleh tim pengusul.' }] },
+        block: {
+          kind: 'paragraph',
+          runs: [
+            {
+              text: 'Skema hibah Penelitian Dasar diajukan pada 5 Desember 2026 oleh tim pengusul.',
+            },
+          ],
+        },
       } as never,
       { kind: 'original', docxIndex: 1 },
     ])

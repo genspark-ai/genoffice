@@ -66,12 +66,15 @@ function inlineControls(pXml: string): LostControl[] {
   const ranges = sdtRanges(pXml)
   for (const r of ranges) {
     // nested inside another inline control: the outer one carries it
-    if (ranges.some((o) => o !== r && o.openStart < r.openStart && o.closeEnd > r.closeEnd)) continue
+    if (ranges.some((o) => o !== r && o.openStart < r.openStart && o.closeEnd > r.closeEnd))
+      continue
     const content = pXml.slice(r.openEnd, r.closeStart)
     if (/<w:p[\s/>]|<w:tbl[\s>]/.test(content)) continue
     const shell = pXml.slice(r.openStart, r.openEnd)
     const props = (shell.match(/<w:sdtPr\b[\s\S]*?<\/w:sdtPr>|<w:sdtPr\s*\/>/) ?? [''])[0]
-    const endProps = (shell.match(/<w:sdtEndPr\b[\s\S]*?<\/w:sdtEndPr>|<w:sdtEndPr\s*\/>/) ?? [''])[0]
+    const endProps = (shell.match(/<w:sdtEndPr\b[\s\S]*?<\/w:sdtEndPr>|<w:sdtEndPr\s*\/>/) ?? [
+      '',
+    ])[0]
     const text = textOf(content)
     // a picture or other text-less content cannot be found again by its text
     if (text === '' && /<w:r[\s>]/.test(content)) continue
@@ -104,7 +107,13 @@ function children(pXml: string): Child[] {
       childStart = m.index
       childName = m[2]!
       if (selfClosing) {
-        out.push({ start: m.index, end: m.index + m[0].length, textStart: text, textEnd: text, simpleRun: false })
+        out.push({
+          start: m.index,
+          end: m.index + m[0].length,
+          textStart: text,
+          textEnd: text,
+          simpleRun: false,
+        })
         continue
       }
       depth = 1
@@ -119,7 +128,9 @@ function children(pXml: string): Child[] {
       if (childName !== 'w:pPr') {
         const simpleRun =
           childName === 'w:r' &&
-          /^<w:r(?:\s[^>]*)?>(?:<w:rPr>[\s\S]*?<\/w:rPr>)?<w:t(?:\s[^>]*)?>[^<]*<\/w:t><\/w:r>$/.test(xml)
+          /^<w:r(?:\s[^>]*)?>(?:<w:rPr>[\s\S]*?<\/w:rPr>)?<w:t(?:\s[^>]*)?>[^<]*<\/w:t><\/w:r>$/.test(
+            xml,
+          )
         out.push({ start: childStart, end, textStart: text, textEnd: text + t, simpleRun })
       }
       text += t
@@ -130,9 +141,13 @@ function children(pXml: string): Child[] {
 
 /** cut a simple run at a text offset into two runs with the same properties */
 function splitRun(runXml: string, at: number): string {
-  const m = /^(<w:r(?:\s[^>]*)?>)(<w:rPr>[\s\S]*?<\/w:rPr>)?<w:t(?:\s[^>]*)?>([^<]*)<\/w:t><\/w:r>$/.exec(runXml)!
+  const m =
+    /^(<w:r(?:\s[^>]*)?>)(<w:rPr>[\s\S]*?<\/w:rPr>)?<w:t(?:\s[^>]*)?>([^<]*)<\/w:t><\/w:r>$/.exec(
+      runXml,
+    )!
   const text = unescapeXml(m[3]!)
-  const run = (t: string) => `${m[1]}${m[2] ?? ''}<w:t xml:space="preserve">${escapeXml(t)}</w:t></w:r>`
+  const run = (t: string) =>
+    `${m[1]}${m[2] ?? ''}<w:t xml:space="preserve">${escapeXml(t)}</w:t></w:r>`
   return run(text.slice(0, at)) + run(text.slice(at))
 }
 
@@ -165,7 +180,11 @@ function wrap(pXml: string, ctl: LostControl, from: number, to: number): string 
   const endIdx = from === to ? startIdx : right.index
   const inner = xml.slice(startIdx, endIdx)
   const shell = `<w:sdt>${ctl.props}<w:sdtContent>${inner}</w:sdtContent></w:sdt>`
-  return xml.slice(0, startIdx) + (inner ? shell : `<w:sdt>${ctl.props}<w:sdtContent/></w:sdt>`) + xml.slice(endIdx)
+  return (
+    xml.slice(0, startIdx) +
+    (inner ? shell : `<w:sdt>${ctl.props}<w:sdtContent/></w:sdt>`) +
+    xml.slice(endIdx)
+  )
 }
 
 /** restore the inline controls one rewritten paragraph lost */
