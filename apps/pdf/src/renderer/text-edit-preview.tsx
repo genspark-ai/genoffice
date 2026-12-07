@@ -113,12 +113,18 @@ export const boldToken = (bold: boolean | undefined, explicitFont: boolean, base
   bold && explicitFont ? 'bold' : baseWeight ? String(baseWeight) : ''
 
 /** CSS of one styled segment in the editor mirror / pending preview. Explicit on/off
-    overrides the inherited draft-level weight/slant; size scales like the host text. */
-export const styleSegCss = (s: CharStyle, scale: number, draftFont?: string): CSSProperties => ({
+    overrides the inherited draft-level weight/slant; size scales like the host text.
+    `baseWeight` is the weight of the face under the segment (a bold face stays). */
+export const styleSegCss = (
+  s: CharStyle,
+  scale: number,
+  draftFont?: string,
+  baseWeight?: number,
+): CSSProperties => ({
   ...(s.color ? { color: s.color } : {}),
   ...(s.font ? { fontFamily: editFontCss(s.font) } : {}),
   ...(s.size !== undefined ? { fontSize: s.size * scale * 0.92 } : {}),
-  ...boldCss(s.bold, !!(s.font ?? draftFont)),
+  ...boldCss(s.bold, !!(s.font ?? draftFont), baseWeight),
   ...(s.italic !== undefined ? { fontStyle: s.italic ? 'italic' : 'normal' } : {}),
 })
 
@@ -619,6 +625,10 @@ export interface TextDraft {
   /** Local look-alike of the run's own font (async, from the dominant run's
       PostScript name). Display + reflow measurement only; never committed. */
   seedFont?: DocFontStyle
+  /** Each char's original line look (seedLookKey: size + pdf.js font id), aligned
+      with value like charStyles (see seed-looks.ts): the editor draws a box of mixed
+      faces the way the page does. Display-only; never committed, never a change. */
+  seedLooks?: string[]
   /** Page color sampled around the run at open (CSS); see LocalTextEdit.paper */
   paper?: string
   /** EDIT_FONTS id; undefined = automatic rebuild font */

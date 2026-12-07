@@ -207,7 +207,6 @@ import {
 } from './text-wrap'
 import type { BoxParagraph } from './text-wrap'
 import {
-  colorSegments,
   decodeStyle,
   encodeStyle,
   mapCharColors,
@@ -311,6 +310,13 @@ import {
 } from './text-edit-preview'
 import { samplePaperColor } from './paper-sample'
 import type { LocalTextEdit, LocalTextInsert, TextDraft } from './text-edit-preview'
+import {
+  blockSeedLooks,
+  mirrorSegments,
+  seedDisplayLooks,
+  seedLookCss,
+  spliceSeedLooks,
+} from './seed-looks'
 import { buildOcrBakeInserts } from './ocr-bake'
 import { planEditOps, reduceBucket } from './edit-ops'
 import type { Bucket, Op, OpContext, PlanResult } from './edit-ops'
@@ -3358,6 +3364,13 @@ export default function App() {
     // onto the draft's logical text
     const keyRuns = styleRunsToKeyRuns(te.input.styleRuns ?? te.input.colorRuns ?? [])
     const onNew = keyRuns.length ? runsToColors(te.input.newText.length, keyRuns) : undefined
+    // The box this edit addresses (rect is its unmoved match key): its lines name
+    // each paragraph's own look for the editor
+    const ownBox = blk
+      ? pageBlocks
+          .get(te.input.pageIndex)
+          ?.find((b) => blockRectKey(b.rect) === blockRectKey(te.input.rect))
+      : undefined
     return {
       origIdx: te.input.pageIndex,
       rect: te.input.rect,
@@ -3383,6 +3396,7 @@ export default function App() {
       cover: te.cover,
       seedInk: te.baseInk,
       seedFont: te.baseFont,
+      seedLooks: ownBox ? blockSeedLooks(ownBox.lines, ownBox.breaks, value) : undefined,
       paper: te.paper,
       block: blk,
       moveBy: te.moveBy,
@@ -3419,6 +3433,7 @@ export default function App() {
         value: fold?.value ?? oldText,
         paper: samplePaper(origIdx, rect),
         charStyles: fold?.charStyles,
+        seedLooks: blockSeedLooks(block.lines, block.breaks, fold?.value ?? oldText),
         editId: fold?.editId,
         foldedIds: fold && fold.foldedIds.length > 0 ? fold.foldedIds : undefined,
         foldBase: fold?.value,
@@ -10354,6 +10369,28 @@ export default function App() {
                                   const draftStyles = textDraft.charStyles?.some((c) => c)
                                     ? textDraft.charStyles
                                     : undefined
+                                  // The box's own looks (a heading in another face,
+                                  // weight or size over its body) go through the same
+                                  // mirror; the textarea keeps the dominant body face,
+                                  // so the caret drifts only beside the other looks
+                                  // (a bolder or bigger run is wider than the caret's
+                                  // glyphs, and may wrap a word earlier than the
+                                  // caret's line) until the draft commits. A
+                                  // draft-level face, weight, slant or size restyles
+                                  // the whole box — in the engine too — so none shows.
+                                  const seedShown =
+                                    !textDraft.font &&
+                                    textDraft.size === undefined &&
+                                    !textDraft.bold &&
+                                    !textDraft.italic
+                                      ? seedDisplayLooks(
+                                          textDraft.value,
+                                          textDraft.seedLooks,
+                                          docFonts,
+                                          { face: seedF, fontSize: textDraft.fontSize },
+                                        )
+                                      : undefined
+                                  const mirrored = !!(draftStyles || seedShown)
                                   const longest = Math.max(
                                     ...lines.map((l) => measureTextWidth(l, editorFont)),
                                   )
@@ -10550,7 +10587,7 @@ export default function App() {
                                             ...(textDraft.color || textDraft.seedInk
                                               ? { color: textDraft.color ?? textDraft.seedInk }
                                               : {}),
-                                            ...(draftStyles
+                                            ...(mirrored
                                               ? {
                                                   color: 'transparent',
                                                   caretColor:
@@ -10595,6 +10632,9 @@ export default function App() {
                                                     charStyles: d.charStyles?.some((c) => c)
                                                       ? spliceCharColors(d.value, d.charStyles, v)
                                                       : undefined,
+                                                    seedLooks: d.seedLooks
+                                                      ? spliceSeedLooks(d.value, d.seedLooks, v)
+                                                      : undefined,
                                                   }
                                                 : d,
                                             )
@@ -10621,7 +10661,7 @@ export default function App() {
                                             }
                                           }}
                                         />
-                                        {draftStyles && (
+                                        {mirrored && (
                                           <div
                                             ref={draftGhostRef}
                                             aria-hidden
@@ -10651,21 +10691,42 @@ export default function App() {
                                                 : {}),
                                             }}
                                           >
-                                            {colorSegments(textDraft.value, draftStyles).map(
-                                              (seg, i) => {
-                                                if (!seg.color)
-                                                  return <Fragment key={i}>{seg.text}</Fragment>
-                                                const s = decodeStyle(seg.color)
-                                                return (
-                                                  <span
-                                                    key={i}
-                                                    style={styleSegCss(s, scale, textDraft.font)}
-                                                  >
-                                                    {seg.text}
-                                                  </span>
-                                                )
-                                              },
-                                            )}
+                                            {mirrorSegments(
+                                              textDraft.value,
+                                              draftStyles,
+                                              seedShown,
+                                            ).map((seg, i) => {
+                                              const look = seg.look
+                                                ? seedLookCss(
+                                                    seg.look,
+                                                    docFonts,
+                                                    { face: seedF, fontSize: textDraft.fontSize },
+                                                    scale,
+                                                  )
+                                                : {}
+                                              // A selection style lands on the look
+                                              // beneath it (a bold face stays bold)
+                                              const weight =
+                                                typeof look.fontWeight === 'number'
+                                                  ? look.fontWeight
+                                                  : seedF?.weight
+                                              return (
+                                                <span
+                                                  key={i}
+                                                  style={{
+                                                    ...look,
+                                                    ...styleSegCss(
+                                                      decodeStyle(seg.style),
+                                                      scale,
+                                                      textDraft.font,
+                                                      seg.look ? weight : undefined,
+                                                    ),
+                                                  }}
+                                                >
+                                                  {seg.text}
+                                                </span>
+                                              )
+                                            })}
                                           </div>
                                         )}
                                       </div>
