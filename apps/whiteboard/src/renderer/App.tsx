@@ -1,3 +1,4 @@
+import { WHITEBOARD_NAME } from '../shared/name'
 import {
   useCallback,
   useEffect,
@@ -764,7 +765,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
     background.setAttribute('fill', 'white')
     svg.append(background, ...Array.from(scene.current.children, (node) => node.cloneNode(true)))
     const blob = new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' })
-    const title = (current.current.title || 'Whiteboard').replace(/[\\/:*?"<>|]/g, '_')
+    const title = (current.current.title || WHITEBOARD_NAME).replace(/[\\/:*?"<>|]/g, '_')
     if (format === 'svg') {
       download(blob, `${title}.svg`)
       return

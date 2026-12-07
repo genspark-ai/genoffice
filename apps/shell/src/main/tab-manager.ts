@@ -1,3 +1,4 @@
+import { WHITEBOARD_NAME } from '../../../whiteboard/src/shared/name'
 import { basename, join } from 'node:path'
 import { realpathSync } from 'node:fs'
 import {
@@ -505,7 +506,7 @@ export class TabManager {
       lastActiveAt: Date.now(),
       kind: 'whiteboard',
       view,
-      title: openPath ? basename(openPath) : this.untitled('whiteboard', 'Whiteboard'),
+      title: openPath ? basename(openPath) : this.untitled('whiteboard', WHITEBOARD_NAME),
       filePath: openPath,
     })
     this.activateTab(id)

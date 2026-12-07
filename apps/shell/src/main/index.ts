@@ -1,3 +1,4 @@
+import { WHITEBOARD_NAME } from '../../../whiteboard/src/shared/name'
 import { execSync } from 'node:child_process'
 import {
   cpSync,
@@ -4444,7 +4445,7 @@ function createShellWindow(): void {
     // real filename (the localized untitled default + .docx etc.) once the first save lands
     (kind) =>
       kind === 'whiteboard'
-        ? whiteboardLabel()
+        ? WHITEBOARD_NAME
         : kind === 'help'
           ? tm('menuUserGuide')
           : kind === 'docs'
@@ -5083,10 +5084,6 @@ function newMarkdownTab(): void {
   }
 }
 
-function whiteboardLabel(): string {
-  return currentLang().startsWith('zh') ? '白板' : 'Whiteboard'
-}
-
 function newWhiteboardTab(opts?: NewFileOpts): void {
   try {
     rememberPendingDir('whiteboard', opts)
@@ -5453,7 +5450,7 @@ function registerHomeIpc(): void {
         { name: tm('filterPdf'), extensions: ['pdf'] },
         { name: tm('filterMarkdown'), extensions: ['md', 'markdown', 'txt', 'json'] },
         { name: tm('filterHtml'), extensions: ['html', 'htm'] },
-        { name: whiteboardLabel(), extensions: ['whiteboard'] },
+        { name: WHITEBOARD_NAME, extensions: ['whiteboard'] },
       ],
       properties: ['openFile', 'multiSelections'],
     })
@@ -6538,7 +6535,7 @@ function registerTabsIpc(): void {
         icon: menuIcons().html,
         click: () => newHtmlTab(),
       },
-      { label: whiteboardLabel(), click: () => newWhiteboardTab() },
+      { label: WHITEBOARD_NAME, click: () => newWhiteboardTab() },
       {
         label: tm('menuNewPdf'),
         icon: menuIcons().pdf,
@@ -6594,7 +6591,7 @@ function buildHomeMenu(whiteboard = false): void {
         { label: tm('menuNewSlide'), click: () => newSlideTab() },
         { label: tm('menuNewMarkdown'), click: () => newMarkdownTab() },
         { label: tm('menuNewHtml'), click: () => newHtmlTab() },
-        { label: whiteboardLabel(), click: () => newWhiteboardTab() },
+        { label: WHITEBOARD_NAME, click: () => newWhiteboardTab() },
         { label: tm('menuNewPdf'), click: () => void newPdfTab() },
         { type: 'separator' },
         {

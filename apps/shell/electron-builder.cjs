@@ -583,7 +583,7 @@ const FILE_ASSOCIATIONS = [
   },
   {
     ext: 'whiteboard',
-    name: 'Whiteboard Document',
+    name: 'AI WHITEBOARD Document',
     role: 'Editor',
     mimeType: 'application/x-genoffice-whiteboard',
   },

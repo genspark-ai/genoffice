@@ -1,0 +1,1 @@
+export const WHITEBOARD_NAME = 'AI WHITEBOARD'
