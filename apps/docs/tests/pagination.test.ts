@@ -4558,7 +4558,13 @@ describe('computeSectionedSlicesF2 — multi-column flow', () => {
 
   it('seamTurns cuts at the page turn from the last column like Word', () => {
     const turn = [
-      { contentHeight: 200, forceBreak: false, cols: 2, seamCuts: true as const, seamTurns: true as const },
+      {
+        contentHeight: 200,
+        forceBreak: false,
+        cols: 2,
+        seamCuts: true as const,
+        seamTurns: true as const,
+      },
     ]
     // the second paragraph has 2 lines of room at the bottom of the last column
     const blocks = [lineBlock(0, [50, 50, 50, 50, 50, 50]), lineBlock(300, [50, 50, 50, 50])]
@@ -4571,7 +4577,13 @@ describe('computeSectionedSlicesF2 — multi-column flow', () => {
 
   it('seamTurns keeps widow/orphan control at the page turn', () => {
     const turn = [
-      { contentHeight: 200, forceBreak: false, cols: 2, seamCuts: true as const, seamTurns: true as const },
+      {
+        contentHeight: 200,
+        forceBreak: false,
+        cols: 2,
+        seamCuts: true as const,
+        seamTurns: true as const,
+      },
     ]
     // one line of room: an orphan, so the paragraph moves whole
     const blocks = [lineBlock(0, [50, 50, 50, 50, 50, 50, 50]), lineBlock(350, [50, 50, 50, 50])]
@@ -5580,9 +5592,11 @@ describe('computeSectionedSlicesF2 — multi-column flow', () => {
       const { els, blocks } = make()
       const anchor = () => ({ node: els[1], charOffset: 0 })
       // the paragraph is the last block: only its own margin is left to give back
-      expect(columnLayoutSpecs(blocks.slice(0, 2), pages(320), secs, anchor)[1].turn).toMatchObject({
-        marginBottomPx: 8 - 100,
-      })
+      expect(columnLayoutSpecs(blocks.slice(0, 2), pages(320), secs, anchor)[1].turn).toMatchObject(
+        {
+          marginBottomPx: 8 - 100,
+        },
+      )
       // the next block opens a later page: its page gap would collapse with the margin
       const three: PageSlice[] = [
         ...pages(240),

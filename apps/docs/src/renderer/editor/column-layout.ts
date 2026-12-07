@@ -578,9 +578,7 @@ export function setColumnLayout(
     // it is whole, in the column holding its top.
     const plainStyle = turnAt !== null ? styleWith(plainDx) : style
     const continuation =
-      spec.vertical || spec.split
-        ? undefined
-        : { class: specClass(spec, false), style: plainStyle }
+      spec.vertical || spec.split ? undefined : { class: specClass(spec, false), style: plainStyle }
     decos.push(
       columnDecoration(
         from,

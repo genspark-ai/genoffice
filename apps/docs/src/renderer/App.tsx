@@ -13310,7 +13310,12 @@ export function App() {
       {doc && showFontSubstitution && (
         <FontSubstitutionDialog
           fonts={checkMissingFonts(
-            [...new Set([...collectDocTextFonts(doc.parsed), ...fontsBeingRestored(fontConversions)])],
+            [
+              ...new Set([
+                ...collectDocTextFonts(doc.parsed),
+                ...fontsBeingRestored(fontConversions),
+              ]),
+            ],
             fontSubstituteOf,
           ).filter((font) => !(font.name in (fontConversions?.pending ?? {})))}
           onSubstitute={setFontSubstitute}

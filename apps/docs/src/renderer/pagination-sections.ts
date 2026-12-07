@@ -689,9 +689,7 @@ function columnCutShape(
 function plainParagraphBox(
   b: BlockBox,
   colWidthPx: number,
-):
-  | { cs: CSSStyleDeclaration; padTop: number; lineWidthPx: number; heightPx: number }
-  | undefined {
+): { cs: CSSStyleDeclaration; padTop: number; lineWidthPx: number; heightPx: number } | undefined {
   const el = b.el
   if (!el || el.tagName !== 'P' || el.getAttribute('contenteditable') === 'false') return undefined
   const cs = getComputedStyle(el)
