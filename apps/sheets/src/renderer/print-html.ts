@@ -918,18 +918,26 @@ function offsets(
   return result
 }
 
-function mergeMaps(worksheet: PrintWorksheet, area: PrintArea) {
+/// Merge anchors, and the cells each merge covers. Only covered cells inside
+/// `area` are recorded: the layout looks cells up within it alone, so a
+/// one-cell print inside a 400 x 400 merge stays one entry instead of 159,999
+/// (genoffice#2788).
+export function mergeMaps(worksheet: PrintWorksheet, area: PrintArea) {
   const anchors = new Map<string, { rows: number; columns: number }>()
   const covered = new Map<string, readonly [number, number]>()
   for (const merge of worksheet.getMergedRanges()) {
     const row = merge.getRow()
     const column = merge.getColumn()
+    const lastRow = row + merge.getHeight() - 1
+    const lastColumn = column + merge.getWidth() - 1
     if (row > area.endRow || column > area.endColumn) continue
-    if (row + merge.getHeight() - 1 < area.startRow) continue
-    if (column + merge.getWidth() - 1 < area.startColumn) continue
+    if (lastRow < area.startRow) continue
+    if (lastColumn < area.startColumn) continue
     anchors.set(`${row}:${column}`, { rows: merge.getHeight(), columns: merge.getWidth() })
-    for (let r = row; r < row + merge.getHeight(); r += 1) {
-      for (let c = column; c < column + merge.getWidth(); c += 1) {
+    const toRow = Math.min(lastRow, area.endRow)
+    const toColumn = Math.min(lastColumn, area.endColumn)
+    for (let r = Math.max(row, area.startRow); r <= toRow; r += 1) {
+      for (let c = Math.max(column, area.startColumn); c <= toColumn; c += 1) {
         if (r !== row || c !== column) covered.set(`${r}:${c}`, [row, column])
       }
     }
