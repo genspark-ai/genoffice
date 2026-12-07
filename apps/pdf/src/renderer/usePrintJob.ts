@@ -63,8 +63,8 @@ export function usePrintJob(input: PrintJobInput) {
   // earlier queue must not overwrite the current queue's groups
   const driverOptionsRequest = useRef(0)
   const [driverChoices, setDriverChoices] = useState<Record<string, string>>({})
-  // Acrobat's Page Sizing & Handling, orientation, paper, comments and forms;
-  // kept between prints like Acrobat's, the booklet sheet range aside
+  // Page Sizing & Handling, orientation, paper, comments and forms; kept
+  // between prints, the booklet sheet range aside
   const [printLayout, setPrintLayout] = useState<PrintLayout>(DEFAULT_PRINT_LAYOUT)
   const [printGrayscale, setPrintGrayscale] = useState(false)
   // the papers the chosen printer offers (the standard ones for the default
@@ -136,7 +136,7 @@ export function usePrintJob(input: PrintJobInput) {
 
   const openPrintDlg = () => {
     setPrintMode('all')
-    // Acrobat fills the page box with the whole range
+    // the page box starts filled with the whole range
     setPrintInput(pageCount > 1 ? `1-${pageCount}` : '1')
     setPrintInvalid(false)
     setPrintParity('all')

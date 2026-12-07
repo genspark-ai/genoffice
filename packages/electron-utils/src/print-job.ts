@@ -17,7 +17,7 @@ export interface PrintJobOptions {
   /** driver options picked from the queue's advertised groups (quality,
    * color, media type) — charset-guarded before they become lp arguments */
   driverOptions?: readonly { readonly name: string; readonly value: string }[]
-  /** Acrobat's "Print in grayscale" */
+  /** the dialog's "Print in grayscale" */
   grayscale?: boolean
   /** the queue's paper keyword from Page Setup (`A4`, `Letter`…), sent to lp as media */
   media?: string

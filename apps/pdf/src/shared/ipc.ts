@@ -950,7 +950,7 @@ export type MergePdfResult =
   | { ok: true; canceled: true }
   | { ok: false; error: string }
 
-/** A print-dialog page layout (Acrobat's Page Sizing & Handling) applied to the
+/** A print-dialog page layout (Page Sizing & Handling) applied to the
  *  flushed file: `pages` are 1-based file pages, undefined = the whole document */
 export interface ImposePrintRequest {
   path: string

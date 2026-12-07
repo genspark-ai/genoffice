@@ -88,7 +88,7 @@ describe('planPrintSheets: multiple', () => {
     expect(sheets[1]!.items).toHaveLength(1)
   })
 
-  it('takes the grid for the sheet orientation, and the order Acrobat offers', () => {
+  it('takes the grid for the sheet orientation, and the four page orders', () => {
     expect(multipleGrid(2, true)).toEqual({ cols: 2, rows: 1 })
     expect(multipleGrid(6, false)).toEqual({ cols: 2, rows: 3 })
     expect(multipleGrid(6, true)).toEqual({ cols: 3, rows: 2 })

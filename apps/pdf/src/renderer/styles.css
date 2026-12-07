@@ -1627,8 +1627,8 @@ button {
   margin: 0;
 }
 
-/* Print dialog, laid out as Acrobat's: a boxed top band, the options down the
- * left and a preview of the printed sheets on the right */
+/* Print dialog: a boxed top band, the options down the left and a preview of
+ * the printed sheets on the right */
 .pdf-print-modal {
   width: min(880px, calc(100vw - 32px));
   max-height: calc(100vh - 72px);

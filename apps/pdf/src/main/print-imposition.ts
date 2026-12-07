@@ -4,9 +4,10 @@
  * placed as planned. The same bytes go to the printer and to "Save as PDF".
  *
  * Embedding a page carries its content stream only, not its annotations, so
- * for Acrobat's "Document and Markups" the annotations that print (Print
- * flag on, not hidden) are first painted into the page from their normal
- * appearance: the markups, stamps and filled form fields print as they show.
+ * when the print includes markups ("Document and Markups") the annotations
+ * that print (Print flag on, not hidden) are first painted into the page from
+ * their normal appearance: the markups, stamps and filled form fields print as
+ * they show.
  */
 import {
   PDFArray,
@@ -200,7 +201,7 @@ export async function imposePrintPdf(
       drawRotated(sheet, byPage.get(item.page)!, rotations[item.page]!, item.x, item.y, item.scale)
     }
     for (const b of planned.borders) {
-      // document content, not UI chrome: Acrobat's thin black page border
+      // document content, not UI chrome: a thin black border round each page
       sheet.drawRectangle({ ...b, borderColor: rgb(0, 0, 0), borderWidth: 0.5 })
     }
     for (const l of planned.lines ?? []) {

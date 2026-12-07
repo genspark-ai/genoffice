@@ -1,13 +1,13 @@
 /**
- * Acrobat's Page Sizing & Handling for the PDF print dialog, as a plan of
- * printed sheets: which source page lands where on each sheet, and how large.
+ * The PDF print dialog's Page Sizing & Handling, as a plan of printed sheets:
+ * which source page lands where on each sheet, and how large.
  * Pure geometry in PDF points, origin at the sheet's bottom-left; the main
  * process draws the plan with pdf-lib (print-imposition.ts).
  *
  * - Size: one page per sheet. Fit, Actual size, Shrink oversized pages, or a
  *   custom scale, on the document's own paper or a chosen one.
- * - Multiple: 2, 4, 6, 9 or 16 pages per sheet, in Acrobat's four orders,
- *   with an optional border round each page.
+ * - Multiple: 2, 4, 6, 9 or 16 pages per sheet, in four orders (across or
+ *   down, each either way), with an optional border round each page.
  * - Poster: each page enlarged by a tile scale and printed across as many
  *   sheets as it covers, the tiles overlapping by a set margin, with cut marks
  *   and labels (page, row, column) if asked.
@@ -50,7 +50,7 @@ export interface PrintLayout {
   paperChosen?: boolean
   /** last sheet first */
   reverse: boolean
-  /** Acrobat's "Document and Markups": annotations with the Print flag are printed */
+  /** "Document and Markups": annotations with the Print flag are printed */
   markups: boolean
   /** Poster: the page's enlargement, percent */
   posterScale: number

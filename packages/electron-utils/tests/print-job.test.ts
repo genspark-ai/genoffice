@@ -75,7 +75,7 @@ describe('printJobOptions', () => {
 })
 
 describe('printJobOptions: grayscale', () => {
-  it("turns Acrobat's Print in grayscale into Electron's color: false, on either route", () => {
+  it("turns Print in grayscale into Electron's color: false, on either route", () => {
     expect(printJobOptions({ deviceName: 'HP', grayscale: true }).color).toBe(false)
     expect(printJobOptions({ grayscale: true }).color).toBe(false)
     expect(printJobOptions({ deviceName: 'HP' }).color).toBeUndefined()

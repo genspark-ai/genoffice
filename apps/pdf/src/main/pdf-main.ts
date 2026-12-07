@@ -1301,7 +1301,7 @@ function registerPdfIpc(): void {
     return printFileViaCups(req.path, opts, pages)
   })
 
-  // Page layouts (Acrobat's Page Sizing & Handling): the sheets are laid out
+  // Page layouts (the dialog's Page Sizing & Handling): the sheets are laid out
   // here from the flushed, granted file, still vector (print-imposition.ts)
   const imposedFor = async (
     sender: Electron.WebContents,

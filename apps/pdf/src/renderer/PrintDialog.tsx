@@ -1,8 +1,8 @@
 /**
- * The PDF print dialog, laid out as Acrobat's: printer, copies and grayscale on
- * top; Pages to Print, Page Sizing & Handling, Orientation and Comments & Forms
- * down the left; a preview of the printed sheets on the right. Every field
- * comes off usePrintJob's return value; the dialog owns only what is open.
+ * The PDF print dialog: printer, copies and grayscale on top; Pages to Print,
+ * Page Sizing & Handling, Orientation and Comments & Forms down the left; a
+ * preview of the printed sheets on the right. Every field comes off
+ * usePrintJob's return value; the dialog owns only what is open.
  */
 import { useState } from 'react'
 import { useI18n, type StringKey } from './i18n/locale'

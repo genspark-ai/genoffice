@@ -101,7 +101,7 @@ export async function printPdf(
   pages?: number[],
   job?: PrintJobOptions,
   options: {
-    /** Acrobat's Print in grayscale, for the raster route (a named queue also gets color: false) */
+    /** Print in grayscale, for the raster route (a named queue also gets color: false) */
     grayscale?: boolean
     /** laid-out sheets (booklet, multiple pages per sheet): the system dialog opens on
      *  their paper and orientation instead of Letter portrait */
