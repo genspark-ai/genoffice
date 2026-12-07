@@ -228,6 +228,8 @@ export function PageLayoutView({
         <iframe
           ref={frameRef}
           title={t('appPageLayoutView')}
+          // as the print preview: the pages are file content, never run as script
+          sandbox="allow-same-origin"
           srcDoc={build.html}
           className="page-layout-frame"
         />

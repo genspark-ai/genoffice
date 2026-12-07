@@ -3,7 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { PageLayoutResult } from '../src/renderer/PageLayoutView'
+import { PageLayoutView, type PageLayoutResult } from '../src/renderer/PageLayoutView'
 import {
   PAGE_LAYOUT_BUILD_DELAY_MS,
   PAGE_LAYOUT_SETTLE_MS,
@@ -140,5 +140,33 @@ describe('Page Layout follows the sheet', () => {
     })
     await settle()
     expect(build).not.toHaveBeenCalled()
+  })
+})
+
+describe('the Page Layout frame', () => {
+  it('is sandboxed as the print preview is: the pages never run script', async () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    )
+    const view = await render(
+      createElement(PageLayoutView, {
+        result: LAID_OUT,
+        zoomPercent: 100,
+        showRuler: true,
+        showGridlines: true,
+        activeCell: null,
+        getCanvas: () => null,
+        onSelectCell: () => {},
+        onOpenCell: () => {},
+        onEditHeaderFooter: () => {},
+      }),
+    )
+    const frame = view.querySelector('iframe')
+    expect(frame).not.toBeNull()
+    expect(frame!.getAttribute('sandbox')).toBe('allow-same-origin')
   })
 })
