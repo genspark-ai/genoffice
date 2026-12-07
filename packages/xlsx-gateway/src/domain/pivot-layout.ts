@@ -18,8 +18,12 @@ export type PivotScalar = string | number | boolean | null
 /// refresh total the same thing. A cell holding the text "42" is a number to
 /// both; blank, empty and unparseable cells are not.
 function numericValue(value: PivotScalar): number | null {
-  if (value === null || value === '') return null
-  const numeric = typeof value === 'number' ? value : Number(String(value).trim())
+  if (value === null) return null
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null
+  const text = String(value).trim()
+  // Number('') is 0: whitespace-only text is a string cell, not the number zero.
+  if (text === '') return null
+  const numeric = Number(text)
   return Number.isFinite(numeric) ? numeric : null
 }
 
