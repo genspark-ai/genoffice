@@ -710,7 +710,10 @@ export function mergeTextDraft(
     if (d.block.paraGaps?.length) {
       // A box of several paragraphs keeps each where it sits, moved only by the
       // lines the paragraphs above it gained or lost; one whose text is unchanged
-      // keeps its own lines (a new font size re-wraps them all)
+      // keeps its own lines. A new size, face or weight for the whole box
+      // re-wraps them all: a wider face would push a kept line past the edge.
+      const restyled =
+        scale !== 1 || d.font !== undefined || d.bold !== undefined || d.italic !== undefined
       const paras = d.block.paras
       const texts = paras?.map((p) => p.text) ?? d.oldText.split('\n')
       const value = d.value.split('\n')
@@ -719,7 +722,7 @@ export function mergeTextDraft(
         {
           texts,
           gaps: d.block.paraGaps.map((g) => g * scale),
-          lines: scale === 1 ? paras?.map((p) => p.lines) : undefined,
+          lines: restyled ? undefined : paras?.map((p) => p.lines),
         },
         wrap,
         d.block.firstBaseline,

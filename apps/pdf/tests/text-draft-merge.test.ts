@@ -369,6 +369,16 @@ describe('mergeTextDraft: a box of several paragraphs', () => {
       expect(input.lineBaselines).toEqual([700, 690])
     })
 
+    it('a new face or weight for the whole box re-wraps every paragraph too', () => {
+      // A wider face would push a kept line past the box edge: no line is kept
+      for (const restyle of [{ bold: true }, { italic: true }, { font: 'times' }]) {
+        const input = editsOf(
+          mergeTextDraft([], { ...listDraft(blockText(list)), ...restyle }, open),
+        )[0]!.input
+        expect(input.lineXOffsets).toBeUndefined()
+      }
+    })
+
     it('a reopened commit keeps its lines: untouched it merges nothing, edited it keeps the rest', () => {
       const first = editsOf(
         mergeTextDraft([], listDraft('• Apples are red and sweet\n• Pears are ripe'), open),

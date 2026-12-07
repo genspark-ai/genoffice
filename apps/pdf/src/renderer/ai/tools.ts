@@ -2299,8 +2299,8 @@ async function editBlock(deps: PdfAiDeps, input: Record<string, unknown>): Promi
   const scale = size / block.fontSize
   const lineLeading = block.lineHeight * scale
   // A box of several paragraphs keeps each paragraph at its own spacing, and the
-  // ones the edit does not touch on their own lines (unless the size or the
-  // alignment of the whole box changes)
+  // ones the edit does not touch on their own lines (unless the size, face,
+  // weight or alignment of the whole box changes)
   const gaps = blockParagraphGaps(block)
   let lines: string[]
   let xs: (number | null)[] | undefined
@@ -2312,7 +2312,7 @@ async function editBlock(deps: PdfAiDeps, input: Record<string, unknown>): Promi
         texts: boxParas,
         gaps: gaps.map((g) => g * scale),
         lines:
-          scale === 1 && align === block.align
+          scale === 1 && align === block.align && !newFont && !bold && !italic
             ? blockParagraphs(block).map((p) => p.lines)
             : undefined,
       },
