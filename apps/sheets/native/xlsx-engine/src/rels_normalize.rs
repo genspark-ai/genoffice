@@ -38,18 +38,25 @@ const RELATIONSHIPS_NAMESPACE: &str =
 /// Imports the workbook at `path` into an IronCalc model, repairing absolute
 /// relationship targets first when the package uses them.
 pub(crate) fn load_model(path: &Path) -> Result<Model<'static>, SidecarError> {
-    let Some(normalized) = normalized_package(path)? else {
-        let path_text = path.to_str().ok_or_else(|| {
-            SidecarError::InvalidRequest("Workbook path is not valid UTF-8.".into())
-        })?;
-        return load_from_xlsx(path_text, "en", "UTC", "en").map_err(import_error);
+    let mut model = match normalized_package(path)? {
+        None => {
+            let path_text = path.to_str().ok_or_else(|| {
+                SidecarError::InvalidRequest("Workbook path is not valid UTF-8.".into())
+            })?;
+            load_from_xlsx(path_text, "en", "UTC", "en").map_err(import_error)?
+        }
+        Some(normalized) => {
+            let name = path
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let workbook =
+                load_from_xlsx_bytes(&normalized, &name, "en", "UTC").map_err(import_error)?;
+            Model::from_workbook(workbook, "en").map_err(import_error)?
+        }
     };
-    let name = path
-        .file_stem()
-        .map(|stem| stem.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let workbook = load_from_xlsx_bytes(&normalized, &name, "en", "UTC").map_err(import_error)?;
-    Model::from_workbook(workbook, "en").map_err(import_error)
+    crate::valueless_cells::blank_valueless_cells(&mut model, path)?;
+    Ok(model)
 }
 
 fn import_error(error: impl std::fmt::Display) -> SidecarError {
