@@ -40,6 +40,8 @@ export interface ColumnWidths {
   changed: boolean
   /** a pct table was resolved to absolute widths (drawn as such only when `changed`) */
   resolvedPct: boolean
+  /** the pct table's grid is the layout Word saved: drawn fixed at the resolved widths */
+  savedLayout: boolean
   /** growth bound less the table indent (nested tables are laid out within it) */
   budget: number
   phases: ColumnPhase[]
@@ -111,7 +113,22 @@ export function layoutTableColumns(
       }
     }
   }
-  if (autofit && (resolvedPct || !model.widthPct) && widths?.length && budget > 0) {
+  // a pct table whose grid is the layout Word saved (it sums to the pct width
+  // and agrees with the dxa tcW) is drawn at that grid: Word breaks a word
+  // inside a too-narrow column rather than widen it (probe 2026-12-05,
+  // appendix table: "observationa|l", "concern|s"). Pct tables without tcW
+  // (contentAutofit) or with a placeholder grid keep the min-content floor.
+  const savedPctLayout = resolvedPct && !!model.layoutGrid && !model.contentAutofit
+  // drawn as the absolute widths it resolved to (the renderer's pct path would
+  // let the browser widen the columns to their words)
+  if (savedPctLayout) widthsChanged = true
+  if (
+    autofit &&
+    !savedPctLayout &&
+    (resolvedPct || !model.widthPct) &&
+    widths?.length &&
+    budget > 0
+  ) {
     const minsRaw = minContentColTwips(model, widths.length, measure, !!model.layoutGrid, defaults)
     const mins = minsRaw.map((m) => Math.min(m, budget))
     const declared = widths.reduce((a, b) => a + b, 0)
@@ -180,7 +197,14 @@ export function layoutTableColumns(
       widthsChanged = true
     }
   }
-  return { widths, changed: widthsChanged, resolvedPct, budget, phases }
+  return {
+    widths,
+    changed: widthsChanged,
+    resolvedPct,
+    savedLayout: savedPctLayout,
+    budget,
+    phases,
+  }
 }
 
 /**
@@ -307,6 +331,7 @@ function expandWithMeasure(
   if (!laid.changed && !rowsChanged) return model
   const result = withColWidths(model, rows, laid.changed ? laid.widths : undefined)
   if (laid.changed && laid.resolvedPct) delete result.widthPct
+  if (laid.savedLayout) result.drawFixed = true
   return result
 }
 

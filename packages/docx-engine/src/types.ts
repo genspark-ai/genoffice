@@ -2036,6 +2036,10 @@ export interface TableModel {
   /** literal w:tblLayout type="fixed": Word keeps the declared column widths even when the
    * table runs past the paper edge (content clips there), so display must never narrow them */
   fixedLayout?: boolean
+  /** display only, never saved: an autofit table drawn at the grid Word saved (a pct
+   *  table whose grid is Word's own layout), so the page breaks a too-long word inside
+   *  its column like Word instead of widening the column */
+  drawFixed?: boolean
   /** sum of the column widths w:noWrap cells pin at their w:tcW (twips): over the text column,
    *  Word shrinks every pinned column proportionally and the noWrap cells wrap after all */
   noWrapPinnedTwips?: number

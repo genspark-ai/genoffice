@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TableModel } from '@genoffice/docx-engine'
 import {
+  cellMeasurePx,
   clampColumnWidths,
   distributeContentAutofit,
   expandAutofitColWidths,
@@ -256,6 +257,76 @@ describe('056 noWrap pins', () => {
       legacyIndent: false,
     })
     expect(r.overWide).toBe(true)
+  })
+})
+
+describe('pct table drawn at the grid Word saved', () => {
+  // Word probe 2026-12-05 (appendix table, tblW 5000 pct, tcW dxa = gridCol, autofit):
+  // Word keeps the saved columns and breaks "observational" / "concerns" inside
+  // the word; it does not widen a column to its widest word
+  const saved = (layoutGrid: boolean): TableModel => ({
+    rows: [[cell('Study'), cell('concerns')]],
+    colWidthsTwips: [6000, 600],
+    colWidthsPct: [(6000 / 6600) * 100, (600 / 6600) * 100],
+    widthPct: 100,
+    autoLayout: true,
+    autoFit: 'window',
+    ...(layoutGrid ? { layoutGrid: true } : {}),
+  })
+
+  it('keeps the resolved saved grid: no growth to the widest word', () => {
+    const laid = layoutTableColumns(saved(true), { avail: 6600, fit: 6600 }, tenPx)
+    expect(laid.phases).toEqual(['pct-resolve'])
+    expect(laid.widths).toEqual([6000, 600])
+    // drawn as those absolute widths, fixed (the browser's pct path would widen them)
+    expect(laid.changed).toBe(true)
+    expect(laid.savedLayout).toBe(true)
+    const expanded = expandAutofitColWidths(saved(true), 6600, 6600, null)
+    expect(expanded.drawFixed).toBe(true)
+    expect(expanded.widthPct).toBeUndefined()
+  })
+
+  it('a pct grid that is not a saved layout still grows to its widest word', () => {
+    const laid = layoutTableColumns(saved(false), { avail: 6600, fit: 6600 }, tenPx)
+    expect(laid.phases).toContain('grow-min')
+    expect(laid.widths![1]).toBeGreaterThan(600)
+  })
+})
+
+describe('cell text measured at the size its paragraph style gives it', () => {
+  // px per character = the run's half-point size, so the width shows which size was used
+  const bySize: TextMeasure = {
+    wordPx: (runs) => Math.max(0, ...runs.map((r) => r.text.length * (r.sizeHalfPoints ?? 0))),
+    linePx: (runs) => runs.reduce((sum, r) => sum + r.text.length * (r.sizeHalfPoints ?? 0), 0),
+    measured: true,
+  }
+  const para = (source: string) => ({
+    effective: { mark: { sizeHalfPoints: 16, source: { sizeHalfPoints: source } } },
+    runs: [{ text: 'secondary' }],
+  })
+  const defaults = { sizeHalfPoints: 24 }
+
+  it('a run without its own size takes the paragraph style size (pandoc Compact, 8 pt), not the document default', () => {
+    const cellOf = (source: string) =>
+      ({ paras: ['secondary'], richParas: [para(source)] }) as unknown as TableModel['rows'][0][0]
+    expect(cellMeasurePx(cellOf('paraStyle'), 'word', bySize, defaults)).toBe(9 * 16)
+    expect(cellMeasurePx(cellOf('tableStyle'), 'line', bySize, defaults)).toBe(9 * 16)
+  })
+
+  it('size set only on the paragraph mark is not inherited by the runs', () => {
+    const cell = {
+      paras: ['secondary'],
+      richParas: [para('direct')],
+    } as unknown as TableModel['rows'][0][0]
+    expect(cellMeasurePx(cell, 'word', bySize, defaults)).toBe(9 * 24)
+  })
+
+  it("a run's own size still wins", () => {
+    const own = {
+      paras: ['secondary'],
+      richParas: [{ ...para('paraStyle'), runs: [{ text: 'secondary', sizeHalfPoints: 20 }] }],
+    } as unknown as TableModel['rows'][0][0]
+    expect(cellMeasurePx(own, 'word', bySize, defaults)).toBe(9 * 20)
   })
 })
 
