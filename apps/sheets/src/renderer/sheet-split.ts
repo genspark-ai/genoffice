@@ -1,3 +1,4 @@
+import { CommandType, IUndoRedoService, type IUndoRedoItem } from '@univerjs/core'
 import { IRenderManagerService, SHEET_VIEWPORT_KEY } from '@univerjs/engine-render'
 
 import { SET_FROZEN_MUTATION } from './app-constants'
@@ -10,11 +11,18 @@ import type { UniverRuntime } from './univer-state'
 /// whose frozen block is the rows (columns) the top (left) pane shows. Univer
 /// lets that block start anywhere, not only at row 1, and the main pane still
 /// scrolls above it, so moving the block under the wheel is the top pane
-/// scrolling. Three things keep it a view and nothing more:
-///   - it is dispatched as the bare mutation, so it pushes no undo step;
-///   - the mutation carries VIEW_SPLIT, so the edit journal does not record it
-///     as the sheet's freeze and a save keeps the file's own freeze;
-///   - turning it off puts back the freeze the sheet had before.
+/// scrolling. The split itself is kept here, outside the sheet's freeze, and
+/// every set-frozen mutation that carries split values is marked VIEW_SPLIT,
+/// so the edit journal never records one as the sheet's freeze:
+///   - the split's own changes are bare mutations: they push no undo step;
+///   - a row or column inserted, removed or moved before the split line makes
+///     Univer move the frozen block with its own set-frozen mutation; that one
+///     is marked before it runs, and so is the undo step it lands in, so undo
+///     and redo replay the split's values marked too;
+///   - such a replay after the split ended puts the sheet's freeze back;
+///   - Freeze Panes (any freeze command) ends the split first, so the freeze
+///     it sets, and the one its undo puts back, are the sheet's own;
+///   - turning the split off puts back the freeze the sheet had before.
 /// Excel stores a split in the file; GenOffice does not yet, so a saved
 /// workbook reopens unsplit.
 
@@ -30,6 +38,36 @@ export interface FreezeSpec {
 
 /** Univer's "nothing frozen" */
 export const NO_FREEZE: FreezeSpec = { startRow: -1, startColumn: -1, ySplit: 0, xSplit: 0 }
+
+/// Univer's commands that set the sheet's own freeze: Freeze Panes and its
+/// variants, Unfreeze, the dragged freeze bar
+const FREEZE_COMMANDS = new Set([
+  'sheet.command.set-frozen',
+  'sheet.command.cancel-frozen',
+  'sheet.command.set-selection-frozen',
+])
+const UNDO_REDO = new Set(['univer.command.undo', 'univer.command.redo'])
+
+/** a set-frozen mutation's params; Univer adds the command that ran it as `trigger` */
+interface FrozenParams {
+  unitId?: string
+  subUnitId?: string
+  startRow?: number
+  startColumn?: number
+  ySplit?: number
+  xSplit?: number
+  trigger?: string
+  [VIEW_SPLIT]?: boolean
+}
+
+function freezeOf(params: FrozenParams): FreezeSpec {
+  return {
+    startRow: params.startRow ?? -1,
+    startColumn: params.startColumn ?? -1,
+    ySplit: params.ySplit ?? 0,
+    xSplit: params.xSplit ?? 0,
+  }
+}
 
 /** whether a set-frozen mutation's params are a view split */
 export function isViewSplit(params: unknown): boolean {
@@ -142,8 +180,8 @@ export interface SplitController {
   end(): void
   /** the sheet the split is on, or null */
   sheetId(): string | null
-  /** the sheet's freeze changed for real (Freeze Panes, undo): the split is gone */
-  forget(): void
+  /** the split's freeze, or null */
+  split(): FreezeSpec | null
   dispose(): void
 }
 
@@ -159,17 +197,97 @@ export function installSplit(
     null
   let wheelRows = 0
   let wheelColumns = 0
+  /// set while the split sets the freeze itself
+  let applying = false
+  /// split values Univer set while moving the split line, whose undo step is still to be marked
+  const unmarkedSteps = new Set<object>()
+  /// sheets an undo or redo gave split values after their split ended, with the freeze to put back
+  const restores = new Map<string, { unitId: string; before: FreezeSpec }>()
 
   const activeSheet = (): SplitWorksheet | null =>
     (runtime.univerAPI.getActiveWorkbook()?.getActiveSheet() as unknown as SplitWorksheet) ?? null
 
-  const apply = (unitId: string, subUnitId: string, freeze: FreezeSpec, view: boolean): void => {
-    runtime.univerAPI.syncExecuteCommand(SET_FROZEN_MUTATION, {
-      unitId,
-      subUnitId,
-      ...freeze,
-      ...(view ? { [VIEW_SPLIT]: true } : {}),
-    })
+  const apply = (unitId: string, subUnitId: string, freeze: FreezeSpec): void => {
+    applying = true
+    try {
+      runtime.univerAPI.syncExecuteCommand(SET_FROZEN_MUTATION, {
+        unitId,
+        subUnitId,
+        ...freeze,
+        [VIEW_SPLIT]: true,
+      })
+    } finally {
+      applying = false
+    }
+  }
+
+  /** a sheet's freeze as Univer holds it now */
+  const currentFreeze = (unitId: string, sheetId: string): FreezeSpec | null => {
+    const workbook = runtime.univerAPI.getActiveWorkbook()
+    if (!workbook || workbook.getId() !== unitId) return null
+    const sheet = workbook.getSheetBySheetId(sheetId) as unknown as SplitWorksheet | null
+    const freeze = sheet?.getSheet().getFreeze()
+    return freeze
+      ? {
+          startRow: freeze.startRow,
+          startColumn: freeze.startColumn,
+          ySplit: freeze.ySplit,
+          xSplit: freeze.xSplit,
+        }
+      : null
+  }
+
+  /**
+   * Marks the undo step a split-line move landed in: its set-frozen undo
+   * holds the split's values from before the edit.
+   */
+  const markUndoStep = (): void => {
+    let step: IUndoRedoItem | null
+    try {
+      step = runtime.univer.__getInjector().get(IUndoRedoService).pitchTopUndoElement() ?? null
+    } catch {
+      return
+    }
+    if (!step?.redoMutations.some((mutation) => unmarkedSteps.has(mutation.params as object))) {
+      return
+    }
+    unmarkedSteps.clear()
+    for (const mutation of [...step.undoMutations, ...step.redoMutations]) {
+      if (mutation.id === SET_FROZEN_MUTATION && mutation.params) {
+        ;(mutation.params as FrozenParams)[VIEW_SPLIT] = true
+      }
+    }
+  }
+
+  /**
+   * Sorts every set-frozen mutation before it runs: the split's own, Univer
+   * moving the split line, an undo or redo of either, or the sheet's freeze.
+   */
+  const onFrozen = (params: FrozenParams): void => {
+    const sheetId = params.subUnitId
+    if (!sheetId) return
+    const follows = state?.sheetId === sheetId
+    if (isViewSplit(params)) {
+      // an undo or redo replays the split's values
+      if (state && follows) {
+        state = { ...state, split: freezeOf(params) }
+      } else if (params.unitId && !restores.has(sheetId)) {
+        const before = currentFreeze(params.unitId, sheetId)
+        if (before) restores.set(sheetId, { unitId: params.unitId, before })
+      }
+      return
+    }
+    if (!state || !follows) return
+    if (params.trigger && !UNDO_REDO.has(params.trigger) && !FREEZE_COMMANDS.has(params.trigger)) {
+      // a row or column edit moved the split line: still the split
+      params[VIEW_SPLIT] = true
+      state = { ...state, split: freezeOf(params) }
+      unmarkedSteps.add(params)
+      return
+    }
+    // the sheet's own freeze (an undo or redo of one) takes the split's place
+    state = null
+    onChange(false)
   }
 
   /**
@@ -198,7 +316,7 @@ export function installSplit(
       // no scroll controller yet: the freeze still changes, nothing to put back
       scroll = null
     }
-    apply(unitId, sheetId, next, true)
+    apply(unitId, sheetId, next)
     if (!scroll) return
     const target = mainPaneScroll(
       { row: scroll.sheetViewStartRow ?? 0, column: scroll.sheetViewStartColumn ?? 0 },
@@ -220,7 +338,7 @@ export function installSplit(
     state = null
     // the sheet's own freeze goes back as a view change too: it is what the
     // journal already holds, so recording it again would only dirty the file
-    apply(unitId, sheetId, before, true)
+    apply(unitId, sheetId, before)
     onChange(false)
   }
 
@@ -260,7 +378,7 @@ export function installSplit(
         xSplit: freeze.xSplit,
       },
     }
-    apply(state.unitId, state.sheetId, split, true)
+    apply(state.unitId, state.sheetId, split)
     onChange(true)
     return true
   }
@@ -351,13 +469,40 @@ export function installSplit(
   }
   window.addEventListener('wheel', onWheel, { capture: true, passive: false })
 
-  // a split belongs to the sheet it was made on, as Excel keeps it per window
-  const onCommand = runtime.univerAPI.onCommandExecuted((command: { id?: string }) => {
-    if (command?.id === 'sheet.operation.set-worksheet-active' && state) {
-      const sheet = activeSheet()
-      if (sheet && sheet.getSheetId() !== state.sheetId) end()
-    }
-  })
+  const onBefore = runtime.univerAPI.onBeforeCommandExecute(
+    (command: { id?: string; params?: unknown }) => {
+      const id = command?.id ?? ''
+      if (FREEZE_COMMANDS.has(id)) {
+        // Freeze Panes while split: the split goes first, so the command
+        // records the sheet's own freeze as the one its undo puts back
+        const target = (command.params as FrozenParams | undefined)?.subUnitId
+        if (state && (target ?? activeSheet()?.getSheetId()) === state.sheetId) end()
+        return
+      }
+      if (id === SET_FROZEN_MUTATION && !applying && command.params) {
+        onFrozen(command.params as FrozenParams)
+      }
+    },
+  )
+
+  const onCommand = runtime.univerAPI.onCommandExecuted(
+    (command: { id?: string; type?: CommandType }) => {
+      const id = command?.id ?? ''
+      // a split belongs to the sheet it was made on, as Excel keeps it per window
+      if (id === 'sheet.operation.set-worksheet-active' && state) {
+        const sheet = activeSheet()
+        if (sheet && sheet.getSheetId() !== state.sheetId) end()
+      }
+      if (unmarkedSteps.size && command?.type === CommandType.COMMAND) markUndoStep()
+      if (restores.size && UNDO_REDO.has(id)) {
+        // the split these values were for has ended: the sheet's freeze returns
+        for (const [sheetId, { unitId, before }] of [...restores]) {
+          restores.delete(sheetId)
+          if (state?.sheetId !== sheetId) apply(unitId, sheetId, before)
+        }
+      }
+    },
+  )
 
   return {
     toggle: () => {
@@ -369,13 +514,10 @@ export function installSplit(
     },
     end,
     sheetId: () => state?.sheetId ?? null,
-    forget: () => {
-      if (!state) return
-      state = null
-      onChange(false)
-    },
+    split: () => state?.split ?? null,
     dispose: () => {
       window.removeEventListener('wheel', onWheel, { capture: true })
+      onBefore?.dispose?.()
       onCommand?.dispose?.()
     },
   }

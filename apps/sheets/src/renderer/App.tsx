@@ -3289,10 +3289,10 @@ export function App({
           return
         }
         if (event.id === SET_FROZEN_MUTATION) {
-          // a view split is no freeze of the sheet: nothing to journal or save
+          // a view split is no freeze of the sheet: nothing to journal or
+          // save (the split controller marks every freeze that is the split's,
+          // and lets the split go when the sheet's own freeze takes its place)
           if (isViewSplit(event.params)) return
-          // a real freeze (Freeze Panes, an undo) takes the split's place
-          splitRef.current?.forget()
           // Recording from the mutation (not the ribbon handler) keeps the
           // journal in step with Univer's undo/redo of the freeze.
           const freeze = event.params as
