@@ -836,6 +836,9 @@ function canReuseFont(
   // Centered/right blocks reposition every line: SetText keeps the object's own
   // matrix, so a shorter replacement would stay at the old x instead of re-centering
   if (edit.lineXOffsets !== undefined) return false
+  // Likewise a listed baseline away from the block origin moves the line
+  if (edit.lineBaselines?.[0] !== undefined && edit.lineBaselines[0] !== edit.origin?.[1])
+    return false
   // Italic swaps the face: the object's existing font cannot draw it. Bold on the
   // original face is a stroke on the object itself — but only when the object IS the
   // edited text, else the untouched rest of the container would embolden too
@@ -2142,6 +2145,19 @@ async function rebuildRun(
 
     const lineHeight = edit.lineLeading ?? fontSize * LINE_GAP
     const [baseX, baseY] = edit.origin ?? [matrix[4]!, matrix[5]!]
+    // Text-space drop of each '\n' line below the first baseline. A uniform leading
+    // by default; listed baselines (a box of several paragraphs, each gap kept) are
+    // page-space y values, a missing entry one leading below the line before it.
+    // Converted back through the matrix's y scale, identity for origin edits.
+    const listed = Math.abs(matrix[3]!) > 1e-4 ? edit.lineBaselines : undefined
+    const lineYs: number[] = []
+    if (listed) {
+      newText.split('\n').forEach((_, i) => {
+        lineYs.push(listed[i] ?? (i === 0 ? baseY : lineYs[i - 1]! - lineHeight * matrix[3]!))
+      })
+    }
+    const lineDrop = (lineIdx: number): number =>
+      listed ? (baseY - lineYs[lineIdx]!) / matrix[3]! : lineIdx * lineHeight
     const newObjs: number[] = []
     const moves: { obj: number; dx: number; dy: number; color: Rgb | null }[] = []
     // Per new object: the kept object preceding it in text order (0 = none), so
@@ -2192,13 +2208,14 @@ async function rebuildRun(
 
     // Full redraw: one text object per line (several when selection styles split
     // it), stepping down one leading per line from the anchor baseline or origin
+    // (or onto each line's listed baseline)
     const buildRedraw = () => {
       let lineStart = 0
       for (const [lineIdx, line] of newText.split('\n').entries()) {
         const lineStyles = charStyles ? charStyles.slice(lineStart, lineStart + line.length) : null
         lineStart += line.length + 1
         if (!line) continue
-        const drop = lineIdx * lineHeight
+        const drop = lineDrop(lineIdx)
         for (const seg of segmentLine(line, lineStyles, advancePt)) {
           if (!seg.text) continue
           // Segment offset is a text-space advance: map it through the matrix's x axis
@@ -2232,7 +2249,7 @@ async function rebuildRun(
       }
       for (const [lineIdx, line] of newText.split('\n').entries()) {
         const lineEnd = lineStart + line.length
-        const baseline = baseY - lineIdx * lineHeight * matrix[3]!
+        const baseline = baseY - lineDrop(lineIdx) * matrix[3]!
         let cursor = baseX + (edit.lineXOffsets?.[lineIdx] ?? 0)
         let prev: { keep: KeepPlanObj; placedX: number } | null = null
         let k = lineStart
@@ -3009,7 +3026,13 @@ async function applyPageEdits(
     // overrides would drag the container's surrounding text to the block corner
     const eff = whole
       ? edit
-      : { ...edit, origin: undefined, lineLeading: undefined, lineXOffsets: undefined }
+      : {
+          ...edit,
+          origin: undefined,
+          lineLeading: undefined,
+          lineXOffsets: undefined,
+          lineBaselines: undefined,
+        }
     // Unless the container places its glyphs apart (table cells in one object):
     // then it splits, and only the fragment's own object is rewritten
     let wholeNow = whole

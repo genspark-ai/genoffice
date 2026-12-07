@@ -28,6 +28,10 @@ export interface TextBlock {
       are 'left' — one line carries no alignment evidence. */
   align: 'left' | 'center' | 'right'
   lines: BlockLine[]
+  /** Line indices that open a new paragraph inside the box (a hard break before
+      them); line 0 always opens one and is not listed. Absent or empty = the box is
+      one paragraph whose lines are soft wraps. */
+  breaks?: number[]
 }
 
 interface Frag {
