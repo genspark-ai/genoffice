@@ -7,6 +7,7 @@ import {
   FULL_LOAD_MAX_CELLS,
   FULL_LOAD_MAX_GRID_CELLS,
   FULL_LOAD_MAX_STORED_CELLS,
+  RECALC_ON_LOAD_MAX_STORED_CELLS,
 } from '../src/renderer/app-constants'
 import {
   autoFullLoadsAtOpen,
@@ -183,5 +184,30 @@ describe('autoFullLoadsAtOpen', () => {
     ])
     expect(fitsFullLoad(counts)).toBe(false)
     expect(autoFullLoadsAtOpen(counts)).toBe(false)
+  })
+})
+
+describe('recalculate on open', () => {
+  it('a workbook past the silent cap opens in formula mode when it declares its caches stale', () => {
+    const counts = workbookCellCounts([
+      { rowCount: 2_000, columnCount: 60, storedCellCount: FORMULA_MODE_MAX_CELLS + 36_909 },
+    ])
+    expect(opensInFormulaMode(counts)).toBe(false)
+    expect(opensInFormulaMode(counts, true)).toBe(true)
+  })
+
+  it('the wider budget still ends', () => {
+    const counts = workbookCellCounts([
+      { rowCount: 20_000, columnCount: 60, storedCellCount: RECALC_ON_LOAD_MAX_STORED_CELLS + 1 },
+    ])
+    expect(opensInFormulaMode(counts, true)).toBe(false)
+  })
+
+  it('never widens the full-load ceiling', () => {
+    const counts = workbookCellCounts([
+      { rowCount: 50_000, columnCount: 5_600, storedCellCount: 1_000 },
+    ])
+    expect(fitsFullLoad(counts)).toBe(false)
+    expect(opensInFormulaMode(counts, true)).toBe(false)
   })
 })
