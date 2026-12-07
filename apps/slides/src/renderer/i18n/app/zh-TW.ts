@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const zhTW = {
+  appImageZoomIn: '放大',
+  appImageZoomOut: '缩小',
+  appImageActualSize: '实际大小',
+  appImageFitWindow: '适应窗口',
+  appImageCloseEsc: '关闭 (Esc)',
   redactMenuLabel: '把選中的內容對 AI 隱藏',
   redactDialogDesc:
     '選取的內容會留在文件裡，AI 讀到的卻是下面的標記。給它起個名字，AI 才知道它是什麼。',
@@ -343,6 +348,7 @@ export const zhTW = {
   appCtxSetDefaultShape: '設為預設圖案',
   appCtxSetDefaultTextBox: '設定為預設文字方塊樣式',
   appCtxViewAltText: '檢視替代文字…',
+  appCtxViewPicture: '檢視圖片',
   appCtxChangeShape: '變更圖形…',
   appCtxEditPoints: '編輯端點',
   appCtxGroup: '群組',

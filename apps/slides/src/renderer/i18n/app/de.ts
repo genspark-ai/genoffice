@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const de = {
+  appImageZoomIn: 'Vergrößern',
+  appImageZoomOut: 'Verkleinern',
+  appImageActualSize: 'Originalgröße',
+  appImageFitWindow: 'An Fenster anpassen',
+  appImageCloseEsc: 'Schließen (Esc)',
   redactMenuLabel: 'Auswahl vor der KI verbergen',
   redactDialogDesc:
     'Das Ausgewählte bleibt im Dokument und in der Datei; das Modell sieht nur den Platzhalter. Geben Sie ihm einen Namen.',
@@ -374,6 +379,7 @@ export const de = {
   appCtxSetDefaultShape: 'Als Standardform festlegen',
   appCtxSetDefaultTextBox: 'Als Standardformat für Textfelder festlegen',
   appCtxViewAltText: 'Alternativtext anzeigen…',
+  appCtxViewPicture: 'Bild anzeigen',
   appCtxChangeShape: 'Form ändern…',
   appCtxEditPoints: 'Punkte bearbeiten',
   appCtxGroup: 'Gruppieren',

@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const he = {
+  appImageZoomIn: 'הגדלה',
+  appImageZoomOut: 'הקטנה',
+  appImageActualSize: 'גודל אמיתי',
+  appImageFitWindow: 'התאם לחלון',
+  appImageCloseEsc: 'סגירה (Esc)',
   redactMenuLabel: 'הסתרת הבחירה מהמודל',
   redactDialogDesc:
     'הבחירה נשארת במסמך ובקובץ; המודל רואה רק את הסימון. תן לו שם כדי שיהיה ברור מה הוא מייצג.',
@@ -348,6 +353,7 @@ export const he = {
   appCtxSetDefaultShape: 'הגדר כצורת ברירת מחדל',
   appCtxSetDefaultTextBox: 'קבע כסגנון ברירת המחדל של תיבת טקסט',
   appCtxViewAltText: 'הצגת טקסט חלופי…',
+  appCtxViewPicture: 'הצג תמונה',
   appCtxChangeShape: 'שנה צורה…',
   appCtxEditPoints: 'ערוך נקודות',
   appCtxGroup: 'קבץ',

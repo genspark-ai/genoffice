@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const pt = {
+  appImageZoomIn: 'Ampliar',
+  appImageZoomOut: 'Reduzir',
+  appImageActualSize: 'Tamanho real',
+  appImageFitWindow: 'Ajustar à janela',
+  appImageCloseEsc: 'Fechar (Esc)',
   redactMenuLabel: 'Ocultar a seleção da IA',
   redactDialogDesc:
     'O conteúdo selecionado continua no documento e no arquivo; o modelo vê apenas o marcador. Dê-lhe um nome para que saiba o que representa.',
@@ -365,6 +370,7 @@ export const pt = {
   appCtxSetDefaultShape: 'Definir como forma padrão',
   appCtxSetDefaultTextBox: 'Definir como Estilo Padrão de Caixa de Texto',
   appCtxViewAltText: 'Exibir Texto Alt…',
+  appCtxViewPicture: 'Exibir Imagem',
   appCtxChangeShape: 'Alterar Forma…',
   appCtxEditPoints: 'Editar Pontos',
   appCtxGroup: 'Agrupar',

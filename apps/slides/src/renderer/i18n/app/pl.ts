@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const pl = {
+  appImageZoomIn: 'Powiększ',
+  appImageZoomOut: 'Pomniejsz',
+  appImageActualSize: 'Rzeczywisty rozmiar',
+  appImageFitWindow: 'Dopasuj do okna',
+  appImageCloseEsc: 'Zamknij (Esc)',
   redactMenuLabel: 'Ukryj zaznaczenie przed AI',
   redactDialogDesc:
     'Zaznaczona zawartość zostaje w dokumencie i w pliku; model widzi tylko symbol. Nadaj mu nazwę, by wiedział, co oznacza.',
@@ -364,6 +369,7 @@ export const pl = {
   appCtxSetDefaultShape: 'Ustaw jako kształt domyślny',
   appCtxSetDefaultTextBox: 'Ustaw jako domyślny styl pola tekstowego',
   appCtxViewAltText: 'Wyświetl tekst alternatywny…',
+  appCtxViewPicture: 'Wyświetl obraz',
   appCtxChangeShape: 'Zmień kształt…',
   appCtxEditPoints: 'Edytuj punkty',
   appCtxGroup: 'Grupuj',

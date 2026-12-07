@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const ms = {
+  appImageZoomIn: 'Zum masuk',
+  appImageZoomOut: 'Zum keluar',
+  appImageActualSize: 'Saiz Sebenar',
+  appImageFitWindow: 'Muat ke Tetingkap',
+  appImageCloseEsc: 'Tutup (Esc)',
   redactMenuLabel: 'Sembunyikan pilihan daripada AI',
   redactDialogDesc:
     'Kandungan yang dipilih kekal dalam dokumen dan fail; model hanya melihat placeholder di bawah. Beri nama supaya model tahu apa yang diwakili.',
@@ -364,6 +369,7 @@ export const ms = {
   appCtxSetDefaultShape: 'Tetapkan sebagai Bentuk Lalai',
   appCtxSetDefaultTextBox: 'Tetapkan sebagai Gaya Kotak Teks Lalai',
   appCtxViewAltText: 'Lihat Teks Alt…',
+  appCtxViewPicture: 'Lihat Gambar',
   appCtxChangeShape: 'Tukar Bentuk…',
   appCtxEditPoints: 'Edit Titik',
   appCtxGroup: 'Kumpulkan',

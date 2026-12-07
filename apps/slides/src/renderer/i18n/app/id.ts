@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const id = {
+  appImageZoomIn: 'Perbesar',
+  appImageZoomOut: 'Perkecil',
+  appImageActualSize: 'Ukuran Sebenarnya',
+  appImageFitWindow: 'Sesuaikan dengan Jendela',
+  appImageCloseEsc: 'Tutup (Esc)',
   redactMenuLabel: 'Sembunyikan pilihan dari AI',
   redactDialogDesc:
     'Konten yang dipilih tetap ada di dokumen dan berkas; model hanya melihat placeholder di bawah. Beri nama agar model tahu apa yang diwakili.',
@@ -359,6 +364,7 @@ export const id = {
   appCtxSetDefaultShape: 'Jadikan Bentuk Default',
   appCtxSetDefaultTextBox: 'Atur sebagai Gaya Kotak Teks Default',
   appCtxViewAltText: 'Lihat Teks Alternatif…',
+  appCtxViewPicture: 'Lihat Gambar',
   appCtxChangeShape: 'Ubah Bentuk…',
   appCtxEditPoints: 'Edit Titik',
   appCtxGroup: 'Kelompokkan',

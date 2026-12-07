@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const nl = {
+  appImageZoomIn: 'Inzoomen',
+  appImageZoomOut: 'Uitzoomen',
+  appImageActualSize: 'Werkelijke grootte',
+  appImageFitWindow: 'Aan venster aanpassen',
+  appImageCloseEsc: 'Sluiten (Esc)',
   redactMenuLabel: 'Selectie verbergen voor de AI',
   redactDialogDesc:
     'De selectie blijft in het document en het bestand; het model ziet alleen de placeholder. Geef hem een naam.',
@@ -371,6 +376,7 @@ export const nl = {
   appCtxSetDefaultShape: 'Instellen als standaardvorm',
   appCtxSetDefaultTextBox: 'Als standaardstijl voor tekstvak instellen',
   appCtxViewAltText: 'Alternatieve tekst weergeven…',
+  appCtxViewPicture: 'Afbeelding weergeven',
   appCtxChangeShape: 'Vorm wijzigen…',
   appCtxEditPoints: 'Punten bewerken',
   appCtxGroup: 'Groeperen',

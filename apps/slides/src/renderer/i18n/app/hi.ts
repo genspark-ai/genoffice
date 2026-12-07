@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const hi = {
+  appImageZoomIn: 'ज़ूम इन',
+  appImageZoomOut: 'ज़ूम आउट',
+  appImageActualSize: 'वास्तविक आकार',
+  appImageFitWindow: 'विंडो में फ़िट करें',
+  appImageCloseEsc: 'बंद करें (Esc)',
   redactMenuLabel: 'चयन को AI से छिपाएँ',
   redactDialogDesc:
     'चुनी हुई सामग्री दस्तावेज़ और फ़ाइल में बनी रहती है; मॉडल को केवल नीचे वाला प्लेसहोल्डर दिखता है। नाम दें ताकि उसे पता चले कि यह किसका स्थान है।',
@@ -363,6 +368,7 @@ export const hi = {
   appCtxSetDefaultShape: 'डिफ़ॉल्ट आकृति के रूप में सेट करें',
   appCtxSetDefaultTextBox: 'डिफ़ॉल्ट टेक्स्ट बॉक्स शैली के रूप में सेट करें',
   appCtxViewAltText: 'वैकल्पिक पाठ देखें…',
+  appCtxViewPicture: 'चित्र देखें',
   appCtxChangeShape: 'आकृति बदलें…',
   appCtxEditPoints: 'बिंदु संपादित करें',
   appCtxGroup: 'समूहित करें',

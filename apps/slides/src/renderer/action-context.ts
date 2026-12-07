@@ -378,6 +378,8 @@ export interface ActionCtx {
   openChangeShape: (targetId: string, x: number, y: number) => void
   /** Open the Alt Text dialog for a top-level object */
   openAltText: (sourceId: string) => void
+  /** Open a picture's image data in the zoomable viewer (context menu entry) */
+  openPictureViewer: (sourceId: string, dataUrl: string) => void
   /** the Text Pane of a real diagram, on the item at `path` when given */
   openSmartArtText: (sourceId: string, path?: number[], point?: { x: number; y: number }) => void
 }
