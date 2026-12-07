@@ -12,7 +12,7 @@ const TEXT_NUMBER_GRID = [
 
 function totalFor(
   grid: (string | number | null)[][],
-  agg: 'sum' | 'average' | 'max' | 'min' = 'sum',
+  agg: 'sum' | 'average' | 'max' | 'min' | 'countNums' = 'sum',
 ): unknown {
   const layout = buildPivotLayout(grid, {
     rowFields: ['Region'],
@@ -49,5 +49,19 @@ describe('pivot layout number coercion', () => {
     expect(totalFor(TEXT_NUMBER_GRID, 'max')).toBe(100)
     expect(totalFor(TEXT_NUMBER_GRID, 'min')).toBe(50)
     expect(totalFor(TEXT_NUMBER_GRID, 'average')).toBe(75)
+  })
+
+  it('ignores whitespace-only text instead of counting it as the number zero', () => {
+    // Number('   ') is 0, but a cell holding only spaces is text, not the
+    // number zero. Counting it as zero drags down min/average and inflates
+    // countNums; a refreshed pivot must agree with the baked grid.
+    const grid = [
+      ['Region', 'Amount'],
+      ['East', 100],
+      ['East', '   '],
+    ]
+    expect(totalFor(grid, 'countNums')).toBe(1)
+    expect(totalFor(grid, 'min')).toBe(100)
+    expect(totalFor(grid, 'average')).toBe(100)
   })
 })
