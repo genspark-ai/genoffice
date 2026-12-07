@@ -8,9 +8,13 @@
  * again from the model, and the controls used to vanish — their text stayed,
  * but a dropdown became plain text. After assembly, each control the
  * rewritten paragraph lost is put back around the same text, at the
- * occurrence nearest to where it stood. A control whose text the user changed,
- * one holding no text (a picture), and a paragraph the edit split in two are
- * left alone: wrapping the wrong text would be worse than losing the control.
+ * occurrence nearest to where it stood. An occurrence counts only when the
+ * characters on both sides of it are the ones that stood beside the control
+ * (or the paragraph's edge, if the control sat there), and when no control
+ * already put back holds any of it. So a control whose text the user changed
+ * (`Bob` typed on to `Bobby`), one holding no text (a picture), and a
+ * paragraph the edit split in two are left alone: wrapping part of a value,
+ * or another control, would be worse than losing the control.
  */
 import { sdtRanges } from './parse-sdt'
 
@@ -23,6 +27,9 @@ interface LostControl {
   offset: number
   /** w:id of the control, '' when it has none */
   id: string
+  /** the character just before / after the control's text, '' at the paragraph's edge */
+  before: string
+  after: string
 }
 
 interface Child {
@@ -33,6 +40,8 @@ interface Child {
   textEnd: number
   /** a w:r holding only (w:rPr and) one w:t: can be cut at any character */
   simpleRun: boolean
+  /** an inline content control (w:sdt) */
+  sdt: boolean
 }
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
@@ -64,6 +73,7 @@ function textOf(xml: string): string {
 function inlineControls(pXml: string): LostControl[] {
   const out: LostControl[] = []
   const ranges = sdtRanges(pXml)
+  const all = textOf(pXml)
   for (const r of ranges) {
     // nested inside another inline control: the outer one carries it
     if (ranges.some((o) => o !== r && o.openStart < r.openStart && o.closeEnd > r.closeEnd))
@@ -78,11 +88,14 @@ function inlineControls(pXml: string): LostControl[] {
     const text = textOf(content)
     // a picture or other text-less content cannot be found again by its text
     if (text === '' && /<w:r[\s>]/.test(content)) continue
+    const offset = textOf(pXml.slice(0, r.openStart)).length
     out.push({
       props: props + endProps,
       text,
-      offset: textOf(pXml.slice(0, r.openStart)).length,
+      offset,
       id: (props.match(/<w:id\s+w:val="(-?\d+)"/) ?? ['', ''])[1]!,
+      before: all.charAt(offset - 1),
+      after: all.charAt(offset + text.length),
     })
   }
   return out
@@ -113,6 +126,7 @@ function children(pXml: string): Child[] {
           textStart: text,
           textEnd: text,
           simpleRun: false,
+          sdt: childName === 'w:sdt',
         })
         continue
       }
@@ -131,7 +145,14 @@ function children(pXml: string): Child[] {
           /^<w:r(?:\s[^>]*)?>(?:<w:rPr>[\s\S]*?<\/w:rPr>)?<w:t(?:\s[^>]*)?>[^<]*<\/w:t><\/w:r>$/.test(
             xml,
           )
-        out.push({ start: childStart, end, textStart: text, textEnd: text + t, simpleRun })
+        out.push({
+          start: childStart,
+          end,
+          textStart: text,
+          textEnd: text + t,
+          simpleRun,
+          sdt: childName === 'w:sdt',
+        })
       }
       text += t
     }
@@ -176,7 +197,12 @@ function wrap(pXml: string, ctl: LostControl, from: number, to: number): string 
   const right = boundary(left.xml, to)
   if (!right) return null
   const xml = right.xml
-  const startIdx = boundary(xml, from)!.index
+  let startIdx = boundary(xml, from)!.index
+  // an empty control already standing at `from` stays outside this one
+  for (const k of children(xml)) {
+    if (k.start === startIdx && k.sdt && k.textStart === from && k.textEnd === from)
+      startIdx = k.end
+  }
   const endIdx = from === to ? startIdx : right.index
   const inner = xml.slice(startIdx, endIdx)
   const shell = `<w:sdt>${ctl.props}<w:sdtContent>${inner}</w:sdtContent></w:sdt>`
@@ -187,26 +213,43 @@ function wrap(pXml: string, ctl: LostControl, from: number, to: number): string 
   )
 }
 
+/**
+ * where `ctl`'s text stands in the rewritten paragraph: the occurrence nearest
+ * its old offset whose neighbours are the old ones and which no control in the
+ * paragraph already holds; -1 when there is none
+ */
+function findText(xml: string, ctl: LostControl): number {
+  const text = textOf(xml)
+  const len = ctl.text.length
+  const held = children(xml).filter((k) => k.sdt)
+  // [i, i + len) takes text of a control, or has an empty one strictly inside it
+  const taken = (i: number) =>
+    held.some((k) =>
+      k.textStart === k.textEnd
+        ? i < k.textStart && k.textStart < i + len
+        : i < k.textEnd && i + len > k.textStart,
+    )
+  let from = -1
+  let best = Infinity
+  for (let i = text.indexOf(ctl.text); i !== -1; i = text.indexOf(ctl.text, i + 1)) {
+    if (text.charAt(i - 1) !== ctl.before || text.charAt(i + len) !== ctl.after) continue
+    if (taken(i)) continue
+    const d = Math.abs(i - ctl.offset)
+    if (d < best) {
+      best = d
+      from = i
+    }
+  }
+  return from
+}
+
 /** restore the inline controls one rewritten paragraph lost */
 export function restoreParagraphControls(originalXml: string, newXml: string): string {
   if (!originalXml.includes('<w:sdt') || newXml === originalXml) return newXml
   let xml = newXml
   for (const ctl of inlineControls(originalXml)) {
     if (ctl.id && xml.includes(`<w:id w:val="${ctl.id}"/>`)) continue
-    const text = textOf(xml)
-    let from = -1
-    if (ctl.text === '') {
-      from = Math.min(ctl.offset, text.length)
-    } else {
-      let best = Infinity
-      for (let i = text.indexOf(ctl.text); i !== -1; i = text.indexOf(ctl.text, i + 1)) {
-        const d = Math.abs(i - ctl.offset)
-        if (d < best) {
-          best = d
-          from = i
-        }
-      }
-    }
+    const from = ctl.text === '' ? Math.min(ctl.offset, textOf(xml).length) : findText(xml, ctl)
     if (from === -1) continue
     const next = wrap(xml, ctl, from, from + ctl.text.length)
     if (next) xml = next

@@ -72,6 +72,79 @@ describe('inline content controls of a rewritten paragraph', () => {
     expect(out).toMatch(/ya, <\/w:t><\/w:r><w:sdt>/)
   })
 
+  describe('two controls showing the same text', () => {
+    const yes1 =
+      '<w:sdtPr><w:id w:val="201"/><w:dropDownList><w:listItem w:value="Yes"/></w:dropDownList></w:sdtPr>'
+    const yes2 =
+      '<w:sdtPr><w:id w:val="202"/><w:dropDownList><w:listItem w:value="Yes"/></w:dropDownList></w:sdtPr>'
+    const before = '<w:p>' + sdt(yes1, run('Yes')) + run(' / ') + sdt(yes2, run('Yes')) + '</w:p>'
+    const nested = /<w:sdtContent>(?:(?!<\/w:sdtContent>)[\s\S])*<w:sdt>/
+
+    it('the first one deleted: the second comes back alone, not wrapped around the first', () => {
+      const out = restoreParagraphControls(before, '<w:p>' + run(' / Yes') + '</w:p>')
+      expect(out).not.toMatch(nested)
+      expect(out).not.toContain('<w:id w:val="201"/>')
+      expect(out).toContain(sdt(yes2, run('Yes')))
+      expect(out.replace(/<[^>]+>/g, '')).toBe(' / Yes')
+    })
+
+    it('text typed in front: neither control wraps the other', () => {
+      const out = restoreParagraphControls(before, '<w:p>' + run('0123456789Yes / Yes') + '</w:p>')
+      expect(out).not.toMatch(nested)
+      expect(out).toContain(sdt(yes2, run('Yes')))
+      expect(out.replace(/<[^>]+>/g, '')).toBe('0123456789Yes / Yes')
+    })
+
+    it('both stand between spaces and one Yes is left: only one control takes it', () => {
+      const spaced =
+        '<w:p>' +
+        run('Hadir ') +
+        sdt(yes1, run('Yes')) +
+        run(' / ') +
+        sdt(yes2, run('Yes')) +
+        run(' .') +
+        '</w:p>'
+      const out = restoreParagraphControls(spaced, '<w:p>' + run('Hadir Yes .') + '</w:p>')
+      expect(out).not.toMatch(nested)
+      expect(out.match(/<w:sdt>/g)?.length).toBe(1)
+      expect(out).toContain(sdt(yes1, run('Yes')))
+      expect(out.replace(/<[^>]+>/g, '')).toBe('Hadir Yes .')
+    })
+  })
+
+  it('a control whose text was typed on to (Bob → Bobby) is not wrapped around part of it', () => {
+    const name = '<w:sdtPr><w:id w:val="301"/><w:text/></w:sdtPr>'
+    const before = '<w:p>' + run('Nama: ') + sdt(name, run('Bob')) + run(' (ketua)') + '</w:p>'
+    const out = restoreParagraphControls(before, '<w:p>' + run('Nama: Bobby (ketua)') + '</w:p>')
+    expect(out).not.toContain('<w:sdt>')
+    expect(out.replace(/<[^>]+>/g, '')).toBe('Nama: Bobby (ketua)')
+    // at the paragraph's end too: `Bob` followed by `by` is not the old value
+    const atEnd = '<w:p>' + run('Nama: ') + sdt(name, run('Bob')) + '</w:p>'
+    expect(restoreParagraphControls(atEnd, '<w:p>' + run('Nama: Bobby') + '</w:p>')).not.toContain(
+      '<w:sdt>',
+    )
+    // the same paragraph with only the text beside it changed keeps the control
+    const kept = restoreParagraphControls(
+      before,
+      '<w:p>' + run('Nama lengkap: Bob (ketua)') + '</w:p>',
+    )
+    expect(kept).toContain(sdt(name, run('Bob')))
+  })
+
+  it('an empty control standing where a text control starts stays beside it, not inside', () => {
+    const empty = '<w:sdtPr><w:tag w:val="goog_rdk_1"/><w:id w:val="8"/></w:sdtPr>'
+    const before =
+      '<w:p>' +
+      run('Skema ') +
+      `<w:sdt>${empty}<w:sdtContent/></w:sdt>` +
+      sdt(drop, run('Penelitian Dasar')) +
+      '</w:p>'
+    const out = restoreParagraphControls(before, '<w:p>' + run('Skema Penelitian Dasar') + '</w:p>')
+    expect(out).toContain(
+      `<w:sdt>${empty}<w:sdtContent/></w:sdt>` + sdt(drop, run('Penelitian Dasar')),
+    )
+  })
+
   it('a paragraph written back unchanged is left as it is', () => {
     expect(restoreParagraphControls(original, original)).toBe(original)
   })
