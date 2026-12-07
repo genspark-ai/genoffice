@@ -3015,6 +3015,55 @@ fn light_table_style_carries_border_color() {
     assert_eq!(table.header_font_color.as_deref(), Some("#000000"));
 }
 
+/// The table part's own <autoFilter> criteria round-trip onto the table
+/// metadata: checked values (with the blank flag), comparison criteria, and
+/// table-relative colId offsets. A bare <filterColumn hiddenButton/> and a
+/// color-filter-only column stay criteria-less, like the sheet level.
+#[test]
+fn reads_table_filter_column_criteria() {
+    let (_dir, path) = open_fixture(&[
+        (
+            "xl/workbook.xml",
+            r#"<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>"#,
+        ),
+        (
+            "xl/_rels/workbook.xml.rels",
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#,
+        ),
+        (
+            "xl/worksheets/sheet1.xml",
+            r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData><tableParts count="1"><tablePart r:id="rId2" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/></tableParts></worksheet>"#,
+        ),
+        (
+            "xl/worksheets/_rels/sheet1.xml.rels",
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/table" Target="../tables/table1.xml"/></Relationships>"#,
+        ),
+        (
+            "xl/tables/table1.xml",
+            r#"<table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="1" name="T" displayName="T" ref="A1:C9"><autoFilter ref="A1:C9"><filterColumn colId="0"><filters blank="1"><filter val="Tello &amp; Co"/><filter val="Café"/></filters></filterColumn><filterColumn colId="1"><customFilters and="1"><customFilter operator="greaterThan" val="5"/><customFilter operator="lessThanOrEqual" val="20"/></customFilters></filterColumn><filterColumn colId="2"><colorFilter dxfId="0"/></filterColumn><filterColumn colId="3" hiddenButton="1"/></autoFilter><tableColumns count="4"><tableColumn id="1" name="C1"/><tableColumn id="2" name="C2"/><tableColumn id="3" name="C3"/><tableColumn id="4" name="C4"/></tableColumns><tableStyleInfo showRowStripes="1"/></table>"#,
+        ),
+    ]);
+    let mut sessions = WorkbookSessions::new();
+    let metadata = sessions.open(&path).unwrap();
+    let table = &metadata.sheets[0].tables[0];
+    assert!(table.filter_active);
+    assert_eq!(table.filter_columns.len(), 2);
+    let first = &table.filter_columns[0];
+    assert_eq!(first.col_id, 0);
+    assert!(first.blank);
+    assert_eq!(
+        first.values.as_deref(),
+        Some(&["Tello & Co".to_owned(), "Café".to_owned()][..])
+    );
+    assert!(first.customs.is_none());
+    let second = &table.filter_columns[1];
+    assert_eq!(second.col_id, 1);
+    let customs = second.customs.as_ref().expect("custom criteria");
+    assert!(customs.and);
+    assert_eq!(customs.filters.len(), 2);
+    assert_eq!(customs.filters[0].operator.as_deref(), Some("greaterThan"));
+}
+
 /// pivotTableStyleInfo Light-family styles resolve a band fill.
 #[test]
 fn pivot_style_light_resolves_band_fill() {

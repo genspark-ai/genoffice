@@ -6849,6 +6849,13 @@ function applySheetFilter(
       .createFilter()
     if (autoFilter && autoFilterColumns.length > 0) {
       restoreFilterCriteria(runtime, worksheet, state, sheetId, range, autoFilterColumns)
+    } else if (!autoFilter) {
+      // The Excel-table branch: the table part's own criteria read back from
+      // the table metadata (table-relative colId, same restore path).
+      const tableColumns = sheet?.tables[0]?.filterColumns ?? []
+      if (tableColumns.length > 0) {
+        restoreFilterCriteria(runtime, worksheet, state, sheetId, range, tableColumns)
+      }
     }
   } catch {
     // A pre-existing filter is fine.
