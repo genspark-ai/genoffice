@@ -932,6 +932,8 @@ export interface RibbonTabCtx extends Pick<
     title: string,
     content: ReactNode,
     disabled?: boolean,
+    /** lays out as a small row at the ribbon's `rows` step (ribbon-fit.ts) */
+    fitRow?: boolean,
   ) => ReactNode
   fmtBtn: (cmd: FormatCmd, label: ReactNode, title: string, className?: string) => ReactNode
   fontOpen: boolean
