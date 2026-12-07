@@ -484,6 +484,7 @@ const anchorAttrs = {
   moveRevision: { default: null as string | null },
   /** JSON {author,date?,id?} when the paragraph has a pPrChange tracked format change */
   pPrChange: { default: null as string | null },
+  pPrResolution: { default: null },
   /** JSON record of a tracked numbering change (w:numPr/w:numberingChange) */
   numberingChange: { default: null as string | null },
   /** JSON record of a tracked section-property change (w:sectPr/w:sectPrChange; trailing:true = the document's final sectPr) */
