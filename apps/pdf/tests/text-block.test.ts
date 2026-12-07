@@ -549,6 +549,13 @@ describe('reflowOverflows', () => {
     expect(reflowOverflows(blk, 2, 21, 18, [below], self)).toBe(true)
   })
 
+  it('measures from the last per-line baseline when the reflow carries them', () => {
+    // 2 lines, but the second paragraph opens 30pt down: its baseline 670 is the bottom
+    expect(reflowOverflows(blk, 2, 14, 12, [below], self, [700, 670])).toBe(true)
+    // paragraphs pulled together stay inside the block
+    expect(reflowOverflows(blk, 3, 14, 12, [below], self, [700, 692, 684])).toBe(false)
+  })
+
   it('does not read a side-by-side column as occupied space', () => {
     const rightColumn = { rect: [300, 600, 500, 712] as [number, number, number, number] }
     expect(reflowOverflows(blk, 3, 14, 12, [rightColumn], self)).toBe(false)

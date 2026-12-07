@@ -16,7 +16,7 @@ import type { DocFontStyle } from './doc-font'
 import { EDIT_FONTS, SYNTHETIC_BOLD_STROKE_EM, systemFontFamily } from '../shared/ipc'
 import type { TextEditInput, TextEditValidation, TextInsertInput } from '../shared/ipc'
 import { reflowOverflows, type TextBlock } from './text-block'
-import { joinBlockLines, measurePt, wrapText } from './text-wrap'
+import { blockText, measurePt, paragraphBaselines, wrapText } from './text-wrap'
 
 export const EDIT_FONT_BY_ID = new Map<string, (typeof EDIT_FONTS)[number]>(
   EDIT_FONTS.map((f) => [f.id, f]),
@@ -190,14 +190,15 @@ export const shiftRect = (
 
 /** Pure move of an untouched block: the engine translates the original text objects
     as-is (fonts/kerning/leading survive byte-identical); newText keeps the document's
-    own visual lines so the pending preview stacks them the way the page draws them */
+    own visual lines so the pending preview stacks them the way the page draws them
+    (a box of several paragraphs also keeps each line's own baseline) */
 export const blockMoveInput = (
   origIdx: number,
   block: TextBlock,
   d: readonly [number, number],
 ): TextEditInput => {
   const lines = block.lines.map((l) => l.text)
-  const oldText = joinBlockLines(lines)
+  const oldText = blockText(block)
   return {
     pageIndex: origIdx,
     rect: [...block.rect],
@@ -209,8 +210,13 @@ export const blockMoveInput = (
     align: block.align !== 'left' ? block.align : undefined,
     blockSource: oldText,
     translate: [d[0], d[1]],
+    ...(block.breaks?.length ? { lineBaselines: block.lines.map((l) => l.y + d[1]) } : {}),
   }
 }
+
+/** lineBaselines moved by dy along with the edit's origin */
+const shiftBaselines = (input: TextEditInput, dy: number): TextEditInput =>
+  input.lineBaselines ? { ...input, lineBaselines: input.lineBaselines.map((y) => y + dy) } : input
 
 /** Shift a pending edit that owns `block` by d: block rebuilds move their origin, pure
     moves their translate. A line edit carries no position of its own (the rebuild sits
@@ -222,7 +228,7 @@ export const shiftPendingEdit = (
   block: TextBlock,
   d: readonly [number, number],
 ): LocalTextEdit => {
-  const input = { ...te.input }
+  const input = shiftBaselines({ ...te.input }, d[1])
   if (input.origin) {
     input.origin = [input.origin[0] + d[0], input.origin[1] + d[1]]
   } else if (!input.translate) {
@@ -258,10 +264,7 @@ export const isBlockEditOf = (te: LocalTextEdit, block: TextBlock): boolean =>
     longer paragraph only drags its own row along. */
 export const editCarriesBlock = (te: LocalTextEdit, block: TextBlock): boolean => {
   const squash = (t: string) => t.replace(/\s+/g, '')
-  return (
-    isBlockEditOf(te, block) ||
-    squash(te.input.oldText) === squash(joinBlockLines(block.lines.map((l) => l.text)))
-  )
+  return isBlockEditOf(te, block) || squash(te.input.oldText) === squash(blockText(block))
 }
 
 /** Where a new AI text edit lands among the pending edits. A paragraph rewrite
@@ -302,7 +305,10 @@ export const resolveTextEdit = (
   const moveBy = replaces.find((e) => e.moveBy)?.moveBy
   return {
     input: moveBy
-      ? { ...input, origin: [input.origin[0] + moveBy[0], input.origin[1] + moveBy[1]] }
+      ? {
+          ...shiftBaselines(input, moveBy[1]),
+          origin: [input.origin[0] + moveBy[0], input.origin[1] + moveBy[1]],
+        }
       : input,
     replaces,
     moveBy,
@@ -381,6 +387,19 @@ export const textInsertPreviewStyle = (
   return style
 }
 
+/** Per-line baselines (PDF y) of a pending edit's newText when it carries
+    lineBaselines (a box of several paragraphs): a missing entry steps one
+    lineLeading below the previous line, like the engine. undefined = uniform
+    leading from the origin. */
+export const editLineBaselines = (input: TextEditInput): number[] | undefined => {
+  if (!input.lineBaselines?.length || !input.origin) return undefined
+  const lead = input.lineLeading ?? (input.newFontSize ?? input.fontSize) * 1.2
+  const out: number[] = []
+  for (let i = 0; i < input.newText.split('\n').length; i++)
+    out.push(input.lineBaselines[i] ?? (i === 0 ? input.origin[1] : out[i - 1]! - lead))
+  return out
+}
+
 /** Pending text-edit preview style + original-run cover; shared with the thumbnail mirror */
 export const textEditPreviewParts = (
   te: LocalTextEdit,
@@ -417,8 +436,12 @@ export const textEditPreviewParts = (
   else if (baseF?.italic) style.fontStyle = 'italic'
   if (lineCount > 1) {
     // Grow below the original rect, same leading the engine writes
-    // (block edits carry the paragraph's own leading)
-    style.height = lineCount * leadPx
+    // (block edits carry the paragraph's own leading; a box of several
+    // paragraphs reaches down to its last line's own baseline)
+    const baselines = editLineBaselines(te.input)
+    style.height = baselines
+      ? (baselines[0]! - baselines[baselines.length - 1]!) * scale + leadPx
+      : lineCount * leadPx
     style.lineHeight = te.input.lineLeading ? `${leadPx}px` : 1.2
     style.alignItems = 'flex-start'
   } else if (typeof style.height === 'number' && fs + 2 > style.height) {
@@ -466,7 +489,65 @@ export const textEditPreviewParts = (
 }
 
 /** Styled-run children of a text-edit preview; shared with the thumbnail mirror */
-export const textEditPreviewContent = (te: LocalTextEdit, scale: number): ReactNode =>
+export const textEditPreviewContent = (te: LocalTextEdit, scale: number): ReactNode => {
+  const baselines = editLineBaselines(te.input)
+  return baselines ? textEditPreviewStack(te, scale, baselines) : textEditPreviewFlow(te, scale)
+}
+
+/** Styled segments of newText, cut into its '\n' lines */
+const styledLines = (te: LocalTextEdit): { text: string; color?: string }[][] => {
+  const runs = te.input.styleRuns ?? te.input.colorRuns
+  const segs: { text: string; color?: string }[] = runs?.length
+    ? colorSegments(
+        te.input.newText,
+        runsToColors(te.input.newText.length, styleRunsToKeyRuns(runs)),
+      )
+    : [{ text: te.input.newText }]
+  const lines: { text: string; color?: string }[][] = [[]]
+  for (const seg of segs) {
+    for (const [i, part] of seg.text.split('\n').entries()) {
+      if (i > 0) lines.push([])
+      if (part) lines[lines.length - 1]!.push({ text: part, color: seg.color || undefined })
+    }
+  }
+  return lines
+}
+
+/** A box of several paragraphs: each line is its own row, pushed off the uniform
+    leading by the difference between its baseline step and lineLeading */
+const textEditPreviewStack = (te: LocalTextEdit, scale: number, baselines: number[]): ReactNode => {
+  const lead = te.input.lineLeading ?? (te.input.newFontSize ?? te.input.fontSize) * 1.2
+  return (
+    <span style={{ display: 'block' }}>
+      {styledLines(te).map((line, i) => (
+        <span
+          key={i}
+          style={{
+            display: 'block',
+            ...(i > 0 ? { marginTop: (baselines[i - 1]! - baselines[i]! - lead) * scale } : {}),
+          }}
+        >
+          {line.length === 0
+            ? '\u200b'
+            : line.map((seg, j) =>
+                seg.color ? (
+                  <span
+                    key={j}
+                    style={styleSegCss(decodeStyle(seg.color), scale, te.input.newFont)}
+                  >
+                    {seg.text}
+                  </span>
+                ) : (
+                  <Fragment key={j}>{seg.text}</Fragment>
+                ),
+              )}
+        </span>
+      ))}
+    </span>
+  )
+}
+
+const textEditPreviewFlow = (te: LocalTextEdit, scale: number): ReactNode =>
   (te.input.styleRuns ?? te.input.colorRuns)?.length ? (
     // One wrapper span = one flex item: the preview is a row flex container, and
     // bare segments would become separate items laid out horizontally, breaking
@@ -550,7 +631,10 @@ export interface TextDraft {
   /** Present for paragraph (block) edits: the geometry the commit reflows into.
       lineHeight is the block's original leading at the original font size;
       bottomPt is the block's bottom edge in firstBaseline's (possibly moved)
-      frame — the overflow guard measures growth against it. */
+      frame — the overflow guard measures growth against it. paraGaps, for a box
+      of several paragraphs, holds the baseline distance from each paragraph's
+      last line to the next paragraph's first (blockParagraphGaps), at the
+      original font size like lineHeight; absent = one paragraph. */
   block?: {
     leftPt: number
     firstBaseline: number
@@ -558,6 +642,7 @@ export interface TextDraft {
     lineHeight: number
     align: 'left' | 'center' | 'right'
     bottomPt: number
+    paraGaps?: number[]
   }
   /** Carried from a reopened moved edit: the floating editor draws at rect + moveBy
       (where the preview sits) while rect itself stays the save-time match key */
@@ -581,6 +666,7 @@ export function mergeTextDraft(
   let origin: [number, number] | undefined
   let lineLeading: number | undefined
   let lineXOffsets: number[] | undefined
+  let lineBaselines: number[] | undefined
   let overflowed = false
   // An emptied box commits as a deletion: newText '' tells the save to remove the
   // matched run instead of rebuilding it (Escape still discards the draft)
@@ -597,9 +683,20 @@ export function mergeTextDraft(
       seedF?.weight,
     )}`.trim()
     lineLeading = d.block.lineHeight * (size / d.fontSize)
-    const wrapped = d.value
+    const paras = d.value
       .split('\n')
-      .flatMap((p) => (p.trim() ? wrapText(p, d.block!.widthPt, size, css, cssStyle) : []))
+      .map((p) => (p.trim() ? wrapText(p, d.block!.widthPt, size, css, cssStyle) : []))
+    const wrapped = paras.flat()
+    // A box of several paragraphs keeps each where it sits, moved only by the
+    // lines the paragraphs above it gained or lost
+    if (d.block.paraGaps?.length) {
+      lineBaselines = paragraphBaselines(
+        paras.map((p) => p.length),
+        d.block.firstBaseline,
+        lineLeading,
+        d.block.paraGaps.map((g) => g * (size / d.fontSize)),
+      )
+    }
     // Checked only after the no-op early returns below: a re-wrap in the
     // fallback face can grow a tight block even when nothing was edited,
     // and an untouched dismiss must never be refused
@@ -610,6 +707,7 @@ export function mergeTextDraft(
       size,
       ctx.pageBlocks.get(d.origIdx),
       d.rect,
+      lineBaselines,
     )
     newText = wrapped.join('\n')
     origin = [d.block.leftPt, d.block.firstBaseline]
@@ -729,6 +827,7 @@ export function mergeTextDraft(
     origin,
     lineLeading,
     lineXOffsets,
+    ...(lineBaselines ? { lineBaselines } : {}),
     align: d.block && d.block.align !== 'left' ? d.block.align : undefined,
     blockSource: d.block ? d.value : undefined,
   }

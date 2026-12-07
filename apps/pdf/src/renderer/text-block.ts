@@ -143,7 +143,9 @@ interface Para {
     would be drawn straight over whatever sits below. True = the reflow extends
     below the block AND that space holds another block (or is unknown — `others`
     undefined fails closed); growth into empty space stays allowed. `selfRect` is
-    the edited block's own entry in `others`, skipped when scanning. */
+    the edited block's own entry in `others`, skipped when scanning. `baselines` are
+    the reflow's per-line baselines when its paragraphs keep their own spacing
+    (TextEditInput.lineBaselines); the last one is the reflow's bottom line. */
 export function reflowOverflows(
   blk: { leftPt: number; firstBaseline: number; widthPt: number; bottomPt: number },
   lineCount: number,
@@ -151,8 +153,12 @@ export function reflowOverflows(
   fontSizePt: number,
   others: { rect: [number, number, number, number] }[] | undefined,
   selfRect: [number, number, number, number],
+  baselines?: readonly number[],
 ): boolean {
-  const lastBaseline = blk.firstBaseline - (lineCount - 1) * lineLeading
+  const lastBaseline =
+    baselines && baselines.length > 0
+      ? baselines[baselines.length - 1]!
+      : blk.firstBaseline - (lineCount - 1) * lineLeading
   // The block's own last baseline sits ~0.2 font sizes above the rect bottom
   // (buildLine); half that absorbs float noise without passing a real extra line
   if (lastBaseline >= blk.bottomPt - fontSizePt * 0.1) return false

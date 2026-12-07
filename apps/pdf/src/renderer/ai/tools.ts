@@ -24,7 +24,13 @@ import type {
 } from '../../shared/ipc'
 import { groupPageBlocks } from '../text-block'
 import type { TextBlock } from '../text-block'
-import { joinBlockLines, measurePt, wrapText } from '../text-wrap'
+import {
+  blockParagraphGaps,
+  blockText,
+  measurePt,
+  paragraphBaselines,
+  wrapText,
+} from '../text-wrap'
 import { isScannedText } from '../ocr-layer'
 import { t } from '../i18n/locale'
 import { buildFormCatalog, type FormWidget } from '../form-catalog'
@@ -2261,13 +2267,26 @@ async function editBlock(deps: PdfAiDeps, input: Record<string, unknown>): Promi
   if (align !== 'left' && align !== 'center' && align !== 'right') {
     return err('align must be one of left, center, right', summary)
   }
-  const lines = newText
+  const paras = newText
     .split('\n')
-    .flatMap((p) => (p.trim() ? wrapText(p, widthPt, size, cssFamily, cssStyle) : []))
+    .map((p) => (p.trim() ? wrapText(p, widthPt, size, cssFamily, cssStyle) : []))
+  const lines = paras.flat()
+  const lineLeading = block.lineHeight * (size / block.fontSize)
+  // A box of several paragraphs keeps each paragraph at its own spacing
+  const gaps = blockParagraphGaps(block)
+  const lineBaselines =
+    gaps.length > 0
+      ? paragraphBaselines(
+          paras.map((p) => p.length),
+          block.lines[0]!.y,
+          lineLeading,
+          gaps.map((g) => g * (size / block.fontSize)),
+        )
+      : undefined
   const reason = await deps.editText({
     pageIndex: r.origIdx,
     rect: block.rect,
-    oldText: joinBlockLines(block.lines.map((l) => l.text)),
+    oldText: blockText(block),
     newText: lines.join('\n'),
     fontSize: block.fontSize,
     newFontSize,
@@ -2276,7 +2295,8 @@ async function editBlock(deps: PdfAiDeps, input: Record<string, unknown>): Promi
     newBold: bold,
     newItalic: italic,
     origin: [block.rect[0], block.lines[0]!.y],
-    lineLeading: block.lineHeight * (size / block.fontSize),
+    lineLeading,
+    ...(lineBaselines ? { lineBaselines } : {}),
     lineXOffsets:
       align === 'left'
         ? undefined

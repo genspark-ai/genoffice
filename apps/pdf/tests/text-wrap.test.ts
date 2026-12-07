@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import {
+  blockParagraphGaps,
+  blockText,
   joinBlockLines,
   mapLineRangeToBlock,
+  paragraphBaselines,
+  paragraphGapsFromCommit,
   spliceBlockText,
   wrapText,
 } from '../src/renderer/text-wrap'
@@ -239,5 +243,113 @@ describe('mapLineRangeToBlock', () => {
 
   it('returns null when the line is not in the block', () => {
     expect(mapLineRangeToBlock('alpha bravo', 'zulu yankee', 0, 4)).toBeNull()
+  })
+})
+
+// An address-like box: every line is its own paragraph (hard breaks at 1 and 2)
+const address = {
+  lines: [
+    { text: 'Jane Doe', y: 700 },
+    { text: '12 Long Street', y: 686 },
+    { text: 'Springfield', y: 672 },
+  ],
+  breaks: [1, 2],
+}
+
+describe('blockText', () => {
+  it('keeps the hard breaks of a box of several paragraphs', () => {
+    expect(blockText(address)).toBe('Jane Doe\n12 Long Street\nSpringfield')
+  })
+
+  it('joins the soft-wrapped lines inside each paragraph', () => {
+    const box = {
+      lines: [
+        { text: 'Dear reader, this', y: 700 },
+        { text: 'goes on.', y: 686 },
+        { text: 'Regards', y: 660 },
+      ],
+      breaks: [2],
+    }
+    expect(blockText(box)).toBe('Dear reader, this goes on.\nRegards')
+  })
+
+  it('reads a box without breaks exactly as joinBlockLines', () => {
+    const lines = [{ text: 'the quick brown' }, { text: 'fox jumps' }]
+    expect(blockText({ lines })).toBe(joinBlockLines(lines.map((l) => l.text)))
+    expect(blockText({ lines, breaks: [] })).toBe('the quick brown fox jumps')
+  })
+})
+
+describe('blockParagraphGaps', () => {
+  it("measures from each paragraph's last baseline to the next one's first", () => {
+    expect(blockParagraphGaps(address)).toEqual([14, 14])
+    const box = {
+      lines: [
+        { text: 'a', y: 700 },
+        { text: 'b', y: 686 },
+        { text: 'c', y: 660 },
+      ],
+      breaks: [2],
+    }
+    expect(blockParagraphGaps(box)).toEqual([26])
+  })
+
+  it('is empty for one paragraph', () => {
+    expect(blockParagraphGaps({ lines: address.lines })).toEqual([])
+  })
+})
+
+describe('paragraphBaselines', () => {
+  it('starts exactly on the first baseline (the origin)', () => {
+    const first = 700.123456789
+    expect(paragraphBaselines([2, 1], first, 13.7, [20.3])[0]).toBe(first)
+    // an emptied first paragraph: the next one takes the first baseline
+    expect(paragraphBaselines([0, 1], first, 13.7, [20.3])[0]).toBe(first)
+  })
+
+  it('keeps an untouched box where it is', () => {
+    expect(paragraphBaselines([1, 1, 1], 700, 14, [14, 14])).toEqual([700, 686, 672])
+  })
+
+  it('pushes the paragraphs below a grown one down by the lines it gained', () => {
+    expect(paragraphBaselines([2, 1, 1], 700, 14, [14, 14])).toEqual([700, 686, 672, 658])
+  })
+
+  it('pulls the paragraphs below a shrunk one up', () => {
+    // a 3-line paragraph, then one 26pt below it, rewrapped to 1 line
+    expect(paragraphBaselines([1, 1], 700, 14, [26])).toEqual([700, 674])
+  })
+
+  it("steps one leading for paragraphs past the box's own", () => {
+    expect(paragraphBaselines([1, 1, 1], 700, 14, [20])).toEqual([700, 680, 666])
+  })
+
+  it('gives empty paragraphs no room', () => {
+    expect(paragraphBaselines([1, 0, 1], 700, 14, [14, 14])).toEqual([700, 686])
+  })
+
+  it('steps uniformly for a one-paragraph box', () => {
+    expect(paragraphBaselines([3], 700, 14)).toEqual([700, 686, 672])
+    expect(paragraphBaselines([2, 0, 1], 700, 14)).toEqual([700, 686, 672])
+  })
+})
+
+describe('paragraphGapsFromCommit', () => {
+  it('reads the spacing back off a committed box', () => {
+    const source = 'Jane Doe and family members\n12 Long Street\nSpringfield'
+    const newText = 'Jane Doe and\nfamily members\n12 Long Street\nSpringfield'
+    expect(paragraphGapsFromCommit(source, newText, [700, 686, 666, 652], 14)).toEqual([20, 14])
+  })
+
+  it('round-trips with paragraphBaselines', () => {
+    const baselines = paragraphBaselines([2, 1, 3], 500, 12, [18, 30])
+    const newText = 'a b\nc d\ne\nf\ng\nh'
+    const gaps = paragraphGapsFromCommit('a b c d\ne\nf g h', newText, baselines, 12)
+    expect(gaps).toEqual([18, 30])
+  })
+
+  it('gives up when the texts do not line up', () => {
+    expect(paragraphGapsFromCommit('abc\ndef', 'abc\nxy', [700, 686], 14)).toBeUndefined()
+    expect(paragraphGapsFromCommit('abc\ndef', 'abc\ndef', undefined, 14)).toBeUndefined()
   })
 })

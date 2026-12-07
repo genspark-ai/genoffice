@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { mergeTextDraft } from '../src/renderer/text-edit-preview'
 import type { LocalTextEdit, TextDraft } from '../src/renderer/text-edit-preview'
 import type { TextBlock } from '../src/renderer/text-block'
@@ -166,5 +166,88 @@ describe('mergeTextDraft: the reveal toggle on the OCR bake layer', () => {
     expect(merged).toHaveLength(1)
     expect(merged[0]!.input.reveal).toBe(true)
     expect(merged[0]!.input.newText).toBe('Scanned wordz now')
+  })
+})
+
+describe('mergeTextDraft: a box of several paragraphs', () => {
+  // Fixed per-char width (0.5 × font size for ASCII) so the rewrap is predictable:
+  // at 12pt a 100pt-wide box fits 16 characters per line
+  beforeAll(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      font: '',
+      measureText: (t: string) => ({ width: [...t].length * 50 }),
+    } as unknown as CanvasRenderingContext2D)
+  })
+
+  const address = 'Jane Doe\n12 Long Street\nSpringfield'
+  const boxDraft = (value: string, over: Partial<TextDraft> = {}): TextDraft =>
+    draft({
+      rect: [50, 668, 150, 710],
+      oldText: address,
+      value,
+      block: {
+        leftPt: 50,
+        firstBaseline: 700,
+        widthPt: 100,
+        lineHeight: 14,
+        align: 'left',
+        bottomPt: 668,
+        paraGaps: [14, 14],
+      },
+      ...over,
+    })
+  // The page holds nothing else, so the box may grow into the space below it
+  const open = { pageBlocks: new Map<number, TextBlock[]>([[3, []]]), newId: () => 'd-box' }
+
+  it('an untouched box commits nothing', () => {
+    expect(mergeTextDraft([], boxDraft(address), open)).toBeNull()
+  })
+
+  it('a paragraph that wraps to a second line pushes the ones below down one leading', () => {
+    const merged = editsOf(
+      mergeTextDraft([], boxDraft('Jane Doe and family\n12 Long Street\nSpringfield'), open),
+    )
+    expect(merged).toHaveLength(1)
+    const input = merged[0]!.input
+    expect(input.newText).toBe('Jane Doe and\nfamily\n12 Long Street\nSpringfield')
+    expect(input.origin).toEqual([50, 700])
+    expect(input.lineLeading).toBe(14)
+    expect(input.lineBaselines).toEqual([700, 686, 672, 658])
+    expect(input.lineBaselines![0]).toBe(input.origin![1])
+    expect(input.oldText).toBe(address)
+    expect(input.blockSource).toBe('Jane Doe and family\n12 Long Street\nSpringfield')
+  })
+
+  it('keeps a wider paragraph spacing and scales it with the font size', () => {
+    const d = boxDraft('Jane Doe\n12 Long Street\nSpringfield!', {
+      block: { ...boxDraft('').block!, paraGaps: [14, 28] },
+    })
+    expect(editsOf(mergeTextDraft([], d, open))[0]!.input.lineBaselines).toEqual([700, 686, 658])
+    const big = boxDraft(address, { size: 6, block: { ...d.block!, widthPt: 1000 } })
+    expect(editsOf(mergeTextDraft([], big, open))[0]!.input.lineBaselines).toEqual([700, 693, 679])
+  })
+
+  it('refuses a grown box that would run onto the block below its last paragraph', () => {
+    const below = {
+      rect: [50, 640, 150, 662],
+      fontSize: 12,
+      lineHeight: 14,
+      align: 'left',
+      lines: [],
+    } satisfies TextBlock
+    const crowded = { pageBlocks: new Map([[3, [below]]]), newId: () => 'd-box' }
+    const d = boxDraft('Jane Doe and family\n12 Long Street\nSpringfield')
+    expect(mergeTextDraft([], d, crowded)).toBe('overflow')
+  })
+
+  it('a box without breaks commits no per-line baselines', () => {
+    const d = boxDraft('Jane Doe and family 12 Long Street', {
+      oldText: 'Jane Doe 12 Long Street',
+      block: { ...boxDraft('').block!, paraGaps: undefined },
+    })
+    const input = editsOf(mergeTextDraft([], d, open))[0]!.input
+    expect(input.newText.split('\n').length).toBeGreaterThan(1)
+    expect(input.lineBaselines).toBeUndefined()
+    expect('lineBaselines' in input).toBe(false)
   })
 })

@@ -258,3 +258,105 @@ export function joinBlockLines(lines: string[]): string {
   }
   return unifyRadicals(out)
 }
+
+/** The box's lines grouped into its paragraphs: a new group opens at every index
+    listed in `breaks` (line 0 always opens one). No breaks = one group. */
+export function blockParagraphLines<T>(lines: readonly T[], breaks?: readonly number[]): T[][] {
+  const at = new Set(breaks ?? [])
+  const out: T[][] = []
+  for (const [i, l] of lines.entries()) {
+    if (i === 0 || at.has(i) || out.length === 0) out.push([l])
+    else out[out.length - 1]!.push(l)
+  }
+  return out
+}
+
+/** A box's logical text: each paragraph's lines joined like joinBlockLines, the
+    paragraphs joined by '\n' (the hard breaks the box keeps). A box without breaks
+    reads exactly as joinBlockLines over all its lines. */
+export function blockText(block: {
+  lines: readonly { text: string }[]
+  breaks?: readonly number[]
+}): string {
+  return blockParagraphLines(block.lines, block.breaks)
+    .map((p) => joinBlockLines(p.map((l) => l.text)))
+    .join('\n')
+}
+
+/** Baseline distance between consecutive paragraphs of a box: entry k-1 runs from
+    paragraph k-1's last baseline down to paragraph k's first (PDF pt, positive
+    downward). Empty for a one-paragraph box. */
+export function blockParagraphGaps(block: {
+  lines: readonly { y: number }[]
+  breaks?: readonly number[]
+}): number[] {
+  const paras = blockParagraphLines(block.lines, block.breaks)
+  const gaps: number[] = []
+  for (let k = 1; k < paras.length; k++) {
+    const prev = paras[k - 1]!
+    gaps.push(prev[prev.length - 1]!.y - paras[k]![0]!.y)
+  }
+  return gaps
+}
+
+/**
+ * Baselines (PDF y-up) of a reflowed box, one per wrapped line. `lineCounts[k]` is
+ * the wrapped line count of the draft's paragraph k ('\n'-separated; 0 = empty, it
+ * draws nothing and takes no room). The first drawn line sits on `firstBaseline`;
+ * lines inside a paragraph step `lineLeading`; paragraph k opens `gaps[k-1]` below
+ * the last line drawn before it, so a paragraph that grows pushes the ones below
+ * it down by the lines it gained and one that shrinks pulls them up. Paragraphs
+ * past the box's own (no gap known) step one lineLeading. `gaps` are in the
+ * reflow's own scale (callers scale them with the font size, like lineLeading).
+ */
+export function paragraphBaselines(
+  lineCounts: readonly number[],
+  firstBaseline: number,
+  lineLeading: number,
+  gaps: readonly number[] = [],
+): number[] {
+  const out: number[] = []
+  let prev: number | undefined
+  for (const [k, n] of lineCounts.entries()) {
+    if (n <= 0) continue
+    const y0 = prev === undefined ? firstBaseline : prev - (gaps[k - 1] ?? lineLeading)
+    for (let i = 0; i < n; i++) out.push(y0 - i * lineLeading)
+    prev = out[out.length - 1]
+  }
+  return out
+}
+
+/** Paragraph gaps (see paragraphBaselines) recovered from a committed paragraph edit:
+    its logical text (`source`, '\n' between paragraphs), the wrapped lines it
+    committed (`newText`) and their baselines. Lines are assigned to paragraphs by
+    their non-space character counts (a wrap only moves whitespace). undefined =
+    the two texts do not line up, or there are no baselines to read. */
+export function paragraphGapsFromCommit(
+  source: string,
+  newText: string,
+  baselines: readonly number[] | undefined,
+  lineLeading: number,
+): number[] | undefined {
+  if (!baselines || baselines.length === 0) return undefined
+  const count = (s: string) => s.replace(/\s+/g, '').length
+  const lines = newText.split('\n')
+  if (lines.length !== baselines.length) return undefined
+  const paras = source.split('\n')
+  const gaps: number[] = []
+  let li = 0
+  let prevLast: number | undefined
+  for (const [k, p] of paras.entries()) {
+    let need = count(p)
+    if (need === 0) {
+      if (k > 0) gaps.push(lineLeading)
+      continue
+    }
+    const first = li
+    while (need > 0 && li < lines.length) need -= count(lines[li++]!)
+    if (need !== 0) return undefined
+    if (k > 0) gaps.push(prevLast === undefined ? lineLeading : prevLast - baselines[first]!)
+    prevLast = baselines[li - 1]
+  }
+  if (li !== lines.length && lines.slice(li).some((l) => count(l) > 0)) return undefined
+  return gaps
+}

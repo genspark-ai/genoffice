@@ -193,8 +193,11 @@ import type { SearchIndex, SearchMatch } from './search'
 import { mapDocFont, type DocFontStyle } from './doc-font'
 import { groupPageBlocks, type TextBlock } from './text-block'
 import {
+  blockParagraphGaps,
+  blockText,
   joinBlockLines,
   mapLineRangeToBlock,
+  paragraphGapsFromCommit,
   spliceBlockText,
   unifyRadicals,
   wrapText,
@@ -741,8 +744,8 @@ export default function App() {
     const key = blockRectKey(block.rect)
     const exact = pageEdits.find((te) => blockRectKey(te.input.rect) === key)
     if (exact) return exact
-    const blockText = joinBlockLines(block.lines.map((l) => l.text)).replace(/\s+/g, '')
-    if (!blockText) return undefined
+    const squashed = blockText(block).replace(/\s+/g, '')
+    if (!squashed) return undefined
     return pageEdits.find((te) => {
       const r = te.input.rect
       const cx = (r[0] + r[2]) / 2
@@ -752,9 +755,15 @@ export default function App() {
         cx <= block.rect[2] &&
         cy >= block.rect[1] &&
         cy <= block.rect[3] &&
-        te.input.oldText.replace(/\s+/g, '') === blockText
+        te.input.oldText.replace(/\s+/g, '') === squashed
       )
     })
+  }
+
+  /** A box's paragraph spacing for its draft geometry (nothing for one paragraph) */
+  const paraGapsOf = (block: TextBlock): { paraGaps?: number[] } => {
+    const gaps = blockParagraphGaps(block)
+    return gaps.length > 0 ? { paraGaps: gaps } : {}
   }
 
   /** Overlap of two PDF rects as a fraction of the smaller one (0 = disjoint) */
@@ -3286,6 +3295,22 @@ export default function App() {
   const pendingDraft = (te: LocalTextEdit): TextDraft => {
     // Block edits reopen as one logical paragraph (the stored newText is the wrapped
     // form); leading is unscaled back to the original font size
+    const value =
+      te.input.origin && te.input.lineLeading
+        ? (te.input.blockSource ?? joinBlockLines(te.input.newText.split('\n')))
+        : te.input.newText
+    // A box of several paragraphs reopens with its paragraph spacing read back off
+    // the committed baselines (unscaled to the original font size, like lineHeight)
+    const unscale = te.input.fontSize / (te.input.newFontSize ?? te.input.fontSize)
+    const paraGaps =
+      te.input.lineLeading !== undefined
+        ? paragraphGapsFromCommit(
+            value,
+            te.input.newText,
+            te.input.lineBaselines,
+            te.input.lineLeading,
+          )?.map((g) => g * unscale)
+        : undefined
     const blk =
       te.input.origin && te.input.lineLeading
         ? {
@@ -3298,11 +3323,9 @@ export default function App() {
             align: te.input.align ?? ('left' as const),
             // rect is the unmoved match key; shift the bottom into the moved frame
             bottomPt: te.input.rect[1] + (te.moveBy?.[1] ?? 0),
+            ...(paraGaps?.length ? { paraGaps } : {}),
           }
         : undefined
-    const value = blk
-      ? (te.input.blockSource ?? joinBlockLines(te.input.newText.split('\n')))
-      : te.input.newText
     // Selection styles are stored against the committed newText; carry them back
     // onto the draft's logical text
     const keyRuns = styleRunsToKeyRuns(te.input.styleRuns ?? te.input.colorRuns ?? [])
@@ -3354,7 +3377,7 @@ export default function App() {
   ): { draft: TextDraft; reopened: boolean } | null => {
     const pending = pendingEditFor(origIdx, block)
     if (pending) return { draft: pendingDraft(pending), reopened: true }
-    const oldText = joinBlockLines(block.lines.map((l) => l.text))
+    const oldText = blockText(block)
     if (!oldText.trim()) return null
     const rect: [number, number, number, number] = [...block.rect]
     const fold = foldBlockValue(origIdx, block, oldText)
@@ -3386,6 +3409,7 @@ export default function App() {
           lineHeight: block.lineHeight,
           align: block.align,
           bottomPt: block.rect[1],
+          ...paraGapsOf(block),
         },
       },
     }
@@ -3504,14 +3528,14 @@ export default function App() {
       .get(origIdx)
       ?.find((b) => px >= b.rect[0] && px <= b.rect[2] && py >= b.rect[1] && py <= b.rect[3])
     if (block && block.lines.length > 1) {
-      const blockText = joinBlockLines(block.lines.map((l) => l.text))
+      const boxText = blockText(block)
       // Cross-line drags map each endpoint through its own visual line
       const pre =
         gs === ge
-          ? mapLineRangeToBlock(blockText, gs.text, Math.min(rawS, rawE), Math.max(rawS, rawE))
+          ? mapLineRangeToBlock(boxText, gs.text, Math.min(rawS, rawE), Math.max(rawS, rawE))
           : (() => {
-              const a = mapLineRangeToBlock(blockText, gs.text, rawS, gs.text.length)
-              const b = mapLineRangeToBlock(blockText, ge.text, 0, rawE)
+              const a = mapLineRangeToBlock(boxText, gs.text, rawS, gs.text.length)
+              const b = mapLineRangeToBlock(boxText, ge.text, 0, rawE)
               return a && b
                 ? ([Math.min(a[0], b[0]), Math.max(a[1], b[1])] as [number, number])
                 : null
@@ -3595,12 +3619,8 @@ export default function App() {
         if (block && (block.lines.length > 1 || pendingEditFor(origIdx, block))) {
           e.stopPropagation()
           const pre = caret
-            ? (mapLineRangeToBlock(
-                joinBlockLines(block.lines.map((l) => l.text)),
-                caret.group.text,
-                caret.raw,
-                caret.raw,
-              ) ?? undefined)
+            ? (mapLineRangeToBlock(blockText(block), caret.group.text, caret.raw, caret.raw) ??
+              undefined)
             : undefined
           startBlockEdit(origIdx, block, span instanceof HTMLElement ? span : undefined, pre)
           return
@@ -3862,7 +3882,7 @@ export default function App() {
     })
     const existing = pendingEditFor(origIdx, block, edits)
     if (existing) return shift(existing)
-    const oldText = joinBlockLines(block.lines.map((l) => l.text))
+    const oldText = blockText(block)
     if (!oldText.trim()) return null
     const fold = foldBlockValue(origIdx, block, oldText, edits)
     if (fold) {
@@ -3882,6 +3902,7 @@ export default function App() {
           lineHeight: block.lineHeight,
           align: block.align,
           bottomPt: block.rect[1] + d[1],
+          ...paraGapsOf(block),
         },
       }
       const merged = mergeTextDraft(edits, draft)
@@ -10184,11 +10205,7 @@ export default function App() {
                                                 )
                                               if (
                                                 block &&
-                                                foldBlockValue(
-                                                  origIdx,
-                                                  block,
-                                                  joinBlockLines(block.lines.map((l) => l.text)),
-                                                )
+                                                foldBlockValue(origIdx, block, blockText(block))
                                               ) {
                                                 startBlockEdit(origIdx, block)
                                                 return
