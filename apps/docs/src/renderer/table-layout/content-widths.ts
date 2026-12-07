@@ -96,7 +96,9 @@ export function cellMeasurePx(
         const eff = r.effective
         const styled = (key: string) => {
           const src = eff?.source?.[key]
-          return src === 'paraStyle' || src === 'charStyle' || src === 'tableStyle' || src === 'direct'
+          return (
+            src === 'paraStyle' || src === 'charStyle' || src === 'tableStyle' || src === 'direct'
+          )
         }
         const family =
           r.csFont && (r.cs || textHasComplexScript(r.text))

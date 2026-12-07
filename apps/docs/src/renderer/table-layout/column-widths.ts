@@ -197,7 +197,14 @@ export function layoutTableColumns(
       widthsChanged = true
     }
   }
-  return { widths, changed: widthsChanged, resolvedPct, savedLayout: savedPctLayout, budget, phases }
+  return {
+    widths,
+    changed: widthsChanged,
+    resolvedPct,
+    savedLayout: savedPctLayout,
+    budget,
+    phases,
+  }
 }
 
 /**

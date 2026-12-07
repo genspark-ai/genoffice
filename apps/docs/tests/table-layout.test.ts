@@ -314,7 +314,10 @@ describe('cell text measured at the size its paragraph style gives it', () => {
   })
 
   it('size set only on the paragraph mark is not inherited by the runs', () => {
-    const cell = { paras: ['secondary'], richParas: [para('direct')] } as unknown as TableModel['rows'][0][0]
+    const cell = {
+      paras: ['secondary'],
+      richParas: [para('direct')],
+    } as unknown as TableModel['rows'][0][0]
     expect(cellMeasurePx(cell, 'word', bySize, defaults)).toBe(9 * 24)
   })
 
