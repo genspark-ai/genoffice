@@ -4,7 +4,6 @@ import { pdfRectToCss, pdfToView } from './annotations'
 import type { PageGeom } from './annotations'
 import {
   colorRunsEqual,
-  colorSegments,
   colorsToRuns,
   decodeStyle,
   encodeStyle,
@@ -17,7 +16,7 @@ import { EDIT_FONTS, SYNTHETIC_BOLD_STROKE_EM, systemFontFamily } from '../share
 import type { TextEditInput, TextEditValidation, TextInsertInput } from '../shared/ipc'
 import { reflowOverflows, type TextBlock } from './text-block'
 import { repairUnread } from '../shared/unread-chars'
-import { spliceSeedLooks } from './seed-looks'
+import { mirrorSegments, parseSeedLookKey, seedLookCss, spliceSeedLooks } from './seed-looks'
 import { blockText, joinBlockLines, layoutBoxParagraphs, measurePt, wrapText } from './text-wrap'
 import type { BoxParagraph } from './text-wrap'
 
@@ -124,7 +123,7 @@ export const styleSegCss = (
 ): CSSProperties => ({
   ...(s.color ? { color: s.color } : {}),
   ...(s.font ? { fontFamily: editFontCss(s.font) } : {}),
-  ...(s.size !== undefined ? { fontSize: s.size * scale * 0.92 } : {}),
+  ...(s.size !== undefined ? { fontSize: s.size * scale } : {}),
   ...boldCss(s.bold, !!(s.font ?? draftFont), baseWeight),
   ...(s.italic !== undefined ? { fontStyle: s.italic ? 'italic' : 'normal' } : {}),
 })
@@ -175,6 +174,42 @@ export interface LocalTextEdit {
       the reflow already sits in newText/lineXOffsets, and a reopened edit wraps
       at this width. Absent = the rect's own width. */
   boxWidth?: number
+  /** A box of mixed faces (a SemiBold "Bill to" over a Regular address), carried
+      from the draft's seed looks: `at` holds one seed look key per code unit of
+      input.newText, `faces` the look-alike of each pdf.js font id they name. The
+      preview draws every line in its own face and size, as the engine keeps them.
+      Display-only like baseFont; never sent to the engine. */
+  baseLooks?: { at: string[]; faces: Record<string, DocFontStyle> }
+}
+
+/** Seed looks of a draft carried onto the newText it commits (see
+    LocalTextEdit.baseLooks). undefined when the box has one look, or when a
+    draft-level face, size, weight or slant restyles the whole box (the engine
+    redraws every line in it then). */
+export const commitLooks = (
+  d: Pick<TextDraft, 'value' | 'seedLooks' | 'font' | 'size' | 'bold' | 'italic'>,
+  newText: string,
+  faces: ReadonlyMap<string, DocFontStyle> | undefined,
+): LocalTextEdit['baseLooks'] => {
+  const looks = d.seedLooks
+  if (!looks || looks.length !== d.value.length || !newText) return undefined
+  if (d.font || d.size !== undefined || d.bold || d.italic) return undefined
+  // newText is value re-wrapped: same non-whitespace chars in the same order
+  const at = mapCharColors(d.value, looks, newText)
+  // Whitespace the wrap added takes the look before it (the first one: after it)
+  const first = at.find((k) => k) ?? ''
+  for (let i = 0, prev = first; i < at.length; i++) {
+    if (at[i]) prev = at[i]!
+    else at[i] = prev
+  }
+  if (at.every((k) => k === at[0])) return undefined
+  const out: Record<string, DocFontStyle> = {}
+  for (const k of new Set(at)) {
+    const font = parseSeedLookKey(k)?.font
+    const face = font ? faces?.get(font) : undefined
+    if (font && face) out[font] = face
+  }
+  return { at, faces: out }
 }
 
 /** Width tolerance (PDF pt) under which a box counts as not resized */
@@ -398,7 +433,7 @@ export const textInsertPreviewStyle = (
   const style: CSSProperties = {
     left: vx * scale,
     top: (vy - insert.input.fontSize) * scale,
-    fontSize: insert.input.fontSize * scale * 0.92,
+    fontSize: insert.input.fontSize * scale,
     lineHeight: insert.input.lineLeading ? `${insert.input.lineLeading * scale}px` : 1.2,
     color: `rgb(${insert.input.color.join(', ')})`,
     whiteSpace: 'pre',
@@ -456,7 +491,7 @@ export const textEditPreviewParts = (
   scale: number,
   erased = false,
 ): { style: CSSProperties; coverStyle: CSSProperties | null } => {
-  const fs = (te.input.newFontSize ?? te.input.fontSize) * scale * 0.92
+  const fs = (te.input.newFontSize ?? te.input.fontSize) * scale
   const lineCount = te.input.newText.split('\n').length
   const leadPx = te.input.lineLeading ? te.input.lineLeading * scale : fs * 1.2
   const style: CSSProperties = {
@@ -547,23 +582,59 @@ export const textEditPreviewContent = (te: LocalTextEdit, scale: number): ReactN
   return baselines ? textEditPreviewStack(te, scale, baselines) : textEditPreviewFlow(te, scale)
 }
 
-/** Styled segments of newText, cut into its '\n' lines */
-const styledLines = (te: LocalTextEdit): { text: string; color?: string }[][] => {
+/** One run of newText drawn alike: its selection style key and its seed look key */
+interface PreviewSeg {
+  text: string
+  style: string
+  look: string
+}
+
+/** newText in runs of equal selection style and equal seed look (baseLooks) */
+const previewSegments = (te: LocalTextEdit): PreviewSeg[] => {
+  const text = te.input.newText
   const runs = te.input.styleRuns ?? te.input.colorRuns
-  const segs: { text: string; color?: string }[] = runs?.length
-    ? colorSegments(
-        te.input.newText,
-        runsToColors(te.input.newText.length, styleRunsToKeyRuns(runs)),
-      )
-    : [{ text: te.input.newText }]
-  const lines: { text: string; color?: string }[][] = [[]]
-  for (const seg of segs) {
+  const styles = runs?.length ? runsToColors(text.length, styleRunsToKeyRuns(runs)) : undefined
+  const looks = te.baseLooks?.at.length === text.length ? te.baseLooks.at : undefined
+  return mirrorSegments(text, styles, looks)
+}
+
+/** Styled segments of newText, cut into its '\n' lines */
+const styledLines = (te: LocalTextEdit): PreviewSeg[][] => {
+  const lines: PreviewSeg[][] = [[]]
+  for (const seg of previewSegments(te)) {
     for (const [i, part] of seg.text.split('\n').entries()) {
       if (i > 0) lines.push([])
-      if (part) lines[lines.length - 1]!.push({ text: part, color: seg.color || undefined })
+      if (part) lines[lines.length - 1]!.push({ ...seg, text: part })
     }
   }
   return lines
+}
+
+/** CSS of one preview run over the preview's base look: the line's own face and
+    size (seed look), then the selection style on top */
+const previewSegCss = (te: LocalTextEdit, seg: PreviewSeg, scale: number): CSSProperties => {
+  let css: CSSProperties = {}
+  let weight = te.baseFont?.weight
+  if (seg.look && te.baseLooks) {
+    const faces = new Map(Object.entries(te.baseLooks.faces))
+    css = seedLookCss(seg.look, faces, { face: te.baseFont, fontSize: te.input.fontSize }, scale)
+    const font = parseSeedLookKey(seg.look)?.font
+    weight = (font ? faces.get(font)?.weight : undefined) ?? weight
+  }
+  return seg.style
+    ? { ...css, ...styleSegCss(decodeStyle(seg.style), scale, te.input.newFont, weight) }
+    : css
+}
+
+const previewRun = (te: LocalTextEdit, seg: PreviewSeg, scale: number, key: number) => {
+  const css = previewSegCss(te, seg, scale)
+  return Object.keys(css).length ? (
+    <span key={key} style={css}>
+      {seg.text}
+    </span>
+  ) : (
+    <Fragment key={key}>{seg.text}</Fragment>
+  )
 }
 
 /** Per-line x offsets (PDF pt) a stacked preview indents its lines by: a box of
@@ -589,51 +660,24 @@ const textEditPreviewStack = (te: LocalTextEdit, scale: number, baselines: numbe
             ...(xs?.[i] ? { paddingLeft: xs[i]! * scale } : {}),
           }}
         >
-          {line.length === 0
-            ? '\u200b'
-            : line.map((seg, j) =>
-                seg.color ? (
-                  <span
-                    key={j}
-                    style={styleSegCss(decodeStyle(seg.color), scale, te.input.newFont)}
-                  >
-                    {seg.text}
-                  </span>
-                ) : (
-                  <Fragment key={j}>{seg.text}</Fragment>
-                ),
-              )}
+          {line.length === 0 ? '\u200b' : line.map((seg, j) => previewRun(te, seg, scale, j))}
         </span>
       ))}
     </span>
   )
 }
 
-const textEditPreviewFlow = (te: LocalTextEdit, scale: number): ReactNode =>
-  (te.input.styleRuns ?? te.input.colorRuns)?.length ? (
+const textEditPreviewFlow = (te: LocalTextEdit, scale: number): ReactNode => {
+  const segs = previewSegments(te)
+  return segs.some((seg) => seg.style || seg.look) ? (
     // One wrapper span = one flex item: the preview is a row flex container, and
     // bare segments would become separate items laid out horizontally, breaking
     // '\n' stacking in multi-line previews
-    <span>
-      {colorSegments(
-        te.input.newText,
-        runsToColors(
-          te.input.newText.length,
-          styleRunsToKeyRuns(te.input.styleRuns ?? te.input.colorRuns ?? []),
-        ),
-      ).map((seg, i) => {
-        if (!seg.color) return <Fragment key={i}>{seg.text}</Fragment>
-        const s = decodeStyle(seg.color)
-        return (
-          <span key={i} style={styleSegCss(s, scale, te.input.newFont)}>
-            {seg.text}
-          </span>
-        )
-      })}
-    </span>
+    <span>{segs.map((seg, i) => previewRun(te, seg, scale, i))}</span>
   ) : (
     te.input.newText
   )
+}
 
 /** Editor state for the floating text-edit box; editId set when re-opening a pending edit */
 export interface TextDraft {
@@ -727,7 +771,12 @@ export interface TextDraft {
 export function mergeTextDraft(
   edits: LocalTextEdit[],
   d: TextDraft,
-  ctx: { pageBlocks: Map<number, TextBlock[]>; newId: () => string },
+  ctx: {
+    pageBlocks: Map<number, TextBlock[]>
+    newId: () => string
+    /** Look-alikes by pdf.js font id, for the preview of a box of mixed faces */
+    faces?: ReadonlyMap<string, DocFontStyle>
+  },
 ): LocalTextEdit[] | null | 'overflow' {
   const existing = d.editId ? edits.find((e) => e.id === d.editId) : undefined
   // A handle resize: the box's width against the original rect (resized) and
@@ -956,11 +1005,13 @@ export function mergeTextDraft(
     align: d.block && d.block.align !== 'left' ? d.block.align : undefined,
     blockSource: d.block ? d.value : undefined,
   }
+  const baseLooks = commitLooks(d, newText, ctx.faces)
   return d.editId
     ? dropFolded(edits).map((e) =>
         e.id === d.editId
           ? {
               ...withoutBoxWidth(e),
+              baseLooks,
               input,
               cover: d.cover ?? e.cover,
               baseInk: d.seedInk ?? e.baseInk,
@@ -979,6 +1030,7 @@ export function mergeTextDraft(
           cover: d.cover,
           baseInk: d.seedInk,
           baseFont: d.seedFont,
+          ...(baseLooks ? { baseLooks } : {}),
           paper: d.paper,
           invisible: d.invisible,
           ...(resized ? { boxWidth: d.block!.widthPt } : {}),

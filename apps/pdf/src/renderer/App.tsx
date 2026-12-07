@@ -2512,6 +2512,7 @@ export default function App() {
           boxWidth: e.boxWidth,
           baseInk: e.baseInk,
           baseFont: e.baseFont,
+          baseLooks: e.baseLooks,
           paper: e.paper,
         })),
     ]
@@ -3857,7 +3858,8 @@ export default function App() {
   const mergeTextDraft = (
     edits: LocalTextEdit[],
     d: TextDraft,
-  ): LocalTextEdit[] | null | 'overflow' => mergeTextDraftImpl(edits, d, { pageBlocks, newId })
+  ): LocalTextEdit[] | null | 'overflow' =>
+    mergeTextDraftImpl(edits, d, { pageBlocks, newId, faces: docFonts })
 
   /** Background dry-run of a just-committed edit against the file. A span that doesn't
       line up with the underlying text objects would otherwise surface only at save time;
@@ -10255,7 +10257,7 @@ export default function App() {
                                                   left: lb.left - box.left,
                                                   top: lb.top - box.top,
                                                   height: lb.height,
-                                                  fontSize: l.fontSize * scale * 0.92,
+                                                  fontSize: l.fontSize * scale,
                                                   ...(gf ? { fontFamily: gf.css } : {}),
                                                   ...(gf?.weight ? { fontWeight: gf.weight } : {}),
                                                   ...(gf?.italic
@@ -10284,7 +10286,7 @@ export default function App() {
                                   style={{
                                     left: textInsertPointer.x * scale,
                                     top: (textInsertPointer.y - pendingTextInsert.fontSize) * scale,
-                                    fontSize: pendingTextInsert.fontSize * scale * 0.92,
+                                    fontSize: pendingTextInsert.fontSize * scale,
                                     lineHeight: pendingTextInsert.lineLeading
                                       ? `${pendingTextInsert.lineLeading * scale}px`
                                       : 1.2,
@@ -10554,7 +10556,7 @@ export default function App() {
                                       : atRect,
                                     scale,
                                   )
-                                  const fs = (textDraft.size ?? textDraft.fontSize) * scale * 0.92
+                                  const fs = (textDraft.size ?? textDraft.fontSize) * scale
                                   const lines = textDraft.value.split('\n')
                                   // Look-alike of the document's face, so the editor
                                   // reads like the page (until the user picks a font)

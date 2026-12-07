@@ -9,7 +9,13 @@ import {
   spliceSeedLooks,
 } from '../src/renderer/seed-looks'
 import type { DocFontStyle } from '../src/renderer/doc-font'
-import { mergeTextDraft } from '../src/renderer/text-edit-preview'
+import { createElement, Fragment } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import {
+  commitLooks,
+  mergeTextDraft,
+  textEditPreviewContent,
+} from '../src/renderer/text-edit-preview'
 import type { TextDraft } from '../src/renderer/text-edit-preview'
 import type { TextBlock } from '../src/renderer/text-block'
 
@@ -119,7 +125,7 @@ describe('seed look display', () => {
     expect(seedLookCss(H, faces, base, 2)).toEqual({ fontWeight: 600 })
     expect(seedLookCss(seedLookKey('f_it', 9), faces, base, 2)).toEqual({ fontStyle: 'italic' })
     expect(seedLookCss(seedLookKey('f_reg', 14), faces, base, 2)).toEqual({
-      fontSize: 14 * 2 * 0.92,
+      fontSize: 14 * 2,
     })
     // a heavier base: a regular line goes back to 400
     expect(seedLookCss(B, faces, { face: faces.get('f_bold')!, fontSize: 9 }, 1)).toEqual({
@@ -191,5 +197,66 @@ describe('seed looks never commit', () => {
     )
     expect(Array.isArray(merged)).toBe(true)
     expect(Array.isArray(merged) && merged[0]!.input.styleRuns).toBeUndefined()
+  })
+})
+
+describe('the pending preview of a box of mixed looks', () => {
+  const value = 'Bill to\nJane'
+  const looks = blockSeedLooks([line('Bill to', 'f_bold'), line('Jane', 'f_reg')], [1], value)!
+  const d: TextDraft = {
+    origIdx: 0,
+    rect: [10, 20, 200, 40],
+    oldText: value,
+    fontSize: 9,
+    value,
+    seedLooks: looks,
+    seedFont: faces.get('f_reg'),
+    block: {
+      leftPt: 10,
+      firstBaseline: 30,
+      widthPt: 190,
+      lineHeight: 12,
+      align: 'left',
+      bottomPt: 8,
+      paraGaps: [12],
+    },
+  }
+  const ctx = { pageBlocks: new Map<number, TextBlock[]>(), newId: () => 'n1', faces }
+  const typed = 'Bill to test\nJane'
+  const commit = () => {
+    const merged = mergeTextDraft(
+      [],
+      { ...d, value: typed, seedLooks: spliceSeedLooks(value, looks, typed) },
+      ctx,
+    )
+    if (!Array.isArray(merged)) throw new Error('not merged')
+    return merged[0]!
+  }
+
+  it('carries each char of the committed text with its own line look', () => {
+    const te = commit()
+    expect(te.input.newText).toBe(typed)
+    expect(te.baseLooks!.at).toEqual([...Array<string>(13).fill(H), B, B, B, B])
+    expect(te.baseLooks!.faces).toEqual({
+      f_bold: faces.get('f_bold'),
+      f_reg: faces.get('f_reg'),
+    })
+  })
+
+  it('draws the heading in its own weight and the body in the base face', () => {
+    const html = renderToStaticMarkup(
+      createElement(Fragment, null, textEditPreviewContent(commit(), 1)),
+    )
+    expect(html).toContain('<span style="font-weight:600">Bill to test</span>')
+    expect(html).toContain('margin-top:0">Jane</span>')
+    expect(html).not.toMatch(/font-weight:600">[^<]*Jane/)
+  })
+
+  it('has no looks of its own once the whole box is restyled', () => {
+    expect(commitLooks({ ...d, value: typed, bold: true }, typed, faces)).toBeUndefined()
+    expect(commitLooks({ ...d, value: typed, size: 12 }, typed, faces)).toBeUndefined()
+    expect(
+      commitLooks({ ...d, seedLooks: Array<string>(value.length).fill(B) }, value, faces),
+    ).toBeUndefined()
   })
 })

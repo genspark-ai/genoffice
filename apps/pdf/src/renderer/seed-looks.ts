@@ -108,7 +108,7 @@ export function seedLookCss(
   }
   // Sizes read off glyph boxes carry a little noise: a hair apart is the same size
   if (Math.abs(look.size - base.fontSize) > Math.max(0.05, base.fontSize * 0.02))
-    css.fontSize = look.size * scale * 0.92
+    css.fontSize = look.size * scale
   return css
 }
 
