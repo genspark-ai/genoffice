@@ -16,7 +16,8 @@ import type { DocFontStyle } from './doc-font'
 import { EDIT_FONTS, SYNTHETIC_BOLD_STROKE_EM, systemFontFamily } from '../shared/ipc'
 import type { TextEditInput, TextEditValidation, TextInsertInput } from '../shared/ipc'
 import { reflowOverflows, type TextBlock } from './text-block'
-import { blockText, measurePt, paragraphBaselines, wrapText } from './text-wrap'
+import { blockText, layoutBoxParagraphs, measurePt, wrapText } from './text-wrap'
+import type { BoxParagraph } from './text-wrap'
 
 export const EDIT_FONT_BY_ID = new Map<string, (typeof EDIT_FONTS)[number]>(
   EDIT_FONTS.map((f) => [f.id, f]),
@@ -464,13 +465,17 @@ export const textEditPreviewParts = (
   ]
     .filter(Boolean)
     .join(' ')
+  // A stacked box places each line at its own x offset (kept indents, alignment)
+  const stackXs = stackLineXs(te.input)
   const widest = Math.max(
-    ...te.input.newText.split('\n').map((l) => measureTextWidth(l, previewFont)),
+    ...te.input.newText
+      .split('\n')
+      .map((l, i) => measureTextWidth(l, previewFont) + (stackXs?.[i] ?? 0) * scale),
   )
   if (typeof style.width === 'number' && widest > style.width) {
     style.width = widest + 2
   }
-  if (te.input.align) {
+  if (te.input.align && !stackXs) {
     // The preview is a flex container and its text is one shrink-to-fit anonymous
     // item: textAlign only aligns lines within that item, justifyContent moves
     // the item itself off main-start
@@ -513,10 +518,18 @@ const styledLines = (te: LocalTextEdit): { text: string; color?: string }[][] =>
   return lines
 }
 
+/** Per-line x offsets (PDF pt) a stacked preview indents its lines by: a box of
+    several paragraphs with lineXOffsets (kept indents, or alignment). undefined =
+    not stacked or no offsets — the preview aligns with textAlign. */
+const stackLineXs = (input: TextEditInput): number[] | undefined =>
+  input.lineXOffsets?.length && editLineBaselines(input) ? input.lineXOffsets : undefined
+
 /** A box of several paragraphs: each line is its own row, pushed off the uniform
-    leading by the difference between its baseline step and lineLeading */
+    leading by the difference between its baseline step and lineLeading, and in
+    by its own x offset */
 const textEditPreviewStack = (te: LocalTextEdit, scale: number, baselines: number[]): ReactNode => {
   const lead = te.input.lineLeading ?? (te.input.newFontSize ?? te.input.fontSize) * 1.2
+  const xs = stackLineXs(te.input)
   return (
     <span style={{ display: 'block' }}>
       {styledLines(te).map((line, i) => (
@@ -525,6 +538,7 @@ const textEditPreviewStack = (te: LocalTextEdit, scale: number, baselines: numbe
           style={{
             display: 'block',
             ...(i > 0 ? { marginTop: (baselines[i - 1]! - baselines[i]! - lead) * scale } : {}),
+            ...(xs?.[i] ? { paddingLeft: xs[i]! * scale } : {}),
           }}
         >
           {line.length === 0
@@ -634,7 +648,11 @@ export interface TextDraft {
       frame — the overflow guard measures growth against it. paraGaps, for a box
       of several paragraphs, holds the baseline distance from each paragraph's
       last line to the next paragraph's first (blockParagraphGaps), at the
-      original font size like lineHeight; absent = one paragraph. */
+      original font size like lineHeight; absent = one paragraph. paras, beside
+      paraGaps, holds the box's paragraphs as drawn (blockParagraphs: text, and
+      each line's text, x offset from leftPt and drop inside its paragraph, at the
+      original font size): a paragraph the commit leaves untouched comes back on
+      those lines, and the paragraphs are matched to them by content. */
   block?: {
     leftPt: number
     firstBaseline: number
@@ -643,6 +661,7 @@ export interface TextDraft {
     align: 'left' | 'center' | 'right'
     bottomPt: number
     paraGaps?: number[]
+    paras?: BoxParagraph[]
   }
   /** Carried from a reopened moved edit: the floating editor draws at rect + moveBy
       (where the preview sits) while rect itself stays the save-time match key */
@@ -682,20 +701,37 @@ export function mergeTextDraft(
       !!d.font,
       seedF?.weight,
     )}`.trim()
-    lineLeading = d.block.lineHeight * (size / d.fontSize)
-    const paras = d.value
-      .split('\n')
-      .map((p) => (p.trim() ? wrapText(p, d.block!.widthPt, size, css, cssStyle) : []))
-    const wrapped = paras.flat()
-    // A box of several paragraphs keeps each where it sits, moved only by the
-    // lines the paragraphs above it gained or lost
+    const scale = size / d.fontSize
+    lineLeading = d.block.lineHeight * scale
+    const wrap = (p: string) => wrapText(p, d.block!.widthPt, size, css, cssStyle)
+    let wrapped: string[]
+    // Kept lines' own x offsets; null = a wrapped line, aligned below
+    let xs: (number | null)[] | undefined
     if (d.block.paraGaps?.length) {
-      lineBaselines = paragraphBaselines(
-        paras.map((p) => p.length),
+      // A box of several paragraphs keeps each where it sits, moved only by the
+      // lines the paragraphs above it gained or lost; one whose text is unchanged
+      // keeps its own lines (a new font size re-wraps them all)
+      const paras = d.block.paras
+      const texts = paras?.map((p) => p.text) ?? d.oldText.split('\n')
+      const value = d.value.split('\n')
+      const laid = layoutBoxParagraphs(
+        value,
+        {
+          texts,
+          gaps: d.block.paraGaps.map((g) => g * scale),
+          lines: scale === 1 ? paras?.map((p) => p.lines) : undefined,
+        },
+        wrap,
         d.block.firstBaseline,
         lineLeading,
-        d.block.paraGaps.map((g) => g * (size / d.fontSize)),
+        // Texts that do not line up with the gaps: paragraph k takes gap k-1
+        texts.length === d.block.paraGaps.length + 1 ? undefined : value.map((_, k) => k),
       )
+      wrapped = laid.lines
+      xs = laid.xs
+      lineBaselines = laid.baselines
+    } else {
+      wrapped = d.value.split('\n').flatMap((p) => (p.trim() ? wrap(p) : []))
     }
     // Checked only after the no-op early returns below: a re-wrap in the
     // fallback face can grow a tight block even when nothing was edited,
@@ -711,10 +747,14 @@ export function mergeTextDraft(
     )
     newText = wrapped.join('\n')
     origin = [d.block.leftPt, d.block.firstBaseline]
-    if (d.block.align !== 'left') {
-      lineXOffsets = wrapped.map((l) => {
+    const align = d.block.align
+    if (align !== 'left' || xs?.some((x) => x)) {
+      lineXOffsets = wrapped.map((l, i) => {
+        const kept = xs?.[i]
+        if (kept !== undefined && kept !== null) return kept
+        if (align === 'left') return 0
         const slack = d.block!.widthPt - measurePt(l, size, css, cssStyle)
-        return Math.max(0, d.block!.align === 'center' ? slack / 2 : slack)
+        return Math.max(0, align === 'center' ? slack / 2 : slack)
       })
     }
   }

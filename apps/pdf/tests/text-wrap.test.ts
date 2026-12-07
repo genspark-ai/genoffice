@@ -2,11 +2,15 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import {
   blockParagraphGaps,
+  blockParagraphs,
   blockText,
   joinBlockLines,
+  layoutBoxParagraphs,
   mapLineRangeToBlock,
+  matchParagraphs,
   paragraphBaselines,
   paragraphGapsFromCommit,
+  paragraphsFromCommit,
   spliceBlockText,
   wrapText,
 } from '../src/renderer/text-wrap'
@@ -351,5 +355,125 @@ describe('paragraphGapsFromCommit', () => {
   it('gives up when the texts do not line up', () => {
     expect(paragraphGapsFromCommit('abc\ndef', 'abc\nxy', [700, 686], 14)).toBeUndefined()
     expect(paragraphGapsFromCommit('abc\ndef', 'abc\ndef', undefined, 14)).toBeUndefined()
+  })
+})
+
+describe('matchParagraphs', () => {
+  it('maps unchanged paragraphs by content, whatever their position', () => {
+    // paragraph 1 deleted
+    expect(matchParagraphs(['a', 'b', 'c'], ['a', 'c'])).toEqual([0, 2])
+    // a paragraph inserted at the top
+    expect(matchParagraphs(['a', 'b'], ['new', 'a', 'b'])).toEqual([undefined, 0, 1])
+    // whitespace does not tell paragraphs apart
+    expect(matchParagraphs(['Jane  Doe'], ['Jane Doe'])).toEqual([0])
+  })
+
+  it('pairs the edited paragraphs between two anchors in order; leftovers are inserted', () => {
+    // Enter inside paragraph 0: its first half continues it, the second half is new
+    expect(matchParagraphs(['ab', 'c', 'd'], ['a', 'b', 'c', 'd'])).toEqual([0, undefined, 1, 2])
+    // an edit in the middle
+    expect(matchParagraphs(['a', 'b', 'c'], ['a', 'B!', 'c'])).toEqual([0, 1, 2])
+    // two edited, one deleted
+    expect(matchParagraphs(['a', 'b', 'c', 'd'], ['a', 'x', 'd'])).toEqual([0, 1, 3])
+  })
+})
+
+describe('layoutBoxParagraphs', () => {
+  const wrap = (p: string) => p.split('|')
+  const base = {
+    texts: ['A', 'B', 'C'],
+    gaps: [14, 40],
+  }
+
+  it('keeps the gap above each paragraph it maps back by content', () => {
+    // paragraph 1 deleted: paragraph 2 keeps the 40 that stood above it
+    expect(layoutBoxParagraphs(['A', 'C'], base, wrap, 700, 12).baselines).toEqual([700, 660])
+    // a new paragraph at the top steps one leading, the others keep their gaps
+    expect(layoutBoxParagraphs(['N', 'A', 'B', 'C'], base, wrap, 700, 12).baselines).toEqual([
+      700, 688, 674, 634,
+    ])
+  })
+
+  it('brings an untouched paragraph back on its own lines, shifted by the growth above', () => {
+    const lines = [
+      [{ text: 'A', x: 0, dy: 0 }],
+      [
+        { text: '• B one', x: 0, dy: 0 },
+        { text: 'two', x: 12, dy: 13 },
+        { text: 'three', x: 12, dy: 28 },
+      ],
+      [{ text: 'C', x: 3, dy: 0 }],
+    ]
+    const texts = ['A', '• B one two three', 'C']
+    const laid = layoutBoxParagraphs(
+      ['A a|A b', '• B one  two three', 'C'],
+      { texts, gaps: [14, 40], lines },
+      wrap,
+      700,
+      12,
+    )
+    expect(laid.lines).toEqual(['A a', 'A b', '• B one', 'two', 'three', 'C'])
+    expect(laid.xs).toEqual([null, null, 0, 12, 12, 3])
+    expect(laid.baselines).toEqual([700, 688, 674, 661, 646, 606])
+  })
+
+  it('puts the first drawn line exactly on the first baseline', () => {
+    const first = 700.123456789
+    const lines = [[{ text: 'A', x: 0, dy: 0 }], [{ text: 'B', x: 4, dy: 0 }]]
+    const laid = layoutBoxParagraphs(
+      ['B'],
+      { texts: ['A', 'B'], gaps: [20], lines },
+      wrap,
+      first,
+      12,
+    )
+    expect(laid.baselines[0]).toBe(first)
+    expect(laid.xs).toEqual([4])
+  })
+
+  it('follows an explicit paragraph map', () => {
+    // both new paragraphs read "A": the map says the second continues B
+    const laid = layoutBoxParagraphs(['A', 'A'], base, wrap, 700, 12, [0, 1])
+    expect(laid.baselines).toEqual([700, 686])
+  })
+})
+
+describe('blockParagraphs / paragraphsFromCommit', () => {
+  it("reads each line's text, x offset from the box edge and drop in its paragraph", () => {
+    const box = {
+      rect: [50, 640, 200, 710],
+      lines: [
+        { text: '• Apples are', y: 700, rect: [50, 698, 120, 708] },
+        { text: 'red and sweet ', y: 687, rect: [62, 685, 140, 695] },
+        { text: '• Pears', y: 667, rect: [50, 665, 90, 675] },
+      ],
+      breaks: [2],
+    }
+    expect(blockParagraphs(box)).toEqual([
+      {
+        text: '• Apples are red and sweet',
+        lines: [
+          { text: '• Apples are', x: 0, dy: 0 },
+          { text: 'red and sweet', x: 12, dy: 13 },
+        ],
+      },
+      { text: '• Pears', lines: [{ text: '• Pears', x: 0, dy: 0 }] },
+    ])
+  })
+
+  it('rebuilds the paragraphs of a committed edit', () => {
+    const got = paragraphsFromCommit('a b c\n\nd', 'a b\nc\nd', [700, 686, 660], [0, 12, 3], 0.5)
+    expect(got).toEqual([
+      {
+        text: 'a b c',
+        lines: [
+          { text: 'a b', x: 0, dy: 0 },
+          { text: 'c', x: 12, dy: 7 },
+        ],
+      },
+      { text: '', lines: [] },
+      { text: 'd', lines: [{ text: 'd', x: 3, dy: 0 }] },
+    ])
+    expect(paragraphsFromCommit('abc\ndef', 'abc\nxy', [700, 686], undefined)).toBeUndefined()
   })
 })

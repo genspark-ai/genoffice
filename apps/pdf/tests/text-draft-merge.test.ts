@@ -2,6 +2,13 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { mergeTextDraft } from '../src/renderer/text-edit-preview'
 import type { LocalTextEdit, TextDraft } from '../src/renderer/text-edit-preview'
 import type { TextBlock } from '../src/renderer/text-block'
+import {
+  blockParagraphGaps,
+  blockParagraphs,
+  blockText,
+  paragraphGapsFromCommit,
+  paragraphsFromCommit,
+} from '../src/renderer/text-wrap'
 
 const ctx = { pageBlocks: new Map<number, TextBlock[]>(), newId: () => 'd-test' }
 
@@ -249,5 +256,153 @@ describe('mergeTextDraft: a box of several paragraphs', () => {
     expect(input.newText.split('\n').length).toBeGreaterThan(1)
     expect(input.lineBaselines).toBeUndefined()
     expect('lineBaselines' in input).toBe(false)
+  })
+
+  describe('paragraphs matched by content', () => {
+    const wide = (value: string) =>
+      boxDraft(value, { block: { ...boxDraft('').block!, paraGaps: [14, 40] } })
+    const baselinesOf = (d: TextDraft) => {
+      const input = editsOf(mergeTextDraft([], d, open))[0]!.input
+      expect(input.lineBaselines![0]).toBe(input.origin![1])
+      return input.lineBaselines
+    }
+
+    it('closes a deleted paragraph: the one below keeps the gap that stood above it', () => {
+      // gaps [14, 40]: deleting paragraph 1 puts Springfield 40 below Jane Doe
+      expect(baselinesOf(wide('Jane Doe\nSpringfield'))).toEqual([700, 660])
+    })
+
+    it('a paragraph split by Enter steps one leading; the ones below keep their gaps', () => {
+      expect(baselinesOf(wide('Jane\nDoe\n12 Long Street\nSpringfield'))).toEqual([
+        700, 686, 672, 632,
+      ])
+    })
+
+    it('a paragraph inserted at the top takes the first baseline', () => {
+      expect(baselinesOf(wide('Dr.\nJane Doe\n12 Long Street\nSpringfield'))).toEqual([
+        700, 686, 672, 632,
+      ])
+    })
+  })
+
+  describe('untouched paragraphs keep their own lines', () => {
+    /** A bullet item over two lines (continuation indented 12pt), then a second
+        item 20pt below it; 120pt measure (20 characters at 12pt) */
+    const list: TextBlock = {
+      rect: [50, 660, 170, 710],
+      fontSize: 12,
+      lineHeight: 13,
+      align: 'left',
+      lines: [
+        { text: '• Apples are', y: 700, rect: [50, 698, 122, 709], fontSize: 12 },
+        { text: 'red and sweet', y: 687, rect: [62, 685, 140, 696], fontSize: 12 },
+        { text: '• Pears', y: 667, rect: [50, 665, 92, 676], fontSize: 12 },
+      ],
+      breaks: [2],
+    }
+    const listDraft = (value: string, block: TextBlock = list): TextDraft =>
+      draft({
+        rect: [...block.rect],
+        oldText: blockText(block),
+        value,
+        block: {
+          leftPt: block.rect[0],
+          firstBaseline: block.lines[0]!.y,
+          widthPt: block.rect[2] - block.rect[0],
+          lineHeight: block.lineHeight,
+          align: block.align,
+          bottomPt: block.rect[1],
+          paraGaps: blockParagraphGaps(block),
+          paras: blockParagraphs(block),
+        },
+      })
+
+    it('an untouched box still commits nothing', () => {
+      expect(mergeTextDraft([], listDraft(blockText(list)), open)).toBeNull()
+    })
+
+    it('editing the second item leaves the first one as drawn', () => {
+      const input = editsOf(
+        mergeTextDraft([], listDraft('• Apples are red and sweet\n• Pears are ripe'), open),
+      )[0]!.input
+      // re-wrapped, the first item would read "• Apples are red and" / "sweet" at x 0
+      expect(input.newText).toBe('• Apples are\nred and sweet\n• Pears are ripe')
+      expect(input.lineXOffsets).toEqual([0, 12, 0])
+      expect(input.lineBaselines).toEqual([700, 687, 667])
+      expect(input.lineBaselines![0]).toBe(input.origin![1])
+      expect(input.origin).toEqual([50, 700])
+    })
+
+    it('an edited paragraph above shifts an untouched one by what it grew, spacing intact', () => {
+      // Unevenly spaced lines (13 then 15) under a one-line heading 20pt above
+      const uneven: TextBlock = {
+        ...list,
+        lines: [
+          { text: 'Notes', y: 700, rect: [50, 698, 80, 709], fontSize: 12 },
+          { text: 'one line', y: 680, rect: [50, 678, 98, 689], fontSize: 12 },
+          { text: 'two line', y: 667, rect: [56, 665, 104, 676], fontSize: 12 },
+          { text: 'three line', y: 652, rect: [50, 650, 110, 661], fontSize: 12 },
+        ],
+        breaks: [1],
+      }
+      const input = editsOf(
+        mergeTextDraft(
+          [],
+          listDraft('Notes on the fruit of the season\none line two line three line', uneven),
+          { pageBlocks: new Map([[3, []]]), newId: () => 'd' },
+        ),
+      )[0]!.input
+      expect(input.newText).toBe(
+        'Notes on the fruit\nof the season\none line\ntwo line\nthree line',
+      )
+      // the heading gained one 13pt line: the notes move down 13, their own steps kept
+      expect(input.lineBaselines).toEqual([700, 687, 667, 654, 639])
+      expect(input.lineXOffsets).toEqual([0, 0, 0, 6, 0])
+    })
+
+    it('a new font size re-wraps every paragraph', () => {
+      const input = editsOf(
+        mergeTextDraft([], { ...listDraft(blockText(list)), size: 6 }, open),
+      )[0]!.input
+      expect(input.newText).toBe('• Apples are red and sweet\n• Pears')
+      expect(input.lineXOffsets).toBeUndefined()
+      expect(input.lineBaselines).toEqual([700, 690])
+    })
+
+    it('a reopened commit keeps its lines: untouched it merges nothing, edited it keeps the rest', () => {
+      const first = editsOf(
+        mergeTextDraft([], listDraft('• Apples are red and sweet\n• Pears are ripe'), open),
+      )
+      const input = first[0]!.input
+      // what pendingDraft rebuilds from the committed edit
+      const source = input.blockSource!
+      const reopened: TextDraft = {
+        ...listDraft(source),
+        oldText: input.oldText,
+        editId: first[0]!.id,
+        block: {
+          ...listDraft(source).block!,
+          paraGaps: paragraphGapsFromCommit(
+            source,
+            input.newText,
+            input.lineBaselines,
+            input.lineLeading!,
+          ),
+          paras: paragraphsFromCommit(
+            source,
+            input.newText,
+            input.lineBaselines,
+            input.lineXOffsets,
+          ),
+        },
+      }
+      expect(mergeTextDraft(first, reopened, open)).toBeNull()
+      const again = editsOf(
+        mergeTextDraft(first, { ...reopened, value: '• Apples are red and sweet\n• Plums' }, open),
+      )[0]!.input
+      expect(again.newText).toBe('• Apples are\nred and sweet\n• Plums')
+      expect(again.lineXOffsets).toEqual([0, 12, 0])
+      expect(again.lineBaselines).toEqual([700, 687, 667])
+    })
   })
 })

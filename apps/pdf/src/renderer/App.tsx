@@ -195,14 +195,17 @@ import { groupPageBlocks, type TextBlock } from './text-block'
 import { extractPageRules, type PageRule } from './page-rules'
 import {
   blockParagraphGaps,
+  blockParagraphs,
   blockText,
   joinBlockLines,
   mapLineRangeToBlock,
   paragraphGapsFromCommit,
+  paragraphsFromCommit,
   spliceBlockText,
   unifyRadicals,
   wrapText,
 } from './text-wrap'
+import type { BoxParagraph } from './text-wrap'
 import {
   colorSegments,
   decodeStyle,
@@ -761,10 +764,11 @@ export default function App() {
     })
   }
 
-  /** A box's paragraph spacing for its draft geometry (nothing for one paragraph) */
-  const paraGapsOf = (block: TextBlock): { paraGaps?: number[] } => {
+  /** A box's paragraph spacing and drawn paragraphs for its draft geometry (nothing
+      for one paragraph) */
+  const paraGapsOf = (block: TextBlock): { paraGaps?: number[]; paras?: BoxParagraph[] } => {
     const gaps = blockParagraphGaps(block)
-    return gaps.length > 0 ? { paraGaps: gaps } : {}
+    return gaps.length > 0 ? { paraGaps: gaps, paras: blockParagraphs(block) } : {}
   }
 
   /** Overlap of two PDF rects as a fraction of the smaller one (0 = disjoint) */
@@ -3323,6 +3327,16 @@ export default function App() {
             te.input.lineLeading,
           )?.map((g) => g * unscale)
         : undefined
+    // ...and its paragraphs as committed, so an untouched one keeps its lines
+    const paras = paraGaps?.length
+      ? paragraphsFromCommit(
+          value,
+          te.input.newText,
+          te.input.lineBaselines,
+          te.input.lineXOffsets,
+          unscale,
+        )
+      : undefined
     const blk =
       te.input.origin && te.input.lineLeading
         ? {
@@ -3336,6 +3350,7 @@ export default function App() {
             // rect is the unmoved match key; shift the bottom into the moved frame
             bottomPt: te.input.rect[1] + (te.moveBy?.[1] ?? 0),
             ...(paraGaps?.length ? { paraGaps } : {}),
+            ...(paraGaps?.length && paras ? { paras } : {}),
           }
         : undefined
     // Selection styles are stored against the committed newText; carry them back

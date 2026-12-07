@@ -27,9 +27,10 @@ import { extractPageRules, type PageRule } from '../page-rules'
 import type { TextBlock } from '../text-block'
 import {
   blockParagraphGaps,
+  blockParagraphs,
   blockText,
+  layoutBoxParagraphs,
   measurePt,
-  paragraphBaselines,
   wrapText,
 } from '../text-wrap'
 import { isScannedText } from '../ocr-layer'
@@ -2278,9 +2279,9 @@ async function editBlock(deps: PdfAiDeps, input: Record<string, unknown>): Promi
     )
   }
   const k = boxParas.length > 1 ? hit[0]! : 0
-  const boxText = [...boxParas.slice(0, k), ...(newText ? [newText] : []), ...boxParas.slice(k + 1)]
-    .join('\n')
-    .trim()
+  const newParts = newText ? newText.split('\n') : []
+  const parts = [...boxParas.slice(0, k), ...newParts, ...boxParas.slice(k + 1)]
+  const boxText = parts.join('\n')
   const size = newFontSize ?? block.fontSize
   const widthPt = block.rect[2] - block.rect[0]
   // Measure with the face that will actually be embedded: an explicit font choice
@@ -2294,22 +2295,43 @@ async function editBlock(deps: PdfAiDeps, input: Record<string, unknown>): Promi
   if (align !== 'left' && align !== 'center' && align !== 'right') {
     return err('align must be one of left, center, right', summary)
   }
-  const paras = boxText
-    .split('\n')
-    .map((p) => (p.trim() ? wrapText(p, widthPt, size, cssFamily, cssStyle) : []))
-  const lines = paras.flat()
-  const lineLeading = block.lineHeight * (size / block.fontSize)
-  // A box of several paragraphs keeps each paragraph at its own spacing
+  const wrap = (p: string) => wrapText(p, widthPt, size, cssFamily, cssStyle)
+  const scale = size / block.fontSize
+  const lineLeading = block.lineHeight * scale
+  // A box of several paragraphs keeps each paragraph at its own spacing, and the
+  // ones the edit does not touch on their own lines (unless the size or the
+  // alignment of the whole box changes)
   const gaps = blockParagraphGaps(block)
-  const lineBaselines =
-    gaps.length > 0
-      ? paragraphBaselines(
-          paras.map((p) => p.length),
-          block.lines[0]!.y,
-          lineLeading,
-          gaps.map((g) => g * (size / block.fontSize)),
-        )
-      : undefined
+  let lines: string[]
+  let xs: (number | null)[] | undefined
+  let lineBaselines: number[] | undefined
+  if (gaps.length > 0) {
+    const laid = layoutBoxParagraphs(
+      parts,
+      {
+        texts: boxParas,
+        gaps: gaps.map((g) => g * scale),
+        lines:
+          scale === 1 && align === block.align
+            ? blockParagraphs(block).map((p) => p.lines)
+            : undefined,
+      },
+      wrap,
+      block.lines[0]!.y,
+      lineLeading,
+      // The anchor named the paragraph: the new text continues it, the rest stay
+      [
+        ...boxParas.slice(0, k).map((_, i) => i),
+        ...newParts.map((_, j) => (j === 0 ? k : undefined)),
+        ...boxParas.slice(k + 1).map((_, i) => k + 1 + i),
+      ],
+    )
+    lines = laid.lines
+    xs = laid.xs
+    lineBaselines = laid.baselines
+  } else {
+    lines = parts.flatMap((p) => (p.trim() ? wrap(p) : []))
+  }
   const reason = await deps.editText({
     pageIndex: r.origIdx,
     rect: block.rect,
@@ -2325,9 +2347,12 @@ async function editBlock(deps: PdfAiDeps, input: Record<string, unknown>): Promi
     lineLeading,
     ...(lineBaselines ? { lineBaselines } : {}),
     lineXOffsets:
-      align === 'left'
+      align === 'left' && !xs?.some((x) => x)
         ? undefined
-        : lines.map((l) => {
+        : lines.map((l, i) => {
+            const kept = xs?.[i]
+            if (kept !== undefined && kept !== null) return kept
+            if (align === 'left') return 0
             const slack = widthPt - measurePt(l, size, cssFamily, cssStyle)
             return Math.max(0, align === 'center' ? slack / 2 : slack)
           }),

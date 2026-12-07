@@ -549,6 +549,38 @@ describe('edit_block', () => {
     expect(input.newText.startsWith('Jakarta\n')).toBe(true)
   })
 
+  it("keeps the box's other paragraphs on their own lines and indents", async () => {
+    // Three list items, the wrapped ones with their continuation indented 12pt
+    const rows: [string, number, number, number][] = [
+      ['• First item runs the full measure and', 50, 700, 200],
+      ['wraps here', 62, 686, 60],
+      ['• Second item short', 50, 672, 120],
+      ['• Third item also runs the full measure', 50, 658, 200],
+      ['and wraps', 62, 644, 55],
+    ]
+    let text = ''
+    const items = rows.map(([t, x, y, w], i) => {
+      if (i) text += ' '
+      const start = text.length
+      text += t
+      return { start, end: text.length, x, y, w, h: 10 }
+    })
+    const index: SearchIndex = [{ text, lower: text.toLowerCase(), items }]
+    const deps = makeDeps({ searchIndex: () => Promise.resolve(index) })
+    await executePdfTool(
+      deps,
+      call('edit_block', { page: 1, paragraph_text: 'Second item', new_text: '• Second item' }),
+    )
+    const input = vi.mocked(deps.editText).mock.calls[0]![0]
+    expect(input.newText).toBe(
+      '• First item runs the full measure and\nwraps here\n• Second item\n' +
+        '• Third item also runs the full measure\nand wraps',
+    )
+    expect(input.lineXOffsets).toEqual([0, 12, 0, 0, 12])
+    expect(input.lineBaselines).toEqual([700, 686, 672, 658, 644])
+    expect(input.lineBaselines![0]).toBe(input.origin![1])
+  })
+
   it('asks for a fragment inside one paragraph when the anchor spans two', async () => {
     const deps = makeDeps({ searchIndex: () => Promise.resolve(address()) })
     const result = await executePdfTool(
