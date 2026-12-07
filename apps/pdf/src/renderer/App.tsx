@@ -305,6 +305,7 @@ import {
   draftOwnedEditIds,
   previewsTextEdit,
   paperCss,
+  resizedEditRect,
   textEraseKey,
   textEraseProbe,
 } from './text-edit-preview'
@@ -726,6 +727,15 @@ export default function App() {
       so a missed click (release outside the window) can't swallow a later real one.
       Shared with the pending-insert drag, whose stray click would pop the selection. */
   const blockDragReleaseAt = useRef(0)
+  /** Handle-drag resize of the picked box: the side whose edge follows the pointer
+      (the opposite edge stays put) and the pointer's client x at press and now */
+  const [blockResize, setBlockResize] = useState<{
+    origIdx: number
+    idx: number
+    side: 'l' | 'r'
+    from: number
+    to: number
+  } | null>(null)
   /** Drag-to-move of a pending inserted text (client-space endpoints, like blockDrag) */
   const [insertDrag, setInsertDrag] = useState<{
     id: string
@@ -817,9 +827,13 @@ export default function App() {
   const blockOwnerEdit = (origIdx: number, b: TextBlock): LocalTextEdit | undefined =>
     pendingEditFor(origIdx, b) ?? (b.lines.length === 1 ? blockOverlapEdit(origIdx, b) : undefined)
 
-  /** Where the block currently draws: its rect shifted by any pending move */
+  /** Where the block currently draws: its rect shifted by any pending move, or the
+      box a handle resize gave its pending edit (new width, height down to its text) */
   const blockDrawRect = (origIdx: number, b: TextBlock): [number, number, number, number] => {
-    const mv = blockOwnerEdit(origIdx, b)?.moveBy
+    const owner = blockOwnerEdit(origIdx, b)
+    const resized = owner && resizedEditRect(owner)
+    if (resized) return resized
+    const mv = owner?.moveBy
     return mv ? shiftRect(b.rect, mv) : b.rect
   }
 
@@ -2495,6 +2509,7 @@ export default function App() {
           input: e.input,
           cover: e.cover,
           moveBy: e.moveBy,
+          boxWidth: e.boxWidth,
           baseInk: e.baseInk,
           baseFont: e.baseFont,
           paper: e.paper,
@@ -3349,7 +3364,8 @@ export default function App() {
         ? {
             leftPt: te.input.origin[0],
             firstBaseline: te.input.origin[1],
-            widthPt: te.input.rect[2] - te.input.rect[0],
+            // A box resized by its handles wraps at its new width
+            widthPt: te.boxWidth ?? te.input.rect[2] - te.input.rect[0],
             lineHeight:
               te.input.lineLeading *
               (te.input.fontSize / (te.input.newFontSize ?? te.input.fontSize)),
@@ -3637,6 +3653,9 @@ export default function App() {
       else if (!(blockSel?.origIdx === origIdx && blockSel.idx === hit)) {
         e.stopPropagation()
         setBlockSel({ origIdx, idx: hit })
+        // A handle resize measures its re-wrap in the box's own face
+        const fontId = blockFontId(blocks[hit]!)
+        if (fontId) void resolveDocFont(origIdx, fontId)
         return
       }
     }
@@ -3994,6 +4013,132 @@ export default function App() {
     )
     if (plan.kind !== 'shift') validateTextEdit(plan.te)
     return plan.te
+  }
+
+  /** The document face most of a box's text is drawn in (its look-alike, once
+      resolved): a resize measures its re-wrap in it, as the reopened editor does */
+  const blockFontId = (block: TextBlock): string | undefined => {
+    const n = new Map<string, number>()
+    for (const l of block.lines) if (l.font) n.set(l.font, (n.get(l.font) ?? 0) + l.text.length)
+    let best: string | undefined
+    for (const [f, c] of n) if (best === undefined || c > n.get(best)!) best = f
+    return best
+  }
+
+  /** The box's draft at a new width: the left (side 'l') or right edge moved by dxPt
+      (PDF pt), the opposite edge kept, clamped to the page and to a few characters.
+      `shift` is how far the left edge moved. null = the box has no paragraph draft. */
+  const resizeDraftOf = (
+    origIdx: number,
+    block: TextBlock,
+    side: 'l' | 'r',
+    dxPt: number,
+  ): { draft: TextDraft; shift: number } | null => {
+    const made = blockDraftOf(origIdx, block)
+    const blk = made?.draft.block
+    if (!made || !blk) return null
+    const geom = pageGeom(origIdx)
+    const x0 = geom.x0 ?? 0
+    const pageRight = x0 + geom.pw / (geom.userUnit ?? 1)
+    const left = blk.leftPt
+    const right = left + blk.widthPt
+    const minW = Math.min(blk.widthPt, Math.max(block.fontSize * 3, 12))
+    let newLeft = left
+    let newRight = right
+    if (side === 'r')
+      newRight = Math.min(Math.max(pageRight, right), Math.max(left + minW, right + dxPt))
+    else newLeft = Math.max(Math.min(x0, left), Math.min(right - minW, left + dxPt))
+    const fontId = blockFontId(block)
+    const seedFont = made.draft.seedFont ?? (fontId ? docFonts.get(fontId) : undefined)
+    return {
+      draft: {
+        ...made.draft,
+        seedFont,
+        block: { ...blk, leftPt: newLeft, widthPt: newRight - newLeft },
+      },
+      shift: newLeft - left,
+    }
+  }
+
+  /** Merge a resize draft: the box's text re-wrapped at its new width, as a new pending
+      edit or the one the box already carries (a left-edge drag also moves where the
+      box draws). 'overflow' = the reflow would run onto another box. */
+  const mergeBlockResize = (
+    r: { draft: TextDraft; shift: number },
+    edits: LocalTextEdit[],
+    ctx: { pageBlocks: Map<number, TextBlock[]>; newId: () => string },
+  ): { list: LocalTextEdit[]; te?: LocalTextEdit } | null | 'overflow' => {
+    const merged = mergeTextDraftImpl(edits, r.draft, ctx)
+    if (!merged || merged === 'overflow') return merged
+    const id = r.draft.editId
+    const at = id ? merged.findIndex((e) => e.id === id) : merged.length - 1
+    // The pending edit dropped (sized back to the original): nothing left to draw
+    if (at < 0 || (!id && merged.length === edits.length)) return { list: merged }
+    let te = merged[at]!
+    if (Math.abs(r.shift) > 1e-6) {
+      const mv = te.moveBy ?? [0, 0]
+      te = { ...te, moveBy: [mv[0] + r.shift, mv[1]] }
+    }
+    return { list: merged.map((e, i) => (i === at ? te : e)), te }
+  }
+
+  /** Commit a handle resize of a box (see resizeDraftOf): one undoable pending edit */
+  const commitBlockResize = (origIdx: number, block: TextBlock, side: 'l' | 'r', dxPt: number) => {
+    const r = resizeDraftOf(origIdx, block, side, dxPt)
+    if (!r) return
+    const res = mergeBlockResize(r, textEdits, { pageBlocks, newId })
+    if (res === 'overflow') {
+      showNotice(t('textBlockOverflow'))
+      return
+    }
+    if (!res) return
+    applyEditOps(textEditListOps(textEdits, res.list))
+    if (res.te) validateTextEdit(res.te)
+  }
+
+  /** Live preview of the box being resized: its frame at the new width and its text
+      re-wrapped inside it (shown even where the drop would be refused, flagged) */
+  const RESIZE_PREVIEW_ID = '__resize-preview'
+  const blockResizeView = (): {
+    origIdx: number
+    idx: number
+    rect: [number, number, number, number]
+    te?: LocalTextEdit
+    hides: ReadonlySet<string>
+    covers: [number, number, number, number][]
+    paper?: string
+    overflow: boolean
+  } | null => {
+    const rs = blockResize
+    const block = rs && pageBlocks.get(rs.origIdx)?.[rs.idx]
+    if (!rs || !block) return null
+    const geom = pageGeom(rs.origIdx)
+    const dxPt = viewToPdf(geom, (rs.to - rs.from) / scale, 0)[0] - viewToPdf(geom, 0, 0)[0]
+    const r = resizeDraftOf(rs.origIdx, block, rs.side, dxPt)
+    if (!r) return null
+    const newId = () => RESIZE_PREVIEW_ID
+    const real = mergeBlockResize(r, textEdits, { pageBlocks, newId })
+    const shown =
+      real === 'overflow'
+        ? mergeBlockResize(r, textEdits, { pageBlocks: new Map([[rs.origIdx, []]]), newId })
+        : real
+    const te = shown && shown !== 'overflow' ? shown.te : undefined
+    const now = blockDrawRect(rs.origIdx, block)
+    const blk = r.draft.block!
+    return {
+      origIdx: rs.origIdx,
+      idx: rs.idx,
+      rect: (te && resizedEditRect(te)) ?? [blk.leftPt, now[1], blk.leftPt + blk.widthPt, now[3]],
+      te,
+      // The re-wrapped preview stands in for the box's pending previews, and paper
+      // hides both the original ink and where the box draws now
+      hides: te
+        ? new Set([r.draft.editId, ...(r.draft.foldedIds ?? [])].filter((x) => x !== undefined))
+        : new Set(),
+      covers: te ? [block.rect, now] : [],
+      paper: r.draft.paper,
+      overflow: real === 'overflow',
+    }
   }
 
   // ── Form Design: author new AcroForm fields (pending until saved) ──
@@ -8305,6 +8450,8 @@ export default function App() {
     </div>
   )
 
+  const resizeView = blockResize ? blockResizeView() : null
+
   return (
     <div className="app" inert={redactionCopyInFlight} aria-busy={redactionCopyInFlight}>
       <div className={`ribbon ${collapse.rootClass}`} ref={collapse.rootRef}>
@@ -9928,7 +10075,11 @@ export default function App() {
                             !readOnly &&
                             rowVisible &&
                             (pageBlocks.get(origIdx) ?? []).map((b, i) => {
-                              const drawRect = blockDrawRect(origIdx, b)
+                              const rv =
+                                resizeView?.origIdx === origIdx && resizeView.idx === i
+                                  ? resizeView
+                                  : null
+                              const drawRect = rv ? rv.rect : blockDrawRect(origIdx, b)
                               const box = pdfRectToCss(geom, drawRect, scale)
                               const hovered =
                                 blockHover?.origIdx === origIdx && blockHover.idx === i
@@ -9973,6 +10124,42 @@ export default function App() {
                                 },
                                 onPointerCancel: () => setBlockDrag(null),
                               }
+                              // Width handles (the engine edits axis-aligned text, so
+                              // only on an unrotated page): side and corner handles
+                              // move their own vertical edge; the vertical part of a
+                              // corner drag is ignored, the height follows the text
+                              const handle = (side: 'l' | 'r') => ({
+                                onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
+                                  if (e.button !== 0) return
+                                  e.preventDefault()
+                                  e.stopPropagation()
+                                  e.currentTarget.setPointerCapture(e.pointerId)
+                                  setBlockResize({
+                                    origIdx,
+                                    idx: i,
+                                    side,
+                                    from: e.clientX,
+                                    to: e.clientX,
+                                  })
+                                },
+                                onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
+                                  setBlockResize((cur) => (cur ? { ...cur, to: e.clientX } : cur))
+                                },
+                                onPointerUp: (e: React.PointerEvent<HTMLDivElement>) => {
+                                  blockDragReleaseAt.current = Date.now()
+                                  const rs = blockResize
+                                  setBlockResize(null)
+                                  if (!rs) return
+                                  const dxPx = e.clientX - rs.from
+                                  if (Math.abs(dxPx) < 2) return
+                                  const dxPt =
+                                    viewToPdf(geom, dxPx / scale, 0)[0] - viewToPdf(geom, 0, 0)[0]
+                                  commitBlockResize(origIdx, b, rs.side, dxPt)
+                                },
+                                onPointerCancel: () => setBlockResize(null),
+                              })
+                              const handles =
+                                picked && !textDraft && !dragging && geom.rot % 360 === 0
                               return (
                                 <Fragment key={i}>
                                   <div
@@ -9981,7 +10168,7 @@ export default function App() {
                                     }${textDraft ? ' is-faded' : ''}`}
                                     style={{ ...box, ...dragCss }}
                                   />
-                                  {(hovered || picked || dragging) && !textDraft && (
+                                  {(hovered || picked || dragging || rv) && !textDraft && (
                                     <div
                                       className="pdf-textblock-frame"
                                       style={{ ...box, ...dragCss }}
@@ -9991,7 +10178,42 @@ export default function App() {
                                       <div className="pdf-textblock-grip grip-b" {...grip} />
                                       <div className="pdf-textblock-grip grip-l" {...grip} />
                                       <div className="pdf-textblock-grip grip-r" {...grip} />
+                                      {handles &&
+                                        (['nw', 'w', 'sw', 'ne', 'e', 'se'] as const).map((h) => (
+                                          <div
+                                            key={h}
+                                            className={`pdf-textblock-handle h-${h}`}
+                                            data-handle={h}
+                                            {...handle(h.endsWith('w') ? 'l' : 'r')}
+                                          />
+                                        ))}
                                     </div>
+                                  )}
+                                  {rv && (
+                                    <>
+                                      {rv.covers.map((c, k) => (
+                                        <div
+                                          key={`cover${k}`}
+                                          className="pdf-textedit-cover pdf-textblock-resize-cover"
+                                          style={{
+                                            ...pdfRectToCss(geom, c, scale),
+                                            ...paperCss(false, rv.paper),
+                                          }}
+                                        />
+                                      ))}
+                                      {rv.te && (
+                                        <div
+                                          className={`pdf-textedit-preview pdf-textblock-resize-preview${
+                                            rv.overflow ? ' is-overflow' : ''
+                                          }`}
+                                          style={
+                                            textEditPreviewParts(rv.te, geom, scale, true).style
+                                          }
+                                        >
+                                          {textEditPreviewContent(rv.te, scale)}
+                                        </div>
+                                      )}
+                                    </>
                                   )}
                                   {dragging &&
                                     (() => {
@@ -10174,7 +10396,11 @@ export default function App() {
                                 })}
                               {/* Pending text edits: cover the original run and preview the replacement */}
                               {textEdits
-                                .filter((te) => previewsTextEdit(te, origIdx, draftOwnedIds))
+                                .filter(
+                                  (te) =>
+                                    previewsTextEdit(te, origIdx, draftOwnedIds) &&
+                                    !resizeView?.hides.has(te.id),
+                                )
                                 .map((te) => {
                                   const { style, coverStyle } = textEditPreviewParts(
                                     te,
@@ -10311,12 +10537,21 @@ export default function App() {
                                 textDraft.origIdx === origIdx &&
                                 (() => {
                                   // A reopened moved edit edits at its new position; rect
-                                  // itself stays the original (save-time match key + cover)
+                                  // itself stays the original (save-time match key + cover).
+                                  // A box resized by its handles edits at its own width.
+                                  const atRect = textDraft.moveBy
+                                    ? shiftRect(textDraft.rect, textDraft.moveBy)
+                                    : textDraft.rect
                                   const box = pdfRectToCss(
                                     geom,
-                                    textDraft.moveBy
-                                      ? shiftRect(textDraft.rect, textDraft.moveBy)
-                                      : textDraft.rect,
+                                    textDraft.block
+                                      ? [
+                                          atRect[0],
+                                          atRect[1],
+                                          atRect[0] + textDraft.block.widthPt,
+                                          atRect[3],
+                                        ]
+                                      : atRect,
                                     scale,
                                   )
                                   const fs = (textDraft.size ?? textDraft.fontSize) * scale * 0.92

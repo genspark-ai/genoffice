@@ -372,6 +372,7 @@ register({
       input: op.input as TextEditInput,
       ...(op.cover ? { cover: op.cover as Rect } : {}),
       ...(op.moveBy ? { moveBy: op.moveBy as [number, number] } : {}),
+      ...(typeof op.boxWidth === 'number' && op.boxWidth > 0 ? { boxWidth: op.boxWidth } : {}),
       ...(op.baseInk ? { baseInk: op.baseInk as string } : {}),
       ...(op.baseFont ? { baseFont: op.baseFont as LocalTextEdit['baseFont'] } : {}),
       ...(op.paper ? { paper: op.paper as string } : {}),

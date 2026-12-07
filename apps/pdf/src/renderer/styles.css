@@ -2895,10 +2895,11 @@ button {
   outline-color: var(--pdf-textblock-ring-hover);
   background: var(--pdf-textblock-hover-bg);
 }
-/* The box picked as an object (first click): a solid frame — its border moves it,
-   the arrow keys nudge it, Delete removes it, a click inside edits its text */
+/* The box picked as an object (first click): a solid selection frame with width
+   handles — its border moves it, the handles resize it, the arrow keys nudge it,
+   Delete removes it, a click inside edits its text */
 .pdf-textblock-box.is-picked {
-  outline: 1.5px solid var(--pdf-textblock-ring-hover);
+  outline: 1px solid var(--object-select);
 }
 .pdf-textblock-box.is-faded {
   opacity: 0.2;
@@ -2941,6 +2942,60 @@ button {
   right: -7px;
   bottom: -5px;
   width: 9px;
+}
+
+/* Width handles of the picked box, centred on its frame line (outline offset 2px,
+   1px wide): px sizes, so they keep their on-screen size at every zoom. No top or
+   bottom middle handle: a box's height follows its text. */
+.pdf-textblock-handle {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  box-sizing: border-box;
+  border: 1px solid var(--object-select);
+  background: var(--object-handle-bg);
+  pointer-events: auto;
+  touch-action: none;
+}
+.pdf-textblock-handle.h-nw,
+.pdf-textblock-handle.h-w,
+.pdf-textblock-handle.h-sw {
+  left: -6px;
+}
+.pdf-textblock-handle.h-ne,
+.pdf-textblock-handle.h-e,
+.pdf-textblock-handle.h-se {
+  right: -6px;
+}
+.pdf-textblock-handle.h-nw,
+.pdf-textblock-handle.h-ne {
+  top: -6px;
+}
+.pdf-textblock-handle.h-sw,
+.pdf-textblock-handle.h-se {
+  bottom: -6px;
+}
+.pdf-textblock-handle.h-w,
+.pdf-textblock-handle.h-e {
+  top: calc(50% - 3.5px);
+  cursor: ew-resize;
+}
+.pdf-textblock-handle.h-nw,
+.pdf-textblock-handle.h-se {
+  cursor: nwse-resize;
+}
+.pdf-textblock-handle.h-ne,
+.pdf-textblock-handle.h-sw {
+  cursor: nesw-resize;
+}
+
+/* While a handle drags: the box's text re-wrapped at the new width, over paper that
+   hides the original lines; a drop the reflow would refuse reads dashed */
+.pdf-textblock-resize-preview {
+  pointer-events: none;
+}
+.pdf-textblock-resize-preview.is-overflow {
+  outline: 1px dashed var(--danger);
 }
 
 /* Live ghost while a block is border-dragged: its text lines ride along on a

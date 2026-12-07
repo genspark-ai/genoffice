@@ -170,7 +170,17 @@ export interface LocalTextEdit {
       form, from the draft's probe). Renderer metadata only: reopening the edit
       keeps offering the reveal toggle. Kept like cover/baseInk. */
   invisible?: true
+  /** The box's width after a handle resize (PDF pt). Renderer metadata only, like
+      moveBy: input.rect keeps the original width (it is the save-time match key),
+      the reflow already sits in newText/lineXOffsets, and a reopened edit wraps
+      at this width. Absent = the rect's own width. */
+  boxWidth?: number
 }
+
+/** Width tolerance (PDF pt) under which a box counts as not resized */
+const WIDTH_EPS = 0.01
+
+const withoutBoxWidth = ({ boxWidth: _w, ...rest }: LocalTextEdit): LocalTextEdit => rest
 
 /** Stable per-render key for a clustered block's rect (same idea as imageRectKey) */
 export const blockRectKey = (r: readonly number[]): string => r.map((v) => v.toFixed(2)).join(',')
@@ -415,6 +425,30 @@ export const editLineBaselines = (input: TextEditInput): number[] | undefined =>
   return out
 }
 
+/** Where a pending edit's box draws (PDF space): its rect moved by moveBy and, once
+    resized by a handle, as wide as boxWidth from its left edge */
+export const editDrawRect = (te: LocalTextEdit): [number, number, number, number] => {
+  const r: [number, number, number, number] = te.moveBy
+    ? shiftRect(te.input.rect, te.moveBy)
+    : [...te.input.rect]
+  return te.boxWidth !== undefined ? [r[0], r[1], r[0] + te.boxWidth, r[3]] : r
+}
+
+/** The box a resized block edit fills (PDF space): editDrawRect from the top down
+    to its last line, whose bottom sits 0.2 font sizes under the baseline like the
+    clustered lines (buildLine). undefined = not a resized block edit. */
+export const resizedEditRect = (
+  te: LocalTextEdit,
+): [number, number, number, number] | undefined => {
+  if (te.boxWidth === undefined || !te.input.origin) return undefined
+  const r = editDrawRect(te)
+  const size = te.input.newFontSize ?? te.input.fontSize
+  const lead = te.input.lineLeading ?? size * 1.2
+  const n = Math.max(1, te.input.newText.split('\n').length)
+  const last = editLineBaselines(te.input)?.at(-1) ?? te.input.origin[1] - (n - 1) * lead
+  return [r[0], Math.min(r[3] - size, last - size * 0.2), r[2], r[3]]
+}
+
 /** Pending text-edit preview style + original-run cover; shared with the thumbnail mirror */
 export const textEditPreviewParts = (
   te: LocalTextEdit,
@@ -428,7 +462,7 @@ export const textEditPreviewParts = (
   const style: CSSProperties = {
     // A moved block previews at its new position; input.rect stays at the original
     // (it is the save-time match key, and the cover below must hide the original ink)
-    ...pdfRectToCss(geom, te.moveBy ? shiftRect(te.input.rect, te.moveBy) : te.input.rect, scale),
+    ...pdfRectToCss(geom, editDrawRect(te), scale),
     fontSize: fs,
     ...(te.input.lineLeading ? { lineHeight: `${leadPx}px` } : {}),
     ...paperCss(erased, te.paper),
@@ -696,6 +730,13 @@ export function mergeTextDraft(
   ctx: { pageBlocks: Map<number, TextBlock[]>; newId: () => string },
 ): LocalTextEdit[] | null | 'overflow' {
   const existing = d.editId ? edits.find((e) => e.id === d.editId) : undefined
+  // A handle resize: the box's width against the original rect (resized) and
+  // against the width the pending edit already wraps at (widthChanged). A new
+  // width is a change in itself and re-wraps every paragraph of the box.
+  const rectWidth = d.rect[2] - d.rect[0]
+  const resized = !!d.block && Math.abs(d.block.widthPt - rectWidth) > WIDTH_EPS
+  const widthChanged =
+    !!d.block && Math.abs(d.block.widthPt - (existing?.boxWidth ?? rectWidth)) > WIDTH_EPS
   // Block drafts commit their reflowed form: greedy-wrap each paragraph to the
   // block width in the same face/size the editor previews with, and anchor the
   // rebuilt lines at the block corner with the block's original leading
@@ -743,6 +784,7 @@ export function mergeTextDraft(
         )
       })
       const restyled =
+        widthChanged ||
         scale !== 1 ||
         d.font !== undefined ||
         d.bold !== undefined ||
@@ -825,6 +867,7 @@ export function mergeTextDraft(
   // the fold seeded is not one — only a toggle past it is)
   if (
     d.foldBase !== undefined &&
+    !widthChanged &&
     d.value === d.foldBase &&
     d.size === undefined &&
     d.color === undefined &&
@@ -841,6 +884,7 @@ export function mergeTextDraft(
   // The eye toggle is a change in itself: reveal is the invisible -> visible edit,
   // and comparing it away would swallow a pure reveal (fresh draft or reopened)
   if (
+    !widthChanged &&
     cmpValue === prevValue &&
     d.size === prevSize &&
     d.color === prevColor &&
@@ -859,6 +903,7 @@ export function mergeTextDraft(
   // would silently delete the pending move
   if (
     existing?.input.translate &&
+    !widthChanged &&
     d.value === d.oldText &&
     d.size === undefined &&
     d.color === undefined &&
@@ -875,6 +920,9 @@ export function mergeTextDraft(
   }
   if (
     d.value === d.oldText &&
+    !resized &&
+    // A moved box sized back to its own width keeps its move (rebuilt in place)
+    !(widthChanged && existing?.moveBy) &&
     d.size === undefined &&
     d.color === undefined &&
     d.font === undefined &&
@@ -912,13 +960,14 @@ export function mergeTextDraft(
     ? dropFolded(edits).map((e) =>
         e.id === d.editId
           ? {
-              ...e,
+              ...withoutBoxWidth(e),
               input,
               cover: d.cover ?? e.cover,
               baseInk: d.seedInk ?? e.baseInk,
               baseFont: d.seedFont ?? e.baseFont,
               paper: d.paper ?? e.paper,
               invisible: d.invisible ?? e.invisible,
+              ...(resized ? { boxWidth: d.block!.widthPt } : {}),
             }
           : e,
       )
@@ -932,6 +981,7 @@ export function mergeTextDraft(
           baseFont: d.seedFont,
           paper: d.paper,
           invisible: d.invisible,
+          ...(resized ? { boxWidth: d.block!.widthPt } : {}),
         },
       ]
 }
