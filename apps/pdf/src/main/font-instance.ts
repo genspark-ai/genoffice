@@ -39,6 +39,16 @@ export function isItalicFace(font: Buffer): boolean {
   }
 }
 
+/** OS/2 usWeightClass (400 Regular, 700 Bold); null when the face has no OS/2 */
+export function weightClass(font: Buffer): number | null {
+  try {
+    const os2 = tableOffset(font, 'OS/2')
+    return os2 < 0 ? null : font.readUInt16BE(os2 + 4)
+  } catch {
+    return null
+  }
+}
+
 /** Decoded name-table string by id (Windows/Unicode UTF-16BE first, Mac Roman else) */
 function nameString(font: Buffer, id: number): string | null {
   const name = tableOffset(font, 'name')

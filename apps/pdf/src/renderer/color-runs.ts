@@ -18,7 +18,7 @@ export interface ColorRun {
 export interface CharStyle {
   /** CSS hex like '#d32f2f' */
   color?: string
-  /** EDIT_FONTS id */
+  /** EDIT_FONTS id or systemFontId */
   font?: string
   /** Font size in PDF pt */
   size?: number
@@ -50,13 +50,14 @@ export function encodeStyle(s: CharStyle): string {
 
 /**
  * Font ids are EDIT_FONTS entries (see apps/pdf/src/shared/ipc.ts: arial,
- * times, courier) but the check stays charset-based rather than a closed
- * allowlist so a future id degrades to inherit instead of needing a lockstep
- * update here. The charset excludes '|' so a crafted id can never inject an
- * extra field and shift size/bold/italic on the next decode.
+ * times, courier) or installed families ('sys:Inter Display'), so the check is
+ * charset-based rather than a closed allowlist. The charset excludes '|' and
+ * control chars so a crafted id can never inject an extra field and shift
+ * size/bold/italic on the next decode.
  */
 export function isStyleFontId(font: string): boolean {
-  return /^[A-Za-z0-9_-]{1,32}$/.test(font)
+  // eslint-disable-next-line no-control-regex
+  return /^[^|\u0000-\u001f\u007f]{1,96}$/.test(font)
 }
 
 /** Largest font size the layout path can handle (pt); larger values blow up

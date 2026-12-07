@@ -9,6 +9,7 @@ import type { AxisPin } from '../src/main/font-instance'
 import { isItalicFace, renameInstance, variationFor } from '../src/main/font-instance'
 import { subsetTtf } from '../src/main/font-subset'
 import { applyTextEdits, loadPdfium } from '../src/main/text-edit'
+import { systemFontId } from '../src/shared/ipc'
 import type { TextEditInput } from '../src/shared/ipc'
 
 const VF_PATH = resolve(__dirname, '../../docs/src/renderer/fonts/MonaspaceNeon-VF.ttf')
@@ -209,6 +210,39 @@ describe('rebuilding a run whose installed face is one variable file', () => {
     })
     expect(weightClass(face)).toBe(700)
     expect(pinsAsked().every((p) => p.wght === 700)).toBe(true)
+  })
+})
+
+describe('an installed family picked from the font menu', () => {
+  it('draws Bold from the family itself, not a stroke over Regular', async () => {
+    const before = await runIn('MonaspaceNeon-Regular', 'Hello')
+    const result = await applyTextEdits(before, [
+      {
+        pageIndex: 0,
+        rect: [45, 694, 130, 718],
+        oldText: 'Hello',
+        newText: 'Hello jump',
+        fontSize: 14,
+        newFont: systemFontId('Monaspace Neon'),
+        newBold: true,
+      },
+    ])
+    expect(result.skipped).toEqual([])
+    expect(pinsAsked()).toEqual([expect.objectContaining({ wght: 700 })])
+    // A real bold face: the rebuilt run is filled, not stroked over (mode 2)
+    expect((await objectDrawing(result.bytes, 'jump'))?.mode).toBe(0)
+    const face = await rebuiltFace(before, {
+      newFont: systemFontId('Monaspace Neon'),
+      newBold: true,
+    })
+    expect(weightClass(face)).toBe(700)
+  })
+
+  it('draws the family Regular when no toggle asks for weight', async () => {
+    const face = await rebuiltFace(await runIn('MonaspaceNeon-Bold', 'Hello'), {
+      newFont: systemFontId('Monaspace Neon'),
+    })
+    expect(weightClass(face)).toBe(400)
   })
 })
 

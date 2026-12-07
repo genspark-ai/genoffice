@@ -162,7 +162,7 @@ import {
 import { readFileBytes } from './file-bytes'
 import type { PdfEncryptionInput, PdfPermissions } from '../shared/ipc'
 import { mayChangeProtection } from './protection-gate'
-import { MAX_REDACTION_REGIONS } from '../shared/ipc'
+import { MAX_REDACTION_REGIONS, systemFontId } from '../shared/ipc'
 import { usePrintJob } from './usePrintJob'
 import { PrintDialog } from './PrintDialog'
 import { PasswordDialog } from './PasswordDialog'
@@ -267,7 +267,8 @@ import { PdfThumb, ThumbPendingOverlay } from './PdfThumb'
 import type { ThumbMenu } from './PdfThumb'
 import { SignDropOverlay, signPlaceK, imagePlaceK, staticFormFillPlaceK } from './SignDropOverlay'
 import {
-  EDIT_FONT_BY_ID,
+  editFontCss,
+  editFontLabel,
   measureTextWidth,
   rgbToHex,
   hexToRgb,
@@ -912,6 +913,16 @@ export default function App() {
       .then(setEditFonts)
       .catch(() => {
         /* dropdown simply stays at "original font" */
+      })
+  }, [])
+  /** Installed families for the font menu: any face the system has can be picked */
+  const [fontFamilies, setFontFamilies] = useState<string[]>([])
+  useEffect(() => {
+    window.pdfApi
+      .listFontFamilies()
+      .then(setFontFamilies)
+      .catch(() => {
+        /* the menu keeps the built-in faces only */
       })
   }, [])
   /** Initial caret/selection placement runs once per opened draft; refocusing after a
@@ -10173,7 +10184,7 @@ export default function App() {
                                   // reads like the page (until the user picks a font)
                                   const seedF = textDraft.font ? undefined : textDraft.seedFont
                                   const draftCss = textDraft.font
-                                    ? EDIT_FONT_BY_ID.get(textDraft.font)?.css
+                                    ? editFontCss(textDraft.font)
                                     : seedF?.css
                                   const bodyFamily = getComputedStyle(document.body).fontFamily
                                   const blk = textDraft.block
@@ -10259,18 +10270,39 @@ export default function App() {
                                         }}
                                       >
                                         <div ref={textEditBarRef} className="pdf-textedit-bar">
-                                          {editFonts.length > 0 && (
+                                          {(editFonts.length > 0 || fontFamilies.length > 0) && (
                                             <Dropdown
                                               className="pdf-textedit-fontsel"
                                               tip={t('texteditFont')}
                                               ariaLabel={t('texteditFont')}
+                                              searchPlaceholder={t('search')}
                                               value={textDraft.font ?? ''}
                                               options={[
-                                                { value: '', label: t('texteditFontOriginal') },
+                                                {
+                                                  value: '',
+                                                  // Names the run's own face, so the menu
+                                                  // says which font an edit keeps
+                                                  label: textDraft.seedFont?.name
+                                                    ? `${t('texteditFontOriginal')} (${textDraft.seedFont.name})`
+                                                    : t('texteditFontOriginal'),
+                                                },
                                                 ...editFonts.map((id) => ({
                                                   value: id,
-                                                  label: EDIT_FONT_BY_ID.get(id)?.label ?? id,
+                                                  label: editFontLabel(id),
                                                 })),
+                                                // Built-in faces listed above are not
+                                                // repeated under their family name
+                                                ...fontFamilies
+                                                  .filter(
+                                                    (f) =>
+                                                      !editFonts.some(
+                                                        (id) => editFontLabel(id) === f,
+                                                      ),
+                                                  )
+                                                  .map((f) => ({
+                                                    value: systemFontId(f),
+                                                    label: f,
+                                                  })),
                                               ]}
                                               onPick={(v) => {
                                                 const id = v || undefined

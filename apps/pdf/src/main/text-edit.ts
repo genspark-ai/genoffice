@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { PDFDict, PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from 'pdf-lib'
 import { fontCoversText } from './font-cmap'
-import { findFontCovering, findSystemFont, isTruetype } from './font-locate'
-import { isItalicFace, renameInstance, variationFor } from './font-instance'
+import { findFontCovering, findSystemFont, installedFamilies, isTruetype } from './font-locate'
+import { isItalicFace, renameInstance, variationFor, weightClass } from './font-instance'
 import { identityCffCharset, subsetTtf } from './font-subset'
 import { tableOffset } from './font-cmap'
 import { pdfiumWasmPath } from './wasm-path'
@@ -13,7 +13,7 @@ import type {
   TextInsertFailure,
   TextInsertInput,
 } from '../shared/ipc'
-import { SYNTHETIC_BOLD_STROKE_EM } from '../shared/ipc'
+import { SYNTHETIC_BOLD_STROKE_EM, systemFontFamily } from '../shared/ipc'
 import { foldRadicals } from '../shared/radicals'
 import { chainLayers } from '../shared/x-layers'
 import {
@@ -342,12 +342,30 @@ const EDIT_FONT_PATHS: Record<string, Record<EditFontStyle, string[]>> = {
 
 const editFontCache = new Map<string, Buffer | null>()
 
+const STYLE_WORD: Record<EditFontStyle, string> = {
+  regular: 'Regular',
+  bold: 'Bold',
+  italic: 'Italic',
+  bolditalic: 'BoldItalic',
+}
+
+/** PostScript-style name of the face an edit font id asks for: an installed family's
+    style lookup key, and what a variable face of it is pinned to ('Inter-Bold') */
+const editFontQuery = (id: string, style: EditFontStyle): string => {
+  const family = systemFontFamily(id)
+  return family ? `${family}-${STYLE_WORD[style]}` : ''
+}
+
 function loadEditFont(id: string, style: EditFontStyle = 'regular'): Buffer | null {
   const key = `${id}#${style}`
   let cached = editFontCache.get(key)
   if (cached === undefined) {
     cached = null
-    for (const p of EDIT_FONT_PATHS[id]?.[style] ?? []) {
+    const family = systemFontFamily(id)
+    // An installed family resolves through the font index: the face whose style
+    // tokens best match (a variable file answers for every weight)
+    if (family) cached = findSystemFont(editFontQuery(id, style), family)
+    for (const p of family ? [] : (EDIT_FONT_PATHS[id]?.[style] ?? [])) {
       try {
         cached = readFileSync(p)
         break
@@ -363,6 +381,11 @@ function loadEditFont(id: string, style: EditFontStyle = 'regular'): Buffer | nu
 /** Edit-font ids that resolve to a readable font file on this machine */
 export function listEditFonts(): string[] {
   return Object.keys(EDIT_FONT_PATHS).filter((id) => loadEditFont(id) !== null)
+}
+
+/** Every installed family, for the font menu (picked ones travel as systemFontId) */
+export function listFontFamilies(): string[] {
+  return installedFamilies()
 }
 
 /** Can this machine draw `text` into the PDF at all? Mirrors rebuildFontBytes'
@@ -1221,8 +1244,20 @@ async function resolveRebuildFont(
     for (const s of style === 'regular' ? (['regular'] as const) : ([style, 'regular'] as const)) {
       const chosen = loadEditFont(edit.newFont, s)
       if (chosen && fontCoversText(chosen, drawn)) {
-        const gotBold = s === 'bold' || s === 'bolditalic'
-        return { bytes: await subsetTtf(chosen, drawn), syntheticBold: wantBold && !gotBold }
+        const sub = await subsetAtStyle(chosen, drawn, editFontQuery(edit.newFont, s))
+        // A family lookup hands back its nearest face, which may lack the weight:
+        // the face's own weight class says whether bold still needs the stroke
+        const weight = weightClass(sub)
+        const gotBold = weight !== null ? weight >= 600 : s === 'bold' || s === 'bolditalic'
+        let bytes: Buffer
+        try {
+          // An installed family may be CFF-flavored: same viewer fix as the fallbacks
+          bytes = identityCffCharset(sub)
+        } catch {
+          if (!isTruetype(sub)) continue
+          bytes = sub
+        }
+        return { bytes, syntheticBold: wantBold && !gotBold }
       }
     }
   } else if (font) {

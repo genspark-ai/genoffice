@@ -13,7 +13,7 @@ import {
 } from './color-runs'
 import type { CharStyle } from './color-runs'
 import type { DocFontStyle } from './doc-font'
-import { EDIT_FONTS, SYNTHETIC_BOLD_STROKE_EM } from '../shared/ipc'
+import { EDIT_FONTS, SYNTHETIC_BOLD_STROKE_EM, systemFontFamily } from '../shared/ipc'
 import type { TextEditInput, TextEditValidation, TextInsertInput } from '../shared/ipc'
 import { reflowOverflows, type TextBlock } from './text-block'
 import { joinBlockLines, measurePt, wrapText } from './text-wrap'
@@ -21,6 +21,19 @@ import { joinBlockLines, measurePt, wrapText } from './text-wrap'
 export const EDIT_FONT_BY_ID = new Map<string, (typeof EDIT_FONTS)[number]>(
   EDIT_FONTS.map((f) => [f.id, f]),
 )
+
+/** CSS family stack of an edit font id: an EDIT_FONTS face, or an installed family
+    by its own name (the browser draws every installed face, variable ones included) */
+export function editFontCss(id: string | undefined): string | undefined {
+  if (!id) return undefined
+  const family = systemFontFamily(id)
+  if (family) return `"${family.replace(/["\\]/g, '')}", sans-serif`
+  return EDIT_FONT_BY_ID.get(id)?.css
+}
+
+/** Menu label of an edit font id */
+export const editFontLabel = (id: string): string =>
+  systemFontFamily(id) ?? EDIT_FONT_BY_ID.get(id)?.label ?? id
 
 let measureCtx: CanvasRenderingContext2D | null = null
 /** Width of text in the given CSS font (shared hidden canvas) */
@@ -101,7 +114,7 @@ export const boldToken = (bold: boolean | undefined, explicitFont: boolean, base
     overrides the inherited draft-level weight/slant; size scales like the host text. */
 export const styleSegCss = (s: CharStyle, scale: number, draftFont?: string): CSSProperties => ({
   ...(s.color ? { color: s.color } : {}),
-  ...(s.font ? { fontFamily: EDIT_FONT_BY_ID.get(s.font)?.css } : {}),
+  ...(s.font ? { fontFamily: editFontCss(s.font) } : {}),
   ...(s.size !== undefined ? { fontSize: s.size * scale * 0.92 } : {}),
   ...boldCss(s.bold, !!(s.font ?? draftFont)),
   ...(s.italic !== undefined ? { fontStyle: s.italic ? 'italic' : 'normal' } : {}),
@@ -362,7 +375,7 @@ export const textInsertPreviewStyle = (
       align === 'center' ? 'translateX(-50%)' : align === 'right' ? 'translateX(-100%)' : undefined,
     textAlign: align,
   }
-  if (insert.input.font) style.fontFamily = EDIT_FONT_BY_ID.get(insert.input.font)?.css
+  if (insert.input.font) style.fontFamily = editFontCss(insert.input.font)
   if (insert.input.bold) Object.assign(style, boldCss(true, !!insert.input.font))
   if (insert.input.italic) style.fontStyle = 'italic'
   return style
@@ -393,7 +406,7 @@ export const textEditPreviewParts = (
   }
   const baseF = te.input.newFont ? undefined : te.baseFont
   if (te.input.newFont) {
-    style.fontFamily = EDIT_FONT_BY_ID.get(te.input.newFont)?.css
+    style.fontFamily = editFontCss(te.input.newFont)
   } else if (baseF) {
     // Look-alike of the document's own face
     style.fontFamily = baseF.css
@@ -424,9 +437,7 @@ export const textEditPreviewParts = (
     te.input.newItalic || baseF?.italic ? 'italic' : '',
     boldToken(te.input.newBold, !!te.input.newFont, baseF?.weight),
     `${fs}px`,
-    (te.input.newFont && EDIT_FONT_BY_ID.get(te.input.newFont)?.css) ||
-      baseF?.css ||
-      getComputedStyle(document.body).fontFamily,
+    editFontCss(te.input.newFont) || baseF?.css || getComputedStyle(document.body).fontFamily,
   ]
     .filter(Boolean)
     .join(' ')
@@ -579,10 +590,7 @@ export function mergeTextDraft(
     // Measure the reflow in the document's look-alike face when the user
     // didn't pick one — it tracks the save-time advances better than the app font
     const seedF = d.font ? undefined : d.seedFont
-    const css =
-      (d.font ? EDIT_FONT_BY_ID.get(d.font)?.css : undefined) ??
-      seedF?.css ??
-      getComputedStyle(document.body).fontFamily
+    const css = editFontCss(d.font) ?? seedF?.css ?? getComputedStyle(document.body).fontFamily
     const cssStyle = `${d.italic || seedF?.italic ? 'italic ' : ''}${boldToken(
       d.bold,
       !!d.font,
