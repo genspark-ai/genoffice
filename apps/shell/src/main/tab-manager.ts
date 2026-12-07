@@ -148,6 +148,15 @@ export class TabManager {
       this.reconcileAfterWindowRestore()
       setImmediate(() => this.reconcileAfterWindowRestore())
     })
+    shellWindow.on('closed', () => {
+      // Electron leaves child WebContentsView renderers alive after the window closes.
+      this.discardSpareSheetsView()
+      for (const tab of this.tabs) {
+        const view = tab.view
+        tab.view = null
+        if (view) destroyView(tab.kind, view)
+      }
+    })
   }
 
   private scheduleSpareSheetsView(delayMs: number): void {
@@ -198,13 +207,12 @@ export class TabManager {
   private discardSpareSheetsView(): void {
     if (this.spareSheetsTimer) clearTimeout(this.spareSheetsTimer)
     this.spareSheetsTimer = null
-    const spare = this.spareSheetsView
-    const attached = this.spareSheetsAttached
-    this.spareSheetsView = null
-    this.spareSheetsAttached = false
+    const spare = this.takeSpareSheetsView()
     if (!spare) return
-    if (attached) this.shellWindow.contentView.removeChildView(spare)
-    spare.webContents.close()
+    if (spare.attached && !this.shellWindow.isDestroyed()) {
+      this.shellWindow.contentView.removeChildView(spare.view)
+    }
+    destroyView('sheets', spare.view)
   }
 
   private untitled(kind: TabKind, fallback: string): string {
