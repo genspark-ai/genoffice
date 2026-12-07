@@ -1987,6 +1987,19 @@ export function planRowSplit(
         if (end - fit < 2) fit = end - 2
         if (start >= j && fit - start < 2) fit = start
       }
+      // Word 2013+ (useWord2013TrackBottomHyphenation) ends no page on a
+      // hyphenated line, in a cell as in the body (MS-DOCX 2.3.8): the line
+      // moves on, and the orphan rule then judges what stays behind. Word's
+      // print PDF of a journal manuscript moves a whole abstract row (2 lines of room, the
+      // second ending "fol-") to the next page.
+      if (fit > j && fit < c.lines.length && c.hyphenEnd?.[fit - 1]) {
+        while (fit > j && c.hyphenEnd[fit - 1]) fit--
+        if (widow && fit > j && c.paraOf[fit - 1] === c.paraOf[fit]) {
+          let start = fit
+          while (start > 0 && c.paraOf[start - 1] === c.paraOf[fit]) start--
+          if (start >= j && fit - start < 2) fit = start
+        }
+      }
       // a forced cut (a page-break-before paragraph inside a cell) splits at
       // the first line at or below it, ahead of the widow logic: the
       // instruction demands a page there regardless of what fits. It only ever
@@ -2130,7 +2143,9 @@ function firstLegalCut(
     if (c.lines.length === 0) continue
     let n = 0
     while (n < c.lines.length && c.paraOf[n] === c.paraOf[0]) n++
-    const keep = !widow ? 1 : n >= 4 ? 2 : n
+    let keep = !widow ? 1 : n >= 4 ? 2 : n
+    // no fragment ends on a hyphenated line (useWord2013TrackBottomHyphenation)
+    while (keep < n && c.hyphenEnd?.[keep - 1]) keep++
     const after = keep === n && n < c.lines.length ? childAfter(c, c.childOf[n - 1]) : 0
     cut = Math.max(cut, c.lines[keep - 1][1] + after)
   }
@@ -2550,6 +2565,17 @@ export function keepDemandLines(widowOn: boolean, nLines: number): number {
   return nLines <= 3 ? nLines : 2
 }
 
+/**
+ * The first line of the next page when the page may not end in a hyphenated
+ * line: lines move on until the last one left ends in a whole word; -1 (move
+ * the paragraph) when fewer than `minKeep` lines would stay behind.
+ */
+export function bottomLineWhole(lineBoxes: LineBox[], splitLine: number, minKeep: number): number {
+  let split = splitLine
+  while (split > 0 && lineBoxes[split - 1].hyphenEnd) split--
+  return split >= minKeep ? split : -1
+}
+
 function _placeParaBlock(
   block: BlockBox,
   lineBoxes: LineBox[] | null,
@@ -2734,6 +2760,14 @@ function _placeParaBlock(
   } else {
     // only 1 line: push the whole paragraph
     splitLine = -1
+  }
+
+  // Word 2013+ (useWord2013TrackBottomHyphenation) ends no page on a hyphenated
+  // word: the line moves on with the rest of the paragraph, under the same
+  // orphan minimum (a manuscript's Word print PDF: 8 pages leave that line's room empty,
+  // none of 32 ends in a hyphen)
+  if (splitLine > 0 && lineBoxes[splitLine - 1].hyphenEnd) {
+    splitLine = bottomLineWhole(lineBoxes, splitLine, widowOn ? 2 : 1)
   }
 
   // equal-width column seam: the mixed-column painter places blocks whole into

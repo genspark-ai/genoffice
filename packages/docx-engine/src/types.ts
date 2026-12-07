@@ -2790,6 +2790,8 @@ export interface StyleDisplay {
   sizeHalfPoints?: number
   /** w:kern threshold in half-points (0 = explicitly off) */
   kernHalfPoints?: number
+  /** w14 OpenType typography (ligatures, number forms, stylistic sets, contextual alternates) */
+  otf?: RunOpenType
   /** hex without '#', or 'auto' (explicit w:color auto resetting a basedOn colour) */
   color?: string
   bold?: boolean
@@ -3009,6 +3011,8 @@ export interface DocDefaults {
   indentChars?: CharIndents
   /** rPrDefault w:kern threshold in half-points (0 = explicitly off) */
   kernHalfPoints?: number
+  /** rPrDefault w14 OpenType typography */
+  otf?: RunOpenType
   /** default Latin font (rPrDefault w:rFonts w:ascii) */
   asciiFont?: string
   /** default Chinese font (rPrDefault w:rFonts w:eastAsia) — determines the CJK line-height factor */
@@ -3342,6 +3346,11 @@ export interface ParsedDoc {
   /** settings.xml compatSetting overrideTableStyleFontSizeAndJustification (Word 2013+ documents):
    *  the default paragraph style's own font size and justification outrank the table style's */
   overrideTableStyleFontSizeAndJustification?: boolean
+  /** the last line of a page or column never ends in an automatic hyphen (the line moves to
+   *  the next page): compatSetting useWord2013TrackBottomHyphenation true or absent, and
+   *  allowHyphenationAtTrackBottom not on ([MS-DOCX] 2.3.7, 2.3.8). Its false value moves only
+   *  the hyphenated word, which the renderer does not reproduce (the line stays) */
+  trackBottomHyphenation?: boolean
   /** settings.xml w:defaultTabStop in twips (absent = Word's 720); 0 = zero-width default tabs */
   defaultTabStopTwips?: number
   /** settings.xml m:mathPr (absent = Word's defaults, DEFAULT_MATH_PR) */

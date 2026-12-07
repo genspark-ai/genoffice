@@ -37,6 +37,7 @@ import {
   cssFontFamily,
   docLatinChainCss,
   declaredFaceMissing,
+  wordKernsFace,
   missingCjkFace,
   isEaLayoutFace,
   isKoreanLayoutFace,
@@ -514,8 +515,22 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
   const normal = defaultParaDisplay(parsed)
   const docSizeHalf = normal?.sizeHalfPoints ?? dd?.sizeHalfPoints ?? 20
   const docKernHalf = normal?.kernHalfPoints ?? dd?.kernHalfPoints
+  // w14 typography exists from Word 2010 layout on (compat 14)
+  const otfLayout = (parsed.compatibilityMode ?? 0) >= 14
+  const docFace = normal?.fontAscii ?? dd?.asciiFont
+  const docOtf = dd?.otf || normal?.otf ? { ...dd?.otf, ...normal?.otf } : undefined
+  const kernsIn = (
+    kernHalf: number | undefined,
+    sizeHalf: number,
+    face: string | undefined,
+    otf: typeof docOtf,
+    bold?: boolean,
+    italic?: boolean,
+  ) => wordKernsFace(kernHalf, sizeHalf, face, otfLayout ? otf : undefined, bold, italic)
+  const docKerns =
+    kernsIn(docKernHalf, docSizeHalf, docFace, docOtf, normal?.bold, normal?.italic) === true
   // styles.css defaults document text to font-kerning:none (Word kerns only under w:kern)
-  if (wordKerns(docKernHalf, docSizeHalf)) {
+  if (docKerns) {
     rules.push('.page-wrap, .doc-page, .pv-page { font-kerning:normal }')
   }
   // settings.xml w:autoHyphenation: Word breaks words at line ends document-wide,
@@ -1060,9 +1075,19 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
     if (d.charSpacingTwips !== undefined) decls.push(`letter-spacing:${d.charSpacingTwips / 20}pt`)
     // the inherited threshold is re-tested against the style's own size
     const kernHalf = d.kernHalfPoints ?? docKernHalf
-    if (kernHalf !== undefined && (d.kernHalfPoints !== undefined || d.sizeHalfPoints)) {
-      const on = wordKerns(kernHalf, d.sizeHalfPoints ?? docSizeHalf)
-      decls.push(`font-kerning:${on ? 'normal' : 'none'}`)
+    if (kernHalf !== undefined) {
+      // a style's own face or w14 typography can take kerning on or off against the document's
+      const on =
+        kernsIn(
+          kernHalf,
+          d.sizeHalfPoints ?? docSizeHalf,
+          d.fontAscii ?? docFace,
+          d.otf ? { ...docOtf, ...d.otf } : docOtf,
+          d.bold ?? normal?.bold,
+          d.italic ?? normal?.italic,
+        ) === true
+      if (d.kernHalfPoints !== undefined || d.sizeHalfPoints || on !== docKerns)
+        decls.push(`font-kerning:${on ? 'normal' : 'none'}`)
     }
     if (d.caps === 'all') decls.push('text-transform:uppercase')
     else if (d.caps === 'small') decls.push('font-variant-caps:small-caps')

@@ -1,6 +1,7 @@
 // DOM line-box sampling for page-crossing blocks (cached per element), the
 // line-split re-slice, table row cut positions and line anchors.
 import { rangeSlot } from './dom-range'
+import { docHyphenation } from './editor/hyphenation'
 import { applyBlockMeta, blockGapRects, lineLeadPx, unshiftRunRect } from './pagination-measure'
 import { CapacityWindows, SortedYs } from './pagination-index'
 import { blockInlineExtraPx } from './pagination-sections'
@@ -690,6 +691,7 @@ export function fillLineBoxes(
     }
     if (boundaries.length > 0) {
       block.lineBoxes = tileBoxes(boundaries, textH)
+      markHyphenEnds(block.el, block.lineBoxes, zoomFactor)
       changed = true
     }
   }
@@ -959,6 +961,8 @@ function rowCutYs(
   let cellsOk =
     cells.length >= 2 && !tr.querySelector(':scope > * > .cell-clip, :scope > * > .cell-vert')
   let paraSeq = 0
+  /** per measured cell: mid Y of each drawn automatic hyphen (track-bottom rule only) */
+  const cellHyphenYs: number[][] = []
   for (const cell of cells) {
     const bands: Array<[number, number]> = []
     const byPara = new Map<Element, Array<[number, number]>>()
@@ -1029,7 +1033,10 @@ function rowCutYs(
       byPara.set(para, [band])
       addEntry(band, para, para)
     }
-    if (bands.length > 0) cellBands.push(bands)
+    if (bands.length > 0) {
+      cellBands.push(bands)
+      cellHyphenYs.push(drawnHyphenYs(cell, toBand))
+    }
     for (const list of byPara.values()) paraBands.push(list)
     if (cellsOk) cellBoxes.push(cellBoxOf(cell as HTMLElement, entries, zoomFactor, toBand))
   }
@@ -1044,7 +1051,14 @@ function rowCutYs(
   // cut list alone, so there the breaks have to ride along with it.
   const hasCells = cellsOk && cellBoxes.some((c) => c.lines.length > 0)
   return {
-    cuts: cellCutYs(cellBands, rowHeight, paraBands, hasCells ? [] : forcedCuts),
+    cuts: cellCutYs(
+      cellBands,
+      rowHeight,
+      paraBands,
+      hasCells ? [] : forcedCuts,
+      // a row split on its cut list alone (one cell): no page ends on a hyphenated line
+      hasCells ? undefined : cellHyphenYs,
+    ),
     ...(forcedCuts.length > 0 ? { forcedCuts } : {}),
     contentBottom,
     ...(hasCells ? { cells: cellBoxes } : {}),
@@ -1098,7 +1112,61 @@ function cellBoxOf(
       ? 0
       : parseFloat(getComputedStyle(ch).marginTop) || 0,
   )
-  return { ...cellLinesOf(shifted), childBox, childAfter, childBefore, alignDy, alignFrac }
+  const lines = cellLinesOf(shifted)
+  const hyphenEnd = cellHyphenEnds(cell, lines.lines, toBand, alignDy)
+  return {
+    ...lines,
+    childBox,
+    childAfter,
+    childBefore,
+    alignDy,
+    alignFrac,
+    ...(hyphenEnd ? { hyphenEnd } : {}),
+  }
+}
+
+/** per line of a cell: the line ends in a drawn automatic hyphen, when the
+ *  document keeps such a line off a page bottom (useWord2013TrackBottomHyphenation);
+ *  undefined when the rule is off or no line ends in one */
+function cellHyphenEnds(
+  cell: HTMLElement,
+  lines: Array<[number, number]>,
+  toBand: (r: DOMRect) => [number, number],
+  alignDy: number,
+): boolean[] | undefined {
+  const ys = drawnHyphenYs(cell, toBand).map((y) => y - alignDy)
+  return hyphenEndLines(lines, ys)
+}
+
+/** mid Y of each automatic hyphen the cell draws, when the document keeps such a
+ *  line off a page bottom (useWord2013TrackBottomHyphenation); else none */
+function drawnHyphenYs(cell: Element, toBand: (r: DOMRect) => [number, number]): number[] {
+  const config = docHyphenation()
+  if (!config.on || !config.bottomWhole) return []
+  const ys: number[] = []
+  for (const span of cell.querySelectorAll('.doc-shy:not(.doc-shy-off)')) {
+    if (span.closest('.page-gap, .page-float-host')) continue
+    // a candidate the line breaker did not take draws nothing
+    const r = span.getBoundingClientRect()
+    if (r.width <= 0.01 || r.height <= 0) continue
+    const [t, b] = toBand(r)
+    ys.push((t + b) / 2)
+  }
+  return ys
+}
+
+/** Pure core of cellHyphenEnds: flags the line band each hyphen's mid Y falls in */
+export function hyphenEndLines(
+  lines: ReadonlyArray<readonly [number, number]>,
+  ys: readonly number[],
+): boolean[] | undefined {
+  if (ys.length === 0) return undefined
+  const out = lines.map(() => false)
+  for (const y of ys) {
+    const i = lines.findIndex(([t, b]) => y >= t - 0.5 && y <= b + 0.5)
+    if (i >= 0) out[i] = true
+  }
+  return out.some(Boolean) ? out : undefined
 }
 
 /** Pure core of cellBoxOf: rect entries → clustered lines (same overlap rule as
@@ -1229,8 +1297,21 @@ export function cellCutYs(
   rowHeight: number,
   paraBands?: Array<Array<[number, number]>>,
   forcedCuts: readonly number[] = [],
+  /** per cell (as cellBands): mid Y of each drawn automatic hyphen; a cut below a
+   *  line ending in one is not taken, so no page ends on it (MS-DOCX 2.3.8) */
+  hyphenYs?: ReadonlyArray<readonly number[]>,
 ): number[] {
   const cellLines = cellBands.map(clusterLineBands)
+  // the line just above y in a cell ends in a hyphen
+  const hyphenAbove = (y: number): boolean =>
+    !!hyphenYs &&
+    cellLines.some((lines, k) => {
+      const ys = hyphenYs[k]
+      if (!ys?.length) return false
+      let above: [number, number] | undefined
+      for (const line of lines) if (line[1] <= y + 2) above = line
+      return !!above && ys.some((h) => h >= above![0] - 0.5 && h <= above![1] + 0.5)
+    })
   const paraLines = (paraBands ?? []).map(clusterLineBands)
   const candidates: number[] = []
   for (const lines of cellLines) {
@@ -1261,6 +1342,7 @@ export function cellCutYs(
     )
       continue
     if (cuts.length > 0 && y - cuts[cuts.length - 1] < 1) continue
+    if (hyphenAbove(y)) continue
     cuts.push(y)
   }
   const forced = [...forcedCuts].sort((a, b) => a - b)
@@ -1336,12 +1418,44 @@ function joinedParagraphs(el: HTMLElement): HTMLElement[] {
   return out
 }
 
-function domLineRects(el: HTMLElement, zoomFactor: number): DomLineRect[] {
-  const roots = joinedParagraphs(el)
+/** height of the in-block page gaps above a viewport Y (they are not part of the text) */
+function inlineGapAbove(roots: HTMLElement[]): (top: number) => number {
   const gaps = roots.flatMap((root) =>
     Array.from(root.querySelectorAll('.page-gap-inline')).map((g) => g.getBoundingClientRect()),
   )
-  const gapAbove = (top: number) => gaps.reduce((s, g) => (g.top <= top ? s + g.height : s), 0)
+  return (top: number) => gaps.reduce((s, g) => (g.top <= top ? s + g.height : s), 0)
+}
+
+/** in-block Y (the line offsets' space) of every automatic hyphen drawn at a line end */
+function hyphenEndYs(el: HTMLElement, zoomFactor: number): number[] {
+  const roots = joinedParagraphs(el)
+  const gapAbove = inlineGapAbove(roots)
+  const elTop = el.getBoundingClientRect().top
+  const out: number[] = []
+  for (const root of roots) {
+    for (const span of root.querySelectorAll('.doc-shy:not(.doc-shy-off)')) {
+      // a candidate the line breaker did not take draws nothing
+      const r = span.getBoundingClientRect()
+      if (r.width <= 0.01 || r.height <= 0) continue
+      out.push((r.top + r.height / 2 - elTop - gapAbove(r.top)) / zoomFactor)
+    }
+  }
+  return out
+}
+
+/** flags the line boxes that end in an automatic hyphen when the document keeps those off a page bottom */
+function markHyphenEnds(el: HTMLElement, boxes: LineBox[], zoomFactor: number): void {
+  const config = docHyphenation()
+  if (!config.on || !config.bottomWhole) return
+  for (const y of hyphenEndYs(el, zoomFactor)) {
+    const box = boxes.find((b) => b.offsetInBlock <= y && y < b.offsetInBlock + b.height)
+    if (box) box.hyphenEnd = true
+  }
+}
+
+function domLineRects(el: HTMLElement, zoomFactor: number): DomLineRect[] {
+  const roots = joinedParagraphs(el)
+  const gapAbove = inlineGapAbove(roots)
   const range = lineRange()
   const rects: Array<{ r: DOMRect; node: Text | Element }> = []
   for (const root of roots) {
