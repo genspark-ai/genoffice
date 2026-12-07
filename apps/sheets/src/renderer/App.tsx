@@ -39,6 +39,13 @@ import { installCellModeWatch, type CellMode } from './cell-mode'
 import { installHeaderEcho } from './header-echo'
 import { installGridGrowth } from './grid-growth'
 import { installSplit, isViewSplit, type SplitController } from './sheet-split'
+import {
+  panesOfFreeze,
+  pinnedColumnBand,
+  pinnedPanes,
+  pinnedRowBand,
+  setSplitPanes,
+} from './pinned-panes'
 import { installVirtualScrollbar } from './virtual-scrollbar'
 // Excel's scrollbar rail; patched at import, before the first sheet renders
 import './scrollbar-track'
@@ -2967,10 +2974,16 @@ export function App({
           event.row <= loaded.endRow &&
           event.column >= loaded.startColumn &&
           event.column <= loaded.endColumn
+        // frozen rows and columns (or a split's panes) stay loaded
+        const panes = pinnedPanes(state, sheetId, sheet)
+        const pinnedRows = pinnedRowBand(panes)
+        const pinnedColumns = pinnedColumnBand(panes)
         const inFrozen =
           loaded !== undefined &&
-          (event.row < (sheet.freeze?.frozenRows ?? 0) ||
-            event.column < (sheet.freeze?.frozenColumns ?? 0))
+          ((pinnedRows !== null && event.row >= pinnedRows[0] && event.row <= pinnedRows[1]) ||
+            (pinnedColumns !== null &&
+              event.column >= pinnedColumns[0] &&
+              event.column <= pinnedColumns[1]))
         if (!beyondData && !journalOwned && !inLoaded && !inFrozen) {
           event.cancel = true
           setMessage(t('appAreaStreaming'))
@@ -3289,14 +3302,41 @@ export function App({
           return
         }
         if (event.id === SET_FROZEN_MUTATION) {
-          // a view split is no freeze of the sheet: nothing to journal or
-          // save (the split controller marks every freeze that is the split's,
-          // and lets the split go when the sheet's own freeze takes its place)
-          if (isViewSplit(event.params)) return
+          const freeze = event.params as
+            | {
+                subUnitId?: string
+                startRow?: number
+                startColumn?: number
+                ySplit?: number
+                xSplit?: number
+              }
+            | undefined
+          if (isViewSplit(event.params)) {
+            // A view split is no freeze of the sheet: nothing to journal or
+            // save. Its panes stay on screen like frozen ones, so the
+            // streaming eviction guard and strip loaders keep and fetch
+            // them, wherever the top pane's rows start; once it ends, the
+            // sheet's own freeze is what they keep again.
+            if (freeze?.subUnitId) {
+              setSplitPanes(
+                state,
+                freeze.subUnitId,
+                splitRef.current?.sheetId() === freeze.subUnitId ? panesOfFreeze(freeze) : null,
+              )
+              state.frozenStripKeys.delete(freeze.subUnitId)
+              state.frozenRowStripKeys.delete(freeze.subUnitId)
+              const splitSheet = runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()
+              if (splitSheet?.getSheetId() === freeze.subUnitId) {
+                void loadVisibleRange(runtime, lazyWorkbookRef, splitSheet, setMessage)
+              }
+            }
+            return
+          }
+          // the sheet's own freeze (the split controller has already let a
+          // split go when one takes its place)
+          if (freeze?.subUnitId) setSplitPanes(state, freeze.subUnitId, null)
           // Recording from the mutation (not the ribbon handler) keeps the
           // journal in step with Univer's undo/redo of the freeze.
-          const freeze = event.params as
-            { subUnitId?: string; ySplit?: number; xSplit?: number } | undefined
           if (freeze?.subUnitId && !isSheetRemoved(state.editJournal, freeze.subUnitId)) {
             const frozenRows = Math.max(0, freeze.ySplit ?? 0)
             const frozenColumns = Math.max(0, freeze.xSplit ?? 0)
