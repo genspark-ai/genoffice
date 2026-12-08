@@ -28,7 +28,13 @@ export function label(text: string | undefined, tag: string): string {
 }
 
 /** Ancestor chain of the selected element; clicking a crumb selects that ancestor */
-export const Breadcrumb = memo(function Breadcrumb({ text, map, sid, state, onSelect }: Props): ReactElement | null {
+export const Breadcrumb = memo(function Breadcrumb({
+  text,
+  map,
+  sid,
+  state,
+  onSelect,
+}: Props): ReactElement | null {
   const { t } = useI18n()
   if (sid === null || !map) return <div className="crumbs crumbs-empty">{t('inspectHint')}</div>
   const current = map.bySid.get(sid)

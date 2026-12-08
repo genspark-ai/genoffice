@@ -786,9 +786,7 @@ export const AiPanel = memo(function AiPanel({
               hour: '2-digit',
               minute: '2-digit',
             })
-            setSnapshots((prev) =>
-              trimSnapshots([...prev, { label, time, doc: snapshotBefore }]),
-            )
+            setSnapshots((prev) => trimSnapshots([...prev, { label, time, doc: snapshotBefore }]))
           }
           const activity: ToolActivity = {
             name: call.name,

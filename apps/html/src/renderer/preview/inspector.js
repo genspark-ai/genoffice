@@ -386,14 +386,14 @@
   const shouldShowGrip = (el) =>
     Boolean(
       selecting() &&
-        !editing &&
-        !drag &&
-        !slide &&
-        el &&
-        el.isConnected &&
-        sidOf(el) !== null &&
-        el !== document.body &&
-        !REPLACED.has(el.tagName.toLowerCase()),
+      !editing &&
+      !drag &&
+      !slide &&
+      el &&
+      el.isConnected &&
+      sidOf(el) !== null &&
+      el !== document.body &&
+      !REPLACED.has(el.tagName.toLowerCase()),
     )
   const applyGripRect = (show, r) => {
     if (!show || !r) {
@@ -470,9 +470,9 @@
     if (fresh) sidCache.set(sid, fresh)
     return fresh
   }
-  if (typeof MutationObserver === 'function') {
-    const isInspectorNode = (node) => node instanceof Element && node.hasAttribute(MARK)
-    new MutationObserver((mutations) => {
+  if (typeof window.MutationObserver === 'function') {
+    const isInspectorNode = (node) => !!(node && node.nodeType === 1 && node.hasAttribute(MARK))
+    new window.MutationObserver((mutations) => {
       for (const m of mutations) {
         if (m.type === 'attributes') {
           if (!isInspectorNode(m.target)) {
@@ -516,7 +516,10 @@
   const directTextNodes = (el) =>
     Array.from(el.childNodes).filter((n) => n.nodeType === 3 && n.textContent.trim())
   const hasVisibleText = (el) => {
-    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    const walker = document.createTreeWalker(
+      el,
+      window.NodeFilter ? window.NodeFilter.SHOW_TEXT : 4,
+    )
     let node
     while ((node = walker.nextNode())) {
       if (node.nodeValue && node.nodeValue.trim()) return true
