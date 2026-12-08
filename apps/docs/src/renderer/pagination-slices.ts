@@ -956,10 +956,29 @@ export function computeSectionedSlicesF2(
           )
     return fresh - (curBlockNotes ? noteSeparatorPx('footnote') : 0)
   }
+  // equal-width column seams the canvas cannot paint a line cut at push the
+  // paragraph whole (see _placeParaBlock). A seamCuts section cuts like Word
+  // at a seam inside the page (the mixed-column painter shows the paragraph
+  // as one multicol box), a seamTurns one also at the page turn from its last
+  // column to the next page's first (the painter's turn shape); a block the
+  // painter has no cut shape for (noSeamCut) moves whole at both
+  const noCutColH = (block: BlockBox): (() => number) | undefined => {
+    const g = geomOf(curSection)
+    const painted = g.seamCuts && !block.noSeamCut && (colIdx + 1 < colCount || g.seamTurns)
+    return colCount > 1 && g.colWidths === undefined && !painted
+      ? () => Math.min(capColH(), freshColH())
+      : undefined
+  }
   // whether height h fits in the current column (runaway degrade: everything fits)
   const fits = (h: number): boolean => runaway || usedInCol + h <= capColH() + 0.01
   // whether the current column is empty (just changed columns or at column top)
   const colEmpty = () => usedInCol <= 0.01
+  // a fresh top: the column is empty AND nothing sits above it on this page. A
+  // continuous section moves its column top below the text above it, so its
+  // start is empty but not fresh: a block that does not fit there turns the page
+  // instead of running off it (Word: continuous sections that run off a page go
+  // onto the next; only a block with nothing above it on the page overflows)
+  const freshTop = () => usedInCol <= 0.01 && regionTop <= 0.01
   // whether the current page is entirely blank (guards forced breaks against empty pages)
   // a zero-height break carrier (floating anchor paragraph) still owns its page
   let pagePlaced = false
@@ -1492,7 +1511,15 @@ export function computeSectionedSlicesF2(
       // a keepNext chain placed just above must keep its anchor: stay and clip
       // into the remainder (the chain head already pushed the pair together)
       const keptWithPrev = bi > 0 && blocks[bi - 1].keepNext === true
-      if (!keptWithPrev && !colEmpty() && !fits(block.height - (block.spaceAfterPx ?? 0))) {
+      // a column below a continuous break is not a fresh top: move on until one is
+      for (
+        let turns = 0;
+        !keptWithPrev &&
+        !freshTop() &&
+        !fits(block.height - (block.spaceAfterPx ?? 0)) &&
+        turns < 64;
+        turns++
+      ) {
         advance(block.top, curSection)
       }
       out?.oversizeClips?.push({
@@ -1659,9 +1686,15 @@ export function computeSectionedSlicesF2(
         for (let n = 0; n < ls.length - minL; n++) h += ls[n].height
         return b.height - h > freshColH() ? undefined : h
       }
+      // a column of a region opened mid-page (continuous column change) is no
+      // fresh column: Word keeps the chain together there and moves it on until
+      // a column at the page top takes it (probe 2026-12-05: a keepNext heading
+      // 50px above the footer in a two-column region opens the next page with
+      // its paragraph instead of staying alone in the left column)
+      const fullCol = () => regionTop <= 0.01
       let avail = capColH() - usedInCol
       let used = 0
-      let colTop = colEmpty()
+      let colTop = colEmpty() && fullCol()
       let segStart = bi
       chain: for (let k = bi; k <= effectiveChainEnd; k++) {
         const b = blocks[k]
@@ -1710,12 +1743,12 @@ export function computeSectionedSlicesF2(
             break chain
           }
           // the chain head opens the column: its padded space-before is dropped
-          const moved = !colEmpty()
+          const moved = !colEmpty() || !fullCol()
           if (moved) advancePastPad()
-          avail = freshColH()
+          avail = fullCol() ? freshColH() : capColH()
           used = moved ? -(block.padBeforePx ?? 0) : 0
           for (let j = bi; j < k; j++) used += blocks[j].height
-          colTop = true
+          colTop = fullCol()
         }
         // the run already opens its column: the keep is dropped here
         if (used + b.height - (b.spaceAfterPx ?? 0) - (b.lineLeadPx ?? 0) <= avail + 0.01) {
@@ -1754,9 +1787,7 @@ export function computeSectionedSlicesF2(
           curSection,
           colCount > 1,
           (y, section) => startPage(breakY(y), section),
-          colCount > 1 && geomOf(curSection).colWidths === undefined
-            ? () => Math.min(capColH(), freshColH())
-            : undefined,
+          noCutColH(block),
         )
         queueBreakAfter(block)
         if (block.colBreakAfter) pendingColBreak = true
@@ -1771,7 +1802,11 @@ export function computeSectionedSlicesF2(
     // 2026-09-05, sas2 079 p5)
     if (block.keepLines && !innerBroken(block)) {
       const textH = block.height - spaceAfterPx - (block.lineLeadPx ?? 0)
-      if (!fits(textH) && textH <= freshColH() && !colEmpty()) {
+      for (
+        let turns = 0;
+        !fits(textH) && textH <= freshColH() && !freshTop() && turns < 64;
+        turns++
+      ) {
         advancePastPad()
       }
       if (!fits(textH)) {
@@ -1817,14 +1852,12 @@ export function computeSectionedSlicesF2(
       freshColH(),
       fits,
       place,
-      colEmpty,
+      freshTop,
       advance,
       curSection,
       colCount > 1,
       (y, section) => startPage(breakY(y), section),
-      colCount > 1 && geomOf(curSection).colWidths === undefined
-        ? () => Math.min(capColH(), freshColH())
-        : undefined,
+      noCutColH(block),
     )
     queueBreakAfter(block)
     if (block.colBreakAfter) pendingColBreak = true
@@ -2591,7 +2624,9 @@ function _placeParaBlock(
   multiCol = false,
   forcePage?: (y: number, section: number) => void,
   /** live capacity of the column a whole push would land in, when line cuts must
-   *  be avoided (equal-width multi-column seams: the painter has no cut realization) */
+   *  be avoided (equal-width multi-column seams the painter cannot realize a cut
+   *  at: every seam of a uniform-multicol canvas, a page turn of a mixed one
+   *  without seamTurns) */
   noCutColH?: () => number,
 ) {
   if (
@@ -2627,7 +2662,12 @@ function _placeParaBlock(
     place(-pad)
   }
   const pushWhole = (): void => {
-    if (!pageEmpty()) newPagePastPad()
+    // the next column can sit below a continuous break too: move on until the
+    // paragraph fits or the column top is fresh
+    for (let turns = 0; !pageEmpty() && turns < 64; turns++) {
+      newPagePastPad()
+      if (fits(totalH - spaceAfterPx - lead)) break
+    }
     place(totalH)
   }
 
@@ -2770,10 +2810,9 @@ function _placeParaBlock(
     splitLine = bottomLineWhole(lineBoxes, splitLine, widowOn ? 2 : 1)
   }
 
-  // equal-width column seam: the mixed-column painter places blocks whole into
-  // the column containing their top (column-layout v1), so a line cut here has
-  // no paint realization — the head column's tail runs under the seam band and
-  // the next column opens with a hole where the tail was reserved. Push the
+  // equal-width column seam without a paint realization for a line cut (see
+  // noCutColH): the head column's tail would run under the seam band and the
+  // next column open with a hole where the tail was reserved. Push the
   // paragraph whole instead when it fits an empty column of this region
   // (otherwise the cut stays: a push could never fit and would only recreate
   // the overflow). Unequal-width cuts stay: columnLineSplits paints those.

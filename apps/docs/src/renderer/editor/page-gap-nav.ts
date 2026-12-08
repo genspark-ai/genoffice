@@ -83,6 +83,14 @@ const consumePress = (head: number): boolean => {
 function crossPageGap(view: EditorView, dir: -1 | 1, extend: boolean): boolean {
   const { selection, doc } = view.state
   if (!(selection instanceof TextSelection)) return false
+  // a paragraph turned from a page's last column to the next page's first:
+  // the line across its gap is a column away at the same x, and the column
+  // layout walks its lines in reading order instead (column-layout cutLineMove)
+  const $head = selection.$head
+  if ($head.depth >= 1) {
+    const para = view.nodeDOM($head.before(1))
+    if (para instanceof HTMLElement && para.classList.contains('doc-col-turn')) return false
+  }
   const caret = caretRect(view, selection.head, dir)
   const lineH = Math.max(caret.bottom - caret.top, 8)
   // Horizontal comes from the POSITION estimate, not the DOM rect: under key

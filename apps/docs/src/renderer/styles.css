@@ -3615,6 +3615,87 @@ th[data-rev-fmt] {
   user-select: none;
 }
 
+/* a paragraph cut line by line at the seams of the next equal-width columns
+   (columnLayoutSpecs cut shape): one element painted as a multicol box whose
+   fragments are those columns. Each cut widget ends the head's last line with a
+   full-width inline-block (an ordinary wrap, so the line stays justified), then
+   breaks the column with a block whose margin lifts the tail onto the column
+   top. The box keeps its measured content height: the flow below stays where
+   the engine measured it. Display-state only: both measuring states and the
+   preview/export clones (which cut by their column windows) see the plain
+   paragraph. */
+.doc-page .doc-col-cut-brk {
+  display: none;
+}
+.editor-scroll .doc-page:not(.measuring-columns):not(.measuring-natural) .doc-col-cut {
+  box-sizing: content-box !important;
+  width: var(--cut-w) !important;
+  max-width: none !important;
+  height: var(--cut-h) !important;
+  min-height: 0 !important;
+  column-count: var(--cut-n);
+  column-gap: var(--cut-g);
+  column-fill: auto;
+}
+.editor-scroll
+  .doc-page:not(.measuring-columns):not(.measuring-natural)
+  .doc-col-cut
+  .doc-col-cut-brk {
+  display: contents;
+}
+.doc-page .doc-col-cut-fill {
+  display: inline-block;
+  width: 100%;
+  height: 0;
+  vertical-align: top;
+}
+.doc-page .doc-col-cut-col {
+  display: block;
+  height: 0;
+  break-before: column;
+  margin-top: var(--cut-lift, 0px);
+}
+
+/* a paragraph cut at a page turn, from the page's last column to the next
+   page's first (columnLayoutSpecs turn shape): one element spanning both
+   columns' x range, translated by the tail column's dx and the head column's
+   dy. A left float as tall as the head pushes the head lines over into their
+   column; a right float after the page gap keeps the tail lines in theirs. The
+   gap inside takes less pull (--gap-turn-mt), so the tail lays out low enough
+   to paint at its page top, and the bottom margin gives that back to the flow.
+   A new block formatting context keeps the floats from the blocks around it.
+   Display-state only, like the cut. */
+.doc-page .doc-col-turn-float {
+  display: none;
+}
+.editor-scroll .doc-page:not(.measuring-columns):not(.measuring-natural) .doc-col-turn {
+  display: flow-root;
+  width: calc(var(--col-w) + var(--turn-f)) !important;
+  max-width: none !important;
+  margin-bottom: var(--turn-mb) !important;
+}
+.editor-scroll
+  .doc-page:not(.measuring-columns):not(.measuring-natural)
+  .doc-col-turn
+  .doc-col-turn-float {
+  display: block;
+  width: var(--turn-f);
+  pointer-events: none;
+  user-select: none;
+}
+.doc-page .doc-col-turn-float-head {
+  float: left;
+}
+.doc-page .doc-col-turn-float-tail {
+  float: right;
+}
+.editor-scroll
+  .doc-page:not(.measuring-columns):not(.measuring-natural)
+  .doc-col-turn
+  .page-gap-turn {
+  margin-top: var(--gap-turn-mt) !important;
+}
+
 /* --page-cx: the block's page centered on a wider shared paper (differing-width
    documents); page-relative anchors below undo the column shift only */
 .editor-scroll .doc-page:not(.measuring-columns) .doc-col-block {
