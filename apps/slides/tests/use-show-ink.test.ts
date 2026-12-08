@@ -32,7 +32,8 @@ const lastSet = (sent: ShowInkEvent[]) =>
   [...sent].reverse().find((e): e is Extract<ShowInkEvent, { type: 'set' }> => e.type === 'set')
 
 describe('a press that never moved is a dot of ink, whichever way it ends', () => {
-  const dot = { tool: 'pen', color: '#ff0000', points: [0.5, 0.5] }
+  // each stroke also carries when it began
+  const dot = { tool: 'pen', color: '#ff0000', points: [0.5, 0.5], at: expect.any(Number) }
 
   it('is ink as soon as the pointer is down, and the audience is sent it', () => {
     const { tools, sent } = mount(0)

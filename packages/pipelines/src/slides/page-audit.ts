@@ -11,6 +11,8 @@ import type { PageSpec, SpecElement } from './page-spec'
 export interface PageReview {
   /** Defects worth a corrected spec, each naming elements by their index in the author's array */
   issues: string[]
+  /** How many of `issues` the geometry audit found */
+  measured?: number
   /** Text boxes the builder had to grow, with the height the real fonts need */
   notes: string[]
 }
@@ -87,6 +89,7 @@ export async function reviewBuiltPage(
     // Text set over a photo is a composition, not a collision.
     .filter((f) => !(f.code === 'overlap' && (f.els ?? []).some(isPhoto)))
     .map((f) => f.message)
+  const measured = issues.length
   const notes: string[] = []
 
   for (const node of rendered.nodes) {
@@ -108,7 +111,7 @@ export async function reviewBuiltPage(
       )
     }
   }
-  return { issues, notes }
+  return { issues, notes, measured }
 }
 
 /** The smallest textless shape painted before `index` that the element's planned box sits inside. */
@@ -131,17 +134,34 @@ function cardBehind(
   return best
 }
 
+/** The most defects a page has for them to be patched before the page is written again */
+export const MAX_PATCHED = 2
+
 /**
- * What a second attempt at the spec can fix: elements the parser dropped, two
- * texts that say the same thing, a style name the deck style does not have,
- * and the review's findings. An image that did
- * not load is left out: the cause is usually the network, and asking again
- * would cost every page with a photo.
+ * A few findings of the geometry audit and nothing else: fields of the spec to
+ * change answer them, where a corrected spec is the whole page written again.
+ * A dropped element needs writing, not a changed field.
+ */
+export function pagePatchFirst(warnings: readonly string[], review: PageReview): boolean {
+  const issues = pageRepairIssues(warnings, review)
+  return issues.length > 0 && issues.length <= MAX_PATCHED && issues.length === review.measured
+}
+
+/**
+ * What a second attempt at the spec can fix: elements the parser dropped, a
+ * style name the deck style does not have, and the review's findings. An
+ * image that did not load is left out: the cause is usually the network, and
+ * asking again would cost every page with a photo. Repeated text is advice
+ * only: a comparison on letters takes parallel labels for one text said twice.
+ * A shape or a text box with nothing to show took nothing off the page.
  */
 export function pageRepairIssues(warnings: readonly string[], review: PageReview): string[] {
   return [
-    ...warnings.filter((w) =>
-      /\bdropped\b|\b(identical|near-duplicate) text\b|\bunknown style\b/.test(w),
+    ...warnings.filter(
+      (w) =>
+        !/^elements \S+ and \S+: (identical|near-duplicate) text\b/.test(w) &&
+        !/: (shape without fill or stroke|text element without any text), dropped$/.test(w) &&
+        /\bdropped\b|\bunknown style\b/.test(w),
     ),
     ...review.issues,
   ]

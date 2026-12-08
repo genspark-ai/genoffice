@@ -51,6 +51,12 @@ describe('parseWikiHeads', () => {
     ])
   })
 
+  it('an empty anchor on a heading line is not part of the heading text', () => {
+    expect(parseWikiHeads('## <a id="mac"></a>macOS setup\n')).toEqual([
+      { kind: 'heading', text: 'macOS setup', level: 2 },
+    ])
+  })
+
   it('an empty or absent note parses to nothing', () => {
     expect(parseWikiHeads('')).toEqual([])
     expect(parseWikiHeads('plain text only\n')).toEqual([])

@@ -36,7 +36,11 @@ import {
   NO_FIELD_RESULT,
   ruleBookmarkName,
 } from './parse-props'
-import { resolvePropChangeXml } from './revision-xml'
+import {
+  patchCellParagraphPropertiesXml,
+  resolvePropChangeXml,
+  type CellParagraphPropertiesPatch,
+} from './revision-xml'
 
 export interface GenerateContext {
   /** heading level -> styleId existing in the original styles.xml */
@@ -773,7 +777,7 @@ function patchCellXml(
   const originals = xmlSegments(tcXml, 'w:p', openTag.length, tcXml.length).map((seg) =>
     tcXml.slice(seg.start, seg.end),
   )
-  const pPrOf = (pXml: string) => /<w:pPr[\s\S]*?<\/w:pPr>|<w:pPr[^>]*\/>/.exec(pXml)?.[0] ?? ''
+  const pPrOf = rawPprOfParagraph
   const firstPPr = pPrOf(originals[0] ?? '')
   const firstRun = /<w:r(?: [^>]*)?>[\s\S]*?<\/w:r>/.exec(originals[0] ?? '')?.[0] ?? ''
   const rPr = /<w:rPr[\s\S]*?<\/w:rPr>/.exec(firstRun)?.[0] ?? ''
@@ -952,7 +956,8 @@ export type CellTextsPatch =
   | readonly CellParaPatch[]
   | {
       /** this cell's own text (optional; rewriting the outer text of a cell containing a nested table is not supported yet) */
-      paras?: readonly string[] | null
+      paras?: readonly CellParaPatch[]
+      pPrPatches?: readonly CellParagraphPropertiesPatch[]
       /** one cell grid per direct nested table (null = leave that nested table untouched) */
       nested?: ReadonlyArray<ReadonlyArray<
         ReadonlyArray<readonly CellParaPatch[] | null | undefined> | null | undefined
@@ -983,14 +988,17 @@ export function patchTableCellTexts(
       const entry = rowTexts[c]
       if (entry == null) return
       const tcXml = tableXml.slice(tc.start, tc.end)
-      const patched = Array.isArray(entry)
-        ? patchCellXml(tcXml, entry as CellParaPatch[], originalCells?.[c])
-        : patchNestedInCell(
-            tcXml,
-            (entry as { nested?: unknown }).nested as never,
-            originalCells?.[c],
-          )
-      if (patched === null) return
+      const originalCell = originalCells?.[c]
+      let patched = tcXml
+      if ('pPrPatches' in entry && entry.pPrPatches) {
+        patched = patchCellParagraphPropertiesXml(patched, entry.pPrPatches)
+      }
+      if ('nested' in entry && entry.nested) {
+        patched = patchNestedInCell(patched, entry.nested, originalCell) ?? patched
+      }
+      const paras = 'paras' in entry ? entry.paras : Array.isArray(entry) ? entry : undefined
+      if (paras) patched = patchCellXml(patched, paras, originalCell) ?? patched
+      if (patched === tcXml) return
       out += tableXml.slice(cursor, tc.start) + patched
       cursor = tc.end
     })

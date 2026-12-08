@@ -108,6 +108,18 @@ describe('vector export of a 3-D picture', () => {
     expect(svg).not.toContain('matrix(')
   })
 
+  it('a bevelled picture goes to the raster fallback, which draws it on its lit surface', async () => {
+    for (const cameraPreset of ['orthographicFront', 'isometricTopUp']) {
+      const pic = picture({ cameraPreset, bevelTop: BEVEL })
+      expect(pic.projection!.relief).toBeDefined()
+      const rasterize = raster()
+      const { svg } = await renderSlideToSvg(slide([pic]), new Map(), { rasterizeNode: rasterize })
+      expect(rasterize).toHaveBeenCalledWith(pic)
+      expect(svg).toContain('data:image/png;base64,RRRR')
+      expect(svg).not.toContain('fill-opacity')
+    }
+  })
+
   it('a bevel over a cut-out picture goes to the raster fallback, where the bands keep to its pixels', async () => {
     const pic = picture({ cameraPreset: 'orthographicFront', bevelTop: BEVEL })
     const images = new Map([[pic.dataUrl!, { width: 8, height: 6 } as HTMLImageElement]])
@@ -306,6 +318,26 @@ describe('canvas drawing of a 3-D picture', () => {
     expect(fills).toHaveLength(relief.faces.length + 1)
     expect((fills.at(-1)!.args[0] as { d: string }).d).toBe(relief.cap!.path)
     expect(fills.at(-1)!.args[1]).toBe('evenodd')
+  })
+
+  it('a rim that stands higher than the face is laid after it, and lit after it', () => {
+    install()
+    const pic = picture({
+      cameraPreset: 'isometricTopUp',
+      bevelTop: { wEmu: 76200, hEmu: 76200, preset: 'relaxedInset' },
+    })
+    projectedPictureCanvas(pic, img, 'k-bevel-rim', {})
+    const relief = pic.projection!.relief!
+    const over = relief.faces.filter((f) => f.over).length
+    expect(over).toBeGreaterThan(0)
+    expect(over).toBeLessThan(relief.faces.length)
+    const clips = ops('clip')
+    const face = clips.findIndex((c) => (c.args[0] as { d?: string })?.d === relief.cap!.path)
+    expect(clips.length - 1 - face).toBe(over)
+    const layer = ops('fillRect').at(-1)!.canvas
+    const fills = calls.filter((c) => c.canvas === layer && c.op === 'fill')
+    const lit = fills.findIndex((c) => (c.args[0] as { d?: string })?.d === relief.cap!.path)
+    expect(fills.length - 1 - lit).toBe(over)
   })
 
   it('an extruded picture with no bevel: the walls are laid out of the picture, then the face', () => {

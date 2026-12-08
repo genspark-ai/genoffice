@@ -93,9 +93,10 @@ describe('effects on a trigger', () => {
     expect(hitTrigger(nodes, 50, 50, ids, new Map())).toBeNull()
     expect(hitTrigger(nodes, 250, 50, ids, new Map([['button', { hidden: true }]]))).toBeNull()
     const group = { sourceId: 'g', type: 'group', box: { x: 400, y: 0, w: 200, h: 200 } }
+    // PowerPoint does not fire a trigger from a member of a group
     expect(
       hitTrigger([{ ...group, children: [node('button', 10)] }], 450, 50, ids, new Map()),
-    ).toBe('button')
+    ).toBeNull()
   })
 
   it('an object lying over the trigger takes the click; a hidden one does not', () => {

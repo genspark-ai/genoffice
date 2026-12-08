@@ -10,6 +10,17 @@ export function textFlowCss(dir: TextFlowDirection | null | undefined): string[]
 
 const pt = (twips: number) => `${(twips / 20).toFixed(2)}pt`
 
+/** the side a frame floats at; a centered frame cannot float (auto margins do not center floats) */
+export function frameFloatSide(frame: ParaFrame): 'left' | 'right' | null {
+  const wraps =
+    frame.wrap === 'around' ||
+    frame.wrap === 'through' ||
+    frame.wrap === 'tight' ||
+    frame.wrap === 'auto'
+  if (!wraps || frame.xAlign === 'center') return null
+  return frame.xAlign === 'right' || frame.xAlign === 'outside' ? 'right' : 'left'
+}
+
 /**
  * Inline styles + classes for a w:framePr paragraph. The frame is a fixed-width
  * box floated at its horizontal position (page-anchored x is measured from the
@@ -32,16 +43,9 @@ export function paraFrameCss(
     if (frame.hRule === 'exact') styles.push('overflow:hidden')
   }
   styles.push(...flow)
-  // a centered frame cannot float (auto margins do not center floats): it takes its own line
-  const wraps =
-    frame.wrap === 'around' ||
-    frame.wrap === 'through' ||
-    frame.wrap === 'tight' ||
-    frame.wrap === 'auto'
-  const floats = wraps && frame.xAlign !== 'center'
-  const side = frame.xAlign === 'right' || frame.xAlign === 'outside' ? 'right' : 'left'
+  const side = frameFloatSide(frame)
   const classes = ['doc-para-frame']
-  if (floats) {
+  if (side) {
     classes.push('doc-para-frame-float')
     styles.push(`float:${side}`)
     if (frame.hSpaceTwips)

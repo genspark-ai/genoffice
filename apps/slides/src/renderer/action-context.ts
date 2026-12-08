@@ -25,13 +25,15 @@ import type {
   TransitionKind,
 } from '../shared/ipc'
 import type { AnimSequence } from './animation-actions'
+import type { PathPointMenuRow } from './motion-path-edit'
 import type { BrushFormat } from './format-brush'
 import type { AlignTarget } from './commands/arrange-menu'
 import type { TableRange } from './table-range'
 import type { ChartSelection } from './chart-pick'
 import type { InkTool } from './ink'
 import type { SlidesViewMode } from './components/ribbon-shared'
-import type { CustomShow } from './slideshow-utils'
+import type { CustomShow, ShowSeqState } from './slideshow-utils'
+import type { LinkedShow } from './linked-show'
 
 type Set<T> = React.Dispatch<React.SetStateAction<T>>
 
@@ -64,7 +66,12 @@ export interface EditingCellState {
 }
 
 /** Presenter View: the slides it plays and the Set Up Show it began with */
-export type PresenterState = Pick<SlideShowState, 'startAt' | 'customOrder' | 'setup'>
+export type PresenterState = Pick<SlideShowState, 'startAt' | 'customOrder' | 'setup'> & {
+  /** the presentation the show linked to and was playing when it was handed to Presenter View */
+  linked?: LinkedShow
+  /** the custom show a link led to there, with the sequences it comes back to */
+  sequence?: ShowSeqState
+}
 
 export interface SlideShowState {
   startAt: number
@@ -74,6 +81,8 @@ export interface SlideShowState {
   record?: boolean
   /** Set Up Show as the deck stored it when the show began */
   setup?: ShowSetup
+  /** handed over by Presenter View: the custom show a link led to, with the sequences it comes back to */
+  sequence?: ShowSeqState
 }
 
 export type CtxMenuState =
@@ -87,6 +96,8 @@ export type CtxMenuState =
   | { kind: 'gap'; x: number; y: number; pos: number }
   /** Section header; sectionId null = the unsectioned lead group */
   | { kind: 'section'; x: number; y: number; sectionId: string | null }
+  /** A point or the line of a motion path in Edit Points */
+  | { kind: 'pathPoint'; x: number; y: number; rows: PathPointMenuRow[]; exit: () => void }
   | null
 
 export interface CropTargetState {
@@ -243,6 +254,12 @@ export interface ActionCtx {
   // Animations / transition
   animations: AnimationItem[]
   setAnimations: Set<AnimationItem[]>
+  /** The pane's selected rows, the one the timing controls show last */
+  selAnims: number[]
+  setSelAnims: Set<number[]>
+  /** The Animations tab or the Animation Pane is open: the selected rows are on screen */
+  animSelectionShown: boolean
+  /** The last of selAnims, -1 for none; setting it selects that row alone */
   selAnim: number
   setSelAnim: Set<number>
   /** `applied` marks the preview of an effect just applied: leaving the gallery button does not stop it */
@@ -357,7 +374,10 @@ export interface ActionCtx {
   /** Replace the whole deck from a rebuilt result (an op transaction may touch any slide) */
   applyDeck: (all: RenderSlide[], goTo?: number) => void
   flushNotes: () => Promise<void>
-  findNodeCtx: (id: string) => { node: RenderNode; groupId?: string } | null
+  /** a member of the entered group comes with that group's id and the groups above the member */
+  findNodeCtx: (
+    id: string,
+  ) => { node: RenderNode; groupId?: string; groups?: GroupRenderNode[] } | null
   groupIdOf: (id: string) => string | undefined
   startEdit: (sourceId: string, caret?: { x: number; y: number }) => void
   undo: () => Promise<void>
@@ -378,6 +398,8 @@ export interface ActionCtx {
   openChangeShape: (targetId: string, x: number, y: number) => void
   /** Open the Alt Text dialog for a top-level object */
   openAltText: (sourceId: string) => void
+  /** Open a picture's image data in the zoomable viewer (context menu entry) */
+  openPictureViewer: (sourceId: string, dataUrl: string) => void
   /** the Text Pane of a real diagram, on the item at `path` when given */
   openSmartArtText: (sourceId: string, path?: number[], point?: { x: number; y: number }) => void
 }

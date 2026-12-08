@@ -159,6 +159,7 @@ import { escapeXmlAttr, escapeXmlText } from './xml-utils'
 import {
   buildContentControlXml,
   nextContentControlId,
+  splitContentControlHalves,
   type ContentControlSpec,
 } from './content-control'
 import {
@@ -174,6 +175,7 @@ import {
   paragraphPermMarkers,
   restoreParagraphPermMarkers,
 } from './perm-ranges'
+import { restoreLostInlineControls } from './inline-sdt-restore'
 import { saveMathPr, type MathPrEdit } from './math-pr'
 
 /**
@@ -1009,6 +1011,7 @@ export async function saveDocx(
   const { documentXml, originalBytes, bodyContentStart, bodyContentEnd } = parsed.internal
   const { elements, opaqueRegions } = parsed.extras
   const scrubPersonalInfo = options.removePersonalInfo ?? parsed.removePersonalInfo ?? false
+  const scrubDates = parsed.removeDateAndTime ?? false
 
   const visibleOriginalOrder = parsed.blocks.filter((b) => !b.hidden).map((b) => b.docxIndex)
   const isUnchanged =
@@ -2404,10 +2407,19 @@ export async function saveDocx(
       // resolves it as a tracked change on a paragraph. A paragraph without
       // run marks of its own (a deleted image paragraph has none to carry
       // the strikethrough) stays on the wrapper.
-      if (/^<w:p[\s/>]/.test(xml) && new RegExp(`<w:${revision.kind}[\\s>]`).test(xml)) {
-        xml = markParagraphRevision(xml, revision.kind, attrs)
+      // a control that opens or closes on this block stays around the record
+      const { head, body, tail } = splitContentControlHalves(xml)
+      if (/^<w:p[\s/>]/.test(body) && new RegExp(`<w:${revision.kind}[\\s>]`).test(body)) {
+        xml = head + markParagraphRevision(body, revision.kind, attrs) + tail
       } else {
-        xml = `<w:${revision.kind}${attrs}>${xml}</w:${revision.kind}>`
+        // Word does not open a file with live text (w:t) inside a deletion
+        const held =
+          revision.kind === 'del'
+            ? body.replace(/<(\/?)w:(t|instrText)(?=[\s>/])/g, (_, slash: string, name: string) =>
+                name === 't' ? `<${slash}w:delText` : `<${slash}w:delInstrText`,
+              )
+            : body
+        xml = `${head}<w:${revision.kind}${attrs}>${held}</w:${revision.kind}>${tail}`
       }
     }
     if (fbDocxIndex !== undefined && fb.kind !== 'original') {
@@ -2430,6 +2442,8 @@ export async function saveDocx(
   }
   // before regrouping: `placed` indexes `parts` as built above
   if (documentXml.includes('<w:perm')) rehomeLostPermMarkers(parts, placed, elements, documentXml)
+  if (documentXml.includes('<w:sdt'))
+    restoreLostInlineControls(parts, placed, elements, documentXml)
   if (options.groups?.length || options.carried?.length) {
     const lead = detachedOpaque.length
     const at = <T extends { block: number }>(item: T): T => ({ ...item, block: item.block + lead })
@@ -3125,6 +3139,7 @@ export async function saveDocx(
     }
   }
   if (scrubPersonalInfo) await scrubPersonalMetadata(out)
+  if (scrubDates) await scrubCommentAndRevisionDates(out)
   // metadata scrubs come after every generated/copied part is in place, so a
   // customXml store the save itself created (bibliography sources) is covered too
   if (options.removeParts) await applyRemoveParts(out, options.removeParts)
@@ -3924,6 +3939,38 @@ async function scrubPersonalMetadata(zip: JSZip): Promise<void> {
   }
 }
 
+const COMMENTS_EXTENSIBLE_NAMESPACE = 'http://schemas.microsoft.com/office/word/2018/wordml/cex'
+
+/** drop the qualified attributes of these namespaces' prefixes (elements stay) */
+function removeQualifiedAttributes(
+  xml: string,
+  namespaces: readonly string[],
+  localNames: readonly string[],
+): string {
+  const prefixes = namespacePrefixes(xml, namespaces).filter(Boolean)
+  if (prefixes.length === 0) return xml
+  const attribute = new RegExp(
+    `\\s(?:${prefixes.map(regexEscape).join('|')}):(?:${localNames.map(regexEscape).join('|')})\\s*=\\s*(["'])[\\s\\S]*?\\1`,
+    'g',
+  )
+  return mapXmlStartTags(xml, (tag) => tag.replace(attribute, ''))
+}
+
+/**
+ * settings.xml removeDateAndTime: Word saves comments and tracked changes with no
+ * w:date and no comment dateUtc while the flag is set. Only the attributes go;
+ * a content control's <w:date> element stays.
+ */
+async function scrubCommentAndRevisionDates(zip: JSZip): Promise<void> {
+  for (const [name, entry] of Object.entries(zip.files)) {
+    if (entry.dir || !/^word\/.*\.xml$/i.test(name)) continue
+    const original = await entry.async('string')
+    let scrubbed = removeQualifiedAttributes(original, WORDPROCESSINGML_NAMESPACES, ['date'])
+    scrubbed = removeQualifiedAttributes(scrubbed, [COMMENTS_EXTENSIBLE_NAMESPACE], ['dateUtc'])
+    if (scrubbed !== original) zip.file(name, scrubbed, { date: entry.date })
+  }
+}
+
 /** set or remove <w:titlePg/> ("different first page"), before w:docGrid per schema order */
 /** drop a sectPr's header/footer reference of one variant (default also covers Word's odd and untyped) */
 export function removeHfReference(
@@ -4083,7 +4130,9 @@ function markParagraphRevision(paragraphXml: string, kind: 'ins' | 'del', attrs:
   if (rPrAt !== -1 && (pPrCloseAt === -1 || rPrAt < pPrCloseAt)) {
     // CT_ParaRPr order: w:ins/w:del come first
     const rPrOpenEnd = rest.indexOf('>', rPrAt) + 1
-    return rest.slice(0, rPrOpenEnd) + record + rest.slice(rPrOpenEnd)
+    if (rest[rPrOpenEnd - 2] === '/')
+      return `${open}${rest.slice(0, rPrOpenEnd - 2)}>${record}</w:rPr>${rest.slice(rPrOpenEnd)}`
+    return open + rest.slice(0, rPrOpenEnd) + record + rest.slice(rPrOpenEnd)
   }
   // no rPr yet: it goes before a pPrChange if one is there (CT_PPr order),
   // else right before the pPr closes

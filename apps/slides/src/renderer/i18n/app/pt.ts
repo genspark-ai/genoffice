@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const pt = {
+  appImageZoomIn: 'Ampliar',
+  appImageZoomOut: 'Reduzir',
+  appImageActualSize: 'Tamanho real',
+  appImageFitWindow: 'Ajustar à janela',
+  appImageCloseEsc: 'Fechar (Esc)',
   redactMenuLabel: 'Ocultar a seleção da IA',
   redactDialogDesc:
     'O conteúdo selecionado continua no documento e no arquivo; o modelo vê apenas o marcador. Dê-lhe um nome para que saiba o que representa.',
@@ -178,7 +183,6 @@ export const pt = {
   appStatusTransitionAll: 'Transição aplicada a todos os slides',
   appStatusTransitionSet:
     'Transição definida (tem efeito nas apresentações de slides do PowerPoint)',
-  appStatusAnimRemoved: 'Animações removidas das formas selecionadas',
   appStatusAnimSet:
     'Animação definida (reproduzida passo a passo durante a apresentação; também funciona no PowerPoint)',
   appStatusAnimAdded: 'Animação adicionada',
@@ -365,8 +369,17 @@ export const pt = {
   appCtxSetDefaultShape: 'Definir como forma padrão',
   appCtxSetDefaultTextBox: 'Definir como Estilo Padrão de Caixa de Texto',
   appCtxViewAltText: 'Exibir Texto Alt…',
+  appCtxViewPicture: 'Exibir Imagem',
   appCtxChangeShape: 'Alterar Forma…',
   appCtxEditPoints: 'Editar Pontos',
+  appCtxPathAddPoint: 'Adicionar Ponto',
+  appCtxPathDeletePoint: 'Excluir Ponto',
+  appCtxPathOpen: 'Abrir Caminho',
+  appCtxPathClose: 'Fechar Caminho',
+  appCtxPathSmoothPoint: 'Ponto Suave',
+  appCtxPathStraightPoint: 'Ponto Reto',
+  appCtxPathCornerPoint: 'Ponto de Canto',
+  appCtxPathExitEditPoint: 'Sair da Edição de Pontos',
   appCtxGroup: 'Agrupar',
   appCtxSaveAsPicture: 'Salvar como imagem…',
   appStatusPictureSaved: 'Imagem salva em {path}',

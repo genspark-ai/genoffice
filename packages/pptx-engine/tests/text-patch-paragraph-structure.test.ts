@@ -5,6 +5,8 @@ import type { TextElement } from '../src/types'
 interface RunModel {
   text: string
   bold?: boolean
+  field?: string
+  fieldId?: string
 }
 
 function model(paragraphs: RunModel[][]): TextElement {
@@ -105,5 +107,28 @@ describe('patchTextElementXml paragraph structure', () => {
     const patched = patchTextElementXml(model([[{ text: 'Printed ' }]]), xml)
     expect(patched).not.toContain('<a:fld')
     expect(patched).toContain('<a:t>Printed </a:t>')
+  })
+
+  it('keeps the paragraph properties a field carries when its paragraph is written again', () => {
+    const id = '{B5C3E2A1-7D4F-4E1B-9A60-3F2C8D10E955}'
+    const pPr = '<a:pPr algn="r"><a:defRPr sz="1200"/></a:pPr>'
+    const xml =
+      '<p:sp><p:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="en-US"/><a:t>Page </a:t></a:r>' +
+      `<a:fld id="${id}" type="slidenum"><a:rPr lang="en-US"/>${pPr}<a:t>7</a:t></a:fld>` +
+      '</a:p></p:txBody></p:sp>'
+    const runs = [
+      { text: 'Slide ' },
+      { text: '7', field: 'slidenum', fieldId: id },
+      { text: ' of 9' },
+    ]
+    const patched = patchTextElementXml(model([runs]), xml)
+    expect(patched).toMatch(
+      new RegExp(`<a:fld id="${id}" type="slidenum"><a:rPr[^>]*/>${pPr}<a:t>7</a:t></a:fld>`),
+    )
+    expect(patched).toContain('<a:t> of 9</a:t>')
+    // a copy of the field is a field of its own: it has no paragraph properties to take
+    const copied = patchTextElementXml(model([[...runs, { text: '7', field: 'slidenum' }]]), xml)
+    expect(copied.match(/<a:fld\b/g)).toHaveLength(2)
+    expect(copied.split(pPr)).toHaveLength(2)
   })
 })

@@ -55,6 +55,39 @@ describe('crop handles after Aspect Ratio', () => {
     expect(frames).toHaveLength(0)
   })
 
+  it('go up after Fit too, whose frame is wider than the image', async () => {
+    startCrop.mockClear()
+    const pic = { ...picture(), dataUrl: 'data:x' } as PictureRenderNode
+    const before = { nodes: [pic] } as unknown as RenderSlide
+    const after = {
+      nodes: [{ ...pic, srcRect: { l: -0.25, t: 0, r: -0.25, b: 0 } }],
+    } as unknown as RenderSlide
+    let shown = before
+    const frames: Array<() => void> = []
+    vi.stubGlobal('requestAnimationFrame', (run: () => void) => frames.push(run))
+    const editPictureSrcRects = vi.fn(async () => after)
+    vi.stubGlobal('window', { slidesApi: { editPictureSrcRects } })
+    const ctx = () =>
+      ({
+        slide: shown,
+        current: 0,
+        selectedIds: ['a'],
+        enteredGroupId: null,
+        cropTarget: null,
+        // a square image in the 2:1 frame
+        images: new Map([['data:x', { naturalWidth: 100, naturalHeight: 100 }]]),
+        applySlide: vi.fn(),
+        setDirty: vi.fn(),
+        setStatus: vi.fn(),
+        setCropTarget: vi.fn(),
+      }) as unknown as ActionCtx
+    await runCropCommand(ctx, { kind: 'fit' })
+    expect(editPictureSrcRects).toHaveBeenCalledTimes(1)
+    shown = after
+    frames.shift()!()
+    expect(startCrop).toHaveBeenCalledTimes(1)
+  })
+
   it('are not put up when the reader has gone to another slide meanwhile', async () => {
     startCrop.mockClear()
     const before = { nodes: [picture()] } as unknown as RenderSlide

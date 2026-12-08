@@ -326,6 +326,37 @@ test('a picked cell takes typing, Bold and Insert as PowerPoint gives them', asy
   }
 })
 
+test('a show started while a cell is being typed in plays the typed text and ends back in that cell, the caret where it was', async () => {
+  test.setTimeout(180_000)
+  const { app, page, dir } = await openDeck()
+  const editor = page.locator('.slide-text-editor')
+  const show = page.locator('.slideshow')
+  const wait = { timeout: 15_000 }
+  try {
+    await page.mouse.click(...(await cellPoint(page, 1, 1)))
+    await page.keyboard.type('abcd', { delay: 40 })
+    await expect(editor).toHaveText('abcd')
+    await page.keyboard.press('ArrowLeft')
+    await page.keyboard.press('F5')
+    await expect(show).toBeVisible(wait)
+    await expect(editor).toHaveCount(0)
+    await expect.poll(async () => (await cellTexts(page))['1,1'], wait).toBe('abcd')
+    await page.keyboard.press('Escape')
+    await expect(show).toHaveCount(0)
+    await expect(editor).toBeFocused(wait)
+    await expect(editor).toHaveText('abcd')
+    // the caret is back before the last letter (it is put there a moment after the editor opens)
+    await page.waitForTimeout(800)
+    await page.keyboard.type('X')
+    await expect(editor).toHaveText('abcXd')
+    await page.mouse.click(...(await emptySpot(page)))
+    await expect.poll(async () => (await cellTexts(page))['1,1'], wait).toBe('abcXd')
+  } finally {
+    app.process().kill('SIGKILL')
+    await rm(dir, { recursive: true, force: true }).catch(() => {})
+  }
+})
+
 test('Split Cells divides a plain cell; Text Direction, Align Text and View Gridlines act on the pick', async () => {
   test.setTimeout(180_000)
   const { app, page, dir, pptx } = await openDeck()

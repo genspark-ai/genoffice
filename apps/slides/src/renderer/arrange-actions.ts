@@ -7,7 +7,15 @@ import type { GroupRenderNode, RenderNode, RenderSlide } from '@genoffice/pptx-r
 import type { EditGroupMemberOp, ReorderDirection } from '../shared/ipc'
 import type { ActionCtx, UngroupedSet } from './action-context'
 import { FIT_WIDTH } from './app-constants'
-import { inkNodesOf, rasterizeStroke, type InkPoint, type InkStroke } from './ink'
+import { canGroupSelection, groupableNode, memberAtPlace, memberPlace } from './group-members'
+import {
+  inkmlStroke,
+  inkNodesOf,
+  inkSourceIds,
+  rasterizeStroke,
+  type InkPoint,
+  type InkStroke,
+} from './ink'
 import {
   ERASER_RADIUS,
   erasePart,
@@ -19,16 +27,9 @@ import {
 import { t } from './i18n/locale'
 import type { AlignTarget } from './commands/arrange-menu'
 
-const GROUPABLE = new Set(['text', 'shape', 'picture'])
-
 export async function groupSelected(ctx: ActionCtx): Promise<void> {
   const { slide, selectedIds, current } = ctx
-  if (!slide || selectedIds.length < 2) return
-  const nodes = selectedIds
-    .map((id) => slide.nodes.find((n) => n.sourceId === id))
-    .filter(Boolean) as RenderNode[]
-  // a locked object stays out of groups, as its lock says
-  if (nodes.some((n) => !GROUPABLE.has(n.type) || n.locked)) return
+  if (!slide || !canGroupSelection(ctx)) return
   const result = await window.slidesApi.groupElements({
     slideIndex: current,
     sourceIds: selectedIds,
@@ -88,7 +89,7 @@ export function regroupCandidates(
   if (!set) return null
   const memberIds = set.sourceIds.filter((id) => {
     const n = slide.nodes.find((nn) => nn.sourceId === id)
-    return n && GROUPABLE.has(n.type)
+    return n && groupableNode(n)
   })
   return memberIds.length >= 2 ? memberIds : null
 }
@@ -306,21 +307,35 @@ export async function editGroupMembers(
 ): Promise<void> {
   const { slide, current } = ctx
   if (!slide || members.length === 0) return
-  const childrenOf = (nodes: RenderNode[], id: string): RenderNode[] => {
+  const groupOf = (nodes: RenderNode[], id: string): GroupRenderNode | null => {
     const group = nodes.find((n) => n.sourceId === id)
-    return group?.type === 'group' ? group.children : []
+    return group?.type === 'group' ? group : null
   }
+  const count = (g: GroupRenderNode | null): number =>
+    g ? g.children.reduce((n, c) => n + 1 + (c.type === 'group' ? count(c) : 0), 0) : 0
   const entered = ctx.enteredGroupId === groupId
-  const before = entered ? childrenOf(slide.nodes, groupId) : slide.nodes
-  const places = ctx.selectedIds.map((id) => before.findIndex((n) => n.sourceId === id))
+  const before = entered ? groupOf(slide.nodes, groupId) : null
+  const places = ctx.selectedIds.map((id) =>
+    before ? memberPlace(before, id) : [slide.nodes.findIndex((n) => n.sourceId === id)],
+  )
   const r = await window.slidesApi.editGroupMember({ slideIndex: current, groupId, members, edit })
   if (!r) return
   ctx.applySlide(current, r.slide)
-  const after = entered ? childrenOf(r.slide.nodes, r.groupId) : r.slide.nodes
+  const after = entered ? groupOf(r.slide.nodes, r.groupId) : null
   // a member hidden or moved changes the places: nothing stays picked then
-  const kept = after.length === before.length && !('to' in edit)
+  const kept =
+    (entered ? count(after) === count(before) : r.slide.nodes.length === slide.nodes.length) &&
+    !('to' in edit)
   if (entered) ctx.setEnteredGroupId(r.groupId)
-  ctx.setSelectedIds(kept ? places.flatMap((at) => (at >= 0 ? [after[at]!.sourceId] : [])) : [])
+  ctx.setSelectedIds(
+    kept
+      ? places.flatMap((place) => {
+          if (!place || place[0]! < 0) return []
+          const node = entered ? memberAtPlace(after!, place) : r.slide.nodes[place[0]!]
+          return node ? [node.sourceId] : []
+        })
+      : [],
+  )
   ctx.setDirty(true)
 }
 
@@ -479,9 +494,22 @@ export async function rotateSelected(ctx: ActionCtx, deltaDeg: number): Promise<
   }
 }
 
-export async function eraseInk(ctx: ActionCtx, sourceIds: string[]): Promise<void> {
+/** Stroke Eraser: the elements go; `keep` is the other strokes of ink objects that held several. */
+export async function eraseInk(
+  ctx: ActionCtx,
+  sourceIds: string[],
+  keep: InkStroke[] = [],
+): Promise<void> {
   if (!sourceIds.length) return
-  const updated = await window.slidesApi.deleteElements({ slideIndex: ctx.current, sourceIds })
+  const updated = keep.length
+    ? await window.slidesApi.replaceInk({
+        slideIndex: ctx.current,
+        remove: sourceIds,
+        add: [],
+        strokes: keep.map(inkmlStroke),
+        fitWidthPx: FIT_WIDTH,
+      })
+    : await window.slidesApi.deleteElements({ slideIndex: ctx.current, sourceIds })
   if (updated) ctx.applySlide(ctx.current, updated)
 }
 
@@ -494,8 +522,9 @@ export async function eraseInkPath(
   if (!ctx.slide) return
   const entries = inkNodesOf(ctx.slide).map((entry) => ({ entry, page: pageStroke(entry) }))
   const radius = ERASER_RADIUS[kind]
-  const remove: string[] = []
+  const remove = new Set<string>()
   const add: InkStroke[] = []
+  const untouched: Array<{ id: string; page: InkStroke }> = []
   for (const { entry, page } of entries) {
     const left =
       kind === 'segment'
@@ -506,18 +535,26 @@ export async function eraseInkPath(
             radius,
           )
         : erasePart(page, path, radius)
-    if (!left) continue
-    remove.push(entry.node.sourceId)
+    if (!left) {
+      untouched.push({ id: entry.node.sourceId, page })
+      continue
+    }
+    remove.add(entry.node.sourceId)
     add.push(...left)
   }
-  if (!remove.length) return
+  if (!remove.size) return
+  // an ink object goes whole: its strokes the eraser missed are written again
+  add.push(...untouched.filter((u) => remove.has(u.id)).map((u) => u.page))
   const updated = await window.slidesApi.replaceInk({
     slideIndex: ctx.current,
-    remove,
-    add: add.map((stroke) => {
-      const { base64, xPx, yPx, wPx, hPx, payload } = rasterizeStroke(stroke)
-      return { base64, xPx, yPx, wPx, hPx, payload }
-    }),
+    remove: [...remove],
+    add: add
+      .filter((stroke) => !stroke.brush)
+      .map((stroke) => {
+        const { base64, xPx, yPx, wPx, hPx, payload } = rasterizeStroke(stroke)
+        return { base64, xPx, yPx, wPx, hPx, payload }
+      }),
+    strokes: add.filter((stroke) => stroke.brush).map(inkmlStroke),
     fitWidthPx: FIT_WIDTH,
   })
   if (updated) ctx.applySlide(ctx.current, updated)
@@ -537,7 +574,7 @@ export async function deleteAllInk(ctx: ActionCtx, scope: 'slide' | 'presentatio
   const targets = ctx.slides
     .map((slide, slideIndex) => ({
       slideIndex,
-      sourceIds: inkNodesOf(slide).map((entry) => entry.node.sourceId),
+      sourceIds: inkSourceIds(inkNodesOf(slide)),
     }))
     .filter(
       (t) => t.sourceIds.length > 0 && (scope === 'presentation' || t.slideIndex === ctx.current),

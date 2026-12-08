@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const it = {
+  appImageZoomIn: 'Ingrandisci',
+  appImageZoomOut: 'Riduci',
+  appImageActualSize: 'Dimensioni reali',
+  appImageFitWindow: 'Adatta alla finestra',
+  appImageCloseEsc: 'Chiudi (Esc)',
   redactMenuLabel: 'Nascondi la selezione all’IA',
   redactDialogDesc:
     'Il contenuto selezionato resta nel documento e nel file; il modello vede solo il segnaposto. Dai un nome perché sappia cosa rappresenta.',
@@ -180,7 +185,6 @@ export const it = {
     'Registrazione dello schermo non disponibile (autorizzazione negata o selezione annullata)',
   appStatusTransitionAll: 'Transizione applicata a tutte le diapositive',
   appStatusTransitionSet: 'Transizione impostata (ha effetto nelle presentazioni di PowerPoint)',
-  appStatusAnimRemoved: 'Animazioni rimosse dalle forme selezionate',
   appStatusAnimSet:
     'Animazione impostata (riprodotta passo dopo passo durante la presentazione; funziona anche in PowerPoint)',
   appStatusAnimAdded: 'Animazione aggiunta',
@@ -368,8 +372,17 @@ export const it = {
   appCtxSetDefaultShape: 'Imposta come forma predefinita',
   appCtxSetDefaultTextBox: 'Imposta come stile predefinito della casella di testo',
   appCtxViewAltText: 'Visualizza testo alternativo…',
+  appCtxViewPicture: 'Visualizza immagine',
   appCtxChangeShape: 'Cambia forma…',
   appCtxEditPoints: 'Modifica punti',
+  appCtxPathAddPoint: 'Aggiungi punto',
+  appCtxPathDeletePoint: 'Elimina punto',
+  appCtxPathOpen: 'Apri percorso',
+  appCtxPathClose: 'Chiudi percorso',
+  appCtxPathSmoothPoint: 'Punto morbido',
+  appCtxPathStraightPoint: 'Punto dritto',
+  appCtxPathCornerPoint: 'Punto angolo',
+  appCtxPathExitEditPoint: 'Esci da modifica punti',
   appCtxGroup: 'Raggruppa',
   appCtxSaveAsPicture: 'Salva come immagine…',
   appStatusPictureSaved: 'Immagine salvata in {path}',

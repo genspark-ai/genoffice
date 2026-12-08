@@ -176,6 +176,13 @@ export interface ChartStyleOptions {
   overlapPct?: number
   /** The value axis is deleted: its scale applies, nothing of it is drawn */
   valAxisHidden?: boolean
+  /** Size of the chart's text (pt): the chart space's default run size */
+  textSizePt?: number
+  /** Format code of the value axis's ticks and of the data labels (c:numFmt, e.g. 0%) */
+  numberFormat?: string
+  /** Line series: stroke width (pt) and the diameter of the point markers (pt) */
+  lineWidthPt?: number
+  markerSizePt?: number
 }
 
 /** One chart type of a plot area that holds several: the next `count` series are its own */
@@ -390,7 +397,11 @@ export function buildChartSpaceXml(opts: NewChartOptions, externalDataRId?: stri
             isBubbleKind(opts.kind) ||
             opts.kind.startsWith('stock'))
   const isPie = opts.kind === 'pie' || opts.kind === 'pie3D' || opts.kind === 'doughnut'
+  const numFmt = opts.numberFormat
+    ? `<c:numFmt formatCode="${escapeXmlAttr(opts.numberFormat)}" sourceLinked="0"/>`
+    : ''
   const labelFlags = (s: ChartLabelSpec | null): string =>
+    (s ? numFmt : '') +
     (s && posOk ? `<c:dLblPos val="${s.pos}"/>` : '') +
     `<c:showLegendKey val="0"/><c:showVal val="${s?.value ? 1 : 0}"/>` +
     `<c:showCatName val="${s?.categoryName ? 1 : 0}"/><c:showSerName val="${s?.seriesName ? 1 : 0}"/>` +
@@ -438,7 +449,8 @@ export function buildChartSpaceXml(opts: NewChartOptions, externalDataRId?: stri
   const overlapOf = (pct: number | undefined) =>
     pct ? `<c:overlap val="${Math.round(pct)}"/>` : ''
   const catTitle = opts.catAxisTitle ? axTitleXml(opts.catAxisTitle, false) : ''
-  const valTitle = opts.valAxisTitle ? axTitleXml(opts.valAxisTitle, true) : ''
+  // c:numFmt follows c:title in an axis
+  const valTitle = (opts.valAxisTitle ? axTitleXml(opts.valAxisTitle, true) : '') + numFmt
   const gapWidth =
     opts.gapWidthPct != null ? `<c:gapWidth val="${Math.round(opts.gapWidthPct)}"/>` : ''
   // Empty names stay empty: no <c:tx> for an unnamed series, no <c:cat> when every category name is empty
@@ -492,8 +504,12 @@ export function buildChartSpaceXml(opts: NewChartOptions, externalDataRId?: stri
   const lineSpPr = (i: number, w: number, drawn = true): string =>
     `<c:spPr><a:ln w="${w}" cap="rnd">${drawn ? `<a:solidFill>${clr(i)}</a:solidFill>` : '<a:noFill/>'}` +
     '<a:round/></a:ln><a:effectLst/></c:spPr>'
+  const lineW = (w: number): number => (opts.lineWidthPt ? Math.round(opts.lineWidthPt * 12700) : w)
+  const markerSize = opts.markerSizePt
+    ? Math.min(Math.max(Math.round(opts.markerSizePt), 2), 72)
+    : 5
   const circleMarker = (i: number): string =>
-    `<c:marker><c:symbol val="circle"/><c:size val="5"/><c:spPr><a:solidFill>${clr(i)}</a:solidFill>` +
+    `<c:marker><c:symbol val="circle"/><c:size val="${markerSize}"/><c:spPr><a:solidFill>${clr(i)}</a:solidFill>` +
     `<a:ln w="9525"><a:solidFill>${clr(i)}</a:solidFill></a:ln><a:effectLst/></c:spPr></c:marker>`
   const fillSpPr = (i: number): string =>
     `<c:spPr><a:solidFill>${clr(i)}</a:solidFill><a:ln><a:noFill/></a:ln><a:effectLst/></c:spPr>`
@@ -501,7 +517,7 @@ export function buildChartSpaceXml(opts: NewChartOptions, externalDataRId?: stri
     serXml(
       ser,
       i,
-      lineSpPr(i, 28575) + (markers ? circleMarker(i) : NO_MARKER_XML),
+      lineSpPr(i, lineW(28575)) + (markers ? circleMarker(i) : NO_MARKER_XML),
       '<c:smooth val="0"/>',
     )
   const lineShape = capturedLine(opts.kind)
@@ -848,7 +864,7 @@ export function buildChartSpaceXml(opts: NewChartOptions, externalDataRId?: stri
           `<c:ser><c:idx val="${i}"/><c:order val="${i}"/>` +
           txXml(ser.name, i) +
           (shape
-            ? lineSpPr(i, shape.line ? 19050 : 28575, shape.line) +
+            ? lineSpPr(i, shape.line ? lineW(19050) : 28575, shape.line) +
               (shape.markers ? circleMarker(i) : NO_MARKER_XML)
             : '') +
           serLbls(i) +
@@ -959,10 +975,12 @@ export function buildChartSpaceXml(opts: NewChartOptions, externalDataRId?: stri
     `<c:chart>${title}${view3D}<c:plotArea><c:layout/>${plot}</c:plotArea>` +
     legend +
     '<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>' +
-    (opts.textColor
-      ? '<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr><a:solidFill>' +
-        `<a:srgbClr val="${opts.textColor.replace('#', '').slice(0, 6).toUpperCase()}"/>` +
-        '</a:solidFill></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>'
+    (opts.textColor || opts.textSizePt
+      ? `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr${opts.textSizePt ? ` sz="${Math.round(opts.textSizePt * 100)}"` : ''}>` +
+        (opts.textColor
+          ? `<a:solidFill><a:srgbClr val="${opts.textColor.replace('#', '').slice(0, 6).toUpperCase()}"/></a:solidFill>`
+          : '') +
+        '</a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>'
       : '') +
     (externalDataRId
       ? `<c:externalData r:id="${externalDataRId}"><c:autoUpdate val="0"/></c:externalData>`
@@ -977,8 +995,9 @@ export function buildChartSpaceXml(opts: NewChartOptions, externalDataRId?: stri
  * line: its color goes on an <a:ln> stroke (lines use stroke, bars/pies fill).
  */
 function injectSeriesColors(xml: string, opts: NewChartOptions): string {
-  const scheme = opts.colorScheme
-  if (!scheme?.length) return xml
+  const scheme = opts.colorScheme ?? []
+  const lineSet = opts.lineWidthPt != null || opts.markerSizePt != null
+  if (!scheme.length && !lineSet) return xml
   // a stock series keeps the invisible line it is written with
   if (opts.kind === 'stockHLC' || opts.kind === 'stockOHLC') return xml
   // a surface is coloured by value band, not by series
@@ -992,15 +1011,20 @@ function injectSeriesColors(xml: string, opts: NewChartOptions): string {
     /<c:ser><c:idx val="(\d+)"\/><c:order val="\d+"\/>(?:<c:tx>.*?<\/c:tx>)?/gs,
     (head, idx: string) => {
       const i = Number(idx)
-      const entry = scheme[i % scheme.length]
-      if (!entry) return head
-      const color = entry.replace('#', '').slice(0, 6).toUpperCase()
-      const fill = `<a:solidFill><a:srgbClr val="${color}"/></a:solidFill>`
-      const spPr =
-        lineFamily || i === comboLineIdx
-          ? `<c:spPr><a:ln w="28575">${fill}</a:ln></c:spPr>`
-          : `<c:spPr>${fill}</c:spPr>`
-      return head + spPr
+      const entry = scheme.length ? scheme[i % scheme.length] : undefined
+      const line = lineFamily || i === comboLineIdx
+      if (!entry && !(line && lineSet)) return head
+      const fill = entry
+        ? `<a:solidFill><a:srgbClr val="${entry.replace('#', '').slice(0, 6).toUpperCase()}"/></a:solidFill>`
+        : `<a:solidFill><a:schemeClr val="accent${(i % 6) + 1}"/></a:solidFill>`
+      if (!line) return `${head}<c:spPr>${fill}</c:spPr>`
+      const w = opts.lineWidthPt ? Math.round(opts.lineWidthPt * 12700) : 28575
+      const marker =
+        opts.markerSizePt && opts.kind !== 'radar'
+          ? `<c:marker><c:symbol val="circle"/><c:size val="${Math.min(Math.max(Math.round(opts.markerSizePt), 2), 72)}"/>` +
+            `<c:spPr>${fill}<a:ln><a:noFill/></a:ln></c:spPr></c:marker>`
+          : ''
+      return `${head}<c:spPr><a:ln w="${w}">${fill}</a:ln></c:spPr>${marker}`
     },
   )
 }

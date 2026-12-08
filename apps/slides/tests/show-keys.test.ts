@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  audienceSync,
   gotoPosition,
   INITIAL_SHOW_KEYS,
   nextPointer,
@@ -199,5 +200,25 @@ describe('PowerPoint for Mac show keys', () => {
     expect(act('Enter', { altKey: true })).toBeUndefined()
     const blacked = reduceShowKey({ screen: 'black', digits: '' }, 'p', { metaKey: true })
     expect(blacked?.state.screen).toBe('black')
+  })
+})
+
+describe('what the audience window draws while the presenter changes decks', () => {
+  const own = { deck: 0, idx: 0 }
+  const linked = { deck: 3, idx: 1 }
+
+  it('draws nothing until its first deck is read, then the latest state', () => {
+    expect(audienceSync(own, null, null)).toBeNull()
+    expect(audienceSync(own, 0, null)).toBe(own)
+    // a presenter from before the deck was sent counts in its own deck
+    const older: { deck?: number; idx: number } = { idx: 2 }
+    expect(audienceSync(older, 0, null)).toBe(older)
+  })
+
+  it('keeps the slide on screen until the linked presentation is read, and again on the way back', () => {
+    expect(audienceSync(linked, 0, own)).toBe(own)
+    expect(audienceSync(linked, 3, own)).toBe(linked)
+    expect(audienceSync(own, 3, linked)).toBe(linked)
+    expect(audienceSync(own, 0, linked)).toBe(own)
   })
 })

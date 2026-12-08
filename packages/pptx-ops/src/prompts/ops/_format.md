@@ -41,18 +41,19 @@ validates against a fixture deck, and that the files contain no CJK text.
 
 ## Placeholder ids for examples
 
-| Placeholder  | Fixture element                 |
-| ------------ | ------------------------------- |
-| `e_TEXT`     | a text box on slide 0           |
-| `e_SHAPE`    | a rounded rectangle on slide 0  |
-| `e_PICTURE`  | a picture on slide 0            |
-| `e_TABLE`    | a 2x2 table on slide 0          |
-| `e_CHART`    | a bar chart on slide 0          |
-| `e_LINE`     | a straight connector on slide 0 |
-| `e_GROUP`    | a group on slide 0              |
-| `e_CHILD`    | a direct child of that group    |
-| `e_DIAGRAM`  | a real diagram on slide 0       |
-| `SECTION_ID` | an existing section GUID        |
+| Placeholder  | Fixture element                  |
+| ------------ | -------------------------------- |
+| `e_TEXT`     | a text box on slide 0            |
+| `e_SHAPE`    | a rounded rectangle on slide 0   |
+| `e_PICTURE`  | a picture on slide 0             |
+| `e_TABLE`    | a 2x2 table on slide 0           |
+| `e_CHART`    | a bar chart on slide 0           |
+| `e_LINE`     | a straight connector on slide 0  |
+| `e_GROUP`    | a group on slide 0               |
+| `e_CHILD`    | a direct child of that group     |
+| `e_DIAGRAM`  | a real diagram on slide 0        |
+| `e_ORGCHART` | an Organization Chart on slide 0 |
+| `SECTION_ID` | an existing section GUID         |
 
 The fixture deck has exactly two slides (indices 0 and 1; durable ids `s_1`
 and `s_2`).

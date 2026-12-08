@@ -580,6 +580,17 @@ describe('envelope validation', () => {
     expect(outcome.error).toContain('usage: { op: "setFont"')
   })
 
+  it('a part scope is refused with the reason, not ignored', () => {
+    const editor = createEditor(fixtureDoc())
+    for (const scope of ['headers', ['document', 'comments']]) {
+      const out = executeOps(editor, [
+        { op: 'findReplace', find: 'GenSpark', replace: 'X', target: { scope, blockIndexes: [0] } },
+      ])
+      expect(out.ok).toBe(false)
+      expect(out.error).toContain('is not available in this editor')
+    }
+  })
+
   it('scope "document" is a whole-document target', () => {
     const editor = createEditor(fixtureDoc())
     const outcome = executeOps(editor, [

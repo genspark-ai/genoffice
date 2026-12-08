@@ -18,11 +18,19 @@
  * anim-presets.ts read back as themselves, and any other effect keeps its bytes
  * (presetXml) under the name of the nearest effect of its class.
  */
-import { ANIM_PRESET_KINDS, animPresetOf, expandPresetBody } from './anim-presets'
+import { ANIM_PRESET_KINDS, animPresetOf, animVariantsById, expandPresetBody } from './anim-presets'
 import type { AnimPresetDef, AnimPresetKind } from './anim-presets'
-import { MOTION_PATH_EASE, motionPathPresetFor, motionPathPresetOf } from './anim-paths'
+import {
+  MOTION_PATH_EASE,
+  modelMotionPath,
+  motionPathTokenRe,
+  motionPathPresetFor,
+  motionPathPresetOf,
+  shiftMotionPath,
+} from './anim-paths'
 import type { MotionPathPreset } from './anim-paths'
-import type { Slide, SlideElement } from './types'
+import { outOfGroup } from './connection-sites'
+import type { GroupElement, Slide, SlideElement } from './types'
 
 /** The effects written by hand here; the rest of PowerPoint's galleries are AnimPresetKind. */
 type HandEffectKind =
@@ -101,10 +109,14 @@ export interface SlideAnimation {
   motionPath?: string
   /** One of PowerPoint's 64 preset paths (its presetID), while motionPath is still that preset's path */
   pathPreset?: number
+  /** Effect Options > Origin > Locked: the path stays where it is on the slide when its object moves */
+  pathLocked?: boolean
   /** Per-paragraph animation: 0-based paragraph number (written as pRg st/end); unset = whole shape */
   paragraph?: number
   /** flyIn/flyOut/wipe/wipeOut only; unset = the effect's PowerPoint default side (bottom) */
   direction?: AnimDirection
+  /** Effect Options off their default, as anim-presets names them ('vertical', 'out+box'); unset = all default */
+  variant?: string
   /**
    * Verbatim effect <p:par> for presets the model has no writer for: read-back keeps
    * the original bytes here (effect holds the closest modeled approximation) and the
@@ -167,6 +179,44 @@ export function elementSpid(el: SlideElement): number | null {
   return m ? Number(m[1]) : null
 }
 
+/** An object an effect can name: a top-level element, or a member of a group at any depth. */
+export interface AnimTarget {
+  el: SlideElement
+  /** the groups it sits in, outermost first; empty for a top-level element */
+  groups: GroupElement[]
+}
+
+/**
+ * Every object of the slide by its `<p:cNvPr id>`, through its groups. Where a file
+ * repeats an id, a top-level element keeps it before a member, the first before the next.
+ */
+export function animTargets(slide: Slide): Map<number, AnimTarget> {
+  const index = new Map<number, AnimTarget>()
+  const keep = (spid: number | null, target: AnimTarget): void => {
+    if (spid != null && Number.isFinite(spid) && !index.has(spid)) index.set(spid, target)
+  }
+  for (const el of slide.elements) keep(elementSpid(el), { el, groups: [] })
+  const walk = (grp: GroupElement, above: GroupElement[]): void => {
+    const groups = [...above, grp]
+    for (const el of grp.children) {
+      // a member's bytes live in its group's: its own id is what the parse kept
+      keep(Number(el.nvId ?? NaN), { el, groups })
+      if (el.type === 'group') walk(el, groups)
+    }
+  }
+  for (const el of slide.elements) if (el.type === 'group') walk(el, [])
+  return index
+}
+
+/** The middle of an object on the slide (EMU), through the turn, flip and scale of its groups. */
+export function animTargetCentre(target: AnimTarget): { x: number; y: number } {
+  const o = target.el.transform.offset
+  return target.groups.reduceRight((p, grp) => outOfGroup(grp, p), {
+    x: o.x + o.cx / 2,
+    y: o.y + o.cy / 2,
+  })
+}
+
 // ── Write: SlideAnimation[] → <p:timing> ───────────────────────────────
 
 /** presetID/presetClass/presetSubtype (used by PowerPoint's animation pane to show effect names). */
@@ -177,8 +227,8 @@ const PRESET: Record<
   appear: { id: 1, cls: 'entr', sub: 0 },
   fade: { id: 10, cls: 'entr', sub: 0 },
   flyIn: { id: 2, cls: 'entr', sub: 4 }, // from bottom
-  wipe: { id: 22, cls: 'entr', sub: 1 }, // from bottom
-  wipeDown: { id: 22, cls: 'entr', sub: 4 }, // from top
+  wipe: { id: 22, cls: 'entr', sub: 4 }, // from bottom
+  wipeDown: { id: 22, cls: 'entr', sub: 1 }, // from top
   splitIn: { id: 16, cls: 'entr', sub: 21 }, // expand left/right from center
   bounce: { id: 26, cls: 'entr', sub: 0 },
   flipIn: { id: 30, cls: 'entr', sub: 0 }, // flip in from far to near (Grow & Turn)
@@ -190,12 +240,12 @@ const PRESET: Record<
   disappear: { id: 1, cls: 'exit', sub: 0 },
   fadeOut: { id: 10, cls: 'exit', sub: 0 },
   flyOut: { id: 2, cls: 'exit', sub: 4 }, // to bottom
-  wipeOut: { id: 22, cls: 'exit', sub: 1 },
+  wipeOut: { id: 22, cls: 'exit', sub: 4 },
   shrink: { id: 30, cls: 'exit', sub: 0 }, // shrink and rotate (Shrink & Turn)
-  zoomOut: { id: 23, cls: 'exit', sub: 16 },
+  zoomOut: { id: 23, cls: 'exit', sub: 32 },
   motionPath: { id: 0, cls: 'path', sub: 0 }, // custom path
-  mediaPause: { id: 1, cls: 'mediacall', sub: 0 },
-  mediaPlay: { id: 2, cls: 'mediacall', sub: 0 },
+  mediaPlay: { id: 1, cls: 'mediacall', sub: 0 },
+  mediaPause: { id: 2, cls: 'mediacall', sub: 0 },
   mediaStop: { id: 3, cls: 'mediacall', sub: 0 },
 }
 
@@ -229,11 +279,46 @@ function keptGrp(a: SlideAnimation): number | null {
 }
 
 /**
+ * What the build list says of an effect's target, as PowerPoint writes it: a shape that
+ * draws a fill or a line animates its background, a chart builds as one graphic, and a
+ * connector, a picture, a group or a table has no entry and no group.
+ * Known where the slide is at hand (setSlideAnimations); an effect written without is plain.
+ */
+type TargetKind = 'drawn' | 'bare' | 'unbuilt' | 'chart'
+const TARGET_KIND = new WeakMap<SlideAnimation, TargetKind>()
+
+function targetKindOf(el: SlideElement | undefined): TargetKind {
+  if (!el) return 'bare'
+  const frame = el.type === 'passthrough' ? el.kind : el.type
+  if (frame === 'picture' || frame === 'group' || frame === 'table') return 'unbuilt'
+  if (frame === 'chart') return 'chart'
+  if (el.type !== 'text' && el.type !== 'shape') return 'bare'
+  if (el.id.startsWith('cxn_') || /^\s*<p:cxnSp[\s/>]/.test(el.anchor.originalXml)) return 'unbuilt'
+  const drawn =
+    (!!el.fill && el.fill.type !== 'none') ||
+    !!el.useBgFill ||
+    (!!el.stroke && el.stroke.fill.type !== 'none')
+  return drawn ? 'drawn' : 'bare'
+}
+
+const unbuilt = (a: SlideAnimation): boolean => TARGET_KIND.get(a) === 'unbuilt'
+const buildEntryXml = (a: SlideAnimation, grpId: number): string =>
+  TARGET_KIND.get(a) === 'chart'
+    ? `<p:bldGraphic spid="${a.spid}" grpId="${grpId}"><p:bldAsOne/></p:bldGraphic>`
+    : `<p:bldP spid="${a.spid}" grpId="${grpId}"${animBgOf(a)}/>`
+const animBgOf = (a: SlideAnimation): string =>
+  TARGET_KIND.get(a) === 'drawn' ? ' animBg="1"' : ''
+/** The build group on an effect's node. */
+const grpAttr = (p: Placed): string => (unbuilt(p.a) ? '' : ` grpId="${p.grpId}"`)
+
+/**
  * Whether an effect takes a build group. A kept effect says so itself; of the ones
  * written here, media commands and the presets PowerPoint writes without one do not.
  */
 const hasBuild = (a: SlideAnimation): boolean =>
-  a.presetXml ? keptGrp(a) != null : !isMediaEffect(a.effect) && animPresetOf(a.effect)?.iter !== ''
+  a.presetXml
+    ? keptGrp(a) != null
+    : !isMediaEffect(a.effect) && animPresetOf(a.effect, a.variant)?.iter !== '' && !unbuilt(a)
 
 /**
  * Build group numbers of a slide, handed out in list order per shape. Kept effects that
@@ -286,8 +371,10 @@ const sameEffect = (x: SlideAnimation, y: SlideAnimation): boolean =>
   x.effect === y.effect &&
   (x.paragraph ?? null) === (y.paragraph ?? null) &&
   (x.direction ?? null) === (y.direction ?? null) &&
+  (x.variant ?? null) === (y.variant ?? null) &&
   (x.motionPath ?? null) === (y.motionPath ?? null) &&
   (x.pathPreset ?? null) === (y.pathPreset ?? null) &&
+  !x.pathLocked === !y.pathLocked &&
   (x.presetXml ?? null) === (y.presetXml ?? null)
 
 /** The length a new effect of this kind gets: PowerPoint's own for its presets. */
@@ -301,7 +388,7 @@ export function animDefaultDuration(effect: AnimEffectKind): number {
 }
 
 const DIRECTIONAL: ReadonlySet<AnimEffectKind> = new Set(['flyIn', 'flyOut', 'wipe', 'wipeOut'])
-/** PowerPoint's presetSubtype per side: fly uses 1/4/8/2 (top/bottom/left/right) and their sums for the corners, wipe 4/1/8/2. */
+/** PowerPoint's presetSubtype per side: 1/4/8/2 (top/bottom/left/right) and their sums for the corners of a fly. */
 const FLY_SUB: Record<AnimDirection, number> = {
   top: 1,
   bottom: 4,
@@ -312,31 +399,22 @@ const FLY_SUB: Record<AnimDirection, number> = {
   bottomLeft: 12,
   bottomRight: 6,
 }
-const WIPE_SUB: Record<AnimSide, number> = { top: 4, bottom: 1, left: 8, right: 2 }
 
 function presetSubtypeOf(a: SlideAnimation): number {
   if (!a.direction || !animDirectionFits(a.effect, a.direction)) return presetIdsOf(a.effect).sub
-  return a.effect === 'flyIn' || a.effect === 'flyOut'
-    ? FLY_SUB[a.direction]
-    : WIPE_SUB[a.direction as AnimSide]
+  return FLY_SUB[a.direction]
 }
 
 function directionFromPreset(effect: AnimEffectKind, sub: number): AnimDirection | undefined {
   if (!DIRECTIONAL.has(effect)) return undefined
-  const table: Partial<Record<AnimDirection, number>> =
-    effect === 'flyIn' || effect === 'flyOut' ? FLY_SUB : WIPE_SUB
-  return (Object.keys(table) as AnimDirection[]).find((d) => table[d] === sub)
+  return (Object.keys(FLY_SUB) as AnimDirection[]).find(
+    (d) => FLY_SUB[d] === sub && animDirectionFits(effect, d),
+  )
 }
 
-function modeledEffect(cls: string, id: number, sub: number): AnimEffectKind | null {
+function modeledEffect(cls: string, id: number): AnimEffectKind | null {
   if (cls === 'path') return 'motionPath'
-  if (cls === 'mediacall') return id === 1 ? 'mediaPause' : id === 3 ? 'mediaStop' : 'mediaPlay'
-  // Effects sharing a presetID distinguished by subtype. entr:22:4 reads as wipe
-  // with direction top (wipeDown is a write-compatible alias for the same bytes).
-  const bySub: Record<string, AnimEffectKind> = {
-    'entr:22:1': 'wipe',
-    'entr:22:4': 'wipe',
-  }
+  if (cls === 'mediacall') return id === 2 ? 'mediaPause' : id === 3 ? 'mediaStop' : 'mediaPlay'
   const exact: Record<string, AnimEffectKind> = {
     'entr:1': 'appear',
     'entr:10': 'fade',
@@ -357,11 +435,11 @@ function modeledEffect(cls: string, id: number, sub: number): AnimEffectKind | n
     'exit:30': 'shrink',
     'exit:23': 'zoomOut',
   }
-  return bySub[`${cls}:${id}:${sub}`] ?? exact[`${cls}:${id}`] ?? null
+  return exact[`${cls}:${id}`] ?? null
 }
 
-function effectFromPreset(cls: string, id: number, sub: number): AnimEffectKind {
-  const hit = modeledEffect(cls, id, sub)
+function effectFromPreset(cls: string, id: number): AnimEffectKind {
+  const hit = modeledEffect(cls, id)
   if (hit) return hit
   if (cls === 'exit') return 'fadeOut'
   if (cls === 'emph') return 'pulse'
@@ -446,14 +524,8 @@ function flyOffscreen(d: AnimDirection): { x: string; y: string } {
   const y = d.startsWith('top') ? '0-#ppt_h/2' : d.startsWith('bottom') ? '1+#ppt_h/2' : '#ppt_y'
   return { x, y }
 }
-/** animEffect wipe filter: the reveal moves away from the side it comes from; exits run the reverse. */
-const WIPE_IN_FILTER: Record<AnimSide, string> = {
-  top: 'down',
-  bottom: 'up',
-  left: 'right',
-  right: 'left',
-}
-const WIPE_OUT_FILTER: Record<AnimSide, string> = {
+/** animEffect wipe filter: PowerPoint names the side the wipe starts from, coming in and going out. */
+const WIPE_FILTER: Record<AnimSide, string> = {
   top: 'up',
   bottom: 'down',
   left: 'left',
@@ -463,18 +535,42 @@ const WIPE_OUT_FILTER: Record<AnimSide, string> = {
 const wipeSide = (a: SlideAnimation): AnimSide =>
   a.direction && isSide(a.direction) ? a.direction : 'bottom'
 
-/** Move along a path (<p:animMotion>); the path gets the " E" end marker per OOXML convention. */
+/** One `A` for every point of a path: what PowerPoint writes for a path drawn by hand. */
+function pathPointTypes(path: string): string {
+  const tokens = path.match(motionPathTokenRe()) ?? []
+  let cmd = ''
+  let numbers = 0
+  let points = 0
+  const close = (): void => {
+    points += Math.floor(numbers / (cmd === 'C' ? 6 : 2))
+    numbers = 0
+  }
+  for (const t of tokens) {
+    if (/^[A-Za-z]$/.test(t)) {
+      close()
+      cmd = t.toUpperCase()
+    } else if (cmd === 'M' || cmd === 'L' || cmd === 'C') numbers++
+  }
+  close()
+  return 'A'.repeat(points)
+}
+
+/**
+ * Move along a path (<p:animMotion>). A path of its own is written as PowerPoint writes
+ * one drawn by hand: a space after the last point, no end marker, a type for every point.
+ */
 function motionAnimXml(
   gen: IdGen,
   tgt: string,
   dur: number,
   path: string,
   preset?: MotionPathPreset,
+  locked?: boolean,
 ): string {
-  const p = path.trim() || DEFAULT_MOTION_PATH
-  const pathAttr = preset ? preset.path : /\bE$/.test(p) ? p : `${p} E`
+  const p = modelMotionPath(path) || DEFAULT_MOTION_PATH
+  const pathAttr = preset ? preset.path : `${p} `
   return (
-    `<p:animMotion origin="layout" path="${pathAttr}" pathEditMode="relative"${preset ? ' ptsTypes=""' : ''}>` +
+    `<p:animMotion origin="layout" path="${pathAttr}" pathEditMode="${locked ? 'fixed' : 'relative'}" ptsTypes="${preset ? '' : pathPointTypes(p)}">` +
     `<p:cBhvr><p:cTn id="${gen.next()}" dur="${dur}" fill="hold"/>` +
     tgt +
     '<p:attrNameLst><p:attrName>ppt_x</p:attrName><p:attrName>ppt_y</p:attrName></p:attrNameLst>' +
@@ -486,7 +582,7 @@ function motionAnimXml(
 function effectBehaviorsXml(gen: IdGen, a: SlideAnimation): string {
   const dur = Math.max(1, Math.round(a.durationMs))
   const target = tgtElXml(a)
-  const def = animPresetOf(a.effect)
+  const def = animPresetOf(a.effect, a.variant)
   if (def) {
     return scalePresetTimes(expandPresetBody(def.body, target), def.dur, dur).replace(
       /<p:cTn /g,
@@ -521,17 +617,17 @@ function effectBehaviorsXml(gen: IdGen, a: SlideAnimation): string {
     case 'wipe':
       return (
         show +
-        `<p:animEffect transition="in" filter="wipe(${WIPE_IN_FILTER[wipeSide(a)]})"><p:cBhvr><p:cTn id="${gen.next()}" dur="${dur}"/>${target}</p:cBhvr></p:animEffect>`
+        `<p:animEffect transition="in" filter="wipe(${WIPE_FILTER[wipeSide(a)]})"><p:cBhvr><p:cTn id="${gen.next()}" dur="${dur}"/>${target}</p:cBhvr></p:animEffect>`
       )
     case 'wipeDown':
       return (
         show +
-        `<p:animEffect transition="in" filter="wipe(down)"><p:cBhvr><p:cTn id="${gen.next()}" dur="${dur}"/>${target}</p:cBhvr></p:animEffect>`
+        `<p:animEffect transition="in" filter="wipe(up)"><p:cBhvr><p:cTn id="${gen.next()}" dur="${dur}"/>${target}</p:cBhvr></p:animEffect>`
       )
     case 'splitIn':
       return (
         show +
-        `<p:animEffect transition="in" filter="split(inHorizontal)"><p:cBhvr><p:cTn id="${gen.next()}" dur="${dur}"/>${target}</p:cBhvr></p:animEffect>`
+        `<p:animEffect transition="in" filter="barn(inVertical)"><p:cBhvr><p:cTn id="${gen.next()}" dur="${dur}"/>${target}</p:cBhvr></p:animEffect>`
       )
     case 'bounce':
       // Drop from above + damped rebound (ppt_y keyframes approximating PowerPoint's bounce)
@@ -602,7 +698,7 @@ function effectBehaviorsXml(gen: IdGen, a: SlideAnimation): string {
     }
     case 'wipeOut':
       return (
-        `<p:animEffect transition="out" filter="wipe(${WIPE_OUT_FILTER[wipeSide(a)]})"><p:cBhvr><p:cTn id="${gen.next()}" dur="${dur}"/>${target}</p:cBhvr></p:animEffect>` +
+        `<p:animEffect transition="out" filter="wipe(${WIPE_FILTER[wipeSide(a)]})"><p:cBhvr><p:cTn id="${gen.next()}" dur="${dur}"/>${target}</p:cBhvr></p:animEffect>` +
         hideAtEnd
       )
     case 'shrink':
@@ -627,6 +723,7 @@ function effectBehaviorsXml(gen: IdGen, a: SlideAnimation): string {
         dur,
         a.motionPath ?? DEFAULT_MOTION_PATH,
         motionPathPresetFor(a),
+        a.pathLocked,
       )
     default:
       return ''
@@ -710,13 +807,13 @@ function placeAnims(
 /** One effect's <p:par> (cTn with presetID/presetClass + start + behaviors). */
 function effectParXml(gen: IdGen, p: Placed): string {
   if (p.a.presetXml) return placePresetXml(gen, p)
-  const def = animPresetOf(p.a.effect)
+  const def = animPresetOf(p.a.effect, p.a.variant)
   if (def) return presetParXml(gen, p, def)
   const preset = PRESET[p.a.effect as HandEffectKind]
   const path = motionPathPresetFor(p.a)
   return (
     '<p:par>' +
-    `<p:cTn id="${gen.next()}" presetID="${path?.id ?? preset.id}" presetClass="${preset.cls}" presetSubtype="${presetSubtypeOf(p.a)}"${path ? ` ${MOTION_PATH_EASE}` : ''} fill="hold" grpId="${p.grpId}" nodeType="${NODE_TYPE[p.a.trigger]}">` +
+    `<p:cTn id="${gen.next()}" presetID="${path?.id ?? preset.id}" presetClass="${preset.cls}" presetSubtype="${presetSubtypeOf(p.a)}"${p.a.effect === 'motionPath' ? ` ${MOTION_PATH_EASE}` : ''} fill="hold"${grpAttr(p)} nodeType="${NODE_TYPE[p.a.trigger]}">` +
     `<p:stCondLst><p:cond delay="${p.startMs}"/></p:stCondLst>` +
     (path ? '<p:iterate type="lt"><p:tmPct val="0"/></p:iterate>' : '') +
     `<p:childTnLst>${effectBehaviorsXml(gen, p.a)}</p:childTnLst>` +
@@ -732,12 +829,13 @@ function presetParXml(gen: IdGen, p: Placed, def: AnimPresetDef): string {
     `presetClass="${def.cls}"`,
     `presetSubtype="${def.sub}"`,
     def.head,
-    def.iter ? `grpId="${p.grpId}"` : '',
+    def.iter && !unbuilt(p.a) ? `grpId="${p.grpId}"` : '',
     `nodeType="${NODE_TYPE[p.a.trigger]}"`,
   ]
-  const iterate = def.iter
-    ? `<p:iterate type="lt"><p:tm${def.iter === 'pct' ? 'Pct' : 'Abs'} val="0"/></p:iterate>`
-    : ''
+  const iterate =
+    def.iter === 'pct' || def.iter === 'abs'
+      ? `<p:iterate type="lt"><p:tm${def.iter === 'pct' ? 'Pct' : 'Abs'} val="${def.step}"/></p:iterate>`
+      : ''
   return (
     `<p:par><p:cTn ${attrs.filter(Boolean).join(' ')}>` +
     `<p:stCondLst><p:cond delay="${p.startMs}"/></p:stCondLst>${iterate}` +
@@ -780,12 +878,13 @@ const PRESET_KIND_BY_ID = new Map<string, AnimPresetKind>(
  */
 function presetKindOfPar(
   par: string,
-  kind: AnimPresetKind,
+  kind: AnimEffectKind,
   spid: number,
   paragraph: number | undefined,
   body: string,
+  variant?: string,
 ): SlideAnimation | null {
-  const def = animPresetOf(kind)!
+  const def = animPresetOf(kind, variant)!
   const a: SlideAnimation = {
     spid,
     effect: kind,
@@ -793,10 +892,49 @@ function presetKindOfPar(
     durationMs: def.dur === 0 ? 0 : behaviorsEndMs(body),
     delayMs: 0,
     ...(paragraph != null ? { paragraph } : {}),
+    ...(variant ? { variant } : {}),
   }
   let n = 0
   const written = presetParXml({ next: () => ++n }, { a, startMs: 0, grpId: 0 }, def)
   return placementFree(written) === placementFree(par) ? a : null
+}
+
+const behaviorsOf = (par: string): string => par.slice(par.indexOf('<p:childTnLst>'))
+
+/**
+ * The Effect Options an effect <p:par> was saved with: the variant whose behaviours it
+ * has, whatever its node says of a text build; else the one its subtype alone names.
+ */
+function variantOfPar(
+  par: string,
+  cls: string,
+  pid: number,
+  psub: number,
+  spid: number,
+  paragraph: number | undefined,
+  body: string,
+): { kind: AnimEffectKind; variant: string } | null {
+  const all = animVariantsById(cls, pid).filter((v) => v.def.sub === psub)
+  const own = behaviorsOf(placementFree(par))
+  const same = all.find((v) => {
+    const a: SlideAnimation = {
+      spid,
+      effect: v.kind as AnimEffectKind,
+      variant: v.variant,
+      trigger: 'onClick',
+      durationMs: v.def.dur === 0 ? 0 : behaviorsEndMs(body),
+      delayMs: 0,
+      ...(paragraph != null ? { paragraph } : {}),
+    }
+    let n = 0
+    const written = presetParXml({ next: () => ++n }, { a, startMs: 0, grpId: 0 }, v.def)
+    return behaviorsOf(placementFree(written)) === own
+  })
+  // an id and subtype no default writes and one variant alone does
+  const base = all.length === 1 ? animPresetOf(all[0]!.kind) : undefined
+  const named = base && (base.id !== pid || base.sub !== psub) ? all[0] : undefined
+  const hit = same ?? named
+  return hit ? { kind: hit.kind as AnimEffectKind, variant: hit.variant } : null
 }
 
 /**
@@ -846,10 +984,10 @@ function paragraphBldPXml(
   grpId: number,
   paragraphs: SlideAnimation[],
 ): string {
-  const atOnce = comesAtOnce(paragraphs)
-  return atOnce
-    ? `<p:bldP spid="${spid}" grpId="${grpId}" build="allAtOnce"/>`
-    : `<p:bldP spid="${spid}" grpId="${grpId}" uiExpand="1" build="p"/>`
+  const bg = paragraphs[0] ? animBgOf(paragraphs[0]) : ''
+  return comesAtOnce(paragraphs)
+    ? `<p:bldP spid="${spid}" grpId="${grpId}" build="allAtOnce"${bg}/>`
+    : `<p:bldP spid="${spid}" grpId="${grpId}" uiExpand="1" build="p"${bg}/>`
 }
 
 /**
@@ -890,9 +1028,7 @@ function bldPsXml(all: SlideAnimation[], orig?: OrigBuilds): string {
       const key = `${a.spid}:${grpId}`
       if (bldSeen.has(key)) return ''
       bldSeen.add(key)
-      return entry
-        ? entry.replace(/\bgrpId="\d+"/, `grpId="${grpId}"`)
-        : `<p:bldP spid="${a.spid}" grpId="${grpId}"/>`
+      return entry ? entry.replace(/\bgrpId="\d+"/, `grpId="${grpId}"`) : buildEntryXml(a, grpId)
     })
     .join('')
 }
@@ -975,6 +1111,24 @@ function rootChildTnLstEmpty(timing: string): boolean {
   return !timing.slice(childOpen + '<p:childTnLst>'.length, childClose).trim()
 }
 
+const AS_ONE_RE = /<p:bldGraphic\b[^>]*\bspid="(\d+)"[^>]*><p:bldAsOne\/><\/p:bldGraphic>/g
+
+/**
+ * A chart's as-one entries are written again from the list, and go with its last effect;
+ * one built in parts stays, and is not doubled.
+ */
+function chartEntries(ours: string, kept: string, anims: SlideAnimation[], timing: string): string {
+  const charts = new Set(
+    anims.filter((a) => TARGET_KIND.get(a) === 'chart').map((a) => String(a.spid)),
+  )
+  const rest = kept.replace(AS_ONE_RE, (m, spid: string) =>
+    charts.has(spid) || !timing.includes(`<p:spTgt spid="${spid}"`) ? '' : m,
+  )
+  return (
+    ours.replace(AS_ONE_RE, (m) => (rest.includes(m.slice(0, m.indexOf('>') + 1)) ? '' : m)) + rest
+  )
+}
+
 /** Strip all <p:bldP> from bldLst and write ours; bldDgm/bldOleChart/bldGraphic etc. are kept. */
 function rebuildBldLst(timing: string, anims: SlideAnimation[], orig?: OrigBuilds): string {
   const ours = bldPsXml(anims, orig)
@@ -989,7 +1143,7 @@ function rebuildBldLst(timing: string, anims: SlideAnimation[], orig?: OrigBuild
   if (close < 0) return timing
   const inner = timing.slice(bldOpen.index + bldOpen[0].length, close)
   const kept = inner.replace(/<p:bldP\b[^>]*\/>|<p:bldP\b[^>]*>[\s\S]*?<\/p:bldP>/g, '')
-  const newInner = ours + kept
+  const newInner = chartEntries(ours, kept, anims, timing)
   const replacement = newInner ? `<p:bldLst>${newInner}</p:bldLst>` : ''
   return timing.slice(0, bldOpen.index) + replacement + timing.slice(close + '</p:bldLst>'.length)
 }
@@ -1334,8 +1488,8 @@ function readEffectsIn(timing: string, seq: { start: number; end: number }): Sli
     while ((dm = durRe.exec(body)) !== null) durationMs = Math.max(durationMs, Number(dm[1]))
     // pulse with autoRev: actual duration = dur*2
     if (/\bautoRev="1"/.test(body)) durationMs *= 2
-    let effect = effectFromPreset(cls, pid, psub)
-    let modeled = modeledEffect(cls, pid, psub) != null
+    let effect = effectFromPreset(cls, pid)
+    let modeled = modeledEffect(cls, pid) != null
     if (cls === 'mediacall') {
       // The command string is authoritative over presetID; a playFrom offset (bookmark/trim
       // start) has no model, so those bytes are kept verbatim
@@ -1348,15 +1502,20 @@ function readEffectsIn(timing: string, seq: { start: number; end: number }): Sli
     const parClose = parStart >= 0 ? findBalancedClose(timing, parStart, 'p:par') : -1
     const pgM = /<p:pRg\s[^>]*\bst="(\d+)"/.exec(body)
     const paragraph = pgM ? Number(pgM[1]) : undefined
-    const presetKind = PRESET_KIND_BY_ID.get(`${cls}:${pid}`)
-    if (presetKind && parStart >= 0 && parClose >= 0) {
-      const par = timing.slice(parStart, parClose + '</p:par>'.length)
-      const exact = presetKindOfPar(par, presetKind, spid, paragraph, body)
+    const parXml =
+      parStart >= 0 && parClose >= 0 ? timing.slice(parStart, parClose + '</p:par>'.length) : null
+    const option = parXml ? variantOfPar(parXml, cls, pid, psub, spid, paragraph, body) : null
+    const presetKind = option ? option.kind : PRESET_KIND_BY_ID.get(`${cls}:${pid}`)
+    let ownBuild = false
+    if (presetKind && parXml) {
+      const par = parXml
+      const exact = presetKindOfPar(par, presetKind, spid, paragraph, body, option?.variant)
       if (exact) {
         effect = presetKind
         modeled = true
+        ownBuild = true
         durationMs = exact.durationMs
-      } else if (!modeled || !writtenHere(par, { spid, effect, durationMs, paragraph })) {
+      } else if (option || !modeled || !writtenHere(par, { spid, effect, durationMs, paragraph })) {
         // a variant of the preset: shown under its name, its bytes kept
         effect = presetKind
         modeled = false
@@ -1376,10 +1535,12 @@ function readEffectsIn(timing: string, seq: { start: number; end: number }): Sli
     const grpAttr = /\bgrpId="(\d+)"/.exec(attrs)?.[1]
     READ_GRP.set(anim, grpAttr === undefined ? null : Number(grpAttr))
     if (paragraph != null) anim.paragraph = paragraph
+    if (option) anim.variant = option.variant
     if (effect === 'motionPath') {
       // Path read-back: drop the " E" end marker added on write, restoring the user path
       const path = /<p:animMotion\b[^>]*\bpath="([^"]*)"/.exec(body)?.[1]
       anim.motionPath = (path ?? DEFAULT_MOTION_PATH).replace(/\s*E$/, '').trim()
+      if (/<p:animMotion\b[^>]*\bpathEditMode="fixed"/.test(body)) anim.pathLocked = true
       // a path PowerPoint wrote (a preset's id, its easing) is not the plain one written here: it keeps its bytes
       if (parStart >= 0 && parClose >= 0) {
         const par = timing.slice(parStart, parClose + '</p:par>'.length)
@@ -1395,9 +1556,10 @@ function readEffectsIn(timing: string, seq: { start: number; end: number }): Sli
         else if (!writes(anim)) modeled = false
       }
     }
-    // a build with a wait between letters or words is not what is written here: it keeps its bytes
+    // a wait between letters or words that is not the preset's own is not written here: it keeps its bytes
     const head = body.slice(0, Math.max(0, body.indexOf('<p:childTnLst>')))
-    if (/<p:iterate\b[^>]*>\s*<p:tm(?:Pct|Abs) val="0*[1-9]\d*"/.test(head)) modeled = false
+    if (!ownBuild && /<p:iterate\b[^>]*>\s*<p:tm(?:Pct|Abs) val="0*[1-9]\d*"/.test(head))
+      modeled = false
     const direction = directionFromPreset(effect, psub)
     if (direction && psub !== presetIdsOf(effect).sub) anim.direction = direction
     if (!modeled && parStart >= 0 && parClose >= 0) {
@@ -1421,8 +1583,10 @@ function animEq(x: SlideAnimation, y: SlideAnimation): boolean {
     x.delayMs === y.delayMs &&
     (x.motionPath ?? null) === (y.motionPath ?? null) &&
     (x.pathPreset ?? null) === (y.pathPreset ?? null) &&
+    !x.pathLocked === !y.pathLocked &&
     (x.paragraph ?? null) === (y.paragraph ?? null) &&
     (x.direction ?? null) === (y.direction ?? null) &&
+    (x.variant ?? null) === (y.variant ?? null) &&
     (x.presetXml ?? null) === (y.presetXml ?? null) &&
     (x.triggerSpid ?? null) === (y.triggerSpid ?? null)
   )
@@ -1497,7 +1661,9 @@ function makeGenAfterMaxId(timing: string): IdGen {
 /** Append bldP into <p:bldLst> (created before </p:timing> if missing). Existing (spid,grpId) pairs are skipped. */
 function appendBldPs(timing: string, items: Placed[]): string {
   const seen = new Set<string>()
-  for (const m of timing.matchAll(/<p:bldP\b[^>]*\bspid="(\d+)"[^>]*\bgrpId="(\d+)"/g)) {
+  for (const m of timing.matchAll(
+    /<p:bld(?:P|Graphic)\b[^>]*\bspid="(\d+)"[^>]*\bgrpId="(\d+)"/g,
+  )) {
     seen.add(`${m[1]}:${m[2]}`)
   }
   // spids already having build="p": write only one paragraph bldP per shape
@@ -1521,7 +1687,7 @@ function appendBldPs(timing: string, items: Placed[]): string {
       const k = `${p.a.spid}:${p.grpId}`
       if (seen.has(k)) continue
       seen.add(k)
-      parts.push(`<p:bldP spid="${p.a.spid}" grpId="${p.grpId}"/>`)
+      parts.push(buildEntryXml(p.a, p.grpId))
     }
   }
   const add = parts.join('')
@@ -1627,6 +1793,8 @@ export function patchSlideTimingIncrementalXml(
     const gen = makeGenAfterMaxId(timing)
     // Keep the original cTn's grpId (bldP is keyed on it); recompute from the list only when missing
     const origGrpId = /\bgrpId="(\d+)"/.exec(timing.slice(span.start, span.end))?.[1]
+    // an effect with no build entry loses the group an older save gave it, and its entry with it
+    if (origGrpId != null && unbuilt(a)) return null
     const builds = new BuildGroups()
     const grpId =
       origGrpId != null
@@ -1648,10 +1816,116 @@ export function patchSlideTimingIncrementalXml(
 export function setSlideAnimations(slide: Slide, anims: SlideAnimation[]): void {
   // nothing to write: the timing stays byte for byte
   if (sameAnims(readSlideTimingXml(slide.bodySuffix), anims)) return
+  const targets = animTargets(slide)
+  for (const a of anims) TARGET_KIND.set(a, targetKindOf(targets.get(a.spid)?.el))
   slide.bodySuffix =
     patchSlideTimingIncrementalXml(slide.bodySuffix, anims) ??
     patchSlideTimingXml(slide.bodySuffix, anims)
   slide.structureDirty = true
+}
+
+/**
+ * PowerPoint's Group takes every Play, Pause and Stop off a video or audio it groups,
+ * whoever starts it: the click effect, the click-to-pause sequence it gave the media and
+ * a sequence another shape triggers. The media node stays, and so does every other
+ * effect, byte for byte.
+ */
+export function dropMediaEffects(slide: Slide, spids: ReadonlySet<number>): void {
+  const timingM = spids.size ? TIMING_RE.exec(slide.bodySuffix) : null
+  if (!timingM) return
+  let timing = timingM[0]
+  const cmd = /<p:cmd\b[\s\S]*?<\/p:cmd>/g
+  let dropped = false
+  for (let m = cmd.exec(timing); m; m = cmd.exec(timing)) {
+    if (!spids.has(Number(/<p:spTgt spid="(\d+)"/.exec(m[0])?.[1] ?? NaN))) continue
+    const effect = enclosingTagSpan(timing, m.index, 'p:par')
+    if (!effect) continue
+    const targets = timing.slice(effect.start, effect.end).matchAll(/<p:spTgt spid="(\d+)"/g)
+    if ([...targets].some((t) => !spids.has(Number(t[1])))) continue
+    timing = timing.slice(0, effect.start) + timing.slice(effect.end)
+    cmd.lastIndex = effect.start
+    dropped = true
+  }
+  if (!dropped) return
+  for (let pass = 0; pass < MAX_TIMING_COLLAPSE_PASSES; pass++) {
+    const prev = timing
+    timing = timing.replace(/<p:par\b[^>]*>(?:(?!<p:par\b|<\/p:par>)[\s\S])*?<\/p:par>/g, (blk) =>
+      /<p:spTgt\b/.test(blk) ? blk : '',
+    )
+    if (timing === prev) break
+  }
+  // a sequence left with nothing to run is not written, the main one included
+  timing = timing.replace(/<p:seq\b[^>]*>[\s\S]*?<\/p:seq>/g, (seq) =>
+    seq.includes('<p:par') ? seq : '',
+  )
+  slide.bodySuffix =
+    slide.bodySuffix.slice(0, timingM.index) +
+    timing +
+    slide.bodySuffix.slice(timingM.index + timingM[0].length)
+  slide.structureDirty = true
+}
+
+/** The objects a Play, Pause or Stop in the slide's timing names, whatever starts it. */
+export function mediaCallSpids(slide: Slide): number[] {
+  const timing = TIMING_RE.exec(slide.bodySuffix)?.[0] ?? ''
+  const spids = [...timing.matchAll(/<p:cmd\b[\s\S]*?<\/p:cmd>/g)].map((c) =>
+    Number(/<p:spTgt spid="(\d+)"/.exec(c[0])?.[1] ?? NaN),
+  )
+  return [...new Set(spids.filter(Number.isFinite))]
+}
+
+const LOCKED_PATH = 'pathEditMode="fixed"'
+
+type PathOrigins = Map<string, Map<number, { x: number; y: number }>>
+
+/** Where every object sits (its centre, EMU) on the slides that hold a locked motion path, by slide part. */
+export function lockedPathOrigins(slides: readonly Slide[]): PathOrigins {
+  const out: PathOrigins = new Map()
+  for (const slide of slides) {
+    if (!slide.bodySuffix.includes(LOCKED_PATH)) continue
+    const at = new Map<number, { x: number; y: number }>()
+    for (const [spid, target] of animTargets(slide)) at.set(spid, animTargetCentre(target))
+    out.set(slide.path, at)
+  }
+  return out
+}
+
+/**
+ * Effect Options > Origin > Locked: a path counts from where its object sits, so when
+ * the object has moved since `before` the path is moved back by as much and stays put.
+ */
+export function holdLockedPaths(
+  slides: readonly Slide[],
+  before: PathOrigins,
+  size: { cx: number; cy: number },
+): void {
+  if (before.size === 0 || size.cx <= 0 || size.cy <= 0) return
+  for (const slide of slides) {
+    const was = before.get(slide.path)
+    if (!was || !slide.bodySuffix.includes(LOCKED_PATH)) continue
+    const now = lockedPathOrigins([slide]).get(slide.path)!
+    const next = slide.bodySuffix.replace(
+      /<p:animMotion\b[^>]*>[\s\S]*?<\/p:animMotion>/g,
+      (xml) => {
+        const head = xml.slice(0, xml.indexOf('>'))
+        const spid = Number(/<p:spTgt\b[^>]*\bspid="(\d+)"/.exec(xml)?.[1])
+        const a = was.get(spid)
+        const b = now.get(spid)
+        if (!head.includes(LOCKED_PATH) || !a || !b) return xml
+        const dx = (a.x - b.x) / size.cx
+        const dy = (a.y - b.y) / size.cy
+        // less than a path's five decimals hold: a member whose group was only redrawn around it
+        if (Math.abs(dx) < 5e-6 && Math.abs(dy) < 5e-6) return xml
+        return xml.replace(
+          /\bpath="([^"]*)"/,
+          (_m, path: string) => `path="${shiftMotionPath(path, dx, dy)}"`,
+        )
+      },
+    )
+    if (next === slide.bodySuffix) continue
+    slide.bodySuffix = next
+    slide.structureDirty = true
+  }
 }
 
 /** Read the current slide's animation list. */

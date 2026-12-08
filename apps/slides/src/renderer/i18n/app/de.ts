@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const de = {
+  appImageZoomIn: 'Vergrößern',
+  appImageZoomOut: 'Verkleinern',
+  appImageActualSize: 'Originalgröße',
+  appImageFitWindow: 'An Fenster anpassen',
+  appImageCloseEsc: 'Schließen (Esc)',
   redactMenuLabel: 'Auswahl vor der KI verbergen',
   redactDialogDesc:
     'Das Ausgewählte bleibt im Dokument und in der Datei; das Modell sieht nur den Platzhalter. Geben Sie ihm einen Namen.',
@@ -181,7 +186,6 @@ export const de = {
     'Bildschirmaufzeichnung nicht verfügbar (Berechtigung verweigert oder Auswahl abgebrochen)',
   appStatusTransitionAll: 'Übergang auf alle Folien angewendet',
   appStatusTransitionSet: 'Übergang festgelegt (wirksam in PowerPoint-Bildschirmpräsentationen)',
-  appStatusAnimRemoved: 'Animationen von den ausgewählten Formen entfernt',
   appStatusAnimSet:
     'Animation festgelegt (wird in der Bildschirmpräsentation schrittweise abgespielt; funktioniert auch in PowerPoint)',
   appStatusAnimAdded: 'Animation hinzugefügt',
@@ -374,8 +378,17 @@ export const de = {
   appCtxSetDefaultShape: 'Als Standardform festlegen',
   appCtxSetDefaultTextBox: 'Als Standardformat für Textfelder festlegen',
   appCtxViewAltText: 'Alternativtext anzeigen…',
+  appCtxViewPicture: 'Bild anzeigen',
   appCtxChangeShape: 'Form ändern…',
   appCtxEditPoints: 'Punkte bearbeiten',
+  appCtxPathAddPoint: 'Punkt hinzufügen',
+  appCtxPathDeletePoint: 'Punkt löschen',
+  appCtxPathOpen: 'Pfad öffnen',
+  appCtxPathClose: 'Pfad schließen',
+  appCtxPathSmoothPoint: 'Punkt glätten',
+  appCtxPathStraightPoint: 'Gerader Punkt',
+  appCtxPathCornerPoint: 'Eckpunkt',
+  appCtxPathExitEditPoint: 'Punktbearbeitung beenden',
   appCtxGroup: 'Gruppieren',
   appCtxSaveAsPicture: 'Als Grafik speichern…',
   appStatusPictureSaved: 'Grafik gespeichert unter {path}',

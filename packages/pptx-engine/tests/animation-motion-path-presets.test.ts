@@ -67,8 +67,10 @@ describe("PowerPoint's preset motion paths", () => {
 
   it('a path that is no longer the preset is written as a custom path', () => {
     const xml = sld([path(63, { motionPath: 'M 0 0 L 0.4 0' })])
-    expect(xml).toContain('presetID="0" presetClass="path"')
-    expect(xml).not.toContain('accel=')
+    expect(xml).toContain(
+      'presetID="0" presetClass="path" presetSubtype="0" accel="50000" decel="50000"',
+    )
+    expect(xml).not.toContain('<p:iterate')
     expect(readSlideTimingXml(xml)[0]!.pathPreset).toBeUndefined()
   })
 
@@ -160,7 +162,7 @@ describe("PowerPoint's preset motion paths", () => {
     }
     const xml = sld([path(63, { motionPath: reverseMotionPath(motionPathPresetOf(63)!.path) })])
     expect(xml).toContain('presetID="0" presetClass="path"')
-    expect(xml).toContain('path="M 0.25 0 L 0 0 E"')
+    expect(xml).toContain('path="M 0.25 0 L 0 0 " pathEditMode="relative" ptsTypes="AA"')
     expect(readSlideTimingXml(xml)[0]!.motionPath).toBe('M 0.25 0 L 0 0')
   })
 })

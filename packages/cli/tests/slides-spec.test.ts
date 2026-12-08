@@ -470,6 +470,32 @@ describe('genoffice slides check', () => {
     expect(slide.match(/<p:sp>/g)).toHaveLength(5)
   })
 
+  it('reports the height a text box needed, and the card it ran out of', async () => {
+    const dir = tempDir()
+    const page = join(dir, 'tight.json')
+    const long = 'A sentence long enough to wrap onto several lines in a narrow box. '.repeat(3)
+    writeFileSync(
+      page,
+      JSON.stringify({
+        elements: [
+          { type: 'shape', shape: 'rect', fill: '#EEEEEE', x: 80, y: 80, w: 340, h: 120 },
+          text(long, { x: 100, y: 100, w: 300, h: 40 }),
+        ],
+      }),
+    )
+    const r = await run(['slides', 'check', page, '--json'])
+    expect(r.code).toBe(0)
+    const d = r.json().detail
+    expect(d.measured).toEqual([
+      expect.stringMatching(
+        /^element 1: its text needs \d+px of height at 300px wide, the spec gave 40px$/,
+      ),
+    ])
+    expect(d.audit).toContainEqual(
+      expect.stringMatching(/^Card overflow: element 1 runs \d+px past the bottom of element 0/),
+    )
+  })
+
   it('builds and audits a single page spec', async () => {
     const dir = tempDir()
     const clean = join(dir, 'clean.json')
@@ -507,6 +533,10 @@ describe('genoffice slides check', () => {
     ])
     expect(r.json().detail.imageFailures).toEqual(['missing.png'])
     expect(r.json().detail.audit.some((s: string) => s.startsWith('Overlap:'))).toBe(true)
+    // the defects name elements by their place in the page's own array, as the app's repair request does
+    expect(r.json().detail.audit).toContainEqual(
+      expect.stringMatching(/^Overlap: element 0"Alpha block" and element 1"Beta block"/),
+    )
 
     const two = join(dir, 'two.json')
     writeFileSync(
@@ -876,7 +906,7 @@ describe('genoffice guide slides design|spec', () => {
     const page = await run(['slides', 'prompt', req, '--stage', 'page', '--json'])
     expect(page.code).toBe(0)
     const detail = page.json().detail
-    expect(detail).toMatchObject({ stage: 'page', promptVersion: 10 })
+    expect(detail).toMatchObject({ stage: 'page', promptVersion: 16 })
     expect(detail.system).toContain('## Canvas\n1280x720 px')
     expect(detail.user).toBe(
       "This is the deck's unified style (this page must follow it strictly to stay consistent across pages):\nSTYLE\n\n" +

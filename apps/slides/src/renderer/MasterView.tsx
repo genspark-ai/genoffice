@@ -6,13 +6,16 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { RenderFill, RenderNode, RenderSlide, ShapeRenderNode } from '@genoffice/pptx-render'
+import { useEscapeLayer } from '@genoffice/ui'
 import { SlideCanvas } from './SlideCanvas'
 import { SlideThumb } from './SlideThumb'
 import { TextEditOverlay } from './TextEditOverlay'
 import { armColorInput } from './color-input'
 import { ContextMenu, type CtxItem } from './components/ContextMenu'
 import { ShapeGalleryContent } from './components/ShapeGalleryPopover'
-import { IconShapes, IconTextBox } from './components/icons'
+import { IconPageSize, IconShapes, IconTextBox } from './components/icons'
+import { CompressPicturesDialog } from './components/RibbonPictureMenus'
+import { takesCompress } from './picture-format-actions'
 import { defaultShapeStyle } from './default-shape'
 import { isLineDrawKind, type DrawRect } from './draw-shape'
 import { textBoxInsertSpec } from './textbox-insert'
@@ -138,20 +141,15 @@ export function MasterView({
   useEffect(() => {
     if (!switchOpen) return
     const close = (e: Event) => {
-      if (
-        e instanceof KeyboardEvent
-          ? e.key === 'Escape'
-          : !switchRef.current?.contains(e.target as Node)
-      )
-        setSwitchOpen(false)
+      if (!switchRef.current?.contains(e.target as Node)) setSwitchOpen(false)
     }
     document.addEventListener('pointerdown', close, true)
-    document.addEventListener('keydown', close, true)
-    return () => {
-      document.removeEventListener('pointerdown', close, true)
-      document.removeEventListener('keydown', close, true)
-    }
+    return () => document.removeEventListener('pointerdown', close, true)
   }, [switchOpen])
+  useEscapeLayer(shapesOpen || switchOpen, () => {
+    setShapesOpen(false)
+    setSwitchOpen(false)
+  })
   const colorInputRef = useRef<HTMLInputElement>(null)
   const colorTargetRef = useRef<{ kind: 'fill' | 'stroke'; sourceId: string } | null>(null)
   const drawKindRef = useRef<string | null>(null)
@@ -233,6 +231,31 @@ export function MasterView({
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items])
+
+  const [compressOpen, setCompressOpen] = useState(false)
+  const compressible = useMemo(() => {
+    const holds = (n: RenderNode): boolean =>
+      takesCompress(n) || (n.type === 'group' && n.children.some(holds))
+    return !!slide?.nodes.some((n) => selectedIds.includes(n.sourceId) && holds(n))
+  }, [slide, selectedIds])
+  const compressPictures = async (choice: {
+    ppi: number | null
+    deleteCropped: boolean
+    selectedOnly: boolean
+    original?: true
+  }): Promise<void> => {
+    setCompressOpen(false)
+    const r = await window.slidesApi.compressPictures({
+      slideIndex: 0,
+      ppi: choice.ppi,
+      deleteCropped: choice.deleteCropped,
+      ...(choice.original ? { original: true } : {}),
+      ...(choice.selectedOnly ? { sourceIds: selectedIds } : {}),
+    })
+    const shown = r?.master && new Map(r.master.map((m) => [m.partPath, m.slide]))
+    if (shown)
+      setItems((prev) => prev.map((it) => ({ ...it, slide: shown.get(it.partPath) ?? it.slide })))
+  }
 
   const selectPart = useCallback(
     async (i: number) => {
@@ -569,6 +592,16 @@ export function MasterView({
             )}
           </div>
         </div>
+        <div className="master-tools">
+          <button
+            className="master-tool"
+            data-tip={t('ribbonPicCompressMenu')}
+            aria-label={t('ribbonPicCompressMenu')}
+            onClick={() => setCompressOpen(true)}
+          >
+            <IconPageSize size={16} />
+          </button>
+        </div>
         <button className="master-close-btn" onClick={onClose}>
           {t('appMasterClose')}
         </button>
@@ -693,6 +726,13 @@ export function MasterView({
         style={{ position: 'fixed', left: -9999, top: -9999 }}
         onChange={(e) => void onColorPicked(e.target.value.toUpperCase())}
       />
+      {compressOpen && (
+        <CompressPicturesDialog
+          hasSelection={compressible}
+          onApply={(choice) => void compressPictures(choice)}
+          onClose={() => setCompressOpen(false)}
+        />
+      )}
       {ctxMenu && (
         <ContextMenu
           x={ctxMenu.x}

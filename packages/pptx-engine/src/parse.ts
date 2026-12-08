@@ -77,8 +77,17 @@ import {
   type TablePartStyle,
   type TableStyleFlags,
 } from './table-style'
-import { decodeNumericCharRefs, escapeXmlText, percentFraction, percentPoints } from './xml-utils'
+import {
+  decodeNumericCharRefs,
+  escapeXmlText,
+  isObjectBlock,
+  percentFraction,
+  percentPoints,
+} from './xml-utils'
+
+export { isObjectBlock }
 import { readRedactLabel } from './redaction-xml'
+import { parseInkml } from './ink'
 import { originalPictureRid, readImageEffects } from './picture-format'
 
 const parser = new XMLParser({
@@ -130,6 +139,8 @@ export interface ParseContext {
   avRels?: Map<string, { target: string; external?: boolean }>
   /** 3D model rId → .glb zip path (am3d:model3d r:embed) */
   model3dRels?: Map<string, string>
+  /** Ink rId → InkML part content (p:contentPart r:id) */
+  inkParts?: Map<string, string>
   /** SmartArt: diagramData rId (dgm:relIds@r:dm) → data part content (fallback layout without a drawing part) */
   diagramDatas?: Map<string, string>
   /** SmartArt: diagramData rId (dgm:relIds@r:dm) → prerendered drawing part content */
@@ -362,6 +373,8 @@ export function isMathChoiceBlock(xml: string): boolean {
   )
 }
 
+export const isMemberBlock = (xml: string): boolean => isMathChoiceBlock(xml) || isObjectBlock(xml)
+
 function utf8ToBase64(s: string): string {
   const bytes = new TextEncoder().encode(s)
   let bin = ''
@@ -434,68 +447,88 @@ function parseShapeFragment(
       return graphicFramePassthrough(node, anchor, ctx)
     case 'p:cxnSp':
       return parseConnector(node, anchor, ctx)
-    case 'mc:AlternateContent': {
-      // Prefer a Choice we can render (chartEx frames live here); otherwise the Fallback
-      // picture preview; otherwise keep the block byte-only (no chip, save replays it verbatim)
-      const choicesRaw = node['mc:Choice']
-      const choices: any[] = Array.isArray(choicesRaw) ? choicesRaw : choicesRaw ? [choicesRaw] : []
-      for (const ch of choices) {
-        const gfRaw = ch?.['p:graphicFrame']
-        const gf = Array.isArray(gfRaw) ? gfRaw[0] : gfRaw
-        if (!gf) continue
-        const el = graphicFramePassthrough(gf, anchor, ctx)
-        if (el && el.type !== 'passthrough') return el
-      }
-      if (isMathChoiceBlock(fragXml)) {
-        const spRaw = choices[0]?.['p:sp']
-        const el = parseSpShape(Array.isArray(spRaw) ? spRaw[0] : spRaw, anchor, ctx, fragXml)
-        el.mathChoice = true
-        return el
-      }
-      const fb = node['mc:Fallback']
-      const picRaw = fb?.['p:pic']
-      const pic = Array.isArray(picRaw) ? picRaw[0] : picRaw
-      if (pic) {
-        const el = parsePicture(pic, anchor, ctx)
-        const model = choices
-          .map((ch) => {
-            const gf = ch?.['p:graphicFrame']
-            return (Array.isArray(gf) ? gf[0] : gf)?.['a:graphic']?.['a:graphicData']?.[
-              'am3d:model3d'
-            ]
-          })
-          .find(Boolean)
-        if (model) {
-          const rot = model['am3d:trans']?.['am3d:rot']
-          const angle = (name: string) => Number(rot?.[`@_${name}`] ?? 0) || 0
-          const target = ctx.model3dRels?.get(String(model['@_r:embed']))
-          el.model3d = {
-            ...(target ? { target } : {}),
-            rot: { ax: angle('ax'), ay: angle('ay'), az: angle('az') },
-          }
-          return el
-        }
-        // Ink (p:contentPart) fallback bitmaps are placed by the ink's own p14:xfrm; the
-        // fallback picture's box is often a much taller strip that PowerPoint never shows
-        const inkXfrm = choices
-          .map((ch) => {
-            const cp = ch?.['p:contentPart']
-            return (Array.isArray(cp) ? cp[0] : cp)?.['p14:xfrm']
-          })
-          .find(Boolean)
-        if (inkXfrm) el.transform = parseXfrm(inkXfrm)
-        return el
-      }
-      const spRaw = fb?.['p:sp']
-      const sp2 = Array.isArray(spRaw) ? spRaw[0] : spRaw
-      if (sp2) return parseSpShape(sp2, anchor, ctx)
-      const silent = passthrough(anchor, 'unknown', node)
-      silent.noChip = true
-      return silent
-    }
+    case 'mc:AlternateContent':
+      return parseAlternateContent(node, anchor, ctx, fragXml)
     default:
       return passthrough(anchor, 'unknown', node)
   }
+}
+
+function parseAlternateContent(
+  node: any,
+  anchor: ByteAnchor,
+  ctx: ParseContext,
+  fragXml: string,
+): SlideElement {
+  // Prefer a Choice we can render (chartEx frames live here); otherwise the Fallback
+  // picture preview; otherwise keep the block byte-only (no chip, save replays it verbatim)
+  const choicesRaw = node['mc:Choice']
+  const choices: any[] = Array.isArray(choicesRaw) ? choicesRaw : choicesRaw ? [choicesRaw] : []
+  for (const ch of choices) {
+    const gfRaw = ch?.['p:graphicFrame']
+    const gf = Array.isArray(gfRaw) ? gfRaw[0] : gfRaw
+    if (!gf) continue
+    const el = graphicFramePassthrough(gf, anchor, ctx)
+    if (el && el.type !== 'passthrough') return el
+  }
+  if (isMathChoiceBlock(fragXml)) {
+    const spRaw = choices[0]?.['p:sp']
+    const el = parseSpShape(Array.isArray(spRaw) ? spRaw[0] : spRaw, anchor, ctx, fragXml)
+    el.mathChoice = true
+    return el
+  }
+  const fb = node['mc:Fallback']
+  const picRaw = fb?.['p:pic']
+  const pic = Array.isArray(picRaw) ? picRaw[0] : picRaw
+  if (pic) {
+    const el = parsePicture(pic, anchor, ctx)
+    const model = choices
+      .map((ch) => {
+        const gf = ch?.['p:graphicFrame']
+        return (Array.isArray(gf) ? gf[0] : gf)?.['a:graphic']?.['a:graphicData']?.['am3d:model3d']
+      })
+      .find(Boolean)
+    if (model) {
+      const rot = model['am3d:trans']?.['am3d:rot']
+      const angle = (name: string) => Number(rot?.[`@_${name}`] ?? 0) || 0
+      const target = ctx.model3dRels?.get(String(model['@_r:embed']))
+      el.model3d = {
+        ...(target ? { target } : {}),
+        rot: { ax: angle('ax'), ay: angle('ay'), az: angle('az') },
+      }
+      return el
+    }
+    // Ink (p:contentPart) fallback bitmaps are placed by the ink's own p14:xfrm; the
+    // fallback picture's box is often a much taller strip that PowerPoint never shows
+    const part = choices
+      .map((ch) => {
+        const cp = ch?.['p:contentPart']
+        return Array.isArray(cp) ? cp[0] : cp
+      })
+      .find((cp) => cp?.['p14:xfrm'])
+    if (part) {
+      el.transform = parseXfrm(part['p14:xfrm'])
+      const inkml = ctx.inkParts?.get(String(part['@_r:id']))
+      const ink = inkml ? parseInkml(inkml, el.transform.offset) : null
+      if (ink) {
+        const { x, y, cx, cy } = ink.frame
+        el.ink = ink
+        el.transform.offset = {
+          x: x - ink.pad.x,
+          y: y - ink.pad.y,
+          cx: cx + ink.pad.x * 2,
+          cy: cy + ink.pad.y * 2,
+        }
+      }
+    }
+    return el
+  }
+  const spRaw = fb?.['p:sp']
+  const sp2 = Array.isArray(spRaw) ? spRaw[0] : spRaw
+  if (sp2) return parseSpShape(sp2, anchor, ctx)
+  const silent = passthrough(anchor, 'unknown', node)
+  silent.noChip = true
+  return silent
 }
 
 // ── p:sp (text box / shape) ──────────────────────────────────────────
@@ -625,7 +658,8 @@ function parseSpShape(
       effectIdx > 0 ? ctx.theme?.effectStyles?.[effectIdx - 1]?.['a:effectStyle'] : undefined
     if (es) {
       const tplCtx = { ...ctx, phClr: resolveColorNode(effectRef, ctx) }
-      if (!shadow && !glow) {
+      // the shape's own effect list, even an empty one, replaces the style's
+      if (!shadow && !glow && spPr?.['a:effectLst'] === undefined) {
         shadow = parseShadow(es, tplCtx)
         glow = parseGlow(es, tplCtx)
       }
@@ -1092,19 +1126,32 @@ function parseGroup(
     })
     if (budget.remaining <= 0) break
   }
-  // A member with an equation sits in a markup-compatibility block; its Choice is the shape
+  // ink, an extended chart or a 3D model is read as the same block is at the top level
   const blocks = node['mc:AlternateContent']
   const blockList: any[] = Array.isArray(blocks) ? blocks : blocks ? [blocks] : []
   blockList.forEach((block, i) => {
     const slice = byTag['mc:AlternateContent']?.[i]
-    if (!slice || !isMathChoiceBlock(slice.xml) || budget.remaining <= 0) return
+    if (!slice || !isMemberBlock(slice.xml) || budget.remaining <= 0) return
     budget.remaining--
-    const choice = Array.isArray(block['mc:Choice']) ? block['mc:Choice'][0] : block['mc:Choice']
-    const sp = Array.isArray(choice?.['p:sp']) ? choice['p:sp'][0] : choice?.['p:sp']
-    const el = sp ? parseGroupChild('p:sp', sp, childCtx, slice.xml, depth + 1, budget) : null
-    if (!el) return
-    el.mathChoice = true
-    ordered.push({ el, start: slice.start })
+    let el: SlideElement | null
+    if (isMathChoiceBlock(slice.xml)) {
+      const choice = Array.isArray(block['mc:Choice']) ? block['mc:Choice'][0] : block['mc:Choice']
+      const sp = Array.isArray(choice?.['p:sp']) ? choice['p:sp'][0] : choice?.['p:sp']
+      el = sp ? parseGroupChild('p:sp', sp, childCtx, slice.xml, depth + 1, budget) : null
+      if (el) el.mathChoice = true
+    } else {
+      el = parseAlternateContent(
+        block,
+        { spIndex: -1, originalXml: '', range: [0, 0] },
+        childCtx,
+        slice.xml,
+      )
+      const nvId = /<p:cNvPr\b[^>]*\bid="([^"]+)"/.exec(slice.xml)?.[1]
+      if (nvId != null) el.nvId = nvId
+      // a block that cannot be drawn still stands where its frame says
+      if (el.type === 'passthrough' && el.noChip) el.transform = firstFrame(slice.xml)
+    }
+    if (el) ordered.push({ el, start: slice.start })
   })
   // fast-xml-parser batches same-name children; the slice offsets restore document order (z-order)
   ordered.sort((a, b) => a.start - b.start)
@@ -1212,8 +1259,24 @@ function sliceGroupChildren(xml: string): GroupChildSlice[] {
 /** Direct child fragments of a p:grpSp in document order (depth-aware: nested groups stay one slice). */
 export function sliceGroupChildXmls(grpXml: string): string[] {
   return sliceGroupChildren(grpXml)
-    .filter((s) => s.name !== 'mc:AlternateContent' || isMathChoiceBlock(s.xml))
+    .filter((s) => s.name !== 'mc:AlternateContent' || isMemberBlock(s.xml))
     .map((s) => s.xml)
+}
+
+/** The markup-compatibility blocks directly in a p:grpSp that are no member this model holds. */
+export function unheldGroupBlocks(grpXml: string): string[] {
+  return sliceGroupChildren(grpXml)
+    .filter((s) => s.name === 'mc:AlternateContent' && !isMemberBlock(s.xml))
+    .map((s) => s.xml)
+}
+
+function firstFrame(xml: string): Transform {
+  const m =
+    /<(?:a|p|p14):xfrm\b[^>]*>\s*<a:off x="(-?\d+)" y="(-?\d+)"\/>\s*<a:ext cx="(\d+)" cy="(\d+)"\/>/.exec(
+      xml,
+    )
+  const n = (i: number) => Number(m?.[i] ?? 0)
+  return { offset: { x: n(1), y: n(2), cx: n(3), cy: n(4) }, rot: 0, flipH: false, flipV: false }
 }
 
 // ── p:pic (picture) ──────────────────────────────────────────────────
@@ -1859,8 +1922,7 @@ function parseDiagramDrawing(
       const txRot = parseInt(txXfrm['@_rot'] ?? '0', 10) || 0
       const textXfrm = { ...txXfrm, '@_rot': String(spRot + txRot) }
       // Keep fontRef for the text color only. Copying the whole p:style still
-      // applies effectRef — empty a:effectLst does not block the !shadow && !glow
-      // fallback — so the split text frame would redraw the shape's shadow/glow.
+      // applies effectRef, so the split text frame would redraw the shape's shadow/glow.
       const fontRef = sp['p:style']?.['a:fontRef']
       const textSp = {
         'p:nvSpPr': sp['p:nvSpPr'],
@@ -2120,10 +2182,11 @@ export function layoutDiagramFallback(
   const styleOf = new Map<string, { lbl: string; idx: number }>()
   for (const pres of presPts.values()) {
     const prSet = pres?.['dgm:prSet']
-    const hb = prSet?.['dgm:presLayoutVars']?.['dgm:hierBranch']?.['@_val']
+    // Standard is the element without a value
+    const branch = prSet?.['dgm:presLayoutVars']?.['dgm:hierBranch']
+    const hb = branch == null ? undefined : (branch['@_val'] ?? 'std')
     const assoc = prSet?.['@_presAssocID']
-    if (hb && hb !== 'init' && assoc && !hierBranchOf.has(String(assoc)))
-      hierBranchOf.set(String(assoc), String(hb))
+    if (hb && assoc && !hierBranchOf.has(String(assoc))) hierBranchOf.set(String(assoc), String(hb))
     const lbl = prSet?.['@_presStyleLbl']
     if (assoc && lbl && /^node\d/.test(String(lbl)) && !styleOf.has(String(assoc)))
       styleOf.set(String(assoc), {
@@ -2158,7 +2221,9 @@ export function layoutDiagramFallback(
           ...(style ? { styleLbl: style.lbl, styleIdx: style.idx } : {}),
           ...(pt?.['dgm:spPr']?.['a:solidFill'] ? { spPr: pt['dgm:spPr'] } : {}),
           ...(pt?.['@_type'] === 'asst' ? { asst: true } : {}),
-          ...(hierBranchOf.has(d) ? { hierBranch: hierBranchOf.get(d) } : {}),
+          ...(hierBranchOf.has(d) && hierBranchOf.get(d) !== 'init'
+            ? { hierBranch: hierBranchOf.get(d) }
+            : {}),
           children: depth < MAX_DGM_TREE_DEPTH ? build(d, depth + 1) : [],
         }
       })

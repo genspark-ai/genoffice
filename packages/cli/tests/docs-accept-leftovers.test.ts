@@ -82,6 +82,77 @@ function writeOps(dir: string, ops: unknown[]): string {
   return opsPath
 }
 
+describe('genoffice docs apply table-cell paragraph property revisions', () => {
+  function cellTable(paragraphs: string): string {
+    return (
+      '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr>' +
+      '<w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc>' +
+      '<w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>' +
+      paragraphs +
+      '</w:tc></w:tr></w:tbl>'
+    )
+  }
+
+  it('accepts a paragraph property revision without rewriting other document content', async () => {
+    const dir = tempDir()
+    const unrelated = '<w:p><w:r><w:t>Unchanged paragraph</w:t></w:r></w:p>'
+    const live = '<w:widowControl w:val="0"/><w:spacing w:after="0"/><w:rPr></w:rPr>'
+    const body =
+      cellTable(
+        '<w:p><w:pPr>' +
+          live +
+          '<w:pPrChange w:id="1" w:author="A" w:date="2026-01-01T00:00:00Z">' +
+          '<w:pPr><w:widowControl w:val="0"/></w:pPr></w:pPrChange>' +
+          '</w:pPr><w:r><w:t>cell</w:t></w:r></w:p>',
+      ) +
+      '<w:p><w:ins w:id="90" w:author="A" w:date="2026-01-01T00:00:00Z">' +
+      '<w:r><w:t>other change</w:t></w:r></w:ins></w:p>' +
+      unrelated
+    const source = await buildFixture(join(dir, 'source.docx'), body)
+    const out = join(dir, 'accepted.docx')
+    const ops = writeOps(dir, [{ op: 'accept_changes', all: true }])
+    const result = await run(['docs', 'apply', source, '--ops', ops, '--out', out, '--json'])
+    expect(result.code).toBe(0)
+    const xml = await documentXmlOf(out)
+    expect(xml).not.toContain('<w:pPrChange')
+    expect(xml).toContain('<w:pPr>' + live + '</w:pPr><w:r><w:t>cell</w:t></w:r>')
+    expect(xml).toContain('other change')
+    expect(xml).toContain(unrelated)
+    const sourceZip = await JSZip.loadAsync(readFileSync(source))
+    const outZip = await JSZip.loadAsync(readFileSync(out))
+    for (const part of ['[Content_Types].xml', '_rels/.rels']) {
+      expect(await outZip.file(part)?.async('nodebuffer')).toEqual(
+        await sourceZip.file(part)?.async('nodebuffer'),
+      )
+    }
+  })
+
+  it('accepts only the selected author across a custom XML wrapper', async () => {
+    const dir = tempDir()
+    const authorA =
+      '<w:pPrChange w:id="11" w:author="A"><w:pPr><w:spacing w:after="240"/></w:pPr></w:pPrChange>'
+    const authorB =
+      '<w:pPrChange w:id="22" w:author="B"><w:pPr><w:spacing w:after="120"/></w:pPr></w:pPrChange>'
+    const body = cellTable(
+      '<w:customXml w:uri="urn:test" w:element="wrapped">' +
+        '<w:p><w:pPr><w:spacing w:after="0"/>' +
+        authorA +
+        '</w:pPr><w:r><w:t>Wrapped</w:t></w:r></w:p></w:customXml>' +
+        '<w:p><w:pPr><w:spacing w:after="60"/>' +
+        authorB +
+        '</w:pPr><w:r><w:t>Unwrapped</w:t></w:r></w:p>',
+    )
+    const source = await buildFixture(join(dir, 'source.docx'), body)
+    const out = join(dir, 'accepted.docx')
+    const ops = writeOps(dir, [{ op: 'accept_changes', author: 'A' }])
+    const result = await run(['docs', 'apply', source, '--ops', ops, '--out', out, '--json'])
+    expect(result.code).toBe(0)
+    const xml = await documentXmlOf(out)
+    expect(xml).toContain(body.replace(authorA, ''))
+    expect(xml).not.toContain(authorA)
+  })
+})
+
 describe('genoffice docs apply accept/reject move-range leftovers', () => {
   it('accept all removes the cross-paragraph move range ends', async () => {
     const dir = tempDir()

@@ -194,8 +194,9 @@ describe('double-click on an embedded object', () => {
   it('opens it, and only where the canvas can', () => {
     expect(dblClickActionFor(ole, { ...ctx, canOpenObject: true })).toEqual({ kind: 'openObject' })
     expect(dblClickActionFor(ole, ctx)?.kind).not.toBe('openObject')
-    expect(
-      dblClickActionFor(ole, { ...ctx, insideGroup: true, canOpenObject: true })?.kind,
-    ).not.toBe('openObject')
+    // a member of a group opens as an object on the slide does
+    expect(dblClickActionFor(ole, { ...ctx, insideGroup: true, canOpenObject: true })).toEqual({
+      kind: 'openObject',
+    })
   })
 })

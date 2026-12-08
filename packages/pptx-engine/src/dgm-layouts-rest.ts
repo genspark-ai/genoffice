@@ -638,10 +638,18 @@ const ORG = { aspect: 0.5, apart: 0.21, margin: 0.05 }
 
 // Assistants are set by the hierarchy algorithm's second arrangement: two to a row, left and
 // right of the line down. PowerPoint draws them so: the first half the space between boxes
-// left of the line, the second as far right of it.
-const ORG_AIDES =
+// left of the line, the second as far right of it. Items set on both sides hang the same way.
+const ORG_PAIRS =
   '<dgm:alg type="hierChild"><dgm:param type="chAlign" val="l"/><dgm:param type="linDir" val="fromL"/>' +
   '<dgm:param type="secChAlign" val="t"/><dgm:param type="secLinDir" val="fromT"/></dgm:alg>'
+
+// Where the items under an item hang at one side, one under another: the side of the item
+// they hang from that they are aligned to, and how far in from it they start
+const ORG_HUNG = { l: { align: 'r', corner: 'tR' }, r: { align: 'l', corner: 'tL' } } as const
+const ORG_HUNG_IN = 0.65
+
+const whenBranch = (name: string, val: string, body: string): string =>
+  `<dgm:if name="${name}" func="var" arg="hierBranch" op="equ" val="${val}">${body}</dgm:if>`
 
 function organizationChartLayoutNode(): string {
   const box = textNode('box', {
@@ -657,83 +665,84 @@ function organizationChartLayoutNode(): string {
   // An item with no assistant beside it gets the line every chart had before.
   const pastAides = (name: string): string =>
     connector(name, { from: 'box', to: 'box', begin: 'bCtr', end: 'tCtr', bend: 'beg' })
+  // to the side of a box that faces the line down: an assistant's, or a hanging item's
+  const toSide = (name: string): string =>
+    connector(name, { from: 'box', to: 'box', begin: 'bCtr', end: 'midL midR' })
   const lastTransition = (name: string, body: string): string =>
     `<dgm:forEach name="${name}" axis="precedSib" ptType="parTrans" st="-1" cnt="1">${body}</dgm:forEach>`
   const besideAide = (name: string, axis: string, links: string, link: string): string =>
     `<dgm:if name="${name}" axis="${axis}" ptType="asst" func="cnt" op="gte" val="1">${lastTransition(links, pastAides(link))}</dgm:if>`
-  // A line only to an item that is under another: the items at the top hang from nothing. The
-  // transitions before an item are listed from the first, so the one that leads to the item
-  // itself is the last of them, taken by starting the list from its end.
+  // The transitions before an item are listed from the first, so the one that leads to the item
+  // itself is the last of them, taken by starting the list from its end. The choice of the
+  // item above is still the one in force here, before the item's own branch begins.
   const toParent =
-    '<dgm:choose name="hangs"><dgm:if name="hangsFromItem" axis="par" ptType="node" func="cnt" op="gte" val="1">' +
     '<dgm:choose name="pastAides">' +
+    whenBranch('hungLeft', 'l', lastTransition('linksLeft', toSide('linkLeft'))) +
+    whenBranch('hungRight', 'r', lastTransition('linksRight', toSide('linkRight'))) +
+    whenBranch('hungBoth', 'hang', lastTransition('linksBoth', toSide('linkBoth'))) +
     besideAide('aideBefore', 'precedSib', 'linksAfterAide', 'linkAfterAide') +
     besideAide('aideAfter', 'followSib', 'linksBeforeAide', 'linkBeforeAide') +
     `<dgm:else name="noAide">${lastTransition('links', line)}</dgm:else>` +
-    '</dgm:choose></dgm:if></dgm:choose>'
+    '</dgm:choose>'
+  const hung = (side: 'l' | 'r'): string =>
+    `<dgm:alg type="hierChild"><dgm:param type="linDir" val="fromT"/><dgm:param type="chAlign" val="${ORG_HUNG[side].align}"/></dgm:alg>`
   const below = holder(
     'below',
-    hierRowByDirection('Below'),
+    '<dgm:choose name="set">' +
+      whenBranch('setLeft', 'l', hung('l')) +
+      whenBranch('setRight', 'r', hung('r')) +
+      whenBranch('setBoth', 'hang', ORG_PAIRS) +
+      `<dgm:else name="setRow">${hierRowByDirection('Below')}</dgm:else></dgm:choose>`,
     '<dgm:constrLst/>',
-    '<dgm:forEach name="deeper" ref="branches"/>',
+    // the items that are not assistants: an assistant has its row in its item's branch
+    `<dgm:forEach name="branches" axis="ch" ptType="nonAsst">${toParent}<dgm:forEach name="deeper" ref="oneBranch"/></dgm:forEach>`,
   )
   // An assistant stands between its item and the row under it, beside the line that goes
   // down to that row: the second row of a branch, set down its sides in turn. Its box is
-  // joined at the side that faces the line.
-  // an assistant's box shows the assistant and, as a list, what is under it
-  const aideBox = textNode('aideBox', {
-    label: 'node1',
-    shape: shape('rect'),
-    of: 'desOrSelf',
-    margin: ORG.margin,
-    own: constr('h', { ref: 'w', fact: ORG.aspect }),
-  })
-  const aideLine = connector('aideLink', {
-    from: 'box',
-    to: 'aideBox',
-    begin: 'bCtr',
-    end: 'midL midR',
-  })
+  // joined at the side that faces the line, and it is a branch like any item's, with what
+  // is under it and its own assistants.
   const aides = holder(
     'aides',
-    ORG_AIDES,
+    ORG_PAIRS,
     '<dgm:constrLst/>',
     '<dgm:forEach name="assistants" axis="ch" ptType="asst">' +
-      `<dgm:forEach name="aideLinks" axis="precedSib" ptType="parTrans" st="-1" cnt="1">${aideLine}</dgm:forEach>` +
-      holder(
-        'aideBranch',
-        '<dgm:alg type="hierRoot"><dgm:param type="hierAlign" val="tCtrCh"/></dgm:alg>',
-        '<dgm:constrLst/>',
-        aideBox,
-      ) +
+      lastTransition('aideLinks', toSide('aideLink')) +
+      '<dgm:forEach name="aideBranch" ref="oneBranch"/>' +
       '</dgm:forEach>',
   )
-  const branch = holder(
-    'branch',
-    '<dgm:alg type="hierRoot"><dgm:param type="hierAlign" val="tCtrCh"/></dgm:alg>',
-    '<dgm:constrLst/>',
-    box + below + aides,
-  )
+  const rooted = (corner: string): string =>
+    `<dgm:alg type="hierRoot"><dgm:param type="hierAlign" val="${corner}"/></dgm:alg>`
+  // An item chooses how what is under it is set; one that chooses nothing has its row. How far
+  // in hanging items start is said once, on the node: PowerPoint drops the whole definition,
+  // without a word, when a choice of this node holds a constraint list.
+  const branch =
+    '<dgm:layoutNode name="branch"><dgm:varLst><dgm:hierBranch val="std"/></dgm:varLst>' +
+    '<dgm:choose name="stands">' +
+    whenBranch('standsRight', 'l', rooted(ORG_HUNG.l.corner)) +
+    whenBranch('standsLeft', 'r', rooted(ORG_HUNG.r.corner)) +
+    `<dgm:else name="standsOver">${rooted('tCtrCh')}</dgm:else></dgm:choose>` +
+    `${HOLDER}<dgm:constrLst><dgm:constr type="alignOff" val="${ORG_HUNG_IN}"/></dgm:constrLst>` +
+    `<dgm:ruleLst/>${box + below + aides}</dgm:layoutNode>`
   const apart = (type: string, on: string): string =>
     `<dgm:constr type="${type}"${on ? ` for="des" forName="${on}"` : ''} refType="w" refFor="des" refForName="box" fact="${ORG.apart}"/>`
   return (
-    `<dgm:layoutNode name="chart"><dgm:varLst>${HIER_VARS}</dgm:varLst>` +
+    // PowerPoint offers Layout only where the root says the diagram is an organisation chart
+    `<dgm:layoutNode name="chart"><dgm:varLst><dgm:orgChart val="1"/>${HIER_VARS}</dgm:varLst>` +
     hierRowByDirection('') +
     HOLDER +
     constrLst(
       '<dgm:constr type="w" for="des" forName="box" refType="w"/>',
-      '<dgm:constr type="w" for="des" forName="aideBox" refType="w"/>',
       apart('sibSp', ''),
       apart('sibSp', 'below'),
+      apart('secSibSp', 'below'),
       apart('sibSp', 'aides'),
       apart('secSibSp', 'aides'),
       apart('sp', 'branch'),
-      apart('sp', 'aideBranch'),
       oneSize('box'),
-      oneSize('aideBox'),
     ) +
-    // the items that are not assistants: an assistant has its row in its item's branch
-    `<dgm:ruleLst/><dgm:forEach name="branches" axis="ch" ptType="nonAsst">${toParent + branch}</dgm:forEach></dgm:layoutNode>`
+    // every item at the top, one that kept an assistant's kind too: nothing else would show it
+    '<dgm:ruleLst/><dgm:forEach name="tops" axis="ch" ptType="node">' +
+    `<dgm:forEach name="oneBranch" axis="self">${branch}</dgm:forEach></dgm:forEach></dgm:layoutNode>`
   )
 }
 
@@ -742,15 +751,17 @@ function organizationChart(
   cx: number,
   cy: number,
   face: Face,
+  mirrored = false,
+  officeMade = false,
 ): LaidShape[] {
   const points = new Map<HierTreeNode, DgmDataNode>()
   const toHier = (node: DgmDataNode): HierTreeNode => {
     const h: HierTreeNode = {
       texts: [node.text],
-      // an assistant stays in the assistants' row whatever is under it: that is listed in its box
-      children: node.asst ? [] : (node.children ?? []).map(toHier),
+      children: (node.children ?? []).map(toHier),
       ...(node.asst ? { asst: true } : {}),
-      hierBranch: 'std',
+      // an item that chooses nothing has its row, as this app's definition sets it
+      hierBranch: node.hierBranch ?? 'std',
     }
     points.set(h, node)
     return h
@@ -761,20 +772,22 @@ function organizationChart(
       boxAspect: ORG.aspect,
       sibSp: ORG.apart,
       sp: ORG.apart,
-      trunkOff: 0.1,
-      hangIndent: 0.25,
+      // This app's definition has the line down leave the middle of the box (`begPts bCtr`)
+      // and hanging items start ORG_HUNG_IN in; PowerPoint's own lays its charts out nearer
+      trunkOff: officeMade ? 0.1 : 0.5,
+      hangIndent: officeMade ? 0.25 : ORG_HUNG_IN,
       fontMax: 65,
       asstPairs: true,
+      // right to left only the rows turn round: PowerPoint leaves assistants and hanging
+      // items at the side they have, so they are set at the other one before the mirror
+      swapSides: mirrored,
     },
     cx,
     cy,
   )
   if (!laid) return []
   const top = new Map(tree.map((node, i) => [node, i]))
-  const texts = laid.boxes.map((b) => {
-    const point = points.get(b.node)!
-    return point.asst ? nodeLines(point) : own(point)
-  })
+  const texts = laid.boxes.map((b) => own(points.get(b.node)!))
   const sizePt = fitTextPt(
     texts,
     (_s, i) => ({ cx: laid.boxes[i]!.w, cy: laid.boxes[i]!.h }),
@@ -808,7 +821,14 @@ export const REST_LAYOUT_NODES: Record<OwnRestKey, () => string> = {
 
 const LAY_OUT: Record<
   OwnRestKey,
-  (tree: readonly DgmDataNode[], cx: number, cy: number, face: Face) => LaidShape[]
+  (
+    tree: readonly DgmDataNode[],
+    cx: number,
+    cy: number,
+    face: Face,
+    mirrored?: boolean,
+    officeMade?: boolean,
+  ) => LaidShape[]
 > = {
   basicTimeline,
   targetList,
@@ -837,4 +857,8 @@ export const layOutRest = (
   cx: number,
   cy: number,
   face: Face,
-): LaidShape[] => LAY_OUT[layout](tree.length ? tree : blank(1), cx, cy, face)
+  /** the drawing is then shown as its mirror image */
+  mirrored = false,
+  /** the diagram has PowerPoint's own definition of the layout */
+  officeMade = false,
+): LaidShape[] => LAY_OUT[layout](tree.length ? tree : blank(1), cx, cy, face, mirrored, officeMade)

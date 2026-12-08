@@ -174,7 +174,9 @@ test('Form Design authors text, checkbox and signature fields that Done writes a
     await page.mouse.move(r2!.x + r2!.width + 10, r2!.y + r2!.height + 10, { steps: 6 })
     await page.mouse.up()
     await expect(layer.locator('.pdf-formdesign-field.is-selected')).toHaveCount(2)
-    await page.mouse.click(box.x + 500, box.y + 700)
+    // empty page, kept above the status bar however tall the chrome above the page is
+    const statusTop = (await page.locator('.status-bar').boundingBox())!.y
+    await page.mouse.click(box.x + 500, Math.min(box.y + 700, statusTop - 20))
     await expect(layer.locator('.pdf-formdesign-field.is-selected')).toHaveCount(0)
 
     await page.screenshot({ path: join(dir, 'form-design.png') })

@@ -127,4 +127,9 @@ describe('generateOutline', () => {
     expect(await result).toMatchObject({ ok: true })
     expect(asked).toHaveLength(1)
   })
+  it('asks once more when the answer came back empty', async () => {
+    const { asked, result } = run([{ error: 'EMPTY', errKind: 'empty' }, outline([page()])])
+    expect(await result).toMatchObject({ ok: true })
+    expect(asked).toHaveLength(2)
+  })
 })

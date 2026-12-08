@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const ko = {
+  appImageZoomIn: '확대',
+  appImageZoomOut: '축소',
+  appImageActualSize: '실제 크기',
+  appImageFitWindow: '창에 맞추기',
+  appImageCloseEsc: '닫기 (Esc)',
   redactMenuLabel: '선택한 부분을 AI에서 숨기기',
   redactDialogDesc:
     '선택한 내용은 그대로 두고 AI에게는 아래 자리표시자만 보냅니다. 이름을 붙이면 AI가 무엇을 뜻하는지 알 수 있습니다.',
@@ -169,7 +174,6 @@ export const ko = {
   appStatusRecordingUnavailable: '화면 녹화를 사용할 수 없습니다(권한 없음 또는 선택 취소됨)',
   appStatusTransitionAll: '전환 효과를 모든 슬라이드에 적용했습니다',
   appStatusTransitionSet: '전환 효과를 설정했습니다(PowerPoint 슬라이드 쇼에서 적용됨)',
-  appStatusAnimRemoved: '선택한 도형의 애니메이션을 제거했습니다',
   appStatusAnimSet:
     '애니메이션을 설정했습니다(슬라이드 쇼에서 단계별로 재생, PowerPoint에서도 적용됨)',
   appStatusAnimAdded: '애니메이션을 추가했습니다',
@@ -352,8 +356,17 @@ export const ko = {
   appCtxSetDefaultShape: '기본 도형으로 설정',
   appCtxSetDefaultTextBox: '기본 텍스트 상자 스타일로 설정',
   appCtxViewAltText: '대체 텍스트 보기…',
+  appCtxViewPicture: '그림 보기',
   appCtxChangeShape: '도형 모양 변경…',
   appCtxEditPoints: '점 편집',
+  appCtxPathAddPoint: '점 추가',
+  appCtxPathDeletePoint: '점 삭제',
+  appCtxPathOpen: '경로 열기',
+  appCtxPathClose: '경로 닫기',
+  appCtxPathSmoothPoint: '부드러운 점',
+  appCtxPathStraightPoint: '직선 점',
+  appCtxPathCornerPoint: '꼭짓점',
+  appCtxPathExitEditPoint: '점 편집 끝내기',
   appCtxGroup: '그룹',
   appCtxSaveAsPicture: '그림으로 저장…',
   appStatusPictureSaved: '그림을 {path}에 저장했습니다',

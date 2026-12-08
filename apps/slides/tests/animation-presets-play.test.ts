@@ -12,13 +12,19 @@ import {
   type PathSink,
 } from '../src/renderer/anim-draw'
 import {
-  ANIM_GALLERY,
   ANIM_STRIP,
   animGalleryEntries,
+  animGalleryFor,
   animGalleryLabel,
   animGalleryStrip,
+  type AnimSelectionText,
 } from '../src/renderer/anim-gallery'
-import { animDefaultDur, paintAnimations, sequenceItems } from '../src/renderer/animation-actions'
+import {
+  animDefaultDur,
+  animSelectionText,
+  paintAnimations,
+  sequenceItems,
+} from '../src/renderer/animation-actions'
 import {
   animClassOf,
   buildSteps,
@@ -40,125 +46,123 @@ const item = (
   ...o,
 })
 
-const names = (cls: 'entr' | 'emph' | 'exit') =>
-  ANIM_GALLERY[cls].map((s) => [
-    s.title ? en[s.title as keyof typeof en] : null,
+type Listed = Array<[string, string[]]>
+const names = (cls: 'entr' | 'emph' | 'exit', text: AnimSelectionText): Listed =>
+  animGalleryFor(cls, text).map((s) => [
+    en[s.title as keyof typeof en],
     s.entries.map((a) => en[a.label as keyof typeof en]),
   ])
 
-describe("the galleries list PowerPoint's effects under its names, in its order", () => {
-  it('Exit Effects, by category', () => {
-    expect(names('exit')).toEqual([
-      [
-        'Basic',
-        [
-          'Blinds',
-          'Checkerboard',
-          'Disappear',
-          'Dissolve Out',
-          'Fly Out',
-          'Peek Out',
-          'Random Bars',
-          'Shape',
-          'Split',
-          'Strips',
-          'Wedge',
-          'Wheel',
-          'Wipe',
-        ],
-      ],
-      ['Subtle', ['Contract', 'Fade', 'Swivel', 'Zoom']],
-      [
-        'Moderate',
-        [
-          'Center Revolve',
-          'Collapse',
-          'Float Out',
-          'Shrink & Turn',
-          'Sink Down',
-          'Spinner',
-          'Basic Zoom',
-          'Stretchy',
-        ],
-      ],
-      [
-        'Exciting',
-        [
-          'Boomerang',
-          'Bounce',
-          'Credits',
-          'Curve Down',
-          'Float',
-          'Pinwheel',
-          'Spiral Out',
-          'Basic Swivel',
-        ],
-      ],
-    ])
+// PowerPoint for Mac's expanded galleries with a plain shape selected, heading by heading
+const BASIC_IN =
+  'Appear|Blinds|Checkerboard|Dissolve In|Fly In|Peek In|Random Bars|Shape|Split|Strips|Wedge|Wheel|Wipe'
+const BASIC_OUT =
+  'Blinds|Checkerboard|Disappear|Dissolve Out|Fly Out|Peek Out|Random Bars|Shape|Split|Strips|Wedge|Wheel|Wipe'
+const PLAIN: Record<'entr' | 'emph' | 'exit', Listed> = {
+  entr: [
+    ['Basic', BASIC_IN.split('|')],
+    ['Subtle', ['Expand', 'Fade', 'Swivel', 'Zoom']],
+    [
+      'Moderate',
+      ['Center Revolve', 'Float In', 'Grow & Turn', 'Rise Up', 'Spinner', 'Basic Zoom', 'Stretch'],
+    ],
+    [
+      'Exciting',
+      'Boomerang|Bounce|Credits|Curve Up|Float|Pinwheel|Spiral In|Basic Swivel'.split('|'),
+    ],
+  ],
+  emph: [
+    ['Basic', ['Fill Color', 'Grow/Shrink', 'Line Color', 'Spin', 'Transparency']],
+    [
+      'Subtle',
+      'Complementary Color|Complementary Color 2|Contrasting Color|Darken|Desaturate|Lighten|Object Color|Pulse'.split(
+        '|',
+      ),
+    ],
+    ['Moderate', ['Color Pulse', 'Teeter']],
+    ['Exciting', ['Blink']],
+  ],
+  exit: [
+    ['Basic', BASIC_OUT.split('|')],
+    ['Subtle', ['Contract', 'Fade', 'Swivel', 'Zoom']],
+    [
+      'Moderate',
+      'Center Revolve|Collapse|Float Out|Shrink & Turn|Sink Down|Spinner|Basic Zoom|Stretchy'.split(
+        '|',
+      ),
+    ],
+    [
+      'Exciting',
+      'Boomerang|Bounce|Credits|Curve Down|Float|Pinwheel|Spiral Out|Basic Swivel'.split('|'),
+    ],
+  ],
+}
+const withExciting = (listed: Listed, exciting: string): Listed => [
+  ...listed.slice(0, 3),
+  ['Exciting', exciting.split('|')],
+]
+// the same with a shape that holds text selected: Entrance and Exit gain three, Emphasis none
+const WITH_TEXT: typeof PLAIN = {
+  entr: withExciting(
+    PLAIN.entr,
+    'Boomerang|Bounce|Credits|Curve Up|Drop|Flip|Float|Pinwheel|Spiral In|Basic Swivel|Whip',
+  ),
+  emph: PLAIN.emph,
+  exit: withExciting(
+    PLAIN.exit,
+    'Boomerang|Bounce|Credits|Curve Down|Drop|Flip|Float|Pinwheel|Spiral Out|Basic Swivel|Whip',
+  ),
+}
+// and the Emphasis gallery with a text box selected
+const TEXT_BOX_EMPH: Listed = [
+  ['Basic', ['Fill Color', 'Font Color', 'Grow/Shrink', 'Line Color', 'Spin', 'Transparency']],
+  [
+    'Subtle',
+    'Bold Flash|Brush Color|Complementary Color|Complementary Color 2|Contrasting Color|Darken|Desaturate|Lighten|Object Color|Pulse|Underline'.split(
+      '|',
+    ),
+  ],
+  ['Moderate', ['Color Pulse', 'Grow With Color', 'Shimmer', 'Teeter']],
+  ['Exciting', ['Blink', 'Bold Reveal', 'Wave']],
+]
+
+describe("the galleries list PowerPoint's effects under its headings and names, in its order", () => {
+  it('with a shape that has no text selected', () => {
+    for (const cls of ['entr', 'emph', 'exit'] as const) {
+      expect(names(cls, 'none'), cls).toEqual(PLAIN[cls])
+    }
   })
 
-  it('Entrance and Emphasis Effects', () => {
-    expect(names('entr')).toEqual([
-      [
-        null,
-        [
-          'Appear',
-          'Blinds',
-          'Checkerboard',
-          'Dissolve In',
-          'Fly In',
-          'Peek In',
-          'Random Bars',
-          'Shape',
-          'Split',
-          'Strips',
-          'Wedge',
-          'Wheel',
-          'Wipe',
-          'Expand',
-          'Fade',
-          'Swivel',
-          'Zoom',
-          'Center Revolve',
-          'Float In',
-          'Grow & Turn',
-          'Rise Up',
-          'Spinner',
-          'Basic Zoom',
-          'Stretch',
-          'Boomerang',
-          'Bounce',
-          'Credits',
-          'Curve Up',
-          'Float',
-          'Pinwheel',
-          'Spiral In',
-          'Basic Swivel',
-        ],
-      ],
-    ])
-    expect(names('emph')).toEqual([
-      [
-        null,
-        [
-          'Fill Color',
-          'Grow/Shrink',
-          'Line Color',
-          'Spin',
-          'Transparency',
-          'Complementary Color',
-          'Complementary Color 2',
-          'Contrasting Color',
-          'Darken',
-          'Desaturate',
-          'Lighten',
-          'Object Color',
-          'Pulse',
-          'Color Pulse',
-          'Teeter',
-        ],
-      ],
-    ])
+  it('with a shape that holds text: Drop, Flip and Whip join Entrance and Exit', () => {
+    for (const cls of ['entr', 'emph', 'exit'] as const) {
+      expect(names(cls, 'text'), cls).toEqual(WITH_TEXT[cls])
+    }
+  })
+
+  it('with a text box: the eight text effects join Emphasis', () => {
+    expect(names('emph', 'textBox')).toEqual(TEXT_BOX_EMPH)
+    expect(names('entr', 'textBox')).toEqual(WITH_TEXT.entr)
+    expect(names('exit', 'textBox')).toEqual(WITH_TEXT.exit)
+  })
+
+  it('the selection is a text box, a shape with text, or neither: every selected object counts', () => {
+    const line = (text: string) => ({ runs: [{ text }] })
+    const nodes = [
+      { sourceId: 'box', type: 'text', text: { lines: [line('Title')] } },
+      { sourceId: 'shape', type: 'shape', text: { lines: [line('Label')] } },
+      { sourceId: 'bare', type: 'shape' },
+      { sourceId: 'blank', type: 'text', text: { lines: [line(' ')] } },
+      { sourceId: 'pic', type: 'picture' },
+      { sourceId: 'grp', type: 'group', children: [{ sourceId: 'in', type: 'text' }] },
+    ]
+    const of = (...selectedIds: string[]) =>
+      animSelectionText({ slides: [{ nodes }], current: 0, selectedIds } as never)
+    expect(of('box')).toBe('textBox')
+    expect(of('shape')).toBe('text')
+    expect(['bare', 'blank', 'pic', 'grp', 'in'].map((id) => of(id))).toEqual(Array(5).fill('none'))
+    expect(of('box', 'shape')).toBe('text')
+    expect(of('box', 'pic')).toBe('none')
+    expect(of()).toBe('none')
   })
 
   it('every entry is an effect of its gallery, listed once; every preset has a name', () => {
@@ -181,6 +185,10 @@ describe("the galleries list PowerPoint's effects under its names, in its order"
     expect(strip).toHaveLength(ANIM_STRIP)
     expect(strip.at(-1)).toBe('pinwheel')
     expect(animGalleryStrip('exit', 'pinwheel').map((a) => a.kind)).not.toContain('pinwheel')
+    // a text effect on the strip only where the selection takes it, or when it is the one in use
+    expect(animGalleryStrip('emph', null, 'textBox')[1]!.kind).toBe('fontColor')
+    expect(animGalleryStrip('emph', null, 'text').map((a) => a.kind)).not.toContain('fontColor')
+    expect(animGalleryStrip('emph', 'wave', 'none').at(-1)!.kind).toBe('wave')
   })
 })
 
@@ -468,6 +476,11 @@ describe('the font style an effect gives a text', () => {
       type: 'shape',
       fill: { kind: 'solid', color: '#4472C4' },
       stroke: { color: '#000000', widthPx: 1 },
+      fillOverlay: { kind: 'solid', color: '#00000040' },
+      shadePathData: 'M0 0L10 0',
+      extrusion: { faces: [] },
+      shadow: { color: '#000000' },
+      glow: { color: '#FFC000' },
       text: { lines: [{ top: 0, height: 24, runs: [run(10, 20, 'One')] }] },
     } as never
     const under = withoutText(filled) as unknown as {
@@ -483,6 +496,9 @@ describe('the font style an effect gives a text', () => {
     }
     expect(letters.fill).toEqual({ kind: 'none' })
     expect(letters.stroke).toBeUndefined()
+    // what the shape is shaded, deepened and shadowed with is drawn once, under the letters
+    for (const part of ['fillOverlay', 'shadePathData', 'extrusion', 'shadow', 'glow'])
+      expect(letters).toMatchObject({ [part]: undefined })
     expect(letters.text.lines[0]!.runs).toHaveLength(1)
   })
 

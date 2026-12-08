@@ -100,9 +100,16 @@ export async function printPdf(
   doc: PDFDocumentProxy,
   pages?: number[],
   job?: PrintJobOptions,
+  options: {
+    /** Print in grayscale, for the raster route (a named queue also gets color: false) */
+    grayscale?: boolean
+    /** laid-out sheets (booklet, multiple pages per sheet): the system dialog opens on
+     *  their paper and orientation instead of Letter portrait */
+    sheetPaper?: boolean
+  } = {},
 ): Promise<void> {
   const root = document.createElement('div')
-  root.className = 'pdf-print-root'
+  root.className = options.grayscale ? 'pdf-print-root grayscale' : 'pdf-print-root'
   const canvas = document.createElement('canvas')
   // Integer-only: a float (1.5) passes the range check but pdf.js getPage
   // throws on it, aborting the whole job in the measure pass below.
@@ -193,6 +200,12 @@ export async function printPdf(
   canvas.width = 0
   canvas.height = 0
   document.body.appendChild(root)
+  const paper =
+    options.sheetPaper && !job && firstPageSizeIn ? document.createElement('style') : null
+  if (paper && firstPageSizeIn) {
+    paper.textContent = `@page { size: ${firstPageSizeIn.width}in ${firstPageSizeIn.height}in; margin: 0 }`
+    document.head.appendChild(paper)
+  }
   try {
     await Promise.all([...root.querySelectorAll('img')].map((img) => img.decode()))
     if (job) {
@@ -206,5 +219,6 @@ export async function printPdf(
     }
   } finally {
     root.remove()
+    paper?.remove()
   }
 }

@@ -21,6 +21,7 @@ import { tableRowGridCols } from '@genoffice/pptx-engine/table-grid'
 import {
   elementDurableId,
   elementAspectLocked,
+  canGroupElement,
   elementLocked,
   groupChildDurableId,
 } from '@genoffice/pptx-engine/identity'
@@ -39,6 +40,7 @@ import type {
   RenderNode,
   ShapeRenderNode,
   PictureRenderNode,
+  RenderInkStroke,
   GroupRenderNode,
   TableRenderNode,
   TableCellRender,
@@ -76,7 +78,9 @@ import {
 } from './preset-geometry'
 import {
   bevelMaterialFaceColor,
+  isSheerColor,
   buildBevelFaces,
+  wireframeOutline,
   buildExtrusion,
   contourUnderlay,
   outlinePath,
@@ -254,7 +258,7 @@ function buildNode(
   parentOffset: ParentPlacement,
   parentGroup?: SlideElement,
 ): RenderNode | null {
-  const node = buildNodeInner(el, vp, metrics, media, defaultEaLang, parentOffset)
+  const node = buildNodeInner(el, vp, metrics, media, defaultEaLang, parentOffset, parentGroup)
   // Durable id attached centrally so every node kind (charts and placeholder
   // chips included) carries it — the AI projection prefers it over sourceId.
   // Group children resolve through the parent's bytes (their creationId lives
@@ -264,6 +268,8 @@ function buildNode(
     if (durable) node.durableId = durable
     if (elementLocked(el, parentGroup)) node.locked = true
     if (elementAspectLocked(el, parentGroup)) node.aspectLocked = true
+    if (!parentGroup && el.anchor?.originalXml.startsWith('<mc:') && !canGroupElement(el))
+      node.noGroup = true
   }
   return node
 }
@@ -275,6 +281,7 @@ function buildNodeInner(
   media: MediaResolver | undefined,
   defaultEaLang: DefaultEaLang,
   parentOffset: ParentPlacement,
+  topGroup?: SlideElement,
 ): RenderNode | null {
   const box = placeTransform(el.transform, vp, parentOffset)
   switch (el.type) {
@@ -284,7 +291,7 @@ function buildNodeInner(
     case 'picture':
       return buildPicture(el as PictureElement, box, vp, media)
     case 'group':
-      return buildGroup(el as GroupElement, box, vp, metrics, media, defaultEaLang)
+      return buildGroup(el as GroupElement, box, vp, metrics, media, defaultEaLang, topGroup)
     case 'table':
       return buildTable(el as TableElement, box, vp, metrics, media, defaultEaLang)
     case 'chart': {
@@ -518,6 +525,7 @@ function buildShape(
       ...(el.stroke?.tailEnd
         ? { tailEnd: resolveArrowEnd(el.stroke.tailEnd, strokeWidth, vp.scale) }
         : {}),
+      ...(el.connection?.start || el.connection?.end ? { connected: true as const } : {}),
     }
     node.box = { ...box, flipH: false, flipV: false }
   } else if (el.presetGeometry && el.presetGeometry !== 'rect') {
@@ -566,6 +574,8 @@ function buildShape(
   return node
 }
 
+const QUARTER_POINT_EMU = 3175
+
 /**
  * scene3d/sp3d: a camera with only an in-plane revolution spins the flat shape;
  * anything with a real 3D rotation or extrusion depth gets meshed, projected and
@@ -595,11 +605,46 @@ function applyScene3D(el: TextElement, node: ShapeRenderNode, vp: Viewport): voi
   const frontColor = frontSolid ?? gradientMid ?? '#FFFFFF'
   if (spin != null) {
     if (spin !== 0) node.box = { ...node.box, rotationDeg: node.box.rotationDeg + spin }
+    const outline = outlinePath(rings)
+    // The shape's outline with its fill and line, as faces
+    const flatFaces = (casterColor?: string): ExtrusionRender => ({
+      faces: [
+        {
+          path: outline,
+          color: node.fill.kind === 'solid' ? node.fill.color : frontColor,
+          ...(fill.kind !== 'solid' ? { front: true } : {}),
+        },
+        ...(node.stroke
+          ? [
+              {
+                path: outline,
+                color: 'transparent',
+                stroke: node.stroke.color,
+                strokeWidthPx: node.stroke.widthPx,
+                outline: true as const,
+              },
+            ]
+          : []),
+      ],
+      shadowPath: outline,
+      flat: true,
+      ...(casterColor ? { casterColor } : {}),
+    })
+    let caster: string | undefined
+    // Straight on a wireframe has no face: its outline as hairlines, and the whole shadow
+    if (scene.material === 'legacyWireframe' && depthPx <= 0 && fill.kind !== 'none') {
+      node.extrusion = wireframeOutline(outline, frontColor, {
+        ...(node.stroke
+          ? { strokeColor: node.stroke.color, strokeWidthPx: node.stroke.widthPx }
+          : {}),
+        hairlinePx: emuToPx(QUARTER_POINT_EMU, vp.scale),
+      })
+    }
     // Straight-on shape with a top bevel and no depth (SmartArt "Polished"/3D styles):
     // rig-shaded bands around the outline plus the (material-tinted) flat face. The rig
     // tints the face even when no bands are drawn (no bevel, or a rig without a band
     // calibration).
-    if (depthPx <= 0 && fill.kind !== 'none') {
+    else if (depthPx <= 0 && fill.kind !== 'none') {
       const bev = scene.bevelTop
         ? buildBevelFaces({
             rings,
@@ -617,38 +662,27 @@ function applyScene3D(el: TextElement, node: ShapeRenderNode, vp: Viewport): voi
       if (bev) node.extrusion = bev
       else if (fill.kind === 'solid') {
         const tinted = bevelMaterialFaceColor(fill.color, scene)
-        if (tinted !== fill.color) node.fill = { ...fill, color: tinted }
+        if (tinted !== fill.color) {
+          node.fill = { ...fill, color: tinted }
+          // a see-through material dims the face, not the shadow under it
+          if (isSheerColor(tinted) && tinted.slice(7) !== fill.color.slice(7).toLowerCase())
+            caster = fill.color
+        }
       }
+      if (caster && (node.shadow || node.glow)) node.extrusion = flatFaces(caster)
     }
     // A contour is drawn straight on too. Laid under the shape's flat faces; where the
     // shape has none of its own, its outline with its fill and line stands for them.
     if (scene.contour && scene.contour.wEmu > 0 && fill.kind !== 'none') {
       const contour = { wPx: emuToPx(scene.contour.wEmu, vp.scale), color: scene.contour.color }
-      const outline = outlinePath(rings)
-      const solid = node.fill.kind === 'solid' ? node.fill.color : frontColor
-      const flat: ExtrusionRender = node.extrusion ?? {
-        faces: [
-          { path: outline, color: solid, ...(fill.kind !== 'solid' ? { front: true } : {}) },
-          ...(node.stroke
-            ? [
-                {
-                  path: outline,
-                  color: 'transparent',
-                  stroke: node.stroke.color,
-                  strokeWidthPx: node.stroke.widthPx,
-                },
-              ]
-            : []),
-        ],
-        shadowPath: outline,
-        flat: true,
-      }
+      const flat = node.extrusion ?? flatFaces(caster)
       node.extrusion = { ...flat, faces: [contourUnderlay(outline, contour), ...flat.faces] }
     }
     return
   }
   // PowerPoint colors the extruded walls with the outline color when one exists, else the fill.
   const sideColor = scene.extrusionColor ?? node.stroke?.color ?? frontColor
+  const cast = planeShadowOffset(node)
   const ext = buildExtrusion({
     rings,
     w: box.w,
@@ -681,8 +715,24 @@ function applyScene3D(el: TextElement, node: ShapeRenderNode, vp: Viewport): voi
       : {}),
     ...(node.stroke ? { strokeColor: node.stroke.color, strokeWidthPx: node.stroke.widthPx } : {}),
     ...(fill.kind !== 'solid' ? { frontUsesFill: true } : {}),
+    ...(cast ? { shadowOffset: cast } : {}),
+    hairlinePx: emuToPx(QUARTER_POINT_EMU, vp.scale),
   })
   if (ext) node.extrusion = ext
+}
+
+/**
+ * A plain outer shadow's offset in the shape's own frame: the turn and flips of the box taken
+ * out, so that straight on it falls where the slide's own axes put it.
+ */
+function planeShadowOffset(node: ShapeRenderNode): { x: number; y: number } | undefined {
+  const s = node.shadow
+  if (!s || s.inner || s.scaleX != null || s.scaleY != null || s.skewXDeg || s.skewYDeg)
+    return undefined
+  const a = (-node.box.rotationDeg * Math.PI) / 180
+  const x = s.offsetX * Math.cos(a) - s.offsetY * Math.sin(a)
+  const y = s.offsetX * Math.sin(a) + s.offsetY * Math.cos(a)
+  return { x: node.box.flipH ? -x : x, y: node.box.flipV ? -y : y }
 }
 
 /** Picture shape geometry -> three clip channels (same preset implementation as shape geometry). */
@@ -726,6 +776,26 @@ function pictureRings(
   if (preset === 'ellipse' || !clip.pathData) return [ellipseRing(box.w, box.h, 96)]
   const rings = flattenSvgPath(clip.pathData)
   return rings.length ? rings : rect
+}
+
+/** The ink's strokes where the box now is: the frame they were read in follows the element. */
+function inkStrokes(el: PictureElement, box: PlacedBox, vp: Viewport): RenderInkStroke[] {
+  const { frame, pad, traces } = el.ink!
+  const t = el.transform.offset
+  const kx = box.w / (t.cx || 1)
+  const ky = box.h / (t.cy || 1)
+  const sx = Math.max(0, t.cx - pad.x * 2) / (frame.cx || 1)
+  const sy = Math.max(0, t.cy - pad.y * 2) / (frame.cy || 1)
+  return traces.map((trace) => ({
+    color: trace.color,
+    widthPx: emuToPx(trace.width, vp.scale),
+    heightPx: emuToPx(trace.height, vp.scale),
+    ...(trace.highlighter ? { highlighter: true as const } : {}),
+    brush: { width: trace.width, height: trace.height },
+    points: trace.points.map((v, i) =>
+      i % 2 ? (pad.y + (v - frame.y) * sy) * ky : (pad.x + (v - frame.x) * sx) * kx,
+    ),
+  }))
 }
 
 function buildPicture(
@@ -793,6 +863,7 @@ function buildPicture(
     ...(el.softEdge ? { softEdgePx: emuToPx(el.softEdge, vp.scale) } : {}),
     ...(el.media ? { media: el.media.kind } : {}),
     ...(el.model3d ? { model3d: { ...el.model3d.rot } } : {}),
+    ...(el.ink ? { ink: inkStrokes(el, box, vp) } : {}),
     ...(el.redact ? { redact: el.redact } : {}),
     ...(el.name ? { name: el.name } : {}),
     ...(el.descr ? { descr: el.descr } : {}),
@@ -829,6 +900,8 @@ function buildGroup(
   metrics: FontMetricsProvider,
   media: MediaResolver | undefined,
   defaultEaLang: DefaultEaLang,
+  // a member's lock list and creation id are read from the bytes of its top-level group
+  topGroup: SlideElement = el,
 ): GroupRenderNode {
   // Child coordinate system: child element EMU coords are based on <a:chOff>/<a:chExt>.
   // The size difference between the group box and the child coordinate system (the group
@@ -858,7 +931,7 @@ function buildGroup(
 
   const children: RenderNode[] = []
   for (const child of el.children ?? []) {
-    const c = buildNode(child, vp, metrics, media, defaultEaLang, parentOffset, el)
+    const c = buildNode(child, vp, metrics, media, defaultEaLang, parentOffset, topGroup)
     if (c) children.push(c)
   }
   return {

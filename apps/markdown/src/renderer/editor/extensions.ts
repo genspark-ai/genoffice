@@ -8,6 +8,8 @@ import { ReactNodeViewRenderer } from '@tiptap/react'
 import { Placeholder } from '@tiptap/extensions'
 import { CodeBlockView } from './CodeBlockView'
 import { ImageAwareLink, LocalImage } from './localImage'
+import { HtmlAnchor } from './htmlAnchor'
+import { LinkFollow, type LinkFollowOptions } from './linkFollow'
 import { BlockDragHandle } from './blockDragHandle'
 import { BlockKeymap } from './blockKeymap'
 import { AiHighlight } from './aiHighlight'
@@ -62,6 +64,8 @@ export interface BuildExtensionsOptions {
    * reaching for the filesystem.
    */
   wikiLink?: Partial<WikiLinkOptions>
+  openExternal?: (url: string) => void
+  onLinkUnfollowed?: LinkFollowOptions['onUnfollowed']
   /**
    * Copy-link-to-block. Omitted in tests and headless paths: the command then
    * reports to no one and writes to whatever clipboard the environment has.
@@ -152,6 +156,15 @@ export function buildExtensions(options: BuildExtensionsOptions): AnyExtension[]
     LocalImage,
     // links open externally via main-process guard
     ImageAwareLink.configure({ openOnClick: false }),
+    LinkFollow.configure({
+      ...(options.wikiLink?.getDocumentPath && {
+        getDocumentPath: options.wikiLink.getDocumentPath,
+      }),
+      ...(options.wikiLink?.onOpen && { onOpen: options.wikiLink.onOpen }),
+      ...(options.openExternal && { openExternal: options.openExternal }),
+      ...(options.onLinkUnfollowed && { onUnfollowed: options.onLinkUnfollowed }),
+    }),
+    HtmlAnchor,
     WikiLink,
     WikiEmbed,
     // GFM footnotes: `[^1]` references and `[^1]: text` definitions (see footnote.ts)

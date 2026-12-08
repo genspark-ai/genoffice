@@ -5,6 +5,7 @@ import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-doc
 import { blocksToPmDoc, pmDocToSavePlan, type PmNode } from '../src/renderer/editor/convert'
 import { executeTool } from '../src/renderer/ai/tools'
 import { runUiOps } from '../src/renderer/ai/ops'
+import { applyIndentDrag } from '../src/renderer/components/Ruler'
 
 /**
  * Indent edits on paragraphs laid out with character-unit indents
@@ -156,6 +157,73 @@ describe('character-unit indents: saving an indent edit', () => {
       charIndents: { firstLine: 300 },
       directCharIndents: { firstLine: 300 },
     })
+  })
+})
+
+describe('character-unit indents: an absolute edit on a paragraph that has its own', () => {
+  async function reloadThird(editor: Editor, parsed: Awaited<ReturnType<typeof parseDocx>>) {
+    const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+    return (await parseDocx(await saveDocx(parsed, plan.saveBlocks))).blocks[2].format
+  }
+
+  it('the ruler’s first-line marker replaces the character unit', async () => {
+    const { editor, parsed } = await openEditor()
+    const drag = applyIndentDrag(
+      'firstLine',
+      { left: 0, right: 0, firstLine: 480 },
+      1440 + 720,
+      { left: 1440, right: 10800, inCell: false },
+      12240,
+    )
+    expect(drag.attrs).toEqual({ indentFirstLine: 720 })
+    runUiOps(editor, [
+      { op: 'setParagraphAttrs', target: { blockIndexes: [2] }, attrs: { ...drag.attrs } },
+    ])
+    expect(editor.state.doc.child(2).attrs).toMatchObject({
+      indentFirstLine: 720,
+      indentFirstLineChars: null,
+    })
+    expect(await reloadThird(editor, parsed)).toEqual({ indentFirstLine: 720 })
+  })
+
+  it('the model’s first-line indent replaces the character unit', async () => {
+    const { editor, parsed } = await openEditor()
+    const exec = await executeTool(
+      editor,
+      {
+        id: 't',
+        name: 'apply_ops',
+        input: {
+          ops: [{ op: 'setParagraphFormat', target: { blockIndexes: [2] }, indentFirstLine: 360 }],
+        },
+      },
+      NUM_IDS,
+    )
+    expect(exec.isError).toBeFalsy()
+    expect(await reloadThird(editor, parsed)).toEqual({ indentFirstLine: 360 })
+  })
+
+  it('a hanging indent step replaces the character unit', async () => {
+    const { editor, parsed } = await openEditor()
+    runUiOps(editor, [{ op: 'stepHangingIndent', target: { blockIndexes: [2] }, delta: 1 }])
+    expect(editor.state.doc.child(2).attrs).toMatchObject({
+      indentLeft: 720,
+      indentFirstLine: -720,
+      indentFirstLineChars: null,
+    })
+    expect(await reloadThird(editor, parsed)).toEqual({ indentLeft: 720, indentFirstLine: -720 })
+  })
+
+  it('a patch that names the character unit keeps it', async () => {
+    const { editor } = await openEditor()
+    runUiOps(editor, [
+      {
+        op: 'setParagraphAttrs',
+        target: { blockIndexes: [2] },
+        attrs: { indentFirstLine: 720, indentFirstLineChars: 300 },
+      },
+    ])
+    expect(editor.state.doc.child(2).attrs.indentFirstLineChars).toBe(300)
   })
 })
 

@@ -3,8 +3,11 @@ import type { Lang } from '@genoffice/i18n'
 import type { AiSettings, AiStreamChunk, AiStreamRequest } from '@genoffice/ai-provider'
 import type { PrintDuplex, PrintJobOptions, PrinterInfo } from '@genoffice/electron-utils/print-job'
 import type { PrinterOption } from '@genoffice/electron-utils/printer-options'
+import type { PrintLayout } from './print-layout'
 export type { PrintDuplex, PrintJobOptions, PrinterInfo }
 export type { PrinterOption }
+export type { PaperSize } from '@genoffice/electron-utils/paper-sizes'
+import type { PaperSize } from '@genoffice/electron-utils/paper-sizes'
 
 /** largest slice readFileChunk hands over IPC; the renderer loops over them */
 export const PDF_READ_CHUNK_BYTES = 8 * 1024 * 1024
@@ -24,6 +27,7 @@ export const PDF_CHANNELS = {
   isUntitled: 'pdf:is-untitled',
   validateTextEdits: 'pdf:validate-text-edits',
   listEditFonts: 'pdf:list-edit-fonts',
+  listFontFamilies: 'pdf:list-font-families',
   canDrawText: 'pdf:can-draw-text',
   listPageImages: 'pdf:list-page-images',
   listStaticFormFills: 'pdf:list-static-form-fills',
@@ -68,6 +72,11 @@ export const PDF_CHANNELS = {
   printRequest: 'pdf:print-request',
   print: 'pdf:print',
   printFile: 'pdf:print-file',
+  printImposed: 'pdf:print-imposed',
+  imposePrint: 'pdf:impose-print',
+  saveImposedPdf: 'pdf:save-imposed-pdf',
+  paperSizes: 'pdf:paper-sizes',
+  printerDuplex: 'pdf:printer-duplex',
   printerOptions: 'pdf:printer-options',
   printers: 'pdf:printers',
   fileRenamed: 'pdf:file-renamed',
@@ -473,7 +482,8 @@ export interface TextEditInput {
     bold?: boolean
     italic?: boolean
   }[]
-  /** User-chosen rebuild font (EDIT_FONTS id); absent = keep the original font (embedded
+  /** User-chosen rebuild font (EDIT_FONTS id, or an installed family as systemFontId
+      gives it); absent = keep the original font (embedded
       subset when it covers the replacement, else the same-named installed font, else
       fallback). An explicit id is honored only when the face's cmap covers the whole
       replacement (else fallback) */
@@ -562,6 +572,16 @@ export interface TextEditValidation {
     own face is a same-color fill+stroke (advances unchanged, layout survives); only an
     explicit edit font loads a real bold face. Shared by the engine and the preview. */
 export const SYNTHETIC_BOLD_STROKE_EM = 0.035
+
+/** Font id of an installed family ('sys:Inter'): the edit draws it through the
+    system font index, at the weight and slant the bold/italic toggles ask for */
+const SYSTEM_FONT_PREFIX = 'sys:'
+export const systemFontId = (family: string): string => `${SYSTEM_FONT_PREFIX}${family}`
+/** The family a system font id names; null for an EDIT_FONTS id */
+export const systemFontFamily = (id: string): string | null =>
+  id.startsWith(SYSTEM_FONT_PREFIX) && id.length > SYSTEM_FONT_PREFIX.length
+    ? id.slice(SYSTEM_FONT_PREFIX.length)
+    : null
 
 export const EDIT_FONTS = [
   { id: 'arial', label: 'Arial', css: "Arial, 'Helvetica Neue', sans-serif" },
@@ -942,6 +962,14 @@ export type MergePdfResult =
   | { ok: true; canceled: true }
   | { ok: false; error: string }
 
+/** A print-dialog page layout (Page Sizing & Handling) applied to the
+ *  flushed file: `pages` are 1-based file pages, undefined = the whole document */
+export interface ImposePrintRequest {
+  path: string
+  pages?: number[]
+  layout: PrintLayout
+}
+
 /** N-up imposition (WPS "merge pages"): every perSheet pages onto one sheet, saved as a new file */
 export interface MergePagesRequest {
   path: string
@@ -1154,6 +1182,8 @@ export interface PdfApi {
   validateTextEdits(request: ValidateTextEditsRequest): Promise<TextEditValidation[]>
   /** EDIT_FONTS ids whose font file exists on this machine */
   listEditFonts(): Promise<string[]>
+  /** Every installed font family, for the text-edit font menu */
+  listFontFamilies(): Promise<string[]>
   /** Whether any embeddable font on this machine can draw `text` (insert-time gate:
       the preview renders with browser fallback, which proves nothing about save) */
   canDrawText(text: string, font?: string, bold?: boolean, italic?: boolean): Promise<boolean>
@@ -1251,6 +1281,24 @@ export interface PdfApi {
   printFile(
     job: PrintJobOptions & { path: string; pages?: number[] },
   ): Promise<{ ok: boolean; error?: string }>
+  /** macOS CUPS route for a page layout: main lays the sheets out (vector) and
+   *  spools them through lp */
+  printImposed(job: PrintJobOptions & ImposePrintRequest): Promise<{ ok: boolean; error?: string }>
+  /** The laid-out sheets as a PDF the view may read (a per-view temp file), for the
+   *  raster print route */
+  imposePrint(
+    request: ImposePrintRequest,
+  ): Promise<{ ok: true; path: string } | { ok: false; error: string }>
+  /** The laid-out sheets saved as a new PDF in the default save folder, then opened */
+  saveImposedPdf(
+    request: ImposePrintRequest & { suggestedName: string },
+  ): Promise<{ ok: true; savedPath: string } | { ok: false; error: string }>
+  /** the papers a queue offers and its default paper, for Page Setup ('' = the system's
+   *  default printer, '*' = any printer: the standard papers) */
+  paperSizes(queue: string): Promise<{ sizes: PaperSize[]; defaultName?: string }>
+  /** whether a queue prints two-sided by itself ('' = the system's default printer);
+   *  null where it cannot be told (other platforms, no driver data) */
+  printerDuplex(queue: string): Promise<boolean | null>
   /** installed printers for the in-app print dialog */
   listPrinters(): Promise<PrinterInfo[]>
   /** the driver option groups a queue advertises (quality, color, media type),

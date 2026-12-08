@@ -83,8 +83,9 @@ export const ko = {
   dlgQueriesKindOther: '데이터 연결',
   dlgQueriesLoaded: '{rows}행 → {target}',
   dlgQueriesConnectionOnly: '연결만',
+  dlgQueriesRefresh: '새로 고침',
   dlgQueriesNote:
-    '쿼리 새로 고침은 아직 지원되지 않습니다. 쿼리는 파일에 그대로 남아 Excel에서 새로 고칠 수 있으며, 표시되는 행은 마지막으로 저장된 결과입니다.',
+    '여기서 새로 고침할 수 없는 쿼리는 파일에 그대로 유지되므로 Excel에서 새로 고칠 수 있습니다.',
   dlgQueriesGoHint: '클릭하면 불러온 행을 선택합니다',
   dlgQueriesError: '통합 문서의 연결을 읽을 수 없습니다: {error}',
   dlgPasteSpecialTitle: '선택하여 붙여넣기',
@@ -641,6 +642,7 @@ export const ko = {
   dlgPrintCopies: '매수',
   dlgPrintCollate: '한 부씩 인쇄',
   dlgPrintDuplex: '양면 인쇄',
+  dlgPrintDuplexDefault: '프린터 기본값',
   dlgPrintDuplexOff: '끄기',
   dlgPrintDuplexLong: '긴 쪽으로 넘김',
   dlgPrintDuplexShort: '짧은 쪽으로 넘김',

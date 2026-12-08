@@ -229,6 +229,14 @@ function removeUnreferencedOwnedParts(
   }
 }
 
+/** Collect the given owned parts that no retained package part points at any more. */
+export function collectUnreferencedOwnedParts(
+  archive: PackageArchive,
+  candidates: Iterable<string>,
+): ResourceCleanupStats {
+  return removeUnreferencedOwnedParts(archive, candidates)
+}
+
 /**
  * Remove selected relationship rows and collect their now-unreferenced owned
  * targets. The package graph is rebuilt after the rows are removed, so another

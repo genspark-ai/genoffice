@@ -9,7 +9,6 @@ import {
   DGM_COLOR_CHOICES,
   type DgmColorChoice,
 } from '../../../../packages/pptx-engine/src/dgm-colors'
-import { dgmLayoutTakesDirection } from '../../../../packages/pptx-engine/src/dgm-direction'
 import { canEditDgmNode } from '../../../../packages/pptx-engine/src/dgm-nodes'
 import {
   DGM_QUICK_STYLES,
@@ -150,12 +149,6 @@ export function colorChoiceSwatches(
   }
 }
 
-/** Whether Right to Left changes anything for the diagram's layout */
-export const takesDirection = (node: DiagramNode): boolean =>
-  !node.smartArt.textOnly &&
-  !!node.smartArt.layout &&
-  dgmLayoutTakesDirection(node.smartArt.layout as Parameters<typeof dgmLayoutTakesDirection>[0])
-
 /** One item picked inside the selected diagram, by its place in the tree */
 export interface SmartArtPick {
   sourceId: string
@@ -258,50 +251,132 @@ export interface SmartArtPromptLine {
   fontSize: number
 }
 
+type TextShape = { box: { x: number; y: number; w: number; h: number }; text: RenderTextLayout }
+
+/** The shape that draws the text of the item whose box is `n`: one of its own, inside the box */
+function textShapeIn(
+  node: DiagramNode,
+  n: { x: number; y: number; w: number; h: number },
+): TextShape | undefined {
+  return node.children.find((c) => {
+    const b = c.box
+    return (
+      !!(c as { text?: RenderTextLayout }).text &&
+      b.x >= n.x - 1 &&
+      b.y >= n.y - 1 &&
+      b.x + b.w <= n.x + n.w + 1 &&
+      b.y + b.h <= n.y + n.h + 1
+    )
+  }) as TextShape | undefined
+}
+
+interface SharedPara {
+  top: number
+  bottom: number
+  height: number
+  align?: string
+  marL: number
+  /** nothing is drawn on its first line */
+  blank: boolean
+}
+
 /**
- * Where `[Text]` goes for an empty item whose shape lists what is under it too: on the
- * shape's first line, which is the item's own. Read from the drawn shape's text layout;
- * a shape whose first line is not an empty one of its own is left to the Text Pane.
+ * The paragraphs of a shape that lists the item at `path` and, in outline order, everything
+ * under it, told apart item by item. Null when the two counts differ: the lines cannot be
+ * told apart then.
  */
-export function emptySmartArtFirstLines(node: DiagramNode | null): SmartArtPromptLine[] {
-  if (!node) return []
-  const textAt = (path: readonly number[]): string | undefined => {
-    let list: readonly SmartArtTextItem[] | undefined = node.smartArt.items
-    let item: SmartArtTextItem | undefined
-    for (const i of path) {
-      item = list?.[i]
-      list = item?.children
-    }
-    return item?.text
+function sharedShapeLines(
+  node: DiagramNode,
+  path: readonly number[],
+  text: RenderTextLayout,
+): Array<{
+  line: OutlineLine
+  from: number
+  count: number
+  first: SharedPara
+  last: SharedPara
+}> | null {
+  const under = outlineLines(node.smartArt.items, node.smartArt.ids).filter(
+    (l) => l.path.length >= path.length && path.every((v, i) => l.path[i] === v),
+  )
+  const paras: SharedPara[] = []
+  for (const line of text.lines) {
+    const last = paras[paras.length - 1]
+    if (line.paraStart === false && last) last.bottom = line.top + line.height
+    else
+      paras.push({
+        top: line.top,
+        bottom: line.top + line.height,
+        height: line.height,
+        marL: line.marLPx ?? 0,
+        blank: !line.runs.some((r) => r.text.trim()),
+        ...(line.align ? { align: line.align } : {}),
+      })
   }
+  // an item has a paragraph for each of its own, or one when its breaks are inside a paragraph
+  const own = under.map((l) => l.text.split('\n').length)
+  const spans =
+    own.reduce((sum, n) => sum + n, 0) === paras.length
+      ? own
+      : under.length === paras.length
+        ? under.map(() => 1)
+        : null
+  if (!spans) return null
+  let from = 0
+  return under.map((line, i) => {
+    const at = {
+      line,
+      from,
+      count: spans[i]!,
+      first: paras[from]!,
+      last: paras[from + spans[i]! - 1]!,
+    }
+    from += spans[i]!
+    return at
+  })
+}
+
+/**
+ * Where `[Text]` goes in a shape that lists an item and what is under it: on each line
+ * whose item is empty, the first being the item's own. Read from the drawn shape's text
+ * layout; lines below the first that cannot be told apart are left to the Text Pane.
+ */
+export function emptySmartArtLines(node: DiagramNode | null): SmartArtPromptLine[] {
+  if (!node) return []
   return node.smartArt.nodes.flatMap((n) => {
-    if (!n.own || !n.more || (n.rot ?? 0) % 180 !== 0 || textAt(n.path) !== '') return []
-    // the item's text is drawn by a shape of its own inside the item's box
-    const shape = node.children.find((c) => {
-      const b = c.box
-      return (
-        !!(c as { text?: RenderTextLayout }).text &&
-        b.x >= n.x - 1 &&
-        b.y >= n.y - 1 &&
-        b.x + b.w <= n.x + n.w + 1 &&
-        b.y + b.h <= n.y + n.h + 1
-      )
-    })
-    const text = (shape as { text?: RenderTextLayout } | undefined)?.text
-    const first = text?.lines[0]
-    // the item's own line is there, empty, above the lines of what is under it
-    if (!shape || !text || text.vert || !first || first.runs.some((r) => r.text.trim())) return []
-    return [
-      {
-        x: shape.box.x + text.insets.l,
+    if (!n.own || !n.more || (n.rot ?? 0) % 180 !== 0) return []
+    const shape = textShapeIn(node, n)
+    const text = shape?.text
+    if (!shape || !text || text.vert) return []
+    const at = (p: {
+      top: number
+      height: number
+      align?: string
+      marL?: number
+    }): SmartArtPromptLine => {
+      const align = p.align === 'center' || p.align === 'right' ? p.align : 'left'
+      // a line under the item starts after its bullet
+      const lead = align === 'left' ? (p.marL ?? 0) : 0
+      return {
+        x: shape.box.x + text.insets.l + lead,
         // a line's top counts from the top of the text area, inside the insets
-        y: shape.box.y + text.insets.t + first.top,
-        w: Math.max(1, shape.box.w - text.insets.l - text.insets.r),
-        h: first.height,
-        align: first.align === 'center' || first.align === 'right' ? first.align : 'left',
-        fontSize: Math.max(6, first.height / 1.2),
-      },
-    ]
+        y: shape.box.y + text.insets.t + p.top,
+        w: Math.max(1, shape.box.w - text.insets.l - text.insets.r - lead),
+        h: p.height,
+        align,
+        fontSize: Math.max(6, p.height / 1.2),
+      }
+    }
+    const lines = sharedShapeLines(node, n.path, text)
+    if (lines)
+      return lines
+        .filter((l) => l.line.text === '' && l.first.blank)
+        .map((l) => at(l.line.path.length === n.path.length ? { ...l.first, marL: 0 } : l.first))
+    // the item's own line is there, empty, above the lines of what is under it
+    const first = text.lines[0]
+    const own = outlineLines(node.smartArt.items).find((l) => samePath(l.path, n.path))
+    if (own?.text !== '' || !first || first.runs.some((r) => r.text.trim())) return []
+    return [at(first)]
   })
 }
 
@@ -319,9 +394,9 @@ export interface SmartArtInlinePlace {
 /**
  * The item at `path` as it can be edited where it stands: its own shape, upright. A shape
  * that lists the lines under the item too is edited one item at a time: the one whose
- * paragraphs are under `at` (group-local px), or the item itself. Null when it is turned, has no
- * shape of its own, or its lines cannot be told apart; the Text Pane is the place for
- * those. The box is in slide px.
+ * paragraphs are under `at` (group-local px), or the item itself; `path` may also name one of
+ * those lines. Null when it is turned, is in no upright shape, or its lines cannot be told
+ * apart; the Text Pane is the place for those. The box is in slide px.
  */
 export function smartArtInlineTarget(
   node: DiagramNode,
@@ -331,23 +406,21 @@ export function smartArtInlineTarget(
   // the editor is an upright box on the slide: a turned or mirrored diagram goes to the Text Pane
   const { rotationDeg, flipH, flipV } = node.box
   if (node.smartArt.textOnly || rotationDeg || flipH || flipV) return null
-  const shape = node.smartArt.nodes.find(
-    (n) => n.own && (n.rot ?? 0) % 180 === 0 && samePath(n.path, path),
+  const shapeOf = (p: readonly number[]) =>
+    node.smartArt.nodes.find((n) => n.own && (n.rot ?? 0) % 180 === 0 && samePath(n.path, p))
+  // an item with no shape of its own is a line of the shape of the nearest item above it
+  let held = path
+  let shape = shapeOf(held)
+  while (!shape && held.length > 1) {
+    held = held.slice(0, -1)
+    shape = shapeOf(held)
+  }
+  const item = outlineLines(node.smartArt.items, node.smartArt.ids).find((l) =>
+    samePath(l.path, path),
   )
-  const all = outlineLines(node.smartArt.items, node.smartArt.ids)
-  const item = all.find((l) => samePath(l.path, path))
-  if (!shape || !item) return null
-  const drawn = node.children.find((c) => {
-    const b = c.box
-    return (
-      !!(c as { text?: RenderTextLayout }).text &&
-      b.x >= shape.x - 1 &&
-      b.y >= shape.y - 1 &&
-      b.x + b.w <= shape.x + shape.w + 1 &&
-      b.y + b.h <= shape.y + shape.h + 1
-    )
-  })
-  const text = (drawn as { text?: RenderTextLayout } | undefined)?.text
+  if (!shape || !item || (held !== path && !shape.more)) return null
+  const drawn = textShapeIn(node, shape)
+  const text = drawn?.text
   if (!shape.more) {
     const lineHeight = text?.lines[0]?.height
     return {
@@ -361,43 +434,19 @@ export function smartArtInlineTarget(
         : Math.max(8, Math.min(24, shape.h * 0.3, shape.w * 0.18)),
     }
   }
-  // The shape's paragraphs are the item and, in outline order, everything under it. When
-  // the two counts differ the lines cannot be told apart, and the pane takes the edit.
   if (!drawn || !text || text.vert) return null
-  const under = all.filter(
-    (l) => l.path.length >= path.length && path.every((v, i) => l.path[i] === v),
-  )
-  const paras: Array<{ top: number; bottom: number; height: number; align?: string }> = []
-  for (const line of text.lines) {
-    const last = paras[paras.length - 1]
-    if (line.paraStart === false && last) last.bottom = line.top + line.height
-    else
-      paras.push({
-        top: line.top,
-        bottom: line.top + line.height,
-        height: line.height,
-        ...(line.align ? { align: line.align } : {}),
-      })
-  }
-  // an item has a paragraph for each of its own, or one when its breaks are inside a paragraph
-  const own = under.map((l) => l.text.split('\n').length)
-  const spans =
-    own.reduce((sum, n) => sum + n, 0) === paras.length
-      ? own
-      : under.length === paras.length
-        ? under.map(() => 1)
-        : null
-  if (!spans) return null
-  const starts = spans.map((_n, i) => spans.slice(0, i).reduce((sum, n) => sum + n, 0))
+  const lines = sharedShapeLines(node, held, text)
+  if (!lines) return null
   const y0 = drawn.box.y + text.insets.t
-  const hit = at ? paras.findIndex((p) => at.y >= y0 + p.top && at.y < y0 + p.bottom) : 0
-  const k = Math.max(
-    0,
-    starts.findIndex((start, i) => hit >= start && hit < start + spans[i]!),
-  )
-  const first = paras[starts[k]!]!
-  const last = paras[starts[k]! + spans[k]! - 1]!
-  const line = under[k]!
+  let k = 0
+  if (held !== path) k = lines.findIndex((l) => samePath(l.line.path, path))
+  else if (at) {
+    const hit = lines.findIndex((l) => at.y >= y0 + l.first.top && at.y < y0 + l.last.bottom)
+    k = Math.max(0, hit)
+  }
+  const found = lines[k]
+  if (!found) return null
+  const { line, first, last } = found
   return {
     sourceId: node.sourceId,
     path: [...line.path],
@@ -461,6 +510,14 @@ export function canSmartArtAction(
   return !!path && canEditDgmNode(node.smartArt.items, action, path, node.smartArt)
 }
 
+/** Layout is for a box picked in an Organization Chart, whatever is under it */
+export const canSmartArtBranch = (node: DiagramNode | null, pick: SmartArtPick | null): boolean =>
+  !!node &&
+  !!pick &&
+  pick.sourceId === node.sourceId &&
+  !node.smartArt.textOnly &&
+  node.smartArt.layout === 'organizationChart'
+
 /**
  * Run one edit on a diagram. The slide comes back redrawn; the diagram (or what it was
  * converted to) stays selected, and for an action on an item that item is the pick.
@@ -485,7 +542,9 @@ export async function smartArtEdit(
   }
   ctx.setSelectedIds([r.sourceId])
   ctx.setSmartArtPick(
-    edit.kind === 'node' && r.node ? { sourceId: r.sourceId, path: r.node } : null,
+    (edit.kind === 'node' || edit.kind === 'branch') && r.node
+      ? { sourceId: r.sourceId, path: r.node }
+      : null,
   )
   ctx.setDirty(true)
   return { sourceId: r.sourceId, ...(r.node ? { node: r.node } : {}) }

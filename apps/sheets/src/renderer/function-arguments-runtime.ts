@@ -8,6 +8,7 @@ import { IEditorService } from '@univerjs/docs-ui'
 import { IFormulaEditorManagerService } from '@univerjs/sheets-ui'
 
 import { columnLabel, pickedRangeRef, type PreviewValue } from './function-arguments'
+import { observeGridRangePick } from './grid-range-pick'
 import { formulaToCanonical, getNumberSeparators } from './number-separators'
 import type { UniverRuntime } from './univer-state'
 
@@ -183,27 +184,9 @@ export function createFunctionArgumentsHost(
     observeRangePick(target, onPick) {
       const runtime = getRuntime()
       if (!runtime) return () => {}
-      // Ending the cell editor re-emits the selection; only a pointer on the
-      // grid after the dialog opened counts as a pick.
-      let armed = false
-      const arm = (event: PointerEvent): void => {
-        if (event.target instanceof Element && event.target.closest('#univer-container')) {
-          armed = true
-        }
-      }
-      document.addEventListener('pointerdown', arm, true)
-      const disposable = runtime.univerAPI.addEvent(
-        runtime.univerAPI.Event.SelectionMoveEnd,
-        (params) => {
-          const range = params.selections[0]
-          if (!armed || !range || params.workbook.getId() !== target.unitId) return
-          onPick(pickedRangeRef(range, params.worksheet.getSheetName(), target.sheetName))
-        },
+      return observeGridRangePick(runtime, target.unitId, (range, sheetName) =>
+        onPick(pickedRangeRef(range, sheetName, target.sheetName)),
       )
-      return () => {
-        document.removeEventListener('pointerdown', arm, true)
-        disposable.dispose()
-      }
     },
     async listExternalPickTargets() {
       const sessionId = getSessionId()

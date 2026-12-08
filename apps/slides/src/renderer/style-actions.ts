@@ -435,14 +435,18 @@ export async function onEditChart(
   op: Omit<EditChartOp, 'slideIndex' | 'sourceId'>,
 ): Promise<string | null> {
   if (!ctx.selectedNode || ctx.selectedNode.type !== 'chart') return null
+  const groupId = ctx.groupIdOf(ctx.selectedNode.sourceId)
   const result = await window.slidesApi.editChart({
     ...op,
     slideIndex: ctx.current,
     sourceId: ctx.selectedNode.sourceId,
+    ...(groupId ? { groupId } : {}),
   })
   if (!result) return null
   ctx.applySlide(ctx.current, result.slide)
-  // Element ids change after reparse: re-select so the "Chart Design" tab doesn't jump away
+  // Element ids change after reparse: re-select so the "Chart Design" tab doesn't jump away;
+  // a chart in a group stays the selected member of it
+  if (result.groupId) ctx.setEnteredGroupId(result.groupId)
   if (result.sourceId) ctx.setSelectedIds([result.sourceId])
   return result.sourceId
 }
@@ -450,7 +454,8 @@ export async function onEditChart(
 /** Open the chart data edit dialog */
 export async function openChartDataDialog(ctx: ActionCtx): Promise<void> {
   if (!ctx.selectedNode || ctx.selectedNode.type !== 'chart') return
-  const data = await window.slidesApi.getChartData(ctx.current, ctx.selectedNode.sourceId)
+  const { sourceId } = ctx.selectedNode
+  const data = await window.slidesApi.getChartData(ctx.current, sourceId, ctx.groupIdOf(sourceId))
   if (data) {
     ctx.setChartDataDialogInit(data)
     ctx.setChartDataDialogOpen(true)

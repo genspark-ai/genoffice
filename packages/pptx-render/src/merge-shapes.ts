@@ -5,7 +5,14 @@
  * Curves are approximated by line segments.
  */
 import polygonClipping from 'polygon-clipping'
-import type { CustGeomPath, EmuRect, SlideElement, TextElement } from '@genoffice/pptx-engine'
+import type {
+  CustGeomPath,
+  EmuRect,
+  PictureElement,
+  PictureSrcRect,
+  SlideElement,
+  TextElement,
+} from '@genoffice/pptx-engine'
 import { isConnectorPreset, isPillPreset, presetPath, presetPolygon } from './preset-geometry'
 import { ellipseRing, flattenSvgPath, roundRectRing } from './scene3d'
 
@@ -37,9 +44,9 @@ const CORNER_SEGS = 18
 const MIN_AREA = 1270 * 1270
 
 /** Closed fill rings in the element's own box, grouped per path (rings of one path are even-odd). */
-function localRingGroups(el: TextElement): number[][][] | null {
+function localRingGroups(el: TextElement | PictureElement): number[][][] | null {
   const { cx: w, cy: h } = el.transform.offset
-  if (el.noGeometry || !(w > 0) || !(h > 0)) return null
+  if ((el.type !== 'picture' && el.noGeometry) || !(w > 0) || !(h > 0)) return null
   if (el.customGeometry) {
     const g = el.customGeometry
     return [g.path, g.fillPath]
@@ -70,12 +77,13 @@ function localRingGroups(el: TextElement): number[][][] | null {
 
 /**
  * The element's filled outline in slide EMU (flips, then rotation about the box
- * centre), or null when it has no closed outline (connectors, pictures, groups,
- * geometry-less placeholders, stroke-only presets).
+ * centre), or null when it has no closed outline (connectors, groups,
+ * geometry-less placeholders, stroke-only presets). A picture's outline is the
+ * shape it is cropped to, its frame when it is cropped to none.
  */
 export function shapeOutline(el: SlideElement): ShapeOutline | null {
-  if (el.type !== 'text' && el.type !== 'shape') return null
-  const groups = localRingGroups(el as TextElement)
+  if (el.type !== 'text' && el.type !== 'shape' && el.type !== 'picture') return null
+  const groups = localRingGroups(el)
   if (!groups) return null
   const t = el.transform
   const o = t.offset
@@ -226,4 +234,70 @@ export function mergeOutlines(outlines: ShapeOutline[], mode: MergeMode): Merged
   else if (mode === 'intersect') results = [polygonClipping.intersection(first, ...rest)]
   else results = [polygonClipping.difference(first, ...rest)]
   return results.map(toMergedShape).filter((s): s is MergedShape => !!s)
+}
+
+export interface MergedPicture {
+  transform: PictureElement['transform']
+  path: CustGeomPath
+  srcRect: PictureSrcRect
+}
+
+/**
+ * A merged piece as the picture it came from holds it: the picture keeps its
+ * turn and flips, so the outline is expressed in that frame, and the crop moves
+ * with the frame so the image stays where it was on the slide. Null when the
+ * piece has no extent there.
+ */
+export function mergedPictureFrame(pic: PictureElement, piece: MergedShape): MergedPicture | null {
+  const t = pic.transform
+  const o = t.offset
+  const rad = (((t.rot ?? 0) / 60000) * Math.PI) / 180
+  const cos = Math.cos(rad)
+  const sin = Math.sin(rad)
+  const local = piece.rings.map((ring) => {
+    const pts: Pt[] = []
+    for (let i = 0; i + 1 < ring.length; i += 2) {
+      const dx = ring[i]! - (o.x + o.cx / 2)
+      const dy = ring[i + 1]! - (o.y + o.cy / 2)
+      pts.push([
+        Math.round((t.flipH ? -1 : 1) * (dx * cos + dy * sin) + o.cx / 2) + 0,
+        Math.round((t.flipV ? -1 : 1) * (dy * cos - dx * sin) + o.cy / 2) + 0,
+      ])
+    }
+    return pts
+  })
+  const xs = local.flat().map((p) => p[0])
+  const ys = local.flat().map((p) => p[1])
+  const x0 = Math.min(...xs)
+  const y0 = Math.min(...ys)
+  const w = Math.max(...xs) - x0
+  const h = Math.max(...ys) - y0
+  if (!(w > 0) || !(h > 0) || !(o.cx > 0) || !(o.cy > 0)) return null
+  const cmds: CustGeomPath['cmds'] = []
+  for (const ring of local) {
+    ring.forEach(([x, y], i) => cmds.push({ op: i ? 'L' : 'M', pts: [x - x0, y - y0] }))
+    cmds.push({ op: 'Z', pts: [] })
+  }
+  // the frame turns and flips about its own centre, so the new centre is the old one moved through both
+  const dx = (t.flipH ? -1 : 1) * (x0 + w / 2 - o.cx / 2)
+  const dy = (t.flipV ? -1 : 1) * (y0 + h / 2 - o.cy / 2)
+  const mx = o.x + o.cx / 2 + dx * cos - dy * sin
+  const my = o.y + o.cy / 2 + dx * sin + dy * cos
+  const crop = pic.srcRect ?? { l: 0, t: 0, r: 0, b: 0 }
+  // the frame shows this much of the image, so a frame fraction is that much of an image fraction
+  const shownW = 1 - crop.l - crop.r
+  const shownH = 1 - crop.t - crop.b
+  return {
+    transform: {
+      ...t,
+      offset: { x: Math.round(mx - w / 2), y: Math.round(my - h / 2), cx: w, cy: h },
+    },
+    path: { w, h, cmds },
+    srcRect: {
+      l: crop.l + (x0 / o.cx) * shownW,
+      t: crop.t + (y0 / o.cy) * shownH,
+      r: crop.r + ((o.cx - x0 - w) / o.cx) * shownW,
+      b: crop.b + ((o.cy - y0 - h) / o.cy) * shownH,
+    },
+  }
 }

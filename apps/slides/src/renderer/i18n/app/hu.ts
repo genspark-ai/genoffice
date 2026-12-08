@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const hu = {
+  appImageZoomIn: 'Nagyítás',
+  appImageZoomOut: 'Kicsinyítés',
+  appImageActualSize: 'Tényleges méret',
+  appImageFitWindow: 'Ablakhoz igazítás',
+  appImageCloseEsc: 'Bezárás (Esc)',
   redactMenuLabel: 'Kijelölés elrejtése az AI elől',
   redactDialogDesc:
     'A kijelölés megmarad a dokumentumban és a fájlban; a modell helyette az alábbi helyőrzőt látja. Nevezd el úgy, hogy a modell tudja, mit jelent.',
@@ -178,7 +183,6 @@ export const hu = {
     'A képernyőfelvétel nem érhető el (nincs engedély, vagy a kijelölés megszakadt)',
   appStatusTransitionAll: 'Áttűnés alkalmazva az összes dián',
   appStatusTransitionSet: 'Áttűnés beállítva (a PowerPoint diavetítései során érvényesül)',
-  appStatusAnimRemoved: 'Az animációk eltávolítva a kijelölt alakzatokról',
   appStatusAnimSet:
     'Animáció beállítva (lépésenként játszódik le a diavetítés során; a PowerPointban is működik)',
   appStatusAnimAdded: 'Animáció hozzáadva',
@@ -364,8 +368,17 @@ export const hu = {
   appCtxSetDefaultShape: 'Beállítás alapértelmezett alakzatként',
   appCtxSetDefaultTextBox: 'Beállítás alapértelmezett szövegdoboz-stílusként',
   appCtxViewAltText: 'Helyettesítő szöveg megtekintése…',
+  appCtxViewPicture: 'Kép megtekintése',
   appCtxChangeShape: 'Alakzat módosítása…',
   appCtxEditPoints: 'Csúcsok szerkesztése',
+  appCtxPathAddPoint: 'Csúcs hozzáadása',
+  appCtxPathDeletePoint: 'Csúcs törlése',
+  appCtxPathOpen: 'Görbe megnyitása',
+  appCtxPathClose: 'Görbe bezárása',
+  appCtxPathSmoothPoint: 'Simított csúcs',
+  appCtxPathStraightPoint: 'Egyenes csúcs',
+  appCtxPathCornerPoint: 'Sarokpont',
+  appCtxPathExitEditPoint: 'Kilépés a csúcsok szerkesztéséből',
   appCtxGroup: 'Csoportosítás',
   appCtxSaveAsPicture: 'Mentés képként…',
   appStatusPictureSaved: 'Kép elmentve ide: {path}',

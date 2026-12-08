@@ -1643,7 +1643,13 @@ function hfImgNode(img: {
     win.append(im)
     return win
   }
-  if (img.widthPx) im.style.width = `${img.widthPx}px`
+  if (img.widthPx) {
+    im.style.width = `${img.widthPx}px`
+    // the size the file gives is the size drawn: Word keeps an in-line picture
+    // wider than the text area at its own width, past the right margin
+    im.style.maxWidth = 'none'
+    im.style.flexShrink = '0'
+  }
   if (img.heightPx) im.style.height = `${img.heightPx}px`
   return im
 }

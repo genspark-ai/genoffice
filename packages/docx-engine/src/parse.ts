@@ -15,7 +15,12 @@ import { isMathTypeProgId, oleBytesToOmml } from './mtef'
 import { equationNumberFields, mayHaveMathTypeNumbering } from './equation-number-fields'
 import { readMathPr, type MathLimits, type MathPr } from './math-pr'
 import { splitXmlChildren } from './generate'
-import { dropStoryOwnedRecords, readPropChangeXml, readTrackedChangeRecords } from './revision-xml'
+import {
+  dropStoryOwnedRecords,
+  liveTextOfDeletedBlock,
+  readPropChangeXml,
+  readTrackedChangeRecords,
+} from './revision-xml'
 import {
   NOTE_PART_PATH,
   parseNoteSeparator,
@@ -101,7 +106,6 @@ import type {
   RevisionInfo,
   RuleOverlay,
   Run,
-  RunOpenType,
   SectionSettings,
   SourceInfo,
   StrayIndent,
@@ -302,6 +306,7 @@ import {
   parseNumbering,
   parseProtection,
   parseRels,
+  parseRemoveDateAndTime,
   parseRemovePersonalInfo,
   parseWriteProtection,
   resolveMainDocumentPath,
@@ -318,7 +323,7 @@ import {
   rowGridEdges,
   tableWidthFields,
 } from './table-widths'
-import { paraCsFormat, parseStyles, runBorderOf } from './parse-styles'
+import { paraCsFormat, parseStyles, runBorderOf, w14OpenTypeOf } from './parse-styles'
 import {
   VML_PICT_RID_RE,
   VML_WORDART_RE,
@@ -488,6 +493,7 @@ export async function parseDocx(
   const protection = await parseProtection(zip)
   const writeProtection = await parseWriteProtection(zip)
   const removePersonalInfo = await parseRemovePersonalInfo(zip)
+  const removeDateAndTime = await parseRemoveDateAndTime(zip)
   const { sources, style: citationStyle } = await parseSources(zip)
   // a damaged docProps/custom.xml must not keep the document from opening
   const zoteroDocumentData = await readZoteroDocumentData(zip).catch(() => '')
@@ -845,6 +851,7 @@ export async function parseDocx(
     protection,
     writeProtection,
     removePersonalInfo,
+    ...(removeDateAndTime ? { removeDateAndTime } : {}),
     footnotes,
     endnotes,
     ...(footnoteSeparator ? { footnoteSeparator } : {}),
@@ -1237,11 +1244,13 @@ async function buildBlock(
       (entry) => entry.name === 'w:p' || entry.name === 'w:tbl',
     )
     if (child) {
+      // the wrapper is the deletion: the text it holds reads as the block's own
+      const childXml = el.name === 'w:del' ? liveTextOfDeletedBlock(child.xml) : child.xml
       // wrapper offsets keep sectionAt on the right section for the inner block
       const inner = await buildBlock(
         { name: child.name, start: el.start, end: el.end },
         index,
-        child.xml,
+        childXml,
         ctx,
       )
       let revisionAttrs: Record<string, string> = {}
@@ -6073,33 +6082,6 @@ function symbolFallbackRuns(run: Run): Run[] {
   return out
 }
 
-/** the run's own w14 OpenType elements; a key is present only when its element is */
-function w14OpenTypeOf(rPr: XNode): RunOpenType | undefined {
-  const val = (tag: string) => {
-    const node = findChild(rPr, tag)
-    return node ? (attrsOf(node)['w14:val'] ?? '') : undefined
-  }
-  const off = (v: string) => v === '0' || v === 'false' || v === 'off'
-  const out: RunOpenType = {}
-  const ligatures = val('w14:ligatures')
-  if (ligatures) out.ligatures = ligatures
-  const numForm = val('w14:numForm')
-  if (numForm === 'default' || numForm === 'lining' || numForm === 'oldStyle') out.numForm = numForm
-  const numSpacing = val('w14:numSpacing')
-  if (numSpacing === 'default' || numSpacing === 'proportional' || numSpacing === 'tabular')
-    out.numSpacing = numSpacing
-  const sets = findChild(rPr, 'w14:stylisticSets')
-  if (sets) {
-    out.stylisticSets = childrenOf(sets)
-      .filter((n) => nameOf(n) === 'w14:styleSet' && !off(attrsOf(n)['w14:val'] ?? ''))
-      .map((n) => parseInt(attrsOf(n)['w14:id'] ?? '', 10))
-      .filter((id) => id >= 1 && id <= 20)
-  }
-  const alts = val('w14:cntxtAlts')
-  if (alts !== undefined) out.cntxtAlts = !off(alts)
-  return Object.keys(out).length > 0 ? out : undefined
-}
-
 /** shadow mode: extractRun's former direct rPr reader for the keys the resolver now owns */
 function legacyDirectRunFormat(
   rPr: XNode,
@@ -7698,16 +7680,26 @@ async function parseLayoutSettings(zip: JSZip): Promise<{
   doNotExpandShiftReturn?: boolean
   doNotUseHTMLParagraphAutoSpacing?: boolean
   overrideTableStyleFontSizeAndJustification?: boolean
+  trackBottomHyphenation?: boolean
   mathPr?: MathPr
 }> {
   const file = zip.file('word/settings.xml')
   if (!file) return {}
   const xml = await file.async('string')
-  const overrideTableStyle = (xml.match(/<w:compatSetting\b[^>]*>/g) ?? []).some(
-    (tag) =>
-      /\sw:name="overrideTableStyleFontSizeAndJustification"/.test(tag) &&
-      /\sw:val="(?:1|true|on)"/.test(tag),
-  )
+  const compatOn = (name: string) =>
+    (xml.match(/<w:compatSetting\b[^>]*>/g) ?? []).some(
+      (tag) => tag.includes(` w:name="${name}"`) && /\sw:val="(?:1|true|on)"/.test(tag),
+    )
+  const overrideTableStyle = compatOn('overrideTableStyleFontSizeAndJustification')
+  // [MS-DOCX] 2.3.8: an absent useWord2013TrackBottomHyphenation counts as true (the
+  // hyphenated line moves to the next page or column); 2.3.7: allowHyphenationAtTrackBottom
+  // on overrides it. LibreOffice imports the same mapping (tdf#160518).
+  const compatPresent = (name: string) =>
+    (xml.match(/<w:compatSetting\b[^>]*>/g) ?? []).some((tag) => tag.includes(` w:name="${name}"`))
+  const trackBottom =
+    !compatOn('allowHyphenationAtTrackBottom') &&
+    (!compatPresent('useWord2013TrackBottomHyphenation') ||
+      compatOn('useWord2013TrackBottomHyphenation'))
   const tab = /<w:defaultTabStop[^>]*w:val="(-?\d+)"/.exec(xml)
   const zone = /<w:hyphenationZone[^>]*w:val="(\d+)"/.exec(xml)
   const hyphenLimit = /<w:consecutiveHyphenLimit[^>]*w:val="(\d+)"/.exec(xml)
@@ -7738,6 +7730,7 @@ async function parseLayoutSettings(zip: JSZip): Promise<{
       ? { doNotUseHTMLParagraphAutoSpacing: true }
       : {}),
     ...(overrideTableStyle ? { overrideTableStyleFontSizeAndJustification: true } : {}),
+    ...(trackBottom ? { trackBottomHyphenation: true } : {}),
   }
 }
 

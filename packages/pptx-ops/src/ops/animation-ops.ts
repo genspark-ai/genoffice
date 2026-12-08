@@ -7,13 +7,16 @@
 import {
   ANIM_DIRECTIONS,
   animDirectionFits,
+  animOptionSections,
+  animVariantOf,
   ANIM_EFFECTS,
   ANIM_TRIGGERS,
   animClassOf,
   animDefaultDuration,
+  animTargets,
   elementDurableId,
-  elementSpid,
   getSlideAnimations,
+  groupChildDurableId,
   isMediaEffect,
   setSlideAnimations,
   type AnimClass,
@@ -27,9 +30,12 @@ import {
 import {
   GuidedError,
   register,
+  resolveAnimTarget,
   resolveElement,
+  resolveGroup,
   resolveSlide,
   type Op,
+  type OpContext,
   type OpRecord,
 } from './registry'
 
@@ -38,6 +44,8 @@ export interface AnimationEntry {
   seq: number
   /** element id (durable when the shape has one), null when the target shape is gone */
   el: string | null
+  /** the target is a member of this top-level group: pass it back as `group` */
+  group?: string
   spid: number
   effect: AnimEffectKind
   kind: AnimClass
@@ -45,37 +53,42 @@ export interface AnimationEntry {
   durationMs: number
   delayMs: number
   direction?: AnimDirection
+  /** Effect Options off their default ('vertical', 'out+box') */
+  variant?: string
   paragraph?: number
   motionPath?: string
+  /** the path stays where it is on the slide when its object moves */
+  pathLocked?: true
   /** the file's effect has no modeled writer: `effect` is the closest approximation, the bytes are kept verbatim */
   custom?: true
   /** presetID/presetClass/presetSubtype of such a kept-verbatim effect */
   preset?: { id: number; cls: string; sub: number }
+  /** the object whose click plays the effect, null when it is gone; with `triggeredByGroup` when it is a member */
+  triggeredBy?: string | null
+  triggeredByGroup?: string
 }
 
-function elementBySpid(elements: SlideElement[], spid: number): SlideElement | undefined {
-  for (const el of elements) {
-    if (elementSpid(el) === spid) return el
-    if (el.type === 'group') {
-      const hit = elementBySpid(el.children, spid)
-      if (hit) return hit
-    }
+/** How an op names the object with this shape id: its id, and its top-level group's when it is a member. */
+function targetRef(slide: Slide, spid: number): { el: string; group?: string } | null {
+  const target = animTargets(slide).get(spid)
+  if (!target) return null
+  const top = target.groups[0]
+  if (!top) return { el: elementDurableId(target.el) ?? target.el.id }
+  return {
+    el: groupChildDurableId(top, target.el) ?? target.el.id,
+    group: elementDurableId(top) ?? top.id,
   }
-  return undefined
-}
-
-function triggerRef(slide: Slide, spid: number): string | null {
-  const el = elementBySpid(slide.elements, spid)
-  return el ? (elementDurableId(el) ?? el.id) : null
 }
 
 /** The slide's timeline flattened for read surfaces (CLI `slides read`, AI context). */
 export function listSlideAnimations(slide: Slide): AnimationEntry[] {
   return getSlideAnimations(slide).map((a, seq) => {
-    const el = elementBySpid(slide.elements, a.spid)
+    const ref = targetRef(slide, a.spid)
+    const by = a.triggerSpid != null ? targetRef(slide, a.triggerSpid) : null
     return {
       seq,
-      el: el ? (elementDurableId(el) ?? el.id) : null,
+      el: ref?.el ?? null,
+      ...(ref?.group ? { group: ref.group } : {}),
       spid: a.spid,
       effect: a.effect,
       kind: animClassOf(a.effect),
@@ -83,12 +96,15 @@ export function listSlideAnimations(slide: Slide): AnimationEntry[] {
       durationMs: a.durationMs,
       delayMs: a.delayMs,
       ...(a.direction ? { direction: a.direction } : {}),
+      ...(a.variant ? { variant: a.variant } : {}),
       ...(a.paragraph != null ? { paragraph: a.paragraph } : {}),
       ...(a.motionPath ? { motionPath: a.motionPath } : {}),
+      ...(a.pathLocked ? { pathLocked: true as const } : {}),
       ...(a.preset ? { preset: a.preset } : {}),
       ...(a.pathPreset != null ? { preset: { id: a.pathPreset, cls: 'path', sub: 0 } } : {}),
       ...(a.presetXml ? { custom: true as const } : {}),
-      ...(a.triggerSpid != null ? { triggeredBy: triggerRef(slide, a.triggerSpid) } : {}),
+      ...(a.triggerSpid != null ? { triggeredBy: by?.el ?? null } : {}),
+      ...(by?.group ? { triggeredByGroup: by.group } : {}),
     }
   })
 }
@@ -99,7 +115,6 @@ const EFFECT_ALIASES: Record<string, AnimEffectKind> = {
   fadein: 'fade',
   wipein: 'wipe',
   split: 'splitIn',
-  flip: 'flipIn',
   zoomin: 'zoom',
   float: 'flyIn',
   floatin: 'flyIn',
@@ -184,6 +199,48 @@ function parseSeq(op: Op, field: string, required: boolean): number | undefined 
   return v
 }
 
+/** An effect's Effect Options as an error names them: `direction: in | out (default in)`. */
+function optionList(effect: AnimEffectKind): string {
+  return animOptionSections(effect)
+    .map((s) => `${s.id}: ${s.choices.join(' | ')} (default ${s.def})`)
+    .join('; ')
+}
+
+/**
+ * Effect Options as the file keeps them: the choices off their default joined by "+",
+ * each from one of the effect's own lists. Undefined when every choice is the default.
+ */
+function parseVariant(op: Op, effect: AnimEffectKind): string | undefined {
+  if (op.variant === undefined || op.variant === null) return undefined
+  const sections = animOptionSections(effect)
+  if (!sections.length) {
+    const hint = DIRECTIONAL.has(effect) ? '; its direction goes in "direction"' : ''
+    throw new GuidedError(
+      `op "${op.op}": "${effect}" has no Effect Options, so it takes no "variant"${hint}.`,
+    )
+  }
+  const choices = typeof op.variant === 'string' ? op.variant.split('+').map((c) => c.trim()) : []
+  const picks: Record<string, string> = {}
+  for (const choice of choices) {
+    const section = sections.find((s) => s.choices.includes(choice))
+    if (!section || picks[section.id] !== undefined) {
+      const why = section
+        ? `gives two choices for ${section.id}`
+        : `${JSON.stringify(choice)} is not an option of ${effect}`
+      throw new GuidedError(
+        `op "${op.op}": "variant" ${JSON.stringify(op.variant)} ${why}. ${effect} takes one choice per list, joined by "+": ${optionList(effect)}.`,
+      )
+    }
+    picks[section.id] = choice
+  }
+  if (!choices.length) {
+    throw new GuidedError(
+      `op "${op.op}": "variant" must be a string of ${effect}'s options joined by "+": ${optionList(effect)}.`,
+    )
+  }
+  return animVariantOf(effect, picks)
+}
+
 function timelineRange(anims: SlideAnimation[]): string {
   return anims.length ? `0-${anims.length - 1}` : 'empty (no animations on this slide)'
 }
@@ -220,11 +277,29 @@ function parsePresetXml(op: Op, spid: number): PresetXmlInfo | undefined {
   return { xml, cls }
 }
 
-function buildAnimation(op: Op, el: SlideElement): SlideAnimation {
-  const spid = elementSpid(el)
-  if (spid == null) {
-    throw new GuidedError(`op "${op.op}": element "${el.id}" has no shape id to animate.`)
+/** The op's target: a top-level element, or with `group` a member of that group at any depth. */
+function resolveTarget(ctx: OpContext, op: Op): { slide: Slide; el: SlideElement; spid: number } {
+  if (op.group === undefined) {
+    const { slide, el } = resolveElement(ctx, op)
+    const spid = resolveAnimTarget(slide, el.id)?.spid
+    if (spid == null) {
+      throw new GuidedError(`op "${op.op}": element "${el.id}" has no shape id to animate.`)
+    }
+    return { slide, el, spid }
   }
+  const { index, slide } = resolveSlide(ctx, op)
+  const groupId = resolveGroup(op, index, slide.elements)
+  const ref = String(op.target?.el ?? '')
+  const target = resolveAnimTarget(slide, ref, groupId)
+  if (!target?.el) {
+    throw new GuidedError(
+      `op "${op.op}": no member "${ref}" in group "${String(op.group)}" on slide ${index}; target.el is a member of that group, at any depth.`,
+    )
+  }
+  return { slide, el: target.el, spid: target.spid }
+}
+
+function buildAnimation(op: Op, el: SlideElement, spid: number): SlideAnimation {
   const preset = parsePresetXml(op, spid)
   let effect = parseEffect(op)
   if (!effect) {
@@ -268,8 +343,9 @@ function buildAnimation(op: Op, el: SlideElement): SlideAnimation {
       )
     }
     if (!DIRECTIONAL.has(effect)) {
+      const own = optionList(effect)
       throw new GuidedError(
-        `op "${op.op}": "direction" only applies to ${[...DIRECTIONAL].join('/')}, not ${effect}.`,
+        `op "${op.op}": "direction" only applies to ${[...DIRECTIONAL].join('/')}, not ${effect}${own ? `; ${effect} takes "variant" (${own})` : ''}.`,
       )
     }
     if (!animDirectionFits(effect, d)) {
@@ -278,6 +354,15 @@ function buildAnimation(op: Op, el: SlideElement): SlideAnimation {
       )
     }
     anim.direction = d
+  }
+  const variant = parseVariant(op, effect)
+  if (variant) {
+    if (preset) {
+      throw new GuidedError(
+        `op "${op.op}": "variant" cannot go with "presetXml", which is kept as it is.`,
+      )
+    }
+    anim.variant = variant
   }
   if (op.paragraph !== undefined) {
     if (typeof op.paragraph !== 'number' || !Number.isInteger(op.paragraph) || op.paragraph < 0) {
@@ -303,13 +388,13 @@ function buildAnimation(op: Op, el: SlideElement): SlideAnimation {
 register({
   name: 'addAnimation',
   validate(op, ctx) {
-    const { el } = resolveElement(ctx, op)
-    buildAnimation(op, el)
+    const { el, spid } = resolveTarget(ctx, op)
+    buildAnimation(op, el, spid)
     parseSeq(op, 'after', false)
   },
   apply(op, ctx): OpRecord {
-    const { slide, el } = resolveElement(ctx, op)
-    const anim = buildAnimation(op, el)
+    const { slide, el, spid } = resolveTarget(ctx, op)
+    const anim = buildAnimation(op, el, spid)
     const anims = getSlideAnimations(slide)
     const after = parseSeq(op, 'after', false)
     if (after !== undefined && after >= anims.length) {
@@ -329,7 +414,7 @@ register({
   validate(op, ctx) {
     const seq = parseSeq(op, 'seq', false)
     if (seq === undefined) {
-      resolveElement(ctx, op)
+      resolveTarget(ctx, op)
     } else {
       resolveSlide(ctx, op)
     }
@@ -348,8 +433,7 @@ register({
       setSlideAnimations(slide, anims)
       return { op, before: removed, after: { removed: 1, count: anims.length } }
     }
-    const { slide, el } = resolveElement(ctx, op)
-    const spid = elementSpid(el)
+    const { slide, spid } = resolveTarget(ctx, op)
     const anims = getSlideAnimations(slide)
     const kept = anims.filter((a) => a.spid !== spid)
     if (kept.length !== anims.length) setSlideAnimations(slide, kept)

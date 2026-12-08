@@ -19,7 +19,16 @@ import {
   valueAxisScale,
 } from '@genoffice/xlsx-gateway/domain/chart-visual'
 import { parseAddress } from '@genoffice/xlsx-gateway/domain/cell-address'
+import {
+  editedSeriesRef,
+  pickedSeriesRef,
+  readSeriesRef,
+  SeriesRefError,
+  type SeriesRefField,
+} from './chart-series-fields'
 import { ColorDropdown } from './ColorDropdown'
+import { pickedRangeRef } from './function-arguments'
+import { observeGridRangePick } from './grid-range-pick'
 import { t } from './i18n/locale'
 import { oleCaption, oleFrameStyle, oleRenderKind } from './ole-visual'
 import { VisualDeleteButton } from './VisualDeleteButton'
@@ -78,7 +87,11 @@ export interface ChartEditing {
   /// Reads a single-row/column range so series data-range edits can bake
   /// current sheet values into the chart cache. Throws on invalid ranges.
   readonly readVector?: (editKey: string, range: string) => Promise<ChartVectorRead>
+  /// Reports ranges selected on the grid while a series range field is active.
+  readonly observeRangePick?: (onPick: (pick: SeriesRangePick) => void) => () => void
 }
+
+export type SeriesRangePick = { readonly ref: string } | { readonly error: string }
 
 export interface ShapeEditChanges {
   readonly anchor?: WorkbookVisualObject['anchor']
@@ -217,6 +230,31 @@ export function installWorkbookVisuals(
 ): Disposable[] {
   const workbook = runtime.univerAPI.getActiveWorkbook()
   if (!workbook) return []
+  const unitId = workbook.getId()
+  const editing: ChartEditing | undefined = chartEditing?.readVector
+    ? {
+        ...chartEditing,
+        observeRangePick: (onPick) =>
+          observeGridRangePick(
+            runtime,
+            unitId,
+            (range, sheetName) => {
+              const ref = pickedSeriesRef(range, sheetName)
+              onPick(
+                ref === null
+                  ? {
+                      error: t('appRangeMustBeVector', {
+                        range: pickedRangeRef(range, sheetName, sheetName),
+                      }),
+                    }
+                  : { ref },
+              )
+            },
+            // Charts and shapes float inside the grid container.
+            { ignoreSelector: '.xlsx-print-visual', oncePerPress: true },
+          ),
+      }
+    : chartEditing
   const disposables: Disposable[] = []
   const frames: InstalledVisualFrame[] = []
   installedFrames.set(sheetId, frames)
@@ -349,7 +387,7 @@ export function installWorkbookVisuals(
                 visual={visual}
                 worksheet={worksheet}
                 allowText={isEditableShape(visual)}
-                chartEditing={chartEditing}
+                chartEditing={editing}
                 onEdit={shapeEditing.onEdit}
                 frame={frame}
               />
@@ -357,12 +395,7 @@ export function installWorkbookVisuals(
           )
         : () => (
             <div className="xlsx-print-visual" data-print-visual={visual.id}>
-              <WorkbookVisual
-                file={file}
-                visual={visual}
-                chartEditing={chartEditing}
-                frame={frame}
-              />
+              <WorkbookVisual file={file} visual={visual} chartEditing={editing} frame={frame} />
             </div>
           )
     disposables.push(runtime.univerAPI.registerComponent(componentKey, component))
@@ -2182,6 +2215,7 @@ function ChartVisual({
           convertible={convertibleType(withChartEdit(sourceChart, undefined))}
           pendingType={pendingEdit?.chartType}
           readVector={rangeReader(chartEditing, editKey)}
+          observeRangePick={chartEditing.observeRangePick}
           onApply={(edit) => {
             chartEditing.onEdit(editKey, edit)
             setIsEditing(false)
@@ -2682,6 +2716,7 @@ function ChartEditor({
   convertible,
   pendingType,
   readVector,
+  observeRangePick,
   onApply,
   onCancel,
 }: {
@@ -2690,6 +2725,7 @@ function ChartEditor({
   readonly convertible: string | null
   readonly pendingType: ChartEditData['chartType'] | undefined
   readonly readVector?: ((range: string) => Promise<ChartVectorRead>) | undefined
+  readonly observeRangePick?: ChartEditing['observeRangePick']
   readonly onApply: (edit: ChartEditData) => void
   readonly onCancel: () => void
 }): React.JSX.Element {
@@ -2697,32 +2733,70 @@ function ChartEditor({
   const [chartType, setChartType] = useState(pendingType ?? convertible ?? '')
   const [colors, setColors] = useState<Record<string, string>>({})
   const [sliceColors, setSliceColors] = useState<Record<string, string>>({})
-  const [ranges, setRanges] = useState<Record<string, SeriesRangeInput>>({})
+  const currentRef = (index: number, field: SeriesRefField): string =>
+    (field === 'values' ? chart.series[index]?.valuesRef : chart.series[index]?.categoriesRef) ?? ''
+  const [ranges, setRanges] = useState<SeriesRangeInput[]>(() =>
+    chart.series.slice(0, 6).map((_, index) => ({
+      values: currentRef(index, 'values'),
+      categories: currentRef(index, 'categories'),
+    })),
+  )
+  const setRange = (index: number, field: SeriesRefField, text: string): void =>
+    setRanges((previous) =>
+      previous.map((row, at) => (at === index ? { ...row, [field]: text } : row)),
+    )
+  const [pickTarget, setPickTarget] = useState<{ index: number; field: SeriesRefField } | null>(
+    null,
+  )
+  const pickTargetRef = useRef(pickTarget)
+  pickTargetRef.current = pickTarget
   const [rangeError, setRangeError] = useState<string | null>(null)
   const [isReading, setIsReading] = useState(false)
   useEffect(() => trackChartEditorOpen(), [])
+  useEffect(
+    () =>
+      observeRangePick?.((pick) => {
+        const target = pickTargetRef.current
+        if (!target) return
+        if ('error' in pick) {
+          setRangeError(pick.error)
+          return
+        }
+        setRange(target.index, target.field, pick.ref)
+        setRangeError(null)
+      }),
+    [observeRangePick],
+  )
 
   async function seriesRangeEdits(): Promise<NonNullable<ChartEditData['series']>> {
     if (!readVector) return []
     const entries: NonNullable<ChartEditData['series']>[number][] = []
-    for (const [key, input] of Object.entries(ranges)) {
-      const valuesRange = input.values.trim()
-      const categoriesRange = input.categories.trim()
+    for (const [index, input] of ranges.entries()) {
+      const valuesRange = editedSeriesRef(input.values, chart.series[index]?.valuesRef)
+      const categoriesRange = editedSeriesRef(input.categories, chart.series[index]?.categoriesRef)
       if (!valuesRange && !categoriesRange) continue
+      const failed = t('appReadRangeFailed')
       entries.push({
-        index: Number(key),
+        index,
         ...(valuesRange
-          ? await readVector(valuesRange).then((read) => ({
-              values: read.vector.map((value) => {
-                const numeric =
-                  typeof value === 'number' ? value : Number(String(value ?? '').trim())
-                return Number.isFinite(numeric) ? numeric : 0
+          ? await readSeriesRef(() => readVector(valuesRange), index, 'values', failed).then(
+              (read) => ({
+                values: read.vector.map((value) => {
+                  const numeric =
+                    typeof value === 'number' ? value : Number(String(value ?? '').trim())
+                  return Number.isFinite(numeric) ? numeric : 0
+                }),
+                valuesRef: read.ref,
               }),
-              valuesRef: read.ref,
-            }))
+            )
           : {}),
         ...(categoriesRange
-          ? await readVector(categoriesRange).then((read) => ({
+          ? await readSeriesRef(
+              () => readVector(categoriesRange),
+              index,
+              'categories',
+              failed,
+            ).then((read) => ({
               categories: read.vector.map((value) => String(value ?? '').slice(0, 255)),
               categoriesRef: read.ref,
             }))
@@ -2740,6 +2814,9 @@ function ChartEditor({
       series = await seriesRangeEdits()
     } catch (error: unknown) {
       setRangeError(error instanceof Error ? error.message : t('appReadRangeFailed'))
+      if (error instanceof SeriesRefError) {
+        setRange(error.row, error.field, currentRef(error.row, error.field))
+      }
       return
     } finally {
       setIsReading(false)
@@ -2766,7 +2843,13 @@ function ChartEditor({
     // stopPropagation: the Univer float container forwards wheel events to
     // the sheet canvas — without this the grid scrolls (dragging the chart
     // and this panel along with it) instead of the panel's own list.
-    <div className="chart-editor" onWheel={(event) => event.stopPropagation()}>
+    <div
+      className="chart-editor"
+      onWheel={(event) => event.stopPropagation()}
+      onFocusCapture={(event) => {
+        if (!event.target.classList.contains('chart-editor-range')) setPickTarget(null)
+      }}
+    >
       <label>
         {t('appTitle')}
         <input
@@ -2835,42 +2918,33 @@ function ChartEditor({
                 name: truncateLabel(series.name || t('appSeriesN', { n: index + 1 }), 20),
               })}
             </span>
-            <input
-              className="chart-editor-range"
-              placeholder={series.valuesRef ?? t('appValuesPlaceholder')}
-              data-tip={t('appValuesRangeTitle', {
-                name: series.name || t('appSeriesN', { n: index + 1 }),
-              })}
-              value={ranges[String(index)]?.values ?? ''}
-              onChange={(event) =>
-                setRanges((previous) => ({
-                  ...previous,
-                  [String(index)]: {
-                    categories: '',
-                    ...previous[String(index)],
-                    values: event.target.value,
+            {(['values', 'categories'] as const).map((field) => (
+              <input
+                key={field}
+                className={
+                  pickTarget?.index === index && pickTarget.field === field
+                    ? 'chart-editor-range picking'
+                    : 'chart-editor-range'
+                }
+                placeholder={t(
+                  field === 'values' ? 'appValuesPlaceholder' : 'appLabelsPlaceholder',
+                )}
+                data-tip={t(
+                  field === 'values' ? 'appValuesRangeTitle' : 'appCategoriesRangeTitle',
+                  {
+                    name: series.name || t('appSeriesN', { n: index + 1 }),
                   },
-                }))
-              }
-            />
-            <input
-              className="chart-editor-range"
-              placeholder={series.categoriesRef ?? t('appLabelsPlaceholder')}
-              data-tip={t('appCategoriesRangeTitle', {
-                name: series.name || t('appSeriesN', { n: index + 1 }),
-              })}
-              value={ranges[String(index)]?.categories ?? ''}
-              onChange={(event) =>
-                setRanges((previous) => ({
-                  ...previous,
-                  [String(index)]: {
-                    values: '',
-                    ...previous[String(index)],
-                    categories: event.target.value,
-                  },
-                }))
-              }
-            />
+                )}
+                value={ranges[index]?.[field] ?? ''}
+                onFocus={() => setPickTarget({ index, field })}
+                onBlur={(event) => {
+                  if (event.target.value.trim() === '') {
+                    setRange(index, field, currentRef(index, field))
+                  }
+                }}
+                onChange={(event) => setRange(index, field, event.target.value)}
+              />
+            ))}
           </div>
         ))}
       {rangeError && <div className="chart-editor-error">{rangeError}</div>}

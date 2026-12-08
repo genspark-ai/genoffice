@@ -26,6 +26,7 @@ import {
   type AnchorBlock,
   type AnchorPoint,
 } from './editor/margin-annotations'
+import { unobserved } from './editor/unobserved'
 
 /** an open comment thread's anchor, in clone flow coordinates; `no` is the
  *  Word print number (document order over all open threads — including
@@ -568,6 +569,11 @@ export function verticalPageCss(
 export const EDGE_LEAK_PX = 12
 
 export function leadLeakCss(blocks: BlockBox[], slices: PageSlice[]): string {
+  // the rows are the live editor's
+  return unobserved(blocks.find((b) => b.el)?.el, () => stampLeadLeaks(blocks, slices))
+}
+
+function stampLeadLeaks(blocks: BlockBox[], slices: PageSlice[]): string {
   const rules: string[] = []
   const pinCarrier = '[data-pin-page],[data-pv-hoist]'
   const root = blocks[0]?.el?.parentElement

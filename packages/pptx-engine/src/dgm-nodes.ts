@@ -114,25 +114,21 @@ function editTree(
   const at = path[path.length - 1]!
   const node = list[at]!
   const up = path.slice(0, -1)
+  // beside or above an assistant the shape added is an assistant too, as PowerPoint adds it
   const blank = (): EditNode => ({ text: opts.text ?? '', children: [] })
+  const peer = (): EditNode => (node.asst && up.length ? { ...blank(), asst: true } : blank())
   switch (action) {
     case 'addAfter':
-      list.splice(at + 1, 0, blank())
+      list.splice(at + 1, 0, peer())
       return { tree, path: [...up, at + 1] }
     case 'addBefore':
-      list.splice(at, 0, blank())
+      list.splice(at, 0, peer())
       return { tree, path: [...up, at] }
     case 'addAbove':
       if (path.length + depthUnder(node) >= DGM_MAX_DEPTH) return null
-      list[at] = { ...blank(), children: [node] }
+      list[at] = { ...peer(), children: [node] }
       return { tree, path: [...path] }
     case 'addAssistant':
-      // from an assistant, another assistant of the same item: the pick follows each one
-      // added, and an assistant is not given assistants of its own that way
-      if (node.asst && up.length) {
-        list.splice(at + 1, 0, { ...blank(), asst: true })
-        return { tree, path: [...up, at + 1] }
-      }
       if (path.length >= DGM_MAX_DEPTH) return null
       node.children.push({ ...blank(), asst: true })
       return { tree, path: [...path, node.children.length - 1] }
@@ -282,11 +278,12 @@ function writeTree(
   const outCxns: string[] = []
   const kept = new Set<string>([doc.id])
   const ids = new Map<EditNode, string>()
-  // The kind of a point follows its place: an assistant is one of the item it is under, so
-  // one that an edit leaves at the top is an ordinary item from then on, and is written so.
-  const ofKind = (pt: string, asst: boolean): string => {
+  // The kind of a point follows its place under an item. One that an edit leaves at the top
+  // keeps the kind it has, as PowerPoint keeps a promoted assistant's: it is drawn as any
+  // item there.
+  const ofKind = (pt: string, asst: boolean, top: boolean): string => {
     const open = /^<dgm:pt\b[^>]*>/.exec(pt)![0]
-    if (/\stype="asst"/.test(open) === asst) return pt
+    if (top || /\stype="asst"/.test(open) === asst) return pt
     const plain = open.replace(/\stype="(?:asst|node)"/, '')
     const next = asst ? plain.replace(/\/?>$/, (end) => ` type="asst"${end}`) : plain
     return next + pt.slice(open.length)
@@ -313,6 +310,7 @@ function writeTree(
                   ),
                 ),
             asst,
+            top,
           ),
         )
         for (const trans of [wasCxn.par, wasCxn.sib]) {
@@ -539,9 +537,17 @@ export function layDiagramOut(
   recolor?: true
   slots?: DiagramPictureSlot[]
 } {
-  const rtl = dgmLayoutTakesDirection(layout) && dgmRightToLeft(dataXml)
-  const built = buildDgmDrawingXml(layout, dataXml, cx, cy, opts)
-  const plain = rtl ? mirrorDgmDrawing(built, cx) : built
+  const rtl = dgmRightToLeft(dataXml)
+  // a layout that is the same both ways keeps the direction and is drawn as it was
+  const mirror = rtl && dgmLayoutTakesDirection(layout)
+  const built = buildDgmDrawingXml(
+    layout,
+    dataXml,
+    cx,
+    cy,
+    mirror ? { ...opts, mirrored: true } : opts,
+  )
+  const plain = mirror ? mirrorDgmDrawing(built, cx) : built
   const looks = nodeShapeLooks(dataXml)
   const nodeFill = readDgmColors(opts.colorsXml, dgmNodeLabel(layout)).fill
   const paths = new Map<string, number[]>()
@@ -591,7 +597,7 @@ export function layDiagramOut(
   const slots = dgmPictureSlots(layout, dataXml, cx, cy).map(
     ({ item, ...slot }): DiagramPictureSlot => ({
       ...slot,
-      ...(rtl ? { x: cx - slot.x - slot.cx } : {}),
+      ...(mirror ? { x: cx - slot.x - slot.cx } : {}),
       ...(item == null ? {} : { path: [item] }),
     }),
   )

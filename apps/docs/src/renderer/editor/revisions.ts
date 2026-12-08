@@ -28,7 +28,8 @@ import {
   ReplaceStep,
 } from '@tiptap/pm/transform'
 import { authorName } from '../author-name'
-import { charScaleEm, wordKerns } from '../line-metrics'
+import { charScaleEm } from '../line-metrics'
+import { wordKernsFace } from '../text-layout/font-rules'
 import type { Run, TextboxDisplay } from '@genoffice/docx-engine'
 import type { StoryLocation } from './story-revisions'
 import {
@@ -256,7 +257,15 @@ function rejectedTextStyleAttrs(
   next.cs = old.rtl ?? null
   const kern = old.kernHalfPoints as number | undefined
   const size = old.sizeHalfPoints as number | undefined
-  next.kern = wordKerns(kern ?? undefined, size ?? undefined) ?? null
+  next.kern =
+    wordKernsFace(
+      kern ?? undefined,
+      size ?? undefined,
+      (old.fontAscii as string | null) ?? undefined,
+      undefined,
+      old.bold === true,
+      old.italic === true,
+    ) ?? null
   const scale = old.charScalePct as number | undefined
   next.charScaleEm = scale
     ? charScaleEm(text, scale, {
@@ -795,13 +804,14 @@ export function applyRevisions(
 
     if (r.kind === 'pPrChange') {
       const $pos = state.doc.resolve(r.from + 1)
-      if ($pos.parent.attrs && $pos.parent.attrs.pPrChange != null) {
+      const source = $pos.parent.attrs?.pPrChange
+      if (typeof source === 'string') {
         const nodePos = $pos.before($pos.depth)
+        const pPrResolution = { source, mode }
         if (mode === 'reject') {
-          const oldFormatStr = $pos.parent.attrs.pPrChange as string
           let old: Record<string, unknown> = {}
           try {
-            const info = JSON.parse(oldFormatStr)
+            const info = JSON.parse(source)
             old = (info?.old ?? {}) as Record<string, unknown>
             if (info?.oldAlign !== undefined) old = { ...old, align: info.oldAlign }
           } catch {
@@ -825,11 +835,16 @@ export function applyRevisions(
           tr.setNodeMarkup(nodePos, oldType, {
             ...$pos.parent.attrs,
             pPrChange: null,
+            pPrResolution,
             ...restore,
           })
         } else {
           // accept: just clear the pPrChange attr (keep current format)
-          tr.setNodeMarkup(nodePos, undefined, { ...$pos.parent.attrs, pPrChange: null })
+          tr.setNodeMarkup(nodePos, undefined, {
+            ...$pos.parent.attrs,
+            pPrChange: null,
+            pPrResolution,
+          })
         }
       }
       continue

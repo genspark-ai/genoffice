@@ -6,6 +6,7 @@ import {
   eraseStrokeAt,
   extendStroke,
   hasInk,
+  inkObjectsOf,
   inkOf,
   isStroke,
   startStroke,
@@ -75,6 +76,19 @@ describe('ink drawn in a slide show', () => {
     expect(kept[1]!.tool).toBe('highlighter')
     expect(kept[1]!.width).toBeCloseTo(13.333, 2)
     expect(kept[1]!.points[0]).toEqual({ x: 128, y: 180 })
+  })
+
+  it('Keep writes the highlighter and the pen as an ink object each, the highlighter underneath', () => {
+    const [pen1, hl, pen2, dotless] = [
+      line(0.2),
+      line(0.4, 'highlighter'),
+      line(0.6),
+      { ...line(0.8), points: [] },
+    ]
+    expect(inkObjectsOf([pen1, hl, pen2, dotless])).toEqual([[hl], [pen1, pen2]])
+    expect(inkObjectsOf([pen1, pen2])).toEqual([[pen1, pen2]])
+    expect(inkObjectsOf([hl])).toEqual([[hl]])
+    expect(inkObjectsOf([dotless])).toEqual([])
   })
 
   it('a click in the audience window is placed on the slide, or beside it', () => {

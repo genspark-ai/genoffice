@@ -117,6 +117,7 @@ export function pictureProjection(
     frontColor: WALL_COLOR,
     sideColor: scene.extrusionColor ?? input.strokeColor ?? WALL_COLOR,
     ...(input.strokeColor ? { strokeColor: input.strokeColor } : {}),
+    hairlinePx: px(3175),
     ...(scene.bevelTop
       ? {
           bevel: {

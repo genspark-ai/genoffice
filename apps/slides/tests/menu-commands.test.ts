@@ -323,6 +323,35 @@ describe('slides menu commands', () => {
   it.each([
     ['play-from-start', true],
     ['play-from-current', false],
+  ] as const)('%s typed into the text of a slide starts the show', (id, fromStart) => {
+    const editor = document.createElement('div')
+    editor.className = 'slide-text-editor'
+    editor.tabIndex = 0
+    document.body.append(editor)
+    editor.focus()
+    const ctx = makeCtx({ editing: {} })
+    runMenuCommand(id, ctx, makeHost(), undefined, true)
+    expect(showActions.startSlideShow).toHaveBeenCalledWith(ctx, fromStart)
+    editor.remove()
+  })
+
+  it.each([
+    ['play-from-start', true],
+    ['play-from-current', false],
+  ] as const)('%s typed into a SmartArt item edited in place starts the show', (id, fromStart) => {
+    const item = document.createElement('textarea')
+    item.className = 'smartart-inline-edit'
+    document.body.append(item)
+    item.focus()
+    const ctx = makeCtx()
+    runMenuCommand(id, ctx, makeHost(), undefined, true)
+    expect(showActions.startSlideShow).toHaveBeenCalledWith(ctx, fromStart)
+    item.remove()
+  })
+
+  it.each([
+    ['play-from-start', true],
+    ['play-from-current', false],
   ] as const)('%s clicked in the menu starts the show wherever focus is', (id, fromStart) => {
     const area = document.createElement('textarea')
     document.body.append(area)
@@ -404,6 +433,34 @@ describe('slides menu commands', () => {
       makeCtx({ selectedIds: ['g'], selectedNode: diagram({ ...said, layout: 'basicProcess' }) }),
     )
     for (const id of laid) expect(own, id).not.toContain(id)
+  })
+
+  it('Right to Left is for every diagram, and Layout for a box picked in an Organization Chart', () => {
+    const smartArtEdit = vi.fn(async () => null)
+    Object.assign(window, { slidesApi: { smartArtEdit } })
+    const said = { items: [{ text: 'Lead', children: [{ text: 'A' }] }], nodes: [], ids: [] }
+    const on = (layout: string, pick: number[] | null, more: object = {}) =>
+      makeCtx({
+        selectedIds: ['g'],
+        selectedNode: { type: 'group', sourceId: 'g', smartArt: { ...said, layout, ...more } },
+        smartArtPick: pick && { sourceId: 'g', path: pick },
+        editingActiveRef: { current: false },
+      })
+    const rtl = 'smartart-right-to-left'
+    for (const layout of ['basicProcess', 'basicPyramid', 'verticalBulletList'])
+      expect(disabledMenuCommands(on(layout, null)), layout).not.toContain(rtl)
+    expect(disabledMenuCommands(on('', null, { textOnly: true }))).not.toContain(rtl)
+    expect(disabledMenuCommands(makeCtx())).toEqual(
+      expect.arrayContaining([rtl, 'smartart-branch']),
+    )
+    expect(disabledMenuCommands(on('organizationChart', null))).toContain('smartart-branch')
+    expect(disabledMenuCommands(on('basicProcess', [0]))).toContain('smartart-branch')
+    expect(disabledMenuCommands(on('organizationChart', [0, 0]))).not.toContain('smartart-branch')
+
+    runRibbonCommand('smartart-branch', on('organizationChart', null), makeHost(), 'both')
+    runRibbonCommand('smartart-branch', on('basicProcess', [0]), makeHost(), 'both')
+    runRibbonCommand('smartart-branch', on('organizationChart', [0]), makeHost(), 'sideways')
+    expect(smartArtEdit).not.toHaveBeenCalled()
   })
 
   it('the colours or the style a diagram already has, picked again, sends nothing', () => {
@@ -977,14 +1034,24 @@ describe('slides menu commands', () => {
         expect(d.has(id), id).toBe(true)
     })
 
-    it('Group takes two or more shapes, text boxes or pictures; Ungroup one group; Crop one picture', () => {
+    it('Group takes two or more shapes, pictures, charts or embedded objects, no table; Ungroup one group; Crop one picture', () => {
       const nodes = [
         { sourceId: 'a', type: 'shape' },
         { sourceId: 'b', type: 'text' },
         { sourceId: 'c', type: 'picture' },
         { sourceId: 't', type: 'table' },
         { sourceId: 'g', type: 'group' },
+        { sourceId: 'ch', type: 'chart' },
+        { sourceId: 'ole', type: 'picture', ole: true },
+        { sourceId: 'chip', type: 'placeholder-chip', kind: 'ole' },
+        { sourceId: 'funnel', type: 'chart' },
+        { sourceId: 'model', type: 'picture', model3d: { ax: 0, ay: 0, az: 0 }, noGroup: true },
+        { sourceId: 'locked', type: 'shape', locked: true },
       ]
+      for (const id of ['ch', 'ole', 'chip', 'funnel'])
+        expect(off({ selectedIds: ['a', id], slide: { nodes } }).has('group')).toBe(false)
+      for (const id of ['model', 'locked', 'g'])
+        expect(off({ selectedIds: ['a', id], slide: { nodes } }).has('group')).toBe(true)
       const three = off({ selectedIds: ['a', 'b', 'c'], slide: { nodes } })
       expect(three.has('group')).toBe(false)
       expect(three.has('align-objects:distribute-v')).toBe(false)

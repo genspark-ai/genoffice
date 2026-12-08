@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const pl = {
+  appImageZoomIn: 'Powiększ',
+  appImageZoomOut: 'Pomniejsz',
+  appImageActualSize: 'Rzeczywisty rozmiar',
+  appImageFitWindow: 'Dopasuj do okna',
+  appImageCloseEsc: 'Zamknij (Esc)',
   redactMenuLabel: 'Ukryj zaznaczenie przed AI',
   redactDialogDesc:
     'Zaznaczona zawartość zostaje w dokumencie i w pliku; model widzi tylko symbol. Nadaj mu nazwę, by wiedział, co oznacza.',
@@ -178,7 +183,6 @@ export const pl = {
     'Nagrywanie ekranu jest niedostępne (odmówiono uprawnień lub anulowano wybór)',
   appStatusTransitionAll: 'Zastosowano przejście do wszystkich slajdów',
   appStatusTransitionSet: 'Ustawiono przejście (działa w pokazach slajdów programu PowerPoint)',
-  appStatusAnimRemoved: 'Usunięto animacje z zaznaczonych kształtów',
   appStatusAnimSet:
     'Ustawiono animację (odtwarzana krok po kroku podczas pokazu; działa również w programie PowerPoint)',
   appStatusAnimAdded: 'Dodano animację',
@@ -364,8 +368,17 @@ export const pl = {
   appCtxSetDefaultShape: 'Ustaw jako kształt domyślny',
   appCtxSetDefaultTextBox: 'Ustaw jako domyślny styl pola tekstowego',
   appCtxViewAltText: 'Wyświetl tekst alternatywny…',
+  appCtxViewPicture: 'Wyświetl obraz',
   appCtxChangeShape: 'Zmień kształt…',
   appCtxEditPoints: 'Edytuj punkty',
+  appCtxPathAddPoint: 'Dodaj punkt',
+  appCtxPathDeletePoint: 'Usuń punkt',
+  appCtxPathOpen: 'Otwórz ścieżkę',
+  appCtxPathClose: 'Zamknij ścieżkę',
+  appCtxPathSmoothPoint: 'Punkt gładki',
+  appCtxPathStraightPoint: 'Punkt prosty',
+  appCtxPathCornerPoint: 'Punkt narożny',
+  appCtxPathExitEditPoint: 'Zakończ edycję punktów',
   appCtxGroup: 'Grupuj',
   appCtxSaveAsPicture: 'Zapisz jako obraz…',
   appStatusPictureSaved: 'Obraz zapisano w {path}',

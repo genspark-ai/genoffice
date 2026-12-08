@@ -133,15 +133,15 @@ describe('selection pane tree, lock and drag', () => {
   })
   const rows = [row('top'), group, row('back')]
 
-  it('shows members only under expanded groups, each knowing the member the slide can pick', () => {
+  it('shows members only under expanded groups, each knowing the group it sits in', () => {
     expect(paneLines(rows, new Set()).map((l) => l.sourceId)).toEqual(['top', 'g', 'back'])
     // a group is remembered by what an edit does not renew: its own key, then its members' ids in the file
     const open = paneLines(rows, new Set(['g', 'g/12']))
-    expect(open.map((l) => [l.sourceId, l.depth, l.memberId])).toEqual([
+    expect(open.map((l) => [l.sourceId, l.depth, l.parentId])).toEqual([
       ['top', 0, undefined],
       ['g', 0, undefined],
-      ['g1', 1, 'g1'],
-      ['g2', 1, 'g2'],
+      ['g1', 1, 'g'],
+      ['g2', 1, 'g'],
       ['g2a', 2, 'g2'],
       ['nv:14', 2, 'g2'],
       ['back', 0, undefined],

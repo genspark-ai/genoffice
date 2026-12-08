@@ -13,9 +13,14 @@ export interface AnimPresetDef {
   dur: number
   /** Timing attributes of the effect node, as PowerPoint orders them. */
   head: string
-  /** The text build the effect node declares; none means it takes no build group either. */
-  iter: '' | 'pct' | 'abs'
+  /**
+   * The text build the effect node declares; '' means it takes no build group either,
+   * 'none' a build group without a text build.
+   */
+  iter: '' | 'pct' | 'abs' | 'none'
   body: string
+  /** The wait between letters as the node declares it: thousandths of a percent of the effect, or ms. */
+  step: number
 }
 
 const def = (
@@ -26,7 +31,12 @@ const def = (
   head: string,
   iter: AnimPresetDef['iter'],
   body: string,
-): AnimPresetDef => ({ id, cls, sub, dur, head, iter, body })
+  step = 0,
+): AnimPresetDef => ({ id, cls, sub, dur, head, iter, body, step })
+
+/** The wait between the letters of a preset (ms), for an effect of length `durMs`. */
+export const presetStepMs = (def: AnimPresetDef, durMs: number): number =>
+  def.iter === 'pct' ? (def.step / 100000) * durMs : def.iter === 'abs' ? def.step : 0
 
 const HOLD = 'fill="hold"'
 
@@ -274,6 +284,36 @@ export const ANIM_PRESETS = {
     'pct',
     '{V+}{N}<p:cTn dur="5000" fill="hold"/>{T}{A|ppt_w}</p:cBhvr><p:tavLst>{F|0|0|#ppt_w*sin(2.5*pi*$)}{F|100000|1}</p:tavLst></p:anim>{N}<p:cTn dur="5000" fill="hold"/>{T}{A|ppt_h}</p:cBhvr><p:tavLst>{K|0|#ppt_h}{K|100000|#ppt_h}</p:tavLst></p:anim>',
   ),
+  drop: def(
+    38,
+    'entr',
+    0,
+    1000,
+    'accel="50000" fill="hold"',
+    'pct',
+    '{V+}<p:set><p:cBhvr><p:cTn dur="455" fill="hold">{D|0}</p:cTn>{T}{A|style.rotation}</p:cBhvr><p:to><p:strVal val="-45.0"/></p:to></p:set>{N}<p:cTn dur="455" fill="hold">{D|455}</p:cTn>{T}{A|style.rotation}</p:cBhvr><p:tavLst>{F|0|-45}{F|69900|45}{F|100000|0}</p:tavLst></p:anim>{N}<p:cTn dur="455" fill="hold">{D|0}</p:cTn>{T}{A|ppt_y}</p:cBhvr><p:tavLst>{K|0|#ppt_y-1}{K|100000|#ppt_y-(0.354*#ppt_w-0.172*#ppt_h)}</p:tavLst></p:anim>{N}<p:cTn dur="156" decel="50000" autoRev="1" fill="hold">{D|455}</p:cTn>{T}{A|ppt_y}</p:cBhvr><p:tavLst>{K|0|#ppt_y-(0.354*#ppt_w-0.172*#ppt_h)}{K|100000|#ppt_y-(0.354*#ppt_w-0.172*#ppt_h)-#ppt_h/2}</p:tavLst></p:anim>{N}<p:cTn dur="136" fill="hold">{D|864}</p:cTn>{T}{A|ppt_y}</p:cBhvr><p:tavLst>{K|0|#ppt_y-(0.354*#ppt_w-0.172*#ppt_h)}{K|100000|#ppt_y}</p:tavLst></p:anim>',
+    50000,
+  ),
+  flip: def(
+    56,
+    'entr',
+    0,
+    1000,
+    HOLD,
+    'pct',
+    '{V+}<p:anim by="(-#ppt_w*2)" calcmode="lin" valueType="num"><p:cBhvr rctx="PPT"><p:cTn dur="500" autoRev="1" fill="hold">{D|0}</p:cTn>{T}{A|ppt_w}</p:cBhvr></p:anim><p:anim by="(#ppt_w*0.50)" calcmode="lin" valueType="num"><p:cBhvr><p:cTn dur="500" decel="50000" autoRev="1" fill="hold">{D|0}</p:cTn>{T}{A|ppt_x}</p:cBhvr></p:anim><p:anim from="(-#ppt_h/2)" to="(#ppt_y)" calcmode="lin" valueType="num"><p:cBhvr><p:cTn dur="1000" fill="hold">{D|0}</p:cTn>{T}{A|ppt_y}</p:cBhvr></p:anim><p:animRot by="21600000"><p:cBhvr><p:cTn dur="1000" fill="hold">{D|0}</p:cTn>{T}{A|r}</p:cBhvr></p:animRot>',
+    10000,
+  ),
+  whip: def(
+    41,
+    'entr',
+    0,
+    500,
+    HOLD,
+    'pct',
+    '{V+}{N}<p:cTn dur="500" fill="hold"/>{T}{A|ppt_x}</p:cBhvr><p:tavLst>{K|0|#ppt_x}{K|50000|#ppt_x+.1}{K|100000|#ppt_x}</p:tavLst></p:anim>{N}<p:cTn dur="500" fill="hold"/>{T}{A|ppt_y}</p:cBhvr><p:tavLst>{K|0|#ppt_y}{K|100000|#ppt_y}</p:tavLst></p:anim>{N}<p:cTn dur="500" fill="hold"/>{T}{A|ppt_h}</p:cBhvr><p:tavLst>{K|0|#ppt_h/10}{K|50000|#ppt_h+.01}{K|100000|#ppt_h}</p:tavLst></p:anim>{N}<p:cTn dur="500" fill="hold"/>{T}{A|ppt_w}</p:cBhvr><p:tavLst>{K|0|#ppt_w/10}{K|50000|#ppt_w+.01}{K|100000|#ppt_w}</p:tavLst></p:anim><p:animEffect transition="in" filter="fade"><p:cBhvr><p:cTn dur="500" tmFilter="0,0; .5, 1; 1, 1"/>{T}</p:cBhvr></p:animEffect>',
+    10000,
+  ),
   fillColor: def(
     1,
     'emph',
@@ -373,6 +413,93 @@ export const ANIM_PRESETS = {
     'pct',
     '<p:animClr clrSpc="rgb" dir="cw"><p:cBhvr override="childStyle"><p:cTn dur="250" autoRev="1" fill="remove"/>{T}{A|style.color}</p:cBhvr><p:to><a:schemeClr val="bg1"/></p:to></p:animClr><p:animClr clrSpc="rgb" dir="cw"><p:cBhvr><p:cTn dur="250" autoRev="1" fill="remove"/>{T}{A|fillcolor}</p:cBhvr><p:to><a:schemeClr val="bg1"/></p:to></p:animClr><p:set><p:cBhvr><p:cTn dur="250" autoRev="1" fill="remove"/>{T}{A|fill.type}</p:cBhvr><p:to><p:strVal val="solid"/></p:to></p:set><p:set><p:cBhvr><p:cTn dur="250" autoRev="1" fill="remove"/>{T}{A|fill.on}</p:cBhvr><p:to><p:strVal val="true"/></p:to></p:set>',
   ),
+  blink: def(
+    35,
+    'emph',
+    0,
+    1000,
+    HOLD,
+    'pct',
+    '<p:anim calcmode="discrete" valueType="str"><p:cBhvr><p:cTn dur="1000" fill="hold"/>{T}{A|style.visibility}</p:cBhvr><p:tavLst>{K|0|hidden}{K|50000|visible}</p:tavLst></p:anim>',
+  ),
+  fontColor: def(
+    3,
+    'emph',
+    2,
+    2000,
+    HOLD,
+    'pct',
+    '<p:animClr clrSpc="rgb" dir="cw"><p:cBhvr override="childStyle"><p:cTn dur="2000" fill="hold"/>{T}{A|style.color}</p:cBhvr><p:to><a:schemeClr val="accent2"/></p:to></p:animClr>',
+  ),
+  boldFlash: def(
+    10,
+    'emph',
+    0,
+    2000,
+    HOLD,
+    'pct',
+    '<p:anim calcmode="discrete" valueType="str"><p:cBhvr override="childStyle"><p:cTn dur="2000" fill="hold"/>{T}{A|style.fontWeight}</p:cBhvr><p:tavLst>{K|0|normal}{K|50000|bold}{K|60000|normal}{K|100000|normal}</p:tavLst></p:anim>',
+  ),
+  brushColor: def(
+    16,
+    'emph',
+    0,
+    500,
+    HOLD,
+    'pct',
+    '<p:set><p:cBhvr override="childStyle"><p:cTn dur="500" fill="hold"/>{T}{A|style.color}</p:cBhvr><p:to><p:clrVal><a:schemeClr val="accent2"/></p:clrVal></p:to></p:set><p:set><p:cBhvr><p:cTn dur="500" fill="hold"/>{T}{A|fillcolor}</p:cBhvr><p:to><p:clrVal><a:schemeClr val="accent2"/></p:clrVal></p:to></p:set><p:set><p:cBhvr><p:cTn dur="500" fill="hold"/>{T}{A|fill.type}</p:cBhvr><p:to><p:strVal val="solid"/></p:to></p:set>',
+    4000,
+  ),
+  underline: def(
+    18,
+    'emph',
+    0,
+    500,
+    HOLD,
+    'pct',
+    '<p:set><p:cBhvr override="childStyle"><p:cTn dur="500" fill="hold"/>{T}{A|style.textDecorationUnderline}</p:cBhvr><p:to><p:strVal val="true"/></p:to></p:set>',
+    4000,
+  ),
+  growWithColor: def(
+    28,
+    'emph',
+    0,
+    500,
+    HOLD,
+    'pct',
+    '<p:animClr clrSpc="rgb" dir="cw"><p:cBhvr override="childStyle"><p:cTn dur="500" fill="hold"/>{T}{A|style.color}</p:cBhvr><p:to><a:schemeClr val="accent2"/></p:to></p:animClr><p:animClr clrSpc="rgb" dir="cw"><p:cBhvr><p:cTn dur="500" fill="hold"/>{T}{A|fillcolor}</p:cBhvr><p:to><a:schemeClr val="accent2"/></p:to></p:animClr><p:set><p:cBhvr><p:cTn dur="500" fill="hold"/>{T}{A|fill.type}</p:cBhvr><p:to><p:strVal val="solid"/></p:to></p:set><p:anim to="1.5" calcmode="lin" valueType="num"><p:cBhvr override="childStyle"><p:cTn dur="500" fill="hold"/>{T}{A|style.fontSize}</p:cBhvr></p:anim>',
+    10000,
+  ),
+  shimmer: def(
+    36,
+    'emph',
+    0,
+    500,
+    HOLD,
+    'pct',
+    '<p:animScale><p:cBhvr><p:cTn dur="250" autoRev="1" fill="hold">{D|0}</p:cTn>{T}</p:cBhvr><p:to x="80000" y="100000"/></p:animScale><p:anim by="(#ppt_w*0.10)" calcmode="lin" valueType="num"><p:cBhvr><p:cTn dur="250" autoRev="1" fill="hold">{D|0}</p:cTn>{T}{A|ppt_x}</p:cBhvr></p:anim><p:anim by="(-#ppt_w*0.10)" calcmode="lin" valueType="num"><p:cBhvr><p:cTn dur="250" autoRev="1" fill="hold">{D|0}</p:cTn>{T}{A|ppt_y}</p:cBhvr></p:anim><p:animRot by="-480000"><p:cBhvr><p:cTn dur="250" autoRev="1" fill="hold">{D|0}</p:cTn>{T}{A|r}</p:cBhvr></p:animRot>',
+    10000,
+  ),
+  boldReveal: def(
+    15,
+    'emph',
+    0,
+    0,
+    '',
+    'abs',
+    '<p:set><p:cBhvr override="childStyle"><p:cTn dur="indefinite"/>{T}{A|style.fontWeight}</p:cBhvr><p:to><p:strVal val="bold"/></p:to></p:set>',
+    25,
+  ),
+  wave: def(
+    34,
+    'emph',
+    0,
+    500,
+    HOLD,
+    'pct',
+    '<p:animMotion origin="layout" path="M 0.0 0.0 L 0.0 -0.07213" pathEditMode="relative" ptsTypes=""><p:cBhvr><p:cTn dur="250" accel="50000" decel="50000" autoRev="1" fill="hold">{D|0}</p:cTn>{T}{A|ppt_x|ppt_y}</p:cBhvr></p:animMotion><p:animRot by="1500000"><p:cBhvr><p:cTn dur="125" fill="hold">{D|0}</p:cTn>{T}{A|r}</p:cBhvr></p:animRot><p:animRot by="-1500000"><p:cBhvr><p:cTn dur="125" fill="hold">{D|125}</p:cTn>{T}{A|r}</p:cBhvr></p:animRot><p:animRot by="-1500000"><p:cBhvr><p:cTn dur="125" fill="hold">{D|250}</p:cTn>{T}{A|r}</p:cBhvr></p:animRot><p:animRot by="1500000"><p:cBhvr><p:cTn dur="125" fill="hold">{D|375}</p:cTn>{T}{A|r}</p:cBhvr></p:animRot>',
+    10000,
+  ),
   blindsOut: def(
     3,
     'exit',
@@ -421,11 +548,11 @@ export const ANIM_PRESETS = {
   shapeOut: def(
     6,
     'exit',
-    16,
+    32,
     2000,
     HOLD,
     'pct',
-    '<p:animEffect transition="out" filter="circle(in)"><p:cBhvr><p:cTn dur="2000"/>{T}</p:cBhvr></p:animEffect>{V-|1999}',
+    '<p:animEffect transition="out" filter="circle(out)"><p:cBhvr><p:cTn dur="2000"/>{T}</p:cBhvr></p:animEffect>{V-|1999}',
   ),
   splitOut: def(
     16,
@@ -634,14 +761,468 @@ export const ANIM_PRESETS = {
     'pct',
     '{N}<p:cTn dur="5000"/>{T}{A|ppt_h}</p:cBhvr><p:tavLst>{K|0|ppt_h}{K|100000|ppt_h}</p:tavLst></p:anim>{N}<p:cTn dur="5000"/>{T}{A|ppt_w}</p:cBhvr><p:tavLst>{K|0|ppt_w}{K|5000|0.92*ppt_w}{K|10000|0.71*ppt_w}{K|15000|0.38*ppt_w}{F|20000|0}{K|25000|-0.38*ppt_w}{K|30000|-0.71*ppt_w}{K|35000|-0.92*ppt_w}{K|40000|-ppt_w}{K|45000|-0.92*ppt_w}{K|50000|-0.71*ppt_w}{K|55000|-0.38*ppt_w}{F|60000|0}{K|65000|0.38*ppt_w}{K|70000|0.71*ppt_w}{K|75000|0.92*ppt_w}{K|80000|ppt_w}{K|85000|0.92*ppt_w}{K|90000|0.71*ppt_w}{K|95000|0.38*ppt_w}{F|100000|0}</p:tavLst></p:anim>{V-|4999}',
   ),
+  dropOut: def(
+    38,
+    'exit',
+    0,
+    1000,
+    'accel="50000" fill="hold"',
+    'pct',
+    '{N}<p:cTn dur="1000">{D|0}</p:cTn>{T}{A|style.rotation}</p:cBhvr><p:tavLst>{F|0|0}{F|100000|45}</p:tavLst></p:anim>{N}<p:cTn dur="1000">{D|0}</p:cTn>{T}{A|ppt_y}</p:cBhvr><p:tavLst>{K|0|ppt_y}{K|100000|ppt_y+1}</p:tavLst></p:anim>{V-|999}',
+    50000,
+  ),
+  flipOut: def(
+    56,
+    'exit',
+    0,
+    1000,
+    HOLD,
+    'pct',
+    '<p:anim from="(ppt_w)" to="(-ppt_w*2)" calcmode="lin" valueType="num"><p:cBhvr rctx="PPT"><p:cTn dur="500" autoRev="1">{D|0}</p:cTn>{T}{A|ppt_w}</p:cBhvr></p:anim><p:anim by="(ppt_w*0.50)" calcmode="lin" valueType="num"><p:cBhvr><p:cTn dur="500" decel="50000" autoRev="1">{D|0}</p:cTn>{T}{A|ppt_x}</p:cBhvr></p:anim><p:anim from="(ppt_y)" to="(1+ppt_h/2)" calcmode="lin" valueType="num"><p:cBhvr><p:cTn dur="1000">{D|0}</p:cTn>{T}{A|ppt_y}</p:cBhvr></p:anim><p:animRot by="21600000"><p:cBhvr><p:cTn dur="1000">{D|0}</p:cTn>{T}{A|r}</p:cBhvr></p:animRot>{V-|999}',
+    10000,
+  ),
+  whipOut: def(
+    41,
+    'exit',
+    0,
+    500,
+    HOLD,
+    'pct',
+    '{N}<p:cTn dur="500"/>{T}{A|ppt_x}</p:cBhvr><p:tavLst>{K|0|ppt_x}{K|50000|ppt_x+.1}{K|100000|ppt_x}</p:tavLst></p:anim>{N}<p:cTn dur="500"/>{T}{A|ppt_y}</p:cBhvr><p:tavLst>{K|0|ppt_y}{K|100000|ppt_y}</p:tavLst></p:anim>{N}<p:cTn dur="500"/>{T}{A|ppt_h}</p:cBhvr><p:tavLst>{K|0|ppt_h}{K|50000|ppt_h+.01}{K|100000|ppt_h/10}</p:tavLst></p:anim>{N}<p:cTn dur="500"/>{T}{A|ppt_w}</p:cBhvr><p:tavLst>{K|0|ppt_w}{K|50000|ppt_w+.01}{K|100000|ppt_w/10}</p:tavLst></p:anim><p:animEffect transition="out" filter="fade"><p:cBhvr><p:cTn dur="500" tmFilter="0,0; .5, 0; 1, 1"/>{T}</p:cBhvr></p:animEffect>{V-|499}',
+    10000,
+  ),
 } as const satisfies Record<string, AnimPresetDef>
 
 export type AnimPresetKind = keyof typeof ANIM_PRESETS
 
 export const ANIM_PRESET_KINDS = Object.keys(ANIM_PRESETS) as AnimPresetKind[]
 
-export function animPresetOf(effect: string): AnimPresetDef | undefined {
-  return Object.hasOwn(ANIM_PRESETS, effect) ? ANIM_PRESETS[effect as AnimPresetKind] : undefined
+const tablePreset = (effect: string): AnimPresetDef | undefined =>
+  Object.hasOwn(ANIM_PRESETS, effect)
+    ? ANIM_PRESETS[effect as AnimPresetKind]
+    : Object.hasOwn(HAND, effect) && HAND[effect as keyof typeof HAND].body
+      ? HAND[effect as keyof typeof HAND]
+      : undefined
+
+export type AnimOptionSectionId =
+  'direction' | 'shapes' | 'spokes' | 'zoom' | 'vanishingPoint' | 'amount'
+
+/** One list of Effect Options: its choices in PowerPoint's order and the one an effect starts with. */
+export interface AnimOptionSection {
+  id: AnimOptionSectionId
+  choices: readonly string[]
+  def: string
+}
+
+type Picks = Partial<Record<AnimOptionSectionId, string>>
+
+interface OptionSpec {
+  /** What the effect writes with every option at its default */
+  base: AnimPresetDef
+  sections: readonly AnimOptionSection[]
+  /** What the picked choices change of `base` */
+  make: (pick: Picks, base: AnimPresetDef) => Partial<AnimPresetDef>
+}
+
+const section = (
+  id: AnimOptionSectionId,
+  choices: readonly string[],
+  def = choices[0]!,
+): AnimOptionSection => ({ id, choices, def })
+
+const filterArg = (body: string, arg: string): string =>
+  body.replace(/(filter="\w+)\(\w+\)"/, `$1(${arg})"`)
+
+const SIDE_SUB: Record<string, number> = { top: 1, right: 2, bottom: 4, left: 8 }
+
+/** Blinds, Random Bars: Horizontal, Vertical. */
+const bars = (base: AnimPresetDef): OptionSpec => ({
+  base,
+  sections: [section('direction', ['horizontal', 'vertical'])],
+  make: ({ direction }, b) =>
+    direction === 'vertical' ? { sub: 5, body: filterArg(b.body, 'vertical') } : {},
+})
+
+const checker = (base: AnimPresetDef, other: 'down' | 'up'): OptionSpec => ({
+  base,
+  sections: [section('direction', ['across', other])],
+  make: ({ direction }, b) =>
+    direction === other ? { sub: 5, body: filterArg(b.body, 'down') } : {},
+})
+
+const SIDES = ['bottom', 'left', 'right', 'top'] as const
+const AXIS: Record<string, 'x' | 'y'> = { bottom: 'y', top: 'y', left: 'x', right: 'x' }
+const SIZE = { x: 'w', y: 'h' } as const
+const AWAY: Record<string, string> = { bottom: '+', right: '+', top: '-', left: '-' }
+// the wipe uncovers the content from the side that crosses its frame's edge first
+const PEEK_IN_WIPE: Record<string, string> = {
+  bottom: 'up',
+  left: 'right',
+  right: 'left',
+  top: 'down',
+}
+const PEEK_OUT_WIPE: Record<string, string> = {
+  bottom: 'down',
+  left: 'left',
+  right: 'right',
+  top: 'up',
+}
+
+const peek = (base: AnimPresetDef): OptionSpec => ({
+  base,
+  sections: [section('direction', SIDES)],
+  make: ({ direction: side = 'bottom' }) => {
+    const a = AXIS[side]!
+    const off = `#ppt_${a}${AWAY[side]}#ppt_${SIZE[a]}*1.125000`
+    const move = (from: string, to: string): string =>
+      `{N+}<p:cTn dur="500"/>{T}{A|ppt_${a}}</p:cBhvr><p:tavLst>{K|0|${from}}{K|100000|${to}}</p:tavLst></p:anim>`
+    const wipe = (dir: string, arg: string): string =>
+      `<p:animEffect transition="${dir}" filter="wipe(${arg})"><p:cBhvr><p:cTn dur="500"/>{T}</p:cBhvr></p:animEffect>`
+    return {
+      sub: SIDE_SUB[side]!,
+      body:
+        base.cls === 'entr'
+          ? `{V+}${move(off, `#ppt_${a}`)}${wipe('in', PEEK_IN_WIPE[side]!)}`
+          : `${move(`#ppt_${a}`, off)}${wipe('out', PEEK_OUT_WIPE[side]!)}{V-|499}`,
+    }
+  },
+})
+
+const SHAPE_ID: Record<string, number> = { circle: 6, box: 4, diamond: 8, plus: 13 }
+
+const shape = (base: AnimPresetDef, dir: 'in' | 'out'): OptionSpec => ({
+  base,
+  sections: [
+    section('direction', ['in', 'out'], dir),
+    section('shapes', ['circle', 'box', 'diamond', 'plus']),
+  ],
+  make: ({ direction = dir, shapes = 'circle' }, b) => ({
+    id: SHAPE_ID[shapes]!,
+    sub: direction === 'in' ? 16 : 32,
+    body: b.body.replace(/filter="\w+\(\w+\)"/, `filter="${shapes}(${direction})"`),
+  }),
+})
+
+const SPLIT_SUB: Record<string, number> = {
+  horizontalIn: 26,
+  horizontalOut: 42,
+  verticalIn: 21,
+  verticalOut: 37,
+}
+
+const split = (base: AnimPresetDef): OptionSpec => ({
+  base,
+  sections: [
+    section(
+      'direction',
+      ['horizontalIn', 'horizontalOut', 'verticalIn', 'verticalOut'],
+      'verticalIn',
+    ),
+  ],
+  make: ({ direction = 'verticalIn' }, b) => {
+    const [, axis, way] = /^(horizontal|vertical)(In|Out)$/.exec(direction)!
+    return {
+      sub: SPLIT_SUB[direction]!,
+      body: filterArg(b.body, `${way!.toLowerCase()}${axis![0]!.toUpperCase()}${axis!.slice(1)}`),
+    }
+  },
+})
+
+const STRIPS: Record<string, [number, string]> = {
+  leftDown: [12, 'downLeft'],
+  leftUp: [9, 'upLeft'],
+  rightDown: [6, 'downRight'],
+  rightUp: [3, 'upRight'],
+}
+
+const strips = (base: AnimPresetDef): OptionSpec => ({
+  base,
+  sections: [section('direction', Object.keys(STRIPS))],
+  make: ({ direction = 'leftDown' }, b) => ({
+    sub: STRIPS[direction]![0],
+    body: filterArg(b.body, STRIPS[direction]![1]),
+  }),
+})
+
+const wheel = (base: AnimPresetDef): OptionSpec => ({
+  base,
+  sections: [section('spokes', ['1', '2', '3', '4', '8'])],
+  make: ({ spokes = '1' }, b) => ({ sub: Number(spokes), body: filterArg(b.body, spokes) }),
+})
+
+/** One `p:anim` of a size or a place, from one value to another. */
+const span = (attr: string, from: string, to: string, hold: boolean): string => {
+  const key = (tm: number, v: string): string =>
+    /^-?[\d.]+$/.test(v) ? `{F|${tm}|${v}}` : `{K|${tm}|${v}}`
+  return `{N}<p:cTn dur="500"${hold ? ' fill="hold"' : ''}/>{T}{A|ppt_${attr}}</p:cBhvr><p:tavLst>${key(0, from)}${key(100000, to)}</p:tavLst></p:anim>`
+}
+
+/** Stretch and Collapse: across the middle, or from / to one side. */
+const stretch = (base: AnimPresetDef): OptionSpec => ({
+  base,
+  sections: [section('direction', ['across', ...SIDES])],
+  make: ({ direction: side = 'across' }) => {
+    if (side === 'across') return {}
+    const enters = base.cls === 'entr'
+    const v = (name: string): string => `${enters ? '#' : ''}ppt_${name}`
+    const a = AXIS[side]!
+    const edge = `${v(a)}${AWAY[side]}${v(SIZE[a])}/2`
+    const anims = (['x', 'y', 'w', 'h'] as const).map((attr) => {
+      const still = v(attr)
+      const moving = attr === a ? edge : attr === SIZE[a] ? '0' : still
+      return enters ? span(attr, moving, still, true) : span(attr, still, moving, false)
+    })
+    return {
+      sub: SIDE_SUB[side]!,
+      body: enters ? `{V+}${anims.join('')}` : `${anims.join('')}{V-|499}`,
+    }
+  },
+})
+
+/** PowerPoint's screen-bottom zoom: 8x for a target on up to 30% of the slide, down to 2x for a full slide. */
+const BOTTOM_ZOOM = '(6*min(max({w}*{h},.3),1)-7.4)/-.7*'
+
+/** Where a zoom starts (entrance) or ends (exit): a share of the size, and a place on the slide. */
+const ZOOM_ENDS: Record<string, { size: string; at?: [string, string]; exitsInPlace?: boolean }> = {
+  nothing: { size: '0' },
+  center: { size: '0', at: ['0.5', '0.5'] },
+  smaller: { size: '2/3*' },
+  larger: { size: '4*' },
+  bottom: { size: BOTTOM_ZOOM, at: ['0.5', `1+${BOTTOM_ZOOM}{h}/2`], exitsInPlace: true },
+  slightlyLarger: { size: '4/3*' },
+}
+
+const zoomBody = (cls: AnimPresetDef['cls'], end: string, fade: boolean): string => {
+  const enters = cls === 'entr'
+  const v = (name: string): string => `${enters ? '#' : ''}ppt_${name}`
+  const { size, at, exitsInPlace } = ZOOM_ENDS[end]!
+  const filled = (f: string): string => f.replace(/\{([wh])\}/g, (_m, n: string) => v(n))
+  const one = (attr: string, other: string): string =>
+    enters ? span(attr, other, v(attr), true) : span(attr, v(attr), other, false)
+  const sized = (attr: string): string =>
+    one(attr, size === '0' ? '0' : `${filled(size)}${v(attr)}`)
+  const placed = at
+    ? (enters || !exitsInPlace ? one('x', at[0]) : '') + one('y', filled(at[1]))
+    : ''
+  const faded = fade
+    ? `<p:animEffect transition="${enters ? 'in' : 'out'}" filter="fade"><p:cBhvr><p:cTn dur="500"/>{T}</p:cBhvr></p:animEffect>`
+    : ''
+  const body = sized('w') + sized('h') + faded + placed
+  return enters ? `{V+}${body}` : `${body}{V-|499}`
+}
+
+/** Basic Zoom: PowerPoint's six ways, each a subtype of its own. */
+const basicZoom = (base: AnimPresetDef): OptionSpec => {
+  const enters = base.cls === 'entr'
+  const ways: Record<string, [number, string]> = enters
+    ? {
+        in: [16, 'nothing'],
+        inCenter: [528, 'center'],
+        inSlightly: [272, 'smaller'],
+        out: [32, 'larger'],
+        outBottom: [36, 'bottom'],
+        outSlightly: [288, 'slightlyLarger'],
+      }
+    : {
+        out: [32, 'nothing'],
+        outCenter: [544, 'center'],
+        outSlightly: [288, 'smaller'],
+        in: [16, 'larger'],
+        inBottom: [20, 'bottom'],
+        inSlightly: [272, 'slightlyLarger'],
+      }
+  return {
+    base,
+    sections: [section('zoom', Object.keys(ways))],
+    make: ({ zoom }) =>
+      zoom ? { sub: ways[zoom]![0], body: zoomBody(base.cls, ways[zoom]![1], false) } : {},
+  }
+}
+
+/** Zoom: about the object's own centre, or from / to the centre of the slide. */
+const fadedZoom = (base: AnimPresetDef): OptionSpec => ({
+  base,
+  sections: [section('vanishingPoint', ['objectCenter', 'slideCenter'])],
+  make: ({ vanishingPoint }) =>
+    vanishingPoint === 'slideCenter'
+      ? { sub: base.cls === 'entr' ? 528 : 544, body: zoomBody(base.cls, 'center', true) }
+      : {},
+})
+
+const GROW: Record<string, number> = { tiny: 25000, smaller: 50000, larger: 150000, huge: 400000 }
+const SPIN: Record<string, number> = {
+  quarter: 5400000,
+  half: 10800000,
+  full: 21600000,
+  two: 43200000,
+}
+
+// effects outside the table whose options start from these; the ones with a body are written from it
+const HAND = {
+  splitIn: def(
+    16,
+    'entr',
+    21,
+    500,
+    HOLD,
+    'none',
+    '{V+}<p:animEffect transition="in" filter="barn(inVertical)"><p:cBhvr><p:cTn dur="500"/>{T}</p:cBhvr></p:animEffect>',
+  ),
+  zoom: def(23, 'entr', 16, 500, HOLD, 'none', zoomBody('entr', 'nothing', false)),
+  zoomOut: def(23, 'exit', 32, 500, HOLD, 'none', zoomBody('exit', 'nothing', false)),
+  grow: def(6, 'emph', 0, 2000, HOLD, 'none', ''),
+  spin: def(8, 'emph', 0, 2000, HOLD, 'none', ''),
+}
+
+const P = ANIM_PRESETS
+
+const OPTION_SPECS: Record<string, OptionSpec> = {
+  blinds: bars(P.blinds),
+  blindsOut: bars(P.blindsOut),
+  randomBars: bars(P.randomBars),
+  randomBarsOut: bars(P.randomBarsOut),
+  checkerboard: checker(P.checkerboard, 'down'),
+  checkerboardOut: checker(P.checkerboardOut, 'up'),
+  peekIn: peek(P.peekIn),
+  peekOut: peek(P.peekOut),
+  shapeIn: shape(P.shapeIn, 'in'),
+  shapeOut: shape(P.shapeOut, 'out'),
+  splitIn: split(HAND.splitIn),
+  splitOut: split(P.splitOut),
+  strips: strips(P.strips),
+  stripsOut: strips(P.stripsOut),
+  wheel: wheel(P.wheel),
+  wheelOut: wheel(P.wheelOut),
+  stretch: stretch(P.stretch),
+  collapse: stretch(P.collapse),
+  zoom: basicZoom(HAND.zoom),
+  zoomOut: basicZoom(HAND.zoomOut),
+  fadedZoom: fadedZoom(P.fadedZoom),
+  fadedZoomOut: fadedZoom(P.fadedZoomOut),
+  basicSwivel: {
+    base: P.basicSwivel,
+    sections: [section('direction', ['horizontal', 'vertical'])],
+    make: ({ direction }) =>
+      direction === 'vertical'
+        ? {
+            sub: 5,
+            body: '{V+}{N}<p:cTn dur="5000" fill="hold"/>{T}{A|ppt_w}</p:cBhvr><p:tavLst>{K|0|#ppt_w}{K|100000|#ppt_w}</p:tavLst></p:anim>{N}<p:cTn dur="5000" fill="hold"/>{T}{A|ppt_h}</p:cBhvr><p:tavLst>{F|0|0|#ppt_h*sin(2.5*pi*$)}{F|100000|1}</p:tavLst></p:anim>',
+          }
+        : {},
+  },
+  basicSwivelOut: {
+    base: P.basicSwivelOut,
+    sections: [section('direction', ['horizontal', 'vertical'])],
+    make: ({ direction }, b) =>
+      direction === 'vertical'
+        ? { sub: 5, body: b.body.replace(/ppt_[wh]/g, (m) => (m === 'ppt_w' ? 'ppt_h' : 'ppt_w')) }
+        : {},
+  },
+  grow: {
+    base: HAND.grow,
+    sections: [
+      section('direction', ['horizontal', 'vertical', 'both'], 'both'),
+      section('amount', Object.keys(GROW), 'larger'),
+    ],
+    make: ({ direction = 'both', amount = 'larger' }) => {
+      const by = GROW[amount]!
+      const x = direction === 'vertical' ? 100000 : by
+      const y = direction === 'horizontal' ? 100000 : by
+      return {
+        body: `<p:animScale><p:cBhvr><p:cTn dur="2000" fill="hold"/>{T}</p:cBhvr><p:by x="${x}" y="${y}"/></p:animScale>`,
+      }
+    },
+  },
+  spin: {
+    base: HAND.spin,
+    sections: [
+      section('direction', ['clockwise', 'counterclockwise']),
+      section('amount', Object.keys(SPIN), 'full'),
+    ],
+    make: ({ direction, amount = 'full' }) => ({
+      body: `<p:animRot by="${direction === 'counterclockwise' ? '-' : ''}${SPIN[amount]}"><p:cBhvr><p:cTn dur="2000" fill="hold"/>{T}{A|r}</p:cBhvr></p:animRot>`,
+    }),
+  },
+  transparency: {
+    base: P.transparency,
+    sections: [section('amount', ['25', '50', '75', '100'], '50')],
+    make: ({ amount = '50' }, b) => ({
+      body: b.body.replaceAll('0.5', String(1 - Number(amount) / 100)),
+    }),
+  },
+}
+
+/** The Effect Options an effect has beyond Sequence, in PowerPoint's order. */
+export function animOptionSections(effect: string): readonly AnimOptionSection[] {
+  return Object.hasOwn(OPTION_SPECS, effect) ? OPTION_SPECS[effect]!.sections : []
+}
+
+/** The choice each option section of an effect is on, for a variant as it is saved. */
+export function animOptionPicks(effect: string, variant?: string): Record<string, string> {
+  const picked = variant ? variant.split('+') : []
+  return Object.fromEntries(
+    animOptionSections(effect).map((s) => [
+      s.id,
+      picked.find((c) => s.choices.includes(c)) ?? s.def,
+    ]),
+  )
+}
+
+/** A variant as it is saved: the choices that are not their section's default; none when all are. */
+export function animVariantOf(effect: string, picks: Record<string, string>): string | undefined {
+  const own = animOptionSections(effect).flatMap((s) => {
+    const c = picks[s.id]
+    return c && c !== s.def && s.choices.includes(c) ? [c] : []
+  })
+  return own.length ? own.join('+') : undefined
+}
+
+const variantDefs = new Map<string, AnimPresetDef>()
+
+/**
+ * What an effect writes: PowerPoint's preset, with the Effect Options of `variant` when
+ * it names any. Undefined for the effects animation.ts writes by hand, options at default.
+ */
+export function animPresetOf(effect: string, variant?: string): AnimPresetDef | undefined {
+  const canon = variant && animVariantOf(effect, animOptionPicks(effect, variant))
+  if (!canon) return tablePreset(effect)
+  const key = `${effect}:${canon}`
+  let made = variantDefs.get(key)
+  if (!made) {
+    const spec = OPTION_SPECS[effect]!
+    made = { ...spec.base, ...spec.make(animOptionPicks(effect, canon), spec.base) }
+    variantDefs.set(key, made)
+  }
+  return made
+}
+
+export interface AnimVariantRef {
+  kind: string
+  variant: string
+  def: AnimPresetDef
+}
+
+let variantIndex: Map<string, AnimVariantRef[]> | undefined
+
+/** Every effect with an option off its default, under the preset class and id it is written with. */
+export function animVariantsById(cls: string, id: number): readonly AnimVariantRef[] {
+  if (!variantIndex) {
+    variantIndex = new Map()
+    for (const [kind, spec] of Object.entries(OPTION_SPECS)) {
+      const combos = spec.sections.reduce<Array<Record<string, string>>>(
+        (all, s) => all.flatMap((picks) => s.choices.map((c) => ({ ...picks, [s.id]: c }))),
+        [{}],
+      )
+      for (const picks of combos) {
+        const variant = animVariantOf(kind, picks)
+        if (!variant) continue
+        const made = animPresetOf(kind, variant)!
+        const key = `${made.cls}:${made.id}`
+        variantIndex.set(key, [...(variantIndex.get(key) ?? []), { kind, variant, def: made }])
+      }
+    }
+  }
+  return variantIndex.get(`${cls}:${id}`) ?? []
 }
 
 const tav = (tm: string, val: string, tag: string, fmla?: string): string =>

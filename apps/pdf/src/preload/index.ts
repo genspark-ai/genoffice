@@ -22,6 +22,7 @@ const api: PdfApi = {
   isUntitled: (path) => ipcRenderer.invoke(PDF_CHANNELS.isUntitled, path),
   validateTextEdits: (request) => ipcRenderer.invoke(PDF_CHANNELS.validateTextEdits, request),
   listEditFonts: () => ipcRenderer.invoke(PDF_CHANNELS.listEditFonts),
+  listFontFamilies: () => ipcRenderer.invoke(PDF_CHANNELS.listFontFamilies),
   canDrawText: (text, font, bold, italic) =>
     ipcRenderer.invoke(PDF_CHANNELS.canDrawText, text, font, bold, italic),
   listPageImages: (path) => ipcRenderer.invoke(PDF_CHANNELS.listPageImages, path),
@@ -92,6 +93,11 @@ const api: PdfApi = {
   },
   print: (job) => ipcRenderer.invoke(PDF_CHANNELS.print, job),
   printFile: (job) => ipcRenderer.invoke(PDF_CHANNELS.printFile, job),
+  printImposed: (job) => ipcRenderer.invoke(PDF_CHANNELS.printImposed, job),
+  imposePrint: (request) => ipcRenderer.invoke(PDF_CHANNELS.imposePrint, request),
+  saveImposedPdf: (request) => ipcRenderer.invoke(PDF_CHANNELS.saveImposedPdf, request),
+  paperSizes: (queue: string) => ipcRenderer.invoke(PDF_CHANNELS.paperSizes, queue),
+  printerDuplex: (queue: string) => ipcRenderer.invoke(PDF_CHANNELS.printerDuplex, queue),
   printerOptions: (queue: string) => ipcRenderer.invoke(PDF_CHANNELS.printerOptions, queue),
   listPrinters: () => ipcRenderer.invoke(PDF_CHANNELS.printers),
   onPrintRequest: (handler) => {

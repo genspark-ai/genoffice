@@ -23,6 +23,7 @@ declare global {
  * Text editing next to the ribbon's panels:
  * - a superscript run keeps its size however often the text is edited;
  * - a press on a panel button's icon does not end the text edit;
+ * - Escape with a menu open closes that menu and nothing under it;
  * - the Paragraph panel stays inside a short window and scrolls.
  *
  * The rectangle is centred on the slide so a click at the stage centre selects it.
@@ -202,6 +203,47 @@ test('a press on the icon of a Paragraph panel button leaves the text edit open'
     await page.keyboard.press('Escape')
     await stage.click({ position: { x: 5, y: 5 } })
     await expect(editor).toHaveCount(0)
+    await page.evaluate(() => window.slidesApi.save())
+  } finally {
+    await closeDeck(deck)
+  }
+})
+
+test('Escape with ribbon menus open closes the innermost one each time and leaves the text edit alone', async () => {
+  test.setTimeout(180_000)
+  const deck = await openDeck(EMPTY)
+  const { page } = deck
+  try {
+    const stage = page.locator('.stage-wrap').first()
+    await stage.click()
+    await page.keyboard.type('abc')
+    const editor = page.locator('.slide-text-editor')
+    await expect(editor).toBeFocused()
+
+    const panel = await paragraphPanel(page)
+    const spacing = panel.locator('button[aria-label="Line Spacing"]')
+    await spacing.scrollIntoViewIfNeeded()
+    const box = (await spacing.boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.down()
+    await page.mouse.up()
+    const menu = panel.locator('.rb-drop.rb-menu')
+    await expect(menu).toBeVisible()
+
+    // the menu opened from the panel goes first, the panel on the next press
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    await expect(panel).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(panel).toHaveCount(0)
+    // an Escape that reached the editor would have ended the edit a moment later
+    await page.waitForTimeout(500)
+    await expect(editor).toHaveCount(1)
+    await expect(editor).toHaveText('abc')
+
+    await stage.click({ position: { x: 5, y: 5 } })
+    await expect(editor).toHaveCount(0)
+    await expect.poll(() => boxText(page)).toBe('abc')
     await page.evaluate(() => window.slidesApi.save())
   } finally {
     await closeDeck(deck)

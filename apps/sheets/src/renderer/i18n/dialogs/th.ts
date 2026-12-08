@@ -83,8 +83,8 @@ export const th = {
   dlgQueriesKindOther: 'การเชื่อมต่อข้อมูล',
   dlgQueriesLoaded: '{rows} แถว → {target}',
   dlgQueriesConnectionOnly: 'เชื่อมต่อเท่านั้น',
-  dlgQueriesNote:
-    'ยังไม่รองรับการรีเฟรชคิวรี คิวรียังเก็บอยู่ในไฟล์ Excel จึงยังรีเฟรชได้ แถวที่แสดงคือผลลัพธ์ที่บันทึกล่าสุด',
+  dlgQueriesRefresh: 'รีเฟรช',
+  dlgQueriesNote: 'คิวรีที่รีเฟรชจากที่นี่ไม่ได้จะยังคงอยู่ในไฟล์ Excel จึงยังคงรีเฟรชได้',
   dlgQueriesGoHint: 'คลิกเพื่อเลือกแถวที่โหลด',
   dlgQueriesError: 'ไม่สามารถอ่านการเชื่อมต่อของเวิร์กบุ๊ก: {error}',
   dlgPasteSpecialTitle: 'วางแบบพิเศษ',
@@ -642,6 +642,7 @@ export const th = {
   dlgPrintCopies: 'จำนวนชุด',
   dlgPrintCollate: 'เรียงชุด',
   dlgPrintDuplex: 'พิมพ์สองหน้า',
+  dlgPrintDuplexDefault: 'ค่าเริ่มต้นของเครื่องพิมพ์',
   dlgPrintDuplexOff: 'ปิด',
   dlgPrintDuplexLong: 'พลิกด้านยาว',
   dlgPrintDuplexShort: 'พลิกด้านสั้น',

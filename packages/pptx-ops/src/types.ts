@@ -41,6 +41,8 @@ export interface EditRun {
    * plain text, even when the run is traced to a field (typed next to one in the editor).
    */
   field?: string | null
+  /** The `a:fld id` a field was copied with: kept when the field is pasted into other text */
+  fieldId?: string
   /**
    * The run is an equation, given as LaTeX: a new one, or the new formula of the equation
    * the run is traced to. `text` is ignored; the run's text becomes the equation's reading.

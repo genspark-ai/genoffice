@@ -1272,6 +1272,34 @@ describe('axis calibration', () => {
     expect(node.labels.some((l) => /%$/.test(l.text))).toBe(true)
   })
 
+  it('a number format keeps the text written around its digits, and scales by its trailing commas', () => {
+    const ticks = (numFmt: string, values: number[]) =>
+      buildChartNode(
+        'f',
+        'e',
+        {
+          kind: 'line',
+          categories: ['a', 'b'],
+          series: [{ name: 'A', values }],
+          valAxis: { numFmt },
+        },
+        box,
+        vp,
+        metrics,
+      )!.labels.map((l) => l.text)
+    expect(ticks('$0.0"M"', [40, 120])).toContain('$120.0M')
+    expect(ticks('0"%"', [40, 120])).toContain('120%')
+    expect(ticks('#,##0,"k"', [40000, 120000])).toContain('120k')
+    expect(ticks('[$\u20AC-407]#,##0', [4000, 12000])).toContain('\u20AC12,000')
+    expect(ticks('$0.0"M"', [-120, 40])).toContain('-$120.0M')
+    const optional = ticks('#,##0.##', [1000, 5000])
+    expect(optional).toContain('5,000')
+    expect(optional.some((t) => t.includes('.'))).toBe(false)
+    expect(ticks('0.0#', [0.25, 1.5])).toEqual(expect.arrayContaining(['0.0', '0.2']))
+    // not a plain number: the value is printed as it is
+    expect(ticks('0.00E+00', [40, 120])).toContain('120')
+  })
+
   it('pure line charts stack in stacked/percentStacked grouping', () => {
     const model: ChartModel = {
       kind: 'line',

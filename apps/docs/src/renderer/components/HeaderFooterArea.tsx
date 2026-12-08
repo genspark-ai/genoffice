@@ -320,7 +320,8 @@ export function HeaderFooterArea({
                 alt=""
                 draggable={false}
                 style={{
-                  ...(img.widthPx ? { width: img.widthPx } : {}),
+                  // the size the file gives is the size drawn, past the margin when wider (Word)
+                  ...(img.widthPx ? { width: img.widthPx, maxWidth: 'none', flexShrink: 0 } : {}),
                   ...(img.heightPx ? { height: img.heightPx } : {}),
                 }}
               />

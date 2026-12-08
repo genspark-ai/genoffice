@@ -73,7 +73,7 @@ export function ZoteroQuickCite({ onCite, onClose }: ZoteroQuickCiteProps) {
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    // an input method (Chinese, Japanese, Korean…) uses Enter and the arrows to
+    // an input method (CJK) uses Enter and the arrows to
     // pick and confirm its candidates: they are its keys until it finishes
     if (isComposing(event)) return
     if (event.key === 'ArrowDown') {

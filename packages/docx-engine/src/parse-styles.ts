@@ -5,6 +5,7 @@ import JSZip from 'jszip'
 import {
   attrsOf,
   boolProp,
+  childrenOf,
   findChild,
   findChildren,
   nameOf,
@@ -33,6 +34,7 @@ import { xmlFlagOn } from './section'
 import type {
   DocDefaults,
   Run,
+  RunOpenType,
   StyleDisplay,
   ListStyleInfo,
   StyleInfo,
@@ -243,6 +245,8 @@ export async function parseStyles(
       if (color) dd.color = color
       const kern = attrsOf(findChild(rPr, 'w:kern') ?? {})['w:val']
       if (kern !== undefined) dd.kernHalfPoints = parseInt(kern, 10) || 0
+      const otf = w14OpenTypeOf(rPr)
+      if (otf) dd.otf = otf
       const lang = attrsOf(findChild(rPr, 'w:lang') ?? {})['w:val']
       if (lang) dd.lang = lang
       if (onOffOf(rPr, 'w:rtl')) dd.rtl = true
@@ -432,6 +436,10 @@ export async function parseStyles(
       // w:ind keeps the parent's *Chars, a child's explicit zero cancels it
       if (parent.display.indentChars && own?.indentChars) {
         info.display.indentChars = mergeCharIndents(parent.display.indentChars, own.indentChars)
+      }
+      // w14 typography merges per element: a child's ligatures keep the parent's stylistic sets
+      if (parent.display.otf && own?.otf) {
+        info.display.otf = { ...parent.display.otf, ...own.otf }
       }
       // pBdr merges per side too: a child's explicit none cancels one parent side only
       if (parent.display.borderSides && own?.borderSides) {
@@ -801,6 +809,8 @@ function styleDisplayOf(
     if (!Number.isNaN(spc)) display.charSpacingTwips = spc
     const kern = attrsOf(findChild(rPr, 'w:kern') ?? {})['w:val']
     if (kern !== undefined) display.kernHalfPoints = parseInt(kern, 10) || 0
+    const otf = w14OpenTypeOf(rPr)
+    if (otf) display.otf = otf
     const langAttrs = attrsOf(findChild(rPr, 'w:lang') ?? {})
     if (langAttrs['w:eastAsia']) display.eastAsiaLang = langAttrs['w:eastAsia']
     if (langAttrs['w:val']) display.lang = langAttrs['w:val']
@@ -907,4 +917,31 @@ function styleDisplayOf(
     }
   }
   return Object.keys(display).length > 0 ? display : undefined
+}
+
+/** the w14 OpenType elements of an rPr (run, style or rPrDefault); a key is present only when its element is */
+export function w14OpenTypeOf(rPr: XNode): RunOpenType | undefined {
+  const val = (tag: string) => {
+    const node = findChild(rPr, tag)
+    return node ? (attrsOf(node)['w14:val'] ?? '') : undefined
+  }
+  const off = (v: string) => v === '0' || v === 'false' || v === 'off'
+  const out: RunOpenType = {}
+  const ligatures = val('w14:ligatures')
+  if (ligatures) out.ligatures = ligatures
+  const numForm = val('w14:numForm')
+  if (numForm === 'default' || numForm === 'lining' || numForm === 'oldStyle') out.numForm = numForm
+  const numSpacing = val('w14:numSpacing')
+  if (numSpacing === 'default' || numSpacing === 'proportional' || numSpacing === 'tabular')
+    out.numSpacing = numSpacing
+  const sets = findChild(rPr, 'w14:stylisticSets')
+  if (sets) {
+    out.stylisticSets = childrenOf(sets)
+      .filter((n) => nameOf(n) === 'w14:styleSet' && !off(attrsOf(n)['w14:val'] ?? ''))
+      .map((n) => parseInt(attrsOf(n)['w14:id'] ?? '', 10))
+      .filter((id) => id >= 1 && id <= 20)
+  }
+  const alts = val('w14:cntxtAlts')
+  if (alts !== undefined) out.cntxtAlts = !off(alts)
+  return Object.keys(out).length > 0 ? out : undefined
 }

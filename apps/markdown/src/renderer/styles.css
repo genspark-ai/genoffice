@@ -193,7 +193,8 @@ button {
 }
 
 .doc-page {
-  max-width: 860px;
+  /* the picked sheet's width (genoffice#2950); the inline style omits the var for 'auto' */
+  max-width: var(--md-page-width, 860px);
   min-height: 100%;
   margin: 0 auto;
   padding: 40px 72px 120px;
@@ -568,7 +569,8 @@ html[data-doc-theme='light'] .doc-page {
   flex: 0 0 auto;
   /* white chrome + shared toolbar ink, same as the docs ribbon */
   border-bottom: 1px solid var(--border);
-  background: var(--surface);
+  /* Office's grey chrome; the command band sits on it as a raised card */
+  background: var(--ribbon-frame-bg);
   user-select: none;
   color: var(--text-primary);
 }
@@ -624,6 +626,10 @@ html.markdown-graph-open .ribbon-tabs {
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
+  margin: 2px 8px 6px;
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--ribbon-card-shadow);
 }
 
 .ribbon-body::-webkit-scrollbar {

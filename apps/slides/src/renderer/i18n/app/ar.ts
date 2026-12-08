@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const ar = {
+  appImageZoomIn: 'تكبير',
+  appImageZoomOut: 'تصغير',
+  appImageActualSize: 'الحجم الفعلي',
+  appImageFitWindow: 'ملاءمة النافذة',
+  appImageCloseEsc: 'إغلاق (Esc)',
   redactMenuLabel: 'إخفاء التحديد عن الذكاء الاصطناعي',
   redactDialogDesc:
     'يبقى ما تختاره في المستند وفي الملف؛ يرى النموذج العلامة أدناه. سمِّها ليعرف ما تمثّله.',
@@ -169,7 +174,6 @@ export const ar = {
   appStatusRecordingUnavailable: 'تسجيل الشاشة غير متوفر (تم رفض الإذن أو تم إلغاء التحديد)',
   appStatusTransitionAll: 'تم تطبيق الانتقال على جميع الشرائح',
   appStatusTransitionSet: 'تم تعيين الانتقال (يسري في عروض شرائح PowerPoint)',
-  appStatusAnimRemoved: 'تمت إزالة الحركات من الأشكال المحددة',
   appStatusAnimSet:
     'تم تعيين الحركة (يتم تشغيلها خطوة بخطوة أثناء العرض؛ تعمل أيضًا في PowerPoint)',
   appStatusAnimAdded: 'تمت إضافة الحركة',
@@ -352,8 +356,17 @@ export const ar = {
   appCtxSetDefaultShape: 'تعيين كشكل افتراضي',
   appCtxSetDefaultTextBox: 'تعيين كنمط مربع النص الافتراضي',
   appCtxViewAltText: 'عرض النص البديل…',
+  appCtxViewPicture: 'عرض الصورة',
   appCtxChangeShape: 'تغيير الشكل…',
   appCtxEditPoints: 'تحرير النقاط',
+  appCtxPathAddPoint: 'إضافة نقطة',
+  appCtxPathDeletePoint: 'حذف نقطة',
+  appCtxPathOpen: 'فتح المسار',
+  appCtxPathClose: 'إغلاق المسار',
+  appCtxPathSmoothPoint: 'نقطة متجانسة',
+  appCtxPathStraightPoint: 'نقطة مستقيمة',
+  appCtxPathCornerPoint: 'نقطة زاوية',
+  appCtxPathExitEditPoint: 'إنهاء تحرير النقاط',
   appCtxGroup: 'تجميع',
   appCtxSaveAsPicture: 'حفظ كصورة…',
   appStatusPictureSaved: 'تم حفظ الصورة في {path}',

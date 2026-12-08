@@ -156,6 +156,22 @@ export function customShowSeq(
 export interface ShowSeqState {
   seq: ShowSeq
   frames: ShowFrame[]
+  /** on a hand-over to another view: the hidden slides H brought into the show */
+  revealed?: readonly number[]
+}
+
+/**
+ * The sequence a view starts with: the one handed over by the view that was playing,
+ * from the slide it was on, else the show's own.
+ */
+export function resumeShowSeq(
+  resumed: ShowSeqState | undefined,
+  startAt: number,
+  customOrder: readonly number[] | undefined,
+): ShowSeqState {
+  return resumed
+    ? { seq: { ...resumed.seq, startAt }, frames: resumed.frames }
+    : { seq: { startAt, customOrder }, frames: [] }
 }
 
 /** Into a custom show from a link at `pos`; null when the show is gone or has no slide left. */
@@ -208,6 +224,11 @@ export function showStepAfter(
   return loop ? { pos: 0, restart: pos === 0 } : null
 }
 
+/** The wait before a timed slide moves on; none while the transition into it is still playing. */
+export function showAdvanceDelay(advanceMs: number | null, entering: boolean): number | null {
+  return entering ? null : advanceMs
+}
+
 /** Presenter View loops as the full-screen show does: a kiosk show always, whatever the file's loop flag. */
 export function presenterLoops(
   setup: { type?: 'speaker' | 'window' | 'kiosk'; loop?: boolean } | null | undefined,
@@ -252,6 +273,21 @@ export function showTypeRules(
 }
 
 /**
+ * Whether the show's right-click menu has Use Presenter View, as PowerPoint's: in a
+ * full-screen show, the calling presentation's or a linked one's, also inside a custom
+ * show a link led to; not in a window. A kiosk opens no menu; a rehearsal and a recording
+ * here have no Presenter View to go to.
+ */
+export function showOffersPresenterView(show: {
+  windowed: boolean
+  kiosk: boolean
+  recordMode?: boolean
+  rehearseMode?: boolean
+}): boolean {
+  return !show.windowed && !show.kiosk && !show.recordMode && !show.rehearseMode
+}
+
+/**
  * What entering a slide does to the transition sound: a slide come to by
  * moving on plays its own or stops the one playing; a slide gone back or
  * jumped to shows without its transition, and leaves the sound as it is.
@@ -269,6 +305,14 @@ export function kioskTakesKey(action: string): boolean {
   return action === 'exit'
 }
 
+/**
+ * The one click a kiosk show takes: on the end screen of a presentation it linked to,
+ * which stays up until that click goes back to the link's slide.
+ */
+export function kioskTakesClick(linkedDeck: boolean, ended: boolean): boolean {
+  return linkedDeck && ended
+}
+
 // ── Rehearsal timing ─────────────────────────────────────────────────────────────
 
 /** Rehearsal timing state: perPageMs accumulates dwell milliseconds by original slide index. */
@@ -278,6 +322,8 @@ export interface RehearseTiming {
   currentIndex: number
   /** Timestamp of entering the current slide (ms) */
   enteredAt: number
+  /** The transition into the current slide is still playing: none of its time counts yet */
+  entering?: boolean
 }
 
 /** Start rehearsal: begin timing from startIndex. */
@@ -294,12 +340,19 @@ export function switchRehearsePage(
   t: RehearseTiming,
   nextIndex: number,
   now: number,
+  entering = false,
 ): RehearseTiming {
   const perPageMs = t.perPageMs.slice()
   if (t.currentIndex >= 0 && t.currentIndex < perPageMs.length) {
-    perPageMs[t.currentIndex]! += Math.max(0, now - t.enteredAt)
+    // 1 ms keeps a slide left mid-transition a visited one
+    perPageMs[t.currentIndex]! += t.entering ? 1 : Math.max(0, now - t.enteredAt)
   }
-  return { perPageMs, currentIndex: nextIndex, enteredAt: now }
+  return { perPageMs, currentIndex: nextIndex, enteredAt: now, entering }
+}
+
+/** The transition into the slide has ended: its time is counted from here, as a timed show plays it back. */
+export function rehearseAfterTransition(t: RehearseTiming, now: number): RehearseTiming {
+  return t.entering ? { ...t, enteredAt: now, entering: false } : t
 }
 
 /** End rehearsal: accumulate the last slide's dwell, then convert to seconds per slide (rounded; visited slides count at least 1 second). */

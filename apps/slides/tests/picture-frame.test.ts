@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { imageDpiFromBytes } from '@genoffice/pptx-render'
 import { gzipSync } from 'node:zlib'
-import { pictureFrame, pictureNaturalSize } from '../src/main/picture-frame'
+import { pictureFrame, pictureNaturalSize, thumbSourceFits } from '../src/main/picture-frame'
 
 const PT = 12700
 const SLIDE = { width: 960 * PT, height: 540 * PT }
@@ -284,5 +284,53 @@ describe('pictureNaturalSize', () => {
       height: 5,
     })
     expect(pictureNaturalSize(gif, () => null)).toBeNull()
+  })
+})
+
+describe('thumbSourceFits', () => {
+  const ihdr = (w: number, h: number) =>
+    new Uint8Array([
+      0x89,
+      0x50,
+      0x4e,
+      0x47,
+      0x0d,
+      0x0a,
+      0x1a,
+      0x0a,
+      ...be32(13),
+      ...ascii('IHDR'),
+      ...be32(w),
+      ...be32(h),
+      8,
+      6,
+      0,
+      0,
+      0,
+    ])
+  const sof = (w: number, h: number) =>
+    new Uint8Array([
+      0xff,
+      0xd8,
+      0xff,
+      0xc0,
+      0,
+      17,
+      8,
+      ...be16(h),
+      ...be16(w),
+      3,
+      ...new Array(12).fill(0),
+    ])
+
+  it('passes a picture whose header names an ordinary size', () => {
+    expect(thumbSourceFits(ihdr(6000, 4000))).toBe(true)
+    expect(thumbSourceFits(sof(4000, 3000))).toBe(true)
+  })
+
+  it('refuses one too large to decode whole, and one with no size to read', () => {
+    expect(thumbSourceFits(ihdr(60000, 60000))).toBe(false)
+    expect(thumbSourceFits(sof(65535, 65535))).toBe(false)
+    expect(thumbSourceFits(new Uint8Array(64))).toBe(false)
   })
 })

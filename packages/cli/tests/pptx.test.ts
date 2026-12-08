@@ -533,6 +533,59 @@ describe('slides animations and equations', () => {
     expect(bad.code).toBe(1)
     expect(JSON.parse(bad.stdout).message).toContain('0-0')
   })
+
+  it('adds an effect with its Effect Options and rejects a value the effect does not have', async () => {
+    const dir = tempDir()
+    const out = join(dir, 'variant.pptx')
+    const create = opsFile(dir, 'create.json', [
+      {
+        op: 'addElement',
+        target: { slide: 0 },
+        kind: 'rect',
+        offset: { x: INCH, y: INCH, cx: 2 * INCH, cy: INCH },
+      },
+    ])
+    expect(
+      (await run(['create', '--type', 'pptx', '--ops', create, '--out', out, '--json'])).code,
+    ).toBe(0)
+    const first = JSON.parse((await run(['slides', 'read', out, '--json'])).stdout)
+    const target = { slide: 0, el: first.detail.pages[0].elements[0].id }
+
+    const edit = opsFile(dir, 'edit.json', [
+      { op: 'addAnimation', target, effect: 'shapeIn', variant: 'box+out' },
+      { op: 'addAnimation', target, effect: 'wheel', variant: '4', trigger: 'afterPrev' },
+    ])
+    const applied = await run(['slides', 'apply', out, '--ops', edit, '--json'])
+    expect(applied.code, applied.stderr).toBe(0)
+    const read = JSON.parse((await run(['slides', 'read', out, '--slide', '0', '--json'])).stdout)
+    expect(
+      read.detail.pages[0].animations.map((a: { effect: string; variant?: string }) => [
+        a.effect,
+        a.variant,
+      ]),
+    ).toEqual([
+      ['shapeIn', 'out+box'],
+      ['wheel', '4'],
+    ])
+    const zip = await JSZip.loadAsync(readFileSync(out))
+    const slideXml = await zip.file('ppt/slides/slide1.xml')!.async('string')
+    expect(slideXml).toContain('filter="box(out)"')
+    expect(slideXml).toContain('filter="wheel(4)"')
+
+    const bad = await run([
+      'slides',
+      'apply',
+      out,
+      '--ops',
+      opsFile(dir, 'bad.json', [{ op: 'addAnimation', target, effect: 'wheel', variant: '5' }]),
+      '--json',
+    ])
+    expect(bad.code).toBe(1)
+    expect(JSON.parse(bad.stdout).message).toContain('"5" is not an option of wheel')
+    expect(JSON.parse(bad.stdout).message).toContain('spokes: 1 | 2 | 3 | 4 | 8 (default 1)')
+    const kept = JSON.parse((await run(['slides', 'read', out, '--slide', '0', '--json'])).stdout)
+    expect(kept.detail.pages[0].animations).toHaveLength(2)
+  })
 })
 
 describe('setLink / setText named show actions', () => {

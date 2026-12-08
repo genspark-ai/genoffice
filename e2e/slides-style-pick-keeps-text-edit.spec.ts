@@ -179,7 +179,8 @@ test('a shape fill picked from Home while typing leaves the reader in the same t
     // an unsaved deck asks before closing, and nobody answers
     await page.evaluate(() => window.slidesApi.save())
   } finally {
-    await app.close().catch(() => {})
+    // a failed step leaves the deck unsaved: quitting would ask about it and hide the failure
+    app.process().kill('SIGKILL')
     await rm(dir, { recursive: true, force: true }).catch(() => {})
   }
 })
@@ -221,7 +222,7 @@ test('a quick style and an outline picked while typing leave the caret where it 
     await expect.poll(async () => (await boxOf(page)).text).toBe('acdeb')
     await page.evaluate(() => window.slidesApi.save())
   } finally {
-    await app.close().catch(() => {})
+    app.process().kill('SIGKILL')
     await rm(dir, { recursive: true, force: true }).catch(() => {})
   }
 })
@@ -283,7 +284,7 @@ for (const layout of LAYOUTS) {
       await expect.poll(async () => (await boxOf(page)).text).toBe('ab')
       await page.evaluate(() => window.slidesApi.save())
     } finally {
-      await app.close().catch(() => {})
+      app.process().kill('SIGKILL')
       await rm(dir, { recursive: true, force: true }).catch(() => {})
     }
   })

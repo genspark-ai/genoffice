@@ -11,8 +11,8 @@ import {
   DGM_QUICK_STYLES,
   dgmColorChoice,
   dgmQuickStyle,
+  DGM_BRANCH_CHOICES,
   DGM_NODE_ACTIONS,
-  dgmLayoutTakesDirection,
   editDiagramNode,
   realDiagramLayout,
   resetDiagram,
@@ -20,7 +20,9 @@ import {
   setDiagramQuickStyle,
   setDiagramRecolorPictures,
   setDiagramLayout,
+  setDiagramNodeBranch,
   setDiagramRightToLeft,
+  type DgmBranchChoice,
   type DgmNodeAction,
   type PassthroughElement,
 } from '@genoffice/pptx-engine'
@@ -50,7 +52,7 @@ function reqDiagram(
   }
   if (structure && el.diagram.textOnly) {
     throw new GuidedError(
-      `op "${op.op}": diagram "${el.id}" is in a layout this app cannot lay out. The text of its items can be changed (editSmartArtNode with "action": "setText") and it can be converted (convertSmartArt); nothing else.`,
+      `op "${op.op}": diagram "${el.id}" is in a layout this app cannot lay out. The text of its items can be changed (editSmartArtNode with "action": "setText"), its direction set (setSmartArtDirection) and it can be converted (convertSmartArt); nothing else.`,
     )
   }
   return { index, el }
@@ -155,6 +157,40 @@ register({
   },
 })
 
+register({
+  name: 'setSmartArtBranch',
+  validate(op, ctx) {
+    const { el } = reqDiagram(ctx, op)
+    if (el.diagram!.layout !== 'organizationChart') {
+      throw new GuidedError(
+        'op "setSmartArtBranch" is for an item of an Organization Chart ("layout": "hierarchy").',
+      )
+    }
+    if (!(DGM_BRANCH_CHOICES as readonly unknown[]).includes(op.branch)) {
+      throw new GuidedError(
+        `op "setSmartArtBranch" needs "branch": ${DGM_BRANCH_CHOICES.join(' / ')}.`,
+      )
+    }
+    reqNodePath(op, el.diagram!.items, el.diagram!.ids)
+  },
+  apply(op, ctx): OpRecord {
+    const { index, el } = reqDiagram(ctx, op)
+    const r = setDiagramNodeBranch(
+      ctx.opened,
+      index,
+      el.id,
+      reqNodePath(op, el.diagram!.items, el.diagram!.ids),
+      op.branch as DgmBranchChoice,
+    )
+    if (!r) {
+      throw new GuidedError(
+        `op "setSmartArtBranch": that item of diagram "${el.id}" is already laid out "${String(op.branch)}". Nothing was changed.`,
+      )
+    }
+    return { op, after: { elementId: r.elementId, node: r.path } }
+  },
+})
+
 function reqLayout(op: Op) {
   const layout = typeof op.layout === 'string' ? realDiagramLayout(op.layout) : null
   if (!layout) {
@@ -191,23 +227,17 @@ register({
 register({
   name: 'setSmartArtDirection',
   validate(op, ctx) {
-    const { el } = reqDiagram(ctx, op)
+    reqDiagram(ctx, op, false)
     if (typeof op.rtl !== 'boolean') {
       throw new GuidedError('op "setSmartArtDirection" needs "rtl": true or false.')
     }
-    // (a diagram kept to its text was refused above: this one has a layout)
-    if (!dgmLayoutTakesDirection(el.diagram!.layout!)) {
-      throw new GuidedError(
-        `op "setSmartArtDirection": the layout of diagram "${el.id}" is the same in both directions; it applies to every layout but "list" and "pyramid".`,
-      )
-    }
   },
   apply(op, ctx): OpRecord {
-    const { index, el } = reqDiagram(ctx, op)
+    const { index, el } = reqDiagram(ctx, op, false)
     const r = setDiagramRightToLeft(ctx.opened, index, el.id, op.rtl as boolean)
     if (!r) {
       throw new GuidedError(
-        `op "setSmartArtDirection": diagram "${el.id}" already runs that way. Nothing was changed.`,
+        `op "setSmartArtDirection": diagram "${el.id}" already runs that way, or its layout states no direction. Nothing was changed.`,
       )
     }
     return { op, after: { elementId: r.elementId } }

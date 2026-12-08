@@ -174,3 +174,46 @@ describe('deleted fields through the real Docs CLI (genoffice#2808)', () => {
     expect(xml).toContain('<w:hyperlink')
   })
 })
+
+describe('tracked deletions inside field results (genoffice#3095)', () => {
+  it.each([false, true])(
+    'removes only the deleted result text (tracked field: %s)',
+    async (tracked) => {
+      const ins = (id: number, xml: string) =>
+        tracked ? `<w:ins w:id="${id}" w:author="A" w:date="${DATE}">${xml}</w:ins>` : xml
+      const fieldStart =
+        '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
+        '<w:r><w:instrText xml:space="preserve"> REF _Ref123 </w:instrText></w:r>' +
+        '<w:r><w:fldChar w:fldCharType="separate"/></w:r>'
+      const fieldEnd = '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
+      const deletion = `<w:del w:id="8" w:author="B" w:date="${DATE}"><w:r><w:delText>Old result</w:delText></w:r></w:del>`
+      const body =
+        '<w:p><w:r><w:t>Before</w:t></w:r>' +
+        ins(2, fieldStart) +
+        ins(3, deletion) +
+        ins(4, '<w:r><w:t>Kept result</w:t></w:r>') +
+        ins(5, fieldEnd) +
+        '<w:r><w:t>After</w:t></w:r></w:p>'
+      const dir = tempDir()
+      const source = await fixture(dir, body)
+      const out = join(dir, 'accepted.docx')
+      const pending = await revisions(source)
+      expect(pending).toContainEqual(expect.objectContaining({ type: 'deletion', author: 'B' }))
+      const result = await apply(source, out, { op: 'accept_changes', all: true })
+      expect(result.code, result.stderr || result.stdout).toBe(0)
+      const zip = await JSZip.loadAsync(readFileSync(out))
+      const xml = await zip.file('word/document.xml')!.async('string')
+      expect(xml).not.toContain('Old result')
+      expect(xml).not.toMatch(/<w:(?:ins|del)\b/)
+      expect(xml).toContain(fieldStart)
+      expect(xml).toContain('Kept result')
+      expect(xml).toContain(fieldEnd)
+      expect(xml).toContain('Before')
+      expect(xml).toContain('After')
+      expect(await zip.file('customXml/sentinel.xml')!.async('string')).toBe(
+        '<untouched>Exact sentinel bytes</untouched>',
+      )
+      expect(await revisions(out)).toEqual([])
+    },
+  )
+})

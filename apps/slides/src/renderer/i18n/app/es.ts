@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const es = {
+  appImageZoomIn: 'Acercar',
+  appImageZoomOut: 'Alejar',
+  appImageActualSize: 'Tamaño real',
+  appImageFitWindow: 'Ajustar a la ventana',
+  appImageCloseEsc: 'Cerrar (Esc)',
   redactMenuLabel: 'Ocultar la selección a la IA',
   redactDialogDesc:
     'Lo seleccionado sigue en el documento y en el archivo; el modelo solo ve el marcador. Ponle un nombre para que sepa qué representa.',
@@ -179,7 +184,6 @@ export const es = {
   appStatusTransitionAll: 'Transición aplicada a todas las diapositivas',
   appStatusTransitionSet:
     'Transición establecida (surte efecto en las presentaciones de PowerPoint)',
-  appStatusAnimRemoved: 'Animaciones quitadas de las formas seleccionadas',
   appStatusAnimSet:
     'Animación establecida (se reproduce paso a paso durante la presentación; también funciona en PowerPoint)',
   appStatusAnimAdded: 'Animación agregada',
@@ -364,8 +368,17 @@ export const es = {
   appCtxSetDefaultShape: 'Establecer como forma predeterminada',
   appCtxSetDefaultTextBox: 'Establecer como estilo de cuadro de texto predeterminado',
   appCtxViewAltText: 'Ver texto alternativo…',
+  appCtxViewPicture: 'Ver imagen',
   appCtxChangeShape: 'Cambiar forma…',
   appCtxEditPoints: 'Modificar puntos',
+  appCtxPathAddPoint: 'Agregar punto',
+  appCtxPathDeletePoint: 'Eliminar punto',
+  appCtxPathOpen: 'Abrir trayectoria',
+  appCtxPathClose: 'Cerrar trayectoria',
+  appCtxPathSmoothPoint: 'Punto suave',
+  appCtxPathStraightPoint: 'Punto recto',
+  appCtxPathCornerPoint: 'Punto de esquina',
+  appCtxPathExitEditPoint: 'Salir de modificar puntos',
   appCtxGroup: 'Agrupar',
   appCtxSaveAsPicture: 'Guardar como imagen…',
   appStatusPictureSaved: 'Imagen guardada en {path}',

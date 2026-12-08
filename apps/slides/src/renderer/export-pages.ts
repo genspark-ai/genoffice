@@ -6,6 +6,7 @@
 import type { RenderSlide } from '@genoffice/pptx-render'
 import type { ExportPdfPage } from '../shared/ipc'
 import { collectExportFontCss } from './export-fonts'
+import { withOriginalJpegs } from './export-original-images'
 import { rasterizeSlideNode, renderSlidesToPngBase64 } from './export-render'
 import { renderSlideToSvg } from './export-svg'
 
@@ -20,19 +21,21 @@ export async function renderSlidesToPdfPages(
 ): Promise<PdfExportPages> {
   const pages: ExportPdfPage[] = []
   const fonts = new Set<string>()
-  for (const [i, slide] of slides.entries()) {
-    try {
-      const page = await renderSlideToSvg(slide, images, {
-        rasterizeNode: (node) => rasterizeSlideNode(node, slide, images),
-        idPrefix: `p${i + 1}-`,
-      })
-      for (const f of page.fontFamilies) fonts.add(f)
-      pages.push({ svg: page.svg })
-    } catch {
-      const [png] = await renderSlidesToPngBase64([slide], images)
-      pages.push({ png: png ?? '' })
+  await withOriginalJpegs(images.values(), async () => {
+    for (const [i, slide] of slides.entries()) {
+      try {
+        const page = await renderSlideToSvg(slide, images, {
+          rasterizeNode: (node) => rasterizeSlideNode(node, slide, images),
+          idPrefix: `p${i + 1}-`,
+        })
+        for (const f of page.fontFamilies) fonts.add(f)
+        pages.push({ svg: page.svg })
+      } catch {
+        const [png] = await renderSlidesToPngBase64([slide], images)
+        pages.push({ png: png ?? '' })
+      }
     }
-  }
+  })
   let fontCss = ''
   try {
     fontCss = await collectExportFontCss(fonts)

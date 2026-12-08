@@ -15,6 +15,7 @@ import {
   OLE_PACKAGE_KINDS,
   type OleObjectExt,
   type OlePreview,
+  addInk,
   addModel3d,
   addNarration,
   addPicture,
@@ -25,9 +26,17 @@ import {
   convertTextToSmartArt,
   MAX_INSERT_TABLE_DIM,
   pasteElements,
+  pasteGroupMembers,
+  canPasteGroupMembers,
+  findGroupMember,
+  type ElementClipboardItem,
   DIAGRAM_ONLY_LAYOUTS,
   isDiagramOnlyLayout,
   realDiagramLayout,
+  ownBackgroundPicture,
+  ownPictureFill,
+  replaceBackgroundPictureBytes,
+  replaceFillPictureBytes,
   replacePictureBytes,
   setModel3dView,
   setDiagramItems,
@@ -38,6 +47,8 @@ import {
   type NewElementOptions,
   type NewTableOptions,
   type Paragraph,
+  type Slide,
+  type SlideElement,
 } from '@genoffice/pptx-engine'
 import {
   coerceBytes,
@@ -80,6 +91,56 @@ function reqBytes(op: Op, field = 'bytes'): Uint8Array {
   const coerced = coerceBytes(op[field], op.op, field)
   op[field] = coerced
   return coerced
+}
+
+interface InkStroke {
+  tool: 'pen' | 'highlighter'
+  color: string
+  points: number[]
+  brush?: { width: number; height: number }
+  timeOffset?: number
+}
+
+function reqInkStroke(op: Record<string, unknown>, at = ''): InkStroke {
+  const points = op.points
+  if (!Array.isArray(points) || points.length < 2 || points.length % 2 !== 0) {
+    throw new GuidedError(`op "addInk" needs "${at}points": slide EMU, alternating x, y.`)
+  }
+  points.forEach((v, i) => requireFinite(v, 'addInk', `${at}points[${i}]`))
+  if (typeof op.color !== 'string' || !/^[0-9a-fA-F]{6}$/.test(op.color)) {
+    throw new GuidedError(`op "addInk" needs "${at}color": RRGGBB.`)
+  }
+  const brush = op.brush as { width?: unknown; height?: unknown } | undefined
+  if (brush !== undefined) {
+    for (const k of ['width', 'height'] as const) {
+      requireFinite(brush?.[k], 'addInk', `${at}brush.${k}`)
+      if (!((brush[k] as number) > 0)) {
+        throw new GuidedError(`op "addInk": "${at}brush.${k}" must be > 0 (EMU).`)
+      }
+    }
+  }
+  if (op.timeOffset !== undefined) requireFinite(op.timeOffset, 'addInk', `${at}timeOffset`)
+  return {
+    tool: op.tool === 'highlighter' ? 'highlighter' : 'pen',
+    color: op.color,
+    points: points as number[],
+    ...(brush ? { brush: brush as { width: number; height: number } } : {}),
+    ...(op.timeOffset !== undefined ? { timeOffset: op.timeOffset as number } : {}),
+  }
+}
+
+/** One stroke on the op itself, or `strokes`: several that make one ink object. */
+function reqInkStrokes(op: Op): InkStroke[] {
+  if (op.strokes === undefined) return [reqInkStroke(op)]
+  if (!Array.isArray(op.strokes) || !op.strokes.length) {
+    throw new GuidedError('op "addInk": "strokes" must be a non-empty list of strokes.')
+  }
+  return op.strokes.map((s, i) => {
+    if (!s || typeof s !== 'object') {
+      throw new GuidedError(`op "addInk": "strokes[${i}]" must be a stroke.`)
+    }
+    return reqInkStroke(s as Record<string, unknown>, `strokes[${i}].`)
+  })
 }
 
 /** Derive a missing ext from a data URL's mime before the bytes get decoded. */
@@ -188,31 +249,101 @@ register({
 })
 
 // ── replacePicture ──────────────────────────────────────────────────────
+function tileScaleOf(op: Op): { x: number; y: number } {
+  const t = op.tileScale as { x?: unknown; y?: unknown } | null
+  const ok = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0
+  if (!t || !ok(t.x) || !ok(t.y)) {
+    throw new GuidedError('op "replacePicture": "tileScale" needs positive numbers {x,y}.')
+  }
+  return { x: t.x, y: t.y }
+}
+
 register({
   name: 'replacePicture',
   validate(op, ctx) {
-    if (op.group) {
-      const { index, slide } = resolveSlide(ctx, op)
+    if (op.background === true) {
+      if (!ownBackgroundPicture(resolveSlide(ctx, op, { allowPart: true }).slide)) {
+        throw new GuidedError(
+          'op "replacePicture": the page has no background picture of its own to swap.',
+        )
+      }
+    } else if (op.group) {
+      const { index, slide } = resolveSlide(ctx, op, { allowPart: true })
       resolveGroup(op, index, slide.elements)
-    } else resolveElement(ctx, op)
+    } else resolveElement(ctx, op, { allowPart: true })
+    if (op.tileScale !== undefined) tileScaleOf(op)
     fillExtFromDataUrl(op)
     reqBytes(op)
     if (typeof op.ext !== 'string' || !op.ext) {
       throw new GuidedError('op "replacePicture" needs "ext": the image extension.')
     }
+    if (op.fill === true) {
+      const { slide } = resolveSlide(ctx, op, { allowPart: true })
+      const groupId = op.group ? resolveGroup(op, -1, slide.elements) : undefined
+      const id = groupId
+        ? resolveGroupChildId(slide, groupId, String(op.target?.el ?? ''))
+        : resolveElement(ctx, op, { allowPart: true }).el.id
+      if (!ownPictureFill(slide, id, groupId)) {
+        throw new GuidedError(
+          `op "replacePicture": element "${id}" has no picture fill of its own to swap.`,
+        )
+      }
+    }
+    if (op.layerBytes !== undefined) {
+      if (typeof op.layerExt !== 'string' || !op.layerExt) {
+        const hint = dataUrlExt(op.layerBytes)
+        if (!hint) throw new GuidedError('op "replacePicture" needs "layerExt" with "layerBytes".')
+        op.layerExt = hint
+      }
+      reqBytes(op, 'layerBytes')
+    }
   },
   apply(op, ctx): OpRecord {
+    const tileScale = op.tileScale !== undefined ? tileScaleOf(op) : undefined
+    if (op.background === true) {
+      const { slide } = resolveSlide(ctx, op, { allowPart: true })
+      const swapped = replaceBackgroundPictureBytes(
+        ctx.opened,
+        slide,
+        reqBytes(op),
+        String(op.ext),
+        tileScale ? { tileScale } : {},
+      )
+      if (!swapped) {
+        throw new GuidedError(
+          `op "replacePicture": the background picture could not be swapped for ".${String(op.ext)}".`,
+        )
+      }
+      return { op }
+    }
     // a member of a group, at any depth, is named by its own id beside the group's
-    const grouped = op.group ? resolveSlide(ctx, op) : null
+    const grouped = op.group ? resolveSlide(ctx, op, { allowPart: true }) : null
     const groupId = grouped ? resolveGroup(op, grouped.index, grouped.slide.elements) : undefined
-    const top = grouped ? null : resolveElement(ctx, op)
+    const top = grouped ? null : resolveElement(ctx, op, { allowPart: true })
     const slide = grouped ? grouped.slide : top!.slide
     const id = grouped
       ? resolveGroupChildId(slide, groupId!, String(op.target?.el ?? ''))
       : top!.el.id
+    if (op.fill === true) {
+      const swapped = replaceFillPictureBytes(ctx.opened, slide, id, reqBytes(op), String(op.ext), {
+        ...(groupId ? { groupId } : {}),
+        ...(tileScale ? { tileScale } : {}),
+      })
+      if (!swapped) {
+        throw new GuidedError(
+          `op "replacePicture": the picture fill of "${id}" could not be swapped for ".${String(op.ext)}".`,
+        )
+      }
+      return { op }
+    }
     const ok = replacePictureBytes(ctx.opened, slide, id, reqBytes(op), String(op.ext), {
       ...(op.keepSrcRect === true ? { keepSrcRect: true } : {}),
       ...(groupId ? { groupId } : {}),
+      ...(op.layerBytes !== undefined
+        ? { layer: { bytes: reqBytes(op, 'layerBytes'), ext: String(op.layerExt) } }
+        : op.keepEffects === true
+          ? { layer: 'keep' as const }
+          : {}),
     })
     if (!ok) {
       throw new GuidedError(
@@ -557,10 +688,25 @@ register({
   },
 })
 
+/** The object a write-back names: a top-level element, or with `group` a member of that group at any depth. */
+function oleObjectTarget(ctx: OpContext, op: Op): { slide: Slide; el: SlideElement } {
+  if (!op.group) return resolveElement(ctx, op)
+  const { index, slide } = resolveSlide(ctx, op)
+  const groupId = resolveGroup(op, index, slide.elements)
+  const id = resolveGroupChildId(slide, groupId, String(op.target?.el ?? ''))
+  const el = findGroupMember(slide, groupId, id)?.chain.at(-1)
+  if (!el) {
+    throw new GuidedError(
+      `op "setOleObjectData": no member "${id}" in group "${groupId}" on slide ${index}; target.el is a member of that group, at any depth.`,
+    )
+  }
+  return { slide, el }
+}
+
 register({
   name: 'setOleObjectData',
   validate(op, ctx) {
-    resolveElement(ctx, op)
+    oleObjectTarget(ctx, op)
     reqBytes(op)
     if (op.preview !== undefined) {
       const preview = op.preview as Record<string, unknown>
@@ -569,11 +715,11 @@ register({
     }
   },
   apply(op, ctx): OpRecord {
-    const { slide, el } = resolveElement(ctx, op)
+    const { slide, el } = oleObjectTarget(ctx, op)
     const preview = op.preview as OlePreview | undefined
     if (!setOleObjectData(ctx.opened, slide, el, reqBytes(op), preview)) {
       throw new GuidedError(
-        `op "setOleObjectData": element "${el.id}" is not an embedded Office file, or already holds these bytes.`,
+        `op "setOleObjectData": element "${el.id}" is not an embedded Office file or Package object (whose bytes are a compound file), or already holds these bytes.`,
       )
     }
     return { op }
@@ -637,6 +783,26 @@ register({
 })
 
 register({
+  name: 'addInk',
+  validate(op, ctx) {
+    resolveSlide(ctx, op)
+    reqBytes(op, 'picture')
+    reqInkStrokes(op)
+  },
+  apply(op, ctx): OpRecord {
+    const { index } = resolveSlide(ctx, op)
+    const strokes = reqInkStrokes(op)
+    const added = addInk(ctx.opened, index, {
+      ...strokes[0]!,
+      ...(strokes.length > 1 ? { strokes } : {}),
+      picture: reqBytes(op, 'picture'),
+    })
+    if (!added) throw new GuidedError('op "addInk": the ink could not be written.')
+    return { op, created: [added.elementId] }
+  },
+})
+
+register({
   name: 'setModel3dView',
   validate(op, ctx) {
     const { el } = resolveElement(ctx, op)
@@ -682,9 +848,30 @@ register({
     ) {
       throw new GuidedError('op "pasteElements" needs "dx"/"dy": finite EMU offsets.')
     }
+    if (op.group) {
+      const { index, slide } = resolveSlide(ctx, op)
+      const groupId = resolveGroup(op, index, slide.elements)
+      if (!canPasteGroupMembers(slide, groupId, op.items as ElementClipboardItem[])) {
+        throw new GuidedError(
+          `op "pasteElements": the items are not copies of members of group "${groupId}" on this slide. Leave "group" out to paste them on the slide.`,
+        )
+      }
+    }
   },
   apply(op, ctx): OpRecord {
-    const { index } = resolveSlide(ctx, op)
+    const { index, slide } = resolveSlide(ctx, op)
+    if (op.group) {
+      const r = pasteGroupMembers(
+        ctx.opened,
+        index,
+        resolveGroup(op, index, slide.elements),
+        op.items as ElementClipboardItem[],
+        { dx: op.dx as number, dy: op.dy as number },
+      )
+      if (!r)
+        throw new GuidedError('op "pasteElements": the items could not be pasted in the group.')
+      return { op, created: r.elementIds, after: { group: r.groupId } }
+    }
     const r = pasteElements(ctx.opened, index, op.items as Parameters<typeof pasteElements>[2], {
       dx: op.dx as number,
       dy: op.dy as number,

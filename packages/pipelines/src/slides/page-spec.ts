@@ -41,7 +41,10 @@ import {
 } from '@genoffice/pptx-engine'
 import { buildRenderSlide, EMU_PER_PX_96, type FontMetricsProvider } from '@genoffice/pptx-render'
 import { coverCropFractions } from './cover-crop'
-import { parseLenientJson } from './lenient-json'
+import { MAX_TEXT_PT } from './deck-style'
+import { extractJsonObject } from './lenient-json'
+
+export const extractPageSpecJson = extractJsonObject
 import { pathBounds, svgPathToCmds } from './svg-path'
 
 export const SPEC_CANVAS_W = 1280
@@ -68,7 +71,8 @@ export function canvasForSlideSize(size: SlideSizeEmu): { w: number; h: number }
   return { w: Math.round(size.cx / EMU_PER_PX_96), h: Math.round(size.cy / EMU_PER_PX_96) }
 }
 
-const MAX_ELEMENTS = 120
+// beyond what one response can hold: a page is built as written, the cap only stops runaway output
+const MAX_ELEMENTS = 1000
 const MAX_IMAGES = 8
 const MAX_TEXT_LEN = 4000
 const MAX_TABLES = 4
@@ -100,6 +104,7 @@ const HORIZONTAL_KINDS = new Set<SpecChartKind>(['bar', 'barStacked', 'barPercen
 const TRANSITIONS = ['fade', 'push', 'wipe', 'split', 'cover'] as const
 export type SpecTransition = (typeof TRANSITIONS)[number]
 const LEGEND_POS = { top: 't', bottom: 'b', left: 'l', right: 'r', none: 'none' } as const
+const LABEL_POS = { insideEnd: 'inEnd', center: 'ctr', right: 'r' } as const
 
 const LINE_KINDS = new Set(['line', 'lineArrow', 'lineArrowDouble'])
 const MAX_PATH_LEN = 20000
@@ -251,6 +256,22 @@ export interface SpecChart extends SpecBase {
   /** the bar kinds only: horizontal bars */
   horizontal?: boolean
   holeSizePct?: number
+  /** Where the data labels sit: inside the end of a bar, centred on the mark, right of a line's point */
+  labelPosition?: keyof typeof LABEL_POS
+  /** Format code of the value axis's ticks and the data labels */
+  numberFormat?: string
+  /** Size of the chart's own text */
+  sizePt?: number
+  gridlines?: boolean
+  /** false leaves the axis out: its scale still applies */
+  valueAxis?: false
+  categoryAxis?: false
+  /** The bar kinds: the gap between categories and the overlap of a category's bars, in % of a bar's width */
+  gapPct?: number
+  overlapPct?: number
+  /** The line kinds */
+  lineWidthPt?: number
+  markerSizePt?: number
 }
 
 export type SpecElement = SpecShape | SpecText | SpecImage | SpecTable | SpecChart
@@ -285,30 +306,6 @@ function num(v: unknown): number | undefined {
 }
 
 /**
- * Index of the `}` that closes the object opening at `start`, tracking string
- * literals and escapes so a brace inside one does not count. -1 when the walk
- * runs out of text or the braces never balance.
- */
-function matchingBrace(text: string, start: number): number {
-  let depth = 0
-  let inString = false
-  let escaped = false
-  for (let i = start; i < text.length; i++) {
-    const c = text[i]
-    if (inString) {
-      if (escaped) escaped = false
-      else if (c === '\\') escaped = true
-      else if (c === '"') inString = false
-      continue
-    }
-    if (c === '"') inString = true
-    else if (c === '{') depth++
-    else if (c === '}' && --depth === 0) return i
-  }
-  return -1
-}
-
-/**
  * Extracts and validates the spec from raw LLM output. Tolerant of fences and
  * junk around the JSON; invalid elements are dropped with a warning rather
  * than failing the page. Returns an error only when nothing usable remains,
@@ -321,12 +318,14 @@ export interface ParseSpecOptions {
 
 /** Set on the elements a layout container was expanded into (layout-containers.ts). */
 export const ELEMENT_NAME_KEY = '_from'
+/** How deep row/column containers nest before one is left unexpanded (layout-containers.ts). */
+export const CONTAINER_MAX_DEPTH = 8
 /** Set on a page by a pass that ran before the parser and has warnings of its own to report. */
 export const PAGE_WARNINGS_KEY = '_warnings'
 
 function elementName(rawEl: unknown, index: number): string {
   const from = asRecord(rawEl)[ELEMENT_NAME_KEY]
-  return typeof from === 'string' && /^\d{1,3}(\.\d{1,3}){0,6}$/.test(from) ? from : String(index)
+  return typeof from === 'string' && /^\d{1,3}(\.\d{1,3}){0,8}$/.test(from) ? from : String(index)
 }
 
 export interface ParsedPageSpec {
@@ -345,30 +344,6 @@ export function parsePageSpec(
 ): ParsedPageSpec | { ok: false; error: string } {
   const found = extractPageSpecJson(raw)
   return found.ok ? parsePageSpecObject(found.value, canvasW, canvasH, opts) : found
-}
-
-/** The JSON object in raw model output, fences and prose around it ignored; not yet validated. */
-export function extractPageSpecJson(
-  raw: string,
-): { ok: true; value: unknown } | { ok: false; error: string } {
-  const text = String(raw ?? '')
-  const start = text.indexOf('{')
-  if (start < 0) return { ok: false, error: 'no JSON object found in the output' }
-  // Prose around the spec can carry braces of its own, so the object's own
-  // closing brace is the one that matches it; the last brace in the text is
-  // only a fallback for output the walk cannot balance.
-  const matched = matchingBrace(text, start)
-  const end = matched >= 0 ? matched : text.lastIndexOf('}')
-  if (end <= start) return { ok: false, error: 'no JSON object found in the output' }
-  let result = parseLenientJson(text.slice(start, end + 1))
-  // A stray quote also misleads the brace walk; retry on the widest object before giving up.
-  const last = text.lastIndexOf('}')
-  if (!result.ok && last > end) {
-    const wide = parseLenientJson(text.slice(start, last + 1))
-    if (wide.ok) result = wide
-  }
-  if (!result.ok) return { ok: false, error: `invalid JSON: ${result.error}` }
-  return { ok: true, value: result.value }
 }
 
 /** Same validation as parsePageSpec for an already-parsed JSON value (one page of a deck spec). */
@@ -409,10 +384,14 @@ export function parsePageSpecObject(
         const typed = typeof rr.text === 'string' ? rr.text.slice(0, MAX_TEXT_LEN) : ''
         const t = field && !typed.trim() ? '1' : typed
         const sizePt = num(rr.sizePt)
+        if (sizePt && sizePt > MAX_TEXT_PT) {
+          const said = `text of ${sizePt}pt is set at ${MAX_TEXT_PT}pt, the largest a page takes`
+          if (!warnings.includes(said)) warnings.push(said)
+        }
         const spacingPt = num(rr.spacingPt)
         runs.push({
           text: t,
-          ...(sizePt ? { sizePt: Math.min(Math.max(sizePt, 6), 160) } : {}),
+          ...(sizePt ? { sizePt: Math.min(Math.max(sizePt, 6), MAX_TEXT_PT) } : {}),
           ...(rr.bold === true ? { bold: true } : {}),
           ...(rr.italic === true ? { italic: true } : {}),
           ...(normColor(rr.color) ? { color: normColor(rr.color) } : {}),
@@ -470,8 +449,22 @@ export function parsePageSpecObject(
       warnings.push(`element ${i}: missing/non-numeric x/y/w/h, dropped`)
       continue
     }
+    // A horizontal or vertical rule is a line whose box has no height or no width.
+    const isRule =
+      el.type === 'shape' && typeof el.shape === 'string' && LINE_KINDS.has(el.shape.trim())
+    if (isRule && w === 0 && h === 0) {
+      warnings.push(`element ${i}: line without a length, dropped`)
+      continue
+    }
+    const flatW = isRule && w === 0
+    const flatH = isRule && h === 0
     // Clamp into the canvas; drop elements whose origin already lies outside
-    if (x >= canvasW || y >= canvasH || x + w <= 0 || y + h <= 0) {
+    if (
+      x >= canvasW ||
+      y >= canvasH ||
+      (flatW ? x < 0 : x + w <= 0) ||
+      (flatH ? y < 0 : y + h <= 0)
+    ) {
       warnings.push(`element ${i}: outside the ${canvasW}x${canvasH} canvas, dropped`)
       continue
     }
@@ -479,7 +472,7 @@ export function parsePageSpecObject(
     const cy = Math.max(0, Math.min(y, canvasH - 1))
     const cw = Math.max(0, Math.min(w - (cx - x), canvasW - cx))
     const ch = Math.max(0, Math.min(h - (cy - y), canvasH - cy))
-    if (cw < 1 || ch < 1) {
+    if ((cw < 1 && !flatW) || (ch < 1 && !flatH)) {
       warnings.push(`element ${i}: outside the ${canvasW}x${canvasH} canvas, dropped`)
       continue
     }
@@ -599,7 +592,12 @@ export function parsePageSpecObject(
       const glowColor = normColor(glowRec.color)
       const glowRadius = num(glowRec.radius)
       if (!fill && !gradient && !stroke && !isLine) {
-        warnings.push(`element ${i}: shape without fill or stroke, dropped`)
+        const labelled = parseParagraphs(el.paragraphs).some((p) =>
+          p.runs.some((r) => r.text.trim()),
+        )
+        warnings.push(
+          `element ${i}: shape without fill or stroke, dropped${labelled ? ' with its text' : ''}`,
+        )
         continue
       }
       const radiusRaw = num(el.radius)
@@ -756,6 +754,19 @@ export function parsePageSpecObject(
         if (series.length === 0) continue
       }
       const hole = num(el.holeSizePct)
+      const within = (v: unknown, min: number, max: number): number | undefined => {
+        const n = num(v)
+        return n === undefined ? undefined : Math.min(Math.max(n, min), max)
+      }
+      const chartSize = within(el.sizePt, 6, 48)
+      const gap = within(el.gapPct, 0, 500)
+      const overlap = within(el.overlapPct, -100, 100)
+      const lineWidth = within(el.lineWidthPt, 0.25, 12)
+      const markerSize = within(el.markerSizePt, 2, 72)
+      const numberFormat =
+        typeof el.numberFormat === 'string' ? el.numberFormat.trim().slice(0, 60) : ''
+      const isBar = HORIZONTAL_KINDS.has(kind) || kind === 'comboBarLine'
+      const isLine = kind === 'line' || kind === 'comboBarLine'
       charts += 1
       keep(
         {
@@ -777,12 +788,32 @@ export function parsePageSpecObject(
           ...(hole !== undefined && kind === 'doughnut'
             ? { holeSizePct: Math.min(Math.max(hole, 10), 90) }
             : {}),
+          ...(typeof el.labelPosition === 'string' && el.labelPosition in LABEL_POS
+            ? { labelPosition: el.labelPosition as keyof typeof LABEL_POS }
+            : {}),
+          ...(numberFormat ? { numberFormat } : {}),
+          ...(chartSize !== undefined ? { sizePt: chartSize } : {}),
+          ...(el.gridlines === true ? { gridlines: true } : {}),
+          ...(el.valueAxis === false ? { valueAxis: false as const } : {}),
+          ...(el.categoryAxis === false ? { categoryAxis: false as const } : {}),
+          ...(gap !== undefined && isBar ? { gapPct: gap } : {}),
+          ...(overlap !== undefined && isBar ? { overlapPct: overlap } : {}),
+          ...(lineWidth !== undefined && isLine ? { lineWidthPt: lineWidth } : {}),
+          ...(markerSize !== undefined && isLine ? { markerSizePt: markerSize } : {}),
         },
         i,
       )
       continue
     }
 
+    if (type === 'row' || type === 'column') {
+      warnings.push(
+        Array.isArray(el.children)
+          ? `element ${i}: containers nest at most ${CONTAINER_MAX_DEPTH} deep, dropped`
+          : `element ${i}: ${type} without children, dropped`,
+      )
+      continue
+    }
     warnings.push(`element ${i}: unknown type "${String(type)}", dropped`)
   }
 
@@ -874,7 +905,7 @@ function parseTableCell(
     runs: p.runs.map((r) => ({
       ...r,
       ...(r.sizePt === undefined && defaults.sizePt
-        ? { sizePt: Math.min(Math.max(defaults.sizePt, 6), 160) }
+        ? { sizePt: Math.min(Math.max(defaults.sizePt, 6), MAX_TEXT_PT) }
         : {}),
       ...(r.color === undefined && defaults.color ? { color: defaults.color } : {}),
       ...(r.font === undefined && defaults.font ? { font: defaults.font } : {}),
@@ -995,6 +1026,11 @@ function normalizeText(text: string): string {
   return text.toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '')
 }
 
+/** The numbers and signs of a text: "Step 1" / "Step 2" and "\u226421 days" / ">21 days" are a series, not one text said twice. */
+function numbersAndSigns(text: string): string {
+  return (text.match(/\d|[<>\u2264\u2265\u00b1+=]|(?<!\p{L})[-\u2212]/gu) ?? []).join('')
+}
+
 const DUP_MIN_CHARS = 12
 const DUP_MIN_PREFIX = 10
 const DUP_PREFIX_SHARE = 0.6
@@ -1021,12 +1057,13 @@ function duplicateTextWarnings(
   els: readonly unknown[],
   rawIdx: readonly (number | string)[],
 ): string[] {
-  const texts: { i: number | string; text: string; norm: string }[] = []
+  const texts: { i: number | string; text: string; norm: string; marks: string }[] = []
   for (let k = 0; k < els.length; k++) {
     const text = rawElementText(els[k])
     if (text === null) continue
     const norm = normalizeText(text)
-    if (norm.length >= DUP_MIN_CHARS) texts.push({ i: rawIdx[k]!, text, norm })
+    if (norm.length >= DUP_MIN_CHARS)
+      texts.push({ i: rawIdx[k]!, text, norm, marks: numbersAndSigns(text) })
   }
   const out: string[] = []
   for (let a = 0; a < texts.length; a++) {
@@ -1037,6 +1074,9 @@ function duplicateTextWarnings(
       let prefix = 0
       while (prefix < shorter && x.norm[prefix] === y.norm[prefix]) prefix++
       const same = x.norm === y.norm
+      const lettersOf = (t: string) => t.replace(/\d/g, '')
+      if (x.marks && y.marks && x.marks !== y.marks && lettersOf(x.norm) === lettersOf(y.norm))
+        continue
       if (!same && (prefix < DUP_MIN_PREFIX || prefix < shorter * DUP_PREFIX_SHARE)) continue
       const quote = (t: string) => (t.length > 40 ? `${t.slice(0, 40)}…` : t)
       out.push(
@@ -1300,8 +1340,20 @@ export async function buildPagePptx(
         ...((el.color ?? pageTextColor) ? { textColor: el.color ?? pageTextColor } : {}),
         ...(el.legend ? { legendPos: LEGEND_POS[el.legend] } : {}),
         ...(el.dataLabels ? { dataLabels: true } : {}),
+        ...(el.dataLabels && el.labelPosition
+          ? { dataLabelSpec: { on: 'all' as const, value: true, pos: LABEL_POS[el.labelPosition] } }
+          : {}),
         ...(el.horizontal ? { barDir: 'bar' as const } : {}),
         ...(el.holeSizePct ? { holeSizePct: el.holeSizePct } : {}),
+        ...(el.numberFormat ? { numberFormat: el.numberFormat } : {}),
+        ...(el.sizePt ? { textSizePt: el.sizePt } : {}),
+        ...(el.gridlines ? { gridlines: true } : {}),
+        ...(el.valueAxis === false ? { valAxisHidden: true } : {}),
+        ...(el.categoryAxis === false ? { catAxisHidden: true } : {}),
+        ...(el.gapPct !== undefined ? { gapWidthPct: el.gapPct } : {}),
+        ...(el.overlapPct ? { overlapPct: el.overlapPct } : {}),
+        ...(el.lineWidthPt ? { lineWidthPt: el.lineWidthPt } : {}),
+        ...(el.markerSizePt ? { markerSizePt: el.markerSizePt } : {}),
       })
       slide = added?.slide ?? slide
       continue

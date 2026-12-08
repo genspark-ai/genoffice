@@ -10,7 +10,7 @@ import {
 } from '../src/index'
 
 /** <p:timing> PowerPoint writes for a video whose Start = "In Click Sequence". */
-function pptVideoTiming(cmd = 'playFrom(0.0)', presetId = 2): string {
+function pptVideoTiming(cmd = 'playFrom(0.0)', presetId = 1): string {
   return (
     '<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>' +
     '<p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>' +
@@ -43,6 +43,11 @@ describe('media command animations', () => {
   })
 
   it('maps the command string over the presetID', () => {
+    expect(readSlideTimingXml(wrap(pptVideoTiming('togglePause', 2)))[0]!.effect).toBe('mediaPause')
+    // files this app saved before it took PowerPoint's numbers: Play 2, Pause 1
+    expect(readSlideTimingXml(wrap(pptVideoTiming('playFrom(0.0)', 2)))[0]!.effect).toBe(
+      'mediaPlay',
+    )
     expect(readSlideTimingXml(wrap(pptVideoTiming('togglePause', 1)))[0]!.effect).toBe('mediaPause')
     expect(readSlideTimingXml(wrap(pptVideoTiming('stop', 3)))[0]!.effect).toBe('mediaStop')
     // Mislabeled presetID still follows the command
@@ -62,7 +67,7 @@ describe('media command animations', () => {
     const anims = readSlideTimingXml(body)
     const out = patchSlideTimingXml(body, [{ ...anims[0]!, mediaKind: 'video' }])
     expect(out).toContain('<p:cmd type="call" cmd="playFrom(0.0)">')
-    expect(out).toContain('presetClass="mediacall"')
+    expect(out).toContain('presetID="1" presetClass="mediacall"')
     expect(out.match(/<p:video>/g)).toHaveLength(1)
     expect(out).not.toContain('<p:bldP')
     expect(readSlideTimingXml(out)[0]).toMatchObject({ effect: 'mediaPlay', durationMs: 0 })

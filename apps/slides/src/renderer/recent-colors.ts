@@ -40,7 +40,7 @@ export function pushRecentColor(hex: string): void {
 /**
  * History writer for a picker whose native color input previews live: the OS
  * panel fires a change event per drag movement, and pushing each one floods
- * all MAX slots with the drag trail of a single pick (gendesk #279). Previewed
+ * all MAX slots with the drag trail of a single pick. Previewed
  * values only stage here; exactly one — the last — enters the history, when
  * the menu closes. A swatch click is a single deliberate pick: it records
  * immediately and drops any staged preview it supersedes.

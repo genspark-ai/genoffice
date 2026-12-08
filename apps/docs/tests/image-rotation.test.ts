@@ -11,7 +11,14 @@ import { describe, expect, it } from 'vitest'
 import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
 import { blocksToPmDoc } from '../src/renderer/editor/convert'
 import { editorExtensions } from '../src/renderer/editor/extensions'
-import { foldQuarterTurnMargins, quarterTurnInsetPx } from '../src/renderer/editor/image-rotation'
+import {
+  acrossAxes,
+  dragAlongAxes,
+  extentShiftPx,
+  foldQuarterTurnMargins,
+  handleAxesOf,
+  quarterTurnInsetPx,
+} from '../src/renderer/editor/image-rotation'
 
 const PIC = (xfrmAttrs: string) =>
   '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
@@ -203,6 +210,133 @@ describe('rotated pictures', () => {
     expect(img.style.transform).toBe('rotate(90deg)')
     expect(img.style.margin).toBe('50px -50px')
     expect(img.style.maxWidth).toBe('none')
+    editor.destroy()
+  })
+})
+
+describe('handle axes of a turned picture (genoffice#3091)', () => {
+  it('swaps the sides only where the handles sit on the quarter-turned bounds', () => {
+    expect(handleAxesOf(270, 'bounds').swap).toBe(true)
+    expect(handleAxesOf(-90, 'bounds').swap).toBe(true)
+    expect(handleAxesOf(180, 'bounds').swap).toBe(false)
+    expect(handleAxesOf(90, 'extent').swap).toBe(false)
+    expect(handleAxesOf(90, 'turned')).toMatchObject({ swap: false, turnDeg: 90 })
+    const axes = handleAxesOf(90, 'bounds')
+    expect(acrossAxes(axes, { w: 200, h: 100 })).toEqual({ w: 100, h: 200 })
+    expect(acrossAxes(axes, acrossAxes(axes, { w: 200, h: 100 }))).toEqual({ w: 200, h: 100 })
+  })
+
+  it('reads a pointer move along a frame that turns with the picture', () => {
+    const near = (got: { dx: number; dy: number }, dx: number, dy: number) => {
+      expect(got.dx).toBeCloseTo(dx)
+      expect(got.dy).toBeCloseTo(dy)
+    }
+    near(dragAlongAxes(handleAxesOf(90, 'bounds'), 30, 10), 30, 10)
+    // turned a quarter clockwise, the frame's east side faces down the page
+    near(dragAlongAxes(handleAxesOf(90, 'turned'), 0, 30), 30, 0)
+    near(dragAlongAxes(handleAxesOf(180, 'turned'), -30, 0), 30, 0)
+    near(dragAlongAxes(handleAxesOf(0, 'turned', { flipH: true }), -30, 5), 30, 5)
+  })
+
+  it('moves the extent so the side across from the handle stays put', () => {
+    const shift = (rot: number, frame: 'bounds' | 'turned', sides: object, next: object) => {
+      const got = extentShiftPx(
+        handleAxesOf(rot, frame),
+        sides,
+        { w: 200, h: 100 },
+        next as { w: number; h: number },
+      )
+      return { x: Math.round(got.x), y: Math.round(got.y) }
+    }
+    expect(shift(0, 'bounds', { east: true }, { w: 240, h: 100 })).toEqual({ x: 0, y: 0 })
+    expect(shift(0, 'bounds', { west: true }, { w: 240, h: 100 })).toEqual({ x: -40, y: 0 })
+    // the covered box is 100 wide: its east side takes the height from 100 to 140
+    expect(shift(90, 'bounds', { east: true }, { w: 200, h: 140 })).toEqual({ x: 20, y: -20 })
+    expect(shift(90, 'bounds', { west: true }, { w: 200, h: 140 })).toEqual({ x: -20, y: -20 })
+    expect(shift(180, 'turned', { east: true }, { w: 240, h: 100 })).toEqual({ x: -40, y: 0 })
+  })
+})
+
+describe('dragging a handle of a quarter-turned picture (genoffice#3091)', () => {
+  const drag = (handle: Element, dx: number, dy: number) => {
+    const at = (type: string, x: number, y: number) =>
+      new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y })
+    handle.dispatchEvent(at('mousedown', 100, 100))
+    window.dispatchEvent(at('mousemove', 100 + dx, 100 + dy))
+    window.dispatchEvent(at('mouseup', 100 + dx, 100 + dy))
+  }
+  const pictureAttrs = (editor: Editor, type: string) => {
+    let found: Record<string, unknown> | null = null
+    editor.state.doc.descendants((node) => {
+      if (node.type.name === type && !found) found = node.attrs
+    })
+    return found as unknown as Record<string, unknown>
+  }
+
+  it('sizes the side the handle is on: a picture block', async () => {
+    const editor = await open(`<w:p>${INLINE_ROTATED}</w:p>`)
+    const handle = (dir: string) => editor.view.dom.querySelector(`.img-resize-handle-${dir}`)!
+    drag(handle('e'), 40, 0)
+    // 200x100 turned a quarter covers 100x200: its east side is the picture's height
+    expect(pictureAttrs(editor, 'docProtected')).toMatchObject({
+      imageWidthPx: 200,
+      imageHeightPx: 140,
+      imageRotDeg: 90,
+    })
+    drag(handle('s'), 0, 30)
+    expect(pictureAttrs(editor, 'docProtected')).toMatchObject({
+      imageWidthPx: 230,
+      imageHeightPx: 140,
+    })
+    drag(handle('w'), 20, 0)
+    expect(pictureAttrs(editor, 'docProtected')).toMatchObject({
+      imageWidthPx: 230,
+      imageHeightPx: 120,
+    })
+    editor.destroy()
+  })
+
+  it('sizes the side the handle is on: a picture in a table cell', async () => {
+    const editor = await open(
+      '<w:tbl><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:p>' +
+        INLINE_ROTATED +
+        '</w:p></w:tc></w:tr></w:tbl>',
+    )
+    // jsdom has no hit testing: the cell drag that reads it first finds nothing
+    document.elementFromPoint = () => null
+    drag(editor.view.dom.querySelector('.doc-inline-pic .img-resize-handle-e')!, 40, 0)
+    expect(pictureAttrs(editor, 'docInlineImage')).toMatchObject({
+      widthPx: 200,
+      heightPx: 140,
+      rotDeg: 90,
+    })
+    drag(editor.view.dom.querySelector('.doc-inline-pic .img-resize-handle-n')!, 0, -30)
+    expect(pictureAttrs(editor, 'docInlineImage')).toMatchObject({ widthPx: 230, heightPx: 140 })
+    editor.destroy()
+  })
+
+  it('leaves the handles of an unturned picture as they were', async () => {
+    const editor = await open(`<w:p>${INLINE_ROTATED.replace(' rot="5400000"', '')}</w:p>`)
+    drag(editor.view.dom.querySelector('.img-resize-handle-e')!, 40, 0)
+    expect(pictureAttrs(editor, 'docProtected')).toMatchObject({
+      imageWidthPx: 240,
+      imageHeightPx: 100,
+    })
+    editor.destroy()
+  })
+
+  it('keeps the far side of a floating picture where it is', async () => {
+    const editor = await open(
+      `<w:p>${anchorRotated('<wp:wrapSquare wrapText="bothSides"/>', 914400)}</w:p>`,
+    )
+    const before = pictureAttrs(editor, 'docProtected')
+    expect(before).toMatchObject({ imageWidthPx: 200, imageHeightPx: 100 })
+    drag(editor.view.dom.querySelector('.img-resize-handle-e')!, 40, 0)
+    const after = pictureAttrs(editor, 'docProtected')
+    expect(after).toMatchObject({ imageWidthPx: 200, imageHeightPx: 140 })
+    // the extent's corner follows the centre: 20px right and 20px up
+    expect(Number(after.imageOffsetXEmu) - Number(before.imageOffsetXEmu)).toBe(20 * 9525)
+    expect(Number(after.imageOffsetYEmu) - Number(before.imageOffsetYEmu)).toBe(-20 * 9525)
     editor.destroy()
   })
 })

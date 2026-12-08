@@ -257,6 +257,13 @@ async function ribbonControl(page: Page, group: string, label: RegExp) {
   return control
 }
 
+/** a narrow window has the folded group's panel open under the menu: one more Escape each */
+async function closeRibbonPanels(page: Page): Promise<void> {
+  const open = page.locator('.ribbon-body .rb-drop')
+  for (let i = 0; i < 3 && (await open.count()) > 0; i++) await page.keyboard.press('Escape')
+  await expect(open).toHaveCount(0)
+}
+
 async function drag(page: Page, from: [number, number], to: [number, number]): Promise<void> {
   await page.mouse.move(...from)
   await page.mouse.down()
@@ -401,14 +408,25 @@ test("the picked effect's motion path is drawn on the slide: dragging it moves i
 
     await options.click({ timeout: 15_000 })
     await expect(menu.locator('button[data-anim-path-edit]')).toHaveClass(/active/)
-    await options.click({ timeout: 15_000 })
-    await expect(menu).toHaveCount(0)
-    // Escape leaves Edit Points and the effect stays picked
+    // Escape with the menu open closes the menu: Edit Points stays on, the selection stays as it is
+    const formatTab = page.locator('.ribbon-tab').filter({ hasText: /Format$/ })
+    const selected = await formatTab.count()
     await page.keyboard.press('Escape')
-    await options.click({ timeout: 15_000 })
-    await expect(menu.locator('button[data-anim-path-edit]')).not.toHaveClass(/active/)
-    await options.click({ timeout: 15_000 })
     await expect(menu).toHaveCount(0)
+    await closeRibbonPanels(page)
+    await expect(formatTab).toHaveCount(selected)
+    await (await ribbonControl(page, 'animAdvanced', /^Effect Options$/)).click({ timeout: 15_000 })
+    await expect(menu.locator('button[data-anim-path-edit]')).toHaveClass(/active/)
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    await closeRibbonPanels(page)
+    // with no menu open Escape leaves Edit Points and the effect stays picked
+    await page.keyboard.press('Escape')
+    await (await ribbonControl(page, 'animAdvanced', /^Effect Options$/)).click({ timeout: 15_000 })
+    await expect(menu.locator('button[data-anim-path-edit]')).not.toHaveClass(/active/)
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    await closeRibbonPanels(page)
 
     expect((await page.evaluate(() => window.slidesApi.save())).ok).toBe(true)
     const xml = await (
