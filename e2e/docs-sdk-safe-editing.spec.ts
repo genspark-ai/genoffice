@@ -244,9 +244,12 @@ for (const resize of [true, false]) {
       let offsets: number[] = []
       try {
         await expect
-          .poll(async () =>
-            (await mcp.query('images')).items.every((item) => item.imageLayout?.pageRect),
-          )
+          .poll(async () => {
+            const { items } = await mcp.query('images')
+            return (
+              items.length === sizes.length && items.every((item) => item.imageLayout?.pageRect)
+            )
+          })
           .toBe(true)
         const initial = await mcp.query('images')
         const imageIds = initial.items.map(({ imageId }) => imageId)
@@ -339,7 +342,9 @@ for (const resize of [true, false]) {
               sizes: dimensions(result),
               pages: [first?.pageNumber, second?.pageNumber, third?.pageNumber],
               tops: [first?.topPx, second?.topPx, third?.topPx].map((top) =>
-                top == null || first?.topPx == null ? null : Math.round(top - first.topPx),
+                top == null || first?.topPx == null
+                  ? null
+                  : Math.round(Math.abs(top - first.topPx)),
               ),
               gaps:
                 first && second && third
