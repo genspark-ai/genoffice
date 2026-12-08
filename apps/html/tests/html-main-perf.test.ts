@@ -21,7 +21,8 @@ function makeTempDir(): string {
 
 describe('HTML main-process preview & asset lifecycle optimizations', () => {
   it('injects <base> properly via single-pass scanner in buildPreviewDocument', () => {
-    const withHead = '<!doctype html><html><head><title>T</title></head><body><p>Hi</p></body></html>'
+    const withHead =
+      '<!doctype html><html><head><title>T</title></head><body><p>Hi</p></body></html>'
     const outHead = buildPreviewDocument(withHead, 'html-asset://doc/')
     expect(outHead).toContain('<base href="html-asset://doc/">')
     expect(outHead.indexOf('<base href')).toBeGreaterThan(outHead.indexOf('<head>'))
