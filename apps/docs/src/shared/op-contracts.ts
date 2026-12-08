@@ -107,7 +107,7 @@ export const OP_CONTRACTS = {
   setImageProperties: {
     name: 'setImageProperties',
     signature:
-      '{ op: "setImageProperties", target, widthPx?, heightPx?, align?: "left"|"center"|"right"|null }  // standalone image blocks; use a fresh image engine target or legacy nodeType "image"; giving one dimension scales the other proportionally',
+      '{ op: "setImageProperties", target, widthPx?, heightPx?, align?: "left"|"center"|"right"|null }  // standalone images; one dimension scales the other proportionally',
     keys: IMAGE_KEYS,
     target: 'required',
   },
@@ -118,6 +118,7 @@ export const OP_CONTRACTS = {
     keys: ['wrap'],
     target: 'required',
     required: ['wrap'],
+    liveOnly: true,
   },
   setImagePosition: {
     name: 'setImagePosition',
@@ -126,6 +127,7 @@ export const OP_CONTRACTS = {
     keys: ['xPx', 'yPx', 'relativeTo'],
     target: 'required',
     required: ['xPx', 'yPx'],
+    liveOnly: true,
   },
   insertToc: {
     name: 'insertToc',
@@ -267,6 +269,8 @@ export const OP_CONTRACTS = {
 } as const
 
 export const PUBLIC_DOCS_OPS = Object.values(OP_CONTRACTS).filter((op) => !('hidden' in op))
+/** The file CLI cannot issue engine targets bound to a live document revision. */
+export const CLI_DOCS_OPS = PUBLIC_DOCS_OPS.filter((op) => !('liveOnly' in op))
 
 const string = { type: 'string' }
 const boolean = { type: 'boolean' }

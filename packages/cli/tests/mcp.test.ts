@@ -241,6 +241,10 @@ describe('mcp server', () => {
       }
     }
     const docs = (await opsParam('docs_apply')).items!.anyOf!
+    const names = docs.map((v) => v.properties!.op!.enum![0])
+    expect(names).toContain('setImageProperties')
+    expect(names).not.toContain('setImageWrap')
+    expect(names).not.toContain('setImagePosition')
     const setHeading = docs.find((v) => v.properties!.op!.enum![0] === 'setHeadingLevel')!
     expect(setHeading.required).toEqual(['op', 'target', 'level'])
     expect(setHeading.properties!.level).toEqual({ type: 'number' })
