@@ -1116,6 +1116,15 @@ paragraph alignment. A floating picture reports each axis's current
 no explicit number was stored. `positionBases` lists the shared basis presets
 available for supported standalone pictures.
 
+The image item's `imageId` identifies its occurrence in the current live
+document. Distinct occurrences can share the same media bytes. The ID survives
+the supported image property operations. An edit that replaces the node may
+return a new ID. Query a fresh `target` before a write.
+`imageLayout.pageRect` reports the laid-out rectangle in CSS pixels from the
+physical page's top-left corner, with a one-based `pageNumber`. It is `null`
+when the current image has no settled page geometry. `imageLayout.position`
+continues to report the authored anchor and offsets.
+
 Use the queried image item as `target: { engine: item.target }` in
 `apply_ops`. Check the item's `supportedOperations` first. Image layout
 writes apply to supported standalone pictures, not run pictures, cell

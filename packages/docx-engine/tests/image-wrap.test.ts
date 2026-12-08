@@ -239,6 +239,32 @@ describe('image text wrap (wp:anchor)', () => {
     expect(out).toContain('<wp:extent cx="914400"')
   })
 
+  it('keeps locally scoped namespace declarations when rebuilding each drawing wrapper', () => {
+    const a = ' xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+    const namespaces = [
+      a,
+      " xmlns:pic = 'http://schemas.openxmlformats.org/drawingml/2006/picture'",
+      ' xmlns="urn:local"',
+    ]
+    const inline = IMAGE_PARAGRAPH_XML.replace(a, '').replace(
+      '<wp:inline>',
+      `<wp:inline${namespaces.join('')}>`,
+    )
+    const anchor = ANCHOR_SQUARE_RIGHT_XML.replace(a, '').replace(
+      '<wp:anchor ',
+      `<wp:anchor${namespaces.join('')} `,
+    )
+
+    for (const result of [
+      applyImageWrap(inline, 'front'),
+      applyImageWrap(anchor, 'behind'),
+      applyImageWrap(anchor, null),
+    ]) {
+      const wrapper = result.match(/<wp:(?:inline|anchor)\b[^>]*>/)?.[0]
+      for (const namespace of namespaces) expect(wrapper).toContain(namespace)
+    }
+  })
+
   it('changes wrap on an existing anchor', () => {
     const out = applyImageWrap(ANCHOR_SQUARE_RIGHT_XML, 'behind')
     expect(out).toContain('behindDoc="1"')

@@ -560,6 +560,7 @@ import { runHeadlessDocumentExport } from './headless-export'
 import { installMcpBridge } from './mcp-bridge'
 import { createDocsRuntime, type RuntimeDocument } from './runtime/docs-runtime'
 import { createDocsCommandRouter } from './runtime/command-router'
+import { invalidateImagePageLayout, publishImagePageLayout } from './runtime/image-page-layout'
 import { createDocsInspection } from './sdk/inspection'
 import { createDocsAnnotations } from './sdk/annotations'
 import type { DocsDocumentCommands } from '../shared/document-host'
@@ -4382,6 +4383,8 @@ export function App({
     const remeasure = () => {
       if (disposed) return
       timer = null
+      invalidateImagePageLayout(editor)
+      const measuredDoc = editor.state.doc
       lastPassAt = performance.now()
       const edited = fastEdits
       fastEdits = new Set()
@@ -4434,6 +4437,19 @@ export function App({
             pageLayoutRef.current?.cuts,
             annotationFirstPageRef.current,
           )
+        }
+        const wrap = pm?.closest<HTMLElement>('.page-wrap')
+        if (
+          wrap &&
+          pm === editor.view.dom &&
+          viewMode === 'print' &&
+          !readMode &&
+          slices.length > 0 &&
+          timer === null &&
+          !isPhasedContentPending() &&
+          measuredDoc === editor.state.doc
+        ) {
+          publishImagePageLayout(editor, wrap, liveZoom, annotationFirstPageRef.current, pageCuts)
         }
         if (fast) {
           fastPasses++
@@ -5857,6 +5873,7 @@ export function App({
       isFollowUp = false,
     ) => {
       if (disposed) return
+      invalidateImagePageLayout(editor)
       if (fastIndex === null) fastEdits = null
       else fastEdits?.add(fastIndex)
       dirtyFrom = dirtyIndex === null || dirtyFrom === null ? null : Math.min(dirtyFrom, dirtyIndex)
@@ -5969,6 +5986,7 @@ export function App({
     editor?.on('transaction', onShrinkTr)
     return () => {
       disposed = true
+      invalidateImagePageLayout(editor)
       flushPaginationRef.current = () => {}
       if (timer) window.clearTimeout(timer)
       if (hfTimer) window.clearTimeout(hfTimer)

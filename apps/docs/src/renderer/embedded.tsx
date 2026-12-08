@@ -32,6 +32,7 @@ export type { DocsRuntime, DocsRuntimeClient, DocsRuntimeScope } from './runtime
 export type {
   DocsEngineTarget,
   DocsImageLayout,
+  DocsImagePageRect,
   DocsQueryItem,
   DocsQueryResult,
 } from '../shared/document-query'

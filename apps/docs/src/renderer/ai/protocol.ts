@@ -1518,6 +1518,13 @@ export function preservedImageStructureIds(
 
 /** Visible images in the same order as the restricted-HTML image references. */
 export function documentImagesOf(block: ProseMirrorNode): ProseMirrorNode[] {
+  return documentImageEntriesOf(block).map((entry) => entry.node)
+}
+
+/** Visible image occurrences at positions relative to the start of the block. */
+export function documentImageEntriesOf(
+  block: ProseMirrorNode,
+): Array<{ node: ProseMirrorNode; from: number }> {
   if (
     hasDeletionRevision(block) ||
     block.attrs.redact ||
@@ -1525,8 +1532,8 @@ export function documentImagesOf(block: ProseMirrorNode): ProseMirrorNode[] {
   )
     return []
   return block.type.name === 'docProtected' && block.attrs.blockType === 'image'
-    ? [block]
-    : inlineImagesOf(block)
+    ? [{ node: block, from: 0 }]
+    : inlineImageEntriesOf(block).map(({ node, from }) => ({ node, from: from + 1 }))
 }
 
 /**

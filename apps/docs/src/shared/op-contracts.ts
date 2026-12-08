@@ -107,14 +107,14 @@ export const OP_CONTRACTS = {
   setImageProperties: {
     name: 'setImageProperties',
     signature:
-      '{ op: "setImageProperties", target, widthPx?, heightPx?, align?: "left"|"center"|"right"|null }  // standalone images; one dimension scales the other proportionally',
+      '{ op: "setImageProperties", target, widthPx?, heightPx?, align?: "left"|"center"|"right"|null }  // Set both dimensions for an exact size, rounded to whole CSS px. One dimension scales proportionally when the original size is known. align controls its paragraph alignment.',
     keys: IMAGE_KEYS,
     target: 'required',
   },
   setImageWrap: {
     name: 'setImageWrap',
     signature:
-      '{ op: "setImageWrap", target: {engine: image.target}, wrap: "square-left"|"square-right"|"topBottom"|"behind"|"front"|null }  // set wrap on one existing standalone image; null puts it in line with text. Only change wrapping if the user allows it.',
+      '{ op: "setImageWrap", target: {engine: image.target}, wrap: "square-left"|"square-right"|"topBottom"|"behind"|"front"|null }  // Change wrap without moving the anchor. null clears floating offsets and returns the picture to its own anchor paragraph.',
     keys: ['wrap'],
     target: 'required',
     required: ['wrap'],
@@ -123,7 +123,7 @@ export const OP_CONTRACTS = {
   setImagePosition: {
     name: 'setImagePosition',
     signature:
-      '{ op: "setImagePosition", target: {engine: image.target}, xPx, yPx, relativeTo?: "paragraph"|"page"|"margin" }  // move one existing floating image by setting absolute offsets in CSS px (negative allowed). Omit relativeTo to keep the current two bases. "paragraph" means column X and anchor paragraph Y. Can follow setImageWrap in the same atomic batch.',
+      '{ op: "setImagePosition", target: {engine: image.target}, xPx, yPx, relativeTo?: "paragraph"|"page"|"margin" }  // Move an existing floating image using absolute offsets in CSS px. "page" uses the physical page origin and "margin" uses the body origin. These origins are shared by pictures on the same page. "paragraph" uses column X and its own anchor paragraph Y. Omit the basis to keep the existing bases. Can follow setImageWrap in the same batch.',
     keys: ['xPx', 'yPx', 'relativeTo'],
     target: 'required',
     required: ['xPx', 'yPx'],

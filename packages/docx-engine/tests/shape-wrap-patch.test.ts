@@ -56,7 +56,9 @@ describe('shape wrap/rank patching', () => {
 
   it('converts an anchored shape to inline', () => {
     const out = applyShapeWrapAt(SHAPE_XML, { boxIndex: 0 }, null)
-    expect(out).toContain('<wp:inline')
+    expect(out.match(/<wp:inline\b[^>]*>/)?.[0]).toContain(
+      'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"',
+    )
     expect(out).not.toContain('wp:positionH')
     expect(out).not.toContain('wp:wrapSquare')
   })

@@ -198,28 +198,30 @@ for (const resize of [true, false]) {
       [150, 100],
     ]
     const bodyMarker = 'Report body starts here'
+    const drawingNamespaces =
+      ' xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"' +
+      ' xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"'
     const picture = (width: number, height: number, index: number) => {
-      const xml = IMAGE_PARAGRAPH_XML.replace(
-        'cx="914400" cy="914400"',
-        `cx="${width * 9525}" cy="${height * 9525}"`,
-      ).replace(
-        '<a:graphic ',
-        `<wp:docPr id="${index + 1}" name="Report picture ${index + 1}"/><a:graphic `,
-      )
+      const xml = IMAGE_PARAGRAPH_XML.replace('<wp:inline>', `<wp:inline${drawingNamespaces}>`)
+        .replace('cx="914400" cy="914400"', `cx="${width * 9525}" cy="${height * 9525}"`)
+        .replace(
+          /<a:graphic xmlns:a="[^"]*">/,
+          `<wp:docPr id="${index + 1}" name="Report picture ${index + 1}"/><a:graphic>`,
+        )
       // First picture starts with a named position, not an existing posOffset to patch.
       return index || !resize
         ? xml
         : xml
             .replace(
-              '<wp:inline>',
-              '<wp:anchor behindDoc="0" relativeHeight="251658240"><wp:simplePos x="0" y="0"/>' +
+              `<wp:inline${drawingNamespaces}>`,
+              `<wp:anchor${drawingNamespaces} behindDoc="0" relativeHeight="251658240"><wp:simplePos x="0" y="0"/>` +
                 '<wp:positionH relativeFrom="margin"><wp:align>center</wp:align></wp:positionH>' +
                 '<wp:positionV relativeFrom="margin"><wp:align>top</wp:align></wp:positionV>',
             )
             .replace('<wp:docPr', '<wp:wrapNone/><wp:docPr')
             .replace('</wp:inline>', '</wp:anchor>')
     }
-    const original = Buffer.from(
+    const inputZip = await JSZip.loadAsync(
       await buildDocx({
         withImage: true,
         bodyXml:
@@ -228,6 +230,13 @@ for (const resize of [true, false]) {
           '<w:p/>',
       }),
     )
+    const mainPart = 'word/document.xml'
+    const inputXml = await inputZip.file(mainPart)!.async('string')
+    inputZip.file(
+      mainPart,
+      inputXml.replace(/ xmlns:a="[^"]*"/, '').replace(/ xmlns:pic="[^"]*"/, ''),
+    )
+    const original = await inputZip.generateAsync({ type: 'nodebuffer' })
     await withHostedDocument(original, async (page) => {
       const mcp = await connectHostedMcp(page)
       const dimensions = (query: DocsQueryResult) =>
@@ -243,7 +252,18 @@ for (const resize of [true, false]) {
       const gap = 16
       let offsets: number[] = []
       try {
+        await expect
+          .poll(async () => {
+            const { items } = await mcp.query('images')
+            return (
+              items.length === sizes.length && items.every((item) => item.imageLayout?.pageRect)
+            )
+          })
+          .toBe(true)
         const initial = await mcp.query('images')
+        const imageIds = initial.items.map(({ imageId }) => imageId)
+        expect(imageIds).toEqual(Array.from({ length: 3 }, () => expect.any(String)))
+        expect(new Set(imageIds).size).toBe(3)
         expect(dimensions(initial)).toEqual(sizes)
         expect(initial.items.map(({ imageLayout }) => imageLayout?.mode)).toEqual([
           resize ? 'floating' : 'inline',
@@ -320,14 +340,53 @@ for (const resize of [true, false]) {
           isError: true,
           structuredContent: { committed: false, errorCode: 'stale_target' },
         })
-        expect(dimensions(await mcp.query('images'))).toEqual(targetSizes)
+        await expect
+          .poll(async () => {
+            const result = await mcp.query('images')
+            const [first, second, third] = result.items.map(
+              ({ imageLayout }) => imageLayout?.pageRect,
+            )
+            return {
+              ids: result.items.map(({ imageId }) => imageId),
+              sizes: dimensions(result),
+              pages: [first?.pageNumber, second?.pageNumber, third?.pageNumber],
+              tops: [first?.topPx, second?.topPx, third?.topPx].map((top) =>
+                top == null || first?.topPx == null
+                  ? null
+                  : Math.round(Math.abs(top - first.topPx)),
+              ),
+              gaps:
+                first && second && third
+                  ? [
+                      Math.round(second.leftPx - first.leftPx - first.widthPx),
+                      Math.round(third.leftPx - second.leftPx - second.widthPx),
+                    ]
+                  : [],
+            }
+          })
+          .toEqual({
+            ids: imageIds,
+            sizes: targetSizes,
+            pages: [1, 1, 1],
+            tops: [0, 0, 0],
+            gaps: [gap, gap],
+          })
         const path = test.info().outputPath('hosted-saved.docx')
         expect((await mcp.call('save_document', { path })).structuredContent).toMatchObject({
           ok: true,
           committed: true,
         })
         const saved = await JSZip.loadAsync(await readFile(path))
-        const xml = await saved.file('word/document.xml')!.async('string')
+        const xml = await saved.file(mainPart)!.async('string')
+        expect(
+          await page.evaluate(
+            (source) =>
+              new DOMParser()
+                .parseFromString(source, 'application/xml')
+                .querySelector('parsererror')?.textContent ?? null,
+            xml,
+          ),
+        ).toBeNull()
         expect(
           [...xml.matchAll(/<wp:docPr id="(\d+)" name="Report picture \d+"/g)].map(
             (match) => match[1],
