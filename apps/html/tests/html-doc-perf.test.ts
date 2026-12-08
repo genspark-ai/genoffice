@@ -17,7 +17,9 @@ describe('HTML document engine performance & parity regressions', () => {
 
     const map = buildParseMap(html, 1)
     const img = map.elements.find((e) => e.tag === 'img')
-    const p = map.elements.find((e) => e.tag === 'p' && html.slice(e.range[0], e.range[1]).includes('Alpha'))
+    const p = map.elements.find(
+      (e) => e.tag === 'p' && html.slice(e.range[0], e.range[1]).includes('Alpha'),
+    )
     const hero = map.elements.find(
       (e) => e.tag === 'section' && html.slice(e.startTag[0], e.startTag[1]).includes('hero'),
     )

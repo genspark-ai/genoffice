@@ -92,9 +92,10 @@ export function briefMetaTag(brief: Brief): string {
  */
 export function briefPinEdit(html: string, brief: Brief): { old: string; new: string } | null {
   const tag = briefMetaTag(brief)
-  const existing = (html.includes(BRIEF_META_NAME) || /genoffice:brief/i.test(html))
-    ? META_RE.exec(html)?.[0]
-    : undefined
+  const existing =
+    html.includes(BRIEF_META_NAME) || /genoffice:brief/i.test(html)
+      ? META_RE.exec(html)?.[0]
+      : undefined
   if (existing) return existing === tag ? null : { old: existing, new: tag }
   for (const re of [/<meta\s+charset[^>]*>/i, /<head(?:\s[^>]*)?>/i]) {
     const anchor = re.exec(html)?.[0]

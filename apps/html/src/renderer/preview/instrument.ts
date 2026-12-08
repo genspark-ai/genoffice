@@ -64,7 +64,12 @@ function replaceAuthoredSid(tag: string, sid: number): string {
   return `${withoutAuthored.slice(0, at)} ${SID_ATTR}="${sid}"${withoutAuthored.slice(at)}`
 }
 
-function containsAsciiIgnoreCase(text: string, start: number, end: number, needleLower: string): boolean {
+function containsAsciiIgnoreCase(
+  text: string,
+  start: number,
+  end: number,
+  needleLower: string,
+): boolean {
   const nLen = needleLower.length
   const limit = end - nLen
   const firstLower = needleLower.charCodeAt(0)
@@ -137,10 +142,7 @@ export function instrumentForPreview(text: string, map: ParseMap, inspectorSourc
     }
 
     if (containsAsciiIgnoreCase(text, start, end, SID_ATTR)) {
-      chunks.push(
-        text.slice(cursor, start),
-        replaceAuthoredSid(text.slice(start, end), entry.sid),
-      )
+      chunks.push(text.slice(cursor, start), replaceAuthoredSid(text.slice(start, end), entry.sid))
       cursor = end
     } else {
       const at = sidInsertOffset(text, start, end)

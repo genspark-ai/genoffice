@@ -55,9 +55,10 @@ function maskBase64Payloads(text: string): { masked: string; shifts: Base64Shift
   const shifts: Base64Shift[] = []
 
   while (true) {
-    const idx = scanPos === firstIdx && shifts.length === 0 && lastCopied === 0
-      ? firstIdx
-      : text.indexOf(';base64,', scanPos)
+    const idx =
+      scanPos === firstIdx && shifts.length === 0 && lastCopied === 0
+        ? firstIdx
+        : text.indexOf(';base64,', scanPos)
     if (idx < 0) break
     const start = idx + 8
     NON_B64_RE.lastIndex = start
