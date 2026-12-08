@@ -10,7 +10,8 @@ installers merely because the corresponding build commands exist.
 Unreleased additive image query fields identify individual live picture
 occurrences and report their settled page rectangles. Edit targets remain
 revision-scoped. Live `insert_picture` reports its outcome from the same
-tracked editor transaction as other document writes.
+tracked editor transaction as other document writes. Saving drawing wrap
+changes preserves namespace declarations scoped to the rebuilt drawing wrapper.
 
 Unreleased additive Qt UI language switching: `DocsQtOptions.language` still
 sets the starting locale. `DocsQtEditor::setLanguage` updates the current

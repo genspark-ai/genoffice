@@ -174,6 +174,18 @@ export function patchImageParagraphXml(xml: string, patch: ImagePatch): string {
 const WRAP_ELEMENT_RE =
   /<wp:wrapNone\s*\/>|<wp:wrapSquare[^>]*\/>|<wp:wrapTight[^>]*\/>|<wp:wrapThrough[^>]*\/>|<wp:wrapTopAndBottom\s*\/>|<wp:wrapSquare[\s\S]*?<\/wp:wrapSquare>|<wp:wrapTight[\s\S]*?<\/wp:wrapTight>|<wp:wrapThrough[\s\S]*?<\/wp:wrapThrough>|<wp:wrapTopAndBottom[\s\S]*?<\/wp:wrapTopAndBottom>/g
 
+const ANCHOR_OPEN_RE = /<wp:anchor(?=[\s>])(?:[^>"']|"[^"]*"|'[^']*')*>/
+const INLINE_OPEN_RE = /<wp:inline(?=[\s>])(?:[^>"']|"[^"]*"|'[^']*')*>/
+
+/** Keep the namespace scope of the untouched children when rebuilding a wrapper. */
+function preserveWrapperNamespaces(original: string, replacement: string): string {
+  const declarations = [...original.matchAll(/\s+([^\s=]+)\s*=\s*(?:"[^"]*"|'[^']*')/g)]
+    .filter(([, name]) => name === 'xmlns' || name.startsWith('xmlns:'))
+    .map(([attribute]) => attribute)
+    .join('')
+  return `${replacement.slice(0, -1)}${declarations}>`
+}
+
 /**
  * Re-encode ONLY the stacking rank of an existing wp:anchor as Word's
  * base + rank relativeHeight. Everything else — position basis (relativeFrom),
@@ -213,7 +225,9 @@ export function applyImageWrap(
 
   if (!wrap) {
     if (!hasAnchor) return xml
-    out = out.replace(/<wp:anchor[^>]*>/, '<wp:inline distT="0" distB="0" distL="0" distR="0">')
+    out = out.replace(ANCHOR_OPEN_RE, (tag) =>
+      preserveWrapperNamespaces(tag, '<wp:inline distT="0" distB="0" distL="0" distR="0">'),
+    )
     return out.replace(/<\/wp:anchor>/, '</wp:inline>')
   }
 
@@ -275,12 +289,11 @@ export function applyImageWrap(
   const anchorOpen =
     `<wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0"` +
     ` relativeHeight="${251658240 + (zOrder ?? 0)}" behindDoc="${behind}" locked="0" layoutInCell="1" allowOverlap="1">`
-  if (hasAnchor) {
-    out = out.replace(/<wp:anchor[^>]*>/, anchorOpen)
-  } else {
-    out = out.replace(/<wp:inline[^>]*>/, anchorOpen).replace(/<\/wp:inline>/, '</wp:anchor>')
-  }
-  out = out.replace(/(<wp:anchor[^>]*>)/, `$1${position}`)
+  out = out.replace(
+    hasAnchor ? ANCHOR_OPEN_RE : INLINE_OPEN_RE,
+    (tag) => preserveWrapperNamespaces(tag, anchorOpen) + position,
+  )
+  if (!hasAnchor) out = out.replace(/<\/wp:inline>/, '</wp:anchor>')
   // wrap element sits between extent/effectExtent and docPr in CT_Anchor order
   return withWrap(out)
 }
@@ -357,13 +370,7 @@ export function applyShapeWrapAt(
   let next: string
   if (wrap === null) {
     if (!hasAnchor) return paragraphXml
-    next = drawing
-      .replace(/<wp:simplePos[^>]*\/>/, '')
-      .replace(/<wp:positionH[\s\S]*?<\/wp:positionH>/, '')
-      .replace(/<wp:positionV[\s\S]*?<\/wp:positionV>/, '')
-      .replace(WRAP_ELEMENT_RE, '')
-      .replace(/<wp:anchor[^>]*>/, '<wp:inline distT="0" distB="0" distL="0" distR="0">')
-      .replace(/<\/wp:anchor>/, '</wp:inline>')
+    next = applyImageWrap(drawing, null)
   } else if (!hasAnchor) {
     next = applyImageWrap(drawing, wrap, undefined, undefined, zOrder)
   } else {

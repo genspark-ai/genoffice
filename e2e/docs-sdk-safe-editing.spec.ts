@@ -198,28 +198,30 @@ for (const resize of [true, false]) {
       [150, 100],
     ]
     const bodyMarker = 'Report body starts here'
+    const drawingNamespaces =
+      ' xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"' +
+      ' xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"'
     const picture = (width: number, height: number, index: number) => {
-      const xml = IMAGE_PARAGRAPH_XML.replace(
-        'cx="914400" cy="914400"',
-        `cx="${width * 9525}" cy="${height * 9525}"`,
-      ).replace(
-        '<a:graphic ',
-        `<wp:docPr id="${index + 1}" name="Report picture ${index + 1}"/><a:graphic `,
-      )
+      const xml = IMAGE_PARAGRAPH_XML.replace('<wp:inline>', `<wp:inline${drawingNamespaces}>`)
+        .replace('cx="914400" cy="914400"', `cx="${width * 9525}" cy="${height * 9525}"`)
+        .replace(
+          /<a:graphic xmlns:a="[^"]*">/,
+          `<wp:docPr id="${index + 1}" name="Report picture ${index + 1}"/><a:graphic>`,
+        )
       // First picture starts with a named position, not an existing posOffset to patch.
       return index || !resize
         ? xml
         : xml
             .replace(
-              '<wp:inline>',
-              '<wp:anchor behindDoc="0" relativeHeight="251658240"><wp:simplePos x="0" y="0"/>' +
+              `<wp:inline${drawingNamespaces}>`,
+              `<wp:anchor${drawingNamespaces} behindDoc="0" relativeHeight="251658240"><wp:simplePos x="0" y="0"/>` +
                 '<wp:positionH relativeFrom="margin"><wp:align>center</wp:align></wp:positionH>' +
                 '<wp:positionV relativeFrom="margin"><wp:align>top</wp:align></wp:positionV>',
             )
             .replace('<wp:docPr', '<wp:wrapNone/><wp:docPr')
             .replace('</wp:inline>', '</wp:anchor>')
     }
-    const original = Buffer.from(
+    const inputZip = await JSZip.loadAsync(
       await buildDocx({
         withImage: true,
         bodyXml:
@@ -228,6 +230,13 @@ for (const resize of [true, false]) {
           '<w:p/>',
       }),
     )
+    const mainPart = 'word/document.xml'
+    const inputXml = await inputZip.file(mainPart)!.async('string')
+    inputZip.file(
+      mainPart,
+      inputXml.replace(/ xmlns:a="[^"]*"/, '').replace(/ xmlns:pic="[^"]*"/, ''),
+    )
+    const original = await inputZip.generateAsync({ type: 'nodebuffer' })
     await withHostedDocument(original, async (page) => {
       const mcp = await connectHostedMcp(page)
       const dimensions = (query: DocsQueryResult) =>
@@ -368,7 +377,16 @@ for (const resize of [true, false]) {
           committed: true,
         })
         const saved = await JSZip.loadAsync(await readFile(path))
-        const xml = await saved.file('word/document.xml')!.async('string')
+        const xml = await saved.file(mainPart)!.async('string')
+        expect(
+          await page.evaluate(
+            (source) =>
+              new DOMParser()
+                .parseFromString(source, 'application/xml')
+                .querySelector('parsererror')?.textContent ?? null,
+            xml,
+          ),
+        ).toBeNull()
         expect(
           [...xml.matchAll(/<wp:docPr id="(\d+)" name="Report picture \d+"/g)].map(
             (match) => match[1],
