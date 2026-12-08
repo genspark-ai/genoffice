@@ -1632,6 +1632,323 @@ button {
   margin: 0;
 }
 
+/* Print dialog: a boxed top band, the options down the left and a preview of
+ * the printed sheets on the right */
+.pdf-print-modal {
+  width: min(880px, calc(100vw - 32px));
+  max-height: calc(100vh - 72px);
+  margin-top: 36px;
+  overflow-y: auto;
+}
+
+.pdf-print-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  min-width: 0;
+}
+
+.pdf-print-section-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.pdf-print-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(300px, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+@media (max-width: 760px) {
+  .pdf-print-body {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pdf-print-column,
+.pdf-print-fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.pdf-print-fieldset {
+  border: none;
+  margin: 0;
+  padding: 0;
+}
+
+.pdf-print-fieldset:disabled {
+  opacity: 0.55;
+}
+
+.pdf-print-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+
+.pdf-print-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.pdf-print-grow {
+  flex: 1;
+  min-width: 0;
+}
+
+/* a label of fixed width, its control taking the rest of the row */
+:is(.pdf-print-modal, .pdf-page-setup) .pdf-print-field > span:first-child {
+  flex: none;
+  min-width: 92px;
+}
+
+:is(.pdf-print-modal, .pdf-page-setup) .pdf-print-field > .pdf-modal-input,
+:is(.pdf-print-modal, .pdf-page-setup) .pdf-print-field > select.pdf-modal-input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Two-sided by hand: the prompt to turn the stack over between the passes */
+.pdf-duplex-dialog {
+  width: min(460px, calc(100vw - 32px));
+  margin-top: 120px;
+}
+
+.pdf-duplex-picture {
+  align-self: center;
+  color: var(--text-secondary);
+}
+
+.pdf-duplex-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+/* Page Setup, as macOS draws it: the sheet on the left, the fields on the right */
+.pdf-page-setup {
+  width: min(660px, calc(100vw - 32px));
+  margin-top: 120px;
+}
+
+.pdf-page-setup-title {
+  text-align: center;
+}
+
+.pdf-page-setup-body {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+}
+
+@media (max-width: 640px) {
+  .pdf-page-setup-body {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pdf-page-setup-picture {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 230px;
+  border-radius: 10px;
+  background: var(--surface-subtle);
+}
+
+.pdf-page-setup-sheet {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  transition:
+    width 0.15s ease,
+    height 0.15s ease;
+}
+
+.pdf-page-setup-margin {
+  position: absolute;
+  inset: 7px;
+  border: 1px dashed var(--text-secondary);
+}
+
+.pdf-page-setup-sheet-name {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.pdf-page-setup-fields .pdf-print-row {
+  gap: 4px 14px;
+}
+
+.pdf-page-setup-fields svg {
+  color: var(--text-secondary);
+}
+
+.pdf-print-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.pdf-print-inline .pdf-modal-input:not(.pdf-print-number) {
+  flex: 1;
+  min-width: 90px;
+}
+
+.pdf-print-push {
+  margin-left: auto;
+}
+
+.pdf-print-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pdf-print-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.pdf-print-number {
+  flex: none;
+  width: 64px;
+}
+
+.pdf-print-unit {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+/* Size / Poster / Multiple / Booklet: four equal buttons, the chosen one pressed */
+.pdf-print-modes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.pdf-print-mode {
+  height: 32px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.pdf-print-mode:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.pdf-print-mode.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.pdf-print-disclosure {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.pdf-print-caret {
+  display: inline-block;
+  transition: transform 0.12s ease;
+}
+
+.pdf-print-caret.open {
+  transform: rotate(90deg);
+}
+
+.pdf-print-save {
+  margin-right: auto;
+}
+
+/* The preview: the sheet's paper, the sheet itself, and the way through the sheets */
+.pdf-print-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 430px;
+}
+
+.pdf-print-preview-size,
+.pdf-print-preview-count {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.pdf-print-preview-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 300px;
+  max-width: 100%;
+  height: 320px;
+}
+
+.pdf-print-preview-sheet {
+  max-width: 100%;
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.pdf-print-preview-sheet.grayscale {
+  filter: grayscale(1);
+}
+
+.pdf-print-preview-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.pdf-print-preview-nav input[type='range'] {
+  flex: 1;
+  accent-color: var(--accent);
+}
+
+.pdf-print-preview-none {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
 /* N-up option buttons fill the row instead of hugging the right edge */
 .pdf-modal-actions.merge-pages-options {
   justify-content: stretch;
@@ -3890,6 +4207,11 @@ button {
 
   .pdf-print-root img + img {
     break-before: page;
+  }
+
+  /* Print in grayscale (the print dialog's checkbox) */
+  .pdf-print-root.grayscale img {
+    filter: grayscale(1);
   }
 }
 

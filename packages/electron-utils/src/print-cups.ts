@@ -20,6 +20,10 @@ export interface CupsPrintJob {
   /** driver options the dialog picked from the queue's advertised groups
    * (quality, color, media type) — passed through as `-o name=value` */
   driverOptions?: readonly { readonly name: string; readonly value: string }[]
+  /** false = print in grayscale (IPP print-color-mode) */
+  color?: boolean
+  /** paper keyword from Page Setup */
+  media?: string
 }
 
 const SIDES: Record<NonNullable<CupsPrintJob['duplexMode']>, string> = {
@@ -36,6 +40,9 @@ export function lpArgumentsFor(job: CupsPrintJob): string[] {
   if (job.copies !== undefined) args.push('-n', String(job.copies))
   if (job.collate !== undefined) args.push('-o', job.collate ? 'Collate=True' : 'Collate=False')
   if (job.duplexMode !== undefined) args.push('-o', `sides=${SIDES[job.duplexMode]}`)
+  if (job.color === false) args.push('-o', 'print-color-mode=monochrome')
+  if (job.media !== undefined && isValidOptionValue(job.media))
+    args.push('-o', `media=${job.media}`)
   for (const option of job.driverOptions ?? []) {
     // charset re-checked here: these strings become spawn arguments
     if (isValidOptionName(option.name) && isValidOptionValue(option.value))
