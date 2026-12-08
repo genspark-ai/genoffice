@@ -26,6 +26,13 @@ export interface ShowMenuState {
   /** the slides of the show in play order, by number and title */
   titles: readonly string[]
   customShows: ReadonlyArray<{ id: string; name: string }>
+  /** a recording: PowerPoint shows Black Screen and White Screen off */
+  screenOff?: boolean
+  /**
+   * The audience window of Presenter View: Swap Displays and Use Slide Show come
+   * after Pointer Options. `useSlideShow` false leaves that row disabled.
+   */
+  presenterView?: { useSlideShow: boolean }
 }
 
 export interface ShowMenuActions {
@@ -42,6 +49,11 @@ export interface ShowMenuActions {
   setLaserColor: (color: string | null) => void
   eraseInk: () => void
   end: () => void
+  /** the audience window of Presenter View only */
+  swapDisplays?: () => void
+  useSlideShow?: () => void
+  /** the full-screen show only; absent in a show that cannot hand over (rehearsal, recording) */
+  usePresenterView?: () => void
 }
 
 const POINTER_LABELS = {
@@ -54,7 +66,7 @@ const POINTER_LABELS = {
   eraser: 'paneShowMenuPointerEraser',
 } as const
 
-/** PowerPoint's show menu, for the rows this app has a feature behind. */
+/** PowerPoint's show menu: the rows this app has a feature behind, and the ones PowerPoint itself shows off. */
 export function buildShowMenu(
   t: TFunc,
   s: ShowMenuState,
@@ -118,12 +130,14 @@ export function buildShowMenu(
           label: t('paneShowMenuBlack'),
           hint: 'B',
           checked: s.screen === 'black',
+          disabled: s.screenOff,
           onClick: () => a.setScreen('black'),
         },
         {
           label: t('paneShowMenuWhite'),
           hint: 'W',
           checked: s.screen === 'white',
+          disabled: s.screenOff,
           onClick: () => a.setScreen('white'),
         },
         erasePen,
@@ -153,6 +167,22 @@ export function buildShowMenu(
         },
       ],
     },
+    ...(s.presenterView
+      ? [
+          { label: t('panePresenterSwap'), onClick: () => a.swapDisplays?.() },
+          {
+            label: t('panePresenterUseShow'),
+            disabled: !s.presenterView.useSlideShow,
+            onClick: () => a.useSlideShow?.(),
+          },
+        ]
+      : a.usePresenterView
+        ? [{ label: t('paneShowMenuUsePresenter'), onClick: a.usePresenterView }]
+        : []),
+    null,
+    // PowerPoint keeps both rows off outside a shared presentation, which this app never has
+    { label: t('paneShowMenuKeepUpdated'), disabled: true },
+    { label: t('paneShowMenuUpdateSlides'), disabled: true },
     null,
     { label: t('paneShowMenuEnd'), onClick: a.end },
   ]

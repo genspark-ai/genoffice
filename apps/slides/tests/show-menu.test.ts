@@ -53,8 +53,90 @@ describe('slide show context menu items', () => {
       t('paneShowMenuScreen'),
       t('paneShowMenuPointer'),
       '-',
+      t('paneShowMenuKeepUpdated'),
+      t('paneShowMenuUpdateSlides'),
+      '-',
       t('paneShowMenuEnd'),
     ])
+  })
+
+  it('a recording shows Black Screen and White Screen off; Erase Pen still follows the ink', () => {
+    const screen = (s: Partial<ShowMenuState>) =>
+      find(s, 'paneShowMenuScreen')!.sub!.map((i) => [i!.label, !!i!.disabled])
+    expect(screen({ screenOff: true, hasInk: true })).toEqual([
+      [t('paneShowMenuBlack'), true],
+      [t('paneShowMenuWhite'), true],
+      [t('paneShowMenuErasePen'), false],
+    ])
+    expect(screen({})).toEqual([
+      [t('paneShowMenuBlack'), false],
+      [t('paneShowMenuWhite'), false],
+      [t('paneShowMenuErasePen'), true],
+    ])
+  })
+
+  it('Keep Slides Updated and Update Slides are shown off, as PowerPoint shows them', () => {
+    expect(find({}, 'paneShowMenuKeepUpdated')?.disabled).toBe(true)
+    expect(find({}, 'paneShowMenuUpdateSlides')?.disabled).toBe(true)
+  })
+
+  it('the full-screen show has Use Presenter View where the audience window has its two rows', () => {
+    const usePresenterView = vi.fn()
+    const items = buildShowMenu(t, base, { ...actions, usePresenterView })
+    const labels = items.map((i) => (i ? i.label : '-'))
+    const at = labels.indexOf(t('paneShowMenuUsePresenter'))
+    expect(labels.slice(at - 1, at + 2)).toEqual([
+      t('paneShowMenuPointer'),
+      t('paneShowMenuUsePresenter'),
+      '-',
+    ])
+    items[at]!.onClick!()
+    expect(usePresenterView).toHaveBeenCalledTimes(1)
+  })
+
+  // PowerPoint's menu on the audience window of Presenter View, less Start Subtitles
+  it('the audience window of Presenter View adds Swap Displays and Use Slide Show after Pointer Options', () => {
+    const swapDisplays = vi.fn()
+    const useSlideShow = vi.fn()
+    const menu = (ok: boolean) =>
+      buildShowMenu(
+        t,
+        { ...base, presenterView: { useSlideShow: ok } },
+        { ...actions, swapDisplays, useSlideShow },
+      )
+    expect(menu(true).map((i) => (i ? i.label : '-'))).toEqual([
+      t('paneShowMenuNext'),
+      t('paneShowMenuPrev'),
+      t('paneShowMenuLastViewed'),
+      '-',
+      t('paneShowMenuByTitle'),
+      t('paneShowMenuCustomShow'),
+      '-',
+      t('paneShowMenuScreen'),
+      t('paneShowMenuPointer'),
+      t('panePresenterSwap'),
+      t('panePresenterUseShow'),
+      '-',
+      t('paneShowMenuKeepUpdated'),
+      t('paneShowMenuUpdateSlides'),
+      '-',
+      t('paneShowMenuEnd'),
+    ])
+    const row = (ok: boolean, key: Parameters<typeof t>[0]) =>
+      menu(ok).find((i) => i?.label === t(key))!
+    row(true, 'panePresenterSwap').onClick!()
+    expect(swapDisplays).toHaveBeenCalledTimes(1)
+    row(true, 'panePresenterUseShow').onClick!()
+    expect(useSlideShow).toHaveBeenCalledTimes(1)
+    expect(row(false, 'panePresenterUseShow').disabled).toBe(true)
+    // Pointer Options is the show's own: Hidden, Visible and Laser Color are there too
+    const sub = (row(true, 'paneShowMenuPointer').sub ?? []).map((i) => (i ? i.label : '-'))
+    expect(sub).toEqual(
+      (find({}, 'paneShowMenuPointer')!.sub ?? []).map((i) => (i ? i.label : '-')),
+    )
+    expect(sub).toContain(t('paneShowMenuPointerHidden'))
+    expect(sub).toContain(t('paneShowMenuPointerVisible'))
+    expect(sub).toContain(t('paneShowMenuLaserColor'))
   })
 
   it('disables Previous on the first slide and Next on the last', () => {

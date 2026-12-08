@@ -10,9 +10,23 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { Editor } from '@tiptap/core'
 import { DOMSerializer } from '@tiptap/pm/model'
-import type { ParsedDocFull, StyleDisplay, StyleInfo, TextboxDisplay } from '@genoffice/docx-engine'
+import { TextSelection } from '@tiptap/pm/state'
+import {
+  parseDocx,
+  type ParsedDocFull,
+  type Run,
+  type StyleDisplay,
+  type StyleInfo,
+  type TextboxDisplay,
+} from '@genoffice/docx-engine'
+import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
+import { charSpacingAttrs, charSpacingFromAttrs } from '../src/renderer/components/FontDialog'
 import { docStyleCss } from '../src/renderer/doc-style-css'
+import { blocksToPmDoc, runKerns } from '../src/renderer/editor/convert'
+import { editorExtensions } from '../src/renderer/editor/extensions'
+import { collectRevisions, rejectCurrentRevision } from '../src/renderer/editor/revisions'
 import { renderTextboxSpec } from '../src/renderer/editor/protected-render'
 import { TextStyleMark } from '../src/renderer/editor/marks'
 import { fontKerningCss, wordKerns } from '../src/renderer/line-metrics'
@@ -193,6 +207,94 @@ describe('docStyleCss table-style kerning', () => {
     } as unknown as ParsedDocFull)
     expect(css).toContain(DOC_KERN_RULE)
     expect(css).toMatch(/table\[data-tbl-style="Grid"\] td, [^{]*th \{[^}]*font-kerning:none/)
+  })
+
+  it('leaves cell text unkerned under a table style w:kern when the document face cannot kern', () => {
+    const tableKern = (asciiFont: string) => {
+      const styles = new Map<string, StyleInfo>()
+      styles.set('Grid', {
+        styleId: 'Grid',
+        name: 'Grid',
+        type: 'table',
+        tableDisplay: { wholeTable: { kernHalfPoints: 2 } },
+      } as StyleInfo)
+      return docStyleCss({
+        styles,
+        docDefaults: { sizeHalfPoints: 22, asciiFont },
+        blocks: [],
+      } as unknown as ParsedDocFull)
+    }
+    const cells = (value: string) =>
+      new RegExp(`table\\[data-tbl-style="Grid"\\] td, [^{]*th \\{[^}]*font-kerning:${value}`)
+    expect(tableKern('Calibri')).toMatch(cells('normal'))
+    expect(tableKern('Consolas')).toMatch(cells('none'))
+  })
+})
+
+describe('kerning of a run in its own face', () => {
+  const inherited = (ascii: string, own: Partial<Run> = {}): Run =>
+    ({
+      text: 'AV',
+      ...own,
+      effective: { fonts: { ascii }, sizeHalfPoints: 22, kernHalfPoints: 2 },
+    }) as unknown as Run
+
+  it('a run with its own face only ever turns an inherited w:kern off', () => {
+    expect(runKerns(inherited('Arial', { fontAscii: 'Arial' }))).toBeNull()
+    expect(runKerns(inherited('Times New Roman', { fontAscii: 'Times New Roman' }))).toBeNull()
+    expect(runKerns(inherited('Consolas', { fontAscii: 'Consolas' }))).toBe(false)
+    expect(runKerns(inherited('Century Gothic'))).toBeNull()
+    expect(runKerns({ text: 'AV', fontAscii: 'Arial' } as Run)).toBeNull()
+  })
+
+  it('the Font dialog writes kerning off for a face Word cannot kern', () => {
+    const state = { ...charSpacingFromAttrs({}, 11), kern: true, kernPt: 8 }
+    const touched = new Set(['kern'])
+    expect(charSpacingAttrs(state, touched, {}, 22, { font: 'Arial' })).toMatchObject({
+      kernHalfPoints: 16,
+      kern: true,
+    })
+    expect(charSpacingAttrs(state, touched, {}, 22, { font: 'Consolas' })).toMatchObject({
+      kernHalfPoints: 16,
+      kern: false,
+    })
+    expect(charSpacingAttrs(state, touched, {}, 22, { font: 'Verdana', bold: true })).toMatchObject(
+      { kern: false },
+    )
+    expect(
+      charSpacingAttrs(state, touched, {}, 22, { font: 'Garamond', otf: { ligatures: 'all' } }),
+    ).toMatchObject({ kern: false })
+  })
+
+  it('rejecting a format change restores kerning by the recorded face', async () => {
+    const rejected = async (face: string) => {
+      const bytes = await buildDocx({
+        bodyXml:
+          `<w:p><w:r><w:rPr><w:b/>` +
+          `<w:rPrChange w:id="9" w:author="Reviewer"><w:rPr>` +
+          `<w:rFonts w:ascii="${face}" w:hAnsi="${face}"/><w:kern w:val="2"/><w:sz w:val="22"/>` +
+          `</w:rPr></w:rPrChange></w:rPr><w:t>x</w:t></w:r></w:p>`,
+      })
+      const parsed = await parseDocx(bytes)
+      const editor = new Editor({
+        extensions: editorExtensions,
+        content: blocksToPmDoc(parsed.blocks),
+      })
+      const rpr = collectRevisions(editor.state.doc).find((r) => r.kind === 'rPrChange')!
+      editor.view.dispatch(
+        editor.state.tr.setSelection(TextSelection.create(editor.state.doc, rpr.from + 1)),
+      )
+      rejectCurrentRevision(editor)
+      let attrs: Record<string, unknown> = {}
+      editor.state.doc.descendants((node) => {
+        const ts = node.marks.find((m) => m.type.name === 'docTextStyle')
+        if (node.isText && ts) attrs = ts.attrs
+      })
+      editor.destroy()
+      return attrs
+    }
+    expect(await rejected('Arial')).toMatchObject({ kernHalfPoints: 2, kern: true })
+    expect(await rejected('Consolas')).toMatchObject({ kernHalfPoints: 2, kern: false })
   })
 })
 

@@ -651,6 +651,7 @@ export const nl = {
   dlgPrintCopies: 'Exemplaren',
   dlgPrintCollate: 'Sorteren',
   dlgPrintDuplex: 'Dubbelzijdig',
+  dlgPrintDuplexDefault: 'Standaard van printer',
   dlgPrintDuplexOff: 'Uit',
   dlgPrintDuplexLong: 'Omslaan langs lange zijde',
   dlgPrintDuplexShort: 'Omslaan langs korte zijde',

@@ -28,7 +28,6 @@ import {
   autoSpacingPt,
   spaceBeforeProp,
   scaledLatinLineFactor,
-  wordKerns,
 } from './line-metrics'
 import {
   cjkDeclaredLineFactor,
@@ -863,9 +862,14 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
       }
       if (t.wholeTable?.italic) decls.push('font-style:italic')
       if (t.wholeTable?.kernHalfPoints !== undefined) {
-        const on = wordKerns(
+        // the table style carries no face of its own: cell text is in the document's
+        const on = kernsIn(
           t.wholeTable.kernHalfPoints,
           t.wholeTable.sizeHalfPoints ?? docSizeHalf,
+          docFace,
+          docOtf,
+          t.wholeTable.bold ?? normal?.bold,
+          t.wholeTable.italic ?? normal?.italic,
         )
         decls.push(`font-kerning:${on ? 'normal' : 'none'}`)
       }

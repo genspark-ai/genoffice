@@ -53,6 +53,64 @@ describe('generatePage', () => {
     expect(asked[1]).toContain('Previous spec:\nv1\n')
   })
 
+  describe('a few measured defects', () => {
+    const v1 = '{"elements":[{"type":"text","h":40}]}'
+    const patch = '{"changes":[{"element":0,"set":{"h":96}}]}'
+    const patched = '{"elements":[{"type":"text","h":96}]}'
+    const first = { ok: true, marker: 'm1', issues: [overlap], notes: ['n'], patchFirst: true }
+
+    it('are answered with a patch, applied to the first spec and built', async () => {
+      const { result, asked } = await run([v1, patch], {
+        [v1]: first,
+        [patched]: { ok: true, marker: 'm2' },
+      })
+      expect(result.marker).toBe('m2')
+      expect(asked).toHaveLength(2)
+      expect(asked[1]).toContain('Do not write the spec again')
+      expect(asked[1]).toContain(`Previous spec:\n${v1}\n`)
+    })
+
+    it('get the spec written again when the patch does not clear them, from the better page', async () => {
+      const left = 'Text overflow: element 0 exceeds the box height by 8px'
+      const { result, asked } = await run([v1, patch, 'v3'], {
+        [v1]: { ...first, issues: [overlap, left] },
+        [patched]: { ok: true, marker: 'm2', issues: [left] },
+        v3: { ok: true, marker: 'm3' },
+      })
+      expect(result.marker).toBe('m3')
+      expect(asked[2]).toContain('Return the whole corrected spec JSON')
+      expect(asked[2]).toContain(`Previous spec:\n${patched}\n`)
+      expect(asked[2]).not.toContain(overlap)
+    })
+
+    it('get the spec written again when the patch cannot be used', async () => {
+      for (const answer of [
+        'not a patch',
+        '{"changes":[{"element":9,"set":{"h":1}}]}',
+        null,
+        cut(),
+      ]) {
+        const { result, asked } = await run([v1, answer, 'v3'], {
+          [v1]: first,
+          v3: { ok: true, marker: 'm3' },
+        })
+        expect(result.marker).toBe('m3')
+        expect(asked[2]).toContain(`Previous spec:\n${v1}\n`)
+      }
+    })
+
+    it('keep the first page when neither round does better', async () => {
+      const { result, asked } = await run([v1, patch, 'v3'], {
+        [v1]: first,
+        [patched]: { ok: true, marker: 'm2', issues: [overlap, overlap] },
+        v3: { ok: true, marker: 'm3', issues: [overlap] },
+      })
+      expect(result.marker).toBe('m1')
+      expect(asked).toHaveLength(3)
+      expect(asked[2]).toContain(`Previous spec:\n${v1}\n`)
+    })
+  })
+
   it('keeps the first page when the corrected one is no better or does not build', async () => {
     const first = { ok: true, marker: 'm1', issues: [overlap] }
     const same = await run(['v1', 'v2'], {
@@ -153,6 +211,31 @@ describe('generatePage', () => {
     })
     expect(result.ok).toBe(false)
     expect(Date.now() - started).toBeLessThan(1000)
+  })
+
+  it('pauses after a patch request that failed, before the spec is asked for again', async () => {
+    const times: number[] = []
+    const answers = [
+      { ok: true, text: 'v1' },
+      { ok: false, error: 'overloaded' },
+      { ok: true, text: 'v3' },
+    ]
+    const builds: Record<string, LocalPageResult> = {
+      v1: { ok: true, marker: 'm1', issues: [overlap], patchFirst: true },
+      v3: { ok: true, marker: 'm3' },
+    }
+    const result = await generatePage('PAGE', {
+      llm: async () => {
+        times.push(Date.now())
+        return answers[times.length - 1]!
+      },
+      build: async (spec) => builds[spec]!,
+      failedRequestDelayMs: 60,
+      emptyOutputError: 'empty',
+      unknownError: 'unknown',
+    })
+    expect(result.marker).toBe('m3')
+    expect(times[2]! - times[1]!).toBeGreaterThanOrEqual(50)
   })
 
   it('the repair speaks of the kind of spec the page was asked for', async () => {

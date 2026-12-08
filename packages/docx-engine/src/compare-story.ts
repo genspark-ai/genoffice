@@ -649,9 +649,13 @@ function pairedParagraph(left: Element, right: Element, ctx: StoryDiffContext): 
   return changedParagraph(l, pPr === null ? r : { ...r, pPr }, ctx)
 }
 
-/** drop the drawings, VML pictures, embedded objects and references of a fragment from the other package */
+/** drop the drawings, VML pictures, embedded objects, links and references of a fragment from the other package */
 export function withoutForeignObjects(xml: string): string {
   return xml
+    .replace(
+      /<w:hyperlink\b([^>]*)>([\s\S]*?)<\/w:hyperlink>/g,
+      (link, attrs: string, inner: string) => (/\br:id=/.test(attrs) ? inner : link),
+    )
     .replace(/<w:drawing>[\s\S]*?<\/w:drawing>/g, '')
     .replace(/<w:pict(?:\s[^>]*)?>[\s\S]*?<\/w:pict>/g, '')
     .replace(/<w:object(?:\s[^>]*)?>[\s\S]*?<\/w:object>/g, '')

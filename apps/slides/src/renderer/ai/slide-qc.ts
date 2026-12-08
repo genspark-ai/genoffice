@@ -45,10 +45,7 @@ export function isQcEnabled(): boolean {
   return localStorage.getItem('ai-slides-qc') !== '0'
 }
 
-/** Cost ceiling per generation run — beyond this the tail pages are skipped (reported to the user) */
-export const QC_MAX_PAGES = 20
-
-/** Pages in a row whose check ended at the output cap with nothing done, after which the pass stops: each is a full cap spent for no answer */
+/** Pages in a row whose check ended at the output cap with nothing done, after which the pass stops: each is two full caps spent for no answer */
 export const QC_MAX_TRUNCATED_IN_A_ROW = 2
 
 /**
@@ -121,10 +118,14 @@ export function mergeQcPages(
 }
 
 /** What a second script gets back after one has changed the page */
-export const QC_ONE_FIX_REFUSAL =
-  'This page has had its one fix; nothing more is changed. Reply with one short line saying what you fixed.'
+export const QC_FIX_REFUSAL =
+  'This page has had its fix; nothing more is changed. Reply with one short line saying what you fixed and what is left.'
 
-/** The one tool the fix has: an atomic layout script. The inventory in the request is fresh, and a read would spend the fix's only tool turn. */
+/** What a script's audit says in place of "write another" once the page has no fix left */
+export const QC_LAST_FIX_NOTE =
+  '→ That was the last fix for this page. Reply with one short line saying what you fixed and what is left.'
+
+/** The one tool the fix has: an atomic layout script. The inventory in the request is fresh, and a read would spend one of the fix's tool turns. */
 const QC_TOOL_ALLOWLIST = new Set(['execute_slide_script'])
 
 export interface QcPageResult {
@@ -159,18 +160,30 @@ export interface QcPageOptions {
 
 /** Wrap createSlidesSkill with the appropriate QC prompt and two-tool allowlist (executor shared). */
 /**
- * A page takes one fix: once a script has changed the page, another in the same turn is
- * refused, so a fix cannot turn into a run of them.
+ * A page takes one fix, and one more when the audit still measures a defect after it:
+ * a fix cannot turn into a run of them. The loop gives two tool turns, so a script that
+ * failed has spent one: the second script is the last, whatever the first one did.
  */
-export function oneFixOnly(execute: AgentSkill['executeTool']): AgentSkill['executeTool'] {
-  let fixed = false
+export function boundedFix(execute: AgentSkill['executeTool']): AgentSkill['executeTool'] {
+  let scripts = 0
+  let open = true
   return async (call, signal) => {
-    if (fixed && call.name === 'execute_slide_script') {
-      return { output: QC_ONE_FIX_REFUSAL, isError: true, mutated: false, summary: '' }
-    }
+    if (call.name !== 'execute_slide_script') return execute(call, signal)
+    if (!open) return { output: QC_FIX_REFUSAL, isError: true, mutated: false, summary: '' }
+    scripts += 1
+    const last = scripts >= 2
     const execution = await execute(call, signal)
-    if (execution.mutated) fixed = true
-    return execution
+    if (!execution.mutated) {
+      open = !last
+      return execution
+    }
+    const measured = execution.output.includes('<layout-audit>⚠️')
+    open = measured && !last
+    if (!measured || open) return execution
+    return {
+      ...execution,
+      output: execution.output.replace(/\n→[^\n]*(?=\n<\/layout-audit>)/, `\n${QC_LAST_FIX_NOTE}`),
+    }
   }
 }
 
@@ -180,7 +193,7 @@ export function createSlideFixSkill(access: DeckAccess, hasScreenshot = true): A
     id: 'slides-qc',
     systemPrompt: hasScreenshot ? fillTemplate(qcVisualMd, DESIGN_PARTS) : qcGeometryPrompt,
     tools: full.tools.filter((tool) => QC_TOOL_ALLOWLIST.has(tool.name)),
-    executeTool: oneFixOnly(full.executeTool),
+    executeTool: boundedFix(full.executeTool),
   }
 }
 
@@ -286,33 +299,40 @@ export function qcSlidePage(opts: QcPageOptions): Promise<QcPageResult> {
   }
   // The audit measured a defect, or there is no picture to look at: straight to the fix
   if (!screenshot || preIssues.length > 0) return fix()
-  return new Promise((resolve) => {
-    const none = (r: Partial<QcPageResult>) =>
-      resolve({ ok: true, edited: false, reply: '', preIssues: 0, postIssues: 0, ...r })
-    const loop = new AgentLoop({
-      transport,
-      skill: createSlideLookSkill(access),
-      maxTurns: 1,
-      ...(systemSuffix ? { systemSuffix } : {}),
-      events: {
-        onDone: ({ text, truncated, cancelled }) => {
-          const reply = text.trim()
-          // stopped mid-look: what it had said so far is not a finding to act on
-          if (cancelled || signal?.aborted) none({})
-          else if (truncated && !reply) none({ truncated: true })
-          else if (!reply || lookIsClean(reply)) none({ reply: 'OK' })
-          else void fix(reply).then(resolve)
+  return look(screenshot, 1)
+
+  /** A look that ends at the output cap with nothing said is taken once more: the same picture often gets its answer the second time. */
+  function look(shot: AgentImage, attemptsLeft: number): Promise<QcPageResult> {
+    return new Promise((resolve) => {
+      const none = (r: Partial<QcPageResult>) =>
+        resolve({ ok: true, edited: false, reply: '', preIssues: 0, postIssues: 0, ...r })
+      const loop = new AgentLoop({
+        transport,
+        skill: createSlideLookSkill(access),
+        maxTurns: 1,
+        ...(systemSuffix ? { systemSuffix } : {}),
+        events: {
+          onDone: ({ text, truncated, cancelled }) => {
+            const reply = text.trim()
+            // stopped mid-look: what it had said so far is not a finding to act on
+            if (cancelled || signal?.aborted) none({})
+            else if (truncated && !reply) {
+              if (attemptsLeft > 0) void look(shot, attemptsLeft - 1).then(resolve)
+              else none({ truncated: true })
+            } else if (!reply || lookIsClean(reply)) none({ reply: 'OK' })
+            else void fix(reply).then(resolve)
+          },
+          onError: (error) => none({ error }),
         },
-        onError: (error) => none({ error }),
-      },
+      })
+      const onAbort = () => loop.cancel()
+      signal?.addEventListener('abort', onAbort, { once: true })
+      loop.run(
+        `Slide ${pageIndex + 1} was just auto-generated. The attached image is its current rendering.`,
+        [shot],
+      )
     })
-    const onAbort = () => loop.cancel()
-    signal?.addEventListener('abort', onAbort, { once: true })
-    loop.run(
-      `Slide ${pageIndex + 1} was just auto-generated. The attached image is its current rendering.`,
-      [screenshot],
-    )
-  })
+  }
 
   function runFix(instruction: string): Promise<QcPageResult> {
     return new Promise((resolve) => {
@@ -332,8 +352,8 @@ export function qcSlidePage(opts: QcPageOptions): Promise<QcPageResult> {
       const loop = new AgentLoop({
         transport,
         skill: createSlideFixSkill(access, screenshot !== null),
-        // two requests at the most: the script, then the closing line
-        maxTurns: 1,
+        // three requests at the most: the script, one more when the audit asks, the closing line
+        maxTurns: 2,
         ...(systemSuffix ? { systemSuffix } : {}),
         events: {
           onToolExecuted: ({ execution }) => {

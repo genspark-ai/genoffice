@@ -11,10 +11,17 @@ import '../src/ops/index'
 
 const M = 1_000_000
 
-async function sideBySide() {
+// Change Shape unglues, so the left shape gets its geometry before the connector is drawn
+async function sideBySide(leftPrst?: string) {
   const opened = await openPptx(await createBlankPptx())
   const slide = opened.deck.slides[0]!
   const left = addElement(slide, { kind: 'rect', offset: { x: 0, y: M, cx: M, cy: M } })
+  if (leftPrst) {
+    const shaped = runTxn(opened, {
+      ops: [{ op: 'setShapeGeometry', target: { slide: 0, el: left.id }, prst: leftPrst }],
+    })
+    expect(shaped.applied).toBe(true)
+  }
   const right = addElement(slide, { kind: 'rect', offset: { x: 3 * M, y: M, cx: M, cy: M } })
   const r = runTxn(opened, {
     ops: [
@@ -142,5 +149,62 @@ describe('rerouteConnectors', () => {
     const half = reroute(opened, cxn)
     expect(half.applied).toBe(true)
     expect(find(opened, cxn).connection?.end).toMatchObject({ idx: 1 })
+  })
+
+  it('uses the sites the geometry has: a triangle is joined at a corner', async () => {
+    const { opened, right, cxn } = await sideBySide('triangle')
+    // the right shape sits below and to the right of the triangle's bottom right corner
+    const moved = runTxn(opened, {
+      ops: [
+        {
+          op: 'setTransform',
+          target: { slide: 0, el: right },
+          box: { x: 3 * M, y: 3 * M, cx: M, cy: M },
+        },
+        { op: 'rerouteConnectors', target: { slide: 0, el: cxn } },
+      ],
+    })
+    expect(moved.failures ?? []).toEqual([])
+    const el = find(opened, cxn)
+    // triangle sites: apex, left edge, bottom left, bottom, bottom right, right edge
+    expect(el.connection).toMatchObject({ start: { idx: 4 }, end: { idx: 1 } })
+    expect(el.transform.offset).toEqual({ x: M, y: 2 * M, cx: 2 * M, cy: 1.5 * M })
+  })
+
+  it('counts the sites in the order of the preset: a callout starts at its right edge', async () => {
+    const { opened, cxn } = await sideBySide('borderCallout1')
+    expect(reroute(opened, cxn).applied).toBe(true)
+    expect(find(opened, cxn).connection).toMatchObject({ start: { idx: 0 }, end: { idx: 1 } })
+  })
+
+  it('finds the sites of a shape inside a group in slide space', async () => {
+    const { opened, right, cxn } = await sideBySide()
+    const slide = () => opened.deck.slides[0]!
+    const other = addElement(slide(), { kind: 'rect', offset: { x: 0, y: 4 * M, cx: M, cy: M } })
+    const cxnSpid = /<p:cNvPr id="(\d+)"/.exec(find(opened, cxn).anchor.originalXml)![1]
+    const grouped = runTxn(opened, {
+      ops: [{ op: 'groupElements', target: { slide: 0 }, els: [right, other.id] }],
+    })
+    expect(grouped.applied).toBe(true)
+    const group = grouped.records![0]!.created![0]!
+    // the group is scaled to twice its size about its top left corner (0, 1M)
+    const scaled = runTxn(opened, {
+      ops: [
+        {
+          op: 'setTransform',
+          target: { slide: 0, el: group },
+          box: { x: 0, y: M, cx: 8 * M, cy: 8 * M },
+        },
+      ],
+    })
+    expect(scaled.failures ?? []).toEqual([])
+    const line = slide().elements.find((e) =>
+      e.anchor.originalXml.startsWith(`<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${cxnSpid}"`),
+    )!
+    expect(reroute(opened, line.id).failures ?? []).toEqual([])
+    const el = slide().elements.find((e) => e.id === line.id)!
+    // the member now covers x 6M..8M, y 1M..3M: its left site is at (6M, 2M)
+    expect(el.connection).toMatchObject({ start: { idx: 3 }, end: { idx: 1 } })
+    expect(el.transform.offset).toEqual({ x: M, y: 1.5 * M, cx: 5 * M, cy: 0.5 * M })
   })
 })

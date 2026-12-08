@@ -637,6 +637,7 @@ export const he = {
   dlgPrintCopies: 'עותקים',
   dlgPrintCollate: 'איסוף',
   dlgPrintDuplex: 'הדפסה דו-צדדית',
+  dlgPrintDuplexDefault: 'ברירת המחדל של המדפסת',
   dlgPrintDuplexOff: 'כבוי',
   dlgPrintDuplexLong: 'הפיכה בצד הארוך',
   dlgPrintDuplexShort: 'הפיכה בצד הקצר',

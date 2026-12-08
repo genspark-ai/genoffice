@@ -245,6 +245,11 @@ body.vib .home {
   color: var(--accent);
 }
 
+/* signed out: a person outline instead of a "?" letter */
+.account-avatar-person {
+  color: var(--text-primary);
+}
+
 .account-badge {
   position: absolute;
   top: -1px;

@@ -125,6 +125,21 @@ describe('p:style references -> fmtScheme templates', () => {
     expect(el.glow!.color.startsWith('#4472C4')).toBe(true)
   })
 
+  it("the shape's own effect list, even an empty one, replaces the effectRef's effects", () => {
+    const parseWith = (extra: string) =>
+      parseSlide({
+        path: 'ppt/slides/slide1.xml',
+        slideXml: slideWith(shapeWithStyle(STYLE_REFS, extra)),
+        ctx: { theme },
+      }).elements[0] as TextElement
+    const none = parseWith('<a:effectLst/>')
+    expect(none.shadow).toBeUndefined()
+    expect(none.glow).toBeUndefined()
+    const soft = parseWith('<a:effectLst><a:softEdge rad="63500"/></a:effectLst>')
+    expect(soft.shadow).toBeUndefined()
+    expect(soft.glow).toBeUndefined()
+  })
+
   it('fillRef idx=1001 -> first entry of bgFillStyleLst', () => {
     const style =
       '<a:lnRef idx="0"/><a:fillRef idx="1001"><a:schemeClr val="accent3"/></a:fillRef>' +

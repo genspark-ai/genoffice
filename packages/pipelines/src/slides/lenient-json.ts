@@ -84,3 +84,51 @@ export function escapeStrayQuotes(json: string, lowQuotes = true): string {
   }
   return out
 }
+
+/**
+ * Index of the `}` that closes the object opening at `start`, tracking string
+ * literals and escapes so a brace inside one does not count. -1 when the walk
+ * runs out of text or the braces never balance.
+ */
+function matchingBrace(text: string, start: number): number {
+  let depth = 0
+  let inString = false
+  let escaped = false
+  for (let i = start; i < text.length; i++) {
+    const c = text[i]
+    if (inString) {
+      if (escaped) escaped = false
+      else if (c === '\\') escaped = true
+      else if (c === '"') inString = false
+      continue
+    }
+    if (c === '"') inString = true
+    else if (c === '{') depth++
+    else if (c === '}' && --depth === 0) return i
+  }
+  return -1
+}
+
+/** The JSON object in raw model output, fences and prose around it ignored; not yet validated. */
+export function extractJsonObject(
+  raw: string,
+): { ok: true; value: unknown } | { ok: false; error: string } {
+  const text = String(raw ?? '')
+  const start = text.indexOf('{')
+  if (start < 0) return { ok: false, error: 'no JSON object found in the output' }
+  // Prose around the spec can carry braces of its own, so the object's own
+  // closing brace is the one that matches it; the last brace in the text is
+  // only a fallback for output the walk cannot balance.
+  const matched = matchingBrace(text, start)
+  const end = matched >= 0 ? matched : text.lastIndexOf('}')
+  if (end <= start) return { ok: false, error: 'no JSON object found in the output' }
+  let result = parseLenientJson(text.slice(start, end + 1))
+  // A stray quote also misleads the brace walk; retry on the widest object before giving up.
+  const last = text.lastIndexOf('}')
+  if (!result.ok && last > end) {
+    const wide = parseLenientJson(text.slice(start, last + 1))
+    if (wide.ok) result = wide
+  }
+  if (!result.ok) return { ok: false, error: `invalid JSON: ${result.error}` }
+  return { ok: true, value: result.value }
+}

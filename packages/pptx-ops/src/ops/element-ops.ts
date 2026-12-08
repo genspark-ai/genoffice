@@ -11,6 +11,7 @@ import {
   type PictureFrameChange,
   elementSpid,
   findGroupChild,
+  toGroupMemberSpace,
   groupElements,
   reorderElement,
   findGroupMember,
@@ -45,7 +46,6 @@ import {
   type CustGeomPath,
   setGroupChildShapeAdjustValues,
   ungroupElement,
-  updateConnectorsForMoved,
   type EmuRect,
   type ReorderDirection,
   type Slide,
@@ -126,19 +126,7 @@ register({
         if (!found) {
           throw new GuidedError(`op "setTransform": no child "${id}" in group "${groupId}".`)
         }
-        const abs = emuRect(op, 'absBox')
-        const ch = found.grp.childOffset
-        const gExt = found.grp.transform.offset
-        const chX = ch?.x ?? gExt.x
-        const chY = ch?.y ?? gExt.y
-        const gsx = ch?.cx ? gExt.cx / ch.cx : 1
-        const gsy = ch?.cy ? gExt.cy / ch.cy : 1
-        box = {
-          x: Math.round((abs.x - gExt.x) / gsx) + chX,
-          y: Math.round((abs.y - gExt.y) / gsy) + chY,
-          cx: Math.round(abs.cx / gsx),
-          cy: Math.round(abs.cy / gsy),
-        }
+        box = toGroupMemberSpace(found.grp, found.chain, emuRect(op, 'absBox'))
       } else {
         box = emuRect(op)
       }
@@ -166,7 +154,6 @@ register({
       rot: Math.round(rotDeg * 60000),
     }
     el.dirtyTransform = true
-    updateConnectorsForMoved(slide, [el.id])
     return { op, before, after: { ...box, rotDeg } }
   },
 })
@@ -280,10 +267,6 @@ register({
       else t.flipV = !t.flipV
       el.dirtyTransform = true
     }
-    updateConnectorsForMoved(
-      slide,
-      targets.map((el) => el.id),
-    )
     return { op, after: { flipped: targets.length } }
   },
 })
@@ -375,7 +358,6 @@ register({
       const box = emuRect(op)
       el.transform = { ...el.transform, offset: box }
       el.dirtyTransform = true
-      updateConnectorsForMoved(slide, [el.id])
     }
     return { op, after: op.srcRect }
   },
@@ -672,7 +654,7 @@ register({
     const r = groupElements(ctx.opened, index, (op.els as unknown[]).map(String))
     if (!r) {
       throw new GuidedError(
-        `op "groupElements": the elements could not be grouped (check the ids exist and are groupable).`,
+        `op "groupElements": the elements could not be grouped (check the ids exist and are shapes, text boxes, pictures, charts or embedded objects; tables and groups stay out).`,
       )
     }
     return { op, created: [r.groupId] }

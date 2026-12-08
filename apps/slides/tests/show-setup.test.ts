@@ -4,9 +4,11 @@ import {
   computePlayOrder,
   showAnimations,
   fromStoredShows,
+  kioskTakesClick,
   kioskTakesKey,
   nextPreviewPos,
   presenterLoops,
+  showOffersPresenterView,
   showTypeRules,
   showStart,
   showStepAfter,
@@ -129,6 +131,23 @@ describe('show type', () => {
     for (const action of ['next', 'prev', 'first', 'last', 'goto']) {
       expect(kioskTakesKey(action)).toBe(false)
     }
+  })
+
+  // a kiosk show's link to a presentation with 2 s timings, watched in PowerPoint: the end screen stayed until a click
+  it('a kiosk takes one click: the one that leaves the end screen of a presentation it linked to', () => {
+    expect(kioskTakesClick(true, true)).toBe(true)
+    expect(kioskTakesClick(true, false)).toBe(false)
+    expect(kioskTakesClick(false, true)).toBe(false)
+    expect(kioskTakesClick(false, false)).toBe(false)
+  })
+
+  it("the menu has Use Presenter View in a full-screen show, the calling presentation's or a linked one's, and in no other", () => {
+    const fullScreen = showTypeRules({ type: 'speaker' }, true)
+    expect(showOffersPresenterView(fullScreen)).toBe(true)
+    expect(showOffersPresenterView(showTypeRules({ type: 'window' }, true))).toBe(false)
+    expect(showOffersPresenterView(showTypeRules({ type: 'kiosk' }, true))).toBe(false)
+    expect(showOffersPresenterView({ ...fullScreen, rehearseMode: true })).toBe(false)
+    expect(showOffersPresenterView({ ...fullScreen, recordMode: true })).toBe(false)
   })
 
   it('a windowed show keeps the loop option; a speaker show is neither', () => {

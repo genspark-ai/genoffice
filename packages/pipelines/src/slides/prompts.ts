@@ -7,6 +7,8 @@
  * Free of the pptx engine: the renderer imports this file on its own.
  */
 import { DESIGN_PARTS, fillTemplate } from './design-parts'
+import { MAX_GENERATED_PICTURES_PER_PAGE } from './outline'
+import imagePickMd from './prompts/image-pick.md?raw'
 import outlineMd from './prompts/outline.md?raw'
 import pageSpecMd from './prompts/page-spec.md?raw'
 import pageContainersMd from './prompts/page/containers.md?raw'
@@ -16,7 +18,7 @@ import pageStyleNamesMd from './prompts/page/style-names.md?raw'
 import styleSkillMd from './prompts/style-skill.md?raw'
 
 /** Bumped whenever the text of a request changes; a training sample records the one it was built with. */
-export const PROMPT_VERSION = 10
+export const PROMPT_VERSION = 16
 
 export interface PromptText {
   system: string
@@ -68,15 +70,20 @@ export function pageSpecPrompt(
   return flat ? filled.replace(/\n{3,}/g, '\n\n') : filled
 }
 
+/** The font menu by script, under the labels the style request prints; a script without a family is left out. */
+export function fontMenuGroups(menu: readonly FontChoice[]): [label: string, families: string[]][] {
+  return (Object.keys(SCRIPT_LABEL) as FontScript[]).flatMap((script) => {
+    const families = menu.filter((o) => o.script === script).map((o) => o.family)
+    return families.length ? [[SCRIPT_LABEL[script], families] as [string, string[]]] : []
+  })
+}
+
 /** The font menu as the block the style request carries; empty when there is nothing to choose from. */
 export function fontMenuBlock(menu: readonly FontChoice[]): string {
   if (menu.length === 0) return ''
-  const lines = (Object.keys(SCRIPT_LABEL) as FontScript[])
-    .map((script) => {
-      const families = menu.filter((o) => o.script === script).map((o) => o.family)
-      return families.length ? `  ${SCRIPT_LABEL[script]}: ${families.join(', ')}` : ''
-    })
-    .filter(Boolean)
+  const lines = fontMenuGroups(menu).map(
+    ([label, families]) => `  ${label}: ${families.join(', ')}`,
+  )
   return `\nAvailable fonts (choose every font from this list, written exactly as listed):\n${lines.join('\n')}`
 }
 
@@ -110,12 +117,16 @@ export interface OutlineRequest {
   topic: string
   /** How many pages this request plans */
   count: number
+  /** How many pages the deck has, when it is planned over several requests */
+  total?: number
   context?: string
   styleSkill?: string
   canvas?: { w: number; h: number }
   /** A later batch of a long deck: the page it starts at and the hook the earlier pages were planned around */
   startPage?: number
   continueFrom?: { coreHook: string; pages?: readonly NeighborPage[] }
+  /** Pictures can be generated here; left out, the outline plans searched ones only */
+  imageGeneration?: boolean
 }
 
 /** How much of an earlier page's brief a later planning batch is shown. */
@@ -135,13 +146,27 @@ export function outlineRequest(r: OutlineRequest): PromptText {
   const styleBlock = r.styleSkill
     ? `\n[Confirmed design style Style Skill; choose layout accordingly while planning]:\n${r.styleSkill}`
     : ''
+  const start = r.startPage ?? 1
+  const end = start + r.count - 1
+  const whole = r.total !== undefined && r.total > r.count ? r.total : undefined
+  const rest =
+    whole === undefined
+      ? ''
+      : end < whole
+        ? `; pages ${end + 1}-${whole} are planned in the next request and continue from these`
+        : ', which end the deck'
   const contHint = r.continueFrom
-    ? `\nThis continues the earlier plan starting at page ${r.startPage}, ${r.count} pages in total; stay narratively coherent with what came before. Core Hook: ${r.continueFrom.coreHook}. Return only these ${r.count} pages' pages (core_hook identical to before).${earlierPages(r.continueFrom.pages)}`
-    : `\nPlan ${r.count} pages in total.`
+    ? `\nThis continues the earlier plan ${whole === undefined ? `starting at page ${start}, ${r.count} pages in total` : `of a ${whole}-page deck: plan pages ${start}-${end} now${rest}`}; stay narratively coherent with what came before. Core Hook: ${r.continueFrom.coreHook}. Return only these ${r.count} pages' pages (core_hook identical to before).${earlierPages(r.continueFrom.pages)}`
+    : whole === undefined
+      ? `\nPlan ${r.count} pages in total.`
+      : `\nThe deck has ${whole} pages in total and is planned in parts. Plan pages ${start}-${end} now${rest}.`
   const canvasHint = canvasLine(r.canvas, 'plan layouts and the amount of content per page')
+  const generationHint = r.imageGeneration
+    ? `\nPictures can be generated here as well as searched for. A picture of something real (a person, a product, a place, an event, a screenshot, a logo) is searched for through image_queries and never generated. A picture that does not exist yet (an illustration, a background, a scene in this deck's own look) can be generated: the page lists it in "image_prompts", one entry per picture saying what it shows, at most ${MAX_GENERATED_PICTURES_PER_PAGE} a page. Text and figures inside a generated picture are not reliable.`
+    : ''
   return {
     system: OUTLINE_PROMPT,
-    user: `Topic: ${r.topic}${r.context ? `\nReference material/requirements: ${r.context}` : ''}${styleBlock}${canvasHint}${contHint}\nOutput the JSON.`,
+    user: `Topic: ${r.topic}${r.context ? `\nReference material/requirements: ${r.context}` : ''}${styleBlock}${canvasHint}${generationHint}${contHint}\nOutput the JSON.`,
   }
 }
 
@@ -171,8 +196,9 @@ export interface NeighborPage {
 /** What the search knows of a picture the page may use. */
 export interface PageImage {
   url: string
-  /** The search the outline planned it from */
+  /** The search the outline planned it from, or the description it was generated from */
   query?: string
+  generated?: boolean
   width?: number
   height?: number
 }
@@ -212,7 +238,7 @@ function neighborLine(label: string, p: NeighborPage): string {
 function imageNote(d: PageImage | undefined): string {
   if (!d) return ''
   const parts: string[] = []
-  if (d.query) parts.push(`searched for "${d.query}"`)
+  if (d.query) parts.push(`${d.generated ? 'generated from' : 'searched for'} "${d.query}"`)
   if (d.width && d.height) {
     const ratio = d.width / d.height
     const shape = ratio > 1.1 ? 'landscape' : ratio < 0.9 ? 'portrait' : 'square'
@@ -293,12 +319,12 @@ export function pageTruncatedFollowUp(): string {
   return '\n\nYour previous answer reached the output limit before the spec was complete, so none of it was kept. Write the spec JSON now, directly, without drafting it first.'
 }
 
-/** What follows the page request when the spec built with defects: the defects, the measured heights and the spec itself. */
-export function pageRepairFollowUp(
+/** The defects, the measured heights and the spec itself: what a patch and a corrected spec are both asked for with. */
+function pageDefectReport(
   spec: string,
   issues: readonly string[],
   notes: readonly string[],
-  variant: PagePromptVariant = 'full',
+  variant: PagePromptVariant,
 ): string {
   const list = (items: readonly string[]) => items.map((s) => `- ${s}`).join('\n')
   const nested =
@@ -311,7 +337,82 @@ export function pageRepairFollowUp(
     (notes.length
       ? `\n\nMeasured text heights (the builder grew these boxes downwards, which is what pushed them into their neighbors):\n${list(notes)}`
       : '') +
-    `\n\nPrevious spec:\n${spec.trim()}\n\n` +
+    `\n\nPrevious spec:\n${spec.trim()}\n\n`
+  )
+}
+
+/** What follows the page request when the spec built with defects: the defects, the measured heights and the spec itself. */
+export function pageRepairFollowUp(
+  spec: string,
+  issues: readonly string[],
+  notes: readonly string[],
+  variant: PagePromptVariant = 'full',
+): string {
+  return (
+    pageDefectReport(spec, issues, notes, variant) +
     'Return the whole corrected spec JSON for this page. Fix every defect by moving or resizing boxes, by reducing a font size within the allowed ranges, or by shortening copy that cannot fit; keep the content, palette and composition, and change nothing the fixes do not need.'
   )
+}
+
+/** What follows the page request when the spec built with a few measured defects: the same report, answered with the fields to change. */
+export function pagePatchFollowUp(
+  spec: string,
+  issues: readonly string[],
+  notes: readonly string[],
+  variant: PagePromptVariant = 'full',
+): string {
+  return (
+    pageDefectReport(spec, issues, notes, variant) +
+    'Do not write the spec again. Return only a JSON object that lists the fields to change: {"changes":[{"element":"<the number the defects name the element by>","set":{"<field of that element>":<its whole new value>}}]}. Fix every defect by moving or resizing boxes, by reducing a font size within the allowed ranges, or by shortening copy that cannot fit; change nothing the fixes do not need.'
+  )
+}
+
+/** The photo of one planned search, chosen by looking at what the search returned. */
+export interface ImagePickRequest {
+  title: string
+  brief: string
+  query: string
+  /** How many candidates are attached */
+  count: number
+}
+
+export const IMAGE_PICK_PROMPT = imagePickMd.trimEnd()
+
+export function imagePickRequest(r: ImagePickRequest): PromptText {
+  return {
+    system: IMAGE_PICK_PROMPT,
+    user: `Slide: ${r.title}\nWhat the slide says: ${r.brief}\nSearched for: "${r.query}"\n${r.count} candidate${r.count === 1 ? ' is' : 's are'} attached, numbered from 1 in order.`,
+  }
+}
+
+/**
+ * The answer to an image pick as 0-based candidate indexes, best first; empty when none fits.
+ * Only the first line counts, and only when it is the list or the word asked for: a sentence
+ * that happens to hold a number is not a choice, and reads as null (nobody chose).
+ */
+export function parseImagePick(text: string, count: number): number[] | null {
+  const line =
+    text
+      .split('\n')
+      .map((l) => l.replace(/[*_`"']/g, '').trim())
+      .find(Boolean) ?? ''
+  if (/^none\b/i.test(line)) return []
+  if (!/^\d+(\s*(,|and|\s)\s*\d+)*\.?$/i.test(line)) return null
+  const picked: number[] = []
+  for (const m of line.matchAll(/\d+/g)) {
+    const i = Number(m[0]) - 1
+    if (i >= 0 && i < count && !picked.includes(i)) picked.push(i)
+  }
+  return picked.length ? picked : null
+}
+
+/** The search the answer asks for in place of the one whose results were all wrong. */
+export function parseImagePickSearch(text: string): string | null {
+  const line =
+    text
+      .split('\n')
+      .map((l) => l.replace(/[*_`"']/g, '').trim())
+      .find(Boolean) ?? ''
+  const words = /^none\s*[:\-–—]\s*(.+)$/i.exec(line)?.[1]?.trim()
+  return words && words.length <= 120 ? words : null
 }

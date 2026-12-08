@@ -132,16 +132,25 @@ describe('buildExtrusion', () => {
     expect(ext.wireframe).toBeUndefined()
     const front = ext.faces[ext.faces.length - 1]!
     expect(front.color).not.toBe('transparent')
-    // threePt front-face illumination ≈ 1.04 → the cap keeps roughly its base color
-    expect(front.color.toUpperCase()).toBe('#CEEABC')
+    // threePt lights the face 1.04 times its colour (CEEABC); this camera turns the fill
+    // light's glint to the eye, 15 more a channel in PowerPoint
+    const channel = (i: number) => parseInt(front.color.slice(i, i + 2), 16)
+    ;[0xce, 0xea, 0xbc].forEach((v, k) => {
+      expect(channel(1 + k * 2) - v).toBeGreaterThanOrEqual(12)
+      expect(channel(1 + k * 2) - v).toBeLessThanOrEqual(18)
+    })
     // rect → 2 walls survive culling (left + top), plus the front cap; back cap is hidden
     expect(ext.faces.length).toBeGreaterThanOrEqual(3)
   })
 
-  it('modern cameras keep the authored cap appearance under every preset', () => {
-    const a = build({ cameraPreset: 'isometricRightUp' })!
-    const b = build({ cameraPreset: 'perspectiveContrastingLeftFacing' })!
-    expect(a.faces[a.faces.length - 1]!.color).toBe(b.faces[b.faces.length - 1]!.color)
+  it('cameras that turn no light to the eye show the cap alike; one that does shows it lighter', () => {
+    const cap = (cameraPreset: string) => build({ cameraPreset })!.faces.at(-1)!.color
+    const red = (c: string) => parseInt(c.slice(1, 3), 16)
+    const plain = cap('isometricLeftDown')
+    expect(Math.abs(red(cap('perspectiveContrastingLeftFacing')) - red(plain))).toBeLessThanOrEqual(
+      2,
+    )
+    expect(red(cap('isometricRightUp'))).toBeGreaterThan(red(plain) + 10)
   })
 
   it('legacy oblique: side walls stay visible and the extrusion offsets along the skew', () => {
@@ -375,8 +384,9 @@ describe('top bevel on a tilted or extruded shape', () => {
   it('the outline sits the bevel height behind the face, which is inset by the bevel width', () => {
     const plain = bevelled(undefined)
     const r = bevelled(ANGLE)
-    // the strips of the two near edges (the far ones face away from the eye), then the front cap
-    expect(r.faces).toHaveLength(3)
+    // the face's colour under the strips, the strips of the two near edges (the far ones face
+    // away from the eye), then the front cap
+    expect(r.faces).toHaveLength(4)
     // seen from above, depth runs straight down the screen: 12 px of height is 9.8 px
     const drop = 12 * Math.cos(Math.asin(1 / Math.sqrt(3)))
     expect(all(r).l).toBeCloseTo(all(plain).l, 1)
@@ -400,7 +410,7 @@ describe('top bevel on a tilted or extruded shape', () => {
     // straight-on every strip faces the eye
     const front = { cameraPreset: 'orthographicFront' }
     expect(bevelled({ wPx: 12, hPx: 12, preset: 'circle' }, front, 20).faces).toHaveLength(
-      4 * 6 + 1,
+      4 * 6 + 2,
     )
     expect(bevelled({ wPx: 0, hPx: 12, preset: 'circle' }).faces).toEqual(bevelled(undefined).faces)
     expect(bevelled({ wPx: 12, hPx: 0, preset: 'circle' }).faces).toEqual(bevelled(undefined).faces)
@@ -432,7 +442,8 @@ describe('top bevel on a tilted or extruded shape', () => {
   it('lit from the top: the strip of the top edge is brighter than the bottom one, the left than the right', () => {
     // straight-on with depth, so every strip faces the eye alike
     const r = bevelled(ANGLE, { cameraPreset: 'orthographicFront', material: 'matte' }, 20)
-    const strips = r.faces.slice(0, -1).filter((f) => !f.stroke)
+    // the first of them lies under the rest: the face's colour over the whole outline
+    const strips = r.faces.slice(1, -1).filter((f) => !f.stroke)
     const at = (x: number, y: number) =>
       strips.find((f) => {
         const b = box([f.path])
@@ -456,8 +467,8 @@ describe('top bevel on a tilted or extruded shape', () => {
   it('the walls start under the bevel, and a wireframe has no bevel', () => {
     const flat = bevelled(undefined, {}, 30)
     const r = bevelled(ANGLE, {}, 30)
-    // the walls seen from above and the cap, plus the strips of the two near edges
-    expect(r.faces.length).toBe(flat.faces.length + 2)
+    // the walls seen from above and the cap, plus the strips of the two near edges and what lies under them
+    expect(r.faces.length).toBe(flat.faces.length + 3)
     expect(all(r).b - all(flat).b).toBeCloseTo(12 * Math.cos(Math.asin(1 / Math.sqrt(3))), 0)
     const wire = bevelled(ANGLE, { material: 'legacyWireframe' }, 30)
     expect(wire.faces).toEqual(bevelled(undefined, { material: 'legacyWireframe' }, 30).faces)

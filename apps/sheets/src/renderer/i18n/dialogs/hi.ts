@@ -645,6 +645,7 @@ export const hi = {
   dlgPrintCopies: 'प्रतियाँ',
   dlgPrintCollate: 'क्रमबद्ध करें',
   dlgPrintDuplex: 'दो तरफ़ा',
+  dlgPrintDuplexDefault: 'प्रिंटर डिफ़ॉल्ट',
   dlgPrintDuplexOff: 'बंद',
   dlgPrintDuplexLong: 'लंबे किनारे पर पलटें',
   dlgPrintDuplexShort: 'छोटे किनारे पर पलटें',

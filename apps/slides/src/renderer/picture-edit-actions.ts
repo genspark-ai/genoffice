@@ -46,25 +46,30 @@ export function startCrop(ctx: ActionCtx): void {
 export async function commitCrop(
   ctx: ActionCtx,
   rect: { l: number; t: number; r: number; b: number } | null,
+  frame: { x: number; y: number; w: number; h: number },
 ): Promise<void> {
   if (!ctx.cropTarget) return
-  const { sourceId, groupId, srcRect: prev, fullBox, box, turn } = ctx.cropTarget
+  const { sourceId, groupId, srcRect: prev, box, turn } = ctx.cropTarget
   const keep = memberSelectionKeeper(ctx)
   ctx.setCropTarget(null)
   // `rect` is relative to the FULL original image (the frame may have been dragged
   // outward past the previous crop); null = frame covers the whole original.
-  if (!rect && !prev) return // never cropped and frame left at full — nothing to do
+  // the picture and the frame can be moved by the same amount: the same crop, somewhere else
+  const stayed = (['x', 'y', 'w', 'h'] as const).every((k) => Math.abs(frame[k] - box[k]) < 0.01)
+  if (!rect && !prev && stayed) return // never cropped and frame left at full — nothing to do
+  // the frame was left where the picture already is: no edit, no undo step
+  if (
+    stayed &&
+    rect &&
+    prev &&
+    (['l', 't', 'r', 'b'] as const).every((k) => Math.abs(rect[k] - prev[k]) < 1e-4)
+  )
+    return
   // The element frame moves/resizes to the on-screen crop frame in the same atomic
   // edit: the kept region stays exactly where it was framed (PowerPoint semantics),
   // dragging outward restores original content, and one undo reverts everything.
-  const next = rect
-    ? {
-        x: fullBox.x + rect.l * fullBox.w,
-        y: fullBox.y + rect.t * fullBox.h,
-        w: Math.max(1, fullBox.w * (1 - rect.l - rect.r)),
-        h: Math.max(1, fullBox.h * (1 - rect.t - rect.b)),
-      }
-    : { x: fullBox.x, y: fullBox.y, w: fullBox.w, h: fullBox.h } // full frame = original restored
+  // the picture may have been dragged under the frame, so the frame is where it stands
+  const next = { x: frame.x, y: frame.y, w: Math.max(1, frame.w), h: Math.max(1, frame.h) }
   const updated = await window.slidesApi.editPictureSrcRect({
     slideIndex: ctx.current,
     sourceId,

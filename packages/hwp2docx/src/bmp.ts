@@ -89,7 +89,8 @@ export function bmpToPng(bytes: Uint8Array): Uint8Array | null {
   // alpha mask is the exception: fully transparent pixels are still alpha data,
   // while mask-less BI_RGB files use the fourth byte as padding.
   let hasAlpha = masks !== null && masks.a !== 0
-  if (bitCount === 32 && !hasAlpha) {
+  // a mask layout only has alpha through its mask: the byte a zero mask leaves over is padding
+  if (bitCount === 32 && !masks) {
     for (let y = 0; y < height && !hasAlpha; y++) {
       const row = pixelOffset + y * stride
       for (let x = 0; x < width; x++) {

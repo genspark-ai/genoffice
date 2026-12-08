@@ -138,7 +138,34 @@ export const PERSPECTIVE_FOV_DEG = 1
 
 /** The eye never comes closer than this many stage radii, however wide the field of view */
 const MIN_EYE_RADII = 1.25
-const ROUND_SIDES = 24
+const ROUND_SIDES = 64
+
+/** How much of its colour a round side keeps across its silhouette, in equal steps from one
+ *  edge to the other: left to right on a column, top to bottom on a horizontal bar. A side
+ *  that leans back to a tip above it is lit by `tipLift` more per unit its normal points up,
+ *  falling off to nothing at the right edge. */
+export const ROUND_SHADING = {
+  column: [
+    0.42, 0.62, 0.72, 0.79, 0.84, 0.9, 0.93, 0.96, 0.98, 1.01, 1.03, 1.04, 1.06, 1.07, 1.06, 1.04,
+    1.02, 0.99, 0.94, 0.9, 0.86, 0.8, 0.74, 0.62,
+  ],
+  bar: [
+    0.7, 0.88, 0.97, 1, 1.04, 1.07, 1.1, 1.12, 1.13, 1.15, 1.16, 1.13, 1.08, 1.04, 1.03, 0.98, 0.93,
+    0.91, 0.85, 0.78, 0.7, 0.65, 0.53, 0.4,
+  ],
+  tipLift: 1.6,
+}
+
+/** The shade of a round side at `t` of the way across its silhouette; `up` is how far its
+ *  normal points up (0 on a cylinder) */
+export function roundShade(valueAxis: 0 | 1, t: number, up = 0): number {
+  const table = valueAxis === 1 ? ROUND_SHADING.column : ROUND_SHADING.bar
+  const at = Math.min(Math.max(t, 0), 1) * table.length - 0.5
+  const k = Math.min(Math.max(Math.floor(at), 0), table.length - 2)
+  const f = Math.min(Math.max(at - k, 0), 1)
+  const flat = table[k]! + (table[k + 1]! - table[k]!) * f
+  return flat + ROUND_SHADING.tipLift * up * (1 - Math.min(Math.max(t, 0), 1))
+}
 
 /** How far the eye stands from the centre of a stage; 0 for a parallel view */
 export function eyeDistance(view: View3D, w: number, h: number, d: number): number {
@@ -372,13 +399,25 @@ export function solidFaces(spec: SolidSpec, cam: Projector): Face3D[] {
   const ringTo = outline.map((o) => point(o, spec.to, spec.scaleTo))
   const inside = centroid([...ringFrom, ...ringTo])
   const faces: Face3D[] = []
-  const add = (pts: Vec3[], isRound: boolean) => {
+  const add = (pts: Vec3[], roundAt?: number) => {
     const n = outwardNormal(pts, inside)
     if (!n || dot(n, cam.viewAt(centroid(pts))) >= 0) return
-    faces.push({ pts, shade: shadeOfNormal(n), ...(isRound ? { round: true } : {}) })
+    faces.push(
+      roundAt == null
+        ? { pts, shade: shadeOfNormal(n) }
+        : { pts, shade: roundShade(spec.valueAxis, roundAt, tipUp), round: true },
+    )
   }
-  if (spec.scaleTo > 1e-6) add(ringTo, false)
-  if (spec.scaleFrom > 1e-6) add(ringFrom, false)
+  // where each point of the wider ring lies across the silhouette, on screen
+  const wide = spec.scaleFrom >= spec.scaleTo ? ringFrom : ringTo
+  const screen = wide.map((p) => cam.project(p)[spec.valueAxis === 1 ? 0 : 1])
+  const lo = Math.min(...screen)
+  const width = Math.max(...screen) - lo || 1
+  const taper = spec.halfAcross * Math.abs(spec.scaleFrom - spec.scaleTo)
+  const tipAbove = spec.valueAxis === 1 && spec.scaleTo < spec.scaleFrom === spec.to > spec.from
+  const tipUp = tipAbove ? taper / Math.hypot(taper, spec.to - spec.from) : 0
+  if (spec.scaleTo > 1e-6) add(ringTo)
+  if (spec.scaleFrom > 1e-6) add(ringFrom)
   // a box's sides in the order back, left, right, front; a round side far faces first
   const sides = outline.map((_, i) => {
     const j = (i + 1) % outline.length
@@ -388,15 +427,12 @@ export function solidFaces(spec: SolidSpec, cam: Projector): Face3D[] {
         : spec.scaleFrom <= 1e-6
           ? [ringTo[i]!, ringTo[j]!, ringFrom[i]!]
           : [ringFrom[i]!, ringFrom[j]!, ringTo[j]!, ringTo[i]!]
-    return pts
+    return { pts, t: ((screen[i]! + screen[j]!) / 2 - lo) / width }
   })
-  const order = round
-    ? sides
-        .map((pts) => ({ pts, far: cam.depth(centroid(pts)) }))
-        .sort((a, b) => b.far - a.far)
-        .map((s) => s.pts)
-    : [sides[0]!, sides[1]!, sides[3]!, sides[2]!]
-  for (const pts of order) add(pts, round)
+  if (round) {
+    const far = (s: { pts: Vec3[] }) => cam.depth(centroid(s.pts))
+    for (const s of [...sides].sort((a, b) => far(b) - far(a))) add(s.pts, s.t)
+  } else for (const k of [0, 1, 3, 2]) add(sides[k]!.pts)
   return faces
 }
 

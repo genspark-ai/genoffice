@@ -733,6 +733,14 @@ pub(crate) fn read_sheet_tables(
                     }
                 }
                 Event::Start(element) | Event::Empty(element)
+                    if in_auto_filter && element.local_name().as_ref() == "dateGroupItem" =>
+                {
+                    if let Some(column) = filter_column.as_mut() {
+                        column.values = None;
+                        column.blank = false;
+                    }
+                }
+                Event::Start(element) | Event::Empty(element)
                     if in_auto_filter && element.local_name().as_ref() == "customFilters" =>
                 {
                     filter_active = true;
@@ -802,18 +810,6 @@ pub(crate) fn read_sheet_tables(
                 {
                     in_auto_filter = false;
                 }
-                Event::Start(element) | Event::Empty(element)
-                    if in_auto_filter && element.local_name().as_ref() == "filterColumn" =>
-                {
-                    filter_column = attribute_value(&reader, &element, "colId")?
-                        .and_then(|value| value.parse::<usize>().ok())
-                        .map(|col_id| FilterColumnCriteria {
-                            col_id,
-                            values: None,
-                            blank: false,
-                            customs: None,
-                        });
-                }
                 // Match by local name so `x:`-prefixed writers are covered,
                 // but require a ref attribute: the extLst twin <x14:table
                 // altText=…/> shares the local name and would otherwise reset
@@ -859,6 +855,7 @@ pub(crate) fn read_sheet_tables(
                 _ => {}
             }
         }
+        crate::worksheet::cap_filter_columns(&mut filter_columns);
         if let Some(range) = range {
             let custom = style_name
                 .as_deref()

@@ -113,6 +113,8 @@ describe("the SmartArt Design tab and the Text Pane for another application's la
     expect(off('[data-smartart="smartart-reset"]')).toEqual([true])
     expect(off('[data-smartart="smartart-text-pane"]')).toEqual([false])
     expect(off('[data-smartart="saConvert"]')).toEqual([false])
+    // PowerPoint offers Right to Left on every layout
+    expect(off('[data-smartart="smartart-right-to-left"]')).toEqual([false])
   })
 
   it('a layout this app has leaves the tab as for its own diagrams', async () => {
@@ -121,6 +123,57 @@ describe("the SmartArt Design tab and the Text Pane for another application's la
     expect(off('[data-smartart-layout]').some(Boolean)).toBe(false)
     expect(off('[data-smartart="saColors"]')).toEqual([false])
     expect(off('[data-smartart="smartart-reset"]')).toEqual([false])
+  })
+
+  it('Right to Left is on for a layout that is the same both ways, and Layout is for a box picked in an Organization Chart', async () => {
+    const list = await rendered('vList2')
+    const sent: Array<[string, string | undefined]> = []
+    const open = (node: DiagramNode, path: number[] | null, drop: 'saBranch' | null = null) =>
+      act(() =>
+        root.render(
+          createElement(RibbonSmartArtTab, {
+            node,
+            pick: path && { sourceId: node.sourceId, path },
+            paneOpen: false,
+            accents: ['111111', '222222', '333333', '444444', '555555', '666666'],
+            onCommand: (id: string, payload?: string) => sent.push([id, payload]),
+            insertDrop: drop,
+            setInsertDrop: () => {},
+            closePanels: () => {},
+          } as never),
+        ),
+      )
+    open(list, null)
+    expect(off('[data-smartart="smartart-right-to-left"]')).toEqual([false])
+    // PowerPoint shows Layout on every diagram, greyed where it is no Organization Chart
+    expect(off('[data-smartart="saBranch"]')).toEqual([true])
+    open(list, [0])
+    expect(off('[data-smartart="saBranch"]')).toEqual([true])
+    const chart = { ...list, smartArt: { ...list.smartArt, layout: 'organizationChart' } }
+    open(chart, null)
+    expect(off('[data-smartart="saBranch"]')).toEqual([true])
+    open(chart, [2], 'saBranch')
+    expect(off('[data-smartart="saBranch"]')).toEqual([false])
+    const entries = [...host.querySelectorAll<HTMLButtonElement>('[data-smartart-branch]')]
+    expect(entries.map((b) => b.dataset.smartartBranch)).toEqual([
+      'standard',
+      'both',
+      'leftHanging',
+      'rightHanging',
+    ])
+    expect(entries.map((b) => b.textContent)).toEqual([
+      zh.ribbonSmartArtBranchStandard,
+      zh.ribbonSmartArtBranchBoth,
+      zh.ribbonSmartArtBranchLeftHanging,
+      zh.ribbonSmartArtBranchRightHanging,
+    ])
+    // none is ever shown checked
+    for (const b of entries) {
+      expect(b.className).not.toContain('active')
+      expect(b.hasAttribute('aria-checked')).toBe(false)
+    }
+    act(() => entries[3]!.click())
+    expect(sent).toEqual([['smartart-branch', 'rightHanging']])
   })
 
   it('Change Colors ends with Recolor Pictures in SmartArt Graphic: checked when on, greyed with no picture', async () => {

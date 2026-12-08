@@ -10,6 +10,7 @@ import {
   editTableCellText,
   editTableStructure,
   ensureTableStylePart,
+  findGroupMember,
   markChartEditable,
   cleanupSupersededSlideResources,
   mergeTableCells,
@@ -21,6 +22,8 @@ import {
   setTableRowHeight,
   TABLE_STYLE_PRESETS,
   EMU_PER_PT,
+  type Slide,
+  type SlideElement,
   type TableElement,
   type TableMergeOp,
   type TableStructureOp,
@@ -33,7 +36,17 @@ import {
 } from '@genoffice/pptx-engine'
 import type { EditParagraph } from '../types'
 import { applyEditParagraphs, collectParagraphFormatPatches } from '../edit-text'
-import { GuidedError, register, resolveElement, type Op, type OpRecord } from './registry'
+import {
+  GuidedError,
+  register,
+  resolveElement,
+  resolveGroup,
+  resolveGroupChildId,
+  resolveSlide,
+  type Op,
+  type OpContext,
+  type OpRecord,
+} from './registry'
 
 /** PowerPoint's line weight ceiling. */
 const MAX_BORDER_WIDTH_PT = 1584
@@ -448,13 +461,30 @@ register({
   },
 })
 
+function resolveChart(
+  ctx: OpContext,
+  op: Op,
+): { index: number; slide: Slide; el: SlideElement; groupId?: string } {
+  if (!op.group) return resolveElement(ctx, op, { types: ['chart'] })
+  const { index, slide } = resolveSlide(ctx, op)
+  const groupId = resolveGroup(op, index, slide.elements)
+  const ref = String(op.target?.el ?? '')
+  const el = findGroupMember(slide, groupId, resolveGroupChildId(slide, groupId, ref))?.chain.at(-1)
+  if (el?.type !== 'chart') {
+    throw new GuidedError(
+      `op "${op.op}": no chart "${ref}" in group "${String(op.group)}" on slide ${index}; target.el is a chart member of that group, at any depth.`,
+    )
+  }
+  return { index, slide, el, groupId }
+}
+
 // ── setChart ────────────────────────────────────────────────────────────
 // The chart part XML (and embedded workbook) is rewritten wholesale; the
 // import-confirmation dialog is UI and stays in the shim.
 register({
   name: 'setChart',
   validate(op, ctx) {
-    resolveElement(ctx, op, { types: ['chart'] })
+    resolveChart(ctx, op)
     if (typeof op.patch !== 'object' || op.patch === null) {
       throw new GuidedError('op "setChart" needs "patch": a chart edit object.')
     }
@@ -473,15 +503,16 @@ register({
     }
   },
   apply(op, ctx): OpRecord {
-    const { index, slide, el } = resolveElement(ctx, op, { types: ['chart'] })
+    const { index, slide, el, groupId } = resolveChart(ctx, op)
     // Mark aislides-chart on first edit (the conversion itself is lossless; no re-prompt after one confirmation)
-    markChartEditable(slide, el.id)
+    markChartEditable(slide, el.id, groupId)
     if (
       !editChartElement(
         ctx.opened,
         index,
         el.id,
         op.patch as Parameters<typeof editChartElement>[3],
+        groupId,
       )
     ) {
       throw new GuidedError(`op "setChart": chart "${el.id}" rejected the edit.`)

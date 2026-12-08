@@ -1,6 +1,6 @@
 /**
  * disposeUnit leaves the FOCUSING_* context bits of a dead editing session
- * standing (#3025 family): the cell-editor overlay and the fx-bar/drawing
+ * standing (genoffice#3025 family): the cell-editor overlay and the fx-bar/drawing
  * focus are session-scoped in spirit but global in Univer's context service,
  * and a stale `true` disables the whole column-header menu group (Univer's
  * getCurrentRangeDisable$ ORs them) and keeps shortcut-gated keys alive —

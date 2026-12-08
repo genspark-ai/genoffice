@@ -12,7 +12,6 @@ import {
   elementSpid,
   matchesElementRef,
   setElementConnection,
-  updateConnectorsForMoved,
   type AlignKind,
   type ConnectionSide,
   type Slide,
@@ -85,18 +84,17 @@ function toRef(op: Op): 'selection' | 'slide' {
   throw new GuidedError(`op "${op.op}": "to" must be "selection" (default) or "slide".`)
 }
 
-function moveTo(slide: Slide, els: SlideElement[], pos: Array<{ x: number; y: number }>): number {
-  const moved: string[] = []
+function moveTo(els: SlideElement[], pos: Array<{ x: number; y: number }>): number {
+  let moved = 0
   els.forEach((el, i) => {
     const x = Math.round(pos[i]!.x)
     const y = Math.round(pos[i]!.y)
     if (x === el.transform.offset.x && y === el.transform.offset.y) return
     el.transform = { ...el.transform, offset: { ...el.transform.offset, x, y } }
     el.dirtyTransform = true
-    moved.push(el.id)
+    moved++
   })
-  if (moved.length) updateConnectorsForMoved(slide, moved)
-  return moved.length
+  return moved
 }
 
 const rectsOf = (els: SlideElement[]) =>
@@ -118,12 +116,12 @@ register({
   },
   apply(op, ctx): OpRecord {
     const to = toRef(op)
-    const { slide, els } = resolveTopLevel(op, ctx, to === 'slide' ? 1 : 2)
+    const { els } = resolveTopLevel(op, ctx, to === 'slide' ? 1 : 2)
     const size = ctx.opened.deck.size
     const container = to === 'slide' ? { x: 0, y: 0, w: size.cx, h: size.cy } : null
     const before = els.map((el) => ({ id: el.id, ...el.transform.offset }))
     const pos = alignRects(rectsOf(els), ALIGN_MODES[String(op.mode)]!, container)
-    const moved = moveTo(slide, els, pos)
+    const moved = moveTo(els, pos)
     return { op, before, after: { mode: op.mode, to, moved } }
   },
 })
@@ -141,7 +139,7 @@ register({
   },
   apply(op, ctx): OpRecord {
     const to = toRef(op)
-    const { slide, els } = resolveTopLevel(op, ctx, to === 'slide' ? 1 : 3)
+    const { els } = resolveTopLevel(op, ctx, to === 'slide' ? 1 : 3)
     const horizontal = op.axis === 'horizontal'
     const rects = rectsOf(els)
     const before = els.map((el) => ({ id: el.id, ...el.transform.offset }))
@@ -163,7 +161,7 @@ register({
         cursor += (horizontal ? r.w : r.h) + gap
       }
     }
-    const moved = moveTo(slide, els, pos)
+    const moved = moveTo(els, pos)
     return { op, before, after: { axis: op.axis, to, moved } }
   },
 })

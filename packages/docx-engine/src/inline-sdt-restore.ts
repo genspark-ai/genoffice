@@ -8,7 +8,9 @@
  * again from the model, and the controls used to vanish — their text stayed,
  * but a dropdown became plain text. After assembly, each control the
  * rewritten paragraph lost is put back around the same text, at the
- * occurrence nearest to where it stood. An occurrence counts only when the
+ * occurrence nearest to where it stood (controls alike in text and neighbours
+ * keep their order, and none comes back when fewer occurrences are left than
+ * controls). An occurrence counts only when the
  * characters on both sides of it are the ones that stood beside the control
  * (or the paragraph's edge, if the control sat there), and when no control
  * already put back holds any of it. So a control whose text the user changed
@@ -214,11 +216,11 @@ function wrap(pXml: string, ctl: LostControl, from: number, to: number): string 
 }
 
 /**
- * where `ctl`'s text stands in the rewritten paragraph: the occurrence nearest
- * its old offset whose neighbours are the old ones and which no control in the
- * paragraph already holds; -1 when there is none
+ * where `ctl`'s text can stand in the rewritten paragraph: every occurrence
+ * whose neighbours are the old ones and which no control in the paragraph
+ * already holds
  */
-function findText(xml: string, ctl: LostControl): number {
+function candidates(xml: string, ctl: LostControl): number[] {
   const text = textOf(xml)
   const len = ctl.text.length
   const held = children(xml).filter((k) => k.sdt)
@@ -229,11 +231,42 @@ function findText(xml: string, ctl: LostControl): number {
         ? i < k.textStart && k.textStart < i + len
         : i < k.textEnd && i + len > k.textStart,
     )
-  let from = -1
-  let best = Infinity
+  const out: number[] = []
   for (let i = text.indexOf(ctl.text); i !== -1; i = text.indexOf(ctl.text, i + 1)) {
     if (text.charAt(i - 1) !== ctl.before || text.charAt(i + len) !== ctl.after) continue
-    if (taken(i)) continue
+    if (!taken(i)) out.push(i)
+  }
+  return out
+}
+
+/**
+ * Places of the controls that share their text and both neighbours with
+ * another lost one: in document order when every one of them has its
+ * occurrence, -1 for all when fewer occurrences are left than controls
+ * (nothing tells which control the user deleted).
+ */
+function twinPlaces(xml: string, lost: LostControl[]): Map<LostControl, number> {
+  const places = new Map<LostControl, number>()
+  for (const ctl of lost) {
+    if (ctl.text === '' || places.has(ctl)) continue
+    const twins = lost.filter(
+      (o) => o.text === ctl.text && o.before === ctl.before && o.after === ctl.after,
+    )
+    if (twins.length < 2) continue
+    const at = candidates(xml, ctl)
+    if (at.length > twins.length) continue
+    twins.forEach((t, i) => places.set(t, at.length === twins.length ? at[i]! : -1))
+  }
+  return places
+}
+
+/** the candidate nearest `ctl`'s old offset, or its twin place; -1 when there is none */
+function findText(xml: string, ctl: LostControl, twinPlace: number | undefined): number {
+  const at = candidates(xml, ctl)
+  if (twinPlace !== undefined) return at.includes(twinPlace) ? twinPlace : -1
+  let from = -1
+  let best = Infinity
+  for (const i of at) {
     const d = Math.abs(i - ctl.offset)
     if (d < best) {
       best = d
@@ -247,9 +280,18 @@ function findText(xml: string, ctl: LostControl): number {
 export function restoreParagraphControls(originalXml: string, newXml: string): string {
   if (!originalXml.includes('<w:sdt') || newXml === originalXml) return newXml
   let xml = newXml
-  for (const ctl of inlineControls(originalXml)) {
-    if (ctl.id && xml.includes(`<w:id w:val="${ctl.id}"/>`)) continue
-    const from = ctl.text === '' ? Math.min(ctl.offset, textOf(xml).length) : findText(xml, ctl)
+  const present = (ctl: LostControl) => ctl.id !== '' && xml.includes(`<w:id w:val="${ctl.id}"/>`)
+  const controls = inlineControls(originalXml)
+  const places = twinPlaces(
+    xml,
+    controls.filter((ctl) => !present(ctl)),
+  )
+  for (const ctl of controls) {
+    if (present(ctl)) continue
+    const from =
+      ctl.text === ''
+        ? Math.min(ctl.offset, textOf(xml).length)
+        : findText(xml, ctl, places.get(ctl))
     if (from === -1) continue
     const next = wrap(xml, ctl, from, from + ctl.text.length)
     if (next) xml = next

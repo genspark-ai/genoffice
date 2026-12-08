@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   SPATIAL_KINDS,
   SPATIAL_MOTION,
@@ -220,15 +220,7 @@ describe('the motion of each kind', () => {
     spatialScene(kind, v as never, u, A).find((q) => q.page === which)!
 
   it('brings the new page in from the side the slide names', () => {
-    for (const kind of [
-      'cube',
-      'rotate',
-      'box',
-      'orbit',
-      'gallery',
-      'conveyor',
-      'ferrisWheel',
-    ] as const) {
+    for (const kind of ['cube', 'rotate', 'box', 'orbit', 'gallery'] as const) {
       expect(centre(page(kind, 'fromRight', 0.3, 'next'))[0]).toBeGreaterThan(0)
       expect(centre(page(kind, 'fromLeft', 0.3, 'next'))[0]).toBeLessThan(0)
       expect(centre(page(kind, 'fromRight', 0.3, 'prev'))[0]).toBeLessThan(0)
@@ -290,11 +282,95 @@ describe('the motion of each kind', () => {
     near(corners(b!)[1]!, [A, -1, 0])
     expect(corners(a!)[1]![2]).toBeGreaterThan(0)
     expect(corners(b!)[0]![2]).toBeGreaterThan(0)
-    const [, top, bottom] = spatialScene('window', 'horizontal', 0.5, A)
+  })
+
+  it('goes through a window: its leaves swing away as they come up and fade, the new page flies in', () => {
+    const [next, left, right] = spatialScene('window', 'vertical', 0.3, A)
+    expect(left!.src).toEqual([0, 0, 0.5, 1])
+    expect(right!.src).toEqual([0.5, 0, 1, 1])
+    // the hinge comes straight at the viewer; the edge down the middle falls behind it
+    expect(corners(left!)[0]![0]).toBeCloseTo(-A, 9)
+    expect(corners(right!)[1]![0]).toBeCloseTo(A, 9)
+    expect(corners(left!)[0]![2]).toBeGreaterThan(0)
+    expect(corners(left!)[1]![2]).toBeLessThan(corners(left!)[0]![2])
+    expect(corners(right!)[0]![2]).toBeLessThan(corners(right!)[1]![2])
+    expect(left!.alpha).toBeGreaterThan(0.8)
+    expect(left!.alpha).toBeLessThan(1)
+    expect(next!.alpha).toBeCloseTo(0.3, 9)
+    expect(centre(next!)[2]).toBeLessThan(-2)
+    const [, top, bottom] = spatialScene('window', 'horizontal', 0.3, A)
     expect(top!.src).toEqual([0, 0, 1, 0.5])
-    near(corners(top!)[0]!, [-A, -1, 0])
-    near(corners(bottom!)[3]!, [-A, 1, 0])
-    expect(corners(top!)[3]![2]).toBeGreaterThan(0)
+    expect(corners(top!)[3]![2]).toBeLessThan(corners(top!)[0]![2])
+    expect(corners(bottom!)[0]![2]).toBeLessThan(corners(bottom!)[3]![2])
+    // the leaves are gone at six tenths, and the page is in place before it is fully shown
+    const late = spatialScene('window', 'vertical', 0.75, A)
+    expect(late.slice(1).map((q) => q.alpha)).toEqual([0, 0])
+    atRest(late[0]!)
+    expect(late[0]!.alpha).toBeCloseTo(0.75, 9)
+  })
+
+  it('runs a conveyor in three beats: back, along, forward', () => {
+    for (const [v, from] of [
+      ['fromRight', 1],
+      ['fromLeft', -1],
+    ] as const) {
+      const early = page('conveyor', v, 0.25, 'prev')
+      expect(centre(early)[0]).toBeCloseTo(0, 9)
+      expect(centre(early)[2]).toBeLessThan(-0.3)
+      // the belt is turned a little: the side the new page comes from is the nearer one
+      expect(from * (corners(early)[1]![2] - corners(early)[0]![2])).toBeGreaterThan(0.2)
+      expect(from * centre(page('conveyor', v, 0.25, 'next'))[0]).toBeGreaterThan(1.9 * A)
+      expect(from * centre(page('conveyor', v, 0.5, 'prev'))[0]).toBeLessThan(-0.5)
+      expect(from * centre(page('conveyor', v, 0.5, 'next'))[0]).toBeGreaterThan(0.5)
+      near(centre(page('conveyor', v, 0.75, 'next')).slice(0, 2), [0, 0])
+      expect(centre(page('conveyor', v, 0.75, 'next'))[2]).toBeLessThan(0)
+    }
+  })
+
+  it('carries the pages down a wheel that leans toward the viewer', () => {
+    for (const [v, from] of [
+      ['fromRight', 1],
+      ['fromLeft', -1],
+    ] as const) {
+      const leaving = centre(page('ferrisWheel', v, 0.3, 'prev'))
+      expect(leaving[1]).toBeGreaterThan(0.5)
+      expect(leaving[2]).toBeGreaterThan(0.5)
+      expect(from * leaving[0]).toBeGreaterThan(0)
+      const entering = centre(page('ferrisWheel', v, 0.7, 'next'))
+      expect(entering[1]).toBeLessThan(-0.5)
+      expect(entering[2]).toBeLessThan(-0.5)
+      expect(from * entering[0]).toBeLessThan(0)
+      // the page turns with the wheel but stays square to the line of sight
+      const q = page('ferrisWheel', v, 0.3, 'prev')
+      expect(q.eu[2]).toBeCloseTo(0, 9)
+      expect(q.ev[2]).toBeCloseTo(0, 9)
+      expect(from * q.eu[1]).toBeGreaterThan(0)
+      // the new page starts later than the old one: there is a moment with neither in the frame
+      near(centre(page('ferrisWheel', v, 0.3, 'next')), centre(page('ferrisWheel', v, 0, 'next')))
+    }
+  })
+
+  it('keeps the page the wheel brings out of sight until the page left is on its way, on a page of any shape', () => {
+    for (const aspect of [4 / 3, 16 / 10, 16 / 9, 9 / 16])
+      for (const v of ['fromRight', 'fromLeft'] as const)
+        for (const u of [0.02, 0.15, 0.3]) {
+          const q = spatialScene('ferrisWheel', v, u, aspect).find((x) => x.page === 'next')!
+          for (let s = 0; s <= 1; s += 0.05)
+            for (let t = 0; t <= 1; t += 0.05) {
+              const [x, y] = project(
+                [
+                  q.o[0] + q.eu[0] * s + q.ev[0] * t,
+                  q.o[1] + q.eu[1] * s + q.ev[1] * t,
+                  q.o[2] + q.eu[2] * s + q.ev[2] * t,
+                ],
+                SPATIAL_MOTION.ferrisWheel.eye,
+              )
+              expect(Math.abs(x) < aspect && Math.abs(y) < 1).toBe(false)
+            }
+        }
+    // from half-way on it rides the wheel as before
+    const q = spatialScene('ferrisWheel', 'fromRight', 0.7, A).find((x) => x.page === 'next')!
+    expect(q.o[1]).toBeLessThan(0)
   })
 
   it('flies along the line of sight, and lands past the screen with a bounce', () => {
@@ -306,6 +382,17 @@ describe('the motion of each kind', () => {
     expect(centre(page('flyThrough', 'in', 0.8, 'next'))[2]).toBeLessThan(0)
     expect(centre(page('flyThrough', 'inWithBounce', 0.8, 'next'))[2]).toBeGreaterThan(0)
     expect(centre(page('flyThrough', 'outWithBounce', 0.8, 'next'))[2]).toBeLessThan(0)
+    // flying in, the page left is past the viewer soon after half-way and the new one shows evenly
+    expect(page('flyThrough', 'in', 0.5, 'prev').alpha).toBeCloseTo(0.55, 9)
+    expect(centre(page('flyThrough', 'in', 0.65, 'prev'))[2]).toBeGreaterThan(
+      SPATIAL_MOTION.flyThrough.eye,
+    )
+    expect(page('flyThrough', 'in', 0.5, 'next').alpha).toBeCloseTo(0.5, 9)
+    expect(page('flyThrough', 'in', 1, 'prev').alpha).toBe(0)
+    // the other three options move as they did
+    expect(centre(page('flyThrough', 'out', 0.5, 'prev'))[2]).toBeCloseTo(-1.5, 9)
+    expect(centre(page('flyThrough', 'inWithBounce', 0.5, 'prev'))[2]).toBeCloseTo(1.2, 9)
+    expect(page('flyThrough', 'inWithBounce', 0.5, 'next').alpha).toBeCloseTo(0.75, 9)
   })
 
   it('lets the page left fall toward the viewer on its bottom edge', () => {
@@ -397,6 +484,37 @@ describe('the frame drawn', () => {
     }
     expect(mid.some((c) => c.startsWith('clip'))).toBe(false)
     expect(mid.filter((c) => c === 'fill()').length).toBe(2)
+  })
+
+  it('puts a see-through turned face together on a second canvas and lays it down once', () => {
+    const direct = frame('window', 'vertical', 0.4)
+    expect(direct.filter((c) => c.startsWith('drawImage(prev')).length).toBeGreaterThan(8)
+    const layer = recorder()
+    const made: number[][] = []
+    class Second {
+      width: number
+      height: number
+      constructor(w: number, h: number) {
+        made.push([w, h])
+        this.width = w
+        this.height = h
+      }
+      getContext() {
+        return layer.ctx
+      }
+    }
+    vi.stubGlobal('OffscreenCanvas', Second)
+    try {
+      const layered = frame('window', 'vertical', 0.4)
+      expect(made).toEqual([[320, 180]])
+      // the strips go to the second canvas at full strength; the frame gets each leaf in one piece
+      expect(layered.filter((c) => c.startsWith('drawImage(prev'))).toEqual([])
+      expect(layered.filter((c) => /^drawImage\((?!prev|next)/.test(c)).length).toBe(2)
+      expect(layer.calls.filter((c) => c.startsWith('drawImage(prev')).length).toBeGreaterThan(8)
+      expect(layer.calls.find((c) => c.startsWith('globalAlpha='))).toBe('globalAlpha=1.000')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('cuts finer on a larger frame, and puts the faces in the same place', () => {

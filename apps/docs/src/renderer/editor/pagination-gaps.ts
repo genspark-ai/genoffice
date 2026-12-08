@@ -19,6 +19,7 @@ import {
 } from '../pagination-cuts'
 import { pageOfY as pageOfCut } from '../pagination-slices'
 import { TopLevelPositions } from './top-level-pos'
+import { unobserved } from './unobserved'
 import { sectionNoteSlot } from './section-endnotes'
 import { appliedFloatShift, floatShiftTarget, layoutHealth, writeFloatShift } from './layout-health'
 
@@ -2059,15 +2060,7 @@ export function stampCutSpansAt(
   pageStarts: readonly number[],
   yOf: (clientY: number) => number,
 ): void {
-  // root is the live editor: unobserved, or ProseMirror re-parses the stamped cells
-  const obs = (root as { editor?: { view?: { domObserver?: { stop(): void; start(): void } } } })
-    .editor?.view?.domObserver
-  obs?.stop()
-  try {
-    stampCutSpans(root, pageStarts, yOf)
-  } finally {
-    obs?.start()
-  }
+  unobserved(root, () => stampCutSpans(root, pageStarts, yOf))
 }
 
 function stampCutSpans(

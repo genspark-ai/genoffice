@@ -7,6 +7,7 @@ import {
 } from '@genoffice/ai-provider'
 import { hasGskAuth, readAiSettingsFile } from '@genoffice/ai-search'
 import { aiSettingsPath, prepareCloud } from '../cloud'
+import { installedFontMenu } from '../formats/font-menu'
 import type { CommandDef } from '../registry'
 import { appLaunch } from '../resources'
 
@@ -20,7 +21,7 @@ import { appLaunch } from '../resources'
 export const capabilitiesCommand: CommandDef = {
   name: 'capabilities',
   summary:
-    'Report which cloud features (search, image search, image generation, media analysis) are configured in GenOffice, and whether the app is installed.',
+    'Report which cloud features (search, image search, image generation, media analysis) are configured in GenOffice, whether the app is installed, and the font families a deck style can name.',
   usage: 'capabilities',
   async run(_args, ctx) {
     await prepareCloud(ctx.env)
@@ -54,10 +55,11 @@ export const capabilitiesCommand: CommandDef = {
         via: mediaAnalysis ? via(activeMediaProvider(settings, 'analysis')) : null,
       },
       app: { available: appLaunch(ctx.env) !== null },
+      fonts: installedFontMenu(),
       settings_path: aiSettingsPath(ctx.env),
     }
     const on = Object.entries(detail)
-      .filter(([k, v]) => k !== 'settings_path' && (v as { available: boolean }).available)
+      .filter(([, v]) => (v as { available?: boolean }).available === true)
       .map(([k]) => k)
     return {
       summary: on.length

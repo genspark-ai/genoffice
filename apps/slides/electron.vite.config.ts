@@ -69,6 +69,10 @@ const workspaceAlias = {
     here,
     '../../packages/pipelines/src/slides/prompts.ts',
   ),
+  '@genoffice/pipelines/slides/page-patch': resolve(
+    here,
+    '../../packages/pipelines/src/slides/page-patch.ts',
+  ),
   '@genoffice/pipelines/slides/deck-style': resolve(
     here,
     '../../packages/pipelines/src/slides/deck-style.ts',

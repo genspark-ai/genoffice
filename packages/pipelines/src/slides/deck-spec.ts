@@ -131,7 +131,9 @@ export interface DeckPageIssue {
 export function parseDeckSpec(
   raw: string,
   opts: ParseSpecOptions = {},
-): { ok: true; spec: DeckSpec; issues: DeckPageIssue[] } | { ok: false; error: string } {
+):
+  | { ok: true; spec: DeckSpec; issues: DeckPageIssue[]; names: string[][] }
+  | { ok: false; error: string } {
   const limit = opts.localImages ? MAX_LOCAL_DECK_SPEC_RAW_CHARS : MAX_DECK_SPEC_RAW_CHARS
   if (typeof raw !== 'string' || raw.length > limit) {
     return { ok: false, error: `deck spec too large (limit ${limit} chars)` }
@@ -154,6 +156,7 @@ export function parseDeckSpec(
     }
   }
   const pages: PageSpec[] = []
+  const names: string[][] = []
   const issues: DeckPageIssue[] = []
   const size = Array.isArray(parsed)
     ? undefined
@@ -167,6 +170,7 @@ export function parseDeckSpec(
     }
     if (r.warnings.length) issues.push({ page: i, warnings: r.warnings })
     pages.push(r.spec)
+    names.push(r.names)
   }
   if (pages.length === 0) {
     return {
@@ -174,7 +178,7 @@ export function parseDeckSpec(
       error: `no valid pages (${issues.map((i) => `page ${i.page}: ${i.error}`).join('; ')})`,
     }
   }
-  return { ok: true, spec: { pages, ...(size ? { size } : {}) }, issues }
+  return { ok: true, spec: { pages, ...(size ? { size } : {}) }, issues, names }
 }
 
 export interface BuildDeckResult {

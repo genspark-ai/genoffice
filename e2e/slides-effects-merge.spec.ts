@@ -56,6 +56,64 @@ const JOINED =
   '<a:prstGeom prst="line"><a:avLst/></a:prstGeom>' +
   '<a:ln w="12700"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln></p:spPr></p:cxnSp>'
 
+const bare = (id: number, prst: string, x: number, y: number, cx: number, cy: number) =>
+  `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="Bare ${id}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>` +
+  `<p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>` +
+  `<a:prstGeom prst="${prst}"><a:avLst/></a:prstGeom>` +
+  '<a:solidFill><a:srgbClr val="ED7D31"/></a:solidFill></p:spPr></p:sp>'
+
+const link = (id: number, ends: string, x: number, y: number, cx: number, cy: number) =>
+  `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${id}" name="Link ${id}"/><p:cNvCxnSpPr>${ends}` +
+  '</p:cNvCxnSpPr><p:nvPr/></p:nvCxnSpPr>' +
+  `<p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>` +
+  '<a:prstGeom prst="line"><a:avLst/></a:prstGeom>' +
+  '<a:ln w="12700"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln></p:spPr></p:cxnSp>'
+
+// a picture four inches wide, and a text-less box over its right half that reaches past it above and below
+const PHOTO =
+  '<p:pic><p:nvPicPr><p:cNvPr id="4" name="Photo" descr="A photo"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>' +
+  '<p:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>' +
+  '<p:spPr><a:xfrm><a:off x="1828800" y="1371600"/><a:ext cx="3657600" cy="1828800"/></a:xfrm>' +
+  '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>' +
+  bare(5, 'rect', 3657600, 914400, 1828800, 2743200)
+// a triangle joined from its apex to the top of a box below and to the right of it
+const TRIANGLE =
+  bare(4, 'triangle', 914400, 914400, 1371600, 914400) +
+  bare(5, 'rect', 5486400, 3200400, 1371600, 914400) +
+  link(6, '<a:stCxn id="4" idx="0"/><a:endCxn id="5" idx="0"/>', 1600200, 914400, 4572000, 2286000)
+// a group turned 30 degrees: two boxes and a connector from the top of the first to the bottom of the second
+const TURNED =
+  '<p:grpSp><p:nvGrpSpPr><p:cNvPr id="30" name="Turned"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>' +
+  '<p:grpSpPr><a:xfrm rot="1800000"><a:off x="914400" y="914400"/><a:ext cx="4114800" cy="2743200"/>' +
+  '<a:chOff x="914400" y="914400"/><a:chExt cx="4114800" cy="2743200"/></a:xfrm></p:grpSpPr>' +
+  bare(10, 'rect', 914400, 914400, 1371600, 914400) +
+  bare(11, 'rect', 3657600, 2743200, 1371600, 914400) +
+  link(
+    50,
+    '<a:stCxn id="10" idx="0"/><a:endCxn id="11" idx="2"/>',
+    1600200,
+    914400,
+    2743200,
+    2743200,
+  ).replace('w="12700"', 'w="57150"') +
+  '</p:grpSp>'
+// a box and a connector that is joined to nothing
+const LOOSE =
+  bare(4, 'rect', 914400, 914400, 1371600, 914400) + link(6, '', 3657600, 3200400, 1828800, 0)
+
+/** a point of the slide, given in EMU, in window coordinates */
+async function slidePoint(page: Page, x: number, y: number): Promise<[number, number]> {
+  const r = await page.evaluate(async () => {
+    const slide = (await window.slidesApi.getRenderSlides())?.[0]
+    const content = document.querySelector('.stage-wrap .konvajs-content')!
+    const b = content.getBoundingClientRect()
+    // the stage carries the same bleed ring on every side of the slide
+    const k = b.width / (slide!.widthPx + 320)
+    return { x: b.x + 160 * k, y: b.y + 160 * k, w: slide!.widthPx * k, h: slide!.heightPx * k }
+  })
+  return [r.x + (x / 9144000) * r.w, r.y + (y / 5143500) * r.h]
+}
+
 async function buildPptx(path: string, objects: string): Promise<void> {
   const slide =
     `<?xml version="1.0"?><p:sld ${P} ${R} ${A}><p:cSld><p:spTree>` +
@@ -464,6 +522,121 @@ test('Edit Shape > Reroute Connectors moves a connector to the nearest sides of 
     await page.evaluate(() => window.slidesApi.undo())
     expect(await slideXml(page, pptx)).toContain(
       '<a:stCxn id="4" idx="0"/><a:endCxn id="5" idx="0"/>',
+    )
+  } finally {
+    await finish(app, dir)
+  }
+})
+
+test('Merge Shapes > Intersect with a picture selected first leaves the picture, clipped to the common area with its image in place', async () => {
+  test.setTimeout(180_000)
+  const { app, page, dir, pptx } = await openDeck(PHOTO)
+  try {
+    // the picture where the box does not cover it, then the box where it reaches above the picture
+    await page.mouse.click(...(await slidePoint(page, 2286000, 2286000)))
+    await page.keyboard.down('Shift')
+    await page.mouse.click(...(await slidePoint(page, 4572000, 1143000)))
+    await page.keyboard.up('Shift')
+    await showTab(page, 'Shape Format')
+    await openControl(page, 'shpNone', 'Merge Shapes')
+    await page.locator('.rb-drop .rb-menu button', { hasText: /^Intersect$/ }).click(pick)
+    await expect.poll(async () => count(await slideXml(page, pptx), /<p:sp>/g)).toBe(0)
+    const xml = await slideXml(page, pptx)
+    expect(count(xml, /<p:pic>/g)).toBe(1)
+    expect(xml).toContain('descr="A photo"')
+    expect(xml).toContain('<a:blip r:embed="rId1"/><a:srcRect l="50000"/>')
+    expect(xml).toContain('<a:off x="3657600" y="1371600"/><a:ext cx="1828800" cy="1828800"/>')
+    expect(xml).toMatch(/<p:pic>.*<a:custGeom>.*<a:path w="1828800" h="1828800">.*<\/p:pic>/)
+
+    await page.evaluate(() => window.slidesApi.undo())
+    const back = await slideXml(page, pptx)
+    expect(count(back, /<p:sp>/g)).toBe(1)
+    expect(back).not.toContain('a:custGeom')
+    expect(back).not.toContain('a:srcRect')
+  } finally {
+    await finish(app, dir)
+  }
+})
+
+test('Reroute Connectors joins a triangle at the corner nearest the other shape, and is off for a connector joined to nothing', async () => {
+  test.setTimeout(240_000)
+  const first = await openDeck(TRIANGLE)
+  try {
+    const { page, pptx } = first
+    // the top right of the slide, clear of the shapes and of the connector
+    await page.mouse.click(...(await slidePoint(page, 7772400, 685800)))
+    await page.keyboard.press('ControlOrMeta+a')
+    await showTab(page, 'Shape Format')
+    await openControl(page, 'shpNone', 'Edit Shape')
+    await page.locator('.rb-drop.rb-menu button', { hasText: /^Reroute Connectors$/ }).click(pick)
+    // a triangle's sites: apex, left edge, bottom left, bottom, bottom right, right edge
+    await expect
+      .poll(() => slideXml(page, pptx))
+      .toContain('<a:stCxn id="4" idx="4"/><a:endCxn id="5" idx="1"/>')
+    expect(await slideXml(page, pptx)).toContain(
+      '<a:off x="2286000" y="1828800"/><a:ext cx="3200400" cy="1828800"/>',
+    )
+    await page.evaluate(() => window.slidesApi.undo())
+    expect(await slideXml(page, pptx)).toContain(
+      '<a:stCxn id="4" idx="0"/><a:endCxn id="5" idx="0"/>',
+    )
+  } finally {
+    await finish(first.app, first.dir)
+  }
+
+  const second = await openDeck(LOOSE)
+  try {
+    const { page } = second
+    await page.mouse.click(...(await slidePoint(page, 7772400, 685800)))
+    await page.keyboard.press('ControlOrMeta+a')
+    await showTab(page, 'Shape Format')
+    // nothing under Edit Shape applies to a box and a loose connector, so the button itself is off
+    const control = page.locator('.ribbon-body button[aria-label="Edit Shape"]').first()
+    const folded = page
+      .locator(
+        '.ribbon-body [data-rbgroup="shpNone"] > .ribbon-group-items > .rb-drop-wrap > button.rb-big',
+      )
+      .first()
+    await expect(control.or(folded).first()).toBeVisible(pick)
+    const wasFolded = !(await control.isVisible())
+    if (wasFolded) await folded.click(pick)
+    await expect(control).toBeDisabled()
+    await expect(
+      page.locator('.ribbon-body button[aria-label="Merge Shapes"]').first(),
+    ).toBeDisabled()
+    if (wasFolded) await folded.click(pick)
+  } finally {
+    await finish(second.app, second.dir)
+  }
+})
+
+test('Reroute Connectors on a connector inside a turned group picks the nearest sides in the group and keeps the connector on them', async () => {
+  test.setTimeout(180_000)
+  const { app, page, dir, pptx } = await openDeck(TURNED)
+  try {
+    // the middle of the connector is the middle of the group however it is turned:
+    // the first click takes the group, the second the connector under the pointer
+    const middle = await slidePoint(page, 2971800, 2286000)
+    await page.mouse.click(...middle)
+    await page.mouse.click(...middle)
+    await showTab(page, 'Shape Format')
+    await openControl(page, 'shpNone', 'Edit Shape')
+    await page.locator('.rb-drop.rb-menu button', { hasText: /^Reroute Connectors$/ }).click(pick)
+    await expect
+      .poll(() => slideXml(page, pptx))
+      .toContain('<a:stCxn id="10" idx="3"/><a:endCxn id="11" idx="1"/>')
+    const xml = await slideXml(page, pptx)
+    // right edge of the first box to the left edge of the second, in the group's own space
+    expect(xml).toContain('<a:off x="2286000" y="1371600"/><a:ext cx="1371600" cy="1828800"/>')
+    expect(xml).toContain(
+      '<a:xfrm rot="1800000"><a:off x="914400" y="914400"/><a:ext cx="4114800" cy="2743200"/>',
+    )
+    await page.screenshot({
+      path: 'e2e/artifacts/screenshots/slides-reroute-in-turned-group.png',
+    })
+    await page.evaluate(() => window.slidesApi.undo())
+    expect(await slideXml(page, pptx)).toContain(
+      '<a:stCxn id="10" idx="0"/><a:endCxn id="11" idx="2"/>',
     )
   } finally {
     await finish(app, dir)

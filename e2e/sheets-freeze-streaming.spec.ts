@@ -10,7 +10,7 @@ import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 process.env.GENOFFICE_DEBUG_HOOKS = '1'
 
 /**
- * Regression for gendesk #680: "a frozen top row unfreezes after scrolling".
+ * Regression: a frozen top row that unfroze after scrolling a streamed workbook.
  * On a workbook large enough to stream, the viewport eviction's "never evict
  * frozen rows" guard reads the freeze from the parsed file model — which an
  * in-session Freeze Top Row never used to reach, so the pinned row's cells

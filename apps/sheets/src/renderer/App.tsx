@@ -38,7 +38,12 @@ import { installEditorScrollFollow } from './editor-scroll-follow'
 import { installCellModeWatch, type CellMode } from './cell-mode'
 import { installHeaderEcho } from './header-echo'
 import { installGridGrowth } from './grid-growth'
-import { installSplit, isViewSplit, type SplitController } from './sheet-split'
+import {
+  HELD_FREEZE_MUTATION,
+  installSplit,
+  isViewSplit,
+  type SplitController,
+} from './sheet-split'
 import {
   panesOfFreeze,
   pinnedColumnBand,
@@ -385,6 +390,7 @@ import { installFilterRangeOutlineSuppression } from './filter-range-outline'
 import { createSheetTabActions } from './sheet-tab-actions'
 import { installVeryHiddenSheetGuard } from './very-hidden-sheets'
 import { installFormulaBarAutosize } from './formula-bar-autosize'
+import { installFormulaBarSurface } from './formula-bar-surface'
 import {
   createFunctionArgumentsHost,
   installFxButtonHook,
@@ -502,6 +508,7 @@ import { collectNotePictures, type NotePicture, type PendingNotePicture } from '
 import { handleRemoveNotePicture } from './note-picture-actions'
 import { installFormulaNullResultFix } from './formula-null-result'
 import { installNumberSeparators } from './number-separators-runtime'
+import { installLeadingSignFormula } from './leading-sign-formula-runtime'
 import { installNumberFormatFix } from './numfmt-fix'
 import { installIfsEmptySetFix } from './ifs-empty-set'
 import { installExcel365Aggregators } from './excel-365-aggregators'
@@ -2542,6 +2549,7 @@ export function App({
     const formulaTextDisposable = installFormulaTextInterceptor(runtime, lazyWorkbookRef)
     // The fx bar grows to fit a wrapped formula instead of clipping it.
     const formulaBarAutosizeDisposable = installFormulaBarAutosize(runtime)
+    const formulaBarSurfaceDisposable = installFormulaBarSurface(runtime)
     const fxButtonDisposable = installFxButtonHook(runtime)
     // The picking side of the cross-workbook range picker (genoffice#2109): another
     // tab's dialog can arm a pick against this workbook's grid.
@@ -2564,6 +2572,7 @@ export function App({
     // Decimal-comma regions: the grid, the editors and the formula bar speak
     // the region's notation; the model stays canonical.
     const numberSeparatorsDisposable = installNumberSeparators(runtime)
+    const leadingSignFormulaDisposable = installLeadingSignFormula(runtime)
     const errorAlignDisposable = installErrorValueAlignment(runtime)
     // CELL("filename") resolves the session's on-disk path; converted
     // imports (needsSaveAs) count as never-saved, like Excel.
@@ -2976,6 +2985,7 @@ export function App({
           event.id !== MOVE_RANGE_MUTATION &&
           event.id !== MOVE_ROWS_MUTATION &&
           event.id !== SET_FROZEN_MUTATION &&
+          event.id !== HELD_FREEZE_MUTATION &&
           event.id !== TOGGLE_GRIDLINES_MUTATION &&
           event.id !== SET_RIGHT_TO_LEFT_MUTATION &&
           event.id !== SET_ZOOM_OPERATION &&
@@ -3235,7 +3245,9 @@ export function App({
           }
           return
         }
-        if (event.id === SET_FROZEN_MUTATION) {
+        // the freeze a split sheet holds aside is still the sheet's own: saved like one
+        const heldFreeze = event.id === HELD_FREEZE_MUTATION
+        if (event.id === SET_FROZEN_MUTATION || heldFreeze) {
           const freeze = event.params as
             | {
                 subUnitId?: string
@@ -3268,7 +3280,7 @@ export function App({
           }
           // the sheet's own freeze (the split controller has already let a
           // split go when one takes its place)
-          if (freeze?.subUnitId) setSplitPanes(state, freeze.subUnitId, null)
+          if (freeze?.subUnitId && !heldFreeze) setSplitPanes(state, freeze.subUnitId, null)
           // Recording from the mutation (not the ribbon handler) keeps the
           // journal in step with Univer's undo/redo of the freeze.
           if (freeze?.subUnitId && !isSheetRemoved(state.editJournal, freeze.subUnitId)) {
@@ -3282,8 +3294,9 @@ export function App({
             // The streaming eviction guard and the frozen strip loaders read
             // the freeze from the parsed file model, which an in-session
             // freeze never reached — the guard stayed off and the next window
-            // advance null-wiped the pinned rows (gendesk #680: a frozen top
-            // row that "unfreezes" after scrolling — really pinned but blank).
+            // advance null-wiped the pinned rows (a frozen top row that
+            // "unfroze" after scrolling a streamed workbook — really pinned
+            // but blank).
             // Keep the model in step with the mutation (ribbon, AI op,
             // undo/redo alike) and refetch the strips for the new split.
             const sheetMeta = state.file.sheets.find(
@@ -3563,7 +3576,8 @@ export function App({
           // Sparkline values read live from the grid — re-render them too.
           if (
             state.editJournal.sparklineAdds.length > 0 ||
-            state.file.sheets.some((sheet) => sheet.sparklines.length > 0)
+            state.file.sheets.some((sheet) => sheet.sparklines.length > 0) ||
+            [...(state.deferredSparklines?.values() ?? [])].some((groups) => groups.length > 0)
           ) {
             queueSparklineInstall(
               runtime,
@@ -4165,7 +4179,9 @@ export function App({
       formulaViewDisposable.dispose()
       formulaTextDisposable.dispose()
       numberSeparatorsDisposable.dispose()
+      leadingSignFormulaDisposable.dispose()
       formulaBarAutosizeDisposable.dispose()
+      formulaBarSurfaceDisposable.dispose()
       fxButtonDisposable.dispose()
       pickRelayDisposable.dispose()
       cachedValueDisposable.dispose()

@@ -650,6 +650,7 @@ export const id = {
   dlgPrintCopies: 'Salinan',
   dlgPrintCollate: 'Susun',
   dlgPrintDuplex: 'Dua sisi',
+  dlgPrintDuplexDefault: 'Bawaan printer',
   dlgPrintDuplexOff: 'Nonaktif',
   dlgPrintDuplexLong: 'Balik pada tepi panjang',
   dlgPrintDuplexShort: 'Balik pada tepi pendek',

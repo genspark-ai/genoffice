@@ -134,6 +134,24 @@ describe('Border Painter', () => {
     editor.destroy()
   })
 
+  it('takes the neighbour on screen in a right-to-left table, where the next column is to the left', async () => {
+    const editor = await open(TABLE.replace('<w:tblPr>', '<w:tblPr><w:bidiVisual/>'))
+    const pen = { style: 'single', szEighths: 12, color: '0070C0' }
+    const [a, b] = cellPositions(editor)
+    paintEdge(editor.view, a!, 'left', pen)
+    let row = (editor.getJSON().content![0] as unknown as PmNode).content![0].content!
+    expect(row[0].attrs!.borders).toMatchObject({ left: pen })
+    expect(row[1].attrs!.borders).toMatchObject({ right: pen })
+    expect(row[1].attrs!.borders).not.toHaveProperty('left')
+    // the first column is the rightmost: nothing lies across its right edge
+    paintEdge(editor.view, a!, 'right', pen)
+    paintEdge(editor.view, b!, 'left', pen)
+    row = (editor.getJSON().content![0] as unknown as PmNode).content![0].content!
+    expect(row[0].attrs!.borders).toEqual({ left: pen, right: pen })
+    expect(row[1].attrs!.borders).toEqual({ left: pen, right: pen })
+    editor.destroy()
+  })
+
   it('undoes one drag as one step, whatever cells it crossed', async () => {
     const editor = await open()
     const pen = { style: 'single', szEighths: 12, color: '0070C0' }

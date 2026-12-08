@@ -337,6 +337,13 @@ export const motionPathFamilyOf = (
 ): MotionPathFamily | undefined =>
   preset && MOTION_PATH_FAMILIES.find((f) => f.presets.includes(preset))
 
+/**
+ * Splits a path into command letters and numbers. PowerPoint writes exponents in either
+ * case, so an `E` after a mantissa is tried as an exponent before it is the end command.
+ */
+export const motionPathTokenRe = (commands = 'A-Z'): RegExp =>
+  new RegExp(String.raw`-?(?:\d*\.\d+|\d+)(?:e-?\d+)?|[${commands}]`, 'gi')
+
 /** A path as the model holds it: without the end marker PowerPoint closes an open path with. */
 export const modelMotionPath = (path: string): string => path.replace(/\s*E$/, '').trim()
 
@@ -375,7 +382,7 @@ const pt = (p: Pt): string => `${num(p[0])} ${num(p[1])}`
  * slide, so an open path now begins away from the object, as in PowerPoint.
  */
 export function reverseMotionPath(path: string): string {
-  const tokens = modelMotionPath(path).match(/[MLCZ]|-?(?:\d*\.\d+|\d+)(?:e-?\d+)?/gi) ?? []
+  const tokens = modelMotionPath(path).match(motionPathTokenRe('MLCZ')) ?? []
   const subs: Array<{ start: Pt; segs: Seg[]; closed: boolean }> = []
   let cur: Pt = [0, 0]
   let cmd = 'M'
@@ -430,4 +437,27 @@ export function reverseMotionPath(path: string): string {
       return out.join(' ')
     })
     .join(' ')
+}
+
+const num5 = (n: number): string => String(Number(n.toFixed(5)) || 0)
+
+/**
+ * The path moved by a fraction of the slide. Lower-case commands count from the point
+ * before them, so only the absolute points change; the rest keeps its text.
+ */
+export function shiftMotionPath(path: string, dx: number, dy: number): string {
+  let abs = false
+  let n = 0
+  let lead = true
+  return path.replace(motionPathTokenRe(), (t) => {
+    if (/^[A-Za-z]$/.test(t)) {
+      abs = t === t.toUpperCase()
+      // a path that opens with a relative move still starts from 0,0
+      n = lead && t === 'm' ? -2 : 0
+      lead = false
+      return t
+    }
+    if (!abs && n >= 0) return t
+    return num5(Number(t) + (n++ % 2 ? dy : dx))
+  })
 }

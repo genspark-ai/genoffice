@@ -649,6 +649,7 @@ export const tr = {
   dlgPrintCopies: 'Kopya sayısı',
   dlgPrintCollate: 'Harmanla',
   dlgPrintDuplex: 'Çift taraflı',
+  dlgPrintDuplexDefault: 'Yazıcı varsayılanı',
   dlgPrintDuplexOff: 'Kapalı',
   dlgPrintDuplexLong: 'Uzun kenardan çevir',
   dlgPrintDuplexShort: 'Kısa kenardan çevir',

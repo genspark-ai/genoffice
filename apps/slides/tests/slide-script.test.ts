@@ -166,6 +166,12 @@ describe('runLayoutScript editing primitives', () => {
     )
   })
 
+  it('setStyle refuses a field it does not have instead of styling the whole element', () => {
+    const r = runLayoutScript(`setStyle('a', { color: '#FFFFFF', row: 0 });`, els, canvas)
+    expect(r.error).toContain('unknown field "row"')
+    expect(r.error).toContain('a table: every cell')
+  })
+
   it('setFill collects fill (none/#RRGGBB), errors on invalid values', () => {
     const r = runLayoutScript(`setFill('a', 'none'); setFill('b', 'FF0000');`, els, canvas)
     expect(r.error).toBeUndefined()
@@ -376,6 +382,51 @@ describe('runLayoutScript security boundary', () => {
       expect(r.error).toBeUndefined()
       expect(r.returned).toBe(expected)
     }
+  })
+
+  it('replaces in a string by text or by regex, the replacement taken as plain text', () => {
+    const cases: Array<[string, string]> = [
+      [`return 'a-b-c'.replace('-', '+');`, 'a+b-c'],
+      [`return 'a-b-c'.replaceAll('-', '+');`, 'a+b+c'],
+      [`return 'line one\\nline two\\n'.replace(/\\n/g, ' ');`, 'line one line two '],
+      [`return 'Launch  price tier'.replace(/\\s*price tier/i, '  TIER');`, 'Launch  TIER'],
+      [`return 'aaa'.replace(/a/, 'b');`, 'baa'],
+      [`return 'abc'.replace(/x*/g, '-');`, '-a-b-c-'],
+      [`return 'cost 5'.replace(/\\d/, '$1');`, 'cost $1'],
+      [`return 'abc'.replace(/^b/, 'x') + 'abc'.replace(/^a/g, 'x');`, 'abcxbc'],
+    ]
+    for (const [code, expected] of cases) {
+      const r = runLayoutScript(code, els, canvas)
+      expect(r.error).toBeUndefined()
+      expect(r.returned).toBe(expected)
+    }
+    expect(runLayoutScript(`return 'a'.replace('a', () => 'b');`, els, canvas).error).toContain(
+      'replacement as a string',
+    )
+    expect(
+      runLayoutScript(
+        `let s = 'x'; for (let i = 0; i < 12; i++) s = s.replaceAll('x', 'xxxxxxxxxx'); return s.length;`,
+        els,
+        canvas,
+      ).error,
+    ).toContain('too large')
+    const big = `let s = 'x'; for (let i = 0; i < 5; i++) s = s.replaceAll('x', 'xxxxxxxxxx'); s = 'y' + s;`
+    expect(
+      runLayoutScript(`${big} return s.replace('y', 'zz').length;`, els, canvas).error,
+    ).toContain('too large')
+    expect(runLayoutScript(`${big} return s.replace('y', 'z').length;`, els, canvas).returned).toBe(
+      '100001',
+    )
+  })
+
+  it('knows Infinity, for a running minimum or maximum', () => {
+    const r = runLayoutScript(
+      `let min = Infinity, max = -Infinity; for (const e of els) { if (e.x < min) min = e.x; if (e.x > max) max = e.x; } return min <= max;`,
+      els,
+      canvas,
+    )
+    expect(r.error).toBeUndefined()
+    expect(r.returned).toBe('true')
   })
 
   it('scans long text and honors start anchors without exhausting the budget', () => {

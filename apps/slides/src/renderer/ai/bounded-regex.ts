@@ -44,6 +44,8 @@ const BUDGET_MESSAGE = 'Layout script regular expression exceeded its execution 
 
 export interface BoundedRegex {
   test(input: string): boolean
+  /** The first match at or after `from`: leftmost, and as long as backtracking order makes it. */
+  find(input: string, from?: number): { start: number; end: number } | null
 }
 
 const unavailable = (feature: string): never => {
@@ -355,7 +357,7 @@ export function compileBoundedRegex(
   // No per-call and no per-compiled-pattern budget: every step is charged
   // straight into the interpreter's per-run pool, so exhausting it aborts the
   // whole script and near-budget catastrophic calls cannot be stacked.
-  const test = (input: string): boolean => {
+  const find = (input: string, from = 0): { start: number; end: number } | null => {
     let depth = 0
     const step = (): void => {
       pool.remaining -= 1
@@ -438,12 +440,17 @@ export function compileBoundedRegex(
     }
 
     const lastStart = anchoredOnly ? 0 : input.length
-    for (let start = 0; start <= lastStart; start += 1) {
+    for (let start = from; start <= lastStart; start += 1) {
       step()
-      if (match(root, start, () => true)) return true
+      let end = start
+      const matched = match(root, start, (p) => {
+        end = p
+        return true
+      })
+      if (matched) return { start, end }
     }
-    return false
+    return null
   }
 
-  return { test }
+  return { test: (input) => find(input) !== null, find }
 }

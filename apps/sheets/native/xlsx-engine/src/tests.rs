@@ -820,19 +820,17 @@ fn progressive_index_prioritizes_transitive_dependencies_without_visiting_their_
         assert!(std::time::Instant::now() < deadline);
     }
     let session = &sessions.sessions[&opened.session_id];
-    for sheet in [4, 5] {
+    // The far tab is budgeted only once every dependency holds a slot, which
+    // a dependency's thread arranges after it has marked its index complete.
+    for sheet in [4, 5, 3] {
         let (lock, condition) = &*session.runtimes[sheet];
         let (state, _) = condition
-            .wait_timeout_while(lock.lock().unwrap(), Duration::from_secs(5), |index| {
+            .wait_timeout_while(lock.lock().unwrap(), Duration::from_secs(10), |index| {
                 !index.complete && index.error.is_none()
             })
             .unwrap();
-        assert!(
-            state.complete,
-            "dependency sheet {sheet}: {:?}",
-            state.error
-        );
-        assert!(state.prefetch_bytes_remaining.is_none());
+        assert!(state.complete, "sheet {sheet}: {:?}", state.error);
+        assert_eq!(state.prefetch_bytes_remaining.is_some(), sheet == 3);
     }
     assert_eq!(session.scheduler.worker_state(3), (true, true));
     assert_eq!(session.scheduler.worker_state(6), (false, false));
@@ -3062,6 +3060,95 @@ fn reads_table_filter_column_criteria() {
     assert!(customs.and);
     assert_eq!(customs.filters.len(), 2);
     assert_eq!(customs.filters[0].operator.as_deref(), Some("greaterThan"));
+}
+
+/// A table filter beyond what the wire accepts loses the offending entries,
+/// as the sheet level does, and a column filtered by date groups stays
+/// criteria-less with the table still marked filtered.
+#[test]
+fn caps_table_filter_column_criteria() {
+    let values: String = (0..10_050)
+        .map(|index| format!(r#"<filter val="v{index}"/>"#))
+        .collect();
+    let table = format!(
+        r#"<table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="1" name="T" displayName="T" ref="A1:F9"><autoFilter ref="A1:F9"><filterColumn colId="0"><filters>{values}</filters></filterColumn><filterColumn colId="1"><customFilters><customFilter val="1"/><customFilter val="2"/><customFilter val="3"/></customFilters></filterColumn><filterColumn colId="2"><customFilters><customFilter operator="greaterThan"/></customFilters></filterColumn><filterColumn colId="3"><customFilters><customFilter operator="between" val="1"/></customFilters></filterColumn><filterColumn colId="4"><filters><filter val="kept out"/><dateGroupItem year="2024" dateTimeGrouping="year"/></filters></filterColumn><filterColumn colId="20000"><filters><filter val="x"/></filters></filterColumn></autoFilter><tableColumns count="1"><tableColumn id="1" name="C1"/></tableColumns></table>"#
+    );
+    let (_dir, path) = open_fixture(&[
+        (
+            "xl/workbook.xml",
+            r#"<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>"#,
+        ),
+        (
+            "xl/_rels/workbook.xml.rels",
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#,
+        ),
+        (
+            "xl/worksheets/sheet1.xml",
+            r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData><tableParts count="1"><tablePart r:id="rId2" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/></tableParts></worksheet>"#,
+        ),
+        (
+            "xl/worksheets/_rels/sheet1.xml.rels",
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/table" Target="../tables/table1.xml"/></Relationships>"#,
+        ),
+        ("xl/tables/table1.xml", &table),
+    ]);
+    let mut sessions = WorkbookSessions::new();
+    let metadata = sessions.open(&path).unwrap();
+    let table = &metadata.sheets[0].tables[0];
+    assert!(table.filter_active);
+    let col_ids: Vec<usize> = table.filter_columns.iter().map(|c| c.col_id).collect();
+    assert_eq!(col_ids, [0, 1]);
+    assert_eq!(
+        table.filter_columns[0].values.as_ref().unwrap().len(),
+        10_000
+    );
+    let customs = table.filter_columns[1].customs.as_ref().unwrap();
+    assert_eq!(customs.filters.len(), 2);
+}
+
+/// A sheet-level column filtered by date groups stays criteria-less rather
+/// than restoring as an empty value list.
+#[test]
+fn date_group_filter_column_stays_criteria_less() {
+    let (_dir, path) = open_fixture(&[
+        (
+            "xl/workbook.xml",
+            r#"<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>"#,
+        ),
+        (
+            "xl/_rels/workbook.xml.rels",
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#,
+        ),
+        (
+            "xl/worksheets/sheet1.xml",
+            r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData><autoFilter ref="A1:B9"><filterColumn colId="0"><filters><dateGroupItem year="2024" month="3" dateTimeGrouping="month"/></filters></filterColumn><filterColumn colId="1"><filters><filter val="kept"/></filters></filterColumn></autoFilter></worksheet>"#,
+        ),
+    ]);
+    let mut sessions = WorkbookSessions::new();
+    let metadata = sessions.open(&path).unwrap();
+    let sheet_id = metadata.sheets[0].id.clone();
+    let range = CellRange {
+        start_row: 0,
+        end_row: 0,
+        start_column: 0,
+        end_column: 0,
+    };
+    let result = loop {
+        let result = sessions
+            .read_range(&metadata.session_id, &sheet_id, &range)
+            .unwrap();
+        if result.indexing_complete {
+            break result;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    assert!(result.auto_filter.is_some());
+    let col_ids: Vec<usize> = result
+        .auto_filter_columns
+        .iter()
+        .map(|c| c.col_id)
+        .collect();
+    assert_eq!(col_ids, [1]);
 }
 
 /// pivotTableStyleInfo Light-family styles resolve a band fill.

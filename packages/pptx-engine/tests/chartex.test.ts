@@ -30,6 +30,7 @@ describe('parseChartExXml', () => {
     expect(m.series[0]!.values).toEqual([50, 100, 200])
     expect(m.gapWidthPct).toBeCloseTo(6)
     expect(m.title).toBe('Chart Title')
+    expect(m.titleBold).toBe(false)
   })
 
   it('sunburst: leaf-first levels, sizes, transparent per-point color', () => {
@@ -51,6 +52,7 @@ describe('parseChartExXml', () => {
       '<cx:title><cx:tx><cx:rich><a:p><a:r><a:t xml:space="preserve">My </a:t></a:r><a:r><a:t>Funnel</a:t></a:r></a:p></cx:rich></cx:tx></cx:title>',
     )
     expect(parseChartExXml(withTitle)!.title).toBe('My Funnel')
+    expect(parseChartExXml(withTitle)!.titleBold).toBeUndefined()
   })
 
   it('unsupported layoutId returns null', () => {

@@ -650,6 +650,7 @@ export const ms = {
   dlgPrintCopies: 'Salinan',
   dlgPrintCollate: 'Susun',
   dlgPrintDuplex: 'Dua muka',
+  dlgPrintDuplexDefault: 'Lalai pencetak',
   dlgPrintDuplexOff: 'Mati',
   dlgPrintDuplexLong: 'Balik pada tepi panjang',
   dlgPrintDuplexShort: 'Balik pada tepi pendek',

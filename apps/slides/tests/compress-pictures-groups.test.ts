@@ -67,7 +67,7 @@ describe('Compress Pictures reaches pictures inside groups', () => {
     expect(all[0]!.frame.cy).toBeCloseTo(914400, -2)
     // selected only: the group or the picture itself brings it; another element does not
     expect(compressTargets(els, [top.id])).toHaveLength(1)
-    expect(compressTargets(els, [all[0]!.el.id])).toHaveLength(1)
+    expect(compressTargets(els, [all[0]!.el!.id])).toHaveLength(1)
     expect(compressTargets(els, [top.children.find((c) => c.type !== 'picture')!.id])).toHaveLength(
       0,
     )

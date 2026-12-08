@@ -1482,7 +1482,8 @@ body.vib .slide-list {
   background: var(--slides-rail-bg);
 }
 
-.thumb {
+.thumb,
+.thumb-draft {
   background: var(--slides-paper);
   border: 2px solid var(--border-strong);
   border-radius: 4px;
@@ -1512,8 +1513,13 @@ body.vib .slide-list {
   border-style: dashed;
 }
 
-.thumb.active {
+.thumb.active,
+.thumb-draft.active {
   border-color: var(--accent);
+}
+
+.thumb-draft {
+  cursor: default;
 }
 
 .thumb-num {
@@ -6245,6 +6251,26 @@ button.selection-pane-twisty.open {
   color: var(--text-dim);
 }
 
+.anim-row-twisty {
+  flex: none;
+  width: 12px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 10px;
+  text-align: center;
+}
+
+button.anim-row-twisty {
+  cursor: pointer;
+  transition: transform 0.1s;
+}
+
+button.anim-row-twisty.open {
+  transform: rotate(90deg);
+}
+
 .anim-row-no {
   width: 16px;
   text-align: right;
@@ -6323,6 +6349,15 @@ button.selection-pane-twisty.open {
 }
 .anim-preview-passive {
   pointer-events: none;
+}
+
+/* the page being written, drawn over the canvas until it lands */
+.page-draft-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  line-height: 0;
+  background: var(--slides-paper);
 }
 
 /* ================= Context menu ================= */
@@ -10115,6 +10150,11 @@ body.show-curtain::after {
   inset: 0;
   z-index: 20;
   user-select: none;
+}
+
+.crop-pan {
+  position: absolute;
+  cursor: move;
 }
 
 .crop-mask {

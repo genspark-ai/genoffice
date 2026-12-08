@@ -57,6 +57,16 @@ export interface LayoutOp {
   groupId?: string
 }
 
+const STYLE_PATCH_FIELDS: readonly string[] = [
+  'fontSize',
+  'color',
+  'bold',
+  'italic',
+  'underline',
+  'fontFamily',
+  'align',
+]
+
 /** setStyle's style-override fields (pass only what changes; align is set on the paragraph, the rest override per run) */
 export interface SlideStylePatch {
   fontSize?: number
@@ -246,6 +256,14 @@ export function runLayoutScript(
     const key = String(id)
     const el = guard('setStyle', id)
     const p = (patch ?? {}) as Record<string, unknown>
+    // A field that is not a style (`row: 0`) is a part of the element being picked, which this
+    // cannot do: left unsaid, the style meant for one row lands on all the element's text.
+    const unknown = Object.keys(p).filter((k) => !STYLE_PATCH_FIELDS.includes(k))
+    if (unknown.length) {
+      throw new Error(
+        `setStyle("${key}"): unknown field ${unknown.map((k) => `"${k}"`).join(', ')}; the fields are ${STYLE_PATCH_FIELDS.join('/')} and they apply to all the element's text (a table: every cell)`,
+      )
+    }
     const style: SlideStylePatch = {}
     if (p.fontSize !== undefined) {
       const n = reqNum(`setStyle("${key}")`, 'fontSize', p.fontSize)

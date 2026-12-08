@@ -1502,6 +1502,73 @@ mod tests {
         ));
     }
 
+    /// A chart sheet sits in the workbook's sheet list but not in the model,
+    /// so a valueless cell must find its worksheet by name: here `Notes!A1`
+    /// is valueless and `Data!A1`, one position later, holds 5.
+    #[test]
+    fn valueless_cells_find_their_sheet_past_a_chart_sheet() {
+        use std::io::Write;
+        const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        let sheet = |cell: &str| {
+            format!(
+                r#"<worksheet xmlns="{MAIN}"><sheetData><row r="1">{cell}</row></sheetData></worksheet>"#
+            )
+        };
+        let entries: Vec<(&str, String)> = vec![
+            (
+                "[Content_Types].xml",
+                r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/chartsheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.chartsheet+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>"#.into(),
+            ),
+            (
+                "_rels/.rels",
+                format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>"#),
+            ),
+            (
+                "xl/workbook.xml",
+                format!(r#"<workbook xmlns="{MAIN}" xmlns:r="{REL}"><sheets><sheet name="Chart" sheetId="1" r:id="rId1"/><sheet name="Notes" sheetId="2" r:id="rId2"/><sheet name="Data" sheetId="3" r:id="rId3"/></sheets></workbook>"#),
+            ),
+            (
+                "xl/_rels/workbook.xml.rels",
+                format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/chartsheet" Target="chartsheets/sheet1.xml"/><Relationship Id="rId2" Type="{REL}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId3" Type="{REL}/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId4" Type="{REL}/styles" Target="styles.xml"/></Relationships>"#),
+            ),
+            (
+                "xl/styles.xml",
+                format!(r#"<styleSheet xmlns="{MAIN}"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"#),
+            ),
+            (
+                "xl/chartsheets/sheet1.xml",
+                format!(r#"<chartsheet xmlns="{MAIN}"><sheetViews><sheetView workbookViewId="0"/></sheetViews></chartsheet>"#),
+            ),
+            ("xl/worksheets/sheet1.xml", sheet(r#"<c r="A1" t="n"></c>"#)),
+            ("xl/worksheets/sheet2.xml", sheet(r#"<c r="A1" t="n"><v>5</v></c>"#)),
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("chart-sheet.xlsx");
+        let mut writer = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        for (name, content) in entries {
+            writer.start_file(name, options).unwrap();
+            writer.write_all(content.as_bytes()).unwrap();
+        }
+        writer.finish().unwrap();
+
+        let model = crate::rels_normalize::load_model(&path).unwrap();
+        let names: Vec<&str> = model
+            .workbook
+            .worksheets
+            .iter()
+            .map(|s| s.name.as_str())
+            .collect();
+        assert_eq!(names, ["Notes", "Data"]);
+        let notes = model.workbook.worksheets[0].cell(1, 1);
+        assert!(notes.is_none_or(|cell| matches!(cell.as_ref(), Cell::EmptyCell { .. })));
+        assert!(matches!(
+            model.workbook.worksheets[1].cell(1, 1).as_deref(),
+            Some(Cell::NumberCell { v, .. }) if *v == 5.0
+        ));
+    }
+
     fn read_summary_a1(path: &Path) -> RecalcCell {
         let mut cache = RecalcCache::new();
         let result = recalc_cells(

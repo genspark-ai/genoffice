@@ -316,7 +316,6 @@ test('a PowerPoint diagram in any other layout takes text from the Text Pane int
       'smartart-add-bullet',
       'smartart-promote',
       'smartart-demote',
-      'smartart-right-to-left',
       'smartart-move-before',
       'smartart-move-after',
       'saLayouts',
@@ -324,6 +323,8 @@ test('a PowerPoint diagram in any other layout takes text from the Text Pane int
       'smartart-reset',
     ])
       await expect(ctl(page, id), id).toBeDisabled()
+    // PowerPoint offers Right to Left on every layout
+    await expect(ctl(page, 'smartart-right-to-left')).toBeEnabled()
     await expect(ctl(page, 'smartart-text-pane')).toBeEnabled()
     await expect(ctl(page, 'saConvert')).toBeEnabled()
     await page.screenshot({

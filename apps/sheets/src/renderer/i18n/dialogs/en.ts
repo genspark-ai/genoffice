@@ -650,6 +650,7 @@ export const en = {
   dlgPrintCopies: 'Copies',
   dlgPrintCollate: 'Collate',
   dlgPrintDuplex: 'Double-sided',
+  dlgPrintDuplexDefault: 'Printer default',
   dlgPrintDuplexOff: 'Off',
   dlgPrintDuplexLong: 'Flip on long edge',
   dlgPrintDuplexShort: 'Flip on short edge',

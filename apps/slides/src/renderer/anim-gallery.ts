@@ -7,6 +7,7 @@ import {
   modelMotionPath,
   motionPathFamilyOf,
   motionPathPresetFor,
+  motionPathTokenRe,
 } from '@genoffice/pptx-engine/anim-presets'
 import type {
   AnimPresetKind,
@@ -15,25 +16,41 @@ import type {
 } from '@genoffice/pptx-engine/anim-presets'
 import type { AnimEffectKind, AnimationItem } from '../shared/ipc'
 import type { StringKey } from './i18n/locale'
+import type { PathDrawKind } from './motion-path-edit'
 
 export type AnimGalleryClass = 'entr' | 'emph' | 'exit' | 'media'
+
+/** The text of the selection as the galleries see it: none, text in a shape, or a text box. */
+export type AnimSelectionText = 'none' | 'text' | 'textBox'
 
 export interface AnimGalleryEntry {
   kind: AnimEffectKind
   label: StringKey
+  /** listed only for a selection with text, or only for a text box */
+  needs?: 'text' | 'textBox'
 }
 
 interface AnimGallerySection {
-  /** Category heading; absent where PowerPoint's own heading is not known */
   title?: StringKey
   entries: AnimGalleryEntry[]
 }
 
 const e = (kind: AnimEffectKind, label: StringKey): AnimGalleryEntry => ({ kind, label })
+const onText = (kind: AnimEffectKind, label: StringKey): AnimGalleryEntry => ({
+  kind,
+  label,
+  needs: 'text',
+})
+const onTextBox = (kind: AnimEffectKind, label: StringKey): AnimGalleryEntry => ({
+  kind,
+  label,
+  needs: 'textBox',
+})
 
 export const ANIM_GALLERY: Record<AnimGalleryClass, AnimGallerySection[]> = {
   entr: [
     {
+      title: 'ribbonAnimCatBasic',
       entries: [
         e('appear', 'ribbonAnimAppear'),
         e('blinds', 'ribbonTransBlinds'),
@@ -48,10 +65,20 @@ export const ANIM_GALLERY: Record<AnimGalleryClass, AnimGallerySection[]> = {
         e('wedge', 'ribbonTransWedge'),
         e('wheel', 'ribbonAnimWheel'),
         e('wipe', 'ribbonAnimWipe'),
+      ],
+    },
+    {
+      title: 'ribbonTransSubtle',
+      entries: [
         e('expand', 'ribbonAnimExpand'),
         e('fade', 'ribbonAnimFade'),
         e('swivel', 'ribbonAnimSwivel'),
         e('fadedZoom', 'ribbonAnimZoom'),
+      ],
+    },
+    {
+      title: 'ribbonAnimCatModerate',
+      entries: [
         e('centerRevolve', 'ribbonAnimCenterRevolve'),
         e('ascend', 'ribbonAnimFloatIn'),
         e('growTurn', 'ribbonAnimGrowTurn'),
@@ -59,25 +86,42 @@ export const ANIM_GALLERY: Record<AnimGalleryClass, AnimGallerySection[]> = {
         e('spinner', 'ribbonAnimSpinner'),
         e('zoom', 'ribbonAnimBasicZoom'),
         e('stretch', 'ribbonAnimStretch'),
+      ],
+    },
+    {
+      title: 'ribbonTransExciting',
+      entries: [
         e('boomerang', 'ribbonAnimBoomerang'),
         e('bounce', 'ribbonAnimBounce'),
         e('credits', 'ribbonAnimCredits'),
         e('curveUp', 'ribbonAnimCurveUp'),
+        onText('drop', 'ribbonAnimDrop'),
+        onText('flip', 'ribbonTransFlip'),
         e('floatAcross', 'ribbonAnimFloat'),
         e('pinwheel', 'ribbonAnimPinwheel'),
         e('spiralIn', 'ribbonAnimSpiralIn'),
         e('basicSwivel', 'ribbonAnimBasicSwivel'),
+        onText('whip', 'ribbonAnimWhip'),
       ],
     },
   ],
   emph: [
     {
+      title: 'ribbonAnimCatBasic',
       entries: [
         e('fillColor', 'ribbonAnimFillColor'),
+        onTextBox('fontColor', 'ribbonFontColor'),
         e('grow', 'ribbonAnimGrowShrink'),
         e('lineColor', 'ribbonAnimLineColor'),
         e('spin', 'ribbonAnimSpin'),
         e('transparency', 'ribbonTransparency'),
+      ],
+    },
+    {
+      title: 'ribbonTransSubtle',
+      entries: [
+        onTextBox('boldFlash', 'ribbonAnimBoldFlash'),
+        onTextBox('brushColor', 'ribbonAnimBrushColor'),
         e('complementaryColor', 'ribbonAnimComplementary'),
         e('complementaryColor2', 'ribbonAnimComplementary2'),
         e('contrastingColor', 'ribbonAnimContrasting'),
@@ -86,8 +130,24 @@ export const ANIM_GALLERY: Record<AnimGalleryClass, AnimGallerySection[]> = {
         e('lighten', 'ribbonAnimLighten'),
         e('objectColor', 'ribbonAnimObjectColor'),
         e('pulse', 'ribbonAnimPulse'),
+        onTextBox('underline', 'ribbonUnderline'),
+      ],
+    },
+    {
+      title: 'ribbonAnimCatModerate',
+      entries: [
         e('colorPulse', 'ribbonAnimColorPulse'),
+        onTextBox('growWithColor', 'ribbonAnimGrowWithColor'),
+        onTextBox('shimmer', 'ribbonAnimShimmer'),
         e('teeter', 'ribbonAnimTeeter'),
+      ],
+    },
+    {
+      title: 'ribbonTransExciting',
+      entries: [
+        e('blink', 'ribbonAnimBlink'),
+        onTextBox('boldReveal', 'ribbonAnimBoldReveal'),
+        onTextBox('wave', 'ribbonAnimWave'),
       ],
     },
   ],
@@ -139,10 +199,13 @@ export const ANIM_GALLERY: Record<AnimGalleryClass, AnimGallerySection[]> = {
         e('bounceOut', 'ribbonAnimBounce'),
         e('creditsOut', 'ribbonAnimCredits'),
         e('curveDown', 'ribbonAnimCurveDown'),
+        onText('dropOut', 'ribbonAnimDrop'),
+        onText('flipOut', 'ribbonTransFlip'),
         e('floatAcrossOut', 'ribbonAnimFloat'),
         e('pinwheelOut', 'ribbonAnimPinwheel'),
         e('spiralOut', 'ribbonAnimSpiralOut'),
         e('basicSwivelOut', 'ribbonAnimBasicSwivel'),
+        onText('whipOut', 'ribbonAnimWhip'),
       ],
     },
   ],
@@ -160,6 +223,16 @@ export const ANIM_GALLERY: Record<AnimGalleryClass, AnimGallerySection[]> = {
 export const animGalleryEntries = (cls: AnimGalleryClass): AnimGalleryEntry[] =>
   ANIM_GALLERY[cls].flatMap((s) => s.entries)
 
+const offered = (a: AnimGalleryEntry, text: AnimSelectionText): boolean =>
+  !a.needs || text === 'textBox' || (a.needs === 'text' && text === 'text')
+
+/** A gallery as it is listed for a selection: the text effects only where its text takes them. */
+export const animGalleryFor = (
+  cls: AnimGalleryClass,
+  text: AnimSelectionText,
+): AnimGallerySection[] =>
+  ANIM_GALLERY[cls].map((s) => ({ ...s, entries: s.entries.filter((a) => offered(a, text)) }))
+
 /** Effects on the ribbon itself per gallery; the rest are in its drop-down. */
 export const ANIM_STRIP = 5
 
@@ -170,10 +243,12 @@ export const ANIM_STRIP = 5
 export function animGalleryStrip(
   cls: AnimGalleryClass,
   current: AnimEffectKind | null,
+  text: AnimSelectionText = 'none',
 ): AnimGalleryEntry[] {
-  const all = animGalleryEntries(cls)
-  const strip = all.slice(0, ANIM_STRIP)
-  const used = all.find((a) => a.kind === current)
+  const strip = animGalleryFor(cls, text)
+    .flatMap((s) => s.entries)
+    .slice(0, ANIM_STRIP)
+  const used = animGalleryEntries(cls).find((a) => a.kind === current)
   if (used && !strip.includes(used)) strip[strip.length - 1] = used
   return strip
 }
@@ -268,6 +343,26 @@ export const MOTION_PATH_GALLERY: Array<{ title: StringKey; entries: MotionPathF
   entries: MOTION_PATH_FAMILIES.filter((f) => f.group === group).map(familyEntry),
 }))
 
+/** Path Animation > Custom, in PowerPoint for Mac's order; `icon` is a path that looks like what the tool draws. */
+export const MOTION_PATH_CUSTOM: Array<{ kind: PathDrawKind; label: StringKey; icon: string }> = [
+  {
+    kind: 'curve',
+    label: 'ribbonPathDrawCurve',
+    icon: 'M 0 0.1 C 0.04 -0.02 0.09 -0.02 0.12 0.05 C 0.15 0.12 0.21 0.12 0.25 0',
+  },
+  {
+    kind: 'freeform',
+    label: 'ribbonPathDrawFreeform',
+    icon: 'M 0 0.1 L 0.08 0 L 0.15 0.1 L 0.25 0.02',
+  },
+  { kind: 'line', label: 'ribbonPathDrawLine', icon: 'M 0 0 L 0.2 0.12' },
+  {
+    kind: 'scribble',
+    label: 'ribbonPathDrawScribble',
+    icon: 'M 0 0.06 C 0.03 -0.02 0.05 0.12 0.08 0.05 C 0.1 0 0.12 0.12 0.15 0.06 C 0.18 0.01 0.2 0.11 0.25 0.03',
+  },
+]
+
 /** The family a path effect is one of; undefined for a path of its own. */
 export function motionPathFamilyEntry(
   item: Pick<AnimationItem, 'effect' | 'motionPath' | 'pathPreset'>,
@@ -289,7 +384,7 @@ export function motionPathLabel(
  * box may be a little larger than the curve.
  */
 export function motionPathBox(path: string): { x: number; y: number; w: number; h: number } {
-  const tokens = path.match(/[MLCZ]|-?(?:\d*\.\d+|\d+)(?:e-?\d+)?/gi) ?? []
+  const tokens = path.match(motionPathTokenRe('MLCZ')) ?? []
   let cmd = 'M'
   let cx = 0
   let cy = 0

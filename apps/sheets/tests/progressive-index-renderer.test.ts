@@ -348,6 +348,45 @@ it('automatically preloads a sparse progressive sheet and installs formatting ac
   expect(h.state.hyperlinkTargets.get('sheet-1')?.has('599999:3')).toBe(true)
 })
 
+it('keeps waiting for the preload plan while the index advances and gives up once it stalls', async () => {
+  const h = await harness([active])
+  await ensureSheetFileState(h.state, 'sheet-1', h.ref)
+  const read = h.readWorkbookRange.getMockImplementation()!
+  const realSetTimeout = globalThis.setTimeout
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: () => void, ms?: number) =>
+    realSetTimeout(fn, ms === 150 ? 0 : ms)) as typeof setTimeout)
+  const status = await read({
+    sessionId: h.state.file.sessionId,
+    sheetId: 'sheet-1',
+    range: viewport,
+    mode: 'status',
+    preloadPlan: true,
+  })
+  const pending = (row: number) => ({
+    ...status,
+    indexedThroughRow: row,
+    indexingComplete: false,
+    preloadRanges: [],
+  })
+
+  let polls = 0
+  h.readWorkbookRange.mockImplementation(async (input) =>
+    input.preloadPlan && (polls += 1) <= 900 ? pending(polls) : read(input),
+  )
+  await startProgressiveFullLoad(h.runtime, h.ref, h.state, h.setMessage)
+  expect(polls).toBeGreaterThan(900)
+  expect(h.state.flags.preloadComplete).toBe(true)
+
+  h.state.flags.preloadComplete = false
+  polls = 0
+  h.readWorkbookRange.mockImplementation(async (input) =>
+    input.preloadPlan ? ((polls += 1), pending(7)) : read(input),
+  )
+  await startProgressiveFullLoad(h.runtime, h.ref, h.state, h.setMessage)
+  expect(polls).toBe(401)
+  expect(h.state.flags.preloadComplete).toBe(false)
+})
+
 it('indexes transitive formula precedents and leaves another hidden sheet parked', async () => {
   const h = await harness([
     { ...active, formula: "'Hidden link'!B1" },

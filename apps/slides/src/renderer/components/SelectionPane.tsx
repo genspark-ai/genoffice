@@ -19,7 +19,7 @@ interface Props {
   /** the group whose members are being picked on the slide, if any */
   enteredGroupId: string | null
   onSelect: (ids: string[]) => void
-  /** picks one member of a top-level group */
+  /** picks one member of a top-level group, at any depth: an object or a group inside it */
   onSelectMember: (groupId: string, memberId: string) => void
   onSetHidden: (sourceIds: string[], hidden: boolean) => void
   onSetLocked: (sourceIds: string[], locked: boolean) => void
@@ -111,9 +111,7 @@ export function SelectionPane({
   const lineSelected = (line: PaneLine): boolean =>
     line.depth === 0
       ? !enteredGroupId && selectedIds.includes(line.sourceId)
-      : enteredGroupId === line.top.sourceId &&
-        line.memberId === line.sourceId &&
-        selectedIds.includes(line.sourceId)
+      : enteredGroupId === line.top.sourceId && selectedIds.includes(line.sourceId)
 
   const moveSelection = (e: React.KeyboardEvent, at: number) => {
     const next = lines[at + (e.key === 'ArrowDown' ? 1 : -1)]
@@ -129,8 +127,8 @@ export function SelectionPane({
   const pick = (line: PaneLine, adding: boolean) => {
     if (line.depth === 0) {
       onSelect(selectionAfterRowClick(line.top, enteredGroupId ? [] : selectedIds, adding))
-    } else if (!line.top.hidden && !line.hidden && line.memberId) {
-      onSelectMember(line.top.sourceId, line.memberId)
+    } else if (!line.top.hidden && !line.hidden) {
+      onSelectMember(line.top.sourceId, line.sourceId)
     }
   }
 

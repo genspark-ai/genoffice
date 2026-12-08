@@ -52,6 +52,8 @@ export function PageSetupDialog({ print, onClose }: { print: PrintJobApi; onClos
   const [formatFor, setFormatFor] = useState(realPrinter ? print.printDevice : '')
   const [papers, setPapers] = useState<PaperSize[]>(print.paperSizes)
   const [paper, setPaper] = useState(layout.paper)
+  // the paper the user picked here; the one merely shown is not a choice
+  const [picked, setPicked] = useState<string | null>(null)
   const [landscape, setLandscape] = useState(layout.orientation === 'landscape')
   const [scaling, setScaling] = useState(layout.sizing === 'custom' ? layout.customScale : 100)
 
@@ -66,6 +68,7 @@ export function PageSetupDialog({ print, onClose }: { print: PrintJobApi; onClos
           ? current
           : (r.defaultName ?? r.sizes[0]?.name ?? 'document'),
       )
+      setPicked((current) => (r.sizes.some((p) => p.name === current) ? current : null))
     })
     return () => {
       stale = true
@@ -75,7 +78,7 @@ export function PageSetupDialog({ print, onClose }: { print: PrintJobApi; onClos
 
   // 'document' (the page's own size) is the print dialog's notion; Page Setup
   // always names a paper, the printer's default when none is chosen yet
-  const chosen = papers.find((p) => p.name === paper) ?? papers[0]
+  const chosen = papers.find((p) => p.name === (picked ?? paper)) ?? papers[0]
   const width = chosen ? (landscape ? chosen.height : chosen.width) : 595
   const height = chosen ? (landscape ? chosen.width : chosen.height) : 842
   const fit = SHEET_BOX / Math.max(width, height)
@@ -86,7 +89,9 @@ export function PageSetupDialog({ print, onClose }: { print: PrintJobApi; onClos
     if (printerChanged) print.choosePrinter(formatFor)
     // OK without a change leaves the print as it was: the printer's default paper
     // shown here, or an untouched orientation, is not a choice of its own
-    if (chosen && (chosen.name !== layout.paper || printerChanged)) print.choosePaper(chosen)
+    const pickedPaper = papers.find((p) => p.name === picked)
+    if (pickedPaper && (pickedPaper.name !== layout.paper || printerChanged))
+      print.choosePaper(pickedPaper)
     const turned = landscape !== (layout.orientation === 'landscape')
     print.setPrintLayout((l) => ({
       ...l,
@@ -105,7 +110,14 @@ export function PageSetupDialog({ print, onClose }: { print: PrintJobApi; onClos
   }
 
   return (
-    <div className="pdf-modal-mask pdf-page-setup-mask" onClick={onClose}>
+    <div
+      className="pdf-modal-mask pdf-page-setup-mask"
+      onClick={(e) => {
+        // rendered inside the print dialog's mask, which closes that dialog on a click
+        e.stopPropagation()
+        onClose()
+      }}
+    >
       <div
         className="pdf-modal pdf-page-setup"
         role="dialog"
@@ -152,7 +164,7 @@ export function PageSetupDialog({ print, onClose }: { print: PrintJobApi; onClos
               <select
                 className="pdf-modal-input"
                 value={chosen?.name ?? ''}
-                onChange={(e) => setPaper(e.target.value)}
+                onChange={(e) => setPicked(e.target.value)}
               >
                 {papers.map((p) => (
                   <option key={p.name} value={p.name}>

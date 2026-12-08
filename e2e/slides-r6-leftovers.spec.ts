@@ -455,7 +455,7 @@ test('one member of a group is locked, renamed, hidden and moved from the Select
   }
 })
 
-test('Action Settings links to a slide of another presentation and to a file, and the show asks before it opens either', async () => {
+test('Action Settings links to a slide of another presentation and to a file, and the show asks before it opens the file or plays the presentation', async () => {
   test.setTimeout(240_000)
   const { app, page, dir, pptx } = await openDeck('box')
   try {
@@ -554,10 +554,15 @@ test('Action Settings links to a slide of another presentation and to a file, an
     await page.mouse.move(...over, { steps: 6 })
     await expect.poll(opened).toEqual([notes])
     await page.mouse.click(...over)
-    await expect.poll(opened).toEqual([notes, other])
+    // the presentation plays in the show from the slide the link names, after the same question
+    await expect(page.locator('.slideshow')).toHaveCount(2, pick)
+    await expect(page.locator('.slideshow .ss-counter').last()).toHaveText('2 / 2')
     const asked = await app.evaluate(() => (globalThis as { __asked?: string[] }).__asked ?? [])
     expect(asked.some((q) => q.includes('Other deck.pptx') && q.includes(other))).toBe(true)
-    // the link left the show where it was
+    expect(await opened()).toEqual([notes])
+    // Esc comes back to the show, which is where it was
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.slideshow')).toHaveCount(1)
     await expect(page.locator('.slideshow .ss-counter')).toHaveText('1 / 2')
   } finally {
     await finish(app, dir)

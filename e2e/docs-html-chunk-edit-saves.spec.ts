@@ -4,7 +4,7 @@
  * still held the old text: the file showed both on the next open. The edit
  * now saves into the content itself and the chunk is gone from the file.
  */
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import JSZip from 'jszip'
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -49,14 +49,64 @@ async function chunkDocx(html: string): Promise<Buffer> {
 async function savedBody(docPath: string) {
   const zip = await JSZip.loadAsync(readFileSync(docPath))
   const xml = (await zip.file('word/document.xml')?.async('string')) ?? ''
-  const text = [...xml.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)].map((m) => m[1]).join('')
+  const text = (para: string) =>
+    [...para.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)].map((m) => m[1]).join('')
   return {
     chunk: xml.includes('<w:altChunk'),
-    edited: text.split('Quarterly revenue grew').length - 1,
-    old: text.includes('Quarterly revenue rose'),
-    kept: text.includes('Closing remark'),
+    text: xml.split('</w:p>').map(text).filter(Boolean),
   }
 }
+
+/** every editor on the page: what its state holds, what it draws, and where the keys go */
+const editorsNow = (page: Page) =>
+  page.evaluate(() => {
+    type Root = HTMLElement & {
+      pmViewDesc?: { node?: { content: { size: number }; textBetween(...a: unknown[]): string } }
+    }
+    const active = document.activeElement
+    return JSON.stringify({
+      focus: active ? `${active.tagName}.${String(active.className)}` : null,
+      pageFocused: document.hasFocus(),
+      editors: [...document.querySelectorAll<Root>('.ProseMirror')].map((root) => {
+        const doc = root.pmViewDesc?.node
+        return {
+          focused: root === active || root.contains(active),
+          state: doc?.textBetween(0, doc.content.size, '|'),
+          drawn: [...root.querySelectorAll('p')].map((p) => p.textContent).join('|'),
+        }
+      }),
+    })
+  })
+
+type EditorWindow = {
+  __aidocs?: {
+    editor?: {
+      view: { hasFocus(): boolean }
+      state: {
+        selection: {
+          empty: boolean
+          $from: { parentOffset: number; parent: { textContent: string } }
+        }
+      }
+    }
+  }
+}
+
+/** the open ends by focusing the page a frame or more after the text shows; keys sent before that are lost */
+const opened = (page: Page) =>
+  page.waitForFunction(
+    () => (window as unknown as EditorWindow).__aidocs?.editor?.view.hasFocus() === true,
+    undefined,
+    { timeout: 30_000 },
+  )
+
+/** the text before the caret, as the editor's state has it: a key acts there, not where the page draws it */
+const beforeCaret = (page: Page) =>
+  page.evaluate(() => {
+    const selection = (window as unknown as EditorWindow).__aidocs?.editor?.state.selection
+    if (!selection?.empty) return null
+    return selection.$from.parent.textContent.slice(0, selection.$from.parentOffset)
+  })
 
 test('an edit in a document that is one HTML chunk is saved into its content', async () => {
   test.setTimeout(120_000)
@@ -78,14 +128,20 @@ test('an edit in a document that is one HTML chunk is saved into its content', a
     const page = await waitForPageWithUrl(launched.app, '://docs/')
     const first = page.locator('.doc-page p', { hasText: 'Quarterly revenue rose' }).first()
     await expect(first).toBeVisible({ timeout: 60_000 })
+    await opened(page)
     await first.click()
     await page.keyboard.press('End')
+    await expect.poll(() => beforeCaret(page)).toBe('Quarterly revenue rose')
     for (let i = 0; i < 'rose'.length; i++) await page.keyboard.press('Backspace')
     await page.keyboard.type('grew')
     await saveFromMenu(launched.app)
     await expect
       .poll(() => savedBody(docPath), { timeout: 30_000 })
-      .toEqual({ chunk: false, edited: 1, old: false, kept: true })
+      .toEqual({ chunk: false, text: ['Quarterly revenue grew', 'Closing remark'] })
+      .catch(async (err: Error) => {
+        // the file alone does not tell a key that missed the page from a save that missed the key
+        throw new Error(`${err.message}\nEditors: ${await editorsNow(page).catch(String)}`)
+      })
     await expect(page.locator('.doc-page p', { hasText: 'Quarterly revenue' })).toHaveCount(1)
   } finally {
     await closeAndSaveVideo(launched, VIDEO_DIR)

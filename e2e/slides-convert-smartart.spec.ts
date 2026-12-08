@@ -754,6 +754,45 @@ test('format picks on a selected diagram reach all its steps, are stored in its 
   }
 })
 
+test('a show started from an item being edited where it stands plays the typed text and ends back in that item, the caret where it was', async () => {
+  test.setTimeout(180_000)
+  const { app, page, dir, pptx } = await openDeck(LIST)
+  try {
+    await convertToBasicProcess(page)
+    await expect.poll(async () => (await saved(page, pptx)).diagrams).toEqual(partNames(1))
+    const items = async () => texts(await (await saved(page, pptx)).read('ppt/diagrams/data1.xml'))
+    const editor = page.locator('.smartart-inline-edit')
+    const show = page.locator('.slideshow')
+    const picked = () =>
+      editor.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])
+
+    await page.waitForTimeout(500)
+    await page.locator('.stage-wrap').first().dblclick()
+    await expect(editor).toBeFocused(pick)
+    const item = (await editor.getAttribute('data-smartart-inline'))!
+    await page.keyboard.type('Make')
+    await page.keyboard.press('ArrowLeft')
+    await page.keyboard.press('F5')
+    await expect(show).toBeVisible(pick)
+    await expect(editor).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(show).toHaveCount(0)
+    await expect(editor).toBeFocused(pick)
+    await expect(editor).toHaveAttribute('data-smartart-inline', item)
+    await expect(editor).toHaveValue('Make')
+    await expect.poll(picked, pick).toEqual([3, 3])
+    // the show played what was typed: it is in the diagram's data
+    expect(await items()).toContain('Make')
+    await page.keyboard.type('X')
+    await expect(editor).toHaveValue('MakXe')
+    await editor.evaluate((el: HTMLElement) => el.blur())
+    await expect(editor).toHaveCount(0)
+    await expect.poll(items, pick).toContain('MakXe')
+  } finally {
+    await finish(app, dir)
+  }
+})
+
 test('a double-click on an item of a diagram edits its text where it stands; Enter is a paragraph of the item, Tab a tab, Esc gives the text up', async () => {
   test.setTimeout(180_000)
   const { app, page, dir, pptx } = await openDeck(LIST)
@@ -795,6 +834,96 @@ test('a double-click on an item of a diagram edits its text where it stands; Ent
     await page.keyboard.press('Escape')
     await expect(editor).toHaveCount(0)
     expect(await items()).toEqual(typed)
+  } finally {
+    await finish(app, dir)
+  }
+})
+
+test('a show started from an item edited where it stands keeps the typed text first: F5, and the chord of Play from Current Slide', async () => {
+  test.setTimeout(180_000)
+  const { app, page, dir, pptx } = await openDeck(LIST)
+  try {
+    await convertToBasicProcess(page)
+    await expect.poll(async () => (await saved(page, pptx)).diagrams).toEqual(partNames(1))
+    const items = async () => texts(await (await saved(page, pptx)).read('ppt/diagrams/data1.xml'))
+    const stage = page.locator('.stage-wrap').first()
+    const editor = page.locator('.smartart-inline-edit')
+    const show = page.locator('.slideshow')
+    const typeInItem = async (text: string): Promise<void> => {
+      // the middle of the frame is on the second of the three steps
+      await page.waitForTimeout(500)
+      await stage.dblclick()
+      await expect(editor).toBeFocused(pick)
+      await page.keyboard.type(text)
+      await expect(editor).toHaveValue(text)
+    }
+    const shown = async (text: string): Promise<void> => {
+      await expect(show).toHaveCount(1, pick)
+      await expect(editor).toHaveCount(0)
+      await page.keyboard.press('Escape')
+      await expect(show).toHaveCount(0)
+      await expect.poll(items, pick).toContain(text)
+    }
+
+    await typeInItem('Keyed')
+    await page.keyboard.press('F5')
+    await shown('Keyed')
+
+    // as the menu bar sends its chord
+    await typeInItem('Chord')
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]?.webContents.send(
+        'slides:menu',
+        'play-from-current',
+        '',
+        true,
+      ),
+    )
+    await shown('Chord')
+    expect(await items()).not.toContain('Keyed')
+  } finally {
+    await finish(app, dir)
+  }
+})
+
+test('in an item edited where it stands, Tab before the text and Shift+Tab type a tab as in PowerPoint; the item keeps its level and the edit is one Undo', async () => {
+  test.setTimeout(180_000)
+  const { app, page, dir, pptx } = await openDeck(LIST)
+  try {
+    await convertToBasicProcess(page)
+    await expect.poll(async () => (await saved(page, pptx)).diagrams).toEqual(partNames(1))
+    const arrows = async () =>
+      count(await (await saved(page, pptx)).read('ppt/diagrams/drawing1.xml'), /prst="rightArrow"/g)
+    const items = async () => texts(await (await saved(page, pptx)).read('ppt/diagrams/data1.xml'))
+    const before = await items()
+    expect(await arrows()).toBe(2)
+    const stage = page.locator('.stage-wrap').first()
+    const editor = page.locator('.smartart-inline-edit')
+
+    // the middle of the frame is on the second of the three steps
+    await page.waitForTimeout(500)
+    await stage.dblclick()
+    await expect(editor).toBeFocused(pick)
+    await expect(editor).toHaveAttribute('data-smartart-inline', '1')
+    const was = await editor.inputValue()
+    await editor.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 0))
+    await page.keyboard.press('Tab')
+    await expect(editor).toHaveValue(`\t${was}`)
+    await page.keyboard.press('Shift+Tab')
+    await expect(editor).toHaveValue(`\t\t${was}`)
+    // still the second step, still being edited
+    await expect(editor).toHaveAttribute('data-smartart-inline', '1')
+    await expect(editor).toBeFocused()
+    await expect(page.locator('.smartart-pane')).toHaveCount(0)
+    await editor.evaluate((el: HTMLElement) => el.blur())
+    await expect(editor).toHaveCount(0)
+    const typed = before.map((t) => (t === was ? `\t\t${was}` : t))
+    await expect.poll(items, pick).toEqual(typed)
+    expect(await arrows()).toBe(2)
+
+    await page.evaluate(() => window.slidesApi.undo())
+    await expect.poll(items, pick).toEqual(before)
+    expect(await arrows()).toBe(2)
   } finally {
     await finish(app, dir)
   }
@@ -900,6 +1029,7 @@ test('SmartArt Design: a step picked on the canvas moves, takes a shape after it
       'smartart-right-to-left',
       'smartart-move-before',
       'smartart-move-after',
+      'saBranch',
       'saLayouts',
       'saColors',
       'saStyles',
@@ -907,6 +1037,7 @@ test('SmartArt Design: a step picked on the canvas moves, takes a shape after it
       'saConvert',
     ])
     await expect(ctl('saAddShape')).toBeEnabled()
+    await expect(ctl('saBranch')).toBeDisabled()
     await expect(ctl('smartart-move-after')).toBeDisabled()
     await expect(ctl('smartart-promote')).toBeDisabled()
 
@@ -1117,11 +1248,19 @@ test('SmartArt Design: Right to Left mirrors a Basic Process and is kept in the 
     )
     await ctl('saColors').click()
 
-    // a layout that is the same both ways has the check box off
+    // a layout that is the same both ways takes the tick and keeps its drawing, as in PowerPoint
     await ctl('saLayouts').click()
     await page.locator('.rb-menu-wide [data-smartart-layout="list"]').click(pick)
     await expect.poll(async () => part('layout'), pick).toContain('layout/verticalBulletList"')
-    await expect(ctl('smartart-right-to-left')).toBeDisabled()
+    await expect(ctl('smartart-right-to-left')).toBeEnabled()
+    await expect(ctl('smartart-right-to-left')).toHaveAttribute('aria-checked', 'false')
+    const listDrawn = await part('drawing')
+    await ctl('smartart-right-to-left').click()
+    await expect.poll(async () => part('data'), pick).toContain('<dgm:dir val="rev"/>')
+    await expect(ctl('smartart-right-to-left')).toHaveAttribute('aria-checked', 'true')
+    expect(await part('drawing')).toBe(listDrawn)
+    await ctl('smartart-right-to-left').click()
+    await expect.poll(async () => part('data'), pick).not.toContain('<dgm:dir val="rev"/>')
 
     // Organization Chart: with a box picked, Add Shape > Add Assistant adds an assistant under it
     await ctl('saLayouts').click()
@@ -1130,17 +1269,25 @@ test('SmartArt Design: Right to Left mirrors a Basic Process and is kept in the 
     await ctl('saAddShape').click()
     await expect(page.locator('[data-smartart-add="assistant"]')).toBeDisabled()
     await ctl('saAddShape').click()
+    // Layout needs a box: off with the frame alone selected
+    await expect(ctl('saBranch')).toBeDisabled()
     await ctl('smartart-text-pane').click()
     await page.locator('.smartart-pane-line input').first().click()
     await ctl('saAddShape').click()
     await page.locator('[data-smartart-add="assistant"]').click(pick)
     await expect.poll(async () => count(await part('data'), /type="asst"/g), pick).toBe(1)
-    // the new assistant is picked: Add Assistant again gives the same box a second assistant,
-    // beside the first and not under it
+    // the new assistant is picked: as in PowerPoint, Add Assistant again puts one under it and
+    // Add Shape After another assistant beside it
     await ctl('saAddShape').click()
     await page.locator('[data-smartart-add="assistant"]').click(pick)
     await expect.poll(async () => count(await part('data'), /type="asst"/g), pick).toBe(2)
-    await expect.poll(() => outline(page), pick).toBe('Plan\n\t\n\t\nBuild\nShip')
+    await expect.poll(() => outline(page), pick).toBe('Plan\n\t\n\t\t\nBuild\nShip')
+    await ctl('saAddShape').click()
+    await page.locator('[data-smartart-add="after"]').click(pick)
+    await expect.poll(async () => count(await part('data'), /type="asst"/g), pick).toBe(3)
+    await expect.poll(() => outline(page), pick).toBe('Plan\n\t\n\t\t\n\t\t\nBuild\nShip')
+    await page.evaluate(() => window.slidesApi.undo())
+    await expect.poll(async () => count(await part('data'), /type="asst"/g), pick).toBe(2)
     // the new, empty box says [Text] on the canvas only: nothing of it is in the file
     const pkg = await saved(page, pptx)
     for (const name of ['data', 'drawing'])
@@ -1178,8 +1325,9 @@ test('an Organization Chart and a Hierarchy List join each item to the one above
     // them keeps its own line
     await showTab(page, 'SmartArt Design')
     await ctl('smartart-text-pane').click()
-    await page.locator('.smartart-pane-line input').first().click()
     for (const n of [1, 2, 3]) {
+      // the new assistant is picked, and Add Assistant there would go under it
+      await page.locator('.smartart-pane-line input').first().click()
       await ctl('saAddShape').click()
       await page.locator('[data-smartart-add="assistant"]').click(pick)
       await expect.poll(async () => count(await part('data'), /type="asst"/g), pick).toBe(n)
@@ -1200,6 +1348,86 @@ test('an Organization Chart and a Hierarchy List join each item to the one above
     await page.screenshot({
       path: 'e2e/artifacts/screenshots/slides-smartart-hierarchy-list-connectors.png',
     })
+  } finally {
+    await finish(app, dir)
+  }
+})
+
+test('SmartArt Design: Layout of an Organization Chart has PowerPoint\u2019s four entries for the box picked, writes the choice on that box and hangs what is under it; one Undo each', async () => {
+  test.setTimeout(240_000)
+  const { app, page, dir, pptx } = await openDeck(LIST)
+  try {
+    await convertTo(page, 'Organization Chart')
+    await expect.poll(async () => (await saved(page, pptx)).diagrams).toEqual(partNames(1))
+    const part = async (name: string) => (await saved(page, pptx)).read(`ppt/diagrams/${name}1.xml`)
+    const ctl = (id: string) => page.locator(`.ribbon-body [data-smartart="${id}"]`)
+    // where the box that reads `text` is drawn
+    const boxOf = async (text: string) => {
+      const sp = (await part('drawing')).split('<dsp:sp ').find((s) => s.includes(`>${text}<`))!
+      const at = /<a:off x="(-?\d+)" y="(-?\d+)"\/><a:ext cx="(\d+)"/.exec(sp)!
+      return { x: Number(at[1]), y: Number(at[2]), cx: Number(at[3]) }
+    }
+    await showTab(page, 'SmartArt Design')
+    // off with the frame alone selected
+    await expect(ctl('saBranch')).toBeDisabled()
+    const standard = await part('drawing')
+    const plan = await boxOf('Plan')
+    const scope = await boxOf('Scope')
+    expect(scope.x + scope.cx / 2).toBe(plan.x + plan.cx / 2)
+
+    await ctl('smartart-text-pane').click()
+    await page.locator('.smartart-pane-line input').first().click()
+    await expect(ctl('saBranch')).toBeEnabled()
+    await ctl('saBranch').click()
+    await expect(page.locator('[data-smartart-branch]')).toHaveText([
+      'Standard',
+      'Both',
+      'Left Hanging',
+      'Right Hanging',
+    ])
+    await expect(page.locator('[data-smartart-branch][aria-checked]')).toHaveCount(0)
+    await expect(page.locator('[data-smartart-branch].active')).toHaveCount(0)
+    await page.screenshot({ path: 'e2e/artifacts/screenshots/slides-smartart-org-layout-menu.png' })
+    await page.locator('[data-smartart-branch="rightHanging"]').click(pick)
+    await expect
+      .poll(async () => part('data'), pick)
+      .toContain('<dgm:presLayoutVars><dgm:hierBranch val="r"/></dgm:presLayoutVars>')
+    // Scope hangs at the right of the line down from the middle of Plan, 0.65 of a box in
+    const hung = await boxOf('Scope')
+    const over = await boxOf('Plan')
+    expect(Math.abs(hung.x - (over.x + over.cx * 0.65))).toBeLessThan(over.cx / 100)
+    expect(hung.y).toBeGreaterThan(over.y)
+    await page.screenshot({
+      path: 'e2e/artifacts/screenshots/slides-smartart-org-right-hanging.png',
+    })
+
+    // the box stays picked: Left Hanging next, then Standard as the element without a value
+    await expect(ctl('saBranch')).toBeEnabled()
+    await ctl('saBranch').click()
+    await page.locator('[data-smartart-branch="leftHanging"]').click(pick)
+    await expect.poll(async () => part('data'), pick).toContain('<dgm:hierBranch val="l"/>')
+    expect((await boxOf('Scope')).x).toBeLessThan((await boxOf('Plan')).x)
+    await ctl('saBranch').click()
+    await page.locator('[data-smartart-branch="standard"]').click(pick)
+    await expect
+      .poll(async () => part('data'), pick)
+      .toContain('<dgm:presLayoutVars><dgm:hierBranch/></dgm:presLayoutVars>')
+    expect(await part('drawing')).toBe(standard)
+
+    await ctl('saBranch').click()
+    await page.locator('[data-smartart-branch="both"]').click(pick)
+    await expect.poll(async () => part('data'), pick).toContain('<dgm:hierBranch val="hang"/>')
+
+    // Undo, one step each
+    await page.evaluate(() => window.slidesApi.undo())
+    await expect.poll(async () => part('data'), pick).toContain('<dgm:hierBranch/>')
+    await page.evaluate(() => window.slidesApi.undo())
+    await expect.poll(async () => part('data'), pick).toContain('<dgm:hierBranch val="l"/>')
+    await page.evaluate(() => window.slidesApi.undo())
+    await expect.poll(async () => part('data'), pick).toContain('<dgm:hierBranch val="r"/>')
+    await page.evaluate(() => window.slidesApi.undo())
+    await expect.poll(async () => part('data'), pick).not.toContain('dgm:hierBranch')
+    expect(await part('drawing')).toBe(standard)
   } finally {
     await finish(app, dir)
   }

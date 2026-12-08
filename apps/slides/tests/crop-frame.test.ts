@@ -7,6 +7,8 @@ import {
   moveBack,
   multiply,
   reframedBox,
+  resizedFrame,
+  srcRectFromRect,
   turnMatrix,
   type Matrix,
 } from '../src/renderer/crop-frame'
@@ -91,5 +93,35 @@ describe('the box after the crop', () => {
       w: 0.5,
       h: 1,
     })
+  })
+})
+
+describe('a crop frame wider than the image (after Fit)', () => {
+  // a 100 x 100 image centred in a 200 x 100 frame
+  const full = { x: 50, y: 0, w: 100, h: 100 }
+
+  it('reads the empty margins as negative sides', () => {
+    expect(srcRectFromRect(full, 0, 0, 200, 100)).toEqual({ l: -0.5, t: 0, r: -0.5, b: 0 })
+    // dragged in to the image on the left only
+    expect(srcRectFromRect(full, 50, 0, 150, 100)).toEqual({ l: 0, t: 0, r: -0.5, b: 0 })
+  })
+
+  it('a handle takes a side past the edge of the image, which leaves a negative crop there', () => {
+    const start = { x: 50, y: 0, w: 100, h: 100 }
+    const wider = resizedFrame('e', start, 80, 30)
+    expect(wider).toEqual({ x: 50, y: 0, w: 180, h: 100 })
+    expect(srcRectFromRect(full, wider.x, wider.y, wider.w, wider.h).r).toBeCloseTo(-0.8, 9)
+    expect(resizedFrame('nw', start, -70, -40)).toEqual({ x: -20, y: -40, w: 170, h: 140 })
+    // only the frame's own size has a floor
+    expect(resizedFrame('w', start, 500, 0)).toEqual({ x: 130, y: 0, w: 20, h: 100 })
+    expect(resizedFrame('s', start, 0, -500)).toEqual({ x: 50, y: 0, w: 100, h: 20 })
+  })
+
+  it('an image dragged wholly out from under the frame crops past 100% on one side', () => {
+    const moved = { ...full, x: full.x + 700 }
+    const rect = srcRectFromRect(moved, 50, 0, 100, 100)
+    expect(rect.l).toBeCloseTo(-7, 9)
+    expect(rect.r).toBeCloseTo(7, 9)
+    expect(1 - rect.l - rect.r).toBeCloseTo(1, 9)
   })
 })

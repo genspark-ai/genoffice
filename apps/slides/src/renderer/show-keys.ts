@@ -189,6 +189,28 @@ export function slideClickPoint(
 export const showMayMove = (asking: boolean): boolean => !asking
 
 /**
+ * What holds a show still: the keep-ink question, a presentation it linked to
+ * being put up, or that presentation playing over it.
+ */
+export type ShowHold = 'question' | 'loading' | 'linked' | null
+
+export const showHold = (s: { asking: boolean; loading: boolean; linked: boolean }): ShowHold =>
+  s.asking ? 'question' : s.loading ? 'loading' : s.linked ? 'linked' : null
+
+/** every way something reaches a show: all of them pass `heldInput` */
+export type ShowInput = 'key' | 'click' | 'hover' | 'menu' | 'ink' | 'timer' | 'audience'
+
+/**
+ * What a held show does with an input: nothing reaches it. A key is also taken
+ * (`consume`) while a linked presentation loads, when nothing else is there to
+ * take it; the question and the linked show have key handling of their own.
+ */
+export function heldInput(hold: ShowHold, input: ShowInput): 'run' | 'drop' | 'consume' {
+  if (hold == null) return 'run'
+  return input === 'key' && hold === 'loading' ? 'consume' : 'drop'
+}
+
+/**
  * What a click on the slide does in Presenter View, in its own pane or sent
  * from the audience window: nothing while the show may not move or a pen tool
  * or the laser is up, lift a black or white screen, else act (an object's
@@ -202,3 +224,14 @@ export function slideClickDoes(
   if (toolUp || !showMayMove(asking)) return 'nothing'
   return screen === 'none' ? 'act' : 'restore'
 }
+
+/**
+ * The presenter state the audience window draws: the latest one, once the deck
+ * it counts in is read here; until then the one drawn last, so the slide on
+ * screen stays while a linked presentation (or the deck it returns to) loads.
+ */
+export const audienceSync = <S extends { deck?: number }>(
+  sent: S | null,
+  loadedDeck: number | null,
+  last: S | null,
+): S | null => (sent && loadedDeck === (sent.deck ?? 0) ? sent : last)

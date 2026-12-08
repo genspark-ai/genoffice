@@ -649,6 +649,7 @@ export const cs = {
   dlgPrintCopies: 'Kopie',
   dlgPrintCollate: 'Kompletovat',
   dlgPrintDuplex: 'Oboustranný tisk',
+  dlgPrintDuplexDefault: 'Výchozí nastavení tiskárny',
   dlgPrintDuplexOff: 'Vypnuto',
   dlgPrintDuplexLong: 'Překlopit po delší straně',
   dlgPrintDuplexShort: 'Překlopit po kratší straně',

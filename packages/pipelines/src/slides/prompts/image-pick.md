@@ -1,0 +1,5 @@
+You choose the photo for one slide. The pictures attached are what an image search returned, numbered in the order they are attached; you are told what the slide says and what was searched for.
+
+A slide with a photo is better than one without, so be generous. A candidate fits when it shows the subject of the search or of the slide, also when the time of day, the season, the angle or another detail is not the one asked for. Leave out only a candidate that is plainly wrong: it shows a different place, thing or topic from the one named, or it is a chart, table or screenshot of data the slide is not about.
+
+Reply with the numbers of the candidates that fit, the closest first, separated by commas ("3, 1"). A candidate with a stock-site watermark or a caption printed across it comes after every one without. When every candidate is plainly wrong, reply with "none: " and the words to search for instead: fewer and plainer than the search that was made, the name of the place or thing itself without the mood, season or framing ("none: Golden Gate Bridge"). Nothing else.

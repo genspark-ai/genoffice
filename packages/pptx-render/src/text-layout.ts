@@ -437,6 +437,7 @@ function attachRunSource(p: Paragraph, lines: TextLine[]): void {
       if (run.lang) g.lang = run.lang
       if (run.noProof) g.noProof = true
       if (run.field) g.field = run.field
+      if (run.field && run.fieldId) g.fieldId = run.fieldId
       if (run.cap !== 'small' && run.cap !== 'all') continue
       let src = sources.get(g.srcRunIdx)
       if (!src) sources.set(g.srcRunIdx, (src = [...run.text]))

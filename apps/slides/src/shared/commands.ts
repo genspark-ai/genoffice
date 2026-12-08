@@ -132,6 +132,7 @@ export const COMMANDS = {
   'smartart-demote': {},
   'smartart-move-before': {},
   'smartart-move-after': {},
+  'smartart-branch': {},
   // the layout, the colour choice, the style and shapes / text are the payloads
   'smartart-layout': {},
   'smartart-colors': {},

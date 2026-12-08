@@ -36,6 +36,14 @@ const KINDS: Record<string, GroupMemberRow['kind']> = {
 
 const isGroupXml = (xml: string): boolean => xml.startsWith('<p:grpSp')
 
+/** A member's own tag; one in a markup-compatibility block is what its first branch holds, ink a picture. */
+function ownTag(xml: string): string {
+  const tag = /^<([\w:]+)/.exec(xml)?.[1] ?? ''
+  if (tag !== 'mc:AlternateContent') return tag
+  const inner = /<mc:Choice\b[^>]*>\s*<([\w:]+)/.exec(xml)?.[1] ?? ''
+  return inner === 'p:contentPart' ? 'p:pic' : inner
+}
+
 /** Members of the group these bytes are, back to front, through the groups inside it. */
 export function groupMemberRows(grpXml: string): GroupMemberRow[] {
   return groupChildSlices(grpXml).flatMap((slice): GroupMemberRow[] => {
@@ -47,7 +55,7 @@ export function groupMemberRows(grpXml: string): GroupMemberRow[] {
     return [
       {
         nvId: slice.nvId,
-        kind: KINDS[/^<([\w:]+)/.exec(slice.xml)?.[1] ?? ''] ?? 'shape',
+        kind: KINDS[ownTag(slice.xml)] ?? 'shape',
         name: unescapeXml(attr('name') ?? ''),
         hidden: hidden === '1' || hidden === 'true',
         locked: isLockedXml(slice.xml),

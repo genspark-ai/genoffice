@@ -1,5 +1,19 @@
-import { CommandType, IUndoRedoService, type IUndoRedoItem } from '@univerjs/core'
+import {
+  CommandType,
+  ICommandService,
+  IUndoRedoService,
+  IUniverInstanceService,
+  type IRange,
+  type IUndoRedoItem,
+} from '@univerjs/core'
 import { IRenderManagerService, SHEET_VIEWPORT_KEY } from '@univerjs/engine-render'
+import {
+  InsertColCommand,
+  InsertRowCommand,
+  RemoveColCommand,
+  RemoveRowCommand,
+  SheetInterceptorService,
+} from '@univerjs/sheets'
 
 import { SET_FROZEN_MUTATION } from './app-constants'
 import type { UniverRuntime } from './univer-state'
@@ -22,7 +36,9 @@ import type { UniverRuntime } from './univer-state'
 ///   - such a replay after the split ended puts the sheet's freeze back;
 ///   - Freeze Panes (any freeze command) ends the split first, so the freeze
 ///     it sets, and the one its undo puts back, are the sheet's own;
-///   - turning the split off puts back the freeze the sheet had before.
+///   - the sheet's own freeze is held aside and follows the rows and columns
+///     inserted or removed meanwhile, journaled by HELD_FREEZE_MUTATION;
+///   - turning the split off puts back the held freeze.
 /// Excel stores a split in the file; GenOffice does not yet, so a saved
 /// workbook reopens unsplit.
 
@@ -47,6 +63,38 @@ const FREEZE_COMMANDS = new Set([
   'sheet.command.set-selection-frozen',
 ])
 const UNDO_REDO = new Set(['univer.command.undo', 'univer.command.redo'])
+
+/** sets the freeze a split sheet holds aside; params are a set-frozen mutation's */
+export const HELD_FREEZE_MUTATION = 'sheet.mutation.set-held-freeze'
+
+const AXIS_EDITS: Record<string, { axis: 'rows' | 'columns'; edit: 'insert' | 'remove' }> = {
+  [InsertRowCommand.id]: { axis: 'rows', edit: 'insert' },
+  [RemoveRowCommand.id]: { axis: 'rows', edit: 'remove' },
+  [InsertColCommand.id]: { axis: 'columns', edit: 'insert' },
+  [RemoveColCommand.id]: { axis: 'columns', edit: 'remove' },
+}
+
+/**
+ * A freeze after lines `first..last` were inserted or removed, by the
+ * arithmetic Univer applies to the freeze on screen.
+ */
+export function shiftFreeze(
+  freeze: FreezeSpec,
+  axis: 'rows' | 'columns',
+  edit: 'insert' | 'remove',
+  first: number,
+  last: number,
+): FreezeSpec {
+  const start = axis === 'rows' ? freeze.startRow : freeze.startColumn
+  const size = axis === 'rows' ? freeze.ySplit : freeze.xSplit
+  if (first >= start) return freeze
+  const delta = edit === 'insert' ? last - first + 1 : first - Math.min(start, last + 1)
+  const nextStart = Math.max(1, start + delta)
+  const nextSize = Math.max(1, size + delta)
+  return axis === 'rows'
+    ? { ...freeze, startRow: nextStart, ySplit: nextSize }
+    : { ...freeze, startColumn: nextStart, xSplit: nextSize }
+}
 
 /** a set-frozen mutation's params; Univer adds the command that ran it as `trigger` */
 interface FrozenParams {
@@ -88,12 +136,18 @@ export interface SplitInput {
 /**
  * Where Excel splits: above and left of the active cell. A cell on the
  * window's top row splits only left of it, one in its first column only above
- * it, and the top-left cell splits the window into four equal panes.
+ * it, and the top-left cell or one scrolled out of the window splits the
+ * window into four equal panes.
  */
 export function splitAtCell(input: SplitInput): FreezeSpec {
   let rows = input.row - input.firstRow
   let columns = input.column - input.firstColumn
-  if (rows <= 0 && columns <= 0) {
+  const outside =
+    input.row < input.firstRow ||
+    input.row > input.lastRow ||
+    input.column < input.firstColumn ||
+    input.column > input.lastColumn
+  if (outside || (rows <= 0 && columns <= 0)) {
     rows = Math.max(1, Math.floor((input.lastRow - input.firstRow + 1) / 2))
     columns = Math.max(1, Math.floor((input.lastColumn - input.firstColumn + 1) / 2))
   }
@@ -383,6 +437,62 @@ export function installSplit(
     return true
   }
 
+  /** moves the held freeze with the rows or columns a command inserts or removes */
+  const heldFreezeMoves = (command: { id: string; params?: unknown }) => {
+    const empty = { redos: [], undos: [] }
+    const edited = AXIS_EDITS[command.id]
+    const params = command.params as { subUnitId?: string; range?: IRange } | undefined
+    if (!state || !edited || !params?.range) return empty
+    if ((params.subUnitId ?? activeSheet()?.getSheetId()) !== state.sheetId) return empty
+    const { range } = params
+    const rows = edited.axis === 'rows'
+    const before = shiftFreeze(
+      state.before,
+      edited.axis,
+      edited.edit,
+      rows ? range.startRow : range.startColumn,
+      rows ? range.endRow : range.endColumn,
+    )
+    if (before === state.before) return empty
+    const target = { unitId: state.unitId, subUnitId: state.sheetId }
+    return {
+      redos: [{ id: HELD_FREEZE_MUTATION, params: { ...target, ...before } }],
+      undos: [{ id: HELD_FREEZE_MUTATION, params: { ...target, ...state.before } }],
+    }
+  }
+  const injector = runtime.univer.__getInjector()
+  // a reopened or newly opened file replaces the workbook: its split is gone
+  // with it, and nothing is put back on the dead unit
+  const unitDisposed = injector.get(IUniverInstanceService).unitDisposed$.subscribe((unit) => {
+    const unitId = unit.getUnitId()
+    for (const [sheetId, restore] of [...restores]) {
+      if (restore.unitId === unitId) restores.delete(sheetId)
+    }
+    if (state?.unitId !== unitId) return
+    state = null
+    wheelRows = 0
+    wheelColumns = 0
+    unmarkedSteps.clear()
+    onChange(false)
+  })
+  const heldMutation = injector.get(ICommandService).registerCommand({
+    id: HELD_FREEZE_MUTATION,
+    type: CommandType.MUTATION,
+    handler: (_accessor, raw) => {
+      const params = (raw ?? {}) as FrozenParams
+      const { unitId, subUnitId } = params
+      if (!unitId || !subUnitId) return false
+      const before = freezeOf(params)
+      if (state?.sheetId === subUnitId) state = { ...state, before }
+      // replayed after the split ended: it is the sheet's freeze again
+      else restores.set(subUnitId, { unitId, before })
+      return true
+    },
+  })
+  const heldInterceptor = injector
+    .get(SheetInterceptorService)
+    .interceptCommand({ getMutations: heldFreezeMoves })
+
   /** the top and left panes' bounds on the canvas, and the canvas itself */
   const paneGeometry = (): {
     canvas: HTMLCanvasElement
@@ -424,7 +534,8 @@ export function installSplit(
   // The wheel over the top or left pane scrolls that pane: captured before
   // Univer's own handler, which would scroll the main pane instead.
   const onWheel = (event: WheelEvent): void => {
-    if (!state) return
+    // Ctrl/Cmd+wheel is the grid's zoom
+    if (!state || event.ctrlKey || event.metaKey) return
     const sheet = activeSheet()
     if (!sheet || sheet.getSheetId() !== state.sheetId) return
     const geometry = paneGeometry()
@@ -434,12 +545,15 @@ export function installSplit(
     const y = event.clientY - bounds.top
     const overTop = inside(geometry.top, x, y) || inside(geometry.corner, x, y)
     const overLeft = inside(geometry.left, x, y) || inside(geometry.corner, x, y)
-    if (!overTop && !overLeft) return
     // vertical travel scrolls the top pane, horizontal (or Shift+wheel) the left one
     const horizontal = event.shiftKey ? event.deltaY : event.deltaX
     const vertical = event.shiftKey ? 0 : event.deltaY
+    const scrollsTop = overTop && vertical !== 0
+    const scrollsLeft = overLeft && horizontal !== 0
+    // the other direction over a pane is the main grid's scroll
+    if (!scrollsTop && !scrollsLeft) return
     let split = state.split
-    if (overTop && vertical !== 0) {
+    if (scrollsTop) {
       wheelRows += vertical
       const notches = Math.trunc(wheelRows / WHEEL_NOTCH)
       if (notches !== 0) {
@@ -447,7 +561,7 @@ export function installSplit(
         split = scrollSplitPane(split, 'rows', notches * WHEEL_ROWS, sheet.getMaxRows() - 1)
       }
     }
-    if (overLeft && horizontal !== 0) {
+    if (scrollsLeft) {
       wheelColumns += horizontal
       const notches = Math.trunc(wheelColumns / WHEEL_NOTCH)
       if (notches !== 0) {
@@ -519,6 +633,9 @@ export function installSplit(
       window.removeEventListener('wheel', onWheel, { capture: true })
       onBefore?.dispose?.()
       onCommand?.dispose?.()
+      unitDisposed.unsubscribe()
+      heldMutation.dispose()
+      heldInterceptor.dispose()
     },
   }
 }

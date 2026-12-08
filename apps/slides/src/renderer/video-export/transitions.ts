@@ -46,6 +46,7 @@ const LINEAR: Easing = (t) => t
 const EASING: Partial<Record<Drawn, Easing>> = {
   fade: EASE,
   push: EASE_OUT,
+  pan: cubicBezier(0.2, 0, 0.36, 1),
   wipe: EASE_OUT,
   split: EASE_OUT,
   shape: EASE_OUT,
@@ -282,7 +283,7 @@ export function drawTransition(
     ctx.save()
     ctx.globalAlpha = 1
     ctx.drawImage(backdrop.prev, 0, 0)
-    ctx.globalAlpha = EASE_IN_OUT(clamp(u))
+    ctx.globalAlpha = (EASING[kind] ?? EASE_IN_OUT)(clamp(u))
     ctx.drawImage(backdrop.next, 0, 0)
     ctx.restore()
   }

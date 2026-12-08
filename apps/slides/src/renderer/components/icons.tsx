@@ -2467,15 +2467,6 @@ export function IconAnimStar(props: IconProps) {
   )
 }
 
-export function IconAnimNone(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <circle cx="12" cy="12" r="7.25" />
-      <path d="M6.9 17.1 17.1 6.9" />
-    </Svg>
-  )
-}
-
 export function IconPathDiagonal(props: IconProps) {
   return (
     <Svg {...props}>

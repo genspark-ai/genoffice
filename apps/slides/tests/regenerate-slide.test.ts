@@ -118,7 +118,7 @@ describe('regenerate_slide', () => {
     expect(r.output).toContain('conversion timeout')
   })
 
-  it('htmlGenerated=true after success (insert ops no longer blocked by the anti-handcrafting gate)', async () => {
+  it('insert ops apply after a page was regenerated', async () => {
     const skill = createSlidesSkill(
       mkAccess([page], {
         regenerateSlide: vi.fn(async () => ({ ok: true })),

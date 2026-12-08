@@ -63,6 +63,49 @@ export function buildFontMenu(
   return menu
 }
 
+const CJK = '\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}\\p{sc=Hangul}'
+const CJK_CHAR = new RegExp(`[${CJK}]`, 'u')
+// CJK text runs on without spaces, so only a letter or digit of a spaced script continues a name
+const WORD_CHAR = `(?![${CJK}])[\\p{L}\\p{N}]`
+
+/**
+ * The menu with the families the request names added, when this machine has them: a font the
+ * user asked for is one of the choices, not one the menu rules out.
+ */
+export function withNamedFamilies(
+  menu: readonly FontOption[],
+  systemFamilies: readonly string[],
+  said: string,
+  lang?: string,
+): FontOption[] {
+  const known = new Set(menu.map((o) => key(o.family)))
+  const named = systemFamilies.filter((family) => {
+    const shortest = CJK_CHAR.test(family) ? 2 : 4
+    if (family.length < shortest || family.startsWith('.') || known.has(key(family))) return false
+    const name = family.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return new RegExp(`(?<!${WORD_CHAR})${name}(?!${WORD_CHAR})`, 'u').test(said)
+  })
+  return [
+    ...menu,
+    ...named.map((family) => ({
+      family,
+      script: scriptOfNamedFamily(family, said, lang),
+      installed: true,
+      catalog: false,
+    })),
+  ]
+}
+
+/** A family outside the built-in lists is read off its name; Han alone takes the script the request reads as, the way the deck's does. */
+function scriptOfNamedFamily(family: string, said: string, lang?: string): FontScript {
+  const listed = scriptOfFamily(family)
+  if (listed !== 'latin' || !CJK_CHAR.test(family)) return listed
+  const own = scriptOfText(family)
+  if (own !== 'sc') return own
+  const around = scriptOfText(said, lang)
+  return around === 'latin' ? scriptOfText(family, lang) : around
+}
+
 function key(name: string): string {
   return name.trim().toLowerCase().replace(/\s+/g, ' ')
 }

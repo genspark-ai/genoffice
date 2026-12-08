@@ -3,8 +3,7 @@
  * points. A stroke is one picture, so erasing part of it replaces the picture
  * with pictures of the pieces left.
  */
-import type { PictureRenderNode } from '@genoffice/pptx-render'
-import { strokeBounds, type InkPoint, type InkStroke } from './ink'
+import { strokeBounds, type InkEntry, type InkPoint, type InkStroke } from './ink'
 
 /** PowerPoint's Eraser menu, in its order */
 export const ERASER_KINDS = ['stroke', 'small', 'medium', 'segment'] as const
@@ -18,13 +17,11 @@ export const ERASER_RADIUS: Record<EraserKind, number> = {
   segment: 6,
 }
 
-export interface InkEntry {
-  node: PictureRenderNode
-  stroke: InkStroke
-}
+export type { InkEntry }
 
-/** The stroke where it sits on the slide now: its points are stored relative to the box it was drawn in. */
-export function pageStroke({ node, stroke }: InkEntry): InkStroke {
+/** The stroke where it sits on the slide now: a stroke picture's points are stored relative to the box it was drawn in. */
+export function pageStroke({ node, stroke, page }: InkEntry): InkStroke {
+  if (page) return page
   const orig = strokeBounds(stroke)
   const sx = node.box.w / (orig.w || 1)
   const sy = node.box.h / (orig.h || 1)
@@ -146,10 +143,9 @@ function inside(p: InkPoint, loop: InkPoint[]): boolean {
 /** Lasso Select: the strokes with most of their length inside the loop drawn round them. */
 export function lassoHits(entries: InkEntry[], loop: InkPoint[]): string[] {
   if (loop.length < 3) return []
-  return entries
-    .filter((entry) => {
-      const points = densify(pageStroke(entry).points)
-      return points.filter((p) => inside(p, loop)).length * 2 > points.length
-    })
-    .map((entry) => entry.node.sourceId)
+  const hits = entries.filter((entry) => {
+    const points = densify(pageStroke(entry).points)
+    return points.filter((p) => inside(p, loop)).length * 2 > points.length
+  })
+  return [...new Set(hits.map((entry) => entry.node.sourceId))]
 }

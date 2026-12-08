@@ -50,6 +50,7 @@ import {
   recordedPPr,
   withPPrChange,
 } from './compare-ppr'
+import { splitContentControlHalves } from './content-control'
 import { NEW_PICTURE_TOKEN_PREFIX, paraMarkRevisionXml, setParaMarkRevision } from './generate'
 import { NOTE_PART_PATH, type NoteKind } from './notes'
 import { parseRels, resolveMainDocumentPath, resolveRelationshipTargetPath } from './parse-package'
@@ -289,6 +290,28 @@ export function compareBlocks(
   return { ...plan, nextRevisionId: ids.peek() }
 }
 
+/** Drops every w:sectPr; a tracked section change nests one inside another. */
+export function withoutSectionBreaks(xml: string): string {
+  const tag = /<(\/?)w:sectPr\b[^>]*?(\/?)>/g
+  let out = ''
+  let depth = 0
+  let kept = 0
+  for (let m = tag.exec(xml); m; m = tag.exec(xml)) {
+    if (m[2]) {
+      if (depth === 0) {
+        out += xml.slice(kept, m.index)
+        kept = tag.lastIndex
+      }
+    } else if (!m[1]) {
+      if (depth === 0) out += xml.slice(kept, m.index)
+      depth++
+    } else if (depth > 0 && --depth === 0) {
+      kept = tag.lastIndex
+    }
+  }
+  return depth > 0 ? xml : out + xml.slice(kept)
+}
+
 function planBody(
   original: ParsedDocFull,
   revised: ParsedDocFull,
@@ -314,6 +337,15 @@ function planBody(
   const aligned = alignUnits(left, right, rules)
 
   const blocks: SaveBlock[] = []
+  const ofOriginal = new WeakSet<SaveBlock>()
+  // a section break of the original names its headers and footers by ids of that package
+  const taken = (block: SaveBlock): SaveBlock => {
+    ofOriginal.add(block)
+    if (block.kind === 'xml') block.xml = withoutSectionBreaks(block.xml)
+    else if (block.kind === 'generated' && block.block.rawPPr)
+      block.block.rawPPr = withoutSectionBreaks(block.block.rawPPr)
+    return block
+  }
   const summary: CompareSummary = {
     insertedParagraphs: 0,
     deletedParagraphs: 0,
@@ -344,7 +376,7 @@ function planBody(
     if (move) {
       if (entry.kind === 'removed') {
         summary.moves++
-        blocks.push(movedBlock(entry.left.block, 'del', move, author, date, ids))
+        blocks.push(taken(movedBlock(entry.left.block, 'del', move, author, date, ids)))
       } else if (entry.kind === 'added') {
         blocks.push(movedBlock(entry.right.block, 'ins', move, author, date, ids))
       }
@@ -567,7 +599,7 @@ function planBody(
       summary.insertedParagraphs++
       summary.deletions++
       summary.insertions++
-      blocks.push(deletedBlock(leftBlock, author, date, ids))
+      blocks.push(taken(deletedBlock(leftBlock, author, date, ids)))
       blocks.push(insertedBlock(rightBlock, author, date, ids))
       continue
     }
@@ -581,12 +613,12 @@ function planBody(
         )
         if (block.rawPPr) block.rawPPr = renumberedParaMark(block.rawPPr, () => ids.take())
         if (!block.runs.some(isTracked)) summary.carried++
-        blocks.push({ kind: 'generated', block })
+        blocks.push(taken({ kind: 'generated', block }))
         continue
       }
       summary.deletedParagraphs++
       summary.deletions++
-      blocks.push(deletedBlock(gone, author, date, ids, keepRevisions ? carry : undefined))
+      blocks.push(taken(deletedBlock(gone, author, date, ids, keepRevisions ? carry : undefined)))
       continue
     }
     const added = entry.right.block
@@ -600,6 +632,7 @@ function planBody(
   }
 
   carry.settle(blocks)
+  settleControls(blocks, (block) => ofOriginal.has(block))
   if (settings.moves) moveFragments(fragments, rules, summary)
   const names = { next: 0 }
   const held = blocks.filter((block) => block.kind === 'xml')
@@ -1955,6 +1988,46 @@ function blockRevision(
 function originalPassthrough(block: Block): SaveBlock {
   if (block.docxIndex !== null) return { kind: 'original', docxIndex: block.docxIndex }
   return { kind: 'generated', block: generatedFrom(block, block.runs ?? []) }
+}
+
+/**
+ * Blocks of the original carry the halves of its content controls: the first
+ * block of a control its opening, the last one its closing. They stay only
+ * where a run of such blocks holds whole controls; a half whose other half the
+ * revised document did not take would leave the control open.
+ */
+function settleControls(blocks: SaveBlock[], fromOriginal: (block: SaveBlock) => boolean): void {
+  const depthOf = (xml: string): number =>
+    xml.split('<w:sdt>').length - xml.split('</w:sdt>').length
+  const halves = (block: SaveBlock): [string, string] => {
+    if (block.kind === 'generated')
+      return [block.block.sdtShell?.openXml ?? '', block.block.sdtShell?.closeXml ?? '']
+    if (block.kind !== 'xml') return ['', '']
+    const { head, tail } = splitContentControlHalves(block.xml)
+    return [head, tail]
+  }
+  for (let start = 0; start < blocks.length;) {
+    let end = start
+    while (end < blocks.length && fromOriginal(blocks[end]!)) end++
+    if (end === start) {
+      start++
+      continue
+    }
+    let depth = 0
+    let whole = true
+    for (const block of blocks.slice(start, end)) {
+      const [open, close] = halves(block)
+      depth += depthOf(open) + depthOf(close)
+      if (depth < 0) whole = false
+    }
+    if (depth !== 0 || !whole) {
+      for (const block of blocks.slice(start, end)) {
+        if (block.kind === 'generated') delete block.block.sdtShell
+        else if (block.kind === 'xml') block.xml = splitContentControlHalves(block.xml).body
+      }
+    }
+    start = end
+  }
 }
 
 /** a block the revised document dropped */

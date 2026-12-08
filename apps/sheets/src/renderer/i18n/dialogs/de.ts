@@ -655,6 +655,7 @@ export const de = {
   dlgPrintCopies: 'Exemplare',
   dlgPrintCollate: 'Sortieren',
   dlgPrintDuplex: 'Beidseitig',
+  dlgPrintDuplexDefault: 'Druckerstandard',
   dlgPrintDuplexOff: 'Aus',
   dlgPrintDuplexLong: 'An langer Kante spiegeln',
   dlgPrintDuplexShort: 'An kurzer Kante spiegeln',

@@ -643,6 +643,7 @@ export const ar = {
   dlgPrintCopies: 'النسخ',
   dlgPrintCollate: 'ترتيب النسخ',
   dlgPrintDuplex: 'طباعة على الوجهين',
+  dlgPrintDuplexDefault: 'الإعداد الافتراضي للطابعة',
   dlgPrintDuplexOff: 'إيقاف',
   dlgPrintDuplexLong: 'قلب على الحافة الطويلة',
   dlgPrintDuplexShort: 'قلب على الحافة القصيرة',

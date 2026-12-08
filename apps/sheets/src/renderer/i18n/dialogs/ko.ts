@@ -642,6 +642,7 @@ export const ko = {
   dlgPrintCopies: '매수',
   dlgPrintCollate: '한 부씩 인쇄',
   dlgPrintDuplex: '양면 인쇄',
+  dlgPrintDuplexDefault: '프린터 기본값',
   dlgPrintDuplexOff: '끄기',
   dlgPrintDuplexLong: '긴 쪽으로 넘김',
   dlgPrintDuplexShort: '짧은 쪽으로 넘김',

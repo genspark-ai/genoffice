@@ -337,7 +337,7 @@ describe('removePersonalInformation', () => {
   })
 
   it('removeDateAndTime saves comments and revisions without dates, as Word does', async () => {
-    // every user file carrying the flag (Word for Mac reviews) has no w:date on a
+    // with the flag set Word (Word for Mac reviews) writes no w:date on a
     // comment or revision; a content control's date picker is document data
     const settingsXml = (dates: boolean) => ({
       path: 'word/settings.xml',

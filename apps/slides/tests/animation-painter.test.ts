@@ -59,7 +59,7 @@ describe('Animation Painter', () => {
       setSelAnim: vi.fn(),
       setStatus: vi.fn(),
       setDirty: vi.fn(),
-      findNodeCtx: () => null,
+      slides: [{ nodes: [] }],
       ...over,
     }) as unknown as ActionCtx
 

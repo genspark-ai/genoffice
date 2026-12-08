@@ -62,6 +62,7 @@ import { CliError, EXIT } from '../result'
 import { readImageSource } from './image-source'
 import { imageSize } from './image-size'
 import { applySectionEdits, pageSetupAccess } from './docx-sections'
+import { COMMENTS_PART, findReplaceInStories, storyEditClash, storyScopes } from './docx-story-text'
 
 /**
  * The Word editing surface lives in the docs renderer (Tiptap document,
@@ -171,6 +172,11 @@ interface SideState {
   /** header / footer / footnote / endnote part XML by zip path, loaded on the first accept_changes / reject_changes */
   revisionParts: Map<string, string> | null
   revisionPartsDirty: Set<string>
+  /** word/comments.xml as a part findReplace left it; null = the package has none */
+  commentsXml?: string | null
+  commentsXmlDirty?: boolean
+  /** part families a findReplace patched as XML in this batch (see storyEditClash) */
+  storyTextEdited: Set<'headers' | 'footers' | 'comments'>
   /** set_properties changes; written into the docProps parts on save */
   properties?: PropertyChanges
   /** remove_parts package scrub applied in the final save pass */
@@ -234,6 +240,7 @@ function sideStateOf(parsed: Parsed): SideState {
     notesDirty: false,
     revisionParts: null,
     revisionPartsDirty: new Set(),
+    storyTextEdited: new Set(),
   }
 }
 
@@ -299,6 +306,8 @@ export async function saveDocument(doc: OpenDocument): Promise<Uint8Array> {
   for (const path of side.revisionPartsDirty) {
     options.partXml = { ...options.partXml, [path]: side.revisionParts!.get(path)! }
   }
+  if (side.commentsXmlDirty && side.commentsXml)
+    options.partXml = { ...options.partXml, [COMMENTS_PART]: side.commentsXml }
   return saveDocx(doc.parsed, sectionEdits.saveBlocks, options)
 }
 
@@ -329,7 +338,7 @@ export async function compareDocxFiles(
 
 const REVISION_PART_RE = /^word\/(?:header\d*|footer\d*|footnotes|endnotes)\.xml$/
 
-async function revisionParts(doc: OpenDocument): Promise<Map<string, string>> {
+export async function revisionParts(doc: OpenDocument): Promise<Map<string, string>> {
   if (doc.side.revisionParts) return doc.side.revisionParts
   const zip = await JSZip.loadAsync(doc.parsed.internal.originalBytes)
   const parts = new Map<string, string>()
@@ -936,6 +945,21 @@ export async function applyDocOps(
   const pageSetup = pageSetupAccess(doc)
   const extras = docExtras(doc)
   const notes = notesAccess(doc)
+  const executeTool = (index: number, name: string, input: Record<string, unknown>) =>
+    doc.mods.tools.executeTool(
+      doc.editor,
+      { id: `genoffice-${index}`, name, input },
+      doc.numIds,
+      opts.trackAuthor ? { author: opts.trackAuthor } : undefined,
+      undefined,
+      null,
+      comments,
+      hf,
+      undefined,
+      pageSetup,
+      extras,
+      notes,
+    )
   for (const [index, op] of ops.entries()) {
     const name = typeof op.op === 'string' ? op.op : ''
     // a rejected op left the document as it was: the executor applies each call whole or not at all
@@ -953,7 +977,31 @@ export async function applyDocOps(
       return true
     }
     let failed = false
-    if (name === 'insert_image' || name === 'insert_picture') {
+    const story = storyScopes(op)
+    const clash = storyEditClash(doc, name)
+    if (clash) {
+      failed = rejected(clash)
+    } else if (story) {
+      const r = story.scopes
+        ? await findReplaceInStories(doc, op, story.scopes, {
+            tracked: !!opts.trackAuthor,
+            validate: (bodyOp) => {
+              const check = doc.mods.ops.executeOps(doc.editor, [bodyOp], { dryRun: true })
+              return check.ok ? null : (check.error ?? 'invalid op')
+            },
+            runBody: async (bodyOp) => {
+              const exec = await executeTool(index, 'apply_ops', { ops: [bodyOp] })
+              return {
+                output: exec.output,
+                error: !!exec.isError,
+                none: /^No matching blocks/i.test(exec.output),
+              }
+            },
+          })
+        : { error: story.error }
+      if (r.error) failed = rejected(r.error)
+      else results.push({ index, op: name, output: r.output! })
+    } else if (name === 'insert_image' || name === 'insert_picture') {
       const r = await insertImage(doc, op, opts, name === 'insert_picture')
       if (r.error) failed = rejected(r.error)
       else results.push({ index, op: name, output: r.output! })
@@ -983,24 +1031,11 @@ export async function applyDocOps(
       else results.push({ index, op: name, output: r.output! })
     } else {
       const call = HTML_TOOLS.has(name)
-        ? { id: `genoffice-${index}`, name, input: htmlToolInput(doc, name, op) }
+        ? { name, input: htmlToolInput(doc, name, op) }
         : SIDE_TOOLS.has(name)
-          ? { id: `genoffice-${index}`, name, input: sideToolInput(doc, name, op) }
-          : { id: `genoffice-${index}`, name: 'apply_ops', input: { ops: [op] } }
-      const exec = await doc.mods.tools.executeTool(
-        doc.editor,
-        call,
-        doc.numIds,
-        opts.trackAuthor ? { author: opts.trackAuthor } : undefined,
-        undefined,
-        null,
-        comments,
-        hf,
-        undefined,
-        pageSetup,
-        extras,
-        notes,
-      )
+          ? { name, input: sideToolInput(doc, name, op) }
+          : { name: 'apply_ops', input: { ops: [op] } }
+      const exec = await executeTool(index, call.name, call.input)
       // the in-app executor reports a target that matched nothing as a soft result; for a
       // scripted batch that is a wrong index, so the op counts as rejected
       if (exec.isError || /^No matching blocks/i.test(exec.output)) failed = rejected(exec.output)
@@ -2094,6 +2129,10 @@ function headerFooterSchema(schema: JsonSchema): JsonSchema {
   return copy
 }
 
+/** The in-app signature knows the body only; the parts are patched here (docx-story-text). */
+const FIND_REPLACE_PARTS_NOTE =
+  'headless, target { scope: "headers" | "footers" | "comments" } or a list such as { scope: ["document", "headers", "footers", "comments"] } also reaches every header and footer part and the comment texts (replies included): the text is edited inside its runs, every other byte of those parts is kept and the result gives occurrences per part; a scope target takes no block selector, and --track does not cover these parts'
+
 /** The engine signatures read `{ op: "name", fields }  // note`; the catalog keeps the two apart. */
 function splitSignature(signature: string): { signature: string; note?: string } {
   const [sig, note] = signature.split(/\s+\/\/\s+/, 2)
@@ -2106,7 +2145,9 @@ export async function docsCatalog(): Promise<{ catalog: OpCatalog; htmlRules: st
   const block: OpEntry[] = mods.ops.opCatalog().map((d) => ({
     op: d.name,
     group: 'block',
-    ...splitSignature(d.signature),
+    ...splitSignature(
+      d.name === 'findReplace' ? `${d.signature}; ${FIND_REPLACE_PARTS_NOTE}` : d.signature,
+    ),
     target: d.target,
     keys: [...d.keys],
   }))

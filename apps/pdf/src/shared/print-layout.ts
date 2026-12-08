@@ -345,13 +345,24 @@ export function bookletSides(
   return sheets
 }
 
+/** The booklet sheets to print out of `sheets`, 1-based inclusive: a range kept from
+ *  a longer selection is held to the sheets there are, From and To in order */
+export function bookletSheetRange(
+  layout: Pick<PrintLayout, 'sheetFrom' | 'sheetTo'>,
+  sheets: number,
+): { from: number; to: number } {
+  const held = (n: number) => Math.min(sheets, Math.max(1, Math.floor(n)))
+  const a = held(layout.sheetFrom ?? 1)
+  const b = held(layout.sheetTo ?? sheets)
+  return { from: Math.min(a, b), to: Math.max(a, b) }
+}
+
 function planBooklet(pages: readonly PageBox[], layout: PrintLayout): PlannedSheet[] {
   if (pages.length === 0) return []
   const sheet = oriented(paperFor(layout, pages[0]!), true)
   const half = sheet.width / 2
   const sides = bookletSides(pages.length, layout.binding)
-  const from = Math.max(1, Math.floor(layout.sheetFrom ?? 1))
-  const to = Math.min(sides.length, Math.floor(layout.sheetTo ?? sides.length))
+  const { from, to } = bookletSheetRange(layout, sides.length)
   const side = (pair: [number, number]): PlannedSheet => {
     const planned: PlannedSheet = {
       width: sheet.width,
@@ -398,17 +409,28 @@ export function posterTiles(
   return { cols, rows, stepX, stepY }
 }
 
+/** The most sheets one poster job tiles into: a small paper under a wide overlap
+ *  leaves a step of a point, and the tiles of a page run into the millions */
+export const MAX_POSTER_SHEETS = 5000
+
 function planPoster(pages: readonly PageBox[], layout: PrintLayout): PlannedSheet[] {
   const out: PlannedSheet[] = []
   const scale = Math.min(Math.max(layout.posterScale, 1), 1000) / 100
   const overlap = Math.max(0, layout.posterOverlap)
-  pages.forEach((page, index) => {
+  const tiled = pages.map((page) => {
     const width = page.width * scale
     const height = page.height * scale
     const landscape =
       layout.orientation === 'auto' ? page.width > page.height : layout.orientation === 'landscape'
     const paper = oriented(paperFor(layout, page), landscape)
-    const { cols, rows, stepX, stepY } = posterTiles(width, height, paper, overlap)
+    return { height, paper, ...posterTiles(width, height, paper, overlap) }
+  })
+  const total = tiled.reduce((sum, t) => sum + t.cols * t.rows, 0)
+  if (total > MAX_POSTER_SHEETS)
+    throw new Error(
+      `the poster would take ${total} sheets; one print holds at most ${MAX_POSTER_SHEETS}`,
+    )
+  tiled.forEach(({ height, paper, cols, rows, stepX, stepY }, index) => {
     // tiles run from the top-left corner, row by row
     for (let row = 0; row < rows; row++) {
       for (let col = 0; col < cols; col++) {
@@ -490,6 +512,15 @@ export function planPrintSheets(pages: readonly PageBox[], layout: PrintLayout):
   const sides = paper.flat()
   if (padding && sides[sides.length - 1] === padding) sides.pop()
   return sides
+}
+
+/** Whether the back pass of a two-sided print by hand carries any page. Poster
+ *  tiles depend on the page sizes, so a poster is taken to have backs. */
+export function backPassPrints(pageCount: number, layout: PrintLayout): boolean {
+  if (layout.mode === 'poster') return true
+  const box = PAPER.A4!
+  const pages = Array.from({ length: pageCount }, () => box)
+  return planPrintSheets(pages, { ...layout, sidePass: 'back' }).some((s) => s.items.length > 0)
 }
 
 /** `sheets` with its groups of `size` in reverse order, each group kept as it was */

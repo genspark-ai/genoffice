@@ -102,6 +102,8 @@ const COMPRESSIBLE_CLOSE = new Set('、。，．」）』】｝〕》〉〗〙')
 /** leading-blank opening brackets */
 const COMPRESSIBLE_OPEN = new Set('「（『【｛〔《〈〖〘')
 const COMPRESSIBLE = new Set([...COMPRESSIBLE_CLOSE, ...COMPRESSIBLE_OPEN])
+/** compressed as well under a zh language; the fullwidth question mark is not (SimSun 14pt probes 2026-12-03) */
+const COMPRESSIBLE_ZH = new Set('\uff1a\uff1b\uff01')
 /** Word's default line-start kinsoku (JIS closers, ASCII closers included) */
 const KINSOKU_CLOSE = new Set([
   ...COMPRESSIBLE_CLOSE,
@@ -240,6 +242,8 @@ interface CharBox {
   from: number
   /** the run's effective East Asian language enables Word's line rules for this glyph */
   ea: boolean
+  /** the paragraph's East Asian language is zh */
+  zh?: boolean
   /** natural advance (layout px), independent of active decorations */
   width: number
   /** inherited letter-spacing (px) included in width */
@@ -254,8 +258,9 @@ interface CharBox {
 
 const shiftShrinks = (r: MeasuredShrink[], d: number) => r.map((s) => ({ ...s, from: s.from + d }))
 
-const isPunct = (c: CharBox) => c.ea && COMPRESSIBLE.has(c.ch)
-const isClose = (c: CharBox) => c.ea && COMPRESSIBLE_CLOSE.has(c.ch)
+const isZhClose = (c: CharBox) => c.zh === true && COMPRESSIBLE_ZH.has(c.ch)
+const isPunct = (c: CharBox) => c.ea && (COMPRESSIBLE.has(c.ch) || isZhClose(c))
+const isClose = (c: CharBox) => c.ea && (COMPRESSIBLE_CLOSE.has(c.ch) || isZhClose(c))
 const isKinsokuClose = (c: CharBox) => c.ea && KINSOKU_CLOSE.has(c.ch)
 
 interface MeasuredShrink {
@@ -294,6 +299,8 @@ export interface ShrinkLineChars {
   hungWidth?: number | null
   /** the chain ends with a stop / closing bracket that may hang */
   candEndsWithStop?: boolean
+  /** natural width of the spaces that end the line: they hang past the margin until a pull puts a character after them */
+  trailSpace?: number
 }
 
 export interface HangLineChars {
@@ -427,27 +434,31 @@ export function decideCjkShrinks(lines: ShrinkLineChars[]): Array<number | null>
     if (line.hungWidth != null) return null
     if (line.avgPunctW <= 0) return null
     const overflow = line.natural - line.avail
+    const trail = line.trailSpace ?? 0
+    const held = overflow - trail
     if (line.punctCount === 0) {
       // the pulled stop is the line's only compressible glyph: it absorbs the
       // whole deficit itself (Word halves it), so the amount lands on the chain
-      if (overflow > NOISE || !line.forced || line.candPunctCount === 0) return null
+      if (held > NOISE || !line.forced || line.candPunctCount === 0) return null
       const deficit = overflow + line.candWidths.reduce((s, w) => s + w, 0)
       if (deficit <= NOISE) return null
       const perGlyph = (deficit + SHRINK_EPS) / line.candPunctCount
       return perGlyph <= FORCED_CAP * line.avgPunctW ? perGlyph : null
     }
     const spread = line.punctCount + (line.openCount ?? 0)
-    if (overflow > NOISE) {
+    if (held > NOISE) {
       // the line already holds characters pulled by a previous round: keep the
       // compression that fits them (recomputed fresh from natural advances)
-      const total = overflow + SHRINK_EPS
+      const total = held + SHRINK_EPS
       return total / line.punctCount <= FORCED_CAP * line.avgPunctW ? total / spread : null
     }
     if (line.candWidths.length === 0) return null
     const deficit = overflow + line.candWidths.reduce((s, w) => s + w, 0)
     if (deficit <= NOISE) return null
     const pool = line.punctCount + line.candPunctCount
-    const capFrac = line.forced ? FORCED_CAP : VOLUNTARY_CAP
+    // a word after spaces comes up as far as half of a lone mark (probes 2026-12-03,
+    // 1 to 6.8pt of a 14pt mark taken, a line without a mark left alone)
+    const capFrac = line.forced || (trail > 0 && pool === 1) ? FORCED_CAP : VOLUNTARY_CAP
     if ((deficit + SHRINK_EPS) / pool > capFrac * line.avgPunctW) return null
     return (deficit + SHRINK_EPS) / spread
   })
@@ -517,7 +528,7 @@ function isCandidate(node: ProseMirrorNode, kana: boolean): boolean {
     if (is) {
       is = false
       for (const ch of text) {
-        if (COMPRESSIBLE.has(ch) || (kana && KANA_CLASS.test(ch))) {
+        if (COMPRESSIBLE.has(ch) || COMPRESSIBLE_ZH.has(ch) || (kana && KANA_CLASS.test(ch))) {
           is = true
           break
         }
@@ -925,6 +936,7 @@ class CjkPunctShrinkView {
         }
       })
     if (bail || chars.length === 0) return []
+    if (/^zh/i.test(paraLang ?? '')) for (const c of chars) c.zh = true
 
     // group into rendered lines
     const lines: CharBox[][] = []
@@ -996,11 +1008,14 @@ class CjkPunctShrinkView {
       // report their own compressed extent, which would ratchet the keep
       // amount — measure those against the paragraph content box instead
       const ragged = !justified || k === lines.length - 1 || brBetween
-      const avail = ragged ? contentW - (k === 0 ? textIndent : 0) : (right - left) / zoom
       // a hung stop keeps its trailing spaces on the line: look past them
       let lastIx = line.length - 1
       while (lastIx > 0 && line[lastIx].ch === ' ') lastIx--
       const last = line[lastIx]
+      const trailSpace = line.slice(lastIx + 1).reduce((s, c) => s + c.width, 0)
+      // spaces hung past the margin say nothing about the room the line has
+      const avail =
+        ragged || trailSpace > 0 ? contentW - (k === 0 ? textIndent : 0) : (right - left) / zoom
       hangModels.push({
         natural,
         avail,
@@ -1020,6 +1035,7 @@ class CjkPunctShrinkView {
         forced,
         hungWidth: isClose(last) && hungDecorated(last) ? last.width : null,
         candEndsWithStop: candLast !== null && isClose(candLast),
+        trailSpace,
       }
     })
 

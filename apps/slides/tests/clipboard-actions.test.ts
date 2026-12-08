@@ -5,7 +5,9 @@ import {
   copySelected,
   cutSelected,
   deleteSelected,
+  duplicateSelected,
   pasteAs,
+  pasteClipboard,
   pasteParagraphs,
 } from '../src/renderer/clipboard-actions'
 import { flushActiveEdit } from '../src/renderer/active-edit'
@@ -235,5 +237,120 @@ describe('Paste Special pastes the clipboard as the one format picked', () => {
     expect(restoreEditSelection).toHaveBeenCalledTimes(2)
     expect(api.nativeClipboard.mock.calls.map((c) => c[0])).toEqual(['paste', 'pasteAndMatchStyle'])
     expect(api.addElement).not.toHaveBeenCalled()
+  })
+})
+
+describe('a member of the group being edited', () => {
+  const box = { x: 10, y: 20, w: 30, h: 40, rotationDeg: 0 }
+  const member = { sourceId: 'm', type: 'shape', box }
+  const group = (flipH = false) => ({
+    sourceId: 'g',
+    type: 'group',
+    box: { x: 100, y: 200, w: 300, h: 400, rotationDeg: 0, flipH },
+    children: [member],
+  })
+  function memberSetup(top = group()) {
+    const pasted = { slide: { nodes: ['after'] }, sourceIds: ['m2'], groupId: 'g2' }
+    const api = {
+      copyElements: vi.fn(async (_op: CopyElementsOp) => 1),
+      copyElementsImage: vi.fn(async () => true),
+      deleteElements: vi.fn(async (_op: DeleteElementsOp) => ({ nodes: [] })),
+      clipboardExternal: vi.fn(async () => ({ kind: 'internal' })),
+      pasteElements: vi.fn(async (_op: unknown): Promise<unknown> => pasted),
+      duplicateElements: vi.fn(async (_op: unknown) => pasted),
+    }
+    vi.stubGlobal('window', { slidesApi: api })
+    const ctx = {
+      current: 0,
+      selectedIds: ['m'],
+      enteredGroupId: 'g',
+      groupIdOf: (id: string) => (id === 'm' ? 'g' : undefined),
+      findNodeCtx: (id: string) =>
+        id === 'm' ? { node: member, groupId: 'g', groups: [top] } : null,
+      slide: { nodes: [top], widthPx: 1280, heightPx: 720 },
+      images: new Map(),
+      setHasClipboard: vi.fn(),
+      setStatus: vi.fn(),
+      applySlide: vi.fn(),
+      setSelectedIds: vi.fn(),
+      setEnteredGroupId: vi.fn(),
+      setEditing: vi.fn(),
+    } as unknown as ActionCtx
+    return { api, ctx, pasted }
+  }
+
+  it('is copied as a member, with a picture of it where it stands on the slide', async () => {
+    const { api, ctx } = memberSetup()
+    vi.mocked(renderSelectionToPngBase64).mockResolvedValue('png')
+    await copySelected(ctx)
+    expect(api.copyElements.mock.calls[0]![0]).toMatchObject({ sourceIds: ['m'], groupId: 'g' })
+    const [from, ids] = vi.mocked(renderSelectionToPngBase64).mock.calls[0]!
+    expect(ids).toEqual(['m'])
+    expect(from.nodes).toHaveLength(1)
+    expect(from.nodes[0]).toMatchObject({ sourceId: 'm', box: { x: 110, y: 220, w: 30, h: 40 } })
+    expect(api.copyElementsImage).toHaveBeenCalled()
+  })
+
+  it('in a mirrored group is copied without the picture', async () => {
+    const { api, ctx } = memberSetup(group(true))
+    await copySelected(ctx)
+    expect(api.copyElements).toHaveBeenCalled()
+    expect(renderSelectionToPngBase64).not.toHaveBeenCalled()
+    expect(api.copyElementsImage).not.toHaveBeenCalled()
+  })
+
+  it('is cut as a member and removed from its group', async () => {
+    const { api, ctx } = memberSetup()
+    await cutSelected(ctx)
+    expect(api.copyElements.mock.calls[0]![0]).toMatchObject({ cut: true, groupId: 'g' })
+    expect(api.deleteElements.mock.calls[0]![0]).toMatchObject({ sourceIds: ['m'], groupId: 'g' })
+  })
+
+  it('is pasted on the slide while a member is still selected: the paste leaves the group', async () => {
+    const { api, ctx } = memberSetup()
+    api.pasteElements.mockResolvedValue({ slide: { nodes: [] }, sourceIds: ['top'] })
+    await pasteClipboard(ctx)
+    expect(api.pasteElements.mock.calls[0]![0]).not.toHaveProperty('groupId')
+    expect(ctx.setEnteredGroupId).toHaveBeenCalledWith(null)
+    expect(ctx.setSelectedIds).toHaveBeenCalledWith(['top'])
+  })
+
+  it('is duplicated into its group: one step on the slide, or the drag turned to the slide', async () => {
+    const { api, ctx } = memberSetup()
+    await duplicateSelected(ctx, ['m'])
+    expect(api.duplicateElements.mock.calls[0]![0]).toEqual({
+      slideIndex: 0,
+      sourceIds: ['m'],
+      dxPx: 16,
+      dyPx: 16,
+      fitWidthPx: expect.any(Number),
+      groupId: 'g',
+    })
+    expect(ctx.setEnteredGroupId).toHaveBeenCalledWith('g2')
+    expect(ctx.setSelectedIds).toHaveBeenCalledWith(['m2'])
+    await duplicateSelected(ctx, ['m'], { dxPx: 5, dyPx: -7, dragged: true })
+    expect(api.duplicateElements.mock.calls[1]![0]).toMatchObject({ dxPx: 5, dyPx: -7 })
+  })
+
+  it('dragged inside a turned group is stepped along the slide, so every copy moves alike', async () => {
+    const turned = group()
+    turned.box.rotationDeg = 90
+    const { api, ctx } = memberSetup(turned)
+    await duplicateSelected(ctx, ['m'], { dxPx: 5, dyPx: -7, dragged: true })
+    const op = api.duplicateElements.mock.calls[0]![0] as { dxPx: number; dyPx: number }
+    expect(op.dxPx).toBeCloseTo(7)
+    expect(op.dyPx).toBeCloseTo(5)
+  })
+
+  it('a top-level duplicate carries no group', async () => {
+    const { api, ctx } = memberSetup()
+    await duplicateSelected({ ...ctx, enteredGroupId: null } as ActionCtx, ['top'], {
+      dxPx: 5,
+      dyPx: 5,
+      dragged: true,
+    })
+    const op = api.duplicateElements.mock.calls[0]![0] as Record<string, unknown>
+    expect(op).toMatchObject({ dxPx: 5, dyPx: 5 })
+    expect(op.groupId).toBeUndefined()
   })
 })

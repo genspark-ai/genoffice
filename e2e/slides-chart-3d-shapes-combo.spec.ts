@@ -291,6 +291,8 @@ for (const size of [
       await shapes.getByRole('radio', { name: 'Cylinder' }).click()
 
       await expect.poll(async () => (await charts(page))[0]?.seamed ?? 0).toBeGreaterThan(20)
+      // the round side runs through many tones, where two boxes and a cap show seven
+      expect((await charts(page))[0]!.colours).toBeGreaterThan(20)
       // the series stays picked and the pane shows its new shape
       await expect.poll(() => picked(page)).toBe('1')
       await expect(

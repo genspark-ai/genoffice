@@ -2,7 +2,7 @@
 import type { RenderNode, ShapeRenderNode } from '@genoffice/pptx-render'
 import type { ElementTarget, MergeShapesMode, TextEffectsPatch } from '../shared/ipc'
 import type { ActionCtx } from './action-context'
-import { isConnectorNode } from './konva-adapter'
+import { isInkNode } from './ink'
 import { selectionTargets } from './selection-targets'
 
 type Sel = Pick<ActionCtx, 'selectedIds' | 'findNodeCtx'>
@@ -25,37 +25,45 @@ export function applyTextEffects(
   })
 }
 
-/** The ids Merge Shapes takes, first selected first; null unless two or more top-level shapes with an outline are selected */
-export function mergeTargets(ctx: Sel): string[] | null {
+const mergeable = (n: RenderNode): boolean =>
+  isShape(n) ? !n.line : n.type === 'picture' && !n.media && !n.model3d && !n.ole && !isInkNode(n)
+
+/**
+ * What Merge Shapes takes, first selected first: two or more top-level shapes or pictures
+ * with an outline. Null for any other selection; a member of a group is never merged.
+ */
+export function mergeTargets(ctx: Sel): { ids: string[] } | null {
   if (ctx.selectedIds.length < 2) return null
   const ok = ctx.selectedIds.every((id) => {
-    const found = ctx.findNodeCtx(id)
-    return !!found && !found.groupId && isShape(found.node) && !found.node.line
+    const f = ctx.findNodeCtx(id)
+    return !!f && !f.groupId && mergeable(f.node)
   })
-  return ok ? ctx.selectedIds : null
+  return ok ? { ids: ctx.selectedIds } : null
 }
 
 export async function mergeShapes(ctx: ActionCtx, mode: MergeShapesMode): Promise<void> {
-  const ids = mergeTargets(ctx)
-  if (!ids) return
+  const targets = mergeTargets(ctx)
+  if (!targets) return
   const slideIndex = ctx.current
-  const r = await window.slidesApi.mergeShapes({ slideIndex, ids, mode })
+  const r = await window.slidesApi.mergeShapes({ slideIndex, ...targets, mode })
   if (!r) return
   ctx.applySlide(slideIndex, r)
-  ctx.setSelectedIds([ids[0]!])
+  ctx.setSelectedIds([targets.ids[0]!])
 }
 
-export function rerouteTargets(ctx: Sel): string[] {
-  return ctx.selectedIds.filter((id) => {
+/** The selected connectors that are joined to a shape at either end */
+export function rerouteTargets(ctx: Sel): ElementTarget[] {
+  return ctx.selectedIds.flatMap((id): ElementTarget[] => {
     const found = ctx.findNodeCtx(id)
-    return !!found && !found.groupId && isConnectorNode(found.node)
+    if (!found || !isShape(found.node) || !found.node.line?.connected) return []
+    return [{ sourceId: id, ...(found.groupId ? { groupId: found.groupId } : {}) }]
   })
 }
 
 export async function rerouteConnectors(ctx: ActionCtx): Promise<void> {
-  const ids = rerouteTargets(ctx)
-  if (!ids.length) return
+  const targets = rerouteTargets(ctx)
+  if (!targets.length) return
   const slideIndex = ctx.current
-  const r = await window.slidesApi.rerouteConnectors({ slideIndex, ids })
+  const r = await window.slidesApi.rerouteConnectors({ slideIndex, targets })
   if (r) ctx.applySlide(slideIndex, r)
 }

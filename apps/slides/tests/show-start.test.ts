@@ -2,12 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ActionCtx, SlideShowState } from '../src/renderer/action-context'
 import type { ShowSetup } from '../src/shared/ipc'
 import {
+  exitSlideShow,
   playCustomShow,
   startPresenterView,
   startRecordShow,
   startRehearseShow,
   startSlideShow,
   switchPresenterToShow,
+  switchShowToPresenter,
 } from '../src/renderer/show-actions'
 
 const setup: ShowSetup = {
@@ -194,5 +196,199 @@ describe('the other ways into a show follow Set Up Show too', () => {
 
     switchPresenterToShow({ ...ctx, presenter: setPresenter.mock.calls[0]![0] }, 0)
     expect(show()).toEqual({ startAt: 0, customOrder: [3, 0], setup: named })
+  })
+
+  it('Use Slide Show inside a custom show a link led to goes on in that custom show', () => {
+    const { ctx, show } = ctxWith({ setPresenter: vi.fn(), setCurrent: vi.fn() })
+    const sequence = {
+      seq: { startAt: 3, customOrder: [3, 1] },
+      frames: [{ seq: { startAt: 0 }, pos: 0, slide: 0, visited: [], back: true }],
+      revealed: [2],
+    }
+    switchPresenterToShow({ ...ctx, presenter: { startAt: 0 } }, 1, sequence)
+    expect(show()).toEqual({ startAt: 1, sequence })
+    switchPresenterToShow({ ...ctx, presenter: { startAt: 0 } }, 1)
+    expect(show()).toEqual({ startAt: 1 })
+    // the order the show began with is kept under the linked show: its end comes back to it
+    switchPresenterToShow({ ...ctx, presenter: { startAt: 0, customOrder: [0, 2] } }, 1, sequence)
+    expect(show()).toEqual({ startAt: 1, customOrder: [0, 2], sequence })
+    const setPresenter = vi.fn()
+    switchShowToPresenter(
+      { ...ctx, setPresenter, slideShow: { startAt: 0, customOrder: [0, 2] } },
+      1,
+      undefined,
+      undefined,
+      sequence,
+    )
+    expect(setPresenter).toHaveBeenCalledWith({ startAt: 1, customOrder: [0, 2], sequence })
+    switchPresenterToShow({ ...ctx, presenter: { startAt: 0, customOrder: [0, 2] } }, 1)
+    expect(show()).toEqual({ startAt: 1 })
+  })
+})
+
+describe('a show started over an open text edit', () => {
+  afterEach(() => {
+    document.body.classList.remove('show-curtain')
+    document.body.innerHTML = ''
+  })
+
+  /** a focused text editor whose blur commits a tick later, as the overlay's does */
+  function typing(over: Partial<ActionCtx> = {}) {
+    const made = ctxWith({
+      editing: { sourceId: 'a' },
+      editingActiveRef: { current: true },
+      ...over,
+    } as Partial<ActionCtx>)
+    const { ctx } = made
+    const committed = { ...ctx, editing: null, slides: [{ typed: true }, {}, {}, {}] }
+    Object.assign(ctx, { latest: () => (ctx.editingActiveRef.current ? ctx : committed) })
+    const editor = document.createElement('div')
+    editor.tabIndex = 0
+    // jsdom does not implement isContentEditable
+    Object.defineProperty(editor, 'isContentEditable', { value: true })
+    editor.addEventListener('blur', () => {
+      setTimeout(() => {
+        ctx.editingActiveRef.current = false
+      }, 10)
+    })
+    document.body.append(editor)
+    editor.focus()
+    return made
+  }
+
+  it('waits for the typed text to be committed, then starts once from the slide it was asked for', async () => {
+    const { ctx, show, setSlideShow } = typing({ current: 2 })
+    startSlideShow(ctx, false)
+    // a second start while the first waits (the key and its menu item both fire)
+    startSlideShow(ctx, false)
+    expect(show()).toBeNull()
+    expect(ctx.editingActiveRef.current).toBe(true)
+
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    expect(setSlideShow).toHaveBeenCalledTimes(1)
+    expect(show()).toEqual({ startAt: 2, customOrder: [1, 2], setup })
+  })
+
+  it('is back in that text edit when the show ends on its slide, and not when it ends elsewhere', async () => {
+    for (const [endsOn, reopened] of [
+      [2, true],
+      [3, false],
+    ] as const) {
+      const startEdit = vi.fn()
+      const { ctx } = typing({ current: 2 })
+      startSlideShow(ctx, false)
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      const after = {
+        ...ctx,
+        editing: null,
+        slideShow: null,
+        current: endsOn,
+        findNodeCtx: () => ({}),
+        startEdit,
+      }
+      Object.assign(ctx, { latest: () => after, setCurrent: vi.fn() })
+      exitSlideShow(ctx, endsOn)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(startEdit.mock.calls).toEqual(reopened ? [['a']] : [])
+    }
+  })
+
+  it('is back in the table cell it was started from, when that cell is still there', async () => {
+    for (const [cells, reopened] of [
+      [[{ row: 1, col: 2 }], true],
+      [[{ row: 0, col: 0 }], false],
+    ] as const) {
+      const setEditingCell = vi.fn()
+      const startEdit = vi.fn()
+      const { ctx } = typing({
+        editing: null,
+        editingCell: { sourceId: 't', row: 1, col: 2 },
+      } as Partial<ActionCtx>)
+      startSlideShow(ctx, false)
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      const after = {
+        ...ctx,
+        editingCell: null,
+        slideShow: null,
+        findNodeCtx: () => ({ node: { type: 'table', cells } }),
+        startEdit,
+        setEditingCell,
+      }
+      Object.assign(ctx, { latest: () => after, setCurrent: vi.fn() })
+      exitSlideShow(ctx, 0)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(setEditingCell.mock.calls).toEqual(
+        reopened ? [[{ sourceId: 't', row: 1, col: 2 }]] : [],
+      )
+      expect(startEdit).not.toHaveBeenCalled()
+    }
+  })
+
+  it('is back in the SmartArt item it was started from, with what was picked in its text', async () => {
+    const item = (): HTMLTextAreaElement => {
+      const el = document.createElement('textarea')
+      el.className = 'smartart-inline-edit'
+      el.dataset.smartartInline = '1.0'
+      el.dataset.smartartSource = 'dgm'
+      el.value = 'Make it'
+      document.body.append(el)
+      return el
+    }
+    const typed = item()
+    typed.focus()
+    typed.setSelectionRange(2, 4)
+    // its blur keeps the text and takes the editor away
+    typed.addEventListener('blur', () => typed.remove())
+    const { ctx, show } = ctxWith({ editingActiveRef: { current: false } } as Partial<ActionCtx>)
+    Object.assign(ctx, { latest: () => ctx })
+    startSlideShow(ctx, false)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(show()).toMatchObject({ startAt: 0 })
+    expect(document.querySelector('.smartart-inline-edit')).toBeNull()
+
+    let reopened: HTMLTextAreaElement | undefined
+    const openSmartArtText = vi.fn(() => {
+      reopened = item()
+      // the editor opens with all its text picked
+      reopened.select()
+    })
+    const startEdit = vi.fn()
+    const after = { ...ctx, slideShow: null, findNodeCtx: () => ({}), startEdit, openSmartArtText }
+    Object.assign(ctx, { latest: () => after, setCurrent: vi.fn() })
+    exitSlideShow(ctx, 0)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(openSmartArtText.mock.calls).toEqual([['dgm', [1, 0]]])
+    expect(startEdit).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(reopened)
+    expect([reopened!.selectionStart, reopened!.selectionEnd]).toEqual([2, 4])
+  })
+
+  it('a show started with no text edit open ends with none', async () => {
+    const startEdit = vi.fn()
+    const { ctx } = ctxWith()
+    startSlideShow(ctx, false)
+    Object.assign(ctx, {
+      latest: () => ({ ...ctx, findNodeCtx: () => ({}), startEdit }),
+      setCurrent: vi.fn(),
+    })
+    exitSlideShow(ctx, 0)
+    await settle()
+    expect(startEdit).not.toHaveBeenCalled()
+  })
+
+  it('does not start when another show began while it waited', async () => {
+    const { ctx, show } = typing()
+    const running = { ...ctx, editing: null, presenter: { startAt: 0 } }
+    Object.assign(ctx, { latest: () => running })
+    startPresenterView(ctx, true)
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    expect(show()).toBeNull()
+    // and the end of that other show does not reopen the edit
+    const startEdit = vi.fn()
+    const after = { ...ctx, editing: null, presenter: null, findNodeCtx: () => ({}), startEdit }
+    Object.assign(ctx, { latest: () => after, setCurrent: vi.fn() })
+    exitSlideShow(ctx, 0)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(startEdit).not.toHaveBeenCalled()
   })
 })

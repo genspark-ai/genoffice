@@ -29,7 +29,7 @@ function withMedia(media: Partial<AiSettings['media']>): AiSettings {
   return { ...base, media: { ...base.media!, ...media } as AiSettings['media'] }
 }
 
-function openaiSettings(apiKey = 'sk-test', imageModel = 'gpt-image-2'): AiSettings {
+function openaiSettings(apiKey = 'sk-test', imageModel = 'gpt-image-2.6-sunburst'): AiSettings {
   const media = defaultAiMediaSettings()
   media.imageProvider = 'openai'
   media.analysisProvider = 'openai'
@@ -112,7 +112,39 @@ describe('media settings', () => {
       imageModel: 'gemini-3-pro-image',
       analysisModel: '',
     })
-    expect(media.providers.openai.imageModel).toBe('gpt-image-2')
+    expect(media.providers.openai.imageModel).toBe('gpt-image-2.6-sunburst')
+  })
+
+  it('falls a saved image model that left the catalog back to the default', () => {
+    const saved = (imageModel: string, baseUrl?: string) =>
+      resolveAiMediaSettings({
+        providers: { openai: { apiKey: 'sk', imageModel, analysisModel: '', baseUrl } },
+      } as never).providers.openai.imageModel
+    for (const retired of ['gpt-image-1', 'gpt-image-1.5', 'gpt-image-1-mini', 'dall-e-3']) {
+      expect(saved(retired)).toBe('gpt-image-2.6-sunburst')
+    }
+    expect(saved('gpt-image-2')).toBe('gpt-image-2')
+    expect(saved('gpt-image-2.5-flare')).toBe('gpt-image-2.5-flare')
+    expect(saved('gpt-image-1', 'https://proxy.example/v1')).toBe('gpt-image-1')
+    expect(
+      resolveAiMediaSettings({
+        providers: { custom: { apiKey: '', imageModel: 'flux', analysisModel: '', baseUrl: 'x' } },
+      } as never).providers.custom.imageModel,
+    ).toBe('flux')
+  })
+
+  it('sends no input_fidelity on a GPT Image 2.6 edit', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ data: [{ b64_json: PNG_B64 }] }))
+    vi.stubGlobal('fetch', fetchMock)
+    await generateImageWithProvider(
+      'openai',
+      { apiKey: 'sk-1', imageModel: 'gpt-image-2.6-sunburst', analysisModel: '' },
+      { prompt: 'recolor', references: [{ bytes: PNG, mime: 'image/png' }] },
+    )
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    const keys: string[] = []
+    ;(init.body as FormData).forEach((_value, key) => keys.push(key))
+    expect(keys.sort()).toEqual(['image', 'model', 'prompt'])
   })
 
   it('tolerates non-string values in a hand-edited settings file', () => {
@@ -123,7 +155,7 @@ describe('media settings', () => {
     } as never)
     expect(media.providers.openai.apiKey).toBe('')
     expect(media.providers.openai.baseUrl).toBe('')
-    expect(media.providers.openai.imageModel).toBe('gpt-image-2')
+    expect(media.providers.openai.imageModel).toBe('gpt-image-2.6-sunburst')
   })
 
   it('activates a BYOK media provider per capability, only when usable and capable', () => {
@@ -255,7 +287,7 @@ describe('generateImageWithProvider', () => {
     vi.stubGlobal('fetch', fetchMock)
     await generateImageWithProvider(
       'openai',
-      { apiKey: 'sk-1', imageModel: 'gpt-image-1', analysisModel: '' },
+      { apiKey: 'sk-1', imageModel: 'gpt-image-2.6-sunburst', analysisModel: '' },
       { prompt: 'a red icon', transparent: true },
     )
     let body = JSON.parse(
@@ -280,7 +312,7 @@ describe('generateImageWithProvider', () => {
     vi.stubGlobal('fetch', fetchMock)
     await generateImageWithProvider(
       'openai',
-      { apiKey: 'sk-1', imageModel: 'gpt-image-1', analysisModel: '' },
+      { apiKey: 'sk-1', imageModel: 'gpt-image-2.6-sunburst', analysisModel: '' },
       {
         prompt: 'isolate the icon',
         references: [{ bytes: PNG, mime: 'image/png' }],

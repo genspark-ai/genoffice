@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
-import { addDiagram, createBlankPptx, openPptx, savePptx } from '@genoffice/pptx-engine'
+import {
+  addDiagram,
+  createBlankPptx,
+  editDiagramNode,
+  openPptx,
+  savePptx,
+  type PassthroughElement,
+} from '@genoffice/pptx-engine'
 import { buildRenderSlide } from '@genoffice/pptx-render'
 import { renderSlideToSvg } from '../src/renderer/export-svg'
 import type { GroupRenderNode, RenderNode } from '@genoffice/pptx-render'
@@ -11,11 +18,12 @@ import { fontTargets, selectionNodes } from '../src/renderer/selection-targets'
 import {
   actionTarget,
   canSmartArtAction,
+  canSmartArtBranch,
   changeLayoutChoices,
   colorChoiceLabel,
   colorChoiceSwatches,
   diagramOf,
-  emptySmartArtFirstLines,
+  emptySmartArtLines,
   emptySmartArtNodes,
   smartArtInlineTarget,
   galleryLayoutOf,
@@ -27,7 +35,6 @@ import {
   smartArtNodeAction,
   smartArtNodeAt,
   smartArtQuickStyle,
-  takesDirection,
 } from '../src/renderer/smartart-design'
 import { tabStops } from '../src/renderer/tab-walk'
 import { REAL_DIAGRAM_LAYOUTS } from '../../../packages/pptx-engine/src/smartart-layout'
@@ -133,17 +140,24 @@ describe('the item picked inside a real diagram', () => {
     const frame = { box: { x: 0, y: 50, w: 200, h: 100 } }
     // the item's own line is the first, empty; a line's top counts from inside the insets
     expect(
-      emptySmartArtFirstLines(shared([frame, textShape([line(0, ''), line(24, 'Detail')])])),
+      emptySmartArtLines(shared([frame, textShape([line(0, ''), line(24, 'Detail')])])),
     ).toEqual([{ x: 16, y: 64, w: 168, h: 24, align: 'left', fontSize: 20 }])
     // an item with text of its own, a first line that is not empty, or no text shape: no prompt
     expect(
-      emptySmartArtFirstLines(
-        shared([frame, textShape([line(0, ''), line(24, 'Detail')])], 'Plan'),
-      ),
+      emptySmartArtLines(shared([frame, textShape([line(0, ''), line(24, 'Detail')])], 'Plan')),
     ).toEqual([])
-    expect(emptySmartArtFirstLines(shared([frame, textShape([line(0, 'Detail')])]))).toEqual([])
-    expect(emptySmartArtFirstLines(shared([frame]))).toEqual([])
-    expect(emptySmartArtFirstLines(null)).toEqual([])
+    expect(emptySmartArtLines(shared([frame, textShape([line(0, 'Detail')])]))).toEqual([])
+    expect(emptySmartArtLines(shared([frame]))).toEqual([])
+    expect(emptySmartArtLines(null)).toEqual([])
+    // an empty item under it has the prompt on its own line too, after its bullet
+    const under = shared(
+      [frame, textShape([line(0, 'Plan'), { ...line(24, ''), marLPx: 18 }, line(48, 'Detail')])],
+      'Plan',
+    )
+    under.smartArt.items[0]!.children = [{ text: '' }, { text: 'Detail' }]
+    expect(emptySmartArtLines(under)).toEqual([
+      { x: 34, y: 88, w: 150, h: 24, align: 'left', fontSize: 20 },
+    ])
   })
 
   it('edits an item where it stands only when its text has a shape of its own, upright', () => {
@@ -262,6 +276,37 @@ describe('the item picked inside a real diagram', () => {
       box: { x: 116, y: 78, w: 168, h: 72 },
     })
     expect(smartArtInlineTarget(two, [0])).toMatchObject({ path: [0], box: { y: 54, h: 24 } })
+    // a line of the shape named by its own place: where an item demoted into it is edited on
+    expect(smartArtInlineTarget(node, [0, 1])).toMatchObject({
+      path: [0, 1],
+      id: 'c',
+      text: 'Budget',
+      box: { x: 116, y: 126, w: 168, h: 24 },
+    })
+    expect(smartArtInlineTarget(node, [0, 5])).toBeNull()
+    expect(smartArtInlineTarget(odd, [0, 0])).toBeNull()
+  })
+
+  it('an item demoted into the shape of the one before it is found there, and one added empty has its prompt and is kept in the file', async () => {
+    const opened = await openPptx(await createBlankPptx())
+    addDiagram(opened, 0, {
+      layout: 'basicProcess',
+      items: ['One', 'Two', 'Six'],
+      offset: { x: 914400, y: 914400, cx: 6096000, cy: 1828800 },
+    })
+    const frame = opened.deck.slides[0]!.elements.find(
+      (e) => e.type === 'passthrough' && e.kind === 'smartart',
+    ) as PassthroughElement
+    expect(editDiagramNode(opened, 0, frame.id, 'demote', [1])?.path).toEqual([0, 0])
+    expect(editDiagramNode(opened, 0, frame.id, 'addAfter', [0, 0])?.path).toEqual([0, 1])
+    const { deck } = await openPptx(await savePptx(opened))
+    const slide = buildRenderSlide(deck.slides[0]!, deck.size, { fitWidthPx: 1280 })
+    const drawn = diagramOf(slide.nodes.find((n) => n.type === 'group' && n.smartArt))!
+    expect(outlineLines(drawn.smartArt.items).map((l) => l.text)).toEqual(['One', 'Two', '', 'Six'])
+    expect(smartArtInlineTarget(drawn, [0, 0])).toMatchObject({ path: [0, 0], text: 'Two' })
+    expect(smartArtInlineTarget(drawn, [0, 1])).toMatchObject({ path: [0, 1], text: '' })
+    expect(emptySmartArtLines(drawn)).toHaveLength(1)
+    expect(emptySmartArtNodes(drawn)).toEqual([])
   })
 
   it('finds the item under a point, and none between two shapes', () => {
@@ -306,8 +351,7 @@ describe('the item picked inside a real diagram', () => {
     expect(canSmartArtAction(chart, at([0, 0]), 'addBelow')).toBe(true)
     expect(canSmartArtAction(chart, at([0]), 'addAssistant')).toBe(true)
     expect(canSmartArtAction(node, at([0]), 'addAssistant')).toBe(false)
-    // an assistant at the deepest level still takes another assistant beside it: the answer
-    // is the edit's, which knows the assistants by their ids
+    // the answer is the edit's, which knows the assistants by their ids
     const deep = {
       ...node,
       smartArt: {
@@ -328,7 +372,9 @@ describe('the item picked inside a real diagram', () => {
         assts: ['e'],
       },
     }
-    expect(canSmartArtAction(deep, at([0, 0, 0, 0, 0]), 'addAssistant')).toBe(true)
+    // at the deepest level an assistant takes nothing under it: no assistant, no shape below
+    expect(canSmartArtAction(deep, at([0, 0, 0, 0, 0]), 'addAssistant')).toBe(false)
+    expect(canSmartArtAction(deep, at([0, 0, 0, 0, 0]), 'addAfter')).toBe(true)
     expect(canSmartArtAction(deep, at([0, 0, 0, 0, 0]), 'addBelow')).toBe(false)
     expect(
       canSmartArtAction(
@@ -337,14 +383,15 @@ describe('the item picked inside a real diagram', () => {
         'addAssistant',
       ),
     ).toBe(false)
-    // a diagram kept to its text takes neither an assistant nor a direction
+    // a diagram kept to its text takes neither an assistant nor a Layout of its boxes
     const kept = { ...chart, smartArt: { ...chart.smartArt, textOnly: true as const } }
     expect(canSmartArtAction(kept, at([0]), 'addAssistant')).toBe(false)
-    expect(takesDirection(kept)).toBe(false)
-    expect(takesDirection(node)).toBe(true)
-    const laidAs = (layout: string) => ({ ...node, smartArt: { ...node.smartArt, layout } })
-    expect(takesDirection(laidAs('pyramidList'))).toBe(true)
-    expect(takesDirection(laidAs('basicPyramid'))).toBe(false)
+    expect(canSmartArtBranch(kept, at([0]))).toBe(false)
+    // Layout is for any box picked in an Organization Chart: a leaf and an assistant too
+    expect(canSmartArtBranch(chart, at([0]))).toBe(true)
+    expect(canSmartArtBranch(chart, at([0, 0]))).toBe(true)
+    expect(canSmartArtBranch(chart, null)).toBe(false)
+    expect(canSmartArtBranch(node, at([0]))).toBe(false)
     expect(canSmartArtAction(null, at([0]), 'addAfter')).toBe(false)
   })
 

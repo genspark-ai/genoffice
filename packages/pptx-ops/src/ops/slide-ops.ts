@@ -74,8 +74,6 @@ import {
   setSlideSize,
   setSlideTransition,
   setSlideTransitionOptions,
-  elementSpid,
-  matchesElementRef,
   ANIM_EFFECTS,
   ANIM_TRIGGERS,
   resolveTransitionKind,
@@ -93,6 +91,7 @@ import {
   register,
   requireFinite,
   requireHexColor,
+  resolveAnimTarget,
   resolveSlide,
   slideDurableId,
   type Op,
@@ -630,6 +629,8 @@ register({
 const targetsOnly = (presetXml: string, spid: number): boolean =>
   [...presetXml.matchAll(/<p:spTgt\s[^>]*\bspid="(\d+)"/g)].every((m) => Number(m[1]) === spid)
 
+const groupRef = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined)
+
 // sourceId → spid mapping happens here (model concern): animations address
 // shapes by spid in <p:timing>, but callers speak element ids.
 register({
@@ -679,23 +680,24 @@ register({
     const anims: SlideAnimation[] = []
     const unresolved: string[] = []
     for (const raw of op.items as Array<Record<string, unknown>>) {
-      // Refs resolve like every other op — durable e_<guid8>/e_<cNvPr id> included.
+      // Refs resolve like every other op — durable e_<guid8>/e_<cNvPr id> included,
+      // and a member of a group by its top-level group's id.
       // Silent dropping is not an option: a full-replace op that drops every item
       // would wipe the slide's existing animations while reporting success.
-      const el = slide.elements.find((x) => matchesElementRef(x, String(raw.sourceId)))
-      const spid = el ? elementSpid(el) : null
-      if (spid == null) {
+      const target = resolveAnimTarget(slide, String(raw.sourceId), groupRef(raw.groupId))
+      if (!target) {
         unresolved.push(String(raw.sourceId))
         continue
       }
+      const { spid, el } = target
       let triggerSpid: number | null = null
       if (raw.triggerId != null) {
-        const by = slide.elements.find((x) => matchesElementRef(x, String(raw.triggerId)))
-        triggerSpid = by ? elementSpid(by) : null
-        if (triggerSpid == null) {
+        const by = resolveAnimTarget(slide, String(raw.triggerId), groupRef(raw.triggerGroupId))
+        if (!by) {
           unresolved.push(String(raw.triggerId))
           continue
         }
+        triggerSpid = by.spid
       }
       anims.push({
         spid,
@@ -707,20 +709,22 @@ register({
           ? { motionPath: raw.motionPath as SlideAnimation['motionPath'] }
           : {}),
         ...(typeof raw.pathPreset === 'number' ? { pathPreset: raw.pathPreset } : {}),
+        ...(raw.pathLocked === true ? { pathLocked: true } : {}),
         ...(raw.paragraph != null ? { paragraph: raw.paragraph as number } : {}),
         ...(typeof raw.direction === 'string'
           ? { direction: raw.direction as SlideAnimation['direction'] }
           : {}),
+        ...(typeof raw.variant === 'string' && raw.variant ? { variant: raw.variant } : {}),
         ...(typeof raw.presetXml === 'string' && targetsOnly(raw.presetXml, spid)
           ? { presetXml: raw.presetXml }
           : {}),
-        ...(el!.type === 'picture' && el!.media ? { mediaKind: el!.media.kind } : {}),
+        ...(el?.type === 'picture' && el.media ? { mediaKind: el.media.kind } : {}),
         ...(triggerSpid != null ? { triggerSpid } : {}),
       })
     }
     if (unresolved.length) {
       throw new GuidedError(
-        `op "setAnimations": no element ${unresolved.map((u) => `"${u}"`).join(', ')} on the slide. Available: [${slide.elements.map((x) => x.id).join(', ')}].`,
+        `op "setAnimations": no element ${unresolved.map((u) => `"${u}"`).join(', ')} on the slide. Available: [${slide.elements.map((x) => x.id).join(', ')}]; a member of a group takes "groupId" (or "triggerGroupId"): the top-level group's id.`,
       )
     }
     setSlideAnimations(slide, anims)

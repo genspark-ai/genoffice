@@ -652,6 +652,7 @@ export const pl = {
   dlgPrintCopies: 'Kopie',
   dlgPrintCollate: 'Sortuj',
   dlgPrintDuplex: 'Dwustronnie',
+  dlgPrintDuplexDefault: 'Domyślne ustawienie drukarki',
   dlgPrintDuplexOff: 'Wyłączone',
   dlgPrintDuplexLong: 'Odwróć wzdłuż dłuższej krawędzi',
   dlgPrintDuplexShort: 'Odwróć wzdłuż krótszej krawędzi',

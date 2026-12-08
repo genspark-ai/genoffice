@@ -1,8 +1,11 @@
 import type { RenderNode } from '@genoffice/pptx-render'
 
-/** 'mixed' = multi-select spanning pictures/groups: only selection-wide commands (outline) apply */
+/**
+ * 'pictures' = several pictures, 'mixed' = pictures with shapes or groups: only
+ * selection-wide commands (outline) apply
+ */
 export type ContextElementType =
-  'table' | 'chart' | 'picture' | 'model3d' | 'shape' | 'textShape' | 'mixed' | null
+  'table' | 'chart' | 'picture' | 'model3d' | 'shape' | 'textShape' | 'pictures' | 'mixed' | null
 export type ContextTab =
   | 'tableDesign'
   | 'tableLayout'
@@ -48,7 +51,8 @@ export function contextElementTypeForNode(node: RenderNode): ContextElementType 
 /**
  * A multiple selection: shapes, text boxes and groups get the shape tools (each pick reaches
  * every shape and the members of each group); one with a picture in it keeps the picture
- * tools as 'mixed', where the outline spans the selection and picture-only tools stay off.
+ * tools, where the outline spans the selection and picture-only tools stay off: 'pictures'
+ * when it holds nothing else, 'mixed' when a shape or group is selected with them.
  */
 export function contextElementTypeForNodes(
   nodes: ReadonlyArray<RenderNode | undefined>,
@@ -56,6 +60,7 @@ export function contextElementTypeForNodes(
   if (nodes.length < 2) return null
   if (nodes.every((n) => !!n && (isShapeNode(n) || n.type === 'group')))
     return nodes.some((n) => nodeHasVisibleText(n!)) ? 'textShape' : 'shape'
+  if (nodes.every((n) => n?.type === 'picture')) return 'pictures'
   if (nodes.every((n) => n && (isShapeNode(n) || n.type === 'picture' || n.type === 'group')))
     return 'mixed'
   return null
@@ -67,7 +72,7 @@ export function contextTabForElement(type: ContextElementType): ContextTab | nul
   if (type === 'model3d') return 'model3dFormat'
   // Mixed selections use picture-format: its outline command spans the whole
   // selection while picture-only tools (crop/transparency) stay disabled
-  if (type === 'picture' || type === 'mixed') return 'pictureFormat'
+  if (type === 'picture' || type === 'pictures' || type === 'mixed') return 'pictureFormat'
   if (type === 'shape' || type === 'textShape') return 'shapeFormat'
   return null
 }
@@ -91,5 +96,7 @@ export function contextualTabFor(node: RenderNode): ContextTab | null {
 export function contextTabsForElement(type: ContextElementType): ContextTab[] {
   const tab = contextTabForElement(type)
   if (!tab) return []
+  // shapes selected with pictures have both format tabs, as in PowerPoint
+  if (type === 'mixed') return ['shapeFormat', tab]
   return tab === 'tableDesign' ? ['tableDesign', 'tableLayout'] : [tab]
 }

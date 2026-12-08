@@ -12,6 +12,8 @@ const HEADING_RE = /^(#{1,6})\s+(.+?)\s*#*\s*$/
 const FENCE_RE = /^ {0,3}(`{3,}|~{3,})/
 const TRAILING_ID_RE = /(?:^|\s)\^([A-Za-z0-9-]+)\s*$/
 const LONE_ID_RE = /^\^([A-Za-z0-9-]+)\s*$/
+// an empty `<a id>` is a place to land, not heading text
+const EMPTY_ANCHOR_RE = /<a\s+(?:id|name)="[^"]*">\s*<\/a>/gi
 
 /** each kind is capped on its own, so a heading-heavy file still shows its blocks */
 export const MAX_HEAD_ENTRIES_PER_KIND = 200
@@ -71,7 +73,10 @@ export function parseWikiHeads(raw: string): WikiHeadEntry[] {
       // by its text, the marker is a block id on the heading (a heading is
       // a textblock, and both the resolver and the writer treat it so)
       const marker = TRAILING_ID_RE.exec(heading[2]!)
-      const text = heading[2]!.replace(/\s*\^[A-Za-z0-9-]+\s*$/, '').trim()
+      const text = heading[2]!
+        .replace(EMPTY_ANCHOR_RE, '')
+        .replace(/\s*\^[A-Za-z0-9-]+\s*$/, '')
+        .trim()
       if (text) {
         if (headings < MAX_HEAD_ENTRIES_PER_KIND) {
           out.push({ kind: 'heading', text, level: heading[1]!.length })

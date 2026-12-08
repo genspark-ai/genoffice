@@ -21,7 +21,10 @@
  */
 import { NAMED_ACTIONS } from '@genoffice/pptx-engine'
 import {
+  cNvPrIdsInXml,
   elementDurableId,
+  elementSpid,
+  findGroupMember,
   groupChildDurableId,
   listMasterParts,
   pageMasterPath,
@@ -388,20 +391,53 @@ export function resolveGroup(op: Op, slideIdx: number, groups: SlideElement[]): 
   return grp.id
 }
 
-/** Group-child references may be durable too: translate to the child's parse-time
-    id (what the engine matches) by walking the group's children. Unknown refs pass
-    through unchanged — the engine call then fails with its own guided error. */
+/** Group-member references may be durable too: translate to the member's parse-time
+    id (what the engine matches) by walking the group's members, through the groups
+    inside it. Unknown refs pass through unchanged — the engine call then fails with
+    its own guided error. */
 export function resolveGroupChildId(slide: Slide, groupId: string, ref: string): string {
   const grp = slide.elements.find((x) => x.id === groupId && x.type === 'group')
-  const children = (grp as { children?: SlideElement[] } | undefined)?.children
-  const child = children?.find(
-    (c) =>
-      c.id === ref ||
-      (grp && groupChildDurableId(grp, c) === ref) ||
-      // nvId form: what children showed before creationId continuity landed
-      elementDurableId(c) === ref,
-  )
+  const find = (children: SlideElement[] | undefined): SlideElement | undefined => {
+    for (const c of children ?? []) {
+      if (
+        c.id === ref ||
+        (grp && groupChildDurableId(grp, c) === ref) ||
+        // nvId form: what children showed before creationId continuity landed
+        elementDurableId(c) === ref
+      )
+        return c
+      const below = find((c as { children?: SlideElement[] }).children)
+      if (below) return below
+    }
+    return undefined
+  }
+  const child = find((grp as { children?: SlideElement[] } | undefined)?.children)
   return child ? child.id : ref
+}
+
+/**
+ * The shape id an animation names for an object: a top-level element, or with `group`
+ * (the top-level group's id) a member of that group at any depth. A member the model
+ * leaves out because it is hidden is named `nv:<cNvPr id>`, as the Selection Pane does.
+ */
+export function resolveAnimTarget(
+  slide: Slide,
+  ref: string,
+  group?: string,
+): { spid: number; el: SlideElement | null } | null {
+  if (!group) {
+    const el = slide.elements.find((x) => matchesElementRef(x, ref))
+    const spid = el ? elementSpid(el) : null
+    return el && spid != null ? { spid, el } : null
+  }
+  const grp = slide.elements.find((g) => g.type === 'group' && matchesElementRef(g, group))
+  if (!grp) return null
+  const el = findGroupMember(slide, grp.id, resolveGroupChildId(slide, grp.id, ref))?.chain.at(-1)
+  if (el?.nvId != null) return { spid: Number(el.nvId), el }
+  const held = /^nv:(\d+)$/.exec(ref)
+  if (!held || Number(held[1]) === elementSpid(grp)) return null
+  const spid = Number(held[1])
+  return cNvPrIdsInXml(grp.anchor.originalXml).has(spid) ? { spid, el: null } : null
 }
 
 /** A `link` value: url / slide / named show action, or null to remove. */

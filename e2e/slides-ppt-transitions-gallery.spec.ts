@@ -499,11 +499,65 @@ test('Animations: Fly In from a corner, Sequence for a text box, AutoPreview und
     await expect(menuRows(page)).toHaveCount(0)
     // undo, redo and the save in between can let go of the selection
     await selectObject(page)
+    // a gallery effect joins the ones the shape has, as in PowerPoint for Mac
     await pickEntrance(page, 'Fade')
     await expect
       .poll(async () => (await anims()).map((a) => a[0]))
-      .toEqual(['fade', 'fade', 'fade'])
+      .toEqual(['flyIn', 'flyIn', 'flyIn', 'fade', 'fade', 'fade'])
     await expect(page.locator('.anim-preview-overlay')).toHaveCount(0)
+
+    // PowerPoint gives a new effect on a shape built By Paragraph its paragraphs All at Once
+    await openEffectOptions(page, 'animAdvanced')
+    await menuRows(page)
+      .filter({ hasText: /^By Paragraph$/ })
+      .click()
+    await expect
+      .poll(async () => (await anims()).map((a) => a[3]))
+      .toEqual(Array(6).fill('onClick'))
+    // the effect just changed is the selected one: with its shape selected again a pick is added
+    await selectObject(page)
+    await pickEntrance(page, 'Appear')
+    await expect
+      .poll(async () => (await anims()).slice(6).map((a) => [a[0], a[2], a[3]]))
+      .toEqual([
+        ['appear', 0, 'onClick'],
+        ['appear', 1, 'withPrev'],
+        ['appear', 2, 'withPrev'],
+      ])
+
+    // the Animation Pane lists an effect laid out by paragraph as one line until it is opened
+    const pane = await ribbonControl(
+      page,
+      'animAdvanced',
+      page.locator('.ribbon-body button').filter({ hasText: /^Animation Pane$/ }),
+    )
+    await pane.click({ timeout: 15_000 })
+    const rows = page.locator('.anim-row')
+    await expect(rows).toHaveCount(3)
+    await expect(rows.locator('.anim-row-target')).toHaveText(Array(3).fill(/^(?!.*paragraph)/))
+    const twisty = rows.nth(0).locator('button.anim-row-twisty')
+    await expect(twisty).toHaveAttribute('aria-expanded', 'false')
+    await twisty.click({ timeout: 15_000 })
+    await expect(rows).toHaveCount(5)
+    await expect(rows.nth(0).locator('button.anim-row-twisty')).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    )
+    await expect(rows.nth(2).locator('.anim-row-target')).toContainText('paragraph 3')
+    await page.screenshot({
+      path: 'e2e/artifacts/screenshots/slides-animation-pane-paragraphs.png',
+    })
+
+    // a folded line is picked and removed with all its steps
+    await rows.nth(0).locator('button.anim-row-twisty').click({ timeout: 15_000 })
+    await expect(rows).toHaveCount(3)
+    await rows.nth(1).click({ timeout: 15_000 })
+    await expect(page.locator('.anim-row.selected')).toHaveCount(1)
+    await page.keyboard.press('Delete')
+    await expect
+      .poll(async () => (await anims()).map((a) => a[0]))
+      .toEqual(['flyIn', 'flyIn', 'flyIn', 'appear', 'appear', 'appear'])
+    await expect(rows).toHaveCount(2)
   } finally {
     await endDeck(app, dir)
   }

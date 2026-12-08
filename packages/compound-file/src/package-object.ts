@@ -87,19 +87,30 @@ export function writePackageObject(file: PackagedFile): Uint8Array {
   return new Uint8Array(CFB.write(cfb, { type: 'buffer' }) as Uint8Array)
 }
 
-/** The file a Package object carries; null when the bytes are not such an object. */
-export function readPackageObject(bytes: Uint8Array, maxBytes: number): PackagedFile | null {
+interface NativeLayout {
+  cfb: CFB.CFB$Container
+  entry: CFB.CFB$Entry
+  stream: Uint8Array
+  /** where the u32 length of the file sits; the file follows it */
+  sizeAt: number
+  size: number
+  label: string
+  source: string
+}
+
+function nativeLayout(bytes: Uint8Array, maxBytes: number): NativeLayout | null {
   if (bytes.length > maxBytes || !hasOle2Signature(bytes)) return null
-  let stream: Uint8Array | undefined
+  let cfb: CFB.CFB$Container
+  let entry: CFB.CFB$Entry | undefined
   try {
-    const cfb = CFB.read(bytes, { type: 'buffer' })
-    const entry = cfb.FileIndex.find((e) => e.type === 2 && e.name === NATIVE)
-    const content = entry?.content as Uint8Array | number[] | undefined
-    stream = content ? Uint8Array.from(content) : undefined
+    cfb = CFB.read(bytes, { type: 'buffer' })
+    entry = cfb.FileIndex.find((e) => e.type === 2 && e.name === NATIVE)
   } catch {
     return null
   }
-  if (!stream || stream.length < 12) return null
+  const content = entry?.content as Uint8Array | number[] | undefined
+  const stream = content ? Uint8Array.from(content) : undefined
+  if (!entry || !stream || stream.length < 12) return null
   const view = new DataView(stream.buffer, stream.byteOffset, stream.byteLength)
   let at = 6
   const text = (): string | null => {
@@ -117,10 +128,19 @@ export function readPackageObject(bytes: Uint8Array, maxBytes: number): Packaged
   at += 4 + tempLength
   if (at + 4 > stream.length) return null
   const size = view.getUint32(at, true)
-  at += 4
-  if (at + size > stream.length) return null
-  const data = stream.slice(at, at + size)
-  at += size
+  if (at + 4 + size > stream.length) return null
+  return { cfb, entry, stream, sizeAt: at, size, label, source }
+}
+
+/** The file a Package object carries; null when the bytes are not such an object. */
+export function readPackageObject(bytes: Uint8Array, maxBytes: number): PackagedFile | null {
+  const found = nativeLayout(bytes, maxBytes)
+  if (!found) return null
+  const { stream, label, source } = found
+  const view = new DataView(stream.buffer, stream.byteOffset, stream.byteLength)
+  let at = found.sizeAt + 4
+  const data = stream.slice(at, at + found.size)
+  at += found.size
   // names in full follow when the code page could not hold them: command, label, path
   const wideAt = (): string | null => {
     if (at + 4 > stream.length) return null
@@ -135,4 +155,33 @@ export function readPackageObject(bytes: Uint8Array, maxBytes: number): Packaged
   const fullLabel = wideAt()
   const fileName = baseName(fullLabel || label || source).replace(/\0/g, '')
   return fileName ? { fileName, data } : null
+}
+
+/**
+ * The Package object with the file it carries replaced by `data`: the names and
+ * paths recorded with the file and every other stream stay, the two lengths
+ * follow the new file. Null when the bytes are not such an object.
+ */
+export function rewritePackageObject(
+  bytes: Uint8Array,
+  data: Uint8Array,
+  maxBytes: number,
+): Uint8Array | null {
+  const found = nativeLayout(bytes, maxBytes)
+  if (!found) return null
+  const { stream, sizeAt, size } = found
+  const body = concat([
+    stream.subarray(4, sizeAt),
+    u32(data.length),
+    data,
+    stream.subarray(sizeAt + 4 + size),
+  ])
+  const next = concat([u32(body.length), body])
+  found.entry.content = next as CFB.CFB$Blob
+  found.entry.size = next.length
+  try {
+    return new Uint8Array(CFB.write(found.cfb, { type: 'buffer' }) as Uint8Array)
+  } catch {
+    return null
+  }
 }

@@ -630,6 +630,7 @@ export const zh = {
   dlgPrintCopies: '份数',
   dlgPrintCollate: '逐份打印',
   dlgPrintDuplex: '双面打印',
+  dlgPrintDuplexDefault: '打印机默认',
   dlgPrintDuplexOff: '单面',
   dlgPrintDuplexLong: '双面（长边翻转）',
   dlgPrintDuplexShort: '双面（短边翻转）',

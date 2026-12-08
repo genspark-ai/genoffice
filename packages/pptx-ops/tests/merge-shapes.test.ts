@@ -7,7 +7,9 @@ import {
   elementSpid,
   openPptx,
   savePptx,
+  type GroupElement,
   type OpenedPptx,
+  type PictureElement,
   type TextElement,
 } from '@genoffice/pptx-engine'
 import { runTxn } from '../src/ops/executor'
@@ -177,16 +179,10 @@ describe('mergeShapes', () => {
       kind: 'lineArrow',
       offset: { x: 0, y: 0, cx: 3 * M, cy: 3 * M },
     })
-    const pic = addPicture(opened, slide, {
-      bytes: new Uint8Array(Buffer.from(PNG_B64, 'base64')),
-      ext: 'png',
-      offset: { x: 0, y: 0, cx: 2 * M, cy: 2 * M },
-    })!
     const far = addElement(slide, { kind: 'rect', offset: { x: 8 * M, y: 0, cx: M, cy: M } })
     const before = state(opened)
     const cases: Array<[unknown, unknown, RegExp]> = [
       [[a.id, line.id], 'union', /line or connector/],
-      [[a.id, pic.id], 'union', /is a picture/],
       [[a.id, far.id], 'intersect', /no common area/],
       [[far.id, a.id, b.id], 'intersect', /no common area/],
       [[a.id], 'union', /at least two/],
@@ -215,5 +211,168 @@ describe('mergeShapes', () => {
     expect(r.applied).toBe(false)
     expect(state(opened)).toBe(before)
     expect(els(opened)[0]!.presetGeometry).toBe('rect')
+  })
+
+  const picture = (opened: OpenedPptx, offset: { x: number; y: number; cx: number; cy: number }) =>
+    addPicture(opened, opened.deck.slides[0]!, {
+      bytes: new Uint8Array(Buffer.from(PNG_B64, 'base64')),
+      ext: 'png',
+      offset,
+      descr: 'A dot',
+    })!
+
+  it('a picture that comes first stays a picture, clipped to the result with its image in place', async () => {
+    const opened = await deck()
+    const slide = opened.deck.slides[0]!
+    const pic = picture(opened, { x: 0, y: 0, cx: 4 * M, cy: 2 * M })
+    const rect = addElement(slide, { kind: 'rect', offset: { x: M, y: M, cx: M, cy: 3 * M } })
+    const r = merge(opened, [pic.id, rect.id], 'intersect')
+    expect(r.failures ?? []).toEqual([])
+    expect(slide.elements.map((e) => e.id)).toEqual([pic.id])
+    const merged = slide.elements[0] as PictureElement
+    expect(merged.type).toBe('picture')
+    expect(merged.transform.offset).toEqual({ x: M, y: M, cx: M, cy: M })
+    expect(merged.srcRect).toEqual({ l: 0.25, t: 0.5, r: 0.5, b: 0 })
+    expect(merged.customGeometry?.path).toBeTruthy()
+
+    const reopened = await openPptx(await savePptx(opened))
+    const xml = reopened.archive.readText(reopened.deck.slides[0]!.path)!
+    expect(xml).toMatch(/<p:pic>[\s\S]*<a:srcRect l="25000" t="50000" r="50000"\/>/)
+    expect(xml).toMatch(/<p:pic>[\s\S]*<a:custGeom>[\s\S]*<\/p:pic>/)
+    expect(xml).toContain('descr="A dot"')
+    expect(xml).not.toContain('<p:sp>')
+  })
+
+  it('a picture past its own frame is cropped by a negative amount', async () => {
+    const opened = await deck()
+    const slide = opened.deck.slides[0]!
+    const pic = picture(opened, { x: M, y: M, cx: 2 * M, cy: 2 * M })
+    const rect = addElement(slide, { kind: 'rect', offset: { x: 0, y: M, cx: 2 * M, cy: 2 * M } })
+    expect(merge(opened, [pic.id, rect.id], 'union').applied).toBe(true)
+    const merged = slide.elements[0] as PictureElement
+    expect(merged.transform.offset).toEqual({ x: 0, y: M, cx: 3 * M, cy: 2 * M })
+    expect(merged.srcRect).toEqual({ l: -0.5, t: 0, r: 0, b: 0 })
+  })
+
+  it('a turned and mirrored picture keeps its turn, with the outline in its own frame', async () => {
+    const opened = await deck()
+    const slide = opened.deck.slides[0]!
+    const pic = picture(opened, { x: M, y: M, cx: 4 * M, cy: 2 * M })
+    pic.transform = { ...pic.transform, rot: 90 * 60000, flipH: true }
+    pic.dirtyTransform = true
+    // on the slide the picture covers x 2M..4M, y 0..4M; keep its top half
+    const rect = addElement(slide, { kind: 'rect', offset: { x: 0, y: 0, cx: 6 * M, cy: 2 * M } })
+    expect(merge(opened, [pic.id, rect.id], 'intersect').applied).toBe(true)
+    const merged = slide.elements[0] as PictureElement
+    expect(merged.transform).toMatchObject({ rot: 90 * 60000, flipH: true, flipV: false })
+    // unturned, that half is 2M wide and 2M tall, centred on (3M, 1M) of the slide
+    expect(merged.transform.offset).toEqual({ x: 2 * M, y: 0, cx: 2 * M, cy: 2 * M })
+    // the slide's top is the turned frame's left edge, which the flip makes the image's right half
+    expect(merged.srcRect).toEqual({ l: 0.5, t: 0, r: 0, b: 0 })
+  })
+
+  it('a picture further down the list gives its frame and is removed', async () => {
+    const opened = await deck()
+    const slide = opened.deck.slides[0]!
+    const rect = addElement(slide, { kind: 'rect', offset: { x: 0, y: 0, cx: 2 * M, cy: 2 * M } })
+    const pic = picture(opened, { x: M, y: M, cx: 2 * M, cy: 2 * M })
+    expect(merge(opened, [rect.id, pic.id], 'subtract').applied).toBe(true)
+    expect(slide.elements.map((e) => e.id)).toEqual([rect.id])
+    const merged = slide.elements[0] as TextElement
+    expect(merged.type).toBe('shape')
+    expect(merged.customGeometry?.path).toBeTruthy()
+    const reopened = await openPptx(await savePptx(opened))
+    expect(reopened.archive.readText(reopened.deck.slides[0]!.path)!).not.toContain('<p:pic>')
+    expect([...reopened.archive.entries.keys()].some((k) => k.startsWith('ppt/media/'))).toBe(false)
+  })
+
+  it('fragment with a picture first yields picture pieces', async () => {
+    const opened = await deck()
+    const slide = opened.deck.slides[0]!
+    const pic = picture(opened, { x: 0, y: 0, cx: 2 * M, cy: 2 * M })
+    const rect = addElement(slide, { kind: 'rect', offset: { x: M, y: 0, cx: 2 * M, cy: 2 * M } })
+    const r = merge(opened, [pic.id, rect.id], 'fragment')
+    expect(r.failures ?? []).toEqual([])
+    expect(slide.elements).toHaveLength(3)
+    expect(slide.elements.every((e) => e.type === 'picture')).toBe(true)
+    const crops = (slide.elements as PictureElement[]).map((e) => e.srcRect)
+    expect(crops).toContainEqual({ l: 0, t: 0, r: 0.5, b: 0 })
+    expect(crops).toContainEqual({ l: 0.5, t: 0, r: 0, b: 0 })
+    expect(crops).toContainEqual({ l: 1, t: 0, r: -0.5, b: 0 })
+    const reopened = await openPptx(await savePptx(opened))
+    const xml = reopened.archive.readText(reopened.deck.slides[0]!.path)!
+    expect(xml.match(/<p:pic>/g)).toHaveLength(3)
+    const ids = xml.match(/<p:cNvPr id="\d+"/g)!
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it('a piece that lies wholly past the image is saved with the crop the session shows', async () => {
+    const opened = await deck()
+    const slide = opened.deck.slides[0]!
+    const pic = picture(opened, { x: 0, y: 0, cx: M / 10, cy: M / 10 })
+    const rect = addElement(slide, { kind: 'rect', offset: { x: 4 * M, y: 0, cx: M, cy: M / 10 } })
+    expect(merge(opened, [pic.id, rect.id], 'fragment').applied).toBe(true)
+    const shown = (slide.elements as PictureElement[]).map((e) => [e.transform.offset, e.srcRect])
+    expect(shown).toContainEqual([
+      { x: 4 * M, y: 0, cx: M, cy: M / 10 },
+      { l: 40, t: 0, r: -49, b: 0 },
+    ])
+    const reopened = await openPptx(await savePptx(opened))
+    const saved = (reopened.deck.slides[0]!.elements as PictureElement[]).map((e) => [
+      e.transform.offset,
+      e.srcRect,
+    ])
+    expect(saved).toEqual(shown)
+  })
+
+  it('refuses a piece too far from the picture for a crop to hold, and changes nothing', async () => {
+    const opened = await deck()
+    const slide = opened.deck.slides[0]!
+    const pic = picture(opened, { x: 0, y: 0, cx: 100, cy: 100 })
+    const rect = addElement(slide, { kind: 'rect', offset: { x: 4 * M, y: 0, cx: M, cy: M } })
+    const before = state(opened)
+    const r = merge(opened, [pic.id, rect.id], 'union')
+    expect(r.applied).toBe(false)
+    expect(r.failures![0]!.error).toMatch(/too far from the picture/)
+    expect(state(opened)).toBe(before)
+  })
+
+  async function grouped() {
+    const opened = await deck()
+    const slide = opened.deck.slides[0]!
+    const { a, b } = twoRects(opened)
+    const c = addElement(slide, { kind: 'rect', offset: { x: 5 * M, y: 0, cx: M, cy: M } })
+    addElement(slide, { kind: 'rect', offset: { x: 0, y: 5 * M, cx: M, cy: M } })
+    const r = runTxn(opened, {
+      ops: [{ op: 'groupElements', target: { slide: 0 }, els: [a.id, b.id, c.id] }],
+    })
+    expect(r.applied).toBe(true)
+    const group = () =>
+      opened.deck.slides[0]!.elements.find((e) => e.type === 'group') as GroupElement
+    return { opened, group, outside: opened.deck.slides[0]!.elements[0]!.id }
+  }
+
+  const mergeIn = (opened: OpenedPptx, group: string, ids: string[], mode: string) =>
+    runTxn(opened, { ops: [{ op: 'mergeShapes', target: { slide: 0 }, group, ids, mode }] })
+
+  it('refuses the members of a group, as PowerPoint greys the command, and leaves the slide unchanged', async () => {
+    const { opened, group, outside } = await grouped()
+    const [a, b] = group().children
+    const before = state(opened)
+    for (const ids of [
+      [a!.id, b!.id],
+      [a!.id, outside],
+    ]) {
+      const r = mergeIn(opened, group().id, ids, 'union')
+      expect(r.applied).toBe(false)
+      expect(r.failures![0]!.error).toMatch(/members of a group are not merged/)
+    }
+    const top = merge(opened, [outside, a!.id], 'union')
+    expect(top.applied).toBe(false)
+    expect(top.failures![0]!.error).toMatch(/no element/)
+    const whole = merge(opened, [outside, group().id], 'union')
+    expect(whole.applied).toBe(false)
+    expect(whole.failures![0]!.error).toMatch(/is a group/)
+    expect(state(opened)).toBe(before)
   })
 })

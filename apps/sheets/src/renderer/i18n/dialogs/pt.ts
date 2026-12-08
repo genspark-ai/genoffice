@@ -653,6 +653,7 @@ export const pt = {
   dlgPrintCopies: 'Cópias',
   dlgPrintCollate: 'Agrupar',
   dlgPrintDuplex: 'Frente e verso',
+  dlgPrintDuplexDefault: 'Padrão da impressora',
   dlgPrintDuplexOff: 'Desativado',
   dlgPrintDuplexLong: 'Virar na borda longa',
   dlgPrintDuplexShort: 'Virar na borda curta',

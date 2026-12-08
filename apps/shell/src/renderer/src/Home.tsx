@@ -33,6 +33,7 @@ import { SettingsModal } from './SettingsModal'
 import type { SettingsTarget } from './SettingsModal'
 import { skillUpdateDue } from './IntegrationsPane'
 import { onFilesChanged } from './file-events'
+import { PersonIcon } from './PersonIcon'
 
 import type { ProjectApi } from '@genoffice/project-store'
 
@@ -936,6 +937,7 @@ function AccountEntry({
           loginWaiting={waiting}
           loginUrl={authUrl}
           urlCopied={urlCopied}
+          loginErrorText={errorText}
           onOpenLoginUrl={openLoginUrl}
           onCopyLoginUrl={copyLoginUrl}
           onClose={() => setSettingsOpen(false)}
@@ -1047,8 +1049,10 @@ function AccountEntry({
                 strokeLinecap="round"
               />
             </svg>
-          ) : (
+          ) : loggedIn ? (
             initial
+          ) : (
+            <PersonIcon className="account-avatar-person" />
           )}
           {skillUpdate && (
             <span className="account-badge" role="img" aria-label={t('intgUpdateDue')} />

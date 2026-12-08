@@ -71,7 +71,7 @@ const print = (sheet: PrintWorksheet, overrides: Partial<EffectivePageSetup>, se
     .pages.map((page) => page.body)
     .join('\n')
 
-describe('mergeMaps (#2788)', () => {
+describe('mergeMaps (genoffice#2788)', () => {
   it('records only the covered cells inside the area', () => {
     const sheet = worksheet(400, 400, [[0, 0, 400, 400]])
     const one = mergeMaps(sheet, { startRow: 0, endRow: 0, startColumn: 0, endColumn: 0 })
@@ -95,7 +95,7 @@ describe('mergeMaps (#2788)', () => {
   })
 })
 
-describe('printing inside a merge (#2788)', () => {
+describe('printing inside a merge (genoffice#2788)', () => {
   it('prints one cell of a 400 x 400 merge as that cell', () => {
     const body = print(worksheet(400, 400, [[0, 0, 400, 400]]), {}, 'A1:A1')
     expect(body).toContain('rowspan="1" colspan="1"')

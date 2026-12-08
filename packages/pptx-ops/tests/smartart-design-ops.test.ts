@@ -186,7 +186,7 @@ describe('the SmartArt Design ops', () => {
     ])
   })
 
-  it('setSmartArtDirection turns a layout that differs by direction, and refuses the others', async () => {
+  it('setSmartArtDirection turns a layout that differs by direction, and is kept by the others', async () => {
     const opened = await deck()
     const first = () => /<a:off x="(\d+)"/.exec(frame(opened).diagram!.drawn)![1]
     const left = first()
@@ -201,10 +201,53 @@ describe('the SmartArt Design ops', () => {
     )
     expect(run(opened, { op: 'setSmartArtDirection', rtl: false }).applied).toBe(true)
     expect(first()).toBe(left)
+    // as PowerPoint: a list keeps the direction and is drawn as it was
     const list = await deck('list')
-    expect(run(list, { op: 'setSmartArtDirection', rtl: true }).failures?.[0]?.error).toContain(
-      'the same in both directions',
+    const drawn = frame(list).diagram!.drawn
+    expect(run(list, { op: 'setSmartArtDirection', rtl: true }).failures ?? []).toEqual([])
+    expect(dataOf(list)).toContain('<dgm:dir val="rev"/>')
+    expect(frame(list).diagram!.rtl).toBe(true)
+    expect(frame(list).diagram!.drawn).toBe(drawn)
+  })
+
+  it('setSmartArtBranch sets how the items under one box of an Organization Chart hang', async () => {
+    const chart = await deck('hierarchy')
+    const xs = () =>
+      [
+        ...frame(chart).diagram!.drawn.matchAll(
+          /<a:off x="(-?\d+)" y="(-?\d+)"\/><a:ext cx="\d+" cy="\d+"\/><\/a:xfrm><a:prstGeom prst="rect"/g,
+        ),
+      ].map((m) => [Number(m[1]), Number(m[2])])
+    run(chart, { op: 'editSmartArtNode', action: 'addBelow', node: [0], text: 'B' })
+    const row = xs()
+    // One over A and B, side by side
+    expect(row[1]![1]).toBe(row[2]![1])
+    const hung = run(chart, { op: 'setSmartArtBranch', node: [0], branch: 'rightHanging' })
+    expect(hung.failures ?? []).toEqual([])
+    expect(hung.records![0]!.after).toEqual({ elementId: frame(chart).id, node: [0] })
+    expect(dataOf(chart)).toContain('<dgm:presLayoutVars><dgm:hierBranch val="r"/>')
+    const stacked = xs()
+    expect(stacked[1]![0]).toBe(stacked[2]![0])
+    expect(stacked[2]![1]).toBeGreaterThan(stacked[1]![1])
+    expect(
+      run(chart, { op: 'setSmartArtBranch', node: [0], branch: 'rightHanging' }).failures?.[0]
+        ?.error,
+    ).toContain('already laid out')
+    expect(
+      run(chart, { op: 'setSmartArtBranch', node: [0], branch: 'hang' }).failures?.[0]?.error,
+    ).toContain('standard / both / leftHanging / rightHanging')
+    expect(
+      run(chart, { op: 'setSmartArtBranch', node: [7], branch: 'both' }).failures?.[0]?.error,
+    ).toContain('needs "node"')
+    expect(run(chart, { op: 'setSmartArtBranch', node: [0], branch: 'standard' }).applied).toBe(
+      true,
     )
+    expect(dataOf(chart)).toContain('<dgm:presLayoutVars><dgm:hierBranch/>')
+    expect(xs()).toEqual(row)
+    const other = await deck()
+    expect(
+      run(other, { op: 'setSmartArtBranch', node: [0], branch: 'both' }).failures?.[0]?.error,
+    ).toContain('Organization Chart')
   })
 
   it('addAssistant is for an Organization Chart', async () => {
@@ -217,14 +260,15 @@ describe('the SmartArt Design ops', () => {
     })
     expect(added.failures ?? []).toEqual([])
     expect(dataOf(chart)).toContain('type="asst"')
-    // from the assistant, the op adds a second assistant of the same item
-    const second = run(chart, {
-      op: 'editSmartArtNode',
-      action: 'addAssistant',
-      node: (added.records![0]!.after as { node: number[] }).node,
-    })
-    expect((second.records![0]!.after as { node: number[] }).node).toEqual([0, 2])
+    // from the assistant, the op adds an assistant under it, and a shape after it is an assistant
+    const aide = (added.records![0]!.after as { node: number[] }).node
+    expect(aide).toEqual([0, 1])
+    const second = run(chart, { op: 'editSmartArtNode', action: 'addAssistant', node: aide })
+    expect((second.records![0]!.after as { node: number[] }).node).toEqual([0, 1, 0])
+    const third = run(chart, { op: 'editSmartArtNode', action: 'addAfter', node: aide })
+    expect((third.records![0]!.after as { node: number[] }).node).toEqual([0, 2])
     expect(frame(chart).diagram!.items[0]!.children).toHaveLength(3)
+    expect(dataOf(chart).match(/type="asst"/g)).toHaveLength(3)
     const other = await deck()
     expect(
       run(other, { op: 'editSmartArtNode', action: 'addAssistant', node: [0] }).failures?.[0]
