@@ -21,7 +21,7 @@ export const DOCS_RUNTIME_TOOLS: AgentToolDef[] = [
   {
     name: 'query_document',
     description:
-      'Read a bounded current-content window with revision-bound mutation targets. The images domain reports occurrence IDs, authored sizes and offsets, and rendered page rectangles in CSS px when available, without reading image bytes. Partial reads refresh only the body baseline. Continue using nextCursor; stale continuation requires a fresh query.',
+      'Read a bounded current-content window with revision-bound mutation targets. For picture layout, use the images domain. It reports supported edit operations, occurrence IDs, authored dimensions and rendered page rectangles in CSS px when available. No image bytes are needed to inspect picture layout. Partial reads refresh only the body baseline. Continue using nextCursor; stale continuation requires a fresh query.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
