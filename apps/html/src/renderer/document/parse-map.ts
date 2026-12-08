@@ -35,17 +35,75 @@ function isElement(node: T.Node): node is T.Element {
   return 'tagName' in node && typeof (node as T.Element).tagName === 'string'
 }
 
-function nthOfType(node: T.Element): number {
-  const parent = node.parentNode
-  if (!parent || !('childNodes' in parent)) return 1
-  let n = 0
+interface Base64Shift {
+  mPos: number
+  delta: number
+}
+
+const NON_B64_RE = /[^A-Za-z0-9+/=]/g
+const MIN_MASK_B64_LEN = 256
+
+function maskBase64Payloads(text: string): { masked: string; shifts: Base64Shift[] } {
+  const firstIdx = text.indexOf(';base64,')
+  if (firstIdx < 0) return { masked: text, shifts: [] }
+
+  let scanPos = firstIdx
+  let lastCopied = 0
+  let mLen = 0
+  let cumDelta = 0
+  const parts: string[] = []
+  const shifts: Base64Shift[] = []
+
+  while (true) {
+    const idx = scanPos === firstIdx && shifts.length === 0 && lastCopied === 0
+      ? firstIdx
+      : text.indexOf(';base64,', scanPos)
+    if (idx < 0) break
+    const start = idx + 8
+    NON_B64_RE.lastIndex = start
+    const m = NON_B64_RE.exec(text)
+    const end = m ? m.index : text.length
+    const runLen = end - start
+    if (runLen >= MIN_MASK_B64_LEN) {
+      const seg = text.slice(lastCopied, start)
+      parts.push(seg, 'A')
+      mLen += seg.length + 1
+      cumDelta += runLen - 1
+      shifts.push({ mPos: mLen, delta: cumDelta })
+      lastCopied = end
+    }
+    scanPos = end
+  }
+
+  if (shifts.length === 0) return { masked: text, shifts }
+  parts.push(text.slice(lastCopied))
+  return { masked: parts.join(''), shifts }
+}
+
+function unmapOffset(offset: number, shifts: readonly Base64Shift[]): number {
+  if (shifts.length === 0) return offset
+  let lo = 0
+  let hi = shifts.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (shifts[mid]!.mPos <= offset) lo = mid + 1
+    else hi = mid
+  }
+  return lo === 0 ? offset : offset + shifts[lo - 1]!.delta
+}
+
+function computeNthMapForParent(parent: T.Node): Map<T.Element, number> {
+  const result = new Map<T.Element, number>()
+  if (!('childNodes' in parent)) return result
+  const counts = new Map<string, number>()
   for (const sibling of parent.childNodes) {
-    if (isElement(sibling) && sibling.tagName === node.tagName) {
-      n++
-      if (sibling === node) return n
+    if (isElement(sibling)) {
+      const n = (counts.get(sibling.tagName) ?? 0) + 1
+      counts.set(sibling.tagName, n)
+      result.set(sibling, n)
     }
   }
-  return n
+  return result
 }
 
 /** Elements with a source location, in document order, deduped by start-tag offset
@@ -150,7 +208,8 @@ export function buildParseMap(
   previous: ParseMap | null = null,
 ): ParseMap {
   let errorCount = 0
-  const doc = parse(text, {
+  const { masked, shifts } = maskBase64Payloads(text)
+  const doc = parse(masked, {
     sourceCodeLocationInfo: true,
     onParseError: () => {
       errorCount++
@@ -165,27 +224,56 @@ export function buildParseMap(
   const buckets = indexPrevious(previous)
   const sidByNode = new Map<T.Element, number>()
   const pathByNode = new Map<T.Element, string>()
+  const nthByParent = new Map<T.Node, Map<T.Element, number>>()
   const elements: ElementEntry[] = []
+  const hasShifts = shifts.length > 0
 
   for (const { node, parent, depth } of found) {
     const loc = node.sourceCodeLocation!
-    const start: [number, number] = [loc.startTag!.startOffset, loc.startTag!.endOffset]
+    const startRaw = loc.startTag!.startOffset
+    const startEndRaw = loc.startTag!.endOffset
+    const start: [number, number] = hasShifts
+      ? [unmapOffset(startRaw, shifts), unmapOffset(startEndRaw, shifts)]
+      : [startRaw, startEndRaw]
     const end: [number, number] | null = loc.endTag
-      ? [loc.endTag.startOffset, loc.endTag.endOffset]
+      ? hasShifts
+        ? [unmapOffset(loc.endTag.startOffset, shifts), unmapOffset(loc.endTag.endOffset, shifts)]
+        : [loc.endTag.startOffset, loc.endTag.endOffset]
       : null
-    const rangeEnd = end ? end[1] : loc.endOffset
-    const inner: [number, number] = [start[1], end ? end[0] : Math.max(start[1], loc.endOffset)]
+    const locEnd = hasShifts ? unmapOffset(loc.endOffset, shifts) : loc.endOffset
+    const rangeEnd = end ? end[1] : locEnd
+    const inner: [number, number] = [start[1], end ? end[0] : Math.max(start[1], locEnd)]
     const parentPath = parent ? pathByNode.get(parent) : undefined
+    let nth = 1
+    if (
+      node.tagName !== 'html' &&
+      node.tagName !== 'head' &&
+      node.tagName !== 'body' &&
+      node.parentNode
+    ) {
+      let byEl = nthByParent.get(node.parentNode)
+      if (!byEl) {
+        byEl = computeNthMapForParent(node.parentNode)
+        nthByParent.set(node.parentNode, byEl)
+      }
+      nth = byEl.get(node) ?? 1
+    }
     const segment =
       node.tagName === 'html' || node.tagName === 'head' || node.tagName === 'body'
         ? node.tagName
-        : `${node.tagName}:nth-of-type(${nthOfType(node)})`
+        : `${node.tagName}:nth-of-type(${nth})`
     const path = parentPath ? `${parentPath} > ${segment}` : segment
     pathByNode.set(node, path)
     const textNodes: Array<[number, number]> = []
     for (const child of node.childNodes) {
-      const loc = (child as T.TextNode).sourceCodeLocation
-      if ('value' in child && loc) textNodes.push([loc.startOffset, loc.endOffset])
+      const tloc = (child as T.TextNode).sourceCodeLocation
+      if ('value' in child && tloc) {
+        textNodes.push(
+          hasShifts
+            ? [unmapOffset(tloc.startOffset, shifts), unmapOffset(tloc.endOffset, shifts)]
+            : [tloc.startOffset, tloc.endOffset],
+        )
+      }
     }
     const partial: Omit<ElementEntry, 'sid'> = {
       textNodes,
@@ -211,12 +299,66 @@ export function buildParseMap(
   }
 }
 
+interface MapIndexCache {
+  sortedByStart: boolean
+  maxRangeEnd: number[]
+  childrenBySid: Map<number, ElementEntry[]> | null
+}
+
+const mapCache = new WeakMap<ParseMap, MapIndexCache>()
+
+function getMapIndex(map: ParseMap): MapIndexCache {
+  let cached = mapCache.get(map)
+  if (cached) return cached
+  const els = map.elements
+  const maxRangeEnd = new Array<number>(els.length)
+  let sortedByStart = true
+  let maxEnd = -Infinity
+  for (let i = 0; i < els.length; i++) {
+    const e = els[i]!
+    if (i > 0 && e.range[0] < els[i - 1]!.range[0]) sortedByStart = false
+    if (e.range[1] > maxEnd) maxEnd = e.range[1]
+    maxRangeEnd[i] = maxEnd
+  }
+  cached = { sortedByStart, maxRangeEnd, childrenBySid: null }
+  mapCache.set(map, cached)
+  return cached
+}
+
 /** Smallest element whose range covers [from, to]; null when nothing does. */
 export function elementCovering(map: ParseMap, from: number, to: number): ElementEntry | null {
+  const els = map.elements
+  if (els.length === 0) return null
+  const idx = getMapIndex(map)
+  if (!idx.sortedByStart) {
+    let best: ElementEntry | null = null
+    for (const e of els) {
+      if (e.range[0] <= from && e.range[1] >= to) {
+        if (!best || e.range[1] - e.range[0] <= best.range[1] - best.range[0]) best = e
+      }
+    }
+    return best
+  }
+
+  // Binary search last index with range[0] <= from
+  let lo = 0
+  let hi = els.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (els[mid]!.range[0] <= from) lo = mid + 1
+    else hi = mid
+  }
   let best: ElementEntry | null = null
-  for (const e of map.elements) {
-    if (e.range[0] <= from && e.range[1] >= to) {
-      if (!best || e.range[1] - e.range[0] <= best.range[1] - best.range[0]) best = e
+  let bestLen = Infinity
+  for (let i = lo - 1; i >= 0; i--) {
+    if (idx.maxRangeEnd[i]! < to) break
+    const e = els[i]!
+    if (e.range[1] >= to) {
+      const len = e.range[1] - e.range[0]
+      if (len < bestLen) {
+        best = e
+        bestLen = len
+      }
     }
   }
   return best
@@ -241,7 +383,21 @@ export function ancestorsOf(map: ParseMap, sid: number): ElementEntry[] {
 }
 
 export function childrenOf(map: ParseMap, sid: number): ElementEntry[] {
-  return map.elements.filter((e) => e.parentSid === sid)
+  const idx = getMapIndex(map)
+  if (!idx.childrenBySid) {
+    const byParent = new Map<number, ElementEntry[]>()
+    for (const e of map.elements) {
+      if (e.parentSid === null) continue
+      let list = byParent.get(e.parentSid)
+      if (!list) {
+        list = []
+        byParent.set(e.parentSid, list)
+      }
+      list.push(e)
+    }
+    idx.childrenBySid = byParent
+  }
+  return idx.childrenBySid.get(sid) ?? []
 }
 
 /** plain text of the element's source content, tags stripped and whitespace collapsed */
