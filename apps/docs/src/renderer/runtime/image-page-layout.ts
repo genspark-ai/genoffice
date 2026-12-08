@@ -8,7 +8,9 @@ interface ImagePageLayout {
   doc: Node
   wrap: HTMLElement
   zoom: number
-  frames: PageFrame[]
+  firstPage: { left: number; width: number } | undefined
+  cuts: readonly PageCut[]
+  frames?: PageFrame[]
 }
 
 const imagePageLayouts = new WeakMap<Editor, ImagePageLayout>()
@@ -17,7 +19,7 @@ export function invalidateImagePageLayout(editor: Editor): void {
   imagePageLayouts.delete(editor)
 }
 
-/** Publish the same page frames used to paint the settled print canvas. */
+/** Publish the inputs to the settled print layout for image queries. */
 export function publishImagePageLayout(
   editor: Editor,
   wrap: HTMLElement,
@@ -29,7 +31,8 @@ export function publishImagePageLayout(
     doc: editor.state.doc,
     wrap,
     zoom,
-    frames: pageFramesFromGaps(wrap, zoom, firstPage, cuts),
+    firstPage,
+    cuts,
   })
 }
 
@@ -58,7 +61,13 @@ export function measureImagePageRect(editor: Editor, pos: number): DocsImagePage
   // most of the visible bounding box, or report unavailable if ambiguous.
   let overlap = 0
   let box: DocsImagePageRect | null = null
-  layout.frames.forEach((frame, index) => {
+  const frames = (layout.frames ??= pageFramesFromGaps(
+    layout.wrap,
+    layout.zoom,
+    layout.firstPage,
+    layout.cuts,
+  ))
+  frames.forEach((frame, index) => {
     const x = Math.min(left + width, frame.left + frame.width) - Math.max(left, frame.left)
     const y = Math.min(top + height, frame.bottom) - Math.max(top, frame.top)
     if (x <= 0 || y <= 0) return

@@ -80,7 +80,9 @@ it.each([false, true])('reports the current physical page bounds (cropped: %s)',
       : '<p><img src="data:image/png;base64,AAAA" width="140" height="90"></p>',
   })
   const zoom = 0.75
-  vi.spyOn(wrap, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 200, 600, 900))
+  const readPageWrap = vi
+    .spyOn(wrap, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(100, 200, 600, 900))
   vi.spyOn(editor.view.dom, 'getBoundingClientRect').mockReturnValue(
     new DOMRect(130, 200, 500, 900),
   )
@@ -90,6 +92,7 @@ it.each([false, true])('reports the current physical page bounds (cropped: %s)',
     vi.spyOn(image, 'getBoundingClientRect').mockReturnValue(new DOMRect(144, 215, 112, 75))
   vi.spyOn(displayedImage, 'getBoundingClientRect').mockReturnValue(new DOMRect(166, 230, 90, 60))
   publishImagePageLayout(editor, wrap, zoom, { left: 8, width: 660 }, [])
+  expect(readPageWrap).not.toHaveBeenCalled()
 
   const pageRect = (revision: number) =>
     queryDocument(editor!, 'doc', revision, { domain: 'images' }).items[0].imageLayout?.pageRect
