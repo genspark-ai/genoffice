@@ -1,4 +1,11 @@
-import { OP_CONTRACTS, FONT_KEYS, PARA_KEYS, IMAGE_KEYS } from '../../shared/op-contracts'
+import {
+  OP_CONTRACTS,
+  FONT_KEYS,
+  PARA_KEYS,
+  IMAGE_KEYS,
+  IMAGE_POSITION_BASES,
+  IMAGE_WRAP_MODES,
+} from '../../shared/op-contracts'
 import { checkPlaceholders, placeholderSource, REDACT_MARK } from './redact'
 import type { Editor } from '@tiptap/core'
 import type { Node as PmDocNode, Schema } from '@tiptap/pm/model'
@@ -16,6 +23,12 @@ import { compileFind, findInDoc } from '../editor/find'
 import type { DocsEngineTarget } from '../../shared/document-query'
 import { describeStructureDeletion, inventoryStructures } from './structure-inventory'
 import type { DocsStructurePlan } from '../../shared/structure-plan'
+import { EMU_PER_PX } from '../editor/anchor-geometry'
+import {
+  canEditStandalonePicture,
+  standalonePictureOffsetPatch,
+  standalonePictureWrapPatch,
+} from '../editor/picture-layout'
 
 /**
  * Canonical edit ops for the document. The model (apply_ops) and, later, the
@@ -1251,36 +1264,90 @@ function runClearList(op: Op, env: RunEnv): OpResult {
   return { op: 'clearList', matched: matched.length, changed, skippedProtected }
 }
 
+const IMAGE_TARGET_OPS = ['setImageProperties', 'setImageWrap', 'setImagePosition']
+
+function applyPictureAttrs(
+  tr: Transaction,
+  pos: number,
+  node: PmDocNode,
+  attrs: Record<string, unknown>,
+): boolean {
+  let changed = false
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value === node.attrs[key]) continue
+    // Attr steps keep the exact image identity addressable by later ops in the batch.
+    tr.setNodeAttribute(pos, key, value)
+    changed = true
+  }
+  return changed
+}
+
 function runSetImageProperties(op: Op, env: RunEnv): OpResult {
   const { tr, sel } = env
   const matched = matchTarget(tr.doc, targetOf(op), sel)
   let changed = 0
   for (const b of matched) {
     if (b.node.type.name !== 'docProtected' || b.node.attrs.blockType !== 'image') continue
-    const attrs: Record<string, unknown> = { ...b.node.attrs }
+    const attrs: Record<string, unknown> = {}
     if (op.align !== undefined) attrs.imageAlign = op.align ?? null
     const wantW = (op.widthPx as number | null | undefined) ?? null
     const wantH = (op.heightPx as number | null | undefined) ?? null
     const curW = Number(b.node.attrs.imageWidthPx) || null
     const curH = Number(b.node.attrs.imageHeightPx) || null
+    const pixel = (value: number) => Math.max(1, Math.round(value))
     if (wantW && wantH) {
-      attrs.imageWidthPx = Math.round(wantW)
-      attrs.imageHeightPx = Math.round(wantH)
+      attrs.imageWidthPx = pixel(wantW)
+      attrs.imageHeightPx = pixel(wantH)
     } else if (wantW && curW && curH) {
-      attrs.imageWidthPx = Math.round(wantW)
-      attrs.imageHeightPx = Math.round((wantW * curH) / curW)
+      attrs.imageWidthPx = pixel(wantW)
+      attrs.imageHeightPx = pixel((wantW * curH) / curW)
     } else if (wantH && curW && curH) {
-      attrs.imageHeightPx = Math.round(wantH)
-      attrs.imageWidthPx = Math.round((wantH * curW) / curH)
+      attrs.imageHeightPx = pixel(wantH)
+      attrs.imageWidthPx = pixel((wantH * curW) / curH)
     }
     // save-side patching needs both dimensions; a lone dimension with unknown
     // original size cannot be scaled and is skipped
-    const dirty = Object.keys(attrs).some((k) => attrs[k] !== b.node.attrs[k])
-    if (!dirty) continue
-    tr.setNodeMarkup(b.pos, undefined, attrs)
-    changed++
+    if (applyPictureAttrs(tr, b.pos, b.node, attrs)) changed++
   }
   return { op: 'setImageProperties', matched: matched.length, changed, skippedProtected: 0 }
+}
+
+function runPictureLayout(op: Op, { tr }: RunEnv): OpResult {
+  const pos = targetOf(op).range!.from // the exact image target was validated and mapped
+  const node = tr.doc.nodeAt(pos)!
+  let attrs: Record<string, unknown>
+  let detail: string
+  if (op.op === 'setImageWrap') {
+    attrs = standalonePictureWrapPatch(op.wrap as string | null)
+    detail = String(op.wrap ?? 'inline')
+  } else {
+    if (!node.attrs.imageWrap)
+      throw new Error('Positioning requires a floating image. Set its wrap first if allowed.')
+    attrs = standalonePictureOffsetPatch(
+      Math.round(Number(op.xPx) * EMU_PER_PX),
+      Math.round(Number(op.yPx) * EMU_PER_PX),
+    )
+    if (op.relativeTo !== undefined) {
+      const basis = op.relativeTo === 'paragraph' ? null : op.relativeTo
+      attrs.imageRelH = basis
+      attrs.imageRelV = basis
+    }
+    detail = `${String(op.xPx)}, ${String(op.yPx)} px (${String(op.relativeTo ?? 'current bases')})`
+  }
+  return {
+    op: op.op,
+    matched: 1,
+    changed: Number(applyPictureAttrs(tr, pos, node, attrs)),
+    skippedProtected: 0,
+    detail,
+  }
+}
+
+function validateExactImageTarget(op: Op, where: string): string | null {
+  const target = op.target
+  if (!target || Object.keys(target).length !== 1 || target.engine?.kind !== 'image')
+    return `${where}: use only target.engine from a fresh image query`
+  return null
 }
 
 function runInsertToc(op: Op, env: RunEnv): OpResult {
@@ -1448,6 +1515,10 @@ register({
   validate(op, where) {
     const shape = validateShape(op, this, where)
     if (shape) return shape
+    if (op.target?.engine?.kind === 'image') {
+      const targetError = validateExactImageTarget(op, where)
+      if (targetError) return targetError
+    }
     for (const k of ['widthPx', 'heightPx'] as const) {
       if (op[k] !== undefined && !isPositiveOrNull(op[k])) {
         return `${where}: ${k} must be a positive number (or null)`
@@ -1466,6 +1537,42 @@ register({
     return null
   },
   apply: runSetImageProperties,
+})
+
+register({
+  ...OP_CONTRACTS.setImageWrap,
+  validate(op, where) {
+    return (
+      validateShape(op, this, where) ??
+      validateExactImageTarget(op, where) ??
+      (op.wrap === null || IMAGE_WRAP_MODES.some((mode) => mode === op.wrap)
+        ? null
+        : `${where}: unsupported wrap mode`)
+    )
+  },
+  apply: runPictureLayout,
+})
+
+register({
+  ...OP_CONTRACTS.setImagePosition,
+  validate(op, where) {
+    const targetError = validateShape(op, this, where) ?? validateExactImageTarget(op, where)
+    if (targetError) return targetError
+    // OOXML posOffset is a signed 32-bit coordinate in EMUs.
+    for (const key of ['xPx', 'yPx'] as const) {
+      const value = op[key]
+      const emu = typeof value === 'number' ? Math.round(value * EMU_PER_PX) : NaN
+      if (!Number.isInteger(emu) || emu < -2147483648 || emu > 2147483647)
+        return `${where}: ${key} must be a finite CSS px offset within the DOCX coordinate range`
+    }
+    if (
+      op.relativeTo !== undefined &&
+      !IMAGE_POSITION_BASES.some((basis) => basis === op.relativeTo)
+    )
+      return `${where}: unsupported positioning basis`
+    return null
+  },
+  apply: runPictureLayout,
 })
 
 register({
@@ -1611,6 +1718,8 @@ function summarize(results: OpResult[]): string {
         part = t('aiCmdToBody', { count: r.changed })
         break
       case 'setImageProperties':
+      case 'setImageWrap':
+      case 'setImagePosition':
         part = t('aiCmdImages', { count: r.changed })
         break
       case 'insertToc':
@@ -1697,11 +1806,17 @@ export function executeOps(editor: Editor, ops: unknown, ctx: OpContext = {}): E
       }
       if (op.target?.engine) {
         const target = op.target.engine
+        const imageTarget = target.kind === 'image'
+        if (imageTarget && (!IMAGE_TARGET_OPS.includes(op.op) || target.address || target.cell))
+          throw new Error('Image targets support standalone image layout operations only.')
         if ((target.cell || target.kind === 'cell') && op.op !== 'setTableCellText')
           throw new Error(
             'Cell targets support setTableCellText only; query a block target for structural operations.',
           )
-        if (target.address || (target.kind && target.kind !== 'block' && target.kind !== 'cell'))
+        if (
+          target.address ||
+          (target.kind && target.kind !== 'block' && target.kind !== 'cell' && !imageTarget)
+        )
           throw new Error('This target kind does not support apply_ops')
         const epoch = ctx.engineEpoch
         if (!epoch || target.documentId !== epoch.documentId || target.revision !== epoch.revision)
@@ -1723,6 +1838,11 @@ export function executeOps(editor: Editor, ops: unknown, ctx: OpContext = {}): E
           range.to !== range.from + original.nodeSize
         )
           throw new Error('Engine target type or extent does not match the document')
+        if (
+          imageTarget &&
+          (tr.before.resolve(range.from).depth !== 0 || !canEditStandalonePicture(original))
+        )
+          throw new Error('Only editable standalone images support this operation.')
         const from = tr.mapping.mapResult(range.from, 1)
         const to = tr.mapping.mapResult(range.to, -1)
         if (from.deletedAcross || to.deletedAcross || from.pos >= to.pos)
@@ -1734,6 +1854,11 @@ export function executeOps(editor: Editor, ops: unknown, ctx: OpContext = {}): E
           current.nodeSize !== to.pos - from.pos
         )
           throw new Error('Engine target no longer resolves to its expected object')
+        if (
+          imageTarget &&
+          (tr.doc.resolve(from.pos).depth !== 0 || !canEditStandalonePicture(current))
+        )
+          throw new Error('The image target is no longer an editable standalone image.')
         resolved = { ...op, target: { ...op.target, range: { from: from.pos, to: to.pos } } }
         if (target.cell) {
           const originalMap = TableMap.get(original)

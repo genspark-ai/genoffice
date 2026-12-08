@@ -1089,7 +1089,8 @@ and case-sensitive `containsText`. Filtering uses the same redacted, current
 content projection as output; deleted and withheld words are not searchable.
 Cell targets address one physical merged owner and support `setTableCellText`
 without an additional `range`. Image items expose `mediaRef` for
-`read_document_media`; an image target does not authorize a whole-block write.
+`read_document_media` and `imageLayout` for text-only layout queries. An image
+target does not authorize a whole-block write.
 For cells, `supportedOperations` reflects the current target's ordinary-text
 eligibility. A mixed/protected cell instead includes `limitations` with the
 operation, code and reason. Execution repeats the same checks and still validates
@@ -1104,6 +1105,43 @@ for explicit carrier-level operations. Reading an image or knowing its carrier
 does not grant deletion authority.
 Section and header/footer/textbox items use `engineTarget: item.target` on
 `set_page_setup` or `set_header_footer`; explicit address parameters must agree.
+
+For existing pictures, `query_document` with `domain: "images"` returns
+`imageLayout` without fetching media. Sizes are document extents in CSS px
+before zoom, rotation or viewport fitting. A missing size is `null`, not zero
+or the image file's natural size. `mode` distinguishes inline and floating
+pictures, and `wrap` and `align` distinguish wrap mode from standalone
+paragraph alignment. A floating picture reports each axis's current
+`relativeTo`, numeric `offsetPx` or named `alignment`. A `null` offset means
+no explicit number was stored. `positionBases` lists the shared basis presets
+available for supported standalone pictures.
+
+Use the queried image item as `target: { engine: item.target }` in
+`apply_ops`. Check the item's `supportedOperations` first. Image layout
+writes apply to supported standalone pictures, not run pictures, cell
+pictures, or other protected drawings. The write operations are:
+
+- `setImageProperties` for size and individual paragraph alignment. Supply
+  both `widthPx` and `heightPx` for exact extents, or one to scale
+  proportionally when the previous size is known.
+- `setImageWrap` with `wrap: "square-left" | "square-right" | "topBottom" |
+"behind" | "front" | null`. `null` returns the picture to inline flow.
+  Only change wrap when the requested edit permits it.
+- `setImagePosition` on a floating picture with `xPx` and `yPx`. The offsets
+  are absolute within their respective bases, not relative moves. Omit
+  `relativeTo` to keep the current bases. Specify `"page"` or `"margin"` for a
+  shared origin on the anchor's page, or `"paragraph"` for the column
+  horizontally and the picture's own anchor paragraph vertically. Different
+  paragraphs do not share a vertical origin.
+
+For example, a caller may batch resize, wrap and then position each picture
+queried at the same revision. To center a row within the body of a simple
+single-column section, use its page width and margins from the sections query
+(twips, 15 per CSS px). Subtract all final picture widths and gaps from the
+body width, then use half the remainder as the first margin-relative X.
+Use the same margin-relative Y for pictures anchored on the same page.
+Omit the resize ops to keep the original dimensions. Try the entire batch
+with `dryRun: true` before committing, and re-query if its revision expires.
 
 Targets expire on any body or authored-state revision or document replacement.
 Acknowledged saving can rebuild the original-file baseline and its private

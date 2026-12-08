@@ -1732,6 +1732,8 @@ export interface NewImage {
   altText?: string
   /** floating wrap mode; absent = inline */
   wrap?: ImageWrap
+  /** Keep an explicitly chosen square wrap side when saving an editor picture. */
+  explicitWrapSide?: boolean
   /**
    * numeric anchor position in EMU (only with `wrap`): positionH relative to
    * the column, positionV relative to the anchor paragraph. Absent = the

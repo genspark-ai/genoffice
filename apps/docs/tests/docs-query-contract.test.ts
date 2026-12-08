@@ -10,6 +10,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { createDocsMcpServer } from '../src/services/docs-mcp'
 import { createDocsCommandRouter } from '../src/renderer/runtime/command-router'
 import { docsToolCatalog } from '../src/shared/tool-catalog'
+import type { DocsQueryResult } from '../src/shared/document-query'
 
 const cleanup: Array<() => void> = []
 afterEach(() =>
@@ -915,7 +916,11 @@ it('discovers standalone images as readable media without exposing asset URLs or
     content: [
       {
         type: 'docProtected',
-        attrs: { blockType: 'image', imageDataUrl: 'asset://private-host/image.png' },
+        attrs: {
+          blockType: 'image',
+          imageDataUrl: 'asset://private-host/image.png',
+          imageWidthPx: 120,
+        },
       },
     ],
   })
@@ -936,6 +941,7 @@ it('discovers standalone images as readable media without exposing asset URLs or
       expectedType: 'docProtected',
     },
     mediaRef: `media:${result.documentId}:${result.revision}:0.0`,
+    imageLayout: { widthPx: 120, heightPx: null, mode: 'inline', wrap: null, position: null },
     supportedOperations: ['read_document_media'],
   })
   expect(result.output).not.toContain('asset:')
@@ -945,6 +951,45 @@ it('discovers standalone images as readable media without exposing asset URLs or
     input: { ops: [{ op: 'deleteBlocks', target: { engine: item.target } }] },
   })
   expect(refused).toMatchObject({ isError: true, committed: false, revision: result.revision })
+})
+
+it('reads each running picture size without treating their shared paragraph as a writable picture', async () => {
+  const { editor, client } = open()
+  editor.commands.setContent({
+    type: 'doc',
+    content: [
+      {
+        type: 'docParagraph',
+        content: [35, 75].map((widthPx) => ({
+          type: 'docInlineImage',
+          attrs: { widthPx, heightPx: 20, dataUrl: 'data:image/png;base64,AA==' },
+        })),
+      },
+    ],
+  })
+  const result = await client.execute({
+    id: 'run-image-metadata',
+    name: 'query_document',
+    input: { domain: 'images' },
+  })
+  const images = (JSON.parse(result.output) as DocsQueryResult).items
+  expect(
+    images.map(({ imageLayout, supportedOperations }) => [
+      imageLayout?.widthPx,
+      supportedOperations,
+    ]),
+  ).toEqual([
+    [35, ['read_document_media']],
+    [75, ['read_document_media']],
+  ])
+  expect(images[0].mediaRef).not.toBe(images[1].mediaRef)
+  expect(
+    await client.execute({
+      id: 'run-image-wrap',
+      name: 'apply_ops',
+      input: { ops: [{ op: 'setImageWrap', target: { engine: images[1].target }, wrap: 'front' }] },
+    }),
+  ).toMatchObject({ isError: true, committed: false, errorCode: 'invalid_input' })
 })
 
 it('refuses contradictory and bulk-widened ranges on a queried cell target', async () => {

@@ -46,12 +46,14 @@ export interface ImagePatch {
   /** paragraph alignment; null/'left' removes w:jc, undefined keeps as-is */
   align?: 'left' | 'center' | 'right' | null
   /**
-   * New horizontal/vertical posOffset (in EMU) for floating images. Rewrites
-   * the <wp:posOffset> inside wp:positionH / wp:positionV.
-   * Ignored when the anchor uses <wp:align> instead of <wp:posOffset>.
+   * New horizontal/vertical posOffset (in EMU) for floating images. Replaces
+   * either the numeric offset or the alignment preset on that axis.
    */
   posOffsetX?: number
   posOffsetY?: number
+  /** Omit to preserve the original axis basis. */
+  posRelH?: 'column' | 'page' | 'margin'
+  posRelV?: 'paragraph' | 'page' | 'margin' | 'line'
   /** rotation in degrees clockwise; 0 removes the rot attribute; undefined keeps */
   rotDeg?: number
   /** mirror flips; false removes the attribute; undefined keeps */
@@ -91,7 +93,9 @@ export function patchImageParagraphXml(xml: string, patch: ImagePatch): string {
     const cy = toEmu(patch.heightPx)
     if (cx !== null && cy !== null) {
       const resize = (tag: string) =>
-        tag.replace(/cx="\d+"/, `cx="${cx}"`).replace(/cy="\d+"/, `cy="${cy}"`)
+        tag
+          .replace(/\bcx\s*=\s*["']\d+["']/, `cx="${cx}"`)
+          .replace(/\bcy\s*=\s*["']\d+["']/, `cy="${cy}"`)
       out = out.replace(/<wp:extent[^>]*\/?>/, resize)
       out = out.replace(/<a:ext[^>]*\/>/, resize)
     }
@@ -145,26 +149,24 @@ export function patchImageParagraphXml(xml: string, patch: ImagePatch): string {
       }
     }
   }
-  // Rewrite posOffset values inside positionH / positionV (surgical). Non-finite
-  // offsets would land verbatim (posOffset>NaN<) — skip and keep the original.
-  const finiteOffset = (v: number): number | null => (Number.isFinite(v) ? Math.round(v) : null)
-  if (patch.posOffsetX !== undefined) {
-    const x = finiteOffset(patch.posOffsetX)
-    if (x !== null) {
-      out = out.replace(
-        /(<wp:positionH[^>]*>[\s\S]*?)<wp:posOffset>-?\d+<\/wp:posOffset>([\s\S]*?<\/wp:positionH>)/,
-        `$1<wp:posOffset>${x}</wp:posOffset>$2`,
-      )
-    }
-  }
-  if (patch.posOffsetY !== undefined) {
-    const y = finiteOffset(patch.posOffsetY)
-    if (y !== null) {
-      out = out.replace(
-        /(<wp:positionV[^>]*>[\s\S]*?)<wp:posOffset>-?\d+<\/wp:posOffset>([\s\S]*?<\/wp:positionV>)/,
-        `$1<wp:posOffset>${y}</wp:posOffset>$2`,
-      )
-    }
+  // Preserve the other anchor attributes and the original relativeFrom unless
+  // this edit explicitly changes the coordinate basis.
+  for (const [axis, offset, relativeTo] of [
+    ['H', patch.posOffsetX, patch.posRelH],
+    ['V', patch.posOffsetY, patch.posRelV],
+  ] as const) {
+    if (relativeTo === undefined && (offset === undefined || !Number.isFinite(offset))) continue
+    const pair = new RegExp(`(<wp:position${axis}\\b[^>]*>)([\\s\\S]*?)(</wp:position${axis}>)`)
+    out = out.replace(pair, (_match, open: string, content: string, close: string) => {
+      const tag = relativeTo
+        ? open.replace(/\brelativeFrom\s*=\s*(?:"[^"]*"|'[^']*')/, `relativeFrom="${relativeTo}"`)
+        : open
+      const value =
+        offset !== undefined && Number.isFinite(offset)
+          ? `<wp:posOffset>${Math.round(offset)}</wp:posOffset>`
+          : content
+      return tag + value + close
+    })
   }
   return out
 }
@@ -197,6 +199,7 @@ export function applyImageWrap(
   posOffset?: { x: number; y: number; relativeTo?: 'page' | 'margin' },
   marginAlign?: { h: 'left' | 'center' | 'right'; v: 'top' | 'center' | 'bottom' },
   zOrder?: number,
+  options?: { preserveAnchor?: boolean; explicitSide?: boolean },
 ): string {
   const hasAnchor = /<wp:anchor[\s>]/.test(xml)
   // Original wrapTight/wrapThrough bytes (including wp:wrapPolygon) — reused as a whole
@@ -222,6 +225,33 @@ export function applyImageWrap(
     wrap === 'tight-right' ||
     wrap === 'through-left' ||
     wrap === 'through-right'
+  const side = options?.explicitSide ? (wrap.endsWith('-left') ? 'right' : 'left') : 'bothSides'
+  const keepKind = wrap.startsWith('tight-')
+    ? 'wp:wrapTight'
+    : wrap.startsWith('through-')
+      ? 'wp:wrapThrough'
+      : null
+  const wrapElement =
+    keepKind && existingWrap?.startsWith(`<${keepKind}`)
+      ? existingWrap
+      : isSide
+        ? `<wp:wrapSquare wrapText="${side}"/>`
+        : wrap === 'topBottom'
+          ? '<wp:wrapTopAndBottom/>'
+          : '<wp:wrapNone/>'
+  const withWrap = (drawing: string) =>
+    /<wp:docPr/.test(drawing)
+      ? drawing.replace(/<wp:docPr/, `${wrapElement}<wp:docPr`)
+      : drawing.replace(/<a:graphic[\s>]/, (match) => `${wrapElement}${match}`)
+  if (hasAnchor && options?.preserveAnchor) {
+    // A wrap edit on an existing picture need not rebuild its coordinate
+    // system, wrap distances, overlap policy, lock or anchor rank.
+    const preserve = xml.replace(WRAP_ELEMENT_RE, '').replace(/<wp:anchor\b[^>]*>/, (tag) => {
+      const next = tag.replace(/\sbehindDoc\s*=\s*(?:"[^"]*"|'[^']*')/, '')
+      return next.slice(0, -1) + ` behindDoc="${behind}">`
+    })
+    return withWrap(zOrder === undefined ? preserve : applyImageZOrder(preserve, zOrder))
+  }
   let position: string
   if (posOffset !== undefined) {
     const relH = posOffset.relativeTo ?? 'column'
@@ -242,19 +272,6 @@ export function applyImageWrap(
       `<wp:positionH relativeFrom="column"><wp:align>${hAlign}</wp:align></wp:positionH>` +
       '<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>'
   }
-  const keepKind = wrap.startsWith('tight-')
-    ? 'wp:wrapTight'
-    : wrap.startsWith('through-')
-      ? 'wp:wrapThrough'
-      : null
-  const wrapElement =
-    keepKind && existingWrap?.startsWith(`<${keepKind}`)
-      ? existingWrap
-      : isSide
-        ? '<wp:wrapSquare wrapText="bothSides"/>'
-        : wrap === 'topBottom'
-          ? '<wp:wrapTopAndBottom/>'
-          : '<wp:wrapNone/>'
   const anchorOpen =
     `<wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0"` +
     ` relativeHeight="${251658240 + (zOrder ?? 0)}" behindDoc="${behind}" locked="0" layoutInCell="1" allowOverlap="1">`
@@ -265,8 +282,7 @@ export function applyImageWrap(
   }
   out = out.replace(/(<wp:anchor[^>]*>)/, `$1${position}`)
   // wrap element sits between extent/effectExtent and docPr in CT_Anchor order
-  if (/<wp:docPr/.test(out)) return out.replace(/<wp:docPr/, `${wrapElement}<wp:docPr`)
-  return out.replace(/<a:graphic[\s>]/, (m) => `${wrapElement}${m}`)
+  return withWrap(out)
 }
 
 /** The box drawings (wps shapes/textboxes) in a paragraph, in document order — same walk patchShapeStyles uses. */

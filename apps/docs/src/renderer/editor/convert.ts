@@ -90,6 +90,7 @@ import { SHAPE_INLINE_WRAP, shapeWrapOf } from './floating-z-order'
 import { holdsDeclaredWidth, resolveTableWidth } from './table-geometry'
 import type { PictureLayer } from './image-rotation'
 import { tableFloatSideRoom } from './anchor-geometry'
+import { canPatchPictureLayoutXml } from './picture-layout'
 
 export { holdsDeclaredWidth }
 
@@ -1063,6 +1064,8 @@ function blockToPmNode(
           imageAlign: block.imageAlign ?? null,
           imageIndentLeftTwips: block.imageIndentLeftTwips ?? null,
           imageWrap: block.imageWrap ?? null,
+          imageLayoutEditable:
+            block.type === 'image' && canPatchPictureLayoutXml(block.originalXml),
           imageBand: block.imageBand ?? false,
           imageWrapDistTopEmu: block.imageWrapDistTopEmu ?? null,
           imageWrapDistBottomEmu: block.imageWrapDistBottomEmu ?? null,
@@ -2984,26 +2987,26 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
             : null
         if ((imagePatch || imageReplace) && original.originalXml) {
           changedCount++
-          let xml = imagePatch
-            ? patchImageParagraphXml(original.originalXml, imagePatch)
-            : original.originalXml
+          let xml = original.originalXml
           if (imagePatch?.wrap !== undefined) {
-            const posOffset =
-              imagePatch.posOffsetX !== undefined && imagePatch.posOffsetY !== undefined
-                ? { x: imagePatch.posOffsetX, y: imagePatch.posOffsetY }
-                : undefined
             const marginAlign =
-              posOffset === undefined && imagePatch.posH && imagePatch.posV
+              imagePatch.posH && imagePatch.posV
                 ? { h: imagePatch.posH, v: imagePatch.posV }
                 : undefined
-            // a wrap-only change must not reset an existing stacking rank: the
-            // patch carries zOrder only when the rank itself changed
+            const preserveAnchor =
+              node.attrs?.imageLayoutEditable &&
+              original.imageWrap &&
+              !marginAlign &&
+              !imagePatch.resetPlacement
             xml = applyImageWrap(
               xml,
               imagePatch.wrap,
-              posOffset,
+              undefined,
               marginAlign,
-              imagePatch.zOrder ?? original.imageZOrder,
+              preserveAnchor ? imagePatch.zOrder : (imagePatch.zOrder ?? original.imageZOrder),
+              node.attrs?.imageLayoutEditable && !marginAlign
+                ? { preserveAnchor: Boolean(preserveAnchor), explicitSide: true }
+                : undefined,
             )
           } else if (
             imagePatch?.zOrder !== undefined &&
@@ -3013,11 +3016,6 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
             // image: re-encode ONLY relativeHeight — a full anchor rebuild
             // would reset the position basis (relativeFrom) and distances
             xml = applyImageZOrder(xml, imagePatch.zOrder)
-          } else if (
-            imagePatch &&
-            (imagePatch.posOffsetX !== undefined || imagePatch.posOffsetY !== undefined)
-          ) {
-            // posOffset changed without wrap change: patchImageParagraphXml already rewrote it
           } else if (
             harmonizeZOrders &&
             original.type === 'image' &&
@@ -3030,6 +3028,9 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
             // position basis and wrap bytes must survive (see applyImageZOrder)
             xml = applyImageZOrder(xml, original.imageZOrder)
           }
+          // Do this after wrapping so a newly created wp:anchor also gets
+          // its requested numeric offsets, including zero and negative values.
+          if (imagePatch) xml = patchImageParagraphXml(xml, imagePatch)
           pushBlock({
             kind: 'xml',
             xml,
@@ -3436,6 +3437,8 @@ function applyImageFloatAttrs(image: NewImage, attrs: Record<string, unknown>): 
   const wrap = (attrs.imageWrap as ImageWrap | null) ?? null
   if (wrap) image.wrap = wrap
   else delete image.wrap
+  if (wrap?.startsWith('square-')) image.explicitWrapSide = true
+  else delete image.explicitWrapSide
   const offX = attrs.imageOffsetXEmu != null ? Number(attrs.imageOffsetXEmu) : undefined
   const offY = attrs.imageOffsetYEmu != null ? Number(attrs.imageOffsetYEmu) : undefined
   if (wrap && offX !== undefined && offY !== undefined) {
@@ -3557,6 +3560,9 @@ interface ImageBlockPatch {
   /** posOffset in EMU for free-position floating images; undefined = keep */
   posOffsetX?: number
   posOffsetY?: number
+  posRelH?: 'column' | 'page' | 'margin'
+  posRelV?: 'paragraph' | 'page' | 'margin' | 'line'
+  resetPlacement?: boolean
   /** margin-relative align pair (Word position-gallery presets); undefined = keep */
   posH?: 'left' | 'center' | 'right'
   posV?: 'top' | 'center' | 'bottom'
@@ -3599,6 +3605,18 @@ function imagePatchOf(node: PmNode, original: Block): ImageBlockPatch | null {
   if (posOffsetY !== undefined && posOffsetY !== (original.imageOffsetYEmu ?? undefined)) {
     patch.posOffsetY = posOffsetY
   }
+  if (wrap && !original.imageWrap && posOffsetX !== undefined && posOffsetY !== undefined) {
+    patch.posOffsetX = posOffsetX
+    patch.posOffsetY = posOffsetY
+  }
+  if (wrap && posOffsetX !== undefined) {
+    const relativeTo = (node.attrs?.imageRelH as ImageBlockPatch['posRelH']) ?? 'column'
+    if (relativeTo !== (original.imageRelH ?? 'column')) patch.posRelH = relativeTo
+  }
+  if (wrap && posOffsetY !== undefined) {
+    const relativeTo = (node.attrs?.imageRelV as ImageBlockPatch['posRelV']) ?? 'paragraph'
+    if (relativeTo !== (original.imageRelV ?? 'paragraph')) patch.posRelV = relativeTo
+  }
   const rotDeg = node.attrs?.imageRotDeg != null ? Number(node.attrs.imageRotDeg) : 0
   if (rotDeg !== (original.imageRotDeg ?? 0)) patch.rotDeg = rotDeg
   const flipH = !!node.attrs?.imageFlipH
@@ -3607,6 +3625,23 @@ function imagePatchOf(node: PmNode, original: Block): ImageBlockPatch | null {
   if (flipV !== (original.imageFlipV ?? false)) patch.flipV = flipV
   const posH = (node.attrs?.imagePosH as ImageBlockPatch['posH'] | null) ?? null
   const posV = (node.attrs?.imagePosV as ImageBlockPatch['posV'] | null) ?? null
+  if (
+    wrap &&
+    original.imageWrap &&
+    posOffsetX === undefined &&
+    posOffsetY === undefined &&
+    !posH &&
+    !posV &&
+    (original.imageOffsetXEmu != null ||
+      original.imageOffsetYEmu != null ||
+      original.imagePosH ||
+      original.imagePosV)
+  ) {
+    // Going inline and floating the picture again clears its old placement,
+    // even if the final wrap happens to match the original wrap.
+    patch.wrap = wrap
+    patch.resetPlacement = true
+  }
   if (
     posH &&
     posV &&

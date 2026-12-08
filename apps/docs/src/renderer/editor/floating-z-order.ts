@@ -2,6 +2,7 @@ import type { Editor } from '@tiptap/core'
 import { NodeSelection } from '@tiptap/pm/state'
 import type { ImageWrap, TextboxDisplay } from '@genoffice/docx-engine'
 import { selectedBoxIndex } from './selected-box'
+import { standalonePictureWrapPatch } from './picture-layout'
 
 const EMU_PER_PX = 9525
 
@@ -144,15 +145,7 @@ export function setFloatingWrap(editor: Editor, wrap: string | null): void {
     return
   }
   // an inline image drops its floating-position attrs (the existing image behaviour)
-  const cleared =
-    wrap === null
-      ? { imagePosH: null, imagePosV: null, imageOffsetXEmu: null, imageOffsetYEmu: null }
-      : {}
-  editor
-    .chain()
-    .focus()
-    .updateAttributes('docProtected', { imageWrap: wrap, ...cleared })
-    .run()
+  editor.chain().focus().updateAttributes('docProtected', standalonePictureWrapPatch(wrap)).run()
 }
 
 /** Rank of the selection: the shape's box rank, or imageZOrder for an image anchor. */

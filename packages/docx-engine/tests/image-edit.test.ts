@@ -140,6 +140,39 @@ describe('image posOffset (free-position drag)', () => {
     expect(out).toContain('relativeHeight="251658240"')
   })
 
+  it('replaces a named axis preset and preserves the other basis and wrap', async () => {
+    const original = ANCHOR_IMAGE_XML.replace(
+      'relativeFrom="column"><wp:posOffset>914400</wp:posOffset>',
+      "relativeFrom='margin'><wp:align>center</wp:align>",
+    ).replace('relativeFrom="paragraph"', "relativeFrom='line'")
+    const out = patchImageParagraphXml(original, { posOffsetX: 0, posOffsetY: -95250 })
+    const image = (await parseDocx(await buildDocx({ bodyXml: out, withImage: true }))).blocks[0]
+    expect(image).toMatchObject({
+      imageWrap: 'square-left',
+      imageRelH: 'margin',
+      imageRelV: 'line',
+      imageOffsetXEmu: 0,
+      imageOffsetYEmu: -95250,
+    })
+    expect(out).not.toContain('<wp:align>')
+  })
+
+  it('can change an existing wrap without rebuilding the anchor or its positions', () => {
+    const original = ANCHOR_IMAGE_XML.replace('locked="0"', 'locked="1"').replace(
+      'allowOverlap="1"',
+      'allowOverlap="0"',
+    )
+    const out = applyImageWrap(original, 'behind', undefined, undefined, undefined, {
+      preserveAnchor: true,
+    })
+    expect(out).toBe(
+      original
+        .replace('behindDoc="0" ', '')
+        .replace('allowOverlap="0">', 'allowOverlap="0" behindDoc="1">')
+        .replace('<wp:wrapSquare wrapText="bothSides"/>', '<wp:wrapNone/>'),
+    )
+  })
+
   it('patchImageParagraphXml leaves images without posOffset unchanged', () => {
     // IMAGE_PARAGRAPH_XML is inline (no posOffset) — no rewrite should happen
     const unchanged = patchImageParagraphXml(IMAGE_PARAGRAPH_XML, {
