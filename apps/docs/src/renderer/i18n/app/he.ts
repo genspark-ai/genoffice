@@ -512,6 +512,7 @@ export const he = {
   appCut: 'גזירה',
   appCopy: 'העתקה',
   appPaste: 'הדבקה',
+  appInsertFromDevice: 'ייבוא מ-iPhone או iPad…',
   appPastePlain: 'הדבקה כטקסט רגיל',
   appPasteOptions: 'אפשרויות הדבקה',
   appPasteKeepSource: 'שמור על עיצוב המקור',

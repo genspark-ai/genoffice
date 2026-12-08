@@ -527,6 +527,7 @@ export const zh = {
   appCut: '剪切',
   appCopy: '复制',
   appPaste: '粘贴',
+  appInsertFromDevice: '从 iPhone 或 iPad 导入…',
   appPastePlain: '粘贴为纯文本',
   appPasteOptions: '粘贴选项',
   appPasteKeepSource: '保留源格式',

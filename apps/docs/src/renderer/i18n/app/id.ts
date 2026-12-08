@@ -526,6 +526,7 @@ export const id = {
   appCut: 'Potong',
   appCopy: 'Salin',
   appPaste: 'Tempel',
+  appInsertFromDevice: 'Impor dari iPhone atau iPad…',
   appPastePlain: 'Tempel sebagai Teks Biasa',
   appPasteOptions: 'Opsi Tempel',
   appPasteKeepSource: 'Pertahankan Format Sumber',

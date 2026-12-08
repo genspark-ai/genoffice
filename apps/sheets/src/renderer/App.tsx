@@ -547,6 +547,7 @@ import {
   frameChangeEdit,
   handleVisualCommand,
   liveVisual,
+  placePictureInCell,
   visualFrameInfo,
   type VisualArrangeContext,
   type VisualDialogKind,
@@ -1381,6 +1382,30 @@ export function App({
   }
   visualCommandRef.current = (command, visualId) =>
     handleVisualCommand(visualArrangeContext(), command, visualId)
+
+  // Continuity Camera: a photo taken on a nearby iPhone/iPad arrives on
+  // `continuity:imported`, whether the shell's menu bar or the grid's
+  // right-click entry started the capture. It becomes the active cell's
+  // in-cell picture through the same journal path Arrange ▸ Embed Image in
+  // Cell uses, so the save writes Excel's rich-value parts.
+  useEffect(
+    () =>
+      window.desktopApi.onContinuityImport((payload) => {
+        if (payload.kind !== 'png') {
+          // A scan arrives as a PDF; the grid has no PDF rasterizer (pdf-lib
+          // only writes), so drop it instead of failing the import.
+          console.warn('[continuity] scanned PDF ignored: Sheets imports photos only')
+          return
+        }
+        // Same ~20MB decoded / 28MB base64 cap the in-cell picture save accepts.
+        if (payload.data.length === 0 || payload.data.length > 28_000_000) {
+          console.warn('[continuity] photo ignored: empty or above the in-cell picture limit')
+          return
+        }
+        placePictureInCell(visualArrangeContext(), `data:image/png;base64,${payload.data}`)
+      }),
+    [],
+  )
 
   function proposeOperations(
     operations: readonly WorkbookOperation[],

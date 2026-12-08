@@ -532,6 +532,7 @@ export const it = {
   appCut: 'Taglia',
   appCopy: 'Copia',
   appPaste: 'Incolla',
+  appInsertFromDevice: 'Importa da iPhone o iPad…',
   appPastePlain: 'Incolla come testo normale',
   appPasteOptions: 'Opzioni Incolla',
   appPasteKeepSource: 'Mantieni formattazione originale',

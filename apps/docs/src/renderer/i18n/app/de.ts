@@ -539,6 +539,7 @@ export const de = {
   appCut: 'Ausschneiden',
   appCopy: 'Kopieren',
   appPaste: 'Einfügen',
+  appInsertFromDevice: 'Von iPhone oder iPad importieren…',
   appPastePlain: 'Als unformatierten Text einfügen',
   appPasteOptions: 'Einfügeoptionen',
   appPasteKeepSource: 'Ursprüngliche Formatierung beibehalten',

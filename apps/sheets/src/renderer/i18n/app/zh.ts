@@ -755,6 +755,7 @@ export const zh = {
   appTableBtn: '表格',
   appRealExcelTable: '真实 Excel 表格',
   appGroupIllustrations: '插图',
+  appInsertFromDevice: '从 iPhone 或 iPad 导入…',
   appPictures: '图片',
   appPictureTypes: 'PNG、JPEG、GIF',
   appShapes: '形状',

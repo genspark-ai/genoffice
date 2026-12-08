@@ -516,6 +516,7 @@ export const ar = {
   appCut: 'قص',
   appCopy: 'نسخ',
   appPaste: 'لصق',
+  appInsertFromDevice: 'استيراد من iPhone أو iPad…',
   appPastePlain: 'لصق كنص عادي',
   appPasteOptions: 'خيارات اللصق',
   appPasteKeepSource: 'الاحتفاظ بتنسيق المصدر',

@@ -531,6 +531,7 @@ export const hu = {
   appCut: 'Kivágás',
   appCopy: 'Másolás',
   appPaste: 'Beillesztés',
+  appInsertFromDevice: 'Importálás iPhone-ról vagy iPadről…',
   appPastePlain: 'Beillesztés egyszerű szövegként',
   appPasteOptions: 'Beillesztési beállítások',
   appPasteKeepSource: 'Forrásformázás megtartása',

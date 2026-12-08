@@ -324,6 +324,7 @@ export const COMMANDS = {
   'picture-wrap': {},
   'picture-rotate': {},
   'picture-flip': {},
+  'insert-from-device': {},
   'picture-replace': {},
   'picture-replace-icon': {},
   'picture-replace-clipboard': {},

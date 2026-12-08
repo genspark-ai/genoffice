@@ -34,6 +34,12 @@ import { fillSmartArtPicture, smartArtPictureTarget } from './smartart-picture'
 import { GUIDE_SWATCHES } from './guide-colors'
 import { groupSections, setAllCollapsed } from './section-groups'
 
+/** Label for the macOS Continuity Camera item, fetched once by App. */
+let deviceMenuLabel = 'Import from iPhone or iPad…'
+export function setDeviceMenuLabel(label: string): void {
+  deviceMenuLabel = label
+}
+
 /** A guide's own menu, as PowerPoint's: the two adds, its colour and Delete. */
 export function guideMenuItems(
   guide: number,
@@ -234,6 +240,11 @@ export function buildCtxItems(
         label: t('ribbonPasteSpecial'),
         disabled: !ctx.hasClipboard,
         onClick: () => run('paste-special'),
+      },
+      null,
+      {
+        label: deviceMenuLabel,
+        onClick: () => void window.slidesApi.requestContinuityImport(),
       },
       null,
       { label: t('appCtxNewSlide'), onClick: () => void slideActions.addSlide(ctx) },

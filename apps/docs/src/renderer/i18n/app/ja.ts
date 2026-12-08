@@ -547,6 +547,7 @@ export const ja = {
   appCut: '切り取り',
   appCopy: 'コピー',
   appPaste: '貼り付け',
+  appInsertFromDevice: 'iPhone または iPad から読み込む…',
   appPastePlain: 'テキストのみ保持して貼り付け',
   appPasteOptions: '貼り付けのオプション',
   appPasteKeepSource: '元の書式を保持',

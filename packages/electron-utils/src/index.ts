@@ -2,6 +2,7 @@ export {
   buildContextMenuItems,
   contextMenuLabels,
   installContextMenu,
+  setContextMenuExtraItems,
   setContextMenuInterceptor,
   VIEW_IMAGE_CHANNEL,
   type ContextMenuInterceptor,

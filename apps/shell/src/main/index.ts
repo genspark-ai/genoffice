@@ -417,6 +417,13 @@ import {
 } from './window-bounds'
 import { installShellCloseGuard } from './window-close-guard'
 import {
+  continuityCameraAvailable,
+  installContinuityContextMenu,
+  primeContinuityMenu,
+  requestContinuityImport,
+  watchContinuityTargets,
+} from './continuity-camera'
+import {
   activateDetached,
   closeDetachedWithoutPrompt,
   createDetachedEditorWindow,
@@ -4304,7 +4311,7 @@ function withViewMenu(): void {
     // Items appended to the live application menu stay in the Electron model
     // but never reach the native macOS bar (Sheets: View showed only the system
     // "Full Screen"). Setting the menu again rebuilds the bar from the model.
-    Menu.setApplicationMenu(menu)
+    installApplicationMenu(menu)
     return
   }
   const viewItem = Menu.buildFromTemplate([viewMenuTemplate()]).items[0]!
@@ -4312,7 +4319,7 @@ function withViewMenu(): void {
   if (helpIdx === -1) menu.append(viewItem)
   else menu.insert(helpIdx, viewItem)
   // Same as above: rebuild the native bar from the updated model.
-  Menu.setApplicationMenu(menu)
+  installApplicationMenu(menu)
 }
 
 /// Interface scale (genoffice#1913). Read once at boot, then replaced by the View menu.
@@ -6523,6 +6530,12 @@ async function openFileViaDialog(): Promise<void> {
   if (!result.canceled) for (const path of result.filePaths) openDocumentPath(path)
 }
 
+/** Prime the native menu injection, then install the application menu. */
+function installApplicationMenu(menu: Menu): void {
+  primeContinuityMenu(tm('menuFile'), contextMenuLabels(currentLang()).importFromDevice)
+  Menu.setApplicationMenu(menu)
+}
+
 function buildHomeMenu(): void {
   const labels = appMenuLabels(currentLang())
   // macOS only: the application menu is spelled out so it can carry a
@@ -6578,7 +6591,7 @@ function buildHomeMenu(): void {
       ],
     },
   ]
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+  installApplicationMenu(Menu.buildFromTemplate(template))
 }
 
 // ---- pdf menu (pdf-main has no menu of its own; the shell owns pdf tabs, so it builds one) ----
@@ -6669,7 +6682,7 @@ function buildPdfMenu(): void {
       ],
     },
   ]
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+  installApplicationMenu(Menu.buildFromTemplate(template))
 }
 
 // ---- markdown menu (markdown-main has no menu of its own; the shell owns markdown tabs) ----
@@ -6776,7 +6789,7 @@ function buildMarkdownMenu(): void {
       ],
     },
   ]
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+  installApplicationMenu(Menu.buildFromTemplate(template))
 }
 
 // ---- html menu (html-main has no menu of its own; the shell owns html tabs) ----
@@ -6876,7 +6889,7 @@ function buildHtmlMenu(): void {
       ],
     },
   ]
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+  installApplicationMenu(Menu.buildFromTemplate(template))
 }
 
 /**
@@ -7507,6 +7520,13 @@ ipcMain.handle('ai:open-skills-settings', () => openHomeSettings('skills'))
 registerAiNamingIpc(() => currentLang())
 registerProjectIpc()
 registerDocsIpc()
+// Continuity Camera: the renderer asks for the system device/capture menu and
+// receives the captured PNG/PDF on `continuity:imported`.
+watchContinuityTargets()
+installContinuityContextMenu(() => currentLang())
+ipcMain.handle('continuity:request', (event) => requestContinuityImport(event.sender.id))
+ipcMain.handle('continuity:available', () => continuityCameraAvailable())
+ipcMain.handle('continuity:label', () => contextMenuLabels(currentLang()).importFromDevice)
 registerHomeIpc()
 registerIntegrationsIpc({
   settingsPath: APP_SETTINGS_PATH,
@@ -7579,6 +7599,10 @@ async function runHeadlessExportEntry(
 }
 
 app.whenReady().then(async () => {
+  // Load the optional Continuity Camera module before the first application
+  // menu is installed: AppKit only fills its menu item for menus that already
+  // carry the item when they are set.
+  continuityCameraAvailable()
   // the editors take the ceiling before anything can be opened: the headless
   // export opens documents too
   setDelimitedImportLimit(currentCsvImportLimitMb() * 1024 * 1024)

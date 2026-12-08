@@ -652,6 +652,10 @@ export interface DesktopApi {
   signalMcpReady(): void
   getRecentFiles(): Promise<string[]>
   pickImage(): Promise<PickImageResult | null>
+  /** Asks macOS for a Continuity Camera capture; the result arrives on onContinuityImport. */
+  requestContinuityImport(): Promise<boolean>
+  /** A photo (PNG) or scanned document (PDF) captured on a nearby Apple device. */
+  onContinuityImport(handler: (payload: { kind: 'png' | 'pdf'; data: string }) => void): () => void
   pickDocx(): Promise<PickDocxResult>
   /** `pictures` offers the formats a linked picture can be read from */
   pickLinkFile(pictures?: boolean): Promise<PickLinkFileResult>

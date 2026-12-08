@@ -52,6 +52,14 @@ const api: HtmlApi = {
   setProvisionalTitle: (title) => ipcRenderer.send(HTML_CHANNELS.provisionalTitle, title),
   pickImage: () => ipcRenderer.invoke(HTML_CHANNELS.pickImage),
   saveImage: (data) => ipcRenderer.invoke(HTML_CHANNELS.saveImage, data),
+  onContinuityImport: (handler) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      payload: { kind: 'png' | 'pdf'; data: string },
+    ) => handler(payload)
+    ipcRenderer.on('continuity:imported', listener)
+    return () => ipcRenderer.removeListener('continuity:imported', listener)
+  },
   readImage: (src) => ipcRenderer.invoke(HTML_CHANNELS.readImage, src),
   pickAttachments: () => ipcRenderer.invoke(HTML_CHANNELS.filesPick),
   addAttachmentPaths: (paths) => ipcRenderer.invoke(HTML_CHANNELS.filesAdd, paths),

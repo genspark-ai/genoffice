@@ -786,6 +786,7 @@ export const th = {
   appTableBtn: 'ตาราง',
   appRealExcelTable: 'ตาราง Excel จริง',
   appGroupIllustrations: 'ภาพประกอบ',
+  appInsertFromDevice: 'นำเข้าจาก iPhone หรือ iPad…',
   appPictures: 'รูปภาพ',
   appPictureTypes: 'PNG, JPEG, GIF',
   appShapes: 'รูปร่าง',

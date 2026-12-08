@@ -822,6 +822,7 @@ export const ms = {
   appTableBtn: 'Jadual',
   appRealExcelTable: 'Jadual Excel sebenar',
   appGroupIllustrations: 'Ilustrasi',
+  appInsertFromDevice: 'Import daripada iPhone atau iPad…',
   appPictures: 'Gambar',
   appPictureTypes: 'PNG, JPEG, GIF',
   appShapes: 'Bentuk',

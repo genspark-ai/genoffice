@@ -787,6 +787,7 @@ export const ar = {
   appTableBtn: 'جدول',
   appRealExcelTable: 'جدول Excel حقيقي',
   appGroupIllustrations: 'رسومات توضيحية',
+  appInsertFromDevice: 'استيراد من iPhone أو iPad…',
   appPictures: 'صور',
   appPictureTypes: 'PNG وJPEG وGIF',
   appShapes: 'أشكال',

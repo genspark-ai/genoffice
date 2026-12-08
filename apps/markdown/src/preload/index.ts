@@ -66,6 +66,14 @@ const api: MarkdownApi = {
   ackFileChangedOnDisk: () => ipcRenderer.send(MARKDOWN_CHANNELS.ackFileChangedOnDisk),
   pickImage: () => ipcRenderer.invoke(MARKDOWN_CHANNELS.pickImage),
   saveImage: (data) => ipcRenderer.invoke(MARKDOWN_CHANNELS.saveImage, data),
+  onContinuityImport: (handler) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      payload: { kind: 'png' | 'pdf'; data: string },
+    ) => handler(payload)
+    ipcRenderer.on('continuity:imported', listener)
+    return () => ipcRenderer.removeListener('continuity:imported', listener)
+  },
   readImage: (src) => ipcRenderer.invoke(MARKDOWN_CHANNELS.readImage, src),
   saveImageAs: (src) => ipcRenderer.invoke(MARKDOWN_CHANNELS.saveImageAs, src),
   getMarkdownTheme: async () => {

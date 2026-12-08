@@ -731,6 +731,11 @@ export function EditorContextMenu({
           disabled: !canEdit,
           onClick: run(() => onCommand('edit-paste-special')),
         })}
+      {!onPicture &&
+        item(t('appInsertFromDevice'), {
+          disabled: !canEdit,
+          onClick: run(() => onCommand('insert-from-device')),
+        })}
       {!onPicture && headingFold && (
         <>
           <div className="ctx-sep" />

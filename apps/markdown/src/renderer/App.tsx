@@ -300,6 +300,21 @@ export default function App() {
     })()
   }, [])
 
+  // Continuity Camera: a photo taken on a nearby iPhone is saved beside the
+  // document and authored as an image at the selection, like a picked file.
+  useEffect(
+    () =>
+      window.markdownApi.onContinuityImport((payload) => {
+        if (payload.kind !== 'png') return
+        void (async () => {
+          const rel = await window.markdownApi.saveImage({ base64: payload.data, ext: 'png' })
+          const current = editorRef.current
+          if (rel && current) uiOp(current, { op: 'insertImage', after: 'selection', src: rel })
+        })()
+      }),
+    [],
+  )
+
   /**
    * Land on the heading a wiki link pointed at. The fragment waited in main
    * for this path — the shell activates an open tab without waking anything —

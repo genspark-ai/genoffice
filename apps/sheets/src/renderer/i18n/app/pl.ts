@@ -848,6 +848,7 @@ export const pl = {
   appTableBtn: 'Tabela',
   appRealExcelTable: 'Prawdziwa tabela programu Excel',
   appGroupIllustrations: 'Ilustracje',
+  appInsertFromDevice: 'Importuj z iPhone’a lub iPada…',
   appPictures: 'Obrazy',
   appPictureTypes: 'PNG, JPEG, GIF',
   appShapes: 'Kształty',

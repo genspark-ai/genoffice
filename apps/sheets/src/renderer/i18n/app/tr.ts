@@ -851,6 +851,7 @@ export const tr = {
   appTableBtn: 'Tablo',
   appRealExcelTable: 'Gerçek Excel tablosu',
   appGroupIllustrations: 'Çizimler',
+  appInsertFromDevice: 'iPhone veya iPad’den içe aktar…',
   appPictures: 'Resimler',
   appPictureTypes: 'PNG, JPEG, GIF',
   appShapes: 'Şekiller',

@@ -529,6 +529,7 @@ export const ms = {
   appCut: 'Potong',
   appCopy: 'Salin',
   appPaste: 'Tampal',
+  appInsertFromDevice: 'Import daripada iPhone atau iPad…',
   appPastePlain: 'Tampal sebagai Teks Biasa',
   appPasteOptions: 'Pilihan Tampal',
   appPasteKeepSource: 'Kekalkan Pemformatan Sumber',

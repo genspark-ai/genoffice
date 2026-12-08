@@ -439,6 +439,8 @@ export interface MarkdownApi {
    * document; returns the relative path to author, or null when untitled.
    */
   saveImage(data: { base64: string; ext: string }): Promise<string | null>
+  /** A photo captured on a nearby iPhone through macOS Continuity Camera. */
+  onContinuityImport(handler: (payload: { kind: 'png' | 'pdf'; data: string }) => void): () => void
   /**
    * The configured image host (genoffice#388), or null when none was ever
    * saved. Pasted/dropped images upload here first and fall back to the

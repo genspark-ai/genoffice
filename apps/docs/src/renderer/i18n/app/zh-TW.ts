@@ -507,6 +507,7 @@ export const zhTW = {
   appCut: '剪下',
   appCopy: '複製',
   appPaste: '貼上',
+  appInsertFromDevice: '從 iPhone 或 iPad 匯入…',
   appPastePlain: '貼上為純文字',
   appPasteOptions: '貼上選項',
   appPasteKeepSource: '保留來源格式設定',

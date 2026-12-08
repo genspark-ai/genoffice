@@ -821,6 +821,7 @@ export const cs = {
   appTableBtn: 'Tabulka',
   appRealExcelTable: 'Skutečná tabulka Excelu',
   appGroupIllustrations: 'Ilustrace',
+  appInsertFromDevice: 'Importovat z iPhonu nebo iPadu…',
   appPictures: 'Obrázky',
   appPictureTypes: 'PNG, JPEG, GIF',
   appShapes: 'Obrazce',

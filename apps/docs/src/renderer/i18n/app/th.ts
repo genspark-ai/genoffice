@@ -519,6 +519,7 @@ export const th = {
   appCut: 'ตัด',
   appCopy: 'คัดลอก',
   appPaste: 'วาง',
+  appInsertFromDevice: 'นำเข้าจาก iPhone หรือ iPad…',
   appPastePlain: 'วางเป็นข้อความธรรมดา',
   appPasteOptions: 'ตัวเลือกการวาง',
   appPasteKeepSource: 'คงการจัดรูปแบบต้นฉบับ',

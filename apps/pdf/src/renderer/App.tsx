@@ -163,7 +163,7 @@ import { readFileBytes } from './file-bytes'
 import type { PdfEncryptionInput, PdfPermissions } from '../shared/ipc'
 import { mayChangeProtection } from './protection-gate'
 import { MAX_REDACTION_REGIONS, systemFontId } from '../shared/ipc'
-import { usePrintJob } from './usePrintJob'
+import { IS_MAC, usePrintJob } from './usePrintJob'
 import { PrintDialog } from './PrintDialog'
 import { PasswordDialog } from './PasswordDialog'
 import { PropertiesDialog } from './PropertiesDialog'
@@ -6653,6 +6653,77 @@ export default function App() {
     })
   }
 
+  /**
+   * macOS Continuity Camera, delivered by the shell on `continuity:imported`.
+   * A photo lands on the page in view as the same pending insertImage op the
+   * Insert image picker queues (undoable, previewed, written on save); a Scan
+   * Documents PDF rides the existing mergePdf channel in its byte mode, which
+   * inserts the scanned pages right after that page, writes the file back in
+   * place, reloads it and keeps the before-bytes as an Undo step.
+   */
+  const importFromContinuity = async (payload: { kind: 'png' | 'pdf'; data: string }) => {
+    if (!filePath || readOnly) return
+    if (payload.kind === 'png') {
+      let bytes: Uint8Array<ArrayBuffer>
+      try {
+        bytes = Uint8Array.from(atob(payload.data), (c) => c.charCodeAt(0))
+      } catch {
+        return
+      }
+      const canvas = await fileToCanvas(
+        new File([bytes], 'continuity.png', { type: 'image/png' }),
+        2400,
+      )
+      const png = canvas?.toDataURL('image/png').split(',')[1]
+      const origIdx = currentOrigIdxRef.current
+      if (!canvas || !png || origIdx < 0) return
+      // The event can arrive while the document is still loading; only a page
+      // whose size is known can be given a rect.
+      if (!allSizes[origIdx] && !blankSizeNow(origIdx)) return
+      const geom = pageGeom(origIdx)
+      const disp = geomDispSize(geom)
+      // Same landing rule and z-band as a picked image dropped on the page center.
+      const pick = {
+        kind: 'image' as const,
+        image: png,
+        width: canvas.width,
+        height: canvas.height,
+      }
+      const k = imagePlaceK(pick, disp.width, disp.height)
+      const w = canvas.width * k
+      const h = canvas.height * k
+      const left = Math.max(0, (disp.width - w) / 2)
+      const top = Math.max(0, (disp.height - h) / 2)
+      setImagePick(null)
+      setPendingStaticFill(null)
+      commitPlacedImage(origIdx, png, pdfRectFromView(geom, left, top, w, h), null)
+      return
+    }
+    // The flush bakes the pending page order into the file, so the visible
+    // position of the page in view is the anchor's post-save file index.
+    const afterPageIndex = visListOf(orderRef.current).indexOf(currentOrigIdxRef.current)
+    await rewriteInPlace(() =>
+      window.pdfApi.mergePdf({
+        path: filePath,
+        suggestedName: `${baseName()}-scan.pdf`,
+        sourceBase64: payload.data,
+        afterPageIndex: afterPageIndex >= 0 ? afterPageIndex : -1,
+      }),
+    )
+  }
+  const importFromContinuityRef = useRef(importFromContinuity)
+  importFromContinuityRef.current = importFromContinuity
+
+  // One listener at the app root: the menu-bar entry and the page context menu
+  // both end up on this same handler.
+  useEffect(
+    () =>
+      window.pdfApi.onContinuityImport((payload) => {
+        void importFromContinuityRef.current(payload)
+      }),
+    [],
+  )
+
   /** Pending edit like a new slide in Slides: shows up at once, drags, undoes, lands in the file on save. -1 / null = first page */
   const insertBlankPage = (
     afterOrigIdx: number | null,
@@ -11300,6 +11371,20 @@ export default function App() {
                 role="menu"
                 style={{ left: pageMenu.x, top: pageMenu.y }}
               >
+                {IS_MAC && !readOnly && filePath && (
+                  <>
+                    <button
+                      role="menuitem"
+                      onClick={() => {
+                        setPageMenu(null)
+                        void window.pdfApi.requestContinuityImport().catch(() => {})
+                      }}
+                    >
+                      {t('importFromDevice')}
+                    </button>
+                    <div className="thumb-menu-sep" />
+                  </>
+                )}
                 {[false, true].map((hand) => (
                   <button
                     key={String(hand)}

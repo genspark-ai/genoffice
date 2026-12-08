@@ -3,6 +3,7 @@ import { ContextMenuGroup } from '@univerjs/ui'
 
 import {
   CLEAR_FILTER_MENU_ID,
+  CONTINUITY_IMPORT_COMMAND_ID,
   FILTER_BY_COMMAND_ID,
   FILTER_MENU_ID,
   NUMBER_FORMAT_MENU_ID,
@@ -33,6 +34,7 @@ describe('cellContextMenuLayout', () => {
       'genoffice.ctx.define-name',
       'genoffice.ctx.link',
       'genoffice.ctx.insert-function',
+      CONTINUITY_IMPORT_COMMAND_ID,
     ])
     expect(others.map((node) => node.order)).toEqual(
       [...others.map((n) => n.order)].sort((a, b) => a - b),
@@ -43,6 +45,13 @@ describe('cellContextMenuLayout', () => {
     const node = byId(PASTE_SPECIAL_OPEN_COMMAND_ID)
     expect(node?.group).toBe(ContextMenuGroup.FORMAT)
     expect(node?.commandId).toBe(PASTE_SPECIAL_OPEN_COMMAND_ID)
+    expect(node?.children).toBeUndefined()
+  })
+
+  it('offers the Continuity Camera import as its own command', () => {
+    const node = byId(CONTINUITY_IMPORT_COMMAND_ID)
+    expect(node?.group).toBe(ContextMenuGroup.OTHERS)
+    expect(node?.commandId).toBe(CONTINUITY_IMPORT_COMMAND_ID)
     expect(node?.children).toBeUndefined()
   })
 

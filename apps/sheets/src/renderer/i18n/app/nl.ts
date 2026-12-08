@@ -860,6 +860,7 @@ export const nl = {
   appTableBtn: 'Tabel',
   appRealExcelTable: 'Echte Excel-tabel',
   appGroupIllustrations: 'Illustraties',
+  appInsertFromDevice: 'Importeer van iPhone of iPad…',
   appPictures: 'Afbeeldingen',
   appPictureTypes: 'PNG, JPEG, GIF',
   appShapes: 'Vormen',

@@ -17,6 +17,7 @@ import {
   removeVisualAdd,
   reorderVisualAdd,
   updateVisualAdd,
+  type CellImageAdd,
 } from './edit-journal'
 import { t } from './i18n/locale'
 import {
@@ -550,7 +551,36 @@ async function embedVisualInCell(
   }
   clearVisualSelection(visual.id)
   const after = captureVisualJournal(state, visual.id, chartPath)
-  const entry = { sheetId: visual.sheetId, row, column, mediaType, dataUrl }
+  commitCellImage(
+    ctx,
+    runtime,
+    state,
+    { sheetId: visual.sheetId, row, column, mediaType, dataUrl },
+    {
+      undo: () => {
+        restoreVisualJournal(state, visual.id, chartPath, before)
+        clearVisualSelection(visual.id)
+      },
+      redo: () => {
+        restoreVisualJournal(state, visual.id, chartPath, after)
+        clearVisualSelection(visual.id)
+      },
+    },
+  )
+}
+
+/// Records a picture as a cell's content and installs its one undo step: the
+/// bytes go into the session journal, the overlay installs from there, and the
+/// save writes Excel's rich-value parts. `restore` lets the embedding path fold
+/// its floating picture's journal move into the same step.
+function commitCellImage(
+  ctx: VisualArrangeContext,
+  runtime: UniverRuntime,
+  state: LazyWorkbookState,
+  entry: CellImageAdd,
+  restore?: { undo: () => void; redo: () => void },
+): void {
+  const journal = state.editJournal
   const displaced = recordCellImageAdd(journal, entry)
   const refresh = (): void => {
     ctx.setPendingEdits(journalSize(journal))
@@ -559,20 +589,59 @@ async function embedVisualInCell(
   }
   pushVisualUndo(runtime, {
     undo: () => {
-      removeCellImageAdd(journal, visual.sheetId, row, column)
+      removeCellImageAdd(journal, entry.sheetId, entry.row, entry.column)
       if (displaced) recordCellImageAdd(journal, displaced)
-      restoreVisualJournal(state, visual.id, chartPath, before)
-      clearVisualSelection(visual.id)
+      restore?.undo()
       refresh()
     },
     redo: () => {
-      restoreVisualJournal(state, visual.id, chartPath, after)
+      restore?.redo()
       recordCellImageAdd(journal, entry)
-      clearVisualSelection(visual.id)
       refresh()
     },
   })
   refresh()
+}
+
+/**
+ * Puts a picture data URL into the active cell as the workbook's in-cell
+ * picture ("Place in Cell"): the same session journal entry (and therefore the
+ * same save, overlay and undo path) as Arrange ▸ Embed Image in Cell, for
+ * callers that have bytes rather than a floating picture — the Continuity
+ * Camera import. The cell's value goes, its formatting stays.
+ *
+ * Returns false when there is nowhere to put it; a missing workbook file is
+ * reported to the user, an un-rendered grid is not.
+ */
+export function placePictureInCell(ctx: VisualArrangeContext, dataUrl: string): boolean {
+  const runtime = ctx.univerRef.current
+  if (!runtime) return false
+  const state = ctx.lazyWorkbookRef.current
+  if (!state) {
+    ctx.setMessage(t('appPictureNeedsFile'))
+    return false
+  }
+  const workbook = runtime.univerAPI.getActiveWorkbook()
+  const worksheet = workbook?.getActiveSheet()
+  const range = workbook?.getActiveRange()
+  if (!workbook || !worksheet || !range) {
+    ctx.setMessage(t('appSelectCellFirst'))
+    return false
+  }
+  const mediaType = embeddedImageType(dataUrl)
+  if (mediaType === null) {
+    ctx.setMessage(t('appPictureBadType'))
+    return false
+  }
+  const sheetId = worksheet.getSheetId()
+  if (isSheetRemoved(state.editJournal, sheetId)) return false
+  const row = range.getRow()
+  const column = range.getColumn()
+  // The picture becomes the cell's content, as in Excel's Place in Cell.
+  worksheet.getRange(row, column).clearContent()
+  commitCellImage(ctx, runtime, state, { sheetId, row, column, mediaType, dataUrl })
+  ctx.setMessage(t('appPictureInserted'))
+  return true
 }
 
 /// The picture's bytes as a data URL: session pictures carry them inline,

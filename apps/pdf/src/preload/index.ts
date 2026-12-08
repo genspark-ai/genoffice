@@ -9,6 +9,15 @@ import type { PdfApi, UiTheme } from '../shared/ipc'
 const api: PdfApi = {
   consumePending: () => ipcRenderer.invoke(PDF_CHANNELS.consumePending),
   openSourcePath: (path: string) => ipcRenderer.invoke('home:open-path', path),
+  requestContinuityImport: () => ipcRenderer.invoke('continuity:request'),
+  onContinuityImport: (handler) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      payload: { kind: 'png' | 'pdf'; data: string },
+    ) => handler(payload)
+    ipcRenderer.on('continuity:imported', listener)
+    return () => ipcRenderer.removeListener('continuity:imported', listener)
+  },
   readFile: (path) => ipcRenderer.invoke(PDF_CHANNELS.readFile, path),
   readFileChunk: (path: string, start: number, end: number) =>
     ipcRenderer.invoke(PDF_CHANNELS.readFileChunk, path, start, end),

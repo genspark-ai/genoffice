@@ -520,6 +520,7 @@ export const vi = {
   appCut: 'Cắt',
   appCopy: 'Sao chép',
   appPaste: 'Dán',
+  appInsertFromDevice: 'Nhập từ iPhone hoặc iPad…',
   appPastePlain: 'Dán dưới dạng văn bản thuần',
   appPasteOptions: 'Tùy chọn dán',
   appPasteKeepSource: 'Giữ định dạng nguồn',

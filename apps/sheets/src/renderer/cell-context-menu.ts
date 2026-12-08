@@ -46,6 +46,7 @@ export const SHELL_COMMAND_ID = 'genoffice.ctx.shell-command'
 export const PASTE_SPECIAL_OPEN_COMMAND_ID = 'sheets.paste-special.open'
 export const FILTER_BY_COMMAND_ID = 'genoffice.ctx.filter-by'
 export const PICK_FROM_LIST_COMMAND_ID = 'genoffice.ctx.pick-from-list'
+export const CONTINUITY_IMPORT_COMMAND_ID = 'genoffice.ctx.import-from-device'
 export const FILTER_MENU_ID = 'genoffice.ctx.filter'
 export const NUMBER_FORMAT_MENU_ID = 'genoffice.ctx.number-format'
 export const CLEAR_FILTER_MENU_ID = 'genoffice.ctx.clear-filter'
@@ -219,6 +220,16 @@ export function cellContextMenuLayout(): readonly ContextMenuNode[] {
       ContextMenuGroup.OTHERS,
       6,
     ),
+    // macOS-only in practice: the shell shows the device/capture menu and
+    // returns the photo on `continuity:imported` (App.tsx inserts it).
+    {
+      id: CONTINUITY_IMPORT_COMMAND_ID,
+      title: t('appInsertFromDevice'),
+      titleKey: 'appInsertFromDevice',
+      group: ContextMenuGroup.OTHERS,
+      order: 7,
+      commandId: CONTINUITY_IMPORT_COMMAND_ID,
+    },
   ]
 }
 
@@ -437,6 +448,21 @@ export function installCellContextMenu(runtime: UniverRuntime): IDisposable {
       id: PICK_FROM_LIST_COMMAND_ID,
       type: CommandType.COMMAND,
       handler: (accessor) => pickFromList(accessor, runtime),
+    },
+    {
+      // macOS runs the device list and capture UI itself; the photo comes back
+      // through `continuity:imported`, which App.tsx subscribes to once, so
+      // both this entry and the shell's menu bar land in the same place.
+      id: CONTINUITY_IMPORT_COMMAND_ID,
+      type: CommandType.COMMAND,
+      handler: () => {
+        // Standalone (non-shell) runs register no continuity handler; a failed
+        // request just closes the menu without a capture.
+        window.desktopApi.requestContinuityImport().catch((error: unknown) => {
+          console.warn('[continuity] import request failed', error)
+        })
+        return true
+      },
     },
   ]
   const disposables = commands.map((command) => commandService.registerCommand(command))

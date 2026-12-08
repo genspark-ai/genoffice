@@ -538,6 +538,7 @@ export const fr = {
   appCut: 'Couper',
   appCopy: 'Copier',
   appPaste: 'Coller',
+  appInsertFromDevice: 'Importer depuis iPhone ou iPad…',
   appPastePlain: 'Coller en texte brut',
   appPasteOptions: 'Options de collage',
   appPasteKeepSource: 'Conserver la mise en forme source',

@@ -594,6 +594,15 @@ const config = {
   },
   files: ['out/**'],
   extraResources: [
+    // macOS Continuity Camera helper (absent on other platforms)
+    ...(process.platform === 'darwin'
+      ? [
+          {
+            from: 'native/continuity-camera/build/Release/genoffice_continuity.node',
+            to: 'native/continuity-camera/genoffice_continuity.node',
+          },
+        ]
+      : []),
     {
       from: 'build/THIRD-PARTY-NOTICES.txt',
       to: 'THIRD-PARTY-NOTICES.txt',

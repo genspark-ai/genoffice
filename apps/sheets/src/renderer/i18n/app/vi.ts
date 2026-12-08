@@ -813,6 +813,7 @@ export const vi = {
   appTableBtn: 'Bảng',
   appRealExcelTable: 'Bảng Excel chuẩn',
   appGroupIllustrations: 'Hình minh họa',
+  appInsertFromDevice: 'Nhập từ iPhone hoặc iPad…',
   appPictures: 'Hình ảnh',
   appPictureTypes: 'PNG, JPEG, GIF',
   appShapes: 'Hình dạng',
