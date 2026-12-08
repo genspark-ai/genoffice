@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import JSZip from 'jszip'
 import type { SlidesApi } from '../apps/slides/src/shared/ipc'
 import { blankOlePackage, createBlankPptx } from '../packages/pptx-engine/src/index'
+import { readPackageObject } from '../packages/compound-file/src/index'
 import { launchShell, waitForPageWithUrl, type LaunchedApp } from './helpers'
 
 declare global {
@@ -17,7 +18,8 @@ declare global {
  * Insert > Object…: with Display as icon off the object shows its content (a
  * picture of the file's first page, drawn by the file's own editor here) and
  * is redrawn when its file comes back edited; with it on the object is an
- * icon. Any other file goes in as a Package object, except programs.
+ * icon. Any other file goes in as a Package object, except programs, and what
+ * its app saves goes back into the object.
  */
 
 const pick = { timeout: 20_000 }
@@ -300,6 +302,34 @@ test('Insert > Object embeds any other file as a Package object that opens after
     expect(opened).toHaveLength(1)
     expect(opened[0]!.endsWith('notes.txt')).toBe(true)
     expect(await readFile(opened[0]!, 'utf8')).toBe('plain notes in a package')
+
+    // saved in its app: the file goes back into the object, whose icon stays
+    const packed = async () => {
+      const [frame] = await savedObjects(o)
+      const saved = await JSZip.loadAsync(await readFile(o.pptx))
+      const bin = await saved.file('ppt/embeddings/oleObject.bin')!.async('uint8array')
+      const file = readPackageObject(bin, 1 << 20)
+      return {
+        name: file?.fileName,
+        text: Buffer.from(file?.data ?? []).toString('utf8'),
+        tag: frame!.tag,
+        image: frame!.image,
+      }
+    }
+    const edited = 'notes after an edit, longer than they were'
+    await writeFile(opened[0]!, edited)
+    await expect.poll(async () => (await packed()).text, { timeout: 30_000 }).toBe(edited)
+    expect(await packed()).toEqual({
+      name: 'notes.txt',
+      text: edited,
+      tag: object!.tag,
+      image: object!.image,
+    })
+    expect(await oleCount(o.page)).toBe(1)
+    // one undo takes the edit out and leaves the object
+    expect(await clickMenu(o.app, ['Edit', 'Undo'])).toBe('clicked')
+    await expect.poll(async () => (await packed()).text, pick).toBe('plain notes in a package')
+    expect(await oleCount(o.page)).toBe(1)
   } finally {
     await finish(o)
   }

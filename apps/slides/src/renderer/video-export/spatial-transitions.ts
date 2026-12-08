@@ -49,25 +49,35 @@ interface Motion {
   roll?: number
   /** How dark the page underneath starts */
   dim?: number
+  /** How far the plane the pages ride in leans its lower half toward the viewer, degrees */
+  tilt?: number
+  /** How far below the page the hub of its wheel sits, degrees round the wheel */
+  drop?: number
 }
 
-/** One row per kind: none of these numbers was measured from PowerPoint. */
+/**
+ * One row per kind. The orbit, window, conveyor, ferrisWheel and flyThrough rows, with the
+ * timings in spatialScene, follow frames of PowerPoint's own playback; the rest were not measured.
+ */
 export const SPATIAL_MOTION: Record<SpatialKind, Motion> = {
   cube: { eye: 3, ease: 'inOut', shade: 0.55, turn: 90, radius: 1, pull: 0.45 },
   rotate: { eye: 3, ease: 'inOut', shade: 0.55, turn: 90, radius: 1, pull: 0.45 },
   box: { eye: 3, ease: 'inOut', shade: 0.55, turn: 90, radius: 1, pull: 0 },
-  orbit: { eye: 3, ease: 'inOut', shade: 0.55, turn: 90, radius: 1, pull: 0 },
+  orbit: { eye: 3, ease: 'inOut', shade: 0.55, turn: 90, radius: 1, pull: 1 },
   flip: { eye: 3, ease: 'inOut', shade: 0.5, turn: 180, pull: 0.8 },
   doors: { eye: 3, ease: 'inOut', shade: 0.4, turn: 90, far: 2.5 },
-  window: { eye: 3, ease: 'inOut', shade: 0.4, turn: 90, far: 1.2 },
+  window: { eye: 3, ease: 'linear', shade: 0.4, turn: 90, near: 2.2, far: 3.4 },
   switch: { eye: 3, ease: 'inOut', shade: 0.4, turn: 35, side: 0.6, far: 1.6 },
   gallery: { eye: 3, ease: 'inOut', shade: 0.4, turn: 25, gap: 0.08, pull: 0.9 },
-  conveyor: { eye: 3, ease: 'inOut', shade: 0.4, radius: 3, gap: 0.1, pull: 0.8 },
-  ferrisWheel: { eye: 3, ease: 'inOut', shade: 0, turn: 60, radius: 2.2, pull: 0.8 },
+  conveyor: { eye: 3, ease: 'linear', shade: 0.4, turn: 12, gap: 0, pull: 0.5 },
+  ferrisWheel: { eye: 3, ease: 'inOut', shade: 0, turn: 34, radius: 8, tilt: 45, drop: 12 },
   zoom: { eye: 3, ease: 'inOut', shade: 0, near: 1.6, far: 4.5 },
   flyThrough: { eye: 3, ease: 'inOut', shade: 0, near: 2.4, far: 3 },
   fallOver: { eye: 3, ease: 'in', shade: 0.35, turn: 90, roll: 12, dim: 0.4 },
 }
+
+/** Fly Through In as measured; its other options keep the row above. */
+const FLY_IN = { near: 2.6, far: 4 }
 
 export const SPATIAL_KINDS = Object.keys(SPATIAL_MOTION) as SpatialKind[]
 
@@ -98,6 +108,8 @@ const EASES: Record<Ease, (t: number) => number> = {
   out: (t) => 1 - (1 - t) * (1 - t),
   linear: (t) => t,
 }
+/** 0 before a, 1 after b, eased between. */
+const ramp = (u: number, a: number, b: number) => EASES.inOut(clamp((u - a) / (b - a)))
 const backOut = (t: number) => 1 + 2.70158 * Math.pow(t - 1, 3) + 1.70158 * Math.pow(t - 1, 2)
 
 /** Turn by `deg` about the line through `c` along the axis; a positive turn about y sends the right side away. */
@@ -170,22 +182,31 @@ function ring(
   ]
 }
 
-/** The page left splits in two leaves that swing open toward the viewer on their outer edges. */
-function leaves(m: Motion, p: number, aspect: number, across: boolean): Quad[] {
-  const open = (m.turn ?? 90) * p
-  const next = card('next', aspect, [shift(0, 0, -(m.far ?? 0) * (1 - p))])
-  if (across) {
-    return [
-      next,
-      card('prev', aspect, [turn('x', open, [0, -1, 0])], { src: [0, 0, 1, 0.5] }),
-      card('prev', aspect, [turn('x', -open, [0, 1, 0])], { src: [0, 0.5, 1, 1] }),
-    ]
-  }
-  return [
-    next,
-    card('prev', aspect, [turn('y', -open, [-aspect, 0, 0])], { src: [0, 0, 0.5, 1] }),
-    card('prev', aspect, [turn('y', open, [aspect, 0, 0])], { src: [0.5, 0, 1, 1] }),
-  ]
+/**
+ * The page left splits in two leaves hinged on their outer edges, each turned by `open`
+ * (positive toward the viewer) and then carried through `after`.
+ */
+function leaves(
+  next: Quad,
+  aspect: number,
+  across: boolean,
+  open: number,
+  after: Move[] = [],
+  alpha = 1,
+): Quad[] {
+  const leaf = (axis: 'x' | 'y', deg: number, hinge: Vec3, src: Quad['src']) =>
+    card('prev', aspect, [turn(axis, deg, hinge), ...after], { src, alpha })
+  return across
+    ? [
+        next,
+        leaf('x', open, [0, -1, 0], [0, 0, 1, 0.5]),
+        leaf('x', -open, [0, 1, 0], [0, 0.5, 1, 1]),
+      ]
+    : [
+        next,
+        leaf('y', -open, [-aspect, 0, 0], [0, 0, 0.5, 1]),
+        leaf('y', open, [aspect, 0, 0], [0.5, 0, 1, 1]),
+      ]
 }
 
 /** The quads of the frame at raw progress u, for a slide `aspect` wide and 1 tall. */
@@ -211,8 +232,18 @@ export function spatialScene(
     case 'orbit':
       return ring(m, p, aspect, side, true, m.turn!)
     case 'conveyor': {
-      const step = 2 * Math.atan(1 / m.radius!) * (1 + m.gap!)
-      return ring(m, p, aspect, side, false, step / RAD)
+      // three beats: the belt draws back and turns a little, runs one page along, comes forward
+      const from = side === 'fromLeft' ? -1 : 1
+      const span = 2 * aspect * (1 + m.gap!)
+      const along = ramp(u, 0.34, 0.7)
+      const belt = [
+        turn('y', -from * m.turn! * ramp(u, 0, 0.3) * (1 - ramp(u, 0.6, 1))),
+        shift(0, 0, -m.pull! * ramp(u, 0, 0.3) * (1 - ramp(u, 0.5, 0.9))),
+      ]
+      return [
+        card('prev', aspect, [shift(-from * along * span, 0, 0), ...belt]),
+        card('next', aspect, [shift(from * (1 - along) * span, 0, 0), ...belt]),
+      ]
     }
     case 'flip': {
       const back = shift(0, 0, -m.pull! * aspect * arch)
@@ -223,8 +254,25 @@ export function spatialScene(
       ]
     }
     case 'doors':
-    case 'window':
-      return leaves(m, p, aspect, variant === 'horizontal')
+      return leaves(
+        card('next', aspect, [shift(0, 0, -m.far! * (1 - p))]),
+        aspect,
+        variant === 'horizontal',
+        m.turn! * p,
+      )
+    case 'window': {
+      // the viewer goes through: the leaves swing away while they come up and fade, gone at 0.6
+      const t = clamp(u / 0.6)
+      const arrive = clamp(u / 0.72) ** 2
+      return leaves(
+        card('next', aspect, [shift(0, 0, -m.far! * (1 - arrive))], { alpha: p }),
+        aspect,
+        variant === 'horizontal',
+        -m.turn! * t * t,
+        [shift(0, 0, m.near! * t * t)],
+        1 - t ** 3,
+      )
+    }
     case 'switch': {
       const lean = turn('y', dir * m.turn! * arch)
       const out = m.side! * aspect * arch
@@ -242,17 +290,43 @@ export function spatialScene(
       ]
     }
     case 'ferrisWheel': {
-      const hub: Vec3 = [0, 2 * m.radius!, 0]
-      const back = shift(0, 0, -m.pull! * arch)
+      // the wheel stands to one side, and the plane it turns in leans toward the viewer:
+      // a page comes down from far above and leaves below, close by
+      const from = side === 'fromLeft' ? -1 : 1
+      const hub: Vec3 = [
+        -from * m.radius! * Math.cos(m.drop! * RAD),
+        m.radius! * Math.sin(m.drop! * RAD),
+        0,
+      ]
+      const ride = (deg: number): Move[] => {
+        const spin = turn('z', from * deg, hub)
+        const down = spin([0, 0, 0])[1]
+        return [
+          spin,
+          shift(0, -down * (1 - Math.cos(m.tilt! * RAD)), down * Math.sin(m.tilt! * RAD)),
+        ]
+      }
+      // a wide page reaches further toward the hub: it waits further round the wheel, where
+      // none of it shows over the top edge, and is on its way down by half-time
+      const clear = 9 * aspect * (1 - ramp(u, 0.3, 0.5))
       return [
-        card('prev', aspect, [turn('z', -dir * m.turn! * p, hub), back]),
-        card('next', aspect, [turn('z', dir * m.turn! * (1 - p), hub), back]),
+        card('prev', aspect, ride(m.turn! * p)),
+        card('next', aspect, ride(-m.turn! * (1 - ramp(u, 0.3, 1)) - clear)),
       ]
     }
     case 'zoom':
     case 'flyThrough': {
       const inward = variant !== 'out' && variant !== 'outWithBounce'
       const bounce = variant === 'inWithBounce' || variant === 'outWithBounce'
+      if (kind === 'flyThrough' && inward && !bounce) {
+        // the page left is past the viewer a little after half-way
+        const t = clamp(u) / 0.6
+        const land = (2 * p + Math.sin((Math.PI / 2) * clamp(u))) / 3
+        return [
+          card('prev', aspect, [shift(0, 0, FLY_IN.near * t * t)], { alpha: 1.1 * (1 - u) }),
+          card('next', aspect, [shift(0, 0, -FLY_IN.far * (1 - land))], { alpha: clamp(u) }),
+        ]
+      }
       const land = bounce ? backOut(clamp(u)) : p
       const shown = kind === 'zoom' ? p : clamp(p * 1.5)
       const leave = inward ? m.near! * p : -m.far! * p
@@ -413,8 +487,35 @@ export function paintOrder(quads: Quad[], eye: number): Quad[] {
     .map((e) => e.q)
 }
 
-function drawQuad(
+let scratch: { canvas: HTMLCanvasElement | OffscreenCanvas; ctx: CanvasRenderingContext2D } | null =
+  null
+
+/** A second canvas of the frame's size, cleared; null where there is none to be had. */
+export function scratchFor(
   ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+): CanvasRenderingContext2D | null {
+  if (!scratch) {
+    const doc = (ctx.canvas as HTMLCanvasElement | undefined)?.ownerDocument
+    const canvas = doc
+      ? doc.createElement('canvas')
+      : typeof OffscreenCanvas !== 'undefined'
+        ? new OffscreenCanvas(w, h)
+        : null
+    const made = canvas?.getContext('2d') as CanvasRenderingContext2D | null | undefined
+    if (!canvas || !made) return null
+    scratch = { canvas, ctx: made }
+  }
+  if (scratch.canvas.width !== w || scratch.canvas.height !== h) {
+    scratch.canvas.width = w
+    scratch.canvas.height = h
+  } else scratch.ctx.clearRect(0, 0, w, h)
+  return scratch.ctx
+}
+
+function drawQuad(
+  target: CanvasRenderingContext2D,
   img: CanvasImageSource,
   q: Quad,
   m: Motion,
@@ -441,8 +542,13 @@ function drawQuad(
     u0 === 0 && v0 === 0 && u1 === 1 && v1 === 1 && s[1] - s[0] === 1 && t[1] - t[0] === 1
   const sAt = (i: number) => s[0] + ((s[1] - s[0]) * i) / nu
   const tAt = (j: number) => t[0] + ((t[1] - t[0]) * j) / nv
+  // strips overlap, so a see-through face is put together opaque and laid down once
+  const layer = q.alpha < 1 && nu * nv > 1 ? scratchFor(target, w, h) : null
+  const ctx = layer ?? target
+  const alpha = layer ? 1 : q.alpha
   ctx.save()
-  ctx.globalAlpha = q.alpha
+  if (layer) layer.globalCompositeOperation = 'source-over'
+  ctx.globalAlpha = alpha
   for (let j = 0; j < nv; j++)
     for (let i = 0; i < nu; i++) {
       // each piece is the camera's map straightened at its middle: exact on a face square to
@@ -492,12 +598,18 @@ function drawQuad(
     }
   const dark = clamp(turnShade(q, m.shade) + q.dim)
   if (dark > 0) {
-    ctx.globalAlpha = dark * q.alpha
+    ctx.globalAlpha = dark * alpha
     ctx.fillStyle = '#000'
     trace(ctx, [drawn(s[0], t[0]), drawn(s[1], t[0]), drawn(s[1], t[1]), drawn(s[0], t[1])])
     ctx.fill()
   }
   ctx.restore()
+  if (layer) {
+    target.save()
+    target.globalAlpha = q.alpha
+    target.drawImage(layer.canvas, 0, 0)
+    target.restore()
+  }
 }
 
 /** One frame of a spatial transition over black. */

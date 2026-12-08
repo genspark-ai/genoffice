@@ -88,7 +88,7 @@ export const hu = {
   dlgQueriesConnectionOnly: 'Csak kapcsolat',
   dlgQueriesRefresh: 'Frissítés',
   dlgQueriesNote:
-    'A itt nem frissíthető lekérdezések a fájlban maradnak, így az Excel továbbra is frissítheti őket.',
+    'Az itt nem frissíthető lekérdezések a fájlban maradnak, így az Excel továbbra is frissítheti őket.',
   dlgQueriesGoHint: 'Kattints a betöltött sorok kijelöléséhez',
   dlgQueriesError: 'Nem sikerült beolvasni a munkafüzet kapcsolatait: {error}',
   dlgPasteSpecialTitle: 'Irányított beillesztés',
@@ -642,6 +642,7 @@ export const hu = {
   dlgPrintCopies: 'Példányszám',
   dlgPrintCollate: 'Rendezett',
   dlgPrintDuplex: 'Kétoldalas nyomtatás',
+  dlgPrintDuplexDefault: 'A nyomtató alapértelmezése',
   dlgPrintDuplexOff: 'Ki',
   dlgPrintDuplexLong: 'Átfordítás a hosszabbik élen',
   dlgPrintDuplexShort: 'Átfordítás a rövidebbik élen',

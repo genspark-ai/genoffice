@@ -7,6 +7,7 @@ import { HorizontalRule } from '@tiptap/extension-horizontal-rule'
 import { Italic } from '@tiptap/extension-italic'
 import { getListMarker, ListItem, TaskItem } from '@tiptap/extension-list'
 import { Table } from '@tiptap/extension-table'
+import { Plugin } from '@tiptap/pm/state'
 import { activeMarkdownStyle } from '../markdown/markdownStyle'
 import { renderingTable } from './markdownEscape'
 
@@ -52,11 +53,39 @@ function setextSafe(text: string): boolean {
   return text.split('\n').every((line) => line.trim() !== '' && !NOT_SETEXT_LINE.test(line))
 }
 
+export function dropPastedHeadingIds(html: string): string {
+  return html.replace(/<h[1-6]\b[^>]*>/gi, (tag) =>
+    tag.replace(/\s+id\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, ''),
+  )
+}
+
 export const StyledHeading = Heading.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      // the id of a heading written as raw HTML (`<h2 id="…">`), for `#fragment` links
+      htmlId: {
+        default: null,
+        keepOnSplit: false,
+        parseHTML: (el) => el.getAttribute('data-html-id') ?? el.getAttribute('id'),
+        renderHTML: (attrs) => (attrs.htmlId ? { 'data-html-id': attrs.htmlId } : {}),
+      },
+    }
+  },
+  addProseMirrorPlugins() {
+    // a heading pasted or dropped from a web page is not this file's raw HTML: its id stays behind
+    return [
+      ...(this.parent?.() ?? []),
+      new Plugin({ props: { transformPastedHTML: dropPastedHeadingIds } }),
+    ]
+  },
   renderMarkdown: (node, h) => {
     if (!node.content) return ''
     const level = node.attrs?.level ? parseInt(String(node.attrs.level), 10) : 1
-    const text = h.renderChildren(node.content)
+    // an HTML heading rewritten as Markdown keeps its id as an anchor, so links to it still land
+    const htmlId = node.attrs?.htmlId
+    const anchor = htmlId ? `<a id="${String(htmlId).replace(/"/g, '&quot;')}"></a>` : ''
+    const text = anchor + h.renderChildren(node.content)
     if (activeMarkdownStyle().setext && level <= 2 && setextSafe(text)) {
       const width = Math.max(3, ...text.split('\n').map((line) => line.length))
       return `${text}\n${(level === 1 ? '=' : '-').repeat(width)}`

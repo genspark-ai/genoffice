@@ -483,7 +483,9 @@ export {
   type RevisionXmlResult,
   type RevisionXmlType,
   type TrackedChangeRecord,
+  liveTextOfDeletedBlock,
 } from './revision-xml'
+export { findReplaceStoryXml, type StoryFindReplaceResult } from './story-find-replace'
 export {
   resolveParagraphProps,
   resolveCtxOf,

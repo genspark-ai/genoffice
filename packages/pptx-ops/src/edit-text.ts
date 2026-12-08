@@ -76,9 +76,18 @@ function dominantRun(runs: TextRun[]): TextRun | undefined {
   return best
 }
 
+const FIELD_ID_RE = /^\{[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}$/
+
 export function applyEditParagraphs(oldParas: Paragraph[], edited: EditParagraph[]): Paragraph[] {
   // a field copied in the editor arrives twice: the copy is a field of its own
   const fieldIds = new Set<string>()
+  // the ids of the fields that stay where they were: a copy pasted beside one takes none of them
+  const own = new Set(
+    edited.flatMap((p, pi) => {
+      const runs = templateParagraph(oldParas, p, pi)?.runs
+      return p.runs.flatMap((r) => (r.field && r.srcRun != null && runs?.[r.srcRun]?.fieldId) || [])
+    }),
+  )
   return edited.map((p, pi) => {
     const oldPara = templateParagraph(oldParas, p, pi)
     // An untraced single run replacing a mixed paragraph ("Label: text" with a
@@ -89,13 +98,28 @@ export function applyEditParagraphs(oldParas: Paragraph[], edited: EditParagraph
       p.runs.length === 1 && p.runs[0]!.srcRun == null && (oldPara?.runs.length ?? 0) > 1
         ? dominantRun(oldPara!.runs)
         : undefined
+    // the fields this edit accounts for itself, by the run each came from
+    const keptFields = new Set(
+      p.runs.filter((r) => r.field && r.srcRun != null).map((r) => r.srcRun),
+    )
     return {
       ...oldPara, // keep unedited paragraph attributes such as bullet/level/line spacing
       runs: p.runs.map((r, ri) => {
-        const oldRun =
+        let oldRun =
           r.srcRun != null
             ? oldPara?.runs[r.srcRun]
             : (collapsed ?? oldPara?.runs[ri] ?? oldPara?.runs[0])
+        // Text pasted beside a field has no run of its own and can fall on the field's
+        // place: it takes the field's look, and is not a second copy of the field.
+        if (
+          r.srcRun == null &&
+          r.field === undefined &&
+          oldRun?.field &&
+          keptFields.has(oldPara!.runs.indexOf(oldRun))
+        ) {
+          const { field: _field, fieldId: _fieldId, fieldCopied: _copied, ...look } = oldRun
+          oldRun = look
+        }
         // An equation the editor sends back as it was is the run it was: the editor shows
         // it as a picture and cannot restyle it, and what it reads off that picture's
         // span (a resolved colour, a rounded size) must not reach the math's a:rPr.
@@ -153,15 +177,25 @@ export function applyEditParagraphs(oldParas: Paragraph[], edited: EditParagraph
         if (r.field === null) {
           delete merged.field
           delete merged.fieldId
+          delete merged.fieldCopied
         } else if (r.field) {
           // the editor shows what the field reads now; the file keeps what it cached
           if (oldRun?.field === r.field) merged.text = oldRun.text
-          else delete merged.fieldId
+          // a field pasted from other text keeps the id it was copied with, as in PowerPoint
+          else if (r.fieldId && FIELD_ID_RE.test(r.fieldId) && !own.has(r.fieldId)) {
+            merged.fieldId = r.fieldId
+            merged.fieldCopied = true
+          } else {
+            delete merged.fieldId
+            delete merged.fieldCopied
+          }
           merged.field = r.field
         }
         if (merged.fieldId) {
-          if (fieldIds.has(merged.fieldId)) delete merged.fieldId
-          else fieldIds.add(merged.fieldId)
+          if (fieldIds.has(merged.fieldId)) {
+            delete merged.fieldId
+            delete merged.fieldCopied
+          } else fieldIds.add(merged.fieldId)
         }
         if (merged.rawXml && merged.text !== oldRun?.text) delete merged.rawXml
         if (!r.equation && r.equationXml) {

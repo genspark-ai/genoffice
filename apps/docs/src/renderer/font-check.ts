@@ -93,7 +93,8 @@ export function collectDocTextFonts(parsed: ParsedDoc): string[] {
     if (b.table) addTable(b.table)
   }
   // paragraphs without a w:pStyle take the default paragraph style
-  for (const s of parsed.styles.values()) if (s.isDefault && s.type === 'paragraph') usedStyles.add(s.styleId)
+  for (const s of parsed.styles.values())
+    if (s.isDefault && s.type === 'paragraph') usedStyles.add(s.styleId)
   for (const id of usedStyles) {
     const display = parsed.styles.get(id)?.display
     const ascii = display?.fontAscii ?? display?.font
@@ -101,7 +102,8 @@ export function collectDocTextFonts(parsed: ParsedDoc): string[] {
     if (hasEastAsian && display?.font) eastAsian.add(display.font)
   }
   if (parsed.docDefaults?.asciiFont) latin.add(parsed.docDefaults.asciiFont)
-  if (hasEastAsian && parsed.docDefaults?.eastAsiaFont) eastAsian.add(parsed.docDefaults.eastAsiaFont)
+  if (hasEastAsian && parsed.docDefaults?.eastAsiaFont)
+    eastAsian.add(parsed.docDefaults.eastAsiaFont)
   return [...new Set([...latin, ...eastAsian])]
 }
 

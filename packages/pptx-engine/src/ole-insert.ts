@@ -3,18 +3,24 @@
  * the slide and a graphicFrame holds <p:oleObj> with the picture PowerPoint
  * shows until the object is opened: its icon (showAsIcon), or its content.
  */
-import type { EmuRect, Slide, SlideElement } from './types'
-import { escapeXmlAttr } from './xml-utils'
-import { resolveTarget } from './zip'
+import type { EmuRect, GroupElement, Slide, SlideElement } from './types'
+import { escapeXmlAttr, maxRelationshipIdNumber } from './xml-utils'
+import { relsPathFor, resolveTarget } from './zip'
+import { collectUnreferencedOwnedParts } from './resource-cleanup'
 import {
   appendRawElements,
   cleanupSupersededSlideResources,
+  findGroupMember,
+  groupMemberXml,
   materializeSlide,
   patchedElementXml,
+  patchGroupMemberXml,
   patchSlideXml,
+  refitGroupFrames,
   type OpenedPptx,
 } from './index'
 import { nextCNvPrId } from './insert'
+import { elementDurableId, groupChildDurableId, matchesElementRef } from './identity'
 import JSZip from 'jszip'
 import { appendRels, ensureDefaultContentType, newMediaPart } from './media-insert'
 import { createBlankPptx } from './blank'
@@ -229,13 +235,78 @@ export function addOleObject(
   return r ? { slide: r.slide, elementId: r.elementIds[r.elementIds.length - 1]! } : null
 }
 
+interface GroupPlace {
+  grp: GroupElement
+  chain: SlideElement[]
+}
+
+/** Where a member sits: its top-level group and the groups down to it. Null for a top-level element. */
+function groupPlace(slide: Slide, el: SlideElement): GroupPlace | null {
+  for (const top of slide.elements) {
+    const found = top.type === 'group' ? findGroupMember(slide, top.id, el.id) : null
+    if (found?.chain.at(-1) === el) return found
+  }
+  return null
+}
+
+/** The object's XML; a member of a group has none of its own, only its slice of the group's. */
+function oleXml(slide: Slide, el: SlideElement): string {
+  if (el.anchor.originalXml) return patchedElementXml(el)
+  const place = groupPlace(slide, el)
+  return (place && groupMemberXml(place.grp, place.chain)) ?? ''
+}
+
+const isOle = (el: SlideElement): boolean => el.type === 'passthrough' && el.kind === 'ole'
+
+/** Every embedded object on the slide: the top-level ones and the members of groups, at any depth. */
+function oleObjects(slide: Slide): Array<{ el: SlideElement; place: GroupPlace | null }> {
+  const within = (grp: GroupElement, at: GroupElement, above: SlideElement[]): GroupPlace[] =>
+    at.children.flatMap((c) =>
+      c.type === 'group'
+        ? within(grp, c, [...above, c])
+        : isOle(c)
+          ? [{ grp, chain: [...above, c] }]
+          : [],
+    )
+  const found: Array<{ el: SlideElement; place: GroupPlace | null }> = []
+  for (const top of slide.elements) {
+    if (top.type === 'group') {
+      for (const place of within(top, top, [])) found.push({ el: place.chain.at(-1)!, place })
+    } else if (isOle(top)) found.push({ el: top, place: null })
+  }
+  return found
+}
+
+/**
+ * The embedded object a reference names, wherever it is on the slide: a top-level
+ * element, or a member of a group at any depth (`group`: the id of its top-level
+ * group, to pass beside the member). `ref` finds it again after the slide is re-read,
+ * grouped or ungrouped since.
+ */
+export function findOleObject(
+  slide: Slide,
+  ref: string,
+): { el: SlideElement; ref: string; group?: string } | null {
+  const objects = oleObjects(slide)
+  const top = objects.find((o) => !o.place && matchesElementRef(o.el, ref))
+  if (top) return { el: top.el, ref: elementDurableId(top.el) ?? top.el.id }
+  for (const { el, place } of objects) {
+    if (!place) continue
+    const durable = groupChildDurableId(place.grp, el)
+    if (el.id === ref || durable === ref || elementDurableId(el) === ref) {
+      return { el, ref: durable ?? el.id, group: place.grp.id }
+    }
+  }
+  return null
+}
+
 /** The embedded file's part when the object is one of the Office kinds above (by its progId and extension). */
 function olePackagePart(
   opened: OpenedPptx,
   slide: Slide,
   el: SlideElement,
 ): { part: string; ext: OleObjectExt } | null {
-  const tag = /<p:oleObj\b[^>]*>/.exec(patchedElementXml(el))?.[0]
+  const tag = /<p:oleObj\b[^>]*>/.exec(oleXml(slide, el))?.[0]
   const rId = tag && /\br:id="([^"]+)"/.exec(tag)?.[1]
   const progId = tag && /\bprogId="([^"]+)"/.exec(tag)?.[1]
   const rel = rId ? opened.archive.readRels(slide.path).get(rId) : undefined
@@ -270,24 +341,28 @@ export interface OlePreview {
 
 const OLE_TAG = /<p:oleObj\b[^>]*>/
 
-/** Whether the object is drawn as its content, which a write-back of its file redraws. */
-export function oleShowsContent(el: SlideElement): boolean {
-  const tag = OLE_TAG.exec(patchedElementXml(el))?.[0]
+/** Whether the object is drawn as its content, which a write-back of its file redraws. `slide` finds a group member's XML. */
+export function oleShowsContent(el: SlideElement, slide?: Slide): boolean {
+  const tag = OLE_TAG.exec(slide ? oleXml(slide, el) : patchedElementXml(el))?.[0]
   return !!tag && !/\bshowAsIcon="(?:1|true)"/.test(tag)
 }
 
 const attrNum = (tag: string, name: string): number =>
   Number(new RegExp(`\\b${name}="(\\d+)"`).exec(tag)?.[1] ?? 0)
 
+const PIC_BLIP = /(<p:pic>[\s\S]*?<a:blip\b[^>]*\br:embed=")[^"]*"/
+
 /**
  * The frame's XML with the new picture in it. The frame keeps the scale it was
  * shown at (frame size over imgW/imgH), so content that grew makes the object
- * grow, as it does when PowerPoint takes an edited object back.
+ * grow, as it does when PowerPoint takes an edited object back. An object another
+ * application wrote twice over (mc:Choice and mc:Fallback) is resized in both;
+ * `rId` is null when its only picture is the VML one.
  */
-function retargetOlePreview(xml: string, rId: string, preview: OlePreview): string | null {
+function retargetOlePreview(xml: string, rId: string | null, preview: OlePreview): string | null {
   const tag = OLE_TAG.exec(xml)?.[0]
   const frame = /<p:xfrm\b[^>]*>[\s\S]*?<a:ext cx="(\d+)" cy="(\d+)"\/>/.exec(xml)
-  if (!tag || !frame || !/<p:pic>[\s\S]*<a:blip\b[^>]*\br:embed="/.test(xml)) return null
+  if (!tag || !frame || (rId != null && !PIC_BLIP.test(xml))) return null
   const [oldW, oldH] = [attrNum(tag, 'imgW'), attrNum(tag, 'imgH')]
   const cx = Math.max(1, Math.round(oldW ? (Number(frame[1]) / oldW) * preview.cx : preview.cx))
   const cy = Math.max(1, Math.round(oldH ? (Number(frame[2]) / oldH) * preview.cy : preview.cy))
@@ -296,19 +371,107 @@ function retargetOlePreview(xml: string, rId: string, preview: OlePreview): stri
       ? attrs.replace(new RegExp(`\\b${name}="[^"]*"`), `${name}="${value}"`)
       : attrs.replace(/^<p:oleObj\b/, `<p:oleObj ${name}="${value}"`)
   const ext = `<a:ext cx="${cx}" cy="${cy}"/>`
-  return xml
+  const sized = xml
     .replace(new RegExp(OLE_TAG, 'g'), (t) => size(size(t, 'imgW', preview.cx), 'imgH', preview.cy))
-    .replace(/(<a:blip\b[^>]*\br:embed=")[^"]*"/, `$1${rId}"`)
     .replace(/(<p:xfrm\b[^>]*>[\s\S]*?)<a:ext cx="\d+" cy="\d+"\/>/, `$1${ext}`)
     .replace(/(<p:spPr\b[^>]*>\s*<a:xfrm\b[^>]*>[\s\S]*?)<a:ext cx="\d+" cy="\d+"\/>/, `$1${ext}`)
+  return rId == null ? sized : sized.replace(PIC_BLIP, `$1${rId}"`)
 }
+
+/** The picture of the object's legacy VML shape (named by `spid`), which PowerPoint draws from mc:Choice. */
+interface VmlPicture {
+  vmlPath: string
+  /** the shape's own text in the VML part */
+  shape: string
+  relId: string
+}
+
+function vmlPictureOf(opened: OpenedPptx, slide: Slide, xml: string): VmlPicture | null {
+  const spid = /<p:oleObj\b[^>]*\bspid="([^"]+)"/.exec(xml)?.[1]
+  if (!spid) return null
+  for (const rel of opened.archive.readRels(slide.path).values()) {
+    if (!rel.type.endsWith('/vmlDrawing') || rel.targetMode === 'External') continue
+    const vmlPath = resolveTarget(slide.path, rel.target)
+    const vml = opened.archive.readText(vmlPath)
+    for (const m of vml?.matchAll(/<v:shape\b([^>]*)>[\s\S]*?<\/v:shape>/g) ?? []) {
+      if (!['id', 'o:spid'].some((k) => new RegExp(`\\b${k}="([^"]+)"`).exec(m[1]!)?.[1] === spid))
+        continue
+      const relId = /<v:imagedata\b[^>]*\bo:relid="([^"]+)"/.exec(m[0])?.[1]
+      return relId && opened.archive.readRels(vmlPath).has(relId)
+        ? { vmlPath, shape: m[0], relId }
+        : null
+    }
+  }
+  return null
+}
+
+const relativeTarget = (fromPart: string, toPart: string): string => {
+  const from = fromPart.split('/').slice(0, -1)
+  const to = toPart.split('/')
+  let same = 0
+  while (same < from.length && same < to.length - 1 && from[same] === to[same]) same++
+  return [...from.slice(same).map(() => '..'), ...to.slice(same)].join('/')
+}
+
+/** Points the VML shape at `media`. Its relationship is retargeted where it stands unless another shape draws from it too. */
+function retargetVmlPicture(opened: OpenedPptx, pic: VmlPicture, media: string): void {
+  const { archive } = opened
+  const relsPath = relsPathFor(pic.vmlPath)
+  const rels = archive.readText(relsPath)
+  const vml = archive.readText(pic.vmlPath)
+  const rel = archive.readRels(pic.vmlPath).get(pic.relId)
+  if (!rels || !vml || !rel) return
+  const old = resolveTarget(pic.vmlPath, rel.target)
+  if (old === media) return
+  const target = escapeXmlAttr(relativeTarget(pic.vmlPath, media))
+  const id = pic.relId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  // the picture is named by o:relid, and by r:id as well in some files
+  const named = new RegExp(`\\b(o:relid|r:id)="${id}"`, 'g')
+  const inShape = pic.shape.match(named)?.length ?? 0
+  if (vml.match(named)?.length === inShape) {
+    const row = new RegExp(`<Relationship\\b[^>]*\\bId="${id}"[^>]*/\\s*>`)
+    archive.entries.set(
+      relsPath,
+      Buffer.from(
+        rels.replace(row, (r) => r.replace(/\bTarget="[^"]*"/, () => `Target="${target}"`)),
+        'utf8',
+      ),
+    )
+  } else {
+    const rId = `rId${maxRelationshipIdNumber(rels) + 1}`
+    archive.entries.set(
+      relsPath,
+      Buffer.from(
+        rels.replace(
+          '</Relationships>',
+          () =>
+            `<Relationship Id="${rId}" Type="${R_NS}/image" Target="${target}"/></Relationships>`,
+        ),
+        'utf8',
+      ),
+    )
+    const shape = pic.shape.replace(named, `$1="${rId}"`)
+    archive.entries.set(
+      pic.vmlPath,
+      Buffer.from(
+        vml.replace(pic.shape, () => shape),
+        'utf8',
+      ),
+    )
+  }
+  collectUnreferencedOwnedParts(archive, [old])
+}
+
+const OLE2_MAGIC = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]
 
 /**
  * The embedded file replaced by an edited copy of it (what its app saved). The
  * part and the object stay as they are, except that every object shown as content
  * that holds this part takes `preview` as its new picture (its slide is re-read
- * then: element ids change). False when nothing changes or the object is not one
- * of the Office kinds.
+ * then: element ids change), in the p:pic and in the VML shape of an object
+ * written both ways. For a Package object `bytes` is its compound file with the
+ * edited file inside, and its picture stays. False when nothing changes or the
+ * object is not one of these kinds.
  */
 export function setOleObjectData(
   opened: OpenedPptx,
@@ -318,20 +481,24 @@ export function setOleObjectData(
   preview?: OlePreview,
 ): boolean {
   const found = olePackagePart(opened, slide, el)
-  if (!found || found.ext === 'bin' || bytes.length === 0) return false
+  if (!found || bytes.length === 0) return false
+  if (found.ext === 'bin' && !OLE2_MAGIC.every((b, i) => bytes[i] === b)) return false
   const now = opened.archive.entries.get(found.part)!
   if (now.length === bytes.length && Buffer.from(now).equals(Buffer.from(bytes))) return false
   opened.archive.entries.set(found.part, Buffer.from(bytes))
   slide.structureDirty = true
-  if (!preview) return true
+  if (!preview || found.ext === 'bin') return true
   // a duplicated slide shares the part: every object drawn from it is redrawn
   let media: string | undefined
   for (const [index, owner] of [...opened.deck.slides].entries()) {
-    const shown = owner.elements.flatMap((x) => {
-      if (x.type !== 'passthrough' || x.kind !== 'ole' || !oleShowsContent(x)) return []
+    const shown = oleObjects(owner).flatMap(({ el: x, place }) => {
+      if (!oleShowsContent(x, owner)) return []
       if (olePackagePart(opened, owner, x)?.part !== found.part) return []
-      const xml = patchedElementXml(x)
-      return retargetOlePreview(xml, '', preview) == null ? [] : [{ x, xml }]
+      const xml = oleXml(owner, x)
+      const vml = vmlPictureOf(opened, owner, xml)
+      const pic = PIC_BLIP.test(xml)
+      if ((!pic && !vml) || retargetOlePreview(xml, pic ? '' : null, preview) == null) return []
+      return [{ x, xml, vml, pic, place }]
     })
     if (!shown.length) continue
     const previousXml = patchSlideXml(owner)
@@ -339,12 +506,27 @@ export function setOleObjectData(
       media = newMediaPart(opened, 'image', 'png', preview.png)
       ensureDefaultContentType(opened, 'png', 'image/png')
     }
-    const [rId] = appendRels(opened, owner, [
-      { type: `${R_NS}/image`, target: `../media/${media.split('/').pop()}` },
-    ]) as [string]
-    for (const { x, xml } of shown) {
-      x.anchor = { ...x.anchor, originalXml: retargetOlePreview(xml, rId, preview)! }
-      x.dirty = x.dirtyTransform = false
+    const rId = shown.some((s) => s.pic)
+      ? appendRels(opened, owner, [
+          { type: `${R_NS}/image`, target: `../media/${media.split('/').pop()}` },
+        ])[0]!
+      : null
+    for (const { x, xml, vml, pic, place } of shown) {
+      if (vml) retargetVmlPicture(opened, vml, media)
+      const next = retargetOlePreview(xml, pic ? rId : null, preview)!
+      if (!place) {
+        x.anchor = { ...x.anchor, originalXml: next }
+        x.dirty = x.dirtyTransform = false
+        continue
+      }
+      if (!patchGroupMemberXml(place.grp, place.chain, () => next)) continue
+      // a member that changed size has the frames of the groups above it drawn around it again
+      const size = /<p:xfrm\b[^>]*>[\s\S]*?<a:ext cx="(\d+)" cy="(\d+)"\/>/.exec(next)!
+      const [cx, cy] = [Number(size[1]), Number(size[2])]
+      const at = x.transform.offset
+      if (at.cx === cx && at.cy === cy) continue
+      x.transform = { ...x.transform, offset: { ...at, cx, cy } }
+      refitGroupFrames(place.grp, place.chain)
     }
     owner.structureDirty = true
     cleanupSupersededSlideResources(opened, owner, previousXml, patchSlideXml(owner))

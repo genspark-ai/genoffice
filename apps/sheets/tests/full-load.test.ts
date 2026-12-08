@@ -147,15 +147,51 @@ describe('startProgressiveFullLoad', () => {
     await manual
   })
 
-  it('restores streaming mode when the promoted load fails', async () => {
+  it('keeps formula mode when the promoted load fails part-way', async () => {
     const state = progressiveState({ ...sheet, storedCellCount: 20_000 })
-    const failing = manualPreload(state)
+    const installedAs: boolean[] = []
+    let fail!: (reason: unknown) => void
+    vi.mocked(preloadEntireWorkbook).mockImplementationOnce(() => {
+      // the first block lands in the mode the promotion chose, then the read fails
+      installedAs.push(state.formulaMode)
+      return new Promise<void>((_resolve, reject) => {
+        fail = reject
+      })
+    })
     const setMessage = vi.fn()
     const run = startProgressiveFullLoad(runtime, { current: state }, state, setMessage)
 
-    failing.fail(new Error('disk'))
+    fail(new Error('disk'))
     await run
-    expect(state.formulaMode).toBe(false)
+    expect(installedAs).toEqual([true])
+    expect(state.formulaMode).toBe(true)
+    expect(state.flags.preloadComplete).toBe(false)
     expect(setMessage).toHaveBeenLastCalledWith('disk')
+  })
+
+  it('keeps formula mode when the promoted load stops without an error', async () => {
+    const state = progressiveState({ ...sheet, storedCellCount: 20_000 })
+    vi.mocked(preloadEntireWorkbook).mockResolvedValueOnce(undefined)
+    const setMessage = vi.fn()
+
+    await startProgressiveFullLoad(runtime, { current: state }, state, setMessage)
+    expect(state.formulaMode).toBe(true)
+    expect(setMessage).toHaveBeenLastCalledWith(expect.any(String))
+    expect(setMessage).toHaveBeenCalledTimes(2)
+  })
+
+  it('retries the promoted load after a failure', async () => {
+    const state = progressiveState({ ...sheet, storedCellCount: 20_000 })
+    const ref = { current: state }
+    vi.mocked(preloadEntireWorkbook).mockRejectedValueOnce(new Error('disk'))
+    await startProgressiveFullLoad(runtime, ref, state, vi.fn())
+
+    const retry = manualPreload(state)
+    const run = startProgressiveFullLoad(runtime, ref, state, vi.fn())
+    retry.finish()
+    await run
+    expect(preloadEntireWorkbook).toHaveBeenCalledTimes(2)
+    expect(state.flags.preloadComplete).toBe(true)
+    expect(state.formulaMode).toBe(true)
   })
 })

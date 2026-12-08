@@ -31,7 +31,7 @@ const box = { x: 0.5, y: 0.5, w: 0.2, h: 0.1 }
 
 describe("PowerPoint's own animation presets", () => {
   it('every preset is an effect of its class with its own length', () => {
-    expect(ANIM_PRESET_KINDS).toHaveLength(67)
+    expect(ANIM_PRESET_KINDS).toHaveLength(82)
     for (const kind of ANIM_PRESET_KINDS) {
       const def = animPresetOf(kind)!
       expect(ANIM_EFFECTS).toContain(kind)
@@ -99,7 +99,9 @@ describe("PowerPoint's own animation presets", () => {
     const read = readSlideTimingXml(timing)
     expect(read.map((a) => a.effect)).toEqual(['fillColor', 'blinds'])
     expect(read[0]!.presetXml).toContain('FF0000')
-    expect(read[1]!.preset).toEqual({ id: 3, cls: 'entr', sub: 5 })
+    // Blinds > Vertical is an Effect Option of the preset, not kept bytes
+    expect(read[1]).toMatchObject({ effect: 'blinds', variant: 'vertical' })
+    expect(read[1]!.presetXml).toBeUndefined()
 
     // another effect added in front: both variants are written back as they came
     const rebuilt = patchSlideTimingXml(timing, [anim('appear', { spid: 4 }), ...read])

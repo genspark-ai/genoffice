@@ -28,6 +28,37 @@ import { planPrintSheets, type PageBox, type PrintLayout } from '../shared/print
 const PRINT_FLAG = 4
 const HIDDEN_FLAG = 2
 
+/** A number as a content stream takes it: PDF syntax has no exponent form */
+export function pdfNumber(value: number): string {
+  if (!Number.isFinite(value)) return '0'
+  const fixed = value.toFixed(6).replace(/\.?0+$/, '')
+  return fixed === '-0' ? '0' : fixed
+}
+
+/** Form fields left for the viewer to draw (NeedAppearances) have no appearance to
+ *  paint into the page: build the missing ones, as a plain print's renderer does */
+async function buildMissingFieldAppearances(doc: PDFDocument): Promise<void> {
+  if (!doc.catalog.has(PDFName.of('AcroForm'))) return
+  let built = false
+  try {
+    const form = doc.getForm()
+    const font = form.getDefaultFont()
+    for (const field of form.getFields()) {
+      try {
+        if (!field.needsAppearancesUpdate()) continue
+        field.defaultUpdateAppearances(font)
+        built = true
+      } catch {
+        // a value the standard font cannot encode: the field stays without
+      }
+    }
+  } catch {
+    return
+  }
+  // the default font is only written into the document when it is flushed
+  if (built) await doc.flush()
+}
+
 function numbers(array: PDFArray | undefined, count: number): number[] | undefined {
   if (!array || array.size() < count) return undefined
   const out: number[] = []
@@ -111,7 +142,8 @@ export function flattenPrintableAnnotations(doc: PDFDocument): void {
       if (!dict.get(PDFName.of('Type'))) dict.set(PDFName.of('Type'), PDFName.of('XObject'))
       if (!dict.get(PDFName.of('Subtype'))) dict.set(PDFName.of('Subtype'), PDFName.of('Form'))
       const name = page.node.newXObject('GOAnnot', appearance.ref)
-      ops.push(`q ${sx} 0 0 ${sy} ${tx} ${ty} cm ${name.asString()} Do Q`)
+      const cm = [sx, 0, 0, sy, tx, ty].map(pdfNumber).join(' ')
+      ops.push(`q ${cm} cm ${name.asString()} Do Q`)
     }
     page.node.delete(PDFName.of('Annots'))
     if (ops.length === 0) continue
@@ -163,7 +195,10 @@ export async function imposePrintPdf(
   layout: PrintLayout,
 ): Promise<Uint8Array> {
   const src = await PDFDocument.load(bytes, { updateMetadata: false })
-  if (layout.markups) flattenPrintableAnnotations(src)
+  if (layout.markups) {
+    await buildMissingFieldAppearances(src)
+    flattenPrintableAnnotations(src)
+  }
   const all = src.getPages()
   const wanted = pages && pages.length > 0 ? pages : all.map((_p, i) => i + 1)
   const picked = wanted

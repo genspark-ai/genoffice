@@ -632,6 +632,7 @@ export const zhTW = {
   dlgPrintCopies: '份數',
   dlgPrintCollate: '逐份列印',
   dlgPrintDuplex: '雙面列印',
+  dlgPrintDuplexDefault: '印表機預設值',
   dlgPrintDuplexOff: '單面',
   dlgPrintDuplexLong: '雙面（長邊翻頁）',
   dlgPrintDuplexShort: '雙面（短邊翻頁）',

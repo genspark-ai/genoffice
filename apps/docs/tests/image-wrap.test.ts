@@ -161,6 +161,14 @@ describe('image wrap in the editor', () => {
     expect(caret!.style.top).toBe('380px')
     expect(caret!.style.height).toBe('16px')
     expect(document.querySelector('.doc-inline-move-ghost')).not.toBeNull()
+    // off the text and back: the cursor shows again
+    const overText = editor.view.posAtCoords
+    editor.view.posAtCoords = () => null
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 900, clientY: 900 }))
+    expect(document.querySelector('.doc-inline-move-caret')).toBeNull()
+    editor.view.posAtCoords = overText
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 260, clientY: 388 }))
+    expect(document.querySelector('.doc-inline-move-caret')).not.toBeNull()
     window.dispatchEvent(new MouseEvent('mouseup', { clientX: 260, clientY: 388 }))
     expect(document.querySelector('.doc-inline-move-caret')).toBeNull()
     expect(document.querySelector('.doc-inline-move-ghost')).toBeNull()

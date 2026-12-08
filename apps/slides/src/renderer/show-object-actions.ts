@@ -4,7 +4,13 @@
  * and Presenter View.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
-import type { ActionInfo, ActionTargetOp, LinkTargetOp, ObjectActions } from '../shared/ipc'
+import type {
+  ActionFileLabels,
+  ActionInfo,
+  ActionTargetOp,
+  LinkTargetOp,
+  ObjectActions,
+} from '../shared/ipc'
 import { t } from './i18n/locale'
 import {
   computePlayOrder,
@@ -12,6 +18,7 @@ import {
   framePos,
   frameVisited,
   leaveCustomShow,
+  resumeShowSeq,
   type CustomShow,
   type ShowSeq,
   type ShowSeqState,
@@ -119,6 +126,16 @@ export type FileLinkOp = Extract<ActionTargetOp, { kind: 'file' | 'presentation'
 export const isFileLink = (target: ActionTargetOp): target is FileLinkOp =>
   target.kind === 'file' || target.kind === 'presentation'
 
+/** The words of the questions asked before a linked file opens */
+export const fileLinkLabels = (): ActionFileLabels => ({
+  ask: t('ribbonActionOpenAsk'),
+  warn: t('ribbonActionOpenWarn'),
+  open: t('ribbonActionOpenBtn'),
+  cancel: t('ribbonCancel'),
+  missing: t('ribbonActionFileMissing'),
+  blocked: t('ribbonActionFileBlocked'),
+})
+
 let asking = false
 
 /**
@@ -129,18 +146,9 @@ let asking = false
 export function openFileLink(link: FileLinkOp): void {
   if (asking) return
   asking = true
-  void window.slidesApi
-    .openActionFile(link.target, {
-      ask: t('ribbonActionOpenAsk'),
-      warn: t('ribbonActionOpenWarn'),
-      open: t('ribbonActionOpenBtn'),
-      cancel: t('ribbonCancel'),
-      missing: t('ribbonActionFileMissing'),
-      blocked: t('ribbonActionFileBlocked'),
-    })
-    .finally(() => {
-      asking = false
-    })
+  void window.slidesApi.openActionFile(link.target, fileLinkLabels()).finally(() => {
+    asking = false
+  })
 }
 
 /** The file's name as the dialog shows it, from a file: URL or a relative path. */
@@ -206,11 +214,11 @@ export function useShowSequence(
   customOrder: readonly number[] | undefined,
   revealed: ReadonlySet<number>,
   customShows: readonly CustomShow[] | undefined,
+  resumed?: ShowSeqState,
 ) {
-  const [state, setState] = useState<ShowSeqState>(() => ({
-    seq: { startAt, customOrder },
-    frames: [],
-  }))
+  const [state, setState] = useState<ShowSeqState>(() =>
+    resumeShowSeq(resumed, startAt, customOrder),
+  )
   const orderOf = useCallback(
     (s: ShowSeq) => computePlayOrder(slides, s.startAt, s.customOrder, revealed),
     [slides, revealed],
@@ -253,6 +261,8 @@ export function useShowSequence(
 
   return {
     order,
+    /** what another view of this window needs to go on with this show */
+    state,
     customOrder: state.seq.customOrder,
     /** a custom show an action linked to is playing */
     linked: state.frames.length > 0,

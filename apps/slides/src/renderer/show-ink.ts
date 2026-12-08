@@ -14,6 +14,8 @@ export interface ShowStroke {
   color: string
   /** 0..1 of the slide's width and height, alternating x, y */
   points: number[]
+  /** when the stroke began, epoch ms: kept ink records how long after the first each one came */
+  at?: number
 }
 
 /** strokes by the slide's index in the deck */
@@ -68,6 +70,17 @@ export const isStroke = (stroke: ShowStroke): boolean => stroke.points.length >=
 /** the strokes of a slide that are ink */
 export const inkOf = (strokes: readonly ShowStroke[]): ShowStroke[] => strokes.filter(isStroke)
 
+/**
+ * A slide's ink as the objects Keep writes, lowest first: PowerPoint keeps the highlighter's
+ * strokes in one ink object under the pen's, whichever was drawn first.
+ */
+export function inkObjectsOf(strokes: readonly ShowStroke[]): ShowStroke[][] {
+  const kept = inkOf(strokes)
+  return (['highlighter', 'pen'] as const)
+    .map((tool) => kept.filter((s) => s.tool === tool))
+    .filter((part) => part.length > 0)
+}
+
 export const hasInk = (ink: ShowInk): boolean =>
   Object.values(ink).some((strokes) => strokes.some(isStroke))
 
@@ -78,8 +91,10 @@ export function startStroke(
   color: string,
   x: number,
   y: number,
+  at?: number,
 ): ShowInk {
-  return { ...ink, [slide]: [...strokesOf(ink, slide), { tool, color, points: [x, y] }] }
+  const stroke: ShowStroke = { tool, color, points: [x, y], ...(at != null ? { at } : {}) }
+  return { ...ink, [slide]: [...strokesOf(ink, slide), stroke] }
 }
 
 /** Adds a point to the slide's newest stroke. */

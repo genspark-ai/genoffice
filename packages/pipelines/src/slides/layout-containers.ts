@@ -9,6 +9,7 @@ import { openPptx } from '@genoffice/pptx-engine'
 import { HeuristicMetrics, type FontMetricsProvider } from '@genoffice/pptx-render'
 import {
   buildPagePptx,
+  CONTAINER_MAX_DEPTH,
   ELEMENT_NAME_KEY,
   parsePageSpecObject,
   SPEC_CANVAS_H,
@@ -25,7 +26,6 @@ export interface LayoutEnv {
 
 type Raw = Record<string, unknown>
 
-const MAX_DEPTH = 4
 const MAX_SPACE_PX = 400
 const DEFAULT_GAP_PX = 12
 const DEFAULT_CARD_PADDING_PX = 20
@@ -76,7 +76,7 @@ function isContainer(raw: Raw): boolean {
 }
 
 function toNode(raw: Raw, name: string, depth: number): Node {
-  const container = depth < MAX_DEPTH && isContainer(raw)
+  const container = depth < CONTAINER_MAX_DEPTH && isContainer(raw)
   const boxed = BOX_STYLE.some((k) => k !== 'radius' && raw[k] != null)
   const pad = Array.isArray(raw.padding) ? raw.padding : [raw.padding, raw.padding]
   const dfltPad = container && boxed ? DEFAULT_CARD_PADDING_PX : 0

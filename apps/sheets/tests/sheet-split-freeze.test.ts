@@ -21,10 +21,16 @@ import {
 import '@univerjs/sheets/facade'
 import { FWorksheet } from '@univerjs/sheets/facade'
 import { FUniver } from '@univerjs/core/lib/facade'
+import { IRenderManagerService, SHEET_VIEWPORT_KEY } from '@univerjs/engine-render'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { SET_FROZEN_MUTATION } from '../src/renderer/app-constants'
-import { installSplit, isViewSplit, type SplitController } from '../src/renderer/sheet-split'
+import {
+  HELD_FREEZE_MUTATION,
+  installSplit,
+  isViewSplit,
+  type SplitController,
+} from '../src/renderer/sheet-split'
 import type { UniverRuntime } from '../src/renderer/univer-state'
 
 /// Split, then edit rows before the split line, against a real Univer: a real
@@ -109,7 +115,8 @@ function boot() {
   // exactly as App.tsx records page setup from the mutation
   const journal: { frozenRows: number; frozenColumns: number }[] = []
   univerAPI.onCommandExecuted((command: { id?: string; params?: unknown }) => {
-    if (command.id !== SET_FROZEN_MUTATION || isViewSplit(command.params)) return
+    const held = command.id === HELD_FREEZE_MUTATION
+    if (!held && (command.id !== SET_FROZEN_MUTATION || isViewSplit(command.params))) return
     const params = command.params as Freeze
     journal.push({ frozenRows: params.ySplit, frozenColumns: params.xSplit })
   })
@@ -121,7 +128,7 @@ function boot() {
     split.dispose()
     univer.dispose()
   })
-  return { univerAPI, worksheet, freezeNow, journal, states, split }
+  return { univer, univerAPI, worksheet, freezeNow, journal, states, split }
 }
 
 const disposers: (() => void)[] = []
@@ -272,5 +279,117 @@ describe('a split through row edits and undo', () => {
     expect(split.toggle()).toBe(false)
     expect(freezeNow()).toEqual({ startRow: 1, startColumn: -1, ySplit: 1, xSplit: 0 })
     expect(journal).toEqual([{ frozenRows: 1, frozenColumns: 0 }])
+  })
+
+  it('moves the held sheet freeze with rows inserted and removed while split', async () => {
+    const { univerAPI, worksheet, freezeNow, journal, split } = boot()
+    worksheet.setFreeze({ startRow: 2, startColumn: -1, ySplit: 2, xSplit: 0 })
+    splitAtC5(split, worksheet)
+
+    await insertRowAt(univerAPI, 1)
+    // saved as the sheet's freeze, though the split is what shows
+    expect(journal.at(-1)).toEqual({ frozenRows: 3, frozenColumns: 0 })
+    expect(split.sheetId()).toBe(SHEET_ID)
+
+    await removeRowAt(univerAPI, 0)
+    expect(journal.at(-1)).toEqual({ frozenRows: 2, frozenColumns: 0 })
+    await univerAPI.undo()
+    expect(journal.at(-1)).toEqual({ frozenRows: 3, frozenColumns: 0 })
+
+    // a row below the held freeze leaves it alone
+    const saved = journal.length
+    await insertRowAt(univerAPI, 3)
+    expect(journal.length).toBe(saved)
+
+    expect(split.toggle()).toBe(false)
+    expect(freezeNow()).toEqual({ startRow: 3, startColumn: -1, ySplit: 3, xSplit: 0 })
+  })
+
+  it('moves the sheet freeze back when the edit is undone after the split ended', async () => {
+    const { univerAPI, worksheet, freezeNow, journal, split } = boot()
+    worksheet.setFreeze({ startRow: 1, startColumn: -1, ySplit: 1, xSplit: 0 })
+    splitAtC5(split, worksheet)
+    await insertRowAt(univerAPI, 0)
+    expect(split.toggle()).toBe(false)
+    expect(freezeNow()).toEqual({ startRow: 2, startColumn: -1, ySplit: 2, xSplit: 0 })
+
+    await univerAPI.undo()
+
+    expect(freezeNow()).toEqual({ startRow: 1, startColumn: -1, ySplit: 1, xSplit: 0 })
+    expect(journal.at(-1)).toEqual({ frozenRows: 1, frozenColumns: 0 })
+    expect(split.sheetId()).toBeNull()
+  })
+})
+
+describe('a split when the workbook is replaced', () => {
+  it('ends with the workbook, so the next Split splits the new one', () => {
+    const { univerAPI, worksheet, states, split } = boot()
+    splitAtC5(split, worksheet)
+
+    univerAPI.disposeUnit(UNIT_ID)
+    expect(split.sheetId()).toBeNull()
+    expect(states).toEqual([true, false])
+
+    univerAPI.createWorkbook({
+      id: UNIT_ID,
+      name: 'reopened',
+      sheetOrder: [SHEET_ID],
+      sheets: { [SHEET_ID]: { id: SHEET_ID, name: 'Sheet1', rowCount: 1000, columnCount: 26 } },
+    })
+    const reopened = univerAPI.getActiveWorkbook()!.getActiveSheet()!
+    splitAtC5(split, reopened)
+    expect(reopened.getSheet().getFreeze()).toMatchObject(SPLIT_C5)
+    expect(states).toEqual([true, false, true])
+  })
+})
+
+describe('the wheel over a split pane', () => {
+  /// top pane 100..400 x 20..100, left pane 40..100 x 100..300 on the canvas
+  function bootWithPanes() {
+    const booted = boot()
+    const canvas = document.createElement('canvas')
+    document.body.appendChild(canvas)
+    disposers.push(() => canvas.remove())
+    const panes: Record<string, object> = {
+      [SHEET_VIEWPORT_KEY.VIEW_MAIN_TOP]: { left: 100, top: 20, width: 300, height: 80 },
+      [SHEET_VIEWPORT_KEY.VIEW_MAIN_LEFT]: { left: 40, top: 100, width: 60, height: 200 },
+    }
+    booted.univer.__getInjector().add([
+      IRenderManagerService,
+      {
+        useValue: {
+          getRenderById: () => ({
+            scene: { getViewport: (key: string) => panes[key] },
+            engine: { getCanvasElement: () => canvas },
+          }),
+        } as unknown as IRenderManagerService,
+      },
+    ])
+    splitAtC5(booted.split, booted.worksheet)
+    const wheel = (init: WheelEventInit): WheelEvent => {
+      const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init })
+      canvas.dispatchEvent(event)
+      return event
+    }
+    return { ...booted, wheel }
+  }
+  const OVER_TOP = { clientX: 200, clientY: 50 }
+  const OVER_LEFT = { clientX: 60, clientY: 200 }
+
+  it('scrolls the pane and keeps the gesture from the main grid', () => {
+    const { split, wheel } = bootWithPanes()
+    expect(wheel({ ...OVER_TOP, deltaY: 40 }).defaultPrevented).toBe(true)
+    expect(split.split()).toEqual({ ...SPLIT_C5, startRow: 7 })
+    expect(wheel({ ...OVER_LEFT, deltaX: 40 }).defaultPrevented).toBe(true)
+    expect(split.split()).toEqual({ ...SPLIT_C5, startRow: 7, startColumn: 3 })
+  })
+
+  it('leaves the other direction and Ctrl/Cmd+wheel zoom to the grid', () => {
+    const { split, wheel } = bootWithPanes()
+    expect(wheel({ ...OVER_TOP, deltaX: 40 }).defaultPrevented).toBe(false)
+    expect(wheel({ ...OVER_LEFT, deltaY: 40 }).defaultPrevented).toBe(false)
+    expect(wheel({ ...OVER_TOP, deltaY: 40, ctrlKey: true }).defaultPrevented).toBe(false)
+    expect(wheel({ ...OVER_TOP, deltaY: 40, metaKey: true }).defaultPrevented).toBe(false)
+    expect(split.split()).toEqual(SPLIT_C5)
   })
 })

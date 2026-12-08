@@ -150,6 +150,33 @@ function loadPrefFont(script: Script, pref: ShapedPrefFace, styleKey: string): L
   return loaded
 }
 
+/** `${family}|${style}|${script chars}` -> the face has a glyph for each of them */
+const coverCache = new Map<string, boolean>()
+
+/**
+ * The requested face when it can draw this text. One sample character is not
+ * enough to know: a macOS stub subset (Sarabun's carries nine Thai consonants)
+ * or an embedded subset passes it and then leaves the rest of the word blank.
+ */
+function prefFontFor(
+  script: Script,
+  pref: ShapedPrefFace,
+  styleKey: string,
+  text: string,
+): LoadedFont | null {
+  const font = loadPrefFont(script, pref, styleKey)
+  if (!font) return null
+  const re = SCRIPT_RES.find(([s]) => s === script)![1]
+  const probe = [...text].filter((c) => re.test(c)).join('')
+  const key = `${font.family}|${styleKey}|${probe}`
+  let covered = coverCache.get(key)
+  if (covered === undefined) {
+    covered = shapeUnits(font, probe, true) != null
+    coverCache.set(key, covered)
+  }
+  return covered ? font : null
+}
+
 /** `${family}|${style}|${text}` -> advance width (font units), process-level cache */
 const unitsCache = new Map<string, number>()
 /**
@@ -255,7 +282,7 @@ export function shapedMeasure(
   const script = complexScriptOf(text)
   if (!script) return null
   const styleKey = `${bold ? 'b' : ''}${italic ? 'i' : ''}`
-  const font = (pref ? loadPrefFont(script, pref, styleKey) : null) ?? fonts.get(script)
+  const font = (pref ? prefFontFor(script, pref, styleKey, text) : null) ?? fonts.get(script)
   if (!font) return null
   const key = gtKey(text, font.family, bold, italic)
   const gt = gtCache.get(key)
@@ -398,7 +425,7 @@ export function shapedFamily(
   const script = complexScriptOf(text)
   if (!script) return null
   if (pref) {
-    const f = loadPrefFont(script, pref, `${bold ? 'b' : ''}${italic ? 'i' : ''}`)
+    const f = prefFontFor(script, pref, `${bold ? 'b' : ''}${italic ? 'i' : ''}`, text)
     if (f) return f.family
   }
   return fonts.get(script)?.family ?? null

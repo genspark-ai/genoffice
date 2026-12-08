@@ -132,15 +132,18 @@ describe('collectDocTextFonts: only faces that draw text', () => {
   })
 
   it('an East Asian slot counts only when the document has East Asian text', async () => {
-    const ea = '<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="ＭＳ ゴシック"/></w:rPr>'
+    const ea =
+      '<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="\uff2d\uff33 \u30b4\u30b7\u30c3\u30af"/></w:rPr>'
     const latinOnly = await parseDocx(
       await buildDocx({ bodyXml: `<w:p><w:r>${ea}<w:t>Introduction</w:t></w:r></w:p>` }),
     )
     expect(collectDocTextFonts(latinOnly)).toContain('Times New Roman')
-    expect(collectDocTextFonts(latinOnly)).not.toContain('ＭＳ ゴシック')
+    expect(collectDocTextFonts(latinOnly)).not.toContain('\uff2d\uff33 \u30b4\u30b7\u30c3\u30af')
     const japanese = await parseDocx(
-      await buildDocx({ bodyXml: `<w:p><w:r>${ea}<w:t>日本語の本文</w:t></w:r></w:p>` }),
+      await buildDocx({
+        bodyXml: `<w:p><w:r>${ea}<w:t>\u65e5\u672c\u8a9e\u306e\u672c\u6587</w:t></w:r></w:p>`,
+      }),
     )
-    expect(collectDocTextFonts(japanese)).toContain('ＭＳ ゴシック')
+    expect(collectDocTextFonts(japanese)).toContain('\uff2d\uff33 \u30b4\u30b7\u30c3\u30af')
   })
 })

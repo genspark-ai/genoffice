@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { openPptx } from '@genoffice/pptx-engine'
-import { buildRenderSlide, type ShapeRenderNode } from '../src/index'
+import { buildRenderSlide, extrusionShadowCaster, type ShapeRenderNode } from '../src/index'
 import type { TextElement } from '@genoffice/pptx-engine'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -337,7 +337,7 @@ describe('buildRenderSlide (end-to-end on real fixture)', () => {
     ])
   })
 
-  it('a bevelled translucentPowder shape takes the rig face tint on the face inside its bands', async () => {
+  it('a bevelled translucentPowder shape is see-through on the face inside its bands', async () => {
     const { deck } = await openPptx(enginePptx('01_standard_business.pptx'))
     const slide = deck.slides[0]!
     const el: any = {
@@ -363,10 +363,148 @@ describe('buildRenderSlide (end-to-end on real fixture)', () => {
     const node = buildRenderSlide({ ...slide, elements: [el], decorations: [] }, deck.size, {
       fitWidthPx: 1280,
     }).nodes[0] as any
-    // 0.69 x 165 + 54 (contrasting powder additive) = 168, on the face inside the bands
+    // the lit 165 under the rig's highlight, hiding 0.69 of what is behind it
     const faces = node.extrusion.faces
-    expect(faces[faces.length - 1].color.toLowerCase()).toBe('#a8a8a8')
+    expect(faces[faces.length - 1].color.toLowerCase()).toBe('#abababb1')
     expect(faces.length).toBeGreaterThan(4)
+  })
+
+  it('a straight-on shape with no bevel takes its material on the fill', async () => {
+    const { deck } = await openPptx(enginePptx('01_standard_business.pptx'))
+    const slide = deck.slides[0]!
+    const fillOf = (material?: string, color = '#4472C4') => {
+      const el: any = {
+        id: 'sp_flat',
+        type: 'text',
+        anchor: { spIndex: -1, originalXml: '', range: [0, 0] },
+        transform: {
+          offset: { x: 0, y: 0, cx: 1800000, cy: 650000 },
+          rot: 0,
+          flipH: false,
+          flipV: false,
+        },
+        fill: { type: 'solid', color },
+        scene3d: {
+          cameraPreset: 'orthographicFront',
+          lightRig: 'threePt',
+          lightDir: 't',
+          material,
+        },
+        text: { paragraphs: [], insets: { l: 0, t: 0, r: 0, b: 0 } },
+      }
+      const node = buildRenderSlide({ ...slide, elements: [el], decorations: [] }, deck.size, {
+        fitWidthPx: 1280,
+      }).nodes[0] as any
+      expect(node.extrusion).toBeUndefined()
+      return node.fill.color.toLowerCase()
+    }
+    // PowerPoint over white: 4B7AD0, 75A4FA, ADCEFE (0.69 opaque), EDF2FA (a tenth opaque)
+    expect(fillOf()).toBe('#4b7bd0')
+    expect(fillOf('powder')).toBe('#75a5fa')
+    expect(fillOf('translucentPowder')).toBe('#88b8ffb1')
+    expect(fillOf('clear')).toBe('#4b7bd01c')
+    // a fill at 50 % dims the lit colour, not the highlight: D0E8FE, and EDFDFE at 0.35 opaque
+    expect(fillOf(undefined, '#4472C480')).toBe('#4b7bd080')
+    expect(fillOf('powder', '#4472C480')).toBe('#9fcfff80')
+    expect(fillOf('translucentPowder', '#4472C480')).toBe('#c4f4ff59')
+    expect(fillOf('clear', '#4472C480')).toBe('#4b7bd00e')
+  })
+
+  it('a 3-D shape under a camera lays its shadow in its own plane, wherever the box is turned', async () => {
+    const { deck } = await openPptx(enginePptx('01_standard_business.pptx'))
+    const slide = deck.slides[0]!
+    const laid = (transform: object, shadow: object = {}) => {
+      const el: any = {
+        id: 'sp_deep',
+        type: 'text',
+        anchor: { spIndex: -1, originalXml: '', range: [0, 0] },
+        transform: {
+          offset: { x: 0, y: 0, cx: 1800000, cy: 650000 },
+          rot: 0,
+          flipH: false,
+          flipV: false,
+          ...transform,
+        },
+        fill: { type: 'solid', color: '#4472C4' },
+        shadow: { color: '#000000', blurRad: 0, dist: 571500, dirDeg: 45, ...shadow },
+        // straight on with depth: the plane's axes are the slide's
+        scene3d: { cameraPreset: 'orthographicFront', lightRig: 'threePt', extrusionEmu: 457200 },
+        text: { paragraphs: [], insets: { l: 0, t: 0, r: 0, b: 0 } },
+      }
+      const node = buildRenderSlide({ ...slide, elements: [el], decorations: [] }, deck.size, {
+        fitWidthPx: 1280,
+      }).nodes[0] as any
+      const at = node.extrusion.shadowPath.match(/-?\d+(?:\.\d+)?/g)!.map(Number)
+      return { node, dx: at[0], dy: at[1] }
+    }
+    const flat = laid({})
+    expect(flat.node.extrusion.shadowPlaced).toBe(true)
+    expect(flat.dx).toBeCloseTo(flat.node.shadow.offsetX, 1)
+    expect(flat.dy).toBeCloseTo(flat.node.shadow.offsetY, 1)
+    // the box is turned and mirrored on the slide after it is drawn: the offset is taken back
+    // through both, so the shadow still falls down and to the right there
+    const turned = laid({ rot: 5400000 })
+    expect(turned.dx).toBeCloseTo(flat.dx, 1)
+    expect(turned.dy).toBeCloseTo(-flat.dy, 1)
+    expect(laid({ flipH: true }).dx).toBeCloseTo(-flat.dx, 1)
+    // an inner shadow is not laid anywhere
+    expect(laid({}, { inner: true }).node.extrusion.shadowPlaced).toBeUndefined()
+  })
+
+  it('a straight-on see-through shape with a shadow casts it with its fill, under its face', async () => {
+    const { deck } = await openPptx(enginePptx('01_standard_business.pptx'))
+    const slide = deck.slides[0]!
+    const nodeOf = (material: string | undefined, color: string, shadow = true, stroke?: any) => {
+      const el: any = {
+        ...(stroke ? { stroke } : {}),
+        id: 'sp_flat',
+        type: 'text',
+        anchor: { spIndex: -1, originalXml: '', range: [0, 0] },
+        transform: {
+          offset: { x: 0, y: 0, cx: 1800000, cy: 650000 },
+          rot: 0,
+          flipH: false,
+          flipV: false,
+        },
+        fill: { type: 'solid', color },
+        ...(shadow ? { shadow: { color: '#000000', blurRad: 0, dist: 571500, dirDeg: 45 } } : {}),
+        scene3d: {
+          cameraPreset: 'orthographicFront',
+          lightRig: 'threePt',
+          lightDir: 't',
+          material,
+        },
+        text: { paragraphs: [], insets: { l: 0, t: 0, r: 0, b: 0 } },
+      }
+      return buildRenderSlide({ ...slide, elements: [el], decorations: [] }, deck.size, {
+        fitWidthPx: 1280,
+      }).nodes[0] as any
+    }
+    // PowerPoint: 010101 beside a clear face and 060B13 under it, whatever the material hides
+    const clear = nodeOf('clear', '#4472C4')
+    expect(clear.extrusion.flat).toBe(true)
+    expect(clear.extrusion.faces.map((f: any) => f.color.toLowerCase())).toEqual(['#4b7bd01c'])
+    expect(extrusionShadowCaster(clear.extrusion)).toEqual({
+      path: clear.extrusion.shadowPath,
+      color: '#4472C4',
+      alone: true,
+    })
+    // a fill half see-through casts half the shadow (808080 beside the face)
+    expect(extrusionShadowCaster(nodeOf('translucentPowder', '#4472C480').extrusion)!.color).toBe(
+      '#4472C480',
+    )
+    // its line is drawn as the shape's own, dashes and all
+    const dashed = nodeOf('clear', '#4472C4', true, {
+      fill: { type: 'solid', color: '#000000' },
+      width: 38100,
+      dash: 'dash',
+    })
+    expect(dashed.stroke.dash?.length).toBeGreaterThan(0)
+    expect(dashed.extrusion.faces.at(-1).outline).toBe(true)
+    // an opaque material, or no shadow to cast, leaves the flat shape as it is
+    expect(nodeOf('powder', '#4472C4').extrusion).toBeUndefined()
+    expect(nodeOf(undefined, '#4472C480').extrusion).toBeUndefined()
+    expect(nodeOf('clear', '#4472C4', false).extrusion).toBeUndefined()
   })
 
   it('renders tables as table nodes with positioned cells (no more chip)', async () => {

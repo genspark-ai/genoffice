@@ -129,6 +129,37 @@ describe('print dialog paper', () => {
     })
   })
 
+  it('asks to turn the stack over only when a back side carries a page', async () => {
+    const printImposed = vi.fn(async () => ({ ok: true }))
+    const api = mount({
+      paperSizes: async () => ({ sizes: [A4], defaultName: 'A4' }),
+      printerDuplex: async () => false,
+      printImposed,
+    })
+    act(() => api().choosePrinter('Office'))
+    act(() => api().openPrintDlg())
+    await settle()
+    expect(api().manualDuplex).toBe(true)
+    act(() => {
+      api().setPrintDuplex('longEdge')
+      api().setPrintMode('current')
+    })
+    act(() => api().confirmPrint())
+    await settle()
+    expect(printImposed).toHaveBeenCalledTimes(1)
+    expect((printImposed.mock.calls[0] as unknown[])[0]).toMatchObject({
+      layout: { sidePass: 'front' },
+    })
+    expect(api().manualDuplexPrompt).toBeNull()
+
+    act(() => api().openPrintDlg())
+    await settle()
+    act(() => api().confirmPrint())
+    await settle()
+    expect(printImposed).toHaveBeenCalledTimes(2)
+    expect(api().manualDuplexPrompt).toEqual({ edge: 'long' })
+  })
+
   it('ignores the papers and duplex of a printer switched away from before they arrive', async () => {
     const papers = new Map<string, Deferred<{ sizes: PaperSize[]; defaultName?: string }>>()
     const duplex = new Map<string, Deferred<boolean | null>>()

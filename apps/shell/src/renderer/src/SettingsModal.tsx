@@ -76,6 +76,7 @@ const UNIT_LABEL_KEYS = {
   pt: 'setUnitPt',
   pi: 'setUnitPi',
 } as const satisfies Record<MeasurementUnit, string>
+import { PersonIcon } from './PersonIcon'
 import './settings.css'
 import './settings-skin.css'
 import './settings-fx.css'
@@ -682,7 +683,6 @@ function AiModelPane({ t }: { t: TFunc }) {
           </button>
         </div>
       </div>
-      <p className="set-pane-desc">{t('setAiModelSub')}</p>
       <div className="set-field">
         <div className="set-field-text">
           <label className="set-field-label">{t('setAiProvider')}</label>
@@ -1620,7 +1620,6 @@ function AiMediaPane({
           </button>
         </div>
       </div>
-      <p className="set-pane-desc">{t('setAiMediaSub')}</p>
       <div className="set-field-desc set-ai-note">{t('setAiSharedKeyHint')}</div>
       <section>
         {subhead('search', t('setAiCapSearch'))}
@@ -1801,6 +1800,8 @@ export interface SettingsModalProps {
   /** device auth URL while waiting — rescue actions when the browser did not auto-open */
   loginUrl: string | null
   urlCopied: boolean
+  /** why the last sign-in did not finish (timeout, network…), shown on the account page */
+  loginErrorText?: string | null
   onOpenLoginUrl: () => void
   onCopyLoginUrl: () => void
   onClose: () => void
@@ -1822,6 +1823,7 @@ export function SettingsModal({
   loginWaiting,
   loginUrl,
   urlCopied,
+  loginErrorText = null,
   onOpenLoginUrl,
   onCopyLoginUrl,
   onClose,
@@ -2082,17 +2084,23 @@ export function SettingsModal({
             ))}
             <button type="button" className="set-nav-account" onClick={() => setSection('account')}>
               <span className="set-nav-avatar" aria-hidden="true">
-                {(authorName.value || authorName.fallback || email || '?')
-                  .slice(0, 1)
-                  .toUpperCase()}
+                {loggedIn ? (
+                  (authorName.value || authorName.fallback || email || '?')
+                    .slice(0, 1)
+                    .toUpperCase()
+                ) : (
+                  <PersonIcon className="set-nav-avatar-person" />
+                )}
               </span>
               <span className="set-nav-account-text">
                 <span className="set-nav-account-name">
-                  {authorName.value || authorName.fallback || t('setSecAccount')}
+                  {loggedIn
+                    ? authorName.value || authorName.fallback || t('setSecAccount')
+                    : loginWaiting
+                      ? t('waitingShort')
+                      : t('login')}
                 </span>
-                <span className="set-nav-account-email">
-                  {loggedIn ? email : t('setNotLoggedIn')}
-                </span>
+                {loggedIn && <span className="set-nav-account-email">{email}</span>}
               </span>
             </button>
           </nav>
@@ -2104,8 +2112,55 @@ export function SettingsModal({
             {section === 'account' && (
               <>
                 <h3 className="set-pane-title">{t('setSecAccount')}</h3>
-                <p className="set-pane-desc">{t('setAccountSub')}</p>
-                <Field label={t('setEmail')} value={loggedIn ? email : t('setNotLoggedIn')} />
+                {/* one row per sign-in state: a status line left, its actions right.
+                    The email / credits fields only appear once there is an account. */}
+                {loggedIn ? (
+                  <Field
+                    label={t('setEmail')}
+                    value={email}
+                    action={
+                      <button className="set-btn danger" disabled={loggingOut} onClick={onLogout}>
+                        {loggingOut ? t('loggingOut') : t('logout')}
+                      </button>
+                    }
+                  />
+                ) : (
+                  <div className="set-field set-acct-state">
+                    <div
+                      className={`set-acct-lead${!loginWaiting && loginErrorText ? ' err' : ''}`}
+                      role="status"
+                    >
+                      {loginWaiting ? (
+                        <>
+                          <span className="set-ai-spin" aria-hidden="true" />
+                          {t('accountWaitingLead')}
+                        </>
+                      ) : (
+                        (loginErrorText ?? t('accountSignInLead'))
+                      )}
+                    </div>
+                    <div className="set-acct-actions">
+                      {loginWaiting ? (
+                        <>
+                          {loginUrl && (
+                            <button className="set-btn" onClick={onCopyLoginUrl}>
+                              {urlCopied ? t('loginCopied') : t('loginCopyUrl')}
+                            </button>
+                          )}
+                          {/* the page's URL is known: open it again; not yet: relaunch the
+                              sign-in — and say so, since that closes Settings and restarts it */}
+                          <button className="set-btn" onClick={loginUrl ? onOpenLoginUrl : onLogin}>
+                            {loginUrl ? t('loginReopenPage') : t('loginRetry')}
+                          </button>
+                        </>
+                      ) : (
+                        <button className="set-btn primary" onClick={onLogin}>
+                          {loginErrorText ? t('loginRetry') : t('login')}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
                 {loggedIn && (
                   <Field
                     label={t('credits')}
@@ -2130,29 +2185,6 @@ export function SettingsModal({
                     }
                   />
                 )}
-                <div className="set-pane-footer">
-                  {loggedIn ? (
-                    <button className="set-btn danger" disabled={loggingOut} onClick={onLogout}>
-                      {loggingOut ? t('loggingOut') : t('logout')}
-                    </button>
-                  ) : (
-                    <>
-                      {loginWaiting && loginUrl && (
-                        <>
-                          <button className="set-btn" onClick={onOpenLoginUrl}>
-                            {t('loginOpenManually')}
-                          </button>
-                          <button className="set-btn" onClick={onCopyLoginUrl}>
-                            {urlCopied ? t('loginCopied') : t('loginCopyUrl')}
-                          </button>
-                        </>
-                      )}
-                      <button className="set-btn primary" onClick={onLogin}>
-                        {loginWaiting ? t('waitingShort') : t('loginGenspark')}
-                      </button>
-                    </>
-                  )}
-                </div>
               </>
             )}
             {section === 'aiModel' && <AiModelPane t={t} />}
@@ -2166,7 +2198,6 @@ export function SettingsModal({
             {section === 'general' && (
               <>
                 <h3 className="set-pane-title">{t('setSecGeneral')}</h3>
-                <p className="set-pane-desc">{t('setGeneralSub')}</p>
                 <h4 className="set-pane-subtitle">{t('setGrpInterface')}</h4>
                 <div className="set-field">
                   <div className="set-field-text">
@@ -2578,7 +2609,6 @@ export function SettingsModal({
             {section === 'about' && (
               <>
                 <h3 className="set-pane-title">{t('setSecAbout')}</h3>
-                <p className="set-pane-desc">{t('setAboutSub')}</p>
                 <Field label={t('versionLabel')} value={appVersion || '—'} />
                 {updateState && (
                   <div className="set-field">

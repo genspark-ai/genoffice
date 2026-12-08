@@ -30,6 +30,9 @@
         "../../packages/pipelines/src/slides/design-parts.ts"
       ],
       "@genoffice/pipelines/slides/prompts": ["../../packages/pipelines/src/slides/prompts.ts"],
+      "@genoffice/pipelines/slides/page-patch": [
+        "../../packages/pipelines/src/slides/page-patch.ts"
+      ],
       "@genoffice/pipelines/slides/deck-style": [
         "../../packages/pipelines/src/slides/deck-style.ts"
       ],

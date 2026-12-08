@@ -267,6 +267,38 @@ describe('expandPageLayout', () => {
     expect(parsed.names).toEqual(['0.0', '0.1.0', '0.1.0.0', '0.1.1', '0.1.1.0'])
   })
 
+  it('lays out containers six deep and names what it drops past the limit', async () => {
+    const nest = (levels: number): unknown =>
+      levels === 0
+        ? text('Innermost')
+        : { type: levels % 2 ? 'row' : 'column', children: [nest(levels - 1)] }
+    const top = (levels: number) => ({ ...(nest(levels) as object), x: 80, y: 80, w: 800 })
+
+    const six = await expand([top(6)])
+    expect(six).toHaveLength(1)
+    expect(six[0]).toMatchObject({ type: 'text', _from: '0.0.0.0.0.0.0', x: 80, w: 800 })
+    const fine = parsePageSpecObject({ elements: six })
+    if (!fine.ok) throw new Error(fine.error)
+    expect(fine.warnings).toEqual([])
+
+    const parsed = parsePageSpecObject({
+      elements: [...(await expand([top(9)])), text('Kept', 16, { x: 80, y: 400, w: 400, h: 40 })],
+    })
+    if (!parsed.ok) throw new Error(parsed.error)
+    expect(parsed.warnings).toEqual([
+      'element 0.0.0.0.0.0.0.0.0: containers nest at most 8 deep, dropped',
+    ])
+  })
+
+  it('names a row that has no children', async () => {
+    const flat = await expand([
+      { type: 'column', x: 80, y: 80, w: 800, children: [text('Heading'), { type: 'row', h: 40 }] },
+    ])
+    const parsed = parsePageSpecObject({ elements: flat })
+    if (!parsed.ok) throw new Error(parsed.error)
+    expect(parsed.warnings).toEqual(['element 0.1: row without children, dropped'])
+  })
+
   it('builds a page whose measured boxes need no growing and pass the review', async () => {
     const page = await expandPageLayout(
       {
@@ -295,7 +327,7 @@ describe('expandPageLayout', () => {
       metrics: fontMetrics,
       names: parsed.names,
     })
-    expect(review).toEqual({ issues: [], notes: [] })
+    expect(review).toEqual({ issues: [], notes: [], measured: 0 })
   })
 })
 

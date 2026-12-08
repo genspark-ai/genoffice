@@ -428,4 +428,40 @@ describe('what the picture edits leave in the file', () => {
     expect(el.imgEffects).toBeUndefined()
     expect(opened.archive.entries.has(layer)).toBe(false)
   })
+
+  it('a resampled picture keeps its effects, with the layer kept or swapped', async () => {
+    const { opened, ids } = await deck()
+    const r = formatPicture(opened, 0, ids[0]!, {
+      imageEffects: { saturation: 2 },
+      baked: { base64: BAKED, ext: 'png' },
+    })!
+    const el = find(r.slide, r.elementId)
+    const layer = el.layerRef!
+    expect(
+      replacePictureBytes(opened, r.slide, el.id, png(BAKED_2), 'png', {
+        keepSrcRect: true,
+        layer: 'keep',
+      }),
+    ).toBe(true)
+    expect(el.layerRef).toBe(layer)
+    expect(el.imgEffects).toEqual({ saturation: 2 })
+    expect(readImageEffects(el.anchor.originalXml)).toEqual({ saturation: 2 })
+    expect(opened.archive.entries.has(layer)).toBe(true)
+
+    const small = png(BAKED)
+    expect(
+      replacePictureBytes(opened, r.slide, el.id, png(BAKED_2), 'png', {
+        layer: { bytes: small, ext: 'png' },
+      }),
+    ).toBe(true)
+    expect(el.layerRef).not.toBe(layer)
+    expect(opened.archive.entries.has(layer)).toBe(false)
+    const again = await openPptx(await savePptx(opened))
+    const back = again.deck.slides[0]!.elements.find(
+      (e) => e.type === 'picture' && (e as PictureElement).imgEffects,
+    ) as PictureElement
+    expect(back.imgEffects).toEqual({ saturation: 2 })
+    expect([...again.archive.readBytes(back.layerRef!)!]).toEqual([...small])
+    expect(pictureEffectBase(back)).toEqual({ path: back.layerRef, burnIn: false })
+  })
 })

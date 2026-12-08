@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { fontMenuBlock } from '@genoffice/pipelines/slides/prompts'
 import {
   buildFontMenu,
+  withNamedFamilies,
   normalizeStyleFonts,
   prepareStyleFonts,
   resolveFamily,
@@ -48,6 +49,49 @@ describe('font menu', () => {
     expect(block).toContain('\n  Latin: Montserrat, Inter, Playfair Display')
     expect(block).toContain('\n  Simplified CJK: Noto Sans SC')
     expect(block).not.toContain('Korean')
+  })
+})
+
+describe('withNamedFamilies', () => {
+  const menu = buildFontMenu(catalog(), ['Arial', 'Georgia', 'Lato', 'Zapfino', 'Skia'])
+  const families = (said: string) =>
+    withNamedFamilies(menu, ['Arial', 'Lato', 'Zapfino', 'Skia', '.Hidden UI'], said).map(
+      (o) => o.family,
+    )
+
+  it('adds a family the request names when this machine has it', () => {
+    expect(menu.map((o) => o.family)).not.toContain('Lato')
+    const added = withNamedFamilies(menu, ['Lato'], 'Use Lato throughout, 18 pt body.')
+    expect(added.at(-1)).toEqual({
+      family: 'Lato',
+      script: 'latin',
+      installed: true,
+      catalog: false,
+    })
+    expect(families('"title":"Zapfino"')).toContain('Zapfino')
+  })
+
+  it('finds a family written against CJK text, and a two-character CJK family', () => {
+    const use = '\u7528'
+    const face = '\u5b57\u4f53'
+    const lishu = '\u96b6\u4e66'
+    expect(families(`${use}Zapfino${face}`)).toContain('Zapfino')
+    expect(families(`${use}Skiathos${face}`)).not.toContain('Skia')
+    const added = withNamedFamilies(menu, [lishu, 'PT'], `${use}${lishu}, PT ${face}`)
+    expect(added.map((o) => o.family).slice(menu.length)).toEqual([lishu])
+    expect(added.at(-1)?.script).toBe('sc')
+    const kana = '\u306e'
+    expect(withNamedFamilies(menu, [lishu], `${lishu}${kana}`).at(-1)?.script).toBe('ja')
+    expect(withNamedFamilies(menu, [lishu], `${use}${lishu}`, 'ja').at(-1)?.script).toBe('ja')
+    expect(withNamedFamilies(menu, [lishu], `Set it in ${lishu}`, 'zh-TW').at(-1)?.script).toBe(
+      'tc',
+    )
+  })
+
+  it('leaves the menu as it is for a family not named, named inside a word, or not on this machine', () => {
+    expect(families('A deck about skiing in Skiathos')).toEqual(menu.map((o) => o.family))
+    expect(families('Set it in Futura')).toEqual(menu.map((o) => o.family))
+    expect(families('Arial for the body')).toEqual(menu.map((o) => o.family))
   })
 })
 

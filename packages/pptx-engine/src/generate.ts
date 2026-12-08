@@ -980,7 +980,37 @@ export function rebuildTxBody(el: TextElement, originalXml: string): string {
     /<a:bodyPr\b(?:[^>]*?)(?:\/>|>[\s\S]*?<\/a:bodyPr>)/.exec(inner)?.[0] ?? '<a:bodyPr/>'
   const lstStyle = /<a:lstStyle\b(?:[^>]*?)(?:\/>|>[\s\S]*?<\/a:lstStyle>)/.exec(inner)?.[0] ?? ''
 
-  return originalXml.slice(0, txContentStart) + bodyPr + lstStyle + paras + originalXml.slice(txEnd)
+  return (
+    originalXml.slice(0, txContentStart) +
+    bodyPr +
+    lstStyle +
+    keepFieldParagraphProps(paras, inner) +
+    originalXml.slice(txEnd)
+  )
+}
+
+const FLD_PPR = /<a:pPr\b(?:[^>]*\/>|[\s\S]*?<\/a:pPr>)/
+
+/**
+ * A field carries a copy of its paragraph's properties (<a:pPr> between its rPr and its
+ * text) that the model does not hold: a field written again with the id it had takes
+ * the copy the old text gave it.
+ */
+export function keepFieldParagraphProps(paras: string, oldXml: string): string {
+  if (!oldXml.includes('<a:fld')) return paras
+  const kept = new Map<string, string>()
+  for (const m of oldXml.matchAll(/<a:fld\b[^>]*?\bid="([^"]*)"[^>]*>([\s\S]*?)<\/a:fld>/g)) {
+    const pPr = FLD_PPR.exec(m[2]!)?.[0]
+    if (pPr && !kept.has(m[1]!)) kept.set(m[1]!, pPr)
+  }
+  if (kept.size === 0) return paras
+  return paras.replace(
+    /(<a:fld\b[^>]*?\bid="([^"]*)"[^>]*>)([\s\S]*?)(<a:t>[\s\S]*?<\/a:fld>)/g,
+    (all, open: string, id: string, head: string, tail: string) => {
+      const pPr = kept.get(id)
+      return pPr && !FLD_PPR.test(head) ? open + head + pPr + tail : all
+    },
+  )
 }
 
 /**
@@ -1205,7 +1235,7 @@ function generateRunXml(r: TextRun): string {
   if (r.field) {
     return (
       `<a:fld id="${escapeXmlAttr(r.fieldId ?? `{${fieldGuid()}}`)}" type="${escapeXmlAttr(r.field)}">` +
-      `${rPr}<a:t>${escapeXmlText(r.text)}</a:t></a:fld>`
+      `${rPr}${r.fieldCopied ? '<a:pPr/>' : ''}<a:t>${escapeXmlText(r.text)}</a:t></a:fld>`
     )
   }
   return `<a:r>${rPr}<a:t>${escapeXmlText(r.text)}</a:t></a:r>`
@@ -1621,6 +1651,9 @@ export function patchElementStroke(originalXml: string, stroke: StrokePatch | nu
 
 // ── Picture crop patch (dirtySrcRect) ───────────────────────────────────
 
+/** The largest crop fraction <a:srcRect> can hold (its sides are 32-bit integers of 1/1000 %) */
+export const SRC_RECT_LIMIT = 21474
+
 /**
  * In-place patch of the <a:srcRect> inside a <p:pic>'s <p:blipFill>:
  * srcRect=null removes the srcRect (show the full image); otherwise writes the
@@ -1651,8 +1684,10 @@ export function patchPictureSrcRect(
   if (!srcRect) return xmlInner
 
   // Build the new srcRect (write only non-zero attributes; omitting 0 values follows OOXML minimalism)
-  // a negative side leaves the frame empty past that edge of the image (Crop > Fit)
-  const to5 = (v: number) => Math.round(Math.max(-10, Math.min(1, v)) * 100000)
+  // a negative side leaves the frame empty past that edge of the image (Crop > Fit); a frame
+  // wholly past the image has a side above 1. The file holds what a 32-bit integer does.
+  const to5 = (v: number) =>
+    Math.round(Math.max(-SRC_RECT_LIMIT, Math.min(SRC_RECT_LIMIT, v)) * 100000)
   const l = to5(srcRect.l)
   const t = to5(srcRect.t)
   const r = to5(srcRect.r)

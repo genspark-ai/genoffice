@@ -66,10 +66,47 @@ class ScriptFunction {
 
 class RegexValue {
   readonly matcher: BoundedRegex
+  readonly global: boolean
 
   constructor(source: string, flags: string, pool: RegexStepPool) {
     this.matcher = compileBoundedRegex(source, flags, pool)
+    this.global = flags.includes('g')
   }
+}
+
+const MAX_STRING_LENGTH = 100_000
+
+/** String.replace with the replacement taken as plain text: no `$1`, no callback. */
+function replaceInString(
+  target: string,
+  pattern: ScriptValue,
+  replacement: ScriptValue,
+  all: boolean,
+): string {
+  if (typeof replacement !== 'string' && typeof replacement !== 'number')
+    throw new Error('replace takes the replacement as a string in layout scripts')
+  const rep = String(replacement)
+  const cap = Math.max(MAX_STRING_LENGTH, target.length)
+  let out = ''
+  let at = 0
+  const next = (from: number): { start: number; end: number } | null => {
+    if (pattern instanceof RegexValue) return pattern.matcher.find(target, from)
+    const needle = String(pattern)
+    const start = target.indexOf(needle, from)
+    return start < 0 ? null : { start, end: start + needle.length }
+  }
+  const every = all || (pattern instanceof RegexValue && pattern.global)
+  for (let from = 0; from <= target.length;) {
+    const hit = next(from)
+    if (!hit) break
+    out += target.slice(at, hit.start) + rep
+    at = hit.end
+    if (out.length > cap) throw new Error('Layout-script string is too large')
+    if (!every) break
+    from = hit.end > hit.start ? hit.end : hit.end + 1
+  }
+  if (out.length + target.length - at > cap) throw new Error('Layout-script string is too large')
+  return out + target.slice(at)
 }
 
 class Scope {
@@ -275,6 +312,7 @@ export function interpretLayoutScript(
   }
   Object.assign(math, { PI: Math.PI, E: Math.E })
   root.declare('Math', math)
+  root.declare('Infinity', Infinity)
 
   const number: Record<string, ScriptValue> = Object.create(null)
   number.isFinite = new Builtin((value) => typeof value === 'number' && Number.isFinite(value))
@@ -418,6 +456,11 @@ export function interpretLayoutScript(
         return new Builtin(() => target.toUpperCase())
       case 'trim':
         return new Builtin(() => target.trim())
+      case 'replace':
+      case 'replaceAll':
+        return new Builtin((pattern, replacement) =>
+          replaceInString(target, pattern, replacement, key === 'replaceAll'),
+        )
       case 'slice':
         return new Builtin((start, end) =>
           target.slice(Number(start ?? 0), end === undefined ? undefined : Number(end)),

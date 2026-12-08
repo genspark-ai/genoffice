@@ -1,21 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import { validatePptx as validatePptxParts } from '../../../tools/ooxml-validate/validate-pptx.mjs'
-import { dgmRightToLeft, setDgmRightToLeft } from '../src/dgm-direction'
+import { dgmLayoutTakesDirection, dgmRightToLeft, setDgmRightToLeft } from '../src/dgm-direction'
 import { readDgmDataTree } from '../src/dgm-model'
 import { REAL_DIAGRAM_LAYOUTS } from '../src/smartart-layout'
-import { DATA, foreignDiagramDeck, LAYOUT } from './dgm-foreign-fixture'
+import { DATA, DRAWING, foreignDiagramDeck, LAYOUT } from './dgm-foreign-fixture'
 import {
   addDiagram,
   buildDgmLayoutXml,
   canEditDgmNode,
   DGM_NODE_ACTIONS,
   createBlankPptx,
-  dgmLayoutTakesDirection,
   editDiagramNode,
   openPptx,
   resetDiagram,
   savePptx,
   setDiagramAccent,
+  setDiagramNodeBranch,
   setDiagramFormat,
   setDiagramLayout,
   setDiagramRightToLeft,
@@ -133,12 +133,30 @@ describe('Right to Left', () => {
     expect(drawn.filter((s) => s.prst === 'rightArrow').every((s) => s.flipH)).toBe(true)
   })
 
-  it('is refused by a layout that says nothing of direction', async () => {
+  it('is kept by a layout that is the same both ways, with its drawing as it was', async () => {
+    // PowerPoint ticks the box on Basic Pyramid and Vertical Bullet List and moves nothing
     for (const layout of LAYOUTS.filter((l) => !TURNS.includes(l))) {
       const d = await deck(layout)
-      const data = d.data()
-      expect(setDiagramRightToLeft(d.opened, 0, d.frame().id, true), layout).toBeNull()
-      expect(d.data()).toBe(data)
+      const before = d.frame().diagram!
+      const root = /<dgm:layoutNode name="([^"]+)"/.exec(buildDgmLayoutXml(layout))![1]
+      expect(setDiagramRightToLeft(d.opened, 0, d.frame().id, true), layout).not.toBeNull()
+      expect(d.data(), layout).toMatch(
+        new RegExp(
+          `presName="${root}" presStyleCnt="0"><dgm:presLayoutVars>.*?<dgm:dir val="rev"/>`,
+        ),
+      )
+      const now = d.frame().diagram!
+      expect(now.rtl, layout).toBe(true)
+      expect(now.drawn).toBe(before.drawn)
+      expect(now.nodes).toEqual(before.nodes)
+      const bytes = Buffer.from(await savePptx(d.opened))
+      expect(await validatePptxParts(bytes)).toEqual([])
+      const again = (await openPptx(bytes)).deck.slides[0]!.elements[0] as PassthroughElement
+      expect(again.diagram!.rtl).toBe(true)
+      expect(setDiagramRightToLeft(d.opened, 0, d.frame().id, true)).toBeNull()
+      expect(setDiagramRightToLeft(d.opened, 0, d.frame().id, false)).not.toBeNull()
+      expect(d.frame().diagram!.rtl).toBeUndefined()
+      expect(d.frame().diagram!.drawn).toBe(before.drawn)
     }
   })
 
@@ -160,7 +178,7 @@ describe('Right to Left', () => {
     expect(steps[0]!.x).toBeGreaterThan(steps[3]!.x)
   })
 
-  it('goes to the new layout with a change of layout, where that layout takes it', async () => {
+  it('goes to the new layout with a change of layout', async () => {
     const d = await deck('basicProcess')
     const id = () => d.frame().id
     setDiagramRightToLeft(d.opened, 0, id(), true)
@@ -171,8 +189,9 @@ describe('Right to Left', () => {
     setDiagramLayout(d.opened, 0, id(), 'pyramidList')
     expect(d.frame().diagram!.rtl).toBe(true)
     setDiagramLayout(d.opened, 0, id(), 'verticalBulletList')
-    expect(d.frame().diagram!.rtl).toBeUndefined()
-    expect(d.data()).not.toContain('type="pres"')
+    expect(d.frame().diagram!.rtl).toBe(true)
+    expect(d.data().match(/type="pres"/g)).toHaveLength(1)
+    expect(d.data()).toContain('<dgm:dir val="rev"/>')
   })
 
   it('is set on the root point PowerPoint wrote, which keeps all else it says', () => {
@@ -302,22 +321,54 @@ describe('an assistant in an Organization Chart', () => {
     for (const y of bars()) expect(Math.abs(y - (top + w / 2 + 1.01501 * w))).toBeLessThan(w / 500)
   })
 
-  it('added one after another, the pick following each, they are assistants of the same item', async () => {
+  it('Add Assistant on an assistant puts one under it, and Add Shape After, Before and Above add assistants', async () => {
     const d = await deck('organizationChart', CHART)
-    // what the ribbon does: each Add Assistant acts on the item the last one left picked
-    let pick = [0]
-    for (const text of ['Aide', 'Clerk', 'Third']) {
-      pick = editDiagramNode(d.opened, 0, d.frame().id, 'addAssistant', pick, { text })!.path
+    const act = (action: 'addAssistant' | 'addAfter' | 'addBefore' | 'addAbove', at: number[]) =>
+      editDiagramNode(d.opened, 0, d.frame().id, action, at, { text: action })!.path
+    const outline = (): string[] => {
+      const lines: string[] = []
+      const walk = (list: ReturnType<typeof readDgmDataTree>, level: number): void =>
+        list.forEach((n) => {
+          lines.push('>'.repeat(level) + n.text + (n.asst ? '*' : ''))
+          walk(n.children ?? [], level + 1)
+        })
+      walk(readDgmDataTree(d.data()), 0)
+      return lines
     }
-    expect(pick).toEqual([0, 4])
-    const lead = readDgmDataTree(d.data())[0]!
-    expect(lead.children!.map((c) => [c.text, !!c.asst, c.children?.length ?? 0])).toEqual([
-      ['A', false, 0],
-      ['B', false, 0],
-      ['Aide', true, 0],
-      ['Clerk', true, 0],
-      ['Third', true, 0],
+    const aide = editDiagramNode(d.opened, 0, d.frame().id, 'addAssistant', [0], { text: 'Aide' })!
+    expect(aide.path).toEqual([0, 2])
+    // as PowerPoint: an assistant of the assistant, not a second assistant of Lead
+    expect(act('addAssistant', aide.path)).toEqual([0, 2, 0])
+    expect(act('addAfter', aide.path)).toEqual([0, 3])
+    expect(act('addBefore', aide.path)).toEqual([0, 2])
+    expect(outline()).toEqual([
+      'Lead',
+      '>A',
+      '>B',
+      '>addBefore*',
+      '>Aide*',
+      '>>addAssistant*',
+      '>addAfter*',
     ])
+    // above: a new assistant of Lead in its place, the old one an assistant under it
+    expect(act('addAbove', [0, 3])).toEqual([0, 3])
+    expect(outline().slice(3)).toEqual([
+      '>addBefore*',
+      '>addAbove*',
+      '>>Aide*',
+      '>>>addAssistant*',
+      '>addAfter*',
+    ])
+    // beside an ordinary item the shape added is an ordinary item
+    expect(act('addAfter', [0, 0])).toEqual([0, 1])
+    expect(outline()[2]).toBe('>addAfter')
+    expect(await validatePptxParts(Buffer.from(await savePptx(d.opened)))).toEqual([])
+  })
+
+  it('assistants of one item, added one after another, stand in the assistants\u2019 row', async () => {
+    const d = await deck('organizationChart', CHART)
+    for (const text of ['Aide', 'Clerk'])
+      editDiagramNode(d.opened, 0, d.frame().id, 'addAssistant', [0], { text })
     const ys = (text: string) =>
       Number(
         /<a:off x="-?\d+" y="(-?\d+)"/.exec(
@@ -330,51 +381,89 @@ describe('an assistant in an Organization Chart', () => {
     expect(ys('Aide')).toBeLessThan(ys('A'))
   })
 
-  it('stays in the assistants\u2019 row when it has something under it, which its box lists', async () => {
+  it('with something under it stands in the assistants’ row, and what is under it in a box of its own below it', async () => {
     const d = await deck('organizationChart', CHART)
     editDiagramNode(d.opened, 0, d.frame().id, 'addAssistant', [0], { text: 'Aide' })
-    // a file from PowerPoint can have an assistant with reports; here one is put under it
     expect(
       editDiagramNode(d.opened, 0, d.frame().id, 'addBelow', [0, 2], { text: 'Report' }),
     ).not.toBeNull()
-    const tree = readDgmDataTree(d.data())
-    expect(tree[0]!.children![2]).toMatchObject({
+    expect(readDgmDataTree(d.data())[0]!.children![2]).toMatchObject({
       text: 'Aide',
       asst: true,
       children: [{ text: 'Report' }],
     })
-    const shapes = [
-      ...d.frame().diagram!.drawn.matchAll(/<dsp:sp modelId="[^"]*">.*?<\/dsp:sp>/g),
-    ].map((m) => m[0])
-    const y = (sp: string) => Number(/<a:off x="-?\d+" y="(-?\d+)"/.exec(sp)![1])
-    const aide = shapes.filter((sp) => sp.includes('>Aide<'))
-    // drawn once, between Lead and the row of A and B, with Report in the same box
-    expect(aide).toHaveLength(1)
-    expect(aide[0]).toContain('>Report<')
-    expect(shapes.filter((sp) => sp.includes('>Report<'))).toHaveLength(1)
-    const row = y(shapes.find((sp) => sp.includes('>A<'))!)
-    expect(y(aide[0]!)).toBeLessThan(row)
-    expect(y(shapes.find((sp) => sp.includes('>B<'))!)).toBe(row)
-    // that box is flagged as listing more than its own line, so no prompt is laid over it;
-    // the box of an item drawn alone is not
+    const all = () =>
+      [...d.frame().diagram!.drawn.matchAll(/<dsp:sp modelId="[^"]*">.*?<\/dsp:sp>/g)].map(
+        (m) => m[0],
+      )
+    const box = (text: string) => {
+      const found = all().filter((sp) => sp.includes(`>${text}<`))
+      expect(found).toHaveLength(1)
+      const at = /<a:off x="(-?\d+)" y="(-?\d+)"\/><a:ext cx="(\d+)" cy="(\d+)"/.exec(found[0]!)!
+      return { x: Number(at[1]), y: Number(at[2]), cx: Number(at[3]), cy: Number(at[4]) }
+    }
+    expect(all().find((sp) => sp.includes('>Aide<'))).not.toContain('>Report<')
+    // as PowerPoint draws it: Report straight under Aide, a row to itself, the items after
+    const gap = () => Math.round(box('Aide').cx * 0.21)
+    expect(box('Report').x).toBe(box('Aide').x)
+    expect(box('Report').y - box('Aide').y - box('Aide').cy).toBeCloseTo(gap(), -1)
+    expect(box('A').y - box('Report').y - box('Report').cy).toBeCloseTo(gap(), -1)
+    expect(box('B').y).toBe(box('A').y)
+    // the assistant ends half that space left of the line down from Lead
+    const line = box('Lead').x + box('Lead').cx / 2
+    expect(line - box('Aide').x - box('Aide').cx).toBeCloseTo(gap() / 2, -1)
     const boxes = d.frame().diagram!.nodes!
-    expect(boxes.find((n) => n.path.join() === '0,2')).toMatchObject({ own: true, more: true })
-    expect(boxes.find((n) => n.path.join() === '0,0')!.more).toBeUndefined()
-    // an item with no text is a paragraph with no run, as PowerPoint writes it
-    editDiagramNode(d.opened, 0, d.frame().id, 'setText', [0, 2], { text: '' })
-    const empty = d
-      .frame()
-      .diagram!.drawn.match(/<dsp:sp modelId="[^"]*">.*?<\/dsp:sp>/g)!
-      .find((sp) => sp.includes('>Report<'))!
-    expect(empty).toMatch(/<a:p><a:pPr[^>]*>.*?<\/a:pPr><a:endParaRPr sz="\d+"\/><\/a:p><a:p>/)
-    expect(empty).not.toContain('<a:t></a:t>')
-    expect(d.frame().diagram!.nodes!.find((n) => n.path.join() === '0,2')!.more).toBe(true)
-    expect(buildDgmLayoutXml('organizationChart')).toMatch(
-      /<dgm:layoutNode name="aideBox"[^>]*>.*?<dgm:presOf axis="desOrSelf" ptType="node"\/>/,
-    )
+    expect(boxes.find((n) => n.path.join() === '0,2')!.more).toBeUndefined()
+    expect(boxes.some((n) => n.path.join() === '0,2,0')).toBe(true)
+    // an assistant of the assistant stands beside the line down from it
+    editDiagramNode(d.opened, 0, d.frame().id, 'addAssistant', [0, 2], { text: 'Clerk' })
+    const under = box('Aide').x + box('Aide').cx / 2
+    expect(under - box('Clerk').x - box('Clerk').cx).toBeCloseTo(gap() / 2, -1)
+    expect(box('Clerk').y).toBeLessThan(box('Report').y)
+    const lead = box('Lead').x + box('Lead').cx / 2
+    expect(lead - box('Aide').x - box('Aide').cx).toBeCloseTo(gap() / 2, -1)
+    expect(await validatePptxParts(Buffer.from(await savePptx(d.opened)))).toEqual([])
   })
 
-  it('has a place in the definition: a row of its own in a branch, joined at its side', () => {
+  it('right to left the rows turn round, and assistants and hanging items keep their side', async () => {
+    const d = await deck('organizationChart', [
+      {
+        text: 'Lead',
+        children: [{ text: 'A', children: [{ text: 'A1' }, { text: 'A2' }] }, { text: 'B' }],
+      },
+    ])
+    const id = d.frame().id
+    editDiagramNode(d.opened, 0, id, 'addAssistant', [0], { text: 'Aide' })
+    setDiagramNodeBranch(d.opened, 0, id, [0, 0], 'rightHanging')
+    const x = (text: string) =>
+      Number(
+        /<a:off x="(-?\d+)"/.exec(
+          d
+            .frame()
+            .diagram!.drawn.match(/<dsp:sp modelId="[^"]*">.*?<\/dsp:sp>/g)!
+            .find((sp) => sp.includes(`>${text}<`))!,
+        )![1],
+      )
+    const sides = () => ({
+      aide: x('Aide') - x('Lead'),
+      hung: [x('A1') - x('A'), x('A2') - x('A')],
+    })
+    const before = sides()
+    expect(before.aide).toBeLessThan(0)
+    expect(before.hung[0]).toBeGreaterThan(0)
+    expect(x('A')).toBeLessThan(x('B'))
+    expect(setDiagramRightToLeft(d.opened, 0, id, true)).not.toBeNull()
+    expect(x('A')).toBeGreaterThan(x('B'))
+    expect(sides().aide).toBeCloseTo(before.aide, -1)
+    sides().hung.forEach((dx, i) => expect(dx).toBeCloseTo(before.hung[i]!, -1))
+    setDiagramNodeBranch(d.opened, 0, id, [0, 0], 'leftHanging')
+    expect(sides().hung.every((dx) => dx < 0)).toBe(true)
+    setDiagramNodeBranch(d.opened, 0, id, [0], 'both')
+    // the first of a pair at the left, as left to right
+    expect(x('A')).toBeLessThan(x('B'))
+  })
+
+  it('has a place in the definition: a row of its own in a branch, joined at its side, a branch itself', () => {
     const xml = buildDgmLayoutXml('organizationChart')
     expect(xml).toContain('<dgm:forEach name="assistants" axis="ch" ptType="asst">')
     // PowerPoint counts an assistant among the nodes: the row of items takes the rest
@@ -382,7 +471,18 @@ describe('an assistant in an Organization Chart', () => {
     expect(xml).toMatch(
       /<dgm:layoutNode name="branch">.*<dgm:layoutNode name="below">.*<dgm:layoutNode name="aides">/,
     )
-    expect(xml).toContain('<dgm:param type="dstNode" val="aideBox"/>')
+    // at the top every item has its branch, one whose point kept an assistant's kind too
+    expect(xml).toContain(
+      '<dgm:forEach name="tops" axis="ch" ptType="node"><dgm:forEach name="oneBranch" axis="self">',
+    )
+    // an assistant is laid out as any item is, so what is under it has boxes of its own
+    expect(xml).toContain(
+      '<dgm:forEach name="oneBranch" axis="self"><dgm:layoutNode name="branch">',
+    )
+    expect(xml).toMatch(
+      /<dgm:layoutNode name="aideLink".*?<\/dgm:layoutNode><\/dgm:forEach><dgm:forEach name="aideBranch" ref="oneBranch"\/>/,
+    )
+    expect(xml).not.toContain('desOrSelf')
     // an item with no assistant beside it has the line every chart had before
     const of = (name: string) =>
       new RegExp(`<dgm:layoutNode name="${name}"[^>]*>.*?</dgm:layoutNode>`).exec(xml)![0]
@@ -451,10 +551,10 @@ describe('an Organization Chart PowerPoint made', () => {
     expect(d.opened.archive.readText(LAYOUT)).toBe(layout)
     expect(d.frame().diagram!.assts).toHaveLength(1)
     expect(d.frame().diagram!.drawn).toContain('>Aide<')
-    // from the assistant, another assistant of Lead
+    // from the assistant, an assistant under it
     expect(
       editDiagramNode(d.opened, 0, d.frame().id, 'addAssistant', r.path, { text: 'Clerk' })!.path,
-    ).toEqual([0, 3])
+    ).toEqual([0, 2, 0])
     expect(await validatePptxParts(Buffer.from(await savePptx(d.opened)))).toEqual([])
   })
 
@@ -477,8 +577,130 @@ describe('an Organization Chart PowerPoint made', () => {
   })
 })
 
+describe('the hanging rules of this app’s Organization Chart definition', () => {
+  const xml = buildDgmLayoutXml('organizationChart')
+  const when = (name: string, val: string) =>
+    new RegExp(
+      `<dgm:if name="${name}" func="var" arg="hierBranch" op="equ" val="${val}">(.*?)</dgm:if>`,
+    ).exec(xml)![1]!
+
+  it('an item states the choice, and one that states none has its row', () => {
+    expect(xml).toContain(
+      '<dgm:layoutNode name="branch"><dgm:varLst><dgm:hierBranch val="std"/></dgm:varLst>',
+    )
+    expect(xml).toMatch(/<dgm:else name="setRow"><dgm:choose name="directionBelow">/)
+  })
+
+  it('Left Hanging and Right Hanging set the items one under another at that side, in from the item', () => {
+    expect(when('setLeft', 'l')).toBe(
+      '<dgm:alg type="hierChild"><dgm:param type="linDir" val="fromT"/><dgm:param type="chAlign" val="r"/></dgm:alg>',
+    )
+    expect(when('setRight', 'r')).toContain('<dgm:param type="chAlign" val="l"/>')
+    expect(when('standsRight', 'l')).toBe(
+      '<dgm:alg type="hierRoot"><dgm:param type="hierAlign" val="tR"/></dgm:alg>',
+    )
+    expect(when('standsLeft', 'r')).toContain('<dgm:param type="hierAlign" val="tL"/>')
+  })
+
+  it('says how far in hanging items start on the branch node itself: PowerPoint drops a definition that says it inside a choice', () => {
+    const stands = /<dgm:choose name="stands">(.*?)<\/dgm:choose>/.exec(xml)![1]!
+    expect(stands).not.toContain('constrLst')
+    expect(xml).toContain(
+      '</dgm:choose><dgm:shape r:blip=""><dgm:adjLst/></dgm:shape><dgm:presOf/>' +
+        '<dgm:constrLst><dgm:constr type="alignOff" val="0.65"/></dgm:constrLst><dgm:ruleLst/><dgm:layoutNode name="box"',
+    )
+    expect(xml.match(/type="alignOff"/g)).toHaveLength(1)
+  })
+
+  it('the root says it is an organisation chart, which is what PowerPoint offers Layout on', () => {
+    expect(xml).toContain('<dgm:layoutNode name="chart"><dgm:varLst><dgm:orgChart val="1"/>')
+  })
+
+  it('Both sets them as assistants are set, and every hanging item is joined at its side', () => {
+    const aides = /<dgm:layoutNode name="aides">(<dgm:alg type="hierChild">.*?<\/dgm:alg>)/.exec(
+      xml,
+    )![1]
+    expect(when('setBoth', 'hang')).toBe(aides)
+    for (const [name, val] of [
+      ['hungLeft', 'l'],
+      ['hungRight', 'r'],
+      ['hungBoth', 'hang'],
+    ] as const)
+      expect(when(name, val)).toContain('<dgm:param type="endPts" val="midL midR"/>')
+  })
+
+  it('names no node, loop or choice twice: PowerPoint drops a definition that does', () => {
+    const names = [
+      ...xml.matchAll(/<dgm:(?:layoutNode|forEach|choose|if|else) name="([^"]+)"/g),
+    ].map((m) => m[1])
+    expect(new Set(names).size).toBe(names.length)
+  })
+})
+
+describe('Right to Left on a diagram kept to its text', () => {
+  // a definition this app has no geometry for, with the root point PowerPoint writes
+  const kept = async (byDirection: boolean) => {
+    const made = await openPptx(
+      await foreignDiagramDeck('basicProcess', THREE, { officeName: 'radial9' }),
+    )
+    const data = made.archive.readText(DATA)!
+    const doc = /<dgm:pt modelId="([^"]+)" type="doc"/.exec(data)![1]
+    const root =
+      `<dgm:pt modelId="{CCCCCCCC-0000-4000-8000-000000000000}" type="pres"><dgm:prSet presAssocID="${doc}" presName="stub" presStyleCnt="0">` +
+      '<dgm:presLayoutVars><dgm:dir/><dgm:resizeHandles val="exact"/></dgm:presLayoutVars></dgm:prSet><dgm:spPr/></dgm:pt>'
+    made.archive.entries.set(DATA, Buffer.from(data.replace('</dgm:ptLst>', `${root}</dgm:ptLst>`)))
+    if (byDirection)
+      made.archive.entries.set(
+        LAYOUT,
+        Buffer.from(
+          made.archive
+            .readText(LAYOUT)!
+            .replace(
+              '<dgm:alg type="sp"/>',
+              '<dgm:choose name="way"><dgm:if name="ltr" func="var" arg="dir" op="equ" val="norm"><dgm:alg type="sp"/></dgm:if>' +
+                '<dgm:else name="rtl"><dgm:alg type="sp"/></dgm:else></dgm:choose>',
+            ),
+        ),
+      )
+    const opened = await openPptx(Buffer.from(await savePptx(made)))
+    const frame = () =>
+      opened.deck.slides[0]!.elements.find(
+        (e) => e.type === 'passthrough' && e.kind === 'smartart',
+      ) as PassthroughElement
+    expect(frame().diagram!.textOnly).toBe(true)
+    return { opened, frame, drawing: () => opened.archive.readText(DRAWING)! }
+  }
+
+  it('is stated in the data part; the drawing is mirrored where the definition goes by the direction', async () => {
+    const d = await kept(true)
+    const layout = d.opened.archive.readText(LAYOUT)
+    const before = d.drawing()
+    expect(setDiagramRightToLeft(d.opened, 0, d.frame().id, true)).not.toBeNull()
+    expect(d.opened.archive.readText(DATA)).toContain('<dgm:dir val="rev"/>')
+    expect(d.opened.archive.readText(LAYOUT)).toBe(layout)
+    expect(d.frame().diagram).toMatchObject({ rtl: true, textOnly: true, drawn: d.drawing() })
+    const first = (xml: string) => shapes(xml).find((s) => s.text === 'One')!
+    expect(first(d.drawing()).x).toBeGreaterThan(first(before).x)
+    const again = await openPptx(Buffer.from(await savePptx(d.opened)))
+    const el = again.deck.slides[0]!.elements[0] as PassthroughElement
+    expect(el.diagram).toMatchObject({ rtl: true, textOnly: true })
+    expect(setDiagramRightToLeft(d.opened, 0, d.frame().id, true)).toBeNull()
+    expect(setDiagramRightToLeft(d.opened, 0, d.frame().id, false)).not.toBeNull()
+    expect(d.drawing()).toBe(before)
+    expect(d.frame().diagram!.rtl).toBeUndefined()
+  })
+
+  it('leaves the drawing where the definition says nothing of the direction', async () => {
+    const d = await kept(false)
+    const before = d.drawing()
+    expect(setDiagramRightToLeft(d.opened, 0, d.frame().id, true)).not.toBeNull()
+    expect(d.frame().diagram!.rtl).toBe(true)
+    expect(d.drawing()).toBe(before)
+  })
+})
+
 describe('whether an action applies, asked as the edit asks', () => {
-  it('Add Assistant on an assistant at the deepest level is offered, as the edit adds a sibling there', async () => {
+  it('Add Assistant on an assistant at the deepest level is not offered: it would go under it', async () => {
     const deep: SmartArtItem[] = [
       {
         text: '1',
@@ -491,14 +713,15 @@ describe('whether an action applies, asked as the edit asks', () => {
     })!.path
     expect(at).toEqual([0, 0, 0, 0, 0])
     const { items, ids, assts } = d.frame().diagram!
-    // an item at that depth takes nothing under it; the assistant takes a sibling
+    // an item at that depth takes nothing under it, an assistant no more than a shape below
     expect(canEditDgmNode(items, 'addBelow', at, { ids, assts })).toBe(false)
-    expect(canEditDgmNode(items, 'addAssistant', at, { ids, assts })).toBe(true)
-    expect(editDiagramNode(d.opened, 0, d.frame().id, 'addAssistant', at)?.path).toEqual([
+    expect(canEditDgmNode(items, 'addAssistant', at, { ids, assts })).toBe(false)
+    expect(editDiagramNode(d.opened, 0, d.frame().id, 'addAssistant', at)).toBeNull()
+    // beside it the shape added is another assistant
+    expect(editDiagramNode(d.opened, 0, d.frame().id, 'addAfter', at)?.path).toEqual([
       0, 0, 0, 0, 1,
     ])
-    // without knowing which items are assistants the answer was no
-    expect(canEditDgmNode(items, 'addAssistant', at)).toBe(false)
+    expect(d.data().match(/type="asst"/g)).toHaveLength(2)
     // and every action answers as the edit does, for every item of the chart
     const walk = (list: typeof items, prefix: number[]): number[][] =>
       list.flatMap((item, i) => [

@@ -186,7 +186,8 @@ async function drag(
 const inkNodes = (page: Page): Promise<number[]> =>
   page.evaluate(async () =>
     ((await window.slidesApi.getRenderSlides()) ?? []).map(
-      (slide) => slide.nodes.filter((n) => n.name?.startsWith('aislides-ink')).length,
+      // kept ink is an ink object, as PowerPoint stores it
+      (slide) => slide.nodes.filter((n) => n.type === 'picture' && !!n.ink).length,
     ),
   )
 
@@ -226,8 +227,15 @@ test('a show draws with the pen, keeps the ink on its slide, erases a stroke, an
       /^Custom show/,
       /^Screen/,
       /^Pointer Options/,
+      'Use Presenter View',
+      'Keep Slides Updated',
+      'Update Slides',
       'End Show',
     ])
+    for (const off of ['Keep Slides Updated', 'Update Slides'])
+      await expect(
+        rowsOf(page.locator('.ctx-menu').first()).filter({ hasText: off }),
+      ).toBeDisabled()
     await expect(rowsOf(options)).toHaveText([
       'Automatic',
       'Hidden',
@@ -359,13 +367,23 @@ test('a show draws with the pen, keeps the ink on its slide, erases a stroke, an
     await page.getByRole('button', { name: 'Blue' }).click(pick)
     await drag(page, pane, [0.3, 0.8], [0.7, 0.8])
     await expect.poll(() => inkAt(page, pane, 0.5, 0.8)).toBe(true)
+    await page.getByRole('button', { name: 'Highlighter' }).click(pick)
+    await drag(page, pane, [0.3, 0.6], [0.7, 0.6])
+    await expect.poll(() => inkAt(page, pane, 0.5, 0.6)).toBe(true)
     await page.screenshot({ path: 'e2e/artifacts/screenshots/slides-presenter-pen-tools.png' })
     await page.keyboard.press('Escape')
     await expect(keep).toBeVisible()
     await expect(page.locator(pane)).toBeVisible()
     await keep.getByRole('button', { name: 'Keep' }).click(pick)
     await expect(page.locator(pane)).toHaveCount(0)
-    await expect.poll(() => inkNodes(page)).toEqual([1, 0, 0])
+    // an ink object per tool, the highlighter's under the pen's though it was drawn last
+    await expect.poll(() => inkNodes(page)).toEqual([2, 0, 0])
+    const tools = await page.evaluate(async () =>
+      ((await window.slidesApi.getRenderSlides()) ?? [])[0]!.nodes.flatMap((n) =>
+        n.type === 'picture' && n.ink ? [n.ink.map((t) => !!t.highlighter)] : [],
+      ),
+    )
+    expect(tools).toEqual([[true], [false]])
   } finally {
     app.process().kill('SIGKILL')
     await rm(dir, { recursive: true, force: true }).catch(() => {})

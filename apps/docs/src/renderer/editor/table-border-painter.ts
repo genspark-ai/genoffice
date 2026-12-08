@@ -116,9 +116,12 @@ export function paintEdge(
     for (let c = rect.left; c < rect.right; c++) across.push((rect.top - 1) * map.width + c)
   if (side === 'bottom' && rect.bottom < map.height)
     for (let c = rect.left; c < rect.right; c++) across.push(rect.bottom * map.width + c)
-  if (side === 'left' && rect.left > 0)
+  // the sides are the ones on screen, and a right-to-left table lays its grid
+  // columns out from the right: the cell to the left is the next column
+  const rtl = table.attrs.bidiVisual === true
+  if (side === (rtl ? 'right' : 'left') && rect.left > 0)
     for (let r = rect.top; r < rect.bottom; r++) across.push(r * map.width + rect.left - 1)
-  if (side === 'right' && rect.right < map.width)
+  if (side === (rtl ? 'left' : 'right') && rect.right < map.width)
     for (let r = rect.top; r < rect.bottom; r++) across.push(r * map.width + rect.right)
   for (const pos of new Set(across.map((index) => map.map[index])))
     setSide(tableStart + pos, OPPOSITE[side])

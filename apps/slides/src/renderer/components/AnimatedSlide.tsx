@@ -12,7 +12,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Stage, Layer, Rect, Group } from 'react-konva'
 import type Konva from 'konva'
 import type { Context } from 'konva/lib/Context'
-import type { RenderNode, RenderSlide, ShapeRenderNode } from '@genoffice/pptx-render'
+import type {
+  GroupRenderNode,
+  RenderNode,
+  RenderSlide,
+  ShapeRenderNode,
+} from '@genoffice/pptx-render'
 import type { AnimationItem } from '../../shared/ipc'
 import {
   buildSteps,
@@ -51,6 +56,7 @@ import {
 } from '../anim-text'
 import { measureRun } from './MorphStage'
 import { fillToKonva } from '../konva-adapter'
+import { isEnterable, memberOnSlide } from '../group-members'
 import { StaticNode } from '../NodeBody'
 import { STAGE_BACKDROP, STAGE_CONTENT } from '../transition-options'
 
@@ -321,17 +327,31 @@ export function AnimatedSlideStage({
   // the master's and layout's shapes below the slide's own; one drawn among them stays in its place
   const firstOwn = slide.nodes.findIndex((n) => !n.decoration)
   const contentFrom = firstOwn < 0 ? slide.nodes.length : firstOwn
-  const animNode = (n: RenderNode): React.ReactElement => (
-    <AnimNode
-      key={n.id}
-      node={n}
-      images={images}
-      canvasW={slide.widthPx}
-      canvasH={slide.heightPx}
-      st={n.decoration ? undefined : states.get(n.sourceId)}
-      paraSts={n.decoration ? undefined : paraStates.get(n.sourceId)}
-    />
-  )
+  const animated = (n: RenderNode): boolean => states.has(n.sourceId) || paraStates.has(n.sourceId)
+  const hasAnimatedMember = (g: GroupRenderNode): boolean =>
+    g.children.some((c) => animated(c) || (isEnterable(c) && hasAnimatedMember(c)))
+  const animNode = (n: RenderNode): React.ReactElement =>
+    // a group with an effect on a member is drawn member by member, each as it stands on the slide
+    states.size > 0 && !n.decoration && isEnterable(n) && hasAnimatedMember(n) ? (
+      <AnimGroup
+        key={n.id}
+        node={n}
+        canvasW={slide.widthPx}
+        canvasH={slide.heightPx}
+        st={states.get(n.sourceId)}
+        member={animNode}
+      />
+    ) : (
+      <AnimNode
+        key={n.id}
+        node={n}
+        images={images}
+        canvasW={slide.widthPx}
+        canvasH={slide.heightPx}
+        st={n.decoration ? undefined : states.get(n.sourceId)}
+        paraSts={n.decoration ? undefined : paraStates.get(n.sourceId)}
+      />
+    )
   return (
     <Stage
       width={width}
@@ -625,6 +645,48 @@ function paragraphSpans(node: RenderNode): Array<{ y0: number; y1: number }> {
     }
   }
   return spans
+}
+
+// a member's node on the slide is the same object from frame to frame, so what draws it is not redone
+const onSlide = new WeakMap<RenderNode, { within: GroupRenderNode; node: RenderNode }>()
+
+function memberNode(member: RenderNode, within: GroupRenderNode): RenderNode {
+  const hit = onSlide.get(member)
+  if (hit?.within === within) return hit.node
+  const node = memberOnSlide(member, [within])
+  onSlide.set(member, { within, node })
+  return node
+}
+
+/**
+ * A group one of whose members has an effect of its own: the group's effect is applied to
+ * all of it, and inside it each member is drawn in slide space, so that its own effect
+ * moves, grows and turns it along the slide's axes whatever turn or flip the group has.
+ */
+function AnimGroup({
+  node,
+  canvasW,
+  canvasH,
+  st: rawSt,
+  member,
+}: {
+  node: GroupRenderNode
+  canvasW: number
+  canvasH: number
+  st?: NodeAnimState
+  member: (node: RenderNode) => React.ReactElement
+}) {
+  const b = node.box
+  const st = rawSt && resolveAnimState(rawSt, b, canvasW, canvasH)
+  if (st?.hidden) return null
+  const shown = st ? (styledFor(node, st) as GroupRenderNode) : node
+  const members = shown.children.map((c) => member(memberNode(c, shown)))
+  if (!st) return <Group listening={false}>{members}</Group>
+  return (
+    <AnimLayer st={st} box={b} margin={Math.max(20, b.h * 0.1)}>
+      {members}
+    </AnimLayer>
+  )
 }
 
 function AnimNode({

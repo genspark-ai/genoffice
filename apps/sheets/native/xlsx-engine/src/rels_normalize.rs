@@ -55,7 +55,7 @@ pub(crate) fn load_model(path: &Path) -> Result<Model<'static>, SidecarError> {
             Model::from_workbook(workbook, "en").map_err(import_error)?
         }
     };
-    crate::valueless_cells::blank_valueless_cells(&mut model, path)?;
+    crate::valueless_cells::blank_valueless_cells(&mut model, path);
     Ok(model)
 }
 

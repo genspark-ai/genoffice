@@ -4,6 +4,7 @@ import type { RenderSlide } from '@genoffice/pptx-render'
 import {
   inkNodeHitTest,
   inkNodesOf,
+  inkSourceIds,
   isPenKind,
   strokeLayers,
   strokePathD,
@@ -32,8 +33,8 @@ interface InkOverlayProps {
   width: number
   /** Commit a stroke on pen-up (page px coordinates) */
   onCommit: (stroke: InkStroke) => void
-  /** Stroke Eraser hit: delete these elements (sourceId) */
-  onErase: (sourceIds: string[]) => void
+  /** Stroke Eraser hit: delete these elements (sourceId); `keep` is what else they held */
+  onErase: (sourceIds: string[], keep: InkStroke[]) => void
   eraser: EraserKind
   /** A part eraser was lifted: the path it swept (page px) */
   onErasePath: (path: InkPoint[]) => void
@@ -69,14 +70,16 @@ export function InkOverlay({
 
   const eraseAt = useCallback(
     (point: InkPoint) => {
-      const hits: string[] = []
-      for (const entry of inkNodesOf(slide)) {
-        if (erasedRef.current.has(entry.node.sourceId)) continue
-        if (inkNodeHitTest(entry, point, ERASER_RADIUS.stroke)) hits.push(entry.node.sourceId)
-      }
-      if (hits.length > 0) {
+      const entries = inkNodesOf(slide).filter((e) => !erasedRef.current.has(e.node.sourceId))
+      const hit = entries.filter((entry) => inkNodeHitTest(entry, point, ERASER_RADIUS.stroke))
+      if (hit.length > 0) {
+        const hits = inkSourceIds(hit)
         for (const id of hits) erasedRef.current.add(id)
-        onErase(hits)
+        const keep = entries.filter((e) => hits.includes(e.node.sourceId) && !hit.includes(e))
+        onErase(
+          hits,
+          keep.flatMap((e) => (e.page ? [e.page] : [])),
+        )
       }
     },
     [slide, onErase],

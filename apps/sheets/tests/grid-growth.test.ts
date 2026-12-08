@@ -281,6 +281,32 @@ describe('grid growth and the undo stack', () => {
     }
   })
 
+  it('looks again at a settled sheet, so columns unhidden past its end come in', () => {
+    const { univer, univerAPI, worksheet } = bootBlankWorkbook()
+    const hidden = { startRow: 0, endRow: 999, startColumn: 6, endColumn: 16_383 }
+    univerAPI.syncExecuteCommand('sheet.mutation.set-col-hidden', {
+      unitId: UNIT_ID,
+      subUnitId: SHEET_ID,
+      ranges: [hidden],
+    })
+    vi.useFakeTimers()
+    const dispose = installGridGrowth({ univer, univerAPI } as unknown as UniverRuntime)
+    try {
+      vi.advanceTimersByTime(600)
+      expect(worksheet.getMaxColumns()).toBe(26)
+      univerAPI.syncExecuteCommand('sheet.mutation.set-col-visible', {
+        unitId: UNIT_ID,
+        subUnitId: SHEET_ID,
+        ranges: [{ ...hidden, startColumn: 26 }],
+      })
+      vi.advanceTimersByTime(2_500)
+      expect(worksheet.getMaxColumns()).toBe(52)
+    } finally {
+      dispose()
+      vi.useRealTimers()
+    }
+  })
+
   it('control: the same growth through the facade does push an undo step', () => {
     // Guards the two tests above: if this ever stops growing the stack, the
     // assertions there are measuring nothing and have to be rewritten.

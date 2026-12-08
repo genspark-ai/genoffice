@@ -16,6 +16,7 @@ import {
 import { SheetSkeletonManagerService } from '@univerjs/preset-sheets-core'
 import { columnLabel } from '@genoffice/xlsx-gateway/domain/cell-address'
 
+import { echoedColumnColor } from './header-echo'
 import { t } from './i18n/locale'
 import {
   outlineColumnCenter,
@@ -143,7 +144,11 @@ class OutlineColumnHeaderExtension extends SheetExtension {
     ctx.fillRect(0, 0, columnTotalWidth, height)
     ctx.strokeStyle = style.borderColor ?? ''
     ctx.fillStyle = style.fontColor ?? ''
-    ctx.font = `${style.fontSize ?? 13}px ${style.fontFamily ?? 'sans-serif'}`
+    const plainColor = style.fontColor ?? ''
+    const plainFont = `${style.fontSize ?? 13}px ${style.fontFamily ?? 'sans-serif'}`
+    const sheetId = skeleton.worksheet.getSheetId()
+    const unitId = skeleton.worksheet.getUnitId()
+    ctx.font = plainFont
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.lineWidth = 1 / scale
@@ -164,6 +169,9 @@ class OutlineColumnHeaderExtension extends SheetExtension {
         ctx.moveTo(right - offset, 0)
         ctx.lineTo(right - offset, height)
         ctx.stroke()
+        const echoed = echoedColumnColor(unitId, sheetId, column)
+        ctx.fillStyle = echoed ?? plainColor
+        ctx.font = echoed ? `bold ${plainFont}` : plainFont
         ctx.fillText(columnLabel(column), (left + right) / 2, height / 2 + 1)
       }
       left = right

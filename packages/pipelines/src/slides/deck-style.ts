@@ -73,13 +73,16 @@ function named<T>(raw: unknown, read: (v: unknown) => T | undefined): Record<str
   return out
 }
 
+/** The largest text a page sets: one word across a 1280px slide */
+export const MAX_TEXT_PT = 400
+
 function readTextStyle(v: unknown): TextStyle | undefined {
   const r = record(v)
   const size = num(r.sizePt)
   const spacing = num(r.spacingPt)
   const line = num(r.lineSpacingPct)
   const style: TextStyle = {
-    ...(size ? { sizePt: Math.min(Math.max(size, 6), 160) } : {}),
+    ...(size ? { sizePt: Math.min(Math.max(size, 6), MAX_TEXT_PT) } : {}),
     ...(typeof r.bold === 'boolean' ? { bold: r.bold } : {}),
     ...(typeof r.italic === 'boolean' ? { italic: r.italic } : {}),
     ...(typeof r.color === 'string' && r.color.trim() ? { color: r.color.trim() } : {}),
@@ -244,6 +247,13 @@ export function resolvePageStyles(
     else changed = true
     return found ?? {}
   }
+  // A style that sets no color is in the deck's text color, not the file format's black.
+  const elementTextStyle = (name: unknown, where: string): TextStyle => {
+    const found = textStyle(name, where)
+    return Object.keys(found).length && found.color === undefined
+      ? { ...found, color: 'text' }
+      : found
+  }
   const boxStyle = (name: unknown, where: string): BoxStyle => {
     if (name === undefined) return {}
     const found = typeof name === 'string' ? style.boxes[name] : undefined
@@ -271,7 +281,7 @@ export function resolvePageStyles(
     return out as TextStyle
   }
   const styledParagraphs = (el: Raw, where: string, own: TextStyle = {}): unknown => {
-    const base = { ...textStyle(el.style, where), ...own }
+    const base = { ...elementTextStyle(el.style, where), ...own }
     const paragraphs = Array.isArray(el.paragraphs)
       ? el.paragraphs
       : typeof el.text === 'string'
@@ -314,14 +324,50 @@ export function resolvePageStyles(
       const paragraphs = styledParagraphs(el, where, beside)
       return paragraphs ? { ...own, paragraphs } : own
     }
-    if (type === 'table' && el.style !== undefined) {
+    if (type === 'table') {
       const { style: name, ...own } = el
-      const base = textStyle(name, where)
       const defaults: Raw = {}
-      for (const k of ['sizePt', 'color', 'font'] as const) {
-        if (base[k] !== undefined) defaults[k] = k === 'font' ? family(base[k]) : base[k]
+      if (name !== undefined) {
+        const base = elementTextStyle(name, where)
+        for (const k of ['sizePt', 'color', 'font'] as const) {
+          if (base[k] !== undefined) defaults[k] = k === 'font' ? family(base[k]) : base[k]
+        }
       }
-      return { ...defaults, ...own }
+      // A cell may name a text style of its own (a header row set apart from the body).
+      let cellStyled = false
+      const rows = Array.isArray(el.rows)
+        ? el.rows.map((row, r) =>
+            Array.isArray(row)
+              ? row.map((cell, c) => {
+                  const rec = record(cell)
+                  if (rec.style === undefined || typeof cell !== 'object') return cell
+                  const { style: cellName, ...cellOwn } = rec
+                  const found = textStyle(cellName, `${where}.rows[${r}][${c}]`)
+                  const from: Raw = {}
+                  for (const k of [...TEXT_FIELDS, 'align'] as const) {
+                    if (found[k] !== undefined) from[k] = found[k]
+                  }
+                  cellStyled = true
+                  const out: Raw = { ...from, ...cellOwn }
+                  // A cell written as paragraphs is read from its runs, not from the cell's fields.
+                  if (Array.isArray(rec.paragraphs))
+                    out.paragraphs = rec.paragraphs.map((p) => {
+                      const para = record(p)
+                      const runs = Array.isArray(para.runs) ? para.runs : []
+                      return {
+                        ...(found.align !== undefined ? { align: found.align } : {}),
+                        ...para,
+                        runs: runs.map((run) => styledRun(run, found, where)),
+                      }
+                    })
+                  return out
+                })
+              : row,
+          )
+        : undefined
+      if (name === undefined && !cellStyled) return el
+      changed = true
+      return { ...defaults, ...own, ...(rows ? { rows } : {}) }
     }
     return el
   }

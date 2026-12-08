@@ -10,7 +10,8 @@ import type {
 } from '@genoffice/pptx-render'
 import type { ElementTarget, PictureFormatPatch, PictureImageEffects } from '../shared/ipc'
 import type { ActionCtx } from './action-context'
-import { frameChange, groupMatrix, reframedBox, type Matrix } from './crop-frame'
+import { frameChange, reframedBox, type Matrix } from './crop-frame'
+import { findMember, groupsMatrix, memberAtPlace, memberPlace } from './group-members'
 import { editCommitted, flushActiveEdit } from './active-edit'
 import { FIT_WIDTH } from './app-constants'
 import { t } from './i18n/locale'
@@ -26,6 +27,14 @@ type Ctx = Pick<ActionCtx, 'selectedIds' | 'findNodeCtx' | 'slide'>
 
 export const pictureTargets = (ctx: Pick<Ctx, 'selectedIds' | 'findNodeCtx'>): ElementTarget[] =>
   selectionTargets(ctx, takesPictureFormat)
+
+/** What Compress Pictures takes from a selection: a picture, or a shape a picture fills */
+export const takesCompress = (node: RenderNode): boolean =>
+  takesPictureFormat(node) ||
+  ((node.type === 'shape' || node.type === 'text') && node.fill?.kind === 'image')
+
+export const compressTargets = (ctx: Pick<Ctx, 'selectedIds' | 'findNodeCtx'>): ElementTarget[] =>
+  selectionTargets(ctx, takesCompress)
 
 /** The render node of a target: on the slide, or inside its group at any depth */
 export function pictureNode(
@@ -57,8 +66,8 @@ function selectionPaths(ctx: ActionCtx): number[][] {
   return ctx.selectedIds.flatMap((id) => {
     const top = nodes.findIndex((n) => n.sourceId === id)
     if (top >= 0) return [[top]]
-    const child = ctx.enteredGroupNode?.children.findIndex((c) => c.sourceId === id) ?? -1
-    return entered >= 0 && child >= 0 ? [[entered, child]] : []
+    const place = ctx.enteredGroupNode ? memberPlace(ctx.enteredGroupNode, id) : null
+    return entered >= 0 && place ? [[entered, ...place]] : []
   })
 }
 
@@ -67,8 +76,7 @@ function reselect(ctx: ActionCtx, slide: RenderSlide, paths: number[][]): void {
   if (ctx.enteredGroupId) ctx.setEnteredGroupId(entered ? slide.nodes[entered[0]!]!.sourceId : null)
   ctx.setSelectedIds(
     paths.flatMap((p) => {
-      const top = slide.nodes[p[0]!]
-      const node = p.length > 1 ? (top as GroupRenderNode | undefined)?.children[p[1]!] : top
+      const node = memberAtPlace(slide.nodes[p[0]!], p.slice(1))
       return node ? [node.sourceId] : []
     }),
   )
@@ -249,17 +257,20 @@ const NO_CROP: SrcRect = { l: 0, t: 0, r: 0, b: 0 }
 
 /**
  * A picture the crop commands act on. A member of the entered group has `groupId`, its box
- * in the group's own px, and `via`, which takes those to the slide.
+ * in the px of the group it sits in, and `via`, which takes those to the slide.
  */
 export type CropPicture = PictureRenderNode & { groupId?: string; via?: Matrix }
 
-/** A picture that is a direct member of the entered group, however the group is turned or flipped. */
+/** A picture that is a member of the entered group, at any depth, however its groups are turned or flipped. */
 function memberCropPicture(ctx: ActionCtx, id: string): CropPicture | null {
   const grp = ctx.slide?.nodes.find((n) => n.sourceId === ctx.enteredGroupId)
-  if (!grp || grp.type !== 'group') return null
-  const node = (grp as GroupRenderNode).children.find((n) => n.sourceId === id)
-  if (!node || !takesPictureFormat(node)) return null
-  return { ...(node as PictureRenderNode), groupId: grp.sourceId, via: groupMatrix(grp.box) }
+  const member = grp?.type === 'group' ? findMember(grp, id) : null
+  if (!grp || !member || !takesPictureFormat(member.node)) return null
+  return {
+    ...(member.node as PictureRenderNode),
+    groupId: grp.sourceId,
+    via: groupsMatrix(member.groups),
+  }
 }
 
 /** the one picture the crop commands act on: top-level, or a member of the entered group */
@@ -445,7 +456,7 @@ export type CropCommand =
 
 /**
  * Crop ▾. Every command but Crop itself reaches each selected picture, in one undo
- * step. On one picture Aspect Ratio and Fill leave the crop handles up, as PowerPoint does.
+ * step. On one picture Aspect Ratio, Fill and Fit leave the crop handles up, as PowerPoint does.
  */
 export async function runCropCommand(ctx: () => ActionCtx, cmd: CropCommand): Promise<void> {
   if (cmd.kind === 'shape') {
@@ -488,15 +499,14 @@ export async function runCropCommand(ctx: () => ActionCtx, cmd: CropCommand): Pr
   if (edits.length === 0) {
     if (unread) now.setStatus(t('appStatusCutoutNoData'))
     else if (cmd.kind === 'auto') now.setStatus(t('appStatusAutoCropNothing'))
-    else if (one && (cmd.kind === 'aspect' || cmd.kind === 'fill')) startCrop(now)
+    else if (one && cmd.kind !== 'reset') startCrop(now)
     return
   }
   const updated = await sendCrops(ctx, edits)
   if (!updated) return
   if (cmd.kind === 'reset') now.setStatus(t('appStatusCropRemoved'))
   else if (cmd.kind === 'auto') now.setStatus(t('appStatusCropApplied'))
-  // the crop frame cannot be wider than the image, so Fit's empty margins are not put up for dragging
-  else if (one && cmd.kind !== 'fit') {
+  else if (one) {
     // the handles go up on the cropped picture: not before the slide that came back is the one shown
     const restart = (tries: number): number =>
       requestAnimationFrame(() => {

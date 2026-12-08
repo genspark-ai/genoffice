@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest'
 
 import {
   DEFAULT_PRINT_LAYOUT,
+  MAX_POSTER_SHEETS,
+  backPassPrints,
   bookletSheetCount,
+  bookletSheetRange,
   bookletSides,
   isPlainLayout,
   multipleCell,
@@ -75,6 +78,24 @@ describe('planPrintSheets: booklet', () => {
     expect(second.map((s) => s.items.map((i) => i.page))).toEqual([
       [5, 2],
       [3, 4],
+    ])
+  })
+
+  it('holds a sheet range kept from a longer selection to the sheets there are', () => {
+    // sheets 3-3 of twelve pages, then the selection shrinks to four pages: one sheet
+    const kept = layout({ mode: 'booklet', sheetFrom: 3, sheetTo: 3 })
+    expect(bookletSheetRange(kept, bookletSheetCount(4))).toEqual({ from: 1, to: 1 })
+    expect(planPrintSheets(pages(4), kept).map((s) => s.items.map((i) => i.page))).toEqual([
+      [3, 0],
+      [1, 2],
+    ])
+  })
+
+  it('prints the sheets between From and To whichever is larger', () => {
+    const swapped = layout({ mode: 'booklet', bookletSubset: 'front', sheetFrom: 3, sheetTo: 2 })
+    expect(planPrintSheets(pages(12), swapped).map((s) => s.items.map((i) => i.page))).toEqual([
+      [9, 2],
+      [7, 4],
     ])
   })
 })
@@ -203,6 +224,21 @@ describe('planPrintSheets: poster', () => {
 
   it('prints a page that fits on one sheet as one tile', () => {
     expect(planPrintSheets([A4], layout({ mode: 'poster', posterScale: 100 }))).toHaveLength(1)
+  })
+
+  it('refuses a poster of more sheets than one print holds', () => {
+    // the smallest paper under the widest overlap: a step of one point
+    const tiny = sanitizePrintLayout({
+      mode: 'poster',
+      posterScale: 1000,
+      posterOverlap: 144,
+      paper: 'Custom',
+      paperSize: { width: 36, height: 36 },
+    })
+    expect(() => planPrintSheets([A4], tiny)).toThrow(/at most/)
+    const most = layout({ mode: 'poster', posterScale: 1000 })
+    expect(planPrintSheets(pages(MAX_POSTER_SHEETS / 100), most)).toHaveLength(MAX_POSTER_SHEETS)
+    expect(() => planPrintSheets(pages(MAX_POSTER_SHEETS / 100 + 1), most)).toThrow(/at most/)
   })
 })
 
@@ -383,6 +419,16 @@ describe('manual two-sided passes', () => {
     expect(
       pagesOf(planPrintSheets(pages(5), layout({ sidePass: 'back', backReverse: true }))),
     ).toEqual([[], [3], [1]])
+  })
+
+  it('has no back pass for a job that fits on the fronts', () => {
+    expect(backPassPrints(1, layout({}))).toBe(false)
+    expect(backPassPrints(2, layout({}))).toBe(true)
+    expect(backPassPrints(4, layout({ mode: 'multiple', perSheet: 4 }))).toBe(false)
+    expect(backPassPrints(5, layout({ mode: 'multiple', perSheet: 4 }))).toBe(true)
+    expect(backPassPrints(1, layout({ mode: 'booklet' }))).toBe(false)
+    expect(backPassPrints(2, layout({ mode: 'booklet' }))).toBe(true)
+    expect(backPassPrints(1, layout({ mode: 'poster' }))).toBe(true)
   })
 
   it('never prints a pass as the plain file', () => {

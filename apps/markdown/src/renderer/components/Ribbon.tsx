@@ -237,7 +237,7 @@ function ThemePicker({
   )
 }
 
-/** Page geometry (#2950): the reading width follows the picked sheet and the
+/** Page geometry (genoffice#2950): the reading width follows the picked sheet and the
     PDF export prints on it. 'auto' keeps the stock reading width. */
 function PageSizePicker({
   mdPageSize,
@@ -255,7 +255,7 @@ function PageSizePicker({
     inside: () => [wrapRef.current],
   })
   const items: Array<{ id: MarkdownPageSize; label: string }> = [
-    { id: 'auto', label: t('imageFitWindow') },
+    { id: 'auto', label: t('mdPageSizeAuto') },
     { id: 'a4', label: `A4 · ${t('mdPageSizePortrait')}` },
     { id: 'a4-landscape', label: `A4 · ${t('mdPageSizeLandscape')}` },
     { id: 'letter', label: `Letter · ${t('mdPageSizePortrait')}` },

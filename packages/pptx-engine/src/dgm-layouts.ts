@@ -56,6 +56,7 @@ import {
 } from './dgm-layout-kit'
 import { isMoreLayout, layOutMore, MORE_LAYOUT_NODES } from './dgm-layouts-more'
 import { isPictureLayout, layOutPictures, PICTURE_LAYOUT_NODES } from './dgm-layouts-pics'
+import { isOfficeChart, withOfficeChartBranches } from './dgm-branch'
 import { isRestLayout, layOutRest, REST_LAYOUT_NODES, restPreviewTree } from './dgm-layouts-rest'
 import { dgmDocId, readDgmPictures } from './dgm-picture-fill'
 import { escapeXmlAttr } from './xml-utils'
@@ -638,10 +639,12 @@ function layOut(
   cx: number,
   cy: number,
   face: Face,
+  mirrored = false,
+  officeMade = false,
 ): LaidShape[] {
   if (isMoreLayout(layout)) return layOutMore(layout, tree, cx, cy, face)
   if (isPictureLayout(layout)) return layOutPictures(layout, tree, cx, cy, face)
-  if (isRestLayout(layout)) return layOutRest(layout, tree, cx, cy, face)
+  if (isRestLayout(layout)) return layOutRest(layout, tree, cx, cy, face, mirrored, officeMade)
   if (layout === 'verticalBulletList') return verticalBulletList(tree, cx, cy, face)
   if (layout === 'basicCycle') return basicCycle(tree, cx, cy, face)
   if (layout === 'basicVenn') return basicVenn(tree, cx, cy, face)
@@ -790,8 +793,18 @@ export function buildDgmDrawingXml(
   if (layout === 'basicProcess') return buildBasicProcessDrawingXml(dataXml, cx, cy, opts)
   const nodeLabel = dgmNodeLabel(layout)
   const colors = readDgmColors(opts.colorsXml, nodeLabel)
-  const tree = readDgmDataTree(dataXml)
-  const shapes = layOut(layout, tree.length ? tree : blank(1), cx, cy, opts.face)
+  const read = readDgmDataTree(dataXml)
+  const officeMade = layout === 'organizationChart' && isOfficeChart(dataXml)
+  const tree = officeMade ? withOfficeChartBranches(dataXml, read) : read
+  const shapes = layOut(
+    layout,
+    tree.length ? tree : blank(1),
+    cx,
+    cy,
+    opts.face,
+    opts.mirrored,
+    officeMade,
+  )
   const first = tree[0]?.modelId ?? '0'
   let spare = 0
   const used = new Set<string>()

@@ -18,7 +18,7 @@ import {
   DEFAULT_BODY_INSETS,
   ensureRunLinkRels,
   findGroupChild,
-  groupChildSlices,
+  groupMemberXml,
   isConnectorXml,
   materializeSlide,
   patchGroupChildText,
@@ -31,7 +31,6 @@ import {
   type OpenedPptx,
   type Slide,
   type ElementFontPatch,
-  type GroupElement,
   type Paragraph,
   type ParagraphFormatPatch,
   type TextBody,
@@ -95,12 +94,6 @@ function refuseConnector(bytes: string, what: string): void {
   if (isConnectorXml(bytes)) {
     throw new GuidedError(`op "setText": ${what} is a connector, which cannot hold text.`)
   }
-}
-
-/** Group children carry an empty byte anchor (the group saves as one blob), so a
- *  child's bytes come from the group's slice table. */
-function groupChildBytes(grp: GroupElement, child: TextElement): string {
-  return groupChildSlices(grp.anchor.originalXml).find((s) => s.nvId === child.nvId)?.xml ?? ''
 }
 
 /** Horizontal half of an autoshape's centering; an alignment the caller asked for wins. */
@@ -206,7 +199,7 @@ register({
       const freshBody = !textChild.text
       let autoShape = false
       if (freshBody) {
-        refuseConnector(groupChildBytes(found!.grp, textChild), `group child "${id}"`)
+        refuseConnector(groupMemberXml(found!.grp, found!.chain) ?? '', `group child "${id}"`)
         autoShape = isAutoShape(textChild)
         textChild.text = createTextBody(autoShape)
       }

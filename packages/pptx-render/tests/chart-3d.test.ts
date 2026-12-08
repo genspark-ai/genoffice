@@ -4,8 +4,10 @@ import { buildChartSpaceXml, parseChartXml, type ChartModel } from '@genoffice/p
 import { buildChartNode } from '../src/build-chart'
 import {
   VIEW3D_DEFAULTS,
+  ROUND_SHADING,
   fitStage,
   resolveView3D,
+  roundShade,
   solidFaces,
   stageProjector,
   taperAt,
@@ -151,6 +153,75 @@ describe('bar shapes', () => {
     expect(pyramid.length).toBe(2)
   })
 
+  it('a round side is shaded across its silhouette as PowerPoint shades it', () => {
+    // dark at both edges, lighter than the fill a little right of the middle
+    expect(roundShade(1, 0)).toBe(0.42)
+    expect(roundShade(1, 1)).toBe(0.62)
+    expect(roundShade(1, 13.5 / 24)).toBeCloseTo(1.07, 6)
+    expect(Math.max(...ROUND_SHADING.column)).toBe(1.07)
+    expect(roundShade(1, 0.25)).toBeCloseTo((0.9 + 0.93) / 2, 6)
+    // a horizontal bar: lit from above, darkest underneath
+    expect(roundShade(0, 0)).toBe(0.7)
+    expect(roundShade(0, 1)).toBe(0.4)
+    expect(roundShade(0, 10.5 / 24)).toBeCloseTo(1.16, 6)
+    expect(ROUND_SHADING.column).toHaveLength(24)
+    expect(ROUND_SHADING.bar).toHaveLength(24)
+  })
+
+  it('a cylinder: a smooth run of shades left to right under one flat cap', () => {
+    const faces = solidFaces(spec('cylinder', 1), cam)
+    const cap = faces.filter((f) => !f.round)
+    expect(cap.map((f) => f.shade)).toEqual([0.76])
+    const xOf = (f: (typeof faces)[number]) =>
+      f.pts.reduce((a, p) => a + cam.project(p)[0], 0) / f.pts.length
+    const side = faces.filter((f) => f.round).sort((a, b) => xOf(a) - xOf(b))
+    expect(side.length).toBeGreaterThanOrEqual(28)
+    const shades = side.map((f) => f.shade)
+    expect(shades[0]).toBeLessThan(0.5)
+    expect(shades[shades.length - 1]).toBeLessThan(0.7)
+    const peak = shades.indexOf(Math.max(...shades))
+    expect(shades[peak]).toBeGreaterThan(1.05)
+    expect(shades[peak]).toBeLessThanOrEqual(1.07)
+    const x0 = xOf(side[0]!)
+    const where = (xOf(side[peak]!) - x0) / (xOf(side[side.length - 1]!) - x0)
+    expect(where).toBeGreaterThan(0.48)
+    expect(where).toBeLessThan(0.62)
+    // one rise and one fall, and no step between neighbours that reads as a facet
+    shades.forEach((s, i) => {
+      if (!i) return
+      const prev = shades[i - 1]!
+      if (i <= peak) expect(s).toBeGreaterThanOrEqual(prev)
+      else expect(s).toBeLessThanOrEqual(prev)
+      expect(Math.abs(s - prev)).toBeLessThan(0.12)
+    })
+  })
+
+  it('a cone is lit more on its left the more it leans back; a bar on its side is lit from above', () => {
+    const left = (faces: ReturnType<typeof solidFaces>) =>
+      faces
+        .filter((f) => f.round)
+        .map((f) => ({ x: f.pts.reduce((a, p) => a + cam.project(p)[0], 0), shade: f.shade }))
+        .sort((a, b) => a.x - b.x)
+    const cylinder = left(solidFaces(spec('cylinder', 1), cam))
+    const cone = left(solidFaces(spec('cone', 0), cam))
+    expect(cone[0]!.shade).toBeGreaterThan(cylinder[0]!.shade)
+    expect(Math.max(...cone.map((f) => f.shade))).toBeGreaterThan(1.07)
+    expect(cone[cone.length - 1]!.shade).toBeCloseTo(cylinder[cylinder.length - 1]!.shade, 1)
+    // hanging from the axis its side faces down: no lift
+    const hanging = left(solidFaces({ ...spec('cone', 0), to: -60 }, cam))
+    expect(Math.max(...hanging.map((f) => f.shade))).toBeLessThanOrEqual(1.07)
+    const lying = solidFaces({ ...spec('cylinder', 1), valueAxis: 0, across: 40 }, cam)
+    const rows = lying
+      .filter((f) => f.round)
+      .map((f) => ({ y: f.pts.reduce((a, p) => a + cam.project(p)[1], 0), shade: f.shade }))
+      .sort((a, b) => a.y - b.y)
+    const brightest = rows.findIndex((r) => r.shade === Math.max(...rows.map((q) => q.shade)))
+    expect(rows[brightest]!.shade).toBeGreaterThan(1.12)
+    expect(brightest).toBeLessThan(rows.length / 2)
+    expect(rows[rows.length - 1]!.shade).toBeLessThan(rows[0]!.shade)
+    expect(lying.filter((f) => !f.round).map((f) => f.shade)).toEqual([0.64])
+  })
+
   it('a cone tapers to its own tip, a coneToMax to the end of the axis', () => {
     expect(taperAt('cone', 3, 0, 3)).toBe(0)
     expect(taperAt('coneToMax', 3, 0, 6)).toBeCloseTo(0.5, 6)
@@ -199,6 +270,11 @@ describe('3-D columns and bars on the stage', () => {
     const tops = [0, 1, 2, 3].map((c) => span(pct.paths!.slice(c * 9, c * 9 + 9)).y0)
     for (const top of tops) expect(top).toBeCloseTo(tops[0]!, 1)
     inFrame(stacked)
+  })
+
+  it('values too small for the unit ladder still lay out', () => {
+    const tiny = data.series.map((s) => ({ ...s, values: s.values.map((v) => v * 1e-12) }))
+    expect(node(written({ series: tiny })).paths!.length).toBeGreaterThan(0)
   })
 
   it('"3-D Column" gives each series a row along the depth axis, with its name', () => {

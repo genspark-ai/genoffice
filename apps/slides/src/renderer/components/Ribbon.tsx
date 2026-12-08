@@ -20,15 +20,11 @@ import React, {
   useState,
   type ReactNode,
 } from 'react'
-import type {
-  AnimEffectKind,
-  GradientFillSpec,
-  PictureFormatPatch,
-  TransitionKind,
-} from '../../shared/ipc'
+import type { GradientFillSpec, PictureFormatPatch, TransitionKind } from '../../shared/ipc'
 import type { ChartStyleInfo } from '@genoffice/pptx-render'
 import {
   useDismissablePopover,
+  useEscapeLayer,
   useRibbonCollapse,
   ColorPicker,
   Dropdown,
@@ -49,7 +45,8 @@ import { restoreEditSelection } from '../TextEditOverlay'
 import { armColorInput, toPickerHex } from '../color-input'
 import { nextPreset, prevPreset } from '../zoom-steps'
 import {
-  ANIM_GALLERY,
+  animGalleryFor,
+  MOTION_PATH_CUSTOM,
   MOTION_PATH_GALLERY,
   animGalleryStrip,
   motionPathBox,
@@ -106,7 +103,6 @@ import {
   IconChangeChartType,
   AnimEffectIcon,
   IconAnimStar,
-  IconAnimNone,
   IconPageBorders,
   IconPosition,
   IconArrange,
@@ -192,17 +188,15 @@ import { TextDirectionMenu } from './ribbon-shared'
 export type { FormatCmd, SlidesViewMode } from './ribbon-shared'
 import type { FormatCmd } from './ribbon-shared'
 import {
-  ANIM_DIRECTION_LABEL,
   TRANSITION_CATEGORY_LABEL,
   TRANSITION_GALLERY,
   TRANSITION_KINDS,
   TRANSITION_LABEL,
   TRANSITION_VARIANT_LABEL,
-  animDirectionOf,
-  animDirectionsOf,
   transitionDurationMs,
   transitionVariantsOf,
 } from '../transition-options'
+import { animGalleryKindOf, animOptionGroups } from '../anim-effect-options'
 import { RibbonHomeTab } from './RibbonHomeTab'
 import { ArrangeRows } from './ArrangeMenu'
 import { onMenuArrowKeys } from './RibbonSubmenu'
@@ -219,6 +213,7 @@ import {
   CorrectionsMenu,
   ArtisticEffectsMenu,
   ChangePictureMenu,
+  PictureQualityMenu,
   ColorMenu,
   CropMenu,
   EffectsMenu,
@@ -1033,7 +1028,7 @@ function ShapeFillMenu({
   useEffect(() => cancelFlyoutClose, [])
   // The native input previews a color per drag movement of the OS panel;
   // recording each one would flood the whole recents row with the drag trail
-  // of a single pick (gendesk #279). The session records only the final value,
+  // of a single pick. The session records only the final value,
   // on whichever path closes the menu.
   const recentSession = useRef<RecentColorSession | null>(null)
   if (recentSession.current === null) recentSession.current = createRecentColorSession()
@@ -1334,15 +1329,19 @@ export function Ribbon({
   onTransitionOptions,
   onTransitionApplyAll,
   selectedAnimEffect,
+  animRowsSelected,
   selectionIsMedia,
+  selectionAnimText,
   timingAnim,
+  timingMixed,
   onApplyAnimation,
-  onAnimHoverPreview,
-  onAnimHoverEnd,
   onAddAnimation,
   onApplyMotionPath,
   onAnimMotionPath,
   onAnimReversePath,
+  onAnimPathLocked,
+  onDrawMotionPath,
+  pathDrawing,
   animPathEditing,
   onAnimEditPath,
   onActiveTab,
@@ -1432,6 +1431,7 @@ export function Ribbon({
   onPictureTransparentColor,
   onPictureOptions,
   onPictureCompress,
+  pictureFillSelected,
   pictureEffectHost,
   cropActive,
   onPictureOpacity,
@@ -1479,6 +1479,7 @@ export function Ribbon({
   const contextTabs: ContextTab[] = [
     ...(smartArt ? (['smartArtDesign'] as const) : []),
     ...contextTabsForElement(contextElementType ?? null),
+    ...(pictureFillSelected && contextTab === 'shapeFormat' ? (['pictureFormat'] as const) : []),
   ]
 
   const [tab, setTab] = useState<MainTab | ContextTab>('home')
@@ -1604,7 +1605,8 @@ export function Ribbon({
   // Any ribbon popup open? Drives outside-press dismissal AND suspends the
   // ribbon-tabs window drag region (drag regions swallow mousedown, so a
   // press there could never dismiss otherwise)
-  const anyPanelOpen =
+  // the paragraph panel and a folded group's panel can hold another menu's trigger
+  const menuOpen =
     tableOpen ||
     colorOpen ||
     translateOpen ||
@@ -1615,7 +1617,6 @@ export function Ribbon({
     chartDrop != null ||
     arrangeOpen ||
     slideShowOpen ||
-    paraOpen ||
     pictureBorderOpen ||
     changeShapeOpen ||
     shapeStyleOpen ||
@@ -1625,14 +1626,18 @@ export function Ribbon({
     transparencyOpen ||
     lineSpacingOpen ||
     recordOpen ||
-    collapseOpen != null ||
     penPanel != null
+  const anyPanelOpen = menuOpen || paraOpen || collapseOpen != null
 
   // Clicking elsewhere collapses every popup (the font color palette uses
   // onMouseDown without stealing focus, collapsing naturally when the edit
   // commits). The shared installer covers outside mousedown, window blur and
   // the shell app:chrome-pressed relay; panels survive via stopPropagation.
   useDismissablePopover(anyPanelOpen, closePanels)
+  // Escape closes the innermost: a menu before the panel it was opened from
+  useEscapeLayer(anyPanelOpen || fileOpen, () =>
+    closePanels(menuOpen ? ['collapse', 'para'] : paraOpen ? ['collapse'] : []),
+  )
 
   // ── Responsive fit (PowerPoint model, ribbon-fit.ts): the tab's FIT_ORDER
   // steps are taken one at a time until the band fits, and given back as it
@@ -1738,6 +1743,19 @@ export function Ribbon({
     previousElementType.current = contextElementType ?? null
   }, [contextTab, autoContextTab, contextElementType])
 
+  // shapes with pictures offer Shape Format beside Picture Format; a picture alone does not
+  const shapeTabOffered = contextTabs.includes('shapeFormat')
+  useEffect(() => {
+    if (shapeTabOffered) return
+    setTab((cur) => (cur === 'shapeFormat' ? (autoContextTab ?? 'home') : cur))
+  }, [shapeTabOffered, autoContextTab])
+
+  const pictureTabOffered = contextTabs.includes('pictureFormat')
+  useEffect(() => {
+    if (pictureTabOffered) return
+    setTab((cur) => (cur === 'pictureFormat' ? (autoContextTab ?? 'home') : cur))
+  }, [pictureTabOffered, autoContextTab])
+
   const hasSmartArt = !!smartArt
   useEffect(() => {
     if (!hasSmartArt) setTab((cur) => (cur === 'smartArtDesign' ? 'home' : cur))
@@ -1821,9 +1839,6 @@ export function Ribbon({
     }, 200)
   }
 
-  // Hover preview for animation effects: fire after a short dwell so
-  // sweeping across the gallery doesn't spam previews; leaving cancels/stops.
-  const animHoverTimer = useRef<number | null>(null)
   // the strip keeps PowerPoint's first few; a transition from further down takes the last place
   const transStrip: TransitionKind[] = TRANSITION_KINDS.slice(0, TRANS_STRIP)
   if (!transStrip.includes(transition)) transStrip[TRANS_STRIP - 1] = transition
@@ -1852,25 +1867,21 @@ export function Ribbon({
   const transitionMs = transitionDurationMs(transition, transitionInfo.durationMs)
   const transitionSound = transitionInfo.sound ?? { kind: 'none' as const }
   const transitionSeconds = transitionMs == null ? null : (transitionMs / 1000).toFixed(2)
-  const animDirections = timingAnim ? animDirectionsOf(timingAnim.effect) : []
+  const animOptions = timingAnim ? animOptionGroups(timingAnim) : []
   const animIsPath = timingAnim?.effect === 'motionPath' && !!timingAnim.motionPath
   const animPathFamily = timingAnim ? motionPathFamilyEntry(timingAnim) : undefined
-  // a wipe from the top is the gallery's Wipe with a direction
-  const galleryAnimEffect = selectedAnimEffect === 'wipeDown' ? 'wipe' : selectedAnimEffect
+  const galleryAnimEffect = selectedAnimEffect && animGalleryKindOf(selectedAnimEffect)
+  const canPickAnim = hasSelection || !!animRowsSelected
   const animButton = (cls: AnimGalleryClass, a: AnimGalleryEntry, inDrop = false) => (
     <button
       key={a.kind}
       className={`rb-big ${galleryAnimEffect === a.kind ? 'active' : ''}`}
-      disabled={!hasDoc || !hasSelection || (cls === 'media' && !selectionIsMedia)}
+      disabled={!hasDoc || !canPickAnim || (cls === 'media' && !selectionIsMedia)}
       data-anim-effect={a.kind}
       onClick={() => {
         onApplyAnimation(a.kind)
         if (inDrop) setInsertDrop(null)
       }}
-      onMouseEnter={() => {
-        if (hasDoc && hasSelection && cls !== 'media') animHoverStart(a.kind)
-      }}
-      onMouseLeave={animHoverStop}
       data-tip={t('ribbonAnimApplyTip', { cls: t(ANIM_CLS_TITLE[cls]), name: t(a.label) })}
     >
       <span className={`rb-big-icon rb-anim-glyph rb-anim-${cls}`}>
@@ -1885,16 +1896,12 @@ export function Ribbon({
       <button
         key={family.id}
         className={`rb-big${animPathFamily?.id === family.id ? ' active' : ''}`}
-        disabled={!hasDoc || !hasSelection}
+        disabled={!hasDoc || !canPickAnim}
         data-anim-path-family={family.id}
         onClick={() => {
           onApplyMotionPath(first.path)
           setInsertDrop(null)
         }}
-        onMouseEnter={() => {
-          if (hasDoc && hasSelection) animHoverStart('motionPath', first.path)
-        }}
-        onMouseLeave={animHoverStop}
         data-tip={t('ribbonMotionPathTip', { name: t(family.label) })}
       >
         <span className="rb-big-icon rb-anim-glyph rb-anim-path">
@@ -1903,18 +1910,6 @@ export function Ribbon({
         <span>{t(family.label)}</span>
       </button>
     )
-  }
-  const animHoverStart = (effect: AnimEffectKind, motionPath?: string) => {
-    if (animHoverTimer.current) window.clearTimeout(animHoverTimer.current)
-    animHoverTimer.current = window.setTimeout(() => {
-      animHoverTimer.current = null
-      onAnimHoverPreview(effect, motionPath)
-    }, 350)
-  }
-  const animHoverStop = () => {
-    if (animHoverTimer.current) window.clearTimeout(animHoverTimer.current)
-    animHoverTimer.current = null
-    onAnimHoverEnd()
   }
 
   // Custom bullet color via the native picker: same debounce as font color
@@ -2248,7 +2243,10 @@ export function Ribbon({
   )
   const shapeSelected = contextElementType === 'shape' || contextElementType === 'textShape'
   const outlineTarget =
-    shapeSelected || contextElementType === 'picture' || contextElementType === 'mixed'
+    shapeSelected ||
+    contextElementType === 'picture' ||
+    contextElementType === 'pictures' ||
+    contextElementType === 'mixed'
   const homeShapeControls =
     tab === 'home' ? (
       <>
@@ -3075,25 +3073,14 @@ export function Ribbon({
                     ),
                   }}
                 >
-                  {cls === 'entr' && (
-                    <button
-                      className="rb-big"
-                      disabled={!hasDoc || !hasSelection}
-                      onClick={() => onApplyAnimation('none')}
-                      data-tip={t('ribbonAnimNoneTip')}
-                    >
-                      <span className="rb-big-icon rb-anim-glyph">
-                        <IconAnimNone size={BIG} />
-                      </span>
-                      <span>{t('ribbonNone')}</span>
-                    </button>
+                  {animGalleryStrip(cls, galleryAnimEffect, selectionAnimText).map((a) =>
+                    animButton(cls, a),
                   )}
-                  {animGalleryStrip(cls, galleryAnimEffect).map((a) => animButton(cls, a))}
                   {cls !== 'media' && (
                     <div className="rb-drop-wrap">
                       <button
                         className={`rb-gallery-more ${insertDrop === `animMore-${cls}` ? 'active' : ''}`}
-                        disabled={!hasDoc || !hasSelection}
+                        disabled={!hasDoc || !canPickAnim}
                         aria-label={t(ANIM_CLS_TITLE[cls])}
                         data-anim-more={cls}
                         onMouseDown={(e) => {
@@ -3112,7 +3099,7 @@ export function Ribbon({
                           data-anim-gallery={cls}
                           onMouseDown={(e) => e.stopPropagation()}
                         >
-                          {ANIM_GALLERY[cls].map((section, si) => (
+                          {animGalleryFor(cls, selectionAnimText).map((section, si) => (
                             <React.Fragment key={si}>
                               {section.title && (
                                 <div className="rb-drop-title">{t(section.title)}</div>
@@ -3134,7 +3121,7 @@ export function Ribbon({
               <div className="rb-drop-wrap">
                 <button
                   className={`rb-big ${insertDrop === 'animMore-path' ? 'active' : ''}`}
-                  disabled={!hasDoc || !hasSelection}
+                  disabled={!hasDoc || !canPickAnim}
                   data-anim-more="path"
                   data-tip={t('ribbonPathAnimation')}
                   onMouseDown={(e) => {
@@ -3157,6 +3144,27 @@ export function Ribbon({
                     data-anim-gallery="path"
                     onMouseDown={(e) => e.stopPropagation()}
                   >
+                    <div className="rb-drop-title">{t('ribbonPathCatCustom')}</div>
+                    <div className="rb-trans-grid">
+                      {MOTION_PATH_CUSTOM.map((c) => (
+                        <button
+                          key={c.kind}
+                          className={`rb-big${pathDrawing === c.kind ? ' active' : ''}`}
+                          disabled={!onDrawMotionPath}
+                          data-anim-path-draw={c.kind}
+                          onClick={() => {
+                            onDrawMotionPath?.(c.kind)
+                            setInsertDrop(null)
+                          }}
+                          data-tip={t(c.label)}
+                        >
+                          <span className="rb-big-icon rb-anim-glyph rb-anim-path">
+                            <MotionPathIcon path={c.icon} size={BIG} />
+                          </span>
+                          <span>{t(c.label)}</span>
+                        </button>
+                      ))}
+                    </div>
                     {MOTION_PATH_GALLERY.map((section) => (
                       <React.Fragment key={section.title}>
                         <div className="rb-drop-title">{t(section.title)}</div>
@@ -3197,7 +3205,7 @@ export function Ribbon({
                   ).map((cls) => (
                     <React.Fragment key={cls}>
                       <div className="rb-drop-title">{t(ANIM_CLS_TITLE[cls])}</div>
-                      {ANIM_GALLERY[cls]
+                      {animGalleryFor(cls, selectionAnimText)
                         .flatMap((section) => section.entries)
                         .map((a) => (
                           <button
@@ -3207,10 +3215,6 @@ export function Ribbon({
                               onAddAnimation(a.kind)
                               setInsertDrop(null)
                             }}
-                            onMouseEnter={() => {
-                              if (hasDoc && hasSelection && cls !== 'media') animHoverStart(a.kind)
-                            }}
-                            onMouseLeave={animHoverStop}
                           >
                             <span className={`rb-anim-glyph rb-anim-${cls}`}>
                               <AnimEffectIcon kind={a.kind} size={15} />
@@ -3221,7 +3225,7 @@ export function Ribbon({
                     </React.Fragment>
                   ))}
                 </div>,
-                !hasDoc || !hasSelection,
+                !hasDoc || !canPickAnim,
               )}
               {dropBig(
                 'animEffect',
@@ -3250,6 +3254,21 @@ export function Ribbon({
                   )}
                   {animIsPath && (
                     <>
+                      <div className="rb-drop-title">{t('ribbonPathHeadOrigin')}</div>
+                      {([true, false] as const).map((locked) => (
+                        <button
+                          key={String(locked)}
+                          data-anim-path-origin={locked ? 'locked' : 'unlocked'}
+                          className={!!timingAnim?.pathLocked === locked ? 'active' : ''}
+                          onClick={() => {
+                            onAnimPathLocked(locked)
+                            setInsertDrop(null)
+                          }}
+                        >
+                          {t(locked ? 'ribbonPathLocked' : 'ribbonPathUnlocked')}
+                        </button>
+                      ))}
+                      <div className="rb-menu-sep" />
                       <div className="rb-drop-title">{t('ribbonPathHeadPath')}</div>
                       <button
                         data-anim-path-edit
@@ -3273,26 +3292,27 @@ export function Ribbon({
                       {animHasText && <div className="rb-menu-sep" />}
                     </>
                   )}
-                  {animDirections.length > 0 && (
-                    <>
-                      <div className="rb-drop-title">{t('ribbonEffectDirection')}</div>
-                      {animDirections.map((direction) => (
+                  {animOptions.map((group, i) => (
+                    <React.Fragment key={group.id}>
+                      <div className="rb-drop-title">{t(group.title)}</div>
+                      {group.rows.map((row) => (
                         <button
-                          key={direction}
-                          className={
-                            timingAnim && animDirectionOf(timingAnim) === direction ? 'active' : ''
-                          }
+                          key={row.id}
+                          data-anim-option={`${group.id}:${row.id}`}
+                          className={row.active ? 'active' : ''}
                           onClick={() => {
-                            onAnimTiming({ direction })
+                            onAnimTiming(row.patch)
                             setInsertDrop(null)
                           }}
                         >
-                          {t(ANIM_DIRECTION_LABEL[direction])}
+                          {row.label ? t(row.label) : row.text}
                         </button>
                       ))}
-                      {animHasText && <div className="rb-menu-sep" />}
-                    </>
-                  )}
+                      {(animHasText || i < animOptions.length - 1) && (
+                        <div className="rb-menu-sep" />
+                      )}
+                    </React.Fragment>
+                  ))}
                   {animHasText && (
                     <>
                       <div className="rb-drop-title">{t('ribbonEffectSequence')}</div>
@@ -3317,7 +3337,7 @@ export function Ribbon({
                     </>
                   )}
                 </div>,
-                !hasDoc || (animDirections.length === 0 && !animHasText && !animIsPath),
+                !hasDoc || (animOptions.length === 0 && !animHasText && !animIsPath),
               )}
               <button
                 className={`rb-big ${animPaneOpen ? 'active' : ''}`}
@@ -3337,7 +3357,7 @@ export function Ribbon({
                 t('ribbonAnimTrigger'),
                 t('ribbonAnimTrigger'),
                 <TriggerMenu
-                  current={timingAnim?.triggerId ?? null}
+                  current={timingMixed?.triggerId ? null : (timingAnim?.triggerId ?? null)}
                   listObjects={onListObjects}
                   onPick={(id) => {
                     onAnimTrigger(id)
@@ -3372,7 +3392,7 @@ export function Ribbon({
                   {t('ribbonAnimStart')}
                   <Dropdown
                     disabled={!timingAnim}
-                    value={timingAnim?.trigger ?? 'onClick'}
+                    value={timingMixed?.trigger ? '' : (timingAnim?.trigger ?? 'onClick')}
                     tip={t('ribbonAnimTriggerTip')}
                     options={(
                       [
@@ -3381,24 +3401,28 @@ export function Ribbon({
                         ['afterPrev', t('ribbonAnimAfterPrev')],
                       ] as const
                     ).map(([k, label]) => ({ value: k, label }))}
-                    onPick={(trigger) => onAnimTiming({ trigger })}
+                    onPick={(trigger) => trigger && onAnimTiming({ trigger })}
                   />
                 </label>
                 <label>
                   {t('ribbonAnimDuration')}
                   <input
-                    key={`dur-${timingAnim?.sourceId ?? ''}-${timingAnim?.durationMs ?? ''}`}
+                    key={`dur-${timingAnim?.sourceId ?? ''}-${timingMixed?.durationMs ? 'mixed' : (timingAnim?.durationMs ?? '')}`}
                     type="number"
                     min={0}
                     step={0.1}
                     disabled={!timingAnim}
-                    defaultValue={timingAnim ? (timingAnim.durationMs / 1000).toFixed(2) : ''}
+                    defaultValue={
+                      timingAnim && !timingMixed?.durationMs
+                        ? (timingAnim.durationMs / 1000).toFixed(2)
+                        : ''
+                    }
                     onBlur={(e) => {
                       const v = parseFloat(e.target.value)
                       if (
                         timingAnim &&
                         Number.isFinite(v) &&
-                        Math.round(v * 1000) !== timingAnim.durationMs
+                        (timingMixed?.durationMs || Math.round(v * 1000) !== timingAnim.durationMs)
                       )
                         onAnimTiming({ durationMs: Math.max(0, Math.round(v * 1000)) })
                     }}
@@ -3412,18 +3436,22 @@ export function Ribbon({
                 <label>
                   {t('ribbonAnimDelay')}
                   <input
-                    key={`delay-${timingAnim?.sourceId ?? ''}-${timingAnim?.delayMs ?? ''}`}
+                    key={`delay-${timingAnim?.sourceId ?? ''}-${timingMixed?.delayMs ? 'mixed' : (timingAnim?.delayMs ?? '')}`}
                     type="number"
                     min={0}
                     step={0.1}
                     disabled={!timingAnim}
-                    defaultValue={timingAnim ? (timingAnim.delayMs / 1000).toFixed(2) : ''}
+                    defaultValue={
+                      timingAnim && !timingMixed?.delayMs
+                        ? (timingAnim.delayMs / 1000).toFixed(2)
+                        : ''
+                    }
                     onBlur={(e) => {
                       const v = parseFloat(e.target.value)
                       if (
                         timingAnim &&
                         Number.isFinite(v) &&
-                        Math.round(v * 1000) !== timingAnim.delayMs
+                        (timingMixed?.delayMs || Math.round(v * 1000) !== timingAnim.delayMs)
                       )
                         onAnimTiming({ delayMs: Math.max(0, Math.round(v * 1000)) })
                     }}
@@ -4949,16 +4977,19 @@ export function Ribbon({
                 )}
               </div>
               <div className="rb-col rb-stack3">
-                <button
-                  className="rb-small"
-                  data-tip={t('ribbonPicQuality')}
-                  aria-label={t('ribbonPicQuality')}
-                  disabled={!onPictureCompress}
-                  onClick={onPictureCompress}
-                >
-                  <IconPageSize size={STACK_ICON} />
-                  <span>{t('ribbonPicQuality')}</span>
-                </button>
+                {keyDrop(
+                  'picQuality',
+                  true,
+                  <IconPageSize size={STACK_ICON} />,
+                  t('ribbonPicQuality'),
+                  !onPictureCompress,
+                  <PictureQualityMenu
+                    onCompress={() => {
+                      setInsertDrop(null)
+                      onPictureCompress?.()
+                    }}
+                  />,
+                )}
                 {keyDrop(
                   'picChange',
                   true,

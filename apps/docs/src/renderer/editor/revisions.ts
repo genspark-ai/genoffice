@@ -28,7 +28,8 @@ import {
   ReplaceStep,
 } from '@tiptap/pm/transform'
 import { authorName } from '../author-name'
-import { charScaleEm, wordKerns } from '../line-metrics'
+import { charScaleEm } from '../line-metrics'
+import { wordKernsFace } from '../text-layout/font-rules'
 import type { Run, TextboxDisplay } from '@genoffice/docx-engine'
 import type { StoryLocation } from './story-revisions'
 import {
@@ -256,7 +257,15 @@ function rejectedTextStyleAttrs(
   next.cs = old.rtl ?? null
   const kern = old.kernHalfPoints as number | undefined
   const size = old.sizeHalfPoints as number | undefined
-  next.kern = wordKerns(kern ?? undefined, size ?? undefined) ?? null
+  next.kern =
+    wordKernsFace(
+      kern ?? undefined,
+      size ?? undefined,
+      (old.fontAscii as string | null) ?? undefined,
+      undefined,
+      old.bold === true,
+      old.italic === true,
+    ) ?? null
   const scale = old.charScalePct as number | undefined
   next.charScaleEm = scale
     ? charScaleEm(text, scale, {

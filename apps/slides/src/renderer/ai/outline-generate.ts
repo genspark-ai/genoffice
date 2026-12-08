@@ -45,7 +45,7 @@ export async function generateOutline(
     if (!outline) {
       const failed = !r.ok || !r.text
       lastErr = failed ? (r.error ?? deps.emptyOutputError) : parseError(r.text!)
-      const final = r.errKind === 'timeout' || r.errKind === 'empty' || r.errKind === 'stopped'
+      const final = r.errKind === 'timeout' || r.errKind === 'stopped'
       if ((failed && final) || followUp || ++unread >= 2) break
       continue
     }

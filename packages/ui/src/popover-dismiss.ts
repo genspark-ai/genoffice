@@ -118,6 +118,43 @@ export function useEscapeToClose(active: boolean, close: () => void): void {
   }, [active])
 }
 
+const escapeLayers: Array<{ close: () => void }> = []
+function onLayerEscape(e: KeyboardEvent): void {
+  if (e.key !== 'Escape' || e.isComposing) return
+  const top = escapeLayers[escapeLayers.length - 1]
+  if (!top) return
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  top.close()
+}
+
+/**
+ * Escape closes this layer and nothing else. Layers stack in the order they
+ * open and the innermost answers, so a submenu closes before its menu. The
+ * key is taken in the window's capture phase: the editor, selection or mode
+ * underneath never sees it.
+ */
+export function pushEscapeLayer(close: () => void): () => void {
+  const layer = { close }
+  if (escapeLayers.length === 0) window.addEventListener('keydown', onLayerEscape, true)
+  escapeLayers.push(layer)
+  return () => {
+    const at = escapeLayers.indexOf(layer)
+    if (at < 0) return
+    escapeLayers.splice(at, 1)
+    if (escapeLayers.length === 0) window.removeEventListener('keydown', onLayerEscape, true)
+  }
+}
+
+export function useEscapeLayer(open: boolean, close: () => void): void {
+  const closeRef = useRef(close)
+  closeRef.current = close
+  useEffect(() => {
+    if (!open) return
+    return pushEscapeLayer(() => closeRef.current())
+  }, [open])
+}
+
 /** React binding: listeners live only while `open` is true. */
 export function useDismissablePopover(
   open: boolean,

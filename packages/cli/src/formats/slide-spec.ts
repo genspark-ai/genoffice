@@ -9,6 +9,7 @@ import {
   offPaletteColors,
   parseDeckSpec,
   parseOutline,
+  reviewBuiltPage,
   stylePalette,
   type BuildPageDeps,
   type DeckAuditPage,
@@ -24,22 +25,18 @@ import {
   promoteSlideBackground,
   type OpenedPptx,
 } from '@genoffice/pptx-engine'
-import { HeuristicMetrics } from '@genoffice/pptx-render'
 import { extract } from '@genoffice/pdf2docx'
 import { assertAllowed, type PathContext } from '../fs'
 import { CliError, EXIT, type ErrorHints } from '../result'
 
 const INVALID: ErrorHints = { reason: 'invalid_argument' }
 import { imageSize } from './image-size'
+import { InstalledFontMetrics } from './installed-font-metrics'
 import { readImageSource } from './image-source'
 import { loadPdfium } from './pdf'
 
-/**
- * The app measures text with the system fonts it indexes at startup; the CLI
- * has no font index yet, so boxes grow and the audit measures with heuristic
- * glyph widths. Close for Latin and CJK body text, looser for display fonts.
- */
-const metrics = new HeuristicMetrics()
+/** Installed families are measured in their own font, as in the app; the rest by heuristic glyph widths. */
+const metrics = new InstalledFontMetrics()
 
 /**
  * What the expansion before the parser works with: the metrics, and the deck
@@ -339,7 +336,10 @@ export function readOutline(path: string): DeckOutline {
 export interface PageCheck {
   warnings: string[]
   imageFailures: string[]
+  /** Defects of the built page, elements named by their index in the page's own `elements` */
   audit: string[]
+  /** Text boxes the builder grew, with the height their text needs */
+  measured: string[]
   stage?: StageFindings
 }
 
@@ -347,7 +347,7 @@ function parseOnePage(
   text: string,
   source: string,
   what: string,
-): { raw: unknown; spec: PageSpec; warnings: string[] } {
+): { raw: unknown; spec: PageSpec; warnings: string[]; names: string[] } {
   const parsed = parseDeckSpec(text, { localImages: true })
   if (!parsed.ok) throw new CliError(EXIT.usage, `${source}: ${parsed.error}`, undefined, INVALID)
   if (parsed.spec.pages.length !== 1) {
@@ -360,13 +360,15 @@ function parseOnePage(
     raw: JSON.parse(text) as unknown,
     spec: parsed.spec.pages[0]!,
     warnings: parsed.issues.flatMap((i) => i.warnings ?? []),
+    names: parsed.names[0]!,
   }
 }
 
 /**
- * One page spec built on its own and audited, so a page is fixed before the
- * next one is written; with a stage context, also checked against its outline
- * entry (`page`) and the style sheet.
+ * One page spec built on its own and reviewed the way the app reviews a page
+ * it generated, so the defects read as the app's repair request states them;
+ * with a stage context, also checked against its outline entry (`page`) and
+ * the style sheet.
  */
 export async function checkPageSpec(
   text: string,
@@ -380,11 +382,12 @@ export async function checkPageSpec(
     'a page file holds exactly',
   )
   const built = await buildDeckPptx({ pages: [one.spec] }, specDeps(ctx, dirnameOf(source)))
-  const audit = await auditDeckBytes(built.bytes)
+  const review = await reviewBuiltPage(built.bytes, one.spec, { metrics, names: one.names })
   return {
     warnings: [...one.warnings, ...built.imageWarnings.map((w) => w.message)],
     imageFailures: built.imageFailures.map((f) => f.url),
-    audit: audit[0]?.issues ?? [],
+    audit: review.issues,
+    measured: review.notes,
     ...(stage ? { stage: stageFindings(one.raw, one.spec, stage.page, stage.context) } : {}),
   }
 }

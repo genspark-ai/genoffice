@@ -20,7 +20,13 @@ function makeAccess(opts?: {
   landFailOnce?: number[]
   searchImagesFail?: boolean
   searchImagesMulti?: number
+  /** What a look at the candidates of a query answers: indexes, best first */
+  pickImages?: (query: string, title: string) => number[] | { searchAgain: string } | null
   planImageQueries?: string[]
+  planImagePrompts?: string[]
+  /** What generating answers for a description: a URL, or null when nothing came back */
+  generatePicture?: (prompt: string) => string | null
+  pictureGenerationOff?: boolean
   styleTemplates?: Record<string, { topic: string; styleSkill: string; createdAt: string }>
 }) {
   const failPages = new Set(opts?.failPages ?? [])
@@ -32,6 +38,9 @@ function makeAccess(opts?: {
   const landOrder: string[] = [] // records the landing order
   const imageSearchCalls: string[] = [] // records the queries searchImages was called with
   const imagesSeen: string[][] = [] // records the images each generatePageLocal call received
+  const picturePrompts: string[] = []
+  const planAsked: boolean[] = []
+  const pageArgsSeen: Array<{ imageDetails?: unknown; missingImages?: unknown }> = []
   const sidecarSaves: Array<{ topic: string; styleSkill: string; createdAt: string }> = []
   const savedTemplates: Record<
     string,
@@ -80,6 +89,7 @@ function makeAccess(opts?: {
       genPageCalls.push(args.pageIndex)
       stylesSeen.push(args.style)
       imagesSeen.push([...args.images])
+      pageArgsSeen.push({ imageDetails: args.imageDetails, missingImages: args.missingImages })
       if (failPages.has(args.pageIndex)) return { ok: false, error: 'mock fail' }
       if (failAttempts[args.pageIndex] && failAttempts[args.pageIndex] > 0) {
         failAttempts[args.pageIndex] -= 1
@@ -103,7 +113,9 @@ function makeAccess(opts?: {
         brief: `b${a.startPage + i}`,
         layout: 'data',
         image_queries: opts?.planImageQueries ? [...opts.planImageQueries] : [],
+        ...(opts?.planImagePrompts ? { image_prompts: [...opts.planImagePrompts] } : {}),
       }))
+      planAsked.push(a.imageGeneration === true)
       return { ok: true, outline: { core_hook: 'CH:' + a.topic, pages: pagesOut } }
     },
     searchImages: async (query: string, maxResults: number) => {
@@ -118,6 +130,25 @@ function makeAccess(opts?: {
       }
       return [`https://mock.img/${encodeURIComponent(query)}.jpg`]
     },
+    ...(opts?.generatePicture
+      ? {
+          generatePicture: {
+            available: () => !opts.pictureGenerationOff,
+            make: async (prompt: string, aspectRatio: string) => {
+              picturePrompts.push(`${aspectRatio}|${prompt}`)
+              return opts.generatePicture!(prompt)
+            },
+          },
+        }
+      : {}),
+    ...(opts?.pickImages
+      ? {
+          pickImages: async (a: { query: string; title: string }) => {
+            const r = opts.pickImages!(a.query, a.title)
+            return Array.isArray(r) ? { suited: r } : r && { suited: [], ...r }
+          },
+        }
+      : {}),
     saveSidecar: async (data) => {
       sidecarSaves.push(data)
     },
@@ -144,11 +175,29 @@ function makeAccess(opts?: {
     landOrder,
     imageSearchCalls,
     imagesSeen,
+    picturePrompts,
+    planAsked,
+    pageArgsSeen,
     sidecarSaves,
     savedTemplates,
     getPages: () => pages,
   }
 }
+
+/** A deck with a page on it: pages added to one are appended, where an empty deck is begun anew */
+const openDeck = [
+  {
+    nodes: [
+      {
+        type: 'text',
+        sourceId: 't1',
+        box: { x: 0, y: 0, w: 100, h: 40, rotationDeg: 0 },
+        fill: { kind: 'none' },
+        text: { lines: [{ runs: [{ text: 'Quarterly review' }] }] },
+      },
+    ],
+  },
+] as unknown as RenderSlide[]
 
 const deckCall = (n: number, insertMode?: 'replace' | 'append'): AgentToolCall => ({
   id: 'c-deck',
@@ -179,6 +228,13 @@ describe('generate_deck self-driven page-by-page generation', () => {
     expect(getPages()).toBe(5)
     expect(res.summary).toContain('5/5')
     expect(res.output).toContain('Self-driven generation produced 5/5 pages')
+    // What to do with a page afterwards: a script for a small change, the page redone for a large one
+    expect(res.output).toContain('goes through execute_slide_script')
+    expect(res.output).toContain('is redone in place with regenerate_slide')
+    expect(res.output).not.toContain('checked and corrected automatically')
+    access.layoutCheckFollows = () => true
+    const checked = (await skill.executeTool(deckCall(2))) as { output: string }
+    expect(checked.output).toContain("Each page's layout is checked and corrected automatically")
 
     // Each round's context shows everything generated; no more nagging
     const ctx = skill.buildContext?.() ?? ''
@@ -219,6 +275,29 @@ describe('generate_deck self-driven page-by-page generation', () => {
       next: { title: 'Page 3 Title', brief: 'brief3' },
     })
     expect(seen[2]!.next).toBeUndefined()
+  })
+
+  it('the first page of a new deck is drafted over the first slide, the rest after the last', async () => {
+    const { access } = makeAccess()
+    const seen: Array<number | undefined> = []
+    const generate = access.generatePageLocal!
+    access.generatePageLocal = async (args) => {
+      seen[args.pageIndex - 1] = args.draftAt
+      return generate(args)
+    }
+    await createSlidesSkill(access).executeTool(deckCall(3))
+    expect(seen).toEqual([0, undefined, undefined])
+
+    const appended: Array<number | undefined> = []
+    access.generatePageLocal = async (args) => {
+      appended[args.pageIndex - 1] = args.draftAt
+      return generate(args)
+    }
+    const call = deckCall(2)
+    call.input.insert_mode = 'append'
+    access.getSlides = () => openDeck
+    await createSlidesSkill(access).executeTool(call)
+    expect(appended).toEqual([undefined, undefined])
   })
 
   it('LLM fails on one page → other pages land + tool result names the failed page to prompt a fix', async () => {
@@ -286,6 +365,7 @@ describe('generate_deck self-driven page-by-page generation', () => {
       calls++
       return { ok: true, styleSkill: 'DESIGNED' }
     }
+    added.access.getSlides = () => openDeck
     await createSlidesSkill(added.access).executeTool(deckCall(2, 'append'))
     expect(calls).toBe(0)
     expect(added.stylesSeen).toEqual(['Deep navy + gold', 'Deep navy + gold'])
@@ -323,6 +403,7 @@ describe('generate_deck slide size', () => {
       return inner(args)
     }
     if (deckSize) access.getDeckSize = async () => deckSize
+    if (input.insert_mode === 'append') access.getSlides = () => openDeck
     const call = deckCall(1)
     await createSlidesSkill(access).executeTool({ ...call, input: { ...call.input, ...input } })
     return seen[0]
@@ -474,8 +555,10 @@ describe('generate_deck batched planning (topic mode)', () => {
     const skill = createSlidesSkill(access)
     const plan = access.planDeckOutline!
     const earlier: Array<number | undefined> = []
+    const parts: string[] = []
     access.planDeckOutline = async (a) => {
       earlier.push(a.continueFrom?.pages?.length)
+      parts.push(`${a.startPage}+${a.count} of ${a.total}`)
       return plan(a)
     }
     const styled: Array<{ context?: string; canvas?: unknown }> = []
@@ -488,6 +571,7 @@ describe('generate_deck batched planning (topic mode)', () => {
     const res = (await skill.executeTool(topicCall('Annual Report', 20))) as { output: string }
     // The second batch is shown the twelve pages already planned
     expect(earlier).toEqual([undefined, 12])
+    expect(parts).toEqual(['1+12 of 20', '13+8 of 20'])
     expect(styled).toEqual([{ context: 'real source material', canvas: { w: 1280, h: 720 } }])
     expect(getPages()).toBe(20)
     expect(res.output).toContain('20/20')
@@ -611,6 +695,10 @@ describe('generate_deck in-tool image search', () => {
     await skill.executeTool(call)
     // searchImages should be called once (a keyword only, not a URL)
     expect(imageSearchCalls).toEqual(['summer palace kunming lake'])
+    // the call stays as it was written: the URLs found are not written into it
+    expect((call.input.pages as Array<{ image_queries: string[] }>)[0]!.image_queries).toEqual([
+      'summer palace kunming lake',
+    ])
     // Page 1 (pageIndex=1) should receive the real searched URL
     expect(imagesSeen[0]).toEqual(['https://mock.img/summer%20palace%20kunming%20lake.jpg'])
     // Page 2 has no image slot
@@ -682,6 +770,72 @@ describe('generate_deck in-tool image search', () => {
     expect(imagesSeen.every((a) => a.length === 1)).toBe(true)
   })
 
+  it('a page gets the search result a look at them preferred, not the first one', async () => {
+    const { access, imagesSeen } = makeAccess({
+      searchImagesMulti: 5,
+      pickImages: () => [3, 1],
+    })
+    const skill = createSlidesSkill(access)
+    await skill.executeTool({
+      id: 'c-pick',
+      name: 'generate_deck',
+      input: {
+        core_hook: 'h',
+        style: 's',
+        pages: [
+          { title: 'P1', brief: 'b', layout: 'content', image_queries: ['car carrier port'] },
+          { title: 'P2', brief: 'b', layout: 'content', image_queries: ['car carrier port'] },
+          { title: 'P3', brief: 'b', layout: 'content', image_queries: ['car carrier port'] },
+        ],
+      },
+    })
+    const url = (n: number) => `https://mock.img/${encodeURIComponent('car carrier port')}-${n}.jpg`
+    // the preferred one, then the next that suits; with both used, the preferred one again
+    expect(imagesSeen.map((a) => a[0])).toEqual([url(4), url(2), url(4)])
+  })
+
+  it('a page whose search returned nothing that suits it keeps the first result', async () => {
+    const { access, imageSearchCalls, imagesSeen } = makeAccess({
+      searchImagesMulti: 5,
+      pickImages: (query) => (query === 'cold chain chart' ? { searchAgain: 'cold chain' } : []),
+    })
+    const skill = createSlidesSkill(access)
+    await skill.executeTool({
+      id: 'c-pick-none',
+      name: 'generate_deck',
+      input: {
+        core_hook: 'h',
+        style: 's',
+        pages: [
+          { title: 'P1', brief: 'b', layout: 'content', image_queries: ['cold chain chart'] },
+        ],
+      },
+    })
+    expect(imageSearchCalls).toEqual(['cold chain chart', 'cold chain'])
+    // the second search was wrong too: its first result, and no third search
+    expect(imagesSeen[0]).toEqual([`https://mock.img/${encodeURIComponent('cold chain')}-1.jpg`])
+  })
+
+  it('a search whose results are all wrong is made again in the words the look gave', async () => {
+    const { access, imageSearchCalls, imagesSeen } = makeAccess({
+      searchImagesMulti: 8,
+      pickImages: (query) => (query === 'maple bridge' ? { searchAgain: 'temple bridge' } : [7]),
+    })
+    const skill = createSlidesSkill(access)
+    await skill.executeTool({
+      id: 'c-pick-again',
+      name: 'generate_deck',
+      input: {
+        core_hook: 'h',
+        style: 's',
+        pages: [{ title: 'P1', brief: 'b', layout: 'content', image_queries: ['maple bridge'] }],
+      },
+    })
+    expect(imageSearchCalls).toEqual(['maple bridge', 'temple bridge'])
+    // the repeat search returns more to choose from than the first
+    expect(imagesSeen[0]).toEqual([`https://mock.img/${encodeURIComponent('temple bridge')}-8.jpg`])
+  })
+
   it('topic mode: planned keywords → internal image search end to end → every page prompt receives real URLs', async () => {
     const { access, imageSearchCalls, imagesSeen } = makeAccess({
       searchImagesMulti: 5,
@@ -701,6 +855,48 @@ describe('generate_deck in-tool image search', () => {
     expect(firstImages.length).toBe(3)
     expect(new Set(firstImages).size).toBe(3)
     expect(firstImages.every((u) => u!.startsWith('https://mock.img/'))).toBe(true)
+  })
+
+  it('pictures the outline asks to have generated are made, two a page at most, and reach the page after the searched ones', async () => {
+    const { access, imagesSeen, picturePrompts, planAsked, pageArgsSeen } = makeAccess({
+      planImageQueries: ['harbor'],
+      planImagePrompts: ['paper boats on ink', 'no such thing', 'a third one'],
+      generatePicture: (prompt) =>
+        prompt === 'no such thing' ? null : `https://made.img/${encodeURIComponent(prompt)}.png`,
+    })
+    await createSlidesSkill(access).executeTool({
+      id: 'c-gen-pic',
+      name: 'generate_deck',
+      input: { topic: 'Harbors', approx_pages: 1, context: 'real source material' },
+    })
+    expect(planAsked).toEqual([true])
+    expect(picturePrompts.sort()).toEqual(['16:9|no such thing', '16:9|paper boats on ink'])
+    expect(imagesSeen[0]).toEqual([
+      'https://mock.img/harbor.jpg',
+      `https://made.img/${encodeURIComponent('paper boats on ink')}.png`,
+    ])
+    expect(pageArgsSeen[0]!.imageDetails).toContainEqual({
+      url: `https://made.img/${encodeURIComponent('paper boats on ink')}.png`,
+      query: 'paper boats on ink',
+      generated: true,
+    })
+    expect(pageArgsSeen[0]!.missingImages).toEqual(['no such thing'])
+  })
+
+  it('where pictures cannot be generated the outline is not offered them and none is made', async () => {
+    const { access, imagesSeen, picturePrompts, planAsked } = makeAccess({
+      planImagePrompts: ['paper boats on ink'],
+      generatePicture: () => 'https://made.img/x.png',
+      pictureGenerationOff: true,
+    })
+    await createSlidesSkill(access).executeTool({
+      id: 'c-gen-off',
+      name: 'generate_deck',
+      input: { topic: 'Harbors', approx_pages: 1, context: 'real source material' },
+    })
+    expect(planAsked).toEqual([false])
+    expect(picturePrompts).toEqual([])
+    expect(imagesSeen[0]).toEqual([])
   })
 
   it('a page is told what each picture was searched for, its size, and the searches that found nothing', async () => {
@@ -746,6 +942,69 @@ describe('generate_deck in-tool image search', () => {
     // Image-search failure doesn't affect the main chain: pages still land
     expect(res.isError).toBeFalsy()
     expect(getPages()).toBe(1)
+  })
+
+  it('a later outline batch that fails is reported: the pages planned are not the deck asked for', async () => {
+    const { access, genPageCalls } = makeAccess()
+    const plan = access.planDeckOutline!
+    access.planDeckOutline = async (a) =>
+      a.startPage > 1 ? { ok: false, error: 'Empty output' } : plan(a)
+    const skill = createSlidesSkill(access)
+    const res = (await skill.executeTool({
+      id: 'c-plan-short',
+      name: 'generate_deck',
+      input: { topic: 'Test Topic', approx_pages: 20 },
+    })) as { output: string; isError?: boolean }
+    expect(genPageCalls).toHaveLength(12)
+    expect(res.output).toContain('Only 12 of the 20 pages asked for were planned')
+    expect(res.output).toContain('Empty output')
+    expect(res.output).toContain('8 more were asked for and never planned')
+    expect(res.output).not.toContain('✅ Complete')
+    // pages added afterwards count against it, and only all of them settle it
+    access.getSlides = () => openDeck
+    const some = (await skill.executeTool(deckCall(3, 'append'))) as { output: string }
+    expect(some.output).toContain('5 more were asked for and never planned')
+    // planning the rest that stops early again leaves what is still missing, counted once
+    access.planDeckOutline = async (a) =>
+      a.startPage > 1
+        ? { ok: false, error: 'Empty output' }
+        : plan({ ...a, count: Math.min(a.count, 2) })
+    const again = (await skill.executeTool({
+      id: 'c-plan-rest',
+      name: 'generate_deck',
+      input: { topic: 'Test Topic', approx_pages: 5, insert_mode: 'append' },
+    })) as { output: string }
+    expect(again.output).toContain('3 more were asked for and never planned')
+    const rest = (await skill.executeTool(deckCall(3, 'append'))) as { output: string }
+    expect(rest.output).toContain('✅ Complete: 3 pages planned')
+  })
+
+  it('pages passed for a deck with nothing on it are a new deck: a designed style, and their pictures made', async () => {
+    const { access, stylesSeen, landOrder, picturePrompts, imagesSeen } = makeAccess({
+      generatePicture: (prompt) => `https://made.img/${encodeURIComponent(prompt)}.png`,
+    })
+    access.getSlides = () => [{ nodes: [] } as unknown as RenderSlide]
+    const styleAsked: Array<{ topic: string; styleHint?: string; context?: string }> = []
+    access.generateStyleSkill = async (a) => {
+      styleAsked.push({ topic: a.topic, styleHint: a.styleHint, context: a.context })
+      return { ok: true, styleSkill: 'DESIGNED' }
+    }
+    const call = deckCall(2, 'append')
+    delete call.input.core_hook
+    ;(call.input.pages as Array<Record<string, unknown>>)[1]!.image_prompts = ['a quiet harbour']
+    const res = (await createSlidesSkill(access).executeTool(call)) as { isError?: boolean }
+    expect(res.isError).toBeFalsy()
+    expect(styleAsked).toEqual([
+      {
+        topic: 'Page 1 Title',
+        styleHint: 'Deep navy + gold',
+        context: 'The pages of this deck:\n1. Page 1 Title: brief1\n2. Page 2 Title: brief2',
+      },
+    ])
+    expect(stylesSeen).toEqual(['DESIGNED', 'DESIGNED'])
+    expect(landOrder[0]).toMatch(/^replace:/)
+    expect(picturePrompts).toHaveLength(1)
+    expect(imagesSeen[1]).toEqual(['https://made.img/a%20quiet%20harbour.png'])
   })
 
   it('outline planning fails → plan progress marked error (no longer stuck at running)', async () => {

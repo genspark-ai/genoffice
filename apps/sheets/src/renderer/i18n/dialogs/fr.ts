@@ -658,6 +658,7 @@ export const fr = {
   dlgPrintCopies: 'Copies',
   dlgPrintCollate: 'Assembler',
   dlgPrintDuplex: 'Recto verso',
+  dlgPrintDuplexDefault: 'Par défaut de l’imprimante',
   dlgPrintDuplexOff: 'Désactivé',
   dlgPrintDuplexLong: 'Retourner sur le bord long',
   dlgPrintDuplexShort: 'Retourner sur le bord court',

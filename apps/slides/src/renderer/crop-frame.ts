@@ -84,3 +84,44 @@ export function frameChange(box: Rect, next: Rect): { l: number; t: number; w: n
   const h = Math.max(box.h, 1e-6)
   return { l: (next.x - box.x) / w, t: (next.y - box.y) / h, w: next.w / w, h: next.h / h }
 }
+
+/**
+ * Pixel crop frame → absolute crop ratios 0..1 of the full original image
+ */
+export function srcRectFromRect(
+  full: Rect,
+  cx: number,
+  cy: number,
+  cw: number,
+  ch: number,
+): { l: number; t: number; r: number; b: number } {
+  const l = (cx - full.x) / full.w
+  const t = (cy - full.y) / full.h
+  const r = (full.x + full.w - cx - cw) / full.w
+  const b = (full.y + full.h - cy - ch) / full.h
+  // a side past the image stays negative; rounding noise around the edge is the edge
+  const clamp = (v: number) => (Math.abs(v) < 1e-6 ? 0 : v)
+  return { l: clamp(l), t: clamp(t), r: clamp(r), b: clamp(b) }
+}
+
+export type CropHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
+
+const MIN_FRAME = 20
+
+/**
+ * The frame after a handle is dragged by (dx, dy) from `start`. The image does not hold
+ * it: a side may pass the image's edge, which leaves the frame empty there, as in
+ * PowerPoint. Only the frame's own size has a floor.
+ */
+export function resizedFrame(handle: CropHandle, start: Rect, dx: number, dy: number): Rect {
+  let { x, y, w, h } = start
+  if (handle.includes('w')) {
+    x = Math.min(start.x + dx, start.x + start.w - MIN_FRAME)
+    w = start.w - (x - start.x)
+  } else if (handle.includes('e')) w = Math.max(start.w + dx, MIN_FRAME)
+  if (handle.includes('n')) {
+    y = Math.min(start.y + dy, start.y + start.h - MIN_FRAME)
+    h = start.h - (y - start.y)
+  } else if (handle.includes('s')) h = Math.max(start.h + dy, MIN_FRAME)
+  return { x, y, w, h }
+}

@@ -646,6 +646,7 @@ export const vi = {
   dlgPrintCopies: 'Số bản',
   dlgPrintCollate: 'Sắp theo bộ',
   dlgPrintDuplex: 'In hai mặt',
+  dlgPrintDuplexDefault: 'Mặc định của máy in',
   dlgPrintDuplexOff: 'Tắt',
   dlgPrintDuplexLong: 'Lật theo cạnh dài',
   dlgPrintDuplexShort: 'Lật theo cạnh ngắn',

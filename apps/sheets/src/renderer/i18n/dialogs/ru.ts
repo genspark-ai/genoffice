@@ -653,6 +653,7 @@ export const ru = {
   dlgPrintCopies: 'Копии',
   dlgPrintCollate: 'Разобрать по копиям',
   dlgPrintDuplex: 'Двусторонняя печать',
+  dlgPrintDuplexDefault: 'По умолчанию для принтера',
   dlgPrintDuplexOff: 'Выкл.',
   dlgPrintDuplexLong: 'Переплёт по длинному краю',
   dlgPrintDuplexShort: 'Переплёт по короткому краю',

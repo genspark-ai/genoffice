@@ -20,6 +20,74 @@ import {
 const schemaGate = xmllintAvailable() || !!process.env.CI
 const OFF = { x: 914400, y: 914400, cx: 914400, cy: 762000 }
 const FILE = new Uint8Array([0x50, 0x4b, 3, 4, 1, 2, 3])
+const patchedXml = (el: { anchor: { originalXml: string } }) => el.anchor.originalXml
+
+const MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006'
+const SPID = '_x0000_s1026'
+const VML_PATH = 'ppt/drawings/vmlDrawing1.vml'
+const VML_SHAPE = (id: string, relid: string) =>
+  `<v:shape id="${id}" type="#_x0000_t75" style='position:absolute;width:72pt;height:36pt'><v:imagedata o:relid="${relid}" o:title=""/></v:shape>`
+
+/**
+ * A saved deck with its one object rewritten the way another application stores it:
+ * mc:Choice holds the bare p:oleObj and mc:Fallback the one with the picture. With
+ * `vml` the Choice names a legacy VML shape that draws a picture of its own.
+ */
+async function foreignForm(saved: Uint8Array, vml?: { shapes?: string }): Promise<Uint8Array> {
+  const zip = await JSZip.loadAsync(saved)
+  const path = 'ppt/slides/slide1.xml'
+  const xml = await zip.file(path)!.async('string')
+  const wrapped = xml.replace(
+    /(<p:oleObj\b[^>]*>)<p:embed\/>(<p:pic>[\s\S]*?<\/p:pic>)<\/p:oleObj>/,
+    (_, tag: string, pic: string) =>
+      `<mc:AlternateContent xmlns:mc="${MC}"><mc:Choice xmlns:v="urn:schemas-microsoft-com:vml" Requires="v">` +
+      `${vml ? tag.replace('<p:oleObj ', `<p:oleObj spid="${SPID}" `) : tag}<p:embed/></p:oleObj></mc:Choice>` +
+      `<mc:Fallback>${tag}<p:embed/>${pic}</p:oleObj></mc:Fallback></mc:AlternateContent>`,
+  )
+  expect(wrapped).not.toBe(xml)
+  zip.file(path, wrapped)
+  if (vml) {
+    const relsPath = 'ppt/slides/_rels/slide1.xml.rels'
+    const rels = await zip.file(relsPath)!.async('string')
+    zip.file(
+      relsPath,
+      rels.replace(
+        '</Relationships>',
+        '<Relationship Id="rId90" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing" Target="../drawings/vmlDrawing1.vml"/></Relationships>',
+      ),
+    )
+    zip.file(
+      VML_PATH,
+      `<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">${VML_SHAPE(SPID, 'rId1')}${vml.shapes ?? ''}</xml>`,
+    )
+    zip.file('ppt/media/legacy1.png', solidPng(2, 2, [5, 5, 5]))
+    zip.file(
+      'ppt/drawings/_rels/vmlDrawing1.vml.rels',
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/legacy1.png"/></Relationships>',
+    )
+    const types = await zip.file('[Content_Types].xml')!.async('string')
+    zip.file(
+      '[Content_Types].xml',
+      types.replace(
+        '</Types>',
+        '<Default Extension="vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/></Types>',
+      ),
+    )
+  }
+  return zip.generateAsync({ type: 'uint8array' })
+}
+
+async function contentObjectDeck(): Promise<Uint8Array> {
+  const opened = await openPptx(await createBlankPptx())
+  addOleObject(opened, 0, {
+    bytes: FILE,
+    ext: 'docx',
+    icon: solidPng(8, 4, [10, 20, 30]),
+    offset: { x: 100, y: 200, cx: 1000000, cy: 500000 },
+    content: { cx: 2000000, cy: 1000000 },
+  })
+  return savePptx(opened)
+}
 
 describe('addOleObject', () => {
   it('embeds the file as a package part shown as an icon and reads it back', async () => {
@@ -271,8 +339,19 @@ describe('addOleObject', () => {
     const slide = reopened.deck.slides[0]!
     const el = slide.elements.at(-1)!
     expect(readOlePackage(reopened, slide, el)).toEqual({ bytes: bin, ext: 'bin' })
-    // what it holds is not a file an app saves back into
+    // what it holds is a compound file: anything else is not taken, and its icon stays
     expect(setOleObjectData(reopened, slide, el, new Uint8Array([1, 2, 3]))).toBe(false)
+    const media = () => [...reopened.archive.entries.keys()].filter((p) => p.includes('/media/'))
+    const before = media()
+    const next = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 9, 9])
+    const preview = { png: solidPng(4, 4, [9, 9, 9]), cx: 1000000, cy: 1000000 }
+    expect(setOleObjectData(reopened, slide, el, next, preview)).toBe(true)
+    expect(setOleObjectData(reopened, slide, el, next)).toBe(false)
+    expect(media()).toEqual(before)
+    const again = await openPptx(await savePptx(reopened))
+    const kept = again.deck.slides[0]!
+    expect(readOlePackage(again, kept, kept.elements.at(-1)!)).toEqual({ bytes: next, ext: 'bin' })
+    expect(patchedXml(kept.elements.at(-1)!)).toBe(patchedXml(el))
     expect(r.elementId).toBeTruthy()
   })
 
@@ -309,5 +388,124 @@ describe('addOleObject', () => {
     expect([...reopened.archive.entries.keys()].filter((p) => p.includes('/media/'))).toHaveLength(
       1,
     )
+  })
+})
+
+describe('an object stored as mc:Choice and mc:Fallback', () => {
+  const edited = new Uint8Array([0x50, 0x4b, 3, 4, 7])
+  const preview = { png: solidPng(6, 9, [1, 2, 3]), cx: 3000000, cy: 4000000 }
+  const partOf = (opened: Awaited<ReturnType<typeof openPptx>>, path: string) =>
+    new Uint8Array(opened.archive.entries.get(path)!)
+
+  it('takes the edited file and the new picture in both branches and keeps the wrapper', async () => {
+    const opened = await openPptx(await foreignForm(await contentObjectDeck()))
+    const slide = () => opened.deck.slides[0]!
+    const before = patchedXml(slide().elements.at(-1)!)
+    const rId = /<p:oleObj [^>]*r:id="([^"]+)"/.exec(before)![1]
+    expect(oleShowsContent(slide().elements.at(-1)!)).toBe(true)
+    expect(setOleObjectData(opened, slide(), slide().elements.at(-1)!, edited, preview)).toBe(true)
+
+    const saved = await savePptx(opened)
+    if (schemaGate) expect(await validatePptx(saved)).toEqual([])
+    const reopened = await openPptx(saved)
+    const el = reopened.deck.slides[0]!.elements.at(-1) as PassthroughElement
+    const xml = patchedXml(el)
+    const tags = xml.match(/<p:oleObj [^>]*>/g)!
+    expect(tags).toHaveLength(2)
+    for (const tag of tags) {
+      expect(tag).toContain(`r:id="${rId}"`)
+      expect(tag).toContain('imgW="3000000" imgH="4000000" progId="Word.Document.12"')
+    }
+    expect(xml).toContain(`<mc:AlternateContent xmlns:mc="${MC}"><mc:Choice `)
+    expect(xml).toMatch(/<mc:Choice [^>]*Requires="v"><p:oleObj [^>]*><p:embed\/><\/p:oleObj>/)
+    expect(xml.match(/<a:ext cx="1500000" cy="2000000"\/>/g)).toHaveLength(2)
+    // only the sizes and the picture's relationship differ
+    const blank = (text: string) =>
+      text
+        .replace(/img[WH]="\d+"/g, '')
+        .replace(/<a:ext cx="\d+" cy="\d+"\/>/g, '')
+        .replace(/r:embed="[^"]+"/, '')
+    expect(blank(xml)).toBe(blank(before))
+    expect(partOf(reopened, el.previewPicture!.mediaRef!)).toEqual(new Uint8Array(preview.png))
+    expect(readOlePackage(reopened, reopened.deck.slides[0]!, el)?.bytes).toEqual(edited)
+    expect([...reopened.archive.entries.keys()].filter((p) => p.includes('/media/'))).toHaveLength(
+      1,
+    )
+  })
+
+  it('redraws the VML picture of the Choice along with the Fallback picture', async () => {
+    const opened = await openPptx(await foreignForm(await contentObjectDeck(), {}))
+    const slide = () => opened.deck.slides[0]!
+    const vmlBefore = opened.archive.readText(VML_PATH)
+    expect(setOleObjectData(opened, slide(), slide().elements.at(-1)!, edited, preview)).toBe(true)
+
+    const reopened = await openPptx(await savePptx(opened))
+    const el = reopened.deck.slides[0]!.elements.at(-1) as PassthroughElement
+    expect(patchedXml(el)).toContain(`<p:oleObj spid="${SPID}" `)
+    // the shape and its relationship id stand; the relationship leads to the new picture
+    expect(reopened.archive.readText(VML_PATH)).toBe(vmlBefore)
+    const vmlRel = reopened.archive.readRels(VML_PATH).get('rId1')!
+    expect(reopened.archive.readRels(VML_PATH).size).toBe(1)
+    expect(vmlRel.target).toBe(`../media/${el.previewPicture!.mediaRef!.split('/').pop()}`)
+    expect(partOf(reopened, el.previewPicture!.mediaRef!)).toEqual(new Uint8Array(preview.png))
+    expect([...reopened.archive.entries.keys()].filter((p) => p.includes('/media/'))).toHaveLength(
+      1,
+    )
+  })
+
+  it('leaves another shape that draws from the same VML picture as it was', async () => {
+    const other = VML_SHAPE('_x0000_s1027', 'rId1')
+    const both = (xml: string) => xml.replace(/o:relid="(rId\d+)"/, 'r:id="$1" o:relid="$1"')
+    const deck = await JSZip.loadAsync(
+      await foreignForm(await contentObjectDeck(), { shapes: other }),
+    )
+    deck.file(VML_PATH, both(await deck.file(VML_PATH)!.async('string')))
+    const opened = await openPptx(await deck.generateAsync({ type: 'uint8array' }))
+    const slide = () => opened.deck.slides[0]!
+    expect(setOleObjectData(opened, slide(), slide().elements.at(-1)!, edited, preview)).toBe(true)
+    const vml = opened.archive.readText(VML_PATH)!
+    expect(vml).toContain(other)
+    // the shape's picture is named twice over, and both names follow
+    expect(vml).toContain(both(VML_SHAPE(SPID, 'rId2')))
+    const rels = opened.archive.readRels(VML_PATH)
+    expect(rels.get('rId1')!.target).toBe('../media/legacy1.png')
+    expect(opened.archive.entries.has('ppt/media/legacy1.png')).toBe(true)
+    expect(partOf(opened, `ppt/media/${rels.get('rId2')!.target.split('/').pop()}`)).toEqual(
+      new Uint8Array(preview.png),
+    )
+  })
+
+  it('redraws an object whose only picture is the VML one, and the copy on a duplicated slide once', async () => {
+    const deck = await JSZip.loadAsync(await foreignForm(await contentObjectDeck(), {}))
+    const path = 'ppt/slides/slide1.xml'
+    const xml = await deck.file(path)!.async('string')
+    deck.file(path, xml.replace(/<p:pic>[\s\S]*?<\/p:pic>/, ''))
+    const opened = await openPptx(await deck.generateAsync({ type: 'uint8array' }))
+    duplicateSlide(opened, 0)
+    const first = opened.deck.slides[0]!
+    expect(setOleObjectData(opened, first, first.elements.at(-1)!, edited, preview)).toBe(true)
+    const reopened = await openPptx(await savePptx(opened))
+    for (const s of reopened.deck.slides) {
+      const el = s.elements.at(-1) as PassthroughElement
+      expect(el.transform?.offset).toMatchObject({ cx: 1500000, cy: 2000000 })
+      expect(partOf(reopened, el.previewPicture!.mediaRef!)).toEqual(new Uint8Array(preview.png))
+    }
+    expect(reopened.archive.readRels(VML_PATH).size).toBe(1)
+    expect(reopened.archive.entries.has('ppt/media/legacy1.png')).toBe(false)
+  })
+
+  it('an icon in this form keeps its picture and its XML when its file is written back', async () => {
+    const made = await openPptx(await createBlankPptx())
+    const icon = solidPng(8, 8, [200, 200, 200])
+    addOleObject(made, 0, { bytes: FILE, ext: 'xlsx', icon, offset: OFF })
+    const opened = await openPptx(await foreignForm(await savePptx(made), {}))
+    const slide = opened.deck.slides[0]!
+    const el = slide.elements.at(-1)!
+    const before = patchedXml(el)
+    const entries = new Map(opened.archive.entries)
+    expect(setOleObjectData(opened, slide, el, edited, preview)).toBe(true)
+    expect(patchedXml(slide.elements.at(-1)!)).toBe(before)
+    const changed = [...opened.archive.entries].filter(([p, b]) => entries.get(p) !== b)
+    expect(changed.map(([p]) => p)).toEqual(['ppt/embeddings/Microsoft_Excel_Worksheet.xlsx'])
   })
 })

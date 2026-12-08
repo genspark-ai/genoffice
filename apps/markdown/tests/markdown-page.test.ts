@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   normalizeMarkdownPageSize,
   pageViewWidthPx,
+  sheetFromRequest,
   pageSizeInches,
 } from '../src/shared/markdown-page'
 
@@ -25,5 +26,17 @@ describe('markdown page size', () => {
     expect(pageViewWidthPx('a4')).toBe(794)
     expect(pageViewWidthPx('letter-landscape')).toBe(1056)
     expect(pageViewWidthPx('auto')).toBeNull()
+  })
+
+  it('takes a sheet from a request only when both sides are plausible inches', () => {
+    expect(sheetFromRequest({ width: 8.5, height: 11 })).toEqual({ width: 8.5, height: 11 })
+    expect(sheetFromRequest({ width: 8.5, height: 11, extra: 1 })).toEqual({
+      width: 8.5,
+      height: 11,
+    })
+    expect(sheetFromRequest({ width: 0, height: 11 })).toBeUndefined()
+    expect(sheetFromRequest({ width: Number.NaN, height: 11 })).toBeUndefined()
+    expect(sheetFromRequest({ width: '8.5', height: 11 })).toBeUndefined()
+    expect(sheetFromRequest(undefined)).toBeUndefined()
   })
 })

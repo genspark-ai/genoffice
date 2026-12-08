@@ -642,6 +642,7 @@ export const th = {
   dlgPrintCopies: 'จำนวนชุด',
   dlgPrintCollate: 'เรียงชุด',
   dlgPrintDuplex: 'พิมพ์สองหน้า',
+  dlgPrintDuplexDefault: 'ค่าเริ่มต้นของเครื่องพิมพ์',
   dlgPrintDuplexOff: 'ปิด',
   dlgPrintDuplexLong: 'พลิกด้านยาว',
   dlgPrintDuplexShort: 'พลิกด้านสั้น',

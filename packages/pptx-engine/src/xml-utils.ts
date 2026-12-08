@@ -214,3 +214,11 @@ export function canonicalizeNsPrefixes(xml: string): string {
       return want ? `${lead}${want}:` : lead
     })
 }
+
+/** A block that is one object (ink, an extended chart, a 3D model): a frame in the Choice, or a picture in the Fallback. */
+export function isObjectBlock(xml: string): boolean {
+  return (
+    /^<mc:AlternateContent\b[^>]*>\s*<mc:Choice\b[^>]*>\s*<p:graphicFrame\b/.test(xml) ||
+    /^<mc:AlternateContent\b[\s\S]*?<mc:Fallback\b[^>]*>\s*<p:pic\b/.test(xml)
+  )
+}

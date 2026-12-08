@@ -144,6 +144,79 @@ describe('table property revisions in the editor', () => {
     editor.destroy()
   })
 
+  it('accepting two paragraphs that carry the same record keeps each its own properties', async () => {
+    const paragraph = (after: number, text: string) =>
+      `<w:p><w:pPr><w:spacing w:after="${after}"/>` +
+      '<w:pPrChange w:author="Alice"><w:pPr><w:spacing w:after="240"/></w:pPr></w:pPrChange>' +
+      `</w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`
+    const { editor, parsed } = await open(
+      '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr>' +
+        '<w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc>' +
+        paragraph(0, 'First') +
+        paragraph(120, 'Second') +
+        '</w:tc></w:tr></w:tbl>',
+    )
+    acceptAllRevisions(editor)
+    const { documentXml } = await saveAndReload(editor, parsed)
+    expect(documentXml).not.toContain('pPrChange')
+    expect(documentXml).toMatch(
+      /<w:spacing w:after="0"\/>.*First.*<w:spacing w:after="120"\/>.*Second/s,
+    )
+    editor.destroy()
+  })
+
+  it('two reordered paragraphs that carry the same record each keep their own properties', async () => {
+    const paragraph = (after: number, text: string) =>
+      `<w:p><w:pPr><w:spacing w:after="${after}"/>` +
+      '<w:pPrChange w:author="Alice"><w:pPr><w:spacing w:after="240"/></w:pPr></w:pPrChange>' +
+      `</w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`
+    const { editor, parsed } = await open(
+      '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr>' +
+        '<w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc>' +
+        paragraph(0, 'First') +
+        paragraph(120, 'Second') +
+        '</w:tc></w:tr></w:tbl>',
+    )
+    acceptAllRevisions(editor)
+    const cell = editor.state.doc.firstChild?.firstChild?.firstChild
+    if (!cell || cell.childCount !== 2) throw new Error('Expected a table cell with two paragraphs')
+    editor.commands.command(({ tr }) => {
+      tr.replaceWith(3, 3 + cell.content.size, [cell.child(1), cell.child(0)])
+      return true
+    })
+    const { documentXml } = await saveAndReload(editor, parsed)
+    expect(documentXml).not.toContain('pPrChange')
+    expect(documentXml).toMatch(
+      /<w:spacing w:after="120"\/>.*Second.*<w:spacing w:after="0"\/>.*First/s,
+    )
+    editor.destroy()
+  })
+
+  it('a paragraph retyped to match a later one with the same record leaves that one its properties', async () => {
+    const paragraph = (after: number, text: string) =>
+      `<w:p><w:pPr><w:spacing w:after="${after}"/>` +
+      '<w:pPrChange w:author="Alice"><w:pPr><w:spacing w:after="240"/></w:pPr></w:pPrChange>' +
+      `</w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`
+    const { editor, parsed } = await open(
+      '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr>' +
+        '<w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc>' +
+        paragraph(0, 'Other') +
+        paragraph(120, 'Same') +
+        '</w:tc></w:tr></w:tbl>',
+    )
+    acceptAllRevisions(editor)
+    editor.commands.command(({ tr }) => {
+      tr.insertText('Same', 4, 9)
+      return true
+    })
+    const { documentXml } = await saveAndReload(editor, parsed)
+    expect(documentXml).not.toContain('pPrChange')
+    expect(documentXml).toMatch(
+      /<w:spacing w:after="0"\/>.*Same.*<w:spacing w:after="120"\/>.*Same/s,
+    )
+    editor.destroy()
+  })
+
   it('accept all keeps the current properties and the saved table carries no records', async () => {
     const { editor, parsed } = await open(PROP_REVISION_TABLE_XML)
     acceptAllRevisions(editor)

@@ -1,15 +1,18 @@
 /**
- * Audio/video layer during a show: DOM players stacked over video/audio nodes.
+ * Audio/video layer during a show: DOM players stacked over video/audio nodes, those
+ * inside groups included, each where its groups put it.
  * In the editor media only has poster frames; a show must be able to play, or decks
  * with video are crippled. Playback is driven two ways, like PowerPoint:
  * - media animations (Play / Pause / Stop in the click sequence) arrive as `commands`
  *   from the animation player and are applied in order as the cursor reaches them;
- * - a click on the media itself toggles play/pause ("When Clicked On").
+ * - a click on the media itself toggles play/pause ("When Clicked On"); inside a group a
+ *   click only ever starts it.
  * Everything stops when the page turns (the layer remounts per slide).
  */
-import React, { useEffect, useRef, useState } from 'react'
-import type { PictureRenderNode, RenderSlide } from '@genoffice/pptx-render'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import type { RenderSlide } from '@genoffice/pptx-render'
 import type { MediaCommand } from '../animation-play'
+import { mediaOnSlide } from '../group-members'
 
 export function ShowMediaLayer({
   slide,
@@ -21,6 +24,7 @@ export function ShowMediaLayer({
   muted = false,
   interactive = true,
   hiddenIds,
+  calledIds,
 }: {
   slide: RenderSlide
   slideIndex: number
@@ -36,11 +40,15 @@ export function ShowMediaLayer({
   interactive?: boolean
   /** Media that play without anything on screen (a recorded narration) */
   hiddenIds?: ReadonlySet<string>
+  /**
+   * Media the slide's timing has a Play, Pause or Stop for. Inside a group only these take
+   * a click, as in PowerPoint, where grouping a video takes its effects away.
+   */
+  calledIds?: ReadonlySet<string>
 }) {
   const k = width / slide.widthPx
-  const nodes = slide.nodes.filter(
-    (n): n is PictureRenderNode => n.type === 'picture' && !!(n as PictureRenderNode).media,
-  )
+  const nodes = useMemo(() => mediaOnSlide(slide.nodes), [slide.nodes])
+  const topLevel = useMemo(() => new Set(slide.nodes.map((n) => n.sourceId)), [slide.nodes])
   const [urls, setUrls] = useState<Record<string, { kind: 'video' | 'audio'; dataUrl: string }>>({})
   const [playing, setPlaying] = useState<Record<string, boolean>>({})
   const els = useRef(new Map<string, HTMLMediaElement>())
@@ -87,10 +95,10 @@ export function ShowMediaLayer({
   }, [commands, epoch, mediaBase, urls, nodes])
 
   if (!nodes.length) return null
-  const toggle = (el: HTMLMediaElement | null) => {
+  const toggle = (el: HTMLMediaElement | null, grouped: boolean) => {
     if (!el) return
     if (el.paused) void el.play()
-    else el.pause()
+    else if (!grouped) el.pause()
   }
   const ref = (id: string) => (el: HTMLMediaElement | null) => {
     if (el) els.current.set(id, el)
@@ -101,14 +109,21 @@ export function ShowMediaLayer({
       {nodes.map((n) => {
         const media = urls[n.sourceId]
         if (!media) return null
+        const { box } = n
+        const grouped = !topLevel.has(n.sourceId)
+        const clickable = interactive && (!grouped || !!calledIds?.has(n.sourceId))
+        const turn = box.rotationDeg ? `rotate(${box.rotationDeg}deg)` : ''
+        const flip =
+          box.flipH || box.flipV ? `scale(${box.flipH ? -1 : 1}, ${box.flipV ? -1 : 1})` : ''
         const style: React.CSSProperties = {
           position: 'absolute',
-          left: n.box.x * k,
-          top: n.box.y * k,
-          width: n.box.w * k,
-          height: n.box.h * k,
-          cursor: interactive ? 'pointer' : undefined,
-          pointerEvents: interactive ? undefined : 'none',
+          left: box.x * k,
+          top: box.y * k,
+          width: box.w * k,
+          height: box.h * k,
+          transform: turn || undefined,
+          cursor: clickable ? 'pointer' : undefined,
+          pointerEvents: clickable ? undefined : 'none',
         }
         const isPlaying = !!playing[n.sourceId]
         const onPlay = () => setPlaying((p) => ({ ...p, [n.sourceId]: true }))
@@ -119,12 +134,12 @@ export function ShowMediaLayer({
               key={n.sourceId}
               ref={ref(n.sourceId)}
               src={media.dataUrl}
-              style={style}
+              style={{ ...style, transform: `${turn} ${flip}`.trim() || undefined }}
               playsInline
               muted={muted}
               onClick={(e) => {
                 e.stopPropagation()
-                toggle(e.currentTarget)
+                toggle(e.currentTarget, grouped)
               }}
               onPlay={onPlay}
               onPause={onPause}
@@ -150,7 +165,7 @@ export function ShowMediaLayer({
             style={{ ...style, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
             onClick={(e) => {
               e.stopPropagation()
-              toggle(els.current.get(n.sourceId) ?? null)
+              toggle(els.current.get(n.sourceId) ?? null, grouped)
             }}
           >
             <audio
@@ -160,15 +175,18 @@ export function ShowMediaLayer({
               onPlay={onPlay}
               onPause={onPause}
             />
-            <span
-              style={{
-                fontSize: Math.min(n.box.w, n.box.h) * k * 0.4,
-                lineHeight: 1,
-                opacity: 0.85,
-              }}
-            >
-              {isPlaying ? '\u23F8' : '\u25B6'}
-            </span>
+            {/* PowerPoint shows no playback control on media inside a group */}
+            {!grouped && (
+              <span
+                style={{
+                  fontSize: Math.min(box.w, box.h) * k * 0.4,
+                  lineHeight: 1,
+                  opacity: 0.85,
+                }}
+              >
+                {isPlaying ? '\u23F8' : '\u25B6'}
+              </span>
+            )}
           </div>
         )
       })}

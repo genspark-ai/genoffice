@@ -1,7 +1,8 @@
 /**
  * The text of one SmartArt item, edited where it stands on the canvas. Enter is another
- * paragraph of the item and Tab a tab, as in PowerPoint; a click elsewhere keeps the text,
- * Esc gives it up. Coordinates are the stage's CSS px.
+ * paragraph of the item, Tab and Shift+Tab a tab, as in PowerPoint: the item's level changes
+ * from the Text Pane and the ribbon only. A click elsewhere keeps the text, Esc gives it up.
+ * Coordinates are the stage's CSS px.
  */
 import React, { useEffect, useRef, useState } from 'react'
 
@@ -30,10 +31,13 @@ export function SmartArtInlineEdit({
   const finish = (keep: boolean): void => {
     if (done.current) return
     done.current = true
+    if (keep) onCommit(typed())
+    else onCancel()
+  }
+  const typed = (): string => {
     const text = ref.current?.value ?? target.text
     // only line breaks typed: the item is still empty and keeps its prompt
-    if (keep) onCommit(/^\n*$/.test(text) ? '' : text)
-    else onCancel()
+    return /^\n*$/.test(text) ? '' : text
   }
   const { x, y, w } = target.box
   const lineHeight = target.fontSize * 1.2
@@ -44,6 +48,7 @@ export function SmartArtInlineEdit({
       ref={ref}
       className="smartart-inline-edit"
       data-smartart-inline={target.path.join('.')}
+      data-smartart-source={target.sourceId}
       defaultValue={target.text}
       spellCheck={false}
       style={{
@@ -62,13 +67,13 @@ export function SmartArtInlineEdit({
       onBlur={() => finish(true)}
       onInput={(e) => setRows(e.currentTarget.value.split('\n').length)}
       onKeyDown={(e) => {
-        e.stopPropagation()
+        // the keys that start a show go on to the window, which keeps this text first
+        if (e.key !== 'F5' && !(e.key === 'Enter' && e.metaKey)) e.stopPropagation()
         if (e.key === 'Escape') {
           e.preventDefault()
           finish(false)
         } else if (
           e.key === 'Tab' &&
-          !e.shiftKey &&
           !e.metaKey &&
           !e.ctrlKey &&
           !e.altKey &&

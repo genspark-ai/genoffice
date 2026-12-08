@@ -193,7 +193,7 @@ button {
 }
 
 .doc-page {
-  /* the picked sheet's width (#2950); the inline style omits the var for 'auto' */
+  /* the picked sheet's width (genoffice#2950); the inline style omits the var for 'auto' */
   max-width: var(--md-page-width, 860px);
   min-height: 100%;
   margin: 0 auto;

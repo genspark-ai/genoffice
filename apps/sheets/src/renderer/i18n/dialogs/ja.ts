@@ -647,6 +647,7 @@ export const ja = {
   dlgPrintCopies: '部数',
   dlgPrintCollate: '部単位で印刷',
   dlgPrintDuplex: '両面印刷',
+  dlgPrintDuplexDefault: 'プリンターの既定値',
   dlgPrintDuplexOff: '片面',
   dlgPrintDuplexLong: '両面（長辺とじ）',
   dlgPrintDuplexShort: '両面（短辺とじ）',

@@ -6,11 +6,14 @@ import { applyTextEdits, loadPdfium } from '../src/main/text-edit'
 /** One table row drawn as ONE text object, its cells set apart by TJ gaps — how
     invoice generators draw "Qty  Unit price  Amount" */
 async function rowInOneObject(cells: string[], gap = -4000): Promise<Uint8Array> {
+  return rowFromTj(cells.map((c) => `(${c})`).join(` ${gap} `))
+}
+
+async function rowFromTj(tj: string): Promise<Uint8Array> {
   const doc = await PDFDocument.create()
   const page = doc.addPage([595, 842])
   const font = await doc.embedFont(StandardFonts.Helvetica)
   page.node.setFontDictionary(PDFName.of('F1'), font.ref)
-  const tj = cells.map((c) => `(${c})`).join(` ${gap} `)
   page.node.set(
     PDFName.of('Contents'),
     doc.context.register(doc.context.flateStream(`BT /F1 14 Tf 50 700 Td [${tj}] TJ ET`)),
@@ -77,6 +80,28 @@ describe('editing one cell of a row drawn as one text object', () => {
     const cellsAfter = cellStarts(after.chars)
     expect(cellsAfter).toHaveLength(3)
     // Qty and Amount untouched; the edited cell grows from its own left edge
+    cellsAfter.forEach((x, i) => expect(x).toBeCloseTo(cellsBefore[i]!, 1))
+  })
+
+  it('keeps a cell whose own words are set apart by a gap as one piece', async () => {
+    const before = await rowFromTj('(1) -4000 (Unit) -400 (price) -4000 ($5.00)')
+    const cellsBefore = cellStarts((await layout(before)).chars)
+    expect(cellsBefore).toHaveLength(3)
+    const result = await applyTextEdits(before, [
+      {
+        pageIndex: 0,
+        rect: [cellsBefore[1]! - 1, 694, cellsBefore[1]! + 66, 716],
+        oldText: 'Unit price',
+        newText: 'Unit cost',
+        fontSize: 14,
+      },
+    ])
+    expect(result.skipped).toEqual([])
+    const after = await layout(result.bytes)
+    expect(after.chars.map((c) => c.ch).join('')).toBe('1Unit cost$5.00')
+    expect(after.objects).toBe(3)
+    const cellsAfter = cellStarts(after.chars)
+    expect(cellsAfter).toHaveLength(3)
     cellsAfter.forEach((x, i) => expect(x).toBeCloseTo(cellsBefore[i]!, 1))
   })
 

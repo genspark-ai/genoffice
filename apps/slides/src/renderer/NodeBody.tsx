@@ -22,7 +22,7 @@ import type {
   ArrowEndRender,
   RenderReflection,
 } from '@genoffice/pptx-render'
-import { SHADE_FILL, extrusionFrontFace } from '@genoffice/pptx-render'
+import { SHADE_FILL, extrusionShadowCaster } from '@genoffice/pptx-render'
 import {
   featheredImage,
   featheredShapeCanvas,
@@ -60,6 +60,7 @@ import { warpGlyphs, tiltGlyphs, textTilt, measureGlyph } from './text-warp'
 /** document content: the shaded edge of bevelled text, the same in both UI themes */
 const TEXT_BEVEL_SHADE = 'rgba(0, 0, 0, 0.45)'
 import { CANVAS_COLORS } from './canvas-colors'
+import { textMirrorsBack } from '../shared/text-flip'
 import { usePicturePreview } from './picture-preview'
 import { projectedPictureCanvas, projectionOverhang } from './picture-projection'
 
@@ -647,16 +648,24 @@ export const NodeBody = React.memo(function NodeBody({
   if (shape.extrusion) {
     // scene3d/sp3d extrusion: pre-projected shaded faces in painter order replace the flat
     // geometry; the shadow/glow is cast by the silhouette underneath them
-    const front = extrusionFrontFace(shape.extrusion.faces)
+    const caster = 'shadowColor' in shadowProps ? extrusionShadowCaster(shape.extrusion) : undefined
     geom = (
       <>
-        {shape.extrusion.shadowPath && front && 'shadowColor' in shadowProps && (
-          <Path
-            data={shape.extrusion.shadowPath}
-            {...(front.front ? fillProps : { fill: normalizeColor(front.color) })}
-            {...shadowProps}
-          />
-        )}
+        {caster &&
+          (caster.alone ? (
+            <ShadowOnly
+              data={caster.path}
+              fill={normalizeColor(caster.color!)}
+              {...shadowProps}
+              {...(caster.placed ? { shadowOffsetX: 0, shadowOffsetY: 0 } : {})}
+            />
+          ) : (
+            <Path
+              data={caster.path}
+              {...(caster.color ? { fill: normalizeColor(caster.color) } : fillProps)}
+              {...shadowProps}
+            />
+          ))}
         {shape.extrusion.faces.map((f, i) => (
           <Path
             key={i}
@@ -665,11 +674,24 @@ export const NodeBody = React.memo(function NodeBody({
               ? fillProps
               : f.color === 'transparent'
                 ? { fillEnabled: false }
-                : { fill: normalizeColor(f.color) })}
-            {...(f.stroke
-              ? { stroke: normalizeColor(f.stroke), strokeWidth: f.strokeWidthPx ?? 1 }
-              : {})}
+                : f.blend
+                  ? {
+                      fillLinearGradientStartPoint: { x: f.blend.axis[0]!, y: f.blend.axis[1]! },
+                      fillLinearGradientEndPoint: { x: f.blend.axis[2]!, y: f.blend.axis[3]! },
+                      fillLinearGradientColorStops: [
+                        0,
+                        normalizeColor(f.blend.from),
+                        1,
+                        normalizeColor(f.blend.to),
+                      ],
+                    }
+                  : { fill: normalizeColor(f.color) })}
             lineJoin="round"
+            {...(f.outline
+              ? strokeProps
+              : f.stroke
+                ? { stroke: normalizeColor(f.stroke), strokeWidth: f.strokeWidthPx ?? 1 }
+                : {})}
           />
         ))}
       </>
@@ -839,6 +861,10 @@ export const NodeBody = React.memo(function NodeBody({
     }
   }
 
+  const textMirrored = textMirrorsBack(
+    !!box.flipH !== !!flipHInherited,
+    !!box.flipV !== !!flipVInherited,
+  )
   return (
     <>
       {/* Text is drawn as individual glyph runs, so line spacing and insets otherwise
@@ -850,14 +876,7 @@ export const NodeBody = React.memo(function NodeBody({
       {geom}
       {overlayGeom}
       {shapeShadowOver}
-      {/* PowerPoint flips geometry only: text in a flipped shape stays readable. The
-          container Group mirrors everything, so counter-flip the text layer. */}
-      <Group
-        scaleX={!!box.flipH !== !!flipHInherited ? -1 : 1}
-        scaleY={!!box.flipV !== !!flipVInherited ? -1 : 1}
-        x={!!box.flipH !== !!flipHInherited ? box.w : 0}
-        y={!!box.flipV !== !!flipVInherited ? box.h : 0}
-      >
+      <Group scaleX={textMirrored ? -1 : 1} x={textMirrored ? box.w : 0}>
         {/* Text highlight backgrounds: all rects first so a run's highlight never covers a neighbor's glyphs */}
         {glyphs.map(
           (g, i) =>
@@ -1145,6 +1164,36 @@ function shadeHex(color: string, f: number): string {
       .toString(16)
       .padStart(2, '0')
   return `#${ch(0)}${ch(2)}${ch(4)}`
+}
+
+const OFF_CANVAS = 1 << 17
+
+/**
+ * Only the shadow a path casts: the path is filled far off the canvas and its shadow thrown
+ * back by the same distance (canvas shadow offsets are in device pixels).
+ */
+function ShadowOnly({
+  data,
+  fill,
+  ...shadow
+}: { data: string; fill: string } & ReturnType<typeof shadowToKonva>) {
+  // a Path, so its bounds and its shadow's count where the node is measured
+  return (
+    <Path
+      data={data}
+      fill={fill}
+      {...shadow}
+      listening={false}
+      sceneFunc={(context) => {
+        const ctx = context._context
+        const m = ctx.getTransform()
+        ctx.setTransform(m.a, m.b, m.c, m.d, m.e - OFF_CANVAS, m.f)
+        ctx.shadowOffsetX += OFF_CANVAS
+        ctx.fillStyle = fill
+        ctx.fill(new Path2D(data))
+      }}
+    />
+  )
 }
 
 function ArrowHead({

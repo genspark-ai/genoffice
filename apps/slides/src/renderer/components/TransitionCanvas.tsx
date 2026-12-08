@@ -14,8 +14,15 @@ export type StageShot = HTMLCanvasElement & {
   content?: HTMLCanvasElement
 }
 
-/** The stage as it is drawn now, at device resolution; null when it cannot be read. */
-export function snapshotStage(stage: Konva.Stage | null): StageShot | null {
+/** Whether a transition of this kind is drawn from each page's background and content apart. */
+export const needsParts = (kind: TransitionPlay['kind'] | undefined): boolean =>
+  kind != null && kind !== 'morph' && WHOLE_PAGE.includes(kind)
+
+/**
+ * The stage as it is drawn now, at device resolution; null when it cannot be read.
+ * `apart` also takes its two parts: two more draws of the stage, so only when they are used.
+ */
+export function snapshotStage(stage: Konva.Stage | null, apart = true): StageShot | null {
   if (!stage || stage.width() < 1 || stage.height() < 1) return null
   try {
     const shoot = (): HTMLCanvasElement => {
@@ -24,8 +31,8 @@ export function snapshotStage(stage: Konva.Stage | null): StageShot | null {
       return stage.toCanvas({ pixelRatio: window.devicePixelRatio || 1 })
     }
     const shot: StageShot = shoot()
-    const backdrop = stage.findOne(`.${STAGE_BACKDROP}`)
-    const content = stage.findOne(`.${STAGE_CONTENT}`)
+    const backdrop = apart && stage.findOne(`.${STAGE_BACKDROP}`)
+    const content = apart && stage.findOne(`.${STAGE_CONTENT}`)
     if (backdrop && content) {
       try {
         content.visible(false)

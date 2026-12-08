@@ -41,7 +41,9 @@ export async function startProgressiveFullLoad(
   const mode = progressiveFullLoadMode(state.file.sheets)
   if (!mode) return
 
-  // The preload chooses how to materialize each block from formulaMode.
+  // The preload chooses how to materialize each block from formulaMode. A
+  // load that stops part-way keeps the mode: its installed blocks already
+  // hold live formulas, as after a failed formula-mode open.
   state.formulaMode = mode === 'formulas'
   setMessage(t('appFullLoadRunning'))
   try {
@@ -53,7 +55,5 @@ export async function startProgressiveFullLoad(
     if (lazyWorkbookRef.current === state) {
       setMessage(error instanceof Error ? error.message : t('appLoadRangeFailed'))
     }
-  } finally {
-    if (!state.flags.preloadComplete) state.formulaMode = false
   }
 }

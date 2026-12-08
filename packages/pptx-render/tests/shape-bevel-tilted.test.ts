@@ -50,7 +50,8 @@ describe('top bevel of a shape', () => {
     const scene = { cameraPreset: 'orthographicFront', extrusionEmu: 457200 }
     const plain = shapeOf(scene).extrusion!
     const bevelled = shapeOf({ ...scene, bevelTop: BEVEL }).extrusion!
-    expect(bevelled.faces.length).toBe(plain.faces.length + 4)
+    // four strips and the face's colour under them
+    expect(bevelled.faces.length).toBe(plain.faces.length + 5)
   })
 
   it('straight-on without depth: the flat bands, as before', () => {

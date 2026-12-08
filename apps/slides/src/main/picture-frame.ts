@@ -10,6 +10,17 @@ const EMU_PER_PT = 12700
 /** Measured cap: every oversize landscape picture came in exactly 8.5 in wide. */
 const OVERSIZE_FIT_WIDTH_EMU = 612 * EMU_PER_PT
 
+const MAX_THUMB_SOURCE_PIXELS = 40_000_000
+
+/**
+ * A fetched picture may be decoded whole for a thumbnail: its header names a size within
+ * the limit. Only PNG and JPEG have one read here, which is all a buffer decodes as.
+ */
+export function thumbSourceFits(bytes: Uint8Array): boolean {
+  const px = imageSizeFromBytes(bytes)
+  return !!px && px.w * px.h <= MAX_THUMB_SOURCE_PIXELS
+}
+
 export interface Frame {
   x: number
   y: number

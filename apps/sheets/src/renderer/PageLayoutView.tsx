@@ -158,10 +158,9 @@ export function PageLayoutView({
             !printed.some((hf) => hf.style.bottom !== ''),
             labels.footer,
           ),
-          ruler(doc, 'h', unit, build.paper.widthIn, build.margins.left, build.margins.right),
-          ruler(doc, 'v', unit, build.paper.heightIn, build.margins.top, build.margins.bottom),
         )
       })
+      for (const page of pages) dressRulers(page, unit, build)
       doc.scrollingElement?.scrollTo(scrollRef.current.left, scrollRef.current.top)
     }
     const onScroll = () => {
@@ -290,6 +289,22 @@ function hfZone(
   zone.style.height = `${Math.max(heightIn, 0.2)}in`
   zone.textContent = empty ? label : ''
   return zone
+}
+
+/** Draws a page's rulers, again when the measurement unit they read in changed. */
+export function dressRulers(
+  page: HTMLElement,
+  unit: MeasurementUnit,
+  build: Pick<PageLayoutBuild, 'paper' | 'margins'>,
+): void {
+  if (page.dataset.rulerUnit === unit) return
+  page.dataset.rulerUnit = unit
+  page.querySelectorAll(':scope > .pl-ruler').forEach((strip) => strip.remove())
+  const doc = page.ownerDocument
+  page.append(
+    ruler(doc, 'h', unit, build.paper.widthIn, build.margins.left, build.margins.right),
+    ruler(doc, 'v', unit, build.paper.heightIn, build.margins.top, build.margins.bottom),
+  )
 }
 
 function ruler(

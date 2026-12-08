@@ -8,7 +8,9 @@
  */
 import {
   deleteElement as engineDeleteElement,
+  deleteGroupMember,
   diagramLook,
+  dissolveLoneMemberGroup,
   editGroupChildStroke,
   findGroupChild,
   setElementFill,
@@ -36,9 +38,42 @@ import {
 register({
   name: 'deleteElement',
   validate(op, ctx) {
+    if (op.group) {
+      const { index, slide } = resolveSlide(ctx, op)
+      resolveGroup(op, index, slide.elements)
+      if (op.els !== undefined && (!Array.isArray(op.els) || op.els.length === 0)) {
+        throw new GuidedError('op "deleteElement": "els" is a non-empty array of member ids.')
+      }
+      return
+    }
     resolveElement(ctx, op, { allowPart: true })
   },
   apply(op, ctx): OpRecord {
+    if (op.group) {
+      const { index, slide } = resolveSlide(ctx, op)
+      const groupId = resolveGroup(op, index, slide.elements)
+      const refs = (Array.isArray(op.els) ? op.els : [op.target?.el]).map((ref) =>
+        String(ref ?? ''),
+      )
+      // resolved before anything goes: a member can leave with a subgroup deleted earlier in the list
+      const members = refs.flatMap((ref) => {
+        const id = resolveGroupChildId(slide, groupId, ref)
+        return findGroupChild(slide, groupId, id)?.child ?? []
+      })
+      if (!members.length) {
+        throw new GuidedError(
+          `op "deleteElement": no member "${refs.join('", "')}" in group "${groupId}".`,
+        )
+      }
+      for (const member of members) {
+        if (!slide.elements.some((e) => e.id === groupId)) break
+        if (findGroupChild(slide, groupId, member.id)) {
+          deleteGroupMember(ctx.opened, slide, groupId, member.id)
+        }
+      }
+      dissolveLoneMemberGroup(ctx.opened, index, groupId)
+      return { op, before: { type: members[0]!.type } }
+    }
     const { slide, el } = resolveElement(ctx, op, { allowPart: true })
     if (!engineDeleteElement(ctx.opened, slide, el.id)) {
       throw new GuidedError(`op "deleteElement": element "${el.id}" could not be removed.`)

@@ -809,3 +809,24 @@ export function readTrackedChangeRecords(xml: string): TrackedChangeRecord[] {
   }
   return out
 }
+
+/**
+ * The bytes of a block that was deleted whole, as live text: `w:delText` and
+ * `w:delInstrText` become `w:t` and `w:instrText`. A deletion recorded inside
+ * the block keeps its own.
+ */
+export function liveTextOfDeletedBlock(xml: string): string {
+  let depth = 0
+  return xml.replace(
+    /<w:del\b[^>]*>|<\/w:del>|<(\/?)w:del(Text|InstrText)(?=[\s>/])/g,
+    (tag, slash: string | undefined, name: string | undefined) => {
+      if (name === undefined) {
+        if (tag === '</w:del>') depth--
+        else if (!tag.endsWith('/>')) depth++
+        return tag
+      }
+      if (depth > 0) return tag
+      return name === 'Text' ? `<${slash}w:t` : `<${slash}w:instrText`
+    },
+  )
+}

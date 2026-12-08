@@ -187,8 +187,9 @@ describe('extended effects + motion paths', () => {
       },
     ]
     const xml = buildTimingXml(anims)
-    expect(xml).toContain('filter="wipe(up)"')
-    expect(xml).toContain('filter="wipe(down)"')
+    // PowerPoint names the side a wipe starts from: From Bottom is subtype 4, wipe(down)
+    expect(xml).toMatch(/presetSubtype="4"[^>]*>(?:(?!<p:par>).)*filter="wipe\(down\)"/)
+    expect(xml).toMatch(/presetSubtype="1"[^>]*>(?:(?!<p:par>).)*filter="wipe\(up\)"/)
     expect(readSlideTimingXml(`</p:cSld>${xml}</p:sld>`)).toEqual(anims)
   })
 
@@ -210,7 +211,7 @@ describe('extended effects + motion paths', () => {
     expect(readSlideTimingXml(`</p:cSld>${buildTimingXml(legacy)}</p:sld>`)).toEqual(top)
   })
 
-  it('writes motion paths as p:animMotion with a relative path and E terminator', () => {
+  it('writes motion paths as p:animMotion with a relative path and a type for every point', () => {
     const xml = buildTimingXml([
       {
         spid: 5,
@@ -223,7 +224,7 @@ describe('extended effects + motion paths', () => {
     ])
     expect(xml).toContain('presetID="0" presetClass="path"')
     expect(xml).toContain(
-      '<p:animMotion origin="layout" path="M 0 0 L 0.3 0 E" pathEditMode="relative">',
+      '<p:animMotion origin="layout" path="M 0 0 L 0.3 0 " pathEditMode="relative" ptsTypes="AA">',
     )
     expect(xml).toContain('<p:attrName>ppt_x</p:attrName><p:attrName>ppt_y</p:attrName>')
   })
@@ -265,7 +266,7 @@ describe('extended effects + motion paths', () => {
     const xml = buildTimingXml([
       { spid: 9, effect: 'motionPath', trigger: 'onClick', durationMs: 2000, delayMs: 0 },
     ])
-    expect(xml).toContain('path="M 0 0 L 0.25 0 E"')
+    expect(xml).toContain('path="M 0 0 L 0.25 0 "')
     const back = readSlideTimingXml(`</p:cSld>${xml}</p:sld>`)
     expect(back[0]!.motionPath).toBe('M 0 0 L 0.25 0')
   })
@@ -426,7 +427,7 @@ describe('directions and verbatim presets', () => {
     setSlideAnimations(slide, anims)
     const xml = slide.bodySuffix
     expect(xml).toContain('presetID="2" presetClass="entr" presetSubtype="8"')
-    expect(xml).toContain('filter="wipe(left)"')
+    expect(xml).toContain('filter="wipe(right)"')
     expect(xml).toContain('presetID="22" presetClass="entr" presetSubtype="2"')
     expect(xml).toContain('0-#ppt_h/2')
     const reopened = await openPptx(await savePptx(opened))

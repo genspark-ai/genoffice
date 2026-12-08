@@ -4,8 +4,8 @@
 
 Every op here takes `target:{slide, el}` unless its signature says otherwise
 (`flipElements` and `groupElements` take a list in `els`). Ops that say
-"group children" accept a direct child of a group when you add
-`group:"<group id>"` and put the child id in `target.el`.
+"group children" accept a member of a group, at any depth, when you add
+`group:"<top-level group id>"` and put the member's id in `target.el`.
 
 Geometry is document-space EMU: 1 pt = 12700 EMU, 1 px = 9525 EMU on a
 standard 1280 px wide deck (`read_slide` reports the exact factor for the
@@ -13,10 +13,15 @@ current deck). Angles are degrees unless the field says otherwise.
 
 ### deleteElement
 
-`{} — no fields besides target`
+`{} — no fields besides target (group members: add group:"<top-level group id>", and els:[id,…] for several at once)`
 
-Removes a top-level element. To delete one member of a group, `ungroupElement`
-the group first (its children become top-level and get fresh ids).
+Removes a top-level element. With `group`, `target.el` (or each id in `els`)
+is a member of that group, at any depth: the member is removed, the frames of
+the groups it was in are drawn around what is left, and a group left empty
+goes with it. A group left with one member is dissolved, as in PowerPoint: the
+member takes its place in the group above, or on the slide when it was the
+top-level group — the slide is then reparsed, so read it again. Ids in `els`
+that name no member are skipped.
 
 ```json
 { "op": "deleteElement", "target": { "slide": 0, "el": "e_SHAPE" } }
@@ -24,7 +29,8 @@ the group first (its children become top-level and get fresh ids).
 
 Common mistakes
 
-- Deleting a group child directly: the id does not resolve at top level; ungroup first or delete the whole group.
+- Deleting a group member without `group`: the id does not resolve at top level.
+- Several ops on members of one group when the first leaves it with one member: the group is gone for the later ops. Put the ids in one op's `els`.
 
 ### setFill
 
@@ -173,13 +179,19 @@ Common mistakes
 
 ### rerouteConnectors
 
-`{} — no fields besides target (the connector)`
+`{} — no fields besides target (the connector; group members: add group:"<top-level group id>")`
 
 PowerPoint's "Reroute Connectors": moves each attached end of a connector to
-the connection site (edge midpoint: top, left, bottom, right) of its shape that
-makes the connector shortest. With both ends attached the closest pair of sites
-wins; with one end attached the free end stays where it is. Succeeds without
+the connection site of its shape that makes the connector shortest. The sites
+are the ones the shape's geometry has (the four edge midpoints of a rectangle,
+eight points round an ellipse, the corners and edge midpoints of a triangle,
+…), also for a shape inside a group. With both ends attached the closest pair
+of sites wins; with one end attached the free end stays where it is. Succeeds without
 changes when the connector already uses the best sites. One connector per op.
+With `group`, `target.el` is a connector that is a member of that group, at any
+depth: the sites are compared in the space the connector sits in, so a turned
+or flipped group picks the same pair as the group unturned, and the connector
+stays on them.
 
 ```json
 { "op": "rerouteConnectors", "target": { "slide": 0, "el": "e_LINE" } }
@@ -360,8 +372,12 @@ the record's `after.elementId` / `after.targets` are the new ones.
 
 `{els:[id,id,…]} — at least two ids; target.el unused`
 
-Groups two or more top-level elements. The result reports the new group id in
-`created`; the children keep editable through `group:"<group id>"`.
+Groups two or more top-level elements: shapes, text boxes, pictures (video,
+audio and ink among them), charts of every kind and embedded objects (not
+tables, diagrams or groups). The result reports the new group id
+in `created`; the children keep editable through `group:"<group id>"`,
+a chart with `setChart`. Grouping a video or audio takes its Play, Pause and
+Stop effects off the slide, whatever starts them, as PowerPoint does.
 
 ```json
 { "op": "groupElements", "target": { "slide": 0 }, "els": ["e_SHAPE", "e_TEXT"] }
@@ -450,11 +466,14 @@ Common mistakes
 PowerPoint's "Merge Shapes". The first id becomes the result and keeps its
 fill, line, effects, text and name; the other shapes are deleted. The result is
 a freeform in an unrotated box (its bounding box); curves are approximated by
-short line segments.
+short line segments. A picture that comes first stays a picture, clipped to the
+result with its image where it was (it keeps its own rotation and flips); a
+picture further down the list gives its frame, or the shape it is cropped to.
+Members of a group are not merged (as in PowerPoint): ungroup first.
 
 | Field | Type     | Notes                                                                                                                                                                 |
 | ----- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ids   | string[] | Two or more shapes or text boxes on `target.slide`; order matters                                                                                                     |
+| ids   | string[] | Two or more shapes, text boxes or pictures on `target.slide`; order matters                                                                                           |
 | mode  | string   | `union` all areas; `combine` all areas minus the overlaps; `intersect` the common area; `subtract` the first minus the others; `fragment` every distinct region apart |
 
 `fragment` returns one shape per region (extra ones are text-less copies of the
@@ -467,7 +486,8 @@ separate pieces and holes are sub-paths.
 
 Common mistakes
 
-- Lines, connectors, pictures, tables, charts or groups in `ids`: only closed shapes and text boxes merge (ungroup first).
+- Lines, connectors, videos, tables, charts or groups in `ids`: only closed shapes, text boxes and pictures merge (ungroup first).
+- `group` with members of a group: refused. Ungroup with `ungroupElement`, then merge the top-level shapes.
 - `intersect` of shapes that do not overlap (or a `subtract` that removes everything): the op fails and nothing changes.
 
 ### setTextAnchor

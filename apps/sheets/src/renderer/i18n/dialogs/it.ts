@@ -655,6 +655,7 @@ export const it = {
   dlgPrintCopies: 'Copie',
   dlgPrintCollate: 'Fascicola',
   dlgPrintDuplex: 'Fronte-retro',
+  dlgPrintDuplexDefault: 'Impostazione predefinita della stampante',
   dlgPrintDuplexOff: 'Disattivato',
   dlgPrintDuplexLong: 'Capovolgi sul lato lungo',
   dlgPrintDuplexShort: 'Capovolgi sul lato corto',

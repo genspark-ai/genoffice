@@ -21,6 +21,19 @@ export const CANVAS_COLORS = {
   smartArtPick: {
     stroke: 'rgba(60,60,67,0.9)',
   },
+  /** the dashed edge of a group whose members are being edited; grey reads on any slide */
+  groupFrame: {
+    stroke: '#8e8e93',
+  },
+  /** where a connector end being dragged can attach, and the one it has snapped to */
+  connectorAnchor: {
+    dot: '#8e8e93',
+    snap: '#4ea72e',
+  },
+  /** the prompt of an empty placeholder: shown in the editor only */
+  placeholderPrompt: {
+    fill: '#8e8e93',
+  },
   /** `[Text]` in an item of a diagram that has none yet: shown while editing only */
   smartArtPrompt: {
     fill: 'rgba(128,128,128,0.95)',

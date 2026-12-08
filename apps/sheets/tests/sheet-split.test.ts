@@ -5,6 +5,7 @@ import {
   isViewSplit,
   mainPaneScroll,
   scrollSplitPane,
+  shiftFreeze,
   splitAtCell,
 } from '../src/renderer/sheet-split'
 
@@ -43,6 +44,14 @@ describe('splitAtCell', () => {
       ySplit: 15,
       xSplit: 7,
     })
+  })
+
+  it('splits into four equal panes when the active cell is scrolled out of the window', () => {
+    const centred = { startRow: 25, startColumn: 9, ySplit: 15, xSplit: 7 }
+    expect(splitAtCell({ ...VIEW, row: 500, column: 5 })).toEqual(centred)
+    expect(splitAtCell({ ...VIEW, row: 15, column: 40 })).toEqual(centred)
+    expect(splitAtCell({ ...VIEW, row: 3, column: 5 })).toEqual(centred)
+    expect(splitAtCell({ ...VIEW, row: 15, column: 0 })).toEqual(centred)
   })
 })
 
@@ -91,5 +100,30 @@ describe('mainPaneScroll', () => {
       row: 0,
       column: 2,
     })
+  })
+})
+
+describe('shiftFreeze', () => {
+  const rows2 = { startRow: 2, startColumn: -1, ySplit: 2, xSplit: 0 }
+
+  it('grows with lines inserted before its edge and shrinks with lines removed there', () => {
+    expect(shiftFreeze(rows2, 'rows', 'insert', 1, 2)).toEqual({ ...rows2, startRow: 4, ySplit: 4 })
+    expect(shiftFreeze(rows2, 'rows', 'remove', 0, 0)).toEqual({ ...rows2, startRow: 1, ySplit: 1 })
+    const columns3 = { startRow: -1, startColumn: 3, ySplit: 0, xSplit: 3 }
+    expect(shiftFreeze(columns3, 'columns', 'remove', 1, 5)).toEqual({
+      ...columns3,
+      startColumn: 1,
+      xSplit: 1,
+    })
+  })
+
+  it('keeps one frozen line when all of them are removed, as Univer does', () => {
+    expect(shiftFreeze(rows2, 'rows', 'remove', 0, 9)).toEqual({ ...rows2, startRow: 1, ySplit: 1 })
+  })
+
+  it('leaves alone a freeze the edit is past, and an axis with no freeze', () => {
+    expect(shiftFreeze(rows2, 'rows', 'insert', 2, 2)).toBe(rows2)
+    expect(shiftFreeze(rows2, 'rows', 'remove', 5, 6)).toBe(rows2)
+    expect(shiftFreeze(rows2, 'columns', 'insert', 0, 0)).toBe(rows2)
   })
 })

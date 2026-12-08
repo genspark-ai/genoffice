@@ -262,7 +262,7 @@ export async function parseRemovePersonalInfo(zip: JSZip): Promise<boolean> {
 }
 
 /** settings.xml removeDateAndTime: Word saves comments and tracked changes without their
- *  dates (every user file carrying it has no w:date on a comment or revision) */
+ *  dates (it writes no w:date on a comment or revision while the flag is set) */
 export async function parseRemoveDateAndTime(zip: JSZip): Promise<boolean> {
   return parseSettingsOnOff(zip, 'removeDateAndTime')
 }

@@ -221,6 +221,7 @@ import {
 import { useI18n } from './i18n/locale'
 import type { StringKey } from './i18n/locale'
 import { useAutosave } from './useAutosave'
+import { useFontFamilies } from './useFontFamilies'
 import type {
   AnnotDeleteInput,
   DrawingInput,
@@ -916,15 +917,7 @@ export default function App() {
       })
   }, [])
   /** Installed families for the font menu: any face the system has can be picked */
-  const [fontFamilies, setFontFamilies] = useState<string[]>([])
-  useEffect(() => {
-    window.pdfApi
-      .listFontFamilies()
-      .then(setFontFamilies)
-      .catch(() => {
-        /* the menu keeps the built-in faces only */
-      })
-  }, [])
+  const fontFamilies = useFontFamilies(textDraft !== null)
   /** Initial caret/selection placement runs once per opened draft; refocusing after a
       style-bar click must keep the caret */
   const draftSelectedRef = useRef(false)

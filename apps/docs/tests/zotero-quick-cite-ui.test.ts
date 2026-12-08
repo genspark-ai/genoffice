@@ -174,6 +174,25 @@ describe('Library pane', () => {
     expect(container.querySelectorAll('[role="option"]')).toHaveLength(150)
     expect(container.querySelector('[data-testid="zotero-library-more"]')).toBeNull()
   })
+
+  it('keeps the list under the message when a citation could not go in', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('desktop', {
+      zoteroCollections: vi.fn().mockResolvedValue({ ok: true, value: [] }),
+      zoteroCollectionItems: vi.fn().mockResolvedValue({
+        ok: true,
+        value: { items: [item('ABCD2345', 'Paper')], total: 1 },
+      }),
+    })
+    const onCite = vi.fn().mockResolvedValue('zoteroCannotInsert')
+    act(() => root.render(createElement(ZoteroLibraryPane, { onCite, onClose: vi.fn() })))
+    await settle()
+    await act(async () => container.querySelector<HTMLButtonElement>('[role="option"]')!.click())
+    expect(container.querySelector('[data-testid="zotero-library-error"]')?.textContent).toBe(
+      t('zoteroCannotInsert'),
+    )
+    expect(container.querySelectorAll('[role="option"]')).toHaveLength(1)
+  })
 })
 
 describe('Zotero tab', () => {

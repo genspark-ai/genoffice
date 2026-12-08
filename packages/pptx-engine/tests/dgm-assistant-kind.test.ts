@@ -64,12 +64,12 @@ async function chart() {
 }
 
 describe('an assistant is one of the item it is under', () => {
-  it('promoted to the top it is an ordinary item, written so, and takes an assistant of its own', async () => {
+  it('promoted to the top it is read as an ordinary item, keeps the kind its point has as PowerPoint keeps it, and takes an assistant of its own', async () => {
     const d = await chart()
     expect(d.kind('Aide')).toBe(' type="asst"')
     expect(d.act('promote', [0, 2])?.path).toEqual([1])
     expect(d.outline()).toBe('Lead >Sales >>East >Ops Aide')
-    expect(d.kind('Aide')).toBe('')
+    expect(d.kind('Aide')).toBe(' type="asst"')
     expect(d.frame().diagram!.assts).toBeUndefined()
     expect(d.drawnOnce('Aide')).toBe(true)
     // Add Assistant on it now gives it an assistant, not a sibling
@@ -109,11 +109,11 @@ describe('an assistant is one of the item it is under', () => {
     expect(d.drawnOnce('Aide')).toBe(true)
   })
 
-  it('left at the top when its item is deleted and what was under it kept, it is ordinary; left under another item, an assistant', async () => {
+  it('left at the top when its item is deleted and what was under it kept, it is read as ordinary and its point keeps its kind; left under another item, an assistant', async () => {
     const d = await chart()
     d.act('delete', [0], { keepChildren: true })
     expect(d.outline()).toBe('Sales >East Ops Aide')
-    expect(d.kind('Aide')).toBe('')
+    expect(d.kind('Aide')).toBe(' type="asst"')
     const e = await chart()
     e.act('addAssistant', [0, 0], { text: 'Deep' })
     e.act('delete', [0, 0], { keepChildren: true })
@@ -151,7 +151,7 @@ describe('an assistant is one of the item it is under', () => {
     expect(again.data()).not.toContain('type="asst"')
   })
 
-  it('a point at the top that a file calls an assistant is read and drawn as an item, and written so at the next edit', async () => {
+  it('a point at the top that a file calls an assistant is read and drawn as an item, and keeps its kind through an edit', async () => {
     const d = await chart()
     // as a file could hold it: an assistant with no item over it
     d.opened.archive.entries.set(
@@ -171,10 +171,10 @@ describe('an assistant is one of the item it is under', () => {
     expect(e.outline()).toBe('Lead >Sales >>East >Ops >Aide*')
     expect(e.drawnOnce('Lead')).toBe(true)
     e.act('setText', [0, 1], { text: 'Operations' })
-    expect(e.kind('Lead')).toBe('')
+    expect(e.kind('Lead')).toBe(' type="asst"')
   })
 
-  it('in a chart PowerPoint made: promoted to the top its point loses the kind, with the layout part untouched', async () => {
+  it('in a chart PowerPoint made: promoted to the top its point keeps the kind, with the layout part untouched', async () => {
     const bytes = await foreignDiagramDeck('organizationChart', CHART, { officeName: 'orgChart1' })
     const d = handle(await openPptx(bytes))
     expect(d.frame().diagram!.foreign).toBe(true)
@@ -183,7 +183,7 @@ describe('an assistant is one of the item it is under', () => {
     expect(d.kind('Aide')).toBe(' type="asst"')
     d.act('promote', [0, 2])
     expect(d.outline()).toBe('Lead >Sales >>East >Ops Aide')
-    expect(d.kind('Aide')).toBe('')
+    expect(d.kind('Aide')).toBe(' type="asst"')
     expect(d.opened.archive.readText('ppt/diagrams/layout1.xml')).toBe(layout)
   })
 })

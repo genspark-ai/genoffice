@@ -305,7 +305,7 @@ function direct(key: string, display: string, ctx: ResolveContext): StoredFace |
   // Windows matches the localized name (registry name and all), so the
   // installed index must answer before the table steps in — an installed
   // FZ XiaoBiao Song must lay out as itself, not be substituted to SimSun
-  // (issue #3044). Missing names still take the han step on every platform.
+  // (issue genoffice#3044). Missing names still take the han step on every platform.
   const installed = localizedName(key) && !ctx.matchesLocalizedNames ? null : ctx.installed(key)
   if (installed) return installed.family === key ? { ...installed, family: display } : installed
   return word

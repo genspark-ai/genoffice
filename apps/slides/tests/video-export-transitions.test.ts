@@ -110,6 +110,12 @@ describe('transition direction in an exported frame', () => {
     expect(whole.some(([, x, y]) => x !== 0 || y !== 0)).toBe(true)
     // any other kind moves the page whole, backgrounds or not
     expect(held('push', 0.5)).toEqual(frame('push', null, 0.5))
+    // Pan sets off gently, is past half-way a third of the way in, and settles slowly
+    const left = (u: number) =>
+      Math.max(...frame('pan', null, u)[1]!.slice(1).map(Number).map(Math.abs))
+    expect(left(0.1) / Math.max(W, H)).toBeGreaterThan(0.45)
+    expect(left(0.1)).toBeGreaterThan(left(0.35) * 1.7)
+    expect(left(0.7)).toBeLessThan(left(0.35) / 4)
   })
 
   it("plays each kind's own direction when the slide sets none, as the show does", () => {

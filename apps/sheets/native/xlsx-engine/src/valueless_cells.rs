@@ -28,29 +28,45 @@ use crate::workbook::{
 use crate::xml_util::{decode_text, zip_entry};
 
 /// Clears every model cell whose worksheet XML carries no value and that the
-/// import turned into content. Sheets the package cannot map are left as
-/// imported: this pass only ever removes a phantom value.
-pub(crate) fn blank_valueless_cells(model: &mut Model, path: &Path) -> Result<(), SidecarError> {
-    let mut archive = ZipArchive::new(File::open(path)?)?;
-    let (declarations, ..) = read_sheet_declarations(&mut archive)?;
-    let relationships = read_workbook_relationships(&mut archive)?;
-    for (sheet, declaration) in declarations.iter().enumerate() {
-        if sheet >= model.workbook.worksheets.len() {
-            break;
-        }
+/// import turned into content. A package or sheet this pass cannot read is
+/// left as imported: it only ever removes a phantom value.
+pub(crate) fn blank_valueless_cells(model: &mut Model, path: &Path) {
+    let Ok(file) = File::open(path) else {
+        return;
+    };
+    let Ok(mut archive) = ZipArchive::new(file) else {
+        return;
+    };
+    let Ok((declarations, ..)) = read_sheet_declarations(&mut archive) else {
+        return;
+    };
+    let Ok(relationships) = read_workbook_relationships(&mut archive) else {
+        return;
+    };
+    for declaration in &declarations {
+        // by name: the model holds no entry for a chart sheet, so positions drift
+        let Some(sheet) = model
+            .workbook
+            .worksheets
+            .iter()
+            .position(|worksheet| worksheet.name == declaration.name)
+        else {
+            continue;
+        };
         let Some(target) = relationships.get(&declaration.relationship_id) else {
             continue;
         };
         let Ok(part) = normalize_worksheet_path(target) else {
             continue;
         };
-        let cells = match zip_entry(&mut archive, &part) {
-            Ok(entry) => valueless_cells(BufReader::new(entry))?,
-            Err(_) => continue,
+        let Ok(entry) = zip_entry(&mut archive, &part) else {
+            continue;
+        };
+        let Ok(cells) = valueless_cells(BufReader::new(entry)) else {
+            continue;
         };
         clear_imported_values(model, sheet, &cells);
     }
-    Ok(())
 }
 
 /// `(row, column)` (1-based, as IronCalc counts) of the cells in one
@@ -158,5 +174,71 @@ fn clear_imported_values(model: &mut Model, sheet: usize, cells: &[(i32, i32)]) 
             width: 1,
             height: 1,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn write_package(path: &Path, sheet_data: &str) {
+        const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        let entries = [
+            (
+                "xl/workbook.xml",
+                format!(
+                    r#"<workbook xmlns="{MAIN}" xmlns:r="{REL}"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>"#
+                ),
+            ),
+            (
+                "xl/_rels/workbook.xml.rels",
+                format!(
+                    r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#
+                ),
+            ),
+            (
+                "xl/worksheets/sheet1.xml",
+                format!(r#"<worksheet xmlns="{MAIN}"><sheetData>{sheet_data}"#),
+            ),
+        ];
+        let mut writer = zip::ZipWriter::new(File::create(path).unwrap());
+        for (name, content) in entries {
+            writer
+                .start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            writer.write_all(content.as_bytes()).unwrap();
+        }
+        writer.finish().unwrap();
+    }
+
+    fn a1_is_number(model: &Model) -> bool {
+        matches!(
+            model.workbook.worksheets[0].cell(1, 1).as_deref(),
+            Some(Cell::NumberCell { .. })
+        )
+    }
+
+    #[test]
+    fn a_sheet_the_pass_cannot_read_stays_as_imported() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("book.xlsx");
+        let mut model = Model::new_empty("book", "en", "UTC", "en").unwrap();
+        model.set_user_input(0, 1, 1, "0".into()).unwrap();
+
+        write_package(
+            &path,
+            r#"<row r="1"><c r="A1" t="n"></c></wrong></sheetData></worksheet>"#,
+        );
+        blank_valueless_cells(&mut model, &path);
+        assert!(a1_is_number(&model));
+
+        write_package(
+            &path,
+            r#"<row r="1"><c r="A1" t="n"></c></row></sheetData></worksheet>"#,
+        );
+        blank_valueless_cells(&mut model, &path);
+        assert!(!a1_is_number(&model));
     }
 }

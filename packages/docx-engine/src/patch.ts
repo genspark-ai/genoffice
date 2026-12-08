@@ -159,6 +159,7 @@ import { escapeXmlAttr, escapeXmlText } from './xml-utils'
 import {
   buildContentControlXml,
   nextContentControlId,
+  splitContentControlHalves,
   type ContentControlSpec,
 } from './content-control'
 import {
@@ -2406,10 +2407,19 @@ export async function saveDocx(
       // resolves it as a tracked change on a paragraph. A paragraph without
       // run marks of its own (a deleted image paragraph has none to carry
       // the strikethrough) stays on the wrapper.
-      if (/^<w:p[\s/>]/.test(xml) && new RegExp(`<w:${revision.kind}[\\s>]`).test(xml)) {
-        xml = markParagraphRevision(xml, revision.kind, attrs)
+      // a control that opens or closes on this block stays around the record
+      const { head, body, tail } = splitContentControlHalves(xml)
+      if (/^<w:p[\s/>]/.test(body) && new RegExp(`<w:${revision.kind}[\\s>]`).test(body)) {
+        xml = head + markParagraphRevision(body, revision.kind, attrs) + tail
       } else {
-        xml = `<w:${revision.kind}${attrs}>${xml}</w:${revision.kind}>`
+        // Word does not open a file with live text (w:t) inside a deletion
+        const held =
+          revision.kind === 'del'
+            ? body.replace(/<(\/?)w:(t|instrText)(?=[\s>/])/g, (_, slash: string, name: string) =>
+                name === 't' ? `<${slash}w:delText` : `<${slash}w:delInstrText`,
+              )
+            : body
+        xml = `${head}<w:${revision.kind}${attrs}>${held}</w:${revision.kind}>${tail}`
       }
     }
     if (fbDocxIndex !== undefined && fb.kind !== 'original') {
@@ -3948,8 +3958,8 @@ function removeQualifiedAttributes(
 
 /**
  * settings.xml removeDateAndTime: Word saves comments and tracked changes with no
- * w:date (none of the user files carrying the flag has one) and no comment
- * dateUtc. Only the attributes go; a content control's <w:date> element stays.
+ * w:date and no comment dateUtc while the flag is set. Only the attributes go;
+ * a content control's <w:date> element stays.
  */
 async function scrubCommentAndRevisionDates(zip: JSZip): Promise<void> {
   for (const [name, entry] of Object.entries(zip.files)) {
@@ -4120,7 +4130,9 @@ function markParagraphRevision(paragraphXml: string, kind: 'ins' | 'del', attrs:
   if (rPrAt !== -1 && (pPrCloseAt === -1 || rPrAt < pPrCloseAt)) {
     // CT_ParaRPr order: w:ins/w:del come first
     const rPrOpenEnd = rest.indexOf('>', rPrAt) + 1
-    return rest.slice(0, rPrOpenEnd) + record + rest.slice(rPrOpenEnd)
+    if (rest[rPrOpenEnd - 2] === '/')
+      return `${open}${rest.slice(0, rPrOpenEnd - 2)}>${record}</w:rPr>${rest.slice(rPrOpenEnd)}`
+    return open + rest.slice(0, rPrOpenEnd) + record + rest.slice(rPrOpenEnd)
   }
   // no rPr yet: it goes before a pPrChange if one is there (CT_PPr order),
   // else right before the pPr closes

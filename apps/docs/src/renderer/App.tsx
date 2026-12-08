@@ -2231,6 +2231,7 @@ export function App() {
 
   const editorRef = useRef<Editor | null>(null)
   const zoteroControllerRef = useRef<ZoteroDocumentController | null>(null)
+  const zoteroSessionGenerationRef = useRef<number | null>(null)
   const editor = useEditor({
     extensions: editorExtensions,
     content: { type: 'doc', content: [{ type: 'docParagraph' }] },
@@ -4486,6 +4487,14 @@ export function App() {
         try {
           const activeEditor = editorRef.current
           if (!activeEditor) throw new Error('No active GenOffice document')
+          // a session belongs to the document it started on: its field ids mean nothing in the next
+          const generation = currentDocGeneration()
+          if (request.command === 'Application_getActiveDocument')
+            zoteroSessionGenerationRef.current = generation
+          else if (request.command === 'Document_complete')
+            zoteroSessionGenerationRef.current = null
+          else if ((zoteroSessionGenerationRef.current ?? generation) !== generation)
+            throw new Error('The document was closed')
           const controller =
             zoteroControllerRef.current ??
             new ZoteroDocumentController(activeEditor, {

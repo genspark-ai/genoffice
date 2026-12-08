@@ -5377,7 +5377,7 @@ function registerHomeIpc(): void {
   })
 
   ipcMain.handle(HOME_CHANNELS.openPath, (event, path: unknown) => {
-    if (typeof path !== 'string' || !path || path.length > 4096) return
+    if (typeof path !== 'string' || !path || path.length > 4096) return 'refused'
     // Renderer-facing open channel: the path must be one the home UI can
     // legitimately show (folder tree, recents, starred, save folder), one
     // beside a document the view has open (wiki links resolve there), or
@@ -5392,12 +5392,15 @@ function registerHomeIpc(): void {
       !isBesideOpenDocument(path) &&
       !sharedPathGrants().has(event.sender.id, path)
     )
-      return
+      return 'refused'
     // no grant here: opening is its own authority, and a grant to the calling
     // view would let any view read anything beside a folder root or a recent
     // through files:read without ever opening it
-    openDocumentPath(path)
+    const opened = openDocumentPath(path)
     fileIndexer?.refresh()
+    if (opened) return undefined
+    // only a path the view may open is told apart as missing
+    return existsSync(path) ? 'refused' : 'missing'
   })
 
   ipcMain.handle(HOME_CHANNELS.browse, async (event) => {

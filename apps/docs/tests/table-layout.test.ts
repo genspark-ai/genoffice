@@ -18,7 +18,8 @@ import {
   textMeasureOf,
   type TextMeasure,
 } from '../src/renderer/table-layout'
-import { resolveTableWidth } from '../src/renderer/editor/table-geometry'
+import { tableModelToPmNode } from '../src/renderer/editor/convert'
+import { resolveTableWidth, tableWidthCss } from '../src/renderer/editor/table-geometry'
 
 /** 10 px per character, tokens split at spaces only: real advances, no slack, px-grid aligned */
 const tenPx: TextMeasure = {
@@ -278,10 +279,42 @@ describe('pct table drawn at the grid Word saved', () => {
     const laid = layoutTableColumns(saved(true), { avail: 6600, fit: 6600 }, tenPx)
     expect(laid.phases).toEqual(['pct-resolve'])
     expect(laid.widths).toEqual([6000, 600])
-    // drawn as those absolute widths, fixed (the browser's pct path would widen them)
+    // drawn fixed at those shares (the browser's autofit path would widen them)
     expect(laid.changed).toBe(true)
     expect(laid.savedLayout).toBe(true)
     const expanded = expandAutofitColWidths(saved(true), 6600, 6600, null)
+    expect(expanded.drawFixed).toBe(true)
+    expect(expanded.widthPct).toBe(100)
+  })
+
+  it('the box stays a share of the text column, so it follows a page setup change', () => {
+    const attrs = tableModelToPmNode(saved(true), null, null, null, 6600, 6600, 8000).attrs!
+    expect(attrs.tblDrawFixed).toBe(true)
+    expect(attrs.widthPct).toBe(100)
+    expect(attrs.widthPx).toBeNull()
+    expect((attrs.colWidthsPct as number[]).map((p) => Math.round(p))).toEqual([91, 9])
+    const css = tableWidthCss(
+      {
+        widthPx: attrs.widthPx as number | null,
+        widthPct: attrs.widthPct as number | null,
+        autoFit: 'fixed',
+        fixedLayout: false,
+        dxaWidth: false,
+        align: null,
+        indentTwips: 0,
+        floatSource: false,
+        floated: false,
+        tblpCentered: false,
+        bidiVisual: false,
+      },
+      { kind: 'body', surface: 'editor' },
+    )
+    expect(css.styles.join(';')).not.toMatch(/\dpx/)
+    expect(css.styles.join(';')).toContain('* 1)')
+  })
+
+  it('a compat < 15 pct table, wider than the column by its cell margins, stays absolute', () => {
+    const expanded = expandAutofitColWidths(saved(true), 6600, 6600, null, false, true)
     expect(expanded.drawFixed).toBe(true)
     expect(expanded.widthPct).toBeUndefined()
   })

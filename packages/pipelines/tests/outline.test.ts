@@ -63,9 +63,9 @@ describe('parseOutline', () => {
       expect.arrayContaining([
         expect.stringContaining('2: layout hero_big_number repeats'),
         expect.stringContaining('3: "layout" three_column_cards is not in the data library'),
-        expect.stringContaining('4: "type" agenda is not one of the usual'),
       ]),
     )
+    expect(of('warning').filter((w) => w.includes('"type"'))).toEqual([])
     expect(r.outline.pages[4]).toMatchObject({ type: 'agenda', layout: 'numbered_sections' })
   })
 
@@ -132,5 +132,35 @@ describe('parseOutline', () => {
       expect(r.outline.pages[0]!.image_queries).toHaveLength(8)
       expect(r.issues.some((i) => i.message.includes('capped at 8'))).toBe(true)
     }
+  })
+
+  it('keeps at most two pictures to generate a page, and no field when none is planned', () => {
+    const r = parseOutline(
+      deck([
+        {
+          ...page(),
+          image_prompts: [' paper boats on ink ', '', 'a tide chart as a woodcut', 'x'],
+        },
+        page(),
+        { ...page(), image_prompts: 'a harbor' },
+      ]),
+    )
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.outline.pages[0]!.image_prompts).toEqual([
+      'paper boats on ink',
+      'a tide chart as a woodcut',
+    ])
+    expect(r.outline.pages[1]).not.toHaveProperty('image_prompts')
+    expect(r.issues).toContainEqual({
+      page: 0,
+      level: 'warning',
+      message: expect.stringContaining('at most 2'),
+    })
+    expect(r.issues).toContainEqual({
+      page: 2,
+      level: 'error',
+      message: expect.stringContaining('"image_prompts" must be an array'),
+    })
   })
 })

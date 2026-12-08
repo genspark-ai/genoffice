@@ -3316,7 +3316,8 @@ async function loadFrozenColumnStrip(
 /// evicts them) but two gaps stay blank without a separate fetch — columns the
 /// viewport brings in that no earlier window installed for those rows, and a
 /// freeze set in-session after the top of the sheet was already evicted
-/// (gendesk #680). A split's top pane is fetched the same way: its rows can
+/// (a frozen top row that unfroze after scrolling a streamed workbook). A
+/// split's top pane is fetched the same way: its rows can
 /// sit anywhere, and scrolling the pane brings rows no window loaded. With
 /// pinned columns too, the corner both share is fetched alongside, since
 /// neither strip's window covers it.
@@ -6502,7 +6503,10 @@ async function readPreloadPlan(
   sheetId: string,
   lazyWorkbookRef: { readonly current: LazyWorkbookState | null },
 ): Promise<IRange[] | undefined | null> {
-  for (let attempt = 0; attempt < 400 && lazyWorkbookRef.current === state; attempt += 1) {
+  // The plan needs the whole sheet indexed, so only a stalled index gives up.
+  let indexedThroughRow: number | null = null
+  let stalled = 0
+  while (stalled < 400 && lazyWorkbookRef.current === state) {
     const result = await window.desktopApi.readWorkbookRange({
       sessionId: state.file.sessionId,
       sheetId,
@@ -6512,6 +6516,8 @@ async function readPreloadPlan(
     })
     // Older sidecars treat this request as a regular status read.
     if (result.preloadRanges === undefined || result.indexingComplete) return result.preloadRanges
+    stalled = result.indexedThroughRow === indexedThroughRow ? stalled + 1 : 0
+    indexedThroughRow = result.indexedThroughRow
     await new Promise((resolve) => setTimeout(resolve, 150))
   }
   return null

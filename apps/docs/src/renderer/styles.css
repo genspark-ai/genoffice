@@ -3802,6 +3802,18 @@ th[data-rev-fmt] {
   position: relative;
 }
 
+/* frame-group.ts reads a frame's members laid out by their own text */
+.frame-measuring .doc-frame-held {
+  height: auto !important;
+  overflow: visible !important;
+}
+
+.frame-measuring .doc-frame-past {
+  position: relative !important;
+  height: auto !important;
+  overflow: visible !important;
+}
+
 /* single-flow measuring state: transforms and the column-space pull-up must not
    distort the 1-D virtual coordinates */
 .editor-scroll .doc-page.measuring-columns .page-gap {

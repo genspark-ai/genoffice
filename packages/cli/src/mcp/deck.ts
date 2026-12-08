@@ -105,7 +105,7 @@ export const DECK_TOOLS: DeckTool[] = [
   {
     name: 'deck_page',
     description:
-      'Stage 2: one page spec for outline entry `index`, checked against that entry and the deck style before it is kept; a page that fails the check is not written. Exactly one page per call, in outline order (the next missing page, or an earlier one to rewrite). The result of a kept page lists audit, outline and off-palette findings: correct them by calling again with the same index, at most twice for a page; after that the page stays as it is and the next one is written. Refuses to run before deck_start.',
+      'Stage 2: one page spec for outline entry `index`, checked against that entry and the deck style before it is kept; a page that fails the check is not written. Exactly one page per call, in outline order (the next missing page, or an earlier one to rewrite). The result of a kept page lists the defects of the built page (`audit`, elements named by their index in `elements`), the text boxes the builder grew (`measured`), and outline and off-palette findings: correct them by calling again with the same index, once for a page; after that the page stays as it is and the next one is written. Refuses to run before deck_start.',
     shape: {
       dir: DIR,
       index: z.number().int().nonnegative().describe('0-based outline page index'),
@@ -158,7 +158,7 @@ export const DECK_TOOLS: DeckTool[] = [
   {
     name: 'deck_build',
     description:
-      'Stage 3: build the .pptx from the checked pages. Refuses while an outline page has no file or a page disagrees with its entry. Then look at the result with slides_render and slides_audit; fix a page with deck_replace. At most two fix rounds.',
+      'Stage 3: build the .pptx from the checked pages. Refuses while an outline page has no file or a page disagrees with its entry. Then look at the result with slides_render and slides_audit; fix a page that shows a defect with deck_replace, once for a page.',
     shape: {
       dir: DIR,
       out: z

@@ -258,7 +258,7 @@ describe('loadWorkbookSkeleton', () => {
   it("clears the dead editor session's context bits on rebuild", () => {
     // disposeUnit leaves the FOCUSING_* bits of the editing session that was
     // in flight standing; a stale one greys out the column-header menu until
-    // a restart (#3025).
+    // a restart (genoffice#3025).
     const { univer, turnedOff } = staleContextStub({
       [FOCUSING_FX_BAR_EDITOR]: true,
       [FOCUSING_COMMON_DRAWINGS]: true,

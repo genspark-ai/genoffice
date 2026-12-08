@@ -2824,7 +2824,8 @@ function splitAroundFragment(
       adv.push(m.HEAPF32[((buf + 16) >> 2) + 2]! - m.HEAPF32[(buf + 16) >> 2]!)
     }
     // Cut at the fragment's edges, at synthesized gap chars (dropped: they are not
-    // glyphs) and wherever a glyph is not where the previous one's advance ends
+    // glyphs) and wherever a glyph is not where the previous one's advance ends.
+    // A gap inside the fragment does not cut: the fragment is rewritten as one object
     const pieces: { start: number; end: number }[] = []
     let cur: { start: number; end: number } | null = null
     for (let k = 0; k < chars.length; k++) {
@@ -2834,7 +2835,7 @@ function splitAroundFragment(
         !inFrag &&
         (Math.abs(ox[k]! - (ox[k - 1]! + adv[k - 1]!)) > PLACED_APART_PT ||
           Math.abs(oy[k]! - oy[k - 1]!) > PLACED_APART_PT)
-      if (gen[k] || k === frag.start || k === frag.end || placedApart) {
+      if ((gen[k] && !inFrag) || k === frag.start || k === frag.end || placedApart) {
         if (cur) pieces.push(cur)
         cur = null
       }

@@ -610,6 +610,16 @@ fn index_worksheet_xml<R: std::io::BufRead>(
                     }
                 }
             }
+            // A date group has no value-list form: restoring the column's
+            // other entries alone would filter differently and save without it.
+            Event::Start(element) | Event::Empty(element)
+                if in_auto_filter && element.local_name().as_ref() == "dateGroupItem" =>
+            {
+                if let Some(column) = filter_column.as_mut() {
+                    column.values = None;
+                    column.blank = false;
+                }
+            }
             Event::Start(element) | Event::Empty(element)
                 if in_auto_filter && element.local_name().as_ref() == "customFilters" =>
             {
@@ -1110,49 +1120,7 @@ fn index_worksheet_xml<R: std::io::BufRead>(
             }
         }
     }
-    // Same wire caps as the save side's schema (1,000 columns, 10,000 values
-    // of ≤32,767 units, 1-2 custom criteria) — an out-of-spec file loses the
-    // offending entries, not the whole sheet.
-    auto_filter_columns.truncate(1_000);
-    for column in &mut auto_filter_columns {
-        if let Some(values) = column.values.as_mut() {
-            values.truncate(10_000);
-            for value in values {
-                truncate_utf16_units(value, 32_767);
-            }
-        }
-        if let Some(customs) = column.customs.as_mut() {
-            customs.filters.truncate(2);
-        }
-        // The wire schema (main-process validation) accepts only the OOXML
-        // comparison enum; a foreign writer's token would fail the whole
-        // range read, so drop the unrepresentable comparison block instead.
-        let has_unknown_operator = column.customs.as_ref().is_some_and(|customs| {
-            customs.filters.iter().any(|item| {
-                item.operator.as_deref().is_some_and(|operator| {
-                    !matches!(
-                        operator,
-                        "equal"
-                            | "notEqual"
-                            | "greaterThan"
-                            | "greaterThanOrEqual"
-                            | "lessThan"
-                            | "lessThanOrEqual"
-                    )
-                })
-            })
-        });
-        if has_unknown_operator
-            || column
-                .customs
-                .as_ref()
-                .is_some_and(|customs| customs.filters.is_empty())
-        {
-            column.customs = None;
-        }
-    }
-    auto_filter_columns
-        .retain(|column| column.values.is_some() || column.blank || column.customs.is_some());
+    cap_filter_columns(&mut auto_filter_columns);
     // Wire caps (schema and preload reject larger sets; the save side caps
     // at the same sizes) — a pathological file loses tail entries, not the
     // whole sheet.
@@ -1334,6 +1302,53 @@ impl HeaderFooterSection {
             Self::FirstFooter => &mut page_print.first_footer,
         }
     }
+}
+
+/// Wire caps of an autoFilter's criteria, sheet-level or a table's own: the
+/// save side's schema and the preload guard accept a colId up to 16,383,
+/// 1,000 columns, 10,000 values of ≤32,767 units and 1-2 custom criteria — an
+/// out-of-spec file loses the offending entries, not the whole workbook.
+pub(crate) fn cap_filter_columns(columns: &mut Vec<FilterColumnCriteria>) {
+    columns.retain(|column| column.col_id <= 16_383);
+    columns.truncate(1_000);
+    for column in columns.iter_mut() {
+        if let Some(values) = column.values.as_mut() {
+            values.truncate(10_000);
+            for value in values {
+                truncate_utf16_units(value, 32_767);
+            }
+        }
+        if let Some(customs) = column.customs.as_mut() {
+            customs.filters.truncate(2);
+        }
+        // The wire schema (main-process validation) accepts only the OOXML
+        // comparison enum; a foreign writer's token would fail the whole
+        // range read, so drop the unrepresentable comparison block instead.
+        let has_unknown_operator = column.customs.as_ref().is_some_and(|customs| {
+            customs.filters.iter().any(|item| {
+                item.operator.as_deref().is_some_and(|operator| {
+                    !matches!(
+                        operator,
+                        "equal"
+                            | "notEqual"
+                            | "greaterThan"
+                            | "greaterThanOrEqual"
+                            | "lessThan"
+                            | "lessThanOrEqual"
+                    )
+                })
+            })
+        });
+        if has_unknown_operator
+            || column
+                .customs
+                .as_ref()
+                .is_some_and(|customs| customs.filters.is_empty())
+        {
+            column.customs = None;
+        }
+    }
+    columns.retain(|column| column.values.is_some() || column.blank || column.customs.is_some());
 }
 
 /// Truncates in place to at most `max_units` UTF-16 code units — the wire

@@ -8,7 +8,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { open, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, open, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { BrowserWindow, WebContentsView, app, dialog, ipcMain, shell } from 'electron'
 import type { WebContents } from 'electron'
@@ -1352,18 +1352,29 @@ function registerPdfIpc(): void {
     }
   })
 
+  const printDirByWc = new Map<number, Promise<string>>()
   ipcMain.handle(PDF_CHANNELS.imposePrint, async (e, request: unknown) => {
     try {
       const bytes = await imposedFor(e.sender, request)
-      // one file per view, overwritten by the next job and removed with the view
-      const target = join(app.getPath('temp'), `genoffice-print-${e.sender.id}.pdf`)
-      await writeFile(target, bytes)
-      let granted = allowedByWc.get(e.sender.id)
-      if (!granted) allowedByWc.set(e.sender.id, (granted = new Set()))
-      if (!granted.has(target)) {
-        granted.add(target)
-        e.sender.once('destroyed', () => void rm(target, { force: true }).catch(() => undefined))
+      // one file per view, overwritten by the next job and removed with the view, in
+      // a directory of its own: a guessable name in the shared temp could be planted
+      const id = e.sender.id
+      let dir = printDirByWc.get(id)
+      if (!dir) {
+        const made = mkdtemp(join(app.getPath('temp'), 'genoffice-print-'))
+        dir = made
+        printDirByWc.set(id, made)
+        made.catch(() => printDirByWc.delete(id))
+        e.sender.once('destroyed', () => {
+          printDirByWc.delete(id)
+          void made.then((d) => rm(d, { recursive: true, force: true })).catch(() => undefined)
+        })
       }
+      const target = join(await dir, 'print.pdf')
+      await writeFile(target, bytes)
+      let granted = allowedByWc.get(id)
+      if (!granted) allowedByWc.set(id, (granted = new Set()))
+      granted.add(target)
       return { ok: true, path: target }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }

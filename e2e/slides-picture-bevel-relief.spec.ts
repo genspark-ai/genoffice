@@ -223,8 +223,9 @@ test('the bevel of a picture is lit side by side straight on, and stands as reli
     // the face is one colour all over; the top of the bevel is lighter than it, the bottom darker
     expect(same(await inShow(page, 0, ...at(0.3, box.h * 0.4)), face)).toBe(true)
     const top = await inShow(page, 0, ...at(0.5, bw * 0.6))
-    // (low on the bottom band: nearer the face the fill light leaves a highlight of its own)
-    const bottom = await inShow(page, 0, ...at(0.5, -bw * 0.45))
+    // (a quarter in from the outline: nearer the face the fill light leaves a highlight, at
+    // the outline the light from behind does)
+    const bottom = await inShow(page, 0, ...at(0.5, -bw * 0.25))
     expect(light(top)).toBeGreaterThan(light(face) + 6)
     expect(light(bottom)).toBeLessThan(light(face) - 20)
     expect(isBlue(bottom)).toBe(true)
@@ -364,6 +365,31 @@ test('a picture in a turned and flipped group is cropped where it is drawn, and 
     await expect
       .poll(saved)
       .toEqual({ crop: null, frame: [...INSIDE], group: ' rot="5400000" flipH="1"' })
+  } finally {
+    await finish(app, dir)
+  }
+})
+
+test('double-clicking a picture opens Picture Format and the Format pane, as PowerPoint does', async () => {
+  test.setTimeout(120_000)
+  const { app, page, dir } = await openDeck([pic('Photo', FRAME)])
+  try {
+    const centre = [FRAME[0] + FRAME[2] / 2, FRAME[1] + FRAME[3] / 2] as const
+    const pane = page.locator('.format-pane')
+    const format = page.locator('.ribbon-tab').filter({ hasText: /^Picture Format$/ })
+
+    // selecting the picture offers the tab and leaves the pane closed
+    await page.mouse.click(...(await slidePoint(page, ...centre)))
+    await expect(format).toBeVisible(pick)
+    await expect(pane).toHaveCount(0)
+
+    await page
+      .locator('.ribbon-tab')
+      .filter({ hasText: /^Home$/ })
+      .click(pick)
+    await page.mouse.dblclick(...(await slidePoint(page, ...centre)))
+    await expect(format).toHaveClass(/active/, pick)
+    await expect(pane).toBeVisible(pick)
   } finally {
     await finish(app, dir)
   }

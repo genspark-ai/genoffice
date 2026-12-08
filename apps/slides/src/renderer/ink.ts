@@ -1,4 +1,5 @@
 import type { PictureRenderNode, RenderNode, RenderSlide } from '@genoffice/pptx-render'
+import type { InkPartOp, InkStrokeOp } from '../shared/ipc'
 
 /**
  * Freehand ink (Draw tab) — editor-side model. Same mechanism as apps/docs ink, but a
@@ -30,6 +31,15 @@ export interface InkStroke {
   width: number
   /** Page px coordinates (converted to be relative to the bounding box top-left before committing) */
   points: InkPoint[]
+  /** Ink stored as InkML: its brush as the file has it, EMU. Strokes without it are this app's pictures. */
+  brush?: { width: number; height: number }
+}
+
+/** A stroke on the slide: `page` is set for InkML ink, whose points are already page px. */
+export interface InkEntry {
+  node: PictureRenderNode
+  stroke: InkStroke
+  page?: InkStroke
 }
 
 export const INK_NAME_PREFIX = 'aislides-ink'
@@ -100,14 +110,33 @@ export function decodeInkPayload(payload: string): InkStroke | null {
   }
 }
 
-/** Erasable own-ink nodes on the current page (name prefix + decodable descr) */
-export function inkNodesOf(
-  slide: RenderSlide,
-): Array<{ node: PictureRenderNode; stroke: InkStroke }> {
-  const out: Array<{ node: PictureRenderNode; stroke: InkStroke }> = []
+/**
+ * Erasable ink on the current page: this app's stroke pictures (name prefix + decodable
+ * descr) and InkML ink, one entry per trace (several may share a node).
+ */
+export function inkNodesOf(slide: RenderSlide): InkEntry[] {
+  const out: InkEntry[] = []
   for (const n of slide.nodes) {
     if (n.type !== 'picture' || n.decoration) continue
     const pic = n as PictureRenderNode
+    if (pic.ink) {
+      for (const trace of pic.ink) {
+        const points: InkPoint[] = []
+        for (let i = 0; i + 1 < trace.points.length; i += 2) {
+          points.push({ x: pic.box.x + trace.points[i]!, y: pic.box.y + trace.points[i + 1]! })
+        }
+        if (!points.length) continue
+        const stroke: InkStroke = {
+          tool: trace.highlighter ? 'highlighter' : 'pen',
+          color: trace.color,
+          width: Math.max(0.5, trace.highlighter ? trace.heightPx : trace.widthPx),
+          points,
+          brush: trace.brush,
+        }
+        out.push({ node: pic, stroke, page: stroke })
+      }
+      continue
+    }
     if (!pic.name?.startsWith(INK_NAME_PREFIX) || !pic.descr) continue
     const stroke = decodeInkPayload(pic.descr)
     if (stroke) out.push({ node: pic, stroke })
@@ -116,8 +145,15 @@ export function inkNodesOf(
 }
 
 export function isInkNode(node: RenderNode): boolean {
-  return node.type === 'picture' && !!(node as PictureRenderNode).name?.startsWith(INK_NAME_PREFIX)
+  if (node.type !== 'picture') return false
+  const pic = node as PictureRenderNode
+  return !!pic.ink || !!pic.name?.startsWith(INK_NAME_PREFIX)
 }
+
+/** The elements behind ink entries, each once. */
+export const inkSourceIds = (entries: readonly InkEntry[]): string[] => [
+  ...new Set(entries.map((entry) => entry.node.sourceId)),
+]
 
 // ---- geometry ----
 
@@ -176,11 +212,8 @@ export function strokeHitTest(stroke: InkStroke, point: InkPoint, threshold: num
  * box top-left, but the element may have been moved/scaled — map the page point back into
  * ink-local coordinates using the ratio between the current box and the original box.
  */
-export function inkNodeHitTest(
-  entry: { node: PictureRenderNode; stroke: InkStroke },
-  pagePoint: InkPoint,
-  threshold: number,
-): boolean {
+export function inkNodeHitTest(entry: InkEntry, pagePoint: InkPoint, threshold: number): boolean {
+  if (entry.page) return strokeHitTest(entry.page, pagePoint, threshold)
   const { node, stroke } = entry
   const orig = strokeBounds(stroke) // Points are already relative to the box origin; x/y ≈ -pad
   const origW = orig.w || 1
@@ -269,23 +302,81 @@ export interface InkRaster {
   payload: string
 }
 
-export function rasterizeStroke(stroke: InkStroke): InkRaster {
-  const bounds = strokeBounds(stroke)
-  const rel: InkStroke = {
-    ...stroke,
-    points: stroke.points.map((p) => ({ x: p.x - bounds.x, y: p.y - bounds.y })),
+/** PowerPoint's highlighter tip: 2.5 pt wide for its 10 pt height */
+const HIGHLIGHTER_TIP_RATIO = 0.25
+
+/** Half the brush each way: how far PowerPoint's Fallback picture reaches past the points. */
+function inkmlPad(stroke: InkStroke): { x: number; y: number } {
+  const y = stroke.width / 2
+  const ratio = stroke.brush ? stroke.brush.width / stroke.brush.height : HIGHLIGHTER_TIP_RATIO
+  return { x: stroke.tool === 'highlighter' ? y * ratio : y, y }
+}
+
+/** The box of every point of the strokes, grown by the widest brush's half each way: the picture the file frames. */
+function inkmlBox(strokes: InkStroke[]): InkBounds {
+  const pads = strokes.map(inkmlPad)
+  const padX = Math.max(...pads.map((p) => p.x))
+  const padY = Math.max(...pads.map((p) => p.y))
+  const xs = strokes.flatMap((s) => s.points.map((p) => p.x))
+  const ys = strokes.flatMap((s) => s.points.map((p) => p.y))
+  const x = Math.min(...xs) - padX
+  const y = Math.min(...ys) - padY
+  return { x, y, w: Math.max(...xs) - x + padX, h: Math.max(...ys) - y + padY }
+}
+
+type InkmlStroke = Omit<InkStrokeOp, 'base64'>
+
+const inkmlPoints = (stroke: InkStroke): InkmlStroke => ({
+  points: stroke.points.flatMap((p) => [p.x, p.y]),
+  color: stroke.color,
+  tool: stroke.tool === 'highlighter' ? 'highlighter' : 'pen',
+  ...(stroke.brush ? { brush: stroke.brush } : {}),
+})
+
+/** A stroke going into the file as InkML: its points and the picture PowerPoint's Fallback holds. */
+export function inkmlStroke(stroke: InkStroke): InkStrokeOp {
+  return { base64: rasterizeStroke(stroke, inkmlBox([stroke])).base64, ...inkmlPoints(stroke) }
+}
+
+/**
+ * Strokes going into the file as one ink object: one picture of them all, and each stroke
+ * with the ms it began after the first.
+ */
+export function inkmlPart(
+  strokes: InkStroke[],
+  startedAt: Array<number | undefined> = [],
+): InkPartOp {
+  const bounds = inkmlBox(strokes)
+  const canvas = strokeCanvas(bounds)
+  for (const stroke of strokes) paintStroke(canvas.getContext('2d')!, stroke)
+  const first = startedAt[0]
+  return {
+    base64: canvas.toDataURL('image/png').split(',')[1]!,
+    strokes: strokes.map((stroke, i) => {
+      const at = startedAt[i]
+      const offset = first != null && at != null ? Math.max(0, at - first) : 0
+      return { ...inkmlPoints(stroke), ...(offset ? { timeOffset: offset } : {}) }
+    }),
   }
-  const scale = 2
+}
+
+const RASTER_SCALE = 2
+
+function strokeCanvas(bounds: InkBounds): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
-  canvas.width = Math.max(1, Math.ceil(bounds.w * scale))
-  canvas.height = Math.max(1, Math.ceil(bounds.h * scale))
+  canvas.width = Math.max(1, Math.ceil(bounds.w * RASTER_SCALE))
+  canvas.height = Math.max(1, Math.ceil(bounds.h * RASTER_SCALE))
   const ctx = canvas.getContext('2d')!
-  ctx.scale(scale, scale)
+  ctx.scale(RASTER_SCALE, RASTER_SCALE)
   // grain is seeded from page coordinates so the PNG matches the live overlay
   ctx.translate(-bounds.x, -bounds.y)
-  ctx.strokeStyle = `#${stroke.color}`
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
+  return canvas
+}
+
+function paintStroke(ctx: CanvasRenderingContext2D, stroke: InkStroke): void {
+  ctx.strokeStyle = `#${stroke.color}`
   for (const layer of strokeLayers(stroke)) {
     ctx.lineWidth = layer.width
     ctx.globalAlpha = layer.alpha
@@ -296,6 +387,16 @@ export function rasterizeStroke(stroke: InkStroke): InkRaster {
     for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i]!.x, pts[i]!.y)
     ctx.stroke()
   }
+}
+
+export function rasterizeStroke(stroke: InkStroke, box?: InkBounds): InkRaster {
+  const bounds = box ?? strokeBounds(stroke)
+  const rel: InkStroke = {
+    ...stroke,
+    points: stroke.points.map((p) => ({ x: p.x - bounds.x, y: p.y - bounds.y })),
+  }
+  const canvas = strokeCanvas(bounds)
+  paintStroke(canvas.getContext('2d')!, stroke)
   return {
     base64: canvas.toDataURL('image/png').split(',')[1]!,
     xPx: bounds.x,

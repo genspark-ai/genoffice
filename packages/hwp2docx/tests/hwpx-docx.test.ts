@@ -625,6 +625,32 @@ describe('bmpToPng', () => {
     expect(pixelAt(raw, 1, 0)).toEqual([255, 255, 255, 0])
   })
 
+  it('reads no alpha from the padding byte of a bit-field bitmap with no alpha mask', () => {
+    // 1x1 32-bit BI_BITFIELDS with red, green and blue masks only; the byte no
+    // mask names holds 0xff
+    const size = 14 + 52 + 4
+    const bmp = new Uint8Array(size)
+    const view = new DataView(bmp.buffer)
+    bmp[0] = 0x42
+    bmp[1] = 0x4d
+    view.setUint32(2, size, true)
+    view.setUint32(10, 14 + 52, true)
+    view.setUint32(14, 52, true)
+    view.setInt32(18, 1, true)
+    view.setInt32(22, 1, true)
+    view.setUint16(26, 1, true)
+    view.setUint16(28, 32, true)
+    view.setUint32(30, 3, true) // BI_BITFIELDS
+    view.setUint32(54, 0x00ff0000, true) // red
+    view.setUint32(58, 0x0000ff00, true) // green
+    view.setUint32(62, 0x000000ff, true) // blue
+    view.setUint32(66, 0xff102030, true)
+    const png = bmpToPng(bmp)!
+    expect(png).not.toBeNull()
+    expect(png[25]).toBe(2) // RGB
+    expect(pixelAt(pngRaw(png), 0, 0)).toEqual([0x10, 0x20, 0x30])
+  })
+
   it('refuses RLE-compressed bitmaps', () => {
     const bmp = tinyBmp()
     new DataView(bmp.buffer).setUint32(30, 1, true) // BI_RLE8

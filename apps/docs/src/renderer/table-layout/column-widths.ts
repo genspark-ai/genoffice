@@ -40,8 +40,10 @@ export interface ColumnWidths {
   changed: boolean
   /** a pct table was resolved to absolute widths (drawn as such only when `changed`) */
   resolvedPct: boolean
-  /** the pct table's grid is the layout Word saved: drawn fixed at the resolved widths */
+  /** the pct table's grid is the layout Word saved: its columns are drawn fixed at these shares */
   savedLayout: boolean
+  /** compat < 15 pct table widened by its side cell margins: no pct expresses that width */
+  pctHung: boolean
   /** growth bound less the table indent (nested tables are laid out within it) */
   budget: number
   phases: ColumnPhase[]
@@ -119,8 +121,8 @@ export function layoutTableColumns(
   // appendix table: "observationa|l", "concern|s"). Pct tables without tcW
   // (contentAutofit) or with a placeholder grid keep the min-content floor.
   const savedPctLayout = resolvedPct && !!model.layoutGrid && !model.contentAutofit
-  // drawn as the absolute widths it resolved to (the renderer's pct path would
-  // let the browser widen the columns to their words)
+  // drawn fixed at the shares it resolved to (the autofit path would let the
+  // browser widen the columns to their words); the box stays a pct of the column
   if (savedPctLayout) widthsChanged = true
   if (
     autofit &&
@@ -202,6 +204,7 @@ export function layoutTableColumns(
     changed: widthsChanged,
     resolvedPct,
     savedLayout: savedPctLayout,
+    pctHung: resolvedPct && legacyPctHang > 0,
     budget,
     phases,
   }
@@ -330,7 +333,8 @@ function expandWithMeasure(
   )
   if (!laid.changed && !rowsChanged) return model
   const result = withColWidths(model, rows, laid.changed ? laid.widths : undefined)
-  if (laid.changed && laid.resolvedPct) delete result.widthPct
+  if (laid.changed && laid.resolvedPct && (!laid.savedLayout || laid.pctHung))
+    delete result.widthPct
   if (laid.savedLayout) result.drawFixed = true
   return result
 }

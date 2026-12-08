@@ -418,6 +418,28 @@ test('Hyperlink to Custom Show is written as PowerPoint writes it, shown again i
     await page.keyboard.press('Escape')
     await expect(page.locator('.slideshow')).toHaveCount(0)
 
+    // Use Presenter View inside the linked show: Presenter View goes on with it and comes back to the link
+    expect(await clickMenu(app, ['Slide Show', 'Play from Start'])).toBe('clicked')
+    await expect(counter).toHaveText('1 / 3', { timeout: 15_000 })
+    await page.waitForTimeout(800)
+    await page.mouse.click(...(await shownPoint(page, stage, ...centre(button!))))
+    await expect(counter).toHaveText('1 / 2')
+    await page.keyboard.press('ArrowRight')
+    await expect(counter).toHaveText('2 / 2')
+    await page.locator('.slideshow').click({ button: 'right', position: { x: 40, y: 40 } })
+    await page
+      .locator('.ctx-menu')
+      .first()
+      .getByText('Use Presenter View', { exact: true })
+      .click({ timeout: 15_000 })
+    const handed = page.locator('.pv-nav-label')
+    await expect(handed).toHaveText('Slide 2 of 2', { timeout: 15_000 })
+    await expect(page.locator('.slideshow')).toHaveCount(0)
+    await page.keyboard.press('ArrowRight')
+    await expect(handed).toHaveText('Slide 1 of 3')
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.pv-stagebox')).toHaveCount(0)
+
     // Presenter View plays the same link, and shows the link's slide as what comes next
     await page.locator('.thumb').first().click()
     expect(await clickMenu(app, ['Slide Show', 'Presenter View'])).toBe('clicked')
@@ -429,10 +451,14 @@ test('Hyperlink to Custom Show is written as PowerPoint writes it, shown again i
     await page.keyboard.press('ArrowRight')
     await expect(label).toHaveText('Slide 2 of 2')
     await expect(page.locator('.pv-next .pv-next-none')).toHaveCount(0)
-    await page.keyboard.press('ArrowRight')
-    await expect(label).toHaveText('Slide 1 of 3')
-    await page.keyboard.press('Escape')
+    // Use Slide Show inside the linked show: the show goes on with it and comes back to the link
+    await page.locator('.pv-top-btn', { hasText: 'Use Slide Show' }).click()
+    await expect(counter).toHaveText('2 / 2', { timeout: 15_000 })
     await expect(page.locator('.pv-stagebox')).toHaveCount(0)
+    await page.keyboard.press('ArrowRight')
+    await expect(counter).toHaveText('1 / 3')
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.slideshow')).toHaveCount(0)
 
     // without Show and return the show goes on as the custom show and ends with it
     await page.locator('.thumb').first().click()

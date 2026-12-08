@@ -51,6 +51,9 @@ const ROW_STEP = 200
 /// here, so a sheet with every row past its data hidden costs a bounded walk.
 const ROW_SCAN_LIMIT = 65_536
 
+/// Polls (250 ms each) a settled viewport waits before it is scanned again.
+const SETTLED_RECHECK_TICKS = 8
+
 export interface GridEdge {
   /// first visible column and row, 0-based (Univer's own indices)
   readonly startColumn: number
@@ -296,6 +299,7 @@ export function installGridGrowth(runtime: UniverRuntime): () => void {
   let lastRow = 0
   /// where the poll last found nothing to grow
   let settledSpot: string | null = null
+  let settledTicks = 0
 
   /**
    * The first column the viewport shows, read from the skeleton: walk the
@@ -361,8 +365,23 @@ export function installGridGrowth(runtime: UniverRuntime): () => void {
     const startColumn = skeleton ? firstVisibleColumn(skeleton, columnCount) : lastColumn
     // a sheet hidden to its end stays short of its lookahead for good: once the
     // scan found nothing to grow there, it is not repeated four times a second
-    const spot = `${worksheet.getSheetId()}:${columnCount}:${worksheet.getMaxRows()}:${startColumn}:${lastRow}`
-    if (spot === settledSpot) return
+    // the last line on screen and the shown lines ahead are part of the spot: a
+    // resize, a zoom or a hide changes them with the scroll position unmoved
+    const spot = [
+      worksheet.getSheetId(),
+      columnCount,
+      worksheet.getMaxRows(),
+      startColumn,
+      lastRow,
+      end.endColumn,
+      end.endRow,
+      columnsAhead,
+      rowsAhead,
+    ].join(':')
+    // columns unhidden past the grid's end change none of those, so a settled
+    // spot is looked at again every couple of seconds
+    if (spot === settledSpot && ++settledTicks < SETTLED_RECHECK_TICKS) return
+    settledTicks = 0
     settledSpot = growIfNearEdge(startColumn, lastRow) ? null : spot
   }, 250)
 

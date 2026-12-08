@@ -2,6 +2,7 @@
 // line-split re-slice, table row cut positions and line anchors.
 import { rangeSlot } from './dom-range'
 import { docHyphenation } from './editor/hyphenation'
+import { unobserved } from './editor/unobserved'
 import { applyBlockMeta, blockGapRects, lineLeadPx, unshiftRunRect } from './pagination-measure'
 import { CapacityWindows, SortedYs } from './pagination-index'
 import { blockInlineExtraPx } from './pagination-sections'
@@ -742,6 +743,15 @@ export function outerTableRows(el: HTMLElement): HTMLElement[] {
  *  the cells' children so only that fragment's lines show, at its top, while the
  *  clone stays a plain clip of the canvas flow */
 export function rowSplitCss(
+  splits: RowSplitPatch[],
+  blocks: BlockBox[],
+  slices: Array<{ start: number }>,
+): string {
+  // the rows are the live editor's
+  return unobserved(blocks.find((b) => b.el)?.el, () => stampRowSplits(splits, blocks, slices))
+}
+
+function stampRowSplits(
   splits: RowSplitPatch[],
   blocks: BlockBox[],
   slices: Array<{ start: number }>,

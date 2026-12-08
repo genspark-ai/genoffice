@@ -5,7 +5,9 @@
  */
 import type { ActionCtx } from './action-context'
 import { flushActiveEdit } from './active-edit'
-import type { PasteSlideMode, PasteSlideResult } from '../shared/ipc'
+import type { RenderSlide } from '@genoffice/pptx-render'
+import type { PasteSlideMode, PasteSlideResult, PastedElements } from '../shared/ipc'
+import { groupsMatrix, inFlippedGroup, memberSlideBox } from './group-members'
 import { rangeSelection } from '../shared/slide-selection'
 import { mergeSlideUpdate } from '../shared/slide-update'
 import { FIT_WIDTH } from './app-constants'
@@ -22,30 +24,54 @@ import { restoreEditSelection } from './TextEditOverlay'
 
 export async function deleteSelected(ctx: ActionCtx): Promise<void> {
   if (ctx.selectedIds.length) {
+    const groupId = ctx.enteredGroupId ? ctx.groupIdOf(ctx.selectedIds[0]!) : undefined
     const updated = await window.slidesApi.deleteElements({
       slideIndex: ctx.current,
       sourceIds: ctx.selectedIds,
+      ...(groupId ? { groupId } : {}),
     })
     if (updated) ctx.applySlide(ctx.current, updated)
+    if (groupId) ctx.setEnteredGroupId(null)
   }
   ctx.setSelectedIds([])
+}
+
+/** The top-level group these ids are members of, while it is the group being edited */
+const memberGroupOf = (ctx: ActionCtx, ids: readonly string[]): { groupId?: string } => {
+  const groupId = ctx.enteredGroupId && ids.length ? ctx.groupIdOf(ids[0]!) : undefined
+  return groupId ? { groupId } : {}
+}
+
+/** The slide with the selected members standing on it as top-level nodes, for the picture of a copy */
+function slideOfMembers(ctx: ActionCtx, slide: RenderSlide, ids: readonly string[]): RenderSlide {
+  const nodes = ids.flatMap((id) => {
+    const m = ctx.findNodeCtx(id)
+    if (!m?.groups) return []
+    // a mirrored group has no upright box for its members: the copy goes without a picture
+    if (inFlippedGroup(m.groups)) throw new Error('member of a flipped group')
+    return memberSlideBox(m.node, m.groups)
+  })
+  return { ...slide, nodes }
 }
 
 export async function copySelected(ctx: ActionCtx): Promise<void> {
   if (ctx.selectedIds.length === 0) return
   const clipboardToken = crypto.randomUUID()
   const sourceIds = [...ctx.selectedIds]
+  const member = memberGroupOf(ctx, sourceIds)
   const n = await window.slidesApi.copyElements({
     slideIndex: ctx.current,
     sourceIds,
     clipboardToken,
+    ...member,
   })
   if (n > 0) {
     ctx.setHasClipboard(true)
     ctx.setStatus(t('appStatusCopied', { count: n }))
     if (ctx.slide) {
       try {
-        const png = await renderSelectionToPngBase64(ctx.slide, sourceIds, ctx.images)
+        const from = member.groupId ? slideOfMembers(ctx, ctx.slide, sourceIds) : ctx.slide
+        const png = await renderSelectionToPngBase64(from, sourceIds, ctx.images)
         await window.slidesApi.copyElementsImage(clipboardToken, png)
       } catch {
         // The editable copy is already available if rendering or image decoding fails.
@@ -60,6 +86,7 @@ export async function cutSelected(ctx: ActionCtx): Promise<void> {
     slideIndex: ctx.current,
     sourceIds: ctx.selectedIds,
     cut: true,
+    ...memberGroupOf(ctx, ctx.selectedIds),
   })
   if (n > 0) {
     ctx.setHasClipboard(true)
@@ -197,12 +224,21 @@ async function pasteTextBox(ctx: ActionCtx, text: string): Promise<void> {
 }
 
 async function pasteCopiedElements(ctx: ActionCtx): Promise<void> {
-  const r = await window.slidesApi.pasteElements({ slideIndex: ctx.current, fitWidthPx: FIT_WIDTH })
+  const r = await window.slidesApi.pasteElements({
+    slideIndex: ctx.current,
+    fitWidthPx: FIT_WIDTH,
+  })
   if (r) {
-    ctx.applySlide(ctx.current, r.slide)
-    ctx.setSelectedIds(r.sourceIds)
+    applyPasted(ctx, r)
     ctx.setEditing(null)
   }
+}
+
+/** The slide was reparsed: the group being edited is found again by its new id, or left */
+function applyPasted(ctx: ActionCtx, r: PastedElements): void {
+  ctx.applySlide(ctx.current, r.slide)
+  if (ctx.enteredGroupId || r.groupId) ctx.setEnteredGroupId(r.groupId ?? null)
+  ctx.setSelectedIds(r.sourceIds)
 }
 
 const pasteSlideHere = (ctx: ActionCtx, mode?: PasteSlideMode): Promise<void> =>
@@ -240,25 +276,29 @@ export async function pasteAs(ctx: ActionCtx, format: PasteFormat): Promise<void
   if (clip.kind === 'text') await pasteTextBox(ctx, clip.text)
 }
 
-/** Duplicate in place (⌘D / Option+drag copy): doesn't touch the app clipboard, the copy becomes selected. */
+/**
+ * Duplicate in place (⌘D / Option+drag copy): doesn't touch the app clipboard, the copy becomes
+ * selected. A member's copy joins its group. The step is on the slide; a drag inside a group
+ * was measured along the axes of the groups above the dragged member and is turned to it.
+ */
 export async function duplicateSelected(
   ctx: ActionCtx,
   ids: string[],
-  dxPx = 16,
-  dyPx = 16,
+  by: { dxPx: number; dyPx: number; dragged?: boolean } = { dxPx: 16, dyPx: 16 },
 ): Promise<void> {
   if (!ids.length) return
+  const member = memberGroupOf(ctx, ids)
+  const groups = member.groupId && by.dragged ? ctx.findNodeCtx(ids[0]!)?.groups : undefined
+  const m = groupsMatrix(groups ?? [])
   const r = await window.slidesApi.duplicateElements({
     slideIndex: ctx.current,
     sourceIds: ids,
-    dxPx,
-    dyPx,
+    dxPx: m[0] * by.dxPx + m[2] * by.dyPx,
+    dyPx: m[1] * by.dxPx + m[3] * by.dyPx,
     fitWidthPx: FIT_WIDTH,
+    ...member,
   })
-  if (r) {
-    ctx.applySlide(ctx.current, r.slide)
-    ctx.setSelectedIds(r.sourceIds)
-  }
+  if (r) applyPasted(ctx, r)
 }
 
 // ── Format painter operations ───────────────────────────────────────────────

@@ -1,4 +1,4 @@
-/** Page geometry the reader can pick (#2950): the view width follows the
+/** Page geometry the reader can pick (genoffice#2950): the view width follows the
     paper, and the PDF export prints on the same sheet. 'auto' keeps the
     fixed reading width and the exporter's stock A4. */
 export type MarkdownPageSize = 'auto' | 'a4' | 'a4-landscape' | 'letter' | 'letter-landscape'
@@ -35,4 +35,12 @@ export function pageSizeInches(size: MarkdownPageSize): { width: number; height:
 export function pageViewWidthPx(size: MarkdownPageSize): number | null {
   const sheet = pageSizeInches(size)
   return sheet ? Math.round(sheet.width * 96) : null
+}
+
+/** A sheet in inches from an IPC request; undefined for anything else (the stock A4). */
+export function sheetFromRequest(value: unknown): { width: number; height: number } | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const { width, height } = value as { width?: unknown; height?: unknown }
+  const sane = (n: unknown): n is number => typeof n === 'number' && n >= 1 && n <= 60
+  return sane(width) && sane(height) ? { width, height } : undefined
 }
