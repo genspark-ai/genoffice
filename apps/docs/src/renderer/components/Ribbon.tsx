@@ -133,6 +133,7 @@ import {
   penStyleLabel,
   themeBorderPens,
 } from './table-border-pens'
+import { TableStyleGallery } from './table-style-gallery'
 import { HeaderFooterTab, type HfEditingInfo } from './ribbon-hf-tab'
 import { fontFamiliesFor, systemFamiliesBesidesCandidates } from '../font-list'
 import {
@@ -522,61 +523,6 @@ type RibbonTab =
   | (typeof SHAPE_TABS)[number]
   | (typeof HF_TABS)[number]
 
-const TABLE_PRESETS = [
-  {
-    label: 'ribbonTablePresetGrid',
-    styleId: 'PlainGrid',
-    name: 'Plain Grid',
-    headerFill: null,
-    band1Fill: null,
-    band2Fill: null,
-    borderColor: '808080',
-  },
-  {
-    label: 'ribbonTablePresetBlueHeader',
-    styleId: 'BlueHeader',
-    name: 'Blue Header',
-    headerFill: 'D9EAF7',
-    band1Fill: null,
-    band2Fill: null,
-    borderColor: '5B9BD5',
-  },
-  {
-    label: 'ribbonTablePresetBlueBanded',
-    styleId: 'BlueBanded',
-    name: 'Blue Banded',
-    headerFill: 'BDD7EE',
-    band1Fill: 'DDEBF7',
-    band2Fill: 'FFFFFF',
-    borderColor: '9DC3E6',
-  },
-  {
-    label: 'ribbonTablePresetGrayBanded',
-    styleId: 'GrayBanded',
-    name: 'Gray Banded',
-    headerFill: 'D9E1F2',
-    band1Fill: 'E7E6E6',
-    band2Fill: 'FFFFFF',
-    borderColor: 'A5A5A5',
-  },
-  {
-    label: 'ribbonTablePresetGreenHeader',
-    styleId: 'GreenHeader',
-    name: 'Green Header',
-    headerFill: 'E2F0D9',
-    band1Fill: null,
-    band2Fill: null,
-    borderColor: '70AD47',
-  },
-] as const satisfies ReadonlyArray<{
-  label: StringKey
-  styleId: string
-  name: string
-  headerFill: string | null
-  band1Fill: string | null
-  band2Fill: string | null
-  borderColor: string
-}>
 // tab values double as internal-state / external tabRequest keys; translated for display via these string keys
 const TAB_LABEL_KEYS: Record<string, StringKey> = {
   file: 'ribbonTabFile',
@@ -2559,70 +2505,15 @@ function RibbonInner({
             <div className="ribbon-sep" />
             <div className="ribbon-group">
               <div className="ribbon-group-items">
-                <div className="table-style-gallery">
-                  <button
-                    className="table-style-card"
-                    data-tip={t('ribbonRemoveTableStyleTip')}
-                    onClick={() => runCommand('table-style', NONE)}
-                  >
-                    <span className="table-style-card-grid plain" />
-                    <span>{t('ribbonNoStyle')}</span>
-                  </button>
-                  {TABLE_PRESETS.map((preset) => (
-                    <button
-                      key={preset.label}
-                      className={
-                        tableAttrs.tblStyleId === preset.styleId
-                          ? 'table-style-card active'
-                          : 'table-style-card'
-                      }
-                      data-tip={t(preset.label)}
-                      onClick={() => runCommand('table-preset', JSON.stringify(preset))}
-                    >
-                      <span
-                        className="table-style-card-grid"
-                        style={{
-                          borderColor: `#${preset.borderColor}`,
-                          borderTopColor: `#${preset.headerFill ?? 'FFFFFF'}`,
-                          background: `repeating-linear-gradient(to bottom,#${preset.band1Fill ?? 'FFFFFF'} 0 50%,#${preset.band2Fill ?? preset.band1Fill ?? 'FFFFFF'} 50% 100%)`,
-                        }}
-                      />
-                      <span>{t(preset.label)}</span>
-                    </button>
-                  ))}
-                  {[...(styles?.values() ?? [])]
-                    .filter(
-                      (info) =>
-                        info.type === 'table' &&
-                        info.styleId !== 'TableNormal' &&
-                        !TABLE_PRESETS.some((preset) => preset.styleId === info.styleId),
-                    )
-                    .map((info) => (
-                      <button
-                        key={info.styleId}
-                        className={
-                          tableAttrs.tblStyleId === info.styleId
-                            ? 'table-style-card active'
-                            : 'table-style-card'
-                        }
-                        data-tip={t('ribbonApplyTableStyleTip', { name: info.name })}
-                        onClick={() => runCommand('table-style', info.styleId)}
-                      >
-                        <span
-                          className="table-style-card-grid"
-                          style={{
-                            background: info.tableDisplay?.fill
-                              ? `#${info.tableDisplay.fill}`
-                              : undefined,
-                            borderTopColor: info.tableDisplay?.firstRow?.fill
-                              ? `#${info.tableDisplay.firstRow.fill}`
-                              : undefined,
-                          }}
-                        />
-                        <span>{info.name}</span>
-                      </button>
-                    ))}
-                </div>
+                <TableStyleGallery
+                  styles={styles}
+                  themeColors={themeColors}
+                  look={tableLook}
+                  activeStyleId={(tableAttrs.tblStyleId as string | null) ?? null}
+                  open={dropdown === 'tableStyles'}
+                  onOpenChange={(open) => setDropdown(open ? 'tableStyles' : null)}
+                  onPick={(styleId) => runCommand('table-style', styleId ?? NONE)}
+                />
                 <div className="rb-split-wrap">
                   <button
                     className={`rb-big${dropdown === 'tableShading' ? ' active' : ''}`}

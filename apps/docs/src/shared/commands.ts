@@ -420,7 +420,6 @@ export const COMMANDS = {
   'table-text-direction': {},
   'table-style': {},
   'table-look': {},
-  'table-preset': {},
   'table-border-painter': {},
   'table-pen': {},
   'ai-proofread': { menuKey: 'menuAiProofread' },
