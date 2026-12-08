@@ -204,6 +204,16 @@ import {
 import { noteFormulaStreamChunk, requestFullRecalcAfterStream } from './formula-stream-hold'
 import { SharedFormulaLookup, indexedFormulas } from './shared-formula-index'
 import { threadStore } from './threaded-comments'
+import {
+  pinnedColumnBand,
+  pinnedPanes,
+  pinnedRowBand,
+  pinnedStripLimit,
+  unpinnedParts,
+  windowLoadsBand,
+  type Band,
+  type PinnedPanes,
+} from './pinned-panes'
 
 export const MINIMUM_SHEET_ROW_COUNT = 1000
 
@@ -1455,7 +1465,8 @@ function evictFilteredViewport(
             ].filter((range) => range.startColumn <= range.endColumn)
           })
         }
-        for (const part of parts) evictWorksheetCells(worksheet, part, sheet.freeze, pinnedKeys)
+        for (const part of parts)
+          evictWorksheetCells(worksheet, part, pinnedPanes(state, sheetId, sheet), pinnedKeys)
       }
     })
   } finally {
@@ -1485,9 +1496,9 @@ async function loadFilteredViewport(
     largeFilterHiddenRows(state, sheetId) === hidden
   const ops = state.editJournal.structuralOps.get(sheetId) ?? []
   const bands = [viewport]
-  const frozenColumns = sheet.freeze?.frozenColumns ?? 0
-  if (viewport.startColumn >= frozenColumns && frozenColumns > 0) {
-    bands.push({ ...viewport, startColumn: 0, endColumn: frozenColumns - 1 })
+  const pinnedColumns = pinnedColumnBand(pinnedPanes(state, sheetId, sheet))
+  if (pinnedColumns && !windowLoadsBand(pinnedColumns, viewport.startColumn, viewport.endColumn)) {
+    bands.push({ ...viewport, startColumn: pinnedColumns[0], endColumn: pinnedColumns[1] })
   }
   const width = bands.reduce((sum, band) => sum + band.endColumn - band.startColumn + 1, 0)
   const rows = filteredViewportRows(
@@ -1591,7 +1602,7 @@ async function loadFilteredViewport(
         data?.hyperlinks ?? [],
         sheet.tables,
         sheet.pivotTables,
-        sheet.freeze,
+        pinnedPanes(state, sheetId, sheet),
         state.formulaMode,
         state.editJournal,
         state.closure.pinned.get(sheetId),
@@ -1923,7 +1934,7 @@ export async function activateFormulaClosure(
         [],
         sheet.tables,
         sheet.pivotTables,
-        sheet.freeze,
+        pinnedPanes(state, sheetId, sheet),
         true,
         state.editJournal,
         undefined,
@@ -2194,7 +2205,7 @@ export async function pinStreamedPrecedents(
         mapped.screen.hyperlinks,
         sheetMeta.tables,
         sheetMeta.pivotTables,
-        sheetMeta.freeze,
+        pinnedPanes(state, sheetId, sheetMeta),
         false,
         state.editJournal,
         pinned,
@@ -3212,7 +3223,8 @@ async function runFormulaRecalc(
 }
 
 /// After horizontal scrolling the viewport range no longer covers frozen
-/// columns; fetch that strip separately (patched without eviction).
+/// columns (or a split's left pane); fetch that strip separately (patched
+/// without eviction).
 async function loadFrozenColumnStrip(
   lazyWorkbookRef: { current: LazyWorkbookState | null },
   worksheet: UniverWorksheet,
@@ -3220,17 +3232,19 @@ async function loadFrozenColumnStrip(
   viewportRange: IRange,
 ): Promise<void> {
   const state = lazyWorkbookRef.current
-  const frozenColumns = sheet.freeze?.frozenColumns ?? 0
-  if (!state || frozenColumns === 0 || frozenColumns > 8) return
-  if (viewportRange.startColumn < frozenColumns) return
+  if (!state) return
   const sheetId = worksheet.getSheetId()
+  const panes = pinnedPanes(state, sheetId, sheet)
+  const band = pinnedColumnBand(panes)
+  if (!band || band[1] - band[0] + 1 > pinnedStripLimit(panes)) return
+  if (windowLoadsBand(band, viewportRange.startColumn, viewportRange.endColumn)) return
   const stripRange: IRange = {
     startRow: viewportRange.startRow,
     endRow: viewportRange.endRow,
-    startColumn: 0,
-    endColumn: frozenColumns - 1,
+    startColumn: band[0],
+    endColumn: band[1],
   }
-  const stripKey = `${sheetId}:${stripRange.startRow}:${stripRange.endRow}`
+  const stripKey = `${sheetId}:${stripRange.startRow}:${stripRange.endRow}:${band[0]}:${band[1]}`
   if (state.frozenStripKeys.get(sheetId) === stripKey) return
   state.frozenStripKeys.set(sheetId, stripKey)
   try {
@@ -3264,7 +3278,7 @@ async function loadFrozenColumnStrip(
       mapped.screen.hyperlinks,
       sheet.tables,
       sheet.pivotTables,
-      sheet.freeze,
+      pinnedPanes(state, sheetId, sheet),
       state.formulaMode,
       state.editJournal,
       state.closure.pinned.get(sheetId),
@@ -3302,90 +3316,114 @@ async function loadFrozenColumnStrip(
 /// evicts them) but two gaps stay blank without a separate fetch — columns the
 /// viewport brings in that no earlier window installed for those rows, and a
 /// freeze set in-session after the top of the sheet was already evicted
-/// (gendesk #680).
-async function loadFrozenRowStrip(
+/// (gendesk #680). A split's top pane is fetched the same way: its rows can
+/// sit anywhere, and scrolling the pane brings rows no window loaded. With
+/// pinned columns too, the corner both share is fetched alongside, since
+/// neither strip's window covers it.
+export async function loadFrozenRowStrip(
   lazyWorkbookRef: { current: LazyWorkbookState | null },
   worksheet: UniverWorksheet,
   sheet: WorkbookFile['sheets'][number],
   viewportRange: IRange,
 ): Promise<void> {
   const state = lazyWorkbookRef.current
-  const frozenRows = sheet.freeze?.frozenRows ?? 0
-  if (!state || frozenRows === 0 || frozenRows > 8) return
-  if (viewportRange.startRow < frozenRows) return
+  if (!state) return
   const sheetId = worksheet.getSheetId()
-  const stripRange: IRange = {
-    startRow: 0,
-    endRow: frozenRows - 1,
-    startColumn: viewportRange.startColumn,
-    endColumn: viewportRange.endColumn,
+  const panes = pinnedPanes(state, sheetId, sheet)
+  const band = pinnedRowBand(panes)
+  if (!band || band[1] - band[0] + 1 > pinnedStripLimit(panes)) return
+  if (windowLoadsBand(band, viewportRange.startRow, viewportRange.endRow)) return
+  const columnBands: Band[] = [[viewportRange.startColumn, viewportRange.endColumn]]
+  const corner = pinnedColumnBand(panes)
+  if (
+    panes?.split &&
+    corner &&
+    corner[1] - corner[0] + 1 <= pinnedStripLimit(panes) &&
+    (corner[1] < viewportRange.startColumn || corner[0] > viewportRange.endColumn)
+  ) {
+    columnBands.push(corner)
   }
-  const stripKey = `${sheetId}:${stripRange.startColumn}:${stripRange.endColumn}`
+  const stripKey = `${sheetId}:${band[0]}:${band[1]}:${columnBands.map((b) => b.join('-')).join(':')}`
   if (state.frozenRowStripKeys.get(sheetId) === stripKey) return
   state.frozenRowStripKeys.set(sheetId, stripKey)
   try {
-    const mapped = await readSheetRangeMapped(state, sheetId, stripRange, sheet)
-    if (lazyWorkbookRef.current !== state || !mapped) {
-      state.frozenRowStripKeys.delete(sheetId)
-      return
+    for (const [startColumn, endColumn] of columnBands) {
+      const stripRange: IRange = { startRow: band[0], endRow: band[1], startColumn, endColumn }
+      if (!(await loadPinnedRowBand(lazyWorkbookRef, worksheet, sheet, state, stripRange))) {
+        state.frozenRowStripKeys.delete(sheetId)
+        return
+      }
     }
-    const availableEndRow =
-      mapped.indexedThroughScreen === null
-        ? null
-        : Math.min(mapped.indexedThroughScreen, stripRange.endRow)
-    if (availableEndRow === null || availableEndRow < stripRange.startRow) {
-      // Not indexed that far yet: without the rollback this strip would be
-      // marked done and the frozen rows would stay blank forever.
-      state.frozenRowStripKeys.delete(sheetId)
-      return
-    }
-    if (state.formulaMode) recordCachedFormulaValues(state, sheetId, mapped.screen.cells)
-    const stripPatchRange = { ...stripRange, endRow: availableEndRow }
-    recordRowStyleKeys(state, sheetId, mapped.screen.rows)
-    recordHiddenFileRows(state, sheetId, mapped.screen.rows, stripPatchRange)
-    patchWorksheetRange(
-      worksheet,
-      undefined,
-      stripPatchRange,
-      state.formulaMode
-        ? degradeCostlyFormulas(state, sheet.name, mapped.screen.cells)
-        : mapped.screen.cells,
-      state.file.styles,
-      mapped.screen.hyperlinks,
-      sheet.tables,
-      sheet.pivotTables,
-      sheet.freeze,
-      state.formulaMode,
-      state.editJournal,
-      state.closure.pinned.get(sheetId),
-      state.recalc.overlay.get(sheetId),
-      undefined,
-      sheetRowColStyleKeys(state, sheetId),
-      inheritedWrapLookup(state.file.styles, mapped.screen.rows, sheet.columnWidths),
-      hiddenRowsInfo(state, sheetId),
-      false,
-    )
-    const stripQualifying = wrapAutoFitRows(
-      mapped.screen.cells,
-      state.file.styles,
-      mapped.screen.rows,
-      sheet.columnWidths,
-      sheet.defaultRowHeightFixed,
-      resolveDefaultRowHeightPt(state.file, sheet),
-      stripPatchRange,
-      mapped.screen.merges,
-    )
-    measureWrapRowsFromCells(worksheet, stripQualifying, {
-      cells: mapped.screen.cells,
-      styles: state.file.styles,
-      merges: mapped.screen.merges,
-      inheritedWrap: inheritedWrapLookup(state.file.styles, mapped.screen.rows, sheet.columnWidths),
-      defaultRowHeightPx: defaultRowHeightPx(state, sheetId),
-    })
-    trackPreIndexMeasuredRows(`file-${state.file.sha256}:${sheetId}`, stripQualifying)
   } catch {
     state.frozenRowStripKeys.delete(sheetId)
   }
+}
+
+/// One read-and-patch of loadFrozenRowStrip; false when it must be retried.
+async function loadPinnedRowBand(
+  lazyWorkbookRef: { current: LazyWorkbookState | null },
+  worksheet: UniverWorksheet,
+  sheet: WorkbookFile['sheets'][number],
+  state: LazyWorkbookState,
+  stripRange: IRange,
+): Promise<boolean> {
+  const sheetId = worksheet.getSheetId()
+  const mapped = await readSheetRangeMapped(state, sheetId, stripRange, sheet)
+  if (lazyWorkbookRef.current !== state || !mapped) return false
+  const availableEndRow =
+    mapped.indexedThroughScreen === null
+      ? null
+      : Math.min(mapped.indexedThroughScreen, stripRange.endRow)
+  if (availableEndRow === null || availableEndRow < stripRange.startRow) {
+    // Not indexed that far yet: without the rollback this strip would be
+    // marked done and the frozen rows would stay blank forever.
+    return false
+  }
+  if (state.formulaMode) recordCachedFormulaValues(state, sheetId, mapped.screen.cells)
+  const stripPatchRange = { ...stripRange, endRow: availableEndRow }
+  recordRowStyleKeys(state, sheetId, mapped.screen.rows)
+  recordHiddenFileRows(state, sheetId, mapped.screen.rows, stripPatchRange)
+  patchWorksheetRange(
+    worksheet,
+    undefined,
+    stripPatchRange,
+    state.formulaMode
+      ? degradeCostlyFormulas(state, sheet.name, mapped.screen.cells)
+      : mapped.screen.cells,
+    state.file.styles,
+    mapped.screen.hyperlinks,
+    sheet.tables,
+    sheet.pivotTables,
+    pinnedPanes(state, sheetId, sheet),
+    state.formulaMode,
+    state.editJournal,
+    state.closure.pinned.get(sheetId),
+    state.recalc.overlay.get(sheetId),
+    undefined,
+    sheetRowColStyleKeys(state, sheetId),
+    inheritedWrapLookup(state.file.styles, mapped.screen.rows, sheet.columnWidths),
+    hiddenRowsInfo(state, sheetId),
+    false,
+  )
+  const stripQualifying = wrapAutoFitRows(
+    mapped.screen.cells,
+    state.file.styles,
+    mapped.screen.rows,
+    sheet.columnWidths,
+    sheet.defaultRowHeightFixed,
+    resolveDefaultRowHeightPt(state.file, sheet),
+    stripPatchRange,
+    mapped.screen.merges,
+  )
+  measureWrapRowsFromCells(worksheet, stripQualifying, {
+    cells: mapped.screen.cells,
+    styles: state.file.styles,
+    merges: mapped.screen.merges,
+    inheritedWrap: inheritedWrapLookup(state.file.styles, mapped.screen.rows, sheet.columnWidths),
+    defaultRowHeightPx: defaultRowHeightPx(state, sheetId),
+  })
+  trackPreIndexMeasuredRows(`file-${state.file.sha256}:${sheetId}`, stripQualifying)
+  return true
 }
 
 /// Upper bound on the cells one across-sheet re-measure may request; past it
@@ -3442,14 +3480,15 @@ async function remeasureWrapRowsAcrossSheet(
         endColumn: Math.max(window.endColumn, loaded.endColumn),
       }
     : window
-  const frozenRows = sheet.freeze?.frozenRows ?? 0
-  const frozenColumns = sheet.freeze?.frozenColumns ?? 0
+  const panes = pinnedPanes(state, sheetId, sheet)
+  const pinnedRows = pinnedRowBand(panes)
+  const pinnedColumns = pinnedColumnBand(panes)
   // Frozen columns are the strip loader's (resident, with session edits
   // applied) whenever the window starts past them: never re-install those.
   const bands = coverageGaps(
     [
       [resident.startColumn, resident.endColumn],
-      [0, frozenColumns - 1],
+      ...(pinnedColumns ? [[pinnedColumns[0], pinnedColumns[1]] as [number, number]] : []),
     ],
     0,
     lastColumn,
@@ -3515,7 +3554,7 @@ async function remeasureWrapRowsAcrossSheet(
         state.file.styles,
         sheet.tables,
         sheet.pivotTables,
-        sheet.freeze,
+        pinnedPanes(state, sheetId, sheet),
         state.formulaMode,
         undefined,
         sheetRowColStyleKeys(state, sheetId),
@@ -3528,23 +3567,23 @@ async function remeasureWrapRowsAcrossSheet(
   measureWrapAutoFitRows(worksheet, rows)
   suppressed(() => {
     for (const { range } of reads) {
-      const clearStartRow = Math.max(range.startRow, frozenRows)
-      const clearStartColumn = Math.max(range.startColumn, frozenColumns)
-      if (clearStartRow <= range.endRow && clearStartColumn <= range.endColumn) {
-        const clearRows = range.endRow - clearStartRow + 1
-        const clearColumns = range.endColumn - clearStartColumn + 1
+      for (const part of unpinnedParts(range, panes)) {
+        const clearRows = part.endRow - part.startRow + 1
+        const clearColumns = part.endColumn - part.startColumn + 1
         const wipe: ICellData[][] = Array.from({ length: clearRows }, (_unused, rowOffset) =>
           Array.from({ length: clearColumns }, (_unusedColumn, columnOffset) =>
-            pinnedKeys?.has(`${clearStartRow + rowOffset}:${clearStartColumn + columnOffset}`)
+            pinnedKeys?.has(`${part.startRow + rowOffset}:${part.startColumn + columnOffset}`)
               ? {}
               : { v: null, f: null, si: null, p: null, s: null, t: null, custom: null },
           ),
         )
-        worksheet.getRange(clearStartRow, clearStartColumn, clearRows, clearColumns).setValues(wipe)
+        worksheet.getRange(part.startRow, part.startColumn, clearRows, clearColumns).setValues(wipe)
       }
-      if (range.startRow < frozenRows) {
+      const keptStart = pinnedRows ? Math.max(range.startRow, pinnedRows[0]) : 0
+      const keptEnd = pinnedRows ? Math.min(range.endRow, pinnedRows[1]) : -1
+      if (keptStart <= keptEnd) {
         // Kept resident like any installed window: session edits win.
-        const kept = { ...range, endRow: Math.min(range.endRow, frozenRows - 1) }
+        const kept = { ...range, startRow: keptStart, endRow: keptEnd }
         const overlay = state.recalc.overlay.get(sheetId)
         if (overlay?.size) applyPinnedOverlay(worksheet, overlay, undefined, kept)
         applyJournalOverlay(worksheet, state.editJournal, kept)
@@ -3705,7 +3744,7 @@ async function loadRange(
         [],
         sheetMeta.tables,
         sheetMeta.pivotTables,
-        sheetMeta.freeze,
+        pinnedPanes(state, sheetId, sheetMeta),
         state.formulaMode,
         state.editJournal,
         state.formulaMode ? undefined : state.closure.pinned.get(sheetId),
@@ -3755,7 +3794,7 @@ async function loadRange(
           mapped.screen.hyperlinks,
           sheetMeta.tables,
           sheetMeta.pivotTables,
-          sheetMeta.freeze,
+          pinnedPanes(state, sheetId, sheetMeta),
           state.formulaMode,
           state.editJournal,
           state.formulaMode ? undefined : state.closure.pinned.get(sheetId),
@@ -4646,7 +4685,7 @@ function patchWorksheetRange(
   hyperlinks: WorkbookRangeResult['hyperlinks'],
   tables: WorkbookFile['sheets'][number]['tables'],
   pivotTables: WorkbookFile['sheets'][number]['pivotTables'],
-  freeze: WorkbookFile['sheets'][number]['freeze'],
+  freeze: PinnedPanes | null,
   useFormulas = false,
   journal?: EditJournal,
   pinned?: ReadonlyMap<string, PinnedClosureCell>,
@@ -5505,14 +5544,13 @@ function restoreTallerAutoHeights(worksheet: UniverWorksheet, before: Map<number
 function evictWorksheetCells(
   worksheet: UniverWorksheet,
   previousRange: IRange,
-  freeze: WorkbookFile['sheets'][number]['freeze'],
+  freeze: PinnedPanes | null,
   pinnedKeys?: ReadonlySet<string>,
 ): void {
   // Frozen rows/columns stay visible while scrolling, so never evict them —
-  // later viewport patches don't include them and they'd go blank.
-  const clearStartRow = Math.max(previousRange.startRow, freeze?.frozenRows ?? 0)
-  const clearStartColumn = Math.max(previousRange.startColumn, freeze?.frozenColumns ?? 0)
-  if (clearStartRow <= previousRange.endRow && clearStartColumn <= previousRange.endColumn) {
+  // later viewport patches don't include them and they'd go blank. A split's
+  // top and left panes are kept the same way, wherever their rows start.
+  for (const part of unpinnedParts(previousRange, freeze)) {
     // Evict with a raw null-cell write, never clearContent()/clearFormat():
     // those facade calls run ClearSelectionContent/Format COMMANDS, whose
     // plugin interceptors apply user-level semantics to the CURRENT
@@ -5523,16 +5561,16 @@ function evictWorksheetCells(
     // Engine-owned closure cells must survive the eviction ({} is a merge
     // no-op, so pinned cells stay untouched — clearing and re-installing a
     // formula re-dirties its whole dependency web).
-    const clearRows = previousRange.endRow - clearStartRow + 1
-    const clearColumns = previousRange.endColumn - clearStartColumn + 1
+    const clearRows = part.endRow - part.startRow + 1
+    const clearColumns = part.endColumn - part.startColumn + 1
     const wipe: ICellData[][] = Array.from({ length: clearRows }, (_unused, rowOffset) =>
       Array.from({ length: clearColumns }, (_unusedColumn, columnOffset) =>
-        pinnedKeys?.has(`${clearStartRow + rowOffset}:${clearStartColumn + columnOffset}`)
+        pinnedKeys?.has(`${part.startRow + rowOffset}:${part.startColumn + columnOffset}`)
           ? {}
           : { v: null, f: null, si: null, p: null, s: null, t: null, custom: null },
       ),
     )
-    worksheet.getRange(clearStartRow, clearStartColumn, clearRows, clearColumns).setValues(wipe)
+    worksheet.getRange(part.startRow, part.startColumn, clearRows, clearColumns).setValues(wipe)
   }
 }
 
@@ -5544,7 +5582,7 @@ export function patchWorksheetRangeInner(
   styles: readonly WorkbookCellStyle[],
   tables: WorkbookFile['sheets'][number]['tables'],
   pivotTables: WorkbookFile['sheets'][number]['pivotTables'],
-  freeze: WorkbookFile['sheets'][number]['freeze'],
+  freeze: PinnedPanes | null,
   useFormulas: boolean,
   arrayFollowers?: ReadonlySet<string>,
   rowColStyleKeys?: ReadonlySet<string>,
@@ -6567,7 +6605,7 @@ async function preloadEntireWorkbookInner(
           screen.hyperlinks,
           sheet.tables,
           sheet.pivotTables,
-          sheet.freeze,
+          pinnedPanes(state, sheetId, sheet),
           state.formulaMode,
           state.editJournal,
           state.formulaMode ? undefined : state.closure.pinned.get(sheetId),
