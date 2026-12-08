@@ -87,6 +87,10 @@ test('the first click picks a paragraph box; arrows move it, Delete removes it, 
     const text = await pageText(await readFile(pdfPath))
     expect(text).not.toContain('second line')
     expect(text).toContain('Other block stays')
+    // The file is written before the app marks the document clean: closing in
+    // between asks whether to save, and nothing answers that prompt here
+    await expect(page.locator('.tb-save-pending')).toHaveCount(0)
+    await expect(page.locator('.tb-save-ok')).toBeVisible()
   } finally {
     await launched.app.close()
   }

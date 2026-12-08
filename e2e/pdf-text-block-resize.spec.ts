@@ -140,6 +140,10 @@ test('a picked box resizes by its handles: live re-wrap, undo, saved over more l
       .toBeGreaterThan(3)
     const saved = await pageLines(await readFile(pdfPath))
     expect(saved.words).toEqual(original.words)
+    // The file is written before the app marks the document clean: closing in
+    // between asks whether to save, and nothing answers that prompt here
+    await expect(page.locator('.tb-save-pending')).toHaveCount(0)
+    await expect(page.locator('.tb-save-ok')).toBeVisible()
   } finally {
     await launched.app.close()
   }
