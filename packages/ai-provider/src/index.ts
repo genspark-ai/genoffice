@@ -25,6 +25,7 @@ export type {
   AiTokenUsage,
   GenSparkAccountStatus,
   LegacyAiSettings,
+  PartitionedModels,
 } from './types'
 export {
   AI_PROVIDERS,
@@ -37,6 +38,7 @@ export {
   cloudToolsEnabled,
   defaultAiSettings,
   maxOutputTokensOf,
+  partitionLiveModels,
   resolveAiSettings,
 } from './providers'
 export {

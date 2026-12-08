@@ -47,4 +47,13 @@ describe('filterOptions', () => {
     expect(filterOptions(options, 'openai astra')).toHaveLength(1)
     expect(filterOptions(options, 'openai kimi')).toHaveLength(0)
   })
+
+  it('omits disabled section headers when filtering by a query', () => {
+    const grouped = [
+      { value: '__section:recommended', label: 'Recommended', disabled: true },
+      ...options,
+    ]
+    expect(filterOptions(grouped, 'rec')).toEqual([])
+    expect(filterOptions(grouped, '')).toHaveLength(4)
+  })
 })
