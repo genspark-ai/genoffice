@@ -8834,7 +8834,7 @@ function imageMeta(xml: string, ctx?: BuildContext): ImageMeta {
     // an explicit wrap element wins over behindDoc: Word draws a
     // behindDoc+wrapTight object behind the text and still wraps around it
     if (
-      /behindDoc\s*=\s*["']1["']/.test(anchor) &&
+      /behindDoc\s*=\s*["'](?:1|true)["']/.test(anchor) &&
       !/<wp:wrap(Square|Tight|Through|TopAndBottom)/.test(xml)
     )
       meta.imageWrap = 'behind'
@@ -8862,31 +8862,32 @@ function imageMeta(xml: string, ctx?: BuildContext): ImageMeta {
       const extentCx = Number(/<wp:extent[^>]*\bcx\s*=\s*["'](\d+)["']/.exec(xml)?.[1] ?? NaN)
       const centerX = offX + (Number.isFinite(extentCx) ? extentCx / 2 : 0)
       const side =
-        alignRight || wrapText === 'left' || (wrapText !== 'right' && centerX > 4680 * 635)
+        wrapText === 'left' || (wrapText !== 'right' && (alignRight || centerX > 4680 * 635))
           ? 'right'
           : 'left'
       // centered object wrapping both sides: no both-side wrap in the
       // renderer, so approximate with the topBottom centered slot
-      meta.imageWrap = alignCenter
-        ? 'topBottom'
-        : kind === 'Tight'
-          ? `tight-${side}`
-          : kind === 'Through'
-            ? `through-${side}`
-            : `square-${side}`
+      meta.imageWrap =
+        alignCenter && wrapText !== 'left' && wrapText !== 'right'
+          ? 'topBottom'
+          : kind === 'Tight'
+            ? `tight-${side}`
+            : kind === 'Through'
+              ? `through-${side}`
+              : `square-${side}`
     } else meta.imageWrap = 'front'
     // Parse numeric posOffset for free-position floating images
     const posHBody = /<wp:positionH[^>]*>([\s\S]*?)<\/wp:positionH>/.exec(xml)?.[1] ?? ''
     const posVBody = /<wp:positionV[^>]*>([\s\S]*?)<\/wp:positionV>/.exec(xml)?.[1] ?? ''
-    const offsetX = /<wp:posOffset>(-?\d+)<\/wp:posOffset>/.exec(posHBody)?.[1]
-    const offsetY = /<wp:posOffset>(-?\d+)<\/wp:posOffset>/.exec(posVBody)?.[1]
+    const offsetX = /<wp:posOffset>\s*(-?\d+)\s*<\/wp:posOffset>/.exec(posHBody)?.[1]
+    const offsetY = /<wp:posOffset>\s*(-?\d+)\s*<\/wp:posOffset>/.exec(posVBody)?.[1]
     if (offsetX !== undefined) meta.imageOffsetXEmu = parseInt(offsetX, 10)
     if (offsetY !== undefined) meta.imageOffsetYEmu = parseInt(offsetY, 10)
     // margin-relative wp:align pair = Word position-gallery preset
-    const posHFrom = /<wp:positionH[^>]*relativeFrom="([^"]+)"/.exec(xml)?.[1]
-    const posVFrom = /<wp:positionV[^>]*relativeFrom="([^"]+)"/.exec(xml)?.[1]
-    const alignH = /<wp:align>(left|center|right)<\/wp:align>/.exec(posHBody)?.[1]
-    const alignV = /<wp:align>(top|center|bottom)<\/wp:align>/.exec(posVBody)?.[1]
+    const posHFrom = /<wp:positionH[^>]*relativeFrom\s*=\s*["']([^"']+)["']/.exec(xml)?.[1]
+    const posVFrom = /<wp:positionV[^>]*relativeFrom\s*=\s*["']([^"']+)["']/.exec(xml)?.[1]
+    const alignH = /<wp:align>\s*(left|center|right)\s*<\/wp:align>/.exec(posHBody)?.[1]
+    const alignV = /<wp:align>\s*(top|center|bottom)\s*<\/wp:align>/.exec(posVBody)?.[1]
     // line-relative offsets measure from the anchor line, paragraph-relative
     // ones from the paragraph top above its spacing-before (the renderer
     // distinguishes them; both default to the hosting paragraph's box)

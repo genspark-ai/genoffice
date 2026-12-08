@@ -198,7 +198,10 @@ export function pictureNode(
     attrs.imageWrap = genImage.wrap
     attrs.imageOffsetXEmu = xEmu
     attrs.imageOffsetYEmu = yEmu
-    if (anchor !== 'paragraph') attrs.imageRelV = anchor
+    if (anchor !== 'paragraph') {
+      attrs.imageRelH = anchor
+      attrs.imageRelV = anchor
+    }
   }
   attrs.genImage = genImage
   return { node: { type: 'docProtected', attrs }, widthPx, heightPx }

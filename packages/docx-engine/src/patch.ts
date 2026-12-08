@@ -972,7 +972,14 @@ export async function saveDocx(
         ? { h: image.posH, v: image.posV }
         : undefined
     return image.wrap
-      ? applyImageWrap(xml, image.wrap, image.posOffsetEmu, marginAlign, image.zOrder)
+      ? applyImageWrap(
+          xml,
+          image.wrap,
+          image.posOffsetEmu,
+          marginAlign,
+          image.zOrder,
+          image.explicitWrapSide && !marginAlign ? { explicitSide: true } : undefined,
+        )
       : xml
   }
   /** Pictures the editor inserted into existing paragraphs (table cells) carry

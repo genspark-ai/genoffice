@@ -21,7 +21,7 @@ export const DOCS_RUNTIME_TOOLS: AgentToolDef[] = [
   {
     name: 'query_document',
     description:
-      'Read a bounded current-content window with revision-bound mutation targets. Partial reads refresh only the body baseline. Continue using nextCursor; stale continuation requires a fresh query.',
+      'Read a bounded current-content window with revision-bound mutation targets. The images domain provides layout sizes in CSS px, wrap and anchor position without reading image bytes. Partial reads refresh only the body baseline. Continue using nextCursor; stale continuation requires a fresh query.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,

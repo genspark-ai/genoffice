@@ -13,6 +13,7 @@ import { inlineSegments, type InlineRun, type InlineSegments } from '../text-lay
 import { MultiSelect } from './multi-select'
 import { Editor, Extension, Node } from '@tiptap/core'
 import { SHAPE_INLINE_WRAP } from './floating-z-order'
+import { standalonePictureOffsetPatch } from './picture-layout'
 import { selectBoxAt, selectedBoxPlugin } from './selected-box'
 import { drawingChildInteraction } from './drawing-child-interaction'
 import { drawingLineSize } from './drawing-line'
@@ -3836,6 +3837,7 @@ export const DocProtected = Node.create({
       imageAlign: { default: null as string | null },
       imageIndentLeftTwips: { default: null as number | null },
       imageWrap: { default: null as string | null },
+      imageLayoutEditable: { default: false },
       /** side wrap with no room for text beside (floating table): band at the offset */
       imageBand: { default: false },
       imageWrapDistTopEmu: { default: null as number | null },
@@ -7042,10 +7044,7 @@ function floatingObjectDragPlugin(): Plugin {
                     currentNode.attrs.imageWrap && currentNode.attrs.imageWrap !== SHAPE_INLINE_WRAP
                       ? currentNode.attrs.imageWrap
                       : 'square-left',
-                  imageOffsetXEmu: newX,
-                  imageOffsetYEmu: newY,
-                  imagePosH: null,
-                  imagePosV: null,
+                  ...standalonePictureOffsetPatch(newX, newY),
                 }),
               )
             } else {
@@ -7063,10 +7062,7 @@ function floatingObjectDragPlugin(): Plugin {
               const attrs = {
                 ...currentNode.attrs,
                 imageWrap: nextWrap,
-                imageOffsetXEmu: newX,
-                imageOffsetYEmu: newY,
-                imagePosH: null,
-                imagePosV: null,
+                ...standalonePictureOffsetPatch(newX, newY),
               }
               if (
                 paragraphAnchor &&
