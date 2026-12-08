@@ -1784,6 +1784,11 @@ function registerPdfIpc(): void {
     return listEditFonts()
   })
 
+  ipcMain.handle(PDF_CHANNELS.listFontFamilies, async (): Promise<string[]> => {
+    const { listFontFamilies } = await import('./text-edit')
+    return listFontFamilies()
+  })
+
   ipcMain.handle(
     PDF_CHANNELS.canDrawText,
     async (_e, text: unknown, font: unknown, bold: unknown, italic: unknown): Promise<boolean> => {

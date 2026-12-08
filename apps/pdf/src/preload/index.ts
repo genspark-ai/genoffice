@@ -22,6 +22,7 @@ const api: PdfApi = {
   isUntitled: (path) => ipcRenderer.invoke(PDF_CHANNELS.isUntitled, path),
   validateTextEdits: (request) => ipcRenderer.invoke(PDF_CHANNELS.validateTextEdits, request),
   listEditFonts: () => ipcRenderer.invoke(PDF_CHANNELS.listEditFonts),
+  listFontFamilies: () => ipcRenderer.invoke(PDF_CHANNELS.listFontFamilies),
   canDrawText: (text, font, bold, italic) =>
     ipcRenderer.invoke(PDF_CHANNELS.canDrawText, text, font, bold, italic),
   listPageImages: (path) => ipcRenderer.invoke(PDF_CHANNELS.listPageImages, path),

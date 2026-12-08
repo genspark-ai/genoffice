@@ -27,6 +27,7 @@ export const PDF_CHANNELS = {
   isUntitled: 'pdf:is-untitled',
   validateTextEdits: 'pdf:validate-text-edits',
   listEditFonts: 'pdf:list-edit-fonts',
+  listFontFamilies: 'pdf:list-font-families',
   canDrawText: 'pdf:can-draw-text',
   listPageImages: 'pdf:list-page-images',
   listStaticFormFills: 'pdf:list-static-form-fills',
@@ -481,7 +482,8 @@ export interface TextEditInput {
     bold?: boolean
     italic?: boolean
   }[]
-  /** User-chosen rebuild font (EDIT_FONTS id); absent = keep the original font (embedded
+  /** User-chosen rebuild font (EDIT_FONTS id, or an installed family as systemFontId
+      gives it); absent = keep the original font (embedded
       subset when it covers the replacement, else the same-named installed font, else
       fallback). An explicit id is honored only when the face's cmap covers the whole
       replacement (else fallback) */
@@ -570,6 +572,16 @@ export interface TextEditValidation {
     own face is a same-color fill+stroke (advances unchanged, layout survives); only an
     explicit edit font loads a real bold face. Shared by the engine and the preview. */
 export const SYNTHETIC_BOLD_STROKE_EM = 0.035
+
+/** Font id of an installed family ('sys:Inter'): the edit draws it through the
+    system font index, at the weight and slant the bold/italic toggles ask for */
+const SYSTEM_FONT_PREFIX = 'sys:'
+export const systemFontId = (family: string): string => `${SYSTEM_FONT_PREFIX}${family}`
+/** The family a system font id names; null for an EDIT_FONTS id */
+export const systemFontFamily = (id: string): string | null =>
+  id.startsWith(SYSTEM_FONT_PREFIX) && id.length > SYSTEM_FONT_PREFIX.length
+    ? id.slice(SYSTEM_FONT_PREFIX.length)
+    : null
 
 export const EDIT_FONTS = [
   { id: 'arial', label: 'Arial', css: "Arial, 'Helvetica Neue', sans-serif" },
@@ -1170,6 +1182,8 @@ export interface PdfApi {
   validateTextEdits(request: ValidateTextEditsRequest): Promise<TextEditValidation[]>
   /** EDIT_FONTS ids whose font file exists on this machine */
   listEditFonts(): Promise<string[]>
+  /** Every installed font family, for the text-edit font menu */
+  listFontFamilies(): Promise<string[]>
   /** Whether any embeddable font on this machine can draw `text` (insert-time gate:
       the preview renders with browser fallback, which proves nothing about save) */
   canDrawText(text: string, font?: string, bold?: boolean, italic?: boolean): Promise<boolean>

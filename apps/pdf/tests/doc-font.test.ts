@@ -8,6 +8,12 @@ describe('mapDocFont', () => {
     expect(f.weight).toBe(700)
   })
 
+  it('names the face for the font menu: family words split, style kept whole', () => {
+    expect(mapDocFont('NDEECS+Inter-SemiBold').name).toBe('Inter SemiBold')
+    expect(mapDocFont('TimesNewRomanPSMT').name).toBe('Times New Roman PSMT')
+    expect(mapDocFont('ArialMT').name).toBe('Arial MT')
+  })
+
   it('classifies CJK serif names onto local serif faces', () => {
     for (const name of ['NotoSerifCJKsc-Regular', 'SourceHanSerifCN-Heavy', 'SimSun', 'STSong']) {
       expect(mapDocFont(name).css).toContain('Songti SC')

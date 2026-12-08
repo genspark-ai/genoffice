@@ -8,7 +8,7 @@ import type { RedactPattern } from '../redact-patterns'
 import { foldCase } from '@genoffice/ui'
 import { geomDispSize, pdfRectToCss, pdfToView, quadToRect, viewToPdf } from '../annotations'
 import type { PageGeom } from '../annotations'
-import { EDIT_FONTS, MAX_REDACTION_REGIONS } from '../../shared/ipc'
+import { MAX_REDACTION_REGIONS } from '../../shared/ipc'
 import type {
   CreateDocumentRequest,
   CreateDocumentResult,
@@ -30,7 +30,7 @@ import { t } from '../i18n/locale'
 import { buildFormCatalog, type FormWidget } from '../form-catalog'
 import { flattenThread, type NoteThreadItem } from '../note-threads'
 import type { StampConfig } from '../edit-state'
-import { boldToken } from '../text-edit-preview'
+import { boldToken, editFontCss } from '../text-edit-preview'
 import type { LocalTextInsert } from '../text-edit-preview'
 import { DEFAULT_HEADER_FOOTER, DEFAULT_WATERMARK } from '../stamps'
 import { STATIC_FORM_MARK_SIZE } from '../static-form-fill'
@@ -2252,9 +2252,7 @@ async function editBlock(deps: PdfAiDeps, input: Record<string, unknown>): Promi
   const widthPt = block.rect[2] - block.rect[0]
   // Measure with the face that will actually be embedded: an explicit font choice
   // wraps in that face's CSS family (same as the UI commit path), else the body font
-  const cssFamily =
-    (newFont ? EDIT_FONTS.find((f) => f.id === newFont)?.css : undefined) ??
-    getComputedStyle(document.body).fontFamily
+  const cssFamily = editFontCss(newFont) ?? getComputedStyle(document.body).fontFamily
   const bold = input.bold === true ? true : undefined
   const italic = input.italic === true ? true : undefined
   // bold on the document's own face is a stroke with regular advances (boldToken)
@@ -2555,9 +2553,7 @@ async function insertTextTool(
 /** CSS face insert_text measures and previews with; the engine embeds the matching file */
 function faceCss(font: string | undefined, bold: boolean | undefined, italic: boolean | undefined) {
   return {
-    cssFamily:
-      (font ? EDIT_FONTS.find((f) => f.id === font)?.css : undefined) ??
-      getComputedStyle(document.body).fontFamily,
+    cssFamily: editFontCss(font) ?? getComputedStyle(document.body).fontFamily,
     cssStyle: `${italic ? 'italic ' : ''}${boldToken(bold, !!font)}`.trim(),
   }
 }

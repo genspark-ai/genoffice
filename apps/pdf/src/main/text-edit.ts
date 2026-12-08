@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { PDFDict, PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from 'pdf-lib'
 import { fontCoversText } from './font-cmap'
-import { findFontCovering, findSystemFont, isTruetype } from './font-locate'
+import { findFontCovering, findSystemFont, installedFamilies, isTruetype } from './font-locate'
+import { isItalicFace, renameInstance, variationFor, weightClass } from './font-instance'
 import { identityCffCharset, subsetTtf } from './font-subset'
+import { tableOffset } from './font-cmap'
 import { pdfiumWasmPath } from './wasm-path'
 import type {
   TextEditFailure,
@@ -11,7 +13,7 @@ import type {
   TextInsertFailure,
   TextInsertInput,
 } from '../shared/ipc'
-import { SYNTHETIC_BOLD_STROKE_EM } from '../shared/ipc'
+import { SYNTHETIC_BOLD_STROKE_EM, systemFontFamily } from '../shared/ipc'
 import { foldRadicals } from '../shared/radicals'
 import { chainLayers } from '../shared/x-layers'
 import {
@@ -61,6 +63,17 @@ export interface Pdfium {
   _FPDFText_GetText(textPage: number, startIndex: number, count: number, buffer: number): number
   _FPDF_GetMetaText(doc: number, tag: number, buffer: number, bufferLen: number): number
   _FPDFText_GetTextObject(textPage: number, index: number): number
+  /** 1 when pdfium synthesized the char (a space standing for a layout gap) */
+  _FPDFText_IsGenerated(textPage: number, index: number): number
+  /** Tight glyph box (doubles): left, right, bottom, top */
+  _FPDFText_GetCharBox(
+    textPage: number,
+    index: number,
+    left: number,
+    right: number,
+    bottom: number,
+    top: number,
+  ): number
   _FPDFText_GetLooseCharBox(textPage: number, index: number, rect: number): number
   _FPDFText_GetCharOrigin(textPage: number, index: number, x: number, y: number): number
   _FPDFText_LoadFont(doc: number, data: number, size: number, fontType: number, cid: number): number
@@ -329,12 +342,30 @@ const EDIT_FONT_PATHS: Record<string, Record<EditFontStyle, string[]>> = {
 
 const editFontCache = new Map<string, Buffer | null>()
 
+const STYLE_WORD: Record<EditFontStyle, string> = {
+  regular: 'Regular',
+  bold: 'Bold',
+  italic: 'Italic',
+  bolditalic: 'BoldItalic',
+}
+
+/** PostScript-style name of the face an edit font id asks for: an installed family's
+    style lookup key, and what a variable face of it is pinned to ('Inter-Bold') */
+const editFontQuery = (id: string, style: EditFontStyle): string => {
+  const family = systemFontFamily(id)
+  return family ? `${family}-${STYLE_WORD[style]}` : ''
+}
+
 function loadEditFont(id: string, style: EditFontStyle = 'regular'): Buffer | null {
   const key = `${id}#${style}`
   let cached = editFontCache.get(key)
   if (cached === undefined) {
     cached = null
-    for (const p of EDIT_FONT_PATHS[id]?.[style] ?? []) {
+    const family = systemFontFamily(id)
+    // An installed family resolves through the font index: the face whose style
+    // tokens best match (a variable file answers for every weight)
+    if (family) cached = findSystemFont(editFontQuery(id, style), family)
+    for (const p of family ? [] : (EDIT_FONT_PATHS[id]?.[style] ?? [])) {
       try {
         cached = readFileSync(p)
         break
@@ -350,6 +381,11 @@ function loadEditFont(id: string, style: EditFontStyle = 'regular'): Buffer | nu
 /** Edit-font ids that resolve to a readable font file on this machine */
 export function listEditFonts(): string[] {
   return Object.keys(EDIT_FONT_PATHS).filter((id) => loadEditFont(id) !== null)
+}
+
+/** Every installed family, for the font menu (picked ones travel as systemFontId) */
+export function listFontFamilies(): string[] {
+  return installedFamilies()
 }
 
 /** Can this machine draw `text` into the PDF at all? Mirrors rebuildFontBytes'
@@ -819,6 +855,9 @@ interface PlannedMatch {
   /** True when the matched objects ARE the edited text (not a fragment of a larger
       run); only then may position overrides (origin/lineLeading) be honored */
   whole: boolean
+  /** A fragment inside one container object: its [start, end) in the container's
+      text and the replacement for that stretch alone */
+  fragment?: { start: number; end: number; text: string }
 }
 
 /** Split same-baseline objects into z-stacked layers: an earlier multi-line edit that
@@ -963,6 +1002,9 @@ function matchByText(objects: PageTextObj[], edit: TextEditInput): PlannedMatch 
     matches: set,
     newText: joined.slice(setStart, rawStart) + fragment + joined.slice(rawEnd, setEnd),
     whole: false,
+    ...(set.length === 1
+      ? { fragment: { start: rawStart - setStart, end: rawEnd - setStart, text: fragment } }
+      : {}),
   }
 }
 
@@ -1028,6 +1070,7 @@ function matchEdit(objects: PageTextObj[], edit: TextEditInput): PlannedMatch | 
         matches: [container],
         newText: raw.slice(0, rawStart) + fragment + raw.slice(rawEnd),
         whole: false,
+        fragment: { start: rawStart, end: rawEnd, text: fragment },
       }
     }
   }
@@ -1125,6 +1168,53 @@ function loadStandardFont(m: Pdfium, doc: number, name: string): number {
 
 class UndrawableTextError extends Error {}
 
+/** Subset an installed face at the style `ps` names. A variable face is instanced
+    there and renamed `name`, so the PDF's BaseFont — and the next edit of the run,
+    which reads it — says the weight the run is drawn in. */
+async function subsetAtStyle(face: Buffer, drawn: string, ps: string, name = ps): Promise<Buffer> {
+  const pins = variationFor(face, ps)
+  const sub = await subsetTtf(face, drawn, pins)
+  // hb-subset falls back unpinned on a face it cannot instance: keep that one's name
+  return pins && tableOffset(sub, 'fvar') < 0 ? renameInstance(sub, name) : sub
+}
+
+/** The PostScript name of a run's face with an italic toggle on: 'Inter-SemiBold' →
+    'Inter-SemiBoldItalic', 'Inter-Regular' → 'Inter-Italic' */
+const italicName = (ps: string): string => {
+  const base = ps.replace(/Regular$/i, '')
+  return base.endsWith('-') || !base.includes('-')
+    ? `${base.replace(/-$/, '')}-Italic`
+    : `${base}Italic`
+}
+
+/** Style words a static instance appends to its legacy family name */
+const FAMILY_STYLE_WORDS =
+  /\b(regular|italic|oblique|thin|hairline|(extra|ultra) ?light|light|book|medium|(semi|demi|extra|ultra) ?bold|bold|black|heavy)\b/gi
+
+/** The installed face of a document font. A static instance cut from a variable
+    family names its family with the weight ("Inter SemiBold", BaseFont
+    Inter-SemiBold) while the installed variable file answers only to "Inter":
+    when the names as given miss, retry the family without its style words and
+    the PostScript name's family part. */
+function findInstalledFace(ps: string, family: string): Buffer | null {
+  const upright = !/italic|oblique/i.test(ps)
+  // A weight word alone ties the family's upright and italic variable files; an
+  // upright run asks again with Regular so the slant does not come along
+  const keepUpright = (face: Buffer, f: string): Buffer =>
+    upright && isItalicFace(face) ? (findSystemFont(`${ps}-Regular`, f) ?? face) : face
+  const direct = findSystemFont(ps, family)
+  if (direct) return keepUpright(direct, family)
+  const bare = family.replace(FAMILY_STYLE_WORDS, ' ').replace(/\s+/g, ' ').trim()
+  const dash = ps.indexOf('-')
+  const psFamily = dash > 0 ? ps.slice(0, dash) : ''
+  for (const f of [bare, psFamily]) {
+    if (!f || f === family) continue
+    const face = findSystemFont(ps, f)
+    if (face) return keepUpright(face, f)
+  }
+  return null
+}
+
 /** Rebuild font plus whether bold must be synthesized by stroking. A bold toggle on
     "keep original" never swaps the face: the same glyphs with a thin same-color
     stroke keep every advance, so the surrounding layout survives (a bold face file
@@ -1134,6 +1224,8 @@ async function resolveRebuildFont(
   font: number,
   edit: TextEditInput,
   newText: string,
+  /** Throw UndrawableTextError instead of reaching for a generic fallback face */
+  ownFaceOnly = false,
 ): Promise<{ bytes: Buffer; syntheticBold: boolean }> {
   const drawn = newText.replace(/\n/g, '')
   // The run's own face being bold only matters when that face is kept
@@ -1152,8 +1244,20 @@ async function resolveRebuildFont(
     for (const s of style === 'regular' ? (['regular'] as const) : ([style, 'regular'] as const)) {
       const chosen = loadEditFont(edit.newFont, s)
       if (chosen && fontCoversText(chosen, drawn)) {
-        const gotBold = s === 'bold' || s === 'bolditalic'
-        return { bytes: await subsetTtf(chosen, drawn), syntheticBold: wantBold && !gotBold }
+        const sub = await subsetAtStyle(chosen, drawn, editFontQuery(edit.newFont, s))
+        // A family lookup hands back its nearest face, which may lack the weight:
+        // the face's own weight class says whether bold still needs the stroke
+        const weight = weightClass(sub)
+        const gotBold = weight !== null ? weight >= 600 : s === 'bold' || s === 'bolditalic'
+        let bytes: Buffer
+        try {
+          // An installed family may be CFF-flavored: same viewer fix as the fallbacks
+          bytes = identityCffCharset(sub)
+        } catch {
+          if (!isTruetype(sub)) continue
+          bytes = sub
+        }
+        return { bytes, syntheticBold: wantBold && !gotBold }
       }
     }
   } else if (font) {
@@ -1172,8 +1276,11 @@ async function resolveRebuildFont(
         // a silent no-op for the toggle. Detect that (byte-equal to the plain-PS
         // lookup) and retry with the requested style alone, so the user's latest
         // toggle wins over the run's inherited style.
-        let sys = findSystemFont(`${ps}-${style}`, family)
-        const original = findSystemFont(ps, family)
+        // The style the rebuilt run is drawn in: the run's own tokens plus the toggle,
+        // whichever lookup finds the face (a variable face is pinned to it)
+        const query = `${ps}-${style}`
+        let sys = findInstalledFace(query, family)
+        const original = findInstalledFace(ps, family)
         // A run whose face already carries the requested style makes the combined
         // lookup legitimately return that face — that is a hit, not a no-op
         const psTokens = (ps.toLowerCase().match(/bolditalic|bold|italic|oblique/g) ?? []).flatMap(
@@ -1181,14 +1288,23 @@ async function resolveRebuildFont(
         )
         const wanted = style === 'bolditalic' ? ['bold', 'italic'] : [style]
         const alreadyStyled = wanted.every((t) => psTokens.includes(t))
-        if (!alreadyStyled && sys && original && sys.equals(original)) {
+        // One variable file answering both lookups still draws the style through its
+        // slant/italic axis: only a static face handed back unchanged is a no-op
+        const sameStyle = (a: Buffer, aPs: string, b: Buffer, bPs: string) =>
+          a.equals(b) &&
+          JSON.stringify(variationFor(a, aPs)) === JSON.stringify(variationFor(b, bPs))
+        if (!alreadyStyled && sys && original && sameStyle(sys, query, original, ps)) {
           const stripped = ps.replace(/bolditalic|bold|italic|oblique/gi, '')
-          const alt = findSystemFont(`${stripped}-${style}`, family)
-          sys = alt && !alt.equals(original) ? alt : null
+          const alt = findInstalledFace(`${stripped}-${style}`, family)
+          sys = alt && !sameStyle(alt, query, original, ps) ? alt : null
         }
         if (sys && fontCoversText(sys, drawn)) {
           try {
-            return done(identityCffCharset(await subsetTtf(sys, drawn)))
+            return done(
+              identityCffCharset(
+                await subsetAtStyle(sys, drawn, query, style === 'italic' ? italicName(ps) : query),
+              ),
+            )
           } catch {
             /* charset not rewritable: degrade to the base face below */
           }
@@ -1212,16 +1328,19 @@ async function resolveRebuildFont(
     )
     const family = fontString(m, (b, l) => m._FPDFFont_GetFamilyName(font, b, l))
     if (ps || family) {
-      const sys = findSystemFont(ps, family)
+      // An installed variable face draws its default instance unless pinned to the
+      // style the PDF names (Inter-SemiBold from a single Inter variable file)
+      const sys = findInstalledFace(ps, family)
       if (sys && fontCoversText(sys, drawn)) {
         try {
-          return done(identityCffCharset(await subsetTtf(sys, drawn)))
+          return done(identityCffCharset(await subsetAtStyle(sys, drawn, ps)))
         } catch {
           /* charset not rewritable: fall back */
         }
       }
     }
   }
+  if (ownFaceOnly) throw new UndrawableTextError('the face cannot draw the replacement')
   const fallback = fallbackFontFor(drawn)
   // No face covers the text (emoji, rare CJK extensions — or a machine with none of
   // the fallback fonts): embedding missing glyphs would fail read-back verification
@@ -1230,7 +1349,10 @@ async function resolveRebuildFont(
   if (!fallback) {
     throw new UndrawableTextError('the replacement contains characters no available font can draw')
   }
-  const sub = await subsetTtf(fallback, drawn)
+  // The full-index scan can land on a variable face: draw it at the run's weight
+  const runPs =
+    font && !edit.newFont ? fontString(m, (b, l) => m._FPDFFont_GetBaseFontName(font, b, l)) : ''
+  const sub = await subsetTtf(fallback, drawn, variationFor(fallback, runPs))
   try {
     // CFF-flavored fallbacks (e.g. PingFang) need the charset rewrite for viewer
     // compat; a no-op for TrueType faces
@@ -1558,6 +1680,11 @@ interface KeepPlanObj {
   origY: number
   /** Fill override for the whole object; null = keep its own fill */
   color: Rgb | null
+  /** Whitespace glyphs the object itself draws before / after its first / last
+      non-space char (inside advW, outside startK..endK): the neighbouring redrawn
+      stretch must not draw or advance over them again */
+  leadingWs: number
+  trailingWs: number
 }
 
 /** Signal to abandon the object-preserving build and fall back to a full redraw */
@@ -1638,10 +1765,16 @@ function buildKeepPlan(
     const ordered = readingOrder(matches)
     const engUnits: string[] = []
     const unitCount: number[] = []
-    const geo: ({ origX: number; origY: number; advW: number } | null)[] = []
+    const geo: ({
+      origX: number
+      origY: number
+      advW: number
+      leadingWs: number
+      trailingWs: number
+    } | null)[] = []
     for (const t of ordered) {
       const chars = charsOf.get(t.obj) ?? []
-      let g: { origX: number; origY: number; advW: number } | null = null
+      let g: (typeof geo)[number] = null
       // The object's page chars must correspond 1:1 to its extracted codepoints,
       // or advance/origin attribution would silently drift. pdfium appends a
       // synthesized space to the extracted text when a layout gap follows the
@@ -1661,7 +1794,16 @@ function buildKeepPlan(
           advW += m.HEAPF32[(rectPtr >> 2) + 2]! - m.HEAPF32[rectPtr >> 2]!
         }
         if (Number.isFinite(advW) && m._FPDFText_GetCharOrigin(textPage, chars[0]!, xPtr, yPtr)) {
-          g = { origX: m.HEAPF64[xPtr >> 3]!, origY: m.HEAPF64[yPtr >> 3]!, advW }
+          const wsCount = (re: RegExp) => [...(t.text.match(re)?.[0] ?? '')].length
+          g = {
+            origX: m.HEAPF64[xPtr >> 3]!,
+            origY: m.HEAPF64[yPtr >> 3]!,
+            advW,
+            leadingWs: wsCount(/^\s+/),
+            // A synthesized trailing space (trimmed match) is not among the
+            // object's chars, so it adds nothing to advW
+            trailingWs: chars.length === cpLen ? wsCount(/\s+$/) : 0,
+          }
         }
       }
       geo.push(g)
@@ -1728,7 +1870,17 @@ function buildKeepPlan(
             }
           }
           if (color !== undefined) {
-            out.push({ src: t, startK, endK, advW: g.advW, origX: g.origX, origY: g.origY, color })
+            out.push({
+              src: t,
+              startK,
+              endK,
+              advW: g.advW,
+              origX: g.origX,
+              origY: g.origY,
+              color,
+              leadingWs: g.leadingWs,
+              trailingWs: g.trailingWs,
+            })
             prevEnd = endK
           }
         }
@@ -1824,18 +1976,49 @@ async function rebuildRun(
       !styleOverride && axisAligned
         ? buildKeepPlan(m, textPage, matches, newText, charStyles, edit.newColor, edit)
         : null
+    // Typed text takes the face of the original text beside it — the char before
+    // the caret; at a line start, the one after. A run that
+    // mixes faces ("Invoice number" SemiBold over "Date paid" Medium) would otherwise
+    // draw every redrawn stretch in the anchor's face. Keyed by stretch start.
+    const neighbourFace = new Map<number, number>()
+    if (keeps) {
+      const sorted = [...keeps].sort((a, b) => a.startK - b.startK)
+      let lineStart = 0
+      for (const line of newText.split('\n')) {
+        const lineEnd = lineStart + line.length
+        let k = lineStart
+        let before: KeepPlanObj | null = null
+        const inLine = sorted.filter((kp) => kp.startK >= lineStart && kp.startK < lineEnd)
+        for (const kp of [...inLine, null]) {
+          const end = kp ? kp.startK : lineEnd
+          const src = before ?? kp
+          if (end > k && src && src.src.font !== anchor.font && newText.slice(k, end).trim())
+            neighbourFace.set(k, src.src.font)
+          if (kp) {
+            before = kp
+            k = kp.endK
+          }
+        }
+        lineStart = lineEnd + 1
+      }
+    }
+    const stretchEnd = (k: number): number => {
+      const next = keeps?.filter((kp) => kp.startK >= k).sort((a, b) => a.startK - b.startK)[0]
+      const lineEnd = newText.indexOf('\n', k)
+      return Math.min(next?.startK ?? newText.length, lineEnd < 0 ? newText.length : lineEnd)
+    }
+
     // Subset the rebuild font to the non-kept text only: requiring coverage for
-    // kept glyphs (e.g. Type3 PUA codepoints) would fail edits that never touch them
+    // kept glyphs (e.g. Type3 PUA codepoints) would fail edits that never touch them,
+    // nor for stretches a neighbour's face draws
     const redrawOnly = (): string => {
       if (!keeps) return newText
-      const parts: string[] = []
-      let k = 0
-      for (const kp of [...keeps].sort((a, b) => a.startK - b.startK)) {
-        parts.push(newText.slice(k, kp.startK))
-        k = kp.endK
-      }
-      parts.push(newText.slice(k))
-      return parts.join('')
+      const skip: [number, number][] = keeps.map((kp) => [kp.startK, kp.endK])
+      for (const st of neighbourFace.keys()) skip.push([st, stretchEnd(st)])
+      let text = ''
+      for (let k = 0; k < newText.length; k++)
+        if (!skip.some(([a, b]) => k >= a && k < b)) text += newText[k]
+      return text
     }
 
     let font = 0
@@ -1844,11 +2027,13 @@ async function rebuildRun(
     const loadFont = async (
       styleEdit: TextEditInput,
       text: string,
+      base: number = anchor.font,
+      ownFaceOnly = false,
     ): Promise<{ font: number; synth: boolean }> => {
-      const standard = anchor.font
+      const standard = base
         ? keptStandardFont(
-            fontString(m, (b, l) => m._FPDFFont_GetBaseFontName(anchor.font, b, l)),
-            !!m._FPDFFont_GetIsEmbedded(anchor.font),
+            fontString(m, (b, l) => m._FPDFFont_GetBaseFontName(base, b, l)),
+            !!m._FPDFFont_GetIsEmbedded(base),
             styleEdit,
             (text.trim() ? text : 'x').replace(/\n/g, ''),
           )
@@ -1856,13 +2041,14 @@ async function rebuildRun(
       if (standard) {
         const f = loadStandardFont(m, doc, standard)
         if (!f) throw new Error('FPDFText_LoadStandardFont failed')
-        return { font: f, synth: !!styleEdit.newBold && !faceIsBold(m, anchor.font) }
+        return { font: f, synth: !!styleEdit.newBold && !faceIsBold(m, base) }
       }
       const { bytes: fontBytes, syntheticBold } = await resolveRebuildFont(
         m,
-        anchor.font,
+        base,
         styleEdit,
         text.trim() ? text : 'x',
+        ownFaceOnly,
       )
       const fontPtr = m._malloc(fontBytes.length)
       m.HEAPU8.set(fontBytes, fontPtr)
@@ -1880,6 +2066,22 @@ async function rebuildRun(
     }
     const loadRebuild = async (text: string) => {
       ;({ font, synth: fontSynth } = await loadFont(edit, text))
+    }
+    // One rebuild font per neighbour face, subset to the stretches it draws. A face
+    // that cannot draw its stretch itself (a small subset, nothing installed) leaves
+    // it to the run's own face, which drew it before — never to a generic fallback.
+    // Loaded before the run's face, whose subset must then cover those stretches.
+    const neighbourFonts = new Map<number, { font: number; synth: boolean }>()
+    const byNeighbour = new Map<number, string>()
+    for (const [start, f] of neighbourFace)
+      byNeighbour.set(f, (byNeighbour.get(f) ?? '') + newText.slice(start, stretchEnd(start)))
+    for (const [f, text] of byNeighbour) {
+      try {
+        neighbourFonts.set(f, await loadFont(edit, text, f, true))
+      } catch (err) {
+        if (!(err instanceof UndrawableTextError)) throw err
+        for (const [start, nf] of [...neighbourFace]) if (nf === f) neighbourFace.delete(start)
+      }
     }
     const inherited = readStroke(m, anchor.obj)
     await loadRebuild(keeps ? redrawOnly() : newText)
@@ -1924,9 +2126,12 @@ async function rebuildRun(
         )
       }
     }
-    const fontFor = (s: RunStyle | null): number => styleFonts.get(faceKeyOf(s))?.font ?? font
+    /** The neighbour face of the stretch being drawn (buildPreserved sets it) */
+    let stretchFace: { font: number; synth: boolean } | null = null
+    const fontFor = (s: RunStyle | null): number =>
+      styleFonts.get(faceKeyOf(s))?.font ?? stretchFace?.font ?? font
     const synthFor = (s: RunStyle | null): boolean =>
-      styleFonts.get(faceKeyOf(s))?.synth ?? fontSynth
+      styleFonts.get(faceKeyOf(s))?.synth ?? stretchFace?.synth ?? fontSynth
 
     // Advance of one codepoint in text-space pt, measured with the face and size that
     // will draw it (same unicode→charcode mapping FPDFText_SetText uses)
@@ -2055,11 +2260,21 @@ async function rebuildRun(
             ki++
             continue
           }
+          const stretchStart = k
           const runEnd = ki < sorted.length ? Math.min(sorted[ki]!.startK, lineEnd) : lineEnd
           if (runEnd <= k) throw new PreserveAbort()
-          const runText = newText.slice(k, runEnd)
+          // Spaces a kept neighbour draws itself ("Date " kept before "paid") are
+          // already in the cursor: drawing them again would open a double gap
+          const leadingSpaces = newText.slice(k, runEnd).match(/^\s*/)![0].length
+          if (prev && prev.keep.endK === k) k += Math.min(prev.keep.trailingWs, leadingSpaces)
+          const next = ki < sorted.length && sorted[ki]!.startK === runEnd ? sorted[ki]! : null
+          const trailingSpaces = newText.slice(k, runEnd).match(/\s*$/)![0].length
+          const drawEnd = next ? runEnd - Math.min(next.leadingWs, trailingSpaces) : runEnd
+          const runText = newText.slice(k, drawEnd)
+          const nf = neighbourFace.get(stretchStart)
+          stretchFace = nf !== undefined ? (neighbourFonts.get(nf) ?? null) : null
           if (runText.trim()) {
-            const runStyles = charStyles ? charStyles.slice(k, runEnd) : null
+            const runStyles = charStyles ? charStyles.slice(k, drawEnd) : null
             for (const seg of segmentLine(runText, runStyles, advancePt)) {
               if (!seg.text.trim()) continue
               makeSeg(seg.text, cursor + seg.xPt * xScale, baseline, seg.style)
@@ -2071,6 +2286,7 @@ async function rebuildRun(
             cursor += advOf(ch, charStyles?.[cu] ?? null)
             cu += ch.length
           }
+          stretchFace = null
           k = runEnd
         }
         lineStart = lineEnd + 1
@@ -2091,6 +2307,8 @@ async function rebuildRun(
           moves.length = 0
           segAnchors.length = 0
           lastKeptObj = 0
+          stretchFace = null
+          neighbourFace.clear()
           // The redraw-only subset lacks the kept glyphs; the fallback draws them
           await loadRebuild(newText)
           buildRedraw()
@@ -2556,6 +2774,160 @@ function groupByPage(
 
 /** Apply one page's edits to the loaded page in place (no save). Returns the count
     applied; unmatched or failed edits go to `skip`. */
+/** Glyph origins further apart than this (pt) from where the previous glyph's advance
+    ends were placed by the producer (a TJ gap, a kerned pair), not by the font */
+const PLACED_APART_PT = 0.05
+
+/**
+ * A fragment edit inside one text object whose glyphs the producer placed apart —
+ * table cells drawn as one object with TJ gaps between columns, kerned pairs —
+ * would rewrite the whole object as one string and pull every cell together. Split
+ * it instead: each untouched stretch becomes an object of its own at its glyphs'
+ * original origins (same face, size, fill, render mode and stroke), the fragment an
+ * object of its own, so only the fragment changes. Returns the fragment's object
+ * (still holding its original text) for the edit to rewrite, 'deleted' when the
+ * replacement is empty, or null when the object is fine to rewrite whole or cannot
+ * be split faithfully (in a form, rotated, chars not 1:1 with its text, a stretch
+ * the face cannot re-encode).
+ */
+function splitAroundFragment(
+  m: Pdfium,
+  doc: number,
+  page: number,
+  textPage: number,
+  t: PageTextObj,
+  frag: { start: number; end: number; text: string },
+): PageTextObj | 'deleted' | null {
+  if (t.chain.length > 0) return null
+  const buf = m._malloc(48)
+  const created: number[] = []
+  try {
+    m._FPDFPageObj_GetMatrix(t.obj, buf)
+    const matrix = Array.from(m.HEAPF32.subarray(buf >> 2, (buf >> 2) + 6))
+    if (Math.abs(matrix[1]!) > 1e-4 || Math.abs(matrix[2]!) > 1e-4) return null
+    if (!(matrix[0]! > 0 && matrix[3]! > 0)) return null
+    const chars: number[] = []
+    const total = m._FPDFText_CountChars(textPage)
+    for (let i = 0; i < total; i++)
+      if (m._FPDFText_GetTextObject(textPage, i) === t.obj) chars.push(i)
+    if (chars.length !== t.text.length || chars.length === 0) return null
+    const gen: boolean[] = []
+    const ox: number[] = []
+    const oy: number[] = []
+    const adv: number[] = []
+    for (const ci of chars) {
+      gen.push(m._FPDFText_IsGenerated(textPage, ci) === 1)
+      if (!m._FPDFText_GetCharOrigin(textPage, ci, buf, buf + 8)) return null
+      ox.push(m.HEAPF64[buf >> 3]!)
+      oy.push(m.HEAPF64[(buf + 8) >> 3]!)
+      if (!m._FPDFText_GetLooseCharBox(textPage, ci, buf + 16)) return null
+      adv.push(m.HEAPF32[((buf + 16) >> 2) + 2]! - m.HEAPF32[(buf + 16) >> 2]!)
+    }
+    // Cut at the fragment's edges, at synthesized gap chars (dropped: they are not
+    // glyphs) and wherever a glyph is not where the previous one's advance ends
+    const pieces: { start: number; end: number }[] = []
+    let cur: { start: number; end: number } | null = null
+    for (let k = 0; k < chars.length; k++) {
+      const inFrag = k >= frag.start && k < frag.end
+      const placedApart =
+        cur !== null &&
+        !inFrag &&
+        (Math.abs(ox[k]! - (ox[k - 1]! + adv[k - 1]!)) > PLACED_APART_PT ||
+          Math.abs(oy[k]! - oy[k - 1]!) > PLACED_APART_PT)
+      if (gen[k] || k === frag.start || k === frag.end || placedApart) {
+        if (cur) pieces.push(cur)
+        cur = null
+      }
+      if (gen[k] && !inFrag) continue
+      cur = cur ? { start: cur.start, end: k + 1 } : { start: k, end: k + 1 }
+    }
+    if (cur) pieces.push(cur)
+    // No gap between columns: rewriting the whole object is how a word inside a line
+    // is edited (kerned pairs alone would shatter every such line into pieces)
+    if (!gen.some(Boolean)) return null
+
+    const fontSize = m._FPDFTextObj_GetFontSize(t.obj, buf) ? m.HEAPF32[buf >> 2]! : 0
+    if (!(fontSize > 0)) return null
+    const fill = m._FPDFPageObj_GetFillColor(t.obj, buf, buf + 4, buf + 8, buf + 12)
+      ? [0, 4, 8, 12].map((o) => m.HEAPU8[buf + o]!)
+      : null
+    const mode = m._FPDFTextObj_GetTextRenderMode(t.obj)
+    const stroke = readStroke(m, t.obj)
+    const fragText = t.text.slice(frag.start, frag.end)
+    let fragObj = 0
+    for (const p of pieces) {
+      const isFrag = p.start >= frag.start && p.end <= frag.end
+      if (isFrag && frag.text.trim() === '') continue
+      const text = isFrag ? fragText : t.text.slice(p.start, p.end)
+      const obj = m._FPDFPageObj_CreateTextObj(doc, t.font, fontSize)
+      if (!obj) throw new Error('could not split the text object')
+      created.push(obj)
+      const ptr = utf16Ptr(m, text)
+      const ok = m._FPDFText_SetText(obj, ptr)
+      m._free(ptr)
+      if (!ok) throw new Error('could not split the text object')
+      m.HEAPF32.set([matrix[0]!, 0, 0, matrix[3]!, ox[p.start]!, oy[p.start]!], buf >> 2)
+      m._FPDFPageObj_SetMatrix(obj, buf)
+      if (fill) m._FPDFPageObj_SetFillColor(obj, fill[0]!, fill[1]!, fill[2]!, fill[3]!)
+      if (stroke) strokeObject(m, obj, stroke.color, stroke.width, stroke.mode)
+      else if (mode !== 0) m._FPDFTextObj_SetTextRenderMode(obj, mode)
+      // The face must re-encode the stretch where it was: the piece's ink spans the
+      // same glyph boxes the original drew (a glyph it could not map draws nothing)
+      if (!isFrag) {
+        const box = (ci: number) =>
+          m._FPDFText_GetCharBox(textPage, ci, buf + 16, buf + 24, buf + 32, buf + 40)
+            ? [m.HEAPF64[(buf + 16) >> 3]!, m.HEAPF64[(buf + 24) >> 3]!]
+            : null
+        const first = box(chars[p.start]!)
+        const last = box(chars[p.end - 1]!)
+        if (!first || !last || !m._FPDFPageObj_GetBounds(obj, buf, buf + 4, buf + 8, buf + 12))
+          return abort()
+        const tol = Math.max(0.5, fontSize * matrix[0]! * 0.05)
+        if (
+          Math.abs(m.HEAPF32[buf >> 2]! - first[0]!) > tol ||
+          Math.abs(m.HEAPF32[(buf + 8) >> 2]! - last[1]!) > tol
+        )
+          return abort()
+      }
+      if (isFrag) fragObj = obj
+    }
+    const at = t.index
+    m._FPDFPage_RemoveObject(page, t.obj)
+    m._FPDFPageObj_Destroy(t.obj)
+    for (const [i, obj] of created.entries()) {
+      if (m._FPDFPage_InsertObjectAtIndex) m._FPDFPage_InsertObjectAtIndex(page, obj, at + i)
+      else m._FPDFPage_InsertObject(page, obj)
+    }
+    if (!fragObj) return 'deleted'
+    m._FPDFPageObj_GetBounds(fragObj, buf, buf + 4, buf + 8, buf + 12)
+    return {
+      obj: fragObj,
+      index: at + created.indexOf(fragObj),
+      text: fragText,
+      font: t.font,
+      bounds: [0, 1, 2, 3].map((k) => m.HEAPF32[(buf >> 2) + k]!) as [
+        number,
+        number,
+        number,
+        number,
+      ],
+      chain: [],
+      ordinals: [],
+    }
+  } catch (err) {
+    for (const obj of created) m._FPDFPageObj_Destroy(obj)
+    throw err
+  } finally {
+    m._free(buf)
+  }
+
+  function abort(): null {
+    for (const obj of created) m._FPDFPageObj_Destroy(obj)
+    created.length = 0
+    return null
+  }
+}
+
 async function applyPageEdits(
   m: Pdfium,
   doc: number,
@@ -2575,6 +2947,7 @@ async function applyPageEdits(
     matches: PageTextObj[]
     newText: string
     whole: boolean
+    fragment?: { start: number; end: number; text: string }
   }[] = []
   for (const edit of pageEdits) {
     const res = matchEdit(objects, edit)
@@ -2605,7 +2978,9 @@ async function applyPageEdits(
   // Descending object order keeps pending InsertObjectAtIndex targets valid
   planned.sort((a, b) => b.matches[0]!.index - a.matches[0]!.index)
   let applied = 0
-  for (const { edit, matches, newText, whole } of planned) {
+  for (const plan of planned) {
+    const { edit, whole } = plan
+    let { matches, newText } = plan
     // Pure move: translate the matched objects in page space and keep every
     // glyph as it is — no font resolution, no rebuild. Only a whole match may
     // move (a fragment's container carries surrounding text that must stay put).
@@ -2634,8 +3009,28 @@ async function applyPageEdits(
     const eff = whole
       ? edit
       : { ...edit, origin: undefined, lineLeading: undefined, lineXOffsets: undefined }
+    // Unless the container places its glyphs apart (table cells in one object):
+    // then it splits, and only the fragment's own object is rewritten
+    let wholeNow = whole
+    if (!whole && plan.fragment && matches.length === 1) {
+      try {
+        const split = splitAroundFragment(m, doc, page, textPage, matches[0]!, plan.fragment)
+        if (split === 'deleted') {
+          applied++
+          continue
+        }
+        if (split) {
+          matches = [split]
+          newText = plan.fragment.text
+          wholeNow = true
+        }
+      } catch (err) {
+        skip(edit, errMsg(err))
+        continue
+      }
+    }
     try {
-      if (canReuseFont(eff, newText, matches, objects, whole)) {
+      if (canReuseFont(eff, newText, matches, objects, wholeNow)) {
         const obj = matches[0]!.obj
         const textPtr = utf16Ptr(m, newText)
         const ok = m._FPDFText_SetText(obj, textPtr)
