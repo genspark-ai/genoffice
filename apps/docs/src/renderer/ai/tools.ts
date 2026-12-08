@@ -715,10 +715,19 @@ async function insertPicture(
   if (editedExternally(editor, readState)) return fail(summary, STALE_DOC_ERROR, 'stale_target')
   const pos = insertPosition(editor, call.input.afterBlockIndex)
   if ('error' in pos) return fail(summary, pos.error)
-  editor.chain().insertContentAt(pos.pos, built.node).run()
+  const before = editor.state.doc
+  const insert = () => editor.chain().insertContentAt(pos.pos, built.node).run()
+  if (readState?.apply) readState.apply(insert)
+  else insert()
+  if (before.eq(editor.state.doc))
+    return fail(
+      summary,
+      'The picture could not be inserted at the requested position.',
+      'execution_failure',
+    )
   markDocSeen(editor, readState)
   return {
-    output: `Inserted the ${float ? 'floating ' : ''}picture (${built.widthPx}x${built.heightPx}px) after block ${at.after}.`,
+    output: `Inserted the ${float ? 'floating ' : ''}picture (${built.widthPx}x${built.heightPx}px) after block ${pos.after}.`,
     mutated: true,
     summary,
   }

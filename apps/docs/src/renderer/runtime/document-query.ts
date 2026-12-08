@@ -1,6 +1,6 @@
 import type { Editor } from '@tiptap/core'
 import type { DocsEngineTarget, DocsQueryItem, DocsQueryResult } from '../../shared/document-query'
-import { documentImagesOf, serializeRangeToHtml } from '../ai/protocol'
+import { documentImageEntriesOf, serializeRangeToHtml } from '../ai/protocol'
 import { bindDocumentImageHtml } from './document-media'
 import { TableMap } from '@tiptap/pm/tables'
 import type { RuntimeDocument } from './docs-runtime'
@@ -9,6 +9,8 @@ import { hasDeletionRevision } from '../ai/doc-utils'
 import { ordinaryCellTextState } from '../ai/table-ops'
 import { canEditStandalonePicture, describePictureLayout } from '../editor/picture-layout'
 import { IMAGE_POSITION_BASES } from '../../shared/op-contracts'
+import { imageOccurrenceId } from './image-occurrence'
+import { measureImagePageRect } from './image-page-layout'
 
 /** Serializer coordinates remain source-grid coordinates when deleted rows are omitted. */
 function cellHtml(table: HTMLTableElement | null, row: number, col: number): string | undefined {
@@ -359,9 +361,12 @@ export function queryDocument(
       return
     }
     if (query.domain === 'images') {
-      documentImagesOf(node).forEach((image, ordinal) => {
+      documentImageEntriesOf(node).forEach(({ node: image, from }, ordinal) => {
         const src = `media:${documentId}:${revision}:${index}.${ordinal}`
-        const imageLayout = describePictureLayout(image)
+        const imageLayout = {
+          ...describePictureLayout(image),
+          pageRect: measureImagePageRect(editor, pos + from),
+        }
         const editable = image === node && canEditStandalonePicture(image)
         add({
           target: {
@@ -376,6 +381,7 @@ export function queryDocument(
           html: `<img src="${src}">`,
           complete: true,
           mediaRef: src,
+          imageId: imageOccurrenceId(editor, documentId, pos + from),
           imageLayout: editable
             ? { ...imageLayout, positionBases: IMAGE_POSITION_BASES }
             : imageLayout,

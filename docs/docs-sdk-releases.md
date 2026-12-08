@@ -7,6 +7,11 @@ installers merely because the corresponding build commands exist.
 
 ## Compatibility policy
 
+Unreleased additive image query fields identify individual live picture
+occurrences and report their settled page rectangles. Edit targets remain
+revision-scoped. Live `insert_picture` reports its outcome from the same
+tracked editor transaction as other document writes.
+
 Unreleased additive Qt UI language switching: `DocsQtOptions.language` still
 sets the starting locale. `DocsQtEditor::setLanguage` updates the current
 widget and renderer on the GUI thread without reopening the document, and

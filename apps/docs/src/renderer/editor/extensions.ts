@@ -248,6 +248,7 @@ import { InactiveSelectionExtension } from './inactive-selection'
 import { FieldCodesExtension } from './field-codes'
 import { FormattingMarksExtension } from './formatting-marks'
 import { AiQueueAnchorsExtension } from './ai-queue-anchors'
+import { ImageOccurrencesExtension } from '../runtime/image-occurrence'
 import { DocsAnnotationsExtension } from '../sdk/annotations'
 import { CheckboxToggleExtension } from './checkbox-toggle'
 import { DoubleClickWordExtension } from './dblclick-word'
@@ -7399,6 +7400,7 @@ export const editorExtensions = [
   DocXeMark,
   DocRuby,
   DocInlineImage,
+  ImageOccurrencesExtension,
   DocInlineMath,
   DocParagraph,
   DocHeading,

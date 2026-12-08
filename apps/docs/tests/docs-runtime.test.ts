@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Editor } from '@tiptap/core'
+import { Plugin } from '@tiptap/pm/state'
 import { BLANK_BULLET_NUM_ID, BLANK_ORDERED_NUM_ID } from '@genoffice/docx-engine'
 import { createNativeDocsWorkflows } from '../src/renderer/ai/native-workflows'
 import { createDocsRuntime } from '../src/renderer/runtime/docs-runtime'
@@ -1604,6 +1605,63 @@ describe('shared Docs runtime', () => {
       runtime.dispose()
     }
   })
+
+  it.each([true, false])(
+    'reports the actual picture insertion outcome (accepted: %s)',
+    async (accepted) => {
+      const editor = await documentWith('Original')
+      if (!accepted)
+        editor.registerPlugin(
+          new Plugin({ filterTransaction: (transaction) => !transaction.docChanged }),
+        )
+      const runtime = createDocsRuntime({
+        current: () => ({ editor, identity: editor, numIds: { bullet: null, ordered: null } }),
+      })
+      vi.stubGlobal(
+        'Image',
+        class {
+          onload: (() => void) | null = null
+          naturalWidth = 1
+          naturalHeight = 1
+          set src(_value: string) {
+            queueMicrotask(() => this.onload?.())
+          }
+        },
+      )
+      try {
+        const caller = runtime.connect({ id: 'image-writer' })
+        const { revision } = caller.context()
+        const result = await caller.execute({
+          id: 'picture',
+          name: 'insert_picture',
+          input: {
+            url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+            afterBlockIndex: 0,
+          },
+        })
+        if (accepted) {
+          expect(result).toMatchObject({
+            committed: true,
+            mutated: true,
+            receipt: { outcome: 'applied', revisionBefore: revision, persistence: 'pending' },
+          })
+          expect(result.revision).toBeGreaterThan(revision)
+          expect(editor.state.doc.child(1).type.name).toBe('docProtected')
+        } else {
+          expect(result).toMatchObject({
+            isError: true,
+            committed: false,
+            mutated: false,
+            revision,
+            receipt: { outcome: 'rejected', persistence: 'unchanged' },
+          })
+          expect(editor.state.doc.childCount).toBe(1)
+        }
+      } finally {
+        runtime.dispose()
+      }
+    },
+  )
 
   it('refuses a pending picture after a manual edit even when another caller reads the new content', async () => {
     const editor = await documentWith('Original')

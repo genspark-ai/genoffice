@@ -17,6 +17,15 @@ export interface DocsEngineTarget {
   }
 }
 
+export interface DocsImagePageRect {
+  /** One-based rendered page number. */
+  pageNumber: number
+  leftPx: number
+  topPx: number
+  widthPx: number
+  heightPx: number
+}
+
 export interface DocsImageLayout {
   /** Saved layout extents in CSS px, before zoom, rotation or viewport fitting. */
   widthPx: number | null
@@ -28,6 +37,9 @@ export interface DocsImageLayout {
   align: 'left' | 'center' | 'right' | null
   /** Optional basis presets for floating layout. Check supportedOperations for write access. */
   positionBases?: ReadonlyArray<(typeof IMAGE_POSITION_BASES)[number]>
+  /** Rendered bounding box in CSS px from the physical page's top-left at 100% zoom.
+   * Null if no current paginated view has a measurable box for this occurrence. */
+  pageRect?: DocsImagePageRect | null
   position: {
     horizontal: {
       relativeTo: string
@@ -50,6 +62,8 @@ export interface DocsQueryItem {
   complete: boolean
   supportedOperations: string[]
   mediaRef?: string
+  /** Opaque occurrence ID within the live document generation. Use target for writes. */
+  imageId?: string
   imageLayout?: DocsImageLayout
   /** An image's containing block is a separate target, never implicit image-write authority. */
   carrierTarget?: DocsEngineTarget

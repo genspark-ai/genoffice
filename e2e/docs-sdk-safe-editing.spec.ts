@@ -243,7 +243,15 @@ for (const resize of [true, false]) {
       const gap = 16
       let offsets: number[] = []
       try {
+        await expect
+          .poll(async () =>
+            (await mcp.query('images')).items.every((item) => item.imageLayout?.pageRect),
+          )
+          .toBe(true)
         const initial = await mcp.query('images')
+        const imageIds = initial.items.map(({ imageId }) => imageId)
+        expect(imageIds).toEqual(Array.from({ length: 3 }, () => expect.any(String)))
+        expect(new Set(imageIds).size).toBe(3)
         expect(dimensions(initial)).toEqual(sizes)
         expect(initial.items.map(({ imageLayout }) => imageLayout?.mode)).toEqual([
           resize ? 'floating' : 'inline',
@@ -320,7 +328,35 @@ for (const resize of [true, false]) {
           isError: true,
           structuredContent: { committed: false, errorCode: 'stale_target' },
         })
-        expect(dimensions(await mcp.query('images'))).toEqual(targetSizes)
+        await expect
+          .poll(async () => {
+            const result = await mcp.query('images')
+            const [first, second, third] = result.items.map(
+              ({ imageLayout }) => imageLayout?.pageRect,
+            )
+            return {
+              ids: result.items.map(({ imageId }) => imageId),
+              sizes: dimensions(result),
+              pages: [first?.pageNumber, second?.pageNumber, third?.pageNumber],
+              tops: [first?.topPx, second?.topPx, third?.topPx].map((top) =>
+                top == null || first?.topPx == null ? null : Math.round(top - first.topPx),
+              ),
+              gaps:
+                first && second && third
+                  ? [
+                      Math.round(second.leftPx - first.leftPx - first.widthPx),
+                      Math.round(third.leftPx - second.leftPx - second.widthPx),
+                    ]
+                  : [],
+            }
+          })
+          .toEqual({
+            ids: imageIds,
+            sizes: targetSizes,
+            pages: [1, 1, 1],
+            tops: [0, 0, 0],
+            gaps: [gap, gap],
+          })
         const path = test.info().outputPath('hosted-saved.docx')
         expect((await mcp.call('save_document', { path })).structuredContent).toMatchObject({
           ok: true,
