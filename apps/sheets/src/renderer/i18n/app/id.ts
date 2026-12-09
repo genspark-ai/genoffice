@@ -822,6 +822,7 @@ export const id = {
   appTableBtn: 'Tabel',
   appRealExcelTable: 'Tabel Excel asli',
   appGroupIllustrations: 'Ilustrasi',
+  appInsertFromDevice: 'Impor dari iPhone atau iPad…',
   appPictures: 'Gambar',
   appPictureTypes: 'PNG, JPEG, GIF',
   appShapes: 'Bentuk',

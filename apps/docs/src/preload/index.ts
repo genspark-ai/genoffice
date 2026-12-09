@@ -189,6 +189,13 @@ const api: DesktopApi = {
   signalMcpReady: () => ipcRenderer.send('docs:mcp-ready'),
   getRecentFiles: () => ipcRenderer.invoke('docs:recent'),
   pickImage: () => ipcRenderer.invoke('docs:pick-image'),
+  requestContinuityImport: () => ipcRenderer.invoke('continuity:request'),
+  onContinuityImport: (handler) => {
+    const listener = (_event: IpcRendererEvent, payload: { kind: 'png' | 'pdf'; data: string }) =>
+      handler(payload)
+    ipcRenderer.on('continuity:imported', listener)
+    return () => ipcRenderer.removeListener('continuity:imported', listener)
+  },
   pickDocx: () => ipcRenderer.invoke('docs:pick-docx'),
   pickLinkFile: (pictures) => ipcRenderer.invoke('docs:pick-link-file', pictures === true),
   readLinkSource: (source, kind) => ipcRenderer.invoke('docs:read-link-source', source, kind),

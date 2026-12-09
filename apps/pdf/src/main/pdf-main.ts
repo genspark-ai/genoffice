@@ -2022,9 +2022,28 @@ function registerPdfIpc(): void {
   ipcMain.handle(
     PDF_CHANNELS.mergePdf,
     async (e, request: MergePdfRequest): Promise<MergePdfResult> => {
-      const { path, suggestedName } = request ?? {}
+      const { path, suggestedName, sourceBase64, afterPageIndex } = request ?? {}
       if (typeof path !== 'string' || !allowedByWc.get(e.sender.id)?.has(path)) {
         return { ok: false, error: 'pdf: path not granted to this view' }
+      }
+      // Continuity Camera "Scan Documents": the pages arrive as bytes and land
+      // at the current position in the open file. Same insert mechanics as the
+      // "Insert pages" path, but no picker and no new tab — written back in
+      // place, so savedPath is the open file itself.
+      if (typeof sourceBase64 === 'string') {
+        try {
+          const scanned = new Uint8Array(Buffer.from(sourceBase64, 'base64'))
+          if (scanned.length === 0) return { ok: false, error: 'pdf: empty document' }
+          const { merged, count } = await insertPdfBytes(
+            new Uint8Array(await readFile(path)),
+            scanned,
+            typeof afterPageIndex === 'number' ? afterPageIndex : -1,
+          )
+          await writePdfAtomically(path, merged)
+          return { ok: true, savedPath: path, appendedCount: count }
+        } catch (err) {
+          return { ok: false, error: err instanceof Error ? err.message : String(err) }
+        }
       }
       const win =
         BrowserWindow.fromWebContents(e.sender) ?? BrowserWindow.getFocusedWindow() ?? undefined

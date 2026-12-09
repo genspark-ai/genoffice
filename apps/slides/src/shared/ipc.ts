@@ -2338,6 +2338,14 @@ export interface LocalPageResult {
 }
 
 export interface SlidesApi {
+  /** Ask macOS for a Continuity Camera capture; the image arrives on onContinuityImport. */
+  requestContinuityImport: () => Promise<boolean>
+  /** A photo (PNG) captured on a nearby Apple device. */
+  onContinuityImport: (
+    handler: (payload: { kind: 'png' | 'pdf'; data: string }) => void,
+  ) => () => void
+  /** Localized label for menus the renderer draws itself. */
+  continuityLabel: () => Promise<string>
   /** current UI language (persisted by the shell in app-settings.json) */
   getLanguage: () => Promise<
     'zh' | 'en' | 'ja' | 'ko' | 'fr' | 'de' | 'es' | 'th' | 'id' | 'ru' | 'ar'

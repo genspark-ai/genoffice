@@ -821,6 +821,7 @@ export const hi = {
   appTableBtn: 'तालिका',
   appRealExcelTable: 'वास्तविक Excel तालिका',
   appGroupIllustrations: 'चित्रांकन',
+  appInsertFromDevice: 'iPhone या iPad से आयात करें…',
   appPictures: 'चित्र',
   appPictureTypes: 'PNG, JPEG, GIF',
   appShapes: 'आकृतियाँ',

@@ -949,6 +949,24 @@ export default function App() {
     if (rel && selectedSidRef.current === sid)
       runManual([{ op: 'set_attr', sid, name: 'src', value: rel }])
   }
+  // Continuity Camera: the shell hands back a PNG; it is stored beside the
+  // document and inserted as a normal image element.
+  useEffect(
+    () =>
+      window.htmlApi.onContinuityImport((payload) => {
+        if (payload.kind !== 'png') return
+        void (async () => {
+          if (!pathRef.current) {
+            setNotice(t('imageNeedsSave'))
+            return
+          }
+          const rel = await window.htmlApi.saveImage({ base64: payload.data, ext: 'png' })
+          if (rel) await insertElement('image', { url: rel })
+        })()
+      }),
+    [],
+  )
+
   /** ribbon Insert > Insert skeleton: a standards-mode page in the UI language, for a still-blank document */
   const insertSkeleton = useCallback(() => {
     // the menu is disabled once the page has content, and re-checked here so

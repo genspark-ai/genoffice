@@ -8,6 +8,19 @@ import { saveImageFromUrl } from './save-image'
 /** Native "View Image" hands the src to the renderer, which owns the viewer overlay */
 export const VIEW_IMAGE_CHANNEL = 'genoffice:view-image'
 
+/**
+ * Extra items prepended to every native context menu (Platform capabilities
+ * that live in the main process, e.g. macOS Continuity Camera import). Apps
+ * register one provider; it decides what to offer for a given renderer.
+ */
+export type ContextMenuExtraItems = (contents: WebContents) => MenuItemConstructorOptions[]
+
+let extraItemsProvider: ContextMenuExtraItems | null = null
+
+export function setContextMenuExtraItems(provider: ContextMenuExtraItems | null): void {
+  extraItemsProvider = provider
+}
+
 export interface ContextMenuLabels {
   cut: string
   copy: string
@@ -16,6 +29,7 @@ export interface ContextMenuLabels {
   viewImage: string
   copyImage: string
   saveImageAs: string
+  importFromDevice: string
 }
 
 const EN: ContextMenuLabels = {
@@ -26,6 +40,7 @@ const EN: ContextMenuLabels = {
   viewImage: 'View Image',
   copyImage: 'Copy Image',
   saveImageAs: 'Save Image As…',
+  importFromDevice: 'Import from iPhone or iPad…',
 }
 
 // One shared table instead of 7 keys × 20 languages duplicated into every
@@ -39,6 +54,7 @@ const LABELS: Record<string, ContextMenuLabels> = {
     viewImage: '查看图片',
     copyImage: '复制图片',
     saveImageAs: '图片另存为…',
+    importFromDevice: '从 iPhone 或 iPad 导入…',
   },
   en: EN,
   ja: {
@@ -49,6 +65,7 @@ const LABELS: Record<string, ContextMenuLabels> = {
     viewImage: '画像を表示',
     copyImage: '画像をコピー',
     saveImageAs: '名前を付けて画像を保存…',
+    importFromDevice: 'iPhone または iPad から読み込む…',
   },
   ko: {
     cut: '잘라내기',
@@ -58,6 +75,7 @@ const LABELS: Record<string, ContextMenuLabels> = {
     viewImage: '이미지 보기',
     copyImage: '이미지 복사',
     saveImageAs: '이미지를 다른 이름으로 저장…',
+    importFromDevice: 'iPhone 또는 iPad에서 가져오기…',
   },
   fr: {
     cut: 'Couper',
@@ -67,6 +85,7 @@ const LABELS: Record<string, ContextMenuLabels> = {
     viewImage: "Afficher l'image",
     copyImage: "Copier l'image",
     saveImageAs: "Enregistrer l'image sous…",
+    importFromDevice: 'Importer depuis iPhone ou iPad…',
   },
   de: {
     cut: 'Ausschneiden',
@@ -76,6 +95,7 @@ const LABELS: Record<string, ContextMenuLabels> = {
     viewImage: 'Bild anzeigen',
     copyImage: 'Bild kopieren',
     saveImageAs: 'Bild speichern unter…',
+    importFromDevice: 'Von iPhone oder iPad importieren…',
   },
   es: {
     cut: 'Cortar',
@@ -85,6 +105,7 @@ const LABELS: Record<string, ContextMenuLabels> = {
     viewImage: 'Ver imagen',
     copyImage: 'Copiar imagen',
     saveImageAs: 'Guardar imagen como…',
+    importFromDevice: 'Importar desde iPhone o iPad…',
   },
   th: {
     cut: 'ตัด',
@@ -94,6 +115,7 @@ const LABELS: Record<string, ContextMenuLabels> = {
     viewImage: 'ดูรูปภาพ',
     copyImage: 'คัดลอกรูปภาพ',
     saveImageAs: 'บันทึกรูปภาพเป็น…',
+    importFromDevice: 'นำเข้าจาก iPhone หรือ iPad…',
   },
   id: {
     cut: 'Potong',
@@ -103,6 +125,7 @@ const LABELS: Record<string, ContextMenuLabels> = {
     viewImage: 'Lihat Gambar',
     copyImage: 'Salin Gambar',
     saveImageAs: 'Simpan Gambar Sebagai…',
+    importFromDevice: 'Impor dari iPhone atau iPad…',
   },
   ru: {
     cut: 'Вырезать',
@@ -112,6 +135,7 @@ const LABELS: Record<string, ContextMenuLabels> = {
     viewImage: 'Открыть изображение',
     copyImage: 'Копировать изображение',
     saveImageAs: 'Сохранить изображение как…',
+    importFromDevice: 'Импорт с iPhone или iPad…',
   },
   ar: {
     cut: 'قص',
@@ -121,6 +145,7 @@ const LABELS: Record<string, ContextMenuLabels> = {
     viewImage: 'عرض الصورة',
     copyImage: 'نسخ الصورة',
     saveImageAs: 'حفظ الصورة باسم…',
+    importFromDevice: 'استيراد من iPhone أو iPad…',
   },
   pt: {
     cut: 'Recortar',
@@ -130,6 +155,7 @@ const LABELS: Record<string, ContextMenuLabels> = {
     viewImage: 'Ver imagem',
     copyImage: 'Copiar imagem',
     saveImageAs: 'Salvar imagem como…',
+    importFromDevice: 'Importar do iPhone ou iPad…',
   },
   it: {
     cut: 'Taglia',
@@ -139,6 +165,7 @@ const LABELS: Record<string, ContextMenuLabels> = {
     viewImage: 'Visualizza immagine',
     copyImage: 'Copia immagine',
     saveImageAs: 'Salva immagine con nome…',
+    importFromDevice: 'Importa da iPhone o iPad…',
   },
   pl: {
     cut: 'Wytnij',
@@ -148,6 +175,7 @@ const LABELS: Record<string, ContextMenuLabels> = {
     viewImage: 'Wyświetl obraz',
     copyImage: 'Kopiuj obraz',
     saveImageAs: 'Zapisz obraz jako…',
+    importFromDevice: 'Importuj z iPhone’a lub iPada…',
   },
   cs: {
     cut: 'Vyjmout',
@@ -157,6 +185,7 @@ const LABELS: Record<string, ContextMenuLabels> = {
     viewImage: 'Zobrazit obrázek',
     copyImage: 'Kopírovat obrázek',
     saveImageAs: 'Uložit obrázek jako…',
+    importFromDevice: 'Importovat z iPhonu nebo iPadu…',
   },
   nl: {
     cut: 'Knippen',
@@ -166,6 +195,7 @@ const LABELS: Record<string, ContextMenuLabels> = {
     viewImage: 'Afbeelding bekijken',
     copyImage: 'Afbeelding kopiëren',
     saveImageAs: 'Afbeelding opslaan als…',
+    importFromDevice: 'Importeer van iPhone of iPad…',
   },
   ms: {
     cut: 'Potong',
@@ -175,6 +205,7 @@ const LABELS: Record<string, ContextMenuLabels> = {
     viewImage: 'Lihat Imej',
     copyImage: 'Salin Imej',
     saveImageAs: 'Simpan Imej Sebagai…',
+    importFromDevice: 'Import daripada iPhone atau iPad…',
   },
   he: {
     cut: 'גזור',
@@ -184,6 +215,7 @@ const LABELS: Record<string, ContextMenuLabels> = {
     viewImage: 'הצג תמונה',
     copyImage: 'העתק תמונה',
     saveImageAs: 'שמור תמונה בשם…',
+    importFromDevice: 'ייבוא מ-iPhone או iPad…',
   },
   hi: {
     cut: 'काटें',
@@ -193,6 +225,7 @@ const LABELS: Record<string, ContextMenuLabels> = {
     viewImage: 'छवि देखें',
     copyImage: 'छवि कॉपी करें',
     saveImageAs: 'छवि इस रूप में सहेजें…',
+    importFromDevice: 'iPhone या iPad से आयात करें…',
   },
   vi: {
     cut: 'Cắt',
@@ -202,6 +235,7 @@ const LABELS: Record<string, ContextMenuLabels> = {
     viewImage: 'Xem ảnh',
     copyImage: 'Sao chép ảnh',
     saveImageAs: 'Lưu ảnh thành…',
+    importFromDevice: 'Nhập từ iPhone hoặc iPad…',
   },
   tr: {
     cut: 'Kes',
@@ -211,6 +245,7 @@ const LABELS: Record<string, ContextMenuLabels> = {
     viewImage: 'Görüntüyü Görüntüle',
     copyImage: 'Görüntüyü Kopyala',
     saveImageAs: 'Görüntüyü Farklı Kaydet…',
+    importFromDevice: 'iPhone veya iPad’den içe aktar…',
   },
   hu: {
     cut: 'Kivágás',
@@ -220,6 +255,7 @@ const LABELS: Record<string, ContextMenuLabels> = {
     viewImage: 'Kép megtekintése',
     copyImage: 'Kép másolása',
     saveImageAs: 'Kép mentése másként…',
+    importFromDevice: 'Importálás iPhone-ról vagy iPadről…',
   },
   'zh-TW': {
     cut: '剪下',
@@ -229,6 +265,7 @@ const LABELS: Record<string, ContextMenuLabels> = {
     viewImage: '檢視圖片',
     copyImage: '複製圖片',
     saveImageAs: '另存圖片為…',
+    importFromDevice: '從 iPhone 或 iPad 匯入…',
   },
 }
 
@@ -346,7 +383,7 @@ async function popupMenu(
   if (!items.length) return
   // Dynamic import keeps this module loadable outside Electron (unit tests).
   const { Menu } = await import('electron')
-  const template = items.map((item): MenuItemConstructorOptions => {
+  const template: MenuItemConstructorOptions[] = items.map((item): MenuItemConstructorOptions => {
     if ('type' in item) return { type: 'separator' }
     if (item.action === 'replaceMisspelling')
       return { label: item.label, click: () => contents.replaceMisspelling(item.label) }
@@ -368,5 +405,7 @@ async function popupMenu(
     const action = item.action
     return { label: item.label, enabled: item.enabled, click: () => contents[action]() }
   })
+  const extra = extraItemsProvider?.(contents) ?? []
+  if (extra.length > 0) template.unshift(...extra, { type: 'separator' })
   Menu.buildFromTemplate(template).popup()
 }

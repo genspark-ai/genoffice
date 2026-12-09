@@ -868,6 +868,7 @@ export const ja = {
   appTableBtn: 'テーブル',
   appRealExcelTable: '実際の Excel テーブル',
   appGroupIllustrations: '図',
+  appInsertFromDevice: 'iPhone または iPad から読み込む…',
   appPictures: '画像',
   appPictureTypes: 'PNG、JPEG、GIF',
   appShapes: '図形',

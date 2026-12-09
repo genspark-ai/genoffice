@@ -3569,6 +3569,10 @@ export interface McpCommandResult {
 export interface DesktopApi {
   /** open any shell-routed document path (an AI answer's filenav citation) */
   openSourcePath(path: string): Promise<void>
+  /** Asks macOS for a Continuity Camera capture; the result arrives on onContinuityImport. */
+  requestContinuityImport(): Promise<boolean>
+  /** A photo (PNG) or scanned document (PDF) captured on a nearby Apple device. */
+  onContinuityImport(handler: (payload: { kind: 'png' | 'pdf'; data: string }) => void): () => void
   /** current UI language (persisted by the shell in app-settings.json) */
   getLanguage(): Promise<'zh' | 'en' | 'ja' | 'ko' | 'fr' | 'de' | 'es' | 'th' | 'id' | 'ru' | 'ar'>
   /** BCP 47 tag of the OS region, whose decimal and group separators the grid follows */

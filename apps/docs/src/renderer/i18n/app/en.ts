@@ -518,6 +518,7 @@ export const en = {
   appCut: 'Cut',
   appCopy: 'Copy',
   appPaste: 'Paste',
+  appInsertFromDevice: 'Import from iPhone or iPad…',
   appPastePlain: 'Paste as Plain Text',
   appPasteOptions: 'Paste Options',
   appPasteKeepSource: 'Keep Source Formatting',

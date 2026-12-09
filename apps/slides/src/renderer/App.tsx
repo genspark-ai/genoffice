@@ -324,7 +324,7 @@ import { useEscOverlay, useEscOverlayOpen } from './esc-overlay'
 import { notesMathOf } from './notes-math'
 import { NotesText } from './components/NotesText'
 import type { NotesMath } from '../shared/notes-math'
-import { buildCtxItems } from './context-menu-items'
+import { buildCtxItems, setDeviceMenuLabel } from './context-menu-items'
 import { isMac, nextSelection } from './platform-modifiers'
 import * as placeholderNav from './placeholder-nav'
 
@@ -1839,6 +1839,46 @@ export function App() {
     else if (kind) void insertActions.insertShapeAt(ctxRef.current, kind, rect)
   }, [])
   const insertImage = useCallback(() => insertActions.insertImage(ctxRef.current), [])
+
+  // Continuity Camera: the shell hands back a photo from a nearby iPhone; it
+  // lands on the current slide at the image's own aspect, centred.
+  useEffect(() => {
+    void window.slidesApi.continuityLabel().then(setDeviceMenuLabel)
+  }, [])
+  useEffect(
+    () =>
+      window.slidesApi.onContinuityImport((payload) => {
+        if (payload.kind !== 'png') return
+        void (async () => {
+          const ctx = ctxRef.current
+          if (!ctx.slide) return
+          const blob = await (await fetch(`data:image/png;base64,${payload.data}`)).blob()
+          const bitmap = await createImageBitmap(blob)
+          const maxW = ctx.slide.widthPx * 0.8
+          const maxH = ctx.slide.heightPx * 0.8
+          let w = Math.min(maxW, bitmap.width)
+          let h = (w * bitmap.height) / bitmap.width
+          if (h > maxH) {
+            h = maxH
+            w = (h * bitmap.width) / bitmap.height
+          }
+          const inserted = await window.slidesApi.insertImageUrl({
+            slideIndex: ctx.current,
+            base64: payload.data,
+            ext: 'png',
+            xPx: Math.round((ctx.slide.widthPx - w) / 2),
+            yPx: Math.round((ctx.slide.heightPx - h) / 2),
+            wPx: Math.round(w),
+            hPx: Math.round(h),
+            fitWidthPx: FIT_WIDTH,
+          })
+          if (!inserted) return
+          ctx.applySlide(ctx.current, inserted.slide)
+          ctx.setSelectedIds([inserted.sourceId])
+        })()
+      }),
+    [],
+  )
 
   const onBackground = useCallback((op: BgPaneOp, allSlides?: boolean) => {
     const cur = ctxRef.current.current

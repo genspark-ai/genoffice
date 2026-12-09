@@ -733,6 +733,7 @@ export const zhTW = {
   appTableBtn: '表格',
   appRealExcelTable: '真實 Excel 表格',
   appGroupIllustrations: '插圖',
+  appInsertFromDevice: '從 iPhone 或 iPad 匯入…',
   appPictures: '圖片',
   appPictureTypes: 'PNG、JPEG、GIF',
   appShapes: '圖案',

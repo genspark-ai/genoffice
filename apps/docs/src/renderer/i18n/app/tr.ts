@@ -524,6 +524,7 @@ export const tr = {
   appCut: 'Kes',
   appCopy: 'Kopyala',
   appPaste: 'Yapıştır',
+  appInsertFromDevice: 'iPhone veya iPad’den içe aktar…',
   appPastePlain: 'Düz Metin Olarak Yapıştır',
   appPasteOptions: 'Yapıştırma Seçenekleri',
   appPasteKeepSource: 'Kaynak Biçimlendirmesini Koru',

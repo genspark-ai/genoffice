@@ -839,6 +839,7 @@ export const ru = {
   appTableBtn: 'Таблица',
   appRealExcelTable: 'Настоящая таблица Excel',
   appGroupIllustrations: 'Иллюстрации',
+  appInsertFromDevice: 'Импорт с iPhone или iPad…',
   appPictures: 'Рисунки',
   appPictureTypes: 'PNG, JPEG, GIF',
   appShapes: 'Фигуры',

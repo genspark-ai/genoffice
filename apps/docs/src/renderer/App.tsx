@@ -2168,6 +2168,16 @@ export function App() {
   }, [])
   const [viewImage, setViewImage] = useState<string | null>(null)
   useEffect(() => window.desktop.onViewImage?.((src) => setViewImage(src)), [])
+  // Continuity Camera: a photo taken on a nearby iPhone lands at the caret.
+  useEffect(
+    () =>
+      window.desktop.onContinuityImport((shot) => {
+        const ed = editorRef.current
+        if (!ed || shot.kind !== 'png') return
+        void insertImageFromDataUrl(ed, `data:image/png;base64,${shot.data}`, t('ribbonPicture'))
+      }),
+    [],
+  )
   const saveImageAs = useCallback((src: string) => void window.desktop.saveImageAs(src), [])
   const [showFontDialog, setShowFontDialog] = useState(false)
   const [showParaDialog, setShowParaDialog] = useState(false)

@@ -523,6 +523,7 @@ export const hi = {
   appCut: 'काटें',
   appCopy: 'कॉपी करें',
   appPaste: 'चिपकाएँ',
+  appInsertFromDevice: 'iPhone या iPad से आयात करें…',
   appPastePlain: 'सादे टेक्स्ट के रूप में चिपकाएँ',
   appPasteOptions: 'चिपकाने के विकल्प',
   appPasteKeepSource: 'स्रोत स्वरूपण बनाए रखें',

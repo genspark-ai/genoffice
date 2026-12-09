@@ -526,6 +526,7 @@ export const pt = {
   appCut: 'Recortar',
   appCopy: 'Copiar',
   appPaste: 'Colar',
+  appInsertFromDevice: 'Importar do iPhone ou iPad…',
   appPastePlain: 'Colar como texto sem formatação',
   appPasteOptions: 'Opções de Colagem',
   appPasteKeepSource: 'Manter Formatação Original',

@@ -535,6 +535,7 @@ export const nl = {
   appCut: 'Knippen',
   appCopy: 'Kopiëren',
   appPaste: 'Plakken',
+  appInsertFromDevice: 'Importeer van iPhone of iPad…',
   appPastePlain: 'Plakken als platte tekst',
   appPasteOptions: 'Plakopties',
   appPasteKeepSource: 'Opmaak van bron behouden',

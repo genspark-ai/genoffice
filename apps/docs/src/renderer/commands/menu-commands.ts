@@ -1415,6 +1415,11 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
   'insert-caption': (host) => {
     if (host.editor && host.hasDoc) host.openDialog('caption')
   },
+  'insert-from-device': () => {
+    // macOS shows the device list and runs the capture UI on the phone; the
+    // picture comes back through the continuity:imported listener in App.tsx.
+    void window.desktop.requestContinuityImport()
+  },
   'insert-cover-page': inserting((editor, id) => {
     const preset = COVER_PRESETS.find((p) => p.id === id)
     if (preset) insertCoverPage(editor, preset)

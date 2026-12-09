@@ -265,6 +265,8 @@ export interface HtmlApi {
    * document; returns the relative path to author, or null when untitled.
    */
   saveImage(data: { base64: string; ext: string }): Promise<string | null>
+  /** A photo captured on a nearby iPhone through macOS Continuity Camera. */
+  onContinuityImport(handler: (payload: { kind: 'png' | 'pdf'; data: string }) => void): () => void
   /**
    * Read an image referenced by the document for DOCX embedding. Only paths
    * inside the document's directory are allowed; anything else returns null.

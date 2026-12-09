@@ -839,6 +839,7 @@ export const ko = {
   appTableBtn: '표',
   appRealExcelTable: '실제 Excel 표',
   appGroupIllustrations: '일러스트레이션',
+  appInsertFromDevice: 'iPhone 또는 iPad에서 가져오기…',
   appPictures: '그림',
   appPictureTypes: 'PNG, JPEG, GIF',
   appShapes: '도형',

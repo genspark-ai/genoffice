@@ -652,6 +652,16 @@ const api: SlidesApi = {
     ipcRenderer.invoke('ai:web-search', query, maxResults),
   imageSearch: (query: string, maxResults?: number) =>
     ipcRenderer.invoke('ai:image-search', query, maxResults),
+  requestContinuityImport: () => ipcRenderer.invoke('continuity:request'),
+  onContinuityImport: (handler) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      payload: { kind: 'png' | 'pdf'; data: string },
+    ) => handler(payload)
+    ipcRenderer.on('continuity:imported', listener)
+    return () => ipcRenderer.removeListener('continuity:imported', listener)
+  },
+  continuityLabel: () => ipcRenderer.invoke('continuity:label'),
   insertImageUrl: (op: {
     slideIndex: number
     url?: string

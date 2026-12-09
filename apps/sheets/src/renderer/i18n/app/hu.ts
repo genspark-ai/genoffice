@@ -843,6 +843,7 @@ export const hu = {
   appTableBtn: 'Táblázat',
   appRealExcelTable: 'Valódi Excel-táblázat',
   appGroupIllustrations: 'Ábrák',
+  appInsertFromDevice: 'Importálás iPhone-ról vagy iPadről…',
   appPictures: 'Képek',
   appPictureTypes: 'PNG, JPEG, GIF',
   appShapes: 'Alakzatok',

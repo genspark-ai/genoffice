@@ -951,10 +951,24 @@ export type SplitPdfResult =
   | { ok: true; canceled: true }
   | { ok: false; error: string }
 
-/** Merge the current file with other PDFs into a new file: main shows a multi-file picker then a save dialog */
+/**
+ * Merge the current file with other PDFs into a new file: main shows a
+ * multi-file picker then a save dialog. With `sourceBase64` the supplied pages
+ * are inserted into the open file at `afterPageIndex` instead — no picker and
+ * no new tab (the Continuity Camera scan path).
+ */
 export interface MergePdfRequest {
   path: string
   suggestedName: string
+  /**
+   * PDF bytes (base64) to insert instead of opening the picker — how macOS
+   * Continuity Camera "Scan Documents" hands its pages over. The scanned pages
+   * land after `afterPageIndex` in the open file (written back in place, no
+   * new tab), so `savedPath` in the answer is `path` itself.
+   */
+  sourceBase64?: string
+  /** Insert after this page index; only meaningful with sourceBase64. -1 = front */
+  afterPageIndex?: number
 }
 
 export type MergePdfResult =
@@ -1094,6 +1108,17 @@ export interface PdfApi {
   consumePending(): Promise<string | null>
   /** open any shell-routed document path (an AI answer's filenav citation) */
   openSourcePath(path: string): Promise<void>
+  /**
+   * Ask the shell to show the macOS Continuity Camera device/capture menu.
+   * The capture itself arrives asynchronously on {@link onContinuityImport};
+   * false when the platform/native module cannot offer it at all.
+   */
+  requestContinuityImport(): Promise<boolean>
+  /**
+   * A photo captured on a nearby iPhone (png) or a Scan Documents result
+   * (pdf), base64. Returns an unsubscribe function.
+   */
+  onContinuityImport(handler: (payload: { kind: 'png' | 'pdf'; data: string }) => void): () => void
   /** Read pdf bytes. Only paths granted to this view are allowed */
   readFile(path: string): Promise<ArrayBuffer>
   /** one slice of a granted file, with the file's size so the reader loop

@@ -87,6 +87,15 @@ const desktopApi: DesktopApi = {
   getLanguage: () => ipcRenderer.invoke('app:get-language'),
   getNumberLocale: () => ipcRenderer.invoke('sheets:get-number-locale'),
   openSourcePath: (path: string) => ipcRenderer.invoke('home:open-path', path),
+  requestContinuityImport: () => ipcRenderer.invoke('continuity:request'),
+  onContinuityImport: (handler) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      payload: { kind: 'png' | 'pdf'; data: string },
+    ) => handler(payload)
+    ipcRenderer.on('continuity:imported', listener)
+    return () => ipcRenderer.removeListener('continuity:imported', listener)
+  },
   onLanguageChanged(handler) {
     const listener = (
       _event: Electron.IpcRendererEvent,

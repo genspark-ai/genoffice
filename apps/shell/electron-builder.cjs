@@ -594,6 +594,15 @@ const config = {
   },
   files: ['out/**'],
   extraResources: [
+    // macOS Continuity Camera helper (absent on other platforms)
+    ...(process.platform === 'darwin'
+      ? [
+          {
+            from: 'native/continuity-camera/build/Release/genoffice_continuity.node',
+            to: 'native/continuity-camera/genoffice_continuity.node',
+          },
+        ]
+      : []),
     {
       from: 'build/THIRD-PARTY-NOTICES.txt',
       to: 'THIRD-PARTY-NOTICES.txt',
@@ -736,6 +745,39 @@ const config = {
     extendInfo: {
       NSMicrophoneUsageDescription:
         'GenOffice records your narration when you record a slide show.',
+      // macOS localizes the menu items IT provides (the Continuity Camera
+      // submenu's Take Photo / Scan Documents / Add Sketch, the standard
+      // Services items) from the app bundle's declared localizations. A bundle
+      // that declares none is treated as English-only, so a Chinese UI grew an
+      // English submenu. Declaring the 23 languages the editors ship keeps the
+      // system wording in the user's language; each editor's own strings still
+      // come from its i18n tables.
+      CFBundleDevelopmentRegion: 'en',
+      CFBundleLocalizations: [
+        'en',
+        'zh-Hans',
+        'zh-Hant',
+        'ja',
+        'ko',
+        'fr',
+        'de',
+        'es',
+        'th',
+        'id',
+        'ru',
+        'ar',
+        'pt',
+        'it',
+        'pl',
+        'cs',
+        'nl',
+        'ms',
+        'he',
+        'hi',
+        'vi',
+        'tr',
+        'hu',
+      ],
     },
     notarize: true,
     extraResources: [

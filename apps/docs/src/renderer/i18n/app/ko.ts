@@ -542,6 +542,7 @@ export const ko = {
   appCut: '잘라내기',
   appCopy: '복사',
   appPaste: '붙여넣기',
+  appInsertFromDevice: 'iPhone 또는 iPad에서 가져오기…',
   appPastePlain: '텍스트만 붙여넣기',
   appPasteOptions: '붙여넣기 옵션',
   appPasteKeepSource: '원본 서식 유지',

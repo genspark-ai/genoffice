@@ -524,6 +524,7 @@ export const cs = {
   appCut: 'Vyjmout',
   appCopy: 'Kopírovat',
   appPaste: 'Vložit',
+  appInsertFromDevice: 'Importovat z iPhonu nebo iPadu…',
   appPastePlain: 'Vložit jako prostý text',
   appPasteOptions: 'Možnosti vložení',
   appPasteKeepSource: 'Zachovat zdrojové formátování',

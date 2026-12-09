@@ -764,6 +764,7 @@ export const he = {
   appTableBtn: 'טבלה',
   appRealExcelTable: 'טבלת Excel אמיתית',
   appGroupIllustrations: 'איורים',
+  appInsertFromDevice: 'ייבוא מ-iPhone או iPad…',
   appPictures: 'תמונות',
   appPictureTypes: 'PNG,‏ JPEG,‏ GIF',
   appShapes: 'צורות',

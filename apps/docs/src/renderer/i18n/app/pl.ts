@@ -530,6 +530,7 @@ export const pl = {
   appCut: 'Wytnij',
   appCopy: 'Kopiuj',
   appPaste: 'Wklej',
+  appInsertFromDevice: 'Importuj z iPhone’a lub iPada…',
   appPastePlain: 'Wklej jako zwykły tekst',
   appPasteOptions: 'Opcje wklejania',
   appPasteKeepSource: 'Zachowaj formatowanie źródłowe',

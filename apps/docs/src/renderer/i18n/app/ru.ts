@@ -526,6 +526,7 @@ export const ru = {
   appCut: 'Вырезать',
   appCopy: 'Копировать',
   appPaste: 'Вставить',
+  appInsertFromDevice: 'Импорт с iPhone или iPad…',
   appPastePlain: 'Вставить как обычный текст',
   appPasteOptions: 'Параметры вставки',
   appPasteKeepSource: 'Сохранить исходное форматирование',
