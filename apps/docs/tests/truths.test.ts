@@ -16,6 +16,8 @@ import {
   type SectionInfo,
   type SectionSettings,
   type TabStop,
+  effectiveCellBorders,
+  effectiveCellFill,
 } from '@genoffice/docx-engine'
 import {
   autoSpacingPt,
@@ -1097,11 +1099,16 @@ describe('executable Word truths (pure formulas over parsed props)', () => {
               case 'tableProps':
                 expect(blockAt(res.parsed, c.block!).table).toMatchObject(c.expect as object)
                 break
-              case 'cellProps':
-                expect(
-                  blockAt(res.parsed, c.block!).table!.rows[c.row!][c.cell as number],
-                ).toMatchObject(c.expect as object)
+              case 'cellProps': {
+                // the cell as Word shows it: its own shading and lines over its table style's
+                const cell = blockAt(res.parsed, c.block!).table!.rows[c.row!][c.cell as number]
+                expect({
+                  ...cell,
+                  fill: effectiveCellFill(cell),
+                  borders: effectiveCellBorders(cell),
+                }).toMatchObject(c.expect as object)
                 break
+              }
               case 'autofitCols': {
                 const model = blockAt(res.parsed, c.block!).table!
                 const avail = c.availTwips as number
