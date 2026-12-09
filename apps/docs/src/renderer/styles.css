@@ -4951,12 +4951,47 @@ th[data-rev-fmt] {
   display: none;
 }
 
+/* All Markup: a deleted picture is struck through and faded as deleted text
+   is, an inserted one underlined as inserted text is, in the author's ink */
+.doc-protected[data-block-rev] .doc-img-wrap::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+}
+
+.doc-protected[data-block-rev='del'] .doc-img-wrap {
+  opacity: 0.72;
+}
+
+.doc-protected[data-block-rev='del'] .doc-img-wrap::after {
+  top: 50%;
+  border-top: 2px solid var(--rev-del-ink, var(--docs-paper-rev-ink));
+}
+
+.doc-protected[data-block-rev='ins'] .doc-img-wrap::after {
+  bottom: -3px;
+  border-top: 2px solid var(--rev-ins-ink, var(--docs-paper-rev-ink));
+}
+
 /* a block deleted or inserted as a whole (a replaced figure): out of the
    flow where the view shows the document as accepted, or as rejected */
 .rev-display-none .doc-protected[data-block-rev='del'],
 .rev-display-simple .doc-protected[data-block-rev='del'],
 .rev-display-original .doc-protected[data-block-rev='ins'] {
   display: none;
+}
+
+/* the views that show the result plain draw a kept figure without its cue */
+.rev-display-none .doc-protected[data-block-rev] .doc-img-wrap::after,
+.rev-display-simple .doc-protected[data-block-rev] .doc-img-wrap::after,
+.rev-display-original .doc-protected[data-block-rev] .doc-img-wrap::after {
+  content: none;
+}
+
+.rev-display-original .doc-protected[data-block-rev='del'] .doc-img-wrap {
+  opacity: 1;
 }
 
 .rev-display-none .has-move-to,

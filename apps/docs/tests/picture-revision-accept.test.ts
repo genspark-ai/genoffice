@@ -15,6 +15,7 @@ import {
 import { blocksToPmDoc, pmDocToSavePlan, type PmNode } from '../src/renderer/editor/convert'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import { acceptAllRevisions, rejectAllRevisions } from '../src/renderer/editor/revisions'
+import { revisionAuthorCss } from '../src/renderer/editor/revision-filters'
 
 const DRAWING_RUN = IMAGE_PARAGRAPH_XML.replace(/^<w:p>/, '').replace(/<\/w:p>$/, '')
 const pictureParagraph = (kind: 'ins' | 'del', cx: string) =>
@@ -69,6 +70,22 @@ describe('a replaced figure under Accept All / Reject All', () => {
     expect(xml).toContain('cx="111111"')
     expect(xml).not.toContain('cx="222222"')
     expect(xml).not.toMatch(/<w:(?:ins|del)\b/)
+    editor.destroy()
+  })
+
+  it("marks the pictures for the Markup views, in their authors' ink", async () => {
+    const { editor } = await open()
+    const blocks = [...editor.view.dom.querySelectorAll<HTMLElement>('.doc-protected')]
+    expect(
+      blocks.map((b) => [b.dataset.blockRev, b.dataset.delAuthor, b.dataset.insAuthor]),
+    ).toEqual([
+      ['del', 'A', undefined],
+      ['ins', undefined, 'A'],
+    ])
+    // a second author's ink and the author filter reach the picture blocks too
+    const css = revisionAuthorCss(['X', 'A'], ['A'])
+    expect(css).toContain('.doc-protected[data-del-author="A"]{--docs-paper-rev-ink')
+    expect(css).toContain(`.doc-protected[data-block-rev='del'][data-del-author="A"]{display:none}`)
     editor.destroy()
   })
 })
