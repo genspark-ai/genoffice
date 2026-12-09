@@ -491,6 +491,7 @@ html.genoffice-popover-open .ribbon-tabs {
   flex: 1;
   min-height: 0;
   overflow: hidden;
+  contain: layout style paint;
 }
 
 .source-editor .cm-editor {
