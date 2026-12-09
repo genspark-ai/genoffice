@@ -135,14 +135,9 @@ export function thinkingShapeFor(model: string, protocol?: AiProtocol): Thinking
   if (/(^|\/)deep-?seek/.test(id)) {
     return { kind: 'openai-effort', levels: OPENAI_SIX_LEVELS }
   }
-  // MiniMax M3.1 takes the OpenAI effort field (platform.minimax.io
-  // text-generation guide, M3.1-Flash): low..max, and no `none` — effort
-  // none and thinking.type disabled both 400 because the model "requires
-  // adaptive thinking", so the vendor default (omitted field) is the only
-  // off. The plain M3 stays knobless until the vendor documents it: the
-  // guide names only M3.1-Flash, and the family rule below is that a row
-  // needs a documented (or live-probed) surface.
-  if (/(^|\/)minimax-m3\.1/.test(id)) {
+  // MiniMax M4 and M3.1-Flash always think. Omit the field for vendor
+  // defaults, or send one of the five supported effort levels.
+  if (id === 'minimax-m4' || /(^|\/)minimax-m3\.1/.test(id)) {
     return { kind: 'openai-effort', levels: ['low', 'medium', 'high', 'xhigh', 'max'] }
   }
   // Doc-only families (GLM, Doubao, Kimi, Hunyuan, Mistral) deliberately
