@@ -13,9 +13,11 @@ import {
   dissolveLoneMemberGroup,
   editGroupChildStroke,
   findGroupChild,
+  isSchemeFillPatch,
   setElementFill,
   strokePatchToModel,
   type GradientFillPatch,
+  type SchemeFillPatch,
   type StrokePatch,
   type TextElement,
 } from '@genoffice/pptx-engine'
@@ -25,6 +27,8 @@ import {
   requireFinite,
   requireGradientStops,
   requireHexColor,
+  requireSchemeColor,
+  requireSchemeShade,
   formatDiagram,
   resolveDiagram,
   resolveElement,
@@ -93,13 +97,16 @@ register({
   validate(op, ctx) {
     if (typeof op.fill === 'string') {
       if (op.fill !== 'none') requireHexColor(op.fill, 'setFill', 'fill')
+    } else if (isSchemeFillPatch(op.fill)) {
+      requireSchemeColor(op.fill, 'setFill', 'fill')
+      requireSchemeShade((op.fill as { color?: unknown }).color, 'setFill', 'fill.color')
     } else if (typeof op.fill === 'object' && op.fill !== null) {
       const grad = op.fill as { stops?: unknown; angle?: unknown }
       requireGradientStops(grad.stops, 'setFill')
       if (grad.angle !== undefined) requireFinite(grad.angle, 'setFill', 'angle')
     } else {
       throw new GuidedError(
-        'op "setFill" needs "fill": "none", a "#RRGGBB" color, or a gradient patch object.',
+        'op "setFill" needs "fill": "none", a "#RRGGBB" color, a gradient patch object, or a theme color { scheme, lumMod?, lumOff?, color }.',
       )
     }
     if (op.group) {
@@ -108,17 +115,23 @@ register({
       return
     }
     if (resolveDiagram(ctx, op)) {
-      if (typeof op.fill !== 'string' || op.fill === 'none')
+      // a theme-linked fill carries its resolved shade, which is what the diagram is drawn with
+      // (the link to the theme is not kept: a diagram stores a plain colour)
+      if (!isSchemeFillPatch(op.fill) && (typeof op.fill !== 'string' || op.fill === 'none'))
         throw diagramOnly('setFill', 'a solid fill colour')
       return
     }
     resolveElement(ctx, op, { types: ['text', 'shape'], allowPart: true })
   },
   apply(op, ctx): OpRecord {
-    const fill = op.fill as string | GradientFillPatch
+    const fill = op.fill as string | GradientFillPatch | SchemeFillPatch
     const diagram = resolveDiagram(ctx, op)
     if (diagram) {
-      if (!formatDiagram(ctx, op, diagram, { fill: fill as string })) {
+      if (
+        !formatDiagram(ctx, op, diagram, {
+          fill: isSchemeFillPatch(fill) ? fill.color : (fill as string),
+        })
+      ) {
         throw unchanged('setFill', diagram.el.id)
       }
       return { op, after: fill }
