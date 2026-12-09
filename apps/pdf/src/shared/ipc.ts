@@ -500,6 +500,12 @@ export interface TextEditInput {
       paragraph reflow places each line at its own x. Missing entries mean 0; ignored
       for fragment matches. */
   lineXOffsets?: number[]
+  /** Per-'\n'-line baseline y in PDF user space (y-up). When present the engine puts
+      line i on that baseline (x still origin.x + lineXOffsets[i]) instead of stepping
+      lineLeading down from origin.y, so a box whose paragraphs sit at different
+      spacings keeps each where the reflow placed it. A missing entry steps one
+      lineLeading below the previous line. Ignored for fragment matches. */
+  lineBaselines?: number[]
   /** Paragraph alignment, renderer-side metadata (preview rendering and draft reopen);
       the engine positions lines purely from origin + lineXOffsets */
   align?: 'left' | 'center' | 'right'
@@ -547,6 +553,10 @@ export interface TextInsertInput {
 export interface TextEditValidation {
   /** null = the edit would apply; string = reason it would be skipped */
   reason: string | null
+  /** The engine's own reading of the matched run, when the edit's text could not
+      read some of its glyphs (U+0000 or dropped); the editor repairs its draft from
+      it (repairUnread) before anything is typed, so the edit then matches as is */
+  engineText?: string
   /** Ink bounds [x1,y1,x2,y2] of the matched text objects (PDF user space). The renderer's
       edit rect is a pdf.js layout box (font metrics); glyph ink can poke out of it, so the
       preview cover must use the engine's real bounds or remnants of the old run show through */

@@ -9,6 +9,7 @@ import {
   shiftPendingEdit,
 } from '../src/renderer/text-edit-preview'
 import type { LocalTextEdit } from '../src/renderer/text-edit-preview'
+import { paragraphsFromCommit } from '../src/renderer/text-wrap'
 
 const block: TextBlock = {
   rect: [50, 676, 250, 712],
@@ -31,6 +32,36 @@ describe('blockMoveInput', () => {
     expect(input.newText).toBe('first line\nsecond line\nthird')
     expect(input.oldText).toBe(input.blockSource)
     expect(input.align).toBeUndefined()
+  })
+})
+
+describe('blockMoveInput on a box of several paragraphs', () => {
+  /** A bullet item whose continuation hangs 12pt in, then a second item */
+  const list: TextBlock = {
+    rect: [50, 664, 250, 712],
+    fontSize: 10,
+    lineHeight: 12,
+    align: 'left',
+    lines: [
+      { text: '• First item runs', y: 700, rect: [50, 698, 200, 712], fontSize: 10 },
+      { text: 'onto a second line', y: 688, rect: [62, 686, 210, 700], fontSize: 10 },
+      { text: '• Second item', y: 670, rect: [50, 668, 160, 682], fontSize: 10 },
+    ],
+    breaks: [2],
+  }
+
+  it("records each line's own x, so the moved box reopens with its indents", () => {
+    const input = blockMoveInput(0, list, [5, -30])
+    expect(input.lineXOffsets).toEqual([0, 12, 0])
+    expect(input.lineBaselines).toEqual([670, 658, 640])
+    // what reopening the pending move rebuilds: the hanging line keeps its 12pt
+    const paras = paragraphsFromCommit(
+      input.blockSource!,
+      input.newText,
+      input.lineBaselines,
+      input.lineXOffsets,
+    )
+    expect(paras?.[0]?.lines.map((l) => l.x)).toEqual([0, 12])
   })
 })
 
@@ -267,5 +298,79 @@ describe('patchPendingEdits', () => {
     expect(patchPendingEdits([mk('a'), mk('b')], mk('a', 'A'), new Set(['b']), 'replace')).toEqual([
       mk('a', 'A'),
     ])
+  })
+})
+
+describe('a box of several paragraphs', () => {
+  const address: TextBlock = {
+    rect: [50, 668, 250, 712],
+    fontSize: 12,
+    lineHeight: 14,
+    align: 'left',
+    lines: [
+      { text: 'Jane Doe', y: 700, rect: [50, 697, 120, 712], fontSize: 12 },
+      { text: '12 Long Street', y: 686, rect: [50, 683, 160, 698], fontSize: 12 },
+      { text: 'Springfield', y: 672, rect: [50, 669, 140, 684], fontSize: 12 },
+    ],
+    breaks: [1, 2],
+  }
+
+  it('moves with its hard breaks and each line on its own baseline', () => {
+    const input = blockMoveInput(0, address, [5, -30])
+    expect(input.oldText).toBe('Jane Doe\n12 Long Street\nSpringfield')
+    expect(input.blockSource).toBe(input.oldText)
+    expect(input.lineBaselines).toEqual([670, 656, 642])
+    expect(input.lineBaselines![0]).toBe(input.origin![1])
+  })
+
+  it('a block without breaks moves exactly as before', () => {
+    expect('lineBaselines' in blockMoveInput(0, block, [5, -30])).toBe(false)
+  })
+
+  it('carries its baselines along a second move', () => {
+    const te: LocalTextEdit = {
+      id: 'a',
+      input: blockMoveInput(0, address, [0, -30]),
+      moveBy: [0, -30],
+    }
+    const shifted = shiftPendingEdit(te, address, [5, -10])
+    expect(shifted.input.origin).toEqual([55, 660])
+    expect(shifted.input.lineBaselines).toEqual([660, 646, 632])
+    expect(te.input.lineBaselines).toEqual([670, 656, 642])
+  })
+
+  it('an edit that owns the box is matched by its text with the breaks', () => {
+    const te: LocalTextEdit = {
+      id: 'l',
+      input: {
+        pageIndex: 0,
+        rect: [50, 668, 250, 712],
+        oldText: 'Jane Doe 12 Long Street Springfield',
+        newText: 'x',
+        fontSize: 12,
+      },
+    }
+    expect(editCarriesBlock(te, address)).toBe(true)
+  })
+
+  it('a rewrite landing on a moved box keeps its baselines in the moved frame', () => {
+    const moved: LocalTextEdit = {
+      id: 'm',
+      input: blockMoveInput(0, address, [0, -30]),
+      moveBy: [0, -30],
+    }
+    const res = resolveTextEdit([moved], {
+      pageIndex: 0,
+      rect: [...address.rect],
+      oldText: 'Jane Doe\n12 Long Street\nSpringfield',
+      newText: 'Jane\n12 Long Street\nSpringfield',
+      fontSize: 12,
+      origin: [50, 700],
+      lineLeading: 14,
+      lineBaselines: [700, 686, 672],
+      blockSource: 'Jane\n12 Long Street\nSpringfield',
+    })
+    expect('input' in res && res.input.origin).toEqual([50, 670])
+    expect('input' in res && res.input.lineBaselines).toEqual([670, 656, 642])
   })
 })

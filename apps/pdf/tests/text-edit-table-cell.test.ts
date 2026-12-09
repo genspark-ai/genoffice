@@ -105,6 +105,23 @@ describe('editing one cell of a row drawn as one text object', () => {
     cellsAfter.forEach((x, i) => expect(x).toBeCloseTo(cellsBefore[i]!, 1))
   })
 
+  it('edits the cell it was asked for when two cells read the same', async () => {
+    // Unit price and Amount both read "$5.00": the edit on Amount must not land on
+    // the first "$5.00" of the object
+    const before = await rowInOneObject(['1', '$5.00', '$5.00'])
+    const result = await applyTextEdits(before, [
+      {
+        pageIndex: 0,
+        rect: await cellRect(before, 2),
+        oldText: '$5.00',
+        newText: '$7.50',
+        fontSize: 14,
+      },
+    ])
+    expect(result.skipped).toEqual([])
+    expect((await layout(result.bytes)).chars.map((c) => c.ch).join('')).toBe('1$5.00$7.50')
+  })
+
   it('deletes one cell without moving the others', async () => {
     const before = await rowInOneObject(['1', '$5.00', '$7.00'])
     const cellsBefore = cellStarts((await layout(before)).chars)

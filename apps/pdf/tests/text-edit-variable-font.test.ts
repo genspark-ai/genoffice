@@ -382,3 +382,66 @@ describe('a kept object that draws its own trailing space', () => {
     expect(await originOf(result.bytes, 'p')).toBeCloseTo(was!, 1)
   })
 })
+
+/** A box of stacked lines, one text object per line, each in its own face */
+async function linesIn(lines: { ps: string; text: string; y: number }[]) {
+  const doc = await PDFDocument.create()
+  const page = doc.addPage([595, 842])
+  const ctx = doc.context
+  for (const [i, { ps, text }] of lines.entries())
+    page.node.setFontDictionary(PDFName.of(`F${i}`), await embedFace(ctx, ps, text))
+  const ops = lines.map(({ text, y }, i) => `BT /F${i} 14 Tf 50 ${y} Td (${text}) Tj ET`)
+  page.node.set(PDFName.of('Contents'), ctx.register(ctx.flateStream(ops.join('\n'))))
+  vi.mocked(subsetTtf).mockClear()
+  return doc.save({ useObjectStreams: false })
+}
+
+describe('a box whose lines are in different faces', () => {
+  // "Bill to" SemiBold leads the box (the rebuild anchor) over a Regular address
+  const billTo = () =>
+    linesIn([
+      { ps: 'MonaspaceNeon-SemiBold', text: 'Bill to', y: 700 },
+      { ps: 'MonaspaceNeon-Regular', text: 'Jane Example', y: 683 },
+    ])
+  const boxEdit = (newText: string, extra: Partial<TextEditInput> = {}): TextEditInput => ({
+    pageIndex: 0,
+    rect: [45, 678, 200, 714],
+    oldText: 'Bill to Jane Example',
+    newText,
+    fontSize: 14,
+    origin: [50, 700],
+    lineLeading: 17,
+    ...extra,
+  })
+  const apply = async (edit: TextEditInput) => {
+    const result = await applyTextEdits(await billTo(), [edit])
+    expect(result.skipped).toEqual([])
+    return result.bytes
+  }
+
+  it('saves an edited address line in its own face, not the heading above', async () => {
+    const bytes = await apply(boxEdit('Bill to\nJane Sample'))
+    expect(await faceDrawing(bytes, 'Sample')).toBe('MonaspaceNeon-Regular')
+    expect(await faceDrawing(bytes, 'Bill')).toBe('MonaspaceNeon-SemiBold')
+  })
+
+  it('keeps each line in its own face when the box is redrawn whole', async () => {
+    // a size for the whole box takes the full-redraw path
+    const bytes = await apply(boxEdit('Bill to\nJane Sample', { newFontSize: 14 }))
+    expect(await faceDrawing(bytes, 'Sample')).toBe('MonaspaceNeon-Regular')
+    expect(await faceDrawing(bytes, 'Bill')).toBe('MonaspaceNeon-SemiBold')
+  })
+
+  it('keeps each word in its own face when a narrower box re-wraps the lines', async () => {
+    // the width handles: "to" leaves the heading's line for the address's
+    const bytes = await apply(boxEdit('Bill\nto Jane Example', { newFontSize: 14 }))
+    expect(await faceDrawing(bytes, 'Bill')).toBe('MonaspaceNeon-SemiBold')
+    expect(await faceDrawing(bytes, 'to')).toBe('MonaspaceNeon-SemiBold')
+    expect(await faceDrawing(bytes, 'Jane')).toBe('MonaspaceNeon-Regular')
+  })
+
+  it('draws the whole box in the face the user picks for it', async () => {
+    const bytes = await apply(boxEdit('Bill to\nJane Example', { newBold: true }))
+    expect(await faceDrawing(bytes, 'Jane')).not.toBe('MonaspaceNeon-Regular')
+  })
+})
