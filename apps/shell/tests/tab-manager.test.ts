@@ -704,6 +704,29 @@ describe('closing tabs', () => {
     }
   })
 
+  it('resolves no active docs renderer once the window closed under an active docs tab', () => {
+    manager.openDocsTab('/tmp/report.docx')
+    const docsView = lastCreatedView(createDocsView)
+    const resolve = setActiveDocsResolver.mock.calls.at(-1)![0] as () => unknown
+    expect(resolve()).toBe(docsView.webContents)
+
+    shellWindow.isDestroyed.mockReturnValue(true)
+    for (const [event, handler] of shellWindow.on.mock.calls) {
+      if (event === 'closed') (handler as () => void)()
+    }
+
+    expect(() => resolve()).not.toThrow()
+    expect(resolve()).toBeNull()
+  })
+
+  it('resolves no active docs renderer once its webContents is destroyed', () => {
+    manager.openDocsTab('/tmp/report.docx')
+    const docsView = lastCreatedView(createDocsView)
+    const resolve = setActiveDocsResolver.mock.calls.at(-1)![0] as () => unknown
+    docsView.webContents.isDestroyed.mockReturnValue(true)
+    expect(resolve()).toBeNull()
+  })
+
   it('tears down the docs bookkeeping, then destroys the docs renderer on close', async () => {
     const id = manager.openDocsTab()
     const view = lastCreatedView(createDocsView)

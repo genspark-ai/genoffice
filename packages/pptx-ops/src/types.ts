@@ -1,4 +1,4 @@
-import type { NamedAction } from '@genoffice/pptx-engine'
+import type { NamedAction, SchemeColorSpec } from '@genoffice/pptx-engine'
 
 // Edit payload types shared by the op layer and the slides app IPC surface.
 
@@ -11,6 +11,8 @@ export interface EditRun {
   fontSize?: number
   fontFamily?: string
   color?: string
+  /** A theme colour picked in the editor; `color` is the shade it shows */
+  colorScheme?: SchemeColorSpec
   /** Strikethrough (DOM-authoritative boolean, like bold/italic/underline) */
   strike?: boolean
   /** Super/subscript baseline % (positive = superscript; 0 = none, used to disable explicitly) */

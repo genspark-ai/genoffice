@@ -25,6 +25,10 @@
   /* content-side constants: pages are paper, page overlays sit on paper —
    * these never follow the theme */
   --pdf-paper: #fff;
+  /* night mode is a screen-only inversion of the page, the same in both themes */
+  --pdf-night-paper: #000;
+  --pdf-night-workspace: #1e1e1e;
+  --pdf-night-shadow-page: 0 1px 4px rgb(0 0 0 / 55%);
   --pdf-on-accent: #fff;
   --pdf-select: #c43e1c;
   --pdf-select-glow: rgb(196 62 28 / 90%);
@@ -1188,16 +1192,23 @@ button {
 }
 
 /* Night reading: invert only the page bitmap; overlays (markup/form/drawing) are separate in the DOM */
-.pdf-night .pdf-page-content canvas {
+.pdf-night .pdf-page-content canvas,
+.pdf-night .pdf-thumb-box > canvas,
+.pdf-night .pdf-thumb-livepreview {
   filter: invert(1) hue-rotate(180deg);
 }
 
-.pdf-night {
-  background: #1e1e1e;
+.pdf-scroll.pdf-night {
+  background: var(--pdf-night-workspace);
 }
 
 .pdf-night .pdf-page {
-  box-shadow: 0 1px 4px rgb(0 0 0 / 55%);
+  background: var(--pdf-night-paper);
+  box-shadow: var(--pdf-night-shadow-page);
+}
+
+.pdf-night .pdf-thumb-box {
+  background: var(--pdf-night-paper);
 }
 
 .pdf-sign-drop {
@@ -3309,6 +3320,17 @@ button {
 }
 
 .pdf-night .pdf-page-livepreview {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+/* Pending text edits are page content drawn in DOM, so they invert with the page */
+.pdf-night .pdf-textedit-cover,
+.pdf-night .pdf-textedit-preview,
+.pdf-night .pdf-textedit-input,
+.pdf-night .pdf-textedit-ghost,
+.pdf-night .pdf-textinsert-preview,
+.pdf-night .pdf-textinsert-placement-preview,
+.pdf-night .pdf-textblock-ghost {
   filter: invert(1) hue-rotate(180deg);
 }
 

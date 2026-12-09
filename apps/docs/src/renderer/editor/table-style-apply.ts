@@ -1,6 +1,7 @@
 import { Extension } from '@tiptap/core'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { Plugin, type Command, type Transaction } from '@tiptap/pm/state'
+import { AttrStep } from '@tiptap/pm/transform'
 import { TableMap, isInTable, selectedRect } from '@tiptap/pm/tables'
 import {
   styledCell,
@@ -72,6 +73,7 @@ export function restyleTableCells(
           col: area.left,
           span: area.right - area.left,
           cols: map.width,
+          bandSize: (table.attrs.tblRowBandSize as number | null) ?? undefined,
         })
     const next = {
       styleFill: styled?.fill ?? null,
@@ -154,6 +156,55 @@ export function styleTableAt(
   return styled ? restyleTableCells(tr, styled, pos + 1, styleId ? display : undefined) : tr
 }
 
+/** the tables the transactions changed something in, by position in `doc` */
+function touchedTables(trs: readonly Transaction[], doc: PmNode): Map<number, PmNode> {
+  const found = new Map<number, PmNode>()
+  trs.forEach((tr, t) => {
+    tr.steps.forEach((step, s) => {
+      const now = (pos: number, assoc: number) => {
+        let at = tr.mapping.slice(s + 1).map(pos, assoc)
+        for (let i = t + 1; i < trs.length; i++) at = trs[i]!.mapping.map(at, assoc)
+        return at
+      }
+      const visit = (from: number, to: number) =>
+        doc.nodesBetween(now(from, -1), Math.min(doc.content.size, now(to, 1)), (node, pos) => {
+          if (node.type.name === 'docTable') found.set(pos, node)
+          return !node.isTextblock
+        })
+      // an AttrStep has an empty map
+      if (step instanceof AttrStep) visit(step.pos, step.pos + 1)
+      else step.getMap().forEach((_from, _to, from, to) => visit(from, to))
+    })
+  })
+  return found
+}
+
+function tableBefore(trs: readonly Transaction[], oldDoc: PmNode, pos: number): PmNode | null {
+  let at = pos
+  for (let i = trs.length - 1; i >= 0; i--) at = trs[i]!.mapping.invert().map(at, -1)
+  return at <= oldDoc.content.size ? oldDoc.nodeAt(at) : null
+}
+
+/**
+ * The table has the rows, cells and attributes it had: only cell content
+ * changed, which a style's look does not depend on. Unchanged nodes and
+ * attributes are the same objects, so typing in a cell costs a pointer per cell.
+ */
+function sameShape(table: PmNode, before: PmNode | null): boolean {
+  if (!before || before.type !== table.type || before.attrs !== table.attrs) return false
+  if (before.childCount !== table.childCount) return false
+  for (let r = 0; r < table.childCount; r++) {
+    const row = table.child(r)
+    const was = before.child(r)
+    if (row === was) continue
+    if (row.attrs !== was.attrs || row.childCount !== was.childCount) return false
+    for (let c = 0; c < row.childCount; c++) {
+      if (row.child(c).attrs !== was.child(c).attrs) return false
+    }
+  }
+  return true
+}
+
 declare module '@tiptap/core' {
   interface Storage {
     tableStyleLayer: TableStyleLayerStorage
@@ -187,23 +238,13 @@ export const TableStyleLayerExtension = Extension.create<object, TableStyleLayer
           const lookup = storage.lookup
           if (!lookup) return null
           if (!trs.some((tr) => tr.docChanged && tr.getMeta('addToHistory') !== false)) return null
-          const before = new Set<PmNode>()
-          oldState.doc.descendants((node) => {
-            if (node.type.name === 'docTable') {
-              before.add(node)
-              return false
-            }
-            return true
-          })
           let tr = newState.tr
-          newState.doc.descendants((node, pos) => {
-            if (node.type.name !== 'docTable') return true
-            if (before.has(node)) return false
+          for (const [pos, table] of touchedTables(trs, newState.doc)) {
+            if (sameShape(table, tableBefore(trs, oldState.doc, pos))) continue
             // a table whose style went loses the style's layer too
-            const styleId = node.attrs.tblStyleId as string | null
-            tr = restyleTableCells(tr, node, pos + 1, styleId ? lookup(styleId) : undefined)
-            return false
-          })
+            const styleId = table.attrs.tblStyleId as string | null
+            tr = restyleTableCells(tr, table, pos + 1, styleId ? lookup(styleId) : undefined)
+          }
           return tr.docChanged ? tr : null
         },
       }),

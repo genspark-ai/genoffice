@@ -137,6 +137,8 @@ import {
   markAnalyticsFirstLaunchSent,
 } from './analytics'
 import type { Analytics, AnalyticsKeys } from './analytics'
+import { resolveGskAppId } from './gsk-app-id'
+import { setGskAppId } from '@genoffice/ai-provider'
 import {
   LAST_RUN_VERSION_KEY,
   STAR_PROMPT_KEY,
@@ -7732,6 +7734,13 @@ app.whenReady().then(async () => {
   // off the startup path: a symlink / registry write nobody is waiting for
   setTimeout(() => installCliLinkBestEffort(APP_SETTINGS_PATH()), 3000)
   initAnalytics()
+  setGskAppId(
+    resolveGskAppId(
+      app.isPackaged,
+      () => JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8')),
+      process.env,
+    ),
+  )
   analytics.track('app_launch')
   startSheetsCaptureServer()
   // Register the docs renderer bridge listeners before the MCP server can take

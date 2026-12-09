@@ -24,6 +24,10 @@
  * Official release jobs inject it through extraMetadata so the endpoint stays
  * out of source. Without it, font download prompts/catalog entries are hidden;
  * users can still install local font files.
+ *
+ * GENOFFICE_GSK_APP_ID — the app id official packages send to the Genspark
+ * model proxy as X-Genspark-App, injected through extraMetadata. Without it
+ * the header is not sent.
  */
 
 // Buffer comes from node:buffer, not the global: this file is evaluated
@@ -53,6 +57,7 @@ const fontCdnUrl = normalizeHttpsBaseUrl(
   'GENOFFICE_FONT_CDN_URL',
   process.env.GENOFFICE_FONT_CDN_URL,
 )
+const gskAppId = (process.env.GENOFFICE_GSK_APP_ID || '').trim()
 
 // GENOFFICE_MAC_X64=1 — opt into packaging the Intel (x64) dmg/zip alongside
 // arm64. Off by default: Intel packages must only ever ship signed with the
@@ -974,6 +979,7 @@ if (ga4MeasurementId && ga4ApiSecret) {
   }
 }
 if (fontCdnUrl) extraMetadata.genofficeFontCdn = { baseUrl: fontCdnUrl }
+if (gskAppId) extraMetadata.genofficeGskApp = { id: gskAppId }
 if (Object.keys(extraMetadata).length) config.extraMetadata = extraMetadata
 
 module.exports = config

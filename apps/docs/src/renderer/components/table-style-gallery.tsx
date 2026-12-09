@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   BUILT_IN_TABLE_STYLES,
+  styledCell,
   type BuiltInTableStyleGroup,
   type CellBorder,
   type StyleInfo,
@@ -63,10 +64,19 @@ export function TableStyleThumb({
       bold: !!(cond?.bold ?? display?.wholeTable?.bold),
     }
   }
+  const at = (row: number, col: number) => ({ row, rows: ROWS, col, span: 1, cols: COLS })
+  const drawn = (line: CellBorder | undefined) =>
+    line && line.style !== 'none' && line.style !== 'nil' ? line : undefined
+  const own = (row: number, col: number, side: 'top' | 'right' | 'bottom' | 'left') =>
+    row < 0 || col < 0 ? undefined : drawn(styledCell(display, look, at(row, col)).borders?.[side])
+  const weight = (line: CellBorder) => (line.style === 'double' ? 1000 : 0) + (line.szEighths ?? 4)
+  // both cells of a shared edge may be given a line there (a header's underline,
+  // a total row's double top): the heavier shows, as in the collapsed table
+  const shared = (before: CellBorder | undefined, after: CellBorder | undefined) =>
+    before && after ? (weight(after) > weight(before) ? after : before) : (before ?? after)
   for (let row = 0; row < ROWS; row++) {
     for (let col = 0; col < COLS; col++) {
-      const at = { row, rows: ROWS, col, span: 1, cols: COLS }
-      const { fill, borders } = styledCellWithLines(display, look, at)
+      const { fill, borders } = styledCellWithLines(display, look, at(row, col))
       const x = col * CELL_W
       const y = row * CELL_H
       const key = `${row}-${col}`
@@ -100,8 +110,13 @@ export function TableStyleThumb({
       if (row === ROWS - 1) edges.push(['bottom', x, y + CELL_H, x + CELL_W, y + CELL_H])
       if (col === COLS - 1) edges.push(['right', x + CELL_W, y, x + CELL_W, y + CELL_H])
       for (const [side, x1, y1, x2, y2] of edges) {
-        const line = borders?.[side]
-        if (!line || line.style === 'none' || line.style === 'nil') continue
+        const line =
+          (side === 'top'
+            ? shared(own(row - 1, col, 'bottom'), own(row, col, 'top'))
+            : side === 'left'
+              ? shared(own(row, col - 1, 'right'), own(row, col, 'left'))
+              : undefined) ?? drawn(borders?.[side])
+        if (!line) continue
         const stroke = lineStroke(line)
         const color = hex(line.color, INK)
         const offsets = stroke.double ? [-0.9, 0.9] : [0]
@@ -142,6 +157,8 @@ interface GalleryEntry {
   name: string
   group: BuiltInTableStyleGroup | 'custom'
   display: TableStyleDisplay | undefined
+  /** false while a built-in style's definition is still being read */
+  ready: boolean
 }
 
 const GROUP_LABELS: Record<GalleryEntry['group'], StringKey> = {
@@ -189,26 +206,39 @@ export function TableStyleGallery({
   }, [themeColors])
 
   const entries = useMemo<GalleryEntry[]>(() => {
-    const builtInIds = new Set(BUILT_IN_TABLE_STYLES.map((style) => style.styleId))
-    const custom = [...(styles?.values() ?? [])]
+    const tableStyles = [...(styles?.values() ?? [])].filter((info) => info.type === 'table')
+    // Word knows a built-in style by its name: a document from another Word
+    // language or another app can carry it under a different id
+    const byName = new Map(tableStyles.map((info) => [info.name.toLowerCase(), info]))
+    const builtIn = BUILT_IN_TABLE_STYLES.map((style) => {
+      const own =
+        tableStyles.find((info) => info.styleId === style.styleId) ??
+        byName.get(style.name.toLowerCase())
+      return {
+        styleId: own?.styleId ?? style.styleId,
+        name: style.name,
+        group: style.group,
+        // a style the document already has is previewed as the document defines it
+        display: own?.tableDisplay ?? builtIns?.get(style.styleId)?.tableDisplay,
+        ready: !!own || !!builtIns,
+      }
+    })
+    const taken = new Set(builtIn.map((entry) => entry.styleId))
+    const custom = tableStyles
       .filter(
         (info) =>
-          info.type === 'table' && info.styleId !== 'TableNormal' && !builtInIds.has(info.styleId),
+          !taken.has(info.styleId) &&
+          !info.isDefault &&
+          info.styleId !== 'TableNormal' &&
+          info.name.toLowerCase() !== 'normal table',
       )
       .map((info) => ({
         styleId: info.styleId,
         name: info.name,
         group: 'custom' as const,
         display: info.tableDisplay,
+        ready: true,
       }))
-    const builtIn = BUILT_IN_TABLE_STYLES.map((style) => ({
-      styleId: style.styleId,
-      name: style.name,
-      group: style.group,
-      // a style the document already has is previewed as the document defines it
-      display:
-        styles?.get(style.styleId)?.tableDisplay ?? builtIns?.get(style.styleId)?.tableDisplay,
-    }))
     return [...custom, ...builtIn]
   }, [styles, builtIns])
 
@@ -227,6 +257,7 @@ export function TableStyleGallery({
       data-tip={entry.name}
       aria-label={entry.name}
       aria-pressed={entry.styleId === activeStyleId}
+      disabled={!entry.ready}
       onClick={() => {
         onPick(entry.styleId)
         onOpenChange(false)

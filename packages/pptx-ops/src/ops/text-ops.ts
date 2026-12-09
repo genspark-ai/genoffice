@@ -35,6 +35,7 @@ import {
   type ParagraphFormatPatch,
   type TextBody,
   type TextElement,
+  resolveSchemePick,
 } from '@genoffice/pptx-engine'
 import type { EditParagraph } from '../types'
 import {
@@ -51,7 +52,7 @@ import {
   requireFinite,
   requireHexColor,
   requireSchemeColor,
-  requireSchemeShade,
+  requireRunColorSchemes,
   requireLinkTarget,
   resolveDiagram,
   resolveElement,
@@ -179,6 +180,7 @@ register({
       }
       if (p?.bullet === 'blip') requireBulletImageFormat('setText', p.bulletImage?.ext)
     }
+    requireRunColorSchemes(op.paragraphs, 'setText')
     if (op.group) {
       const { index, slide } = resolveSlide(ctx, op)
       resolveGroup(op, index, slide.elements)
@@ -320,12 +322,11 @@ register({
     }
     if (font.colorScheme !== undefined) {
       requireSchemeColor(font.colorScheme, 'setFont', 'font.colorScheme')
-      if (font.color === undefined) {
+      if (font.color !== undefined) {
         throw new GuidedError(
-          'op "setFont": "font.colorScheme" needs "font.color" (the resolved #RRGGBB shade) beside it.',
+          'op "setFont": pass "font.color" or "font.colorScheme", not both; a theme color\'s shade is worked out from the slide\'s theme.',
         )
       }
-      requireSchemeShade(font.color, 'setFont', 'font.color')
     }
     if (font.color !== undefined) requireHexColor(font.color, 'setFont', 'font.color')
     if (font.cap !== undefined && !['none', 'small', 'all'].includes(font.cap as string)) {
@@ -424,7 +425,6 @@ register({
         ['italic', taken],
         ['underline', taken],
         ['color', taken],
-        // a theme-linked colour: the diagram is drawn with the resolved 'color' beside it
         ['colorScheme', taken],
         ['fontFamily', taken],
         ['fontSizePt', (v) => Math.abs((v as number) - (now.fontSizePt ?? (v as number))) <= 0.01],
@@ -457,7 +457,19 @@ register({
     resolveElement(ctx, op)
   },
   apply(op, ctx): OpRecord {
-    const { fontSizeStep, ...font } = op.font as ElementFontPatch & { fontSizeStep?: FontSizeStep }
+    const { fontSizeStep, ...picked } = op.font as ElementFontPatch & {
+      fontSizeStep?: FontSizeStep
+    }
+    const font: ElementFontPatch = picked.colorScheme
+      ? {
+          ...picked,
+          color: resolveSchemePick(
+            ctx.opened.archive,
+            resolveSlide(ctx, op).slide,
+            picked.colorScheme,
+          ),
+        }
+      : picked
     const diagram = resolveDiagram(ctx, op)
     if (diagram) {
       // what the runs of its points can say; the size is the layout's, which fits the text

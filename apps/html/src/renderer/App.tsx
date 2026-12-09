@@ -900,7 +900,10 @@ export default function App() {
           prev.line === c.line && prev.col === c.col && prev.pos === c.pos ? prev : c,
         )
       }
-      if (viewRef.current === 'source' && textRef.current.length >= LARGE_HTML_CHARS) {
+      if (
+        viewRef.current === 'source' &&
+        (c.contentLength ?? textRef.current.length) >= LARGE_HTML_CHARS
+      ) {
         if (selectedSidRef.current !== null) selectSid(null, { toPreview: false })
         return
       }
@@ -1193,10 +1196,10 @@ export default function App() {
 
   const startPresent = useCallback(
     (kind: PresentKind) => {
+      // html-preview:// is presented as it stands, and Source view skips the debounced push
+      flushPending()
+      pushPreview(textRef.current)
       if (kind === 'newTab') {
-        // the new tab reads html-preview:// as it stands: land pending pokes and the debounced push first
-        flushPending()
-        pushPreview(textRef.current)
         void window.htmlApi.presentInNewTab(path?.split(/[\\/]/).pop() ?? '')
         return
       }

@@ -374,9 +374,7 @@ export const ja = {
   // Home · AI
   ribbonAiAssistantTip: 'AI アシスタントを開く',
   // Table Design
-  ribbonRemoveTableStyleTip: '表のスタイルを削除',
   ribbonNoStyle: 'スタイルなし',
-  ribbonApplyTableStyleTip: '表のスタイル {name} を適用',
   ribbonGroupTableStyles: '表のスタイル',
   ribbonGroupShading: '網かけ',
   ribbonAllBorders: 'すべての罫線',

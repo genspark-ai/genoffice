@@ -79,7 +79,12 @@ import {
   type SlideTransitionVariant,
   type StrokePatch,
 } from './generate'
-import { schemeClrNodeXml, type SchemeColorSpec } from './scheme-color'
+import {
+  LINKABLE_SCHEME_SLOTS,
+  schemeClrNodeXml,
+  themeShadeMods,
+  type SchemeColorSpec,
+} from './scheme-color'
 import {
   GLOW_SAT_MOD,
   has3dPatch,
@@ -110,7 +115,7 @@ import { stripStaleEmbeddedFonts } from './embedded-fonts'
 import { placeConnectorsGluedTo, unglueConnectorsFrom } from './connector-follow'
 import { patchObjectBlock } from './member-block'
 import { canGroupElement, ensureCreationId, matchesElementRef } from './identity'
-import { listMasterParts, parseMasterPart } from './master-edit'
+import { isMasterPartPath, listMasterParts, parseMasterPart, partTheme } from './master-edit'
 import type {
   EmuRect,
   Fill,
@@ -355,6 +360,7 @@ export {
   LINKABLE_SCHEME_SLOTS,
   schemeClrNodeXml,
   schemeFillXml,
+  themeShadeMods,
   type SchemeColorSpec,
 } from './scheme-color'
 export {
@@ -460,7 +466,7 @@ export {
   type MasterTextStyles,
 } from './placeholder'
 export { resolveFontRef } from './theme'
-import { applyColorMods } from './color'
+import { applyColorMods, hexLuminance, resolveColorNode } from './color'
 export { resolveColorNode, applyColorMods } from './color'
 export {
   parseChartXml,
@@ -2456,21 +2462,55 @@ function mirrorEffects(el: SlideElement, patch: EffectsPatch): void {
   }
 }
 
-/**
- * A theme-linked solid fill: the slot and shade modifiers are written as a
- * schemeClr node, `color` is the resolved colour the model shows until the next read.
- */
-export interface SchemeFillPatch extends SchemeColorSpec {
-  color: string
+/** A theme-linked solid fill: written as a schemeClr node, shown as the slide's theme resolves it. */
+export type SchemeFillPatch = SchemeColorSpec
+
+/** The #RRGGBB a theme pick shows on this slide: its slot through the colour map, then the shade. */
+export function resolveSchemePick(
+  archive: PackageArchive,
+  slide: Slide,
+  spec: SchemeColorSpec,
+): string {
+  schemeClrNodeXml(spec)
+  const theme = isMasterPartPath(slide.path)
+    ? partTheme(archive, slide.path)
+    : slideThemeContext(archive, slide.path, archive.readText(slide.path) ?? '').theme
+  const mod = (v: number | undefined) => (v === undefined ? undefined : { '@_val': String(v) })
+  const hex = resolveColorNode(
+    {
+      'a:schemeClr': {
+        '@_val': spec.scheme,
+        'a:lumMod': mod(spec.lumMod),
+        'a:lumOff': mod(spec.lumOff),
+      },
+    },
+    theme,
+  )
+  if (!hex) throw new Error(`the theme of this slide has no colour for "${spec.scheme}"`)
+  return hex.slice(0, 7).toUpperCase()
 }
 
-const RESOLVED_HEX = /^#?[0-9a-f]{6}$/i
+export interface ThemePaletteCell extends SchemeColorSpec {
+  /** #RRGGBB the cell shows on this slide */
+  hex: string
+}
 
-/** The resolved #RRGGBB shade a theme-linked pick must carry; refused before anything changes. */
-function assertResolvedHex(color: unknown, what: string): void {
-  if (typeof color !== 'string' || !RESOLVED_HEX.test(color)) {
-    throw new Error(`${what} needs color, the resolved #RRGGBB shade`)
-  }
+/** PowerPoint's theme colour grid for this slide: the ten slots, then five shade rows. */
+export function themePalette(archive: PackageArchive, slide: Slide): ThemePaletteCell[][] {
+  const base = LINKABLE_SCHEME_SLOTS.map((scheme) => ({
+    scheme,
+    hex: resolveSchemePick(archive, slide, { scheme }),
+  }))
+  const shades = base.map((b) => themeShadeMods(hexLuminance(b.hex)))
+  return [
+    base,
+    ...[0, 1, 2, 3, 4].map((row) =>
+      base.map((b, col) => {
+        const spec = { scheme: b.scheme, ...shades[col]![row] }
+        return { ...spec, hex: resolveSchemePick(archive, slide, spec) }
+      }),
+    ),
+  ]
 }
 
 export function isSchemeFillPatch(fill: unknown): fill is SchemeFillPatch {
@@ -2506,14 +2546,15 @@ export function setElementFill(
     if (!el || (el.type !== 'text' && el.type !== 'shape')) return false
   }
 
-  if (isSchemeFillPatch(fill)) assertResolvedHex(fill.color, 'a theme-linked fill')
   // A theme-linked pick writes a schemeClr (refused up front when the slot or a
   // modifier is out of range); every other pick writes what it always did.
   const patch: FillPatch = isSchemeFillPatch(fill) ? { schemeClrXml: schemeClrNodeXml(fill) } : fill
-  // The fill is written into the element bytes here, as for every pick; the model
-  // colour is only for display.
+  const prev = ((child ?? el) as TextElement | undefined)?.fill
+  // the written node keeps the alpha of a solid fill it replaces, so the model does too
+  const keptAlpha =
+    prev?.type === 'solid' && /^#[0-9a-f]{8}$/i.test(prev.color) ? prev.color.slice(7) : ''
   const model = isSchemeFillPatch(fill)
-    ? { type: 'solid' as const, color: fill.color.startsWith('#') ? fill.color : `#${fill.color}` }
+    ? { type: 'solid' as const, color: resolveSchemePick(opened.archive, slide, fill) + keptAlpha }
     : typeof fill === 'string'
       ? fill === 'none'
         ? { type: 'none' as const }
@@ -4858,7 +4899,7 @@ export interface ElementFontPatch {
   underline?: boolean
   /** #RRGGBB (explicit color: clears theme-link/inheritance flags) */
   color?: string
-  /** A theme-linked pick: written as a schemeClr node; `color` carries the resolved shade. */
+  /** A theme-linked pick, written as a schemeClr node; `color` must be its `resolveSchemePick` value. */
   colorScheme?: SchemeColorSpec
   /** a:rPr cap; 'none' is written explicitly so it overrides an inherited casing */
   cap?: 'none' | 'small' | 'all'
@@ -4915,10 +4956,11 @@ export function setRunLang(r: TextRun, lang: string): void {
 /** Per-run size rewrite (relative grow/shrink); undefined = the run inherits its size. */
 export type FontSizeMap = (pt: number | undefined) => number
 
-/** A theme-linked text colour needs its resolved shade and a valid slot; throws before any change. */
 function checkFontColorScheme(patch: ElementFontPatch): void {
   if (!patch.colorScheme) return
-  assertResolvedHex(patch.color, 'colorScheme')
+  if (typeof patch.color !== 'string' || !/^#?[0-9a-f]{6}$/i.test(patch.color)) {
+    throw new Error('colorScheme needs color, its resolveSchemePick value')
+  }
   schemeClrNodeXml(patch.colorScheme)
 }
 
@@ -5023,6 +5065,7 @@ function applyFontPatch(
               : {}),
           }
         else delete r.outline
+        delete r.outlineInherited
         r.outlineDirty = true
       }
       if (

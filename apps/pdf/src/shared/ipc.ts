@@ -917,6 +917,8 @@ export type SavePdfResult =
 export interface ValidateTextEditsRequest {
   path: string
   edits: TextEditInput[]
+  /** The edits are an opening editor's untouched text, not edits to be saved */
+  probe?: boolean
 }
 
 /** Extract pages into a new PDF written to the GenOffice save dir and opened in a new tab */

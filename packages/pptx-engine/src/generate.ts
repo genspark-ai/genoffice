@@ -1214,7 +1214,7 @@ function generateRunXml(r: TextRun): string {
   }
   const attrs = buildRPrAttrs(r)
   // Text outline (WordArt): the CT_TextCharacterProperties child order requires ln before fill
-  const ln = r.outline ? runOutlineXml(r.outline) : ''
+  const ln = r.outline && !r.outlineInherited ? runOutlineXml(r.outline) : ''
   // Color purely inherited (rPr has no solidFill) → don't write; the inheritance chain still resolves in PowerPoint.
   // A non-plain-srgb original (schemeClr/prstClr/srgbClr+mods) restores its captured node verbatim
   // so theme linkage and modifiers survive the rebuild; only a truly changed color bakes an srgbClr.

@@ -105,9 +105,27 @@ describe('groupPageBlocks', () => {
   it('merges CJK body text with generous (2×) leading', () => {
     const blocks = groupPageBlocks(
       page([
-        { t: '由一百多座小岛与桥梁编织而成', x: 50, y: 700, w: 140, h: 10 },
-        { t: '没有车马只有贡多拉悠悠划过', x: 50, y: 680, w: 130, h: 10 },
-        { t: '威尼斯把慢写进了它的地图里', x: 50, y: 660, w: 130, h: 10 },
+        {
+          t: '\u7531\u4e00\u767e\u591a\u5ea7\u5c0f\u5c9b\u4e0e\u6865\u6881\u7f16\u7ec7\u800c\u6210',
+          x: 50,
+          y: 700,
+          w: 140,
+          h: 10,
+        },
+        {
+          t: '\u6ca1\u6709\u8f66\u9a6c\u53ea\u6709\u8d21\u591a\u62c9\u60a0\u60a0\u5212\u8fc7',
+          x: 50,
+          y: 680,
+          w: 130,
+          h: 10,
+        },
+        {
+          t: '\u5a01\u5c3c\u65af\u628a\u6162\u5199\u8fdb\u4e86\u5b83\u7684\u5730\u56fe\u91cc',
+          x: 50,
+          y: 660,
+          w: 130,
+          h: 10,
+        },
       ]),
     )
     expect(blocks).toHaveLength(1)
@@ -160,8 +178,20 @@ describe('groupPageBlocks', () => {
   it('keeps a two-line CJK paragraph with designed 2× leading together', () => {
     const blocks = groupPageBlocks(
       page([
-        { t: '由一百多座小岛与桥梁编织而成', x: 50, y: 700, w: 140, h: 10 },
-        { t: '没有车马只有贡多拉悠悠划过', x: 50, y: 680, w: 130, h: 10 },
+        {
+          t: '\u7531\u4e00\u767e\u591a\u5ea7\u5c0f\u5c9b\u4e0e\u6865\u6881\u7f16\u7ec7\u800c\u6210',
+          x: 50,
+          y: 700,
+          w: 140,
+          h: 10,
+        },
+        {
+          t: '\u6ca1\u6709\u8f66\u9a6c\u53ea\u6709\u8d21\u591a\u62c9\u60a0\u60a0\u5212\u8fc7',
+          x: 50,
+          y: 680,
+          w: 130,
+          h: 10,
+        },
       ]),
     )
     expect(blocks).toHaveLength(1)
@@ -234,7 +264,7 @@ describe('groupPageBlocks', () => {
       page([...glyphs, { t: '\u7b2c\u4e8c\u884c\u7b2c', x: 50, y: 686, w: 48, h: 12 }]),
     )
     expect(blocks).toHaveLength(1)
-    expect(blocks[0]!.lines[0]!.text).toBe('一丁丂七丄丅')
+    expect(blocks[0]!.lines[0]!.text).toBe('\u4e00\u4e01\u4e02\u4e03\u4e04\u4e05')
   })
 
   it('synthesizes a space at visible gaps between runs on one baseline', () => {
@@ -412,14 +442,14 @@ describe('groupPageBlocks: lines a wrap cannot explain', () => {
     expect(
       breaks([
         {
-          t: '1、\u5b89\u88c5\u8f6f\u4ef6\u5305\u5e76\u68c0\u67e5\u7248\u672c',
+          t: '1\u3001\u5b89\u88c5\u8f6f\u4ef6\u5305\u5e76\u68c0\u67e5\u7248\u672c',
           x: 50,
           y: 700,
           w: 160,
           h: 12,
         },
         {
-          t: '2、\u8fd0\u884c\u5b89\u88c5\u811a\u672c\u5b8c\u6210\u914d\u7f6e',
+          t: '2\u3001\u8fd0\u884c\u5b89\u88c5\u811a\u672c\u5b8c\u6210\u914d\u7f6e',
           x: 50,
           y: 686,
           w: 150,

@@ -460,6 +460,103 @@ describe('document comparison (pictures, pending changes, ids)', () => {
     await expect(parseDocx(bytes)).resolves.toBeTruthy()
   })
 
+  it('drops a text box of a removed paragraph whole when the box holds a picture of its own', async () => {
+    const picture = '<w:drawing><wp:inline><a:graphic/></wp:inline></w:drawing>'
+    const boxed =
+      '<w:p><w:r><w:t>Caption beside the box</w:t></w:r><w:r><w:drawing><wp:anchor><a:graphic><wps:wsp><wps:txbx><w:txbxContent>' +
+      `<w:p><w:r>${picture}</w:r><w:r><w:t>Inside the box</w:t></w:r></w:p>` +
+      '</w:txbxContent></wps:txbx></wps:wsp></a:graphic></wp:anchor></w:drawing></w:r>' +
+      `<w:r><w:pict><v:textbox><w:txbxContent><w:p><w:r><w:pict><v:shape/></w:pict></w:r></w:p></w:txbxContent></v:textbox></w:pict></w:r></w:p>`
+    const { xml, bytes } = await compare(UNCHANGED_P + boxed, UNCHANGED_P)
+    expect(unbalancedTag(xml)).toBeNull()
+    expect(xml).toContain('<w:delText>Caption beside the box</w:delText>')
+    expect(xml).not.toMatch(/<w:(?:drawing|pict|txbxContent)\b/)
+    expect(xml).not.toContain('Inside the box')
+    await expect(parseDocx(bytes)).resolves.toBeTruthy()
+  })
+
+  it('strikes a removed table of contents run by run, its bookmark links as fields', async () => {
+    const entry = (anchor: string, title: string, lead = '', tail = ''): string =>
+      `<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr>${lead}<w:hyperlink w:anchor=${anchor === '_Toc2' ? `'${anchor}'` : `"${anchor}"`} w:history="1">` +
+      `<w:r><w:t>${title}</w:t></w:r><w:r><w:tab/></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r>` +
+      `<w:r><w:instrText xml:space="preserve"> PAGEREF ${anchor} \\h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>` +
+      `<w:r><w:t>3</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:hyperlink>${tail}</w:p>`
+    const contents =
+      entry(
+        '_Toc1',
+        'Scope of work',
+        '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "1-3" \\h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>',
+      ) + entry('_Toc2', 'Payment terms', '', '<w:r><w:fldChar w:fldCharType="end"/></w:r>')
+    const { xml, bytes } = await compare(UNCHANGED_P + contents, UNCHANGED_P)
+    expect(unbalancedTag(xml)).toBeNull()
+    expect(xml).not.toMatch(/<w:del\b[^>]*><w:p[ >]/)
+    expect(xml).not.toContain('<w:hyperlink')
+    expect(xml).toContain(
+      '<w:delInstrText xml:space="preserve"> HYPERLINK \\l "_Toc1" </w:delInstrText>',
+    )
+    expect(xml).toContain('<w:delText>Payment terms</w:delText>')
+    expect(xml).toContain(
+      '<w:delInstrText xml:space="preserve"> HYPERLINK \\l "_Toc2" </w:delInstrText>',
+    )
+    const live = xml.replace(/<w:del\b[^>]*>[\s\S]*?<\/w:del>/g, '')
+    expect(live).not.toMatch(/<w:(?:fldChar|delText|delInstrText|tab)\b/)
+    expect((xml.match(/<w:rPr><w:del\b[^>]*\/>/g) ?? []).length).toBe(2)
+    await expect(parseDocx(bytes)).resolves.toBeTruthy()
+  })
+
+  it('marks an added table of contents run by run instead of wrapping its paragraphs', async () => {
+    const contents =
+      '<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr><w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
+      '<w:r><w:instrText xml:space="preserve"> TOC \\o "1-3" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>' +
+      '<w:hyperlink w:anchor="_Toc1"><w:r><w:t>Scope of work</w:t></w:r></w:hyperlink></w:p>' +
+      '<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr><w:hyperlink w:anchor="_Toc2"><w:r><w:t>Payment terms</w:t></w:r></w:hyperlink>' +
+      '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>'
+    const { xml, bytes } = await compare(UNCHANGED_P, UNCHANGED_P + contents)
+    expect(unbalancedTag(xml)).toBeNull()
+    expect(xml).not.toMatch(/<w:ins\b[^>]*><w:p[ >]/)
+    const unmarked = xml.replace(/<w:ins\b[^>]*>[\s\S]*?<\/w:ins>/g, '')
+    expect(unmarked).not.toMatch(/<w:(?:fldChar|instrText)[ >]/)
+    expect(unmarked).not.toContain('Scope of work')
+    expect(xml).toContain('<w:t>Payment terms</w:t>')
+    expect((xml.match(/<w:rPr><w:ins\b[^>]*\/>/g) ?? []).length).toBe(2)
+    await expect(parseDocx(bytes)).resolves.toBeTruthy()
+  })
+
+  it('leaves the comment anchors of a removed paragraph behind with its comments', async () => {
+    const commented =
+      '<w:p><w:commentRangeStart w:id="4"/><w:r><w:t>Clause under review by counsel.</w:t></w:r>' +
+      '<w:commentRangeEnd w:id="4"/><w:r><w:commentReference w:id="4"/></w:r></w:p>' +
+      '<w:p><w:commentRangeStart w:id="5"/></w:p>'
+    const { xml } = await compare(UNCHANGED_P + commented, UNCHANGED_P)
+    expect(xml).toContain('Clause under review by counsel.')
+    expect(xml).not.toMatch(/<w:comment(?:Reference|RangeStart|RangeEnd)\b/)
+  })
+
+  it('accepts what the original still tracked inside a table that is removed whole', async () => {
+    const row = (text: string, mark = ''): string =>
+      `<w:tr>${mark ? `<w:trPr>${mark}</w:trPr>` : ''}<w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr>` +
+      `<w:p>${mark ? `<w:del w:id="12" w:author="Reviewer" w:date="${DATE}"><w:r><w:delText>${text}</w:delText></w:r></w:del>` : `<w:r><w:t>${text}</w:t></w:r>`}</w:p></w:tc></w:tr>`
+    const table =
+      '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid>' +
+      row('Kept row') +
+      row('Row struck earlier', `<w:del w:id="11" w:author="Reviewer" w:date="${DATE}"/>`) +
+      '</w:tbl>'
+    const { xml, bytes } = await compare(UNCHANGED_P + table + REMOVED_P, UNCHANGED_P)
+    const removed = /<w:del\b[^>]*>(<w:tbl>[\s\S]*<\/w:tbl>)<\/w:del>/.exec(xml)?.[1] ?? ''
+    expect(removed).toContain('<w:delText>Kept row</w:delText>')
+    expect(removed).not.toMatch(/<w:del[ >/]/)
+    expect(removed).not.toContain('Row struck earlier')
+    await expect(parseDocx(bytes)).resolves.toBeTruthy()
+  })
+
+  it('records a removed paragraph on its mark when its properties are an empty element', async () => {
+    const bare =
+      '<w:p><w:pPr w:rsidR="00A1"/><w:r><w:t>Signature block</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t> of the tenant</w:t></w:r></w:p>'
+    const { xml } = await compare(UNCHANGED_P + bare, UNCHANGED_P)
+    expect(xml).toMatch(/<w:pPr><w:rPr><w:del\b[^>]*\/><\/w:rPr><\/w:pPr>/)
+    expect(xml).not.toMatch(/<w:r\b[^>]*><w:rPr><w:del\b/)
+  })
+
   it('drops a section break of the original whole when it carries a tracked section change', async () => {
     const lastOfSection =
       '<w:p><w:pPr><w:sectPr><w:headerReference w:type="default" r:id="rId78"/><w:pgSz w:w="12240" w:h="15840"/>' +

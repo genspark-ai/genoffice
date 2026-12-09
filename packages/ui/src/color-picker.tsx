@@ -1,4 +1,6 @@
 import {
+  createContext,
+  useContext,
   useRef,
   useState,
   type InputHTMLAttributes,
@@ -104,6 +106,23 @@ export const STANDARD_COLORS: readonly ColorSwatch[] = [
   { name: 'Purple', hex: '7030A0' },
 ]
 
+/** A theme colour a pick links to: a slot plus PowerPoint's shade modifiers. */
+export interface ThemeColorPick {
+  scheme: string
+  lumMod?: number
+  lumOff?: number
+}
+
+export interface ThemePaletteCell extends ThemeColorPick {
+  /** #RRGGBB the cell shows */
+  hex: string
+}
+
+/** The document's theme grid (the ten slots, then the shade rows); replaces the Office defaults. */
+export const ColorPickerThemeContext = createContext<
+  readonly (readonly ThemePaletteCell[])[] | null
+>(null)
+
 export interface ColorPickerStrings {
   themeColors: string
   standardColors: string
@@ -127,8 +146,9 @@ export interface ColorPickerProps {
   className?: string | undefined
   /** Recently used colors (#RRGGBB), most recent first; shown when strings.recentColors is set. */
   recentColors?: readonly string[] | undefined
-  /** Named/shade/custom pick emits "#RRGGBB" (uppercase); the auto button emits null. */
-  onPick: (hex: string | null) => void
+  /** Named/shade/custom pick emits "#RRGGBB" (uppercase); the auto button emits null.
+      A cell of the document's theme grid also gives its theme link. */
+  onPick: (hex: string | null, theme?: ThemeColorPick) => void
   /** Merged onto the hidden native input; lets callers override onChange (debounce,
       selection restore) or hook onPointerDown (e.g. arming the input). */
   moreInputProps?: InputHTMLAttributes<HTMLInputElement> | undefined
@@ -151,28 +171,49 @@ export function ColorPicker({
   const isSelected = (hex: string): boolean => current === `#${hex}`
   const rootRef = useRef<HTMLDivElement>(null)
   const [focusPos, setFocusPos] = useState<string | null>(null)
+  const palette = useContext(ColorPickerThemeContext)
 
   interface Cell {
     hex: string
     title: string
     key: string
+    theme?: ThemeColorPick
+  }
+  const themeCell = (cell: ThemePaletteCell, title: string, key: string): Cell => {
+    const { hex, ...theme } = cell
+    const bare = hex.replace(/^#/, '').toUpperCase()
+    return { hex: bare, title, key: `${key}-${bare}`, theme }
   }
   const named = (c: ColorSwatch): Cell => ({
     hex: c.hex,
     title: strings.colorName?.(c) ?? c.name,
     key: c.hex,
   })
-  const rows: Cell[][] = [
-    THEME_COLORS.map(named),
-    ...THEME_COLOR_SHADES.map((row, r) =>
-      row.map((hex, c) => ({
-        hex,
-        title: strings.shadeTip?.(r + 1, c + 1) ?? `#${hex}`,
-        key: `${r}-${c}-${hex}`,
-      })),
-    ),
-    STANDARD_COLORS.map(named),
-  ]
+  const rows: Cell[][] = palette
+    ? [
+        ...palette.map((row, r) =>
+          row.map((cell, c) =>
+            themeCell(
+              cell,
+              (r && strings.shadeTip?.(r, c + 1)) || `#${cell.hex.replace(/^#/, '').toUpperCase()}`,
+              `${r}-${c}`,
+            ),
+          ),
+        ),
+        STANDARD_COLORS.map(named),
+      ]
+    : [
+        THEME_COLORS.map(named),
+        ...THEME_COLOR_SHADES.map((row, r) =>
+          row.map((hex, c) => ({
+            hex,
+            title: strings.shadeTip?.(r + 1, c + 1) ?? `#${hex}`,
+            key: `${r}-${c}-${hex}`,
+          })),
+        ),
+        STANDARD_COLORS.map(named),
+      ]
+  const shadeCount = palette ? palette.length - 1 : THEME_COLOR_SHADES.length
   const showRecent = Boolean(strings.recentColors && recentColors && recentColors.length > 0)
   if (showRecent) {
     rows.push(
@@ -263,7 +304,7 @@ export function ColorPicker({
             onMouseDown={(e) => e.preventDefault()}
             onFocus={() => setFocusPos(pos)}
             onKeyDown={(e) => moveFocus(e, r, c)}
-            onClick={() => onPick(`#${cell.hex}`)}
+            onClick={() => onPick(`#${cell.hex}`, cell.theme)}
           />
         )
       })}
@@ -287,11 +328,11 @@ export function ColorPicker({
         {gridRow(0)}
       </div>
       <div className="gcp-theme-shades" role="grid" aria-label={strings.themeColors}>
-        {THEME_COLOR_SHADES.map((_, r) => gridRow(r + 1))}
+        {Array.from({ length: shadeCount }, (_, r) => gridRow(r + 1))}
       </div>
       <div className="gcp-section-title">{strings.standardColors}</div>
       <div className="gcp-standard-row" role="grid" aria-label={strings.standardColors}>
-        {gridRow(THEME_COLOR_SHADES.length + 1)}
+        {gridRow(shadeCount + 1)}
       </div>
       {showRecent && (
         <>

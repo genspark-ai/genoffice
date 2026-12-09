@@ -5,6 +5,7 @@ import { fontFamiliesFor } from '../font-list'
 import { cssFontFamily } from '../text-layout/font-rules/css-chains'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { useModalKeys } from './modal-keys'
+import { defaultReading, offersDefaultReading } from './phonetic-default-reading'
 
 /** Word names the two distributed placements by their spacing pattern, in every language */
 const ALIGN_LABELS: Record<RubyAlign, StringKey | { literal: string }> = {
@@ -59,25 +60,12 @@ export function PhoneticGuideDialog({
   const hasRestyle = Object.keys(restyled).length > 0
   const [reading, setReading] = useState(rt)
   const [baseText, setBaseText] = useState(base)
-  // Word's "Default reading": type nothing and let the library read the Han
-  // base for you. pinyin-pro is lazy (a few hundred KB of dictionary data),
-  // loaded on the first click only.
   const [autoLoading, setAutoLoading] = useState(false)
-  const hasHanBase = /[\u2e80-\u9fff\uf900-\ufaff]/.test(baseText)
   const fillDefaultReading = async (): Promise<void> => {
-    if (autoLoading || !baseText.trim()) return
+    if (autoLoading) return
     setAutoLoading(true)
     try {
-      const { pinyin } = await import('pinyin-pro')
-      // nonZh runs come back space-padded: a Latin word, a Han word and a
-      // comma read back with a double space before the comma. Pull the padding
-      // off punctuation and collapse the doubles it leaves
-      setReading(
-        pinyin(baseText, { toneType: 'none', nonZh: 'consecutive', type: 'string' })
-          .replace(/\s+([,.!?;:])/g, '$1')
-          .replace(/ {2,}/g, ' ')
-          .trim(),
-      )
+      setReading(await defaultReading(baseText))
     } finally {
       setAutoLoading(false)
     }
@@ -136,7 +124,7 @@ export function PhoneticGuideDialog({
               onChange={(e) => setReading(e.target.value)}
             />
           </label>
-          {hasHanBase && (
+          {offersDefaultReading(baseText) && (
             <button
               type="button"
               className="pg-auto"

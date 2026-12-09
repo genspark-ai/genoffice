@@ -2058,6 +2058,8 @@ export interface TableModel {
   borders?: TableBorders
   /** the borders are the table style's (no w:tblBorders of its own): drawn, never saved */
   bordersFromStyle?: true
+  /** the table's own w:tblStyleRowBandSize: rows per band, over the style's */
+  rowBandSize?: number
   /** table horizontal alignment (tblPr w:jc); default left */
   align?: 'left' | 'center' | 'right'
   /** table left indent (w:tblInd, twips; effective only with left alignment) */

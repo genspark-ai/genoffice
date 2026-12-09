@@ -60,7 +60,12 @@ export function requireSchemeColor(value: unknown, opName: string, field: string
       `op "${opName}": "${field}" must be { scheme, lumMod?, lumOff? } (a theme slot and optional 0..100000 modifiers).`,
     )
   }
-  const spec = value as { scheme?: unknown; lumMod?: unknown; lumOff?: unknown }
+  const spec = value as { scheme?: unknown; lumMod?: unknown; lumOff?: unknown; color?: unknown }
+  if (spec.color !== undefined) {
+    throw new GuidedError(
+      `op "${opName}": "${field}" takes no "color": the shade is worked out from the slide's theme.`,
+    )
+  }
   if (!(LINKABLE_SCHEME_SLOTS as readonly unknown[]).includes(spec.scheme)) {
     throw new GuidedError(
       `op "${opName}": "${field}.scheme" must be one of ${LINKABLE_SCHEME_SLOTS.join(', ')}, got ${JSON.stringify(spec.scheme)}.`,
@@ -74,12 +79,14 @@ export function requireSchemeColor(value: unknown, opName: string, field: string
   }
 }
 
-/** The resolved shade that goes beside a theme-linked pick: "#RRGGBB", never with alpha. */
-export function requireSchemeShade(value: unknown, opName: string, field: string): void {
-  if (typeof value !== 'string' || !/^#?[0-9A-Fa-f]{6}$/.test(value)) {
-    throw new GuidedError(
-      `op "${opName}": "${field}" must be the resolved shade "#RRGGBB" (a theme color has no alpha), got ${JSON.stringify(value)}.`,
-    )
+/** Each run's `colorScheme` in EditParagraphs, checked like a setFont theme pick. */
+export function requireRunColorSchemes(paragraphs: unknown, opName: string): void {
+  if (!Array.isArray(paragraphs)) return
+  for (const p of paragraphs as Array<{ runs?: Array<{ colorScheme?: unknown }> }>) {
+    for (const r of p?.runs ?? []) {
+      if (r?.colorScheme !== undefined)
+        requireSchemeColor(r.colorScheme, opName, 'runs[].colorScheme')
+    }
   }
 }
 

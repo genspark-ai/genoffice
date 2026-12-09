@@ -13,6 +13,7 @@ import {
 import { confirmAiRewrite as confirmAiRewriteOnce } from '../ai-rewrite-ack'
 import React, {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -20,17 +21,25 @@ import React, {
   useState,
   type ReactNode,
 } from 'react'
-import type { GradientFillSpec, PictureFormatPatch, TransitionKind } from '../../shared/ipc'
+import type {
+  GradientFillSpec,
+  PictureFormatPatch,
+  SchemeFillSpec,
+  TransitionKind,
+} from '../../shared/ipc'
 import type { ChartStyleInfo } from '@genoffice/pptx-render'
 import {
   useDismissablePopover,
   useEscapeLayer,
   useRibbonCollapse,
   ColorPicker,
+  ColorPickerThemeContext,
   Dropdown,
   THEME_COLORS,
   THEME_COLOR_SHADES,
   STANDARD_COLORS,
+  type ThemeColorPick,
+  type ThemePaletteCell,
 } from '@genoffice/ui'
 import {
   createRecentColorSession,
@@ -989,7 +998,7 @@ function ShapeFillMenu({
 }: {
   /** Selected shape's solid fill #RRGGBB, 'none' when the shape has no fill (null = non-solid) */
   currentFill: string | null | undefined
-  onPickFill: (fill: string | GradientFillSpec) => void
+  onPickFill: (fill: string | GradientFillSpec | SchemeFillSpec) => void
   onPickImage:
     ((mode: 'stretch' | 'tile', source?: { base64: string; ext: string }) => void) | undefined
   /** "More Gradients…": opens the format pane's gradient editor */
@@ -1033,12 +1042,17 @@ function ShapeFillMenu({
   const recentSession = useRef<RecentColorSession | null>(null)
   if (recentSession.current === null) recentSession.current = createRecentColorSession()
   useEffect(() => () => recentSession.current?.close(), [])
-  const pickHex = (hex: string) => {
+  const palette = useContext(ColorPickerThemeContext)
+  const pickHex = (hex: string, theme?: ThemeColorPick) => {
     onClose()
     recentSession.current?.commit(hex)
-    onPickFill(hex)
+    onPickFill(theme ? { ...theme, hex } : hex)
   }
-  const swatch = (bare: string, title: string, key?: string) => (
+  const themeSwatch = ({ hex, ...theme }: ThemePaletteCell, key: string) => {
+    const bare = hex.slice(1).toUpperCase()
+    return swatch(bare, hex.toUpperCase(), `${key}-${bare}`, theme)
+  }
+  const swatch = (bare: string, title: string, key?: string, theme?: ThemeColorPick) => (
     <button
       key={key ?? bare}
       type="button"
@@ -1046,7 +1060,7 @@ function ShapeFillMenu({
       title={title}
       style={{ background: `#${bare}` }}
       onMouseDown={(e) => e.preventDefault()}
-      onClick={() => pickHex(`#${bare}`)}
+      onClick={() => pickHex(`#${bare}`, theme)}
     />
   )
   // Gradient variants: light/dark rows built from the shape's color (fallback: last used, then Office blue)
@@ -1076,11 +1090,19 @@ function ShapeFillMenu({
         {t('paneFormatNoFill')}
       </button>
       <div className="gcp-section-title">{t('ribbonThemeColorsSection')}</div>
-      <div className="gcp-theme-base">{THEME_COLORS.map((c) => swatch(c.hex, c.name))}</div>
+      <div className="gcp-theme-base">
+        {palette
+          ? palette[0]?.map((cell, c) => themeSwatch(cell, `0-${c}`))
+          : THEME_COLORS.map((c) => swatch(c.hex, c.name))}
+      </div>
       <div className="gcp-theme-shades">
-        {THEME_COLOR_SHADES.flatMap((row, r) =>
-          row.map((hex, c) => swatch(hex, `#${hex}`, `${r}-${c}-${hex}`)),
-        )}
+        {palette
+          ? palette
+              .slice(1)
+              .flatMap((row, r) => row.map((cell, c) => themeSwatch(cell, `${r + 1}-${c}`)))
+          : THEME_COLOR_SHADES.flatMap((row, r) =>
+              row.map((hex, c) => swatch(hex, `#${hex}`, `${r}-${c}-${hex}`)),
+            )}
       </div>
       <div className="gcp-section-title">{t('ribbonStandardColors')}</div>
       <div className="gcp-standard-row">{STANDARD_COLORS.map((c) => swatch(c.hex, c.name))}</div>
@@ -5439,11 +5461,11 @@ export function Ribbon({
                   <ColorPicker
                     value={null}
                     strings={colorStrings}
-                    onPick={(hex) => {
+                    onPick={(hex, theme) => {
                       if (!hex) return
                       setInsertDrop(null)
-                      if (editing) onTextColor(hex)
-                      else onElementTextColor(hex)
+                      if (editing) onTextColor(hex, theme)
+                      else onElementTextColor(hex, theme)
                     }}
                   />,
                   true,

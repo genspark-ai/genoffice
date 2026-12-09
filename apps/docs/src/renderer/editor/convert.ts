@@ -139,6 +139,7 @@ export {
 } from '../table-layout'
 import type { PictureLayer } from './image-rotation'
 import { tableFloatSideRoom } from './anchor-geometry'
+import { frameTextSide } from './para-frame'
 import {
   pictureVectorAltOf,
   pictureVectorAttr,
@@ -213,15 +214,21 @@ export function blocksToPmDoc(
   rangeShutting = []
   for (const [i, block] of blocks.entries()) {
     if (block.hidden) continue
-    content.push(
-      blockToPmNode(
-        block,
-        sectionRowCapTwips(sections, block.docxIndex),
-        sectionWidthBudget(sections, block.docxIndex),
-        options,
-        block.type === 'table' ? blocks.slice(i + 1) : [],
-      ),
+    const budget = sectionWidthBudget(sections, block.docxIndex)
+    const node = blockToPmNode(
+      block,
+      sectionRowCapTwips(sections, block.docxIndex),
+      budget,
+      options,
+      block.type === 'table' ? blocks.slice(i + 1) : [],
     )
+    const frame = block.type === 'table' ? undefined : block.format?.frame
+    if (frame && budget && node.attrs)
+      node.attrs.frameTextSide = frameTextSide(frame, {
+        widthTwips: budget.fit,
+        marginLeftTwips: budget.paper - budget.avail,
+      })
+    content.push(node)
   }
   if (rangeEndsRead > 0) markBookmarkRanges(content)
   // the trailing sectPr has no node of its own: its tracked change rides on the last
@@ -891,6 +898,7 @@ export function tableModelToPmNode(
       cellMarEdited: false,
       borders: model.borders ?? null,
       bordersFromStyle: model.bordersFromStyle ?? false,
+      tblRowBandSize: model.rowBandSize ?? null,
       tblAlign: model.align ?? null,
       tblFloat,
       tblFloatSource,

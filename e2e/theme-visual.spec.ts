@@ -285,7 +285,7 @@ test.describe('theme visual adoption', () => {
     }
   })
 
-  test('pdf chrome follows dark theme while the page stays paper-white', async () => {
+  test('pdf chrome follows dark theme; the page reads in night mode until that is turned off', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'genoffice-theme-pdf-'))
     const pdfPath = join(dir, 'doc.pdf')
     await writeFile(pdfPath, minimalPdf())
@@ -311,12 +311,19 @@ test.describe('theme visual adoption', () => {
           ),
         )
         .toBeLessThan(80)
-      // the page itself stays paper-white and un-inverted (night mode is separate)
+      // night mode comes on with the dark theme: a screen-only inversion of the page
       const page = editorPage.locator('.pdf-page').first()
-      expect(
-        luminance(await page.evaluate((el) => getComputedStyle(el).backgroundColor)),
-      ).toBeGreaterThan(180)
+      const pageLuminance = async (): Promise<number> =>
+        luminance(await page.evaluate((el) => getComputedStyle(el).backgroundColor))
+      await expect(editorPage.locator('.pdf-scroll.pdf-night')).toBeVisible()
+      await expect.poll(pageLuminance).toBeLessThan(80)
       await editorPage.screenshot({ path: screenshotPath('theme-pdf-dark') })
+
+      // turned off, the page is paper again while the chrome stays dark
+      await editorPage.locator('.ribbon-tab', { hasText: /^View$/ }).click()
+      await editorPage.locator('button.rb-big[aria-pressed="true"]', { hasText: /night/i }).click()
+      await expect(editorPage.locator('.pdf-scroll.pdf-night')).toHaveCount(0)
+      await expect.poll(pageLuminance).toBeGreaterThan(180)
     } finally {
       await closeAndSaveVideo(launched, 'theme-visual-pdf')
     }

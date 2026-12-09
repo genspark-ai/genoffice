@@ -369,9 +369,7 @@ export const zh = {
   // Home · AI
   ribbonAiAssistantTip: '打开 AI 助手',
   // Table Design
-  ribbonRemoveTableStyleTip: '移除表格样式',
   ribbonNoStyle: '无样式',
-  ribbonApplyTableStyleTip: '套用表格样式 {name}',
   ribbonGroupTableStyles: '表格样式',
   ribbonGroupShading: '底纹',
   ribbonAllBorders: '所有框线',

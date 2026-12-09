@@ -23,6 +23,7 @@ import {
   schemeFillXml,
   LINKABLE_SCHEME_SLOTS,
   groupElements,
+  resolveSchemePick,
   type ThemeSpec,
 } from '../src/index'
 import { applyColorMods } from '../src/color'
@@ -41,6 +42,16 @@ async function blankWithShape() {
     fillColor: '#111111',
   })
   return { opened, slide, el }
+}
+
+/** accent1 lighter 40% as the theme of the archive draws it */
+function accentShade(opened: Awaited<ReturnType<typeof openPptx>>): string {
+  const theme = opened.archive.readText('ppt/theme/theme1.xml')!
+  const accent1 = /<a:accent1>\s*<a:srgbClr val="([0-9A-Fa-f]{6})"/.exec(theme)![1]!
+  return applyColorMods(`#${accent1}`, {
+    'a:lumMod': { '@_val': '60000' },
+    'a:lumOff': { '@_val': '40000' },
+  })
 }
 
 async function savedSlideXml(opened: Awaited<ReturnType<typeof openPptx>>) {
@@ -130,10 +141,9 @@ describe('setElementFill with a theme-linked fill', () => {
         scheme: 'accent1',
         lumMod: 60000,
         lumOff: 40000,
-        color: '#8FAADC',
       }),
     ).toBe(true)
-    expect((el as TextElement).fill).toEqual({ type: 'solid', color: '#8FAADC' })
+    expect((el as TextElement).fill).toEqual({ type: 'solid', color: accentShade(opened) })
     const xml = await savedSlideXml(opened)
     expect(xml).toContain(ACCENT_FILL)
     expect(xml).not.toContain('111111')
@@ -145,7 +155,7 @@ describe('setElementFill with a theme-linked fill', () => {
 
   it('writes a bare schemeClr when no modifiers are given', async () => {
     const { opened, slide, el } = await blankWithShape()
-    expect(setElementFill(opened, slide, el.id, { scheme: 'accent3', color: '#0000AA' })).toBe(true)
+    expect(setElementFill(opened, slide, el.id, { scheme: 'accent3' })).toBe(true)
     const xml = await savedSlideXml(opened)
     expect(xml).toContain('<a:solidFill><a:schemeClr val="accent3"/></a:solidFill>')
   })
@@ -162,24 +172,10 @@ describe('setElementFill with a theme-linked fill', () => {
     const { opened, slide, el } = await blankWithShape()
     const before = await savedSlideXml(opened)
     const modelBefore = JSON.stringify((el as TextElement).fill)
-    expect(() =>
-      setElementFill(opened, slide, el.id, { ...bad, color: '#112233' } as never),
-    ).toThrow()
+    expect(() => setElementFill(opened, slide, el.id, bad as never)).toThrow()
     expect(JSON.stringify((el as TextElement).fill)).toBe(modelBefore)
     expect(await savedSlideXml(opened)).toBe(before)
   })
-
-  it.each([{ scheme: 'accent1' }, { scheme: 'accent1', color: 'red' }])(
-    'refuses a scheme fill without a hex color %j and leaves the document unchanged',
-    async (bad) => {
-      const { opened, slide, el } = await blankWithShape()
-      const before = await savedSlideXml(opened)
-      const modelBefore = JSON.stringify((el as TextElement).fill)
-      expect(() => setElementFill(opened, slide, el.id, bad as never)).toThrow(/needs color/)
-      expect(JSON.stringify((el as TextElement).fill)).toBe(modelBefore)
-      expect(await savedSlideXml(opened)).toBe(before)
-    },
-  )
 
   it('still writes srgbClr for a hex fill', async () => {
     const { opened, slide, el } = await blankWithShape()
@@ -195,7 +191,6 @@ describe('setElementFill with a theme-linked fill', () => {
       scheme: 'accent1',
       lumMod: 60000,
       lumOff: 40000,
-      color: '#000000',
     })
     const reopened = await openPptx(await savePptx(opened))
     const found = reopened.deck.slides[0]!.elements.at(-1) as TextElement
@@ -234,12 +229,13 @@ describe('setElementFill with a theme-linked fill', () => {
         scheme: 'accent1',
         lumMod: 60000,
         lumOff: 40000,
-        color: '#8FAADC',
       }),
     ).toBe(true)
     expect(await savedSlideXml(reopened)).toContain(
       '<a:solidFill><a:schemeClr val="accent1"><a:lumMod val="60000"/><a:lumOff val="40000"/><a:alpha val="50000"/></a:schemeClr></a:solidFill>',
     )
+    const shown = (rslide.elements.find((e) => e.id === id) as TextElement).fill
+    expect(shown).toEqual({ type: 'solid', color: expect.stringMatching(/^#[0-9A-F]{6}80$/i) })
     expect(slide.elements).toContain(el)
   })
 
@@ -260,7 +256,6 @@ describe('setElementFill with a theme-linked fill', () => {
         scheme: 'accent1',
         lumMod: 60000,
         lumOff: 40000,
-        color: '#8FAADC',
       }),
     ).toBe(true)
     const out = await savedSlideXml(reopened)
@@ -269,10 +264,41 @@ describe('setElementFill with a theme-linked fill', () => {
     expect(out).not.toContain('gradFill')
   })
 
-  it('shows the model colour with a leading #', async () => {
-    const { opened, slide, el } = await blankWithShape()
-    expect(setElementFill(opened, slide, el.id, { scheme: 'accent1', color: 'AABBCC' })).toBe(true)
-    expect((el as TextElement).fill).toEqual({ type: 'solid', color: '#AABBCC' })
+  it('shows the shade of the theme of the slide, not a fixed value', async () => {
+    const { opened } = await blankWithShape()
+    commitSaved(opened)
+    expect(applyThemeToArchive(opened, SPEC)).toBeGreaterThan(0)
+    const after = reparseDeck(opened)
+    const slide = after.deck.slides[0]!
+    const el = slide.elements.at(-1)!
+    const spec = { scheme: 'accent1', lumMod: 60000, lumOff: 40000 } as const
+    const mods = { 'a:lumMod': { '@_val': '60000' }, 'a:lumOff': { '@_val': '40000' } }
+    expect(resolveSchemePick(after.archive, slide, spec)).toBe(applyColorMods('#AA0000', mods))
+    expect(setElementFill(after, slide, el.id, spec)).toBe(true)
+    expect((el as TextElement).fill).toEqual({
+      type: 'solid',
+      color: applyColorMods('#AA0000', mods),
+    })
+  })
+
+  it('resolves bg1 and tx1 through the colour map of a dark master', async () => {
+    const opened = await openPptx(await createBlankPptx())
+    const masterPath = 'ppt/slideMasters/slideMaster1.xml'
+    const master = opened.archive.readText(masterPath)!
+    opened.archive.entries.set(
+      masterPath,
+      new TextEncoder().encode(
+        master.replace(/<p:clrMap\b[^>]*\/>/, (tag) =>
+          tag.replace('bg1="lt1"', 'bg1="dk1"').replace('tx1="dk1"', 'tx1="lt1"'),
+        ),
+      ),
+    )
+    const slide = opened.deck.slides[0]!
+    const theme = opened.archive.readText('ppt/theme/theme1.xml')!
+    const dk1 = /<a:dk1>[\s\S]*?(?:val|lastClr)="([0-9A-Fa-f]{6})"/.exec(theme)![1]!
+    expect(resolveSchemePick(opened.archive, slide, { scheme: 'bg1' })).toBe(
+      `#${dk1.toUpperCase()}`,
+    )
   })
 
   it('works on a group child', async () => {
@@ -302,11 +328,11 @@ describe('setElementFill with a theme-linked fill', () => {
         reopened,
         gslide,
         child.id,
-        { scheme: 'accent1', lumMod: 60000, lumOff: 40000, color: '#8FAADC' },
+        { scheme: 'accent1', lumMod: 60000, lumOff: 40000 },
         { groupId: grp.id },
       ),
     ).toBe(true)
-    expect(child.fill).toEqual({ type: 'solid', color: '#8FAADC' })
+    expect(child.fill).toEqual({ type: 'solid', color: accentShade(reopened) })
     const xml = await savedSlideXml(reopened)
     expect(xml).toContain(ACCENT_FILL)
   })
@@ -623,7 +649,7 @@ describe('a theme-linked colour on text that holds an equation', () => {
 })
 
 describe('a theme pick survives a save, a reopen and unrelated edits', () => {
-  const FILL_PICK = { scheme: 'accent1', lumMod: 60000, lumOff: 40000, color: '#8FAADC' } as const
+  const FILL_PICK = { scheme: 'accent1', lumMod: 60000, lumOff: 40000 } as const
   const FONT_PICK = {
     color: '#8FAADC',
     colorScheme: { scheme: 'accent1', lumMod: 60000, lumOff: 40000 },

@@ -834,7 +834,41 @@ function glyphText(
       { x: x0, y: y0, w: run.widthPx, h: g.fontSize * 1.5 },
     )
   }
-  return el('text', a, escText(run.text))
+  const cast = extra.fill ? undefined : g.castShadow
+  if (!cast) return el('text', a, escText(run.text))
+  const c = splitAlpha(cast.color)
+  const [ma, mb, mc, md, me, mf] = cast.matrix
+  const copy = el(
+    'text',
+    {
+      ...a,
+      fill: c.color,
+      'fill-opacity': c.opacity,
+      stroke: undefined,
+      'text-decoration': undefined,
+      transform: `translate(${n(x0)} ${n(y0)}) matrix(${cast.matrix.map(n).join(' ')}) translate(${n(-x0)} ${n(-y0)})`,
+    },
+    escText(run.text),
+  )
+  // the blur is on a group around the transformed copy, so it is neither squashed nor cut by it
+  const h = g.fontSize * 1.5
+  const xs = [0, run.widthPx].flatMap((x) => [0, h].map((y) => x0 + ma * x + mc * y + me))
+  const ys = [0, run.widthPx].flatMap((x) => [0, h].map((y) => y0 + mb * x + md * y + mf))
+  const region = {
+    x: Math.min(...xs),
+    y: Math.min(...ys),
+    w: Math.max(...xs) - Math.min(...xs),
+    h: Math.max(...ys) - Math.min(...ys),
+  }
+  const shadow = el(
+    'g',
+    {
+      transform: a.transform,
+      filter: cast.blurPx ? b.blurFilter(cast.blurPx, region) : undefined,
+    },
+    copy,
+  )
+  return shadow + el('text', a, escText(run.text))
 }
 
 /** Highlights, extrusion layers, glyph runs and reflections of one laid-out text body. */
@@ -909,7 +943,13 @@ function textBody(
         const yp = y0 + g.fontSize * 1.8
         reflections += `<g transform="translate(0 ${n(2 * yp)}) scale(1 -1)" opacity="0.15">${glyphText(
           b,
-          { ...g, shadowEnabled: false, stroke: undefined, textDecoration: '' },
+          {
+            ...g,
+            shadowEnabled: false,
+            castShadow: undefined,
+            stroke: undefined,
+            textDecoration: '',
+          },
           run,
           x0,
           yp,

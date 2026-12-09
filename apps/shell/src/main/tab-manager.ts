@@ -602,7 +602,11 @@ export class TabManager {
   refreshActiveTargets(): void {
     const target = this.tabs.find((t) => t.id === this.activeId)
     if (!target) return
-    setActiveDocsResolver(target.kind === 'docs' ? () => target.view!.webContents : () => null)
+    setActiveDocsResolver(() => {
+      // the window's `closed` teardown nulls views while the docs tab stays active
+      const wc = target.kind === 'docs' ? target.view?.webContents : undefined
+      return wc && !wc.isDestroyed() ? wc : null
+    })
     if (target.kind === 'sheets' && target.view) setActiveSheetsWebContents(target.view.webContents)
     if (target.kind === 'slides' && target.view) setActiveSlidesWebContents(target.view.webContents)
     this.applyMenuFor(target.present ? 'home' : target.kind)

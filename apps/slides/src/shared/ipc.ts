@@ -1,4 +1,4 @@
-import type { AiPanelPrefs } from '@genoffice/ui'
+import type { AiPanelPrefs, ThemeColorPick, ThemePaletteCell } from '@genoffice/ui'
 /**
  * slides main-process <-> renderer IPC contract (Phase 3: open/save/edit, AI not included yet).
  *
@@ -369,6 +369,8 @@ export interface SetElementFontOp {
   strike?: boolean
   /** Font color #RRGGBB */
   color?: string
+  /** A theme colour pick, written as a theme link; sent without `color` */
+  colorScheme?: ThemeColorPick
   /** Character casing; 'none' overrides an inherited one */
   cap?: 'none' | 'small' | 'all'
   /** Character spacing in points (0 = normal, negative = condensed) */
@@ -645,11 +647,14 @@ export interface GradientFillSpec {
   }
 }
 
+/** A theme colour fill; `hex` is the shade it shows, for what cannot hold a link */
+export type SchemeFillSpec = ThemeColorPick & { hex: string }
+
 export interface EditFillOp {
   slideIndex: number
   sourceId: string
-  /** 'none' | #RRGGBB(AA, optional alpha) | gradient */
-  fill: string | GradientFillSpec
+  /** 'none' | #RRGGBB(AA, optional alpha) | gradient | theme colour */
+  fill: string | GradientFillSpec | SchemeFillSpec
   /** In-group editing: sourceId is a direct child of that group */
   groupId?: string
   /** the one item of a real diagram the pick is for; every item when left out */
@@ -2791,6 +2796,8 @@ export interface SlidesApi {
   replaceFont: (op: ReplaceFontOp) => Promise<RenderSlide[] | { error: string } | null>
   /** the deck's theme colour scheme, or null when it has none */
   getThemeColors: () => Promise<{ name: string; colors: Record<string, string> } | null>
+  /** the theme colour grid of the colour pickers, as this slide's theme draws it */
+  getThemePalette: (slideIndex: number) => Promise<ThemePaletteCell[][] | null>
   /** One undo step; null when nothing changed */
   setThemeColors: (op: SetThemeColorsOp) => Promise<RenderSlide[] | null>
   /** Writes a copy of the deck as a .potx; the deck keeps its own file */

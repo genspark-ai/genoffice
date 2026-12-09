@@ -370,7 +370,6 @@ function isPathInside(root: string, candidate: string): boolean {
   )
 }
 
-const realDirCache = new Map<string, string>()
 const shaCache = new Map<string, { mtimeMs: number; size: number; sha256: string }>()
 
 async function cachedSha256(path: string, mtimeMs: number, size: number): Promise<string> {
@@ -392,21 +391,14 @@ export async function resolveSafeRelativeImagePath(
   const candidate = resolve(documentDir, decoded.replace(/[\\/]/g, sep))
   if (!isPathInside(documentDir, candidate)) return null
   try {
-    let realDocumentDir = realDirCache.get(documentDir)
-    const [resolvedDir, realCandidate, info] = await Promise.all([
-      realDocumentDir ? Promise.resolve(realDocumentDir) : realpath(documentDir),
+    const [realDocumentDir, realCandidate, info] = await Promise.all([
+      realpath(documentDir),
       realpath(candidate),
       stat(candidate),
     ])
-    if (!realDocumentDir) {
-      if (realDirCache.size >= 256) realDirCache.clear()
-      realDirCache.set(documentDir, resolvedDir)
-      realDocumentDir = resolvedDir
-    }
     if (!info.isFile() || !isPathInside(realDocumentDir, realCandidate)) return null
     return realCandidate
   } catch {
-    realDirCache.delete(documentDir)
     return null
   }
 }

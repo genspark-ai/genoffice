@@ -1134,8 +1134,9 @@ export function nearlySameText(engine: string, edited: string): boolean {
 function matchEdit(
   objects: PageTextObj[],
   edit: TextEditInput,
-  /** Validation only: also accept a run whose glyphs the editor's text dropped
-      outright — the editor then takes the engine's text before anything is typed */
+  /** Editor probe only: also accept a run whose glyphs the editor's text dropped
+      outright — the editor then takes the engine's text before anything is typed.
+      Save never does, so a committed edit is validated without it */
   locateOnly = false,
 ): PlannedMatch | { reason: string } {
   // A replacement with no printable characters deletes the matched run: normalize
@@ -2933,8 +2934,9 @@ export function applyTextInserts(
 export function validateTextEdits(
   bytes: Uint8Array,
   edits: TextEditInput[],
+  probe = false,
 ): Promise<TextEditValidation[]> {
-  return chainPdfium(() => validateTextEditsInner(bytes, edits))
+  return chainPdfium(() => validateTextEditsInner(bytes, edits, probe))
 }
 
 export async function withDocument<T>(
@@ -3370,6 +3372,7 @@ function matchBounds(matches: PageTextObj[]): [number, number, number, number] {
 async function validateTextEditsInner(
   bytes: Uint8Array,
   edits: TextEditInput[],
+  probe: boolean,
 ): Promise<TextEditValidation[]> {
   const m = await loadPdfium()
   return withDocument(m, bytes, async (doc) => {
@@ -3391,7 +3394,7 @@ async function validateTextEditsInner(
       try {
         const objects = collectTextObjects(m, page, textPage)
         for (const e of pageEdits) {
-          const res = matchEdit(objects, e, true)
+          const res = matchEdit(objects, e, probe)
           if ('reason' in res) {
             results[indexOf.get(e)!] = { reason: res.reason }
             continue

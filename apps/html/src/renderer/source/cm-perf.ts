@@ -3,6 +3,7 @@ import {
   RangeSetBuilder,
   StateEffect,
   StateField,
+  type EditorState,
   type Extension,
   type Text,
 } from '@codemirror/state'
@@ -19,6 +20,7 @@ import { html } from '@codemirror/lang-html'
 import { t } from '../i18n/locale'
 
 export const CM_LARGE_DOC_BYTES = 300_000
+export const CM_LARGE_DOC_HYSTERESIS = 20_000
 
 const BASE64_MARKER = ';base64,'
 const MIN_BASE64_PAYLOAD_LEN = 256
@@ -155,6 +157,20 @@ export function base64FoldExtension(): Extension {
   ]
 }
 
+/** document length without folded base64 payloads; equals doc.length while the pane is hidden */
+export function effectiveDocLength(state: EditorState): number {
+  let len = state.doc.length
+  const deco = state.field(base64Decorations, false)
+  if (deco) for (const it = deco.iter(); it.value; it.next()) len -= it.to - it.from
+  return len
+}
+
+/** pass `wasLarge` while editing so typing at the boundary does not flip the mode back and forth */
+export function isLargeDoc(state: EditorState, wasLarge = false): boolean {
+  const len = effectiveDocLength(state)
+  return len >= CM_LARGE_DOC_BYTES - (wasLarge ? CM_LARGE_DOC_HYSTERESIS : 0)
+}
+
 export interface ModeCompartments {
   visible: Compartment
   fullMode: Compartment
@@ -200,22 +216,25 @@ export function fullModeExtensionFor(
 export function reconfigureEditorMode(
   view: EditorView,
   compartments: ModeCompartments,
-  next: { visible: boolean; large: boolean },
+  visible: boolean,
 ): void {
-  const effects = []
   const prevFull = compartments.currentVisible && !compartments.currentLarge
-  const nextFull = next.visible && !next.large
-  if (next.visible !== compartments.currentVisible) {
-    effects.push(compartments.visible.reconfigure(visibleExtensionFor(next.visible)))
+  const toggled = visible !== compartments.currentVisible
+  if (toggled) {
+    compartments.currentVisible = visible
+    // separate step: the size below is measured with the base64 folds this adds
+    view.dispatch({ effects: compartments.visible.reconfigure(visibleExtensionFor(visible)) })
   }
+  const large = visible
+    ? isLargeDoc(view.state, toggled ? false : compartments.currentLarge)
+    : compartments.currentLarge
+  compartments.currentLarge = large
+  const nextFull = visible && !large
   if (nextFull !== prevFull) {
-    effects.push(
-      compartments.fullMode.reconfigure(
-        fullModeExtensionFor(compartments.highlight, next.visible, next.large),
+    view.dispatch({
+      effects: compartments.fullMode.reconfigure(
+        fullModeExtensionFor(compartments.highlight, visible, large),
       ),
-    )
+    })
   }
-  compartments.currentVisible = next.visible
-  compartments.currentLarge = next.large
-  if (effects.length > 0) view.dispatch({ effects })
 }

@@ -131,13 +131,18 @@ export function collectWithheld(source: string, map: ParseMap): WithheldSpan[] {
   if (!source.includes('data-gx-redact') && !source.includes('gx:redact:')) return []
   const out: WithheldSpan[] = []
   const scriptInner: Array<[number, number]> = []
+  let searchedFrom = 0
+  let nextMark = source.indexOf(MARK_ATTR)
 
   for (const e of map.elements) {
     if (e.tag === 'script') scriptInner.push([e.inner[0], e.inner[1]])
     const start = e.startTag[0]
     const end = e.startTag[1]
-    const firstRed = source.indexOf(MARK_ATTR, start)
-    if (firstRed < 0 || firstRed >= end) continue
+    if (start < searchedFrom || (nextMark >= 0 && nextMark < start)) {
+      searchedFrom = start
+      nextMark = source.indexOf(MARK_ATTR, start)
+    }
+    if (nextMark < 0 || nextMark >= end) continue
     const startTag = source.slice(start, end)
 
     // data-gx-redact="label" → this element's content

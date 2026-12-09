@@ -14,8 +14,13 @@ const NO_LINE_START = new Set('，。、；：！？）】」』〉》〕…‥�
 /** Must not end a line: opening brackets/quotes */
 const NO_LINE_END = new Set('（【「『〈《〔([{“‘')
 
-/** Breakable units: whitespace runs, single CJK chars, Latin words (with trailing
-    punctuation attached so kinsoku can push it as one piece) */
+/** Latin marks that close or follow a word; an opening bracket is not one */
+const isLatinPunct = (ch: string): boolean =>
+  NO_LINE_START.has(ch) && (ch.charCodeAt(0) < 0x2000 || '\u2019\u201d'.includes(ch))
+
+/** Breakable units: whitespace runs, single CJK chars, Latin words. Latin punctuation
+    inside or after a word stays in it ("3.14", "don't", "world."), so a break never
+    splits a word at its punctuation */
 function tokenize(text: string): string[] {
   const units: string[] = []
   let word = ''
@@ -28,6 +33,8 @@ function tokenize(text: string): string[] {
       flush()
       if (units.length > 0 && units[units.length - 1] === ' ') continue
       units.push(' ')
+    } else if (isLatinPunct(ch) && (word || opensWord(ch, units))) {
+      word += ch
     } else if (CJK.test(ch) || NO_LINE_START.has(ch) || NO_LINE_END.has(ch)) {
       flush()
       units.push(ch)
@@ -37,6 +44,20 @@ function tokenize(text: string): string[] {
   }
   flush()
   return units
+}
+
+/** A straight quote after a space or at the very start opens the word that follows */
+const opensWord = (ch: string, units: string[]): boolean =>
+  (ch === '"' || ch === "'") && (units.length === 0 || units[units.length - 1] === ' ')
+
+/** Where the last unit of a line starts: one CJK character, or the whole Latin word */
+function lastUnitStart(line: string): number {
+  const chars = Array.from(line)
+  let i = chars.length - 1
+  if (i >= 0 && !CJK.test(chars[i]!)) {
+    while (i > 0 && !/\s/.test(chars[i - 1]!) && !CJK.test(chars[i - 1]!)) i--
+  }
+  return chars.slice(0, Math.max(i, 0)).join('').length
 }
 
 let ctx: CanvasRenderingContext2D | null = null
@@ -92,12 +113,15 @@ export function wrapText(
     if (line && w(line + u) > widthPt && u !== ' ') {
       if (NO_LINE_START.has(u)) {
         // Pull the last unit down with the punctuation instead of starting a line with it
-        const m = /^(.*?)(\S)$/.exec(line)
-        if (m && m[1]!.trim()) {
-          line = m[1]!
+        const at = lastUnitStart(line)
+        const tail = line.slice(at)
+        // A lone word has nothing to give up: the mark hangs at its end rather than
+        // splitting the word or starting the next line
+        if (line.slice(0, at).trim()) {
+          line = line.slice(0, at)
           push()
-          line = m[2]!
-        } else push()
+          line = tail
+        }
       } else {
         // Never leave an opening bracket dangling at the line end
         const last = line.trimEnd()
@@ -108,13 +132,15 @@ export function wrapText(
         } else push()
       }
     }
-    // Hard-break a single unit wider than the block (URLs, very narrow blocks)
-    while (w(u) > widthPt && u.length > 1) {
+    // Hard-break a single unit wider than the block (URLs, very narrow blocks), by code point
+    let chars = Array.from(u)
+    while (w(u) > widthPt && chars.length > 1) {
       let k = 1
-      while (k < u.length && w(line + u.slice(0, k + 1)) <= widthPt) k++
-      line += u.slice(0, k)
+      while (k < chars.length && w(line + chars.slice(0, k + 1).join('')) <= widthPt) k++
+      line += chars.slice(0, k).join('')
       push()
-      u = u.slice(k)
+      chars = chars.slice(k)
+      u = chars.join('')
     }
     line += u
   }

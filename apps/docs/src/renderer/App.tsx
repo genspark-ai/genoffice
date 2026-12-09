@@ -4505,6 +4505,17 @@ export function App() {
     return ribbonStylesRef.current?.get(styleId)?.tableDisplay ?? builtIn
   }
 
+  function defaultTableStyleId(): string | null {
+    const styles = ribbonStylesRef.current
+    const own = [...(styles?.values() ?? [])].find(
+      (info) =>
+        info.type === 'table' && (info.isDefault || info.name.toLowerCase() === 'normal table'),
+    )
+    if (own) return own.styleId
+    const pending = aiStyleUpsertsRef.current.TableNormal
+    return styles?.has('TableNormal') || (pending && !pending.remove) ? 'TableNormal' : null
+  }
+
   // the table style layer reads the same table styles as the gallery's command
   useEffect(() => {
     if (!editor) return
@@ -9342,10 +9353,10 @@ export function App() {
     labelMainDocument: doc?.parsed.mailMergeMainType === 'mailingLabels',
     showTableDesignTab: () => setRibbonTabRequest({ tab: 'tableDesign', nonce: Date.now() }),
     defineTableStyle: (style) => {
-      upsertStyleDef(
-        ribbonStylesRef.current?.has('TableNormal') ? { ...style, basedOn: 'TableNormal' } : style,
-      )
+      const base = defaultTableStyleId()
+      upsertStyleDef(base && base !== style.styleId ? { ...style, basedOn: base } : style)
     },
+    defaultTableStyleId,
     hasStyle: (styleId) =>
       !!ribbonStylesRef.current?.has(styleId) ||
       (!!aiStyleUpsertsRef.current[styleId] && !aiStyleUpsertsRef.current[styleId].remove),

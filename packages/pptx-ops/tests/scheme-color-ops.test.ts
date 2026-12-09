@@ -16,6 +16,7 @@ import {
   openPptx,
   savePptx,
   type OpenedPptx,
+  resolveSchemePick,
 } from '@genoffice/pptx-engine'
 import { runTxn } from '../src/ops/executor'
 import '../src/ops/index'
@@ -51,19 +52,17 @@ const fontOp = (font: unknown) => ({
 
 describe('setFill with a theme-linked colour', () => {
   it.each([
-    [{ scheme: 'foo', color: '#112233' }, 'fill.scheme'],
-    [{ scheme: 'dk1', color: '#112233' }, 'fill.scheme'],
-    [{ scheme: 'accent1"/><a:x', color: '#112233' }, 'fill.scheme'],
-    [{ scheme: 'a<b', color: '#112233' }, 'fill.scheme'],
-    [{ scheme: 'accent1', lumMod: 100001, color: '#112233' }, 'fill.lumMod'],
-    [{ scheme: 'accent1', lumOff: -1, color: '#112233' }, 'fill.lumOff'],
-    [{ scheme: 'accent1', lumMod: 1.5, color: '#112233' }, 'fill.lumMod'],
-    [{ scheme: 'accent1', lumMod: 'x', color: '#112233' }, 'fill.lumMod'],
-    [{ scheme: 'accent1', lumMod: null, color: '#112233' }, 'fill.lumMod'],
-    [{ scheme: 'accent1', lumOff: null, color: '#112233' }, 'fill.lumOff'],
-    [{ scheme: 'accent1', lumMod: 60000, lumOff: 40000, color: 'red' }, 'fill.color'],
-    [{ scheme: 'accent1', lumMod: 60000, lumOff: 40000 }, 'fill.color'],
-    [{ scheme: 'accent1', color: '#11223344' }, 'fill.color'],
+    [{ scheme: 'foo' }, 'fill.scheme'],
+    [{ scheme: 'dk1' }, 'fill.scheme'],
+    [{ scheme: 'accent1"/><a:x' }, 'fill.scheme'],
+    [{ scheme: 'a<b' }, 'fill.scheme'],
+    [{ scheme: 'accent1', lumMod: 100001 }, 'fill.lumMod'],
+    [{ scheme: 'accent1', lumOff: -1 }, 'fill.lumOff'],
+    [{ scheme: 'accent1', lumMod: 1.5 }, 'fill.lumMod'],
+    [{ scheme: 'accent1', lumMod: 'x' }, 'fill.lumMod'],
+    [{ scheme: 'accent1', lumMod: null }, 'fill.lumMod'],
+    [{ scheme: 'accent1', lumOff: null }, 'fill.lumOff'],
+    [{ scheme: 'accent1', lumMod: 60000, lumOff: 40000, color: '#8FAADC' }, 'fill'],
   ])('rejects %j naming "%s" and leaves the slide unchanged', async (fill, field) => {
     const before = await slideXml()
     const r = runTxn(opened, fillOp(fill))
@@ -74,10 +73,7 @@ describe('setFill with a theme-linked colour', () => {
   })
 
   it('applies a valid scheme fill and writes the schemeClr', async () => {
-    const r = runTxn(
-      opened,
-      fillOp({ scheme: 'accent1', lumMod: 60000, lumOff: 40000, color: '#8FAADC' }),
-    )
+    const r = runTxn(opened, fillOp({ scheme: 'accent1', lumMod: 60000, lumOff: 40000 }))
     expect(r.applied).toBe(true)
     expect(await slideXml()).toContain(
       '<a:solidFill><a:schemeClr val="accent1"><a:lumMod val="60000"/><a:lumOff val="40000"/></a:schemeClr></a:solidFill>',
@@ -102,7 +98,7 @@ describe('setFill with a theme-linked colour', () => {
           op: 'setFill',
           target: { slide: 0, el: group.children[0]!.id },
           group: group.id,
-          fill: { scheme: 'accent1', lumMod: 60000, lumOff: 40000, color: '#8FAADC' },
+          fill: { scheme: 'accent1', lumMod: 60000, lumOff: 40000 },
         },
       ],
     })
@@ -112,15 +108,21 @@ describe('setFill with a theme-linked colour', () => {
     )
   })
 
-  it('says a theme color has no alpha with one message for a bad shade', async () => {
-    const r = runTxn(opened, fillOp({ scheme: 'accent1', color: '#11223344' }))
-    expect(r.failures![0]!.error).toContain(
-      'op "setFill": "fill.color" must be the resolved shade "#RRGGBB" (a theme color has no alpha), got "#11223344".',
-    )
+  it('shows the shade the theme of the slide gives, which a caller cannot override', async () => {
+    const spec = { scheme: 'accent1', lumMod: 60000, lumOff: 40000 } as const
+    const r = runTxn(opened, fillOp({ ...spec, color: '#FF0000' }))
+    expect(r.failures![0]!.error).toContain('"fill" takes no "color"')
+    expect(runTxn(opened, fillOp(spec)).applied).toBe(true)
+    const slide = opened.deck.slides[0]!
+    const shape = slide.elements.find((e) => e.id === shapeId) as { fill?: unknown }
+    expect(shape.fill).toEqual({
+      type: 'solid',
+      color: resolveSchemePick(opened.archive, slide, spec),
+    })
   })
 
   it('names the modifier once, in the style of the other range errors', async () => {
-    const r = runTxn(opened, fillOp({ scheme: 'accent1', lumMod: 100001, color: '#112233' }))
+    const r = runTxn(opened, fillOp({ scheme: 'accent1', lumMod: 100001 }))
     expect(r.failures![0]!.error).toContain(
       'op "setFill": "fill.lumMod" must be a whole number 0..100000.',
     )
@@ -135,20 +137,12 @@ describe('setFill with a theme-linked colour', () => {
 
 describe('setFont with a theme-linked colour', () => {
   it.each([
-    [{ color: '#112233', colorScheme: { scheme: 'foo' } }, 'font.colorScheme.scheme'],
-    [
-      { color: '#112233', colorScheme: { scheme: 'accent1', lumMod: 100001 } },
-      'font.colorScheme.lumMod',
-    ],
-    [
-      { color: '#112233', colorScheme: { scheme: 'accent1', lumOff: 0.5 } },
-      'font.colorScheme.lumOff',
-    ],
-    [{ color: '#112233', colorScheme: { scheme: 'a<b' } }, 'font.colorScheme.scheme'],
-    [{ color: '#112233', colorScheme: 'accent1' }, 'font.colorScheme'],
-    [{ colorScheme: { scheme: 'accent1' } }, 'font.colorScheme'],
-    [{ color: 'red', colorScheme: { scheme: 'accent1' } }, 'font.color'],
-    [{ color: '#11223344', colorScheme: { scheme: 'accent1' } }, 'font.color'],
+    [{ colorScheme: { scheme: 'foo' } }, 'font.colorScheme.scheme'],
+    [{ colorScheme: { scheme: 'accent1', lumMod: 100001 } }, 'font.colorScheme.lumMod'],
+    [{ colorScheme: { scheme: 'accent1', lumOff: 0.5 } }, 'font.colorScheme.lumOff'],
+    [{ colorScheme: { scheme: 'a<b' } }, 'font.colorScheme.scheme'],
+    [{ colorScheme: 'accent1' }, 'font.colorScheme'],
+    [{ color: '#8FAADC', colorScheme: { scheme: 'accent1' } }, 'font.color'],
   ])('rejects %j naming "%s" and leaves the slide unchanged', async (font, field) => {
     const before = await slideXml()
     const r = runTxn(opened, fontOp(font))
@@ -161,10 +155,7 @@ describe('setFont with a theme-linked colour', () => {
   it('applies a valid colorScheme and writes the schemeClr run colour', async () => {
     const r = runTxn(
       opened,
-      fontOp({
-        color: '#8FAADC',
-        colorScheme: { scheme: 'accent1', lumMod: 60000, lumOff: 40000 },
-      }),
+      fontOp({ colorScheme: { scheme: 'accent1', lumMod: 60000, lumOff: 40000 } }),
     )
     expect(r.applied).toBe(true)
     expect(await slideXml()).toContain(
@@ -187,7 +178,7 @@ describe('setFont with a theme-linked colour', () => {
           op: 'setFont',
           target: { slide: 0, el: t.elementId },
           cells: [{ row: 0, col: 0 }],
-          font: { color: '#2F5597', colorScheme: { scheme: 'accent2', lumMod: 75000 } },
+          font: { colorScheme: { scheme: 'accent2', lumMod: 75000 } },
         },
       ],
     })
@@ -216,10 +207,7 @@ describe('setFont with a theme-linked colour', () => {
           op: 'setFont',
           target: { slide: 0, el: group.children[0]!.id },
           group: group.id,
-          font: {
-            color: '#8FAADC',
-            colorScheme: { scheme: 'accent1', lumMod: 60000, lumOff: 40000 },
-          },
+          font: { colorScheme: { scheme: 'accent1', lumMod: 60000, lumOff: 40000 } },
         },
       ],
     })
@@ -227,14 +215,6 @@ describe('setFont with a theme-linked colour', () => {
     expect(await slideXml()).toContain(
       '<a:solidFill><a:schemeClr val="accent1"><a:lumMod val="60000"/><a:lumOff val="40000"/></a:schemeClr></a:solidFill>',
     )
-  })
-
-  it('refuses a shade with a leading space at plan time, as the engine does', async () => {
-    const before = await slideXml()
-    const r = runTxn(opened, fontOp({ color: ' #8FAADC', colorScheme: { scheme: 'accent1' } }))
-    expect(r.applied).toBe(false)
-    expect(r.failures![0]!.error).toContain('"font.color"')
-    expect(await slideXml()).toBe(before)
   })
 
   it('names the colorScheme problem first when color is also a bad value', async () => {

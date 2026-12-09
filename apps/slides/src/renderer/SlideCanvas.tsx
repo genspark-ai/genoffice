@@ -467,7 +467,7 @@ interface Props {
   /** a click on the icon of an empty picture place of the selected diagram */
   onSmartArtPicture?: (sourceId: string, path?: number[]) => void
   /** Double-click a non-text object: activate its contextual ribbon tab */
-  onOpenContextTab?: (tab: ContextTab, formatPane?: boolean) => void
+  onOpenContextTab?: (tab: ContextTab, formatPane?: boolean, sourceId?: string) => void
   /** Right-click: hit element gives sourceId, blank area gives null; table hits include cell model coordinates */
   onContextMenu: (
     sourceId: string | null,
@@ -2903,7 +2903,7 @@ function NodeView({
         smartArtPathAt(e) ?? undefined,
         pos ? tableLocalPointFromStage(pos, box, CANVAS_BLEED) : undefined,
       )
-    } else onOpenContextTab?.(action.tab, action.formatPane)
+    } else onOpenContextTab?.(action.tab, action.formatPane, node.sourceId)
   }
   // Empty placeholder: canvas draws a gray click hint (edit canvas only, not in thumbnails/export)
   const phPrompt = (() => {

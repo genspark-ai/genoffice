@@ -82,7 +82,7 @@ interface Token {
   /** Text outline (<a:rPr><a:ln>, commonly used by WordArt) */
   outline?: { color: string; widthPx: number }
   /** Run outer shadow (px, offset resolved from dist/dir) */
-  shadow?: { color: string; blurPx: number; offsetX: number; offsetY: number }
+  shadow?: NonNullable<GlyphRun['shadow']>
   /** WordArt gradient text fill (resolved stops + screen angle) */
   gradient?: { stops: Array<{ pos: number; color: string }>; angleDeg: number; scaled?: boolean }
   /** Run glow (px radius) */
@@ -563,7 +563,8 @@ function tokenizeParagraph(
           }
         : {}),
       ...(run.reflection ? { reflection: true } : {}),
-      ...(run.shadow
+      // an inner shadow lies inside the glyphs: none is closer to it than an outer one
+      ...(run.shadow && !run.shadow.inner
         ? {
             shadow: {
               // A translucent fill dims its own shadow (PowerPoint-observed): scale the
@@ -578,6 +579,11 @@ function tokenizeParagraph(
                 emuToPx(run.shadow.dist, scale) *
                 fontScale *
                 Math.sin((run.shadow.dirDeg * Math.PI) / 180),
+              ...(run.shadow.sx != null ? { scaleX: run.shadow.sx } : {}),
+              ...(run.shadow.sy != null ? { scaleY: run.shadow.sy } : {}),
+              ...(run.shadow.kxDeg ? { skewXDeg: run.shadow.kxDeg } : {}),
+              ...(run.shadow.kyDeg ? { skewYDeg: run.shadow.kyDeg } : {}),
+              ...(run.shadow.algn ? { algn: run.shadow.algn } : {}),
             },
           }
         : {}),
