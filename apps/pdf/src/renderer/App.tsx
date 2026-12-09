@@ -3636,30 +3636,9 @@ export default function App() {
       e.stopPropagation()
       return
     }
-    // The first click on a paragraph box picks the box as an object; a click on the
-    // picked box edits its text. Alt+click edits at once, as the line fallback does.
-    if (!e.altKey && !readOnly) {
-      const blocks = pageBlocks.get(origIdx) ?? []
-      const pageBox = e.currentTarget.getBoundingClientRect()
-      const [px, py] = viewToPdf(
-        pageGeom(origIdx),
-        (e.clientX - pageBox.left) / scale,
-        (e.clientY - pageBox.top) / scale,
-      )
-      const hit = blocks.findIndex((b) => {
-        const r = blockDrawRect(origIdx, b)
-        return px >= r[0] && px <= r[2] && py >= r[1] && py <= r[3]
-      })
-      if (hit < 0) setBlockSel(null)
-      else if (!(blockSel?.origIdx === origIdx && blockSel.idx === hit)) {
-        e.stopPropagation()
-        setBlockSel({ origIdx, idx: hit })
-        // A handle resize measures its re-wrap in the box's own face
-        const fontId = blockFontId(blocks[hit]!)
-        if (fontId) void resolveDocFont(origIdx, fontId)
-        return
-      }
-    }
+    // A click in the text places the caret, as before boxes could be picked; a picked
+    // box lets go. Its border picks it (see the frame's grips).
+    if (blockSel) setBlockSel(null)
     const span = (e.target as HTMLElement).closest('.textLayer span')
     const caret = caretFromPoint(e)
     // A plain click inside a multi-line clustered block edits the paragraph
@@ -10094,12 +10073,20 @@ export default function App() {
                                     }px)`,
                                   }
                                 : {}
+                              // The border picks the box (frame, width handles, arrow
+                              // nudges, Delete) and dragging it moves the box
                               const grip = {
                                 onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
                                   if (e.button !== 0) return
                                   e.preventDefault()
                                   e.stopPropagation()
                                   e.currentTarget.setPointerCapture(e.pointerId)
+                                  if (!picked) {
+                                    setBlockSel({ origIdx, idx: i })
+                                    // A handle resize measures its re-wrap in the box's own face
+                                    const fontId = blockFontId(b)
+                                    if (fontId) void resolveDocFont(origIdx, fontId)
+                                  }
                                   setBlockDrag({
                                     origIdx,
                                     idx: i,
@@ -10113,18 +10100,23 @@ export default function App() {
                                   )
                                 },
                                 onPointerUp: (e: React.PointerEvent<HTMLDivElement>) => {
-                                  blockDragReleaseAt.current = Date.now()
                                   const dr = blockDrag
                                   setBlockDrag(null)
                                   if (!dr) return
                                   const dxPx = e.clientX - dr.from[0]
                                   const dyPx = e.clientY - dr.from[1]
+                                  // a press without a drag only picks the box
                                   if (Math.hypot(dxPx, dyPx) < 3) return
+                                  blockDragReleaseAt.current = Date.now()
                                   const [ax, ay] = viewToPdf(geom, 0, 0)
                                   const [bx, by] = viewToPdf(geom, dxPx / scale, dyPx / scale)
                                   commitBlockMove(origIdx, b, [bx - ax, by - ay])
                                 },
                                 onPointerCancel: () => setBlockDrag(null),
+                                // the press's click stays on the border: on the page it
+                                // would open the text for editing
+                                onClick: (e: React.MouseEvent<HTMLDivElement>) =>
+                                  e.stopPropagation(),
                               }
                               // Width handles (the engine edits axis-aligned text, so
                               // only on an unrotated page): side and corner handles

@@ -95,8 +95,9 @@ test('a picked box resizes by its handles: live re-wrap, undo, saved over more l
       '.pdf-page .pdf-textedit-preview:not(.pdf-textblock-resize-preview)',
     )
 
-    // Pick: a framed box with six handles, each with its own cursor
-    await first.click()
+    // Pick by the border: a framed box with six handles, each with its own cursor
+    await first.hover()
+    await page.locator('.pdf-textblock-frame .pdf-textblock-grip.grip-l').click()
     await expect(picked).toHaveCount(1)
     await expect(page.locator('textarea.pdf-textedit-input')).toHaveCount(0)
     await expect(page.locator('.pdf-textblock-handle')).toHaveCount(6)

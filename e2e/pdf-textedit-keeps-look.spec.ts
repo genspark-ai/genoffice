@@ -42,9 +42,7 @@ test('the box editor draws each line in its own weight', async () => {
 
     const body = page.locator('.textLayer span', { hasText: 'Jane Example' })
     const editor = page.locator('textarea.pdf-textedit-input')
-    // First click picks the box, the second edits it
-    await body.click()
-    await expect(page.locator('.pdf-textblock-box.is-picked')).toHaveCount(1)
+    // A click in the text edits the box
     await body.click()
     await expect(editor).toBeVisible()
     await expect(editor).toHaveValue(/^Bill to\n?\s*Jane Example/)

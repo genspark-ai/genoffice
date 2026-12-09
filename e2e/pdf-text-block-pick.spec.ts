@@ -27,11 +27,11 @@ async function pageText(bytes: Uint8Array): Promise<string> {
 }
 
 /**
- * A paragraph box in edit-text mode is an object first: the first click picks
- * it (framed, no editor), the arrow keys nudge it, Delete removes the whole
- * paragraph, and a click on the picked box edits its text.
+ * A click in the text of a paragraph box places the caret, as it always has.
+ * A click on the box's border picks the box as an object (framed, no editor):
+ * the arrow keys nudge it and Delete removes the whole paragraph.
  */
-test('the first click picks a paragraph box; arrows move it, Delete removes it, a second click edits', async () => {
+test('a click in a paragraph box places the caret; its border picks it, then arrows move it and Delete removes it', async () => {
   const dir = test.info().outputPath('files')
   await mkdir(dir, { recursive: true })
   const pdfPath = `${dir}/blocks.pdf`
@@ -54,9 +54,22 @@ test('the first click picks a paragraph box; arrows move it, Delete removes it, 
     const first = page.locator('.textLayer span', { hasText: 'First line of the box' })
     const editor = page.locator('textarea.pdf-textedit-input')
     const picked = page.locator('.pdf-textblock-box.is-picked')
+    // the hovered box's left border
+    const border = page.locator('.pdf-textblock-frame .pdf-textblock-grip.grip-l')
+    const pickByBorder = async () => {
+      await first.hover()
+      await border.click()
+    }
 
-    // First click: the box is picked, nothing opens for typing
+    // A click in the text edits it at once
     await first.click()
+    await expect(editor).toBeVisible()
+    await expect(picked).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(editor).toHaveCount(0)
+
+    // A click on the border picks the box, nothing opens for typing
+    await pickByBorder()
     await expect(picked).toHaveCount(1)
     await expect(editor).toHaveCount(0)
 
@@ -69,14 +82,15 @@ test('the first click picks a paragraph box; arrows move it, Delete removes it, 
     await page.keyboard.press('ControlOrMeta+z')
     await expect.poll(async () => (await picked.boundingBox())!.x).toBeCloseTo(before.x, 0)
 
-    // A click on the picked box edits its text
+    // A click in the picked box's text edits it and lets the box go
     await first.click()
     await expect(editor).toBeVisible()
+    await expect(picked).toHaveCount(0)
     await page.keyboard.press('Escape')
     await expect(editor).toHaveCount(0)
 
-    // Pick again, Delete: the whole paragraph goes, the other block stays
-    await first.click()
+    // Pick again by the border, Delete: the whole paragraph goes, the other block stays
+    await pickByBorder()
     await expect(picked).toHaveCount(1)
     await page.keyboard.press('Delete')
     await expect(picked).toHaveCount(0)
