@@ -1077,6 +1077,7 @@ function blockToPmNode(
           imageRelV: block.imageRelV ?? null,
           imageRelH: block.imageRelH ?? null,
           imageAnchorLocked: block.imageAnchorLocked ?? false,
+          imageNoOverlap: block.imageNoOverlap ?? false,
           imagePosH: block.imagePosH ?? null,
           imagePosV: block.imagePosV ?? null,
           imageRotDeg: block.imageRotDeg ?? null,

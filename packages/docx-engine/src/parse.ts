@@ -8489,6 +8489,7 @@ type ImageMeta = Pick<
   | 'imageRelV'
   | 'imageRelH'
   | 'imageAnchorLocked'
+  | 'imageNoOverlap'
   | 'imagePosH'
   | 'imagePosV'
   | 'imageRotDeg'
@@ -8498,10 +8499,7 @@ type ImageMeta = Pick<
   | 'imageEffects'
   | 'imageFillRect'
   | 'imageBorder'
-> & {
-  /** wp:anchor allowOverlap="0": Word displaces the object out of a colliding anchor's box */
-  imageNoOverlap?: boolean
-}
+>
 
 /** a:lum / a:grayscl / a:biLevel inside the picture's a:blip → display recolor */
 function blipEffectsOf(xml: string): ImageEffects | undefined {

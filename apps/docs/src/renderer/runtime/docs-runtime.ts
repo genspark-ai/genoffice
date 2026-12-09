@@ -262,8 +262,48 @@ export function createDocsRuntime(bindings: DocsRuntimeBindings): DocsRuntime {
   let documentState: DocumentGenerationState = { documentId, revision: 0, queue: Promise.resolve() }
   let knownStateVersion: unknown
   let revisionEditor: Editor | undefined
+  let releaseSavedTargets: (() => void) | undefined
+  // Only apply_ops engine targets can cross this run of equivalent saves.
+  // Keep the public revision strict for structure IDs, cursors and other consumers.
+  let firstTargetRevision = 0
+  let lastBodyChange:
+    | { before: ProseMirrorNode; after: ProseMirrorNode; revision: number; previousFloor: number }
+    | undefined
   const countRevision = ({ transaction }: { transaction: Transaction }) => {
-    if (transaction.docChanged && !transaction.before.eq(transaction.doc)) documentState.revision++
+    if (!transaction.docChanged || transaction.before.eq(transaction.doc)) return
+    lastBodyChange = {
+      before: transaction.before,
+      after: transaction.doc,
+      revision: ++documentState.revision,
+      previousFloor: firstTargetRevision,
+    }
+    firstTargetRevision = documentState.revision
+  }
+  const carrySavedTargets: Parameters<typeof onDocSeenCarry>[1] = (before, after, saved) => {
+    const bound = bindings.current()
+    if (
+      !saved?.keepsTargets ||
+      knownStateVersion !== saved.before ||
+      !bound ||
+      bound.identity !== identity ||
+      bound.editor !== revisionEditor ||
+      bound.editor.state.doc !== after ||
+      stateVersionOf(bound) !== saved.after
+    )
+      return
+    if (before !== after) {
+      if (
+        lastBodyChange?.before !== before ||
+        lastBodyChange.after !== after ||
+        lastBodyChange.revision !== documentState.revision
+      )
+        return
+      firstTargetRevision = lastBodyChange.previousFloor
+    }
+    if (knownStateVersion !== saved.after) {
+      knownStateVersion = saved.after
+      documentState.revision++
+    }
   }
   const clients = new Set<DocsRuntimeClient>()
   const pendingDrafts = new Set<DocumentDraft>()
@@ -282,13 +322,18 @@ export function createDocsRuntime(bindings: DocsRuntimeBindings): DocsRuntime {
       identity = doc.identity
       documentId = crypto.randomUUID()
       revisionEditor?.off('transaction', countRevision)
+      releaseSavedTargets?.()
       documentState = { documentId, revision: 0, queue: Promise.resolve() }
+      firstTargetRevision = 0
+      lastBodyChange = undefined
       knownStateVersion = doc.stateVersion
       revisionEditor = doc.editor
       revisionEditor.on('transaction', countRevision)
+      releaseSavedTargets = onDocSeenCarry(revisionEditor, carrySavedTargets)
     } else if (doc.stateVersion !== knownStateVersion) {
       knownStateVersion = doc.stateVersion
-      documentState.revision++
+      firstTargetRevision = ++documentState.revision
+      lastBodyChange = undefined
     }
     return doc
   }
@@ -674,7 +719,8 @@ export function createDocsRuntime(bindings: DocsRuntimeBindings): DocsRuntime {
               resolvedTargets.some(
                 (target) =>
                   target.documentId !== boundState.documentId ||
-                  target.revision !== boundState.revision,
+                  target.revision < firstTargetRevision ||
+                  target.revision > boundState.revision,
               )
             )
               return failure(
@@ -688,6 +734,25 @@ export function createDocsRuntime(bindings: DocsRuntimeBindings): DocsRuntime {
                   'Engine target content precondition failed; query_document again.',
                   'invalid_input',
                 )
+            }
+            if (resolvedTargets.some((target) => target.revision !== boundState.revision)) {
+              call = {
+                ...call,
+                input: {
+                  ...call.input,
+                  ops: call.input.ops.map((op) =>
+                    op?.target?.engine
+                      ? {
+                          ...op,
+                          target: {
+                            ...op.target,
+                            engine: { ...op.target.engine, revision: boundState.revision },
+                          },
+                        }
+                      : op,
+                  ),
+                },
+              }
             }
           }
           if (call.name === 'replace_blocks') {
@@ -1462,6 +1527,7 @@ export function createDocsRuntime(bindings: DocsRuntimeBindings): DocsRuntime {
     },
     dispose() {
       disposed = true
+      releaseSavedTargets?.()
       for (const client of clients) client.close()
       revisionEditor?.off('transaction', countRevision)
     },

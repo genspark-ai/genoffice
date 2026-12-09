@@ -685,6 +685,14 @@ export function measureBlocks(
         }
       : scrapedFloat
     const carryAppliedPx = plan && carryOf ? (carryOf(plan.pos) ?? 0) : carryApplied
+    const pagePicture =
+      floatPicture && plannedFloat.pageRelVyPx !== undefined
+        ? {
+            left: rect.left / zoomFactor,
+            right: rect.right / zoomFactor,
+            noOverlap: el.dataset.pictureNoOverlap === '1',
+          }
+        : undefined
     blocks.push({
       top: top - relVApplied,
       height,
@@ -700,6 +708,7 @@ export function measureBlocks(
       ...(floated && lifted ? { lifted: true } : {}),
       ...(floatTable ? { floatTable: true } : {}),
       ...plannedFloat,
+      ...(pagePicture ? { pagePicture } : {}),
       ...(bandKeep && keepFloatBottom !== undefined ? { floatBottom: keepFloatBottom } : {}),
       ...(keepWhole
         ? {

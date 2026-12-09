@@ -231,6 +231,8 @@ export interface FileActionContext {
   fontSettingsVersionRef?: { current: number }
   settleFontSettings?: () => Promise<FileActionContext>
   getDocumentStateVersion?: () => unknown
+  /** Authored state for engine targets, with validated source-only coordinates omitted. */
+  getTargetStateVersion?: () => unknown
   styleUpserts: Record<string, StyleUpsert>
   setStyleUpserts: (value: Record<string, StyleUpsert>) => void
   comments: CommentInfo[]
@@ -340,6 +342,47 @@ function resetEditorHistory(editor: Editor): void {
   if (!plugin) return
   editor.unregisterPlugin('history')
   editor.registerPlugin(history((plugin.spec as { config?: object }).config))
+}
+
+/** A save may renumber source indices without changing anything an editor target addresses. */
+function sameSaveTargetBody(before: ProseMirrorNode, after: ProseMirrorNode): boolean {
+  if (before === after) return true
+  if (
+    before.type !== after.type ||
+    before.text !== after.text ||
+    before.childCount !== after.childCount ||
+    before.marks.length !== after.marks.length ||
+    before.marks.some((mark, i) => !mark.eq(after.marks[i]))
+  )
+    return false
+  for (const key of new Set([...Object.keys(before.attrs), ...Object.keys(after.attrs)])) {
+    if (key !== 'docxIndex' && !sameSaveValue(before.attrs[key], after.attrs[key])) return false
+  }
+  for (let i = 0; i < before.childCount; i++)
+    if (!sameSaveTargetBody(before.child(i), after.child(i))) return false
+  return true
+}
+
+/** Save publication allocates fresh snapshots of JSON document stores. */
+function sameSaveValue(before: unknown, after: unknown): boolean {
+  if (Object.is(before, after)) return true
+  if (Array.isArray(before) && Array.isArray(after))
+    return (
+      before.length === after.length && before.every((value, i) => sameSaveValue(value, after[i]))
+    )
+  if (!before || !after || typeof before !== 'object' || typeof after !== 'object') return false
+  if (
+    Object.getPrototypeOf(before) !== Object.prototype ||
+    Object.getPrototypeOf(after) !== Object.prototype
+  )
+    return false
+  const left = before as Record<string, unknown>
+  const right = after as Record<string, unknown>
+  const keys = Object.keys(left)
+  return (
+    keys.length === Object.keys(right).length &&
+    keys.every((key) => Object.hasOwn(right, key) && sameSaveValue(left[key], right[key]))
+  )
 }
 
 /** Saved anchors are attributes: update them without replacing character positions or undo history. */
@@ -1409,6 +1452,7 @@ async function saveOnce(
     const fontSettingsVersion = ctx.fontSettingsVersionRef?.current
     const docSnapshot = editor.state.doc
     const stateSnapshot = ctx.getDocumentStateVersion?.()
+    const targetState = ctx.getTargetStateVersion ? ctx.getTargetStateVersion() : stateSnapshot
     const bytes = await buildDocBytes(ctx)
     if (!bytes) return false
     if (
@@ -1730,11 +1774,21 @@ async function saveOnce(
       ctx.getDocumentStateVersion &&
       (!fullBytes ||
         (fullBytes.length === bytes.length && fullBytes.every((byte, i) => byte === bytes[i])))
-    )
+    ) {
+      const savedState = ctx.getDocumentStateVersion()
       carryDocSeen(editor, docSnapshot, {
         before: stateSnapshot,
-        after: ctx.getDocumentStateVersion(),
+        after: savedState,
+        keepsTargets:
+          !saveAs &&
+          doc.hosted?.id === savedIdentity?.id &&
+          sameSaveTargetBody(docSnapshot, editor.state.doc) &&
+          sameSaveValue(
+            targetState,
+            ctx.getTargetStateVersion ? ctx.getTargetStateVersion() : savedState,
+          ),
       })
+    }
     const time = new Date().toLocaleTimeString()
     setFileStatus(ctx, (t) => (auto ? t('appAutoSavedAt', { time }) : t('appSaved')))
     if (!auto) showToast(t('appSaved'))

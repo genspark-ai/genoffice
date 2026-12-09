@@ -551,6 +551,9 @@ export function computeSectionedSlicesF2(
   // starts below it (a landscape form built as one page-filling positioned
   // table otherwise collapses to a sliver, prod100r2/109)
   let pageFloatBottom = 0
+  const pagePictures: Array<
+    NonNullable<BlockBox['pagePicture']> & { top: number; bottom: number }
+  > = []
   // clamp to pageStart too: startPage resets the float bottom, so a second
   // forced start in the same iteration (crossed empty sections, double breaks)
   // must not reopen above the already-clamped previous start (inverted slice)
@@ -630,6 +633,7 @@ export function computeSectionedSlicesF2(
       pendingBandCarry = false
     }
     pageStart = y
+    pagePictures.length = 0
     regionTop = 0
     pagePlaced = false
     pageFirstBi = curBi
@@ -1143,6 +1147,28 @@ export function computeSectionedSlicesF2(
       // (below an earlier float it stacked under); the virtual flow position
       // stands in where columns make the DOM column-agnostic
       const flowY = colCount === 1 ? block.top - pageStart : regionTop + usedInCol
+      const picture = colCount === 1 && block.pagePicture
+      if (picture) {
+        // Resolve the visual box on its anchor's page, independently of the
+        // CSS float slot. Only intersecting drawings that forbid overlap
+        // displace it. Allowing overlap does not disable its text wrapping.
+        let top = Math.max(target, pageRel ? -topPx : 0)
+        for (;;) {
+          let next = top
+          for (const placed of pagePictures) {
+            if (
+              (picture.noOverlap || placed.noOverlap) &&
+              picture.left < placed.right - 0.5 &&
+              picture.right > placed.left + 0.5 &&
+              top < placed.bottom - 0.5 &&
+              top + block.height > placed.top + 0.5
+            )
+              next = Math.max(next, placed.bottom)
+          }
+          if (next === top) return top - flowY
+          top = next
+        }
+      }
       const dy = target - flowY
       if (dy >= 0) return dy
       return pageBlank() || pageInkless() ? Math.max(dy, pageRel ? -topPx - flowY : -flowY) : 0
@@ -1199,7 +1225,15 @@ export function computeSectionedSlicesF2(
       let floatDy = 0
       if (pageRelShifts) {
         floatDy = pageRelShift()
-        out?.floatVShifts?.push({ blockTop: block.top, dyPx: floatDy })
+        if (colCount === 1 && block.pagePicture) {
+          const top = block.top - pageStart + floatDy
+          pagePictures.push({ ...block.pagePicture, top, bottom: top + block.height })
+        }
+        out?.floatVShifts?.push({
+          blockTop: block.top,
+          dyPx: floatDy,
+          ...(block.floatPicture && block.el ? { el: block.el } : {}),
+        })
       } else if (sidePicture) {
         // pulled up to the body bottom (Word 2013+) or the paper edge (legacy), never above the column top
         const slack = block.modernFloatTurn ? 0 : bottomSlack()

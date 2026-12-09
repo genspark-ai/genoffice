@@ -111,6 +111,8 @@ export interface BlockBox {
   modernFloatTurn?: true
   /** side-wrapped block picture (picture-only anchor paragraph, CSS float) */
   floatPicture?: true
+  /** Painted horizontal extent of a page-positioned side picture (CSS px). */
+  pagePicture?: { left: number; right: number; noOverlap: boolean }
   /** painted offset of a floatPicture's box below its measured slot (px) */
   anchorDyPx?: number
   /** in-block line boundaries (relative to block top, ascending, each = a line's starting Y): used to split page-crossing blocks by line */
@@ -419,11 +421,13 @@ export interface RowFillPatch {
   extraPx?: number
 }
 
-/** Page-anchored floated table: downward shift placing it at its w:tblpY target */
+/** Shift a drawing or table to its page-relative target. */
 export interface FloatVShiftPatch {
-  /** owning table block's virtual top (block identity within one layout pass) */
+  /** Owning block's virtual top. Adjacent pictures can share this coordinate. */
   blockTop: number
-  /** shift below the flow position (px, ≥0); applied as the --tblp-dy margin */
+  /** The measured element disambiguates picture anchors with the same virtual top. */
+  el?: HTMLElement
+  /** Shift from the flow position (px), applied as the --tblp-dy margin. */
   dyPx: number
 }
 

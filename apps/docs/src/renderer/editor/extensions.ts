@@ -3859,6 +3859,7 @@ export const DocProtected = Node.create({
       imageOffsetXEmu: { default: null as number | null },
       /** wp:anchor locked="1": keep the anchor paragraph fixed while dragging */
       imageAnchorLocked: { default: false },
+      imageNoOverlap: { default: false },
       /** margin-relative wp:align preset (Word position gallery) */
       imagePosH: { default: null as string | null },
       imagePosV: { default: null as string | null },
@@ -4749,6 +4750,7 @@ function protectedDomSpec(node: PmNode): DomSpec {
         attrs['data-tblp-vy'] = target.yPx.toFixed(1)
         attrs['data-tblp-vanchor'] = target.band
         if (target.spec) attrs['data-tblp-vspec'] = target.spec
+        if (node.attrs.imageNoOverlap) attrs['data-picture-no-overlap'] = '1'
         wrapperCss.push('margin-top:var(--tblp-dy,0px)')
         if (imageWrap !== 'topBottom')
           wrapperCss.push('shape-outside:inset(var(--tblp-dy,0px) 0 0 0)')

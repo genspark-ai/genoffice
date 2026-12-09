@@ -393,7 +393,12 @@ export interface DocReadState {
   imageHtml?(html: string): string
 }
 
-type SavedSideState = { before: unknown; after: unknown }
+type SavedSideState = {
+  before: unknown
+  after: unknown
+  /** The save left authored state and all body target positions equivalent. */
+  keepsTargets?: boolean
+}
 type BaselineCarry = (
   before: ProseMirrorNode,
   after: ProseMirrorNode,

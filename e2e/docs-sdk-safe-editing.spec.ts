@@ -19,13 +19,14 @@ import type { createDocsHttpMcpServer } from '../apps/docs/src/services'
 type FixtureWindow = Window & {
   editor: DocsEditorHandle
   ready: boolean
-  fixture: { saved: number[]; saves: number; savePath: string }
+  fixture: { saved: number[]; saves: number; savePath: string; savedAutomatically?: boolean }
 }
 
 async function withHostedDocument(
   original: Buffer,
   run: (page: Page) => Promise<void>,
   autoSave = false,
+  autoSaveIntervalMs = 60_000,
 ) {
   const root = resolve(__dirname, '../apps/docs/out/embedded')
   const savePath = test.info().outputPath('hosted-saved.docx')
@@ -51,10 +52,12 @@ async function withHostedDocument(
         const initial=Uint8Array.from(atob('${original.toString('base64')}'),c=>c.charCodeAt(0));
         const doc=()=>({id:'safe-editing:fixture',name:'Safe editing.docx',
           data:Uint8Array.from(window.fixture.saved.length?window.fixture.saved:initial).buffer});
-        host.documents={autoSave:{enabled:${autoSave},allowToggle:false,intervalMs:60000},
+        host.documents={autoSave:{enabled:${autoSave},allowToggle:false,intervalMs:${autoSaveIntervalMs},onBlur:false},
           initialDocument:async()=>doc(),openDocument:async()=>doc(),
           saveDocument:async request=>{window.fixture.saved=Array.from(new Uint8Array(request.data));
-            const target=await window.persistFixtureSave(window.fixture.saved,request.requestedPath);window.fixture.saves++;
+            const target=await window.persistFixtureSave(window.fixture.saved,
+              request.requestedPath??(request.auto?window.fixture.savePath:undefined));
+            window.fixture.savedAutomatically=request.auto;window.fixture.saves++;
             return {ok:true,committed:true,pending:false,...target,document:{id:'safe-editing:fixture',name:'Safe editing.docx'}};}};
         window.editor=await mountDocsEditor(document.getElementById('root'),{host});
         await window.editor.ready;window.ready=true;
@@ -1532,3 +1535,187 @@ test('explicit section deletion updates live routing, undo and saved section own
     expect(reopened.headers.items[0].target.address?.section).toBe(0)
   })
 })
+
+function squareRightPicture(i: number, x: number, y: number, size: number, allowOverlap = true) {
+  const dimension = size * 9525
+  return IMAGE_PARAGRAPH_XML.replace(
+    '<wp:inline>',
+    `<wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="251658240" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="${Number(allowOverlap)}"><wp:simplePos x="0" y="0"/>` +
+      `<wp:positionH relativeFrom="margin"><wp:posOffset>${x * 9525}</wp:posOffset></wp:positionH>` +
+      `<wp:positionV relativeFrom="margin"><wp:posOffset>${y * 9525}</wp:posOffset></wp:positionV>`,
+  )
+    .replace(
+      'cx="914400" cy="914400"/>',
+      `cx="${dimension}" cy="${dimension}"/><wp:wrapSquare wrapText="left"/><wp:docPr id="${i + 1}" name="Picture ${i + 1}"/>`,
+    )
+    .replace('</wp:inline>', '</wp:anchor>')
+}
+
+test('standard MCP aligns side-wrapped pictures without changing their anchor paragraphs or wrap', async () => {
+  const left = [13, 163, 313]
+  const pictures = left.map((x, i) => squareRightPicture(i, x, 20 + i * 20, [100, 120, 135][i]))
+  const body = '<w:p><w:r><w:t>Keep body text beside the pictures.</w:t></w:r></w:p>'
+  const original = Buffer.from(
+    await buildDocx({ withImage: true, bodyXml: pictures.join('') + body }),
+  )
+  await withHostedDocument(original, async (page) => {
+    const mcp = await connectHostedMcp(page)
+    try {
+      for (const base of ['margin', 'page'] as const) {
+        const initial = await mcp.query('images')
+        expect(initial.items).toHaveLength(3)
+        const position = base === 'margin' ? 0 : 96
+        const ops = initial.items.flatMap(({ target }, i) => [
+          { op: 'setImageProperties', target: { engine: target }, widthPx: 125, heightPx: 125 },
+          {
+            op: 'setImagePosition',
+            target: { engine: target },
+            relativeTo: base,
+            xPx: left[i] + position,
+            yPx: position,
+          },
+        ])
+        expect((await mcp.call('apply_ops', { ops })).structuredContent).toMatchObject({
+          committed: true,
+        })
+        const checkRow = async () => {
+          const { items } = await mcp.query('images')
+          expect(items).toHaveLength(3)
+          const layouts = items.map((item) => item.imageLayout!)
+          expect(layouts.map(({ widthPx, heightPx, wrap }) => [widthPx, heightPx, wrap])).toEqual(
+            left.map(() => [125, 125, 'square-right']),
+          )
+          const boxes = layouts.map(({ pageRect }) => pageRect!)
+          expect(boxes.map((box) => box?.pageNumber)).toEqual([1, 1, 1])
+          for (let i = 0; i < boxes.length; i++) {
+            expect(Math.abs(boxes[i].topPx - 96)).toBeLessThanOrEqual(2)
+            expect(Math.abs(boxes[i].leftPx - (left[i] + 96))).toBeLessThanOrEqual(2)
+            if (i > 0)
+              expect(boxes[i - 1].leftPx + boxes[i - 1].widthPx).toBeLessThan(boxes[i].leftPx)
+          }
+        }
+        await expect(checkRow).toPass({ timeout: 5000 })
+      }
+      const savePath = test.info().outputPath('hosted-saved.docx')
+      expect((await mcp.call('save_document', { path: savePath })).structuredContent).toMatchObject(
+        { committed: true },
+      )
+      const saved = await JSZip.loadAsync(await readFile(savePath))
+      expect(await saved.file('word/document.xml')!.async('string')).toContain(body)
+    } finally {
+      await mcp.close()
+    }
+  })
+  await withHostedDocument(
+    await readFile(test.info().outputPath('hosted-saved.docx')),
+    async (page) => {
+      const reopened = await connectHostedMcp(page)
+      try {
+        await expect(async () => {
+          const { items } = await reopened.query('images')
+          expect(items.map((item) => item.imageLayout?.wrap)).toEqual(
+            left.map(() => 'square-right'),
+          )
+          expect(items.map((item) => item.imageLayout?.pageRect?.pageNumber)).toEqual([1, 1, 1])
+          expect(
+            items.map((item) => Math.abs((item.imageLayout?.pageRect?.topPx ?? 0) - 96) <= 2),
+          ).toEqual([true, true, true])
+        }).toPass({ timeout: 3000 })
+      } finally {
+        await reopened.close()
+      }
+    },
+  )
+})
+
+test('timed autosave preserves an equivalent engine target after disk commit', async () => {
+  const original = Buffer.from(
+    await buildDocx({
+      bodyXml: '<w:p><w:r><w:t>alpha</w:t></w:r></w:p><w:p><w:r><w:t>delta</w:t></w:r></w:p>',
+    }),
+  )
+  await withHostedDocument(
+    original,
+    async (page) => {
+      const mcp = await connectHostedMcp(page)
+      try {
+        expect((await mcp.call('get_document_context')).isError).not.toBe(true)
+        const edit = await mcp.call('replace_blocks', {
+          startBlockIndex: 0,
+          endBlockIndex: 0,
+          html: '<p>added</p><p>alpha</p>',
+        })
+        expect(edit.structuredContent).toMatchObject({ committed: true })
+        const read = await mcp.call('query_document', { containsText: 'alpha' })
+        expect(read.isError).not.toBe(true)
+        const reference = (
+          JSON.parse(
+            (read.structuredContent as unknown as DocsOperationResult).output,
+          ) as DocsQueryResult
+        ).items[0].target
+        expect(await page.evaluate(() => (window as unknown as FixtureWindow).fixture.saves)).toBe(
+          0,
+        )
+        await expect
+          .poll(() =>
+            page.evaluate(() => {
+              const { editor, fixture } = window as unknown as FixtureWindow
+              return {
+                saves: fixture.saves,
+                automatic: fixture.savedAutomatically,
+                dirty: editor.documents.state()?.dirty,
+              }
+            }),
+          )
+          .toEqual({ saves: 1, automatic: true, dirty: false })
+        const saved = await JSZip.loadAsync(
+          await readFile(test.info().outputPath('hosted-saved.docx')),
+        )
+        const xml = await saved.file('word/document.xml')!.async('string')
+        expect(xml).toContain('added')
+        expect(xml).toContain('alpha')
+        const ops = [
+          { op: 'findReplace', find: 'alpha', replace: 'bravo', target: { engine: reference } },
+        ]
+        const result = await mcp.call('apply_ops', { ops })
+        expect(result.structuredContent, JSON.stringify(result.structuredContent)).toMatchObject({
+          committed: true,
+        })
+        const body = await mcp.call('read_blocks', { startBlockIndex: 0, endBlockIndex: 2 })
+        expect(JSON.stringify(body.content)).toContain('bravo')
+        expect((await mcp.call('apply_ops', { ops })).structuredContent).toMatchObject({
+          committed: false,
+          errorCode: 'stale_target',
+        })
+      } finally {
+        await mcp.close()
+      }
+    },
+    true,
+    3_000,
+  )
+})
+
+for (const allowOverlap of [false, true]) {
+  test(`page-positioned square pictures respect allowOverlap=${allowOverlap}`, async () => {
+    const bodyXml =
+      squareRightPicture(0, 100, 0, 125) + squareRightPicture(1, 200, 0, 125, allowOverlap)
+    const bytes = Buffer.from(await buildDocx({ withImage: true, bodyXml }))
+    await withHostedDocument(bytes, async (page) => {
+      const mcp = await connectHostedMcp(page)
+      try {
+        await expect(async () => {
+          const { items } = await mcp.query('images')
+          const [a, b] = items.map((item) => item.imageLayout!.pageRect!)
+          expect(a.pageNumber).toBe(1)
+          expect(b.pageNumber).toBe(1)
+          expect(a.leftPx + a.widthPx - b.leftPx).toBeGreaterThan(20)
+          const expectedTop = allowOverlap ? a.topPx : a.topPx + a.heightPx
+          expect(Math.abs(b.topPx - expectedTop)).toBeLessThanOrEqual(2)
+        }).toPass({ timeout: 3000 })
+      } finally {
+        await mcp.close()
+      }
+    })
+  })
+}

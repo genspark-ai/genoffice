@@ -927,3 +927,66 @@ describe('production save reload with track changes enabled', () => {
     expect(editor.state.doc).toBe(body)
   })
 })
+
+it('keeps an engine target through an equivalent autosave, but not through a later edit', async () => {
+  const { ctx, editor, path } = await fixture(false, paragraph('alpha') + paragraph('delta'))
+  let stateVersion = {}
+  ctx.getDocumentStateVersion = () => stateVersion
+  ctx.commitDocumentState = (operation) => {
+    operation()
+    stateVersion = {}
+  }
+  editor.view.dispatch(
+    editor.state.tr.insert(
+      0,
+      editor.schema.nodes.docParagraph.create(null, editor.schema.text('added')),
+    ),
+  )
+  ctx.dirtyRef.current = true
+  const runtime = createDocsRuntime({
+    current: () => ({
+      editor,
+      identity: editor,
+      stateVersion,
+      numIds: { bullet: null, ordered: null },
+    }),
+  })
+  const caller = runtime.connect({ id: 'autosave-queried-target' })
+  const target = async (id: string) => {
+    const result = await caller.execute({
+      id,
+      name: 'query_document',
+      input: { containsText: 'alpha' },
+    })
+    expect(result.isError, result.output).not.toBe(true)
+    return JSON.parse(result.output).items[0].target
+  }
+  const useTarget = (id: string, engine: unknown, dryRun = false) =>
+    caller.execute({
+      id,
+      name: 'apply_ops',
+      input: {
+        dryRun,
+        ops: [{ op: 'findReplace', target: { engine }, find: 'alpha', replace: 'bravo' }],
+      },
+    })
+  try {
+    caller.context()
+    const original = await target('query-before-save')
+    expect(await save(ctx, false, true)).toBe(true)
+    expect(ctx.saveIncompleteRef.current).toBe(false)
+    const xml = await (
+      await JSZip.loadAsync(new Uint8Array(await readFile(path)))
+    )
+      .file('word/document.xml')!
+      .async('string')
+    expect(xml).toContain('added')
+    const result = await useTarget('write-after-save', original)
+    expect(result, result.output).toMatchObject({ committed: true })
+    expect(editor.getText()).toContain('bravo')
+    const stale = await useTarget('replay-after-real-edit', original, true)
+    expect(stale).toMatchObject({ isError: true, errorCode: 'stale_target', committed: false })
+  } finally {
+    runtime.dispose()
+  }
+})

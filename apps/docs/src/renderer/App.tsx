@@ -5501,9 +5501,13 @@ export function App({
           }
         }
         const pageRelBlockAt = blockAtTop((bb) => bb.pageRelVyPx !== undefined)
+        let pictureShiftsChanged = false
         for (const f of floatVShifts) {
-          const b = pageRelBlockAt(f.blockTop)
-          if (b?.el) floatVEls.push({ el: b.el, dyPx: f.dyPx })
+          const picture = f.el?.parentElement === pm ? f.el : undefined
+          const el = picture ?? pageRelBlockAt(f.blockTop)?.el
+          if (el) floatVEls.push({ el, dyPx: f.dyPx })
+          if (picture && Math.abs((Number(picture.dataset.tblpDy) || 0) - f.dyPx) >= 0.5)
+            pictureShiftsChanged = true
         }
         const pictureAt = blockAtTop((bb) => !!bb.floatPicture)
         for (const f of floatPullUps) {
@@ -5693,6 +5697,9 @@ export function App({
         stage('sheets')
         tSetGaps = performance.now() - tSet0
         if (obstaclesChanged) followUp('obstacles')
+        // Moving an earlier picture changes the natural CSS slots of later
+        // floats even if the editor's total height did not change.
+        if (pictureShiftsChanged) followUp('side-picture-shifts')
         // a fill just applied to a split row changed the table height under the slices
         const fSig = rowFillsSig(rowFills)
         if (fSig !== rowFillSig) {
@@ -7774,6 +7781,15 @@ export function App({
         }
       : null
   fileCtxRef.current.getDocumentStateVersion = () => runtimeDocumentRef.current?.stateVersion
+  fileCtxRef.current.getTargetStateVersion = () => {
+    const stores = authoredStoresRef.current
+    const sections = fileCtxRef.current.sections
+    if (sections.length !== 1) return stores
+    // A one-section document has no internal boundary. Reload may renumber
+    // the sole section's source range even though it still covers the same body.
+    const { firstBlockIndex: _first, lastBlockIndex: _last, ...section } = sections[0]
+    return stores.map((store) => (store === sections ? [section] : store))
+  }
   const docsRuntime = useMemo(
     () =>
       createDocsRuntime({
