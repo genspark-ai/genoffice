@@ -6,12 +6,13 @@ Every editor has its own key bindings, and only a few of them work everywhere. T
 
 **Almost nothing here is global.** The three access keys below are; everything after them belongs to the application that is in front of you, and changes when you switch tabs.
 
-| Action                                          | macOS | Windows / Linux |
-| ----------------------------------------------- | ----- | --------------- |
-| Open the User Guide — works anywhere in the app | F1    | F1              |
-| Collapse / expand the ribbon — every editor     | ⌥⌘R   | Ctrl+F1         |
-| Compact the ribbon — Docs only                  | ⌥⌘K   | Ctrl+Alt+K      |
-| Open the Keyboard Shortcuts sheet — Word only   | ⌘/    | Ctrl+/          |
+| Action                                          | macOS     | Windows / Linux           |
+| ----------------------------------------------- | --------- | ------------------------- |
+| Open the User Guide — works anywhere in the app | F1        | F1                        |
+| Collapse / expand the ribbon — every editor     | ⌥⌘R       | Ctrl+F1                   |
+| Compact the ribbon — Docs only                  | ⌥⌘K       | Ctrl+Alt+K                |
+| Open the Keyboard Shortcuts sheet — Word only   | ⌘/        | Ctrl+/                    |
+| Next / previous tab — anywhere in the app       | ⇧⌘] / ⇧⌘[ | Ctrl+Tab / Ctrl+Shift+Tab |
 
 - **F1 opens this manual**, not the shortcut sheet. It belongs to the application menu, so it works from Word, Sheets, Slides, PDF or the Home tab alike.
 - **The ribbon toggle is `Ctrl+F1`, or `⌥⌘R` on macOS.** Pressing bare `F1` does nothing — F1 is the manual, and the ribbon key deliberately does not share it. `Ctrl+F1` is accepted on macOS as well, though `⌥⌘R` is the key Office for Mac uses.
@@ -26,7 +27,7 @@ Every editor has its own key bindings, and only a few of them work everywhere. T
 
 - The macOS column uses the familiar symbols: `⌘` Command, `⌥` Option, `⇧` Shift, `⌃` Control.
 - The Windows / Linux column spells them out: `Ctrl`, `Alt`, `Shift`.
-- Where GenOffice genuinely needs different keys on the two platforms, the table shows it. The common cases are `⌃H` for Find & Replace (macOS owns `⌘H` for Hide), `⌥⌘G` for Go To, and Slides' close key.
+- Where GenOffice genuinely needs different keys on the two platforms, the table shows it. The common cases are `⌃H` for Find & Replace (macOS owns `⌘H` for Hide) and `⌥⌘G` for Go To.
 - A chord that only works with a selection is written in the Action column rather than given its own column, so a table stays three columns wide.
 
 ## Word
@@ -384,18 +385,18 @@ Excel's filter shortcut, Ctrl+Shift+L, does nothing on Windows or Linux. Press �
 
 ### Window
 
-| Action                                                      | macOS      | Windows / Linux |
-| ----------------------------------------------------------- | ---------- | --------------- |
-| Save the workbook                                           | ⌘S         | Ctrl+S          |
-| Save As                                                     | ⇧⌘S        | Ctrl+Shift+S    |
-| Open a workbook                                             | ⌘O         | Ctrl+O          |
-| Print                                                       | ⌘P         | Ctrl+P          |
-| Close the workbook (macOS) / Quit the app (Windows & Linux) | ⌘W         | Ctrl+Q          |
-| Open the User Guide                                         | F1         | F1              |
-| Zoom in                                                     | ⌘=         | Ctrl+=          |
-| Zoom with the mouse wheel                                   | ⌘ + scroll | Ctrl + scroll   |
-| Show or hide formulas in the cells                          | ⌘`         | Ctrl+`          |
-| Expand or collapse the formula bar                          | ⌘⇧U        | Ctrl+Shift+U    |
+| Action                             | macOS      | Windows / Linux  |
+| ---------------------------------- | ---------- | ---------------- |
+| Save the workbook                  | ⌘S         | Ctrl+S           |
+| Save As                            | ⇧⌘S        | Ctrl+Shift+S     |
+| Open a workbook                    | ⌘O         | Ctrl+O           |
+| Print                              | ⌘P         | Ctrl+P           |
+| Close the workbook                 | ⌘W         | Ctrl+W / Ctrl+F4 |
+| Open the User Guide                | F1         | F1               |
+| Zoom in                            | ⌘=         | Ctrl+=           |
+| Zoom with the mouse wheel          | ⌘ + scroll | Ctrl + scroll    |
+| Show or hide formulas in the cells | ⌘`         | Ctrl+`           |
+| Expand or collapse the formula bar | ⌘⇧U        | Ctrl+Shift+U     |
 
 ## Slides
 
@@ -403,18 +404,18 @@ GenOffice Slides is a PowerPoint-style presentation editor. Most keys do the sam
 
 ### File and app
 
-| Action                 | macOS | Windows / Linux |
-| ---------------------- | ----- | --------------- |
-| Save                   | ⌘S    | Ctrl+S          |
-| Save as                | ⇧⌘S   | Ctrl+Shift+S    |
-| Open                   | ⌘O    | Ctrl+O          |
-| Close current tab      | ⌘W    | Ctrl+Q          |
-| Print                  | ⌘P    | Ctrl+P          |
-| Undo                   | ⌘Z    | Ctrl+Z          |
-| Redo                   | ⇧⌘Z   | Ctrl+Shift+Z    |
-| Redo (alternate chord) | ⌘Y    | Ctrl+Y          |
+| Action                 | macOS | Windows / Linux  |
+| ---------------------- | ----- | ---------------- |
+| Save                   | ⌘S    | Ctrl+S           |
+| Save as                | ⇧⌘S   | Ctrl+Shift+S     |
+| Open                   | ⌘O    | Ctrl+O           |
+| Close current tab      | ⌘W    | Ctrl+W / Ctrl+F4 |
+| Print                  | ⌘P    | Ctrl+P           |
+| Undo                   | ⌘Z    | Ctrl+Z           |
+| Redo                   | ⇧⌘Z   | Ctrl+Shift+Z     |
+| Redo (alternate chord) | ⌘Y    | Ctrl+Y           |
 
-Closing a tab is the one place the two platforms split completely: ⌘W on macOS, and on Windows and Linux Ctrl+Q, which quits the whole app rather than the tab.
+⌘W on macOS and Ctrl+W (or Ctrl+F4) on Windows and Linux close the tab, as in PowerPoint; the app stays open.
 
 ### Editing
 

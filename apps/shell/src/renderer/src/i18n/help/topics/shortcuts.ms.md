@@ -6,12 +6,13 @@ Setiap editor mempunyai pengikatan kekunci sendiri, dan hanya sebahagian kecil d
 
 **Hampir tiada apa-apa di sini bersifat global.** Tiga kekunci akses di bawah memang sedemikian; selebarnya milik aplikasi yang sedang berada di hadapan anda, dan berubah apabila anda bertukar tab.
 
-| Tindakan                                                             | macOS | Windows / Linux |
-| -------------------------------------------------------------------- | ----- | --------------- |
-| Buka Panduan Pengguna — berfungsi di mana-mana sahaja dalam aplikasi | F1    | F1              |
-| Ciutkan / Kembangkan reben — setiap editor                           | ⌥⌘R   | Ctrl+F1         |
-| Reben kompak — Docs sahaja                                           | ⌥⌘K   | Ctrl+Alt+K      |
-| Buka helaian Pintasan Papan Kekunci — Word sahaja                    | ⌘/    | Ctrl+/          |
+| Tindakan                                                             | macOS     | Windows / Linux           |
+| -------------------------------------------------------------------- | --------- | ------------------------- |
+| Buka Panduan Pengguna — berfungsi di mana-mana sahaja dalam aplikasi | F1        | F1                        |
+| Ciutkan / Kembangkan reben — setiap editor                           | ⌥⌘R       | Ctrl+F1                   |
+| Reben kompak — Docs sahaja                                           | ⌥⌘K       | Ctrl+Alt+K                |
+| Buka helaian Pintasan Papan Kekunci — Word sahaja                    | ⌘/        | Ctrl+/                    |
+| Tab seterusnya / sebelumnya — di mana-mana dalam apl                 | ⇧⌘] / ⇧⌘[ | Ctrl+Tab / Ctrl+Shift+Tab |
 
 - **F1 membuka manual ini**, bukan helaian pintasan. Kekunci itu milik menu aplikasi, jadi ia berfungsi dari Word, Sheets, Slides, PDF mahupun tab Laman Utama.
 - **Kekunci suis reben ialah `Ctrl+F1`, atau `⌥⌘R` pada macOS.** Menekan `F1` kosong tidak melakukan apa-apa — F1 ialah manualnya, dan kekunci reben sengaja tidak berkongsi denyut itu. `Ctrl+F1` juga diterima pada macOS, walaupun `⌥⌘R` ialah kekunci yang digunakan oleh Office for Mac.
@@ -26,7 +27,7 @@ Setiap editor mempunyai pengikatan kekunci sendiri, dan hanya sebahagian kecil d
 
 - Lajur macOS menggunakan simbol yang biasa: `⌘` Command, `⌥` Option, `⇧` Shift, `⌃` Control.
 - Lajur Windows / Linux mengeja nama penuhnya: `Ctrl`, `Alt`, `Shift`.
-- Apabila GenOffice benar-benar memerlukan kekunci berbeza pada dua platform, jadual akan menunjukkannya. Kes yang lazim ialah `⌃H` untuk Cari & Ganti (macOS memiliki `⌘H` untuk Sorok), `⌥⌘G` untuk Ke, dan kekunci tutup milik Slides.
+- Apabila GenOffice benar-benar memerlukan kekunci berbeza pada dua platform, jadual akan menunjukkannya. Kes yang lazim ialah `⌃H` untuk Cari & Ganti (macOS memiliki `⌘H` untuk Sorok) dan `⌥⌘G` untuk Ke.
 - Pintasan yang hanya berfungsi dengan sesuatu yang dipilih ditulis di lajur Tindakan dan bukannya diberi lajur sendiri, supaya jadual itu kekal tiga lajur lebarnya.
 
 ## Word
@@ -384,18 +385,18 @@ Pintasan penapis Excel, Ctrl+Shift+L, tidak melakukan apa-apa pada Windows atau 
 
 ### Tetingkap
 
-| Tindakan                                                              | macOS            | Windows / Linux     |
-| --------------------------------------------------------------------- | ---------------- | ------------------- |
-| Simpan buku kerja                                                     | ⌘S               | Ctrl+S              |
-| Simpan Sebagai                                                        | ⇧⌘S              | Ctrl+Shift+S        |
-| Buka buku kerja                                                       | ⌘O               | Ctrl+O              |
-| Cetak                                                                 | ⌘P               | Ctrl+P              |
-| Tutup buku kerja (macOS) / Keluar daripada aplikasi (Windows & Linux) | ⌘W               | Ctrl+Q              |
-| Buka Panduan Pengguna                                                 | F1               | F1                  |
-| Zum masuk                                                             | ⌘=               | Ctrl+=              |
-| Zum dengan roda tetikus                                               | ⌘ + roda tetikus | Ctrl + roda tetikus |
-| Tunjuk atau sorok formula dalam sel                                   | ⌘`               | Ctrl+`              |
-| Kembangkan atau ciutkan bar formula                                   | ⌘⇧U              | Ctrl+Shift+U        |
+| Tindakan                            | macOS            | Windows / Linux     |
+| ----------------------------------- | ---------------- | ------------------- |
+| Simpan buku kerja                   | ⌘S               | Ctrl+S              |
+| Simpan Sebagai                      | ⇧⌘S              | Ctrl+Shift+S        |
+| Buka buku kerja                     | ⌘O               | Ctrl+O              |
+| Cetak                               | ⌘P               | Ctrl+P              |
+| Tutup buku kerja                    | ⌘W               | Ctrl+W / Ctrl+F4    |
+| Buka Panduan Pengguna               | F1               | F1                  |
+| Zum masuk                           | ⌘=               | Ctrl+=              |
+| Zum dengan roda tetikus             | ⌘ + roda tetikus | Ctrl + roda tetikus |
+| Tunjuk atau sorok formula dalam sel | ⌘`               | Ctrl+`              |
+| Kembangkan atau ciutkan bar formula | ⌘⇧U              | Ctrl+Shift+U        |
 
 ## Slides
 
@@ -403,18 +404,18 @@ GenOffice Slides ialah editor persembahan bergaya PowerPoint. Kebanyakan kekunci
 
 ### Fail dan aplikasi
 
-| Tindakan                          | macOS | Windows / Linux |
-| --------------------------------- | ----- | --------------- |
-| Simpan                            | ⌘S    | Ctrl+S          |
-| Simpan sebagai                    | ⇧⌘S   | Ctrl+Shift+S    |
-| Buka                              | ⌘O    | Ctrl+O          |
-| Tutup tab semasa                  | ⌘W    | Ctrl+Q          |
-| Cetak                             | ⌘P    | Ctrl+P          |
-| Buat Asal                         | ⌘Z    | Ctrl+Z          |
-| Buat Semula                       | ⇧⌘Z   | Ctrl+Shift+Z    |
-| Buat Semula (pintasan alternatif) | ⌘Y    | Ctrl+Y          |
+| Tindakan                          | macOS | Windows / Linux  |
+| --------------------------------- | ----- | ---------------- |
+| Simpan                            | ⌘S    | Ctrl+S           |
+| Simpan sebagai                    | ⇧⌘S   | Ctrl+Shift+S     |
+| Buka                              | ⌘O    | Ctrl+O           |
+| Tutup tab semasa                  | ⌘W    | Ctrl+W / Ctrl+F4 |
+| Cetak                             | ⌘P    | Ctrl+P           |
+| Buat Asal                         | ⌘Z    | Ctrl+Z           |
+| Buat Semula                       | ⇧⌘Z   | Ctrl+Shift+Z     |
+| Buat Semula (pintasan alternatif) | ⌘Y    | Ctrl+Y           |
 
-Menutup tab ialah satu-satunya tempat kedua platform berasingan sepenuhnya: ⌘W pada macOS, manakala pada Windows dan Linux Ctrl+Q, yang keluar daripada keseluruhan aplikasi dan bukan sekadar tab itu.
+⌘W di macOS dan Ctrl+W (atau Ctrl+F4) di Windows dan Linux menutup tab, seperti dalam PowerPoint; apl kekal terbuka.
 
 ### Penyuntingan
 
