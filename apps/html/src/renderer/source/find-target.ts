@@ -1,6 +1,6 @@
 import { EditorView } from '@codemirror/view'
 import type { FindOptions, FindTarget } from '@genoffice/ui'
-import { collectMatches, setFindHits, type FindRange } from './cm-find'
+import { collectMatches, setActiveFindHit, setFindHits, type FindRange } from './cm-find'
 import { External } from './cm-setup'
 
 /**
@@ -16,7 +16,11 @@ export function cmFindTarget(
   let query = ''
   let options: FindOptions = { matchCase: false, wholeWord: false }
   let active = 0
-  const paint = () => view.dispatch({ effects: setFindHits.of({ ranges, active }) })
+  let painted = false
+  const paint = () => {
+    painted = ranges.length > 0
+    view.dispatch({ effects: setFindHits.of({ ranges, active }) })
+  }
   const scan = () => {
     ranges = collectMatches(view.state.doc, query, options)
     active = ranges.length === 0 ? 0 : Math.min(active, ranges.length - 1)
@@ -31,16 +35,23 @@ export function cmFindTarget(
       query = nextQuery
       options = nextOptions
       active = activeIndex
+      if (!query) {
+        ranges = []
+        active = 0
+        if (painted) paint()
+        return 0
+      }
       return scan()
     },
     activate(index) {
       const r = ranges[index]
       if (!r) return
+      const prev = active
       active = index
       view.dispatch({
         selection: { anchor: r.from, head: r.to },
         effects: [
-          setFindHits.of({ ranges, active }),
+          setActiveFindHit.of({ ranges, prev, active }),
           EditorView.scrollIntoView(r.from, { y: 'center' }),
         ],
         annotations: [External.of(true)],
@@ -48,8 +59,9 @@ export function cmFindTarget(
     },
     replaceOne(index, replacement) {
       if (ranges.length === 0) return
+      const docBefore = view.state.doc
       onBeforeReplace?.()
-      scan()
+      if (view.state.doc !== docBefore) scan()
       const r = ranges[index]
       if (!r) return
       view.dispatch({
@@ -59,14 +71,16 @@ export function cmFindTarget(
     },
     replaceAll(replacement) {
       if (ranges.length === 0) return
+      const docBefore = view.state.doc
       onBeforeReplace?.()
-      if (scan() === 0) return
+      if (view.state.doc !== docBefore && scan() === 0) return
       view.dispatch({
         changes: ranges.map((r) => ({ from: r.from, to: r.to, insert: replacement })),
         userEvent: 'input.replace.all',
       })
     },
     clear() {
+      if (!painted && ranges.length === 0) return
       ranges = []
       active = 0
       paint()
