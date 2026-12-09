@@ -1730,6 +1730,7 @@ export const ja = {
   ribbonAsianSelect: '先に文字列を選択してください（同じ段落内）',
   ribbonPgBase: '対象文字列',
   ribbonPgRuby: 'ルビ',
+  ribbonPgAutoReading: '既定の読み',
   ribbonPgDistance: 'ルビの間隔',
   ribbonEqOptTitle: '数式オプション',
   ribbonEqOptFont: '数式領域の既定のフォント:',

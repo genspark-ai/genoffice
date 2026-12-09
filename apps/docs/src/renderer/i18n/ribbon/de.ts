@@ -1735,6 +1735,7 @@ export const de = {
   ribbonAsianSelect: 'Markieren Sie zuerst den Text (innerhalb eines Absatzes)',
   ribbonPgBase: 'Basistext',
   ribbonPgRuby: 'Rubytext',
+  ribbonPgAutoReading: 'Standard-Lesung',
   ribbonPgDistance: 'Abstand des Rubytexts',
   ribbonEqOptTitle: 'Formeloptionen',
   ribbonEqOptFont: 'Standardschriftart für mathematische Bereiche:',

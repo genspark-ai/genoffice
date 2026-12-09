@@ -1692,6 +1692,7 @@ export const he = {
   ribbonAsianSelect: 'בחר תחילה את הטקסט (בתוך פיסקה אחת)',
   ribbonPgBase: 'טקסט בסיס',
   ribbonPgRuby: 'טקסט פונטי',
+  ribbonPgAutoReading: 'קריאת ברירת מחדל',
   ribbonPgDistance: 'מרחק הטקסט הפונטי',
   ribbonEqOptTitle: 'אפשרויות משוואה',
   ribbonEqOptFont: 'גופן ברירת מחדל לאזורי מתמטיקה:',

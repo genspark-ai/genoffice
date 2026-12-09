@@ -1701,6 +1701,7 @@ export const th = {
   ribbonAsianSelect: 'โปรดเลือกข้อความก่อน (ภายในย่อหน้าเดียว)',
   ribbonPgBase: 'ข้อความฐาน',
   ribbonPgRuby: 'ข้อความออกเสียง',
+  ribbonPgAutoReading: 'การอ่านเริ่มต้น',
   ribbonPgDistance: 'ระยะห่างของข้อความกำกับเสียง',
   ribbonEqOptTitle: 'ตัวเลือกสมการ',
   ribbonEqOptFont: 'ฟอนต์เริ่มต้นสำหรับพื้นที่คณิตศาสตร์:',

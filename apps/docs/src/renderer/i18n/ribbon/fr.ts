@@ -1737,6 +1737,7 @@ export const fr = {
   ribbonAsianSelect: 'Sélectionnez d’abord le texte (dans un seul paragraphe)',
   ribbonPgBase: 'Texte de base',
   ribbonPgRuby: 'Texte phonétique',
+  ribbonPgAutoReading: 'Lecture par défaut',
   ribbonPgDistance: 'Distance du texte phonétique',
   ribbonEqOptTitle: 'Options d’équation',
   ribbonEqOptFont: 'Police par défaut des zones mathématiques :',

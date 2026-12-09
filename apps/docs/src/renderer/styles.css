@@ -17862,6 +17862,12 @@ tr > .page-gap-cut {
   color: var(--text);
 }
 
+/* the Default reading button sits beside the ruby input, on its baseline */
+.phonetic-guide-dialog .pg-auto {
+  align-self: flex-end;
+  white-space: nowrap;
+}
+
 .reveal-formatting-dialog .reveal-formatting-row {
   display: flex;
   justify-content: space-between;

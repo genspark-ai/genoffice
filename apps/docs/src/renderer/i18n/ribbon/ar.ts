@@ -1704,6 +1704,7 @@ export const ar = {
   ribbonAsianSelect: 'حدد النص أولاً (ضمن فقرة واحدة)',
   ribbonPgBase: 'النص الأساسي',
   ribbonPgRuby: 'النص الصوتي',
+  ribbonPgAutoReading: 'القراءة الافتراضية',
   ribbonPgDistance: 'مسافة النص الصوتي',
   ribbonEqOptTitle: 'خيارات المعادلة',
   ribbonEqOptFont: 'الخط الافتراضي للمناطق الرياضية:',

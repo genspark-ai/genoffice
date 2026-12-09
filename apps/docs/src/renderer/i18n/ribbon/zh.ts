@@ -1700,6 +1700,7 @@ export const zh = {
   ribbonAsianSelect: '请先选中文字（同一段内）',
   ribbonPgBase: '基准文字',
   ribbonPgRuby: '拼音文字',
+  ribbonPgAutoReading: '默认读音',
   ribbonPgDistance: '拼音文字偏移量',
   ribbonEqOptTitle: '公式选项',
   ribbonEqOptFont: '数学区域的默认字体：',

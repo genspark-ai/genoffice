@@ -1730,6 +1730,7 @@ export const hu = {
   ribbonAsianSelect: 'Előbb jelölje ki a szöveget (egy bekezdésen belül)',
   ribbonPgBase: 'Alapszöveg',
   ribbonPgRuby: 'Fonetikus szöveg',
+  ribbonPgAutoReading: 'Alapértelmezett olvasat',
   ribbonPgDistance: 'Fonetikus szöveg távolsága',
   ribbonEqOptTitle: 'Egyenletbeállítások',
   ribbonEqOptFont: 'A matematikai területek alapértelmezett betűtípusa:',

@@ -1679,6 +1679,7 @@ export const zhTW = {
   ribbonAsianSelect: '請先選取文字（同一段內）',
   ribbonPgBase: '基本文字',
   ribbonPgRuby: '注音標示',
+  ribbonPgAutoReading: '預設讀音',
   ribbonPgDistance: '注音文字位移',
   ribbonEqOptTitle: '方程式選項',
   ribbonEqOptFont: '數學區域的預設字型：',

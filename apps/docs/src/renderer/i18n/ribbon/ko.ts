@@ -1725,6 +1725,7 @@ export const ko = {
   ribbonAsianSelect: '먼저 텍스트를 선택하세요(한 단락 안에서)',
   ribbonPgBase: '대상 텍스트',
   ribbonPgRuby: '윗주 텍스트',
+  ribbonPgAutoReading: '기본 읽기',
   ribbonPgDistance: '윗주 간격',
   ribbonEqOptTitle: '수식 옵션',
   ribbonEqOptFont: '수식 영역의 기본 글꼴:',
