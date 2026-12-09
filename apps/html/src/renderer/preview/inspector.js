@@ -1109,11 +1109,14 @@
     },
     true,
   )
+  // ⌘ on the Mac, Ctrl elsewhere (the host's isCommandKey): Control stays with the Mac's text keys
+  const IS_MAC = /mac/i.test(navigator.platform)
+  const commandKey = (e) => (IS_MAC ? e.metaKey : e.ctrlKey && !e.metaKey)
   document.addEventListener(
     'keydown',
     (e) => {
       if (editing) {
-        const mod = (e.metaKey || e.ctrlKey) && !e.altKey
+        const mod = commandKey(e) && !e.altKey
         if (e.key === 'Escape') {
           // Esc = commit the text and return to the selected state (typed input is not lost, as in
           // Slides); an unchanged run goes out as a cancel and produces no history step
@@ -1143,7 +1146,7 @@
       const inField =
         e.target &&
         (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable)
-      const mod = (e.metaKey || e.ctrlKey) && !e.altKey
+      const mod = commandKey(e) && !e.altKey
       // the host owns history and zoom; the frame has keyboard focus, so relay the shortcuts
       if (mod && !inField) {
         const lower = e.key.toLowerCase()
