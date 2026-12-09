@@ -5013,6 +5013,17 @@ function protectedDomSpec(node: PmNode): DomSpec {
     'data-idx': docxIndex === null ? '' : String(docxIndex),
     class: `doc-protected doc-protected-${blockType}`,
   }
+  // a block inserted or deleted as a whole (a picture paragraph Word replaced):
+  // the Markup views show or hide it like the text of the change
+  const blockRevision = node.attrs.blockRevision as { kind?: string; author?: string } | null
+  const blockRev = blockRevision?.kind
+  if (blockRev === 'ins' || blockRev === 'del') {
+    attrs['data-block-rev'] = blockRev
+    // the author's ink and the author filter reach it as they reach the text of a change
+    attrs[blockRev === 'del' ? 'data-del-author' : 'data-ins-author'] = String(
+      blockRevision?.author ?? '',
+    )
+  }
   // field/TOC paragraphs keep their paragraph style so document CSS
   // (TOC1 spacing etc.) reaches the wrapper like any styled paragraph
   if (node.attrs.styleId) attrs['data-style'] = String(node.attrs.styleId)

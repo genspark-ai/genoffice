@@ -597,3 +597,8 @@ export {
   type LinkFieldInfo,
   type LinkFieldKind,
 } from './link-fields'
+export {
+  dropPictureParagraphRevision,
+  pictureParagraphRevision,
+  type PictureParagraphRevision,
+} from './picture-paragraph-revision'
