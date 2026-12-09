@@ -1,5 +1,6 @@
 import {
   forwardRef,
+  memo,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
@@ -9,8 +10,16 @@ import {
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { redo, redoDepth, undo, undoDepth } from '@codemirror/commands'
-import { External, buildExtensions } from './cm-setup'
-import { addAiRanges, clearAiRanges } from './cm-highlight'
+import { External, buildExtensions, highlight } from './cm-setup'
+import {
+  CM_LARGE_DOC_BYTES,
+  base64Decorations,
+  createModeCompartments,
+  reconfigureEditorMode,
+  refreshBase64Decorations,
+  type ModeCompartments,
+} from './cm-perf'
+import { addAiRanges, aiHighlightField, clearAiRanges } from './cm-highlight'
 import { cmFindTarget } from './find-target'
 import { useI18n } from '../i18n/locale'
 import type { FindTarget } from '@genoffice/ui'
@@ -56,6 +65,8 @@ interface Props {
   onChange: (text: string) => void
   onCursor: (cursor: CursorInfo) => void
   onBeforeReplace?: () => void
+  /** when false (preview-only mode), heavy language/gutter extensions defer until visible */
+  visible?: boolean
   /** only the editor's own transactions report changes; External-annotated ones are already known to the caller */
   className?: string
   /**
@@ -70,214 +81,302 @@ interface Props {
   onRedact?: (range: SourceRange) => void
 }
 
-interface MenuState extends SourceRange {
+interface MenuState {
+  from: number
+  to: number
   x: number
   y: number
 }
 
-export const SourceEditor = forwardRef<SourceEditorHandle, Props>(function SourceEditor(
-  { initialText, onChange, onCursor, onBeforeReplace, className, onRedact },
-  ref,
-) {
-  const { t } = useI18n()
-  const hostRef = useRef<HTMLDivElement>(null)
-  const viewRef = useRef<EditorView | null>(null)
-  const findTargetRef = useRef<FindTarget | null>(null)
-  const docListeners = useRef(new Set<() => void>())
-  const onChangeRef = useRef(onChange)
-  const onCursorRef = useRef(onCursor)
-  onChangeRef.current = onChange
-  onCursorRef.current = onCursor
-  const [menu, setMenu] = useState<MenuState | null>(null)
-  const [menuPos, setMenuPos] = useState({ left: 0, top: 0 })
-  const menuRef = useRef<HTMLDivElement>(null)
-  const onRedactRef = useRef(onRedact)
-  onRedactRef.current = onRedact
+export const SourceEditor = memo(
+  forwardRef<SourceEditorHandle, Props>(function SourceEditor(
+    { initialText, onChange, onCursor, onBeforeReplace, visible = true, className, onRedact },
+    ref,
+  ) {
+    const { lang, t } = useI18n()
+    const hostRef = useRef<HTMLDivElement>(null)
+    const viewRef = useRef<EditorView | null>(null)
+    const findTargetRef = useRef<FindTarget | null>(null)
+    const compartmentsRef = useRef<ModeCompartments | null>(null)
+    const docListeners = useRef(new Set<() => void>())
+    const onChangeRef = useRef(onChange)
+    const onCursorRef = useRef(onCursor)
+    const onBeforeReplaceRef = useRef(onBeforeReplace)
+    const visibleRef = useRef(visible)
+    onChangeRef.current = onChange
+    onCursorRef.current = onCursor
+    onBeforeReplaceRef.current = onBeforeReplace
+    visibleRef.current = visible
 
-  useEffect(() => {
-    const host = hostRef.current
-    if (!host) return
-    const view = new EditorView({
-      parent: host,
-      state: EditorState.create({
-        doc: initialText,
-        extensions: buildExtensions((v) => {
+    const cursorRafRef = useRef<number | null>(null)
+    const initialLangRef = useRef(lang)
+    const [menu, setMenu] = useState<MenuState | null>(null)
+    const [menuPos, setMenuPos] = useState({ left: 0, top: 0 })
+    const menuRef = useRef<HTMLDivElement>(null)
+    const onRedactRef = useRef(onRedact)
+    onRedactRef.current = onRedact
+
+    useEffect(() => {
+      const host = hostRef.current
+      if (!host) return
+      const initialLarge = initialText.length >= CM_LARGE_DOC_BYTES
+      const compartments = createModeCompartments(highlight, visibleRef.current, initialLarge)
+      compartmentsRef.current = compartments
+
+      const scheduleCursor = () => {
+        if (cursorRafRef.current !== null) return
+        cursorRafRef.current = window.requestAnimationFrame(() => {
+          cursorRafRef.current = null
+          const v = viewRef.current
+          if (!v) return
           const head = v.state.selection.main.head
           const line = v.state.doc.lineAt(head)
           onCursorRef.current({ line: line.number, col: head - line.from + 1, pos: head })
-        }),
-      }),
-      dispatchTransactions: (trs, v) => {
-        v.update(trs)
-        if (trs.some((tr) => tr.docChanged && !tr.annotation(External))) {
-          onChangeRef.current(v.state.doc.toString())
-        }
-        if (trs.some((tr) => tr.docChanged)) for (const l of docListeners.current) l()
-      },
-    })
-    viewRef.current = view
-    findTargetRef.current = cmFindTarget(
-      view,
-      (listener) => {
-        docListeners.current.add(listener)
-        return () => docListeners.current.delete(listener)
-      },
-      onBeforeReplace,
-    )
-    return () => {
-      view.destroy()
-      viewRef.current = null
-      findTargetRef.current = null
-    }
-    // the document is seeded once; later external replacements go through setDoc
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  /**
-   * A bare caret has nothing to withhold, and the source pane keeps Chromium's own
-   * menu in that case — copy, paste and the spellchecker are still worth having on
-   * a selection we are not claiming.
-   */
-  const onContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
-    const view = viewRef.current
-    if (!view || !onRedactRef.current) return
-    const sel = view.state.selection.main
-    if (sel.empty) return
-    event.preventDefault()
-    setMenu({
-      x: event.clientX,
-      y: event.clientY,
-      from: sel.from,
-      to: sel.to,
-      text: view.state.sliceDoc(sel.from, sel.to),
-    })
-  }
-
-  // keep the menu on screen: flip it up rather than open it off the bottom edge
-  useLayoutEffect(() => {
-    if (!menu) return
-    const rect = menuRef.current?.getBoundingClientRect()
-    if (!rect) return
-    setMenuPos({
-      left: Math.max(8, Math.min(menu.x, window.innerWidth - rect.width - 8)),
-      top:
-        menu.y + rect.height > window.innerHeight - 8 ? Math.max(8, menu.y - rect.height) : menu.y,
-    })
-  }, [menu])
-
-  useEffect(() => {
-    if (!menu) return
-    const onMouseDown = (e: MouseEvent) => {
-      if (!menuRef.current?.contains(e.target as Node)) setMenu(null)
-    }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenu(null)
-    }
-    window.addEventListener('mousedown', onMouseDown)
-    window.addEventListener('keydown', onKeyDown, true)
-    return () => {
-      window.removeEventListener('mousedown', onMouseDown)
-      window.removeEventListener('keydown', onKeyDown, true)
-    }
-  }, [menu])
-
-  useImperativeHandle(ref, () => ({
-    setDoc(text) {
-      const view = viewRef.current
-      if (!view || view.state.doc.toString() === text) return
-      view.dispatch({
-        changes: { from: 0, to: view.state.doc.length, insert: text },
-        annotations: [External.of(true)],
-      })
-    },
-    replaceDoc(text, highlight) {
-      const view = viewRef.current
-      if (!view) return
-      const len = view.state.doc.length
-      view.dispatch({
-        changes: { from: 0, to: len, insert: text },
-        annotations: [External.of(true)],
-        effects: highlight
-          ? [clearAiRanges.of(null), addAiRanges.of([[0, text.length]])]
-          : [clearAiRanges.of(null)],
-      })
-    },
-    applyPatches(patches, highlight) {
-      const view = viewRef.current
-      if (!view) return []
-      const sorted = [...patches].sort((a, b) => a.from - b.from || a.to - b.to)
-      const ranges: Array<[number, number]> = []
-      let delta = 0
-      for (const p of sorted) {
-        ranges.push([p.from + delta, p.from + delta + p.text.length])
-        delta += p.text.length - (p.to - p.from)
+        })
       }
-      view.dispatch({
-        changes: sorted.map((p) => ({ from: p.from, to: p.to, insert: p.text })),
-        annotations: [External.of(true)],
-        effects: highlight ? [addAiRanges.of(ranges)] : [],
+
+      const view = new EditorView({
+        parent: host,
+        state: EditorState.create({
+          doc: initialText,
+          extensions: buildExtensions(scheduleCursor, {
+            compartments,
+            initialLarge,
+            initialVisible: visibleRef.current,
+          }),
+        }),
+        dispatchTransactions: (trs, v) => {
+          v.update(trs)
+          const docChanged = trs.some((tr) => tr.docChanged)
+          if (docChanged) {
+            const nextLarge = v.state.doc.length >= CM_LARGE_DOC_BYTES
+            if (nextLarge !== compartments.currentLarge) {
+              queueMicrotask(() => {
+                if (viewRef.current === v && compartmentsRef.current === compartments) {
+                  reconfigureEditorMode(v, compartments, {
+                    visible: visibleRef.current,
+                    large: v.state.doc.length >= CM_LARGE_DOC_BYTES,
+                  })
+                }
+              })
+            }
+            if (trs.some((tr) => tr.docChanged && !tr.annotation(External))) {
+              onChangeRef.current(v.state.doc.toString())
+            }
+            for (const l of docListeners.current) l()
+          }
+        },
       })
-      return ranges
-    },
-    clearHighlights() {
-      viewRef.current?.dispatch({ effects: [clearAiRanges.of(null)] })
-    },
-    revealRange(from, to, focus = true) {
+      viewRef.current = view
+      findTargetRef.current = cmFindTarget(
+        view,
+        (listener) => {
+          docListeners.current.add(listener)
+          return () => docListeners.current.delete(listener)
+        },
+        () => onBeforeReplaceRef.current?.(),
+      )
+      return () => {
+        if (cursorRafRef.current !== null) {
+          window.cancelAnimationFrame(cursorRafRef.current)
+          cursorRafRef.current = null
+        }
+        view.destroy()
+        viewRef.current = null
+        findTargetRef.current = null
+        compartmentsRef.current = null
+      }
+      // the document is seeded once; later external replacements go through setDoc
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [])
+
+    useEffect(() => {
+      const view = viewRef.current
+      const compartments = compartmentsRef.current
+      if (!view || !compartments) return
+      reconfigureEditorMode(view, compartments, {
+        visible,
+        large: view.state.doc.length >= CM_LARGE_DOC_BYTES,
+      })
+    }, [visible])
+
+    useEffect(() => {
+      if (initialLangRef.current === lang) return
+      initialLangRef.current = lang
       const view = viewRef.current
       if (!view) return
-      const len = view.state.doc.length
-      const a = Math.max(0, Math.min(from, len))
-      const b = Math.max(a, Math.min(to, len))
-      view.dispatch({
-        selection: { anchor: a, head: b },
-        effects: EditorView.scrollIntoView(a, { y: 'center' }),
-        annotations: [External.of(true)],
-      })
-      if (focus) view.focus()
-    },
-    getSelection() {
+      const deco = view.state.field(base64Decorations, false)
+      if (deco && deco.size > 0) {
+        view.dispatch({ effects: refreshBase64Decorations.of(null) })
+      }
+    }, [lang])
+
+    /**
+     * A bare caret has nothing to withhold, and the source pane keeps Chromium's own
+     * menu in that case — copy, paste and the spellchecker are still worth having on
+     * a selection we are not claiming.
+     */
+    const onContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
       const view = viewRef.current
-      if (!view) return null
+      if (!view || !onRedactRef.current) return
       const sel = view.state.selection.main
-      return {
+      if (sel.empty) return
+      event.preventDefault()
+      setMenu({
+        x: event.clientX,
+        y: event.clientY,
         from: sel.from,
         to: sel.to,
-        empty: sel.empty,
-        text: view.state.sliceDoc(sel.from, sel.to),
-      }
-    },
-    undo: () => (viewRef.current ? undo(viewRef.current) : false),
-    redo: () => (viewRef.current ? redo(viewRef.current) : false),
-    canUndo: () => (viewRef.current ? undoDepth(viewRef.current.state) > 0 : false),
-    canRedo: () => (viewRef.current ? redoDepth(viewRef.current.state) > 0 : false),
-    focus: () => viewRef.current?.focus(),
-    findTarget: () => findTargetRef.current,
-  }))
+      })
+    }
 
-  return (
-    <>
-      <div ref={hostRef} className={className} onContextMenu={onContextMenu} />
-      {menu && (
-        <div
-          ref={menuRef}
-          className="source-ctx"
-          role="menu"
-          style={{ left: menuPos.left, top: menuPos.top }}
-          onContextMenu={(e) => e.preventDefault()}
-        >
-          <button
-            className="source-ctx-item"
-            role="menuitem"
-            onClick={() => {
-              const range: SourceRange = { from: menu.from, to: menu.to, text: menu.text }
-              setMenu(null)
-              onRedactRef.current?.(range)
-            }}
+    // keep the menu on screen: flip it up rather than open it off the bottom edge
+    useLayoutEffect(() => {
+      if (!menu) return
+      const rect = menuRef.current?.getBoundingClientRect()
+      if (!rect) return
+      setMenuPos({
+        left: Math.max(8, Math.min(menu.x, window.innerWidth - rect.width - 8)),
+        top:
+          menu.y + rect.height > window.innerHeight - 8
+            ? Math.max(8, menu.y - rect.height)
+            : menu.y,
+      })
+    }, [menu])
+
+    useEffect(() => {
+      if (!menu) return
+      const onMouseDown = (e: MouseEvent) => {
+        if (!menuRef.current?.contains(e.target as Node)) setMenu(null)
+      }
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') setMenu(null)
+      }
+      window.addEventListener('mousedown', onMouseDown)
+      window.addEventListener('keydown', onKeyDown, true)
+      return () => {
+        window.removeEventListener('mousedown', onMouseDown)
+        window.removeEventListener('keydown', onKeyDown, true)
+      }
+    }, [menu])
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        setDoc(text) {
+          const view = viewRef.current
+          if (!view) return
+          if (view.state.doc.length === text.length && view.state.doc.toString() === text) return
+          view.dispatch({
+            changes: { from: 0, to: view.state.doc.length, insert: text },
+            annotations: [External.of(true)],
+          })
+        },
+        replaceDoc(text, highlightAi) {
+          const view = viewRef.current
+          if (!view) return
+          const len = view.state.doc.length
+          view.dispatch({
+            changes: { from: 0, to: len, insert: text },
+            annotations: [External.of(true)],
+            effects: highlightAi
+              ? [clearAiRanges.of(null), addAiRanges.of([[0, text.length]])]
+              : [clearAiRanges.of(null)],
+          })
+        },
+        applyPatches(patches, highlightAi) {
+          const view = viewRef.current
+          if (!view) return []
+          const sorted = [...patches].sort((a, b) => a.from - b.from || a.to - b.to)
+          const ranges: Array<[number, number]> = []
+          let delta = 0
+          for (const p of sorted) {
+            ranges.push([p.from + delta, p.from + delta + p.text.length])
+            delta += p.text.length - (p.to - p.from)
+          }
+          view.dispatch({
+            changes: sorted.map((p) => ({ from: p.from, to: p.to, insert: p.text })),
+            annotations: [External.of(true)],
+            effects: highlightAi ? [addAiRanges.of(ranges)] : [],
+          })
+          return ranges
+        },
+        clearHighlights() {
+          const view = viewRef.current
+          if (!view) return
+          const field = view.state.field(aiHighlightField, false)
+          if (!field || field.size === 0) return
+          view.dispatch({ effects: [clearAiRanges.of(null)] })
+        },
+        revealRange(from, to, focus = true) {
+          const view = viewRef.current
+          if (!view) return
+          const len = view.state.doc.length
+          const a = Math.max(0, Math.min(from, len))
+          let b = Math.max(a, Math.min(to, len))
+          if (!focus && b - a > 8192) {
+            const head = view.state.sliceDoc(a, Math.min(len, a + 512))
+            const gt = head.indexOf('>')
+            b = gt >= 0 ? a + gt + 1 : a + Math.min(512, b - a)
+          }
+          view.dispatch({
+            selection: { anchor: a, head: b },
+            effects: EditorView.scrollIntoView(a, { y: 'center' }),
+            annotations: [External.of(true)],
+          })
+          if (focus) view.focus()
+        },
+        getSelection() {
+          const view = viewRef.current
+          if (!view) return null
+          const sel = view.state.selection.main
+          return {
+            from: sel.from,
+            to: sel.to,
+            empty: sel.empty,
+            text: view.state.sliceDoc(sel.from, sel.to),
+          }
+        },
+        undo: () => (viewRef.current ? undo(viewRef.current) : false),
+        redo: () => (viewRef.current ? redo(viewRef.current) : false),
+        canUndo: () => (viewRef.current ? undoDepth(viewRef.current.state) > 0 : false),
+        canRedo: () => (viewRef.current ? redoDepth(viewRef.current.state) > 0 : false),
+        focus: () => viewRef.current?.focus(),
+        findTarget: () => findTargetRef.current,
+      }),
+      [],
+    )
+
+    return (
+      <>
+        <div ref={hostRef} className={className} onContextMenu={onContextMenu} />
+        {menu && (
+          <div
+            ref={menuRef}
+            className="source-ctx"
+            role="menu"
+            style={{ left: menuPos.left, top: menuPos.top }}
+            onContextMenu={(e) => e.preventDefault()}
           >
-            {t('redactMenuLabel')}
-          </button>
-        </div>
-      )}
-    </>
-  )
-})
+            <button
+              className="source-ctx-item"
+              role="menuitem"
+              onClick={() => {
+                const view = viewRef.current
+                const range: SourceRange = {
+                  from: menu.from,
+                  to: menu.to,
+                  text: view ? view.state.sliceDoc(menu.from, menu.to) : '',
+                }
+                setMenu(null)
+                onRedactRef.current?.(range)
+              }}
+            >
+              {t('redactMenuLabel')}
+            </button>
+          </div>
+        )}
+      </>
+    )
+  }),
+)
