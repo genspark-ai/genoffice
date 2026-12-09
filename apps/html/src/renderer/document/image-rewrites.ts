@@ -103,17 +103,19 @@ export function rewriteDocumentImageSources(
   rewrites: ReadonlyMap<string, string>,
 ): string {
   if (rewrites.size === 0) return html
-  const ranges = imageSourceRanges(html).sort((left, right) => right.start - left.start)
-  let output = html
-  let boundary = html.length
+  const ranges = imageSourceRanges(html).sort((left, right) => left.start - right.start)
+  const parts: string[] = []
+  let cursor = 0
   for (const range of ranges) {
-    if (range.end > boundary) continue
+    if (range.start < cursor) continue
     const replacement = rewrites.get(range.source)
     if (replacement === undefined || replacement === range.source) continue
-    output = `${output.slice(0, range.start)}${encodeAttribute(replacement, range.quote)}${output.slice(range.end)}`
-    boundary = range.start
+    parts.push(html.slice(cursor, range.start), encodeAttribute(replacement, range.quote))
+    cursor = range.end
   }
-  return output
+  if (parts.length === 0) return html
+  parts.push(html.slice(cursor))
+  return parts.join('')
 }
 
 export function adoptImageRewrites(

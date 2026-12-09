@@ -128,16 +128,20 @@ function stringLiteralAt(
  * `<script>` body counts.
  */
 export function collectWithheld(source: string, map: ParseMap): WithheldSpan[] {
+  if (!source.includes('data-gx-redact') && !source.includes('gx:redact:')) return []
   const out: WithheldSpan[] = []
   const scriptInner: Array<[number, number]> = []
 
   for (const e of map.elements) {
-    const startTag = source.slice(e.startTag[0], e.startTag[1])
-
     if (e.tag === 'script') scriptInner.push([e.inner[0], e.inner[1]])
+    const start = e.startTag[0]
+    const end = e.startTag[1]
+    const firstRed = source.indexOf(MARK_ATTR, start)
+    if (firstRed < 0 || firstRed >= end) continue
+    const startTag = source.slice(start, end)
 
     // data-gx-redact="label" → this element's content
-    const own = attrValueRange(startTag, e.startTag[0], MARK_ATTR)
+    const own = attrValueRange(startTag, start, MARK_ATTR)
     if (own) {
       out.push({
         rawFrom: e.inner[0],
@@ -154,8 +158,8 @@ export function collectWithheld(source: string, map: ParseMap): WithheldSpan[] {
       if (!name.startsWith(MARK_ATTR_PREFIX)) continue
       const target = name.slice(MARK_ATTR_PREFIX.length)
       if (!target) continue
-      const mark = attrValueRange(startTag, e.startTag[0], name)
-      const range = attrValueRange(startTag, e.startTag[0], target)
+      const mark = attrValueRange(startTag, start, name)
+      const range = attrValueRange(startTag, start, target)
       if (!range || range[0] === range[1]) continue
       out.push({
         rawFrom: range[0],
@@ -167,20 +171,22 @@ export function collectWithheld(source: string, map: ParseMap): WithheldSpan[] {
     }
   }
 
-  // /*gx:redact:label*/ inside a real <script> → the string literal after it
-  SCRIPT_MARK_RE.lastIndex = 0
-  for (let m = SCRIPT_MARK_RE.exec(source); m; m = SCRIPT_MARK_RE.exec(source)) {
-    const inScript = scriptInner.some(([a, b]) => m!.index >= a && m!.index < b)
-    if (!inScript) continue
-    const lit = stringLiteralAt(source, m.index + m[0].length)
-    if (!lit) continue
-    out.push({
-      rawFrom: lit.innerFrom,
-      rawTo: lit.innerTo,
-      label: m[1] ?? '',
-      kind: 'literal',
-      where: 'a <script> value',
-    })
+  if (source.includes('/*gx:redact:')) {
+    // /*gx:redact:label*/ inside a real <script> → the string literal after it
+    SCRIPT_MARK_RE.lastIndex = 0
+    for (let m = SCRIPT_MARK_RE.exec(source); m; m = SCRIPT_MARK_RE.exec(source)) {
+      const inScript = scriptInner.some(([a, b]) => m!.index >= a && m!.index < b)
+      if (!inScript) continue
+      const lit = stringLiteralAt(source, m.index + m[0].length)
+      if (!lit) continue
+      out.push({
+        rawFrom: lit.innerFrom,
+        rawTo: lit.innerTo,
+        label: m[1] ?? '',
+        kind: 'literal',
+        where: 'a <script> value',
+      })
+    }
   }
 
   return dedupeSpans(out)
@@ -232,6 +238,12 @@ export class RedactionProjection {
 
   constructor(raw: string, spans: readonly WithheldSpan[]) {
     this.raw = raw
+    if (spans.length === 0) {
+      this.spans = []
+      this.view = raw
+      this.drift = []
+      return
+    }
     this.spans = [...spans].sort((a, b) => a.rawFrom - b.rawFrom)
     const parts: string[] = []
     const drift: number[] = []

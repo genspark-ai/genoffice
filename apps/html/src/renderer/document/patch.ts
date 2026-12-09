@@ -42,15 +42,23 @@ export function sortPatches(patches: readonly Patch[]): Patch[] {
   return [...patches].sort((a, b) => a.from - b.from || a.to - b.to)
 }
 
-/** Apply already-validated patches to text (ascending order, spliced from the end). */
+/** Apply already-validated patches to text in a single O(N + K) forward pass. */
 export function applyPatches(text: string, patches: readonly Patch[]): string {
-  const sorted = sortPatches(patches)
-  let out = text
-  for (let i = sorted.length - 1; i >= 0; i--) {
-    const p = sorted[i]!
-    out = out.slice(0, p.from) + p.text + out.slice(p.to)
+  if (patches.length === 0) return text
+  if (patches.length === 1) {
+    const p = patches[0]!
+    return text.slice(0, p.from) + p.text + text.slice(p.to)
   }
-  return out
+  const sorted = sortPatches(patches)
+  const parts: string[] = []
+  let cursor = 0
+  for (let i = 0; i < sorted.length; i++) {
+    const p = sorted[i]!
+    parts.push(text.slice(cursor, p.from), p.text)
+    cursor = p.to
+  }
+  parts.push(text.slice(cursor))
+  return parts.join('')
 }
 
 /** Inverse patches (in the coordinate space of the patched text), for tests and snapshots. */
