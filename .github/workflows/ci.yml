@@ -22,7 +22,10 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The workspace suite runs sequentially and takes ~38 min on a typical
+    # runner; a slow runner already hit the old 45-minute cap just before the
+    # last workspace, so leave headroom instead of cancelling a healthy run.
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
