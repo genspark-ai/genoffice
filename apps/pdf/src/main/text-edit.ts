@@ -1606,6 +1606,8 @@ export interface RunStyle {
   size?: number
   bold?: boolean
   italic?: boolean
+  /** Engine-internal: the pdfium font of the original text the char came from */
+  srcFace?: number
 }
 
 /** Identity key for segmentation — style objects are compared by value, not reference
@@ -1618,6 +1620,7 @@ const styleKeyOf = (s: RunStyle | null): string =>
         s.size ?? '',
         s.bold === undefined ? '' : s.bold ? 1 : 0,
         s.italic === undefined ? '' : s.italic ? 1 : 0,
+        s.srcFace ?? '',
       ].join('|')
     : ''
 
@@ -1739,6 +1742,61 @@ function matchCharColors(
     any = true
   }
   return any ? out : null
+}
+
+/**
+ * The face each char of `targetText` is drawn in, as a pdfium font, or null for the
+ * run's own face `base`. A char outside the edited stretch keeps the face of the
+ * original object it came from; typed text takes the face of the text it joins: the
+ * char before it on its line, at a line start the one after. Null when every char
+ * draws in `base`.
+ */
+function matchCharFaces(
+  matches: PageTextObj[],
+  targetText: string,
+  base: number,
+): (number | null)[] | null {
+  if (matches.every((t) => t.font === matches[0]!.font)) return null
+  const engUnits: string[] = []
+  const engFaces: number[] = []
+  for (const t of readingOrder(matches)) {
+    for (const u of foldMap(t.text).units) {
+      engUnits.push(u)
+      engFaces.push(t.font)
+    }
+  }
+  const tgt = foldMap(targetText)
+  let p = 0
+  const maxP = Math.min(tgt.units.length, engUnits.length)
+  while (p < maxP && tgt.units[p] === engUnits[p]) p++
+  let s = 0
+  const maxS = maxP - p
+  while (s < maxS && tgt.units[tgt.units.length - 1 - s] === engUnits[engUnits.length - 1 - s]) s++
+  const shift = engUnits.length - tgt.units.length
+  const out: (number | null)[] = new Array<number | null>(targetText.length).fill(null)
+  for (let u = 0; u < tgt.units.length; u++) {
+    const f = u < p ? engFaces[u]! : u >= tgt.units.length - s ? engFaces[u + shift]! : null
+    if (f === null) continue
+    for (let k = tgt.idx[u]!; k < tgt.end[u]!; k++) out[k] = f
+  }
+  // Typed text and spaces join their neighbour on the line
+  let lineStart = 0
+  for (const line of targetText.split('\n')) {
+    const lineEnd = lineStart + line.length
+    let prev: number | null = null
+    for (let k = lineStart; k < lineEnd; k++) {
+      if (out[k] === null) out[k] = prev
+      else prev = out[k]!
+    }
+    let next: number | null = null
+    for (let k = lineEnd - 1; k >= lineStart; k--) {
+      if (out[k] === null) out[k] = next
+      else next = out[k]!
+    }
+    lineStart = lineEnd + 1
+  }
+  for (let k = 0; k < out.length; k++) if (out[k] === base) out[k] = null
+  return out.some((f) => f !== null) ? out : null
 }
 
 /** User selection styles overlaid on the run's own preserved colors (a styled range
@@ -2127,48 +2185,22 @@ async function rebuildRun(
       !styleOverride && axisAligned
         ? buildKeepPlan(m, textPage, matches, newText, charStyles, edit.newColor, edit)
         : null
-    // Typed text takes the face of the original text beside it — the char before
-    // the caret; at a line start, the one after. A run that
-    // mixes faces ("Invoice number" SemiBold over "Date paid" Medium) would otherwise
-    // draw every redrawn stretch in the anchor's face. Keyed by stretch start.
-    const neighbourFace = new Map<number, number>()
-    if (keeps) {
-      const sorted = [...keeps].sort((a, b) => a.startK - b.startK)
-      let lineStart = 0
-      for (const line of newText.split('\n')) {
-        const lineEnd = lineStart + line.length
-        let k = lineStart
-        let before: KeepPlanObj | null = null
-        const inLine = sorted.filter((kp) => kp.startK >= lineStart && kp.startK < lineEnd)
-        for (const kp of [...inLine, null]) {
-          const end = kp ? kp.startK : lineEnd
-          const src = before ?? kp
-          if (end > k && src && src.src.font !== anchor.font && newText.slice(k, end).trim())
-            neighbourFace.set(k, src.src.font)
-          if (kp) {
-            before = kp
-            k = kp.endK
-          }
-        }
-        lineStart = lineEnd + 1
-      }
-    }
-    const stretchEnd = (k: number): number => {
-      const next = keeps?.filter((kp) => kp.startK >= k).sort((a, b) => a.startK - b.startK)[0]
-      const lineEnd = newText.indexOf('\n', k)
-      return Math.min(next?.startK ?? newText.length, lineEnd < 0 ? newText.length : lineEnd)
-    }
+    // Each char keeps the face of the original text it came from, and typed text
+    // the face of the text it joins: a box that mixes faces ("Bill to" SemiBold
+    // over a Regular address) would otherwise redraw every line in the anchor's
+    // face. A face, weight or slant picked for the whole edit restyles everything.
+    const restyled =
+      edit.reveal === true || edit.newFont !== undefined || edit.newBold || edit.newItalic
+    const srcFaces = restyled ? null : matchCharFaces(matches, newText, anchor.font)
+    const keptAt = (k: number): boolean => !!keeps?.some((kp) => k >= kp.startK && k < kp.endK)
 
-    // Subset the rebuild font to the non-kept text only: requiring coverage for
-    // kept glyphs (e.g. Type3 PUA codepoints) would fail edits that never touch them,
-    // nor for stretches a neighbour's face draws
-    const redrawOnly = (): string => {
-      if (!keeps) return newText
-      const skip: [number, number][] = keeps.map((kp) => [kp.startK, kp.endK])
-      for (const st of neighbourFace.keys()) skip.push([st, stretchEnd(st)])
+    // Subset the rebuild font to the text it draws only: requiring coverage for kept
+    // glyphs (e.g. Type3 PUA codepoints) would fail edits that never touch them, nor
+    // for the chars another face draws
+    const redrawOnly = (skipKept: boolean): string => {
       let text = ''
       for (let k = 0; k < newText.length; k++)
-        if (!skip.some(([a, b]) => k >= a && k < b)) text += newText[k]
+        if (!(skipKept && keptAt(k)) && (srcFaces?.[k] ?? null) === null) text += newText[k]
       return text
     }
 
@@ -2218,24 +2250,33 @@ async function rebuildRun(
     const loadRebuild = async (text: string) => {
       ;({ font, synth: fontSynth } = await loadFont(edit, text))
     }
-    // One rebuild font per neighbour face, subset to the stretches it draws. A face
-    // that cannot draw its stretch itself (a small subset, nothing installed) leaves
-    // it to the run's own face, which drew it before — never to a generic fallback.
-    // Loaded before the run's face, whose subset must then cover those stretches.
-    const neighbourFonts = new Map<number, { font: number; synth: boolean }>()
-    const byNeighbour = new Map<number, string>()
-    for (const [start, f] of neighbourFace)
-      byNeighbour.set(f, (byNeighbour.get(f) ?? '') + newText.slice(start, stretchEnd(start)))
-    for (const [f, text] of byNeighbour) {
-      try {
-        neighbourFonts.set(f, await loadFont(edit, text, f, true))
-      } catch (err) {
-        if (!(err instanceof UndrawableTextError)) throw err
-        for (const [start, nf] of [...neighbourFace]) if (nf === f) neighbourFace.delete(start)
+    // One rebuild font per source face, subset to the chars it draws (kept ones left
+    // out while objects are kept). A face that cannot draw its chars itself (a small
+    // subset, nothing installed) leaves them to the run's own face, which drew them
+    // before — never to a generic fallback. Loaded before the run's face, whose
+    // subset must then cover those chars.
+    const faceFonts = new Map<number, { font: number; synth: boolean }>()
+    const loadFaces = async (skipKept: boolean) => {
+      faceFonts.clear()
+      if (!srcFaces) return
+      const byFace = new Map<number, string>()
+      for (let k = 0; k < newText.length; k++) {
+        const f = srcFaces[k] ?? null
+        if (f === null || (skipKept && keptAt(k))) continue
+        byFace.set(f, (byFace.get(f) ?? '') + newText[k])
+      }
+      for (const [f, text] of byFace) {
+        try {
+          faceFonts.set(f, await loadFont(edit, text, f, true))
+        } catch (err) {
+          if (!(err instanceof UndrawableTextError)) throw err
+          for (let k = 0; k < srcFaces.length; k++) if (srcFaces[k] === f) srcFaces[k] = null
+        }
       }
     }
+    await loadFaces(true)
     const inherited = readStroke(m, anchor.obj)
-    await loadRebuild(keeps ? redrawOnly() : newText)
+    await loadRebuild(redrawOnly(!!keeps))
 
     // Effective face/size of a segment style: explicit run fields over the whole-edit
     // overrides (which rebuildFontBytes resolves against the original run)
@@ -2277,12 +2318,22 @@ async function rebuildRun(
         )
       }
     }
-    /** The neighbour face of the stretch being drawn (buildPreserved sets it) */
-    let stretchFace: { font: number; synth: boolean } | null = null
+    // The styles the chars are drawn with: the user's, with each char's source face
+    const withFaces = (): (RunStyle | null)[] | null => {
+      if (!srcFaces || !srcFaces.some((f) => f !== null && faceFonts.has(f))) return charStyles
+      return Array.from(newText, (_, k) => {
+        const s = charStyles?.[k] ?? null
+        const f = srcFaces[k] ?? null
+        return f === null || !faceFonts.has(f) ? s : { ...s, srcFace: f }
+      })
+    }
+    let drawStyles = withFaces()
+    const sourceFont = (s: RunStyle | null) =>
+      s?.srcFace !== undefined ? faceFonts.get(s.srcFace) : undefined
     const fontFor = (s: RunStyle | null): number =>
-      styleFonts.get(faceKeyOf(s))?.font ?? stretchFace?.font ?? font
+      styleFonts.get(faceKeyOf(s))?.font ?? sourceFont(s)?.font ?? font
     const synthFor = (s: RunStyle | null): boolean =>
-      styleFonts.get(faceKeyOf(s))?.synth ?? stretchFace?.synth ?? fontSynth
+      styleFonts.get(faceKeyOf(s))?.synth ?? sourceFont(s)?.synth ?? fontSynth
 
     // Advance of one codepoint in text-space pt, measured with the face and size that
     // will draw it (same unicode→charcode mapping FPDFText_SetText uses)
@@ -2360,7 +2411,7 @@ async function rebuildRun(
     const buildRedraw = () => {
       let lineStart = 0
       for (const [lineIdx, line] of newText.split('\n').entries()) {
-        const lineStyles = charStyles ? charStyles.slice(lineStart, lineStart + line.length) : null
+        const lineStyles = drawStyles ? drawStyles.slice(lineStart, lineStart + line.length) : null
         lineStart += line.length + 1
         if (!line) continue
         const drop = lineDrop(lineIdx)
@@ -2425,7 +2476,6 @@ async function rebuildRun(
             ki++
             continue
           }
-          const stretchStart = k
           const runEnd = ki < sorted.length ? Math.min(sorted[ki]!.startK, lineEnd) : lineEnd
           if (runEnd <= k) throw new PreserveAbort()
           // Spaces a kept neighbour draws itself ("Date " kept before "paid") are
@@ -2436,10 +2486,8 @@ async function rebuildRun(
           const trailingSpaces = newText.slice(k, runEnd).match(/\s*$/)![0].length
           const drawEnd = next ? runEnd - Math.min(next.leadingWs, trailingSpaces) : runEnd
           const runText = newText.slice(k, drawEnd)
-          const nf = neighbourFace.get(stretchStart)
-          stretchFace = nf !== undefined ? (neighbourFonts.get(nf) ?? null) : null
           if (runText.trim()) {
-            const runStyles = charStyles ? charStyles.slice(k, drawEnd) : null
+            const runStyles = drawStyles ? drawStyles.slice(k, drawEnd) : null
             for (const seg of segmentLine(runText, runStyles, advancePt)) {
               if (!seg.text.trim()) continue
               makeSeg(seg.text, cursor + seg.xPt * xScale, baseline, seg.style)
@@ -2448,10 +2496,9 @@ async function rebuildRun(
           }
           let cu = k
           for (const ch of runText) {
-            cursor += advOf(ch, charStyles?.[cu] ?? null)
+            cursor += advOf(ch, drawStyles?.[cu] ?? null)
             cu += ch.length
           }
-          stretchFace = null
           k = runEnd
         }
         lineStart = lineEnd + 1
@@ -2472,10 +2519,10 @@ async function rebuildRun(
           moves.length = 0
           segAnchors.length = 0
           lastKeptObj = 0
-          stretchFace = null
-          neighbourFace.clear()
-          // The redraw-only subset lacks the kept glyphs; the fallback draws them
-          await loadRebuild(newText)
+          // The redraw-only subsets lack the kept glyphs; the fallback draws them
+          await loadFaces(false)
+          drawStyles = withFaces()
+          await loadRebuild(redrawOnly(false))
           buildRedraw()
         }
       } else {
