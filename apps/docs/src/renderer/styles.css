@@ -4951,6 +4951,14 @@ th[data-rev-fmt] {
   display: none;
 }
 
+/* a block deleted or inserted as a whole (a replaced figure): out of the
+   flow where the view shows the document as accepted, or as rejected */
+.rev-display-none .doc-protected[data-block-rev='del'],
+.rev-display-simple .doc-protected[data-block-rev='del'],
+.rev-display-original .doc-protected[data-block-rev='ins'] {
+  display: none;
+}
+
 .rev-display-none .has-move-to,
 .rev-display-simple .has-move-to {
   background: none;

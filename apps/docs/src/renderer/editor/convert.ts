@@ -85,6 +85,7 @@ import {
   effectiveCellFill,
   type RevisionResolution,
   rawPPrOf,
+  dropPictureParagraphRevision,
 } from '@genoffice/docx-engine'
 import { t } from '../i18n/locale'
 import { defaultNoteNumFmt } from '../note-format'
@@ -1229,12 +1230,17 @@ function paragraphText(node: PmNode): string {
     .join('')
 }
 
-function unwrapBlockRevisionXml(xml: string): string {
+/** the block's bytes with its whole-block revision dropped: a w:ins / w:del
+ *  wrapper around the block unwraps; a picture paragraph whose runs and mark
+ *  carry the change (Word's form) loses the markers, its content kept */
+function unwrapBlockRevisionXml(xml: string, kind?: 'ins' | 'del'): string {
   const match = /^<w:(ins|del)\b[^>]*>([\s\S]*)<\/w:\1>$/.exec(xml)
-  if (!match) return xml
-  if (match[1] === 'ins') return match[2]
-  // a deletion that stays is text again
-  return liveTextOfDeletedBlock(match[2])
+  if (match) {
+    if (match[1] === 'ins') return match[2]
+    // a deletion that stays is text again
+    return liveTextOfDeletedBlock(match[2])
+  }
+  return kind ? dropPictureParagraphRevision(xml, kind) : xml
 }
 
 /** Convert native table cells back to the physical OOXML-style TableModel grid. */
@@ -2601,7 +2607,7 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
         // Removing a whole-block revision changes the base for edits in that same block.
         const editedBase =
           fromFileBlock.blockRevision && !revision && baseXml
-            ? unwrapBlockRevisionXml(baseXml)
+            ? unwrapBlockRevisionXml(baseXml, fromFileBlock.blockRevision.kind)
             : linkXml
         const original = editedBase ? { ...fromFileBlock, originalXml: editedBase } : fromFileBlock
         // accepted / rejected records inside a passthrough block (a deleted
