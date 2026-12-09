@@ -277,3 +277,37 @@ describe('the pure helpers, ported', () => {
     expect(text).toMatch(/script/i)
   })
 })
+
+describe('collectWithheld on a long page', () => {
+  it('finds marks spread across the page, in or out of element order', () => {
+    const filler = '<p>plain</p>\n'.repeat(50)
+    const html =
+      `<div ${MARK_ATTR}="a">one</div>\n${filler}` +
+      `<p>text that says ${MARK_ATTR} is not a mark</p>\n${filler}` +
+      `<span ${MARK_ATTR}="b">two</span>\n${filler}` +
+      `<img src="x.png" ${MARK_ATTR_PREFIX}src="c">\n${filler}`
+    const map = buildParseMap(html, 1, null)
+    const labels = collectWithheld(html, map).map((s) => s.label)
+    expect(labels).toEqual(['a', 'b', 'c'])
+
+    const reversed = { ...map, elements: [...map.elements].reverse() }
+    expect(collectWithheld(html, reversed).map((s) => s.label)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('does not rescan the rest of the file for every element after the last mark', () => {
+    const html = `<div ${MARK_ATTR}="a">one</div>\n` + '<p>plain</p>\n'.repeat(2000)
+    const map = buildParseMap(html, 1, null)
+    const indexOf = String.prototype.indexOf
+    let scans = 0
+    String.prototype.indexOf = function (this: string, search: string, from?: number) {
+      if (search === MARK_ATTR) scans++
+      return indexOf.call(this, search, from)
+    }
+    try {
+      expect(collectWithheld(html, map)).toHaveLength(1)
+    } finally {
+      String.prototype.indexOf = indexOf
+    }
+    expect(scans).toBeLessThan(10)
+  })
+})

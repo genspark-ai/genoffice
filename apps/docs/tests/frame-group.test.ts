@@ -70,6 +70,19 @@ describe('adjacent paragraphs of one w:framePr frame', () => {
     editor.destroy()
   })
 
+  it('a frame with the text on its left stacks its members at the right', () => {
+    const sided = (frame: object) => {
+      const node = para(frame)
+      return { ...node, attrs: { ...node.attrs, frameTextSide: 'left' } }
+    }
+    const editor = editorOf([sided(around), sided(around), para(around), para(around)])
+    const ps = Array.from(editor.view.dom.querySelectorAll('p'))
+    expect(ps.map((p) => p.style.cssFloat)).toEqual(['right', 'right', 'left', 'left'])
+    expect(ps.map((p) => p.style.clear)).toEqual(['', 'right', '', 'left'])
+    expect(frameGroups(editor.state.doc).map((g) => g.members.length)).toEqual([2, 2])
+    editor.destroy()
+  })
+
   it('gives the member that ends the frame what is left of the height', () => {
     const atLeast = { ...around, hRule: 'atLeast' as const, wrap: 'notBeside' as const }
     const style = (...a: Parameters<typeof frameMemberDeco>) => frameMemberDeco(...a).style

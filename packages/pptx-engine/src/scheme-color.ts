@@ -53,3 +53,16 @@ export function schemeClrNodeXml(spec: SchemeColorSpec): string {
 export function schemeFillXml(spec: SchemeColorSpec): string {
   return `<a:solidFill>${schemeClrNodeXml(spec)}</a:solidFill>`
 }
+
+type ShadeMods = Pick<SchemeColorSpec, 'lumMod' | 'lumOff'>
+const lighter = (pct: number): ShadeMods => ({ lumMod: (100 - pct) * 1000, lumOff: pct * 1000 })
+const darker = (pct: number): ShadeMods => ({ lumMod: (100 - pct) * 1000 })
+
+/** The five shades PowerPoint's picker offers under a theme colour of this HSL luminance. */
+export function themeShadeMods(luminance: number): ShadeMods[] {
+  if (luminance <= 0) return [50, 35, 25, 15, 5].map(lighter)
+  if (luminance >= 1) return [5, 15, 25, 35, 50].map(darker)
+  if (luminance < 0.2) return [90, 75, 50, 25, 10].map(lighter)
+  if (luminance > 0.8) return [10, 25, 50, 75, 90].map(darker)
+  return [lighter(80), lighter(60), lighter(40), darker(25), darker(50)]
+}

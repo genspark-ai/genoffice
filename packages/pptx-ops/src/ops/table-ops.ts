@@ -39,6 +39,7 @@ import { applyEditParagraphs, collectParagraphFormatPatches } from '../edit-text
 import {
   GuidedError,
   register,
+  requireRunColorSchemes,
   resolveElement,
   resolveGroup,
   resolveGroupChildId,
@@ -93,6 +94,7 @@ register({
     if (typeof op.row !== 'number' || typeof op.col !== 'number' || !Array.isArray(op.paragraphs)) {
       throw new GuidedError('op "setTableCell" needs "row", "col" and "paragraphs".')
     }
+    requireRunColorSchemes(op.paragraphs, 'setTableCell')
   },
   apply(op, ctx): OpRecord {
     const { slide, el } = resolveElement(ctx, op, { types: ['table'] })

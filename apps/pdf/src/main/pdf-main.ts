@@ -1786,7 +1786,7 @@ function registerPdfIpc(): void {
       }
       // Same lazy import as the save path: the pdfium wasm only loads when text editing is used
       const { validateTextEdits } = await import('./text-edit')
-      return validateTextEdits(new Uint8Array(await readFile(path)), edits)
+      return validateTextEdits(new Uint8Array(await readFile(path)), edits, request.probe === true)
     },
   )
 

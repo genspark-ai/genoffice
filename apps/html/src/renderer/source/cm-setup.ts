@@ -12,7 +12,7 @@ import {
   rectangularSelection,
 } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
-import { HighlightStyle, foldKeymap } from '@codemirror/language'
+import { HighlightStyle, codeFolding, foldKeymap } from '@codemirror/language'
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { tags } from '@lezer/highlight'
 import { aiHighlight } from './cm-highlight'
@@ -115,6 +115,8 @@ export function buildExtensions(
       ...foldKeymap,
       indentWithTab,
     ]),
+    // the fold gutter comes and goes with full mode; the folds themselves must outlive it
+    codeFolding(),
     visibleExt,
     fullModeExt,
     closeBrackets(),

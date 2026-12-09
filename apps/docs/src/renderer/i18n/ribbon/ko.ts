@@ -372,9 +372,7 @@ export const ko = {
   // Home · AI
   ribbonAiAssistantTip: 'AI 도우미 열기',
   // Table Design
-  ribbonRemoveTableStyleTip: '표 스타일 제거',
   ribbonNoStyle: '스타일 없음',
-  ribbonApplyTableStyleTip: '표 스타일 {name} 적용',
   ribbonGroupTableStyles: '표 스타일',
   ribbonGroupShading: '음영',
   ribbonAllBorders: '모든 테두리',

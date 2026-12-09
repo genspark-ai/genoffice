@@ -1729,6 +1729,7 @@ function graphicFramePassthrough(node: any, anchor: ByteAnchor, ctx: ParseContex
         colorsXml,
         ctx,
         dm ? ctx.diagramMediaRels?.get(String(dm)) : undefined,
+        loRel ? ctx.diagramLayouts?.get(String(loRel)) : undefined,
       )
       if (shapes.length) el.previewShapes = shapes
     }
@@ -1790,10 +1791,11 @@ export function cachedDiagramShapes(
   colorsXml: string | undefined,
   ctx: ParseContext,
   drawingRels: Map<string, string> | undefined,
+  layoutXml?: string,
 ): SlideElement[] {
   // PowerPoint re-renders SmartArt from data+colors, so the drawing part's cached
   // text color can be stale — resolve the truth per modelId from the color part
-  const txColors = diagramTextColors(dataXml, colorsXml, ctx)
+  const txColors = diagramTextColors(dataXml, colorsXml, ctx, layoutXml)
   const shapes = parseDiagramDrawing(
     drawingXml,
     drawingRels ? { ...ctx, mediaRels: drawingRels } : ctx,
@@ -1826,6 +1828,7 @@ function diagramTextColors(
   dataXml: string | undefined,
   colorsXml: string | undefined,
   ctx: ParseContext,
+  layoutXml?: string,
 ): Map<string, string> {
   const out = new Map<string, string>()
   if (!dataXml || !colorsXml) return out
@@ -1841,10 +1844,37 @@ function diagramTextColors(
     if (c) lblColor.set(m[1]!, c)
   }
   if (!lblColor.size) return out
-  for (const m of dataXml.matchAll(/<dgm:pt modelId="([^"]+)" type="pres"[\s\S]*?<\/dgm:pt>/g)) {
-    const lbl = /presStyleLbl="([^"]+)"/.exec(m[0])?.[1]
-    const c = lbl ? lblColor.get(lbl) : undefined
-    if (c) out.set(m[1]!, c)
+  const textNodes = textLayoutNodes(layoutXml)
+  const pres = [
+    ...dataXml.matchAll(/<dgm:pt modelId="([^"]+)" type="pres"[\s\S]*?<\/dgm:pt>/g),
+  ].map((m) => ({
+    id: m[1]!,
+    of: /presAssocID="([^"]+)"/.exec(m[0])?.[1],
+    name: /presName="([^"]+)"/.exec(m[0])?.[1],
+    color: lblColor.get(/presStyleLbl="([^"]+)"/.exec(m[0])?.[1] ?? ''),
+  }))
+  for (const p of pres) {
+    // PowerPoint caches a text-only node's text on the shape under it (Basic Pyramid's
+    // levelTx on level) and draws it in the text node's colours
+    const own = textNodes.has(p.name ?? '')
+    const texts =
+      own || !textNodes.size
+        ? []
+        : pres.filter((t) => t.of === p.of && textNodes.has(t.name ?? '') && t.color)
+    const c =
+      texts.length && texts.every((t) => t.color === texts[0]!.color) ? texts[0]!.color : p.color
+    if (c) out.set(p.id, c)
+  }
+  return out
+}
+
+/** Names of the layout nodes that lay text out (`<dgm:alg type="tx">`) */
+function textLayoutNodes(layoutXml: string | undefined): Set<string> {
+  const out = new Set<string>()
+  for (const m of layoutXml?.matchAll(/<dgm:layoutNode\b[^>]*\bname="([^"]+)"[^>]*>/g) ?? []) {
+    const rest = layoutXml!.slice(m.index! + m[0].length)
+    const end = rest.search(/<dgm:layoutNode\b|<\/dgm:layoutNode>/)
+    if (/<dgm:alg type="tx"/.test(end < 0 ? rest : rest.slice(0, end))) out.add(m[1]!)
   }
   return out
 }
@@ -1867,7 +1897,13 @@ function parseDiagramDrawing(
   // SmartArt text inherits from the diagram's own text styles (theme minor font), not the
   // presentation defaultTextStyle: POI customGeo has defaultTextStyle latin=Arial and
   // PowerPoint still draws the diagram in Calibri
-  const ctx: ParseContext = { ...parentCtx, defaultTextStyle: undefined }
+  const csFont = resolveFontRef('+mn-cs', parentCtx.theme)
+  const ctx: ParseContext = {
+    ...parentCtx,
+    defaultTextStyle: csFont
+      ? { levels: Array.from({ length: 9 }, () => ({ csFont, csFontRef: '+mn-cs' })) }
+      : undefined,
+  }
   // Hard returns inside one a:t are paragraph breaks in SmartArt (PowerPoint regenerates
   // the text from the data model; prod deck: three sentences → three bullets). Marked
   // before parsing so they stay apart from the <a:br/> soft-break sentinel.
@@ -4503,6 +4539,8 @@ function parseRun(r: any, ctx: ParseContext, dflt?: LevelTextStyle): TextRun {
       }
     }
   }
+  const outlineInherited = !outline && lnNode == null && !!dflt?.outline
+  if (outlineInherited) outline = { ...dflt!.outline! }
   const runShadow = parseShadow(rPr, ctx) ?? dflt?.shadow
   const runGlow = parseGlow(rPr, ctx)
   const reflection = rPr['a:effectLst']?.['a:reflection'] != null
@@ -4612,6 +4650,7 @@ function parseRun(r: any, ctx: ParseContext, dflt?: LevelTextStyle): TextRun {
     ...(colorInherited ? { colorInherited } : {}),
     ...(highlight ? { highlight } : {}),
     ...(outline ? { outline } : {}),
+    ...(outlineInherited ? { outlineInherited } : {}),
     ...(runShadow ? { shadow: runShadow } : {}),
     ...(gradient ? { gradient } : {}),
     ...(runGlow ? { glow: runGlow } : {}),

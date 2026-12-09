@@ -33,12 +33,15 @@ export {
 } from './ai-panel-prefs-store'
 export {
   ColorPicker,
+  ColorPickerThemeContext,
   THEME_COLORS,
   THEME_COLOR_SHADES,
   STANDARD_COLORS,
   type ColorPickerProps,
   type ColorPickerStrings,
   type ColorSwatch,
+  type ThemeColorPick,
+  type ThemePaletteCell,
 } from './color-picker'
 export { installScreenTips } from './screentip'
 export {

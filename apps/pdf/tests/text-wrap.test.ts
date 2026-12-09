@@ -62,6 +62,36 @@ describe('wrapText', () => {
     expect(lines.join('')).toBe('aaaaaaaaaaaaaaaaaaaaaaaa')
   })
 
+  it('keeps a word and its punctuation on one line', () => {
+    // 5pt per ASCII char: 50pt fits 10 chars
+    expect(wrapText('say hello world.', 50, 10, FAMILY)).toEqual(['say hello', 'world.'])
+    expect(wrapText('it is up 50%', 55, 10, FAMILY)).toEqual(['it is up', '50%'])
+    expect(wrapText('pi is 3.14', 45, 10, FAMILY)).toEqual(['pi is', '3.14'])
+    expect(wrapText("they don't", 45, 10, FAMILY)).toEqual(['they', "don't"])
+    expect(wrapText('he said "no"', 50, 10, FAMILY)).toEqual(['he said', '"no"'])
+  })
+
+  it('an opening bracket after a word is still pulled off the line end', () => {
+    // "see(" fills the line; the bracket moves down with what it opens
+    const lines = wrapText('see(\u4e00\u4e8c\u4e09', 25, 10, FAMILY)
+    expect(lines.every((l) => !l.endsWith('('))).toBe(true)
+    expect(lines.join('')).toBe('see(\u4e00\u4e8c\u4e09')
+  })
+
+  it('a closing mark after a word that fills the line hangs instead of starting the next', () => {
+    const lines = wrapText('abcdef\u3002\u4e00\u4e8c', 30, 10, FAMILY)
+    expect(lines[0]).toBe('abcdef\u3002')
+    expect(lines.join('')).toBe('abcdef\u3002\u4e00\u4e8c')
+  })
+
+  it('hard-breaks between characters, never inside a surrogate pair', () => {
+    const text = '\u{1F600}'.repeat(6)
+    const lines = wrapText(text, 25, 10, FAMILY)
+    expect(lines.length).toBeGreaterThan(1)
+    expect(lines.join('')).toBe(text)
+    for (const l of lines) expect(l.isWellFormed()).toBe(true)
+  })
+
   it('returns one line when everything fits', () => {
     expect(wrapText('short', 1000, 10, FAMILY)).toEqual(['short'])
   })

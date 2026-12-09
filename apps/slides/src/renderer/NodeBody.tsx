@@ -40,6 +40,7 @@ import {
   tracePictureClip,
   isOverlayShadow,
   shapeShadowOverlay,
+  type GlyphDraw,
   type ShadowGeom,
   cropToKonva,
   presetToShapeKind,
@@ -425,6 +426,14 @@ export const NodeBody = React.memo(function NodeBody({
                   )
                 )
               })}
+              {cellGlyphs.map((g, j) => (
+                <CastShadow
+                  key={`cs${j}`}
+                  g={g}
+                  x={cell.x + (cell.text?.insets.l ?? 0) + g.x}
+                  y={cell.y + (cell.text?.insets.t ?? 0) + g.y}
+                />
+              ))}
               {cellGlyphs.map((g, j) =>
                 g.image ? null : (
                   <Text
@@ -917,6 +926,14 @@ export const NodeBody = React.memo(function NodeBody({
               />
             )),
           )}
+        {glyphs.map((g, i) => (
+          <CastShadow
+            key={`cs${i}`}
+            g={g}
+            x={(shape.text?.insets.l ?? 0) + g.x}
+            y={(shape.text?.insets.t ?? 0) + g.y}
+          />
+        ))}
         {glyphs.map((g, i) => {
           if (g.image) {
             const img = images.get(g.image)
@@ -1167,6 +1184,42 @@ function shadeHex(color: string, f: number): string {
 }
 
 const OFF_CANVAS = 1 << 17
+
+/** The perspective shadow of a run: the run drawn again in the shadow's colour, transformed and blurred */
+function CastShadow({ g, x, y }: { g: GlyphDraw; x: number; y: number }) {
+  const cast = g.castShadow
+  if (!cast || g.image) return null
+  return (
+    <Text
+      x={x}
+      y={y}
+      text={g.text}
+      fontSize={g.fontSize}
+      fontFamily={g.fontFamily}
+      fontStyle={g.fontStyle}
+      rotation={g.rotation ?? 0}
+      scaleX={g.scaleX ?? 1}
+      scaleY={g.scaleY ?? 1}
+      skewX={g.skewX ?? 0}
+      offsetX={g.offsetX ?? 0}
+      offsetY={g.offsetY ?? 0}
+      letterSpacing={g.letterSpacing ?? 0}
+      direction={g.direction ?? 'ltr'}
+      fill={cast.color}
+      listening={false}
+      sceneFunc={(context, node) => {
+        const ctx = context._context
+        const ratio = node.getLayer()?.getCanvas().getPixelRatio() ?? 1
+        ctx.save()
+        ctx.transform(...cast.matrix)
+        if (cast.blurPx)
+          ctx.filter = `blur(${(cast.blurPx / 2) * node.getAbsoluteScale().x * ratio}px)`
+        ;(node as unknown as { _sceneFunc(c: unknown): void })._sceneFunc(context)
+        ctx.restore()
+      }}
+    />
+  )
+}
 
 /**
  * Only the shadow a path casts: the path is filled far off the canvas and its shadow thrown

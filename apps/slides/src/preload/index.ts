@@ -440,6 +440,8 @@ const api: SlidesApi = {
   listReplaceableFonts: () => ipcRenderer.invoke('slides:list-replaceable-fonts'),
   replaceFont: (op: ReplaceFontOp) => ipcRenderer.invoke('slides:replace-font', op),
   getThemeColors: () => ipcRenderer.invoke('slides:get-theme-colors'),
+  getThemePalette: (slideIndex: number) =>
+    ipcRenderer.invoke('slides:get-theme-palette', slideIndex),
   setThemeColors: (op: SetThemeColorsOp) => ipcRenderer.invoke('slides:set-theme-colors', op),
   saveAsTemplate: (defaultName: string, previewPng?: string) =>
     ipcRenderer.invoke('slides:save-as-template', defaultName, previewPng),

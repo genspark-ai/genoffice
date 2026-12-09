@@ -89,17 +89,36 @@ describe('a run the page view read with blanks or gaps', () => {
   }
 
   it('is found by the editor probe, which hands back the engine reading', async () => {
-    const [v] = await validateTextEdits(await taxPdf(), [
-      {
-        pageIndex: 0,
-        rect: [45, 694, 175, 718],
-        oldText: 'Tax 0% on $5.00',
-        newText: 'Tax 0% on $5.00',
-        fontSize: 14,
-      },
-    ])
+    const [v] = await validateTextEdits(
+      await taxPdf(),
+      [
+        {
+          pageIndex: 0,
+          rect: [45, 694, 175, 718],
+          oldText: 'Tax 0% on $5.00',
+          newText: 'Tax 0% on $5.00',
+          fontSize: 14,
+        },
+      ],
+      true,
+    )
     expect(v!.reason).toBeNull()
     expect(repairUnread('Tax 0% on $5.00', v!.engineText!)).toBe('Tax (0% on $5.00)')
+  })
+
+  it('is refused once committed without the repair, as save would skip it', async () => {
+    const bytes = await taxPdf()
+    const edit = {
+      pageIndex: 0,
+      rect: [45, 694, 175, 718] as [number, number, number, number],
+      oldText: 'Tax 0% on $5.00',
+      newText: 'Tax 0% on $9.00',
+      fontSize: 14,
+    }
+    const [v] = await validateTextEdits(bytes, [edit])
+    const saved = await applyTextEdits(bytes, [edit])
+    expect(saved.skipped).toHaveLength(1)
+    expect(v!.reason).toBe(saved.skipped[0]!.reason)
   })
 
   it('is found when the rect stops short of a glyph read as a blank', async () => {

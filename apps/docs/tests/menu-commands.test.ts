@@ -125,6 +125,7 @@ function makeHost(over: Partial<CommandHost> = {}): CommandHost {
     showTableDesignTab: vi.fn(),
     defineTableStyle: vi.fn(),
     hasStyle: vi.fn(() => false),
+    defaultTableStyleId: vi.fn(() => null),
     tableStyleDisplay: vi.fn(() => undefined),
     insertField: vi.fn(),
     insertNote: vi.fn(),

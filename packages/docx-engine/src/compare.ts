@@ -54,7 +54,15 @@ import { splitContentControlHalves } from './content-control'
 import { NEW_PICTURE_TOKEN_PREFIX, paraMarkRevisionXml, setParaMarkRevision } from './generate'
 import { NOTE_PART_PATH, type NoteKind } from './notes'
 import { parseRels, resolveMainDocumentPath, resolveRelationshipTargetPath } from './parse-package'
-import { saveDocx, type ParsedDocFull, type SaveBlock, type SaveOptions } from './patch'
+import {
+  isLoneParagraph,
+  saveDocx,
+  wrapRuns,
+  type ParsedDocFull,
+  type SaveBlock,
+  type SaveOptions,
+} from './patch'
+import { applyTrackedChangesXml, countTrackedChangesXml } from './revision-xml'
 import { hfReferenceRId, hfReferenceTags, hfReferenceType } from './section'
 import type { Block, GeneratedBlock, RevisionInfo, Run } from './types'
 import { escapeXmlAttr } from './xml-utils'
@@ -342,8 +350,12 @@ function planBody(
   const taken = (block: SaveBlock): SaveBlock => {
     ofOriginal.add(block)
     if (block.kind === 'xml') block.xml = withoutSectionBreaks(block.xml)
-    else if (block.kind === 'generated' && block.block.rawPPr)
-      block.block.rawPPr = withoutSectionBreaks(block.block.rawPPr)
+    else if (block.kind === 'generated') {
+      if (block.block.rawPPr) block.block.rawPPr = withoutSectionBreaks(block.block.rawPPr)
+      // its comments stay in the original package
+      delete block.block.commentStarts
+      delete block.block.commentEnds
+    }
     return block
   }
   const summary: CompareSummary = {
@@ -2070,9 +2082,52 @@ function deletedBlock(
   }
   return {
     kind: 'xml',
-    xml: withoutForeignObjects(block.originalXml ?? ''),
+    xml: struckParagraph(settledXml(withoutForeignObjects(block.originalXml ?? '')), revision),
     revision: { kind: 'del', author, date, id: ids.take() },
   }
+}
+
+/** a deletion cannot hold another one: what the original still tracked inside the block is accepted */
+function settledXml(xml: string): string {
+  return countTrackedChangesXml(xml) > 0 ? applyTrackedChangesXml(xml, 'accept').xml : xml
+}
+
+/**
+ * A lone paragraph kept as its XML, struck the way Word strikes one: each run
+ * inside a deletion and a link to a bookmark as a HYPERLINK field. Word stops
+ * responding on a table of contents removed under one deletion around its
+ * paragraphs, or with link elements left around the struck runs.
+ */
+function struckParagraph(xml: string, revision: RevisionInfo): string {
+  if (!isLoneParagraph(xml) || !/<w:r[\s>]/.test(xml)) return xml
+  const open =
+    `<w:del w:id="${escapeXmlAttr(revision.id ?? '0')}" w:author="${escapeXmlAttr(revision.author)}"` +
+    (revision.date ? ` w:date="${escapeXmlAttr(revision.date)}"` : '') +
+    '>'
+  const struck = (runs: string): string => `${open}${runs}</w:del>`
+  return wrapRuns(xml, open, '</w:del>')
+    .replace(/<(\/?)w:(t|instrText)(?=[\s>/])/g, (_, slash: string, name: string) =>
+      name === 't' ? `<${slash}w:delText` : `<${slash}w:delInstrText`,
+    )
+    .replace(
+      /<w:hyperlink\b([^>]*)>([\s\S]*?)<\/w:hyperlink>/g,
+      (_, attrs: string, inner: string) => {
+        const anchor = /\bw:anchor=(?:"([^"]*)"|'([^']*)')/
+          .exec(attrs)
+          ?.slice(1)
+          .find((v) => v !== undefined)
+        if (!anchor) return inner
+        return (
+          struck(
+            '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
+              `<w:r><w:delInstrText xml:space="preserve"> HYPERLINK \\l "${anchor}" </w:delInstrText></w:r>` +
+              '<w:r><w:fldChar w:fldCharType="separate"/></w:r>',
+          ) +
+          inner +
+          struck('<w:r><w:fldChar w:fldCharType="end"/></w:r>')
+        )
+      },
+    )
 }
 
 /** a block the revised document added */

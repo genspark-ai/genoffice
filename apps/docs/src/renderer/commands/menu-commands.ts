@@ -406,6 +406,8 @@ export interface CommandHost {
   defineTableStyle(style: StyleUpsert): void
   /** the document defines this style (or has it pending from defineTableStyle) */
   hasStyle(styleId: string): boolean
+  /** the document's default table style (Word's Normal Table), whatever its id; null when it has none */
+  defaultTableStyleId(): string | null
   /** a table style as read for display: the document's own, else Word's built-in one */
   tableStyleDisplay(styleId: string): TableStyleDisplay | undefined
   /** the format tab of the selected picture, text box or shape */
@@ -2622,7 +2624,7 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
       if (styleId && !host.hasStyle(styleId)) {
         const builtIn = builtInTableStyle(styleId)
         if (!builtIn) return
-        if (!host.hasStyle('TableNormal'))
+        if (!host.defaultTableStyleId())
           host.defineTableStyle({ styleId: 'TableNormal', sourceXml: BUILT_IN_TABLE_NORMAL_XML })
         host.defineTableStyle({ styleId, sourceXml: builtIn.xml })
       }

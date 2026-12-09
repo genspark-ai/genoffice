@@ -3241,6 +3241,14 @@ function resolveBrushPaint(rCtx, flags, brushIdOrColor) {
   }
   return "rgba(0,0,0,1)";
 }
+// A font sized in a physical unit (UnitPoint is what most writers use) converts to
+// world units through the page transform, like any other page-unit length
+function plusFontWorldSize(rCtx, font) {
+  if (!font.sizeUnit) return font.emSize;
+  const toPx = getPageUnitMultiplier(font.sizeUnit, 1, rCtx.dpiY);
+  const pagePx = getPageUnitMultiplier(rCtx.pageUnit, rCtx.pageScale, rCtx.dpiY);
+  return pagePx > 0 ? font.emSize * toPx / pagePx : font.emSize;
+}
 function getPageUnitMultiplier(pageUnit, pageScale, dpi) {
   const DPI = dpi || 96;
   let unitToPixel;
@@ -3310,7 +3318,8 @@ function pushState(rCtx, stackId) {
   rCtx.saveStack.push({
     transform: [...rCtx.worldTransform],
     pageUnit: rCtx.pageUnit,
-    pageScale: rCtx.pageScale
+    pageScale: rCtx.pageScale,
+    clipRegion: rCtx.clipRegion ?? null
   });
   rCtx.saveIdMap.set(stackId, rCtx.saveStack.length - 1);
 }
@@ -3322,6 +3331,12 @@ function popState(rCtx, stackId) {
     if (restored.pageUnit !== undefined) {
       rCtx.pageUnit = restored.pageUnit;
       rCtx.pageScale = restored.pageScale;
+    }
+    // the graphics state GDI+ saves includes the clip: a plot-area clip set inside a
+    // Save/Restore pair must not keep cutting the axis titles drawn after it
+    if (restored.clipRegion !== undefined && restored.clipRegion !== (rCtx.clipRegion ?? null)) {
+      rCtx.clipRegion = restored.clipRegion;
+      reapplyPlusClip(rCtx);
     }
     rCtx.saveStack.length = idx;
     const newMap = /* @__PURE__ */ new Map();
@@ -3623,6 +3638,11 @@ function applyEmfPlusPen(ctx, pen) {
   ctx.strokeStyle = pen.color;
   ctx.lineWidth = pen.width;
   const w = pen.width || 1;
+  // a custom dash array (in pen widths) is what Prism draws its dotted reference lines with
+  if (pen.dashArray && (pen.dashStyle === 0 || pen.dashStyle === 5)) {
+    ctx.setLineDash(pen.dashArray.map((d) => d * w));
+    return;
+  }
   switch (pen.dashStyle) {
     case 1:
       ctx.setLineDash([w * 3, Number(w)]);
@@ -4516,9 +4536,15 @@ function parseEmfPlusPenObject(view, dataOff, recDataSize) {
       }
     }
   }
+  let dashArray = null;
   if (penFlags & 256) {
     if (brushOff + 4 <= dataOff + recDataSize) {
       const dashCount = view.getUint32(brushOff, true);
+      if (dashCount > 0 && dashCount <= 64 && brushOff + 4 + dashCount * 4 <= dataOff + recDataSize) {
+        const dashes = [];
+        for (let i = 0; i < dashCount; i++) dashes.push(view.getFloat32(brushOff + 4 + i * 4, true));
+        if (dashes.every((d) => Number.isFinite(d) && d >= 0) && dashes.some((d) => d > 0)) dashArray = dashes;
+      }
       brushOff += 4 + dashCount * 4;
     }
   }
@@ -4547,7 +4573,7 @@ function parseEmfPlusPenObject(view, dataOff, recDataSize) {
       penColor = brush.color;
     }
   }
-  return { kind: "plus-pen", color: penColor, width: penWidth || 1, dashStyle };
+  return { kind: "plus-pen", color: penColor, width: penWidth || 1, dashStyle, dashArray };
 }
 function parseEmfPlusImageObject(view, dataOff, recDataSize, objectId) {
   let imgData = null;
@@ -4622,13 +4648,14 @@ function parseEmfPlusFontObject(view, dataOff, recDataSize) {
     return null;
   }
   const emSize = view.getFloat32(dataOff + 4, true);
+  const sizeUnit = view.getUint32(dataOff + 8, true);
   const styleFlags = view.getInt32(dataOff + 12, true);
   const nameLen = view.getUint32(dataOff + 20, true);
   let family = "sans-serif";
   if (nameLen > 0 && dataOff + 24 + nameLen * 2 <= dataOff + recDataSize) {
     family = readUtf16LE(view, dataOff + 24, nameLen) || "sans-serif";
   }
-  return { kind: "plus-font", emSize: emSize || 12, flags: styleFlags, family };
+  return { kind: "plus-font", emSize: emSize || 12, sizeUnit, flags: styleFlags, family };
 }
 
 // src/emf-plus-object-parser.ts
@@ -4844,8 +4871,7 @@ function handleEmfPlusTextImageRecord(rCtx, recType, recFlags, dataOff, recDataS
         const pen = objectTable.get(penIndex & 255);
         if (pathObj && pathObj.kind === "plus-path") {
           if (pen && pen.kind === "plus-pen") {
-            ctx.strokeStyle = pen.color;
-            ctx.lineWidth = pen.width;
+            applyEmfPlusPen(ctx, pen);
           }
           applyPlusWorldTransform(rCtx);
           replayEmfPlusPath(ctx, pathObj);
@@ -4872,7 +4898,7 @@ function handleEmfPlusTextImageRecord(rCtx, recType, recFlags, dataOff, recDataS
             const bold = font.flags & 1 ? "bold " : "";
             const italic = font.flags & 2 ? "italic " : "";
             const family = mapFontFamily(font.family, rCtx.fontFamilyMap);
-            ctx.font = `${italic}${bold}${font.emSize}px ${family}`;
+            ctx.font = `${italic}${bold}${plusFontWorldSize(rCtx, font)}px ${family}`;
             ctx.fillStyle = resolveBrushPaint(rCtx, recFlags, brushVal);
             ctx.textBaseline = "top";
             const sf = objectTable.get(formatId);
@@ -4920,7 +4946,7 @@ function handleEmfPlusTextImageRecord(rCtx, recType, recFlags, dataOff, recDataS
             const bold = font.flags & 1 ? "bold " : "";
             const italic = font.flags & 2 ? "italic " : "";
             const family = mapFontFamily(font.family, rCtx.fontFamilyMap);
-            ctx.font = `${italic}${bold}${font.emSize}px ${family}`;
+            ctx.font = `${italic}${bold}${plusFontWorldSize(rCtx, font)}px ${family}`;
             ctx.fillStyle = resolveBrushPaint(rCtx, recFlags, brushVal);
             ctx.textBaseline = "alphabetic";
             ctx.textAlign = "left";

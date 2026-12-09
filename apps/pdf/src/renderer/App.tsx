@@ -58,6 +58,7 @@ import {
   visibleNoteThreads,
 } from './note-threads'
 import type { NoteInput, NoteThreadItem, SavedNoteAnnot } from './note-threads'
+import { resolveNightMode, useUiThemeIsDark, writeNightModePref } from './night-mode-pref'
 import { drawingOutline, outlineHit, type SavedShapeAnnot } from './shape-hit'
 import { FormLayer } from './FormLayer'
 import {
@@ -575,7 +576,15 @@ export default function App() {
   const [aiPreset, setAiPreset] = useState<{ text: string; nonce: number } | null>(null)
   const [ribbonTab, setRibbonTab] = useState<RibbonTab>('home')
   const [spread, setSpread] = useState<1 | 2>(1)
-  const [nightMode, setNightMode] = useState(false)
+  const themeDark = useUiThemeIsDark()
+  const [nightMode, setNightMode] = useState(() => resolveNightMode(themeDark))
+  useEffect(() => {
+    setNightMode(resolveNightMode(themeDark))
+  }, [themeDark])
+  const toggleNightMode = (): void => {
+    if (themeDark) writeNightModePref(!nightMode)
+    setNightMode(!nightMode)
+  }
   const [outline, setOutline] = useState<OutlineNode[] | null>(null)
   const [outlineGenerated, setOutlineGenerated] = useState(false)
   /** Edited bookmark tree (user add/rename/delete over the file's own outline).
@@ -2696,6 +2705,7 @@ export default function App() {
   useEffect(() => {
     setPageBlocks(new Map())
     setDocFonts(new Map())
+    setBlockSel(null)
     clearBlockHover()
     // The line affordance is just as stale after a reload (it hangs at the last
     // pre-save pointer position until the next mousemove)
@@ -3519,7 +3529,7 @@ export default function App() {
         fontSize: block.fontSize,
       }
       void window.pdfApi
-        .validateTextEdits({ path: filePath, edits: [probe] })
+        .validateTextEdits({ path: filePath, edits: [probe], probe: true })
         .then(([v]) => {
           if (!v) return
           if (v.reason) {
@@ -3731,7 +3741,7 @@ export default function App() {
         fontSize,
       }
       void window.pdfApi
-        .validateTextEdits({ path: filePath, edits: [probe] })
+        .validateTextEdits({ path: filePath, edits: [probe], probe: true })
         .then(([v]) => {
           if (!v) return
           if (v.reason) {
@@ -7797,7 +7807,7 @@ export default function App() {
       if (inEditable) return
       // A picked paragraph box: Delete removes it, the arrows nudge it (Shift: ×10)
       const pickedBlock =
-        blockSel && editTextMode && !textDraft && !readOnly
+        blockSel && editTextMode && !textDraft && !readOnly && !selected
           ? pageBlocks.get(blockSel.origIdx)?.[blockSel.idx]
           : undefined
       if (pickedBlock && blockSel) {
@@ -8420,7 +8430,8 @@ export default function App() {
         <button
           className={`rb-big${nightMode ? ' active' : ''}`}
           data-tip={t('nightMode')}
-          onClick={() => setNightMode((v) => !v)}
+          aria-pressed={nightMode}
+          onClick={toggleNightMode}
         >
           <span className="rb-big-icon">
             <IconNight />
@@ -9700,7 +9711,7 @@ export default function App() {
             {sidebar === 'thumbs' && (
               <div
                 ref={thumbsRef}
-                className="pdf-thumbs"
+                className={`pdf-thumbs${nightMode ? ' pdf-night' : ''}`}
                 style={{ width: sidebarW }}
                 onContextMenu={(e) => {
                   // .pdf-thumb's own padding-bottom is the inter-page gap; its handler lets that bubble up
@@ -10081,6 +10092,7 @@ export default function App() {
                                   e.preventDefault()
                                   e.stopPropagation()
                                   e.currentTarget.setPointerCapture(e.pointerId)
+                                  setSelected(null)
                                   if (!picked) {
                                     setBlockSel({ origIdx, idx: i })
                                     // A handle resize measures its re-wrap in the box's own face

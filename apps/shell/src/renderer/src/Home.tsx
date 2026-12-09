@@ -25,7 +25,7 @@ import type {
 import type { IntegrationsApi } from '../../shared/integrations-api'
 import { markText } from '../../shared/text-marks'
 import { useDismissablePopover, useEscapeToClose, isCommandKey } from '@genoffice/ui'
-import { fileCountLabel, visiblePageCount } from './counts'
+import { visiblePageCount } from './counts'
 import { useI18n } from './locale'
 import type { I18n, StringKey } from './locale'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -2233,37 +2233,31 @@ export function Home() {
     {
       ext: 'docx',
       title: t('newDoc'),
-      sub: '.docx',
       action: () => window.aiOffice.newDoc(newFileOpts),
     },
     {
       ext: 'xlsx',
       title: t('newSheet'),
-      sub: '.xlsx',
       action: () => window.aiOffice.newSheet(newFileOpts),
     },
     {
       ext: 'pptx',
       title: t('newSlide'),
-      sub: '.pptx',
       action: () => window.aiOffice.newSlide(newFileOpts),
     },
     {
       ext: 'md',
       title: t('newMarkdown'),
-      sub: '.md',
       action: () => window.aiOffice.newMarkdown(newFileOpts),
     },
     {
       ext: 'html',
       title: t('newHtml'),
-      sub: '.html',
       action: () => window.aiOffice.newHtml(newFileOpts),
     },
     {
       ext: 'pdf',
       title: t('newPdf'),
-      sub: '.pdf',
       action: () => window.aiOffice.newPdf(newFileOpts),
     },
   ]
@@ -2279,7 +2273,6 @@ export function Home() {
                 <span className="quick-title">{item.title}</span>
                 <span className="ai-chip">AI</span>
               </span>
-              <span className="quick-sub">{item.sub}</span>
             </span>
           </button>
         ))}
@@ -2295,7 +2288,6 @@ export function Home() {
             <span className="quick-title-row">
               <span className="quick-title">{t('openLocal')}</span>
             </span>
-            <span className="quick-sub">{OPEN_LOCAL_EXTENSIONS}</span>
           </span>
         </button>
       </div>
@@ -2566,12 +2558,12 @@ export function Home() {
                 onClick={addFolderRoot}
               >
                 <svg
-                  width="14"
-                  height="14"
+                  width="16"
+                  height="16"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
-                  strokeWidth="2.4"
+                  strokeWidth="2"
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   aria-hidden="true"
@@ -2999,26 +2991,23 @@ export function Home() {
     searchInputRef.current?.focus()
   }
 
-  const renderSearchSettingsButton = () => (
+  // a labelled link beside the result count, not an icon in the search field:
+  // it only shows while there are hits to reorder, and the label says where
+  // the click goes (Settings → the Jev reranking switch)
+  const renderJevSettingsLink = () => (
     <button
-      className="file-search-settings"
-      title={t('searchJevSettings')}
-      aria-label={t('searchJevSettings')}
+      className="search-jev-link"
       onClick={() => setSettingsRequest({ section: 'aiMedia', block: 'rerank' })}
     >
-      <svg
-        width="16"
-        height="16"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M12 20V4M12 4l-4 4M12 4l4 4" />
-        <path d="M3 12h6M3 16h5M3 20h4" />
+      {t('searchJevSettings')}
+      <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+        <path
+          d="M4.5 2.5 8 6l-3.5 3.5"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
       </svg>
     </button>
   )
@@ -3110,6 +3099,9 @@ export function Home() {
     const busy = !!page && (page.index.pending > 0 || page.index.scanning)
     return (
       <div className="search-results" aria-live="polite">
+        {/* count + Jev link lead the hits, so the toolbar keeps the same
+            width (and layout) whether or not a search is running */}
+        {renderSearchHeading()}
         {busy && (
           <div className="search-status">
             <span className="load-more-spinner" />
@@ -3146,6 +3138,7 @@ export function Home() {
         <span className="file-count">
           {t(total === 1 ? 'searchResultCountOne' : 'searchResultCount', { n: total })}
         </span>
+        {renderJevSettingsLink()}
       </div>
     )
   }
@@ -3203,19 +3196,7 @@ export function Home() {
                 ))}
               </div>
             )}
-            <div className="file-search-group">
-              {renderSearchBox()}
-              {renderSearchSettingsButton()}
-            </div>
-            {searchActive ? (
-              renderSearchHeading()
-            ) : (
-              <div className="recents-heading folder-heading">
-                <span className="file-count">
-                  {t(total === 1 ? 'itemCountOne' : 'itemCount', { n: total })}
-                </span>
-              </div>
-            )}
+            <div className="file-search-group">{renderSearchBox()}</div>
           </div>
 
           {searchActive ? (
@@ -3357,20 +3338,7 @@ export function Home() {
                 )}
               </div>
             )}
-            <div className="file-search-group">
-              {renderSearchBox()}
-              {renderSearchSettingsButton()}
-            </div>
-            {searchActive ? (
-              renderSearchHeading()
-            ) : (
-              <div className="recents-heading">
-                <span className="section-label">
-                  {view === 'recent' ? t('secRecent') : t('secStarred')}
-                </span>
-                <span className="file-count">{fileCountLabel(listTotal, lang, t)}</span>
-              </div>
-            )}
+            <div className="file-search-group">{renderSearchBox()}</div>
           </div>
 
           {searchActive ? (

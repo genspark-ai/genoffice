@@ -214,7 +214,18 @@ export interface GlyphRun {
   /** Text outline (<a:rPr><a:ln>, commonly used by WordArt) */
   outline?: { color: string; widthPx: number }
   /** Run outer shadow (px), drawn via canvas shadow props */
-  shadow?: { color: string; blurPx: number; offsetX: number; offsetY: number }
+  shadow?: {
+    color: string
+    blurPx: number
+    offsetX: number
+    offsetY: number
+    /** A perspective shadow (<a:outerShdw sx sy kx ky algn>): a transformed copy, not an offset one */
+    scaleX?: number
+    scaleY?: number
+    skewXDeg?: number
+    skewYDeg?: number
+    algn?: string
+  }
   /** WordArt gradient text fill (resolved stops; angleDeg 0 = left→right, 90 = top→bottom) */
   gradient?: { stops: Array<{ pos: number; color: string }>; angleDeg: number; scaled?: boolean }
   /** Run glow (zero-offset canvas shadow) */

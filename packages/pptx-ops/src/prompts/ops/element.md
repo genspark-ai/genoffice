@@ -34,21 +34,20 @@ Common mistakes
 
 ### setFill
 
-`{fill:"#RRGGBB"|"none"|{stops:[{pos,color}],angle?}|{scheme,lumMod?,lumOff?,color}}`
+`{fill:"#RRGGBB"|"none"|{stops:[{pos,color}],angle?}|{scheme,lumMod?,lumOff?}}`
 
 Solid, translucent, gradient or theme-linked fill of a text box or shape. Pictures, tables,
 charts and connectors have no fill. Picture fills are `setImageFill` (UI only).
 
-| Field                    | Type                                                                                                           | Notes                                                                                                  |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| fill                     | `"none"`, `"#RRGGBB"`, `"#RRGGBBAA"`, `{stops, angle?, radial?, path?}` or `{scheme, lumMod?, lumOff?, color}` | Alpha byte `AA`: 00 transparent .. FF opaque                                                           |
-| fill.stops               | array of `{pos, color}`                                                                                        | At least two; `pos` 0..1                                                                               |
-| fill.angle               | number                                                                                                         | Linear gradient angle in 1/60000 degree (90 deg = 5400000)                                             |
-| fill.radial              | boolean                                                                                                        | Radial gradient instead of linear                                                                      |
-| fill.scheme              | `bg1`, `tx1`, `bg2`, `tx2`, `accent1` .. `accent6`                                                             | Links the fill to that theme color, so it follows a theme change                                       |
-| fill.lumMod, fill.lumOff | whole number 0..100000                                                                                         | Optional shade modifiers of the theme color                                                            |
-| fill.color               | `"#RRGGBB"`                                                                                                    | Required with `scheme`: the resolved shade (no alpha, `#` optional); diagrams draw it and keep no link |
-| group                    | string                                                                                                         | Only for a direct child of a group                                                                     |
+| Field                    | Type                                                                                                    | Notes                                                                                                     |
+| ------------------------ | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| fill                     | `"none"`, `"#RRGGBB"`, `"#RRGGBBAA"`, `{stops, angle?, radial?, path?}` or `{scheme, lumMod?, lumOff?}` | Alpha byte `AA`: 00 transparent .. FF opaque                                                              |
+| fill.stops               | array of `{pos, color}`                                                                                 | At least two; `pos` 0..1                                                                                  |
+| fill.angle               | number                                                                                                  | Linear gradient angle in 1/60000 degree (90 deg = 5400000)                                                |
+| fill.radial              | boolean                                                                                                 | Radial gradient instead of linear                                                                         |
+| fill.scheme              | `bg1`, `tx1`, `bg2`, `tx2`, `accent1` .. `accent6`                                                      | Links the fill to that theme color, so it follows a theme change; a diagram keeps the color, not the link |
+| fill.lumMod, fill.lumOff | whole number 0..100000                                                                                  | Optional shade modifiers of the theme color                                                               |
+| group                    | string                                                                                                  | Only for a direct child of a group                                                                        |
 
 ```json
 { "op": "setFill", "target": { "slide": 0, "el": "e_SHAPE" }, "fill": "#1A73E8" }
@@ -72,7 +71,7 @@ charts and connectors have no fill. Picture fills are `setImageFill` (UI only).
 {
   "op": "setFill",
   "target": { "slide": 0, "el": "e_SHAPE" },
-  "fill": { "scheme": "accent1", "lumMod": 60000, "lumOff": 40000, "color": "#8FAADC" }
+  "fill": { "scheme": "accent1", "lumMod": 60000, "lumOff": 40000 }
 }
 ```
 

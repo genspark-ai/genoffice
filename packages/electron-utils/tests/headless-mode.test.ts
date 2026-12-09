@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   isHiddenExport,
   isHiddenExportPath,
+  setHeadlessMode,
   setHiddenExport,
   setHiddenExportPath,
 } from '../src/headless-mode'
@@ -20,5 +21,16 @@ describe('hidden exports inside a running app', () => {
     expect(isHiddenExportPath('/tmp/a/other.docx')).toBe(false)
     setHiddenExportPath('/tmp/a/object.docx', false)
     expect(isHiddenExportPath('/tmp/a/object.docx')).toBe(false)
+  })
+
+  it('counts every path as a hidden export file in a headless export process', () => {
+    expect(isHiddenExportPath('/tmp/a/converted.docx')).toBe(false)
+    setHeadlessMode(true)
+    try {
+      expect(isHiddenExportPath('/tmp/a/converted.docx')).toBe(true)
+    } finally {
+      setHeadlessMode(false)
+    }
+    expect(isHiddenExportPath('/tmp/a/converted.docx')).toBe(false)
   })
 })

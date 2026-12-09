@@ -304,6 +304,7 @@ import {
   type ResolveDiff,
 } from './resolve-props'
 import {
+  dropDoctype,
   parseComments,
   parseNumbering,
   parseProtection,
@@ -461,7 +462,7 @@ export async function parseDocx(
       throw new Error(`OpenDocument file (${mime}), not OOXML — save as .docx to open`)
     throw new Error('not a docx: missing word/document.xml')
   }
-  const documentXml = await zip.file(docPath)!.async('string')
+  const documentXml = dropDoctype(await zip.file(docPath)!.async('string'))
   if (options.expandAltChunks !== false) {
     const whole = await wholeBodyChunkDocx(zip, docPath, documentXml)
     if (whole) return parseDocx(whole, { ...options, expandAltChunks: false })
@@ -6411,6 +6412,8 @@ function extractTableModel(
   const model: TableModel = { rows, ...widthFields }
   // lines the table only has from its style are drawn, never written back as its own
   if (!tblBorders && styleTable?.borders) model.bordersFromStyle = true
+  const rowBandSize = rowBandSizeOf(tblPrNode)
+  if (rowBandSize) model.rowBandSize = rowBandSize
   if (effCellMar) model.cellMarTwips = effCellMar
   if (cellSpacing) model.cellSpacingTwips = cellSpacing
   if (tblFill) model.fill = tblFill

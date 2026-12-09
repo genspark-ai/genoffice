@@ -389,7 +389,9 @@ export function resolveTabTarget(input: TabTargetInput): TabTarget {
   // no flush-right pin inside the hanging area: Word wraps the first-line
   // text on to the left indent rather than stranding the label
   const overflow = target + segWidth - (paraW - 1)
-  if (val === 'left' && target > paraW - 1 && input.restBlank)
+  // a custom stop set on the edge itself is reached on the line; a default one there wraps
+  const onEdge = !!next && target <= paraW + 0.5
+  if (val === 'left' && target > paraW - 1 && input.restBlank && !onEdge)
     return {
       target,
       start: target,

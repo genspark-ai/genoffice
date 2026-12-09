@@ -2153,3 +2153,109 @@ describe('EMF+ BeginContainer (rect form)', () => {
     expect(transformAt(fillIdx[1])).toEqual([4, 0, 0, 4, 0, 0])
   })
 })
+
+// ---------- Prism graph text and reference lines (genoffice#2601) ----------
+
+function plusSave(stackId: number): Uint8Array {
+  return plusRecord(0x4025, 0, new Uint8Array(u32(stackId)))
+}
+
+function plusRestore(stackId: number): Uint8Array {
+  return plusRecord(0x4026, 0, new Uint8Array(u32(stackId)))
+}
+
+function plusUnitFontObject(id: number, emSize: number, unit: number): Uint8Array {
+  const rec = plusFontObject(id, 'Arial', emSize)
+  new DataView(rec.buffer).setUint32(12 + 8, unit, true)
+  return rec
+}
+
+/** Pen with the PenDataDashedLine custom dash array (lengths in pen widths). */
+function plusDashedPenObject(id: number, width: number, dashes: number[]): Uint8Array {
+  const payload = new Uint8Array([
+    ...u32(0xdbc01002),
+    ...u32(0), // PenTypeSolidColor
+    ...u32(0x100), // PenDataDashedLine
+    ...u32(0), // UnitWorld
+    ...f32(width),
+    ...u32(dashes.length),
+    ...dashes.flatMap(f32),
+    ...u32(0xdbc01002),
+    ...u32(0), // BrushTypeSolidColor
+    ...u32(0xff000000),
+  ])
+  return plusRecord(0x4008, (2 << 8) | id, payload)
+}
+
+function plusLinePathObject(id: number, pts: Array<[number, number]>): Uint8Array {
+  const types = pts.map((_, i) => (i === 0 ? 0 : 1))
+  const pad = (4 - (types.length % 4)) % 4
+  const payload = new Uint8Array([
+    ...u32(0xdbc01002),
+    ...u32(pts.length),
+    ...u32(0),
+    ...pts.flatMap(([x, y]) => [...f32(x), ...f32(y)]),
+    ...types,
+    ...new Array(pad).fill(0),
+  ])
+  return plusRecord(0x4008, (3 << 8) | id, payload)
+}
+
+function plusDrawPath(pathId: number, penId: number): Uint8Array {
+  return plusRecord(0x4015, pathId, new Uint8Array(u32(penId)))
+}
+
+describe('Prism graph text and reference lines (genoffice#2601)', () => {
+  it('Restore drops the plot-area clip set after its Save', async () => {
+    reset()
+    await convertEmfToDataUrl(
+      assembleEmf([
+        emfPlusComment(plusHeader(true)),
+        emfPlusComment(plusSave(0), plusSetClipRect(100, 20, 80, 60), plusRestore(0)),
+        emfPlusComment(plusFontObject(1, 'Arial', 12)),
+        emfPlusComment(plusDrawDriverString(1, 'Y', [[10, 50]])),
+      ]),
+      { dpiScale: 2 },
+    )
+    const ops = calls.map((c) => c.method)
+    const text = ops.indexOf('fillText')
+    expect(text).toBeGreaterThan(-1)
+    expect(ops.lastIndexOf('clip', text)).toBeLessThan(ops.lastIndexOf('restore', text))
+  })
+
+  it('sizes a UnitPoint font through the page unit', async () => {
+    reset()
+    await convertEmfToDataUrl(
+      assembleEmf([
+        emfPlusComment(plusHeader(true)),
+        emfPlusComment(plusUnitFontObject(1, 12, 3)), // 12 pt at 96 dpi
+        emfPlusComment(plusDrawDriverString(1, 'a', [[10, 50]])),
+        emfPlusComment(plusSetPageTransform(3, 1)), // the page unit becomes the point
+        emfPlusComment(plusDrawDriverString(1, 'b', [[10, 50]])),
+      ]),
+      { dpiScale: 2 },
+    )
+    const fonts = calls.filter((c) => c.method === 'set:font').map((c) => c.args[0])
+    expect(fonts.map((f) => String(f).split(' ')[0])).toEqual(['16px', '12px'])
+  })
+
+  it('strokes a custom dash array and resets it for the next solid pen', async () => {
+    reset()
+    await convertEmfToDataUrl(
+      assembleEmf([
+        emfPlusComment(plusHeader(true)),
+        emfPlusComment(
+          plusLinePathObject(5, [
+            [10, 50],
+            [190, 50],
+          ]),
+        ),
+        emfPlusComment(plusDashedPenObject(0, 3, [1, 2]), plusDrawPath(5, 0)),
+        emfPlusComment(plusPenObject(0, 0xff000000, 3), plusDrawPath(5, 0)),
+      ]),
+      { dpiScale: 2 },
+    )
+    const dashes = calls.filter((c) => c.method === 'setLineDash').map((c) => c.args[0])
+    expect(dashes).toEqual([[3, 6], []])
+  })
+})

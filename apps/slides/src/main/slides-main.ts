@@ -210,6 +210,7 @@ import {
   parsePartGuides,
   readCustomShows,
   readThemeScheme,
+  themePalette,
   saveTemplateToFile,
   readPackageThumbnail,
   readReadOnlyRecommended,
@@ -1979,6 +1980,7 @@ export function registerSlidesIpc(): void {
       italic: op.italic,
       underline: op.underline,
       color: op.color,
+      colorScheme: op.colorScheme,
       cap: op.cap,
       letterSpacingPt: op.letterSpacingPt,
       kernPt: op.kernPt,
@@ -3227,18 +3229,20 @@ export function registerSlidesIpc(): void {
     const fill =
       typeof op.fill === 'string'
         ? op.fill
-        : {
-            stops: gradientStops(op.fill.gradient),
-            ...((pk) =>
-              pk
-                ? {
-                    path: pk,
-                    ...((ft) => (ft ? { fillTo: ft } : {}))(gradientFillTo(op.fill.gradient)),
-                  }
-                : { angle: Math.round((op.fill.gradient.angleDeg ?? 0) * 60000) })(
-              gradientPathKind(op.fill.gradient),
-            ),
-          }
+        : 'scheme' in op.fill
+          ? { scheme: op.fill.scheme, lumMod: op.fill.lumMod, lumOff: op.fill.lumOff }
+          : {
+              stops: gradientStops(op.fill.gradient),
+              ...((pk) =>
+                pk
+                  ? {
+                      path: pk,
+                      ...((ft) => (ft ? { fillTo: ft } : {}))(gradientFillTo(op.fill.gradient)),
+                    }
+                  : { angle: Math.round((op.fill.gradient.angleDeg ?? 0) * 60000) })(
+                gradientPathKind(op.fill.gradient),
+              ),
+            }
     pushHistory(session)
     const r = journaledTxn(session, 'edit', {
       ops: [
@@ -6668,6 +6672,17 @@ export function registerSlidesIpc(): void {
   ipcMain.handle('slides:get-theme-colors', (e) => {
     const session = sessions.get(e.sender.id)
     return session ? readThemeScheme(session.opened) : null
+  })
+
+  ipcMain.handle('slides:get-theme-palette', (e, slideIndex: number) => {
+    const session = sessions.get(e.sender.id)
+    const slide = session?.opened.deck.slides[slideIndex]
+    if (!session || !slide) return null
+    try {
+      return themePalette(session.opened.archive, slide)
+    } catch {
+      return null
+    }
   })
 
   // A variant swaps the theme's colour scheme only; the deck reparses so resolved colours refresh

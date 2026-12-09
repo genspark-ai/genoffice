@@ -452,7 +452,7 @@ body.vib .home {
 .quick-text {
   flex: 1;
   min-width: 0;
-  /* cap at the card's content box: long ext lists ellipsize inside the padding
+  /* cap at the card's content box: a long title ellipsizes inside the padding
      instead of stretching the wrapper and getting clipped at the card border */
   max-width: 100%;
   display: flex;
@@ -475,16 +475,6 @@ body.vib .home {
   overflow: hidden;
   font-size: 14px;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.quick-sub {
-  display: block;
-  width: 100%;
-  overflow: hidden;
-  font-size: 12px;
-  color: var(--text-muted);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -517,43 +507,45 @@ body.vib .home {
 /* ---- recents ---- */
 
 .recents {
-  margin-top: 24px;
+  margin-top: 32px;
 }
 
-/* sticks to the top of the .content scrollport while the list scrolls under;
-   the gap below is padding (not margin) so the background paints over rows.
-   z-index stays under the sort dropdown (z-index: 5). */
+/* one control bar right above the table: type filters (or the selection
+   actions while rows are checked) on the left, search on the right. When a
+   locale's labels need the room, the search field wraps onto its own line —
+   the filters never shrink or clip. Sticks to the top of the
+   .content scrollport while the list scrolls under (padding, not margin, so
+   the background paints over rows); z-index stays under the sort dropdown
+   (z-index: 5). */
 .recents-toolbar {
   position: sticky;
   /* offsets .content's 28px padding-top so the bar hugs the visible top edge */
   top: -28px;
   z-index: 4;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
   flex-wrap: wrap;
-  gap: 20px;
-  padding: 10px 0 14px;
+  align-items: center;
+  gap: 8px 16px;
+  min-height: 36px;
+  padding: 10px 0 12px;
   background: var(--bg-content);
 }
 
-/* "RECENT · N files" on one baseline */
-.recents-heading {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  flex-shrink: 0;
-  white-space: nowrap;
-  /* optical: geometrically the label is dead level with the tab text (glyph
-     boxes coincide), but naked bold text beside the gray pill track reads
-     high — compensate down */
-  transform: translateY(2px);
+.recents-toolbar .selection-bar {
+  min-height: 36px;
 }
 
-/* matches .section-label so "Recent · N files" reads as one label */
+/* "N results · Jev semantic reranking ›" (+ Jev badge) above the search hits */
+.recents-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .file-count {
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 13px;
   color: var(--text-tertiary);
 }
 
@@ -600,13 +592,42 @@ body.vib .home {
   box-shadow: var(--shadow-pill);
 }
 
-/* the type pills and the Starred view's group pills stack in one column so
-   both segmented controls read as separate tracks */
+/* list filters are secondary to the list: no track, only the active chip is
+   filled. Scoped to the recents toolbar; .cloud-seg keeps the 40px rail. */
+.recents-toolbar .filter-pills {
+  height: auto;
+  gap: 2px;
+  padding: 0;
+  background: none;
+}
+
+.recents-toolbar .filter-pill {
+  padding: 5px 12px;
+  border-radius: 7px;
+}
+
+.recents-toolbar .filter-pill:hover {
+  background: var(--hover);
+}
+
+.recents-toolbar .filter-pill.active {
+  background: var(--checkbox-bg);
+  box-shadow: none;
+}
+
+/* Starred view: type filters, then the group filters after a hairline */
 .toolbar-filters {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 0;
+}
+
+/* hairline between the type filters and the group filters */
+.toolbar-filters .filter-pills + .filter-pills {
+  margin-inline-start: 12px;
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid var(--border);
 }
 
 /* group list inside the move-to-group modal (visual language of .picker-tree) */
@@ -1144,6 +1165,9 @@ body.vib .home {
   justify-content: center;
   width: 22px;
   height: 22px;
+  /* no UA button padding: with border-box it ate 12px of the 22px box and
+     squeezed every icon in here down to 10px whatever its width attribute */
+  padding: 0;
   border: none;
   border-radius: 6px;
   background: none;
@@ -1367,10 +1391,6 @@ body.vib .home {
 }
 
 /* ---- folder view: sub-folder rows ---- */
-
-.folder-heading {
-  gap: 10px;
-}
 
 .folder-badge {
   color: var(--text-secondary);
@@ -2072,14 +2092,14 @@ body.vib .home {
 
 /* ── File search (home toolbar) ── */
 .file-search-group {
-  flex: 1;
-  /* field min-width + gap + button, so the group wraps as a unit instead of overflowing */
-  min-width: 214px;
-  max-width: 460px;
-  margin-left: auto;
+  /* pinned to the toolbar's trailing edge; below 200px it wraps onto its own
+     line instead of squeezing the filters */
+  flex: 0 1 320px;
+  min-width: 200px;
+  /* logical, so RTL pins it to the left (trailing) edge too */
+  margin-inline-start: auto;
   display: flex;
   align-items: center;
-  gap: 6px;
 }
 .file-search {
   flex: 1;
@@ -2087,7 +2107,7 @@ body.vib .home {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 40px;
+  height: 36px;
   padding: 0 12px;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -2130,33 +2150,39 @@ body.vib .home {
   color: var(--text);
 }
 
-.file-search-settings {
+/* "Jev semantic reranking ›" after the result count: a quiet text link */
+.search-jev-link {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 28px;
-  height: 28px;
+  gap: 2px;
+  margin-left: -4px;
+  padding: 2px 4px 2px 6px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 6px;
   background: none;
-  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  /* same tone as the count beside it: one quiet summary line; the chevron
+     and the hover state are what mark it as clickable */
+  color: var(--text-tertiary);
   cursor: pointer;
-  transition:
-    background 120ms ease,
-    color 120ms ease,
-    transform 120ms ease;
 }
-.file-search-settings:hover {
+/* the "·" between the count and the link sits outside the link's hover tint */
+.recents-heading .file-count:not(:last-child)::after {
+  content: '·';
+  margin-left: 8px;
+}
+.search-jev-link:hover {
   color: var(--text);
-  background: var(--bg-hover-strong);
-}
-.file-search-settings:active {
-  transform: scale(0.92);
+  background: var(--hover);
 }
 
 .search-results {
   padding-bottom: 24px;
+}
+.search-results > .recents-heading {
+  min-height: 24px;
+  padding: 0 4px 8px 10px;
 }
 .search-rerank-badge {
   align-self: center;
@@ -2254,12 +2280,6 @@ body.vib .home {
   white-space: nowrap;
   text-align: right;
   padding-top: 2px;
-}
-
-/* Extension labels like ".docx" read left-to-right even in the RTL UI */
-html[dir='rtl'] .quick-sub {
-  direction: ltr;
-  unicode-bidi: isolate;
 }
 
 /* macOS traffic lights live in the window's top-left corner; under RTL the

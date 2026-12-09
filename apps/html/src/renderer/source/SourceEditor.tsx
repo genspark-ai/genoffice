@@ -15,6 +15,9 @@ import {
   CM_LARGE_DOC_BYTES,
   base64Decorations,
   createModeCompartments,
+  fullModeExtensionFor,
+  effectiveDocLength,
+  isLargeDoc,
   reconfigureEditorMode,
   refreshBase64Decorations,
   type ModeCompartments,
@@ -58,6 +61,8 @@ export interface CursorInfo {
   col: number
   /** document offset of the cursor head */
   pos: number
+  /** document length without folded base64 payloads */
+  contentLength?: number
 }
 
 interface Props {
@@ -84,6 +89,7 @@ interface Props {
 interface MenuState {
   from: number
   to: number
+  text: string
   x: number
   y: number
 }
@@ -131,32 +137,44 @@ export const SourceEditor = memo(
           if (!v) return
           const head = v.state.selection.main.head
           const line = v.state.doc.lineAt(head)
-          onCursorRef.current({ line: line.number, col: head - line.from + 1, pos: head })
+          onCursorRef.current({
+            line: line.number,
+            col: head - line.from + 1,
+            pos: head,
+            contentLength: effectiveDocLength(v.state),
+          })
         })
       }
 
+      let state = EditorState.create({
+        doc: initialText,
+        extensions: buildExtensions(scheduleCursor, {
+          compartments,
+          initialLarge,
+          initialVisible: visibleRef.current,
+        }),
+      })
+      // the raw length counts base64 payloads the editor folds away
+      if (initialLarge && visibleRef.current && !isLargeDoc(state)) {
+        compartments.currentLarge = false
+        state = state.update({
+          effects: compartments.fullMode.reconfigure(fullModeExtensionFor(highlight, true, false)),
+        }).state
+      }
       const view = new EditorView({
         parent: host,
-        state: EditorState.create({
-          doc: initialText,
-          extensions: buildExtensions(scheduleCursor, {
-            compartments,
-            initialLarge,
-            initialVisible: visibleRef.current,
-          }),
-        }),
+        state,
         dispatchTransactions: (trs, v) => {
           v.update(trs)
           const docChanged = trs.some((tr) => tr.docChanged)
           if (docChanged) {
-            const nextLarge = v.state.doc.length >= CM_LARGE_DOC_BYTES
-            if (nextLarge !== compartments.currentLarge) {
+            if (
+              compartments.currentVisible &&
+              isLargeDoc(v.state, compartments.currentLarge) !== compartments.currentLarge
+            ) {
               queueMicrotask(() => {
                 if (viewRef.current === v && compartmentsRef.current === compartments) {
-                  reconfigureEditorMode(v, compartments, {
-                    visible: visibleRef.current,
-                    large: v.state.doc.length >= CM_LARGE_DOC_BYTES,
-                  })
+                  reconfigureEditorMode(v, compartments, visibleRef.current)
                 }
               })
             }
@@ -190,14 +208,12 @@ export const SourceEditor = memo(
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
 
-    useEffect(() => {
+    // before paint, or the pane shows one frame of unhighlighted, unwrapped source
+    useLayoutEffect(() => {
       const view = viewRef.current
       const compartments = compartmentsRef.current
       if (!view || !compartments) return
-      reconfigureEditorMode(view, compartments, {
-        visible,
-        large: view.state.doc.length >= CM_LARGE_DOC_BYTES,
-      })
+      reconfigureEditorMode(view, compartments, visible)
     }, [visible])
 
     useEffect(() => {
@@ -227,6 +243,7 @@ export const SourceEditor = memo(
         y: event.clientY,
         from: sel.from,
         to: sel.to,
+        text: view.state.sliceDoc(sel.from, sel.to),
       })
     }
 
@@ -362,12 +379,7 @@ export const SourceEditor = memo(
               className="source-ctx-item"
               role="menuitem"
               onClick={() => {
-                const view = viewRef.current
-                const range: SourceRange = {
-                  from: menu.from,
-                  to: menu.to,
-                  text: view ? view.state.sliceDoc(menu.from, menu.to) : '',
-                }
+                const range: SourceRange = { from: menu.from, to: menu.to, text: menu.text }
                 setMenu(null)
                 onRedactRef.current?.(range)
               }}

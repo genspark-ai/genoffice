@@ -834,6 +834,22 @@ describe('picture context menu', () => {
     // a picture nothing has loaded image data for has nothing to show
     expect(find(menu({}), t('appCtxViewPicture'))).toBeUndefined()
   })
+
+  it('has View Picture for a picture inside the entered group', () => {
+    const openPictureViewer = vi.fn()
+    const dataUrl = 'data:image/png;base64,AAAA'
+    const member = { type: 'picture', sourceId: 'm1', dataUrl }
+    const ctx = makeCtx({
+      ctxMenu: { kind: 'element', x: 0, y: 0, targetId: 'm1' },
+      selectedIds: ['m1'],
+      enteredGroupId: 'g1',
+      slide: { nodes: [{ type: 'group', sourceId: 'g1', children: [member] }] },
+      findNodeCtx: (id: string) => (id === 'm1' ? { node: member, groupId: 'g1' } : null),
+      openPictureViewer,
+    })
+    find(buildCtxItems(ctx), t('appCtxViewPicture'))!.onClick?.()
+    expect(openPictureViewer).toHaveBeenCalledWith('m1', dataUrl)
+  })
 })
 
 describe('the Format row, named as PowerPoint names it', () => {

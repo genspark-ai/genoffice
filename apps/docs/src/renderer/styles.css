@@ -55,9 +55,6 @@
   --docs-ruler-btn-ink: #333;
   --docs-ruler-tab-guide: #aaa;
   --docs-ruler-zone: rgb(0 0 0 / 8%);
-  --docs-tstyle-border: #b8bcc4;
-  --docs-tstyle-header: #7f8b9d;
-  --docs-tstyle-row: #eef1f5;
   --docs-gap-cut: #b6c2d2;
   --docs-pv-canvas: #525659;
   --docs-overlay: rgb(0 0 0 / 50%);
@@ -266,9 +263,6 @@
   --docs-ruler-btn-ink: #d0d0d0;
   --docs-ruler-tab-guide: #777;
   --docs-ruler-zone: rgb(255 255 255 / 10%);
-  --docs-tstyle-border: #5a5f66;
-  --docs-tstyle-header: #8a93a3;
-  --docs-tstyle-row: #333;
   --docs-gap-cut: #56606c;
   --docs-pv-canvas: #1f1f1f;
   --docs-overlay: rgb(0 0 0 / 55%);
@@ -337,9 +331,6 @@
     --docs-ruler-btn-ink: #d0d0d0;
     --docs-ruler-tab-guide: #777;
     --docs-ruler-zone: rgb(255 255 255 / 10%);
-    --docs-tstyle-border: #5a5f66;
-    --docs-tstyle-header: #8a93a3;
-    --docs-tstyle-row: #333;
     --docs-gap-cut: #56606c;
     --docs-pv-canvas: #1f1f1f;
     --docs-overlay: rgb(0 0 0 / 55%);
@@ -16927,22 +16918,6 @@ tr > .page-gap-cut {
   flex-basis: 110px;
 }
 
-.table-style-card-grid {
-  box-sizing: border-box;
-  width: 44px;
-  height: 24px;
-  border: 1px solid var(--docs-tstyle-border);
-  border-top: 5px solid var(--docs-tstyle-header);
-  background: repeating-linear-gradient(var(--surface) 0 4px, var(--docs-tstyle-row) 4px 8px);
-  border-radius: 3px;
-  box-shadow: var(--docs-shadow-chip);
-}
-
-.table-style-card-grid.plain {
-  border-top: 1px solid var(--docs-tstyle-border);
-  background: var(--surface);
-}
-
 .table-properties-dialog {
   width: min(620px, calc(100vw - 48px));
   max-height: calc(100vh - 64px);
@@ -21240,6 +21215,8 @@ span[data-ea-brackets='curly']::after {
   gap: 2px;
 }
 
+/* a theme pen draws in its own colour, so it sits on paper as it would print:
+   a black pen on the dark menu surface would not show */
 .tbl-pen-swatch {
   display: flex;
   align-items: center;

@@ -14,6 +14,7 @@ import {
   editGroupChildStroke,
   findGroupChild,
   isSchemeFillPatch,
+  resolveSchemePick,
   setElementFill,
   strokePatchToModel,
   type GradientFillPatch,
@@ -28,7 +29,6 @@ import {
   requireGradientStops,
   requireHexColor,
   requireSchemeColor,
-  requireSchemeShade,
   formatDiagram,
   resolveDiagram,
   resolveElement,
@@ -99,14 +99,13 @@ register({
       if (op.fill !== 'none') requireHexColor(op.fill, 'setFill', 'fill')
     } else if (isSchemeFillPatch(op.fill)) {
       requireSchemeColor(op.fill, 'setFill', 'fill')
-      requireSchemeShade((op.fill as { color?: unknown }).color, 'setFill', 'fill.color')
     } else if (typeof op.fill === 'object' && op.fill !== null) {
       const grad = op.fill as { stops?: unknown; angle?: unknown }
       requireGradientStops(grad.stops, 'setFill')
       if (grad.angle !== undefined) requireFinite(grad.angle, 'setFill', 'angle')
     } else {
       throw new GuidedError(
-        'op "setFill" needs "fill": "none", a "#RRGGBB" color, a gradient patch object, or a theme color { scheme, lumMod?, lumOff?, color }.',
+        'op "setFill" needs "fill": "none", a "#RRGGBB" color, a gradient patch object, or a theme color { scheme, lumMod?, lumOff? }.',
       )
     }
     if (op.group) {
@@ -115,8 +114,7 @@ register({
       return
     }
     if (resolveDiagram(ctx, op)) {
-      // a theme-linked fill carries its resolved shade, which is what the diagram is drawn with
-      // (the link to the theme is not kept: a diagram stores a plain colour)
+      // a diagram stores a plain colour: a theme pick is drawn with its shade and keeps no link
       if (!isSchemeFillPatch(op.fill) && (typeof op.fill !== 'string' || op.fill === 'none'))
         throw diagramOnly('setFill', 'a solid fill colour')
       return
@@ -129,7 +127,9 @@ register({
     if (diagram) {
       if (
         !formatDiagram(ctx, op, diagram, {
-          fill: isSchemeFillPatch(fill) ? fill.color : (fill as string),
+          fill: isSchemeFillPatch(fill)
+            ? resolveSchemePick(ctx.opened.archive, resolveSlide(ctx, op).slide, fill)
+            : (fill as string),
         })
       ) {
         throw unchanged('setFill', diagram.el.id)

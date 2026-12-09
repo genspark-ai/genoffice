@@ -1,8 +1,6 @@
 import { memo, useEffect, useRef, type ReactElement } from 'react'
 import { useI18n } from '../i18n/locale'
 
-const TAIL_CHECK_LEN = 64
-
 /**
  * Read-only mirror of a page while the AI is still writing it. The draft grows
  * by appending, so it is streamed into one same-origin frame with
@@ -14,27 +12,19 @@ const TAIL_CHECK_LEN = 64
 export const DraftPreview = memo(function DraftPreview({ html }: { html: string }): ReactElement {
   const { t } = useI18n()
   const frameRef = useRef<HTMLIFrameElement>(null)
-  const writtenLenRef = useRef(0)
-  const writtenTailRef = useRef('')
+  const writtenRef = useRef('')
 
   useEffect(() => {
     const doc = frameRef.current?.contentDocument
     if (!doc) return
-    const prevLen = writtenLenRef.current
-    const prevTail = writtenTailRef.current
-    const tailLen = prevTail.length
-    if (
-      prevLen > 0 &&
-      html.length >= prevLen &&
-      html.slice(prevLen - tailLen, prevLen) === prevTail
-    ) {
-      if (html.length > prevLen) doc.write(html.slice(prevLen))
+    const prev = writtenRef.current
+    if (prev && html.startsWith(prev)) {
+      if (html.length > prev.length) doc.write(html.slice(prev.length))
     } else {
       doc.open()
       doc.write(html)
     }
-    writtenLenRef.current = html.length
-    writtenTailRef.current = html.slice(-TAIL_CHECK_LEN)
+    writtenRef.current = html
   }, [html])
 
   return (
