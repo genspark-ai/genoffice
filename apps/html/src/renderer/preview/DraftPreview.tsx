@@ -1,5 +1,7 @@
-import { useEffect, useRef, type ReactElement } from 'react'
+import { memo, useEffect, useRef, type ReactElement } from 'react'
 import { useI18n } from '../i18n/locale'
+
+const TAIL_CHECK_LEN = 64
 
 /**
  * Read-only mirror of a page while the AI is still writing it. The draft grows
@@ -9,22 +11,30 @@ import { useI18n } from '../i18n/locale'
  * withholds its first paint after each swap, which read as a white mirror.)
  * Scripts stay off through the sandbox; this is a progress view, not the document.
  */
-export function DraftPreview({ html }: { html: string }): ReactElement {
+export const DraftPreview = memo(function DraftPreview({ html }: { html: string }): ReactElement {
   const { t } = useI18n()
   const frameRef = useRef<HTMLIFrameElement>(null)
-  const writtenRef = useRef('')
+  const writtenLenRef = useRef(0)
+  const writtenTailRef = useRef('')
 
   useEffect(() => {
     const doc = frameRef.current?.contentDocument
     if (!doc) return
-    const written = writtenRef.current
-    if (written && html.startsWith(written)) {
-      if (html.length > written.length) doc.write(html.slice(written.length))
+    const prevLen = writtenLenRef.current
+    const prevTail = writtenTailRef.current
+    const tailLen = prevTail.length
+    if (
+      prevLen > 0 &&
+      html.length >= prevLen &&
+      html.slice(prevLen - tailLen, prevLen) === prevTail
+    ) {
+      if (html.length > prevLen) doc.write(html.slice(prevLen))
     } else {
       doc.open()
       doc.write(html)
     }
-    writtenRef.current = html
+    writtenLenRef.current = html.length
+    writtenTailRef.current = html.slice(-TAIL_CHECK_LEN)
   }, [html])
 
   return (
@@ -37,4 +47,4 @@ export function DraftPreview({ html }: { html: string }): ReactElement {
       />
     </div>
   )
-}
+})

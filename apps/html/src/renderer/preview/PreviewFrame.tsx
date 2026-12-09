@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react'
+import { forwardRef, memo, useEffect, useImperativeHandle, useMemo, useRef } from 'react'
 import { isFromInspector, type FromInspector, type ToInspector } from './inspector-protocol'
 import { DraftPreview } from './DraftPreview'
 import { useI18n } from '../i18n/locale'
@@ -26,43 +26,49 @@ interface Props {
  * of reach. Reloads go through the src attribute because the frame's window is
  * cross-origin to us; the inspector talks back over postMessage.
  */
-export const PreviewFrame = forwardRef<PreviewFrameHandle, Props>(function PreviewFrame(
-  { url, nonce, zoom, onMessage, onLoad, draft },
-  ref,
-) {
-  const frameRef = useRef<HTMLIFrameElement>(null)
-  const { t } = useI18n()
-  const onMessageRef = useRef(onMessage)
-  onMessageRef.current = onMessage
-  const src = useMemo(() => (url ? `${url}?v=${nonce}` : 'about:blank'), [url, nonce])
+export const PreviewFrame = memo(
+  forwardRef<PreviewFrameHandle, Props>(function PreviewFrame(
+    { url, nonce, zoom, onMessage, onLoad, draft },
+    ref,
+  ) {
+    const frameRef = useRef<HTMLIFrameElement>(null)
+    const { t } = useI18n()
+    const onMessageRef = useRef(onMessage)
+    onMessageRef.current = onMessage
+    const src = useMemo(() => (url ? `${url}?v=${nonce}` : 'about:blank'), [url, nonce])
 
-  useEffect(() => {
-    const listener = (event: MessageEvent) => {
-      if (event.source !== frameRef.current?.contentWindow) return
-      if (isFromInspector(event.data)) onMessageRef.current(event.data)
-    }
-    window.addEventListener('message', listener)
-    return () => window.removeEventListener('message', listener)
-  }, [])
+    useEffect(() => {
+      const listener = (event: MessageEvent) => {
+        if (event.source !== frameRef.current?.contentWindow) return
+        if (isFromInspector(event.data)) onMessageRef.current(event.data)
+      }
+      window.addEventListener('message', listener)
+      return () => window.removeEventListener('message', listener)
+    }, [])
 
-  useImperativeHandle(ref, () => ({
-    post(msg) {
-      frameRef.current?.contentWindow?.postMessage(msg, '*')
-    },
-  }))
+    useImperativeHandle(
+      ref,
+      () => ({
+        post(msg) {
+          frameRef.current?.contentWindow?.postMessage(msg, '*')
+        },
+      }),
+      [],
+    )
 
-  return (
-    <div className="preview-host" style={{ zoom: zoom / 100 }}>
-      <iframe
-        ref={frameRef}
-        className="preview-frame"
-        title={t('viewPreview')}
-        src={src}
-        onLoad={onLoad}
-        sandbox="allow-scripts allow-forms allow-popups allow-modals"
-        referrerPolicy="no-referrer"
-      />
-      {draft != null && <DraftPreview html={draft} />}
-    </div>
-  )
-})
+    return (
+      <div className="preview-host" style={{ zoom: zoom / 100 }}>
+        <iframe
+          ref={frameRef}
+          className="preview-frame"
+          title={t('viewPreview')}
+          src={src}
+          onLoad={onLoad}
+          sandbox="allow-scripts allow-forms allow-popups allow-modals"
+          referrerPolicy="no-referrer"
+        />
+        {draft != null && <DraftPreview html={draft} />}
+      </div>
+    )
+  }),
+)
