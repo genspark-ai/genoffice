@@ -2154,26 +2154,44 @@ button.check-item:hover {
 }
 
 /* Floating selection Ask AI entry and send-now popover (docs/slides parity). */
-.ai-ask-trigger {
+.ai-ask-entry {
   position: fixed;
   z-index: 59;
   display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-30);
   background: var(--surface);
-  color: var(--color-ai-action);
-  font-family: var(--gs-font-sans);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1;
   box-shadow: var(--sheets-shadow-menu);
+}
+
+.ai-ask-entry > button {
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  background: transparent;
+  font: 500 14px/1 var(--gs-font-sans);
   cursor: pointer;
 }
 
-.ai-ask-trigger:hover {
+.ai-ask-trigger {
+  gap: 5px;
+  padding-block: 5px;
+  padding-inline: 10px 8px;
+  border-start-start-radius: var(--radius-30);
+  border-end-start-radius: var(--radius-30);
+  color: var(--color-ai-action);
+}
+
+.ai-ask-entry > .ai-ask-dismiss {
+  justify-content: center;
+  min-width: 24px;
+  border-inline-start: 1px solid var(--border);
+  border-start-end-radius: var(--radius-30);
+  border-end-end-radius: var(--radius-30);
+  color: var(--text);
+}
+
+.ai-ask-entry > button:hover {
   background: var(--hover);
 }
 
