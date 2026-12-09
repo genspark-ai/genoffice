@@ -9,6 +9,7 @@ import { canCommentAt } from '../editor/comments'
 import { getActiveSubEditor } from '../editor/active-editor'
 import { shapeWrapOf } from '../editor/floating-z-order'
 import { graphicSelected } from '../editor/graphics-fill'
+import { handleAxesOf } from '../editor/image-rotation'
 import { selectedBoxIndex } from '../editor/selected-box'
 import { splitTableAtSelection, tableCellsSelection } from '../editor/table-ops'
 import { effectiveBidi, selectionHasBidi } from '../editor/direction'
@@ -65,6 +66,7 @@ export interface RibbonFormatState {
   imageAlign: string | null
   imageWidthPx: number | null
   imageHeightPx: number | null
+  imageSizeAxesSwapped: boolean
   imageFlipH: boolean
   imageFlipV: boolean
   imageHasDocxIndex: boolean
@@ -162,6 +164,7 @@ export const EMPTY_FORMAT_STATE: RibbonFormatState = {
   imageAlign: null,
   imageWidthPx: null,
   imageHeightPx: null,
+  imageSizeAxesSwapped: false,
   imageFlipH: false,
   imageFlipV: false,
   imageHasDocxIndex: false,
@@ -369,6 +372,16 @@ export function computeFormatState(
   const pictureBox = !!box?.picture
   const imageSelected =
     !!inlinePic || pictureBox || (protAttrs.blockType === 'image' && !!protAttrs.imageDataUrl)
+  const imageSizeAxesSwapped =
+    imageSelected &&
+    !pictureBox &&
+    handleAxesOf(num(inlinePic ? inlinePic.rotDeg : protAttrs.imageRotDeg), 'bounds').swap
+  const pictureWidth = num(
+    inlinePic ? inlinePic.widthPx : pictureBox ? box?.widthPx : protAttrs.imageWidthPx,
+  )
+  const pictureHeight = num(
+    inlinePic ? inlinePic.heightPx : pictureBox ? box?.heightPx : protAttrs.imageHeightPx,
+  )
 
   const textAttrs = ed.getAttributes('docTextStyle')
   const fonts = selectedFonts(ed, styles, docDefaults)
@@ -427,12 +440,9 @@ export function computeFormatState(
           : null,
     imageWrap: inlinePic ? str(inlinePic.wrap) : box ? shapeWrapOf(box) : str(protAttrs.imageWrap),
     imageAlign: str(protAttrs.imageAlign),
-    imageWidthPx: num(
-      inlinePic ? inlinePic.widthPx : pictureBox ? box?.widthPx : protAttrs.imageWidthPx,
-    ),
-    imageHeightPx: num(
-      inlinePic ? inlinePic.heightPx : pictureBox ? box?.heightPx : protAttrs.imageHeightPx,
-    ),
+    imageWidthPx: imageSizeAxesSwapped ? pictureHeight : pictureWidth,
+    imageHeightPx: imageSizeAxesSwapped ? pictureWidth : pictureHeight,
+    imageSizeAxesSwapped,
     imageFlipH: !!protAttrs.imageFlipH,
     imageFlipV: !!protAttrs.imageFlipV,
     imageHasDocxIndex: protAttrs.docxIndex != null,

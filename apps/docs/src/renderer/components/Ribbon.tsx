@@ -1010,7 +1010,9 @@ function RibbonInner({
       dim === 'w'
         ? { w: side, h: lockAspect ? Math.max(1, Math.round((px * h) / w)) : h }
         : { w: lockAspect ? Math.max(1, Math.round((px * w) / h)) : w, h: side }
-    setPicturePx(next.w, next.h)
+    // The Size fields use page axes; the document stores the picture extent.
+    if (fs.imageSizeAxesSwapped) setPicturePx(next.h, next.w)
+    else setPicturePx(next.w, next.h)
   }
 
   /** a cell picture resets to its cell's width at most (Word clips a wider one): the

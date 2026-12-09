@@ -6,9 +6,17 @@
  * mixing text and anchors) must apply the turn.
  */
 import { Editor } from '@tiptap/core'
+import { NodeSelection } from '@tiptap/pm/state'
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
 import { parseDocx } from '@genoffice/docx-engine'
 import { describe, expect, it } from 'vitest'
 import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
+import { Ribbon } from '../src/renderer/components/Ribbon'
+import { computeFormatState } from '../src/renderer/components/ribbon-format-state'
+import { rotateSelectedObject } from '../src/renderer/editor/arrange-target'
+import { t } from '../src/renderer/i18n/locale'
+import { ribbonProps } from './helpers/ribbon-props'
 import { blocksToPmDoc } from '../src/renderer/editor/convert'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import {
@@ -339,4 +347,73 @@ describe('dragging a handle of a quarter-turned picture (genoffice#3091)', () =>
     expect(Number(after.imageOffsetYEmu) - Number(before.imageOffsetYEmu)).toBe(-20 * 9525)
     editor.destroy()
   })
+})
+
+describe('Picture Format ribbon dimensions', () => {
+  it.each(['block', 'inline'])(
+    'uses the page axes for a quarter-turned %s picture',
+    async (kind) => {
+      const body = '<w:p>' + INLINE_ROTATED + '</w:p>'
+      const editor = await open(
+        kind === 'block'
+          ? body
+          : '<w:tbl><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc>' +
+              body +
+              '</w:tc></w:tr></w:tbl>',
+      )
+      const container = document.body.appendChild(document.createElement('div'))
+      const root = createRoot(container)
+      const globals = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
+      const previous = globals.IS_REACT_ACT_ENVIRONMENT
+      globals.IS_REACT_ACT_ENVIRONMENT = true
+      try {
+        const inline = kind === 'inline'
+        let pos = -1
+        editor.state.doc.descendants((node, at) => {
+          if (inline ? node.type.name === 'docInlineImage' : node.attrs.blockType === 'image') {
+            pos = at
+          }
+        })
+        expect(pos).toBeGreaterThanOrEqual(0)
+        editor.view.dispatch(
+          editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, pos)),
+        )
+        const ribbonSize = () => {
+          const { imageWidthPx, imageHeightPx } = computeFormatState(editor)
+          return [imageWidthPx, imageHeightPx]
+        }
+        expect(ribbonSize()).toEqual([100, 200])
+        expect(rotateSelectedObject(editor, null, 90)).toBe(true)
+        expect(ribbonSize()).toEqual([200, 100])
+        expect(rotateSelectedObject(editor, null, 90)).toBe(true)
+        expect(ribbonSize()).toEqual([100, 200])
+
+        act(() =>
+          root.render(createElement(Ribbon, ribbonProps(editor, computeFormatState(editor)))),
+        )
+        const width = container.querySelector<HTMLInputElement>(
+          `input[aria-label="${t('ribbonPicWidth')}"]`,
+        )!
+        const ratio = container.querySelector<HTMLInputElement>('.table-tool-check input')!
+        expect(width).toBeTruthy()
+        act(() => ratio.click())
+        act(() => {
+          width.focus()
+          width.value = '112.5pt'
+          width.blur()
+        })
+
+        const { attrs } = editor.state.doc.nodeAt(pos)!
+        expect(
+          inline ? [attrs.widthPx, attrs.heightPx] : [attrs.imageWidthPx, attrs.imageHeightPx],
+        ).toEqual([200, 150])
+        expect(ribbonSize()).toEqual([150, 200])
+      } finally {
+        act(() => root.unmount())
+        container.remove()
+        editor.destroy()
+        globals.IS_REACT_ACT_ENVIRONMENT = previous
+      }
+    },
+  )
 })
