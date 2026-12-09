@@ -3837,8 +3837,9 @@ export default function App() {
   const mergeTextDraft = (
     edits: LocalTextEdit[],
     d: TextDraft,
+    onOverflow?: () => void,
   ): LocalTextEdit[] | null | 'overflow' =>
-    mergeTextDraftImpl(edits, d, { pageBlocks, newId, faces: docFonts })
+    mergeTextDraftImpl(edits, d, { pageBlocks, newId, faces: docFonts, onOverflow })
 
   /** Background dry-run of a just-committed edit against the file. A span that doesn't
       line up with the underlying text objects would otherwise surface only at save time;
@@ -3870,7 +3871,12 @@ export default function App() {
   const commitTextDraft = (): LocalTextEdit[] => {
     const d = textDraft
     if (!d) return textEdits
-    const merged = mergeTextDraft(textEdits, d)
+    // Text that outgrows the box is kept: the box grows down over what sits below,
+    // and the notice says so (the user moves or widens a box, or undoes)
+    let overlaps = false
+    const merged = mergeTextDraft(textEdits, d, () => {
+      overlaps = true
+    })
     if (merged === 'overflow') {
       // Keep the editor open so the user can shorten the text (or Escape out)
       showNotice(t('textBlockOverflow'))
@@ -3879,6 +3885,7 @@ export default function App() {
     setTextDraft(null)
     if (!merged) return textEdits
     applyEditOps(textEditListOps(textEdits, merged))
+    if (overlaps) showNotice(t('textBlockOverlaps'))
     // New edits append; re-opened ones keep their id
     const committed = d.editId ? merged.find((e) => e.id === d.editId) : merged[merged.length - 1]
     if (committed) validateTextEdit(committed)
@@ -4047,7 +4054,7 @@ export default function App() {
   const mergeBlockResize = (
     r: { draft: TextDraft; shift: number },
     edits: LocalTextEdit[],
-    ctx: { pageBlocks: Map<number, TextBlock[]>; newId: () => string },
+    ctx: { pageBlocks: Map<number, TextBlock[]>; newId: () => string; onOverflow?: () => void },
   ): { list: LocalTextEdit[]; te?: LocalTextEdit } | null | 'overflow' => {
     const merged = mergeTextDraftImpl(edits, r.draft, ctx)
     if (!merged || merged === 'overflow') return merged
@@ -4067,7 +4074,15 @@ export default function App() {
   const commitBlockResize = (origIdx: number, block: TextBlock, side: 'l' | 'r', dxPt: number) => {
     const r = resizeDraftOf(origIdx, block, side, dxPt)
     if (!r) return
-    const res = mergeBlockResize(r, textEdits, { pageBlocks, newId })
+    // A narrower box whose text now runs onto the box below is kept, as typing is
+    let overlaps = false
+    const res = mergeBlockResize(r, textEdits, {
+      pageBlocks,
+      newId,
+      onOverflow: () => {
+        overlaps = true
+      },
+    })
     if (res === 'overflow') {
       showNotice(t('textBlockOverflow'))
       return
@@ -4075,10 +4090,11 @@ export default function App() {
     if (!res) return
     applyEditOps(textEditListOps(textEdits, res.list))
     if (res.te) validateTextEdit(res.te)
+    if (overlaps) showNotice(t('textBlockOverlaps'))
   }
 
   /** Live preview of the box being resized: its frame at the new width and its text
-      re-wrapped inside it (shown even where the drop would be refused, flagged) */
+      re-wrapped inside it (flagged where it would run onto the box below) */
   const RESIZE_PREVIEW_ID = '__resize-preview'
   const blockResizeView = (): {
     origIdx: number

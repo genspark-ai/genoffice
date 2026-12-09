@@ -604,6 +604,7 @@ export const strings = {
     textEditNoMatch: '无法编辑这段文字：未能在文档中定位到对应的文本',
     textBlockOverflow:
       '编辑后的段落放不下：多出的文字会盖住下方内容。请缩短文字，或按 Esc 放弃修改',
+    textBlockOverlaps: '编辑后的文字已延伸到下方内容之上。可移动或加宽文本框以避开，或撤销此次编辑',
     textEditSkipped: '第 {pages} 页的部分文字修改无法应用，已跳过',
     removeMarkup: '点击选中此标注',
     deleteAnnotation: '删除标注',
@@ -1115,6 +1116,8 @@ export const strings = {
     textEditNoMatch: 'This text cannot be edited: it could not be located in the document',
     textBlockOverflow:
       'The edited paragraph no longer fits: the extra lines would cover the content below. Shorten the text, or press Esc to discard the change',
+    textBlockOverlaps:
+      'The edited text now runs over the content below it. Move or widen a box to clear it, or undo the edit',
     textEditSkipped: 'Some text edits on page {pages} could not be applied and were skipped',
     removeMarkup: 'Click to select this annotation',
     deleteAnnotation: 'Delete annotation',
@@ -1643,6 +1646,8 @@ export const strings = {
     textEditNoMatch: 'Không thể chỉnh sửa văn bản này: không tìm thấy vị trí trong tài liệu',
     textBlockOverflow:
       'Đoạn văn đã chỉnh sửa không còn vừa: các dòng thừa sẽ che mất nội dung bên dưới. Hãy rút ngắn văn bản hoặc nhấn Esc để hủy thay đổi',
+    textBlockOverlaps:
+      'Văn bản vừa sửa đang đè lên nội dung bên dưới. Hãy di chuyển hoặc nới rộng khung để tách ra, hoặc hoàn tác thao tác sửa',
     textEditSkipped:
       'Một số chỉnh sửa văn bản trên trang {pages} không thể áp dụng và đã bị bỏ qua',
     removeMarkup: 'Nhấp để chọn chú thích này',
@@ -2171,6 +2176,8 @@ export const strings = {
     textEditNoMatch: 'Bu metin düzenlenemiyor: belgede konumu bulunamadı',
     textBlockOverflow:
       'Düzenlenen paragraf artık sığmıyor: fazla satırlar alttaki içeriği örtecek. Metni kısaltın veya değişikliği atmak için Esc tuşuna basın',
+    textBlockOverlaps:
+      'Düzenlenen metin artık alttaki içeriğin üzerine taşıyor. Ayırmak için bir kutuyu taşıyın veya genişletin ya da düzenlemeyi geri alın',
     textEditSkipped: '{pages}. sayfadaki bazı metin düzenlemeleri uygulanamadı ve atlandı',
     removeMarkup: 'Bu açıklamayı seçmek için tıklayın',
     deleteAnnotation: 'Açıklamayı sil',
@@ -2700,6 +2707,8 @@ export const strings = {
     textEditNoMatch: 'Ez a szöveg nem szerkeszthető: nem található a dokumentumban',
     textBlockOverflow:
       'A szerkesztett bekezdés már nem fér el: a további sorok elfednék az alatta lévő tartalmat. Rövidítsd a szöveget, vagy nyomd meg az Esc billentyűt a módosítás elvetéséhez',
+    textBlockOverlaps:
+      'A szerkesztett szöveg most rálóg az alatta lévő tartalomra. Helyezzen át vagy szélesítsen ki egy mezőt, vagy vonja vissza a szerkesztést',
     textEditSkipped:
       'Néhány szövegmódosítást nem sikerült alkalmazni a {pages}. oldalon, ezért azokat kihagytuk',
     removeMarkup: 'Kattints a széljegyzet kijelöléséhez',
@@ -3234,6 +3243,8 @@ export const strings = {
     textEditNoMatch: 'このテキストは編集できません：文書内で該当箇所を特定できませんでした',
     textBlockOverflow:
       '編集後の段落が収まりません：あふれた行が下の内容に重なってしまいます。文字を短くするか、Esc で変更を破棄してください',
+    textBlockOverlaps:
+      '編集したテキストが下の内容に重なっています。ボックスを移動するか幅を広げて重なりを解消するか、編集を取り消してください',
     textEditSkipped: 'ページ {pages} の一部のテキスト編集は適用できず、スキップされました',
     removeMarkup: 'クリックでこの注釈を選択',
     deleteAnnotation: '注釈を削除',
@@ -3759,6 +3770,8 @@ export const strings = {
     textEditNoMatch: '이 텍스트는 편집할 수 없습니다: 문서에서 해당 텍스트를 찾지 못했습니다',
     textBlockOverflow:
       '편집한 단락이 공간에 들어가지 않습니다: 넘친 줄이 아래 내용을 덮게 됩니다. 텍스트를 줄이거나 Esc 키로 변경을 취소하세요',
+    textBlockOverlaps:
+      '편집한 텍스트가 아래 내용 위로 겹칩니다. 상자를 옮기거나 넓혀 겹침을 없애거나 편집을 실행 취소하세요',
     textEditSkipped: '{pages}페이지의 일부 텍스트 수정을 적용할 수 없어 건너뛰었습니다',
     removeMarkup: '클릭하여 이 주석 선택',
     deleteAnnotation: '주석 삭제',
@@ -4283,6 +4296,8 @@ export const strings = {
       "Ce texte ne peut pas être modifié : il n'a pas pu être localisé dans le document",
     textBlockOverflow:
       'Le paragraphe modifié ne tient plus : les lignes en trop recouvriraient le contenu en dessous. Raccourcissez le texte ou appuyez sur Échap pour abandonner la modification',
+    textBlockOverlaps:
+      'Le texte modifié déborde désormais sur le contenu situé en dessous. Déplacez ou élargissez un bloc pour le dégager, ou annulez la modification',
     textEditSkipped:
       "Certaines modifications de texte à la page {pages} n'ont pas pu être appliquées et ont été ignorées",
     removeMarkup: 'Cliquer pour sélectionner cette annotation',
@@ -4823,6 +4838,8 @@ export const strings = {
       'Dieser Text kann nicht bearbeitet werden: Er konnte im Dokument nicht gefunden werden',
     textBlockOverflow:
       'Der bearbeitete Absatz passt nicht mehr: Die zusätzlichen Zeilen würden den Inhalt darunter überdecken. Kürzen Sie den Text oder verwerfen Sie die Änderung mit Esc',
+    textBlockOverlaps:
+      'Der bearbeitete Text überlagert jetzt den Inhalt darunter. Verschieben oder verbreitern Sie einen Block, oder machen Sie die Bearbeitung rückgängig',
     textEditSkipped:
       'Einige Textänderungen auf Seite {pages} konnten nicht übernommen werden und wurden übersprungen',
     removeMarkup: 'Klicken, um diese Anmerkung auszuwählen',
@@ -5361,6 +5378,8 @@ export const strings = {
     textEditNoMatch: 'Este texto no se puede editar: no se pudo localizar en el documento',
     textBlockOverflow:
       'El párrafo editado ya no cabe: las líneas sobrantes cubrirían el contenido de abajo. Acorta el texto o pulsa Esc para descartar el cambio',
+    textBlockOverlaps:
+      'El texto editado ahora se superpone al contenido de debajo. Mueve o ensancha un cuadro para despejarlo, o deshaz la edición',
     textEditSkipped:
       'Algunas ediciones de texto en la página {pages} no se pudieron aplicar y se omitieron',
     removeMarkup: 'Haz clic para seleccionar esta anotación',
@@ -5898,6 +5917,8 @@ export const strings = {
     textEditNoMatch: 'ไม่สามารถแก้ไขข้อความนี้ได้: ไม่พบข้อความดังกล่าวในเอกสาร',
     textBlockOverflow:
       'ย่อหน้าที่แก้ไขมีขนาดเกินพื้นที่เดิม: บรรทัดที่เกินจะทับเนื้อหาด้านล่าง โปรดย่อข้อความหรือกด Esc เพื่อยกเลิกการแก้ไข',
+    textBlockOverlaps:
+      'ข้อความที่แก้ไขทับเนื้อหาด้านล่างแล้ว ย้ายหรือขยายกล่องเพื่อแยกออก หรือเลิกทำการแก้ไข',
     textEditSkipped: 'การแก้ไขข้อความบางส่วนในหน้า {pages} ไม่สามารถนำไปใช้ได้และถูกข้าม',
     removeMarkup: 'คลิกเพื่อเลือกคำอธิบายประกอบนี้',
     deleteAnnotation: 'ลบคำอธิบายประกอบ',
@@ -6420,6 +6441,8 @@ export const strings = {
     textEditNoMatch: 'Teks ini tidak dapat diedit: tidak dapat ditemukan di dalam dokumen',
     textBlockOverflow:
       'Paragraf yang diedit tidak lagi muat: baris berlebih akan menutupi konten di bawahnya. Persingkat teks atau tekan Esc untuk membatalkan perubahan',
+    textBlockOverlaps:
+      'Teks yang diedit kini menimpa konten di bawahnya. Pindahkan atau lebarkan kotak agar tidak bertumpuk, atau urungkan editan',
     textEditSkipped:
       'Beberapa suntingan teks di halaman {pages} tidak dapat diterapkan dan dilewati',
     removeMarkup: 'Klik untuk memilih markah ini',
@@ -6952,6 +6975,8 @@ export const strings = {
     textEditNoMatch: 'Этот текст нельзя отредактировать: не удалось найти его в документе',
     textBlockOverflow:
       'Отредактированный абзац больше не помещается: лишние строки закроют содержимое ниже. Сократите текст или нажмите Esc, чтобы отменить изменение',
+    textBlockOverlaps:
+      'Изменённый текст теперь заходит на содержимое ниже. Переместите или расширьте блок, чтобы убрать наложение, или отмените правку',
     textEditSkipped:
       'Некоторые правки текста на странице {pages} не удалось применить, они были пропущены',
     removeMarkup: 'Нажмите, чтобы выбрать эту пометку',
@@ -7484,6 +7509,8 @@ export const strings = {
     textEditNoMatch: 'تعذّر تحرير هذا النص: لم يتم العثور عليه في المستند',
     textBlockOverflow:
       'الفقرة المعدّلة لم تعد تتسع: الأسطر الزائدة ستغطي المحتوى أسفلها. اختصر النص أو اضغط Esc للتراجع عن التعديل',
+    textBlockOverlaps:
+      'النص المعدَّل يتداخل الآن مع المحتوى أسفله. انقل مربعًا أو وسّعه لإزالة التداخل، أو تراجع عن التعديل',
     textEditSkipped: 'تعذّر تطبيق بعض تعديلات النص في الصفحة {pages} وتم تخطيها',
     removeMarkup: 'انقر لتحديد هذا التعليق',
     deleteAnnotation: 'حذف التعليق',
@@ -8006,6 +8033,8 @@ export const strings = {
     textEditNoMatch: 'Este texto não pode ser editado: não foi possível localizá-lo no documento',
     textBlockOverflow:
       'O parágrafo editado não cabe mais: as linhas excedentes cobririam o conteúdo abaixo. Encurte o texto ou pressione Esc para descartar a alteração',
+    textBlockOverlaps:
+      'O texto editado agora se sobrepõe ao conteúdo abaixo. Mova ou alargue uma caixa para desfazer a sobreposição, ou desfaça a edição',
     textEditSkipped:
       'Algumas edições de texto na página {pages} não puderam ser aplicadas e foram ignoradas',
     removeMarkup: 'Clique para selecionar esta anotação',
@@ -8541,6 +8570,8 @@ export const strings = {
       'Questo testo non può essere modificato: impossibile individuarlo nel documento',
     textBlockOverflow:
       'Il paragrafo modificato non entra più: le righe in eccesso coprirebbero il contenuto sottostante. Accorcia il testo o premi Esc per annullare la modifica',
+    textBlockOverlaps:
+      'Il testo modificato ora si sovrappone al contenuto sottostante. Sposta o allarga un riquadro per liberarlo, oppure annulla la modifica',
     textEditSkipped:
       'Alcune modifiche al testo a pagina {pages} non sono state applicate e sono state ignorate',
     removeMarkup: 'Fai clic per selezionare questa annotazione',
@@ -9079,6 +9110,8 @@ export const strings = {
     textEditNoMatch: 'Nie można edytować tego tekstu: nie udało się go zlokalizować w dokumencie',
     textBlockOverflow:
       'Zmieniony akapit już się nie mieści: nadmiarowe wiersze zakryłyby treść poniżej. Skróć tekst lub naciśnij Esc, aby odrzucić zmianę',
+    textBlockOverlaps:
+      'Edytowany tekst nachodzi teraz na treść poniżej. Przesuń lub poszerz pole, aby to usunąć, albo cofnij edycję',
     textEditSkipped:
       'Niektórych zmian tekstu na stronie {pages} nie udało się zastosować i zostały pominięte',
     removeMarkup: 'Kliknij, aby zaznaczyć tę adnotację',
@@ -9611,6 +9644,8 @@ export const strings = {
     textEditNoMatch: 'Tento text nelze upravit: nepodařilo se ho v dokumentu najít',
     textBlockOverflow:
       'Upravený odstavec se již nevejde: přidané řádky by překryly obsah pod ním. Zkraťte text nebo stiskněte Esc pro zrušení změny',
+    textBlockOverlaps:
+      'Upravený text teď zasahuje do obsahu pod ním. Přesuňte nebo rozšiřte rámeček, nebo úpravu vraťte zpět',
     textEditSkipped: 'Některé úpravy textu na stránce {pages} nebylo možné použít a byly vynechány',
     removeMarkup: 'Kliknutím vyberete tuto anotaci',
     deleteAnnotation: 'Odstranit anotaci',
@@ -10141,6 +10176,8 @@ export const strings = {
       'Deze tekst kan niet worden bewerkt: deze kon niet in het document worden gevonden',
     textBlockOverflow:
       'De bewerkte alinea past niet meer: de extra regels zouden de inhoud eronder bedekken. Kort de tekst in of druk op Esc om de wijziging te verwerpen',
+    textBlockOverlaps:
+      'De bewerkte tekst loopt nu over de inhoud eronder. Verplaats of verbreed een vak om dat op te heffen, of maak de bewerking ongedaan',
     textEditSkipped:
       'Sommige tekstbewerkingen op pagina {pages} konden niet worden toegepast en zijn overgeslagen',
     removeMarkup: 'Klik om deze annotatie te selecteren',
@@ -10673,6 +10710,8 @@ export const strings = {
     textEditNoMatch: 'Teks ini tidak boleh diedit: tidak dapat ditemui dalam dokumen',
     textBlockOverflow:
       'Perenggan yang diedit tidak lagi muat: baris berlebihan akan menutupi kandungan di bawah. Pendekkan teks atau tekan Esc untuk membatalkan perubahan',
+    textBlockOverlaps:
+      'Teks yang disunting kini bertindih dengan kandungan di bawahnya. Alihkan atau lebarkan kotak untuk memisahkannya, atau buat asal suntingan',
     textEditSkipped:
       'Beberapa suntingan teks di halaman {pages} tidak dapat digunakan dan dilangkau',
     removeMarkup: 'Klik untuk memilih anotasi ini',
@@ -11205,6 +11244,8 @@ export const strings = {
     textEditNoMatch: 'לא ניתן לערוך טקסט זה: לא ניתן היה לאתר אותו במסמך',
     textBlockOverflow:
       'הפסקה שנערכה כבר אינה נכנסת: השורות העודפות יכסו את התוכן שמתחת. קצרו את הטקסט או הקישו Esc לביטול השינוי',
+    textBlockOverlaps:
+      'הטקסט הערוך חופף כעת לתוכן שמתחתיו. העבירו או הרחיבו תיבה כדי להפריד, או בטלו את העריכה',
     textEditSkipped: 'חלק מעריכות הטקסט בעמוד {pages} לא הוחלו ודולגו',
     removeMarkup: 'לחצו לבחירת הסימון הזה',
     deleteAnnotation: 'מחיקת הסימון',
@@ -11719,6 +11760,8 @@ export const strings = {
     textEditNoMatch: 'इस टेक्स्ट को संपादित नहीं किया जा सकता: दस्तावेज़ में इसे ढूँढा नहीं जा सका',
     textBlockOverflow:
       'संपादित अनुच्छेद अब जगह में नहीं समाता: अतिरिक्त पंक्तियाँ नीचे की सामग्री को ढक देंगी। टेक्स्ट छोटा करें या बदलाव रद्द करने के लिए Esc दबाएँ',
+    textBlockOverlaps:
+      'संपादित टेक्स्ट अब नीचे की सामग्री पर चढ़ गया है। ओवरलैप हटाने के लिए किसी बॉक्स को खिसकाएँ या चौड़ा करें, या संपादन पूर्ववत करें',
     textEditSkipped: 'पृष्ठ {pages} के कुछ टेक्स्ट संपादन लागू नहीं हो सके और छोड़ दिए गए',
     removeMarkup: 'इस एनोटेशन को चुनने के लिए क्लिक करें',
     deleteAnnotation: 'एनोटेशन हटाएँ',
@@ -12246,6 +12289,8 @@ export const strings = {
     textEditNoMatch: '無法編輯這段文字：未能在文件中定位到對應的文字',
     textBlockOverflow:
       '編輯後的段落放不下：多出的文字會蓋住下方內容。請縮短文字，或按 Esc 放棄修改',
+    textBlockOverlaps:
+      '編輯後的文字已延伸到下方內容之上。可移動或加寬文字方塊以避開，或復原此次編輯',
     textEditSkipped: '第 {pages} 頁的部分文字修改無法套用，已略過',
     removeMarkup: '點一下選取此標註',
     deleteAnnotation: '刪除標註',
