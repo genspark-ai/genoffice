@@ -41,10 +41,21 @@ function tagEnd(text: string, start: number): number {
 }
 
 const RAW_TEXT_TAGS = new Set(['script', 'style', 'textarea', 'title'])
+const TAG_OPEN_RE = /<([A-Za-z][A-Za-z0-9:-]*)/y
+const TAG_OR_CLOSE_RE = /<(\/?)([A-Za-z][A-Za-z0-9:-]*)/y
+const BASE_HINT_RE = /<base[\s/>]/i
+const RAW_CLOSE_RES: Record<string, RegExp> = {
+  script: /<\/script\s*>/gi,
+  style: /<\/style\s*>/gi,
+  textarea: /<\/textarea\s*>/gi,
+  title: /<\/title\s*>/gi,
+}
 
 function skipRawText(text: string, index: number, tagName: string): number {
-  const closing = new RegExp(`</${tagName}\\s*>`, 'i').exec(text.slice(index))
-  return closing ? index + closing.index + closing[0].length : text.length
+  const re = RAW_CLOSE_RES[tagName]!
+  re.lastIndex = index
+  const closing = re.exec(text)
+  return closing ? closing.index + closing[0].length : text.length
 }
 
 function skipTemplate(text: string, index: number): number {
@@ -62,7 +73,8 @@ function skipTemplate(text: string, index: number): number {
       index = end < 0 ? text.length : end
       continue
     }
-    const match = /^<(\/?)([A-Za-z][A-Za-z0-9:-]*)/.exec(text.slice(start))
+    TAG_OR_CLOSE_RE.lastIndex = start
+    const match = TAG_OR_CLOSE_RE.exec(text)
     if (!match) {
       index = start + 1
       continue
@@ -85,11 +97,16 @@ function skipTemplate(text: string, index: number): number {
   return text.length
 }
 
-function openingTag(text: string, name: string): TagRange | null {
+function scanAnchors(
+  text: string,
+  checkBase: boolean,
+): { base: TagRange | null; head: TagRange | null; html: TagRange | null } {
   let index = 0
+  let head: TagRange | null = null
+  let html: TagRange | null = null
   while (index < text.length) {
     const start = text.indexOf('<', index)
-    if (start < 0) return null
+    if (start < 0) break
     if (text.startsWith('<!--', start)) {
       const end = text.indexOf('-->', start + 4)
       index = end < 0 ? text.length : end + 3
@@ -100,15 +117,22 @@ function openingTag(text: string, name: string): TagRange | null {
       index = end < 0 ? text.length : end
       continue
     }
-    const match = /^<([A-Za-z][A-Za-z0-9:-]*)/.exec(text.slice(start))
+    TAG_OPEN_RE.lastIndex = start
+    const match = TAG_OPEN_RE.exec(text)
     if (!match) {
       index = start + 1
       continue
     }
     const end = tagEnd(text, start)
-    if (end < 0) return null
+    if (end < 0) break
     const tagName = match[1].toLowerCase()
-    if (tagName === name.toLowerCase()) return { start, end }
+    if (checkBase && tagName === 'base') return { base: { start, end }, head, html }
+    if (tagName === 'head' && !head) {
+      head = { start, end }
+      if (!checkBase) return { base: null, head, html }
+    } else if (tagName === 'html' && !html) {
+      html = { start, end }
+    }
     if (tagName === 'template') {
       index = skipTemplate(text, end)
       continue
@@ -116,18 +140,19 @@ function openingTag(text: string, name: string): TagRange | null {
     index = end
     if (RAW_TEXT_TAGS.has(tagName)) index = skipRawText(text, index, tagName)
   }
-  return null
+  return { base: null, head, html }
 }
 
 export function buildPreviewDocument(text: string, baseHref: string | null): string {
-  if (!baseHref || openingTag(text, 'base')) return text
+  if (!baseHref) return text
+  const checkBase = BASE_HINT_RE.test(text)
+  const { base, head, html } = scanAnchors(text, checkBase)
+  if (base) return text
   const tag = `<base href="${baseHref.replace(/"/g, '%22')}">`
-  const head = openingTag(text, 'head')
   if (head) {
     const at = head.end
     return text.slice(0, at) + tag + text.slice(at)
   }
-  const html = openingTag(text, 'html')
   if (html) {
     const at = html.end
     return text.slice(0, at) + tag + text.slice(at)
