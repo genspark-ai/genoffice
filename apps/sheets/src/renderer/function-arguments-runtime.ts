@@ -318,12 +318,19 @@ export function installWorkbookPickRelay(runtime: UniverRuntime): { dispose(): v
   }
 }
 
-/// The formula bar's fx button: Univer opens the cell editor on pointer down
-/// and emits on click; nothing in Univer listens, so the click is ours.
+/// The dialog owns fx clicks. Univer's default handler opens a formula editor,
+/// which would consume grid clicks meant for the dialog's argument picker.
 export function installFxButtonHook(runtime: UniverRuntime): { dispose(): void } {
-  const subscription = runtime.univer
-    .__getInjector()
-    .get(IFormulaEditorManagerService)
-    .fxBtnClick$.subscribe(() => fxOpener?.())
-  return { dispose: () => subscription.unsubscribe() }
+  const manager = runtime.univer.__getInjector().get(IFormulaEditorManagerService)
+  const original = manager.handleFxBtnClick
+  const handleFxBtnClick: typeof original = function (this: typeof manager, params) {
+    if (fxOpener) fxOpener()
+    else original.call(this, params)
+  }
+  manager.handleFxBtnClick = handleFxBtnClick
+  return {
+    dispose() {
+      if (manager.handleFxBtnClick === handleFxBtnClick) manager.handleFxBtnClick = original
+    },
+  }
 }
