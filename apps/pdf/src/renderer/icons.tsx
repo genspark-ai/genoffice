@@ -303,6 +303,13 @@ export const IconHand = () => (
     <path d="M8.5 12.5 V6.2 a1.3 1.3 0 0 1 2.6 0 V11 M11.1 10.5 V5 a1.3 1.3 0 0 1 2.6 0 V11 M13.7 10.8 V6.2 a1.3 1.3 0 0 1 2.6 0 V12 M16.3 11.5 V8.6 a1.3 1.3 0 0 1 2.6 0 V14.5 a5.5 5.5 0 0 1-5.5 5.5 h-1.2 a5 5 0 0 1-4.1-2.1 L5.4 14 a1.3 1.3 0 0 1 2.1-1.5 l1 1.3" />
   </Icon>
 )
+/** "Select region for AI" (#3161): a dashed region with a spark in its corner */
+export const IconAiRegion = () => (
+  <Icon>
+    <path d="M4.5 8 V5.5 a1 1 0 0 1 1-1 H8 M11 4.5 h2 M16 4.5 h2.5 a1 1 0 0 1 1 1 V8 M19.5 11 v2 M4.5 11 v2 M4.5 16 v2.5 a1 1 0 0 0 1 1 H8 M11 19.5 h2" />
+    <path d="M17.5 14.5 l0.8 1.7 l1.7 0.8 l-1.7 0.8 l-0.8 1.7 l-0.8-1.7 l-1.7-0.8 l1.7-0.8 Z" />
+  </Icon>
+)
 export const IconLineWidth = () => (
   <Icon>
     <path d="M5 6.5 H19" strokeWidth="1" />
