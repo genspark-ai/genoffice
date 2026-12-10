@@ -159,11 +159,15 @@ test.describe('html editor', () => {
     }
   })
 
-  test('saving without edits keeps BOM, CRLF and the missing trailing newline byte-identical', async () => {
+  test('Save As without edits keeps BOM, CRLF and the missing trailing newline byte-identical', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'genoffice-html-'))
     const htmlPath = join(dir, 'legacy.htm')
-    const source = '﻿<html>\r\n<body>\r\n<p>café &amp; <b>bold</p>\r\n</body>\r\n</html>'
-    await writeFile(htmlPath, source, 'utf8')
+    const copyPath = join(dir, 'legacy-copy.htm')
+    const source = Buffer.from(
+      '\uFEFF<html>\r\n<body>\r\n<p>café &amp; <b>bold</p>\r\n</body>\r\n</html>',
+      'utf8',
+    )
+    await writeFile(htmlPath, source)
 
     const launched = await launchShell({
       onboardingSeen: true,
@@ -173,12 +177,14 @@ test.describe('html editor', () => {
     const { app } = launched
     try {
       const editorPage = await waitForPageWithUrl(app, '://html/')
-      await expect(editorPage.locator('.ribbon-body')).toBeVisible()
-      await editorPage.locator('.rb-view', { hasText: /Source/ }).click()
-      await editorPage.locator('.source-editor .cm-content').click()
-      await editorPage.keyboard.press('ControlOrMeta+s')
-      await expect(editorPage.locator('.status-save')).toHaveText(/Saved/)
-      expect(await readFile(htmlPath, 'utf8')).toBe(source)
+      await expect(editorPage.frameLocator('.preview-frame').locator('p')).toHaveText('café & bold')
+      // Save As runs serialization even when the open document has no changes.
+      await app.evaluate(({ dialog }, filePath) => {
+        dialog.showSaveDialog = async () => ({ canceled: false, filePath })
+      }, copyPath)
+      await editorPage.getByRole('button', { name: /^Save As/ }).click()
+      await expect(editorPage.locator('.status-save')).toHaveText('Saved')
+      expect(await readFile(copyPath)).toEqual(source)
     } finally {
       await closeAndSaveVideo(launched, 'html-identity-save')
     }
