@@ -624,6 +624,16 @@ export const strings = {
     aiScopeSelection: '已选中第 {page} 页 · {words} 字',
     aiScopeSelectionTip: '提问与改写默认针对选中内容;点击预览',
     aiScopeClearTitle: '取消选中范围',
+    aiScopeOnly: '仅选中内容',
+    aiScopeOnlyOnTitle:
+      '仅选中内容已开启：只发送选中的内容，不含文档其余部分和之前的对话，AI 也只能修改选中部分',
+    aiScopeOnlyOffTitle: '只发送选中的内容：不含文档其余部分和之前的对话，修改限定在选中部分',
+    aiScopeOnlyQuote: '仅选中内容 · {words} 字',
+    aiSumScopeBlocked: '未应用：超出选中范围',
+    aiRegionTool: '为 AI 框选区域',
+    aiRegionToolTip: '在页面上拖出一个矩形，把其中的内容交给 AI；扫描页会以图片发送',
+    aiRegionChip: '第 {page} 页的框选区域',
+    aiRegionPicture: '（图片）',
     aiQuickSummarySelPrompt: '请总结当前选中的内容。',
     aiQuickKeyPointsSelPrompt: '请提取当前选中内容的关键要点，逐条列出。',
     aiAskBtn: '问 AI',
@@ -1135,6 +1145,18 @@ export const strings = {
     aiScopeSelection: 'Selected on page {page}: {words} words',
     aiScopeSelectionTip: 'Questions and rewrites target the selection by default; click to preview',
     aiScopeClearTitle: 'Clear the selection scope',
+    aiScopeOnly: 'Selection only',
+    aiScopeOnlyOnTitle:
+      'Selection only is on: only the selection is sent, without the rest of the document or earlier messages, and only it can be changed',
+    aiScopeOnlyOffTitle:
+      'Send only the selection: no rest of the document, no earlier messages, and edits stay inside it',
+    aiScopeOnlyQuote: 'Selection only: {words} words',
+    aiSumScopeBlocked: 'Not applied: outside the selection',
+    aiRegionTool: 'Select region for AI',
+    aiRegionToolTip:
+      'Drag a rectangle on the page to give what is inside it to the AI; a scanned page is sent as a picture',
+    aiRegionChip: 'Region on page {page}',
+    aiRegionPicture: ' (picture)',
     aiQuickSummarySelPrompt: 'Please summarize the currently selected text.',
     aiQuickKeyPointsSelPrompt:
       'Please extract the key points of the currently selected text as a list.',
@@ -1665,6 +1687,18 @@ export const strings = {
     aiScopeSelectionTip:
       'Theo mặc định, các câu hỏi và viết lại sẽ nhắm vào phần đã chọn; nhấp để xem trước',
     aiScopeClearTitle: 'Xóa phạm vi đã chọn',
+    aiScopeOnly: 'Chỉ vùng chọn',
+    aiScopeOnlyOnTitle:
+      'Đang bật Chỉ vùng chọn: chỉ gửi vùng chọn, không gửi phần còn lại của tài liệu hay các tin nhắn trước, và chỉ vùng chọn được thay đổi',
+    aiScopeOnlyOffTitle:
+      'Chỉ gửi vùng chọn: không gửi phần còn lại của tài liệu hay các tin nhắn trước, và thay đổi nằm trong vùng chọn',
+    aiScopeOnlyQuote: 'Chỉ vùng chọn: {words} từ',
+    aiSumScopeBlocked: 'Không áp dụng: nằm ngoài vùng chọn',
+    aiRegionTool: 'Chọn vùng cho AI',
+    aiRegionToolTip:
+      'Kéo một hình chữ nhật trên trang để đưa nội dung bên trong cho AI; trang quét được gửi dưới dạng ảnh',
+    aiRegionChip: 'Vùng trên trang {page}',
+    aiRegionPicture: ' (ảnh)',
     aiQuickSummarySelPrompt: 'Vui lòng tóm tắt văn bản đang được chọn.',
     aiQuickKeyPointsSelPrompt:
       'Vui lòng trích xuất các ý chính của văn bản đang được chọn dưới dạng danh sách.',
@@ -2192,6 +2226,18 @@ export const strings = {
     aiScopeSelectionTip:
       'Sorular ve yeniden yazımlar varsayılan olarak seçimi hedefler; önizlemek için tıklayın',
     aiScopeClearTitle: 'Seçim kapsamını temizle',
+    aiScopeOnly: 'Yalnızca seçim',
+    aiScopeOnlyOnTitle:
+      'Yalnızca seçim açık: yalnızca seçim gönderilir, belgenin geri kalanı ve önceki mesajlar gönderilmez ve yalnızca seçim değiştirilebilir',
+    aiScopeOnlyOffTitle:
+      'Yalnızca seçimi gönder: belgenin geri kalanı ve önceki mesajlar olmadan; değişiklikler seçimin içinde kalır',
+    aiScopeOnlyQuote: 'Yalnızca seçim: {words} sözcük',
+    aiSumScopeBlocked: 'Uygulanmadı: seçimin dışında',
+    aiRegionTool: 'Yapay zekâ için alan seç',
+    aiRegionToolTip:
+      'İçeriğini yapay zekâya vermek için sayfada bir dikdörtgen sürükleyin; taranmış sayfa resim olarak gönderilir',
+    aiRegionChip: '{page}. sayfadaki alan',
+    aiRegionPicture: ' (resim)',
     aiQuickSummarySelPrompt: 'Lütfen şu anda seçili metni özetle.',
     aiQuickKeyPointsSelPrompt: 'Lütfen şu anda seçili metnin temel noktalarını liste olarak çıkar.',
     aiAskBtn: "AI'ya Sor",
@@ -2722,6 +2768,18 @@ export const strings = {
     aiScopeSelectionTip:
       'A kérdések és átfogalmazások alapértelmezés szerint a kijelölésre vonatkoznak; kattints az előnézethez',
     aiScopeClearTitle: 'Kijelölési hatókör törlése',
+    aiScopeOnly: 'Csak a kijelölés',
+    aiScopeOnlyOnTitle:
+      'Csak a kijelölés bekapcsolva: csak a kijelölés kerül elküldésre, a dokumentum többi része és a korábbi üzenetek nélkül, és csak az módosítható',
+    aiScopeOnlyOffTitle:
+      'Csak a kijelölés küldése: a dokumentum többi része és a korábbi üzenetek nélkül, a módosítások a kijelölésen belül maradnak',
+    aiScopeOnlyQuote: 'Csak a kijelölés: {words} szó',
+    aiSumScopeBlocked: 'Nincs alkalmazva: a kijelölésen kívül esik',
+    aiRegionTool: 'Terület kijelölése az MI számára',
+    aiRegionToolTip:
+      'Húzzon egy téglalapot az oldalon, hogy a tartalmát az MI kapja meg; a beszkennelt oldal képként kerül elküldésre',
+    aiRegionChip: 'Terület a(z) {page}. oldalon',
+    aiRegionPicture: ' (kép)',
     aiQuickSummarySelPrompt: 'Foglald össze a kijelölt szöveget.',
     aiQuickKeyPointsSelPrompt: 'Sorold fel a kijelölt szöveg legfontosabb pontjait.',
     aiAskBtn: 'AI kérdezése',
@@ -3254,6 +3312,18 @@ export const strings = {
     aiScopeSelection: '選択中（{page} ページ）: {words} 文字',
     aiScopeSelectionTip: '質問や書き換えは既定で選択範囲を対象にします。クリックでプレビュー',
     aiScopeClearTitle: '選択範囲を解除',
+    aiScopeOnly: '選択範囲のみ',
+    aiScopeOnlyOnTitle:
+      '選択範囲のみ: 選択範囲だけを送信し、文書の他の部分やこれまでのメッセージは含めません。変更できるのも選択範囲だけです',
+    aiScopeOnlyOffTitle:
+      '選択範囲だけを送信: 文書の他の部分やこれまでのメッセージは含めず、変更は選択範囲内に限られます',
+    aiScopeOnlyQuote: '選択範囲のみ: {words} 語',
+    aiSumScopeBlocked: '未適用: 選択範囲外',
+    aiRegionTool: 'AI 用に範囲を選択',
+    aiRegionToolTip:
+      'ページ上で四角形をドラッグして、その中身を AI に渡します。スキャンしたページは画像として送信されます',
+    aiRegionChip: '{page} ページの選択範囲',
+    aiRegionPicture: '（画像）',
     aiQuickSummarySelPrompt: '現在選択中の内容を要約してください。',
     aiQuickKeyPointsSelPrompt: '現在選択中の内容の重要なポイントを箇条書きで挙げてください。',
     aiAskBtn: 'AI に質問',
@@ -3780,6 +3850,18 @@ export const strings = {
     aiScopeSelectionTip:
       '질문과 다시 쓰기는 기본적으로 선택 영역을 대상으로 합니다. 클릭하여 미리 보기',
     aiScopeClearTitle: '선택 범위 해제',
+    aiScopeOnly: '선택 영역만',
+    aiScopeOnlyOnTitle:
+      '선택 영역만 켜짐: 선택한 내용만 보내며 문서의 나머지 부분과 이전 메시지는 보내지 않고, 선택한 부분만 변경할 수 있습니다',
+    aiScopeOnlyOffTitle:
+      '선택한 내용만 보내기: 문서의 나머지 부분과 이전 메시지는 제외하고, 변경은 선택 영역 안에서만 합니다',
+    aiScopeOnlyQuote: '선택 영역만: {words}단어',
+    aiSumScopeBlocked: '적용 안 됨: 선택 영역 밖',
+    aiRegionTool: 'AI용 영역 선택',
+    aiRegionToolTip:
+      '페이지에서 사각형을 드래그해 그 안의 내용을 AI에 전달합니다. 스캔한 페이지는 이미지로 보냅니다',
+    aiRegionChip: '{page}페이지의 영역',
+    aiRegionPicture: ' (이미지)',
     aiQuickSummarySelPrompt: '현재 선택한 내용을 요약해 주세요.',
     aiQuickKeyPointsSelPrompt: '현재 선택한 내용의 핵심 요점을 목록으로 정리해 주세요.',
     aiAskBtn: 'AI에게 질문',
@@ -4305,6 +4387,18 @@ export const strings = {
     aiScopeSelectionTip:
       'Les questions et réécritures portent par défaut sur la sélection ; cliquez pour prévisualiser',
     aiScopeClearTitle: 'Effacer la portée de la sélection',
+    aiScopeOnly: 'Sélection seule',
+    aiScopeOnlyOnTitle:
+      'Sélection seule activée : seule la sélection est envoyée, sans le reste du document ni les messages précédents, et elle seule peut être modifiée',
+    aiScopeOnlyOffTitle:
+      'Envoyer seulement la sélection : sans le reste du document ni les messages précédents ; les modifications restent dans la sélection',
+    aiScopeOnlyQuote: 'Sélection seule : {words} mots',
+    aiSumScopeBlocked: 'Non appliqué : hors de la sélection',
+    aiRegionTool: 'Sélectionner une zone pour l’IA',
+    aiRegionToolTip:
+      'Tracez un rectangle sur la page pour confier son contenu à l’IA ; une page numérisée est envoyée comme image',
+    aiRegionChip: 'Zone de la page {page}',
+    aiRegionPicture: ' (image)',
     aiQuickSummarySelPrompt: 'Veuillez résumer le texte actuellement sélectionné.',
     aiQuickKeyPointsSelPrompt:
       'Veuillez extraire les points clés du texte sélectionné sous forme de liste.',
@@ -4845,6 +4939,18 @@ export const strings = {
     aiScopeSelectionTip:
       'Fragen und Umschreibungen beziehen sich standardmäßig auf die Auswahl; zum Vorschauen klicken',
     aiScopeClearTitle: 'Auswahlbereich aufheben',
+    aiScopeOnly: 'Nur Auswahl',
+    aiScopeOnlyOnTitle:
+      'Nur Auswahl ist an: Nur die Auswahl wird gesendet, ohne den Rest des Dokuments und frühere Nachrichten, und nur sie kann geändert werden',
+    aiScopeOnlyOffTitle:
+      'Nur die Auswahl senden: ohne den Rest des Dokuments und frühere Nachrichten; Änderungen bleiben in der Auswahl',
+    aiScopeOnlyQuote: 'Nur Auswahl: {words} Wörter',
+    aiSumScopeBlocked: 'Nicht angewendet: außerhalb der Auswahl',
+    aiRegionTool: 'Bereich für KI auswählen',
+    aiRegionToolTip:
+      'Ziehen Sie ein Rechteck auf der Seite, um seinen Inhalt der KI zu geben; eine gescannte Seite wird als Bild gesendet',
+    aiRegionChip: 'Bereich auf Seite {page}',
+    aiRegionPicture: ' (Bild)',
     aiQuickSummarySelPrompt: 'Bitte fasse den aktuell ausgewählten Text zusammen.',
     aiQuickKeyPointsSelPrompt: 'Bitte extrahiere die Kernpunkte des ausgewählten Texts als Liste.',
     aiAskBtn: 'KI fragen',
@@ -5383,6 +5489,18 @@ export const strings = {
     aiScopeSelectionTip:
       'Las preguntas y reescrituras se aplican por defecto a la selección; haz clic para previsualizar',
     aiScopeClearTitle: 'Quitar el ámbito de selección',
+    aiScopeOnly: 'Solo la selección',
+    aiScopeOnlyOnTitle:
+      'Solo la selección está activado: se envía solo la selección, sin el resto del documento ni los mensajes anteriores, y solo ella se puede cambiar',
+    aiScopeOnlyOffTitle:
+      'Enviar solo la selección: sin el resto del documento ni los mensajes anteriores; los cambios quedan dentro de ella',
+    aiScopeOnlyQuote: 'Solo la selección: {words} palabras',
+    aiSumScopeBlocked: 'No aplicado: fuera de la selección',
+    aiRegionTool: 'Seleccionar región para la IA',
+    aiRegionToolTip:
+      'Arrastra un rectángulo en la página para dar su contenido a la IA; una página escaneada se envía como imagen',
+    aiRegionChip: 'Región en la página {page}',
+    aiRegionPicture: ' (imagen)',
     aiQuickSummarySelPrompt: 'Resume el texto seleccionado actualmente.',
     aiQuickKeyPointsSelPrompt: 'Extrae los puntos clave del texto seleccionado como una lista.',
     aiAskBtn: 'Preguntar a la IA',
@@ -5919,6 +6037,17 @@ export const strings = {
     aiScopeSelectionTip:
       'คำถามและการเขียนใหม่จะมีผลกับส่วนที่เลือกโดยค่าเริ่มต้น คลิกเพื่อดูตัวอย่าง',
     aiScopeClearTitle: 'ยกเลิกขอบเขตที่เลือก',
+    aiScopeOnly: 'เฉพาะส่วนที่เลือก',
+    aiScopeOnlyOnTitle:
+      'เปิดเฉพาะส่วนที่เลือกอยู่: ส่งเฉพาะส่วนที่เลือก โดยไม่มีส่วนอื่นของเอกสารหรือข้อความก่อนหน้า และแก้ไขได้เฉพาะส่วนนั้น',
+    aiScopeOnlyOffTitle:
+      'ส่งเฉพาะส่วนที่เลือก: ไม่มีส่วนอื่นของเอกสารหรือข้อความก่อนหน้า และการแก้ไขอยู่ภายในส่วนที่เลือก',
+    aiScopeOnlyQuote: 'เฉพาะส่วนที่เลือก: {words} คำ',
+    aiSumScopeBlocked: 'ไม่ได้ใช้: อยู่นอกส่วนที่เลือก',
+    aiRegionTool: 'เลือกพื้นที่ให้ AI',
+    aiRegionToolTip: 'ลากสี่เหลี่ยมบนหน้าเพื่อส่งเนื้อหาข้างในให้ AI หน้าที่สแกนจะส่งเป็นรูปภาพ',
+    aiRegionChip: 'พื้นที่ในหน้า {page}',
+    aiRegionPicture: ' (รูปภาพ)',
     aiQuickSummarySelPrompt: 'โปรดสรุปเนื้อหาที่เลือกอยู่ในขณะนี้',
     aiQuickKeyPointsSelPrompt: 'โปรดสรุปประเด็นสำคัญของเนื้อหาที่เลือกเป็นรายการ',
     aiAskBtn: 'ถาม AI',
@@ -6442,6 +6571,18 @@ export const strings = {
     aiScopeSelectionTip:
       'Pertanyaan dan penulisan ulang secara default berlaku pada teks terpilih; klik untuk pratinjau',
     aiScopeClearTitle: 'Hapus cakupan pilihan',
+    aiScopeOnly: 'Hanya pilihan',
+    aiScopeOnlyOnTitle:
+      'Hanya pilihan aktif: hanya pilihan yang dikirim, tanpa bagian lain dokumen atau pesan sebelumnya, dan hanya itu yang bisa diubah',
+    aiScopeOnlyOffTitle:
+      'Kirim hanya pilihan: tanpa bagian lain dokumen atau pesan sebelumnya, dan perubahan tetap di dalamnya',
+    aiScopeOnlyQuote: 'Hanya pilihan: {words} kata',
+    aiSumScopeBlocked: 'Tidak diterapkan: di luar pilihan',
+    aiRegionTool: 'Pilih area untuk AI',
+    aiRegionToolTip:
+      'Seret persegi panjang di halaman untuk memberikan isinya kepada AI; halaman hasil pindaian dikirim sebagai gambar',
+    aiRegionChip: 'Area di halaman {page}',
+    aiRegionPicture: ' (gambar)',
     aiQuickSummarySelPrompt: 'Ringkas teks yang sedang dipilih.',
     aiQuickKeyPointsSelPrompt: 'Ekstrak poin-poin penting dari teks yang dipilih sebagai daftar.',
     aiAskBtn: 'Tanya AI',
@@ -6974,6 +7115,18 @@ export const strings = {
     aiScopeSelectionTip:
       'Вопросы и переписывание по умолчанию применяются к выделению; нажмите для предпросмотра',
     aiScopeClearTitle: 'Снять область выделения',
+    aiScopeOnly: 'Только выделение',
+    aiScopeOnlyOnTitle:
+      '«Только выделение» включено: отправляется только выделение, без остального документа и прежних сообщений, и изменить можно только его',
+    aiScopeOnlyOffTitle:
+      'Отправить только выделение: без остального документа и прежних сообщений; изменения остаются внутри выделения',
+    aiScopeOnlyQuote: 'Только выделение: {words} слов',
+    aiSumScopeBlocked: 'Не применено: за пределами выделения',
+    aiRegionTool: 'Выделить область для ИИ',
+    aiRegionToolTip:
+      'Растяните прямоугольник на странице, чтобы передать его содержимое ИИ; отсканированная страница отправляется как изображение',
+    aiRegionChip: 'Область на странице {page}',
+    aiRegionPicture: ' (изображение)',
     aiQuickSummarySelPrompt: 'Пожалуйста, кратко изложите выделенный текст.',
     aiQuickKeyPointsSelPrompt: 'Пожалуйста, выделите ключевые моменты выделенного текста списком.',
     aiAskBtn: 'Спросить ИИ',
@@ -7504,6 +7657,18 @@ export const strings = {
     aiScopeSelection: 'المحدد (صفحة {page}): {words} كلمة',
     aiScopeSelectionTip: 'الأسئلة وإعادة الصياغة تستهدف التحديد افتراضيًا؛ انقر للمعاينة',
     aiScopeClearTitle: 'إلغاء نطاق التحديد',
+    aiScopeOnly: 'التحديد فقط',
+    aiScopeOnlyOnTitle:
+      'التحديد فقط مُفعّل: يُرسل التحديد وحده دون بقية المستند أو الرسائل السابقة، ولا يمكن تغيير سواه',
+    aiScopeOnlyOffTitle:
+      'أرسل التحديد وحده: دون بقية المستند أو الرسائل السابقة، وتبقى التعديلات داخله',
+    aiScopeOnlyQuote: 'التحديد فقط: {words} كلمة',
+    aiSumScopeBlocked: 'لم يُطبّق: خارج التحديد',
+    aiRegionTool: 'تحديد منطقة للذكاء الاصطناعي',
+    aiRegionToolTip:
+      'اسحب مستطيلًا على الصفحة لتسليم ما بداخله إلى الذكاء الاصطناعي؛ تُرسل الصفحة الممسوحة ضوئيًا كصورة',
+    aiRegionChip: 'منطقة في الصفحة {page}',
+    aiRegionPicture: ' (صورة)',
     aiQuickSummarySelPrompt: 'يرجى تلخيص النص المحدد حاليًا.',
     aiQuickKeyPointsSelPrompt: 'يرجى استخراج النقاط الرئيسية من النص المحدد في قائمة.',
     aiAskBtn: 'اسأل الذكاء الاصطناعي',
@@ -8028,6 +8193,18 @@ export const strings = {
     aiScopeSelectionTip:
       'Perguntas e reescritas aplicam-se por padrão à seleção; clique para pré-visualizar',
     aiScopeClearTitle: 'Remover o escopo da seleção',
+    aiScopeOnly: 'Só a seleção',
+    aiScopeOnlyOnTitle:
+      'Só a seleção está ativado: só a seleção é enviada, sem o resto do documento nem as mensagens anteriores, e só ela pode ser alterada',
+    aiScopeOnlyOffTitle:
+      'Enviar só a seleção: sem o resto do documento nem as mensagens anteriores; as alterações ficam dentro dela',
+    aiScopeOnlyQuote: 'Só a seleção: {words} palavras',
+    aiSumScopeBlocked: 'Não aplicado: fora da seleção',
+    aiRegionTool: 'Selecionar área para a IA',
+    aiRegionToolTip:
+      'Arraste um retângulo na página para entregar o seu conteúdo à IA; uma página digitalizada é enviada como imagem',
+    aiRegionChip: 'Área na página {page}',
+    aiRegionPicture: ' (imagem)',
     aiQuickSummarySelPrompt: 'Resuma o texto selecionado no momento.',
     aiQuickKeyPointsSelPrompt: 'Extraia os pontos-chave do texto selecionado em forma de lista.',
     aiAskBtn: 'Perguntar à IA',
@@ -8563,6 +8740,18 @@ export const strings = {
     aiScopeSelectionTip:
       "Domande e riscritture si applicano per impostazione predefinita alla selezione; fai clic per l'anteprima",
     aiScopeClearTitle: "Rimuovi l'ambito della selezione",
+    aiScopeOnly: 'Solo selezione',
+    aiScopeOnlyOnTitle:
+      'Solo selezione attivo: viene inviata solo la selezione, senza il resto del documento né i messaggi precedenti, e solo essa può essere modificata',
+    aiScopeOnlyOffTitle:
+      'Invia solo la selezione: senza il resto del documento né i messaggi precedenti; le modifiche restano al suo interno',
+    aiScopeOnlyQuote: 'Solo selezione: {words} parole',
+    aiSumScopeBlocked: 'Non applicato: fuori dalla selezione',
+    aiRegionTool: 'Seleziona area per l’IA',
+    aiRegionToolTip:
+      'Trascina un rettangolo sulla pagina per dare all’IA il suo contenuto; una pagina scansionata viene inviata come immagine',
+    aiRegionChip: 'Area a pagina {page}',
+    aiRegionPicture: ' (immagine)',
     aiQuickSummarySelPrompt: 'Riassumi il testo attualmente selezionato.',
     aiQuickKeyPointsSelPrompt: 'Estrai i punti chiave del testo selezionato in un elenco.',
     aiAskBtn: "Chiedi all'IA",
@@ -9101,6 +9290,18 @@ export const strings = {
     aiScopeSelectionTip:
       'Pytania i przepisywanie domyślnie dotyczą zaznaczenia; kliknij, aby zobaczyć podgląd',
     aiScopeClearTitle: 'Usuń zakres zaznaczenia',
+    aiScopeOnly: 'Tylko zaznaczenie',
+    aiScopeOnlyOnTitle:
+      'Tylko zaznaczenie jest włączone: wysyłane jest tylko zaznaczenie, bez reszty dokumentu i wcześniejszych wiadomości, i tylko ono może zostać zmienione',
+    aiScopeOnlyOffTitle:
+      'Wyślij tylko zaznaczenie: bez reszty dokumentu i wcześniejszych wiadomości; zmiany pozostają w jego obrębie',
+    aiScopeOnlyQuote: 'Tylko zaznaczenie: {words} słów',
+    aiSumScopeBlocked: 'Nie zastosowano: poza zaznaczeniem',
+    aiRegionTool: 'Zaznacz obszar dla AI',
+    aiRegionToolTip:
+      'Przeciągnij prostokąt na stronie, aby przekazać jego zawartość AI; zeskanowana strona jest wysyłana jako obraz',
+    aiRegionChip: 'Obszar na stronie {page}',
+    aiRegionPicture: ' (obraz)',
     aiQuickSummarySelPrompt: 'Podsumuj aktualnie zaznaczony tekst.',
     aiQuickKeyPointsSelPrompt: 'Wypisz kluczowe punkty zaznaczonego tekstu w formie listy.',
     aiAskBtn: 'Zapytaj AI',
@@ -9632,6 +9833,18 @@ export const strings = {
     aiScopeSelectionTip:
       'Dotazy a přepisy se ve výchozím nastavení týkají výběru; kliknutím zobrazíte náhled',
     aiScopeClearTitle: 'Zrušit rozsah výběru',
+    aiScopeOnly: 'Jen výběr',
+    aiScopeOnlyOnTitle:
+      'Jen výběr je zapnutý: odešle se pouze výběr, bez zbytku dokumentu a dřívějších zpráv, a změnit lze jen jej',
+    aiScopeOnlyOffTitle:
+      'Odeslat jen výběr: bez zbytku dokumentu a dřívějších zpráv, úpravy zůstanou uvnitř',
+    aiScopeOnlyQuote: 'Jen výběr: {words} slov',
+    aiSumScopeBlocked: 'Nepoužito: mimo výběr',
+    aiRegionTool: 'Vybrat oblast pro AI',
+    aiRegionToolTip:
+      'Tažením nakreslete na stránce obdélník a předejte jeho obsah AI; naskenovaná stránka se odešle jako obrázek',
+    aiRegionChip: 'Oblast na stránce {page}',
+    aiRegionPicture: ' (obrázek)',
     aiQuickSummarySelPrompt: 'Shrň prosím aktuálně vybraný text.',
     aiQuickKeyPointsSelPrompt: 'Vypiš prosím klíčové body aktuálně vybraného textu jako seznam.',
     aiAskBtn: 'Zeptat se AI',
@@ -10163,6 +10376,18 @@ export const strings = {
     aiScopeSelectionTip:
       'Vragen en herschrijvingen gelden standaard voor de selectie; klik voor een voorbeeld',
     aiScopeClearTitle: 'Selectiebereik wissen',
+    aiScopeOnly: 'Alleen selectie',
+    aiScopeOnlyOnTitle:
+      'Alleen selectie staat aan: alleen de selectie wordt verzonden, zonder de rest van het document of eerdere berichten, en alleen die kan worden gewijzigd',
+    aiScopeOnlyOffTitle:
+      'Alleen de selectie verzenden: zonder de rest van het document of eerdere berichten; wijzigingen blijven binnen de selectie',
+    aiScopeOnlyQuote: 'Alleen selectie: {words} woorden',
+    aiSumScopeBlocked: 'Niet toegepast: buiten de selectie',
+    aiRegionTool: 'Gebied selecteren voor AI',
+    aiRegionToolTip:
+      'Sleep een rechthoek op de pagina om de inhoud ervan aan de AI te geven; een gescande pagina wordt als afbeelding verzonden',
+    aiRegionChip: 'Gebied op pagina {page}',
+    aiRegionPicture: ' (afbeelding)',
     aiQuickSummarySelPrompt: 'Vat de geselecteerde tekst samen.',
     aiQuickKeyPointsSelPrompt: 'Haal de kernpunten uit de geselecteerde tekst als een lijst.',
     aiAskBtn: 'Vraag AI',
@@ -10695,6 +10920,18 @@ export const strings = {
     aiScopeSelectionTip:
       'Soalan dan tulisan semula secara lalai terpakai pada pilihan; klik untuk pratonton',
     aiScopeClearTitle: 'Buang skop pilihan',
+    aiScopeOnly: 'Pilihan sahaja',
+    aiScopeOnlyOnTitle:
+      'Pilihan sahaja dihidupkan: hanya pilihan dihantar, tanpa bahagian lain dokumen atau mesej terdahulu, dan hanya ia boleh diubah',
+    aiScopeOnlyOffTitle:
+      'Hantar pilihan sahaja: tanpa bahagian lain dokumen atau mesej terdahulu, dan suntingan kekal di dalamnya',
+    aiScopeOnlyQuote: 'Pilihan sahaja: {words} perkataan',
+    aiSumScopeBlocked: 'Tidak digunakan: di luar pilihan',
+    aiRegionTool: 'Pilih kawasan untuk AI',
+    aiRegionToolTip:
+      'Seret segi empat tepat pada halaman untuk memberikan kandungannya kepada AI; halaman imbasan dihantar sebagai gambar',
+    aiRegionChip: 'Kawasan pada halaman {page}',
+    aiRegionPicture: ' (gambar)',
     aiQuickSummarySelPrompt: 'Sila ringkaskan teks yang sedang dipilih.',
     aiQuickKeyPointsSelPrompt: 'Sila senaraikan perkara penting daripada teks yang dipilih.',
     aiAskBtn: 'Tanya AI',
@@ -11225,6 +11462,17 @@ export const strings = {
     aiScopeSelection: 'נבחרו (עמוד {page}): {words} מילים',
     aiScopeSelectionTip: 'שאלות ושכתוב חלים כברירת מחדל על הבחירה; לחץ לתצוגה מקדימה',
     aiScopeClearTitle: 'ביטול טווח הבחירה',
+    aiScopeOnly: 'הבחירה בלבד',
+    aiScopeOnlyOnTitle:
+      'הבחירה בלבד מופעלת: נשלחת רק הבחירה, בלי שאר המסמך וההודעות הקודמות, ורק אותה אפשר לשנות',
+    aiScopeOnlyOffTitle:
+      'שליחת הבחירה בלבד: בלי שאר המסמך וההודעות הקודמות, והשינויים נשארים בתוכה',
+    aiScopeOnlyQuote: 'הבחירה בלבד: {words} מילים',
+    aiSumScopeBlocked: 'לא הוחל: מחוץ לבחירה',
+    aiRegionTool: 'בחירת אזור עבור AI',
+    aiRegionToolTip: 'גררו מלבן על הדף כדי למסור את תוכנו ל-AI; דף סרוק נשלח כתמונה',
+    aiRegionChip: 'אזור בדף {page}',
+    aiRegionPicture: ' (תמונה)',
     aiQuickSummarySelPrompt: 'אנא סכם את הטקסט שנבחר כעת.',
     aiQuickKeyPointsSelPrompt: 'אנא חלץ את הנקודות העיקריות מהטקסט שנבחר כרשימה.',
     aiAskBtn: 'שאל את ה-AI',
@@ -11740,6 +11988,18 @@ export const strings = {
     aiScopeSelectionTip:
       'प्रश्न और पुनर्लेखन डिफ़ॉल्ट रूप से चयन पर लागू होते हैं; पूर्वावलोकन के लिए क्लिक करें',
     aiScopeClearTitle: 'चयन दायरा हटाएँ',
+    aiScopeOnly: 'केवल चयन',
+    aiScopeOnlyOnTitle:
+      'केवल चयन चालू है: केवल चयन भेजा जाता है, बाकी दस्तावेज़ और पिछले संदेशों के बिना, और केवल उसे ही बदला जा सकता है',
+    aiScopeOnlyOffTitle:
+      'केवल चयन भेजें: बाकी दस्तावेज़ और पिछले संदेशों के बिना, और बदलाव उसी के भीतर रहते हैं',
+    aiScopeOnlyQuote: 'केवल चयन: {words} शब्द',
+    aiSumScopeBlocked: 'लागू नहीं हुआ: चयन के बाहर',
+    aiRegionTool: 'AI के लिए क्षेत्र चुनें',
+    aiRegionToolTip:
+      'पेज पर एक आयत खींचें ताकि उसके भीतर की सामग्री AI को मिले; स्कैन किया गया पेज चित्र के रूप में भेजा जाता है',
+    aiRegionChip: 'पेज {page} पर क्षेत्र',
+    aiRegionPicture: ' (चित्र)',
     aiQuickSummarySelPrompt: 'कृपया वर्तमान में चयनित पाठ का सारांश दें।',
     aiQuickKeyPointsSelPrompt: 'कृपया चयनित पाठ के मुख्य बिंदु सूची के रूप में निकालें।',
     aiAskBtn: 'AI से पूछें',
@@ -12266,6 +12526,16 @@ export const strings = {
     aiScopeSelection: '已選中第 {page} 頁 · {words} 字',
     aiScopeSelectionTip: '提問與改寫預設針對選中內容;點擊預覽',
     aiScopeClearTitle: '取消選中範圍',
+    aiScopeOnly: '僅選取內容',
+    aiScopeOnlyOnTitle:
+      '僅選取內容已開啟：只傳送選取的內容，不含文件其餘部分和先前的對話，AI 也只能修改選取部分',
+    aiScopeOnlyOffTitle: '只傳送選取的內容：不含文件其餘部分和先前的對話，修改限定在選取部分',
+    aiScopeOnlyQuote: '僅選取內容 · {words} 字',
+    aiSumScopeBlocked: '未套用：超出選取範圍',
+    aiRegionTool: '為 AI 框選區域',
+    aiRegionToolTip: '在頁面上拖出一個矩形，把其中的內容交給 AI；掃描頁會以圖片傳送',
+    aiRegionChip: '第 {page} 頁的框選區域',
+    aiRegionPicture: '（圖片）',
     aiQuickSummarySelPrompt: '請總結目前選中的內容。',
     aiQuickKeyPointsSelPrompt: '請擷取目前選中內容的關鍵重點，逐條列出。',
     aiAskBtn: '問 AI',
