@@ -9,7 +9,7 @@ import {
   clampAiCustomFontSize,
 } from '@genoffice/ui'
 import type { AiFontSize, AiPanelPrefs, AiPanelSide } from '@genoffice/ui'
-import { getProviderAdapter, thinkingShapeFor } from '@genoffice/ai-provider/browser'
+import { getProviderAdapter, liveModelList, thinkingShapeFor } from '@genoffice/ai-provider/browser'
 import type {
   DecisionEndpoint,
   DefaultAppStatus,
@@ -341,12 +341,13 @@ function Field({
  */
 const CUSTOM_MODELS_DEBOUNCE_MS = 400
 
-/** replace one catalog entry's model list, leaving every other entry untouched */
-function foldModels(providerId: string, models: string[]) {
+/**
+ * Replace one catalog entry's model list, leaving every other entry untouched.
+ * `defaultModel` is cleared unless given: a live list carries no default to trust.
+ */
+function foldModels(providerId: string, models: string[], defaultModel = '') {
   return (current: AiCatalogEntry[]): AiCatalogEntry[] =>
-    current.map((entry) =>
-      entry.id === providerId ? { ...entry, models, defaultModel: '' } : entry,
-    )
+    current.map((entry) => (entry.id === providerId ? { ...entry, models, defaultModel } : entry))
 }
 
 /** AI model pane: provider / model / key / base URL, saved to userData/ai-settings.json */
@@ -434,6 +435,8 @@ function AiModelPane({ t }: { t: TFunc }) {
     (liveEntry?.liveModels ? liveEntry.defaultBaseUrl : '')
   /** the lists as shipped, restored when a live list is withdrawn */
   const shippedModelsRef = useRef(new Map(catalog.map((entry) => [entry.id, entry.models])))
+  /** the shipped defaults, kept where the live list keeps the shipped models (OpenAI) */
+  const shippedDefaultRef = useRef(new Map(catalog.map((entry) => [entry.id, entry.defaultModel])))
   const endpointApiKey = endpointConfig?.apiKey ?? ''
   // The probe speaks the endpoint's declared protocol: an Anthropic- or
   // Gemini-shaped gateway answers a different route, and the list it returns
@@ -458,7 +461,15 @@ function AiModelPane({ t }: { t: TFunc }) {
     if (listedForRef.current && listedForRef.current !== endpointBaseUrl) {
       listedForRef.current = ''
       probedProfilesRef.current = undefined
-      setCatalog(foldModels(endpointProvider, shippedModelsRef.current.get(endpointProvider) ?? []))
+      const shipped = shippedModelsRef.current.get(endpointProvider) ?? []
+      const { keepsShipped } = liveModelList(endpointProvider, shipped, [])
+      setCatalog(
+        foldModels(
+          endpointProvider,
+          shipped,
+          keepsShipped ? shippedDefaultRef.current.get(endpointProvider) : undefined,
+        ),
+      )
     }
     if (!endpointBaseUrl || !window.aiOffice.getCustomModels) return
     let cancelled = false
@@ -469,16 +480,26 @@ function AiModelPane({ t }: { t: TFunc }) {
           // A server that will not answer leaves the current list alone: a blip
           // must not wipe a picker mid-use.
           if (cancelled || !live || live.models.length === 0) return
+          const shipped = shippedModelsRef.current.get(endpointProvider) ?? []
+          const listed = liveModelList(endpointProvider, shipped, live.models)
           // A hand-typed id is pinned to the top so it never vanishes from the
           // picker. The catalog is the only thing written — writing settings
           // here would revert whatever the user typed while the probe was in
           // flight, since `updateConfig` rebuilds them from its own render.
           const selected = selectedModelRef.current.trim()
           const models =
-            selected && !live.models.includes(selected) ? [selected, ...live.models] : live.models
+            selected && !listed.models.includes(selected)
+              ? [selected, ...listed.models]
+              : listed.models
           listedForRef.current = endpointBaseUrl
           probedProfilesRef.current = live.profiles
-          setCatalog(foldModels(endpointProvider, models))
+          setCatalog(
+            foldModels(
+              endpointProvider,
+              models,
+              listed.keepsShipped ? shippedDefaultRef.current.get(endpointProvider) : undefined,
+            ),
+          )
         })
         .catch(() => undefined)
     }, CUSTOM_MODELS_DEBOUNCE_MS)

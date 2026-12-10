@@ -36,6 +36,7 @@ export {
   resolveCustomProfile,
 } from './custom-profile'
 export type { ResolvedCustomProfile } from './custom-profile'
+export { isOpenAiChatModel, liveModelList } from './live-models'
 export { endpointSupportsVision, getProviderAdapter, modelLacksVision } from './registry'
 export { thinkingShapeFor, type ThinkingEffort, type ThinkingShape } from './thinking-effort'
 export {

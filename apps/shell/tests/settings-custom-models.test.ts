@@ -93,6 +93,15 @@ function installApi(settings: AiSettings): void {
         defaultBaseUrl: '',
       },
       {
+        id: 'openai',
+        label: 'OpenAI',
+        models: ['gpt-6.1-terra', 'gpt-6.2-sol'],
+        defaultModel: 'gpt-6.1-terra',
+        keyPlaceholder: 'sk-...',
+        liveModels: true,
+        defaultBaseUrl: 'https://api.openai.com/v1',
+      },
+      {
         id: 'custom',
         label: 'Custom',
         models: [],
@@ -543,5 +552,38 @@ describe('request discipline', () => {
 
     await pickProvider('Custom')
     expect(modelBox()).not.toBeNull() // the abandoned reply folded nothing in
+  })
+})
+
+// ── OpenAI: its own /models adds to the shipped list (genspark-ai/genoffice#3038) ──
+
+describe('the OpenAI picker', () => {
+  function openAiSettings(): AiSettings {
+    const settings = storedSettings({ provider: 'openai' })
+    settings.providers.openai = { apiKey: 'sk-test', model: '' }
+    return settings
+  }
+
+  it('asks OpenAI with the key and lists the new chat models after the shipped ones', async () => {
+    installApi(openAiSettings())
+    await openAiPane()
+    await tick()
+    expect(calls.map(({ baseUrl, apiKey }) => ({ baseUrl, apiKey }))).toEqual([
+      { baseUrl: 'https://api.openai.com/v1', apiKey: 'sk-test' },
+    ])
+    await answer(0, ['whisper-1', 'gpt-6.3-sol', 'text-embedding-3-large', 'gpt-6.2-sol'])
+    expect(await modelOptions()).toEqual(['gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.3-sol'])
+    // the shipped default is still the one shown
+    expect(picker('Model')!.textContent).toContain('gpt-6.1-terra')
+    expect(setAiSettings).not.toHaveBeenCalled()
+  })
+
+  it('keeps the shipped list when OpenAI does not answer', async () => {
+    installApi(openAiSettings())
+    await openAiPane()
+    await tick()
+    await answer(0, [])
+    expect(await modelOptions()).toEqual(['gpt-6.1-terra', 'gpt-6.2-sol'])
+    expect(picker('Model')!.textContent).toContain('gpt-6.1-terra')
   })
 })
