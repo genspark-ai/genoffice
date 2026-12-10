@@ -228,9 +228,7 @@ export function parseDrawReply(raw: string, editor: DrawEditor): DrawAiReply {
 export function streamNarrative(raw: string, editor: DrawEditor): string {
   const marker = editor === 'drawio' ? /<[A-Za-z!/]/ : /\{/
   const cut = raw.search(marker)
-  const head = (cut < 0 ? raw : raw.slice(0, cut))
-    .replace(/```[A-Za-z]*/g, '')
-    .trim()
+  const head = (cut < 0 ? raw : raw.slice(0, cut)).replace(/```[A-Za-z]*/g, '').trim()
   return head.slice(0, 600)
 }
 

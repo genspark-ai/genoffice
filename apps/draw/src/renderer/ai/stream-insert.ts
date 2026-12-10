@@ -89,10 +89,7 @@ function parseAttributes(tag: string): Record<string, string> {
  * unfinished element keeps the cursor at its start so the next delta rescans
  * it; the tail is also rescanned because `<mxCell` itself may be split.
  */
-function takeCompleteCells(
-  text: string,
-  from: number,
-): { cells: ParsedCell[]; cursor: number } {
+function takeCompleteCells(text: string, from: number): { cells: ParsedCell[]; cursor: number } {
   const cells: ParsedCell[] = []
   let cursor = from
   while (cursor < text.length) {
@@ -151,9 +148,10 @@ function allocateId(state: DrawioStreamState, original: string): string {
 }
 
 function cellValues(state: DrawioStreamState, attrs: Record<string, string>, id: string) {
-  const parent = attrs.parent && attrs.parent !== '0' && attrs.parent !== '1'
-    ? (state.idMap.get(attrs.parent) ?? '1')
-    : '1'
+  const parent =
+    attrs.parent && attrs.parent !== '0' && attrs.parent !== '1'
+      ? (state.idMap.get(attrs.parent) ?? '1')
+      : '1'
   return {
     id,
     parent,
@@ -164,8 +162,7 @@ function cellValues(state: DrawioStreamState, attrs: Record<string, string>, id:
 
 function edgeReady(state: DrawioStreamState, edge: PendingEdge): boolean {
   return (
-    (!edge.source || state.idMap.has(edge.source)) &&
-    (!edge.target || state.idMap.has(edge.target))
+    (!edge.source || state.idMap.has(edge.source)) && (!edge.target || state.idMap.has(edge.target))
   )
 }
 
@@ -229,9 +226,7 @@ export function pushDrawioStream(
     }
     const original = parseAttributes(edge.raw.slice(0, findTagEnd(edge.raw, 0) + 1)).id
     const id = allocateId(state, original || `edge-${edges + 1}`)
-    fragments.push(
-      replaceStartTag(edge.raw, cellValues(state, parseAttributes(edge.raw), id)),
-    )
+    fragments.push(replaceStartTag(edge.raw, cellValues(state, parseAttributes(edge.raw), id)))
     edges++
   }
   state.pending = stillPending
@@ -308,10 +303,7 @@ export function createExcalidrawStream(options: {
   }
 }
 
-function takeJsonObjects(
-  text: string,
-  from: number,
-): { objects: string[]; cursor: number } {
+function takeJsonObjects(text: string, from: number): { objects: string[]; cursor: number } {
   const objects: string[] = []
   let depth = 0
   let start = -1
@@ -367,18 +359,11 @@ function mappedBinding(state: ExcalidrawStreamState, value: unknown): unknown {
   return state.map.get(value) ?? value
 }
 
-function readiness(
-  state: ExcalidrawStreamState,
-  source: Record<string, unknown>,
-): boolean {
+function readiness(state: ExcalidrawStreamState, source: Record<string, unknown>): boolean {
   const start = source.startBinding as { elementId?: unknown } | undefined
   const end = source.endBinding as { elementId?: unknown } | undefined
   const container = source.containerId
-  const ids: unknown[] = [
-    start?.elementId,
-    end?.elementId,
-    container,
-  ]
+  const ids: unknown[] = [start?.elementId, end?.elementId, container]
   return ids.every((value) => {
     if (typeof value !== 'string' || !value) return true
     return state.imported.has(value) || state.used.has(value)
@@ -420,9 +405,7 @@ function emitObject(
   state.imported.add(original)
   elements.push(...normalized)
   const type = typeof source.type === 'string' ? source.type : ''
-  return type === 'arrow' || type === 'line'
-    ? { shapes: 0, edges: 1 }
-    : { shapes: 1, edges: 0 }
+  return type === 'arrow' || type === 'line' ? { shapes: 0, edges: 1 } : { shapes: 1, edges: 0 }
 }
 
 export function pushExcalidrawStream(
