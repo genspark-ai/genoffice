@@ -266,7 +266,7 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     id: 'minimax',
     label: 'MiniMax',
     // Current text choices; saved legacy ids remain valid in provider settings.
-    models: ['MiniMax-M3.1-Flash', 'MiniMax-M3'],
+    models: ['MiniMax-M3.1-Flash', 'MiniMax-M4', 'MiniMax-M3'],
     defaultModel: 'MiniMax-M3.1-Flash',
     keyPlaceholder: 'eyJ...',
   },
