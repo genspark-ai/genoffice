@@ -17,6 +17,9 @@ export default tseslint.config(
       '**/coverage/**',
       'scripts/drivers/**',
       'apps/*/build/**',
+      // Vendored at build time by apps/draw/scripts/* (not source).
+      'apps/draw/src/renderer/public/drawio/**',
+      'apps/draw/src/renderer/public/excalidraw-assets/**',
       'packages/*/src/vendor/**',
       // Browser-side extractor fragments are function-body slices (top-level
       // return), not modules; they are injected as raw text.

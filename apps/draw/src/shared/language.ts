@@ -1,0 +1,71 @@
+// draw.io locale codes are short (zh, pt-br, ...), while GenOffice passes
+// tags like zh-CN. Keep the mapping here so the iframe always follows the
+// shell language instead of falling back to English.
+const DRAWIO_LANGUAGES = new Set([
+  'am',
+  'ar',
+  'bg',
+  'bn',
+  'bs',
+  'ca',
+  'cs',
+  'da',
+  'de',
+  'el',
+  'en',
+  'eo',
+  'es',
+  'et',
+  'eu',
+  'fa',
+  'fi',
+  'fil',
+  'fr',
+  'gl',
+  'gu',
+  'he',
+  'hi',
+  'hr',
+  'hu',
+  'id',
+  'it',
+  'ja',
+  'kl',
+  'kn',
+  'ko',
+  'lt',
+  'lv',
+  'ml',
+  'mr',
+  'ms',
+  'my',
+  'nl',
+  'no',
+  'pl',
+  'pt',
+  'pt-br',
+  'ro',
+  'ru',
+  'si',
+  'sk',
+  'sl',
+  'sr',
+  'sv',
+  'sw',
+  'ta',
+  'te',
+  'th',
+  'tr',
+  'uk',
+  'vi',
+  'zh',
+  'zh-tw',
+])
+
+export function drawioLanguage(language: string): string {
+  const lower = language.replace(/_/g, '-').toLowerCase()
+  if (lower.startsWith('zh')) return lower.includes('tw') || lower.includes('hk') ? 'zh-tw' : 'zh'
+  const base = lower.split('-')[0]
+  if (base === 'pt') return 'pt-br'
+  return DRAWIO_LANGUAGES.has(base) ? base : 'en'
+}

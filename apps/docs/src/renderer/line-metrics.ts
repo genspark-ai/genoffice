@@ -784,7 +784,9 @@ export function symbolFallbackKind(
 ): SymbolFallback | null {
   const ch = String.fromCodePoint(cp)
   if (EMOJI_PRESENTATION_RE.test(ch)) return 'emoji'
-  const pictograph = PICTOGRAPH_RE.test(ch)
+  // Word draws BLACK STAR with Segoe UI Symbol. Unicode 16 still classified
+  // it as Extended_Pictographic, so exclude it on runtimes with older tables.
+  const pictograph = cp !== 0x2605 && PICTOGRAPH_RE.test(ch)
   if (pictograph && nextCp === 0xfe0f) return 'emoji'
   // ballot boxes: Segoe UI Symbol with or without a declared face (probe 2026-11-07)
   if (cp >= 0x2610 && cp <= 0x2612) return 'segoe'

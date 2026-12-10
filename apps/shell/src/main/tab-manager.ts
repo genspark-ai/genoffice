@@ -1,4 +1,5 @@
 import { WHITEBOARD_NAME } from '../../../whiteboard/src/shared/name'
+import { DRAW_NAME } from '../../../draw/src/shared/name'
 import { basename, join } from 'node:path'
 import { realpathSync } from 'node:fs'
 import {
@@ -6,6 +7,7 @@ import {
   requestWhiteboardClose,
   whiteboardIsDirty,
 } from '../../../whiteboard/src/main/whiteboard-main'
+import { createDrawView, drawIsDirty, requestDrawClose } from '../../../draw/src/main/draw-main'
 import { app, BrowserWindow, shell, WebContentsView } from 'electron'
 import type { Rectangle, WebContents } from 'electron'
 
@@ -329,6 +331,8 @@ export class TabManager {
         return htmlIsDirty(wc.id)
       case 'whiteboard':
         return whiteboardIsDirty(wc.id)
+      case 'draw':
+        return drawIsDirty(wc.id)
       case 'slides':
         return slidesIsDirty(wc.id)
       case 'docs':
@@ -527,6 +531,42 @@ export class TabManager {
   dirtyWhiteboardTabs(): Array<{ id: string; webContents: WebContents }> {
     return this.tabs.flatMap((tab) =>
       tab.kind === 'whiteboard' && tab.view && whiteboardIsDirty(tab.view.webContents.id)
+        ? [{ id: tab.id, webContents: tab.view.webContents }]
+        : [],
+    )
+  }
+
+  openDrawTab(openPath?: string, folder?: string): string {
+    const view = createDrawView(openPath, folder)
+    const id = `t${this.nextId++}`
+    this.shellWindow.contentView.addChildView(view)
+    view.setVisible(false)
+    this.tabs.push({
+      id,
+      lastActiveAt: Date.now(),
+      kind: 'draw',
+      view,
+      title: openPath ? basename(openPath) : this.untitled('draw', DRAW_NAME),
+      filePath: openPath,
+    })
+    this.activateTab(id)
+    return id
+  }
+
+  activeDrawTab() {
+    const tab = this.tabs.find((item) => item.id === this.activeId)
+    return tab?.kind === 'draw' && tab.view
+      ? { id: tab.id, webContents: tab.view.webContents, filePath: tab.filePath }
+      : undefined
+  }
+
+  findDrawTabByPath(path: string): string | undefined {
+    return this.findTabOfKindByPath('draw', path)
+  }
+
+  dirtyDrawTabs(): Array<{ id: string; webContents: WebContents }> {
+    return this.tabs.flatMap((tab) =>
+      tab.kind === 'draw' && tab.view && drawIsDirty(tab.view.webContents.id)
         ? [{ id: tab.id, webContents: tab.view.webContents }]
         : [],
     )
@@ -761,7 +801,9 @@ export class TabManager {
                 ? requestSlidesClose
                 : tab.kind === 'whiteboard' && whiteboardIsDirty(tab.view.webContents.id)
                   ? requestWhiteboardClose
-                  : null)
+                  : tab.kind === 'draw' && drawIsDirty(tab.view.webContents.id)
+                    ? requestDrawClose
+                    : null)
     // docs dirty state lives in the renderer and needs an async query; skip the guard when clean (avoids a flash activation)
     if (!closeGuard && tab.kind === 'docs' && tab.view) {
       this.closingIds.add(id)
@@ -1110,6 +1152,8 @@ function createViewFor(kind: TabKind, filePath: string | undefined): WebContents
       return createHtmlView(filePath)
     case 'whiteboard':
       return createWhiteboardView(filePath)
+    case 'draw':
+      return createDrawView(filePath)
     default:
       return null
   }

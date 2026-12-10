@@ -47,6 +47,9 @@ const mac = process.platform === 'darwin'
 // With Office for Mac installed, its private DFonts (real Yu Gothic/Malgun/MingLiU…) win over
 // same-script substitution — the assertions accept either the real family or the substitute.
 const office = existsSync('/Applications/Microsoft PowerPoint.app/Contents/Resources/DFonts')
+// macOS can supply the plain YuGothic family in its own downloadable font
+// catalog, independently of Office. Some installations only have Hiragino.
+const macJapaneseSans = /^(?:YuGothic|Hiragino Sans)$/
 
 describe.runIf(mac)(
   'Japanese/Korean/Traditional-Chinese font substitution (macOS system fonts)',
@@ -54,7 +57,7 @@ describe.runIf(mac)(
     const m = createSystemFontMetrics()
 
     it('Japanese font requests resolve to matching system faces', () => {
-      const yuSans = office ? /^Yu Gothic/ : /^Hiragino Sans$/
+      const yuSans = office ? /^Yu Gothic/ : macJapaneseSans
       expect(m.displayFamily!(style('游ゴシック'))).toMatch(yuSans)
       expect(m.displayFamily!(style('Yu Gothic'))).toMatch(yuSans)
       expect(m.displayFamily!(style('メイリオ'))).toMatch(office ? /Meiryo/ : /^Hiragino Sans$/)
@@ -69,9 +72,11 @@ describe.runIf(mac)(
 
     it('a missing Japanese sans substitutes to the plain Yu Gothic face, not the narrow-kana UI face', () => {
       const fam = m.displayFamily!(style('BIZ UDPGothic'))
-      expect(fam).toMatch(office ? /^Yu Gothic( Medium)?$|^Hiragino Sans$/ : /^Hiragino Sans$/)
+      expect(fam).toMatch(office ? /^(?:Yu Gothic(?: Medium)?|Hiragino Sans)$/ : macJapaneseSans)
       expect(fam).not.toMatch(/UI/)
-      expect(m.displayFamily!(style('Yu Gothic UI'))).toMatch(office ? /Yu Gothic UI/ : /Hiragino/)
+      expect(m.displayFamily!(style('Yu Gothic UI'))).toMatch(
+        office ? /Yu Gothic UI/ : macJapaneseSans,
+      )
     })
 
     it('SinoType (ST*) families resolve to the matching macOS faces, not Calibri', () => {

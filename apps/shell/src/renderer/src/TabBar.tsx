@@ -149,6 +149,7 @@ const KIND_ICON: Record<TabSummary['kind'], ReactElement> = {
   markdown: <MarkdownIcon />,
   html: <HtmlIcon />,
   whiteboard: <FileBadge ext="whiteboard" size={18} />,
+  draw: <FileBadge ext="draw" size={18} />,
   help: <HelpIcon />,
 }
 

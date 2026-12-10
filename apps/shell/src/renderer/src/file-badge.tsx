@@ -4,6 +4,7 @@ import iconPptx from './assets/file-pptx.svg'
 import iconPdf from './assets/file-pdf.svg'
 import iconMd from './assets/file-md.svg'
 import iconWhiteboard from './assets/file-whiteboard.svg'
+import iconDraw from './assets/file-draw.svg'
 import iconHtml from './assets/file-html.svg'
 
 const FILE_ICONS: Record<string, string> = {
@@ -24,6 +25,7 @@ const FILE_ICONS: Record<string, string> = {
   markdown: iconMd,
   html: iconHtml,
   whiteboard: iconWhiteboard,
+  draw: iconDraw,
   htm: iconHtml,
 }
 

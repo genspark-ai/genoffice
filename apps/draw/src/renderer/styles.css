@@ -1,0 +1,607 @@
+@import '@genoffice/ui/tokens.css';
+@import '@genoffice/ui/genspark-panel.css';
+@import '@genoffice/ui/ai-model-picker.css';
+@import '@genoffice/ui/ai-panel-prefs.css';
+
+:root {
+  color-scheme: light;
+  font:
+    13px 'Noto Sans',
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+
+  --accent: #0869d6;
+  --accent-dark: #0754ad;
+  --on-accent: #fff;
+  --accent-soft: #e5efff;
+  --draw-canvas: #f7f8fa;
+  --draw-hover: #eef3fb;
+  --draw-segment: #e9edf3;
+  --shadow: rgb(15 23 42 / 10%);
+  --draw-brand-start: #f08705;
+  --draw-brand-mid: #e0447b;
+  --draw-brand-end: #7b45e6;
+  --draw-dirty: #e8a106;
+  --draw-editor-bg: #ffffff;
+  --draw-modal-shadow: 0 22px 60px rgb(0 0 0 / 32%);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --accent: #7cbbff;
+  --accent-dark: #a8d2ff;
+  --on-accent: #152035;
+  --accent-soft: #263e60;
+  --draw-canvas: #161d27;
+  --draw-hover: #253142;
+  --draw-segment: #202a38;
+  --shadow: rgb(0 0 0 / 28%);
+  --draw-editor-bg: #121212;
+  --draw-modal-shadow: 0 22px 60px rgb(0 0 0 / 50%);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+
+    --accent: #7cbbff;
+    --accent-dark: #a8d2ff;
+    --on-accent: #152035;
+    --accent-soft: #263e60;
+    --draw-canvas: #161d27;
+    --draw-hover: #253142;
+    --draw-segment: #202a38;
+    --shadow: rgb(0 0 0 / 28%);
+    --draw-editor-bg: #121212;
+    --draw-modal-shadow: 0 22px 60px rgb(0 0 0 / 50%);
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  margin: 0;
+  background: var(--draw-canvas);
+  color: var(--text);
+  overflow: hidden;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.draw-app {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.draw-header {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 62px;
+  padding: 9px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.draw-brand {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 10px;
+  color: var(--on-accent);
+  background: linear-gradient(
+    140deg,
+    var(--draw-brand-start),
+    var(--draw-brand-mid) 55%,
+    var(--draw-brand-end)
+  );
+}
+
+.draw-heading {
+  min-width: 0;
+}
+.draw-title {
+  display: block;
+  width: min(34vw, 340px);
+  min-width: 60px;
+  padding: 3px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 15px;
+  font-weight: 650;
+}
+.draw-title:hover,
+.draw-title:focus {
+  border-color: var(--border);
+}
+.draw-subtitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 7px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+.draw-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.draw-state::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-tertiary);
+}
+.draw-state[data-dirty='true']::before {
+  background: var(--draw-dirty);
+}
+.draw-state[data-dirty='false']::before {
+  background: var(--success);
+}
+
+.draw-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.draw-mode {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--draw-segment);
+}
+.draw-mode button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--text-secondary);
+}
+.draw-mode button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--surface);
+  box-shadow: 0 1px 3px var(--shadow);
+}
+.draw-mode .stale-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--draw-dirty);
+}
+
+.icon-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--text-secondary);
+}
+.icon-btn:hover {
+  background: var(--draw-hover);
+  color: var(--text);
+}
+.icon-btn[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.icon-btn.primary {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+.icon-btn.primary:hover {
+  background: var(--accent-dark);
+}
+.toolbar-sep {
+  width: 1px;
+  height: 22px;
+  background: var(--border);
+}
+
+.draw-menu-wrap {
+  position: relative;
+}
+.draw-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  min-width: 210px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 14px 34px var(--shadow);
+}
+.draw-menu button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  text-align: left;
+  font-size: 12.5px;
+}
+.draw-menu button:hover {
+  background: var(--draw-hover);
+}
+.draw-menu .hint {
+  padding: 4px 10px 6px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+}
+
+.draw-commandbar {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 3px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.draw-cmd {
+  position: relative;
+}
+.draw-cmd-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+.draw-cmd-btn:hover,
+.draw-cmd-btn[aria-expanded='true'] {
+  color: var(--text);
+  background: var(--draw-hover);
+}
+.draw-cmd-menu {
+  top: calc(100% + 4px);
+  right: auto;
+  left: 0;
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
+}
+.draw-cmd-menu button {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  text-align: start;
+}
+.draw-cmd-check {
+  display: grid;
+  height: 16px;
+  place-items: center;
+  color: var(--accent);
+}
+.draw-cmd-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border);
+}
+.draw-ai .ai-stream-counts {
+  margin-top: 6px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+}
+.draw-ai .ai-stream-stopped {
+  margin-top: 8px;
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+}
+
+.draw-stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--draw-canvas);
+}
+
+.draw-editor {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  background: var(--draw-editor-bg);
+}
+
+.drawio-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: var(--draw-editor-bg);
+}
+
+.excalidraw-host {
+  position: absolute;
+  inset: 0;
+}
+.excalidraw-host .excalidraw {
+  --default-button-size: 2rem;
+}
+
+.draw-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--text-tertiary);
+  pointer-events: none;
+}
+
+.draw-banner {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  z-index: 4;
+  display: flex;
+  max-width: min(680px, 86%);
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  transform: translateX(-50%);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 10px 28px var(--shadow);
+  font-size: 12px;
+}
+.draw-banner[data-kind='error'] {
+  border-color: var(--danger-border);
+  color: var(--danger);
+}
+.draw-banner ul {
+  margin: 0;
+  padding-left: 16px;
+}
+.draw-banner button {
+  margin-left: auto;
+  color: var(--text-tertiary);
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--color-bg-overlay);
+}
+.modal-card {
+  width: min(460px, 100%);
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--draw-modal-shadow);
+}
+.modal-card h2 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+.modal-card p {
+  margin: 0 0 16px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  font-size: 12.5px;
+}
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.modal-actions button {
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 12.5px;
+}
+.modal-actions button:hover {
+  background: var(--draw-hover);
+}
+.modal-actions button.primary {
+  border-color: transparent;
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
+.modal-card.mermaid-card {
+  width: min(640px, 100%);
+}
+.mermaid-input {
+  width: 100%;
+  min-height: 230px;
+  resize: vertical;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.mermaid-input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.mermaid-error {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--danger-border);
+  border-radius: 8px;
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.ai-panel.draw-ai {
+  order: 1;
+  width: clamp(280px, 30vw, 360px);
+  max-width: calc(100% - 200px);
+  min-height: 0;
+}
+.ai-panel.draw-ai[hidden] {
+  display: none;
+}
+.ai-panel.draw-ai[data-side='left'] {
+  order: -1;
+}
+.draw-ai .ai-header-btn > svg {
+  width: 16px;
+  height: 16px;
+}
+.draw-ai-insert {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--accent);
+}
+.draw-ai-insert:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+.draw-ai-context {
+  min-width: 0;
+  max-width: 47%;
+  padding: 4px 6px;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-30);
+  background: var(--color-bg-page);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.load-error {
+  display: grid;
+  place-content: center;
+  gap: 8px;
+  height: 100%;
+  padding: 32px;
+  text-align: center;
+}
+.load-error h1 {
+  font-size: 18px;
+}
+.load-error p {
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+@media (max-width: 860px) {
+  .draw-title {
+    width: 32vw;
+  }
+  .draw-subtitle {
+    display: none;
+  }
+  .draw-mode button span {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .ai-panel.draw-ai {
+    width: clamp(210px, 46vw, 300px);
+    max-width: calc(100% - 180px);
+  }
+}
+
+.draw-app[data-editor='drawio'] .draw-header {
+  min-height: 52px;
+  padding-block: 5px;
+}
+
+.draw-app[data-editor='drawio'] .draw-brand {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--accent);
+}
+
+.draw-commandbar {
+  padding-block: 2px;
+  background: var(--draw-canvas);
+}
+
+.draw-commandbar .draw-cmd-btn {
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .draw-app[data-editor='drawio'] .draw-header {
+    gap: 5px;
+    padding-inline: 8px;
+  }
+  .draw-app[data-editor='drawio'] .draw-toolbar {
+    gap: 3px;
+  }
+  .draw-app[data-editor='drawio'] .draw-mode button {
+    padding-inline: 6px;
+  }
+  .draw-app[data-editor='drawio'] .draw-mode button span {
+    display: none;
+  }
+  .draw-commandbar {
+    padding-inline: 4px;
+  }
+  .draw-commandbar .draw-cmd-btn {
+    gap: 0;
+    padding-inline: 5px;
+  }
+}

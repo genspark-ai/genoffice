@@ -641,8 +641,17 @@ describe('moveOnDisk across volumes', () => {
     expect(modeOf(join(to, 'sub', 'locked'))).toBe(0o555)
     // Emptying a read-only source folder is refused to anyone but root, on a
     // local disk too; the complete copy at the destination stays.
-    if (process.getuid?.() === 0) expect(failure).toBeUndefined()
-    else expect(failure).toEqual(expect.objectContaining({ code: 'EACCES' }))
+    if (process.getuid?.() === 0) {
+      expect(failure).toBeUndefined()
+      expect(existsSync(folder)).toBe(false)
+    } else {
+      // On macOS, recursive rm can surface the parent rmdir's ENOTEMPTY
+      // after failing to unlink the files in the protected child.
+      const codes = process.platform === 'darwin' ? ['EACCES', 'ENOTEMPTY'] : ['EACCES']
+      expect(codes).toContain((failure as NodeJS.ErrnoException | undefined)?.code)
+      expect(readFileSync(join(readOnly, 'e.txt'), 'utf8')).toBe('epsilon')
+      expect(readFileSync(join(readOnly, 'f.txt'), 'utf8')).toBe('phi')
+    }
   })
 
   posixOnly('rolls back a part-way failure inside a read-only folder', () => {

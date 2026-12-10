@@ -168,6 +168,26 @@ vi.mock('../../html/src/main/html-main', () => ({
   requestHtmlClose: (...args: unknown[]) => requestHtmlClose(...(args as [])),
 }))
 
+const createWhiteboardView = vi.fn(() => makeFakeView())
+const whiteboardIsDirty = vi.fn(() => false)
+const requestWhiteboardClose = vi.fn(() => Promise.resolve(true))
+
+vi.mock('../../whiteboard/src/main/whiteboard-main', () => ({
+  createWhiteboardView: (...args: unknown[]) => createWhiteboardView(...(args as [])),
+  whiteboardIsDirty: (...args: unknown[]) => whiteboardIsDirty(...(args as [])),
+  requestWhiteboardClose: (...args: unknown[]) => requestWhiteboardClose(...(args as [])),
+}))
+
+const createDrawView = vi.fn(() => makeFakeView())
+const drawIsDirty = vi.fn(() => false)
+const requestDrawClose = vi.fn(() => Promise.resolve(true))
+
+vi.mock('../../draw/src/main/draw-main', () => ({
+  createDrawView: (...args: unknown[]) => createDrawView(...(args as [])),
+  drawIsDirty: (...args: unknown[]) => drawIsDirty(...(args as [])),
+  requestDrawClose: (...args: unknown[]) => requestDrawClose(...(args as [])),
+}))
+
 import { TabManager } from '../src/main/tab-manager'
 import type { TabKind } from '../src/shared/tabs-api'
 
@@ -792,6 +812,24 @@ describe('file path bookkeeping', () => {
       open: () => {
         manager.openHtmlTab('/tmp/one.html')
         return lastCreatedView(createHtmlView)
+      },
+    },
+    {
+      kind: 'whiteboard',
+      file: '/tmp/one.whiteboard',
+      renamed: '/tmp/two.whiteboard',
+      open: () => {
+        manager.openWhiteboardTab('/tmp/one.whiteboard')
+        return lastCreatedView(createWhiteboardView)
+      },
+    },
+    {
+      kind: 'draw',
+      file: '/tmp/one.draw',
+      renamed: '/tmp/two.draw',
+      open: () => {
+        manager.openDrawTab('/tmp/one.draw')
+        return lastCreatedView(createDrawView)
       },
     },
   ]

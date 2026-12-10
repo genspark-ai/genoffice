@@ -25,6 +25,7 @@ import {
   whiteboardIsDirty,
   requestWhiteboardClose,
 } from '../../../whiteboard/src/main/whiteboard-main'
+import { drawIsDirty, requestDrawClose } from '../../../draw/src/main/draw-main'
 import { htmlIsDirty, requestHtmlClose } from '../../../html/src/main/html-main'
 import { canonicalPath } from './tab-manager'
 import type { DetachedTab } from './tab-manager'
@@ -124,6 +125,7 @@ const DEFAULT_SIZE: Record<string, { width: number; height: number }> = {
   markdown: { width: 1200, height: 850 },
   html: { width: 1200, height: 850 },
   whiteboard: { width: 1200, height: 850 },
+  draw: { width: 1360, height: 900 },
 }
 
 /** where the pointer sits inside a freshly torn-off window's title bar */
@@ -280,6 +282,8 @@ async function detachedIsDirty(rec: DetachedRecord): Promise<boolean> {
       return htmlIsDirty(wc.id)
     case 'whiteboard':
       return whiteboardIsDirty(wc.id)
+    case 'draw':
+      return drawIsDirty(wc.id)
     default:
       return false
   }
@@ -306,6 +310,8 @@ async function confirmDetachedClose(rec: DetachedRecord): Promise<boolean> {
       return requestHtmlClose(wc, win)
     case 'whiteboard':
       return requestWhiteboardClose(wc, win)
+    case 'draw':
+      return requestDrawClose(wc, win)
     default:
       return true
   }
