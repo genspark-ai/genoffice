@@ -36,7 +36,7 @@ export function AiSelectionAsk({
     width: number
     height: number
   } | null>(null)
-  const triggerRef = useRef<HTMLButtonElement>(null)
+  const triggerRef = useRef<HTMLDivElement>(null)
   const boxRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const ime = useImeEnterGuard()
@@ -66,26 +66,34 @@ export function AiSelectionAsk({
   if (!open) {
     if (!showAskTrigger) return null
     return (
-      <button
+      <div
         ref={triggerRef}
-        type="button"
-        className="ai-ask-trigger"
+        className="ai-ask-entry"
         style={{
           left: triggerPlacement?.position.left ?? anchor.pointer.x,
           top: triggerPlacement?.position.top ?? anchor.pointer.y,
           visibility: triggerPlacement ? 'visible' : 'hidden',
         }}
         onMouseDown={(event) => event.preventDefault()}
-        onClick={() => setOpen(true)}
       >
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" aria-hidden>
-          <path
-            d="M12 3l1.7 4.6L18 9.3l-4.3 1.7L12 15.6l-1.7-4.6L6 9.3l4.3-1.7L12 3zM19 15l.85 2.3L22 18.15l-2.15.85L19 21.3l-.85-2.3-2.15-.85 2.15-.85L19 15z"
-            fill="currentColor"
-          />
-        </svg>
-        {askLabel}
-      </button>
+        <button type="button" className="ai-ask-trigger" onClick={() => setOpen(true)}>
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" aria-hidden>
+            <path
+              d="M12 3l1.7 4.6L18 9.3l-4.3 1.7L12 15.6l-1.7-4.6L6 9.3l4.3-1.7L12 3zM19 15l.85 2.3L22 18.15l-2.15.85L19 21.3l-.85-2.3-2.15-.85 2.15-.85L19 15z"
+              fill="currentColor"
+            />
+          </svg>
+          {askLabel}
+        </button>
+        <button
+          type="button"
+          className="ai-ask-dismiss"
+          aria-label={t('appClose')}
+          onClick={onDismiss}
+        >
+          ×
+        </button>
+      </div>
     )
   }
 
