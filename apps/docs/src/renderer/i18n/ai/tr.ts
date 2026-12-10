@@ -21,6 +21,12 @@ export const tr = {
   aiScopeSelectionTip:
     'Yeniden yazma istekleri varsayılan olarak seçime uygulanır; önizlemek için tıklayın',
   aiScopeClearTitle: 'Seçim kapsamını temizle',
+  aiScopeOnly: 'Yalnızca seçim',
+  aiScopeOnlyOnTitle:
+    'Yalnızca seçim açık: yalnızca seçim gönderilir, belgenin geri kalanı ve önceki mesajlar gönderilmez ve yalnızca seçim değiştirilebilir',
+  aiScopeOnlyOffTitle:
+    'Yalnızca seçimi gönder: belgenin geri kalanı ve önceki mesajlar olmadan; değişiklikler seçimin içinde kalır',
+  aiScopeOnlyQuote: 'Yalnızca seçim: {words} sözcük',
   aiAskBtn: "AI'ya Sor",
   aiAskTitle: "Seçim hakkında AI'ya sor",
   aiAskEditTitle: 'Sıradaki bu talimatı düzenle',
@@ -154,6 +160,7 @@ export const tr = {
   aiPartialAdopt: 'Tut',
   aiPartialDiscard: 'At',
   aiSumProtectedBlocked: 'Uygulanmadı: belge, düzenlenebilir alanların dışında korumalı',
+  aiSumScopeBlocked: 'Uygulanmadı: seçimin dışında',
   aiSumInsertedBlocks: '{count} blok eklendi',
   aiSumCreateDocument: 'Yeni belge oluştur',
   aiSumCreatedDocument: '{name} oluşturuldu',

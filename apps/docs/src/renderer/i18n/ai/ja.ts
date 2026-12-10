@@ -20,6 +20,12 @@ export const ja = {
   aiScopeSelection: '選択中: {words} 文字',
   aiScopeSelectionTip: '書き換え系の指示は既定で選択範囲にのみ適用されます。クリックでプレビュー',
   aiScopeClearTitle: '選択範囲を解除',
+  aiScopeOnly: '選択範囲のみ',
+  aiScopeOnlyOnTitle:
+    '選択範囲のみ: 選択範囲だけを送信し、文書の他の部分やこれまでのメッセージは含めません。変更できるのも選択範囲だけです',
+  aiScopeOnlyOffTitle:
+    '選択範囲だけを送信: 文書の他の部分やこれまでのメッセージは含めず、変更は選択範囲内に限られます',
+  aiScopeOnlyQuote: '選択範囲のみ: {words} 語',
   aiAskBtn: 'AI に修正依頼',
   aiAskTitle: '選択範囲への修正を依頼',
   aiAskEditTitle: 'この修正指示を編集',
@@ -156,6 +162,7 @@ export const ja = {
   aiPartialAdopt: '採用',
   aiPartialDiscard: '破棄',
   aiSumProtectedBlocked: '適用されませんでした: 文書は編集可能な範囲以外が保護されています',
+  aiSumScopeBlocked: '未適用: 選択範囲外',
   aiSumInsertedBlocks: '{count} 個のブロックを挿入',
   aiSumCreateDocument: '新規ドキュメントを作成',
   aiSumCreatedDocument: '{name} を作成しました',

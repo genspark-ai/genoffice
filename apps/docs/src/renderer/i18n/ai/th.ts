@@ -20,6 +20,12 @@ export const th = {
   aiScopeSelection: 'เลือกแล้ว {words} คำ',
   aiScopeSelectionTip: 'คำสั่งเขียนใหม่จะมีผลกับส่วนที่เลือกโดยค่าเริ่มต้น คลิกเพื่อดูตัวอย่าง',
   aiScopeClearTitle: 'ยกเลิกขอบเขตที่เลือก',
+  aiScopeOnly: 'เฉพาะส่วนที่เลือก',
+  aiScopeOnlyOnTitle:
+    'เปิดเฉพาะส่วนที่เลือกอยู่: ส่งเฉพาะส่วนที่เลือก โดยไม่มีส่วนอื่นของเอกสารหรือข้อความก่อนหน้า และแก้ไขได้เฉพาะส่วนนั้น',
+  aiScopeOnlyOffTitle:
+    'ส่งเฉพาะส่วนที่เลือก: ไม่มีส่วนอื่นของเอกสารหรือข้อความก่อนหน้า และการแก้ไขอยู่ภายในส่วนที่เลือก',
+  aiScopeOnlyQuote: 'เฉพาะส่วนที่เลือก: {words} คำ',
   aiAskBtn: 'ถาม AI',
   aiAskTitle: 'ขอแก้ไขส่วนที่เลือก',
   aiAskEditTitle: 'แก้ไขคำสั่งที่อยู่ในคิว',
@@ -153,6 +159,7 @@ export const th = {
   aiPartialAdopt: 'เก็บไว้',
   aiPartialDiscard: 'ทิ้ง',
   aiSumProtectedBlocked: 'ไม่ได้นำไปใช้: เอกสารได้รับการป้องกันนอกพื้นที่ที่แก้ไขได้',
+  aiSumScopeBlocked: 'ไม่ได้ใช้: อยู่นอกส่วนที่เลือก',
   aiSumInsertedBlocks: 'แทรก {count} บล็อก',
   aiSumCreateDocument: 'สร้างเอกสารใหม่',
   aiSumCreatedDocument: 'สร้าง {name} แล้ว',
