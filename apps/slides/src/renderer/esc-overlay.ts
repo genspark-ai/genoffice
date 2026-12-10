@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 
 // Overlays that consume Escape from their own window listeners register here so
 // the global shortcut handler (attached first, so it cannot see their
@@ -14,7 +14,9 @@ export function useEscOverlay(open: boolean, onEscape?: () => void): void {
   useEffect(() => {
     cb.current = onEscape
   }, [onEscape])
-  useEffect(() => {
+  // at commit, not after the first paint: Escape pressed on an overlay that has just
+  // appeared must already find it here, or the global shortcuts act on what is under it
+  useLayoutEffect(() => {
     if (!open) return
     const self = {}
     stack.push(self)

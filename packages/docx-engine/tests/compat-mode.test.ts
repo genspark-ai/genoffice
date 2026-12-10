@@ -70,6 +70,51 @@ describe('parseCompatibilityMode', () => {
     ).toBeUndefined()
   })
 
+  it('reads useWord2013TrackBottomHyphenation and allowHyphenationAtTrackBottom', async () => {
+    const parsed = async (compat: string) =>
+      parseDocx(
+        await buildDocx({
+          bodyXml: '<w:p><w:r><w:t>x</w:t></w:r></w:p>',
+          extraParts: [
+            {
+              path: 'word/settings.xml',
+              xml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings ${SETTINGS_NS}><w:compat>${compat}</w:compat></w:settings>`,
+              contentType:
+                'application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml',
+            },
+          ],
+        }),
+      )
+    expect(
+      (
+        await parsed(
+          `<w:compatSetting w:name="useWord2013TrackBottomHyphenation" ${URI} w:val="1"/>`,
+        )
+      ).trackBottomHyphenation,
+    ).toBe(true)
+    expect(
+      (
+        await parsed(
+          `<w:compatSetting w:val="0" w:name="useWord2013TrackBottomHyphenation" ${URI}/>`,
+        )
+      ).trackBottomHyphenation,
+    ).toBeUndefined()
+    // [MS-DOCX] 2.3.8: absent counts as true; 2.3.7: allowHyphenationAtTrackBottom overrides it
+    expect((await parsed('')).trackBottomHyphenation).toBe(true)
+    expect(
+      (
+        await parsed(
+          `<w:compatSetting w:name="allowHyphenationAtTrackBottom" ${URI} w:val="1"/>` +
+            `<w:compatSetting w:name="useWord2013TrackBottomHyphenation" ${URI} w:val="1"/>`,
+        )
+      ).trackBottomHyphenation,
+    ).toBeUndefined()
+    expect(
+      (await parsed(`<w:compatSetting w:name="allowHyphenationAtTrackBottom" ${URI} w:val="0"/>`))
+        .trackBottomHyphenation,
+    ).toBe(true)
+  })
+
   it('ignores other settings and defaults to 0', async () => {
     expect(
       await compatOf(

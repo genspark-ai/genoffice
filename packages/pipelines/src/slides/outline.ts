@@ -38,6 +38,8 @@ export interface OutlinePage {
   layout: string
   brief: string
   image_queries: string[]
+  /** Pictures to generate, one description each; only planned where generating is available */
+  image_prompts?: string[]
 }
 
 export interface DeckOutline {
@@ -64,6 +66,8 @@ const MIN_BRIEF = 40
 const MAX_OUTLINE_RAW_CHARS = 512_000
 /** Per-page image query budget; extras are dropped with a warning. */
 const MAX_IMAGE_QUERIES_PER_PAGE = 8
+/** Generating is slow and paid for; a page built on one picture needs one, a pair two. */
+export const MAX_GENERATED_PICTURES_PER_PAGE = 2
 
 export function parseOutline(
   raw: string,
@@ -142,10 +146,9 @@ function normalizePage(raw: unknown, i: number, issues: OutlineIssue[]): Outline
   const warn = (message: string) => issues.push({ page: i, level: 'warning', message })
 
   if (!title) err('"title" is missing')
-  // The four types and the library are the usual vocabulary, not a closed list.
+  // The type is the author's word; the library is kept by the types it was written for.
   const known = (PAGE_TYPES as readonly string[]).includes(type)
-  if (!type) err(`"type" is missing: usually one of ${PAGE_TYPES.join(', ')}`)
-  else if (!known) warn(`"type" ${type} is not one of the usual ${PAGE_TYPES.join(', ')}`)
+  if (!type) err('"type" is missing: the kind of page, in a word')
   if (!layout) err('"layout" is missing: a short name for how the page is composed')
   else if (known && !LAYOUT_VARIANTS[type as PageType].includes(layout)) {
     warn(`"layout" ${layout} is not in the ${type} library; fine when none of them fits`)
@@ -179,7 +182,29 @@ function normalizePage(raw: unknown, i: number, issues: OutlineIssue[]): Outline
     }
     image_queries.push(s)
   }
-  return { title, type, layout, brief, image_queries }
+  const image_prompts = generatedPicturePrompts(p)
+  if (p.image_prompts !== undefined && !Array.isArray(p.image_prompts))
+    err('"image_prompts" must be an array: one description per picture to generate')
+  else if (Array.isArray(p.image_prompts) && p.image_prompts.length > image_prompts.length)
+    warn(
+      `"image_prompts" takes at most ${MAX_GENERATED_PICTURES_PER_PAGE} non-empty descriptions per page; extras dropped`,
+    )
+  return {
+    title,
+    type,
+    layout,
+    brief,
+    image_queries,
+    ...(image_prompts.length ? { image_prompts } : {}),
+  }
+}
+
+/** The pictures a planned page asks to have generated, as the pipeline will make them. */
+export function generatedPicturePrompts(page: { image_prompts?: unknown }): string[] {
+  if (!Array.isArray(page.image_prompts)) return []
+  return page.image_prompts
+    .flatMap((q) => (typeof q === 'string' && q.trim() ? [q.trim()] : []))
+    .slice(0, MAX_GENERATED_PICTURES_PER_PAGE)
 }
 
 function checkDeck(pages: OutlinePage[], issues: OutlineIssue[]): void {
@@ -192,7 +217,7 @@ function checkDeck(pages: OutlinePage[], issues: OutlineIssue[]): void {
   }
   const body = pages
     .map((p, i) => ({ p, i }))
-    .filter(({ p }) => p.type === 'content' || p.type === 'data')
+    .filter(({ p }) => p.type !== 'cover' && p.type !== 'closing')
   for (let k = 1; k < body.length; k++) {
     const prev = body[k - 1]!
     const cur = body[k]!

@@ -86,8 +86,9 @@ export const de = {
   dlgQueriesKindOther: 'Datenverbindung',
   dlgQueriesLoaded: '{rows} Zeilen → {target}',
   dlgQueriesConnectionOnly: 'Nur Verbindung',
+  dlgQueriesRefresh: 'Aktualisieren',
   dlgQueriesNote:
-    'Das Aktualisieren von Abfragen wird noch nicht unterstützt. Sie bleiben in der Datei erhalten, sodass Excel sie weiterhin aktualisieren kann; angezeigt werden die zuletzt gespeicherten Ergebnisse.',
+    'Abfragen, die hier nicht aktualisiert werden können, bleiben in der Datei erhalten, sodass Excel sie weiterhin aktualisieren kann.',
   dlgQueriesGoHint: 'Klicken, um die geladenen Zeilen auszuwählen',
   dlgQueriesError: 'Die Verbindungen der Arbeitsmappe konnten nicht gelesen werden: {error}',
   dlgPasteSpecialTitle: 'Inhalte einfügen',
@@ -654,6 +655,7 @@ export const de = {
   dlgPrintCopies: 'Exemplare',
   dlgPrintCollate: 'Sortieren',
   dlgPrintDuplex: 'Beidseitig',
+  dlgPrintDuplexDefault: 'Druckerstandard',
   dlgPrintDuplexOff: 'Aus',
   dlgPrintDuplexLong: 'An langer Kante spiegeln',
   dlgPrintDuplexShort: 'An kurzer Kante spiegeln',

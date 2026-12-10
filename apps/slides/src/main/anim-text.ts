@@ -21,13 +21,41 @@ const DEFAULT_SIZE_PT = 18
 const textOf = (el: SlideElement): TextBody | undefined =>
   el.type === 'shape' || el.type === 'text' ? (el as { text?: TextBody }).text : undefined
 
-const findNode = (nodes: RenderNode[], id: string): RenderNode | undefined =>
-  nodes.find((n) => n.sourceId === id && !n.decoration)
+interface Found {
+  node: RenderNode
+  /** the node's flips with those of the groups above it: what the player sees when it draws a member */
+  flips: { flipH: boolean; flipV: boolean }
+}
 
-const alone = (slide: Slide, el: SlideElement): Slide => ({
+function findNode(
+  nodes: RenderNode[],
+  id: string,
+  flipH = false,
+  flipV = false,
+): Found | undefined {
+  for (const n of nodes) {
+    if (n.decoration) continue
+    const flips = { flipH: flipH !== !!n.box.flipH, flipV: flipV !== !!n.box.flipV }
+    if (n.sourceId === id) return { node: n, flips }
+    const below =
+      n.type === 'group' ? findNode(n.children, id, flips.flipH, flips.flipV) : undefined
+    if (below) return below
+  }
+  return undefined
+}
+
+/** A member is laid out inside its top-level group: the groups above it give it its size. */
+const swapMember = (top: SlideElement, el: SlideElement): SlideElement =>
+  top.id === el.id
+    ? el
+    : top.type === 'group'
+      ? { ...top, children: top.children.map((c) => swapMember(c, el)) }
+      : top
+
+const alone = (slide: Slide, el: SlideElement, top: SlideElement = el): Slide => ({
   ...slide,
   decorations: [],
-  elements: [el],
+  elements: [swapMember(top, el)],
 })
 
 export interface AnimBuild {
@@ -45,12 +73,14 @@ export function animBuildOf(
   paragraph: number | undefined,
   unit: 'letter' | 'word',
   render: (slide: Slide) => RenderSlide,
+  top?: SlideElement,
 ): AnimBuild {
   const none = { units: 0, steps: 0, body: false }
   if (!textOf(el)) return none
-  const node = findNode(render(alone(slide, el)).nodes, el.id) as ShapeRenderNode | undefined
-  if (!node) return none
-  const slots = buildSlots(buildPieceParagraphs(node.text, node.box, unit, paragraph), unit)
+  const found = findNode(render(alone(slide, el, top)).nodes, el.id)
+  if (!found) return none
+  const node = found.node as ShapeRenderNode
+  const slots = buildSlots(buildPieceParagraphs(node.text, found.flips, unit, paragraph), unit)
   return {
     units: slots.length,
     steps: slots[slots.length - 1] ?? 0,
@@ -115,6 +145,7 @@ export function animTextVariants(
   paragraph: number | undefined,
   styles: Style[],
   render: (slide: Slide) => RenderSlide,
+  top?: SlideElement,
 ): AnimTextVariant[] {
   const text = textOf(el)
   if (!text || !styles.length) return []
@@ -127,7 +158,8 @@ export function animTextVariants(
     )
     const restyledEl = { ...el, text: { ...text, paragraphs } } as SlideElement
     const laid = (
-      findNode(render(alone(slide, restyledEl)).nodes, el.id) as ShapeRenderNode | undefined
+      findNode(render(alone(slide, restyledEl, top)).nodes, el.id)?.node as
+        ShapeRenderNode | undefined
     )?.text
     if (!laid || laid.vert || laid.txWarp || laid.columns) return []
     out.push({ ...style, lines: laid.lines })

@@ -168,7 +168,10 @@ export function parseChartExXml(xml: string, theme?: Theme): ChartModel | null {
   // <cx:title/> with no rich text still renders as PowerPoint's placeholder title
   const title = space?.['cx:chart']?.['cx:title']
   if (title !== undefined) {
-    model.title = collectAT(title?.['cx:tx']).join('') || 'Chart Title'
+    const typed = collectAT(title?.['cx:tx']).join('')
+    model.title = typed || 'Chart Title'
+    // PowerPoint draws the placeholder title of these charts regular
+    if (!typed) model.titleBold = false
   }
   if (layoutId === 'sunburst' || layoutId === 'treemap') {
     model.sunburst = { levels: strLvls, sizes: values }

@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const hi = {
+  appImageZoomIn: 'ज़ूम इन',
+  appImageZoomOut: 'ज़ूम आउट',
+  appImageActualSize: 'वास्तविक आकार',
+  appImageFitWindow: 'विंडो में फ़िट करें',
+  appImageCloseEsc: 'बंद करें (Esc)',
   redactMenuLabel: 'चयन को AI से छिपाएँ',
   redactDialogDesc:
     'चुनी हुई सामग्री दस्तावेज़ और फ़ाइल में बनी रहती है; मॉडल को केवल नीचे वाला प्लेसहोल्डर दिखता है। नाम दें ताकि उसे पता चले कि यह किसका स्थान है।',
@@ -179,7 +184,6 @@ export const hi = {
     'स्क्रीन रिकॉर्डिंग अनुपलब्ध (अनुमति अस्वीकृत या चयन रद्द किया गया)',
   appStatusTransitionAll: 'संक्रमण सभी स्लाइड पर लागू किया गया',
   appStatusTransitionSet: 'संक्रमण सेट किया गया (PowerPoint स्लाइड शो में प्रभावी)',
-  appStatusAnimRemoved: 'चयनित आकृतियों से एनिमेशन हटाए गए',
   appStatusAnimSet:
     'एनिमेशन सेट किया गया (स्लाइड शो के दौरान चरण दर चरण चलता है; PowerPoint में भी काम करता है)',
   appStatusAnimAdded: 'एनिमेशन जोड़ा गया',
@@ -363,8 +367,17 @@ export const hi = {
   appCtxSetDefaultShape: 'डिफ़ॉल्ट आकृति के रूप में सेट करें',
   appCtxSetDefaultTextBox: 'डिफ़ॉल्ट टेक्स्ट बॉक्स शैली के रूप में सेट करें',
   appCtxViewAltText: 'वैकल्पिक पाठ देखें…',
+  appCtxViewPicture: 'चित्र देखें',
   appCtxChangeShape: 'आकृति बदलें…',
   appCtxEditPoints: 'बिंदु संपादित करें',
+  appCtxPathAddPoint: 'बिंदु जोड़ें',
+  appCtxPathDeletePoint: 'बिंदु हटाएँ',
+  appCtxPathOpen: 'पथ खोलें',
+  appCtxPathClose: 'पथ बंद करें',
+  appCtxPathSmoothPoint: 'स्मूथ बिंदु',
+  appCtxPathStraightPoint: 'सीधा बिंदु',
+  appCtxPathCornerPoint: 'कोना बिंदु',
+  appCtxPathExitEditPoint: 'बिंदु संपादन से बाहर निकलें',
   appCtxGroup: 'समूहित करें',
   appCtxSaveAsPicture: 'चित्र के रूप में सहेजें…',
   appStatusPictureSaved: 'चित्र {path} में सहेजा गया',

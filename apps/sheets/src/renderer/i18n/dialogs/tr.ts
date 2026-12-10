@@ -83,8 +83,9 @@ export const tr = {
   dlgQueriesKindOther: 'Veri bağlantısı',
   dlgQueriesLoaded: '{rows} satır → {target}',
   dlgQueriesConnectionOnly: 'Yalnızca bağlantı',
+  dlgQueriesRefresh: 'Yenile',
   dlgQueriesNote:
-    'Sorguları yenileme henüz desteklenmiyor. Sorgular dosyada korunur, bu nedenle Excel bunları yenileyebilir; gösterilen satırlar son kaydedilen sonuçlardır.',
+    'Burada yenilenemeyen sorgular dosyada tutulur; Excel bunları yine yenileyebilir.',
   dlgQueriesGoHint: 'Yüklenen satırları seçmek için tıklayın',
   dlgQueriesError: 'Çalışma kitabının bağlantıları okunamadı: {error}',
   dlgPasteSpecialTitle: 'Özel Yapıştır',
@@ -648,6 +649,7 @@ export const tr = {
   dlgPrintCopies: 'Kopya sayısı',
   dlgPrintCollate: 'Harmanla',
   dlgPrintDuplex: 'Çift taraflı',
+  dlgPrintDuplexDefault: 'Yazıcı varsayılanı',
   dlgPrintDuplexOff: 'Kapalı',
   dlgPrintDuplexLong: 'Uzun kenardan çevir',
   dlgPrintDuplexShort: 'Kısa kenardan çevir',

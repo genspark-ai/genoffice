@@ -8,6 +8,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./ai-panel-prefs": "./src/ai-panel-prefs.ts",
+    "./command-key": "./src/command-key.ts",
+    "./font-list": "./src/font-list.ts",
     "./measurement": "./src/measurement.ts",
     "./use-measurement-unit": "./src/use-measurement-unit.ts",
     "./tokens.css": "./src/tokens.css",

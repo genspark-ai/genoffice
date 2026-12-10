@@ -7,6 +7,7 @@ import {
   buildSteps,
   computeMediaCommands,
   computeNodeStates,
+  resolveAnimState,
   parseParaStateKey,
   pointAtPath,
   samplePathPoints,
@@ -113,7 +114,10 @@ describe('new effects (P2 additions)', () => {
     expect(computeNodeStates(steps, 1, null, H, W).get('a')!.clip).toBeNull()
 
     const split = buildSteps([item({ sourceId: 'a', effect: 'splitIn' })])
-    expect(computeNodeStates(split, 0, 250, H, W).get('a')!.clip!.mode).toBe('mid')
+    // Split plays PowerPoint's own behaviours: the default closes in from left and right
+    const state = computeNodeStates(split, 0, 250, H, W).get('a')!
+    const box = { x: 0, y: 0, w: 100, h: 100 }
+    expect(resolveAnimState(state, box, W, H).masks![0]!.filter).toBe('barn(inVertical)')
   })
 
   // The engine models the wipe direction, so a presetSubtype-4 (top) wipe comes
@@ -243,6 +247,10 @@ describe('motion paths', () => {
     expect(mid.dx).toBeGreaterThan(0)
     expect(mid.dx).toBeLessThan(0.5 * W)
     expect(mid.dy).toBe(0)
+    // eased in over the first half and out over the second, as PowerPoint writes a path of its own
+    expect(mid.dx).toBeCloseTo(0.25 * W, 5)
+    expect(computeNodeStates(steps, 0, 250, H, W).get('a')!.dx).toBeCloseTo(0.0625 * W, 5)
+    expect(computeNodeStates(steps, 0, 750, H, W).get('a')!.dx).toBeCloseTo(0.4375 * W, 5)
     // When finished, it rests at the path end (0.5 × canvas width)
     const done = computeNodeStates(steps, 1, null, H, W).get('a')!
     expect(done.dx).toBeCloseTo(0.5 * W, 5)

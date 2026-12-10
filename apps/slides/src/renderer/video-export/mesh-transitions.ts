@@ -3,11 +3,11 @@
  * and flying pieces. A frame is the page cut into textured triangles, each moved in space,
  * seen through the camera of spatial-transitions.ts and painted far to near on the 2-D canvas.
  * Every number comes from the progress alone, so a frame is the same on every machine.
- * Drape, Shred, Prestige, Crush, Origami, Vortex and Fracture follow a movie PowerPoint for Mac
- * exported; the rest were not measured.
+ * Drape, Shred, Prestige, Crush, Origami, Vortex, Fracture, Airplane and Page Curl Single follow
+ * a movie PowerPoint for Mac exported; the rest were not measured.
  */
 import type { TransitionVariant } from '../../shared/ipc'
-import { affineThrough } from './spatial-transitions'
+import { affineThrough, scratchFor } from './spatial-transitions'
 
 type Img = CanvasImageSource
 type Ctx = CanvasRenderingContext2D
@@ -53,6 +53,8 @@ export interface Tri {
   b: Vtx
   c: Vtx
   alpha?: number
+  /** Painted after every face of a lower rank, wherever it lies */
+  rank?: number
 }
 
 export interface Mesh {
@@ -135,6 +137,8 @@ interface Look {
   wash?: number
   /** How strongly a face turned from the light darkens, and one turned to it brightens */
   light?: number
+  /** The light every face has lost, however it lies */
+  dim?: number
 }
 
 /** Paint the sheet as the eye sees it, far faces first. */
@@ -157,7 +161,7 @@ export function paintMesh(
       i,
       d: t.a.z + t.b.z + t.c.z + (t.a.layer + t.b.layer + t.c.layer) * LAYER,
     }))
-    .sort((p, q) => p.d - q.d || p.i - q.i)
+    .sort((p, q) => (p.t.rank ?? 0) - (q.t.rank ?? 0) || p.d - q.d || p.i - q.i)
   // a triangle is a path filled with the page as a pattern: no clip to set up and tear down for each
   const face = ctx.createPattern(img, 'no-repeat')
   const rear = look.back ? ctx.createPattern(look.back, 'no-repeat') : face
@@ -216,7 +220,7 @@ export function paintMesh(
       ctx.fillStyle = '#fff'
       ctx.fill()
     }
-    const tone = look.light ? (facing(t) - 1) * look.light : 0
+    const tone = (look.light ? (facing(t) - 1) * look.light : 0) - (look.dim ?? 0)
     if (Math.abs(tone) > 0.01) {
       ctx.globalAlpha = alpha * (tone < 0 ? Math.min(0.8, -tone) : Math.min(0.4, tone))
       ctx.fillStyle = tone < 0 ? '#000' : '#fff'
@@ -327,28 +331,85 @@ export function curl(m: Mesh, c: number, alpha: number, r: number): Mesh {
   return m
 }
 
+/** When Page Curl Double's leaf lies flat on the far side, in progress. */
+export const BOOK_DOWN = 0.8
+const BOOK_LAG = 1.4
+/** How high the leaf stands for its length: PowerPoint's arch stays low over the page. */
+const BOOK_RISE = 0.55
+
+/**
+ * A book's leaf turning over its spine at x = `spine`: the sheet beyond it leaves the spine at
+ * `lead` (0 flat where it lay, pi flat on the far side) and its free edge trails by `lag`, so the
+ * leaf arches.
+ */
+export function bookLeaf(m: Mesh, spine: number, lead: number, lag: number): Mesh {
+  const len = Math.max(...m.v.map((p) => p.x)) - spine
+  const k = lag / (len || 1)
+  for (const p of m.v) {
+    const s = p.x - spine
+    if (s <= 0) continue
+    if (k < 1e-6) {
+      p.x = spine + s * Math.cos(lead)
+      p.z = BOOK_RISE * s * Math.sin(lead)
+    } else {
+      p.x = spine + (Math.sin(lead) - Math.sin(lead - k * s)) / k
+      p.z = (BOOK_RISE * (Math.cos(lead - k * s) - Math.cos(lead))) / k
+    }
+  }
+  return m
+}
+
+/** How far round the spine Page Curl Double's leaf has come and how far its free edge trails, at progress u. */
+export function bookTurn(u: number): { lead: number; lag: number } {
+  const lead = Math.PI * (1 - (1 - clamp(u / BOOK_DOWN)) ** 1.6)
+  // the edge cannot trail below the page it lifts from; it catches up as the leaf comes down
+  const lag = Math.min(lead, BOOK_LAG) * (1 - smooth(span(u, 0.55, BOOK_DOWN)))
+  return { lead, lag }
+}
+
+function turnBook(
+  ctx: Ctx,
+  prev: Img,
+  next: Img,
+  u: number,
+  w: number,
+  h: number,
+  flip: boolean,
+): void {
+  ctx.drawImage(next, 0, 0)
+  if (u >= BOOK_DOWN) return
+  const mx = (x: number) => (flip ? w - x : x)
+  // the half that does not turn stays until the leaf comes down on it
+  clipped(ctx, prev, [
+    [mx(0), 0],
+    [mx(w / 2), 0],
+    [mx(w / 2), h],
+    [mx(0), h],
+  ])
+  const { lead, lag } = bookTurn(u)
+  const leaf = mirrored(bookLeaf(bands(w / 2, w, h, 0, 64), w / 2, lead, lag), w, flip)
+  paintMesh(ctx, prev, leaf, w, h, { back: next, mirror: w, light: 0.5 })
+}
+
 function turnPage(
   ctx: Ctx,
   prev: Img,
   next: Img,
-  kind: 'pageCurl' | 'peelOff',
   v: TransitionVariant | null,
   u: number,
   w: number,
   h: number,
 ): void {
-  const flip = v === 'right' || v === 'doubleRight' || v === 'singleRight'
+  const flip = v === 'right'
   const mx = (x: number) => (flip ? w - x : x)
   const q = smooth(u)
-  const double = kind === 'pageCurl' && (v === 'doubleLeft' || v === 'doubleRight')
-  const peel = kind === 'peelOff'
-  const alpha = double ? 0 : peel ? 0.6 : 0.3 * (1 - q)
-  // the last of a book page lies down flat; a loose page keeps its roll until it is gone
-  const r = double ? h * 0.16 * Math.min(1, 3 * (1 - q)) + 0.5 : h * (peel ? 0.2 : 0.11)
+  const alpha = 0.6
+  // a loose page keeps its roll until it is gone
+  const r = h * 0.2
   const nx = Math.cos(alpha)
   const ny = Math.sin(alpha)
   const from = w * nx + h * ny
-  const c = double ? w - (w / 2) * q : from + (-r - 2 - from) * q
+  const c = from + (-r - 2 - from) * q
   ctx.drawImage(next, 0, 0)
   const shade = ctx.createLinearGradient(
     mx(c * nx),
@@ -361,17 +422,6 @@ function turnPage(
   shade.addColorStop(1, 'rgba(0,0,0,0)')
   ctx.fillStyle = shade
   ctx.fillRect(0, 0, w, h)
-  if (double) {
-    clipped(ctx, prev, [
-      [mx(0), 0],
-      [mx(c + GROW), 0],
-      [mx(c + GROW), h],
-      [mx(0), h],
-    ])
-    const page = mirrored(curl(bands(w / 2, w, h, 0, 28), c, 0, r), w, flip)
-    paintMesh(ctx, prev, page, w, h, { back: next, mirror: w, light: 0.9 })
-    return
-  }
   // the part still lying flat: everything short of the line
   const far = 3 * (w + h)
   const edge = c + GROW
@@ -383,6 +433,86 @@ function turnPage(
   ])
   const page = mirrored(curl(bands(0, w, h, alpha, 56), c, alpha, r), w, flip)
   paintMesh(ctx, prev, page, w, h, { light: 0.9 })
+}
+
+/** When Page Curl Single's page starts to lift and when the last of it has left, in progress. */
+export const LEAF_SPAN = [0.15, 0.75] as const
+
+/**
+ * A page drawn off over its left edge. It runs flat as far as a foot, a fixed way in from that
+ * edge, and from there climbs toward the viewer, steeper the further it has come; `slid` is how
+ * much of its width has passed its starting place, `lift` how far the climb has risen (0..1).
+ * The sheet keeps its length.
+ */
+export function leaf(m: Mesh, len: number, lift: number, slid: number): Mesh {
+  const foot = 0.52 * len * lift
+  const n = 48
+  const dr = (foot + slid * len) / n || 1
+  const path: Array<[number, number]> = [[0, 0]]
+  for (let i = 0; i < n; i++) {
+    const r = (i + 0.5) * dr
+    const angle = lift * Math.min(1.3, 0.5 * (1 - Math.exp(-r / (0.03 * len))) + r / len)
+    const [x, z] = path[i]!
+    path.push([x + dr * Math.cos(angle), z + dr * Math.sin(angle)])
+  }
+  for (const p of m.v) {
+    const at = p.sx - slid * len
+    p.x = at
+    if (at >= foot) continue
+    const k = Math.min(n - 1e-9, (foot - at) / dr)
+    const [x0, z0] = path[Math.floor(k)]!
+    const [x1, z1] = path[Math.floor(k) + 1]!
+    p.x = foot - (x0 + (x1 - x0) * (k % 1))
+    p.z = z0 + (z1 - z0) * (k % 1)
+  }
+  return m
+}
+
+function turnLeaf(
+  ctx: Ctx,
+  prev: Img,
+  next: Img,
+  u: number,
+  w: number,
+  h: number,
+  flip: boolean,
+): void {
+  if (u <= LEAF_SPAN[0] || u >= LEAF_SPAN[1]) {
+    ctx.drawImage(u <= LEAF_SPAN[0] ? prev : next, 0, 0)
+    return
+  }
+  ctx.drawImage(next, 0, 0)
+  const lift = smooth(span(u, LEAF_SPAN[0], 0.45))
+  const slid = 4.4 * Math.max(0, u - 0.25) ** 2 * w
+  const eye = EYE * h
+  const seen = (p: Vtx) => w / 2 + ((p.x - w / 2) * eye) / (eye - p.z)
+  // only the climb is a mesh: what still lies flat is the page moved along, and what has
+  // climbed out of sight is left out
+  const lifted = Math.min(w, slid + 0.52 * w * lift)
+  const page = leaf(
+    grid(steps(Math.max(0, lifted - 0.8 * w), lifted, 16), steps(0, h, 3)),
+    w,
+    lift,
+    slid / w,
+  )
+  page.tris = page.tris.filter((t) => Math.max(seen(t.a), seen(t.b), seen(t.c)) > 0)
+  const free = lifted < w ? w - slid : seen(page.v[page.v.length - 1]!)
+  const rise = lifted < w ? 0 : page.v[page.v.length - 1]!.z
+  const mx = (x: number) => (flip ? w - x : x)
+  const shade = ctx.createLinearGradient(mx(free), 0, mx(free + 0.04 * w), 0)
+  shade.addColorStop(0, `rgba(0,0,0,${0.3 * clamp(1 - (4 * rise) / h)})`)
+  shade.addColorStop(1, 'rgba(0,0,0,0)')
+  ctx.fillStyle = shade
+  ctx.fillRect(0, 0, w, h)
+  if (lifted < w) {
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(flip ? slid : lifted - slid, 0, w - lifted, h)
+    ctx.clip()
+    ctx.drawImage(prev, flip ? slid : -slid, 0)
+    ctx.restore()
+  }
+  paintMesh(ctx, prev, mirrored(page, w, flip), w, h, { light: 0.2 })
 }
 
 /** A cloth taken by the middle of its top edge and whisked off upward, the corners trailing. */
@@ -489,28 +619,6 @@ function curtains(ctx: Ctx, prev: Img, next: Img, u: number, w: number, h: numbe
   }
 }
 
-let scratch: { canvas: HTMLCanvasElement | OffscreenCanvas; ctx: Ctx } | null = null
-
-/** A second canvas of the frame's size to mix two pages on; null where there is none to be had. */
-function scratchFor(ctx: Ctx, w: number, h: number): Ctx | null {
-  if (!scratch) {
-    const doc = (ctx.canvas as HTMLCanvasElement | undefined)?.ownerDocument
-    const canvas = doc
-      ? doc.createElement('canvas')
-      : typeof OffscreenCanvas !== 'undefined'
-        ? new OffscreenCanvas(w, h)
-        : null
-    const made = canvas?.getContext('2d') as Ctx | null | undefined
-    if (!canvas || !made) return null
-    scratch = { canvas, ctx: made }
-  }
-  if (scratch.canvas.width !== w || scratch.canvas.height !== h) {
-    scratch.canvas.width = w
-    scratch.canvas.height = h
-  }
-  return scratch.ctx
-}
-
 function ripple(
   ctx: Ctx,
   prev: Img,
@@ -578,6 +686,195 @@ const SIDE: Partial<Record<TransitionVariant, [number, number]>> = {
   fromBottom: [0, 1],
 }
 
+/**
+ * A piece of Vortex in the air: its cell, where its middle is seen, its size each way, how solid,
+ * how far its edges slope (`rise`: down per unit across, `lean`: across per unit down) and how
+ * much of its light it has lost.
+ */
+export interface VortexPiece {
+  leaving: boolean
+  c: number
+  r: number
+  x: number
+  y: number
+  sx: number
+  sy: number
+  alpha: number
+  rise: number
+  lean: number
+  shade: number
+}
+
+export interface VortexFrame {
+  cols: number
+  rows: number
+  /** The cells still (or again) in place, a row at a time: [row, first column, one past the last]. */
+  home: { leaving: Array<[number, number, number]>; entering: Array<[number, number, number]> }
+  /** Far pieces first. */
+  flying: VortexPiece[]
+}
+
+/** PowerPoint cuts every page into the same number of pieces: they are slivers on a tall page. */
+export const VORTEX_GRID = { cols: 64, rows: 56 }
+/**
+ * Vortex in progress: the break-up crosses the page in `sweep`, a piece is `loose` on its way out
+ * or in, the cloud draws back from `recede` and is gone by `dark`; the page entered shows from
+ * `enter`, lands from `land` and its last piece is down at `landed`.
+ */
+export const VORTEX_TIMES = {
+  sweep: 0.238,
+  loose: 0.25,
+  recede: 0.3,
+  dark: 0.52,
+  enter: 0.42,
+  land: 0.762,
+  landed: 0.993,
+}
+/**
+ * How the cloud looks in the air, fitted to PowerPoint's recordings; a pair is [page left, page
+ * entered]. The cloud turns about the line across the travel, always the same way round: the left
+ * or top of the page left comes toward the viewer, the right or bottom of the page entered, so a
+ * choice and its opposite are not mirror images. The turn is `swing` radians, reached at `spin[0]`,
+ * held by the page entered until `spin[1]` and let go toward `spin[2]`, each piece `wobble` more
+ * or less; `deep` of it moves the cloud in depth, `slope` of the perspective shows in a piece's
+ * edges and `near` is how far toward the viewer the nearest pieces stray (page heights). A piece
+ * of the page left shrinks with its own time in the air, from `shrink[0]` to `shrink[1]` after it
+ * came loose, down to `shrink[2]` of its size; one of the page entered is `grow[2]` of its size
+ * until `grow[1]` before it lands, grown by `grow[0]` before, and `full` size on its way down.
+ * The page entered is drawn together across the travel by the power `gather` of a piece's size.
+ * Neighbours drift `drift[0]` of the shorter side together and each `drift[1]` on its own. The
+ * page left fades from `fade`; the page entered shows over `reach` from the side that lands
+ * first, or From Right and From Bottom a piece here and there over `late[0]`, each taking
+ * `late[1]` to light up. `dim` is the light a piece edge-on has lost, `far` the light lost by one
+ * shrunk to nothing.
+ */
+export const VORTEX_LOOK = {
+  swing: [1.075, 0.85],
+  spin: [0.165, 0.625, 1.075],
+  shrink: [0.2, 0.35, 0.375],
+  near: [0.35, 0.9],
+  deep: [0.25, 0.9],
+  wobble: [0.19, 0.263],
+  dim: [0.11, 0],
+  far: [0.6, 0.125],
+  fade: 0.463,
+  reach: 0.03,
+  late: [0.18, 0.12],
+  full: 1.3,
+  drift: [0.07, 0.14],
+  gather: 0.1,
+  grow: [0.03, 0.44, 0.25],
+  slope: [0.6, 1],
+}
+
+/** Where every piece of Vortex is at progress u. */
+export function vortexFrame(
+  v: TransitionVariant | null,
+  u: number,
+  w: number,
+  h: number,
+): VortexFrame {
+  const [ox, oy] = SIDE[v ?? 'fromLeft'] ?? [-1, 0]
+  const tx = -ox
+  const ty = -oy
+  const T = VORTEX_TIMES
+  const L = VORTEX_LOOK
+  const m = Math.min(w, h)
+  const eye = EYE * h
+  const { cols, rows } = VORTEX_GRID
+  const tw = w / cols
+  const th = h / rows
+  const frame: VortexFrame = { cols, rows, home: { leaving: [], entering: [] }, flying: [] }
+  const depth: number[] = []
+  for (const leaving of [true, false]) {
+    if (leaving ? u >= T.dark : u <= T.enter) continue
+    const runs = leaving ? frame.home.leaving : frame.home.entering
+    const n = leaving ? 0 : 1
+    const toward = leaving ? -1 : 1
+    const swing =
+      L.swing[n]! *
+      (leaving ? smooth(span(u, 0.03, L.spin[0]!)) : 1 - smooth(span(u, L.spin[1]!, L.spin[2]!)))
+    const fade = leaving ? 1 - span(u, L.fade, T.dark) : 1
+    const late = tx + ty < 0
+    const reach = late ? L.late[0]! : L.reach
+    const lit = late ? L.late[1]! : 0.04
+    for (let r = 0; r < rows; r++) {
+      let start = -1
+      for (let c = 0; c <= cols; c++) {
+        const i = r * cols + c
+        const hx = (c + 0.5) * tw
+        const hy = (r + 0.5) * th
+        // 0 on the side named: the old page breaks up from there, and the new one settles there last
+        const along = tx ? (tx > 0 ? hx / w : 1 - hx / w) : ty > 0 ? hy / h : 1 - hy / h
+        const jitter = rnd(i, 3) * 0.012
+        // how long the piece has been in the air, or has left to fly
+        const t = leaving
+          ? u - along * T.sweep - jitter
+          : T.landed - along * (T.landed - T.land) - jitter - u
+        const q = c === cols ? 1 : clamp(t / T.loose)
+        if (q <= 0) {
+          if (start < 0) start = c
+          continue
+        }
+        if (start >= 0) runs.push([r, start, c])
+        start = -1
+        if (c === cols) continue
+        const shown = T.enter + (late ? rnd(i, 5) : 1 - along) * reach
+        const alpha = leaving ? fade : span(u, shown, shown + lit)
+        if (alpha < 0.02) continue
+        // off quickly, home gently
+        const e = (smooth(q) + 1 - (1 - q) ** 2) / 2
+        // a piece is smaller the longer it has flown, or has yet to fly
+        const small = leaving
+          ? 1 - (1 - L.shrink[2]!) * span(t, L.shrink[0]!, L.shrink[1]!)
+          : 1 - (1 - L.grow[2]!) * span(t, L.grow[0]!, L.grow[1]!)
+        // neighbours drift off together, each a little its own way
+        const clump = Math.floor(r / 5) * 131 + Math.floor(c / 5)
+        const drift = (salt: number) =>
+          e * m * (L.drift[0]! * (rnd(clump, salt) - 0.5) + L.drift[1]! * (rnd(i, salt + 2) - 0.5))
+        const px = hx - w / 2 + drift(11)
+        const py = hy - h / 2 + drift(12)
+        const a = tx ? px : py
+        const b = (tx ? py : px) * (leaving ? 1 : small ** L.gather)
+        const turned = e * (swing + L.wobble[n]! * (2 * rnd(i, 7) - 1))
+        const cos = Math.cos(turned)
+        const sin = Math.sin(turned) * toward
+        const z = a * sin * L.deep[n]! + e * L.near[n]! * h * rnd(i, 6) ** 4
+        if (z > eye * 0.8) continue
+        const k = eye / (eye - z)
+        const sa = a * k
+        const sb = b * k
+        const x = w / 2 + (tx ? sa : sb)
+        const y = h / 2 + (tx ? sb : sa)
+        const size = k * small * (leaving ? 1 : 1 + (L.full - 1) * e)
+        if (x < -tw * size || x > w + tw * size || y < -th * size || y > h + th * size) continue
+        // the far end of a turned piece is seen smaller: the piece is narrower and its edges slope
+        const narrow = cos + (sa / eye) * sin
+        const slope = clamp(Math.abs(narrow)) < 0.06 ? 0 : (L.slope[n]! * (sb / eye) * sin) / narrow
+        frame.flying.push({
+          leaving,
+          c,
+          r,
+          x,
+          y,
+          sx: size * (tx ? Math.max(0.06, Math.abs(narrow)) : 1),
+          sy: size * (tx ? 1 : Math.max(0.06, Math.abs(narrow))),
+          alpha,
+          rise: tx ? Math.max(-1, Math.min(1, slope)) : 0,
+          lean: tx ? 0 : Math.max(-1, Math.min(1, slope)),
+          shade: clamp(
+            L.dim[n]! * Math.abs(Math.sin(turned)) + L.far[n]! * (1 - Math.min(1, k) * small),
+          ),
+        })
+        depth.push(k)
+      }
+    }
+  }
+  const order = frame.flying.map((_, i) => i).sort((p, q) => depth[p]! - depth[q]! || p - q)
+  frame.flying = order.map((i) => frame.flying[i]!)
+  return frame
+}
+
 function vortex(
   ctx: Ctx,
   prev: Img,
@@ -587,77 +884,38 @@ function vortex(
   w: number,
   h: number,
 ): void {
-  const [ox, oy] = SIDE[v ?? 'fromLeft'] ?? [-1, 0]
-  const tx = -ox
-  const ty = -oy
-  const cols = 32
-  const rows = 18
-  const tw = w / cols
-  const th = h / rows
-  const eye = EYE * h
+  const f = vortexFrame(v, u, w, h)
+  const tw = w / f.cols
+  const th = h / f.rows
   ctx.fillStyle = '#000'
   ctx.fillRect(0, 0, w, h)
-  const flying: Array<{
-    img: Img
-    c: number
-    r: number
-    x: number
-    y: number
-    z: number
-    s: number
-    flip: number
-    a: number
-  }> = []
-  for (const leaving of [true, false]) {
-    const img = leaving ? prev : next
+  for (const [img, runs] of [
+    [prev, f.home.leaving],
+    [next, f.home.entering],
+  ] as const) {
+    if (!runs.length) continue
     ctx.save()
     ctx.beginPath()
-    for (let r = 0; r < rows; r++)
-      for (let c = 0; c < cols; c++) {
-        const i = r * cols + c
-        const hx = (c + 0.5) * tw
-        const hy = (r + 0.5) * th
-        // 0 on the side named: the old page breaks up from there, and the new one settles there last
-        const along = tx ? (tx > 0 ? hx / w : 1 - hx / w) : ty > 0 ? hy / h : 1 - hy / h
-        const wait = along * 0.3 + rnd(i, 3) * 0.1
-        const q = clamp(((leaving ? u : 1 - u) - wait) / 0.55)
-        if (q >= 1) continue
-        if (q <= 0) {
-          ctx.rect(c * tw, r * th, tw + 0.5, th + 0.5)
-          continue
-        }
-        const go = (leaving ? 1 : -1) * q * q * 0.8 * (tx ? w : h)
-        const angle = rnd(i, 5) * 2 * Math.PI + q * 7
-        const radius = h * 0.4 * q * (0.3 + 0.7 * rnd(i, 6))
-        const off = radius * Math.cos(angle)
-        const z = radius * Math.sin(angle)
-        const k = eye / (eye - z)
-        flying.push({
-          img,
-          c,
-          r,
-          x: w / 2 + (hx + tx * go - ty * off - w / 2) * k,
-          y: h / 2 + (hy + ty * go + tx * off - h / 2) * k,
-          z,
-          s: k * (1 - 0.6 * Math.min(1, q * 5)),
-          flip: Math.cos(q * Math.PI * (1 + 3 * rnd(i, 7))),
-          a: 1 - q * q * q,
-        })
-      }
+    for (const [r, from, to] of runs) ctx.rect(from * tw, r * th, (to - from) * tw, th + 0.5)
     ctx.clip()
     ctx.drawImage(img, 0, 0)
     ctx.restore()
   }
-  flying.sort((p, q) => p.z - q.z)
-  for (const f of flying) {
-    if (Math.abs(f.flip) < 0.02) continue
+  for (const p of f.flying) {
+    const pw = tw * p.sx
+    const ph = th * p.sy
+    if (pw < 0.3 || ph < 0.3) continue
     ctx.save()
-    ctx.globalAlpha = clamp(f.a)
-    ctx.translate(f.x, f.y)
-    ctx.scale(f.s * f.flip, f.s)
-    ctx.drawImage(f.img, f.c * tw, f.r * th, tw, th, -tw / 2, -th / 2, tw, th)
+    ctx.transform(1, p.rise, p.lean, 1, p.x, p.y)
+    ctx.globalAlpha = p.alpha
+    ctx.drawImage(p.leaving ? prev : next, p.c * tw, p.r * th, tw, th, -pw / 2, -ph / 2, pw, ph)
+    if (p.shade > 0.02) {
+      ctx.globalAlpha = p.alpha * p.shade
+      ctx.fillRect(-pw / 2, -ph / 2, pw, ph)
+    }
     ctx.restore()
   }
+  ctx.globalAlpha = 1
 }
 
 /** A rigid piece of the page (triangles as x, y runs) turned about its middle and moved. */
@@ -909,24 +1167,298 @@ function carry(m: Mesh, g: V3, turns: Array<[V3, number]>, move: V3): void {
   }
 }
 
-// a fold laid flat stops a hair short of it, so the two leaves never share a plane
-const LAID = Math.PI * 0.985
-
 /**
- * The paper crane, in slide heights about its middle: where the page's middle, the middles of
- * its edges (top, right, bottom, left) and its corners (clockwise from top left) end up.
+ * Origami's sheet: the page's middle, the middles of its top and bottom edges, the four points a
+ * sixth in from the corners on those edges (clockwise from top left), the waist under the left
+ * and right of them, the corners (clockwise from top left), the middles of the sides, and the
+ * point the neck is creased at.
  */
-const CRANE: V3[] = [
-  [0, 0, 0.15],
-  [-0.1, -0.62, -0.05],
-  [0.6, -0.32, 0],
-  [0.12, 0.52, 0.05],
-  [-0.62, 0.28, 0.25],
-  [-0.3, -0.12, -0.05],
-  [0.18, -0.2, -0.05],
-  [0.24, 0.08, -0.05],
-  [-0.1, 0.26, -0.05],
+const SHEET = [
+  [0.5, 0.5],
+  [0.5, 0],
+  [0.5, 1],
+  [0.17, 0],
+  [0.83, 0],
+  [0.83, 1],
+  [0.17, 1],
+  [0.17, 0.5],
+  [0.83, 0.5],
+  [0, 0],
+  [1, 0],
+  [1, 1],
+  [0, 1],
+  [0, 0.5],
+  [1, 0.5],
+  [0.665, 0.25],
+] as const
+const NET_X = [0, 0.17, 0.5, 0.83, 1]
+const NET_Y = [0, 0.5, 1]
+const NET = [
+  [9, 3, 1, 4, 10],
+  [13, 7, 0, 8, 14],
+  [12, 6, 2, 5, 11],
+] as const
+/** The strips outside the waist are folded back first: this far round, the page drawn back this much. */
+const STRIP = 0.17
+const STRIP_TURN = 1.2
+const TUCK_LIFT = -0.05
+/**
+ * Where those points are from the sheet's middle, in page widths and heights (z toward the viewer
+ * in shorter sides): pinched at the waist, then the crane. PowerPoint folds in the page's own
+ * shape, so the bird is taller and narrower on a tall page. The tail is the lower left triangle
+ * between the middle and the bottom edge, the far wing the upper left quarter, the neck the top
+ * edge right of the middle, the near wing the lower right quarter with the strip beside it
+ * folded over its tip.
+ */
+const PINCHED: V3[] = [
+  [0.0, 0.0, 0.08],
+  [0.1, -0.27, 0],
+  [0.0, 0.44, 0.06],
+  [-0.2, -0.42, 0],
+  [0.27, -0.4, 0],
+  [0.31, 0.5, 0.1],
+  [-0.31, 0.44, 0.06],
+  [-0.17, -0.06, 0],
+  [0.24, -0.03, 0],
+  [-0.1, -0.38, -0.05],
+  [0.27, -0.4, 0],
+  [0.31, 0.5, 0.1],
+  [-0.18, 0.4, 0],
+  [-0.05, -0.03, -0.05],
+  [0.24, -0.03, 0],
+  [0.135, -0.2, 0.04],
 ]
+const CRANE: V3[] = [
+  [0.008, -0.096, 0.15],
+  [0.217, 0.03, -0.05],
+  [-0.04, 0.316, 0.02],
+  [-0.066, -0.329, 0.1],
+  [0.352, -0.115, -0.05],
+  [0.103, 0.349, 0.05],
+  [-0.34, 0.24, 0],
+  [-0.118, 0.224, -0.12],
+  [0.099, 0.04, 0.02],
+  [-0.01, -0.226, -0.1],
+  [0.17, 0.14, 0],
+  [0.065, 0.2, 0.25],
+  [-0.197, 0.196, -0.06],
+  [-0.065, 0.03, -0.15],
+  [0.087, 0.078, 0.05],
+  [0.19, 0.095, 0],
+]
+/** How far the points of the near wing and of the far wing go on the down stroke. */
+const NEAR_STROKE: Record<number, V3> = {
+  5: [0.04, 0.28, 0.25],
+  8: [0.11, 0.19, 0.1],
+  10: [0.105, -0.08, 0],
+  11: [0.2, 0.21, 0],
+  14: [0.11, 0.19, 0.1],
+}
+const FAR_STROKE: Record<number, V3> = {
+  0: [0, 0.1, 0],
+  3: [0, 0.25, 0],
+  9: [0, 0.25, 0],
+}
+/** How far the tail reaches back when the bird pitches. */
+const TAIL_REACH: V3 = [-0.035, 0, 0]
+/** When the page starts to fold, has its strips behind it, is pinched and is the crane. */
+export const CRANE_FOLD = [0.03, 0.06, 0.09, 0.17] as const
+/**
+ * The crane's way for the Right option: progress, its middle in page widths and heights, its
+ * size, how far the near and the far wing are through the down stroke, how far it has banked
+ * and pitched.
+ */
+export const CRANE_PATH = [
+  [0, 0.5, 0.5, 1, 0, 0, 0, 0],
+  [0.09, 0.5, 0.5, 1, 0, 0, 0, 0],
+  [0.15, 0.51, 0.47, 1, 0, 0, 0, 0],
+  [0.3, 0.51, 0.48, 1, 0.2, 0.1, 0, 0],
+  [0.35, 0.5, 0.46, 1, 0.6, 0.8, 0, 1],
+  [0.4, 0.51, 0.49, 1, 0.6, 0.3, 0, 0],
+  [0.5, 0.57, 0.44, 0.96, 1, 1, 0, 0],
+  [0.6, 0.75, 0.44, 0.77, 0.8, 0, 0.6, 0],
+  [0.7, 0.91, 0.32, 0.62, 0.6, 0, 1, 0],
+  [0.78, 0.98, 0.2, 0.5, 0.6, 0.3, 1, 0],
+  [0.84, 1.0, 0.1, 0.45, 0.6, 0.3, 1, 0],
+  [0.9, 1.16, -0.14, 0.4, 0.6, 0.3, 1, 0],
+] as const
+export const CRANE_GONE = 0.9
+export const CRANE_DIM = 0.12
+/** A banked bird turns its faces to the lamp; PowerPoint's stays as dark as it hovered. */
+export const CRANE_BANK_DIM = 0.03
+const CRANE_LIGHT = 0.25
+const BANK: Array<[V3, number]> = [
+  [[0, 0, 1], -0.25],
+  [[0.96, -0.28, 0], 0.45],
+]
+/** The faces and their ranks: strips and hidden faces, far wing, breast, neck, tail, near wing, the strip folded over its tip. */
+const CRANE_FACES = [
+  [9, 3, 7, 0],
+  [9, 7, 13, 0],
+  [13, 7, 6, 0],
+  [13, 6, 12, 0],
+  [1, 0, 7, 0],
+  [0, 6, 7, 0],
+  [3, 1, 7, 1],
+  [15, 4, 8, 2],
+  [0, 15, 8, 2],
+  [4, 10, 8, 3],
+  [10, 14, 8, 3],
+  [1, 4, 15, 4],
+  [0, 1, 15, 4],
+  [0, 2, 6, 5],
+  [0, 8, 2, 6],
+  [8, 5, 2, 6],
+  [8, 14, 11, 7],
+  [8, 11, 5, 7],
+] as const
+/** Each face cut this many times along a side while the page folds, so that it bends, not breaks. */
+export const CRANE_FINE = 4
+
+/** The curve through (xs, ys) at x: straight where the points lie in line. */
+function bend(xs: readonly number[], ys: number[], x: number): number {
+  const last = xs.length - 2
+  let i = 0
+  while (i < last && x > xs[i + 1]!) i++
+  const rise = (k: number) => (ys[k + 1]! - ys[k]!) / (xs[k + 1]! - xs[k]!)
+  const slope = (k: number) => {
+    if (k === 0) return rise(0)
+    if (k === xs.length - 1) return rise(k - 1)
+    const before = xs[k]! - xs[k - 1]!
+    const after = xs[k + 1]! - xs[k]!
+    return (rise(k - 1) * after + rise(k) * before) / (before + after)
+  }
+  const len = xs[i + 1]! - xs[i]!
+  const t = (x - xs[i]!) / len
+  const t2 = t * t
+  const t3 = t2 * t
+  return (
+    (2 * t3 - 3 * t2 + 1) * ys[i]! +
+    (t3 - 2 * t2 + t) * len * slope(i) +
+    (3 * t2 - 2 * t3) * ys[i + 1]! +
+    (t3 - t2) * len * slope(i + 1)
+  )
+}
+
+/** The row of the crane's way at progress u. */
+function craneAt(u: number): number[] {
+  const k = Math.max(
+    1,
+    CRANE_PATH.findIndex((row) => row[0] > u),
+  )
+  const here = CRANE_PATH[k - 1]!
+  const next = CRANE_PATH[k] ?? here
+  const t = smooth(span(u, here[0], next[0]))
+  return here.map((n, i) => n + (next[i]! - n) * t)
+}
+
+/** The page left by Origami at progress u: folded into the crane, hovering, then off over the top corner. */
+export function crane(u: number, w: number, h: number, flip = false): Mesh {
+  const deep = Math.min(w, h)
+  const flat = SHEET.map(([x, y]): V3 => [x - 0.5, y - 0.5, 0])
+  // the strips turn about their creases as the page draws back, slowly at first
+  const tucked = (f: number) =>
+    SHEET.map(([x, y]): V3 => {
+      const out = x < STRIP ? x - STRIP : x > 1 - STRIP ? x - (1 - STRIP) : 0
+      const turn = STRIP_TURN * f
+      return [
+        x - out - 0.5 + out * Math.cos(turn),
+        y - 0.5,
+        TUCK_LIFT * f - (Math.abs(out) * Math.sin(turn) * w) / deep,
+      ]
+    })
+  const stage = CRANE_FOLD.findIndex((at) => at > u)
+  const done =
+    stage < 0 ? 1 : span(u, CRANE_FOLD[Math.max(1, stage) - 1]!, CRANE_FOLD[Math.max(1, stage)]!)
+  // the pinched page springs into the crane and settles
+  const e = stage === 3 ? 1 - (1 - done) ** 1.5 : smooth(done)
+  const poses = [flat, tucked(stage > 1 ? 1 : e ** 3), PINCHED, CRANE]
+  const from = poses[stage < 0 ? 3 : Math.max(2, stage) - 1]!
+  const to = poses[stage < 0 ? 3 : Math.max(1, stage)]!
+  const [, cx, cy, size, near, far, bank, pitch] = craneAt(u)
+  const pose = SHEET.map((_, i): V3 => {
+    const a = from[i]!
+    const b = to[i]!
+    const beat = (c: number) =>
+      (NEAR_STROKE[i]?.[c] ?? 0) * near! +
+      (FAR_STROKE[i]?.[c] ?? 0) * far! +
+      (i === 6 ? TAIL_REACH[c]! * pitch! : 0)
+    return [0, 1, 2].map((c) => a[c]! + (b[c]! - a[c]!) * e + beat(c)) as V3
+  })
+  const put = (x: number, y: number, at: V3): Vtx => {
+    const p = vtx(x * w, y * h)
+    p.x = w * (cx! + at[0] * size!)
+    p.y = h * (cy! + at[1] * size!)
+    p.z = deep * at[2] * size!
+    return p
+  }
+  const v = SHEET.map(([x, y], i) => put(x, y, pose[i]!))
+  const tris: Tri[] = []
+  const folding = u > CRANE_FOLD[0] && u < CRANE_FOLD[3]
+  // the strips turn on a sharp crease, the pinch bends one smooth sheet, then the crane's creases
+  const crisp =
+    u < CRANE_FOLD[2]
+      ? 1 - smooth(span(u, CRANE_FOLD[1], (CRANE_FOLD[1] + CRANE_FOLD[2]) / 2))
+      : smooth(span(u, CRANE_FOLD[2], CRANE_FOLD[3]))
+  const curved = (x: number, y: number, c: number) =>
+    bend(
+      NET_Y,
+      NET.map((row) =>
+        bend(
+          NET_X,
+          row.map((i) => pose[i]![c]!),
+          x,
+        ),
+      ),
+      y,
+    )
+  // the layers are the crane's: until the pinch the strips lie behind by their depth alone
+  const layered = u >= CRANE_FOLD[2]
+  for (const [a, b, c, order] of CRANE_FACES) {
+    const rank = layered ? order : 0
+    if (!folding) {
+      tris.push({ a: v[a]!, b: v[b]!, c: v[c]!, rank })
+      continue
+    }
+    const n = CRANE_FINE
+    const at = (i: number, j: number): Vtx => {
+      const wa = i / n
+      const wb = j / n
+      const wc = 1 - wa - wb
+      const mix = (of: (p: number) => number) => of(a) * wa + of(b) * wb + of(c) * wc
+      const x = mix((p) => SHEET[p]![0])
+      const y = mix((p) => SHEET[p]![1])
+      const p = put(
+        x,
+        y,
+        [0, 1, 2].map((d) => {
+          const facet = mix((q) => pose[q]![d]!)
+          return facet * crisp + curved(x, y, d) * (1 - crisp)
+        }) as V3,
+      )
+      v.push(p)
+      return p
+    }
+    const rows = Array.from({ length: n + 1 }, (_, i) =>
+      Array.from({ length: n + 1 - i }, (_, j) => at(i, j)),
+    )
+    for (let i = 0; i < n; i++)
+      for (let j = 0; j + i < n; j++) {
+        tris.push({ a: rows[i]![j]!, b: rows[i + 1]![j]!, c: rows[i]![j + 1]!, rank })
+        if (i + j + 1 < n)
+          tris.push({ a: rows[i + 1]![j]!, b: rows[i + 1]![j + 1]!, c: rows[i]![j + 1]!, rank })
+      }
+  }
+  const m = { v, tris }
+  if (bank)
+    carry(
+      m,
+      [cx! * w, cy! * h, 0],
+      BANK.map(([axis, angle]) => [axis, angle * bank]),
+      [0, 0, 0],
+    )
+  return mirrored(m, w, flip)
+}
 
 function origami(
   ctx: Ctx,
@@ -938,43 +1470,104 @@ function origami(
   flip: boolean,
 ): void {
   ctx.drawImage(next, 0, 0)
-  const flat = [
-    [w / 2, h / 2],
-    [w / 2, 0],
-    [w, h / 2],
-    [w / 2, h],
-    [0, h / 2],
-    [0, 0],
-    [w, 0],
-    [w, h],
-    [0, h],
-  ]
-  const folded = smooth(span(u, 0, 0.12))
-  const fly = span(u, 0.62, 0.97) ** 2
-  const beat = 0.18 * Math.sin(u * 22)
-  const size = 0.85 * h
-  const v = flat.map(([x, y], i) => {
-    const p = vtx(x!, y!)
-    const [cx, cy, at] = CRANE[i]!
-    // the wing tips are the middles of the top and left edges
-    const cz = at + (i === 1 ? beat : i === 4 ? -beat : 0)
-    p.x += (w / 2 + cx * size + fly * 1.5 * w - p.x) * folded
-    p.y += (h / 2 + cy * size - fly * 0.9 * h - p.y) * folded
-    p.z = (cz * size - fly * 0.8 * EYE * h) * folded
-    return p
-  })
-  // each edge's middle is a ridge from the page's middle, a corner on either side of it
-  const tris = [
-    [5, 1],
-    [1, 6],
-    [6, 2],
-    [2, 7],
-    [7, 3],
-    [3, 8],
-    [8, 4],
-    [4, 5],
-  ].map(([b, c]) => ({ a: v[0]!, b: v[b!]!, c: v[c!]! }))
-  paintMesh(ctx, prev, mirrored({ v, tris }, w, flip), w, h, { wash: 0.2, light: 0.5 })
+  if (u >= CRANE_GONE) return
+  // PowerPoint's bird is a shade darker than the page it was folded from, whichever way it faces
+  const dim =
+    CRANE_DIM * smooth(span(u, CRANE_FOLD[1], CRANE_FOLD[3] - 0.03)) +
+    CRANE_BANK_DIM * Math.sqrt(craneAt(u)[6]!)
+  paintMesh(ctx, prev, crane(u, w, h, flip), w, h, { wash: 0.85, light: CRANE_LIGHT, dim })
+}
+
+/**
+ * Airplane's body from the fold to the throw. A row is a moment of the progress: the turn in the
+ * page's plane, the nose tipped away from the viewer, the bank, where the nose is seen (in page
+ * widths and heights) and how deep (in page heights), and how far the dart is folded.
+ */
+const FLIGHT = [
+  [0, 0, 0, 0, 0.5, 0, 0, 0],
+  [0.29, 0.45, 0.35, 0.25, 0.55, 0.2, -0.55, 0],
+  [0.46, 1, 0.85, 0, 0.52, 0.42, -0.25, 1],
+  [0.79, 1, 0.9, 0, 0.48, 0.48, -0.2, 1],
+  [0.93, 0.6, 1.3, 0, 0.94, -0.41, -2.2, 1],
+] as const
+/** The page shape the rows above were read from. */
+const FLIGHT_ASPECT = 4 / 3
+/** Where the two cuts from the middle of the top edge meet the bottom edge, in page widths. */
+const WING_FOOT = 0.1
+
+/** The body of the dart: the triangle under the nose, cut along the rays its folds run on. */
+export function dartBody(w: number, h: number): Mesh {
+  const m: Mesh = { v: [], tris: [] }
+  const rays = 8
+  const rows = 8
+  for (let i = 0; i <= rows; i++)
+    for (let j = 0; j <= rays; j++) {
+      const foot = w * (WING_FOOT + ((1 - 2 * WING_FOOT) * j) / rays)
+      m.v.push(vtx(w / 2 + ((foot - w / 2) * i) / rows, (h * i) / rows))
+    }
+  const at = (i: number, j: number) => m.v[i * (rays + 1) + j]!
+  for (let j = 0; j < rays; j++) {
+    m.tris.push({ a: at(0, j), b: at(1, j + 1), c: at(1, j) })
+    for (let i = 1; i < rows; i++)
+      m.tris.push(
+        { a: at(i, j), b: at(i, j + 1), c: at(i + 1, j + 1) },
+        { a: at(i, j), b: at(i + 1, j + 1), c: at(i + 1, j) },
+      )
+  }
+  return m
+}
+
+/** The dart as it is folded, held and thrown at progress u, for the Right option. */
+export function dart(u: number, w: number, h: number): Mesh {
+  // PowerPoint folds and flies the dart in a page of one shape and stretches the picture to the
+  // slide: on a tall slide the dart at rest stands steeper and narrower, on a wide one flatter
+  const wide = (FLIGHT_ASPECT * h) / w
+  const m = flownDart(u, w * wide, h)
+  for (const p of m.v) {
+    p.sx /= wide
+    p.x /= wide
+  }
+  return m
+}
+
+function flownDart(u: number, w: number, h: number): Mesh {
+  const last = FLIGHT[FLIGHT.length - 1]!
+  const k = Math.max(
+    1,
+    FLIGHT.findIndex((row) => row[0] > u),
+  )
+  const from = FLIGHT[k - 1]!
+  const to = FLIGHT[k] ?? last
+  const t = span(u, from[0], to[0])
+  const e = to === last ? t : smooth(t)
+  const [, turn, tipped, bank, nx, ny, nz, folded] = from.map((v, i) => v + (to[i]! - v) * e)
+  const m = dartBody(w, h)
+  if (folded! > 0) {
+    // the two leaves by the middle line stand toward the viewer as the keel: the page's face is
+    // the dart's underside, and the two outer leaves lie out as its wings
+    const keel = -1.2 * folded!
+    const foot = (j: number) => w * (WING_FOOT + ((1 - 2 * WING_FOOT) * j) / 4)
+    fold(m, w / 2, 0, w / 2, h, keel)
+    fold(m, w / 2, h, w / 2, 0, keel)
+    fold(m, w / 2, 0, foot(1), h, -keel)
+    fold(m, foot(3), h, w / 2, 0, -keel)
+  }
+  const along: V3 = [Math.sin(turn!), -Math.cos(turn!), 0]
+  const across: V3 = [Math.cos(turn!), Math.sin(turn!), 0]
+  const eye = EYE * h
+  const depth = nz! * h
+  const near = (eye - depth) / eye
+  carry(
+    m,
+    [w / 2, 0, 0],
+    [
+      [[0, 0, 1], turn!],
+      [across, tipped!],
+      [spin(along, across, tipped!), bank!],
+    ],
+    [(nx! - 0.5) * w * near, h / 2 + (ny! - 0.5) * h * near, depth],
+  )
+  return m
 }
 
 function airplane(
@@ -987,40 +1580,24 @@ function airplane(
   flip: boolean,
 ): void {
   ctx.drawImage(next, 0, 0)
-  // the nose is at the right: its two corners fold in to the middle line
-  const nose = Math.min(h / 2, w / 2)
-  const cell = nose / 4
-  const xs: number[] = []
-  for (let x = w; x > cell / 2; x -= cell) xs.unshift(x)
-  xs.unshift(0)
-  const m = grid(xs, steps(0, h, 8), (_i, j) => j >= 4)
-  const stage = (a: number, b: number) => smooth(span(u, a, b))
-  const corners = LAID * stage(0, 0.28)
-  fold(m, w, h / 2, w - nose, 0, corners, u >= 0.28)
-  fold(m, w - nose, h, w, h / 2, corners, u >= 0.28)
-  if (u >= 0.28) {
-    // the body drops between the wings, which stay level
-    const keel = 1.35 * stage(0.28, 0.5)
-    fold(m, w, h / 2, 0, h / 2, keel)
-    fold(m, 0, h / 2, w, h / 2, keel)
-    fold(m, w, h / 4, 0, h / 4, -keel)
-    fold(m, 0, (h * 3) / 4, w, (h * 3) / 4, -keel)
+  if (u >= FLIGHT[FLIGHT.length - 1]![0]) return
+  // what lies outside the two cuts slides off sideways, gathering speed
+  const slide = 2.1 * w * (u < 0.12 ? (u * u) / 0.24 : u - 0.06)
+  if (slide < w / 2) {
+    const side = (to: -1 | 1) => {
+      const [a, b, c, d] = [vtx(0, 0), vtx(w / 2, 0), vtx(WING_FOOT * w, h), vtx(0, h)]
+      for (const p of [a, b, c, d]) {
+        if (to > 0) p.sx = w - p.sx
+        p.x = p.sx + to * slide
+      }
+      return [
+        { a, b, c },
+        { a, b: c, c: d },
+      ]
+    }
+    paintMesh(ctx, prev, { v: [], tris: [...side(-1), ...side(1)] }, w, h)
   }
-  const fly = span(u, 0.42, 1)
-  if (fly > 0) {
-    const e = fly * fly
-    const bank = smooth(Math.min(1, fly * 2.5))
-    carry(
-      m,
-      [w / 2, h / 2, 0],
-      [
-        [[1, 0, 0], 0.75 * bank],
-        [[0, 0, 1], -0.22 * bank],
-      ],
-      [e * 2.9 * w, -e * 0.6 * h, -e * EYE * h * 0.8],
-    )
-  }
-  paintMesh(ctx, prev, mirrored(m, w, flip), w, h, { wash: 0.6, light: 1 })
+  paintMesh(ctx, prev, mirrored(dart(u, w, h), w, flip), w, h, { wash: 0.2, light: 0.35 })
 }
 
 function hexagon(ctx: Ctx, cx: number, cy: number, r: number): void {
@@ -1154,8 +1731,12 @@ export function drawMesh(
   else
     switch (kind) {
       case 'pageCurl':
+        if (variant === 'singleLeft' || variant === 'singleRight')
+          turnLeaf(ctx, prev, next, u, w, h, variant === 'singleRight')
+        else turnBook(ctx, prev, next, u, w, h, variant === 'doubleRight')
+        break
       case 'peelOff':
-        turnPage(ctx, prev, next, kind, variant, u, w, h)
+        turnPage(ctx, prev, next, variant, u, w, h)
         break
       case 'drape':
         drape(ctx, prev, next, u, w, h, variant === 'right')

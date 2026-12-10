@@ -51,6 +51,18 @@ export function isFamilyInstalled(family: string): boolean {
   return key !== '' && getFontIndex().byFamily.has(key)
 }
 
+/**
+ * Every installed family by its canonical (en-US) spelling, sorted for a font menu.
+ * Dot-prefixed families are the OS's private UI faces (".SF NS"), which menus hide.
+ */
+export function installedFamilies(): string[] {
+  const names = new Set<string>()
+  for (const faces of getFontIndex().byFamily.values())
+    for (const face of faces)
+      if (face.canonical && !face.canonical.startsWith('.')) names.add(face.canonical)
+  return [...names].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }))
+}
+
 const faceCache = new Map<string, Buffer>()
 
 /**

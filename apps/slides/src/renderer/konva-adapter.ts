@@ -702,6 +702,31 @@ export function shapeShadowOverlay(
   return built
 }
 
+/** A run's perspective shadow: the outerShdw transform about the algn point of the run's line box */
+export function runCastShadow(
+  shadow: NonNullable<GlyphRun['shadow']>,
+  widthPx: number,
+  fontSizePx: number,
+): NonNullable<GlyphDraw['castShadow']> {
+  const [ax, ay] = algnPoint(shadow.algn, widthPx, fontSizePx * 1.2)
+  const a = shadow.scaleX ?? 1
+  const b = Math.tan(((shadow.skewYDeg ?? 0) * Math.PI) / 180)
+  const c = Math.tan(((shadow.skewXDeg ?? 0) * Math.PI) / 180)
+  const d = shadow.scaleY ?? 1
+  return {
+    color: normalizeColor(shadow.color),
+    blurPx: shadow.blurPx,
+    matrix: [
+      a,
+      b,
+      c,
+      d,
+      shadow.offsetX + ax - a * ax - c * ay,
+      shadow.offsetY + ay - b * ax - d * ay,
+    ],
+  }
+}
+
 // softEdge feathering: source image + radius → offscreen canvas with edges fading to transparent (cached by url+radius)
 const featherCache = new Map<string, HTMLCanvasElement>()
 
@@ -1496,6 +1521,12 @@ export interface GlyphDraw {
   shadowOffsetX?: number
   shadowOffsetY?: number
   shadowEnabled?: boolean
+  /** Perspective shadow: a copy of the run in this colour, under `matrix` about the run's origin */
+  castShadow?: {
+    color: string
+    blurPx: number
+    matrix: [number, number, number, number, number, number]
+  }
   /** WordArt gradient text fill (mapped to Konva's linear-gradient fill over the run box) */
   fillPriority?: 'linear-gradient'
   fillLinearGradientStartPoint?: { x: number; y: number }
@@ -1794,23 +1825,29 @@ export function glyphToDraw(run: GlyphRun): GlyphDraw {
       : {}),
     ...(run.rtl ? { direction: 'rtl' as const } : {}),
     ...(run.rotate90 ? { rotation: 90 } : run.rotate270 ? { rotation: -90 } : {}),
-    ...(run.shadow
-      ? {
-          shadowColor: normalizeColor(run.shadow.color),
-          shadowBlur: run.shadow.blurPx,
-          shadowOffsetX: run.shadow.offsetX,
-          shadowOffsetY: run.shadow.offsetY,
-          shadowEnabled: true,
-        }
-      : run.glow
+    ...(run.shadow &&
+    (run.shadow.scaleX != null ||
+      run.shadow.scaleY != null ||
+      run.shadow.skewXDeg ||
+      run.shadow.skewYDeg)
+      ? { castShadow: runCastShadow(run.shadow, run.widthPx, run.fontSizePx) }
+      : run.shadow
         ? {
-            shadowColor: normalizeColor(run.glow.color),
-            shadowBlur: run.glow.blurPx,
-            shadowOffsetX: 0,
-            shadowOffsetY: 0,
+            shadowColor: normalizeColor(run.shadow.color),
+            shadowBlur: run.shadow.blurPx,
+            shadowOffsetX: run.shadow.offsetX,
+            shadowOffsetY: run.shadow.offsetY,
             shadowEnabled: true,
           }
-        : {}),
+        : run.glow
+          ? {
+              shadowColor: normalizeColor(run.glow.color),
+              shadowBlur: run.glow.blurPx,
+              shadowOffsetX: 0,
+              shadowOffsetY: 0,
+              shadowEnabled: true,
+            }
+          : {}),
     ...(run.gradient
       ? (() => {
           // Gradient in Text-node-local coords (origin = glyph top-left); 90° = top→bottom

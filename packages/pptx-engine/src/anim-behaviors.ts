@@ -4,7 +4,7 @@
  * evaluated at a moment of the effect. Every player (preview, show, Presenter View,
  * video export) draws from the frame computed here.
  */
-import { animPresetOf, expandPresetBody } from './anim-presets'
+import { animPresetOf, expandPresetBody, motionPathTokenRe, presetStepMs } from './anim-presets'
 
 interface Timing {
   delay: number
@@ -81,7 +81,10 @@ export interface AnimEffectProgram {
   durMs: number
   accel: number
   decel: number
-  /** The effect is played on each letter or word in turn, `stepMs` after the one before */
+  /**
+   * The effect is played on each letter or word, `stepMs` after the one before. With no
+   * wait they all start together, each on its own box.
+   */
   build?: { unit: 'letter' | 'word'; stepMs: number; backwards: boolean }
 }
 
@@ -179,7 +182,13 @@ export function parseAnimBehaviors(xml: string): AnimBehavior[] | null {
       } else if (COLOR_ATTR[name.toLowerCase()]) {
         const color = colorRefOf(inner)
         if (!color) return null
-        out.push({ ...t, type: 'colorTo', target: COLOR_ATTR[name.toLowerCase()]!, color })
+        // a set is there at once: Brush Color paints a letter, it does not blend it
+        out.push({
+          ...t,
+          type: 'colorSteps',
+          target: COLOR_ATTR[name.toLowerCase()]!,
+          steps: [{ tm: 0, color }],
+        })
       } else if (TEXT_STYLE_ATTR[name] && val) {
         const { key, on } = TEXT_STYLE_ATTR[name]!
         out.push({ ...t, type: 'textStyle', style: { [key]: val === on } })
@@ -331,10 +340,17 @@ function cached(key: string, make: () => AnimEffectProgram | null): AnimEffectPr
 }
 
 /** What a PowerPoint preset kind plays; null for the effects animation.ts writes by hand. */
-export function presetProgram(effect: string): AnimEffectProgram | null {
-  const def = animPresetOf(effect)
+export function presetProgram(effect: string, variant?: string): AnimEffectProgram | null {
+  const def = animPresetOf(effect, variant)
   if (!def) return null
-  return cached(`kind:${effect}`, () => programOf(def.head, expandPresetBody(def.body, '')))
+  return cached(`kind:${effect}:${variant ?? ''}`, () => {
+    const program = programOf(def.head, expandPresetBody(def.body, ''))
+    if (!program || !def.iter || def.iter === 'none') return program
+    const stepMs = presetStepMs(def, program.durMs)
+    return stepMs > 0 || usesOwnBox(program.behaviors)
+      ? { ...program, build: { unit: 'letter', stepMs, backwards: false } }
+      : program
+  })
 }
 
 /** What an effect <p:par> kept from a file plays; null when the player cannot run all of it. */
@@ -348,17 +364,33 @@ export function parProgram(par: string): AnimEffectProgram | null {
       .slice(open + '<p:childTnLst>'.length, close)
       .replace(/<p:tgtEl>[\s\S]*?<\/p:tgtEl>/g, '')
     const program = programOf(head[1]!, body)
-    const build = program && buildOf(par.slice(0, open), program.durMs)
+    const build = program && buildOf(par.slice(0, open), program)
     return program && build ? { ...program, build } : program
   })
 }
 
-function buildOf(beforeBody: string, durMs: number): AnimEffectProgram['build'] {
+const SIZED = /ppt_[wh]/
+
+/** A move, size, turn or slant worked out from the target's own size or about its own centre. */
+function usesOwnBox(behaviors: AnimBehavior[]): boolean {
+  return behaviors.some((b) => {
+    if (b.type === 'scale' || b.type === 'rot') return true
+    const moved = b.type === 'anim' || b.type === 'animBy'
+    if (!moved) return false
+    if (b.attr !== 'x' && b.attr !== 'y') return true
+    return b.type === 'animBy'
+      ? SIZED.test(b.by)
+      : b.frames.some((f) => SIZED.test(f.val) || SIZED.test(f.fmla ?? ''))
+  })
+}
+
+function buildOf(beforeBody: string, program: AnimEffectProgram): AnimEffectProgram['build'] {
   const m = /<p:iterate\b([^>]*)>\s*<p:tm(Pct|Abs) val="(\d+)"\/>\s*<\/p:iterate>/.exec(beforeBody)
   const unit = { lt: 'letter', wd: 'word' }[/\btype="(\w+)"/.exec(m?.[1] ?? '')?.[1] ?? '']
   if (!m || !unit) return undefined
-  const stepMs = m[2] === 'Pct' ? (Number(m[3]) / 100000) * durMs : Number(m[3])
-  if (!(stepMs > 0)) return undefined
+  const stepMs = m[2] === 'Pct' ? (Number(m[3]) / 100000) * program.durMs : Number(m[3])
+  // pieces that start together look like the whole unless each plays on its own box
+  if (!(stepMs > 0) && !(stepMs === 0 && usesOwnBox(program.behaviors))) return undefined
   return {
     unit: unit as 'letter' | 'word',
     stepMs,
@@ -521,7 +553,7 @@ function progressOf(b: Timing, ms: number): number | null {
 
 /** Polyline of an animMotion path (M/L/C/Z, lower case relative), as offsets from its start. */
 function motionPoints(path: string): Array<[number, number]> {
-  const tokens = path.match(/[MLCZEmlcze]|-?(?:\d*\.\d+|\d+)(?:e-?\d+)?/g) ?? []
+  const tokens = path.match(motionPathTokenRe('MLCZE')) ?? []
   const pts: Array<[number, number]> = []
   let i = 0
   let cmd = ''
@@ -561,6 +593,7 @@ function motionPoints(path: string): Array<[number, number]> {
       pts.push([sx, sy])
       cx = sx
       cy = sy
+      cmd = ''
     } else if (c === 'E') break
     else i++
   }
@@ -588,10 +621,22 @@ function pointAlong(pts: Array<[number, number]>, q: number): [number, number] {
 
 const motionCache = new Map<string, Array<[number, number]>>()
 
+const WIPE_TOWARD: Record<string, string> = { up: 'down', down: 'up', left: 'right', right: 'left' }
+
+/**
+ * A mask names the way its wipe travels. PowerPoint names the side a wipe starts from;
+ * under content that slides in (Peek) the two are the same, the wipe standing still.
+ */
+const wipeToward = (filter: string): string =>
+  filter.replace(/^wipe\((\w+)\)$/, (m, side: string) =>
+    WIPE_TOWARD[side] ? `wipe(${WIPE_TOWARD[side]})` : m,
+  )
+
 /**
  * The target `ms` into the effect (on the effect's own clock, 0..durMs). Behaviours run
  * in file order on running values: a formula's `#ppt_x` is where the target sits on the
- * slide, a bare `ppt_x` where the behaviours before it have put it.
+ * slide, a bare `ppt_x` where it was when the behaviour began (behaviours that begin
+ * together read the same values).
  */
 export function animFrameAt(program: AnimEffectProgram, ms: number, box: AnimBox): AnimFrame {
   const t =
@@ -615,6 +660,16 @@ export function animFrameAt(program: AnimEffectProgram, ms: number, box: AnimBox
     masks: [],
     colors: {},
   }
+  const slid = program.behaviors.some((b) => b.type === 'anim' && b.base)
+  let began = { ...cur }
+  let beganAt = 0
+  const varsFor = (b: Timing): Vars => {
+    if (b.delay !== beganAt) {
+      began = { ...cur }
+      beganAt = b.delay
+    }
+    return varsOf(box, began)
+  }
   for (const b of program.behaviors) {
     const u = progressOf(b, t)
     if (u === null) continue
@@ -626,7 +681,7 @@ export function animFrameAt(program: AnimEffectProgram, ms: number, box: AnimBox
         frame.opacity *= b.value
         break
       case 'animBy': {
-        const by = evalAnimFormula(b.by, varsOf(box, cur))
+        const by = evalAnimFormula(b.by, varsFor(b))
         if (Number.isFinite(by)) cur[b.attr] += by * u
         break
       }
@@ -646,7 +701,7 @@ export function animFrameAt(program: AnimEffectProgram, ms: number, box: AnimBox
         frame.colors[b.target] = { to: { color: stepAt(b.steps, u).color, t: 1 } }
         break
       case 'anim': {
-        const vars = varsOf(box, cur)
+        const vars = varsFor(b)
         let k = 1
         while (k < b.frames.length - 1 && b.frames[k]!.tm < u) k++
         const f0 = b.frames[k - 1]!
@@ -664,7 +719,8 @@ export function animFrameAt(program: AnimEffectProgram, ms: number, box: AnimBox
       }
       case 'filter':
         if (b.filter === 'fade') frame.opacity *= b.out ? 1 - u : u
-        else if (u < 1 || b.out) frame.masks.push({ filter: b.filter, t: u, out: b.out })
+        else if (u < 1 || b.out)
+          frame.masks.push({ filter: slid ? b.filter : wipeToward(b.filter), t: u, out: b.out })
         break
       case 'scale':
         if (b.by) {

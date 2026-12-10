@@ -3,6 +3,7 @@
  * this app has no geometry for, shown in the file's own cached drawing, and that drawing
  * taken to the slide when the diagram is converted to shapes.
  */
+import { dgmRightToLeft, mirrorDgmDrawing, setDgmRightToLeft } from './dgm-direction'
 import { hasUndrawnLook, patchDgmDrawingText, setDgmNodeTexts } from './dgm-foreign'
 import { readDgmDataTree, readDgmItems, type DgmDataNode } from './dgm-model'
 import { diagramPaths, relTarget } from './dgm-write'
@@ -60,6 +61,7 @@ function cachedPreview(opened: OpenedPptx, d: DiagramParts, drawingXml: string) 
     colors,
     slideThemeContext(archive, d.slide.path, archive.readText(d.slide.path) ?? ''),
     d.paths.drawing ? partMediaRels(archive, d.paths.drawing) : undefined,
+    d.paths.layout ? (archive.readText(d.paths.layout) ?? undefined) : undefined,
   )
 }
 
@@ -111,6 +113,36 @@ export function setForeignDiagramTexts(
   const shapes = cachedPreview(opened, d, patched.xml)
   if (shapes.length) d.el.previewShapes = shapes
   d.el.diagram = { ...d.el.diagram!, items: readDgmItems(after), drawn: patched.xml }
+  d.slide.structureDirty = true
+  return true
+}
+
+/**
+ * Right to Left for a diagram this app keeps to its text: the data part says the direction
+ * as PowerPoint writes it. This app cannot lay the diagram out again, so where the file's
+ * definition sets its nodes by the direction the cached drawing becomes its mirror image,
+ * and where it does not the drawing stays, as in PowerPoint. False when nothing changes.
+ */
+export function setForeignDiagramRightToLeft(
+  opened: OpenedPptx,
+  d: DiagramParts,
+  rtl: boolean,
+): boolean {
+  const { archive } = opened
+  const layoutXml = d.paths.layout ? archive.readText(d.paths.layout) : null
+  const data = layoutXml == null ? null : setDgmRightToLeft(d.data, layoutXml, rtl)
+  if (data == null) return false
+  archive.entries.set(d.paths.data, Buffer.from(data, 'utf8'))
+  const { rtl: _was, ...info } = d.el.diagram!
+  d.el.diagram = { ...info, ...(dgmRightToLeft(data) ? { rtl: true as const } : {}) }
+  const drawing = d.paths.drawing ? archive.readText(d.paths.drawing) : null
+  if (d.paths.drawing && drawing != null && layoutXml!.includes('func="var" arg="dir"')) {
+    const turned = mirrorDgmDrawing(drawing, d.el.transform.offset.cx)
+    archive.entries.set(d.paths.drawing, Buffer.from(turned, 'utf8'))
+    const shapes = cachedPreview(opened, d, turned)
+    if (shapes.length) d.el.previewShapes = shapes
+    d.el.diagram.drawn = turned
+  }
   d.slide.structureDirty = true
   return true
 }

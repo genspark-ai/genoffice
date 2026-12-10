@@ -75,3 +75,36 @@ export function nextContentControlId(documentXml: string): number {
   }
   return max + 1
 }
+
+const SHELL_OPEN = /^\s*<w:sdt>(?:(?!<w:sdtContent>|<w:sdt>)[\s\S])*<w:sdtContent>/
+const SHELL_CLOSE = /<\/w:sdtContent>\s*<\/w:sdt>\s*$/
+const count = (xml: string, token: string): number => xml.split(token).length - 1
+
+/**
+ * A block's bytes apart from the halves of block-level content controls that
+ * open or close on it: the first block of a control carries its opening and
+ * the last one its closing, so neither is an element on its own.
+ */
+export function splitContentControlHalves(xml: string): {
+  head: string
+  body: string
+  tail: string
+} {
+  let head = ''
+  let tail = ''
+  let body = xml
+  let open = count(xml, '<w:sdt>') - count(xml, '</w:sdt>')
+  for (; open > 0; open--) {
+    const shell = SHELL_OPEN.exec(body)?.[0]
+    if (!shell) break
+    head += shell
+    body = body.slice(shell.length)
+  }
+  for (; open < 0; open++) {
+    const shell = SHELL_CLOSE.exec(body)?.[0]
+    if (!shell) break
+    tail = shell + tail
+    body = body.slice(0, -shell.length)
+  }
+  return { head, body, tail }
+}

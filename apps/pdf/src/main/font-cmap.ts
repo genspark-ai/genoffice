@@ -4,7 +4,8 @@
 const u16 = (b: Buffer, o: number) => b.readUInt16BE(o)
 const u32 = (b: Buffer, o: number) => b.readUInt32BE(o)
 
-function tableOffset(font: Buffer, tag: string): number {
+/** Byte offset of an sfnt table, -1 when the face has none */
+export function tableOffset(font: Buffer, tag: string): number {
   const numTables = u16(font, 4)
   for (let i = 0; i < numTables; i++) {
     const rec = 12 + i * 16

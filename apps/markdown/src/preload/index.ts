@@ -6,6 +6,7 @@ import type { ProjectApi } from '@genoffice/project-store'
 import { installDropOpenBridge } from '@genoffice/electron-utils/drop-open'
 import { AI_CHANNELS, MARKDOWN_CHANNELS } from '../shared/ipc'
 import { normalizeMarkdownTheme, type MarkdownTheme } from '../shared/markdown-theme'
+import { normalizeMarkdownPageSize, type MarkdownPageSize } from '../shared/markdown-page'
 import type {
   AutoSaveDefault,
   DocTheme,
@@ -74,6 +75,14 @@ const api: MarkdownApi = {
   setMarkdownTheme: async (theme: MarkdownTheme) => {
     const result: unknown = await ipcRenderer.invoke(MARKDOWN_CHANNELS.setMarkdownTheme, theme)
     return normalizeMarkdownTheme(result)
+  },
+  getMarkdownPageSize: async () => {
+    const result: unknown = await ipcRenderer.invoke(MARKDOWN_CHANNELS.getMarkdownPageSize)
+    return normalizeMarkdownPageSize(result)
+  },
+  setMarkdownPageSize: async (size: MarkdownPageSize) => {
+    const result: unknown = await ipcRenderer.invoke(MARKDOWN_CHANNELS.setMarkdownPageSize, size)
+    return normalizeMarkdownPageSize(result)
   },
   getImageHost: () => ipcRenderer.invoke(MARKDOWN_CHANNELS.getImageHost),
   setImageHost: (config) => ipcRenderer.invoke(MARKDOWN_CHANNELS.setImageHost, config),

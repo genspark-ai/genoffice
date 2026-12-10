@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const cs = {
+  appImageZoomIn: 'Přiblížit',
+  appImageZoomOut: 'Oddálit',
+  appImageActualSize: 'Skutečná velikost',
+  appImageFitWindow: 'Přizpůsobit oknu',
+  appImageCloseEsc: 'Zavřít (Esc)',
   redactMenuLabel: 'Skrýt výběr před AI',
   redactDialogDesc:
     'Vybraný obsah zůstane v dokumentu i v souboru; model uvidí jen zástupný symbol. Pojmenujte ho, aby věděl, co zastupuje.',
@@ -173,7 +178,6 @@ export const cs = {
     'Nahrávání obrazovky není k dispozici (oprávnění odepřeno nebo výběr zrušen)',
   appStatusTransitionAll: 'Přechod použit na všechny snímky',
   appStatusTransitionSet: 'Přechod nastaven (projeví se při prezentaci v PowerPointu)',
-  appStatusAnimRemoved: 'Animace odebrány z vybraných obrazců',
   appStatusAnimSet:
     'Animace nastavena (během prezentace se přehrává krok za krokem; funguje i v PowerPointu)',
   appStatusAnimAdded: 'Animace přidána',
@@ -357,8 +361,17 @@ export const cs = {
   appCtxSetDefaultShape: 'Nastavit jako výchozí obrazec',
   appCtxSetDefaultTextBox: 'Nastavit jako výchozí styl textového pole',
   appCtxViewAltText: 'Zobrazit alternativní text…',
+  appCtxViewPicture: 'Zobrazit obrázek',
   appCtxChangeShape: 'Změnit obrazec…',
   appCtxEditPoints: 'Upravit body',
+  appCtxPathAddPoint: 'Přidat bod',
+  appCtxPathDeletePoint: 'Odstranit bod',
+  appCtxPathOpen: 'Otevřít cestu',
+  appCtxPathClose: 'Uzavřít cestu',
+  appCtxPathSmoothPoint: 'Hladký bod',
+  appCtxPathStraightPoint: 'Rovný bod',
+  appCtxPathCornerPoint: 'Rohový bod',
+  appCtxPathExitEditPoint: 'Ukončit úpravu bodů',
   appCtxGroup: 'Seskupit',
   appCtxSaveAsPicture: 'Uložit jako obrázek…',
   appStatusPictureSaved: 'Obrázek uložen do {path}',

@@ -11,11 +11,13 @@ import {
 } from './dgm-colors'
 import { isOwnDgmColors } from './dgm-palette'
 import { buildDgmChoiceQuickStyleXml, dgmQuickStyle } from './dgm-quick-styles'
-import { dgmLayoutTakesDirection, dgmRightToLeft, setDgmRightToLeft } from './dgm-direction'
+import { setDgmHierBranch, type DgmBranchChoice } from './dgm-branch'
+import { dgmRightToLeft, setDgmRightToLeft } from './dgm-direction'
 import {
   diagramParts,
   diagramTextEditMode,
   drawingForSlide,
+  setForeignDiagramRightToLeft,
   setForeignDiagramTexts,
 } from './dgm-foreign-edit'
 import { buildDgmDrawingXml, buildDgmLayoutXml } from './dgm-layouts'
@@ -428,7 +430,7 @@ export function setDiagramLayout(
     }
   }
   // the direction was on a presentation point of the old layout: it goes to the new one's
-  if (dgmRightToLeft(d.data) && dgmLayoutTakesDirection(layout)) {
+  if (dgmRightToLeft(d.data)) {
     const turned = setDgmRightToLeft(data, buildDgmLayoutXml(layout), true)
     if (turned) archive.entries.set(d.paths.data, Buffer.from(turned, 'utf8'))
   }
@@ -446,8 +448,9 @@ export function setDiagramLayout(
 
 /**
  * Right to Left: the direction goes on the presentation point of the layout's root node,
- * and the drawing is the layout's mirror image. Null when it is not such a diagram, its
- * layout says nothing of direction, or it already runs that way.
+ * and the drawing is the layout's mirror image; a layout that is the same both ways keeps
+ * the direction and its drawing, as in PowerPoint. Null when it is not such a diagram or it
+ * already runs that way.
  */
 export function setDiagramRightToLeft(
   opened: OpenedPptx,
@@ -456,7 +459,12 @@ export function setDiagramRightToLeft(
   rtl: boolean,
 ): Edited | null {
   const d = ownDiagram(opened, slideIndex, elementId)
-  if (!d || !dgmLayoutTakesDirection(d.layout)) return null
+  if (!d) {
+    const kept = diagramParts(opened, slideIndex, elementId)
+    return kept?.el.diagram?.textOnly && setForeignDiagramRightToLeft(opened, kept, rtl)
+      ? { slide: kept.slide, elementId: kept.el.id }
+      : null
+  }
   // the point is named after the root node of the definition the file will have: this app's
   // current one, or the one another application wrote, which is left as it is
   const data = setDgmRightToLeft(
@@ -468,6 +476,32 @@ export function setDiagramRightToLeft(
   opened.archive.entries.set(d.paths.data, Buffer.from(data, 'utf8'))
   afterDiagramEdit(opened, d)
   return { slide: d.slide, elementId: d.el.id }
+}
+
+/**
+ * Layout of an Organization Chart: how the items under one item are set, kept on that
+ * item's presentation point and drawn so. Null when it is not such a chart, has no such
+ * item, or the item already says so.
+ */
+export function setDiagramNodeBranch(
+  opened: OpenedPptx,
+  slideIndex: number,
+  elementId: string,
+  path: DgmNodePath,
+  choice: DgmBranchChoice,
+): (Edited & { path: number[] }) | null {
+  const d = ownDiagram(opened, slideIndex, elementId)
+  const node = d?.layout === 'organizationChart' ? nodeAt(readDgmDataTree(d.data), path) : undefined
+  if (!d || !node) return null
+  const data = setDgmHierBranch(d.data, node.modelId, choice, {
+    layoutXml: d.layoutXml,
+    layoutId: dgmPartId(d.layoutXml) ?? '',
+    kind: node.asst ? 'asst' : path.length === 1 ? 'top' : 'item',
+  })
+  if (data == null) return null
+  opened.archive.entries.set(d.paths.data, Buffer.from(data, 'utf8'))
+  afterDiagramEdit(opened, d)
+  return { slide: d.slide, elementId: d.el.id, path: [...path] }
 }
 
 /**
@@ -486,18 +520,27 @@ export function resetDiagram(
   const { archive } = opened
   // the points another application presents the nodes with are named by what animates
   // the diagram: they stay, without the sizes, places and looks set on them by hand. Of
-  // this app's own only the one that says the diagram runs right to left stays: it is no look.
-  const turned = parts.pts.find(
-    (p) => p.type === 'pres' && /<dgm:dir\b[^>]*\bval="rev"/.test(p.xml),
+  // this app's own only those that say how the diagram is laid out stay: that it runs right
+  // to left, and how an item of a chart sets what is under it. Neither is a look.
+  const laid = new Set(
+    parts.pts
+      .filter(
+        (p) =>
+          p.type === 'pres' &&
+          (/<dgm:dir\b[^>]*\bval="rev"/.test(p.xml) ||
+            /<dgm:hierBranch\b(?![^>]*\bval="init")/.test(p.xml)),
+      )
+      .map((p) => p.id),
   )
   const { pts, cxns } = d.foreign
     ? { pts: parts.pts.map((p) => p.xml), cxns: parts.cxns.map((c) => c.xml) }
     : {
-        pts: parts.pts.filter((p) => p.type !== 'pres' || p === turned).map((p) => p.xml),
+        pts: parts.pts.filter((p) => p.type !== 'pres' || laid.has(p.id)).map((p) => p.xml),
         cxns: parts.cxns
           .filter(
             (c) =>
-              (c.type !== 'presOf' && c.type !== 'presParOf') || (!!turned && c.dest === turned.id),
+              (c.type !== 'presOf' && c.type !== 'presParOf') ||
+              (c.dest != null && laid.has(c.dest)),
           )
           .map((c) => c.xml),
       }

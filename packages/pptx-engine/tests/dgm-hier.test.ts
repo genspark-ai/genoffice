@@ -149,6 +149,18 @@ describe('layoutHierTree', () => {
     expect(emp.y).toBeGreaterThan(asst.y)
   })
 
+  it('hierBranch "hang" sets the items two to a row, left and right of the line from the middle', () => {
+    const g = layout([n('A', [n('B1'), n('B2'), n('B3')], { hierBranch: 'hang' })])
+    const a = box(g, 'A')
+    const [b1, b2, b3] = ['B1', 'B2', 'B3'].map((t) => box(g, t))
+    const trunk = a.x + a.w / 2
+    expect(b1!.x + b1!.w).toBeCloseTo(trunk - (CONS.sp / 2) * a.w, 0)
+    expect(b2!.x).toBeCloseTo(trunk + (CONS.sp / 2) * a.w, 0)
+    expect(b2!.y).toBeCloseTo(b1!.y)
+    expect(b3!.x).toBeCloseTo(b1!.x)
+    expect(b3!.y - b1!.y).toBeCloseTo((CONS.boxAspect + CONS.sp) * a.w, 0)
+  })
+
   it('explicit hierBranch overrides the auto rule', () => {
     const g = layout([n('A', [n('B', [n('C1'), n('C2')], { hierBranch: 'std' })])])
     expect(box(g, 'C1').y).toBeCloseTo(box(g, 'C2').y)

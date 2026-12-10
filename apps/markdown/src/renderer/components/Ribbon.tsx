@@ -11,6 +11,7 @@ import {
 } from '@genoffice/ui'
 import { useI18n } from '../i18n/locale'
 import { MARKDOWN_THEME_IDS, type MarkdownTheme } from '../../shared/markdown-theme'
+import type { MarkdownPageSize } from '../../shared/markdown-page'
 import type { StringKey } from '../i18n/locale'
 import { GensparkMark } from '../ai/AiPanel'
 import { uiOp, type BlockType, type ListKind, type StylableMark } from '../editor/ops'
@@ -74,6 +75,8 @@ interface Props {
   onToggleSpellcheck: () => void
   mdTheme: MarkdownTheme
   onMarkdownTheme: (theme: MarkdownTheme) => void
+  mdPageSize: MarkdownPageSize
+  onMarkdownPageSize: (size: MarkdownPageSize) => void
   aiOpen: boolean
   onToggleAi: () => void
   onAiPreset: (instruction: string) => void
@@ -234,6 +237,64 @@ function ThemePicker({
   )
 }
 
+/** Page geometry (genoffice#2950): the reading width follows the picked sheet and the
+    PDF export prints on it. 'auto' keeps the stock reading width. */
+function PageSizePicker({
+  mdPageSize,
+  disabled,
+  onPick,
+}: {
+  mdPageSize: MarkdownPageSize
+  disabled?: boolean
+  onPick: (size: MarkdownPageSize) => void
+}) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  const wrapRef = useRef<HTMLDivElement | null>(null)
+  useDismissablePopover(open, () => setOpen(false), {
+    inside: () => [wrapRef.current],
+  })
+  const items: Array<{ id: MarkdownPageSize; label: string }> = [
+    { id: 'auto', label: t('mdPageSizeAuto') },
+    { id: 'a4', label: `A4 · ${t('mdPageSizePortrait')}` },
+    { id: 'a4-landscape', label: `A4 · ${t('mdPageSizeLandscape')}` },
+    { id: 'letter', label: `Letter · ${t('mdPageSizePortrait')}` },
+    { id: 'letter-landscape', label: `Letter · ${t('mdPageSizeLandscape')}` },
+  ]
+  return (
+    <div className="md-theme-wrap" ref={wrapRef}>
+      <IconBtn
+        title={t('mdPageSizeTitle')}
+        active={open}
+        disabled={disabled}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <IconProperties size={18} />
+      </IconBtn>
+      {open && (
+        <div className="md-theme-menu" role="menu" aria-label={t('mdPageSizeTitle')}>
+          {items.map(({ id, label }) => (
+            <button
+              key={id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={mdPageSize === id}
+              className={`md-theme-item${mdPageSize === id ? ' on' : ''}`}
+              onClick={() => {
+                setOpen(false)
+                if (id !== mdPageSize) onPick(id)
+              }}
+            >
+              {label}
+              {mdPageSize === id && <span className="md-theme-check">✓</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function IconBtn({
   title,
   active,
@@ -292,6 +353,8 @@ export function Ribbon({
   onToggleSpellcheck,
   mdTheme,
   onMarkdownTheme,
+  mdPageSize,
+  onMarkdownPageSize,
   aiOpen,
   onToggleAi,
   onAiPreset,
@@ -708,6 +771,11 @@ export function Ribbon({
               mdTheme={mdTheme}
               disabled={disabled || sourceMode || sourceViewOpen}
               onPick={onMarkdownTheme}
+            />
+            <PageSizePicker
+              mdPageSize={mdPageSize}
+              disabled={disabled || sourceMode || sourceViewOpen}
+              onPick={onMarkdownPageSize}
             />
             {!sourceMode && (
               <IconBtn

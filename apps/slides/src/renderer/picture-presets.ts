@@ -111,15 +111,16 @@ export const ASPECT_RATIOS: Array<{ title: StringKey; ratios: Array<[number, num
 
 /**
  * Compress Pictures: PowerPoint's Picture Quality list, in its order. null keeps the
- * picture's own resolution, which is all this app can do for the first and the last.
+ * picture's own resolution: the first and the last only take cropped areas away, and
+ * the last stores what it rewrites at the highest quality.
  */
-export const QUALITY_CHOICES: Array<{ ppi: number | null; label: StringKey }> = [
+export const QUALITY_CHOICES: Array<{ ppi: number | null; label: StringKey; original?: true }> = [
   { ppi: null, label: 'ribbonPicQualityHiFi' },
   { ppi: 330, label: 'ribbonPicQualityHd' },
   { ppi: 220, label: 'ribbonPicQualityPrint' },
   { ppi: 150, label: 'ribbonPicQualityScreen' },
   { ppi: 96, label: 'ribbonPicQualityEmail' },
-  { ppi: null, label: 'ribbonPicQualityKeep' },
+  { ppi: null, label: 'ribbonPicQualityKeep', original: true },
 ]
 
 /**

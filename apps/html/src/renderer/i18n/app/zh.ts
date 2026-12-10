@@ -173,4 +173,6 @@ export const zh = {
   presentInTab: '在当前标签页',
   presentFullscreen: '全屏',
   presentNewTab: '新标签页',
+  base64Badge: '[Base64 数据 · {size}]',
+  base64Tooltip: 'Base64 数据（约 {size}）',
 }

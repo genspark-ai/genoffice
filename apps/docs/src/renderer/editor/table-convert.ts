@@ -94,6 +94,7 @@ const NOT_CARRIED = new Set([
   'pageBreakBefore',
   'dropCap',
   'frame',
+  'frameTextSide',
   'frameBox',
   'sdtShell',
   'collapsed',

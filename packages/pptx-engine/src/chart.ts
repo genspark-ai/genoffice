@@ -331,6 +331,7 @@ export interface ChartModel {
   titleBold?: boolean
   titleItalic?: boolean
   titleColor?: string
+  titleFontFamily?: string
   /** Title run cap="all" / spc (letter spacing, pt) */
   titleCaps?: boolean
   titleSpcPt?: number
@@ -1292,6 +1293,12 @@ export function parseChartXml(
     const styleAttr = (k: string) => styleLayers.map((l) => l[k]).find((v) => v != null)
     const b = styleAttr('@_b')
     if (b != null) model.titleBold = b === '1'
+    // A typed title whose paragraph has no a:pPr takes none of the chart's title defaults:
+    // PowerPoint draws it regular, in Arial
+    else if (p0 && typeof p0 === 'object' && p0['a:pPr'] == null) {
+      model.titleBold = false
+      if (!r0?.['a:rPr']?.['a:latin']) model.titleFontFamily = 'Arial'
+    }
     if (styleAttr('@_i') === '1') model.titleItalic = true
     const c = resolveColorNode(styleAttr('a:solidFill'), theme)
     if (c) model.titleColor = c

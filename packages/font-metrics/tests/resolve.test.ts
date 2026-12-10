@@ -17,7 +17,11 @@ const data = JSON.parse(
   readFileSync(new URL('../word-faces.json', import.meta.url), 'utf8'),
 ) as WordFacesData
 
-function ctxWith(hints: Record<string, FaceHints> = {}, installed?: Record<string, number>) {
+function ctxWith(
+  hints: Record<string, FaceHints> = {},
+  installed?: Record<string, number>,
+  matchesLocalizedNames?: boolean,
+) {
   return storeContext(data, {
     hints: (key) => hints[key],
     installed: installed
@@ -34,6 +38,7 @@ function ctxWith(hints: Record<string, FaceHints> = {}, installed?: Record<strin
               }
             : null
       : undefined,
+    matchesLocalizedNames,
   })
 }
 
@@ -176,6 +181,39 @@ describe('resolveFace', () => {
     expect(symbol?.source).toBe('dfonts')
     expect(symbol?.lineFactor).toBe(1.2251)
     expect(resolveFace('Foo Sans', ctxWith({}, { 'foo sans': 1.3 }))?.lineFactor).toBe(1.3)
+  })
+
+  it('a Han-lettered name substitutes to SimSun while missing, on every platform', () => {
+    // probe 2026-08-23: missing ideograph-named faces substitute SimSun — the
+    // FontSubstitutes table row reaches SimSun before the han step does
+    expect(resolveFace('\u65b9\u6b63\u5c0f\u6807\u5b8b\u7b80\u4f53', ctxWith())?.family).toBe(
+      'SimSun',
+    )
+    expect(
+      resolveFace('\u65b9\u6b63\u5c0f\u6807\u5b8b\u7b80\u4f53', ctxWith({}, {}, true)),
+    ).toMatchObject({
+      family: 'SimSun',
+      substituted: true,
+      path: ['\u65b9\u6b63\u5c0f\u6807\u5b8b\u7b80\u4f53', 'simsun'],
+    })
+  })
+
+  it('an installed Han-lettered name lays out as itself where Word matches localized names', () => {
+    // Windows matches the registry's localized family name (issue genoffice#3044): the
+    // installed face must draw as itself, not be substituted to SimSun
+    const installed = { '\u65b9\u6b63\u5c0f\u6807\u5b8b\u7b80\u4f53': 1.3 }
+    expect(
+      resolveFace('\u65b9\u6b63\u5c0f\u6807\u5b8b\u7b80\u4f53', ctxWith({}, installed, true)),
+    ).toMatchObject({
+      family: '\u65b9\u6b63\u5c0f\u6807\u5b8b\u7b80\u4f53',
+      substituted: false,
+      source: 'installed',
+    })
+    // Word for Mac cannot match localized names: the substitution stands
+    expect(
+      resolveFace('\u65b9\u6b63\u5c0f\u6807\u5b8b\u7b80\u4f53', ctxWith({}, installed))
+        ?.substituted,
+    ).toBe(true)
   })
 
   it('falls to Calibri with a fontTable entry, Cambria with w:family roman or no entry', () => {

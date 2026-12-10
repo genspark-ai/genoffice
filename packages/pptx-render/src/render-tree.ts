@@ -45,6 +45,8 @@ export interface RenderNodeBase {
   locked?: boolean
   /** Size > Lock aspect ratio (`noChangeAspect`): the object is sized as a whole */
   aspectLocked?: boolean
+  /** A markup-compatibility block that is no object a group holds: Group leaves it out */
+  noGroup?: true
 }
 
 /** Resolved render fill (RGBA / gradient stops / image dataUrl). */
@@ -212,7 +214,18 @@ export interface GlyphRun {
   /** Text outline (<a:rPr><a:ln>, commonly used by WordArt) */
   outline?: { color: string; widthPx: number }
   /** Run outer shadow (px), drawn via canvas shadow props */
-  shadow?: { color: string; blurPx: number; offsetX: number; offsetY: number }
+  shadow?: {
+    color: string
+    blurPx: number
+    offsetX: number
+    offsetY: number
+    /** A perspective shadow (<a:outerShdw sx sy kx ky algn>): a transformed copy, not an offset one */
+    scaleX?: number
+    scaleY?: number
+    skewXDeg?: number
+    skewYDeg?: number
+    algn?: string
+  }
   /** WordArt gradient text fill (resolved stops; angleDeg 0 = left→right, 90 = top→bottom) */
   gradient?: { stops: Array<{ pos: number; color: string }>; angleDeg: number; scaled?: boolean }
   /** Run glow (zero-offset canvas shadow) */
@@ -257,6 +270,8 @@ export interface GlyphRun {
   srcRunIdx?: number
   /** The run is a dynamic field of this type (slidenum, datetime1…): `text` is what it shows now */
   field?: string
+  /** The field's `a:fld id`: a copy pasted into other text is written with it, as PowerPoint pastes one */
+  fieldId?: string
   /** Run hyperlink ("slide:N" or url, from TextRun.hyperlink); editor round-trips it, follow actions re-resolve live */
   link?: string
   /** The run font's real ascent (px); used by the renderer for baseline→top conversion (falls back to 0.8em) */
@@ -385,6 +400,8 @@ export interface ShapeRenderNode extends RenderNodeBase {
     bezier?: number[]
     headEnd?: ArrowEndRender
     tailEnd?: ArrowEndRender
+    /** An end is joined to a shape (<a:stCxn>/<a:endCxn>) */
+    connected?: true
   }
   fill: RenderFill
   /** <a:fillOverlay>: second fill drawn over the base with multiply blending */
@@ -400,6 +417,19 @@ export interface ShapeRenderNode extends RenderNodeBase {
   /** scene3d/sp3d as the file has it, for the edit layer (camera, bevel) */
   scene3d?: Scene3DProps
   text?: RenderTextLayout
+}
+
+export interface RenderInkStroke {
+  /** RRGGBB */
+  color: string
+  /** brush size, px */
+  widthPx: number
+  heightPx: number
+  highlighter?: true
+  /** brush size as the file has it, EMU */
+  brush: { width: number; height: number }
+  /** alternating x, y */
+  points: number[]
 }
 
 export interface PictureRenderNode extends RenderNodeBase {
@@ -450,6 +480,8 @@ export interface PictureRenderNode extends RenderNodeBase {
   media?: 'video' | 'audio'
   /** A 3D model (the image is its latest rendering): am3d:rot, 60,000ths of a degree */
   model3d?: { ax: number; ay: number; az: number }
+  /** Ink read from an InkML part (the image is its fallback picture): strokes in px from the box's corner */
+  ink?: RenderInkStroke[]
   stroke?: RenderStroke
   shadow?: RenderShadow
   glow?: RenderGlow

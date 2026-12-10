@@ -130,3 +130,11 @@ Local modifications to `index.mjs` (2026-08, GenOffice):
   Save/Restore and NoParams containers now bracket the page unit with the transform
   (genoffice#2601 follow-up; spline and container semantics ported from upstream
   emf-converter)
+- EMF+ Save/Restore and containers also bracket the clip (the graphics state GDI+
+  saves includes it): Prism graphs clip the plot area inside a Save/Restore pair, the
+  clip outlived the Restore and cut the axis titles and P-value brackets drawn after
+  it. EmfPlusFont sizes convert from their SizeUnit (UnitPoint in Prism and most
+  writers) through the page unit instead of being read as pixels, which drew text at
+  72/96 of its size. Pens apply the PenDataDashedLine custom dash array, and DrawPath
+  applies the full pen (it set colour and width only, inheriting the last stroke's
+  dash) (genoffice#2601)

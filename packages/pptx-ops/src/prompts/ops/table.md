@@ -229,7 +229,8 @@ Common mistakes
 
 ### setChart (not-ai-callable)
 
-`{patch:ChartEdit} — use the edit_chart tool instead`
+`{patch:ChartEdit} — use the edit_chart tool instead (a chart in a group: add group:"<top-level group id>")`
 
 Changes a chart's type, data, colors or elements. The `edit_chart` tool exposes
-this with a validated schema.
+this with a validated schema. With `group`, `target.el` is a chart member of
+that group, at any depth; it is edited where it is and stays in the group.

@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const ru = {
+  appImageZoomIn: 'Увеличить',
+  appImageZoomOut: 'Уменьшить',
+  appImageActualSize: 'Реальный размер',
+  appImageFitWindow: 'По размеру окна',
+  appImageCloseEsc: 'Закрыть (Esc)',
   redactMenuLabel: 'Скрыть выделение от ИИ',
   redactDialogDesc:
     'Выбранное остается в документе и в файле, а модель видит только метку. Дайте ей имя, чтобы было понятно, что она обозначает.',
@@ -174,7 +179,6 @@ export const ru = {
   appStatusRecordingUnavailable: 'Запись экрана недоступна (нет разрешения или выбор отменен)',
   appStatusTransitionAll: 'Переход применен ко всем слайдам',
   appStatusTransitionSet: 'Переход задан (действует в слайд-шоу PowerPoint)',
-  appStatusAnimRemoved: 'Анимация удалена с выбранных фигур',
   appStatusAnimSet:
     'Анимация задана (воспроизводится пошагово во время показа; работает и в PowerPoint)',
   appStatusAnimAdded: 'Анимация добавлена',
@@ -359,8 +363,17 @@ export const ru = {
   appCtxSetDefaultShape: 'Сделать фигурой по умолчанию',
   appCtxSetDefaultTextBox: 'Назначить стилем надписи по умолчанию',
   appCtxViewAltText: 'Просмотреть замещающий текст…',
+  appCtxViewPicture: 'Просмотреть рисунок',
   appCtxChangeShape: 'Изменить фигуру…',
   appCtxEditPoints: 'Начать изменение узлов',
+  appCtxPathAddPoint: 'Добавить узел',
+  appCtxPathDeletePoint: 'Удалить узел',
+  appCtxPathOpen: 'Разомкнуть путь',
+  appCtxPathClose: 'Замкнуть путь',
+  appCtxPathSmoothPoint: 'Гладкий узел',
+  appCtxPathStraightPoint: 'Прямой узел',
+  appCtxPathCornerPoint: 'Угловой узел',
+  appCtxPathExitEditPoint: 'Завершить изменение узлов',
   appCtxGroup: 'Группировать',
   appCtxSaveAsPicture: 'Сохранить как рисунок…',
   appStatusPictureSaved: 'Рисунок сохранен в {path}',

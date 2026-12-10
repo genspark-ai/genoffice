@@ -11,7 +11,7 @@
  * size the control via `className` on the wrapper.
  */
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { useDismissablePopover } from './popover-dismiss'
+import { useDismissablePopover, useEscapeLayer } from './popover-dismiss'
 
 export interface DropdownOption<K extends string = string> {
   readonly value: K
@@ -105,6 +105,8 @@ export function Dropdown<K extends string>({
   // guarded (capture-phase) dismissal: a press on another dropdown's trigger
   // must close this one even though that trigger stops mousedown propagation
   useDismissablePopover(open, () => setOpen(false), { inside: () => [wrapRef.current] })
+  // the list is the innermost layer of whatever menu or panel holds it
+  useEscapeLayer(open, () => setOpen(false))
   useEffect(() => {
     if (!open) return
     // optional chaining on the call: jsdom elements have no scrollIntoView

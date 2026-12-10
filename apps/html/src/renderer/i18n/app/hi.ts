@@ -178,4 +178,6 @@ export const hi = {
   presentInTab: 'इसी टैब में',
   presentFullscreen: 'पूर्ण स्क्रीन',
   presentNewTab: 'नया टैब',
+  base64Badge: '[Base64 डेटा · {size}]',
+  base64Tooltip: 'Base64 डेटा (लगभग {size})',
 } satisfies Record<keyof typeof zh, string>

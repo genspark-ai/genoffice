@@ -103,7 +103,7 @@ export function revisionAuthorCss(
     if (idx === 0) return
     const a = cssString(author)
     rules.push(
-      `.doc-ins[data-ins-author=${a}]${insSel},.doc-del[data-del-author=${a}]${delSel},.has-rpr-change[data-rpr-author=${a}]{--docs-paper-rev-ink:var(--docs-paper-rev-ink-${idx})}`,
+      `.doc-ins[data-ins-author=${a}]${insSel},.doc-del[data-del-author=${a}]${delSel},.has-rpr-change[data-rpr-author=${a}],.doc-protected[data-ins-author=${a}],.doc-protected[data-del-author=${a}]{--docs-paper-rev-ink:var(--docs-paper-rev-ink-${idx})}`,
     )
   })
   for (const author of hiddenAuthors) {
@@ -111,6 +111,8 @@ export function revisionAuthorCss(
     rules.push(
       `.doc-ins[data-ins-author=${a}]{color:inherit;text-decoration:none;font-weight:inherit;font-style:inherit}`,
       `.doc-del[data-del-author=${a}]{display:none}`,
+      `.doc-protected[data-block-rev='del'][data-del-author=${a}]{display:none}`,
+      `.doc-protected[data-block-rev='ins'][data-ins-author=${a}] .doc-img-wrap::after{content:none}`,
       `.doc-del-marker[data-del-author=${a}]{display:none}`,
       `.has-rpr-change[data-rpr-author=${a}]{color:inherit;text-decoration:none;font-weight:inherit;font-style:inherit}`,
       `.has-move-from[data-rev-author=${a}]{display:none}`,

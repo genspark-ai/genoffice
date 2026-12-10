@@ -78,6 +78,11 @@ function subjectOf(raw: string, headers: Headers): Subject | undefined {
   return { origin: url.origin, name, value }
 }
 
+/** A Genspark LLM proxy request whose credential is a gsk key (not BYOK, not a custom endpoint). */
+export function isGskProxyRequest(url: string, headers: Headers): boolean {
+  return subjectOf(url, headers) !== undefined
+}
+
 async function bootstrap(
   subject: Subject,
   fetcher: Fetcher,

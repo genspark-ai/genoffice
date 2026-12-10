@@ -378,6 +378,9 @@ function pointSoftBreaks(body: string): number[] {
   return out
 }
 
+/** Standard, Both, Left Hanging, Right Hanging: `dgm:hierBranch` without a value, or with this one */
+export type DgmHierBranch = 'std' | 'hang' | 'l' | 'r'
+
 /** A node of the data model as the tree reads it */
 export interface DgmDataNode extends SmartArtNode {
   modelId: string
@@ -391,6 +394,8 @@ export interface DgmDataNode extends SmartArtNode {
   softBreaks?: number[]
   /** an assistant of the item it is under, which an organisation chart sets beside the line down */
   asst?: true
+  /** how an organisation chart sets what is under it, when its presentation point chooses */
+  hierBranch?: DgmHierBranch
   children?: DgmDataNode[]
 }
 
@@ -411,12 +416,23 @@ export function readDgmDataTree(dataXml: string): DgmDataNode[] {
     { text: string; props?: DgmRunProps; soft: number[]; asst?: true }
   >()
   let docId: string | undefined
+  const branches = new Map<string, DgmHierBranch>()
+  const stated = new Set<string>()
   for (const m of dataXml.matchAll(/<dgm:pt\b([^>]*?)(?:\/>|>([\s\S]*?)<\/dgm:pt>)/g)) {
     const type = attrOf(m[1]!, 'type')
     const modelId = attrOf(m[1]!, 'modelId')
     if (modelId == null) continue
     if (type === 'doc') docId = modelId
-    else if (type == null || type === 'node' || type === 'asst')
+    else if (type === 'pres') {
+      const of = /\bpresAssocID="([^"]*)"/.exec(m[2] ?? '')?.[1]
+      const said = /<dgm:hierBranch\b([^>]*?)\/?>/.exec(m[2] ?? '')
+      const val = said ? (attrOf(said[1]!, 'val') ?? 'std') : undefined
+      // The first point that states it speaks for the item, as the edit rewrites that one
+      if (of != null && said && !stated.has(of)) {
+        stated.add(of)
+        if (val === 'std' || val === 'hang' || val === 'l' || val === 'r') branches.set(of, val)
+      }
+    } else if (type == null || type === 'node' || type === 'asst')
       nodes.set(modelId, {
         text: pointText(m[2] ?? ''),
         props: pointRunProps(m[2] ?? ''),
@@ -464,6 +480,7 @@ export function readDgmDataTree(dataXml: string): DgmDataNode[] {
             ...(nodes.get(c.id)?.soft.length ? { softBreaks: nodes.get(c.id)!.soft } : {}),
             // an assistant is one of the item it is under: at the top there is no such item
             ...(nodes.get(c.id)?.asst && parent !== docId ? { asst: true as const } : {}),
+            ...(branches.has(c.id) ? { hierBranch: branches.get(c.id)! } : {}),
             ...(children.length ? { children } : {}),
           },
         ]
@@ -1325,6 +1342,8 @@ export interface DgmDrawingOptions {
   quickStyleXml?: string
   /** a colour element as the slide's theme resolves it, #RRGGBB or #RRGGBBAA: for colours between two of a list */
   resolveColor?: (colorXml: string) => string | undefined
+  /** the drawing is then shown as its mirror image, for a diagram that runs right to left */
+  mirrored?: boolean
 }
 
 /** The drawing of a Basic Process, by the definition the file has */

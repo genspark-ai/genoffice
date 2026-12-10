@@ -4,7 +4,6 @@ import { pdfRectToCss, pdfToView } from './annotations'
 import type { PageGeom } from './annotations'
 import {
   colorRunsEqual,
-  colorSegments,
   colorsToRuns,
   decodeStyle,
   encodeStyle,
@@ -13,14 +12,30 @@ import {
 } from './color-runs'
 import type { CharStyle } from './color-runs'
 import type { DocFontStyle } from './doc-font'
-import { EDIT_FONTS, SYNTHETIC_BOLD_STROKE_EM } from '../shared/ipc'
+import { EDIT_FONTS, SYNTHETIC_BOLD_STROKE_EM, systemFontFamily } from '../shared/ipc'
 import type { TextEditInput, TextEditValidation, TextInsertInput } from '../shared/ipc'
 import { reflowOverflows, type TextBlock } from './text-block'
-import { joinBlockLines, measurePt, wrapText } from './text-wrap'
+import { repairUnread } from '../shared/unread-chars'
+import { mirrorSegments, parseSeedLookKey, seedLookCss, spliceSeedLooks } from './seed-looks'
+import { blockText, joinBlockLines, layoutBoxParagraphs, measurePt, wrapText } from './text-wrap'
+import type { BoxParagraph } from './text-wrap'
 
 export const EDIT_FONT_BY_ID = new Map<string, (typeof EDIT_FONTS)[number]>(
   EDIT_FONTS.map((f) => [f.id, f]),
 )
+
+/** CSS family stack of an edit font id: an EDIT_FONTS face, or an installed family
+    by its own name (the browser draws every installed face, variable ones included) */
+export function editFontCss(id: string | undefined): string | undefined {
+  if (!id) return undefined
+  const family = systemFontFamily(id)
+  if (family) return `"${family.replace(/["\\]/g, '')}", sans-serif`
+  return EDIT_FONT_BY_ID.get(id)?.css
+}
+
+/** Menu label of an edit font id */
+export const editFontLabel = (id: string): string =>
+  systemFontFamily(id) ?? EDIT_FONT_BY_ID.get(id)?.label ?? id
 
 let measureCtx: CanvasRenderingContext2D | null = null
 /** Width of text in the given CSS font (shared hidden canvas) */
@@ -98,12 +113,18 @@ export const boldToken = (bold: boolean | undefined, explicitFont: boolean, base
   bold && explicitFont ? 'bold' : baseWeight ? String(baseWeight) : ''
 
 /** CSS of one styled segment in the editor mirror / pending preview. Explicit on/off
-    overrides the inherited draft-level weight/slant; size scales like the host text. */
-export const styleSegCss = (s: CharStyle, scale: number, draftFont?: string): CSSProperties => ({
+    overrides the inherited draft-level weight/slant; size scales like the host text.
+    `baseWeight` is the weight of the face under the segment (a bold face stays). */
+export const styleSegCss = (
+  s: CharStyle,
+  scale: number,
+  draftFont?: string,
+  baseWeight?: number,
+): CSSProperties => ({
   ...(s.color ? { color: s.color } : {}),
-  ...(s.font ? { fontFamily: EDIT_FONT_BY_ID.get(s.font)?.css } : {}),
-  ...(s.size !== undefined ? { fontSize: s.size * scale * 0.92 } : {}),
-  ...boldCss(s.bold, !!(s.font ?? draftFont)),
+  ...(s.font ? { fontFamily: editFontCss(s.font) } : {}),
+  ...(s.size !== undefined ? { fontSize: s.size * scale } : {}),
+  ...boldCss(s.bold, !!(s.font ?? draftFont), baseWeight),
   ...(s.italic !== undefined ? { fontStyle: s.italic ? 'italic' : 'normal' } : {}),
 })
 
@@ -148,7 +169,53 @@ export interface LocalTextEdit {
       form, from the draft's probe). Renderer metadata only: reopening the edit
       keeps offering the reveal toggle. Kept like cover/baseInk. */
   invisible?: true
+  /** The box's width after a handle resize (PDF pt). Renderer metadata only, like
+      moveBy: input.rect keeps the original width (it is the save-time match key),
+      the reflow already sits in newText/lineXOffsets, and a reopened edit wraps
+      at this width. Absent = the rect's own width. */
+  boxWidth?: number
+  /** A box of mixed faces (a SemiBold "Bill to" over a Regular address), carried
+      from the draft's seed looks: `at` holds one seed look key per code unit of
+      input.newText, `faces` the look-alike of each pdf.js font id they name. The
+      preview draws every line in its own face and size, as the engine keeps them.
+      Display-only like baseFont; never sent to the engine. */
+  baseLooks?: { at: string[]; faces: Record<string, DocFontStyle> }
 }
+
+/** Seed looks of a draft carried onto the newText it commits (see
+    LocalTextEdit.baseLooks). undefined when the box has one look, or when a
+    draft-level face, size, weight or slant restyles the whole box (the engine
+    redraws every line in it then). */
+export const commitLooks = (
+  d: Pick<TextDraft, 'value' | 'seedLooks' | 'font' | 'size' | 'bold' | 'italic'>,
+  newText: string,
+  faces: ReadonlyMap<string, DocFontStyle> | undefined,
+): LocalTextEdit['baseLooks'] => {
+  const looks = d.seedLooks
+  if (!looks || looks.length !== d.value.length || !newText) return undefined
+  if (d.font || d.size !== undefined || d.bold || d.italic) return undefined
+  // newText is value re-wrapped: same non-whitespace chars in the same order
+  const at = mapCharColors(d.value, looks, newText)
+  // Whitespace the wrap added takes the look before it (the first one: after it)
+  const first = at.find((k) => k) ?? ''
+  for (let i = 0, prev = first; i < at.length; i++) {
+    if (at[i]) prev = at[i]!
+    else at[i] = prev
+  }
+  if (at.every((k) => k === at[0])) return undefined
+  const out: Record<string, DocFontStyle> = {}
+  for (const k of new Set(at)) {
+    const font = parseSeedLookKey(k)?.font
+    const face = font ? faces?.get(font) : undefined
+    if (font && face) out[font] = face
+  }
+  return { at, faces: out }
+}
+
+/** Width tolerance (PDF pt) under which a box counts as not resized */
+const WIDTH_EPS = 0.01
+
+const withoutBoxWidth = ({ boxWidth: _w, ...rest }: LocalTextEdit): LocalTextEdit => rest
 
 /** Stable per-render key for a clustered block's rect (same idea as imageRectKey) */
 export const blockRectKey = (r: readonly number[]): string => r.map((v) => v.toFixed(2)).join(',')
@@ -177,14 +244,16 @@ export const shiftRect = (
 
 /** Pure move of an untouched block: the engine translates the original text objects
     as-is (fonts/kerning/leading survive byte-identical); newText keeps the document's
-    own visual lines so the pending preview stacks them the way the page draws them */
+    own visual lines so the pending preview stacks them the way the page draws them
+    (a box of several paragraphs also keeps each line's own baseline and x, so a
+    later edit of the moved box keeps its untouched paragraphs where they sit) */
 export const blockMoveInput = (
   origIdx: number,
   block: TextBlock,
   d: readonly [number, number],
 ): TextEditInput => {
-  const lines = block.lines.map((l) => l.text)
-  const oldText = joinBlockLines(lines)
+  const lines = block.lines.map((l) => joinBlockLines([l.text]))
+  const oldText = blockText(block)
   return {
     pageIndex: origIdx,
     rect: [...block.rect],
@@ -196,8 +265,18 @@ export const blockMoveInput = (
     align: block.align !== 'left' ? block.align : undefined,
     blockSource: oldText,
     translate: [d[0], d[1]],
+    ...(block.breaks?.length
+      ? {
+          lineBaselines: block.lines.map((l) => l.y + d[1]),
+          lineXOffsets: block.lines.map((l) => l.rect[0] - block.rect[0]),
+        }
+      : {}),
   }
 }
+
+/** lineBaselines moved by dy along with the edit's origin */
+const shiftBaselines = (input: TextEditInput, dy: number): TextEditInput =>
+  input.lineBaselines ? { ...input, lineBaselines: input.lineBaselines.map((y) => y + dy) } : input
 
 /** Shift a pending edit that owns `block` by d: block rebuilds move their origin, pure
     moves their translate. A line edit carries no position of its own (the rebuild sits
@@ -209,7 +288,7 @@ export const shiftPendingEdit = (
   block: TextBlock,
   d: readonly [number, number],
 ): LocalTextEdit => {
-  const input = { ...te.input }
+  const input = shiftBaselines({ ...te.input }, d[1])
   if (input.origin) {
     input.origin = [input.origin[0] + d[0], input.origin[1] + d[1]]
   } else if (!input.translate) {
@@ -245,10 +324,7 @@ export const isBlockEditOf = (te: LocalTextEdit, block: TextBlock): boolean =>
     longer paragraph only drags its own row along. */
 export const editCarriesBlock = (te: LocalTextEdit, block: TextBlock): boolean => {
   const squash = (t: string) => t.replace(/\s+/g, '')
-  return (
-    isBlockEditOf(te, block) ||
-    squash(te.input.oldText) === squash(joinBlockLines(block.lines.map((l) => l.text)))
-  )
+  return isBlockEditOf(te, block) || squash(te.input.oldText) === squash(blockText(block))
 }
 
 /** Where a new AI text edit lands among the pending edits. A paragraph rewrite
@@ -289,7 +365,10 @@ export const resolveTextEdit = (
   const moveBy = replaces.find((e) => e.moveBy)?.moveBy
   return {
     input: moveBy
-      ? { ...input, origin: [input.origin[0] + moveBy[0], input.origin[1] + moveBy[1]] }
+      ? {
+          ...shiftBaselines(input, moveBy[1]),
+          origin: [input.origin[0] + moveBy[0], input.origin[1] + moveBy[1]],
+        }
       : input,
     replaces,
     moveBy,
@@ -354,7 +433,7 @@ export const textInsertPreviewStyle = (
   const style: CSSProperties = {
     left: vx * scale,
     top: (vy - insert.input.fontSize) * scale,
-    fontSize: insert.input.fontSize * scale * 0.92,
+    fontSize: insert.input.fontSize * scale,
     lineHeight: insert.input.lineLeading ? `${insert.input.lineLeading * scale}px` : 1.2,
     color: `rgb(${insert.input.color.join(', ')})`,
     whiteSpace: 'pre',
@@ -362,10 +441,47 @@ export const textInsertPreviewStyle = (
       align === 'center' ? 'translateX(-50%)' : align === 'right' ? 'translateX(-100%)' : undefined,
     textAlign: align,
   }
-  if (insert.input.font) style.fontFamily = EDIT_FONT_BY_ID.get(insert.input.font)?.css
+  if (insert.input.font) style.fontFamily = editFontCss(insert.input.font)
   if (insert.input.bold) Object.assign(style, boldCss(true, !!insert.input.font))
   if (insert.input.italic) style.fontStyle = 'italic'
   return style
+}
+
+/** Per-line baselines (PDF y) of a pending edit's newText when it carries
+    lineBaselines (a box of several paragraphs): a missing entry steps one
+    lineLeading below the previous line, like the engine. undefined = uniform
+    leading from the origin. */
+export const editLineBaselines = (input: TextEditInput): number[] | undefined => {
+  if (!input.lineBaselines?.length || !input.origin) return undefined
+  const lead = input.lineLeading ?? (input.newFontSize ?? input.fontSize) * 1.2
+  const out: number[] = []
+  for (let i = 0; i < input.newText.split('\n').length; i++)
+    out.push(input.lineBaselines[i] ?? (i === 0 ? input.origin[1] : out[i - 1]! - lead))
+  return out
+}
+
+/** Where a pending edit's box draws (PDF space): its rect moved by moveBy and, once
+    resized by a handle, as wide as boxWidth from its left edge */
+export const editDrawRect = (te: LocalTextEdit): [number, number, number, number] => {
+  const r: [number, number, number, number] = te.moveBy
+    ? shiftRect(te.input.rect, te.moveBy)
+    : [...te.input.rect]
+  return te.boxWidth !== undefined ? [r[0], r[1], r[0] + te.boxWidth, r[3]] : r
+}
+
+/** The box a resized block edit fills (PDF space): editDrawRect from the top down
+    to its last line, whose bottom sits 0.2 font sizes under the baseline like the
+    clustered lines (buildLine). undefined = not a resized block edit. */
+export const resizedEditRect = (
+  te: LocalTextEdit,
+): [number, number, number, number] | undefined => {
+  if (te.boxWidth === undefined || !te.input.origin) return undefined
+  const r = editDrawRect(te)
+  const size = te.input.newFontSize ?? te.input.fontSize
+  const lead = te.input.lineLeading ?? size * 1.2
+  const n = Math.max(1, te.input.newText.split('\n').length)
+  const last = editLineBaselines(te.input)?.at(-1) ?? te.input.origin[1] - (n - 1) * lead
+  return [r[0], Math.min(r[3] - size, last - size * 0.2), r[2], r[3]]
 }
 
 /** Pending text-edit preview style + original-run cover; shared with the thumbnail mirror */
@@ -375,13 +491,13 @@ export const textEditPreviewParts = (
   scale: number,
   erased = false,
 ): { style: CSSProperties; coverStyle: CSSProperties | null } => {
-  const fs = (te.input.newFontSize ?? te.input.fontSize) * scale * 0.92
+  const fs = (te.input.newFontSize ?? te.input.fontSize) * scale
   const lineCount = te.input.newText.split('\n').length
   const leadPx = te.input.lineLeading ? te.input.lineLeading * scale : fs * 1.2
   const style: CSSProperties = {
     // A moved block previews at its new position; input.rect stays at the original
     // (it is the save-time match key, and the cover below must hide the original ink)
-    ...pdfRectToCss(geom, te.moveBy ? shiftRect(te.input.rect, te.moveBy) : te.input.rect, scale),
+    ...pdfRectToCss(geom, editDrawRect(te), scale),
     fontSize: fs,
     ...(te.input.lineLeading ? { lineHeight: `${leadPx}px` } : {}),
     ...paperCss(erased, te.paper),
@@ -393,7 +509,7 @@ export const textEditPreviewParts = (
   }
   const baseF = te.input.newFont ? undefined : te.baseFont
   if (te.input.newFont) {
-    style.fontFamily = EDIT_FONT_BY_ID.get(te.input.newFont)?.css
+    style.fontFamily = editFontCss(te.input.newFont)
   } else if (baseF) {
     // Look-alike of the document's own face
     style.fontFamily = baseF.css
@@ -404,8 +520,12 @@ export const textEditPreviewParts = (
   else if (baseF?.italic) style.fontStyle = 'italic'
   if (lineCount > 1) {
     // Grow below the original rect, same leading the engine writes
-    // (block edits carry the paragraph's own leading)
-    style.height = lineCount * leadPx
+    // (block edits carry the paragraph's own leading; a box of several
+    // paragraphs reaches down to its last line's own baseline)
+    const baselines = editLineBaselines(te.input)
+    style.height = baselines
+      ? (baselines[0]! - baselines[baselines.length - 1]!) * scale + leadPx
+      : lineCount * leadPx
     style.lineHeight = te.input.lineLeading ? `${leadPx}px` : 1.2
     style.alignItems = 'flex-start'
   } else if (typeof style.height === 'number' && fs + 2 > style.height) {
@@ -424,19 +544,21 @@ export const textEditPreviewParts = (
     te.input.newItalic || baseF?.italic ? 'italic' : '',
     boldToken(te.input.newBold, !!te.input.newFont, baseF?.weight),
     `${fs}px`,
-    (te.input.newFont && EDIT_FONT_BY_ID.get(te.input.newFont)?.css) ||
-      baseF?.css ||
-      getComputedStyle(document.body).fontFamily,
+    editFontCss(te.input.newFont) || baseF?.css || getComputedStyle(document.body).fontFamily,
   ]
     .filter(Boolean)
     .join(' ')
+  // A stacked box places each line at its own x offset (kept indents, alignment)
+  const stackXs = stackLineXs(te.input)
   const widest = Math.max(
-    ...te.input.newText.split('\n').map((l) => measureTextWidth(l, previewFont)),
+    ...te.input.newText
+      .split('\n')
+      .map((l, i) => measureTextWidth(l, previewFont) + (stackXs?.[i] ?? 0) * scale),
   )
   if (typeof style.width === 'number' && widest > style.width) {
     style.width = widest + 2
   }
-  if (te.input.align) {
+  if (te.input.align && !stackXs) {
     // The preview is a flex container and its text is one shrink-to-fit anonymous
     // item: textAlign only aligns lines within that item, justifyContent moves
     // the item itself off main-start
@@ -455,31 +577,107 @@ export const textEditPreviewParts = (
 }
 
 /** Styled-run children of a text-edit preview; shared with the thumbnail mirror */
-export const textEditPreviewContent = (te: LocalTextEdit, scale: number): ReactNode =>
-  (te.input.styleRuns ?? te.input.colorRuns)?.length ? (
+export const textEditPreviewContent = (te: LocalTextEdit, scale: number): ReactNode => {
+  const baselines = editLineBaselines(te.input)
+  return baselines ? textEditPreviewStack(te, scale, baselines) : textEditPreviewFlow(te, scale)
+}
+
+/** One run of newText drawn alike: its selection style key and its seed look key */
+interface PreviewSeg {
+  text: string
+  style: string
+  look: string
+}
+
+/** newText in runs of equal selection style and equal seed look (baseLooks) */
+const previewSegments = (te: LocalTextEdit): PreviewSeg[] => {
+  const text = te.input.newText
+  const runs = te.input.styleRuns ?? te.input.colorRuns
+  const styles = runs?.length ? runsToColors(text.length, styleRunsToKeyRuns(runs)) : undefined
+  const looks = te.baseLooks?.at.length === text.length ? te.baseLooks.at : undefined
+  return mirrorSegments(text, styles, looks)
+}
+
+/** Styled segments of newText, cut into its '\n' lines */
+const styledLines = (te: LocalTextEdit): PreviewSeg[][] => {
+  const lines: PreviewSeg[][] = [[]]
+  for (const seg of previewSegments(te)) {
+    for (const [i, part] of seg.text.split('\n').entries()) {
+      if (i > 0) lines.push([])
+      if (part) lines[lines.length - 1]!.push({ ...seg, text: part })
+    }
+  }
+  return lines
+}
+
+/** CSS of one preview run over the preview's base look: the line's own face and
+    size (seed look), then the selection style on top */
+const previewSegCss = (te: LocalTextEdit, seg: PreviewSeg, scale: number): CSSProperties => {
+  let css: CSSProperties = {}
+  let weight = te.baseFont?.weight
+  if (seg.look && te.baseLooks) {
+    const faces = new Map(Object.entries(te.baseLooks.faces))
+    css = seedLookCss(seg.look, faces, { face: te.baseFont, fontSize: te.input.fontSize }, scale)
+    const font = parseSeedLookKey(seg.look)?.font
+    weight = (font ? faces.get(font)?.weight : undefined) ?? weight
+  }
+  return seg.style
+    ? { ...css, ...styleSegCss(decodeStyle(seg.style), scale, te.input.newFont, weight) }
+    : css
+}
+
+const previewRun = (te: LocalTextEdit, seg: PreviewSeg, scale: number, key: number) => {
+  const css = previewSegCss(te, seg, scale)
+  return Object.keys(css).length ? (
+    <span key={key} style={css}>
+      {seg.text}
+    </span>
+  ) : (
+    <Fragment key={key}>{seg.text}</Fragment>
+  )
+}
+
+/** Per-line x offsets (PDF pt) a stacked preview indents its lines by: a box of
+    several paragraphs with lineXOffsets (kept indents, or alignment). undefined =
+    not stacked or no offsets — the preview aligns with textAlign. */
+const stackLineXs = (input: TextEditInput): number[] | undefined =>
+  input.lineXOffsets?.length && editLineBaselines(input) ? input.lineXOffsets : undefined
+
+/** A box of several paragraphs: each line is its own row, pushed off the uniform
+    leading by the difference between its baseline step and lineLeading, and in
+    by its own x offset */
+const textEditPreviewStack = (te: LocalTextEdit, scale: number, baselines: number[]): ReactNode => {
+  const lead = te.input.lineLeading ?? (te.input.newFontSize ?? te.input.fontSize) * 1.2
+  const xs = stackLineXs(te.input)
+  return (
+    <span style={{ display: 'block' }}>
+      {styledLines(te).map((line, i) => (
+        <span
+          key={i}
+          style={{
+            display: 'block',
+            ...(i > 0 ? { marginTop: (baselines[i - 1]! - baselines[i]! - lead) * scale } : {}),
+            ...(xs?.[i] ? { paddingLeft: xs[i]! * scale } : {}),
+          }}
+        >
+          {line.length === 0 ? '\u200b' : line.map((seg, j) => previewRun(te, seg, scale, j))}
+        </span>
+      ))}
+    </span>
+  )
+}
+
+const textEditPreviewFlow = (te: LocalTextEdit, scale: number): ReactNode => {
+  const segs = previewSegments(te)
+  return segs.some((seg) => seg.style || seg.look) ? (
     // One wrapper span = one flex item: the preview is a row flex container, and
     // bare segments would become separate items laid out horizontally, breaking
     // '\n' stacking in multi-line previews
-    <span>
-      {colorSegments(
-        te.input.newText,
-        runsToColors(
-          te.input.newText.length,
-          styleRunsToKeyRuns(te.input.styleRuns ?? te.input.colorRuns ?? []),
-        ),
-      ).map((seg, i) => {
-        if (!seg.color) return <Fragment key={i}>{seg.text}</Fragment>
-        const s = decodeStyle(seg.color)
-        return (
-          <span key={i} style={styleSegCss(s, scale, te.input.newFont)}>
-            {seg.text}
-          </span>
-        )
-      })}
-    </span>
+    <span>{segs.map((seg, i) => previewRun(te, seg, scale, i))}</span>
   ) : (
     te.input.newText
   )
+}
 
 /** Editor state for the floating text-edit box; editId set when re-opening a pending edit */
 export interface TextDraft {
@@ -506,6 +704,10 @@ export interface TextDraft {
   /** Local look-alike of the run's own font (async, from the dominant run's
       PostScript name). Display + reflow measurement only; never committed. */
   seedFont?: DocFontStyle
+  /** Each char's original line look (seedLookKey: size + pdf.js font id), aligned
+      with value like charStyles (see seed-looks.ts): the editor draws a box of mixed
+      faces the way the page does. Display-only; never committed, never a change. */
+  seedLooks?: string[]
   /** Page color sampled around the run at open (CSS); see LocalTextEdit.paper */
   paper?: string
   /** EDIT_FONTS id; undefined = automatic rebuild font */
@@ -539,7 +741,14 @@ export interface TextDraft {
   /** Present for paragraph (block) edits: the geometry the commit reflows into.
       lineHeight is the block's original leading at the original font size;
       bottomPt is the block's bottom edge in firstBaseline's (possibly moved)
-      frame — the overflow guard measures growth against it. */
+      frame — the overflow guard measures growth against it. paraGaps, for a box
+      of several paragraphs, holds the baseline distance from each paragraph's
+      last line to the next paragraph's first (blockParagraphGaps), at the
+      original font size like lineHeight; absent = one paragraph. paras, beside
+      paraGaps, holds the box's paragraphs as drawn (blockParagraphs: text, and
+      each line's text, x offset from leftPt and drop inside its paragraph, at the
+      original font size): a paragraph the commit leaves untouched comes back on
+      those lines, and the paragraphs are matched to them by content. */
   block?: {
     leftPt: number
     firstBaseline: number
@@ -547,6 +756,8 @@ export interface TextDraft {
     lineHeight: number
     align: 'left' | 'center' | 'right'
     bottomPt: number
+    paraGaps?: number[]
+    paras?: BoxParagraph[]
   }
   /** Carried from a reopened moved edit: the floating editor draws at rect + moveBy
       (where the preview sits) while rect itself stays the save-time match key */
@@ -560,9 +771,21 @@ export interface TextDraft {
 export function mergeTextDraft(
   edits: LocalTextEdit[],
   d: TextDraft,
-  ctx: { pageBlocks: Map<number, TextBlock[]>; newId: () => string },
+  ctx: {
+    pageBlocks: Map<number, TextBlock[]>
+    newId: () => string
+    /** Look-alikes by pdf.js font id, for the preview of a box of mixed faces */
+    faces?: ReadonlyMap<string, DocFontStyle>
+  },
 ): LocalTextEdit[] | null | 'overflow' {
   const existing = d.editId ? edits.find((e) => e.id === d.editId) : undefined
+  // A handle resize: the box's width against the original rect (resized) and
+  // against the width the pending edit already wraps at (widthChanged). A new
+  // width is a change in itself and re-wraps every paragraph of the box.
+  const rectWidth = d.rect[2] - d.rect[0]
+  const resized = !!d.block && Math.abs(d.block.widthPt - rectWidth) > WIDTH_EPS
+  const widthChanged =
+    !!d.block && Math.abs(d.block.widthPt - (existing?.boxWidth ?? rectWidth)) > WIDTH_EPS
   // Block drafts commit their reflowed form: greedy-wrap each paragraph to the
   // block width in the same face/size the editor previews with, and anchor the
   // rebuilt lines at the block corner with the block's original leading
@@ -570,6 +793,7 @@ export function mergeTextDraft(
   let origin: [number, number] | undefined
   let lineLeading: number | undefined
   let lineXOffsets: number[] | undefined
+  let lineBaselines: number[] | undefined
   let overflowed = false
   // An emptied box commits as a deletion: newText '' tells the save to remove the
   // matched run instead of rebuilding it (Escape still discards the draft)
@@ -579,19 +803,64 @@ export function mergeTextDraft(
     // Measure the reflow in the document's look-alike face when the user
     // didn't pick one — it tracks the save-time advances better than the app font
     const seedF = d.font ? undefined : d.seedFont
-    const css =
-      (d.font ? EDIT_FONT_BY_ID.get(d.font)?.css : undefined) ??
-      seedF?.css ??
-      getComputedStyle(document.body).fontFamily
+    const css = editFontCss(d.font) ?? seedF?.css ?? getComputedStyle(document.body).fontFamily
     const cssStyle = `${d.italic || seedF?.italic ? 'italic ' : ''}${boldToken(
       d.bold,
       !!d.font,
       seedF?.weight,
     )}`.trim()
-    lineLeading = d.block.lineHeight * (size / d.fontSize)
-    const wrapped = d.value
-      .split('\n')
-      .flatMap((p) => (p.trim() ? wrapText(p, d.block!.widthPt, size, css, cssStyle) : []))
+    const scale = size / d.fontSize
+    lineLeading = d.block.lineHeight * scale
+    const wrap = (p: string) => wrapText(p, d.block!.widthPt, size, css, cssStyle)
+    let wrapped: string[]
+    // Kept lines' own x offsets; null = a wrapped line, aligned below
+    let xs: (number | null)[] | undefined
+    if (d.block.paraGaps?.length) {
+      // A box of several paragraphs keeps each where it sits, moved only by the
+      // lines the paragraphs above it gained or lost; one whose text is unchanged
+      // keeps its own lines. A new size, face or weight for the whole box
+      // re-wraps them all: a wider face would push a kept line past the edge.
+      // A selection set in another size, face or weight counts too: its line may
+      // no longer fit the measure it was broken to
+      const selectionRestyled = (d.charStyles ?? []).some((k) => {
+        if (!k) return false
+        const cs = decodeStyle(k)
+        return (
+          cs.size !== undefined ||
+          cs.font !== undefined ||
+          cs.bold !== undefined ||
+          cs.italic !== undefined
+        )
+      })
+      const restyled =
+        widthChanged ||
+        scale !== 1 ||
+        d.font !== undefined ||
+        d.bold !== undefined ||
+        d.italic !== undefined ||
+        selectionRestyled
+      const paras = d.block.paras
+      const texts = paras?.map((p) => p.text) ?? d.oldText.split('\n')
+      const value = d.value.split('\n')
+      const laid = layoutBoxParagraphs(
+        value,
+        {
+          texts,
+          gaps: d.block.paraGaps.map((g) => g * scale),
+          lines: restyled ? undefined : paras?.map((p) => p.lines),
+        },
+        wrap,
+        d.block.firstBaseline,
+        lineLeading,
+        // Texts that do not line up with the gaps: paragraph k takes gap k-1
+        texts.length === d.block.paraGaps.length + 1 ? undefined : value.map((_, k) => k),
+      )
+      wrapped = laid.lines
+      xs = laid.xs
+      lineBaselines = laid.baselines
+    } else {
+      wrapped = d.value.split('\n').flatMap((p) => (p.trim() ? wrap(p) : []))
+    }
     // Checked only after the no-op early returns below: a re-wrap in the
     // fallback face can grow a tight block even when nothing was edited,
     // and an untouched dismiss must never be refused
@@ -602,13 +871,18 @@ export function mergeTextDraft(
       size,
       ctx.pageBlocks.get(d.origIdx),
       d.rect,
+      lineBaselines,
     )
     newText = wrapped.join('\n')
     origin = [d.block.leftPt, d.block.firstBaseline]
-    if (d.block.align !== 'left') {
-      lineXOffsets = wrapped.map((l) => {
+    const align = d.block.align
+    if (align !== 'left' || xs?.some((x) => x)) {
+      lineXOffsets = wrapped.map((l, i) => {
+        const kept = xs?.[i]
+        if (kept !== undefined && kept !== null) return kept
+        if (align === 'left') return 0
         const slack = d.block!.widthPt - measurePt(l, size, css, cssStyle)
-        return Math.max(0, d.block!.align === 'center' ? slack / 2 : slack)
+        return Math.max(0, align === 'center' ? slack / 2 : slack)
       })
     }
   }
@@ -642,6 +916,7 @@ export function mergeTextDraft(
   // the fold seeded is not one — only a toggle past it is)
   if (
     d.foldBase !== undefined &&
+    !widthChanged &&
     d.value === d.foldBase &&
     d.size === undefined &&
     d.color === undefined &&
@@ -658,6 +933,7 @@ export function mergeTextDraft(
   // The eye toggle is a change in itself: reveal is the invisible -> visible edit,
   // and comparing it away would swallow a pure reveal (fresh draft or reopened)
   if (
+    !widthChanged &&
     cmpValue === prevValue &&
     d.size === prevSize &&
     d.color === prevColor &&
@@ -676,6 +952,7 @@ export function mergeTextDraft(
   // would silently delete the pending move
   if (
     existing?.input.translate &&
+    !widthChanged &&
     d.value === d.oldText &&
     d.size === undefined &&
     d.color === undefined &&
@@ -692,6 +969,9 @@ export function mergeTextDraft(
   }
   if (
     d.value === d.oldText &&
+    !resized &&
+    // A moved box sized back to its own width keeps its move (rebuilt in place)
+    !(widthChanged && existing?.moveBy) &&
     d.size === undefined &&
     d.color === undefined &&
     d.font === undefined &&
@@ -721,20 +1001,24 @@ export function mergeTextDraft(
     origin,
     lineLeading,
     lineXOffsets,
+    ...(lineBaselines ? { lineBaselines } : {}),
     align: d.block && d.block.align !== 'left' ? d.block.align : undefined,
     blockSource: d.block ? d.value : undefined,
   }
+  const baseLooks = commitLooks(d, newText, ctx.faces)
   return d.editId
     ? dropFolded(edits).map((e) =>
         e.id === d.editId
           ? {
-              ...e,
+              ...withoutBoxWidth(e),
+              baseLooks,
               input,
               cover: d.cover ?? e.cover,
               baseInk: d.seedInk ?? e.baseInk,
               baseFont: d.seedFont ?? e.baseFont,
               paper: d.paper ?? e.paper,
               invisible: d.invisible ?? e.invisible,
+              ...(resized ? { boxWidth: d.block!.widthPt } : {}),
             }
           : e,
       )
@@ -746,8 +1030,10 @@ export function mergeTextDraft(
           cover: d.cover,
           baseInk: d.seedInk,
           baseFont: d.seedFont,
+          ...(baseLooks ? { baseLooks } : {}),
           paper: d.paper,
           invisible: d.invisible,
+          ...(resized ? { boxWidth: d.block!.widthPt } : {}),
         },
       ]
 }
@@ -768,6 +1054,27 @@ export const previewsTextEdit = (
     colors. Selection colors only while the draft is pristine — the runs are offsets
     into oldText, and once typing starts they no longer align (the engine-side
     rebuild still preserves the colors on save). */
+/** A draft whose text the page view could not fully read (glyphs as U+0000, or
+    dropped) takes the engine's reading of the run before anything is typed, so the
+    editor shows "Tax (0% on $5.00)" rather than blanks and the edit then matches its
+    run exactly. Selection styles pin the draft's char positions: with those, only a
+    same-length repair (blanks filled) applies. */
+export const repairDraftFromEngine = (d: TextDraft, v: TextEditValidation): TextDraft => {
+  if (v.engineText === undefined) return d
+  if (d.value !== (d.foldBase ?? d.oldText)) return d
+  const fixed = repairUnread(d.oldText, v.engineText)
+  if (!fixed || fixed === d.oldText) return d
+  if (d.charStyles && fixed.length !== d.oldText.length) return d
+  return {
+    ...d,
+    oldText: fixed,
+    value: fixed,
+    ...(d.foldBase !== undefined ? { foldBase: fixed } : {}),
+    // The display looks follow the chars put back (each takes its neighbour's)
+    ...(d.seedLooks ? { seedLooks: spliceSeedLooks(d.value, d.seedLooks, fixed) } : {}),
+  }
+}
+
 export const seedDraftColors = (d: TextDraft, v: TextEditValidation): TextDraft => {
   let next = d
   // Ink indistinguishable from the box behind it would vanish; keep default ink then

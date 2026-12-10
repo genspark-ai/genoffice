@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const zhTW = {
+  appImageZoomIn: '放大',
+  appImageZoomOut: '缩小',
+  appImageActualSize: '实际大小',
+  appImageFitWindow: '适应窗口',
+  appImageCloseEsc: '关闭 (Esc)',
   redactMenuLabel: '把選中的內容對 AI 隱藏',
   redactDialogDesc:
     '選取的內容會留在文件裡，AI 讀到的卻是下面的標記。給它起個名字，AI 才知道它是什麼。',
@@ -163,7 +168,6 @@ export const zhTW = {
   appStatusRecordingUnavailable: '螢幕錄製無法使用（未授權或已取消選取）',
   appStatusTransitionAll: '已將轉場效果套用到全部頁面',
   appStatusTransitionSet: '已設定轉場效果（PowerPoint 放映時生效）',
-  appStatusAnimRemoved: '已移除選取圖案的動畫',
   appStatusAnimSet: '已設定動畫（放映時逐步播放；PowerPoint 同樣生效）',
   appStatusAnimAdded: '已新增動畫',
   appStatusMotionPathAdded: '已新增移動路徑動畫（放映時沿路徑移動；PowerPoint 同樣生效）',
@@ -343,8 +347,17 @@ export const zhTW = {
   appCtxSetDefaultShape: '設為預設圖案',
   appCtxSetDefaultTextBox: '設定為預設文字方塊樣式',
   appCtxViewAltText: '檢視替代文字…',
+  appCtxViewPicture: '檢視圖片',
   appCtxChangeShape: '變更圖形…',
   appCtxEditPoints: '編輯端點',
+  appCtxPathAddPoint: '新增端點',
+  appCtxPathDeletePoint: '刪除端點',
+  appCtxPathOpen: '開放路徑',
+  appCtxPathClose: '封閉路徑',
+  appCtxPathSmoothPoint: '平滑點',
+  appCtxPathStraightPoint: '直線點',
+  appCtxPathCornerPoint: '角點',
+  appCtxPathExitEditPoint: '結束編輯端點',
   appCtxGroup: '群組',
   appCtxSaveAsPicture: '另存為圖片…',
   appStatusPictureSaved: '已將圖片儲存至 {path}',

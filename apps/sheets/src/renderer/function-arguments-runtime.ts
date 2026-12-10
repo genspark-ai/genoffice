@@ -8,6 +8,7 @@ import { IEditorService } from '@univerjs/docs-ui'
 import { IFormulaEditorManagerService } from '@univerjs/sheets-ui'
 
 import { columnLabel, pickedRangeRef, type PreviewValue } from './function-arguments'
+import { observeGridRangePick } from './grid-range-pick'
 import { formulaToCanonical, getNumberSeparators } from './number-separators'
 import type { UniverRuntime } from './univer-state'
 
@@ -183,27 +184,9 @@ export function createFunctionArgumentsHost(
     observeRangePick(target, onPick) {
       const runtime = getRuntime()
       if (!runtime) return () => {}
-      // Ending the cell editor re-emits the selection; only a pointer on the
-      // grid after the dialog opened counts as a pick.
-      let armed = false
-      const arm = (event: PointerEvent): void => {
-        if (event.target instanceof Element && event.target.closest('#univer-container')) {
-          armed = true
-        }
-      }
-      document.addEventListener('pointerdown', arm, true)
-      const disposable = runtime.univerAPI.addEvent(
-        runtime.univerAPI.Event.SelectionMoveEnd,
-        (params) => {
-          const range = params.selections[0]
-          if (!armed || !range || params.workbook.getId() !== target.unitId) return
-          onPick(pickedRangeRef(range, params.worksheet.getSheetName(), target.sheetName))
-        },
+      return observeGridRangePick(runtime, target.unitId, (range, sheetName) =>
+        onPick(pickedRangeRef(range, sheetName, target.sheetName)),
       )
-      return () => {
-        document.removeEventListener('pointerdown', arm, true)
-        disposable.dispose()
-      }
     },
     async listExternalPickTargets() {
       const sessionId = getSessionId()
@@ -335,12 +318,19 @@ export function installWorkbookPickRelay(runtime: UniverRuntime): { dispose(): v
   }
 }
 
-/// The formula bar's fx button: Univer opens the cell editor on pointer down
-/// and emits on click; nothing in Univer listens, so the click is ours.
+/// The dialog owns fx clicks. Univer's default handler opens a formula editor,
+/// which would consume grid clicks meant for the dialog's argument picker.
 export function installFxButtonHook(runtime: UniverRuntime): { dispose(): void } {
-  const subscription = runtime.univer
-    .__getInjector()
-    .get(IFormulaEditorManagerService)
-    .fxBtnClick$.subscribe(() => fxOpener?.())
-  return { dispose: () => subscription.unsubscribe() }
+  const manager = runtime.univer.__getInjector().get(IFormulaEditorManagerService)
+  const original = manager.handleFxBtnClick
+  const handleFxBtnClick: typeof original = function (this: typeof manager, params) {
+    if (fxOpener) fxOpener()
+    else original.call(this, params)
+  }
+  manager.handleFxBtnClick = handleFxBtnClick
+  return {
+    dispose() {
+      if (manager.handleFxBtnClick === handleFxBtnClick) manager.handleFxBtnClick = original
+    },
+  }
 }

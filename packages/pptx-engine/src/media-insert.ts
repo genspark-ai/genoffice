@@ -20,6 +20,15 @@ import {
   setModel3dRotationXml,
   type Model3dRotation,
 } from './model3d'
+import {
+  INKML_CONTENT_TYPE,
+  INK_REL_TYPE,
+  inkBlockXml,
+  inkPartGeometry,
+  inkPartXml,
+  type InkStrokeInput,
+} from './ink'
+import { addContentTypeOverride } from './part-registry'
 import type { EmuRect, Slide } from './types'
 import { creationIdXml, escapeXmlAttr, hasDefaultFor, maxRelationshipIdNumber } from './xml-utils'
 import { relsPathFor } from './zip'
@@ -262,6 +271,46 @@ export function addModel3d(
     bounds: glbBounds(opts.bytes),
     ...(opts.rot ? { rot: opts.rot } : {}),
   })
+  const r = appendRawElements(opened, slideIndex, [xml])
+  return r ? { slide: r.slide, elementId: r.elementIds[r.elementIds.length - 1]! } : null
+}
+
+// ── Ink ────────────────────────────────────────────────────────────────
+
+export interface NewInkOptions extends InkStrokeInput {
+  /** PNG of the ink, drawn to fill the `fallback` box of its geometry */
+  picture: Uint8Array
+  /** every stroke of the object when it has more than one; `tool`, `color` and `points` are then unused */
+  strokes?: InkStrokeInput[]
+}
+
+/** Insert one ink object, of one stroke or several, as PowerPoint stores ink (ink.ts). */
+export function addInk(
+  opened: OpenedPptx,
+  slideIndex: number,
+  opts: NewInkOptions,
+): { slide: Slide; elementId: string } | null {
+  const slide = opened.deck.slides[slideIndex]
+  const strokes = opts.strokes?.length ? opts.strokes : [opts]
+  const bad = (s: InkStrokeInput) =>
+    s.points.length < 2 || s.points.some((v) => !Number.isFinite(v))
+  if (!slide || strokes.some(bad)) return null
+  const { units, frame, fallback } = inkPartGeometry(strokes)
+
+  let n = 1
+  while (opened.archive.entries.has(`ppt/ink/ink${n}.xml`)) n++
+  const inkPath = `ppt/ink/ink${n}.xml`
+  opened.archive.entries.set(inkPath, Buffer.from(inkPartXml(strokes, units), 'utf8'))
+  addContentTypeOverride(opened.archive, inkPath, INKML_CONTENT_TYPE)
+  const imagePath = newMediaPart(opened, 'image', 'png', opts.picture)
+  ensureDefaultContentType(opened, 'png', 'image/png')
+  const [inkRId, imageRId] = appendRels(opened, slide, [
+    { type: INK_REL_TYPE, target: `../ink/ink${n}.xml` },
+    { type: IMAGE_REL_TYPE, target: `../media/${imagePath.split('/').pop()}` },
+  ]) as [string, string]
+
+  const id = nextCNvPrId(slide)
+  const xml = inkBlockXml({ id, name: `Ink ${id - 1}`, inkRId, imageRId, frame, fallback })
   const r = appendRawElements(opened, slideIndex, [xml])
   return r ? { slide: r.slide, elementId: r.elementIds[r.elementIds.length - 1]! } : null
 }

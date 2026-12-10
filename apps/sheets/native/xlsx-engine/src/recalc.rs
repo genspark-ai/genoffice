@@ -1401,6 +1401,174 @@ mod tests {
         writer.finish().unwrap();
     }
 
+    /// openpyxl writes a styled cell that holds nothing as `<c s="1" t="n"></c>`
+    /// (and some writers as `<v></v>`); Excel reads both as blank. A real `0`
+    /// stays a value.
+    fn write_valueless_cells_fixture(path: &Path) {
+        use std::io::Write;
+        let entries: [(&str, &str); 6] = [
+            (
+                "[Content_Types].xml",
+                r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>"#,
+            ),
+            (
+                "_rels/.rels",
+                r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#,
+            ),
+            (
+                "xl/workbook.xml",
+                r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Summary" sheetId="1" r:id="rId1"/></sheets></workbook>"#,
+            ),
+            (
+                "xl/_rels/workbook.xml.rels",
+                r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>"#,
+            ),
+            (
+                "xl/styles.xml",
+                r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"#,
+            ),
+            (
+                "xl/worksheets/sheet1.xml",
+                r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:B4"/><sheetData><row r="1"><c r="A1" s="1" t="n"></c><c r="B1"><f>COUNTA(A1:A3)</f><v></v></c></row><row r="2"><c r="A2" s="1" t="n"><v></v></c><c r="B2"><f>ISBLANK(A1)</f><v></v></c></row><row r="3"><c r="A3" t="n"><v>0</v></c><c r="B3"><f>A2=""</f><v></v></c></row><row r="4"><c r="B4"><f>IF(A1="","",1)</f><v></v></c></row></sheetData></worksheet>"#,
+            ),
+        ];
+        let mut writer = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        for (name, content) in entries {
+            writer.start_file(name, options).unwrap();
+            writer.write_all(content.as_bytes()).unwrap();
+        }
+        writer.finish().unwrap();
+    }
+
+    /// Excel reads a cell with no `<v>` text and no formula as blank, styled
+    /// or not: COUNTA skips it, `=""` and ISBLANK hold. Scripts that write
+    /// workbooks (openpyxl) leave such cells wherever a border or fill was set,
+    /// so reading them as 0 changes every count and blank test over them.
+    #[test]
+    fn valueless_cells_read_as_blank_like_excel() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("valueless.xlsx");
+        write_valueless_cells_fixture(&path);
+        let mut cache = RecalcCache::new();
+        let result = recalc_cells(
+            &mut cache,
+            &path,
+            &[],
+            &[RecalcRead {
+                sheet: "Summary".into(),
+                range: CellRange {
+                    start_row: 0,
+                    end_row: 3,
+                    start_column: 1,
+                    end_column: 1,
+                },
+            }],
+        )
+        .unwrap();
+        let by_row: HashMap<u32, &RecalcCell> = result.cells.iter().map(|c| (c.row, c)).collect();
+        assert_eq!(
+            by_row[&0].number,
+            Some(1.0),
+            "COUNTA counts only the real 0"
+        );
+        assert_eq!(
+            by_row[&1].boolean,
+            Some(true),
+            "ISBLANK of a styled empty cell"
+        );
+        assert_eq!(
+            by_row[&2].boolean,
+            Some(true),
+            "an empty <v> equals the empty string"
+        );
+        assert_eq!(
+            by_row[&3].formatted, "",
+            "IF over a blank cell takes the blank branch"
+        );
+
+        // the cells are blank but keep the border they were written for
+        let model = crate::rels_normalize::load_model(&path).unwrap();
+        let sheet = &model.workbook.worksheets[0];
+        for (row, column) in [(1, 1), (2, 1)] {
+            let cell = sheet.cell(row, column).expect("styled cell stays");
+            assert!(matches!(cell.as_ref(), Cell::EmptyCell { .. }));
+            assert_eq!(cell.get_style(), 1);
+        }
+        assert!(matches!(
+            sheet.cell(3, 1).as_deref(),
+            Some(Cell::NumberCell { v, .. }) if *v == 0.0
+        ));
+    }
+
+    /// A chart sheet sits in the workbook's sheet list but not in the model,
+    /// so a valueless cell must find its worksheet by name: here `Notes!A1`
+    /// is valueless and `Data!A1`, one position later, holds 5.
+    #[test]
+    fn valueless_cells_find_their_sheet_past_a_chart_sheet() {
+        use std::io::Write;
+        const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        let sheet = |cell: &str| {
+            format!(
+                r#"<worksheet xmlns="{MAIN}"><sheetData><row r="1">{cell}</row></sheetData></worksheet>"#
+            )
+        };
+        let entries: Vec<(&str, String)> = vec![
+            (
+                "[Content_Types].xml",
+                r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/chartsheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.chartsheet+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>"#.into(),
+            ),
+            (
+                "_rels/.rels",
+                format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>"#),
+            ),
+            (
+                "xl/workbook.xml",
+                format!(r#"<workbook xmlns="{MAIN}" xmlns:r="{REL}"><sheets><sheet name="Chart" sheetId="1" r:id="rId1"/><sheet name="Notes" sheetId="2" r:id="rId2"/><sheet name="Data" sheetId="3" r:id="rId3"/></sheets></workbook>"#),
+            ),
+            (
+                "xl/_rels/workbook.xml.rels",
+                format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/chartsheet" Target="chartsheets/sheet1.xml"/><Relationship Id="rId2" Type="{REL}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId3" Type="{REL}/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId4" Type="{REL}/styles" Target="styles.xml"/></Relationships>"#),
+            ),
+            (
+                "xl/styles.xml",
+                format!(r#"<styleSheet xmlns="{MAIN}"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"#),
+            ),
+            (
+                "xl/chartsheets/sheet1.xml",
+                format!(r#"<chartsheet xmlns="{MAIN}"><sheetViews><sheetView workbookViewId="0"/></sheetViews></chartsheet>"#),
+            ),
+            ("xl/worksheets/sheet1.xml", sheet(r#"<c r="A1" t="n"></c>"#)),
+            ("xl/worksheets/sheet2.xml", sheet(r#"<c r="A1" t="n"><v>5</v></c>"#)),
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("chart-sheet.xlsx");
+        let mut writer = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        for (name, content) in entries {
+            writer.start_file(name, options).unwrap();
+            writer.write_all(content.as_bytes()).unwrap();
+        }
+        writer.finish().unwrap();
+
+        let model = crate::rels_normalize::load_model(&path).unwrap();
+        let names: Vec<&str> = model
+            .workbook
+            .worksheets
+            .iter()
+            .map(|s| s.name.as_str())
+            .collect();
+        assert_eq!(names, ["Notes", "Data"]);
+        let notes = model.workbook.worksheets[0].cell(1, 1);
+        assert!(notes.is_none_or(|cell| matches!(cell.as_ref(), Cell::EmptyCell { .. })));
+        assert!(matches!(
+            model.workbook.worksheets[1].cell(1, 1).as_deref(),
+            Some(Cell::NumberCell { v, .. }) if *v == 5.0
+        ));
+    }
+
     fn read_summary_a1(path: &Path) -> RecalcCell {
         let mut cache = RecalcCache::new();
         let result = recalc_cells(

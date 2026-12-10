@@ -99,22 +99,25 @@ test.describe('home file search', () => {
       await expect(rows).toHaveCount(1)
       await expect(page.locator('.search-path .search-hit')).toHaveText('Finance')
 
-      // Escape clears; ⌘F / Ctrl+F focuses
-      await box.press('Escape')
-      await expect(box).toHaveValue('')
-      await expect(page.locator('.search-results')).toHaveCount(0)
-      await expect(page.locator('.recents-heading .section-label')).toHaveText('Recent')
-      await page.locator('body').click()
-      await page.keyboard.press(process.platform === 'darwin' ? 'Meta+f' : 'Control+f')
-      await expect(box).toBeFocused()
-
-      // the sort button beside the search box lands on the Jev reranking block of Settings
-      await page.locator('.file-search-group .file-search-settings').click()
+      // the Jev link beside the result count lands on the Jev reranking block of Settings
+      await page.locator('.recents-heading .search-jev-link').click()
       await expect(page.locator('.set-nav-item.active')).toHaveText('AI Media & Search')
       await expect(
         page.locator('.set-pane-subhead', { hasText: 'Local file search' }),
       ).toBeInViewport()
       await page.locator('.set-close').click()
+
+      // Escape clears; ⌘F / Ctrl+F focuses
+      await box.press('Escape')
+      await expect(box).toHaveValue('')
+      await expect(page.locator('.search-results')).toHaveCount(0)
+      // the result count leaves with the search
+      await expect(page.locator('.recents-heading')).toHaveCount(0)
+      // blur directly: a click at the page centre can land on a filter pill
+      await box.evaluate((el) => (el as HTMLElement).blur())
+      await expect(box).not.toBeFocused()
+      await page.keyboard.press(process.platform === 'darwin' ? 'Meta+f' : 'Control+f')
+      await expect(box).toBeFocused()
 
       // opening a result switches to an editor tab
       await box.fill('meeting')

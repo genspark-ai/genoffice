@@ -77,21 +77,24 @@ function labelOf(node: RenderNode): string | null {
   return null
 }
 
-/** The node an op addresses, or null. */
-function targetOf(op: Record<string, unknown>, slide: RenderSlide | undefined): RenderNode | null {
-  const id = op.elementId ?? (op.target as { el?: unknown } | undefined)?.el
-  if (typeof id !== 'string' || !slide) return null
-  const walk = (nodes: RenderNode[]): RenderNode | null => {
+/** The nodes an op addresses: its one element, and each of a list in `els`. */
+function targetsOf(op: Record<string, unknown>, slide: RenderSlide | undefined): RenderNode[] {
+  if (!slide) return []
+  const ids = [
+    op.elementId ?? (op.target as { el?: unknown } | undefined)?.el,
+    ...(Array.isArray(op.els) ? op.els : []),
+  ].filter((id): id is string => typeof id === 'string')
+  const walk = (nodes: RenderNode[], id: string): RenderNode | null => {
     for (const n of nodes) {
       if (n.id === id || n.sourceId === id) return n
       if (n.type === 'group') {
-        const hit = walk(n.children)
+        const hit = walk(n.children, id)
         if (hit) return hit
       }
     }
     return null
   }
-  return walk(slide.nodes)
+  return ids.flatMap((id) => walk(slide.nodes, id) ?? [])
 }
 
 /** Any withheld span anywhere on this page, label included. */
@@ -185,7 +188,9 @@ export function redactGuardFor(
   }
 
   if (CONTENT_OPS.has(name)) {
-    const label = labelOf(targetOf(op, pageOf(op.slideIndex, slides)) ?? ({} as RenderNode))
+    const label = targetsOf(op, pageOf(op.slideIndex, slides))
+      .map(labelOf)
+      .find((l) => l)
     if (label) {
       return {
         label,

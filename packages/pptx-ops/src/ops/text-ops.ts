@@ -18,7 +18,7 @@ import {
   DEFAULT_BODY_INSETS,
   ensureRunLinkRels,
   findGroupChild,
-  groupChildSlices,
+  groupMemberXml,
   isConnectorXml,
   materializeSlide,
   patchGroupChildText,
@@ -31,11 +31,11 @@ import {
   type OpenedPptx,
   type Slide,
   type ElementFontPatch,
-  type GroupElement,
   type Paragraph,
   type ParagraphFormatPatch,
   type TextBody,
   type TextElement,
+  resolveSchemePick,
 } from '@genoffice/pptx-engine'
 import type { EditParagraph } from '../types'
 import {
@@ -51,6 +51,8 @@ import {
   register,
   requireFinite,
   requireHexColor,
+  requireSchemeColor,
+  requireRunColorSchemes,
   requireLinkTarget,
   resolveDiagram,
   resolveElement,
@@ -95,12 +97,6 @@ function refuseConnector(bytes: string, what: string): void {
   if (isConnectorXml(bytes)) {
     throw new GuidedError(`op "setText": ${what} is a connector, which cannot hold text.`)
   }
-}
-
-/** Group children carry an empty byte anchor (the group saves as one blob), so a
- *  child's bytes come from the group's slice table. */
-function groupChildBytes(grp: GroupElement, child: TextElement): string {
-  return groupChildSlices(grp.anchor.originalXml).find((s) => s.nvId === child.nvId)?.xml ?? ''
 }
 
 /** Horizontal half of an autoshape's centering; an alignment the caller asked for wins. */
@@ -184,6 +180,7 @@ register({
       }
       if (p?.bullet === 'blip') requireBulletImageFormat('setText', p.bulletImage?.ext)
     }
+    requireRunColorSchemes(op.paragraphs, 'setText')
     if (op.group) {
       const { index, slide } = resolveSlide(ctx, op)
       resolveGroup(op, index, slide.elements)
@@ -206,7 +203,7 @@ register({
       const freshBody = !textChild.text
       let autoShape = false
       if (freshBody) {
-        refuseConnector(groupChildBytes(found!.grp, textChild), `group child "${id}"`)
+        refuseConnector(groupMemberXml(found!.grp, found!.chain) ?? '', `group child "${id}"`)
         autoShape = isAutoShape(textChild)
         textChild.text = createTextBody(autoShape)
       }
@@ -308,6 +305,7 @@ register({
     }
     const font = op.font as {
       color?: unknown
+      colorScheme?: unknown
       fontSizePt?: unknown
       fontSizeStep?: unknown
       cap?: unknown
@@ -321,6 +319,14 @@ register({
       lang?: unknown
       noProof?: unknown
       outline?: { color?: unknown; widthEmu?: unknown } | null
+    }
+    if (font.colorScheme !== undefined) {
+      requireSchemeColor(font.colorScheme, 'setFont', 'font.colorScheme')
+      if (font.color !== undefined) {
+        throw new GuidedError(
+          'op "setFont": pass "font.color" or "font.colorScheme", not both; a theme color\'s shade is worked out from the slide\'s theme.',
+        )
+      }
     }
     if (font.color !== undefined) requireHexColor(font.color, 'setFont', 'font.color')
     if (font.cap !== undefined && !['none', 'small', 'all'].includes(font.cap as string)) {
@@ -419,6 +425,7 @@ register({
         ['italic', taken],
         ['underline', taken],
         ['color', taken],
+        ['colorScheme', taken],
         ['fontFamily', taken],
         ['fontSizePt', (v) => Math.abs((v as number) - (now.fontSizePt ?? (v as number))) <= 0.01],
         // the Font dialog sends a plain underline as on, with the single style beside it
@@ -450,7 +457,19 @@ register({
     resolveElement(ctx, op)
   },
   apply(op, ctx): OpRecord {
-    const { fontSizeStep, ...font } = op.font as ElementFontPatch & { fontSizeStep?: FontSizeStep }
+    const { fontSizeStep, ...picked } = op.font as ElementFontPatch & {
+      fontSizeStep?: FontSizeStep
+    }
+    const font: ElementFontPatch = picked.colorScheme
+      ? {
+          ...picked,
+          color: resolveSchemePick(
+            ctx.opened.archive,
+            resolveSlide(ctx, op).slide,
+            picked.colorScheme,
+          ),
+        }
+      : picked
     const diagram = resolveDiagram(ctx, op)
     if (diagram) {
       // what the runs of its points can say; the size is the layout's, which fits the text

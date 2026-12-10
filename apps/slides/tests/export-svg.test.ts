@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest'
 import type {
   ChartRenderNode,
   GroupRenderNode,
-  PictureRenderNode,
   PlacedBox,
   RenderNode,
   RenderSlide,
@@ -12,6 +11,7 @@ import type {
 } from '@genoffice/pptx-render'
 
 import { arcPath, polylinePath, renderSlideToSvg, rotatedBounds } from '../src/renderer/export-svg'
+import { textMirrorsBack } from '../src/shared/text-flip'
 
 function box(x: number, y: number, w: number, h: number, rotationDeg = 0): PlacedBox {
   return {
@@ -233,6 +233,95 @@ describe('vector export: shapes', () => {
     expect(svg).toContain('filter="url(#sh1)"')
   })
 
+  it('a smooth bevel strip is a gradient along its axis; under a see-through 3-D shape only its shadow is drawn, whole', async () => {
+    const outline = 'M 0 0 L 200 0 L 200 100 L 0 100 Z'
+    const { svg } = await renderSlideToSvg(
+      slide([
+        shape({
+          shadow: { color: '#00000080', blurPx: 6, offsetX: 3, offsetY: 4 },
+          extrusion: {
+            shadowPath: outline,
+            casterColor: '#4472C480',
+            faces: [
+              {
+                path: 'M 0 0 L 200 0 L 190 10 L 10 10 Z',
+                color: '#6080c07a',
+                blend: { from: '#4060a07a', to: '#80a0e07a', axis: [0, 0, 0, 10] },
+              },
+              { path: outline, color: '#4777cd7a' },
+            ],
+          },
+        }),
+      ]),
+      new Map(),
+    )
+    expect(svg).toMatch(
+      /<linearGradient id="(\w+)" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="10"><stop offset="0" stop-color="rgb\(64,96,160\)" stop-opacity="0.478"\/><stop offset="1" stop-color="rgb\(128,160,224\)" stop-opacity="0.478"\/>/,
+    )
+    expect(svg).toMatch(/fill="url\(#\w+\)"/)
+    // the caster leaves only its shadow, as strong as the fill is opaque
+    expect(svg).toMatch(
+      /<filter id="(\w+)"[^>]*><feGaussianBlur in="SourceAlpha" stdDeviation="3"\/><feOffset dx="3" dy="4" result="cast"\/><feFlood flood-color="rgb\(0,0,0\)" flood-opacity="0.502"\/><feComposite in2="cast" operator="in"\/><\/filter>/,
+    )
+    expect(svg).toMatch(
+      /<path d="M 0 0 L 200 0 L 200 100 L 0 100 Z" fill="rgb\(68,114,196\)" fill-opacity="0.502" filter="url\(#\w+\)"\/>/,
+    )
+    expect(svg).not.toContain('clip-rule')
+  })
+
+  it("the line on a 3-D shape's flat outline keeps the shape's dashes", async () => {
+    const outline = 'M 0 0 L 200 0 L 200 100 L 0 100 Z'
+    const { svg } = await renderSlideToSvg(
+      slide([
+        shape({
+          stroke: { color: '#112233', widthPx: 3, widthPt: 2.25, dash: [12, 9], cap: 'round' },
+          extrusion: {
+            shadowPath: outline,
+            flat: true,
+            faces: [
+              { path: outline, color: '#4777cd7a' },
+              {
+                path: outline,
+                color: 'transparent',
+                stroke: '#112233',
+                strokeWidthPx: 3,
+                outline: true,
+              },
+            ],
+          },
+        }),
+      ]),
+      new Map(),
+    )
+    expect(svg).toMatch(
+      /<path d="M 0 0 L 200 0 L 200 100 L 0 100 Z" fill="none"[^>]*stroke="#112233" stroke-width="3" stroke-dasharray="12 9" stroke-linecap="round"/,
+    )
+  })
+
+  it('a shadow laid in the plane of a 3-D shape is drawn where its path lies, with no offset', async () => {
+    const { svg } = await renderSlideToSvg(
+      slide([
+        shape({
+          shadow: { color: '#000000', blurPx: 0, offsetX: 42, offsetY: 42 },
+          extrusion: {
+            shadowPath: 'M 260 -40 L 500 80 L 300 180 L 60 60 Z',
+            shadowPlaced: true,
+            casterColor: '#4472C480',
+            faces: [{ path: 'M 200 -40 L 440 80 L 240 180 L 0 60 Z', color: '#4777cd' }],
+          },
+        }),
+      ]),
+      new Map(),
+    )
+    // the filter's region is the laid path's own, which lies outside the box
+    expect(svg).toMatch(
+      /<filter id="(\w+)" filterUnits="userSpaceOnUse" x="56" y="-44" width="448" height="228"><feGaussianBlur in="SourceAlpha" stdDeviation="0"\/><feOffset dx="0" dy="0" result="cast"\/>/,
+    )
+    expect(svg).toMatch(
+      /<path d="M 260 -40 L 500 80 L 300 180 L 60 60 Z" fill="rgb\(68,114,196\)" fill-opacity="0.502" filter="url\(#\w+\)"\/>/,
+    )
+  })
+
   it('draws connectors as polylines with the arrow pointer at the tail', async () => {
     const { svg } = await renderSlideToSvg(
       slide([
@@ -308,14 +397,43 @@ describe('vector export: text', () => {
     expect(svg).toMatch(/<text x="67.2"[^>]*direction="rtl" unicode-bidi="bidi-override"/)
   })
 
-  it('counter-flips the text layer of a flipped shape', async () => {
+  // PowerPoint: a flip mirrors the outline, never the glyphs; a vertical flip leaves the text
+  // turned half-way round, so the box's own mirror is undone across one axis only
+  it('keeps the text of a flipH shape as it reads', async () => {
     const { svg } = await renderSlideToSvg(
       slide([
         shape({ box: { ...box(10, 20, 200, 100), flipH: true }, text: text([{ text: 'ab' }]) }),
       ]),
       new Map(),
     )
+    expect(svg).toContain('scale(-1 1) translate(-100 -50)')
     expect(svg).toContain('<g transform="translate(200 0) scale(-1 1)"><text')
+  })
+
+  it('draws the text of a flipV shape upside down: turned 180 degrees, not mirrored', async () => {
+    const { svg } = await renderSlideToSvg(
+      slide([
+        shape({ box: { ...box(10, 20, 200, 100), flipV: true }, text: text([{ text: 'ab' }]) }),
+      ]),
+      new Map(),
+    )
+    // the box mirrors top to bottom, the text layer left to right: together a half turn
+    expect(svg).toContain('scale(1 -1) translate(-100 -50)')
+    expect(svg).toContain('<g transform="translate(200 0) scale(-1 1)"><text')
+  })
+
+  it('leaves the text of a shape flipped both ways to the box: a half turn already', async () => {
+    const { svg } = await renderSlideToSvg(
+      slide([
+        shape({
+          box: { ...box(10, 20, 200, 100), flipH: true, flipV: true },
+          text: text([{ text: 'ab' }]),
+        }),
+      ]),
+      new Map(),
+    )
+    expect(svg).toContain('scale(-1 -1) translate(-100 -50)')
+    expect(svg).not.toContain('<g transform="translate(200 0) scale(-1 1)">')
   })
 
   it('hands WordArt warp to the raster fallback and places the raster in page space', async () => {
@@ -372,6 +490,34 @@ describe('vector export: composites', () => {
     expect(svg).toContain(
       '<g transform="translate(100 100)"><g transform="translate(10 10)"><rect width="50" height="50" fill="#FF0000"/></g></g>',
     )
+  })
+
+  it('text in a group flipped top to bottom is upside down too; flipped back by its own shape it reads again', async () => {
+    const mirror = '<g transform="translate(50 0) scale(-1 1)"><text'
+    const member = (flipV: boolean) =>
+      shape({ box: { ...box(10, 10, 50, 50), flipV }, text: text([{ text: 'ab' }]) })
+    const group = (flipV: boolean): GroupRenderNode => ({
+      id: 'g',
+      type: 'group',
+      sourceId: 'g',
+      box: { ...box(100, 100, 400, 200), flipV },
+      children: [member(false)],
+    })
+    expect((await renderSlideToSvg(slide([group(true)]), new Map())).svg).toContain(mirror)
+    expect((await renderSlideToSvg(slide([group(false)]), new Map())).svg).not.toContain(mirror)
+    const both = { ...group(true), children: [member(true)] }
+    expect((await renderSlideToSvg(slide([both]), new Map())).svg).not.toContain(mirror)
+  })
+
+  it('the text layer is mirrored back when exactly one flip is on', () => {
+    expect(
+      [
+        [false, false],
+        [true, false],
+        [false, true],
+        [true, true],
+      ].map(([h, v]) => textMirrorsBack(h!, v!)),
+    ).toEqual([false, true, true, false])
   })
 
   it('draws table cells with fills, borders and text offset into the cell', async () => {
@@ -459,49 +605,5 @@ describe('vector export: geometry helpers', () => {
     expect(b.h).toBeCloseTo(100)
     expect(b.x).toBeCloseTo(25)
     expect(b.y).toBeCloseTo(-25)
-  })
-})
-
-describe('vector export: picture bytes', () => {
-  const url = 'genoffice-slide-media://archive/photo?mime=image%2Fjpeg'
-  const original = 'data:image/jpeg;base64,/9j/AAAA'
-
-  function loadedImage(): HTMLImageElement {
-    const img = document.createElement('img')
-    img.src = url
-    Object.defineProperty(img, 'naturalWidth', { value: 40 })
-    Object.defineProperty(img, 'naturalHeight', { value: 30 })
-    img.width = 40
-    img.height = 30
-    return img
-  }
-
-  const picture = (over: Partial<PictureRenderNode> = {}): PictureRenderNode => ({
-    id: 'p1',
-    type: 'picture',
-    sourceId: 's1',
-    box: box(10, 20, 200, 150),
-    dataUrl: url,
-    ...over,
-  })
-
-  it('embeds the original JPEG instead of a canvas re-encode', async () => {
-    const img = loadedImage()
-    const { svg } = await renderSlideToSvg(slide([picture()]), new Map([[url, img]]), {
-      originals: new Map([[img, original]]),
-    })
-    expect(svg).toContain(`href="${original}"`)
-    expect(svg).not.toContain('data:image/png')
-  })
-
-  it('embeds the original JPEG of a cropped picture', async () => {
-    const img = loadedImage()
-    const { svg } = await renderSlideToSvg(
-      slide([picture({ srcRect: { l: 0.25, t: 0, r: 0, b: 0.5 } })]),
-      new Map([[url, img]]),
-      { originals: new Map([[img, original]]) },
-    )
-    expect(svg).toContain(`href="${original}"`)
-    expect(svg).toContain('viewBox="10 0 30 15"')
   })
 })

@@ -87,7 +87,10 @@ function aggregate(subtotal: string, values: readonly SourceCell[]): number | nu
     .map((value) => (typeof value === 'number' ? value : Number(String(value ?? '').trim())))
     .filter((value, index) => {
       const raw = values[index]
-      return raw !== null && raw !== undefined && raw !== '' && Number.isFinite(value)
+      if (raw === null || raw === undefined) return false
+      // Number('') is 0: whitespace-only text is a string cell, not the number zero.
+      if (typeof raw === 'string' && raw.trim() === '') return false
+      return Number.isFinite(value)
     })
   switch (subtotal) {
     case 'countNums':

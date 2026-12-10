@@ -11,8 +11,9 @@ import {
   createSlideFixSkill,
   isUnsupportedImageInputError,
   lookIsClean,
-  oneFixOnly,
-  QC_ONE_FIX_REFUSAL,
+  boundedFix,
+  QC_FIX_REFUSAL,
+  QC_LAST_FIX_NOTE,
   isQcEnabled,
   qcGaveNoVerdict,
   qcSlidePage,
@@ -222,26 +223,63 @@ describe('vision capability fallback', () => {
     expect(textOf(fix)).not.toContain('Deck style')
   })
 
-  it('a page takes one fix: a second script after one that changed it is refused', async () => {
+  const scriptCall = (name = 'execute_slide_script') => ({ id: 'c', name, input: {} }) as never
+  const measured =
+    'applied\n<layout-audit>⚠️ Found 1 issue(s):\n- Overlap: a and b\n→ Immediately write another execute_slide_script to fix these issues. At most 2 fix rounds.\n</layout-audit>'
+  const clean =
+    'applied\n<layout-audit>✅ Passed: no overlap/out-of-bounds/text overflow.</layout-audit>'
+
+  it('a page takes one fix: a second script after one that left the audit clean is refused', async () => {
     const ran: string[] = []
     // the first script fails and changes nothing, the second changes the page
     const outcomes = [
       { output: 'script error', isError: true, mutated: false, summary: '' },
-      { output: 'applied', mutated: true, summary: '' },
+      { output: clean, mutated: true, summary: '' },
     ]
-    const guarded = oneFixOnly(async (c) => {
+    const guarded = boundedFix(async (c) => {
       ran.push(c.name)
       return outcomes[Math.min(ran.length - 1, outcomes.length - 1)]!
     })
-    const call = (name: string) => ({ id: String(ran.length), name, input: {} }) as never
-    expect((await guarded(call('execute_slide_script'))).isError).toBe(true)
-    expect((await guarded(call('execute_slide_script'))).mutated).toBe(true)
-    const third = await guarded(call('execute_slide_script'))
-    expect(third).toMatchObject({ output: QC_ONE_FIX_REFUSAL, isError: true, mutated: false })
+    expect((await guarded(scriptCall())).isError).toBe(true)
+    expect((await guarded(scriptCall())).mutated).toBe(true)
+    const third = await guarded(scriptCall())
+    expect(third).toMatchObject({ output: QC_FIX_REFUSAL, isError: true, mutated: false })
     expect(ran).toHaveLength(2)
     // reading the page is still allowed
-    await guarded(call('read_slide'))
+    await guarded(scriptCall('read_slide'))
     expect(ran).toHaveLength(3)
+  })
+
+  it('a fix the audit still measures a defect after takes one more script, and is not asked for a third', async () => {
+    let ran = 0
+    const guarded = boundedFix(async () => {
+      ran += 1
+      return { output: measured, mutated: true, summary: '' }
+    })
+    const first = await guarded(scriptCall())
+    expect(first.output).toContain('Immediately write another execute_slide_script')
+    const second = await guarded(scriptCall())
+    expect(second.mutated).toBe(true)
+    expect(second.output).toContain('- Overlap: a and b')
+    expect(second.output).toContain(QC_LAST_FIX_NOTE)
+    expect(second.output).not.toContain('Immediately write another')
+    expect(await guarded(scriptCall())).toMatchObject({ output: QC_FIX_REFUSAL, isError: true })
+    expect(ran).toBe(2)
+  })
+
+  it('a script that failed has spent a turn: the one after it is the last and is told so', async () => {
+    const outcomes = [
+      { output: 'script error', isError: true, mutated: false, summary: '' },
+      { output: measured, mutated: true, summary: '' },
+    ]
+    let ran = 0
+    const guarded = boundedFix(async () => outcomes[Math.min(ran++, 1)]!)
+    expect((await guarded(scriptCall())).isError).toBe(true)
+    const second = await guarded(scriptCall())
+    expect(second.output).toContain(QC_LAST_FIX_NOTE)
+    expect(second.output).not.toContain('Immediately write another')
+    expect(await guarded(scriptCall())).toMatchObject({ output: QC_FIX_REFUSAL, isError: true })
+    expect(ran).toBe(2)
   })
 
   it('a look stopped by the user fixes nothing, whatever it had said so far', async () => {
@@ -275,9 +313,30 @@ describe('vision capability fallback', () => {
       expect(lookIsClean(no)).toBe(false)
   })
 
-  it('a check that ends at the output cap with nothing said is no verdict on the page', async () => {
+  it('a look that ends at the output cap with nothing said is taken once more, and its answer is the verdict', async () => {
+    let asked = 0
     const transport: AgentTransport = {
       stream: (_next, callbacks) => {
+        asked++
+        queueMicrotask(() => {
+          if (asked === 1) callbacks.onStopReason?.('max_tokens')
+          else callbacks.onDelta('OK')
+          callbacks.onDone()
+        })
+        return { cancel: () => {} }
+      },
+    }
+    const result = await qcSlidePage({ access: blank, transport, pageIndex: 0, screenshot: shot })
+    expect(asked).toBe(2)
+    expect(result).toMatchObject({ edited: false, reply: 'OK' })
+    expect(qcGaveNoVerdict(result)).toBe(false)
+  })
+
+  it('a check that ends at the output cap twice with nothing said is no verdict on the page', async () => {
+    let asked = 0
+    const transport: AgentTransport = {
+      stream: (_next, callbacks) => {
+        asked++
         queueMicrotask(() => {
           callbacks.onStopReason?.('max_tokens')
           callbacks.onDone()
@@ -295,6 +354,7 @@ describe('vision capability fallback', () => {
       pageIndex: 0,
       screenshot: { mediaType: 'image/png', data: 'AAAA' } as never,
     })
+    expect(asked).toBe(2)
     expect(result).toMatchObject({ edited: false, reply: '', truncated: true })
     expect(qcGaveNoVerdict(result)).toBe(true)
     // a page it did change before the cap keeps its edits and is reported as fixed

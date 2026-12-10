@@ -14,6 +14,7 @@ import {
   type TextElement,
 } from '@genoffice/pptx-engine'
 import { buildRenderSlide, HeuristicMetrics } from '@genoffice/pptx-render'
+import { reviewBuiltPage } from '../src/slides/page-audit'
 import { parsePageSpec, buildPagePptx, type PageSpec } from '../src/slides/page-spec'
 
 // 1x1 red PNG
@@ -199,6 +200,37 @@ describe('parsePageSpec near-duplicate text', () => {
     expect(r.spec.elements).toHaveLength(3) // kept: advice only
     expect(r.warnings).toHaveLength(1)
     expect(r.warnings[0]).toContain('elements 0 and 1: near-duplicate text')
+  })
+
+  it('leaves a series alone: texts that differ only in a number or a sign', () => {
+    const r = parsePageSpec(
+      JSON.stringify({
+        elements: [
+          box('Precondition 1', 60),
+          box('Precondition 2', 120),
+          box('Pending as on 01.04.2025', 180),
+          box('Pending as on 01.04.2026', 240),
+          box('Pending \u226421 days', 300),
+          box('Pending >21 days', 360),
+          box('+ No endorsement', 420),
+          box('- No endorsement', 480),
+        ],
+      }),
+    )
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(dupWarnings(r.warnings)).toEqual([])
+  })
+
+  it('still warns when only one of the two carries a number', () => {
+    const r = parsePageSpec(
+      JSON.stringify({
+        elements: [box('Shipments by region', 60), box('Shipments by region, 2026', 120)],
+      }),
+    )
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(dupWarnings(r.warnings)).toHaveLength(1)
   })
 
   it('warns on identical text, ignoring case, spaces and punctuation', () => {
@@ -554,6 +586,105 @@ describe('buildPagePptx shape flip', () => {
     expect(el?.transform.flipV).toBe(true)
     expect(el?.anchor.originalXml).toContain('flipV="1"')
   })
+
+  const rule = (box: Record<string, number>, shape = 'line') => ({
+    type: 'shape',
+    shape,
+    ...box,
+    stroke: { color: '#0070C0', widthPt: 1 },
+  })
+
+  it('keeps a horizontal and a vertical rule: a line whose box has no height or no width', async () => {
+    const parsed = parsePageSpec(
+      JSON.stringify({
+        elements: [
+          rule({ x: 80, y: 668, w: 1120, h: 0 }),
+          rule({ x: 602, y: 218, w: 0, h: 292 }),
+          rule({ x: 0, y: 0, w: 0, h: 720 }, 'lineArrow'),
+        ],
+      }),
+    )
+    if (!parsed.ok) throw new Error(parsed.error)
+    expect(parsed.warnings).toEqual([])
+    expect(parsed.spec.elements.map((e) => [e.x, e.y, e.w, e.h])).toEqual([
+      [80, 668, 1120, 0],
+      [602, 218, 0, 292],
+      [0, 0, 0, 720],
+    ])
+
+    const { bytes } = await buildPagePptx(parsed.spec, { fetchImage: async () => null })
+    const opened = await openPptx(bytes)
+    const slide = opened.deck.slides[0]!
+    const lines = slide.elements.filter((e) =>
+      ['line', 'straightConnector1'].includes((e as TextElement).presetGeometry ?? ''),
+    )
+    expect(lines).toHaveLength(3)
+    const drawn = buildRenderSlide(slide, opened.deck.size, {
+      fitWidthPx: 1280,
+      metrics: new HeuristicMetrics(),
+    }).nodes
+    expect(drawn.map((n) => [Math.round(n.box.x), Math.round(n.box.y)])).toEqual([
+      [80, 668],
+      [602, 218],
+      [0, 0],
+    ])
+    expect(Math.round(drawn[0]!.box.w)).toBe(1120)
+    expect(drawn[0]!.box.h).toBeLessThan(1)
+    expect(Math.round(drawn[1]!.box.h)).toBe(292)
+    expect(drawn[1]!.box.w).toBeLessThan(1)
+    expect(await reviewBuiltPage(bytes, parsed.spec)).toEqual({
+      issues: [],
+      notes: [],
+      measured: 0,
+    })
+  })
+
+  it('drops a line with no length, a rule off the canvas, and a flat box that is not a line', () => {
+    const parsed = parsePageSpec(
+      JSON.stringify({
+        elements: [
+          rule({ x: 80, y: 80, w: 400, h: 0 }),
+          rule({ x: 100, y: 100, w: 0, h: 0 }),
+          rule({ x: 80, y: 744, w: 1011, h: 0 }),
+          rule({ x: -20, y: 100, w: 0, h: 300 }),
+          { type: 'shape', shape: 'rect', x: 80, y: 300, w: 400, h: 0, fill: '#0070C0' },
+        ],
+      }),
+    )
+    if (!parsed.ok) throw new Error(parsed.error)
+    expect(parsed.spec.elements).toHaveLength(1)
+    expect(parsed.warnings).toEqual([
+      'element 1: line without a length, dropped',
+      'element 2: outside the 1280x720 canvas, dropped',
+      'element 3: outside the 1280x720 canvas, dropped',
+      'element 4: outside the 1280x720 canvas, dropped',
+    ])
+  })
+
+  it('says when a shape dropped for having no fill or stroke took text with it', () => {
+    const parsed = parsePageSpec(
+      JSON.stringify({
+        elements: [
+          textSpec('Kept'),
+          { type: 'shape', shape: 'rect', x: 80, y: 300, w: 400, h: 40 },
+          {
+            type: 'shape',
+            shape: 'roundRect',
+            x: 80,
+            y: 400,
+            w: 120,
+            h: 28,
+            paragraphs: [{ runs: [{ text: 'Label' }] }],
+          },
+        ],
+      }),
+    )
+    if (!parsed.ok) throw new Error(parsed.error)
+    expect(parsed.warnings).toEqual([
+      'element 1: shape without fill or stroke, dropped',
+      'element 2: shape without fill or stroke, dropped with its text',
+    ])
+  })
 })
 
 describe('page spec corner radius', () => {
@@ -729,6 +860,93 @@ describe('page spec chart', () => {
     expect(model.categories).toEqual(['Q1', 'Q2', 'Q3'])
     expect(model.series[0]).toMatchObject({ name: 'Revenue', values: [120, 135, 150] })
     expect(opened.archive.readText('ppt/charts/chart1.xml')).toContain('barDir val="bar"')
+  })
+  it('a bar chart is set as the page says: no axis, bars touching, formatted labels inside them', async () => {
+    const r = parse({
+      labelPosition: 'insideEnd',
+      numberFormat: ' 0"%" ',
+      sizePt: 14,
+      gridlines: true,
+      valueAxis: false,
+      gapPct: 40,
+      overlapPct: 0,
+      lineWidthPt: 3,
+      sizes: 'x',
+    })
+    if (!r.ok) throw new Error(r.error)
+    const el = r.spec.elements[1]!
+    expect(el).toMatchObject({
+      labelPosition: 'insideEnd',
+      numberFormat: '0"%"',
+      sizePt: 14,
+      gridlines: true,
+      valueAxis: false,
+      gapPct: 40,
+      overlapPct: 0,
+    })
+    expect(el).not.toHaveProperty('lineWidthPt')
+    expect(el).not.toHaveProperty('categoryAxis')
+    const { bytes } = await buildPagePptx(r.spec, { fetchImage: async () => null })
+    const opened = await openPptx(bytes)
+    const xml = opened.archive.readText('ppt/charts/chart1.xml')!
+    expect(xml).toContain(
+      '<c:numFmt formatCode="0&quot;%&quot;" sourceLinked="0"/><c:dLblPos val="inEnd"/>',
+    )
+    expect(xml).toContain('<c:gapWidth val="40"/>')
+    expect(xml).toContain(
+      '<c:majorGridlines/><c:numFmt formatCode="0&quot;%&quot;" sourceLinked="0"/>',
+    )
+    expect(xml).toContain('<a:defRPr sz="1400">')
+    expect(xml.match(/<c:delete val="1"\/>/g)).toHaveLength(1)
+    const model = (opened.deck.slides[0]!.elements[1] as ChartElement).chart
+    expect(model.valAxis).toMatchObject({ numFmt: '0"%"' })
+  })
+
+  it('a line chart takes its stroke and marker size, and values out of range are brought in', async () => {
+    const r = parse({
+      chart: 'line',
+      horizontal: false,
+      lineWidthPt: 1,
+      markerSizePt: 500,
+      sizePt: 2,
+      gapPct: 10,
+      categoryAxis: false,
+    })
+    if (!r.ok) throw new Error(r.error)
+    expect(r.spec.elements[1]).toMatchObject({
+      lineWidthPt: 1,
+      markerSizePt: 72,
+      sizePt: 6,
+      categoryAxis: false,
+    })
+    expect(r.spec.elements[1]).not.toHaveProperty('gapPct')
+    const { bytes } = await buildPagePptx(r.spec, { fetchImage: async () => null })
+    const xml = (await openPptx(bytes)).archive.readText('ppt/charts/chart1.xml')!
+    expect(xml).toContain('<a:ln w="12700">')
+    expect(xml).toContain('<c:size val="72"/>')
+  })
+})
+
+describe('page spec text size', () => {
+  it('sets display type above 160pt, and says so when a size is past what a page takes', () => {
+    const big = parsePageSpec(
+      JSON.stringify({
+        elements: [textSpec('+73%', { paragraphs: [{ runs: [{ text: '+73%', sizePt: 190 }] }] })],
+      }),
+    )
+    const huge = parsePageSpec(
+      JSON.stringify({
+        elements: [textSpec('+73%', { paragraphs: [{ runs: [{ text: '+73%', sizePt: 900 }] }] })],
+      }),
+    )
+    if (!big.ok || !huge.ok) throw new Error('parse failed')
+    const size = (r: typeof big) =>
+      (r.spec.elements[0] as { paragraphs: { runs: { sizePt?: number }[] }[] }).paragraphs[0]!
+        .runs[0]!.sizePt
+    expect(size(big)).toBe(190)
+    expect(big.warnings).toEqual([])
+    expect(size(huge)).toBe(400)
+    expect(huge.warnings).toEqual(['text of 900pt is set at 400pt, the largest a page takes'])
   })
 })
 
@@ -916,7 +1134,7 @@ describe('page spec table rules across a row merge', () => {
 })
 
 describe('page spec element cap', () => {
-  it('keeps a dense page of 100 elements and stops at 120', () => {
+  it('builds a page of 300 elements whole and stops only at 1000', () => {
     const many = (n: number) =>
       JSON.stringify({
         elements: Array.from({ length: n }, (_v, i) => ({
@@ -929,12 +1147,12 @@ describe('page spec element cap', () => {
           fill: '#111111',
         })),
       })
-    const dense = parsePageSpec(many(100))
-    const over = parsePageSpec(many(130))
+    const dense = parsePageSpec(many(300))
+    const over = parsePageSpec(many(1010))
     if (!dense.ok || !over.ok) throw new Error('parse failed')
-    expect(dense.spec.elements).toHaveLength(100)
-    expect(over.spec.elements).toHaveLength(120)
-    expect(over.warnings.join(' ')).toContain('element cap 120')
+    expect(dense.spec.elements).toHaveLength(300)
+    expect(over.spec.elements).toHaveLength(1000)
+    expect(over.warnings.join(' ')).toContain('element cap 1000')
   })
 })
 

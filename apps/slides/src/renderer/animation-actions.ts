@@ -3,21 +3,18 @@
  * Functions take the ActionCtx built fresh per call.
  */
 import type { ShapeRenderNode } from '@genoffice/pptx-render'
-import type {
-  AnimDirection,
-  AnimEffectKind,
-  AnimTrigger,
-  AnimationItem,
-  TransitionKind,
-} from '../shared/ipc'
+import type { AnimEffectKind, AnimTrigger, AnimationItem, TransitionKind } from '../shared/ipc'
 import { animSchemeColors } from '@genoffice/pptx-engine/anim-behaviors'
+import { animGalleryKindOf, type AnimOptionPatch } from './anim-effect-options'
 import {
   animPresetOf,
   motionPathPresetByPath,
   reverseMotionPath,
 } from '@genoffice/pptx-engine/anim-presets'
 import type { ActionCtx } from './action-context'
-import { animClassOf, animGalleryItem, animProgramOf } from './animation-play'
+import type { AnimSelectionText } from './anim-gallery'
+import { animClassOf, animGalleryItem, animGalleryKind, animProgramOf } from './animation-play'
+import { findOnSlide } from './group-members'
 import { t } from './i18n/locale'
 
 export async function applyTransition(
@@ -76,28 +73,38 @@ const unkept = ({
   ...rest
 }: AnimationItem): AnimationItem => rest
 
-/** Hover preview: play the hovered effect on the selected shapes without committing it */
-export function hoverPreviewAnimation(
-  ctx: ActionCtx,
-  effect: AnimEffectKind,
-  motionPath?: string,
-): void {
-  if (ctx.selectedIds.length === 0 || !ctx.autoPreview) return
-  const items: AnimationItem[] = ctx.selectedIds.map((id) => ({
-    sourceId: id,
-    targetName: '',
-    ...animGalleryItem(effect),
-    trigger: 'onClick' as AnimTrigger,
-    durationMs: animDefaultDur(effect),
-    delayMs: 0,
-    ...(motionPath ? { motionPath, ...pathPresetOf(motionPath) } : {}),
-    ...schemeColorsOf(ctx, effect),
-  }))
-  ctx.setHoverAnim({ nonce: Date.now(), items })
+type SelectionCtx = Pick<ActionCtx, 'slides' | 'current' | 'selectedIds'>
+
+/** The object a new effect goes on: PowerPoint animates the top-level group of a selected member. */
+export function animSubjectOf(ctx: Pick<ActionCtx, 'slides' | 'current'>, id: string): string {
+  return findOnSlide(ctx.slides[ctx.current]?.nodes ?? [], id)?.groups[0]?.sourceId ?? id
+}
+
+export function animSubjects(ctx: SelectionCtx): string[] {
+  return [...new Set(ctx.selectedIds.map((id) => animSubjectOf(ctx, id)))]
+}
+
+/** One object's text as the galleries see it: a group or an object without text has none. */
+function animTextOf(ctx: Pick<ActionCtx, 'slides' | 'current'>, id: string): AnimSelectionText {
+  const node = findOnSlide(ctx.slides[ctx.current]?.nodes ?? [], id)?.node
+  if (!node || (node.type !== 'text' && node.type !== 'shape')) return 'none'
+  const lines = (node as ShapeRenderNode).text?.lines ?? []
+  if (!lines.some((l) => l.runs.some((r) => r.text.trim()))) return 'none'
+  return node.type === 'text' ? 'textBox' : 'text'
+}
+
+/** The text the selection offers the galleries: what every selected object has. */
+export function animSelectionText(ctx: SelectionCtx): AnimSelectionText {
+  const each = animSubjects(ctx).map((id) => animTextOf(ctx, id))
+  if (each.length === 0 || each.includes('none')) return 'none'
+  return each.includes('text') ? 'text' : 'textBox'
 }
 
 /** Commit the whole page's animation list overwrite-style, then read back on success (target names/stale items per the main process). */
-export async function commitAnimations(ctx: ActionCtx, items: AnimationItem[]): Promise<void> {
+export async function commitAnimations(
+  ctx: ActionCtx,
+  items: AnimationItem[],
+): Promise<AnimationItem[] | null> {
   const ok = await window.slidesApi.setAnimations({
     slideIndex: ctx.current,
     items: items.map(
@@ -113,14 +120,16 @@ export async function commitAnimations(ctx: ActionCtx, items: AnimationItem[]): 
       }) => rest,
     ),
   })
-  if (!ok) return
+  if (!ok) return null
   ctx.setDirty(true)
-  ctx.setAnimations(await window.slidesApi.getAnimations(ctx.current))
+  const page = await window.slidesApi.getAnimations(ctx.current)
+  ctx.setAnimations(page)
+  return page
 }
 
 /** Paragraph count of a text-bearing node ("by paragraph" animation splitting). */
-export function paraCountOf(ctx: ActionCtx, id: string): number {
-  const node = ctx.findNodeCtx(id)?.node
+export function paraCountOf(ctx: Pick<ActionCtx, 'slides' | 'current'>, id: string): number {
+  const node = findOnSlide(ctx.slides[ctx.current]?.nodes ?? [], id)?.node
   const text =
     node && (node.type === 'text' || node.type === 'shape')
       ? (node as ShapeRenderNode).text
@@ -186,12 +195,50 @@ function autoPreview(ctx: ActionCtx, items: AnimationItem[]): void {
   }
 }
 
-function galleryItems(ctx: ActionCtx, effect: AnimEffectKind): AnimationItem[] {
-  return ctx.selectedIds.flatMap((id) => {
-    // a shape that is animated already keeps the Sequence its Effect Options show
-    const own = ctx.animations.findIndex((a) => a.sourceId === id)
-    const mode = own < 0 ? ctx.animSequence : animSequenceOf(effectSteps(ctx.animations, own))
-    return sequenceItems(
+/**
+ * The Sequence Effect Options show: that of the effect the timing controls are on, else
+ * the one last chosen.
+ */
+export function shownAnimSequence(
+  ctx: Pick<ActionCtx, 'animations' | 'timingIdx' | 'animSequence'>,
+): AnimSequence {
+  return ctx.timingIdx >= 0 && ctx.animations[ctx.timingIdx]
+    ? animSequenceOf(effectSteps(ctx.animations, ctx.timingIdx))
+    : ctx.animSequence
+}
+
+/** The effects on one shape, each as the run of steps it is listed as. */
+function shapeEffects(page: AnimationItem[], id: string): AnimationItem[][] {
+  const out: AnimationItem[][] = []
+  for (let i = 0; i < page.length; i++) {
+    if (page[i]!.sourceId !== id) continue
+    const steps = effectSteps(page, i)
+    out.push(steps)
+    i += steps.length - 1 - steps.indexOf(page[i]!)
+  }
+  return out
+}
+
+/**
+ * The Sequence a new effect takes, each shape answering for itself: on a shape with an
+ * effect laid out by paragraph, either way, its paragraphs all at once; else as one object.
+ */
+function newEffectSequence(ctx: ActionCtx, id: string): AnimSequence {
+  return shapeEffects(ctx.animations, id).some((steps) => animSequenceOf(steps) !== 'asOne')
+    ? 'allAtOnce'
+    : 'asOne'
+}
+
+/** The objects a new effect goes on: the ones selected on the slide, else the ones the selected rows animate. */
+function newEffectSubjects(ctx: ActionCtx): string[] {
+  const subjects = animSubjects(ctx)
+  if (subjects.length) return subjects
+  return [...new Set(selectedAnimRows(ctx).map((i) => ctx.animations[i]!.sourceId))]
+}
+
+function galleryItems(ctx: ActionCtx, effect: AnimEffectKind, subjects: string[]): AnimationItem[] {
+  return subjects.flatMap((id, n) => {
+    const items = sequenceItems(
       {
         sourceId: id,
         targetName: '',
@@ -201,67 +248,336 @@ function galleryItems(ctx: ActionCtx, effect: AnimEffectKind): AnimationItem[] {
         delayMs: 0,
         ...schemeColorsOf(ctx, effect),
       },
-      mode,
+      newEffectSequence(ctx, id),
       paraCountOf(ctx, id),
     )
+    // of several shapes animated together only the first waits for a click
+    return n === 0 ? items : items.map((a) => ({ ...a, trigger: 'withPrev' as AnimTrigger }))
   })
 }
 
-/** Gallery click: replace all animations of the selected shape; 'none' only removes. */
-export function applyAnimation(ctx: ActionCtx, effect: AnimEffectKind | 'none'): void {
-  if (ctx.selectedIds.length === 0) return
-  const sel = new Set(ctx.selectedIds)
-  const kept = ctx.animations.filter((a) => !sel.has(a.sourceId))
-  const added = effect === 'none' ? [] : galleryItems(ctx, effect)
-  ctx.setSelAnim(-1)
-  void commitAnimations(ctx, [...kept, ...added])
-  autoPreview(ctx, added)
-  ctx.setStatus(effect === 'none' ? t('appStatusAnimRemoved') : t('appStatusAnimSet'))
+/** The rows the pane has selected; an index left past the end by a delete or an undo is none. */
+export function selectedAnimRows(ctx: Pick<ActionCtx, 'animations' | 'selAnims'>): number[] {
+  return ctx.selAnims.filter((i) => i >= 0 && i < ctx.animations.length)
 }
 
-/** "Add animation": append at the end of the list (existing animations kept). */
-export function addAnimation(ctx: ActionCtx, effect: AnimEffectKind): void {
+/**
+ * The row the timing controls show: the last selected row the list still has, else the
+ * last effect of the shape selected on the slide.
+ */
+export function timingRowOf(
+  ctx: Pick<ActionCtx, 'animations' | 'selAnims'>,
+  subjectId: string | undefined,
+): number {
+  return (
+    selectedAnimRows(ctx).at(-1) ??
+    ctx.animations.map((a) => a.sourceId).lastIndexOf(subjectId ?? '')
+  )
+}
+
+/**
+ * The effect the galleries show as on: the first one of the shape selected on the slide;
+ * with no shape selected, the one the pane's selected rows all are.
+ */
+export function galleryEffectOf(
+  ctx: Pick<ActionCtx, 'animations' | 'selAnims'>,
+  subjectId: string | undefined,
+): AnimEffectKind | null {
+  if (subjectId != null) {
+    const first = ctx.animations.find((a) => a.sourceId === subjectId)
+    return first ? animGalleryKind(first) : null
+  }
+  const kinds = selectedAnimRows(ctx).map((i) => animGalleryKind(ctx.animations[i]!))
+  const entry = kinds.map(animGalleryKindOf)
+  return kinds.length && entry.every((k) => k === entry[0]) ? kinds[0]! : null
+}
+
+/** The pane's selection after a click on a row: that row; Shift takes the rows from the first picked one, Cmd/Ctrl adds or drops one. */
+export function pickAnimRows(
+  sel: number[],
+  row: number,
+  mod: { range?: boolean; toggle?: boolean },
+): number[] {
+  if (mod.range && sel.length) {
+    const anchor = sel[0]!
+    const step = row < anchor ? -1 : 1
+    return Array.from({ length: Math.abs(row - anchor) + 1 }, (_, k) => anchor + k * step)
+  }
+  if (mod.toggle) return sel.includes(row) ? sel.filter((i) => i !== row) : [...sel, row]
+  return [row]
+}
+
+/** One line of the Animation Pane: a row, or the rows of an effect laid out by paragraph. */
+export interface AnimPaneLine {
+  from: number
+  to: number
+  /** set for an effect listed by paragraph: what its open state is kept under */
+  key?: string
+  open?: boolean
+}
+
+/**
+ * The pane's lines, as PowerPoint lists them: an effect laid out by paragraph is one line
+ * with its steps folded under it (the shape's own step and the paragraphs), until opened.
+ */
+export function animPaneLines(page: AnimationItem[], open: ReadonlySet<string>): AnimPaneLine[] {
+  const lines: AnimPaneLine[] = []
+  const seen = new Map<string, number>()
+  for (let i = 0; i < page.length;) {
+    const first = page[i]!
+    const body = first.paragraph === undefined && page[i + 1]?.paragraph !== undefined
+    const steps = body && sameEffect(first, page[i + 1]!) ? effectSteps(page, i + 1) : []
+    const to = steps.length ? i + steps.length : i + effectSteps(page, i).length - 1
+    if (to === i) {
+      lines.push({ from: i, to: i })
+      i++
+      continue
+    }
+    // by shape and effect, so the state stays with the effect when others move past it
+    const id = `${first.sourceId}/${first.effect}`
+    const nth = seen.get(id) ?? 0
+    seen.set(id, nth + 1)
+    const key = `${id}/${nth}`
+    if (open.has(key)) {
+      for (let k = i; k <= to; k++)
+        lines.push({ from: k, to: k, ...(k === i ? { key, open: true } : {}) })
+    } else lines.push({ from: i, to, key, open: false })
+    i = to + 1
+  }
+  return lines
+}
+
+const rowsOf = (line: Pick<AnimPaneLine, 'from' | 'to'>): number[] =>
+  Array.from({ length: line.to - line.from + 1 }, (_, k) => line.from + k)
+
+/** The pane's selection after a click on a line: a folded effect is picked, added and dropped with all its steps. */
+export function pickAnimLine(
+  sel: number[],
+  line: Pick<AnimPaneLine, 'from' | 'to'>,
+  mod: { range?: boolean; toggle?: boolean },
+): number[] {
+  if (line.from === line.to) return pickAnimRows(sel, line.from, mod)
+  const rows = rowsOf(line)
+  if (mod.range && sel.length) {
+    return pickAnimRows(sel, sel[0]! > line.from ? line.from : line.to, mod)
+  }
+  if (!mod.toggle) return rows
+  return rows.every((i) => sel.includes(i))
+    ? sel.filter((i) => !rows.includes(i))
+    : [...sel.filter((i) => !rows.includes(i)), ...rows]
+}
+
+/** Start, Duration, Delay and Trigger of the selected rows that are not the same on all of them. */
+export function mixedAnimTiming(ctx: Pick<ActionCtx, 'animations' | 'selAnims'>): {
+  trigger: boolean
+  durationMs: boolean
+  delayMs: boolean
+  triggerId: boolean
+} {
+  const rows = selectedAnimRows(ctx).map((i) => ctx.animations[i]!)
+  const differs = (key: 'trigger' | 'durationMs' | 'delayMs') =>
+    rows.some((a) => a[key] !== rows[0]![key])
+  return {
+    trigger: differs('trigger'),
+    durationMs: differs('durationMs'),
+    delayMs: differs('delayMs'),
+    triggerId: rows.some((a) => (a.triggerId ?? null) !== (rows[0]!.triggerId ?? null)),
+  }
+}
+
+/** The rows the timing controls change: the pane's selection when it is what they show. */
+function timingRows(ctx: ActionCtx): number[] {
+  const rows = selectedAnimRows(ctx)
+  return rows.includes(ctx.timingIdx) ? rows : [ctx.timingIdx]
+}
+
+/** Each effect the pane has selected becomes another, where it is: its target, Start, delay and paragraphs stay. */
+function replaceAnimation(
+  ctx: ActionCtx,
+  effect: AnimEffectKind,
+  item:
+    | Partial<AnimationItem>
+    | ((a: AnimationItem) => Partial<AnimationItem> | null) = animGalleryItem(effect),
+): void {
+  const steps = selectedAnimRows(ctx).flatMap((i) => effectSteps(ctx.animations, i))
+  const next = ctx.animations.map((a): AnimationItem => {
+    if (!steps.includes(a)) return a
+    const to = typeof item === 'function' ? item(a) : item
+    if (!to) return a
+    const {
+      direction: _direction,
+      variant: _variant,
+      motionPath: _path,
+      pathPreset: _preset,
+      pathLocked: _locked,
+      schemeColors: _colors,
+      ...kept
+    } = unkept(a)
+    return {
+      ...kept,
+      ...to,
+      durationMs: animDefaultDur(effect),
+      ...schemeColorsOf(ctx, effect),
+    }
+  })
+  void commitAnimations(ctx, next)
+  autoPreview(
+    ctx,
+    next.filter((_, i) => steps.includes(ctx.animations[i]!)),
+  )
+  ctx.setStatus(t('appStatusAnimSet'))
+}
+
+/**
+ * Gallery click, as in PowerPoint for Mac. With effects selected in the pane each of them
+ * alone becomes the new one; with none the effect joins the ones the shape has and is the
+ * selected one from then on, so the next pick replaces it. Picked for several shapes, every
+ * new row is selected. The shapes are let go of: the new rows are the selection. The gallery
+ * removes nothing: that is Delete.
+ */
+export function applyAnimation(ctx: ActionCtx, effect: AnimEffectKind): void {
+  if (selectedAnimRows(ctx).length) return replaceAnimation(ctx, effect)
   if (ctx.selectedIds.length === 0) return
-  const added = galleryItems(ctx, effect)
-  void commitAnimations(ctx, [...ctx.animations, ...added])
+  const subjects = animSubjects(ctx)
+  appendEffects(ctx, galleryItems(ctx, effect, subjects), subjects.length > 1)
+  ctx.setStatus(t('appStatusAnimSet'))
+}
+
+/**
+ * New effects join the end of the list and are the pane's selection once the list is read
+ * back: of one shape's the first row, of several shapes' every row. The shapes are let go of.
+ */
+function appendEffects(ctx: ActionCtx, added: AnimationItem[], every: boolean): void {
+  ctx.setSelAnim(-1)
+  ctx.setSelectedIds([])
+  void commitAnimations(ctx, [...ctx.animations, ...added]).then((page) => {
+    if (!page || !added.length) return
+    // selected in the list as it is read back: the effects on a trigger last, the new ones before them
+    const at = page.filter((a) => a.triggerId == null).length - added.length
+    const rows = every ? added.map((_, k) => at + k) : [at]
+    // a row picked in the pane meanwhile stays the selected one
+    ctx.setSelAnims((sel) => (sel.length ? sel : rows))
+  })
   autoPreview(ctx, added)
+}
+
+/**
+ * "Add animation": append at the end of the list (existing animations kept), for the shapes
+ * selected on the slide or, with none, the shapes of the rows selected in the pane.
+ */
+export function addAnimation(ctx: ActionCtx, effect: AnimEffectKind): void {
+  const subjects = newEffectSubjects(ctx)
+  if (subjects.length === 0) return
+  appendEffects(ctx, galleryItems(ctx, effect, subjects), subjects.length > 1)
   ctx.setStatus(t('appStatusAnimAdded'))
 }
 
 /**
- * Effect Options > Sequence: the effect the timing controls show is laid out again
- * in the chosen way, in the place it has in the list; new effects follow the choice too.
+ * Effect Options > Sequence: every effect on the shape of each selected effect (the one the
+ * timing controls show, with none selected) is laid out again in the chosen way, each in the
+ * place it has in the list. The first of the selected effects stays the selected one.
  */
 export function setAnimSequence(ctx: ActionCtx, mode: AnimSequence): void {
   ctx.setAnimSequence(mode)
-  const cur = ctx.animations[ctx.timingIdx]
-  if (!cur) return
-  const steps = effectSteps(ctx.animations, ctx.timingIdx)
-  if (animSequenceOf(steps) === mode) return
-  const first = steps[0]!
-  const laid = sequenceItems(first, mode, paraCountOf(ctx, cur.sourceId))
-  const next = ctx.animations.flatMap((a) => (a === first ? laid : steps.includes(a) ? [] : [a]))
-  ctx.setSelAnim(-1)
-  void commitAnimations(ctx, next)
-  autoPreview(ctx, laid)
+  const rows = timingRows(ctx).filter((i) => ctx.animations[i])
+  if (!rows.length) return
+  const laid = new Map<AnimationItem, AnimationItem[]>()
+  const gone = new Set<AnimationItem>()
+  for (const id of new Set(rows.map((i) => ctx.animations[i]!.sourceId))) {
+    const picked = rows.map((i) => ctx.animations[i]!).filter((a) => a.sourceId === id)
+    const paragraphs = paraCountOf(ctx, id)
+    for (const steps of shapeEffects(ctx.animations, id)) {
+      if (animSequenceOf(steps) === mode) continue
+      // a shape with one paragraph and no paragraph steps has nothing to lay out again
+      if (paragraphs < 2 && steps.every((a) => a.paragraph === undefined)) continue
+      // a paragraph step moved away from its effect would be laid out as a second copy of it
+      const lone = steps[0]!.paragraph !== undefined && steps.length === 1
+      if (lone && !picked.includes(steps[0]!)) continue
+      laid.set(steps[0]!, sequenceItems(steps[0]!, mode, paragraphs))
+      for (const a of steps.slice(1)) gone.add(a)
+    }
+  }
+  if (laid.size === 0) return
+  const next = ctx.animations.flatMap((a) => laid.get(a) ?? (gone.has(a) ? [] : [a]))
+  const first = effectSteps(ctx.animations, Math.min(...rows))[0]!
+  const at = next.indexOf(laid.get(first)?.[0] ?? first)
+  const selected = selectedAnimRows(ctx).length > 0
+  // until the list is read back an index would name a row of the list before the change
+  ctx.setSelAnims([])
+  void commitAnimations(ctx, next).then((page) => {
+    if (page && selected && at >= 0) ctx.setSelAnims((sel) => (sel.length ? sel : [at]))
+  })
+  autoPreview(ctx, [...laid.values()].flat())
 }
 
-/** "Motion path": append an animation moving the selected shape along a preset path. */
+const motionOf = (path: string) => ({
+  effect: 'motionPath' as AnimEffectKind,
+  motionPath: path,
+  ...pathPresetOf(path),
+})
+
+const pathEffect = (id: string, path: string): AnimationItem => ({
+  sourceId: id,
+  targetName: '',
+  trigger: 'onClick',
+  durationMs: animDefaultDur('motionPath'),
+  delayMs: 0,
+  ...motionOf(path),
+})
+
+/**
+ * "Motion path", as a gallery pick in PowerPoint for Mac: with effects selected in the pane and
+ * no shape, each of them becomes the path where it is; else the selected shapes get a new
+ * effect along the preset path and its rows are the selection.
+ */
 export function applyMotionPath(ctx: ActionCtx, path: string): void {
-  if (ctx.selectedIds.length === 0) return
-  const added = ctx.selectedIds.map((id) => ({
-    sourceId: id,
-    targetName: '',
-    effect: 'motionPath' as AnimEffectKind,
-    trigger: 'onClick' as AnimTrigger,
-    durationMs: animDefaultDur('motionPath'),
-    delayMs: 0,
-    motionPath: path,
-    ...pathPresetOf(path),
-  }))
-  void commitAnimations(ctx, [...ctx.animations, ...added])
-  autoPreview(ctx, added)
+  const ids = animSubjects(ctx)
+  if (ids.length === 0) {
+    if (selectedAnimRows(ctx).length) replaceAnimation(ctx, 'motionPath', motionOf(path))
+    return
+  }
+  appendEffects(
+    ctx,
+    ids.map((id) => pathEffect(id, path)),
+    ids.length > 1,
+  )
   ctx.setStatus(t('appStatusMotionPathAdded'))
+}
+
+/**
+ * What a path drawn on the slide is for, as in PowerPoint for Mac: the objects selected,
+ * or with none selected the effects selected in the pane.
+ */
+export function pathDrawTargets(
+  ctx: SelectionCtx & Pick<ActionCtx, 'animations' | 'selAnims'>,
+): { sourceIds: string[]; rows: number[] | null } | null {
+  const ids = animSubjects(ctx)
+  if (ids.length) return { sourceIds: ids, rows: null }
+  const rows = selectedAnimRows(ctx)
+  if (ctx.selectedIds.length || !rows.length) return null
+  return { sourceIds: [...new Set(rows.map((i) => ctx.animations[i]!.sourceId))], rows }
+}
+
+/**
+ * A path drawn on the slide, given for each object it is for. For the selected objects it is
+ * a new effect, selected in the pane with the objects let go of, as a gallery pick is; with
+ * effects selected and no object each of them becomes the path where it is and stays selected.
+ */
+export function applyDrawnMotionPath(ctx: ActionCtx, paths: Record<string, string>): void {
+  const ids = animSubjects(ctx).filter((id) => paths[id])
+  if (ids.length) {
+    // of several shapes animated together only the first waits for a click
+    const added = ids.map((id, n) => ({
+      ...pathEffect(id, paths[id]!),
+      ...(n ? { trigger: 'withPrev' as AnimTrigger } : {}),
+    }))
+    appendEffects(ctx, added, ids.length > 1)
+    ctx.setStatus(t('appStatusMotionPathAdded'))
+  } else if (!ctx.selectedIds.length && selectedAnimRows(ctx).length)
+    replaceAnimation(ctx, 'motionPath', (a) => {
+      const path = paths[a.sourceId]
+      return path ? motionOf(path) : null
+    })
 }
 
 /**
@@ -286,6 +602,21 @@ export function setAnimMotionPath(ctx: ActionCtx, path: string, preview = true):
   )
 }
 
+/** Effect Options > Origin: Locked keeps the path where it is on the slide when its object is moved. */
+export function setAnimPathLocked(ctx: ActionCtx, locked: boolean): void {
+  const cur = ctx.animations[ctx.timingIdx]
+  if (!cur || cur.effect !== 'motionPath' || !!cur.pathLocked === locked) return
+  const steps = effectSteps(ctx.animations, ctx.timingIdx)
+  void commitAnimations(
+    ctx,
+    ctx.animations.map((a) => {
+      if (!steps.includes(a)) return a
+      const { pathLocked: _locked, ...rest } = unkept(a)
+      return locked ? { ...rest, pathLocked: true } : rest
+    }),
+  )
+}
+
 /** Effect Options > Reverse Path Direction. */
 export function reverseAnimMotionPath(ctx: ActionCtx): void {
   const path = ctx.animations[ctx.timingIdx]?.motionPath
@@ -298,66 +629,180 @@ export function patchAnimTiming(
     trigger?: AnimTrigger
     durationMs?: number
     delayMs?: number
-    direction?: AnimDirection
-  },
+  } & AnimOptionPatch,
 ): void {
-  if (ctx.timingIdx < 0) return
-  const cur = ctx.animations[ctx.timingIdx]!
-  // a direction goes to every paragraph step of the same effect on the shape: one effect in PowerPoint's list
-  const same = (a: AnimationItem) =>
-    patch.direction != null && a.sourceId === cur.sourceId && a.effect === cur.effect
-  // a new length or direction is written from the effect's kind, not the XML kept from the file
-  const reshaped = patch.durationMs != null || patch.direction != null
-  const next = ctx.animations.map((a, i) =>
-    i === ctx.timingIdx
-      ? { ...(reshaped ? unkept(a) : a), ...patch }
-      : same(a)
-        ? { ...unkept(a), direction: patch.direction }
-        : a,
-  )
+  if (!ctx.animations[ctx.timingIdx]) return
+  const { direction, variant, effect, ...timing } = patch
+  const option = direction != null || variant !== undefined || effect != null
+  const rows = timingRows(ctx)
+  const shown = animGalleryKindOf(ctx.animations[ctx.timingIdx]!.effect)
+  // an option goes to every paragraph step of the effect: one effect in PowerPoint's list;
+  // of several selected rows, to the ones that are the effect whose options are listed
+  const steps = option
+    ? rows
+        .filter((i) => animGalleryKindOf(ctx.animations[i]!.effect) === shown)
+        .flatMap((i) => effectSteps(ctx.animations, i))
+    : []
+  const same = (a: AnimationItem) => steps.includes(a)
+  const optioned = (a: AnimationItem): AnimationItem => {
+    const { variant: had, ...rest } = unkept(a)
+    const kept = variant === undefined ? had : variant
+    return {
+      ...rest,
+      ...(direction != null ? { direction } : {}),
+      ...(kept ? { variant: kept } : {}),
+      ...(effect != null ? { effect } : {}),
+    }
+  }
+  // a new length or option is written from the effect's kind, not the XML kept from the file
+  const reshaped = patch.durationMs != null
+  const next = ctx.animations.map((a, i) => {
+    const base = same(a) ? optioned(a) : a
+    if (!rows.includes(i)) return base
+    return { ...(reshaped && !option ? unkept(a) : base), ...timing }
+  })
   void commitAnimations(ctx, next)
-  if (patch.direction != null) {
+  if (option) {
     autoPreview(
       ctx,
-      next.filter((a, i) => i === ctx.timingIdx || same(a)),
+      next.filter((_, i) => same(ctx.animations[i]!)),
     )
   }
 }
 
-/** Trigger > On Click of: the effect leaves the slide's order for a click on that object; null puts it back. */
+/**
+ * Trigger > On Click of: the selected effects leave the slide's order for a click on that
+ * object; null puts them back. Effects selected in the pane stay the selected ones.
+ */
 export function setAnimTrigger(ctx: ActionCtx, triggerId: string | null): void {
-  const cur = ctx.animations[ctx.timingIdx]
-  if (!cur || (cur.triggerId ?? null) === triggerId) return
-  // the list is read back main sequence first, so the row's place changes
-  ctx.setSelAnim(-1)
-  void commitAnimations(
-    ctx,
-    ctx.animations.map((a, i) => {
-      if (i !== ctx.timingIdx) return a
-      const { triggerId: _id, triggerName: _name, ...rest } = a
-      return triggerId == null ? rest : { ...rest, triggerId }
-    }),
+  if (!ctx.animations[ctx.timingIdx]) return
+  const rows = timingRows(ctx).filter(
+    (i) =>
+      (ctx.animations[i]!.triggerId ?? null) !== triggerId &&
+      animClassOf(ctx.animations[i]!.effect) !== 'media',
   )
+  if (!rows.length) return
+  const picked = selectedAnimRows(ctx)
+  const next = ctx.animations.map((a, i) => {
+    if (!rows.includes(i)) return a
+    const { triggerId: _id, triggerGroupId: _group, triggerName: _name, ...rest } = a
+    return triggerId == null ? rest : { ...rest, triggerId }
+  })
+  // the list is read back main sequence first, so the rows' places change
+  ctx.setSelAnim(-1)
+  void commitAnimations(ctx, next).then((page) => {
+    if (!page || !picked.length) return
+    const kept = rowsReadBack(next, page, picked)
+    if (kept.length) ctx.setSelAnims((sel) => (sel.length ? sel : kept))
+  })
 }
 
-export function moveAnimation(ctx: ActionCtx, idx: number, dir: -1 | 1): void {
-  const j = idx + dir
-  if (idx < 0 || j < 0 || idx >= ctx.animations.length || j >= ctx.animations.length) return
+/** Where rows of a committed list are in the list read back: each trigger's effects keep their order, the lists change places. */
+function rowsReadBack(next: AnimationItem[], page: AnimationItem[], rows: number[]): number[] {
+  const listOf = (a: AnimationItem) => a.triggerId ?? null
+  if (page.length !== next.length) return []
+  return rows.flatMap((i) => {
+    const list = listOf(next[i]!)
+    const nth = next.slice(0, i).filter((a) => listOf(a) === list).length
+    const at = page.flatMap((a, k) => (listOf(a) === list ? [k] : []))[nth]
+    return at === undefined ? [] : [at]
+  })
+}
+
+/** The line a row is listed in; a pane with nothing folded lists each row on its own. */
+export type AnimLineOf = (row: number) => Pick<AnimPaneLine, 'from' | 'to'> | undefined
+
+const ownLine: AnimLineOf = (row) => ({ from: row, to: row })
+
+/**
+ * The rows a row's Move Earlier / Move Later takes, first to last: the pane's selection when
+ * the row is part of it, else that row's line. None when the selected rows are not next to
+ * each other (PowerPoint for Mac has both arrows off then) or have no room in their list.
+ */
+export function movableAnimRows(
+  ctx: Pick<ActionCtx, 'animations' | 'selAnims'>,
+  idx: number,
+  dir: -1 | 1,
+  lineOf: AnimLineOf = ownLine,
+): number[] {
+  const rows = actedAnimRows(ctx, idx, lineOf)
+  const from = rows[0]!
+  const to = rows.at(-1)!
+  const list = ctx.animations[from]?.triggerId
+  const together = to - from === rows.length - 1
+  const oneList = rows.every((i) => ctx.animations[i]?.triggerId === list)
+  const over = passedAnimRows(ctx.animations, dir < 0 ? from - 1 : to + 1, lineOf)
+  const room = over.length > 0 && over.every((i) => ctx.animations[i]!.triggerId === list)
+  return together && oneList && room ? rows : []
+}
+
+/**
+ * The rows an action on a row takes, first to last: the selection when the row's line is part
+ * of it, else that line. A line the selection only holds some steps of is taken whole, as it
+ * is shown selected.
+ */
+function actedAnimRows(
+  ctx: Pick<ActionCtx, 'animations' | 'selAnims'>,
+  idx: number,
+  lineOf: AnimLineOf,
+): number[] {
+  const whole = (row: number) => rowsOf(lineOf(row) ?? ownLine(row)!)
+  const own = whole(idx)
+  const sel = selectedAnimRows(ctx)
+  if (!own.some((i) => sel.includes(i))) return own
+  return [...new Set(sel.flatMap(whole))].sort((a, b) => a - b)
+}
+
+/** The rows the moving block changes places with: the line next to it, whole. */
+function passedAnimRows(page: AnimationItem[], next: number, lineOf: AnimLineOf): number[] {
+  if (!page[next]) return []
+  return rowsOf(lineOf(next) ?? ownLine(next)!)
+}
+
+/** The rows move one place as a block, in their order: the line next to them goes to their other side. */
+export function moveAnimation(
+  ctx: ActionCtx,
+  idx: number,
+  dir: -1 | 1,
+  lineOf: AnimLineOf = ownLine,
+): void {
+  const rows = movableAnimRows(ctx, idx, dir, lineOf)
+  if (!rows.length) return
+  const from = rows[0]!
+  const to = rows.at(-1)!
+  const over = passedAnimRows(ctx.animations, dir < 0 ? from - 1 : to + 1, lineOf)
+  const first = over[0]!
+  const last = over.at(-1)!
   const next = [...ctx.animations]
-  ;[next[idx], next[j]] = [next[j]!, next[idx]!]
-  if (ctx.selAnim === idx) ctx.setSelAnim(j)
-  else if (ctx.selAnim === j) ctx.setSelAnim(idx)
+  const passed = next.splice(first, over.length)
+  next.splice(dir < 0 ? to - over.length + 1 : from, 0, ...passed)
+  ctx.setSelAnims((sel) =>
+    sel.map((i) =>
+      i >= from && i <= to
+        ? i + dir * over.length
+        : i >= first && i <= last
+          ? i - dir * rows.length
+          : i,
+    ),
+  )
   void commitAnimations(ctx, next)
 }
 
-export function deleteAnimation(ctx: ActionCtx, idx: number): void {
-  if (idx < 0 || idx >= ctx.animations.length) return
-  if (ctx.selAnim === idx) ctx.setSelAnim(-1)
-  else if (ctx.selAnim > idx) ctx.setSelAnim(ctx.selAnim - 1)
+/** The pane's Delete, as in PowerPoint for Mac: those rows go, and the row that moves up is the selected one. */
+export function deleteAnimations(ctx: ActionCtx, rows: number[]): void {
+  const gone = new Set(rows.filter((i) => i >= 0 && i < ctx.animations.length))
+  if (!gone.size) return
+  const up = Math.min(Math.min(...gone), ctx.animations.length - gone.size - 1)
+  ctx.setSelAnims(up < 0 ? [] : [up])
   void commitAnimations(
     ctx,
-    ctx.animations.filter((_, i) => i !== idx),
+    ctx.animations.filter((_, i) => !gone.has(i)),
   )
+}
+
+/** Delete on one row: the whole selection when the row is part of it, else that row's line. */
+export function deleteAnimation(ctx: ActionCtx, idx: number, lineOf: AnimLineOf = ownLine): void {
+  deleteAnimations(ctx, actedAnimRows(ctx, idx, lineOf))
 }
 
 /**
@@ -383,6 +828,14 @@ export function paintAnimations(
   ]
 }
 
+/** What the painter picks up: the animations of the one selected object. */
+export function paintableAnimations(
+  ctx: SelectionCtx & Pick<ActionCtx, 'animations'>,
+): AnimationItem[] {
+  const [from, ...more] = animSubjects(ctx)
+  return more.length === 0 ? ctx.animations.filter((a) => a.sourceId === from) : []
+}
+
 /** Animation Painter button: picks up the selected object's animations, or puts the painter down */
 export function toggleAnimPainter(ctx: ActionCtx): void {
   if (ctx.animPainter) {
@@ -390,10 +843,7 @@ export function toggleAnimPainter(ctx: ActionCtx): void {
     ctx.setStatus('')
     return
   }
-  const picked =
-    ctx.selectedIds.length === 1
-      ? ctx.animations.filter((a) => a.sourceId === ctx.selectedIds[0])
-      : []
+  const picked = paintableAnimations(ctx)
   if (picked.length === 0) return
   ctx.setAnimPainter(picked)
   ctx.setStatus(t('ribbonAnimPainterTip'))
@@ -407,14 +857,17 @@ const sameAnimation = (a: AnimationItem, b: AnimationItem): boolean =>
   a.delayMs === b.delayMs &&
   a.motionPath === b.motionPath &&
   a.pathPreset === b.pathPreset &&
+  !a.pathLocked === !b.pathLocked &&
   a.direction === b.direction &&
+  a.variant === b.variant &&
   a.paragraph === b.paragraph
 
 /**
  * A click on an object while the painter is up: one use, as PowerPoint's single click.
  * An object that already has exactly these animations (the one they came from) is left alone.
  */
-export function applyAnimPainter(ctx: ActionCtx, targetId: string): void {
+export function applyAnimPainter(ctx: ActionCtx, clickedId: string): void {
+  const targetId = animSubjectOf(ctx, clickedId)
   const picked = ctx.animPainter
   if (!picked) return
   ctx.setAnimPainter(null)

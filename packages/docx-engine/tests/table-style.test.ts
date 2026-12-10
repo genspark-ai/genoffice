@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { generateTableModelXml, parseDocx, saveDocx } from '../src/index'
+import {
+  effectiveCellBorders,
+  effectiveCellFill,
+  generateTableModelXml,
+  parseDocx,
+  saveDocx,
+} from '../src/index'
 import { buildDocx } from './helpers/build-docx'
 
 const GRID_STYLE =
@@ -59,14 +65,14 @@ describe('table styles (tblStyle display)', () => {
     })
     const rows = doc.blocks[0].table!.rows
     // the header row keeps its own condition; band1 rows carry the band lines (explicit nil on top)
-    expect(rows[0][0].borders).toEqual({
+    expect(effectiveCellBorders(rows[0][0])).toEqual({
       bottom: { style: 'single', szEighths: 12, color: '666666' },
     })
-    expect(rows[1][0].borders).toEqual({ top: { style: 'nil' }, bottom: line })
-    expect(rows[1][1].borders).toEqual({ top: line, bottom: line })
-    expect(rows[2][0].borders).toBeUndefined()
+    expect(effectiveCellBorders(rows[1][0])).toEqual({ top: { style: 'nil' }, bottom: line })
+    expect(effectiveCellBorders(rows[1][1])).toEqual({ top: line, bottom: line })
+    expect(effectiveCellBorders(rows[2][0])).toBeUndefined()
     expect(rows[2][0].cellMarTwips).toEqual({ top: 40 })
-    expect(rows[3][0].borders).toEqual({ top: line, bottom: line })
+    expect(effectiveCellBorders(rows[3][0])).toEqual({ top: line, bottom: line })
 
     const off = await parseDocx(
       await buildDocx({
@@ -74,7 +80,7 @@ describe('table styles (tblStyle display)', () => {
         extraStylesXml: style,
       }),
     )
-    expect(off.blocks[0].table!.rows[1][1].borders).toBeUndefined()
+    expect(effectiveCellBorders(off.blocks[0].table!.rows[1][1])).toBeUndefined()
   })
 
   it('applies row-level w:tblPrEx borders / cell margins / shading to that row', async () => {
@@ -151,11 +157,12 @@ describe('table styles (tblStyle display)', () => {
     })
 
     const rows = doc.blocks[0].table!.rows
-    expect(rows[0][0]).toMatchObject({ fill: '4472C4', bold: true, color: 'FFFFFF' })
+    expect(rows[0][0]).toMatchObject({ styleFill: '4472C4', bold: true, color: 'FFFFFF' })
+    expect(rows[0][0].fill).toBeUndefined()
     // body rows: band1 / none / band1
-    expect(rows[1][0].fill).toBe('D9E2F3')
-    expect(rows[2][0].fill).toBeUndefined()
-    expect(rows[3][0].fill).toBe('D9E2F3')
+    expect(effectiveCellFill(rows[1][0])).toBe('D9E2F3')
+    expect(effectiveCellFill(rows[2][0])).toBeUndefined()
+    expect(effectiveCellFill(rows[3][0])).toBe('D9E2F3')
   })
 
   it('layers conditional tcBorders / tcMar under explicit cell properties', async () => {
@@ -183,20 +190,20 @@ describe('table styles (tblStyle display)', () => {
     )
     const rows = on.blocks[0].table!.rows
     // first row beats first column on the shared side; explicit nil / tcMar win
-    expect(rows[0][0].borders).toEqual({
+    expect(effectiveCellBorders(rows[0][0])).toEqual({
       bottom: { style: 'nil' },
       right: { style: 'single', szEighths: 8 },
     })
     expect(rows[0][0].cellMarTwips).toEqual({ bottom: 20 })
-    expect(rows[0][1].borders).toEqual({
+    expect(effectiveCellBorders(rows[0][1])).toEqual({
       bottom: { style: 'single', szEighths: 12, color: '666666' },
     })
     expect(rows[0][1].cellMarTwips).toEqual({ bottom: 60 })
-    expect(rows[1][0].borders).toEqual({
+    expect(effectiveCellBorders(rows[1][0])).toEqual({
       bottom: { style: 'single', szEighths: 2 },
       right: { style: 'single', szEighths: 8 },
     })
-    expect(rows[1][1].borders).toBeUndefined()
+    expect(effectiveCellBorders(rows[1][1])).toBeUndefined()
 
     const off = await parseDocx(
       await buildDocx({
@@ -204,8 +211,8 @@ describe('table styles (tblStyle display)', () => {
         extraStylesXml: style,
       }),
     )
-    expect(off.blocks[0].table!.rows[0][1].borders).toBeUndefined()
-    expect(off.blocks[0].table!.rows[1][0].borders).toBeUndefined()
+    expect(effectiveCellBorders(off.blocks[0].table!.rows[0][1])).toBeUndefined()
+    expect(effectiveCellBorders(off.blocks[0].table!.rows[1][0])).toBeUndefined()
   })
 
   it('honors noHBand and firstRow=0 flags', async () => {
@@ -229,10 +236,10 @@ describe('table styles (tblStyle display)', () => {
       }),
     )
     const rows = doc.blocks[0].table!.rows
-    expect(rows[0][0].fill).toBe('4472C4')
-    expect(rows[1][0].fill).toBe('D9E2F3')
-    expect(rows[2][0].fill).toBe('D9E2F3')
-    expect(rows[3][0].fill).toBeUndefined()
+    expect(effectiveCellFill(rows[0][0])).toBe('4472C4')
+    expect(effectiveCellFill(rows[1][0])).toBe('D9E2F3')
+    expect(effectiveCellFill(rows[2][0])).toBe('D9E2F3')
+    expect(effectiveCellFill(rows[3][0])).toBeUndefined()
   })
 
   it('takes the band size from the table style when the instance omits it', async () => {
@@ -247,9 +254,9 @@ describe('table styles (tblStyle display)', () => {
     )
     expect(doc.styles.get('GridBlue')!.tableDisplay!.rowBandSize).toBe(2)
     const rows = doc.blocks[0].table!.rows
-    expect(rows[1][0].fill).toBe('D9E2F3')
-    expect(rows[2][0].fill).toBe('D9E2F3')
-    expect(rows[3][0].fill).toBeUndefined()
+    expect(effectiveCellFill(rows[1][0])).toBe('D9E2F3')
+    expect(effectiveCellFill(rows[2][0])).toBe('D9E2F3')
+    expect(effectiveCellFill(rows[3][0])).toBeUndefined()
   })
 
   it('explicit cell shading beats the style', async () => {
@@ -263,7 +270,10 @@ describe('table styles (tblStyle display)', () => {
       }),
     )
     expect(doc.blocks[0].table!.rows[1][0].fill).toBe('FF0000')
-    expect(doc.blocks[0].table!.rows[1][1].fill).toBe('D9E2F3')
+    // the style's shading is drawn, not made the cell's own: only w:shd is the cell's
+    expect(doc.blocks[0].table!.rows[1][1].fill).toBeUndefined()
+    expect(doc.blocks[0].table!.rows[1][1].styleFill).toBe('D9E2F3')
+    expect(effectiveCellFill(doc.blocks[0].table!.rows[1][1])).toBe('D9E2F3')
   })
 
   it('resolves basedOn chains between table styles', async () => {

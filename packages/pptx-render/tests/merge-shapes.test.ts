@@ -154,14 +154,19 @@ describe('mergeOutlines geometry', () => {
 })
 
 describe('shapeOutline', () => {
-  it('has no outline for connectors, pictures and geometry-less shapes', () => {
+  it('has no outline for connectors and geometry-less shapes', () => {
     expect(shapeOutline(shape('straightConnector1', 0, 0, M, M))).toBeNull()
     expect(shapeOutline(shape('line', 0, 0, M, M))).toBeNull()
     expect(shapeOutline(shape(undefined, 0, 0, M, M, { noGeometry: true }))).toBeNull()
-    expect(
-      shapeOutline({ ...shape('rect', 0, 0, M, M), type: 'picture' } as unknown as SlideElement),
-    ).toBeNull()
     expect(shapeOutline(shape('rect', 0, 0, 0, M))).toBeNull()
+  })
+
+  it('takes a picture by its frame, or by the shape it is cropped to', () => {
+    const pic = (prst?: string) =>
+      ({ ...shape(prst, 0, 0, M, M), type: 'picture' }) as unknown as SlideElement
+    const area = (el: SlideElement) => ringsArea(merge([el], 'union')[0]!.rings)
+    expect(area(pic())).toBe(M * M)
+    expect(area(pic('ellipse')) / (M * M)).toBeCloseTo(Math.PI / 4, 2)
   })
 
   it('treats a text box without preset geometry as its box', () => {

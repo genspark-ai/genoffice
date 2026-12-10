@@ -6,6 +6,7 @@ import {
   framePos,
   frameVisited,
   leaveCustomShow,
+  resumeShowSeq,
   type ShowSeqState,
 } from '../src/renderer/slideshow-utils'
 
@@ -53,6 +54,25 @@ describe('a link to a custom show', () => {
     const order = orderOf(left.state, new Set([3]))
     expect(framePos(order, left.frame)).toBe(4)
     expect(frameVisited(order, left.frame)).toEqual([0, 5])
+  })
+
+  it('handed to another view it goes on from the slide on screen and still comes back to the link', () => {
+    const inShow = enterCustomShow(main, slides, [4, 3, 1], from(2, 2, true, [0]))!
+    // H had revealed the hidden slide and the show was on it
+    const resumed = resumeShowSeq(inShow, 3, undefined)
+    expect(orderOf(resumed)).toEqual([4, 3, 1])
+    const left = leaveCustomShow(resumed)!
+    expect(left.state).toEqual(main)
+    expect(left.frame).toMatchObject({ pos: 2, slide: 2, visited: [0], back: true })
+    // a link on a slide H revealed: the slides revealed come along, so the way back finds it
+    const fromHidden = enterCustomShow(main, slides, [1], from(3, 3, true))!
+    const back = leaveCustomShow(resumeShowSeq({ ...fromHidden, revealed: [3] }, 1, undefined))!
+    expect(framePos(orderOf(back.state, new Set([3])), back.frame)).toBe(3)
+    // nothing handed over: the view's own start and order
+    expect(resumeShowSeq(undefined, 1, [1, 2])).toEqual({
+      seq: { startAt: 1, customOrder: [1, 2] },
+      frames: [],
+    })
   })
 
   it('a show linked from inside a linked show returns one level at a time', () => {

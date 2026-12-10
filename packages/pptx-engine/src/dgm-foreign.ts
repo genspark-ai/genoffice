@@ -15,6 +15,7 @@ import {
   type DgmLayoutKey,
   keptSoftBreaks,
 } from './dgm-model'
+import { dgmRightToLeft } from './dgm-direction'
 import { canCompleteDgmPresentation, foreignPictureSlots } from './dgm-foreign-pres'
 import { dgmGalleryKeys, layDiagramOut, type DiagramPictureSlot } from './dgm-nodes'
 import { dgmRecolorsPictures } from './dgm-recolor'
@@ -377,6 +378,7 @@ export function readForeignDiagram(a: {
     ids: outlineIds(tree),
     foreign: true,
     cached: true,
+    ...(dgmRightToLeft(a.dataXml) ? { rtl: true as const } : {}),
     // the choices the two galleries mark, which the file's own drawing already shows
     ...keys,
     // where this app would lay the places out: close to where the file's own drawing has them

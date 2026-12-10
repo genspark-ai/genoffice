@@ -147,7 +147,7 @@ import { defaultParagraphStyleId } from './style-gallery'
 import { pruneUnreferencedNumbering } from './numbering-actions'
 import { applySectPrRewrites, type SectPrRewrite } from './sectpr-rewrite'
 import { createSaveSerializer } from './save-until-persisted'
-import { checkMissingFonts, collectDocFonts } from './font-check'
+import { checkMissingFonts, collectDocFonts, collectDocTextFonts } from './font-check'
 import { loadBundledStandIns } from './line-metrics'
 import { isBundledFont, isFontAvailable, setDocFontTable } from './text-layout/font-rules'
 import { fontSubstituteOf } from './font-substitutes'
@@ -818,7 +818,7 @@ export async function loadFile(
     // Recovery content still only exists in the autosave copy. Keep it dirty
     // until an explicit/automatic save lands it on the original path.
     ctx.dirtyRef.current = openedFileStartsDirty(result)
-    const missing = checkMissingFonts(collectDocFonts(parsed), fontSubstituteOf)
+    const missing = checkMissingFonts(collectDocTextFonts(parsed), fontSubstituteOf)
     // one status line per open: the Read Mode explanation outranks the rest
     if (tier === 'readOnly') {
       ctx.setStatus(t('appDocLargeReadOnly', { blocks: parsed.blocks.length }))

@@ -7,6 +7,7 @@ import {
   triangleMap,
   warpTriangles,
   type PictureProjection,
+  type ReliefFaceRender,
   type ReliefLight,
   type GroupRenderNode,
   type PictureRenderNode,
@@ -215,21 +216,28 @@ function reliefPicture(
   const made = layer()
   if (!made) return null
   const [out, ctx] = made
+  // a piece that stands higher than the raised face goes after it, the others before
+  const under = relief.faces.filter((f) => !f.over)
+  const over = relief.faces.filter((f) => f.over)
   if (relief.cap) {
-    for (const f of relief.faces) {
-      const m = f.src && triangleMap(f.src, f.dst)
-      if (!m) continue
-      ctx.save()
-      clipTriangle(ctx, f.dst, density)
-      ctx.transform(...m)
-      ctx.drawImage(flat, src.x, src.y, src.w, src.h)
-      ctx.restore()
+    const lay = (pieces: ReliefFaceRender[]) => {
+      for (const f of pieces) {
+        const m = f.src && triangleMap(f.src, f.dst)
+        if (!m) continue
+        ctx.save()
+        clipTriangle(ctx, f.dst, density)
+        ctx.transform(...m)
+        ctx.drawImage(flat, src.x, src.y, src.w, src.h)
+        ctx.restore()
+      }
     }
+    lay(under)
     const plane = relief.cap.plane
     ctx.save()
     ctx.clip(new Path2D(relief.cap.path), 'evenodd')
     layThrough(ctx, flat, src, plane, plane[6] === 0 && plane[7] === 0, density)
     ctx.restore()
+    lay(over)
   } else ctx.drawImage(flat, src.x, src.y, src.w, src.h)
   // the light as its own pictures, the face's all over and each piece's on top in painter
   // order: what the bitmap is multiplied by, and the highlight added to it
@@ -242,22 +250,26 @@ function reliefPicture(
     const [, lctx] = lit
     lctx.fillStyle = color(relief.face)
     lctx.fillRect(b.x - 1, b.y - 1, b.w + 2, b.h + 2)
-    for (const f of relief.faces) {
-      if (f.inner) {
-        const [x0, y0, x1, y1] = f.inner.axis as [number, number, number, number]
-        const across = lctx.createLinearGradient(x0, y0, x1, y1)
-        across.addColorStop(0, color(f))
-        across.addColorStop(1, color(f.inner))
-        lctx.fillStyle = across
-      } else lctx.fillStyle = color(f)
-      tracePolygon(lctx, grown(f.dst, density))
-      lctx.fill()
+    const light = (pieces: ReliefFaceRender[]) => {
+      for (const f of pieces) {
+        if (f.inner) {
+          const [x0, y0, x1, y1] = f.inner.axis as [number, number, number, number]
+          const across = lctx.createLinearGradient(x0, y0, x1, y1)
+          across.addColorStop(0, color(f))
+          across.addColorStop(1, color(f.inner))
+          lctx.fillStyle = across
+        } else lctx.fillStyle = color(f)
+        tracePolygon(lctx, grown(f.dst, density))
+        lctx.fill()
+      }
     }
+    light(under)
     if (relief.cap) {
       // the raised face hides the strips that run behind it
       lctx.fillStyle = color(relief.face)
       lctx.fill(new Path2D(relief.cap.path), 'evenodd')
     }
+    light(over)
     return lit
   }
   const gains = paint(gainColor)
@@ -318,7 +330,13 @@ function build(
   for (const f of p.behind) {
     const path = new Path2D(f.path)
     if (f.color !== 'transparent') {
-      ctx.fillStyle = normalizeColor(f.color)
+      if (f.blend) {
+        const [x0, y0, x1, y1] = f.blend.axis
+        const g = ctx.createLinearGradient(x0!, y0!, x1!, y1!)
+        g.addColorStop(0, normalizeColor(f.blend.from))
+        g.addColorStop(1, normalizeColor(f.blend.to))
+        ctx.fillStyle = g
+      } else ctx.fillStyle = normalizeColor(f.color)
       ctx.fill(path)
     }
     if (f.stroke) {

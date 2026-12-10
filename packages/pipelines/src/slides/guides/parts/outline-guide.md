@@ -1,5 +1,5 @@
 - core_hook: the one idea the deck should leave with its audience, in one short sentence (about 25 words or 40 CJK characters at the most).
-- type: the kind of page: usually cover, content, data or closing.
+- type: the kind of page, in a word: `cover` for the deck's first page, `closing` for its last, and for every other page the word that says what it is for.
 - layout: a short name for how the page is composed. Name it yourself, or borrow one of the names below; let the composition change from page to page as the content does.
 - brief: what the page says and shows, concretely enough to design from, with the real names, figures and facts from the reference material and never a placeholder. A page can hold text, shapes, simple line icons, photos, native tables and native charts (bar, line, area, pie, doughnut, scatter, bubble, radar, bar plus line).
 - image_queries: one entry per photo the page uses: a ready image URL from the reference material, or English search keywords naming a concrete scene ("summer palace kunming lake", not "park"). [] for a page without photos.

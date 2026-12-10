@@ -21,13 +21,13 @@ function freshEditor(extensions: Editor['options']['extensions']): Editor {
   return editor
 }
 
-/** `loose` exists only in our schema; drop it before comparing with the stock parse */
+/** `loose` and `htmlId` exist only in our schema; drop them before comparing with the stock parse */
 function withoutLoose(json: unknown): unknown {
   if (Array.isArray(json)) return json.map(withoutLoose)
   if (!json || typeof json !== 'object') return json
   const out: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(json)) {
-    if (key === 'loose') continue
+    if (key === 'loose' || key === 'htmlId') continue
     out[key] = withoutLoose(value)
   }
   if (out.attrs && Object.keys(out.attrs as object).length === 0) delete out.attrs

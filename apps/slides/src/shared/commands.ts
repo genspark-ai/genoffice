@@ -48,7 +48,8 @@ export const COMMANDS = {
   'remove-section': { menuKey: 'menuRemoveSection' },
   'rename-section': { menuKey: 'menuRenameSection' },
   find: { menuKey: 'menuFind', accelerator: { mac: 'Cmd+F' } },
-  replace: { menuKey: 'menuReplace' },
+  // PowerPoint's Replace: ⇧⌘H on the Mac, Ctrl+H on Windows
+  replace: { menuKey: 'menuReplace', accelerator: { mac: 'Shift+Cmd+H', other: 'Ctrl+H' } },
   'replace-fonts': { menuKey: 'menuReplaceFonts' },
   'theme-colors': { menuKey: 'menuThemeColors' },
 
@@ -132,6 +133,7 @@ export const COMMANDS = {
   'smartart-demote': {},
   'smartart-move-before': {},
   'smartart-move-after': {},
+  'smartart-branch': {},
   // the layout, the colour choice, the style and shapes / text are the payloads
   'smartart-layout': {},
   'smartart-colors': {},

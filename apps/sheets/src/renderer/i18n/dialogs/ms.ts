@@ -86,8 +86,9 @@ export const ms = {
   dlgQueriesKindOther: 'Sambungan data',
   dlgQueriesLoaded: '{rows} baris → {target}',
   dlgQueriesConnectionOnly: 'Sambungan sahaja',
+  dlgQueriesRefresh: 'Muat semula',
   dlgQueriesNote:
-    'Penyegaran pertanyaan belum disokong. Ia kekal dalam fail, jadi Excel masih boleh menyegarkannya; baris yang ditunjukkan ialah hasil simpanan terakhir.',
+    'Pertanyaan yang tidak dapat dimuat semula di sini kekal dalam fail, jadi Excel masih boleh memuat semulanya.',
   dlgQueriesGoHint: 'Klik untuk memilih baris yang dimuatkan',
   dlgQueriesError: 'Sambungan buku kerja tidak dapat dibaca: {error}',
   dlgPasteSpecialTitle: 'Tampal Khas',
@@ -649,6 +650,7 @@ export const ms = {
   dlgPrintCopies: 'Salinan',
   dlgPrintCollate: 'Susun',
   dlgPrintDuplex: 'Dua muka',
+  dlgPrintDuplexDefault: 'Lalai pencetak',
   dlgPrintDuplexOff: 'Mati',
   dlgPrintDuplexLong: 'Balik pada tepi panjang',
   dlgPrintDuplexShort: 'Balik pada tepi pendek',

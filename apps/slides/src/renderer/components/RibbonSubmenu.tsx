@@ -6,6 +6,7 @@
  * side or slides up when the window is too narrow or short.
  */
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEscapeLayer } from '@genoffice/ui'
 
 const OPEN_DELAY = 120
 const CLOSE_DELAY = 220
@@ -130,6 +131,11 @@ export function RbSubmenu({ label, glyph, disabled, panelClass, children }: Prop
     now(false)
     triggerRef.current?.focus()
   }
+  // opened by hover the focus is still in the text being edited, and stays there
+  useEscapeLayer(open, () => {
+    if (panelRef.current?.contains(document.activeElement)) closeToTrigger()
+    else now(false)
+  })
 
   return (
     <div
@@ -172,7 +178,7 @@ export function RbSubmenu({ label, glyph, disabled, panelClass, children }: Prop
           className={`rb-submenu rb-menu rb-menu-wide${panelClass ? ` ${panelClass}` : ''}`}
           style={style}
           onKeyDown={(e) => {
-            if (e.key === 'ArrowLeft' || e.key === 'Escape') {
+            if (e.key === 'ArrowLeft') {
               e.preventDefault()
               e.stopPropagation()
               closeToTrigger()

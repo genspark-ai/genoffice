@@ -80,8 +80,8 @@ export const zh = {
   dlgQueriesKindOther: '数据连接',
   dlgQueriesLoaded: '{rows} 行 → {target}',
   dlgQueriesConnectionOnly: '仅连接',
-  dlgQueriesNote:
-    '暂不支持刷新查询。查询保存在文件中，Excel 仍可刷新；这里显示的是上次保存的结果。',
+  dlgQueriesRefresh: '刷新',
+  dlgQueriesNote: '此处无法刷新的查询会保留在文件中，Excel 仍可刷新。',
   dlgQueriesGoHint: '单击以选中加载的行',
   dlgQueriesError: '无法读取工作簿的连接：{error}',
   dlgPasteSpecialTitle: '选择性粘贴',
@@ -630,6 +630,7 @@ export const zh = {
   dlgPrintCopies: '份数',
   dlgPrintCollate: '逐份打印',
   dlgPrintDuplex: '双面打印',
+  dlgPrintDuplexDefault: '打印机默认',
   dlgPrintDuplexOff: '单面',
   dlgPrintDuplexLong: '双面（长边翻转）',
   dlgPrintDuplexShort: '双面（短边翻转）',

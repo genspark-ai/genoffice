@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { handleGlobalKeydown } from '../src/renderer/keyboard-actions'
+
+// Command chords are the Mac's (⌘ only there; Ctrl elsewhere): the tests that take no
+// platform argument are Mac tests, the Windows ones pass 'Win32'
+Object.defineProperty(navigator, 'platform', { value: 'MacIntel', configurable: true })
 import * as clipboardActions from '../src/renderer/clipboard-actions'
 import * as slideActions from '../src/renderer/slide-actions'
 import * as showActions from '../src/renderer/show-actions'
@@ -175,6 +179,35 @@ describe('slide show shortcuts', () => {
 
     expect(e.defaultPrevented).toBe(false)
     expect(showActions.startSlideShow).not.toHaveBeenCalled()
+  })
+
+  it('starts the show from the text being typed, though the editor took the key to commit', () => {
+    const editor = document.createElement('div')
+    editor.className = 'slide-text-editor'
+    editor.tabIndex = 0
+    document.body.appendChild(editor)
+    editor.focus()
+    const ctx = makeCtx({ editing: { sourceId: 'a' } })
+    const e = keydown('Enter')
+    e.preventDefault()
+
+    handleGlobalKeydown(ctx, e, 'MacIntel')
+
+    expect(showActions.startSlideShow).toHaveBeenCalledWith(ctx, false)
+  })
+
+  it('starts the show from a SmartArt item being edited in place', () => {
+    const item = document.createElement('textarea')
+    item.className = 'smartart-inline-edit'
+    document.body.appendChild(item)
+    item.focus()
+    const ctx = makeCtx()
+    const e = keydown('Enter')
+
+    handleGlobalKeydown(ctx, e, 'MacIntel')
+
+    expect(e.defaultPrevented).toBe(true)
+    expect(showActions.startSlideShow).toHaveBeenCalledWith(ctx, false)
   })
 
   it('does not start a show when another handler consumed Enter', () => {
@@ -405,6 +438,74 @@ describe('Delete/Backspace on the thumbnail pane', () => {
     const alt = new KeyboardEvent('keydown', { key: 'Backspace', altKey: true, cancelable: true })
     handleGlobalKeydown(makeCtx(), alt)
     expect(slideActions.deleteSlides).not.toHaveBeenCalled()
+  })
+})
+
+describe('Delete with effects selected in the Animation Pane and no shape selected', () => {
+  const plain = (key: string) => new KeyboardEvent('keydown', { key, cancelable: true })
+  const setAnimations = vi.fn()
+  const fade = { sourceId: 'a', targetName: 'a', effect: 'fade', trigger: 'onClick' }
+  const rowsCtx = (over: Record<string, unknown> = {}) =>
+    makeCtx({
+      animations: [fade, fade, fade],
+      selAnims: [1, 2],
+      animSelectionShown: true,
+      setSelAnims: vi.fn(),
+      setAnimations: vi.fn(),
+      setDirty: vi.fn(),
+      ...over,
+    })
+  const kept = () => setAnimations.mock.calls.map((c) => c[0].items.length)
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    document.body.innerHTML = ''
+    window.getSelection()?.removeAllRanges()
+    setAnimations.mockReset().mockResolvedValue(true)
+    ;(window as unknown as { slidesApi: unknown }).slidesApi = {
+      setAnimations,
+      getAnimations: vi.fn().mockResolvedValue([]),
+    }
+  })
+
+  it('takes the selected effects, wherever the focus is outside a field', () => {
+    for (const key of ['Delete', 'Backspace']) {
+      const ctx = rowsCtx()
+      const e = plain(key)
+      handleGlobalKeydown(ctx, e)
+      expect(e.defaultPrevented).toBe(true)
+      expect(ctx.setSelAnims).toHaveBeenCalledWith([0])
+    }
+    expect(kept()).toEqual([1, 1])
+    expect(clipboardActions.deleteSelected).not.toHaveBeenCalled()
+  })
+
+  it('belongs to the slides with the thumbnail pane focused, and to the shapes when one is selected', () => {
+    focusRail()
+    const rail = rowsCtx()
+    handleGlobalKeydown(rail, plain('Delete'))
+    expect(slideActions.deleteSlides).toHaveBeenCalledTimes(1)
+    document.body.innerHTML = ''
+    const shape = rowsCtx({ selectedIds: ['a'] })
+    handleGlobalKeydown(shape, plain('Delete'))
+    expect(clipboardActions.deleteSelected).toHaveBeenCalledWith(shape)
+    expect(setAnimations).not.toHaveBeenCalled()
+  })
+
+  it('takes nothing with the Animations tab and the pane both closed, under a dialog, with a modifier, or with an ink tool', () => {
+    for (const over of [
+      { animSelectionShown: false },
+      { inkTool: 'pen' },
+      { overlayOpen: true },
+      { selAnims: [] },
+    ]) {
+      const e = plain('Delete')
+      handleGlobalKeydown(rowsCtx(over), e)
+      expect(e.defaultPrevented).toBe(false)
+    }
+    const alt = new KeyboardEvent('keydown', { key: 'Delete', altKey: true, cancelable: true })
+    handleGlobalKeydown(rowsCtx(), alt)
+    expect(setAnimations).not.toHaveBeenCalled()
   })
 })
 
@@ -776,19 +877,59 @@ describe('arrow-key nudging with a selection', () => {
     handleGlobalKeydown(ctx, keydown('ArrowRight', { metaKey: false }))
     expect(onTransform.mock.calls[1]![1].x).toBeCloseTo(first.x + 8)
 
-    // the Command key moves as the bare arrow does; up leads with the top edge
-    handleGlobalKeydown(ctx, keydown('ArrowUp', { metaKey: true }))
+    // up leads with the top edge
+    handleGlobalKeydown(ctx, keydown('ArrowUp', { metaKey: false }))
     expect(onTransform.mock.calls[2]![1].y).toBeCloseTo(192)
   })
 
-  it('with Snap to Grid off a press is one screen pixel; Control is one pixel even with it on', () => {
+  it('a member of a turned or flipped group goes to the grid line its box on the slide meets next', () => {
+    const member = (x: number, group: Record<string, unknown>) => {
+      const node = { sourceId: 'm', type: 'shape', box: { x, y: 20, w: 40, h: 30, rotationDeg: 0 } }
+      const groups = [{ type: 'group', box: { x: 100, y: 50, w: 200, h: 100, ...group } }]
+      const onTransform = vi.fn()
+      const ctx = makeCtx({
+        zoom: 1,
+        gridStepPx: 8,
+        onTransform,
+        selectedIds: ['m'],
+        findNodeCtx: () => ({ node, groupId: 'g', groups }),
+      })
+      return { ctx, onTransform }
+    }
+    // a quarter turn: the box stands at 195..235 on the slide, and right there is up in the group
+    const turned = member(10, { rotationDeg: 90 })
+    handleGlobalKeydown(turned.ctx, keydown('ArrowRight', { metaKey: false }))
+    const up = turned.onTransform.mock.calls[0]![1]
+    expect(up.x).toBeCloseTo(10)
+    expect(up.y).toBeCloseTo(15)
+
+    // mirrored: the box stands at 247..287, and right there is left in the group
+    const flipped = member(13, { rotationDeg: 0, flipH: true })
+    handleGlobalKeydown(flipped.ctx, keydown('ArrowRight', { metaKey: false }))
+    expect(flipped.onTransform.mock.calls[0]![1].x).toBeCloseTo(12)
+
+    // one screen pixel with ⌘, as for any selection
+    handleGlobalKeydown(flipped.ctx, keydown('ArrowRight', { metaKey: true }))
+    expect(flipped.onTransform.mock.calls[1]![1].x).toBeCloseTo(12)
+  })
+
+  it('with Snap to Grid off a press is one screen pixel; ⌘ (Mac) / Ctrl (Windows) is one pixel even with it on', () => {
     const { ctx, onTransform } = makeNudgeCtx(0.8, [square()])
     handleGlobalKeydown(ctx, keydown('ArrowUp', { metaKey: false }))
     expect(onTransform.mock.calls[0]![1].y).toBeCloseTo(200 - 1 / 0.8)
 
-    const snapped = makeNudgeCtx(0.8, [square()], 8)
-    handleGlobalKeydown(snapped.ctx, keydown('ArrowLeft', { ctrlKey: true, metaKey: false }))
-    expect(snapped.onTransform.mock.calls[0]![1].x).toBeCloseTo(553.68 - 1 / 0.8)
+    // PowerPoint for Mac nudges with ⌘: ⌃+arrows belong to Mission Control there
+    const mac = makeNudgeCtx(0.8, [square()], 8)
+    handleGlobalKeydown(mac.ctx, keydown('ArrowLeft', { metaKey: true }), 'MacIntel')
+    expect(mac.onTransform.mock.calls[0]![1].x).toBeCloseTo(553.68 - 1 / 0.8)
+
+    const windows = makeNudgeCtx(0.8, [square()], 8)
+    handleGlobalKeydown(
+      windows.ctx,
+      keydown('ArrowLeft', { ctrlKey: true, metaKey: false }),
+      'Win32',
+    )
+    expect(windows.onTransform.mock.calls[0]![1].x).toBeCloseTo(553.68 - 1 / 0.8)
   })
 
   it('Shift+Right widens and Shift+Up heightens a shape by a tenth about its centre; Left and Down undo them', () => {
@@ -898,7 +1039,7 @@ describe('Escape on the canvas', () => {
     expect(setSelectedIds).toHaveBeenCalledWith([])
   })
 
-  it('selects the group when leaving in-group editing instead of clearing', () => {
+  it('clears the selection from a member of a group in one press, not back to the group', () => {
     const setSelectedIds = vi.fn()
     const setEnteredGroupId = vi.fn()
     const ctx = makeCtx({
@@ -911,7 +1052,7 @@ describe('Escape on the canvas', () => {
     handleGlobalKeydown(ctx, keydown('Escape', { metaKey: false }))
 
     expect(setSelectedIds).toHaveBeenCalledTimes(1)
-    expect(setSelectedIds).toHaveBeenCalledWith(['grp'])
+    expect(setSelectedIds).toHaveBeenCalledWith([])
     expect(setEnteredGroupId).toHaveBeenCalledWith(null)
   })
 

@@ -235,6 +235,9 @@ function validateTarget(target: unknown, where: string): string | null {
       return `${where}: range must be { from, to } positions with from ≤ to`
     }
   }
+  if (tg.scope !== undefined && tg.scope !== 'selection' && tg.scope !== 'document') {
+    return `${where}: scope ${JSON.stringify(tg.scope)} is not available in this editor, which edits body blocks ("selection" or "document"); headers, footers and comments are reached by findReplace in \`genoffice docs apply\` on a saved file`
+  }
   const hasCondition =
     tg.nodeType !== undefined ||
     tg.headingLevel !== undefined ||
@@ -578,6 +581,9 @@ function applyParagraphPatch(
   const scoped = scopedRange(target, sel)
   if ('spaceBefore' in patch && !('spaceBeforeAuto' in patch)) patch.spaceBeforeAuto = false
   if ('spaceAfter' in patch && !('spaceAfterAuto' in patch)) patch.spaceAfterAuto = false
+  // an absolute first-line indent replaces a character-unit one, which would otherwise stay in force
+  if ('indentFirstLine' in patch && !('indentFirstLineChars' in patch))
+    patch.indentFirstLineChars = null
   let changed = 0
   let skippedProtected = 0
   for (const b of matched) {
@@ -791,6 +797,7 @@ function runStepHangingIndent(op: Op, env: RunEnv): OpResult {
           ...p.node.attrs,
           indentLeft: nextLeft || null,
           indentFirstLine: nextHanging || null,
+          indentFirstLineChars: null,
         }),
       )
       changed++

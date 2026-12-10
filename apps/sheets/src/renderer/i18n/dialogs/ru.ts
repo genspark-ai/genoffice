@@ -84,8 +84,9 @@ export const ru = {
   dlgQueriesKindOther: 'Подключение к данным',
   dlgQueriesLoaded: '{rows} строк → {target}',
   dlgQueriesConnectionOnly: 'Только подключение',
+  dlgQueriesRefresh: 'Обновить',
   dlgQueriesNote:
-    'Обновление запросов пока не поддерживается. Они сохраняются в файле, поэтому Excel по-прежнему может их обновить; показаны последние сохранённые результаты.',
+    'Запросы, которые здесь не обновляются, остаются в файле, поэтому Excel по-прежнему может их обновить.',
   dlgQueriesGoHint: 'Щёлкните, чтобы выделить загруженные строки',
   dlgQueriesError: 'Не удалось прочитать подключения книги: {error}',
   dlgPasteSpecialTitle: 'Специальная вставка',
@@ -652,6 +653,7 @@ export const ru = {
   dlgPrintCopies: 'Копии',
   dlgPrintCollate: 'Разобрать по копиям',
   dlgPrintDuplex: 'Двусторонняя печать',
+  dlgPrintDuplexDefault: 'По умолчанию для принтера',
   dlgPrintDuplexOff: 'Выкл.',
   dlgPrintDuplexLong: 'Переплёт по длинному краю',
   dlgPrintDuplexShort: 'Переплёт по короткому краю',

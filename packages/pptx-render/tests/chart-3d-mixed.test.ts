@@ -428,7 +428,7 @@ describe('crowded category labels on the stage', () => {
       values: long.map((_, i) => 1 + ((i * (k + 2)) % 5)),
     })),
   }
-  const catLabels = (n: ChartRenderNode) => n.labels.filter((l) => /^Category/.test(l.text))
+  const catLabels = (n: ChartRenderNode) => n.labels.filter((l) => /^C/.test(l.text))
 
   it('turned labels that would still overlap are thinned to every n-th', () => {
     const small = node(written({ ...many }), boxOf(200, 160))

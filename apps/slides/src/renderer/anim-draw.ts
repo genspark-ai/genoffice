@@ -417,9 +417,18 @@ export function withoutText(node: RenderNode): RenderNode {
   } as ShapeRenderNode
 }
 
-/** The text alone, with no fill or line of the shape behind it. */
+/** The text alone, with nothing of the shape behind it: no fill, line, shading, depth or shadow. */
 export function lettersOnly(node: RenderNode): RenderNode {
   if (node.type !== 'shape' && node.type !== 'text') return node
   const shape = node as ShapeRenderNode
-  return { ...shape, fill: { kind: 'none' }, stroke: undefined } as ShapeRenderNode
+  return {
+    ...shape,
+    fill: { kind: 'none' },
+    fillOverlay: undefined,
+    stroke: undefined,
+    shadePathData: undefined,
+    extrusion: undefined,
+    shadow: undefined,
+    glow: undefined,
+  } as ShapeRenderNode
 }

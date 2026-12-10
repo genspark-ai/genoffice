@@ -189,6 +189,7 @@ describe('animation Effect Options', () => {
       {
         animations,
         timingIdx: 1,
+        selAnims: [],
         current: 0,
         setAnimations: vi.fn(),
         setDirty: vi.fn(),

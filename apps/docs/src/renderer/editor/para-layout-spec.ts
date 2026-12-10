@@ -76,7 +76,7 @@ import {
   paraBorderShadowDecls,
   type ParaBorderSideLines,
 } from './para-border-css'
-import { paraFrameCss } from './para-frame'
+import { paraFrameCss, type FrameTextSide } from './para-frame'
 import { DK_SIDE, dkBackground, dkBackgroundImage, dkBorder } from './dark-page'
 import { fillInk } from './shading-ink'
 import { shadingHatchCss } from './shading-hatch'
@@ -771,6 +771,7 @@ const CLIPBOARD_PARA_ATTR_TYPES: Record<string, 'string' | 'number' | 'boolean'>
   tabStops: 'string',
   dropCap: 'string',
   frame: 'string',
+  frameTextSide: 'string',
   textDirection: 'string',
   // docListItem identity (paragraphs never set them; ProseMirror drops attrs
   // unknown to the parsing node type). numId stays out: a pasted copy pointing
@@ -1659,7 +1660,11 @@ export function fromPmNode(
     try {
       const frame = JSON.parse(String(node.attrs.frame)) as ParaFrame
       if (frame && frame.wTwips > 0) {
-        const fc = paraFrameCss(frame, node.attrs.textDirection as TextFlowDirection | null)
+        const fc = paraFrameCss(
+          frame,
+          node.attrs.textDirection as TextFlowDirection | null,
+          node.attrs.frameTextSide as FrameTextSide | null,
+        )
         classes.push(...fc.classes)
         attrs['class'] = classes.join(' ')
         styles.push(...fc.styles)

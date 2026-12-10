@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const tr = {
+  appImageZoomIn: 'Yakınlaştır',
+  appImageZoomOut: 'Uzaklaştır',
+  appImageActualSize: 'Gerçek Boyut',
+  appImageFitWindow: 'Pencereye Sığdır',
+  appImageCloseEsc: 'Kapat (Esc)',
   redactMenuLabel: 'Seçimi AI’dan gizle',
   redactDialogDesc:
     'Seçim belgede ve dosyada kalır; model bunun yerine aşağıdaki yer tutucuyu görür. Modelin neyi temsil ettiğini bilmesi için adlandırın.',
@@ -172,7 +177,6 @@ export const tr = {
     'Ekran kaydı kullanılamıyor (izin reddedildi veya seçim iptal edildi)',
   appStatusTransitionAll: 'Geçiş tüm slaytlara uygulandı',
   appStatusTransitionSet: 'Geçiş ayarlandı (PowerPoint slayt gösterilerinde etkili olur)',
-  appStatusAnimRemoved: 'Seçili şekillerden animasyonlar kaldırıldı',
   appStatusAnimSet:
     'Animasyon ayarlandı (slayt gösterilerinde adım adım oynatılır; PowerPoint’te de çalışır)',
   appStatusAnimAdded: 'Animasyon eklendi',
@@ -357,8 +361,17 @@ export const tr = {
   appCtxSetDefaultShape: 'Varsayılan Şekil Olarak Ayarla',
   appCtxSetDefaultTextBox: 'Varsayılan Metin Kutusu Stili Olarak Ayarla',
   appCtxViewAltText: 'Alternatif Metni Görüntüle…',
+  appCtxViewPicture: 'Resmi Görüntüle',
   appCtxChangeShape: 'Şekli Değiştir…',
   appCtxEditPoints: 'Noktaları Düzenle',
+  appCtxPathAddPoint: 'Nokta Ekle',
+  appCtxPathDeletePoint: 'Noktayı Sil',
+  appCtxPathOpen: 'Yolu Aç',
+  appCtxPathClose: 'Yolu Kapat',
+  appCtxPathSmoothPoint: 'Düzgün Nokta',
+  appCtxPathStraightPoint: 'Düz Nokta',
+  appCtxPathCornerPoint: 'Köşe Noktası',
+  appCtxPathExitEditPoint: 'Nokta Düzenlemeden Çık',
   appCtxGroup: 'Grupla',
   appCtxSaveAsPicture: 'Resim Olarak Kaydet…',
   appStatusPictureSaved: 'Resim {path} konumuna kaydedildi',

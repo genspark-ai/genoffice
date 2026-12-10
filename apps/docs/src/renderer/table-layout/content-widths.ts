@@ -39,6 +39,28 @@ function paraIndentPx(para: TableParagraph): number {
   return Math.max(leftTw + firstTw, 0) / 15
 }
 
+/** run properties a cell paragraph's runs inherit from its paragraph or table
+ * style (pandoc's Compact: 8 pt in every table cell). The paragraph mark's own
+ * direct rPr and the numbering rPr format only the mark and the list label, so
+ * they are not passed on. */
+function styleRunProps(para: TableParagraph): {
+  sizeHalfPoints?: number
+  font?: string
+  bold?: boolean
+  italic?: boolean
+} {
+  const mark = para.effective?.mark
+  if (!mark) return {}
+  const fromStyle = (key: string) =>
+    mark.source?.[key] === 'paraStyle' || mark.source?.[key] === 'tableStyle'
+  return {
+    ...(fromStyle('sizeHalfPoints') ? { sizeHalfPoints: mark.sizeHalfPoints } : {}),
+    ...(fromStyle('ascii') && mark.fonts?.ascii ? { font: mark.fonts.ascii } : {}),
+    ...(fromStyle('bold') ? { bold: mark.bold } : {}),
+    ...(fromStyle('italic') ? { italic: mark.italic } : {}),
+  }
+}
+
 /** widest paragraph of a cell (px), paragraph indent included. `word`: the
  * widest unbreakable unit (min-content); `line`: the unwrapped line (max-content).
  * An inline picture is an unbreakable unit of its own width; floating ones
@@ -54,6 +76,7 @@ export function cellMeasurePx(
   let max = 0
   if (cell.richParas?.length) {
     for (const para of cell.richParas) {
+      const inherited = styleRunProps(para)
       const runs: MeasureRun[] = []
       let imgMax = 0
       let imgSum = 0
@@ -65,18 +88,40 @@ export function cellMeasurePx(
         if (!r.text) continue
         // Latin words render in the ascii slot; `font` may be the East Asian face;
         // complex-script text (and every character of an rtl run) takes the cs chain
+        // the run's own formatting first (an edit sets it), then what a style
+        // gave the run when it was parsed, then the paragraph style for runs
+        // built without one, then the document defaults the renderer draws
+        // unstyled text with (a builtin/docDefaults value in the resolved run
+        // is not what the page shows, so it is not measured)
+        const eff = r.effective
+        const styled = (key: string) => {
+          const src = eff?.source?.[key]
+          return (
+            src === 'paraStyle' || src === 'charStyle' || src === 'tableStyle' || src === 'direct'
+          )
+        }
         const family =
           r.csFont && (r.cs || textHasComplexScript(r.text))
             ? r.csFont
-            : (r.fontAscii ?? r.font ?? defaults?.font)
-        const size = r.sizeHalfPoints ?? defaults?.sizeHalfPoints
+            : (r.fontAscii ??
+              r.font ??
+              (styled('ascii') ? eff?.fonts?.ascii : undefined) ??
+              inherited.font ??
+              defaults?.font)
+        const size =
+          r.sizeHalfPoints ??
+          (styled('sizeHalfPoints') ? eff?.sizeHalfPoints : undefined) ??
+          inherited.sizeHalfPoints ??
+          defaults?.sizeHalfPoints
         const eastAsiaLang = r.eastAsiaLang ?? para.eastAsiaLang ?? defaults?.eastAsiaLang
+        const bold = r.bold ?? (styled('bold') ? eff?.bold : undefined) ?? inherited.bold
+        const italic = r.italic ?? (styled('italic') ? eff?.italic : undefined) ?? inherited.italic
         runs.push({
           text: r.text,
           ...(family ? { fontFamily: family } : {}),
           ...(size ? { sizeHalfPoints: size } : {}),
-          ...(r.bold ? { bold: true } : {}),
-          ...(r.italic ? { italic: true } : {}),
+          ...(bold ? { bold: true } : {}),
+          ...(italic ? { italic: true } : {}),
           ...(eastAsiaLang ? { eastAsiaLang } : {}),
         })
       }

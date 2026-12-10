@@ -86,7 +86,7 @@ export function useShowInk(
       active.current = slide
       if (tool === 'eraser') return erase(slide, x, y)
       const color = colors[tool]
-      commit(startStroke(inkRef.current, slide, tool, color, x, y))
+      commit(startStroke(inkRef.current, slide, tool, color, x, y, Date.now()))
       emitRef.current?.({ type: 'stroke-start', x, y, color, tool })
     },
     [slide, colors, erase, commit],

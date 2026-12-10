@@ -97,6 +97,28 @@ describe('decideCjkShrinks', () => {
     expect(decideCjkShrinks([line({ natural: 604, punctCount: 0 })])).toEqual([null])
   })
 
+  it('takes up a word after spaces as far as half of a lone mark', () => {
+    // 2026-12-03 probe: SimSun 14pt, a fullwidth colon, underlined spaces, one
+    // character after them in a 616px line
+    const spaced = { punctCount: 1, trailSpace: 91 }
+    const [d] = decideCjkShrinks([line({ ...spaced, natural: 608.5 })])
+    expect(d).toBeCloseTo(7, 5)
+    expect(decideCjkShrinks([line({ ...spaced, natural: 610 })])).toEqual([null])
+    // two marks, or a line that does not end in spaces, keep the quarter-width cap
+    expect(decideCjkShrinks([line({ ...spaced, natural: 610, punctCount: 2 })])).toEqual([null])
+    expect(decideCjkShrinks([line({ natural: 607, punctCount: 1 })])).toEqual([null])
+  })
+
+  it('does not read hung spaces as characters an earlier round pulled', () => {
+    expect(
+      decideCjkShrinks([line({ natural: 620, punctCount: 1, trailSpace: 91, candWidths: [] })]),
+    ).toEqual([null])
+    const [kept] = decideCjkShrinks([
+      line({ natural: 711, punctCount: 1, trailSpace: 91, candWidths: [] }),
+    ])
+    expect(kept).toBeCloseTo(4.5, 5)
+  })
+
   it('lets a pulled stop absorb the deficit when it is the only compressible glyph', () => {
     // 2026-09-05 probe: MS Mincho 10.5pt, 45 chars + trailing stop in a 482pt
     // column under compressPunctuation: the stop shrinks to half width

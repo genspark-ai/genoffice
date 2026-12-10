@@ -293,7 +293,8 @@ function paragraphIndents(editor: Editor): ParagraphIndents {
     typeof v === 'number' && Number.isFinite(v) ? v : null
   let left = num(attrs.indentLeft)
   let right = num(attrs.indentRight)
-  let firstLine = num(attrs.indentFirstLine)
+  // a character-unit indent is laid out from the text size: read it off the page
+  let firstLine = Number(attrs.indentFirstLineChars) > 0 ? null : num(attrs.indentFirstLine)
   if (left === null || right === null || firstLine === null) {
     const el = caretParagraphDom(editor)
     const cs = el ? getComputedStyle(el) : null
@@ -323,7 +324,11 @@ function paragraphIndents(editor: Editor): ParagraphIndents {
       }
     }
   }
-  return { left: left ?? 0, right: right ?? 0, firstLine: firstLine ?? 0 }
+  return {
+    left: left ?? 0,
+    right: right ?? 0,
+    firstLine: firstLine ?? num(attrs.indentFirstLine) ?? 0,
+  }
 }
 
 /** In a table Word measures indents from the cell; the cell's content box is

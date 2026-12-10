@@ -112,6 +112,13 @@ Embeds image bytes as a new picture. The model inserts images through
 `{bytes:base64|dataURL,ext?} — use replace_image instead`
 
 Swaps a picture's bytes in place. The model uses `replace_image` with a URL.
+`keepEffects:true` keeps the picture's image effects (the new bytes are the old
+image resampled); `layerBytes`/`layerExt` also swap the picture those effects
+are worked out from. `fill:true` swaps the image of a shape's picture fill
+instead, leaving how it is laid in the shape as written; `background:true`
+swaps the page's own background picture (no `target.el`). `tileScale:{x,y}`
+multiplies a tiled fill's scale, for an image resampled to fewer pixels.
+`target.part` names a layout or master in place of a slide.
 
 ### addTable
 
@@ -318,13 +325,13 @@ A PowerPoint diagram in any other layout (`slides read` shows
 file drew for the item, which stays where and as large as it was. A line feed
 in `text` is another paragraph of the same item, not another item.
 
-| Field        | Type      | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| ------------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| action       | string    | `addAfter` / `addBefore` (a new item beside it), `addAbove` (a new item in its place, with it underneath), `addBelow` / `addBullet` (a new last item under it), `addAssistant` (the same, as an assistant: Organization Chart only; on an assistant it adds another assistant of the same item), `promote` / `demote` (a level up or down with what is under it, as in an outline), `moveBefore` / `moveAfter` (swap with its neighbour), `delete`, `setText` |
-| node         | integer[] | The item's place; required unless `id` is given                                                                                                                                                                                                                                                                                                                                                                                                               |
-| id           | string    | Instead of `node`: the item's model id in the data part (`dgm:pt modelId`), which names it wherever it has moved to                                                                                                                                                                                                                                                                                                                                           |
-| text         | string    | The new item's text for the add actions (empty when left out); required for `setText`                                                                                                                                                                                                                                                                                                                                                                         |
-| keepChildren | boolean   | `delete` only: the items under it take its place instead of going with it                                                                                                                                                                                                                                                                                                                                                                                     |
+| Field        | Type      | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------ | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| action       | string    | `addAfter` / `addBefore` (a new item beside it), `addAbove` (a new item in its place, with it underneath), `addBelow` / `addBullet` (a new last item under it), `addAssistant` (the same, as an assistant: Organization Chart only). On an assistant, `addAfter` / `addBefore` / `addAbove` add another assistant, as PowerPoint does, `promote` / `demote` (a level up or down with what is under it, as in an outline), `moveBefore` / `moveAfter` (swap with its neighbour), `delete`, `setText` |
+| node         | integer[] | The item's place; required unless `id` is given                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| id           | string    | Instead of `node`: the item's model id in the data part (`dgm:pt modelId`), which names it wherever it has moved to                                                                                                                                                                                                                                                                                                                                                                                 |
+| text         | string    | The new item's text for the add actions (empty when left out); required for `setText`                                                                                                                                                                                                                                                                                                                                                                                                               |
+| keepChildren | boolean   | `delete` only: the items under it take its place instead of going with it                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 ```json
 {
@@ -359,11 +366,34 @@ another layout that exists as a real diagram (the `layout` names of
 `{rtl:boolean} — target.el = a real diagram`
 
 Right to Left: `true` lays the diagram out as its mirror image (the first item
-at the right, a cycle counterclockwise), `false` back. For every layout but
-`list` and `pyramid`, which are the same in both directions and refuse it.
+at the right, a cycle counterclockwise), `false` back. `list` and `pyramid` are
+the same in both directions: they keep the direction and their drawing. In an
+Organization Chart the rows turn round; assistants and hanging items keep
+their side. A diagram in a layout this app cannot lay out takes the direction
+too: its drawing is mirrored where its layout depends on the direction.
 
 ```json
 { "op": "setSmartArtDirection", "target": { "slide": 0, "el": "e_DIAGRAM" }, "rtl": true }
+```
+
+### setSmartArtBranch
+
+`{branch,node?:[…],id?} — target.el = an Organization Chart`
+
+Layout of the SmartArt Design tab: how the items under one item of an
+Organization Chart are set. `branch` is `standard` (side by side under it),
+`both` (two to a row, left and right of the line down), `leftHanging` or
+`rightHanging` (one under another on that side of the line). `node` / `id` name
+the item as in `editSmartArtNode`. An item with nothing under it takes the
+choice too; nothing moves until it has items.
+
+```json
+{
+  "op": "setSmartArtBranch",
+  "target": { "slide": 0, "el": "e_ORGCHART" },
+  "node": [0],
+  "branch": "rightHanging"
+}
 ```
 
 ### setSmartArtColors
@@ -457,13 +487,19 @@ Embeds an Office file whole as an object (Insert > Object); bytes payload from t
 
 ### setOleObjectData (not-ai-callable)
 
-`{bytes:base64|dataURL,preview?:{png:base64,cx,cy}} — the embedded file of an object, replaced`
+`{bytes:base64|dataURL,preview?:{png:base64,cx,cy}} — the embedded file of an object, replaced (group members: add group:"<top-level group id>")`
 
 Puts an edited copy of the file in the place of the one an embedded object
 holds (what the file's own app saved after the object was opened). The object,
 its icon and its place on the slide stay as they are. An object shown as its
 content takes `preview` (a picture of the edited file, `cx`/`cy` its unscaled
-size in EMU) as its new picture and keeps the scale it was shown at.
+size in EMU) as its new picture and keeps the scale it was shown at. An object
+another application stored as `mc:Choice` + `mc:Fallback` keeps that form: both
+take the new size, and the fallback picture and the VML picture are both the new
+one. For a Package object `bytes` is its compound file with the edited file
+inside; its icon stays. An object inside a group, at any depth, is named by its
+own id with `group`; only its slice of the group changes, and when its picture
+changes size the frames of the groups above it are drawn around their members again.
 
 ### addNarration (not-ai-callable)
 
@@ -483,6 +519,12 @@ Removes the slide's recorded narration.
 
 Embeds a glTF binary (.glb) 3D model; bytes payload from the UI file picker.
 
+### addInk (not-ai-callable)
+
+`{points,color,tool?,brush?,picture} or {strokes:[{points,color,tool?,brush?,timeOffset?},…],picture} — stroke payload`
+
+Writes one ink object as an InkML content part with a picture fallback: one stroke, or with `strokes` several as one trace each (the slide show's Keep writes a slide's strokes this way); the payload comes from the slide show's Keep and the Draw tab's erasers.
+
 ### setModel3dView (not-ai-callable)
 
 `{ax,ay,az,poster?,posterExt?} — rendering payload`
@@ -491,6 +533,6 @@ Turns a 3D model (angles in 60,000ths of a degree) and stores the rendering the 
 
 ### pasteElements (not-ai-callable)
 
-`{items,dx,dy} — clipboard payload`
+`{items,dx,dy,group?} — clipboard payload`
 
-Pastes copied elements; the payload comes from the internal clipboard.
+Pastes copied elements; the payload comes from the internal clipboard. With `group` (a top-level group's id) the items must be copies of members of that group: they become new members of the groups they were copied from.

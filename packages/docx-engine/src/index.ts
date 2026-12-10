@@ -21,6 +21,13 @@ export {
 } from './content-control'
 export { reconcileGridColumns } from './table-widths'
 export {
+  effectiveCellBorders,
+  effectiveCellFill,
+  styledCell,
+  type StyledCell,
+  type StyledCellAt,
+} from './table-style-cells'
+export {
   parseDocx,
   paraCsFormat,
   styleRunFormat,
@@ -82,6 +89,7 @@ export {
   bookmarkNamesOf,
   EMPTY_EA_THEME_FONT,
   mergeStyleBorders,
+  rawPPrOf,
   shdPatternDisplay,
   themeLangEaSlotFont,
 } from './parse-props'
@@ -322,6 +330,14 @@ export {
   type CustomNumberingLevel,
 } from './blank'
 export {
+  BUILT_IN_TABLE_NORMAL_XML,
+  BUILT_IN_TABLE_STYLES,
+  builtInTableStyle,
+  type BuiltInTableStyle,
+  type BuiltInTableStyleGroup,
+} from './builtin-table-styles'
+export { builtInTableStyleInfos } from './builtin-table-style-infos'
+export {
   DEFAULT_SECTION,
   applySectionSettings,
   defaultSectPrXml,
@@ -478,10 +494,13 @@ export {
   type RevisionResolution,
   type RevisionXmlFilter,
   type RevisionXmlMode,
+  type CellParagraphPropertiesPatch,
   type RevisionXmlResult,
   type RevisionXmlType,
   type TrackedChangeRecord,
+  liveTextOfDeletedBlock,
 } from './revision-xml'
+export { findReplaceStoryXml, type StoryFindReplaceResult } from './story-find-replace'
 export {
   resolveParagraphProps,
   resolveCtxOf,
@@ -578,3 +597,8 @@ export {
   type LinkFieldInfo,
   type LinkFieldKind,
 } from './link-fields'
+export {
+  dropPictureParagraphRevision,
+  pictureParagraphRevision,
+  type PictureParagraphRevision,
+} from './picture-paragraph-revision'

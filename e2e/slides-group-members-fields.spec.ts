@@ -404,6 +404,185 @@ test('Backspace after a field in the editor takes the whole field', async () => 
   }
 })
 
+test('a field copied or cut in the editor and pasted is a field again, the copy with an id of its own', async () => {
+  test.setTimeout(240_000)
+  const { app, page, dir, pptx } = await open('field-copied', [DATED])
+  const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
+  const selectField = (): Promise<void> =>
+    page.evaluate(() => {
+      const field = document.querySelector('.slide-text-editor [data-field]')!
+      const range = document.createRange()
+      range.selectNode(field)
+      const selection = window.getSelection()!
+      selection.removeAllRanges()
+      selection.addRange(range)
+    })
+  try {
+    await page.mouse.click(...(await slidePoint(page, ...fillOf(ALPHA_X, 2 * W))))
+    await editAfterField(page)
+    const fields = page.locator('.slide-text-editor [data-field]')
+    await selectField()
+    await page.keyboard.press(`${mod}+c`)
+    await page.evaluate(() => window.getSelection()!.collapseToEnd())
+    await page.keyboard.press(`${mod}+v`)
+    // what the paste left differs by platform: a failure shows it
+    await expect
+      .poll(() => fields.count(), {
+        message: await page.evaluate(() =>
+          document.querySelector('.slide-text-editor')!.innerHTML.replace(/ style="[^"]*"/g, ''),
+        ),
+      })
+      .toBe(2)
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.slide-text-editor')).toHaveCount(0)
+
+    expect((await page.evaluate(() => window.slidesApi.save())).ok).toBe(true)
+    let xml = await slide1(pptx)
+    expect(count(xml, /<a:fld\b[^>]*type="datetime1"/g)).toBe(2)
+    expect(count(xml, new RegExp(`<a:fld id="${FIELD_ID}"`, 'g'))).toBe(1)
+
+    // cut and pasted back, the first of the two is still a field
+    await page.keyboard.press('F2')
+    await expect(fields).toHaveCount(2)
+    await selectField()
+    await page.keyboard.press(`${mod}+x`)
+    await expect(fields).toHaveCount(1)
+    await page.keyboard.press(`${mod}+v`)
+    await expect(fields).toHaveCount(2)
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.slide-text-editor')).toHaveCount(0)
+
+    expect((await page.evaluate(() => window.slidesApi.save())).ok).toBe(true)
+    xml = await slide1(pptx)
+    expect(count(xml, /<a:fld\b[^>]*type="datetime1"/g)).toBe(2)
+    expect(xml).not.toMatch(/<a:r>(?:(?!<\/a:r>).)*<a:t>\d{1,2}\/\d{1,2}\/\d{4}<\/a:t>/)
+  } finally {
+    await close(app, dir)
+  }
+})
+
+// two paragraphs, the field in the second
+const LINES = box(
+  4,
+  'Lines',
+  ALPHA_X,
+  `${run('Top line')}</a:p><a:p>${run('Printed ')}` +
+    `<a:fld id="${FIELD_ID}" type="datetime1"><a:rPr lang="en-US" sz="1800" b="1"/><a:t>1/3/2020</a:t></a:fld>`,
+  2 * W,
+)
+const PLAIN_X = ALPHA_X + 2 * W + 457200
+const PLAIN = box(5, 'Plain', PLAIN_X, run('Notes'))
+const CELL_Y = 2286000
+const TABLE =
+  '<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="6" name="Table"/>' +
+  '<p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>' +
+  `<p:xfrm><a:off x="${ALPHA_X}" y="${CELL_Y}"/><a:ext cx="${2 * W}" cy="${H}"/></p:xfrm>` +
+  '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">' +
+  `<a:tbl><a:tblPr/><a:tblGrid><a:gridCol w="${2 * W}"/></a:tblGrid><a:tr h="${H}">` +
+  '<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></a:txBody><a:tcPr/></a:tc>' +
+  '</a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>'
+
+test('a field copied or cut with a selection over two paragraphs is a field again in another text box, in a table cell and where it was cut', async () => {
+  test.setTimeout(240_000)
+  const { app, page, dir, pptx } = await open('field-paragraphs', [LINES + PLAIN + TABLE])
+  const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
+  const editor = page.locator('.slide-text-editor')
+  const fields = page.locator('.slide-text-editor [data-field]')
+  const selectAll = (): Promise<void> =>
+    page.evaluate(() =>
+      window.getSelection()!.selectAllChildren(document.querySelector('.slide-text-editor')!),
+    )
+  // the next key is pressed only once the copy is on the clipboard
+  const copied = (): Promise<void> =>
+    expect
+      .poll(() => app.evaluate(({ clipboard }) => clipboard.readHTML()), { timeout: 15_000 })
+      .toContain('data-field')
+  // what the paste left differs by platform: a failure shows it
+  const pastedField = async (n: number): Promise<void> =>
+    expect
+      .poll(() => fields.count(), {
+        message: await page.evaluate(() =>
+          document.querySelector('.slide-text-editor')!.innerHTML.replace(/ style="[^"]*"/g, ''),
+        ),
+      })
+      .toBe(n)
+  const leave = async (): Promise<void> => {
+    await page.keyboard.press('Escape')
+    await expect(editor).toHaveCount(0)
+  }
+  const saved = async (): Promise<string> => {
+    expect((await page.evaluate(() => window.slidesApi.save())).ok).toBe(true)
+    return slide1(pptx)
+  }
+  const shape = (xml: string, name: string): string =>
+    xml.split('<p:sp>').find((part) => part.includes(`name="${name}"`)) ?? ''
+  const dateAsText = /<a:r>(?:(?!<\/a:r>).)*<a:t>[^<]*\d{1,2}\/\d{1,2}\/\d{4}[^<]*<\/a:t>/
+  try {
+    await app.evaluate(({ clipboard }) => clipboard.clear())
+    await page.mouse.click(...(await slidePoint(page, ...fillOf(ALPHA_X, 2 * W))))
+    await page.keyboard.press('F2')
+    await expect(fields).toHaveCount(1)
+    await selectAll()
+    await page.keyboard.press(`${mod}+c`)
+    await copied()
+    await leave()
+
+    // another text box: the lines stay two paragraphs, the field a field with the id it was copied with
+    await page.mouse.click(...(await slidePoint(page, ...fillOf(PLAIN_X))))
+    await page.keyboard.press('F2')
+    await expect(editor).toHaveCount(1)
+    await expect(fields).toHaveCount(0)
+    await page.keyboard.press(`${mod}+v`)
+    await pastedField(1)
+    await leave()
+    let xml = await saved()
+    const plain = shape(xml, 'Plain')
+    expect(count(plain, /<a:fld\b[^>]*type="datetime1"/g)).toBe(1)
+    expect(count(plain, new RegExp(`<a:fld id="${FIELD_ID}" type="datetime1"`, 'g'))).toBe(1)
+    expect(plain).not.toMatch(dateAsText)
+    // run formatting came along
+    expect(plain).toMatch(/<a:fld\b[^>]*><a:rPr\b[^>]*\bb="1"/)
+    const lines = plain.split('</a:p>')
+    expect(lines.find((l) => l.includes('Top line'))).not.toContain('<a:fld')
+    expect(lines.find((l) => l.includes('<a:fld'))).toContain('Printed ')
+    expect(count(shape(xml, 'Lines'), new RegExp(`<a:fld id="${FIELD_ID}"`, 'g'))).toBe(1)
+
+    // a table cell: the first key opens it
+    await page.mouse.click(...(await slidePoint(page, ALPHA_X + W, CELL_Y + H / 2)))
+    await page.keyboard.type('x', { delay: 40 })
+    await expect(editor).toHaveText('x')
+    await page.keyboard.press(`${mod}+v`)
+    await pastedField(1)
+    await leave()
+    xml = await saved()
+    const cell = /<a:tc[\s>][\s\S]*?<\/a:tc>/.exec(xml)![0]
+    expect(count(cell, /<a:fld\b[^>]*type="datetime1"/g)).toBe(1)
+    expect(cell).toContain('Top line')
+    expect(cell).not.toMatch(dateAsText)
+
+    // cut and pasted back where it was
+    await page.mouse.click(...(await slidePoint(page, ...fillOf(ALPHA_X, 2 * W))))
+    await page.keyboard.press('F2')
+    await expect(fields).toHaveCount(1)
+    await app.evaluate(({ clipboard }) => clipboard.clear())
+    await selectAll()
+    await page.keyboard.press(`${mod}+x`)
+    await copied()
+    await expect(fields).toHaveCount(0)
+    await page.keyboard.press(`${mod}+v`)
+    await pastedField(1)
+    await leave()
+    xml = await saved()
+    const back = shape(xml, 'Lines')
+    expect(count(back, /<a:fld\b[^>]*type="datetime1"/g)).toBe(1)
+    expect(back).toContain('Top line')
+    expect(back).not.toMatch(dateAsText)
+    expect(count(xml, /<a:fld\b[^>]*type="datetime1"/g)).toBe(3)
+  } finally {
+    await close(app, dir)
+  }
+})
+
 const FIXTURES = resolve('packages/pptx-engine/tests/fixtures')
 
 const slideCount = async (pptx: string): Promise<number> =>

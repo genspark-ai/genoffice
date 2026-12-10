@@ -1,4 +1,4 @@
-import type { NamedAction } from '@genoffice/pptx-engine'
+import type { NamedAction, SchemeColorSpec } from '@genoffice/pptx-engine'
 
 // Edit payload types shared by the op layer and the slides app IPC surface.
 
@@ -11,6 +11,8 @@ export interface EditRun {
   fontSize?: number
   fontFamily?: string
   color?: string
+  /** A theme colour picked in the editor; `color` is the shade it shows */
+  colorScheme?: SchemeColorSpec
   /** Strikethrough (DOM-authoritative boolean, like bold/italic/underline) */
   strike?: boolean
   /** Super/subscript baseline % (positive = superscript; 0 = none, used to disable explicitly) */
@@ -41,6 +43,8 @@ export interface EditRun {
    * plain text, even when the run is traced to a field (typed next to one in the editor).
    */
   field?: string | null
+  /** The `a:fld id` a field was copied with: kept when the field is pasted into other text */
+  fieldId?: string
   /**
    * The run is an equation, given as LaTeX: a new one, or the new formula of the equation
    * the run is traced to. `text` is ignored; the run's text becomes the equation's reading.

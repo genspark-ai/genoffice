@@ -50,10 +50,19 @@ import {
   recordedPPr,
   withPPrChange,
 } from './compare-ppr'
+import { splitContentControlHalves } from './content-control'
 import { NEW_PICTURE_TOKEN_PREFIX, paraMarkRevisionXml, setParaMarkRevision } from './generate'
 import { NOTE_PART_PATH, type NoteKind } from './notes'
 import { parseRels, resolveMainDocumentPath, resolveRelationshipTargetPath } from './parse-package'
-import { saveDocx, type ParsedDocFull, type SaveBlock, type SaveOptions } from './patch'
+import {
+  isLoneParagraph,
+  saveDocx,
+  wrapRuns,
+  type ParsedDocFull,
+  type SaveBlock,
+  type SaveOptions,
+} from './patch'
+import { applyTrackedChangesXml, countTrackedChangesXml } from './revision-xml'
 import { hfReferenceRId, hfReferenceTags, hfReferenceType } from './section'
 import type { Block, GeneratedBlock, RevisionInfo, Run } from './types'
 import { escapeXmlAttr } from './xml-utils'
@@ -289,6 +298,28 @@ export function compareBlocks(
   return { ...plan, nextRevisionId: ids.peek() }
 }
 
+/** Drops every w:sectPr; a tracked section change nests one inside another. */
+export function withoutSectionBreaks(xml: string): string {
+  const tag = /<(\/?)w:sectPr\b[^>]*?(\/?)>/g
+  let out = ''
+  let depth = 0
+  let kept = 0
+  for (let m = tag.exec(xml); m; m = tag.exec(xml)) {
+    if (m[2]) {
+      if (depth === 0) {
+        out += xml.slice(kept, m.index)
+        kept = tag.lastIndex
+      }
+    } else if (!m[1]) {
+      if (depth === 0) out += xml.slice(kept, m.index)
+      depth++
+    } else if (depth > 0 && --depth === 0) {
+      kept = tag.lastIndex
+    }
+  }
+  return depth > 0 ? xml : out + xml.slice(kept)
+}
+
 function planBody(
   original: ParsedDocFull,
   revised: ParsedDocFull,
@@ -314,6 +345,19 @@ function planBody(
   const aligned = alignUnits(left, right, rules)
 
   const blocks: SaveBlock[] = []
+  const ofOriginal = new WeakSet<SaveBlock>()
+  // a section break of the original names its headers and footers by ids of that package
+  const taken = (block: SaveBlock): SaveBlock => {
+    ofOriginal.add(block)
+    if (block.kind === 'xml') block.xml = withoutSectionBreaks(block.xml)
+    else if (block.kind === 'generated') {
+      if (block.block.rawPPr) block.block.rawPPr = withoutSectionBreaks(block.block.rawPPr)
+      // its comments stay in the original package
+      delete block.block.commentStarts
+      delete block.block.commentEnds
+    }
+    return block
+  }
   const summary: CompareSummary = {
     insertedParagraphs: 0,
     deletedParagraphs: 0,
@@ -344,7 +388,7 @@ function planBody(
     if (move) {
       if (entry.kind === 'removed') {
         summary.moves++
-        blocks.push(movedBlock(entry.left.block, 'del', move, author, date, ids))
+        blocks.push(taken(movedBlock(entry.left.block, 'del', move, author, date, ids)))
       } else if (entry.kind === 'added') {
         blocks.push(movedBlock(entry.right.block, 'ins', move, author, date, ids))
       }
@@ -567,7 +611,7 @@ function planBody(
       summary.insertedParagraphs++
       summary.deletions++
       summary.insertions++
-      blocks.push(deletedBlock(leftBlock, author, date, ids))
+      blocks.push(taken(deletedBlock(leftBlock, author, date, ids)))
       blocks.push(insertedBlock(rightBlock, author, date, ids))
       continue
     }
@@ -581,12 +625,12 @@ function planBody(
         )
         if (block.rawPPr) block.rawPPr = renumberedParaMark(block.rawPPr, () => ids.take())
         if (!block.runs.some(isTracked)) summary.carried++
-        blocks.push({ kind: 'generated', block })
+        blocks.push(taken({ kind: 'generated', block }))
         continue
       }
       summary.deletedParagraphs++
       summary.deletions++
-      blocks.push(deletedBlock(gone, author, date, ids, keepRevisions ? carry : undefined))
+      blocks.push(taken(deletedBlock(gone, author, date, ids, keepRevisions ? carry : undefined)))
       continue
     }
     const added = entry.right.block
@@ -600,6 +644,7 @@ function planBody(
   }
 
   carry.settle(blocks)
+  settleControls(blocks, (block) => ofOriginal.has(block))
   if (settings.moves) moveFragments(fragments, rules, summary)
   const names = { next: 0 }
   const held = blocks.filter((block) => block.kind === 'xml')
@@ -1957,6 +2002,46 @@ function originalPassthrough(block: Block): SaveBlock {
   return { kind: 'generated', block: generatedFrom(block, block.runs ?? []) }
 }
 
+/**
+ * Blocks of the original carry the halves of its content controls: the first
+ * block of a control its opening, the last one its closing. They stay only
+ * where a run of such blocks holds whole controls; a half whose other half the
+ * revised document did not take would leave the control open.
+ */
+function settleControls(blocks: SaveBlock[], fromOriginal: (block: SaveBlock) => boolean): void {
+  const depthOf = (xml: string): number =>
+    xml.split('<w:sdt>').length - xml.split('</w:sdt>').length
+  const halves = (block: SaveBlock): [string, string] => {
+    if (block.kind === 'generated')
+      return [block.block.sdtShell?.openXml ?? '', block.block.sdtShell?.closeXml ?? '']
+    if (block.kind !== 'xml') return ['', '']
+    const { head, tail } = splitContentControlHalves(block.xml)
+    return [head, tail]
+  }
+  for (let start = 0; start < blocks.length;) {
+    let end = start
+    while (end < blocks.length && fromOriginal(blocks[end]!)) end++
+    if (end === start) {
+      start++
+      continue
+    }
+    let depth = 0
+    let whole = true
+    for (const block of blocks.slice(start, end)) {
+      const [open, close] = halves(block)
+      depth += depthOf(open) + depthOf(close)
+      if (depth < 0) whole = false
+    }
+    if (depth !== 0 || !whole) {
+      for (const block of blocks.slice(start, end)) {
+        if (block.kind === 'generated') delete block.block.sdtShell
+        else if (block.kind === 'xml') block.xml = splitContentControlHalves(block.xml).body
+      }
+    }
+    start = end
+  }
+}
+
 /** a block the revised document dropped */
 function deletedBlock(
   block: Block,
@@ -1997,9 +2082,52 @@ function deletedBlock(
   }
   return {
     kind: 'xml',
-    xml: withoutForeignObjects(block.originalXml ?? ''),
+    xml: struckParagraph(settledXml(withoutForeignObjects(block.originalXml ?? '')), revision),
     revision: { kind: 'del', author, date, id: ids.take() },
   }
+}
+
+/** a deletion cannot hold another one: what the original still tracked inside the block is accepted */
+function settledXml(xml: string): string {
+  return countTrackedChangesXml(xml) > 0 ? applyTrackedChangesXml(xml, 'accept').xml : xml
+}
+
+/**
+ * A lone paragraph kept as its XML, struck the way Word strikes one: each run
+ * inside a deletion and a link to a bookmark as a HYPERLINK field. Word stops
+ * responding on a table of contents removed under one deletion around its
+ * paragraphs, or with link elements left around the struck runs.
+ */
+function struckParagraph(xml: string, revision: RevisionInfo): string {
+  if (!isLoneParagraph(xml) || !/<w:r[\s>]/.test(xml)) return xml
+  const open =
+    `<w:del w:id="${escapeXmlAttr(revision.id ?? '0')}" w:author="${escapeXmlAttr(revision.author)}"` +
+    (revision.date ? ` w:date="${escapeXmlAttr(revision.date)}"` : '') +
+    '>'
+  const struck = (runs: string): string => `${open}${runs}</w:del>`
+  return wrapRuns(xml, open, '</w:del>')
+    .replace(/<(\/?)w:(t|instrText)(?=[\s>/])/g, (_, slash: string, name: string) =>
+      name === 't' ? `<${slash}w:delText` : `<${slash}w:delInstrText`,
+    )
+    .replace(
+      /<w:hyperlink\b([^>]*)>([\s\S]*?)<\/w:hyperlink>/g,
+      (_, attrs: string, inner: string) => {
+        const anchor = /\bw:anchor=(?:"([^"]*)"|'([^']*)')/
+          .exec(attrs)
+          ?.slice(1)
+          .find((v) => v !== undefined)
+        if (!anchor) return inner
+        return (
+          struck(
+            '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
+              `<w:r><w:delInstrText xml:space="preserve"> HYPERLINK \\l "${anchor}" </w:delInstrText></w:r>` +
+              '<w:r><w:fldChar w:fldCharType="separate"/></w:r>',
+          ) +
+          inner +
+          struck('<w:r><w:fldChar w:fldCharType="end"/></w:r>')
+        )
+      },
+    )
 }
 
 /** a block the revised document added */

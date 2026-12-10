@@ -6,13 +6,16 @@
  * encode/decode plus hit testing.
  */
 import { describe, it, expect } from 'vitest'
-import { addPicture, createBlankPptx, openPptx, savePptx } from '@genoffice/pptx-engine'
+import { addInk, addPicture, createBlankPptx, openPptx, savePptx } from '@genoffice/pptx-engine'
 import { buildRenderSlide, type PictureRenderNode } from '@genoffice/pptx-render'
+import { lassoHits, pageStroke } from '../src/renderer/ink-erase'
 import {
   decodeInkPayload,
   encodeInkPayload,
   inkNodeHitTest,
   inkNodesOf,
+  inkSourceIds,
+  isInkNode,
   strokeBounds,
   strokeHitTest,
   strokePathD,
@@ -146,5 +149,67 @@ describe('ink stroke → save → reopen (engine path = slides:add-ink handler)'
     expect(decodeInkPayload(hostile({ color: 'red;evil' }))?.color).toBe('000000')
     // a valid stroke still round-trips
     expect(decodeInkPayload(encodeInkPayload(stroke))).toMatchObject({ color: 'C00000', width: 2 })
+  })
+
+  // 9525 EMU per px at this width on the blank deck's 12192000 EMU slide
+  describe('ink stored as InkML', () => {
+    const open = async () => {
+      const opened = await openPptx(await createBlankPptx())
+      const px = (v: number) => v * (opened.deck.size.cx / FIT)
+      const ink = (tool: 'pen' | 'highlighter', points: number[]) =>
+        addInk(opened, 0, {
+          tool,
+          color: tool === 'pen' ? 'ff0000' : 'ffff00',
+          points: points.map(px),
+          picture: new Uint8Array(PNG_1PX),
+        })!
+      const render = async () => {
+        const back = await openPptx(await savePptx(opened))
+        return buildRenderSlide(back.deck.slides[0]!, back.deck.size, { fitWidthPx: FIT })
+      }
+      return { ink, render }
+    }
+
+    it('is ink to Hide Ink, the erasers and Lasso Select after save and reopen', async () => {
+      const { ink, render } = await open()
+      ink('pen', [100, 100, 300, 100])
+      ink('highlighter', [100, 300, 300, 300])
+      const rendered = await render()
+      const entries = inkNodesOf(rendered)
+      expect(entries).toHaveLength(2)
+      expect(rendered.nodes.filter(isInkNode)).toHaveLength(2)
+      expect(inkSourceIds(entries)).toHaveLength(2)
+
+      const [pen, highlighter] = entries
+      expect(pen!.stroke.tool).toBe('pen')
+      expect(pen!.stroke.color).toBe('FF0000')
+      expect(pen!.stroke.brush!.width).toBeCloseTo(19051, 0)
+      expect(highlighter!.stroke.tool).toBe('highlighter')
+      // the highlighter's 10 pt tip height at 1280 px for 13.33 in
+      expect(highlighter!.stroke.width).toBeCloseTo(13.33, 1)
+      const at = pageStroke(pen!).points
+      expect(at[0]!.x).toBeCloseTo(100, 0)
+      expect(at[0]!.y).toBeCloseTo(100, 0)
+      expect(at[1]!.x).toBeCloseTo(300, 0)
+
+      expect(inkNodeHitTest(pen!, { x: 200, y: 102 }, 6)).toBe(true)
+      expect(inkNodeHitTest(pen!, { x: 200, y: 160 }, 6)).toBe(false)
+      const loop = [
+        { x: 50, y: 50 },
+        { x: 350, y: 50 },
+        { x: 350, y: 150 },
+        { x: 50, y: 150 },
+      ]
+      expect(lassoHits(entries, loop)).toEqual([pen!.node.sourceId])
+    })
+
+    it('a tap is a dot the eraser can find', async () => {
+      const { ink, render } = await open()
+      ink('pen', [400, 200])
+      const [dot] = inkNodesOf(await render())
+      expect(dot!.node.box.w).toBeGreaterThan(1)
+      expect(inkNodeHitTest(dot!, { x: 402, y: 201 }, 6)).toBe(true)
+      expect(inkNodeHitTest(dot!, { x: 430, y: 200 }, 6)).toBe(false)
+    })
   })
 })

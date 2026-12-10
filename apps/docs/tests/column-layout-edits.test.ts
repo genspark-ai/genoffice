@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { editorExtensions } from '../src/renderer/editor/extensions'
-import { setColumnLayout } from '../src/renderer/editor/column-layout'
+import { setColumnLayout, turnGap } from '../src/renderer/editor/column-layout'
+import { setPageGaps, type PageGapSpec } from '../src/renderer/editor/pagination-gaps'
+import type { ColumnTurnShape } from '../src/renderer/pagination-types'
 
 const editors: Editor[] = []
 // The repro mixes portrait A4 (11906 twips) and landscape A4 (16838 twips),
@@ -333,5 +335,241 @@ describe('column and mixed-paper layout between an edit and the next pagination 
     expect(editor.state.doc.firstChild!.firstChild!.firstChild!.childCount).toBe(2)
     expect(editor.view.dom.children[0].classList.contains('doc-col-block')).toBe(true)
     expect(editor.view.dom.querySelectorAll('td .doc-col-block')).toHaveLength(0)
+  })
+})
+
+describe('a paragraph cut across equal-width column seams', () => {
+  const TEXT = 'head lines of the paragraph tail lines of the paragraph'
+  const TAIL = TEXT.indexOf('tail')
+
+  function cutEditor(anchorAt: number | null = TAIL) {
+    const editor = openEditor([TEXT, 'next paragraph'])
+    const p = editor.view.dom.children[0] as HTMLElement
+    const text = p.firstChild as Text
+    setColumnLayout(editor.view, [
+      {
+        el: p,
+        widthPx: 300,
+        dx: 0,
+        dy: 0,
+        cut: {
+          count: 2,
+          lineWidthPx: 300,
+          gapPx: 24,
+          heightPx: 120,
+          offsetsPx: [60],
+          liftsPx: [-40],
+          anchors: [anchorAt === null ? null : { node: text, charOffset: anchorAt }],
+        },
+      },
+    ])
+    return { editor, p }
+  }
+
+  it('paints one multicol node with a forced break where the tail starts', () => {
+    const { editor, p } = cutEditor()
+    expect(p.classList.contains('doc-col-cut')).toBe(true)
+    expect(p.style.getPropertyValue('--cut-n')).toBe('2')
+    expect(p.style.getPropertyValue('--cut-w')).toBe('624px')
+    expect(p.style.getPropertyValue('--cut-g')).toBe('24px')
+    expect(p.style.getPropertyValue('--cut-h')).toBe('120px')
+    const brks = p.querySelectorAll<HTMLElement>('.doc-col-cut-brk')
+    expect(brks).toHaveLength(1)
+    expect(brks[0].style.getPropertyValue('--cut-lift')).toBe('-40px')
+    expect(brks[0].querySelector('.doc-col-cut-col')).not.toBeNull()
+    // one ProseMirror node; the break sits between the head and the tail text
+    expect(editor.state.doc.childCount).toBe(2)
+    expect(brks[0].previousSibling?.textContent).toBe(TEXT.slice(0, TAIL))
+    expect(brks[0].nextSibling?.textContent).toBe(TEXT.slice(TAIL))
+    // the break is not editable content
+    expect(brks[0].contentEditable).toBe('false')
+  })
+
+  it('keeps the paragraph one node while typing at the tail start and in the head', () => {
+    const { editor, p } = cutEditor()
+    // typing at the first tail position lands in the tail, after the break
+    editor.commands.insertContentAt(1 + TAIL, 'X')
+    editor.commands.insertContentAt(2, 'Y')
+    expect(editor.state.doc.childCount).toBe(2)
+    expect(editor.state.doc.firstChild!.textContent).toBe(
+      'hYead lines of the paragraph Xtail lines of the paragraph',
+    )
+    const brk = p.querySelector('.doc-col-cut-brk')!
+    expect(brk.nextSibling?.textContent?.startsWith('Xtail')).toBe(true)
+    // a selection across the seam spans head and tail of the same node
+    editor.commands.setTextSelection({ from: 3, to: 3 + TAIL + 3 })
+    expect(editor.state.selection.$from.parent).toBe(editor.state.selection.$to.parent)
+    expect(editor.state.doc.textBetween(3, 3 + TAIL + 3)).toContain('Xta')
+  })
+
+  it('does not carry the multicol box onto either paragraph after Enter', () => {
+    const { editor } = cutEditor()
+    editor.commands.setTextSelection(6)
+    expect(editor.commands.splitBlock()).toBe(true)
+    expect(editor.state.doc.childCount).toBe(3)
+    for (const el of Array.from(editor.view.dom.children).slice(0, 2)) {
+      expect(el.classList.contains('doc-col-block')).toBe(true)
+      expect(el.classList.contains('doc-col-cut')).toBe(false)
+      expect((el as HTMLElement).style.getPropertyValue('--cut-h')).toBe('')
+    }
+  })
+
+  it('paints the block whole (no cut) when a break cannot be placed', () => {
+    for (const at of [null, 0]) {
+      const { p } = cutEditor(at)
+      expect(p.classList.contains('doc-col-block')).toBe(true)
+      expect(p.classList.contains('doc-col-cut')).toBe(false)
+      expect(p.style.getPropertyValue('--cut-n')).toBe('')
+      expect(p.querySelectorAll('.doc-col-cut-brk')).toHaveLength(0)
+    }
+  })
+
+  it('lets the next pass clear the cut', () => {
+    const { editor, p } = cutEditor()
+    setColumnLayout(editor.view, [{ el: p, widthPx: 300, dx: 0, dy: 0 }])
+    expect(p.classList.contains('doc-col-cut')).toBe(false)
+    expect(p.querySelectorAll('.doc-col-cut-brk')).toHaveLength(0)
+  })
+})
+
+describe('a paragraph turned from a page last column to the next page first column', () => {
+  const TEXT = 'head lines of the paragraph tail lines of the paragraph'
+  const TAIL = TEXT.indexOf('tail')
+  const turn = (anchorAt: number | null, text: Text): ColumnTurnShape => ({
+    shiftPx: 324,
+    headPx: 40,
+    tailPx: 60,
+    liftPx: 700,
+    marginBottomPx: -692,
+    offsetPx: 44,
+    anchor: anchorAt === null ? null : { node: text, charOffset: anchorAt },
+  })
+
+  function turnEditor(anchorAt: number | null = TAIL) {
+    const editor = openEditor([TEXT, 'next paragraph'])
+    const p = editor.view.dom.children[0] as HTMLElement
+    const text = p.firstChild as Text
+    setColumnLayout(editor.view, [
+      // the tail's column (dx 0), lifted with the head's (dy -700)
+      { el: p, widthPx: 300, dx: 0, dy: -700, turn: turn(anchorAt, text) },
+    ])
+    return { editor, p }
+  }
+
+  it('paints one node across both columns with a head float and a tail float', () => {
+    const { editor, p } = turnEditor()
+    expect(p.classList.contains('doc-col-block')).toBe(true)
+    expect(p.classList.contains('doc-col-turn')).toBe(true)
+    expect(p.style.getPropertyValue('--col-dx')).toBe('0px')
+    expect(p.style.getPropertyValue('--col-dy')).toBe('-700px')
+    expect(p.style.getPropertyValue('--turn-f')).toBe('324px')
+    expect(p.style.getPropertyValue('--turn-mb')).toBe('-692px')
+    const head = p.querySelector<HTMLElement>('.doc-col-turn-float-head')!
+    const tail = p.querySelector<HTMLElement>('.doc-col-turn-float-tail')!
+    // the head float opens the paragraph, a hair shorter than the head lines
+    expect(p.firstChild).toBe(head)
+    expect(head.style.height).toBe('39px')
+    // the tail float sits where the tail starts, as tall as the tail lines
+    expect(tail.previousSibling?.textContent).toBe(TEXT.slice(0, TAIL))
+    expect(tail.nextSibling?.textContent).toBe(TEXT.slice(TAIL))
+    expect(tail.style.height).toBe('59px')
+    for (const f of [head, tail]) expect(f.contentEditable).toBe('false')
+    expect(editor.state.doc.childCount).toBe(2)
+    expect(editor.state.doc.firstChild!.textContent).toBe(TEXT)
+  })
+
+  it('places the tail float after a page gap at the same position', () => {
+    const editor = openEditor([TEXT, 'next paragraph'])
+    const p = editor.view.dom.children[0] as HTMLElement
+    const text = p.firstChild as Text
+    setPageGaps(editor.view, [
+      {
+        pos: 1 + TAIL,
+        page: 1,
+        pullUp: 690,
+        turnPull: -10,
+        metrics: { marginTop: 72, marginBottom: 72, marginLeft: 96, marginRight: 96 },
+      },
+    ])
+    // the gap split the text node the anchor named: the tail start rides the
+    // position turnGap copied from the gap
+    setColumnLayout(editor.view, [
+      { el: p, widthPx: 300, dx: 0, dy: -700, turn: { ...turn(0, text), pos: 1 + TAIL } },
+    ])
+    const gap = p.querySelector<HTMLElement>('.page-gap-inline')!
+    expect(gap.classList.contains('page-gap-turn')).toBe(true)
+    // readers convert screen positions with the page's own pull; the canvas
+    // takes the turned pull through the variable
+    expect(gap.style.marginTop).toBe('-690px')
+    expect(gap.style.getPropertyValue('--gap-turn-mt')).toBe('10px')
+    const tail = p.querySelector('.doc-col-turn-float-tail')!
+    expect(gap.compareDocumentPosition(tail) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(tail.nextSibling?.textContent).toBe(TEXT.slice(TAIL))
+  })
+
+  it('keeps the paragraph one node while typing in the head and the tail', () => {
+    const { editor, p } = turnEditor()
+    editor.commands.insertContentAt(1 + TAIL, 'X')
+    editor.commands.insertContentAt(2, 'Y')
+    expect(editor.state.doc.childCount).toBe(2)
+    expect(editor.state.doc.firstChild!.textContent).toBe(
+      'hYead lines of the paragraph Xtail lines of the paragraph',
+    )
+    expect(p.classList.contains('doc-col-turn')).toBe(true)
+    expect(p.querySelectorAll('.doc-col-turn-float')).toHaveLength(2)
+    // a selection across the turn spans head and tail of the same node
+    editor.commands.setTextSelection({ from: 3, to: 3 + TAIL + 3 })
+    expect(editor.state.selection.$from.parent).toBe(editor.state.selection.$to.parent)
+  })
+
+  it('puts a paragraph split off it back in the head column, without the turn', () => {
+    const { editor } = turnEditor()
+    editor.commands.setTextSelection(6)
+    expect(editor.commands.splitBlock()).toBe(true)
+    expect(editor.state.doc.childCount).toBe(3)
+    for (const el of Array.from(editor.view.dom.children).slice(0, 2) as HTMLElement[]) {
+      expect(el.classList.contains('doc-col-block')).toBe(true)
+      expect(el.classList.contains('doc-col-turn')).toBe(false)
+      expect(el.style.getPropertyValue('--col-dx')).toBe('324px')
+      expect(el.style.getPropertyValue('--turn-mb')).toBe('')
+    }
+  })
+
+  it('paints the block whole in the head column when the tail start cannot be placed', () => {
+    for (const at of [null, 0]) {
+      const { p } = turnEditor(at)
+      expect(p.classList.contains('doc-col-block')).toBe(true)
+      expect(p.classList.contains('doc-col-turn')).toBe(false)
+      expect(p.style.getPropertyValue('--col-dx')).toBe('324px')
+      expect(p.style.getPropertyValue('--turn-f')).toBe('')
+      expect(p.querySelectorAll('.doc-col-turn-float')).toHaveLength(0)
+    }
+  })
+
+  it('lets the next pass clear the turn', () => {
+    const { editor, p } = turnEditor()
+    setColumnLayout(editor.view, [{ el: p, widthPx: 300, dx: 324, dy: -700 }])
+    expect(p.classList.contains('doc-col-turn')).toBe(false)
+    expect(p.querySelectorAll('.doc-col-turn-float')).toHaveLength(0)
+  })
+
+  it('turnGap moves the gap bleed to the display box and takes the lift off its pull', () => {
+    const editor = openEditor([TEXT, 'next paragraph'])
+    const p = editor.view.dom.children[0] as HTMLElement
+    // the previous pass painted the paragraph in the head's column
+    setColumnLayout(editor.view, [{ el: p, widthPx: 300, dx: 324, dy: -700 }])
+    const gap: PageGapSpec = {
+      pos: 1 + TAIL,
+      pullUp: 690,
+      metrics: { marginTop: 72, marginBottom: 72, marginLeft: 96 + 324, marginRight: 96 },
+    }
+    const shape = turn(TAIL, p.firstChild as Text)
+    turnGap(gap, { el: p, dx: 0 }, shape)
+    expect(shape.pos).toBe(1 + TAIL)
+    // the box moves 324 left (the bleed shrinks by as much) and grows 324
+    // wider on the right (the right bleed gives back the move and the growth)
+    expect(gap.metrics.marginLeft).toBe(96)
+    expect(gap.metrics.marginRight).toBe(96 + 324 - 324)
+    expect(gap.turnPull).toBe(-10)
   })
 })

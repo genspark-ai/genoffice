@@ -536,6 +536,7 @@ describe('XLSX Rust sidecar', () => {
           showRowStripes: true,
           showColumnStripes: false,
           filterActive: true,
+          filterColumns: [{ colId: 0, values: ['x'] }],
           name: 'Table1',
           columns: ['Item', 'B', 'C', 'D'],
           styleName: 'TableStyleMedium2',

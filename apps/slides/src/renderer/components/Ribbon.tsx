@@ -13,6 +13,7 @@ import {
 import { confirmAiRewrite as confirmAiRewriteOnce } from '../ai-rewrite-ack'
 import React, {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -21,20 +22,24 @@ import React, {
   type ReactNode,
 } from 'react'
 import type {
-  AnimEffectKind,
   GradientFillSpec,
   PictureFormatPatch,
+  SchemeFillSpec,
   TransitionKind,
 } from '../../shared/ipc'
 import type { ChartStyleInfo } from '@genoffice/pptx-render'
 import {
   useDismissablePopover,
+  useEscapeLayer,
   useRibbonCollapse,
   ColorPicker,
+  ColorPickerThemeContext,
   Dropdown,
   THEME_COLORS,
   THEME_COLOR_SHADES,
   STANDARD_COLORS,
+  type ThemeColorPick,
+  type ThemePaletteCell,
 } from '@genoffice/ui'
 import {
   createRecentColorSession,
@@ -49,7 +54,8 @@ import { restoreEditSelection } from '../TextEditOverlay'
 import { armColorInput, toPickerHex } from '../color-input'
 import { nextPreset, prevPreset } from '../zoom-steps'
 import {
-  ANIM_GALLERY,
+  animGalleryFor,
+  MOTION_PATH_CUSTOM,
   MOTION_PATH_GALLERY,
   animGalleryStrip,
   motionPathBox,
@@ -106,7 +112,6 @@ import {
   IconChangeChartType,
   AnimEffectIcon,
   IconAnimStar,
-  IconAnimNone,
   IconPageBorders,
   IconPosition,
   IconArrange,
@@ -192,17 +197,15 @@ import { TextDirectionMenu } from './ribbon-shared'
 export type { FormatCmd, SlidesViewMode } from './ribbon-shared'
 import type { FormatCmd } from './ribbon-shared'
 import {
-  ANIM_DIRECTION_LABEL,
   TRANSITION_CATEGORY_LABEL,
   TRANSITION_GALLERY,
   TRANSITION_KINDS,
   TRANSITION_LABEL,
   TRANSITION_VARIANT_LABEL,
-  animDirectionOf,
-  animDirectionsOf,
   transitionDurationMs,
   transitionVariantsOf,
 } from '../transition-options'
+import { animGalleryKindOf, animOptionGroups } from '../anim-effect-options'
 import { RibbonHomeTab } from './RibbonHomeTab'
 import { ArrangeRows } from './ArrangeMenu'
 import { onMenuArrowKeys } from './RibbonSubmenu'
@@ -219,6 +222,7 @@ import {
   CorrectionsMenu,
   ArtisticEffectsMenu,
   ChangePictureMenu,
+  PictureQualityMenu,
   ColorMenu,
   CropMenu,
   EffectsMenu,
@@ -236,6 +240,15 @@ import {
   type ContextTab,
 } from './context-tabs'
 import { MODEL3D_VIEWS } from '../model3d/views'
+import {
+  FIT_ATTR,
+  fitAttrs,
+  foldedGroups,
+  nextFitLevel,
+  stepGroup,
+  stepsFor,
+  type FitStep,
+} from './ribbon-fit'
 import {
   defaultNewSlideSize,
   isPortrait,
@@ -750,30 +763,57 @@ function TableToggleBtn({
   )
 }
 
-/** per-tab priority for responsive collapse: when the ribbon
- * body overflows, these groups (in order) fold into a single dropdown button */
-const COLLAPSE_ORDER: Record<string, string[]> = {
+/** Per tab, the steps that keep the ribbon inside the window, in the order
+ * PowerPoint for Mac takes them as its window narrows from 1700px to 700px
+ * (ribbon-fit.ts). A bare id folds that group into one drop-down button. */
+const FIT_ORDER: Record<string, readonly FitStep[]> = {
   tableDesign: ['tblBorders', 'tblStyles'],
   tableLayout: ['tblAlign', 'tblCellSize', 'tblMerge', 'tblRows'],
   chartDesign: ['chartStyles'],
-  // the AI group folds last, only when nothing else is left to fold; the two
-  // groups in the middle exist only where the menu bar is hidden
-  home: IS_MAC
-    ? ['drawing', 'homeInsert', 'slides', 'font', 'ai']
-    : ['drawing', 'homeInsert', 'slides', 'font', 'homeEditing', 'homeShow', 'clipboard', 'ai'],
+  // PowerPoint drops the labels of Insert's and Drawing's small rows, then
+  // Slides', folds Drawing, Insert, Slides and Font; the AI group folds last,
+  // only when nothing else is left. The groups after Font exist only where
+  // the menu bar is hidden
+  home: [
+    ['homeInsert', 'icons'],
+    ['drawing', 'icons'],
+    ['slides', 'icons'],
+    'drawing',
+    'homeInsert',
+    'slides',
+    'font',
+    ...(IS_MAC ? [] : ['homeEditing', 'homeShow', 'clipboard']),
+    'ai',
+  ],
+  // Date & Time, Slide Number and Object go to a column of icons, then 3D
+  // Models, SmartArt and Chart to labelled rows, before any group folds
   insert: [
-    'insertMedia',
+    ['insertText', 'stack'],
+    ['insertIllustrations', 'rows'],
     'insertSymbols',
+    'insertMedia',
     'insertLinks',
     'insertText',
-    'insertImages',
     'insertIllustrations',
+    'insertImages',
   ],
-  review: ['reviewProtect', 'reviewLanguage'],
-  animations: ['animMedia', 'animExit', 'animEmph', 'animEntr', 'animAdvanced', 'animTiming'],
-  design: ['designVariants', 'designThemes', 'designCustomize'],
-  slideShow: ['showSetUp'],
+  review: ['reviewProofing', 'reviewProtect', 'reviewComments', 'reviewLanguage'],
+  animations: [
+    'animMedia',
+    'animExit',
+    'animEmph',
+    'animEntr',
+    ['animAdvanced', 'stack'],
+    'animAdvanced',
+    'animTiming',
+  ],
+  design: ['designCustomize', 'designThemes', 'designVariants'],
+  // Set Up's Hide Slide / Rehearse Timings / Record go to rows, then Custom
+  // Slide Show to a row and to its icon; last, Set Up folds
+  slideShow: [['showSetUp', 'rows'], ['showStart', 'rows'], ['showStart', 'stack'], 'showSetUp'],
   transitions: ['transGallery'],
+  // PowerPoint's View tab fits at 700px; these only step in for the wider
+  // labels here
   view: ['viewShow', 'viewZoom', 'viewMaster'],
   pictureFormat: ['picArrange', 'picStyles', 'picAdjust'],
   shapeFormat: ['shpArrange', 'shpWordArt', 'shpStyles', 'shpSize'],
@@ -958,7 +998,7 @@ function ShapeFillMenu({
 }: {
   /** Selected shape's solid fill #RRGGBB, 'none' when the shape has no fill (null = non-solid) */
   currentFill: string | null | undefined
-  onPickFill: (fill: string | GradientFillSpec) => void
+  onPickFill: (fill: string | GradientFillSpec | SchemeFillSpec) => void
   onPickImage:
     ((mode: 'stretch' | 'tile', source?: { base64: string; ext: string }) => void) | undefined
   /** "More Gradients…": opens the format pane's gradient editor */
@@ -997,17 +1037,22 @@ function ShapeFillMenu({
   useEffect(() => cancelFlyoutClose, [])
   // The native input previews a color per drag movement of the OS panel;
   // recording each one would flood the whole recents row with the drag trail
-  // of a single pick (gendesk #279). The session records only the final value,
+  // of a single pick. The session records only the final value,
   // on whichever path closes the menu.
   const recentSession = useRef<RecentColorSession | null>(null)
   if (recentSession.current === null) recentSession.current = createRecentColorSession()
   useEffect(() => () => recentSession.current?.close(), [])
-  const pickHex = (hex: string) => {
+  const palette = useContext(ColorPickerThemeContext)
+  const pickHex = (hex: string, theme?: ThemeColorPick) => {
     onClose()
     recentSession.current?.commit(hex)
-    onPickFill(hex)
+    onPickFill(theme ? { ...theme, hex } : hex)
   }
-  const swatch = (bare: string, title: string, key?: string) => (
+  const themeSwatch = ({ hex, ...theme }: ThemePaletteCell, key: string) => {
+    const bare = hex.slice(1).toUpperCase()
+    return swatch(bare, hex.toUpperCase(), `${key}-${bare}`, theme)
+  }
+  const swatch = (bare: string, title: string, key?: string, theme?: ThemeColorPick) => (
     <button
       key={key ?? bare}
       type="button"
@@ -1015,7 +1060,7 @@ function ShapeFillMenu({
       title={title}
       style={{ background: `#${bare}` }}
       onMouseDown={(e) => e.preventDefault()}
-      onClick={() => pickHex(`#${bare}`)}
+      onClick={() => pickHex(`#${bare}`, theme)}
     />
   )
   // Gradient variants: light/dark rows built from the shape's color (fallback: last used, then Office blue)
@@ -1045,11 +1090,19 @@ function ShapeFillMenu({
         {t('paneFormatNoFill')}
       </button>
       <div className="gcp-section-title">{t('ribbonThemeColorsSection')}</div>
-      <div className="gcp-theme-base">{THEME_COLORS.map((c) => swatch(c.hex, c.name))}</div>
+      <div className="gcp-theme-base">
+        {palette
+          ? palette[0]?.map((cell, c) => themeSwatch(cell, `0-${c}`))
+          : THEME_COLORS.map((c) => swatch(c.hex, c.name))}
+      </div>
       <div className="gcp-theme-shades">
-        {THEME_COLOR_SHADES.flatMap((row, r) =>
-          row.map((hex, c) => swatch(hex, `#${hex}`, `${r}-${c}-${hex}`)),
-        )}
+        {palette
+          ? palette
+              .slice(1)
+              .flatMap((row, r) => row.map((cell, c) => themeSwatch(cell, `${r + 1}-${c}`)))
+          : THEME_COLOR_SHADES.flatMap((row, r) =>
+              row.map((hex, c) => swatch(hex, `#${hex}`, `${r}-${c}-${hex}`)),
+            )}
       </div>
       <div className="gcp-section-title">{t('ribbonStandardColors')}</div>
       <div className="gcp-standard-row">{STANDARD_COLORS.map((c) => swatch(c.hex, c.name))}</div>
@@ -1298,15 +1351,19 @@ export function Ribbon({
   onTransitionOptions,
   onTransitionApplyAll,
   selectedAnimEffect,
+  animRowsSelected,
   selectionIsMedia,
+  selectionAnimText,
   timingAnim,
+  timingMixed,
   onApplyAnimation,
-  onAnimHoverPreview,
-  onAnimHoverEnd,
   onAddAnimation,
   onApplyMotionPath,
   onAnimMotionPath,
   onAnimReversePath,
+  onAnimPathLocked,
+  onDrawMotionPath,
+  pathDrawing,
   animPathEditing,
   onAnimEditPath,
   onActiveTab,
@@ -1396,6 +1453,7 @@ export function Ribbon({
   onPictureTransparentColor,
   onPictureOptions,
   onPictureCompress,
+  pictureFillSelected,
   pictureEffectHost,
   cropActive,
   onPictureOpacity,
@@ -1443,6 +1501,7 @@ export function Ribbon({
   const contextTabs: ContextTab[] = [
     ...(smartArt ? (['smartArtDesign'] as const) : []),
     ...contextTabsForElement(contextElementType ?? null),
+    ...(pictureFillSelected && contextTab === 'shapeFormat' ? (['pictureFormat'] as const) : []),
   ]
 
   const [tab, setTab] = useState<MainTab | ContextTab>('home')
@@ -1503,8 +1562,9 @@ export function Ribbon({
   const [tableHover, setTableHover] = useState({ r: 0, c: 0 })
   const [tableDialogOpen, setTableDialogOpen] = useState(false)
   const [layoutOpen, setLayoutOpen] = useState(false)
-  // responsive-collapse state (see the collapse effect below)
-  const [collapsedGroups, setCollapsedGroups] = useState<string[]>([])
+  // responsive-fit state (see the fit effect below): the tab's steps, and how many are taken
+  const [fit, setFit] = useState<{ steps: FitStep[]; level: number }>({ steps: [], level: 0 })
+  const collapsedGroups = useMemo(() => foldedGroups(fit.steps, fit.level), [fit])
   const [collapseOpen, setCollapseOpen] = useState<string | null>(null)
   const [translateOpen, setTranslateOpen] = useState(false)
   const [arrangeOpen, setArrangeOpen] = useState(false)
@@ -1567,7 +1627,8 @@ export function Ribbon({
   // Any ribbon popup open? Drives outside-press dismissal AND suspends the
   // ribbon-tabs window drag region (drag regions swallow mousedown, so a
   // press there could never dismiss otherwise)
-  const anyPanelOpen =
+  // the paragraph panel and a folded group's panel can hold another menu's trigger
+  const menuOpen =
     tableOpen ||
     colorOpen ||
     translateOpen ||
@@ -1578,7 +1639,6 @@ export function Ribbon({
     chartDrop != null ||
     arrangeOpen ||
     slideShowOpen ||
-    paraOpen ||
     pictureBorderOpen ||
     changeShapeOpen ||
     shapeStyleOpen ||
@@ -1588,21 +1648,23 @@ export function Ribbon({
     transparencyOpen ||
     lineSpacingOpen ||
     recordOpen ||
-    collapseOpen != null ||
     penPanel != null
+  const anyPanelOpen = menuOpen || paraOpen || collapseOpen != null
 
   // Clicking elsewhere collapses every popup (the font color palette uses
   // onMouseDown without stealing focus, collapsing naturally when the edit
   // commits). The shared installer covers outside mousedown, window blur and
   // the shell app:chrome-pressed relay; panels survive via stopPropagation.
   useDismissablePopover(anyPanelOpen, closePanels)
+  // Escape closes the innermost: a menu before the panel it was opened from
+  useEscapeLayer(anyPanelOpen || fileOpen, () =>
+    closePanels(menuOpen ? ['collapse', 'para'] : paraOpen ? ['collapse'] : []),
+  )
 
-  // ── Responsive collapse (PowerPoint model): the collapsed set is a pure
-  // function of the current width, never of resize history — pick the fewest
-  // COLLAPSE_ORDER groups whose folding lets the full inline layout fit.
-  // Expanded/collapsed widths are cached per group so the required width is
-  // computable in every state (before the first fold the collapsed width is
-  // an estimate, corrected by measurement as soon as the group first folds).
+  // ── Responsive fit (PowerPoint model, ribbon-fit.ts): the tab's FIT_ORDER
+  // steps are taken one at a time until the band fits, and given back as it
+  // widens. Layout steps are CSS on the group and are tried before the frame
+  // paints; a fold re-renders, and the effect picks up from there.
   const collapse = useRibbonCollapse('ai-slides-ribbon-collapsed', {
     collapse: t('ribbonCollapse'),
     expand: t('ribbonExpand'),
@@ -1619,53 +1681,41 @@ export function Ribbon({
       ?.querySelector('.ribbon-tab.active')
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [tab, contextTabKey])
-  const inlineWidthsRef = useRef(new Map<string, number>())
-  const collapsedWidthsRef = useRef(new Map<string, number>())
+  /** per tab and level, the width the band took one level down */
+  const fitNeedRef = useRef(new Map<string, Map<number, number>>())
   useLayoutEffect(() => {
-    setCollapsedGroups([])
+    setFit({ steps: [], level: 0 })
     setCollapseOpen(null)
   }, [tab])
+  const compactBand = collapse.density === 'compact'
   useLayoutEffect(() => {
     const el = bodyRef.current
     if (!el) return
-    // a group the tab is not showing has nothing to fold: counting it would leave the next one open
-    const order = (COLLAPSE_ORDER[tab] ?? []).filter((g) =>
-      el.querySelector(`[data-rbgroup="${g}"]`),
+    // a group the tab is not showing has no step to take: counting it would leave the next one out
+    const steps = stepsFor(FIT_ORDER[tab] ?? [], compactBand).filter((s) =>
+      el.querySelector(`[data-rbgroup="${stepGroup(s)}"]`),
     )
-    if (!order.length) return
+    const needKey = `${tab}:${compactBand ? 'compact' : 'full'}`
+    let need = fitNeedRef.current.get(needKey)
+    if (!need) fitNeedRef.current.set(needKey, (need = new Map()))
+    const sameSteps = steps.length === fit.steps.length && steps.every((s, i) => s === fit.steps[i])
+    const layOut = (level: number) => {
+      for (const [group, value] of fitAttrs(steps, level)) {
+        const groupEl = el.querySelector<HTMLElement>(`[data-rbgroup="${group}"]`)
+        if (!groupEl) continue
+        if (value) groupEl.setAttribute(FIT_ATTR, value)
+        else groupEl.removeAttribute(FIT_ATTR)
+      }
+    }
     const evaluate = () => {
       // hidden (collapsed ribbon): offsets read 0 and would poison the width caches
       if (!el.clientWidth) return
       const kids = Array.from(el.children) as HTMLElement[]
       if (!kids.length) return
-      const first = kids[0]!
-      const last = kids[kids.length - 1]!
-      let fullWidth = last.offsetLeft + last.offsetWidth - first.offsetLeft
-      // refresh width caches and normalize the measured extent to "all expanded"
-      const saving = (g: string) =>
-        Math.max(
-          0,
-          (inlineWidthsRef.current.get(g) ?? 240) - (collapsedWidthsRef.current.get(g) ?? 68),
-        )
-      for (const g of order) {
-        const groupEl = el.querySelector<HTMLElement>(`[data-rbgroup="${g}"]`)
-        if (!groupEl) continue
-        if (collapsedGroups.includes(g)) {
-          collapsedWidthsRef.current.set(g, groupEl.offsetWidth)
-          fullWidth += saving(g)
-        } else {
-          inlineWidthsRef.current.set(g, groupEl.offsetWidth)
-        }
-      }
-      // fewest folded groups whose savings make the layout fit `avail`
-      const fitCount = (avail: number) => {
-        let need = fullWidth
-        let k = 0
-        while (k < order.length && need > avail) {
-          need -= saving(order[k]!)
-          k++
-        }
-        return k
+      const used = () => {
+        const first = kids[0]!
+        const last = kids[kids.length - 1]!
+        return last.offsetLeft + last.offsetWidth - first.offsetLeft
       }
       // clientWidth includes the band's own padding, which the groups cannot use
       const style = getComputedStyle(el)
@@ -1673,15 +1723,19 @@ export function Ribbon({
         el.clientWidth -
         (parseFloat(style.paddingLeft) || 0) -
         (parseFloat(style.paddingRight) || 0)
-      const mustCollapse = fitCount(room)
-      // integer offset* measurements make the normalized width jitter by a
-      // couple of px — demand a little real slack before unfolding so a
-      // borderline width can't oscillate
-      const next =
-        mustCollapse >= collapsedGroups.length
-          ? mustCollapse
-          : Math.min(Math.max(fitCount(room - 8), mustCollapse), collapsedGroups.length)
-      if (next !== collapsedGroups.length) setCollapsedGroups(order.slice(0, next))
+      const current = sameSteps ? fit.level : 0
+      const level = nextFitLevel({
+        steps,
+        level: current,
+        room,
+        need,
+        measure: (n) => {
+          layOut(n)
+          return used()
+        },
+      })
+      layOut(level)
+      if (!sameSteps || level !== fit.level) setFit({ steps, level })
     }
     evaluate()
     const ro = new ResizeObserver(evaluate)
@@ -1690,7 +1744,7 @@ export function Ribbon({
     // locale, contextual controls) — watch every group as well
     el.querySelectorAll<HTMLElement>('.ribbon-group').forEach((g) => ro.observe(g))
     return () => ro.disconnect()
-  }, [tab, collapsedGroups])
+  }, [tab, fit, compactBand])
 
   // Contextual tab auto-switch: pictures/tables/charts jump to their format
   // tab; shapes only reveal Shape Format (PowerPoint parity, so Home stays put for
@@ -1710,6 +1764,19 @@ export function Ribbon({
     prevContextTab.current = contextTab
     previousElementType.current = contextElementType ?? null
   }, [contextTab, autoContextTab, contextElementType])
+
+  // shapes with pictures offer Shape Format beside Picture Format; a picture alone does not
+  const shapeTabOffered = contextTabs.includes('shapeFormat')
+  useEffect(() => {
+    if (shapeTabOffered) return
+    setTab((cur) => (cur === 'shapeFormat' ? (autoContextTab ?? 'home') : cur))
+  }, [shapeTabOffered, autoContextTab])
+
+  const pictureTabOffered = contextTabs.includes('pictureFormat')
+  useEffect(() => {
+    if (pictureTabOffered) return
+    setTab((cur) => (cur === 'pictureFormat' ? (autoContextTab ?? 'home') : cur))
+  }, [pictureTabOffered, autoContextTab])
 
   const hasSmartArt = !!smartArt
   useEffect(() => {
@@ -1731,12 +1798,15 @@ export function Ribbon({
     title: string,
     content: ReactNode,
     disabled = !hasDoc,
+    /** one of the tall buttons PowerPoint lays out as a small row when space runs out (ribbon-fit.ts) */
+    fitRow = false,
   ) => (
     <div className="rb-drop-wrap">
       <button
         className={`rb-big ${insertDrop === key ? 'active' : ''}`}
         disabled={disabled}
         data-tip={title}
+        data-fit-row={fitRow || undefined}
         onMouseDown={(e) => {
           e.stopPropagation()
           closeSiblingPanels(e, closePanels, 'insert')
@@ -1791,9 +1861,6 @@ export function Ribbon({
     }, 200)
   }
 
-  // Hover preview for animation effects: fire after a short dwell so
-  // sweeping across the gallery doesn't spam previews; leaving cancels/stops.
-  const animHoverTimer = useRef<number | null>(null)
   // the strip keeps PowerPoint's first few; a transition from further down takes the last place
   const transStrip: TransitionKind[] = TRANSITION_KINDS.slice(0, TRANS_STRIP)
   if (!transStrip.includes(transition)) transStrip[TRANS_STRIP - 1] = transition
@@ -1822,25 +1889,21 @@ export function Ribbon({
   const transitionMs = transitionDurationMs(transition, transitionInfo.durationMs)
   const transitionSound = transitionInfo.sound ?? { kind: 'none' as const }
   const transitionSeconds = transitionMs == null ? null : (transitionMs / 1000).toFixed(2)
-  const animDirections = timingAnim ? animDirectionsOf(timingAnim.effect) : []
+  const animOptions = timingAnim ? animOptionGroups(timingAnim) : []
   const animIsPath = timingAnim?.effect === 'motionPath' && !!timingAnim.motionPath
   const animPathFamily = timingAnim ? motionPathFamilyEntry(timingAnim) : undefined
-  // a wipe from the top is the gallery's Wipe with a direction
-  const galleryAnimEffect = selectedAnimEffect === 'wipeDown' ? 'wipe' : selectedAnimEffect
+  const galleryAnimEffect = selectedAnimEffect && animGalleryKindOf(selectedAnimEffect)
+  const canPickAnim = hasSelection || !!animRowsSelected
   const animButton = (cls: AnimGalleryClass, a: AnimGalleryEntry, inDrop = false) => (
     <button
       key={a.kind}
       className={`rb-big ${galleryAnimEffect === a.kind ? 'active' : ''}`}
-      disabled={!hasDoc || !hasSelection || (cls === 'media' && !selectionIsMedia)}
+      disabled={!hasDoc || !canPickAnim || (cls === 'media' && !selectionIsMedia)}
       data-anim-effect={a.kind}
       onClick={() => {
         onApplyAnimation(a.kind)
         if (inDrop) setInsertDrop(null)
       }}
-      onMouseEnter={() => {
-        if (hasDoc && hasSelection && cls !== 'media') animHoverStart(a.kind)
-      }}
-      onMouseLeave={animHoverStop}
       data-tip={t('ribbonAnimApplyTip', { cls: t(ANIM_CLS_TITLE[cls]), name: t(a.label) })}
     >
       <span className={`rb-big-icon rb-anim-glyph rb-anim-${cls}`}>
@@ -1855,16 +1918,12 @@ export function Ribbon({
       <button
         key={family.id}
         className={`rb-big${animPathFamily?.id === family.id ? ' active' : ''}`}
-        disabled={!hasDoc || !hasSelection}
+        disabled={!hasDoc || !canPickAnim}
         data-anim-path-family={family.id}
         onClick={() => {
           onApplyMotionPath(first.path)
           setInsertDrop(null)
         }}
-        onMouseEnter={() => {
-          if (hasDoc && hasSelection) animHoverStart('motionPath', first.path)
-        }}
-        onMouseLeave={animHoverStop}
         data-tip={t('ribbonMotionPathTip', { name: t(family.label) })}
       >
         <span className="rb-big-icon rb-anim-glyph rb-anim-path">
@@ -1873,18 +1932,6 @@ export function Ribbon({
         <span>{t(family.label)}</span>
       </button>
     )
-  }
-  const animHoverStart = (effect: AnimEffectKind, motionPath?: string) => {
-    if (animHoverTimer.current) window.clearTimeout(animHoverTimer.current)
-    animHoverTimer.current = window.setTimeout(() => {
-      animHoverTimer.current = null
-      onAnimHoverPreview(effect, motionPath)
-    }, 350)
-  }
-  const animHoverStop = () => {
-    if (animHoverTimer.current) window.clearTimeout(animHoverTimer.current)
-    animHoverTimer.current = null
-    onAnimHoverEnd()
   }
 
   // Custom bullet color via the native picker: same debounce as font color
@@ -2218,7 +2265,10 @@ export function Ribbon({
   )
   const shapeSelected = contextElementType === 'shape' || contextElementType === 'textShape'
   const outlineTarget =
-    shapeSelected || contextElementType === 'picture' || contextElementType === 'mixed'
+    shapeSelected ||
+    contextElementType === 'picture' ||
+    contextElementType === 'pictures' ||
+    contextElementType === 'mixed'
   const homeShapeControls =
     tab === 'home' ? (
       <>
@@ -3045,25 +3095,14 @@ export function Ribbon({
                     ),
                   }}
                 >
-                  {cls === 'entr' && (
-                    <button
-                      className="rb-big"
-                      disabled={!hasDoc || !hasSelection}
-                      onClick={() => onApplyAnimation('none')}
-                      data-tip={t('ribbonAnimNoneTip')}
-                    >
-                      <span className="rb-big-icon rb-anim-glyph">
-                        <IconAnimNone size={BIG} />
-                      </span>
-                      <span>{t('ribbonNone')}</span>
-                    </button>
+                  {animGalleryStrip(cls, galleryAnimEffect, selectionAnimText).map((a) =>
+                    animButton(cls, a),
                   )}
-                  {animGalleryStrip(cls, galleryAnimEffect).map((a) => animButton(cls, a))}
                   {cls !== 'media' && (
                     <div className="rb-drop-wrap">
                       <button
                         className={`rb-gallery-more ${insertDrop === `animMore-${cls}` ? 'active' : ''}`}
-                        disabled={!hasDoc || !hasSelection}
+                        disabled={!hasDoc || !canPickAnim}
                         aria-label={t(ANIM_CLS_TITLE[cls])}
                         data-anim-more={cls}
                         onMouseDown={(e) => {
@@ -3082,7 +3121,7 @@ export function Ribbon({
                           data-anim-gallery={cls}
                           onMouseDown={(e) => e.stopPropagation()}
                         >
-                          {ANIM_GALLERY[cls].map((section, si) => (
+                          {animGalleryFor(cls, selectionAnimText).map((section, si) => (
                             <React.Fragment key={si}>
                               {section.title && (
                                 <div className="rb-drop-title">{t(section.title)}</div>
@@ -3104,7 +3143,7 @@ export function Ribbon({
               <div className="rb-drop-wrap">
                 <button
                   className={`rb-big ${insertDrop === 'animMore-path' ? 'active' : ''}`}
-                  disabled={!hasDoc || !hasSelection}
+                  disabled={!hasDoc || !canPickAnim}
                   data-anim-more="path"
                   data-tip={t('ribbonPathAnimation')}
                   onMouseDown={(e) => {
@@ -3127,6 +3166,27 @@ export function Ribbon({
                     data-anim-gallery="path"
                     onMouseDown={(e) => e.stopPropagation()}
                   >
+                    <div className="rb-drop-title">{t('ribbonPathCatCustom')}</div>
+                    <div className="rb-trans-grid">
+                      {MOTION_PATH_CUSTOM.map((c) => (
+                        <button
+                          key={c.kind}
+                          className={`rb-big${pathDrawing === c.kind ? ' active' : ''}`}
+                          disabled={!onDrawMotionPath}
+                          data-anim-path-draw={c.kind}
+                          onClick={() => {
+                            onDrawMotionPath?.(c.kind)
+                            setInsertDrop(null)
+                          }}
+                          data-tip={t(c.label)}
+                        >
+                          <span className="rb-big-icon rb-anim-glyph rb-anim-path">
+                            <MotionPathIcon path={c.icon} size={BIG} />
+                          </span>
+                          <span>{t(c.label)}</span>
+                        </button>
+                      ))}
+                    </div>
                     {MOTION_PATH_GALLERY.map((section) => (
                       <React.Fragment key={section.title}>
                         <div className="rb-drop-title">{t(section.title)}</div>
@@ -3167,7 +3227,7 @@ export function Ribbon({
                   ).map((cls) => (
                     <React.Fragment key={cls}>
                       <div className="rb-drop-title">{t(ANIM_CLS_TITLE[cls])}</div>
-                      {ANIM_GALLERY[cls]
+                      {animGalleryFor(cls, selectionAnimText)
                         .flatMap((section) => section.entries)
                         .map((a) => (
                           <button
@@ -3177,10 +3237,6 @@ export function Ribbon({
                               onAddAnimation(a.kind)
                               setInsertDrop(null)
                             }}
-                            onMouseEnter={() => {
-                              if (hasDoc && hasSelection && cls !== 'media') animHoverStart(a.kind)
-                            }}
-                            onMouseLeave={animHoverStop}
                           >
                             <span className={`rb-anim-glyph rb-anim-${cls}`}>
                               <AnimEffectIcon kind={a.kind} size={15} />
@@ -3191,7 +3247,7 @@ export function Ribbon({
                     </React.Fragment>
                   ))}
                 </div>,
-                !hasDoc || !hasSelection,
+                !hasDoc || !canPickAnim,
               )}
               {dropBig(
                 'animEffect',
@@ -3220,6 +3276,21 @@ export function Ribbon({
                   )}
                   {animIsPath && (
                     <>
+                      <div className="rb-drop-title">{t('ribbonPathHeadOrigin')}</div>
+                      {([true, false] as const).map((locked) => (
+                        <button
+                          key={String(locked)}
+                          data-anim-path-origin={locked ? 'locked' : 'unlocked'}
+                          className={!!timingAnim?.pathLocked === locked ? 'active' : ''}
+                          onClick={() => {
+                            onAnimPathLocked(locked)
+                            setInsertDrop(null)
+                          }}
+                        >
+                          {t(locked ? 'ribbonPathLocked' : 'ribbonPathUnlocked')}
+                        </button>
+                      ))}
+                      <div className="rb-menu-sep" />
                       <div className="rb-drop-title">{t('ribbonPathHeadPath')}</div>
                       <button
                         data-anim-path-edit
@@ -3243,26 +3314,27 @@ export function Ribbon({
                       {animHasText && <div className="rb-menu-sep" />}
                     </>
                   )}
-                  {animDirections.length > 0 && (
-                    <>
-                      <div className="rb-drop-title">{t('ribbonEffectDirection')}</div>
-                      {animDirections.map((direction) => (
+                  {animOptions.map((group, i) => (
+                    <React.Fragment key={group.id}>
+                      <div className="rb-drop-title">{t(group.title)}</div>
+                      {group.rows.map((row) => (
                         <button
-                          key={direction}
-                          className={
-                            timingAnim && animDirectionOf(timingAnim) === direction ? 'active' : ''
-                          }
+                          key={row.id}
+                          data-anim-option={`${group.id}:${row.id}`}
+                          className={row.active ? 'active' : ''}
                           onClick={() => {
-                            onAnimTiming({ direction })
+                            onAnimTiming(row.patch)
                             setInsertDrop(null)
                           }}
                         >
-                          {t(ANIM_DIRECTION_LABEL[direction])}
+                          {row.label ? t(row.label) : row.text}
                         </button>
                       ))}
-                      {animHasText && <div className="rb-menu-sep" />}
-                    </>
-                  )}
+                      {(animHasText || i < animOptions.length - 1) && (
+                        <div className="rb-menu-sep" />
+                      )}
+                    </React.Fragment>
+                  ))}
                   {animHasText && (
                     <>
                       <div className="rb-drop-title">{t('ribbonEffectSequence')}</div>
@@ -3287,13 +3359,14 @@ export function Ribbon({
                     </>
                   )}
                 </div>,
-                !hasDoc || (animDirections.length === 0 && !animHasText && !animIsPath),
+                !hasDoc || (animOptions.length === 0 && !animHasText && !animIsPath),
               )}
               <button
                 className={`rb-big ${animPaneOpen ? 'active' : ''}`}
                 disabled={!hasDoc}
                 onClick={onToggleAnimPane}
                 data-tip={t('ribbonAnimPaneTip')}
+                data-fit-row
               >
                 <span className="rb-big-icon">
                   <IconNavPane size={BIG} />
@@ -3306,7 +3379,7 @@ export function Ribbon({
                 t('ribbonAnimTrigger'),
                 t('ribbonAnimTrigger'),
                 <TriggerMenu
-                  current={timingAnim?.triggerId ?? null}
+                  current={timingMixed?.triggerId ? null : (timingAnim?.triggerId ?? null)}
                   listObjects={onListObjects}
                   onPick={(id) => {
                     onAnimTrigger(id)
@@ -3314,6 +3387,7 @@ export function Ribbon({
                   }}
                 />,
                 !hasDoc || !timingAnim || animClassOf(timingAnim.effect) === 'media',
+                true,
               )}
               <button
                 className={`rb-big ${animPainterOn ? 'active' : ''}`}
@@ -3321,6 +3395,7 @@ export function Ribbon({
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => onCommand('animation-painter')}
                 data-tip={t('ribbonAnimPainterTip')}
+                data-fit-row
               >
                 <span className="rb-big-icon">
                   <IconFormatPainter size={BIG} />
@@ -3339,7 +3414,7 @@ export function Ribbon({
                   {t('ribbonAnimStart')}
                   <Dropdown
                     disabled={!timingAnim}
-                    value={timingAnim?.trigger ?? 'onClick'}
+                    value={timingMixed?.trigger ? '' : (timingAnim?.trigger ?? 'onClick')}
                     tip={t('ribbonAnimTriggerTip')}
                     options={(
                       [
@@ -3348,24 +3423,28 @@ export function Ribbon({
                         ['afterPrev', t('ribbonAnimAfterPrev')],
                       ] as const
                     ).map(([k, label]) => ({ value: k, label }))}
-                    onPick={(trigger) => onAnimTiming({ trigger })}
+                    onPick={(trigger) => trigger && onAnimTiming({ trigger })}
                   />
                 </label>
                 <label>
                   {t('ribbonAnimDuration')}
                   <input
-                    key={`dur-${timingAnim?.sourceId ?? ''}-${timingAnim?.durationMs ?? ''}`}
+                    key={`dur-${timingAnim?.sourceId ?? ''}-${timingMixed?.durationMs ? 'mixed' : (timingAnim?.durationMs ?? '')}`}
                     type="number"
                     min={0}
                     step={0.1}
                     disabled={!timingAnim}
-                    defaultValue={timingAnim ? (timingAnim.durationMs / 1000).toFixed(2) : ''}
+                    defaultValue={
+                      timingAnim && !timingMixed?.durationMs
+                        ? (timingAnim.durationMs / 1000).toFixed(2)
+                        : ''
+                    }
                     onBlur={(e) => {
                       const v = parseFloat(e.target.value)
                       if (
                         timingAnim &&
                         Number.isFinite(v) &&
-                        Math.round(v * 1000) !== timingAnim.durationMs
+                        (timingMixed?.durationMs || Math.round(v * 1000) !== timingAnim.durationMs)
                       )
                         onAnimTiming({ durationMs: Math.max(0, Math.round(v * 1000)) })
                     }}
@@ -3379,18 +3458,22 @@ export function Ribbon({
                 <label>
                   {t('ribbonAnimDelay')}
                   <input
-                    key={`delay-${timingAnim?.sourceId ?? ''}-${timingAnim?.delayMs ?? ''}`}
+                    key={`delay-${timingAnim?.sourceId ?? ''}-${timingMixed?.delayMs ? 'mixed' : (timingAnim?.delayMs ?? '')}`}
                     type="number"
                     min={0}
                     step={0.1}
                     disabled={!timingAnim}
-                    defaultValue={timingAnim ? (timingAnim.delayMs / 1000).toFixed(2) : ''}
+                    defaultValue={
+                      timingAnim && !timingMixed?.delayMs
+                        ? (timingAnim.delayMs / 1000).toFixed(2)
+                        : ''
+                    }
                     onBlur={(e) => {
                       const v = parseFloat(e.target.value)
                       if (
                         timingAnim &&
                         Number.isFinite(v) &&
-                        Math.round(v * 1000) !== timingAnim.delayMs
+                        (timingMixed?.delayMs || Math.round(v * 1000) !== timingAnim.delayMs)
                       )
                         onAnimTiming({ delayMs: Math.max(0, Math.round(v * 1000)) })
                     }}
@@ -3406,7 +3489,7 @@ export function Ribbon({
           </>
         ) : tab === 'slideShow' ? (
           <>
-            <Group label={t('ribbonGroupStartShow')}>
+            <Group label={t('ribbonGroupStartShow')} groupId="showStart">
               <button
                 className="rb-big"
                 disabled={!hasDoc}
@@ -3445,6 +3528,8 @@ export function Ribbon({
                 disabled={!hasDoc}
                 onClick={onCustomShow}
                 data-tip={t('ribbonCustomShowTip')}
+                // the one row of its column: centred on the group, not at its top
+                data-fit-row="alone"
               >
                 <span className="rb-big-icon">
                   <IconCustomShow size={BIG} />
@@ -3474,6 +3559,7 @@ export function Ribbon({
                 disabled={!hasDoc}
                 onClick={onToggleHidden}
                 data-tip={currentHidden ? t('ribbonUnhideSlideTip') : t('ribbonHideSlideTip')}
+                data-fit-row
               >
                 <span className="rb-big-icon">
                   <IconHideSlide size={BIG} />
@@ -3485,6 +3571,7 @@ export function Ribbon({
                 disabled={!hasDoc}
                 onClick={onRehearse}
                 data-tip={t('ribbonRehearseTip')}
+                data-fit-row
               >
                 <span className="rb-big-icon">
                   <IconRehearse size={BIG} />
@@ -3498,6 +3585,7 @@ export function Ribbon({
                   onMouseDown={(e) => closeSiblingPanels(e, closePanels, 'record')}
                   onClick={() => setRecordOpen((v) => !v)}
                   data-tip={t('ribbonRecordTip')}
+                  data-fit-row
                 >
                   <span className="rb-big-icon">
                     <IconRecord size={BIG} />
@@ -3601,7 +3689,16 @@ export function Ribbon({
           </Group>
         ) : tab === 'review' ? (
           <>
-            <Group label={t('ribbonGroupProofing')}>
+            <Group
+              label={t('ribbonGroupProofing')}
+              groupId="reviewProofing"
+              collapse={picFold(
+                'reviewProofing',
+                <span className="ai-feature-icon" aria-hidden="true">
+                  <img src={iconSpelling} width={22} height={22} alt="" />
+                </span>,
+              )}
+            >
               <button
                 className="rb-big"
                 disabled={!hasDoc}
@@ -3689,7 +3786,11 @@ export function Ribbon({
               </button>
             </Group>
             <div className="ribbon-sep" />
-            <Group label={t('ribbonGroupComments')}>
+            <Group
+              label={t('ribbonGroupComments')}
+              groupId="reviewComments"
+              collapse={picFold('reviewComments', <IconComment size={BIG} />)}
+            >
               <button
                 className="rb-big"
                 disabled={!hasDoc}
@@ -4898,16 +4999,19 @@ export function Ribbon({
                 )}
               </div>
               <div className="rb-col rb-stack3">
-                <button
-                  className="rb-small"
-                  data-tip={t('ribbonPicQuality')}
-                  aria-label={t('ribbonPicQuality')}
-                  disabled={!onPictureCompress}
-                  onClick={onPictureCompress}
-                >
-                  <IconPageSize size={STACK_ICON} />
-                  <span>{t('ribbonPicQuality')}</span>
-                </button>
+                {keyDrop(
+                  'picQuality',
+                  true,
+                  <IconPageSize size={STACK_ICON} />,
+                  t('ribbonPicQuality'),
+                  !onPictureCompress,
+                  <PictureQualityMenu
+                    onCompress={() => {
+                      setInsertDrop(null)
+                      onPictureCompress?.()
+                    }}
+                  />,
+                )}
                 {keyDrop(
                   'picChange',
                   true,
@@ -5357,11 +5461,11 @@ export function Ribbon({
                   <ColorPicker
                     value={null}
                     strings={colorStrings}
-                    onPick={(hex) => {
+                    onPick={(hex, theme) => {
                       if (!hex) return
                       setInsertDrop(null)
-                      if (editing) onTextColor(hex)
-                      else onElementTextColor(hex)
+                      if (editing) onTextColor(hex, theme)
+                      else onElementTextColor(hex, theme)
                     }}
                   />,
                   true,

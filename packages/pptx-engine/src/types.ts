@@ -309,6 +309,8 @@ export interface TextRun {
   field?: string
   /** The field's id as the file gives it (a braced GUID); a field made here gets a new one on write */
   fieldId?: string
+  /** The field came in a paste from other text: PowerPoint writes it with an empty <a:pPr/> */
+  fieldCopied?: boolean
   /** Text outline <a:rPr><a:ln> (common in WordArt); width in EMU */
   outline?: {
     color: ResolvedColor
@@ -316,6 +318,8 @@ export interface TextRun {
     /** the file states no width (PowerPoint's own form for a colour picked on plain text): none is written back */
     noWidth?: boolean
   }
+  /** the outline comes from an inherited list style, not the run: it is drawn, never written on the run */
+  outlineInherited?: boolean
   /** the outline was set or removed by an edit: write it back instead of keeping the original bytes */
   outlineDirty?: boolean
   /** Run-level outer shadow (<a:rPr>/defRPr <a:effectLst><a:outerShdw>) */
@@ -658,6 +662,33 @@ export interface TextElement extends ElementBase {
   text?: TextBody
 }
 
+export interface InkTrace {
+  /** RRGGBB */
+  color: string
+  /** brush size, EMU */
+  width: number
+  height: number
+  highlighter?: true
+  /** slide EMU when read, alternating x, y */
+  points: number[]
+}
+
+export interface PictureInk {
+  /** the content part's frame the points were read in; the element's box is this plus `pad` */
+  frame: EmuRect
+  /** half the widest brush, by which the Fallback picture is larger than the frame on each side */
+  pad: { x: number; y: number }
+  traces: InkTrace[]
+}
+
+/** Fraction cropped from each edge (0..1; negative leaves the frame empty past that edge) */
+export interface PictureSrcRect {
+  l: number
+  t: number
+  r: number
+  b: number
+}
+
 export interface PictureElement extends ElementBase {
   type: 'picture'
   /** Picture media path inside the zip (word/ppt/media/imageN.ext) */
@@ -665,7 +696,7 @@ export interface PictureElement extends ElementBase {
   /** Decoded dataURL (for rendering, may be lazy-loaded) */
   dataUrl?: string
   /** Source crop <a:srcRect>: fraction cropped from each edge (0..1) */
-  srcRect?: { l: number; t: number; r: number; b: number }
+  srcRect?: PictureSrcRect
   /** <a:tile> fill mode: the bitmap repeats across the frame instead of stretching to it */
   tile?: true
   /** Whole-image opacity <a:blip><a:alphaModFix amt> (0..1, 1 = opaque; default 1) */
@@ -682,6 +713,8 @@ export interface PictureElement extends ElementBase {
    * the .glb zip path and am3d:rot in 60,000ths of a degree.
    */
   model3d?: { target?: string; rot: { ax: number; ay: number; az: number } }
+  /** Ink (mc:AlternateContent: p:contentPart with an InkML part in the Choice, this picture in the Fallback) */
+  ink?: PictureInk
   /** Picture outline geometry <a:prstGeom> (ellipse avatars/rounded-corner frames etc. from picture styles; rect omitted) */
   presetGeometry?: string
   adjust?: Record<string, number>

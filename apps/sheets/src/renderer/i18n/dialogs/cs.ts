@@ -84,8 +84,9 @@ export const cs = {
   dlgQueriesKindOther: 'Datové připojení',
   dlgQueriesLoaded: '{rows} řádků → {target}',
   dlgQueriesConnectionOnly: 'Pouze připojení',
+  dlgQueriesRefresh: 'Obnovit',
   dlgQueriesNote:
-    'Aktualizace dotazů zatím není podporována. Dotazy zůstávají v souboru, takže je Excel stále může aktualizovat; zobrazené řádky jsou poslední uložené výsledky.',
+    'Dotazy, které se zde nedají obnovit, zůstanou v souboru, takže je Excel může dál obnovovat.',
   dlgQueriesGoHint: 'Kliknutím vyberete načtené řádky',
   dlgQueriesError: 'Připojení sešitu nelze přečíst: {error}',
   dlgPasteSpecialTitle: 'Vložit jinak',
@@ -648,6 +649,7 @@ export const cs = {
   dlgPrintCopies: 'Kopie',
   dlgPrintCollate: 'Kompletovat',
   dlgPrintDuplex: 'Oboustranný tisk',
+  dlgPrintDuplexDefault: 'Výchozí nastavení tiskárny',
   dlgPrintDuplexOff: 'Vypnuto',
   dlgPrintDuplexLong: 'Překlopit po delší straně',
   dlgPrintDuplexShort: 'Překlopit po kratší straně',

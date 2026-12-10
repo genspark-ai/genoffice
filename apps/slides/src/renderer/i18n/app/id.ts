@@ -1,6 +1,11 @@
 import type { zh } from './zh'
 
 export const id = {
+  appImageZoomIn: 'Perbesar',
+  appImageZoomOut: 'Perkecil',
+  appImageActualSize: 'Ukuran Sebenarnya',
+  appImageFitWindow: 'Sesuaikan dengan Jendela',
+  appImageCloseEsc: 'Tutup (Esc)',
   redactMenuLabel: 'Sembunyikan pilihan dari AI',
   redactDialogDesc:
     'Konten yang dipilih tetap ada di dokumen dan berkas; model hanya melihat placeholder di bawah. Beri nama agar model tahu apa yang diwakili.',
@@ -173,7 +178,6 @@ export const id = {
     'Rekaman layar tidak tersedia (izin ditolak atau pemilihan dibatalkan)',
   appStatusTransitionAll: 'Transisi diterapkan ke semua slide',
   appStatusTransitionSet: 'Transisi diatur (berlaku dalam peragaan slide PowerPoint)',
-  appStatusAnimRemoved: 'Animasi dihapus dari bentuk yang dipilih',
   appStatusAnimSet:
     'Animasi diatur (diputar bertahap selama peragaan slide; juga berfungsi di PowerPoint)',
   appStatusAnimAdded: 'Animasi ditambahkan',
@@ -359,8 +363,17 @@ export const id = {
   appCtxSetDefaultShape: 'Jadikan Bentuk Default',
   appCtxSetDefaultTextBox: 'Atur sebagai Gaya Kotak Teks Default',
   appCtxViewAltText: 'Lihat Teks Alternatif…',
+  appCtxViewPicture: 'Lihat Gambar',
   appCtxChangeShape: 'Ubah Bentuk…',
   appCtxEditPoints: 'Edit Titik',
+  appCtxPathAddPoint: 'Tambah Titik',
+  appCtxPathDeletePoint: 'Hapus Titik',
+  appCtxPathOpen: 'Buka Jalur',
+  appCtxPathClose: 'Tutup Jalur',
+  appCtxPathSmoothPoint: 'Titik Halus',
+  appCtxPathStraightPoint: 'Titik Lurus',
+  appCtxPathCornerPoint: 'Titik Sudut',
+  appCtxPathExitEditPoint: 'Keluar dari Edit Titik',
   appCtxGroup: 'Kelompokkan',
   appCtxSaveAsPicture: 'Simpan sebagai Gambar…',
   appStatusPictureSaved: 'Gambar disimpan ke {path}',

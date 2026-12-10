@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parProgram } from '@genoffice/pptx-engine/anim-behaviors'
+import { parProgram, presetProgram } from '@genoffice/pptx-engine/anim-behaviors'
 import type {
   GlyphRun,
   RenderNode,
@@ -66,11 +66,62 @@ describe('the build an effect declares', () => {
     })
   })
 
-  it('is none when the delay is zero or the effect is built by element', () => {
+  it('is none for an effect built by element, or with no wait when every letter would look the same', () => {
     const zero = '<p:iterate type="lt"><p:tmPct val="0"/></p:iterate>'
     const el = '<p:iterate type="el"><p:tmPct val="10000"/></p:iterate>'
     expect(parProgram(par('entr', zero, SHOW + FADE))?.build).toBeUndefined()
     expect(parProgram(par('entr', el, SHOW + FADE))?.build).toBeUndefined()
+  })
+
+  it('with no wait is still by letter when the effect works from the size of its target', () => {
+    const zero = '<p:iterate type="lt"><p:tmAbs val="0"/></p:iterate>'
+    const fly = `<p:anim from="(-#ppt_w/2)" to="(#ppt_x)" calcmode="lin" valueType="num"><p:cBhvr><p:cTn dur="500" fill="hold"/>${TGT}<p:attrNameLst><p:attrName>ppt_x</p:attrName></p:attrNameLst></p:cBhvr></p:anim>`
+    const slide = fly.replace('(-#ppt_w/2)', '0')
+    const spin = `<p:animRot by="21600000"><p:cBhvr><p:cTn dur="500" fill="hold"/>${TGT}<p:attrNameLst><p:attrName>r</p:attrName></p:attrNameLst></p:cBhvr></p:animRot>`
+    const build = { unit: 'letter', stepMs: 0, backwards: false }
+    expect(parProgram(par('entr', zero, SHOW + fly))?.build).toEqual(build)
+    expect(parProgram(par('emph', zero, spin))?.build).toEqual(build)
+    expect(parProgram(par('entr', zero, SHOW + slide))?.build).toBeUndefined()
+    expect(parProgram(par('entr', '', SHOW + fly))?.build).toBeUndefined()
+  })
+
+  it('a preset written with a build of no wait is by letter when it turns or sizes its target', () => {
+    expect(presetProgram('spinner')?.build).toEqual({ unit: 'letter', stepMs: 0, backwards: false })
+    expect(presetProgram('growTurn')?.build?.unit).toBe('letter')
+    expect(presetProgram('blinds')?.build).toBeUndefined()
+    expect(presetProgram('darken')?.build).toBeUndefined()
+  })
+})
+
+describe('a text effect picked from the gallery plays letter after letter at its own wait', () => {
+  const picked = (effect: AnimationItem['effect'], durationMs: number, buildUnits: number) =>
+    buildSteps([item({ effect, durationMs, buildUnits })])[0]!.totalMs
+
+  it('lasts its own length and one wait for every further letter', () => {
+    expect(picked('whip', 500, 5)).toBe(500 + 4 * 50)
+    expect(picked('drop', 1000, 3)).toBe(1000 + 2 * 500)
+    expect(picked('wave', 500, 4)).toBe(500 + 3 * 50)
+    expect(picked('brushColor', 500, 6)).toBe(500 + 5 * 20)
+    expect(picked('flipOut', 1000, 2)).toBe(1000 + 100)
+    // a longer effect keeps the wait as a share of it; Bold Reveal's is 25 ms whatever its length
+    expect(picked('whip', 1000, 5)).toBe(1000 + 4 * 100)
+    expect(picked('boldReveal', 0, 4)).toBe(1 + 3 * 25)
+    // no wait: the letters of Font Color and Bold Flash go together
+    expect(picked('fontColor', 2000, 5)).toBe(2000)
+    expect(picked('boldFlash', 2000, 5)).toBe(2000)
+  })
+
+  it('each letter is at its own moment of the effect', () => {
+    const whip = item({ effect: 'whip', durationMs: 500, buildUnits: 3 })
+    const st = computeNodeStates(buildSteps([whip]), 0, 300, 540, 960).get('s')!
+    expect(buildUnitOf(st)).toBe('letter')
+    const box = { x: 0, y: 0, w: 96, h: 54 }
+    const at = (i: number) => resolveAnimState(pieceAnimState(st, i, 3), box, 960, 540)
+    // 300, 250 and 200 ms in: past the swing, at its peak, on the way to it
+    expect(at(1).dx).toBeCloseTo(96)
+    expect(at(0).dx).toBeCloseTo(96 * 0.8)
+    expect(at(2).dx).toBeCloseTo(96 * 0.8)
+    expect(at(2).opacity).toBeCloseTo(0.8)
   })
 })
 
@@ -158,6 +209,90 @@ describe('an effect built by letter plays on each letter in turn', () => {
 })
 
 // the cases measured in PowerPoint for Mac: a Fade of 500 ms on "ab cd" / "ef"
+describe('Light Speed kept from a file with a wait between letters', () => {
+  const b = (inner: string, attrs: string) => `<p:anim${attrs}><p:cBhvr>${inner}</p:cBhvr></p:anim>`
+  const ctn = (dur: number, more: string, delay: number) =>
+    `<p:cTn dur="${dur}"${more} fill="hold"><p:stCondLst><p:cond delay="${delay}"/></p:stCondLst></p:cTn>`
+  const name = (n: string) => `${TGT}<p:attrNameLst><p:attrName>${n}</p:attrName></p:attrNameLst>`
+  const lin = ' calcmode="lin" valueType="num"'
+  const body =
+    SHOW +
+    b(ctn(600, '', 0) + name('ppt_x'), ` from="(-#ppt_w/2)" to="(#ppt_x)"${lin}`) +
+    b(ctn(200, ' decel="50000" autoRev="1"', 600) + name('xshear'), ` from="0" to="-1.0"${lin}`)
+  const lightSpeed = (iterate: string) =>
+    item({ durationMs: 1000, presetXml: par('entr', iterate, body) })
+
+  it('leans each letter about its own middle, one after the other', () => {
+    // a tenth of the 1000 ms effect between letters
+    const steps = buildSteps([{ ...lightSpeed(byLetter), buildUnits: 3 }])
+    expect(steps[0]!.totalMs).toBe(1200)
+    const raw = computeNodeStates(steps, 0, 800, 540, 960).get('s')!
+    expect(buildUnitOf(raw)).toBe('letter')
+    const letter = (i: number) =>
+      resolveAnimState(
+        pieceAnimState(raw, i, 3),
+        { x: 100 + 20 * i, y: 100, w: 20, h: 40 },
+        960,
+        540,
+      )
+    expect(letter(0).shearX).toBeCloseTo(-1)
+    expect(Math.abs(letter(1).shearX!)).toBeLessThan(1)
+    expect(letter(2).shearX ?? 0).toBe(0)
+    expect(letter(2).hidden).toBe(false)
+  })
+
+  const zero = '<p:iterate type="lt"><p:tmPct val="0"/></p:iterate>'
+
+  it('with no wait between letters every letter starts with the body, from its own width and about its own middle', () => {
+    const steps = buildSteps([
+      { ...lightSpeed(zero), buildUnits: 3, buildBody: true, delayMs: 300 },
+    ])
+    expect(steps[0]!.items[0]).toMatchObject({ startMs: 300, endMs: 1300 })
+    const box = (i: number) => ({ x: 100 + 20 * i, y: 100, w: 20, h: 40 })
+    const at = (ms: number, i: number) => {
+      const raw = computeNodeStates(steps, 0, 300 + ms, 540, 960).get('s')!
+      expect(buildUnitOf(raw)).toBe('letter')
+      return resolveAnimState(pieceAnimState(raw, i, 3), box(i), 960, 540)
+    }
+    for (const i of [0, 1, 2]) {
+      expect(at(1, i).hidden).toBe(false)
+      // the letter's middle is half its own width left of the slide's edge
+      expect(box(i).x + 10 + at(0.001, i).dx).toBeCloseTo(-10, 0)
+      expect(at(800, i).shearX).toBeCloseTo(-1)
+      expect(at(800, i).dx).toBeCloseTo(0)
+    }
+    const raw = computeNodeStates(steps, 0, 300 + 0.001, 540, 960).get('s')!
+    const body = resolveAnimState(unbuiltAnimState(raw), { x: 100, y: 100, w: 60, h: 40 }, 960, 540)
+    expect(130 + body.dx).toBeCloseTo(-30, 0)
+  })
+
+  it('with no wait a single letter is still its own target', () => {
+    const one = computeNodeStates(
+      buildSteps([{ ...lightSpeed(zero), buildUnits: 1 }]),
+      0,
+      800,
+      540,
+      960,
+    )
+    expect(buildUnitOf(one.get('s')!)).toBe('letter')
+    const none = computeNodeStates(buildSteps([lightSpeed(zero)]), 0, 800, 540, 960)
+    expect(buildUnitOf(none.get('s')!)).toBeUndefined()
+  })
+
+  it('without a build the text moves and leans as one block', () => {
+    const raw = computeNodeStates(
+      buildSteps([{ ...lightSpeed(''), buildUnits: 3 }]),
+      0,
+      800,
+      540,
+      960,
+    )
+    expect(buildUnitOf(raw.get('s')!)).toBeUndefined()
+    const whole = resolveAnimState(raw.get('s')!, { x: 100, y: 100, w: 60, h: 40 }, 960, 540)
+    expect(whole.shearX).toBeCloseTo(-1)
+  })
+})
+
 describe('a build is timed as PowerPoint plays it', () => {
   const iter = (type: 'lt' | 'wd', tm: string, more = '') =>
     `<p:iterate type="${type}"${more}>${tm}</p:iterate>`
@@ -256,23 +391,56 @@ describe('a build is timed as PowerPoint plays it', () => {
     expect(buildSteps([it1])[0]!.totalMs).toBe(1500)
   })
 
-  it('an exit keeps its timing: no wait for the body, an interval per piece', () => {
+  // exits measured in PowerPoint for Mac: Fade out of 500 ms on a filled "ab cd" / "ef" (/ "gh ij")
+  describe('an exit is timed as an entrance is', () => {
     const out = FADE.replace('transition="in"', 'transition="out"')
-    const exit = item({
-      effect: 'fadeOut',
-      presetXml: par('exit', iter('wd', abs(1000)), out),
-      buildUnits: 3,
-      buildSteps: 3,
-      buildBody: true,
+    const leaving = (iterate: string, paras: number[], o: Partial<AnimationItem> = {}) =>
+      built(iterate, paras, { effect: 'fadeOut', presetXml: par('exit', iterate, out), ...o })
+    const fadesFrom = (it: AnimationItem, paras: number[], unit: 'letter' | 'word'): number[] => {
+      const steps = buildSteps([it])
+      const slots = buildSlots(paras, unit)
+      const last = slots[slots.length - 1]!
+      const whole = (i: number, ms: number): boolean => {
+        const st = computeNodeStates(steps, 0, ms, 540, 960).get('s')!
+        const piece = pieceAnimState(st, i, paras.length, { slot: slots[i]!, last })
+        return !piece.hidden && !piece.fx?.length
+      }
+      return paras.map((_, i) => {
+        let ms = 0
+        while (whole(i, ms + 1)) ms += 250
+        return ms
+      })
+    }
+
+    it('by letter: the body goes first, the letters after its length and the delay again', () => {
+      const it1 = leaving(iter('lt', abs(500)), LETTERS, { delayMs: 1000 })
+      expect(fadesFrom(it1, LETTERS, 'letter')).toEqual([2500, 3000, 3500, 4000, 4500, 5000])
+      expect(buildSteps([it1])[0]!.totalMs).toBe(5500)
+      const st = computeNodeStates(buildSteps([it1]), 0, 1250, 540, 960).get('s')!
+      const body = resolveAnimState(unbuiltAnimState(st), { x: 0, y: 0, w: 9, h: 9 }, 960, 540)
+      expect(body.opacity).toBeCloseTo(0.5)
+      const gone = computeNodeStates(buildSteps([it1]), 0, 1600, 540, 960).get('s')!
+      expect(unbuiltAnimState(gone).hidden).toBe(true)
+      expect(gone.hidden).toBe(false)
     })
-    const steps = buildSteps([exit])
-    expect(steps[0]!.totalMs).toBe(2500)
-    const st = computeNodeStates(steps, 0, 1600, 540, 960).get('s')!
-    const at = (i: number) => pieceAnimState(st, i, 3, { slot: [0, 1, 3][i]!, last: 3 })
-    expect(at(0).hidden).toBe(true)
-    expect(at(1).hidden).toBe(true)
-    expect(at(2).hidden).toBe(false)
-    expect(at(2).fx).toEqual([])
+
+    it('by word a paragraph break takes an interval of its own', () => {
+      const three = [0, 0, 1, 2, 2]
+      const it1 = leaving(iter('wd', abs(1000)), three, { buildSteps: 6 })
+      expect(fadesFrom(it1, three, 'word')).toEqual([500, 1500, 3500, 5500, 6500])
+    })
+
+    it('a shape that draws nothing of its own loses its first letter at once', () => {
+      const it1 = leaving(iter('lt', abs(500)), LETTERS, { buildBody: undefined })
+      expect(fadesFrom(it1, LETTERS, 'letter')).toEqual([0, 500, 1000, 1500, 2000, 2500])
+    })
+
+    it('backwards, and an interval given as a share', () => {
+      const back = leaving(iter('lt', abs(500), ' backwards="1"'), LETTERS)
+      expect(fadesFrom(back, LETTERS, 'letter')).toEqual([3000, 2500, 2000, 1500, 1000, 500])
+      const share = leaving(iter('lt', '<p:tmPct val="50000"/>'), LETTERS, { delayMs: 1000 })
+      expect(fadesFrom(share, LETTERS, 'letter')).toEqual([2500, 2750, 3000, 3250, 3500, 3750])
+    })
   })
 })
 

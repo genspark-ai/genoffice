@@ -649,12 +649,35 @@ function pairedParagraph(left: Element, right: Element, ctx: StoryDiffContext): 
   return changedParagraph(l, pPr === null ? r : { ...r, pPr }, ctx)
 }
 
-/** drop the drawings, VML pictures, embedded objects and references of a fragment from the other package */
+const OBJECT_TAG = /<(\/?)w:(?:drawing|pict|object)(?=[\s>/])[^>]*?(\/?)>/g
+
+/** a text box holds drawings of its own, so an object ends at the close that matches its opening */
+function withoutObjects(xml: string): string {
+  let out = ''
+  let kept = 0
+  let depth = 0
+  for (const tag of xml.matchAll(OBJECT_TAG)) {
+    const closing = tag[1] === '/'
+    if (depth === 0) {
+      if (closing) continue
+      out += xml.slice(kept, tag.index)
+    }
+    if (tag[2] !== '/') depth += closing ? -1 : 1
+    if (depth <= 0) {
+      depth = 0
+      kept = tag.index + tag[0].length
+    }
+  }
+  return out + xml.slice(kept)
+}
+
+/** drop the drawings, VML pictures, embedded objects, links and references of a fragment from the other package */
 export function withoutForeignObjects(xml: string): string {
-  return xml
-    .replace(/<w:drawing>[\s\S]*?<\/w:drawing>/g, '')
-    .replace(/<w:pict(?:\s[^>]*)?>[\s\S]*?<\/w:pict>/g, '')
-    .replace(/<w:object(?:\s[^>]*)?>[\s\S]*?<\/w:object>/g, '')
+  return withoutObjects(xml)
+    .replace(
+      /<w:hyperlink\b([^>]*)>([\s\S]*?)<\/w:hyperlink>/g,
+      (link, attrs: string, inner: string) => (/\br:id=/.test(attrs) ? inner : link),
+    )
     .replace(/<w:(?:footnote|endnote|comment)Reference\b[^>]*\/>/g, '')
     .replace(/<w:commentRange(?:Start|End)\b[^>]*\/>/g, '')
 }

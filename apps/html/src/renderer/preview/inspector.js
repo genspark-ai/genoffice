@@ -118,8 +118,8 @@
     [${MARK}-drop] { position: fixed; z-index: 2147483647; pointer-events: none; background: var(--gx-select, #0f7fff); border-radius: 2px; box-shadow: 0 0 0 1px #fff; }
     [${MARK}-dragsrc] { opacity: 0.4 !important; }
     html[${MARK}-dragging], html[${MARK}-dragging] * { cursor: grabbing !important; user-select: none !important; }
-    html[${MARK}-cursor="text"] *:not([${MARK}]) { cursor: text !important; }
-    html[${MARK}-cursor="move"] *:not([${MARK}]) { cursor: move !important; }
+    [${MARK}-hover-cursor="text"] { cursor: text !important; }
+    [${MARK}-hover-cursor="move"] { cursor: move !important; }
     html[${MARK}-resizing], html[${MARK}-resizing] * { user-select: none !important; }
     html[${MARK}-sliding], html[${MARK}-sliding] * { cursor: move !important; user-select: none !important; }
   `
@@ -163,17 +163,19 @@
   dropBar.style.display = 'none'
   document.documentElement.appendChild(dropBar)
 
-  const place = (box, el) => {
-    if (!el || !el.isConnected) {
+  const applyBoxRect = (box, el, r) => {
+    if (!el || !r) {
       box.style.display = 'none'
       return
     }
-    const r = el.getBoundingClientRect()
     box.style.display = 'block'
     box.style.left = `${r.left}px`
     box.style.top = `${r.top}px`
     box.style.width = `${Math.max(r.width, 2)}px`
     box.style.height = `${Math.max(r.height, 2)}px`
+  }
+  const place = (box, el) => {
+    applyBoxRect(box, el, el && el.isConnected ? el.getBoundingClientRect() : null)
   }
   const describe = (el) => {
     const cls = (el.getAttribute('class') || '').trim().split(/\s+/).filter(Boolean).slice(0, 2)
@@ -183,12 +185,11 @@
       (cls.length ? `.${cls.join('.')}` : '')
     )
   }
-  const placeLabel = (el) => {
-    if (!el) {
+  const applyLabelRect = (el, r) => {
+    if (!el || !r) {
       label.style.display = 'none'
       return
     }
-    const r = el.getBoundingClientRect()
     label.textContent = describe(el)
     label.style.display = 'block'
     label.style.left = `${Math.max(0, r.left)}px`
@@ -276,14 +277,26 @@
     ...textRunOf(el),
   })
   let rectQueued = false
+  let rectGeometryOnly = true
   /** the host draws the floating toolbar from this; sent after every scroll / resize / live style poke */
-  const postRect = () => {
+  const postRect = (geometryOnly = false) => {
+    if (!geometryOnly) rectGeometryOnly = false
     if (rectQueued) return
     rectQueued = true
     window.requestAnimationFrame(() => {
       rectQueued = false
+      const geomOnly = rectGeometryOnly
+      rectGeometryOnly = true
       const sid = selected && selected.isConnected ? sidOf(selected) : null
       if (sid === null) return
+      if (geomOnly) {
+        post({
+          type: 'gx:rect',
+          sid,
+          rect: rectOf(selected),
+        })
+        return
+      }
       post({
         type: 'gx:rect',
         sid,
@@ -293,12 +306,11 @@
       })
     })
   }
-  const placePin = (pin, el) => {
-    if (!el || !el.isConnected) {
+  const applyPinRect = (pin, el, r) => {
+    if (!el || !r) {
       pin.style.display = 'none'
       return
     }
-    const r = el.getBoundingClientRect()
     pin.style.display = 'block'
     pin.style.left = `${Math.max(0, r.right - 9)}px`
     pin.style.top = `${Math.max(0, r.top - 9)}px`
@@ -307,9 +319,16 @@
   let pointer = null
   /** pointer feedback like PowerPoint/WPS: an I-beam over editable text (a click there places the
    * caret), the move cursor over the rest of the selected element (a press there drags it) */
-  const setCursor = (kind) => {
-    if (kind) document.documentElement.setAttribute(`${MARK}-cursor`, kind)
-    else document.documentElement.removeAttribute(`${MARK}-cursor`)
+  let cursorEl = null
+  let cursorKind = null
+  const setCursor = (kind, target = hovered) => {
+    const nextEl = kind && target && target.isConnected ? target : null
+    const nextKind = nextEl ? kind : null
+    if (nextEl === cursorEl && nextKind === cursorKind) return
+    if (cursorEl && cursorEl.isConnected) cursorEl.removeAttribute(`${MARK}-hover-cursor`)
+    cursorEl = nextEl
+    cursorKind = nextKind
+    if (cursorEl && cursorKind) cursorEl.setAttribute(`${MARK}-hover-cursor`, cursorKind)
   }
   const cursorFor = (el, x, y) => {
     if (!el) return null
@@ -321,11 +340,13 @@
     place(hoverBox, el)
     if (el === hovered) return
     hovered = el
-    post({ type: 'gx:hover', sid: el ? sidOf(el) : null })
+  }
+  const hitTargetUnderPointer = () => {
+    if (!pointer || !selecting() || editing || drag || resizing || slide) return null
+    return targetOf(document.elementFromPoint(pointer.x, pointer.y))
   }
   const rehover = () => {
-    if (!pointer || !selecting() || editing || drag || resizing || slide) return hover(null)
-    hover(targetOf(document.elementFromPoint(pointer.x, pointer.y)))
+    hover(hitTargetUnderPointer())
   }
   const NO_RESIZE = new Set(['tr', 'tbody', 'thead', 'tfoot', 'colgroup', 'col', 'li', 'option'])
   /** replaced elements take width / height (and slide sideways) whatever their display */
@@ -339,13 +360,11 @@
     const d = window.getComputedStyle(el).display
     return d !== 'inline' && d !== 'contents' && d !== 'none'
   }
-  const placeHandles = (el) => {
-    const show = selecting() && !editing && !drag && resizable(el)
-    if (!show) {
+  const applyHandlesRect = (show, r) => {
+    if (!show || !r) {
       for (const { el: h } of handles) h.style.display = 'none'
       return
     }
-    const r = el.getBoundingClientRect()
     const xs = { w: r.left, e: r.right, n: r.left + r.width / 2, s: r.left + r.width / 2 }
     const ys = { n: r.top, s: r.bottom, e: r.top + r.height / 2, w: r.top + r.height / 2 }
     for (const { dir, el: h } of handles) {
@@ -364,8 +383,8 @@
   }
   /** drag grip beside the left edge; below the box when the element hugs the viewport edge, inside as a last resort.
    * Replaced elements (images / video) have no text to protect: their whole body drags, so they carry no grip. */
-  const placeGrip = (el) => {
-    const show =
+  const shouldShowGrip = (el) =>
+    Boolean(
       selecting() &&
       !editing &&
       !drag &&
@@ -374,12 +393,13 @@
       el.isConnected &&
       sidOf(el) !== null &&
       el !== document.body &&
-      !REPLACED.has(el.tagName.toLowerCase())
-    if (!show) {
+      !REPLACED.has(el.tagName.toLowerCase()),
+    )
+  const applyGripRect = (show, r) => {
+    if (!show || !r) {
       grip.style.display = 'none'
       return
     }
-    const r = el.getBoundingClientRect()
     grip.style.display = 'block'
     if (r.left >= 16) {
       grip.style.left = `${r.left - 15}px`
@@ -392,15 +412,36 @@
       grip.style.top = `${Math.max(0, r.top + 3)}px`
     }
   }
-  const refresh = () => {
-    rehover()
-    place(selectBox, selected)
-    placeLabel(selected)
-    placeHandles(selected)
-    placeGrip(selected)
-    for (const { box, el } of highlightBoxes) place(box, el)
-    for (const { pin, el } of markPins) placePin(pin, el)
-    if (selected) postRect()
+  const refresh = (geometryOnly = false) => {
+    // Read phase: gather all layout metrics before mutating any overlay styles
+    const hoverTarget = hitTargetUnderPointer()
+    const hoverRect =
+      hoverTarget && hoverTarget.isConnected ? hoverTarget.getBoundingClientRect() : null
+    const selConnected = !!(selected && selected.isConnected)
+    const selRect = selConnected ? selected.getBoundingClientRect() : null
+    const showHandles = selConnected && selecting() && !editing && !drag && resizable(selected)
+    const showGrip = selConnected && shouldShowGrip(selected)
+    const hlRects = highlightBoxes.map(({ box, el }) => [
+      box,
+      el,
+      el && el.isConnected ? el.getBoundingClientRect() : null,
+    ])
+    const pinRects = markPins.map(({ pin, el }) => [
+      pin,
+      el,
+      el && el.isConnected ? el.getBoundingClientRect() : null,
+    ])
+
+    // Write phase: apply all overlay updates together without interleaving layout reads
+    applyBoxRect(hoverBox, hoverTarget, hoverRect)
+    hovered = hoverTarget
+    applyBoxRect(selectBox, selConnected ? selected : null, selRect)
+    applyLabelRect(selConnected ? selected : null, selRect)
+    applyHandlesRect(showHandles, selRect)
+    applyGripRect(showGrip, selRect)
+    for (const [box, el, r] of hlRects) applyBoxRect(box, el, r)
+    for (const [pin, el, r] of pinRects) applyPinRect(pin, el, r)
+    if (selected) postRect(geometryOnly)
   }
 
   const select = (el, notify) => {
@@ -412,7 +453,54 @@
       else post({ type: 'gx:select', element: fingerprint(el), dynamic: sidOf(el) === null })
     }
   }
-  const bySid = (sid) => document.querySelector(`[${SID}="${sid}"]`)
+  let sidCache = null
+  const buildSidCache = () => {
+    const map = new Map()
+    for (const el of document.querySelectorAll(`[${SID}]`)) {
+      const id = sidOf(el)
+      if (id !== null && !map.has(id)) map.set(id, el)
+    }
+    return map
+  }
+  const bySid = (sid) => {
+    if (!sidCache) sidCache = buildSidCache()
+    const cached = sidCache.get(sid)
+    if (cached && cached.isConnected) return cached
+    const fresh = document.querySelector(`[${SID}="${sid}"]`)
+    if (fresh) sidCache.set(sid, fresh)
+    return fresh
+  }
+  if (typeof window.MutationObserver === 'function') {
+    const isInspectorNode = (node) => !!(node && node.nodeType === 1 && node.hasAttribute(MARK))
+    new window.MutationObserver((mutations) => {
+      for (const m of mutations) {
+        if (m.type === 'attributes') {
+          if (!isInspectorNode(m.target)) {
+            sidCache = null
+            return
+          }
+        } else {
+          for (const n of m.addedNodes) {
+            if (!isInspectorNode(n)) {
+              sidCache = null
+              return
+            }
+          }
+          for (const n of m.removedNodes) {
+            if (!isInspectorNode(n)) {
+              sidCache = null
+              return
+            }
+          }
+        }
+      }
+    }).observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: [SID],
+    })
+  }
 
   // ---- inline text editing (one element at a time) ----
   const textNodeIndex = (el, node) => {
@@ -427,13 +515,24 @@
   }
   const directTextNodes = (el) =>
     Array.from(el.childNodes).filter((n) => n.nodeType === 3 && n.textContent.trim())
+  const hasVisibleText = (el) => {
+    const walker = document.createTreeWalker(
+      el,
+      window.NodeFilter ? window.NodeFilter.SHOW_TEXT : 4,
+    )
+    let node
+    while ((node = walker.nextNode())) {
+      if (node.nodeValue && node.nodeValue.trim()) return true
+    }
+    return false
+  }
   /** how the element's text edits inline: 'text' = one direct text node and no child elements
    * (committed as set_text_node, the smallest source diff); 'html' = text mixed with phrasing
    * children like <strong> / <a> / <br> (committed as the whole inner HTML); null = not inline
    * editable (no text, or block children next to several runs: those edits go through AI or source) */
   const editMode = (el) => {
     if (!el || sidOf(el) === null || !TEXT_TAGS.has(el.tagName.toLowerCase())) return null
-    if (!(el.textContent || '').trim()) return null
+    if (!hasVisibleText(el)) return null
     const children = Array.from(el.children)
     if (children.length && children.every((c) => INLINE_TAGS.has(c.tagName.toLowerCase())))
       return 'html'
@@ -443,7 +542,11 @@
   /** inner HTML as the source would carry it: the preview's own data-gx-sid markers stripped */
   const innerSource = (el) => {
     const clone = el.cloneNode(true)
-    for (const n of clone.querySelectorAll(`[${SID}]`)) n.removeAttribute(SID)
+    clone.removeAttribute(`${MARK}-hover-cursor`)
+    for (const n of clone.querySelectorAll(`[${SID}], [${MARK}-hover-cursor]`)) {
+      n.removeAttribute(SID)
+      n.removeAttribute(`${MARK}-hover-cursor`)
+    }
     return clone.innerHTML
   }
   /** the current native selection, when it lies entirely inside `el` */
@@ -459,6 +562,7 @@
     if (!el || editing) return
     const mode = editMode(el)
     if (!mode) return
+    setCursor(null)
     // read the pre-edit selection before focus() can move it
     const kept = at ? selectionIn(el) : null
     const node = mode === 'text' ? directTextNodes(el)[0] : null
@@ -475,7 +579,6 @@
     // surfacing the source's newlines and indentation; plain text is enforced in beforeinput
     el.setAttribute('contenteditable', 'true')
     el.focus()
-    setCursor(null)
     let range = null
     if (kept && !kept.collapsed) range = kept
     else if (at) {
@@ -849,20 +952,44 @@
   )
 
   // ---- events (capture phase: we see them before the page's own handlers) ----
+  let hoverRaf = 0
+  let pendingHover = null
+  const flushHover = () => {
+    hoverRaf = 0
+    const next = pendingHover
+    pendingHover = null
+    if (!next || !selecting() || editing || drag || resizing || slide) {
+      setCursor(null)
+      return
+    }
+    const el = targetOf(next.target)
+    // Compute cursor BEFORE hover(el) writes overlay styles
+    const nextCursor = cursorFor(el, next.x, next.y)
+    hover(el)
+    setCursor(nextCursor, el)
+  }
   document.addEventListener(
     'mousemove',
     (e) => {
       pointer = { x: e.clientX, y: e.clientY }
-      if (!selecting() || editing || drag || resizing || slide) return setCursor(null)
-      const el = targetOf(e.target)
-      hover(el)
-      setCursor(cursorFor(el, e.clientX, e.clientY))
+      if (!selecting() || editing || drag || resizing || slide) {
+        pendingHover = null
+        return setCursor(null)
+      }
+      pendingHover = { x: e.clientX, y: e.clientY, target: e.target }
+      if (!hoverRaf) hoverRaf = window.requestAnimationFrame(flushHover)
     },
     true,
   )
   // on the root element only: a capture listener on document would fire for every descendant
   document.documentElement.addEventListener('mouseleave', () => {
     pointer = null
+    pendingHover = null
+    if (hoverRaf) {
+      window.cancelAnimationFrame(hoverRaf)
+      hoverRaf = 0
+    }
+    setCursor(null)
     hover(null)
     pressed = null
     if (drag) {
@@ -982,11 +1109,14 @@
     },
     true,
   )
+  // ⌘ on the Mac, Ctrl elsewhere (the host's isCommandKey): Control stays with the Mac's text keys
+  const IS_MAC = /mac/i.test(navigator.platform)
+  const commandKey = (e) => (IS_MAC ? e.metaKey : e.ctrlKey && !e.metaKey)
   document.addEventListener(
     'keydown',
     (e) => {
       if (editing) {
-        const mod = (e.metaKey || e.ctrlKey) && !e.altKey
+        const mod = commandKey(e) && !e.altKey
         if (e.key === 'Escape') {
           // Esc = commit the text and return to the selected state (typed input is not lost, as in
           // Slides); an unchanged run goes out as a cancel and produces no history step
@@ -1016,7 +1146,7 @@
       const inField =
         e.target &&
         (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable)
-      const mod = (e.metaKey || e.ctrlKey) && !e.altKey
+      const mod = commandKey(e) && !e.altKey
       // the host owns history and zoom; the frame has keyboard focus, so relay the shortcuts
       if (mod && !inField) {
         const lower = e.key.toLowerCase()
@@ -1071,10 +1201,22 @@
     { passive: false, capture: true },
   )
   let scrollQueued = false
+  let refreshRaf = 0
+  let refreshGeometryOnly = true
+  const scheduleRefresh = (geometryOnly = false) => {
+    if (!geometryOnly) refreshGeometryOnly = false
+    if (refreshRaf) return
+    refreshRaf = window.requestAnimationFrame(() => {
+      refreshRaf = 0
+      const geomOnly = refreshGeometryOnly
+      refreshGeometryOnly = true
+      refresh(geomOnly)
+    })
+  }
   window.addEventListener(
     'scroll',
     (e) => {
-      refresh()
+      scheduleRefresh(true)
       if (e.target !== document || scrollQueued) return
       scrollQueued = true
       window.requestAnimationFrame(() => {
@@ -1084,7 +1226,7 @@
     },
     true,
   )
-  window.addEventListener('resize', refresh)
+  window.addEventListener('resize', () => scheduleRefresh(false))
   document.addEventListener('focusout', (e) => {
     if (editing && e.target === editing.el) finishEdit(true)
   })
@@ -1153,6 +1295,7 @@
         if (drag) endDrag(false)
         if (slide) endSlide(false)
         mode = msg.mode
+        setCursor(null)
         rehover()
         if (mode === 'browse') select(null, false)
         break

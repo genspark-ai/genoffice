@@ -19,6 +19,7 @@ import {
 } from '../pagination-cuts'
 import { pageOfY as pageOfCut } from '../pagination-slices'
 import { TopLevelPositions } from './top-level-pos'
+import { unobserved } from './unobserved'
 import { sectionNoteSlot } from './section-endnotes'
 import { appliedFloatShift, floatShiftTarget, layoutHealth, writeFloatShift } from './layout-health'
 
@@ -730,6 +731,11 @@ export type PageGapSpec = {
   /** mixed-column page above: pull the gap (and everything below) up over the
    *  vacated stacked-column space (negative margin-top, neutralized while measuring) */
   pullUp?: number
+  /** mid-paragraph gap of a paragraph turned from the page's last column to
+   *  the next page's first (column-layout turn shape): the pull it takes on the
+   *  canvas instead of pullUp (px; the head's lift less), while pullUp stays
+   *  what the page readers convert screen positions with */
+  turnPull?: number
   /** slice boundary (gapless flow px) this gap opens: part of the widget key,
    *  so a reused widget never keeps a stale boundary */
   boundaryY?: number
@@ -757,7 +763,7 @@ function gapContentKey(gap: PageGapSpec): string {
   const m = gap.metrics
   // boundaryY in the key: a reused widget must not keep a stale boundary
   // (cols too: a table-structure edit must rebuild the spanning cell)
-  const mKey = `${m.marginTop},${m.marginBottom},${m.bodyMarginBottom ?? -1},${m.marginLeft},${m.marginRight},${Math.round(gap.pullUp ?? 0)},${Math.round(gap.boundaryY ?? -1)},${gap.cols ?? 0},${Math.round(m.pageLeft ?? -1)}`
+  const mKey = `${m.marginTop},${m.marginBottom},${m.bodyMarginBottom ?? -1},${m.marginLeft},${m.marginRight},${Math.round(gap.pullUp ?? 0)},${gap.turnPull === undefined ? '' : Math.round(gap.turnPull)},${Math.round(gap.boundaryY ?? -1)},${gap.cols ?? 0},${Math.round(m.pageLeft ?? -1)}`
   return `${mKey}${gap.notesKey ? `-${gap.notesKey}` : ''}${gap.hfKey ? `-${gap.hfKey}` : ''}`
 }
 
@@ -767,6 +773,10 @@ function buildGapEl(gap: PageGapSpec, as: GapKind): HTMLElement {
   // margins don't apply to table-rows and cuts are zero-height markers;
   // tables inside mixed-column regions are out of scope anyway (v1)
   if (gap.pullUp && as !== 'cut' && as !== 'table') el.style.marginTop = `-${gap.pullUp}px`
+  if (gap.turnPull !== undefined && as === 'inline') {
+    el.classList.add('page-gap-turn')
+    el.style.setProperty('--gap-turn-mt', `${Math.round(-gap.turnPull * 100) / 100 || 0}px`)
+  }
   // notes and header/footer strips live on the gap's paper box; a zero-height
   // cut marker has none and carries neither
   const paper = el.classList.contains('page-gap-paper') ? el : el.querySelector('.page-gap-paper')
@@ -2050,15 +2060,7 @@ export function stampCutSpansAt(
   pageStarts: readonly number[],
   yOf: (clientY: number) => number,
 ): void {
-  // root is the live editor: unobserved, or ProseMirror re-parses the stamped cells
-  const obs = (root as { editor?: { view?: { domObserver?: { stop(): void; start(): void } } } })
-    .editor?.view?.domObserver
-  obs?.stop()
-  try {
-    stampCutSpans(root, pageStarts, yOf)
-  } finally {
-    obs?.start()
-  }
+  unobserved(root, () => stampCutSpans(root, pageStarts, yOf))
 }
 
 function stampCutSpans(

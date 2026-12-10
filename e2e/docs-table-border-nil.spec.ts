@@ -95,7 +95,7 @@ test('No Border on a bordered table writes nil on every cell, and the file reads
     // a bare caret formats the whole table
     await page.locator('.doc-page td', { hasText: 'r1c1' }).click()
     await page.locator('.ribbon-tab', { hasText: 'Table Design' }).click()
-    await page.locator('.table-split-caret').click()
+    await page.locator('.rb-big-split-caret', { hasText: 'Borders' }).click()
     await page.locator('.layout-menu button', { hasText: 'No Border' }).click()
     await expect.poll(() => drawnSides(page)).toEqual(BARE)
 

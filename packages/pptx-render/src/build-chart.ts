@@ -201,9 +201,10 @@ function buildChartNodeTitled(
   const titleSizePx = ptToPx(model.titlePt ?? 18, vp.scale)
   const titleBold = model.titleBold ?? true
   const titleSpcPx = model.titleSpcPt ? ptToPx(model.titleSpcPt, vp.scale) : 0
+  const titleFont = model.titleFontFamily ?? chartFont(model)
   const measureTitle = (t: string) =>
     metrics.measure(t, {
-      fontFamily: chartFont(model),
+      fontFamily: titleFont,
       fontSizePx: titleSizePx,
       bold: titleBold,
       italic: !!model.titleItalic,
@@ -250,6 +251,7 @@ function buildChartNodeTitled(
       color:
         model.titleColor ?? model.defaultTextColor ?? (model.hasStylePart ? '#333333' : '#000000'),
       bold: titleBold,
+      ...(model.titleFontFamily ? { fontFamily: model.titleFontFamily } : {}),
       ...(model.titleItalic ? { italic: true } : {}),
       ...(titleSpcPx ? { letterSpacingPx: titleSpcPx } : {}),
     })
@@ -280,6 +282,236 @@ export function rotatedLabelOrigin(
   return { x: cx - size * 0.55, y: inside ? y + size * 0.55 + w / 2 : y + size }
 }
 
+/** The room a category label takes along its axis when it lies across it (turned 90° under
+ *  a column, level beside a bar) and when it slants at 45°, in em: one line of Calibri,
+ *  measured square to the text. PowerPoint measured on one-word names at 10pt and 18pt,
+ *  6 to 30 beside bars and twelve under columns. */
+export const CROWDED_LABEL_PITCH_EM = { across: 1.22, slanted: 1.22 * Math.SQRT2 }
+
+/** The category axis of a 3-D stage counts as this much of its drawn length when PowerPoint
+ *  fits names to it: level names, the 45° step and the interval all come about 8% early
+ *  (10 to 18pt names, 4 to 30 categories, columns and bars) */
+export const STAGE_AXIS_FILL = 0.92
+/** A stage's value labels stand this far left of its front edge (PowerPoint: 9 to 13pt at
+ *  10pt text, 23pt at 18pt) */
+const STAGE_VALUE_GAP_EM = 1
+/** Right-angle 3-D columns keep the same room beside the stage whatever the frame's width:
+ *  left of the value labels and right of the back wall, in points (PowerPoint: 12 to 15 and
+ *  16 to 20 in frames 240 to 920pt wide) */
+const STAGE_COLUMN_SIDE_PT = { left: 13, right: 18 }
+/** and over and under it: the back wall's top stands `topPt` and half a value label under
+ *  the frame's top, the floor's front `underPt` and `underEm` over the band of the names
+ *  (PowerPoint: tops at 15, 17 and 19pt for 10, 14 and 18pt text in frames 240 to 920pt
+ *  wide; 26, 34 and 41pt under the stage, a line of level names included) */
+const STAGE_COLUMN_ROOM = {
+  topPt: 10,
+  topEm: 0.5,
+  underPt: 7.5,
+  underEm: 0.275,
+  underTurnedEm: -0.075,
+}
+/** Right-angle 3-D bars: the room left of the names, right of the back wall and over the
+ *  stage in points, and from its floor to the legend or the frame in em and points, the
+ *  value labels between (PowerPoint: 9 to 12, 19 to 22, 13.5 and 42 at 18pt text in frames
+ *  240 to 576pt wide; 14 to 16 over and 25 to 26 under the stage at 10pt) */
+const STAGE_BAR_ROOM = { leftPt: 10, rightPt: 20, topPt: 13.5, underEm: 1.94, underPt: 7 }
+const HBAR_LABEL_MAX_FRAC = 0.35
+/** Names beside 2-D bars end this far left of the plot (PowerPoint: 9pt at 10pt text, 17pt
+ *  at 18pt) */
+const HBAR_LABEL_GAP_EM = 0.95
+/** A turned name ends this far under its axis (PowerPoint: 0.65em at 90°, 0.85em at 45°,
+ *  10 to 18pt) */
+const turnedLabelGapEm = (rotCos: number): number => 0.65 + 0.28 * rotCos
+/** A top or bottom legend breaks into rows once its entries, each asking its text, its key
+ *  and this much around them, are wider than the frame; the rows stand this far apart
+ *  (PowerPoint: three 18pt entries share a row at 300pt and not at 240, three 10pt at 120) */
+const LEGEND_ENTRY_EM = 1.4
+const LEGEND_ROW_EM = 1.55
+/** A top or bottom legend takes one line of its text and this much around it, in points
+ *  whatever the text size (PowerPoint: 34pt at 18pt text, 24pt at 10pt) */
+const LEGEND_BAND = { lineEm: 1.22, padPt: 12 }
+
+const legendPadPx = (vp: Viewport): number => ptToPx(LEGEND_BAND.padPt, vp.scale)
+
+export function legendBand(
+  textWs: number[],
+  sizePx: number,
+  frameW: number,
+  padPx: number,
+  keyW = 0,
+): { cols: number; rows: number; h: number } {
+  const asks = textWs.map((w) => w + keyW + sizePx * LEGEND_ENTRY_EM)
+  const cols =
+    asks.reduce((a, b) => a + b, 0) <= frameW
+      ? Math.max(asks.length, 1)
+      : Math.max(Math.floor(frameW / arrayMax(asks, 1)), 1)
+  const rows = Math.max(Math.ceil(asks.length / cols), 1)
+  return { cols, rows, h: sizePx * (LEGEND_BAND.lineEm + LEGEND_ROW_EM * (rows - 1)) + padPx }
+}
+
+/** The rows of a legend band that a frame `frameH` high holds whole: the rest are not drawn
+ *  (PowerPoint: two of three 18pt rows in a frame 90pt high) */
+function legendRowsHeld(rows: number, sizePx: number, padPx: number, frameH: number): number {
+  let held = rows
+  while (held > 1 && sizePx * (LEGEND_BAND.lineEm + LEGEND_ROW_EM * (held - 1)) + padPx > frameH)
+    held--
+  return held
+}
+
+/** Where entry `i` of a legend in rows stands: every column as wide as the widest entry, the
+ *  block centred, its last row on the frame's bottom (or its first under the top) */
+function legendBandSpot(
+  i: number,
+  band: { cols: number; rows: number },
+  itemWs: number[],
+  sizePx: number,
+  box: { w: number; h: number },
+  pad: number,
+  top: number | null,
+): { x: number; y: number } {
+  const colW = arrayMax(itemWs, 0)
+  const x0 = Math.max((box.w - colW * band.cols) / 2, pad)
+  const row = Math.floor(i / band.cols)
+  const y0 = top ?? Math.max(pad, box.h - pad - sizePx * (1.2 + LEGEND_ROW_EM * (band.rows - 1)))
+  return { x: x0 + (i % band.cols) * colW, y: y0 + row * sizePx * LEGEND_ROW_EM }
+}
+
+function seriesLegendBand(
+  model: ChartModel,
+  sizePx: number,
+  measure: (text: string, sizePx: number) => number,
+  frameW: number,
+  padPx = 0,
+): { cols: number; rows: number; h: number } {
+  const names = model.series.some((s) => s.name) ? model.series.map((s) => s.name ?? '') : []
+  return legendBand(
+    model.legendLayout ? [] : names.map((t) => measure(t, sizePx)),
+    sizePx,
+    frameW,
+    padPx,
+  )
+}
+
+/** Level names stack as many lines as this share of the frame height holds */
+const LEVEL_BAND_MAX_FRAC = 0.35
+
+/** The lines of each name lying level in slots `slotW` wide, or null when a word of one is
+ *  wider than its slot or a name needs more than `maxLines` */
+export function levelLabelLines(
+  cats: string[],
+  slotW: number,
+  maxLines: number,
+  measure: (t: string) => number,
+  padded = false,
+): string[][] | null {
+  // CJK names break anywhere: they wrap a little short of the slot, and a line may run a
+  // little over it where a mark that cannot open a line is carried back; the cells of a
+  // data table (`padded`) give every name that play
+  const cjk = cats.map((c) => padded || CJK_RE.test(c))
+  const wrapped = cats.map((c, i) => wrapToWidth(c, slotW * (cjk[i] ? 0.95 : 1), measure))
+  const fits = wrapped.every(
+    (ls, i) => ls.length <= maxLines && ls.every((l) => measure(l) <= slotW * (cjk[i] ? 1.05 : 1)),
+  )
+  return fits ? wrapped : null
+}
+
+/** A name turned 90° runs across its slot in lines no longer than `maxLen`; what the
+ *  slot's `maxLines` cannot hold is cut after a whole word, or inside the only one */
+export function turnedLabelLines(
+  text: string,
+  maxLen: number,
+  maxLines: number,
+  measure: (t: string) => number,
+): string[] {
+  const lines = wrapToWidth(text, maxLen, measure)
+  const kept = lines.slice(0, Math.max(maxLines, 1))
+  const cut = kept.length < lines.length
+  const last = kept.length - 1
+  if (!cut && measure(kept[last]!) <= maxLen) return kept
+  const words = kept[last]!.split(' ')
+  const dots = '\u2026'
+  while (cut && words.length > 1 && measure(words.join(' ') + dots) > maxLen) words.pop()
+  const whole = words.join(' ')
+  kept[last] =
+    cut && measure(whole + dots) <= maxLen
+      ? whole + dots
+      : truncateToWidth(cut ? whole + dots : whole, maxLen, measure)
+  return kept
+}
+
+/** Every how many-th name is drawn beside an axis `axisLen` long with `count` categories */
+export function crowdedLabelSkip(axisLen: number, count: number, emPx: number): number {
+  const room = Math.floor(axisLen / (emPx * CROWDED_LABEL_PITCH_EM.across))
+  return room >= 1 ? Math.max(Math.ceil(count / room), 1) : Math.max(count, 1)
+}
+
+/** A name the band cuts short still slants while it is no wider than the room between two
+ *  drawn names (PowerPoint: 18pt names cut to a letter slant at 0.88 and 1.02 of that room,
+ *  10pt and 18pt ones stay turned at 1.08 to 1.22) */
+const SLANTED_CUT_FIT = 1.05
+
+/** Names too wide to lie level under their columns: thinned until they fit turned 90°, and
+ *  slanted at 45° when what is left has the room for it, or when the band under the axis
+ *  cuts them to no more than that room (`slantedCutW`: the widest drawn name as cut at 45°) */
+export function crowdedLabelMode(
+  axisLen: number,
+  count: number,
+  emPx: number,
+  slantedCutW?: (skip: number) => number,
+  slantFit = 1,
+): { rotDeg: -45 | -90; skip: number } {
+  const skip = crowdedLabelSkip(axisLen, count, emPx)
+  const pitch = (axisLen / Math.max(count, 1)) * skip
+  const slant =
+    pitch >= emPx * CROWDED_LABEL_PITCH_EM.slanted * slantFit ||
+    (!!slantedCutW && slantedCutW(skip) <= pitch * SLANTED_CUT_FIT)
+  return { rotDeg: slant ? -45 : -90, skip }
+}
+
+/** Under a 3-D stage the names slant from this much more room than under a flat plot
+ *  (PowerPoint: twelve 18pt names turned at 1.03 of the flat room, slanted at 1.12) */
+const STAGE_SLANT_FIT = 1.05
+
+/** A band lower than this holds no slanted name: the names stay turned (PowerPoint: slanted
+ *  where this layout's band is 1.5em and 1.8em, turned where it is 1.2em and where the plot
+ *  has collapsed) */
+const SLANTED_BAND_MIN_EM = 1.4
+
+/** The widest name drawn at every `skip`-th category, as a band `bandMax` high cuts it at 45° */
+function slantedCutWidth(
+  cats: string[],
+  skip: number,
+  bandMax: number,
+  emPx: number,
+  measure: (t: string) => number,
+): number {
+  if (bandMax < emPx * SLANTED_BAND_MIN_EM) return Infinity
+  const maxW = turnedLabelMaxW(bandMax, emPx, Math.SQRT1_2, Math.SQRT1_2)
+  return arrayMax(
+    cats.filter((_, i) => i % skip === 0).map((c) => measure(truncateToWidth(c, maxW, measure))),
+    0,
+  )
+}
+
+/** The longest a turned name reaching `bandMax` under its axis: a slanted line counts whole */
+const turnedLabelMaxW = (bandMax: number, emPx: number, rotSin: number, rotCos: number): number =>
+  rotSin > 0.01
+    ? Math.max(bandMax - emPx * CROWDED_LABEL_PITCH_EM.across * rotCos, 0) / rotSin
+    : Infinity
+
+/** The ellipsis of a name cut on one line hangs over its band towards the axis: how far the
+ *  name is pulled along itself (PowerPoint: cut names start on the axis at 90° and half an
+ *  em nearer it at 45°, whole ones 0.7em under it; 10pt and 18pt) */
+const cutNamePull = (lines: string[], measure: (t: string) => number): number =>
+  lines.length === 1 && lines[0]!.endsWith('\u2026') ? measure('\u2026') : 0
+
+/** How long the longest of the names' lines is from the far end of its band */
+const turnedReach = (names: string[][], measure: (t: string) => number): number =>
+  arrayMax(
+    names.map((ls) => arrayMax(ls.map(measure), 0) - cutNamePull(ls, measure)),
+    0,
+  )
+
 /** Trim to `maxW` with a trailing ellipsis (PowerPoint's rotated-label overflow). */
 export function truncateToWidth(
   text: string,
@@ -288,7 +520,9 @@ export function truncateToWidth(
 ): string {
   if (!(maxW < Infinity) || measure(text) <= maxW) return text
   const chars = Array.from(text)
-  let lo = 0
+  if (chars.length < 2) return text
+  // PowerPoint keeps the first letter however little room there is
+  let lo = 1
   let hi = chars.length - 1
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2)
@@ -696,12 +930,65 @@ function buildChartNodeInner(
     dataMax = 100
     dataMin = dataMin < 0 ? -100 : 0
   }
+  // ── Layout frame ────────────────────────────────────────────────
+  const pad = Math.max(4, box.w * 0.01)
+  const legendPos = model.legendPos
+  const legendSizePx = ptToPx(
+    model.legendPt ?? model.valAxis?.labelSizePt ?? chartTextPt(model),
+    vp.scale,
+  )
+  const legendBold = !!model.legendBold
+  // An edge-positioned legend that left its own band (a "bottom" legend parked top-right)
+  // reserves no row: PowerPoint keeps the plot where the auto layout put it
+  const lay0 = model.legendLayout
+  const legendLeftBand =
+    lay0?.yMode === 'edge' && lay0.y !== undefined && lay0.y > 0.5 !== (legendPos === 'b')
+  const legendItems = model.series.some((s) => s.name) ? model.series.map((s) => s.name ?? '') : []
+  const legendKeyW = model.series.some((ser) => serKind(ser) === 'line')
+    ? legendSizePx * 2.25
+    : legendSizePx * 0.5
+  const legendRowsOf = legendBand(
+    lay0
+      ? []
+      : legendItems.map((t) =>
+          metrics.measure(t, {
+            fontFamily: chartFont(model),
+            fontSizePx: legendSizePx,
+            bold: legendBold,
+            italic: false,
+          }),
+        ),
+    legendSizePx,
+    box.w,
+    legendPadPx(vp),
+    legendKeyW - legendSizePx * 0.5,
+  )
+  const legendH =
+    (legendPos === 't' || legendPos === 'b') && !model.legendOverlay && !legendLeftBand
+      ? legendRowsOf.h
+      : 0
   // PowerPoint spaces vertical ticks by the physical axis length (>= ~1.75 label
   // line-heights per interval, python-pptx sheets measured: 385px/32px charts give
   // range 13 -> unit 5 and 33.6 -> 10, while a 569px chart keeps range 4.6 -> 0.5).
   // Large charts stay on the 5-10 interval ratio rule (poi/aspose calibration
   // untouched - the cap only ever makes ticks sparser)
-  const maxIntervals = Math.max(3, Math.min(10, Math.floor(box.h / (labelSizePx * 1.75))))
+  // In a low frame the unit follows the plot as it stands over level names and the legend:
+  // a tick every 1.3em at least (PowerPoint: 18pt, units kept at 1.33em and up, passed
+  // over at 1.22em and under; 0 and 10 alone over a two-row legend in a 150pt frame)
+  const levelPlotH =
+    box.h -
+    pad * 2 -
+    labelSizePx * 0.6 -
+    (legendPos === 't' || legendPos === 'b' ? legendH : 0) -
+    (model.catAxis?.hidden || model.catAxis?.tickLblHidden ? 0 : catLabelSizePx * 2.1)
+  const maxIntervals = Math.max(
+    1,
+    Math.min(
+      10,
+      Math.max(3, Math.floor(box.h / (labelSizePx * 1.75))),
+      Math.floor(levelPlotH / (labelSizePx * 1.3)),
+    ),
+  )
   const logBase = model.valAxis?.logBase
   const { min, max, ticks } = logBase
     ? logTicks(
@@ -735,24 +1022,6 @@ function buildChartNodeInner(
       )
     : undefined
 
-  // ── Layout frame ────────────────────────────────────────────────
-  const pad = Math.max(4, box.w * 0.01)
-  const legendPos = model.legendPos
-  const legendSizePx = ptToPx(
-    model.legendPt ?? model.valAxis?.labelSizePt ?? chartTextPt(model),
-    vp.scale,
-  )
-  const legendBold = !!model.legendBold
-  // An edge-positioned legend that left its own band (a "bottom" legend parked top-right)
-  // reserves no row: PowerPoint keeps the plot where the auto layout put it
-  const lay0 = model.legendLayout
-  const legendLeftBand =
-    lay0?.yMode === 'edge' && lay0.y !== undefined && lay0.y > 0.5 !== (legendPos === 'b')
-  const legendH =
-    (legendPos === 't' || legendPos === 'b') && !model.legendOverlay && !legendLeftBand
-      ? legendSizePx * 1.6
-      : 0
-  const legendItems = model.series.some((s) => s.name) ? model.series.map((s) => s.name ?? '') : []
   // Side legends claim their true width (swatch + text at the legend's own size), so
   // the plot area shrinks instead of the legend clipping at the frame edge. Overlay
   // legends keep the same column width for positioning but reserve no plot space.
@@ -879,50 +1148,111 @@ function buildChartNodeInner(
     cats.map((c) => measureCat(c)),
     1,
   )
-  // Category label mode: an explicit txPr rotation wins; otherwise crowded labels wrap
-  // to ≤3 horizontal lines when the words fit the slot, and rotate ~45° as a last resort
+  // Category label mode: an explicit txPr rotation wins; otherwise names wrap at their
+  // spaces while every word fits the slot, and turn 45° once one does not
   // (PowerPoint thins labels only after that)
   // Explicit c:tickLblSkip thins the labels: crowding decisions (wrap/rotate/reserve)
   // size against the labeled slot, not the raw per-category slot
   const lblSkip = model.catAxis?.tickLblSkip ?? 1
   const heuristicSlotW = (Math.max(plotR - plotX, 10) / nCats) * lblSkip
   const catRotDeg = model.catAxis?.labelRotDeg
-  // Word-wrapped labels stop at 3 lines; CJK labels (wrapped per character) stack as many
-  // lines as ~35% of the frame height holds before rotation kicks in (PowerPoint measured
-  // on a production deck: 18 Japanese categories wrapped 4-7 lines deep, none rotated)
-  const catMaxLines = cats.some((c) => CJK_RE.test(c))
-    ? Math.max(3, Math.floor((box.h * 0.35) / (catLabelSizePx * 1.2)))
-    : 3
+  // (PowerPoint measured: four lines of 14pt words in a 360pt frame; on a production deck
+  // 18 Japanese categories wrapped 4-7 lines deep, none rotated)
+  const catMaxLines = Math.max(
+    3,
+    Math.floor((box.h * LEVEL_BAND_MAX_FRAC) / (catLabelSizePx * 1.2)),
+  )
   const catWrapLines = (slotW: number): string[][] | null => {
-    if (model.categories.length < 2 || maxCatW <= slotW * 1.05) return null
-    const maxLineW = slotW * 0.95
-    const wrapped = cats.map((c) => wrapToWidth(c, maxLineW, (t) => measureCat(t)))
-    const fits = wrapped.every(
-      (ls) => ls.length <= catMaxLines && ls.every((l) => measureCat(l) <= slotW * 1.05),
-    )
-    return fits && wrapped.some((ls) => ls.length > 1) ? wrapped : null
+    if (model.categories.length < 2 || maxCatW <= slotW * (dt ? 1.05 : 1)) return null
+    return levelLabelLines(cats, slotW, catMaxLines, measureCat, !!dt)
   }
   const heuristicWrap = catRotDeg == null ? catWrapLines(heuristicSlotW) : null
-  // Date-axis labels rotate as soon as they collide; plain category labels tolerate
-  // mild overflow before rotating (both PowerPoint-observed)
-  const rotFactor = model.catAxis?.isDate ? 1 : 1.3
   const rotateCats =
     (catRotDeg != null && catRotDeg !== 0) ||
-    (catRotDeg == null &&
-      !heuristicWrap &&
-      model.categories.length > 1 &&
-      maxCatW > heuristicSlotW * rotFactor)
-  const catRotUsed = catRotDeg != null && catRotDeg !== 0 ? catRotDeg : -45
+    (catRotDeg == null && !heuristicWrap && model.categories.length > 1 && maxCatW > heuristicSlotW)
+  const L = dt ? undefined : model.plotLayout
+  // PowerPoint keeps the value-axis labels inside the frame: a manual inner rect that
+  // starts closer to the edge than the labels need is pushed right (right edge kept)
+  const manualMinX = valRight || valNoReserve ? 0 : yLabelW + valLabelGap
+  const manualX = L ? Math.max(L.x * box.w, manualMinX) : 0
+  const plotW = L ? Math.max((L.x + L.w) * box.w - manualX, 10) : Math.max(plotR - plotX, 10)
+  const hasDepth3d = !!model.pseudo3D && barSeriesIdx.length > 0 && model.kind === 'bar'
+  const depth3dOf = (plotH: number) => {
+    // Stacked draws one full-slot bar per category, so its width divisor is 1, not the series count
+    const barW0 =
+      plotW /
+      Math.max(model.categories.length, 1) /
+      ((stacked ? 1 : Math.max(barSeriesIdx.length, 1)) + (model.gapWidthPct ?? 150) / 100)
+    return Math.min(barW0 * 0.8, plotW * 0.06, plotH * 0.15)
+  }
+  // the file fixes neither the angle nor the interval: PowerPoint picks both, by the axis
+  // as it will be drawn (the band is reserved before the plot's height is known)
+  const autoCrowd =
+    catRotDeg == null && model.catAxis?.tickLblSkip == null && !dt && !model.categoryGroups
+  const catTitleSizePx = titleSizePxOf(model.catAxis, catLabelSizePx)
+  const catTitleH =
+    model.catAxis?.title && !model.catAxis.titleOverlay
+      ? catTitleSizePx * 1.2 + catLabelSizePx * 0.4
+      : 0
+  const catGroupH = model.categoryGroups && !catNoReserve ? catLabelSizePx * 1.5 : 0
+  // A turned name reaches no further under its axis than the plot stands over it, and is
+  // cut with an ellipsis past that (PowerPoint: 18pt names in frames 90 to 360pt high, with
+  // one and two legend rows; production decks: 570px frame → 226px band, with a 3-row
+  // table 523px → 190px). Under a plot area the file lays out, 40% of the frame.
+  const rotBandMaxAt = (rotCos: number): number =>
+    L
+      ? box.h * ROT_BAND_MAX_FRAC
+      : Math.max(
+          (box.h -
+            (dt ? 0 : pad) -
+            catGroupH -
+            catTitleH -
+            dtRows * dtRowH -
+            (legendPos === 'b' ? legendH : 0) -
+            plotY -
+            catLabelSizePx * (turnedLabelGapEm(rotCos) + 0.05)) /
+            2,
+          0,
+        )
+  const slantedCutW = (skip: number): number =>
+    slantedCutWidth(cats, skip, rotBandMaxAt(Math.SQRT1_2), catLabelSizePx, measureCat)
+  const crowdMode =
+    rotateCats && autoCrowd
+      ? crowdedLabelMode(
+          plotW - (hasDepth3d ? depth3dOf(Infinity) * 3 : 0),
+          nCats,
+          catLabelSizePx,
+          slantedCutW,
+        )
+      : null
+  const catRotUsed = catRotDeg != null && catRotDeg !== 0 ? catRotDeg : (crowdMode?.rotDeg ?? -45)
   const rotReserve = Math.abs(Math.sin((catRotUsed * Math.PI) / 180))
   const rotReserveCos = Math.abs(Math.cos((catRotUsed * Math.PI) / 180))
-  // Rotated labels reserve their full rotated extent (width·sin + glyph·cos, PPT-measured);
-  // horizontal rows sit a 0.7em tick gap below the axis
-  // PowerPoint caps the rotated band at ~40% of the frame (production decks: 570px frame →
-  // 226px band; with a 3-row table, 523px → 190px) and truncates longer labels with an ellipsis
-  const rotBandMax = (box.h - (dtRows * dtRowH) / 2) * ROT_BAND_MAX_FRAC
+  const rotBandMax = rotBandMaxAt(rotReserveCos)
+  const turnedLines = (rotDeg: number, slotW: number): string[][] | null =>
+    rotDeg === -90
+      ? cats.map((c) =>
+          turnedLabelLines(c, rotBandMax, Math.floor(slotW / catLinePitch), measureCat),
+        )
+      : null
+  const turnedReserve = turnedLines(catRotUsed, (plotW / nCats) * (crowdMode?.skip ?? lblSkip))
+  const cutReserve = (c: string): string[] => [
+    truncateToWidth(
+      c,
+      turnedLabelMaxW(rotBandMax, catLabelSizePx, rotReserve, rotReserveCos),
+      measureCat,
+    ),
+  ]
   const catReserve = rotateCats
-    ? Math.min(maxCatW * rotReserve + catLabelSizePx * rotReserveCos, rotBandMax) +
-      catLabelSizePx * 0.2
+    ? Math.min(
+        (catRotUsed < 0
+          ? turnedReach(turnedReserve ?? cats.map(cutReserve), measureCat)
+          : maxCatW) *
+          rotReserve +
+          catLabelSizePx * rotReserveCos,
+        rotBandMax,
+      ) +
+      catLabelSizePx * (turnedLabelGapEm(rotReserveCos) + 0.05)
     : catLinePitch * (heuristicWrap ? arrayMax(heuristicWrap.map((l) => l.length)) : 1) +
       // table header cells pad their lines more than bare axis labels (PPT measured)
       catLabelSizePx * (dt ? DT_HEADER_PAD_EM : 0.9)
@@ -939,12 +1269,6 @@ function buildChartNodeInner(
     !model.categoryGroups &&
     !model.plotLayout &&
     !model.pseudo3D
-  const catTitleSizePx = titleSizePxOf(model.catAxis, catLabelSizePx)
-  const catTitleH =
-    model.catAxis?.title && !model.catAxis.titleOverlay
-      ? catTitleSizePx * 1.2 + catLabelSizePx * 0.4
-      : 0
-  const catGroupH = model.categoryGroups && !catNoReserve ? catLabelSizePx * 1.5 : 0
   // the data table's outline sits on the frame bottom (PowerPoint measured, no pad)
   const plotB =
     box.h -
@@ -957,37 +1281,17 @@ function buildChartNodeInner(
     (legendPos === 'b' ? legendH : 0)
   // PowerPoint lays the plot out automatically once a data table is present (measured:
   // a saved inner layout of 64% frame height drew at 43%, exactly the auto reserve)
-  const L = dt ? undefined : model.plotLayout
-  // PowerPoint keeps the value-axis labels inside the frame: a manual inner rect that
-  // starts closer to the edge than the labels need is pushed right (right edge kept)
-  const manualMinX = valRight || valNoReserve ? 0 : yLabelW + valLabelGap
-  const manualX = L ? Math.max(L.x * box.w, manualMinX) : 0
   const plot = L
-    ? {
-        x: manualX,
-        y: L.y * box.h,
-        w: Math.max((L.x + L.w) * box.w - manualX, 10),
-        h: Math.max(L.h * box.h, 10),
-      }
-    : {
-        x: plotX,
-        y: plotY,
-        w: Math.max(plotR - plotX, 10),
-        h: Math.max(plotB - plotY, 10),
-      }
+    ? { x: manualX, y: L.y * box.h, w: plotW, h: Math.max(L.h * box.h, 10) }
+    : { x: plotX, y: plotY, w: plotW, h: Math.max(plotB - plotY, 0) }
 
   // 3D bar charts (default right-angle axes): PowerPoint draws bars on a front plane
   // and gridlines/ticks on a back wall shifted (+d, -d) from it — both walls the same
   // size, the front floor flush with the stage bottom. d measured against PowerPoint
   // (workarea deck, bar3D 21 cats): ~0.8x one bar width. `plot` becomes the front plane.
   let depth3d = 0
-  if (model.pseudo3D && barSeriesIdx.length && model.kind === 'bar') {
-    // Stacked draws one full-slot bar per category, so its width divisor is 1, not the series count
-    const barW0 =
-      plot.w /
-      Math.max(model.categories.length, 1) /
-      ((stacked ? 1 : Math.max(barSeriesIdx.length, 1)) + (model.gapWidthPct ?? 150) / 100)
-    depth3d = Math.min(barW0 * 0.8, plot.w * 0.06, plot.h * 0.15)
+  if (hasDepth3d) {
+    depth3d = depth3dOf(plot.h)
     // Bars sit at the mid-depth of the 3D box: one full d right of the stage left edge
     plot.x += depth3d
     plot.y += depth3d
@@ -1271,37 +1575,47 @@ function buildChartNodeInner(
   const drawWrap = catRotDeg == null ? catWrapLines(slotW * lblSkip) : null
   const drawRotate =
     (catRotDeg != null && catRotDeg !== 0) ||
-    (catRotDeg == null &&
-      !drawWrap &&
-      model.categories.length > 1 &&
-      maxCatW > slotW * lblSkip * rotFactor)
-  const rotCos = Math.cos((Math.abs(catRotUsed) * Math.PI) / 180)
-  const rotSin = Math.sin((Math.abs(catRotUsed) * Math.PI) / 180)
+    (catRotDeg == null && !drawWrap && model.categories.length > 1 && maxCatW > slotW * lblSkip)
+  const drawMode =
+    drawRotate && autoCrowd ? crowdedLabelMode(plot.w, n, catLabelSizePx, slantedCutW) : null
+  const drawRot = drawMode?.rotDeg ?? catRotUsed
+  const rotCos = Math.cos((Math.abs(drawRot) * Math.PI) / 180)
+  const rotSin = Math.sin((Math.abs(drawRot) * Math.PI) / 180)
+  const drawTurned = drawRotate ? turnedLines(drawRot, slotW * (drawMode?.skip ?? lblSkip)) : null
   // Labels hang off the category axis (the zero line when the range spans it, the plot
   // bottom otherwise) with a 0.75em tick gap, on the side away from positive values
   const catLabelBase = catAtZero ? crossY : plot.y + plot.h
   if (!catLabelsOff)
     cats.forEach((cat0, i) => {
-      if (i % lblSkip) return
+      if (i % (drawMode?.skip ?? lblSkip)) return
       const cx = plot.x + (catSlot(i) + 0.5) * slotW
       const catSpc = catSpcPx ? { letterSpacingPx: catSpcPx } : {}
       if (drawRotate) {
         // Rotation is about the text's origin (left end). Negative angles slant up-right:
         // place the origin down-left so the right end lands just below the tick. Positive
         // angles slant down-right: the left end itself sits at the tick.
-        const maxW = rotSin > 0.01 ? (rotBandMax - catLabelSizePx * rotCos) / rotSin : Infinity
-        const cat = truncateToWidth(cat0, maxW, measureCat)
-        const w = measureCat(cat)
-        const neg = catRotUsed < 0
-        node.labels.push({
-          text: cat,
-          x: neg ? cx - w * rotCos - catLabelSizePx * 0.5 : cx - catLabelSizePx * 0.5,
-          y: plot.y + plot.h + catLabelSizePx * 0.15 + (neg ? w * rotSin : 0),
-          fontSizePx: catLabelSizePx,
-          color: catLabelColor,
-          rotationDeg: catRotUsed,
-          ...catBold,
-          ...catSpc,
+        // over no plot at all a slanted name has no band to be cut to: it is drawn whole
+        const whole = !!drawMode && drawRot === -45 && plot.h <= 0 && rotBandMax <= 0
+        const maxW = whole ? Infinity : turnedLabelMaxW(rotBandMax, catLabelSizePx, rotSin, rotCos)
+        const lines = drawTurned?.[i] ?? [truncateToWidth(cat0, maxW, measureCat)]
+        const widths = lines.map(measureCat)
+        const longest = arrayMax(widths, 0)
+        const neg = drawRot < 0
+        const pull = neg ? cutNamePull(lines, measureCat) : 0
+        lines.forEach((line, li) => {
+          // shorter lines sit centred against the longest, the first line leftmost
+          const w = (longest + widths[li]!) / 2 - pull
+          const across = (li - (lines.length - 1) / 2) * catLinePitch
+          node.labels.push({
+            text: line,
+            x: (neg ? cx - w * rotCos - catLabelSizePx * 0.5 : cx - catLabelSizePx * 0.5) + across,
+            y: plot.y + plot.h + catLabelSizePx * turnedLabelGapEm(rotCos) + (neg ? w * rotSin : 0),
+            fontSizePx: catLabelSizePx,
+            color: catLabelColor,
+            rotationDeg: drawRot,
+            ...catBold,
+            ...catSpc,
+          })
         })
         return
       }
@@ -1394,7 +1708,7 @@ function buildChartNodeInner(
     // `cx` is the label's left edge instead of its middle
     fromLeft = false,
   ) => {
-    if (!(model.series[si]?.dataLabels ?? model.dataLabels)) return
+    if (plot.h < 1 || !(model.series[si]?.dataLabels ?? model.dataLabels)) return
     const text = applyCaps(
       composeDataLabel(model, si, catIdx, fmtDataLabel(v, labelFmt(model, si))),
       model.dataLabelCaps,
@@ -1733,6 +2047,14 @@ function buildChartNodeInner(
     }
   }
 
+  // a frame its legend and labels fill keeps the axes and plots nothing (PowerPoint measured)
+  if (plot.h < 1) {
+    node.bars = []
+    node.polylines = []
+    node.markers = []
+    delete node.picks
+  }
+
   // ── Legend ──────────────────────────────────────────────────────
   if (legendPos && model.series.some((s) => s.name)) {
     // PowerPoint legend swatches are ~0.5em squares (measured 10px at 18pt text)
@@ -1817,7 +2139,15 @@ function buildChartNodeInner(
         y: Math.min(Math.max(y, pad), Math.max(box.h - blockH - pad, pad)),
       }
     }
-    if (legendPos === 't' || legendPos === 'b') {
+    if ((legendPos === 't' || legendPos === 'b') && legendRowsOf.rows > 1) {
+      const top = legendPos === 't' ? pad + titleTopPx : null
+      const held = legendRowsHeld(legendRowsOf.rows, legendSizePx, legendPadPx(vp), box.h - pad)
+      items.forEach((it, i) => {
+        if (Math.floor(i / legendRowsOf.cols) >= held) return
+        const at = legendBandSpot(i, legendRowsOf, itemWs, legendSizePx, box, pad, top)
+        legendEntry(at.x, at.y, it)
+      })
+    } else if (legendPos === 't' || legendPos === 'b') {
       const total = itemWs.reduce((a, b) => a + b, 0)
       const autoX = Math.max((box.w - total) / 2, pad)
       const autoY = legendPos === 't' ? pad + titleTopPx : box.h - pad - legendSizePx * 1.2
@@ -2139,10 +2469,19 @@ function buildPieNode(
   else if (legendPos === 'l') {
     plotW -= sideLegendW
     plotX += sideLegendW
-  } else if (legendPos === 't') {
-    plotY += legendRowH
-    plotH -= legendRowH
-  } else if (legendPos === 'b') plotH -= legendRowH
+  }
+  const legendRowsOf = legendBand(
+    model.legendLayout ? [] : legendItems.map((it) => measure(it.label)),
+    labelSizePx,
+    box.w,
+    0,
+  )
+  if (legendPos === 't') {
+    plotY += legendRowH * legendRowsOf.rows
+    plotH -= legendRowH * legendRowsOf.rows
+  } else if (legendPos === 'b') plotH -= legendRowH * legendRowsOf.rows
+  // a frame its legend fills draws no pie (PowerPoint measured)
+  const noRoom = !model.plotLayout && plotH < 1
   // The deck-authored inner plot rect wins over all the legend-reservation
   // heuristics (same contract as the bar/line builders); the legend then
   // places itself from its own manual layout
@@ -2187,18 +2526,19 @@ function buildPieNode(
     starts[i] = a
     return a + (v / total) * 360
   }, firstDeg)
-  const solid = p3d
-    ? pieSolid(
-        resolveView3D('pie', { rotX: model.rotXDeg, ...model.view3D }),
-        vals.map((v, i) => ({
-          startDeg: starts[i]!,
-          sweepDeg: (v / total) * 360,
-          explode: explAt(i),
-          ...(ser.pointNoFill?.[i] ? { hollow: true } : {}),
-        })),
-        { x: plotX, y: plotY, w: plotW, h: plotH },
-      )
-    : null
+  const solid =
+    p3d && !noRoom
+      ? pieSolid(
+          resolveView3D('pie', { rotX: model.rotXDeg, ...model.view3D }),
+          vals.map((v, i) => ({
+            startDeg: starts[i]!,
+            sweepDeg: (v / total) * 360,
+            explode: explAt(i),
+            ...(ser.pointNoFill?.[i] ? { hollow: true } : {}),
+          })),
+          { x: plotX, y: plotY, w: plotW, h: plotH },
+        )
+      : null
   if (solid) {
     node.paths = solid.sides.map((f) => {
       const fill = shade(sliceColor(f.slice), f.shade)
@@ -2212,7 +2552,7 @@ function buildPieNode(
 
   // Wedges: start at 12 o'clock (Konva rotation 0 = 3 o'clock, hence -90°), clockwise
   vals.forEach((v, i) => {
-    if (v <= 0) return
+    if (v <= 0 || noRoom) return
     const angle = starts[i]!
     const sweep = (v / total) * 360
     const mid = ((angle + sweep / 2) * Math.PI) / 180
@@ -2322,6 +2662,26 @@ function buildPieNode(
           // over-wide entries clamp to the rect's left edge instead of spilling out
           const x = rtl ? Math.max(rect.x + rect.w - w, rect.x) : rect.x
           entry(x, rect.y + i * rowH, it, w, textWs[i]!)
+        })
+      } else if (!rect && legendRowsOf.rows > 1) {
+        // rows of the pie's own pitch, the last on the frame's bottom; what stands above
+        // the frame is not drawn. A legend that leaves the pie no room keeps the first rows
+        // half the frame holds (PowerPoint: one row of four and of twelve, frame 90pt high)
+        const colW = arrayMax(itemWs, 0)
+        const x0 = Math.max((box.w - colW * legendRowsOf.cols) / 2, pad)
+        const rows =
+          noRoom && legendPos === 'b'
+            ? Math.min(Math.max(Math.floor((box.h * 0.5) / legendRowH), 1), legendRowsOf.rows)
+            : legendRowsOf.rows
+        const y0 =
+          legendPos === 't'
+            ? pad * 0.5 + titleTopPx
+            : box.h - pad * 0.5 - labelSizePx * 1.2 - (rows - 1) * legendRowH
+        legendItems.forEach((it, i) => {
+          const row = Math.floor(i / legendRowsOf.cols)
+          const y = y0 + row * legendRowH
+          if (row < rows && y >= titleTopPx)
+            entry(x0 + (i % legendRowsOf.cols) * colW, y, it, itemWs[i]!, textWs[i]!)
         })
       } else {
         let x = rect
@@ -2541,7 +2901,7 @@ function buildStage3DNode(
         fill,
         // bands and round sides meet edge to edge: a hairline closes the seam, and bands
         // a couple of px thin need a whole px of it or the seams read as a grid
-        ...(seam || grad ? { stroke: fill, strokeWidthPx: grad ? 1 : 0.5 } : {}),
+        ...(seam || grad ? { stroke: fill, strokeWidthPx: 1 } : {}),
       })
     }
   }
@@ -2596,7 +2956,10 @@ function buildStage3DNode(
   // ── Room: the gutters of the two label rows, the legend and the series names ──
   const pad = Math.max(4, box.w * 0.01)
   const legendPos = model.legendPos
-  const legendH = legendPos === 't' || legendPos === 'b' ? labelSizePx * 1.6 : 0
+  const legendH =
+    legendPos === 't' || legendPos === 'b'
+      ? seriesLegendBand(model, labelSizePx, measure, box.w, legendPadPx(vp)).h
+      : 0
   const valLabelsOff =
     !!model.valAxis?.hidden || !!model.valAxis?.tickLblHidden || !!model.valAxis?.tickLblGarbage
   const valNoReserve = !!model.valAxis?.hidden || !!model.valAxis?.tickLblHidden
@@ -2689,66 +3052,143 @@ function buildStage3DNode(
   const sideTitleW = sideTitle.reserve ? sideTitle.reserve + labelSizePx * 0.7 : 0
   const underTitleH = underTitle.reserve ? underTitle.reserve + catLabelSizePx * 0.4 : 0
 
-  // Category labels under a stage that are too wide for their slot wrap to three lines,
-  // and turn 45° when that is not enough, as on a flat chart; c:tickLblSkip thins them
+  // Category labels under a stage wrap at their spaces while every word fits the slot, and
+  // turn 45° once one does not, as on a flat chart; c:tickLblSkip thins them
   const lblSkip = Math.max(model.catAxis?.tickLblSkip ?? 1, 1)
   const catRotDeg = model.catAxis?.labelRotDeg
   const measureCat = (text: string) => measure(text, catLabelSizePx)
   const maxCatW = arrayMax(cats.map(measureCat), 0)
-  // the width the stage is about to get: the frame less its gutters, or the plot area the
-  // file lays out
-  const stageW = L
+  const fixedSides = fit === STAGE_FIT.barRightAngle && !valNoReserve
+  const barRoom = fit === STAGE_FIT.hbar && view.rAngAx && !catLabelsOff && !dt
+  const nameGap = barRoom ? catLabelSizePx * HBAR_LABEL_GAP_EM : 6
+  const valGap = barRoom
+    ? nameGap
+    : horizontal || valNoReserve
+      ? 8
+      : labelSizePx * STAGE_VALUE_GAP_EM
+  const sideL = fixedSides
+    ? ptToPx(STAGE_COLUMN_SIDE_PT.left, vp.scale)
+    : barRoom
+      ? ptToPx(STAGE_BAR_ROOM.leftPt, vp.scale)
+      : pad
+  const sideR = fixedSides
+    ? ptToPx(STAGE_COLUMN_SIDE_PT.right, vp.scale)
+    : barRoom
+      ? ptToPx(STAGE_BAR_ROOM.rightPt, vp.scale)
+      : pad
+  const stageFit = fixedSides
+    ? { ...fit, wFill: 1, hFill: 1 }
+    : barRoom
+      ? { ...fit, wFill: 1, hFill: 1 }
+      : fit
+  // the width the stage's front edge is about to get: the frame less its gutters, or the
+  // plot area the file lays out, less what the depth takes of it
+  const roomW = L
     ? Math.max(L.w * box.w, 20)
     : Math.max(
         box.w -
-          pad * 2 -
+          sideL -
+          sideR -
           legendW -
           serAxW -
           serTitleW -
           sideTitleW -
           (valNoReserve ? 0 : measure(fmtNum(dataMax), labelSizePx)) -
-          8,
+          valGap,
         20,
-      ) * fit.wFill
+      )
+  const stageW = fitStage(view, depthPerW, { x: 0, y: 0, w: roomW, h: box.h / 2 }, stageFit).w
   const labelSlot = (stageW / slots) * lblSkip
+  const levelSlot = labelSlot * STAGE_AXIS_FILL
   // a thick floor pushes the category labels down by its thickness
   const floorDrop =
     !horizontal && model.walls?.floor?.fill && model.walls.floor.thicknessPct
       ? model.walls.floor.thicknessPct * WALL_THICKNESS_PER_PCT * stageW
       : 0
   const crowded = !horizontal && !catLabelsOff && nCats > 1
-  const catWrap = (() => {
-    if (!crowded || catRotDeg != null || maxCatW <= labelSlot * 1.05) return null
-    const wrapped = cats.map((c) => wrapToWidth(c, labelSlot * 0.9, measureCat))
-    const fits = wrapped.every(
-      (ls) => ls.length <= 3 && ls.every((l) => measureCat(l) <= labelSlot * 1.05),
-    )
-    return fits && wrapped.some((ls) => ls.length > 1) ? wrapped : null
-  })()
+  const catWrap =
+    !crowded || catRotDeg != null || maxCatW <= levelSlot
+      ? null
+      : levelLabelLines(
+          cats,
+          levelSlot,
+          Math.max(3, Math.floor((box.h * LEVEL_BAND_MAX_FRAC) / (catLabelSizePx * 1.2))),
+          measureCat,
+        )
   const catRotate =
     !horizontal &&
     !catLabelsOff &&
     ((catRotDeg != null && catRotDeg !== 0) ||
-      (crowded && catRotDeg == null && !catWrap && maxCatW > labelSlot * 1.3))
-  const catRotUsed = catRotDeg != null && catRotDeg !== 0 ? catRotDeg : -45
+      (crowded && catRotDeg == null && !catWrap && maxCatW > levelSlot))
+  const dtSizePx = dt ? ptToPx(dt.sizePt ?? chartTextPt(model), vp.scale) : 0
+  const dtRowH = dtSizePx * (horizontal ? DT_HBAR_ROW_EM : DT_ROW_EM)
+  const dtHeaderH = dt && horizontal ? dtSizePx * DT_HBAR_HEADER_EM : 0
+  const dtH = dt ? dtHeaderH + model.series.length * dtRowH : 0
+  const rotBandMaxAt = (cos: number): number =>
+    L
+      ? box.h * ROT_BAND_MAX_FRAC
+      : Math.max(
+          (box.h -
+            pad * 2 -
+            (legendPos === 't' ? legendH + 4 : 0) -
+            labelSizePx * 0.6 -
+            floorDrop -
+            underTitleH -
+            dtH -
+            (legendPos === 'b' ? legendH : 0) -
+            catLabelSizePx * (turnedLabelGapEm(cos) + 0.05)) /
+            2,
+          0,
+        )
+  const slantedCutW = (skip: number): number =>
+    slantedCutWidth(cats, skip, rotBandMaxAt(Math.SQRT1_2), catLabelSizePx, measureCat)
+  const crowdMode =
+    catRotate && catRotDeg == null && model.catAxis?.tickLblSkip == null && !dt
+      ? crowdedLabelMode(
+          stageW * STAGE_AXIS_FILL,
+          slots,
+          catLabelSizePx,
+          slantedCutW,
+          STAGE_SLANT_FIT,
+        )
+      : null
+  const catRotUsed = catRotDeg != null && catRotDeg !== 0 ? catRotDeg : (crowdMode?.rotDeg ?? -45)
   const rotSin = Math.abs(Math.sin((catRotUsed * Math.PI) / 180))
   const rotCos = Math.abs(Math.cos((catRotUsed * Math.PI) / 180))
-  const rotBandMax = box.h * ROT_BAND_MAX_FRAC
+  const rotBandMax = rotBandMaxAt(rotCos)
+  const catTurned =
+    catRotate && catRotUsed === -90
+      ? cats.map((c) =>
+          turnedLabelLines(
+            c,
+            rotBandMax,
+            Math.floor(((stageW / slots) * (crowdMode?.skip ?? lblSkip)) / (catLabelSizePx * 1.2)),
+            measureCat,
+          ),
+        )
+      : null
+  const cutName = (c: string): string[] => [
+    truncateToWidth(c, turnedLabelMaxW(rotBandMax, catLabelSizePx, rotSin, rotCos), measureCat),
+  ]
   const catBandH = catRotate
-    ? Math.min(maxCatW * rotSin + catLabelSizePx * rotCos, rotBandMax) + catLabelSizePx * 0.2
+    ? Math.min(
+        (catRotUsed < 0 ? turnedReach(catTurned ?? cats.map(cutName), measureCat) : maxCatW) *
+          rotSin +
+          catLabelSizePx * rotCos,
+        rotBandMax,
+      ) +
+      catLabelSizePx * (turnedLabelGapEm(rotCos) + 0.05)
     : catLabelSizePx * (1.2 * (catWrap ? arrayMax(catWrap.map((l) => l.length)) : 1) + 0.4)
 
   // The data table hangs under the stage: its key column shares the left gutter, its rows
   // come under the category labels (under a header row of its own below horizontal bars)
-  const dtSizePx = dt ? ptToPx(dt.sizePt ?? chartTextPt(model), vp.scale) : 0
-  const dtRowH = dtSizePx * (horizontal ? DT_HBAR_ROW_EM : DT_ROW_EM)
-  const dtHeaderH = dt && horizontal ? dtSizePx * DT_HBAR_HEADER_EM : 0
   const dtKeyW = dt ? dataTableKeyW(model, dt, dtSizePx, measure) : 0
-  const dtH = dt ? dtHeaderH + model.series.length * dtRowH : 0
 
   // The value axis is laid out twice or more: its labels size the gutter, the gutter the
   // stage, and a tall stage takes a finer unit as long as the labels keep their distance
-  const layout = (unit: number | undefined) => {
+  const layout = (unit: number | undefined, oneLine = false) => {
+    const level = oneLine || !catRotate
+    const bandH = oneLine && (catRotate || catWrap) ? catLabelSizePx * 1.6 : catBandH
     const t = ppTicks(
       model.valAxis?.min ?? dataMin,
       model.valAxis?.max ?? dataMax,
@@ -2771,12 +3211,25 @@ function buildStage3DNode(
       (horizontal ? catW : tickW) + sideTitleW,
       dt ? dtKeyW + (isArea ? stageW / slots / 2 : 0) : 0,
     )
-    const bottomGutter =
-      (horizontal ? (valLabelsOff ? 0 : labelSizePx * 1.6) : catBandH + floorDrop) +
-      underTitleH +
-      dtH
-    const roomX = pad + leftGutter + 8
-    const roomY = pad + (legendPos === 't' ? legendH + 4 : 0) + labelSizePx * 0.6
+    const underBars =
+      barRoom && !valLabelsOff
+        ? labelSizePx * STAGE_BAR_ROOM.underEm + ptToPx(STAGE_BAR_ROOM.underPt, vp.scale) - pad
+        : valLabelsOff
+          ? 0
+          : labelSizePx * 1.6
+    const bottomGutter = (horizontal ? underBars : bandH + floorDrop) + underTitleH + dtH
+    const roomX = sideL + leftGutter + valGap
+    const roomY =
+      barRoom && legendPos !== 't'
+        ? ptToPx(STAGE_BAR_ROOM.topPt, vp.scale)
+        : fixedSides && legendPos !== 't'
+          ? ptToPx(STAGE_COLUMN_ROOM.topPt, vp.scale) + labelSizePx * STAGE_COLUMN_ROOM.topEm
+          : pad + (legendPos === 't' ? legendH + 4 : 0) + labelSizePx * 0.6
+    const under = fixedSides
+      ? ptToPx(STAGE_COLUMN_ROOM.underPt, vp.scale) +
+        catLabelSizePx * (level ? STAGE_COLUMN_ROOM.underEm : STAGE_COLUMN_ROOM.underTurnedEm)
+      : pad
+    const left = box.h - under - bottomGutter - (legendPos === 'b' ? legendH : 0) - roomY
     // a plot area the file lays out by hand is the room, whatever the labels need
     const room = L
       ? {
@@ -2788,26 +3241,80 @@ function buildStage3DNode(
       : {
           x: roomX,
           y: roomY,
-          w: Math.max(box.w - pad - legendW - serAxW - serTitleW - roomX, 20),
-          h: Math.max(box.h - pad - bottomGutter - (legendPos === 'b' ? legendH : 0) - roomY, 20),
+          w: Math.max(box.w - sideR - legendW - serAxW - serTitleW - roomX, 20),
+          h: Math.max(left, 20),
         }
-
-    return { ...t, tickLabels, room, stage: fitStage(view, depthPerW, room, fit) }
+    const gone = fixedSides && !L && !dt && left <= 0
+    return { ...t, tickLabels, room, gone, stage: fitStage(view, depthPerW, room, stageFit) }
   }
   let laid = layout(model.valAxis?.majorUnit)
   if (!horizontal && model.valAxis?.majorUnit == null) {
-    const stepOf = (l: typeof laid) => (l.ticks[1] ?? 0) - (l.ticks[0] ?? 0)
-    const apart = (l: typeof laid, step: number) => (l.stage.h * step) / (l.max - l.min || 1)
+    // the unit is set before the names wrap or turn: by the stage one line of level names leaves
     const pitch = labelSizePx * TICK_LABEL_PITCH_EM
-    // a low stage takes a coarser unit, a tall one a finer
-    for (let pass = 0; pass < 3 && stepOf(laid) > 0; pass++) {
-      const step = stepOf(laid)
-      if (laid.ticks.length > 3 && apart(laid, step) < pitch) laid = layout(ppUnitUp(step))
-      else if (apart(laid, ppUnitDown(step)) >= pitch) laid = layout(ppUnitDown(step))
-      else break
+    const intervals = (l: typeof laid) => l.ticks.length - 1
+    const level = (unit: number) => layout(unit, true)
+    let unit = (laid.ticks[1] ?? 0) - (laid.ticks[0] ?? 0)
+    // the ladder has a floor: a step that no longer goes down ends the walk
+    for (
+      let down = ppUnitDown(unit);
+      unit > 0 && down < unit && intervals(level(down)) <= MAX_STAGE_INTERVALS;
+      down = ppUnitDown(unit)
+    )
+      unit = down
+    for (let pass = 0; pass < 4 && unit > 0; pass++) {
+      const l = level(unit)
+      if (intervals(l) <= 1 || l.stage.h / intervals(l) >= pitch) break
+      unit = ppUnitUp(unit)
     }
+    if (unit > 0) laid = layout(unit)
   }
   const { min, max, ticks, tickLabels, room, stage } = laid
+  const addLegend = () => {
+    const legendYOff =
+      legendPos === 'r' || legendPos === 'l'
+        ? Math.max((room.h - model.series.length * labelSizePx * 1.5) / 2, 0)
+        : 0
+    addSeriesLegend(
+      node,
+      // side by side, horizontal bars are listed bottom to top; stacked, in series order
+      horizontal && stacked && model.legendOrder
+        ? { ...model, legendOrder: [...model.legendOrder].reverse() }
+        : model,
+      box,
+      { x: room.x, y: room.y + legendYOff, w: box.w - room.x - pad - legendW, h: room.h },
+      labelSizePx,
+      measure,
+      pad,
+      seriesColor,
+      false,
+      legendPadPx(vp),
+    )
+  }
+  // The legend, the names' band and the room over the stage leave it no height: PowerPoint
+  // draws no walls and no marks, the ends of the value axis on one spot and the first name
+  if (laid.gone) {
+    const nameY = Math.min(room.y, box.h - pad - catLabelSizePx * 1.2)
+    const y = Math.max(nameY - labelSizePx * 1.2, 0)
+    if (!valLabelsOff)
+      for (const text of [tickLabels[0]!, tickLabels[tickLabels.length - 1]!])
+        node.labels.push({
+          text,
+          x: room.x - valGap * 0.75 - measure(text, labelSizePx),
+          y,
+          fontSizePx: labelSizePx,
+          color: labelColor,
+        })
+    if (!catLabelsOff && cats[0])
+      node.labels.push({
+        text: truncateToWidth(cats[0], 0, measureCat),
+        x: room.x,
+        y: nameY,
+        fontSizePx: catLabelSizePx,
+        color: catLabelColor,
+      })
+    addLegend()
+    return node
+  }
   const { cam, at } = stage
   const valLen = horizontal ? stage.w : stage.h
   const catLen = horizontal ? stage.h : stage.w
@@ -2950,8 +3457,8 @@ function buildStage3DNode(
       const [sx, sy] = at(pt(0, vPos(t), 0))
       node.labels.push({
         text,
-        x: horizontal ? sx - w / 2 : sx - 6 - w,
-        y: horizontal ? sy + labelSizePx * 0.4 : sy - labelSizePx * 0.55,
+        x: horizontal ? sx - w / 2 : sx - valGap * 0.75 - w,
+        y: horizontal ? sy + labelSizePx * (barRoom ? 0.68 : 0.4) : sy - labelSizePx * 0.55,
         fontSizePx: labelSizePx,
         color: labelColor,
       })
@@ -2971,10 +3478,12 @@ function buildStage3DNode(
       ? catLabelSizePx / Math.max(rotSin, 0.2)
       : 0
   const drawSkip =
-    lblSkip *
-    (model.catAxis?.tickLblSkip == null && pitchNeeded > catPitch
-      ? Math.ceil(pitchNeeded / Math.max(catPitch, 0.5))
-      : 1)
+    model.catAxis?.tickLblSkip != null
+      ? lblSkip
+      : horizontal && catRotDeg == null
+        ? crowdedLabelSkip(catPitch * nCats * STAGE_AXIS_FILL, nCats, catLabelSizePx)
+        : (crowdMode?.skip ??
+          (pitchNeeded > catPitch ? Math.ceil(pitchNeeded / Math.max(catPitch, 0.5)) : 1))
   // beside horizontal bars a name wider than its gutter wraps into the lines its slot holds
   const sideLines = (cat: string): string[] => {
     if (measureCat(cat) <= catW * 1.02) return [cat]
@@ -2997,7 +3506,7 @@ function buildStage3DNode(
         lines.forEach((line, li) =>
           node.labels.push({
             text: line,
-            x: sx - 6 - measureCat(line),
+            x: sx - nameGap - measureCat(line),
             y: sy - catLabelSizePx * (0.55 - 1.2 * (li - (lines.length - 1) / 2)),
             ...label,
           }),
@@ -3006,16 +3515,21 @@ function buildStage3DNode(
       }
       if (catRotate) {
         // turned about its left end: a label slanting up ends just under its tick
-        const maxW = rotSin > 0.01 ? (rotBandMax - catLabelSizePx * rotCos) / rotSin : Infinity
-        const cat = truncateToWidth(cat0, maxW, measureCat)
-        const w = measureCat(cat)
+        const lines = catTurned?.[i] ?? cutName(cat0)
+        const widths = lines.map(measureCat)
+        const longest = arrayMax(widths, 0)
         const up = catRotUsed < 0
-        node.labels.push({
-          text: cat,
-          x: up ? sx - w * rotCos - catLabelSizePx * 0.5 : sx - catLabelSizePx * 0.5,
-          y: sy + catLabelSizePx * 0.15 + (up ? w * rotSin : 0),
-          rotationDeg: catRotUsed,
-          ...label,
+        const pull = up ? cutNamePull(lines, measureCat) : 0
+        lines.forEach((line, li) => {
+          const w = (longest + widths[li]!) / 2 - pull
+          const across = (li - (lines.length - 1) / 2) * catLabelSizePx * 1.2
+          node.labels.push({
+            text: line,
+            x: (up ? sx - w * rotCos - catLabelSizePx * 0.5 : sx - catLabelSizePx * 0.5) + across,
+            y: sy + catLabelSizePx * turnedLabelGapEm(rotCos) + (up ? w * rotSin : 0),
+            rotationDeg: catRotUsed,
+            ...label,
+          })
         })
         return
       }
@@ -3492,23 +4006,7 @@ function buildStage3DNode(
     }
   }
 
-  const legendYOff =
-    legendPos === 'r' || legendPos === 'l'
-      ? Math.max((room.h - model.series.length * labelSizePx * 1.5) / 2, 0)
-      : 0
-  addSeriesLegend(
-    node,
-    // side by side, horizontal bars are listed bottom to top; stacked, in series order
-    horizontal && stacked && model.legendOrder
-      ? { ...model, legendOrder: [...model.legendOrder].reverse() }
-      : model,
-    box,
-    { x: room.x, y: room.y + legendYOff, w: box.w - room.x - pad - legendW, h: room.h },
-    labelSizePx,
-    measure,
-    pad,
-    seriesColor,
-  )
+  addLegend()
   return node
 }
 
@@ -3742,17 +4240,14 @@ function buildHBarNode(
   // Layout: left category-label width + bottom value-tick row + legend
   const pad = Math.max(4, box.w * 0.01)
   const legendPos = model.legendPos
-  const legendH = legendPos === 't' || legendPos === 'b' ? labelSizePx * 1.6 : 0
+  const legendH =
+    legendPos === 't' || legendPos === 'b'
+      ? seriesLegendBand(model, labelSizePx, measure, box.w, legendPadPx(vp)).h
+      : 0
   const catLabelsOff =
     !!model.catAxis?.hidden || !!model.catAxis?.tickLblHidden || !!model.catAxis?.tickLblGarbage
   // garbage labels hide the text but keep their reserved width (same split as the vertical builder)
   const catNoReserve = !!model.catAxis?.hidden || !!model.catAxis?.tickLblHidden
-  const catLabelW = catNoReserve
-    ? 0
-    : arrayMax(
-        hCats.map((c) => measure(c, catLabelSizePx)),
-        0,
-      )
   // Axis titles: the category title stands on the left (rotated), the value title lies under the tick row
   const axisTitleStyle = (a: ChartModel['valAxis'], dflt: number): RunStyle => ({
     fontFamily: chartFont(model),
@@ -3776,8 +4271,9 @@ function buildHBarNode(
   const dtHeaderH = dt ? dtSizePx * DT_HBAR_HEADER_EM : 0
   const dtRows = dt ? model.series.length : 0
   const dtKeyW = dt ? dataTableKeyW(model, dt, dtSizePx, measure) : 0
-  const plotX = pad + catTitleW + Math.max(Math.min(catLabelW, box.w * 0.35) + 8, dtKeyW)
-  const plotY = pad + (legendPos === 't' ? legendH + 4 : 0) + labelSizePx * 0.6
+  // (PowerPoint: 11pt under the frame top at 18pt text, 9pt under the title at 10pt)
+  const plotY =
+    (legendPos === 't' ? pad + legendH + 4 : 0) + labelSizePx * 0.25 + ptToPx(6.5, vp.scale)
   // Side legends reserve their true column width (mirrors the vertical builder); addSeriesLegend
   // draws at plot.x + plot.w + 8 with 0.5em swatch + 4px gap entries
   const legendW =
@@ -3806,6 +4302,25 @@ function buildHBarNode(
   // An explicit inner plot rect wins over the heuristics — decks position hbar
   // frames partly off-slide and rely on the manual layout for what stays visible
   const L = model.plotLayout
+  const n = Math.max(model.categories.length, 1)
+  const plotH = L ? Math.max(L.h * box.h, 10) : Math.max(plotB - plotY, 0)
+  const catSkip =
+    model.catAxis?.tickLblSkip ??
+    (model.catAxis?.labelRotDeg == null ? crowdedLabelSkip(plotH, n, catLabelSizePx) : 1)
+  // the gutter is as wide as the names drawn in it, up to 35% of the frame: a longer name
+  // is cut (PowerPoint measured)
+  const catLabelMaxW = L ? Infinity : box.w * HBAR_LABEL_MAX_FRAC
+  const catTexts = hCats.map((c) =>
+    truncateToWidth(c, catLabelMaxW, (t) => measure(t, catLabelSizePx)),
+  )
+  const catLabelW = catNoReserve
+    ? 0
+    : arrayMax(
+        catTexts.filter((_, i) => i % catSkip === 0).map((c) => measure(c, catLabelSizePx)),
+        0,
+      )
+  const catGap = catLabelSizePx * HBAR_LABEL_GAP_EM
+  const plotX = pad + catTitleW + Math.max(catLabelW + catGap, dtKeyW)
   const plot = L
     ? {
         x: L.x * box.w,
@@ -3817,7 +4332,7 @@ function buildHBarNode(
         x: plotX,
         y: plotY,
         w: Math.max(plotR - plotX, 10),
-        h: Math.max(plotB - plotY, 10),
+        h: plotH,
       }
 
   // c:orientation maxMin flips the mapping (max at the left)
@@ -3933,17 +4448,17 @@ function buildHBarNode(
 
   // Category labels (y axis, left). PowerPoint default (minMax) puts the first category at the
   // BOTTOM for horizontal bars; c:orientation maxMin flips the first one to the top
-  const n = Math.max(model.categories.length, 1)
   const slotH = plot.h / n
   const rowY = (i: number) => {
     const pos = model.catAxis?.reversed ? i : n - 1 - i
     return plot.y + pos * slotH
   }
   if (!catLabelsOff)
-    hCats.forEach((cat, i) => {
+    catTexts.forEach((cat, i) => {
+      if (i % catSkip) return
       node.labels.push({
         text: cat,
-        x: plot.x - 8 - measure(cat, catLabelSizePx),
+        x: plot.x - catGap - measure(cat, catLabelSizePx),
         y: rowY(i) + slotH / 2 - catLabelSizePx * 0.55,
         fontSizePx: catLabelSizePx,
         color: catLabelColor,
@@ -3961,7 +4476,7 @@ function buildHBarNode(
     v: number,
     inside: boolean,
   ) => {
-    if (!(model.series[si]?.dataLabels ?? model.dataLabels)) return
+    if (plot.h < 1 || !(model.series[si]?.dataLabels ?? model.dataLabels)) return
     const text = composeDataLabel(model, si, catIdx, fmtDataLabel(v, labelFmt(model, si)))
     if (!text) return
     const ov = pointLabelOverride(model, si, catIdx)
@@ -4075,6 +4590,10 @@ function buildHBarNode(
     })
   }
 
+  if (plot.h < 1) {
+    node.bars = []
+    delete node.picks
+  }
   // legend order mirrors the series stacking: bottom-up (Series N first) unless a reversed
   // category axis put series 1 on top
   addSeriesLegend(
@@ -4087,6 +4606,7 @@ function buildHBarNode(
     pad,
     seriesColor,
     !model.catAxis?.reversed,
+    legendPadPx(vp),
   )
   return node
 }
@@ -4159,7 +4679,10 @@ function buildScatterNode(
 
   const pad = Math.max(4, box.w * 0.01)
   const legendPos = model.legendPos
-  const legendH = legendPos === 't' || legendPos === 'b' ? labelSizePx * 1.6 : 0
+  const legendH =
+    legendPos === 't' || legendPos === 'b'
+      ? seriesLegendBand(model, labelSizePx, measure, box.w, legendPadPx(vp)).h
+      : 0
   const yLabelW = arrayMax(
     yTicksR.ticks.map((t) => measure(fmtNum(t), labelSizePx)),
     0,
@@ -4679,7 +5202,10 @@ function buildRadarNode(
 
   const pad = Math.max(6, Math.min(box.w, box.h) * 0.03)
   const legendPos = model.legendPos
-  const legendH = legendPos === 't' || legendPos === 'b' ? labelSizePx * 1.6 : 0
+  const legendH =
+    legendPos === 't' || legendPos === 'b'
+      ? seriesLegendBand(model, labelSizePx, measure, box.w, legendPadPx(vp)).h
+      : 0
   const maxCatW = arrayMax(
     model.categories.map((c) => measure(c, labelSizePx)),
     0,
@@ -5168,6 +5694,7 @@ function addSeriesLegend(
   pad: number,
   seriesColor: (i: number) => string,
   reverse = false,
+  bandPadPx?: number,
 ): void {
   const legendPos = model.legendPos
   if (!legendPos || !model.series.some((s) => s.name)) return
@@ -5180,10 +5707,24 @@ function addSeriesLegend(
   const itemWs = items.map((it) => sw + 4 + measure(it.label, labelSizePx) + labelSizePx * 0.5)
   const labelColor = model.valAxis?.labelColor ?? chartLabelDefault(model)
   if (legendPos === 't' || legendPos === 'b') {
+    const band = seriesLegendBand(model, labelSizePx, measure, box.w)
     const total = itemWs.reduce((a, b) => a + b, 0)
     let x = Math.max((box.w - total) / 2, pad)
-    const y = legendPos === 't' ? pad : box.h - pad - labelSizePx * 1.2
+    let y = legendPos === 't' ? pad : box.h - pad - labelSizePx * 1.2
+    const held =
+      bandPadPx == null ? band.rows : legendRowsHeld(band.rows, labelSizePx, bandPadPx, box.h - pad)
     items.forEach((it, i) => {
+      if (Math.floor(i / band.cols) >= held) return
+      if (band.rows > 1)
+        ({ x, y } = legendBandSpot(
+          i,
+          band,
+          itemWs,
+          labelSizePx,
+          box,
+          pad,
+          legendPos === 't' ? pad : null,
+        ))
       node.swatches.push({
         x,
         y: y + labelSizePx * 0.3,
@@ -5356,8 +5897,9 @@ function ppUnit(range: number): number {
   return ratio >= 5 ? p : ratio >= 2 ? p / 2 : p / 5
 }
 
-/** How far apart, in label heights, the value labels of a 3-D stage stay when its unit is refined */
-const TICK_LABEL_PITCH_EM = 1.5
+/** How far apart, in label heights, the value labels of a 3-D stage stay at the least */
+const TICK_LABEL_PITCH_EM = 1.3
+const MAX_STAGE_INTERVALS = 10
 
 /** Next unit down the 1/2/5x10^k ladder. */
 function ppUnitDown(s: number): number {
@@ -5428,18 +5970,78 @@ function pointLabelOverride(model: ChartModel, si: number, idx: number) {
 function fmtDataLabel(v: number, code: string | undefined): string {
   // "General" prints no thousands separator (PowerPoint: 173021, not 173,021)
   if (!code) return String(round12(v))
-  const m = /^([#,0]*0)(?:\.(0+))?(%?)(?:;.*)?$/.exec(code.replace(/"[^"]*"/g, '').trim())
-  if (!m) return fmtNum(round12(v))
-  const dec = m[2]?.length ?? 0
-  const pct = m[3] === '%'
-  const scaled = pct ? v * 100 : v
-  const text = m[1]!.includes(',')
-    ? Number(scaled.toFixed(dec)).toLocaleString('en-US', {
-        minimumFractionDigits: dec,
-        maximumFractionDigits: dec,
-      })
-    : scaled.toFixed(dec)
-  return pct ? `${text}%` : text
+  const f = numberFormatParts(code)
+  if (!f) return fmtNum(round12(v))
+  const scaled = (f.pct ? v * 100 : v) / 1000 ** f.thousands
+  const text = Number(Math.abs(scaled).toFixed(f.maxDec)).toLocaleString('en-US', {
+    minimumFractionDigits: f.minDec,
+    maximumFractionDigits: f.maxDec,
+    useGrouping: f.grouped,
+  })
+  // the sign stands before the text a format writes ahead of its digits: -$120.0M
+  const negative = scaled < 0 && /[1-9]/.test(text)
+  return (negative ? '-' : '') + f.before + text + f.after
+}
+
+/**
+ * The first section of a number format code, as far as a chart label needs it: the digits,
+ * and the text written around them ($0.0"M", 0"%", #,##0 "units"). Null for a code that is
+ * not a plain number (a date, an exponent, a fraction).
+ */
+function numberFormatParts(code: string): {
+  before: string
+  after: string
+  /** Decimals always printed (0) and the most that are (0 and #) */
+  minDec: number
+  maxDec: number
+  grouped: boolean
+  pct: boolean
+  thousands: number
+} | null {
+  let before = ''
+  let after = ''
+  let digits = ''
+  let pct = false
+  const text = (t: string) => {
+    if (digits) after += t
+    else before += t
+  }
+  for (let i = 0; i < code.length; i++) {
+    const ch = code[i]!
+    if (ch === ';') break
+    if (ch === '"') {
+      const end = code.indexOf('"', i + 1)
+      if (end < 0) return null
+      text(code.slice(i + 1, end))
+      i = end
+    } else if (ch === '\\') text(code[++i] ?? '')
+    else if (ch === '_' || ch === '*') i++
+    else if (ch === '[') {
+      const end = code.indexOf(']', i)
+      if (end < 0) return null
+      const currency = /^\[\$([^-\]]*)/.exec(code.slice(i, end + 1))
+      if (currency) text(currency[1]!)
+      i = end
+    } else if ('#0,.'.includes(ch)) {
+      if (after) return null
+      digits += ch
+    } else if (ch === '%') {
+      pct = true
+      text('%')
+    } else if ('$€£¥ +-()/:'.includes(ch)) text(ch)
+    else return null
+  }
+  const m = /^([#0,]*?[#0])(,*)(?:\.([#0]*))?(,*)$/.exec(digits)
+  if (!m) return null
+  return {
+    before,
+    after,
+    minDec: (m[3] ?? '').replace(/#/g, '').length,
+    maxDec: m[3]?.length ?? 0,
+    grouped: m[1]!.includes(','),
+    pct,
+    thousands: m[2]!.length + m[4]!.length,
+  }
 }
 
 function fmtNum(v: number): string {

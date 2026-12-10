@@ -74,3 +74,24 @@ export async function queryPrinterOptions(
     })
   })
 }
+
+/** Whether a queue prints two-sided by itself: its driver offers a Duplex
+ * choice other than None. False sends the print dialog to manual two-sided
+ * printing; undefined (no lpoptions, an unknown queue) leaves it to the user. */
+export function duplexFromLpOptions(raw: string): boolean | undefined {
+  const option = parseLpOptions(raw).find((o) => o.name === 'Duplex')
+  if (!option) return raw.trim() ? false : undefined
+  return option.values.some((v) => v !== 'None')
+}
+
+export async function queueHasDuplex(
+  queue: string,
+  execFileFn: typeof execFile = execFile,
+): Promise<boolean | undefined> {
+  if (!isValidOptionName(queue)) return undefined
+  return new Promise((resolve) => {
+    execFileFn('/usr/bin/lpoptions', ['-p', queue, '-l'], (err, stdout) => {
+      resolve(err ? undefined : duplexFromLpOptions(String(stdout)))
+    })
+  })
+}

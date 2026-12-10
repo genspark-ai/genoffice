@@ -17,6 +17,7 @@ import {
 } from '@genoffice/pptx-render'
 import type { GlyphRun, ShapeRenderNode, TextLine } from '@genoffice/pptx-render'
 import type { EditParagraph, EditRun, LinkTargetOp } from '../shared/ipc'
+import type { ThemeColorPick } from '@genoffice/ui'
 import { decodeLinkTarget, encodeLinkTarget } from '../shared/run-link'
 import { displayFontFamily, konvaBaselineDrop } from './konva-adapter'
 import { ZOOM_PREVIEW_EVENT } from './zoom-preview'
@@ -511,6 +512,7 @@ export function populateEditorDom(
           // A field is one unit, as in PowerPoint: the caret passes it and a delete takes it whole
           if (run.field) {
             span.dataset.field = run.field
+            if (run.fieldId) span.dataset.fieldId = run.fieldId
             span.contentEditable = 'false'
           }
           // So is an equation: it shows as it is drawn and goes back as it came
@@ -791,6 +793,7 @@ export function adoptTextBesideFields(root: HTMLElement): void {
       const span = donor.cloneNode(false) as HTMLElement
       span.removeAttribute('contenteditable')
       delete span.dataset.field
+      delete span.dataset.fieldId
       if (donor === field) span.dataset.fieldText = 'true'
       text.replaceWith(span)
       span.appendChild(text)
@@ -798,6 +801,44 @@ export function adoptTextBesideFields(root: HTMLElement): void {
       if (caret != null) sel!.collapse(text, caret)
     }
   }
+}
+
+/** What the layout baked into a paragraph for the box it was laid out in */
+const PARAGRAPH_LAYOUT_STYLES = ['line-height', 'margin-top', 'position', 'top', 'left']
+
+/**
+ * Chromium copies a run of text as a bare styled span, without what makes a field one.
+ * A selection that holds a field is copied as the editor's own nodes, so the paste is the
+ * field again: the content of one paragraph as it stands, several as paragraphs of their
+ * own. Null leaves the copy to the browser.
+ */
+export function fieldSelectionMarkup(root: HTMLElement): { html: string; text: string } | null {
+  const sel = window.getSelection()
+  const range = sel?.rangeCount ? sel.getRangeAt(0) : null
+  if (!range || range.collapsed || !root.contains(range.commonAncestorContainer)) return null
+  const holder = document.createElement('div')
+  holder.appendChild(range.cloneContents())
+  if (!holder.querySelector('[data-field]')) return null
+  const paragraphs = [...holder.querySelectorAll<HTMLElement>('[data-src-para]')]
+  if (paragraphs.length === 1) paragraphs[0]!.replaceWith(...paragraphs[0]!.childNodes)
+  holder.querySelectorAll('[data-layout-fragment]').forEach(releaseFragment)
+  // where it is pasted, the run a number names is another run
+  holder.querySelectorAll('[data-src-run]').forEach((el) => el.removeAttribute('data-src-run'))
+  if (paragraphs.length < 2) return { html: holder.innerHTML, text: holder.textContent ?? '' }
+  // and so is the paragraph: each is a new one where it lands, laid out there
+  const lines: string[] = []
+  let beside = false
+  for (const node of holder.childNodes) {
+    const paragraph = paragraphs.includes(node as HTMLElement)
+    if (paragraph || !beside) lines.push(node.textContent ?? '')
+    else lines[lines.length - 1] += node.textContent ?? ''
+    beside = !paragraph
+  }
+  for (const paragraph of paragraphs) {
+    paragraph.removeAttribute('data-src-para')
+    for (const name of PARAGRAPH_LAYOUT_STYLES) paragraph.style.removeProperty(name)
+  }
+  return { html: holder.innerHTML, text: lines.join('\n') }
 }
 
 /** Release only the fragments an edit touches (the given target ranges plus the current
@@ -1077,8 +1118,8 @@ export function TextEditOverlay({
         minWidth: growW && !vertText ? box.w : undefined,
         height: growH && !vertText ? 'auto' : box.h,
         minHeight: growH && !vertText ? box.h : undefined,
-        // Rotation only — the canvas counter-flips text in flipped shapes (NodeBody), so the editor must not mirror
-        transform: `rotate(${box.rotationDeg ?? 0}deg)`,
+        // never mirrored: text in a flipped shape is not (NodeBody); a vertical flip turns it half-way round
+        transform: `rotate(${(box.rotationDeg ?? 0) + (box.flipV ? 180 : 0)}deg)`,
         transformOrigin: 'center center',
         zIndex: 20,
         display: 'flex',
@@ -1118,6 +1159,21 @@ export function TextEditOverlay({
           const to = e.relatedTarget instanceof HTMLElement ? e.relatedTarget : null
           if (to?.closest('[data-keep-edit]')) return
           commit()
+        }}
+        onCopy={(e) => {
+          const picked = fieldSelectionMarkup(e.currentTarget)
+          if (!picked) return
+          e.preventDefault()
+          e.clipboardData.setData('text/html', picked.html)
+          e.clipboardData.setData('text/plain', picked.text)
+        }}
+        onCut={(e) => {
+          const picked = fieldSelectionMarkup(e.currentTarget)
+          if (!picked) return
+          e.preventDefault()
+          e.clipboardData.setData('text/html', picked.html)
+          e.clipboardData.setData('text/plain', picked.text)
+          document.execCommand('delete')
         }}
         onDoubleClick={(e) => {
           const unit = (e.target as HTMLElement).closest<HTMLElement>('[data-equation]')
@@ -1274,6 +1330,7 @@ function sameRunFormat(a: EditRun, b: EditRun): boolean {
     a.fontSize === b.fontSize &&
     a.fontFamily === b.fontFamily &&
     a.color === b.color &&
+    JSON.stringify(a.colorScheme) === JSON.stringify(b.colorScheme) &&
     a.cap === b.cap &&
     a.letterSpacing === b.letterSpacing &&
     a.kern === b.kern &&
@@ -1369,6 +1426,7 @@ export function extractParagraphs(root: HTMLElement, norm: number): EditParagrap
           ...(inherited.fontSize != null ? { fontSize: inherited.fontSize } : {}),
           ...(inherited.fontFamily ? { fontFamily: inherited.fontFamily } : {}),
           ...(inherited.color ? { color: inherited.color } : {}),
+          ...(inherited.colorScheme ? { colorScheme: inherited.colorScheme } : {}),
           ...(inherited.srcRun != null ? { srcRun: inherited.srcRun } : {}),
           ...(inherited.cap ? { cap: inherited.cap } : {}),
           ...(inherited.letterSpacing != null ? { letterSpacing: inherited.letterSpacing } : {}),
@@ -1519,6 +1577,15 @@ export function extractParagraphs(root: HTMLElement, norm: number): EditParagrap
       if (Number.isNaN(offset)) delete next.baselinePct
     }
     if (style.color) next.color = rgbToHex(style.color)
+    // the theme link holds only while the text still shows the shade it was picked as
+    const pick = el.dataset?.colorScheme
+    if (pick != null) {
+      const { hex, ...theme } = JSON.parse(pick) as NonNullable<EditRun['colorScheme']> & {
+        hex: string
+      }
+      if (next.color?.toUpperCase() === hex.toUpperCase()) next.colorScheme = theme
+      else delete next.colorScheme
+    } else if (style.color) delete next.colorScheme
     if (style.fontSize) {
       const shown = parseFloat(style.fontSize)
       const px = el.dataset?.scriptSize === style.fontSize ? shown / SCRIPT_SIZE_RATIO : shown
@@ -1567,7 +1634,12 @@ export function extractParagraphs(root: HTMLElement, norm: number): EditParagrap
       for (const child of Array.from(el.childNodes)) walk(child, next)
       const parts = cur.splice(at)
       if (parts.length)
-        cur.push({ ...parts[0]!, text: parts.map((r) => r.text).join(''), field: fieldType })
+        cur.push({
+          ...parts[0]!,
+          text: parts.map((r) => r.text).join(''),
+          field: fieldType,
+          ...(el.dataset.fieldId ? { fieldId: el.dataset.fieldId } : {}),
+        })
       return
     }
     for (const child of Array.from(el.childNodes)) walk(child, next)
@@ -2084,6 +2156,20 @@ export function applySelectionRunMarks(marks: RunMarks): boolean {
   }
   if (hit) saveEditSelection()
   return hit
+}
+
+/** Tag the selection, just recoloured by foreColor, with the theme colour it was picked as. */
+export function markSelectionColorScheme(hex: string, theme: ThemeColorPick): void {
+  const sel = window.getSelection()
+  const range = sel?.rangeCount ? sel.getRangeAt(0) : null
+  if (!range || range.collapsed || !editorRootOf(range)) return
+  const tag = JSON.stringify({ hex: hex.toUpperCase(), ...theme })
+  const spans = wrapRangeText(range, (span) => (span.dataset.colorScheme = tag))
+  if (!spans.length) return
+  spans.forEach((span) => releaseFragment(span.closest('[data-layout-fragment]')))
+  range.setStartBefore(spans[0]!)
+  range.setEndAfter(spans[spans.length - 1]!)
+  saveEditSelection()
 }
 
 /**

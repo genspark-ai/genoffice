@@ -4,12 +4,13 @@ import type { InsertKind, MasterViewKind, ReorderDirection, TextVert } from '../
 import type { ActionCtx } from '../action-context'
 import * as animationActions from '../animation-actions'
 import * as arrangeActions from '../arrange-actions'
+import { canGroupSelection } from '../group-members'
 import * as clipboardActions from '../clipboard-actions'
 import type { SlidesViewMode } from '../components/ribbon-shared'
 import { flushActiveEdit } from '../file-actions'
 import * as insertActions from '../insert-actions'
 import { CHART_GALLERY, SMARTART_GALLERY } from '../insert-presets'
-import { inEditorOverlay, inTextField } from '../keyboard-actions'
+import { inEditorOverlay, inTextField, typingSlideText } from '../keyboard-actions'
 import { ERASER_KINDS, type EraserKind } from '../ink-erase'
 import { actionButtonOf } from '../../shared/action-buttons'
 import * as model3dActions from '../model3d/actions'
@@ -21,6 +22,7 @@ import * as slideActions from '../slide-actions'
 import { convertSource, convertToSmartArt, isSmartArtLayout } from '../smartart-convert'
 import {
   canSmartArtAction,
+  canSmartArtBranch,
   changeLayoutChoices,
   canRecolorPictures,
   canRelayDiagram,
@@ -30,9 +32,8 @@ import {
   smartArtColorChoice,
   smartArtNodeAction,
   smartArtQuickStyle,
-  takesDirection,
 } from '../smartart-design'
-import type { SmartArtNodeAction } from '../../shared/ipc'
+import { SMARTART_BRANCHES, type SmartArtNodeAction } from '../../shared/ipc'
 import * as tableActions from '../table-actions'
 import { isTextAnchor, isTextVert, type TextAnchor } from '../text-direction'
 import { expandRange, wholeTable } from '../table-range'
@@ -58,6 +59,7 @@ const SMARTART_NODE_COMMANDS: ReadonlyArray<[CommandId, SmartArtNodeAction]> = [
 ]
 const SMARTART_DIAGRAM_COMMANDS: CommandId[] = [
   'smartart-text-pane',
+  'smartart-right-to-left',
   'smartart-layout',
   'smartart-colors',
   'smartart-recolor-pictures',
@@ -202,13 +204,16 @@ const onText = (run: (host: CommandHost, payload?: string) => void): Handler =>
     if (inEditor || (!inTextField() && ctx.selectedIds.length > 0)) run(host, payload)
   })
 
-// The chord typed into a field, the text editor or a crop stays there, as the key
-// handler's own ⌘↩ does; a click on the item starts the show like the ribbon button.
-// A source that is not known counts as the chord.
+// The chord typed into a field or a crop stays there, as the key handler's own ⌘↩
+// does; typed into the slide's text it starts the show once that text is committed.
+// A click on the item starts the show like the ribbon button. A source that is not
+// known counts as the chord.
 const playFrom =
   (fromStart: boolean): Handler =>
   (ctx, _host, _payload, viaKey) => {
-    if (viaKey !== false && (ctx.editing || inTextField() || ctx.cropTarget)) return
+    const typing = typingSlideText(ctx)
+    const held = ctx.cropTarget || (!typing && (ctx.editing || inTextField()))
+    if (viaKey !== false && held) return
     showActions.startSlideShow(ctx, fromStart)
   }
 
@@ -415,11 +420,21 @@ export const MENU_HANDLERS: Record<CommandId, Handler> = {
   'smartart-demote': onDeck((ctx) => void smartArtNodeAction(ctx, 'demote')),
   'smartart-right-to-left': onDeck((ctx) => {
     const diagram = diagramOf(ctx.selectedNode)
-    if (diagram && takesDirection(diagram))
+    if (diagram)
       void smartArtEdit(ctx, diagram.sourceId, { kind: 'direction', rtl: !diagram.smartArt.rtl })
   }),
   'smartart-move-before': onDeck((ctx) => void smartArtNodeAction(ctx, 'moveBefore')),
   'smartart-move-after': onDeck((ctx) => void smartArtNodeAction(ctx, 'moveAfter')),
+  'smartart-branch': onDeck((ctx, _host, payload) => {
+    const diagram = diagramOf(ctx.selectedNode)
+    const branch = SMARTART_BRANCHES.find((b) => b === payload)
+    if (diagram && branch && ctx.smartArtPick && canSmartArtBranch(diagram, ctx.smartArtPick))
+      void smartArtEdit(ctx, diagram.sourceId, {
+        kind: 'branch',
+        node: ctx.smartArtPick.path,
+        branch,
+      })
+  }),
   'smartart-layout': onDeck((ctx, _host, payload) => {
     const diagram = relayable(ctx)
     const def = changeLayoutChoices().find((d) => d.layout === payload)
@@ -673,10 +688,7 @@ export function checkedMenuCommands(ctx: ActionCtx): CommandId[] {
 
 /** the painter can be put down at any time, and picked up from one object that has animations */
 export const canPaintAnimation = (ctx: ActionCtx): boolean =>
-  !!ctx.animPainter ||
-  (ctx.selectedIds.length === 1 && ctx.animations.some((a) => a.sourceId === ctx.selectedIds[0]))
-
-const GROUPABLE: readonly string[] = ['text', 'shape', 'picture']
+  !!ctx.animPainter || animationActions.paintableAnimations(ctx).length > 0
 
 /**
  * The commands that would do nothing now, for the menu bar to grey out: an entry
@@ -703,14 +715,8 @@ export function disabledMenuCommands(ctx: ActionCtx): string[] {
     if (need && unmet[need]) disabled.add(id)
   }
   const nodes = ctx.slide?.nodes ?? []
-  const typeOf = (id: string) => nodes.find((n) => n.sourceId === id)?.type
   const lockedPick = ctx.selectedIds.some((id) => nodes.find((n) => n.sourceId === id)?.locked)
-  if (
-    picked < 2 ||
-    lockedPick ||
-    !ctx.selectedIds.every((id) => GROUPABLE.includes(typeOf(id) ?? ''))
-  )
-    disabled.add('group')
+  if (!canGroupSelection(ctx)) disabled.add('group')
   if (picked !== 1 || lockedPick || ctx.selectedNode?.type !== 'group') disabled.add('ungroup')
   if (
     !deck ||
@@ -740,8 +746,7 @@ export function disabledMenuCommands(ctx: ActionCtx): string[] {
       .add('smartart-recolor-pictures')
       .add('smartart-style')
       .add('smartart-reset')
-  if (!diagram || !canRelayDiagram(diagram) || !takesDirection(diagram))
-    disabled.add('smartart-right-to-left')
+  if (!canSmartArtBranch(diagram, ctx.smartArtPick)) disabled.add('smartart-branch')
   if (diagram && !canRecolorPictures(diagram)) disabled.add('smartart-recolor-pictures')
   if (ctx.selectedNode?.type !== 'picture') disabled.add('crop')
   if (!ctx.hasClipboard) disabled.add('paste-special')

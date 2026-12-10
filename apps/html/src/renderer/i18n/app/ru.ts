@@ -177,4 +177,6 @@ export const ru = {
   presentInTab: 'В этой вкладке',
   presentFullscreen: 'Во весь экран',
   presentNewTab: 'Новая вкладка',
+  base64Badge: '[данные Base64 · {size}]',
+  base64Tooltip: 'Данные Base64 (около {size})',
 } satisfies Record<keyof typeof zh, string>

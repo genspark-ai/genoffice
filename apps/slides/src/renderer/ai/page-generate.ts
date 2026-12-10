@@ -1,5 +1,7 @@
+import { applyPagePatch } from '@genoffice/pipelines/slides/page-patch'
 import {
   PAGE_TRUNCATED_ERROR,
+  pagePatchFollowUp,
   pageRejectedFollowUp,
   pageRepairFollowUp,
   pageTruncatedFollowUp,
@@ -12,7 +14,7 @@ export interface PageGenDeps {
   llm: (
     user: string,
   ) => Promise<{ ok: boolean; text?: string; error?: string; truncated?: boolean }>
-  /** Builds the spec the model wrote; a result with `issues` asks for one corrected spec */
+  /** Builds the spec the model wrote; a result with `issues` asks for a patch or a corrected spec */
   build: (specJson: string) => Promise<LocalPageResult>
   aborted?: () => boolean
   /** Wait before asking again after a request that failed outright (rate limit, overload, network): asked at once it mostly fails again */
@@ -36,23 +38,34 @@ export function pagePromptVariant(): PagePromptVariant {
 const MAX_REJECTED = 2
 
 /**
- * Writes one page in three requests at the most: the spec, one more when that
- * could not be used, one repair. A spec the builder rejects gets its error back once, and a
- * spec that builds with defects (dropped elements, text over text, a box past
- * the edge) gets them back once with the measured heights. The corrected page
- * replaces the first only when it has fewer defects, so the round cannot make
+ * Writes one page in four requests at the most: the spec, one more when that
+ * could not be used, a patch, a corrected spec. A spec the builder rejects gets
+ * its error back once. A spec that builds with defects gets them back with the
+ * measured heights: a few measured ones are first answered with the fields to
+ * change, and what a patch does not clear, or could never clear (dropped
+ * elements, many defects), with the whole spec written again. A later page
+ * replaces an earlier one only when it has fewer defects, so no round can make
  * a page worse or lose it. An answer that stopped at the output limit is not a
  * spec to correct: it is asked for again as that, and never built.
  */
 export async function generatePage(userMsg: string, deps: PageGenDeps): Promise<LocalPageResult> {
   let lastErr = ''
   let rejected = 0
-  let best: LocalPageResult | undefined
+  let best: { res: LocalPageResult; spec: string } | undefined
   let followUp = ''
+  let step: 'spec' | 'patch' | 'rewrite' = 'spec'
+  const rewriteOf = (from: { res: LocalPageResult; spec: string }) =>
+    pageRepairFollowUp(from.spec, from.res.issues ?? [], from.res.notes ?? [], deps.variant)
   while (rejected < MAX_REJECTED && !deps.aborted?.()) {
     const r = await deps.llm(userMsg + followUp)
     let res: LocalPageResult
+    let spec = r.text ?? ''
     if (r.truncated) {
+      if (best && step === 'patch') {
+        step = 'rewrite'
+        followUp = rewriteOf(best)
+        continue
+      }
       if (best) break
       rejected++
       lastErr = PAGE_TRUNCATED_ERROR
@@ -62,26 +75,39 @@ export async function generatePage(userMsg: string, deps: PageGenDeps): Promise<
     if (!r.ok || !r.text) {
       res = { ok: false, error: r.error ?? deps.emptyOutputError }
       // the request itself failed: give the service a moment before the one that replaces it
-      if (!best && rejected + 1 < MAX_REJECTED && deps.failedRequestDelayMs && !deps.aborted?.())
+      const another = best ? step === 'patch' : rejected + 1 < MAX_REJECTED
+      if (another && deps.failedRequestDelayMs && !deps.aborted?.())
         await new Promise((done) => setTimeout(done, deps.failedRequestDelayMs))
     } else {
+      const patched = best && step === 'patch' ? applyPagePatch(best.spec, r.text) : undefined
+      if (patched?.ok) spec = patched.spec
       try {
-        res = await deps.build(r.text)
+        res = patched && !patched.ok ? patched : await deps.build(spec)
       } catch (e) {
         res = { ok: false, error: e instanceof Error ? e.message : String(e) }
       }
     }
     if (!res.ok || !res.marker) {
+      if (best && step === 'patch') {
+        step = 'rewrite'
+        followUp = rewriteOf(best)
+        continue
+      }
       if (best) break
       rejected++
       lastErr = res.error ?? deps.unknownError
       followUp = pageRejectedFollowUp(lastErr)
       continue
     }
-    const repaired = best !== undefined
-    if (!best || (res.issues?.length ?? 0) < (best.issues?.length ?? 0)) best = res
-    if (repaired || !res.issues?.length) break
-    followUp = pageRepairFollowUp(r.text!, res.issues, res.notes ?? [], deps.variant)
+    if (!best || (res.issues?.length ?? 0) < (best.res.issues?.length ?? 0)) best = { res, spec }
+    if (!best.res.issues?.length || step === 'rewrite') break
+    if (step === 'spec' && res.patchFirst) {
+      step = 'patch'
+      followUp = pagePatchFollowUp(spec, res.issues ?? [], res.notes ?? [], deps.variant)
+    } else {
+      step = 'rewrite'
+      followUp = rewriteOf(best)
+    }
   }
-  return best ?? { ok: false, error: lastErr || deps.unknownError }
+  return best?.res ?? { ok: false, error: lastErr || deps.unknownError }
 }

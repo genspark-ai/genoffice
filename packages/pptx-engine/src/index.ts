@@ -19,7 +19,10 @@ import {
   parseDecorations,
   parseBackground,
   sliceGroupChildXmls,
+  unheldGroupBlocks,
   isMathChoiceBlock,
+  isMemberBlock,
+  isObjectBlock,
   CJK_RE,
   type ParseContext,
 } from './parse'
@@ -61,6 +64,7 @@ import {
   patchSlideTransitionXml,
   patchTextElementXml,
   rebuildTxBody,
+  keepFieldParagraphProps,
   readSlideAdvanceOnClickXml,
   readSlideAdvanceTimeXml,
   readSlideHiddenXml,
@@ -75,6 +79,12 @@ import {
   type SlideTransitionVariant,
   type StrokePatch,
 } from './generate'
+import {
+  LINKABLE_SCHEME_SLOTS,
+  schemeClrNodeXml,
+  themeShadeMods,
+  type SchemeColorSpec,
+} from './scheme-color'
 import {
   GLOW_SAT_MOD,
   has3dPatch,
@@ -95,15 +105,20 @@ import {
   addImageMediaAndRel,
   addSlideMediaRel,
   isSupportedImageExt,
+  deleteElement,
   type NewTableOptions,
 } from './insert'
 import { BLANK_SLIDE_XML } from './blank'
 import { escapeXmlAttr, hasContentTypeOverride, maxRelationshipIdNumber } from './xml-utils'
-import { elementSpid } from './animation'
+import { cNvPrIdsInXml, dropMediaEffects, elementSpid, pruneTimingForSpids } from './animation'
 import { stripStaleEmbeddedFonts } from './embedded-fonts'
-import { ensureCreationId, matchesElementRef } from './identity'
-import { listMasterParts, parseMasterPart } from './master-edit'
+import { placeConnectorsGluedTo, unglueConnectorsFrom } from './connector-follow'
+import { patchObjectBlock } from './member-block'
+import { canGroupElement, ensureCreationId, matchesElementRef } from './identity'
+import { isMasterPartPath, listMasterParts, parseMasterPart, partTheme } from './master-edit'
 import type {
+  EmuRect,
+  Fill,
   Paragraph,
   TextRun,
   PPrDirty,
@@ -114,6 +129,8 @@ import type {
   TextElement,
   ChartElement,
   GroupElement,
+  PictureElement,
+  PictureSrcRect,
   Stroke,
   Scene3D,
   ShadowEffect,
@@ -165,7 +182,12 @@ import {
 } from './slide-transfer'
 import { moveSlide } from './sections'
 import { MODEL3D_REL_TYPE, syncModel3dFrame } from './model3d'
-import { cleanupSupersededSlideResources, removePartWithOwnedResources } from './resource-cleanup'
+import { INK_REL_TYPE, syncInkFrame } from './ink'
+import {
+  cleanupDeletedElementResources,
+  cleanupSupersededSlideResources,
+  removePartWithOwnedResources,
+} from './resource-cleanup'
 import { foreignPictureSlots } from './dgm-foreign-pres'
 import { cloneDiagramPart, cloneSlideDiagramParts, diagramPaths } from './dgm-write'
 import {
@@ -216,11 +238,12 @@ export {
   setDiagramRecolorPictures,
   setDiagramQuickStyle,
   setDiagramLayout,
+  setDiagramNodeBranch,
   setDiagramNodeFormat,
   setDiagramRightToLeft,
   type DgmAccent,
 } from './dgm-edit'
-export { dgmLayoutTakesDirection } from './dgm-direction'
+export { DGM_BRANCH_CHOICES, type DgmBranchChoice } from './dgm-branch'
 export { DGM_COLOR_CHOICES, dgmColorChoice, type DgmColorChoice } from './dgm-colors'
 export { DGM_QUICK_STYLES, dgmQuickStyle, type DgmQuickStyle } from './dgm-quick-styles'
 export {
@@ -250,6 +273,7 @@ export {
   animClassOf,
   animDefaultDuration,
   isMediaEffect,
+  mediaCallSpids,
   buildTimingXml,
   DEFAULT_MOTION_PATH,
   elementSpid,
@@ -269,8 +293,22 @@ export {
   type AnimEffectKind,
   type AnimTrigger,
   type SlideAnimation,
+  lockedPathOrigins,
+  holdLockedPaths,
+  animTargets,
+  animTargetCentre,
+  type AnimTarget,
 } from './animation'
+export { animOptionSections, animVariantOf } from './anim-presets'
 export { PackageArchive, PPTX_ZIP_LIMITS, assertZipWithinLimits } from './zip'
+export {
+  connectionSiteForSide,
+  connectionSitePoints,
+  connectionSites,
+  findConnectionTarget,
+  type ConnectionSide,
+  type ConnectionTarget,
+} from './connection-sites'
 export {
   listEmbeddedFonts,
   eotToSfnt,
@@ -297,6 +335,7 @@ export {
   patchElementStroke,
   patchBodyPrAutofit,
   patchPictureSrcRect,
+  SRC_RECT_LIMIT,
   patchSlideAdvanceTimeXml,
   patchSlideBackgroundXml,
   patchSlideHiddenXml,
@@ -317,6 +356,13 @@ export {
   type SlideTransitionVariant,
   type StrokePatch,
 } from './generate'
+export {
+  LINKABLE_SCHEME_SLOTS,
+  schemeClrNodeXml,
+  schemeFillXml,
+  themeShadeMods,
+  type SchemeColorSpec,
+} from './scheme-color'
 export {
   addElement,
   addPicture,
@@ -352,6 +398,7 @@ export {
   type BuiltinTableStyle,
 } from './table-style'
 export {
+  canGroupElement,
   elementCNvPrId,
   elementDurableId,
   ensureCreationId,
@@ -419,7 +466,7 @@ export {
   type MasterTextStyles,
 } from './placeholder'
 export { resolveFontRef } from './theme'
-import { applyColorMods } from './color'
+import { applyColorMods, hexLuminance, resolveColorNode } from './color'
 export { resolveColorNode, applyColorMods } from './color'
 export {
   parseChartXml,
@@ -512,19 +559,32 @@ export {
   readModel3dRotation,
   type Model3dRotation,
 } from './model3d'
+export {
+  INK_REL_TYPE,
+  INKML_CONTENT_TYPE,
+  INK_BRUSHES,
+  decodeInkTrace,
+  parseInkml,
+  inkGeometry,
+  inkPartGeometry,
+  type InkStrokeInput,
+} from './ink'
 export { glbBounds, type GlbBounds } from './glb-bounds'
 export {
   addMedia,
   addModel3d,
+  addInk,
   setModel3dView,
   model3dPartOf,
   solidPng,
   type NewMediaOptions,
   type NewModel3dOptions,
+  type NewInkOptions,
 } from './media-insert'
 export {
   addOleObject,
   blankOlePackage,
+  findOleObject,
   isOlePackageExt,
   oleShowsContent,
   readOlePackage,
@@ -856,6 +916,7 @@ export function parseSlideFromArchive(archive: PackageArchive, slidePath: string
   const vmlPreviews = new Map<string, string>()
   const hlinkRels = new Map<string, string>()
   const model3dRels = new Map<string, string>()
+  const inkParts = new Map<string, string>()
   let slideOrder: string[] | undefined
   for (const rel of rels.values()) {
     if (rel.type.endsWith('/hyperlink')) {
@@ -896,6 +957,9 @@ export function parseSlideFromArchive(archive: PackageArchive, slidePath: string
       })
     } else if (rel.type === MODEL3D_REL_TYPE) {
       model3dRels.set(rel.id, resolveTarget(slidePath, rel.target))
+    } else if (rel.type === INK_REL_TYPE && rel.targetMode !== 'External') {
+      const xml = archive.readText(resolveTarget(slidePath, rel.target))
+      if (xml) inkParts.set(rel.id, xml)
     } else if (rel.type.endsWith('/vmlDrawing')) {
       // Legacy OLE previews: v:shape (matched by oleObj spid) → v:imagedata → the VML part's own image rel
       const vmlPath = resolveTarget(slidePath, rel.target)
@@ -954,6 +1018,7 @@ export function parseSlideFromArchive(archive: PackageArchive, slidePath: string
   if (hlinkRels.size) ctx.hlinkRels = hlinkRels
   if (avRels.size) ctx.avRels = avRels
   if (model3dRels.size) ctx.model3dRels = model3dRels
+  if (inkParts.size) ctx.inkParts = inkParts
   if (diagramDrawings.size) ctx.diagramDrawings = diagramDrawings
   if (diagramDatas.size) ctx.diagramDatas = diagramDatas
   if (diagramMediaRels.size) ctx.diagramMediaRels = diagramMediaRels
@@ -1421,8 +1486,8 @@ function refreshMathFallback(xml: string): string {
   return wrapped.startsWith('<mc:') ? wrapped : xml
 }
 
-/** Patch a group member's bytes; a member wrapped for its equation is patched in its Choice. */
-function patchMemberSlice(xml: string, patch: (xml: string) => string): string {
+function patchMemberSlice(xml: string, patch: (xml: string) => string, el?: SlideElement): string {
+  if (el && isObjectBlock(xml) && !isMathChoiceBlock(xml)) return patchObjectBlock(xml, el, patch)
   if (!isMathChoiceBlock(xml)) return wrapMathAnchor(patch(xml))
   const choice = alternateContentBranches(xml)?.find((b) => !b.fallback && b.tag === 'p:sp')
   if (!choice) return xml
@@ -1471,6 +1536,7 @@ export function patchedElementXml(el: SlideElement): string {
     xml = patchAnchorXml(el, xml, (x) => patchElementXfrm(el, x), true)
     // PowerPoint shows a model's Choice, while the editor moves its Fallback picture
     if (el.type === 'picture' && el.model3d) xml = syncModel3dFrame(xml)
+    if (el.type === 'picture' && el.ink) xml = syncInkFrame(xml, el.transform, el.ink.pad)
   }
   if (el.dirtyFill && (el.type === 'text' || el.type === 'shape')) {
     const fill = (el as TextElement).fill
@@ -1777,6 +1843,7 @@ export function setShapePresetGeometry(slide: Slide, elementId: string, prst: st
   delete shape.adjust
   delete shape.customGeometry
   slide.structureDirty = true
+  unglueConnectorsFrom(slide, elementSpid(el))
   return true
 }
 
@@ -1786,35 +1853,40 @@ export function setShapePresetGeometry(slide: Slide, elementId: string, prst: st
  * the path space (callers pass the element extents so points are EMU). The
  * model's customGeometry is re-parsed from the written XML so the render matches
  * a reopen byte for byte. Byte surgery baked directly into originalXml.
+ * A picture takes the path as the outline it is clipped to, with `srcRect` as
+ * its crop when given.
  */
 export function setShapeCustomGeometry(
   slide: Slide,
   elementId: string,
   geom: CustGeomPath,
+  srcRect?: PictureSrcRect | null,
 ): boolean {
   if (!validCustGeomPath(geom)) return false
   const el = slide.elements.find((e) => e.id === elementId)
-  if (!el || (el.type !== 'text' && el.type !== 'shape')) return false
+  if (!el || (el.type !== 'text' && el.type !== 'shape' && el.type !== 'picture')) return false
+  if (el.type === 'picture' && srcRect !== undefined) {
+    el.srcRect = cropOrNone(srcRect)
+    el.dirtySrcRect = true
+  }
   const xml = swapGeometryXml(patchedElementXml(el), custGeomXml(geom))
   if (xml == null) return false
-  el.dirty = el.dirtyTransform = el.dirtyFill = el.dirtyStroke = false
+  el.dirty = el.dirtyTransform = el.dirtyFill = el.dirtyStroke = el.dirtySrcRect = false
   el.dirtyPPr = undefined
   el.anchor.originalXml = xml
-  applyCustomGeometryModel(el as TextElement, xml)
+  applyCustomGeometryModel(el, xml)
   slide.structureDirty = true
   return true
 }
 
-/**
- * Copy of a shape with the same formatting but no text and no placeholder link,
- * inserted directly above the source in z-order (Merge Shapes > Fragment pieces).
- */
-export function duplicateShapeAbove(slide: Slide, elementId: string): TextElement | null {
-  const idx = slide.elements.findIndex((e) => e.id === elementId)
-  const el = slide.elements[idx]
-  if (!el || (el.type !== 'text' && el.type !== 'shape')) return null
-  const nvId = nextCNvPrId(slide)
-  const xml = patchedElementXml(el)
+/** The crop as the model holds it: a crop of nothing is no crop, as a reopened file has it. */
+function cropOrNone(rect: PictureSrcRect | null): PictureSrcRect | undefined {
+  return rect && (rect.l || rect.t || rect.r || rect.b) ? rect : undefined
+}
+
+/** A shape's or picture's bytes as a copy of it: its own id, no text and no placeholder link. */
+function copyShapeXml(xml: string, nvId: number): string {
+  return xml
     .replace(
       /(<p:cNvPr\s[^>]*\bid=["'])\d+(["'])/,
       (_m, pre: string, post: string) => `${pre}${nvId}${post}`,
@@ -1826,26 +1898,47 @@ export function duplicateShapeAbove(slide: Slide, elementId: string): TextElemen
     )
     .replace(/<p:ph\b[^>]*(?:\/>|>[\s\S]*?<\/p:ph>)/, '')
     .replace(/<a:p>[\s\S]*<\/a:p>/, '<a:p/>')
-  const copy = structuredClone(el) as TextElement
+}
+
+/**
+ * Copy of a shape or picture with the same formatting but no text and no placeholder
+ * link, inserted directly above the source in z-order (Merge Shapes > Fragment pieces).
+ */
+export function duplicateShapeAbove(
+  slide: Slide,
+  elementId: string,
+): TextElement | PictureElement | null {
+  const idx = slide.elements.findIndex((e) => e.id === elementId)
+  const el = slide.elements[idx]
+  if (!el || (el.type !== 'text' && el.type !== 'shape' && el.type !== 'picture')) return null
+  const nvId = nextCNvPrId(slide)
+  const copy = structuredClone(el)
   copy.id = `spdup_${nvId}_${Date.now().toString(36)}`
-  copy.anchor = { spIndex: idx + 1, originalXml: xml, range: [0, 0] }
+  copy.anchor = {
+    spIndex: idx + 1,
+    originalXml: copyShapeXml(patchedElementXml(el), nvId),
+    range: [0, 0],
+  }
   copy.dirty = copy.dirtyTransform = copy.dirtyFill = copy.dirtyStroke = false
+  copy.dirtySrcRect = false
   copy.dirtyPPr = undefined
   delete copy.placeholder
   delete copy.connection
   if (copy.nvId !== undefined) copy.nvId = String(nvId)
-  if (copy.text) copy.text = { ...copy.text, paragraphs: [{ runs: [{ text: '' }] }] }
+  if (copy.type !== 'picture' && copy.text) {
+    copy.text = { ...copy.text, paragraphs: [{ runs: [{ text: '' }] }] }
+  }
   ensureCreationId(copy)
   slide.elements.splice(idx + 1, 0, copy)
   slide.structureDirty = true
   return copy
 }
 
-function applyCustomGeometryModel(shape: TextElement, xml: string): void {
+function applyCustomGeometryModel(shape: TextElement | PictureElement, xml: string): void {
   const { cx, cy } = shape.transform.offset
   delete shape.presetGeometry
   delete shape.adjust
-  delete shape.noGeometry
+  if (shape.type !== 'picture') delete shape.noGeometry
   shape.customGeometry = parseCustGeom(xml, cx, cy)
 }
 
@@ -2369,6 +2462,61 @@ function mirrorEffects(el: SlideElement, patch: EffectsPatch): void {
   }
 }
 
+/** A theme-linked solid fill: written as a schemeClr node, shown as the slide's theme resolves it. */
+export type SchemeFillPatch = SchemeColorSpec
+
+/** The #RRGGBB a theme pick shows on this slide: its slot through the colour map, then the shade. */
+export function resolveSchemePick(
+  archive: PackageArchive,
+  slide: Slide,
+  spec: SchemeColorSpec,
+): string {
+  schemeClrNodeXml(spec)
+  const theme = isMasterPartPath(slide.path)
+    ? partTheme(archive, slide.path)
+    : slideThemeContext(archive, slide.path, archive.readText(slide.path) ?? '').theme
+  const mod = (v: number | undefined) => (v === undefined ? undefined : { '@_val': String(v) })
+  const hex = resolveColorNode(
+    {
+      'a:schemeClr': {
+        '@_val': spec.scheme,
+        'a:lumMod': mod(spec.lumMod),
+        'a:lumOff': mod(spec.lumOff),
+      },
+    },
+    theme,
+  )
+  if (!hex) throw new Error(`the theme of this slide has no colour for "${spec.scheme}"`)
+  return hex.slice(0, 7).toUpperCase()
+}
+
+export interface ThemePaletteCell extends SchemeColorSpec {
+  /** #RRGGBB the cell shows on this slide */
+  hex: string
+}
+
+/** PowerPoint's theme colour grid for this slide: the ten slots, then five shade rows. */
+export function themePalette(archive: PackageArchive, slide: Slide): ThemePaletteCell[][] {
+  const base = LINKABLE_SCHEME_SLOTS.map((scheme) => ({
+    scheme,
+    hex: resolveSchemePick(archive, slide, { scheme }),
+  }))
+  const shades = base.map((b) => themeShadeMods(hexLuminance(b.hex)))
+  return [
+    base,
+    ...[0, 1, 2, 3, 4].map((row) =>
+      base.map((b, col) => {
+        const spec = { scheme: b.scheme, ...shades[col]![row] }
+        return { ...spec, hex: resolveSchemePick(archive, slide, spec) }
+      }),
+    ),
+  ]
+}
+
+export function isSchemeFillPatch(fill: unknown): fill is SchemeFillPatch {
+  return typeof fill === 'object' && fill !== null && 'scheme' in fill
+}
+
 /**
  * Shape fill (top-level or one-level group child). The XML patch is baked into
  * the owning fragment so a dropped picture fill can immediately release its
@@ -2378,7 +2526,7 @@ export function setElementFill(
   opened: OpenedPptx,
   slide: Slide,
   elementId: string,
-  fill: string | GradientFillPatch,
+  fill: string | GradientFillPatch | SchemeFillPatch,
   opts: { groupId?: string } = {},
 ): boolean {
   let grp: GroupElement | undefined
@@ -2398,8 +2546,16 @@ export function setElementFill(
     if (!el || (el.type !== 'text' && el.type !== 'shape')) return false
   }
 
-  const model =
-    typeof fill === 'string'
+  // A theme-linked pick writes a schemeClr (refused up front when the slot or a
+  // modifier is out of range); every other pick writes what it always did.
+  const patch: FillPatch = isSchemeFillPatch(fill) ? { schemeClrXml: schemeClrNodeXml(fill) } : fill
+  const prev = ((child ?? el) as TextElement | undefined)?.fill
+  // the written node keeps the alpha of a solid fill it replaces, so the model does too
+  const keptAlpha =
+    prev?.type === 'solid' && /^#[0-9a-f]{8}$/i.test(prev.color) ? prev.color.slice(7) : ''
+  const model = isSchemeFillPatch(fill)
+    ? { type: 'solid' as const, color: resolveSchemePick(opened.archive, slide, fill) + keptAlpha }
+    : typeof fill === 'string'
       ? fill === 'none'
         ? { type: 'none' as const }
         : { type: 'solid' as const, color: fill }
@@ -2415,13 +2571,13 @@ export function setElementFill(
         })()
   const previousXml = patchSlideXml(slide)
   if (grp && child) {
-    if (!patchGroupChildXml(grp, child, (xml) => patchElementFill(xml, fill))) return false
+    if (!patchGroupChildXml(grp, child, (xml) => patchElementFill(xml, patch))) return false
     ;(child as TextElement).fill = model
   } else if (el) {
     el.anchor.originalXml = patchAnchorXml(
       el,
       patchedElementXml(el),
-      (x) => patchElementFill(x, fill),
+      (x) => patchElementFill(x, patch),
       true,
     )
     ;(el as TextElement).fill = model
@@ -2804,7 +2960,15 @@ export function replacePictureBytes(
   sourceId: string,
   bytes: Uint8Array,
   ext: string,
-  opts?: { keepSrcRect?: boolean; groupId?: string },
+  opts?: {
+    keepSrcRect?: boolean
+    groupId?: string
+    /**
+     * The new image is the old one resampled: its image effects stay, with the picture
+     * they are worked out from left as it is ('keep') or swapped for these bytes.
+     */
+    layer?: 'keep' | { bytes: Uint8Array; ext: string }
+  },
 ): boolean {
   const member = opts?.groupId ? findGroupMember(slide, opts.groupId, sourceId) : null
   const el = opts?.groupId
@@ -2828,7 +2992,16 @@ export function replacePictureBytes(
   const previousXml = patchSlideXml(slide)
   const added = addImageMediaAndRel(opened, slide, bytes, ext)
   if (!added) return false
-  const retarget = (xml: string): string => retargetPictureBlip(xml, added.rid, !!pic.model3d, opts)
+  const layer =
+    opts?.layer && opts.layer !== 'keep'
+      ? addImageMediaAndRel(opened, slide, opts.layer.bytes, opts.layer.ext)
+      : null
+  if (opts?.layer && opts.layer !== 'keep' && !layer) return false
+  const retarget = (xml: string): string =>
+    retargetPictureBlip(xml, added.rid, !!pic.model3d, {
+      ...(opts?.keepSrcRect ? { keepSrcRect: true } : {}),
+      ...(opts?.layer ? { layer: layer?.rid ?? 'keep' } : {}),
+    })
   if (member) {
     if (!patchGroupMemberXml(member.grp, member.chain, retarget)) return false
   } else {
@@ -2837,13 +3010,189 @@ export function replacePictureBytes(
     el.dirtyPPr = undefined
     el.anchor.originalXml = retarget(current)
   }
-  delete pic.layerRef
-  delete pic.layerBurnt
-  delete pic.imgEffects
+  if (layer) pic.layerRef = layer.mediaPath
+  else if (!opts?.layer) {
+    delete pic.layerRef
+    delete pic.layerBurnt
+    delete pic.imgEffects
+  }
   if (pic.lum && !/<a:lum\b/.test(retarget(current))) delete pic.lum
   if (!opts?.keepSrcRect) delete pic.srcRect
   pic.mediaRef = added.mediaPath
   delete pic.dataUrl // the media resolver re-derives it from the new mediaRef
+  slide.structureDirty = true
+  cleanupSupersededSlideResources(opened, slide, previousXml, patchSlideXml(slide))
+  return true
+}
+
+const OWN_FILL_BLIP =
+  /(<p:spPr\b[^>]*>(?:(?!<\/p:spPr>)[\s\S])*?<a:blipFill\b[^>]*>\s*<a:blip\b[^>]*?\br:embed=")([^"]*)"/
+
+function fillPictureXml(
+  slide: Pick<Slide, 'elements'>,
+  elementId: string,
+  groupId?: string,
+): { el: SlideElement; member: ReturnType<typeof findGroupMember>; xml: string } | null {
+  const member = groupId ? findGroupMember(slide as Slide, groupId, elementId) : null
+  const el = groupId ? member?.chain.at(-1) : slide.elements.find((e) => e.id === elementId)
+  if (!el || (el.type !== 'shape' && el.type !== 'text') || el.fill?.type !== 'image') return null
+  const xml = member
+    ? member.chain.reduce<string | undefined>(
+        (x, c) =>
+          x === undefined
+            ? undefined
+            : groupChildSlices(x).find((sl) => sl.nvId != null && sl.nvId === c.nvId)?.xml,
+        member.grp.anchor.originalXml,
+      )
+    : patchedElementXml(el)
+  return xml !== undefined && OWN_FILL_BLIP.test(xml) ? { el, member, xml } : null
+}
+
+/**
+ * The picture fill a shape carries in its own bytes (one it inherits is its owner's),
+ * with the crop written on it. Null for any other fill.
+ */
+export function ownPictureFill(
+  slide: Pick<Slide, 'elements'>,
+  elementId: string,
+  groupId?: string,
+): { srcRect?: PictureSrcRect } | null {
+  const found = fillPictureXml(slide, elementId, groupId)
+  if (!found) return null
+  return fillCrop(/<a:blipFill\b[\s\S]*?<\/a:blipFill>/.exec(found.xml)?.[0] ?? '')
+}
+
+function fillCrop(fill: string): { srcRect?: PictureSrcRect } {
+  const tag = /<a:srcRect\b[^>]*>/.exec(fill)?.[0]
+  if (!tag) return {}
+  const side = (k: string): number =>
+    (parseInt(new RegExp(`\\b${k}="(-?\\d+)"`).exec(tag)?.[1] ?? '0', 10) || 0) / 100000
+  const srcRect = { l: side('l'), t: side('t'), r: side('r'), b: side('b') }
+  return srcRect.l || srcRect.t || srcRect.r || srcRect.b ? { srcRect } : {}
+}
+
+/** A tile is laid at the image's pixel size times sx/sy: fewer pixels take a larger scale to tile as before. */
+function scaleTileXml(fill: string, by: { x: number; y: number }): string {
+  return fill.replace(/<a:tile\b[^>]*>/, (tag) => {
+    const set = (t: string, name: string, k: number): string => {
+      const m = new RegExp(`\\b${name}="(-?\\d+)"`).exec(t)
+      const v = Math.round((m ? parseInt(m[1]!, 10) : 100000) * k)
+      return m
+        ? t.replace(m[0], `${name}="${v}"`)
+        : t.replace(/^<a:tile\b/, `<a:tile ${name}="${v}"`)
+    }
+    return set(set(tag, 'sx', by.x), 'sy', by.y)
+  })
+}
+
+function scaleTileFill<F extends Fill | undefined>(fill: F, by: { x: number; y: number }): F {
+  if (fill?.type !== 'image' || fill.mode !== 'tile') return fill
+  const t = fill.tile ?? { tx: 0, ty: 0, sx: 1, sy: 1, algn: 'tl' }
+  const k = (v: number, f: number): number => Math.round(v * 100000 * f) / 100000
+  return { ...fill, tile: { ...t, sx: k(t.sx, by.x), sy: k(t.sy, by.y) } }
+}
+
+/** `xml` with the blip at `blipEnd` pointed at `rid`, its link dropped, and its tile rescaled */
+function retargetFillBlip(
+  xml: string,
+  blipEnd: number,
+  rid: string,
+  tileScale?: { x: number; y: number },
+): string {
+  const start = xml.lastIndexOf('<a:blip', blipEnd)
+  const end = xml.indexOf('>', start) + 1
+  // a link left beside the embed would have PowerPoint read the old file again
+  const tag = xml
+    .slice(start, end)
+    .replace(/\br:embed="[^"]*"/, `r:embed="${rid}"`)
+    .replace(/\s+r:link="[^"]*"/, '')
+  const close = xml.indexOf('</a:blipFill>', end)
+  const rest =
+    tileScale && close >= 0
+      ? scaleTileXml(xml.slice(end, close), tileScale) + xml.slice(close)
+      : xml.slice(end)
+  return xml.slice(0, start) + tag + rest
+}
+
+/**
+ * Swap the image of a shape's picture fill for new bytes of the same picture (a
+ * resample): only the part it points at changes, so the way the fill is laid in the
+ * shape, its crop and its recolouring stay as written.
+ */
+export function replaceFillPictureBytes(
+  opened: OpenedPptx,
+  slide: Slide,
+  elementId: string,
+  bytes: Uint8Array,
+  ext: string,
+  opts?: { groupId?: string; tileScale?: { x: number; y: number } },
+): boolean {
+  const found = fillPictureXml(slide, elementId, opts?.groupId)
+  if (!found) return false
+  const { el, member } = found
+  const previousXml = patchSlideXml(slide)
+  const added = addImageMediaAndRel(opened, slide, bytes, ext)
+  if (!added) return false
+  const retarget = (xml: string): string => {
+    const at = OWN_FILL_BLIP.exec(xml)
+    return at ? retargetFillBlip(xml, at.index + at[0].length, added.rid, opts?.tileScale) : xml
+  }
+  if (member) {
+    if (!patchGroupMemberXml(member.grp, member.chain, retarget)) return false
+  } else {
+    const xml = patchAnchorXml(el, found.xml, retarget, true)
+    el.dirty = el.dirtyTransform = el.dirtyFill = el.dirtyStroke = false
+    el.dirtyPPr = undefined
+    el.anchor.originalXml = xml
+  }
+  const shape = el as TextElement
+  if (shape.fill?.type === 'image') {
+    const fill = { ...shape.fill, mediaRef: added.mediaPath }
+    shape.fill = opts?.tileScale ? scaleTileFill(fill, opts.tileScale) : fill
+  }
+  slide.structureDirty = true
+  cleanupSupersededSlideResources(opened, slide, previousXml, patchSlideXml(slide))
+  return true
+}
+
+const OWN_BG_BLIP =
+  /<p:bg\b[^>]*>\s*<p:bgPr\b[^>]*>\s*<a:blipFill\b[^>]*>\s*<a:blip\b[^>]*?\br:embed="[^"]*"/
+
+/**
+ * The picture a slide, layout or master carries as its own background (one it inherits
+ * is its owner's), with the crop written on it. Null for any other background.
+ */
+export function ownBackgroundPicture(
+  slide: Pick<Slide, 'bodyPrefix' | 'background'>,
+): { srcRect?: PictureSrcRect } | null {
+  if (slide.background?.type !== 'image') return null
+  const at = OWN_BG_BLIP.exec(slide.bodyPrefix)
+  if (!at) return null
+  const end = slide.bodyPrefix.indexOf('</a:blipFill>', at.index)
+  return fillCrop(slide.bodyPrefix.slice(at.index, end < 0 ? undefined : end))
+}
+
+/** `replaceFillPictureBytes` for the picture of the page's own background. */
+export function replaceBackgroundPictureBytes(
+  opened: OpenedPptx,
+  slide: Slide,
+  bytes: Uint8Array,
+  ext: string,
+  opts?: { tileScale?: { x: number; y: number } },
+): boolean {
+  if (!ownBackgroundPicture(slide)) return false
+  const previousXml = patchSlideXml(slide)
+  const added = addImageMediaAndRel(opened, slide, bytes, ext)
+  if (!added) return false
+  const at = OWN_BG_BLIP.exec(slide.bodyPrefix)!
+  slide.bodyPrefix = retargetFillBlip(
+    slide.bodyPrefix,
+    at.index + at[0].length,
+    added.rid,
+    opts?.tileScale,
+  )
+  const fill = { ...(slide.background as Fill & { type: 'image' }), mediaRef: added.mediaPath }
+  slide.background = opts?.tileScale ? scaleTileFill(fill, opts.tileScale) : fill
   slide.structureDirty = true
   cleanupSupersededSlideResources(opened, slide, previousXml, patchSlideXml(slide))
   return true
@@ -2854,7 +3203,7 @@ function retargetPictureBlip(
   source: string,
   rid: string,
   model3d: boolean,
-  opts?: { keepSrcRect?: boolean },
+  opts?: { keepSrcRect?: boolean; layer?: string },
 ): string {
   let xml = source
   const blip = /<a:blip\b[^>]*\/?>/.exec(xml)
@@ -2878,13 +3227,23 @@ function retargetPictureBlip(
   xml = xml
     .replace(/<a:ext\b[^>]*>\s*<\w+:svgBlip\b[\s\S]*?<\/a:ext>/, '')
     .replace(/<a:extLst>\s*<\/a:extLst>/, '')
-  // the layer and its effects belong to the image that is leaving
-  xml = xml
-    .replace(
-      /<a:ext\b[^>]*\buri="\{(?:BEBA8EAE-BF5A-486C-A8C5-ECC9F3942E4B|6F8B7C1E-52D4-4B0A-9C3E-1D2F3A4B5C6D)\}"[^>]*>[\s\S]*?<\/a:ext>/g,
-      '',
-    )
-    .replace(/<a:extLst>\s*<\/a:extLst>/, '')
+  if (opts?.layer) {
+    // the part the model reads the layer from: this app's extension, else the imgProps layer
+    const own = /<go:original\b[^>]*\br:embed="/.test(xml)
+    if (opts.layer !== 'keep')
+      xml = xml.replace(
+        own ? /(<go:original\b[^>]*\br:embed=")[^"]*"/ : /(<a14:imgLayer\b[^>]*\br:embed=")[^"]*"/,
+        `$1${opts.layer}"`,
+      )
+  } else {
+    // the layer and its effects belong to the image that is leaving
+    xml = xml
+      .replace(
+        /<a:ext\b[^>]*\buri="\{(?:BEBA8EAE-BF5A-486C-A8C5-ECC9F3942E4B|6F8B7C1E-52D4-4B0A-9C3E-1D2F3A4B5C6D)\}"[^>]*>[\s\S]*?<\/a:ext>/g,
+        '',
+      )
+      .replace(/<a:extLst>\s*<\/a:extLst>/, '')
+  }
   if (!opts?.keepSrcRect)
     xml = xml.replace(/<a:srcRect\b[^>]*\/>|<a:srcRect\b[^>]*>[\s\S]*?<\/a:srcRect>/, '')
   return xml
@@ -3544,54 +3903,6 @@ export function materializeSlide(opened: OpenedPptx, slideIndex: number): Slide 
 
 // ── Connector move-following ────────────────────────────────────────────
 
-export type ConnectionSide = 'top' | 'left' | 'bottom' | 'right'
-
-// presetShapeDefinitions cxnLst order: most presets list the four edge
-// midpoints as top/left/bottom/right; the ellipse interleaves four diagonal
-// sites, so its edge midpoints sit at even indexes
-const ELLIPSE_SIDES: Record<ConnectionSide, number> = { top: 0, left: 2, bottom: 4, right: 6 }
-const RECT_SIDES: Record<ConnectionSide, number> = { top: 0, left: 1, bottom: 2, right: 3 }
-
-/** Connection-site index of a shape edge midpoint for the element's preset geometry. */
-export function connectionSiteForSide(el: SlideElement, side: ConnectionSide): number {
-  const prst = el.type === 'shape' || el.type === 'picture' ? el.presetGeometry : undefined
-  return (prst === 'ellipse' ? ELLIPSE_SIDES : RECT_SIDES)[side]
-}
-
-/** Connection site index → unit-box point (edge sites of the preset geometry, else center). */
-function connectionSiteLocal(el: SlideElement, idx: number): { u: number; v: number } {
-  const prst = el.type === 'shape' || el.type === 'picture' ? el.presetGeometry : undefined
-  const sides = prst === 'ellipse' ? ELLIPSE_SIDES : RECT_SIDES
-  if (idx === sides.top) return { u: 0.5, v: 0 }
-  if (idx === sides.left) return { u: 0, v: 0.5 }
-  if (idx === sides.bottom) return { u: 0.5, v: 1 }
-  if (idx === sides.right) return { u: 1, v: 0.5 }
-  if (prst === 'ellipse' && idx >= 1 && idx <= 7) {
-    // odd ellipse sites are the 45-degree points: inset (1 - 1/sqrt2)/2 of each extent
-    const k = 0.1464
-    const left = idx === 1 || idx === 3
-    const top = idx === 1 || idx === 7
-    return { u: left ? k : 1 - k, v: top ? k : 1 - k }
-  }
-  return { u: 0.5, v: 0.5 }
-}
-
-/** Connection point in slide space: site mirrored by the shape flips, then rotated about the box centre. */
-function connectionPoint(el: SlideElement, idx: number): { x: number; y: number } {
-  const t = el.transform
-  const o = t.offset
-  const site = connectionSiteLocal(el, idx)
-  const dx = ((t.flipH ? 1 - site.u : site.u) - 0.5) * o.cx
-  const dy = ((t.flipV ? 1 - site.v : site.v) - 0.5) * o.cy
-  const cxx = o.x + o.cx / 2
-  const cyy = o.y + o.cy / 2
-  const rad = ((t.rot ?? 0) / 60000) * (Math.PI / 180)
-  if (rad === 0) return { x: cxx + dx, y: cyy + dy }
-  const cos = Math.cos(rad)
-  const sin = Math.sin(rad)
-  return { x: cxx + dx * cos - dy * sin, y: cyy + dx * sin + dy * cos }
-}
-
 /**
  * Re-lay connectors after connected shapes move: the geometry box = the bounding
  * box of the two endpoints, direction expressed via flip (exact for straight
@@ -3600,67 +3911,28 @@ function connectionPoint(el: SlideElement, idx: number): { x: number; y: number 
  * updated (>0 means each is flagged dirtyTransform).
  */
 export function updateConnectorsForMoved(slide: Slide, movedIds: string[]): number {
-  const movedSpids = new Set<number>()
-  for (const id of movedIds) {
-    const el = slide.elements.find((e) => e.id === id)
-    const spid = el ? elementSpid(el) : null
-    if (spid != null) movedSpids.add(spid)
-  }
-  if (!movedSpids.size) return 0
-  const bySpid = new Map<number, SlideElement>()
-  for (const e of slide.elements) {
-    const spid = elementSpid(e)
-    if (spid != null) bySpid.set(spid, e)
-  }
-  let n = 0
-  for (const el of slide.elements) {
-    const cxn = el.connection
-    if (!cxn) continue
-    if (!((cxn.start && movedSpids.has(cxn.start.id)) || (cxn.end && movedSpids.has(cxn.end.id))))
-      continue
-    const t = el.transform
-    const o = t.offset
-    const curStart = { x: t.flipH ? o.x + o.cx : o.x, y: t.flipV ? o.y + o.cy : o.y }
-    const curEnd = { x: t.flipH ? o.x : o.x + o.cx, y: t.flipV ? o.y : o.y + o.cy }
-    const stTarget = cxn.start ? bySpid.get(cxn.start.id) : undefined
-    const endTarget = cxn.end ? bySpid.get(cxn.end.id) : undefined
-    const p1 = stTarget ? connectionPoint(stTarget, cxn.start!.idx) : curStart
-    const p2 = endTarget ? connectionPoint(endTarget, cxn.end!.idx) : curEnd
-    t.offset = {
-      x: Math.round(Math.min(p1.x, p2.x)),
-      y: Math.round(Math.min(p1.y, p2.y)),
-      cx: Math.round(Math.abs(p2.x - p1.x)),
-      cy: Math.round(Math.abs(p2.y - p1.y)),
-    }
-    t.flipH = p1.x > p2.x
-    t.flipV = p1.y > p2.y
-    el.dirtyTransform = true
-    n++
-  }
-  return n
+  return placeConnectorsGluedTo(slide, movedIds)
 }
 
-/**
- * Write/clear a connector's shape attachments (<a:stCxn>/<a:endCxn> in
- * p:cNvCxnSpPr; id = target shape's cNvPr id, idx = connection point index).
- * undefined leaves that end unchanged, null detaches it. Byte surgery baked
- * directly into originalXml (pending patches are materialized first).
- */
-export function setElementConnection(
-  slide: Slide,
-  elementId: string,
-  patch: {
-    start?: { id: number; idx: number } | null
-    end?: { id: number; idx: number } | null
-  },
-): boolean {
-  const el = slide.elements.find((e) => e.id === elementId)
-  if (!el) return false
-  let xml = patchedElementXml(el)
+export {
+  connectorGlue,
+  followConnectors,
+  rerouteConnector,
+  type ConnectorGlue,
+  type ReroutedConnector,
+} from './connector-follow'
+
+type ConnectionPatch = {
+  start?: { id: number; idx: number } | null
+  end?: { id: number; idx: number } | null
+}
+
+/** A connector's bytes with its attachments written or cleared; null when they hold no p:cNvCxnSpPr. */
+export function patchConnectionXml(source: string, patch: ConnectionPatch): string | null {
   // Normalize self-closing <p:cNvCxnSpPr/> so children can be inserted
-  xml = xml.replace(/<p:cNvCxnSpPr([^>]*)\/>/, '<p:cNvCxnSpPr$1></p:cNvCxnSpPr>')
+  const xml = source.replace(/<p:cNvCxnSpPr([^>]*)\/>/, '<p:cNvCxnSpPr$1></p:cNvCxnSpPr>')
   const m = /<p:cNvCxnSpPr([^>]*)>([\s\S]*?)<\/p:cNvCxnSpPr>/.exec(xml)
-  if (!m) return false
+  if (!m) return null
   const curSt = /<a:stCxn\b[^>]*\/>/.exec(m[2]!)?.[0] ?? ''
   const curEnd = /<a:endCxn\b[^>]*\/>/.exec(m[2]!)?.[0] ?? ''
   let rest = m[2]!.replace(/<a:stCxn\b[^>]*\/>|<a:endCxn\b[^>]*\/>/g, '')
@@ -3675,10 +3947,28 @@ export function setElementConnection(
     `<a:${which}Cxn id="${v.id}" idx="${v.idx}"/>`
   const stTag = patch.start === undefined ? curSt : patch.start ? tag('st', patch.start) : ''
   const endTag = patch.end === undefined ? curEnd : patch.end ? tag('end', patch.end) : ''
-  xml =
+  return (
     xml.slice(0, m.index) +
     `<p:cNvCxnSpPr${m[1]}>${locks}${stTag}${endTag}${rest}</p:cNvCxnSpPr>` +
     xml.slice(m.index + m[0].length)
+  )
+}
+
+/**
+ * Write/clear a connector's shape attachments (<a:stCxn>/<a:endCxn> in
+ * p:cNvCxnSpPr; id = target shape's cNvPr id, idx = connection point index).
+ * undefined leaves that end unchanged, null detaches it. Byte surgery baked
+ * directly into originalXml (pending patches are materialized first).
+ */
+export function setElementConnection(
+  slide: Slide,
+  elementId: string,
+  patch: ConnectionPatch,
+): boolean {
+  const el = slide.elements.find((e) => e.id === elementId)
+  if (!el) return false
+  const xml = patchConnectionXml(patchedElementXml(el), patch)
+  if (xml == null) return false
   el.dirty = el.dirtyTransform = el.dirtyFill = el.dirtyStroke = false
   el.dirtyPPr = undefined
   el.anchor.originalXml = xml
@@ -3970,7 +4260,11 @@ export function editTableCellText(
     .join('')
 
   const newTc =
-    tcXml.slice(0, txOpen.index + txOpen[0].length) + bodyPr + lstStyle + paras + tcXml.slice(txEnd)
+    tcXml.slice(0, txOpen.index + txOpen[0].length) +
+    bodyPr +
+    lstStyle +
+    keepFieldParagraphProps(paras, inner) +
+    tcXml.slice(txEnd)
   const newTr = trXml.slice(0, tc.start) + newTc + trXml.slice(tc.end)
   const next = xml.slice(0, tr.start) + newTr + xml.slice(tr.end)
   // a table that holds an equation is wrapped as PowerPoint wraps one; one already wrapped
@@ -4095,16 +4389,17 @@ export function editChartElement(
     /** 3-D columns and bars: the solid one series is drawn as, by data row */
     seriesShapes?: Record<number, ChartBarShape>
   },
+  groupId?: string,
 ): boolean {
   const slide = opened.deck.slides[slideIndex]
   if (!slide) return false
-  const el = slide.elements.find((e) => e.id === elementId)
-  if (!el || el.type !== 'chart') return false
-  const chartEl = el as ChartElement
+  const found = findChart(slide, elementId, groupId)
+  if (!found) return false
+  const chartEl = found.el
   if (chartEl.descr !== 'aislides-chart') return false // only charts created by this app are editable
 
   const { archive } = opened
-  const chartPath = chartPartPath(opened, slide, chartEl)
+  const chartPath = chartPartPath(opened, slide, found.xml)
   if (!chartPath) return false
 
   // Read existing chart data (used to fill unspecified fields)
@@ -4274,6 +4569,13 @@ export function editChartElement(
     return true
   }
 
+  // a line chart whose strokes were all set to one width other than the default keeps it
+  const strokes = new Set(existing.series.map((sr) => sr.lineWidthPt))
+  const stroke = strokes.size === 1 ? [...strokes][0] : undefined
+  const keptLineWidthPt =
+    existing.kind === 'line' && kind.startsWith('line') && stroke && stroke !== 2.25
+      ? stroke
+      : undefined
   const opts: NewChartOptions = {
     kind,
     ...(title !== undefined ? { title } : {}),
@@ -4299,6 +4601,9 @@ export function editChartElement(
     ...(gapWidthPct != null ? { gapWidthPct } : {}),
     ...(overlapPct ? { overlapPct } : {}),
     ...(valAxisHidden ? { valAxisHidden } : {}),
+    ...(existing.valAxis?.numFmt ? { numberFormat: existing.valAxis.numFmt } : {}),
+    ...(existing.defaultTextPt ? { textSizePt: existing.defaultTextPt } : {}),
+    ...(keptLineWidthPt ? { lineWidthPt: keptLineWidthPt } : {}),
     ...(barDir ? { barDir } : {}),
     ...(pointColors.some((row) => row?.some((c) => c != null)) ? { pointColors } : {}),
     ...(colorScheme ? { colorScheme } : {}),
@@ -4319,18 +4624,22 @@ export function editChartElement(
  * fine-grained formatting beyond the parsed model (number formats/per-point
  * styles etc.) is dropped at that point.
  */
-export function markChartEditable(slide: Slide, elementId: string): boolean {
-  const el = slide.elements.find((e) => e.id === elementId)
-  if (!el || el.type !== 'chart') return false
-  const chartEl = el as ChartElement
+export function markChartEditable(slide: Slide, elementId: string, groupId?: string): boolean {
+  const found = findChart(slide, elementId, groupId)
+  if (!found) return false
+  const chartEl = found.el
   if (chartEl.descr === 'aislides-chart') return true
-  const xml = el.anchor.originalXml
-  const m = /<p:cNvPr\b[^>]*\/?>/.exec(xml)
-  if (!m) return false
-  const tag = m[0].includes('descr="')
-    ? m[0].replace(/descr="[^"]*"/, 'descr="aislides-chart"')
-    : m[0].replace(/(\/?>)$/, ' descr="aislides-chart"$1')
-  el.anchor.originalXml = xml.slice(0, m.index) + tag + xml.slice(m.index + m[0].length)
+  const mark = (xml: string): string => {
+    const m = /<p:cNvPr\b[^>]*\/?>/.exec(xml)
+    if (!m) return xml
+    const tag = m[0].includes('descr="')
+      ? m[0].replace(/descr="[^"]*"/, 'descr="aislides-chart"')
+      : m[0].replace(/(\/?>)$/, ' descr="aislides-chart"$1')
+    return xml.slice(0, m.index) + tag + xml.slice(m.index + m[0].length)
+  }
+  if (mark(found.xml) === found.xml) return false
+  if (!found.member) chartEl.anchor.originalXml = mark(found.xml)
+  else if (!patchGroupMemberXml(found.member.grp, found.member.chain, mark)) return false
   chartEl.descr = 'aislides-chart'
   slide.structureDirty = true
   return true
@@ -4479,10 +4788,30 @@ function dataRowPointColors(
   })
 }
 
+/** A chart with its own bytes: top-level, or the member `elementId` of the top-level group `groupId`. */
+function findChart(
+  slide: Slide,
+  elementId: string,
+  groupId?: string,
+): {
+  el: ChartElement
+  xml: string
+  member?: { grp: GroupElement; chain: SlideElement[] }
+} | null {
+  if (!groupId) {
+    const el = slide.elements.find((e) => e.id === elementId)
+    return el?.type === 'chart' ? { el, xml: el.anchor.originalXml } : null
+  }
+  const member = findGroupMember(slide, groupId, elementId)
+  const el = member?.chain.at(-1)
+  const xml = member && groupMemberXml(member.grp, member.chain)
+  return member && el?.type === 'chart' && xml != null ? { el, xml, member } : null
+}
+
 /** The chart part a chart frame on `slide` points at */
-function chartPartPath(opened: OpenedPptx, slide: Slide, el: ChartElement): string | undefined {
+function chartPartPath(opened: OpenedPptx, slide: Slide, frameXml: string): string | undefined {
   const rels = opened.archive.readText(relsPathFor(slide.path))
-  const rId = /r:id=["']([^"']+)["']/.exec(el.anchor.originalXml)?.[1]
+  const rId = /r:id=["']([^"']+)["']/.exec(frameXml)?.[1]
   if (!rels || !rId) return undefined
   const target = new RegExp(`Id=["']${escapeRegex(rId)}["'][^>]*Target=["']([^"']+)["']`).exec(rels)
   return target ? resolveTarget(slide.path, target[1]!) : undefined
@@ -4509,9 +4838,9 @@ function bubbleSizeNames(opened: OpenedPptx, chartPath: string): Array<string | 
 function sizeNamesOf(
   opened: OpenedPptx | undefined,
   slide: Slide,
-  el: ChartElement,
+  frameXml: string,
 ): Array<string | undefined> {
-  const path = opened ? chartPartPath(opened, slide, el) : undefined
+  const path = opened ? chartPartPath(opened, slide, frameXml) : undefined
   return opened && path ? bubbleSizeNames(opened, path) : []
 }
 
@@ -4520,6 +4849,7 @@ export function getChartElementData(
   elementId: string,
   /** The open package: a bubble chart's size column takes its header from the embedded workbook */
   opened?: OpenedPptx,
+  groupId?: string,
 ): {
   kind: string
   title: string
@@ -4534,14 +4864,14 @@ export function getChartElementData(
    *  chart type in the same plot area; absent on any other chart */
   seriesShapes?: Array<ChartBarShape | null>
 } | null {
-  const el = slide.elements.find((e) => e.id === elementId)
-  if (!el || el.type !== 'chart') return null
-  const chartEl = el as ChartElement
+  const found = findChart(slide, elementId, groupId)
+  if (!found) return null
+  const chartEl = found.el
   const rowSeries = dataRowSeries(chartEl.chart)
   return {
     kind: chartEl.chart.kind,
     title: chartEl.chart.title ?? '',
-    ...chartDataRows(chartEl.chart, sizeNamesOf(opened, slide, chartEl)),
+    ...chartDataRows(chartEl.chart, sizeNamesOf(opened, slide, found.xml)),
     seriesColors: rowSeries.map((si) => (si == null ? undefined : chartEl.chart.series[si]!.color)),
     pointColors: dataRowPointColors(chartEl.chart),
     sizeRows: rowSeries.flatMap((si, row) => (si == null ? [row] : [])),
@@ -4569,6 +4899,8 @@ export interface ElementFontPatch {
   underline?: boolean
   /** #RRGGBB (explicit color: clears theme-link/inheritance flags) */
   color?: string
+  /** A theme-linked pick, written as a schemeClr node; `color` must be its `resolveSchemePick` value. */
+  colorScheme?: SchemeColorSpec
   /** a:rPr cap; 'none' is written explicitly so it overrides an inherited casing */
   cap?: 'none' | 'small' | 'all'
   /** a:rPr spc in points (0 = normal, negative = condensed) */
@@ -4624,11 +4956,20 @@ export function setRunLang(r: TextRun, lang: string): void {
 /** Per-run size rewrite (relative grow/shrink); undefined = the run inherits its size. */
 export type FontSizeMap = (pt: number | undefined) => number
 
+function checkFontColorScheme(patch: ElementFontPatch): void {
+  if (!patch.colorScheme) return
+  if (typeof patch.color !== 'string' || !/^#?[0-9a-f]{6}$/i.test(patch.color)) {
+    throw new Error('colorScheme needs color, its resolveSchemePick value')
+  }
+  schemeClrNodeXml(patch.colorScheme)
+}
+
 function applyFontPatch(
   paragraphs: Paragraph[],
   patch: ElementFontPatch,
   sizeMap?: FontSizeMap,
 ): void {
+  const colorNodeXml = patch.colorScheme ? schemeClrNodeXml(patch.colorScheme) : undefined
   for (const p of paragraphs) {
     // Empty paragraph (e.g. a blank table cell): leave an empty marker run so the
     // format persists and text typed later inherits it
@@ -4681,6 +5022,7 @@ function applyFontPatch(
         delete r.colorFollowsTheme
         delete r.colorInherited
         delete r.colorNodeXml
+        if (colorNodeXml) r.colorNodeXml = colorNodeXml
       }
       if (patch.cap !== undefined) {
         r.capExplicit = patch.cap
@@ -4723,6 +5065,7 @@ function applyFontPatch(
               : {}),
           }
         else delete r.outline
+        delete r.outlineInherited
         r.outlineDirty = true
       }
       if (
@@ -4760,6 +5103,7 @@ export function setElementFont(
   /** a table: only these cells (default every cell) */
   cells?: ReadonlyArray<{ row: number; col: number }>,
 ): boolean {
+  checkFontColorScheme(patch)
   const el = slide.elements.find((e) => e.id === elementId)
   if (!el) return false
   const apply = (paragraphs: Paragraph[]) => applyFontPatch(paragraphs, patch, sizeMap)
@@ -5856,6 +6200,11 @@ export interface ElementClipboardItem {
   parts?: Readonly<Record<string, string>>
   /** ContentType per dependency: keyed by lower-case extension or by part path */
   contentTypes?: Readonly<Record<string, string>>
+  /**
+   * A copy of a group member: `xml` above is the member as it stands on the slide; this is
+   * the member as written in its group, and the cNvPr id of the group it sits in.
+   */
+  member?: { xml: string; parent: string; slidePath: string }
 }
 
 // Quote-agnostic like the other relationship scanners: a slide written by a
@@ -5870,7 +6219,10 @@ export function copyElementData(
   el: SlideElement,
 ): ElementClipboardItem {
   syncDiagramFrames(opened)
-  const xml = patchedElementXml(el)
+  return clipboardItemFor(opened, slide, patchedElementXml(el))
+}
+
+function clipboardItemFor(opened: OpenedPptx, slide: Slide, xml: string): ElementClipboardItem {
   const slideRels = opened.archive.readRels(slide.path)
   const rels: ElementClipboardItem['rels'] = []
   const parts: Record<string, string> = {}
@@ -5969,8 +6321,11 @@ export function pasteElements(
   }
 
   let nextId = nextCNvPrId(slide)
+  const renumbered = new Map<string, number>()
+  const ownIds: Array<Map<string, number>> = []
   const xmls = items.map((item) => {
     let xml = item.xml
+    const own = new Map<string, number>()
     // one item's diagram parts are its own: a second item copied from the same frame gets others
     diagramCopies.clear()
     const dataParts: string[] = []
@@ -6027,9 +6382,14 @@ export function pasteElements(
       }
     }
     xml = xml.replace(
-      /(<p:cNvPr\s[^>]*\bid=["'])\d+(["'])/g,
-      (_a, pre: string, post: string) => `${pre}${nextId++}${post}`,
+      /(<p:cNvPr\s[^>]*\bid=["'])(\d+)(["'])/g,
+      (_a, pre: string, old: string, post: string) => {
+        if (!own.has(old)) own.set(old, nextId)
+        if (!renumbered.has(old)) renumbered.set(old, nextId)
+        return `${pre}${nextId++}${post}`
+      },
     )
+    ownIds.push(own)
     // Pasted elements are new identities: mint fresh creationIds so durable ids
     // never collide with their source elements on the same slide
     xml = xml.replace(
@@ -6038,16 +6398,32 @@ export function pasteElements(
         `${pre}{${globalThis.crypto.randomUUID().toUpperCase()}}${post}`,
     )
     // Offset only the outermost xfrm's off (group child coordinate systems stay put)
-    xml = xml.replace(/<a:off\b[^>]*\/>/, (tag) =>
+    const shift = (tag: string) =>
       tag
         .replace(/\bx="(-?\d+)"/, (_m, v: string) => `x="${Number(v) + shiftEmu.dx}"`)
-        .replace(/\by="(-?\d+)"/, (_m, v: string) => `y="${Number(v) + shiftEmu.dy}"`),
-    )
+        .replace(/\by="(-?\d+)"/, (_m, v: string) => `y="${Number(v) + shiftEmu.dy}"`)
+    xml = xml.replace(/<a:off\b[^>]*\/>/, shift)
+    // a 3D model is placed by its Fallback picture
+    if (xml.startsWith('<mc:AlternateContent') && xml.includes('<am3d:model3d')) {
+      xml = xml.replace(
+        /(<mc:Fallback\b[^>]*>[\s\S]*?)(<a:off\b[^>]*\/>)/,
+        (_m, head: string, tag: string) => head + shift(tag),
+      )
+    }
     return xml
   })
 
   if (relsDirty) archive.entries.set(relsPath, Buffer.from(relsXml, 'utf8'))
-  return appendRawElements(opened, slideIndex, xmls)
+  // a copied connector is glued to the copy of its shape; with the shape left behind it is not glued
+  // an id copied twice: the copy in the connector's own item is the one it is glued to
+  const reglued = xmls.map((xml, i) =>
+    xml.replace(/<a:(?:st|end)Cxn\b[^>]*\/>/g, (tag) => {
+      const old = /\bid=["'](\d+)["']/.exec(tag)?.[1] ?? ''
+      const to = ownIds[i]!.get(old) ?? renumbered.get(old)
+      return to == null ? '' : tag.replace(/\bid=["']\d+["']/, `id="${to}"`)
+    }),
+  )
+  return appendRawElements(opened, slideIndex, reglued)
 }
 
 // ── Slide transitions ───────────────────────────────────────────────────
@@ -6147,11 +6523,11 @@ export function reassembleSlideXml(slide: Slide): string {
 // ── Element group / ungroup ───────────────────────────────────────────────
 
 /**
- * Group multiple editable elements (text/shape/picture) into one p:grpSp.
+ * Group multiple elements into one p:grpSp.
  *
  * - Removes the selected elements from slide.elements, builds the p:grpSp XML and appends at the slide end
  * - Goes through the appendRawElements → materialize path (structureDirty=true, rebuilt on save)
- * - Only accepts text/shape/picture; passthrough/table/chart/group are refused outright
+ * - Accepts what canGroupElement does; tables, diagrams and groups are refused outright
  * - Requires at least 2 elements
  *
  * Returns: { slide: fresh Slide, groupId: new group element id } or null (failure)
@@ -6164,10 +6540,8 @@ export function groupElements(
   const slide = opened.deck.slides[slideIndex]
   if (!slide || sourceIds.length < 2) return null
 
-  // Validate: only text/shape/picture allowed. Refs resolve like every other
-  // op (parse-time id, durable e_<guid8>, e_<cNvPr id>), deduplicated in case
-  // two forms name the same element.
-  const GROUPABLE = new Set(['text', 'shape', 'picture'])
+  // Refs resolve like every other op (parse-time id, durable e_<guid8>,
+  // e_<cNvPr id>), deduplicated in case two forms name the same element.
   const targets = [
     ...new Set(
       sourceIds
@@ -6176,10 +6550,10 @@ export function groupElements(
     ),
   ]
   if (targets.length < 2) return null
-  if (targets.some((e) => !GROUPABLE.has(e.type))) return null
+  if (targets.some((e) => !canGroupElement(e))) return null
 
   // Compute the bounding box
-  const bbox = calcBoundingBox(targets)
+  const bbox = calcBoundingBox(targets.map((e) => ({ ...e, transform: framed(e) })))
 
   // Child XML: keep original bytes (patchedElementXml equals originalXml when clean)
   const childrenXml = targets.map((e) => patchedElementXml(e)).join('')
@@ -6194,6 +6568,9 @@ export function groupElements(
   // Append the grpSp and reparse
   const result = appendRawElements(opened, slideIndex, [grpXml])
   if (!result) return null
+
+  const media = targets.filter((e) => e.type === 'picture' && e.media).map((e) => elementSpid(e))
+  dropMediaEffects(result.slide, new Set(media.filter((spid) => spid != null)))
 
   return { slide: result.slide, groupId: result.elementIds[result.elementIds.length - 1]! }
 }
@@ -6250,7 +6627,10 @@ export function ungroupElement(
 
   // Direct child fragments in document order — same order as grp.children (parseGroup
   // sorts by source offset), so index i on both sides refers to the same child
-  const childXmls = sliceGroupChildXmls(grp.anchor.originalXml)
+  const groupFill = ownGroupFill(grp.anchor.originalXml)
+  const childXmls = sliceGroupChildXmls(grp.anchor.originalXml).map((xml) =>
+    withGroupFill(xml, groupFill),
+  )
 
   // Convert each child's coordinates into the slide coordinate system
   const liftedXmls: string[] = []
@@ -6293,18 +6673,26 @@ export function ungroupElement(
         Math.round(slideCy),
         rot,
       )
-    // a member wrapped for its equation moves in both branches
-    let newXml = ''
-    let cursor = 0
-    for (const b of (isMathChoiceBlock(childXml) && alternateContentBranches(childXml)) || []) {
-      newXml += childXml.slice(cursor, b.start) + lift(childXml.slice(b.start, b.end))
-      cursor = b.end
+    const lifted = {
+      ...child.transform,
+      offset: {
+        x: Math.round(slideX),
+        y: Math.round(slideY),
+        cx: Math.round(slideCx),
+        cy: Math.round(slideCy),
+      },
+      rot,
     }
-    liftedXmls.push(cursor ? newXml + childXml.slice(cursor) : lift(childXml))
+    liftedXmls.push(memberPlacedAt(childXml, child, lifted, lift))
   }
+  // a block that is no member this model reads leaves the group as it is, not with it
+  liftedXmls.push(...unheldGroupBlocks(grp.anchor.originalXml))
 
   // Remove the group from the slide
   slide.elements = slide.elements.filter((e) => e.id !== sourceId)
+  // the group's own effects have nothing left to play on; its members keep theirs
+  const own = elementSpid(groupEl)
+  if (own != null) pruneTimingForSpids(slide, new Set([own]))
 
   if (liftedXmls.length === 0) {
     // Empty group or extraction failed; just materialize
@@ -6395,10 +6783,10 @@ export function groupChildSlices(grpXml: string): GroupChildSlice[] {
     const end = elementEnd(grpXml, m.index, m[1]!)
     if (end < 0) break
     // a markup-compatibility block is one child modelled from one branch; never edit its
-    // branches as if they were two shapes. One wrapping a shape for its equation is that
-    // shape, patched through patchMemberSlice.
+    // branches as if they were two shapes: it is patched through patchMemberSlice. A block
+    // that is no object this model reads stays as bytes.
     const xml = grpXml.slice(m.index, end)
-    if (m[1] === 'mc:AlternateContent' && !isMathChoiceBlock(xml)) {
+    if (m[1] === 'mc:AlternateContent' && !isMemberBlock(xml)) {
       pos = end
       continue
     }
@@ -6409,25 +6797,28 @@ export function groupChildSlices(grpXml: string): GroupChildSlice[] {
   return slices
 }
 
-/** Patch the in-group slice matching child.nvId in place; returns true on success. */
+/** Patch the bytes of a member inside its top-level group, at any depth; returns true on success. */
 export function patchGroupChildXml(
   grp: GroupElement,
   child: SlideElement,
   patch: (xml: string) => string,
 ): boolean {
-  if (!child.nvId) return false
-  const grpXml = grp.anchor.originalXml
-  const slice = groupChildSlices(grpXml).find((s) => s.nvId === child.nvId)
-  if (!slice) return false
-  grp.anchor.originalXml =
-    grpXml.slice(0, slice.start) + patchMemberSlice(slice.xml, patch) + grpXml.slice(slice.end)
-  return true
+  const chain = chainTo(grp, child)
+  return !!chain && patchGroupMemberXml(grp, chain, patch)
+}
+
+function chainTo(grp: GroupElement, member: SlideElement): SlideElement[] | null {
+  for (const c of grp.children) {
+    if (c === member) return [c]
+    const below = c.type === 'group' ? chainTo(c as GroupElement, member) : null
+    if (below) return [c, ...below]
+  }
+  return null
 }
 
 /**
  * A top-level group and the chain of elements from its direct child down to the member
- * with this id, through each subgroup on the way. In-group editing otherwise goes one
- * level; this is for the format edits that reach every member of a group.
+ * with this id, through each subgroup on the way.
  */
 export function findGroupMember(
   slide: Slide,
@@ -6464,7 +6855,9 @@ export function patchGroupMemberXml(
       return xml
     }
     const inner =
-      depth === chain.length - 1 ? patchMemberSlice(slice.xml, patch) : within(slice.xml, depth + 1)
+      depth === chain.length - 1
+        ? patchMemberSlice(slice.xml, patch, chain[depth])
+        : within(slice.xml, depth + 1)
     return xml.slice(0, slice.start) + inner + xml.slice(slice.end)
   }
   const next = within(grp.anchor.originalXml, 0)
@@ -6472,19 +6865,631 @@ export function patchGroupMemberXml(
   return found
 }
 
-/** Top-level group and its direct child (in-group editing goes one level; a nested subgroup is edited as a whole). */
+/** A top-level group, a member of it at any depth, and the group that member sits directly in. */
 export function findGroupChild(
   slide: Slide,
   groupId: string,
   childId: string,
-): { grp: GroupElement; child: SlideElement } | null {
-  const grp = slide.elements.find((e) => e.id === groupId && e.type === 'group') as
-    GroupElement | undefined
-  const child = grp?.children.find((c) => c.id === childId)
-  return grp && child ? { grp, child } : null
+): { grp: GroupElement; child: SlideElement; parent: GroupElement; chain: SlideElement[] } | null {
+  const found = findGroupMember(slide, groupId, childId)
+  if (!found) return null
+  const { grp, chain } = found
+  return { grp, child: chain.at(-1)!, parent: (chain.at(-2) ?? grp) as GroupElement, chain }
 }
 
-/** Group-child geometry editing (offset is in the child EMU coordinate system, incl. chOff). */
+const childRect = (g: GroupElement): EmuRect => {
+  const o = g.transform.offset
+  const ch = g.childOffset
+  return { x: ch?.x ?? o.x, y: ch?.y ?? o.y, cx: ch?.cx || o.cx, cy: ch?.cy || o.cy }
+}
+
+/**
+ * A box on the slide as the same box in the coordinates a member is written in: through
+ * the top-level group and each subgroup above the member. Turns and flips are not followed.
+ */
+export function toGroupMemberSpace(
+  grp: GroupElement,
+  chain: ReadonlyArray<SlideElement>,
+  box: EmuRect,
+): EmuRect {
+  let out = box
+  for (const g of [grp, ...chain.slice(0, -1)] as GroupElement[]) {
+    const o = g.transform.offset
+    const ch = childRect(g)
+    const sx = ch.cx ? o.cx / ch.cx : 1
+    const sy = ch.cy ? o.cy / ch.cy : 1
+    out = {
+      x: Math.round((out.x - o.x) / sx) + ch.x,
+      y: Math.round((out.y - o.y) / sy) + ch.y,
+      cx: Math.round(out.cx / sx),
+      cy: Math.round(out.cy / sy),
+    }
+  }
+  return out
+}
+
+/**
+ * What a member's box in its group's own px (the render tree's) is in the EMU it is
+ * written in: the scale of every group above it, and the origin of the one it sits in.
+ */
+export function groupMemberScale(
+  grp: GroupElement,
+  chain: ReadonlyArray<SlideElement>,
+): { sx: number; sy: number; originX: number; originY: number } {
+  let sx = 1
+  let sy = 1
+  const groups = [grp, ...chain.slice(0, -1)] as GroupElement[]
+  for (const g of groups) {
+    const ch = childRect(g)
+    if (ch.cx) sx *= g.transform.offset.cx / ch.cx
+    if (ch.cy) sy *= g.transform.offset.cy / ch.cy
+  }
+  const origin = childRect(groups.at(-1)!)
+  return { sx, sy, originX: origin.x, originY: origin.y }
+}
+
+/** What a group's frame is drawn around: ink counts by its strokes, as PowerPoint frames it, not by the brush's padding. */
+function framed(el: SlideElement): SlideElement['transform'] {
+  const pad = el.type === 'picture' ? el.ink?.pad : undefined
+  if (!pad) return el.transform
+  const { x, y, cx, cy } = el.transform.offset
+  return {
+    ...el.transform,
+    offset: { x: x + pad.x, y: y + pad.y, cx: cx - pad.x * 2, cy: cy - pad.y * 2 },
+  }
+}
+
+/** The upright box around an element as it is turned */
+function turnedBounds(t: SlideElement['transform']): EmuRect {
+  const { x, y, cx, cy } = t.offset
+  const a = ((t.rot / 60000) * Math.PI) / 180
+  const w = Math.abs(cx * Math.cos(a)) + Math.abs(cy * Math.sin(a))
+  const h = Math.abs(cx * Math.sin(a)) + Math.abs(cy * Math.cos(a))
+  return { x: x + cx / 2 - w / 2, y: y + cy / 2 - h / 2, cx: w, cy: h }
+}
+
+const OWN_XFRM_RE = /^([\s\S]*?<a:xfrm\b[^>]*>)[\s\S]*?(<\/a:xfrm>)/
+
+/**
+ * After a member moved, was resized or removed: the frame of each group above it is drawn
+ * around its members again, as PowerPoint does, innermost first. Members keep their place
+ * on the slide. A group with a member this model does not hold is left as it is.
+ */
+export function refitGroupFrames(grp: GroupElement, chain: ReadonlyArray<SlideElement>): void {
+  const groups = [grp, ...chain.filter((c) => c.type === 'group')] as GroupElement[]
+  for (let i = groups.length - 1; i >= 0; i--) {
+    const g = groups[i]!
+    const path = chain.slice(0, chain.indexOf(g) + 1)
+    const xml = i === 0 ? grp.anchor.originalXml : groupMemberXml(grp, path)
+    if (!xml || !g.children.length) return
+    const slices = groupChildSlices(xml)
+    const modelled =
+      slices.length === g.children.length &&
+      slices.every((s) => /<[ap]:xfrm\b/.test(s.xml)) &&
+      /<a:xfrm\b[^>]*>[\s\S]*?<\/a:xfrm>/.test(xml.slice(0, slices[0]!.start))
+    if (!modelled) return
+    let x0 = Infinity
+    let y0 = Infinity
+    let x1 = -Infinity
+    let y1 = -Infinity
+    for (const c of g.children) {
+      const b = turnedBounds(framed(c))
+      x0 = Math.min(x0, b.x)
+      y0 = Math.min(y0, b.y)
+      x1 = Math.max(x1, b.x + b.cx)
+      y1 = Math.max(y1, b.y + b.cy)
+    }
+    const next = {
+      x: Math.round(x0),
+      y: Math.round(y0),
+      cx: Math.round(x1) - Math.round(x0),
+      cy: Math.round(y1) - Math.round(y0),
+    }
+    const o = g.transform.offset
+    const ch = childRect(g)
+    if (next.x === ch.x && next.y === ch.y && next.cx === ch.cx && next.cy === ch.cy) return
+    const sx = ch.cx ? o.cx / ch.cx : 1
+    const sy = ch.cy ? o.cy / ch.cy : 1
+    const dx = ((next.x + next.cx / 2 - ch.x) * sx - o.cx / 2) * (g.transform.flipH ? -1 : 1)
+    const dy = ((next.y + next.cy / 2 - ch.y) * sy - o.cy / 2) * (g.transform.flipV ? -1 : 1)
+    const a = ((g.transform.rot / 60000) * Math.PI) / 180
+    const cx = Math.round(next.cx * sx)
+    const cy = Math.round(next.cy * sy)
+    const offset = {
+      x: Math.round(o.x + o.cx / 2 + dx * Math.cos(a) - dy * Math.sin(a) - cx / 2),
+      y: Math.round(o.y + o.cy / 2 + dx * Math.sin(a) + dy * Math.cos(a) - cy / 2),
+      cx,
+      cy,
+    }
+    const rewrite = (own: string): string =>
+      own.replace(
+        OWN_XFRM_RE,
+        `$1<a:off x="${offset.x}" y="${offset.y}"/><a:ext cx="${cx}" cy="${cy}"/>` +
+          `<a:chOff x="${next.x}" y="${next.y}"/><a:chExt cx="${next.cx}" cy="${next.cy}"/>$2`,
+      )
+    if (i === 0) grp.anchor.originalXml = rewrite(xml)
+    else if (!patchGroupMemberXml(grp, path, rewrite)) return
+    g.transform = { ...g.transform, offset }
+    g.childOffset = next
+  }
+}
+
+/** The bytes of the member a chain ends at, inside its top-level group */
+export function groupMemberXml(
+  grp: GroupElement,
+  chain: ReadonlyArray<SlideElement>,
+): string | null {
+  let xml: string | undefined = grp.anchor.originalXml
+  for (const link of chain) {
+    xml = link.nvId ? groupChildSlices(xml).find((s) => s.nvId === link.nvId)?.xml : undefined
+    if (xml == null) return null
+  }
+  return xml
+}
+
+/**
+ * Remove a member of a top-level group, at any depth. A group left with no member goes
+ * with it, and a subgroup left with one is dissolved; the top-level group is the caller's
+ * to dissolve (dissolveLoneMemberGroup), since that reparses the slide.
+ */
+export function deleteGroupMember(
+  opened: OpenedPptx,
+  slide: Slide,
+  groupId: string,
+  memberId: string,
+): boolean {
+  const found = findGroupChild(slide, groupId, memberId)
+  if (!found) return false
+  const { grp } = found
+  let chain = found.chain
+  while (chain.length > 1 && (chain.at(-2) as GroupElement).children.length === 1) {
+    chain = chain.slice(0, -1)
+  }
+  if (chain.length === 1 && grp.children.length === 1) return deleteElement(opened, slide, grp.id)
+  const gone = chain.at(-1)!
+  const parent = (chain.at(-2) ?? grp) as GroupElement
+  const removedXml = groupMemberXml(grp, chain)
+  if (removedXml == null) return false
+  const above = chain.slice(0, -1)
+  const cut = (xml: string): string => {
+    const s = groupChildSlices(xml).find((x) => x.nvId === gone.nvId)
+    return s ? xml.slice(0, s.start) + xml.slice(s.end) : xml
+  }
+  if (above.length === 0) grp.anchor.originalXml = cut(grp.anchor.originalXml)
+  else if (!patchGroupMemberXml(grp, above, cut)) return false
+  parent.children = parent.children.filter((c) => c !== gone)
+  slide.structureDirty = true
+  cleanupDeletedElementResources(opened, slide, removedXml)
+  pruneTimingForSpids(slide, cNvPrIdsInXml(removedXml))
+  refitGroupFrames(grp, above)
+  if (above.length) dissolveLoneSubgroup(slide, grp, above)
+  return true
+}
+
+/** The one member a group's bytes hold; null when they hold more, or one this model leaves out. */
+function loneMemberSlice(g: GroupElement, xml: string): GroupChildSlice | null {
+  const slices = groupChildSlices(xml)
+  const only = slices[0]
+  if (slices.length !== 1 || g.children.length !== 1 || only!.nvId !== g.children[0]!.nvId)
+    return null
+  // a markup-compatibility block beside it is a member too, one the model does not hold
+  return unheldGroupBlocks(xml).length ? null : only!
+}
+
+/** A member's bytes as it stands outside the group `g` it is the last member of. */
+function loneMemberLifted(
+  g: GroupElement,
+  xml: string,
+): { xml: string; transform: SlideElement['transform'] } | null {
+  const only = loneMemberSlice(g, xml)
+  if (!only) return null
+  const transform = throughGroups(g.children[0]!.transform, [g])
+  return {
+    transform,
+    xml: memberPlacedAt(
+      withGroupFill(only.xml, ownGroupFill(xml)),
+      g.children[0]!,
+      transform,
+      (x) => writeOwnXfrm(x, transform),
+    ),
+  }
+}
+
+/**
+ * A subgroup left with one member is no group, as in PowerPoint: the member takes its
+ * place in the group above. `path` leads from the top-level group's child to the subgroup.
+ */
+function dissolveLoneSubgroup(
+  slide: Slide,
+  grp: GroupElement,
+  path: ReadonlyArray<SlideElement>,
+): void {
+  const sub = path.at(-1) as GroupElement
+  const subXml = groupMemberXml(grp, path)
+  const lifted = subXml && sub.nvId ? loneMemberLifted(sub, subXml) : null
+  if (!lifted) return
+  const swap = (xml: string): string => {
+    const s = groupChildSlices(xml).find((x) => x.nvId === sub.nvId)
+    return s ? xml.slice(0, s.start) + lifted.xml + xml.slice(s.end) : xml
+  }
+  const above = path.slice(0, -1)
+  if (above.length === 0) grp.anchor.originalXml = swap(grp.anchor.originalXml)
+  else if (!patchGroupMemberXml(grp, above, swap)) return
+  const only = sub.children[0]!
+  only.transform = lifted.transform
+  const holder = (above.at(-1) ?? grp) as GroupElement
+  holder.children = holder.children.map((c) => (c === sub ? only : c))
+  // the group's own effects have nothing left to play on; its member keeps its own
+  pruneTimingForSpids(slide, new Set([Number(sub.nvId)]))
+  refitGroupFrames(grp, above)
+}
+
+/**
+ * A top-level group left with one member is dissolved, as in PowerPoint: the member takes
+ * the group's place on the slide. Null when the group has another member. The slide is
+ * reparsed.
+ */
+export function dissolveLoneMemberGroup(
+  opened: OpenedPptx,
+  slideIndex: number,
+  groupId: string,
+): Slide | null {
+  const slide = opened.deck.slides[slideIndex]
+  const at = slide ? slide.elements.findIndex((e) => e.id === groupId && e.type === 'group') : -1
+  if (!slide || at < 0) return null
+  const grp = slide.elements[at] as GroupElement
+  const lifted = loneMemberLifted(grp, grp.anchor.originalXml)
+  if (!lifted) return null
+  slide.elements[at] = {
+    id: `rawnew_${at}`,
+    type: 'passthrough',
+    kind: 'unknown',
+    anchor: { ...grp.anchor, originalXml: lifted.xml },
+    transform: lifted.transform,
+  }
+  const own = elementSpid(grp)
+  if (own != null) pruneTimingForSpids(slide, new Set([own]))
+  slide.structureDirty = true
+  return materializeSlide(opened, slideIndex)
+}
+
+// ── Copy, paste and duplicate of a group member ─────────────────────────
+
+const ownCNvPrId = (xml: string): string | undefined =>
+  /<p:cNvPr\s[^>]*\bid=["'](\d+)["']/.exec(xml)?.[1]
+
+/** Rewrite a member's frame: an equation block in both branches, an object block (`el`, as it stands after) in the one it was read from. */
+function inEachBranch(xml: string, rewrite: (xml: string) => string, el?: SlideElement): string {
+  if (el && isObjectBlock(xml) && !isMathChoiceBlock(xml)) return patchObjectBlock(xml, el, rewrite)
+  const branches = (isMathChoiceBlock(xml) && alternateContentBranches(xml)) || []
+  if (!branches.length) return rewrite(xml)
+  let out = ''
+  let cursor = 0
+  for (const b of branches) {
+    out += xml.slice(cursor, b.start) + rewrite(xml.slice(b.start, b.end))
+    cursor = b.end
+  }
+  return out + xml.slice(cursor)
+}
+
+/**
+ * A member's bytes with its frame at `to`. Ink, an extended chart or a 3D model that
+ * already stands there keeps its bytes: its two branches need not hold the same box.
+ */
+function memberPlacedAt(
+  xml: string,
+  el: SlideElement,
+  to: SlideElement['transform'],
+  write: (xml: string) => string,
+): string {
+  const t = el.transform
+  const there =
+    t.rot === to.rot &&
+    t.flipH === to.flipH &&
+    t.flipV === to.flipV &&
+    (['x', 'y', 'cx', 'cy'] as const).every((k) => t.offset[k] === to.offset[k])
+  if (there && isObjectBlock(xml) && !isMathChoiceBlock(xml)) return xml
+  return inEachBranch(xml, write, { ...el, transform: to })
+}
+
+const OWN_XFRM_BLOCK_RE = /<([ap]):xfrm(?:\s[^>]*[^/>])?>([\s\S]*?)<\/\1:xfrm>/
+
+function writeOwnXfrm(xml: string, t: SlideElement['transform']): string {
+  return xml.replace(OWN_XFRM_BLOCK_RE, (_m, ns: string, inner: string) => {
+    // a group's child coordinate system stays as it is
+    const child = (inner.match(/<a:ch(?:Off|Ext)\b[^>]*\/>/g) ?? []).join('')
+    const attrs =
+      (t.rot ? ` rot="${t.rot}"` : '') +
+      (t.flipH ? ' flipH="1"' : '') +
+      (t.flipV ? ' flipV="1"' : '')
+    const { x, y, cx, cy } = t.offset
+    return `<${ns}:xfrm${attrs}><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/>${child}</${ns}:xfrm>`
+  })
+}
+
+const shiftOwnOff = (xml: string, dx: number, dy: number): string =>
+  xml.replace(/<a:off\b[^>]*\/>/, (tag) =>
+    tag
+      .replace(/\bx="(-?\d+)"/, (_m, v: string) => `x="${Number(v) + dx}"`)
+      .replace(/\by="(-?\d+)"/, (_m, v: string) => `y="${Number(v) + dy}"`),
+  )
+
+const groupScale = (g: GroupElement): { sx: number; sy: number } => {
+  const ch = childRect(g)
+  return {
+    sx: ch.cx ? g.transform.offset.cx / ch.cx : 1,
+    sy: ch.cy ? g.transform.offset.cy / ch.cy : 1,
+  }
+}
+
+const FULL_TURN = 21600000
+
+/**
+ * Where a member stands on the slide: its centre carried through every group above it,
+ * its size by their scale, its turn and flips composed with theirs. A box turned in a
+ * group scaled unevenly has no exact box on the slide; like PowerPoint's Ungroup, a
+ * member lying nearer a quarter turn takes the scale of the other axis.
+ */
+export function groupMemberSlideTransform(
+  grp: GroupElement,
+  chain: ReadonlyArray<SlideElement>,
+): SlideElement['transform'] {
+  return throughGroups(chain.at(-1)!.transform, [grp, ...chain.slice(0, -1)] as GroupElement[])
+}
+
+/** A member's placement carried out of the groups above it, outermost first. */
+function throughGroups(
+  own: SlideElement['transform'],
+  groups: ReadonlyArray<GroupElement>,
+): SlideElement['transform'] {
+  let { cx, cy } = own.offset
+  let px = own.offset.x + cx / 2
+  let py = own.offset.y + cy / 2
+  let { rot, flipH, flipV } = own
+  for (let i = groups.length - 1; i >= 0; i--) {
+    const g = groups[i]!
+    const o = g.transform.offset
+    const ch = childRect(g)
+    const { sx, sy } = groupScale(g)
+    const lying = Math.abs(((((rot / 60000) % 180) + 180) % 180) - 90) < 45
+    cx *= lying ? sy : sx
+    cy *= lying ? sx : sy
+    const dx = ((px - ch.x) * sx - o.cx / 2) * (g.transform.flipH ? -1 : 1)
+    const dy = ((py - ch.y) * sy - o.cy / 2) * (g.transform.flipV ? -1 : 1)
+    const a = ((g.transform.rot / 60000) * Math.PI) / 180
+    px = o.x + o.cx / 2 + dx * Math.cos(a) - dy * Math.sin(a)
+    py = o.y + o.cy / 2 + dx * Math.sin(a) + dy * Math.cos(a)
+    // a mirror turns the member's own angle the other way
+    if (g.transform.flipH !== g.transform.flipV) rot = -rot
+    rot += g.transform.rot
+    flipH = flipH !== g.transform.flipH
+    flipV = flipV !== g.transform.flipV
+  }
+  return {
+    offset: {
+      x: Math.round(px - cx / 2),
+      y: Math.round(py - cy / 2),
+      cx: Math.round(cx),
+      cy: Math.round(cy),
+    },
+    rot: ((Math.round(rot) % FULL_TURN) + FULL_TURN) % FULL_TURN,
+    flipH,
+    flipV,
+  }
+}
+
+/** A step on the slide as the step that moves a member of `groups` (outermost first) the same way. */
+function toMemberStep(
+  groups: ReadonlyArray<GroupElement>,
+  step: { dx: number; dy: number },
+): { dx: number; dy: number } {
+  let { dx, dy } = step
+  for (const g of groups) {
+    const a = (-(g.transform.rot / 60000) * Math.PI) / 180
+    const [rx, ry] = [dx * Math.cos(a) - dy * Math.sin(a), dx * Math.sin(a) + dy * Math.cos(a)]
+    dx = g.transform.flipH ? -rx : rx
+    dy = g.transform.flipV ? -ry : ry
+    const { sx, sy } = groupScale(g)
+    dx /= sx || 1
+    dy /= sy || 1
+  }
+  return { dx: Math.round(dx), dy: Math.round(dy) }
+}
+
+const GROUP_FILL_RE =
+  /<a:(noFill|solidFill|gradFill|blipFill|pattFill|grpFill)\b(?:[^>]*\/>|[\s\S]*?<\/a:\1>)/
+const GRP_FILL_REF_RE = /(<a:ln(?:\s[^>]*[^/>])?>\s*)?<a:grpFill\s*(?:\/>|>\s*<\/a:grpFill>)/g
+
+/** The fill a group's grpSpPr gives its members; undefined when it passes on the one from above. */
+function ownGroupFill(grpXml: string): string | undefined {
+  const end = /<p:grpSpPr\b[^>]*\/>|<\/p:grpSpPr>/.exec(grpXml)
+  const pr = end ? grpXml.slice(grpXml.indexOf('<p:grpSpPr'), end.index) : ''
+  // an effect can hold a fill of its own (fillOverlay): the group's comes before any effect
+  const fill = GROUP_FILL_RE.exec(pr.split(/<a:(?:effectLst|effectDag|scene3d|extLst)\b/)[0]!)
+  return fill && fill[1] !== 'grpFill' ? fill[0] : undefined
+}
+
+/**
+ * A member leaving its group: every `a:grpFill` that named the group's fill (shape, line,
+ * text, and the members of a group that has no fill of its own) becomes that fill. Outside
+ * the group the reference names nothing.
+ */
+function withGroupFill(xml: string, fill: string | undefined): string {
+  if (!fill || !xml.includes('<a:grpFill')) return xml
+  // a line takes no picture fill
+  const lineFill = fill.startsWith('<a:blipFill') ? null : fill
+  const put = (part: string): string =>
+    part.replace(GRP_FILL_REF_RE, (ref, ln?: string) =>
+      ln ? (lineFill ? ln + lineFill : ref) : fill,
+    )
+  if (!/^<p:grpSp[\s>]/.test(xml)) return put(xml)
+  if (ownGroupFill(xml)) return xml
+  let out = ''
+  let at = 0
+  for (const m of groupChildSlices(xml)) {
+    out += put(xml.slice(at, m.start)) + withGroupFill(m.xml, fill)
+    at = m.end
+  }
+  return out + put(xml.slice(at))
+}
+
+/** The fill a member's `a:grpFill` stands for: that of the nearest group above with one. */
+function inheritedGroupFill(
+  grp: GroupElement,
+  chain: ReadonlyArray<SlideElement>,
+): string | undefined {
+  for (let depth = chain.length - 1; depth >= 0; depth--) {
+    const xml = depth ? groupMemberXml(grp, chain.slice(0, depth)) : grp.anchor.originalXml
+    const fill = xml ? ownGroupFill(xml) : undefined
+    if (fill) return fill
+  }
+  return undefined
+}
+
+/**
+ * Copy of a group member, at any depth: the same data a top-level copy carries, with the
+ * member written as it stands on the slide, so a paste anywhere else lands it there.
+ */
+export function copyGroupMemberData(
+  opened: OpenedPptx,
+  slide: Slide,
+  groupId: string,
+  memberId: string,
+): ElementClipboardItem | null {
+  syncDiagramFrames(opened)
+  const found = findGroupChild(slide, groupId, memberId)
+  const xml = found && groupMemberXml(found.grp, found.chain)
+  if (!found || xml == null) return null
+  const { grp, chain, parent } = found
+  const parentId = parent === grp ? ownCNvPrId(grp.anchor.originalXml) : parent.nvId
+  const onSlide = groupMemberSlideTransform(grp, chain)
+  const item = clipboardItemFor(
+    opened,
+    slide,
+    memberPlacedAt(
+      withGroupFill(xml, inheritedGroupFill(grp, chain)),
+      chain.at(-1)!,
+      onSlide,
+      (x) => writeOwnXfrm(x, onSlide),
+    ),
+  )
+  return parentId == null
+    ? item
+    : { ...item, member: { xml, parent: parentId, slidePath: slide.path } }
+}
+
+/** The groups from the top-level one down to the group with this cNvPr id; null when it is not there. */
+function groupsDownTo(grp: GroupElement, parentId: string): GroupElement[] | null {
+  if (ownCNvPrId(grp.anchor.originalXml) === parentId) return [grp]
+  const walk = (g: GroupElement): GroupElement[] | null => {
+    for (const c of g.children) {
+      if (c.type !== 'group') continue
+      if (c.nvId === parentId) return [c as GroupElement]
+      const below = walk(c as GroupElement)
+      if (below) return [c as GroupElement, ...below]
+    }
+    return null
+  }
+  const below = walk(grp)
+  return below ? [grp, ...below] : null
+}
+
+/** Whether every item is a copy of a member whose group is still inside this top-level group. */
+export function canPasteGroupMembers(
+  slide: Slide,
+  groupId: string,
+  items: ReadonlyArray<ElementClipboardItem>,
+): boolean {
+  const grp = slide.elements.find((e) => e.id === groupId && e.type === 'group')
+  return (
+    !!grp &&
+    items.length > 0 &&
+    items.every(
+      (it) =>
+        it.member?.slidePath === slide.path &&
+        !!groupsDownTo(grp as GroupElement, it.member.parent),
+    )
+  )
+}
+
+/**
+ * Paste copies of group members into the groups they were copied from, in front of the
+ * other members, moved by `shift` (EMU, a step on the slide). The copies go through the top-level paste first, so ids, creation
+ * ids, relationships and parts are made by the one path, then move into their groups.
+ * The slide is reparsed: the top-level group comes back with a new id.
+ */
+export function pasteGroupMembers(
+  opened: OpenedPptx,
+  slideIndex: number,
+  groupId: string,
+  items: ReadonlyArray<ElementClipboardItem>,
+  shift: { dx: number; dy: number },
+): { slide: Slide; groupId: string; elementIds: string[] } | null {
+  const slide = opened.deck.slides[slideIndex]
+  if (!slide || !canPasteGroupMembers(slide, groupId, items)) return null
+  const before = slide.elements.find((e) => e.id === groupId) as GroupElement
+  const topId = ownCNvPrId(before.anchor.originalXml)
+  if (topId == null) return null
+  const steps = items.map((it) => toMemberStep(groupsDownTo(before, it.member!.parent)!, shift))
+
+  const landed = pasteElements(
+    opened,
+    slideIndex,
+    items.map(({ member, ...it }) => ({ ...it, xml: member!.xml })),
+    { dx: 0, dy: 0 },
+  )
+  if (!landed) return null
+  const added = landed.elementIds.map((id) => landed.slide.elements.find((e) => e.id === id)!)
+  const grp = landed.slide.elements.find(
+    (e) => e.type === 'group' && ownCNvPrId(e.anchor.originalXml) === topId,
+  ) as GroupElement | undefined
+  if (!grp || added.length !== items.length || added.some((e) => !e)) return null
+  landed.slide.elements = landed.slide.elements.filter((e) => !added.includes(e))
+
+  const newIds: string[] = []
+  const parents = new Set<string>()
+  added.forEach((el, i) => {
+    const { dx, dy } = steps[i]!
+    const o = el.transform.offset
+    const moved = {
+      ...el,
+      transform: { ...el.transform, offset: { ...o, x: o.x + dx, y: o.y + dy } },
+    }
+    const xml = inEachBranch(el.anchor.originalXml, (x) => shiftOwnOff(x, dx, dy), moved)
+    const append = (g: string): string => {
+      const at = g.lastIndexOf('</p:grpSp>')
+      return at < 0 ? g : g.slice(0, at) + xml + g.slice(at)
+    }
+    const parent = items[i]!.member!.parent
+    const below = groupsDownTo(grp, parent)!.slice(1)
+    if (!below.length) grp.anchor.originalXml = append(grp.anchor.originalXml)
+    else patchGroupMemberXml(grp, below, append)
+    parents.add(parent)
+    newIds.push(ownCNvPrId(xml) ?? '')
+  })
+  landed.slide.structureDirty = true
+  const fresh = materializeSlide(opened, slideIndex)
+  const top = fresh?.elements.find(
+    (e) => e.type === 'group' && ownCNvPrId(e.anchor.originalXml) === topId,
+  ) as GroupElement | undefined
+  if (!fresh || !top) return null
+  for (const parent of parents) {
+    const groups = groupsDownTo(top, parent)
+    if (groups) refitGroupFrames(top, groups.slice(1))
+  }
+  const byNvId = (g: GroupElement, nvId: string): SlideElement | undefined => {
+    for (const c of g.children) {
+      if (c.nvId === nvId) return c
+      const below = c.type === 'group' ? byNvId(c as GroupElement, nvId) : undefined
+      if (below) return below
+    }
+    return undefined
+  }
+  const elementIds = newIds.flatMap((nvId) => byNvId(top, nvId)?.id ?? [])
+  return { slide: fresh, groupId: top.id, elementIds }
+}
+
+/** Group-child geometry editing (offset is in the EMU coordinates of the group the member sits in, incl. chOff). */
 export function editGroupChildTransform(
   slide: Slide,
   groupId: string,
@@ -6494,14 +7499,15 @@ export function editGroupChildTransform(
 ): boolean {
   const found = findGroupChild(slide, groupId, childId)
   if (!found) return false
-  const { grp, child } = found
+  const { grp, child, chain } = found
   const prev = child.transform
   child.transform = { ...child.transform, offset, rot: Math.round(rotationDeg * 60000) }
   // patchElementXfrm reads the model transform; injects spPr when a placeholder child has no xfrm
-  if (!patchGroupChildXml(grp, child, (xml) => patchElementXfrm(child, xml))) {
+  if (!patchGroupMemberXml(grp, chain, (xml) => patchElementXfrm(child, xml))) {
     child.transform = prev
     return false
   }
+  refitGroupFrames(grp, chain.slice(0, -1))
   slide.structureDirty = true
   return true
 }
@@ -6524,6 +7530,7 @@ export function setGroupChildFont(
   patch: ElementFontPatch,
   sizeMap?: FontSizeMap,
 ): boolean {
+  checkFontColorScheme(patch)
   const found = findGroupMember(slide, groupId, childId)
   const child = found?.chain.at(-1)
   if (!child || (child.type !== 'text' && child.type !== 'shape')) return false
@@ -6673,6 +7680,7 @@ export function setGroupChildShapePresetGeometry(
   delete shape.adjust
   delete shape.customGeometry
   slide.structureDirty = true
+  unglueConnectorsFrom(slide, Number(child.nvId ?? NaN))
   return true
 }
 
@@ -6696,4 +7704,11 @@ export function setGroupChildShapeCustomGeometry(
   applyCustomGeometryModel(child as TextElement, written)
   slide.structureDirty = true
   return true
+}
+
+/** What one piece of a Merge Shapes result is: where it sits, its outline, and for a picture its crop. */
+export interface MergedPieceEdit {
+  transform: SlideElement['transform']
+  geom: CustGeomPath
+  srcRect?: PictureSrcRect | null
 }

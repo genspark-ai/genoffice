@@ -22,6 +22,44 @@ export async function flushActiveEdit(ctx: ActionCtx): Promise<void> {
 const INLINE_EDITOR = '.smartart-inline-edit'
 let inlineCommit: Promise<unknown> | null = null
 
+/** A shape, table cell or SmartArt text edit is open, or its commit is still on the way */
+export function hasOpenEdit(ctx: ActionCtx): boolean {
+  return !!(ctx.editing || ctx.editingCell) || !!inlineCommit || inSmartArtItem()
+}
+
+/** Focus is in a SmartArt item edited in place */
+export function inSmartArtItem(): boolean {
+  return !!document.activeElement?.matches?.(INLINE_EDITOR)
+}
+
+/** The SmartArt item being edited in place and what is picked in its text, to go back into it */
+export function smartArtItemEdit():
+  { sourceId: string; path: number[]; caret: [number, number] } | undefined {
+  const el = document.activeElement
+  if (!(el instanceof HTMLTextAreaElement) || !el.matches(INLINE_EDITOR)) return undefined
+  const sourceId = el.dataset.smartartSource
+  const path = (el.dataset.smartartInline ?? '').split('.').map(Number)
+  if (!sourceId || !path.every((n) => Number.isInteger(n))) return undefined
+  return { sourceId, path, caret: [el.selectionStart, el.selectionEnd] }
+}
+
+/** The item's editor mounts on a later render with all its text picked: put the caret back */
+export async function restoreSmartArtCaret(
+  path: readonly number[],
+  [start, end]: readonly [number, number],
+): Promise<void> {
+  const at = `${INLINE_EDITOR}[data-smartart-inline="${path.join('.')}"]`
+  let el: HTMLTextAreaElement | null = null
+  for (let i = 0; i < 20 && !(el = document.querySelector(at)); i++) {
+    await new Promise((r) => setTimeout(r, 25))
+  }
+  if (!el) return
+  // after the editor's own focus and select-all
+  await new Promise((r) => setTimeout(r, 0))
+  el.focus()
+  el.setSelectionRange(Math.min(start, el.value.length), Math.min(end, el.value.length))
+}
+
 /** The write of an in-place SmartArt text edit, so a save started meanwhile waits for it */
 export function trackInlineCommit(write: Promise<unknown>): void {
   inlineCommit = write

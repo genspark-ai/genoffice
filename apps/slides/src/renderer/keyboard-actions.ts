@@ -4,9 +4,12 @@
  * The handler reads the latest App state through ActionCtx, so App attaches it
  * once with an empty dependency list.
  */
+import { isCommandKey } from '@genoffice/ui/command-key'
 import { nextTabStop, tabStops } from './tab-walk'
 import { cellAt, stepRange, type RangeStep } from './table-range'
 import { deleteSelectedVertex } from './edit-points-actions'
+import { moveBack, type Matrix } from './crop-frame'
+import { groupsMatrix, inFlippedGroup, memberSlideBox } from './group-members'
 import type { FontSizeStep } from '@genoffice/pptx-ops/font-size'
 import type { ActionCtx, EditingState } from './action-context'
 import type { EditTransformMultiOp } from '../shared/ipc'
@@ -20,7 +23,9 @@ import * as showActions from './show-actions'
 import * as styleActions from './style-actions'
 import { canSmartArtAction, diagramOf, smartArtNodeAction } from './smartart-design'
 import * as tableActions from './table-actions'
+import { deleteAnimations, selectedAnimRows } from './animation-actions'
 import { flushActiveEdit } from './file-actions'
+import { inSmartArtItem } from './active-edit'
 import { shouldRouteHistoryToDeck } from './undo-routing'
 import { rangeSelection } from '../shared/slide-selection'
 import { nextPreset, prevPreset } from './zoom-steps'
@@ -34,6 +39,11 @@ export function inTextField(): boolean {
 /** The text edit overlay (shape text or table cell) is the one contentEditable the format shortcuts act in */
 export function inEditorOverlay(): boolean {
   return !!document.activeElement?.closest('.slide-text-editor')
+}
+
+/** Text of the slide is being typed: shape text, a table cell or a SmartArt item */
+export function typingSlideText(ctx: ActionCtx): boolean {
+  return (!!(ctx.editing || ctx.editingCell) && inEditorOverlay()) || inSmartArtItem()
 }
 
 const ALIGN_KEYS: Record<string, 'left' | 'center' | 'right' | 'justify'> = {
@@ -94,7 +104,9 @@ export function handleGlobalKeydown(
   platform = navigator.platform,
 ): void {
   if (ctx.slideShow || ctx.presenter) return // In show/presenter view: navigation keys are handled by those views
-  const mod = e.metaKey || e.ctrlKey
+  const mac = /mac/i.test(platform)
+  // ⌘ on the Mac, Ctrl elsewhere: Control stays with the Mac's text keys (⌃E end of line…)
+  const mod = isCommandKey(e, mac)
   const inField = inTextField()
   const { editing, selectedIds, slide } = ctx
   // F5 show from start / ⇧F5 from current slide
@@ -114,7 +126,9 @@ export function handleGlobalKeydown(
     !e.shiftKey &&
     e.key === 'Enter'
   ) {
-    if (e.defaultPrevented || editing || inField || ctx.cropTarget) return
+    // from the text being typed the show starts too, once that text is committed
+    const typing = typingSlideText(ctx)
+    if (ctx.cropTarget || (!typing && (e.defaultPrevented || editing || inField))) return
     e.preventDefault()
     showActions.startSlideShow(ctx, false)
     return
@@ -122,7 +136,6 @@ export function handleGlobalKeydown(
   // PowerPoint's new-slide chord: Ctrl+M on Windows, ⇧⌘N on mac. The renderer sees ⌘M
   // before the menu accelerator (measured), so it must stay untouched there for Minimize.
   // Commits an open text edit and the notes draft first, in save()'s order.
-  const mac = /mac/i.test(platform)
   if (
     mod &&
     !e.altKey &&
@@ -329,23 +342,17 @@ export function handleGlobalKeydown(
     ctx.setChartPick(pt == null ? null : { sourceId, row })
     return
   }
-  // Esc exits in-group editing, back to whole-group selection
   // Esc leaves the item picked inside a diagram and keeps the diagram selected
   if (e.key === 'Escape' && ctx.smartArtPick) {
     e.preventDefault()
     ctx.setSmartArtPick(null)
     return
   }
-  if (e.key === 'Escape' && ctx.enteredGroupId) {
-    e.preventDefault()
-    ctx.setSelectedIds([ctx.enteredGroupId])
-    ctx.setEnteredGroupId(null)
-    return
-  }
-  // Esc deselects (PowerPoint)
-  if (e.key === 'Escape' && selectedIds.length > 0) {
+  // Esc deselects (PowerPoint), from a member of a group as well: not back to the group
+  if (e.key === 'Escape' && (selectedIds.length > 0 || ctx.enteredGroupId)) {
     e.preventDefault()
     ctx.setSelectedIds([])
+    if (ctx.enteredGroupId) ctx.setEnteredGroupId(null)
     return
   }
   // Typing / Enter / F2 directly on a selected text shape enters editing
@@ -353,7 +360,9 @@ export function handleGlobalKeydown(
     const entry = editEntry(e, ctx)
     const ctx0 = entry && ctx.findNodeCtx(selectedIds[0]!)
     const n0 = ctx0?.node
-    if (entry && n0 && isEditableText(n0)) {
+    // the text overlay cannot follow a flipped group
+    const upright = !ctx0?.groups || !inFlippedGroup(ctx0.groups)
+    if (entry && n0 && isEditableText(n0) && upright) {
       e.preventDefault()
       ctx.setEditing({
         sourceId: n0.sourceId,
@@ -417,6 +426,25 @@ export function handleGlobalKeydown(
       const next = Math.max(0, Math.min(ctx.current + delta, ctx.slides.length - 1))
       ctx.setCurrent(next)
       ctx.setSelectedSlides([next])
+      return
+    }
+    // PowerPoint: with no shape selected Delete takes the effects selected in the Animation Pane
+    const animRows = ctx.animSelectionShown ? selectedAnimRows(ctx) : []
+    if (
+      !railFocus &&
+      !mod &&
+      !e.altKey &&
+      !e.defaultPrevented &&
+      !ctx.masterItems &&
+      !ctx.overlayOpen &&
+      ctx.inkTool === 'select' &&
+      ctx.viewMode !== 'reading' &&
+      (window.getSelection()?.isCollapsed ?? true) &&
+      animRows.length &&
+      (e.key === 'Delete' || e.key === 'Backspace')
+    ) {
+      e.preventDefault()
+      deleteAnimations(ctx, animRows)
       return
     }
     // Slide-level Delete/Backspace/⌘C/⌘X/Home/End only with the rail or sorter focused:
@@ -541,12 +569,20 @@ export function handleGlobalKeydown(
   else return
   e.preventDefault()
   // PowerPoint tiers: an arrow moves to the next grid line while Snap to Grid is on and one
-  // screen pixel while it is off, Control always one pixel; Shift changes the width (Left /
+  // screen pixel while it is off, ⌘ (Mac) / Ctrl always one pixel — on the Mac ⌃+arrows belong to
+  // Mission Control; Shift changes the width (Left /
   // Right) or the height (Up / Down) about the centre, both for an object with Lock aspect
   // ratio on, as a picture has from the start.
   // A multi-selection commits as one undo step.
   const scale = e.shiftKey && !mod
-  const moved: Array<{ id: string; groupId?: string; box: KeyBox & { rotationDeg: number } }> = []
+  const moved: Array<{
+    id: string
+    groupId?: string
+    via?: Matrix
+    box: KeyBox & { rotationDeg: number }
+    /** the box as it stands on the slide: a member's own box is in its group's px */
+    onSlide: KeyBox
+  }> = []
   for (const id of selectedIds) {
     const nodeCtx = ctx.findNodeCtx(id)
     if (!nodeCtx || nodeCtx.node.locked) continue
@@ -556,6 +592,8 @@ export function handleGlobalKeydown(
     moved.push({
       id,
       ...(nodeCtx.groupId ? { groupId: nodeCtx.groupId } : {}),
+      ...(nodeCtx.groups ? { via: groupsMatrix(nodeCtx.groups) } : {}),
+      onSlide: nodeCtx.groups ? memberSlideBox(nodeCtx.node, nodeCtx.groups).box : box,
       box: scale
         ? scaleAboutCenter(
             box,
@@ -567,18 +605,24 @@ export function handleGlobalKeydown(
   }
   if (!scale && moved.length) {
     // the selection moves as one: its leading edge is the one that finds the grid line
-    const lo = Math.min(...moved.map((m) => (ux ? m.box.x : m.box.y)))
-    const hi = Math.max(...moved.map((m) => (ux ? m.box.x + m.box.w : m.box.y + m.box.h)))
+    const lo = Math.min(...moved.map((m) => (ux ? m.onSlide.x : m.onSlide.y)))
+    const hi = Math.max(
+      ...moved.map((m) => (ux ? m.onSlide.x + m.onSlide.w : m.onSlide.y + m.onSlide.h)),
+    )
     const by = arrowMove(
       lo,
       hi,
       ux + uy > 0 ? 1 : -1,
-      e.ctrlKey ? null : ctx.gridStepPx,
+      mod ? null : ctx.gridStepPx,
       1 / (ctx.zoom || 1),
     )
     for (const m of moved) {
-      if (ux) m.box.x += by
-      else m.box.y += by
+      // a member moves along the slide's axes, whatever way its groups are turned
+      const [dx, dy] = m.via
+        ? moveBack(m.via, ux ? by : 0, uy ? by : 0)
+        : [ux ? by : 0, uy ? by : 0]
+      m.box.x += dx
+      m.box.y += dy
     }
   }
   const items: EditTransformMultiOp['items'] = moved.map((m) => ({

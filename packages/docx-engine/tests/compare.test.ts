@@ -1,7 +1,12 @@
 import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
 import { compareDocuments, parseDocx, type CompareOptions } from '../src/index'
-import { applyTrackedChangesXml, countTrackedChangesXml } from '../src/revision-xml'
+import { withoutSectionBreaks } from '../src/compare'
+import {
+  applyTrackedChangesXml,
+  countTrackedChangesXml,
+  liveTextOfDeletedBlock,
+} from '../src/revision-xml'
 import { buildDocx } from './helpers/build-docx'
 
 /** the paragraph both documents share, unchanged */
@@ -23,6 +28,17 @@ const DATE = '2026-10-16T00:00:00Z'
 async function documentXml(bytes: Uint8Array): Promise<string> {
   const zip = await JSZip.loadAsync(bytes)
   return zip.file('word/document.xml')!.async('string')
+}
+
+/** the first tag that closes something other than what is open, or what stays open at the end */
+function unbalancedTag(xml: string): string | null {
+  const open: string[] = []
+  for (const m of xml.matchAll(/<(\/?)([\w:]+)(?:\s[^<>]*?)?(\/?)>/g)) {
+    if (m[3]) continue
+    if (!m[1]) open.push(m[2]!)
+    else if (open.pop() !== m[2]) return m[0]
+  }
+  return open.length > 0 ? open[open.length - 1]! : null
 }
 
 /** the revision ids on the w:ins / w:del elements of a document */
@@ -349,6 +365,221 @@ describe('document comparison (pictures, pending changes, ids)', () => {
     await expect(parseDocx(removed.bytes)).resolves.toBeTruthy()
   })
 
+  it('writes a whole added or removed paragraph that has mark formatting as one element', async () => {
+    const styled = (text: string, markRPr: string) =>
+      `<w:p><w:pPr><w:jc w:val="center"/>${markRPr}</w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`
+    const { xml } = await compare(
+      UNCHANGED_P + styled('This paragraph was removed entirely.', '<w:rPr><w:b/></w:rPr>'),
+      UNCHANGED_P +
+        styled('A brand new paragraph appears here.', '<w:rPr><w:sz w:val="16"/></w:rPr>') +
+        styled('Another new paragraph follows it.', '<w:rPr/>'),
+    )
+    expect(unbalancedTag(xml)).toBeNull()
+    expect(xml).toMatch(/<w:p><w:pPr><w:jc w:val="center"\/><w:rPr><w:del [^>]*\/><w:b\/><\/w:rPr>/)
+    expect(xml).toMatch(/<w:p><w:pPr><w:jc w:val="center"\/><w:rPr><w:ins [^>]*\/><w:sz /)
+    expect(xml).toMatch(/<w:p><w:pPr><w:jc w:val="center"\/><w:rPr><w:ins [^>]*\/><\/w:rPr>/)
+    const accepted = applyTrackedChangesXml(xml, 'accept').xml
+    expect(accepted).not.toContain('removed entirely')
+    expect(accepted).toContain('Another new paragraph follows it.')
+  })
+
+  it('keeps a content control whole when only some of its paragraphs are added or removed', async () => {
+    const sdt = (...paragraphs: string[]) =>
+      '<w:sdt><w:sdtPr><w:tag w:val="example:block"/><w:id w:val="7"/></w:sdtPr><w:sdtContent>' +
+      paragraphs.map((text) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`).join('') +
+      '</w:sdtContent></w:sdt>'
+    const table =
+      '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid>' +
+      '<w:tr><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>Fee schedule</w:t></w:r></w:p></w:tc></w:tr></w:tbl>'
+    const control =
+      '<w:sdt><w:sdtPr><w:id w:val="9"/></w:sdtPr><w:sdtContent>' +
+      table +
+      '<w:p><w:r><w:t>Notes under the schedule.</w:t></w:r></w:p></w:sdtContent></w:sdt>'
+    const cases: Array<[string, string]> = [
+      // the control is new and opens on a table
+      [UNCHANGED_P, UNCHANGED_P + control],
+      // the original's control goes, the paragraph it closed on stays outside one
+      [
+        sdt('Caption one', 'Signature block') + UNCHANGED_P,
+        '<w:p><w:r><w:t>Signature block</w:t></w:r></w:p>' + UNCHANGED_P,
+      ],
+      // the original's control opened on a table the revised document dropped
+      [
+        control + UNCHANGED_P,
+        '<w:p><w:r><w:t>Notes under the schedule.</w:t></w:r></w:p>' + UNCHANGED_P,
+      ],
+    ]
+    const para = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`
+    const wrap = (id: number, inner: string) =>
+      `<w:sdt><w:sdtPr><w:id w:val="${id}"/></w:sdtPr><w:sdtContent>${inner}</w:sdtContent></w:sdt>`
+    // one block ends an inner control and the outer one, the next opens both again
+    const nested = (a: string, b: string, c: string) =>
+      wrap(1, para(a) + wrap(2, para(b))) + wrap(3, wrap(4, para(c)) + para('Closing words.'))
+    cases.push(
+      [UNCHANGED_P, UNCHANGED_P + nested('Scope of work', 'Fees and taxes', 'Term of the deal')],
+      [nested('Scope of work', 'Fees and taxes', 'Term of the deal') + UNCHANGED_P, UNCHANGED_P],
+      [
+        nested('Scope of work', 'Fees and taxes', 'Term of the deal') + UNCHANGED_P,
+        para('Fees and taxes') + para('Closing words.') + UNCHANGED_P,
+      ],
+      [
+        para('Fees and taxes') + UNCHANGED_P,
+        nested('Scope of work', 'Fees and taxes', 'Term of the deal') + UNCHANGED_P,
+      ],
+    )
+    for (const [original, revised] of cases) {
+      const { xml, bytes } = await compare(original, revised)
+      expect(unbalancedTag(xml)).toBeNull()
+      expect(xml).not.toMatch(/<w:(?:ins|del)\b[^>]*[^/]><w:sdt>/)
+      await expect(parseDocx(bytes)).resolves.toBeTruthy()
+    }
+  })
+
+  it('writes a table only the original has as deleted text, without what names parts of the original', async () => {
+    const table =
+      '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid>' +
+      '<w:tr><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>Fee schedule</w:t></w:r>' +
+      '<w:hyperlink r:id="rId77"><w:r><w:t> online</w:t></w:r></w:hyperlink>' +
+      '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>' +
+      '</w:p></w:tc></w:tr></w:tbl>'
+    const lastOfSection =
+      '<w:p><w:pPr><w:sectPr><w:headerReference w:type="default" r:id="rId78"/><w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:pPr>' +
+      '<w:r><w:t>The first section ends with this paragraph.</w:t></w:r></w:p>'
+    const { xml, bytes } = await compare(UNCHANGED_P + table + lastOfSection, UNCHANGED_P)
+    const removed = /<w:del\b[^>]*>(<w:tbl>[\s\S]*<\/w:tbl>)<\/w:del>/.exec(xml)?.[1] ?? ''
+    expect(removed).toContain('<w:delText>Fee schedule</w:delText>')
+    expect(removed).toContain('<w:delText> online</w:delText>')
+    expect(removed).toContain('<w:delInstrText> PAGE </w:delInstrText>')
+    expect(removed).not.toMatch(/<w:(?:t|instrText)[ >]/)
+    expect(xml).toContain('The first section ends with this paragraph.')
+    expect(xml).not.toContain('rId77')
+    expect(xml).not.toContain('rId78')
+    const rejected = applyTrackedChangesXml(xml, 'reject').xml
+    expect(rejected).toContain('<w:t>Fee schedule</w:t>')
+    expect(rejected).toContain('<w:instrText> PAGE </w:instrText>')
+    await expect(parseDocx(bytes)).resolves.toBeTruthy()
+  })
+
+  it('drops a text box of a removed paragraph whole when the box holds a picture of its own', async () => {
+    const picture = '<w:drawing><wp:inline><a:graphic/></wp:inline></w:drawing>'
+    const boxed =
+      '<w:p><w:r><w:t>Caption beside the box</w:t></w:r><w:r><w:drawing><wp:anchor><a:graphic><wps:wsp><wps:txbx><w:txbxContent>' +
+      `<w:p><w:r>${picture}</w:r><w:r><w:t>Inside the box</w:t></w:r></w:p>` +
+      '</w:txbxContent></wps:txbx></wps:wsp></a:graphic></wp:anchor></w:drawing></w:r>' +
+      `<w:r><w:pict><v:textbox><w:txbxContent><w:p><w:r><w:pict><v:shape/></w:pict></w:r></w:p></w:txbxContent></v:textbox></w:pict></w:r></w:p>`
+    const { xml, bytes } = await compare(UNCHANGED_P + boxed, UNCHANGED_P)
+    expect(unbalancedTag(xml)).toBeNull()
+    expect(xml).toContain('<w:delText>Caption beside the box</w:delText>')
+    expect(xml).not.toMatch(/<w:(?:drawing|pict|txbxContent)\b/)
+    expect(xml).not.toContain('Inside the box')
+    await expect(parseDocx(bytes)).resolves.toBeTruthy()
+  })
+
+  it('strikes a removed table of contents run by run, its bookmark links as fields', async () => {
+    const entry = (anchor: string, title: string, lead = '', tail = ''): string =>
+      `<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr>${lead}<w:hyperlink w:anchor=${anchor === '_Toc2' ? `'${anchor}'` : `"${anchor}"`} w:history="1">` +
+      `<w:r><w:t>${title}</w:t></w:r><w:r><w:tab/></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r>` +
+      `<w:r><w:instrText xml:space="preserve"> PAGEREF ${anchor} \\h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>` +
+      `<w:r><w:t>3</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:hyperlink>${tail}</w:p>`
+    const contents =
+      entry(
+        '_Toc1',
+        'Scope of work',
+        '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "1-3" \\h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>',
+      ) + entry('_Toc2', 'Payment terms', '', '<w:r><w:fldChar w:fldCharType="end"/></w:r>')
+    const { xml, bytes } = await compare(UNCHANGED_P + contents, UNCHANGED_P)
+    expect(unbalancedTag(xml)).toBeNull()
+    expect(xml).not.toMatch(/<w:del\b[^>]*><w:p[ >]/)
+    expect(xml).not.toContain('<w:hyperlink')
+    expect(xml).toContain(
+      '<w:delInstrText xml:space="preserve"> HYPERLINK \\l "_Toc1" </w:delInstrText>',
+    )
+    expect(xml).toContain('<w:delText>Payment terms</w:delText>')
+    expect(xml).toContain(
+      '<w:delInstrText xml:space="preserve"> HYPERLINK \\l "_Toc2" </w:delInstrText>',
+    )
+    const live = xml.replace(/<w:del\b[^>]*>[\s\S]*?<\/w:del>/g, '')
+    expect(live).not.toMatch(/<w:(?:fldChar|delText|delInstrText|tab)\b/)
+    expect((xml.match(/<w:rPr><w:del\b[^>]*\/>/g) ?? []).length).toBe(2)
+    await expect(parseDocx(bytes)).resolves.toBeTruthy()
+  })
+
+  it('marks an added table of contents run by run instead of wrapping its paragraphs', async () => {
+    const contents =
+      '<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr><w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
+      '<w:r><w:instrText xml:space="preserve"> TOC \\o "1-3" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>' +
+      '<w:hyperlink w:anchor="_Toc1"><w:r><w:t>Scope of work</w:t></w:r></w:hyperlink></w:p>' +
+      '<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr><w:hyperlink w:anchor="_Toc2"><w:r><w:t>Payment terms</w:t></w:r></w:hyperlink>' +
+      '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>'
+    const { xml, bytes } = await compare(UNCHANGED_P, UNCHANGED_P + contents)
+    expect(unbalancedTag(xml)).toBeNull()
+    expect(xml).not.toMatch(/<w:ins\b[^>]*><w:p[ >]/)
+    const unmarked = xml.replace(/<w:ins\b[^>]*>[\s\S]*?<\/w:ins>/g, '')
+    expect(unmarked).not.toMatch(/<w:(?:fldChar|instrText)[ >]/)
+    expect(unmarked).not.toContain('Scope of work')
+    expect(xml).toContain('<w:t>Payment terms</w:t>')
+    expect((xml.match(/<w:rPr><w:ins\b[^>]*\/>/g) ?? []).length).toBe(2)
+    await expect(parseDocx(bytes)).resolves.toBeTruthy()
+  })
+
+  it('leaves the comment anchors of a removed paragraph behind with its comments', async () => {
+    const commented =
+      '<w:p><w:commentRangeStart w:id="4"/><w:r><w:t>Clause under review by counsel.</w:t></w:r>' +
+      '<w:commentRangeEnd w:id="4"/><w:r><w:commentReference w:id="4"/></w:r></w:p>' +
+      '<w:p><w:commentRangeStart w:id="5"/></w:p>'
+    const { xml } = await compare(UNCHANGED_P + commented, UNCHANGED_P)
+    expect(xml).toContain('Clause under review by counsel.')
+    expect(xml).not.toMatch(/<w:comment(?:Reference|RangeStart|RangeEnd)\b/)
+  })
+
+  it('accepts what the original still tracked inside a table that is removed whole', async () => {
+    const row = (text: string, mark = ''): string =>
+      `<w:tr>${mark ? `<w:trPr>${mark}</w:trPr>` : ''}<w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr>` +
+      `<w:p>${mark ? `<w:del w:id="12" w:author="Reviewer" w:date="${DATE}"><w:r><w:delText>${text}</w:delText></w:r></w:del>` : `<w:r><w:t>${text}</w:t></w:r>`}</w:p></w:tc></w:tr>`
+    const table =
+      '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid>' +
+      row('Kept row') +
+      row('Row struck earlier', `<w:del w:id="11" w:author="Reviewer" w:date="${DATE}"/>`) +
+      '</w:tbl>'
+    const { xml, bytes } = await compare(UNCHANGED_P + table + REMOVED_P, UNCHANGED_P)
+    const removed = /<w:del\b[^>]*>(<w:tbl>[\s\S]*<\/w:tbl>)<\/w:del>/.exec(xml)?.[1] ?? ''
+    expect(removed).toContain('<w:delText>Kept row</w:delText>')
+    expect(removed).not.toMatch(/<w:del[ >/]/)
+    expect(removed).not.toContain('Row struck earlier')
+    await expect(parseDocx(bytes)).resolves.toBeTruthy()
+  })
+
+  it('records a removed paragraph on its mark when its properties are an empty element', async () => {
+    const bare =
+      '<w:p><w:pPr w:rsidR="00A1"/><w:r><w:t>Signature block</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t> of the tenant</w:t></w:r></w:p>'
+    const { xml } = await compare(UNCHANGED_P + bare, UNCHANGED_P)
+    expect(xml).toMatch(/<w:pPr><w:rPr><w:del\b[^>]*\/><\/w:rPr><\/w:pPr>/)
+    expect(xml).not.toMatch(/<w:r\b[^>]*><w:rPr><w:del\b/)
+  })
+
+  it('drops a section break of the original whole when it carries a tracked section change', async () => {
+    const lastOfSection =
+      '<w:p><w:pPr><w:sectPr><w:headerReference w:type="default" r:id="rId78"/><w:pgSz w:w="12240" w:h="15840"/>' +
+      '<w:sectPrChange w:id="9" w:author="A" w:date="2026-01-01T00:00:00Z"><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:sectPrChange>' +
+      '</w:sectPr></w:pPr><w:r><w:t>The first section ends with this paragraph.</w:t></w:r></w:p>'
+    const { xml, bytes } = await compare(UNCHANGED_P + lastOfSection, UNCHANGED_P)
+    expect(unbalancedTag(xml)).toBeNull()
+    expect(xml).not.toContain('sectPrChange')
+    expect(xml).not.toContain('rId78')
+    expect(xml).toContain('The first section ends with this paragraph.')
+    await expect(parseDocx(bytes)).resolves.toBeTruthy()
+  })
+
+  it('strips nested, empty and repeated section breaks and nothing else', () => {
+    const inner =
+      '<w:sectPr><w:pgSz w:w="1"/><w:sectPrChange w:id="1"><w:sectPr/></w:sectPrChange></w:sectPr>'
+    expect(withoutSectionBreaks(`<w:pPr><w:jc w:val="left"/>${inner}</w:pPr>`)).toBe(
+      '<w:pPr><w:jc w:val="left"/></w:pPr>',
+    )
+    expect(withoutSectionBreaks(`a<w:sectPr/>b${inner}c${inner}d`)).toBe('abcd')
+    expect(withoutSectionBreaks('<w:sectPrChange w:id="1"/>')).toBe('<w:sectPrChange w:id="1"/>')
+  })
+
   it('anchors on unique paragraphs so repeated separators do not pair across sections', async () => {
     const sep = '<w:p><w:r><w:t>---</w:t></w:r></w:p>'
     const a = '<w:p><w:r><w:t>Section A text.</w:t></w:r></w:p>'
@@ -374,5 +605,23 @@ describe('document comparison (pictures, pending changes, ids)', () => {
     expect(summary.deletedParagraphs).toBe(1)
     expect(summary.insertedParagraphs).toBe(1)
     await expect(parseDocx(bytes)).resolves.toBeTruthy()
+  })
+})
+
+describe('a block deleted whole, read as live text', () => {
+  it('turns its deleted text into text and leaves a deletion recorded inside it alone', () => {
+    const inner =
+      '<w:del w:id="4" w:author="Abe"><w:r><w:delText>struck before</w:delText></w:r></w:del>'
+    const block =
+      '<w:p><w:pPr><w:rPr><w:del w:id="5" w:author="Abe"/></w:rPr></w:pPr>' +
+      '<w:r><w:delText xml:space="preserve">kept </w:delText></w:r>' +
+      inner +
+      '<w:r><w:delInstrText> PAGE </w:delInstrText></w:r><w:r><w:delText/></w:r></w:p>'
+    expect(liveTextOfDeletedBlock(block)).toBe(
+      '<w:p><w:pPr><w:rPr><w:del w:id="5" w:author="Abe"/></w:rPr></w:pPr>' +
+        '<w:r><w:t xml:space="preserve">kept </w:t></w:r>' +
+        inner +
+        '<w:r><w:instrText> PAGE </w:instrText></w:r><w:r><w:t/></w:r></w:p>',
+    )
   })
 })

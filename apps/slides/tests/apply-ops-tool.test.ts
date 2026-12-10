@@ -50,7 +50,7 @@ const textNode = (id: string, text: string, x = 60, w = 400, y = 60) =>
     },
   }) as unknown as ShapeRenderNode
 
-/** A deck with real content: the anti-scratch-build guard stays out of the way */
+/** A deck with real content */
 const richSlide = {
   widthPx: 1280,
   heightPx: 720,
@@ -224,28 +224,6 @@ describe('apply_ops', () => {
     expect(sent.ops[0]).not.toHaveProperty('dataSource')
     expect(sent.ops[0].kind).toBe('pie')
     expect(r.output).toContain('illustrative')
-  })
-
-  it('inserts on a blank deck are redirected to generate_deck (scratch guard)', async () => {
-    const spy = vi.fn()
-    ;(globalThis as any).window.slidesApi.applyTxn = spy
-    const r = await createSlidesSkill(access([slide])).executeTool!(
-      call({
-        ops: [
-          { op: 'setHidden', target: { slide: 0 }, hidden: true },
-          {
-            op: 'addElement',
-            target: { slide: 0 },
-            kind: 'rect',
-            offset: { x: 0, y: 0, cx: 1, cy: 1 },
-          },
-        ],
-      }),
-    )
-    expect((r as any).isError).toBe(true)
-    expect(r.output).toContain('ops[1] addElement')
-    expect(r.output).toContain('generate_deck')
-    expect(spy).not.toHaveBeenCalled()
   })
 
   it('appends a layout audit for touched pages when they have issues', async () => {

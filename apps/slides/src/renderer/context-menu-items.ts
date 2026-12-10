@@ -7,6 +7,7 @@ import { canMergeRange } from './table-range'
 import { flushActiveEdit } from './active-edit'
 import { canEditPoints } from './edit-points'
 import type { ActionCtx } from './action-context'
+import { pathPointMenuItems } from './path-point-menu'
 import type { CommandId } from '../shared/commands'
 import { rangeSelection } from '../shared/slide-selection'
 import type { CtxItem } from './components/ContextMenu'
@@ -16,6 +17,7 @@ import * as clipboardActions from './clipboard-actions'
 import * as slideActions from './slide-actions'
 import * as showActions from './show-actions'
 import * as arrangeActions from './arrange-actions'
+import { canGroupSelection } from './group-members'
 import * as insertActions from './insert-actions'
 import * as pictureEditActions from './picture-edit-actions'
 import * as pictureFormatActions from './picture-format-actions'
@@ -33,6 +35,7 @@ import { t } from './i18n/locale'
 import { fillSmartArtPicture, smartArtPictureTarget } from './smartart-picture'
 import { GUIDE_SWATCHES } from './guide-colors'
 import { groupSections, setAllCollapsed } from './section-groups'
+import { viewablePicture } from './dblclick-action'
 
 /** A guide's own menu, as PowerPoint's: the two adds, its colour and Delete. */
 export function guideMenuItems(
@@ -217,6 +220,7 @@ export function buildCtxItems(
       },
     ]
   }
+  if (ctxMenu.kind === 'pathPoint') return pathPointMenuItems(ctxMenu.rows, ctxMenu.exit)
   if (ctxMenu.kind === 'canvas' && ctxMenu.guide !== undefined)
     return guideMenuItems(ctxMenu.guide, run)
   if (ctxMenu.kind === 'canvas') {
@@ -377,14 +381,10 @@ export function buildCtxItems(
   const single = selectedIds.length === 1
   const pictureIds = selectedIds.length ? selectedIds : [ctxMenu.targetId]
   const cell = ctxMenu.cell
-  // Group: multi-select and all are text/shape/picture
-  const canGroup =
-    selectedIds.length >= 2 &&
-    selectedIds.every((id) => {
-      const n = slide?.nodes.find((nn) => nn.sourceId === id)
-      return n && !n.locked && (n.type === 'text' || n.type === 'shape' || n.type === 'picture')
-    })
+  const canGroup = canGroupSelection(ctx)
   const smartArtPicture = single ? smartArtPictureTarget(ctx) : null
+  // a member of the entered group is not in slide.nodes
+  const viewable = viewablePicture(node ?? ctx.findNodeCtx(ctxMenu.targetId)?.node)
   // Ungroup: single selection and it's a group
   const canUngroup = single && node?.type === 'group' && !node.locked && !node.smartArt
   const canRegroup =
@@ -679,6 +679,14 @@ export function buildCtxItems(
                 onClick: () => void pictureFormatActions.replacePictureFromClipboard(ctx),
               },
             ],
+          } as CtxItem,
+        ]
+      : []),
+    ...(viewable
+      ? [
+          {
+            label: t('appCtxViewPicture'),
+            onClick: () => ctx.openPictureViewer(viewable.sourceId, viewable.dataUrl),
           } as CtxItem,
         ]
       : []),

@@ -32,7 +32,7 @@ describe('recent colors', () => {
   })
 })
 
-describe('recent color session (gendesk #279)', () => {
+describe('recent color session', () => {
   it('a native-picker drag records only the final color, on close', async () => {
     const { createRecentColorSession } = await import('../src/renderer/recent-colors')
     pushRecentColor('#00FF00') // the user's earlier green must survive the drag

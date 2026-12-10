@@ -12,7 +12,13 @@ import { noteSeparatorPx } from './line-metrics'
 import type { NoteColumns } from './note-columns'
 import { appendEndnotesBlock, appendFloatSpillBlock, applyBlockMeta } from './pagination-measure'
 import { noteColumnsPass, type NoteColumnsStats } from './pagination-note-columns'
-import { assignSections, liveSections, sectionGeoms } from './pagination-sections'
+import {
+  assignSections,
+  liveSections,
+  markSeamCutBlocks,
+  sectionBidi,
+  sectionGeoms,
+} from './pagination-sections'
 import type {
   BlockBox,
   BlockMetaOf,
@@ -51,6 +57,12 @@ export interface PassContext {
   titlePg: boolean
   /** measure as a full-width single flow: the geometry drops column flow to match */
   dropCols: boolean
+  /** the canvas paints column regions through the mixed-column painter, which
+   *  realizes paragraph cuts at equal-width LTR column seams (SectionGeom.seamCuts) */
+  seamCuts?: boolean
+  /** with seamCuts: the painter also realizes a cut at the page turn from a
+   *  section's last column to the first column of its next page (SectionGeom.seamTurns) */
+  seamTurns?: boolean
   blockMetaOf?: BlockMetaOf
   /** set when a section lays its footnote area out in columns: the columns a
    *  section gives, and where the pass reports the re-slicings text columns took */
@@ -109,7 +121,19 @@ export function prepareFlow(inputs: PassInputs, ctx: PassContext): PreparedFlow 
   const geoms: SectionGeom[] = secList
     ? sectionGeoms(secList, hfHeights, ctx.evenOddHf)
     : [ctx.singleGeom]
-  if (ctx.dropCols) for (const g of geoms) if (g.cols) g.cols = undefined
+  if (ctx.dropCols) {
+    for (const g of geoms) if (g.cols) g.cols = undefined
+  } else if (ctx.seamCuts) {
+    geoms.forEach((g, i) => {
+      // RTL columns fill right to left: the painter's split shape is LTR only
+      if ((g.cols ?? 1) > 1 && !g.colWidths && !(secList?.[i] && sectionBidi(secList[i]))) {
+        g.seamCuts = true
+        if (ctx.seamTurns) g.seamTurns = true
+      }
+    })
+    // the painter cuts plain paragraphs only: every other block moves whole
+    if (geoms.some((g) => g.seamCuts)) markSeamCutBlocks(blocks)
+  }
   // floating boxes below the flow end still need pages to land on; boxes
   // reaching only into the last page's bottom margin stay there (Word draws
   // anchored objects over the margin instead of opening a page)

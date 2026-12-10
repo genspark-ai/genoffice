@@ -3,6 +3,8 @@
  * blackout toggles, digits + Enter go-to, H for a hidden slide, E to erase ink, pointer keys. No React/DOM dependency so the mapping is unit-testable.
  */
 
+import { IS_MAC_PLATFORM, isCommandKey } from '@genoffice/ui/command-key'
+
 export type ShowScreen = 'none' | 'black' | 'white'
 
 /** 'arrow' is PowerPoint's Automatic; 'visible' its Visible, which here shows the arrow the same way */
@@ -72,7 +74,9 @@ const SCREEN_KEYS: Record<string, ShowScreen> = {
   ',': 'white',
 }
 
-/** Cmd/Ctrl chords: P pen, L laser pointer, A arrow, H and I hide the pointer; the eraser and the highlighter have none */
+/** ⌘ chords on the Mac, Ctrl chords elsewhere: P pen, L laser pointer, A arrow, H and I hide
+ *  the pointer (on the Mac ⌘H is the system's Hide, so there it is ⌃H, as in PowerPoint for Mac);
+ *  the eraser and the highlighter have none */
 const POINTER_CHORDS: Record<string, ShowPointer> = {
   p: 'pen',
   l: 'laser',
@@ -86,11 +90,18 @@ export function reduceShowKey(
   state: ShowKeyState,
   rawKey: string,
   mods: ShowKeyMods = {},
+  mac = IS_MAC_PLATFORM,
 ): { state: ShowKeyState; action: ShowKeyAction } | null {
   const key = rawKey.length === 1 ? rawKey.toLowerCase() : rawKey
   if (mods.altKey) return null
   if (mods.metaKey || mods.ctrlKey) {
+    const keys = { metaKey: !!mods.metaKey, ctrlKey: !!mods.ctrlKey }
+    // the Mac's one Control chord; any other leaves the key alone rather than reading as plain
+    if (mac && !keys.metaKey)
+      return key === 'h' ? { state, action: { type: 'pointer', mode: 'hidden' } } : null
+    if (!isCommandKey(keys, mac)) return null
     if (key === '.') return { state, action: { type: 'exit' } }
+    if (mac && key === 'h') return null
     const mode = POINTER_CHORDS[key]
     return mode ? { state, action: { type: 'pointer', mode } } : null
   }
@@ -189,6 +200,28 @@ export function slideClickPoint(
 export const showMayMove = (asking: boolean): boolean => !asking
 
 /**
+ * What holds a show still: the keep-ink question, a presentation it linked to
+ * being put up, or that presentation playing over it.
+ */
+export type ShowHold = 'question' | 'loading' | 'linked' | null
+
+export const showHold = (s: { asking: boolean; loading: boolean; linked: boolean }): ShowHold =>
+  s.asking ? 'question' : s.loading ? 'loading' : s.linked ? 'linked' : null
+
+/** every way something reaches a show: all of them pass `heldInput` */
+export type ShowInput = 'key' | 'click' | 'hover' | 'menu' | 'ink' | 'timer' | 'audience'
+
+/**
+ * What a held show does with an input: nothing reaches it. A key is also taken
+ * (`consume`) while a linked presentation loads, when nothing else is there to
+ * take it; the question and the linked show have key handling of their own.
+ */
+export function heldInput(hold: ShowHold, input: ShowInput): 'run' | 'drop' | 'consume' {
+  if (hold == null) return 'run'
+  return input === 'key' && hold === 'loading' ? 'consume' : 'drop'
+}
+
+/**
  * What a click on the slide does in Presenter View, in its own pane or sent
  * from the audience window: nothing while the show may not move or a pen tool
  * or the laser is up, lift a black or white screen, else act (an object's
@@ -202,3 +235,14 @@ export function slideClickDoes(
   if (toolUp || !showMayMove(asking)) return 'nothing'
   return screen === 'none' ? 'act' : 'restore'
 }
+
+/**
+ * The presenter state the audience window draws: the latest one, once the deck
+ * it counts in is read here; until then the one drawn last, so the slide on
+ * screen stays while a linked presentation (or the deck it returns to) loads.
+ */
+export const audienceSync = <S extends { deck?: number }>(
+  sent: S | null,
+  loadedDeck: number | null,
+  last: S | null,
+): S | null => (sent && loadedDeck === (sent.deck ?? 0) ? sent : last)

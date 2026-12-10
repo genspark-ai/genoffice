@@ -129,6 +129,10 @@ const ctx = storeContext(wordFaces as WordFacesData, {
   },
   hints: (key) => hints.get(key),
   embedded: (key) => embedded.get(key) ?? null,
+  // Windows matches installed faces by their localized (Han-lettered) family
+  // name, so the installed index answers for them (issue genoffice#3044); Word for Mac
+  // cannot, and keeps substituting them
+  matchesLocalizedNames: /^win/i.test(navigator.platform),
 })
 
 export function setResolverFontTable(

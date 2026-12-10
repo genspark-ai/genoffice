@@ -148,7 +148,7 @@ function slidesCatalog(docs: SlidesOpDocs): OpCatalog {
 function docsGuideText(catalog: OpCatalog, htmlRules: string, group?: string): string {
   const lines = [
     'Word ops (genoffice docs apply --ops): a JSON array; every entry has "op".',
-    'Targets: { "blockIndexes": [..] } or { "nodeType": "docHeading"|"docParagraph"|"docListItem"|"image", "headingLevel"? }; get indexes from `genoffice docs read`.',
+    'Targets: { "blockIndexes": [..] } or { "nodeType": "docHeading"|"docParagraph"|"docListItem"|"image", "headingLevel"? }; get indexes from `genoffice docs read`. findReplace alone also takes { "scope": "headers"|"footers"|"comments" } or a list of them with "document".',
     'Field notation: bare = string, n = number, bool = boolean, ? = optional, a|b = one of.',
     '',
     ...renderGroups(catalog, group),

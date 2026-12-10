@@ -175,6 +175,12 @@ describe('style keys', () => {
     expect(decodeStyle(patchStyle('', { font: 'arial' }))).toEqual({ font: 'arial' })
   })
 
+  it('keeps an installed family id, spaces and all', () => {
+    const key = encodeStyle({ font: 'sys:Inter Display', bold: true })
+    expect(decodeStyle(key)).toEqual({ font: 'sys:Inter Display', bold: true })
+    expect(encodeStyle({ font: 'sys:A\u0000B' })).toBe('')
+  })
+
   it('encodeStyle drops invalid fields instead of storing them', () => {
     expect(encodeStyle({ font: 'a|b' })).toBe('')
     expect(encodeStyle({ size: Number.NaN })).toBe('')

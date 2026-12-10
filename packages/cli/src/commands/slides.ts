@@ -307,7 +307,7 @@ async function audit(
       issues,
       counts,
       slides,
-      metrics: 'heuristic glyph widths; overflow figures are approximate',
+      metrics: METRICS_NOTE,
       ids: 'element ids match `slides read` / `slides apply` targets; `suggest` is a setTransform op (EMU) for `slides apply`',
     },
   }
@@ -383,6 +383,9 @@ async function prompt(
   }
 }
 
+const METRICS_NOTE =
+  'text is measured in its font when this machine has the family, by heuristic glyph widths otherwise'
+
 const PAGE_REQUIRED = [
   'canvasW',
   'canvasH',
@@ -454,6 +457,7 @@ async function check(
     warnings: r.warnings,
     imageFailures: r.imageFailures,
     audit: r.audit,
+    measured: r.measured,
     outline: stage.outline ? { file: stage.outline.file, findings: outline } : null,
     style: stage.style
       ? {
@@ -467,7 +471,7 @@ async function check(
         }
       : null,
     notes: stage.notes,
-    metrics: 'heuristic glyph widths; overflow figures are approximate',
+    metrics: METRICS_NOTE,
   }
   const errors = outline.filter((o) => o.level === 'error')
   if (errors.length) {

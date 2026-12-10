@@ -1,6 +1,8 @@
 import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
-import { parseDocx, saveDocx } from '../src/index'
+import { compareDocuments, parseDocx, saveDocx } from '../src/index'
+import { dropDoctype } from '../src/parse-package'
+import { MAX_BODY_ELEMENTS } from '../src/scan'
 import { buildDocx, IMAGE_PARAGRAPH_XML } from './helpers/build-docx'
 
 /** overwrite the declared uncompressed size of every central-directory record */
@@ -111,5 +113,98 @@ describe('DOCTYPE prologue in a relationships part', () => {
     expect(doc.blocks[0].type).toBe('image')
     expect(doc.blocks[0].imageDataUrl).toMatch(/^data:image\/png;base64,/)
     expect(doc.blocks[1].runs?.[0]?.text).toBe('hello')
+  })
+})
+
+describe('DOCTYPE in the main document part', () => {
+  const withDoctype = async (bodyXml: string, doctype: string): Promise<Uint8Array> => {
+    const zip = await JSZip.loadAsync(await buildDocx({ bodyXml }))
+    const xml = await zip.file('word/document.xml')!.async('string')
+    zip.file('word/document.xml', xml.replace('<w:document', `${doctype}<w:document`))
+    return zip.generateAsync({ type: 'uint8array' })
+  }
+  const documentXmlOf = async (bytes: Uint8Array): Promise<string> =>
+    (await JSZip.loadAsync(bytes)).file('word/document.xml')!.async('string')
+
+  it('never expands a declared entity and reads its reference as literal text', async () => {
+    const doc = await parseDocx(
+      await withDoctype(
+        '<w:p><w:r><w:t>ENT[&a;]</w:t></w:r></w:p>',
+        '<!DOCTYPE w:document [<!ENTITY a "EXPANDED">]>',
+      ),
+    )
+    expect(doc.blocks[0].runs?.[0]?.text).toBe('ENT[&a;]')
+  })
+
+  it('writes a comparison with no DTD and no undeclared entity reference', async () => {
+    const original = await parseDocx(
+      await buildDocx({ bodyXml: '<w:p><w:r><w:t>The silver lantern.</w:t></w:r></w:p>' }),
+    )
+    const revised = await parseDocx(
+      await withDoctype(
+        '<w:p><w:r><w:t>The copper lantern.</w:t></w:r></w:p>' +
+          '<w:p><w:r><w:t>kept &a; as is</w:t></w:r></w:p>',
+        '<!DOCTYPE w:document [<!ENTITY a "<w:p><w:r><w:t>SMUGGLED]</w:t></w:r></w:p>">]>',
+      ),
+    )
+    for (const [a, b] of [
+      [original, revised],
+      [revised, original],
+    ]) {
+      const xml = await documentXmlOf((await compareDocuments(a, b)).bytes)
+      expect(xml).not.toContain('<!DOCTYPE')
+      expect(xml).not.toContain('SMUGGLED')
+      expect(xml).not.toContain('&a;')
+      expect(xml).toContain('<w:ins ')
+    }
+  })
+})
+
+describe('dropping a DOCTYPE', () => {
+  const ROOT = '<w:document><w:body><w:p/></w:body></w:document>'
+
+  it('ends the declaration past a bracket, quote or angle inside a subset comment', () => {
+    const doctype = '<!DOCTYPE w:document [<!-- ] > " \' --><?pi ]> ?><!ENTITY a "x]>y">]>'
+    expect(dropDoctype(`<?xml version="1.0"?>${doctype}${ROOT}`)).toBe(
+      `<?xml version="1.0"?>${ROOT}`,
+    )
+  })
+
+  it('finds the declaration behind a prolog comment or instruction that looks like a tag', () => {
+    const prolog = '<?xml version="1.0"?><!-- <a> --><?pi <b ?>'
+    expect(dropDoctype(`${prolog}<!DOCTYPE w:document [<!ENTITY a "x">]>${ROOT}`)).toBe(
+      prolog + ROOT,
+    )
+  })
+
+  it('closes a comment or instruction past its own opener', () => {
+    const doctype = '<!DOCTYPE w:document [<!ENTITY a "x">]>'
+    for (const prolog of ['<!--> <!DOCTYPE x> -->', '<!---> <a> -->', '<?> <a> ?>']) {
+      expect(dropDoctype(prolog + doctype + ROOT)).toBe(prolog + ROOT)
+    }
+    const subset = '<!DOCTYPE w:document [<!--> ]> --><?> ]> ?>]>'
+    expect(dropDoctype(subset + ROOT)).toBe(ROOT)
+  })
+
+  it('leaves an ampersand inside CDATA, a comment or an instruction as written', () => {
+    const body =
+      '<w:document><![CDATA[a &b; & c]]><!-- &d; --><?pi &e; ?><w:t>&f; &amp; &#65;</w:t></w:document>'
+    expect(dropDoctype(`<!DOCTYPE w:document>${body}`)).toBe(body.replace('&f;', '&amp;f;'))
+  })
+
+  it('leaves alone a declaration that never closes or sits past the root, without backtracking', () => {
+    const open = `<!DOCTYPE w:document [${'["\''.repeat(200_000)}`
+    const started = Date.now()
+    expect(dropDoctype(open + ROOT)).toBe(open + ROOT)
+    expect(Date.now() - started).toBeLessThan(2000)
+    const inText = `${ROOT.replace('<w:p/>', '<![CDATA[<!DOCTYPE x>]]>')}`
+    expect(dropDoctype(inText)).toBe(inText)
+  })
+})
+
+describe('element flood in the main document part', () => {
+  it('refuses a body with more elements than the limit instead of modelling them', async () => {
+    const flood = await buildDocx({ bodyXml: PLAIN_PARA + '<w:p/>'.repeat(MAX_BODY_ELEMENTS) })
+    await expect(parseDocx(flood)).rejects.toThrow(/body elements \(limit\)/)
   })
 })

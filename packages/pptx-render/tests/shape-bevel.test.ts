@@ -6,10 +6,16 @@ import {
   roundRectRing,
 } from '../src/scene3d'
 
-const lum = (hex: string) => {
-  const n = parseInt(hex.slice(1), 16)
-  return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)
+const overWhite = (hex: string) => {
+  const a = hex.length === 9 ? parseInt(hex.slice(7), 16) / 255 : 1
+  return [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * a + 255 * (1 - a)))
 }
+const lum = (hex: string) => {
+  const [r, g, b] = overWhite(hex)
+  return 0.299 * r! + 0.587 * g! + 0.114 * b!
+}
+const near = (hex: string, ppt: string, by = 4) =>
+  overWhite(hex).forEach((v, i) => expect(Math.abs(v - overWhite(ppt)[i]!)).toBeLessThanOrEqual(by))
 const scene = (over: Record<string, unknown> = {}) => ({
   cameraPreset: 'orthographicFront',
   lightRig: 'chilly',
@@ -19,18 +25,70 @@ const scene = (over: Record<string, unknown> = {}) => ({
   ...over,
 })
 
-describe('translucentPowder face tint (probe: six fills × seven rigs)', () => {
-  it('lifts the fill toward the rig light: 0.69 × fill + rig offset, capped at 227', () => {
-    expect(bevelMaterialFaceColor('#5B9BD5', scene())).toBe('#729ece') // PowerPoint 114,159,206
-    expect(bevelMaterialFaceColor('#FFC000', scene({ lightRig: 'threePt' }))).toBe('#e3e362')
+describe('the face of a straight-on shape with no bevel (PowerPoint: fifteen rigs over white and black)', () => {
+  const face = (fill: string, over: Record<string, unknown> = {}) =>
+    bevelMaterialFaceColor(fill, scene({ lightRig: 'threePt', bevelTop: undefined, ...over }))
+  it('translucentPowder is the lit colour under its highlight, hiding 0.69 of what is behind', () => {
+    near(face('#5B9BD5', { lightRig: 'chilly' }), '#8DBAE9')
+    near(face('#FFC000'), '#FEFE7B')
+    near(face('#5B9BD5', { lightRig: 'glow' }), '#8FBCE4')
+    near(face('#A5A5A5', { lightRig: 'freezing' }), '#9DA6B5')
+    expect(face('#4472C4')).toMatch(/b1$/)
+    expect(face('#5B9BD5', { lightRig: undefined })).toBe(face('#5B9BD5'))
   })
-  it('leaves other materials at the fill color', () => {
-    expect(bevelMaterialFaceColor('#5B9BD5', scene({ material: 'matte' }))).toBe('#5B9BD5')
-    // glow probed later: gray K = 54
-    expect(bevelMaterialFaceColor('#5B9BD5', scene({ lightRig: 'glow' }))).toBe('#75a1c9')
-    expect(bevelMaterialFaceColor('#5B9BD5', scene({ lightRig: undefined }))).toBe(
-      bevelMaterialFaceColor('#5B9BD5', scene({ lightRig: 'threePt' })),
+  it('powder is the lit colour under a smaller highlight and hides everything', () => {
+    near(face('#4472C4', { material: 'powder' }), '#75A4FA')
+    near(face('#A5A5A5', { material: 'powder' }), '#D9D9D9')
+    near(face('#4472C4', { material: 'powder', lightRig: 'flood' }), '#4F77BD')
+    near(face('#4472C4', { material: 'powder', lightRig: 'sunset' }), '#3C4E69')
+  })
+  it('clear is the lit colour, nearly all of what is behind it showing', () => {
+    near(face('#4472C4', { material: 'clear' }), '#EDF2FA')
+    near(face('#4472C4', { material: 'clear', lightRig: 'harsh' }), '#EBEFF5')
+    expect(face('#4472C4', { material: 'clear' }).slice(0, 7)).toBe(
+      face('#4472C4', { material: 'matte' }),
     )
+  })
+  it('the other materials are lit by the rig alone', () => {
+    near(face('#4472C4', { material: 'matte' }), '#4B7AD0')
+    near(face('#4472C4', { material: 'matte', lightRig: 'harsh' }), '#385EA3')
+    near(face('#4472C4', { material: 'matte', lightRig: 'chilly' }), '#4370CC')
+    expect(face('#5B9BD5', { material: 'matte', lightRig: 'brightRoom' })).toBe('#5B9BD5')
+  })
+  it('a rig with no measured highlight adds none', () => {
+    expect(face('#4472C4', { material: 'powder', lightRig: 'legacyFlat1' })).toBe(
+      face('#4472C4', { material: 'matte', lightRig: 'legacyFlat1' }),
+    )
+  })
+  it('translucentPowder bands around a face drawn by its own fill hide what is behind', () => {
+    const input = {
+      rings: [[0, 0, 400, 0, 400, 300, 0, 300]],
+      w: 400,
+      h: 300,
+      bevelPx: 20,
+      frontColor: '#4472C4',
+      scene: scene({ lightRig: 'threePt' }),
+    }
+    const sheer = buildBevelFaces(input as never)!.faces
+    const solid = buildBevelFaces({ ...input, frontUsesFill: true } as never)!.faces
+    expect(sheer.some((f) => f.color.length === 9)).toBe(true)
+    expect(solid.every((f) => f.color.length === 7)).toBe(true)
+  })
+  it('a face with a bevel around it is the same face, except for powder', () => {
+    const rings = [[0, 0, 400, 0, 400, 300, 0, 300]]
+    for (const lightRig of ['threePt', 'flood', 'chilly'])
+      for (const material of ['translucentPowder', 'clear', 'matte']) {
+        const sc = scene({ lightRig, material })
+        const bevelled = buildBevelFaces({
+          rings,
+          w: 400,
+          h: 300,
+          scene: sc,
+          frontColor: '#4472C4',
+          bevelPx: 13,
+        })!
+        expect(bevelled.faces.at(-1)!.color).toBe(bevelMaterialFaceColor('#4472C4', sc))
+      }
   })
 })
 
@@ -67,7 +125,7 @@ describe('buildBevelFaces', () => {
   it('chilly dir=t: top and right bands brighter than the face, bottom and left darker', () => {
     const r = build()
     const last = r.faces[r.faces.length - 1]!
-    expect(last.color).toBe('#a5a5ad') // tinted face, not the raw fill
+    expect(last.color).toBe('#a8a8b1b1') // the lit face under its highlight, see-through
     const e = edgeBands(r)
     expect(Math.max(...e.T!)).toBeGreaterThan(10)
     expect(Math.max(...e.R!)).toBeGreaterThan(15)
@@ -175,17 +233,13 @@ it('morning lights the left band, darkens the top and lifts the bottom (probe: T
 })
 
 it('colored rigs tint a matte face by the rig light (probe: flood gray 165 -> 140)', () => {
-  expect(bevelMaterialFaceColor('#A5A5A5', scene({ lightRig: 'flood', material: 'matte' }))).toBe(
+  near(
+    bevelMaterialFaceColor('#A5A5A5', scene({ lightRig: 'flood', material: 'matte' })),
     '#8c8c8c',
-  )
-  expect(bevelMaterialFaceColor('#A5A5A5', scene({ lightRig: 'chilly', material: 'matte' }))).toBe(
-    '#A5A5A5',
   )
   expect(bevelMaterialFaceColor('#A5A5A5', scene({ lightRig: 'flood', material: 'flat' }))).toBe(
     '#A5A5A5',
   )
-  // powder under a colored rig: 0.69 x fill + per-channel additive
-  expect(bevelMaterialFaceColor('#A5A5A5', scene({ lightRig: 'freezing' }))).toBe('#828b9b')
 })
 
 it('hands the renderer the whole outline as the shadow silhouette', () => {
@@ -202,8 +256,9 @@ it('hands the renderer the whole outline as the shadow silhouette', () => {
   expect(r.flat).toBe(true)
 })
 
-it('keeps a translucent fill alpha on the tinted face and every band', () => {
-  expect(bevelMaterialFaceColor('#5B9BD580', scene())).toBe('#729ece80')
+it('a see-through fill dims the face with no bevel, not its highlight; with a bevel translucentPowder is as with an opaque fill', () => {
+  expect(bevelMaterialFaceColor('#5B9BD580', scene())).toBe('#61a1e659')
+  expect(bevelMaterialFaceColor('#5B9BD580', scene({ material: 'powder' }))).toMatch(/80$/)
   const rings = [[0, 0, 100, 0, 100, 40, 0, 40]]
   const r = buildBevelFaces({
     rings,
@@ -213,7 +268,7 @@ it('keeps a translucent fill alpha on the tinted face and every band', () => {
     frontColor: '#5B9BD580',
     bevelPx: 6,
   })!
-  for (const f of r.faces) expect(f.color).toMatch(/^#[0-9a-f]{6}80$/)
+  for (const f of r.faces) expect(f.color).toMatch(/^#[0-9a-f]{6}b1$/)
 })
 
 it('shades the bands the same for every non-flat material (probe: matte = plastic = metal = warmMatte)', () => {
@@ -239,7 +294,7 @@ it('backs the shadow silhouette with the last filled face, never the transparent
     strokeWidthPx: 1,
   })!
   expect(r.faces.at(-1)!.color).toBe('transparent')
-  expect(extrusionFrontFace(r.faces)!.color).toBe('#729ece')
+  expect(extrusionFrontFace(r.faces)!.color).toBe('#5e9ee3b1')
   expect(extrusionFrontFace([{ path: 'M 0 0 Z', color: 'transparent' }])).toBeUndefined()
 })
 
@@ -322,7 +377,8 @@ function bandMeans(sceneOver: Record<string, unknown>, fill = '#4472C4') {
     const side = Math.abs(cy - H2 / 2) < 40 ? (cx < 20 ? 'L' : cx > W2 - 20 ? 'R' : '') : ''
     const key = mid || side
     if (!key) continue
-    const width = mid ? span(ys) : span(xs)
+    // each strip is drawn a pixel under the next one in
+    const width = (mid ? span(ys) : span(xs)) - 1
     sums[key]![0] += (lum(f.color) / lum(face)) * width
     sums[key]![1] += width
   }
@@ -335,10 +391,10 @@ describe("straight-on bevel against PowerPoint's renderings", () => {
   it.each(Object.keys(MEASURED))('%s: the face and the four bands', (rig) => {
     const [face, ...bands] = MEASURED[rig]!
     const ours = bandMeans({ lightRig: rig })
-    // soft's lights are too contrasty in the rig table; its face and bands stay further off
+    // soft's one light is too contrasty in the rig table: its bands stay further off
     const soft = rig === 'soft'
     channels(ours.face).forEach((v, i) =>
-      expect(Math.abs(v - channels(face)[i]!)).toBeLessThanOrEqual(soft ? 30 : 3),
+      expect(Math.abs(v - channels(face)[i]!)).toBeLessThanOrEqual(soft ? 5 : 3),
     )
     ours.bands.forEach((v, i) => expect(Math.abs(v - bands[i]!)).toBeLessThan(soft ? 0.25 : 0.2))
     const rms = Math.sqrt(ours.bands.reduce((a, v, i) => a + (v - bands[i]!) ** 2, 0) / 4)

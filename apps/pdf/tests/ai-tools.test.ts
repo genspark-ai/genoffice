@@ -15,6 +15,14 @@ import {
 import type { LocalTextEdit, LocalTextInsert } from '../src/renderer/text-edit-preview'
 import type { TextBlock } from '../src/renderer/text-block'
 import type { TextEditInput } from '../src/shared/ipc'
+import { extractPageRules } from '../src/renderer/page-rules'
+
+// The editor reads a page's rules from pdf.js; the fake documents here have none,
+// and a test can hand one in for a page
+vi.mock('../src/renderer/page-rules', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/renderer/page-rules')>()
+  return { ...real, extractPageRules: vi.fn(async () => []) }
+})
 import { measurePt } from '../src/renderer/text-wrap'
 
 /** Two pages: "Hello World" and "foo bar foo" */
@@ -485,6 +493,104 @@ describe('edit_text', () => {
 })
 
 describe('edit_block', () => {
+  /** An address set line under line: one box of five one-line paragraphs (the
+      e-mail line sets the measure, so the shorter lines read as hard breaks) */
+  const address = (): SearchIndex => {
+    const lines: [string, number][] = [
+      ['Bill to', 30],
+      ['Fulan', 22],
+      ['Bandung', 36],
+      ['Indonesia', 40],
+      ['mail@example.co.id', 110],
+    ]
+    let text = ''
+    const items = lines.map(([t, w], i) => {
+      const start = text.length
+      text += (i ? ' ' : '') + t
+      return { start: start + (i ? 1 : 0), end: text.length, x: 250, y: 700 - i * 13.5, w, h: 9 }
+    })
+    return [{ text, lower: text.toLowerCase(), items }]
+  }
+
+  it('rewrites only the paragraph the anchor falls in, keeping the rest of its box', async () => {
+    const deps = makeDeps({ searchIndex: () => Promise.resolve(address()) })
+    const result = await executePdfTool(
+      deps,
+      call('edit_block', { page: 1, paragraph_text: 'Bandung', new_text: 'Jakarta' }),
+    )
+    expect(result.isError).toBeUndefined()
+    const input = vi.mocked(deps.editText).mock.calls[0]![0]
+    expect(input.newText).toBe('Bill to\nFulan\nJakarta\nIndonesia\nmail@example.co.id')
+    expect(input.lineBaselines?.[0]).toBe(input.origin?.[1])
+  })
+
+  it('deletes just that paragraph of a stacked box when new_text is empty', async () => {
+    const deps = makeDeps({ searchIndex: () => Promise.resolve(address()) })
+    await executePdfTool(
+      deps,
+      call('edit_block', { page: 1, paragraph_text: 'Fulan', new_text: '' }),
+    )
+    const input = vi.mocked(deps.editText).mock.calls[0]![0]
+    expect(input.newText).toBe('Bill to\nBandung\nIndonesia\nmail@example.co.id')
+  })
+
+  it("finds its box with the page's rules, as the editor does", async () => {
+    // A rule between "Fulan" and "Bandung": the box below it starts at "Bandung"
+    vi.mocked(extractPageRules).mockResolvedValueOnce([[240, 683.3, 400, 683.3]])
+    const deps = makeDeps({ searchIndex: () => Promise.resolve(address()) })
+    await executePdfTool(
+      deps,
+      call('edit_block', { page: 1, paragraph_text: 'Bandung', new_text: 'Jakarta' }),
+    )
+    const input = vi.mocked(deps.editText).mock.calls[0]![0]
+    // Without the rule the box would reach up to "Bill to"
+    expect(input.oldText.startsWith('Bandung\n')).toBe(true)
+    expect(input.oldText).not.toContain('Fulan')
+    expect(input.newText.startsWith('Jakarta\n')).toBe(true)
+  })
+
+  it("keeps the box's other paragraphs on their own lines and indents", async () => {
+    // Three list items, the wrapped ones with their continuation indented 12pt
+    const rows: [string, number, number, number][] = [
+      ['• First item runs the full measure and', 50, 700, 200],
+      ['wraps here', 62, 686, 60],
+      ['• Second item short', 50, 672, 120],
+      ['• Third item also runs the full measure', 50, 658, 200],
+      ['and wraps', 62, 644, 55],
+    ]
+    let text = ''
+    const items = rows.map(([t, x, y, w], i) => {
+      if (i) text += ' '
+      const start = text.length
+      text += t
+      return { start, end: text.length, x, y, w, h: 10 }
+    })
+    const index: SearchIndex = [{ text, lower: text.toLowerCase(), items }]
+    const deps = makeDeps({ searchIndex: () => Promise.resolve(index) })
+    await executePdfTool(
+      deps,
+      call('edit_block', { page: 1, paragraph_text: 'Second item', new_text: '• Second item' }),
+    )
+    const input = vi.mocked(deps.editText).mock.calls[0]![0]
+    expect(input.newText).toBe(
+      '• First item runs the full measure and\nwraps here\n• Second item\n' +
+        '• Third item also runs the full measure\nand wraps',
+    )
+    expect(input.lineXOffsets).toEqual([0, 12, 0, 0, 12])
+    expect(input.lineBaselines).toEqual([700, 686, 672, 658, 644])
+    expect(input.lineBaselines![0]).toBe(input.origin![1])
+  })
+
+  it('asks for a fragment inside one paragraph when the anchor spans two', async () => {
+    const deps = makeDeps({ searchIndex: () => Promise.resolve(address()) })
+    const result = await executePdfTool(
+      deps,
+      call('edit_block', { page: 1, paragraph_text: 'Fulan Bandung', new_text: 'x' }),
+    )
+    expect(result.isError).toBe(true)
+    expect(deps.editText).not.toHaveBeenCalled()
+  })
+
   it('deletes the whole paragraph when new_text is empty', async () => {
     const deps = makeDeps()
     const result = await executePdfTool(

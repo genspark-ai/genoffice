@@ -315,6 +315,9 @@ test("the Animation Painter gives one object's animations to the next object cli
     await pickEntrance(page, 'Fade')
     await expect.poll(() => animations(page)).toEqual(['Left box:fade'])
 
+    // the pick let go of the shape: the painter picks up from a selected object
+    await expect(await painter()).toBeDisabled()
+    await selectObject(app, page, 0)
     await expect(await painter()).toBeEnabled()
     await (await painter()).click()
     await expect(await painter()).toHaveClass(/active/)

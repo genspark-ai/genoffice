@@ -123,6 +123,7 @@ export class TabManager {
    *  booting Univer is the bulk of a workbook's open time, and the shell hands
    *  the path over after mount anyway. */
   private spareSheetsView: WebContentsView | null = null
+  private spareSheetsAttached = false
   private spareSheetsTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor(
@@ -155,6 +156,15 @@ export class TabManager {
       this.reconcileAfterWindowRestore()
       setImmediate(() => this.reconcileAfterWindowRestore())
     })
+    shellWindow.on('closed', () => {
+      // Electron leaves child WebContentsView renderers alive after the window closes.
+      this.discardSpareSheetsView()
+      for (const tab of this.tabs) {
+        const view = tab.view
+        tab.view = null
+        if (view) destroyView(tab.kind, view)
+      }
+    })
   }
 
   private scheduleSpareSheetsView(delayMs: number): void {
@@ -168,35 +178,49 @@ export class TabManager {
       const view = createSheetsView({ includeAiHandlers: false })
       // registering the session made the spare the menu-action target
       setActiveSheetsWebContents(active.view?.webContents ?? null)
-      this.shellWindow.contentView.addChildView(view)
-      view.setVisible(false)
-      // the window may be minimized or mid-restore when the spare spawns; a
-      // degenerate rect would leave the spare zero-sized until its next layout
-      const bounds = this.contentBounds()
-      if (isSettledRect(bounds)) view.setBounds(bounds)
+      // A view attached while its first page is still loading takes the
+      // window's keyboard focus when that page commits, hidden or not: the
+      // spare cut off the IME composition being typed into the active sheet
+      // and swallowed the keys after it. Attach it once the page has loaded;
+      // a spare handed out before then is attached by openSheetsTab.
+      view.webContents.once('did-finish-load', () => {
+        if (this.spareSheetsView !== view || this.shellWindow.isDestroyed()) return
+        this.shellWindow.contentView.addChildView(view)
+        view.setVisible(false)
+        // the window may be minimized or mid-restore when the spare attaches; a
+        // degenerate rect would leave the spare zero-sized until its next layout
+        const bounds = this.contentBounds()
+        if (isSettledRect(bounds)) view.setBounds(bounds)
+        this.spareSheetsAttached = true
+      })
       view.webContents.once('render-process-gone', () => {
         if (this.spareSheetsView !== view) return
         this.spareSheetsView = null
+        this.spareSheetsAttached = false
         view.webContents.close()
       })
       this.spareSheetsView = view
     }, delayMs)
   }
 
-  private takeSpareSheetsView(): WebContentsView | null {
+  /** the spare, if any, and whether it is already a child of the window */
+  private takeSpareSheetsView(): { view: WebContentsView; attached: boolean } | null {
     const view = this.spareSheetsView
+    const attached = this.spareSheetsAttached
     this.spareSheetsView = null
-    return view && !view.webContents.isDestroyed() ? view : null
+    this.spareSheetsAttached = false
+    return view && !view.webContents.isDestroyed() ? { view, attached } : null
   }
 
   private discardSpareSheetsView(): void {
     if (this.spareSheetsTimer) clearTimeout(this.spareSheetsTimer)
     this.spareSheetsTimer = null
-    const spare = this.spareSheetsView
-    this.spareSheetsView = null
+    const spare = this.takeSpareSheetsView()
     if (!spare) return
-    this.shellWindow.contentView.removeChildView(spare)
-    spare.webContents.close()
+    if (spare.attached && !this.shellWindow.isDestroyed()) {
+      this.shellWindow.contentView.removeChildView(spare.view)
+    }
+    destroyView('sheets', spare.view)
   }
 
   private untitled(kind: TabKind, fallback: string): string {
@@ -411,7 +435,8 @@ export class TabManager {
     if (options?.newBlank) setSheetsNewBlank()
     const spare = this.takeSpareSheetsView()
     const view =
-      spare ?? createSheetsView({ includeAiHandlers: false, openingWorkbook: Boolean(openPath) })
+      spare?.view ??
+      createSheetsView({ includeAiHandlers: false, openingWorkbook: Boolean(openPath) })
     // bind the path to this tab's webContents: a multi-select Open creates
     // several sheets tabs in one loop, so a single global path would be
     // overwritten before the earlier tabs consume it
@@ -420,7 +445,7 @@ export class TabManager {
       if (spare) nudgeQueuedWorkbook(view.webContents)
     }
     const id = `t${this.nextId++}`
-    if (!spare) {
+    if (!spare?.attached) {
       this.shellWindow.contentView.addChildView(view)
       view.setVisible(false)
     }
@@ -630,6 +655,14 @@ export class TabManager {
     this.onChanged()
   }
 
+  /** ⇧⌘] / Ctrl+Tab and back (tab-keys.ts): the next tab in strip order, wrapping round */
+  activateAdjacentTab(step: 1 | -1): void {
+    if (this.tabs.length < 2) return
+    const index = this.tabs.findIndex((t) => t.id === this.activeId)
+    const next = this.tabs[(index + step + this.tabs.length) % this.tabs.length]!
+    this.activateTab(next.id)
+  }
+
   /** Hand keyboard focus to the active tab's view. The click that opened or
    *  switched a tab lands on the chrome webContents (tab strip, Home list),
    *  and a WebContentsView made visible does not take focus on its own — so
@@ -653,7 +686,11 @@ export class TabManager {
   refreshActiveTargets(): void {
     const target = this.tabs.find((t) => t.id === this.activeId)
     if (!target) return
-    setActiveDocsResolver(target.kind === 'docs' ? () => target.view!.webContents : () => null)
+    setActiveDocsResolver(() => {
+      // the window's `closed` teardown nulls views while the docs tab stays active
+      const wc = target.kind === 'docs' ? target.view?.webContents : undefined
+      return wc && !wc.isDestroyed() ? wc : null
+    })
     if (target.kind === 'sheets' && target.view) setActiveSheetsWebContents(target.view.webContents)
     if (target.kind === 'slides' && target.view) setActiveSlidesWebContents(target.view.webContents)
     this.applyMenuFor(target.present ? 'home' : target.kind)

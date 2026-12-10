@@ -22,6 +22,7 @@ import {
   animPresetOf,
   motionPathPresetFor,
   motionPathPresetPar,
+  motionPathTokenRe,
 } from '@genoffice/pptx-engine/anim-presets'
 import type { AnimDirection, AnimEffectKind, AnimTextVariant, AnimationItem } from '../shared/ipc'
 
@@ -57,7 +58,7 @@ const PRESET_CLASS = { entr: 'entrance', emph: 'emphasis', exit: 'exit' } as con
  * for kept XML the player cannot run in full (it then plays as `effect`).
  */
 export function animProgramOf(
-  item: Pick<AnimationItem, 'effect' | 'presetXml' | 'motionPath' | 'pathPreset'>,
+  item: Pick<AnimationItem, 'effect' | 'variant' | 'presetXml' | 'motionPath' | 'pathPreset'>,
 ): AnimEffectProgram | null {
   const path = motionPathPresetFor(item)
   if (path) return parProgram(motionPathPresetPar(path))
@@ -65,7 +66,7 @@ export function animProgramOf(
     const kept = parProgram(item.presetXml)
     if (kept) return kept
   }
-  return presetProgram(item.effect)
+  return presetProgram(item.effect, item.variant)
 }
 
 /** Effect category (entrance/emphasis/exit/motion path). */
@@ -240,28 +241,27 @@ function groupSteps(items: AnimationItem[]): AnimStep[] {
   return steps
 }
 
+type ProgramBuild = NonNullable<AnimEffectProgram['build']>
+
 /**
  * A built effect on a whole shape that draws a fill or a line plays that body first,
- * alone; the text follows. An exit is not played so: its body leaves with the first piece.
+ * alone; the text follows. With no wait between the pieces they start with the body.
  */
-function bodyFirst(item: AnimationItem): boolean {
-  return !!item.buildBody && item.paragraph == null && animClassOf(item.effect) !== 'exit'
+function bodyFirst(item: AnimationItem, build: ProgramBuild): boolean {
+  return !!item.buildBody && item.paragraph == null && build.stepMs > 0
 }
 
 /** The build an effect plays its target's text in, when there is more to it than one piece at the start. */
-function buildOf(item: AnimationItem): NonNullable<AnimEffectProgram['build']> | undefined {
+function buildOf(item: AnimationItem): ProgramBuild | undefined {
   const units = item.buildUnits ?? 0
-  return units > 1 || (units === 1 && bodyFirst(item)) ? animProgramOf(item)?.build : undefined
+  if (units < 1) return undefined
+  const build = animProgramOf(item)?.build
+  return build && (units > 1 || build.stepMs === 0 || bodyFirst(item, build)) ? build : undefined
 }
 
 /** The first piece's start (ms): after the body's own length and the effect's delay a second time. */
-function buildLeadMs(item: AnimationItem): number {
-  return bodyFirst(item) ? Math.max(1, item.durationMs) + Math.max(0, item.delayMs) : 0
-}
-
-function buildStepsOf(item: AnimationItem): number {
-  const even = item.buildUnits! - 1
-  return animClassOf(item.effect) === 'exit' ? even : (item.buildSteps ?? even)
+function buildLeadMs(item: AnimationItem, build: ProgramBuild): number {
+  return bodyFirst(item, build) ? Math.max(1, item.durationMs) + Math.max(0, item.delayMs) : 0
 }
 
 /** How much longer than its own length a built effect runs: the wait before its last piece starts. */
@@ -270,7 +270,8 @@ function buildTailMs(item: AnimationItem): number {
   if (!build) return 0
   const program = animProgramOf(item)!
   const perMs = program.durMs > 0 ? Math.max(1, item.durationMs) / program.durMs : 1
-  return buildLeadMs(item) + buildStepsOf(item) * build.stepMs * perMs
+  const steps = item.buildSteps ?? item.buildUnits! - 1
+  return buildLeadMs(item, build) + steps * build.stepMs * perMs
 }
 
 // NUL never appears in sourceId, so use it as the paragraph-key separator
@@ -385,7 +386,7 @@ export function pieceAnimState(
   at?: { slot: number; last: number },
 ): NodeAnimState {
   return builtAt(st, (b) => {
-    const { slot, last } = at && b.cls !== 'exit' ? at : { slot: index, last: count - 1 }
+    const { slot, last } = at ?? { slot: index, last: count - 1 }
     return b.elapsedMs - b.leadMs - (b.backwards ? last - slot : slot) * b.stepMs
   })
 }
@@ -515,7 +516,7 @@ function easeOutBounce(t: number): number {
 
 /** Parse a path into polyline sample points (cubic beziers subdivided into 16 segments); on parse failure return a single origin point. */
 export function samplePathPoints(path: string): Array<{ x: number; y: number }> {
-  const tokens = path.match(/[MLCZ]|-?(?:\d*\.\d+|\d+)(?:e-?\d+)?/gi) ?? []
+  const tokens = path.match(motionPathTokenRe('MLCZ')) ?? []
   const pts: Array<{ x: number; y: number }> = []
   let i = 0
   let cx = 0
@@ -615,6 +616,10 @@ const CLIP_MODE = { bottom: 'btm', top: 'top', left: 'left', right: 'right' } as
 const clipMode = (d: AnimDirection | undefined) =>
   CLIP_MODE[(d && d in CLIP_MODE ? d : 'bottom') as keyof typeof CLIP_MODE]
 
+const wipeSideOf = (d: AnimDirection | undefined): keyof typeof CLIP_MODE =>
+  d && d in CLIP_MODE ? (d as keyof typeof CLIP_MODE) : 'bottom'
+const OPPOSITE = { bottom: 'top', top: 'bottom', left: 'right', right: 'left' } as const
+
 /** Offset of a shape that is `away` (0..1) of the way off the slide on the side it flies from / to. */
 function flyOffset(
   st: NodeAnimState,
@@ -666,7 +671,7 @@ function applyEffect(
                 build: {
                   ...build,
                   elapsedMs: Math.max(0, own),
-                  leadMs: (buildLeadMs(item) * program.durMs) / Math.max(1, item.durationMs),
+                  leadMs: (buildLeadMs(item, build) * program.durMs) / Math.max(1, item.durationMs),
                   cls,
                 },
               }
@@ -748,7 +753,8 @@ function applyEffect(
       if (p >= 1) st.hidden = true
       break
     case 'wipeOut':
-      st.clip = p >= 1 ? null : { t: 1 - q, mode: clipMode(item.direction) }
+      // what is left shrinks away from the side the wipe starts on
+      st.clip = p >= 1 ? null : { t: 1 - q, mode: clipMode(OPPOSITE[wipeSideOf(item.direction)]) }
       if (p >= 1) st.hidden = true
       break
     case 'shrink':
@@ -766,7 +772,10 @@ function applyEffect(
     case 'motionPath': {
       // the path's 0,0 is where the node sits; a reversed path starts elsewhere, and the node with it
       st.hidden = false
-      const pt = pointAtPath(cachedPathPoints(item.motionPath || 'M 0 0 L 0.25 0'), q)
+      // a path of its own is eased as PowerPoint writes it: in over the first half, out over the second
+      const u = Math.min(1, Math.max(0, p))
+      const along = u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u)
+      const pt = pointAtPath(cachedPathPoints(item.motionPath || 'M 0 0 L 0.25 0'), along)
       st.dx = pt.x * canvasW
       st.dy = pt.y * canvasH
       break
@@ -825,9 +834,19 @@ export function computeNodeStates(
   return states
 }
 
+interface HitBox {
+  x: number
+  y: number
+  w: number
+  h: number
+  rotationDeg?: number
+  flipH?: boolean
+  flipV?: boolean
+}
+
 interface HitNode {
   sourceId: string
-  box: { x: number; y: number; w: number; h: number }
+  box: HitBox
   type: string
   children?: HitNode[]
 }
@@ -836,6 +855,7 @@ interface HitNode {
  * The trigger a click at a point (slide-model px) fires: the topmost object
  * shown there, when it is one, or a group that is one. An object over a
  * trigger takes the click instead; one not yet brought in is not there.
+ * A member of a group is never one: PowerPoint does not fire a trigger from it.
  */
 export function hitTrigger(
   nodes: HitNode[],
@@ -847,6 +867,17 @@ export function hitTrigger(
   return topmostAt(nodes, x, y, triggerIds, states) ?? null
 }
 
+/** A point of the space a box lies in, in the box's own unturned and unflipped frame */
+function intoBox(box: HitBox, x: number, y: number): [number, number] {
+  if (!box.rotationDeg && !box.flipH && !box.flipV) return [x, y]
+  const t = ((box.rotationDeg ?? 0) * Math.PI) / 180
+  const cx = box.x + box.w / 2
+  const cy = box.y + box.h / 2
+  const ux = (x - cx) * Math.cos(t) + (y - cy) * Math.sin(t)
+  const uy = (y - cy) * Math.cos(t) - (x - cx) * Math.sin(t)
+  return [cx + (box.flipH ? -ux : ux), cy + (box.flipV ? -uy : uy)]
+}
+
 /** undefined when nothing is shown at the point */
 function topmostAt(
   nodes: HitNode[],
@@ -854,16 +885,18 @@ function topmostAt(
   y: number,
   triggerIds: ReadonlySet<string>,
   states: ReadonlyMap<string, { hidden: boolean }>,
+  inGroup = false,
 ): string | null | undefined {
   for (let i = nodes.length - 1; i >= 0; i--) {
     const n = nodes[i]!
     const { box } = n
-    if (x < box.x || y < box.y || x > box.x + box.w || y > box.y + box.h) continue
+    const [px, py] = intoBox(box, x, y)
+    if (px < box.x || py < box.y || px > box.x + box.w || py > box.y + box.h) continue
     if (states.get(n.sourceId)?.hidden) continue
-    if (triggerIds.has(n.sourceId)) return n.sourceId
+    if (!inGroup && triggerIds.has(n.sourceId)) return n.sourceId
     if (n.type !== 'group') return null
     // the empty part of a group's box lets the click through
-    const inner = topmostAt(n.children ?? [], x - box.x, y - box.y, triggerIds, states)
+    const inner = topmostAt(n.children ?? [], px - box.x, py - box.y, triggerIds, states, true)
     if (inner !== undefined) return inner
   }
   return undefined

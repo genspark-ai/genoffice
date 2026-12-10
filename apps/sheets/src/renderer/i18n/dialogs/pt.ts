@@ -85,8 +85,9 @@ export const pt = {
   dlgQueriesKindOther: 'Conexão de dados',
   dlgQueriesLoaded: '{rows} linhas → {target}',
   dlgQueriesConnectionOnly: 'Somente conexão',
+  dlgQueriesRefresh: 'Atualizar',
   dlgQueriesNote:
-    'A atualização de consultas ainda não é suportada. Elas ficam salvas no arquivo, então o Excel ainda pode atualizá-las; as linhas mostradas são os últimos resultados salvos.',
+    'As consultas que não são atualizadas aqui são mantidas no arquivo, então o Excel ainda pode atualizá-las.',
   dlgQueriesGoHint: 'Clique para selecionar as linhas carregadas',
   dlgQueriesError: 'Não foi possível ler as conexões da pasta de trabalho: {error}',
   dlgPasteSpecialTitle: 'Colar especial',
@@ -652,6 +653,7 @@ export const pt = {
   dlgPrintCopies: 'Cópias',
   dlgPrintCollate: 'Agrupar',
   dlgPrintDuplex: 'Frente e verso',
+  dlgPrintDuplexDefault: 'Padrão da impressora',
   dlgPrintDuplexOff: 'Desativado',
   dlgPrintDuplexLong: 'Virar na borda longa',
   dlgPrintDuplexShort: 'Virar na borda curta',

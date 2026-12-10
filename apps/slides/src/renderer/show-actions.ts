@@ -1,4 +1,5 @@
-import type { ShowSetup } from '../shared/ipc'
+import type { RenderSlide } from '@genoffice/pptx-render'
+import type { AddInkToSlidesOp, ShowSetup } from '../shared/ipc'
 import { mergeSlideUpdate } from '../shared/slide-update'
 /**
  * Slide-show tab actions extracted from App.tsx: starting shows,
@@ -6,12 +7,28 @@ import { mergeSlideUpdate } from '../shared/slide-update'
  * Functions take the ActionCtx built fresh per call.
  */
 import type { ActionCtx, SlideShowState } from './action-context'
+import {
+  caretOffset,
+  editCommitted,
+  flushActiveEdit,
+  hasOpenEdit,
+  restoreCaret,
+  restoreSmartArtCaret,
+  smartArtItemEdit,
+} from './active-edit'
 import { recordedSlides } from './narration/encode'
 import type { NarrationTake } from './narration/use-recording'
-import { fromStoredShows, showStart, toStoredShows, type CustomShow } from './slideshow-utils'
+import {
+  fromStoredShows,
+  showStart,
+  toStoredShows,
+  type CustomShow,
+  type ShowSeqState,
+} from './slideshow-utils'
 import { t } from './i18n/locale'
-import { rasterizeStroke } from './ink'
-import { editorStrokes, type ShowInk } from './show-ink'
+import { inkmlPart } from './ink'
+import type { LinkedShow } from './linked-show'
+import { editorStrokes, inkObjectsOf, type ShowInk } from './show-ink'
 
 /** Instant black curtain under the upcoming show (body::after overlay): painted on the
  *  very next frame after the click, it hides the React mount + window-snap latency.
@@ -58,9 +75,97 @@ function beginShow<S extends SlideShowState>(
   })
 }
 
+/** A start is waiting for an open text edit to be committed: no second one starts meanwhile */
+let awaitingEdit = false
+
+/**
+ * The text edit the running show was started from, in a shape, a table cell or a SmartArt
+ * item: PowerPoint is back in it when the show ends
+ */
+type Resume = { sourceId: string; slide: number } & (
+  | { caret?: number; cell?: { row: number; col: number } }
+  | { item: number[]; picked: [number, number] }
+)
+let resume: Resume | null = null
+
+/** The edit open now, as what `resumeEdit` goes back into */
+function openEdit(ctx: ActionCtx): Resume | null {
+  const slide = ctx.current
+  if (ctx.editing) return { sourceId: ctx.editing.sourceId, slide, caret: caretOffset() }
+  if (ctx.editingCell) {
+    const { sourceId, row, col } = ctx.editingCell
+    return { sourceId, slide, caret: caretOffset(), cell: { row, col } }
+  }
+  const item = smartArtItemEdit()
+  return item ? { sourceId: item.sourceId, slide, item: item.path, picked: item.caret } : null
+}
+
+/** Back into the text edit the show was started from, when it ends on that slide and the object is still there. */
+async function resumeEdit(
+  ctx: ActionCtx,
+  lastIndex: number,
+  settled?: Promise<void>,
+): Promise<void> {
+  const from = resume
+  resume = null
+  if (!from || from.slide !== lastIndex) return
+  await settled
+  // the show's own state is cleared on a later render
+  let now = ctx.latest()
+  for (let i = 0; i < 20 && (now.slideShow || now.presenter); i++) {
+    await new Promise((r) => setTimeout(r, 25))
+    now = ctx.latest()
+  }
+  if (now.slideShow || now.presenter || now.current !== from.slide) return
+  if (now.editing || now.editingCell) return
+  const found = now.findNodeCtx(from.sourceId)
+  if (!found) return
+  if ('item' in from) {
+    now.openSmartArtText(from.sourceId, from.item)
+    return restoreSmartArtCaret(from.item, from.picked)
+  }
+  const { cell } = from
+  if (cell) {
+    const { node } = found
+    const there =
+      node.type === 'table' && node.cells.some((c) => c.row === cell.row && c.col === cell.col)
+    if (!there) return
+    now.setEditing(null)
+    now.setEditingCell({ sourceId: from.sourceId, ...cell })
+  } else now.startEdit(from.sourceId)
+  if (from.caret !== undefined) await restoreCaret(from.caret)
+}
+
+/**
+ * Runs `start` once the text being typed is on its slide: the show plays what
+ * was typed, and the commit is its own undo step, as when the edit is left.
+ */
+function afterOpenEdit(ctx: ActionCtx, start: (ctx: ActionCtx) => void): void {
+  if (awaitingEdit) return
+  resume = null
+  if (!hasOpenEdit(ctx)) return start(ctx)
+  resume = openEdit(ctx)
+  awaitingEdit = true
+  void flushActiveEdit(ctx)
+    .then(() => editCommitted(ctx))
+    // a commit that fails does not hold the show back
+    .catch(() => undefined)
+    .then(() => {
+      awaitingEdit = false
+      // the slide the caller named stays the one to start from
+      const now = { ...ctx.latest(), current: ctx.current }
+      if (now.slides.length === 0 || now.slideShow || now.presenter) {
+        // not this start's show: its end is not the way back into the edit
+        resume = null
+        return
+      }
+      start(now)
+    })
+}
+
 export function startSlideShow(ctx: ActionCtx, fromStart: boolean): void {
   if (ctx.slides.length === 0 || ctx.slideShow || ctx.presenter) return
-  beginShow(ctx, showPlan(ctx, fromStart))
+  afterOpenEdit(ctx, (ctx) => beginShow(ctx, showPlan(ctx, fromStart)))
 }
 
 /** Where a show starts and which slides it plays, by Set Up Show: its range or the custom show it names. */
@@ -84,27 +189,35 @@ function showPlan(
 export function exitSlideShow(ctx: ActionCtx, lastIndex: number, ink?: ShowInk): void {
   ctx.setSlideShow(null)
   ctx.setCurrent(lastIndex)
-  if (ink) void keepShowInk(ctx, ink)
+  void resumeEdit(ctx, lastIndex, ink && keepShowInk(ctx, ink))
+}
+
+/** The strokes of a show as what Keep writes: an ink object per tool for each slide drawn on; null when there are none. */
+export function showInkOp(slides: readonly RenderSlide[], ink: ShowInk): AddInkToSlidesOp | null {
+  const width = slides[0]?.widthPx
+  if (!width) return null
+  const drawn = Object.entries(ink).flatMap(([index, strokes]) => {
+    const slide = slides[Number(index)]
+    if (!slide) return []
+    return inkObjectsOf(strokes).map((kept) => ({
+      slideIndex: Number(index),
+      ink: inkmlPart(
+        editorStrokes(kept, slide.widthPx, slide.heightPx),
+        kept.map((s) => s.at),
+      ),
+    }))
+  })
+  return drawn.length ? { fitWidthPx: width, slides: drawn } : null
 }
 
 /**
- * Keep at the end of a show: the strokes go onto their slides as the Draw
- * tab's ink, all in one undo step.
+ * Keep at the end of a show: the strokes of each slide go onto it as ink
+ * objects, the way PowerPoint stores them, all in one undo step.
  */
 export async function keepShowInk(ctx: ActionCtx, ink: ShowInk): Promise<void> {
-  const width = ctx.slides[0]?.widthPx
-  if (!width) return
-  const slides = Object.entries(ink).flatMap(([index, strokes]) => {
-    const slide = ctx.slides[Number(index)]
-    if (!slide) return []
-    const add = editorStrokes(strokes, slide.widthPx, slide.heightPx).map((stroke) => {
-      const { base64, xPx, yPx, wPx, hPx, payload } = rasterizeStroke(stroke)
-      return { base64, xPx, yPx, wPx, hPx, payload }
-    })
-    return add.length ? [{ slideIndex: Number(index), add }] : []
-  })
-  if (!slides.length) return
-  const updated = await window.slidesApi.addInkToSlides({ fitWidthPx: width, slides })
+  const op = showInkOp(ctx.slides, ink)
+  if (!op) return
+  const updated = await window.slidesApi.addInkToSlides(op)
   if (!updated) return
   ctx.setSlides(updated)
   ctx.setDirty(true)
@@ -146,18 +259,22 @@ export function playCustomShow(ctx: ActionCtx, show: CustomShow): void {
     return
   }
   ctx.setCustomShowDlgOpen(false)
-  beginShow(ctx, (setup) => ({
-    startAt: order[0]!,
-    customOrder: order,
-    ...(setup ? { setup } : {}),
-  }))
+  afterOpenEdit(ctx, (ctx) =>
+    beginShow(ctx, (setup) => ({
+      startAt: order[0]!,
+      customOrder: order,
+      ...(setup ? { setup } : {}),
+    })),
+  )
 }
 
 /** Rehearsal timing: show from the start and record each slide's dwell time */
 export function startRehearseShow(ctx: ActionCtx): void {
   if (ctx.slides.length === 0 || ctx.slideShow || ctx.presenter) return
-  const plan = showPlan(ctx, true)
-  beginShow(ctx, (setup) => ({ ...plan(setup), rehearse: true }))
+  afterOpenEdit(ctx, (ctx) => {
+    const plan = showPlan(ctx, true)
+    beginShow(ctx, (setup) => ({ ...plan(setup), rehearse: true }))
+  })
 }
 
 /** Rehearsal ended: stash per-slide seconds; after exiting the show, prompt "save?" */
@@ -181,8 +298,10 @@ export async function saveRehearseTimings(ctx: ActionCtx): Promise<void> {
 
 export function startRecordShow(ctx: ActionCtx, fromStart: boolean): void {
   if (ctx.slides.length === 0 || ctx.slideShow || ctx.presenter) return
-  const plan = showPlan(ctx, fromStart)
-  beginShow(ctx, (setup) => ({ ...plan(setup), record: true }))
+  afterOpenEdit(ctx, (ctx) => {
+    const plan = showPlan(ctx, fromStart)
+    beginShow(ctx, (setup) => ({ ...plan(setup), record: true }))
+  })
 }
 
 /** Recording ended: once the microphone stops, prompt "keep the recording?" */
@@ -223,26 +342,65 @@ export async function clearNarration(ctx: ActionCtx, all: boolean): Promise<void
 /** Presenter view (single-window version, entry aligned with the show) */
 export function startPresenterView(ctx: ActionCtx, fromStart: boolean): void {
   if (ctx.slides.length === 0 || ctx.slideShow || ctx.presenter) return
-  beginShow(ctx, showPlan(ctx, fromStart), ctx.setPresenter)
+  afterOpenEdit(ctx, (ctx) => beginShow(ctx, showPlan(ctx, fromStart), ctx.setPresenter))
 }
 
 export function exitPresenterView(ctx: ActionCtx, lastIndex: number, ink?: ShowInk): void {
   ctx.setPresenter(null)
   ctx.setCurrent(lastIndex)
-  if (ink) void keepShowInk(ctx, ink)
+  void resumeEdit(ctx, lastIndex, ink && keepShowInk(ctx, ink))
 }
 
+/**
+ * Whether the order the show began with goes on in the other view: when the slide on screen is
+ * part of it, or is in a custom show a link led to, whose end comes back to that order.
+ */
+const baseOrder = (
+  customOrder: number[] | undefined,
+  lastIndex: number,
+  sequence: ShowSeqState | undefined,
+): boolean => !!customOrder && (!!sequence || customOrder.includes(lastIndex))
+
 /** "Switch to normal show" inside presenter view: seamlessly turns into a full-screen show in this window */
-export function switchPresenterToShow(ctx: ActionCtx, lastIndex: number): void {
+export function switchPresenterToShow(
+  ctx: ActionCtx,
+  lastIndex: number,
+  sequence?: ShowSeqState,
+): void {
   // the show goes on with the slides and the setup the presenter view was playing
   const { customOrder, setup } = ctx.presenter ?? {}
   ctx.setPresenter(null)
   ctx.setCurrent(lastIndex)
   ctx.setSlideShow({
     startAt: lastIndex,
-    ...(customOrder?.includes(lastIndex) ? { customOrder } : {}),
+    ...(baseOrder(customOrder, lastIndex, sequence) ? { customOrder } : {}),
     ...(setup ? { setup } : {}),
+    ...(sequence ? { sequence } : {}),
   })
+}
+
+/**
+ * "Use Presenter View" in the full-screen show: Presenter View goes on from the slide on
+ * screen, and with the presentation the show linked to when it was picked there.
+ */
+export function switchShowToPresenter(
+  ctx: ActionCtx,
+  lastIndex: number,
+  ink?: ShowInk,
+  linked?: LinkedShow,
+  sequence?: ShowSeqState,
+): void {
+  const { customOrder, setup } = ctx.slideShow ?? {}
+  ctx.setSlideShow(null)
+  ctx.setCurrent(lastIndex)
+  ctx.setPresenter({
+    startAt: lastIndex,
+    ...(baseOrder(customOrder, lastIndex, sequence) ? { customOrder } : {}),
+    ...(setup ? { setup } : {}),
+    ...(linked ? { linked } : {}),
+    ...(sequence ? { sequence } : {}),
+  })
+  if (ink) void keepShowInk(ctx, ink)
 }
 
 /** Hide/unhide a thumbnail selection as one undo step; the selection stays put */

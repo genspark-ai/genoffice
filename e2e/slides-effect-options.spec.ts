@@ -309,6 +309,69 @@ test('the Transitions tab sets the direction, the duration and how the slide mov
   }
 })
 
+test("Effect Options lists an effect's own choices under PowerPoint's headings; a pick is saved as PowerPoint writes it", async () => {
+  test.setTimeout(180_000)
+  const { app, page, dir, pptx } = await openDeck()
+  try {
+    await selectObject(page, 0)
+    await openTab(page, 'Animations')
+    await (await ribbonControl(page, 'animAdvanced', /^Add Animation$/)).click({ timeout: 15_000 })
+    await page.locator('.rb-anim-menu button[data-anim-add="shapeIn"]').click({ timeout: 15_000 })
+    const variant = () =>
+      page.evaluate(async () =>
+        (await window.slidesApi.getAnimations(0)).map((a) => `${a.effect}:${a.variant ?? ''}`),
+      )
+    await expect.poll(variant).toEqual(['shapeIn:'])
+    const idle = () =>
+      expect(page.locator('.anim-preview-overlay')).toHaveCount(0, { timeout: 20_000 })
+    await idle()
+
+    const open = async () => {
+      await (
+        await ribbonControl(page, 'animAdvanced', /^Effect Options$/)
+      ).click({ timeout: 15_000 })
+      return page.locator('.rb-drop [data-anim-effect-options]')
+    }
+    let menu = await open()
+    await expect(menu.locator('button[data-anim-option]')).toHaveText([
+      'In',
+      'Out',
+      'Circle',
+      'Box',
+      'Diamond',
+      'Plus',
+    ])
+    await expect
+      .poll(async () => (await menu.locator('.rb-drop-title').allInnerTexts()).slice(0, 2))
+      .toEqual(['Direction', 'Shapes'])
+    await expect(menu.locator('button[data-anim-option].active')).toHaveText(['In', 'Circle'])
+    await menu.locator('button[data-anim-option="direction:out"]').click()
+    await expect.poll(variant).toEqual(['shapeIn:out'])
+    await idle()
+    menu = await open()
+    await menu.locator('button[data-anim-option="shapes:box"]').click()
+    await expect.poll(variant).toEqual(['shapeIn:out+box'])
+    await idle()
+    menu = await open()
+    await expect(menu.locator('button[data-anim-option].active')).toHaveText(['Out', 'Box'])
+    await page.screenshot({
+      path: 'e2e/artifacts/screenshots/slides-animation-effect-options-shape.png',
+    })
+    await page.keyboard.press('Escape')
+
+    expect(await clickMenu(app, 'Edit', 'Undo')).toBe('clicked')
+    await expect.poll(variant).toEqual(['shapeIn:out'])
+    expect(await clickMenu(app, 'Edit', 'Redo')).toBe('clicked')
+    await expect.poll(variant).toEqual(['shapeIn:out+box'])
+
+    const xml = await savedSlide(page, pptx, 1)
+    expect(xml).toMatch(/presetID="4" presetClass="entr" presetSubtype="32"/)
+    expect(xml).toContain('filter="box(out)"')
+  } finally {
+    await endDeck(app, dir)
+  }
+})
+
 test('Effect Options on the Animations tab sets the side an animation comes from; a closing split is saved', async () => {
   test.setTimeout(180_000)
   const { app, page, dir, pptx } = await openDeck()

@@ -105,7 +105,7 @@ export function checkPageAgainstOutline(
   if (entry.title && !loose(text).includes(loose(entry.title))) {
     warn(`the outline title "${entry.title}" does not appear in the page text`)
   }
-  const photos = entry.image_queries.length
+  const photos = entry.image_queries.length + (entry.image_prompts?.length ?? 0)
   if (photos > 0 && !spec.elements.some((el) => el.type === 'image')) {
     warn(`the outline plans ${photos} photo(s) for this page but it has no image element`)
   }

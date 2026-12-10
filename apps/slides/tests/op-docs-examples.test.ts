@@ -74,6 +74,13 @@ beforeAll(async () => {
       offset: box(4000000, 3000000),
     }),
   ).toBeTruthy()
+  expect(
+    addDiagram(opened, 0, {
+      layout: 'organizationChart',
+      items: [{ text: 'Lead', children: [{ text: 'A' }, { text: 'B' }] }],
+      offset: box(6000000, 3000000),
+    }),
+  ).toBeTruthy()
   const a = addElement(slide(), { kind: 'rect', offset: box(4000000, 0) }).id
   const b = addElement(slide(), { kind: 'ellipse', offset: box(4000000, 1000000) }).id
   expect(groupElements(opened, 0, [a, b])).toBeTruthy()
@@ -101,6 +108,10 @@ beforeAll(async () => {
     e_GROUP: pick((e) => e.type === 'group', 'group'),
     e_CHILD: group?.children[0]?.id ?? '',
     e_DIAGRAM: pick((e) => e.type === 'passthrough' && !!e.diagram, 'diagram'),
+    e_ORGCHART: pick(
+      (e) => e.type === 'passthrough' && e.diagram?.layout === 'organizationChart',
+      'organization chart',
+    ),
     SECTION_ID: section,
   }
   // The fixture contract the docs rely on (see prompts/ops/_format.md)

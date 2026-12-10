@@ -8,6 +8,8 @@
 export interface DocFontStyle {
   /** CSS font-family stack */
   css: string
+  /** Readable face name for the font menu ('Inter SemiBold'), subset tag dropped */
+  name?: string
   /** Inferred CSS weight (only when the name says so) */
   weight?: number
   italic?: true
@@ -80,5 +82,19 @@ export function mapDocFont(psName: string): DocFontStyle {
   }
 
   const css = [...candidates.map((f) => `"${f}"`), tail].join(', ')
-  return { css, ...(weight ? { weight } : {}), ...(italic ? { italic } : {}) }
+  // Menu name: family words split at case changes, style part kept whole
+  // ('TimesNewRomanPS-BoldMT' → 'Times New Roman PS BoldMT', 'Inter-SemiBold' → 'Inter SemiBold')
+  const dash = name.indexOf('-')
+  const displayName = `${deCamel(dash < 0 ? name : name.slice(0, dash))} ${
+    dash < 0 ? '' : name.slice(dash + 1)
+  }`
+    .replace(/[-_,]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return {
+    css,
+    ...(displayName ? { name: displayName } : {}),
+    ...(weight ? { weight } : {}),
+    ...(italic ? { italic } : {}),
+  }
 }

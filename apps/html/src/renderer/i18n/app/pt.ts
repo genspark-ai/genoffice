@@ -179,4 +179,6 @@ export const pt = {
   presentInTab: 'Nesta guia',
   presentFullscreen: 'Tela cheia',
   presentNewTab: 'Nova guia',
+  base64Badge: '[dados Base64 · {size}]',
+  base64Tooltip: 'Dados Base64 (aprox. {size})',
 } satisfies Record<keyof typeof zh, string>

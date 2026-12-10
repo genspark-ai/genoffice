@@ -66,12 +66,24 @@ interface HeaderSkeleton {
 }
 
 function isActive(axis: 'rows' | 'columns', index: number): boolean {
-  return (
-    drawing !== null &&
-    drawing.unitId === state.workbookId &&
-    drawing.sheetId === state.sheetId &&
-    inSpans(state[axis], index)
-  )
+  return drawing !== null && echoesHeader(axis, index, drawing.unitId, drawing.sheetId)
+}
+
+function echoesHeader(
+  axis: 'rows' | 'columns',
+  index: number,
+  unitId: string,
+  sheetId: string,
+): boolean {
+  return unitId === state.workbookId && sheetId === state.sheetId && inSpans(state[axis], index)
+}
+
+/// For code that paints column labels itself (the outline gutter's header
+/// band): the color of a column the selection covers, or null for the rest.
+export function echoedColumnColor(unitId: string, sheetId: string, column: number): string | null {
+  return echoesHeader('columns', column, unitId, sheetId)
+    ? HEADER_ECHO_CANVAS_COLORS[state.theme].active
+    : null
 }
 
 let patched = false

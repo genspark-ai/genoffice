@@ -37,7 +37,8 @@ const hiddenExportPaths = new Set<string>()
 /**
  * The files of such a window (what it opens and what it writes): none of them
  * is a document the user opened or exported, so they stay out of the recent
- * list, the project index and the tab strip.
+ * list, the project index and the tab strip. Every path of a
+ * `--headless-export` process counts.
  */
 export function setHiddenExportPath(path: string, on: boolean): void {
   if (on) hiddenExportPaths.add(path)
@@ -45,5 +46,5 @@ export function setHiddenExportPath(path: string, on: boolean): void {
 }
 
 export function isHiddenExportPath(path: string): boolean {
-  return hiddenExportPaths.has(path)
+  return headless || hiddenExportPaths.has(path)
 }

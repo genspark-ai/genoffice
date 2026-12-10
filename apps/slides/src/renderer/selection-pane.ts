@@ -52,8 +52,6 @@ export interface PaneLine {
   top: SlideObjectRow
   /** the group directly above a member; undefined for a top-level object */
   parentId?: string
-  /** for a member: the direct member of the top-level group it is or sits in, the one the slide can select */
-  memberId?: string
   /** for a member: what names it to the main process */
   nvId?: string
   /** the line's own state: a member is hidden and locked apart from its group */
@@ -74,13 +72,10 @@ export function paneLines(
     parentId: string,
     parentKey: string,
     depth: number,
-    within?: string,
   ) => {
     for (const child of children) {
-      const memberId = within ?? child.sourceId
       const key = `${parentKey}/${child.nvId}`
       out.push({
-        memberId,
         sourceId: child.sourceId,
         key,
         nvId: child.nvId,
@@ -94,7 +89,7 @@ export function paneLines(
         expandable: !!child.children?.length,
       })
       if (child.children && expanded.has(key)) {
-        members(child.children, top, child.sourceId, key, depth + 1, memberId)
+        members(child.children, top, child.sourceId, key, depth + 1)
       }
     }
   }

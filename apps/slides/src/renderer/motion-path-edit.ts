@@ -2,7 +2,8 @@
  * A motion path as the canvas edits it: absolute M/L/C/Z commands in slide px, the
  * path's own 0,0 being where its object sits. The file keeps fractions of the slide.
  */
-import type { PathCmd } from './edit-points'
+import { motionPathTokenRe } from '@genoffice/pptx-engine/anim-presets'
+import { deleteVertex, insertVertex, moveControl, vertices, type PathCmd } from './edit-points'
 
 interface Frame {
   /** the object's centre: the path's 0,0 (slide px) */
@@ -15,7 +16,7 @@ interface Frame {
 
 /** The path in slide px; relative commands are made absolute. Null when it has no points. */
 export function motionPathToPx(path: string, f: Frame): PathCmd[] | null {
-  const tokens = path.match(/[MLCZ]|-?(?:\d*\.\d+|\d+)(?:e-?\d+)?/gi) ?? []
+  const tokens = path.match(motionPathTokenRe('MLCZ')) ?? []
   const out: PathCmd[] = []
   let cmd = ''
   let rel = false
@@ -79,6 +80,227 @@ export function motionPathFromPx(cmds: readonly PathCmd[], f: Frame): string {
 
 export function moveMotionPath(cmds: readonly PathCmd[], dx: number, dy: number): PathCmd[] {
   return cmds.map((c) => ({ op: c.op, pts: c.pts.map((v, i) => v + (i % 2 ? dy : dx)) }))
+}
+
+/** Edit Points: the path without one of its points. Null when it would be left with one. */
+export function deleteMotionPathPoint(cmds: PathCmd[], index: number): PathCmd[] | null {
+  const v = vertices(cmds)[index]
+  return v ? deleteVertex(cmds, v, 2, true) : null
+}
+
+export type PathDrawKind = 'curve' | 'freeform' | 'line' | 'scribble'
+type Pt = { x: number; y: number }
+
+const apart = (a: Pt, b: Pt, by: number): boolean => Math.hypot(a.x - b.x, a.y - b.y) >= by
+
+/** The points without the ones a hand at rest or the two clicks of a double-click repeat. */
+const distinct = (pts: readonly Pt[], by: number): Pt[] =>
+  pts.filter((p, i) => i === 0 || apart(p, pts[i - 1]!, by))
+
+/**
+ * The path a drawing gesture leaves, in slide px, from where the button went down: a line,
+ * corners joined by straight runs, points joined by a smooth curve (Catmull-Rom), or a
+ * freehand trace, sample by sample. Null when the gesture went nowhere.
+ */
+export function drawnMotionPath(
+  kind: PathDrawKind,
+  points: readonly Pt[],
+  grain: number,
+): PathCmd[] | null {
+  // Scribble keeps every sample of the pointer, as PowerPoint does
+  const scribble = kind === 'scribble' && points.some((p) => apart(p, points[0]!, grain))
+  let pts = distinct(points, scribble ? Number.EPSILON : grain)
+  if (pts.length < 2) return null
+  if (kind === 'line') pts = [pts[0]!, pts[pts.length - 1]!]
+  const out: PathCmd[] = [{ op: 'M', pts: [pts[0]!.x, pts[0]!.y] }]
+  for (let i = 1; i < pts.length; i++) {
+    const p1 = pts[i - 1]!
+    const p2 = pts[i]!
+    if (kind !== 'curve' || pts.length === 2) {
+      out.push({ op: 'L', pts: [p2.x, p2.y] })
+      continue
+    }
+    const p0 = pts[i - 2]
+    const p3 = pts[i + 1]
+    let c1 = p0 && { x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6 }
+    let c2 = p3 && { x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6 }
+    // at an end of the curve the handle lies halfway between the end and the segment's other handle
+    c2 ??= { x: (p2.x + c1!.x) / 2, y: (p2.y + c1!.y) / 2 }
+    c1 ??= { x: (p1.x + c2.x) / 2, y: (p1.y + c2.y) / 2 }
+    out.push({ op: 'C', pts: [c1.x, c1.y, c2.x, c2.y, p2.x, p2.y] })
+  }
+  return out
+}
+
+export type PathPointKind = 'smooth' | 'straight' | 'corner'
+
+type PathPointMenuId =
+  | 'add'
+  | 'delete'
+  | 'open'
+  | 'close'
+  | PathPointKind
+  /** a rule between the groups of the menu */
+  | 'rule'
+
+export interface PathPointMenuRow {
+  id: PathPointMenuId
+  disabled?: boolean
+  checked?: boolean
+  run?: () => void
+}
+
+const closesOnStart = (cmds: readonly PathCmd[]): boolean => {
+  const last = cmds[cmds.length - 1]
+  const start = cmds[0]
+  if (!last || !start || last.op === 'Z' || cmds.length < 3) return false
+  const n = last.pts.length
+  return (
+    Math.abs(last.pts[n - 2]! - start.pts[0]!) < 0.01 &&
+    Math.abs(last.pts[n - 1]! - start.pts[1]!) < 0.01
+  )
+}
+
+const oneSubpath = (cmds: readonly PathCmd[]): boolean =>
+  cmds.filter((c) => c.op === 'M').length === 1 &&
+  cmds.every((c, i) => c.op !== 'Z' || i === cmds.length - 1)
+
+/** The path ends where it starts: by a closing Z or by its last point. */
+export function motionPathClosed(cmds: readonly PathCmd[]): boolean {
+  return cmds[cmds.length - 1]?.op === 'Z' || closesOnStart(cmds)
+}
+
+/** Close Path: a straight run from the last point back to the first. Null when it is closed already. */
+export function closeMotionPath(cmds: readonly PathCmd[]): PathCmd[] | null {
+  if (!oneSubpath(cmds) || motionPathClosed(cmds) || vertices([...cmds]).length < 3) return null
+  return [...cmds, { op: 'Z', pts: [] }]
+}
+
+/** Open Path: the run that closes the path is taken away. Null when it is open already. */
+export function openMotionPath(cmds: readonly PathCmd[]): PathCmd[] | null {
+  if (!oneSubpath(cmds) || !motionPathClosed(cmds)) return null
+  const open = cmds[cmds.length - 1]!.op === 'Z' ? cmds.slice(0, -1) : [...cmds]
+  // a last point drawn onto the first leaves its own run as the one that closes
+  return closesOnStart(open) ? open.slice(0, -1) : open
+}
+
+/** Add Point on a point: a new one halfway along the run that leaves it, or reaches it at the end. */
+export function addMotionPathPoint(cmds: PathCmd[], index: number): PathCmd[] | null {
+  const verts = vertices(cmds)
+  const v = verts[index]
+  if (!v) return null
+  const next = verts[index + 1]
+  const closing = cmds[v.cmd + 1]
+  const seg = next ? next.cmd : closing && closing.op !== 'M' ? v.cmd + 1 : v.cmd
+  return cmds[seg]!.op === 'M' ? null : insertVertex(cmds, seg, 0.5)
+}
+
+/**
+ * How a point's two handles are tied, read from where they lie: in line and as long as each
+ * other (smooth), in line (straight), or free (corner). A point without both is a corner.
+ */
+export function motionPathPointKind(cmds: PathCmd[], index: number): PathPointKind {
+  const v = vertices(cmds)[index]
+  if (!v?.cIn || !v.cOut) return 'corner'
+  const ax = v.cIn.x - v.x
+  const ay = v.cIn.y - v.y
+  const bx = v.cOut.x - v.x
+  const by = v.cOut.y - v.y
+  const la = Math.hypot(ax, ay)
+  const lb = Math.hypot(bx, by)
+  if (la < 1e-6 || lb < 1e-6) return 'corner'
+  const inLine = Math.abs(ax * by - ay * bx) <= 0.02 * la * lb && ax * bx + ay * by < 0
+  if (!inLine) return 'corner'
+  return Math.abs(la - lb) <= 0.02 * Math.max(la, lb) ? 'smooth' : 'straight'
+}
+
+/** A point with a run on each side: only such a point has two handles to tie. */
+export function motionPathPointJoins(cmds: PathCmd[], index: number): boolean {
+  const verts = vertices(cmds)
+  const v = verts[index]
+  if (!v || !oneSubpath(cmds)) return false
+  const closed = cmds[cmds.length - 1]!.op === 'Z' && verts.length > 2
+  return closed || (index > 0 && index < verts.length - 1)
+}
+
+const curved = (cmds: PathCmd[], i: number, from: { x: number; y: number }): void => {
+  const c = cmds[i]!
+  if (c.op !== 'L') return
+  const [x, y] = c.pts as [number, number]
+  cmds[i] = {
+    op: 'C',
+    pts: [
+      from.x + (x - from.x) / 3,
+      from.y + (y - from.y) / 3,
+      from.x + ((x - from.x) * 2) / 3,
+      from.y + ((y - from.y) * 2) / 3,
+      x,
+      y,
+    ],
+  }
+}
+
+/**
+ * Smooth Point / Straight Point: the runs on both sides become curves and the two handles
+ * are put in one line through the point, as long as each other for a smooth one. Corner
+ * Point leaves the path as it is: its handles are simply free from then on.
+ */
+export function setMotionPathPointKind(
+  cmds: PathCmd[],
+  index: number,
+  kind: PathPointKind,
+): PathCmd[] {
+  if (kind === 'corner' || !motionPathPointJoins(cmds, index)) return cmds
+  const out = cmds.map((c) => ({ op: c.op, pts: [...c.pts] }))
+  if (out[out.length - 1]!.op === 'Z' && vertices(out)[0]!.dup == null) {
+    // the run a Z closes with is written out, so that it can bend
+    out.splice(out.length - 1, 0, { op: 'L', pts: out[0]!.pts.slice(0, 2) })
+  }
+  const at = vertices(out)[index]!
+  const into = at.dup ?? at.cmd
+  const prev = out[into - 1]!
+  curved(out, into, { x: prev.pts[prev.pts.length - 2]!, y: prev.pts[prev.pts.length - 1]! })
+  curved(out, at.cmd + 1, at)
+  const v = vertices(out)[index]!
+  if (!v.cIn || !v.cOut) return cmds
+  let dx = v.cOut.x - v.cIn.x
+  let dy = v.cOut.y - v.cIn.y
+  const len = Math.hypot(dx, dy)
+  if (len < 1e-6) return cmds
+  dx /= len
+  dy /= len
+  const la = Math.hypot(v.cIn.x - v.x, v.cIn.y - v.y)
+  const lb = Math.hypot(v.cOut.x - v.x, v.cOut.y - v.y)
+  const [a, b] = kind === 'smooth' ? [(la + lb) / 2, (la + lb) / 2] : [la || lb, lb || la]
+  out[v.cIn.cmd]!.pts.splice(v.cIn.i, 2, v.x - dx * a, v.y - dy * a)
+  out[v.cOut.cmd]!.pts.splice(v.cOut.i, 2, v.x + dx * b, v.y + dy * b)
+  return out
+}
+
+/**
+ * A handle dragged on a point of the given kind: the handle across the point turns with
+ * it, and on a smooth point is kept as long.
+ */
+export function moveMotionPathControl(
+  cmds: PathCmd[],
+  index: number,
+  which: 'in' | 'out',
+  dx: number,
+  dy: number,
+  kind: PathPointKind,
+): PathCmd[] {
+  const out = moveControl(cmds, vertices(cmds)[index]!, which, dx, dy)
+  const v = vertices(out)[index]!
+  const moved = which === 'in' ? v.cIn : v.cOut
+  const other = which === 'in' ? v.cOut : v.cIn
+  if (kind === 'corner' || !moved || !other) return out
+  const mx = moved.x - v.x
+  const my = moved.y - v.y
+  const len = Math.hypot(mx, my)
+  if (len < 1e-6) return out
+  const keep = kind === 'smooth' ? len : Math.hypot(other.x - v.x, other.y - v.y)
+  out[other.cmd]!.pts.splice(other.i, 2, v.x - (mx / len) * keep, v.y - (my / len) * keep)
+  return out
 }
 
 /** Where the path starts and ends, and the way it is heading at each (radians). */

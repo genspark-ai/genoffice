@@ -110,6 +110,16 @@ describe('an op that would rewrite withheld words', () => {
     ).not.toBeNull()
   })
 
+  it('refuses deleting a withheld element named in a list', () => {
+    const id = idOf(withSecret[0], isText)!
+    expect(
+      redactGuardFor({ op: 'deleteElement', els: ['none', id], slideIndex: 0 }, withSecret),
+    ).not.toBeNull()
+    expect(
+      redactGuardFor({ op: 'deleteElement', els: ['none'], slideIndex: 0 }, withSecret),
+    ).toBeNull()
+  })
+
   it('refuses deleting a page that carries a withheld span', () => {
     const hit = redactGuardFor({ op: 'deleteSlide', slideIndex: 0 }, withSecret)
     expect(hit).not.toBeNull()
