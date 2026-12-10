@@ -32,6 +32,7 @@ import { encloseMarkClass, eqLayoutText } from './eq-layout'
 import { StreamingTailGuardExtension } from './streaming-tail-guard'
 import { SectionEditGuardExtension } from './section-edit-guard'
 import { PermRegionsExtension } from './perm-regions'
+import { AiScopeGuardExtension } from './ai-scope-guard'
 import { wrapGroupCss, type WrapPicture } from './wrap-group'
 import { linkMarkPairing } from './link-mark-pairing'
 import type { ChainedCommands, RawCommands } from '@tiptap/core'
@@ -8967,6 +8968,7 @@ const declaredExtensions = [
   PromptFocusExtension,
   SectionEditGuardExtension,
   PermRegionsExtension,
+  AiScopeGuardExtension,
   ScriptFonts,
   DocDocument,
   DocText,
