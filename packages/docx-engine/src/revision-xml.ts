@@ -7,6 +7,8 @@
  * into the next one, a deleted row goes.
  */
 
+import { balanceFieldChars } from './field-balance'
+
 export type RevisionXmlMode = 'accept' | 'reject'
 
 export type RevisionXmlType = 'insertion' | 'deletion' | 'formatting' | 'move'
@@ -177,6 +179,33 @@ const childOf = (els: El[], el: El, name: string): El | undefined =>
 function children(els: El[], el: El): El[] {
   const idx = els.indexOf(el)
   return els.filter((c) => c.parent === idx)
+}
+
+/** The paragraph mark and its content were deleted, including any field closed on save. */
+export function isWhollyDeletedParagraph(xml: string): boolean {
+  const els = scan(xml)
+  const paragraph = els[0]
+  if (
+    paragraph?.name !== 'w:p' ||
+    els.some((el) => el.name === 'w:sectPr') ||
+    !els.some(
+      (el) =>
+        el.name === 'w:del' &&
+        markerSlot(els, el) === 'paraMark' &&
+        ancestor(els, el, 'w:p') === paragraph,
+    )
+  )
+    return false
+  const content = children(els, paragraph).filter((el) => el.name !== 'w:pPr')
+  if (!content.some((el) => el.name === 'w:del')) return false
+  const live = content.find((el) => el.name !== 'w:del')
+  if (!live) return true
+  // A previous partial acceptance may have closed the surviving deleted field.
+  // Only discard the suffix if balancing those deleted runs recreates it exactly.
+  return (
+    live.name === 'w:r' &&
+    balanceFieldChars(xml.slice(0, live.start) + xml.slice(paragraph.innerEnd)) === xml
+  )
 }
 
 /** the paragraph right after `p` in the same parent (markers like bookmarkEnd may sit between) */

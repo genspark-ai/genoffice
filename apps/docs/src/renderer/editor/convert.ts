@@ -81,6 +81,8 @@ import {
   type EffectivePPr,
   type EffectiveRPr,
   applyRevisionResolutions,
+  isWhollyDeletedParagraph,
+  countTrackedChangesXml,
   effectiveCellBorders,
   effectiveCellFill,
   type RevisionResolution,
@@ -2604,10 +2606,6 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
       const fromFile =
         idx !== null && idx !== undefined && originalByIndex.has(idx) && !usedIndexes.has(idx)
       if (member || fromFile) {
-        if (fromFile) {
-          usedIndexes.add(idx!)
-          mapAnchor(idx!)
-        }
         const fromFileBlock = member ?? originalByIndex.get(idx!)!
         // a link field of the block was locked, renamed or broken: its XML as it stands now
         const linkXml = typeof node.attrs?.linkXml === 'string' ? node.attrs.linkXml : null
@@ -2636,8 +2634,27 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
           const resolved = applyRevisionResolutions(original.originalXml, steps)
           if (resolved !== original.originalXml) {
             changedCount++
+            // A deleted field paragraph can be one member of a content control.
+            // Let the surviving members carry the shell when its mark and runs are gone.
+            const shell = original.sdtShell
+            if (
+              shell &&
+              original.type === 'passthrough' &&
+              steps.every((step) => step.mode === 'accept') &&
+              countTrackedChangesXml(resolved) === 0
+            ) {
+              const body = original.originalXml.slice(
+                shell.openXml.length,
+                original.originalXml.length - shell.closeXml.length,
+              )
+              if (isWhollyDeletedParagraph(body)) continue
+            }
             resolvedBase = resolved
           }
+        }
+        if (fromFile) {
+          usedIndexes.add(idx!)
+          mapAnchor(idx!)
         }
         const stepBase = resolvedBase ?? original.originalXml
         const sectMode = original.sectPrChange

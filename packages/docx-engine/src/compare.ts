@@ -56,6 +56,8 @@ import { NOTE_PART_PATH, type NoteKind } from './notes'
 import { parseRels, resolveMainDocumentPath, resolveRelationshipTargetPath } from './parse-package'
 import {
   isLoneParagraph,
+  markParagraphRevision,
+  revisionAttributes,
   saveDocx,
   wrapRuns,
   type ParsedDocFull,
@@ -2080,11 +2082,21 @@ function deletedBlock(
       revision: { kind: 'del', author, date, id: ids.take() },
     }
   }
-  return {
-    kind: 'xml',
-    xml: struckParagraph(settledXml(withoutForeignObjects(block.originalXml ?? '')), revision),
-    revision: { kind: 'del', author, date, id: ids.take() },
+  const original = block.originalXml ?? ''
+  const { openXml = '', closeXml = '' } = block.sdtShell ?? {}
+  const body = settledXml(
+    withoutForeignObjects(original.slice(openXml.length, original.length - closeXml.length)),
+  )
+  const mark = { kind: 'del' as const, author, date, id: ids.take() }
+  if (isLoneParagraph(body) && /<w:r[\s>]/.test(body)) {
+    const paragraph = markParagraphRevision(
+      struckParagraph(body, revision),
+      'del',
+      revisionAttributes(mark),
+    )
+    return { kind: 'xml', xml: openXml + paragraph + closeXml }
   }
+  return { kind: 'xml', xml: openXml + body + closeXml, revision: mark }
 }
 
 /** a deletion cannot hold another one: what the original still tracked inside the block is accepted */
@@ -2099,11 +2111,7 @@ function settledXml(xml: string): string {
  * paragraphs, or with link elements left around the struck runs.
  */
 function struckParagraph(xml: string, revision: RevisionInfo): string {
-  if (!isLoneParagraph(xml) || !/<w:r[\s>]/.test(xml)) return xml
-  const open =
-    `<w:del w:id="${escapeXmlAttr(revision.id ?? '0')}" w:author="${escapeXmlAttr(revision.author)}"` +
-    (revision.date ? ` w:date="${escapeXmlAttr(revision.date)}"` : '') +
-    '>'
+  const open = `<w:del${revisionAttributes(revision)}>`
   const struck = (runs: string): string => `${open}${runs}</w:del>`
   return wrapRuns(xml, open, '</w:del>')
     .replace(/<(\/?)w:(t|instrText)(?=[\s>/])/g, (_, slash: string, name: string) =>

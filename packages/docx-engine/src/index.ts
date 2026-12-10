@@ -486,6 +486,7 @@ export {
   applyTrackedChangesXml,
   cleanMoveRangeMarkers,
   countTrackedChangesXml,
+  isWhollyDeletedParagraph,
   dropStoryOwnedRecords,
   readPropChangeXml,
   readTrackedChangeRecords,

@@ -2396,11 +2396,7 @@ export async function saveDocx(
     }
     if (fb.revision && !new RegExp(`^<w:${fb.revision.kind}(?:\\s|>)`).test(xml)) {
       const revision = fb.revision
-      const attrs =
-        ` w:id="${escapeXmlAttr(revision.id ?? '0')}"` +
-        ` w:author="${escapeXmlAttr(revision.author)}"` +
-        (revision.date ? ` w:date="${escapeXmlAttr(revision.date)}"` : '') +
-        (revision.dateUtc ? ` w16du:dateUtc="${escapeXmlAttr(revision.dateUtc)}"` : '')
+      const attrs = revisionAttributes(revision)
       // Word's shape for a whole text paragraph is the run marks plus the
       // record on the paragraph mark (w:pPr/w:rPr) — a w:ins wrapper around
       // w:p is the shape for tables, and neither Word nor LibreOffice
@@ -4142,7 +4138,17 @@ export function wrapRuns(xml: string, open: string, close: string): string {
   return out + xml.slice(kept)
 }
 
-function markParagraphRevision(paragraphXml: string, kind: 'ins' | 'del', attrs: string): string {
+export const revisionAttributes = (revision: RevisionInfo): string =>
+  ` w:id="${escapeXmlAttr(revision.id ?? '0')}"` +
+  ` w:author="${escapeXmlAttr(revision.author)}"` +
+  (revision.date ? ` w:date="${escapeXmlAttr(revision.date)}"` : '') +
+  (revision.dateUtc ? ` w16du:dateUtc="${escapeXmlAttr(revision.dateUtc)}"` : '')
+
+export function markParagraphRevision(
+  paragraphXml: string,
+  kind: 'ins' | 'del',
+  attrs: string,
+): string {
   const record = `<w:${kind}${attrs}/>`
   const selfClosed = /^<w:p\/>/.test(paragraphXml)
   const open = selfClosed ? '<w:p>' : paragraphXml.slice(0, paragraphXml.indexOf('>') + 1)

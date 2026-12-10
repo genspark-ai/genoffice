@@ -696,6 +696,7 @@ export async function parseDocx(
           group,
         }
         block.sdtShells = chain
+        attachRevisionRecords(block, childXml)
         if (part.name === 'w:p') attachInlineContentControls(block, childXml)
         if (!block.label) block.label = meta.alias || meta.tag || 'Content control'
         blocks.push(block)
@@ -737,19 +738,7 @@ export async function parseDocx(
       if (link) block.imageLink = link
     }
     if (el.name === 'w:p') attachInlineContentControls(block, xml)
-    // a passthrough block's original bytes may carry tracked changes (a deleted
-    // field, records inside unknown content): the summary attr is what lets the
-    // editor list and resolve them (see readTrackedChangeRecords)
-    if (block.type === 'passthrough') {
-      const records = readTrackedChangeRecords(xml)
-      // records the block's own textbox display models list and resolve
-      // through the story path never ride the summary: once a decision
-      // leaves the display model (a reject), a summary copy would re-list as
-      // pending and Accept All could resolve it on the original bytes —
-      // saving the opposite of what the editor shows
-      const summary = dropStoryOwnedRecords(records, block.textboxes)
-      if (summary.length > 0) block.revisionRecords = summary
-    }
+    attachRevisionRecords(block, xml)
     if (permRanges?.paragraphs.has(el.start)) block.permEditable = true
     blocks.push(block)
     buildCtx.floatTableAhead = floatTableColumnSpan(block, sectionAt(el.start))
@@ -1222,6 +1211,22 @@ function inlineContentControlsOf(xml: string): InlineContentControl[] {
     })
   }
   return out
+}
+
+function attachRevisionRecords(block: Block, xml: string): void {
+  // a passthrough block's original bytes may carry tracked changes (a deleted
+  // field, records inside unknown content): the summary attr is what lets the
+  // editor list and resolve them (see readTrackedChangeRecords)
+  if (block.type === 'passthrough') {
+    const records = readTrackedChangeRecords(xml)
+    // records the block's own textbox display models list and resolve
+    // through the story path never ride the summary: once a decision
+    // leaves the display model (a reject), a summary copy would re-list as
+    // pending and Accept All could resolve it on the original bytes —
+    // saving the opposite of what the editor shows
+    const summary = dropStoryOwnedRecords(records, block.textboxes)
+    if (summary.length > 0) block.revisionRecords = summary
+  }
 }
 
 /** attach the inline controls of a paragraph block, when it has any */
