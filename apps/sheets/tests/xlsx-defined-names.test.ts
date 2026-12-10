@@ -101,6 +101,12 @@ describe('applyDefinedNamesState', () => {
     expect(save('has space')).toThrow(DefinedNameError)
     expect(save('A1')).toThrow(DefinedNameError)
     expect(save('R1C1')).toThrow(DefinedNameError)
+    // Excel reserves the lone letters R and C (either case): they are the
+    // R1C1 shorthand for the current row and column
+    for (const letter of ['R', 'r', 'C', 'c']) {
+      expect(save(letter)).toThrow(DefinedNameError)
+    }
+    expect(() => save('Rate')()).not.toThrow()
     expect(save('true')).toThrow(DefinedNameError)
     expect(save('_xlnm.Custom')).toThrow(DefinedNameError)
     expect(() =>
