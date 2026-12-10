@@ -5,6 +5,7 @@ import type { OpenDocumentTab, TabKind } from '../../../shared/tabs-api'
 import type { McpToolDefinition } from '../mcp-server'
 import { formatFamily, familyLabel, type EditorFamily } from './formats'
 import { sanitizeFileBase, uniquePathIn } from './document-tools'
+import { WHITEBOARD_NAME } from '../../../../../whiteboard/src/shared/name'
 
 /**
  * MCP access to the documents the *user* has open — the tab-manager's list of
@@ -18,7 +19,7 @@ import { sanitizeFileBase, uniquePathIn } from './document-tools'
  */
 
 /** tab kind -> format family (the registry's vocabulary, for the type label) */
-const FAMILY_BY_KIND: Record<Exclude<TabKind, 'home' | 'help'>, EditorFamily> = {
+const FAMILY_BY_KIND: Record<Exclude<TabKind, 'home' | 'help' | 'whiteboard'>, EditorFamily> = {
   docs: 'docx',
   sheets: 'xlsx',
   slides: 'pptx',
@@ -117,6 +118,7 @@ export function resolveOpenDocumentOfFamily(
 ): OpenDocumentTab {
   const doc = resolveOpenDocument(documents, target)
   if (!doc) throw noMatch(target, documents)
+  if (doc.kind === 'whiteboard') throw new Error(`"${doc.title}" is a ${WHITEBOARD_NAME} document`)
   const actual = FAMILY_BY_KIND[doc.kind]
   if (actual !== family) {
     throw new Error(
@@ -138,7 +140,7 @@ function noMatch(target: string, documents: readonly OpenDocumentTab[]): Error {
 }
 
 function typeLabel(doc: OpenDocumentTab): string {
-  return familyLabel(FAMILY_BY_KIND[doc.kind])
+  return doc.kind === 'whiteboard' ? WHITEBOARD_NAME : familyLabel(FAMILY_BY_KIND[doc.kind])
 }
 
 /** one row of the `list` action */
@@ -161,7 +163,9 @@ function describeDocument(doc: OpenDocumentTab): Record<string, unknown> {
  */
 export function closeSavePath(doc: OpenDocumentTab, defaultSaveDir: () => string): string {
   if (doc.filePath) return doc.filePath
-  const name = `${sanitizeFileBase(doc.title)}${extensionFor(FAMILY_BY_KIND[doc.kind])}`
+  const extension =
+    doc.kind === 'whiteboard' ? '.whiteboard' : extensionFor(FAMILY_BY_KIND[doc.kind])
+  const name = `${sanitizeFileBase(doc.title)}${extension}`
   return uniquePathIn(defaultSaveDir(), name)
 }
 

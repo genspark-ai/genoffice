@@ -1,3 +1,4 @@
+import { FileBadge } from './file-badge'
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactElement } from 'react'
 import type { TabsApi, TabSummary } from '../../shared/tabs-api'
@@ -147,6 +148,7 @@ const KIND_ICON: Record<TabSummary['kind'], ReactElement> = {
   pdf: <PdfIcon />,
   markdown: <MarkdownIcon />,
   html: <HtmlIcon />,
+  whiteboard: <FileBadge ext="whiteboard" size={18} />,
   help: <HelpIcon />,
 }
 

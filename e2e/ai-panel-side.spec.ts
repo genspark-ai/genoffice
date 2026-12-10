@@ -21,6 +21,8 @@ for (const app of ['docs', 'sheets', 'slides', 'pdf', 'markdown', 'html']) {
       for (const path of [
         'packages/ui/src/tokens.css',
         'packages/ui/src/ai-panel-prefs.css',
+        // docs' styles.css @imports this; addStyleTag cannot resolve that import
+        'packages/ui/src/genspark-panel.css',
         `apps/${app}/src/renderer/styles.css`,
       ]) {
         await page.addStyleTag({ content: await readFile(join(__dirname, '..', path), 'utf8') })
