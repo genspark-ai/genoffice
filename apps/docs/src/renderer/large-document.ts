@@ -1,7 +1,8 @@
 import type { Block, TableModel } from '@genoffice/docx-engine'
 
 /**
- * Opening tiers by document weight = blocks + characters / CHARS_PER_BLOCK.
+ * Opening tiers by document weight = blocks + table cells * CELL_BLOCKS +
+ * characters / CHARS_PER_BLOCK.
  *
  * Measured 2026-09 (Apple silicon, renderer working set after pagination):
  * short synthetic paragraphs 30k blocks / 3 M chars → 1.26 GB, 1945 pages,
@@ -14,6 +15,18 @@ import type { Block, TableModel } from '@genoffice/docx-engine'
  * past the refuse line the renderer would go down with the window instead.
  */
 export const CHARS_PER_BLOCK = 110
+/**
+ * A table is one block, but every cell of it is laid out, measured and paged
+ * on its own. Measured 2026-12 (Apple silicon, renderer working set after
+ * pagination), one fixed table of short cells: 3k cells 0.74 GB, 9k 1.50 GB,
+ * 18k 2.37 GB (1133 pages, 24 s); a 147-page document of 29 tables and 17.5k
+ * cells 3.10 GB. That is 100-160 KB a cell, about eight blocks' worth, so a
+ * table counts its cells at this rate on top of its own block. Without it a
+ * 17.5k-cell document weighed ~4k (a lite open) while it used more memory
+ * than the read-only line allows for, and did not open at all on a machine
+ * with less of it.
+ */
+export const CELL_BLOCKS = 8
 export const LARGE_DOC_READ_ONLY_WEIGHT = 115_000
 export const HUGE_DOC_REFUSE_WEIGHT = 230_000
 /**
@@ -34,7 +47,26 @@ export function openTierFor(weight: number): OpenTier {
 }
 
 export function docWeight(blocks: Block[]): number {
-  return blocks.length + Math.round(docTextLength(blocks) / CHARS_PER_BLOCK)
+  return (
+    blocks.length +
+    docTableCells(blocks) * CELL_BLOCKS +
+    Math.round(docTextLength(blocks) / CHARS_PER_BLOCK)
+  )
+}
+
+/** table cells of the body, nested tables included */
+export function docTableCells(blocks: Block[]): number {
+  let n = 0
+  for (const b of blocks) if (b.table) n += tableCells(b.table)
+  return n
+}
+
+/** paragraphs of the body as a reader counts them: top-level ones and those in
+ *  table cells (nested tables included), not one per table */
+export function docParagraphCount(blocks: Block[]): number {
+  let n = 0
+  for (const b of blocks) n += b.table ? tableParagraphs(b.table) : 1
+  return n
 }
 
 /** characters of body text: paragraph runs and table cell text (nested tables included) */
@@ -43,6 +75,28 @@ export function docTextLength(blocks: Block[]): number {
   for (const b of blocks) {
     if (b.runs) for (const r of b.runs) n += r.text.length
     if (b.table) n += tableTextLength(b.table)
+  }
+  return n
+}
+
+function tableCells(table: TableModel): number {
+  let n = 0
+  for (const row of table.rows) {
+    for (const cell of row) {
+      n++
+      for (const nested of cell.nestedTables ?? []) n += tableCells(nested)
+    }
+  }
+  return n
+}
+
+function tableParagraphs(table: TableModel): number {
+  let n = 0
+  for (const row of table.rows) {
+    for (const cell of row) {
+      n += Math.max(1, cell.paras.length)
+      for (const nested of cell.nestedTables ?? []) n += tableParagraphs(nested)
+    }
   }
   return n
 }
