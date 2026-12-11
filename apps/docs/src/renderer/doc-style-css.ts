@@ -1162,10 +1162,12 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
     // auto multiple out of their full-height line box (breakOnlyLineH)
     // (atLeast includes the line="0" natural-height form, like extensions.ts)
     if (d.lineRule === 'exact' && d.lineRawTwips) {
-      // An exact rule is a hard cap: every run sits on the fixed line box.
+      // An exact rule is a hard cap: every run sits on the fixed line box. A
+      // zero box, not the inherited absolute one: an inherited height centred on
+      // a larger run still reaches past the strut and grew the line (#2798).
       decls.push('--doc-line-fixed:1')
       rules.push(
-        `.doc-page [data-style="${CSS.escape(info.styleId)}"]:not(.doc-lh-fixed) span { line-height:inherit }`,
+        `.doc-page [data-style="${CSS.escape(info.styleId)}"]:not(.doc-lh-fixed) span:not(.doc-inline-rule) { line-height:0 }`,
       )
     } else if (d.lineRule === 'atLeast') {
       // A minimum rule is not a cap: let each run keep its natural font-relative

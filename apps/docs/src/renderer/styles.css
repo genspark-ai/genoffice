@@ -9004,6 +9004,15 @@ body.docs-run-pic-dragging .doc-run-pic-frame {
   line-height: min(calc(var(--doc-line-factor, 1.2) * 1em), var(--doc-lh-cap, 9999px));
 }
 
+/* an exact rule fixes the line pitch whatever size its runs are (#2798): the
+   paragraph's own line-height is the strut, and its runs add no box of their
+   own. A capped box still sat on its run's larger ascent and descent and grew
+   the line (14pt exact with a 20pt word measured 22.7px, not 18.7px). Rule runs
+   keep their box: their padding is laid out from 1lh. Table cells too. */
+.doc-page .doc-lh-exact span:not(.doc-inline-rule) {
+  line-height: 0;
+}
+
 /* exact / atLeast paragraphs fix every line, the rule line included; typed-grid
    documents already snap the rule through the generic span rule (doc-style-css) */
 .doc-lh-fixed > .doc-inline-rule {

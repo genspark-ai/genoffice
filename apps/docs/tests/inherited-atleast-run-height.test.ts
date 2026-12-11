@@ -33,9 +33,12 @@ describe('inherited line rules on style runs', () => {
     expect(css).toContain('--doc-line-fixed:1')
   })
 
-  it('still caps exact runs on the fixed line box', () => {
+  it('pins exact runs to the fixed line box with no box of their own (#2798)', () => {
     const css = styleCss('exact')
-    expect(SPAN.exec(css)?.[1]).toContain('line-height:inherit')
+    // a zero box: an inherited absolute height centred on a larger run grew the line
+    const EXACT_SPAN =
+      /\.doc-page \[data-style="BigLine"\]:not\(\.doc-lh-fixed\) span:not\(\.doc-inline-rule\) \{ ([^}]*) \}/
+    expect(EXACT_SPAN.exec(css)?.[1]).toBe('line-height:0')
     expect(css).toContain('--doc-line-fixed:1')
   })
 })

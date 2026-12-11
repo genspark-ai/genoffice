@@ -1136,6 +1136,9 @@ export function lineBoxSpec(
   // never snaps, including the line="0" opt-out form), multiples scale.
   // Cells stay off the typed grid (gridBlocks excludes .doc-cell-para)
   const fixedLh = (lineRule === 'exact' && lineRawTwips) || lineRule === 'atLeast'
+  // an exact rule fixes the pitch whatever the run sizes (#2798): its runs add
+  // nothing to the line box (.doc-lh-exact span), table cells included
+  if (lineRule === 'exact' && lineRawTwips) classes.push('doc-lh-exact')
   if (fixedLh) {
     if (kind !== 'cell') classes.push('doc-lh-fixed')
   } else {
