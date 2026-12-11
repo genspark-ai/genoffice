@@ -516,6 +516,7 @@ import { installExcel365Functions } from './excel-365-functions'
 import { installFormulaLocaleCoercion } from './formula-locale-coercion'
 import { installCriteriaCompareCacheFix } from './criteria-compare-cache'
 import { installRateFallback } from './rate-function'
+import { installLookupArrayVectorFix } from './lookup-vector'
 import {
   handleRibbonCommand as handleRibbonCommandImpl,
   type RibbonCommandContext,
@@ -2584,6 +2585,9 @@ export function App({
     })
     // RATE converges near -100% via bisection instead of erroring.
     const rateFallbackDisposable = installRateFallback(runtime)
+    // LOOKUP over a 2-D lookup_vector still answers from result_vector, the
+    // way Excel reduces the range, instead of the engine's array form.
+    const lookupVectorDisposable = installLookupArrayVectorFix(runtime)
     // MINIFS/MAXIFS over zero matching cells return 0, not blank.
     const ifsEmptySetDisposable = installIfsEmptySetFix(runtime)
     // GROUPBY/PIVOTBY with Excel's bare-function argument shape.
@@ -4191,6 +4195,7 @@ export function App({
       errorAlignDisposable.dispose()
       cellFilenameDisposable.dispose()
       rateFallbackDisposable.dispose()
+      lookupVectorDisposable.dispose()
       ifsEmptySetDisposable.dispose()
       excel365AggregatorsDisposable.dispose()
       excel365Disposable.dispose()
@@ -5405,9 +5410,20 @@ export function App({
     }
     const cellCounts = workbookCellCounts(selected.sheets)
     const progressive = selected.sheets.some((sheet) => sheet.progressive)
+    // `<calcPr fullCalcOnLoad="1"/>`: the file declares its cached formula
+    // results stale, so the engine has to hold the formulas to show the numbers
+    // the file means — otherwise the session displays the caches the file just
+    // called out of date. The recalculation budget still applies.
+    const recalcOnLoad =
+      selected.fullCalcOnLoad === true &&
+      !recalcOverBudgetAtOpen(selected.fileBytes, cellCounts.gridCells)
     let initialViewportReady = false
     function scheduleProgressiveFullLoad(): void {
-      if (!initialViewportReady || !progressiveFullLoadMode(state.file.sheets)) return
+      if (
+        !initialViewportReady ||
+        !progressiveFullLoadMode(state.file.sheets, state.file.fullCalcOnLoad === true)
+      )
+        return
       const load = (): void => {
         const runtime = univerRef.current
         if (!runtime || lazyWorkbookRef.current !== state || state.flags.preloadComplete) return
@@ -5518,7 +5534,7 @@ export function App({
       showFormulaSheets: new Set(
         selected.sheets.filter((sheet) => sheet.showFormulas).map((sheet) => sheet.id),
       ),
-      formulaMode: !progressive && opensInFormulaMode(cellCounts),
+      formulaMode: !progressive && opensInFormulaMode(cellCounts, recalcOnLoad),
       editJournal: createEditJournal(),
       flags: { preloadComplete: false, preloadRunning: false },
       closure: {

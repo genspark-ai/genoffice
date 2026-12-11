@@ -895,6 +895,11 @@ export const workbookFileSchema = z
     /// workbookView/@activeTab — sheet index Excel had active on save.
     /// Defaulted so a stale sidecar binary keeps opening on the first sheet.
     activeTab: z.number().int().nonnegative().default(0),
+    /// `<calcPr fullCalcOnLoad="1"/>`: the file marks its own cached formula
+    /// results stale and asks every reader to recompute before showing them.
+    /// The main process reads it out of the package; absent means "caches are
+    /// the file's own results", which is what an older build reports.
+    fullCalcOnLoad: z.boolean().optional(),
     styles: z.array(cellStyleSchema),
     dxfStyles: z.array(cellStyleSchema),
     visuals: z.array(visualObjectSchema),

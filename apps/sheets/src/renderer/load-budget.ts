@@ -5,6 +5,7 @@ import {
   FULL_LOAD_MAX_CELLS,
   FULL_LOAD_MAX_GRID_CELLS,
   FULL_LOAD_MAX_STORED_CELLS,
+  RECALC_ON_LOAD_MAX_STORED_CELLS,
 } from './app-constants'
 
 export interface CellCountedSheet {
@@ -45,19 +46,29 @@ export function workbookCellCounts(sheets: readonly CellCountedSheet[]): Workboo
 
 export function progressiveFullLoadMode(
   sheets: readonly CellCountedSheet[],
+  recalcOnLoad = false,
 ): 'formulas' | 'values' | undefined {
   // A progressive header only supplies dimensions. Wait for EOF counts
   // delivered by ordinary reads without demanding any other sheet's index.
   if (sheets.some((sheet) => sheet.progressive && sheet.storedCellCount === undefined)) return
   const counts = workbookCellCounts(sheets)
-  if (opensInFormulaMode(counts)) return 'formulas'
+  if (opensInFormulaMode(counts, recalcOnLoad)) return 'formulas'
   if (autoFullLoadsAtOpen(counts)) return 'values'
 }
 
 /// Formula mode preloads the whole workbook at open, so it is bounded like
 /// Full Load and additionally by the formulas the engine must hold.
-export function opensInFormulaMode(counts: WorkbookCellCounts): boolean {
-  return counts.storedCells <= FORMULA_MODE_MAX_CELLS && fitsFullLoad(counts)
+///
+/// `recalcOnLoad` is the workbook's own `<calcPr fullCalcOnLoad="1"/>`: it has
+/// declared its cached formula results stale, so the caches are not a display
+/// source and the engine has to hold the formulas to show anything at all.
+/// That buys a larger budget than the silent cap — but still a bounded one:
+/// past RECALC_ON_LOAD_MAX_STORED_CELLS a full engine preload costs more than
+/// the stale display, and the flag is left to the next Excel open.
+export function opensInFormulaMode(counts: WorkbookCellCounts, recalcOnLoad = false): boolean {
+  if (!fitsFullLoad(counts)) return false
+  if (counts.storedCells <= FORMULA_MODE_MAX_CELLS) return true
+  return recalcOnLoad && counts.storedCells <= RECALC_ON_LOAD_MAX_STORED_CELLS
 }
 
 /// Full Load makes every stored cell resident and the block install writes
