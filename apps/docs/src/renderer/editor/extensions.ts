@@ -1234,6 +1234,20 @@ export const DocInlineImage = Node.create({
       const dom = document.createElement('span')
       dom.className = INLINE_PIC_CLASS
       dom.appendChild(img)
+      // the picture height for an exact line, which keeps it out of the line box
+      // (styles.css); a picture with no declared height (height:auto) takes its
+      // laid-out height once it has loaded
+      const syncHeight = () => {
+        const h = img.style.height.endsWith('px')
+          ? img.style.height
+          : img.offsetHeight > 0
+            ? `${img.offsetHeight}px`
+            : ''
+        if (h) dom.style.setProperty('--doc-pic-h', h)
+        else dom.style.removeProperty('--doc-pic-h')
+      }
+      syncHeight()
+      img.addEventListener('load', syncHeight)
       for (const spec of imageSelectionControlsSpec())
         dom.appendChild(DOMSerializer.renderSpec(document, spec as never).dom)
       return {
@@ -1244,6 +1258,7 @@ export const DocInlineImage = Node.create({
           if (fresh.tagName !== 'IMG') return false
           img.className = fresh.className
           img.setAttribute('style', fresh.getAttribute('style') ?? '')
+          syncHeight()
           if (img.getAttribute('src') !== fresh.getAttribute('src'))
             img.setAttribute('src', fresh.getAttribute('src') ?? '')
           return true
@@ -2559,7 +2574,13 @@ const STRAY_LINE_PROPS = new Set([
   '--doc-grid-pitch',
   'font-size',
 ])
-const STRAY_LINE_CLASSES = new Set(['doc-lh-fixed', 'doc-nosnap', 'sp-auto-b', 'sp-auto-a'])
+const STRAY_LINE_CLASSES = new Set([
+  'doc-lh-fixed',
+  'doc-lh-exact',
+  'doc-nosnap',
+  'sp-auto-b',
+  'sp-auto-a',
+])
 
 function strayLineCss(spec: DomSpec, strayAttrs: Record<string, string>): string {
   const attrs = spec[1] as Record<string, string>
@@ -8710,6 +8731,7 @@ export const TextboxParagraph = Node.create({
     if (node.content.size === 0 && !marker) classes.push('doc-textbox-para-empty')
     if ((lineRule === 'exact' && lineRawTwips) || lineRule === 'atLeast')
       classes.push('doc-lh-fixed')
+    if (lineRule === 'exact' && lineRawTwips) classes.push('doc-lh-exact')
     if (node.attrs.snapToGrid === false) classes.push('doc-nosnap')
     const attrs: Record<string, string> = { class: classes.join(' ') }
     if (node.attrs.styleId) attrs['data-style'] = String(node.attrs.styleId)

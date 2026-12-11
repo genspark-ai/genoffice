@@ -838,6 +838,9 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
   }
   // table styles: tables carrying data-tbl-style are colored by style (explicit cell shading
   // is inline style and naturally overrides these rules; parse gives exact display after save)
+  // paragraphs that take a line rule other than the document's own from a style
+  // or a table style: a document-level exact rule must not reach their runs
+  const ownLineScopes: string[] = []
   for (const info of parsed.styles.values()) {
     const t = info.tableDisplay
     if (info.type !== 'table' || !t) continue
@@ -942,6 +945,7 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
       const normalLh = cssLineHeight(normal?.lineRule, normal?.lineRawTwips, normal?.lineSpacing)
       if (psLh && !normalLh) {
         decls.push(`line-height:${psLh}`)
+        if (ps?.lineRule !== 'exact') ownLineScopes.push(`${sel} :is(td, th) *`)
         // --doc-line-max reads the multiple from this var
         const psMult = cssAutoLineMult(ps?.lineRule, ps?.lineRawTwips, ps?.lineSpacing)
         if (psMult) decls.push(`--doc-line-mult:${psMult}`)
@@ -1140,6 +1144,8 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
       ? cssLeadTop(lineSrc.lineRule, lineSrc.lineRawTwips, lineSrc.lineSpacing)
       : null
     if (styleLeadTop) decls.push(`--doc-lead-top:${styleLeadTop}`)
+    if (styleLh && lineSrc?.lineRule !== 'exact')
+      ownLineScopes.push(`[data-style="${CSS.escape(info.styleId)}"]`)
     const styleCap = lineSrc ? cssExactLineCap(lineSrc.lineRule, lineSrc.lineRawTwips) : null
     if (styleCap) decls.push(`--doc-lh-cap:${styleCap}`)
     // grid span snapping scales by the style's multiple (an explicit single
@@ -1162,10 +1168,16 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
     // auto multiple out of their full-height line box (breakOnlyLineH)
     // (atLeast includes the line="0" natural-height form, like extensions.ts)
     if (d.lineRule === 'exact' && d.lineRawTwips) {
-      // An exact rule is a hard cap: every run sits on the fixed line box.
+      // An exact rule is a hard cap: no run or inline picture may grow the
+      // line, the same as styles.css .doc-lh-exact (genoffice#2798). A direct
+      // auto rule (inline --doc-line-mult) lets its runs grow the line again
       decls.push('--doc-line-fixed:1')
+      const exactPara = `.doc-page [data-style="${CSS.escape(info.styleId)}"]:not(.doc-lh-fixed):not([style*="--doc-line-mult"])`
       rules.push(
         `.doc-page [data-style="${CSS.escape(info.styleId)}"]:not(.doc-lh-fixed) span { line-height:inherit }`,
+        `${exactPara} span { line-height:0 }`,
+        `${exactPara}:not(.doc-p-pic) .doc-inline-pic { margin-top:calc(-1 * var(--doc-pic-h, 0px)) }`,
+        `${exactPara}:not(.doc-p-pic) .doc-inline-pic > img { clip-path:inset(max(0px, calc(100% - 0.8 * var(--doc-lh-cap, 9999px))) 0 0 0) }`,
       )
     } else if (d.lineRule === 'atLeast') {
       // A minimum rule is not a cap: let each run keep its natural font-relative
@@ -1330,6 +1342,26 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
           `${rowClosing(':is(p, .doc-li):not([data-style], .ctx-sp-off)')} { margin-bottom:0 !important }`,
         )
       }
+    }
+  }
+  // an exact rule from Normal or docDefaults holds the same pitch as a direct or
+  // style-level one (styles.css .doc-lh-exact, genoffice#2798) on every paragraph
+  // that inherits it: not a direct rule (doc-lh-fixed, inline --doc-line-mult),
+  // not a style or table style with a line rule of its own
+  {
+    const docLine = cssLineHeight(normal?.lineRule, normal?.lineRawTwips, normal?.lineSpacing)
+      ? normal
+      : cssLineHeight(dd?.lineRule, dd?.lineRawTwips, dd?.lineSpacing)
+        ? dd
+        : undefined
+    if (docLine?.lineRule === 'exact' && docLine.lineRawTwips) {
+      const own = ownLineScopes.length ? `:not(${ownLineScopes.join(', ')})` : ''
+      const para = `.doc-page :is(p, h1, h2, h3, h4, h5, h6, .doc-li, .doc-textbox-para):not(.doc-lh-fixed):not([style*="--doc-line-mult"])${own}`
+      rules.push(
+        `${para} span { line-height:0 }`,
+        `${para}:not(.doc-p-pic) .doc-inline-pic { margin-top:calc(-1 * var(--doc-pic-h, 0px)) }`,
+        `${para}:not(.doc-p-pic) .doc-inline-pic > img { clip-path:inset(max(0px, calc(100% - 0.8 * var(--doc-lh-cap, 9999px))) 0 0 0) }`,
+      )
     }
   }
   // .doc-cs gate: an rtl run reads the Cs size of its chain (w:szCs, paraCsFormat),
