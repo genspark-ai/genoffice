@@ -1584,30 +1584,46 @@ function formatDateSerial(serial: number, fmt: string, date1904: boolean): strin
   const yyyy = d.getUTCFullYear()
   const mNum = d.getUTCMonth() + 1
   const dayNum = d.getUTCDate()
-  const MONTHS = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ]
+  const month = MONTH_NAMES[d.getUTCMonth()]!
+  const weekday = WEEKDAY_NAMES[d.getUTCDay()]!
+  // One pass over whole m / d runs, so the letters of an inserted name ("May",
+  // "Monday") are never read again as tokens
   return fmt
     .replace(/\\/g, '')
     .replace(/yyyy/gi, String(yyyy))
     .replace(/yy/gi, String(yyyy % 100).padStart(2, '0'))
-    .replace(/mmm/gi, MONTHS[d.getUTCMonth()]!)
-    .replace(/mm/gi, String(mNum).padStart(2, '0'))
-    .replace(/(?<![a-z])m(?![a-z])/gi, String(mNum))
-    .replace(/dd/gi, String(dayNum).padStart(2, '0'))
-    .replace(/(?<![a-z])d(?![a-z])/gi, String(dayNum))
+    .replace(/m+|d+/gi, (run: string, at: number, src: string) => {
+      const n = run.length
+      // a lone m / d inside a word (the M of AM/PM) is literal text
+      const word = /[a-ce-ln-z]/i
+      if (n === 1 && (word.test(src[at - 1] ?? '') || word.test(src[at + 1] ?? ''))) return run
+      if (/^m/i.test(run)) {
+        if (n === 1) return String(mNum)
+        if (n === 2) return String(mNum).padStart(2, '0')
+        if (n === 3) return month.slice(0, 3)
+        return n === 5 ? month[0]! : month
+      }
+      if (n === 1) return String(dayNum)
+      if (n === 2) return String(dayNum).padStart(2, '0')
+      return n === 3 ? weekday.slice(0, 3) : weekday
+    })
 }
+
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+]
+const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
 /** c:pt list → value array ordered by idx. */
 /** Largest point count honored: a hostile ptCount must not allocate the array. */
