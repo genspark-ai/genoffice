@@ -3498,6 +3498,27 @@ th[data-rev-fmt] {
   content: '\2193';
 }
 
+/* tab mark (genspark-ai/genoffice#2809): Word's arrow at the start of each tab's
+   gap. Drawn over the gap, out of flow, so the tab keeps its advance and the
+   line its height; ::before belongs to the tab's leader and wrap break. */
+.show-marks .doc-page .doc-tab {
+  position: relative;
+}
+
+.show-marks .doc-page .doc-tab::after {
+  content: '\2192';
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: var(--docs-paper-mark);
+  opacity: 0.55;
+  font-size: 0.85em;
+  text-indent: 0;
+  white-space: pre;
+  pointer-events: none;
+  user-select: none;
+}
+
 .doc-fmt-chip {
   display: inline-flex;
   align-items: center;
@@ -13574,6 +13595,11 @@ body.docs-crop-active
   .doc-protected-sectbreak.doc-sect-break-mark::before,
   .doc-protected-sectbreak.doc-sect-break-mark::after {
     visibility: hidden !important;
+  }
+
+  /* the tab mark is out of flow, so it can go entirely */
+  .doc-tab::after {
+    display: none !important;
   }
 
   /* content-control chrome: Word prints the content only, no box or alias tag */
