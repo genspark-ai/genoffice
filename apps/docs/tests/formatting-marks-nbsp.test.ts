@@ -47,22 +47,22 @@ const marked = (editor: Editor): string[] => {
 
 describe('non-breaking space marks', () => {
   it('appear on every non-breaking space while the marks are on, and only then', () => {
-    const editor = editorWith('10 km and 5 kg', 'plain spaces only')
+    const editor = editorWith('10\u00a0km and 5\u00a0kg', 'plain spaces only')
     expect(marked(editor)).toEqual([])
     setMarks(editor, true)
-    expect(marked(editor)).toEqual([' ', ' '])
+    expect(marked(editor)).toEqual(['\u00a0', '\u00a0'])
     setMarks(editor, false)
     expect(marked(editor)).toEqual([])
   })
 
   it('follow edits: a typed non-breaking space gets a mark, a deleted one loses it', () => {
-    const editor = editorWith('Page 3', 'Mr Smith')
+    const editor = editorWith('Page 3', 'Mr\u00a0Smith')
     setMarks(editor, true)
     expect(marked(editor)).toHaveLength(1)
-    // "Page 3" → "Page 3"
-    editor.view.dispatch(editor.state.tr.insertText(' ', 5, 6))
+    // "Page 3" becomes "Page<nbsp>3"
+    editor.view.dispatch(editor.state.tr.insertText('\u00a0', 5, 6))
     expect(marked(editor)).toHaveLength(2)
-    // delete the one in "Mr Smith"
+    // delete the one in "Mr<nbsp>Smith"
     const at = editor.state.doc.child(0).nodeSize + 3
     editor.view.dispatch(editor.state.tr.delete(at, at + 1))
     expect(editor.state.doc.child(1).textContent).toBe('MrSmith')
