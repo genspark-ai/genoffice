@@ -7,7 +7,7 @@ import {
   countTrackedChangesXml,
   liveTextOfDeletedBlock,
 } from '../src/revision-xml'
-import { buildDocx } from './helpers/build-docx'
+import { buildDocx, wrappedToc } from './helpers/build-docx'
 
 /** the paragraph both documents share, unchanged */
 const UNCHANGED_P = '<w:p><w:r><w:t>Hello world</w:t></w:r></w:p>'
@@ -503,6 +503,28 @@ describe('document comparison (pictures, pending changes, ids)', () => {
     expect((xml.match(/<w:rPr><w:del\b[^>]*\/>/g) ?? []).length).toBe(2)
     await expect(parseDocx(bytes)).resolves.toBeTruthy()
   })
+
+  it.each([1, 2])(
+    'marks each deleted TOC entry inside its content control (%i entries)',
+    async (size) => {
+      const toc = wrappedToc(size)
+      const { xml, bytes } = await compare(toc.xml + UNCHANGED_P, UNCHANGED_P)
+      expect(xml).toContain(toc.open)
+      expect(xml).toContain(toc.close + UNCHANGED_P)
+      expect(xml).not.toMatch(/<w:del\b[^>]*>\s*<w:p[ >]/)
+      expect(xml.match(/<w:rPr><w:del\b/g)).toHaveLength(size)
+      expect(xml).not.toContain('<w:hyperlink')
+      for (const mode of ['accept', 'reject'] as const) {
+        const resolved = applyTrackedChangesXml(xml, mode)
+        expect(resolved.remaining).toBe(0)
+        expect(resolved.xml).toContain(UNCHANGED_P)
+        for (let i = 0; i < size; i++) {
+          expect(resolved.xml.includes(`Entry ${i}`)).toBe(mode === 'reject')
+        }
+      }
+      await expect(parseDocx(bytes)).resolves.toBeTruthy()
+    },
+  )
 
   it('marks an added table of contents run by run instead of wrapping its paragraphs', async () => {
     const contents =

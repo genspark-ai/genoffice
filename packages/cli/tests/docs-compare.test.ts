@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
+import { wrappedToc } from '../../docx-engine/tests/helpers/build-docx'
 import { run, tempDir } from './helpers'
 
 const DOC_NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
@@ -84,6 +85,89 @@ describe('genoffice docs compare', () => {
     const revisions = read.json().detail.revisions as { author: string }[]
     expect(revisions.length).toBeGreaterThan(0)
     expect(revisions.every((r) => r.author === 'GenOffice')).toBe(true)
+  })
+
+  it.each([
+    [1, true],
+    [2, true],
+    [1, false],
+    [2, false],
+  ] as const)('resolves a deleted TOC with %i entries (gallery: %s)', async (size, gallery) => {
+    const dir = tempDir()
+    const original = join(dir, 'original.docx')
+    const revised = join(dir, 'revised.docx')
+    const redline = join(dir, 'redline.docx')
+    const before = P('Before the contents')
+    const after =
+      '<w:p/>' +
+      '<w:sdt><w:sdtPr><w:tag w:val="keep"/></w:sdtPr><w:sdtContent><w:p/>' +
+      '<w:p><w:fldSimple w:instr="AUTHOR"><w:r><w:t>Jane</w:t></w:r></w:fldSimple></w:p></w:sdtContent></w:sdt>' +
+      UNCHANGED
+    const toc = wrappedToc(size, gallery)
+    writeFileSync(original, await buildDocx(before + toc.xml + after))
+    writeFileSync(revised, await buildDocx(before + after))
+    const compared = await run(['docs', 'compare', original, revised, '--out', redline, '--json'])
+    expect(compared.code, compared.stderr).toBe(0)
+    const read = await run(['docs', 'read', redline, '--revisions', '--json'])
+    expect(read.code).toBe(0)
+    const pending = read.json().detail.revisions as {
+      id: string
+      type: string
+      blockIndex: number
+    }[]
+    expect(pending).toHaveLength((await documentXml(redline)).match(/<w:del\b/g)!.length)
+    for (let i = 0; i < size; i++) {
+      expect(pending).toContainEqual(
+        expect.objectContaining({ type: 'deletion', blockIndex: i + 1 }),
+      )
+    }
+    async function apply(
+      source: string,
+      op: string,
+      selection: { ids: string[] } | { all: true },
+      name: string,
+    ) {
+      const ops = join(dir, 'ops.json')
+      const out = join(dir, name + '.docx')
+      writeFileSync(ops, JSON.stringify([{ op, ...selection }]))
+      const applied = await run(['docs', 'apply', source, '--ops', ops, '--out', out, '--json'])
+      expect(applied.code, applied.stderr || applied.stdout).toBe(0)
+      return out
+    }
+    if (size === 2 && !gallery) {
+      // Either boundary can disappear. The remaining entry keeps the control.
+      for (const selected of [0, 1]) {
+        const ids = pending.filter((r) => r.blockIndex === selected + 1).map((r) => r.id)
+        const partial = await apply(redline, 'accept_changes', { ids }, 'partial-' + selected)
+        const xml = await documentXml(partial)
+        expect(xml).toContain(before + toc.open)
+        expect(xml).toContain(toc.close + after)
+        expect(xml).toContain('Entry ' + (1 - selected))
+        expect(xml).not.toContain('Entry ' + selected)
+        expect(xml.match(/<w:p(?=[\s/>])/g)).toHaveLength(6)
+        const remaining = await run(['docs', 'read', partial, '--revisions', '--json'])
+        expect(remaining.json().detail.revisions).toHaveLength(pending.length - ids.length)
+        const final = await apply(partial, 'accept_changes', { all: true }, 'final-' + selected)
+        expect(await documentXml(final)).toContain('<w:body>' + before + after + '<w:sectPr')
+      }
+    }
+    for (const mode of ['accept', 'reject'] as const) {
+      const out = await apply(redline, mode + '_changes', { all: true }, mode)
+      const xml = await documentXml(out)
+      expect(xml).not.toMatch(/<w:del\b/)
+      const body = xml.slice(xml.indexOf('<w:body>') + '<w:body>'.length, xml.indexOf('<w:sectPr'))
+      if (mode === 'accept') expect(body).toBe(before + after)
+      else {
+        expect(body.startsWith(before + toc.open)).toBe(true)
+        expect(body.endsWith(toc.close + after)).toBe(true)
+        expect(body.match(/<w:p(?=[\s/>])/g)).toHaveLength(5 + size)
+        expect(body.match(/<w:sdt>/g)).toHaveLength(2)
+      }
+      expect(xml.includes(' TOC ')).toBe(mode === 'reject')
+      for (let i = 0; i < size; i++) {
+        expect(xml.includes(`<w:t>Entry ${i}</w:t>`)).toBe(mode === 'reject')
+      }
+    }
   })
 
   it('reports the counts and the output path as JSON', async () => {
