@@ -261,6 +261,9 @@ function styleDecls(cs: CSSStyleDeclaration, o: StyleOpts): string[] {
     if (radius && !isZero(radius)) out.push(`border-radius:${radius}`)
   }
   if (!isTransparent(cs.backgroundColor)) out.push(`background-color:${cs.backgroundColor}`)
+  // a picture cut at an exact line's top (styles.css .doc-lh-exact) is cut in the file too
+  const clip = cs.getPropertyValue('clip-path')
+  if (clip && clip !== 'none') out.push(`clip-path:${clip}`)
   if (cs.backgroundImage && cs.backgroundImage !== 'none') {
     out.push(`background-image:${cs.backgroundImage}`)
     out.push(`background-size:${cs.backgroundSize}`)
