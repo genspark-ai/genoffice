@@ -32,7 +32,7 @@ test('formatting marks draw ° over non-breaking spaces without moving the text'
     docPath,
     await docxWith(
       para('Opening paragraph') +
-        `<w:p>${run('Distance: 10 km, weight: 5 kg')}</w:p>` +
+        `<w:p>${run('Distance: 10\u00a0km, weight: 5\u00a0kg')}</w:p>` +
         para('Ordinary spaces only') +
         '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>',
     ),
@@ -57,8 +57,8 @@ test('formatting marks draw ° over non-breaking spaces without moving the text'
     await expect
       .poll(async () => (await layout(page)).marks)
       .toEqual([
-        { text: ' ', mark: '"°"' },
-        { text: ' ', mark: '"°"' },
+        { text: '\u00a0', mark: '"°"' },
+        { text: '\u00a0', mark: '"°"' },
       ])
     // nothing moved
     expect((await layout(page)).paras).toEqual(off.paras)
