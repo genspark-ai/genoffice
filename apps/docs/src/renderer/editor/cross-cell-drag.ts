@@ -32,7 +32,7 @@ import {
   type Transaction,
 } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
-import { columnResizingPluginKey } from '@tiptap/pm/tables'
+import { CellSelection, columnResizingPluginKey } from '@tiptap/pm/tables'
 
 /** the nearest table cell (or header cell) a resolved position sits in */
 function cellAncestor($pos: ResolvedPos): PmNode | null {
@@ -111,6 +111,30 @@ export function deleteCrossCellSelection(view: EditorView): boolean {
   return true
 }
 
+/**
+ * A right-press inside selected cells keeps them, so the context menu acts on
+ * the whole selection, as Word's does (genspark-ai/genoffice#3152). A cell
+ * selection has no native selection behind it, so Chromium sees every press as
+ * outside it and moves the caret to the press. On Windows the `contextmenu`
+ * event comes after mouseup, once the editor has already followed that caret,
+ * too late for the menu to put the cells back. Cancelling the press's default
+ * (and the editor's own mousedown handling) leaves the cells selected; the
+ * `contextmenu` event still fires.
+ */
+export function holdCellSelectionOnRightPress(view: EditorView, event: MouseEvent): boolean {
+  if (event.button !== 2) return false
+  const { selection } = view.state
+  if (!(selection instanceof CellSelection)) return false
+  const hit = view.posAtCoords({ left: event.clientX, top: event.clientY })
+  if (!hit) return false
+  const inside = selection.ranges.some(
+    ({ $from, $to }) => hit.pos >= $from.pos && hit.pos <= $to.pos,
+  )
+  if (!inside) return false
+  event.preventDefault()
+  return true
+}
+
 const escapeHtml = (text: string): string =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
@@ -150,6 +174,7 @@ export const CrossCellDrag = Extension.create({
           handleDOMEvents: {
             mousedown: (view, event) => {
               const mouse = event as MouseEvent
+              if (holdCellSelectionOnRightPress(view, mouse)) return true
               // ctrl/⌘ is multi-select, shift-click is prosemirror-tables'
               // extend-to-cell — both keep their existing flows
               if (mouse.button !== 0 || mouse.ctrlKey || mouse.metaKey || mouse.shiftKey) {
