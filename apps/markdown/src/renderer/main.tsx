@@ -20,19 +20,13 @@ import 'katex/dist/katex.min.css'
 import './styles.css'
 import './markdown-themes.css'
 import { applyAiPanelPrefs, installScreenTips } from '@genoffice/ui'
-import type { MarkdownTheme } from '../shared/markdown-theme'
+import { applyMarkdownTheme } from './user-theme'
 
 installScreenTips()
 
 function applyTheme(theme: UiTheme): void {
   if (theme === 'system') document.documentElement.removeAttribute('data-theme')
   else document.documentElement.setAttribute('data-theme', theme)
-}
-
-function applyMarkdownTheme(theme: MarkdownTheme): void {
-  // a picked paper theme overrides the light/dark document theme for the paper
-  if (theme === 'default') document.documentElement.removeAttribute('data-markdown-theme')
-  else document.documentElement.setAttribute('data-markdown-theme', theme)
 }
 
 function applyDocumentTheme(theme: DocTheme): void {
@@ -52,7 +46,7 @@ void (async () => {
   document.documentElement.dir = htmlDir(lang)
   applyTheme(theme)
   applyDocumentTheme(docTheme ?? 'follow')
-  applyMarkdownTheme(mdTheme)
+  void applyMarkdownTheme(mdTheme)
   window.markdownApi.onThemeChanged(applyTheme)
   window.markdownApi.onDocumentThemeChanged?.(applyDocumentTheme)
   await window.markdownApi

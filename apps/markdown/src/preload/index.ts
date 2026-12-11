@@ -76,6 +76,14 @@ const api: MarkdownApi = {
     const result: unknown = await ipcRenderer.invoke(MARKDOWN_CHANNELS.setMarkdownTheme, theme)
     return normalizeMarkdownTheme(result)
   },
+  listUserThemes: () => ipcRenderer.invoke(MARKDOWN_CHANNELS.listUserThemes),
+  readUserTheme: (id) => ipcRenderer.invoke(MARKDOWN_CHANNELS.readUserTheme, id),
+  openUserThemesFolder: () => ipcRenderer.invoke(MARKDOWN_CHANNELS.openUserThemesFolder),
+  onUserThemesChanged: (handler) => {
+    const listener = () => handler()
+    ipcRenderer.on(MARKDOWN_CHANNELS.userThemesChanged, listener)
+    return () => ipcRenderer.removeListener(MARKDOWN_CHANNELS.userThemesChanged, listener)
+  },
   getMarkdownPageSize: async () => {
     const result: unknown = await ipcRenderer.invoke(MARKDOWN_CHANNELS.getMarkdownPageSize)
     return normalizeMarkdownPageSize(result)

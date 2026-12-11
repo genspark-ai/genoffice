@@ -3688,6 +3688,9 @@ div.tiptap-mathematics-render {
   position-visibility: anchors-visible;
   z-index: 30;
   min-width: 190px;
+  /* a long list of user themes scrolls inside the menu */
+  max-height: min(70vh, 520px);
+  overflow-y: auto;
   padding: 5px;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -3695,7 +3698,8 @@ div.tiptap-mathematics-render {
   box-shadow: var(--md-page-shadow);
 }
 
-.md-theme-item {
+.md-theme-item,
+.md-theme-action {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3713,7 +3717,8 @@ div.tiptap-mathematics-render {
   white-space: nowrap;
 }
 
-.md-theme-item:hover {
+.md-theme-item:hover,
+.md-theme-action:hover {
   background: var(--surface-subtle);
 }
 
@@ -3724,6 +3729,20 @@ div.tiptap-mathematics-render {
 
 .md-theme-check {
   font-size: 12px;
+}
+
+/* user themes (#3170): a labelled group after the built-in ones, then the folder item */
+.md-theme-section {
+  padding: 8px 10px 4px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.md-theme-sep {
+  height: 1px;
+  margin: 5px 4px;
+  background: var(--border);
 }
 
 /* ---- backlinks panel ---- */
