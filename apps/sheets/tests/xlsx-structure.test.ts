@@ -969,6 +969,24 @@ describe('axis attribute operations', () => {
     expect(xml).toContain('<row r="1" spans="1:4">')
   })
 
+  // genoffice#3174: an auto-fitted height is saved the way Excel stores it
+  it('writes an auto-fitted row height as ht without customHeight', async () => {
+    const xml = applyStructuralOps(
+      await fixtureWorksheet(),
+      [
+        { kind: 'set-row-size', start: 1, end: 1, size: 30 },
+        { kind: 'set-row-size', start: 1, end: 1, size: 20.25, auto: true },
+        { kind: 'set-row-size', start: 2, end: 2, size: 27, auto: true },
+      ],
+      SHEET,
+    )
+    // an earlier user height is replaced, customHeight with it
+    expect(xml).toContain('<row r="2" ht="20.25">')
+    // a row the fixture lacks is created with the auto-fitted height
+    expect(xml).toMatch(/<row r="3" ht="27"\/>\s*<row r="4">/)
+    expect(xml).not.toMatch(/<row r="[23]"[^>]*customHeight/)
+  })
+
   it('resets row heights by dropping ht/customHeight without creating rows', async () => {
     const withHeights = applyStructuralOps(
       await fixtureWorksheet(),

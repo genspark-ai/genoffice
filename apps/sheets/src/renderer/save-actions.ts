@@ -26,7 +26,9 @@ import {
   toSaveVisualAdds,
   toSaveVisualEdits,
   toSaveCellImageAdds,
+  recordStructuralOp,
 } from './edit-journal'
+import { autoFitTrackerFor, rowPixelsToPoints } from './auto-fit-journal'
 import {
   activeCsvSheet,
   cellPatternLookup,
@@ -472,6 +474,16 @@ export async function handleSave(
   if (!state) {
     if (mode !== 'recovery') ctx.setMessage(t('appDemoNoSave'))
     return { ok: false }
+  }
+  // auto-fitted rows (#3174): Univer computes their height at render, so it is
+  // read here and saved as an auto height (ht without customHeight)
+  const fitWorkbook = ctx.univerRef.current?.univerAPI.getActiveWorkbook()
+  for (const { sheetId, op } of autoFitTrackerFor(state).currentHeights(
+    (sheetId, row) =>
+      fitWorkbook?.getSheetBySheetId(sheetId)?.getSheet().getRowManager().getRow(row),
+    rowPixelsToPoints,
+  )) {
+    recordStructuralOp(state.editJournal, sheetId, op)
   }
   const edits = toSaveEdits(state.editJournal)
   const cellsAtSave = snapshotJournalCells(state.editJournal)

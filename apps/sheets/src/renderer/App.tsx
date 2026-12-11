@@ -509,6 +509,7 @@ import { handleRemoveNotePicture } from './note-picture-actions'
 import { installFormulaNullResultFix } from './formula-null-result'
 import { installNumberSeparators } from './number-separators-runtime'
 import { installLeadingSignFormula } from './leading-sign-formula-runtime'
+import { ROW_AUTO_HEIGHT_MUTATION, autoFitTrackerFor, rowPixelsToPoints } from './auto-fit-journal'
 import { installNumberFormatFix } from './numfmt-fix'
 import { installIfsEmptySetFix } from './ifs-empty-set'
 import { installExcel365Aggregators } from './excel-365-aggregators'
@@ -2989,7 +2990,8 @@ export function App({
           event.id !== TOGGLE_GRIDLINES_MUTATION &&
           event.id !== SET_RIGHT_TO_LEFT_MUTATION &&
           event.id !== SET_ZOOM_OPERATION &&
-          event.id !== SET_ZOOM_COMMAND
+          event.id !== SET_ZOOM_COMMAND &&
+          event.id !== ROW_AUTO_HEIGHT_MUTATION
         ) {
           return
         }
@@ -3135,6 +3137,20 @@ export function App({
           return
         }
         if (!params.subUnitId) return
+        // Univer's computed auto heights: saved only for rows the user auto-fitted (#3174)
+        if (event.id === ROW_AUTO_HEIGHT_MUTATION) {
+          const heights =
+            (event.params as { rowsAutoHeightInfo?: { row: number; autoHeight?: number }[] })
+              .rowsAutoHeightInfo ?? []
+          const ops = autoFitTrackerFor(state).computed(
+            params.subUnitId,
+            heights,
+            rowPixelsToPoints,
+          )
+          for (const op of ops) recordStructuralOp(state.editJournal, params.subUnitId, op)
+          if (ops.length > 0) setPendingEdits(journalSize(state.editJournal))
+          return
+        }
         if (axisAttr) {
           const attrParams = event.params as {
             ranges?: IRange[]
@@ -3163,26 +3179,47 @@ export function App({
             } else if (axisAttr.kind === 'auto-size') {
               // Setting an explicit height ALSO emits this mutation with
               // autoHeightInfo=0 (auto off) — only auto ON resets the height.
+              // Auto ON is remembered, so the computed height that follows is
+              // saved (#3174); auto OFF for such a row (undo) restores its height.
               const info = attrParams.autoHeightInfo
-              if (typeof info === 'number') {
-                if (info === 1) {
-                  recordStructuralOp(state.editJournal, params.subUnitId, {
-                    kind: sizeKind,
-                    start,
-                    end,
-                    size: null,
-                  })
-                }
-              } else if (info && typeof info === 'object') {
-                for (let line = start; line <= end; line += 1) {
-                  if (info[line] !== 1) continue
-                  recordStructuralOp(state.editJournal, params.subUnitId, {
+              const tracker = autoFitTrackerFor(state)
+              const sheetId = params.subUnitId
+              const rowManager = runtime.univerAPI
+                .getActiveWorkbook()
+                ?.getSheetBySheetId(sheetId)
+                ?.getSheet()
+                .getRowManager()
+              const explicitHeight = (row: number): number | null => {
+                const h = rowManager?.getRow(row)?.h
+                return typeof h === 'number' && h > 0 ? toFileSize(h) : null
+              }
+              const fittedLines: number[] = []
+              const unfittedLines: number[] = []
+              for (let line = start; line <= end; line += 1) {
+                const value = typeof info === 'number' ? info : info?.[line]
+                if (value === 1) fittedLines.push(line)
+                else if (value === 0) unfittedLines.push(line)
+              }
+              if (typeof info === 'number' && info === 1) {
+                recordStructuralOp(state.editJournal, sheetId, {
+                  kind: sizeKind,
+                  start,
+                  end,
+                  size: null,
+                })
+              } else {
+                for (const line of fittedLines) {
+                  recordStructuralOp(state.editJournal, sheetId, {
                     kind: sizeKind,
                     start: line,
                     end: line,
                     size: null,
                   })
                 }
+              }
+              tracker.fitted(sheetId, fittedLines)
+              for (const op of tracker.unfitted(sheetId, unfittedLines, explicitHeight)) {
+                recordStructuralOp(state.editJournal, sheetId, op)
               }
             } else if (typeof uniform === 'number') {
               recordStructuralOp(state.editJournal, params.subUnitId, {

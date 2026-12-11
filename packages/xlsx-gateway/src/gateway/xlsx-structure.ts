@@ -30,6 +30,9 @@ export type StructuralOp =
       readonly start: number
       readonly end: number
       readonly size: number | null
+      /// rows only: an auto-fitted height, written as `ht` without
+      /// `customHeight` (Excel's form; the loader keeps the row auto-sizing)
+      readonly auto?: true
     }
   | {
       readonly kind: 'set-rows-hidden' | 'set-cols-hidden'
@@ -392,6 +395,11 @@ function formatSize(size: number): string {
 /// Sets `ht`/`customHeight` or `hidden` on every row in the span. Rows the
 /// file never materialized are created in order — but only when the op sets
 /// something (a default-reset on a missing row is already the default).
+/** a row's height attributes: a user height is customHeight, an auto-fitted one is not (#3174) */
+function rowHeightAttributes(size: number, auto: boolean): string {
+  return auto ? ` ht="${formatSize(size)}"` : ` ht="${formatSize(size)}" customHeight="1"`
+}
+
 function applyRowAttributeOp(xml: string, op: AxisAttributeOp): string {
   // col-only op: never dispatched here, but narrow the union for the checks below
   if ('style' in op) return xml
@@ -412,7 +420,7 @@ function applyRowAttributeOp(xml: string, op: AxisAttributeOp): string {
     let patched = attributes
     if ('size' in op) {
       patched = patched.replace(/\s*ht="[^"]*"/, '').replace(/\s*customHeight="[^"]*"/, '')
-      if (op.size !== null) patched += ` ht="${formatSize(op.size)}" customHeight="1"`
+      if (op.size !== null) patched += rowHeightAttributes(op.size, op.auto === true)
     } else if ('level' in op) {
       patched = patched.replace(/\s*outlineLevel="[^"]*"/, '')
       if (op.level > 0) patched += ` outlineLevel="${op.level}"`
@@ -435,7 +443,7 @@ function applyRowAttributeOp(xml: string, op: AxisAttributeOp): string {
   if (!setsSomething) return result
   const newAttributes =
     'size' in op
-      ? ` ht="${formatSize(op.size ?? 0)}" customHeight="1"`
+      ? rowHeightAttributes(op.size ?? 0, op.auto === true)
       : 'level' in op
         ? (op.level > 0 ? ` outlineLevel="${op.level}"` : '') +
           (op.collapsed ? ' collapsed="1"' : '')

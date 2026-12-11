@@ -89,6 +89,8 @@ export type StructuralJournalOp =
       /// File units: points for rows, character width for columns. null resets
       /// to the sheet default (auto height / default width).
       readonly size: number | null
+      /// rows only: an auto-fitted height, written as ht without customHeight (#3174)
+      readonly auto?: true
     }
   | {
       readonly kind: 'set-rows-hidden' | 'set-cols-hidden'

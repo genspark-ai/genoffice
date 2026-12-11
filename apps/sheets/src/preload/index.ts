@@ -3250,6 +3250,9 @@ function parseSaveRequest(input: WorkbookSaveRequest): WorkbookSaveRequest {
       if ('size' in op) {
         if (
           (op.kind !== 'set-row-size' && op.kind !== 'set-col-size') ||
+          ('auto' in op &&
+            op.auto !== undefined &&
+            (op.auto !== true || op.kind !== 'set-row-size')) ||
           (op.size !== null &&
             (typeof op.size !== 'number' ||
               !Number.isFinite(op.size) ||

@@ -4961,7 +4961,14 @@ async function writeWorkbookTo(
     if ('range' in op) {
       sheetOps.push({ kind: op.kind, range: op.range })
     } else if ('size' in op) {
-      sheetOps.push({ kind: op.kind, start: op.start, end: op.end, size: op.size })
+      sheetOps.push({
+        kind: op.kind,
+        start: op.start,
+        end: op.end,
+        size: op.size,
+        // an auto-fitted row height (#3174): ht without customHeight
+        ...(op.auto === true ? { auto: true as const } : {}),
+      })
     } else if ('level' in op) {
       sheetOps.push({
         kind: op.kind,
