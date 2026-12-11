@@ -345,14 +345,11 @@ export function layoutSheetPrint(
   }
   const pages = planPrintPages(plan)
 
+  // Cell values are read per page, when its body is built (genoffice#2788):
+  // printing one page of a long sheet no longer reads the whole print area.
   const areaData = areas.map((area) => {
-    const rows = area.endRow - area.startRow + 1
-    const columns = area.endColumn - area.startColumn + 1
-    const grid = worksheet.getRange(area.startRow, area.startColumn, rows, columns)
     return {
       area,
-      display: grid.getDisplayValues(),
-      raw: grid.getValues(),
       // Repeated titles print with their merges even when they sit outside
       // the print area.
       merges: mergeMaps(worksheet, {
@@ -366,29 +363,48 @@ export function layoutSheetPrint(
     }
   })
 
-  const displayAt = (data: (typeof areaData)[number], row: number, column: number): string => {
-    const { area } = data
-    if (
-      row >= area.startRow &&
-      row <= area.endRow &&
-      column >= area.startColumn &&
-      column <= area.endColumn
-    ) {
-      return data.display[row - area.startRow]?.[column - area.startColumn] ?? ''
-    }
-    return cellDisplay(worksheet, row, column)
+  /// The body cells of one page, read in one range: the page's rows and
+  /// columns of its print area. Repeated titles outside it are read per cell.
+  interface PageValues {
+    readonly page: PrintPage
+    readonly display: string[][]
+    readonly raw: unknown[][]
   }
-  const rawAt = (data: (typeof areaData)[number], row: number, column: number): unknown => {
-    const { area } = data
-    if (
-      row >= area.startRow &&
-      row <= area.endRow &&
-      column >= area.startColumn &&
-      column <= area.endColumn
-    ) {
-      return data.raw[row - area.startRow]?.[column - area.startColumn]
+  const pageValues = (page: PrintPage): PageValues => {
+    const grid = worksheet.getRange(
+      page.rowStart,
+      page.colStart,
+      page.rowEnd - page.rowStart + 1,
+      page.colEnd - page.colStart + 1,
+    )
+    return { page, display: grid.getDisplayValues(), raw: grid.getValues() }
+  }
+  const inPage = (values: PageValues, row: number, column: number): boolean =>
+    row >= values.page.rowStart &&
+    row <= values.page.rowEnd &&
+    column >= values.page.colStart &&
+    column <= values.page.colEnd
+  const inArea = (area: PrintArea, row: number, column: number): boolean =>
+    row >= area.startRow &&
+    row <= area.endRow &&
+    column >= area.startColumn &&
+    column <= area.endColumn
+  const displayAt = (values: PageValues, row: number, column: number): string =>
+    inPage(values, row, column)
+      ? (values.display[row - values.page.rowStart]?.[column - values.page.colStart] ?? '')
+      : cellDisplay(worksheet, row, column)
+  /// raw values drive number alignment inside the print area, titles there included
+  const rawAt = (
+    data: (typeof areaData)[number],
+    values: PageValues,
+    row: number,
+    column: number,
+  ): unknown => {
+    if (inPage(values, row, column)) {
+      return values.raw[row - values.page.rowStart]?.[column - values.page.colStart]
     }
-    return undefined
+    if (!inArea(data.area, row, column)) return undefined
+    return worksheet.getRange(row, column, 1, 1).getValues()[0]?.[0]
   }
 
   const styleAt = (row: number, column: number): PrintCellStyle | null =>
@@ -405,6 +421,7 @@ export function layoutSheetPrint(
   }
   const cell = (
     data: (typeof areaData)[number],
+    values: PageValues,
     row: number,
     column: number,
     span: string,
@@ -412,7 +429,7 @@ export function layoutSheetPrint(
     near: Neighbours,
   ): string => {
     const style = styleAt(row, column)
-    const text = displayAt(data, row, column)
+    const text = displayAt(values, row, column)
     const align = style?.vt === 1 ? 'flex-start' : style?.vt === 2 ? 'center' : 'flex-end'
     const custom = (r: number | null, c: number | null, edge: 't' | 'b' | 'l' | 'r'): boolean =>
       r !== null && c !== null && borderEdge(styleAt(r, c), edge) !== undefined
@@ -430,15 +447,18 @@ export function layoutSheetPrint(
       right: borderEdge(style, 'r') !== undefined || (gridlines && !custom(row, near.rightOf, 'l')),
     }
     return (
-      `<td${span} style="${cellCss(style, rawAt(data, row, column), gridlines, edges)}">` +
+      `<td${span} style="${cellCss(style, rawAt(data, values, row, column), gridlines, edges)}">` +
       // data-rc names the cell for Page Layout's clicks; print and PDF ignore it
       `<div class="c" data-rc="${row}:${column}" style="height:${round(heightPt)}pt;align-items:${align}"><span>${escapeHtml(text)}</span></div></td>`
     )
   }
 
-  const records: SheetPrintPageRecord[] = pages.map((page) => {
-    const data = areaData[page.area]
-    if (!data) throw new PrintError(t('appPrintNothing'))
+  if (pages.some((page) => !areaData[page.area])) throw new PrintError(t('appPrintNothing'))
+  /// One page's table and overlays, built only when the page is printed or
+  /// previewed: a selection of pages builds just those (genoffice#2788).
+  const pageBody = (page: PrintPage): string => {
+    const data = areaData[page.area]!
+    const values = pageValues(page)
     const pageRows = bodyRows({ ...data.area, startRow: page.rowStart, endRow: page.rowEnd }, plan)
     const pageColumns = bodyColumns(
       { ...data.area, startColumn: page.colStart, endColumn: page.colEnd },
@@ -481,7 +501,7 @@ export function layoutSheetPrint(
         if (coveredBy !== undefined) {
           const [anchorRow, anchorColumn] = coveredBy
           if (inSection.has(anchorRow) && printedColumns.has(anchorColumn)) return
-          cells.push(cell(data, row, column, '', heightPt, near))
+          cells.push(cell(data, values, row, column, '', heightPt, near))
           return
         }
         const anchor = data.merges.anchors.get(key)
@@ -496,6 +516,7 @@ export function layoutSheetPrint(
           cells.push(
             cell(
               data,
+              values,
               row,
               column,
               ` rowspan="${spannedRows.length}" colspan="${spannedColumns.length}"`,
@@ -505,7 +526,7 @@ export function layoutSheetPrint(
           )
           return
         }
-        cells.push(cell(data, row, column, '', heightPt, near))
+        cells.push(cell(data, values, row, column, '', heightPt, near))
       })
       return `<tr style="height:${round(heightPt)}pt">${cells.join('')}</tr>`
     }
@@ -557,7 +578,18 @@ export function layoutSheetPrint(
     // columns inflate, empty ones shrink). The width is the colgroup sum.
     const tableWidthPt = round(originLeft + bodyWidthPt)
     const table = `<table style="width:${tableWidthPt}pt">${colgroup}<thead>${head.join('')}</thead><tbody>${body.join('')}</tbody></table>`
-    return { body: table + overlayLayer, page }
+    return table + overlayLayer
+  }
+
+  const records: SheetPrintPageRecord[] = pages.map((page) => {
+    let body: string | undefined
+    return {
+      page,
+      get body() {
+        body ??= pageBody(page)
+        return body
+      },
+    }
   })
 
   return {
