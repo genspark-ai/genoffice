@@ -486,15 +486,20 @@ export interface RasterizedPage {
   height: number
 }
 
-/** Every page of a PDF as PNG at `scale` × 72 dpi (2 = 144 dpi). */
-export async function rasterizePdf(
+/**
+ * Each page of a PDF as PNG at `scale` × 72 dpi (2 = 144 dpi), handed to
+ * `onPage` as soon as it is rendered and not kept (genoffice#2788): a caller
+ * that writes the page out holds one page at a time, not the whole document.
+ */
+export async function forEachRasterizedPage(
   bytes: Uint8Array,
   scale: number,
+  onPage: (page: RasterizedPage) => void,
   only?: number,
   range: { flag: string; oneBased: boolean } = { flag: 'slide', oneBased: false },
-): Promise<RasterizedPage[]> {
+): Promise<void> {
   const m = await loadPdfium()
-  return extract.withPdfDocument(m, bytes, (doc) => {
+  extract.withPdfDocument(m, bytes, (doc) => {
     const count = m._FPDF_GetPageCount(doc)
     if (only !== undefined && (only < 0 || only >= count)) {
       const [lo, hi] = range.oneBased ? [1, count] : [0, count - 1]
@@ -505,13 +510,23 @@ export async function rasterizePdf(
         { reason: 'out_of_range', suggestion: `use a value between ${lo} and ${hi}` },
       )
     }
-    const out: RasterizedPage[] = []
     for (let i = 0; i < count; i++) {
       if (only !== undefined && i !== only) continue
       const r = extract.renderPageByIndexPng(m, doc, i, scale)
       if (!r) throw new CliError(EXIT.conversion, `could not render page ${i + 1}`)
-      out.push({ index: i, png: r.data, width: r.pixelWidth, height: r.pixelHeight })
+      onPage({ index: i, png: r.data, width: r.pixelWidth, height: r.pixelHeight })
     }
-    return out
   })
+}
+
+/** Every page of a PDF as PNG at `scale` × 72 dpi (2 = 144 dpi). */
+export async function rasterizePdf(
+  bytes: Uint8Array,
+  scale: number,
+  only?: number,
+  range: { flag: string; oneBased: boolean } = { flag: 'slide', oneBased: false },
+): Promise<RasterizedPage[]> {
+  const out: RasterizedPage[] = []
+  await forEachRasterizedPage(bytes, scale, (page) => out.push(page), only, range)
+  return out
 }
