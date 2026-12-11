@@ -267,6 +267,7 @@ import {
   starredGroupNames,
   toggleStarredItem,
   writeStarredItems,
+  addStarredItems,
 } from './starred-files'
 import { initDocsAutoUpdater } from './updater'
 import { registerZoteroIpc, teardownZoteroIpc } from './zotero-ipc'
@@ -7388,6 +7389,14 @@ export function readStarredFiles(): string[] {
 
 export function toggleStarredFile(filePath: string): void {
   writeStarredItems(STARRED_PATH(), toggleStarredItem(readStarredItems(STARRED_PATH()), filePath))
+}
+
+/** Bulk star (Home's "Star all files in this folder", genoffice#3167); returns how many were new */
+export function addStarredFiles(filePaths: string[]): number {
+  const items = readStarredItems(STARRED_PATH())
+  const next = addStarredItems(items, filePaths)
+  if (next) writeStarredItems(STARRED_PATH(), next)
+  return next ? next.length - items.length : 0
 }
 
 /** Bulk unstar (in-app delete, bulk unfollow from the Starred view, or

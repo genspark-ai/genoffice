@@ -272,6 +272,10 @@ const homeApi: HomeApi = {
   async unstarPaths(paths) {
     await ipcRenderer.invoke(HOME_CHANNELS.unstarPaths, paths)
   },
+  async starFolderFiles(dir) {
+    const count: unknown = await ipcRenderer.invoke(HOME_CHANNELS.starFolderFiles, dir)
+    return typeof count === 'number' ? count : 0
+  },
   async revealPath(path) {
     if (typeof path !== 'string' || !path) throw new Error('Invalid path.')
     await ipcRenderer.invoke(HOME_CHANNELS.revealPath, path)
