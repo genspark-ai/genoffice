@@ -397,6 +397,12 @@ function rowClosing(closingSel: string): string {
  * `live.typedGrid`: whether a section has a typed line grid now, when the
  * Document dialog changed it since the file was read.
  */
+/** text runs an exact line rule takes out of the line box (styles.css .doc-lh-exact):
+ *  a run laid out as a box of its own and the rows of combined characters keep theirs */
+const EXACT_RUN = "span[data-doc-style]:not([data-ea-vert], [style*='inline-block'])"
+/** an upright inline picture on the baseline (the node view sets --doc-pic-h only there) */
+const EXACT_PIC = ".doc-inline-pic[style*='--doc-pic-h']"
+
 export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean }): string {
   const rules: string[] = []
   const additive = parsed.doNotUseHTMLParagraphAutoSpacing === true
@@ -1175,9 +1181,9 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
       const exactPara = `.doc-page [data-style="${CSS.escape(info.styleId)}"]:not(.doc-lh-fixed):not([style*="--doc-line-mult"])`
       rules.push(
         `.doc-page [data-style="${CSS.escape(info.styleId)}"]:not(.doc-lh-fixed) span { line-height:inherit }`,
-        `${exactPara} span { line-height:0 }`,
-        `${exactPara}:not(.doc-p-pic) .doc-inline-pic { margin-top:calc(-1 * var(--doc-pic-h, 0px)) }`,
-        `${exactPara}:not(.doc-p-pic) .doc-inline-pic > img { clip-path:inset(max(0px, calc(100% - 0.8 * var(--doc-lh-cap, 9999px))) 0 0 0) }`,
+        `${exactPara} ${EXACT_RUN} { line-height:0 }`,
+        `${exactPara}:not(.doc-p-pic) ${EXACT_PIC} { margin-top:calc(-1 * var(--doc-pic-h)) }`,
+        `${exactPara}:not(.doc-p-pic) ${EXACT_PIC} > img { clip-path:inset(max(0px, calc(100% - 0.8 * var(--doc-lh-cap, 9999px))) 0 0 0) }`,
       )
     } else if (d.lineRule === 'atLeast') {
       // A minimum rule is not a cap: let each run keep its natural font-relative
@@ -1358,9 +1364,9 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
       const own = ownLineScopes.length ? `:not(${ownLineScopes.join(', ')})` : ''
       const para = `.doc-page :is(p, h1, h2, h3, h4, h5, h6, .doc-li, .doc-textbox-para):not(.doc-lh-fixed):not([style*="--doc-line-mult"])${own}`
       rules.push(
-        `${para} span { line-height:0 }`,
-        `${para}:not(.doc-p-pic) .doc-inline-pic { margin-top:calc(-1 * var(--doc-pic-h, 0px)) }`,
-        `${para}:not(.doc-p-pic) .doc-inline-pic > img { clip-path:inset(max(0px, calc(100% - 0.8 * var(--doc-lh-cap, 9999px))) 0 0 0) }`,
+        `${para} ${EXACT_RUN} { line-height:0 }`,
+        `${para}:not(.doc-p-pic) ${EXACT_PIC} { margin-top:calc(-1 * var(--doc-pic-h)) }`,
+        `${para}:not(.doc-p-pic) ${EXACT_PIC} > img { clip-path:inset(max(0px, calc(100% - 0.8 * var(--doc-lh-cap, 9999px))) 0 0 0) }`,
       )
     }
   }

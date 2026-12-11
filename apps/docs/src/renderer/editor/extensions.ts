@@ -1235,14 +1235,20 @@ export const DocInlineImage = Node.create({
       dom.className = INLINE_PIC_CLASS
       dom.appendChild(img)
       // the picture height for an exact line, which keeps it out of the line box
-      // (styles.css); a picture with no declared height (height:auto) takes its
-      // laid-out height once it has loaded
+      // (styles.css .doc-lh-exact): only an upright picture resting on the
+      // baseline; a turned, raised or lowered one keeps its line box. A picture
+      // with no declared height takes its laid-out height once it has loaded
+      let current = node
       const syncHeight = () => {
-        const h = img.style.height.endsWith('px')
-          ? img.style.height
+        const a = current.attrs
+        const flat = !Number(a.rotDeg) && !Number(a.baselineShiftPt) && !a.lineCenterV
+        const h = !flat
+          ? ''
           : img.offsetHeight > 0
             ? `${img.offsetHeight}px`
-            : ''
+            : img.style.height.endsWith('px')
+              ? img.style.height
+              : ''
         if (h) dom.style.setProperty('--doc-pic-h', h)
         else dom.style.removeProperty('--doc-pic-h')
       }
@@ -1258,6 +1264,7 @@ export const DocInlineImage = Node.create({
           if (fresh.tagName !== 'IMG') return false
           img.className = fresh.className
           img.setAttribute('style', fresh.getAttribute('style') ?? '')
+          current = n
           syncHeight()
           if (img.getAttribute('src') !== fresh.getAttribute('src'))
             img.setAttribute('src', fresh.getAttribute('src') ?? '')

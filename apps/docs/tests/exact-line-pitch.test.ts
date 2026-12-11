@@ -76,6 +76,9 @@ function docCss(
   return docStyleCss({ styles, docDefaults, blocks: [] } as unknown as ParsedDocFull)
 }
 
+const RUN = "span[data-doc-style]:not([data-ea-vert], [style*='inline-block'])"
+const PIC = ".doc-inline-pic[style*='--doc-pic-h']"
+
 const DOC_PARA =
   '.doc-page :is(p, h1, h2, h3, h4, h5, h6, .doc-li, .doc-textbox-para):not(.doc-lh-fixed):not([style*="--doc-line-mult"])'
 
@@ -101,29 +104,43 @@ describe('an exact line keeps its pitch with larger runs and inline pictures', (
   })
 
   it('gives runs on an exact line no line box of their own', () => {
-    expect(css).toMatch(/\.doc-lh-exact span \{\s*line-height: 0;\s*\}/)
+    expect(css).toMatch(
+      /\.doc-lh-exact span\[data-doc-style\]:not\(\[data-ea-vert\], \[style\*='inline-block'\]\) \{\s*line-height: 0;\s*\}/,
+    )
+    // no rule zeroes every span of an exact paragraph: the rows of combined and
+    // enclosed characters are plain spans inside a box of their own
+    expect(css).not.toMatch(/\.doc-lh-exact span \{/)
   })
 
   it('takes an inline picture on an exact line out of the line box and cuts it at the line top', () => {
     expect(paragraph({ lineRule: 'exact', lineRawTwips: 280 }).picHeight).toBe('40px')
     // no declared height (height:auto): nothing until the picture is laid out
     expect(paragraph({ lineRule: 'exact', lineRawTwips: 280 }, { widthPx: 40 }).picHeight).toBe('')
+    // a turned, raised or lowered picture keeps its line box (and is not cut)
+    const exact = { lineRule: 'exact', lineRawTwips: 280 }
+    for (const extra of [
+      { rotDeg: 90 },
+      { rotDeg: 30 },
+      { baselineShiftPt: -6 },
+      { baselineShiftPt: 6 },
+    ])
+      expect(paragraph(exact, { widthPx: 40, heightPx: 40, ...extra }).picHeight).toBe('')
     expect(css).toMatch(
-      /\.doc-lh-exact \.doc-inline-pic \{\s*margin-top: calc\(-1 \* var\(--doc-pic-h, 0px\)\);\s*\}/,
+      /\.doc-lh-exact \.doc-inline-pic\[style\*='--doc-pic-h'\] \{\s*margin-top: calc\(-1 \* var\(--doc-pic-h\)\);\s*\}/,
     )
     expect(css).toMatch(
-      /\.doc-lh-exact \.doc-inline-pic > img \{\s*clip-path: inset\(max\(0px, calc\(100% - 0\.8 \* var\(--doc-lh-cap, 9999px\)\)\) 0 0 0\);\s*\}/,
+      /\.doc-lh-exact \.doc-inline-pic\[style\*='--doc-pic-h'\] > img \{\s*clip-path: inset\(max\(0px, calc\(100% - 0\.8 \* var\(--doc-lh-cap, 9999px\)\)\) 0 0 0\);\s*\}/,
     )
   })
 
   it('applies the same to a style-level exact rule unless the paragraph sets its own auto rule', () => {
     const exact = styleCss('exact')
     const para = '.doc-page [data-style="Tight"]:not(.doc-lh-fixed):not([style*="--doc-line-mult"])'
-    expect(exact).toContain(`${para} span { line-height:0 }`)
+    expect(exact).toContain(`${para} ${RUN} { line-height:0 }`)
     expect(exact).toContain(
-      `${para}:not(.doc-p-pic) .doc-inline-pic { margin-top:calc(-1 * var(--doc-pic-h, 0px)) }`,
+      `${para}:not(.doc-p-pic) ${PIC} { margin-top:calc(-1 * var(--doc-pic-h)) }`,
     )
-    expect(exact).toContain(`${para}:not(.doc-p-pic) .doc-inline-pic > img { clip-path:`)
+    expect(exact).toContain(`${para}:not(.doc-p-pic) ${PIC} > img { clip-path:`)
   })
 
   it('leaves a style-level atLeast rule growing with its runs and pictures', () => {
@@ -135,12 +152,12 @@ describe('an exact line keeps its pitch with larger runs and inline pictures', (
   it('applies the same to an exact rule inherited from Normal or docDefaults', () => {
     for (const where of ['normal', 'docDefaults'] as const) {
       const css = docCss(where, 'exact')
-      expect(css).toContain(`${DOC_PARA} span { line-height:0 }`)
+      expect(css).toContain(`${DOC_PARA} ${RUN} { line-height:0 }`)
       expect(css).toContain(
-        `${DOC_PARA}:not(.doc-p-pic) .doc-inline-pic { margin-top:calc(-1 * var(--doc-pic-h, 0px)) }`,
+        `${DOC_PARA}:not(.doc-p-pic) ${PIC} { margin-top:calc(-1 * var(--doc-pic-h)) }`,
       )
-      expect(css).toContain(`${DOC_PARA}:not(.doc-p-pic) .doc-inline-pic > img { clip-path:`)
-      expect(docCss(where, 'atLeast')).not.toContain(`${DOC_PARA} span { line-height:0 }`)
+      expect(css).toContain(`${DOC_PARA}:not(.doc-p-pic) ${PIC} > img { clip-path:`)
+      expect(docCss(where, 'atLeast')).not.toContain(`${DOC_PARA} ${RUN} { line-height:0 }`)
     }
   })
 
@@ -158,6 +175,6 @@ describe('an exact line keeps its pitch with larger runs and inline pictures', (
       display: { lineRule: 'exact', lineRawTwips: 200 },
     } as StyleInfo
     const css = docCss('normal', 'exact', [loose, tight])
-    expect(css).toContain(`${DOC_PARA}:not([data-style="Loose"]) span { line-height:0 }`)
+    expect(css).toContain(`${DOC_PARA}:not([data-style="Loose"]) ${RUN} { line-height:0 }`)
   })
 })

@@ -8966,19 +8966,24 @@ body.docs-run-pic-dragging .doc-run-pic-frame {
 /* an exact line is the rule's height whatever sits on it (Word): a capped run
    box still sits on the run's own baseline-relative centre, so a larger run's
    box rose above the strut and grew the line (genoffice issue 2798). A zero box
-   keeps the run's glyphs where they were and leaves the line to the strut */
-.doc-lh-exact span {
+   keeps the run's glyphs where they were and leaves the line to the strut.
+   Text runs only (doc-style-css EXACT_RUN): a run laid out as a box of its own
+   (horizontal in vertical, two lines in one, fitted text) and the stacked rows
+   of combined or enclosed characters keep their line boxes */
+.doc-lh-exact span[data-doc-style]:not([data-ea-vert], [style*='inline-block']) {
   line-height: 0;
 }
 
 /* an inline picture on an exact line takes no flow height: it keeps its size,
    rests on the baseline and is cut at the line top like Word (baseline at
-   0.8 x the rule, --doc-lead-exact); --doc-pic-h is set by the picture's node view */
-.doc-lh-exact .doc-inline-pic {
-  margin-top: calc(-1 * var(--doc-pic-h, 0px));
+   0.8 x the rule, --doc-lead-exact). The node view sets --doc-pic-h only on an
+   upright picture on the baseline (no turn, raise or lowering); any other
+   keeps its line box */
+.doc-lh-exact .doc-inline-pic[style*='--doc-pic-h'] {
+  margin-top: calc(-1 * var(--doc-pic-h));
 }
 
-.doc-lh-exact .doc-inline-pic > img {
+.doc-lh-exact .doc-inline-pic[style*='--doc-pic-h'] > img {
   clip-path: inset(max(0px, calc(100% - 0.8 * var(--doc-lh-cap, 9999px))) 0 0 0);
 }
 
