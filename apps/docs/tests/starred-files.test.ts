@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
+  addStarredItems,
   assignStarredGroup,
   dropStarredItems,
   parseStarredItems,
@@ -149,5 +150,23 @@ describe('groups', () => {
     // a group vanishes with its last member — no separate cleanup step
     const withoutContracts = dropStarredItems(items, ['/a.docx', '/c.md'])
     expect(starredGroupNames(withoutContracts!)).toEqual(['\u9879\u76ee\u8d44\u6599'])
+  })
+})
+
+// genoffice#3167: Home's "Star all files in this folder"
+describe('addStarredItems', () => {
+  it('appends the paths not starred yet, keeping the existing entries and their groups', () => {
+    const items = [{ path: '/a/x.docx', group: 'Work' }, { path: '/a/y.pdf' }]
+    expect(addStarredItems(items, ['/a/y.pdf', '/a/z.md', '/a/w.xlsx', '/a/z.md'])).toEqual([
+      { path: '/a/x.docx', group: 'Work' },
+      { path: '/a/y.pdf' },
+      { path: '/a/z.md' },
+      { path: '/a/w.xlsx' },
+    ])
+  })
+
+  it('returns null when every path is already starred, so nothing is written', () => {
+    expect(addStarredItems([{ path: '/a/x.docx' }], ['/a/x.docx'])).toBeNull()
+    expect(addStarredItems([], [])).toBeNull()
   })
 })

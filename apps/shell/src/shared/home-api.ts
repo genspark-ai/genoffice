@@ -356,6 +356,8 @@ export interface HomeApi {
   removeRecent(paths: string[]): Promise<void>
   /** unstar files in bulk (Starred view selection bar); the recents list and the files are untouched */
   unstarPaths(paths: string[]): Promise<void>
+  /** star the documents directly in a folder (#3167); resolves to how many were newly starred */
+  starFolderFiles?(dir: string): Promise<number>
   /** reveal the file in Finder / Explorer */
   revealPath(path: string): Promise<void>
   /** rename the file on disk (same directory) and update the recent list */
@@ -690,6 +692,7 @@ export const HOME_CHANNELS = {
   statPaths: 'home:stat-paths',
   toggleStar: 'home:toggle-star',
   unstarPaths: 'home:unstar-paths',
+  starFolderFiles: 'home:star-folder-files',
   starredGroups: 'home:starred-groups',
   setStarredGroup: 'home:set-starred-group',
   openPath: 'home:open-path',

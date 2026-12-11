@@ -187,6 +187,7 @@ import {
   recordRecentFile,
   removeRecentFiles,
   removeStarredFiles,
+  addStarredFiles,
   replaceRecentFile,
   registerAiIpc,
   registerProjectIpc,
@@ -5635,6 +5636,13 @@ function registerHomeIpc(): void {
   // selection action is "unstar", not "remove from recents" — removeRecent
   // keeps existing files' stars on purpose, which made the Starred view's
   // bulk removal a no-op for anything still on disk
+  // "Star all files in this folder" (#3167): the documents the folder's table
+  // lists (its own files, not its subfolders'), so Ask AI can answer from them
+  ipcMain.handle(HOME_CHANNELS.starFolderFiles, (_event, dir: unknown): number => {
+    if (!insideRoot(dir)) return 0
+    return addStarredFiles(listFolder(dir, new Set()).files.map((file) => file.path))
+  })
+
   ipcMain.handle(HOME_CHANNELS.unstarPaths, (_event, paths: unknown) => {
     removeStarredFiles(stringPaths(paths))
   })
