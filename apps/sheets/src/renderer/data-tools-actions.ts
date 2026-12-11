@@ -236,7 +236,7 @@ function definedNameFromLabel(label: string): string | null {
   const cleaned = label.trim().replace(/[^\p{L}\p{N}_.]/gu, '_')
   if (!cleaned || /^\.+$/.test(cleaned)) return null
   const named = /^[\p{L}_]/u.test(cleaned) ? cleaned : `_${cleaned}`
-  const cellLike = /^[A-Za-z]{1,3}\d+$/.test(named) || /^[Rr]\d*([Cc]\d*)?$/.test(named)
+  const cellLike = /^[A-Za-z]{1,3}\d+$/.test(named) || /^(?:[Rr]\d*([Cc]\d*)?|[Cc])$/.test(named)
   return cellLike ? `_${named}` : named
 }
 
