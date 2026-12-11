@@ -3498,6 +3498,26 @@ th[data-rev-fmt] {
   content: '\2193';
 }
 
+/* non-breaking space mark (genspark-ai/genoffice#2809): Word's ° over the
+   character (formatting-marks.ts decorates it only while marks are on), out of
+   flow so the space keeps its width */
+.show-marks .doc-page .doc-fmt-nbsp {
+  position: relative;
+}
+
+.show-marks .doc-page .doc-fmt-nbsp::after {
+  content: '\00B0';
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translateX(-50%);
+  color: var(--docs-paper-mark);
+  opacity: 0.55;
+  font-size: 0.85em;
+  pointer-events: none;
+  user-select: none;
+}
+
 /* tab mark (genspark-ai/genoffice#2809): Word's arrow at the start of each tab's
    gap. Drawn over the gap, out of flow, so the tab keeps its advance and the
    line its height; ::before belongs to the tab's leader and wrap break. */
@@ -13611,7 +13631,8 @@ body.docs-crop-active
     visibility: hidden !important;
   }
 
-  /* the tab mark is out of flow, so it can go entirely */
+  /* the tab and non-breaking space marks are out of flow, so they can go entirely */
+  .doc-fmt-nbsp::after,
   .doc-tab::after {
     display: none !important;
   }
