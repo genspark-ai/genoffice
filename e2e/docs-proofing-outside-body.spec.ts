@@ -165,7 +165,7 @@ test('a header being edited marks its own misspelled words, and its right-click 
   test.setTimeout(180_000)
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genoffice-e2e-proofing-outside-')))
   const docPath = join(dir, 'header.docx')
-  writeFileSync(docPath, await docxWithHeader('A hedder with plmokn in it', para('A clean line')))
+  writeFileSync(docPath, await docxWithHeader('A headdre with plmokn in it', para('A clean line')))
   const { launched, page } = await open(docPath)
   try {
     const known = await page.evaluate(() => {
@@ -177,12 +177,12 @@ test('a header being edited marks its own misspelled words, and its right-click 
 
     // the first page's header: nothing is typed, the words came with the file
     const header = page.locator('.page-wrap > .page-hf-header')
-    await expect(header).toContainText('A hedder with plmokn in it')
+    await expect(header).toContainText('A headdre with plmokn in it')
     await header.dblclick()
     const editor = page.locator('.page-hf-editor')
     await expect(editor).toBeVisible()
     await expect(editor).toHaveAttribute('spellcheck', 'false')
-    await expect.poll(() => marked(page), POLL).toEqual(['hedder', 'plmokn'])
+    await expect.poll(() => marked(page), POLL).toEqual(['headdre', 'plmokn'])
     await page.screenshot({ path: test.info().outputPath('header-marks.png') })
 
     // Ignore Once on the header's word takes its line off
@@ -192,12 +192,12 @@ test('a header being edited marks its own misspelled words, and its right-click 
     await expect(menuItem(page, /^Add to Dictionary$/)).toBeVisible()
     await page.screenshot({ path: test.info().outputPath('header-spelling-menu.png') })
     await menuItem(page, /^Ignore Once$/).click()
-    await expect.poll(() => marked(page), POLL).toEqual(['hedder'])
+    await expect.poll(() => marked(page), POLL).toEqual(['headdre'])
     await expect(editor).toBeVisible()
 
     // a suggestion replaces the word in the header; without one, Ignore All clears it
-    const hedder = (await wordPoint(page, 'hedder'))!
-    await page.mouse.click(hedder.x, hedder.y, { button: 'right' })
+    const headdre = (await wordPoint(page, 'headdre'))!
+    await page.mouse.click(headdre.x, headdre.y, { button: 'right' })
     await expect(menuItem(page, /^Ignore All$/)).toBeVisible()
     const suggestion = page.locator('.ctx-menu [data-ctx="spell-suggestion"]').first()
     if (await suggestion.count()) {
@@ -249,13 +249,13 @@ test('Spelling… goes on from the body through the header and the text box, and
   const docPath = join(dir, 'stories.docx')
   writeFileSync(
     docPath,
-    await docxWithHeader('A hedder line', para('A bodyy word') + boxed('Box wrnog text')),
+    await docxWithHeader('A headdre line', para('A bodyy word') + boxed('Box wrnog text')),
   )
   const { launched, page } = await open(docPath)
   try {
     const known = await dictionaryKnows(
       page,
-      ['hedder', 'bodyy', 'wrnog', 'zzxq'],
+      ['headdre', 'bodyy', 'wrnog', 'zzxq'],
       ['Box', 'line', 'word', 'text', 'Body'],
     )
     test.skip(!known, 'no dictionary in this environment')
@@ -271,9 +271,9 @@ test('Spelling… goes on from the body through the header and the text box, and
     await ignoreOnce.click()
 
     // the body is done: the header opens with its word selected
-    await expect(word).toHaveText('hedder')
+    await expect(word).toHaveText('headdre')
     await expect(hfEditor).toBeVisible()
-    await expect(dialog.locator('.spelling-context')).toHaveText('A hedder line')
+    await expect(dialog.locator('.spelling-context')).toHaveText('A headdre line')
     await page.screenshot({ path: test.info().outputPath('spelling-in-header.png') })
     await ignoreOnce.click()
 
@@ -311,13 +311,13 @@ test('Next Misspelling goes from the body into the header, on to the text box an
   const docPath = join(dir, 'next.docx')
   writeFileSync(
     docPath,
-    await docxWithHeader('A hedder line', para('A bodyy word') + boxed('Box wrnog text')),
+    await docxWithHeader('A headdre line', para('A bodyy word') + boxed('Box wrnog text')),
   )
   const { launched, page } = await open(docPath)
   try {
     const known = await dictionaryKnows(
       page,
-      ['hedder', 'bodyy', 'wrnog'],
+      ['headdre', 'bodyy', 'wrnog'],
       ['Box', 'line', 'word', 'text', 'Body'],
     )
     test.skip(!known, 'no dictionary in this environment')
@@ -337,7 +337,7 @@ test('Next Misspelling goes from the body into the header, on to the text box an
     await nextMisspelling(launched.app, page)
     await expect(hfEditor).toBeVisible()
     await expect(menu).toBeVisible()
-    await expect.poll(() => selectedText(page)).toBe('hedder')
+    await expect.poll(() => selectedText(page)).toBe('headdre')
     await expect(menuItem(page, /^Add to Dictionary$/)).toBeVisible()
     await page.screenshot({ path: test.info().outputPath('next-in-header.png') })
     await menuItem(page, /^Ignore Once$/).click()

@@ -43,6 +43,10 @@ vi.mock('../../whiteboard/src/main/whiteboard-main', () => ({
   requestWhiteboardClose: vi.fn(async () => true),
 }))
 
+vi.mock('../../draw/src/main/draw-main', () => ({
+  requestDrawClose: vi.fn(async () => true),
+}))
+
 vi.mock('../../html/src/main/html-main', () => ({
   requestHtmlClose: (...args: unknown[]) => requestHtmlClose(...(args as [])),
 }))
@@ -100,6 +104,7 @@ function fakeManager(dirty: Partial<Record<DirtyKinds, TabStub[]>> = {}) {
     dirtyPdfTabs: () => dirty.pdf ?? [],
     dirtyMarkdownTabs: () => dirty.markdown ?? [],
     dirtyWhiteboardTabs: () => [],
+    dirtyDrawTabs: () => [],
     dirtyHtmlTabs: () => dirty.html ?? [],
     dirtySlidesTabs: () => dirty.slides ?? [],
     docsTabs: () => dirty.docs ?? [],

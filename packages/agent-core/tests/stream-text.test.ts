@@ -45,6 +45,27 @@ describe('streamText', () => {
     expect(progress).toEqual(['# Title', '# Title\n\nbody'])
   })
 
+  it('reports activity for reasoning deltas as well as content', async () => {
+    let activities = 0
+    const outcome = await streamText({
+      transport: fakeTransport((cb) => {
+        cb.onReasoning?.('thinking')
+        cb.onDelta('answer')
+        cb.onStopReason?.('end_turn')
+        cb.onDone()
+      }),
+      system: 's',
+      user: 'u',
+      maxChars: 1000,
+      extract: passthrough,
+      onActivity: () => {
+        activities += 1
+      },
+    })
+    expect(outcome).toEqual({ status: 'complete', text: 'answer' })
+    expect(activities).toBe(2)
+  })
+
   it('without a terminator, max_tokens makes the reply partial and end_turn complete', async () => {
     const cut = await streamText({
       transport: fakeTransport((cb) => {

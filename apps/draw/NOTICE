@@ -1,0 +1,47 @@
+AI DRAW-IO third-party components
+=================================
+
+draw.io web application
+  Copyright (c) JGraph Holdings Ltd / draw.io AG
+  License: Apache-2.0
+  Source: https://github.com/jgraph/drawio at tag v32.8.2
+          commit b998f67261024ae24fcdf05be8a565fabaeff832
+  Built at build time by scripts/fetch-drawio.mjs. The script downloads the
+  official tag tarball, verifies its pinned SHA-256, and runs the upstream
+  Ant/Closure target `ant -f etc/build/build.xml app`, which writes the web
+  static assets into src/main/webapp. No WAR or npm mirror is used. The
+  verified source archive and generated tree are cached outside this
+  repository; DRAWIO_SOURCE_TARBALL and DRAWIO_CACHE_DIR support offline
+  rebuilds, and DRAWIO_PROXY routes downloads through curl. The staged copy
+  ships under src/renderer/public/drawio (gitignored).
+
+Apache Ant
+  Apache License 2.0
+  Build-time tool only, used when `ant` is not already on PATH. The pinned
+  binary is apache-ant-1.10.15-bin.tar.gz from archive.apache.org and is
+  verified against the SHA-512 in drawio-source.json before use. The upstream
+  build also runs the Closure Compiler JAR that ships inside the draw.io
+  source at etc/build/compiler.jar.
+
+GenOffice theme
+  apps/draw/drawio/theme/genoffice-drawio.css is GenOffice's own stylesheet.
+  It is copied into the staged editor under styles/ and linked from the
+  upstream index.html at build time. packages/ui/src/tokens.css is copied
+  alongside it so the editor chrome uses the same GenOffice tokens. The
+  stylesheet only paints editor chrome and does not change diagram content.
+
+Excalidraw
+  Package: @excalidraw/excalidraw
+  License: MIT
+  Fonts and locale files are copied from the package into
+  src/renderer/public/excalidraw-assets (gitignored).
+
+@excalidraw/mermaid-to-excalidraw
+  License: MIT
+  Converts Mermaid definitions into Excalidraw element skeletons. Version 3
+  parses and lays out diagrams with Pele and supports flowcharts, sequence,
+  class, ER, state, Gantt, quadrant, and timeline diagrams natively.
+
+Conversion code was informed by the Apache-2.0 next-ai-draw-io project
+(draw.io page handling and compact-cell conventions) and the MIT
+ai-excalidraw project (streamed element JSON parsing).

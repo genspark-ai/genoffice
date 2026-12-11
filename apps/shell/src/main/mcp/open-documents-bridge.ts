@@ -189,7 +189,8 @@ export function createOpenDocumentsControl(deps: OpenDocumentsBridgeDeps): OpenD
   }
 
   return {
-    list: async () => (await deps.list()).filter((tab) => tab.kind !== 'whiteboard'),
+    list: async () =>
+      (await deps.list()).filter((tab) => tab.kind !== 'whiteboard' && tab.kind !== 'draw'),
 
     read: readDocument,
 

@@ -58,6 +58,7 @@ export const TREE_FILE_EXTENSIONS: ReadonlySet<string> = new Set([
   'json',
   'html',
   'whiteboard',
+  'draw',
   'htm',
 ])
 

@@ -260,6 +260,9 @@ const homeApi: HomeApi = {
   async newWhiteboard(opts) {
     await ipcRenderer.invoke(HOME_CHANNELS.newWhiteboard, opts)
   },
+  async newDraw(opts) {
+    await ipcRenderer.invoke(HOME_CHANNELS.newDraw, opts)
+  },
   async newHtml(opts) {
     await ipcRenderer.invoke(HOME_CHANNELS.newHtml, opts)
   },

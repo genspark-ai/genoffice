@@ -7,6 +7,7 @@ import { requestPdfClose } from '../../../pdf/src/main/pdf-main'
 import { requestMarkdownClose } from '../../../markdown/src/main/markdown-main'
 import { requestHtmlClose } from '../../../html/src/main/html-main'
 import { requestWhiteboardClose } from '../../../whiteboard/src/main/whiteboard-main'
+import { requestDrawClose } from '../../../draw/src/main/draw-main'
 import type { TabManager } from './tab-manager'
 
 /**
@@ -94,6 +95,7 @@ export function installShellCloseGuard(
     const dirtyPdf = manager.dirtyPdfTabs()
     const dirtyMarkdown = manager.dirtyMarkdownTabs()
     const dirtyWhiteboard = manager.dirtyWhiteboardTabs()
+    const dirtyDraw = manager.dirtyDrawTabs()
     const dirtyHtml = manager.dirtyHtmlTabs()
     const dirtySlides = manager.dirtySlidesTabs()
     const docsTabs = manager.docsTabs()
@@ -108,6 +110,7 @@ export function installShellCloseGuard(
       dirtyMarkdown.length === 0 &&
       dirtyHtml.length === 0 &&
       dirtyWhiteboard.length === 0 &&
+      dirtyDraw.length === 0 &&
       dirtySlides.length === 0 &&
       docsTabs.length === 0
     ) {
@@ -143,6 +146,10 @@ export function installShellCloseGuard(
           for (const tab of dirtyWhiteboard) {
             manager.activateTab(tab.id)
             if (!(await requestWhiteboardClose(tab.webContents, win))) return true
+          }
+          for (const tab of dirtyDraw) {
+            manager.activateTab(tab.id)
+            if (!(await requestDrawClose(tab.webContents, win))) return true
           }
           for (const tab of dirtyHtml) {
             manager.activateTab(tab.id)

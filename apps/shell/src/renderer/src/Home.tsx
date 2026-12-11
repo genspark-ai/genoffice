@@ -63,7 +63,7 @@ const GREET_ASK_KEYS = [
    width, so it ellipsizes and a hover ScreenTip carries the full list. Keep in
    sync with the main-process open-dialog filter (OPEN_DIALOG_EXTENSIONS). */
 const OPEN_LOCAL_EXTENSIONS =
-  '.docx / .doc / .dot / .odt / .ott / .hwpx / .hwp / .xlsx / .xlsm / .xls / .csv / .tsv / .ods / .ots / .pptx / .ppt / .odp / .otp / .pdf / .md / .html / .whiteboard'
+  '.docx / .doc / .dot / .odt / .ott / .hwpx / .hwp / .xlsx / .xlsm / .xls / .csv / .tsv / .ods / .ots / .pptx / .ppt / .odp / .otp / .pdf / .md / .html / .whiteboard / .draw'
 
 /** drag payload of home file/folder rows (JSON array of absolute paths) */
 const DRAG_PATHS_MIME = 'application/x-genoffice-paths'
@@ -231,6 +231,7 @@ const FILTERS: { key: string; label: StringKey }[] = [
   { key: 'md', label: 'filterMd' },
   { key: 'html', label: 'filterHtml' },
   { key: 'whiteboard', label: 'newWhiteboard' },
+  { key: 'draw', label: 'newDraw' },
 ]
 
 /** sidebar filter keys that stand for a family of extensions (mirrors recent-files.ts) */
@@ -2261,6 +2262,12 @@ export function Home() {
       title: t('newWhiteboard'),
       sub: '.whiteboard',
       action: () => window.aiOffice.newWhiteboard(newFileOpts),
+    },
+    {
+      ext: 'draw',
+      title: t('newDraw'),
+      sub: '.draw',
+      action: () => window.aiOffice.newDraw(newFileOpts),
     },
     {
       ext: 'pdf',

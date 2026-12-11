@@ -192,7 +192,7 @@ export function AiPanel({
         signal: controller.signal,
         maxChars: 22000,
         extract: (text) => ({ text }),
-        onProgress: () => setReceiving(true),
+        onActivity: () => setReceiving(true),
       })
       if (controller.signal.aborted) return
       if (result.status !== 'complete') {

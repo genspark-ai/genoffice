@@ -19,6 +19,7 @@ export interface TabDocumentActionDeps {
   saveHtml(contents: WebContents, mode: 'save' | 'saveAs'): void
   printHtml(contents: WebContents): void
   saveWhiteboard?(contents: WebContents, asCopy: boolean): void
+  saveDraw?(contents: WebContents, asCopy: boolean): void
 }
 
 /** Resolve the clicked tab, then use its editor's existing save and print workflows. */
@@ -63,6 +64,10 @@ export function runTabDocumentAction(
     case 'whiteboard':
       if (action === 'print') contents.print()
       else deps.saveWhiteboard?.(contents, action === 'saveAs')
+      break
+    case 'draw':
+      if (action === 'print') contents.print()
+      else deps.saveDraw?.(contents, action === 'saveAs')
       break
     case 'html':
       if (action === 'print') deps.printHtml(contents)

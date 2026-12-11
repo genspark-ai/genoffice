@@ -1,0 +1,1095 @@
+/*
+ * GenOffice chrome for the bundled draw.io editor.
+ *
+ * Loaded after draw.io's own stylesheets, inside the same-origin iframe.
+ * It only paints editor chrome: toolbar, shape/property sidebars, controls,
+ * page bar and popovers. Diagram styles, geometry and user colours are owned
+ * by draw.io and are deliberately not touched here.
+ *
+ * Colour values mirror packages/ui/src/tokens.css and the accent pair in
+ * apps/draw/src/renderer/styles.css. draw.io switches dark mode with its
+ * `geDarkMode` class rather than GenOffice's `data-theme`, so the tokens are
+ * re-asserted for that class below.
+ */
+
+html body.geEditor {
+  --accent: #0869d6;
+  --accent-dark: #0754ad;
+  --on-accent: #ffffff;
+  --accent-soft: #e5efff;
+  --surface: #ffffff;
+  --surface-subtle: #f6f7f9;
+  --chrome-bg: #ffffff;
+  --canvas: #e6e6e6;
+  --border: #e3e6ea;
+  --border-subtle: #efefef;
+  --border-strong: #d9d9d9;
+  --text: #242424;
+  --text-primary: #232425;
+  --text-secondary: #606366;
+  --text-tertiary: #909499;
+  --text-muted: #616870;
+  --hover: #f5f5f5;
+  --pressed: #edebe9;
+  --active-bg: #eaeaea;
+  --shadow: rgb(15 23 42 / 10%);
+  --shadow-menu: 0 8px 24px rgb(0 0 0 / 18%);
+  --color-bg-overlay: rgb(0 0 0 / 50%);
+  --ge-draw-radius: 7px;
+  --ge-draw-control: 28px;
+  /* draw.io filters .geButton and .geTitle with invert(1) in dark mode.
+     In light mode these are the plain tokens; in dark mode they are the
+     inverse of the token, so the rendered result is the intended colour. */
+  --ge-inv-hover: var(--hover);
+  --ge-inv-active-bg: var(--accent-soft);
+  --ge-inv-accent: var(--accent);
+  --ge-inv-text: var(--text);
+  --ge-inv-text-secondary: var(--text-secondary);
+  --ge-inv-border: var(--border);
+  --ge-inv-border-strong: var(--border-strong);
+  --ge-inv-surface: var(--surface);
+  --ge-inv-surface-subtle: var(--surface-subtle);
+
+  /* draw.io's own chrome variables, resolved from the GenOffice tokens. */
+  --toolbar-color: var(--surface);
+  --panel-color: var(--surface);
+  --ge-panel-color: var(--surface);
+  --workspace-color: var(--canvas);
+  --border-color: var(--border);
+  --strong-border-color: var(--border-strong);
+  --highlight-color: var(--hover);
+  --field-color: var(--surface-subtle);
+  --text-color: var(--text);
+  --secondary-text-color: var(--text-secondary);
+  --faint-text-color: var(--text-tertiary);
+  --scrollbar-color: var(--border);
+  --card-color: var(--surface);
+  --soft-color: var(--surface-subtle);
+  --soft-hover-color: var(--hover);
+
+  background: var(--surface);
+  color: var(--text);
+  color-scheme: light;
+  font-family:
+    'Noto Sans',
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    Helvetica,
+    Arial,
+    sans-serif;
+}
+
+html body.geDarkMode {
+  color-scheme: dark;
+  --accent: #7cbbff;
+  --accent-dark: #a8d2ff;
+  --on-accent: #152035;
+  --accent-soft: #263e60;
+  --surface: #1e1e1e;
+  --surface-subtle: #2a2a2a;
+  --chrome-bg: #252525;
+  --canvas: #2b2b2b;
+  --border: #3a3a3a;
+  --border-subtle: #3a3a3a;
+  --border-strong: #555555;
+  --text: #e4e4e4;
+  --text-primary: #e4e4e4;
+  --text-secondary: #a0a0a0;
+  --text-tertiary: #a0a0a0;
+  --text-muted: #949494;
+  --hover: #333333;
+  --pressed: #3c3c3c;
+  --active-bg: #454545;
+  --shadow: rgb(0 0 0 / 28%);
+  --shadow-menu: 0 8px 24px rgb(0 0 0 / 55%);
+  --color-bg-overlay: rgb(0 0 0 / 60%);
+  /* Inverses of the dark tokens above, for draw.io's inverted controls. */
+  --ge-inv-hover: #cccccc;
+  --ge-inv-active-bg: #d9c19f;
+  --ge-inv-accent: #834400;
+  --ge-inv-text: #1b1b1b;
+  --ge-inv-text-secondary: #5f5f5f;
+  --ge-inv-border: #c5c5c5;
+  --ge-inv-border-strong: #aaaaaa;
+  --ge-inv-surface: #e1e1e1;
+  --ge-inv-surface-subtle: #d5d5d5;
+
+  --toolbar-color: var(--surface);
+  --panel-color: var(--surface);
+  --ge-panel-color: var(--surface);
+  --workspace-color: var(--canvas);
+  --border-color: var(--border);
+  --strong-border-color: var(--border-strong);
+  --highlight-color: var(--hover);
+  --field-color: var(--surface-subtle);
+  --text-color: var(--text);
+  --secondary-text-color: var(--text-secondary);
+  --faint-text-color: var(--text-tertiary);
+  --scrollbar-color: var(--border);
+  --card-color: var(--surface);
+  --soft-color: var(--surface-subtle);
+  --soft-hover-color: var(--hover);
+
+  /* draw.io reads the dark set while geDarkMode is active. */
+  --dark-toolbar-color: var(--surface);
+  --dark-color: var(--canvas);
+  --ge-dark-panel-color: var(--surface);
+  --dark-border-color: var(--border);
+  --dark-strong-border-color: var(--border-strong);
+  --dark-field-color: var(--surface-subtle);
+  --dark-field-border-color: var(--border);
+  --dark-text-color: var(--text);
+  --dark-strong-text-color: var(--text);
+  --dark-secondary-text-color: var(--text-secondary);
+  --dark-faint-text-color: var(--text-tertiary);
+  --dark-highlight-color: var(--hover);
+  --dark-header-color: var(--surface);
+  --dark-card-color: var(--surface);
+  --dark-soft-color: var(--surface-subtle);
+  --dark-soft-hover-color: var(--hover);
+  --dark-accent-color: var(--surface-subtle);
+  --dark-accent-text-color: var(--accent);
+  --dark-active-accent-color: var(--accent-soft);
+  --dark-focus-color: var(--accent);
+  --dark-scrollbar-color: var(--border);
+}
+
+/* ---------- Shared chrome ---------- */
+
+html body.geEditor button,
+html body.geEditor input,
+html body.geEditor select,
+html body.geEditor textarea {
+  font-family: inherit;
+}
+
+html body .geButton,
+html body .geTitle,
+html body .geFormatTitle,
+html body .geCollapsibleTitle,
+html body .geItem,
+html body .geStyleButton,
+html body .geTab {
+  -webkit-tap-highlight-color: transparent;
+}
+
+html
+  body.geEditor:not(.geDarkMode)
+  :is(
+    .geButton,
+    .geTitle,
+    .geFormatTitle,
+    .geCollapsibleTitle,
+    .geItem,
+    .geStyleButton,
+    .geTab,
+    .geLibraryButton
+  ):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* draw.io inverts .geButton and .geTitle in dark mode, including their focus
+   rings. Its own inverse ring is therefore the correct blue there; only the
+   unfiltered controls take our ring. */
+html
+  body.geDarkMode
+  :is(.geItem, .geFormatTitle, .geCollapsibleTitle, .geStyleButton, .geTab):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+html body .geSeparator {
+  background: var(--border);
+}
+
+/* ---------- Top toolbar ---------- */
+
+html body .geToolbarContainer.geSimpleMainMenu {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 0 12px;
+  gap: 2px;
+}
+
+html body .geSimpleMainMenu a.geButton {
+  width: 30px;
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: var(--ge-draw-radius);
+  color: var(--ge-inv-text-secondary);
+}
+
+/* background-color, never the background shorthand: these buttons draw their
+   glyphs with background-image, and the shorthand would reset draw.io's
+   background-size/position/repeat so the 48px SVG covers the 28px box.
+   The dark values are pre-inverted because draw.io applies invert(1) itself. */
+html body .geSimpleMainMenu a.geButton:hover:not(.mxDisabled),
+html body .geSimpleMainMenu a.geButton:focus-visible {
+  background-color: var(--ge-inv-hover);
+  border-color: var(--ge-inv-border);
+  color: var(--ge-inv-text);
+}
+
+html body .geSimpleMainMenu a.geButton.geActiveItem {
+  background-color: var(--ge-inv-active-bg);
+  border-color: transparent;
+  color: var(--ge-inv-accent);
+}
+
+html body .geSimpleMainMenu a.geButton.mxDisabled {
+  opacity: 0.38;
+}
+
+html body .geSimpleMainMenu a.geButton.geSimpleFileBtn {
+  width: auto;
+  padding: 0 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ge-inv-text);
+}
+
+html body .geSimpleMainMenu .geButton.geZoomInput {
+  width: 66px;
+  height: 26px;
+  padding: 0 18px 0 8px;
+  border: 1px solid var(--ge-inv-border);
+  border-radius: 6px;
+  /* background-color, never the shorthand: the zoom control draws its
+     dropdown arrow with background-image. */
+  background-color: var(--ge-inv-surface-subtle);
+  background-repeat: no-repeat;
+  background-size: 12px auto;
+  background-position: right 5px center;
+  color: var(--ge-inv-text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+html body .geSimpleMainMenu .geButton.geZoomInput:hover,
+html body .geSimpleMainMenu .geButton.geZoomInput:focus {
+  border-color: var(--ge-inv-border-strong);
+  background-color: var(--ge-inv-surface);
+}
+
+html body .geSimpleMainMenu .geSeparator {
+  height: 20px;
+  margin: 0 5px;
+}
+
+html body .geSimpleMainMenu .geStatus {
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+/* ---------- Shape sidebar and property sidebar ---------- */
+
+html body .geSidebarContainer {
+  background: var(--surface);
+  color: var(--text);
+}
+
+html body .geEditor > .geSidebarContainer:not(.geFormatContainer) {
+  border-right: 1px solid var(--border);
+}
+
+html body .geFormatContainer {
+  /* The editor grid gives this column its own width; 280px leaves room for
+     labels, selects and colour chips without clipping. Inline width 0 from
+     draw.io's hide toggle still wins over this rule. */
+  box-sizing: border-box;
+  width: 280px;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+}
+
+@media (max-width: 1100px) {
+  html body .geFormatContainer {
+    width: 260px;
+  }
+}
+
+html body .geSidebarContainer .geSidebar {
+  background: var(--surface);
+}
+
+html body .geSidebarContainer .geSearchSidebar input {
+  height: 30px;
+  padding: 0 24px 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  color: var(--text);
+  font-size: 12px;
+}
+
+html body .geSidebarContainer .geSearchSidebar input:focus {
+  border-color: var(--accent);
+  background: var(--surface);
+  outline: 2px solid var(--accent-soft);
+  outline-offset: 0;
+}
+
+html body .geSidebarContainer .geTitle {
+  min-height: 30px;
+  padding: 6px 8px 6px 22px;
+  border-radius: 6px;
+  color: var(--ge-inv-text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+html body .geSidebarContainer .geTitle:hover {
+  /* Keep draw.io's per-section collapse arrow: the background shorthand
+     resets repeat/size/position and tiles the arrow across the title. */
+  background-color: var(--ge-inv-hover);
+  background-repeat: no-repeat;
+  background-size: 20px auto;
+  background-position: 2px 50%;
+}
+
+html body .geSidebarContainer .geTitle .geLibraryButton {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  opacity: 0.7;
+}
+
+html body .geSidebarContainer .geTitle .geLibraryButton:hover {
+  background: var(--ge-inv-active-bg);
+  opacity: 1;
+}
+
+html body .geSidebarContainer .geItem {
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--text-secondary);
+}
+
+html body .geSidebarContainer .geItem:hover {
+  border-color: var(--border);
+  background: var(--hover);
+}
+
+html body .geSidebarContainer .geItem:active {
+  background: var(--pressed);
+}
+
+html body .geSidebarFooter {
+  border-top: 1px solid var(--border);
+  padding: 8px 6px;
+}
+
+html body .geSidebarFooter .gePrimaryBtn,
+html body .geSidebarFooter .geLibrariesBtn {
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+html body .geSidebarFooter .gePrimaryBtn:hover,
+html body .geSidebarFooter .geLibrariesBtn:hover {
+  background: var(--accent-dark);
+}
+
+html body .geDarkMode .gePrimaryBtn,
+html body .geDarkMode .geLibrariesBtn {
+  color: var(--on-accent);
+}
+
+/* ---------- Format panel ---------- */
+
+html body .geFormatContainer .geFormatTitleContainer {
+  min-height: 40px;
+  padding: 3px 4px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-subtle);
+  gap: 3px;
+}
+
+html body .geFormatContainer .geFormatTitle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+html body .geFormatContainer .geFormatTitle:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+html body .geFormatContainer .geFormatTitle.geActiveFormatTitle {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: 0 1px 2px var(--shadow);
+}
+
+html body .geFormatContainer .geFormatContent {
+  padding: 8px 12px 16px;
+}
+
+html body .geFormatContainer .geFormatSection {
+  padding: 6px 0 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+html body .geFormatContainer .geFormatSection:last-child {
+  border-bottom: 0;
+}
+
+html body .geFormatContainer .geCollapsibleTitle {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  box-sizing: border-box;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 8px;
+  border-radius: 7px;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+html body .geFormatContainer .geCollapsibleTitle::before {
+  flex: 0 0 6px;
+}
+
+html body .geFormatContainer .geCollapsibleTitle:hover {
+  background-color: var(--hover);
+}
+
+html body .geFormatContainer .geFormatEntry {
+  box-sizing: border-box;
+  min-height: 32px;
+  margin: 3px 0;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 20px;
+}
+
+html body .geFormatContainer .geFormatEntry > * {
+  vertical-align: middle;
+}
+
+html body .geFormatContainer label {
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+
+html body .geFormatContainer input[type='text'],
+html body .geFormatContainer input[type='number'],
+html body .geFormatContainer select {
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-subtle);
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+html body .geFormatContainer input[type='text']:focus,
+html body .geFormatContainer input[type='number']:focus,
+html body .geFormatContainer select:focus {
+  border-color: var(--accent);
+  background: var(--surface);
+  outline: 2px solid var(--accent-soft);
+  outline-offset: 0;
+}
+
+html body .geFormatContainer input[type='checkbox'],
+html body .geFormatContainer input[type='radio'] {
+  width: 15px;
+  height: 15px;
+  margin-right: 8px;
+  accent-color: var(--accent);
+}
+
+html body .geFormatContainer .geColorBtn {
+  box-sizing: border-box;
+  min-width: 46px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+}
+
+/* draw.io anchors this button at left:166px, which overflows a 240px panel.
+   Keep the colour chip and select inside the content column instead. */
+html body .geFormatContainer .geFormatEntry:has(> .geColorBtn) .geColorBtn {
+  left: auto;
+  right: 0;
+  width: 46px;
+  min-width: 46px;
+  padding: 0;
+}
+
+/* draw.io positions this select absolutely at right:37px, under the chip. */
+html body .geFormatContainer .geFormatEntry:has(> .geColorBtn) select {
+  right: 52px !important;
+}
+
+html body .geFormatContainer .geColorBtn:hover {
+  border-color: var(--border-strong);
+  background: var(--hover);
+}
+
+html body .geFormatContainer .geStyleButton {
+  box-sizing: border-box;
+  width: 36px;
+  height: 28px;
+  margin: 0 8px 8px 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+}
+
+html body .geFormatContainer .geStyleButton:hover {
+  border-color: var(--border);
+  background: var(--hover);
+}
+
+html body .geFormatContainer .geStyleButton.geActiveItem,
+html body .geFormatContainer .geStyleButton[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+html body .geFormatContainer .geBtnStepper {
+  box-sizing: border-box;
+  width: 18px;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--surface-subtle);
+}
+
+html body .geFormatContainer .geFormatEntry:has(> .geBtnStepper) input[type='text'] {
+  width: 48px !important;
+}
+
+html body .geFormatContainer .geFormatEntry > .geBtnStepper {
+  margin-left: 2px;
+}
+
+html body .geFormatContainer .geBtnStepper > div {
+  height: 13px;
+}
+
+html body .geFormatContainer .geBtnStepper > div:hover {
+  background: var(--ge-inv-hover);
+}
+
+html body .geFormatContainer .geSwitcherDot {
+  border-color: var(--border);
+}
+
+html body .geFormatContainer .geSwitcherDot.geActiveItem {
+  background: var(--accent);
+}
+
+html body .geFormatContainer .geFullWidthElement {
+  box-sizing: border-box;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 7px;
+}
+
+html body .geFormatContainer button.geFullWidthElement,
+html body .geFormatContainer select.geFullWidthElement {
+  margin: 0 0 6px;
+}
+
+html body .geFormatContainer .geFormatEntry button:not(.geColorBtn) {
+  box-sizing: border-box;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+}
+
+html body .geFormatContainer .geProperties {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+html body .geFormatContainer .geProperties th {
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 650;
+}
+
+html body .geFormatContainer .geProperties th,
+html body .geFormatContainer .geProperties td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+/* draw.io inverts the first property header cell in dark mode. */
+html body.geDarkMode .geFormatContainer .gePropHeader > .gePropHeaderCell:first-child {
+  border-color: var(--ge-inv-border);
+  background: var(--ge-inv-surface-subtle);
+  color: var(--ge-inv-text-secondary);
+}
+
+html body .geFormatContainer .geProperties tr:last-child td {
+  border-bottom: 0;
+}
+
+html body .geFormatContainer .geFullWidthElement {
+  border-radius: 6px;
+}
+
+html body .geFormatContainer button.geFullWidthElement,
+html body .geFormatContainer select.geFullWidthElement {
+  min-height: 28px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text);
+  font-size: 12px;
+}
+
+html body .geFormatContainer button.geFullWidthElement:hover,
+html body .geFormatContainer select.geFullWidthElement:hover {
+  background: var(--hover);
+}
+
+/* ---------- Page bar / footer ---------- */
+
+html body .geTabContainer {
+  background: var(--surface);
+  color: var(--text-secondary);
+}
+
+html body .geTabContainer.geTabItem {
+  min-height: 34px;
+  padding: 3px 8px;
+  border-top: 1px solid var(--border);
+  gap: 2px;
+}
+
+html body .geTabContainer .geTab {
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+html body .geTabContainer .geTab:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+html body .geTabContainer .geTab.geActivePage {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 650;
+}
+
+html body .geTabContainer .geControlTab .geButton {
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+}
+
+html body .geTabContainer .geControlTab .geButton:hover {
+  background: var(--hover);
+}
+
+html body .geFooterContainer,
+html body .geFooterContainer td {
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+}
+
+html body .geFooterContainer a {
+  color: var(--text-secondary);
+}
+
+html body .geFooterContainer td:hover,
+html body .geFooterContainer a:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* ---------- Menus and dialogs ---------- */
+
+html body div.mxPopupMenu {
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow-menu);
+}
+
+html body td.mxPopupMenuItem {
+  padding: 6px 12px;
+  border-radius: 5px;
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+/* Checkbox menus keep one text column: every row reserves the check gutter,
+   checked or not, and the marker is a small vertically centred icon. */
+html
+  body
+  div.mxPopupMenu:has(tr.mxPopupMenuItem[role='menuitemcheckbox'])
+  td.mxPopupMenuItem[align='left'] {
+  position: relative;
+  padding-left: 30px;
+}
+
+html body div.mxPopupMenu td.mxPopupMenuItem[align='left'] > div {
+  width: 14px !important;
+  height: 14px !important;
+  background-size: 14px auto !important;
+  left: 8px !important;
+  top: 50% !important;
+  margin-top: 0 !important;
+  transform: translateY(-50%);
+}
+
+html body td.mxPopupMenuItem:hover,
+html body td.mxPopupMenuItem.mxPopupMenuSelected {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+html body .geDialog {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 22px 60px var(--shadow);
+}
+
+html body .geDialog .geDialogFooter {
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+html body .geDialog input,
+html body .geDialog select,
+html body .geDialog textarea {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-subtle);
+  color: var(--text);
+}
+
+html body .geDialog input:focus,
+html body .geDialog select:focus,
+html body .geDialog textarea:focus {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent-soft);
+  outline-offset: 0;
+}
+
+html body .geDialog .gePrimaryBtn {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+html body .geDialog .gePrimaryBtn:hover {
+  background: var(--accent-dark);
+}
+
+/* ---------- Scrollbars ---------- */
+
+html body.geEditor * {
+  scrollbar-color: var(--border) transparent;
+  scrollbar-width: thin;
+}
+
+html body.geEditor ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+html body.geEditor ::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: var(--border);
+  background-clip: padding-box;
+}
+
+html body.geEditor ::-webkit-scrollbar-thumb:hover {
+  background: var(--border-strong);
+  background-clip: padding-box;
+}
+
+/* The workspace is chrome; the diagram page keeps its own colours. */
+html body .geDiagramContainer {
+  background-color: var(--canvas) !important;
+}
+
+/* ---------- Narrow window ---------- */
+
+@media (max-width: 900px) {
+  html body .geToolbarContainer.geSimpleMainMenu {
+    padding: 0 8px;
+    gap: 1px;
+  }
+
+  html body .geFormatContainer .geFormatContent {
+    padding: 6px 8px 12px;
+  }
+
+  html body .geFormatContainer .geFormatTitle {
+    padding: 5px 8px;
+  }
+}
+
+/* ---------- System high contrast ---------- */
+
+@media (forced-colors: active) {
+  html body.geEditor,
+  html body .geToolbarContainer.geSimpleMainMenu,
+  html body .geSidebarContainer,
+  html body .geFormatContainer,
+  html body .geTabContainer,
+  html body div.mxPopupMenu {
+    background: Canvas;
+    color: CanvasText;
+    border-color: CanvasText;
+  }
+
+  html body .geButton.geActiveItem,
+  html body .geTab.geActivePage,
+  html body td.mxPopupMenuItem:hover {
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
+/* The GenOffice toolbar occupies draw.io's existing toolbar slot. Keeping
+   the slot preserves the editor's panel and canvas geometry calculations. */
+html body .geSimpleMainMenu:has(.go-draw-tools) {
+  padding: 0;
+  background: var(--chrome-bg);
+}
+
+html body .geSimpleMainMenu:has(.go-draw-tools) > :not(#genoffice-drawio-toolbar) {
+  display: none !important;
+}
+
+#genoffice-drawio-toolbar {
+  width: 100%;
+  min-width: 0;
+}
+
+.go-draw-tools {
+  display: flex;
+  align-items: center;
+  padding-inline: 10px;
+}
+
+.go-draw-tool-scroll {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  padding-block: 4px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.go-draw-tool-group {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 3px;
+  padding: 0 9px;
+  border-inline-end: 1px solid var(--border);
+}
+
+.go-draw-tool-group:first-child {
+  padding-inline-start: 0;
+}
+.go-draw-tool-group:last-child {
+  border: 0;
+  padding-inline-end: 0;
+}
+.go-draw-tool-view {
+  border-inline-start: 1px solid var(--border);
+}
+
+html body .go-draw-tools :is(button, select) {
+  box-sizing: border-box;
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+}
+
+html body .go-draw-tools button {
+  min-width: 30px;
+  display: grid;
+  place-items: center;
+  padding: 0 5px;
+  cursor: pointer;
+}
+
+html body .go-draw-tools select {
+  padding: 0 3px;
+  background: var(--surface-subtle);
+  border-color: var(--border);
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.go-draw-fontFamily {
+  width: 102px;
+}
+.go-draw-fontSize {
+  width: 55px;
+}
+.go-draw-strokeWidth {
+  width: 64px;
+}
+.go-draw-edgeStyle,
+.go-draw-endArrow {
+  width: 72px;
+}
+
+html body .go-draw-tools :is(button, select):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+html body .go-draw-tools :is(button, select):hover:not(:disabled) {
+  border-color: var(--border);
+  background: var(--hover);
+}
+
+html body .go-draw-tools button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+html body .go-draw-tools :is(button, select):disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.go-draw-tool-color button {
+  grid-template-rows: 15px 3px;
+  align-content: center;
+  gap: 2px;
+}
+
+.go-draw-tool-color button span:last-child {
+  width: 13px;
+  height: 3px;
+  background: currentColor;
+  border-radius: 2px;
+}
+
+/* Cool workspace and quieter library controls keep the diagram in focus. */
+html body.geEditor {
+  --canvas: #eaf0f6;
+}
+html body.geDarkMode {
+  --canvas: #242e3a;
+}
+html body .geSidebarFooter .geLibrariesBtn {
+  background: var(--surface-subtle);
+  border-color: var(--border);
+  color: var(--text-primary);
+}
+
+.go-equation {
+  display: grid;
+  gap: 8px;
+  color: var(--text);
+}
+
+.go-equation h2 {
+  margin: 0 0 4px;
+  font-size: 17px;
+}
+
+.go-equation label {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.go-equation textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 70px;
+  padding: 8px;
+  resize: vertical;
+  font:
+    13px/1.5 ui-monospace,
+    monospace;
+}
+
+.go-equation-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.go-equation-examples button {
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 4px 8px;
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.go-equation-preview {
+  box-sizing: border-box;
+  min-height: 66px;
+  padding: 12px;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-subtle);
+}
+
+.go-equation-error {
+  min-height: 14px;
+  color: #b42318;
+  font-size: 12px;
+}
+
+.geDarkMode .go-equation-error {
+  color: #f6a49e;
+}

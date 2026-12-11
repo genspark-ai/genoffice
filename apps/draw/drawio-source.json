@@ -1,0 +1,12 @@
+{
+  "version": "v32.8.2",
+  "tag": "v32.8.2",
+  "commit": "b998f67261024ae24fcdf05be8a565fabaeff832",
+  "sourceUrl": "https://codeload.github.com/jgraph/drawio/tar.gz/refs/tags/v32.8.2",
+  "sourceSha256": "a795a9140705319a41de89595117bdf99508d989fdbd8ebc94aff4aac73006f7",
+  "ant": {
+    "version": "1.10.15",
+    "url": "https://archive.apache.org/dist/ant/binaries/apache-ant-1.10.15-bin.tar.gz",
+    "sha512": "d78427aff207592c024ff1552dc04f7b57065a195c42d398fcffe7a0145e8d00cd46786f5aa52e77ab0fdf81334f065eb8011eecd2b48f7228e97ff4cb20d16c"
+  }
+}

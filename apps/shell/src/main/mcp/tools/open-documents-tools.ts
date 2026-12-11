@@ -19,7 +19,10 @@ import { WHITEBOARD_NAME } from '../../../../../whiteboard/src/shared/name'
  */
 
 /** tab kind -> format family (the registry's vocabulary, for the type label) */
-const FAMILY_BY_KIND: Record<Exclude<TabKind, 'home' | 'help' | 'whiteboard'>, EditorFamily> = {
+const FAMILY_BY_KIND: Record<
+  Exclude<TabKind, 'home' | 'help' | 'whiteboard' | 'draw'>,
+  EditorFamily
+> = {
   docs: 'docx',
   sheets: 'xlsx',
   slides: 'pptx',
@@ -119,6 +122,7 @@ export function resolveOpenDocumentOfFamily(
   const doc = resolveOpenDocument(documents, target)
   if (!doc) throw noMatch(target, documents)
   if (doc.kind === 'whiteboard') throw new Error(`"${doc.title}" is a ${WHITEBOARD_NAME} document`)
+  if (doc.kind === 'draw') throw new Error(`"${doc.title}" is an AI DRAW-IO document`)
   const actual = FAMILY_BY_KIND[doc.kind]
   if (actual !== family) {
     throw new Error(
@@ -140,7 +144,9 @@ function noMatch(target: string, documents: readonly OpenDocumentTab[]): Error {
 }
 
 function typeLabel(doc: OpenDocumentTab): string {
-  return doc.kind === 'whiteboard' ? WHITEBOARD_NAME : familyLabel(FAMILY_BY_KIND[doc.kind])
+  if (doc.kind === 'whiteboard') return WHITEBOARD_NAME
+  if (doc.kind === 'draw') return 'AI DRAW-IO'
+  return familyLabel(FAMILY_BY_KIND[doc.kind])
 }
 
 /** one row of the `list` action */
@@ -164,7 +170,11 @@ function describeDocument(doc: OpenDocumentTab): Record<string, unknown> {
 export function closeSavePath(doc: OpenDocumentTab, defaultSaveDir: () => string): string {
   if (doc.filePath) return doc.filePath
   const extension =
-    doc.kind === 'whiteboard' ? '.whiteboard' : extensionFor(FAMILY_BY_KIND[doc.kind])
+    doc.kind === 'whiteboard'
+      ? '.whiteboard'
+      : doc.kind === 'draw'
+        ? '.draw'
+        : extensionFor(FAMILY_BY_KIND[doc.kind])
   const name = `${sanitizeFileBase(doc.title)}${extension}`
   return uniquePathIn(defaultSaveDir(), name)
 }

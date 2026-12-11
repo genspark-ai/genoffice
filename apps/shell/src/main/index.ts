@@ -1,4 +1,5 @@
 import { WHITEBOARD_NAME } from '../../../whiteboard/src/shared/name'
+import { DRAW_NAME } from '../../../draw/src/shared/name'
 import { execSync } from 'node:child_process'
 import {
   cpSync,
@@ -58,6 +59,12 @@ import {
   requestWhiteboardSave,
   whiteboardFileRenamed,
 } from '../../../whiteboard/src/main/whiteboard-main'
+import {
+  configureDraw,
+  drawFileRenamed,
+  registerDrawIpc,
+  requestDrawSave,
+} from '../../../draw/src/main/draw-main'
 import menuHtmlIcon1x from './assets/menu-html.png?asset'
 import menuHtmlIcon2x from './assets/menu-html@2x.png?asset'
 import menuHomeIcon1x from './assets/menu-home.png?asset'
@@ -369,6 +376,7 @@ import {
 import { isMoveSource, isUserVisibleFile, type FileTargetSources } from './file-targets'
 import {
   DOCX_RE,
+  DRAW_RE,
   HTML_RE,
   WHITEBOARD_RE,
   PDF_RE,
@@ -570,6 +578,9 @@ const MARKDOWN_OUT = app.isPackaged
 const WHITEBOARD_OUT = app.isPackaged
   ? join(process.resourcesPath, 'modules', 'whiteboard')
   : join(APPS_ROOT, 'whiteboard', 'out')
+const DRAW_OUT = app.isPackaged
+  ? join(process.resourcesPath, 'modules', 'draw')
+  : join(APPS_ROOT, 'draw', 'out')
 const HTML_OUT = app.isPackaged
   ? join(process.resourcesPath, 'modules', 'html')
   : join(APPS_ROOT, 'html', 'out')
@@ -4165,6 +4176,7 @@ function afterFileMoved(oldPath: string, newPath: string): void {
     else if (t.kind === 'sheets') sheetsFileRenamed(t.webContents, oldPath, newPath)
     else if (t.kind === 'markdown') markdownFileRenamed(t.webContents, oldPath, newPath)
     else if (t.kind === 'whiteboard') whiteboardFileRenamed(t.webContents, newPath)
+    else if (t.kind === 'draw') drawFileRenamed(t.webContents, newPath)
     else if (t.kind === 'html') htmlFileRenamed(t.webContents, oldPath, newPath)
     else if (t.kind === 'pdf') pdfFileRenamed(t.webContents, oldPath, newPath)
   }
@@ -4336,7 +4348,10 @@ function applyMenuFor(kind: TabKind): void {
       buildMarkdownMenu()
       break
     case 'whiteboard':
-      buildHomeMenu(true)
+      buildHomeMenu('whiteboard')
+      break
+    case 'draw':
+      buildHomeMenu('draw')
       break
     case 'html':
       buildHtmlMenu()
@@ -4569,17 +4584,19 @@ function createShellWindow(): void {
     (kind) =>
       kind === 'whiteboard'
         ? WHITEBOARD_NAME
-        : kind === 'help'
-          ? tm('menuUserGuide')
-          : kind === 'docs'
-            ? tm('untitledDoc')
-            : kind === 'slides'
-              ? tm('untitledDeck')
-              : kind === 'markdown'
-                ? tm('untitledMarkdown')
-                : kind === 'html'
-                  ? tm('untitledHtml')
-                  : tm('untitledSheet'),
+        : kind === 'draw'
+          ? DRAW_NAME
+          : kind === 'help'
+            ? tm('menuUserGuide')
+            : kind === 'docs'
+              ? tm('untitledDoc')
+              : kind === 'slides'
+                ? tm('untitledDeck')
+                : kind === 'markdown'
+                  ? tm('untitledMarkdown')
+                  : kind === 'html'
+                    ? tm('untitledHtml')
+                    : tm('untitledSheet'),
     // the tab strip is interface chrome, so its height follows the scale
     () => currentUiScale,
   )
@@ -4849,6 +4866,7 @@ const OPEN_DIALOG_EXTENSIONS = [
   'html',
   'htm',
   'whiteboard',
+  'draw',
 ]
 
 function notifyUnsupportedFile(filePath: string): void {
@@ -4999,6 +5017,13 @@ function routeDocumentPath(filePath: string, placement?: DocsDropPlacement): boo
     const existing = tabManager.findWhiteboardTabByPath(filePath)
     if (existing) tabManager.activateTab(existing)
     else tabManager.openWhiteboardTab(filePath)
+    return true
+  }
+  if (DRAW_RE.test(filePath)) {
+    recordRecentFile(filePath)
+    const existing = tabManager.findDrawTabByPath(filePath)
+    if (existing) tabManager.activateTab(existing)
+    else tabManager.openDrawTab(filePath)
     return true
   }
   notifyUnsupportedFile(filePath)
@@ -5211,6 +5236,15 @@ function newWhiteboardTab(opts?: NewFileOpts): void {
   try {
     rememberPendingDir('whiteboard', opts)
     tabManager?.openWhiteboardTab(undefined, newFileDir('whiteboard'))
+  } catch (err) {
+    surfaceNewTabError(err)
+  }
+}
+
+function newDrawTab(opts?: NewFileOpts): void {
+  try {
+    rememberPendingDir('draw', opts)
+    tabManager?.openDrawTab(undefined, newFileDir('draw'))
   } catch (err) {
     surfaceNewTabError(err)
   }
@@ -5577,6 +5611,7 @@ function registerHomeIpc(): void {
         { name: tm('filterMarkdown'), extensions: ['md', 'markdown', 'txt', 'json'] },
         { name: tm('filterHtml'), extensions: ['html', 'htm'] },
         { name: WHITEBOARD_NAME, extensions: ['whiteboard'] },
+        { name: DRAW_NAME, extensions: ['draw'] },
       ],
       properties: ['openFile', 'multiSelections'],
     })
@@ -5612,6 +5647,8 @@ function registerHomeIpc(): void {
   ipcMain.handle(HOME_CHANNELS.newWhiteboard, (_event, opts?: NewFileOpts) =>
     newWhiteboardTab(opts),
   )
+
+  ipcMain.handle(HOME_CHANNELS.newDraw, (_event, opts?: NewFileOpts) => newDrawTab(opts))
 
   ipcMain.handle(HOME_CHANNELS.newHtml, (_event, opts?: NewFileOpts) => {
     rememberPendingDir('html', opts)
@@ -6318,6 +6355,7 @@ const TAB_MENU_ICON: Record<TabKind, keyof MenuIconSet> = {
   markdown: 'md',
   html: 'html',
   whiteboard: 'home',
+  draw: 'home',
   help: 'home',
 }
 
@@ -6486,6 +6524,7 @@ function tabMenuActions(): TabMenuActions {
         },
         printHtml: sendHtmlPrintRequest,
         saveWhiteboard: requestWhiteboardSave,
+        saveDraw: requestDrawSave,
       },
       id,
       action,
@@ -6662,6 +6701,7 @@ function registerTabsIpc(): void {
         click: () => newHtmlTab(),
       },
       { label: WHITEBOARD_NAME, click: () => newWhiteboardTab() },
+      { label: DRAW_NAME, click: () => newDrawTab() },
       {
         label: tm('menuNewPdf'),
         icon: menuIcons().pdf,
@@ -6691,7 +6731,21 @@ async function openFileViaDialog(): Promise<void> {
   if (!result.canceled) for (const path of result.filePaths) openDocumentPath(path)
 }
 
-function buildHomeMenu(whiteboard = false): void {
+type MenuDocumentEditor = 'whiteboard' | 'draw'
+
+function buildHomeMenu(editor?: MenuDocumentEditor): void {
+  const requestSave =
+    editor === 'draw'
+      ? requestDrawSave
+      : editor === 'whiteboard'
+        ? requestWhiteboardSave
+        : undefined
+  const activeTarget = () =>
+    editor === 'draw'
+      ? activeEditorTarget('draw', () => tabManager?.activeDrawTab())
+      : editor === 'whiteboard'
+        ? activeEditorTarget('whiteboard', () => tabManager?.activeWhiteboardTab())
+        : undefined
   const labels = appMenuLabels(currentLang())
   // macOS only: the application menu is spelled out so it can carry a
   // Settings entry of our own (role:'appMenu' is a fixed template)
@@ -6718,6 +6772,7 @@ function buildHomeMenu(whiteboard = false): void {
         { label: tm('menuNewMarkdown'), click: () => newMarkdownTab() },
         { label: tm('menuNewHtml'), click: () => newHtmlTab() },
         { label: WHITEBOARD_NAME, click: () => newWhiteboardTab() },
+        { label: DRAW_NAME, click: () => newDrawTab() },
         { label: tm('menuNewPdf'), click: () => void newPdfTab() },
         { type: 'separator' },
         {
@@ -6726,26 +6781,22 @@ function buildHomeMenu(whiteboard = false): void {
           click: () => void openFileViaDialog(),
         },
         { type: 'separator' },
-        ...(whiteboard
+        ...(requestSave
           ? [
               {
                 label: tm('menuSave'),
                 accelerator: 'CmdOrCtrl+S',
                 click: () => {
-                  const target = activeEditorTarget('whiteboard', () =>
-                    tabManager?.activeWhiteboardTab(),
-                  )
-                  if (target) requestWhiteboardSave(target.webContents)
+                  const target = activeTarget()
+                  if (target) requestSave(target.webContents)
                 },
               },
               {
                 label: tm('menuSaveAs'),
                 accelerator: 'CmdOrCtrl+Shift+S',
                 click: () => {
-                  const target = activeEditorTarget('whiteboard', () =>
-                    tabManager?.activeWhiteboardTab(),
-                  )
-                  if (target) requestWhiteboardSave(target.webContents, true)
+                  const target = activeTarget()
+                  if (target) requestSave(target.webContents, true)
                 },
               },
             ]
@@ -7787,6 +7838,22 @@ app.whenReady().then(async () => {
     },
   })
   registerWhiteboardIpc()
+  // draw needs a real origin (genoffice-app://draw) so its draw.io iframe is same-origin.
+  configureDraw({
+    preloadPath: join(DRAW_OUT, 'preload', 'index.js'),
+    rendererFile: join(DRAW_OUT, 'renderer', 'index.html'),
+    rendererUrl: process.env.DRAW_RENDERER_URL ?? 'genoffice-app://draw/index.html',
+    language: currentLang,
+    theme: currentTheme,
+    aiModelSettings: true,
+    defaultDir: defaultSaveDir,
+    saved: (wc, path) => {
+      tabManager?.setTabFileFor(wc.id, path)
+      detachedSetFileFor(wc.id, path)
+      recordRecentFile(path)
+    },
+  })
+  registerDrawIpc()
   // the editors take the ceiling before anything can be opened: the headless
   // export opens documents too
   setDelimitedImportLimit(currentCsvImportLimitMb() * 1024 * 1024)
@@ -7799,6 +7866,7 @@ app.whenReady().then(async () => {
     pdf: join(PDF_OUT, 'renderer'),
     markdown: join(MARKDOWN_OUT, 'renderer'),
     html: join(HTML_OUT, 'renderer'),
+    draw: join(DRAW_OUT, 'renderer'),
     // the manual shares the shell's own renderer bundle (help mode)
     help: join(__dirname, '../renderer'),
   })

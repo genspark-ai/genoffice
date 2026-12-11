@@ -22,6 +22,12 @@ export interface StreamTextOptions {
   extract(raw: string): { text: string; complete?: boolean }
   /** cumulative extracted text; throttle on the caller's side */
   onProgress?(text: string): void
+  /**
+   * The provider is producing output — a content delta, a reasoning delta, or a
+   * tool call. Lets a "connecting" indicator flip once the model starts talking,
+   * including models that stream reasoning before the first content token.
+   */
+  onActivity?(): void
 }
 
 export type StreamTextOutcome =
@@ -85,6 +91,7 @@ export function streamText(opts: StreamTextOptions): Promise<StreamTextOutcome> 
       {
         onDelta: (delta) => {
           if (settled) return
+          opts.onActivity?.()
           raw += delta
           if (raw.length > maxChars) {
             finish(partialOrEmpty('max_tokens', `output exceeded ${maxChars} chars`))
@@ -97,7 +104,14 @@ export function streamText(opts: StreamTextOptions): Promise<StreamTextOutcome> 
             // Ignore progress listener failures so the stream can still settle.
           }
         },
-        onToolCall: () => undefined,
+        onReasoning: () => {
+          if (settled) return
+          opts.onActivity?.()
+        },
+        onToolCall: () => {
+          if (settled) return
+          opts.onActivity?.()
+        },
         onStopReason: (reason) => {
           stopReason = reason
         },

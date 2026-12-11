@@ -306,6 +306,7 @@ function assertModuleTreesPresent() {
     '../markdown/out',
     '../html/out',
     '../whiteboard/out',
+    '../draw/out',
     '../../packages/cli/dist/genoffice.cjs',
     '../../packages/cli/dist/node_modules/jsdom',
   ]) {
@@ -592,6 +593,12 @@ const FILE_ASSOCIATIONS = [
     role: 'Editor',
     mimeType: 'application/x-genoffice-whiteboard',
   },
+  {
+    ext: 'draw',
+    name: 'AI DRAW-IO Document',
+    role: 'Editor',
+    mimeType: 'application/x-genoffice-draw',
+  },
 ]
 
 const config = {
@@ -639,6 +646,7 @@ const config = {
       to: 'modules/html',
     },
     { from: '../whiteboard/out', to: 'modules/whiteboard' },
+    { from: '../draw/out', to: 'modules/draw' },
     // PDF text editing engines: the bundled main resolves these under
     // Resources/wasm when node_modules is absent (apps/pdf/src/main/wasm-path.ts)
     {
