@@ -46,9 +46,10 @@ export function installFormulaPreview(runtime: UniverRuntime): FormulaPreview {
   const interceptor = injector
     .get(SheetInterceptorService)
     .intercept(INTERCEPTOR_POINT.CELL_CONTENT, {
-      // the lowest priority, and the override applies after the rest of the chain,
-      // so number formats or images never redraw over the preview
-      priority: -1,
+      // Outermost: the handler runs the rest of the chain (next) and then
+      // overrides it, so number formats or images never redraw over the
+      // preview. Not -1: Univer's own chain end sits there and does not call next.
+      priority: 10_000,
       effect: InterceptorEffectEnum.Value | InterceptorEffectEnum.Style,
       handler: (cell, location, next) => {
         const out = next(cell)
