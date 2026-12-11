@@ -127,6 +127,18 @@ body.overlay-title-bar .tab-bar-drag-spacer {
    * label gets a real 24px of breathing room (the 9px the other tabs' icons
    * get reads too tight after a word) */
   padding-right: 27px;
+  /* Home never scrolls out of the strip (#2990): it sticks at the strip's
+   * start, opaque, and the other tabs pass under it. The strip's 10px edge
+   * padding is covered by the shadow, so nothing peeks out beside it. */
+  position: sticky;
+  inset-inline-start: 10px;
+  z-index: 2;
+  background: var(--tabstrip-bg);
+  box-shadow: -10px 0 0 0 var(--tabstrip-bg);
+}
+
+.tab-bar:dir(rtl) .tab-item.tab-home {
+  box-shadow: 10px 0 0 0 var(--tabstrip-bg);
 }
 
 /* thin separator between adjacent inactive tabs */
