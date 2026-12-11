@@ -128,6 +128,14 @@ import {
   type FormWidget,
 } from './form-catalog'
 import { ImageEditLayer, imageRectKey } from './ImageEditLayer'
+import { AiRegionLayer } from './AiRegionLayer'
+import {
+  regionDisplayRect,
+  regionNeedsPicture,
+  renderRegionPng,
+  textUnderRect,
+  type AiRegion,
+} from './ai/region'
 import { RedactionLayer } from './RedactionLayer'
 import type { LocalRedaction } from './RedactionLayer'
 import type { LocalImageEdit } from './ImageEditLayer'
@@ -404,6 +412,7 @@ import {
   IconEye,
   IconDrawColor,
   IconHand,
+  IconAiRegion,
   IconLineWidth,
   RbCaret,
   IconSearch,
@@ -1132,7 +1141,15 @@ export default function App() {
     page: number
     lastPage: number
     text: string
+    /** the scope is a region dragged with "Select region for AI" (#3161) */
+    region?: AiRegion
   } | null>(null)
+  /** "Select region for AI" (#3161): the next drag on a page becomes the AI scope */
+  const [aiRegionMode, setAiRegionMode] = useState(false)
+  /** the mouseup that ends a region drag must not clear the region it just set */
+  const regionCommitRef = useRef(false)
+  /** the newest region; a slower text/picture read for an older one is dropped */
+  const regionTokenRef = useRef(0)
   /** Ask-AI popover opened from the markup bar; the anchor rect is captured at open */
   const [askPop, setAskPop] = useState<{ rect: AskAnchorRect; excerpt: string } | null>(null)
   /** Whole-document saved-annotation counts per original page for the AI context.
@@ -2886,8 +2903,45 @@ export default function App() {
     return quads.size > 0 ? quads : null
   }
 
+  /**
+   * A region dragged with "Select region for AI" becomes the AI scope: the text
+   * inside it from the page's text (or OCR) index, and a picture of it when it
+   * holds no text (a scanned area, a figure). The mode ends with the drag.
+   */
+  const commitAiRegion = (origIdx: number, rect: [number, number, number, number]) => {
+    regionCommitRef.current = true
+    window.setTimeout(() => {
+      regionCommitRef.current = false
+    }, 100)
+    setAiRegionMode(false)
+    setSelPopup(null)
+    window.getSelection()?.removeAllRanges()
+    const geom = pageGeom(origIdx)
+    const display = regionDisplayRect(geom, rect)
+    const token = ++regionTokenRef.current
+    setAiSelection({
+      page: origIdx + 1,
+      lastPage: origIdx + 1,
+      text: '',
+      region: { origIdx, rect, display, image: null },
+    })
+    if (aiSidebarEnabled) setAiCollapsed(false)
+    void (async () => {
+      const index = await getSearchIndex()
+      const entry = index?.[origIdx]
+      const text = entry ? textUnderRect(entry, rect) : ''
+      const image =
+        regionNeedsPicture(text) && doc ? await renderRegionPng(doc, origIdx, geom, display) : null
+      if (token !== regionTokenRef.current) return
+      setAiSelection((prev) =>
+        prev?.region?.rect === rect ? { ...prev, text, region: { ...prev.region, image } } : prev,
+      )
+    })()
+  }
+
   /** Mouse released over selected text → show the markup bar centered above the selection box (below if it doesn't fit) */
   const handleMouseUp = () => {
+    if (regionCommitRef.current) return
     // In edit-text mode a drag means "choose the characters to edit" (the click
     // after mouseup opens the editor preselected), not the markup popup — and any
     // previously cached AI scope no longer matches what the user sees
@@ -7124,7 +7178,21 @@ export default function App() {
     currentPage: () => (visList[currentPage - 1] ?? 0) + 1,
     readOnly: () => readOnly,
     ocrText: (origIdx) => ocrPages.get(origIdx)?.entry.text ?? null,
-    selection: () => aiSelection,
+    selection: () =>
+      aiSelection && {
+        page: aiSelection.page,
+        lastPage: aiSelection.lastPage,
+        text: aiSelection.text,
+        ...(aiSelection.region
+          ? {
+              region: {
+                ...aiSelection.region.display,
+                picture: aiSelection.region.image !== null,
+              },
+            }
+          : {}),
+      },
+    regionImage: () => aiSelection?.region?.image ?? null,
     pendingSummary: aiPendingSummary,
     annotationSummary: aiAnnotationSummary,
     annotationsOn: async (origIdx) => {
@@ -7657,6 +7725,7 @@ export default function App() {
     !imagePick &&
     !pendingTextInsert &&
     !pendingStaticFill &&
+    !aiRegionMode &&
     ribbonTab !== 'formDesign'
   useHandPan(scrollRef, handActive)
 
@@ -7796,6 +7865,7 @@ export default function App() {
         else if (pendingSign) setPendingSign(null)
         else if (noteDraft) setNoteDraft(null)
         else if (activeNote) setActiveNote(null)
+        else if (aiRegionMode) setAiRegionMode(false)
         else if (drawTool) setDrawTool(null)
         else if (formMenu) setFormMenu(null)
         else if (formDesignTool) setFormDesignTool(null)
@@ -8427,6 +8497,22 @@ export default function App() {
           </span>
           <span>{t('handTool')}</span>
         </button>
+        {aiSidebarEnabled && (
+          <button
+            className={`rb-big${aiRegionMode ? ' active' : ''}`}
+            data-tip={t('aiRegionToolTip')}
+            aria-pressed={aiRegionMode}
+            onClick={() => {
+              setDrawTool(null)
+              setAiRegionMode((v) => !v)
+            }}
+          >
+            <span className="rb-big-icon">
+              <IconAiRegion />
+            </span>
+            <span>{t('aiRegionTool')}</span>
+          </button>
+        )}
         <button
           className={`rb-big${nightMode ? ' active' : ''}`}
           data-tip={t('nightMode')}
@@ -9877,7 +9963,7 @@ export default function App() {
                 clearLineHover()
                 clearBlockHover()
               }}
-              onMouseUp={drawTool ? undefined : handleMouseUp}
+              onMouseUp={drawTool || aiRegionMode ? undefined : handleMouseUp}
               onClick={(e) => {
                 // Clicking anywhere that isn't an annotation clears the selection
                 // (markup overlays are pointer-transparent; when hit they stopPropagation
@@ -11165,6 +11251,20 @@ export default function App() {
                                 }
                                 onTooSmall={() => showNotice(t('redactHint'))}
                               />
+                              <AiRegionLayer
+                                active={aiRegionMode && !drawTool}
+                                geom={geom}
+                                scale={scale}
+                                pageWidth={size.width}
+                                pageHeight={size.height}
+                                region={
+                                  aiSelection?.region?.origIdx === origIdx
+                                    ? aiSelection.region.rect
+                                    : null
+                                }
+                                label={t('aiRegionTool')}
+                                onCommit={(rect) => commitAiRegion(origIdx, rect)}
+                              />
                               <FormDesignLayer
                                 designing={
                                   ribbonTab === 'formDesign' && !readOnly && !formDesignPreview
@@ -11742,6 +11842,20 @@ export default function App() {
                     {t(hand ? 'handTool' : 'selectTextTool')}
                   </button>
                 ))}
+                {aiSidebarEnabled && (
+                  <button
+                    role="menuitemcheckbox"
+                    aria-checked={aiRegionMode}
+                    onClick={() => {
+                      setDrawTool(null)
+                      setAiRegionMode((v) => !v)
+                      setPageMenu(null)
+                    }}
+                  >
+                    <span className="pdf-page-menu-check">{aiRegionMode ? '✓' : ''}</span>
+                    {t('aiRegionTool')}
+                  </button>
+                )}
               </div>
             )}
             {thumbMenu && (

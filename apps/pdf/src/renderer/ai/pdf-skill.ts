@@ -1,6 +1,7 @@
 import type { AgentSkill } from '@genoffice/agent-core'
 import { AGENT_TOOLS, executePdfTool } from './tools'
 import type { PdfAiDeps } from './tools'
+import { SCOPE_OFF_TOOLS, scopeRefusal } from './selection-scope'
 
 const SYSTEM_PROMPT = `You are GenOffice's PDF assistant, helping the user read, annotate, and organize the currently open PDF document.
 
@@ -49,7 +50,37 @@ const SELECTION_CONTEXT_CHARS = 12_000
 const IMAGE_GEN_OFF_NOTE =
   '\n\nNote: generate_image is currently unavailable (no image provider: signed out of Genspark or cloud tools off, and no media API key in Settings). Do not call or promise it; use image_search for imagery.'
 
+type PdfSelection = NonNullable<ReturnType<PdfAiDeps['selection']>>
+
+const hasScope = (sel: PdfSelection | null): sel is PdfSelection =>
+  !!sel && (sel.text.trim().length > 0 || !!sel.region)
+
+/** where the selection is, and what it holds, as the context states it */
+function selectionLines(sel: PdfSelection, pictureSent: boolean): string[] {
+  const where =
+    sel.lastPage > sel.page ? `on pages ${sel.page}-${sel.lastPage}` : `on page ${sel.page}`
+  const text =
+    sel.text.length > SELECTION_CONTEXT_CHARS
+      ? `${sel.text.slice(0, SELECTION_CONTEXT_CHARS)}…`
+      : sel.text
+  if (!sel.region) return [`The user has selected the following text ${where}:\n"""\n${text}\n"""`]
+  const r = sel.region
+  const box = `x ${Math.round(r.x)}, y ${Math.round(r.y)}, ${Math.round(r.width)} × ${Math.round(r.height)} pt from the page's top-left`
+  const lines = [`The user marked a region ${where} (${box}).`]
+  if (text.trim()) lines.push(`Text inside the region:\n"""\n${text}\n"""`)
+  if (r.picture) {
+    lines.push(
+      pictureSent
+        ? 'The region has no extractable text (a scanned area or a picture); a picture of it is attached to this message.'
+        : 'The region has no extractable text (a scanned area or a picture), and the current model cannot see pictures: say so if the request needs what it shows.',
+    )
+  }
+  return lines
+}
+
 export function createPdfSkill(deps: PdfAiDeps): AgentSkill {
+  /** this run is limited to the selection (set when its context is built) */
+  let scope: { first: number; last: number } | null = null
   return {
     id: 'pdf',
     // live like tools: the off-note overrides the prose that still mentions generate_image
@@ -60,11 +91,29 @@ export function createPdfSkill(deps: PdfAiDeps): AgentSkill {
     },
     // live view: the predicate is re-read before every model request
     get tools() {
-      return deps.imageGenAvailable?.() === false
-        ? AGENT_TOOLS.filter((t) => t.name !== 'generate_image')
-        : AGENT_TOOLS
+      const hidden = new Set<string>(scope ? SCOPE_OFF_TOOLS : [])
+      if (deps.imageGenAvailable?.() === false) hidden.add('generate_image')
+      return hidden.size === 0 ? AGENT_TOOLS : AGENT_TOOLS.filter((t) => !hidden.has(t.name))
     },
     buildContext: () => {
+      const sel = deps.selection()
+      const pictureSent = !!sel?.region && deps.regionPictureSent?.() === true
+      scope =
+        hasScope(sel) && deps.selectionOnly?.() === true
+          ? { first: sel.page, last: sel.lastPage }
+          : null
+      // "Selection only": the selection and where it is, nothing about the rest of the document
+      if (scope && sel) {
+        return [
+          `Selection-only request: the user limited this request to their selection in "${deps.fileName()}" (${deps.pageCount()} pages). The rest of the document is not shown, and only ${
+            scope.last > scope.first ? `pages ${scope.first}-${scope.last}` : `page ${scope.first}`
+          } may be changed. Read other pages only when the request needs them.`,
+          ...(deps.readOnly()
+            ? ['The document is encrypted and read-only; it cannot be modified.']
+            : []),
+          ...selectionLines(sel, pictureSent),
+        ].join('\n')
+      }
       const parts = [
         `Current document: "${deps.fileName()}", ${deps.pageCount()} pages; the user is viewing page ${deps.currentPage()}.`,
       ]
@@ -87,18 +136,12 @@ export function createPdfSkill(deps: PdfAiDeps): AgentSkill {
       if (annots) parts.push(annots)
       const pending = deps.pendingSummary()
       if (pending) parts.push(pending)
-      const sel = deps.selection()
-      if (sel && sel.text.trim()) {
-        const text =
-          sel.text.length > SELECTION_CONTEXT_CHARS
-            ? `${sel.text.slice(0, SELECTION_CONTEXT_CHARS)}…`
-            : sel.text
-        const where =
-          sel.lastPage > sel.page ? `on pages ${sel.page}-${sel.lastPage}` : `on page ${sel.page}`
-        parts.push(`The user has selected the following text ${where}:\n"""\n${text}\n"""`)
-      }
+      if (hasScope(sel)) parts.push(...selectionLines(sel, pictureSent))
       return parts.join('\n')
     },
-    executeTool: (call, signal) => executePdfTool(deps, call, signal),
+    executeTool: (call, signal) => {
+      const refused = scope ? scopeRefusal(call, scope.first, scope.last) : null
+      return refused ?? executePdfTool(deps, call, signal)
+    },
   }
 }

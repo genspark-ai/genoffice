@@ -608,6 +608,12 @@ export function AiPanel({
   }
   const trackChangesRef = useRef(trackChanges)
   trackChangesRef.current = trackChanges
+  /** "Selection only" (#3161): off by default; a send with a selection then carries only that selection */
+  const [selectionOnly, setSelectionOnly] = useState(false)
+  const selectionOnlyRef = useRef(selectionOnly)
+  selectionOnlyRef.current = selectionOnly
+  /** the run about to start is limited to the selection; read by the docs skill as its context is built */
+  const scopedRunRef = useRef(false)
   const commentsAccessRef = useRef(commentsAccess)
   commentsAccessRef.current = commentsAccess
   const hfAccessRef = useRef(hfAccess)
@@ -880,6 +886,7 @@ export function AiPanel({
           () => docExtrasRef.current,
           () => notesAccessRef.current,
           () => mediaAnalysisAvailable(settingsRef.current, gskLoggedInRef.current),
+          () => scopedRunRef.current,
         ),
         createFilesSkill(availableAttachments),
         createSkillsSkill(),
@@ -1056,8 +1063,11 @@ export function AiPanel({
     if (empty) return undefined
     const text = redactTextBetween(redactableDoc(editor), from, to, ' ').replace(/\s+/g, ' ').trim()
     if (!text) return undefined
+    const words = countWords(text)
     return {
-      label: t('aiScopeSelection', { words: countWords(text) }),
+      label: selectionOnlyRef.current
+        ? t('aiScopeOnlyQuote', { words })
+        : t('aiScopeSelection', { words }),
       text: text.length > SCOPE_TEXT_MAX ? `${text.slice(0, SCOPE_TEXT_MAX)}…` : text,
     }
   }
@@ -1214,7 +1224,11 @@ export function AiPanel({
           setBusy(false)
           return
         }
-        return loop.run(await withSkillBodies(instruction, sentSkills), images)
+        const body = await withSkillBodies(instruction, sentSkills)
+        // decided in the same tick the skill builds its context, from the same selection
+        const scopedRun = selectionOnlyRef.current && !editorRef.current.state.selection.empty
+        scopedRunRef.current = scopedRun
+        return loop.run(body, images, scopedRun ? { isolated: true } : undefined)
       })
   }
 
@@ -1849,6 +1863,16 @@ export function AiPanel({
                         </svg>
                       </button>
                     </span>
+                    <button
+                      type="button"
+                      className={`ai-track-btn ai-scope-only-btn${selectionOnly ? ' on' : ''}`}
+                      onClick={() => setSelectionOnly((v) => !v)}
+                      aria-pressed={selectionOnly}
+                      data-tip={t(selectionOnly ? 'aiScopeOnlyOnTitle' : 'aiScopeOnlyOffTitle')}
+                    >
+                      <span className="ai-track-dot" aria-hidden />
+                      <span className="ai-track-label">{t('aiScopeOnly')}</span>
+                    </button>
                     {scopePreviewOpen && (
                       <div className="ai-scope-preview">
                         {selectionText.length > 400

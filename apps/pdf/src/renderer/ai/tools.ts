@@ -1,4 +1,5 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
+import { textUnderRect } from './region'
 import type { AgentToolCall, AgentToolDef, ToolExecution } from '@genoffice/agent-core'
 import type { OutlineNode } from '../OutlinePanel'
 import type { PageEntry, SearchIndex } from '../search'
@@ -72,7 +73,27 @@ export interface PdfAiDeps {
   ocrText(origIdx: number): string | null
   /** Text selection cached at mouseup (native DOM selections collapse when focus moves
       into the panel); page..lastPage is the original-page span it covers */
-  selection(): { page: number; lastPage: number; text: string } | null
+  selection(): {
+    page: number
+    lastPage: number
+    text: string
+    /** set when the scope is a dragged region (#3161) rather than a text selection */
+    region?: {
+      /** points from the page's top-left as displayed */
+      x: number
+      y: number
+      width: number
+      height: number
+      /** a picture of the region exists (it holds no extractable text) */
+      picture: boolean
+    }
+  } | null
+  /** the run about to start is limited to the selection ("Selection only", #3161) */
+  selectionOnly?(): boolean
+  /** this run's message carries the region's picture (a vision model, a picture region) */
+  regionPictureSent?(): boolean
+  /** PNG (base64) of the region in scope, when it holds no text; null otherwise */
+  regionImage?(): string | null
   /** One-line summary of this session's unsaved pending edits; '' when none */
   pendingSummary(): string
   outline(): OutlineNode[] | null
@@ -1394,22 +1415,6 @@ const hexToRgb01 = (raw: unknown): [number, number, number] | undefined | null =
 
 const fmtNoteDate = (ms: number | null): string =>
   ms === null ? '' : ` (${new Date(ms).toISOString().slice(0, 10)})`
-
-/** Page text covered by a markup rect, best-effort via the search index */
-function textUnderRect(entry: PageEntry, rect: readonly [number, number, number, number]): string {
-  const [x1, y1, x2, y2] = rect
-  let out = ''
-  for (const it of entry.items) {
-    const yOverlap = Math.min(y2, it.y + it.h) - Math.max(y1, it.y)
-    if (yOverlap < it.h * 0.5) continue
-    const lo = Math.max(0, Math.min(1, (x1 - it.x) / (it.w || 1)))
-    const hi = Math.max(0, Math.min(1, (x2 - it.x) / (it.w || 1)))
-    if (hi <= lo) continue
-    const len = it.end - it.start
-    out += entry.text.slice(it.start + Math.round(len * lo), it.start + Math.round(len * hi))
-  }
-  return out.replace(/\s+/g, ' ').trim()
-}
 
 async function readAnnotations(
   deps: PdfAiDeps,

@@ -11187,7 +11187,21 @@ body.docs-crop-active
 }
 
 .ai-scope-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
   margin-bottom: 7px;
+}
+
+/* the chip's preview takes its own line under the chip and the Selection only pill */
+.ai-scope-row .ai-scope-preview {
+  flex-basis: 100%;
+}
+
+/* "Selection only" (#3161): the track-changes pill, sized to sit beside the chip */
+.ai-scope-only-btn {
+  height: 22px;
 }
 
 .ai-scope-hint .ai-scope-label,

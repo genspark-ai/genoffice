@@ -20,6 +20,12 @@ export const ko = {
   aiScopeSelection: '선택됨: {words}자',
   aiScopeSelectionTip: '다시 쓰기류 지시는 기본적으로 선택 영역에만 적용됩니다. 클릭하여 미리 보기',
   aiScopeClearTitle: '선택 범위 해제',
+  aiScopeOnly: '선택 영역만',
+  aiScopeOnlyOnTitle:
+    '선택 영역만 켜짐: 선택한 내용만 보내며 문서의 나머지 부분과 이전 메시지는 보내지 않고, 선택한 부분만 변경할 수 있습니다',
+  aiScopeOnlyOffTitle:
+    '선택한 내용만 보내기: 문서의 나머지 부분과 이전 메시지는 제외하고, 변경은 선택 영역 안에서만 합니다',
+  aiScopeOnlyQuote: '선택 영역만: {words}단어',
   aiAskBtn: 'AI 수정 요청',
   aiAskTitle: '선택 영역에 대한 수정 요청',
   aiAskEditTitle: '이 수정 지시 편집',
@@ -153,6 +159,7 @@ export const ko = {
   aiPartialAdopt: '사용',
   aiPartialDiscard: '버리기',
   aiSumProtectedBlocked: '적용되지 않음: 편집 가능한 영역 외에는 문서가 보호되어 있습니다',
+  aiSumScopeBlocked: '적용 안 됨: 선택 영역 밖',
   aiSumInsertedBlocks: '블록 {count}개 삽입',
   aiSumCreateDocument: '새 문서 만들기',
   aiSumCreatedDocument: '{name} 생성됨',

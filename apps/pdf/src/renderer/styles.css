@@ -39,6 +39,9 @@
   --pdf-redaction-stripe-dark: rgba(0, 0, 0, 0.72);
   --pdf-redaction-stripe-light: rgba(58, 58, 58, 0.78);
   --pdf-redaction-border: #d93333;
+  /* "Select region for AI" (#3161): the dragged region on the page */
+  --pdf-ai-region-border: #2b66ff;
+  --pdf-ai-region-fill: rgb(43 102 255 / 8%);
   --pdf-form-border: rgb(60 120 216 / 55%);
   --pdf-form-bg: rgb(235 243 255 / 55%);
   --pdf-form-text: #222;
@@ -2237,6 +2240,26 @@ button {
   top: 0;
   z-index: 5;
   overflow: visible;
+}
+
+.pdf-ai-region-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 7;
+  overflow: visible;
+}
+
+.pdf-ai-region-layer.active {
+  cursor: crosshair;
+}
+
+.pdf-ai-region-mark {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1.5px dashed var(--pdf-ai-region-border);
+  background: var(--pdf-ai-region-fill);
+  pointer-events: none;
 }
 
 .pdf-formdesign-layer {
@@ -4786,7 +4809,53 @@ button {
 /* ---- selection scope chip in the AI composer header (same look as docs/markdown) ---- */
 
 .ai-scope-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
   margin-bottom: 7px;
+}
+
+.ai-scope-row .ai-scope-preview {
+  flex-basis: 100%;
+}
+
+/* "Selection only" pill beside the scope chip (#3161): quiet when off, accent-tinted when on */
+.ai-scope-only-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-30);
+  background: none;
+  color: var(--color-text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ai-scope-only-btn:hover {
+  background: var(--color-bg-subtle);
+  color: var(--color-text-primary);
+}
+
+.ai-scope-only-btn .ai-scope-only-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-border-strong);
+}
+
+.ai-scope-only-btn.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.ai-scope-only-btn.on .ai-scope-only-dot {
+  background: currentColor;
 }
 
 .ai-scope-hint {
