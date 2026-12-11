@@ -509,6 +509,7 @@ import { handleRemoveNotePicture } from './note-picture-actions'
 import { installFormulaNullResultFix } from './formula-null-result'
 import { installNumberSeparators } from './number-separators-runtime'
 import { installLeadingSignFormula } from './leading-sign-formula-runtime'
+import { installGraphemeDelete } from './delete-grapheme'
 import { installNumberFormatFix } from './numfmt-fix'
 import { installIfsEmptySetFix } from './ifs-empty-set'
 import { installExcel365Aggregators } from './excel-365-aggregators'
@@ -2573,6 +2574,8 @@ export function App({
     // the region's notation; the model stays canonical.
     const numberSeparatorsDisposable = installNumberSeparators(runtime)
     const leadingSignFormulaDisposable = installLeadingSignFormula(runtime)
+    // Backspace/Delete remove one character in connected scripts too (#3166)
+    const graphemeDeleteDisposable = installGraphemeDelete(runtime)
     const errorAlignDisposable = installErrorValueAlignment(runtime)
     // CELL("filename") resolves the session's on-disk path; converted
     // imports (needsSaveAs) count as never-saved, like Excel.
@@ -4180,6 +4183,7 @@ export function App({
       formulaTextDisposable.dispose()
       numberSeparatorsDisposable.dispose()
       leadingSignFormulaDisposable.dispose()
+      graphemeDeleteDisposable.dispose()
       formulaBarAutosizeDisposable.dispose()
       formulaBarSurfaceDisposable.dispose()
       fxButtonDisposable.dispose()
