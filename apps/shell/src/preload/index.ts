@@ -473,6 +473,13 @@ const homeApi: HomeApi = {
     if (typeof on !== 'boolean') throw new Error('Invalid tab sleep setting.')
     await ipcRenderer.invoke(HOME_CHANNELS.setTabSleepEnabled, on)
   },
+  async getStayOnHome() {
+    return (await ipcRenderer.invoke(HOME_CHANNELS.getStayOnHome)) === true
+  },
+  async setStayOnHome(on) {
+    if (typeof on !== 'boolean') throw new Error('Invalid stay-on-Home setting.')
+    await ipcRenderer.invoke(HOME_CHANNELS.setStayOnHome, on)
+  },
   async getRestoreLastSession() {
     const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.getRestoreLastSession)
     return result === true

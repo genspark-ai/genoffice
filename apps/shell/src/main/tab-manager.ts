@@ -494,6 +494,31 @@ export class TabManager {
     return id
   }
 
+  /**
+   * Add a tab for `filePath` without showing it (Home's "Stay on Home when
+   * opening a document", genoffice#2990): it waits dormant, with no renderer,
+   * and loads when it is first shown, the way a tab woken from sleep does.
+   */
+  addBackgroundTab(kind: TabKind, filePath: string): string {
+    const id = `t${this.nextId++}`
+    this.tabs.push({
+      id,
+      kind,
+      view: null,
+      dormant: true,
+      title: basename(filePath),
+      filePath,
+      lastActiveAt: Date.now(),
+    })
+    this.onChanged()
+    return id
+  }
+
+  /** Home is the tab on screen */
+  homeIsActive(): boolean {
+    return this.activeId === HOME_ID
+  }
+
   /** Remount the tab's renderer so it re-reads its file from disk (View > Reload). */
   reloadTab(id: string): void {
     const tab = this.tabs.find((t) => t.id === id)

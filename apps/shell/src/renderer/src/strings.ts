@@ -236,6 +236,8 @@ export const strings = {
     setTabSleep: '休眠不活跃的标签页',
     setTabSleepDesc:
       '标签页多到一定数量后，长时间没有查看的会释放内存；回到它时会重新打开文件。有未保存修改或已固定的标签页不会休眠。',
+    setStayOnHome: '从首页打开文档时留在首页',
+    setStayOnHomeDesc: '从首页打开的文档在后台加入标签页，不切换过去；点击标签页时才加载。',
     tabSleeping: '已休眠',
     setAutoSave: '所有文档自动保存',
     setAutoSaveDesc: '在每个编辑器中默认开启自动保存，仍可在单个窗口中关闭。',
@@ -802,6 +804,9 @@ export const strings = {
     setTabSleep: 'Sleep inactive tabs',
     setTabSleepDesc:
       'Once many tabs are open, ones you have not looked at for a while release their memory and reopen their file when you return. Tabs with unsaved changes or pinned tabs never sleep.',
+    setStayOnHome: 'Stay on Home when opening a document',
+    setStayOnHomeDesc:
+      'Documents opened from Home are added as tabs in the background instead of switching to them; each loads when you click its tab.',
     tabSleeping: 'Sleeping',
     setAutoSave: 'Auto-save all documents',
     setAutoSaveDesc:
@@ -1383,6 +1388,9 @@ export const strings = {
     setTabSleep: 'Tạm ngủ các thẻ không hoạt động',
     setTabSleepDesc:
       'Khi mở nhiều thẻ, những thẻ lâu không xem sẽ giải phóng bộ nhớ và mở lại tệp khi bạn quay lại. Thẻ có thay đổi chưa lưu hoặc đã ghim sẽ không ngủ.',
+    setStayOnHome: 'Ở lại Trang chủ khi mở tài liệu',
+    setStayOnHomeDesc:
+      'Tài liệu mở từ Trang chủ được thêm thành tab ở chế độ nền thay vì chuyển sang; mỗi tab tải khi bạn nhấp vào.',
     tabSleeping: 'Đang ngủ',
     setAutoSave: 'Tự động lưu tất cả tài liệu',
     setAutoSaveDesc:
@@ -1970,6 +1978,9 @@ export const strings = {
     setTabSleep: 'Etkin olmayan sekmeleri uyut',
     setTabSleepDesc:
       'Çok sayıda sekme açıkken bir süredir bakmadıklarınız belleklerini serbest bırakır ve geri döndüğünüzde dosyalarını yeniden açar. Kaydedilmemiş değişiklikleri olan veya sabitlenmiş sekmeler hiçbir zaman uyumaz.',
+    setStayOnHome: 'Belge açarken Ana sayfada kal',
+    setStayOnHomeDesc:
+      'Ana sayfadan açılan belgeler, sekmelerine geçilmeden arka planda sekme olarak eklenir; her biri sekmesine tıkladığınızda yüklenir.',
     tabSleeping: 'Uyuyor',
     setAutoSave: 'Tüm belgeleri otomatik kaydet',
     setAutoSaveDesc:
@@ -2564,6 +2575,9 @@ export const strings = {
     setTabSleep: 'Inaktív lapok elaltatása',
     setTabSleepDesc:
       'Ha már sok lap van megnyitva, azok, amelyeket egy ideje nem néztél meg, felszabadítják a memóriájukat, és visszatéréskor újra betöltik a fájljukat. A mentetlen módosításokat tartalmazó lapok és a rögzített lapok soha nem kerülnek alvó állapotba.',
+    setStayOnHome: 'Kezdőlapon maradás dokumentum megnyitásakor',
+    setStayOnHomeDesc:
+      'A Kezdőlapról megnyitott dokumentumok a háttérben új lapként nyílnak meg, nem vált át rájuk; mindegyik akkor töltődik be, amikor a lapjára kattint.',
     tabSleeping: 'Alvó',
     setAutoSave: 'Összes dokumentum automatikus mentése',
     setAutoSaveDesc:
@@ -3167,6 +3181,9 @@ export const strings = {
     setTabSleep: '非アクティブなタブをスリープ',
     setTabSleepDesc:
       '多くのタブを開いているとき、しばらく見ていないタブはメモリを解放し、戻ったときにファイルを再度開きます。未保存の変更があるタブやピン留めしたタブはスリープしません。',
+    setStayOnHome: '文書を開いてもホームに留まる',
+    setStayOnHomeDesc:
+      'ホームから開いた文書は、切り替えずにバックグラウンドでタブとして追加され、タブをクリックしたときに読み込まれます。',
     tabSleeping: 'スリープ中',
     setAutoSave: 'すべてのドキュメントを自動保存',
     setAutoSaveDesc:
@@ -3759,6 +3776,9 @@ export const strings = {
     setTabSleep: '비활성 탭 절전',
     setTabSleepDesc:
       '탭이 많이 열려 있으면 한동안 보지 않은 탭은 메모리를 해제하고 돌아올 때 파일을 다시 엽니다. 저장하지 않은 변경이 있거나 고정된 탭은 절전되지 않습니다.',
+    setStayOnHome: '문서를 열 때 홈에 머무르기',
+    setStayOnHomeDesc:
+      '홈에서 연 문서는 전환하지 않고 백그라운드 탭으로 추가되며, 탭을 클릭하면 불러옵니다.',
     tabSleeping: '절전 중',
     setAutoSave: '모든 문서 자동 저장',
     setAutoSaveDesc: '모든 편집기에서 자동 저장을 기본으로 켭니다. 개별 창에서는 끌 수 있습니다.',
@@ -4353,6 +4373,9 @@ export const strings = {
     setTabSleep: 'Mettre en veille les onglets inactifs',
     setTabSleepDesc:
       'Lorsque de nombreux onglets sont ouverts, ceux que vous n’avez pas consultés depuis un moment libèrent leur mémoire et rouvrent leur fichier à votre retour. Les onglets avec des modifications non enregistrées ou épinglés ne sont jamais mis en veille.',
+    setStayOnHome: 'Rester sur l’accueil à l’ouverture d’un document',
+    setStayOnHomeDesc:
+      'Les documents ouverts depuis l’accueil sont ajoutés en onglets en arrière-plan, sans y basculer ; chacun se charge quand vous cliquez sur son onglet.',
     tabSleeping: 'En veille',
     setAutoSave: 'Enregistrer automatiquement tous les documents',
     setAutoSaveDesc:
@@ -4964,6 +4987,9 @@ export const strings = {
     setTabSleep: 'Inaktive Tabs schlafen legen',
     setTabSleepDesc:
       'Sind viele Tabs offen, geben länger nicht angesehene ihren Speicher frei und öffnen ihre Datei bei der Rückkehr neu. Tabs mit ungespeicherten Änderungen oder angeheftete Tabs schlafen nie.',
+    setStayOnHome: 'Beim Öffnen eines Dokuments auf der Startseite bleiben',
+    setStayOnHomeDesc:
+      'Von der Startseite geöffnete Dokumente werden im Hintergrund als Tabs hinzugefügt, ohne zu ihnen zu wechseln; jedes lädt, wenn Sie auf seinen Tab klicken.',
     tabSleeping: 'Schläft',
     setAutoSave: 'Alle Dokumente automatisch speichern',
     setAutoSaveDesc:
@@ -5567,6 +5593,9 @@ export const strings = {
     setTabSleep: 'Suspender pestañas inactivas',
     setTabSleepDesc:
       'Con muchas pestañas abiertas, las que no has mirado durante un tiempo liberan su memoria y vuelven a abrir el archivo al regresar. Las pestañas con cambios sin guardar o fijadas nunca se suspenden.',
+    setStayOnHome: 'Quedarse en Inicio al abrir un documento',
+    setStayOnHomeDesc:
+      'Los documentos abiertos desde Inicio se añaden como pestañas en segundo plano sin cambiar a ellas; cada uno se carga al hacer clic en su pestaña.',
     tabSleeping: 'Suspendida',
     setAutoSave: 'Guardar automáticamente todos los documentos',
     setAutoSaveDesc:
@@ -6162,6 +6191,9 @@ export const strings = {
     setTabSleep: 'พักแท็บที่ไม่ได้ใช้งาน',
     setTabSleepDesc:
       'เมื่อเปิดแท็บจำนวนมาก แท็บที่ไม่ได้ดูสักพักจะคืนหน่วยความจำและเปิดไฟล์ใหม่เมื่อคุณกลับมา แท็บที่มีการเปลี่ยนแปลงที่ยังไม่บันทึกหรือปักหมุดไว้จะไม่พัก',
+    setStayOnHome: 'อยู่ที่หน้าแรกเมื่อเปิดเอกสาร',
+    setStayOnHomeDesc:
+      'เอกสารที่เปิดจากหน้าแรกจะถูกเพิ่มเป็นแท็บในเบื้องหลังโดยไม่สลับไป แต่ละแท็บจะโหลดเมื่อคุณคลิก',
     tabSleeping: 'พักอยู่',
     setAutoSave: 'บันทึกอัตโนมัติทุกเอกสาร',
     setAutoSaveDesc: 'เปิดบันทึกอัตโนมัติเป็นค่าเริ่มต้นในทุกตัวแก้ไข คุณยังปิดได้ในแต่ละหน้าต่าง',
@@ -6749,6 +6781,9 @@ export const strings = {
     setTabSleep: 'Tidurkan tab tidak aktif',
     setTabSleepDesc:
       'Saat banyak tab terbuka, tab yang lama tidak dilihat melepaskan memorinya dan membuka kembali berkasnya saat Anda kembali. Tab dengan perubahan belum disimpan atau yang disematkan tidak pernah tidur.',
+    setStayOnHome: 'Tetap di Beranda saat membuka dokumen',
+    setStayOnHomeDesc:
+      'Dokumen yang dibuka dari Beranda ditambahkan sebagai tab di latar belakang tanpa beralih ke sana; masing-masing dimuat saat Anda mengeklik tabnya.',
     tabSleeping: 'Tidur',
     setAutoSave: 'Simpan otomatis semua dokumen',
     setAutoSaveDesc:
@@ -7342,6 +7377,9 @@ export const strings = {
     setTabSleep: 'Усыплять неактивные вкладки',
     setTabSleepDesc:
       'Когда открыто много вкладок, давно не просматриваемые освобождают память и заново открывают файл при возврате. Вкладки с несохранёнными изменениями и закреплённые не усыпляются.',
+    setStayOnHome: 'Оставаться на главной при открытии документа',
+    setStayOnHomeDesc:
+      'Документы, открытые с главной, добавляются как вкладки в фоне без переключения на них; каждая загружается при щелчке по её вкладке.',
     tabSleeping: 'Спит',
     setAutoSave: 'Автосохранение всех документов',
     setAutoSaveDesc:
@@ -7936,6 +7974,9 @@ export const strings = {
     setTabSleep: 'إسبات علامات التبويب غير النشطة',
     setTabSleepDesc:
       'عند فتح علامات تبويب كثيرة، تحرّر التي لم تطّلع عليها منذ فترة ذاكرتها وتعيد فتح ملفها عند عودتك. علامات التبويب ذات التغييرات غير المحفوظة أو المثبّتة لا تُسبَت أبدًا.',
+    setStayOnHome: 'البقاء في الصفحة الرئيسية عند فتح مستند',
+    setStayOnHomeDesc:
+      'تُضاف المستندات المفتوحة من الصفحة الرئيسية كعلامات تبويب في الخلفية دون الانتقال إليها، ويُحمَّل كل منها عند النقر على علامة تبويبه.',
     tabSleeping: 'في وضع الإسبات',
     setAutoSave: 'حفظ جميع المستندات تلقائيًا',
     setAutoSaveDesc:
@@ -8520,6 +8561,9 @@ export const strings = {
     setTabSleep: 'Suspender guias inativas',
     setTabSleepDesc:
       'As guias que você não acessa há algum tempo liberam memória e reabrem o arquivo quando você volta. Guias fixadas ou com alterações não salvas nunca são suspensas.',
+    setStayOnHome: 'Ficar no Início ao abrir um documento',
+    setStayOnHomeDesc:
+      'Os documentos abertos a partir do Início são adicionados como abas em segundo plano, sem mudar para elas; cada um carrega quando você clica na aba.',
     tabSleeping: 'Suspenso',
     setAutoSave: 'Salvar automaticamente todos os documentos',
     setAutoSaveDesc:
@@ -9112,6 +9156,9 @@ export const strings = {
     setTabSleep: 'Sospendi le schede inattive',
     setTabSleepDesc:
       'Con molte schede aperte, quelle che non guardi da un po’ liberano la memoria e riaprono il file al tuo ritorno. Le schede con modifiche non salvate o fissate non vengono mai sospese.',
+    setStayOnHome: 'Resta nella Home all’apertura di un documento',
+    setStayOnHomeDesc:
+      'I documenti aperti dalla Home vengono aggiunti come schede in background senza passarvi; ognuno si carica quando fai clic sulla sua scheda.',
     tabSleeping: 'Sospesa',
     setAutoSave: 'Salva automaticamente tutti i documenti',
     setAutoSaveDesc:
@@ -9703,6 +9750,9 @@ export const strings = {
     setTabSleep: 'Usypiaj nieaktywne karty',
     setTabSleepDesc:
       'Gdy otwartych jest wiele kart, te dawno nieoglądane zwalniają pamięć i ponownie otwierają plik po powrocie. Karty z niezapisanymi zmianami lub przypięte nigdy nie są usypiane.',
+    setStayOnHome: 'Pozostań na stronie głównej przy otwieraniu dokumentu',
+    setStayOnHomeDesc:
+      'Dokumenty otwierane ze strony głównej są dodawane jako karty w tle bez przełączania na nie; każdy wczytuje się po kliknięciu jego karty.',
     tabSleeping: 'Uśpiona',
     setAutoSave: 'Automatycznie zapisuj wszystkie dokumenty',
     setAutoSaveDesc:
@@ -10514,6 +10564,9 @@ export const strings = {
     setTabSleep: 'Uspávat neaktivní karty',
     setTabSleepDesc:
       'Když je otevřeno mnoho karet, ty dlouho nezobrazené uvolní paměť a při návratu znovu otevřou soubor. Karty s neuloženými změnami nebo připnuté se nikdy neuspí.',
+    setStayOnHome: 'Při otevírání dokumentu zůstat na Domů',
+    setStayOnHomeDesc:
+      'Dokumenty otevřené z Domů se přidají jako karty na pozadí, aniž by se na ně přepnulo; každý se načte, až kliknete na jeho kartu.',
     tabSleeping: 'Uspaná',
     setAutoSave: 'Automaticky ukládat všechny dokumenty',
     setAutoSaveDesc:
@@ -10874,6 +10927,9 @@ export const strings = {
     setTabSleep: 'Inactieve tabbladen laten slapen',
     setTabSleepDesc:
       'Als er veel tabbladen open zijn, geven tabbladen die u een tijd niet hebt bekeken hun geheugen vrij en openen ze het bestand opnieuw als u terugkeert. Tabbladen met niet-opgeslagen wijzigingen of vastgemaakte tabbladen slapen nooit.',
+    setStayOnHome: 'Op Start blijven bij het openen van een document',
+    setStayOnHomeDesc:
+      'Documenten die vanaf Start worden geopend, worden op de achtergrond als tabbladen toegevoegd zonder ernaar over te schakelen; elk laadt zodra je op het tabblad klikt.',
     tabSleeping: 'Slaapt',
     setAutoSave: 'Alle documenten automatisch opslaan',
     setAutoSaveDesc:
@@ -11462,6 +11518,9 @@ export const strings = {
     setTabSleep: 'Tidurkan tab tidak aktif',
     setTabSleepDesc:
       'Apabila banyak tab dibuka, tab yang lama tidak dilihat melepaskan memorinya dan membuka semula failnya apabila anda kembali. Tab dengan perubahan belum disimpan atau yang disemat tidak akan tidur.',
+    setStayOnHome: 'Kekal di Laman Utama semasa membuka dokumen',
+    setStayOnHomeDesc:
+      'Dokumen yang dibuka dari Laman Utama ditambah sebagai tab di latar belakang tanpa beralih kepadanya; setiap satu dimuatkan apabila anda mengklik tabnya.',
     tabSleeping: 'Tidur',
     setAutoSave: 'Simpan automatik semua dokumen',
     setAutoSaveDesc:
@@ -12047,6 +12106,9 @@ export const strings = {
     setTabSleep: 'השהה כרטיסיות לא פעילות',
     setTabSleepDesc:
       'כשפתוחות כרטיסיות רבות, כרטיסיות שלא נצפו זמן מה משחררות את הזיכרון ופותחות מחדש את הקובץ כשחוזרים אליהן. כרטיסיות עם שינויים שלא נשמרו או מוצמדות לעולם לא מושהות.',
+    setStayOnHome: 'להישאר בדף הבית בעת פתיחת מסמך',
+    setStayOnHomeDesc:
+      'מסמכים שנפתחים מדף הבית נוספים כלשוניות ברקע בלי לעבור אליהם; כל אחד נטען כשלוחצים על הלשונית שלו.',
     tabSleeping: 'מושהית',
     setAutoSave: 'שמירה אוטומטית של כל המסמכים',
     setAutoSaveDesc: 'מפעיל שמירה אוטומטית כברירת מחדל בכל עורך. עדיין אפשר לכבות אותה בחלון בודד.',
@@ -12623,6 +12685,9 @@ export const strings = {
     setTabSleep: 'निष्क्रिय टैब को सुलाएँ',
     setTabSleepDesc:
       'कई टैब खुले होने पर, जिन्हें आपने कुछ समय से नहीं देखा वे मेमोरी छोड़ देते हैं और लौटने पर फ़ाइल फिर खोलते हैं। बिना सहेजे बदलाव वाले या पिन किए गए टैब कभी नहीं सोते।',
+    setStayOnHome: 'दस्तावेज़ खोलते समय होम पर ही रहें',
+    setStayOnHomeDesc:
+      'होम से खोले गए दस्तावेज़ उन पर स्विच किए बिना पृष्ठभूमि में टैब के रूप में जोड़े जाते हैं; हर एक उसके टैब पर क्लिक करने पर लोड होता है।',
     tabSleeping: 'सो रहा है',
     setAutoSave: 'सभी दस्तावेज़ स्वतः सहेजें',
     setAutoSaveDesc:
@@ -13197,6 +13262,8 @@ export const strings = {
     setTabSleep: '休眠閒置的標籤頁',
     setTabSleepDesc:
       '開啟的標籤頁多到一定數量後，長時間未查看的會釋放記憶體；回到它時會重新開啟檔案。有未儲存變更或已釘選的標籤頁不會休眠。',
+    setStayOnHome: '從首頁開啟文件時留在首頁',
+    setStayOnHomeDesc: '從首頁開啟的文件在背景加入分頁，不切換過去；點選分頁時才載入。',
     tabSleeping: '已休眠',
     setAutoSave: '所有文件自動儲存',
     setAutoSaveDesc: '在每個編輯器中預設開啟自動儲存，仍可在單一視窗中關閉。',

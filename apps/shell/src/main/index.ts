@@ -780,6 +780,13 @@ function currentMcpSettings(): McpSettings {
 
 let cachedTabSleepEnabled: boolean | null = null
 
+/** "Stay on Home when opening a document" (#2990); off unless turned on */
+let cachedStayOnHome: boolean | null = null
+function stayOnHomeEnabled(): boolean {
+  cachedStayOnHome ??= readAppSettings(APP_SETTINGS_PATH()).stayOnHomeWhenOpening === true
+  return cachedStayOnHome
+}
+
 function tabSleepEnabled(): boolean {
   cachedTabSleepEnabled ??= readAppSettings(APP_SETTINGS_PATH()).tabSleepEnabled !== false
   return cachedTabSleepEnabled
@@ -4900,8 +4907,12 @@ function registerDroppedFilesIpc(): void {
 }
 
 /** the single router: extension decides which module owns the file; false = nothing opened */
-function openDocumentPath(filePath: string, placement?: DocsDropPlacement): boolean {
-  const opened = routeDocumentPath(filePath, placement)
+function openDocumentPath(
+  filePath: string,
+  placement?: DocsDropPlacement,
+  background = false,
+): boolean {
+  const opened = routeDocumentPath(filePath, placement, background)
   if (opened) {
     recordStarPromptDocOpen()
     // extension only — never the file name or path
@@ -4935,7 +4946,12 @@ interface DocsDropPlacement {
   afterTabId: string
 }
 
-function routeDocumentPath(filePath: string, placement?: DocsDropPlacement): boolean {
+function routeDocumentPath(
+  filePath: string,
+  placement?: DocsDropPlacement,
+  /** add the tab without showing it; an already open one stays where it is (#2990) */
+  background = false,
+): boolean {
   if (!existsSync(filePath)) return false
   // a detached editor window already shows this file — focus it, never a second copy
   if (focusDetachedByPath(filePath)) return true
@@ -4943,7 +4959,9 @@ function routeDocumentPath(filePath: string, placement?: DocsDropPlacement): boo
   if (DOCX_RE.test(filePath)) {
     recordRecentFile(filePath)
     const existing = tabManager.findDocsTabByPath(filePath)
-    if (existing) tabManager.activateTab(existing)
+    if (existing) {
+      if (!background) tabManager.activateTab(existing)
+    } else if (background) tabManager.addBackgroundTab('docs', filePath)
     else {
       const newTabId = tabManager.openDocsTab(filePath, placement)
       // Advance only for new tabs so existing files keep their positions.
@@ -4955,7 +4973,9 @@ function routeDocumentPath(filePath: string, placement?: DocsDropPlacement): boo
     recordRecentFile(filePath)
     const existing = tabManager.findSheetsTabByPath(filePath)
     if (existing) {
-      tabManager.activateTab(existing)
+      if (!background) tabManager.activateTab(existing)
+    } else if (background) {
+      tabManager.addBackgroundTab('sheets', filePath)
     } else {
       tabManager.openSheetsTab(filePath)
       startQueuedWorkbookNudge()
@@ -4966,7 +4986,9 @@ function routeDocumentPath(filePath: string, placement?: DocsDropPlacement): boo
     recordRecentFile(filePath)
     const existing = tabManager.findSlidesTabByPath(filePath)
     if (existing) {
-      tabManager.activateTab(existing)
+      if (!background) tabManager.activateTab(existing)
+    } else if (background) {
+      tabManager.addBackgroundTab('slides', filePath)
     } else {
       // For a new tab the path goes through the pending queue; the renderer consumes it after mounting
       tabManager.openSlidesTab(filePath)
@@ -4976,28 +4998,36 @@ function routeDocumentPath(filePath: string, placement?: DocsDropPlacement): boo
   if (PDF_RE.test(filePath)) {
     recordRecentFile(filePath)
     const existing = tabManager.findPdfTabByPath(filePath)
-    if (existing) tabManager.activateTab(existing)
+    if (existing) {
+      if (!background) tabManager.activateTab(existing)
+    } else if (background) tabManager.addBackgroundTab('pdf', filePath)
     else tabManager.openPdfTab(filePath)
     return true
   }
   if (TEXT_RE.test(filePath)) {
     recordRecentFile(filePath)
     const existing = tabManager.findMarkdownTabByPath(filePath)
-    if (existing) tabManager.activateTab(existing)
+    if (existing) {
+      if (!background) tabManager.activateTab(existing)
+    } else if (background) tabManager.addBackgroundTab('markdown', filePath)
     else tabManager.openMarkdownTab(filePath)
     return true
   }
   if (HTML_RE.test(filePath)) {
     recordRecentFile(filePath)
     const existing = tabManager.findHtmlTabByPath(filePath)
-    if (existing) tabManager.activateTab(existing)
+    if (existing) {
+      if (!background) tabManager.activateTab(existing)
+    } else if (background) tabManager.addBackgroundTab('html', filePath)
     else tabManager.openHtmlTab(filePath)
     return true
   }
   if (WHITEBOARD_RE.test(filePath)) {
     recordRecentFile(filePath)
     const existing = tabManager.findWhiteboardTabByPath(filePath)
-    if (existing) tabManager.activateTab(existing)
+    if (existing) {
+      if (!background) tabManager.activateTab(existing)
+    } else if (background) tabManager.addBackgroundTab('whiteboard', filePath)
     else tabManager.openWhiteboardTab(filePath)
     return true
   }
@@ -5553,7 +5583,13 @@ function registerHomeIpc(): void {
     // no grant here: opening is its own authority, and a grant to the calling
     // view would let any view read anything beside a folder root or a recent
     // through files:read without ever opening it
-    const opened = openDocumentPath(path)
+    // "Stay on Home when opening a document" (#2990): a document opened from the
+    // Home page while Home is on screen is added as a tab without switching to it
+    const background =
+      stayOnHomeEnabled() &&
+      event.sender === shellWindow?.webContents &&
+      tabManager?.homeIsActive() === true
+    const opened = openDocumentPath(path, undefined, background)
     fileIndexer?.refresh()
     if (opened) return undefined
     // only a path the view may open is told apart as missing
@@ -5876,6 +5912,13 @@ function registerHomeIpc(): void {
     if (typeof on !== 'boolean') return
     cachedTabSleepEnabled = on
     writeAppSettings(APP_SETTINGS_PATH(), { tabSleepEnabled: on })
+  })
+
+  ipcMain.handle(HOME_CHANNELS.getStayOnHome, () => stayOnHomeEnabled())
+  ipcMain.handle(HOME_CHANNELS.setStayOnHome, (_event, on: unknown) => {
+    if (typeof on !== 'boolean') return
+    cachedStayOnHome = on
+    writeAppSettings(APP_SETTINGS_PATH(), { stayOnHomeWhenOpening: on })
   })
 
   ipcMain.handle(HOME_CHANNELS.getRestoreLastSession, () =>

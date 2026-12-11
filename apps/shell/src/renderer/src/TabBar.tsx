@@ -440,6 +440,21 @@ export function TabBar() {
     return () => strip.removeEventListener('wheel', onWheel)
   }, [])
 
+  // Home sticks at the strip's start (#2990): scrolling a tab into view keeps
+  // it clear of Home instead of parking it underneath
+  useEffect(() => {
+    const strip = stripRef.current
+    const home = strip?.querySelector<HTMLElement>('.tab-item.tab-home')
+    if (!strip || !home) return
+    const pad = (): void => {
+      strip.style.scrollPaddingInlineStart = `${home.offsetWidth + 10}px`
+    }
+    pad()
+    const observer = new ResizeObserver(pad)
+    observer.observe(home)
+    return () => observer.disconnect()
+  }, [])
+
   // keep the active tab in view — new tabs open at the far end of the strip
   const activeId = tabs.find((tab) => tab.active)?.id
   useEffect(() => {
