@@ -1368,6 +1368,7 @@ export const zhTW = {
   appFindTitle: '尋找與選取 ⌘F',
   appReplace: '取代',
   appGoTo: '到',
+  appFindSelect: '尋找與選取',
   appModeReady: '就緒',
   appModeEnter: '輸入',
   appModeEdit: '編輯',
