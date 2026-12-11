@@ -1,5 +1,5 @@
-import { existsSync } from 'node:fs'
-import { readFile, writeFile } from 'node:fs/promises'
+import { existsSync, watch, type FSWatcher } from 'node:fs'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
@@ -12,6 +12,7 @@ import {
   protocol,
   shell,
 } from 'electron'
+import { webContents as allWebContents } from 'electron'
 import type { WebContents } from 'electron'
 import {
   MAX_REMOTE_IMAGE_BYTES,
@@ -55,7 +56,12 @@ import {
   writeImageIntoOwnedAssets,
 } from './asset-lifecycle'
 import { createMarkdownConversionSession, writeMarkdownConversion } from './conversion-lifecycle'
-import { normalizeMarkdownTheme, type MarkdownTheme } from '../shared/markdown-theme'
+import {
+  isUserMarkdownTheme,
+  normalizeMarkdownTheme,
+  type MarkdownTheme,
+} from '../shared/markdown-theme'
+import { USER_THEMES_DIR_NAME, listUserThemes, readUserTheme, userThemeExists } from './user-themes'
 import {
   normalizeMarkdownPageSize,
   sheetFromRequest,
@@ -1101,6 +1107,33 @@ function registerMarkdownIpc(): void {
   // ---- image host (genoffice#388): bring-your-own storage for pasted images,
   // with the local assets/ copy kept as the renderer's fallback ----
   const imageHostConfigPath = (): string => join(app.getPath('userData'), 'markdown-settings.json')
+  const userThemesDir = (): string => join(app.getPath('userData'), USER_THEMES_DIR_NAME)
+  // A saved theme file shows at once: every Markdown view re-reads the list and
+  // the picked theme's CSS. One watcher for the app; armed once the folder exists.
+  let userThemesWatcher: FSWatcher | null = null
+  let userThemesTimer: ReturnType<typeof setTimeout> | null = null
+  const watchUserThemes = (): void => {
+    if (userThemesWatcher || !existsSync(userThemesDir())) return
+    try {
+      userThemesWatcher = watch(userThemesDir(), () => {
+        // editors save in bursts (temp file, rename): announce once it settles
+        if (userThemesTimer) clearTimeout(userThemesTimer)
+        userThemesTimer = setTimeout(() => {
+          userThemesTimer = null
+          for (const wc of allWebContents.getAllWebContents()) {
+            if (!wc.isDestroyed()) wc.send(MARKDOWN_CHANNELS.userThemesChanged)
+          }
+        }, 150)
+      })
+      userThemesWatcher.on('error', () => {
+        userThemesWatcher?.close()
+        userThemesWatcher = null
+      })
+      app.once('before-quit', () => userThemesWatcher?.close())
+    } catch {
+      userThemesWatcher = null
+    }
+  }
 
   const readImageHostConfig = async (): Promise<ImageHostConfig | null> => {
     try {
@@ -1138,11 +1171,28 @@ function registerMarkdownIpc(): void {
   ipcMain.handle(MARKDOWN_CHANNELS.getMarkdownTheme, async (): Promise<MarkdownTheme> => {
     try {
       const raw = JSON.parse(await readFile(imageHostConfigPath(), 'utf8'))
-      return normalizeMarkdownTheme(raw?.markdownTheme)
+      const theme = normalizeMarkdownTheme(raw?.markdownTheme)
+      // a picked user theme whose file was removed falls back to the default paper
+      if (isUserMarkdownTheme(theme) && !(await userThemeExists(userThemesDir(), theme)))
+        return 'default'
+      return theme
     } catch {
       return 'default'
     }
   })
+
+  // ---- user themes: CSS files in <userData>/markdown-themes (genoffice#3170) ----
+  ipcMain.handle(MARKDOWN_CHANNELS.listUserThemes, () => listUserThemes(userThemesDir()))
+  ipcMain.handle(MARKDOWN_CHANNELS.readUserTheme, (_e, id: unknown) =>
+    readUserTheme(userThemesDir(), id),
+  )
+  ipcMain.handle(MARKDOWN_CHANNELS.openUserThemesFolder, async () => {
+    const dir = userThemesDir()
+    await mkdir(dir, { recursive: true })
+    watchUserThemes()
+    return (await shell.openPath(dir)) === ''
+  })
+  watchUserThemes()
 
   ipcMain.handle(
     MARKDOWN_CHANNELS.setMarkdownTheme,

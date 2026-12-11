@@ -52,7 +52,12 @@ import { dirOf, setImageBaseDir, VIEW_IMAGE_EVENT } from './editor/localImage'
 import { Ribbon } from './components/Ribbon'
 import { deriveAutoFileName } from './auto-file-name'
 import { modelSaveAsName, proposedSaveName } from './file-naming'
-import type { MarkdownTheme } from '../shared/markdown-theme'
+import {
+  isUserMarkdownTheme,
+  type MarkdownTheme,
+  type UserMarkdownThemeInfo,
+} from '../shared/markdown-theme'
+import { applyMarkdownTheme } from './user-theme'
 import { pageSizeInches, pageViewWidthPx, type MarkdownPageSize } from '../shared/markdown-page'
 import { ImageHostDialog } from './components/ImageHostDialog'
 import { RedactMenu } from './components/RedactMenu'
@@ -198,6 +203,10 @@ export default function App() {
   )
   // paper theme (markdown-themes.css scopes the palette on data-markdown-theme)
   const [mdTheme, setMdTheme] = useState<MarkdownTheme>('default')
+  const mdThemeRef = useRef(mdTheme)
+  mdThemeRef.current = mdTheme
+  /** themes the user added as CSS files (genoffice#3170), listed after the built-in ones */
+  const [userThemes, setUserThemes] = useState<UserMarkdownThemeInfo[]>([])
   useEffect(() => {
     window.markdownApi
       .getMarkdownTheme?.()
@@ -206,11 +215,32 @@ export default function App() {
   }, [])
   const pickMarkdownTheme = (theme: MarkdownTheme): void => {
     setMdTheme(theme)
-    // the boot path sets this once; live picks re-scope it here
-    if (theme === 'default') document.documentElement.removeAttribute('data-markdown-theme')
-    else document.documentElement.setAttribute('data-markdown-theme', theme)
+    // the boot path applies the saved theme once; live picks apply here
+    void applyMarkdownTheme(theme).then((ok) => {
+      // the theme's file vanished between listing and picking: back to the default paper
+      if (!ok && mdThemeRef.current === theme) pickMarkdownTheme('default')
+    })
     window.markdownApi.setMarkdownTheme(theme).catch(() => {})
   }
+  const pickMarkdownThemeRef = useRef(pickMarkdownTheme)
+  pickMarkdownThemeRef.current = pickMarkdownTheme
+  // the themes folder changed: re-list, and re-read the picked user theme so an edit shows at once
+  useEffect(() => {
+    const refresh = (): void => {
+      void window.markdownApi
+        .listUserThemes?.()
+        .then((themes) => {
+          setUserThemes(themes)
+          const current = mdThemeRef.current
+          if (!isUserMarkdownTheme(current)) return
+          if (themes.some((theme) => theme.id === current)) void applyMarkdownTheme(current)
+          else pickMarkdownThemeRef.current('default')
+        })
+        .catch(() => {})
+    }
+    refresh()
+    return window.markdownApi.onUserThemesChanged?.(refresh)
+  }, [])
   // page geometry (genoffice#2950): the view shows the picked sheet, the PDF exports on it
   const [mdPageSize, setMdPageSize] = useState<MarkdownPageSize>('auto')
   useEffect(() => {
@@ -1386,6 +1416,8 @@ export default function App() {
         imageEnabled={Boolean(filePath)}
         mdTheme={mdTheme}
         onMarkdownTheme={pickMarkdownTheme}
+        userThemes={userThemes}
+        onOpenThemesFolder={() => void window.markdownApi.openUserThemesFolder?.()}
         mdPageSize={mdPageSize}
         onMarkdownPageSize={pickMarkdownPageSize}
         onInsertImage={insertImage}
