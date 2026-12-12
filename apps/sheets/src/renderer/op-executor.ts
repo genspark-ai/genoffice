@@ -566,8 +566,14 @@ async function executeOp(op: PlannedOp, run: OpRun): Promise<void> {
         : undefined,
     )
   } else if (op.op === 'delete_sheet') workbook.deleteSheet(op.sheetId)
-  else if (op.op === 'merge_cells') sheetById(op.sheetId).getRange(op.range).merge()
-  else if (op.op === 'unmerge_cells') sheetById(op.sheetId).getRange(op.range).breakApart()
+  else if (op.op === 'merge_cells') {
+    const bounds = parseRange(op.range)
+    if (bounds.startRow !== bounds.endRow || bounds.startColumn !== bounds.endColumn) {
+      sheetById(op.sheetId)
+        .getRange(op.range)
+        .merge(run.userFacing ? { isForceMerge: true } : undefined)
+    }
+  } else if (op.op === 'unmerge_cells') sheetById(op.sheetId).getRange(op.range).breakApart()
   else if (op.op === 'set_row_height') {
     sheetById(op.sheetId).setRowHeights(
       op.row - 1,
