@@ -4,6 +4,7 @@ import {
   connectModelLayout,
   layoutAppearance,
   layoutInputRange,
+  reserveModelLayoutPort,
 } from '../src/renderer/model-layout-client'
 import type { ModelLayoutEnvironment } from '../src/renderer/model-layout-environment'
 import type {
@@ -108,6 +109,46 @@ it('streams the complete initial input and only the modified ordinal interval on
     const oldRead = client.page(1, 1, 2)
     client.cancel(1)
     await expect(oldRead).rejects.toMatchObject({ name: 'AbortError' })
+  } finally {
+    client.destroy()
+    worker?.close()
+    messages.mockRestore()
+  }
+})
+
+it('binds a reserved layout runtime once with the latest presentation', async () => {
+  let worker: MessagePort | undefined
+  type Init = Extract<LayoutRequest, { type: 'init' }>
+  let initialize!: (data: Init) => void
+  const initialized = new Promise<Init>((resolve) => {
+    initialize = resolve
+  })
+  const messages = vi.spyOn(window, 'postMessage').mockImplementation(((
+    _data: unknown,
+    _origin: string,
+    ports?: Transferable[],
+  ) => {
+    if (!ports?.length) return
+    const port = (worker = ports[0] as MessagePort)
+    port.onmessage = ({ data }: MessageEvent<LayoutRequest>) => {
+      if (data.type === 'init') initialize(data)
+    }
+    port.postMessage({ type: 'ready' } satisfies LayoutResponse)
+  }) as typeof window.postMessage)
+  const layout = reserveModelLayoutPort()
+  const presentation = {
+    environment: {} as ModelLayoutEnvironment,
+    appearance: layoutAppearance(document.body, {}),
+    fallback: {} as Parameters<typeof connectModelLayout>[0]['fallback'],
+    mirrorMargins: false,
+  }
+  const client = connectModelLayout(presentation, layout.take())
+  try {
+    expect(messages).toHaveBeenCalledTimes(1)
+    expect(layout.take()).toBeUndefined()
+    expect(client.configureBeforeReady({ ...presentation, mirrorMargins: true })).toBe(true)
+    expect(await initialized).toMatchObject({ mirrorMargins: true })
+    expect(client.configureBeforeReady(presentation)).toBe(false)
   } finally {
     client.destroy()
     worker?.close()
