@@ -77,30 +77,3 @@ export function userThemeName(file: string, css: string): string {
   const named = header?.[1]?.trim()
   return named || file.replace(/\.css$/i, '')
 }
-
-/**
- * A user theme's CSS as the editor injects it. The file is nested inside
- * `html[data-markdown-theme='user:…']`, so it applies only while the theme is
- * picked and its rules weigh the same as the built-in themes' (a `.doc-page`
- * rule becomes `html[data-markdown-theme='user:…'] .doc-page`, which wins over
- * the base paper because it comes later); `&` is the html element, where the
- * canvas variables live. `@font-face` and `@keyframes` cannot be nested and
- * are lifted out; `@import` and `@charset` are dropped (a theme is one
- * self-contained file).
- */
-export function scopeUserThemeCss(id: UserMarkdownTheme, css: string): string {
-  const lifted: string[] = []
-  const body = css
-    .replace(/@charset\s+"[^"]*"\s*;/gi, '')
-    .replace(/@import\s+[^;]*;/gi, '')
-    .replace(/@font-face\s*\{[^{}]*\}/gi, (rule) => {
-      lifted.push(rule)
-      return ''
-    })
-    // one level of inner blocks: `@keyframes x { 0% { … } 100% { … } }`
-    .replace(/@keyframes\s+[\w-]+\s*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/gi, (rule) => {
-      lifted.push(rule)
-      return ''
-    })
-  return [...lifted, `html[data-markdown-theme='${id}'] {`, body.trim(), '}'].join('\n')
-}

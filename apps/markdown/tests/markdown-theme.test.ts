@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  normalizeMarkdownTheme,
-  scopeUserThemeCss,
-  userThemeFile,
-  userThemeName,
-} from '../src/shared/markdown-theme'
+import { normalizeMarkdownTheme, userThemeFile, userThemeName } from '../src/shared/markdown-theme'
 
 describe('normalizeMarkdownTheme', () => {
   it('passes known ids through', () => {
@@ -56,36 +51,13 @@ describe('user theme ids', () => {
 describe('userThemeName', () => {
   it('reads a name header at the top of the file', () => {
     expect(userThemeName('brief.css', '/* name: Legal brief */\n.doc-page {}')).toBe('Legal brief')
-    expect(userThemeName('brief.css', '@charset "utf-8";\n/* Name:  公文 */')).toBe('公文')
+    expect(userThemeName('brief.css', '@charset "utf-8";\n/* Name:  \u516c\u6587 */')).toBe(
+      '\u516c\u6587',
+    )
   })
 
   it('falls back to the file name', () => {
     expect(userThemeName('Company memo.css', '.doc-page { color: red }')).toBe('Company memo')
     expect(userThemeName('x.css', '.a {}\n/* name: too late */')).toBe('x')
-  })
-})
-
-describe('scopeUserThemeCss', () => {
-  it('nests the rules under the theme so they apply only while it is picked', () => {
-    const out = scopeUserThemeCss('user:brief.css', '.doc-page { --text: #111; }')
-    expect(out).toBe("html[data-markdown-theme='user:brief.css'] {\n.doc-page { --text: #111; }\n}")
-  })
-
-  it('lifts @font-face and @keyframes out, and drops @import and @charset', () => {
-    const css = [
-      '@charset "utf-8";',
-      '@import url("https://example.com/x.css");',
-      "@font-face { font-family: Brief; src: local('Songti SC'); }",
-      '@keyframes fade { from { opacity: 0 } to { opacity: 1 } }',
-      'h1 { font-family: Brief; }',
-    ].join('\n')
-    const out = scopeUserThemeCss('user:brief.css', css)
-    expect(out).not.toContain('@import')
-    expect(out).not.toContain('@charset')
-    expect(out.indexOf('@font-face')).toBe(0)
-    expect(out.indexOf('@keyframes')).toBeLessThan(out.indexOf('html[data-markdown-theme='))
-    expect(out).toMatch(
-      /html\[data-markdown-theme='user:brief\.css'\] \{\nh1 \{ font-family: Brief; \}\n\}$/,
-    )
   })
 })

@@ -29,15 +29,22 @@ picked theme's file is removed, the editor goes back to the default theme.
 A theme only changes how documents look in the editor. Saved files and
 exports (PDF, Word, HTML, images) are not affected.
 
-The file is applied only while its theme is picked: its rules are nested under
-`html[data-markdown-theme='user:<file name>']`. Inside the file:
+The file is applied only while its theme is picked, and only to the document:
+the canvas around the page and the page itself. Rules that name anything else
+in the window (the ribbon, the status bar, menus) match nothing. Inside the
+file:
 
-- write selectors as usual (`.doc-page`, `.doc-editor h1`); they are nested
-  under the theme's selector;
-- use `&` for the `html` element itself (the canvas variables below live there);
-- `@font-face` and `@keyframes` are allowed and kept at the top level;
-- `@import` is removed, and remote URLs (fonts, images) are blocked by the
-  editor's content security policy. Use fonts installed on the computer, by name.
+- write selectors as usual (`.doc-page`, `.doc-editor h1`);
+- use `&` (or `:root`, `html`) for the canvas, where the canvas variables
+  below are read;
+- `@media` and `@supports` blocks are allowed; `@keyframes` are allowed and
+  renamed for the theme, so the app's own animations are not replaced;
+- `@font-face` is allowed with installed fonts (`local(...)`) or a font
+  embedded as a `data:` URL;
+- a theme loads nothing: `@import` is removed, and a property whose value uses
+  a URL other than a `data:` URL (`url(...)`, `image-set(...)`) is dropped.
+  Use fonts installed on the computer, by name, and embed small pictures as
+  `data:` URLs.
 
 ## What a theme can target
 

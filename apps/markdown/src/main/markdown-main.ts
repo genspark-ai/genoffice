@@ -1121,7 +1121,10 @@ function registerMarkdownIpc(): void {
         userThemesTimer = setTimeout(() => {
           userThemesTimer = null
           for (const wc of allWebContents.getAllWebContents()) {
-            if (!wc.isDestroyed()) wc.send(MARKDOWN_CHANNELS.userThemesChanged)
+            // only Markdown views read themes
+            if (!wc.isDestroyed() && wc.getURL().includes('://markdown/')) {
+              wc.send(MARKDOWN_CHANNELS.userThemesChanged)
+            }
           }
         }, 150)
       })

@@ -5,6 +5,7 @@
  * default paper when the file is removed.
  */
 import { test, expect, type Page } from '@playwright/test'
+import { createServer } from 'node:http'
 import { mkdir, mkdtemp, rm, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -17,7 +18,7 @@ const theme = (heading: string) =>
     '/* name: Legal brief */',
     `.doc-page { --md-paper-light: rgb(253, 246, 227); background: rgb(253, 246, 227); }`,
     `.doc-editor h1 { color: ${heading}; }`,
-    // a rule aimed at the app chrome stays inside the theme's scope only while it is picked
+    // `&` is the canvas around the page, and applies only while the theme is picked
     '& { --brief-probe: on; }',
   ].join('\n')
 
@@ -26,7 +27,9 @@ const looks = (page: Page) =>
     attr: document.documentElement.getAttribute('data-markdown-theme'),
     paper: getComputedStyle(document.querySelector('.doc-page')!).backgroundColor,
     heading: getComputedStyle(document.querySelector('.doc-editor h1')!).color,
-    probe: getComputedStyle(document.documentElement).getPropertyValue('--brief-probe').trim(),
+    probe: getComputedStyle(document.querySelector('.editor-scroll')!)
+      .getPropertyValue('--brief-probe')
+      .trim(),
   }))
 
 test('a CSS file in the themes folder is a theme: listed, applied, live, persisted', async () => {
@@ -91,6 +94,101 @@ test('a CSS file in the themes folder is a theme: listed, applied, live, persist
     await expect(menu.locator('.md-theme-item')).toHaveCount(7)
   } finally {
     await closeAndSaveVideo(launched, VIDEO_DIR)
+    await rm(dir, { recursive: true, force: true })
+    await rm(userDataDir, { recursive: true, force: true })
+  }
+})
+
+test('a theme cannot reach the app chrome, escape its scope or make requests', async () => {
+  test.setTimeout(240_000)
+  let requests = 0
+  const server = createServer((_, res) => {
+    requests += 1
+    res.end('')
+  })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  const port = (server.address() as { port: number }).port
+  const remote = (path: string) =>
+    `md-remote:///${encodeURIComponent(`http://127.0.0.1:${port}/${path}`)}`
+
+  const dir = await mkdtemp(join(tmpdir(), 'genoffice-md-themes-'))
+  const userDataDir = await mkdtemp(join(tmpdir(), 'genoffice-md-themes-user-'))
+  const themesDir = join(userDataDir, 'markdown-themes')
+  await mkdir(themesDir)
+  await writeFile(
+    join(themesDir, 'hostile.css'),
+    [
+      '/* name: Hostile */',
+      `@import url("http://127.0.0.1:${port}/import.css");`,
+      `@font-face { font-family: HostileFace; src: local('Helvetica'), url("http://127.0.0.1:${port}/f.woff2"); }`,
+      '.ribbon, .status-bar, .md-theme-wrap { display: none !important; }',
+      // a stray brace: the rules after it must stay scoped
+      '.doc-page { color: rgb(1, 2, 3); } }',
+      'html body .ribbon { visibility: hidden !important; }',
+      `.doc-page { background-image: url("${remote('bg.png')}"); }`,
+      `a[href*="example"] { background-image: url("${remote('leak')}"); }`,
+      '.doc-editor h1 { background-image: url(file:///etc/hosts); }',
+      '.doc-editor p { background-image: url("data:image/gif;base64,R0lGODlhAQABAAAAACw="); }',
+    ].join('\n'),
+  )
+  const docPath = join(dir, 'hostile.md')
+  await writeFile(docPath, '# Title\n\nSee [the site](https://example.com).\n')
+  const launched = await launchShell({
+    onboardingSeen: true,
+    openFile: docPath,
+    userDataDir,
+    videoDir: VIDEO_DIR,
+  })
+  try {
+    const page = await waitForPageWithUrl(launched.app, '://markdown/')
+    await page.locator('.ProseMirror').first().waitFor({ timeout: 45_000 })
+    await page.locator('.md-theme-wrap > .rb-btn').first().click()
+    await page.locator('.md-theme-menu .md-theme-item', { hasText: 'Hostile' }).click()
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.getAttribute('data-markdown-theme')))
+      .toBe('user:hostile.css')
+    // the document rules apply, including those after the stray brace
+    await expect
+      .poll(() => page.evaluate(() => getComputedStyle(document.querySelector('.doc-page')!).color))
+      .toBe('rgb(1, 2, 3)')
+
+    const state = await page.evaluate(() => {
+      const shown = (selector: string) => {
+        const el = document.querySelector(selector)
+        if (!el) return 'missing'
+        const style = getComputedStyle(el)
+        return style.display !== 'none' && style.visibility !== 'hidden'
+      }
+      const css = document.getElementById('md-user-theme')?.textContent ?? ''
+      return {
+        ribbon: shown('.ribbon'),
+        statusBar: shown('.status-bar'),
+        themeButton: shown('.md-theme-wrap'),
+        pageImage: getComputedStyle(document.querySelector('.doc-page')!).backgroundImage,
+        linkImage: getComputedStyle(document.querySelector('.doc-editor a')!).backgroundImage,
+        headingImage: getComputedStyle(document.querySelector('.doc-editor h1')!).backgroundImage,
+        paragraphImage: getComputedStyle(document.querySelector('.doc-editor p')!).backgroundImage,
+        forbidden: /md-remote|file:|@import|127\.0\.0\.1/.test(css),
+        fontFace: /@font-face \{[^}]*src: local\("?'?Helvetica/.test(css),
+      }
+    })
+    expect(state).toMatchObject({
+      ribbon: true,
+      statusBar: true,
+      themeButton: true,
+      pageImage: 'none',
+      linkImage: 'none',
+      headingImage: 'none',
+      forbidden: false,
+      fontFace: true,
+    })
+    expect(state.paragraphImage).toContain('data:image/gif')
+    await page.waitForTimeout(1_500)
+    expect(requests).toBe(0)
+    await page.screenshot({ path: test.info().outputPath('hostile.png') })
+  } finally {
+    await closeAndSaveVideo(launched, VIDEO_DIR)
+    server.close()
     await rm(dir, { recursive: true, force: true })
     await rm(userDataDir, { recursive: true, force: true })
   }

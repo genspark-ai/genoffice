@@ -1,13 +1,10 @@
 /**
  * Puts the picked paper theme on the document root, and for a user theme
  * (genspark-ai/genoffice#3170) its CSS in a <style> after the app's own sheets,
- * nested under the theme's selector (scopeUserThemeCss).
+ * rebuilt and confined to the document canvas (buildUserThemeCss).
  */
-import {
-  isUserMarkdownTheme,
-  scopeUserThemeCss,
-  type MarkdownTheme,
-} from '../shared/markdown-theme'
+import { isUserMarkdownTheme, type MarkdownTheme } from '../shared/markdown-theme'
+import { buildUserThemeCss } from './user-theme-css'
 
 const STYLE_ID = 'md-user-theme'
 
@@ -42,7 +39,7 @@ export async function applyMarkdownTheme(theme: MarkdownTheme): Promise<boolean>
     (document.getElementById(STYLE_ID) as HTMLStyleElement | null) ??
     document.createElement('style')
   style.id = STYLE_ID
-  style.textContent = scopeUserThemeCss(theme, css)
+  style.textContent = buildUserThemeCss(theme, css)
   // last in <head>: after the app's sheets and the built-in themes
   document.head.appendChild(style)
   return true
