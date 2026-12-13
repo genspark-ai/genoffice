@@ -357,30 +357,55 @@ function toRef(range: CellArea): string {
   )
 }
 
+function parseMergeArea(ref: string): CellArea | null {
+  const [startRef, endRef] = ref.split(':')
+  const start = parseA1(startRef ?? '')
+  const end = parseA1(endRef ?? startRef ?? '')
+  if (!start || !end) return null
+  return {
+    startRow: Math.min(start.row, end.row),
+    endRow: Math.max(start.row, end.row),
+    startColumn: Math.min(start.column, end.column),
+    endColumn: Math.max(start.column, end.column),
+  }
+}
+
+function removeIntersectingMergeCells(xml: string, area: CellArea): string {
+  const without = xml.replace(/<mergeCell\b[^>]*\bref="([^"]+)"[^>]*\/>/g, (full, ref: string) => {
+    const existing = parseMergeArea(ref)
+    return existing && areasOverlap(existing, area) ? '' : full
+  })
+  return refreshMergeCount(without)
+}
+
 function applyMergeOp(xml: string, op: Extract<StructuralOp, { range: CellArea }>): string {
   const ref = toRef(op.range)
   if (op.kind === 'unmerge-cells') {
-    const without = xml.replace(new RegExp(`<mergeCell\\b[^>]*\\bref="${ref}"[^>]*/>`), '')
-    return refreshMergeCount(without)
+    return removeIntersectingMergeCells(xml, op.range)
   }
+  // Never emit degenerate 1x1 <mergeCell> entries.
+  if (op.range.startRow === op.range.endRow && op.range.startColumn === op.range.endColumn) {
+    return xml
+  }
+  const cleaned = removeIntersectingMergeCells(xml, op.range)
   const element = `<mergeCell ref="${ref}"/>`
-  if (xml.includes('</mergeCells>')) {
-    return refreshMergeCount(xml.replace('</mergeCells>', () => `${element}</mergeCells>`))
+  if (cleaned.includes('</mergeCells>')) {
+    return refreshMergeCount(cleaned.replace('</mergeCells>', () => `${element}</mergeCells>`))
   }
   // Schema order places mergeCells after autoFilter (when present), which in
   // turn follows sheetData.
   const section = `<mergeCells count="1">${element}</mergeCells>`
-  const autoFilter = /<autoFilter\b[^>]*\/>|<autoFilter\b[^>]*>[\s\S]*?<\/autoFilter>/.exec(xml)
+  const autoFilter = /<autoFilter\b[^>]*\/>|<autoFilter\b[^>]*>[\s\S]*?<\/autoFilter>/.exec(cleaned)
   if (autoFilter) {
     const insertAt = autoFilter.index + autoFilter[0].length
-    return xml.slice(0, insertAt) + section + xml.slice(insertAt)
+    return cleaned.slice(0, insertAt) + section + cleaned.slice(insertAt)
   }
-  if (xml.includes('</sheetData>')) {
-    return xml.replace('</sheetData>', () => `</sheetData>${section}`)
+  if (cleaned.includes('</sheetData>')) {
+    return cleaned.replace('</sheetData>', () => `</sheetData>${section}`)
   }
   const emptySheetData = /<sheetData\s*\/>/
-  if (emptySheetData.test(xml)) {
-    return xml.replace(emptySheetData, (match) => `${match}${section}`)
+  if (emptySheetData.test(cleaned)) {
+    return cleaned.replace(emptySheetData, (match) => `${match}${section}`)
   }
   throw new StructuralShiftError('Worksheet has no sheetData element.')
 }

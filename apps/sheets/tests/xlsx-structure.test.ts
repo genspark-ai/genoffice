@@ -208,6 +208,44 @@ describe('merge operations', () => {
     )
     expect(xml).toContain('<mergeCell ref="A9:D9"/>')
   })
+
+  it('unmerges any existing merge intersecting a single cell or wider range', async () => {
+    const partial = applyStructuralOps(
+      await fixtureWorksheet(),
+      [{ kind: 'unmerge-cells', range: { startRow: 4, endRow: 4, startColumn: 1, endColumn: 1 } }],
+      SHEET,
+    )
+    expect(partial).not.toContain('A5:B6')
+    expect(partial).toContain('<mergeCell ref="C1:D1"/>')
+    expect(partial).toContain('<mergeCells count="1">')
+
+    const wide = applyStructuralOps(
+      partial,
+      [{ kind: 'unmerge-cells', range: { startRow: 0, endRow: 0, startColumn: 0, endColumn: 3 } }],
+      SHEET,
+    )
+    expect(wide).not.toContain('<mergeCells')
+  })
+
+  it('ignores degenerate 1x1 merge-cells and replaces overlapping merges cleanly', async () => {
+    const ignored = applyStructuralOps(
+      await fixtureWorksheet(),
+      [{ kind: 'merge-cells', range: { startRow: 1, endRow: 1, startColumn: 1, endColumn: 1 } }],
+      SHEET,
+    )
+    expect(ignored).not.toContain('B2:B2')
+    expect(ignored).toContain('<mergeCells count="2">')
+
+    const replaced = applyStructuralOps(
+      ignored,
+      [{ kind: 'merge-cells', range: { startRow: 4, endRow: 5, startColumn: 0, endColumn: 2 } }],
+      SHEET,
+    )
+    expect(replaced).not.toContain('A5:B6')
+    expect(replaced).toContain('<mergeCell ref="C1:D1"/>')
+    expect(replaced).toContain('<mergeCell ref="A5:C6"/>')
+    expect(replaced).toContain('<mergeCells count="2">')
+  })
 })
 
 describe('cross-sheet reference rewriting', () => {

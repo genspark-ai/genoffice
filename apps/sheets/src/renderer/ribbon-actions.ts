@@ -11,12 +11,15 @@ import {
   EDITOR_ACTIVATED,
   FOCUSING_EDITOR_INPUT_FORMULA,
   FOCUSING_EDITOR_STANDALONE,
+  IConfirmService,
   IContextService,
   IUndoRedoService,
+  LocaleService,
   WrapStrategy,
   type ICellData,
   type IStyleData,
 } from '@univerjs/core'
+import { mergeWouldDiscardValues, planRibbonMergeAction } from './merge-helpers'
 import {
   SetInlineFormatBoldCommand,
   SetInlineFormatFontFamilyCommand,
@@ -1750,44 +1753,90 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
       }
       case 'merge': {
         const sheet = runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()
-        // Merge Across stays on Univer's command: there is no merge_across op
-        // yet, and one merge_cells per row would fan a whole-column selection
-        // out into a million ops.
-        if (ctx.lazyWorkbookRef.current && sheet && argument !== 'across') {
-          const sheetId = sheet.getSheetId()
-          const top = range.getRow()
-          const left = range.getColumn()
-          const bottom = top + range.getHeight() - 1
-          const right = left + range.getWidth() - 1
-          const a1 = `${columnLabel(left)}${top + 1}:${columnLabel(right)}${bottom + 1}`
-          const ops: WorkbookOperation[] =
-            argument === 'unmerge'
-              ? [{ op: 'unmerge_cells', sheetId, range: a1 }]
-              : [{ op: 'merge_cells', sheetId, range: a1 }]
-          if (argument === 'center') {
-            // The merged cell renders its anchor's format; formatting only the
-            // anchor also keeps whole-column merges under the range-op cap.
-            ops.push({
-              op: 'format_range',
-              sheetId,
-              range: `${columnLabel(left)}${top + 1}`,
-              format: { horizontalAlign: 'center' },
-            })
+        const top = range.getRow()
+        const left = range.getColumn()
+        const bottom = top + range.getHeight() - 1
+        const right = left + range.getWidth() - 1
+        const selection = {
+          startRow: top,
+          endRow: bottom,
+          startColumn: left,
+          endColumn: right,
+        }
+        const rawWorksheet = sheet?.getSheet()
+        const existingMerges = rawWorksheet?.getConfig().mergeData ?? []
+        const plan = planRibbonMergeAction({ argument, selection, existingMerges })
+        if (plan.kind === 'noop') return
+        void (async () => {
+          try {
+            if (plan.kind === 'merge' || plan.kind === 'merge-across') {
+              const cellMatrix = rawWorksheet?.getCellMatrix()
+              const wouldDiscard = cellMatrix
+                ? mergeWouldDiscardValues({
+                    mode: plan.kind === 'merge-across' ? 'merge-across' : 'merge',
+                    selection,
+                    forEachCell: (cb) => {
+                      cellMatrix.forValue(cb)
+                    },
+                  })
+                : false
+              if (wouldDiscard) {
+                const injector = runtime.univer.__getInjector()
+                const confirmService = injector.get(IConfirmService)
+                const locale = injector.get(LocaleService)
+                const confirmed = await confirmService.confirm({
+                  id: 'sheet.merge.confirm',
+                  title: { title: locale.t('sheets.merge.confirm.warning') },
+                  children: { title: locale.t('sheets.merge.confirm.title') },
+                  cancelText: locale.t('sheets.merge.confirm.cancel'),
+                  confirmText: locale.t('sheets.merge.confirm.confirm'),
+                })
+                if (!confirmed) return
+              }
+            }
+            // Merge Across stays on Univer's command: there is no merge_across op
+            // yet, and one merge_cells per row would fan a whole-column selection
+            // out into a million ops.
+            if (ctx.lazyWorkbookRef.current && sheet && plan.kind !== 'merge-across') {
+              const sheetId = sheet.getSheetId()
+              const a1 = `${columnLabel(left)}${top + 1}:${columnLabel(right)}${bottom + 1}`
+              if (plan.kind === 'unmerge') {
+                await ctx.runOps(
+                  [{ op: 'unmerge_cells', sheetId, range: a1 }],
+                  t('appAppliedToSelection'),
+                )
+                return
+              }
+              const ops: WorkbookOperation[] = []
+              if (plan.needsUnmergeFirst) ops.push({ op: 'unmerge_cells', sheetId, range: a1 })
+              ops.push({ op: 'merge_cells', sheetId, range: a1 })
+              if (plan.center) {
+                // The merged cell renders its anchor's format; formatting only the
+                // anchor also keeps whole-column merges under the range-op cap.
+                ops.push({
+                  op: 'format_range',
+                  sheetId,
+                  range: `${columnLabel(left)}${top + 1}`,
+                  format: { horizontalAlign: 'center' },
+                })
+              }
+              await ctx.runOps(ops, t('appAppliedToSelection'))
+              return
+            }
+            if (plan.kind === 'unmerge') {
+              range.breakApart()
+            } else if (plan.kind === 'merge-across') {
+              range.mergeAcross({ isForceMerge: true })
+            } else {
+              range.merge({ isForceMerge: true })
+              if (plan.center) range.setHorizontalAlignment('center')
+            }
+            ctx.setMessage(t('appAppliedToSelection'))
+          } catch (error: unknown) {
+            ctx.setMessage(error instanceof Error ? error.message : t('appApplyTxFailed'))
           }
-          // return, not break: the post-switch notice must not land before
-          // the async apply (or over a gate refusal)
-          void ctx.runOps(ops, t('appAppliedToSelection'))
-          return
-        }
-        if (argument === 'unmerge') {
-          range.breakApart()
-        } else if (argument === 'across') {
-          range.mergeAcross()
-        } else {
-          range.merge()
-          if (argument === 'center') range.setHorizontalAlignment('center')
-        }
-        break
+        })()
+        return
       }
       case 'format':
         range.setNumberFormat(argument)
