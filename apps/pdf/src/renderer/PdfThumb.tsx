@@ -1,12 +1,18 @@
-import { Fragment, useEffect, useRef } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
-import type { PDFDocumentProxy } from 'pdfjs-dist'
+import type { PDFDocumentProxy, PDFPageProxy, PageViewport } from 'pdfjs-dist'
 import { geomDispSize, pdfRectToCss } from './annotations'
 import type { LocalMarkup, PageGeom } from './annotations'
 import { DrawLayer } from './DrawLayer'
 import type { LocalDrawing } from './DrawLayer'
 import { ImageEditLayer } from './ImageEditLayer'
 import type { LocalImageEdit } from './ImageEditLayer'
+import {
+  planNightImageOverlay,
+  readRenderOperatorList,
+  startNightImageOverlayRender,
+} from './night-image-overlay'
+import type { NightImageOverlayPlan } from './night-image-overlay'
 import { MarkupOverlay } from './PdfPage'
 import {
   textEditPreviewContent,
@@ -28,6 +34,10 @@ interface RenderedThumb {
   pageNo: number
   rotationDelta: number
   rasterW: number
+  page: PDFPageProxy
+  viewport: PageViewport
+  dpr: number
+  plan: NightImageOverlayPlan | null
 }
 
 function releaseCanvasPixels(canvas: HTMLCanvasElement): void {
@@ -45,22 +55,34 @@ export function PdfThumb({
   rotationDelta,
   visible,
   rasterW,
+  nightMode = false,
 }: {
   doc: PDFDocumentProxy
   pageNo: number
   rotationDelta: number
   visible: boolean
   rasterW: number
+  /** When true, embedded raster images stay un-inverted in a sibling overlay canvas */
+  nightMode?: boolean
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const imageCanvasRef = useRef<HTMLCanvasElement>(null)
   const renderedRef = useRef<RenderedThumb | null>(null)
   const renderSettledRef = useRef<Promise<void>>(Promise.resolve())
+  const overlaySettledRef = useRef<Promise<void>>(Promise.resolve())
+  const [baseVersion, setBaseVersion] = useState(0)
+
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
     if (!visible) {
       renderedRef.current = null
       releaseCanvasPixels(canvas)
+      const overlay = imageCanvasRef.current
+      if (overlay) {
+        overlay.hidden = true
+        releaseCanvasPixels(overlay)
+      }
       return
     }
     const rendered = renderedRef.current
@@ -73,6 +95,11 @@ export function PdfThumb({
       return
     }
     renderedRef.current = null
+    const overlay = imageCanvasRef.current
+    if (overlay) {
+      overlay.hidden = true
+      releaseCanvasPixels(overlay)
+    }
     let disposed = false
     let renderTask: RenderTaskHandle | null = null
     const previousRenderSettled = renderSettledRef.current
@@ -96,7 +123,21 @@ export function PdfThumb({
           transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
         })
         await renderTask.promise
-        if (!disposed) renderedRef.current = { doc, pageNo, rotationDelta, rasterW }
+        if (!disposed) {
+          const opList = readRenderOperatorList(renderTask)
+          const plan = opList ? planNightImageOverlay(opList) : null
+          renderedRef.current = {
+            doc,
+            pageNo,
+            rotationDelta,
+            rasterW,
+            page,
+            viewport,
+            dpr,
+            plan,
+          }
+          setBaseVersion((v) => v + 1)
+        }
       } catch {
         if (!disposed) renderedRef.current = null
       } finally {
@@ -110,15 +151,80 @@ export function PdfThumb({
     }
   }, [doc, pageNo, rotationDelta, visible, rasterW])
 
-  // Capture the node: React may clear canvasRef before passive unmount cleanup runs.
+  useEffect(() => {
+    const baseCanvas = canvasRef.current
+    const imageCanvas = imageCanvasRef.current
+    const rendered = renderedRef.current
+    if (!nightMode || !visible || !baseCanvas || !imageCanvas || !rendered?.plan) {
+      if (imageCanvas) {
+        imageCanvas.hidden = true
+        releaseCanvasPixels(imageCanvas)
+      }
+      return
+    }
+    const plan = rendered.plan
+    let disposed = false
+    let overlayTask: RenderTaskHandle | null = null
+    const previousOverlaySettled = overlaySettledRef.current
+    const overlaySettled = (async () => {
+      await previousOverlaySettled
+      if (disposed || renderedRef.current !== rendered) return
+      const handle = startNightImageOverlayRender({
+        page: rendered.page,
+        baseCanvas,
+        imageCanvas,
+        viewport: rendered.viewport,
+        dpr: rendered.dpr,
+        plan,
+      })
+      if (!handle) return
+      overlayTask = handle.task
+      try {
+        await handle.promise
+        if (!disposed && renderedRef.current === rendered) {
+          imageCanvas.hidden = false
+        }
+      } catch {
+        if (!disposed) {
+          imageCanvas.hidden = true
+          releaseCanvasPixels(imageCanvas)
+        }
+      } finally {
+        overlayTask = null
+        if (disposed) {
+          imageCanvas.hidden = true
+          releaseCanvasPixels(imageCanvas)
+        }
+      }
+    })()
+    overlaySettledRef.current = overlaySettled
+    return () => {
+      disposed = true
+      if (overlayTask) {
+        overlayTask.cancel()
+      } else {
+        imageCanvas.hidden = true
+        releaseCanvasPixels(imageCanvas)
+      }
+    }
+  }, [nightMode, visible, baseVersion])
+
+  // Capture the nodes: React may clear refs before passive unmount cleanup runs.
   useEffect(() => {
     const canvas = canvasRef.current
+    const imageCanvas = imageCanvasRef.current
     return () => {
       if (canvas) releaseCanvasPixels(canvas)
+      if (imageCanvas) releaseCanvasPixels(imageCanvas)
     }
   }, [])
 
-  return <canvas ref={canvasRef} style={{ width: '100%' }} />
+  return (
+    <>
+      <canvas ref={canvasRef} style={{ width: '100%' }} />
+      {nightMode && <canvas ref={imageCanvasRef} className="pdf-night-images" hidden />}
+    </>
+  )
 }
 
 export interface ThumbMenu {

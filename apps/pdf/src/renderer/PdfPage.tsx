@@ -1,9 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, RefObject } from 'react'
 import { AnnotationMode, TextLayer } from 'pdfjs-dist/legacy/build/pdf.mjs'
-import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
+import type { PDFDocumentProxy, PDFPageProxy, PageViewport, RenderTask } from 'pdfjs-dist'
 import { pdfRectToCss, quadToRect } from './annotations'
 import type { LocalMarkup, PageGeom } from './annotations'
+import {
+  planNightImageOverlay,
+  readRenderOperatorList,
+  startNightImageOverlayRender,
+} from './night-image-overlay'
+import type { NightImageOverlayPlan } from './night-image-overlay'
 import { MAX_PAGE_RENDER_PIXELS } from './view-config'
 
 function smoothPageImageUpscaling(context: CanvasRenderingContext2D): () => void {
@@ -72,6 +78,35 @@ export function useVisibleSet(
   }
 }
 
+interface RenderedPageBase {
+  page: PDFPageProxy
+  baseCanvas: HTMLCanvasElement
+  viewport: PageViewport
+  dpr: number
+  plan: NightImageOverlayPlan | null
+  hasOverlay: boolean
+}
+
+function releaseCanvasPixels(canvas: HTMLCanvasElement): void {
+  canvas.width = 0
+  canvas.height = 0
+}
+
+function removeNightOverlayCanvases(holder: HTMLElement): void {
+  for (const el of holder.querySelectorAll<HTMLCanvasElement>('canvas.pdf-night-images')) {
+    releaseCanvasPixels(el)
+    el.remove()
+  }
+}
+
+function createNightOverlayCanvas(viewport: PageViewport): HTMLCanvasElement {
+  const canvas = document.createElement('canvas')
+  canvas.className = 'pdf-night-images'
+  canvas.style.width = `${Math.floor(viewport.width)}px`
+  canvas.style.height = `${Math.floor(viewport.height)}px`
+  return canvas
+}
+
 /** Single page: renders canvas + text layer (select/copy) when visible, released once off-viewport */
 export function PdfPage({
   doc,
@@ -79,6 +114,7 @@ export function PdfPage({
   scale,
   rotationDelta,
   visible,
+  nightMode = false,
   onRenderState,
 }: {
   doc: PDFDocumentProxy
@@ -87,9 +123,15 @@ export function PdfPage({
   /** Unsaved rotation delta (clockwise degrees) */
   rotationDelta: number
   visible: boolean
+  /** When true, embedded raster images stay un-inverted in a sibling overlay canvas */
+  nightMode?: boolean
   onRenderState: (doc: PDFDocumentProxy, pageNo: number, pending: boolean) => void
 }) {
   const holderRef = useRef<HTMLDivElement>(null)
+  const nightModeRef = useRef(nightMode)
+  nightModeRef.current = nightMode
+  const renderedRef = useRef<RenderedPageBase | null>(null)
+
   useEffect(() => {
     const holder = holderRef.current
     if (!holder) return
@@ -97,6 +139,10 @@ export function PdfPage({
     // reload, zoom, rotation), keep the previous canvas visible until its replacement
     // is fully rendered so the page never flashes white between document instances.
     if (!visible) {
+      renderedRef.current = null
+      for (const el of holder.querySelectorAll<HTMLCanvasElement>('canvas')) {
+        releaseCanvasPixels(el)
+      }
       holder.replaceChildren()
       // A page captured by the post-save barrier may scroll out before its replacement
       // renders. Its overlays are no longer mounted, so treat the cleared offscreen page
@@ -109,6 +155,7 @@ export function PdfPage({
     onRenderState(doc, pageNo, true)
     let cancelled = false
     let renderTask: RenderTask | null = null
+    let imageTask: RenderTask | null = null
     void (async () => {
       const page = await doc.getPage(pageNo)
       if (cancelled) return
@@ -138,14 +185,71 @@ export function PdfPage({
         })
         await renderTask.promise
       } catch {
+        releaseCanvasPixels(canvas)
         return // cancelled
       } finally {
         restoreDrawImage?.()
       }
-      if (cancelled) return
+      if (cancelled) {
+        releaseCanvasPixels(canvas)
+        return
+      }
+      const opList = readRenderOperatorList(renderTask)
+      const plan = opList ? planNightImageOverlay(opList) : null
+      let imageCanvas: HTMLCanvasElement | null = null
+      if (nightModeRef.current && plan) {
+        const overlay = createNightOverlayCanvas(viewport)
+        const handle = startNightImageOverlayRender({
+          page,
+          baseCanvas: canvas,
+          imageCanvas: overlay,
+          viewport,
+          dpr,
+          annotationMode: AnnotationMode.ENABLE_FORMS,
+          plan,
+          wrapContext: smoothPageImageUpscaling,
+        })
+        if (handle) {
+          imageTask = handle.task
+          try {
+            await handle.promise
+            imageCanvas = overlay
+          } catch {
+            releaseCanvasPixels(overlay)
+            if (cancelled) {
+              releaseCanvasPixels(canvas)
+              return
+            }
+          } finally {
+            imageTask = null
+          }
+        }
+      }
+      if (cancelled) {
+        releaseCanvasPixels(canvas)
+        if (imageCanvas) releaseCanvasPixels(imageCanvas)
+        return
+      }
+      const attachOverlay = nightModeRef.current && imageCanvas !== null
+      if (!attachOverlay && imageCanvas) {
+        releaseCanvasPixels(imageCanvas)
+        imageCanvas = null
+      }
       const textDiv = document.createElement('div')
       textDiv.className = 'textLayer'
-      holder.replaceChildren(canvas, textDiv)
+      if (attachOverlay && imageCanvas) {
+        holder.replaceChildren(canvas, imageCanvas, textDiv)
+      } else {
+        holder.replaceChildren(canvas, textDiv)
+      }
+      renderedRef.current = {
+        page,
+        baseCanvas: canvas,
+        viewport,
+        dpr,
+        plan,
+        hasOverlay: attachOverlay,
+      }
       // Notify after the bitmap swap, but before the browser paints. A post-save
       // reload uses this to remove the matching edit previews in the same frame.
       onRenderState(doc, pageNo, false)
@@ -163,8 +267,68 @@ export function PdfPage({
     return () => {
       cancelled = true
       renderTask?.cancel()
+      imageTask?.cancel()
     }
   }, [doc, pageNo, scale, rotationDelta, visible, onRenderState])
+
+  // Sync the un-inverted image overlay when nightMode toggles on an already-rendered page
+  // without re-rendering the base canvas or resetting the text layer / selection.
+  useEffect(() => {
+    const holder = holderRef.current
+    const rendered = renderedRef.current
+    if (!holder || !visible || !rendered) return
+    if (!nightMode) {
+      if (rendered.hasOverlay) {
+        removeNightOverlayCanvases(holder)
+        rendered.hasOverlay = false
+      }
+      return
+    }
+    if (!rendered.plan || rendered.hasOverlay) return
+    let cancelled = false
+    const overlay = createNightOverlayCanvas(rendered.viewport)
+    const handle = startNightImageOverlayRender({
+      page: rendered.page,
+      baseCanvas: rendered.baseCanvas,
+      imageCanvas: overlay,
+      viewport: rendered.viewport,
+      dpr: rendered.dpr,
+      annotationMode: AnnotationMode.ENABLE_FORMS,
+      plan: rendered.plan,
+      wrapContext: smoothPageImageUpscaling,
+    })
+    if (!handle) return
+    void handle.promise
+      .then(() => {
+        if (cancelled || renderedRef.current !== rendered || !rendered.baseCanvas.isConnected) {
+          releaseCanvasPixels(overlay)
+          return
+        }
+        removeNightOverlayCanvases(holder)
+        rendered.baseCanvas.after(overlay)
+        rendered.hasOverlay = true
+      })
+      .catch(() => {
+        releaseCanvasPixels(overlay)
+      })
+    return () => {
+      cancelled = true
+      handle.task.cancel()
+    }
+  }, [nightMode, visible])
+
+  // Capture the container: React may clear holderRef before passive unmount cleanup runs.
+  useEffect(() => {
+    const holder = holderRef.current
+    return () => {
+      renderedRef.current = null
+      if (!holder) return
+      for (const el of holder.querySelectorAll<HTMLCanvasElement>('canvas')) {
+        releaseCanvasPixels(el)
+      }
+    }
+  }, [])
+
   return <div ref={holderRef} className="pdf-page-content" />
 }
 
