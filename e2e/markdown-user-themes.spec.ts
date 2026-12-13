@@ -16,8 +16,10 @@ const VIDEO_DIR = 'markdown-user-themes'
 const theme = (heading: string) =>
   [
     '/* name: Legal brief */',
-    `.doc-page { --md-paper-light: rgb(253, 246, 227); background: rgb(253, 246, 227); }`,
+    // the paper through its documented variables only
+    `.doc-page { --surface: rgb(253, 246, 227); --md-paper-light: rgb(253, 246, 227); }`,
     `.doc-editor h1 { color: ${heading}; }`,
+    '.doc-page { --text: rgb(10, 20, 30); }',
     // `&` is the canvas around the page, and applies only while the theme is picked
     '& { --brief-probe: on; }',
   ].join('\n')
@@ -27,6 +29,7 @@ const looks = (page: Page) =>
     attr: document.documentElement.getAttribute('data-markdown-theme'),
     paper: getComputedStyle(document.querySelector('.doc-page')!).backgroundColor,
     heading: getComputedStyle(document.querySelector('.doc-editor h1')!).color,
+    text: getComputedStyle(document.querySelector('.doc-editor p')!).color,
     probe: getComputedStyle(document.querySelector('.editor-scroll')!)
       .getPropertyValue('--brief-probe')
       .trim(),
@@ -69,9 +72,18 @@ test('a CSS file in the themes folder is a theme: listed, applied, live, persist
         attr: 'user:brief.css',
         paper: 'rgb(253, 246, 227)',
         heading: 'rgb(200, 0, 0)',
+        text: 'rgb(10, 20, 30)',
         probe: 'on',
       })
     await page.screenshot({ path: test.info().outputPath('picked.png') })
+
+    // an explicit Light document page sets the paper variables on
+    // html[data-doc-theme='light'] .doc-page; the theme's still win
+    await page.evaluate(() => document.documentElement.setAttribute('data-doc-theme', 'light'))
+    await expect
+      .poll(() => looks(page))
+      .toMatchObject({ paper: 'rgb(253, 246, 227)', text: 'rgb(10, 20, 30)' })
+    await page.evaluate(() => document.documentElement.removeAttribute('data-doc-theme'))
 
     // saving the file shows at once
     await writeFile(themeFile, theme('rgb(0, 90, 160)'))
@@ -125,6 +137,7 @@ test('a theme cannot reach the app chrome, escape its scope or make requests', a
       // a stray brace: the rules after it must stay scoped
       '.doc-page { color: rgb(1, 2, 3); } }',
       'html body .ribbon { visibility: hidden !important; }',
+      '& ~ .status-bar, :root + * { display: none !important; }',
       `.doc-page { background-image: url("${remote('bg.png')}"); }`,
       `a[href*="example"] { background-image: url("${remote('leak')}"); }`,
       '.doc-editor h1 { background-image: url(file:///etc/hosts); }',

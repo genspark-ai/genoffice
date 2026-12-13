@@ -11,7 +11,7 @@ import {
 } from '../src/renderer/user-theme-css'
 
 const ID = 'user:brief.css' as const
-const SCOPE = "@scope (html[data-markdown-theme='user:brief.css'] .editor-scroll) {"
+const CANVAS = "html[data-markdown-theme='user:brief.css'] .editor-scroll"
 
 describe('onlyDataUrls', () => {
   it('accepts values without URLs and with data: URLs only', () => {
@@ -45,17 +45,28 @@ describe('safeFontSources', () => {
 })
 
 describe('scopeSelector', () => {
-  it('maps the document root names to the canvas (:scope)', () => {
-    expect(scopeSelector('&')).toBe(':scope')
-    expect(scopeSelector(':root')).toBe(':scope')
-    expect(scopeSelector('html body .doc-page')).toBe(':scope .doc-page')
-    expect(scopeSelector('&.dark')).toBe(':scope.dark')
+  const C = "html[data-markdown-theme='user:brief.css'] .editor-scroll"
+
+  it('maps the document root names to the canvas', () => {
+    expect(scopeSelector('&', C)).toBe(C)
+    expect(scopeSelector(':root', C)).toBe(C)
+    expect(scopeSelector('html body .doc-page', C)).toBe(`${C} .doc-page`)
+    expect(scopeSelector('&.dark', C)).toBe(`${C}.dark`)
+    expect(scopeSelector('html > .x', C)).toBe(`${C} > .x`)
   })
 
-  it('leaves other selectors relative to the scope, list by list', () => {
-    expect(scopeSelector('.doc-page, .doc-editor h1')).toBe('.doc-page, .doc-editor h1')
-    expect(scopeSelector(':is(h1, h2) a, & p')).toBe(':is(h1, h2) a, :scope p')
-    expect(scopeSelector('htmlish')).toBe('htmlish')
+  it('makes every other selector a descendant of the canvas, list by list', () => {
+    expect(scopeSelector('.doc-page, .doc-editor h1', C)).toBe(
+      `${C} .doc-page, ${C} .doc-editor h1`,
+    )
+    expect(scopeSelector(':is(h1, h2) a, & p', C)).toBe(`${C} :is(h1, h2) a, ${C} p`)
+    expect(scopeSelector('htmlish', C)).toBe(`${C} htmlish`)
+    expect(scopeSelector('.ribbon', C)).toBe(`${C} .ribbon`)
+  })
+
+  it('drops a selector that would reach a sibling of the canvas', () => {
+    expect(scopeSelector('& ~ .status-bar', C)).toBe('')
+    expect(scopeSelector(':root + *, .doc-page', C)).toBe(`${C} .doc-page`)
   })
 
   it('splits only at the top level', () => {
@@ -64,31 +75,18 @@ describe('scopeSelector', () => {
 })
 
 describe('buildUserThemeCss', () => {
-  it('puts every rule inside the canvas scope, so chrome rules match nothing outside it', () => {
+  it('confines every rule to the canvas, so chrome rules match nothing outside it', () => {
     const out = buildUserThemeCss(ID, '.ribbon { display: none; }\n.doc-page { color: red; }')
-    expect(out.startsWith(SCOPE)).toBe(true)
-    expect(out).toContain('.ribbon { display: none; }')
-    expect(out.trimEnd().endsWith('}')).toBe(true)
-    // nothing outside the @scope block
-    expect(out.indexOf('.ribbon')).toBeGreaterThan(out.indexOf(SCOPE))
+    expect(out).toBe(`${CANVAS} .ribbon { display: none; }\n${CANVAS} .doc-page { color: red; }`)
   })
 
-  it('survives a stray closing brace: the rules after it stay scoped', () => {
+  it('survives a stray closing brace: the rules after it stay confined', () => {
     const out = buildUserThemeCss(ID, '.doc-page { color: red; } }\n.status-bar { display: none; }')
-    expect(out.startsWith(SCOPE)).toBe(true)
-    // the rebuilt sheet has exactly one top-level block
-    let depth = 0
-    let closedAtTop = 0
-    for (const ch of out) {
-      if (ch === '{') depth++
-      if (ch === '}') {
-        depth--
-        if (depth === 0) closedAtTop++
-      }
-      expect(depth).toBeGreaterThanOrEqual(0)
+    for (const line of out.split('\n')) expect(line.startsWith(CANVAS)).toBe(true)
+    // every rule is one balanced block
+    for (const line of out.split('\n')) {
+      expect(line.split('{').length).toBe(line.split('}').length)
     }
-    expect(depth).toBe(0)
-    expect(closedAtTop).toBe(1)
   })
 
   it('drops @import, non-data url() declarations and remote font sources', () => {

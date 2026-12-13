@@ -6,12 +6,15 @@
  * by rule from the parsed sheet, never by wrapping its text, so a stray `}`
  * cannot close the wrapper.
  *
- * - Confinement: every rule goes inside
- *   `@scope (html[data-markdown-theme='user:…'] .editor-scroll)`, so it applies
- *   only while the theme is picked and can only match the document canvas and
- *   what is inside it (the page); a rule aimed at the ribbon or the status bar
- *   matches nothing. `&`, `:root`, `html` and `body` mean the canvas
- *   (`:scope`), where the canvas variables are read.
+ * - Confinement: every selector is prefixed with
+ *   `html[data-markdown-theme='user:…'] .editor-scroll` (a descendant), so a
+ *   rule applies only while the theme is picked and its subject is always the
+ *   document canvas or inside it (sibling combinators stay inside too); a rule
+ *   aimed at the ribbon or the status bar matches nothing. `&`, `:root`,
+ *   `html` and `body` mean the canvas itself, where the canvas variables are
+ *   read. The prefix also makes a theme's rules outweigh the base paper's and
+ *   the built-in themes' (`@scope` would not: its rules keep the specificity
+ *   of the bare selector and lose to `html[data-doc-theme='light'] .doc-page`).
  * - No network: a declaration whose value references anything but a `data:`
  *   URL (`url()`, `image-set()`, `src()`) is dropped, `@import`, `@namespace`
  *   and `@page` are dropped, and in `@font-face` only `local()` and `data:`
@@ -87,14 +90,15 @@ export function splitTopLevel(text: string, separator: string): string[] {
 const ROOT_NAMES = /^(?:&|:root|html|body|:scope)(?=$|[\s>+~.:#[])/i
 
 /**
- * A top-level selector as written inside the scope: the document root names
- * become `:scope` (the canvas); everything else is relative to it.
+ * A top-level selector confined to `scope` (the theme's canvas selector): the
+ * document root names become the canvas itself; everything else becomes a
+ * descendant of it.
  */
-export function scopeSelector(selector: string): string {
+export function scopeSelector(selector: string, scope: string): string {
   return splitTopLevel(selector, ',')
     .map((part) => {
       const trimmed = part.trim()
-      // `html body .x`: every leading root name collapses into one :scope
+      // `html body .x`: every leading root name collapses into the canvas
       let rest = trimmed
       let rooted = false
       let spaced = false
@@ -106,10 +110,13 @@ export function scopeSelector(selector: string): string {
         spaced = /^\s/.test(after)
         rest = after.trimStart()
       }
-      if (!rooted) return trimmed
-      if (!rest) return ':scope'
-      return spaced || /^[>+~]/.test(rest) ? `:scope ${rest}` : `:scope${rest}`
+      if (!rooted) return `${scope} ${trimmed}`
+      if (!rest) return scope
+      // a sibling of the canvas is app chrome (the source pane, the status bar)
+      if (/^[+~]/.test(rest)) return ''
+      return spaced || rest.startsWith('>') ? `${scope} ${rest}` : `${scope}${rest}`
     })
+    .filter(Boolean)
     .join(', ')
 }
 
@@ -184,13 +191,16 @@ export function buildUserThemeCss(
       )
       .join(',')
 
+  const scope = `html[data-markdown-theme='${id.replace(/['\\]/g, '')}'] ${USER_THEME_SCOPE}`
   const lifted: string[] = []
   const block = (list: CSSRuleList | undefined, top: boolean): string[] => {
     const out: string[] = []
     for (const rule of Array.from(list ?? []) as Ruleish[]) {
       switch (rule.type) {
         case STYLE_RULE: {
-          const selector = top ? scopeSelector(rule.selectorText ?? '') : (rule.selectorText ?? '')
+          const selector = top
+            ? scopeSelector(rule.selectorText ?? '', scope)
+            : (rule.selectorText ?? '')
           if (!selector.trim()) break
           const body = [
             declarations(rule.style, renameAnimation),
@@ -246,9 +256,7 @@ export function buildUserThemeCss(
     return out
   }
 
-  const scoped = block(rules, true)
-  const root = `html[data-markdown-theme='${id.replace(/['\\]/g, '')}'] ${USER_THEME_SCOPE}`
-  const parts = [...lifted]
-  if (scoped.length > 0) parts.push(`@scope (${root}) {\n${scoped.join('\n')}\n}`)
-  return parts.join('\n')
+  // the rules first: walking them fills `lifted`
+  const confined = block(rules, true)
+  return [...lifted, ...confined].join('\n')
 }
