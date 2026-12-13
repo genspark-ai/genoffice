@@ -1642,7 +1642,7 @@ export const hu = {
   appCtxPasteVisual: 'Kép vagy alakzat beillesztése',
   appSpellTitle: 'Helyesírás',
   appSpellBtnDetail: 'A munkalap szövegének ellenőrzése (F7)',
-  appSpellToggle: 'Helyesírás-ellenőrzés',
+  appSpellToggle: 'Helyesírás bekapcsolása',
   appSpellToggleTip:
     'Bekapcsolja a helyesírás-ellenőrzést (F7 és a Véleményezés gomb); kikapcsolva a megjegyzésdobozokban nem jelennek meg a lehetséges hibákat jelző aláhúzások',
   appSpellOn: 'Helyesírás-ellenőrzés bekapcsolva.',

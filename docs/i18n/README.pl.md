@@ -89,7 +89,7 @@ szczegóły i wymagania w sekcji [Pobierz](#download).
 
 ## Demo
 
-Sześć aplikacji, jeden panel AI, wyszukiwanie plików z ponownym
+Siedem aplikacji, jeden panel AI, wyszukiwanie plików z ponownym
 szeregowaniem przez TypeSafe Jev, Ask AI, które odpowiada na podstawie
 plików oznaczonych gwiazdką i podaje źródła, oraz wiersz poleceń dla Twojego
 agenta kodującego. Każdy zrzut ekranu pochodzi z prawdziwej aplikacji na
@@ -297,6 +297,23 @@ Word w widocznej karcie edytora, podczas gdy Ty patrzysz.
 Plik `.doc` programu Word 97–2003, `.xls` programu Excel lub `.ppt` programu PowerPoint otwiera się jako przekonwertowana kopia `.docx`, `.xlsx` lub `.pptx` utworzona na Twoim komputerze; oryginalny plik nigdy nie jest zmieniany. Obrazy, tabele, formuły, formaty liczb, wypełnienia i układ są zachowane. Co każdy format zachowuje, a co pomija, opisuje sekcja [Starsze pliki i pliki ODF otwierają się jako przekonwertowane kopie](#legacy-and-odf-files-open-as-converted-copies).
 
 <img src="../assets/readme/legacy-formats-motion.webp" alt="Film poklatkowy: GenOffice otwiera trzy pliki fikcyjnego raportu rocznego za 2004 rok: sześcioslajdowy plik .ppt przeglądany w Slides, plik .doc ze zdjęciem na okładce i zacienioną tabelą przewijany w Docs oraz tabelę sprzedaży .xls z sumami w Sheets; następnie jeden slajd pokazany obok siebie — oryginalny .ppt w PowerPoincie i przekonwertowana prezentacja w GenOffice" width="100%">
+
+### 12 · Tablica — od jednego zdania do diagramu, który AI dalej edytuje
+
+Opisz system, proces lub zespół, a AI narysuje go na tablicy jako obiekty, które można przesuwać i formatować: schematy blokowe, tory, schematy organizacyjne, mapy myśli, architektury warstwowe i diagramy sekwencji. Poproś ponownie, a zmieni kolory, przesunie, połączy lub opisze to, co już jest. Rysunki Visio `.vsdx` otwierają się jako edytowalne obiekty, pliki Mermaid, draw.io i Excalidraw można importować, a tablicę eksportuje się do PNG, SVG, PDF lub Visio — albo wstawia prosto na stronę Docs lub slajd Slides.
+
+<img src="../assets/readme/whiteboard-ai-motion.webp" alt="Poklatkowe nagranie tablicy GenOffice: jedno zdanie w panelu AI zamienia się w czterowarstwowy diagram architektury sklepu internetowego; druga prośba koloruje ścieżkę płatności na pomarańczowo i dodaje karteczkę; następnie panel eksportu wstawia tablicę do nowej prezentacji Slides" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="../assets/readme/whiteboard-ai-edit.webp" alt="Tablica GenOffice: diagram architektury ze ścieżką płatności na pomarańczowo i karteczką, obok panel AI z zastosowanymi zmianami"></td>
+<td width="50%"><img src="../assets/readme/whiteboard-into-slides.webp" alt="GenOffice Slides: nowa prezentacja z obrazem diagramu z tablicy na pierwszym slajdzie"></td>
+</tr>
+<tr>
+<td><b>Edycja na prośbę</b> — „Zmień na pomarańczowo wszystko na ścieżce płatności i dodaj karteczkę obok diagramu”. Odpowiedź wymienia, co się zmieni (<i>Edit 4 · Add 1</i>), i nic się nie rusza, dopóki tego nie zastosujesz.</td>
+<td><b>Z tablicy do prezentacji</b> — Export board → Insert into Slides umieszcza obraz tablicy na slajdzie. Ten sam panel eksportuje PNG, SVG, PDF i Visio <code>.vsdx</code>.</td>
+</tr>
+</table>
 
 ## Dlaczego GenOffice
 

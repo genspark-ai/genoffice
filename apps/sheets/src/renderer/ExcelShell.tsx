@@ -5,6 +5,7 @@ import {
   Dropdown,
   SHAPE_GALLERY_GROUPS,
   ShapePreview,
+  RibbonEdgeScroll,
   useDismissablePopover,
   useRibbonCollapse,
   aiPanelInitiallyOpen,
@@ -1062,6 +1063,7 @@ export function ExcelShell({
           aiOpen={isCopilotOpen}
           onAiToggle={() => setIsCopilotOpen((open) => !open)}
         />
+        <RibbonEdgeScroll />
       </header>
 
       {/* AI panel docks on the left, full height under the ribbon (unified with docs) */}
@@ -3493,17 +3495,21 @@ function Ribbon({
             symbol="🧮"
             onClick={() => onCommand('workbook-statistics')}
           />
-          <div className="row-stack">
-            <button
-              className="styles-row as-button"
-              aria-pressed={spellcheckOn}
-              data-tip={t('appSpellToggleTip')}
-              onClick={() => onCommand('spellcheck-toggle')}
-            >
-              <ToolSymbol symbol={spellcheckOn ? '✓' : '○'} />
-              {t('appSpellToggle')}
-            </button>
-          </div>
+          {/* A tall toggle like its neighbours, pressed while on (it was the
+              one small icon-beside-label row in a group of tall buttons). */}
+          <button
+            className={`ribbon-tool as-button large${spellcheckOn ? ' is-current' : ''}`}
+            aria-pressed={spellcheckOn}
+            data-tip={t('appSpellToggleTip')}
+            onClick={() => onCommand('spellcheck-toggle')}
+          >
+            <span className="tool-icon-row">
+              <ToolSymbol symbol="﹏" />
+            </span>
+            <span>
+              <strong>{t('appSpellToggle')}</strong>
+            </span>
+          </button>
         </RibbonGroup>
         <RibbonGroup label={t('appGroupLanguage')}>
           <div className="ribbon-tool large" data-tip={t('appTranslateTitle')}>
@@ -3922,6 +3928,8 @@ function Ribbon({
         </div>
       </RibbonGroup>
       <RibbonGroup label={t('appGroupAlignment')}>
+        {/* Rows of near-equal length: vertical alignment, wrap and the indent
+            steps above; horizontal alignment, orientation and merge below. */}
         <div className="ribbon-rows">
           <div className="inline-tools alignment-tools">
             <button
@@ -3954,26 +3962,27 @@ function Ribbon({
             <button
               data-tip={t('dlgFcWrapText')}
               aria-label={t('dlgFcWrapText')}
-              className={selectionFormat?.wrap ? 'is-active' : ''}
+              className={selectionFormat?.wrap ? 'labeled is-active' : 'labeled'}
               onClick={() => onCommand('wrap')}
             >
-              <ToolSymbol symbol="↩" />
+              <ToolSymbol symbol="↩" /> {t('dlgFcWrapText')}
             </button>
-            <MenuSelect
-              className="select-like compact"
-              label="Orientation"
-              data-tip={t('dlgFcOrientation')}
-              display={<ToolSymbol symbol="⤴" />}
-              options={[
-                { value: '45', label: t('appAngleCcw') },
-                { value: '-45', label: t('appAngleCw') },
-                { value: 'vertical', label: t('appVerticalText') },
-                { value: '90', label: t('appRotateUp') },
-                { value: '-90', label: t('appRotateDown') },
-                { value: '0', label: t('appClearRotation') },
-              ]}
-              onPick={(value) => onCommand(`rotate:${value}`)}
-            />
+            <button
+              data-tip={t('appDecreaseIndent')}
+              aria-label={t('appDecreaseIndent')}
+              disabled={!selectionFormat?.indent}
+              onClick={() => onCommand('indent-step:-1')}
+            >
+              <ToolSymbol symbol="⇤" />
+            </button>
+            <button
+              data-tip={t('appIncreaseIndent')}
+              aria-label={t('appIncreaseIndent')}
+              disabled={(selectionFormat?.indent ?? 0) >= 250}
+              onClick={() => onCommand('indent-step:1')}
+            >
+              <ToolSymbol symbol="⇥" />
+            </button>
           </div>
           <div className="inline-tools alignment-tools">
             <button
@@ -4003,22 +4012,21 @@ function Ribbon({
             >
               <ToolSymbol symbol="☰" />
             </button>
-            <button
-              data-tip={t('appDecreaseIndent')}
-              aria-label={t('appDecreaseIndent')}
-              disabled={!selectionFormat?.indent}
-              onClick={() => onCommand('indent-step:-1')}
-            >
-              <ToolSymbol symbol="⇤" />
-            </button>
-            <button
-              data-tip={t('appIncreaseIndent')}
-              aria-label={t('appIncreaseIndent')}
-              disabled={(selectionFormat?.indent ?? 0) >= 250}
-              onClick={() => onCommand('indent-step:1')}
-            >
-              <ToolSymbol symbol="⇥" />
-            </button>
+            <MenuSelect
+              className="select-like compact"
+              label="Orientation"
+              data-tip={t('dlgFcOrientation')}
+              display={<ToolSymbol symbol="⤴" />}
+              options={[
+                { value: '45', label: t('appAngleCcw') },
+                { value: '-45', label: t('appAngleCw') },
+                { value: 'vertical', label: t('appVerticalText') },
+                { value: '90', label: t('appRotateUp') },
+                { value: '-90', label: t('appRotateDown') },
+                { value: '0', label: t('appClearRotation') },
+              ]}
+              onPick={(value) => onCommand(`rotate:${value}`)}
+            />
             <MenuSelect
               className="select-like compact"
               label="Merge cells"
@@ -4139,17 +4147,9 @@ function Ribbon({
         </div>
       </RibbonGroup>
       <RibbonGroup label={t('appGroupCells')}>
+        {/* Two level rows like the groups beside it: insert on top, the matching
+            delete right below, and the two format entries closing each row. */}
         <div className="ribbon-rows">
-          <button
-            className="styles-row as-button"
-            data-tip={t('appFormatCells')}
-            data-tip-kbd={platformShortcuts('⌘1')}
-            onClick={() => onCommand('format-cells')}
-          >
-            <ToolSymbol symbol="🎨" />
-            {t('appFormatCells')} {platformShortcuts('⌘1')}
-            <CaretIcon />
-          </button>
           <div className="inline-tools cell-tools">
             <button
               data-tip={t('appInsertRow')}
@@ -4159,25 +4159,11 @@ function Ribbon({
               <ToolSymbol symbol="⤒" />
             </button>
             <button
-              data-tip={t('appDeleteRow')}
-              aria-label={t('appDeleteRow')}
-              onClick={() => onCommand('delete-row-here')}
-            >
-              <ToolSymbol symbol="⤓" />
-            </button>
-            <button
               data-tip={t('appInsertCol')}
               aria-label={t('appInsertCol')}
               onClick={() => onCommand('insert-col-here')}
             >
               <ToolSymbol symbol="⇤" />
-            </button>
-            <button
-              data-tip={t('appDeleteCol')}
-              aria-label={t('appDeleteCol')}
-              onClick={() => onCommand('delete-col-here')}
-            >
-              <ToolSymbol symbol="⇥" />
             </button>
             <button
               data-tip={t('appInsertCells')}
@@ -4186,6 +4172,30 @@ function Ribbon({
               onClick={() => onCommand('insert-cells')}
             >
               <ToolSymbol symbol="⊞" />
+            </button>
+            <button
+              className="labeled"
+              data-tip={t('appFormatCells')}
+              data-tip-kbd={platformShortcuts('⌘1')}
+              onClick={() => onCommand('format-cells')}
+            >
+              <ToolSymbol symbol="🎨" /> {t('appFormatCells')}
+            </button>
+          </div>
+          <div className="inline-tools cell-tools">
+            <button
+              data-tip={t('appDeleteRow')}
+              aria-label={t('appDeleteRow')}
+              onClick={() => onCommand('delete-row-here')}
+            >
+              <ToolSymbol symbol="⤓" />
+            </button>
+            <button
+              data-tip={t('appDeleteCol')}
+              aria-label={t('appDeleteCol')}
+              onClick={() => onCommand('delete-col-here')}
+            >
+              <ToolSymbol symbol="⇥" />
             </button>
             <button
               data-tip={t('appDeleteCells')}
@@ -4216,6 +4226,8 @@ function Ribbon({
         </div>
       </RibbonGroup>
       <RibbonGroup label={t('appGroupEditing')}>
+        {/* Rows of near-equal length: the three that change cell content above
+            (as in Excel's column), sorting and the find family below. */}
         <div className="ribbon-rows">
           <div className="inline-tools">
             <MenuSelect
@@ -4229,25 +4241,6 @@ function Ribbon({
               }
               options={autoSumOptions(t)}
               onPick={(value) => onCommand(`autofn:${value}`)}
-            />
-            <MenuSelect
-              className="select-like compact"
-              label="Sort & Filter"
-              data-tip={t('appGroupSortFilter')}
-              display={
-                <>
-                  <ToolSymbol symbol="⇅" /> {t('appGroupSortFilter')}
-                </>
-              }
-              options={[
-                { value: 'sort:asc', label: t('appSortAToZ') },
-                { value: 'sort:desc', label: t('appSortZToA') },
-                { value: 'sort-custom-open', label: t('appCustomSort') },
-                { value: 'filter-toggle', label: t('appFilter') },
-                { value: 'filter-clear', label: t('appClearFilterTitle') },
-                { value: 'filter-reapply', label: t('appReapplyTitle') },
-              ]}
-              onPick={(value) => onCommand(value)}
             />
             <MenuSelect
               className="select-like compact"
@@ -4288,6 +4281,25 @@ function Ribbon({
             />
           </div>
           <div className="inline-tools">
+            <MenuSelect
+              className="select-like compact"
+              label="Sort & Filter"
+              data-tip={t('appGroupSortFilter')}
+              display={
+                <>
+                  <ToolSymbol symbol="⇅" /> {t('appGroupSortFilter')}
+                </>
+              }
+              options={[
+                { value: 'sort:asc', label: t('appSortAToZ') },
+                { value: 'sort:desc', label: t('appSortZToA') },
+                { value: 'sort-custom-open', label: t('appCustomSort') },
+                { value: 'filter-toggle', label: t('appFilter') },
+                { value: 'filter-clear', label: t('appClearFilterTitle') },
+                { value: 'filter-reapply', label: t('appReapplyTitle') },
+              ]}
+              onPick={(value) => onCommand(value)}
+            />
             <button
               className="labeled"
               data-tip={t('appFindTitle')}

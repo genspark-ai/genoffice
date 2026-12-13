@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createIpcTransport, streamText } from '@genoffice/agent-core'
-import { normalizeLang } from '@genoffice/i18n'
+import type { Lang } from '@genoffice/i18n'
 import {
   AiModelPicker,
   AiPanelSideButton,
@@ -18,16 +18,48 @@ import {
 import type { WhiteboardAiApi } from '../../shared/api'
 import type { Board } from '../../shared/board'
 import { Icon } from '../icons'
+import { summarizeOps, type OpName, type RejectedOp, type RejectReason } from '../../ops'
 import {
   BOARD_SYSTEM_PROMPT,
-  buildBoardPrompt,
+  buildBoardRequest,
   parseBoardReply,
   type BoardReply,
 } from './board-assistant'
+import type { StringKey } from '../i18n/locale'
+import { translateFor } from '../i18n/locale'
 
 interface Request {
   prompt: string
   user: string
+  // the object each short id in `user` stands for
+  ids: ReadonlyMap<string, string>
+}
+
+const OP_LABEL: Record<OpName, StringKey> = {
+  add: 'aiOpAdd',
+  update: 'aiOpEdit',
+  move: 'aiOpMove',
+  resize: 'aiOpResize',
+  rotate: 'aiOpRotate',
+  delete: 'aiOpDelete',
+  connect: 'aiOpConnect',
+  disconnect: 'aiOpDisconnect',
+  lock: 'aiOpLock',
+  unlock: 'aiOpUnlock',
+  order: 'aiOpOrder',
+  style: 'aiOpStyle',
+  align: 'aiOpAlign',
+  distribute: 'aiOpDistribute',
+  group: 'aiOpGroup',
+  ungroup: 'aiOpUngroup',
+  layout: 'aiOpLayout',
+}
+const WHY: Record<RejectReason, StringKey> = {
+  invalid: 'aiWhyInvalid',
+  missing: 'aiWhyMissing',
+  locked: 'aiWhyLocked',
+  unsupported: 'aiWhyUnsupported',
+  limit: 'aiWhyLimit',
 }
 
 interface FailedRequest extends Request {
@@ -38,12 +70,14 @@ interface FailedRequest extends Request {
 interface Message {
   prompt: string
   reply: BoardReply
+  ids: ReadonlyMap<string, string>
   inserted?: boolean
+  rejected?: RejectedOp[]
 }
 
 export function AiPanel({
   api,
-  language,
+  lang,
   open,
   hasModelSettings,
   board,
@@ -52,16 +86,18 @@ export function AiPanel({
   onInsert,
 }: {
   api: WhiteboardAiApi
-  language: string
+  lang: Lang
   open: boolean
   hasModelSettings: boolean
   board: Board
   selection: ReadonlySet<string>
   onClose(): void
-  onInsert(reply: BoardReply): boolean
+  onInsert(
+    reply: BoardReply,
+    ids: ReadonlyMap<string, string>,
+  ): false | { applied: boolean; rejected: RejectedOp[] }
 }) {
-  const lang = normalizeLang(language)
-  const t = (en: string, zh: string) => (lang.startsWith('zh') ? zh : en)
+  const t = translateFor(lang)
   const { side } = useAiPanelPrefs()
   const modelBridge = useMemo(
     () => ({
@@ -86,7 +122,7 @@ export function AiPanel({
   const input = useRef<HTMLTextAreaElement | null>(null)
   const scroll = useRef<HTMLDivElement | null>(null)
   const selectionScope = selection.size > 0
-  const sendScope = scope === 'auto' ? (selectionScope ? 'selection' : 'none') : scope
+  const sendScope = scope === 'auto' ? (selectionScope ? 'selection' : 'board') : scope
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -142,7 +178,7 @@ export function AiPanel({
       await api.gskLogin()
     } catch {
       setWaitingForLogin(false)
-      setError(t('Could not open Genspark sign-in.', '无法打开 Genspark 登录。'))
+      setError(t('aiSignInFailed'))
     }
   }
 
@@ -151,7 +187,7 @@ export function AiPanel({
     if (!prompt || run.current) return
     const request = retry ?? {
       prompt,
-      user: buildBoardPrompt(board, selection, sendScope, prompt, history),
+      ...buildBoardRequest(board, selection, sendScope, prompt, history),
     }
     const controller = new AbortController()
     run.current = controller
@@ -163,10 +199,7 @@ export function AiPanel({
     setReceiving(false)
     const fail = (message: string, needsLogin = false) =>
       setFailed({ ...request, error: message, needsLogin })
-    const signInMessage = t(
-      'You are signed out of Genspark. Sign in below, then retry.',
-      '未登录 Genspark。请点击下方「登录 Genspark」，完成登录后重试。',
-    )
+    const signInMessage = t('aiSignedOut')
     try {
       const settings = await api.getSettings()
       if (controller.signal.aborted) return
@@ -180,10 +213,9 @@ export function AiPanel({
         start: api.stream,
         cancel: (requestId) => void api.cancel(requestId).catch(() => {}),
         getSettings: () => settings,
-        unknownErrorText: () =>
-          t('Genspark could not complete the request.', 'Genspark 未能完成请求。'),
-        timeoutErrorText: () => t('Genspark did not respond in time.', 'Genspark 响应超时。'),
-        creditsErrorText: () => t('Your Genspark credits are exhausted.', 'Genspark 积分已用完。'),
+        unknownErrorText: () => t('aiRequestFailed'),
+        timeoutErrorText: () => t('aiTimeout'),
+        creditsErrorText: () => t('aiCredits'),
       })
       const result = await streamText({
         transport,
@@ -199,21 +231,13 @@ export function AiPanel({
         const stillSignedIn = settings.provider === 'genspark' ? await refreshStatus() : undefined
         if (controller.signal.aborted) return
         if (stillSignedIn === false) fail(signInMessage, true)
-        else
-          fail(
-            result.error ??
-              t(
-                'Genspark returned an incomplete reply. Try a smaller request.',
-                'Genspark 返回不完整，请试试范围更小的请求。',
-              ),
-          )
+        else fail(result.error ?? t('aiIncomplete'))
         return
       }
       const reply = parseBoardReply(result.text)
-      setHistory((last) => [...last, { prompt, reply }])
+      setHistory((last) => [...last, { prompt, reply, ids: request.ids }])
     } catch {
-      if (!controller.signal.aborted)
-        fail(t('Could not read the Genspark reply. Try again.', '无法读取 Genspark 回复，请重试。'))
+      if (!controller.signal.aborted) fail(t('aiUnreadable'))
     } finally {
       if (run.current === controller) {
         run.current = null
@@ -226,13 +250,18 @@ export function AiPanel({
   }
 
   function startDraft(text: string, useBoard = false) {
-    if (useBoard) setScope(selectionScope ? 'auto' : 'board')
+    if (useBoard) setScope('auto')
     setDraft(text)
     input.current?.focus()
   }
 
   function resetChat() {
-    run.current?.abort()
+    const active = run.current
+    run.current = null
+    active?.abort()
+    setBusy(false)
+    setPendingPrompt('')
+    setReceiving(false)
     setHistory([])
     setFailed(undefined)
     setError('')
@@ -254,8 +283,8 @@ export function AiPanel({
             <button
               className="ai-header-btn"
               type="button"
-              title={t('New chat', '新建对话')}
-              aria-label={t('New chat', '新建对话')}
+              title={t('aiNewChat')}
+              aria-label={t('aiNewChat')}
               onClick={resetChat}
             >
               <IconNewChat size={16} />
@@ -265,8 +294,8 @@ export function AiPanel({
             className="ai-header-btn ai-panel-collapse"
             type="button"
             onClick={onClose}
-            aria-label={t('Close AI panel', '关闭 AI 面板')}
-            title={t('Close AI panel', '关闭 AI 面板')}
+            aria-label={t('aiClosePanel')}
+            title={t('aiClosePanel')}
           >
             <IconSidebarCollapse size={15} />
           </button>
@@ -276,46 +305,38 @@ export function AiPanel({
       <GensparkChat ref={scroll}>
         {history.length === 0 && !busy && !failed && (
           <GensparkEmptyState
-            title={t('Explore ideas with AI', '用 AI 梳理白板思路')}
+            title={t('aiEmptyTitle')}
             body={
               <>
-                {t(
-                  'Describe a topic, or select sticky notes.',
-                  '描述一个主题，或选中需要整理的便签。',
-                )}
+                {t('aiEmptyHintTopic')}
                 <br />
-                {t(
-                  'Genspark can help you brainstorm and organize.',
-                  'Genspark 可以帮你发散想法和整理白板。',
-                )}
+                {t('aiEmptyHintHelp')}
               </>
             }
             prompts={[
               {
-                label: t('Brainstorm ideas', '头脑风暴'),
-                onSelect: () => startDraft(t('Brainstorm ideas for ', '帮我为以下主题发散创意：')),
+                label: t('aiPromptBrainstorm'),
+                onSelect: () => startDraft(t('aiPromptBrainstormDraft')),
               },
               {
-                label: t('Summarize the board', '总结白板内容'),
-                onSelect: () =>
-                  startDraft(
-                    t(
-                      'Summarize the board content and suggest next steps.',
-                      '总结白板内容，并给出下一步建议。',
-                    ),
-                    true,
-                  ),
+                label: t('aiPromptFlowchart'),
+                onSelect: () => startDraft(t('aiPromptFlowchartDraft')),
               },
               {
-                label: t('Group sticky notes by theme', '按主题归类便签'),
-                onSelect: () =>
-                  startDraft(
-                    t(
-                      'Group the sticky notes into themes. Keep the original ideas.',
-                      '把便签按主题归类，保留原始想法。',
-                    ),
-                    true,
-                  ),
+                label: t('aiPromptSwimlane'),
+                onSelect: () => startDraft(t('aiPromptSwimlaneDraft')),
+              },
+              {
+                label: t('aiPromptOrgChart'),
+                onSelect: () => startDraft(t('aiPromptOrgChartDraft')),
+              },
+              {
+                label: t('aiPromptSummarize'),
+                onSelect: () => startDraft(t('aiPromptSummarizeDraft'), true),
+              },
+              {
+                label: t('aiPromptGroup'),
+                onSelect: () => startDraft(t('aiPromptGroupDraft'), true),
               },
             ]}
           />
@@ -337,21 +358,43 @@ export function AiPanel({
                   </ul>
                 </div>
               ))}
+              {summarizeOps(item.reply.ops ?? []).length > 0 && (
+                <div className="whiteboard-ai-ops" dir="auto">
+                  {summarizeOps(item.reply.ops ?? [])
+                    .map(({ op, count }) => t(OP_LABEL[op], { n: count }))
+                    .join(' · ')}
+                </div>
+              )}
+              {item.rejected && item.rejected.length > 0 && (
+                <div className="whiteboard-ai-rejected" role="status" dir="auto">
+                  {t('aiOpsRejected', { n: item.rejected.length })}
+                  <ul>
+                    {[...new Set(item.rejected.map((entry) => entry.reason))].map((reason) => (
+                      <li key={reason}>{t(WHY[reason])}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <button
                 className="whiteboard-ai-insert"
                 type="button"
                 disabled={item.inserted}
                 onClick={() => {
-                  if (onInsert(item.reply))
+                  const outcome = onInsert(item.reply, item.ids)
+                  if (outcome)
                     setHistory((last) =>
                       last.map((message, i) =>
-                        i === index ? { ...message, inserted: true } : message,
+                        i === index
+                          ? { ...message, inserted: outcome.applied, rejected: outcome.rejected }
+                          : message,
                       ),
                     )
                 }}
               >
                 <Icon name={item.inserted ? 'board' : 'add'} />
-                {item.inserted ? t('Inserted', '已插入') : t('Insert into board', '插入白板')}
+                {item.reply.ops?.length
+                  ? t(item.inserted ? 'aiApplied' : 'aiApply')
+                  : t(item.inserted ? 'aiInserted' : 'aiInsert')}
               </button>
             </div>
           </Fragment>
@@ -362,9 +405,7 @@ export function AiPanel({
               {pendingPrompt}
             </div>
             <div className="ai-msg ai-msg-assistant" role="status">
-              <AiTypingIndicator
-                label={receiving ? t('Generating', '生成中') : t('Connecting', '连接中')}
-              />
+              <AiTypingIndicator label={receiving ? t('aiGenerating') : t('aiConnecting')} />
             </div>
           </>
         )}
@@ -379,9 +420,7 @@ export function AiPanel({
               </div>
               {failed.needsLogin && (
                 <GensparkLoginButton disabled={waitingForLogin} onClick={() => void login()}>
-                  {waitingForLogin
-                    ? t('Waiting for sign-in…', '等待登录…')
-                    : t('Sign in to Genspark', '登录 Genspark')}
+                  {waitingForLogin ? t('aiWaitingSignIn') : t('aiSignIn')}
                 </GensparkLoginButton>
               )}
               <div className="ai-msg-toolbar">
@@ -389,8 +428,8 @@ export function AiPanel({
                   className="ai-msg-tool-btn"
                   type="button"
                   onClick={() => void send(failed)}
-                  title={t('Retry', '重试')}
-                  aria-label={t('Retry', '重试')}
+                  title={t('aiRetry')}
+                  aria-label={t('aiRetry')}
                 >
                   <GensparkRetryIcon />
                 </button>
@@ -409,15 +448,12 @@ export function AiPanel({
           value={draft}
           busy={busy}
           textareaRef={input}
-          placeholder={t(
-            'Describe what to create or ask a question',
-            '描述白板创作要求，或直接提问',
-          )}
-          ariaLabel={t('Ask Genspark', '问问 Genspark')}
-          hintIdle={t('Enter to send', '回车发送')}
-          hintBusy={t('Generating', '生成中')}
-          sendLabel={t('Send', '发送')}
-          stopLabel={t('Stop', '停止')}
+          placeholder={t('aiPlaceholder')}
+          ariaLabel={t('aiAsk')}
+          hintIdle={t('aiHintIdle')}
+          hintBusy={t('aiGenerating')}
+          sendLabel={t('aiSend')}
+          stopLabel={t('aiStop')}
           onChange={(text) => setDraft(text.slice(0, 2000))}
           onSend={() => void send()}
           onStop={() => run.current?.abort()}
@@ -426,18 +462,16 @@ export function AiPanel({
               <AiModelPicker bridge={modelBridge} lang={lang} />
               <select
                 className="whiteboard-ai-context"
-                aria-label={t('Send text from', '发送文字范围')}
-                value={scope}
+                aria-label={t('aiScopeLabel')}
+                value={scope === 'auto' && !selectionScope ? 'board' : scope}
                 disabled={busy}
                 onChange={(event) => setScope(event.target.value as typeof scope)}
               >
-                <option value="auto">
-                  {selectionScope
-                    ? t(`Selection (${selection.size})`, `当前选区（${selection.size}）`)
-                    : t('No selection', '未选择对象')}
-                </option>
-                <option value="board">{t('Entire board', '整个白板')}</option>
-                <option value="none">{t('No board content', '不发送白板内容')}</option>
+                {selectionScope && (
+                  <option value="auto">{t('aiScopeSelection', { n: selection.size })}</option>
+                )}
+                <option value="board">{t('aiScopeBoard')}</option>
+                <option value="none">{t('aiScopeNone')}</option>
               </select>
             </>
           }

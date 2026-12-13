@@ -1,0 +1,26 @@
+{
+  "name": "@genoffice/vsdx-reader",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "description": "Visio .vsdx reader and writer: pages, shapes and connectors resolved through master and stylesheet inheritance into a neutral diagram model in CSS px, and a drawing written back from one",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@genoffice/zip-gate": "*",
+    "fast-xml-parser": "^5.12.1",
+    "jszip": "^3.10.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  }
+}

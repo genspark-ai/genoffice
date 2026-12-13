@@ -1473,11 +1473,11 @@ export function fromHfParagraph(
  * 'note'; the row's line height and base size stay with the reservation
  * model (note-dom noteRowMetrics), which the row declares itself.
  */
-export function fromNoteRuns(runs: readonly NoteRun[]): LineBoxSpec {
+export function fromNoteRuns(runs: readonly NoteRun[], bidi = false): LineBoxSpec {
   const text = runs.map((r) => r.text).join('')
   return lineBoxSpec(
     layoutParaOfRuns(runs as Run[], text, null),
-    { picOnly: false },
+    { picOnly: false, bidi },
     { kind: 'note' },
   )
 }

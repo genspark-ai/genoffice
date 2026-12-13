@@ -1,6 +1,6 @@
 {
   "name": "@genoffice/whiteboard",
-  "productName": "AI WHITEBOARD",
+  "productName": "AI Whiteboard",
   "version": "0.1.0",
   "license": "Apache-2.0",
   "private": true,
@@ -20,6 +20,7 @@
     "@genoffice/electron-utils": "*",
     "@genoffice/i18n": "*",
     "@genoffice/ui": "*",
+    "@genoffice/vsdx-reader": "*",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.0.4",

@@ -51,7 +51,7 @@ import {
   type Transaction,
 } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import { appendsAtEnd, touchedTopLevelBlocks } from './touched-blocks'
+import { appendsAtEnd, HeldBlocks, touchedTopLevelBlocks } from './touched-blocks'
 import { containsNode, localEditBlocks, touchedNeedsRecompute } from './local-edit'
 import { BalloonMarkersExtension } from './balloon-markers'
 import { installProseMirrorPerf } from './prosemirror-perf'
@@ -1254,7 +1254,12 @@ export const DocInlineImage = Node.create({
         else dom.style.removeProperty('--doc-pic-h')
       }
       syncHeight()
-      img.addEventListener('load', syncHeight)
+      // a picture that finished loading before the view was attached has no
+      // laid-out height yet: read it on the next frame
+      img.addEventListener('load', () => {
+        if (img.isConnected) syncHeight()
+        else requestAnimationFrame(syncHeight)
+      })
       for (const spec of imageSelectionControlsSpec())
         dom.appendChild(DOMSerializer.renderSpec(document, spec as never).dom)
       return {
@@ -2183,9 +2188,20 @@ function updateLineFactorDecos(
   const touched = touchedTopLevelBlocks(tr)
   if (!touched) return lineFactorDecos(doc, eaOf, asciiOf)
   // streamed tail chunks: mapping the whole set walked every decoration per chunk
-  let set = appendsAtEnd(tr) ? old : old.map(tr.mapping, doc)
+  const set = appendsAtEnd(tr) ? old : old.map(tr.mapping, doc)
+  return refreshLineFactorBlocks(set, doc, touched, eaOf, asciiOf)
+}
+
+function refreshLineFactorBlocks(
+  mapped: DecorationSet,
+  doc: PmNode,
+  offsets: Set<number>,
+  eaOf: EaFamilyOf,
+  asciiOf: AsciiFamilyOf,
+): DecorationSet {
+  let set = mapped
   const decos: Decoration[] = []
-  for (const offset of touched) {
+  for (const offset of offsets) {
     const node = doc.nodeAt(offset)
     if (!node) continue
     const end = offset + node.nodeSize
@@ -2307,6 +2323,7 @@ export const LineFactorExtension = Extension.create({
     const getStorage = () => editor?.storage?.listNumbering as ListNumberingStorage | undefined
     const eaOf: EaFamilyOf = eaFamilyResolver(getStorage)
     const asciiOf = asciiFamilyResolver(getStorage)
+    const held = new HeldBlocks()
     styleFirstLineIndent = (styleId, body) => {
       const st = getStorage()
       const own = styleId ? st?.styles?.get(styleId)?.display?.indentFirstLineTwips : undefined
@@ -2323,12 +2340,20 @@ export const LineFactorExtension = Extension.create({
         state: {
           init: (_config, state) => lineFactorDecos(state.doc, eaOf, asciiOf),
           apply: (tr, old) => {
-            if (tr.getMeta(key)) return lineFactorDecos(tr.doc, eaOf, asciiOf)
+            if (tr.getMeta(key)) {
+              const owed = tr.docChanged ? null : held.take(old, tr.doc)
+              return owed
+                ? refreshLineFactorBlocks(old, tr.doc, owed, eaOf, asciiOf)
+                : lineFactorDecos(tr.doc, eaOf, asciiOf)
+            }
             if (!tr.docChanged) return old
             // inserting pad widgets next to an active IME composition aborts it;
-            // keep the old set mapped and refresh on compositionend
-            if (editor?.view?.composing) return old.map(tr.mapping, tr.doc)
-            return updateLineFactorDecos(old, tr, eaOf, asciiOf)
+            // keep the old set mapped and refresh those blocks on compositionend
+            const composing = !!editor?.view?.composing
+            const next = composing
+              ? old.map(tr.mapping, tr.doc)
+              : updateLineFactorDecos(old, tr, eaOf, asciiOf)
+            return held.carry(old, next, tr, composing)
           },
         },
         props: {

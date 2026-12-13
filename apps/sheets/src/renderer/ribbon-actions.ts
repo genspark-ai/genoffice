@@ -19,7 +19,11 @@ import {
   type ICellData,
   type IStyleData,
 } from '@univerjs/core'
-import { mergeWouldDiscardValues, planRibbonMergeAction } from './merge-helpers'
+import {
+  mergeWouldDiscardValues,
+  planRibbonMergeAction,
+  selectionReachesUnloadedCells,
+} from './merge-helpers'
 import {
   SetInlineFormatBoldCommand,
   SetInlineFormatFontFamilyCommand,
@@ -129,6 +133,7 @@ import {
 import {
   BORDER_COMMAND_TYPES,
   type ActiveWorkbook,
+  lazySheetScreenExtent,
   type LazyWorkbookState,
   type UniverRuntime,
 } from './univer-state'
@@ -1771,15 +1776,35 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
           try {
             if (plan.kind === 'merge' || plan.kind === 'merge-across') {
               const cellMatrix = rawWorksheet?.getCellMatrix()
-              const wouldDiscard = cellMatrix
-                ? mergeWouldDiscardValues({
-                    mode: plan.kind === 'merge-across' ? 'merge-across' : 'merge',
-                    selection,
-                    forEachCell: (cb) => {
-                      cellMatrix.forValue(cb)
-                    },
-                  })
-                : false
+              // a streamed sheet holds only its loaded window: cells of the sheet
+              // outside it may carry values, so the merge asks first. A sheet
+              // added this session has no file extent and is whole in the grid, as
+              // is a formula-mode workbook once its preload has finished
+              const lazy = ctx.lazyWorkbookRef.current
+              const extent =
+                lazy && sheet && !(lazy.formulaMode && lazy.flags.preloadComplete)
+                  ? lazySheetScreenExtent(lazy, sheet.getSheetId())
+                  : null
+              const unseenCells =
+                !!lazy &&
+                !!sheet &&
+                !!extent &&
+                selectionReachesUnloadedCells(
+                  selection,
+                  lazy.loadedRanges.get(sheet.getSheetId()),
+                  extent,
+                )
+              const wouldDiscard = unseenCells
+                ? true
+                : cellMatrix
+                  ? mergeWouldDiscardValues({
+                      mode: plan.kind === 'merge-across' ? 'merge-across' : 'merge',
+                      selection,
+                      forEachCell: (cb) => {
+                        cellMatrix.forValue(cb)
+                      },
+                    })
+                  : false
               if (wouldDiscard) {
                 const injector = runtime.univer.__getInjector()
                 const confirmService = injector.get(IConfirmService)

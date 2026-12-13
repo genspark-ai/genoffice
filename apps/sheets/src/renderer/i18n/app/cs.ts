@@ -1616,7 +1616,7 @@ export const cs = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Pravopis',
   appSpellBtnDetail: 'Zkontrolovat text listu (F7)',
-  appSpellToggle: 'Kontrola pravopisu',
+  appSpellToggle: 'Zapnout pravopis',
   appSpellToggleTip:
     'Zapne kontrolu pravopisu (F7 a tlačítko Revize); po vypnutí pole komentářů nezobrazují vlnkové podtržení',
   appSpellOn: 'Kontrola pravopisu zapnuta.',

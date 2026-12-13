@@ -1,6 +1,7 @@
 import { registerStandaloneAi } from './standalone-ai'
 import { app, BrowserWindow } from 'electron'
 import { join } from 'node:path'
+import { installRendererProtocol, registerRendererScheme } from '@genoffice/electron-utils'
 import {
   configureWhiteboard,
   createWhiteboardView,
@@ -8,14 +9,17 @@ import {
   requestWhiteboardClose,
 } from './whiteboard-main'
 
+registerRendererScheme()
+
 void app.whenReady().then(() => {
+  installRendererProtocol({ whiteboard: join(__dirname, '../renderer') })
   configureWhiteboard({
     preloadPath: join(__dirname, '../preload/index.js'),
-    rendererFile: join(__dirname, '../renderer/index.html'),
     rendererUrl: process.env.ELECTRON_RENDERER_URL,
     language: () => app.getLocale(),
     theme: () => 'system',
     defaultDir: () => app.getPath('documents'),
+    recoveryDir: () => join(app.getPath('userData'), 'whiteboard-autosave'),
   })
   registerWhiteboardIpc()
   registerStandaloneAi()

@@ -688,6 +688,10 @@ export const strings = {
     ocrRecognize: '识别文字',
     ocrRecognizeTip: '对此文档的所有扫描页运行 OCR（不限页数）',
     ocrNothing: '没有待识别的扫描页。',
+    ocrDone: '已识别 {total} 个扫描页中的 {done} 页。保存文档后文字会写入文件。',
+    ocrDoneReadOnly: '已识别 {total} 个扫描页中的 {done} 页。',
+    ocrNoText: '扫描页上没有识别到文字。',
+    ocrUnavailable: '此系统不支持文字识别。',
     texteditReveal: '编辑后在页面上显示文字；关闭则保持在不可见的搜索层',
     ocrRunning: '正在识别扫描页：{done} / {total}',
     ocrPageCap: '已在 {limit} 页上限处停止识别：已识别 {done} / {total} 个扫描页。',
@@ -1212,6 +1216,11 @@ export const strings = {
     ocrRecognize: 'Recognize text',
     ocrRecognizeTip: 'Run OCR over every scanned page of this document (no page cap)',
     ocrNothing: 'No scanned pages left to recognize.',
+    ocrDone:
+      'Recognized {done} of {total} scanned pages. Save the document to keep the text in the file.',
+    ocrDoneReadOnly: 'Recognized {done} of {total} scanned pages.',
+    ocrNoText: 'No text was found on the scanned pages.',
+    ocrUnavailable: 'Text recognition is not available on this system.',
     texteditReveal:
       'Show the text on the page after editing; off keeps it in the invisible search layer',
     ocrRunning: 'Recognizing scanned pages: {done} / {total}',
@@ -1754,6 +1763,10 @@ export const strings = {
     ocrRecognize: 'Nhận dạng chữ',
     ocrRecognizeTip: 'Chạy OCR trên mọi trang đã quét của tài liệu (không giới hạn số trang)',
     ocrNothing: 'Không còn trang quét nào để nhận dạng.',
+    ocrDone: 'Đã nhận dạng {done} trên {total} trang quét. Lưu tài liệu để giữ văn bản trong tệp.',
+    ocrDoneReadOnly: 'Đã nhận dạng {done} trên {total} trang quét.',
+    ocrNoText: 'Không tìm thấy văn bản trên các trang quét.',
+    ocrUnavailable: 'Hệ thống này không hỗ trợ nhận dạng văn bản.',
     texteditReveal: 'Hiện chữ trên trang sau khi sửa; tắt sẽ giữ trong lớp tìm kiếm vô hình',
     ocrRunning: 'Đang nhận dạng trang quét: {done} / {total}',
     ocrPageCap: 'Đã dừng nhận dạng ở giới hạn {limit} trang: đã nhận dạng {done} / {total} trang.',
@@ -2292,6 +2305,11 @@ export const strings = {
     ocrRecognize: 'Metni tanı',
     ocrRecognizeTip: 'Bu belgedeki tüm taranmış sayfalarda OCR çalıştırır (sayfa sınırı yok)',
     ocrNothing: 'Tanınacak taranmış sayfa yok.',
+    ocrDone:
+      '{total} taranmış sayfadan {done} tanesi tanındı. Metni dosyada tutmak için belgeyi kaydedin.',
+    ocrDoneReadOnly: '{total} taranmış sayfadan {done} tanesi tanındı.',
+    ocrNoText: 'Taranmış sayfalarda metin bulunamadı.',
+    ocrUnavailable: 'Bu sistemde metin tanıma kullanılamıyor.',
     texteditReveal:
       'Düzenledikten sonra metni sayfada gösterir; kapalıysa görünmez arama katmanında kalır',
     ocrRunning: 'Taranmış sayfalar tanınıyor: {done} / {total}',
@@ -3234,6 +3252,11 @@ export const strings = {
     ocrRecognize: 'Szöveg felismerése',
     ocrRecognizeTip: 'OCR futtatása a dokumentum minden beolvasott oldalán (oldalkorlát nélkül)',
     ocrNothing: 'Nincs több felismerendő beolvasott oldal.',
+    ocrDone:
+      '{total} beolvasott oldalból {done} felismerve. Mentse a dokumentumot, hogy a szöveg a fájlban maradjon.',
+    ocrDoneReadOnly: '{total} beolvasott oldalból {done} felismerve.',
+    ocrNoText: 'A beolvasott oldalakon nem található szöveg.',
+    ocrUnavailable: 'A szövegfelismerés ezen a rendszeren nem érhető el.',
     texteditReveal:
       'A szöveg megjelenítése az oldalon szerkesztés után; kikapcsolva a láthatatlan keresőrétegben marad',
   },
@@ -3378,6 +3401,11 @@ export const strings = {
     ocrRecognize: 'テキスト認識',
     ocrRecognizeTip: 'この文書のすべてのスキャンページに OCR を実行（ページ数上限なし）',
     ocrNothing: '認識が必要なスキャンページはありません。',
+    ocrDone:
+      'スキャンページ {total} ページ中 {done} ページを認識しました。文書を保存するとテキストがファイルに残ります。',
+    ocrDoneReadOnly: 'スキャンページ {total} ページ中 {done} ページを認識しました。',
+    ocrNoText: 'スキャンページにテキストが見つかりませんでした。',
+    ocrUnavailable: 'このシステムではテキスト認識を利用できません。',
     texteditReveal: '編集後にページにテキストを表示。オフでは不可視の検索レイヤーに保たれます',
     ocrRunning: 'スキャナーページを認識中：{done} / {total}',
     ocrPageCap: '{limit} ページの上限で認識を停止しました：{done} / {total} ページを認識済み。',
@@ -3916,6 +3944,11 @@ export const strings = {
     ocrRecognize: '텍스트 인식',
     ocrRecognizeTip: '이 문서의 모든 스캔 페이지에 OCR 실행(페이지 제한 없음)',
     ocrNothing: '인식할 스캔 페이지가 없습니다.',
+    ocrDone:
+      '스캔 페이지 {total}개 중 {done}개를 인식했습니다. 문서를 저장하면 텍스트가 파일에 유지됩니다.',
+    ocrDoneReadOnly: '스캔 페이지 {total}개 중 {done}개를 인식했습니다.',
+    ocrNoText: '스캔 페이지에서 텍스트를 찾지 못했습니다.',
+    ocrUnavailable: '이 시스템에서는 텍스트 인식을 사용할 수 없습니다.',
     texteditReveal:
       '편집 후 페이지에 텍스트를 표시합니다. 끄면 보이지 않는 검색 레이어에 유지됩니다',
     ocrRunning: '스캔 페이지 인식 중: {done} / {total}',
@@ -4454,6 +4487,11 @@ export const strings = {
     ocrRecognize: 'Reconnaître le texte',
     ocrRecognizeTip: 'Lancer l’OCR sur toutes les pages numérisées du document (sans limite)',
     ocrNothing: 'Aucune page numérisée à reconnaître.',
+    ocrDone:
+      '{done} page(s) numérisée(s) sur {total} reconnue(s). Enregistrez le document pour conserver le texte dans le fichier.',
+    ocrDoneReadOnly: '{done} page(s) numérisée(s) sur {total} reconnue(s).',
+    ocrNoText: 'Aucun texte trouvé sur les pages numérisées.',
+    ocrUnavailable: 'La reconnaissance de texte n’est pas disponible sur ce système.',
     texteditReveal:
       'Affiche le texte sur la page après modification ; désactivé, il reste dans la couche de recherche invisible',
     ocrRunning: 'Reconnaissance des pages numérisées : {done} / {total}',
@@ -5006,6 +5044,11 @@ export const strings = {
     ocrRecognizeTip:
       'OCR über alle gescannten Seiten dieses Dokuments ausführen (ohne Seitenlimit)',
     ocrNothing: 'Keine gescannten Seiten zu erkennen.',
+    ocrDone:
+      '{done} von {total} gescannten Seiten erkannt. Speichern Sie das Dokument, damit der Text in der Datei bleibt.',
+    ocrDoneReadOnly: '{done} von {total} gescannten Seiten erkannt.',
+    ocrNoText: 'Auf den gescannten Seiten wurde kein Text gefunden.',
+    ocrUnavailable: 'Texterkennung ist auf diesem System nicht verfügbar.',
     texteditReveal:
       'Zeigt den Text nach der Bearbeitung auf der Seite; aus lässt ihn in der unsichtbaren Suchebene',
     ocrRunning: 'Gescannte Seiten werden erkannt: {done} / {total}',
@@ -5555,6 +5598,11 @@ export const strings = {
     ocrRecognize: 'Reconocer texto',
     ocrRecognizeTip: 'Ejecuta OCR en todas las páginas escaneadas del documento (sin límite)',
     ocrNothing: 'No hay páginas escaneadas que reconocer.',
+    ocrDone:
+      'Se reconocieron {done} de {total} páginas escaneadas. Guarde el documento para conservar el texto en el archivo.',
+    ocrDoneReadOnly: 'Se reconocieron {done} de {total} páginas escaneadas.',
+    ocrNoText: 'No se encontró texto en las páginas escaneadas.',
+    ocrUnavailable: 'El reconocimiento de texto no está disponible en este sistema.',
     texteditReveal:
       'Muestra el texto en la página tras editar; apagado lo deja en la capa de búsqueda invisible',
     ocrRunning: 'Reconociendo páginas escaneadas: {done} / {total}',
@@ -6102,6 +6150,10 @@ export const strings = {
     ocrRecognize: 'จดจำข้อความ',
     ocrRecognizeTip: 'เรียกใช้ OCR บนทุกหน้าที่สแกนของเอกสารนี้ (ไม่จำกัดจำนวนหน้า)',
     ocrNothing: 'ไม่มีหน้าที่สแกนสำหรับจดจำ',
+    ocrDone: 'จดจำแล้ว {done} จาก {total} หน้าที่สแกน บันทึกเอกสารเพื่อเก็บข้อความไว้ในไฟล์',
+    ocrDoneReadOnly: 'จดจำแล้ว {done} จาก {total} หน้าที่สแกน',
+    ocrNoText: 'ไม่พบข้อความในหน้าที่สแกน',
+    ocrUnavailable: 'ระบบนี้ไม่รองรับการจดจำข้อความ',
     texteditReveal: 'แสดงข้อความบนหน้าหลังแก้ไข; ปิดจะคงอยู่ในเลเยอร์ค้นหาที่มองไม่เห็น',
     ocrRunning: 'กำลังรู้จำหน้าที่สแกน: {done} / {total}',
     ocrPageCap: 'หยุดรู้จำที่ขีดจำกัด {limit} หน้า: รู้จำแล้ว {done} / {total} หน้า',
@@ -6637,6 +6689,11 @@ export const strings = {
     ocrRecognize: 'Kenali teks',
     ocrRecognizeTip: 'Jalankan OCR pada semua halaman hasil pindai dokumen ini (tanpa batas)',
     ocrNothing: 'Tidak ada halaman pindaian untuk dikenali.',
+    ocrDone:
+      '{done} dari {total} halaman pindaian dikenali. Simpan dokumen agar teks tetap ada di file.',
+    ocrDoneReadOnly: '{done} dari {total} halaman pindaian dikenali.',
+    ocrNoText: 'Tidak ada teks yang ditemukan di halaman pindaian.',
+    ocrUnavailable: 'Pengenalan teks tidak tersedia di sistem ini.',
     texteditReveal:
       'Tampilkan teks di halaman setelah mengedit; mati membiarkannya di lapisan pencarian tak terlihat',
     ocrRunning: 'Mengenali halaman hasil pindai: {done} / {total}',
@@ -7181,6 +7238,11 @@ export const strings = {
     ocrRecognize: 'Распознать текст',
     ocrRecognizeTip: 'Запускает OCR на всех отсканированных страницах документа (без ограничения)',
     ocrNothing: 'Нет отсканированных страниц для распознавания.',
+    ocrDone:
+      'Распознано отсканированных страниц: {done} из {total}. Сохраните документ, чтобы текст остался в файле.',
+    ocrDoneReadOnly: 'Распознано отсканированных страниц: {done} из {total}.',
+    ocrNoText: 'На отсканированных страницах текст не найден.',
+    ocrUnavailable: 'Распознавание текста недоступно в этой системе.',
     texteditReveal:
       'Показывает текст на странице после правки; выключено — остаётся в невидимом поисковом слое',
     ocrRunning: 'Распознавание сканированных страниц: {done} / {total}',
@@ -7723,6 +7785,11 @@ export const strings = {
     ocrRecognize: 'التعرف على النص',
     ocrRecognizeTip: 'تشغيل التعرف الضوئي على جميع الصفحات الممسوحة في هذا المستند (بلا حد)',
     ocrNothing: 'لا توجد صفحات ممسوحة للتعرف عليها.',
+    ocrDone:
+      'تم التعرف على {done} من {total} من الصفحات الممسوحة. احفظ المستند للإبقاء على النص في الملف.',
+    ocrDoneReadOnly: 'تم التعرف على {done} من {total} من الصفحات الممسوحة.',
+    ocrNoText: 'لم يُعثر على نص في الصفحات الممسوحة.',
+    ocrUnavailable: 'التعرف على النص غير متاح على هذا النظام.',
     texteditReveal: 'إظهار النص على الصفحة بعد التحرير؛ عند الإيقاف يبقى في طبقة البحث غير المرئية',
     ocrRunning: 'جارٍ التعرّف على الصفحات الممسوحة ضوئيًا: {done} / {total}',
     ocrPageCap: 'توقّف التعرّف عند حدّ {limit} صفحة: تم التعرّف على {done} من {total}.',
@@ -8259,6 +8326,11 @@ export const strings = {
     ocrRecognize: 'Reconhecer texto',
     ocrRecognizeTip: 'Executa OCR em todas as páginas digitalizadas do documento (sem limite)',
     ocrNothing: 'Não há páginas digitalizadas para reconhecer.',
+    ocrDone:
+      '{done} de {total} páginas digitalizadas reconhecidas. Salve o documento para manter o texto no arquivo.',
+    ocrDoneReadOnly: '{done} de {total} páginas digitalizadas reconhecidas.',
+    ocrNoText: 'Nenhum texto encontrado nas páginas digitalizadas.',
+    ocrUnavailable: 'O reconhecimento de texto não está disponível neste sistema.',
     texteditReveal:
       'Mostra o texto na página depois de editar; desligado o mantém na camada de pesquisa invisível',
     ocrRunning: 'Reconhecendo páginas digitalizadas: {done} / {total}',
@@ -8806,6 +8878,11 @@ export const strings = {
     ocrRecognize: 'Riconosci testo',
     ocrRecognizeTip: 'Esegue OCR su tutte le pagine scansionate del documento (senza limite)',
     ocrNothing: 'Nessuna pagina scansionata da riconoscere.',
+    ocrDone:
+      'Riconosciute {done} di {total} pagine scansionate. Salva il documento per mantenere il testo nel file.',
+    ocrDoneReadOnly: 'Riconosciute {done} di {total} pagine scansionate.',
+    ocrNoText: 'Nessun testo trovato nelle pagine scansionate.',
+    ocrUnavailable: 'Il riconoscimento del testo non è disponibile su questo sistema.',
     texteditReveal:
       'Mostra il testo sulla pagina dopo la modifica; spento resta nel livello di ricerca invisibile',
     ocrRunning: 'Riconoscimento delle pagine scansionate: {done} / {total}',
@@ -9356,6 +9433,11 @@ export const strings = {
     ocrRecognize: 'Rozpoznaj tekst',
     ocrRecognizeTip: 'Uruchamia OCR na wszystkich zeskanowanych stronach dokumentu (bez limitu)',
     ocrNothing: 'Brak zeskanowanych stron do rozpoznania.',
+    ocrDone:
+      'Rozpoznano {done} z {total} zeskanowanych stron. Zapisz dokument, aby zachować tekst w pliku.',
+    ocrDoneReadOnly: 'Rozpoznano {done} z {total} zeskanowanych stron.',
+    ocrNoText: 'Na zeskanowanych stronach nie znaleziono tekstu.',
+    ocrUnavailable: 'Rozpoznawanie tekstu nie jest dostępne w tym systemie.',
     texteditReveal:
       'Pokazuje tekst na stronie po edycji; wyłączenie pozostawia go w niewidocznej warstwie wyszukiwania',
     ocrRunning: 'Rozpoznawanie zeskanowanych stron: {done} / {total}',
@@ -9899,6 +9981,11 @@ export const strings = {
     ocrRecognize: 'Rozpoznat text',
     ocrRecognizeTip: 'Spustí OCR na všech naskenovaných stránách dokumentu (bez limitu)',
     ocrNothing: 'Žádné naskenované stránky k rozpoznání.',
+    ocrDone:
+      'Rozpoznáno {done} z {total} naskenovaných stránek. Uložte dokument, aby text zůstal v souboru.',
+    ocrDoneReadOnly: 'Rozpoznáno {done} z {total} naskenovaných stránek.',
+    ocrNoText: 'Na naskenovaných stránkách nebyl nalezen žádný text.',
+    ocrUnavailable: 'Rozpoznávání textu není v tomto systému k dispozici.',
     texteditReveal:
       'Po úpravě zobrazí text na stránce; vypnuto zůstává v neviditelné vyhledávací vrstvě',
     ocrRunning: 'Rozpoznávání naskenovaných stránek: {done} / {total}',
@@ -10442,6 +10529,11 @@ export const strings = {
     ocrRecognize: 'Tekst herkennen',
     ocrRecognizeTip: 'Voert OCR uit op alle gescannte pagina’s van dit document (zonder limiet)',
     ocrNothing: 'Geen gescannte pagina’s om te herkennen.',
+    ocrDone:
+      '{done} van {total} gescande pagina’s herkend. Sla het document op om de tekst in het bestand te bewaren.',
+    ocrDoneReadOnly: '{done} van {total} gescande pagina’s herkend.',
+    ocrNoText: 'Geen tekst gevonden op de gescande pagina’s.',
+    ocrUnavailable: 'Tekstherkenning is niet beschikbaar op dit systeem.',
     texteditReveal:
       'Toont de tekst na bewerking op de pagina; uit blijft hij in de onzichtbare zoeklaag',
     ocrRunning: 'Scannende pagina’s herkennen: {done} / {total}',
@@ -10986,6 +11078,11 @@ export const strings = {
     ocrRecognize: 'Kenali teks',
     ocrRecognizeTip: 'Jalankan OCR pada semua halaman imbasan dokumen ini (tanpa had)',
     ocrNothing: 'Tiada halaman imbasan untuk dikenali.',
+    ocrDone:
+      '{done} daripada {total} halaman imbasan dikenali. Simpan dokumen untuk mengekalkan teks dalam fail.',
+    ocrDoneReadOnly: '{done} daripada {total} halaman imbasan dikenali.',
+    ocrNoText: 'Tiada teks ditemui pada halaman imbasan.',
+    ocrUnavailable: 'Pengecaman teks tidak tersedia pada sistem ini.',
     texteditReveal:
       'Tunjukkan teks pada halaman selepas sunting; mati mengekalkannya dalam lapisan carian halimunan',
     ocrRunning: 'Mengecam halaman yang diimbas: {done} / {total}',
@@ -11527,6 +11624,10 @@ export const strings = {
     ocrRecognize: 'זיהוי טקסט',
     ocrRecognizeTip: 'הרצת OCR על כל הדפים הסרוקים במסמך (ללא הגבלה)',
     ocrNothing: 'אין דפים סרוקים לזיהוי.',
+    ocrDone: 'זוהו {done} מתוך {total} דפים סרוקים. שמור את המסמך כדי שהטקסט יישאר בקובץ.',
+    ocrDoneReadOnly: 'זוהו {done} מתוך {total} דפים סרוקים.',
+    ocrNoText: 'לא נמצא טקסט בדפים הסרוקים.',
+    ocrUnavailable: 'זיהוי טקסט אינו זמין במערכת זו.',
     texteditReveal: 'הצגת הטקסט בעמוד לאחר עריכה; כבוי שומר אותו בשכבת החיפוש הבלתי־נראית',
     ocrRunning: 'מזהה דפים סרוקים: {done} / {total}',
     ocrPageCap: 'הזיהוי נעצר במגבלה של {limit} דפים: זוהו {done} מתוך {total}.',
@@ -12054,6 +12155,11 @@ export const strings = {
     ocrRecognize: 'टेक्स्ट पहचानें',
     ocrRecognizeTip: 'इस दस्तावेज़ के सभी स्कैन किए गए पृष्ठों पर OCR चलाएँ (कोई सीमा नहीं)',
     ocrNothing: 'पहचानने के लिए कोई स्कैन किया पृष्ठ नहीं।',
+    ocrDone:
+      '{total} में से {done} स्कैन किए गए पृष्ठ पहचाने गए। टेक्स्ट को फ़ाइल में रखने के लिए दस्तावेज़ सहेजें।',
+    ocrDoneReadOnly: '{total} में से {done} स्कैन किए गए पृष्ठ पहचाने गए।',
+    ocrNoText: 'स्कैन किए गए पृष्ठों पर कोई टेक्स्ट नहीं मिला।',
+    ocrUnavailable: 'इस सिस्टम पर टेक्स्ट पहचान उपलब्ध नहीं है।',
     texteditReveal: 'संपादन के बाद पृष्ठ पर टेक्स्ट दिखाएँ; बंद होने पर अदृश्य खोज परत में रहता है',
     ocrRunning: 'स्कैन किए गए पृष्ठों की पहचान हो रही है: {done} / {total}',
     ocrPageCap: '{limit} पृष्ठों की सीमा पर पहचान रोक दी गई: {done} / {total} पृष्ठ पहचाने गए।',
@@ -12590,6 +12696,10 @@ export const strings = {
     ocrRecognize: '辨識文字',
     ocrRecognizeTip: '對此文件的所有掃描頁執行 OCR（不限頁數）',
     ocrNothing: '沒有待辨識的掃描頁。',
+    ocrDone: '已辨識 {total} 個掃描頁中的 {done} 頁。儲存文件後文字會寫入檔案。',
+    ocrDoneReadOnly: '已辨識 {total} 個掃描頁中的 {done} 頁。',
+    ocrNoText: '掃描頁上沒有辨識到文字。',
+    ocrUnavailable: '此系統不支援文字辨識。',
     texteditReveal: '編輯後在頁面上顯示文字；關閉則保持在不可見的搜尋層',
     ocrRunning: '正在辨識掃描頁：{done} / {total}',
     ocrPageCap: '已在 {limit} 頁上限處停止辨識：已辨識 {done} / {total} 個掃描頁。',

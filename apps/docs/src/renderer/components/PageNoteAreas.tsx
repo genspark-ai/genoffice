@@ -9,6 +9,19 @@ import {
   hyphenPieces,
 } from '../editor/hyphenation-static'
 import { HyphenatedText } from './HyphenatedText'
+import { noteIsRtl } from '../editor/note-dom'
+
+/** the text ahead of a number the file puts inside the note ("(" of "(1)"), else null */
+function textBeforeInlineMark(note: NoteInfo): string | null {
+  const runs = note.richParas?.[0]
+  const at = runs?.findIndex((run) => run.refMark) ?? -1
+  if (!runs || at < 0) return null
+  const lead = runs
+    .slice(0, at)
+    .map((run) => run.text)
+    .join('')
+  return note.text.startsWith(lead) ? lead : null
+}
 
 function NoteRow({
   kind,
@@ -28,7 +41,9 @@ function NoteRow({
   onDelete: (id: string) => void
 }) {
   const hyphenation = useSyncExternalStore(onDocHyphenationChange, docHyphenationSig)
-  const pieces = hyphenPieces([note.text])
+  const lead = note.noRefMark ? null : textBeforeInlineMark(note)
+  const body = lead === null ? note.text : note.text.slice(lead.length)
+  const pieces = hyphenPieces([body])
   const rowRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (hyphenation && rowRef.current) enforceStaticLineRules(rowRef.current)
@@ -39,10 +54,17 @@ function NoteRow({
       className={hyphenation ? `page-note ${STATIC_HYPH_CLASS}` : 'page-note'}
       data-note-row={kind}
       data-note-id={note.id}
+      dir={noteIsRtl(note) ? 'rtl' : undefined}
     >
-      {!note.noRefMark && <sup>{marker}</sup>}
+      {!note.noRefMark && lead === null && <sup>{marker}</sup>}
       <span className="page-note-text">
-        {pieces ? <HyphenatedText pieces={pieces[0]} /> : note.text}
+        {lead !== null && (
+          <>
+            {lead}
+            <sup className="page-note-inline-mark">{marker}</sup>
+          </>
+        )}
+        {pieces ? <HyphenatedText pieces={pieces[0]} /> : body}
       </span>
       <button
         className="page-note-btn"

@@ -731,6 +731,7 @@ export const ar = {
   ribbonLandscape: 'أفقي',
   ribbonPaperSize: 'الحجم',
   ribbonMorePaperSizes: 'المزيد من أحجام الورق…',
+  ribbonMoreTabs: 'علامات تبويب إضافية',
   ribbonPaperSizeDialogTitle: 'حجم الورق',
   ribbonPaperWidth: 'العرض',
   ribbonPaperHeight: 'الارتفاع',

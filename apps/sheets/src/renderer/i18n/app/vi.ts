@@ -1606,7 +1606,7 @@ export const vi = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Chính tả',
   appSpellBtnDetail: 'Kiểm tra văn bản trang tính (F7)',
-  appSpellToggle: 'Kiểm tra chính tả',
+  appSpellToggle: 'Bật kiểm tra chính tả',
   appSpellToggleTip:
     'Bật kiểm tra chính tả (F7 và nút Review); khi tắt, hộp nhận xét không còn hiện gạch chân sóng',
   appSpellOn: 'Đã bật kiểm tra chính tả.',

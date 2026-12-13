@@ -738,6 +738,7 @@ export const nl = {
   ribbonLandscape: 'Liggend',
   ribbonPaperSize: 'Formaat',
   ribbonMorePaperSizes: 'Meer papierformaten…',
+  ribbonMoreTabs: 'Meer tabbladen',
   ribbonPaperSizeDialogTitle: 'Papierformaat',
   ribbonPaperWidth: 'Breedte',
   ribbonPaperHeight: 'Hoogte',

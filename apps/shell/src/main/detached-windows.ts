@@ -26,6 +26,7 @@ import {
   requestWhiteboardClose,
 } from '../../../whiteboard/src/main/whiteboard-main'
 import { htmlIsDirty, requestHtmlClose } from '../../../html/src/main/html-main'
+import { fileTitle } from './app-routing'
 import { canonicalPath } from './tab-manager'
 import type { DetachedTab } from './tab-manager'
 import { shellQuitTracker } from './window-close-guard'
@@ -163,6 +164,22 @@ export function findDetachedTabByPath(
  *  cannot resolve a WebContentsView's host) */
 export function detachedFileForWebContents(wcId: number): string | undefined {
   return detached.get(wcId)?.filePath
+}
+
+export function describeDetachedWebContents(
+  wcId: number,
+): { kind: TabKind; title: string; filePath?: string } | null {
+  const rec = detached.get(wcId)
+  if (!rec || rec.released || rec.window.isDestroyed()) return null
+  return {
+    kind: rec.kind,
+    title: rec.window.getTitle(),
+    ...(rec.filePath ? { filePath: rec.filePath } : {}),
+  }
+}
+
+export function closeDetachedForWebContents(wcId: number): boolean {
+  return closeDetachedWithoutPrompt(ID_PREFIX + wcId)
 }
 
 export function detachedWindowForWebContents(wcId: number): BrowserWindow | undefined {
@@ -357,7 +374,7 @@ export function detachedRenameFile(
   for (const rec of detached.values()) {
     if (rec.filePath && canonicalPath(rec.filePath) === wanted) {
       rec.filePath = newPath
-      if (!rec.window.isDestroyed()) rec.window.setTitle(basename(newPath))
+      if (!rec.window.isDestroyed()) rec.window.setTitle(fileTitle(newPath))
       onChanged()
       return { kind: rec.kind, webContents: rec.view.webContents }
     }

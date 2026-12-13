@@ -739,6 +739,7 @@ export const fr = {
   ribbonLandscape: 'Paysage',
   ribbonPaperSize: 'Taille',
   ribbonMorePaperSizes: 'Autres tailles de papier…',
+  ribbonMoreTabs: 'Autres onglets',
   ribbonPaperSizeDialogTitle: 'Taille du papier',
   ribbonPaperWidth: 'Largeur',
   ribbonPaperHeight: 'Hauteur',

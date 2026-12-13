@@ -530,7 +530,7 @@ export const tr = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Yazım Denetimi',
   appSpellBtnDetail: 'Sayfa metnini denetle (F7)',
-  appSpellToggle: 'Yazımı Denetle',
+  appSpellToggle: 'Yazım Denetimini Aç',
   appSpellToggleTip:
     'Yazım denetimini açar (F7 ve Gözden Geçir düğmesi); kapalıyken yorum kutuları yazım dalgalanması göstermez',
   appSpellOn: 'Yazım denetimi açıldı.',

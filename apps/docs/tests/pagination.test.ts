@@ -26,6 +26,8 @@ import {
   sectionPageStartSpecs,
   sectionTopMarginSpecs,
   wrapWidthSig,
+  wrapKeys,
+  changedWrapBlocks,
   docGridPitchPt,
   sectionCharSpaceSpecs,
   sectionCharCellSpecs,
@@ -1180,6 +1182,40 @@ describe('sectionPageStartSpecs — page-opening sections clear the previous sec
     const specs = sectionPageStartSpecs(blocks, secsList)
     expect(specs.map((sp) => blocks.findIndex((b) => b.el === sp.el))).toEqual([3, 4, 7])
     expect(specs.every((sp) => sp.sectionPageStart)).toBe(true)
+  })
+})
+
+describe('changedWrapBlocks — the blocks a pass gave other wrap widths', () => {
+  const el = () => document.body.appendChild(document.createElement('p'))
+
+  it('names no standing block when an edit adds one', () => {
+    const [a, b, added] = [el(), el(), el()]
+    const spec = (e: HTMLElement) => ({ el: e, dx: 0, dy: 0, widthPx: 300, contentWPx: 620 })
+    const before = wrapKeys([spec(a), spec(b)], [])
+    expect(changedWrapBlocks(before, wrapKeys([spec(a), spec(added), spec(b)], []))).toEqual([
+      added,
+    ])
+  })
+
+  it('names the block whose width, split or letter-spacing moved, and one that lost its width', () => {
+    const [a, b, c, d] = [el(), el(), el(), el()]
+    const spec = (e: HTMLElement, widthPx: number) => ({ el: e, dx: 0, dy: 0, widthPx })
+    const before = wrapKeys(
+      [spec(a, 300), spec(b, 300), spec(c, 300), spec(d, 300)],
+      [{ el: c, dx: 0, dy: 0, charSpacePt: 0.5 }],
+    )
+    const now = wrapKeys(
+      [
+        spec(a, 200),
+        { ...spec(b, 300), split: { heightPx: 40, insetPx: 12 } as never },
+        spec(c, 300),
+      ],
+      [{ el: c, dx: 0, dy: 0, charSpacePt: 0.7 }],
+    )
+    expect(changedWrapBlocks(before, now)).toEqual([a, b, c, d])
+    d.remove()
+    expect(changedWrapBlocks(before, now)).toEqual([a, b, c])
+    expect(changedWrapBlocks(now, now)).toEqual([])
   })
 })
 

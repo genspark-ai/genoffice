@@ -734,6 +734,7 @@ export const tr = {
   ribbonLandscape: 'Yatay',
   ribbonPaperSize: 'Boyut',
   ribbonMorePaperSizes: 'Diğer Kağıt Boyutları…',
+  ribbonMoreTabs: 'Diğer sekmeler',
   ribbonPaperSizeDialogTitle: 'Kağıt Boyutu',
   ribbonPaperWidth: 'Genişlik',
   ribbonPaperHeight: 'Yükseklik',

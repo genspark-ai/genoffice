@@ -284,3 +284,40 @@ describe('open target resolver: focusing the document the agent edits', () => {
     await expect(resolve('t4', 'xlsx', { focus: true })).rejects.toThrow(/Word document/)
   })
 })
+
+describe('open_documents on a whiteboard tab', () => {
+  const board = tab({ id: 'w1', kind: 'whiteboard', title: 'Plan', dirty: true })
+
+  it('lists it, reads its board and saves an untitled one into the default folder', async () => {
+    const save = vi.fn(async () => {})
+    const read = vi.fn(async () => ({ title: 'Plan', count: 0, objects: [] }))
+    const { call } = await controlWith([board], { whiteboard: { read, save } })
+    const listed = (await call({ action: 'list' })).documents as { id: string; type: string }[]
+    expect(listed).toMatchObject([{ id: 'w1', type: 'AI Whiteboard', kind: 'whiteboard' }])
+    expect((await call({ action: 'read', target: 'w1' })).content).toEqual({
+      title: 'Plan',
+      count: 0,
+      objects: [],
+    })
+    const saved = await call({ action: 'save', target: 'w1' })
+    expect(String(saved.savedTo)).toMatch(/Plan\.whiteboard$/)
+    expect(save).toHaveBeenCalledWith(expect.anything(), saved.savedTo)
+  })
+
+  it('saves before closing, and a discard closes without writing', async () => {
+    const save = vi.fn(async () => {})
+    const closeTab = vi.fn(() => true)
+    const discard = vi.fn()
+    const { call } = await controlWith([board], {
+      closeTab,
+      whiteboard: { read: async () => ({}), save, discard },
+    })
+    await call({ action: 'close', target: 'w1', unsaved: 'discard' })
+    expect(save).not.toHaveBeenCalled()
+    // the recovery copy goes with the edits, so the next open does not offer them back
+    expect(discard).toHaveBeenCalledTimes(1)
+    expect((await call({ action: 'close', target: 'w1' })).savedTo).toBeTruthy()
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(closeTab).toHaveBeenCalledTimes(2)
+  })
+})

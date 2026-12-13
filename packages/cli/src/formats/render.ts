@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, extname, isAbsolute, join, resolve } from 'node:path'
 import { assertAllowed, readInput, type PathContext } from '../fs'
@@ -81,7 +81,11 @@ export async function renderToPngs(
     const stem = basename(path, extname(path))
     const files: RenderedFile[] = []
     // each page is written as soon as it is rendered, so only one PNG is held
-    // at a time (genoffice#2788); the folder appears with the first page
+    // at a time (genoffice#2788). Pages land under a partial name and take
+    // their own once every page is done: a failed run leaves the folder's
+    // earlier files as they were
+    const run = randomUUID()
+    const partial = (f: RenderedFile) => `${f.path}.${run}.part`
     try {
       await forEachRasterizedPage(
         readInput(tmpPdf ?? path),
@@ -89,17 +93,18 @@ export async function renderToPngs(
         (p) => {
           if (files.length === 0) mkdirSync(opts.outDir, { recursive: true })
           const out = join(opts.outDir, `${stem}-${String(p.index + 1).padStart(2, '0')}.png`)
-          writeFileSync(out, p.png)
-          files.push({ page: p.index, path: out, width: p.width, height: p.height })
+          const file = { page: p.index, path: out, width: p.width, height: p.height }
+          writeFileSync(partial(file), p.png)
+          files.push(file)
         },
         opts.only,
         opts.range,
       )
     } catch (err) {
-      // a page that fails to render leaves nothing behind, as before
-      for (const f of files) rmSync(f.path, { force: true })
+      for (const f of files) rmSync(partial(f), { force: true })
       throw err
     }
+    for (const f of files) renameSync(partial(f), f.path)
     return files
   } finally {
     if (tmpPdf) rmSync(tmpPdf, { force: true })

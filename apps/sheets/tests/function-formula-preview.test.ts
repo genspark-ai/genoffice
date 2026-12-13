@@ -131,4 +131,10 @@ describe('previewCellContent', () => {
     })
     expect(previewCellContent(null, '=')).toEqual({ v: '=', t: 1, p: null })
   })
+
+  it('drops the formula the cell already holds', () => {
+    const stored = { v: 3, t: 2, f: '=A1+A2', si: 'shared', p: null }
+    expect(previewCellContent(stored, '=SUM(A1)')).toEqual({ v: '=SUM(A1)', t: 1, p: null })
+    expect(stored.f).toBe('=A1+A2')
+  })
 })

@@ -788,6 +788,8 @@ export function hfTabSegments(
   }
 }
 
+const MIRRORED_ALIGN: Record<string, HfParagraph['align']> = { left: 'right', right: 'left' }
+
 /** Tab layouts of a strip paragraph, one per w:br line: every line lays its
  *  tabs out from the column edge again, w:ptab alignments keep their overall
  *  order across lines. Null when the paragraph has no tab. */
@@ -796,7 +798,12 @@ export function hfTabLines(
   display: (text: string) => string = (t) => t,
   columnPx?: number,
 ): HfTabLayout[] | null {
-  const para = shownTabPara(rawPara)
+  const shownPara = shownTabPara(rawPara)
+  // a right-to-left line lays out in the same space mirrored: stops measure
+  // from the right edge, so its visual jc swaps sides going in
+  const para = shownPara.bidi
+    ? { ...shownPara, align: MIRRORED_ALIGN[shownPara.align ?? ''] ?? shownPara.align }
+    : shownPara
   const shown = hfFlowRuns(para)
   if (!shown.some((r) => r.text.includes('\t'))) return null
   if (!shown.some((r) => r.text.includes('\n'))) {
@@ -845,13 +852,18 @@ export function hfStripColumnPx(geom: HfStripGeom | undefined): number | undefin
 /** How far (px) tab segments run past the text column: Word keeps a stop set
  *  beyond the right margin and lets its text reach into the margin (a footer's
  *  right stop at 9360 twips on a 9070-twip column), so the strip's clip box
- *  widens by that much, never past the paper edge */
-export function hfTabOverflowPx(lines: HfTabLayout[], geom: HfStripGeom | undefined): number {
+ *  widens by that much, never past the paper edge. A right-to-left line runs
+ *  past the left margin instead (`bidi`). */
+export function hfTabOverflowPx(
+  lines: HfTabLayout[],
+  geom: HfStripGeom | undefined,
+  bidi = false,
+): number {
   if (!geom) return 0
   const column = hfStripColumnPx(geom)!
   let end = 0
   for (const line of lines) for (const seg of line.segments) end = Math.max(end, seg.endPx ?? 0)
-  return Math.min(Math.max(0, end - column), Math.max(0, geom.marginRight))
+  return Math.min(Math.max(0, end - column), Math.max(0, bidi ? geom.marginLeft : geom.marginRight))
 }
 
 /** a tab line whose lead shows nothing (footer starting with a tab) has no
@@ -902,6 +914,17 @@ export function hfCellTabLines(
 export function hfCellSegStyle(seg: HfTabSegment): Record<string, string> {
   const left = 'px' in seg.left ? seg.left.px : 0
   return { left: `${left.toFixed(1)}px`, maxWidth: `calc(100% - ${left.toFixed(1)}px)` }
+}
+
+/** where a tab segment sits on its line: from the left edge, or from the right
+ *  edge of a right-to-left paragraph (the line carries page-hf-tabbed-rtl) */
+export function hfSegPosStyle(
+  seg: HfTabSegment,
+  layout: HfTabLayout,
+  bidi: boolean | undefined,
+): { left: string } | { right: string } {
+  const offset = hfSegLeftCss(seg, layout)
+  return bidi ? { right: offset } : { left: offset }
 }
 
 /** CSS left of a tab segment, including the line's w:jc shift (never left of its laid-out spot) */
@@ -1952,6 +1975,7 @@ export function makeGapHfEl(opts: {
   const spacing = hfStackedSpacingPx(paras)
   const mergeFlags = hfBorderMergeFlags(paras)
   let tabOver = 0
+  let tabOverLeft = 0
   for (const [index, para] of paras.entries()) {
     if (para.box?.id !== boxId) {
       boxId = para.box?.id
@@ -2092,7 +2116,8 @@ export function makeGapHfEl(opts: {
     }
     const tabLines = hfTabLines(para, display, columnPx)
     if (tabLines) {
-      tabOver = Math.max(tabOver, hfTabOverflowPx(tabLines, geom))
+      if (para.bidi) tabOverLeft = Math.max(tabOverLeft, hfTabOverflowPx(tabLines, geom, true))
+      else tabOver = Math.max(tabOver, hfTabOverflowPx(tabLines, geom))
       // a w:br paragraph stacks one positioned line per break inside the
       // paragraph block (which keeps the spacing and borders)
       const single = tabLines.length === 1
@@ -2102,8 +2127,9 @@ export function makeGapHfEl(opts: {
         if (tabbed.minHeightPt) line.style.minHeight = `${tabbed.minHeightPt}pt`
         // tab layout happens in left-aligned space; w:jc becomes an explicit
         // shift (a wrapping tail keeps the paragraph's own jc per line)
+        if (para.bidi) line.classList.add('page-hf-tabbed-rtl')
         if (tabbed.flow) line.classList.add('page-hf-tabbed-flow')
-        else line.style.textAlign = 'left'
+        else line.style.textAlign = para.bidi ? 'right' : 'left'
         const leadIndent = hfLeadIndentCss(tabbed)
         if (leadIndent) line.style.textIndent = leadIndent
         if (hfTabLeadNeedsStrut(tabbed)) line.append('\u200b')
@@ -2118,7 +2144,7 @@ export function makeGapHfEl(opts: {
           const segEl = document.createElement('span')
           segEl.className = `page-hf-tabseg page-hf-tabseg-${seg.anchor}`
           if (hfSegHasImage(seg)) segEl.classList.add('page-hf-tabseg-img')
-          segEl.style.left = hfSegLeftCss(seg, tabbed)
+          Object.assign(segEl.style, hfSegPosStyle(seg, tabbed, para.bidi))
           hfRunNodes(seg.runs, segEl, display, 'page-hf-run-img')
           line.append(segEl)
         }
@@ -2134,7 +2160,8 @@ export function makeGapHfEl(opts: {
   }
   const rightOver = Math.max(tabOver, hfRowRightOverhangPx(paras, rowGeom))
   if (rightOver > 0) wrap.style.setProperty('--hf-tab-over', `${rightOver.toFixed(1)}px`)
-  const indOver = hfIndentOverhangPx(paras, rowGeom)
+  // only the clip box grows into the start margin: the content box stays on the column
+  const indOver = Math.max(tabOverLeft, hfIndentOverhangPx(paras, rowGeom))
   if (indOver > 0) wrap.style.setProperty('--hf-ind-over', `${indOver.toFixed(1)}px`)
   const inkOver = hfInkOverhangPx(paras)
   if (inkOver > 0) wrap.style.setProperty('--hf-ink-over', `${inkOver}px`)

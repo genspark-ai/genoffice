@@ -732,6 +732,7 @@ export const vi = {
   ribbonLandscape: 'Hướng ngang',
   ribbonPaperSize: 'Kích cỡ',
   ribbonMorePaperSizes: 'Khổ giấy khác…',
+  ribbonMoreTabs: 'Thêm tab',
   ribbonPaperSizeDialogTitle: 'Khổ giấy',
   ribbonPaperWidth: 'Chiều rộng',
   ribbonPaperHeight: 'Chiều cao',

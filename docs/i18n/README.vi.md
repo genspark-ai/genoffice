@@ -86,7 +86,7 @@ chi tiết và yêu cầu hệ thống xem mục [Tải xuống](#download).
 
 ## Demo
 
-Sáu ứng dụng, một panel AI, tìm kiếm tệp được xếp lại thứ hạng bởi TypeSafe
+Bảy ứng dụng, một panel AI, tìm kiếm tệp được xếp lại thứ hạng bởi TypeSafe
 Jev, một Ask AI trả lời từ các tệp bạn gắn sao kèm nguồn, và một dòng lệnh
 cho agent lập trình của bạn. Mọi ảnh chụp màn hình đều là ứng dụng thật
 trên macOS, với AI được điều khiển bằng chính prompt bạn đọc được trong panel.
@@ -369,6 +369,23 @@ trình soạn thảo Word hiện rõ. Cả hai được mô tả ở
 Tệp `.doc` của Word 97–2003, `.xls` của Excel hoặc `.ppt` của PowerPoint được mở dưới dạng bản sao `.docx`, `.xlsx` hoặc `.pptx` đã chuyển đổi ngay trên máy của bạn; tệp gốc không bao giờ bị thay đổi. Hình ảnh, bảng, công thức, định dạng số, màu tô và bố cục đều được giữ lại. Mỗi định dạng giữ lại gì và bỏ đi gì được nêu ở mục [Tệp định dạng cũ và ODF được mở dưới dạng bản sao đã chuyển đổi](#legacy-and-odf-files-open-as-converted-copies).
 
 <img src="../assets/readme/legacy-formats-motion.webp" alt="Video tua nhanh GenOffice mở các tệp .ppt, .doc và .xls của một báo cáo thường niên giả định năm 2004, sau đó là một slide hiển thị trong PowerPoint bên cạnh bản trình bày đã chuyển đổi trong GenOffice" width="100%">
+
+### 12 · Bảng trắng — từ một câu thành sơ đồ, và AI tiếp tục chỉnh sửa
+
+Mô tả một hệ thống, một quy trình hoặc một nhóm, AI sẽ vẽ lên bảng thành các đối tượng bạn có thể di chuyển và đổi kiểu: lưu đồ, sơ đồ làn bơi, sơ đồ tổ chức, sơ đồ tư duy, kiến trúc phân lớp và sơ đồ tuần tự. Yêu cầu thêm lần nữa, AI sẽ đổi màu, di chuyển, nối hoặc ghi chú cho những gì đã có. Bản vẽ Visio `.vsdx` mở ra thành các đối tượng chỉnh sửa được, tệp Mermaid, draw.io và Excalidraw có thể nhập vào, và bảng xuất ra PNG, SVG, PDF hoặc Visio — hoặc chèn thẳng vào trang Docs hay slide của Slides.
+
+<img src="../assets/readme/whiteboard-ai-motion.webp" alt="Video tua nhanh bảng trắng GenOffice: một câu trong panel AI trở thành sơ đồ kiến trúc cửa hàng trực tuyến bốn tầng; yêu cầu thứ hai tô cam đường thanh toán và thêm một ghi chú dán; sau đó bảng xuất chèn bảng vào một bản trình chiếu Slides mới" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="../assets/readme/whiteboard-ai-edit.webp" alt="Bảng trắng GenOffice: sơ đồ kiến trúc với đường thanh toán màu cam và một ghi chú dán, bên cạnh panel AI hiển thị các thay đổi đã áp dụng"></td>
+<td width="50%"><img src="../assets/readme/whiteboard-into-slides.webp" alt="GenOffice Slides: bản trình chiếu mới có hình sơ đồ từ bảng trắng trên slide đầu tiên"></td>
+</tr>
+<tr>
+<td><b>Chỉnh sửa bằng lời</b> — “Tô cam mọi thứ trên đường thanh toán và thêm một ghi chú dán bên cạnh sơ đồ.” Câu trả lời liệt kê những gì sẽ thay đổi (<i>Edit 4 · Add 1</i>) và không có gì thay đổi cho đến khi bạn áp dụng.</td>
+<td><b>Từ bảng vào bản trình chiếu</b> — Export board → Insert into Slides đặt hình của bảng lên một slide. Cùng bảng điều khiển đó xuất PNG, SVG, PDF và Visio <code>.vsdx</code>.</td>
+</tr>
+</table>
 
 ## Vì sao chọn GenOffice
 

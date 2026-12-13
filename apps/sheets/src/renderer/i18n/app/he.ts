@@ -1552,7 +1552,7 @@ export const he = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'איות',
   appSpellBtnDetail: 'בדיקת טקסט הגיליון (F7)',
-  appSpellToggle: 'בדיקת איות',
+  appSpellToggle: 'הפעלת בדיקת איות',
   appSpellToggleTip:
     'מפעיל את בדיקת האיות (F7 ולחצן סקירה); כשהיא כבויה, תיבות הערה לא מציגות קווים אדומים',
   appSpellOn: 'בדיקת האיות הופעלה.',

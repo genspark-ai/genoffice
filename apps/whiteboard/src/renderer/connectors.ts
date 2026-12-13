@@ -1,0 +1,415 @@
+import { turnOf, type ArrowShape, type Point, type Shape } from '../shared/board'
+import { extent, turnedPoint, type Box } from './geometry'
+import { shapeDef } from './shape-library'
+
+const GAP = 4
+
+export function connectable(shape: Shape): boolean {
+  return (
+    shape.type !== 'arrow' &&
+    shape.type !== 'pen' &&
+    shape.type !== 'frame' &&
+    shape.type !== 'lane' &&
+    shape.type !== 'pool'
+  )
+}
+
+export function centerOf(box: Box): Point {
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+}
+
+/** The topmost object an arrow end dropped at `point` attaches to. */
+export function connectTarget(shapes: readonly Shape[], point: Point, except?: string) {
+  for (let index = shapes.length - 1; index >= 0; index--) {
+    const shape = shapes[index]
+    if (shape.id === except || !connectable(shape)) continue
+    const margin = 6
+    const at = turnedPoint(point, centerOf(shape), -turnOf(shape))
+    if (
+      at.x >= shape.x - margin &&
+      at.x <= shape.x + shape.width + margin &&
+      at.y >= shape.y - margin &&
+      at.y <= shape.y + shape.height + margin
+    )
+      return shape
+  }
+}
+
+/** Where the line from the object's center toward `toward` leaves its outline. */
+export function outlinePoint(shape: Shape, toward: Point): Point {
+  const center = centerOf(shape)
+  const turn = turnOf(shape)
+  if (turn) {
+    // met on the object as it lies upright, then turned with it
+    const upright = { ...shape, rotation: undefined } as Shape
+    return turnedPoint(outlinePoint(upright, turnedPoint(toward, center, -turn)), center, turn)
+  }
+  const dx = toward.x - center.x
+  const dy = toward.y - center.y
+  if (!dx && !dy) return center
+  const def = shapeDef(shape)
+  const outline = def && 'outline' in def ? def.outline?.(shape.width, shape.height) : undefined
+  if (outline) {
+    // the farthest crossing of the ray from the center with the outline, in units of (dx, dy)
+    let reach = 0
+    const cx = shape.width / 2
+    const cy = shape.height / 2
+    outline.forEach((a, index) => {
+      const b = outline[(index + 1) % outline.length]
+      const ex = b.x - a.x
+      const ey = b.y - a.y
+      const cross = dx * ey - dy * ex
+      if (!cross) return
+      const t = ((a.x - cx) * ey - (a.y - cy) * ex) / cross
+      const u = ((a.x - cx) * dy - (a.y - cy) * dx) / cross
+      if (t > reach && u >= -1e-9 && u <= 1 + 1e-9) reach = t
+    })
+    if (reach) {
+      const length = Math.hypot(dx, dy)
+      const scale = reach + GAP / length
+      const tidy = (value: number) => Math.round(value * 1000) / 1000
+      return { x: tidy(center.x + dx * scale), y: tidy(center.y + dy * scale) }
+    }
+  }
+  const rx = shape.width / 2 + GAP
+  const ry = shape.height / 2 + GAP
+  let scale: number
+  if (shape.type === 'ellipse') scale = 1 / Math.hypot(dx / rx, dy / ry)
+  else if (shape.type === 'diamond') scale = 1 / (Math.abs(dx) / rx + Math.abs(dy) / ry)
+  else scale = Math.min(dx ? rx / Math.abs(dx) : Infinity, dy ? ry / Math.abs(dy) : Infinity)
+  return { x: center.x + dx * scale, y: center.y + dy * scale }
+}
+
+// Where the outline is met straight out of the center along one axis.
+function facePoint(shape: Shape, x: number, y: number): Point {
+  const center = centerOf(shape)
+  return outlinePoint(shape, { x: center.x + x, y: center.y + y })
+}
+
+function elbow(
+  start: Point,
+  end: Point,
+  from?: Shape,
+  to?: Shape,
+  axis?: ArrowShape['axis'],
+): Point[] {
+  const a = from ? centerOf(from) : start
+  const b = to ? centerOf(to) : end
+  let horizontal = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y)
+  if (axis && from && to) {
+    const clear = (lo: number, size: number, other: number, otherSize: number) =>
+      lo + size <= other || other + otherSize <= lo
+    const f = extent(from)
+    const t = extent(to)
+    if (axis === 'vertical' && clear(f.y, f.height, t.y, t.height)) horizontal = false
+    if (axis === 'horizontal' && clear(f.x, f.width, t.x, t.width)) horizontal = true
+  }
+  const side = (shape: Shape | undefined, point: Point, other: Point): Point => {
+    if (!shape) return point
+    const center = centerOf(shape)
+    return horizontal
+      ? facePoint(shape, other.x >= center.x ? 1 : -1, 0)
+      : facePoint(shape, 0, other.y >= center.y ? 1 : -1)
+  }
+  const p = side(from, start, b)
+  const q = side(to, end, a)
+  if (horizontal ? Math.abs(p.y - q.y) < 1 : Math.abs(p.x - q.x) < 1) return [p, q]
+  if (horizontal) {
+    const mid = (p.x + q.x) / 2
+    return [p, { x: mid, y: p.y }, { x: mid, y: q.y }, q]
+  }
+  const mid = (p.y + q.y) / 2
+  return [p, { x: p.x, y: mid }, { x: q.x, y: mid }, q]
+}
+
+const STEPS = 32
+
+// An elbow's two corners pull the line into a curve that leaves and enters as the elbow does.
+function curve(path: Point[]): Point[] {
+  if (path.length !== 4) return path
+  const [p, a, b, q] = path
+  const tidy = (value: number) => Math.round(value * 1000) / 1000
+  const at = (t: number): Point => {
+    const u = 1 - t
+    const mix = (k: 'x' | 'y') =>
+      tidy(u * u * u * p[k] + 3 * u * u * t * a[k] + 3 * u * t * t * b[k] + t * t * t * q[k])
+    return { x: mix('x'), y: mix('y') }
+  }
+  return [p, ...Array.from({ length: STEPS - 1 }, (_, index) => at((index + 1) / STEPS)), q]
+}
+
+const ARC = 8
+// an arc this small stays within the room a detour leaves round the objects it passes
+const BEND = 12
+
+// A path with more corners keeps its runs and turns each corner into an arc.
+function rounded(path: Point[]): Point[] {
+  if (path.length < 3) return path
+  const tidy = (value: number) => Math.round(value * 1000) / 1000
+  const toward = (from: Point, to: Point, reach: number): Point => {
+    const length = Math.hypot(to.x - from.x, to.y - from.y) || 1
+    return {
+      x: from.x + ((to.x - from.x) * reach) / length,
+      y: from.y + ((to.y - from.y) * reach) / length,
+    }
+  }
+  const points = [path[0]]
+  for (let index = 1; index < path.length - 1; index++) {
+    const corner = path[index]
+    const before = path[index - 1]
+    const after = path[index + 1]
+    const reach = Math.min(
+      BEND,
+      Math.hypot(corner.x - before.x, corner.y - before.y) / 2,
+      Math.hypot(after.x - corner.x, after.y - corner.y) / 2,
+    )
+    const a = toward(corner, before, reach)
+    const b = toward(corner, after, reach)
+    for (let step = 0; step <= ARC; step++) {
+      const t = step / ARC
+      const u = 1 - t
+      points.push({
+        x: tidy(u * u * a.x + 2 * u * t * corner.x + t * t * b.x),
+        y: tidy(u * u * a.y + 2 * u * t * corner.y + t * t * b.y),
+      })
+    }
+  }
+  return [...points, path[path.length - 1]]
+}
+
+const STUB = 24
+
+interface Span {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+// Just past `face` along y, inside the first gap no obstacle in [x1, x2] fills.
+function freeBand(face: number, dir: 1 | -1, x1: number, x2: number, obstacles: Span[]): number {
+  const blocking = obstacles
+    .filter((o) => o.x < x2 && o.x + o.width > x1)
+    .map((o) => (dir > 0 ? [o.y, o.y + o.height] : [-(o.y + o.height), -o.y]))
+    .sort((p, q) => p[0] - q[0])
+  let cursor = dir * face
+  let gap = Infinity
+  for (const [start, end] of blocking) {
+    if (end <= cursor) continue
+    if (start > cursor) {
+      gap = start - cursor
+      break
+    }
+    cursor = end
+  }
+  return dir * (cursor + Math.min(STUB, gap / 2))
+}
+
+// Whether the straight run along y at `x` from `y1` to `y2` passes through an obstacle.
+function cut(x: number, y1: number, y2: number, obstacles: Span[]): boolean {
+  const lo = Math.min(y1, y2)
+  const hi = Math.max(y1, y2)
+  return obstacles.some((o) => o.x < x && o.x + o.width > x && o.y < hi && o.y + o.height > lo)
+}
+
+// Leaves and enters through the faces toward the gap between layers, then runs in a lane
+// past every object in its span; both are measured against the objects as they are now.
+// An end with an object sitting on that face uses its lane-side face, then the face behind.
+function detoured(
+  from: Shape,
+  to: Shape,
+  detour: NonNullable<ArrowShape['detour']>,
+  shapes: Iterable<Shape>,
+): Point[] {
+  const vertical = detour.side === 'left' || detour.side === 'right'
+  const flip = (p: Point): Point => (vertical ? p : { x: p.y, y: p.x })
+  const box = (turned: Shape): Span => {
+    const shape = extent(turned)
+    return vertical
+      ? { x: shape.x, y: shape.y, width: shape.width, height: shape.height }
+      : { x: shape.y, y: shape.x, width: shape.height, height: shape.width }
+  }
+  const f = box(from)
+  const t = box(to)
+  const obstacles = [...shapes]
+    .filter((s) => s.id !== from.id && s.id !== to.id && connectable(s))
+    .map(box)
+  const far = detour.side === 'right' || detour.side === 'bottom'
+  const down = t.y + t.height / 2 >= f.y + f.height / 2
+  const above = down && t.y > f.y + f.height / 2
+  const face = (shape: Shape, across: number, along: number) =>
+    flip(vertical ? facePoint(shape, across, along) : facePoint(shape, along, across))
+  // the way from an end out to its run toward the lane: stubs clear everything toward the
+  // lane side, then the lane clears everything they span
+  const leave = (shape: Shape, span: Span, dir: 1 | -1, others: Span[]) => {
+    const x = span.x + span.width / 2
+    const y = span.y + span.height / 2
+    const through = (dir: 1 | -1) => {
+      const edge = face(shape, 0, dir).y
+      const run = far
+        ? freeBand(edge, dir, x, Infinity, others)
+        : freeBand(edge, dir, -Infinity, x, others)
+      return {
+        run,
+        path: [
+          { x, y: edge },
+          { x, y: run },
+        ],
+        clear: !cut(x, edge, run, others),
+      }
+    }
+    const first = through(dir)
+    if (first.clear) return first
+    const edge = face(shape, far ? 1 : -1, 0).x
+    const beside = others.some(
+      (o) => (far ? o.x + o.width > edge : o.x < edge) && o.y < y && o.y + o.height > y,
+    )
+    if (!beside) return { run: y, path: [{ x: edge, y }] }
+    const behind = through(dir > 0 ? -1 : 1)
+    return behind.clear ? behind : first
+  }
+  const start = leave(from, f, down ? 1 : -1, [t, ...obstacles])
+  const end = leave(to, t, above ? -1 : 1, [f, ...obstacles])
+  const lo = Math.min(start.run, end.run)
+  const hi = Math.max(start.run, end.run)
+  const inSpan = [f, t, ...obstacles.filter((o) => o.y < hi && o.y + o.height > lo)]
+  const lane = far
+    ? Math.max(...inSpan.map((o) => o.x + o.width)) + detour.offset
+    : Math.min(...inSpan.map((o) => o.x)) - detour.offset
+  return [
+    ...start.path,
+    { x: lane, y: start.run },
+    { x: lane, y: end.run },
+    ...end.path.reverse(),
+  ].map(flip)
+}
+
+/** World points of the arrow path, following the objects its ends are attached to. */
+export function routePoints(arrow: ArrowShape, byId: ReadonlyMap<string, Shape>): Point[] {
+  const world = arrow.points.map((p) => ({ x: arrow.x + p.x, y: arrow.y + p.y }))
+  const from = arrow.from ? byId.get(arrow.from) : undefined
+  const to = arrow.to ? byId.get(arrow.to) : undefined
+  let start = world[0]
+  let end = world[world.length - 1]
+  if (!from && !to && (arrow.route ?? 'straight') === 'straight') return world
+  if (arrow.route !== 'straight' && arrow.route && arrow.detour && from && to) {
+    const beside = detoured(from, to, arrow.detour, byId.values())
+    return arrow.route === 'curved' ? rounded(beside) : beside
+  }
+  if (arrow.route === 'elbow') return elbow(start, end, from, to, arrow.axis)
+  if (arrow.route === 'curved') return curve(elbow(start, end, from, to, arrow.axis))
+  if (from) start = outlinePoint(from, to ? centerOf(to) : end)
+  if (to) end = outlinePoint(to, from ? centerOf(from) : start)
+  return [start, end]
+}
+
+export function arrowThrough(arrow: ArrowShape, points: Point[]): ArrowShape {
+  const left = Math.min(...points.map((p) => p.x))
+  const top = Math.min(...points.map((p) => p.y))
+  const right = Math.max(...points.map((p) => p.x))
+  const bottom = Math.max(...points.map((p) => p.y))
+  return {
+    ...arrow,
+    x: left,
+    y: top,
+    width: Math.max(1, right - left),
+    height: Math.max(1, bottom - top),
+    points: points.map((p) => ({ x: p.x - left, y: p.y - top })),
+  }
+}
+
+const same = (a: ArrowShape, b: ArrowShape) =>
+  a.x === b.x &&
+  a.y === b.y &&
+  a.width === b.width &&
+  a.height === b.height &&
+  a.from === b.from &&
+  a.to === b.to &&
+  a.points.length === b.points.length &&
+  a.points.every((p, i) => p.x === b.points[i].x && p.y === b.points[i].y)
+
+/**
+ * Re-routes every attached arrow against the objects as they are now; an end whose
+ * object is gone keeps its last position. Unchanged arrows keep their identity.
+ */
+export function followConnectors(shapes: Shape[]): Shape[] {
+  if (!shapes.some((shape) => shape.type === 'arrow' && (shape.from || shape.to))) return shapes
+  const byId = new Map(shapes.map((shape) => [shape.id, shape]))
+  let changed = false
+  const next = shapes.map((shape) => {
+    if (shape.type !== 'arrow' || (!shape.from && !shape.to)) return shape
+    let arrow = shape
+    const live = (id?: string) =>
+      id && byId.has(id) && connectable(byId.get(id)!) ? id : undefined
+    if (live(arrow.from) !== arrow.from || live(arrow.to) !== arrow.to)
+      arrow = { ...arrow, from: live(arrow.from), to: live(arrow.to) }
+    const routed = arrowThrough(arrow, routePoints(arrow, byId))
+    if (same(routed, shape)) return shape
+    changed = true
+    return routed
+  })
+  return changed ? next : shapes
+}
+
+/** The point halfway along a polyline, where an arrow label sits. */
+export function midpoint(points: readonly Point[]): Point {
+  const lengths = points.slice(1).map((p, i) => Math.hypot(p.x - points[i].x, p.y - points[i].y))
+  let half = lengths.reduce((sum, length) => sum + length, 0) / 2
+  for (let i = 0; i < lengths.length; i++) {
+    if (half <= lengths[i] && lengths[i] > 0) {
+      const t = half / lengths[i]
+      return {
+        x: points[i].x + (points[i + 1].x - points[i].x) * t,
+        y: points[i].y + (points[i + 1].y - points[i].y) * t,
+      }
+    }
+    half -= lengths[i]
+  }
+  return points[0]
+}
+
+export function removeShapes(shapes: Shape[], ids: ReadonlySet<string>): Shape[] {
+  const kept = shapes.filter((shape) => !ids.has(shape.id))
+  if (kept.length === shapes.length) return shapes
+  const nodes = new Set(shapes.filter(connectable).map((shape) => shape.id))
+  const links = new Map<string, ArrowShape & { from: string; to: string }>()
+  for (const shape of kept) {
+    if (shape.type !== 'arrow' || !shape.from || !shape.to || shape.from === shape.to) continue
+    if (nodes.has(shape.from) && nodes.has(shape.to))
+      links.set(shape.id, shape as ArrowShape & { from: string; to: string })
+  }
+  if (!links.size) return kept
+  const key = (from: string, to: string) => JSON.stringify([from, to])
+  const joined = new Set([...links.values()].map((arrow) => key(arrow.from, arrow.to)))
+  const pending = new Set([...ids].filter((id) => nodes.has(id)))
+  const dropped = new Set<string>()
+  for (let healed = true; healed;) {
+    healed = false
+    for (const id of pending) {
+      const ins = [...links.values()].filter((arrow) => arrow.to === id)
+      const outs = [...links.values()].filter((arrow) => arrow.from === id)
+      // many in and many out: which pairs belong together is anyone's guess
+      if (!ins.length || !outs.length || (ins.length > 1 && outs.length > 1)) continue
+      if ([...ins, ...outs].some((arrow) => arrow.locked)) continue
+      healed = true
+      pending.delete(id)
+      nodes.delete(id)
+      for (const arrow of [...ins, ...outs]) {
+        links.delete(arrow.id)
+        dropped.add(arrow.id)
+      }
+      let reused = false
+      for (const a of ins)
+        for (const b of outs) {
+          if (a.from === b.to || joined.has(key(a.from, b.to))) continue
+          joined.add(key(a.from, b.to))
+          const base = ins.length === 1 && reused ? b : a
+          reused = true
+          const label = base.label || b.label
+          links.set(base.id, { ...base, from: a.from, to: b.to, ...(label ? { label } : {}) })
+          dropped.delete(base.id)
+        }
+    }
+  }
+  return kept.filter((shape) => !dropped.has(shape.id)).map((shape) => links.get(shape.id) ?? shape)
+}

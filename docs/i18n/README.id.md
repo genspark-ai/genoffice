@@ -89,7 +89,7 @@ detail dan persyaratan ada di bagian [Download](#download).
 
 ## Demo
 
-Enam aplikasi, satu panel AI, pencarian file yang diurutkan ulang oleh
+Tujuh aplikasi, satu panel AI, pencarian file yang diurutkan ulang oleh
 TypeSafe Jev, Ask AI yang menjawab dari file berbintang Anda lengkap dengan
 sumbernya, dan satu baris perintah untuk coding agent Anda.
 Setiap tangkapan layar adalah aplikasi asli di macOS, dengan AI yang dijalankan
@@ -296,6 +296,23 @@ terlihat sambil Anda menyaksikannya.
 File `.doc` Word 97–2003, `.xls` Excel, atau `.ppt` PowerPoint dibuka sebagai salinan hasil konversi `.docx`, `.xlsx`, atau `.pptx` yang dibuat di komputer Anda; file asli tidak pernah diubah. Gambar, tabel, rumus, format angka, isian, dan tata letak ikut terbawa. Apa yang dipertahankan dan apa yang hilang pada tiap format dijelaskan di [File lama dan ODF dibuka sebagai salinan hasil konversi](#legacy-and-odf-files-open-as-converted-copies).
 
 <img src="../assets/readme/legacy-formats-motion.webp" alt="Selang waktu GenOffice membuka file .ppt, .doc, dan .xls dari laporan tahunan fiktif 2004, lalu satu slide ditampilkan di PowerPoint di samping dek hasil konversi di GenOffice" width="100%">
+
+### 12 · Papan tulis — dari satu kalimat menjadi diagram, dan AI terus mengeditnya
+
+Jelaskan sebuah sistem, proses, atau tim, lalu AI menggambarnya di papan sebagai objek yang bisa Anda pindahkan dan ubah gayanya: diagram alur, swimlane, bagan organisasi, peta pikiran, arsitektur berlapis, dan diagram urutan. Minta lagi, dan AI mewarnai ulang, memindahkan, menghubungkan, atau memberi catatan pada yang sudah ada. Gambar Visio `.vsdx` terbuka sebagai objek yang bisa diedit, file Mermaid, draw.io, dan Excalidraw bisa diimpor, dan papan diekspor ke PNG, SVG, PDF, atau Visio — atau langsung masuk ke halaman Docs atau slide Slides.
+
+<img src="../assets/readme/whiteboard-ai-motion.webp" alt="Selang waktu papan tulis GenOffice: satu kalimat di panel AI menjadi diagram arsitektur toko online empat lapis; permintaan kedua mengubah jalur pembayaran menjadi oranye dan menambahkan catatan tempel; lalu panel ekspor menyisipkan papan ke presentasi Slides baru" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="../assets/readme/whiteboard-ai-edit.webp" alt="Papan tulis GenOffice: diagram arsitektur dengan jalur pembayaran berwarna oranye dan catatan tempel, di samping panel AI yang menampilkan perubahan yang diterapkan"></td>
+<td width="50%"><img src="../assets/readme/whiteboard-into-slides.webp" alt="GenOffice Slides: presentasi baru dengan gambar diagram papan tulis di slide pertama"></td>
+</tr>
+<tr>
+<td><b>Edit dengan meminta</b> — “Jadikan semua yang ada di jalur pembayaran berwarna oranye, dan tambahkan catatan tempel di samping diagram.” Balasan mencantumkan apa yang akan berubah (<i>Edit 4 · Add 1</i>) dan tidak ada yang bergerak sampai Anda menerapkannya.</td>
+<td><b>Dari papan ke presentasi</b> — Export board → Insert into Slides menaruh gambar papan di sebuah slide. Panel yang sama mengekspor PNG, SVG, PDF, dan Visio <code>.vsdx</code>.</td>
+</tr>
+</table>
 
 ## Mengapa GenOffice
 

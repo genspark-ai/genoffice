@@ -166,6 +166,7 @@ import {
 } from './components/InsertDialogs'
 import { confirmAiRewrite } from './ai-rewrite-ack'
 import {
+  canEditDeck,
   canPaintAnimation,
   checkedMenuCommands,
   disabledMenuCommands,
@@ -4527,6 +4528,23 @@ export function App() {
       window.slidesApi.onMenuCommand((cmd, payload, viaKey) =>
         runMenuCommand(cmd, ctxRef.current, commandHostRef.current, payload, viaKey),
       ),
+    [],
+  )
+
+  useEffect(
+    () =>
+      window.slidesApi.onExternalPicture?.((request) => {
+        void (async () => {
+          // a tab opened for this picture is still loading its blank deck
+          for (let tries = 0; !ctxRef.current.slide && tries < 100; tries++) {
+            await new Promise((resolve) => setTimeout(resolve, 50))
+          }
+          const ctx = ctxRef.current
+          return canEditDeck(ctx) && (await insertActions.insertFittedPicture(ctx, request))
+        })()
+          .catch(() => false)
+          .then((ok) => window.slidesApi.reportExternalPicture(request.requestId, ok))
+      }),
     [],
   )
 

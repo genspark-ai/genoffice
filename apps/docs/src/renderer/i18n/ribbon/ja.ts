@@ -748,6 +748,7 @@ export const ja = {
   ribbonLandscape: '横',
   ribbonPaperSize: 'サイズ',
   ribbonMorePaperSizes: 'その他の用紙サイズ…',
+  ribbonMoreTabs: 'その他のタブ',
   ribbonPaperSizeDialogTitle: '用紙サイズ',
   ribbonPaperWidth: '幅',
   ribbonPaperHeight: '高さ',

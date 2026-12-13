@@ -90,7 +90,13 @@ import { PHASED_APPEND } from './editor/streaming-tail-guard'
 import { setSpacingControl, spacingControlOf, type SpacingControl } from './editor/cjk-punct-shrink'
 import { PERM_REGIONS_LOAD } from './editor/perm-regions'
 import { SECTION_GUARD_PASS } from './editor/section-edit-guard'
-import { docParagraphCount, docTextLength, docWeight, openTierFor } from './large-document'
+import {
+  docParagraphCount,
+  docTextLength,
+  docTextWeight,
+  docWeight,
+  openTierFor,
+} from './large-document'
 import { documentToMarkdown } from './export-markdown'
 import { docStyleCss } from './doc-style-css'
 import { setMathLimits } from './editor/math-defaults'
@@ -668,7 +674,7 @@ export async function loadFile(
       { owned: true },
     )
     if (generation !== openGeneration) return 'superseded'
-    const tier = openTierFor(docWeight(parsed.blocks))
+    const tier = openTierFor(docWeight(parsed.blocks), docTextWeight(parsed.blocks))
     if (tier === 'refuse') {
       const msg = t('appDocTooLargeBlocks', {
         name: result.name,

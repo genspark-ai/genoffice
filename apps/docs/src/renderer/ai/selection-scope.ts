@@ -2,6 +2,7 @@ import type { Editor } from '@tiptap/core'
 import type { AgentToolCall } from '@genoffice/agent-core'
 import { t } from '../i18n/locale'
 import type { ToolExecution } from './tools'
+import { withAiScopeEnforced } from '../editor/ai-scope-guard'
 
 /**
  * "Selection only" runs (genspark-ai/genoffice#3161): what the agent may do
@@ -46,17 +47,20 @@ function settle(
   editor: Editor,
   exec: ToolExecution,
   blockedBefore: number,
-  docBefore: Editor['state']['doc'],
+  appliedBefore: number,
 ): ToolExecution {
-  const blocked = (editor.storage.aiScopeGuard?.blocked ?? 0) > blockedBefore
+  const storage = editor.storage.aiScopeGuard
+  const blocked = (storage?.blocked ?? 0) > blockedBefore
   if (!blocked || exec.isError) return exec
-  if (editor.state.doc === docBefore) return refused(SCOPE_EDIT_ERROR)
+  if ((storage?.applied ?? 0) === appliedBefore) return refused(SCOPE_EDIT_ERROR)
   return { ...exec, output: `${exec.output}\n${SCOPE_EDIT_PARTIAL}` }
 }
 
 /**
  * Run one tool call of a scoped run: tools outside the body are refused, and
- * every edit the call makes is held inside the selected blocks.
+ * every edit the call makes is held inside the selected blocks. The guard is
+ * on for the call's synchronous part only; a tool that writes after an await
+ * turns it on again around that write (withAiScopeEnforced).
  */
 export function runScopedTool(
   editor: Editor,
@@ -67,27 +71,10 @@ export function runScopedTool(
   const storage = editor.storage.aiScopeGuard
   if (!storage?.range) return run()
   const blockedBefore = storage.blocked
-  const docBefore = editor.state.doc
-  storage.enforcing = true
-  let result: ToolExecution | Promise<ToolExecution>
-  try {
-    result = run()
-  } catch (err) {
-    storage.enforcing = false
-    throw err
-  }
+  const appliedBefore = storage.applied
+  const result = withAiScopeEnforced(editor, run)
   if (result instanceof Promise) {
-    return result.then(
-      (exec) => {
-        storage.enforcing = false
-        return settle(editor, exec, blockedBefore, docBefore)
-      },
-      (err: unknown) => {
-        storage.enforcing = false
-        throw err
-      },
-    )
+    return result.then((exec) => settle(editor, exec, blockedBefore, appliedBefore))
   }
-  storage.enforcing = false
-  return settle(editor, result, blockedBefore, docBefore)
+  return settle(editor, result, blockedBefore, appliedBefore)
 }

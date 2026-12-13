@@ -588,6 +588,7 @@ export const hu = {
   ribbonLandscape: 'Fekvő',
   ribbonPaperSize: 'Méret',
   ribbonMorePaperSizes: 'További papírméretek…',
+  ribbonMoreTabs: 'További lapok',
   ribbonPaperSizeDialogTitle: 'Papírméret',
   ribbonPaperWidth: 'Szélesség',
   ribbonPaperHeight: 'Magasság',

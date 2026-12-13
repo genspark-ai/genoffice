@@ -1666,7 +1666,7 @@ export const es = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Ortografía',
   appSpellBtnDetail: 'Comprobar el texto de la hoja (F7)',
-  appSpellToggle: 'Comprobar ortografía',
+  appSpellToggle: 'Activar ortografía',
   appSpellToggleTip:
     'Activa la comprobación ortográfica (F7 y el botón de Revisar); desactivada, los cuadros de comentarios dejan de mostrar subrayados',
   appSpellOn: 'Comprobación ortográfica activada.',

@@ -89,7 +89,7 @@ Details und Voraussetzungen unter [Download](#download).
 
 ## Demo
 
-Sechs Apps, ein KI-Panel, eine Dateisuche mit Neureihung durch TypeSafe Jev,
+Sieben Apps, ein KI-Panel, eine Dateisuche mit Neureihung durch TypeSafe Jev,
 ein Ask AI, das aus deinen mit Stern markierten Dateien mit Quellenangaben
 antwortet, und eine Befehlszeile für deinen Coding-Agenten.
 Jeder Screenshot zeigt die echte App auf macOS, wobei die KI durch den
@@ -299,6 +299,23 @@ aufbauen, während du zusiehst.
 Eine Word-97–2003-Datei `.doc`, eine Excel-Datei `.xls` oder eine PowerPoint-Datei `.ppt` öffnet sich als konvertierte `.docx`-, `.xlsx`- oder `.pptx`-Kopie, die auf deinem Rechner entsteht; die Originaldatei wird nie verändert. Bilder, Tabellen, Formeln, Zahlenformate, Füllungen und Layout bleiben erhalten. Was jedes Format behält und was verloren geht, steht unter [Alte Formate und ODF-Dateien öffnen als konvertierte Kopien](#legacy-and-odf-files-open-as-converted-copies).
 
 <img src="../assets/readme/legacy-formats-motion.webp" alt="Zeitraffer: GenOffice öffnet die .ppt-, .doc- und .xls-Dateien eines fiktiven Geschäftsberichts 2004, danach eine Folie in PowerPoint neben der konvertierten Präsentation in GenOffice" width="100%">
+
+### 12 · Whiteboard — von einem Satz zum Diagramm, und die KI bearbeitet es weiter
+
+Beschreibe ein System, einen Prozess oder ein Team, und die KI zeichnet es als Objekte aufs Board, die du verschieben und umgestalten kannst: Flussdiagramme, Swimlanes, Organigramme, Mindmaps, Schichtenarchitekturen und Sequenzdiagramme. Frag noch einmal, und sie färbt um, verschiebt, verbindet oder kommentiert, was schon da ist. Visio-Zeichnungen (`.vsdx`) öffnen sich als bearbeitbare Objekte, Mermaid-, draw.io- und Excalidraw-Dateien lassen sich importieren, und ein Board wird als PNG, SVG, PDF oder Visio exportiert – oder landet direkt auf einer Docs-Seite oder einer Slides-Folie.
+
+<img src="../assets/readme/whiteboard-ai-motion.webp" alt="Zeitraffer des GenOffice-Whiteboards: Aus einem Satz im KI-Panel wird ein vierschichtiges Architekturdiagramm eines Onlineshops; eine zweite Anfrage färbt den Zahlungspfad orange und fügt eine Haftnotiz hinzu; danach fügt das Exportpanel das Board in eine neue Slides-Präsentation ein" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="../assets/readme/whiteboard-ai-edit.webp" alt="GenOffice-Whiteboard: das Architekturdiagramm mit orangefarbenem Zahlungspfad und einer Haftnotiz, daneben das KI-Panel mit den angewendeten Änderungen"></td>
+<td width="50%"><img src="../assets/readme/whiteboard-into-slides.webp" alt="GenOffice Slides: eine neue Präsentation mit dem Bild des Whiteboard-Diagramms auf der ersten Folie"></td>
+</tr>
+<tr>
+<td><b>Bearbeiten per Anfrage</b> — „Färbe alles auf dem Zahlungspfad orange und füge neben dem Diagramm eine Haftnotiz hinzu.“ Die Antwort listet auf, was sich ändert (<i>Edit 4 · Add 1</i>), und nichts bewegt sich, bevor du es anwendest.</td>
+<td><b>Vom Board in die Präsentation</b> — Export board → Insert into Slides setzt ein Bild des Boards auf eine Folie. Dasselbe Panel exportiert PNG, SVG, PDF und Visio <code>.vsdx</code>.</td>
+</tr>
+</table>
 
 ## Warum GenOffice
 

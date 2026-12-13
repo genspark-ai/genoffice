@@ -51,7 +51,7 @@ export interface FunctionArgumentsHost {
       range selected on that workbook's grid arrives through onPick as the
       stored `'[n]Sheet'!A1:B2` spelling. */
   pickExternalRange(target: ExternalPickTarget, onPick: (ref: string) => void): () => void
-  /** Draw `formula` in the target cell while the dialogs are open (display only); null stops (#3172). */
+  /** Draw `formula` in the target cell while the dialogs are open (display only); null stops (genoffice#3172). */
   preview(target: FunctionTarget, formula: string | null): void
   cancel(target: FunctionTarget): void
 }

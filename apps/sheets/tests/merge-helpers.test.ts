@@ -4,6 +4,7 @@ import {
   cellHasMergeableValue,
   mergeWouldDiscardValues,
   planRibbonMergeAction,
+  selectionReachesUnloadedCells,
 } from '../src/renderer/merge-helpers'
 
 describe('planRibbonMergeAction', () => {
@@ -152,5 +153,29 @@ describe('cellHasMergeableValue & mergeWouldDiscardValues', () => {
         },
       }),
     ).toBe(true)
+  })
+})
+
+describe('selectionReachesUnloadedCells', () => {
+  const loaded = { startRow: 0, endRow: 199, startColumn: 0, endColumn: 25 }
+  const extent = { rows: 5000, columns: 60 }
+  const sel = (startRow: number, endRow: number, startColumn = 0, endColumn = 3) => ({
+    startRow,
+    endRow,
+    startColumn,
+    endColumn,
+  })
+  it('is false inside the loaded window', () => {
+    expect(selectionReachesUnloadedCells(sel(3, 9), loaded, extent)).toBe(false)
+  })
+  it('is true when the selection reaches rows or columns not loaded yet', () => {
+    expect(selectionReachesUnloadedCells(sel(150, 400), loaded, extent)).toBe(true)
+    expect(selectionReachesUnloadedCells(sel(3, 9, 20, 40), loaded, extent)).toBe(true)
+    expect(selectionReachesUnloadedCells(sel(3, 9), undefined, extent)).toBe(true)
+  })
+  it('ignores cells past the end of the sheet', () => {
+    const small = { rows: 200, columns: 26 }
+    expect(selectionReachesUnloadedCells(sel(100, 900, 0, 90), loaded, small)).toBe(false)
+    expect(selectionReachesUnloadedCells(sel(300, 900), loaded, small)).toBe(false)
   })
 })

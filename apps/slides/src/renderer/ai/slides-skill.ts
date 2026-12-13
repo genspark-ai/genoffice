@@ -7,6 +7,7 @@ import type {
   ShapeRenderNode,
 } from '@genoffice/pptx-render'
 import type { AgentToolCall, AgentToolDef } from '../../shared/ipc'
+import { pictureAlternates, type PictureAlternates } from '../../shared/picture-alternates'
 import { OP_GROUPS, opGuide, opGuideCatalog, opSignatureIndex } from '@genoffice/pptx-ops/op-docs'
 import { auditSlideLayout, formatAudit } from '@genoffice/pipelines/slides/layout-audit'
 import { generatedPicturePrompts } from '@genoffice/pipelines/slides/outline'
@@ -214,6 +215,7 @@ export interface DeckAccess {
     images: string[]
     imageDetails?: PageImage[]
     missingImages?: string[]
+    imageAlternates?: PictureAlternates
     prev?: NeighborPage
     next?: NeighborPage
     context?: string
@@ -2151,6 +2153,7 @@ async function executeTool(
       // The same keyword is searched once per deck (fetching several candidates at once); allocation skips already-used URLs to avoid duplicate images across pages.
       const imageDetailsByPage = new Map<Record<string, unknown>, PageImage[]>()
       const missingImagesByPage = new Map<Record<string, unknown>, string[]>()
+      const imageAlternatesByPage = new Map<Record<string, unknown>, PictureAlternates>()
       // Generated pictures are made while the search runs; a page gets them after its searched ones
       const madeByPage = new Map<Record<string, unknown>, (string | null)[]>()
       const toMake = canGeneratePictures
@@ -2295,6 +2298,10 @@ async function executeTool(
         }
         // Allocate page by page in order: explicit URLs are kept as-is (and counted as used); keywords pick from candidates, preferring images the deck hasn't used yet
         const usedUrls = new Set<string>()
+        const picksByPage = new Map<
+          Record<string, unknown>,
+          { url: string; from: readonly string[] }[]
+        >()
         for (const p of pages) {
           if (!Array.isArray(p.image_queries)) continue
           for (const q of p.image_queries as unknown[]) {
@@ -2307,6 +2314,7 @@ async function executeTool(
           const resolvedUrls: string[] = []
           const details: PageImage[] = []
           const missing: string[] = []
+          const picks: { url: string; from: readonly string[] }[] = []
           for (const q of p.image_queries as unknown[]) {
             const s = String(q).trim()
             if (!s) continue
@@ -2322,12 +2330,24 @@ async function executeTool(
               usedUrls.add(pick)
               resolvedUrls.push(pick)
               details.push({ ...detailByUrl.get(pick), url: pick, query: s })
+              picks.push({ url: pick, from: candidates })
             } else missing.push(s)
           }
           p.image_queries = resolvedUrls
           if (details.length) imageDetailsByPage.set(p, details)
+          if (picks.length) picksByPage.set(p, picks)
           if (missing.length) missingImagesByPage.set(p, missing)
         }
+        // a result that does not download gives its place to the next one of the same search
+        const picked = [...picksByPage].flatMap(([p, picks]) => picks.map((pick) => ({ p, pick })))
+        pictureAlternates(
+          picked.map(({ pick }) => pick),
+          usedUrls,
+        ).forEach((alternates, i) => {
+          if (!alternates.length) return
+          const { p, pick } = picked[i]!
+          imageAlternatesByPage.set(p, { ...imageAlternatesByPage.get(p), [pick.url]: alternates })
+        })
       }
 
       await making
@@ -2480,6 +2500,9 @@ async function executeTool(
           images,
           ...(imageDetailsByPage.has(p) ? { imageDetails: imageDetailsByPage.get(p)! } : {}),
           ...(missingImagesByPage.has(p) ? { missingImages: missingImagesByPage.get(p)! } : {}),
+          ...(imageAlternatesByPage.has(p)
+            ? { imageAlternates: imageAlternatesByPage.get(p)! }
+            : {}),
           ...(prev ? { prev } : {}),
           ...(next ? { next } : {}),
           ...(pageContext ? { context: pageContext } : {}),

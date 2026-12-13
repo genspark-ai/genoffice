@@ -17,8 +17,12 @@ import {
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import { createDocsSkill } from '../src/renderer/ai/docs-skill'
 import { buildSelectionOnlyContext, getSelectionScope } from '../src/renderer/ai/protocol'
-import { SCOPE_OFF_TOOLS } from '../src/renderer/ai/selection-scope'
-import { aiScopeRange } from '../src/renderer/editor/ai-scope-guard'
+import {
+  SCOPE_EDIT_ERROR,
+  SCOPE_OFF_TOOLS,
+  runScopedTool,
+} from '../src/renderer/ai/selection-scope'
+import { aiScopeRange, withAiScopeEnforced } from '../src/renderer/editor/ai-scope-guard'
 
 interface JsonNode {
   type: string
@@ -271,6 +275,38 @@ describe('edits in a Selection only run', () => {
     const end = editor.state.doc.content.size - 1
     editor.view.dispatch(editor.state.tr.insertText('!', end))
     expect(editor.state.doc.child(4).textContent).toBe('Lead engineer at Example Corp since 2019.!')
+  })
+
+  it('lets the user type outside the selection while a tool waits on the network', async () => {
+    const { editor } = scopedSkill()
+    let finish!: () => void
+    const waiting = new Promise<void>((resolve) => (finish = resolve))
+    const done = runScopedTool(editor, call('generate_image', {}), async () => {
+      await waiting
+      return { output: 'Inserted the image.', mutated: true, summary: 'image' }
+    })
+    const end = editor.state.doc.content.size - 1
+    editor.view.dispatch(editor.state.tr.insertText('!', end))
+    expect(editor.state.doc.child(4).textContent).toBe('Lead engineer at Example Corp since 2019.!')
+    finish()
+    // the user's edit is not counted against the tool
+    expect(await done).toEqual({ output: 'Inserted the image.', mutated: true, summary: 'image' })
+  })
+
+  it('still refuses a write outside the selection that a tool makes after waiting', async () => {
+    const { editor } = scopedSkill()
+    const done = runScopedTool(editor, call('insert_picture', {}), async () => {
+      await Promise.resolve()
+      // the user types elsewhere meanwhile: the document changes, the tool's write must not
+      editor.view.dispatch(editor.state.tr.insertText('!', editor.state.doc.content.size - 1))
+      withAiScopeEnforced(editor, () => editor.view.dispatch(editor.state.tr.insertText('AI', 1)))
+      return { output: 'Inserted the picture.', mutated: true, summary: 'picture' }
+    })
+    const exec = await done
+    expect(exec.isError).toBe(true)
+    expect(exec.output).toBe(SCOPE_EDIT_ERROR)
+    expect(editor.state.doc.child(0).textContent).not.toContain('AI')
+    expect(editor.state.doc.child(4).textContent).toContain('!')
   })
 
   it('an ordinary run clears the scope', () => {

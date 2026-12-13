@@ -89,6 +89,13 @@ export {
   USER_FILE_PATHS_SEEN_CHANNEL,
   seenFilePaths,
 } from './drop-open'
+export {
+  KNOWN_UNSUPPORTED_EXTENSIONS,
+  OPENABLE_EXTENSIONS,
+  OPENABLE_FAMILIES,
+  extensionPattern,
+  type OpenableFamily,
+} from './openable-files'
 export { safeExternalUrl, type SafeExternalUrlOptions } from './safe-external-url'
 export {
   fetchWithSsrfGuard,

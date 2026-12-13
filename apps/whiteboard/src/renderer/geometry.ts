@@ -17,13 +17,53 @@ export function boxBetween(a: Point, b: Point): Box {
   }
 }
 
-export function bounds(shapes: readonly Box[]): Box {
+export interface Turned extends Box {
+  rotation?: number
+}
+
+// quarter turns come out exact, so a box on its side still sits on whole units
+function turn(degrees: number): { cos: number; sin: number } {
+  const quarter = degrees / 90
+  if (Number.isInteger(quarter)) {
+    const at = ((quarter % 4) + 4) % 4
+    return { cos: [1, 0, -1, 0][at], sin: [0, 1, 0, -1][at] }
+  }
+  const angle = (degrees * Math.PI) / 180
+  return { cos: Math.cos(angle), sin: Math.sin(angle) }
+}
+
+export function turnedPoint(point: Point, about: Point, degrees: number): Point {
+  if (!degrees) return point
+  const { cos, sin } = turn(degrees)
+  const dx = point.x - about.x
+  const dy = point.y - about.y
+  return { x: about.x + dx * cos - dy * sin, y: about.y + dx * sin + dy * cos }
+}
+
+/** The upright box around the object as it stands. */
+export function extent(shape: Turned): Box {
+  if (!shape.rotation) return shape
+  const by = turn(shape.rotation)
+  const cos = Math.abs(by.cos)
+  const sin = Math.abs(by.sin)
+  const width = shape.width * cos + shape.height * sin
+  const height = shape.width * sin + shape.height * cos
+  return {
+    x: shape.x + (shape.width - width) / 2,
+    y: shape.y + (shape.height - height) / 2,
+    width,
+    height,
+  }
+}
+
+export function bounds(shapes: readonly Turned[]): Box {
   if (!shapes.length) return { x: 0, y: 0, width: 1, height: 1 }
   let left = Infinity,
     top = Infinity,
     right = -Infinity,
     bottom = -Infinity
-  for (const shape of shapes) {
+  for (const turned of shapes) {
+    const shape = extent(turned)
     left = Math.min(left, shape.x)
     top = Math.min(top, shape.y)
     right = Math.max(right, shape.x + shape.width)

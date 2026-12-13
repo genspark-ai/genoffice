@@ -1007,6 +1007,17 @@ describe('axis attribute operations', () => {
     expect(xml).toContain('<row r="1" spans="1:4">')
   })
 
+  it('stores a fitted row height without customHeight, as Excel does', async () => {
+    const xml = applyStructuralOps(
+      await fixtureWorksheet(),
+      [{ kind: 'set-row-size', start: 1, end: 2, size: 20.25, fitted: true }],
+      SHEET,
+    )
+    expect(xml).toContain('<row r="2" ht="20.25">')
+    expect(xml).toMatch(/<row r="3" ht="20.25"\/>\s*<row r="4">/)
+    expect(xml).not.toContain('customHeight')
+  })
+
   it('resets row heights by dropping ht/customHeight without creating rows', async () => {
     const withHeights = applyStructuralOps(
       await fixtureWorksheet(),

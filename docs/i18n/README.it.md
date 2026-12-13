@@ -88,7 +88,7 @@ dettagli e requisiti nella sezione [Download](#download).
 
 ## Demo
 
-Sei app, un solo pannello AI, una ricerca di file riordinata da TypeSafe Jev,
+Sette app, un solo pannello AI, una ricerca di file riordinata da TypeSafe Jev,
 un Ask AI che risponde dai tuoi file con stella citando le fonti, e una riga
 di comando per il tuo agente di coding. Ogni screenshot mostra l'app reale su macOS, con l'AI guidata dal
 prompt che puoi leggere nel pannello.
@@ -293,6 +293,23 @@ Word in una scheda dell'editor visibile mentre osservi.
 Un `.doc` di Word 97–2003, un `.xls` di Excel o un `.ppt` di PowerPoint si apre come copia convertita `.docx`, `.xlsx` o `.pptx`, creata sul tuo computer; il file originale non viene mai modificato. Immagini, tabelle, formule, formati numerici, riempimenti e layout vengono mantenuti. Cosa conserva e cosa perde ciascun formato è descritto in [I file datati e ODF si aprono come copie convertite](#legacy-and-odf-files-open-as-converted-copies).
 
 <img src="../assets/readme/legacy-formats-motion.webp" alt="Time-lapse di GenOffice che apre i file .ppt, .doc e .xls di un bilancio annuale fittizio del 2004, poi una diapositiva mostrata in PowerPoint accanto alla presentazione convertita in GenOffice" width="100%">
+
+### 12 · Lavagna — da una frase a un diagramma, e l’AI continua a modificarlo
+
+Descrivi un sistema, un processo o un team e l’AI lo disegna sulla lavagna come oggetti che puoi spostare e ristilizzare: diagrammi di flusso, swimlane, organigrammi, mappe mentali, architetture a livelli e diagrammi di sequenza. Chiedi ancora e ricolora, sposta, collega o annota ciò che c’è già. I disegni Visio `.vsdx` si aprono come oggetti modificabili, i file Mermaid, draw.io ed Excalidraw si importano, e una lavagna si esporta in PNG, SVG, PDF o Visio, oppure va direttamente in una pagina di Docs o in una slide di Slides.
+
+<img src="../assets/readme/whiteboard-ai-motion.webp" alt="Time-lapse della lavagna di GenOffice: una frase nel pannello AI diventa un diagramma di architettura di un negozio online a quattro livelli; una seconda richiesta colora di arancione il percorso dei pagamenti e aggiunge una nota adesiva; poi il pannello di esportazione inserisce la lavagna in una nuova presentazione di Slides" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="../assets/readme/whiteboard-ai-edit.webp" alt="Lavagna di GenOffice: il diagramma di architettura con il percorso dei pagamenti in arancione e una nota adesiva, accanto al pannello AI con le modifiche applicate"></td>
+<td width="50%"><img src="../assets/readme/whiteboard-into-slides.webp" alt="GenOffice Slides: una nuova presentazione con l’immagine del diagramma della lavagna nella prima slide"></td>
+</tr>
+<tr>
+<td><b>Modifica chiedendo</b> — «Colora di arancione tutto ciò che è sul percorso dei pagamenti e aggiungi una nota adesiva accanto al diagramma». La risposta elenca cosa cambierà (<i>Edit 4 · Add 1</i>) e nulla si muove finché non applichi.</td>
+<td><b>Dalla lavagna alla presentazione</b> — Export board → Insert into Slides mette un’immagine della lavagna su una slide. Lo stesso pannello esporta PNG, SVG, PDF e Visio <code>.vsdx</code>.</td>
+</tr>
+</table>
 
 ## Perché GenOffice
 

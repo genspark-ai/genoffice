@@ -733,6 +733,7 @@ export const en = {
   ribbonLandscape: 'Landscape',
   ribbonPaperSize: 'Size',
   ribbonMorePaperSizes: 'More Paper Sizes…',
+  ribbonMoreTabs: 'More tabs',
   ribbonPaperSizeDialogTitle: 'Paper Size',
   ribbonPaperWidth: 'Width',
   ribbonPaperHeight: 'Height',

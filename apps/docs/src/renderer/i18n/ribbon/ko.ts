@@ -746,6 +746,7 @@ export const ko = {
   ribbonLandscape: '가로',
   ribbonPaperSize: '크기',
   ribbonMorePaperSizes: '기타 용지 크기…',
+  ribbonMoreTabs: '탭 더 보기',
   ribbonPaperSizeDialogTitle: '용지 크기',
   ribbonPaperWidth: '너비',
   ribbonPaperHeight: '높이',

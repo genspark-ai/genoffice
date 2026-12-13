@@ -33,7 +33,7 @@ export function IconSend(props: IconProps) {
 export function IconStop(props: IconProps) {
   return (
     <Svg {...props}>
-      <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" stroke="none" />
+      <rect x="4" y="4" width="8" height="8" rx="1" fill="currentColor" stroke="none" />
     </Svg>
   )
 }

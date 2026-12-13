@@ -128,7 +128,10 @@ const insideCells = (sel: string): string =>
     .map((s) => `${s.trim()} [data-ink='dark']`)
     .join(', ')
 
-const DOC_FIRST_BLOCK = ':nth-child(1 of :not(.page-float-host))'
+// the page-1 float host is the one widget that may stand ahead of it. Not
+// :nth-child(1 of …): tried on a top-level block, a child-counting pseudo-class makes
+// the page count its children, and every block inserted restyles all that follow
+const DOC_FIRST_BLOCK = ':is(:first-child, .page-float-host:first-child + *)'
 /** the first block's own line may sit inside an anchored-drawing wrapper */
 const docFirstBlockSel = (qualifier: string, nested = qualifier): string =>
   `.doc-page > ${qualifier}${DOC_FIRST_BLOCK}, ` +
@@ -409,17 +412,18 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
   const SB = spaceBeforeProp(additive)
   const autoPt = autoSpacingPt(additive)
   const listGroups = listGroupSelectors(parsed)
+  // one rule for all the list definitions: a rule per definition and style ran to
+  // tens of thousands in a document with many of both, each tried on every list item
+  const liAny = (alt: (g: string) => string): string => `:is(${listGroups.map(alt).join(', ')})`
   const liCollapse = (item: string, side: 'before' | 'after', important = ''): void => {
-    for (const g of listGroups) {
-      rules.push(
-        side === 'after'
-          ? `.doc-page .doc-li${g}${item}:has(+ .doc-li${g}) { margin-bottom:0${important} }`
-          : `.doc-page .doc-li${g} + .doc-li${g}${item} { ${SB}:0${important} }`,
-        side === 'after'
-          ? `.doc-page .doc-li${g}${item}:has(${acrossWidget('', `.doc-li${g}`)}) { margin-bottom:0${important} }`
-          : `${acrossWidget(`.doc-page .doc-li${g}`, `.doc-li${g}${item}`)} { ${SB}:0${important} }`,
-      )
-    }
+    rules.push(
+      side === 'after'
+        ? `.doc-page .doc-li${item}${liAny((g) => `${g}:has(+ .doc-li${g})`)} { margin-bottom:0${important} }`
+        : `.doc-page ${liAny((g) => `.doc-li${g} + .doc-li${g}`)}${item} { ${SB}:0${important} }`,
+      side === 'after'
+        ? `.doc-page .doc-li${item}${liAny((g) => `${g}:has(${acrossWidget('', `.doc-li${g}`)})`)} { margin-bottom:0${important} }`
+        : `.doc-page ${liAny((g) => acrossWidget(`.doc-li${g}`, `.doc-li${g}`))}${item} { ${SB}:0${important} }`,
+    )
   }
   // direct autospacing (sp-auto-*, inline 14pt margins): !important beats the inline margin
   liCollapse('.sp-auto-a', 'after', ' !important')

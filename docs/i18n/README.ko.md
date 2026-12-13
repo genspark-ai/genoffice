@@ -86,7 +86,7 @@ PowerPoint 97–2003 `.ppt` 파일과 한컴 문서(`.hwp`, `.hwpx`)도 마찬�
 
 ## <a id="demo"></a>데모
 
-여섯 개의 앱, 하나의 AI 패널, TypeSafe Jev가 재정렬하는 파일 검색, 별표 표시한
+일곱 개의 앱, 하나의 AI 패널, TypeSafe Jev가 재정렬하는 파일 검색, 별표 표시한
 파일에서 출처와 함께 답하는 Ask AI, 그리고 코딩 에이전트를 위한 명령줄. 모든
 스크린샷은 macOS에서 실제로 구동되는 앱이며, 패널에서 확인할 수 있는
 프롬프트로 AI를 직접 실행한 결과입니다.
@@ -284,6 +284,23 @@ Cursor 및 다른 모든 MCP 클라이언트는 스킬을 설치하거나 창을
 Word 97–2003 `.doc`, Excel `.xls`, PowerPoint `.ppt` 파일은 사용자의 컴퓨터에서 변환된 `.docx`, `.xlsx`, `.pptx` 사본으로 열립니다. 원본 파일은 변경되지 않습니다. 그림, 표, 수식, 숫자 서식, 채우기, 레이아웃이 그대로 옮겨집니다. 형식별로 무엇이 유지되고 무엇이 빠지는지는 [이전 형식 및 ODF 파일은 변환된 사본으로 열립니다](#legacy-and-odf-files-open-as-converted-copies)에 있습니다.
 
 <img src="../assets/readme/legacy-formats-motion.webp" alt="GenOffice가 가상의 2004년 연례 보고서 .ppt, .doc, .xls 파일을 여는 타임랩스. 이어서 PowerPoint의 원본 슬라이드와 GenOffice에서 변환한 슬라이드를 나란히 표시" width="100%">
+
+### 12 · 화이트보드 — 한 문장으로 다이어그램을 그리고, AI가 계속 고칩니다
+
+시스템, 프로세스 또는 팀을 설명하면 AI가 옮기고 스타일을 바꿀 수 있는 개체로 보드에 그려 줍니다. 순서도, 스윔레인, 조직도, 마인드맵, 계층형 아키텍처, 시퀀스 다이어그램을 그릴 수 있습니다. 다시 요청하면 이미 있는 개체의 색을 바꾸고, 옮기고, 연결하고, 메모를 답니다. Visio `.vsdx` 도면은 편집 가능한 개체로 열리고, Mermaid, draw.io, Excalidraw 파일을 가져올 수 있으며, 보드는 PNG, SVG, PDF 또는 Visio로 내보내거나 Docs 페이지나 Slides 슬라이드에 바로 넣을 수 있습니다.
+
+<img src="../assets/readme/whiteboard-ai-motion.webp" alt="GenOffice 화이트보드 타임랩스: AI 패널의 한 문장이 4계층 온라인 스토어 아키텍처 다이어그램이 되고, 두 번째 요청으로 결제 경로가 주황색으로 바뀌고 스티커 메모가 추가된 뒤, 내보내기 패널이 보드를 새 Slides 프레젠테이션에 삽입합니다" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="../assets/readme/whiteboard-ai-edit.webp" alt="GenOffice 화이트보드: 결제 경로가 주황색이고 스티커 메모가 붙은 아키텍처 다이어그램과 적용된 변경을 보여 주는 AI 패널"></td>
+<td width="50%"><img src="../assets/readme/whiteboard-into-slides.webp" alt="GenOffice Slides: 첫 슬라이드에 화이트보드 다이어그램 그림이 들어간 새 프레젠테이션"></td>
+</tr>
+<tr>
+<td><b>말로 편집</b> — “결제 경로에 있는 것을 모두 주황색으로 바꾸고 다이어그램 옆에 스티커 메모를 추가해 줘.” 답변이 바뀔 내용(<i>Edit 4 · Add 1</i>)을 먼저 보여 주고, 적용하기 전에는 아무것도 움직이지 않습니다.</td>
+<td><b>보드에서 프레젠테이션으로</b> — Export board → Insert into Slides가 보드 그림을 슬라이드에 넣습니다. 같은 패널에서 PNG, SVG, PDF, Visio <code>.vsdx</code>로 내보냅니다.</td>
+</tr>
+</table>
 
 ## GenOffice를 선택하는 이유
 

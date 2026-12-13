@@ -42,7 +42,7 @@ export function FunctionArgumentsDialog({
   readonly error: string | null
   readonly onOk: (args: readonly string[]) => void
   readonly onCancel: () => void
-  /** every edit of the arguments, for the target cell's live formula preview (#3172) */
+  /** every edit of the arguments, for the target cell's live formula preview (genoffice#3172) */
   readonly onArgsChange?: (args: readonly string[]) => void
 }): React.JSX.Element {
   const { t } = useI18n()

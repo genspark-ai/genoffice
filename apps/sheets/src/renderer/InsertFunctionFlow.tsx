@@ -43,16 +43,18 @@ export function InsertFunctionFlow({
     span ? (catalog.find((spec) => spec.name === span.name) ?? null) : null,
   )
   const [error, setError] = useState<string | null>(null)
-  /// the arguments as typed so far, for the target cell's live preview
-  /// (the dialog reports its starting arguments when it opens)
-  const [liveArgs, setLiveArgs] = useState<readonly string[]>([])
+  /// the arguments as typed so far, for the target cell's live preview; null
+  /// until the dialog reports its starting arguments, so an existing call is
+  /// not drawn with its arguments stripped in between
+  const [liveArgs, setLiveArgs] = useState<readonly string[] | null>(null)
 
-  // The target cell shows the formula being built (#3172): `=` (or the formula
+  // The target cell shows the formula being built (genoffice#3172): `=` (or the formula
   // being edited) while the catalog is open, then the call as it is filled in.
   // Drawn only; OK writes it, Cancel and closing drop it.
-  const previewFormula = picked
-    ? finishedFormula(target, span, picked.name, liveArgs)
-    : target.formula || '='
+  const previewFormula =
+    picked && liveArgs
+      ? finishedFormula(target, span, picked.name, liveArgs)
+      : target.formula || '='
   useEffect(() => {
     host.preview(target, previewFormula)
   }, [host, target, previewFormula])
