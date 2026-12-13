@@ -194,6 +194,7 @@ function cellText(
   // xsd:boolean allows the literal true/false forms as well as 0/1; some producers use them.
   if (type === 'b') {
     const raw = value.trim().toLowerCase()
+    if (raw === '') return ''
     return raw === '1' || raw === 'true' ? 'TRUE' : 'FALSE'
   }
   if (type === 'str') return decodeXlsxEscapes(value)
