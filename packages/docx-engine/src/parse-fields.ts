@@ -475,18 +475,26 @@ export function applyTocEntryNumbers(blocks: Block[], numbering: Map<string, Num
   }
 }
 
+type FieldCharacter = 'begin' | 'separate' | 'end'
+
+/** Field events that affect the displayed paragraph mark. */
+export function* fieldCharacters(xml: string): Iterable<FieldCharacter> {
+  const re = /<w:fldChar\b[^>]*\bw:fldCharType=(?:"(begin|separate|end)"|'(begin|separate|end)')/g
+  let match: RegExpExecArray | null
+  while ((match = re.exec(xml)) !== null) yield (match[1] ?? match[2]) as FieldCharacter
+}
+
+export function advanceFieldStack(stack: boolean[], kind: FieldCharacter): void {
+  if (kind === 'begin') stack.push(false)
+  else if (kind === 'separate') {
+    if (stack.length > 0) stack[stack.length - 1] = true
+  } else stack.pop()
+}
+
 /** Open fields after a paragraph's fldChars; an entry turns true past its separator. */
 export function fieldStackAfter(xml: string, stack: readonly boolean[]): boolean[] {
   const next = [...stack]
-  const re = /<w:fldChar\b[^>]*\bw:fldCharType=(?:"(begin|separate|end)"|'(begin|separate|end)')/g
-  let m: RegExpExecArray | null
-  while ((m = re.exec(xml)) !== null) {
-    const kind = m[1] ?? m[2]
-    if (kind === 'begin') next.push(false)
-    else if (kind === 'separate') {
-      if (next.length > 0) next[next.length - 1] = true
-    } else next.pop()
-  }
+  for (const kind of fieldCharacters(xml)) advanceFieldStack(next, kind)
   return next
 }
 

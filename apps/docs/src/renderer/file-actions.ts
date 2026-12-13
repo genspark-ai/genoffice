@@ -171,7 +171,7 @@ function setFileStatus(ctx: FileActionContext, message: LocalizedStatus) {
 export interface FileActionContext {
   beforeDocumentReplace?(prepared?: boolean): Editor | void
   reserveInitialLayout?(): ModelLayoutReservation
-  canPrepareBody?(parsed: ParsedDocFull, tier: OpenTier): boolean
+  canPrepareBody?(parsed: ParsedDocFull, tier: OpenTier, sections?: SectionInfo[]): boolean
   prepareBody?(input: {
     source: PmNode
     parsed: ParsedDocFull
@@ -708,7 +708,17 @@ export async function loadFile(
     if (parse && ctx.prepareBody && !result.hosted?.readOnly) primeAuthoredMetricFace()
     const complete = parse ? parse() : parseDocxOffThread(await blankDocxBytes(), { owned: true })
     void complete.catch(() => {})
-    const partial = await parse?.opening
+    const preview = await parse?.opening
+    const partial =
+      preview &&
+      ctx.prepareBody &&
+      !result.hosted?.readOnly &&
+      !preview.protection?.enforced &&
+      !preview.writeProtection?.hash &&
+      (ctx.canPrepareBody?.(preview, 'lite', preview.extras.openingSections?.sections) ?? true)
+        ? preview
+        : undefined
+    if (preview && !partial) parse?.resumeOpening?.()
     const parsed = partial ?? (await complete)
     const openingSections = partial?.extras.openingSections
     if (!currentOpen()) return 'superseded'
@@ -734,7 +744,7 @@ export async function loadFile(
       !result.hosted?.readOnly &&
       !parsed.protection?.enforced &&
       !parsed.writeProtection?.hash &&
-      (ctx.canPrepareBody?.(parsed, tier) ?? true)
+      (ctx.canPrepareBody?.(parsed, tier, openingSections?.sections) ?? true)
     if (prepareAuthoredBody && !ctx.doc) layout = ctx.reserveInitialLayout?.()
     finishResourceChange = changeDocumentResources(ctx)
     setLazyMediaHashes(parsed.extras.lazyMediaHashes)

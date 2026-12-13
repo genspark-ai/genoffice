@@ -72,7 +72,10 @@ export interface ParseOffThreadOptions {
   opening?: 'live' | 'hold'
 }
 
-export type DocxParse = (() => Promise<Parsed>) & { opening?: Promise<Parsed | undefined> }
+export type DocxParse = (() => Promise<Parsed>) & {
+  opening?: Promise<Parsed | undefined>
+  resumeOpening?: () => void
+}
 
 async function parseInline(bytes: Uint8Array) {
   parseStats.inline++
@@ -92,8 +95,9 @@ export function beginDocxParse(bytes: Uint8Array, options: ParseOffThreadOptions
   const opening = options.opening
     ? new Promise<Parsed | undefined>((resolve) => openingReplies.set(id, resolve))
     : undefined
-  if (options.opening === 'hold')
-    Object.assign(window, { __resumeOpeningParse: () => w.postMessage({ id, resume: true }) })
+  const resumeOpening =
+    options.opening === 'hold' ? () => w.postMessage({ id, resume: true }) : undefined
+  if (resumeOpening) Object.assign(window, { __resumeOpeningParse: resumeOpening })
   const reply = new Promise<ParseWorkerResponse>((resolve, reject) => {
     pending.set(id, resolve)
     try {
@@ -118,7 +122,7 @@ export function beginDocxParse(bytes: Uint8Array, options: ParseOffThreadOptions
     if (response.bytes.byteLength === 0) throw new Error(response.error)
     return parseInline(new Uint8Array(response.bytes))
   }
-  return Object.assign(complete, { opening })
+  return Object.assign(complete, { opening, resumeOpening })
 }
 
 export function parseDocxOffThread(bytes: Uint8Array, options: ParseOffThreadOptions = {}) {

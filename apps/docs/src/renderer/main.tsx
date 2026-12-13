@@ -4,9 +4,14 @@ import { electronDocsServices } from './host/electron'
 import { prepareQueuedDocxOpen } from './queued-docx-open'
 
 performance.mark('open-v2:entry:begin')
+const params = new URLSearchParams(location.search)
+const opening = params.get('opening')
 const queuedOpen =
-  new URLSearchParams(location.search).get('mode') === 'tab'
-    ? prepareQueuedDocxOpen(electronDocsServices())
+  params.get('mode') === 'tab'
+    ? prepareQueuedDocxOpen(
+        electronDocsServices(),
+        opening === 'live' || opening === 'hold' ? opening : undefined,
+      )
     : undefined
 
 void import('./native-bootstrap').then(({ mountNativeDocs }) => mountNativeDocs(queuedOpen))

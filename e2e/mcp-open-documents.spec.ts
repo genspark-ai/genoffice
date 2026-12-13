@@ -101,7 +101,7 @@ test('experimental MCP read observes the same live document only once its tail i
   test.setTimeout(55_000)
   const port = await freeMcpPort()
   const dir = await mkdtemp(join(tmpdir(), 'docs-mcp-import-'))
-  const docPath = join(dir, 'held-fixture-v1.docx')
+  const docPath = join(dir, 'opening-verification.docx')
   await copyFile(join(APP_ROOT, 'benchmarks/docs/fixture-v1.docx'), docPath)
   await writeFile(
     join(dir, 'app-settings.json'),
@@ -111,6 +111,7 @@ test('experimental MCP read observes the same live document only once its tail i
     videoDir: 'mcp-import',
     userDataDir: dir,
     recordVideo: false,
+    env: { FORAOFFICE_EXPERIMENT_STREAM_IMPORT: 'hold' },
   })
   try {
     await waitForHealth(port)

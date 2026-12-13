@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { Editor } from '@tiptap/core'
-import { parseDocx } from '../packages/docx-engine/src'
+import { parseDocx, scanBody } from '../packages/docx-engine/src'
 import JSZip from 'jszip'
 import { buildDocx } from '../packages/docx-engine/tests/helpers/build-docx'
 import { closeAndSaveVideo, launchShell, waitForPageWithUrl } from './helpers'
@@ -19,7 +19,7 @@ type DocsWindow = Window & {
 test('experimental import keeps a pre-parse edit and waits to save until the tail arrives', async () => {
   test.setTimeout(90_000)
   const dir = await mkdtemp(join(tmpdir(), 'docs-queued-open-'))
-  const file = join(dir, 'held-fixture-v1.docx')
+  const file = join(dir, 'opening-verification.docx')
   await copyFile(join(__dirname, '../benchmarks/docs/fixture-v1.docx'), file)
   const userDataDir = join(dir, 'profile')
   await mkdir(userDataDir)
@@ -27,6 +27,7 @@ test('experimental import keeps a pre-parse edit and waits to save until the tai
     userDataDir,
     onboardingSeen: true,
     recordVideo: false,
+    env: { FORAOFFICE_EXPERIMENT_STREAM_IMPORT: 'hold' },
     videoDir: 'docs-queued-open',
   })
   try {
@@ -144,6 +145,73 @@ test('experimental import keeps a pre-parse edit and waits to save until the tai
     ).toContain('FVP1-FINAL')
   } finally {
     await closeAndSaveVideo(launched, 'docs-queued-open')
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('experimental import includes a closed cross-paragraph field in the opening revision', async () => {
+  test.setTimeout(60_000)
+  const dir = await mkdtemp(join(tmpdir(), 'docs-field-opening-'))
+  const file = join(dir, 'Lantern inventory.docx')
+  const userDataDir = join(dir, 'profile')
+  await mkdir(userDataDir)
+  const fixture = await readFile(join(__dirname, '../benchmarks/docs/fixture-v1.docx'))
+  const zip = await JSZip.loadAsync(fixture)
+  const part = 'word/document.xml'
+  const body = await zip.file(part)!.async('string')
+  const at = scanBody(body).elements[31].start
+  const across =
+    '<w:p><w:r><w:t xml:space="preserve">Inventory: </w:t></w:r>' +
+    '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
+    '<w:r><w:instrText xml:space="preserve"> IF </w:instrText></w:r></w:p>' +
+    '<w:p><w:r><w:instrText xml:space="preserve"> 1 = 1 </w:instrText></w:r>' +
+    '<w:r><w:fldChar w:fldCharType="separate"/></w:r>' +
+    '<w:r><w:t>Two fictional lanterns.</w:t></w:r>' +
+    '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>'
+  zip.file(part, body.slice(0, at) + across + body.slice(at))
+  await writeFile(file, await zip.generateAsync({ type: 'nodebuffer' }))
+  const launched = await launchShell({
+    userDataDir,
+    onboardingSeen: true,
+    recordVideo: false,
+    env: { FORAOFFICE_EXPERIMENT_STREAM_IMPORT: 'hold' },
+    videoDir: 'docs-field-opening',
+  })
+  try {
+    await launched.page.evaluate(
+      (path) =>
+        (
+          window as unknown as { aiOffice: { openPath(path: string): Promise<void> } }
+        ).aiOffice.openPath(path),
+      file,
+    )
+    const page = await waitForPageWithUrl(launched.app, '://docs/')
+    const paper = page.locator('[data-model-viewport]')
+    await expect(paper.getByText('FVP1-FIRST', { exact: false }).first()).toBeVisible()
+    expect(await page.evaluate(() => (window as DocsWindow).__openingParseComplete)).toBe(false)
+    const read = () =>
+      page.evaluate(() => {
+        const { doc } = (window as DocsWindow).__aidocs.editor.state
+        return {
+          invisible: doc.child(31).attrs.invisibleMarker,
+          result: doc.child(32).attrs.fieldDisplay?.left,
+          tail: doc.textContent.includes('FVP1-FINAL'),
+        }
+      })
+    expect(await read()).toEqual({
+      invisible: true,
+      result: 'Inventory: Two fictional lanterns.',
+      tail: false,
+    })
+    await page.evaluate(() => (window as DocsWindow).__resumeOpeningParse())
+    await expect.poll(read).toEqual({
+      invisible: true,
+      result: 'Inventory: Two fictional lanterns.',
+      tail: true,
+    })
+    await expect(paper).toHaveAttribute('aria-busy', 'false', { timeout: 45_000 })
+  } finally {
+    await closeAndSaveVideo(launched, 'docs-field-opening')
     await rm(dir, { recursive: true, force: true })
   }
 })

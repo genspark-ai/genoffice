@@ -2619,12 +2619,12 @@ export function App({
     commitDocumentState: (operation) => flushSync(operation),
     reserveInitialLayout:
       !embedded && modelViewportEnabled !== '1' ? reserveModelLayoutPort : undefined,
-    canPrepareBody: (parsed, tier) =>
+    canPrepareBody: (parsed, tier, openingSections) =>
       (!!modelViewportEnabled || tier === 'lite') &&
       !parsed.footnotes.length &&
       !parsed.endnotes.length &&
       !parsed.inks.length &&
-      readSections(parsed).every(
+      (openingSections ?? readSections(parsed)).every(
         (part) => sectionColumns(part) === 1 && !sectionVertical(part.settings),
       ),
     prepareBody: nativeEditor

@@ -3756,7 +3756,13 @@ export function createDocsView(openPath?: string): WebContentsView {
 
   // mode=tab: the shell's tab strip owns the traffic lights / caption buttons,
   // so the ribbon must not reserve space for them
-  void view.webContents.loadURL(rendererUrl(runtime.rendererUrl, 'docs', { mode: 'tab' }))
+  const opening = process.env.FORAOFFICE_EXPERIMENT_STREAM_IMPORT
+  void view.webContents.loadURL(
+    rendererUrl(runtime.rendererUrl, 'docs', {
+      mode: 'tab',
+      ...(opening === 'live' || opening === 'hold' ? { opening } : {}),
+    }),
+  )
   // view.webContents becomes undefined after destroy, so grab the id beforehand
   const wcId = view.webContents.id
   view.webContents.once('destroyed', () => {

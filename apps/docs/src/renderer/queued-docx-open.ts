@@ -1,6 +1,6 @@
 import type { DocsEditorApi, OpenDocxResult } from '../shared/ipc'
 import { fetchDocBytes } from './doc-bytes'
-import { beginDocxParse, type DocxParse } from './parse-off-thread'
+import { beginDocxParse, type DocxParse, type ParseOffThreadOptions } from './parse-off-thread'
 
 export interface QueuedDocxOpen {
   result: OpenDocxResult
@@ -10,6 +10,7 @@ export interface QueuedDocxOpen {
 /** Start the native tab's assigned file independently of the editor bundle. */
 export function prepareQueuedDocxOpen(
   host?: Pick<DocsEditorApi, 'consumeQueuedTabOpenDocx'>,
+  opening?: ParseOffThreadOptions['opening'],
 ): Promise<QueuedDocxOpen | null> {
   const queued = host?.consumeQueuedTabOpenDocx?.()
   if (!queued) return Promise.resolve(null)
@@ -20,15 +21,7 @@ export function prepareQueuedDocxOpen(
       result.data ? Promise.resolve(new Uint8Array(result.data)) : fetchDocBytes(result.dataUrl)
     ).then((bytes) =>
       bytes.byteLength
-        ? beginDocxParse(bytes, {
-            owned: true,
-            opening:
-              result.name === 'fixture-v1.docx'
-                ? 'live'
-                : result.name === 'held-fixture-v1.docx'
-                  ? 'hold'
-                  : undefined,
-          })
+        ? beginDocxParse(bytes, { owned: true, ...(opening ? { opening } : {}) })
         : undefined,
     )
     void begin.catch(() => {})

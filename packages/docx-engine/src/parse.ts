@@ -14,13 +14,12 @@ import { emptySdtXml, inlineSdtShell, parseInlineSdtSource } from './inline-sdt'
 import { readPropChangeXml } from './revision-xml'
 import { NOTE_PART_PATH, parseNotesXml, type NoteParagraphReader } from './notes'
 import { scanBody, type BodyElement } from './scan'
+import { hasUnresolvedOpeningDrawings, planDocxOpening } from './docx-opening'
 import {
   hfReferenceRId,
   hfReferenceTags,
   hfReferenceType,
   notePropsFromXml,
-  readSections,
-  readSectionSettings,
   sectionSettingsFromXml,
   xmlFlagOn,
 } from './section'
@@ -370,7 +369,6 @@ export interface ParseOptions {
   expandAltChunks?: boolean
   /** run the property resolver beside the legacy path and collect disagreements in extras.resolveDiff */
   shadowResolve?: boolean
-  observeOpeningBlocks?: (blocks: readonly Block[]) => void
   deliverOpening?: (doc: ParsedDoc & { extras: ParseExtras }) => Promise<void>
 }
 
@@ -576,39 +574,45 @@ export async function parseDocx(
       hfParts,
     }
   }
+  const opening =
+    options.deliverOpening &&
+    !resolveDiff &&
+    !footnotes.length &&
+    !endnotes.length &&
+    !protection?.enforced &&
+    !writeProtection?.hash
+      ? planDocxOpening(scan.elements, documentXml, gutterAtTop, options.expandAltChunks !== false)
+      : undefined
   let stories: Awaited<ReturnType<typeof readStories>> | undefined
   performance.mark('open-v2:body:build')
-  for (const el of scan.elements) {
-    if (elements.length === 32) {
-      performance.mark('open-v2:body:prefix32')
-      options.observeOpeningBlocks?.(blocks)
-      if (options.deliverOpening) {
-        stories = await readStories()
-        const sectionAnchors = blocks.slice()
-        for (const [index, child] of scan.elements.slice(elements.length).entries()) {
-          const originalXml = documentXml.slice(child.start, child.end)
-          if (!originalXml.includes('<w:sectPr')) continue
-          const docxIndex = elements.length + index
-          sectionAnchors.push({
-            id: 'section-' + docxIndex,
-            docxIndex,
-            type: 'passthrough',
-            originalXml,
-            hidden: child.name === 'w:sectPr',
-          })
-        }
-        const preview = snapshot(stories, blocks.slice(), [])
-        const catalog = { ...preview, blocks: sectionAnchors }
-        preview.extras.openingSections = {
-          sections: readSections(catalog),
-          defaultSection: readSectionSettings(catalog),
-        }
-        preview.internal.originalBytes = new Uint8Array()
-        await options.deliverOpening(preview)
+  for (const [sourceIndex, el] of scan.elements.entries()) {
+    if (opening?.through === sourceIndex - 1 && !hasUnresolvedOpeningDrawings(blocks)) {
+      performance.mark('open-v2:body:opening')
+      stories = await readStories()
+      // Finalize the same block transforms on the closed source range. The
+      // published prefix cannot mutate the parser's continuation state.
+      const prefix = structuredClone(blocks)
+      const projectionCtx = { ...buildCtx, openMoves: buildCtx.openMoves?.slice() }
+      normalizeBody(prefix, projectionCtx)
+      if (layoutSettings.balanceDbcsSpacing)
+        applyBalancedDbcsSpacing(blockRunGroups(prefix), docDefaults?.eastAsiaFont)
+      const preview = snapshot(stories, prefix, [])
+      if (layoutSettings.balanceDbcsSpacing)
+        applyBalancedDbcsSpacing(storyRunGroups(stories), docDefaults?.eastAsiaFont)
+      preview.extras.openingSections = {
+        sections: opening.sections,
+        defaultSection: opening.defaultSection,
       }
+      preview.internal.originalBytes = new Uint8Array()
+      await options.deliverOpening!(preview)
     }
     const xml = documentXml.slice(el.start, el.end)
-    const sdtParts = el.name === 'w:sdt' ? splitSdtParts(xml) : null
+    const sdtParts =
+      el.name === 'w:sdt'
+        ? opening?.controls.has(el)
+          ? opening.controls.get(el)
+          : splitSdtParts(xml)
+        : null
     if (sdtParts) {
       const meta = sdtMeta(xml)
       const group = buildCtx.sdtGroupSeq++
@@ -697,30 +701,32 @@ export async function parseDocx(
     buildCtx.floatTableAhead = floatTableColumnSpan(block, sectionAt(el.start))
   }
   performance.mark('open-v2:body:built')
-  foldFieldCodeParagraphs(blocks, buildCtx)
-  applyTocEntryNumbers(blocks, numbering)
-  bandWrappedBoxesBeforeTables(blocks)
-  normalizeImageZOrders(blocks)
-  applyProtectedLeadingBreaks(blocks)
-
+  normalizeBody(blocks, buildCtx)
   performance.mark('open-v2:body:normalized')
   const story = stories ?? (await readStories())
-  const { header, footer, headerFirst, footerFirst, headerEven, footerEven, hfParts } = story
   if (layoutSettings.balanceDbcsSpacing) {
-    const hfGroups: Array<Run[] | undefined> = []
+    applyBalancedDbcsSpacing(
+      [...blockRunGroups(blocks), ...storyRunGroups(story)],
+      docDefaults?.eastAsiaFont,
+    )
+  }
+
+  function storyRunGroups(story: Awaited<ReturnType<typeof readStories>>) {
+    const { header, footer, headerFirst, footerFirst, headerEven, footerEven, hfParts } = story
+    const groups: Array<Run[] | undefined> = []
     for (const part of [header, footer, headerFirst, footerFirst, headerEven, footerEven]) {
       for (const para of part?.paras ?? []) {
-        hfGroups.push(para.runs)
-        for (const cell of para.cells ?? []) hfGroups.push(...cell.paras)
+        groups.push(para.runs)
+        for (const cell of para.cells ?? []) groups.push(...cell.paras)
       }
     }
     for (const part of Object.values(hfParts ?? {})) {
       for (const para of part.paras) {
-        hfGroups.push(para.runs)
-        for (const cell of para.cells ?? []) hfGroups.push(...cell.paras)
+        groups.push(para.runs)
+        for (const cell of para.cells ?? []) groups.push(...cell.paras)
       }
     }
-    applyBalancedDbcsSpacing([...blockRunGroups(blocks), ...hfGroups], docDefaults?.eastAsiaFont)
+    return groups
   }
 
   performance.mark('open-v2:stories:done')
@@ -829,6 +835,14 @@ export async function parseDocx(
       },
     }
   }
+}
+
+function normalizeBody(blocks: Block[], ctx: BuildContext): void {
+  foldFieldCodeParagraphs(blocks, ctx)
+  applyTocEntryNumbers(blocks, ctx.numbering)
+  bandWrappedBoxesBeforeTables(blocks)
+  normalizeImageZOrders(blocks)
+  applyProtectedLeadingBreaks(blocks)
 }
 
 interface BuildContext {
