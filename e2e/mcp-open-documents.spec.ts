@@ -97,92 +97,119 @@ async function waitForHealth(port: number, timeoutMs = 20_000): Promise<void> {
   }
 }
 
-test('experimental MCP read observes the same live document only once its tail is authoritative', async () => {
-  test.setTimeout(55_000)
-  const port = await freeMcpPort()
-  const dir = await mkdtemp(join(tmpdir(), 'docs-mcp-import-'))
-  const docPath = join(dir, 'opening-verification.docx')
-  await copyFile(join(APP_ROOT, 'benchmarks/docs/fixture-v1.docx'), docPath)
-  await writeFile(
-    join(dir, 'app-settings.json'),
-    JSON.stringify({ onboardingSeen: true, mcpEnabled: true, mcpPort: port }),
-  )
-  const launched = await launchShell({
-    videoDir: 'mcp-import',
-    userDataDir: dir,
-    recordVideo: false,
-    env: { FORAOFFICE_EXPERIMENT_STREAM_IMPORT: 'hold' },
-  })
-  try {
-    await waitForHealth(port)
-    const init = await postMcp(port, null, {
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'initialize',
-      params: {
-        protocolVersion: '2024-11-05',
-        capabilities: {},
-        clientInfo: { name: 'import-e2e', version: '1' },
-      },
-    })
-    const sid = String(init.headers['mcp-session-id'] ?? '')
-    expect(sid).not.toBe('')
-    await postMcp(port, sid, { jsonrpc: '2.0', method: 'notifications/initialized' })
-    const invoke = (id: number) =>
-      postMcp(port, sid, {
-        jsonrpc: '2.0',
-        id,
-        method: 'tools/call',
-        params: { name: 'open_documents', arguments: { action: 'read', target: docPath } },
-      }).then((reply) => {
-        const result = (
-          reply.body as { result?: { isError?: boolean; content?: Array<{ text?: string }> } }
-        ).result
-        const text = result?.content?.map((item) => item.text ?? '').join('') ?? ''
-        expect(result?.isError, text).toBeFalsy()
-        const count = /The document has ([0-9]+) blocks/.exec(text)?.[1]
-        return { count: Number(count), tail: text.includes('FVP1-FINAL') }
-      })
-    await launched.page.evaluate(
-      (path) =>
-        (
-          window as unknown as { aiOffice: { openPath(path: string): Promise<void> } }
-        ).aiOffice.openPath(path),
-      docPath,
+for (const mode of ['completes', 'fails after retry'] as const) {
+  test(`experimental MCP read waits for the authoritative document when import ${mode}`, async () => {
+    test.setTimeout(55_000)
+    const port = await freeMcpPort()
+    const dir = await mkdtemp(join(tmpdir(), 'docs-mcp-import-'))
+    const docPath = join(dir, 'opening-verification.docx')
+    await copyFile(join(APP_ROOT, 'benchmarks/docs/fixture-v1.docx'), docPath)
+    await writeFile(
+      join(dir, 'app-settings.json'),
+      JSON.stringify({ onboardingSeen: true, mcpEnabled: true, mcpPort: port }),
     )
-    const page = await waitForPageWithUrl(launched.app, '://docs/')
-    await expect(page.getByText('FVP1-FIRST', { exact: false }).first()).toBeVisible()
-    expect(await page.evaluate(() => Reflect.get(window, '__openingParseComplete'))).toBe(false)
-    const started = Date.now()
-    let pendingRead: Awaited<ReturnType<typeof invoke>> | undefined
-    const response = invoke(2).then((result) => {
-      pendingRead = result
-      return result
+    const launched = await launchShell({
+      videoDir: 'mcp-import',
+      userDataDir: dir,
+      recordVideo: false,
+      env: { FORAOFFICE_EXPERIMENT_STREAM_IMPORT: 'hold' },
     })
-    await new Promise((resolve) => setTimeout(resolve, 400))
-    const whileHeld = pendingRead
-    console.log('while parser held', { pendingRead: whileHeld, observedMs: Date.now() - started })
-    await page.evaluate(() => Reflect.get(window, '__resumeOpeningParse')())
-    const result = await response
-    await expect
-      .poll(() =>
-        page.evaluate(() => {
-          const hook = Reflect.get(window, '__aidocs')
-          return hook?.editor?.state.doc.textContent.includes('FVP1-FINAL')
-        }),
+    try {
+      await waitForHealth(port)
+      const init = await postMcp(port, null, {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2024-11-05',
+          capabilities: {},
+          clientInfo: { name: 'import-e2e', version: '1' },
+        },
+      })
+      const sid = String(init.headers['mcp-session-id'] ?? '')
+      expect(sid).not.toBe('')
+      await postMcp(port, sid, { jsonrpc: '2.0', method: 'notifications/initialized' })
+      const invoke = (id: number) =>
+        postMcp(port, sid, {
+          jsonrpc: '2.0',
+          id,
+          method: 'tools/call',
+          params: { name: 'open_documents', arguments: { action: 'read', target: docPath } },
+        }).then((reply) => {
+          const result = (
+            reply.body as { result?: { isError?: boolean; content?: Array<{ text?: string }> } }
+          ).result
+          const text = result?.content?.map((item) => item.text ?? '').join('') ?? ''
+          const count = /The document has ([0-9]+) blocks/.exec(text)?.[1]
+          return {
+            isError: result?.isError,
+            text,
+            count: Number(count),
+            tail: text.includes('FVP1-FINAL'),
+          }
+        })
+      await launched.page.evaluate(
+        (path) =>
+          (
+            window as unknown as { aiOffice: { openPath(path: string): Promise<void> } }
+          ).aiOffice.openPath(path),
+        docPath,
       )
-      .toBe(true)
-    const after = await invoke(3)
-    console.log('first response', result, 'after full source', after)
-    expect(after.count).toBeGreaterThan(2400)
-    expect(after.tail).toBe(true)
-    expect(whileHeld).toBeUndefined()
-    expect(result).toEqual(after)
-  } finally {
-    await closeAndSaveVideo(launched, 'mcp-import')
-    await rm(dir, { recursive: true, force: true })
-  }
-})
+      const page = await waitForPageWithUrl(launched.app, '://docs/')
+      await expect(page.getByText('FVP1-FIRST', { exact: false }).first()).toBeVisible()
+      expect(await page.evaluate(() => Reflect.get(window, '__openingParseComplete'))).toBe(false)
+      const started = Date.now()
+      let pendingRead: Awaited<ReturnType<typeof invoke>> | undefined
+      const response = invoke(2).then((result) => {
+        pendingRead = result
+        return result
+      })
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      const whileHeld = pendingRead
+      console.log('while parser held', { pendingRead: whileHeld, observedMs: Date.now() - started })
+      expect(whileHeld).toBeUndefined()
+      if (mode === 'fails after retry') {
+        const replacement = page.waitForEvent('worker', {
+          predicate: (worker) => worker.url().includes('parse-worker-'),
+        })
+        await page.evaluate(() => Reflect.get(window, '__failOpeningParse')())
+        await (
+          await replacement
+        ).evaluate(() => {
+          setTimeout(() => {
+            throw new Error('Interrupted retry for this test')
+          }, 0)
+        })
+        const failure = await response
+        expect(failure.isError).toBe(true)
+        expect(failure.text).toContain('The document import is incomplete')
+        expect(failure.text).not.toContain('FVP1-FIRST')
+        expect(failure.tail).toBe(false)
+        return
+      }
+      await page.evaluate(() => Reflect.get(window, '__resumeOpeningParse')())
+      const result = await response
+      expect(result.isError, result.text).toBeFalsy()
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const hook = Reflect.get(window, '__aidocs')
+            return hook?.editor?.state.doc.textContent.includes('FVP1-FINAL')
+          }),
+        )
+        .toBe(true)
+      const after = await invoke(3)
+      console.log('blocks in first response', result.count, 'after full source', after.count)
+      expect(after.isError, after.text).toBeFalsy()
+      expect(after.count).toBeGreaterThan(2400)
+      expect(after.tail).toBe(true)
+      expect(result).toEqual(after)
+    } finally {
+      await closeAndSaveVideo(launched, 'mcp-import')
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+}
 
 test.describe('MCP open documents', () => {
   test('lists, reads and closes a document the app opened', async () => {

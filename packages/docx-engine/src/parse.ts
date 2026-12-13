@@ -14,7 +14,11 @@ import { emptySdtXml, inlineSdtShell, parseInlineSdtSource } from './inline-sdt'
 import { readPropChangeXml } from './revision-xml'
 import { NOTE_PART_PATH, parseNotesXml, type NoteParagraphReader } from './notes'
 import { scanBody, type BodyElement } from './scan'
-import { hasUnresolvedOpeningDrawings, planDocxOpening } from './docx-opening'
+import {
+  hasUnresolvedOpeningDrawings,
+  planDocxOpening,
+  type OpeningBodyBudget,
+} from './docx-opening'
 import {
   hfReferenceRId,
   hfReferenceTags,
@@ -351,6 +355,7 @@ async function imagePartMime(zip: JSZip, path: string): Promise<string | undefin
 export interface ParseExtras {
   /** ranges of top-level body elements, aligned with docxIndex */
   elements: BodyElement[]
+  openingBudget?: OpeningBodyBudget
   openingSections?: { sections: SectionInfo[]; defaultSection: SectionSettings }
   opaqueRegions: Array<{ start: number; end: number }>
   /** original XML of chart parts referenced by chart blocks (partPath -> xml) */
@@ -581,7 +586,13 @@ export async function parseDocx(
     !endnotes.length &&
     !protection?.enforced &&
     !writeProtection?.hash
-      ? planDocxOpening(scan.elements, documentXml, gutterAtTop, options.expandAltChunks !== false)
+      ? planDocxOpening(
+          scan.elements,
+          documentXml,
+          gutterAtTop,
+          options.expandAltChunks !== false,
+          !resolveParagraphProps(undefined, resolver).hidden,
+        )
       : undefined
   let stories: Awaited<ReturnType<typeof readStories>> | undefined
   performance.mark('open-v2:body:build')
@@ -603,6 +614,7 @@ export async function parseDocx(
         sections: opening.sections,
         defaultSection: opening.defaultSection,
       }
+      preview.extras.openingBudget = opening.budget
       preview.internal.originalBytes = new Uint8Array()
       await options.deliverOpening!(preview)
     }

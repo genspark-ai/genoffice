@@ -5,6 +5,7 @@ import {
   PHASE1_BLOCKS,
   PHASE_CHUNK_BLOCKS,
   PHASED_MIN_BLOCKS,
+  beginContentHydration,
   cancelPhasedContent,
   isPhasedContentPending,
   setContentPhased,
@@ -164,6 +165,25 @@ describe('setContentPhased', () => {
     expect(isPhasedContentPending()).toBe(false)
     setContentPhased(host, docOf(PHASED_MIN_BLOCKS + 1), s.schedule)
     cancelPhasedContent()
+    expect(isPhasedContentPending()).toBe(false)
+  })
+
+  it('releases pending operations on failure without announcing complete content', async () => {
+    const hydration = beginContentHydration()
+    const waiting = waitForFullContent()
+    let announced = 0
+    const onSettled = () => announced++
+    document.addEventListener(PHASED_CONTENT_SETTLED_EVENT, onSettled)
+    try {
+      hydration.fail()
+      await waiting
+      expect(isPhasedContentPending()).toBe(true)
+      hydration.complete()
+      expect(announced).toBe(0)
+    } finally {
+      cancelPhasedContent()
+      document.removeEventListener(PHASED_CONTENT_SETTLED_EVENT, onSettled)
+    }
     expect(isPhasedContentPending()).toBe(false)
   })
 

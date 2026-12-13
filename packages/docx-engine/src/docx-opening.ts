@@ -8,6 +8,54 @@ import type { Block } from './types'
 
 const OPENING_BLOCKS = 32
 
+export interface OpeningBodyBudget {
+  blocks: number
+  minTailText: number
+  maxTailText: number
+}
+
+// Only literal, space-preserved runs contribute to the lower bound. Other
+// paragraphs can project to empty text, for example when a field is folded.
+const literalParagraph = /^<w:p><w:r><w:t xml:space="preserve">([^<&\r]+)<\/w:t><\/w:r><\/w:p>$/
+
+// These document elements copy text or turn it into one-glyph controls. Plain
+// table cells visit each source paragraph once and grid gaps contribute no text.
+// Linked stories, unsupported body markup and synthesised field results require
+// the full parse when they lie outside the computed opening.
+const textProjectionBlock = /^(?:w:p|w:tbl|w:sectPr)$/
+const deferredText =
+  /<(?:w:(?:altChunk|sdt|fldChar|fldSimple|instrText|delInstrText|footnoteReference|endnoteReference|txbxContent|pict|object|ruby)|m:oMath)(?=[\s/>])|<!/
+const unknownDrawing = /<w:drawing(?!\s*>\s*<wp:inline(?=[\s>]))/
+
+function openingBudget(
+  body: readonly BodyElement[],
+  xml: string,
+  through: number,
+  blocks: number,
+  countLiteralText: boolean,
+): OpeningBodyBudget | undefined {
+  // An internal entity may produce more characters than its source token.
+  if (xml.includes('<!DOCTYPE')) return
+  let minTailText = 0
+  let maxTailText = 0
+  for (let i = through + 1; i < body.length; i++) {
+    const element = body[i]
+    const fragment = xml.slice(element.start, element.end)
+    if (
+      !textProjectionBlock.test(element.name) ||
+      deferredText.test(fragment) ||
+      unknownDrawing.test(fragment)
+    )
+      return
+    if (countLiteralText && element.name === 'w:p') {
+      const literal = literalParagraph.exec(fragment)?.[1]
+      if (literal?.trim()) minTailText += literal.length
+    }
+    maxTailText += fragment.length
+  }
+  return { blocks, minTailText, maxTailText }
+}
+
 /** A safe stopping point for the canonical body walk. The source coordinates
  * use the same split-control fragments as the final editable document. */
 export function planDocxOpening(
@@ -15,6 +63,7 @@ export function planDocxOpening(
   xml: string,
   gutterAtTop: boolean,
   expandAltChunks: boolean,
+  countLiteralText: boolean,
 ) {
   // Expanded chunks can introduce any number of blocks and merge global
   // formatting definitions. No opening snapshot is available before that walk.
@@ -89,6 +138,7 @@ export function planDocxOpening(
   const facts = { blocks: sectionAnchors, gutterAtTop }
   return {
     through,
+    budget: openingBudget(body, xml, through, blockCount, countLiteralText),
     controls,
     sections: readSections(facts),
     defaultSection: readSectionSettings(facts),

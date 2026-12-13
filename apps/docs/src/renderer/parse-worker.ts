@@ -11,6 +11,15 @@ const post = (
 const openings = new Map<number, () => void>()
 
 self.onmessage = async (e: MessageEvent<ParseWorkerRequest>) => {
+  if ('failHeldImport' in e.data) {
+    if (openings.has(e.data.id)) {
+      // Exercise the native worker error event while a test has the tail paused.
+      queueMicrotask(() => {
+        throw new Error('Held DOCX import interrupted')
+      })
+    }
+    return
+  }
   if ('resume' in e.data) {
     openings.get(e.data.id)?.()
     return

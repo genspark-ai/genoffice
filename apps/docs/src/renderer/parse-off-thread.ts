@@ -3,7 +3,9 @@ import type { parseDocx } from '@genoffice/docx-engine'
 type Parsed = Awaited<ReturnType<typeof parseDocx>>
 
 export type ParseWorkerRequest =
-  { id: number; bytes: ArrayBuffer; opening?: 'live' | 'hold' } | { id: number; resume: true }
+  | { id: number; bytes: ArrayBuffer; opening?: 'live' | 'hold' }
+  | { id: number; resume: true }
+  | { id: number; failHeldImport: true }
 
 export type ParseWorkerResponse =
   | { id: number; ok: true; parsed: Parsed }
@@ -45,8 +47,7 @@ function getWorker(): Worker | null {
     pending.delete(e.data.id)
     resolve(e.data)
   }
-  // a crashed worker (out of memory on a huge file) fails every waiting parse;
-  // they fall back inline and the next parse starts a fresh worker
+  // A failed worker releases its requests. The next parse starts a new worker.
   worker.onerror = () => {
     for (const opening of openingReplies.values()) opening(undefined)
     openingReplies.clear()
@@ -91,13 +92,21 @@ export function beginDocxParse(bytes: Uint8Array, options: ParseOffThreadOptions
   const whole = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
   const owned =
     options.owned && whole ? (bytes.buffer as ArrayBuffer) : (bytes.slice().buffer as ArrayBuffer)
+  // A transferred buffer leaves with the worker if it dies. Retain one input
+  // snapshot while an opening projection may have accumulated live edits.
+  let retrySource = options.opening ? bytes.slice() : undefined
   const id = ++nextId
   const opening = options.opening
     ? new Promise<Parsed | undefined>((resolve) => openingReplies.set(id, resolve))
     : undefined
   const resumeOpening =
     options.opening === 'hold' ? () => w.postMessage({ id, resume: true }) : undefined
-  if (resumeOpening) Object.assign(window, { __resumeOpeningParse: resumeOpening })
+  if (resumeOpening)
+    Object.assign(window, {
+      __resumeOpeningParse: resumeOpening,
+      __failOpeningParse: () =>
+        w.postMessage({ id, failHeldImport: true } satisfies ParseWorkerRequest),
+    })
   const reply = new Promise<ParseWorkerResponse>((resolve, reject) => {
     pending.set(id, resolve)
     try {
@@ -112,16 +121,23 @@ export function beginDocxParse(bytes: Uint8Array, options: ParseOffThreadOptions
     }
   })
   void reply.catch(() => {})
-  const complete = async () => {
+  async function finish() {
     const response = await reply
     if (response.ok) {
       parseStats.worker++
       return response.parsed
     }
-    // A lost buffer is the one failure with no bytes available to retry.
-    if (response.bytes.byteLength === 0) throw new Error(response.error)
+    if (response.bytes.byteLength === 0) {
+      if (retrySource) return beginDocxParse(retrySource, { owned: true })()
+      throw new Error(response.error)
+    }
     return parseInline(new Uint8Array(response.bytes))
   }
+  let completed: Promise<Parsed> | undefined
+  const complete = () =>
+    (completed ??= finish().finally(() => {
+      retrySource = undefined
+    }))
   return Object.assign(complete, { opening, resumeOpening })
 }
 

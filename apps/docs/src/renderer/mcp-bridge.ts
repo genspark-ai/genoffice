@@ -30,7 +30,10 @@ async function announceWhenLoaded(
       const doc = ctx.doc
       await waitForFullContent()
       if (isCancelled()) return
-      if (deps.getCtx().doc === doc && !isPhasedContentPending()) {
+      if (
+        deps.getCtx().doc === doc &&
+        (!isPhasedContentPending() || doc.parsed.extras.openingSections)
+      ) {
         signal()
         return
       }
@@ -49,7 +52,21 @@ export function installMcpBridge(deps: McpBridgeDeps): () => void {
   const lifetime = new AbortController()
   const unsubscribe = desktop.onMcpCommand((message: McpCommandMessage) => {
     if (!message || typeof message.requestId !== 'string' || cancelled) return
-    void router.handle(message, lifetime.signal).then(
+    const respond = async () => {
+      const current = deps.getCtx().doc
+      if (
+        current?.parsed.extras.openingSections &&
+        message.command !== 'close_caller' &&
+        message.command !== 'cancel_operation'
+      ) {
+        await waitForFullContent()
+        lifetime.signal.throwIfAborted()
+        if (deps.getCtx().doc !== current || current.parsed.extras.openingSections)
+          throw new Error('The document import is incomplete')
+      }
+      return router.handle(message, lifetime.signal)
+    }
+    void respond().then(
       (result) => desktop.reportMcpResult({ requestId: message.requestId, ok: true, result }),
       (error: unknown) =>
         desktop.reportMcpResult({

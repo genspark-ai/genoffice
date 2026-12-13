@@ -73,7 +73,7 @@ import { hfSaveOptions, type HfSectionState } from './hf-sections'
 import { fetchDocBytes } from './doc-bytes'
 import { beginDocxParse, parseDocxOffThread, type DocxParse } from './parse-off-thread'
 import { PHASED_APPEND } from './editor/streaming-tail-guard'
-import { docTextLength, docWeight, openTierFor, type OpenTier } from './large-document'
+import { docTextLength, docWeight, openingTier, openTierFor, type OpenTier } from './large-document'
 import { documentToMarkdown } from './export-markdown'
 import { docStyleCss } from './doc-style-css'
 import { applyDocumentGlobals, configureImportedEditor } from './model-layout-environment'
@@ -687,7 +687,7 @@ export async function loadFile(
   let finishResourceChange: ReturnType<typeof changeDocumentResources> | undefined
   let committed = false
   let body: PreparedBody | null = null
-  let settleOpening: (() => void) | undefined
+  let hydration: ReturnType<typeof beginContentHydration> | undefined
   const openingHost = getDocsDocumentHost()
   const currentIntent = () => generation === openGeneration && openingHost === getDocsDocumentHost()
   const currentOpen = () => currentIntent() && !ctx.editor!.isDestroyed
@@ -709,8 +709,10 @@ export async function loadFile(
     const complete = parse ? parse() : parseDocxOffThread(await blankDocxBytes(), { owned: true })
     void complete.catch(() => {})
     const preview = await parse?.opening
+    const admitted = preview && openingTier(preview)
     const partial =
       preview &&
+      admitted === 'lite' &&
       ctx.prepareBody &&
       !result.hosted?.readOnly &&
       !preview.protection?.enforced &&
@@ -803,7 +805,7 @@ export async function loadFile(
           throw error
         }
         cancelPhasedContent()
-        if (partial) settleOpening = beginContentHydration()
+        if (partial) hydration = beginContentHydration()
         body = null
         ctx.setDocLoading(false)
         ctx.editor = incoming
@@ -927,7 +929,7 @@ export async function loadFile(
       }
     })
     if (partial) {
-      if (!settleOpening) throw new Error('Expected an authored opening projection')
+      if (!hydration) throw new Error('Expected an authored opening projection')
       Object.assign(window, { __openingParseComplete: false })
       const openingEditor = ctx.editor!
       const openingNodes = openingEditor.state.doc.childCount
@@ -956,6 +958,8 @@ export async function loadFile(
         requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
       )
       if (!currentIntent() || openingEditor.isDestroyed) return 'superseded'
+      if (openTierFor(docWeight(final.blocks)) !== tier)
+        throw new Error('The completed document falls outside its opening tier')
       const finalSections = readSections(final)
       if (
         JSON.stringify(finalSections) !== JSON.stringify(openingSections?.sections) ||
@@ -969,25 +973,26 @@ export async function loadFile(
       )
         throw new Error('The opening projection differs from the complete document')
       performance.mark('open-v2:hydrate:validated')
-      Object.assign(parsed, final)
       const { state } = openingEditor
       const tail = finalPM
         .content!.slice(openingNodes)
         .map((node) => openingEditor.schema.nodeFromJSON(node))
       performance.mark('open-v2:hydrate:dispatch')
-      openingEditor.view.dispatch(
-        state.tr
-          .insert(state.doc.content.size, tail)
-          .setMeta('addToHistory', false)
-          .setMeta(PHASED_APPEND, true)
-          .setMeta('preventUpdate', true)
-          .setMeta(TRACK_IGNORE, true)
-          .setMeta(TABLE_TRAILING_SKIP, true),
-      )
+      const append = state.tr
+        .insert(state.doc.content.size, tail)
+        .setMeta('addToHistory', false)
+        .setMeta(PHASED_APPEND, true)
+        .setMeta('preventUpdate', true)
+        .setMeta(TRACK_IGNORE, true)
+        .setMeta(TABLE_TRAILING_SKIP, true)
+      openingEditor.view.dispatch(append)
+      if (!openingEditor.state.doc.eq(append.doc))
+        throw new Error('The document owner did not accept the remaining content')
+      Object.assign(parsed, final)
       carryDocSeen(openingEditor, state.doc)
       ctx.setSections(finalSections)
       performance.mark('open-v2:hydrate:attached')
-      settleOpening()
+      hydration.complete()
     }
     void getDocsHost().getRecentFiles().then(ctx.setRecent)
     return 'ok'
@@ -1003,7 +1008,7 @@ export async function loadFile(
       body?.discard()
       layout?.destroy()
     } finally {
-      if (!committed || !currentIntent()) settleOpening?.()
+      hydration?.fail()
       await finishResourceChange?.(committed)
     }
   }
@@ -1264,7 +1269,7 @@ export async function buildDocBytes(
   if (ctx.settleFontSettings) ctx = await ctx.settleFontSettings()
   if (docGeneration !== generation) return null
   const { doc, editor } = ctx
-  if (!doc || !editor) return null
+  if (!doc || !editor || doc.parsed.extras.openingSections) return null
   const pmJson =
     pmOverride ??
     (ctx.documentForSave && ctx.dirtyRef.current
@@ -2070,7 +2075,12 @@ export async function openPagePreview(ctx: FileActionContext, print = false): Pr
   if (isPhasedContentPending()) {
     const generation = currentDocGeneration()
     await waitForFullContent()
-    if (currentDocGeneration() !== generation || !canOutputDocument(ctx)) return
+    if (
+      currentDocGeneration() !== generation ||
+      ctx.doc.parsed.extras.openingSections ||
+      !canOutputDocument(ctx)
+    )
+      return
   }
   if (activePrintCapture() || ctx.pendingMixedExportRef.current) {
     setFileStatus(ctx, (t) => t('appExportingPdf'))
@@ -2295,7 +2305,12 @@ export async function exportPdf(
   if (!doc || !canOutputDocument(ctx)) return false
   const generation = currentDocGeneration()
   if (isPhasedContentPending()) await waitForFullContent()
-  if (generation !== currentDocGeneration() || !canOutputDocument(ctx)) return false
+  if (
+    generation !== currentDocGeneration() ||
+    doc.parsed.extras.openingSections ||
+    !canOutputDocument(ctx)
+  )
+    return false
   if (ctx.pendingMixedExportRef.current || activePrintCapture()) {
     setFileStatus(ctx, (t) => t('appExportingPdf'))
     return false
@@ -2557,10 +2572,16 @@ export async function exportHtml(ctx: FileActionContext, outPath?: string): Prom
   const { doc, editor } = ctx
   if (!doc || !editor || !canOutputDocument(ctx)) return false
   const generation = currentDocGeneration()
-  const state = authoredOutputState(ctx)
-  if (!state) {
+  let state = authoredOutputState(ctx)
+  if (!state || doc.parsed.extras.openingSections) {
     await waitForFullContent()
-    if (generation !== currentDocGeneration() || !canOutputDocument(ctx)) return false
+    if (
+      generation !== currentDocGeneration() ||
+      doc.parsed.extras.openingSections ||
+      !canOutputDocument(ctx)
+    )
+      return false
+    state = authoredOutputState(ctx)
   }
   setFileStatus(ctx, (t) => t('appExportingHtml'))
   let captured: CapturedOutputBody | undefined
@@ -2629,8 +2650,14 @@ export async function exportHtml(ctx: FileActionContext, outPath?: string): Prom
 export async function exportMarkdown(ctx: FileActionContext, outPath?: string): Promise<boolean> {
   const { doc, editor } = ctx
   if (!doc || !editor || !canOutputDocument(ctx)) return false
+  const generation = currentDocGeneration()
   await waitForFullContent()
-  if (!canOutputDocument(ctx)) return false
+  if (
+    generation !== currentDocGeneration() ||
+    doc.parsed.extras.openingSections ||
+    !canOutputDocument(ctx)
+  )
+    return false
   setFileStatus(ctx, (t) => t('appExportingMarkdown'))
   const { markdown, images } = documentToMarkdown(editor)
   const result = await getDocsHost().exportMarkdown(doc.fileName, markdown, images, outPath)

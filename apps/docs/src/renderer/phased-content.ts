@@ -59,17 +59,26 @@ export function isPhasedContentPending(): boolean {
   return cancelPending !== null
 }
 
-/** Experimental import barrier for the opening projection and its source archive. */
-export function beginContentHydration(): () => void {
+/** A committed opening may remain visible after a failure. Wake waiters
+ * without advertising complete content in that case. */
+export function beginContentHydration() {
   cancelPhasedContent()
   let settle!: () => void
   settled = new Promise<void>((resolve) => (settle = resolve))
   cancelPending = settle
-  return () => {
-    if (cancelPending !== settle) return
-    cancelPending = null
-    settle()
-    document.dispatchEvent(new Event(PHASED_CONTENT_SETTLED_EVENT))
+  let failed = false
+  return {
+    complete() {
+      if (failed || cancelPending !== settle) return
+      cancelPending = null
+      settle()
+      document.dispatchEvent(new Event(PHASED_CONTENT_SETTLED_EVENT))
+    },
+    fail() {
+      if (cancelPending !== settle) return
+      failed = true
+      settle()
+    },
   }
 }
 
@@ -78,6 +87,7 @@ export function cancelPhasedContent(): void {
   token++
   cancelPending?.()
   cancelPending = null
+  settled = Promise.resolve()
 }
 
 /**

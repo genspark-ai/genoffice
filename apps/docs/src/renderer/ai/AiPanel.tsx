@@ -79,7 +79,7 @@ import type { ReviewEntry } from '../editor/revision-filters'
 import { KIND_LABEL } from '../components/ReviewingPane'
 import { STORY_LABEL } from '../editor/story-revisions'
 import { DOCS_CONTINUE_INSTRUCTION } from './continuation'
-import { waitForFullContent } from '../phased-content'
+import { isPhasedContentPending, waitForFullContent } from '../phased-content'
 import { currentDocGeneration } from '../file-actions'
 import { createFilesSkill } from './files-skill'
 import { createSkillsSkill } from './skills-skill'
@@ -1175,7 +1175,7 @@ export function AiPanel({
         pendingSendRef.current = null
         // the wait ended because another document replaced this one, or the
         // user stopped / reset the chat meanwhile: nothing to run
-        if (pending.aborted || currentDocGeneration() !== generation) {
+        if (pending.aborted || currentDocGeneration() !== generation || isPhasedContentPending()) {
           setChat((prev) =>
             prev.filter(
               (m, i) => !(i === prev.length - 1 && m.role === 'assistant' && m.streaming),

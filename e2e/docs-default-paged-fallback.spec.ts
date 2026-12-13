@@ -7,147 +7,267 @@ import type { Editor } from '@tiptap/core'
 import { parseDocx, scanBody } from '../packages/docx-engine/src'
 import JSZip from 'jszip'
 import { buildDocx } from '../packages/docx-engine/tests/helpers/build-docx'
+import {
+  CHARS_PER_BLOCK,
+  HUGE_DOC_REFUSE_WEIGHT,
+  LARGE_DOC_READ_ONLY_WEIGHT,
+} from '../apps/docs/src/renderer/large-document'
 import { closeAndSaveVideo, launchShell, waitForPageWithUrl } from './helpers'
 
 type DocsWindow = Window & {
   __aidocs: { editor: Editor; save(): Promise<unknown> }
   __resumeOpeningParse(): void
+  __failOpeningParse(): void
+  __docsParseStats: { inline: number; worker: number }
   __openingParseComplete: boolean
   __openingSaveComplete?: boolean
+  __openingSaveResult?: unknown
 }
 
-test('experimental import keeps a pre-parse edit and waits to save until the tail arrives', async () => {
-  test.setTimeout(90_000)
-  const dir = await mkdtemp(join(tmpdir(), 'docs-queued-open-'))
-  const file = join(dir, 'opening-verification.docx')
-  await copyFile(join(__dirname, '../benchmarks/docs/fixture-v1.docx'), file)
-  const userDataDir = join(dir, 'profile')
-  await mkdir(userDataDir)
-  const launched = await launchShell({
-    userDataDir,
-    onboardingSeen: true,
-    recordVideo: false,
-    env: { FORAOFFICE_EXPERIMENT_STREAM_IMPORT: 'hold' },
-    videoDir: 'docs-queued-open',
-  })
-  try {
-    await launched.page.evaluate(
-      (path) =>
-        (
-          window as unknown as { aiOffice: { openPath(path: string): Promise<void> } }
-        ).aiOffice.openPath(path),
-      file,
-    )
-    const page = await waitForPageWithUrl(launched.app, '://docs/')
-    const paper = page.locator('[data-model-viewport]')
-    const paragraph = paper.locator('.ProseMirror p').filter({ hasText: 'FVP1-EDIT-START' })
-    await expect(paragraph.first()).toBeVisible()
-    const point = await paragraph.first().evaluate((el) => {
-      const range = document.createRange()
-      range.selectNodeContents(el)
-      const last = [...range.getClientRects()].filter((rect) => rect.width > 0).at(-1)!
-      return { x: last.right - 0.25, y: (last.top + last.bottom) / 2 }
+for (const mode of ['resume', 'worker failure', 'retry failure'] as const) {
+  test(`experimental import protects a pre-parse edit after ${mode}`, async () => {
+    test.setTimeout(90_000)
+    const dir = await mkdtemp(join(tmpdir(), 'docs-queued-open-'))
+    const file = join(dir, 'opening-verification.docx')
+    await copyFile(join(__dirname, '../benchmarks/docs/fixture-v1.docx'), file)
+    const userDataDir = join(dir, 'profile')
+    await mkdir(userDataDir)
+    const launched = await launchShell({
+      userDataDir,
+      onboardingSeen: true,
+      recordVideo: false,
+      env: { FORAOFFICE_EXPERIMENT_STREAM_IMPORT: 'hold' },
+      videoDir: 'docs-queued-open',
     })
-    await page.mouse.click(point.x, point.y)
-    const caret = () =>
-      page.evaluate(() => {
-        const { $head } = (window as DocsWindow).__aidocs.editor.state.selection
-        return { text: $head.parent.textContent, offset: $head.parentOffset }
+    try {
+      await launched.page.evaluate(
+        (path) =>
+          (
+            window as unknown as { aiOffice: { openPath(path: string): Promise<void> } }
+          ).aiOffice.openPath(path),
+        file,
+      )
+      const page = await waitForPageWithUrl(launched.app, '://docs/')
+      const paper = page.locator('[data-model-viewport]')
+      const paragraph = paper.locator('.ProseMirror p').filter({ hasText: 'FVP1-EDIT-START' })
+      await expect(paragraph.first()).toBeVisible()
+      const point = await paragraph.first().evaluate((el) => {
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        const last = [...range.getClientRects()].filter((rect) => rect.width > 0).at(-1)!
+        return { x: last.right - 0.25, y: (last.top + last.bottom) / 2 }
       })
-    await expect.poll(async () => (await caret()).text).toContain('FVP1-EDIT-START')
-    expect(await page.evaluate(() => (window as DocsWindow).__openingParseComplete)).toBe(false)
-    expect(
-      await page.evaluate(() => (window as DocsWindow).__aidocs.editor.state.doc.textContent),
-    ).not.toContain('FVP1-FINAL')
-    const position = await caret()
-    const expected =
-      position.text.slice(0, position.offset) + 'x' + position.text.slice(position.offset)
-    await page.keyboard.insertText('x')
-    await expect(
-      paper.locator('.ProseMirror p').filter({ hasText: expected }).first(),
-    ).toBeVisible()
-    await paper.evaluate((host) => {
-      const tally = { maxTables: 0 }
-      const measure = () => {
-        tally.maxTables = Math.max(
-          tally.maxTables,
-          host.querySelectorAll('.ProseMirror table').length,
-        )
+      await page.mouse.click(point.x, point.y)
+      const caret = () =>
+        page.evaluate(() => {
+          const { $head } = (window as DocsWindow).__aidocs.editor.state.selection
+          return { text: $head.parent.textContent, offset: $head.parentOffset }
+        })
+      await expect.poll(async () => (await caret()).text).toContain('FVP1-EDIT-START')
+      expect(await page.evaluate(() => (window as DocsWindow).__openingParseComplete)).toBe(false)
+      expect(
+        await page.evaluate(() => (window as DocsWindow).__aidocs.editor.state.doc.textContent),
+      ).not.toContain('FVP1-FINAL')
+      const position = await caret()
+      const expected =
+        position.text.slice(0, position.offset) + 'x' + position.text.slice(position.offset)
+      await page.keyboard.insertText('x')
+      await expect(
+        paper.locator('.ProseMirror p').filter({ hasText: expected }).first(),
+      ).toBeVisible()
+      await paper.evaluate((host) => {
+        const tally = { maxTables: 0 }
+        const measure = () => {
+          tally.maxTables = Math.max(
+            tally.maxTables,
+            host.querySelectorAll('.ProseMirror table').length,
+          )
+        }
+        const observer = new MutationObserver(measure)
+        observer.observe(host, { childList: true, subtree: true })
+        Reflect.set(window, '__openingViewportTally', { tally, observer })
+        measure()
+      })
+      const originalBytes = await readFile(file)
+      await page.evaluate(() => {
+        const host = window as DocsWindow
+        host.__openingSaveComplete = false
+        void host.__aidocs.save().then((result) => {
+          host.__openingSaveResult = result
+          host.__openingSaveComplete = true
+        })
+      })
+      await page.waitForTimeout(180)
+      expect(await page.evaluate(() => (window as DocsWindow).__openingSaveComplete)).toBe(false)
+      expect((await readFile(file)).equals(originalBytes)).toBe(true)
+      const inlineBefore = await page.evaluate(() => (window as DocsWindow).__docsParseStats.inline)
+      const retry =
+        mode === 'retry failure'
+          ? page.waitForEvent('worker', {
+              predicate: (worker) => worker.url().includes('parse-worker-'),
+            })
+          : undefined
+      await page.evaluate((completion) => {
+        const host = window as DocsWindow
+        if (completion === 'resume') host.__resumeOpeningParse()
+        else host.__failOpeningParse()
+      }, mode)
+      if (retry) {
+        const replacement = await retry
+        await replacement.evaluate(() => {
+          setTimeout(() => {
+            throw new Error('Interrupted retry for this test')
+          }, 0)
+        })
       }
-      const observer = new MutationObserver(measure)
-      observer.observe(host, { childList: true, subtree: true })
-      Reflect.set(window, '__openingViewportTally', { tally, observer })
-      measure()
-    })
-    const originalBytes = await readFile(file)
-    await page.evaluate(() => {
-      const host = window as DocsWindow
-      host.__openingSaveComplete = false
-      void host.__aidocs.save().then(() => {
-        host.__openingSaveComplete = true
+      await expect
+        .poll(() => page.evaluate(() => (window as DocsWindow).__openingSaveComplete), {
+          timeout: 45_000,
+        })
+        .toBe(true)
+      expect(await page.evaluate(() => (window as DocsWindow).__docsParseStats.inline)).toBe(
+        inlineBefore,
+      )
+      if (mode === 'retry failure') {
+        expect(await page.evaluate(() => (window as DocsWindow).__openingSaveResult)).toBe(false)
+        expect((await readFile(file)).equals(originalBytes)).toBe(true)
+        const visible = await page.evaluate(
+          () => (window as DocsWindow).__aidocs.editor.state.doc.textContent,
+        )
+        expect(visible).toContain(expected)
+        expect(visible).not.toContain('FVP1-FINAL')
+        return
+      }
+      expect(await page.evaluate(() => (window as DocsWindow).__openingSaveResult)).toBe(true)
+      await expect(paper).toHaveAttribute('aria-busy', 'false', { timeout: 45_000 })
+      expect(
+        await page.evaluate(() => (window as DocsWindow).__aidocs.editor.state.doc.textContent),
+      ).toContain('FVP1-FINAL')
+      const savedBytes = await readFile(file)
+      const saved = await parseDocx(new Uint8Array(savedBytes))
+      expect(saved.blocks.map((block) => block.runs?.map((run) => run.text).join(''))).toContain(
+        expected,
+      )
+      expect(
+        saved.blocks.some((block) => block.runs?.some((run) => run.text.includes('FVP1-FINAL'))),
+      ).toBe(true)
+      const original = await parseDocx(new Uint8Array(originalBytes))
+      const body = (input: typeof original) =>
+        input.blocks.map((block) => block.runs?.map((run) => run.text).join(''))
+      const expectedBody = body(original)
+      expectedBody[expectedBody.indexOf(position.text)] = expected
+      expect(body(saved)).toEqual(expectedBody)
+      const maxViewportTables = await page.evaluate(() => {
+        const report = Reflect.get(window, '__openingViewportTally')
+        report.observer.disconnect()
+        return report.tally.maxTables as number
       })
-    })
-    await page.waitForTimeout(180)
-    expect(await page.evaluate(() => (window as DocsWindow).__openingSaveComplete)).toBe(false)
-    expect((await readFile(file)).equals(originalBytes)).toBe(true)
-    await page.evaluate(() => (window as DocsWindow).__resumeOpeningParse())
-    await expect
-      .poll(() => page.evaluate(() => (window as DocsWindow).__openingSaveComplete), {
-        timeout: 45_000,
-      })
-      .toBe(true)
-    await expect(paper).toHaveAttribute('aria-busy', 'false', { timeout: 45_000 })
-    expect(
-      await page.evaluate(() => (window as DocsWindow).__aidocs.editor.state.doc.textContent),
-    ).toContain('FVP1-FINAL')
-    const savedBytes = await readFile(file)
-    const saved = await parseDocx(new Uint8Array(savedBytes))
-    expect(saved.blocks.map((block) => block.runs?.map((run) => run.text).join(''))).toContain(
-      expected,
-    )
-    expect(
-      saved.blocks.some((block) => block.runs?.some((run) => run.text.includes('FVP1-FINAL'))),
-    ).toBe(true)
-    const original = await parseDocx(new Uint8Array(originalBytes))
-    const body = (input: typeof original) =>
-      input.blocks.map((block) => block.runs?.map((run) => run.text).join(''))
-    const expectedBody = body(original)
-    expectedBody[expectedBody.indexOf(position.text)] = expected
-    expect(body(saved)).toEqual(expectedBody)
-    const maxViewportTables = await page.evaluate(() => {
-      const report = Reflect.get(window, '__openingViewportTally')
-      report.observer.disconnect()
-      return report.tally.maxTables as number
-    })
-    console.log('mounted tables during import', maxViewportTables)
-    expect(maxViewportTables).toBeLessThan(16)
-    const tailXml = (input: typeof original) =>
-      createHash('sha256')
-        .update(JSON.stringify(input.blocks.slice(32).map((block) => block.originalXml)))
-        .digest('hex')
-    expect(tailXml(saved)).toBe(tailXml(original))
-    const originalZip = await JSZip.loadAsync(originalBytes)
-    const savedZip = await JSZip.loadAsync(savedBytes)
-    const preservedParts = Object.keys(originalZip.files).filter(
-      (name) => /^word\/(?:media\/|header|footer)/.test(name) && !originalZip.files[name].dir,
-    )
-    for (const part of preservedParts) {
-      const source = await originalZip.file(part)!.async('nodebuffer')
-      const result = await savedZip.file(part)!.async('nodebuffer')
-      expect(result.equals(source), part).toBe(true)
+      console.log('mounted tables during import', maxViewportTables)
+      expect(maxViewportTables).toBeLessThan(16)
+      const tailXml = (input: typeof original) =>
+        createHash('sha256')
+          .update(JSON.stringify(input.blocks.slice(32).map((block) => block.originalXml)))
+          .digest('hex')
+      expect(tailXml(saved)).toBe(tailXml(original))
+      const originalZip = await JSZip.loadAsync(originalBytes)
+      const savedZip = await JSZip.loadAsync(savedBytes)
+      const preservedParts = Object.keys(originalZip.files).filter(
+        (name) => /^word\/(?:media\/|header|footer)/.test(name) && !originalZip.files[name].dir,
+      )
+      for (const part of preservedParts) {
+        const source = await originalZip.file(part)!.async('nodebuffer')
+        const result = await savedZip.file(part)!.async('nodebuffer')
+        expect(result.equals(source), part).toBe(true)
+      }
+      await page.evaluate(() => (window as DocsWindow).__aidocs.editor.commands.undo())
+      expect(
+        await page.evaluate(() => (window as DocsWindow).__aidocs.editor.state.doc.textContent),
+      ).toContain(position.text)
+      expect(
+        await page.evaluate(() => (window as DocsWindow).__aidocs.editor.state.doc.textContent),
+      ).toContain('FVP1-FINAL')
+    } finally {
+      await closeAndSaveVideo(launched, 'docs-queued-open')
+      await rm(dir, { recursive: true, force: true })
     }
-    await page.evaluate(() => (window as DocsWindow).__aidocs.editor.commands.undo())
-    expect(
-      await page.evaluate(() => (window as DocsWindow).__aidocs.editor.state.doc.textContent),
-    ).toContain(position.text)
-    expect(
-      await page.evaluate(() => (window as DocsWindow).__aidocs.editor.state.doc.textContent),
-    ).toContain('FVP1-FINAL')
-  } finally {
-    await closeAndSaveVideo(launched, 'docs-queued-open')
-    await rm(dir, { recursive: true, force: true })
-  }
-})
+  })
+}
+
+for (const admission of ['read-only', 'refused'] as const) {
+  test(`experimental import does not expose an editable opening for a ${admission} document`, async () => {
+    test.setTimeout(65_000)
+    const dir = await mkdtemp(join(tmpdir(), 'docs-opening-admission-'))
+    const file = join(dir, 'Fictional oversized catalog.docx')
+    const userDataDir = join(dir, 'profile')
+    await mkdir(userDataDir)
+    const paragraph = (text: string) =>
+      '<w:p><w:r><w:t xml:space="preserve">' + text + '</w:t></w:r></w:p>'
+    const bytes = await buildDocx({
+      bodyXml:
+        paragraph('Fictional inventory opening.').repeat(admission === 'read-only' ? 400 : 44) +
+        (admission === 'read-only'
+          ? paragraph(
+              'q'.repeat(Math.ceil((LARGE_DOC_READ_ONLY_WEIGHT * CHARS_PER_BLOCK) / 400)),
+            ).repeat(400)
+          : paragraph('q'.repeat((HUGE_DOC_REFUSE_WEIGHT + 50) * CHARS_PER_BLOCK))),
+    })
+    await writeFile(file, bytes)
+    const launched = await launchShell({
+      userDataDir,
+      onboardingSeen: true,
+      recordVideo: false,
+      env: { FORAOFFICE_EXPERIMENT_STREAM_IMPORT: 'hold' },
+      videoDir: 'docs-opening-admission',
+    })
+    try {
+      await launched.page.evaluate(
+        (path) =>
+          (
+            window as unknown as { aiOffice: { openPath(path: string): Promise<void> } }
+          ).aiOffice.openPath(path),
+        file,
+      )
+      const page = await waitForPageWithUrl(launched.app, '://docs/')
+      await expect
+        .poll(
+          () =>
+            page.evaluate(() => {
+              const host = window as DocsWindow
+              if (host.__openingParseComplete === false) return 'editable opening exposed'
+              if (performance.getEntriesByName('open-v2:parse:returned').length)
+                return 'admission decided'
+              return 'waiting'
+            }),
+          { timeout: 48_000 },
+        )
+        .not.toBe('waiting')
+      expect(
+        await page.evaluate(() => (window as DocsWindow).__openingParseComplete),
+      ).toBeUndefined()
+      if (admission === 'read-only') {
+        await expect(page.locator('.app')).toHaveClass(/\bread-mode\b/, { timeout: 45_000 })
+        await expect
+          .poll(() =>
+            page.evaluate(() => {
+              const editor = (window as DocsWindow).__aidocs?.editor
+              return editor?.state.doc.textContent.includes('Fictional inventory opening.')
+                ? editor.isEditable
+                : undefined
+            }),
+          )
+          .toBe(false)
+      } else {
+        expect(
+          await page.evaluate(() => performance.getEntriesByName('open-v2:document:commit').length),
+        ).toBe(0)
+      }
+      expect((await readFile(file)).equals(Buffer.from(bytes))).toBe(true)
+    } finally {
+      await closeAndSaveVideo(launched, 'docs-opening-admission')
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+}
 
 test('experimental import includes a closed cross-paragraph field in the opening revision', async () => {
   test.setTimeout(60_000)
