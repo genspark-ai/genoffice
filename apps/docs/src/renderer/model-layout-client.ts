@@ -155,6 +155,7 @@ export function connectModelLayout(
     | {
         revision: number
         publish: (layout: WireLayout, partial: boolean, publication: number) => void
+        releaseOpening?: () => void
         resolve: () => void
         reject: (error: Error) => void
       }
@@ -234,6 +235,10 @@ export function connectModelLayout(
       }
       return
     }
+    if (data.type === 'opening-complete') {
+      if (solve?.revision === data.revision) solve.releaseOpening?.()
+      return
+    }
     const pending = reads.get(data.request)
     if (pending?.revision === data.revision) {
       reads.delete(data.request)
@@ -290,8 +295,15 @@ export function connectModelLayout(
       const { from, end, remove } = layoutInputRange(previous, source.doc)
       const abort = () => cancel(revision)
       signal.addEventListener('abort', abort, { once: true })
+      let releaseOpening: (() => void) | undefined
+      const opening =
+        prefix && from === 0 && end > INITIAL_LAYOUT_BLOCKS
+          ? new Promise<void>((resolve) => {
+              releaseOpening = resolve
+            })
+          : undefined
       const done = new Promise<void>((resolve, reject) => {
-        solve = { revision, publish, resolve, reject }
+        solve = { revision, publish, releaseOpening, resolve, reject }
       })
       void done.catch(() => {}) // A worker may reject a batch while the sender yields.
       try {
@@ -320,7 +332,10 @@ export function connectModelLayout(
           } while (i < limit && batch.length < 64 && performance.now() - start < 8)
           send({ type: 'append', revision, blocks: batch })
           if (i < end) {
-            await yieldInput()
+            // Finish the first-page attempt before the rest of the revision
+            // enters the isolated renderer's deserialization queue.
+            if (opening && i === INITIAL_LAYOUT_BLOCKS) await Promise.race([opening, done])
+            else await yieldInput()
             signal.throwIfAborted()
             if (solve?.revision !== revision) return await done
           }

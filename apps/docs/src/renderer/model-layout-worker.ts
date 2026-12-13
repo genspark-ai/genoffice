@@ -442,14 +442,14 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
         !pending.opening &&
         inserted.length >= INITIAL_LAYOUT_BLOCKS
       ) {
-        // Only closed pages are published from a prefix. The same revision continues streaming.
-        pending.opening = solveOpening(
-          begin,
-          inserted.slice(0, INITIAL_LAYOUT_BLOCKS),
-          signal,
-        ).catch(() => {
-          /* The full solve below remains authoritative. */
-        })
+        // The source sender can resume after the opening attempt publishes or skips its page.
+        pending.opening = solveOpening(begin, inserted.slice(0, INITIAL_LAYOUT_BLOCKS), signal)
+          .catch(() => {
+            /* The full solve below remains authoritative. */
+          })
+          .then(() => {
+            if (!signal.aborted) send({ type: 'opening-complete', revision: begin.revision })
+          })
       }
     } else {
       const { begin, inserted, opening } = pending

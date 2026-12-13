@@ -120,6 +120,7 @@ const api: DesktopApi = {
   discardDocPasswordIntents: (throughRevision: number) =>
     ipcRenderer.invoke('docs:discard-password-intents', throughRevision),
   consumePendingOpenDocx: () => ipcRenderer.invoke('docs:consume-pending-open'),
+  consumeQueuedTabOpenDocx: () => ipcRenderer.invoke('docs:consume-queued-tab-open'),
   consumeNewBlankDoc: () => ipcRenderer.invoke('docs:consume-new-blank'),
   consumeAiDocContent: () => ipcRenderer.invoke('docs:consume-ai-doc-content'),
   reportCreatedDocument: (result) => ipcRenderer.send('docs:created-document', result),

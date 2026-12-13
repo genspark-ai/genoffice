@@ -231,6 +231,7 @@ it('publishes cloned geometry through a port, discards canceled splices, and rea
     expect(initial.partial).toBe(true)
     expect(initial.layout.firstPage?.content.blocks[0]?.from).toBe(0)
     expect(initial.layout).not.toHaveProperty('paint')
+    await next('opening-complete', 11)
     send({ type: 'append', revision: 11, blocks: [para('tail kept')] })
     send({ type: 'solve', revision: 11 })
     await vi.waitFor(() => {

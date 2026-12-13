@@ -1,13 +1,78 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { Editor } from '@tiptap/core'
+import { parseDocx } from '../packages/docx-engine/src'
 import JSZip from 'jszip'
 import { buildDocx } from '../packages/docx-engine/tests/helpers/build-docx'
 import { closeAndSaveVideo, launchShell, waitForPageWithUrl } from './helpers'
 
 type DocsWindow = Window & { __aidocs: { editor: Editor; save(): Promise<unknown> } }
+
+test('the assigned desktop tab keeps an early edit through the complete layout and save', async () => {
+  test.setTimeout(90_000)
+  const dir = await mkdtemp(join(tmpdir(), 'docs-queued-open-'))
+  const file = join(dir, 'fixture-v1.docx')
+  await copyFile(join(__dirname, '../benchmarks/docs/fixture-v1.docx'), file)
+  const userDataDir = join(dir, 'profile')
+  await mkdir(userDataDir)
+  const launched = await launchShell({
+    userDataDir,
+    onboardingSeen: true,
+    recordVideo: false,
+    videoDir: 'docs-queued-open',
+  })
+  try {
+    await launched.page.evaluate(
+      (path) =>
+        (
+          window as unknown as { aiOffice: { openPath(path: string): Promise<void> } }
+        ).aiOffice.openPath(path),
+      file,
+    )
+    const page = await waitForPageWithUrl(launched.app, '://docs/')
+    const paper = page.locator('[data-model-viewport]')
+    const paragraph = paper.locator('.ProseMirror p').filter({ hasText: 'FVP1-EDIT-START' })
+    await expect(paragraph.first()).toBeVisible()
+    const point = await paragraph.first().evaluate((el) => {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      const last = [...range.getClientRects()].filter((rect) => rect.width > 0).at(-1)!
+      return { x: last.right - 0.25, y: (last.top + last.bottom) / 2 }
+    })
+    await page.mouse.click(point.x, point.y)
+    const caret = () =>
+      page.evaluate(() => {
+        const { $head } = (window as DocsWindow).__aidocs.editor.state.selection
+        return { text: $head.parent.textContent, offset: $head.parentOffset }
+      })
+    await expect.poll(async () => (await caret()).text).toContain('FVP1-EDIT-START')
+    await expect(paper).toHaveAttribute('aria-busy', 'true')
+    const position = await caret()
+    const expected =
+      position.text.slice(0, position.offset) + 'x' + position.text.slice(position.offset)
+    await page.keyboard.insertText('x')
+    await expect(
+      paper.locator('.ProseMirror p').filter({ hasText: expected }).first(),
+    ).toBeVisible()
+    await expect(paper).toHaveAttribute('aria-busy', 'false', { timeout: 45_000 })
+    expect(
+      await page.evaluate(() => (window as DocsWindow).__aidocs.editor.state.doc.textContent),
+    ).toContain('FVP1-FINAL')
+    await page.evaluate(() => (window as DocsWindow).__aidocs.save())
+    const saved = await parseDocx(new Uint8Array(await readFile(file)))
+    expect(saved.blocks.map((block) => block.runs?.map((run) => run.text).join(''))).toContain(
+      expected,
+    )
+    expect(
+      saved.blocks.some((block) => block.runs?.some((run) => run.text.includes('FVP1-FINAL'))),
+    ).toBe(true)
+  } finally {
+    await closeAndSaveVideo(launched, 'docs-queued-open')
+    await rm(dir, { recursive: true, force: true })
+  }
+})
 
 for (const scenario of ['stories', 'dense page', 'ink'] as const) {
   test(`default large document keeps native editing on ${scenario}`, async () => {

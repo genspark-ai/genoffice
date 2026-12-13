@@ -74,6 +74,7 @@ import { createModelMeasureWindow } from './editor/model-measure-window'
 import { withoutScreenTypography, type HtmlFlowFactory } from './editor/model-html-typography'
 import { createModelMeasurePreparation } from './editor/model-measure-presentation'
 import { modelLayoutEnvironment } from './model-layout-environment'
+import type { QueuedDocxOpen } from './queued-docx-open'
 import { reserveModelLayoutPort, type ModelLayoutReservation } from './model-layout-client'
 import { modelPageStories, storyFloatImages } from './editor/model-viewport-stories'
 import {
@@ -835,10 +836,12 @@ export function App({
   onRuntime,
   agentUi,
   embedded = false,
+  queuedOpen,
 }: {
   onRuntime?: (value: DocsAppRuntime | null) => void
   agentUi?: DocsAgentUi
   embedded?: boolean
+  queuedOpen?: Promise<QueuedDocxOpen | null>
 } = {}) {
   const AgentPanel = agentUi?.Panel
   const nativeAgentEnabled = !!agentUi
@@ -856,7 +859,7 @@ export function App({
   /** a phased open is still streaming the document tail: editor stays read-only */
   const [docLoading, setDocLoading] = useState(false)
   /** true until the pending-open / new-blank boot checks settle; the start screen stays hidden meanwhile */
-  const bootPendingRef = useRef<Promise<[OpenDocxResult, boolean, AiDocContent | null]> | null>(
+  const bootPendingRef = useRef<Promise<[QueuedDocxOpen, boolean, AiDocContent | null]> | null>(
     null,
   )
   const bootHandledRef = useRef(false)
@@ -2822,8 +2825,8 @@ export function App({
       setDocPwdPrompt({ path: info.path, name: info.name, value: '', errorKey: '', busy: false }),
   }
 
-  const loadFile = useCallback(async (result: OpenDocxResult) => {
-    const outcome = await loadFileImpl(fileCtxRef.current, result)
+  const loadFile = useCallback(async (result: OpenDocxResult, begin?: QueuedDocxOpen['begin']) => {
+    const outcome = await loadFileImpl(fileCtxRef.current, result, begin)
     // a failed open with no document yet (boot, or the open that superseded the
     // boot open) must land on blank instead of the "Opening…" screen
     if (outcome === 'failed' && !fileCtxRef.current.doc && !getDocsDocumentHost())
@@ -2865,21 +2868,25 @@ export function App({
     // (the AI panel carries the generate-from-prompt flow). StrictMode runs the mount
     // effect twice but the pending queues can only be consumed once, so the consume
     // Promise lives in a ref and its result is processed only once.
+    const consume = () =>
+      getDocsHost()
+        .consumePendingOpenDocx()
+        .then((result) => ({ result }))
     bootPendingRef.current ??= Promise.all([
-      getDocsHost().consumePendingOpenDocx(),
+      queuedOpen ? queuedOpen.then((open) => open ?? consume()) : consume(),
       // Still consume the one-shot new-blank flag so it doesn't leak into the next open
       getDocsHost().consumeNewBlankDoc(),
       getDocsHost().consumeAiDocContent(),
     ])
     void bootPendingRef.current
-      .then(async ([pending, , aiContent]) => {
+      .then(async ([{ result: pending, begin }, , aiContent]) => {
         if (bootHandledRef.current) return
         bootHandledRef.current = true
         // A failed open (corrupt file etc.) falls back to a blank document —
         // otherwise the tab shows "Opening…" forever with only a status-bar
         // line explaining why (github.com/genspark-ai/genoffice issue #102).
         // 'password': the prompt is up; its cancel path lands on blank instead.
-        const outcome = pending ? await loadFile(pending) : 'canceled'
+        const outcome = pending ? await loadFile(pending, begin) : 'canceled'
         if (outcome === 'canceled' && !getDocsDocumentHost()) await resetFile()
         if (aiContent && !pending) {
           // fileCtxRef refreshes per render: wait until resetFile's setDoc landed
@@ -2923,7 +2930,7 @@ export function App({
       })
       .finally(() => setBootComplete(true))
     return unsubscribe
-  }, [commitOpenedFile, editor, loadFile, resetFile])
+  }, [commitOpenedFile, editor, loadFile, queuedOpen, resetFile])
 
   const documentActionFailed = useCallback((error: unknown, creating = false) => {
     setStatus((t) =>

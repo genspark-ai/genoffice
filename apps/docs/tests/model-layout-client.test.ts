@@ -7,10 +7,11 @@ import {
   reserveModelLayoutPort,
 } from '../src/renderer/model-layout-client'
 import type { ModelLayoutEnvironment } from '../src/renderer/model-layout-environment'
-import type {
-  LayoutRequest,
-  LayoutResponse,
-  WireLayout,
+import {
+  INITIAL_LAYOUT_BLOCKS,
+  type LayoutRequest,
+  type LayoutResponse,
+  type WireLayout,
 } from '../src/renderer/model-layout-protocol'
 
 import { buildBlockPlan } from '../src/renderer/pagination-plan'
@@ -153,5 +154,63 @@ it('binds a reserved layout runtime once with the latest presentation', async ()
     client.destroy()
     worker?.close()
     messages.mockRestore()
+  }
+})
+
+it('holds the remaining document blocks until the opening layout attempt finishes', async () => {
+  const { port1, port2 } = new MessageChannel()
+  const source = schema.node(
+    'doc',
+    null,
+    Array.from({ length: INITIAL_LAYOUT_BLOCKS + 3 }, (_, i) => para(`block ${i}`)),
+  )
+  let received = 0
+  let resolvePrefix!: () => void
+  const prefix = new Promise<void>((resolve) => {
+    resolvePrefix = resolve
+  })
+  port2.onmessage = ({ data }: MessageEvent<LayoutRequest>) => {
+    if (data.type === 'append') {
+      received += data.blocks.length
+      if (received >= INITIAL_LAYOUT_BLOCKS) resolvePrefix()
+    }
+    if (data.type === 'solve')
+      port2.postMessage({
+        type: 'layout',
+        revision: data.revision,
+        publication: 1,
+        partial: false,
+        layout: { blocks: [] } as unknown as WireLayout,
+      } satisfies LayoutResponse)
+  }
+  const client = connectModelLayout(
+    {
+      environment: {} as ModelLayoutEnvironment,
+      appearance: layoutAppearance(document.body, {}),
+      fallback: {} as Parameters<typeof connectModelLayout>[0]['fallback'],
+      mirrorMargins: false,
+    },
+    port1,
+  )
+  port2.postMessage({ type: 'ready' } satisfies LayoutResponse)
+  const layout = client.paginate(
+    { doc: source, marginTopPx: 0 },
+    settings,
+    1,
+    true,
+    new AbortController().signal,
+    vi.fn(),
+  )
+  void layout.catch(() => {})
+  try {
+    await prefix
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(received).toBe(INITIAL_LAYOUT_BLOCKS)
+    port2.postMessage({ type: 'opening-complete', revision: 1 } satisfies LayoutResponse)
+    await layout
+    expect(received).toBe(source.childCount)
+  } finally {
+    client.destroy()
+    port2.close()
   }
 })

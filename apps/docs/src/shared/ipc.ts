@@ -566,6 +566,8 @@ export interface DocsEditorApi {
   discardDocPasswordIntents(throughRevision: number): Promise<{ ok: boolean }>
   /** mark the renderer ready and consume a file passed by Finder/Explorer at launch */
   consumePendingOpenDocx(): Promise<OpenDocxResult>
+  /** Claim a file assigned to this tab while the editor UI starts. */
+  consumeQueuedTabOpenDocx?(): Promise<{ result: OpenDocxResult } | null>
   /** returns true when this tab was created via "New Document" and should start blank */
   consumeNewBlankDoc(): Promise<boolean>
   /** AI-authored content queued for this tab by create_document; one-shot, null when none */

@@ -1,4 +1,4 @@
-import { parseDocx } from '@genoffice/docx-engine'
+import type { parseDocx } from '@genoffice/docx-engine'
 
 type Parsed = Awaited<ReturnType<typeof parseDocx>>
 
@@ -62,32 +62,46 @@ export interface ParseOffThreadOptions {
   owned?: boolean
 }
 
-export async function parseDocxOffThread(
-  bytes: Uint8Array,
-  options: ParseOffThreadOptions = {},
-): Promise<Parsed> {
+export type DocxParse = () => Promise<Parsed>
+
+async function parseInline(bytes: Uint8Array) {
+  parseStats.inline++
+  return (await import('@genoffice/docx-engine')).parseDocx(bytes)
+}
+
+/** The worker can read the package before the editor is mounted. Inline retries
+ * wait until the editor has installed its document conversion services. */
+export function beginDocxParse(bytes: Uint8Array, options: ParseOffThreadOptions = {}): DocxParse {
   const w = getWorker()
-  if (!w) {
-    parseStats.inline++
-    return parseDocx(bytes)
-  }
+  if (!w) return () => parseInline(bytes)
   const whole = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
   const owned =
     options.owned && whole ? (bytes.buffer as ArrayBuffer) : (bytes.slice().buffer as ArrayBuffer)
   const id = ++nextId
-  const response = await new Promise<ParseWorkerResponse>((resolve) => {
+  const reply = new Promise<ParseWorkerResponse>((resolve, reject) => {
     pending.set(id, resolve)
-    w.postMessage({ id, bytes: owned } satisfies ParseWorkerRequest, [owned])
+    try {
+      w.postMessage({ id, bytes: owned } satisfies ParseWorkerRequest, [owned])
+    } catch (error) {
+      pending.delete(id)
+      reject(error)
+    }
   })
-  if (response.ok) {
-    parseStats.worker++
-    return response.parsed
+  void reply.catch(() => {})
+  return async () => {
+    const response = await reply
+    if (response.ok) {
+      parseStats.worker++
+      return response.parsed
+    }
+    // A lost buffer is the one failure with no bytes available to retry.
+    if (response.bytes.byteLength === 0) throw new Error(response.error)
+    return parseInline(new Uint8Array(response.bytes))
   }
-  // a parse error surfaces the same way inline (the caller reports it);
-  // a lost buffer (worker crash) is the one case with nothing to retry on
-  if (response.bytes.byteLength === 0) throw new Error(response.error)
-  parseStats.inline++
-  return parseDocx(new Uint8Array(response.bytes))
+}
+
+export function parseDocxOffThread(bytes: Uint8Array, options: ParseOffThreadOptions = {}) {
+  return beginDocxParse(bytes, options)()
 }
 if (typeof window !== 'undefined') {
   ;(window as unknown as Record<string, unknown>).__docsParseStats = parseStats

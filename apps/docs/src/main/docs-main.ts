@@ -932,6 +932,7 @@ async function loadDocx(
     }
   }
   if (recovered) await adoptLazyMediaHashes(bytes, filePath, wcId)
+  if (tornDownWcIds.has(wcId)) return null
   pushRecent(filePath)
   allowDocWrite(wcId, filePath)
   rememberOpenDoc(wcId, filePath)
@@ -1845,16 +1846,27 @@ export function registerDocsIpc(): void {
     },
   )
 
+  const takeTabOpen = (wcId: number) => {
+    const queued = pendingWindowOpens.get(wcId)
+    pendingWindowOpens.delete(wcId)
+    return queued
+  }
+  const readTabOpen = async (
+    event: IpcMainInvokeEvent,
+    queued: string,
+  ): Promise<OpenDocxResult> => {
+    const wcId = event.sender.id
+    const prepared = await prepareDocumentForOpen(queued, dialogParent(event))
+    return prepared && !event.sender.isDestroyed() ? loadDocx(prepared, wcId) : null
+  }
+  ipcMain.handle('docs:consume-queued-tab-open', async (event) => {
+    const queued = takeTabOpen(event.sender.id)
+    return queued ? { result: await readTabOpen(event, queued) } : null
+  })
   ipcMain.handle('docs:consume-pending-open', async (event) => {
     rendererReady = true
-    // a tab spawned via New Tab loads the document queued for it specifically
-    const queued = pendingWindowOpens.get(event.sender.id)
-    if (queued) {
-      pendingWindowOpens.delete(event.sender.id)
-      const prepared = await prepareDocumentForOpen(queued, dialogParent(event))
-      if (!prepared) return null
-      return loadDocx(prepared, event.sender.id)
-    }
+    const queued = takeTabOpen(event.sender.id)
+    if (queued) return readTabOpen(event, queued)
     const filePath = pendingOpenPath
     pendingOpenPath = null
     if (!filePath) return null

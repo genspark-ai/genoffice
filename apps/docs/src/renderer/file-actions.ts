@@ -71,7 +71,7 @@ import {
 } from './doc-state'
 import { hfSaveOptions, type HfSectionState } from './hf-sections'
 import { fetchDocBytes } from './doc-bytes'
-import { parseDocxOffThread } from './parse-off-thread'
+import { beginDocxParse, parseDocxOffThread, type DocxParse } from './parse-off-thread'
 import { PHASED_APPEND } from './editor/streaming-tail-guard'
 import { docTextLength, docWeight, openTierFor, type OpenTier } from './large-document'
 import { documentToMarkdown } from './export-markdown'
@@ -672,6 +672,7 @@ function commitDocumentState(ctx: FileActionContext, operation: () => void): voi
 export async function loadFile(
   ctx: FileActionContext,
   result: OpenDocxResult,
+  prepared?: Promise<DocxParse | undefined>,
 ): Promise<LoadFileOutcome> {
   if (!result || !ctx.editor || ctx.editor.isDestroyed) return 'canceled'
   preparingBody?.abort()
@@ -689,18 +690,22 @@ export async function loadFile(
   const currentIntent = () => generation === openGeneration && openingHost === getDocsDocumentHost()
   const currentOpen = () => currentIntent() && !ctx.editor!.isDestroyed
   try {
-    const bytes = result.data
-      ? new Uint8Array(result.data)
-      : result.hosted
-        ? await blankDocxBytes()
-        : await fetchDocBytes(result.dataUrl)
+    let parse: DocxParse | undefined
+    if (prepared) parse = await prepared
+    else {
+      const bytes = result.data
+        ? new Uint8Array(result.data)
+        : result.hosted
+          ? await blankDocxBytes()
+          : await fetchDocBytes(result.dataUrl)
+      if (bytes.byteLength) parse = beginDocxParse(bytes, { owned: true })
+    }
     // a 0-byte .docx (touch, failed download) is not a corrupt archive but an
     // empty document: open the blank template under the file's own path
-    if (bytes.byteLength && ctx.prepareBody && !result.hosted?.readOnly) primeAuthoredMetricFace()
-    const parsed = await parseDocxOffThread(
-      bytes.byteLength === 0 ? await blankDocxBytes() : bytes,
-      { owned: true },
-    )
+    if (parse && ctx.prepareBody && !result.hosted?.readOnly) primeAuthoredMetricFace()
+    const parsed = parse
+      ? await parse()
+      : await parseDocxOffThread(await blankDocxBytes(), { owned: true })
     if (!currentOpen()) return 'superseded'
     const tier = openTierFor(docWeight(parsed.blocks))
     if (tier === 'refuse') {
