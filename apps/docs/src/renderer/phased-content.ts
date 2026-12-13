@@ -59,6 +59,20 @@ export function isPhasedContentPending(): boolean {
   return cancelPending !== null
 }
 
+/** Experimental import barrier for the opening projection and its source archive. */
+export function beginContentHydration(): () => void {
+  cancelPhasedContent()
+  let settle!: () => void
+  settled = new Promise<void>((resolve) => (settle = resolve))
+  cancelPending = settle
+  return () => {
+    if (cancelPending !== settle) return
+    cancelPending = null
+    settle()
+    document.dispatchEvent(new Event(PHASED_CONTENT_SETTLED_EVENT))
+  }
+}
+
 /** Any full content replacement outside the phased path must drop a pending tail. */
 export function cancelPhasedContent(): void {
   token++

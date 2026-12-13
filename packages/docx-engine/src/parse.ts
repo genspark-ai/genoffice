@@ -19,6 +19,8 @@ import {
   hfReferenceTags,
   hfReferenceType,
   notePropsFromXml,
+  readSections,
+  readSectionSettings,
   sectionSettingsFromXml,
   xmlFlagOn,
 } from './section'
@@ -66,6 +68,7 @@ import type {
   RevisionInfo,
   RuleOverlay,
   Run,
+  SectionInfo,
   SectionSettings,
   SourceInfo,
   StrayIndent,
@@ -349,6 +352,7 @@ async function imagePartMime(zip: JSZip, path: string): Promise<string | undefin
 export interface ParseExtras {
   /** ranges of top-level body elements, aligned with docxIndex */
   elements: BodyElement[]
+  openingSections?: { sections: SectionInfo[]; defaultSection: SectionSettings }
   opaqueRegions: Array<{ start: number; end: number }>
   /** original XML of chart parts referenced by chart blocks (partPath -> xml) */
   chartParts: Record<string, string>
@@ -366,23 +370,28 @@ export interface ParseOptions {
   expandAltChunks?: boolean
   /** run the property resolver beside the legacy path and collect disagreements in extras.resolveDiff */
   shadowResolve?: boolean
+  observeOpeningBlocks?: (blocks: readonly Block[]) => void
+  deliverOpening?: (doc: ParsedDoc & { extras: ParseExtras }) => Promise<void>
 }
 
 export async function parseDocx(
   bytes: Uint8Array,
   options: ParseOptions = {},
 ): Promise<ParsedDoc & { extras: ParseExtras }> {
+  performance.mark('open-v2:zip:begin')
   const zip = await loadDocxZip(bytes)
   assertZipWithinLimits(zip)
-  const docPath = await resolveMainDocumentPath(zip)
-  if (!docPath) {
+  const resolvedDocPath = await resolveMainDocumentPath(zip)
+  if (!resolvedDocPath) {
     const mime = (await zip.file('mimetype')?.async('string'))?.trim()
     if (mime?.startsWith('application/vnd.oasis.opendocument'))
       throw new Error(`OpenDocument file (${mime}), not OOXML — save as .docx to open`)
     throw new Error('not a docx: missing word/document.xml')
   }
+  const docPath = resolvedDocPath
   const documentXml = await zip.file(docPath)!.async('string')
 
+  performance.mark('open-v2:zip:body')
   const theme = await parseTheme(zip)
   const { styles, docDefaults } = await parseStyles(zip, theme.colors, theme.fonts)
   const headingStyleIds = new Map<number, string>()
@@ -421,7 +430,9 @@ export async function parseDocx(
     comments.map((c) => c.id).filter((id) => !rangedCommentIds.has(id)),
   )
 
+  performance.mark('open-v2:metadata:done')
   const scan = scanBody(documentXml)
+  performance.mark('open-v2:body:scan')
   const mediaByRid = await tableBlipMedia(scan.elements, documentXml, zip, rels, docPath)
   const externalTxbxByRid = await externalTxbxParts(documentXml, zip, rels, docPath)
   // sections end at their w:sectPr: the one governing an offset is the first
@@ -516,7 +527,86 @@ export async function parseDocx(
       return cands.length > 0 ? Math.min(...cands) : undefined
     })(),
   }
+  async function readStories() {
+    const readHf = (kind: 'header' | 'footer', hfType: 'default' | 'first' | 'even') =>
+      readHeaderFooterPart(
+        zip,
+        documentXml,
+        rels,
+        kind,
+        hfType,
+        theme.colors,
+        styles,
+        compatibilityMode,
+        theme.fonts,
+        resolver,
+        docPath,
+      )
+    const header = await readHf('header', 'default')
+    const footer = await readHf('footer', 'default')
+    const headerFirst = await readHf('header', 'first')
+    const footerFirst = await readHf('footer', 'first')
+    const headerEven = await readHf('header', 'even')
+    const footerEven = await readHf('footer', 'even')
+    const titlePg = xmlFlagOn(documentXml, 'w:titlePg')
+    const evenAndOddHeaders = await parseSettingsFlag(zip, 'w:evenAndOddHeaders')
+    const mirrorMargins = await parseSettingsFlag(zip, 'w:mirrorMargins')
+    const trackRevisions = await parseSettingsFlag(zip, 'w:trackRevisions')
+    const hfParts = await parseAllHfParts(
+      zip,
+      rels,
+      styles,
+      theme.colors,
+      compatibilityMode,
+      theme.fonts,
+      resolver,
+      docPath,
+    )
+    return {
+      header,
+      footer,
+      headerFirst,
+      footerFirst,
+      headerEven,
+      footerEven,
+      titlePg,
+      evenAndOddHeaders,
+      mirrorMargins,
+      trackRevisions,
+      hfParts,
+    }
+  }
+  let stories: Awaited<ReturnType<typeof readStories>> | undefined
+  performance.mark('open-v2:body:build')
   for (const el of scan.elements) {
+    if (elements.length === 32) {
+      performance.mark('open-v2:body:prefix32')
+      options.observeOpeningBlocks?.(blocks)
+      if (options.deliverOpening) {
+        stories = await readStories()
+        const sectionAnchors = blocks.slice()
+        for (const [index, child] of scan.elements.slice(elements.length).entries()) {
+          const originalXml = documentXml.slice(child.start, child.end)
+          if (!originalXml.includes('<w:sectPr')) continue
+          const docxIndex = elements.length + index
+          sectionAnchors.push({
+            id: 'section-' + docxIndex,
+            docxIndex,
+            type: 'passthrough',
+            originalXml,
+            hidden: child.name === 'w:sectPr',
+          })
+        }
+        const preview = snapshot(stories, blocks.slice(), [])
+        const catalog = { ...preview, blocks: sectionAnchors }
+        preview.extras.openingSections = {
+          sections: readSections(catalog),
+          defaultSection: readSectionSettings(catalog),
+        }
+        preview.internal.originalBytes = new Uint8Array()
+        await options.deliverOpening(preview)
+      }
+    }
     const xml = documentXml.slice(el.start, el.end)
     const sdtParts = el.name === 'w:sdt' ? splitSdtParts(xml) : null
     if (sdtParts) {
@@ -606,46 +696,16 @@ export async function parseDocx(
     blocks.push(block)
     buildCtx.floatTableAhead = floatTableColumnSpan(block, sectionAt(el.start))
   }
+  performance.mark('open-v2:body:built')
   foldFieldCodeParagraphs(blocks, buildCtx)
   applyTocEntryNumbers(blocks, numbering)
   bandWrappedBoxesBeforeTables(blocks)
   normalizeImageZOrders(blocks)
   applyProtectedLeadingBreaks(blocks)
 
-  const readHf = (kind: 'header' | 'footer', hfType: 'default' | 'first' | 'even') =>
-    readHeaderFooterPart(
-      zip,
-      documentXml,
-      rels,
-      kind,
-      hfType,
-      theme.colors,
-      styles,
-      compatibilityMode,
-      theme.fonts,
-      resolver,
-      docPath,
-    )
-  const header = await readHf('header', 'default')
-  const footer = await readHf('footer', 'default')
-  const headerFirst = await readHf('header', 'first')
-  const footerFirst = await readHf('footer', 'first')
-  const headerEven = await readHf('header', 'even')
-  const footerEven = await readHf('footer', 'even')
-  const titlePg = xmlFlagOn(documentXml, 'w:titlePg')
-  const evenAndOddHeaders = await parseSettingsFlag(zip, 'w:evenAndOddHeaders')
-  const mirrorMargins = await parseSettingsFlag(zip, 'w:mirrorMargins')
-  const trackRevisions = await parseSettingsFlag(zip, 'w:trackRevisions')
-  const hfParts = await parseAllHfParts(
-    zip,
-    rels,
-    styles,
-    theme.colors,
-    compatibilityMode,
-    theme.fonts,
-    resolver,
-    docPath,
-  )
+  performance.mark('open-v2:body:normalized')
+  const story = stories ?? (await readStories())
+  const { header, footer, headerFirst, footerFirst, headerEven, footerEven, hfParts } = story
   if (layoutSettings.balanceDbcsSpacing) {
     const hfGroups: Array<Run[] | undefined> = []
     for (const part of [header, footer, headerFirst, footerFirst, headerEven, footerEven]) {
@@ -663,6 +723,7 @@ export async function parseDocx(
     applyBalancedDbcsSpacing([...blockRunGroups(blocks), ...hfGroups], docDefaults?.eastAsiaFont)
   }
 
+  performance.mark('open-v2:stories:done')
   // ink annotations (freehand strokes): our own anchored floating pictures, restored
   // into an editable overlay layer instead of being shown as image blocks
   const inks: InkInfo[] = []
@@ -681,70 +742,92 @@ export async function parseDocx(
     }
   }
 
-  return {
-    blocks,
-    zoteroDocumentData,
-    properties,
-    comments,
-    protection,
-    writeProtection,
-    removePersonalInfo,
-    footnotes,
-    endnotes,
-    ...(footnoteProps ? { footnoteProps } : {}),
-    ...(endnoteProps ? { endnoteProps } : {}),
-    noteNumbers: Object.fromEntries(noteNumbers),
-    sources,
-    inks,
-    themeFonts: theme.fonts,
-    themeColors: theme.colors,
-    ...(fontTable.length > 0 ? { fontTable } : {}),
-    ...(embeddedFonts.length > 0 ? { embeddedFonts } : {}),
-    watermarkText: header?.watermark ?? null,
-    watermarkPicture: header?.watermarkPicture ?? null,
-    headerText: header?.text ?? null,
-    headerParas: header?.paras ?? null,
-    footerParas: footer?.paras ?? null,
-    headerImages: header?.images ?? null,
-    footerImages: footer?.images ?? null,
-    footerText: footer?.text ?? null,
-    footerHasPageNumber: footer?.hasPageNumber ?? false,
-    headerHasPageNumber: header?.hasPageNumber ?? false,
-    titlePg,
-    evenAndOddHeaders,
-    ...(mirrorMargins ? { mirrorMargins } : {}),
-    ...(trackRevisions ? { trackRevisions } : {}),
-    ...(gutterAtTop ? { gutterAtTop } : {}),
-    compatibilityMode,
-    ...layoutSettings,
-    headerFirst: hfPartInfo(headerFirst),
-    footerFirst: hfPartInfo(footerFirst),
-    headerEven: hfPartInfo(headerEven),
-    footerEven: hfPartInfo(footerEven),
-    hfParts,
-    styles,
-    docDefaults,
-    headingStyleIds,
-    listParagraphStyleId,
-    numbering,
-    internal: {
-      originalBytes: bytes,
-      documentXml,
-      bodyInnerStart: scan.innerStart,
-      bodyInnerEnd: scan.innerEnd,
-      bodyContentStart: scan.bodyContentStart,
-      bodyContentEnd: scan.bodyContentEnd,
-    },
-    extras: {
-      elements,
-      opaqueRegions: scan.opaqueRegions,
-      chartParts,
-      lazyMediaHashes: [...(lazyHashesByZip.get(zip) ?? [])],
-      ...(unconvertedChunksByZip.get(zip)
-        ? { altChunksNeedConverter: unconvertedChunksByZip.get(zip) }
-        : {}),
-      ...(resolveDiff ? { resolveDiff } : {}),
-    },
+  performance.mark('open-v2:parse:done')
+  return snapshot(story, blocks, inks)
+
+  function snapshot(
+    story: Awaited<ReturnType<typeof readStories>>,
+    snapshotBlocks: Block[],
+    inks: InkInfo[],
+  ): ParsedDoc & { extras: ParseExtras } {
+    const {
+      header,
+      footer,
+      headerFirst,
+      footerFirst,
+      headerEven,
+      footerEven,
+      titlePg,
+      evenAndOddHeaders,
+      mirrorMargins,
+      trackRevisions,
+      hfParts,
+    } = story
+    return {
+      blocks: snapshotBlocks,
+      zoteroDocumentData,
+      properties,
+      comments,
+      protection,
+      writeProtection,
+      removePersonalInfo,
+      footnotes,
+      endnotes,
+      ...(footnoteProps ? { footnoteProps } : {}),
+      ...(endnoteProps ? { endnoteProps } : {}),
+      noteNumbers: Object.fromEntries(noteNumbers),
+      sources,
+      inks,
+      themeFonts: theme.fonts,
+      themeColors: theme.colors,
+      ...(fontTable.length > 0 ? { fontTable } : {}),
+      ...(embeddedFonts.length > 0 ? { embeddedFonts } : {}),
+      watermarkText: header?.watermark ?? null,
+      watermarkPicture: header?.watermarkPicture ?? null,
+      headerText: header?.text ?? null,
+      headerParas: header?.paras ?? null,
+      footerParas: footer?.paras ?? null,
+      headerImages: header?.images ?? null,
+      footerImages: footer?.images ?? null,
+      footerText: footer?.text ?? null,
+      footerHasPageNumber: footer?.hasPageNumber ?? false,
+      headerHasPageNumber: header?.hasPageNumber ?? false,
+      titlePg,
+      evenAndOddHeaders,
+      ...(mirrorMargins ? { mirrorMargins } : {}),
+      ...(trackRevisions ? { trackRevisions } : {}),
+      ...(gutterAtTop ? { gutterAtTop } : {}),
+      compatibilityMode,
+      ...layoutSettings,
+      headerFirst: hfPartInfo(headerFirst),
+      footerFirst: hfPartInfo(footerFirst),
+      headerEven: hfPartInfo(headerEven),
+      footerEven: hfPartInfo(footerEven),
+      hfParts,
+      styles,
+      docDefaults,
+      headingStyleIds,
+      listParagraphStyleId,
+      numbering,
+      internal: {
+        originalBytes: bytes,
+        documentXml,
+        bodyInnerStart: scan.innerStart,
+        bodyInnerEnd: scan.innerEnd,
+        bodyContentStart: scan.bodyContentStart,
+        bodyContentEnd: scan.bodyContentEnd,
+      },
+      extras: {
+        elements: elements.slice(),
+        opaqueRegions: scan.opaqueRegions,
+        chartParts,
+        lazyMediaHashes: [...(lazyHashesByZip.get(zip) ?? [])],
+        ...(unconvertedChunksByZip.get(zip)
+          ? { altChunksNeedConverter: unconvertedChunksByZip.get(zip) }
+          : {}),
+        ...(resolveDiff ? { resolveDiff } : {}),
+      },
+    }
   }
 }
 

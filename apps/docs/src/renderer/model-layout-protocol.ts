@@ -82,6 +82,7 @@ export type WireLayout = Omit<
 export type LayoutResponse =
   | { type: 'ready' }
   | { type: 'opening-complete'; revision: number }
+  | { type: 'source-accepted'; revision: number }
   | { type: 'layout'; revision: number; publication: number; partial: boolean; layout: WireLayout }
   | {
       type: 'page'

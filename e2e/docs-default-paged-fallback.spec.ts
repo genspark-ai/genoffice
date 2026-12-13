@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,12 +9,17 @@ import JSZip from 'jszip'
 import { buildDocx } from '../packages/docx-engine/tests/helpers/build-docx'
 import { closeAndSaveVideo, launchShell, waitForPageWithUrl } from './helpers'
 
-type DocsWindow = Window & { __aidocs: { editor: Editor; save(): Promise<unknown> } }
+type DocsWindow = Window & {
+  __aidocs: { editor: Editor; save(): Promise<unknown> }
+  __resumeOpeningParse(): void
+  __openingParseComplete: boolean
+  __openingSaveComplete?: boolean
+}
 
-test('the assigned desktop tab keeps an early edit through the complete layout and save', async () => {
+test('experimental import keeps a pre-parse edit and waits to save until the tail arrives', async () => {
   test.setTimeout(90_000)
   const dir = await mkdtemp(join(tmpdir(), 'docs-queued-open-'))
-  const file = join(dir, 'fixture-v1.docx')
+  const file = join(dir, 'held-fixture-v1.docx')
   await copyFile(join(__dirname, '../benchmarks/docs/fixture-v1.docx'), file)
   const userDataDir = join(dir, 'profile')
   await mkdir(userDataDir)
@@ -48,7 +54,10 @@ test('the assigned desktop tab keeps an early edit through the complete layout a
         return { text: $head.parent.textContent, offset: $head.parentOffset }
       })
     await expect.poll(async () => (await caret()).text).toContain('FVP1-EDIT-START')
-    await expect(paper).toHaveAttribute('aria-busy', 'true')
+    expect(await page.evaluate(() => (window as DocsWindow).__openingParseComplete)).toBe(false)
+    expect(
+      await page.evaluate(() => (window as DocsWindow).__aidocs.editor.state.doc.textContent),
+    ).not.toContain('FVP1-FINAL')
     const position = await caret()
     const expected =
       position.text.slice(0, position.offset) + 'x' + position.text.slice(position.offset)
@@ -56,18 +65,83 @@ test('the assigned desktop tab keeps an early edit through the complete layout a
     await expect(
       paper.locator('.ProseMirror p').filter({ hasText: expected }).first(),
     ).toBeVisible()
+    await paper.evaluate((host) => {
+      const tally = { maxTables: 0 }
+      const measure = () => {
+        tally.maxTables = Math.max(
+          tally.maxTables,
+          host.querySelectorAll('.ProseMirror table').length,
+        )
+      }
+      const observer = new MutationObserver(measure)
+      observer.observe(host, { childList: true, subtree: true })
+      Reflect.set(window, '__openingViewportTally', { tally, observer })
+      measure()
+    })
+    const originalBytes = await readFile(file)
+    await page.evaluate(() => {
+      const host = window as DocsWindow
+      host.__openingSaveComplete = false
+      void host.__aidocs.save().then(() => {
+        host.__openingSaveComplete = true
+      })
+    })
+    await page.waitForTimeout(180)
+    expect(await page.evaluate(() => (window as DocsWindow).__openingSaveComplete)).toBe(false)
+    expect((await readFile(file)).equals(originalBytes)).toBe(true)
+    await page.evaluate(() => (window as DocsWindow).__resumeOpeningParse())
+    await expect
+      .poll(() => page.evaluate(() => (window as DocsWindow).__openingSaveComplete), {
+        timeout: 45_000,
+      })
+      .toBe(true)
     await expect(paper).toHaveAttribute('aria-busy', 'false', { timeout: 45_000 })
     expect(
       await page.evaluate(() => (window as DocsWindow).__aidocs.editor.state.doc.textContent),
     ).toContain('FVP1-FINAL')
-    await page.evaluate(() => (window as DocsWindow).__aidocs.save())
-    const saved = await parseDocx(new Uint8Array(await readFile(file)))
+    const savedBytes = await readFile(file)
+    const saved = await parseDocx(new Uint8Array(savedBytes))
     expect(saved.blocks.map((block) => block.runs?.map((run) => run.text).join(''))).toContain(
       expected,
     )
     expect(
       saved.blocks.some((block) => block.runs?.some((run) => run.text.includes('FVP1-FINAL'))),
     ).toBe(true)
+    const original = await parseDocx(new Uint8Array(originalBytes))
+    const body = (input: typeof original) =>
+      input.blocks.map((block) => block.runs?.map((run) => run.text).join(''))
+    const expectedBody = body(original)
+    expectedBody[expectedBody.indexOf(position.text)] = expected
+    expect(body(saved)).toEqual(expectedBody)
+    const maxViewportTables = await page.evaluate(() => {
+      const report = Reflect.get(window, '__openingViewportTally')
+      report.observer.disconnect()
+      return report.tally.maxTables as number
+    })
+    console.log('mounted tables during import', maxViewportTables)
+    expect(maxViewportTables).toBeLessThan(16)
+    const tailXml = (input: typeof original) =>
+      createHash('sha256')
+        .update(JSON.stringify(input.blocks.slice(32).map((block) => block.originalXml)))
+        .digest('hex')
+    expect(tailXml(saved)).toBe(tailXml(original))
+    const originalZip = await JSZip.loadAsync(originalBytes)
+    const savedZip = await JSZip.loadAsync(savedBytes)
+    const preservedParts = Object.keys(originalZip.files).filter(
+      (name) => /^word\/(?:media\/|header|footer)/.test(name) && !originalZip.files[name].dir,
+    )
+    for (const part of preservedParts) {
+      const source = await originalZip.file(part)!.async('nodebuffer')
+      const result = await savedZip.file(part)!.async('nodebuffer')
+      expect(result.equals(source), part).toBe(true)
+    }
+    await page.evaluate(() => (window as DocsWindow).__aidocs.editor.commands.undo())
+    expect(
+      await page.evaluate(() => (window as DocsWindow).__aidocs.editor.state.doc.textContent),
+    ).toContain(position.text)
+    expect(
+      await page.evaluate(() => (window as DocsWindow).__aidocs.editor.state.doc.textContent),
+    ).toContain('FVP1-FINAL')
   } finally {
     await closeAndSaveVideo(launched, 'docs-queued-open')
     await rm(dir, { recursive: true, force: true })

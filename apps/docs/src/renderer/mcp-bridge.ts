@@ -4,6 +4,7 @@ import type { McpCommandMessage } from '../shared/ipc'
 import type { FileActionContext } from './file-actions'
 import type { DocsRuntime } from './runtime/docs-runtime'
 import { createDocsCommandRouter } from './runtime/command-router'
+import { isPhasedContentPending, waitForFullContent } from './phased-content'
 import { DocsOperationError } from '../shared/operation-result'
 
 export interface McpBridgeDeps {
@@ -26,8 +27,13 @@ async function announceWhenLoaded(
   while (!isCancelled()) {
     const ctx = deps.getCtx()
     if (ctx?.editor && ctx.doc) {
-      signal()
-      return
+      const doc = ctx.doc
+      await waitForFullContent()
+      if (isCancelled()) return
+      if (deps.getCtx().doc === doc && !isPhasedContentPending()) {
+        signal()
+        return
+      }
     }
     const slow = Date.now() - startedAt > READY_FAST_WINDOW_MS
     await new Promise((resolve) => setTimeout(resolve, slow ? READY_SLOW_POLL_MS : READY_POLL_MS))

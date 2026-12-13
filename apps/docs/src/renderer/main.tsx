@@ -3,6 +3,7 @@ import './editor-styles'
 import { electronDocsServices } from './host/electron'
 import { prepareQueuedDocxOpen } from './queued-docx-open'
 
+performance.mark('open-v2:entry:begin')
 const queuedOpen =
   new URLSearchParams(location.search).get('mode') === 'tab'
     ? prepareQueuedDocxOpen(electronDocsServices())

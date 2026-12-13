@@ -1762,6 +1762,7 @@ export function App({
         }
         return
       }
+      performance.mark('open-v2:native:begin')
       const holder = document.createElement('div')
       const scrollTop = scrollContainerRef.current?.scrollTop ?? 0
       const focus = host.contains(document.activeElement)
@@ -1888,8 +1889,11 @@ export function App({
     // The source marker changes with the document transaction, including undo.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, trackedDeletedSectBreaks, docVersion])
+  const openingSectionCatalog = doc?.parsed.extras.openingSections
   const hfSections = useMemo(() => {
-    if (!editor || sections.length <= 1) return sections
+    // The opening owner has not materialized later section marks yet.
+    // Those cataloged marks still exist and must not be treated as deletions.
+    if (openingSectionCatalog || !editor || sections.length <= 1) return sections
     const next = liveSectionsForDocument(sections, editor.state.doc, delSectBreaks)
     // every transaction re-runs this memo, and a streaming open appends a
     // chunk per frame: a fresh array per chunk re-ran the pagination effect
@@ -1901,7 +1905,7 @@ export function App({
     return next
     // docVersion: the doc identity is what changes, and it is not a React value
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editor, sections, delSectBreaks, docVersion])
+  }, [editor, sections, delSectBreaks, docVersion, openingSectionCatalog])
   const hfState = useMemo<HfSectionState>(
     () => ({
       sections: hfSections,
@@ -4564,6 +4568,7 @@ export function App({
     htmlFlow.current = flow
     const last = hfSections.at(-1)?.settings ?? section
     const settings: ModelPageSettings = {
+      openingOnly: !!openingSectionCatalog,
       sections: hfSections,
       geoms,
       hfHeights,
@@ -4671,8 +4676,12 @@ export function App({
         setModelPending(false)
         setLayoutRev((value) => value + 1)
       },
-      onUnavailable: (_page, _reason, reveal) => showNativeBody(reveal),
+      onUnavailable: (page, reason, reveal) => {
+        performance.mark('open-v2:native:unavailable:' + page + ':' + reason)
+        showNativeBody(reveal)
+      },
       onError: (error) => {
+        performance.mark('open-v2:native:error:' + String(error))
         setStatus((t) => t('appOpenFailed', { error: String(error) }))
         showNativeBody()
       },
@@ -4689,6 +4698,7 @@ export function App({
     modelPresentation,
     modelOwner,
     initialLayout,
+    openingSectionCatalog,
     editor,
     showNativeBody,
     embedded,

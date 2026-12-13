@@ -235,6 +235,13 @@ export function connectModelLayout(
       }
       return
     }
+    if (data.type === 'source-accepted') {
+      if (solve?.revision === data.revision) {
+        solve.resolve()
+        solve = undefined
+      }
+      return
+    }
     if (data.type === 'opening-complete') {
       if (solve?.revision === data.revision) solve.releaseOpening?.()
       return

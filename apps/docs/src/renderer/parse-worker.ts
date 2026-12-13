@@ -3,13 +3,34 @@ import type { ParseWorkerRequest, ParseWorkerResponse } from './parse-off-thread
 
 /** Worker entry: parse a .docx off the UI thread and hand the model back. */
 
-const post = (msg: ParseWorkerResponse, transfer: Transferable[] = []) =>
-  (self as unknown as Worker).postMessage(msg, transfer)
+const post = (
+  msg: ParseWorkerResponse | { id: number; opening: Awaited<ReturnType<typeof parseDocx>> },
+  transfer: Transferable[] = [],
+) => (self as unknown as Worker).postMessage(msg, transfer)
+
+const openings = new Map<number, () => void>()
 
 self.onmessage = async (e: MessageEvent<ParseWorkerRequest>) => {
-  const { id, bytes } = e.data
+  if ('resume' in e.data) {
+    openings.get(e.data.id)?.()
+    return
+  }
+  const { id, bytes, opening } = e.data
   try {
-    const parsed = await parseDocx(new Uint8Array(bytes))
+    performance.mark('open-v2:worker:request')
+    const parsed = await parseDocx(new Uint8Array(bytes), {
+      deliverOpening: opening
+        ? async (preview) => {
+            const paused =
+              opening === 'hold'
+                ? new Promise<void>((resolve) => openings.set(id, resolve))
+                : undefined
+            post({ id, opening: preview })
+            if (paused) await paused
+            openings.delete(id)
+          }
+        : undefined,
+    })
     // HTML altChunks convert through the host's hidden window, reachable only
     // from the UI thread: hand the bytes back for the inline parse
     if (parsed.extras.altChunksNeedConverter) {
@@ -20,7 +41,9 @@ self.onmessage = async (e: MessageEvent<ParseWorkerRequest>) => {
     // faces: move those buffers back instead of copying them
     const buffers = new Set<ArrayBuffer>([parsed.internal.originalBytes.buffer as ArrayBuffer])
     for (const f of parsed.embeddedFonts ?? []) buffers.add(f.data.buffer as ArrayBuffer)
+    performance.mark('open-v2:worker:clone')
     post({ id, ok: true, parsed }, [...buffers])
+    performance.mark('open-v2:worker:sent')
   } catch (err) {
     // the caller retries on the UI thread with the same bytes
     post({ id, ok: false, error: String(err), bytes }, [bytes])

@@ -21,6 +21,7 @@ import { assignSections } from './pagination-sections'
 import type { PageNoteItem, SectionGeom, SectionHfHeights, SliceOutputs } from './pagination-types'
 
 export interface ModelPageSettings {
+  openingOnly?: boolean
   sections: SectionInfo[]
   geoms: SectionGeom[]
   hfHeights: SectionHfHeights[]

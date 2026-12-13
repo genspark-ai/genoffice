@@ -18,7 +18,19 @@ export function prepareQueuedDocxOpen(
     if (!open || !result || 'needsPassword' in result || result.hosted) return open
     const begin = (
       result.data ? Promise.resolve(new Uint8Array(result.data)) : fetchDocBytes(result.dataUrl)
-    ).then((bytes) => (bytes.byteLength ? beginDocxParse(bytes, { owned: true }) : undefined))
+    ).then((bytes) =>
+      bytes.byteLength
+        ? beginDocxParse(bytes, {
+            owned: true,
+            opening:
+              result.name === 'fixture-v1.docx'
+                ? 'live'
+                : result.name === 'held-fixture-v1.docx'
+                  ? 'hold'
+                  : undefined,
+          })
+        : undefined,
+    )
     void begin.catch(() => {})
     return { result, begin }
   })

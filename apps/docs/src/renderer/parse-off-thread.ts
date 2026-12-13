@@ -2,10 +2,8 @@ import type { parseDocx } from '@genoffice/docx-engine'
 
 type Parsed = Awaited<ReturnType<typeof parseDocx>>
 
-export interface ParseWorkerRequest {
-  id: number
-  bytes: ArrayBuffer
-}
+export type ParseWorkerRequest =
+  { id: number; bytes: ArrayBuffer; opening?: 'live' | 'hold' } | { id: number; resume: true }
 
 export type ParseWorkerResponse =
   | { id: number; ok: true; parsed: Parsed }
@@ -22,6 +20,7 @@ export type ParseWorkerResponse =
 
 let worker: Worker | null = null
 let nextId = 0
+const openingReplies = new Map<number, (parsed: Parsed | undefined) => void>()
 const pending = new Map<number, (r: ParseWorkerResponse) => void>()
 
 function getWorker(): Worker | null {
@@ -32,7 +31,15 @@ function getWorker(): Worker | null {
   } catch {
     return null
   }
-  worker.onmessage = (e: MessageEvent<ParseWorkerResponse>) => {
+  worker.onmessage = (e: MessageEvent<ParseWorkerResponse | { id: number; opening: Parsed }>) => {
+    performance.mark('open-v2:worker:received')
+    const opening = openingReplies.get(e.data.id)
+    openingReplies.delete(e.data.id)
+    if ('opening' in e.data) {
+      opening?.(e.data.opening)
+      return
+    }
+    opening?.(undefined)
     const resolve = pending.get(e.data.id)
     if (!resolve) return
     pending.delete(e.data.id)
@@ -41,6 +48,8 @@ function getWorker(): Worker | null {
   // a crashed worker (out of memory on a huge file) fails every waiting parse;
   // they fall back inline and the next parse starts a fresh worker
   worker.onerror = () => {
+    for (const opening of openingReplies.values()) opening(undefined)
+    openingReplies.clear()
     const waiting = [...pending.entries()]
     pending.clear()
     worker?.terminate()
@@ -60,9 +69,10 @@ export interface ParseOffThreadOptions {
    *  and the view detaches. Default copies, since a save reparse may pass the
    *  live document's own source bytes (an unchanged save returns them as is) */
   owned?: boolean
+  opening?: 'live' | 'hold'
 }
 
-export type DocxParse = () => Promise<Parsed>
+export type DocxParse = (() => Promise<Parsed>) & { opening?: Promise<Parsed | undefined> }
 
 async function parseInline(bytes: Uint8Array) {
   parseStats.inline++
@@ -72,23 +82,33 @@ async function parseInline(bytes: Uint8Array) {
 /** The worker can read the package before the editor is mounted. Inline retries
  * wait until the editor has installed its document conversion services. */
 export function beginDocxParse(bytes: Uint8Array, options: ParseOffThreadOptions = {}): DocxParse {
+  performance.mark('open-v2:parse:start')
   const w = getWorker()
   if (!w) return () => parseInline(bytes)
   const whole = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
   const owned =
     options.owned && whole ? (bytes.buffer as ArrayBuffer) : (bytes.slice().buffer as ArrayBuffer)
   const id = ++nextId
+  const opening = options.opening
+    ? new Promise<Parsed | undefined>((resolve) => openingReplies.set(id, resolve))
+    : undefined
+  if (options.opening === 'hold')
+    Object.assign(window, { __resumeOpeningParse: () => w.postMessage({ id, resume: true }) })
   const reply = new Promise<ParseWorkerResponse>((resolve, reject) => {
     pending.set(id, resolve)
     try {
-      w.postMessage({ id, bytes: owned } satisfies ParseWorkerRequest, [owned])
+      w.postMessage({ id, bytes: owned, opening: options.opening } satisfies ParseWorkerRequest, [
+        owned,
+      ])
     } catch (error) {
       pending.delete(id)
+      openingReplies.get(id)?.(undefined)
+      openingReplies.delete(id)
       reject(error)
     }
   })
   void reply.catch(() => {})
-  return async () => {
+  const complete = async () => {
     const response = await reply
     if (response.ok) {
       parseStats.worker++
@@ -98,6 +118,7 @@ export function beginDocxParse(bytes: Uint8Array, options: ParseOffThreadOptions
     if (response.bytes.byteLength === 0) throw new Error(response.error)
     return parseInline(new Uint8Array(response.bytes))
   }
+  return Object.assign(complete, { opening })
 }
 
 export function parseDocxOffThread(bytes: Uint8Array, options: ParseOffThreadOptions = {}) {

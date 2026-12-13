@@ -92,6 +92,7 @@ import { TRACK_IGNORE } from './editor/revisions'
 import {
   cancelPhasedContent,
   isPhasedContentPending,
+  beginContentHydration,
   setContentPhased,
   waitForFullContent,
   type PhasedContentHost,
@@ -686,10 +687,12 @@ export async function loadFile(
   let finishResourceChange: ReturnType<typeof changeDocumentResources> | undefined
   let committed = false
   let body: PreparedBody | null = null
+  let settleOpening: (() => void) | undefined
   const openingHost = getDocsDocumentHost()
   const currentIntent = () => generation === openGeneration && openingHost === getDocsDocumentHost()
   const currentOpen = () => currentIntent() && !ctx.editor!.isDestroyed
   try {
+    performance.mark('open-v2:file:begin')
     let parse: DocxParse | undefined
     if (prepared) parse = await prepared
     else {
@@ -703,11 +706,14 @@ export async function loadFile(
     // a 0-byte .docx (touch, failed download) is not a corrupt archive but an
     // empty document: open the blank template under the file's own path
     if (parse && ctx.prepareBody && !result.hosted?.readOnly) primeAuthoredMetricFace()
-    const parsed = parse
-      ? await parse()
-      : await parseDocxOffThread(await blankDocxBytes(), { owned: true })
+    const complete = parse ? parse() : parseDocxOffThread(await blankDocxBytes(), { owned: true })
+    void complete.catch(() => {})
+    const partial = await parse?.opening
+    const parsed = partial ?? (await complete)
+    const openingSections = partial?.extras.openingSections
     if (!currentOpen()) return 'superseded'
-    const tier = openTierFor(docWeight(parsed.blocks))
+    performance.mark('open-v2:parse:returned')
+    const tier = partial ? 'lite' : openTierFor(docWeight(parsed.blocks))
     if (tier === 'refuse') {
       const params = {
         name: result.name,
@@ -742,7 +748,13 @@ export async function loadFile(
     if (!currentOpen()) return 'superseded'
     let source: PmNode | undefined
     if (prepareAuthoredBody && ctx.prepareBody) {
-      source = blocksToPmDoc(parsed.blocks, readSections(parsed), pmDocOptions(parsed))
+      performance.mark('open-v2:convert:begin')
+      source = blocksToPmDoc(
+        parsed.blocks,
+        openingSections?.sections ?? readSections(parsed),
+        pmDocOptions(parsed),
+      )
+      performance.mark('open-v2:convert:done')
       preparation = new AbortController()
       preparingBody = preparation
       const originalEditor = ctx.editor
@@ -765,6 +777,7 @@ export async function loadFile(
         body = null
       }
     }
+    performance.mark('open-v2:owner:prepared')
     const native = ctx.beforeDocumentReplace?.(!!body)
     if (!currentIntent() || (body?.editor ?? native ?? ctx.editor!).isDestroyed) return 'superseded'
     commitDocumentState(ctx, () => {
@@ -780,6 +793,7 @@ export async function loadFile(
           throw error
         }
         cancelPhasedContent()
+        if (partial) settleOpening = beginContentHydration()
         body = null
         ctx.setDocLoading(false)
         ctx.editor = incoming
@@ -802,6 +816,7 @@ export async function loadFile(
         hash: result.hash,
         encrypted: result.encrypted,
       })
+      performance.mark('open-v2:document:commit')
       committed = true
       // this tab's document was replaced: a password parked for the previous
       // unsaved draft is stale and must not encrypt this document's saves.
@@ -810,8 +825,8 @@ export async function loadFile(
       discardStalePasswordIntents()
       ctx.setAiPanelKey((k) => k + 1)
       ctx.setDocCss(docStyleCss(parsed))
-      ctx.setSection(readSectionSettings(parsed))
-      ctx.setSections(readSections(parsed))
+      ctx.setSection(openingSections?.defaultSection ?? readSectionSettings(parsed))
+      ctx.setSections(openingSections?.sections ?? readSections(parsed))
       ctx.setSectionDirty(false)
       ctx.setPageColor(readPageColor(parsed))
       ctx.setPageColorDirty(false)
@@ -901,6 +916,69 @@ export async function loadFile(
         } else setFileStatus(ctx, (t) => t('appOpenedFile', { name: result.name }))
       }
     })
+    if (partial) {
+      if (!settleOpening) throw new Error('Expected an authored opening projection')
+      Object.assign(window, { __openingParseComplete: false })
+      const openingEditor = ctx.editor!
+      const openingNodes = openingEditor.state.doc.childCount
+      const final = await complete
+      Object.assign(window, { __openingParseComplete: true })
+      performance.mark('open-v2:hydrate:full-received')
+      if (!currentIntent() || openingEditor.isDestroyed) return 'superseded'
+      const anchor = new Promise<void>((resolve) => {
+        const root = document.querySelector('.editor-scroll') ?? document.body
+        const watcher = new MutationObserver(check)
+        function check() {
+          if (
+            !root.querySelector('[data-model-viewport] .ProseMirror p') &&
+            currentIntent() &&
+            !openingEditor.isDestroyed
+          )
+            return
+          watcher.disconnect()
+          resolve()
+        }
+        watcher.observe(root, { subtree: true, childList: true })
+        check()
+      })
+      await anchor
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      )
+      if (!currentIntent() || openingEditor.isDestroyed) return 'superseded'
+      const finalSections = readSections(final)
+      if (
+        JSON.stringify(finalSections) !== JSON.stringify(openingSections?.sections) ||
+        JSON.stringify(readSectionSettings(final)) !==
+          JSON.stringify(openingSections?.defaultSection)
+      )
+        throw new Error('The opening page setup differs from the complete document')
+      const finalPM = blocksToPmDoc(final.blocks, finalSections, pmDocOptions(final))
+      if (
+        JSON.stringify(finalPM.content!.slice(0, openingNodes)) !== JSON.stringify(source!.content)
+      )
+        throw new Error('The opening projection differs from the complete document')
+      performance.mark('open-v2:hydrate:validated')
+      Object.assign(parsed, final)
+      const { state } = openingEditor
+      const tail = finalPM
+        .content!.slice(openingNodes)
+        .map((node) => openingEditor.schema.nodeFromJSON(node))
+      performance.mark('open-v2:hydrate:dispatch')
+      openingEditor.view.dispatch(
+        state.tr
+          .insert(state.doc.content.size, tail)
+          .setMeta('addToHistory', false)
+          .setMeta(PHASED_APPEND, true)
+          .setMeta('preventUpdate', true)
+          .setMeta(TRACK_IGNORE, true)
+          .setMeta(TABLE_TRAILING_SKIP, true),
+      )
+      carryDocSeen(openingEditor, state.doc)
+      ctx.setSections(finalSections)
+      performance.mark('open-v2:hydrate:attached')
+      settleOpening()
+    }
     void getDocsHost().getRecentFiles().then(ctx.setRecent)
     return 'ok'
   } catch (err) {
@@ -915,6 +993,7 @@ export async function loadFile(
       body?.discard()
       layout?.destroy()
     } finally {
+      if (!committed || !currentIntent()) settleOpening?.()
       await finishResourceChange?.(committed)
     }
   }

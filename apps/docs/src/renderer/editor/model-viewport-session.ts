@@ -763,6 +763,7 @@ export function startModelViewport(
           }
           // Header/footer insertion can start its own font loads. It belongs
           // to this page's paint, not to the font barrier for measuring its body.
+          if (i === 0) performance.mark('open-v2:page:content')
           paintStories()
           mount.publication = publication
         }

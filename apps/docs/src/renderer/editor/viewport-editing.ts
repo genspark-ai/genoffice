@@ -19,6 +19,7 @@ import {
   type Mappable,
   type Step,
 } from '@tiptap/pm/transform'
+import { PHASED_APPEND } from './streaming-tail-guard'
 
 interface ModelRange {
   readonly from: number
@@ -247,9 +248,17 @@ function translatePositions(offset: number): Mappable {
 }
 
 const tableGridAttributes = new Set([
-  'tblAutoFit', 'tblAutoFitEdited', 'widthPx', 'widthPct', 'colWidthsPct',
-  'tblFloatXTwips', 'tblFloatXSpec', 'tblFloatXEdited', 'indentTwips',
-  'authoredIndentTwips', 'tblAlign',
+  'tblAutoFit',
+  'tblAutoFitEdited',
+  'widthPx',
+  'widthPct',
+  'colWidthsPct',
+  'tblFloatXTwips',
+  'tblFloatXSpec',
+  'tblFloatXEdited',
+  'indentTwips',
+  'authoredIndentTwips',
+  'tblAlign',
 ])
 
 /** Resize handles edit a visible table without moving the document caret. */
@@ -396,7 +405,17 @@ export function projectViewportFollowUps(
   for (const step of submitted.steps) result.step(step)
   for (const followUp of followUps) {
     for (const [index, step] of followUp.steps.entries()) {
-      const range = affectedRange(step, followUp.docs[index])
+      const before = followUp.docs[index]
+      // Import grows the available source beyond the current paper. A view
+      // that reached the old input boundary keeps just its measured range.
+      if (
+        followUp.getMeta(PHASED_APPEND) &&
+        step instanceof ReplaceStep &&
+        step.from === step.to &&
+        step.from === before.content.size
+      )
+        continue
+      const range = affectedRange(step, before)
       const end = offset + result.doc.content.size - clippedEnd
       if (!range || range.from < from || range.to > end) return
       const local = step.map(mapping)

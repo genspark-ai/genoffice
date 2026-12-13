@@ -7,6 +7,8 @@ import {
   projectViewportTransaction,
 } from '../src/renderer/editor/viewport-editing'
 
+import { PHASED_APPEND } from '../src/renderer/editor/streaming-tail-guard'
+
 const schema = new Schema({
   nodes: {
     doc: { content: '(docParagraph | docTable)+' },
@@ -71,6 +73,19 @@ function pictureDocument() {
 }
 
 describe('editable document viewport', () => {
+  it('keeps only the measured page when the import materializes more source at its edge', () => {
+    const opened = schema.node('doc', null, [paragraph('first page')])
+    const viewport = createViewportEditing(opened, [{ from: 0, to: opened.content.size }])!
+    const local = EditorState.create({ doc: viewport.doc })
+    const authoritative = EditorState.create({ doc: opened })
+    const hydrate = authoritative.tr
+      .insert(opened.content.size, paragraph('unmeasured tail'))
+      .setMeta(PHASED_APPEND, true)
+    const rendered = projectViewportFollowUps(viewport, local, local.tr, [hydrate])
+    expect(rendered?.doc).toBe(local.doc)
+    expect(hydrate.doc.textContent).toBe('first pageunmeasured tail')
+  })
+
   it('resizes a visible grid without replacing the authoritative selection', () => {
     const table = schema.node('docTable', null, [
       schema.node('docTableRow', null, schema.node('docTableCell', null, paragraph('cell'))),
@@ -96,8 +111,9 @@ describe('editable document viewport', () => {
       expect(committed.doc.firstChild).toBe(lead)
     }
     const all = authoritative.apply(authoritative.tr.setSelection(new AllSelection(source)))
-    expect(projectViewportTransaction(viewport, all, local.tr.setNodeAttribute(2, 'rowspan', 2)))
-      .toBeUndefined()
+    expect(
+      projectViewportTransaction(viewport, all, local.tr.setNodeAttribute(2, 'rowspan', 2)),
+    ).toBeUndefined()
   })
 
   it('maps a merged-cell text continuation without changing its table siblings', () => {

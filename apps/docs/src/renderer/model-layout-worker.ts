@@ -273,6 +273,7 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
   async function solveOpening(begin: Begin, items: SourceBlock[], signal: AbortSignal) {
     await ready
     signal.throwIfAborted()
+    performance.mark('open-v2:opening:begin')
     const { settings, sourceFor } = createRevision(begin, items, signal)
     const prefixSettings = { ...settings, endnotes: [] }
     const source = sourceFor(signal)
@@ -284,6 +285,7 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
       if (pages.length < 2 || layout.cuts[0]?.blank) return
       const body = await readModelViewportPage(source, layout, pages[0], init!.mirrorMargins)
       if ('unavailable' in body) return
+      performance.mark('open-v2:opening:done')
       publish(begin, signal, layout, prefixSettings, sourceFor, true, undefined, body)
     } finally {
       source.window.destroy()
@@ -461,11 +463,14 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
         blocks[index] = { ...blocks[index], plan }
       }
       const items = blocks
-      void Promise.resolve(opening)
-        .then(() => solve(begin, items, signal))
-        .catch((e) => {
-          if (!signal.aborted) report(e, begin.revision)
-        })
+      const calculation = begin.settings.openingOnly
+        ? (opening ?? solveOpening(begin, items, signal)).then(() => {
+            if (!signal.aborted) send({ type: 'source-accepted', revision: begin.revision })
+          })
+        : Promise.resolve(opening).then(() => solve(begin, items, signal))
+      void calculation.catch((e) => {
+        if (!signal.aborted) report(e, begin.revision)
+      })
     }
   }
   port.onmessage = ({ data }: MessageEvent<LayoutRequest>) => {
