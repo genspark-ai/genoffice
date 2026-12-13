@@ -7,7 +7,11 @@ import type { EditorView } from '@tiptap/pm/view'
 import { sectionPageCounts } from '../pagination-slices'
 import { alignJoinedParagraphs } from '../pagination-measure'
 import { paginationGapsKey, setPageGaps } from './pagination-gaps'
-import { connectModelLayout, layoutAppearance } from '../model-layout-client'
+import {
+  connectModelLayout,
+  layoutAppearance,
+  type ModelLayoutReservation,
+} from '../model-layout-client'
 import type { ModelLayoutEnvironment } from '../model-layout-environment'
 import {
   sameLocalFlowInputs,
@@ -253,20 +257,25 @@ export async function captureModelOutputBody(
   }
 }
 
-export function startModelViewport(options: ModelViewportOptions) {
+export function startModelViewport(
+  options: ModelViewportOptions,
+  initialLayout?: ModelLayoutReservation,
+) {
   const { host, scroller, owner } = options
   const lifetime = new AbortController()
   const win = host.ownerDocument.defaultView!
-  const connect = () =>
-    options.isolated
-      ? connectModelLayout({
-          environment: options.isolated.environment,
-          appearance: layoutAppearance(host, options.isolated.attributes),
-          fallback: options.fallback,
-          mirrorMargins: options.mirrorMargins,
-        })
-      : undefined
-  let remote = connect()
+  const presentation = (
+    next: ModelViewportOptions,
+    isolated: NonNullable<ModelViewportOptions['isolated']>,
+  ) => ({
+    environment: isolated.environment,
+    appearance: layoutAppearance(host, isolated.attributes),
+    fallback: next.fallback,
+    mirrorMargins: next.mirrorMargins,
+  })
+  const connect = (next: ModelViewportOptions, port?: MessagePort) =>
+    next.isolated ? connectModelLayout(presentation(next, next.isolated), port) : undefined
+  let remote = connect(options, options.isolated ? initialLayout?.take() : undefined)
   let measure = remote ? undefined : measurementHost(host, scroller)
   let foreground = remote ? undefined : measurementHost(host, scroller)
   const canvas = host.ownerDocument.createElement('div')
@@ -317,6 +326,8 @@ export function startModelViewport(options: ModelViewportOptions) {
   let initialPresented = false
   let pending = false
   let scheduled = 0
+  let idlePreparation: number | undefined
+  const failedPreparation = new WeakMap<Publication, Set<number>>()
   let result: Publication | undefined
   let printedPaper:
     | {
@@ -337,7 +348,8 @@ export function startModelViewport(options: ModelViewportOptions) {
     let best: DocsImagePageRect | null = null
     let largest = 0
     for (const [index, mount] of mounts) {
-      if (mount.publication !== publication || mount.body.hidden || !mount.clip) continue
+      if (mount.root.inert || mount.publication !== publication || mount.body.hidden || !mount.clip)
+        continue
       const image = renderedImageBounds(mount.surface.nodeDOM(pos))
       if (!image) continue
       const page = current.pages[index]
@@ -425,8 +437,9 @@ export function startModelViewport(options: ModelViewportOptions) {
     schedule()
   }
 
-  function createMount(index: number): PageMount {
+  function createMount(index: number, inert = false): PageMount {
     const root = host.ownerDocument.createElement('div')
+    root.inert = inert
     root.style.cssText =
       'position:absolute;background:var(--page-bg,var(--docs-paper));overflow:clip'
     const body = host.ownerDocument.createElement('div')
@@ -495,7 +508,7 @@ export function startModelViewport(options: ModelViewportOptions) {
       isCurrent: (packet) =>
         !disposed && packet.revision === revision && packet.publication === publication,
     })
-    if (active === undefined || active === index) {
+    if (!inert && (active === undefined || active === index)) {
       active = index
       surface.activate()
     }
@@ -524,6 +537,16 @@ export function startModelViewport(options: ModelViewportOptions) {
     return { scale, visible }
   }
 
+  /** Retain the preceding paper and prepare the following two in idle time.
+   * They share the normal page surface and are retired with the publication. */
+  function neighboringPages(current: Publication, visible: ReadonlySet<number>) {
+    const first = Math.min(...visible)
+    const last = Math.max(...visible)
+    return [last + 1, last + 2, first - 1].filter(
+      (index) => index >= 0 && index < current.pages.length,
+    )
+  }
+
   function demandCurrentLayout(extent: Publication, doc: EditorState['doc']) {
     // A published extent remains useful for locating the scroll request
     // after its reader stops. Do not materialize stale page contents from it.
@@ -531,13 +554,13 @@ export function startModelViewport(options: ModelViewportOptions) {
     // unresolved navigation or an unmounted requested page needs the solver.
     if (!completeLayout || foregroundOutputs) return
     const explicit = navigation?.document === doc || endDemand?.doc === doc
-    if (!explicit && ![...viewportWindow(extent).visible].some((index) => !mounts.has(index)))
-      return
+    const mounted = (index: number) => (mounts.get(index)?.publication ?? -1) >= 0
+    if (!explicit && [...viewportWindow(extent).visible].every(mounted)) return
     win.clearTimeout(editTimer)
     void completeLayout()
   }
 
-  async function paint() {
+  async function paint(preparation?: { layout: Publication; index: number }) {
     if (painting || disposed || !result) return
     painting = true
     let attempted: Publication | undefined
@@ -545,7 +568,7 @@ export function startModelViewport(options: ModelViewportOptions) {
       do {
         pending = false
         const current: Publication | undefined = result
-        if (!current) break
+        if (!current || (preparation && preparation.layout !== current)) break
         const document = owner.read().state.doc
         if (current.signal.aborted || current.layout.document !== document) {
           demandCurrentLayout(current, document)
@@ -586,20 +609,27 @@ export function startModelViewport(options: ModelViewportOptions) {
         }
         const { scale, visible } = viewportWindow(current)
         if (scale <= 0) break
+        const adjacent = neighboringPages(current, visible)
+        const resident = new Set([...visible, ...adjacent])
         for (const [i, mount] of mounts) {
           // Wheel scrolling preserves the caret and pending keyboard input, even
           // when the paragraph is outside the viewport. Only one root owns focus.
-          if (visible.has(i) || mount.surface.view?.composing || mount.surface.view?.hasFocus())
+          const ownsInput = mount.surface.view?.composing || mount.surface.view?.hasFocus()
+          if (resident.has(i) || ownsInput) {
+            mount.root.inert = !visible.has(i) && !ownsInput
             continue
+          }
           removePage(mount)
           mounts.delete(i)
           if (active === i) active = undefined
         }
-        for (const i of visible) {
+        const demand = preparation ? [preparation.index] : visible
+        for (const i of demand) {
           const page = current.pages[i]
-          const mount = mounts.get(i) ?? createMount(i)
+          const mount = mounts.get(i) ?? createMount(i, !visible.has(i))
           mounts.set(i, mount)
-          if (active === undefined) {
+          mount.root.inert = !visible.has(i)
+          if (active === undefined && !preparation) {
             active = i
             mount.surface.activate()
           }
@@ -632,10 +662,19 @@ export function startModelViewport(options: ModelViewportOptions) {
             disposed ||
             current !== result ||
             pagePublication !== publication ||
-            current.signal.aborted
+            current.signal.aborted ||
+            (preparation && pending)
           )
             break
           if ('unavailable' in body) {
+            if (preparation) {
+              let failed = failedPreparation.get(current)
+              if (!failed) failedPreparation.set(current, (failed = new Set()))
+              failed.add(i)
+              removePage(mount)
+              mounts.delete(i)
+              continue
+            }
             if (options.onUnavailable) {
               options.onUnavailable(
                 i,
@@ -760,9 +799,13 @@ export function startModelViewport(options: ModelViewportOptions) {
             }
           }
         }
-      } while (pending)
+      } while (pending && !preparation)
     } catch (error) {
-      if (!disposed && !(error instanceof DOMException && error.name === 'AbortError'))
+      if (preparation) {
+        let failed = failedPreparation.get(preparation.layout)
+        if (!failed) failedPreparation.set(preparation.layout, (failed = new Set()))
+        failed.add(preparation.index)
+      } else if (!disposed && !(error instanceof DOMException && error.name === 'AbortError'))
         options.onError(error)
     } finally {
       painting = false
@@ -774,9 +817,41 @@ export function startModelViewport(options: ModelViewportOptions) {
       if (pending) {
         if (result?.onPresented) void paint()
         else schedule()
-      }
+      } else prepareAdjacentPage()
     }
   }
+
+  function prepareAdjacentPage() {
+    const current = result
+    if (
+      !current ||
+      current.partial ||
+      current.signal.aborted ||
+      navigation ||
+      foregroundOutputs ||
+      idlePreparation !== undefined ||
+      disposed ||
+      !win.requestIdleCallback
+    )
+      return
+    const remaining = () => {
+      const { visible } = viewportWindow(current)
+      if (!visible.size) return
+      return neighboringPages(current, visible).find(
+        (index) =>
+          mounts.get(index)?.publication !== publication &&
+          !failedPreparation.get(current)?.has(index),
+      )
+    }
+    if (remaining() === undefined) return
+    idlePreparation = win.requestIdleCallback(() => {
+      idlePreparation = undefined
+      if (disposed || current !== result || current.signal.aborted || pending || painting) return
+      const index = remaining()
+      if (index !== undefined) void paint({ layout: current, index })
+    })
+  }
+
   function schedule() {
     pending = true
     if (!scheduled)
@@ -856,6 +931,7 @@ export function startModelViewport(options: ModelViewportOptions) {
         partial: boolean,
         remotePublication?: number,
         prepared?: PreparedModelWindow,
+        firstPage?: WireLayout['firstPage'],
       ) => {
         signal.throwIfAborted()
         if (disposed || run !== generation) return
@@ -881,6 +957,7 @@ export function startModelViewport(options: ModelViewportOptions) {
           sectionCounts: samePaper?.sectionCounts ?? sectionPageCounts(layout.slices),
           settings,
           readPage: async (index) => {
+            if (index === 0 && firstPage) return firstPage
             if (remote && remotePublication !== undefined)
               return remote.page(snapshot.revision, remotePublication, index)
             if (prepared && !prepared.mounted.view.isDestroyed) {
@@ -930,8 +1007,14 @@ export function startModelViewport(options: ModelViewportOptions) {
           snapshot.revision,
           !result || result.partial,
           signal,
-          (geometry, partial, id) =>
-            publish({ ...geometry, document: snapshot.state.doc }, partial, id),
+          ({ firstPage, ...geometry }, partial, id) =>
+            publish(
+              { ...geometry, document: snapshot.state.doc },
+              partial,
+              id,
+              undefined,
+              firstPage,
+            ),
         )
         return
       }
@@ -1061,11 +1144,15 @@ export function startModelViewport(options: ModelViewportOptions) {
     // A style or section change invalidates layout, while the live editing
     // surfaces still own the native caret, IME and keyboard focus.
     controller?.abort()
-    remote?.destroy()
+    const reusedRuntime =
+      !force && next.isolated && remote?.configureBeforeReady(presentation(next, next.isolated))
+    if (!reusedRuntime) {
+      remote?.destroy()
+      remote = connect(next)
+    }
     measure?.root.remove()
     foreground?.root.remove()
     options = next
-    remote = connect()
     measure = remote ? undefined : measurementHost(host, scroller)
     foreground = remote ? undefined : measurementHost(host, scroller)
     seed = undefined
@@ -1237,6 +1324,7 @@ export function startModelViewport(options: ModelViewportOptions) {
       resize.disconnect()
       scroller.removeEventListener('scroll', onScroll)
       win.cancelAnimationFrame(scheduled)
+      if (idlePreparation !== undefined) win.cancelIdleCallback(idlePreparation)
       win.clearTimeout(editTimer)
       for (const mount of mounts.values()) removePage(mount)
       mounts.clear()

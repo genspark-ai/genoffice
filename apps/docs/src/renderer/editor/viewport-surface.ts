@@ -1098,10 +1098,20 @@ export function createViewportSurface(
           event.shiftKey,
         )
         if (target) return moveSelection(target.selection, target.caretX)
-        const horizontalHandoff = current.naturalFlow && (arrow === 'left' || arrow === 'right')
-        if (event.shiftKey && (clipped || horizontalHandoff)) {
+        const horizontal = arrow === 'left' || arrow === 'right'
+        const horizontalText = horizontal && source.state.selection instanceof TextSelection
+        if (event.shiftKey && (clipped || horizontalText || (horizontal && current.naturalFlow))) {
           const extended = extendViewportArrow(editor, current.editing, source.state, arrow)
-          if (extended) return moveSelection(extended)
+          if (extended) {
+            if (clipped || current.naturalFlow) return moveSelection(extended)
+            const local = localSelection(extended, current.editing)
+            if (!local) return moveSelection(extended)
+            // Commit while handling the key. Focus reconciliation can restore
+            // the previous selection before the browser delivers selectionchange.
+            nativeArrow = { selection: source.state.selection, extend: true }
+            editor.dispatch(editor.state.tr.setSelection(local))
+            return true
+          }
         }
         nativeArrow = { selection: source.state.selection, extend: event.shiftKey }
       }

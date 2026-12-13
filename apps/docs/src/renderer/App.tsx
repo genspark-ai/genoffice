@@ -74,6 +74,7 @@ import { createModelMeasureWindow } from './editor/model-measure-window'
 import { withoutScreenTypography, type HtmlFlowFactory } from './editor/model-html-typography'
 import { createModelMeasurePreparation } from './editor/model-measure-presentation'
 import { modelLayoutEnvironment } from './model-layout-environment'
+import { reserveModelLayoutPort, type ModelLayoutReservation } from './model-layout-client'
 import { modelPageStories, storyFloatImages } from './editor/model-viewport-stories'
 import {
   captureModelOutputBody,
@@ -1443,8 +1444,10 @@ export function App({
   const [authoredBody, setAuthoredBody] = useState<{
     owner: AuthoredDocument
     native: boolean
+    initialLayout?: ModelLayoutReservation
   } | null>(null)
   const openedOwner = authoredBody?.owner
+  const initialLayout = authoredBody?.initialLayout
   const modelOwner = authoredBody && !authoredBody.native ? authoredBody.owner : null
   const [modelPending, setModelPending] = useState(false)
   const [modelViewportEnabled] = useState(() => {
@@ -1712,6 +1715,7 @@ export function App({
   })
   const editor = openedOwner?.editor ?? nativeEditor
   useEffect(() => () => openedOwner?.destroy(), [openedOwner])
+  useEffect(() => () => initialLayout?.destroy(), [initialLayout])
   const liveOwner = useRef(openedOwner)
   liveOwner.current = openedOwner
   const nativeHandoff = useRef<{
@@ -2606,6 +2610,8 @@ export function App({
     getHtmlFlow: () => htmlFlow.current,
     captureOutputBody,
     commitDocumentState: (operation) => flushSync(operation),
+    reserveInitialLayout:
+      !embedded && modelViewportEnabled !== '1' ? reserveModelLayoutPort : undefined,
     canPrepareBody: (parsed, tier) =>
       (!!modelViewportEnabled || tier === 'lite') &&
       !parsed.footnotes.length &&
@@ -2615,7 +2621,7 @@ export function App({
         (part) => sectionColumns(part) === 1 && !sectionVertical(part.settings),
       ),
     prepareBody: nativeEditor
-      ? ({ source, configure, signal }) => {
+      ? ({ source, configure, signal, layout }) => {
           signal.throwIfAborted()
           const owner = new AuthoredEditor(editorExtensions)
           try {
@@ -2649,7 +2655,7 @@ export function App({
                 }
                 setModelPending(true)
                 setPageInfo({ current: 1, total: 1 })
-                setAuthoredBody({ owner: body, native: false })
+                setAuthoredBody({ owner: body, native: false, initialLayout: layout })
               },
               discard: () => owner.destroy(),
             }
@@ -4669,12 +4675,13 @@ export function App({
         pageLayoutRef.current = null
         setModelPending(true)
       }
-    } else modelSession.current = startModelViewport(options)
+    } else modelSession.current = startModelViewport(options, initialLayout)
     scroller.addEventListener('scroll', locate, { passive: true })
     return () => scroller.removeEventListener('scroll', locate)
   }, [
     modelPresentation,
     modelOwner,
+    initialLayout,
     editor,
     showNativeBody,
     embedded,
@@ -5241,21 +5248,21 @@ export function App({
       const measureAndSlice = () => {
         const t0 = performance.now()
         const { blocks, totalHeight, floats } = measureBlocks(
-            pm,
-            pm.getBoundingClientRect().top + mTopPx * factor,
-            factor,
-            planOf,
-            true,
-            floatCarriesOf(editor.state),
-          )
+          pm,
+          pm.getBoundingClientRect().top + mTopPx * factor,
+          factor,
+          planOf,
+          true,
+          floatCarriesOf(editor.state),
+        )
         if (hasVertical)
           for (const b of blocks) if (b.el && !b.floated) b.inlineExtraPx = blockInlineExtraPx(b.el)
         planDiff = planOf
-            ? [
-                ...shadowPlanDiff(planOf, blocks, blockMetaOf),
-                ...obstaclePlanDiffs(obstacleShadow.diffs, blocks, planOf),
-              ]
-            : []
+          ? [
+              ...shadowPlanDiff(planOf, blocks, blockMetaOf),
+              ...obstaclePlanDiffs(obstacleShadow.diffs, blocks, planOf),
+            ]
+          : []
         carriedSamples += carryStreamedSamples(blocks, lastBlocks, {
           pending: isPhasedContentPending(),
           dirty,

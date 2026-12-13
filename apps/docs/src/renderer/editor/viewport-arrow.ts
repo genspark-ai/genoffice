@@ -67,9 +67,8 @@ export function caretOnLine(view: EditorView, x: number) {
   return best
 }
 
-/** Commit Shift+arrow on the keydown when the page owns only the moving end
- * or temporarily hosts the destination caret. The old page's selectionchange
- * may arrive after focus has transferred to the destination sheet. */
+/** Resolve a visual Shift+arrow movement while the editing host owns the caret.
+ * The caller commits the source selection before a deferred selectionchange. */
 export function extendViewportArrow(
   view: EditorView,
   editing: EditingViewport,

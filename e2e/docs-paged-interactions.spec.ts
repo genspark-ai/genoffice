@@ -139,6 +139,50 @@ test('arrows move and extend the selection across an authored page break', async
   })
 })
 
+test('horizontal extension commits while the destination paper is reconciling focus', async () => {
+  await withSdkDocument(await documentWithPageBreaks(), async (page) => {
+    const end = await textPoint(page, 'Before break', true)
+    await page.mouse.click(end.x, end.y)
+    await expect
+      .poll(() => selection(page))
+      .toMatchObject({ paragraph: 'Before break', offset: 12 })
+
+    const origin = await page.evaluateHandle(() => document.activeElement)
+    await page.keyboard.press('ArrowRight')
+    await page.waitForFunction(
+      (previous) =>
+        document.activeElement !== previous &&
+        document.activeElement?.textContent?.includes('After break'),
+      origin,
+    )
+    await origin.dispose()
+
+    // A focus reconciliation can run before the browser delivers selectionchange.
+    // Hold that event while sending the real key to verify the owner gets the selection.
+    const release = await page.evaluateHandle(() => {
+      const controller = new AbortController()
+      document.addEventListener('selectionchange', (event) => event.stopImmediatePropagation(), {
+        capture: true,
+        signal: controller.signal,
+      })
+      return controller
+    })
+    try {
+      await page.keyboard.press('Shift+ArrowRight')
+      expect(await selection(page)).toMatchObject({
+        paragraph: 'After break',
+        offset: 1,
+        text: 'A',
+      })
+      await page.keyboard.press('Shift+ArrowLeft')
+      expect(await selection(page)).toMatchObject({ paragraph: 'After break', offset: 0, text: '' })
+    } finally {
+      await release.evaluate((controller) => controller.abort())
+      await release.dispose()
+    }
+  })
+})
+
 test('Go To line 1 places the caret at the start of the paged document', async () => {
   await withSdkDocument(await documentWithPageBreaks(), async (page) => {
     const end = await textPoint(page, 'Before break')
