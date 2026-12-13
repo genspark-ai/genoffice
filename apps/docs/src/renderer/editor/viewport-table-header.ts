@@ -1,4 +1,3 @@
-import { displayedCanvasScale } from '../canvas-scale'
 import type { LayoutBox } from './viewport-fragments'
 
 const dynamicContent =
@@ -11,50 +10,10 @@ export interface ViewportTableHeaderCopy {
   destroy(): void
 }
 
-/** Preserve the measured grid and the neighboring row for collapsed borders.
- * The replica owns header ink only. Its body need not extend to the last page. */
-function projectHeader(source: HTMLTableElement) {
-  if (source.tBodies.length !== 1 || source.tHead || source.tFoot) return
-  const grid = source.querySelector(':scope > colgroup')
-  if (!grid?.children.length || getComputedStyle(source).tableLayout !== 'fixed') return
-  const rows = Array.from(source.tBodies[0].rows)
-  const firstBody = rows.findIndex((row) => row.dataset.repeatHeader !== '1')
-  // Retain the first body row as border context for the last repeated row.
-  if (firstBody < 1 || firstBody + 1 >= rows.length) return
-  const leading = rows.slice(0, firstBody + 1)
-  if (
-    leading.some((row, i) =>
-      Array.from(row.cells).some((cell) => !cell.rowSpan || cell.rowSpan + i > leading.length),
-    )
-  )
-    return
-  const columns = Array.from(grid.children)
-  const scale = displayedCanvasScale(source.closest('.doc-zoom'))
-  const widths = columns.map((col) => col.getBoundingClientRect().width / scale)
-  if (widths.some((width) => !(width > 0))) return
-  const heights = leading.map((row) => row.getBoundingClientRect().height / scale)
-  if (heights.some((height) => !(height > 0))) return
-  const table = source.cloneNode(false) as HTMLTableElement
-  const tableGrid = grid.cloneNode(true) as HTMLElement
-  widths.forEach((width, i) => {
-    const col = tableGrid.children[i] as HTMLElement
-    col.style.setProperty('width', `${width}px`, 'important')
-  })
-  const tbody = source.tBodies[0].cloneNode(false) as HTMLTableSectionElement
-  function cloneRow(row: HTMLTableRowElement, index: number) {
-    const clone = row.cloneNode(true) as HTMLTableRowElement
-    clone.style.setProperty('height', `${heights[index]}px`, 'important')
-    return clone
-  }
-  leading.forEach((row, index) => tbody.append(cloneRow(row, index)))
-  table.style.setProperty('height', 'auto', 'important')
-  table.append(tableGrid, tbody)
-  return { table, leading, widths, columns, heights, scale, cloneRow }
-}
-
 /**
- * An inert header shares the editable table's measured grid. Tables whose
- * widths or row spans depend on the full body retain their native context.
+ * A repeated header is inert, so a plain native table needs no second
+ * EditorView. Copy the already rendered table, keeping its grid and body
+ * rows because they can determine the header's widths and borders.
  */
 export function copyViewportTableHeader(
   view: HTMLElement,
@@ -76,9 +35,7 @@ export function copyViewportTableHeader(
   paper.classList.remove('ProseMirror-focused')
   paper.setAttribute('contenteditable', 'false')
   paper.removeAttribute('tabindex')
-  const source = table as HTMLTableElement
-  const projection = projectHeader(source)
-  const replica = projection?.table ?? (source.cloneNode(true) as HTMLTableElement)
+  const replica = table.cloneNode(true) as HTMLTableElement
   replica.style.setProperty('top', `${box.top - canvas.top}px`, 'important')
   replica.style.setProperty('left', `${box.left - canvas.left}px`, 'important')
   paper.append(replica)
@@ -87,6 +44,7 @@ export function copyViewportTableHeader(
   root.style.cssText = 'position:relative;isolation:isolate;margin-inline:auto'
   root.style.width = `${canvas.width}px`
   root.append(paper)
+  const source = table as HTMLTableElement
   const dirty = new Set<HTMLTableRowElement>()
   let changedGrid = false
   const record = (mutations: MutationRecord[]) => {
@@ -118,35 +76,12 @@ export function copyViewportTableHeader(
         return false
       record(observer.takeRecords())
       if (changedGrid) return false
-      if (
-        projection &&
-        dirty.size &&
-        (projection.leading.some(
-          (row, i) =>
-            source.rows[i] !== row ||
-            Math.abs(
-              row.getBoundingClientRect().height / projection.scale - projection.heights[i],
-            ) > 0.05 ||
-            Array.from(row.cells).some(
-              (cell) => !cell.rowSpan || cell.rowSpan + i > projection.leading.length,
-            ),
-        ) ||
-          projection.columns.some(
-            (col, i) =>
-              Math.abs(
-                col.getBoundingClientRect().width / projection.scale - projection.widths[i],
-              ) > 0.05,
-          ))
-      )
-        return false
-      for (const row of dirty) {
+      for (const row of dirty)
         if (row.rowIndex < 0 || row.matches('[id]') || row.querySelector(dynamicContent))
           return false
-      }
-      for (const row of dirty) {
-        const copy = replica.rows[row.rowIndex]
-        if (copy) copy.replaceWith(projection?.cloneRow(row, row.rowIndex) ?? row.cloneNode(true))
-      }
+      // Editable ProseMirror DOM already identifies which rows actually
+      // changed. Keep the established grid and all other rows in place.
+      for (const row of dirty) replica.rows[row.rowIndex].replaceWith(row.cloneNode(true))
       dirty.clear()
       return true
     },

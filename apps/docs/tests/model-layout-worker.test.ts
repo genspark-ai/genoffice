@@ -14,7 +14,6 @@ import { measureBlocks } from '../src/renderer/pagination-measure'
 import { modelLayoutEnvironment } from '../src/renderer/model-layout-environment'
 import * as pagination from '../src/renderer/pagination-model-layout'
 import { runModelLayoutPort } from '../src/renderer/model-layout-worker'
-import { INITIAL_LAYOUT_BLOCKS } from '../src/renderer/model-layout-protocol'
 import type {
   LayoutRequest,
   LayoutResponse,
@@ -85,11 +84,7 @@ it('publishes cloned geometry through a port, discards canceled splices, and rea
   const para = (text: string) => ({
     node: { type: 'docParagraph', content: [{ type: 'text', text }] },
   })
-  const begin = (
-    revision: number,
-    from: number,
-    remove: number,
-  ): Extract<LayoutRequest, { type: 'begin' }> => ({
+  const begin = (revision: number, from: number, remove: number): LayoutRequest => ({
     type: 'begin',
     revision,
     from,
@@ -221,22 +216,6 @@ it('publishes cloned geometry through a port, discards canceled splices, and rea
       createState.mockRestore()
       paginate.mockRestore()
     }
-    send({ ...begin(11, 0, 3), prefix: true })
-    send({
-      type: 'append',
-      revision: 11,
-      blocks: Array.from({ length: INITIAL_LAYOUT_BLOCKS }, (_, i) => para(`prefix ${i}`)),
-    })
-    const initial = await next('layout', 11)
-    expect(initial.partial).toBe(true)
-    expect(initial.layout.firstPage?.content.blocks[0]?.from).toBe(0)
-    expect(initial.layout).not.toHaveProperty('paint')
-    send({ type: 'append', revision: 11, blocks: [para('tail kept')] })
-    send({ type: 'solve', revision: 11 })
-    await vi.waitFor(() => {
-      const complete = replies.find((r) => r.type === 'layout' && r.revision === 11 && !r.partial)
-      expect(complete).toMatchObject({ layout: { blocks: { length: INITIAL_LAYOUT_BLOCKS + 1 } } })
-    })
     send({ type: 'close' })
     await vi.waitFor(() => expect(dispose).toHaveBeenCalledOnce())
   } finally {

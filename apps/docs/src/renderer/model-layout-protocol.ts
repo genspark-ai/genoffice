@@ -69,15 +69,8 @@ export type LayoutRequest =
       active?: number
     }
   | { type: 'close' }
-export const INITIAL_LAYOUT_BLOCKS = 32
-
-export type WireLayout = Omit<
-  Awaited<ReturnType<typeof paginateModelDocument>>,
-  'document' | 'paint'
-> & {
+export type WireLayout = Omit<Awaited<ReturnType<typeof paginateModelDocument>>, 'document'> & {
   keyboardBoundaries?: DocumentKeyboardBoundaries
-  /** The first closed page can arrive with the initial publication. */
-  firstPage?: ModelViewportBody
 }
 export type LayoutResponse =
   | { type: 'ready' }

@@ -11,15 +11,13 @@ import { createModelMeasureWindow } from './editor/model-measure-window'
 import { modelViewportPages, readModelViewportPage } from './editor/model-viewport-layout'
 import { locateModelViewportTarget } from './editor/model-viewport-navigation'
 import { configureLayoutEnvironment } from './model-layout-environment'
-import {
-  INITIAL_LAYOUT_BLOCKS,
-  type LayoutAncestor,
-  type LayoutAppearance,
-  type LayoutInputBlock,
-  type LayoutRequest,
-  type LayoutResponse,
-  type WireLayout,
-  type WirePageSettings,
+import type {
+  LayoutAncestor,
+  LayoutAppearance,
+  LayoutInputBlock,
+  LayoutRequest,
+  LayoutResponse,
+  WirePageSettings,
 } from './model-layout-protocol'
 import type { ModelFlowSource } from './pagination-model'
 import { sameLayoutValue, type ModelLayoutSeed } from './pagination-model-edit'
@@ -112,25 +110,8 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
   let host: HTMLElement
   let ready: Promise<void> | undefined
   let blocks: SourceBlock[] = []
-  let pending:
-    | {
-        begin: Begin
-        inserted: SourceBlock[]
-        opening?: Promise<void>
-      }
-    | undefined
+  let pending: { begin: Begin; inserted: SourceBlock[] } | undefined
   let run: AbortController | undefined
-  const lifetime = new AbortController()
-  let fontEpoch = 0
-  for (const event of ['loadingdone', 'loadingerror'])
-    document.fonts?.addEventListener(
-      event,
-      () => {
-        fontEpoch++
-      },
-      { signal: lifetime.signal },
-    )
-  let publishedPages = 0
   let revision = -1,
     publication = 0,
     closed = false
@@ -141,7 +122,6 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
     items: SourceBlock[]
     layout: Layout
     keyboardBoundaries: DocumentKeyboardBoundaries
-    fontEpoch: number
     natural?: ModelLayoutSeed
   }[] = []
   let active:
@@ -149,7 +129,6 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
         id: number
         layout: Layout
         pages: ReturnType<typeof modelViewportPages>
-        fontEpoch: number
         reader: () => ModelFlowSource
       }
     | undefined
@@ -160,12 +139,10 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
     run = undefined
     pending = undefined
     active = undefined
-    publishedPages = 0
   }
   function close() {
     if (closed) return
     closed = true
-    lifetime.abort()
     cancel()
     editor.destroy()
     port.close()
@@ -182,7 +159,10 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
       })
   }
 
-  function createRevision(begin: Begin, items: SourceBlock[], signal: AbortSignal) {
+  async function solve(begin: Begin, items: SourceBlock[], controller: AbortController) {
+    await ready
+    const { signal } = controller
+    signal.throwIfAborted()
     const environment = init!.environment,
       settings = pageSettings(begin.settings)
     const doc = editor.schema.topNodeType.createChecked(
@@ -232,95 +212,60 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
         }),
       }
     }
-    return { doc, settings, sourceFor }
-  }
-
-  function publish(
-    begin: Begin,
-    signal: AbortSignal,
-    layout: Layout,
-    settings: ModelPageSettings,
-    sourceFor: (signal: AbortSignal) => ModelFlowSource,
-    partial: boolean,
-    keyboardBoundaries?: DocumentKeyboardBoundaries,
-    firstPage?: WireLayout['firstPage'],
-  ) {
-    signal.throwIfAborted()
-    const pages = modelViewportPages(layout, settings, init!.fallback)
-    if (partial) pages.pop()
-    if (partial && pages.length <= publishedPages) return
-    publishedPages = pages.length
+    // Multiple prefix publications can share one index of this revision's
+    // projected decorations. Page/locate requests use this distinct view in order.
     let reader: ModelFlowSource | undefined
-    active = {
-      id: ++publication,
-      layout,
-      pages,
-      fontEpoch,
-      reader: () => (reader ??= sourceFor(signal)),
-    }
-    // The worker owns reusable paint. Only page data requested by the viewport crosses the port.
-    const { document: _doc, out, paint: _paint, ...geometry } = layout
-    const { lineRequests: _requests, ...output } = out
-    send({
-      type: 'layout',
-      revision: begin.revision,
-      publication,
-      partial,
-      layout: { ...geometry, out: output, keyboardBoundaries, firstPage },
-    })
-  }
-
-  async function solveOpening(begin: Begin, items: SourceBlock[], signal: AbortSignal) {
-    await ready
-    signal.throwIfAborted()
-    const { settings, sourceFor } = createRevision(begin, items, signal)
-    const prefixSettings = { ...settings, endnotes: [] }
-    const source = sourceFor(signal)
-    try {
-      const layout = await paginateModelDocument(source, prefixSettings, undefined, undefined, {
-        retainPaint: true,
+    let publishedPages = 0
+    function publish(
+      layout: Layout,
+      partial: boolean,
+      keyboardBoundaries?: DocumentKeyboardBoundaries,
+    ) {
+      signal.throwIfAborted()
+      const pages = modelViewportPages(layout, settings, init!.fallback)
+      if (partial) pages.pop()
+      if (partial && pages.length <= publishedPages) return
+      publishedPages = pages.length
+      active = {
+        id: ++publication,
+        layout,
+        pages,
+        reader: () => (reader ??= sourceFor(signal)),
+      }
+      const { document: _doc, out, ...geometry } = layout
+      const { lineRequests: _requests, ...output } = out
+      send({
+        type: 'layout',
+        revision: begin.revision,
+        publication,
+        partial,
+        layout: { ...geometry, out: output, keyboardBoundaries },
       })
-      const pages = modelViewportPages(layout, prefixSettings, init!.fallback)
-      if (pages.length < 2 || layout.cuts[0]?.blank) return
-      const body = await readModelViewportPage(source, layout, pages[0], init!.mirrorMargins)
-      if ('unavailable' in body) return
-      publish(begin, signal, layout, prefixSettings, sourceFor, true, undefined, body)
-    } finally {
-      source.window.destroy()
     }
-  }
-
-  async function solve(begin: Begin, items: SourceBlock[], signal: AbortSignal) {
-    await ready
-    signal.throwIfAborted()
-    const { doc, settings, sourceFor } = createRevision(begin, items, signal)
     const hit = completed.findIndex(
-      (entry) =>
-        entry.fontEpoch === fontEpoch &&
-        sameLayoutSettings(entry.begin, begin) &&
-        sameSourceBlocks(entry.items, items),
+      (entry) => sameLayoutSettings(entry.begin, begin) && sameSourceBlocks(entry.items, items),
     )
     if (hit >= 0) {
       const [entry] = completed.splice(hit, 1)
       completed.unshift(entry)
-      publish(
-        begin,
-        signal,
-        { ...entry.layout, document: doc },
-        settings,
-        sourceFor,
-        false,
-        entry.keyboardBoundaries,
-      )
+      publish({ ...entry.layout, document: doc }, false, entry.keyboardBoundaries)
       return
     }
     const source = sourceFor(signal)
     try {
+      if (begin.prefix && doc.childCount > 64) {
+        let end = 0
+        for (let i = 0; i < 32; i++) end += doc.child(i).nodeSize
+        const prefix = await paginateModelDocument(
+          { ...source, doc: doc.cut(0, end) },
+          { ...settings, endnotes: [] },
+        )
+        publish({ ...prefix, document: doc }, true)
+      }
       const previous = completed[0]
       // An unedited node can receive different contextual spacing or note metadata.
       const compatible =
         previous &&
-        previous.fontEpoch === fontEpoch &&
         sameLayoutSettings(previous.begin, begin) &&
         previous.items.length === items.length &&
         previous.items.every(
@@ -339,18 +284,15 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
             if (!signal.aborted) natural = next
           },
         },
-        begin.prefix
-          ? (layout) => publish(begin, signal, layout, settings, sourceFor, true)
-          : undefined,
-        { retainPaint: true },
+        begin.prefix ? (layout) => publish(layout, true) : undefined,
       )
       const keyboardBoundaries = await measureLayoutKeyboardBoundaries(
         { ...source, rowFills: complete.rowFills },
         complete,
         settings,
       )
-      publish(begin, signal, complete, settings, sourceFor, false, keyboardBoundaries)
-      completed.unshift({ begin, items, layout: complete, natural, keyboardBoundaries, fontEpoch })
+      publish(complete, false, keyboardBoundaries)
+      completed.unshift({ begin, items, layout: complete, natural, keyboardBoundaries })
       if (completed.length > 2) completed.pop()
     } finally {
       source.window.destroy()
@@ -366,14 +308,7 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
     if (message.type === 'page') {
       const page = pages[message.index]
       if (!page) throw new RangeError('Unknown document page')
-      const body = await readModelViewportPage(
-        reader,
-        layout,
-        page,
-        init!.mirrorMargins,
-        undefined,
-        current.fontEpoch === fontEpoch && document.fonts?.status !== 'loading',
-      )
+      const body = await readModelViewportPage(reader, layout, page, init!.mirrorMargins)
       reader.signal.throwIfAborted()
       send({ ...message, body })
     } else {
@@ -416,7 +351,6 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
       )
         throw new RangeError('Invalid source block interval')
       pending = { begin: message, inserted: [] }
-      run = new AbortController()
       return
     }
     if (message.type === 'page' || message.type === 'locate') {
@@ -430,29 +364,12 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
       cancel()
       return
     }
-    if (!pending || !run) throw new Error('Missing source block interval')
-    const { signal } = run
+    if (!pending) throw new Error('Missing source block interval')
     if (message.type === 'append') {
       for (const { node, ...props } of message.blocks)
         pending.inserted.push({ ...props, node: editor.schema.nodeFromJSON(node) })
-      const { begin, inserted } = pending
-      if (
-        begin.prefix &&
-        begin.from === 0 &&
-        !pending.opening &&
-        inserted.length >= INITIAL_LAYOUT_BLOCKS
-      ) {
-        // Only closed pages are published from a prefix. The same revision continues streaming.
-        pending.opening = solveOpening(
-          begin,
-          inserted.slice(0, INITIAL_LAYOUT_BLOCKS),
-          signal,
-        ).catch(() => {
-          /* The full solve below remains authoritative. */
-        })
-      }
     } else {
-      const { begin, inserted, opening } = pending
+      const { begin, inserted } = pending
       pending = undefined
       blocks = blocks.slice(0, begin.from).concat(inserted, blocks.slice(begin.from + begin.remove))
       if (message.following) {
@@ -460,12 +377,11 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
         if (!blocks[index]) throw new RangeError('Unknown following layout block')
         blocks[index] = { ...blocks[index], plan }
       }
-      const items = blocks
-      void Promise.resolve(opening)
-        .then(() => solve(begin, items, signal))
-        .catch((e) => {
-          if (!signal.aborted) report(e, begin.revision)
-        })
+      const controller = new AbortController()
+      run = controller
+      void solve(begin, blocks, controller).catch((e) => {
+        if (!controller.signal.aborted) report(e, begin.revision)
+      })
     }
   }
   port.onmessage = ({ data }: MessageEvent<LayoutRequest>) => {

@@ -16,7 +16,6 @@ import { commentEndpoints } from './editor/comment-endpoints'
 import { mountedDocumentPresentation } from './editor/document-presentation'
 import { AuthoredEditor } from './editor/authored-document'
 import type { CapturedOutputBody } from './editor/model-viewport-session'
-import type { ModelLayoutReservation } from './model-layout-client'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { history } from '@tiptap/pm/history'
 import { modelTextOf, type RedactableNode } from './ai/redact-view'
@@ -169,13 +168,11 @@ function setFileStatus(ctx: FileActionContext, message: LocalizedStatus) {
 
 export interface FileActionContext {
   beforeDocumentReplace?(prepared?: boolean): Editor | void
-  reserveInitialLayout?(): ModelLayoutReservation
   canPrepareBody?(parsed: ParsedDocFull, tier: OpenTier): boolean
   prepareBody?(input: {
     source: PmNode
     parsed: ParsedDocFull
     signal: AbortSignal
-    layout?: ModelLayoutReservation
     configure(editor: Editor): void
   }): PreparedBody | null | Promise<PreparedBody | null>
   /** Publish a replacement or saved baseline and its authored stores before lifecycle completion. */
@@ -681,7 +678,6 @@ export async function loadFile(
     return 'password'
   }
   let preparation: AbortController | undefined
-  let layout: ModelLayoutReservation | undefined
   let finishResourceChange: ReturnType<typeof changeDocumentResources> | undefined
   let committed = false
   let body: PreparedBody | null = null
@@ -717,14 +713,6 @@ export async function loadFile(
     cancelGroupedPrint()
     while (activePrintCapture()) await activePrintCapture()
     if (!currentOpen()) return 'superseded'
-    const prepareAuthoredBody =
-      ctx.prepareBody &&
-      tier !== 'readOnly' &&
-      !result.hosted?.readOnly &&
-      !parsed.protection?.enforced &&
-      !parsed.writeProtection?.hash &&
-      (ctx.canPrepareBody?.(parsed, tier) ?? true)
-    if (prepareAuthoredBody && !ctx.doc) layout = ctx.reserveInitialLayout?.()
     finishResourceChange = changeDocumentResources(ctx)
     setLazyMediaHashes(parsed.extras.lazyMediaHashes)
     // before setContent: blockAttrs/marks bake fontTable-driven factors and chains into the DOM
@@ -736,7 +724,14 @@ export async function loadFile(
     await loadBundledStandIns(docFonts)
     if (!currentOpen()) return 'superseded'
     let source: PmNode | undefined
-    if (prepareAuthoredBody && ctx.prepareBody) {
+    if (
+      ctx.prepareBody &&
+      tier !== 'readOnly' &&
+      !result.hosted?.readOnly &&
+      !parsed.protection?.enforced &&
+      !parsed.writeProtection?.hash &&
+      (ctx.canPrepareBody?.(parsed, tier) ?? true)
+    ) {
       source = blocksToPmDoc(parsed.blocks, readSections(parsed), pmDocOptions(parsed))
       preparation = new AbortController()
       preparingBody = preparation
@@ -748,7 +743,6 @@ export async function loadFile(
           source,
           parsed,
           signal: preparation.signal,
-          layout,
           configure: (owner) => configureImportedEditor(owner, parsed),
         })
       } finally {
@@ -769,7 +763,6 @@ export async function loadFile(
       if (body) {
         try {
           body.activate()
-          layout = undefined // The activated viewport owns the reserved connection.
         } catch (error) {
           if (ctx.doc && ctx.editor) applyDocumentGlobals(ctx.editor, ctx.doc.parsed)
           throw error
@@ -908,7 +901,6 @@ export async function loadFile(
     try {
       if (preparingBody === preparation) preparingBody = undefined
       body?.discard()
-      layout?.destroy()
     } finally {
       await finishResourceChange?.(committed)
     }

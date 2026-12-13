@@ -1,14 +1,13 @@
 import type { SectionSettings } from '@genoffice/docx-engine'
 import type { Node as DocumentNode } from '@tiptap/pm/model'
 import type { ModelLayoutEnvironment } from './model-layout-environment'
-import {
-  INITIAL_LAYOUT_BLOCKS,
-  type LayoutAncestor,
-  type LayoutAppearance,
-  type LayoutInputBlock,
-  type LayoutRequest,
-  type LayoutResponse,
-  type WireLayout,
+import type {
+  LayoutAncestor,
+  LayoutAppearance,
+  LayoutInputBlock,
+  LayoutRequest,
+  LayoutResponse,
+  WireLayout,
 } from './model-layout-protocol'
 import type { ModelFlowSource } from './pagination-model'
 import type { BlockPlan } from './pagination-plan'
@@ -94,52 +93,16 @@ function yieldInput() {
   return scheduler?.yield() ?? new Promise<void>((resolve) => setTimeout(resolve, 0))
 }
 
-type LayoutPresentation = {
+/** One renderer owns the source, another measures bounded windows. No path or
+ * open-file capability crosses the layout port. Replacements are committed at
+ * solve so cancellation can discard an incomplete streamed edit. */
+export function connectModelLayout(init: {
   environment: ModelLayoutEnvironment
   appearance: LayoutAppearance
   fallback: SectionSettings
   mirrorMargins: boolean
-}
-
-function openModelLayoutPort(): MessagePort {
-  const { port1, port2 } = new MessageChannel()
-  window.postMessage(
-    {
-      type: 'docs:connect-layout',
-      width: window.innerWidth,
-      height: window.innerHeight,
-      expectedScale: window.devicePixelRatio,
-    },
-    '*',
-    [port2],
-  )
-  return port1
-}
-
-/** Start the isolated runtime before preparing the authored editor state. */
-export function reserveModelLayoutPort() {
-  let port: MessagePort | undefined = openModelLayoutPort()
-  return {
-    take() {
-      const ready = port
-      port = undefined
-      return ready
-    },
-    destroy() {
-      port?.close()
-      port = undefined
-    },
-  }
-}
-export type ModelLayoutReservation = ReturnType<typeof reserveModelLayoutPort>
-
-/** One renderer owns the source, another measures bounded windows. No path or
- * open-file capability crosses the layout port. Replacements are committed at
- * solve so cancellation can discard an incomplete streamed edit. */
-export function connectModelLayout(
-  init: LayoutPresentation,
-  port: MessagePort = openModelLayoutPort(),
-) {
+}) {
+  const { port1: port, port2 } = new MessageChannel()
   let previous: DocumentNode | undefined
   let readyState = false
   let closed: Error | undefined
@@ -243,6 +206,16 @@ export function connectModelLayout(
   port.onmessageerror = () => fail(new Error('Unreadable Docs layout message'))
   port.addEventListener('close', () => fail(new Error('Docs layout renderer disconnected')))
   port.start()
+  window.postMessage(
+    {
+      type: 'docs:connect-layout',
+      width: window.innerWidth,
+      height: window.innerHeight,
+      expectedScale: window.devicePixelRatio,
+    },
+    '*',
+    [port2],
+  )
   function cancel(revision: number) {
     const error = new DOMException('Layout revision was superseded', 'AbortError')
     if (!closed && readyState) send({ type: 'cancel', revision })
@@ -269,11 +242,6 @@ export function connectModelLayout(
     })
   }
   return {
-    configureBeforeReady(next: LayoutPresentation) {
-      if (readyState || closed) return false
-      init = next
-      return true
-    },
     async paginate(
       source: Source,
       settings: ModelPageSettings,
@@ -311,13 +279,11 @@ export function connectModelLayout(
           hasVertical: !!source.hasVertical,
         })
         for (let i = from; i < end;) {
-          const limit =
-            prefix && i < INITIAL_LAYOUT_BLOCKS ? Math.min(end, INITIAL_LAYOUT_BLOCKS) : end
           const batch: LayoutInputBlock[] = []
           const start = performance.now()
           do {
             batch.push(inputBlock(source, i++))
-          } while (i < limit && batch.length < 64 && performance.now() - start < 8)
+          } while (i < end && batch.length < 64 && performance.now() - start < 8)
           send({ type: 'append', revision, blocks: batch })
           if (i < end) {
             await yieldInput()
