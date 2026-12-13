@@ -1138,6 +1138,8 @@ export function lineBoxSpec(
   const fixedLh = (lineRule === 'exact' && lineRawTwips) || lineRule === 'atLeast'
   if (fixedLh) {
     if (kind !== 'cell') classes.push('doc-lh-fixed')
+    // an exact rule is a hard line pitch: no run or picture may grow it (styles.css)
+    if (kind !== 'cell' && lineRule === 'exact') classes.push('doc-lh-exact')
   } else {
     const mult =
       lineSpacing ?? (lineRule === 'auto' && lineRawTwips ? lineRawTwips / 240 : undefined)
