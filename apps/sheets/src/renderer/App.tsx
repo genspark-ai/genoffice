@@ -509,7 +509,7 @@ import { handleRemoveNotePicture } from './note-picture-actions'
 import { installFormulaNullResultFix } from './formula-null-result'
 import { installNumberSeparators } from './number-separators-runtime'
 import { installLeadingSignFormula } from './leading-sign-formula-runtime'
-import { ROW_AUTO_HEIGHT_MUTATION, autoFitTrackerFor, rowPixelsToPoints } from './auto-fit-journal'
+import { autoFitTrackerFor } from './auto-fit-journal'
 import { installNumberFormatFix } from './numfmt-fix'
 import { installIfsEmptySetFix } from './ifs-empty-set'
 import { installExcel365Aggregators } from './excel-365-aggregators'
@@ -2990,8 +2990,7 @@ export function App({
           event.id !== TOGGLE_GRIDLINES_MUTATION &&
           event.id !== SET_RIGHT_TO_LEFT_MUTATION &&
           event.id !== SET_ZOOM_OPERATION &&
-          event.id !== SET_ZOOM_COMMAND &&
-          event.id !== ROW_AUTO_HEIGHT_MUTATION
+          event.id !== SET_ZOOM_COMMAND
         ) {
           return
         }
@@ -3137,20 +3136,6 @@ export function App({
           return
         }
         if (!params.subUnitId) return
-        // Univer's computed auto heights: saved only for rows the user auto-fitted (#3174)
-        if (event.id === ROW_AUTO_HEIGHT_MUTATION) {
-          const heights =
-            (event.params as { rowsAutoHeightInfo?: { row: number; autoHeight?: number }[] })
-              .rowsAutoHeightInfo ?? []
-          const ops = autoFitTrackerFor(state).computed(
-            params.subUnitId,
-            heights,
-            rowPixelsToPoints,
-          )
-          for (const op of ops) recordStructuralOp(state.editJournal, params.subUnitId, op)
-          if (ops.length > 0) setPendingEdits(journalSize(state.editJournal))
-          return
-        }
         if (axisAttr) {
           const attrParams = event.params as {
             ranges?: IRange[]
@@ -3498,6 +3483,8 @@ export function App({
             outline.version += 1
           }
           threadStore.applyStructuralOp(structuralSheetId, structuralOp)
+          // auto-fitted rows follow inserted, removed and moved rows (#3174)
+          autoFitTrackerFor(state).applyStructuralOp(structuralSheetId, structuralOp)
           // File visuals shift on-screen too (the save shifts the file's own
           // anchors and c:f refs independently); keeping the in-memory copy in
           // the new space keeps the preview and the live data sync honest.

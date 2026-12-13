@@ -129,3 +129,61 @@ test('undoing an auto-fit saves the height the row had before', async () => {
     await closeAndSaveVideo(launched, 'sheets-autofit-row-height')
   }
 })
+
+const sheetXml = (path: string): string =>
+  execSync(`unzip -p "${path}" xl/worksheets/sheet1.xml`, {
+    maxBuffer: 64 * 1024 * 1024,
+  }).toString()
+
+test('a 2,000-row fit and a very tall fitted row save, again and again', async () => {
+  test.setTimeout(240_000)
+  const scratch = await mkdtemp(join(tmpdir(), 'genoffice-autofit-'))
+  const workbook = join(scratch, 'autofit-many.xlsx')
+  await copyFile(FIXTURE, workbook)
+
+  const launched = await launchShell({
+    onboardingSeen: true,
+    videoDir: 'sheets-autofit-row-height',
+    openFile: workbook,
+  })
+  try {
+    const sheets = await waitForPageWithUrl(launched.app, '://sheets/')
+    await waitForWorkbook(sheets)
+    // column H: 2,000 wrapped rows; H3 far taller than Excel's 409.5 pt row
+    await facade(
+      sheets,
+      `const values = Array.from({ length: 2000 }, (_, i) => [i === 2
+         ? Array.from({ length: 80 }, (_, j) => 'line ' + j).join('\\n')
+         : ${JSON.stringify(LONG)}])
+       if (sheet.getMaxRows() < 2000) sheet.insertRowsAfter(sheet.getMaxRows() - 1, 2000 - sheet.getMaxRows())
+       const r = sheet.getRange(0, 7, 2000, 1)
+       r.setValues(values)
+       return r.setWrap(true)`,
+    )
+    await facade(
+      sheets,
+      `return api.executeCommand('sheet.command.set-row-is-auto-height', {
+        unitId: api.getActiveWorkbook().getId(),
+        subUnitId: sheet.getSheetId(),
+        ranges: [{ startRow: 0, endRow: 1999, startColumn: 7, endColumn: 7 }],
+      })`,
+    )
+    await expect.poll(() => rowHeight(sheets, 2)).toBeGreaterThan(546)
+
+    // each save carries a new marker value, so a refused save shows up
+    for (const marker of [7771, 7772, 7773]) {
+      await facade(sheets, `return sheet.getRange(0, 9).setValue(${marker})`)
+      await save(launched.app)
+      await expect
+        .poll(() => sheetXml(workbook).includes(`<v>${marker}</v>`), { timeout: 30_000 })
+        .toBe(true)
+    }
+    const xml = sheetXml(workbook)
+    // the tall row is saved at Excel's maximum, as an auto (not custom) height
+    const tall = /<row r="3"[^>]*>/.exec(xml)?.[0] ?? ''
+    expect(tall).toContain('ht="409.5"')
+    expect(tall).not.toContain('customHeight')
+  } finally {
+    await closeAndSaveVideo(launched, 'sheets-autofit-row-height')
+  }
+})
