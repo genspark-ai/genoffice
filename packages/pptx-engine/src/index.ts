@@ -142,9 +142,14 @@ import { splitTableCellsXml } from './table-split'
 import { clearTcText, tableStructureXml, type TableStructureOp } from './table-structure'
 import type { ChartBarShape } from './chart'
 import {
+  CHART_REL_TYPE,
   buildChartSpaceXml,
+  cloneChartPart,
+  cloneSlideChartParts,
   isBar3DKind,
+  isChartRelType,
   isChartexKind,
+  retargetRelationshipTarget,
   writeChartWorkbook,
   type ChartLabelSpec,
   type ChartPlotSpec,
@@ -167,7 +172,7 @@ import {
   scatterSubKind,
 } from './chart-subkind'
 import { bubbleSizeHeaderRefs, workbookCellTexts } from './chart-workbook-read'
-import { buildChartexPartXml } from './chartex-build'
+import { buildChartexPartXml, CHARTEX_REL_TYPE } from './chartex-build'
 import { parseLayoutPlaceholders, placeholderSpXml, prepareInsertSlideWithLayout } from './layout'
 import {
   chooseLayout,
@@ -189,7 +194,8 @@ import {
   removePartWithOwnedResources,
 } from './resource-cleanup'
 import { foreignPictureSlots } from './dgm-foreign-pres'
-import { cloneDiagramPart, cloneSlideDiagramParts, diagramPaths } from './dgm-write'
+import { cloneDiagramPart, cloneSlideDiagramParts, diagramPaths, relTarget } from './dgm-write'
+import { appendRelationship } from './part-registry'
 import {
   DGM_LAYOUT_VERSION,
   dgmDrawingRelId,
@@ -3350,6 +3356,8 @@ export function duplicateSlide(
   }
   // a diagram's parts are edited in place: the copy gets parts of its own
   cloneSlideDiagramParts(archive, newPath)
+  // charts and their embedded workbooks are edited in place too
+  cloneSlideChartParts(archive, newPath)
 
   const slide = registerNewSlide(opened, sourceIndex, newPath)
   if (!slide) return null
@@ -4399,7 +4407,7 @@ export function editChartElement(
   if (chartEl.descr !== 'aislides-chart') return false // only charts created by this app are editable
 
   const { archive } = opened
-  const chartPath = chartPartPath(opened, slide, found.xml)
+  const chartPath = ensureOwnedChartPart(opened, slide, found)
   if (!chartPath) return false
 
   // Read existing chart data (used to fill unspecified fields)
@@ -4815,6 +4823,64 @@ function chartPartPath(opened: OpenedPptx, slide: Slide, frameXml: string): stri
   if (!rels || !rId) return undefined
   const target = new RegExp(`Id=["']${escapeRegex(rId)}["'][^>]*Target=["']([^"']+)["']`).exec(rels)
   return target ? resolveTarget(slide.path, target[1]!) : undefined
+}
+
+/**
+ * Copy-on-write for legacy decks whose chart part is still referenced by another slide
+ * or frame: clones the chart part (plus its embedded workbook/style parts) before mutating.
+ */
+function ensureOwnedChartPart(
+  opened: OpenedPptx,
+  slide: Slide,
+  found: NonNullable<ReturnType<typeof findChart>>,
+): string | undefined {
+  const { archive } = opened
+  const oldRid = /r:id=["']([^"']+)["']/.exec(found.xml)?.[1]
+  const chartPath = chartPartPath(opened, slide, found.xml)
+  if (!oldRid || !chartPath) return chartPath
+
+  let sharedElsewhere = false
+  for (const s of opened.deck.slides) {
+    for (const rel of archive.readRels(s.path).values()) {
+      if (s.path === slide.path && rel.id === oldRid) continue
+      if (rel.targetMode !== 'External' && resolveTarget(s.path, rel.target) === chartPath) {
+        sharedElsewhere = true
+        break
+      }
+    }
+    if (sharedElsewhere) break
+  }
+
+  const chartRidRe = new RegExp(
+    `<(?:c|cx):chart\\b[^>]*\\br:id=["']${escapeRegex(oldRid)}["']`,
+    'g',
+  )
+  let sameSlideRefs = 0
+  for (const el of slide.elements) {
+    const matches = el.anchor.originalXml.match(chartRidRe)
+    if (matches) sameSlideRefs += matches.length
+  }
+  if (!sharedElsewhere && sameSlideRefs <= 1) return chartPath
+
+  const cloned = cloneChartPart(archive, chartPath)
+  if (!cloned) return chartPath
+
+  if (sameSlideRefs <= 1) {
+    return retargetRelationshipTarget(archive, slide.path, oldRid, cloned) ? cloned : chartPath
+  }
+
+  const relType =
+    archive.readRels(slide.path).get(oldRid)?.type ??
+    (/\/chartEx\d+\.xml$/.test(cloned) ? CHARTEX_REL_TYPE : CHART_REL_TYPE)
+  const newRid = appendRelationship(archive, slide.path, relType, relTarget(slide.path, cloned))
+  const rebind = (xml: string): string =>
+    xml.replace(
+      new RegExp(`(<(?:c|cx):chart\\b[^>]*\\br:id=)(["'])${escapeRegex(oldRid)}\\2`),
+      (_, prefix: string, q: string) => `${prefix}${q}${newRid}${q}`,
+    )
+  if (!found.member) found.el.anchor.originalXml = rebind(found.xml)
+  else if (!patchGroupMemberXml(found.member.grp, found.member.chain, rebind)) return chartPath
+  return cloned
 }
 
 /** The header of each bubble series' size column, kept only in the chart's embedded workbook */
@@ -6319,6 +6385,18 @@ export function pasteElements(
     diagramCopies.set(landed, copy)
     return copy
   }
+  // A pasted chart (and its embedded workbook/style parts) never shares a part with
+  // an existing chart or another pasted item: editChartElement mutates it in place.
+  const claimedCharts = new Set<string>()
+  const ownChartPart = (type: string, landed: string): string => {
+    if (!isChartRelType(type)) return landed
+    const target =
+      existing.has(landed) || claimedCharts.has(landed)
+        ? (cloneChartPart(archive, landed) ?? landed)
+        : landed
+    claimedCharts.add(target)
+    return target
+  }
 
   let nextId = nextCNvPrId(slide)
   const renumbered = new Map<string, number>()
@@ -6332,7 +6410,9 @@ export function pasteElements(
     const renamed = new Map<string, string>()
     for (const rel of item.rels) {
       const imported = rel.external ? rel.target : (pathMap?.get(rel.target) ?? rel.target)
-      const landed = rel.external ? imported : ownDiagramPart(rel.type, imported)
+      const landed = rel.external
+        ? imported
+        : ownChartPart(rel.type, ownDiagramPart(rel.type, imported))
       if (rel.type === DGM_REL_TYPES.data) dataParts.push(landed)
       const key = `${rel.type} ${landed}`
       let rid = byKey.get(key)
