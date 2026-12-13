@@ -12,6 +12,11 @@ import {
   type TargetResolver,
 } from './tools/session-tools'
 import { createOpenDocumentTools, type OpenDocumentsControl } from './tools/open-documents-tools'
+import {
+  createWhiteboardTools,
+  type WhiteboardControl,
+  type WhiteboardTargetResolver,
+} from './tools/whiteboard-tools'
 
 /**
  * Main-process wiring for the MCP server.
@@ -35,6 +40,10 @@ export interface McpRuntimeDeps {
   slidesControl?: SlidesControl
   /** drive a visible sheets grid (renderer workbook session); absent in headless runs */
   sheetsControl?: SheetsControl
+  /** read and change an open whiteboard tab; absent in headless runs */
+  whiteboardControl?: WhiteboardControl
+  /** resolves the whiteboard tools' `document` argument to an open whiteboard tab */
+  resolveWhiteboardTarget?: WhiteboardTargetResolver
   /** the bundled genoffice CLI, backing the headless create/read tools; absent when unavailable */
   cliRunner?: CliRunner
   /**
@@ -178,6 +187,10 @@ function buildTools(): McpToolDefinition[] {
     // pdf workspace is bundled in, which the shell always does
     ...createPdfTools(),
     // documents the user has open, independent of the session above
+    ...createWhiteboardTools({
+      whiteboard: deps.whiteboardControl,
+      resolveTarget: deps.resolveWhiteboardTarget,
+    }),
     ...createOpenDocumentTools({
       defaultSaveDir: deps.defaultSaveDir,
       ...(deps.openDocumentsControl ? { control: deps.openDocumentsControl } : {}),
@@ -257,6 +270,7 @@ export function mcpStatus(): McpStatus {
       'docs',
       ...(deps?.slidesControl ? ['slides'] : []),
       ...(deps?.sheetsControl ? ['sheets'] : []),
+      ...(deps?.whiteboardControl ? ['whiteboard'] : []),
       // read_pdf is headless and always registered, so the family is always
       // visible (read-only until the pdf editor is driven)
       'pdf',

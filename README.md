@@ -80,7 +80,7 @@ details and requirements in [Download](#download).
 
 ## Demo
 
-Six apps, one AI panel, a file search reranked by TypeSafe Jev, an Ask AI
+Seven apps, one AI panel, a file search reranked by TypeSafe Jev, an Ask AI
 that answers from your starred files with sources, and a command line for
 your coding agent. Every
 screenshot is the real app on macOS, with the AI driven from the prompt you
@@ -286,6 +286,23 @@ layout carry over. What each format keeps and drops is in [Legacy and ODF
 files open as converted copies](#legacy-and-odf-files-open-as-converted-copies).
 
 <img src="docs/assets/readme/legacy-formats-motion.webp" alt="Time-lapse of GenOffice opening three files of a fictional 2004 annual report: a six-slide .ppt paged through in Slides, a .doc with a cover picture and a shaded table scrolled in Docs, and an .xls sales table with totals in Sheets; then one slide shown side by side, the original .ppt in PowerPoint next to the converted deck in GenOffice" width="100%">
+
+### 12 · Whiteboard — one sentence to a diagram, and the AI keeps editing it
+
+Describe a system, a process or a team and the AI draws it on the board as objects you can move and restyle: flowcharts, swimlanes, org charts, mind maps, layered architecture and sequence diagrams. Ask again and it recolors, moves, connects or annotates what is already there. Visio `.vsdx` drawings open as editable objects, Mermaid, draw.io and Excalidraw files import, and a board exports to PNG, SVG, PDF or Visio — or goes straight onto a Docs page or a Slides slide.
+
+<img src="docs/assets/readme/whiteboard-ai-motion.webp" alt="Time-lapse of the GenOffice whiteboard: one sentence in the AI panel becomes a four-tier online-store architecture diagram with clients, an API gateway, three services and their databases; a second request turns the payment path orange and adds a sticky note; the export panel then inserts the board into a new Slides deck" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="docs/assets/readme/whiteboard-ai-edit.webp" alt="GenOffice whiteboard: the architecture diagram with the payment service, its database and their connectors in orange and a yellow sticky note beside it, next to the AI panel showing the request and the applied changes"></td>
+<td width="50%"><img src="docs/assets/readme/whiteboard-into-slides.webp" alt="GenOffice Slides: a new presentation whose first slide holds the picture of the whiteboard architecture diagram, selected, with the whiteboard still open in the tab next to it"></td>
+</tr>
+<tr>
+<td><b>Edit by asking</b> — “Make everything on the payment path orange, and add a sticky note beside the diagram.” The reply lists what will change (<i>Edit 4 · Add 1</i>) and nothing moves until you apply it.</td>
+<td><b>From the board into a deck</b> — Export board → Insert into Slides puts a picture of the board on a slide. The same panel exports PNG, SVG, PDF and Visio <code>.vsdx</code>.</td>
+</tr>
+</table>
 
 ## Why GenOffice
 

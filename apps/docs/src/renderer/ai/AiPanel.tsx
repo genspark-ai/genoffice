@@ -184,6 +184,13 @@ async function insertSvgAsPng(
 const PERSIST_TOOL_FIELD_MAX = 16_000
 
 /** Tool args → JSON string (truncated; returns undefined on serialization failure, doesn't block persistence) */
+/** the selection as the scope chip quotes it; empty when nothing with text is selected */
+function scopeSelectionText(editor: Editor): string {
+  const { from, to, empty } = editor.state.selection
+  if (empty) return ''
+  return redactTextBetween(redactableDoc(editor), from, to, '\n').replace(/\s+/g, ' ').trim()
+}
+
 function safeJsonInput(input: unknown): string | undefined {
   try {
     const s = JSON.stringify(input)
@@ -608,7 +615,7 @@ export function AiPanel({
   }
   const trackChangesRef = useRef(trackChanges)
   trackChangesRef.current = trackChanges
-  /** "Selection only" (#3161): off by default; a send with a selection then carries only that selection */
+  /** "Selection only" (genoffice#3161): off by default; a send with a selection then carries only that selection */
   const [selectionOnly, setSelectionOnly] = useState(false)
   const selectionOnlyRef = useRef(selectionOnly)
   selectionOnlyRef.current = selectionOnly
@@ -1045,12 +1052,7 @@ export function AiPanel({
   }, [editor])
 
   // scope chip data, recomputed per render (the scope tick above keeps it fresh)
-  const liveSelection = editor.state.selection
-  const selectionText = liveSelection.empty
-    ? ''
-    : redactTextBetween(redactableDoc(editor), liveSelection.from, liveSelection.to, '\n')
-        .replace(/\s+/g, ' ')
-        .trim()
+  const selectionText = scopeSelectionText(editor)
   const hasScopeSelection = selectionText.length > 0
 
   /** the × on the scope chip: collapse the selection so the run targets the whole document */
@@ -1225,8 +1227,10 @@ export function AiPanel({
           return
         }
         const body = await withSkillBodies(instruction, sentSkills)
-        // decided in the same tick the skill builds its context, from the same selection
-        const scopedRun = selectionOnlyRef.current && !editorRef.current.state.selection.empty
+        // decided in the same tick the skill builds its context, from the same selection.
+        // Only a selection the scope chip shows (one with text) scopes the run.
+        const scopedRun =
+          selectionOnlyRef.current && scopeSelectionText(editorRef.current).length > 0
         scopedRunRef.current = scopedRun
         return loop.run(body, images, scopedRun ? { isolated: true } : undefined)
       })

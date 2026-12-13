@@ -1659,7 +1659,7 @@ export const nl = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Spelling',
   appSpellBtnDetail: 'Bladtekst controleren (F7)',
-  appSpellToggle: 'Spelling controleren',
+  appSpellToggle: 'Spelling inschakelen',
   appSpellToggleTip:
     'Zet de spellingcontrole aan (F7 en de Review-knop); uitgeschakeld tonen commentaarvakken geen golflijnen meer',
   appSpellOn: 'Spellingcontrole ingeschakeld.',

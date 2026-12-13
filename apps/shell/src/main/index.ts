@@ -57,7 +57,16 @@ import {
   registerWhiteboardIpc,
   requestWhiteboardSave,
   whiteboardFileRenamed,
+  discardWhiteboardRecovery,
+  saveWhiteboardTo,
+  whiteboardBoard,
+  legacyVisioMessage,
 } from '../../../whiteboard/src/main/whiteboard-main'
+import type { BoardPicture } from '../../../whiteboard/src/main/board-picture'
+import { LEGACY_VISIO_RE, VISIO_EXTENSIONS } from '../../../whiteboard/src/shared/visio'
+import { OPENABLE_EXTENSIONS, OPENABLE_FAMILIES } from '@genoffice/electron-utils/openable-files'
+import { insertPictureInTab } from '../../../slides/src/main/external-picture'
+import { insertIntoLatestTab, type InsertHost } from './whiteboard-insert'
 import menuHtmlIcon1x from './assets/menu-html.png?asset'
 import menuHtmlIcon2x from './assets/menu-html@2x.png?asset'
 import menuHomeIcon1x from './assets/menu-home.png?asset'
@@ -164,7 +173,7 @@ import {
   readCloudProjectsStore,
   syncCloudProjects,
 } from './cloud-projects'
-import { handleDroppedFiles } from './dropped-files'
+import { handleDroppedFiles, unsupportedDropMessage } from './dropped-files'
 import { collectLaunchPaths } from './launch-paths'
 import {
   genofficeLogout,
@@ -230,7 +239,13 @@ import { DEFAULT_MCP_PORT } from './mcp/mcp-server'
 import { createDocsControl, installDocsBridge } from './mcp/docs-bridge'
 import { createSlidesControl } from './mcp/slides-bridge'
 import { createSheetsControl, installSheetsBridge } from './mcp/sheets-bridge'
-import { createOpenDocumentsControl, createOpenTargetResolver } from './mcp/open-documents-bridge'
+import {
+  createOpenDocumentsControl,
+  createOpenTargetResolver,
+  type OpenTargetDeps,
+} from './mcp/open-documents-bridge'
+import { createWhiteboardControl, createWhiteboardTargetResolver } from './mcp/whiteboard-bridge'
+import { boardReadout } from './mcp/tools/whiteboard-tools'
 import {
   configureSheetsRuntime,
   exportSheetsPdfHeadless,
@@ -431,7 +446,9 @@ import {
 import { installShellCloseGuard } from './window-close-guard'
 import {
   activateDetached,
+  closeDetachedForWebContents,
   closeDetachedWithoutPrompt,
+  describeDetachedWebContents,
   createDetachedEditorWindow,
   detachedFileForWebContents,
   detachedFilePaths,
@@ -781,7 +798,7 @@ function currentMcpSettings(): McpSettings {
 
 let cachedTabSleepEnabled: boolean | null = null
 
-/** "Stay on Home when opening a document" (#2990); off unless turned on */
+/** "Stay on Home when opening a document" (genoffice#2990); off unless turned on */
 let cachedStayOnHome: boolean | null = null
 function stayOnHomeEnabled(): boolean {
   cachedStayOnHome ??= readAppSettings(APP_SETTINGS_PATH()).stayOnHomeWhenOpening === true
@@ -978,6 +995,7 @@ const tMain = createI18n({
     untitledDeck: '未命名演示文稿',
     untitledMarkdown: '未命名 Markdown',
     untitledHtml: '未命名 HTML',
+    untitledWhiteboard: '未命名白板',
     untitledPdf: '未命名 PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1007,6 +1025,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint 演示文稿',
     filterMarkdown: '文本文件 (Markdown, TXT, JSON)',
     filterHtml: 'HTML 文档',
+    filterWhiteboard: '白板文档',
+    filterVisio: 'Visio 绘图',
     filterPdf: 'PDF 文档',
     errBadArgs: '参数无效',
     errBadName: '文件名不合法',
@@ -1107,6 +1127,7 @@ const tMain = createI18n({
     untitledDeck: 'Untitled Presentation',
     untitledMarkdown: 'Untitled Markdown',
     untitledHtml: 'Untitled HTML',
+    untitledWhiteboard: 'Untitled Whiteboard',
     untitledPdf: 'Untitled PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1132,6 +1153,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint Presentations',
     filterMarkdown: 'Text Files (Markdown, TXT, JSON)',
     filterHtml: 'HTML Documents',
+    filterWhiteboard: 'Whiteboard Documents',
+    filterVisio: 'Visio Drawings',
     filterPdf: 'PDF Documents',
     errBadArgs: 'Invalid arguments',
     errBadName: 'Invalid file name',
@@ -1238,6 +1261,7 @@ const tMain = createI18n({
     untitledDeck: 'Bản trình bày chưa có tiêu đề',
     untitledMarkdown: 'Markdown chưa có tiêu đề',
     untitledHtml: 'HTML chưa có tiêu đề',
+    untitledWhiteboard: 'Bảng trắng chưa có tiêu đề',
     untitledPdf: 'PDF chưa có tiêu đề',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1267,6 +1291,8 @@ const tMain = createI18n({
     filterPpt: 'Bản trình bày PowerPoint',
     filterMarkdown: 'Tệp văn bản (Markdown, TXT, JSON)',
     filterHtml: 'Tài liệu HTML',
+    filterWhiteboard: 'Tài liệu bảng trắng',
+    filterVisio: 'Bản vẽ Visio',
     filterPdf: 'Tài liệu PDF',
     errBadArgs: 'Đối số không hợp lệ',
     errBadName: 'Tên tệp không hợp lệ',
@@ -1377,6 +1403,7 @@ const tMain = createI18n({
     untitledDeck: 'Adsız Sunu',
     untitledMarkdown: 'Adsız Markdown',
     untitledHtml: 'Adsız HTML',
+    untitledWhiteboard: 'Adsız Beyaz Tahta',
     untitledPdf: 'Adsız PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1402,6 +1429,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint Sunuları',
     filterMarkdown: 'Metin Dosyaları (Markdown, TXT, JSON)',
     filterHtml: 'HTML Belgeleri',
+    filterWhiteboard: 'Beyaz Tahta Belgeleri',
+    filterVisio: 'Visio Çizimleri',
     filterPdf: 'PDF Belgeleri',
     errBadArgs: 'Geçersiz bağımsız değişkenler',
     errBadName: 'Geçersiz dosya adı',
@@ -1511,6 +1540,7 @@ const tMain = createI18n({
     untitledDeck: 'Névtelen bemutató',
     untitledMarkdown: 'Névtelen Markdown',
     untitledHtml: 'Névtelen HTML',
+    untitledWhiteboard: 'Névtelen rajztábla',
     untitledPdf: 'Névtelen PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1536,6 +1566,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint-bemutatók',
     filterMarkdown: 'Szöveges fájlok (Markdown, TXT, JSON)',
     filterHtml: 'HTML-dokumentumok',
+    filterWhiteboard: 'Rajztábla-dokumentumok',
+    filterVisio: 'Visio-rajzok',
     filterPdf: 'PDF-dokumentumok',
     errBadArgs: 'Érvénytelen argumentumok',
     errBadName: 'Érvénytelen fájlnév',
@@ -1642,6 +1674,7 @@ const tMain = createI18n({
     untitledDeck: '無題のプレゼンテーション',
     untitledMarkdown: '無題の Markdown',
     untitledHtml: '無題の HTML',
+    untitledWhiteboard: '無題のホワイトボード',
     untitledPdf: '無題の PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1671,6 +1704,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint プレゼンテーション',
     filterMarkdown: 'テキストファイル (Markdown, TXT, JSON)',
     filterHtml: 'HTML ドキュメント',
+    filterWhiteboard: 'ホワイトボード ドキュメント',
+    filterVisio: 'Visio 図面',
     filterPdf: 'PDF ドキュメント',
     errBadArgs: '引数が無効です',
     errBadName: 'ファイル名が無効です',
@@ -1777,6 +1812,7 @@ const tMain = createI18n({
     untitledDeck: '제목 없는 프레젠테이션',
     untitledMarkdown: '제목 없는 Markdown',
     untitledHtml: '제목 없는 HTML',
+    untitledWhiteboard: '제목 없는 화이트보드',
     untitledPdf: '제목 없는 PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1806,6 +1842,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint 프레젠테이션',
     filterMarkdown: '텍스트 파일 (Markdown, TXT, JSON)',
     filterHtml: 'HTML 문서',
+    filterWhiteboard: '화이트보드 문서',
+    filterVisio: 'Visio 드로잉',
     filterPdf: 'PDF 문서',
     errBadArgs: '잘못된 인수입니다',
     errBadName: '파일 이름이 잘못되었습니다',
@@ -1911,6 +1949,7 @@ const tMain = createI18n({
     untitledDeck: 'Présentation sans titre',
     untitledMarkdown: 'Markdown sans titre',
     untitledHtml: 'HTML sans titre',
+    untitledWhiteboard: 'Tableau blanc sans titre',
     untitledPdf: 'PDF sans titre',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1940,6 +1979,8 @@ const tMain = createI18n({
     filterPpt: 'Présentations PowerPoint',
     filterMarkdown: 'Fichiers texte (Markdown, TXT, JSON)',
     filterHtml: 'Documents HTML',
+    filterWhiteboard: 'Documents de tableau blanc',
+    filterVisio: 'Dessins Visio',
     filterPdf: 'Documents PDF',
     errBadArgs: 'Arguments non valides',
     errBadName: 'Nom de fichier non valide',
@@ -2047,6 +2088,7 @@ const tMain = createI18n({
     untitledDeck: 'Unbenannte Präsentation',
     untitledMarkdown: 'Unbenanntes Markdown',
     untitledHtml: 'Unbenanntes HTML',
+    untitledWhiteboard: 'Unbenanntes Whiteboard',
     untitledPdf: 'Unbenanntes PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -2076,6 +2118,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint-Präsentationen',
     filterMarkdown: 'Textdateien (Markdown, TXT, JSON)',
     filterHtml: 'HTML-Dokumente',
+    filterWhiteboard: 'Whiteboard-Dokumente',
+    filterVisio: 'Visio-Zeichnungen',
     filterPdf: 'PDF-Dokumente',
     errBadArgs: 'Ungültige Argumente',
     errBadName: 'Ungültiger Dateiname',
@@ -2184,6 +2228,7 @@ const tMain = createI18n({
     untitledDeck: 'Presentación sin título',
     untitledMarkdown: 'Markdown sin título',
     untitledHtml: 'HTML sin título',
+    untitledWhiteboard: 'Pizarra sin título',
     untitledPdf: 'PDF sin título',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -2213,6 +2258,8 @@ const tMain = createI18n({
     filterPpt: 'Presentaciones de PowerPoint',
     filterMarkdown: 'Archivos de texto (Markdown, TXT, JSON)',
     filterHtml: 'Documentos HTML',
+    filterWhiteboard: 'Documentos de pizarra',
+    filterVisio: 'Dibujos de Visio',
     filterPdf: 'Documentos PDF',
     errBadArgs: 'Argumentos no válidos',
     errBadName: 'Nombre de archivo no válido',
@@ -2320,6 +2367,7 @@ const tMain = createI18n({
     untitledDeck: 'งานนำเสนอไม่มีชื่อ',
     untitledMarkdown: 'Markdown ไม่มีชื่อ',
     untitledHtml: 'HTML ไม่มีชื่อ',
+    untitledWhiteboard: 'ไวท์บอร์ดไม่มีชื่อ',
     untitledPdf: 'PDF ไม่มีชื่อ',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -2349,6 +2397,8 @@ const tMain = createI18n({
     filterPpt: 'งานนำเสนอ PowerPoint',
     filterMarkdown: 'ไฟล์ข้อความ (Markdown, TXT, JSON)',
     filterHtml: 'เอกสาร HTML',
+    filterWhiteboard: 'เอกสารไวท์บอร์ด',
+    filterVisio: 'ภาพวาด Visio',
     filterPdf: 'เอกสาร PDF',
     errBadArgs: 'อาร์กิวเมนต์ไม่ถูกต้อง',
     errBadName: 'ชื่อไฟล์ไม่ถูกต้อง',
@@ -2452,6 +2502,7 @@ const tMain = createI18n({
     untitledDeck: 'Presentasi tanpa judul',
     untitledMarkdown: 'Markdown tanpa judul',
     untitledHtml: 'HTML tanpa judul',
+    untitledWhiteboard: 'Papan tulis tanpa judul',
     untitledPdf: 'PDF tanpa judul',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -2481,6 +2532,8 @@ const tMain = createI18n({
     filterPpt: 'Presentasi PowerPoint',
     filterMarkdown: 'File teks (Markdown, TXT, JSON)',
     filterHtml: 'Dokumen HTML',
+    filterWhiteboard: 'Dokumen papan tulis',
+    filterVisio: 'Gambar Visio',
     filterPdf: 'Dokumen PDF',
     errBadArgs: 'Argumen tidak valid',
     errBadName: 'Nama file tidak valid',
@@ -2588,6 +2641,7 @@ const tMain = createI18n({
     untitledDeck: 'Презентация без названия',
     untitledMarkdown: 'Markdown без названия',
     untitledHtml: 'HTML без названия',
+    untitledWhiteboard: 'Доска без названия',
     untitledPdf: 'PDF без названия',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -2617,6 +2671,8 @@ const tMain = createI18n({
     filterPpt: 'Презентации PowerPoint',
     filterMarkdown: 'Текстовые файлы (Markdown, TXT, JSON)',
     filterHtml: 'Документы HTML',
+    filterWhiteboard: 'Документы доски',
+    filterVisio: 'Документы Visio',
     filterPdf: 'Документы PDF',
     errBadArgs: 'Недопустимые аргументы',
     errBadName: 'Недопустимое имя файла',
@@ -2724,6 +2780,7 @@ const tMain = createI18n({
     untitledDeck: 'عرض تقديمي بدون عنوان',
     untitledMarkdown: 'Markdown بدون عنوان',
     untitledHtml: 'HTML بدون عنوان',
+    untitledWhiteboard: 'لوحة بيضاء بدون عنوان',
     untitledPdf: 'PDF بدون عنوان',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -2753,6 +2810,8 @@ const tMain = createI18n({
     filterPpt: 'عروض PowerPoint التقديمية',
     filterMarkdown: 'ملفات نصية (Markdown, TXT, JSON)',
     filterHtml: 'مستندات HTML',
+    filterWhiteboard: 'مستندات اللوحة البيضاء',
+    filterVisio: 'رسومات Visio',
     filterPdf: 'مستندات PDF',
     errBadArgs: 'وسيطات غير صالحة',
     errBadName: 'اسم ملف غير صالح',
@@ -2856,6 +2915,7 @@ const tMain = createI18n({
     untitledDeck: 'Apresentação sem título',
     untitledMarkdown: 'Markdown sem título',
     untitledHtml: 'HTML sem título',
+    untitledWhiteboard: 'Quadro branco sem título',
     untitledPdf: 'PDF sem título',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -2885,6 +2945,8 @@ const tMain = createI18n({
     filterPpt: 'Apresentações do PowerPoint',
     filterMarkdown: 'Arquivos de texto (Markdown, TXT, JSON)',
     filterHtml: 'Documentos HTML',
+    filterWhiteboard: 'Documentos de quadro branco',
+    filterVisio: 'Desenhos do Visio',
     filterPdf: 'Documentos PDF',
     errBadArgs: 'Argumentos inválidos',
     errBadName: 'Nome de arquivo inválido',
@@ -2992,6 +3054,7 @@ const tMain = createI18n({
     untitledDeck: 'Presentazione senza titolo',
     untitledMarkdown: 'Markdown senza titolo',
     untitledHtml: 'HTML senza titolo',
+    untitledWhiteboard: 'Lavagna senza titolo',
     untitledPdf: 'PDF senza titolo',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3021,6 +3084,8 @@ const tMain = createI18n({
     filterPpt: 'Presentazioni PowerPoint',
     filterMarkdown: 'File di testo (Markdown, TXT, JSON)',
     filterHtml: 'Documenti HTML',
+    filterWhiteboard: 'Documenti lavagna',
+    filterVisio: 'Disegni di Visio',
     filterPdf: 'Documenti PDF',
     errBadArgs: 'Argomenti non validi',
     errBadName: 'Nome file non valido',
@@ -3128,6 +3193,7 @@ const tMain = createI18n({
     untitledDeck: 'Prezentacja bez tytułu',
     untitledMarkdown: 'Markdown bez tytułu',
     untitledHtml: 'HTML bez tytułu',
+    untitledWhiteboard: 'Tablica bez tytułu',
     untitledPdf: 'PDF bez tytułu',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3157,6 +3223,8 @@ const tMain = createI18n({
     filterPpt: 'Prezentacje programu PowerPoint',
     filterMarkdown: 'Pliki tekstowe (Markdown, TXT, JSON)',
     filterHtml: 'Dokumenty HTML',
+    filterWhiteboard: 'Dokumenty tablicy',
+    filterVisio: 'Rysunki programu Visio',
     filterPdf: 'Dokumenty PDF',
     errBadArgs: 'Nieprawidłowe argumenty',
     errBadName: 'Nieprawidłowa nazwa pliku',
@@ -3264,6 +3332,7 @@ const tMain = createI18n({
     untitledDeck: 'Prezentace bez názvu',
     untitledMarkdown: 'Markdown bez názvu',
     untitledHtml: 'HTML bez názvu',
+    untitledWhiteboard: 'Tabule bez názvu',
     untitledPdf: 'PDF bez názvu',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3293,6 +3362,8 @@ const tMain = createI18n({
     filterPpt: 'Prezentace PowerPoint',
     filterMarkdown: 'Textové soubory (Markdown, TXT, JSON)',
     filterHtml: 'Dokumenty HTML',
+    filterWhiteboard: 'Dokumenty tabule',
+    filterVisio: 'Výkresy Visia',
     filterPdf: 'Dokumenty PDF',
     errBadArgs: 'Neplatné argumenty',
     errBadName: 'Neplatný název souboru',
@@ -3398,6 +3469,7 @@ const tMain = createI18n({
     untitledDeck: 'Naamloze presentatie',
     untitledMarkdown: 'Naamloos Markdown',
     untitledHtml: 'Naamloos HTML',
+    untitledWhiteboard: 'Naamloos whiteboard',
     untitledPdf: 'Naamloze PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3427,6 +3499,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint-presentaties',
     filterMarkdown: 'Tekstbestanden (Markdown, TXT, JSON)',
     filterHtml: 'HTML-documenten',
+    filterWhiteboard: 'Whiteboard-documenten',
+    filterVisio: 'Visio-tekeningen',
     filterPdf: 'PDF-documenten',
     errBadArgs: 'Ongeldige argumenten',
     errBadName: 'Ongeldige bestandsnaam',
@@ -3534,6 +3608,7 @@ const tMain = createI18n({
     untitledDeck: 'Persembahan tanpa tajuk',
     untitledMarkdown: 'Markdown tanpa tajuk',
     untitledHtml: 'HTML tanpa tajuk',
+    untitledWhiteboard: 'Papan putih tanpa tajuk',
     untitledPdf: 'PDF tanpa tajuk',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3563,6 +3638,8 @@ const tMain = createI18n({
     filterPpt: 'Persembahan PowerPoint',
     filterMarkdown: 'Fail teks (Markdown, TXT, JSON)',
     filterHtml: 'Dokumen HTML',
+    filterWhiteboard: 'Dokumen papan putih',
+    filterVisio: 'Lukisan Visio',
     filterPdf: 'Dokumen PDF',
     errBadArgs: 'Argumen tidak sah',
     errBadName: 'Nama fail tidak sah',
@@ -3669,6 +3746,7 @@ const tMain = createI18n({
     untitledDeck: 'מצגת ללא שם',
     untitledMarkdown: 'Markdown ללא שם',
     untitledHtml: 'HTML ללא שם',
+    untitledWhiteboard: 'לוח ללא שם',
     untitledPdf: 'PDF ללא שם',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3698,6 +3776,8 @@ const tMain = createI18n({
     filterPpt: 'מצגות PowerPoint',
     filterMarkdown: 'קובצי טקסט (Markdown, TXT, JSON)',
     filterHtml: 'מסמכי HTML',
+    filterWhiteboard: 'מסמכי לוח',
+    filterVisio: 'שרטוטי Visio',
     filterPdf: 'מסמכי PDF',
     errBadArgs: 'ארגומנטים לא חוקיים',
     errBadName: 'שם קובץ לא חוקי',
@@ -3801,6 +3881,7 @@ const tMain = createI18n({
     untitledDeck: 'बिना शीर्षक प्रस्तुति',
     untitledMarkdown: 'अनाम Markdown',
     untitledHtml: 'अनाम HTML',
+    untitledWhiteboard: 'अनाम व्हाइटबोर्ड',
     untitledPdf: 'अनाम PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3830,6 +3911,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint प्रस्तुतियाँ',
     filterMarkdown: 'पाठ फ़ाइलें (Markdown, TXT, JSON)',
     filterHtml: 'HTML दस्तावेज़',
+    filterWhiteboard: 'व्हाइटबोर्ड दस्तावेज़',
+    filterVisio: 'Visio ड्रॉइंग',
     filterPdf: 'PDF दस्तावेज़',
     errBadArgs: 'अमान्य आर्ग्युमेंट',
     errBadName: 'अमान्य फ़ाइल नाम',
@@ -3937,6 +4020,7 @@ const tMain = createI18n({
     untitledDeck: '未命名簡報',
     untitledMarkdown: '未命名 Markdown',
     untitledHtml: '未命名 HTML',
+    untitledWhiteboard: '未命名白板',
     untitledPdf: '未命名 PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3966,6 +4050,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint 簡報',
     filterMarkdown: '文字檔 (Markdown, TXT, JSON)',
     filterHtml: 'HTML 文件',
+    filterWhiteboard: '白板文件',
+    filterVisio: 'Visio 繪圖',
     filterPdf: 'PDF 文件',
     errBadArgs: '參數無效',
     errBadName: '檔案名稱不合法',
@@ -4030,6 +4116,7 @@ const tm = (key: Parameters<typeof tMain>[1], params?: Parameters<typeof tMain>[
 
 let shellWindow: BrowserWindow | null = null
 let tabManager: TabManager | null = null
+let boardInsertHost: InsertHost<BoardPicture> | undefined
 
 /**
  * New file from a folder view: the click remembers the folder per kind, the
@@ -4243,13 +4330,7 @@ function ensureFileIndexer(): FileIndexer | null {
   return fileIndexer
 }
 
-const SEARCH_EXT_FAMILY: Record<string, readonly string[]> = {
-  docx: ['docx', 'doc', 'dot', 'odt', 'ott', 'hwpx', 'hwp'],
-  xlsx: ['xlsx', 'xlsm', 'xls', 'csv', 'tsv', 'ods', 'ots'],
-  pptx: ['pptx', 'ppt', 'odp', 'otp'],
-  md: ['md', 'markdown', 'txt', 'json'],
-  html: ['html', 'htm'],
-}
+const SEARCH_EXT_FAMILY: Record<string, readonly string[]> = OPENABLE_FAMILIES
 
 /** one recursive watcher per tree root; follows the save-folder setting and the added folders */
 function ensureFolderWatchers(): void {
@@ -4576,7 +4657,7 @@ function createShellWindow(): void {
     // real filename (the localized untitled default + .docx etc.) once the first save lands
     (kind) =>
       kind === 'whiteboard'
-        ? WHITEBOARD_NAME
+        ? tm('untitledWhiteboard')
         : kind === 'help'
           ? tm('menuUserGuide')
           : kind === 'docs'
@@ -4831,33 +4912,7 @@ function createShellWindow(): void {
  * Single source of truth for the open-dialog filter. .doc/.dot and .ppt route
  * into the docs/slides import filters (converted copies).
  */
-const OPEN_DIALOG_EXTENSIONS = [
-  'docx',
-  'doc',
-  'dot',
-  'xlsx',
-  'xlsm',
-  'xls',
-  'csv',
-  'tsv',
-  'ods',
-  'ots',
-  'pptx',
-  'ppt',
-  'odt',
-  'hwpx',
-  'hwp',
-  'odp',
-  'otp',
-  'pdf',
-  'md',
-  'markdown',
-  'txt',
-  'json',
-  'html',
-  'htm',
-  'whiteboard',
-]
+const OPEN_DIALOG_EXTENSIONS = [...OPENABLE_EXTENSIONS]
 
 function notifyUnsupportedFile(filePath: string): void {
   const ext = extname(filePath).slice(1).toLowerCase() || basename(filePath)
@@ -4885,7 +4940,10 @@ const droppedFilesDeps = (placement?: DocsDropPlacement) => ({
   openDocumentPath: (path: string) => openDocumentPath(path, placement),
   revealShellWindow,
   showWarning: showAppWarning,
-  unsupportedMessage: (exts: string[]) => tm('errUnsupportedExt', { ext: exts.join(', ') }),
+  unsupportedMessage: (exts: string[]) =>
+    unsupportedDropMessage(exts, legacyVisioMessage, (rest) =>
+      tm('errUnsupportedExt', { ext: rest.join(', ') }),
+    ),
 })
 
 function registerDroppedFilesIpc(): void {
@@ -4950,12 +5008,14 @@ interface DocsDropPlacement {
 function routeDocumentPath(
   filePath: string,
   placement?: DocsDropPlacement,
-  /** add the tab without showing it; an already open one stays where it is (#2990) */
+  /** add the tab without showing it; an already open one stays where it is (genoffice#2990) */
   background = false,
 ): boolean {
   if (!existsSync(filePath)) return false
-  // a detached editor window already shows this file — focus it, never a second copy
-  if (focusDetachedByPath(filePath)) return true
+  // a detached editor window already shows this file — focus it, never a second
+  // copy; a background open leaves that window where it is
+  if (background ? findDetachedTabByPath(filePath) !== undefined : focusDetachedByPath(filePath))
+    return true
   if (!tabManager) return false
   if (DOCX_RE.test(filePath)) {
     recordRecentFile(filePath)
@@ -5031,6 +5091,10 @@ function routeDocumentPath(
     } else if (background) tabManager.addBackgroundTab('whiteboard', filePath)
     else tabManager.openWhiteboardTab(filePath)
     return true
+  }
+  if (LEGACY_VISIO_RE.test(filePath)) {
+    showAppWarning(legacyVisioMessage())
+    return false
   }
   notifyUnsupportedFile(filePath)
   return false
@@ -5584,7 +5648,7 @@ function registerHomeIpc(): void {
     // no grant here: opening is its own authority, and a grant to the calling
     // view would let any view read anything beside a folder root or a recent
     // through files:read without ever opening it
-    // "Stay on Home when opening a document" (#2990): a document opened from the
+    // "Stay on Home when opening a document" (genoffice#2990): a document opened from the
     // Home page while Home is on screen is added as a tab without switching to it
     const background =
       stayOnHomeEnabled() &&
@@ -5604,16 +5668,14 @@ function registerHomeIpc(): void {
       title: tm('dlgOpenTitle'),
       filters: [
         { name: tm('filterSupported'), extensions: OPEN_DIALOG_EXTENSIONS },
-        { name: tm('filterWord'), extensions: ['docx', 'doc', 'dot', 'odt', 'ott', 'hwpx', 'hwp'] },
-        {
-          name: tm('filterExcel'),
-          extensions: ['xlsx', 'xlsm', 'xls', 'csv', 'tsv', 'ods', 'ots'],
-        },
-        { name: tm('filterPpt'), extensions: ['pptx', 'ppt', 'odp', 'otp'] },
-        { name: tm('filterPdf'), extensions: ['pdf'] },
-        { name: tm('filterMarkdown'), extensions: ['md', 'markdown', 'txt', 'json'] },
-        { name: tm('filterHtml'), extensions: ['html', 'htm'] },
-        { name: WHITEBOARD_NAME, extensions: ['whiteboard'] },
+        { name: tm('filterWord'), extensions: [...OPENABLE_FAMILIES.docx] },
+        { name: tm('filterExcel'), extensions: [...OPENABLE_FAMILIES.xlsx] },
+        { name: tm('filterPpt'), extensions: [...OPENABLE_FAMILIES.pptx] },
+        { name: tm('filterPdf'), extensions: [...OPENABLE_FAMILIES.pdf] },
+        { name: tm('filterMarkdown'), extensions: [...OPENABLE_FAMILIES.md] },
+        { name: tm('filterHtml'), extensions: [...OPENABLE_FAMILIES.html] },
+        { name: tm('filterWhiteboard'), extensions: ['whiteboard'] },
+        { name: tm('filterVisio'), extensions: [...VISIO_EXTENSIONS] },
       ],
       properties: ['openFile', 'multiSelections'],
     })
@@ -5672,7 +5734,7 @@ function registerHomeIpc(): void {
   // selection action is "unstar", not "remove from recents" — removeRecent
   // keeps existing files' stars on purpose, which made the Starred view's
   // bulk removal a no-op for anything still on disk
-  // "Star all files in this folder" (#3167): the documents the folder's table
+  // "Star all files in this folder" (genoffice#3167): the documents the folder's table
   // lists (its own files, not its subfolders'), so Ask AI can answer from them
   ipcMain.handle(HOME_CHANNELS.starFolderFiles, (_event, dir: unknown): number => {
     if (!insideRoot(dir)) return 0
@@ -6801,7 +6863,13 @@ function buildHomeMenu(whiteboard = false): void {
               },
             ]
           : []),
-        { role: 'close', label: tm('menuClose') },
+        whiteboard
+          ? {
+              label: tm('menuClose'),
+              accelerator: 'CmdOrCtrl+W',
+              click: () => closeFocusedEditor(),
+            }
+          : { role: 'close', label: tm('menuClose') },
         { type: 'separator' },
         settingsMenuItem(labels),
       ],
@@ -7825,12 +7893,17 @@ async function runHeadlessExportEntry(
 app.whenReady().then(async () => {
   configureWhiteboard({
     preloadPath: join(WHITEBOARD_OUT, 'preload', 'index.js'),
-    rendererFile: join(WHITEBOARD_OUT, 'renderer', 'index.html'),
     rendererUrl: process.env.WHITEBOARD_RENDERER_URL,
     language: currentLang,
     theme: currentTheme,
     aiModelSettings: true,
+    insertPicture: async (wc, target, picture) => {
+      if (!boardInsertHost) throw new Error('GenOffice is not ready')
+      await insertIntoLatestTab(boardInsertHost, target, picture)
+      if (detachedWindowForWebContents(wc.id)) revealShellWindow()
+    },
     defaultDir: defaultSaveDir,
+    recoveryDir: () => join(app.getPath('userData'), 'whiteboard-autosave'),
     saved: (wc, path) => {
       tabManager?.setTabFileFor(wc.id, path)
       detachedSetFileFor(wc.id, path)
@@ -7850,6 +7923,7 @@ app.whenReady().then(async () => {
     pdf: join(PDF_OUT, 'renderer'),
     markdown: join(MARKDOWN_OUT, 'renderer'),
     html: join(HTML_OUT, 'renderer'),
+    whiteboard: join(WHITEBOARD_OUT, 'renderer'),
     // the manual shares the shell's own renderer bundle (help mode)
     help: join(__dirname, '../renderer'),
   })
@@ -7926,7 +8000,6 @@ app.whenReady().then(async () => {
   }
 
   proxyBootstrap = installMainProcessProxy()
-  app.setAccessibilitySupportEnabled(true)
   // Settle the shared uiLang from saved settings BEFORE any tab renderer can
   // ask 'app:get-language': the editor handlers return the i18n module's
   // mutable lang, whose 'zh' default otherwise wins the race for whichever
@@ -7990,11 +8063,49 @@ app.whenReady().then(async () => {
       if (tabManager) abandonBlankTabForMcp(tabManager.slidesTabs(), wcId)
     },
   })
+  const insertTabs = (kind: 'docs' | 'slides') =>
+    (kind === 'docs' ? tabManager?.docsTabs() : tabManager?.slidesTabs()) ?? []
+  boardInsertHost = {
+    latestTab: (kind) => tabManager?.latestLiveTab(kind)?.webContents.id,
+    openBlankTab: (kind) =>
+      kind === 'docs' ? mcpDocsControl.openBlankTab() : mcpSlidesControl.openBlankTab(),
+    abandonBlankTab: (kind, wcId) => void abandonBlankTabForMcp(insertTabs(kind), wcId),
+    insert: async (kind, wcId, picture) => {
+      if (kind === 'slides') {
+        const { base64, width, height } = picture
+        return insertPictureInTab(wcId, { base64, width, height })
+      }
+      await mcpDocsControl.runCommand(wcId, 'insert_picture_at_selection', {
+        dataUrl: picture.dataUrl,
+      })
+    },
+    reveal: (kind, wcId) => {
+      const tab = insertTabs(kind).find((t) => t.webContents.id === wcId)
+      if (tab) tabManager?.activateTab(tab.id)
+    },
+  }
   const mcpSheetsControl = createSheetsControl({
     openBlankTab: () => openBlankSheetsTabForMcp(),
     authorizeSave: authorizeMcpSheetWrite,
     abandonBlankTab: (wcId) => abandonBlankSheetsTabForMcp(wcId),
   })
+  const mcpWhiteboardControl = createWhiteboardControl()
+  const mcpOpenTargets: OpenTargetDeps = {
+    list: async () => {
+      const tabs = tabManager ? await tabManager.openDocuments() : []
+      return [...tabs, ...(await detachedOpenDocuments())]
+    },
+    webContentsFor: (tabId) =>
+      tabManager?.webContentsForTab(tabId) ?? detachedWebContentsFor(tabId),
+    // an agent editing a background tab would otherwise work where nobody can
+    // see it: switch to that tab and bring its window forward first
+    activate: (tabId) => {
+      if (!activateDetached(tabId)) tabManager?.activateTab(tabId)
+    },
+    revealWindow: (tabId) => {
+      if (!isDetachedTabId(tabId)) revealShellWindow()
+    },
+  }
   configureMcpRuntime({
     version: app.getVersion(),
     defaultSaveDir: () => defaultSaveDir(),
@@ -8028,6 +8139,11 @@ app.whenReady().then(async () => {
         save: htmlSaveToPath,
         discard: htmlDiscardPendingAssets,
       },
+      whiteboard: {
+        read: async (contents) => boardReadout(await whiteboardBoard(contents)),
+        save: saveWhiteboardTo,
+        discard: discardWhiteboardRecovery,
+      },
     }),
     // the headless create_*/read_* tools delegate to the bundled genoffice CLI
     // (the same engines, no second implementation); it runs on the app's own
@@ -8035,22 +8151,9 @@ app.whenReady().then(async () => {
     cliRunner: bundledCliRunner(),
     // lets the content tools take a `document` argument (tab id or path) and edit
     // a tab the *user* has open, with no create_session involved
-    resolveTarget: createOpenTargetResolver({
-      list: async () => {
-        const tabs = tabManager ? await tabManager.openDocuments() : []
-        return [...tabs, ...(await detachedOpenDocuments())]
-      },
-      webContentsFor: (tabId) =>
-        tabManager?.webContentsForTab(tabId) ?? detachedWebContentsFor(tabId),
-      // an agent editing a background tab would otherwise work where nobody can
-      // see it: switch to that tab and bring its window forward first
-      activate: (tabId) => {
-        if (!activateDetached(tabId)) tabManager?.activateTab(tabId)
-      },
-      revealWindow: (tabId) => {
-        if (!isDetachedTabId(tabId)) revealShellWindow()
-      },
-    }),
+    resolveTarget: createOpenTargetResolver(mcpOpenTargets),
+    whiteboardControl: mcpWhiteboardControl,
+    resolveWhiteboardTarget: createWhiteboardTargetResolver(mcpOpenTargets),
     logFilePath: join(app.getPath('userData'), 'mcp-log.txt'),
   })
   void startMcpFromSettings(currentMcpSettings()).catch((error) => {
@@ -8090,11 +8193,12 @@ app.whenReady().then(async () => {
     // known, and offer to reopen the file or close the tab
     app.on('render-process-gone', (_event, wc, details) => {
       void handleRendererGone(wc.id, details, {
-        describe: (id) => tabManager?.describeWebContents(id) ?? null,
+        describe: (id) => tabManager?.describeWebContents(id) ?? describeDetachedWebContents(id),
         record: (name, data) =>
           writeFile(join(app.getPath('userData'), name), JSON.stringify(data, null, 2)),
         ask: async (options) => {
-          const parent = shellWindow && !shellWindow.isDestroyed() ? shellWindow : null
+          const host = detachedWindowForWebContents(wc.id) ?? shellWindow
+          const parent = host && !host.isDestroyed() ? host : null
           const box = { type: 'warning' as const, ...options }
           const { response } = parent
             ? await dialog.showMessageBox(parent, box)
@@ -8104,7 +8208,8 @@ app.whenReady().then(async () => {
         // the renderer is gone: there is nothing left to ask about unsaved changes
         closeTab: (id) => {
           const tabId = tabManager?.tabIdForWebContents(id)
-          if (tabId) tabManager?.closeTabWithoutPrompt(tabId)
+          if (tabId) tabManager?.closeDeadTab(tabId)
+          else closeDetachedForWebContents(id)
         },
         reopen: (filePath) => {
           openDocumentPath(filePath)

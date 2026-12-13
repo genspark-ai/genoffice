@@ -1668,7 +1668,7 @@ export const ja = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'スペル チェック',
   appSpellBtnDetail: 'ワークシートのテキストをチェック (F7)',
-  appSpellToggle: 'スペル チェック',
+  appSpellToggle: 'スペル チェックを有効化',
   appSpellToggleTip:
     'スペル チェック（F7 と Review ボタン）を有効にします。オフにするとコメント入力欄のスペルの波線が消えます',
   appSpellOn: 'スペル チェックをオンにしました。',

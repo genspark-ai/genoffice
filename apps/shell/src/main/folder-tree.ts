@@ -31,35 +31,10 @@ import { isValidRenameName } from './rename-validation'
 import { PerFolderWatch } from './per-folder-watch'
 import { statPathEntries } from './recent-files'
 import { mkdirDirs } from '@genoffice/electron-utils'
+import { OPENABLE_EXTENSIONS } from '@genoffice/electron-utils/openable-files'
 
 /** files the home tree shows; mirrors the shell's open-dialog filter */
-export const TREE_FILE_EXTENSIONS: ReadonlySet<string> = new Set([
-  'docx',
-  'doc',
-  'xlsx',
-  'xlsm',
-  'xls',
-  'csv',
-  'tsv',
-  'ods',
-  'ots',
-  'pptx',
-  'ppt',
-  'odt',
-  'ott',
-  'hwpx',
-  'hwp',
-  'odp',
-  'otp',
-  'pdf',
-  'md',
-  'markdown',
-  'txt',
-  'json',
-  'html',
-  'whiteboard',
-  'htm',
-])
+export const TREE_FILE_EXTENSIONS: ReadonlySet<string> = new Set(OPENABLE_EXTENSIONS)
 
 const HIDDEN_DIR_NAMES = new Set(['node_modules', '__macosx'])
 const HIDDEN_FILE_NAMES = new Set(['thumbs.db', 'desktop.ini'])

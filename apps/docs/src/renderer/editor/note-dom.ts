@@ -19,6 +19,7 @@ import {
   type NoteColumns,
 } from '../note-columns'
 import { fromNoteRuns, toStyleRecord } from './para-layout-spec'
+import { firstStrongDir } from './direction'
 import {
   STATIC_HYPH_CLASS,
   appendPieces,
@@ -27,13 +28,44 @@ import {
   staticHyphenationOn,
 } from './hyphenation-static'
 
+type NoteDirSource = Partial<Pick<PageNoteItem, 'bidi' | 'text'>> & Pick<PageNoteItem, 'richParas'>
+
+/** a note reads right-to-left by its paragraph's w:bidi, else by its first strong
+ *  character: the same rule the body's paragraphs follow */
+export function noteIsRtl(item: NoteDirSource): boolean {
+  if (item.bidi) return true
+  const text = item.richParas?.[0]?.map((run) => run.text).join('') ?? item.text ?? ''
+  return firstStrongDir(text) === 'rtl'
+}
+
+/** the note draws its number inside its text, where the file has it */
+export function hasInlineRefMark(item: Pick<PageNoteItem, 'richParas'>): boolean {
+  return item.richParas?.[0]?.some((run) => run.refMark) === true
+}
+
+/** a superscript / subscript note run at the size of the number mark */
+export function noteRunRaise(run: {
+  vertAlign?: 'superscript' | 'subscript'
+  sizeHalfPoints?: number
+}): { verticalAlign: string; fontSize: string } | null {
+  if (!run.vertAlign) return null
+  return {
+    verticalAlign: run.vertAlign === 'superscript' ? 'super' : 'sub',
+    fontSize: run.sizeHalfPoints ? `${(run.sizeHalfPoints / 2) * 0.65}pt` : '0.65em',
+  }
+}
+
 /** classes and inline style of one note row: the first paragraph's line box
  *  (para-layout-spec) under the reservation model's line height, size and face */
 export function noteRowBox(
-  item: Pick<PageNoteItem, 'richParas' | 'lineHeightPx' | 'fontSizePt' | 'fontFamily'>,
+  item: Pick<PageNoteItem, 'richParas' | 'lineHeightPx' | 'fontSizePt' | 'fontFamily'> &
+    NoteDirSource,
 ): { classes: string[]; style: Record<string, string> } {
-  const box = fromNoteRuns(item.richParas?.[0] ?? [])
+  const rtl = noteIsRtl(item)
+  const box = fromNoteRuns(item.richParas?.[0] ?? [], rtl)
   const style = toStyleRecord(box)
+  // the note areas pin text-align left for their rows
+  if (rtl) style.textAlign = 'right'
   if (item.lineHeightPx) style.lineHeight = `${item.lineHeightPx}px`
   if (item.fontSizePt) style.fontSize = `${item.fontSizePt}pt`
   // the model's face (style chain, then the entry's runs) stands in for a strut face the runs do not settle
@@ -67,7 +99,8 @@ export function appendNoteRuns(
   it: Omit<PageNoteItem, 'height' | 'id'>,
   kind: NoteKind,
 ): void {
-  if (!it.noRefMark) {
+  const inlineMark = hasInlineRefMark(it)
+  if (!it.noRefMark && !inlineMark) {
     const sup = document.createElement('sup')
     sup.textContent = noteMarkText(kind, it.no, it.fmt)
     row.append(sup)
@@ -81,6 +114,15 @@ export function appendNoteRuns(
       if (pi > 0) row.append(document.createElement('br'))
       const pieces = hyphenPieces(para.map((run) => run.text))
       for (const [k, run] of para.entries()) {
+        if (run.refMark) {
+          if (pi > 0 || it.noRefMark) continue
+          const sup = document.createElement('sup')
+          sup.textContent = noteMarkText(kind, it.no, it.fmt)
+          sup.style.fontSize = '0.65em'
+          sup.style.marginInlineEnd = '0'
+          row.append(sup)
+          continue
+        }
         const span = document.createElement('span')
         if (pieces && pieces[k].length > 1) appendPieces(span, pieces[k])
         else span.textContent = run.text
@@ -96,6 +138,8 @@ export function appendNoteRuns(
           if (run.color !== 'auto') setDkColor(span, run.color)
         }
         if (run.sizeHalfPoints) span.style.fontSize = `${run.sizeHalfPoints / 2}pt`
+        const raise = noteRunRaise(run)
+        if (raise) Object.assign(span.style, raise)
         if (run.fontAscii) span.style.fontFamily = cssFontFamily(run.fontAscii)
         if (run.textOutline) span.style.webkitTextStroke = textOutlineCssValue(run.textOutline)
         if (run.caps === 'all') span.style.textTransform = 'uppercase'
@@ -119,7 +163,7 @@ export function appendNoteRuns(
  */
 let noteMeasureHost: HTMLDivElement | null = null
 export function measureNoteHeightDom(
-  entry: Pick<PageNoteItem, 'no' | 'fmt' | 'text' | 'richParas' | 'noRefMark'>,
+  entry: Pick<PageNoteItem, 'no' | 'fmt' | 'text' | 'richParas' | 'noRefMark' | 'bidi'>,
   kind: NoteKind,
   widthPx: number,
   lineHeightPx: number,
@@ -140,16 +184,16 @@ export function measureNoteHeightDom(
   noteMeasureHost.style.lineHeight = `${lineHeightPx}px`
   const row = document.createElement('div')
   // the same row box as the renderers (direction and wrapping decide the wrap)
-  for (const [k, v] of Object.entries(noteRowBox({ richParas: entry.richParas }).style)) {
+  for (const [k, v] of Object.entries(noteRowBox(entry).style)) {
     if (k.startsWith('--')) row.style.setProperty(k, v)
     else row.style[k as 'direction'] = v
   }
   appendNoteRuns(row, entry, kind)
   // the renderers' sup style (CSS classes don't reach the detached host)
-  const sup = row.querySelector('sup')
+  const sup = hasInlineRefMark(entry) ? null : row.querySelector('sup')
   if (sup) {
     sup.style.fontSize = '0.65em'
-    sup.style.marginRight = '4px'
+    sup.style[noteIsRtl(entry) ? 'marginLeft' : 'marginRight'] = '4px'
   }
   noteMeasureHost.replaceChildren(row)
   const h = row.getBoundingClientRect().height
@@ -180,6 +224,8 @@ export function makeGapNotesEl(
   // same line height as the reservation model; min-height keeps rows at the
   // reserved size while letting long entries overflow instead of clipping
   wrap.style.lineHeight = `${lineHeightPx}px`
+  // the separator rule starts on the side the first note reads from
+  if (items[0] && noteIsRtl(items[0])) wrap.style.direction = 'rtl'
   // in columns the rows sit in a box of the area's height, under the separator
   const host = cols ? document.createElement('div') : wrap
   if (cols) {

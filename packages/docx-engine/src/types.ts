@@ -1532,6 +1532,10 @@ export interface NoteRun {
   ins?: RevisionInfo
   /** run is inside a w:del (tracked deletion; text came from w:delText) */
   del?: RevisionInfo
+  /** w:vertAlign through the run's whole chain (a "(1)" mark's brackets wear the reference style) */
+  vertAlign?: 'superscript' | 'subscript'
+  /** stands for the note's own number where the file puts it after other text (text is '') */
+  refMark?: true
 }
 
 /** One footnote or endnote (display/edit model; separators are preserved separately). */
@@ -1544,6 +1548,8 @@ export interface NoteInfo {
   richParas?: NoteRun[][]
   /** no w:footnoteRef/w:endnoteRef run in the note body: Word renders the entry without a number mark */
   noRefMark?: true
+  /** the first note paragraph is right-to-left (w:bidi, own or through its style chain) */
+  bidi?: true
   /** the bookmarks that open inside the note, as the file has them (a note edited since is rewritten without them) */
   bookmarks?: string[]
   /** the INCLUDETEXT / LINK fields of the note as the file has them, for Edit > Links */

@@ -1679,7 +1679,7 @@ export const de = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Rechtschreibung',
   appSpellBtnDetail: 'Blatttext prüfen (F7)',
-  appSpellToggle: 'Rechtschreibung prüfen',
+  appSpellToggle: 'Rechtschreibung aktivieren',
   appSpellToggleTip:
     'Aktiviert die Rechtschreibprüfung (F7 und die Review-Schaltfläche); ausgeschaltet zeigen Kommentarfelder keine Wellenlinien mehr',
   appSpellOn: 'Rechtschreibprüfung eingeschaltet.',

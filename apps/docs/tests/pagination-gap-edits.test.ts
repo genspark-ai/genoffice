@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Editor } from '@tiptap/core'
 import type { DecorationSet } from '@tiptap/pm/view'
 import { editorExtensions } from '../src/renderer/editor/extensions'
-import { setPageGaps } from '../src/renderer/editor/pagination-gaps'
+import { pageGapPositions, setPageGaps } from '../src/renderer/editor/pagination-gaps'
 
 interface JsonNode {
   type: string
@@ -62,6 +62,7 @@ describe('page gaps across edits next to them', () => {
     const editor = createEditor([para(text), para('after')])
     setPageGaps(editor.view, [{ pos: breakAt, kind: 'inline', metrics: m }])
     expect(gapsOf(editor)).toEqual([{ pos: breakAt, kind: 'inline', inline: true }])
+    expect(pageGapPositions(editor.state)).toEqual([breakAt])
     // the space before "máxima": the character on the widget's side goes
     editor.view.dispatch(editor.state.tr.delete(breakAt - 1, breakAt))
     expect(gapsOf(editor)).toEqual([{ pos: breakAt - 1, kind: 'inline', inline: true }])

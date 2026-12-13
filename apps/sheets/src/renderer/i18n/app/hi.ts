@@ -1616,7 +1616,7 @@ export const hi = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'वर्तनी',
   appSpellBtnDetail: 'शीट टेक्स्ट जाँचें (F7)',
-  appSpellToggle: 'वर्तनी जाँचें',
+  appSpellToggle: 'वर्तनी जाँच चालू करें',
   appSpellToggleTip:
     'वर्तनी जाँच (F7 और Review बटन) चालू करता है; बंद होने पर टिप्पणी बॉक्स लहरदार रेखाएँ नहीं दिखाते',
   appSpellOn: 'वर्तनी जाँच चालू कर दी गई।',

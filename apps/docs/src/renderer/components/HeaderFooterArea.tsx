@@ -35,7 +35,7 @@ import {
   hfRowStyle,
   hfRunFace,
   hfSegHasImage,
-  hfSegLeftCss,
+  hfSegPosStyle,
   hfTabLeadNeedsStrut,
   hfTabSegImageHeightPx,
   hfStripColumnPx,
@@ -265,16 +265,15 @@ export function HeaderFooterArea({
   const hasBoxes = boxGeom != null && paras.some((p) => p.box)
   const firstEditable = hfEditorSlot(paras)
   const rowGeom = hfRowGeomOf(kind, boxGeom)
-  const indOver = hfIndentOverhangPx(paras, rowGeom)
   const inkOver = hfInkOverhangPx(paras)
-  const tabOver = Math.max(
-    hfRowRightOverhangPx(paras, rowGeom),
-    ...paras.map((p) =>
-      p.cells
+  const tabOverOf = (bidi: boolean) =>
+    paras.map((p) =>
+      p.cells || !!p.bidi !== bidi
         ? 0
-        : hfTabOverflowPx(hfTabLines(p, display, hfStripColumnPx(boxGeom)) ?? [], boxGeom),
-    ),
-  )
+        : hfTabOverflowPx(hfTabLines(p, display, hfStripColumnPx(boxGeom)) ?? [], boxGeom, bidi),
+    )
+  const indOver = Math.max(hfIndentOverhangPx(paras, rowGeom), ...tabOverOf(true))
+  const tabOver = Math.max(hfRowRightOverhangPx(paras, rowGeom), ...tabOverOf(false))
   return (
     <div
       ref={rootRef}
@@ -537,12 +536,12 @@ export function HfContent({
           const leadIndent = hfLeadIndentCss(tabbed)
           return {
             ...(tabbed.minHeightPt ? { minHeight: `${tabbed.minHeightPt}pt` } : {}),
-            ...(tabbed.flow ? {} : { textAlign: 'left' }),
+            ...(tabbed.flow ? {} : { textAlign: para.bidi ? 'right' : 'left' }),
             ...(leadIndent ? { textIndent: leadIndent } : {}),
           }
         }
         const lineClass = (tabbed: HfTabLayout) =>
-          `page-hf-tabbed${tabbed.flow ? ' page-hf-tabbed-flow' : ''}`
+          `page-hf-tabbed${para.bidi ? ' page-hf-tabbed-rtl' : ''}${tabbed.flow ? ' page-hf-tabbed-flow' : ''}`
         const segImgH = (tabbed: HfTabLayout) => hfTabSegImageHeightPx(tabbed)
         const lineContent = (tabbed: HfTabLayout) => (
           <>
@@ -561,7 +560,7 @@ export function HfContent({
               <span
                 key={`t${k}`}
                 className={`page-hf-tabseg page-hf-tabseg-${seg.anchor}${hfSegHasImage(seg) ? ' page-hf-tabseg-img' : ''}`}
-                style={{ left: hfSegLeftCss(seg, tabbed) }}
+                style={hfSegPosStyle(seg, tabbed, para.bidi)}
               >
                 {runSpans(seg.runs, 'page-hf-run-img')}
               </span>

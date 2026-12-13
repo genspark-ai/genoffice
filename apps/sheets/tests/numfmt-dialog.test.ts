@@ -11,6 +11,7 @@ import {
   numfmtOptionsOf,
   numfmtPattern,
   numfmtPreview,
+  previewSerial,
   sampleValue,
   TIME_PATTERNS,
   todaySerial,
@@ -167,6 +168,16 @@ describe('preview', () => {
     const serial = todaySerial(new Date(2026, 0, 1, 12, 0, 0))
     expect(serial).toBeCloseTo(46023.5, 3)
   })
+
+  it('previewSerial always lands on a day over 12, same month', () => {
+    expect(previewSerial(new Date(2026, 11, 20, 12, 0, 0))).toBe(
+      todaySerial(new Date(2026, 11, 20, 12, 0, 0)),
+    )
+    const shifted = previewSerial(new Date(2026, 1, 12, 12, 0, 0))
+    expect(shifted).toBe(todaySerial(new Date(2026, 1, 26, 12, 0, 0)))
+    expect(numfmtPreview('d/m/yyyy', shifted)).toBe('26/2/2026')
+    expect(numfmtPreview('m/d/yyyy', shifted)).toBe('2/26/2026')
+  })
 })
 
 describe('system short date', () => {
@@ -177,9 +188,11 @@ describe('system short date', () => {
       expect(numfmtOptionsOf('dd/mm/yyyy').category).toBe('date')
       expect(numfmtOptionsOf('dd/mm/yyyy').datePattern).toBe('dd/mm/yyyy')
       expect(datePatterns()[0]).toBe('dd/mm/yyyy')
-      // Patterns already in the static list are not duplicated.
+      // A pattern already in the static list moves to the front, no duplicate.
+      expect(datePatterns()).toHaveLength(DATE_PATTERNS.length)
       setSystemShortDate('yyyy/m/d')
-      expect(datePatterns()).toEqual(DATE_PATTERNS)
+      expect(datePatterns()[0]).toBe('yyyy/m/d')
+      expect(datePatterns()).toHaveLength(DATE_PATTERNS.length)
     } finally {
       setSystemShortDate(previous)
     }

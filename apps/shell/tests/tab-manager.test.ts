@@ -280,6 +280,16 @@ describe('opening tabs', () => {
     expect(manager.list().filter((t) => t.kind === 'help')).toHaveLength(1)
   })
 
+  it('drops a tab whose renderer died while its close prompt was still waiting', () => {
+    docsQueryDirty.mockImplementation(() => new Promise(() => {}))
+    const id = manager.openDocsTab()
+    void manager.closeTab(id)
+    expect(manager.closeTabWithoutPrompt(id)).toBe(false)
+    expect(manager.closeDeadTab(id)).toBe(true)
+    expect(manager.list().some((t) => t.id === id)).toBe(false)
+    expect(manager.closeDeadTab(id)).toBe(false)
+  })
+
   it('opens a docs tab, activates it, and attaches its view to the window', () => {
     const id = manager.openDocsTab()
     const tabs = manager.list()
@@ -924,6 +934,15 @@ describe('file path bookkeeping', () => {
     const tab = manager.list().find((t) => t.id === 't1')
     expect(tab?.filePath).toBe(c.renamed)
     expect(tab?.title).toBe('two' + c.file.slice(c.file.lastIndexOf('.')))
+  })
+
+  it('titles an imported Visio drawing without its extension, through a rename too', () => {
+    manager.openWhiteboardTab('/tmp/flow.vsdx')
+    const tab = () => manager.list().find((t) => t.id === 't1')
+    expect(tab()).toMatchObject({ title: 'flow', filePath: '/tmp/flow.vsdx' })
+    expect(manager.findWhiteboardTabByPath('/tmp/flow.vsdx')).toBe('t1')
+    manager.renameTabFile('/tmp/flow.vsdx', '/tmp/process.vsdx')
+    expect(tab()).toMatchObject({ title: 'process', filePath: '/tmp/process.vsdx' })
   })
 
   it('never claims the home tab, which has no file on disk', () => {

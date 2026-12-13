@@ -7,6 +7,7 @@ import {
   installDropOpenBridge,
   partitionDropPayload,
 } from '../src/drop-open'
+import { OPENABLE_EXTENSIONS } from '../src/openable-files'
 
 // ---- electron mock (module under test imports ipcRenderer/webUtils eagerly) ----
 
@@ -145,9 +146,26 @@ describe('partitionDropPayload', () => {
   })
 
   it('collects known-unsupported extensions uniquely, first-seen order', () => {
-    const result = partitionDropPayload(['old.doc', 'x.pages', 'y.rtf', 'z.doc'])
+    const result = partitionDropPayload(['old.xlsb', 'x.pages', 'y.rtf', 'z.XLSB'])
     expect(result.supported).toEqual([])
-    expect(result.unsupportedExts).toEqual(['doc', 'pages', 'rtf'])
+    expect(result.unsupportedExts).toEqual(['xlsb', 'pages', 'rtf'])
+  })
+
+  it('opens everything the open route takes, Visio drawings included', () => {
+    const dropped = OPENABLE_EXTENSIONS.map((extension) => `/x/file.${extension}`)
+    expect(dropped).toEqual(expect.arrayContaining(['/x/file.vsdx', '/x/file.vsdm']))
+    expect(dropped.length).toBeGreaterThan(20)
+    for (const path of dropped) {
+      expect(partitionDropPayload([path]), path).toEqual({ supported: [path], unsupportedExts: [] })
+    }
+    expect(partitionDropPayload(['/x/FLOW.VSDX']).supported).toEqual(['/x/FLOW.VSDX'])
+  })
+
+  it('reports a legacy .vsd so the shell can say how to convert it', () => {
+    expect(partitionDropPayload(['/x/old.vsd', '/x/shapes.vssx'])).toEqual({
+      supported: [],
+      unsupportedExts: ['vsd'],
+    })
   })
 
   it('treats a dropped legacy .ppt as openable: Slides converts it', () => {
@@ -302,10 +320,13 @@ describe('installDropOpenBridge', () => {
     electronMocks.getPathForFile.mockImplementation((f: { name: string }) => `/tmp/${f.name}`)
     const win = install()
     try {
-      const ev = fileDrag(['legacy.doc'])
+      const ev = fileDrag(['legacy.vsd', 'flow.vsdx', 'photo.png'])
       win.fire('drop', ev)
       await vi.waitFor(() =>
-        expect(electronMocks.send).toHaveBeenCalledWith(DROP_OPEN_CHANNEL, ['/tmp/legacy.doc']),
+        expect(electronMocks.send).toHaveBeenCalledWith(DROP_OPEN_CHANNEL, [
+          '/tmp/legacy.vsd',
+          '/tmp/flow.vsdx',
+        ]),
       )
     } finally {
       uninstall(win)

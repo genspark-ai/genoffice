@@ -1592,7 +1592,7 @@ export const en = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Spelling',
   appSpellBtnDetail: 'Check sheet text (F7)',
-  appSpellToggle: 'Check Spelling',
+  appSpellToggle: 'Enable Spelling',
   appSpellToggleTip:
     'Enable the spelling check (F7 and the Review button); when off, comment boxes stop showing spelling squiggles',
   appSpellOn: 'Spelling check turned on.',

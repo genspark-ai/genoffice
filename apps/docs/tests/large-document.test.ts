@@ -9,6 +9,7 @@ import {
   docParagraphCount,
   docTableCells,
   docTextLength,
+  docTextWeight,
   docWeight,
   openTierFor,
 } from '../src/renderer/large-document'
@@ -22,6 +23,12 @@ describe('openTierFor', () => {
     expect(openTierFor(LARGE_DOC_READ_ONLY_WEIGHT + 1)).toBe('readOnly')
     expect(openTierFor(HUGE_DOC_REFUSE_WEIGHT)).toBe('readOnly')
     expect(openTierFor(HUGE_DOC_REFUSE_WEIGHT + 1)).toBe('refuse')
+  })
+
+  it('turns spelling off by text weight, not by table cells', () => {
+    expect(openTierFor(LITE_DOC_WEIGHT * 2, LITE_DOC_WEIGHT)).toBe('normal')
+    expect(openTierFor(LITE_DOC_WEIGHT * 2, LITE_DOC_WEIGHT + 1)).toBe('lite')
+    expect(openTierFor(LARGE_DOC_READ_ONLY_WEIGHT + 1, 0)).toBe('readOnly')
   })
 })
 
@@ -59,11 +66,12 @@ describe('docWeight', () => {
     const log = [para('Opening'), table(cells)]
     expect(docTableCells(log)).toBe(9000)
     expect(docWeight(log)).toBeGreaterThan(LITE_DOC_WEIGHT * 10)
-    expect(openTierFor(docWeight(log))).toBe('lite')
+    // short cells are little text: spelling stays on
+    expect(openTierFor(docWeight(log), docTextWeight(log))).toBe('normal')
     // twice that is past the read-only line: it would not fit the memory an
     // editable open needs
     const twice = [para('Opening'), table([...cells, ...cells])]
-    expect(openTierFor(docWeight(twice))).toBe('readOnly')
+    expect(openTierFor(docWeight(twice), docTextWeight(twice))).toBe('readOnly')
   })
 
   it('counts the paragraphs a reader sees, those in cells included', () => {

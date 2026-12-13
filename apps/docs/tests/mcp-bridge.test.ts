@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { editorExtensions } from '../src/renderer/editor/extensions'
-import { installMcpBridge } from '../src/renderer/mcp-bridge'
+import {
+  insertPictureAtSelection,
+  settleCaretAfterPicture,
+} from '../src/renderer/editor/insert-picture'
+import { installMcpBridge, type McpBridgeDeps } from '../src/renderer/mcp-bridge'
 import type { FileActionContext } from '../src/renderer/file-actions'
 import type { McpCommandMessage, McpCommandResult } from '../src/shared/ipc'
 
@@ -46,7 +50,7 @@ afterEach(() => {
   for (const editor of liveEditors.splice(0)) editor.destroy()
 })
 
-function install(editor: Editor) {
+function install(editor: Editor, deps: Partial<McpBridgeDeps> = {}) {
   let handler: ((message: McpCommandMessage) => void) | undefined
   let notify: ((result: McpCommandResult) => void) | undefined
   window.desktop = {
@@ -63,7 +67,7 @@ function install(editor: Editor) {
     editor,
     doc: { parsed: { blocks: [] }, isBlank: false },
   } as unknown as FileActionContext
-  const uninstall = installMcpBridge({ getCtx: () => ctx })
+  const uninstall = installMcpBridge({ getCtx: () => ctx, ...deps })
   let seq = 0
   const send = (command: McpCommandMessage['command'], payload: unknown) => {
     const result = new Promise<McpCommandResult>((resolve) => {
@@ -151,6 +155,71 @@ describe('MCP bridge read_blocks', () => {
       const result = await send('read_blocks', { startBlockIndex: 0, endBlockIndex: 5 })
       expect(result.ok).toBe(false)
       expect(result.error).toContain('block index invalid or out of range')
+    } finally {
+      uninstall()
+    }
+  })
+})
+
+describe('MCP bridge insert_picture_at_selection', () => {
+  const dataUrl = 'data:image/png;base64,iVBORw0KGgo='
+  const place = async (editor: Editor, url: string): Promise<boolean> => {
+    insertPictureAtSelection(editor, {
+      dataUrl: url,
+      base64: url.split(',')[1]!,
+      mime: 'image/png',
+      widthPx: 320,
+      heightPx: 200,
+      label: 'Picture',
+    })
+    settleCaretAfterPicture(editor)
+    return true
+  }
+  const blockTypes = (editor: Editor): string[] => {
+    const names: string[] = []
+    editor.state.doc.forEach((node) => names.push(node.type.name))
+    return names
+  }
+
+  it('puts the picture at the caret as one undo step', async () => {
+    const editor = createEditor([para('Before'), para('After')])
+    editor.commands.setTextSelection(editor.state.doc.child(0).nodeSize - 1)
+    const { send, uninstall } = install(editor, { insertPictureAtSelection: place })
+    try {
+      const result = await send('insert_picture_at_selection', { dataUrl })
+      expect(result.ok).toBe(true)
+      expect(blockTypes(editor)).toEqual(['docParagraph', 'docProtected', 'docParagraph'])
+      expect(editor.state.doc.child(1).attrs.imageDataUrl).toBe(dataUrl)
+
+      editor.commands.undo()
+      expect(blockTypes(editor)).toEqual(['docParagraph', 'docParagraph'])
+      expect(editor.state.doc.textContent).toBe('BeforeAfter')
+    } finally {
+      uninstall()
+    }
+  })
+
+  it('refuses a document that cannot be edited', async () => {
+    const editor = createEditor([para('Locked')])
+    editor.setEditable(false)
+    const { send, uninstall } = install(editor, { insertPictureAtSelection: place })
+    try {
+      const result = await send('insert_picture_at_selection', { dataUrl })
+      expect(result.ok).toBe(false)
+      expect(result.error).toContain('cannot be edited')
+      expect(blockTypes(editor)).toEqual(['docParagraph'])
+    } finally {
+      uninstall()
+    }
+  })
+
+  it('reports a picture the editor did not take', async () => {
+    const editor = createEditor([para('Text')])
+    const { send, uninstall } = install(editor, { insertPictureAtSelection: async () => false })
+    try {
+      const result = await send('insert_picture_at_selection', { dataUrl })
+      expect(result.ok).toBe(false)
+      expect(result.error).toContain('could not be inserted')
     } finally {
       uninstall()
     }

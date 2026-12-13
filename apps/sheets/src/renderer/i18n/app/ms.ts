@@ -1620,7 +1620,7 @@ export const ms = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Ejaan',
   appSpellBtnDetail: 'Semak teks helaian (F7)',
-  appSpellToggle: 'Semak ejaan',
+  appSpellToggle: 'Dayakan ejaan',
   appSpellToggleTip:
     'Mengaktifkan semakan ejaan (F7 dan butang Semak Semula); apabila dimatikan, kotak komen tidak lagi menampilkan garis bergelombang',
   appSpellOn: 'Semakan ejaan diaktifkan.',

@@ -14,6 +14,7 @@ import { IRenderManagerService } from '@univerjs/engine-render'
 import { INTERCEPTOR_POINT, SheetInterceptorService } from '@univerjs/sheets'
 import { SheetSkeletonManagerService } from '@univerjs/sheets-ui'
 
+import { formulaPreviewSuspended } from './formula-preview-suspend'
 import type { UniverRuntime } from './univer-state'
 
 export interface PreviewCell {
@@ -36,7 +37,16 @@ export function previewCellContent(
   cell: Nullable<ICellDataForSheetInterceptor>,
   formula: string,
 ): ICellDataForSheetInterceptor {
-  return { ...(cell ?? {}), v: formula, t: CellValueType.STRING, p: null }
+  const shown: ICellDataForSheetInterceptor = {
+    ...(cell ?? {}),
+    v: formula,
+    t: CellValueType.STRING,
+    p: null,
+  }
+  // the cell's own formula would let a later handler put its text back
+  delete shown.f
+  delete shown.si
+  return shown
 }
 
 export function installFormulaPreview(runtime: UniverRuntime): FormulaPreview {
@@ -46,9 +56,9 @@ export function installFormulaPreview(runtime: UniverRuntime): FormulaPreview {
   const interceptor = injector
     .get(SheetInterceptorService)
     .intercept(INTERCEPTOR_POINT.CELL_CONTENT, {
-      // Outermost: the handler runs the rest of the chain (next) and then
-      // overrides it, so number formats or images never redraw over the
-      // preview. Not -1: Univer's own chain end sits there and does not call next.
+      // First in the chain (handlers run from the highest priority down, and
+      // next() only marks the chain to continue): the preview text is what the
+      // later handlers receive in place of the cell's own content.
       priority: 10_000,
       effect: InterceptorEffectEnum.Value | InterceptorEffectEnum.Style,
       handler: (cell, location, next) => {
@@ -56,6 +66,7 @@ export function installFormulaPreview(runtime: UniverRuntime): FormulaPreview {
         const preview = current
         if (
           !preview ||
+          formulaPreviewSuspended() ||
           location.row !== preview.cell.row ||
           location.col !== preview.cell.col ||
           location.subUnitId !== preview.cell.sheetId ||

@@ -137,7 +137,7 @@ export function thinkingShapeFor(model: string, protocol?: AiProtocol): Thinking
   }
   // MiniMax M4 and M3.1-Flash always think. Omit the field for vendor
   // defaults, or send one of the five supported effort levels.
-  if (id === 'minimax-m4' || /(^|\/)minimax-m3\.1/.test(id)) {
+  if (/(^|\/)minimax-(m4$|m3\.1)/.test(id)) {
     return { kind: 'openai-effort', levels: ['low', 'medium', 'high', 'xhigh', 'max'] }
   }
   // Doc-only families (GLM, Doubao, Kimi, Hunyuan, Mistral) deliberately

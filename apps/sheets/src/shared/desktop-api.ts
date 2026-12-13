@@ -1521,6 +1521,8 @@ export const workbookStructuralOpSchema = z.union([
       /// File units: points for rows (Excel max 409.5), character width for
       /// columns (max 255). null resets to the sheet default.
       size: z.union([z.number().positive().max(500), z.null()]),
+      /// Rows only: an auto-fit result, written as ht without customHeight.
+      fitted: z.boolean().optional(),
     })
     .strict()
     .refine((op) => op.end >= op.start && op.end - op.start < 100_000, {

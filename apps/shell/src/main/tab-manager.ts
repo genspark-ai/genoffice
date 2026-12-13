@@ -56,6 +56,8 @@ import {
 import { rendererUrl, safeExternalUrl } from '@genoffice/electron-utils'
 import type { DocumentTabKind, OpenDocumentTab, TabKind, TabSummary } from '../shared/tabs-api'
 import { isSettledRect, tabStripHeight } from '../shared/tab-drag-geometry'
+import { mostRecentlyActive } from './whiteboard-insert'
+import { fileTitle } from './app-routing'
 import {
   DEFAULT_IDLE_MS,
   defaultMaxLiveTabs,
@@ -556,7 +558,7 @@ export class TabManager {
       lastActiveAt: Date.now(),
       kind: 'whiteboard',
       view,
-      title: openPath ? basename(openPath) : this.untitled('whiteboard', WHITEBOARD_NAME),
+      title: openPath ? fileTitle(openPath) : this.untitled('whiteboard', WHITEBOARD_NAME),
       filePath: openPath,
     })
     this.activateTab(id)
@@ -734,7 +736,7 @@ export class TabManager {
     for (const tab of this.tabs) {
       if (tab.filePath !== oldPath) continue
       tab.filePath = newPath
-      tab.title = basename(newPath)
+      tab.title = fileTitle(newPath)
       renamed++
       if (tab.view) affected.push({ kind: tab.kind, webContents: tab.view.webContents })
     }
@@ -791,6 +793,11 @@ export class TabManager {
     return this.tabs
       .filter((t) => t.kind === 'slides' && t.view)
       .map((t) => ({ id: t.id, webContents: t.view!.webContents }))
+  }
+
+  latestLiveTab(kind: 'docs' | 'slides'): { id: string; webContents: WebContents } | undefined {
+    const tab = mostRecentlyActive(this.tabs.filter((t) => t.kind === kind && t.view))
+    return tab && { id: tab.id, webContents: tab.view!.webContents }
   }
 
   /** all live sheets tabs (MCP bridge resolves its new tab's webContents through this) */
@@ -857,6 +864,13 @@ export class TabManager {
     if (id === HOME_ID) return false
     const tab = this.tabs.find((t) => t.id === id)
     if (!tab || this.closingIds.has(id)) return false
+    this.removeTab(id)
+    return true
+  }
+
+  /** the tab's renderer is gone: a close prompt in flight can never answer, so it does not hold the tab */
+  closeDeadTab(id: string): boolean {
+    if (id === HOME_ID || !this.tabs.some((t) => t.id === id)) return false
     this.removeTab(id)
     return true
   }

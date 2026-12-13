@@ -117,6 +117,13 @@ describe('thinkingShapeFor', () => {
       kind: 'openai-effort',
       levels: ['low', 'medium', 'high', 'xhigh', 'max'],
     })
+    expect(thinkingShapeFor('minimax/minimax-m4').levels).toEqual([
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ])
   })
 
   it('deepseek takes the OpenAI effort ladder on both id spellings, every rung probed', () => {

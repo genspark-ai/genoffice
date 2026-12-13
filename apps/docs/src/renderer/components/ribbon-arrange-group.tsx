@@ -9,7 +9,6 @@ import type { ActionCommandId } from '../../shared/commands'
 import { NONE } from '../commands/menu-commands'
 import { RbCommand, useRunCommand } from './ribbon-command'
 import { AlignObjectsMenu } from './ribbon-align-menu'
-import { RbGroupMenu } from './ribbon-group-menu'
 import {
   IconCaret,
   IconPosition,
@@ -80,10 +79,7 @@ export function ArrangeGroup({
   )
 
   return (
-    <div className="ribbon-group" data-menu={1001}>
-      <RbGroupMenu name={t('ribbonGroupArrange')}>
-        <IconPosition size={BIG} />
-      </RbGroupMenu>
+    <div className="ribbon-group">
       <div className="ribbon-group-items">
         <div className="rb-split-wrap">
           <button

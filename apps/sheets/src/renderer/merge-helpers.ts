@@ -129,3 +129,24 @@ export function mergeWouldDiscardValues(input: {
 
   return discard
 }
+
+/// A streamed sheet holds only its loaded window: a selection reaching a cell
+/// of the sheet outside it may cover values the grid has not read. `extent` is
+/// the sheet's data extent in screen coordinates (lazySheetScreenExtent), the
+/// same clamp a copy of a streamed selection uses.
+export function selectionReachesUnloadedCells(
+  selection: GridBounds,
+  loaded: GridBounds | undefined,
+  extent: { readonly rows: number; readonly columns: number },
+): boolean {
+  const endRow = Math.min(selection.endRow, extent.rows - 1)
+  const endColumn = Math.min(selection.endColumn, extent.columns - 1)
+  if (endRow < selection.startRow || endColumn < selection.startColumn) return false
+  return !(
+    loaded &&
+    selection.startRow >= loaded.startRow &&
+    endRow <= loaded.endRow &&
+    selection.startColumn >= loaded.startColumn &&
+    endColumn <= loaded.endColumn
+  )
+}

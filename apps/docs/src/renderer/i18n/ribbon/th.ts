@@ -730,6 +730,7 @@ export const th = {
   ribbonLandscape: 'แนวนอน',
   ribbonPaperSize: 'ขนาด',
   ribbonMorePaperSizes: 'ขนาดกระดาษเพิ่มเติม…',
+  ribbonMoreTabs: 'แท็บเพิ่มเติม',
   ribbonPaperSizeDialogTitle: 'ขนาดกระดาษ',
   ribbonPaperWidth: 'ความกว้าง',
   ribbonPaperHeight: 'ความสูง',

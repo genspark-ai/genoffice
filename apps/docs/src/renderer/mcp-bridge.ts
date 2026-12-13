@@ -21,6 +21,8 @@ import { save, type FileActionContext } from './file-actions'
 export interface McpBridgeDeps {
   /** live file-action context (refreshed every render by App) */
   getCtx: () => FileActionContext
+  /** the app's own Insert > Picture placement, for a picture another tab hands over */
+  insertPictureAtSelection?: (editor: Editor, dataUrl: string) => Promise<boolean>
 }
 
 function numIdsFor(ctx: FileActionContext): NumIds {
@@ -172,6 +174,20 @@ async function runCommand(
       if (outcome.isError) throw new Error(mcpErrorText(outcome.output))
       clearAiChangedFlags(editor)
       return { summary: outcome.summary, mutated: outcome.mutated }
+    }
+
+    case 'insert_picture_at_selection': {
+      const { dataUrl } = (payload ?? {}) as { dataUrl?: unknown }
+      if (typeof dataUrl !== 'string')
+        throw new Error('insert_picture_at_selection requires "dataUrl"')
+      if (!editor.isEditable) throw new Error('the document cannot be edited')
+      const before = editor.state.doc
+      const inserted = await deps.insertPictureAtSelection?.(editor, dataUrl)
+      // a protected document filters the edit out without failing the call
+      if (!inserted || editor.state.doc.eq(before)) {
+        throw new Error('the picture could not be inserted')
+      }
+      return { mutated: true }
     }
 
     case 'read_document': {

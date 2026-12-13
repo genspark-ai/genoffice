@@ -50,31 +50,27 @@ describe('fitSteps', () => {
     expect(names(els)).toEqual(['proofing>stack', 'changes>icons', 'proofing>icons'])
   })
 
-  it('a group becomes a menu where its rank puts it, after the unranked stacks unless ranked below them', () => {
+  it('every small caption goes before the first big one, whatever the ranks say', () => {
     const els = [
-      stack('pages', { wide: '2', menu: '4' }),
-      stack('links', { wide: '1' }),
-      stack('linksGroup', { menu: '3' }),
+      stack('rotate', { icon: '1' }),
+      stack('hyphenation', { collapse: '2' }),
       stack('tracking'),
-      stack('protect', { menu: '1001' }),
+      stack('arrange', { tight: '1' }),
     ]
     expect(names(els)).toEqual([
-      'links>stack',
-      'linksGroup>menu',
-      'pages>menu',
+      'hyphenation>icons',
       'tracking>icons',
-      'links>icons',
-      'protect>menu',
+      'arrange>tight',
+      'rotate>icon',
     ])
   })
 
-  it('a big button goes to its icon and a control leaves the ribbon at their ranks', () => {
+  it('big buttons and groups give up their captions in rank order', () => {
     const els = [
-      stack('pane', { drop: '1001' }),
-      stack('paragraph', { menu: '1002' }),
+      stack('pane', { icon: '1002' }),
+      stack('paragraph', { tight: '1001' }),
       stack('rotate', { icon: '1' }),
-      stack('hyphenation', { collapse: '2' }),
     ]
-    expect(names(els)).toEqual(['rotate>icon', 'hyphenation>icons', 'pane>gone', 'paragraph>menu'])
+    expect(names(els)).toEqual(['rotate>icon', 'paragraph>tight', 'pane>icon'])
   })
 })

@@ -1663,7 +1663,7 @@ export const pt = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Ortografia',
   appSpellBtnDetail: 'Verificar o texto da planilha (F7)',
-  appSpellToggle: 'Verificar ortografia',
+  appSpellToggle: 'Ativar ortografia',
   appSpellToggleTip:
     'Ativa a verificação ortográfica (F7 e o botão Revisão); desativada, as caixas de comentário deixam de mostrar sublinhados',
   appSpellOn: 'Verificação ortográfica ativada.',

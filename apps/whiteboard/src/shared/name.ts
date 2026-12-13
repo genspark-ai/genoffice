@@ -1,1 +1,1 @@
-export const WHITEBOARD_NAME = 'AI WHITEBOARD'
+export const WHITEBOARD_NAME = 'AI Whiteboard'

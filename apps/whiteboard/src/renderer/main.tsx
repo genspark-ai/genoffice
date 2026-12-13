@@ -1,7 +1,9 @@
+import { normalizeLang } from '@genoffice/i18n'
 import { applyAiPanelPrefs } from '@genoffice/ui'
 import { createRoot } from 'react-dom/client'
 import type { Theme, WhiteboardApi } from '../shared/api'
 import { App } from './App'
+import { LocaleProvider, applyDocumentLang, translateFor } from './i18n/locale'
 import './styles.css'
 
 declare global {
@@ -25,16 +27,25 @@ if (api) {
         await api.ai.getPanelPrefs().then(applyAiPanelPrefs, () => {})
         api.ai.onPanelPrefsChanged(applyAiPanelPrefs)
       }
-      document.documentElement.lang = initial.language
+      applyDocumentLang(initial.language)
       applyTheme(initial.theme)
       api.onTheme(applyTheme)
-      root.render(<App initial={initial} api={api} />)
+      root.render(
+        <LocaleProvider initial={initial.language}>
+          <App initial={initial} api={api} />
+        </LocaleProvider>,
+      )
     })
     .catch((error: unknown) => {
       root.render(
         <main className="load-error" role="alert">
-          <h1>Could not open whiteboard</h1>
-          <p>{String(error)}</p>
+          <h1>{translateFor(normalizeLang(navigator.language))('errLoad')}</h1>
+          <p>
+            {(error instanceof Error ? error.message : String(error)).replace(
+              /^Error invoking remote method '[^']*': (?:Error: )?/,
+              '',
+            )}
+          </p>
         </main>,
       )
     })

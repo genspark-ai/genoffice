@@ -24,13 +24,16 @@ function editorWith(content: unknown[]): Editor {
   return editor
 }
 
-/** the live plugin's decoration set, flattened to a comparable list */
-function liveDecos(editor: Editor): string[] {
+function liveSet(editor: Editor): DecorationSet {
   const plugin = editor.state.plugins.find((p) =>
     String((p as unknown as { key: string }).key).startsWith('lineFactorLive$'),
   )!
-  const set = plugin.getState(editor.state) as DecorationSet
-  return set
+  return plugin.getState(editor.state) as DecorationSet
+}
+
+/** the live plugin's decoration set, flattened to a comparable list */
+function liveDecos(editor: Editor): string[] {
+  return liveSet(editor)
     .find()
     .map((d: Decoration) => {
       const type = (d as unknown as { type: { attrs?: unknown; spec?: unknown } }).type
@@ -96,5 +99,45 @@ describe('lineFactorLive incremental decorations', () => {
     // replace everything (falls back to the full rebuild path)
     editor.commands.setContent({ type: 'doc', content: [para(CJK), para('x')] } as never)
     expect(liveDecos(editor)).toEqual(rebuiltDecos(editor))
+  })
+
+  // every IME commit used to rebuild the whole set, blocks x decorations on a long document
+  it('refreshes the blocks an IME composition held back, not the document', async () => {
+    const editor = editorWith([
+      para(CJK, { align: 'justify' }),
+      para(CJK, { align: 'justify' }),
+      para('ascii tail'),
+      para(CJK, { align: 'justify' }),
+    ])
+    const view = editor.view
+    const typesIn = (from: number, to: number) =>
+      liveSet(editor)
+        .find(from, to)
+        // find() also returns neighbours that merely touch the boundary
+        .filter((d: Decoration) => d.from >= from && d.to <= to)
+        .map((d: Decoration) => (d as unknown as { type: unknown }).type)
+    const firstEnd = editor.state.doc.child(0).nodeSize
+    const lastSize = editor.state.doc.child(3).nodeSize
+    const before = [
+      ...typesIn(0, firstEnd),
+      ...typesIn(editor.state.doc.content.size - lastSize, editor.state.doc.content.size),
+    ]
+    expect(before.length).toBeGreaterThan(0)
+
+    view.dom.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+    expect(view.composing).toBe(true)
+    view.dispatch(view.state.tr.insertText('abc \u65b0', firstEnd + 3))
+    // an edit elsewhere while the composition is open is held back too
+    view.dispatch(
+      view.state.tr.insertText('\u6587 100%', view.state.doc.content.size - lastSize - 2),
+    )
+    view.dom.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    expect(liveDecos(editor)).toEqual(rebuiltDecos(editor))
+    const size = editor.state.doc.content.size
+    const after = [...typesIn(0, firstEnd), ...typesIn(size - lastSize, size)]
+    expect(after).toHaveLength(before.length)
+    after.forEach((type, i) => expect(type).toBe(before[i]))
   })
 })

@@ -737,6 +737,7 @@ export const es = {
   ribbonLandscape: 'Horizontal',
   ribbonPaperSize: 'Tamaño',
   ribbonMorePaperSizes: 'Más tamaños de papel…',
+  ribbonMoreTabs: 'Más pestañas',
   ribbonPaperSizeDialogTitle: 'Tamaño del papel',
   ribbonPaperWidth: 'Ancho',
   ribbonPaperHeight: 'Alto',

@@ -27,6 +27,12 @@ const anchorRange = rangeSlot()
 
 const key = new PluginKey<DecorationSet>('paginationGaps')
 
+/** where the page gaps stand in the document, ascending */
+export function pageGapPositions(state: EditorState): number[] {
+  const gaps = key.getState(state)?.find(undefined, undefined, (spec) => spec.gapKind != null)
+  return (gaps ?? []).map((d) => d.from).sort((x, y) => x - y)
+}
+
 /**
  * The decoration metas of one pagination pass, dispatched as a single
  * transaction. Each dispatch is a view update whose next DOM read forces a

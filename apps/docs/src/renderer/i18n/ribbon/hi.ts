@@ -736,6 +736,7 @@ export const hi = {
   ribbonLandscape: 'लैंडस्केप',
   ribbonPaperSize: 'आकार',
   ribbonMorePaperSizes: 'अधिक कागज़ आकार…',
+  ribbonMoreTabs: 'और टैब',
   ribbonPaperSizeDialogTitle: 'कागज़ का आकार',
   ribbonPaperWidth: 'चौड़ाई',
   ribbonPaperHeight: 'ऊँचाई',

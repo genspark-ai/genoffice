@@ -725,6 +725,7 @@ export const zhTW = {
   ribbonLandscape: '橫向',
   ribbonPaperSize: '紙張大小',
   ribbonMorePaperSizes: '其他紙張大小…',
+  ribbonMoreTabs: '更多索引標籤',
   ribbonPaperSizeDialogTitle: '紙張大小',
   ribbonPaperWidth: '寬度',
   ribbonPaperHeight: '高度',

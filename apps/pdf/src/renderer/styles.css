@@ -39,7 +39,7 @@
   --pdf-redaction-stripe-dark: rgba(0, 0, 0, 0.72);
   --pdf-redaction-stripe-light: rgba(58, 58, 58, 0.78);
   --pdf-redaction-border: #d93333;
-  /* "Select region for AI" (#3161): the dragged region on the page */
+  /* "Select region for AI" (genoffice#3161): the dragged region on the page */
   --pdf-ai-region-border: #2b66ff;
   --pdf-ai-region-fill: rgb(43 102 255 / 8%);
   --pdf-form-border: rgb(60 120 216 / 55%);
@@ -4820,7 +4820,7 @@ button {
   flex-basis: 100%;
 }
 
-/* "Selection only" pill beside the scope chip (#3161): quiet when off, accent-tinted when on */
+/* "Selection only" pill beside the scope chip (genoffice#3161): quiet when off, accent-tinted when on */
 .ai-scope-only-btn {
   display: inline-flex;
   align-items: center;

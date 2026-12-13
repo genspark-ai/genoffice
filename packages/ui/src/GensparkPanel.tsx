@@ -128,13 +128,13 @@ export function IconSidebarCollapse({ size = 20 }: { size?: number }) {
       viewBox="0 0 16 16"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.2"
+      strokeWidth="1.248"
       strokeLinecap="round"
       aria-hidden
     >
       <rect x="1.5" y="2.5" width="13" height="11" rx="1" />
       <path d="M5.5 2.5v11" />
-      <path d="M12.5 8H8.1M9.8 5.9 7.7 8l2.1 2.1" strokeWidth="1.3" strokeLinejoin="round" />
+      <path d="M12.5 8H8.1M9.8 5.9 7.7 8l2.1 2.1" strokeWidth="1.248" strokeLinejoin="round" />
     </svg>
   )
 }
@@ -153,7 +153,7 @@ export function IconNewChat({ size = 20 }: { size?: number }) {
       aria-hidden
     >
       <path
-        d="M 12.68 7.32 v -2.55 A 1.44 1.44 0 0 0 11.23 3.33 H 4.77 a 1.44 1.44 0 0 0 -1.44 1.44 v 5.19 a 1.44 1.44 0 0 0 1.44 1.44 h 0.94 v 1.7 l 2.21 -1.7 h 1.11"
+        d="M12.68 7.32V4.33A1 1 0 0 0 11.68 3.33H4.33A1 1 0 0 0 3.33 4.33V10.4A1 1 0 0 0 4.33 11.4H5.71V13.1L7.92 11.4H9.03"
         strokeLinejoin="round"
       />
       <path d="M 11.57 9.19 v 3.4 M 9.87 10.89 h 3.4" />

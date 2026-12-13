@@ -24,6 +24,8 @@ const FILE_ICONS: Record<string, string> = {
   markdown: iconMd,
   html: iconHtml,
   whiteboard: iconWhiteboard,
+  vsdx: iconWhiteboard,
+  vsdm: iconWhiteboard,
   htm: iconHtml,
 }
 

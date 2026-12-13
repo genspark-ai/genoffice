@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { handleDroppedFiles } from '../src/main/dropped-files'
+import { handleDroppedFiles, unsupportedDropMessage } from '../src/main/dropped-files'
 import type { DroppedFilesDeps } from '../src/main/dropped-files'
 
 function fakeDeps(overrides: Partial<DroppedFilesDeps> = {}): DroppedFilesDeps & {
@@ -50,18 +50,40 @@ describe('handleDroppedFiles', () => {
 
   it('warns once with the combined extensions for known-unsupported drops', () => {
     const deps = fakeDeps()
-    handleDroppedFiles(['/tmp/old.doc', '/tmp/deck.pages', '/tmp/note.rtf'], deps)
+    handleDroppedFiles(['/tmp/old.xlsb', '/tmp/deck.pages', '/tmp/note.rtf'], deps)
     expect(deps.opened).toEqual([])
     expect(deps.revealed).not.toHaveBeenCalled()
-    expect(deps.warned).toEqual(['unsupported: doc, pages, rtf'])
+    expect(deps.warned).toEqual(['unsupported: xlsb, pages, rtf'])
   })
 
   it('opens the supported files and warns about the rest in a mixed drop', () => {
     const deps = fakeDeps()
-    handleDroppedFiles(['/tmp/new.docx', '/tmp/old.doc'], deps)
+    handleDroppedFiles(['/tmp/new.docx', '/tmp/old.rtf'], deps)
     expect(deps.opened).toEqual(['/tmp/new.docx'])
     expect(deps.revealed).toHaveBeenCalledOnce()
-    expect(deps.warned).toEqual(['unsupported: doc'])
+    expect(deps.warned).toEqual(['unsupported: rtf'])
+  })
+
+  it('opens dropped Visio drawings and explains a legacy .vsd', () => {
+    const deps = fakeDeps()
+    handleDroppedFiles(['/tmp/flow.vsdx', '/tmp/MACROS.VSDM', '/tmp/board.whiteboard'], deps)
+    expect(deps.opened).toEqual(['/tmp/flow.vsdx', '/tmp/MACROS.VSDM', '/tmp/board.whiteboard'])
+    expect(deps.warned).toEqual([])
+
+    const legacy = fakeDeps()
+    handleDroppedFiles(['/tmp/old.vsd', '/tmp/flow.vsdx'], legacy)
+    expect(legacy.opened).toEqual(['/tmp/flow.vsdx'])
+    expect(legacy.warned).toEqual(['unsupported: vsd'])
+
+    const say = (exts: string[]) =>
+      unsupportedDropMessage(
+        exts,
+        () => 'save it as .vsdx',
+        (rest) => `unsupported: ${rest.join(', ')}`,
+      )
+    expect(say(['vsd'])).toBe('save it as .vsdx')
+    expect(say(['rtf', 'vsd', 'pages'])).toBe('save it as .vsdx\nunsupported: rtf, pages')
+    expect(say(['rtf'])).toBe('unsupported: rtf')
   })
 
   it('ignores junk payloads and unrecognized file types entirely', () => {

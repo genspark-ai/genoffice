@@ -33,13 +33,10 @@ import { HIGHLIGHTER_ALPHA, isPenKind, type InkPenKind, type InkTool } from '../
 import { colorsFor, newInkPreset, widthsFor, type InkPreset } from '../editor/ink-presets'
 import { autoCaptionInserted } from '../editor/auto-caption'
 import { t, useI18n, type StringKey } from '../i18n/locale'
-import iconEditor from '../assets/icon-editor.png'
-import iconTranslate from '../assets/icon-translate.png'
 import type { BalloonMode, RevisionDisplayMode } from '../editor/revision-view'
 import type { RevisionFilter, RevisionScope } from '../editor/revision-filters'
 import type { ActionCommandId } from '../../shared/commands'
 import { RbCommand, useCommandGreyed, useRunCommand } from './ribbon-command'
-import { RbGroupMenu } from './ribbon-group-menu'
 import { TRANSLATE_LANGS, ribbonLangKey } from './translate-langs'
 import {
   IconAccept,
@@ -931,7 +928,21 @@ export function ReviewTab({
           >
             <span className="rb-big-icon">
               <span className="ai-feature-icon" aria-hidden="true">
-                <img src={iconEditor} width={22} height={22} alt="" />
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path
+                    transform="translate(-11 -11)"
+                    d="M17 14l.26.7c.34.91.5 1.37.84 1.7.33.33.79.5 1.7.84l.7.26-.7.26c-.91.34-1.37.5-1.7.84-.34.33-.5.79-.84 1.7L17 21l-.26-.7c-.34-.91-.5-1.37-.84-1.7-.33-.34-.79-.5-1.7-.84l-.7-.26.7-.26c.91-.34 1.37-.5 1.7-.84.34-.33.5-.79.84-1.7L17 14z"
+                  />
+                  <path d="M16.94 4.86a2.29 2.29 0 0 1 3.24 3.24L8.97 19.33l-4.55 1.29 1.29-4.53z" />
+                  <path d="M14.86 6.22l3.24 3.24" />
+                </svg>
               </span>
             </span>
             <span>{t('ribbonEditorBtn')}</span>
@@ -970,7 +981,21 @@ export function ReviewTab({
             >
               <span className="rb-big-icon">
                 <span className="ai-feature-icon" aria-hidden="true">
-                  <img src={iconTranslate} width={22} height={22} alt="" />
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path
+                      transform="translate(-11 -11)"
+                      d="M17 14l.26.7c.34.91.5 1.37.84 1.7.33.33.79.5 1.7.84l.7.26-.7.26c-.91.34-1.37.5-1.7.84-.34.33-.5.79-.84 1.7L17 21l-.26-.7c-.34-.91-.5-1.37-.84-1.7-.33-.34-.79-.5-1.7-.84l-.7-.26.7-.26c.91-.34 1.37-.5 1.7-.84.34-.33.5-.79.84-1.7L17 14z"
+                    />
+                    <path d="M3 15v3a3 3 0 0 0 3 3h3M15 3h3a3 3 0 0 1 3 3v3" />
+                    <path d="M10.5 18 14 9.5l3.5 8.5M11.7 15.2h4.6" />
+                  </svg>
                 </span>
                 <IconCaret />
               </span>
@@ -1007,10 +1032,7 @@ export function ReviewTab({
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group" data-menu="1004">
-        <RbGroupMenu name={t('ribbonGroupComments')}>
-          <IconComment size={BIG} />
-        </RbGroupMenu>
+      <div className="ribbon-group">
         <div className="ribbon-group-items">
           <button
             className="rb-big"
@@ -1123,10 +1145,7 @@ export function ReviewTab({
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group" data-menu="1002">
-        <RbGroupMenu name={t('ribbonGroupTracking')}>
-          <IconTrackChanges size={BIG} />
-        </RbGroupMenu>
+      <div className="ribbon-group">
         <div className="ribbon-group-items">
           <button
             className={`rb-big ${trackChanges ? 'active' : ''}`}
@@ -1258,10 +1277,7 @@ export function ReviewTab({
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group" data-menu="1003">
-        <RbGroupMenu name={t('ribbonGroupChanges')}>
-          <IconAccept size={BIG} />
-        </RbGroupMenu>
+      <div className="ribbon-group">
         <div className="ribbon-group-items">
           <div className="rb-split-wrap">
             <button
@@ -1378,10 +1394,7 @@ export function ReviewTab({
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group" data-menu="1001">
-        <RbGroupMenu name={t('ribbonGroupProtect')}>
-          <IconLock size={BIG} />
-        </RbGroupMenu>
+      <div className="ribbon-group">
         <div className="ribbon-group-items">
           <button
             className={`rb-big ${protectActive ? 'active' : ''}`}
@@ -1870,14 +1883,12 @@ export function DrawTab({
                   <span className="ink-pen-glyph" style={{ color: `#${preset.color}` }}>
                     <PenGlyph kind={preset.kind} size={28} />
                   </span>
+                  {/* a colour swatch, one height for every pen (styles.css): sized
+                      by stroke width the row read as misaligned bars */}
                   <span
                     className="ink-pen-bar"
                     style={{
                       background: `#${preset.color}`,
-                      height: Math.max(
-                        2,
-                        Math.min(8, preset.width / (preset.kind === 'highlighter' ? 4 : 1)),
-                      ),
                       opacity: preset.kind === 'highlighter' ? HIGHLIGHTER_ALPHA : 1,
                     }}
                   />

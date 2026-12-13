@@ -1141,15 +1141,19 @@ export default function App() {
     page: number
     lastPage: number
     text: string
-    /** the scope is a region dragged with "Select region for AI" (#3161) */
+    /** the scope is a region dragged with "Select region for AI" (genoffice#3161) */
     region?: AiRegion
   } | null>(null)
-  /** "Select region for AI" (#3161): the next drag on a page becomes the AI scope */
+  /** "Select region for AI" (genoffice#3161): the next drag on a page becomes the AI scope */
   const [aiRegionMode, setAiRegionMode] = useState(false)
   /** the mouseup that ends a region drag must not clear the region it just set */
   const regionCommitRef = useRef(false)
   /** the newest region; a slower text/picture read for an older one is dropped */
   const regionTokenRef = useRef(0)
+  // a drawing tool takes the page over: the region drag must not come back when it ends
+  useEffect(() => {
+    if (drawTool) setAiRegionMode(false)
+  }, [drawTool])
   /** Ask-AI popover opened from the markup bar; the anchor rect is captured at open */
   const [askPop, setAskPop] = useState<{ rect: AskAnchorRect; excerpt: string } | null>(null)
   /** Whole-document saved-annotation counts per original page for the AI context.
@@ -1267,6 +1271,8 @@ export default function App() {
   /** A pass is in flight: the Recognize command must not start a second one
       over the same controller. */
   const [ocrRunning, setOcrRunning] = useState(false)
+  /** Recognize text was run by hand: its text layer is a change the user asked for */
+  const [ocrKeep, setOcrKeep] = useState(false)
   const [ocrRun, setOcrRun] = useState<{
     done: number
     total: number
@@ -2343,14 +2349,16 @@ export default function App() {
     (pendingOutline?.edited ?? false) ||
     pendingAttachmentAdds.length > 0 ||
     pendingAttachmentRemoves.length > 0
-  // The pending OCR bake deliberately stays out of dirty: a scan the user only
-  // opened to read must not show the modified marker, prompt on close or feed
-  // the save-in-flight plumbing. The bake still rides the save request
-  // (anythingToSave keeps it), so an explicit ⌘S writes it — a user action —
-  // and everything the reader does afterwards sees a text layer.
+  // The automatic pass's pending OCR bake deliberately stays out of dirty: a scan
+  // the user only opened to read must not show the modified marker, prompt on
+  // close or feed the save-in-flight plumbing. The bake still rides the save
+  // request (anythingToSave keeps it), so an explicit ⌘S writes it — a user action —
+  // and everything the reader does afterwards sees a text layer. Recognize text
+  // run by hand is such an action too, so its layer counts as unsaved.
   const ordinaryDirty = dirtyBesidesFormFields || formFields.length > 0
   const savableDirty = dirtyBesidesFormFields || savableFormFields.length > 0
-  const dirty = redactions.length > 0 || ordinaryDirty
+  const dirty =
+    redactions.length > 0 || ordinaryDirty || (ocrKeep && !readOnly && ocrBakeInserts.length > 0)
 
   // Mirror dirty state to the main process (close-tab/close-window guard)
   useEffect(() => {
@@ -2643,6 +2651,8 @@ export default function App() {
   // showNotice is defined further down; the manual-OCR notice goes through the
   // ref so the pass callback can sit above it
   const showNoticeRef = useRef<(msg: string) => void>(() => undefined)
+  const readOnlyRef = useRef(readOnly)
+  readOnlyRef.current = readOnly
   const startOcrPass = useCallback(
     (pending: number[] | null, doneBefore = 0, manualLimit?: number) => {
       if (!doc) return
@@ -2677,11 +2687,22 @@ export default function App() {
           // the document is gone or unreadable: nothing left to recognize
         }
         if (ocrAbortRef.current !== controller) return // a newer pass took over
-        // A manual trigger over a document with nothing left to recognize says so;
-        // the state still unwinds below, or the disabled button and the toast
-        // would stick until the document reloads
-        if (manualLimit !== undefined && result && result.total === 0)
-          showNoticeRef.current(t('ocrNothing'))
+        // A manual trigger says what it did; the state still unwinds below, or the
+        // disabled button and the toast would stick until the document reloads
+        if (manualLimit !== undefined && result) {
+          if (result.done > 0) setOcrKeep(true)
+          if (result.stop === 'noEngine') showNoticeRef.current(t('ocrUnavailable'))
+          else if (result.total === 0) showNoticeRef.current(t('ocrNothing'))
+          else if (result.stop === 'complete')
+            showNoticeRef.current(
+              result.done > 0
+                ? t(readOnlyRef.current ? 'ocrDoneReadOnly' : 'ocrDone', {
+                    done: result.done,
+                    total: result.total,
+                  })
+                : t('ocrNoText'),
+            )
+        }
         // A finished pass and a platform without an OCR engine are not worth a
         // toast; a cap or a user cancel is, and it says how far the pass got
         setOcrRunning(false)
@@ -2706,6 +2727,7 @@ export default function App() {
 
   useEffect(() => {
     setOcrPages(new Map())
+    setOcrKeep(false)
     setOcrRun(null)
     // the pass torn down below returns without unwinding; Recognize would stay greyed out
     setOcrRunning(false)
@@ -2923,18 +2945,28 @@ export default function App() {
       page: origIdx + 1,
       lastPage: origIdx + 1,
       text: '',
-      region: { origIdx, rect, display, image: null },
+      region: { origIdx, rect, display, image: null, reading: true },
     })
     if (aiSidebarEnabled) setAiCollapsed(false)
     void (async () => {
-      const index = await getSearchIndex()
-      const entry = index?.[origIdx]
-      const text = entry ? textUnderRect(entry, rect) : ''
-      const image =
-        regionNeedsPicture(text) && doc ? await renderRegionPng(doc, origIdx, geom, display) : null
+      let text = ''
+      let image: string | null = null
+      try {
+        const index = await getSearchIndex()
+        const entry = index?.[origIdx]
+        text = entry ? textUnderRect(entry, rect) : ''
+        image =
+          regionNeedsPicture(text) && doc
+            ? await renderRegionPng(doc, origIdx, geom, display)
+            : null
+      } catch {
+        // an unreadable region is still the scope, by its box alone
+      }
       if (token !== regionTokenRef.current) return
       setAiSelection((prev) =>
-        prev?.region?.rect === rect ? { ...prev, text, region: { ...prev.region, image } } : prev,
+        prev?.region?.rect === rect
+          ? { ...prev, text, region: { ...prev.region, image, reading: false } }
+          : prev,
       )
     })()
   }
@@ -7178,20 +7210,24 @@ export default function App() {
     currentPage: () => (visList[currentPage - 1] ?? 0) + 1,
     readOnly: () => readOnly,
     ocrText: (origIdx) => ocrPages.get(origIdx)?.entry.text ?? null,
+    // a region still reading its text and picture is not the scope yet: the chip,
+    // the quote and the request all start from the filled region
     selection: () =>
-      aiSelection && {
-        page: aiSelection.page,
-        lastPage: aiSelection.lastPage,
-        text: aiSelection.text,
-        ...(aiSelection.region
-          ? {
-              region: {
-                ...aiSelection.region.display,
-                picture: aiSelection.region.image !== null,
-              },
-            }
-          : {}),
-      },
+      aiSelection && !aiSelection.region?.reading
+        ? {
+            page: aiSelection.page,
+            lastPage: aiSelection.lastPage,
+            text: aiSelection.text,
+            ...(aiSelection.region
+              ? {
+                  region: {
+                    ...aiSelection.region.display,
+                    picture: aiSelection.region.image !== null,
+                  },
+                }
+              : {}),
+          }
+        : null,
     regionImage: () => aiSelection?.region?.image ?? null,
     pendingSummary: aiPendingSummary,
     annotationSummary: aiAnnotationSummary,

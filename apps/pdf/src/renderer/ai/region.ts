@@ -25,6 +25,8 @@ export interface AiRegion {
   display: DisplayRect
   /** PNG (base64, no data: prefix) of the region; set only when it has no extractable text */
   image: string | null
+  /** its text and picture are still being read: not the AI scope yet */
+  reading?: boolean
 }
 
 /** Below this, a region has no text worth sending (same bar as a scanned page, isScannedText) */

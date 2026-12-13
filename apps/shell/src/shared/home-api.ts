@@ -356,7 +356,7 @@ export interface HomeApi {
   removeRecent(paths: string[]): Promise<void>
   /** unstar files in bulk (Starred view selection bar); the recents list and the files are untouched */
   unstarPaths(paths: string[]): Promise<void>
-  /** star the documents directly in a folder (#3167); resolves to how many were newly starred */
+  /** star the documents directly in a folder (genoffice#3167); resolves to how many were newly starred */
   starFolderFiles?(dir: string): Promise<number>
   /** reveal the file in Finder / Explorer */
   revealPath(path: string): Promise<void>
@@ -451,7 +451,7 @@ export interface HomeApi {
   getTabSleepEnabled(): Promise<boolean>
   setTabSleepEnabled(on: boolean): Promise<void>
   /** whether the documents open at the last close reopen at launch (default off) */
-  /** opening a document from Home adds its tab without switching to it (#2990) */
+  /** opening a document from Home adds its tab without switching to it (genoffice#2990) */
   getStayOnHome?(): Promise<boolean>
   setStayOnHome?(on: boolean): Promise<void>
   getRestoreLastSession(): Promise<boolean>

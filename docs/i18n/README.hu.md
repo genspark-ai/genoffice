@@ -85,7 +85,7 @@ a részletekkel és a rendszerkövetelményekkel a [Letöltés](#download) rész
 
 ## <a id="demo"></a>Demó
 
-Hat alkalmazás, egy AI-panel, egy TypeSafe Jevvel újrarendezett fájlkereső, egy AI kérdezése funkció,
+Hét alkalmazás, egy AI-panel, egy TypeSafe Jevvel újrarendezett fájlkereső, egy AI kérdezése funkció,
 amely a csillagozott fájljaidból válaszol forrásokkal, valamint egy parancssor a kódoló ügynöködnek.
 Minden képernyőkép a valódi alkalmazást mutatja macOS-en, az AI-t pedig olyan prompt vezérli,
 amelyet elolvashatsz a panelen.
@@ -259,6 +259,23 @@ Egy Word 97–2003 `.doc`, egy Excel `.xls` vagy egy PowerPoint `.ppt` konvertá
 az elrendezés átkerülnek. Hogy az egyes formátumoknál mi marad meg és mi vész el, azt a [A korábbi formátumú és ODF-fájlok konvertált másolatként nyílnak meg](#legacy-and-odf-files-open-as-converted-copies) részben olvashatod.
 
 <img src="../assets/readme/legacy-formats-motion.webp" alt="Gyorsított felvétel arról, ahogy a GenOffice megnyitja egy kitalált 2004-es éves jelentés három fájlját: egy hat diás .ppt-t lapozunk végig a Slidesban, egy borítóképes, árnyékolt táblázatos .doc-ot görgetünk a Docsban, és egy összegeket tartalmazó .xls értékesítési táblázatot nézünk a Sheetsben; ezután egy dia látható egymás mellett, az eredeti .ppt a PowerPointban a GenOffice-ban konvertált bemutató mellett" width="100%">
+
+### 12 · Tábla — egyetlen mondatból diagram, amelyet az AI tovább szerkeszt
+
+Írj le egy rendszert, egy folyamatot vagy egy csapatot, és az AI mozgatható, átformázható objektumokként rajzolja a táblára: folyamatábrák, úszósávos ábrák, szervezeti ábrák, gondolattérképek, rétegzett architektúrák és szekvenciadiagramok. Kérd újra, és átszínezi, áthelyezi, összeköti vagy megjegyzéssel látja el azt, ami már ott van. A Visio `.vsdx` rajzok szerkeszthető objektumokként nyílnak meg, a Mermaid-, draw.io- és Excalidraw-fájlok importálhatók, a tábla pedig PNG, SVG, PDF vagy Visio formátumba exportálható — vagy egyenesen egy Docs-oldalra, illetve egy Slides-diára kerül.
+
+<img src="../assets/readme/whiteboard-ai-motion.webp" alt="Gyorsított felvétel a GenOffice táblájáról: az AI-panelbe írt egyetlen mondatból négyrétegű webáruház-architektúra diagram lesz; a második kérés narancssárgára színezi a fizetési útvonalat és öntapadó jegyzetet ad hozzá; ezután az exportpanel beszúrja a táblát egy új Slides-bemutatóba" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="../assets/readme/whiteboard-ai-edit.webp" alt="A GenOffice táblája: az architektúra-diagram narancssárga fizetési útvonallal és öntapadó jegyzettel, mellette az AI-panel az alkalmazott módosításokkal"></td>
+<td width="50%"><img src="../assets/readme/whiteboard-into-slides.webp" alt="GenOffice Slides: új bemutató, amelynek első diáján a tábla diagramjának képe látható"></td>
+</tr>
+<tr>
+<td><b>Szerkesztés kérésre</b> — „Színezz narancssárgára mindent a fizetési útvonalon, és tegyél egy öntapadó jegyzetet a diagram mellé.” A válasz felsorolja, mi fog változni (<i>Edit 4 · Add 1</i>), és semmi sem mozdul, amíg nem alkalmazod.</td>
+<td><b>A tábláról a bemutatóba</b> — Az Export board → Insert into Slides a tábla képét egy diára helyezi. Ugyanez a panel PNG, SVG, PDF és Visio <code>.vsdx</code> formátumba exportál.</td>
+</tr>
+</table>
 
 ## Miért a GenOffice
 

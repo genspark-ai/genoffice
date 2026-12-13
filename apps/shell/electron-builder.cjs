@@ -395,7 +395,7 @@ function ensureThirdPartyNotices() {
 // 97-2003 .doc/.dot it would hijack the system editor, so Windows leaves those
 // out (mac/Linux still declare them for Open With). GenOffice opens .doc/.dot
 // through its own Open dialog on every platform.
-const WIN_OPEN_WITH_ONLY_EXTS = new Set(['txt', 'json', 'doc', 'dot', 'ppt'])
+const WIN_OPEN_WITH_ONLY_EXTS = new Set(['txt', 'json', 'doc', 'dot', 'ppt', 'vsdx', 'vsdm'])
 const FILE_ASSOCIATIONS = [
   {
     ext: 'docx',
@@ -588,9 +588,22 @@ const FILE_ASSOCIATIONS = [
   },
   {
     ext: 'whiteboard',
-    name: 'AI WHITEBOARD Document',
+    name: 'AI Whiteboard Document',
     role: 'Editor',
     mimeType: 'application/x-genoffice-whiteboard',
+  },
+  {
+    // import-only: opens as an unsaved whiteboard, GenOffice never writes Visio files
+    ext: 'vsdx',
+    name: 'Visio Drawing',
+    role: 'Viewer',
+    mimeType: 'application/vnd.ms-visio.drawing',
+  },
+  {
+    ext: 'vsdm',
+    name: 'Visio Macro-Enabled Drawing',
+    role: 'Viewer',
+    mimeType: 'application/vnd.ms-visio.drawing.macroEnabled.12',
   },
 ]
 

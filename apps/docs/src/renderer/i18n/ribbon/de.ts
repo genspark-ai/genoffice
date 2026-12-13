@@ -739,6 +739,7 @@ export const de = {
   ribbonLandscape: 'Querformat',
   ribbonPaperSize: 'Format',
   ribbonMorePaperSizes: 'Weitere Papierformate…',
+  ribbonMoreTabs: 'Weitere Registerkarten',
   ribbonPaperSizeDialogTitle: 'Papierformat',
   ribbonPaperWidth: 'Breite',
   ribbonPaperHeight: 'Höhe',
