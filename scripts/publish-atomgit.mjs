@@ -14,10 +14,13 @@
 // Re-running is a no-op for files already attached under the same name.
 //
 // When any of the uploaded files is an electron-updater channel file
-// (latest-mac.yml / latest.yml / latest-linux.yml) the script additionally
+// (latest-mac.yml / latest.yml / latest-linux.yml) or the bootstrap
+// install.sh the script additionally
 // refreshes the ROLLING FEED release (tag `latest`, override with
-// ATOMGIT_FEED_TAG): the same channel files, rewritten so their `path:`/`url:`
-// entries point at the versioned tag directory this run mirrored, replace the
+// ATOMGIT_FEED_TAG): the channel files, rewritten so their `path:`/`url:`
+// entries point at the versioned tag directory this run mirrored, plus
+// install.sh byte-for-byte (the curl|sh entry for a machine with no CLI has
+// to resolve from the stable path too), replace the
 // previous ones there. That gives the packaged app's generic-provider feed a
 // base URL that stays valid across releases
 // (https://atomgit.com/<owner>/<repo>/releases/download/latest/) while the
@@ -186,6 +189,16 @@ async function putAsset(releaseTag, fileName, filePath) {
 // releases made before this rule are deleted here.
 const channelFiles = files.filter((f) => /^latest[^/]*\.yml$/.test(path.basename(f)))
 const channelNames = new Set(channelFiles.map((f) => path.basename(f)))
+// The zero-prerequisite bootstrap rides the same stable path: a bare machine
+// has no CLI and no versioned tag to resolve, so
+// …/releases/download/latest/install.sh must always reach the newest copy.
+// It goes up byte-for-byte (it resolves the feed itself) and, unlike the
+// channel files, keeps its per-tag copy too.
+const bootstrapFiles = files.filter((f) => path.basename(f) === 'install.sh')
+const feedNames = new Set([
+  ...channelFiles.map((f) => path.basename(f)),
+  ...bootstrapFiles.map((f) => path.basename(f)),
+])
 
 // 2. Attach every non-channel file that is not already on the release under
 // its name; shed any channel yml still riding on it.
@@ -224,7 +237,7 @@ for (const [name, asset] of attached) {
 //    ONEDESK_UPDATE_URL=<...>/releases/download/latest/ therefore keep seeing
 //    the newest release forever, while downloads still come from the real
 //    per-tag directory.
-if (channelFiles.length > 0) {
+if (feedNames.size > 0) {
   const feedTag = process.env.ATOMGIT_FEED_TAG || 'latest'
   const feedDir = `${WEB}/${owner}/${repo}/releases/download/${tag}/`
   const foundFeed = await api(
@@ -238,7 +251,7 @@ if (channelFiles.length > 0) {
   // loop warns and skips a name still present rather than duplicating it
   const keep = new Set()
   if (existed) {
-    const replaceNames = new Set(channelNames)
+    const replaceNames = new Set(feedNames)
     for (const name of (foundFeed.json.assets || []).map((a) => a.name)) keep.add(name)
     for (const asset of foundFeed.json.assets || []) {
       if (!replaceNames.has(asset.name)) continue
@@ -279,7 +292,7 @@ if (channelFiles.length > 0) {
   } else {
     die(`feed release lookup failed: HTTP ${foundFeed.status} ${foundFeed.text.slice(0, 500)}`)
   }
-  for (const file of channelFiles) {
+  for (const file of [...channelFiles, ...bootstrapFiles]) {
     const fileName = path.basename(file)
     if (keep.has(fileName)) {
       // the stale copy above could not be deleted; uploading under the same
@@ -287,7 +300,9 @@ if (channelFiles.length > 0) {
       console.warn(`warn: stale feed asset ${fileName} still present, not replaced`)
       continue
     }
-    const rewritten = rewriteFeedAssetUrls(fs.readFileSync(file, 'utf8'), feedDir)
+    const rewritten = /^latest[^/]*\.yml$/.test(fileName)
+      ? rewriteFeedAssetUrls(fs.readFileSync(file, 'utf8'), feedDir)
+      : fs.readFileSync(file, 'utf8')
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'onedesk-feed-'))
     const tmp = path.join(tmpDir, fileName)
     fs.writeFileSync(tmp, rewritten)
