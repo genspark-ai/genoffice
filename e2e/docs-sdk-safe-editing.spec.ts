@@ -628,8 +628,10 @@ test('inline tables align within their section on a mixed-width canvas and in pr
 })
 
 for (const balanced of [true, false]) {
-  for (const mode of ['document', 'command', 'auto', 'runtime'] as const) {
-    test(`a caller can query and edit after an acknowledged equivalent save without rereading side stores (${mode}, balance=${balanced})`, async () => {
+  for (const route of ['document', 'command', 'auto', 'runtime', 'bounded'] as const) {
+    const bounded = route === 'bounded'
+    if (bounded && !balanced) continue
+    test(`a caller can query and edit after an acknowledged equivalent save without rereading side stores (${route}, balance=${balanced})`, async () => {
       const original = await buildDocx({
         bodyXml:
           '<w:p><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:eastAsia="SimSun"/>' +
@@ -649,7 +651,8 @@ for (const balanced of [true, false]) {
       await withHostedDocument(
         Buffer.from(original),
         async (page) => {
-          const result = await page.evaluate(async (mode) => {
+          const result = await page.evaluate(async (route) => {
+            const mode = route === 'bounded' ? 'runtime' : route
             const { editor, fixture } = window as unknown as FixtureWindow
             const caller = editor.runtime.connect({ id: 'save-and-continue' })
             let sequence = 0
@@ -723,10 +726,12 @@ for (const balanced of [true, false]) {
               ]) {
                 if (!(await save())) throw new Error('Save did not finish')
                 savedBytes.push([...fixture.saved])
-                const span = [...document.querySelectorAll<HTMLElement>('.doc-page p span')].find(
-                  (el) => el.textContent?.includes(find),
-                )!
-                displaySpacing.push(getComputedStyle(span).letterSpacing)
+                if (route !== 'bounded') {
+                  const span = [...document.querySelectorAll<HTMLElement>('.doc-page p span')].find(
+                    (el) => el.textContent?.includes(find),
+                  )!
+                  displaySpacing.push(getComputedStyle(span).letterSpacing)
+                }
                 const afterSave = await replace(find, replacement)
                 edits.push(afterSave)
                 if (afterSave.isError) break
@@ -742,12 +747,18 @@ for (const balanced of [true, false]) {
               caller.close()
               editor.commands.disconnect('command-save-and-continue')
             }
-          }, mode)
+          }, route)
           expect(result.edits).toHaveLength(3)
           for (const edit of result.edits) expect(edit.isError, edit.output).not.toBe(true)
           expect(result.text).toContain('完成字符间距文本')
           expect(result.saves).toBe(3)
-          expect(new Set(result.displaySpacing).size).toBe(1)
+          if (bounded) {
+            await expect(
+              page.locator('[data-model-viewport] .ProseMirror p').first(),
+            ).toContainText('完成字符间距文本')
+          } else {
+            expect(new Set(result.displaySpacing).size).toBe(1)
+          }
           for (const bytes of result.savedBytes) {
             const zip = await JSZip.loadAsync(Uint8Array.from(bytes))
             expect(await zip.file('word/document.xml')!.async('string')).toContain(
@@ -758,7 +769,8 @@ for (const balanced of [true, false]) {
             )
           }
         },
-        mode === 'auto',
+        route === 'auto',
+        { bounded },
       )
     })
   }

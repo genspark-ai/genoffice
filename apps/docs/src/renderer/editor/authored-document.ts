@@ -20,6 +20,13 @@ export class AuthoredEditor extends Editor {
     return this.disposed
   }
 
+  override get isEditable(): boolean {
+    // A page view can stop accepting pointer input while its layout is stale.
+    // Document commands still edit the authoritative state under its permissions.
+    if (this.disposed) return false
+    return this.nativeMounted ? super.isEditable : this.options.editable
+  }
+
   override destroy(): void {
     this.disposed = true
     this.dispatchAuthored = undefined
