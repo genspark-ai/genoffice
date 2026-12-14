@@ -23,6 +23,10 @@ const SHAPES: Record<string, ShapeName> = {
 
 const MAX_PAGE_BYTES = 48 * 1024 * 1024
 
+// draw.io's default stylesheet (styles/default.xml): what a cell shows when its style names no size
+const VERTEX_FONT_SIZE = 12
+const EDGE_FONT_SIZE = 11
+
 // a page's cells, kept as text: Base64 of the raw-deflated, URI-encoded XML
 async function inflate(packed: string): Promise<string | undefined> {
   try {
@@ -118,18 +122,25 @@ const number = (value: string | undefined) => {
   return Number.isFinite(parsed) ? parsed : 0
 }
 
-function look(keys: Record<string, string>): Partial<Shape> {
+/** How a cell's words are set: their size (draw.io's default when the style names none), colour, weight and slant. */
+function lettering(keys: Record<string, string>, size: number): Partial<Shape> {
   const style = number(keys.fontStyle)
+  return {
+    ...(hexColor(keys.fontColor) ? { textColor: hexColor(keys.fontColor) } : {}),
+    fontSize: keys.fontSize ? clampNumber(number(keys.fontSize), 1, 400) : size,
+    ...(style & 1 ? { bold: true } : {}),
+    ...(style & 2 ? { italic: true } : {}),
+  }
+}
+
+function look(keys: Record<string, string>): Partial<Shape> {
   const stroke = keys.strokeColor === 'none' ? 'none' : hexColor(keys.strokeColor)
   const align = keys.align
   return {
     ...(stroke ? { stroke } : {}),
     ...(keys.strokeWidth ? { strokeWidth: clampNumber(number(keys.strokeWidth), 0.1, 64) } : {}),
     ...(keys.dashed === '1' ? { dash: 'dash' } : {}),
-    ...(hexColor(keys.fontColor) ? { textColor: hexColor(keys.fontColor) } : {}),
-    ...(keys.fontSize ? { fontSize: clampNumber(number(keys.fontSize), 1, 400) } : {}),
-    ...(style & 1 ? { bold: true } : {}),
-    ...(style & 2 ? { italic: true } : {}),
+    ...lettering(keys, VERTEX_FONT_SIZE),
     ...(align === 'left' || align === 'right' || align === 'center' ? { align } : {}),
   }
 }
@@ -147,10 +158,11 @@ export async function drawioShapes(source: string, id: () => string): Promise<Sh
     return { x: up.x + number(cell.geometry.attrs.x), y: up.y + number(cell.geometry.attrs.y) }
   }
   const home = (cell: Cell) => corner(cell.parent ? byId.get(cell.parent) : undefined)
-  const labels = new Map<string, string>()
+  // an edge's label may be a cell of its own, with its own style
+  const labels = new Map<string, Cell>()
   for (const cell of cells) {
     const owner = cell.parent ? byId.get(cell.parent) : undefined
-    if (cell.vertex && owner?.edge && cell.value) labels.set(owner.id, htmlText(cell.value))
+    if (cell.vertex && owner?.edge && cell.value) labels.set(owner.id, cell)
   }
   const ids = new Map<string, string>()
   const drawn = cells.flatMap((cell): Shape[] => {
@@ -226,7 +238,8 @@ export async function drawioShapes(source: string, id: () => string): Promise<Sh
     const from = attach(cell.source)
     const to = attach(cell.target)
     const heads = (key: string, fallback: string) => (keys[key] ?? fallback) !== 'none'
-    const label = (htmlText(cell.value) || labels.get(cell.id) || '').slice(0, 200)
+    const labelCell = htmlText(cell.value) ? undefined : labels.get(cell.id)
+    const label = (htmlText(cell.value) || htmlText(labelCell?.value ?? '')).slice(0, 200)
     const elbow = /orthogonal|elbow|entityRelation/.test(keys.edgeStyle ?? '')
     // draw.io bends a curved edge only through its waypoints, and the board only between objects
     const bowed = keys.curved === '1' && waypoints.length > 0 && Boolean(from || to)
@@ -243,16 +256,22 @@ export async function drawioShapes(source: string, id: () => string): Promise<Sh
       ...(from ? { from } : {}),
       ...(to ? { to } : {}),
       ...(elbow ? { route: 'elbow' } : bowed ? { route: 'curved' } : {}),
-      ...(label ? { label } : {}),
+      ...(label ? { label, ...lettering(labelCell?.keys ?? keys, EDGE_FONT_SIZE) } : {}),
       ...(keys.dashed === '1' ? { dash: 'dash' } : {}),
       ...(keys.strokeWidth ? { strokeWidth: clampNumber(number(keys.strokeWidth), 0.1, 64) } : {}),
     } as ArrowShape
     const path = [start, ...waypoints, stop]
-    // a swimlane is a frame, which holds no line: the line stops at its edge instead
+    // A line ends at the edge of what it joins, as draw.io draws it. A swimlane is a frame,
+    // which holds no line, and a bent line lets go of its objects (lineThrough), so the line
+    // is cut at their edge here rather than left reaching into their middle.
     const source = given('sourcePoint') ? undefined : held(cell.source)
-    if (source?.type === 'frame') path[0] = edgePoint(source, path[1])
     const target = given('targetPoint') ? undefined : held(cell.target)
-    if (target?.type === 'frame') path[path.length - 1] = edgePoint(target, path[path.length - 2])
+    const cut = (shape: Shape | undefined) =>
+      shape && (shape.type === 'frame' || waypoints.length > 0) ? shape : undefined
+    const first = cut(source)
+    const last = cut(target)
+    if (first) path[0] = edgePoint(first, path[1])
+    if (last) path[path.length - 1] = edgePoint(last, path[path.length - 2])
     return [
       lineThrough(arrow, path, {
         start: heads('startArrow', 'none'),

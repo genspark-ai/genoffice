@@ -391,6 +391,54 @@ describe('draw.io', () => {
     expect([free.route, free.points.length]).toEqual([undefined, 2])
   })
 
+  it("sets words at draw.io's default sizes, and a label in its edge's lettering", async () => {
+    const shapes = (await drawioShapes(
+      model(
+        box('a', 0, 0) +
+          box('b', 0, 200, 'fontSize=20;') +
+          `<mxCell id="e" value="plain" edge="1" parent="1" source="a" target="b"><mxGeometry relative="1" as="geometry"/></mxCell>` +
+          `<mxCell id="f" value="styled" style="fontSize=9;fontColor=#AA0000;fontStyle=3;" edge="1" parent="1" source="b" target="a"><mxGeometry relative="1" as="geometry"/></mxCell>` +
+          `<mxCell id="g" edge="1" parent="1" source="a" target="b"><mxGeometry relative="1" as="geometry"/></mxCell>` +
+          `<mxCell id="gl" value="own cell" style="edgeLabel;fontSize=13;" vertex="1" connectable="0" parent="g"><mxGeometry relative="1" as="geometry"/></mxCell>`,
+      ),
+      ids(),
+    ))!
+    valid(shapes)
+    // the default stylesheet sets a vertex at 12 and an edge label at 11
+    expect([named(shapes, 'a').fontSize, named(shapes, 'b').fontSize]).toEqual([12, 20])
+    const [plain, styled, own] = arrows(shapes)
+    expect([plain.label, plain.fontSize, plain.bold]).toEqual(['plain', 11, undefined])
+    expect([styled.fontSize, styled.textColor, styled.bold, styled.italic]).toEqual([
+      9,
+      '#aa0000',
+      true,
+      true,
+    ])
+    expect([own.label, own.fontSize]).toEqual(['own cell', 13])
+  })
+
+  it('cuts a bent line held by boxes at their edges, not in their middle', async () => {
+    // a line back from the lower box round the right side into the upper one, as in a feedback loop
+    const shapes = (await drawioShapes(
+      model(
+        box('top', 0, 0) +
+          box('low', 0, 200) +
+          `<mxCell id="e" style="dashed=1;" edge="1" parent="1" source="low" target="top"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="200" y="230"/><mxPoint x="200" y="30"/></Array></mxGeometry></mxCell>`,
+      ),
+      ids(),
+    ))!
+    valid(shapes)
+    const [line] = arrows(followConnectors(shapes))
+    const at = line.points.map((point) => [line.x + point.x, line.y + point.y])
+    // it leaves the lower box at its right edge and comes into the upper one at its right edge
+    expect(at).toEqual([
+      [100, 230],
+      [200, 230],
+      [200, 30],
+      [100, 30],
+    ])
+  })
+
   it('ends a line on a swimlane at the edge of its frame', async () => {
     const shapes = (await drawioShapes(
       model(
