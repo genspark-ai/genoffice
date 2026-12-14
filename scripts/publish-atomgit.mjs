@@ -290,6 +290,24 @@ if (channelFiles.length > 0) {
     await putAsset(feedTag, fileName, tmp)
     fs.rmSync(tmpDir, { recursive: true, force: true })
   }
+  // Restore `release_status: latest` on the feed release. Only latest-status
+  // releases participate in /releases/download resolution (named tag first,
+  // then newest) — and any newer release created with latest status demotes
+  // the feed to none, which made `download/latest/latest-mac.yml` 404 even
+  // while the feed was the sole holder of the name (observed 2026-12-14).
+  // PATCH-by-tag is the one status-setting route on an existing release.
+  const patched = await api(
+    `/repos/${owner}/${repo}/releases/tags/${encodeURIComponent(feedTag)}` +
+      `?access_token=${encodeURIComponent(token)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ release_status: 'latest' }),
+    },
+  )
+  if (!(patched.status >= 200 && patched.status < 300)) {
+    die(`feed release status patch failed: HTTP ${patched.status} ${patched.text.slice(0, 500)}`)
+  }
   console.log(`update feed ready: ${WEB}/${owner}/${repo}/releases/download/${feedTag}/`)
 }
 
