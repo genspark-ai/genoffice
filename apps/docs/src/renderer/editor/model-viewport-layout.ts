@@ -1,6 +1,6 @@
 import type { SectionSettings } from '@genoffice/docx-engine'
 import { pageMargins } from '../page-margins'
-import type { PageLead } from '../pagination-cuts'
+import type { PageCut, PageLead } from '../pagination-cuts'
 import { outerTableRows, rowSplitRulePage, rowSplitRuleStyle } from '../pagination-lines'
 import type { ModelFlowSource, PreparedModelWindow } from '../pagination-model'
 import type { ModelPageSettings, paginateModelDocument } from '../pagination-model-layout'
@@ -35,6 +35,7 @@ import {
   type Span,
 } from './model-paint-facts'
 import { GAP_BAND } from './pagination-gaps'
+import { hasLineNumbering, lineNumberDistancePx, numberLines } from './line-numbers'
 
 type Publication = Awaited<ReturnType<typeof paginateModelDocument>>
 interface Box {
@@ -105,6 +106,60 @@ export function modelViewportPages(
     top += box.height + GAP_BAND
   })
   return pages
+}
+
+function paperBody(page: ModelViewportPage, cut: PageCut) {
+  const marginTop = effectiveTopPx(page.section, cut.hf.headerPx)
+  const height = page.height - marginTop - effectiveBottomPx(page.section, cut.hf.footerPx)
+  const spare = Math.max(0, height - (cut.end - cut.start))
+  const offset =
+    page.section.vAlign === 'center' ? spare / 2 : page.section.vAlign === 'bottom' ? spare : 0
+  return { marginTop, height, top: page.top + marginTop + offset, offset }
+}
+
+export function modelViewportLineNumbers(
+  layout: Publication,
+  pages: readonly ModelViewportPage[],
+  settings: ModelPageSettings,
+  mirrorMargins: boolean,
+) {
+  if (!hasLineNumbering(settings.sections)) return
+  const lines = pages.flatMap((page, index) => {
+    const cut = layout.cuts[page.cutIndex]
+    if (cut.blank || cut.lead.block < 0 || cut.regions) return []
+    const next = layout.cuts[page.cutIndex + 1]
+    const end = next && next.lead.block >= 0 ? next.lead.block + 1 : layout.blocks.length
+    const top = paperBody(page, cut).top - page.top + (cut.repeatHeader?.height ?? 0)
+    const left = pageMargins(page.section, cut.pageNo, mirrorMargins).left / 15
+    return layout.blocks.slice(cut.lead.block, end).flatMap((block) => {
+      const section = block.section ?? cut.section
+      const numbering = settings.sections[section]?.settings.lineNumbers
+      if (!numbering || !block.numberedLines) return []
+      const origin = block.top + (block.leadFoldPx ?? 0)
+      return block.numberedLines.flatMap(([start, end]) => {
+        const mid = origin + (start + end) / 2
+        if (mid < cut.start || mid >= cut.end) return []
+        return [
+          {
+            page: index,
+            col: 0,
+            section,
+            top: top + origin + start - cut.start,
+            height: end - start,
+            right: left - lineNumberDistancePx(numbering),
+          },
+        ]
+      })
+    })
+  })
+  const marks: Array<Array<{ top: number; height: number; right: number; label: string }>> =
+    pages.map(() => [])
+  for (const { line, label } of numberLines(
+    lines,
+    (section) => settings.sections[section]?.settings.lineNumbers,
+  ))
+    marks[line.page].push({ top: line.top, height: line.height, right: line.right, label })
+  return marks
 }
 
 interface Placement {
@@ -280,8 +335,7 @@ async function readViewportPageWindow(
     return { unavailable: 'Page needs virtual note or floating spill content' }
   let standalone = false
   const anchoredDrawings = new Map<number, Publication['floats']>()
-  const mTop = effectiveTopPx(page.section, cut.hf.headerPx)
-  const contentH = page.height - mTop - effectiveBottomPx(page.section, cut.hf.footerPx)
+  const { marginTop: mTop, height: contentH, top: bodyY, offset } = paperBody(page, cut)
   for (const f of layout.floats) {
     const owner = pinnedFloatPage(layout.slices, f.anchorTop)
     if (isStandalonePicture(layout, owner, f)) {
@@ -310,10 +364,6 @@ async function readViewportPageWindow(
       else anchoredDrawings.set(f.sourcePos, [f])
     }
   }
-  const spare = Math.max(0, contentH - (cut.end - cut.start))
-  const offset =
-    page.section.vAlign === 'center' ? spare / 2 : page.section.vAlign === 'bottom' ? spare : 0
-  const bodyY = page.top + mTop + offset
   const sides = pageMargins(page.section, cut.pageNo, mirrorMargins)
   const left = page.left + sides.left / 15
   const seam = seamWindow(cut, next)

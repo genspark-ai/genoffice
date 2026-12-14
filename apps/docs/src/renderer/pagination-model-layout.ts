@@ -1,4 +1,5 @@
 import type { SectionInfo } from '@genoffice/docx-engine'
+import { hasLineNumbering } from './editor/line-numbers'
 import { buildPageCuts, type PageCutOptions } from './pagination-cuts'
 import { documentFlowExtent } from './pagination-flow'
 import { MAX_FOLLOW_UP_PASSES } from './pagination-loop'
@@ -67,6 +68,7 @@ export async function paginateModelDocument(
   ) => void | Promise<void>,
   progress?: { opening?: boolean; retainPaint?: boolean },
 ) {
+  if (hasLineNumbering(settings.sections)) source = { ...source, lineNumbers: true }
   const canRetain = reuse && !source.rowFills?.size
   const edit =
     canRetain && reuse.previous ? await remeasureModelEdit(source, reuse.previous) : undefined

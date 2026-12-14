@@ -30,6 +30,8 @@ export interface TableLineSample {
 }
 export interface BlockBox {
   paragraphLines?: ParagraphLineSample
+  /** Ink bounds relative to the paragraph, for the paper's line-number margin. */
+  numberedLines?: ReadonlyArray<readonly [top: number, bottom: number]>
   tableLines?: TableLineSample
   top: number
   height: number

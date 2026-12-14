@@ -75,6 +75,7 @@ export function installHfFloatEdit(opts: {
   editing: () => boolean
   /** the document can be edited (not read-only / protected) */
   editable: () => boolean
+  documentGeneration: () => number
   /** open header editing on page `pageIdx` */
   open: (pageIdx: number) => void
   /** false when the edit could not be taken (the strip has no target) */
@@ -116,7 +117,7 @@ export function installHfFloatEdit(opts: {
   }
   const elOf = (t: HfFloatTarget) =>
     root.querySelector<HTMLElement>(
-      `.page-hf-float-img[data-hf-page-idx="${t.pageIdx}"][data-hf-drawing="${t.drawing}"]`,
+      `.page-hf-float-img[data-hf-page-idx="${t.pageIdx}"][data-hf-section="${t.section}"][data-hf-variant="${t.variant}"][data-hf-drawing="${t.drawing}"]`,
     )
 
   // the frame follows its picture through scrolling, zoom, layout and the
@@ -221,6 +222,9 @@ export function installHfFloatEdit(opts: {
     if (!laid) return
     const pending = shown?.el === el ? shown : null
     const start = pending?.box ?? laid
+    const generation = opts.documentGeneration()
+    const canEdit = () =>
+      generation === opts.documentGeneration() && opts.editing() && opts.editable()
     const zoom = zoomOf(el)
     const x0 = e.clientX
     const y0 = e.clientY
@@ -229,19 +233,32 @@ export function installHfFloatEdit(opts: {
     const guide = resizing
       ? createDragGuide(el.ownerDocument, 'outline', rect.left, rect.top, rect.width, rect.height)
       : null
-    const prior = { translate: el.style.translate, width: el.style.width, height: el.style.height }
-    const restore =
-      pending?.restore ??
-      (() => {
-        el.style.translate = prior.translate
-        el.style.width = prior.width
-        el.style.height = prior.height
-      })
+    const presentation = (element: HTMLElement, base: HfBox) => {
+      const { translate, width, height } = element.style
+      return {
+        el: element,
+        base,
+        restore: () => {
+          Object.assign(element.style, { translate, width, height })
+        },
+      }
+    }
+    let painted = presentation(el, laid)
+    if (pending) painted = { ...painted, restore: pending.restore }
+    const currentPaint = () => {
+      if (painted.el.isConnected) return painted
+      const replacement = elOf(target)
+      const base = replacement && boxOf(replacement)
+      return replacement && base ? (painted = presentation(replacement, base)) : null
+    }
     if (pending) shown = null
-    const draw = (box: HfBox) => {
-      el.style.width = `${box.widthPx}px`
-      el.style.height = `${box.heightPx}px`
-      el.style.translate = `${box.posXPx - laid.posXPx}px ${box.posYPx - laid.posYPx}px`
+    const translate = (picture: typeof painted, box: HfBox) => {
+      picture.el.style.translate = `${box.posXPx - picture.base.posXPx}px ${box.posYPx - picture.base.posYPx}px`
+    }
+    const draw = (picture: typeof painted, box: HfBox) => {
+      picture.el.style.width = `${box.widthPx}px`
+      picture.el.style.height = `${box.heightPx}px`
+      translate(picture, box)
     }
     const editAt = (ev: MouseEvent) =>
       next(start, (ev.clientX - x0) / zoom, (ev.clientY - y0) / zoom)
@@ -252,13 +269,13 @@ export function installHfFloatEdit(opts: {
     }
     const cancel = () => {
       cleanup()
-      if (pending) {
-        draw(start)
+      if (pending && pending.el === painted.el && painted.el.isConnected) {
+        draw(painted, start)
         shown = pending
-      } else restore()
+      } else painted.restore()
     }
     const onMove = (ev: MouseEvent) => {
-      if (!el.isConnected || !opts.editing() || !opts.editable()) return cancelGesture?.()
+      if (!canEdit()) return cancelGesture?.()
       if (!active) {
         if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < DRAG_THRESHOLD_PX) return
         active = true
@@ -273,12 +290,12 @@ export function installHfFloatEdit(opts: {
           box.heightPx * zoom,
         )
       } else {
-        el.style.translate = `${box.posXPx - laid.posXPx}px ${box.posYPx - laid.posYPx}px`
+        const picture = currentPaint()
+        if (picture) translate(picture, box)
       }
     }
     const onUp = (ev: MouseEvent) => {
-      if (!el.isConnected || !opts.editing() || !opts.editable()) return cancel()
-      cleanup()
+      if (!canEdit()) return cancel()
       const box = active ? editAt(ev) : null
       const movedX = box != null && Math.abs(box.posXPx - start.posXPx) >= 0.5
       const movedY = box != null && Math.abs(box.posYPx - start.posYPx) >= 0.5
@@ -287,8 +304,7 @@ export function installHfFloatEdit(opts: {
         (Math.abs(box.widthPx - start.widthPx) >= 0.5 ||
           Math.abs(box.heightPx - start.heightPx) >= 0.5)
       if (!box || !(movedX || movedY || resized)) {
-        if (pending) shown = pending
-        else restore()
+        cancel()
         return
       }
       // only the axes the corner moved along: a resize from the far edge
@@ -300,12 +316,17 @@ export function installHfFloatEdit(opts: {
       if (movedX) edit.posXPx = round1(box.posXPx)
       if (movedY) edit.posYPx = round1(box.posYPx)
       if (!opts.commit(target, edit)) {
-        restore()
+        cancel()
         return
       }
-      // The committed box stays visible until pagination replaces the element.
-      draw(box)
-      shown = { el, target, box, restore }
+      cleanup()
+      // Paint can be replaced by pagination during a gesture. The write
+      // belongs to the authored header drawing, and the preview follows it.
+      const picture = currentPaint()
+      if (picture) {
+        draw(picture, box)
+        shown = { el: picture.el, target, box, restore: picture.restore }
+      }
       watch()
     }
     cancelGesture = trackMouseGesture(window, { move: onMove, commit: onUp, cancel, capture: true })

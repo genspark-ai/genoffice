@@ -2927,10 +2927,43 @@ test('a page retains grouped drawings with authored text in the bounded editor',
   )
 })
 
-for (const { kind, grouped } of [false, true].flatMap((grouped) =>
-  (['move', 'resize', 'rotate'] as const).map((kind) => ({ kind, grouped })),
+for (const restart of ['continuous', 'newPage'] as const) {
+  test(`the bounded editor numbers authored lines across paper (${restart})`, async () => {
+    const paragraph = (text: string, properties = '') =>
+      `<w:p>${properties}<w:r><w:t>${text}</w:t></w:r></w:p>`
+    const bytes = await buildDocx({
+      bodyXml:
+        paragraph('First counted line') +
+        paragraph('Unnumbered line', '<w:pPr><w:suppressLineNumbers/></w:pPr>') +
+        paragraph('Second counted line') +
+        paragraph('Third counted line', '<w:pPr><w:pageBreakBefore/></w:pPr>') +
+        paragraph('Fourth counted line'),
+      sectPrXml:
+        '<w:sectPr><w:pgSz w:w="9000" w:h="5700"/>' +
+        '<w:pgMar w:top="720" w:bottom="720" w:left="960" w:right="960"/>' +
+        `<w:lnNumType w:countBy="1" w:start="0" w:distance="300" w:restart="${restart}"/></w:sectPr>`,
+    })
+    await withHostedDocument(
+      Buffer.from(bytes),
+      async (page) => {
+        const surface = page.locator('[data-model-viewport]')
+        await expect(surface.locator('.pv-line-number')).toHaveText(
+          restart === 'continuous' ? ['1', '2', '3', '4'] : ['1', '2', '1', '2'],
+        )
+      },
+      false,
+      { bounded: true },
+    )
+  })
+}
+
+for (const { kind, grouped, bounded } of [false, true].flatMap((grouped) =>
+  (['move', 'resize', 'rotate'] as const).flatMap((kind) =>
+    (grouped ? [false, true] : [false]).map((bounded) => ({ kind, grouped, bounded })),
+  ),
 )) {
-  test(`drag matrix: ${grouped ? 'grouped ' : ''}shape ${kind} cancels, commits and reopens`, async () => {
+  const surface = bounded ? ' from the bounded editor' : ''
+  test(`drag matrix: ${grouped ? 'grouped ' : ''}shape ${kind} cancels, commits and reopens${surface}`, async () => {
     const shape = grouped
       ? GROUPED_DRAWING
       : buildShapeParagraphXml({ prst: 'roundRect', withTextbox: true, id: 42 }).replace(
@@ -2942,7 +2975,7 @@ for (const { kind, grouped } of [false, true].flatMap((grouped) =>
     let saved: Buffer | undefined
     let after: number[] = []
     let afterAngle = ''
-    await withHostedDocument(bytes, async (page) => {
+    const drag = async (page: Page) => {
       const visual = page.locator('.editor-scroll .doc-textbox').first()
       await visual.click({ position: { x: 20, y: 20 } })
       await expect(
@@ -3000,8 +3033,9 @@ for (const { kind, grouped } of [false, true].flatMap((grouped) =>
           return fixture.saved
         }),
       )
-    })
-    await withHostedDocument(saved!, async (page) => {
+    }
+    await withHostedDocument(bytes, drag, false, { bounded })
+    const checkReopened = async (page: Page) => {
       const visual = page.locator('.editor-scroll .doc-textbox').first()
       const turn = page.locator('.editor-scroll .box-rotator').first()
       await expect(visual).toBeVisible()
@@ -3014,7 +3048,8 @@ for (const { kind, grouped } of [false, true].flatMap((grouped) =>
           )
         })
         .toBeLessThanOrEqual(2)
-    })
+    }
+    await withHostedDocument(saved!, checkReopened, false, { bounded })
   })
 }
 
@@ -3072,6 +3107,11 @@ for (const { kind, bounded } of headerPictureDragCases) {
       await page.mouse.up()
       await expect.poll(bounds, { timeout: 1000 }).toEqual(start)
       await begin()
+      if (bounded) {
+        // Header activation changes presentation. Pagination can replace the
+        // painted image during the next gesture while its authored target stays put.
+        await visual.evaluate((node) => node.replaceWith(node.cloneNode(true)))
+      }
       await page.mouse.move(x + 48, y + 48, { steps: 8 })
       await page.mouse.up()
       const i = kind === 'resize' ? 2 : 0

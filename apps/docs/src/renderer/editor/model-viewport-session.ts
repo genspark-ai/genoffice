@@ -42,10 +42,12 @@ import { copyViewportTableHeader, type ViewportTableHeaderCopy } from './viewpor
 import type { LayoutBox } from './viewport-fragments'
 import { afterInitialViewportPaint } from './viewport-first-paint'
 import { clearMarginAnnotations, readMarginDrafts, type MarginDrafts } from './margin-annotations'
+import { paintPaperLineNumbers } from './line-numbers'
 import type { DocsImagePageRect } from '../../shared/document-query'
 import { registerModelImageReader, renderedImageBounds } from '../runtime/image-page-layout'
 import {
   modelViewportPages,
+  modelViewportLineNumbers,
   readModelViewportPage,
   readPreparedModelViewportPage,
   type ModelViewportPage,
@@ -63,6 +65,7 @@ type Publication = {
   partial: boolean
   layout: Layout
   pages: ModelViewportPage[]
+  lineNumbers?: ReturnType<typeof modelViewportLineNumbers>
   signal: AbortSignal
   onPresented?: () => void
   readPage(index: number): ReturnType<typeof readModelViewportPage>
@@ -564,7 +567,10 @@ export function startModelViewport(
       },
       isCurrent: (packet) =>
         !disposed && packet.revision === revision && packet.publication === publication,
-      onPublished: () => paintAnnotations?.(root, index, surface, marginDrafts),
+      onPublished: () => {
+        paintAnnotations?.(root, index, surface, marginDrafts)
+        paintPaperLineNumbers(paper, surface.view?.dom, result?.lineNumbers?.[index] ?? [])
+      },
     })
     if (!inert && (active === undefined || active === index)) {
       active = index
@@ -1015,6 +1021,7 @@ export function startModelViewport(
           partial,
           layout,
           pages,
+          lineNumbers: modelViewportLineNumbers(layout, pages, settings, options.mirrorMargins),
           signal,
           sectionCounts: samePaper?.sectionCounts ?? sectionPageCounts(layout.slices),
           settings,

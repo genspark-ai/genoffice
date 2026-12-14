@@ -1,5 +1,6 @@
 import type { Node as PmNode } from '@tiptap/pm/model'
 import type { MountedModelWindow, createModelMeasureWindow } from './editor/model-measure-window'
+import { numberedLineRects } from './editor/line-numbers'
 import {
   captureModelBlockPaint,
   naturalLeftOf,
@@ -65,6 +66,7 @@ export interface ModelFlowSource {
   rowFills?: ModelRowFills
   marginTopPx: number
   hasVertical?: boolean
+  lineNumbers?: boolean
   plans?: ReadonlyMap<PmNode, BlockPlan>
   metaOf?: BlockMetaOf
   /** Sink for the revision's natural page projection, not used by output passes. */
@@ -374,6 +376,15 @@ function measureNativeWindow(
               window.view.posAtDOM(anchor.node, anchor.charOffset, -1) + window.sourceFrom - pos
           : undefined,
       )
+      if (source.lineNumbers && node.isTextblock && !block.floated) {
+        const el = block.el!
+        const top = nodes.get(el)!.rect.top
+        const meta = block.docxIndex === undefined ? undefined : source.metaOf?.(block.docxIndex)
+        record.numberedLines = numberedLineRects(el, meta).map((line) => [
+          line.top - top,
+          line.bottom - top,
+        ])
+      }
     }
     record.height -= record.footnoteExtraPx ?? 0
     if (

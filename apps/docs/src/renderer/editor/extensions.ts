@@ -4079,13 +4079,7 @@ export const DocProtected = Node.create({
     }
   },
   addProseMirrorPlugins() {
-    return [
-      drawingChildInteraction(),
-      imageResizePlugin(),
-      shapeRotatePlugin(),
-      floatingObjectDragPlugin(),
-      selectedBoxPlugin(),
-    ]
+    return [...protectedBoxPlugins(), floatingObjectDragPlugin(), selectedBoxPlugin()]
   },
 })
 
@@ -6223,7 +6217,11 @@ function floatingRunPicturePlugin(): Plugin {
   })
 }
 
-export function imageResizePlugin(): Plugin {
+export function protectedBoxPlugins(): Plugin[] {
+  return [drawingChildInteraction(), imageResizePlugin(), shapeRotatePlugin()]
+}
+
+function imageResizePlugin(): Plugin {
   return new Plugin({
     props: {
       handleDOMEvents: {

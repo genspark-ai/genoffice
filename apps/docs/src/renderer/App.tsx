@@ -7899,6 +7899,7 @@ export function App({
       root,
       editing: () => hfEditingRef.current != null,
       editable: () => hfFloatEditRef.current.editable,
+      documentGeneration: currentDocGeneration,
       open: (pageIdx) => hfFloatEditRef.current.open('header', pageIdx),
       commit: (t, edit) =>
         hfFloatEditRef.current.commit(t.section, 'header', t.variant, t.drawing, edit),

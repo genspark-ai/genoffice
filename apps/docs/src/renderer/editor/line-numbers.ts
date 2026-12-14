@@ -117,7 +117,7 @@ export const hasLineNumbering = (sections: SectionInfo[]): boolean =>
 const lnOfSections = (sections: SectionInfo[]) => (i: number) =>
   sections[Math.min(i, sections.length - 1)]?.settings.lineNumbers
 
-const distancePx = (ln: LineNumbering) =>
+export const lineNumberDistancePx = (ln: LineNumbering) =>
   twipsToPx(ln.distance ?? LINE_NUMBER_DEFAULT_DISTANCE_TWIPS)
 
 /** left edge of each text column (reading order) relative to the left margin (px);
@@ -182,6 +182,26 @@ const skipBlock = (el: HTMLElement) =>
   el.classList.contains('page-float-carry') ||
   FLOAT_WRAP_RE.test(el.className)
 
+export function numberedLineRects(el: HTMLElement, meta?: ReturnType<BlockMetaOf>): LineRect[] {
+  if (skipBlock(el) || effectiveParaFlags(el, meta).suppressLineNumbers) return []
+  return paragraphLineRects(el)
+}
+
+export function paintPaperLineNumbers(
+  paper: HTMLElement,
+  docRoot: Element | undefined,
+  marks: ReadonlyArray<{ top: number; height: number; right: number; label: string }>,
+): void {
+  paper.querySelector(':scope > .pv-line-numbers')?.remove()
+  if (!marks.length) return
+  const layer = paper.ownerDocument.createElement('div')
+  layer.className = 'pv-line-numbers'
+  if (docRoot) applyDocFont(layer, docRoot)
+  for (const { top, height, right, label } of marks)
+    appendMark(layer, 'pv-line-number', top, height, right, label)
+  paper.appendChild(layer)
+}
+
 interface CanvasLine extends LineRef {
   height: number
   right: number
@@ -219,15 +239,14 @@ export function syncLineNumbers(
   const wr = wrap.getBoundingClientRect()
   const lines: CanvasLine[] = []
   for (const b of blocks) {
-    if (!b.el || b.tableRows || b.floated || skipBlock(b.el)) continue
+    if (!b.el || b.tableRows || b.floated) continue
     const sec = Math.min(b.section ?? 0, sections.length - 1)
     const ln = sections[sec]?.settings.lineNumbers
     if (!ln) continue
     const meta = b.docxIndex !== undefined ? metaOf?.(b.docxIndex) : undefined
-    if (effectiveParaFlags(b.el, meta).suppressLineNumbers) continue
     const set = sections[sec].settings
     const xs = columnLefts(sections[sec])
-    for (const r of paragraphLineRects(b.el)) {
+    for (const r of numberedLineRects(b.el, meta)) {
       const top = (r.top - wr.top) / zoomFactor
       const height = (r.bottom - r.top) / zoomFactor
       const mid = top + height / 2
@@ -242,7 +261,7 @@ export function syncLineNumbers(
         top,
         height,
         section: sec,
-        right: textLeft + xs[col] - distancePx(ln),
+        right: textLeft + xs[col] - lineNumberDistancePx(ln),
       })
     }
   }
@@ -293,7 +312,6 @@ export function syncPreviewLineNumbers(
       const content = clip.querySelector<HTMLElement>('.pv-content')
       if (!content) continue
       for (const el of Array.from(content.children) as HTMLElement[]) {
-        if (skipBlock(el)) continue
         const idx = Number(el.getAttribute('data-idx'))
         const sec = Math.min(
           Number.isFinite(idx) && el.hasAttribute('data-idx')
@@ -304,10 +322,9 @@ export function syncPreviewLineNumbers(
         const ln = sections[sec]?.settings.lineNumbers
         if (!ln) continue
         const meta = el.hasAttribute('data-idx') ? metaOf?.(idx) : undefined
-        if (effectiveParaFlags(el, meta).suppressLineNumbers) continue
         const colLeft =
           twipsToPx(sections[sec].settings.marginLeft) + (columnLefts(sections[sec])[col] ?? 0)
-        for (const r of paragraphLineRects(el)) {
+        for (const r of numberedLineRects(el, meta)) {
           const mid = (r.top + r.bottom) / 2
           if (mid < clipRect.top || mid >= clipRect.bottom) continue
           lines.push({
@@ -317,7 +334,7 @@ export function syncPreviewLineNumbers(
             section: sec,
             top: (r.top - hostRect.top) / k,
             height: (r.bottom - r.top) / k,
-            right: colLeft - distancePx(ln),
+            right: colLeft - lineNumberDistancePx(ln),
           })
         }
       }

@@ -20,6 +20,7 @@ import {
   type Step,
 } from '@tiptap/pm/transform'
 import { PHASED_APPEND } from './streaming-tail-guard'
+import { projectSelectedBox } from './selected-box'
 
 interface ModelRange {
   readonly from: number
@@ -439,6 +440,7 @@ export function projectViewportFollowUps(
 }
 
 function finishViewportTransaction(result: Transaction, local: Transaction): Transaction {
+  projectSelectedBox(local, result)
   if (local.storedMarksSet) result.setStoredMarks(local.storedMarks)
   const addToHistory = local.getMeta('addToHistory')
   if (typeof addToHistory === 'boolean') result.setMeta('addToHistory', addToHistory)
