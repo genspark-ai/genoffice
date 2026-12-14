@@ -18,5 +18,9 @@ export default defineConfig({
   // suite skips elsewhere), and {arg} already carries the corpus doc name
   snapshotPathTemplate: '{testDir}/visual-baselines/{arg}{ext}',
   expect: { timeout: 15_000 },
-  reporter: [['list'], ['html', { outputFolder: './playwright-report', open: 'never' }]],
+  reporter: [
+    ['list'],
+    ['html', { outputFolder: './playwright-report', open: 'never' }],
+    ...(process.env.GITHUB_ACTIONS ? ([['github']] satisfies [['github']]) : []),
+  ],
 })
