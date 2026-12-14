@@ -14,7 +14,10 @@ import { mergeCommand } from './commands/merge'
 import { searchCommand } from './commands/search'
 import { selectionCommand } from './commands/selection'
 import { infoCommand } from './commands/info'
+import { appInstallCommand } from './commands/install-app'
 import { installCommand } from './commands/install'
+import { configCommand } from './commands/config'
+import { doctorCommand } from './commands/doctor'
 import { mcpCommand } from './commands/mcp'
 import { openCommand } from './commands/open'
 import { pdfCommand } from './commands/pdf'
@@ -68,7 +71,10 @@ export function defaultRegistry(): CommandRegistry {
     .register(openCommand)
     .register(selectionCommand)
     .register(capabilitiesCommand)
+    .register(appInstallCommand)
     .register(installCommand)
+    .register(configCommand)
+    .register(doctorCommand)
     .register(mcpCommand)
     .register(skillCommand)
 }

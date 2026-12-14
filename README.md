@@ -391,7 +391,9 @@ check its own work.
 ### Quickstart from the terminal
 
 ```bash
+curl -fsSL https://atomgit.com/futuremeng/OneDesk/releases/download/latest/install.sh | sh   # fresh machine: installs the app + CLI, links onedesk, self-checks (--check to preview)
 onedesk --version
+onedesk doctor --json                          # one verdict on whether the setup works: CLI, app, config, smoke document
 onedesk info report.docx --json                  # headings and blocks; or sheets, slides, pages
 onedesk convert report.md --to pdf               # md/html/docx/xlsx/pptx → pdf, pdf → docx/xlsx/pptx/md/html, odt/ods/odp → docx/xlsx/pptx, doc/dot → docx, ppt → pptx, …
 onedesk create --type docx --from notes.md --out notes.docx
@@ -438,10 +440,10 @@ tools, for assistants that cannot run a terminal or that you would rather not
 give one. There are two ways in, both shown with copy-ready snippets in
 **Settings → Integrations → MCP**:
 
-| Way                                   | What it is                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **A · `onedesk mcp`** (recommended) | A stdio server the assistant starts itself; OneDesk does not need to be open. One tool per command (`info`, `convert`, `create_docx`, `create_xlsx`, `create_pptx`, `create_pdf`, `docs_read` / `docs_apply` / `docs_check`, `sheet_*`, `slides_*`, `render`, `guide`, `search`, `image`, `media`, `open`) plus the staged deck flow `deck_start` → `deck_page` → `deck_build` → `deck_replace`. Ops, specs and Markdown are passed inline, so a client without a file system still works.                         |
-| **B · Local HTTP server**             | Runs inside the OneDesk app on `http://127.0.0.1:3093/mcp` (Streamable HTTP, with legacy SSE). Its tools drive a visible Word editor tab: `create_session`, `insert_content`, `replace_blocks`, `apply_ops`, `read_document`, `save_session`, and you watch the document take shape. Off by default; switch it on in the same settings pane.                                                                                                                                                                       |
+| Way                                 | What it is                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **A · `onedesk mcp`** (recommended) | A stdio server the assistant starts itself; OneDesk does not need to be open. One tool per command (`info`, `convert`, `create_docx`, `create_xlsx`, `create_pptx`, `create_pdf`, `docs_read` / `docs_apply` / `docs_check`, `sheet_*`, `slides_*`, `render`, `guide`, `search`, `image`, `media`, `open`) plus the staged deck flow `deck_start` → `deck_page` → `deck_build` → `deck_replace`. Ops, specs and Markdown are passed inline, so a client without a file system still works.                           |
+| **B · Local HTTP server**           | Runs inside the OneDesk app on `http://127.0.0.1:3093/mcp` (Streamable HTTP, with legacy SSE). Its tools drive a visible Word editor tab: `create_session`, `insert_content`, `replace_blocks`, `apply_ops`, `read_document`, `save_session`, and you watch the document take shape. Off by default; switch it on in the same settings pane.                                                                                                                                                                         |
 | **C · `onedesk mcp --http`**        | The stdio tool set as a Streamable HTTP server for clients on other machines: a container, a sandbox, a shared box on your network. Files travel with the calls: `PUT /files/<name>` uploads one and returns a URL, every `file` parameter takes an http(s) URL, and a tool that writes a file hands it back as a download URL plus, when small, the bytes as an MCP resource. `--host 0.0.0.0` opens it to the network; a bind outside loopback is refused unless `--token` is set — the tools read and write files |
 
 ```bash
@@ -795,7 +797,7 @@ MIT/Apache-2.0/BSD-3-Clause/OFL.
 ## Related projects
 
 - [LangFixer](https://github.com/narrativeos/LangFixer) — a collaborating
-  open-source grammar checker that also explains *why* each mistake was made.
+  open-source grammar checker that also explains _why_ each mistake was made.
   It serves the GEC endpoint behind the Docs AI proofreading pass, and the
   accept / reject decisions on proofread rows flow back to it as adoption
   feedback.

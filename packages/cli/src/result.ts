@@ -20,6 +20,7 @@ export type ErrorReason =
   | 'missing_argument'
   | 'invalid_argument'
   | 'invalid_json'
+  | 'invalid_settings'
   | 'unsupported'
   | 'unknown_op'
   | 'op_rejected'
@@ -36,6 +37,7 @@ export type ErrorReason =
   | 'conversion_failed'
   | 'app_unavailable'
   | 'app_crashed'
+  | 'doctor_failed'
   | 'invalid_usage'
 
 export interface ErrorHints {

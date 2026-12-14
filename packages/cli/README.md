@@ -57,6 +57,10 @@ onedesk selection report.docx --json   # what the user has selected in the edito
 onedesk skill list   # coding agents found on this machine and the skill version each has
 onedesk skill install --dir ./skills --force   # copy the bundled skill into a skills directory
 onedesk install-cli   # put onedesk on the PATH
+onedesk install [--check]   # install or upgrade the OneDesk app itself from the rolling feed; --check reports {latest_version, current_version, install_url, action} and writes nothing
+onedesk config apply settings.json --json   # merge-write the AI settings (provider / model / apiKey / customEndpoints) non-interactively; unknown keys in the file survive, secrets come back masked
+onedesk config apply --stdin < settings.json   # same fragment from a pipe
+onedesk doctor --json      # self-check: CLI, app present + current, config complete (masked), mirror state, throwaway docx smoke; detail.overall is the verdict
 onedesk mcp --http 3000 [--host 127.0.0.1] [--token secret]   # Streamable HTTP for clients on other machines; omit --http for stdio
 onedesk mcp --compact-schemas   # advertise ops/cells/data as plain arrays instead of the per-op schema (smaller tools/list; also ONEDESK_MCP_COMPACT_SCHEMAS=1)
 onedesk mcp install all   # register the stdio server with every coding agent found (or one: claude-code, codex, cursor, gemini, copilot, opencode, windsurf, dsh)
@@ -190,6 +194,8 @@ file store.
 
 `onedesk install-cli` repeats the attempt and prints the manual command when it cannot finish. jsdom (for Word/Markdown) ships beside the bundle as `Resources/cli/node_modules`, collected by `collect-deps.mjs` at build time.
 
+A machine with no app has no CLI, so the bootstrap runs first: `packaging/install.sh` (shipped with every release, also at `…/releases/download/latest/install.sh` on AtomGit) resolves the same rolling feed, installs the app, links this CLI and self-checks with it — `curl -fsSL <url> | sh`, `--check` for a dry run. From there `onedesk install` handles upgrades and `onedesk doctor` verifies the setup.
+
 Independently of the PATH, every launch of the packaged app writes the launcher directory to `~/.onedesk/launcher` (`ONEDESK_AUTH_DIR` overrides the directory, as for `auth.json`). The `onedesk` agent skill (`skills/onedesk/SKILL.md`) reads it when `onedesk` is not on the PATH. `onedesk --version` prints this package's version, inlined by `build.mjs`.
 
 ## Layout
@@ -198,7 +204,8 @@ Independently of the PATH, every launch of the packaged app writes the launcher 
 - `src/registry.ts` — `CommandDef` table (`name`, `usage`, `run`), the single
   place future entry points (in-app AI, MCP) dispatch through.
 - `src/commands/` — `info`, `convert`, `create`, `render`, `slides`, `sheet`, `docs`,
-  `guide`, `open`, `capabilities`, `search`, `image`, `media`, `install-cli`.
+  `guide`, `open`, `capabilities`, `search`, `image`, `media`, `install`, `install-cli`,
+  `config`, `doctor`.
 - `src/dom.ts` — the jsdom bootstrap the Word/Markdown paths need.
 - `src/formats/` — thin adapters over `@onedesk/pdf2docx`, the xlsx sidecar
   and the sheets CSV importer.

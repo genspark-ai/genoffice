@@ -318,6 +318,22 @@ jobs:
           fi
           ls -l artifacts
 
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.version.outputs.tag }}
+
+      - name: Attach the zero-prerequisite bootstrap script
+        # packaging/install.sh rides every release: the curl|sh entry point for
+        # a machine with no CLI yet. The rolling-feed path resolves asset names
+        # to the NEWEST release carrying them, so
+        # .../releases/download/latest/install.sh keeps pointing at this run.
+        run: |
+          if [ -f packaging/install.sh ]; then
+            cp packaging/install.sh artifacts/install.sh
+          else
+            echo "::warning::packaging/install.sh missing at the tag; no bootstrap script attached"
+          fi
+
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -428,6 +444,10 @@ jobs:
           if [ -z "$(find artifacts -type f)" ]; then
             echo "::error::no installer artifacts found to mirror"
             exit 1
+          fi
+          # the bootstrap script ships from the tag tree, not a build artifact
+          if [ -f packaging/install.sh ]; then
+            cp packaging/install.sh artifacts/install.sh
           fi
           ls -l artifacts
 
