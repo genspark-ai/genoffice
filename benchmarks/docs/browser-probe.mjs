@@ -1,4 +1,4 @@
-/* global document, requestAnimationFrame, window */
+/* global document, MutationObserver, requestAnimationFrame, window */
 // This module runs inside the production Browser SDK page driven by browser.mjs.
 import { mountDocsEditor, createExternalDocsHost } from './sdk/editor.js'
 import { installWorkloads } from './workloads-in-page.mjs'
@@ -51,9 +51,9 @@ let handle,
 const editor = () => window.__aidocs?.editor
 const doc = () => editor()?.state.doc
 const pane = () => document.querySelector('.editor-scroll')
-const viewType = () =>
-  document.querySelector('[data-model-viewport]') ? 'model-viewport' : 'native'
-const pending = () => !!document.querySelector('[data-model-viewport][aria-busy="true"]')
+const modelViewport = () => document.querySelector('[data-model-viewport]')
+const viewType = () => (modelViewport() ? 'model-viewport' : 'native')
+const pending = () => modelViewport()?.getAttribute('aria-busy') === 'true'
 const pages = () => {
   const match = /^Page (\d+) of (\d+|…)$/.exec(
     document.querySelector('.status-page')?.textContent?.trim() ?? '',
@@ -63,6 +63,22 @@ const pages = () => {
     : {}
 }
 const documentState = () => handle?.documents.state()
+
+// Layout may start and finish before the input driver returns to the probe.
+// Remember the source that the active viewport reported as busy.
+let busyModelRevision
+new MutationObserver((changes) => {
+  const viewport = modelViewport()
+  if (
+    viewport?.getAttribute('aria-busy') === 'true' &&
+    changes.some(({ target }) => target === viewport)
+  )
+    busyModelRevision = { viewport, document: doc() }
+}).observe(document.getElementById('root'), {
+  attributes: true,
+  subtree: true,
+  attributeFilter: ['aria-busy'],
+})
 
 let nativeDebug
 let nativePublishedDoc
@@ -135,7 +151,10 @@ function layoutObservation(subject, current, now) {
   const pagination = pages()
   const viewport = pane()
   const native = nativePublishedDoc === current && nativeDebug?.slices?.length >= pagination.total
-  const model = !busy && subject.busyDoc === current
+  const model =
+    !busy &&
+    (subject.busyDoc === current ||
+      (busyModelRevision?.viewport === modelViewport() && busyModelRevision.document === current))
   const published = type === 'native' ? native : model
   if (published && pagination.total > 1 && document.fonts.status === 'loaded' && viewport) {
     const key = [
