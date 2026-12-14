@@ -34,10 +34,15 @@ export function touchedTopLevelBlocks(tr: Transaction): Set<number> | null {
     else unknown = true
   })
   if (unknown) return null
+  ranges.sort(([a], [b]) => a - b)
   const touched = new Set<number>()
+  let range = 0
   doc.forEach((node, offset) => {
+    // Both the blocks and the edit ranges are in document order. Once a range
+    // ends before this block, later blocks cannot overlap it.
+    while (range < ranges.length && ranges[range][1] <= offset) range++
     const end = offset + node.nodeSize
-    if (ranges.some(([from, to]) => offset < to && end > from)) touched.add(offset)
+    if (range < ranges.length && ranges[range][0] < end) touched.add(offset)
   })
   return touched.size * 2 > doc.childCount ? null : touched
 }
