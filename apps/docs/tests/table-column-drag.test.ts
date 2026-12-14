@@ -299,7 +299,7 @@ describe('Word-style column border drag in the editor', () => {
     table.querySelector('td')!.dispatchEvent(mouse('mouseup', 228, 0))
     await new Promise((resolve) => setTimeout(resolve, 5))
 
-    // Check the replacement NodeView before any pagination pass can repair it.
+    // Check the table before any pagination pass can repair its geometry.
     const committed = editor.view.dom.querySelector('table')!
     expect(committed.classList.contains('doc-col-block')).toBe(true)
     expect(committed.style.getPropertyValue('--page-cx')).toBe('164.4px')
@@ -308,7 +308,7 @@ describe('Word-style column border drag in the editor', () => {
     editor.destroy()
   })
 
-  it('remounts both kinds of table break with their measured paper box before a layout pass', async () => {
+  it('retains both kinds of table break and their paper geometry when the grid changes', async () => {
     const { editor, table, cells } = await openTable()
     const { view } = editor
     const row = table.rows[0]
@@ -344,13 +344,18 @@ describe('Word-style column border drag in the editor', () => {
     alignTableGapFills(view.dom, 1)
     const before = [...table.querySelectorAll<HTMLElement>('.page-gap-paper')]
     expect(before).toHaveLength(2)
-    // A model edit (with no drag plugin to repair the geometry) replaces
-    // the NodeView and recreates both widgets from the decoration set.
+    const oldColumns = [...table.querySelectorAll('col')].map((col) => col.style.width)
+    // A direct model edit has no drag handler or layout pass to restore the gaps.
     expect(setTableGridAtCell(cells[0], [254, 279, 267])(view.state, view.dispatch)).toBe(true)
+    expect(view.dom.querySelector('table')).toBe(table)
+    expect(gridOf(editor)).toEqual([254, 279, 267])
+    const columns = [...table.querySelectorAll('col')].map((col) => col.style.width)
+    expect(columns).toEqual(['31.75%', '34.88%', '33.38%'])
+    expect(columns).not.toEqual(oldColumns)
     const papers = [...view.dom.querySelectorAll<HTMLElement>('.page-gap-paper')]
     expect(papers).toHaveLength(2)
     for (const [index, paper] of papers.entries()) {
-      expect(paper).not.toBe(before[index])
+      expect(paper).toBe(before[index])
       expect([paper.style.left, paper.style.width]).toEqual(['-90px', '816px'])
     }
     expect(papers[0].style.top).toBe('70px')
