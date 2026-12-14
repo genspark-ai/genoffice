@@ -20,6 +20,8 @@ export interface StylePatch {
   fillOpacity?: number
   ends?: 'none' | 'end' | 'both'
   head?: 'open' | 'triangle' | 'oval' | 'diamond'
+  // a line's own line jumps over the board's: as the board, never, or always in one style
+  jump?: 'board' | 'never' | 'arc' | 'gap' | 'square' | 'sharp'
 }
 
 /** Which parts of a look the object shows, so only those are offered and set. */
@@ -82,6 +84,7 @@ export function styleOf(shape: Shape): Style {
     fillOpacity: sheerness(shape),
     ends: shape.type === 'arrow' ? (shape.ends ?? 'end') : 'end',
     head: shape.type === 'arrow' ? (shape.head ?? 'open') : 'open',
+    jump: shape.type === 'arrow' ? (shape.jump ?? 'board') : 'board',
   }
 }
 
@@ -123,6 +126,7 @@ export function withStyle(shape: Shape, patch: StylePatch): Shape | undefined {
     })
   set(can.arrow, 'ends', 'end')
   set(can.arrow, 'head', 'open')
+  set(can.arrow, 'jump', 'board')
   const sized = can.size && patch.fontSize !== undefined
   const sided = shape.type === 'text' && can.align && patch.align !== undefined
   if (own && (sized || sided)) next.roomy = true
@@ -180,6 +184,7 @@ export function lookOf(shape: Shape): Look {
   take(can.fill, 'noFill')
   take(can.arrow, 'ends')
   take(can.arrow, 'head')
+  take(can.arrow, 'jump')
   const line = shape.type === 'arrow' || shape.type === 'pen'
   if (line) return { patch, color: { value: shape.color, of: 'line' } }
   // an object already hollow shows that, whatever opacity its fill would have

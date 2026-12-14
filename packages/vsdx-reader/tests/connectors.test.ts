@@ -192,6 +192,33 @@ describe('connectors', () => {
     expect(doc.pages[1].connectors[0].routing).toBe('straight')
   })
 
+  it("reads the page's line jumps, and a connector's own over them", async () => {
+    const read = async (page: Record<string, number>, own: Record<string, number>) => {
+      const doc = await readVsdx(
+        await buildVsdx({
+          pages: [{ cells: page, shapes: [line(1, [0, 0], [4, 0], { ObjType: 2, ...own })] }],
+        }),
+      )
+      return { page: doc.pages[0].lineJumps, own: doc.pages[0].connectors[0].jump }
+    }
+    // the page's horizontal lines in its gap style; last displayed hops the one on top
+    expect(await read({ LineJumpCode: 1, LineJumpStyle: 2 }, {})).toEqual({
+      page: { style: 'gap', on: 'horizontal' },
+      own: undefined,
+    })
+    expect((await read({ LineJumpCode: 4 }, {})).page).toEqual({ style: 'arc' })
+    // a connector as the page says, in a style of its own; always; never
+    expect((await read({ LineJumpCode: 4 }, { ConLineJumpStyle: 3 })).own).toBe('square')
+    expect(await read({ LineJumpCode: 0 }, { ConLineJumpCode: 2, ConLineJumpStyle: 4 })).toEqual({
+      page: undefined,
+      own: 'sharp',
+    })
+    for (const ConLineJumpCode of [1, 3, 4])
+      expect((await read({ LineJumpCode: 1 }, { ConLineJumpCode })).own).toBe('never')
+    // a page that names no line jumps has none, and its connectors need no "never"
+    expect(await read({}, { ConLineJumpCode: 1 })).toEqual({ page: undefined, own: undefined })
+  })
+
   it('places a connector inside a group on the page', async () => {
     const page = await pageOf({
       shapes: [

@@ -465,6 +465,29 @@ describe('draw.io', () => {
     ])
   })
 
+  it("reads an edge's line jumps", async () => {
+    const edge = (id: string, style: string) =>
+      `<mxCell id="${id}" style="${style}" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="0" y="${id.length * 40}" as="sourcePoint"/><mxPoint x="300" y="${id.length * 40}" as="targetPoint"/></mxGeometry></mxCell>`
+    const shapes = (await drawioShapes(
+      model(
+        edge('a', 'jumpStyle=arc;') +
+          edge('bb', 'jumpStyle=gap;') +
+          edge('ccc', 'jumpStyle=sharp;') +
+          edge('dddd', 'jumpStyle=line;') +
+          edge('eeeee', 'jumpStyle=none;'),
+      ),
+      ids(),
+    ))!
+    valid(shapes)
+    expect(arrows(shapes).map((arrow) => arrow.jump)).toEqual([
+      'arc',
+      'gap',
+      'sharp',
+      'gap',
+      undefined,
+    ])
+  })
+
   it('ends a line on a swimlane at the edge of its frame', async () => {
     const shapes = (await drawioShapes(
       model(

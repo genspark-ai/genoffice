@@ -19,6 +19,18 @@ export type VisioShapeKind =
 
 export type VisioDash = 'none' | 'solid' | 'dash' | 'dot' | 'dashDot'
 export type VisioRouting = 'straight' | 'rightAngle' | 'curved'
+
+/** A line jump's shape, as Visio draws it: an arc, a gap, a square, or a two-sided peak. */
+export type VisioJumpStyle = 'arc' | 'gap' | 'square' | 'sharp'
+
+/**
+ * A page's line jumps: every connector hops the lines it crosses in one style, either over those
+ * drawn below it or, set to an axis, with its runs along that axis over the lines across them.
+ */
+export interface VisioJump {
+  style: VisioJumpStyle
+  on?: 'horizontal' | 'vertical'
+}
 export type VisioTextAlign = 'left' | 'center' | 'right' | 'justify'
 export type VisioTextVertical = 'top' | 'middle' | 'bottom'
 
@@ -157,6 +169,8 @@ export interface VisioConnector {
   beginShapeId: string | null
   endShapeId: string | null
   routing: VisioRouting
+  /** its own line jumps over the page's: never, or always in one style; absent when it hops as the page says */
+  jump?: VisioJumpStyle | 'never'
   beginArrow: boolean
   endArrow: boolean
   /** the head each arrow end is drawn with; absent on an end without one */
@@ -180,6 +194,8 @@ export interface VisioPage {
   connectors: VisioConnector[]
   /** id of an entry in `VisioDocument.backgrounds` */
   backgroundPageId: string | null
+  /** how the page's connectors hop the lines they cross; absent when they cross them flat */
+  lineJumps?: VisioJump
 }
 
 export type VsdxWarningCode =

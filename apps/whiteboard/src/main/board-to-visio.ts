@@ -361,6 +361,7 @@ function connectorFor(
     to: end(arrow.to),
     routing:
       arrow.route === 'elbow' ? 'rightAngle' : arrow.route === 'curved' ? 'curved' : 'straight',
+    ...(arrow.jump ? { jump: arrow.jump } : {}),
     beginArrow: arrow.ends === 'both',
     endArrow: arrow.ends !== 'none',
     ...(arrow.head && arrow.ends === 'both' ? { beginHead: arrow.head } : {}),
@@ -393,6 +394,15 @@ export function boardToVisio(board: Board): BoardToVisio {
         width: Math.max(320, around.width + MARGIN * 2),
         height: Math.max(200, around.height + MARGIN * 2 + top),
         items,
+        // the board's line jumps are the page's; hidden ones are not drawn there either
+        ...(board.lineJumps && !board.lineJumps.hidden
+          ? {
+              lineJumps: {
+                style: board.lineJumps.style,
+                ...(board.lineJumps.on ? { on: board.lineJumps.on } : {}),
+              },
+            }
+          : {}),
       },
     ],
     skippedPictures,

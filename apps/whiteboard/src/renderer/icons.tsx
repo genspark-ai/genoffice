@@ -51,6 +51,8 @@ const paths = {
   unlock: 'M6 11h12v9H6zm2 0V8a4 4 0 0 1 7.5-2',
   elbow: 'M4 6h8v12h8m-3-3 3 3-3 3',
   straight: 'M4 20 20 4m-7 0h7v7',
+  // a level line hopping an upright one
+  jumps: 'M12 3v5m0 8v5M3 12h5a4 4 0 0 1 8 0h5',
   curved: 'M4 19c9 0 5-12 15-12m-4-3 4 3-3 4',
   alignLeft: 'M4 3v18M8 7h10v4H8zm0 6h6v4H8z',
   alignCenter: 'M12 3v18M6 7h12v4H6zm3 6h6v4H9z',

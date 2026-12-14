@@ -26,6 +26,8 @@ export {
   type VisioPath,
   type VisioPoint,
   type VisioRouting,
+  type VisioJump,
+  type VisioJumpStyle,
   type VisioSegment,
   type VisioShape,
   type VisioShapeKind,

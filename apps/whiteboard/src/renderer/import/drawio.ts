@@ -30,6 +30,15 @@ const EDGE_FONT_SIZE = 11
 // mxGraph draws a line a pixel wide unless its style says otherwise (mxShape strokewidth)
 const EDGE_STROKE_WIDTH = 1
 
+// draw.io's line jumps (jumpStyle) as the board's; its "line" style, broken with a bar either
+// side, comes in as a gap. Like the board, draw.io hops the edges drawn before an edge.
+const JUMPS: Record<string, NonNullable<ArrowShape['jump']>> = {
+  arc: 'arc',
+  gap: 'gap',
+  sharp: 'sharp',
+  line: 'gap',
+}
+
 // a page's cells, kept as text: Base64 of the raw-deflated, URI-encoded XML
 async function inflate(packed: string): Promise<string | undefined> {
   try {
@@ -264,6 +273,7 @@ export async function drawioShapes(source: string, id: () => string): Promise<Sh
       strokeWidth: keys.strokeWidth
         ? clampNumber(number(keys.strokeWidth), 0.1, 64)
         : EDGE_STROKE_WIDTH,
+      ...(JUMPS[keys.jumpStyle ?? ''] ? { jump: JUMPS[keys.jumpStyle!] } : {}),
     } as ArrowShape
     const path = [start, ...waypoints, stop]
     // A line ends at the edge of what it joins, as draw.io draws it. A swimlane is a frame,
