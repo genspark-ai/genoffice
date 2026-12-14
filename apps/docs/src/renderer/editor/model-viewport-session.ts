@@ -43,6 +43,7 @@ import type { LayoutBox } from './viewport-fragments'
 import { afterInitialViewportPaint } from './viewport-first-paint'
 import { clearMarginAnnotations, readMarginDrafts, type MarginDrafts } from './margin-annotations'
 import { paintPaperLineNumbers } from './line-numbers'
+import { publishModelPageStories } from './model-viewport-stories'
 import type { DocsImagePageRect } from '../../shared/document-query'
 import { registerModelImageReader, renderedImageBounds } from '../runtime/image-page-layout'
 import {
@@ -715,7 +716,7 @@ export function startModelViewport(
               current.pages.length,
               current.sectionCounts[page.cutIndex],
             )
-            if (stories) mount.stories.replaceChildren(stories)
+            if (stories) publishModelPageStories(mount.stories, stories)
           }
           if (current.layout.cuts[page.cutIndex].blank) {
             paintStories()

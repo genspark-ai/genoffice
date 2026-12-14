@@ -3083,21 +3083,24 @@ for (const { kind, bounded } of headerPictureDragCases) {
       await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2)
       const frame = page.locator('.hf-float-frame')
       await expect(frame).toBeVisible()
+      const editingStory = page.locator('[data-model-viewport] .page-hf-editing')
+      if (bounded) await expect(editingStory).toBeVisible()
       const locator = kind === 'resize' ? frame.locator('.img-resize-handle-se') : visual
-      const handle = (await locator.boundingBox())!
-      const x = handle.x + handle.width / 2
-      const y = handle.y + handle.height / 2
       const bounds = async () => {
         const rect = (await visual.boundingBox())!
         return [rect.x, rect.y, rect.width, rect.height].map(Math.round)
       }
       const start = await bounds()
       const begin = async () => {
+        const handle = (await locator.boundingBox())!
+        const x = handle.x + handle.width / 2
+        const y = handle.y + handle.height / 2
         await page.mouse.move(x, y)
         await page.mouse.down()
         await page.evaluate(() => new Promise(requestAnimationFrame))
+        return { x, y }
       }
-      await begin()
+      const { x, y } = await begin()
       await measureDragMotion(page, x, y, 48, 48)
       if (kind === 'resize') {
         await expect(page.locator('.doc-drag-guide')).toBeVisible({ timeout: 2000 })
@@ -3106,16 +3109,17 @@ for (const { kind, bounded } of headerPictureDragCases) {
       await page.keyboard.press('Escape')
       await page.mouse.up()
       await expect.poll(bounds, { timeout: 1000 }).toEqual(start)
-      await begin()
+      const commit = await begin()
       if (bounded) {
-        // Header activation changes presentation. Pagination can replace the
-        // painted image during the next gesture while its authored target stays put.
+        // A paper repaint replaces the image while the active story stays mounted.
         await visual.evaluate((node) => node.replaceWith(node.cloneNode(true)))
       }
-      await page.mouse.move(x + 48, y + 48, { steps: 8 })
+      await page.mouse.move(commit.x + 48, commit.y + 48, { steps: 8 })
+      if (kind === 'resize') await expect(page.locator('.doc-drag-guide')).toBeVisible()
       await page.mouse.up()
       const i = kind === 'resize' ? 2 : 0
       await expect.poll(async () => (await bounds())[i] - start[i]).toBeGreaterThan(25)
+      if (bounded) await expect(editingStory).toBeVisible()
       after = await bounds()
       saved = Buffer.from(
         await page.evaluate(async () => {

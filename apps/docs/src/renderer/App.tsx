@@ -76,7 +76,11 @@ import { createModelMeasurePreparation } from './editor/model-measure-presentati
 import { modelLayoutEnvironment } from './model-layout-environment'
 import type { QueuedDocxOpen } from './queued-docx-open'
 import { reserveModelLayoutPort, type ModelLayoutReservation } from './model-layout-client'
-import { modelPageStories, storyFloatImages } from './editor/model-viewport-stories'
+import {
+  modelPageStories,
+  restoreModelStoryDisplay,
+  storyFloatImages,
+} from './editor/model-viewport-stories'
 import {
   captureModelOutputBody,
   type CapturedOutputBody,
@@ -4748,7 +4752,6 @@ export function App({
         viewMode !== 'print' ||
         multipageMode ||
         hfAreaEditRequest ||
-        hfEditing ||
         footnotes.length ||
         endnotes.length ||
         hasVertical ||
@@ -4764,7 +4767,6 @@ export function App({
     viewMode,
     multipageMode,
     hfAreaEditRequest,
-    hfEditing,
     footnotes,
     endnotes,
     hasVertical,
@@ -7772,10 +7774,6 @@ export function App({
     const si = Number(el.dataset.hfSection ?? 0)
     const variant = (el.dataset.hfVariant as HfView | undefined) ?? 'default'
     const pageIdx = Number(el.dataset.hfPageIdx ?? 0)
-    if (modelOwner) {
-      openHfEditorRef.current(kind, pageIdx)
-      return
-    }
     const page = el.dataset.hfPage ?? '1'
     const resolved = hfResolveAt(si, kind, variant)
     const value = resolved.value ?? { text: '' }
@@ -7792,13 +7790,13 @@ export function App({
       sectionPages: el.dataset.hfSectionPages,
       spellcheck: spellcheckActive,
       onCommit: (next) => {
-        committed = true
         // the ribbon may have unlinked the section since the editor opened
-        commitHfAtRef.current(si, kind, variant, next, resolved.owner)
+        committed = commitHfAtRef.current(si, kind, variant, next, resolved.owner)
       },
       onExit: () => {
         host.classList.remove('page-hf-editing')
-        if (!committed) host.replaceChildren(...saved)
+        const restored = restoreModelStoryDisplay(host)
+        if (!restored && !committed) host.replaceChildren(...saved)
         if (hfEditorRef.current === handle) hfEditorRef.current = null
         setHfEditing(null)
       },
@@ -7847,6 +7845,15 @@ export function App({
   } | null>(null)
   const openHfEditor = (kind: 'header' | 'footer', pageIdx?: number) => {
     if (modelOwner) {
+      const index = pageIdx ?? (kind === 'header' ? 0 : lastPageIdx)
+      const strip = modelHost.current?.querySelector<HTMLElement>(
+        `.page-gap-hf.page-hf-${kind}[data-hf-page-idx="${index}"]`,
+      )
+      if (strip) {
+        hfEditorRef.current?.exit()
+        startGapHfEdit(strip)
+        return
+      }
       nativeStoryRequest.current = { owner: modelOwner, kind, pageIdx }
       showNativeBody()
       return

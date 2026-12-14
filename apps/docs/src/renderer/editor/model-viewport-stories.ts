@@ -24,6 +24,43 @@ export function storyFloatImages(
   return floats
 }
 
+const storyDisplays = new WeakMap<HTMLElement, HTMLElement>()
+
+export function restoreModelStoryDisplay(editor: HTMLElement): boolean {
+  const display = storyDisplays.get(editor)
+  if (!display) return false
+  storyDisplays.delete(editor)
+  editor.replaceChildren(...display.childNodes)
+  return true
+}
+
+/** Keep the focused story mounted while the paper and its floating drawings repaint. */
+export function publishModelPageStories(host: HTMLElement, fragment: DocumentFragment): void {
+  const editor = host.querySelector<HTMLElement>(':scope > .page-hf-editing')
+  if (editor) {
+    const { hfKind, hfSection, hfVariant, hfPageIdx } = editor.dataset
+    const strip = Array.from(fragment.children).find(
+      (child): child is HTMLElement =>
+        child instanceof HTMLElement &&
+        child.classList.contains('page-gap-hf') &&
+        child.dataset.hfKind === hfKind &&
+        child.dataset.hfSection === hfSection &&
+        child.dataset.hfVariant === hfVariant &&
+        child.dataset.hfPageIdx === hfPageIdx,
+    )
+    if (strip) {
+      editor.style.cssText = strip.style.cssText
+      Object.assign(editor.dataset, strip.dataset)
+      storyDisplays.set(editor, strip)
+      strip.remove()
+      for (const child of Array.from(host.children)) if (child !== editor) child.remove()
+      host.append(fragment)
+      return
+    }
+  }
+  host.replaceChildren(fragment)
+}
+
 /** The strip and floating image factories are shared with the normal page gaps.
  * This sheet has its own page origin, independent of the preceding gap. */
 export function modelPageStories(options: {
@@ -47,7 +84,7 @@ export function modelPageStories(options: {
   for (const kind of ['header', 'footer'] as const) {
     const { value, images, owner } = options.resolve(cut.section, kind, cut.hf.variant)
     const inline = images?.filter((img) => !img.floating || hfImageHangsOnPara(img))
-    if (value || inline?.length) {
+    if (value || images?.length) {
       const strip = makeGapHfEl({
         kind,
         value: value ?? { text: '' },
