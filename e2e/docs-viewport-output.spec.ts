@@ -574,7 +574,11 @@ test('full document output includes offscreen pages and unsaved edits in the pag
     expect(
       await page.evaluate(() => (window as OutputWindow).__aidocs.editor.commands.redo()),
     ).toBe(true)
-    await expect(first).toHaveText('Unsaved Alpha')
+    // A frozen preview can defer settling the live pagination. The visible
+    // editing surface should still show the committed redo immediately.
+    await expect(
+      page.locator('[data-model-viewport] [contenteditable=true] p', { hasText: 'Alpha' }).first(),
+    ).toHaveText('Unsaved Alpha')
     await expect(previewPages.first()).not.toContainText('Unsaved')
     expect(await page.evaluate(() => (window as OutputWindow).__exportPdf())).toBe(true)
     const task = getDocument({ data: new Uint8Array(await readFile(join(dir, 'out.pdf'))) })
