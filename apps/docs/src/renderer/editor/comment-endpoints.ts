@@ -72,9 +72,26 @@ export function commentEndpoints(
   return positions
 }
 
-/** Page surfaces display a projection of the owner's mapped anchors. */
-export function sourceCommentEndpoints(
-  state: EditorState,
-): ReadonlyMap<string, number> | undefined {
-  return key.getState(state)?.positions
+const markedEnds = new WeakMap<PmNode, Map<string, number>>()
+
+/** A marked range can appear in several page views. Its final source position
+ * owns the margin card when the file has no explicit end marker to map. */
+export function sourceCommentEndpoints(state: EditorState): ReadonlyMap<string, number> {
+  const { doc, schema } = state
+  let ends = markedEnds.get(doc)
+  if (!ends) {
+    ends = new Map()
+    const collect = ends
+    doc.descendants((node, pos) => {
+      if (!node.isText) return
+      const mark = schema.marks.comment?.isInSet(node.marks)
+      if (!mark) return
+      for (const id of String(mark.attrs.ids ?? '').split(' ')) {
+        if (id) collect.set(id, pos + node.nodeSize)
+      }
+    })
+    markedEnds.set(doc, ends)
+  }
+  const explicit = key.getState(state)?.positions
+  return explicit?.size ? new Map([...ends, ...explicit]) : ends
 }

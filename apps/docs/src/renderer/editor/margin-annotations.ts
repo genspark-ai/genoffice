@@ -812,7 +812,7 @@ export interface AnchorBlock {
 
 interface ProjectedPaper {
   index: number
-  endpoints: ReadonlyMap<string, number> | undefined
+  endpoints: ReadonlyMap<string, number>
   drafts: MarginDrafts
   clipBounds(): { top: number; bottom: number } | undefined
   toLocal(position: number): number | undefined
@@ -868,6 +868,7 @@ export function syncMarginAnnotations(
   const pmRect = pm.getBoundingClientRect()
   const clip = paper?.clipBounds()
   const onPaper = (y: number) => !clip || (y >= clip.top && y < clip.bottom)
+  const anchorOnPaper = (r: Pick<DOMRect, 'top' | 'bottom'>) => onPaper((r.top + r.bottom) / 2)
   const visibleLine = (r: Pick<DOMRect, 'top' | 'bottom'>) =>
     !clip || (r.top < clip.bottom && r.bottom > clip.top)
   const simple = !!wrap.closest('.rev-display-simple')
@@ -903,9 +904,7 @@ export function syncMarginAnnotations(
   // one bubble per open top-level thread that has an anchor range in the body
   const anchorOf = new Map<string, DOMRect>()
   for (const span of pm.querySelectorAll<HTMLElement>('.doc-comment')) {
-    const rect = [...span.getClientRects()]
-      .filter((r) => r.height > 0 && onPaper(r.bottom - f))
-      .at(-1)
+    const rect = [...span.getClientRects()].filter((r) => r.height > 0 && anchorOnPaper(r)).at(-1)
     if (!rect) continue
     for (const id of (span.dataset.commentIds ?? '').split(' ')) {
       if (id) anchorOf.set(id, rect)
@@ -979,7 +978,7 @@ export function syncMarginAnnotations(
       const pos = paper ? paper.toLocal(endpoint) : endpoint
       if (pos === undefined) continue
       const point = view.coordsAtPos(pos, -1)
-      if (!onPaper(point.bottom - f)) continue
+      if (!anchorOnPaper(point)) continue
       const anchor = view.domAtPos(pos, -1).node
       const el = anchor.nodeType === 1 ? (anchor as HTMLElement) : anchor.parentElement
       localThread(c, new DOMRect(point.left, point.top, 0, point.bottom - point.top), el, true)
