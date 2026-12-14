@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { memo, useId } from 'react'
 import { turnOf, type Gradient, type Shape } from '../shared/board'
 import { midpoint } from './connectors'
 import { layoutOf } from './shape-layout'
@@ -268,7 +268,15 @@ export function editorBox(shape: Shape, text: string): EditorBox {
   }
 }
 
-export function ShapeView({ shape, editing = false }: { shape: Shape; editing?: boolean }) {
+// an object is drawn again only when it changes: the board keeps an unchanged object as the
+// same value, so a drag redraws the few it moves instead of every object on the board
+export const ShapeView = memo(function ShapeView({
+  shape,
+  editing = false,
+}: {
+  shape: Shape
+  editing?: boolean
+}) {
   const { type, x, y, width, height, id } = shape
   const stroke = shape.stroke ?? '#334155'
   const strokeWidth = shape.strokeWidth
@@ -539,4 +547,4 @@ export function ShapeView({ shape, editing = false }: { shape: Shape; editing?: 
       )}
     </g>
   )
-}
+})
