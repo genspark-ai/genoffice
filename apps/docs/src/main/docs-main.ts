@@ -3814,7 +3814,14 @@ async function performDocsClose(
         : await dialog.showMessageBox(options)
     return response === 0
   }
-  if (state.opening) {
+  let opening = state.opening
+  // AutoSave retains its normal close path while the full document is still
+  // attainable. A failed import can only be kept as a recovery copy.
+  if (state.autoSave && opening !== 'failed') {
+    if (await requestRendererSave(contents)) return true
+    if (opening) opening = (await queryCloseState(contents)).opening ?? opening
+  }
+  if (opening) {
     const labels = {
       save: tm('menuSave'),
       keep: tm('btnKeepRecovery'),
@@ -3822,9 +3829,7 @@ async function performDocsClose(
       cancel: tm('btnCancel'),
     }
     const actions: Array<keyof typeof labels> =
-      state.opening === 'loading'
-        ? ['save', 'keep', 'discard', 'cancel']
-        : ['keep', 'discard', 'cancel']
+      opening === 'loading' ? ['save', 'keep', 'discard', 'cancel'] : ['keep', 'discard', 'cancel']
     const options = {
       type: 'warning' as const,
       message: tm('closeUnsavedMsg'),
@@ -3856,8 +3861,6 @@ async function performDocsClose(
     }
     return true
   }
-  // autosave on (and has a path, already checked when the renderer reported): save silently and proceed; only prompt on failure
-  if (state.autoSave && (await requestRendererSave(contents))) return true
   const options = {
     type: 'warning' as const,
     message: tm('closeUnsavedMsg'),

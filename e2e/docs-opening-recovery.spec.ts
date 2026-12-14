@@ -14,6 +14,7 @@ type DocsWindow = Window & {
   __resumeOpeningParse(): void
   __aidocs: { editor: Editor; save(): Promise<boolean> }
   aiOffice: { openPath(path: string): Promise<void> }
+  desktop: { onCloseSaveRequest(handler: () => void): () => void }
 }
 
 const edit = 'copper comet'
@@ -60,6 +61,7 @@ async function interruptBothWorkers(page: Page) {
 for (const mode of [
   'keep on close',
   'keep on window close',
+  'autosave while still opening',
   'process crash',
   'explicit discard',
   'changed source revision',
@@ -93,18 +95,14 @@ for (const mode of [
       const para = page.locator('[data-model-viewport] .ProseMirror p').filter({
         hasText: 'FVP1-EDIT-START',
       })
-      const point = await para.first().evaluate((el) => {
-        const range = document.createRange()
-        range.selectNodeContents(el)
-        const rect = [...range.getClientRects()].filter((item) => item.width > 0).at(-1)!
-        return { x: rect.right - 0.25, y: (rect.top + rect.bottom) / 2 }
-      })
-      await page.mouse.click(point.x, point.y)
-      const before = await page.evaluate(() => {
-        const { $head } = (window as DocsWindow).__aidocs.editor.state.selection
-        return { text: $head.parent.textContent, offset: $head.parentOffset }
-      })
-      expect(before.text).toContain('FVP1-EDIT-START')
+      await para.first().click()
+      const caret = () =>
+        page.evaluate(() => {
+          const { $head } = (window as DocsWindow).__aidocs.editor.state.selection
+          return { text: $head.parent.textContent, offset: $head.parentOffset }
+        })
+      await expect.poll(async () => (await caret()).text).toContain('FVP1-EDIT-START')
+      const before = await caret()
       const editedText = (insertion: string) =>
         before.text.slice(0, before.offset) + insertion + before.text.slice(before.offset)
       let addition = edit
@@ -112,6 +110,38 @@ for (const mode of [
       await page.keyboard.insertText(edit)
       await expect(para.first()).toContainText(editedText(addition))
       await expect.poll(recoveryFiles).toHaveLength(1)
+      if (mode === 'autosave while still opening') {
+        const toggle = page.locator('label.autosave-toggle')
+        await toggle.click()
+        await expect(toggle.locator('input')).toBeChecked()
+        await recordDialogChoice(active, 'Cancel')
+        await page.evaluate(() => {
+          ;(window as DocsWindow).desktop.onCloseSaveRequest(() => {
+            Reflect.set(window, '__testObservedCloseSave', true)
+          })
+        })
+        await active.page.getByRole('button', { name: 'Close tab' }).click()
+        await expect
+          .poll(() => page.evaluate(() => Reflect.get(window, '__testObservedCloseSave')))
+          .toBe(true)
+        expect((await readFile(file)).equals(originalBytes)).toBe(true)
+        await page.evaluate(() => (window as DocsWindow).__resumeOpeningParse())
+        await expect(active.page.getByRole('button', { name: 'Close tab' })).toHaveCount(0)
+        expect(
+          await active.app.evaluate(() => Reflect.get(globalThis, '__docxRecoveryDialogs')),
+        ).toEqual([])
+        const saved = await parseDocx(new Uint8Array(await readFile(file)))
+        expect(
+          saved.blocks.some(
+            (block) => block.runs?.map((run) => run.text).join('') === editedText(addition),
+          ),
+        ).toBe(true)
+        expect(
+          saved.blocks.some((block) => block.runs?.some((run) => run.text.includes('FVP1-FINAL'))),
+        ).toBe(true)
+        expect(await recoveryFiles()).toHaveLength(0)
+        return
+      }
       let boundary: { text: string; expected: string } | undefined
       if (testBoundary) {
         await page.getByRole('button', { name: 'Web Layout' }).click()
