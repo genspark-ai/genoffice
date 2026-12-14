@@ -3618,6 +3618,7 @@ export const NativeTableSupport = Extension.create({
     }
   },
   addProseMirrorPlugins() {
+    const columnResize = columnResizing({ View: null, cellMinWidth: 40, lastColumnResizable: true })
     return [
       new Plugin({
         props: {
@@ -3646,7 +3647,12 @@ export const NativeTableSupport = Extension.create({
       tableBorderHover(),
       tableColumnDrag(tableGridBorderPx),
       tableRowDrag(),
-      columnResizing({ View: null, cellMinWidth: 40, lastColumnResizable: true }),
+      // The border hover plugin paints directly on cells. Native widgets
+      // would resize the table's containing blocks just to show the border.
+      new Plugin({
+        ...columnResize.spec,
+        props: { ...columnResize.spec.props, decorations: undefined },
+      }),
       tableEditing({ allowTableNodeSelection: true }),
       // Word never ends a body with a table: without a paragraph below it the
       // caret can never leave the table (public issue #266)
@@ -5938,19 +5944,26 @@ function startRunPictureResize(
     const { w, h } = sizeAt(e)
     const node = view.state.doc.nodeAt(pos)
     if (!node || node.type.name !== 'docInlineImage') return
-    const next: Record<string, unknown> = {
-      widthPx: Math.max(1, Math.round(w)),
-      heightPx: Math.max(1, Math.round(h)),
-    }
-    if (next.widthPx === Math.round(startW) && next.heightPx === Math.round(startH)) return
+    const widthPx = Math.max(1, Math.round(w))
+    const heightPx = Math.max(1, Math.round(h))
+    if (widthPx === Math.round(startW) && heightPx === Math.round(startH)) return
+    const tr = view.state.tr
+      .setNodeAttribute(pos, 'widthPx', widthPx)
+      .setNodeAttribute(pos, 'heightPx', heightPx)
     if (node.attrs.wrap && west && node.attrs.offsetXEmu != null) {
-      next.offsetXEmu = Number(node.attrs.offsetXEmu) + Math.round((startW - w) * EMU_PER_PX)
+      tr.setNodeAttribute(
+        pos,
+        'offsetXEmu',
+        Number(node.attrs.offsetXEmu) + Math.round((startW - w) * EMU_PER_PX),
+      )
     }
     if (node.attrs.wrap && north && node.attrs.offsetYEmu != null) {
-      next.offsetYEmu = Number(node.attrs.offsetYEmu) + Math.round((startH - h) * EMU_PER_PX)
+      tr.setNodeAttribute(
+        pos,
+        'offsetYEmu',
+        Number(node.attrs.offsetYEmu) + Math.round((startH - h) * EMU_PER_PX),
+      )
     }
-    // the picture stays selected (handles and the Picture tab) after the resize
-    const tr = view.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...next })
     view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pos)))
   }
   trackMouseGesture(window, { move: onMove, commit: onUp, cancel: guide.remove })
@@ -6110,14 +6123,12 @@ function startRunPictureDrag(view: EditorView, event: MouseEvent): boolean {
     if (kind && colW > 0) {
       nextWrap = `${kind}-${shownX + img.offsetWidth / 2 > colW / 2 ? 'right' : 'left'}`
     }
-    const tr = view.state.tr.setNodeMarkup(pos, undefined, {
-      ...attrs,
-      wrap: nextWrap,
-      offsetXEmu: Math.round(x * EMU_PER_PX),
-      offsetYEmu: Math.round(y * EMU_PER_PX),
-      relV,
-      lineCenterV: false,
-    })
+    const tr = view.state.tr
+      .setNodeAttribute(pos, 'wrap', nextWrap)
+      .setNodeAttribute(pos, 'offsetXEmu', Math.round(x * EMU_PER_PX))
+      .setNodeAttribute(pos, 'offsetYEmu', Math.round(y * EMU_PER_PX))
+      .setNodeAttribute(pos, 'relV', relV)
+      .setNodeAttribute(pos, 'lineCenterV', false)
     view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pos)))
     settleDroppedImage(view, pos, dropLeft, dropTop, zoom)
   }
@@ -6417,20 +6428,25 @@ function imageResizePlugin(): Plugin {
             const geometry = geometryAt(e)
             const w = Math.round(geometry.w)
             const h = Math.round(geometry.h)
-            const attrs: Record<string, unknown> = {
-              ...node.attrs,
-              imageWidthPx: w,
-              imageHeightPx: h,
-            }
+            // Keep the section position mapped while pagination measures the new size.
+            const tr = view.state.tr
+              .setNodeAttribute(pos, 'imageWidthPx', w)
+              .setNodeAttribute(pos, 'imageHeightPx', h)
             if (west && node.attrs.imageOffsetXEmu != null) {
-              attrs.imageOffsetXEmu =
-                Number(node.attrs.imageOffsetXEmu) + Math.round((startW - w) * EMU_PER_PX)
+              tr.setNodeAttribute(
+                pos,
+                'imageOffsetXEmu',
+                Number(node.attrs.imageOffsetXEmu) + Math.round((startW - w) * EMU_PER_PX),
+              )
             }
             if (north && node.attrs.imageOffsetYEmu != null) {
-              attrs.imageOffsetYEmu =
-                Number(node.attrs.imageOffsetYEmu) + Math.round((startH - h) * EMU_PER_PX)
+              tr.setNodeAttribute(
+                pos,
+                'imageOffsetYEmu',
+                Number(node.attrs.imageOffsetYEmu) + Math.round((startH - h) * EMU_PER_PX),
+              )
             }
-            view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, attrs))
+            view.dispatch(tr)
           }
           trackMouseGesture(window, { move: onMove, commit: onUp, cancel: guide.remove })
           return true
@@ -6864,11 +6880,9 @@ function settleDroppedImage(
   let y = Number(node.attrs[yKey] ?? 0) + Math.round(dy * EMU_PER_PX)
   // a topBottom band cannot rise above its anchor line
   if (run && node.attrs.wrap === 'topBottom') y = Math.max(0, y)
-  const tr = view.state.tr.setNodeMarkup(pos, undefined, {
-    ...node.attrs,
-    [xKey]: Number(node.attrs[xKey] ?? 0) + Math.round(dx * EMU_PER_PX),
-    [yKey]: y,
-  })
+  const tr = view.state.tr
+    .setNodeAttribute(pos, xKey, Number(node.attrs[xKey] ?? 0) + Math.round(dx * EMU_PER_PX))
+    .setNodeAttribute(pos, yKey, y)
   view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pos)))
 }
 

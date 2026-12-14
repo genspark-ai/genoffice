@@ -253,13 +253,6 @@ function rowGapPx(tr: Element): number {
   return parseFloat(parts[1] ?? parts[0]) || 0
 }
 
-/** Identity of a pass's applied row fills: a change re-lays out the table (the
- *  filled tr grows), so the slices computed from the pre-fill DOM are stale and
- *  the pass must run once more; equal signatures end the chain. */
-export function rowFillsSig(fills: readonly RowFillPatch[]): string {
-  return fills.map((f) => `${Math.round(f.blockTop)}:${rowFillSignature(f)}`).join(',')
-}
-
 export function rowFillSignature(fill: Omit<RowFillPatch, 'blockTop'>): string {
   const { height, extra } = rowFillGeometry(fill.targetPx, fill.extraPx, fill.outsideRowPx)
   return `${fill.row}:${height}:${rowLayoutPx(extra)}`
@@ -299,12 +292,17 @@ export function rowFillDecorations(
   return prev && sameGaps(prev, next) ? undefined : next
 }
 
-/** Apply/replace the split-row height patches (an empty list clears them). */
-export function setRowFills(view: EditorView, fills: RowFillTarget[], batch?: LayoutBatch): void {
+/** Apply the split-row height patches. Report whether the painted rows changed. */
+export function setRowFills(
+  view: EditorView,
+  fills: RowFillTarget[],
+  batch?: LayoutBatch,
+): boolean {
   const next = rowFillDecorations(view, fills)
-  if (!next) return
+  if (!next) return false
   if (batch) batch.set(rowFillKey, next)
   else view.dispatch(view.state.tr.setMeta(rowFillKey, next).setMeta('addToHistory', false))
+  return true
 }
 
 /**

@@ -2682,6 +2682,52 @@ const gestureFixtures = [
   { kind: 'inline run resize', run: true, resize: true, inline: true },
 ] as const
 
+test('resizing a picture keeps its section margin from the first frame after release', async () => {
+  const section = (left: number) =>
+    '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>' +
+    `<w:pgMar w:top="1080" w:right="1080" w:bottom="1080" w:left="${left}"/></w:sectPr>`
+  const bytes = await buildDocx({
+    withImage: true,
+    bodyXml:
+      `<w:p><w:pPr>${section(0)}</w:pPr><w:r><w:t>Aster Observatory</w:t></w:r></w:p>` +
+      IMAGE_PARAGRAPH_XML,
+    sectPrXml: section(2700),
+  })
+  await withHostedDocument(Buffer.from(bytes), async (page) => {
+    const picture = page.locator('.editor-scroll .doc-img-wrap')
+    await picture.click()
+    const grip = page.locator('.editor-scroll .img-resize-handle-se')
+    const handle = (await grip.boundingBox())!
+    const before = (await picture.boundingBox())!
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(handle.x + handle.width / 2 + 32, handle.y + handle.height / 2 + 32)
+    await picture.evaluate((el) => {
+      el.ownerDocument.defaultView!.addEventListener(
+        'mouseup',
+        () => {
+          requestAnimationFrame(() => {
+            const bounds = document
+              .querySelector('.editor-scroll .doc-img-wrap')!
+              .getBoundingClientRect()
+            document.documentElement.dataset.resizeFirstFrame = JSON.stringify([
+              bounds.left,
+              bounds.width,
+            ])
+          })
+        },
+        { once: true, capture: true },
+      )
+    })
+    await page.mouse.up()
+    const capture = page.locator('html')
+    await expect(capture).toHaveAttribute('data-resize-first-frame', /\[/)
+    const [left, width] = JSON.parse((await capture.getAttribute('data-resize-first-frame'))!)
+    expect(Math.abs(left - before.x)).toBeLessThanOrEqual(1)
+    expect(width - before.width).toBeGreaterThan(20)
+  })
+})
+
 for (const gesture of gestureFixtures) {
   const { kind, run, resize } = gesture
   const inline = 'inline' in gesture

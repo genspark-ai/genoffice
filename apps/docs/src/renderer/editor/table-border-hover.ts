@@ -175,6 +175,28 @@ export function tableBorderHover(): Plugin {
       },
       decorations(state) {
         const mark = hoverKey.getState(state)
+        const handle = columnResizingPluginKey.getState(state)?.activeHandle ?? -1
+        if (handle >= 0) {
+          const $cell = state.doc.resolve(handle)
+          const table = $cell.node(-1)
+          const start = $cell.start(-1)
+          const map = TableMap.get(table)
+          const column = map.findCell(handle - start).right - 1
+          const edges: Decoration[] = []
+          for (let row = 0; row < map.height; row++) {
+            const index = row * map.width + column
+            const cell = map.map[index]
+            if (column + 1 < map.width && cell === map.map[index + 1]) continue
+            if (row > 0 && cell === map.map[index - map.width]) continue
+            const pos = start + cell
+            edges.push(
+              Decoration.node(pos, pos + table.nodeAt(cell)!.nodeSize, {
+                class: 'table-border-column-cell',
+              }),
+            )
+          }
+          return DecorationSet.create(state.doc, edges)
+        }
         const node = mark && state.doc.nodeAt(mark.pos)
         if (!mark || !node) return DecorationSet.empty
         const edges: Decoration[] = []

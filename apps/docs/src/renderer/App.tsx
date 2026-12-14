@@ -316,7 +316,6 @@ import {
   setPageGaps,
   stampGapFlowTops,
   canvasZoomOf,
-  rowFillsSig,
   type RowFillTarget,
   setRowFills,
   syncAnchorBands,
@@ -4820,7 +4819,6 @@ export function App({
     const contentH = twipsToPx(section.pageHeight) - effTopSingle - effBottomSingle
     let slices: PageSlice[] = []
     let timer: number | null = null
-    let rowFillSig = ''
     // passes a pass schedules for itself (widths / suppression applied late);
     // a document whose column widths never settle must not paginate forever
     const chain = new FollowUpChain()
@@ -6146,7 +6144,7 @@ export function App({
           const tr = outerTableRows(b.el)[f.row]
           if (tr) rowFillEls.push({ el: tr, ...f })
         }
-        setRowFills(editor.view, rowFillEls, layoutBatch)
+        const rowFillsChanged = setRowFills(editor.view, rowFillEls, layoutBatch)
         stage('rowFills')
         // oversized single-line blocks: resolve the engine's page-bottom clips to their elements
         const oversizeEls: Array<{ el: HTMLElement; clipPx: number }> = []
@@ -6425,15 +6423,9 @@ export function App({
         // Moving an earlier picture changes the natural CSS slots of later
         // floats even if the editor's total height did not change.
         if (pictureShiftsChanged) followUp('side-picture-shifts')
-        // a fill just applied to a split row changed the table height under the slices
-        const fSig = rowFillsSig(rowFills)
-        if (fSig !== rowFillSig) {
-          rowFillSig = fSig
-          // The row fills for this pointer position are already on screen.
-          // The next geometry change measures that grid again. A stationary
-          // pointer needs a single canonical settlement when the drag ends.
-          followUp('rowFills')
-        }
+        // A row moving down the page does not change its fill. Only new row
+        // heights invalidate the slices measured before the commit.
+        if (rowFillsChanged) followUp('rowFills')
         // freshly applied wrap widths (section widths, unequal column widths,
         // vertical-text line lengths) change line breaks: one follow-up remeasure with them in the DOM
         const wSig = wrapWidthSig([...secWSpecs, ...colSpecs, ...vertSpecs, ...sectStartSpecs])

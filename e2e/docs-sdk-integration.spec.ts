@@ -594,8 +594,10 @@ test('a small drag on a continued row changes its document height by the mouse d
     })
     await page.mouse.move(paper.x, paper.above)
     await expect(pm).toHaveClass(/\bresize-cursor\b/)
+    await expect(row.locator('.table-border-column-cell')).toHaveCount(1)
     await page.mouse.move(paper.x, paper.middle)
     await expect(pm).not.toHaveClass(/\bresize-cursor\b/)
+    await expect(row.locator('.table-border-column-cell')).toHaveCount(0)
     await table.getByText('After', { exact: true }).scrollIntoViewIfNeeded()
     const before = await row.evaluate((el) => {
       const tr = el as HTMLTableRowElement
@@ -677,7 +679,7 @@ test('a small drag on a continued row changes its document height by the mouse d
     await hoverColumn()
     await page.evaluate(() => window.dispatchEvent(new Event('blur')))
     await expect(pm).not.toHaveClass(/\bresize-cursor\b/)
-    await expect(pm.locator('.column-resize-handle')).toHaveCount(0)
+    await expect(pm.locator('.table-border-column-cell')).toHaveCount(0)
 
     const edge = await edges()
     await page.mouse.move(edge.left + 1, edge.y)

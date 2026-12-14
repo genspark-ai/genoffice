@@ -19,6 +19,7 @@ import {
   pageBorderArtStripStyle,
   pageBorderStyleOf,
   rowFillAttrs,
+  setRowFills,
   syncPageBorders,
   syncFloatShifts,
 } from '../src/renderer/editor/pagination-gaps'
@@ -1094,6 +1095,30 @@ describe('rowFillAttrs', () => {
       expect(pitch - Number(attrs['data-split-extra'])).toBeCloseTo(natural, 10)
     }
     expect(rowFillAttrs(310.4, 0, 2)).toEqual({ style: 'height:308.40625px' })
+  })
+
+  it('reuses an unchanged row fill and reports when it changes or clears', async () => {
+    const parsed = await parseDocx(
+      await buildDocx({
+        bodyXml:
+          '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Aster observatory</w:t></w:r></w:p></w:tc></w:tr></w:tbl>',
+      }),
+    )
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: blocksToPmDoc(parsed.blocks) as never,
+    })
+    try {
+      const row = editor.view.dom.querySelector('tr')!
+      expect(setRowFills(editor.view, [{ el: row, targetPx: 120, extraPx: 40 }])).toBe(true)
+      expect(setRowFills(editor.view, [{ el: row, targetPx: 120, extraPx: 40 }])).toBe(false)
+      expect(setRowFills(editor.view, [{ el: row, targetPx: 130, extraPx: 50 }])).toBe(true)
+      expect(setRowFills(editor.view, [])).toBe(true)
+      expect(setRowFills(editor.view, [])).toBe(false)
+    } finally {
+      editor.destroy()
+    }
   })
 })
 

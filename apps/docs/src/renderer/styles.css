@@ -6931,28 +6931,14 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   .ProseMirror .table-border-start[dir='rtl'] .table-border-start-cell {
     box-shadow: inset -3px 0 var(--word-blue);
   }
-}
 
-/* the handle is an absolute child of its cell; cells are positioned only while a
-   handle is live (prosemirror-tables sets resize-cursor), never in the export clone */
-.resize-cursor .doc-table td,
-.resize-cursor .doc-table th {
-  position: relative;
-}
+  .ProseMirror .table-border-column-cell {
+    box-shadow: inset -3px 0 var(--word-blue);
+  }
 
-.column-resize-handle {
-  position: absolute;
-  top: 0;
-  right: -2px;
-  bottom: -2px;
-  width: 4px;
-  pointer-events: none;
-  background: var(--word-blue);
-}
-
-.doc-table[dir='rtl'] .column-resize-handle {
-  right: auto;
-  left: -2px;
+  .ProseMirror .doc-table[dir='rtl'] .table-border-column-cell {
+    box-shadow: inset 3px 0 var(--word-blue);
+  }
 }
 
 .table-ribbon-body {
