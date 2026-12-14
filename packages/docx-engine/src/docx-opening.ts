@@ -4,7 +4,7 @@ import { stripTextboxes } from './parse-props'
 import { splitSdtParts } from './parse-sdt'
 import type { BodyElement } from './scan'
 import { readSectionSettings, readSections } from './section'
-import type { Block } from './types'
+import type { Block, SectionInfo, SectionSettings } from './types'
 
 const OPENING_BLOCKS = 32
 
@@ -12,6 +12,14 @@ export interface OpeningBodyBudget {
   blocks: number
   minTailText: number
   maxTailText: number
+}
+
+interface DocxOpeningPlan {
+  through: number
+  budget: OpeningBodyBudget | undefined
+  controls: ReadonlyMap<BodyElement, ReturnType<typeof splitSdtParts>>
+  sections: SectionInfo[]
+  defaultSection: SectionSettings
 }
 
 // Only literal, space-preserved runs contribute to the lower bound. Other
@@ -64,7 +72,7 @@ export function planDocxOpening(
   gutterAtTop: boolean,
   expandAltChunks: boolean,
   countLiteralText: boolean,
-) {
+): DocxOpeningPlan | undefined {
   // Expanded chunks can introduce any number of blocks and merge global
   // formatting definitions. No opening snapshot is available before that walk.
   if (

@@ -44,7 +44,12 @@
       "anchors": ["FVP1-FIRST", "FVP1-FINAL"],
       "setup": "Start a fresh editor process or equivalent fresh reference session as specified by the run profile. Do not imply that OS caches were cleared.",
       "action": "Open the fixture once from the normal editor entry.",
-      "endpoints": ["open request to API return", "open request to first anchor visibly hit-testable", "open request to complete semantic body", "open request to layout settled"],
+      "endpoints": [
+        "open request to API return",
+        "open request to first anchor visibly hit-testable",
+        "open request to complete semantic body",
+        "open request to layout settled"
+      ],
       "verify": "The first anchor belongs to the current open, the complete body including the tail matches the fixture, and the current layout generation is settled. Record fonts, actual page count and active display route."
     },
     {
@@ -52,7 +57,12 @@
       "anchors": ["FVP1-FIRST", "FVP1-FINAL"],
       "setup": "Use one warmed reference session. Start each run without the old document active.",
       "action": "Reopen the identical fixture in that session.",
-      "endpoints": ["open request to API return", "open request to first anchor visibly hit-testable", "open request to complete semantic body", "open request to layout settled"],
+      "endpoints": [
+        "open request to API return",
+        "open request to first anchor visibly hit-testable",
+        "open request to complete semantic body",
+        "open request to layout settled"
+      ],
       "verify": "Observe a new document/open generation. No stale view, layout or content can satisfy the endpoints."
     },
     {
@@ -60,7 +70,10 @@
       "anchors": ["FVP1-EDIT-START", "FVP1-FINAL"],
       "setup": "Use a new open. Wait for the start edit target to be visible while the current document still has layout work pending.",
       "action": "Click the start edit paragraph and insert the fixed probe string. Let layout settle and undo the edit.",
-      "endpoints": ["input dispatch to the correct visible edit and caret", "input dispatch to layout settled for the edited revision"],
+      "endpoints": [
+        "input dispatch to the correct visible edit and caret",
+        "input dispatch to layout settled for the edited revision"
+      ],
       "verify": "Exactly one insertion at the intended target, with no loss after layout completes. Undo restores the original body. If the pending interaction window cannot be observed, report its absence separately rather than recording a zero."
     },
     {
@@ -68,7 +81,12 @@
       "anchors": ["FVP1-EDIT-START", "FVP1-EDIT-MIDDLE", "FVP1-EDIT-TAIL"],
       "setup": "Use a settled freshly restored document. Bring the specified anchor into view and establish the same caret location.",
       "action": "Insert the fixed probe string, press Enter, delete the new paragraph boundary, then undo back to the fixture state.",
-      "endpoints": ["typing to visible edit", "Enter to visible split", "delete to visible join", "undo to restored visible state"],
+      "endpoints": [
+        "typing to visible edit",
+        "Enter to visible split",
+        "delete to visible join",
+        "undo to restored visible state"
+      ],
       "verify": "Check the exact text, caret and paragraph structure for each operation. Report each anchor and action separately."
     },
     {
@@ -76,7 +94,11 @@
       "anchors": ["FVP1-TABLE-TOP", "FVP1-CELL-A", "FVP1-CELL-B", "FVP1-RESIZE-CELL"],
       "setup": "Restore the fixture before each independent table action and establish the intended endpoint cells.",
       "action": "Edit the target cell, drag a selection between the endpoint cells, and resize the designated column in independent cases.",
-      "endpoints": ["table input to visible edit", "selection drag end to correct cell selection", "resize drag end to settled updated geometry"],
+      "endpoints": [
+        "table input to visible edit",
+        "selection drag end to correct cell selection",
+        "resize drag end to settled updated geometry"
+      ],
       "verify": "Check exact affected cells and rendered geometry, preserve unrelated cells and merged spans, and confirm the row or table fragments still cross a page boundary where intended."
     },
     {
@@ -84,7 +106,10 @@
       "anchors": ["FVP1-TABLE-TOP", "FVP1-MEDIA"],
       "setup": "Start at the specified anchor with the document settled.",
       "action": "Send the fixed wheel gesture sequence through the user-facing input path.",
-      "endpoints": ["wheel input to first observed viewport change", "frame gaps and longest main-thread blocking during the gesture"],
+      "endpoints": [
+        "wheel input to first observed viewport change",
+        "frame gaps and longest main-thread blocking during the gesture"
+      ],
       "verify": "The viewport moves in the intended direction and displays the current document. Do not use a programmatic jump to infer natural scroll smoothness."
     },
     {
@@ -92,7 +117,9 @@
       "anchors": ["FVP1-FIRST", "FVP1-FINAL"],
       "setup": "Start at the top after layout settles.",
       "action": "Perform inputs.farJump once.",
-      "endpoints": ["scrollbar dispatch to the last rendered page visible at the end of the scroll range"],
+      "endpoints": [
+        "scrollbar dispatch to the last rendered page visible at the end of the scroll range"
+      ],
       "verify": "Check the rendered destination and the unchanged revision, including the tail identity anchor in that page's layout. The anchor's text need not fit within the viewport at maximum scroll. A scroll offset or page counter alone is insufficient."
     },
     {
@@ -100,7 +127,10 @@
       "anchors": ["FVP1-EDIT-START", "FVP1-FINAL"],
       "setup": "Type the fixed probe at the start and verify the edited text is visible. Do not add an artificial wait for layout.",
       "action": "Immediately perform inputs.farJump once, as in navigate.far.settled.",
-      "endpoints": ["scrollbar dispatch to the last rendered page visible at the end of the scroll range", "scrollbar dispatch to that destination confirmed for the settled edited revision"],
+      "endpoints": [
+        "scrollbar dispatch to the last rendered page visible at the end of the scroll range",
+        "scrollbar dispatch to that destination confirmed for the settled edited revision"
+      ],
       "verify": "Check the same destination as navigate.far.settled and that the edit remains present. Record whether layout was still pending when navigation began."
     },
     {
@@ -108,7 +138,10 @@
       "anchors": ["FVP1-BREAK-BEFORE", "FVP1-BREAK-AFTER"],
       "setup": "Place the caret at the end of the paragraph before the authored page break.",
       "action": "Move to the next paragraph with the right arrow and extend the selection with Shift plus right arrow.",
-      "endpoints": ["input dispatch to the expected visible caret", "input dispatch to the expected visible selection"],
+      "endpoints": [
+        "input dispatch to the expected visible caret",
+        "input dispatch to the expected visible selection"
+      ],
       "verify": "Confirm the first character of the paragraph after the authored break is selected, and the document did not change."
     },
     {
@@ -116,7 +149,11 @@
       "anchors": ["FVP1-EDIT-MIDDLE", "FVP1-FINAL"],
       "setup": "Edit the middle anchor from a pristine fixture, using a temporary output location.",
       "action": "Save a DOCX and reopen the serialized bytes in a clean editor session.",
-      "endpoints": ["save request to serialized bytes", "save request to host-committed acknowledgement", "reopen request to verified saved revision"],
+      "endpoints": [
+        "save request to serialized bytes",
+        "save request to host-committed acknowledgement",
+        "reopen request to verified saved revision"
+      ],
       "verify": "The persisted edit and complete body are present, untouched media hashes are preserved, and the fixture was never overwritten. In-memory completion is not a disk I/O measurement."
     },
     {

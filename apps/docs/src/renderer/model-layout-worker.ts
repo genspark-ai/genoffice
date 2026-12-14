@@ -182,7 +182,7 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
       })
   }
 
-  function createRevision(begin: Begin, items: SourceBlock[], signal: AbortSignal) {
+  function createRevision(begin: Begin, items: SourceBlock[]) {
     const environment = init!.environment,
       settings = pageSettings(begin.settings)
     const doc = editor.schema.topNodeType.createChecked(
@@ -274,7 +274,7 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
     await ready
     signal.throwIfAborted()
     performance.mark('open-v2:opening:begin')
-    const { settings, sourceFor } = createRevision(begin, items, signal)
+    const { settings, sourceFor } = createRevision(begin, items)
     const prefixSettings = { ...settings, endnotes: [] }
     const source = sourceFor(signal)
     try {
@@ -295,7 +295,7 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
   async function solve(begin: Begin, items: SourceBlock[], signal: AbortSignal) {
     await ready
     signal.throwIfAborted()
-    const { doc, settings, sourceFor } = createRevision(begin, items, signal)
+    const { doc, settings, sourceFor } = createRevision(begin, items)
     const hit = completed.findIndex(
       (entry) =>
         entry.fontEpoch === fontEpoch &&

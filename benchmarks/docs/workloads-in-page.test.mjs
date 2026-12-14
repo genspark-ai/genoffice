@@ -26,10 +26,12 @@ test('the model renderer distinguishes paper roots, not identical clip offsets',
   assert.equal(modelPaperFor({ closest: () => null }), null)
 })
 
-
 test('resize allows only grid differences and preserves text, marks and merged spans', () => {
   const fake = (name, attrs, children, text, mark) => ({
-    type: { name }, attrs, isText: name === 'text', text,
+    type: { name },
+    attrs,
+    isText: name === 'text',
+    text,
     marks: mark ? [{ toJSON: () => ({ type: mark }) }] : [],
     forEach: (fn) => children.forEach(fn),
   })

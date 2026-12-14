@@ -1,12 +1,7 @@
 // DOM line-box sampling for page-crossing blocks (cached per element), the
 // line-split re-slice, table row cut positions and line anchors.
 import { rangeSlot } from './dom-range'
-import {
-  applyBlockMeta,
-  lineLeadPx,
-  lineSampleFacts,
-  unshiftRunRect,
-} from './pagination-measure'
+import { applyBlockMeta, lineLeadPx, lineSampleFacts, unshiftRunRect } from './pagination-measure'
 import { CapacityWindows, SortedYs } from './pagination-index'
 import { blockInlineExtraPx } from './pagination-sections'
 import {

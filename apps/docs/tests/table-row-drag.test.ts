@@ -120,7 +120,9 @@ describe('Word-style row border drag in the editor', () => {
     window.dispatchEvent(mouse('mousemove', null, 58))
     // 30 screen px = 20 css px at 150%
     expect(rowHeights(editor)).toBeUndefined()
-    expect(document.querySelector<HTMLElement>('.doc-drag-guide')?.style.transform).toContain('60px')
+    expect(document.querySelector<HTMLElement>('.doc-drag-guide')?.style.transform).toContain(
+      '60px',
+    )
     window.dispatchEvent(mouse('mousemove', null, 58, 0))
     expect(rowHeights(editor)).toEqual([600, null])
     expect((editor.getJSON().content![0] as unknown as PmNode).content![0].attrs!.heightRule).toBe(

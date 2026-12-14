@@ -15,7 +15,12 @@ export function modelPaperFor(element) {
 }
 
 const tableWidths = new Set([
-  'colWidthsPct', 'widthPct', 'widthPx', 'widthTwips', 'tblAutoFit', 'tblAutoFitEdited',
+  'colWidthsPct',
+  'widthPct',
+  'widthPx',
+  'widthTwips',
+  'tblAutoFit',
+  'tblAutoFitEdited',
 ])
 const cellWidths = new Set(['colwidth', 'widthPct', 'widthTwips'])
 
@@ -23,9 +28,11 @@ const cellWidths = new Set(['colwidth', 'widthPct', 'widthTwips'])
 export function tableShape(node, resize = false) {
   const type = node.type.name
   const widths =
-    type === 'docTable' ? tableWidths :
-    type === 'docTableCell' || type === 'docTableHeader' ? cellWidths :
-    null
+    type === 'docTable'
+      ? tableWidths
+      : type === 'docTableCell' || type === 'docTableHeader'
+        ? cellWidths
+        : null
   const attrs = Object.fromEntries(
     Object.entries(node.attrs).filter(([key]) => !resize || !widths?.has(key)),
   )
@@ -666,7 +673,8 @@ export function installWorkloads(env) {
     const next = unchangedOutside()
     insist(
       next.textContent === table.model.node.textContent &&
-        JSON.stringify(tableShape(next, true)) === JSON.stringify(tableShape(table.model.node, true)),
+        JSON.stringify(tableShape(next, true)) ===
+          JSON.stringify(tableShape(table.model.node, true)),
       'Resizing changed cell text, marks or merged spans',
     )
     measurements.tableResize = result.at - sample.started
