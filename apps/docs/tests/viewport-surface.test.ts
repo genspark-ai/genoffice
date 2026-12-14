@@ -404,7 +404,7 @@ describe('model-backed editing surface', () => {
     expect(
       surface.publish({ publication: 1, revision: 0, sequence: 1, content: content(400) }),
     ).toBe('applied')
-    const image = surface.view!.dom.querySelector('img[data-view="image"]')!
+    const image = surface.view!.dom.querySelector<HTMLImageElement>('img[data-view="image"]')!
     expect(image.alt).toBe('one')
 
     expect(
