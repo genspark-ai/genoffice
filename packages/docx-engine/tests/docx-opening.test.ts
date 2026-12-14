@@ -1,3 +1,4 @@
+import { deepStrictEqual } from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
 import { parseDocx, readSectionSettings, readSections } from '../src'
@@ -25,7 +26,9 @@ async function observe(bytes: Uint8Array) {
       openings.push(structuredClone(projection))
     },
   })
-  expect(final).toEqual(await parseDocx(bytes))
+  // Compare the entire parsed document, including package bytes. Node compares
+  // typed arrays directly instead of visiting every byte as an assertion key.
+  deepStrictEqual(final, await parseDocx(bytes))
   return { openings, final }
 }
 
