@@ -446,15 +446,17 @@ for (const scenario of ['stories', 'dense page', 'ink'] as const) {
         await header.dblclick()
         const native = page.locator('.page-wrap:not([data-model-viewport])')
         const nativeHeader = native.locator('.page-hf-header[data-hf-page-idx="1"] .page-hf-editor')
-        await expect(nativeHeader).toBeVisible()
+        await expect(nativeHeader).toBeFocused()
         await page.keyboard.press('End')
         await page.keyboard.insertText(' header edit')
+        await expect(nativeHeader).toContainText('header edit')
         await page.getByRole('button', { name: 'Close Header and Footer' }).click()
         await native.locator('.page-hf-footer[data-hf-page-idx="1"]').dblclick()
         const nativeFooter = native.locator('.page-hf-footer[data-hf-page-idx="1"] .page-hf-editor')
-        await expect(nativeFooter).toBeVisible()
+        await expect(nativeFooter).toBeFocused()
         await page.keyboard.press('End')
         await page.keyboard.insertText(' footer edit')
+        await expect(nativeFooter).toContainText('footer edit')
         await page.getByRole('button', { name: 'Close Header and Footer' }).click()
       } else if (scenario === 'ink') {
         await page.getByRole('button', { name: 'Draw', exact: true }).first().click()
@@ -497,9 +499,9 @@ for (const scenario of ['stories', 'dense page', 'ink'] as const) {
         await expect
           .poll(() => page.evaluate(() => (window as DocsWindow).__aidocs.editor.view.hasFocus()))
           .toBe(true)
-        await page.keyboard.press('Control+z')
+        await page.keyboard.press('ControlOrMeta+z')
         await expect(first).not.toContainText('EDIT')
-        await page.keyboard.press('Control+y')
+        await page.keyboard.press('ControlOrMeta+Shift+z')
         await expect(first).toContainText('EDIT')
       }
       expect(
