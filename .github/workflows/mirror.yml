@@ -42,6 +42,16 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: echo "sha=$(git rev-list -n1 "$TAG")" >>"$GITHUB_OUTPUT"
 
+      - name: Check out the pipeline scripts from the default branch
+        # a backfill re-runs publish-atomgit.mjs for an OLD tag, but the
+        # checkout above IS that tag's tree and carries whatever script bugs
+        # the tag predates; run the current scripts instead so a backfill
+        # gets every repair made to the mirror/feed logic since
+        if: steps.gate.outputs.present == '1'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: pipeline-head
+
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         if: steps.gate.outputs.present == '1'
         with:
@@ -68,7 +78,7 @@ jobs:
         run: |
           body="OneDesk ${TAG}：与 GitHub Release 相同的自动构建产物镜像，供直连不方便的下载渠道。完整更新说明见 https://github.com/${GH_REPO}/releases/tag/${TAG}"
           mapfile -t files < <(find artifacts -type f | sort)
-          node scripts/publish-atomgit.mjs --tag "$TAG" --commitish "${{ steps.commit.outputs.sha }}" --body "$body" "${files[@]}"
+          node pipeline-head/scripts/publish-atomgit.mjs --tag "$TAG" --commitish "${{ steps.commit.outputs.sha }}" --body "$body" "${files[@]}"
 
       - name: Drop punctuation-variant duplicates
         # an earlier failed attempt can leave an asset attached under a
