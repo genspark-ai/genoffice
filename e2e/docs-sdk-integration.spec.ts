@@ -610,17 +610,20 @@ test('a small drag on a continued row changes its document height by the mouse d
     const surface = page.locator('[data-model-viewport]')
     await expect(surface).toHaveAttribute('aria-busy', 'false')
     const scroller = page.locator('.editor-scroll')
-    await scroller.evaluate((el) => {
-      el.scrollTop = el.scrollHeight
-    })
-    await expect(page.locator('.status-page')).toContainText('Page 2 of')
-    await scroller.evaluate((el) => {
-      const papers = [...el.querySelectorAll('.doc-page')]
-      const last = papers
-        .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
-        .at(-1)
-      if (last) el.scrollTop += last.getBoundingClientRect().top - el.getBoundingClientRect().top
-    })
+    const showTail = async () => {
+      await scroller.evaluate((el) => {
+        el.scrollTop = el.scrollHeight
+      })
+      const ending = surface.locator('tr').filter({ has: page.getByText('After', { exact: true }) })
+      await expect(ending.first()).toBeAttached()
+      await ending.evaluateAll((rows) => {
+        const last = rows.sort(
+          (a, b) => b.getBoundingClientRect().top - a.getBoundingClientRect().top,
+        )[0]
+        last?.scrollIntoView({ block: 'center' })
+      })
+    }
+    await showTail()
     const rowAtPointer = () =>
       surface.evaluate((root) => {
         const viewport = root.closest('.editor-scroll')!.getBoundingClientRect()
@@ -676,16 +679,15 @@ test('a small drag on a continued row changes its document height by the mouse d
     }, xml)
     expect(height).toBeGreaterThan(0)
     expect(Math.abs(height / 15 - before.body - 8 / before.scale)).toBeLessThan(5)
-    const after = await row.evaluate((el) => el.getBoundingClientRect().height)
+    await expect.poll(rowAtPointer).not.toBeNull()
+    const after = (await rowAtPointer())!.height
     expect(
       await page.evaluate(() => (window as unknown as FixtureWindow).editor.documents.open()),
     ).toBe(true)
     await expect(surface).toHaveAttribute('aria-busy', 'false')
-    await lastRow.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await showTail()
     await expect
-      .poll(async () =>
-        Math.abs((await row.evaluate((el) => el.getBoundingClientRect().height)) - after),
-      )
+      .poll(async () => Math.abs(((await rowAtPointer())?.height ?? Infinity) - after))
       .toBeLessThan(1.5)
   } finally {
     await host?.close()

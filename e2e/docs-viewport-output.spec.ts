@@ -267,6 +267,8 @@ test('print navigation yields its sheets to export and pending print preparation
       el.scrollTop = 0
     })
     await expect(page.locator('.status-page')).toHaveText('Page 1 of 12')
+    const canvas = body.locator('[data-model-viewport] > div').first()
+    const canvasHeight = () => canvas.evaluate((el: HTMLElement) => el.style.height)
     const dialog = page.locator('.print-dialog')
     const active = page.locator('.pagination-preview .pv-page:has(> .pv-sheet)')
     const open = async () => {
@@ -326,34 +328,33 @@ test('print navigation yields its sheets to export and pending print preparation
       .toBe('function')
     const invalidateCoveredCanvas = async (marker: string) => {
       await expect(page.locator('.app[data-pv-exporting]')).toHaveCount(1)
-      return page.evaluate(async (text) => {
-        const previous = Reflect.get(window, '__pageDebug')
-        Reflect.set(window, 'coveredCanvasLayout', previous)
+      const previousHeight = await canvasHeight()
+      expect(parseFloat(previousHeight)).toBeGreaterThan(0)
+      await page.evaluate(async (text) => {
         const editor = Reflect.get(window, '__aidocs').editor
-        editor.commands.insertContentAt(1, text)
+        editor.commands.insertContentAt(editor.state.doc.content.size, {
+          type: 'docParagraph',
+          attrs: { pageBreakBefore: true },
+          content: [{ type: 'text', text }],
+        })
         Reflect.get(window, '__setRevisionDisplay')('original')
         document.fonts.dispatchEvent(new Event('loadingdone'))
         // Let the live editor's edit and font debounces expire while the real
         // capture is paused. The print source already owns its frozen sheets.
         await new Promise((resolve) => setTimeout(resolve, 900))
-        return (
-          !!document.querySelector('.app[data-pv-exporting]') &&
-          !!previous &&
-          previous === Reflect.get(window, '__pageDebug')
-        )
       }, marker)
+      return {
+        layoutUnchanged: (await canvasHeight()) === previousHeight,
+        parked: (await page.locator('.app[data-pv-exporting]').count()) === 1,
+      }
     }
-    const expectResumedCanvas = async (marker: string) => {
-      await expect(page.locator('.editor-scroll .ProseMirror').first()).toContainText(marker)
-      await expect
-        .poll(() =>
-          page.evaluate(
-            () => Reflect.get(window, 'coveredCanvasLayout') !== Reflect.get(window, '__pageDebug'),
-          ),
-        )
-        .toBe(true)
+    const expectResumedCanvas = async (marker: string, total: number) => {
+      await expect(page.locator('.status-page')).toHaveText(new RegExp(`of ${total}$`))
+      expect(
+        await page.evaluate(() => Reflect.get(window, '__aidocs').editor.state.doc.textContent),
+      ).toContain(marker)
     }
-    const parkedDuringPrint = await invalidateCoveredCanvas('Edited during print capture. ')
+    const duringPrint = await invalidateCoveredCanvas('Edited during print capture.')
     await launched.app.evaluate(() => Reflect.get(globalThis, 'releasePrintChunk')())
     await expect
       .poll(() => launched.app.evaluate(() => typeof Reflect.get(globalThis, 'finishPdfSave')))
@@ -363,8 +364,8 @@ test('print navigation yields its sheets to export and pending print preparation
     await expect(dialog).toBeVisible()
     await launched.app.evaluate(() => Reflect.get(globalThis, 'finishPdfSave')())
     expect(await exporting).toBe(true)
-    expect(parkedDuringPrint).toBe(true)
-    await expectResumedCanvas('Edited during print capture.')
+    expect(duringPrint).toEqual({ layoutUnchanged: true, parked: true })
+    await expectResumedCanvas('Edited during print capture.', 13)
     await expect(page.locator('.app')).toHaveClass(/rev-display-original/)
     await expect(next).toBeEnabled()
     await expect(active).toHaveAttribute('data-pv-page', browsing)
@@ -410,12 +411,12 @@ test('print navigation yields its sheets to export and pending print preparation
     // The capture is still suspended if an intermediate assertion fails.
     void canceledExport.catch(() => {})
     await expect(active).toHaveCount(10)
-    const parkedBeforeCancel = await invalidateCoveredCanvas('Edited before cancellation. ')
+    const beforeCancel = await invalidateCoveredCanvas('Edited before cancellation.')
     await expect(dialog.locator('.modal-actions button').first()).toBeEnabled()
     await page.keyboard.press('Escape')
     expect(await canceledExport).toBe(false)
-    expect(parkedBeforeCancel).toBe(true)
-    await expectResumedCanvas('Edited before cancellation.')
+    expect(beforeCancel).toEqual({ layoutUnchanged: true, parked: true })
+    await expectResumedCanvas('Edited before cancellation.', 14)
     await page.locator('.stalled-print-fixture').evaluate((img) => {
       img.remove()
       img.dispatchEvent(new Event('error'))
@@ -424,11 +425,12 @@ test('print navigation yields its sheets to export and pending print preparation
       'data-pv-page',
       browsing,
     )
+    await dialog.locator('.modal-actions button').first().click()
     for (const action of ['cancel', 'escape', 'backdrop']) {
-      if (action !== 'cancel') await open()
+      await open()
       await stallImage()
       await dialog.locator('.modal-actions button.primary').click()
-      await expect(active).toHaveCount(12)
+      await expect(active).toHaveCount(14)
       await expect(dialog.locator('.modal-actions button.primary')).toBeDisabled()
       const cancel = dialog.locator('.modal-actions button').first()
       await expect(cancel).toBeEnabled()

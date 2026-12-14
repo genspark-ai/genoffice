@@ -51,6 +51,38 @@ async function documentXml(path: string): Promise<string> {
   return zip.file('word/document.xml')!.async('string')
 }
 
+test('an imported table remains editable beyond the right edge of the paper', async () => {
+  const launched = await launchShell({
+    onboardingSeen: true,
+    videoDir: 'docs-table-overflow',
+    openFile: join(__dirname, '../fixtures/generated/visual-captable-inline.docx'),
+  })
+  try {
+    const page = await waitForPageWithUrl(launched.app, '://docs/')
+    const surface = page.locator('[data-model-viewport][aria-busy="false"]')
+    const cell = surface.locator('table.doc-table tr:first-child td').last()
+    await expect(cell).toHaveText('Notes')
+    const scroller = page.locator('.editor-scroll')
+    await scroller.evaluate((el) => {
+      el.scrollLeft = el.scrollWidth
+    })
+    await expect
+      .poll(() =>
+        cell.evaluate((el) => {
+          const { x, y, width, height } = el.getBoundingClientRect()
+          return document.elementFromPoint(x + width / 2, y + height / 2)?.closest('td') === el
+        }),
+      )
+      .toBe(true)
+    await cell.click()
+    await page.keyboard.press('End')
+    await page.keyboard.insertText(' updated')
+    await expect(cell).toHaveText('Notes updated')
+  } finally {
+    await closeAndSaveVideo(launched, 'docs-table-overflow')
+  }
+})
+
 test.describe('docs table operations', () => {
   let dir: string
   let docPath: string

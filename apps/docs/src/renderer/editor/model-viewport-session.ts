@@ -16,6 +16,7 @@ import {
   type ModelLayoutReservation,
 } from '../model-layout-client'
 import type { ModelLayoutEnvironment } from '../model-layout-environment'
+import { PRINT_CANVAS_PARKED, PRINT_CANVAS_RESUMED } from '../print-capture'
 import {
   sameLocalFlowInputs,
   type LocalFlowInputs,
@@ -294,6 +295,8 @@ export function startModelViewport(
   }
   const lifetime = new AbortController()
   const win = host.ownerDocument.defaultView!
+  const app = host.closest('.app')
+  const canvasParked = () => app?.hasAttribute('data-pv-exporting') === true
   const presentation = (
     next: ModelViewportOptions,
     isolated: NonNullable<ModelViewportOptions['isolated']>,
@@ -514,14 +517,13 @@ export function startModelViewport(
   function createMount(index: number, inert = false): PageMount {
     const root = host.ownerDocument.createElement('div')
     root.inert = inert
-    root.style.position = 'absolute'
+    root.style.cssText = 'position:absolute;box-shadow:var(--docs-page-shadow)'
     const paper = host.ownerDocument.createElement('div')
-    paper.style.cssText =
-      'position:absolute;inset:0;background:var(--page-bg,var(--docs-paper));overflow:clip'
+    paper.style.cssText = 'position:absolute;inset:0;background:var(--page-bg,var(--docs-paper))'
     const body = host.ownerDocument.createElement('div')
     body.style.cssText = 'position:absolute;inset:0'
     const stories = host.ownerDocument.createElement('div')
-    stories.style.cssText = 'position:absolute;inset:0;pointer-events:none'
+    stories.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:clip'
     paper.append(body, stories)
     root.append(paper)
     canvas.append(root)
@@ -659,7 +661,7 @@ export function startModelViewport(
   }
 
   async function paint(preparation?: { layout: Publication; index: number }) {
-    if (painting || disposed || !result) return
+    if (painting || disposed || canvasParked() || !result) return
     painting = true
     let attempted: Publication | undefined
     try {
@@ -683,6 +685,7 @@ export function startModelViewport(
           const target = await current.locate(request.position, active)
           if (
             disposed ||
+            canvasParked() ||
             current !== result ||
             current.signal.aborted ||
             serial !== navigationSequence
@@ -767,6 +770,7 @@ export function startModelViewport(
           const body = await current.readPage(i)
           if (
             disposed ||
+            canvasParked() ||
             current !== result ||
             pagePublication !== publication ||
             current.signal.aborted ||
@@ -933,6 +937,7 @@ export function startModelViewport(
     const current = result
     if (
       !current ||
+      canvasParked() ||
       current.partial ||
       current.signal.aborted ||
       navigation ||
@@ -1021,7 +1026,7 @@ export function startModelViewport(
     revision = snapshot.revision
     const run = ++generation
     controller?.abort()
-    if (foregroundOutputs !== 0) {
+    if (foregroundOutputs !== 0 || canvasParked()) {
       win.clearTimeout(editTimer)
       controller = undefined
       completeLayout = undefined
@@ -1314,6 +1319,24 @@ export function startModelViewport(
     schedule()
   }
   scroller.addEventListener('scroll', onScroll, { passive: true })
+  function pauseIncompleteLayout() {
+    if (completedOutputLayout(result, owner.read().state.doc)) return
+    win.clearTimeout(editTimer)
+    remote?.cancel(revision)
+    controller?.abort()
+    controller = undefined
+    completeLayout = undefined
+    generation++
+  }
+  app?.addEventListener(PRINT_CANVAS_PARKED, pauseIncompleteLayout, { signal: lifetime.signal })
+  app?.addEventListener(
+    PRINT_CANVAS_RESUMED,
+    () => {
+      refresh()
+      schedule()
+    },
+    { signal: lifetime.signal },
+  )
   refresh()
   return {
     refresh,
@@ -1340,13 +1363,7 @@ export function startModelViewport(
         outputIdle = new Promise((resolve) => {
           finishOutput = resolve
         })
-        if (!completedOutputLayout(result, owner.read().state.doc)) {
-          win.clearTimeout(editTimer)
-          controller?.abort()
-          controller = undefined
-          completeLayout = undefined
-          generation++
-        }
+        pauseIncompleteLayout()
       }
       try {
         return await operation()

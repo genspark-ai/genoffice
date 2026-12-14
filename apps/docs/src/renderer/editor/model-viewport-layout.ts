@@ -424,6 +424,8 @@ async function readViewportPageWindow(
     if (!hasLead(cut.lead) || (next && next.lead.kind !== 'tail' && !hasLead(next.lead)))
       return { unavailable: 'Page cut has no mapped source anchor' }
     const blocks: Placement[] = []
+    let paintLeft = clip.left
+    let paintRight = clip.left + clip.width
     let from = first.sourcePos!
     for (let i = firstIndex; i < endIndex; i++) {
       const node = doc.child(i)
@@ -467,6 +469,8 @@ async function readViewportPageWindow(
         width: rect.width,
         height: rect.height,
       }
+      paintLeft = Math.min(paintLeft, box.left)
+      paintRight = Math.max(paintRight, box.left + box.width)
       if (drawings) {
         if (!(el instanceof HTMLElement) || measured)
           return { unavailable: 'Drawing has no measured anchor' }
@@ -532,8 +536,10 @@ async function readViewportPageWindow(
       const headerLift = Math.max(0, seam.lift)
       repeatedHeader = {
         clip: {
-          left: page.left,
-          width: page.width,
+          left: Math.min(page.left, table.box.left),
+          width:
+            Math.max(page.left + page.width, table.box.left + table.box.width) -
+            Math.min(page.left, table.box.left),
           top: bodyY - headerLift,
           height: headerHeight + headerLift,
         },
@@ -580,7 +586,7 @@ async function readViewportPageWindow(
     for (let i = 1; i < decorations.length; i++)
       decorations[i].through = Math.max(decorations[i].to, decorations[i - 1].through)
     return {
-      clip,
+      clip: { ...clip, left: paintLeft, width: paintRight - paintLeft },
       ...(repeatedHeader ? { repeatedHeader } : {}),
       content: {
         canvas,
