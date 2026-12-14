@@ -113,6 +113,7 @@ import {
   tileWindows,
 } from '@onedesk/electron-utils'
 import { createMainProcessProxyDispatcher } from '@onedesk/electron-utils/main-proxy'
+import { ensureConfigMirrorSeeded } from '@onedesk/electron-utils/config-mirror'
 import { onTabDirtyChanged } from '@onedesk/electron-utils/tab-dirty'
 import {
   readAppSettings,
@@ -789,7 +790,6 @@ function currentAiPanelPrefs(): AiPanelPrefs {
   return cachedAiPanelPrefs
 }
 
-
 // Kept main-side so the renderer never supplies the URL.
 const CREDIT_USAGE_URL = 'https://onedesk.jiulu.ltd/credit-usage'
 
@@ -1352,7 +1352,8 @@ const tMain = createI18n({
     pdfPwdHide: 'Parolayı gizle',
     pdfDocxLocalCorruptDetail: 'Dosya bozuk veya geçerli bir PDF değil ve dönüştürülemez.',
     dlgPickSaveDir: 'Varsayılan Kayıt Konumunu Seçin',
-    dlgAssocAsk: 'OneDesk, belge türlerinin (.docx, .xlsx, .pdf, …) “Birlikte aç” menüsüne eklensin mi?',
+    dlgAssocAsk:
+      'OneDesk, belge türlerinin (.docx, .xlsx, .pdf, …) “Birlikte aç” menüsüne eklensin mi?',
     dlgAssocRegister: 'Kaydet',
     dlgAssocSkip: 'Atla',
     errSaveDirUnusable:
@@ -1490,7 +1491,8 @@ const tMain = createI18n({
     pdfPwdHide: 'Jelszó elrejtése',
     pdfDocxLocalCorruptDetail: 'A fájl sérült, vagy nem érvényes PDF, ezért nem alakítható át.',
     dlgPickSaveDir: 'Alapértelmezett mentési hely kiválasztása',
-    dlgAssocAsk: 'Felvesszük-e az OneDesk-et a dokumentumtípusok «Megnykezés ezzel» menüjébe (.docx, .xlsx, .pdf, …)?',
+    dlgAssocAsk:
+      'Felvesszük-e az OneDesk-et a dokumentumtípusok «Megnykezés ezzel» menüjébe (.docx, .xlsx, .pdf, …)?',
     dlgAssocRegister: 'Regisztrálás',
     dlgAssocSkip: 'Kihagyás',
     errSaveDirUnusable:
@@ -1628,7 +1630,8 @@ const tMain = createI18n({
     pdfPwdHide: 'パスワードを非表示',
     pdfDocxLocalCorruptDetail: 'ファイルが破損しているか有効なPDFではないため、変換できません。',
     dlgPickSaveDir: '既定の保存先を選択',
-    dlgAssocAsk: 'ドキュメント形式(.docx、.xlsx、.pdf など)の「プログラムから開く」メニューに OneDesk を追加しますか?',
+    dlgAssocAsk:
+      'ドキュメント形式(.docx、.xlsx、.pdf など)の「プログラムから開く」メニューに OneDesk を追加しますか?',
     dlgAssocRegister: '登録',
     dlgAssocSkip: 'スキップ',
     errSaveDirUnusable:
@@ -1904,7 +1907,8 @@ const tMain = createI18n({
     pdfDocxLocalCorruptDetail:
       "Le fichier est endommagé ou n'est pas un PDF valide et ne peut pas être converti.",
     dlgPickSaveDir: "Choisir l'emplacement d'enregistrement par défaut",
-    dlgAssocAsk: 'Ajouter OneDesk au menu « Ouvrir avec » pour les types de documents (.docx, .xlsx, .pdf, …) ?',
+    dlgAssocAsk:
+      'Ajouter OneDesk au menu « Ouvrir avec » pour les types de documents (.docx, .xlsx, .pdf, …) ?',
     dlgAssocRegister: 'Enregistrer',
     dlgAssocSkip: 'Ignorer',
     errSaveDirUnusable:
@@ -2044,7 +2048,8 @@ const tMain = createI18n({
     pdfDocxLocalCorruptDetail:
       'Die Datei ist beschädigt oder keine gültige PDF und kann nicht konvertiert werden.',
     dlgPickSaveDir: 'Standard-Speicherort auswählen',
-    dlgAssocAsk: 'OneDesk im Menü „Öffnen mit“ für Dokumenttypen (.docx, .xlsx, .pdf, …) hinzufügen?',
+    dlgAssocAsk:
+      'OneDesk im Menü „Öffnen mit“ für Dokumenttypen (.docx, .xlsx, .pdf, …) hinzufügen?',
     dlgAssocRegister: 'Registrieren',
     dlgAssocSkip: 'Überspringen',
     errSaveDirUnusable:
@@ -2183,7 +2188,8 @@ const tMain = createI18n({
     pdfDocxLocalCorruptDetail:
       'El archivo está dañado o no es un PDF válido y no se puede convertir.',
     dlgPickSaveDir: 'Elegir ubicación de guardado predeterminada',
-    dlgAssocAsk: '¿Añadir OneDesk al menú «Abrir con» para tipos de documento (.docx, .xlsx, .pdf, …)?',
+    dlgAssocAsk:
+      '¿Añadir OneDesk al menú «Abrir con» para tipos de documento (.docx, .xlsx, .pdf, …)?',
     dlgAssocRegister: 'Registrar',
     dlgAssocSkip: 'Omitir',
     errSaveDirUnusable:
@@ -2319,7 +2325,8 @@ const tMain = createI18n({
     pdfPwdHide: 'ซ่อนรหัสผ่าน',
     pdfDocxLocalCorruptDetail: 'ไฟล์เสียหายหรือไม่ใช่ PDF ที่ถูกต้อง จึงไม่สามารถแปลงได้',
     dlgPickSaveDir: 'เลือกตำแหน่งบันทึกเริ่มต้น',
-    dlgAssocAsk: 'เพิ่ม OneDesk ไปยังเมนู “เปิดด้วย” สำหรับชนิดไฟล์เอกสาร (.docx, .xlsx, .pdf ฯลฯ) หรือไม่?',
+    dlgAssocAsk:
+      'เพิ่ม OneDesk ไปยังเมนู “เปิดด้วย” สำหรับชนิดไฟล์เอกสาร (.docx, .xlsx, .pdf ฯลฯ) หรือไม่?',
     dlgAssocRegister: 'ลงทะเบียน',
     dlgAssocSkip: 'ข้าม',
     errSaveDirUnusable: 'โฟลเดอร์ที่เลือกไม่สามารถเขียนได้ จึงใช้เป็นตำแหน่งบันทึกเริ่มต้นไม่ได้',
@@ -2457,7 +2464,8 @@ const tMain = createI18n({
     pdfDocxLocalCorruptDetail:
       'File rusak atau bukan PDF yang valid sehingga tidak dapat dikonversi.',
     dlgPickSaveDir: 'Pilih Lokasi Penyimpanan Default',
-    dlgAssocAsk: 'Tambahkan OneDesk ke menu “Buka dengan” untuk jenis dokumen (.docx, .xlsx, .pdf, dll.)?',
+    dlgAssocAsk:
+      'Tambahkan OneDesk ke menu “Buka dengan” untuk jenis dokumen (.docx, .xlsx, .pdf, dll.)?',
     dlgAssocRegister: 'Daftarkan',
     dlgAssocSkip: 'Lewati',
     errSaveDirUnusable:
@@ -2596,7 +2604,8 @@ const tMain = createI18n({
     pdfDocxLocalCorruptDetail:
       'Файл повреждён или не является корректным PDF, преобразование невозможно.',
     dlgPickSaveDir: 'Выбрать папку сохранения по умолчанию',
-    dlgAssocAsk: 'Добавить OneDesk в меню «Открыть с помощью» для типов документов (.docx, .xlsx, .pdf и др.)?',
+    dlgAssocAsk:
+      'Добавить OneDesk в меню «Открыть с помощью» для типов документов (.docx, .xlsx, .pdf и др.)?',
     dlgAssocRegister: 'Зарегистрировать',
     dlgAssocSkip: 'Пропустить',
     errSaveDirUnusable:
@@ -2732,7 +2741,8 @@ const tMain = createI18n({
     pdfPwdHide: 'إخفاء كلمة المرور',
     pdfDocxLocalCorruptDetail: 'الملف تالف أو ليس ملف PDF صالحًا ولا يمكن تحويله.',
     dlgPickSaveDir: 'اختيار موقع الحفظ الافتراضي',
-    dlgAssocAsk: 'إضافة OneDesk إلى قائمة “فتح باستخدام” لأنواع المستندات (.docx و‎.xlsx و‎.pdf وغيرها)?',
+    dlgAssocAsk:
+      'إضافة OneDesk إلى قائمة “فتح باستخدام” لأنواع المستندات (.docx و‎.xlsx و‎.pdf وغيرها)?',
     dlgAssocRegister: 'تسجيل',
     dlgAssocSkip: 'تخطي',
     errSaveDirUnusable: 'المجلد المحدد غير قابل للكتابة ولا يمكن استخدامه كموقع حفظ افتراضي',
@@ -2870,7 +2880,8 @@ const tMain = createI18n({
     pdfDocxLocalCorruptDetail:
       'O arquivo está danificado ou não é um PDF válido e não pode ser convertido.',
     dlgPickSaveDir: 'Escolher local de salvamento padrão',
-    dlgAssocAsk: 'Adicionar o OneDesk ao menu «Abrir com» para tipos de documento (.docx, .xlsx, .pdf, …)?',
+    dlgAssocAsk:
+      'Adicionar o OneDesk ao menu «Abrir com» para tipos de documento (.docx, .xlsx, .pdf, …)?',
     dlgAssocRegister: 'Registrar',
     dlgAssocSkip: 'Ignorar',
     errSaveDirUnusable:
@@ -3009,7 +3020,8 @@ const tMain = createI18n({
     pdfDocxLocalCorruptDetail:
       'Il file è danneggiato o non è un PDF valido e non può essere convertito.',
     dlgPickSaveDir: 'Scegli la posizione di salvataggio predefinita',
-    dlgAssocAsk: 'Aggiungere OneDesk al menu «Apri con» per i tipi di documento (.docx, .xlsx, .pdf, …)?',
+    dlgAssocAsk:
+      'Aggiungere OneDesk al menu «Apri con» per i tipi di documento (.docx, .xlsx, .pdf, …)?',
     dlgAssocRegister: 'Registra',
     dlgAssocSkip: 'Salta',
     errSaveDirUnusable:
@@ -3148,7 +3160,8 @@ const tMain = createI18n({
     pdfDocxLocalCorruptDetail:
       'Plik jest uszkodzony lub nie jest prawidłowym plikiem PDF i nie można go przekonwertować.',
     dlgPickSaveDir: 'Wybierz domyślną lokalizację zapisu',
-    dlgAssocAsk: 'Dodać OneDesk do menu «Otwórz za pomocą» dla typów dokumentów (.docx, .xlsx, .pdf…)?',
+    dlgAssocAsk:
+      'Dodać OneDesk do menu «Otwórz za pomocą» dla typów dokumentów (.docx, .xlsx, .pdf…)?',
     dlgAssocRegister: 'Zarejestruj',
     dlgAssocSkip: 'Pomiń',
     errSaveDirUnusable:
@@ -3285,7 +3298,8 @@ const tMain = createI18n({
     pdfPwdHide: 'Skrýt heslo',
     pdfDocxLocalCorruptDetail: 'Soubor je poškozený nebo není platným PDF a nelze ho převést.',
     dlgPickSaveDir: 'Zvolte výchozí umístění pro ukládání',
-    dlgAssocAsk: 'Přidat OneDesk do nabídky «Otevřít pomocí» pro typy dokumentů (.docx, .xlsx, .pdf…)?',
+    dlgAssocAsk:
+      'Přidat OneDesk do nabídky «Otevřít pomocí» pro typy dokumentů (.docx, .xlsx, .pdf…)?',
     dlgAssocRegister: 'Registrovat',
     dlgAssocSkip: 'Přeskočit',
     errSaveDirUnusable:
@@ -3424,7 +3438,8 @@ const tMain = createI18n({
     pdfDocxLocalCorruptDetail:
       'Het bestand is beschadigd of geen geldige PDF en kan niet worden geconverteerd.',
     dlgPickSaveDir: 'Standaard opslaglocatie kiezen',
-    dlgAssocAsk: 'OneDesk toevoegen aan het menu «Openen met» voor documenttypes (.docx, .xlsx, .pdf, …)?',
+    dlgAssocAsk:
+      'OneDesk toevoegen aan het menu «Openen met» voor documenttypes (.docx, .xlsx, .pdf, …)?',
     dlgAssocRegister: 'Registreren',
     dlgAssocSkip: 'Overslaan',
     errSaveDirUnusable:
@@ -3562,7 +3577,8 @@ const tMain = createI18n({
     pdfPwdHide: 'Sembunyikan kata laluan',
     pdfDocxLocalCorruptDetail: 'Fail rosak atau bukan PDF yang sah dan tidak dapat ditukar.',
     dlgPickSaveDir: 'Pilih Lokasi Simpanan Lalai',
-    dlgAssocAsk: 'Tambah OneDesk ke menu “Buka dengan” untuk jenis dokumen (.docx, .xlsx, .pdf, …)?',
+    dlgAssocAsk:
+      'Tambah OneDesk ke menu “Buka dengan” untuk jenis dokumen (.docx, .xlsx, .pdf, …)?',
     dlgAssocRegister: 'Daftar',
     dlgAssocSkip: 'Langkau',
     errSaveDirUnusable:
@@ -3836,7 +3852,8 @@ const tMain = createI18n({
     pdfDocxLocalCorruptDetail:
       'फ़ाइल क्षतिग्रस्त है या मान्य PDF नहीं है, इसलिए रूपांतरण नहीं हो सकता।',
     dlgPickSaveDir: 'डिफ़ॉल्ट सहेजने का स्थान चुनें',
-    dlgAssocAsk: 'दस्तावेज़ प्रकारों (.docx, .xlsx, .pdf आदि) के लिए “के साथ खोलें” मेनू में OneDesk जोड़ा जाए?',
+    dlgAssocAsk:
+      'दस्तावेज़ प्रकारों (.docx, .xlsx, .pdf आदि) के लिए “के साथ खोलें” मेनू में OneDesk जोड़ा जाए?',
     dlgAssocRegister: 'पंजीकरण करें',
     dlgAssocSkip: 'छोड़ें',
     errSaveDirUnusable:
@@ -5916,7 +5933,6 @@ function registerHomeIpc(): void {
     if (logPath) shell.showItemInFolder(logPath)
   })
 
-
   ipcMain.handle(HOME_CHANNELS.getAiPanelPrefs, (): AiPanelPrefs => currentAiPanelPrefs())
   ipcMain.handle('app:get-ai-panel-prefs', (): AiPanelPrefs => currentAiPanelPrefs())
 
@@ -6152,9 +6168,8 @@ function registerHomeIpc(): void {
     },
   })
   ipcMain.handle(HOME_CHANNELS.getFileAssociations, () => fileAssociationsService!.state())
-  ipcMain.handle(
-    HOME_CHANNELS.setFileAssociations,
-    (_event, on: unknown) => fileAssociationsService!.set(on === true),
+  ipcMain.handle(HOME_CHANNELS.setFileAssociations, (_event, on: unknown) =>
+    fileAssociationsService!.set(on === true),
   )
 
   ipcMain.handle(HOME_CHANNELS.pickDefaultSaveDir, async (): Promise<string | null> => {
@@ -6173,7 +6188,6 @@ function registerHomeIpc(): void {
     ensureFolderWatchers()
     return picked
   })
-
 
   ipcMain.handle(HOME_CHANNELS.openCreditUsage, () => {
     shell.openExternal(CREDIT_USAGE_URL).catch(() => {
@@ -6200,7 +6214,6 @@ function registerHomeIpc(): void {
   })
 
   ipcMain.handle(HOME_CHANNELS.githubStars, () => fetchGithubStars())
-
 
   const cloudProjectsStorePath = () => join(app.getPath('userData'), 'cloud-projects.json')
 
@@ -7715,6 +7728,9 @@ async function runHeadlessExportEntry(
 }
 
 app.whenReady().then(async () => {
+  // entry 99: seed the ~/.OneDesk plaintext mirrors of the two settings files
+  // so an agent can read them from first launch; never throws
+  ensureConfigMirrorSeeded(app.getPath('userData'))
   configureWhiteboard({
     preloadPath: join(WHITEBOARD_OUT, 'preload', 'index.js'),
     rendererFile: join(WHITEBOARD_OUT, 'renderer', 'index.html'),

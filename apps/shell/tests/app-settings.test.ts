@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -16,13 +24,26 @@ import {
 
 let dir: string
 let settingsPath: string
+let mirrorDir: string
+const savedMirrorEnv = process.env.ONEDESK_CONFIG_MIRROR_DIR
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'app-settings-'))
   settingsPath = join(dir, 'app-settings.json')
+  // entry 99: keep the mirror tests off the real ~/.OneDesk
+  mirrorDir = mkdtempSync(join(tmpdir(), 'app-settings-mirror-'))
+  process.env.ONEDESK_CONFIG_MIRROR_DIR = mirrorDir
 })
 
 afterEach(() => {
+  if (savedMirrorEnv === undefined) delete process.env.ONEDESK_CONFIG_MIRROR_DIR
+  else process.env.ONEDESK_CONFIG_MIRROR_DIR = savedMirrorEnv
+  try {
+    chmodSync(mirrorDir, 0o700)
+  } catch {
+    /* already writable or absent */
+  }
+  rmSync(mirrorDir, { recursive: true, force: true })
   rmSync(dir, { recursive: true, force: true })
 })
 
@@ -114,5 +135,25 @@ describe('writeAppSettingThen', () => {
     // persistLang used to commit first, so the app ran a language that was never
     // stored and reverted on the next launch
     expect(applied).toEqual([])
+  })
+})
+
+describe('plaintext mirror (entry 99)', () => {
+  it('refreshes the mirror with the final content after a write', () => {
+    writeFileSync(settingsPath, JSON.stringify({ language: 'en' }))
+    writeAppSetting(settingsPath, 'theme', 'dark')
+    const mirrorPath = join(mirrorDir, 'app-settings.json')
+    expect(existsSync(mirrorPath)).toBe(true)
+    expect(JSON.parse(readFileSync(mirrorPath, 'utf8'))).toEqual({
+      language: 'en',
+      theme: 'dark',
+    })
+  })
+
+  it('keeps the main write alive when the mirror target is unwritable', () => {
+    // read-only mirror directory: the copy fails, the settings save must not
+    chmodSync(mirrorDir, 0o500)
+    expect(() => writeAppSetting(settingsPath, 'language', 'en')).not.toThrow()
+    expect(JSON.parse(readFileSync(settingsPath, 'utf8'))).toEqual({ language: 'en' })
   })
 })

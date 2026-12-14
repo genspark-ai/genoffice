@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { mirrorConfigFile } from '@onedesk/electron-utils/config-mirror'
 import {
   agentDisplayLabel,
   agentIds,
@@ -329,6 +330,9 @@ function writeLedger(env: NodeJS.ProcessEnv, ledger: SkillLedger): void {
   try {
     writeFileSync(tmp, JSON.stringify(next, null, 2), { encoding: 'utf8', flag: 'wx' })
     renameSync(tmp, path)
+    // entry 99: keep the ~/.OneDesk plaintext mirror fresh for agents reading
+    // the ledger the CLI writes; best-effort, never throws
+    mirrorConfigFile(path)
   } catch (err) {
     try {
       unlinkSync(tmp)

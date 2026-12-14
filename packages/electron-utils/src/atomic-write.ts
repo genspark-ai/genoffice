@@ -13,6 +13,7 @@ import {
 import { open, rename, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { copyFileExclusive, copyFileFresh, copyFileInPlace } from './copy-file'
+import { mirrorConfigFile } from './config-mirror'
 
 /** Transient Windows codes: antivirus/indexer briefly locks the rename target. */
 const RETRYABLE_RENAME_CODES = new Set(['EPERM', 'EACCES', 'EBUSY'])
@@ -257,6 +258,9 @@ export function writeJsonAtomic(filePath: string, value: unknown, mode?: number)
     for (let attempt = 0; ; attempt += 1) {
       try {
         renameSync(tmp, filePath)
+        // entry 99: refresh the ~/.OneDesk plaintext mirror for the mirrored
+        // settings names; a no-op for every other file, never throws
+        mirrorConfigFile(filePath)
         return
       } catch (error) {
         if (!isRetryableRename(error) || attempt >= RENAME_RETRY_DELAYS_MS.length) throw error
@@ -266,6 +270,7 @@ export function writeJsonAtomic(filePath: string, value: unknown, mode?: number)
   } catch (error) {
     if (isRetryableRename(error)) {
       writeFileSync(filePath, json, { encoding: 'utf8', ...(mode ? { mode } : {}) })
+      mirrorConfigFile(filePath)
       removeTemp()
       return
     }

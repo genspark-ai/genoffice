@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { mirrorConfigFile } from '@onedesk/electron-utils/config-mirror'
 
 /**
  * Helpers for userData/app-settings.json — a flat JSON object holding
@@ -33,6 +34,9 @@ export function writeAppSettings(path: string, updates: Record<string, unknown>)
       flush: true,
     })
     renameSync(tempPath, path)
+    // entry 99: the ~/.OneDesk plaintext mirror follows every settings save;
+    // best-effort, a mirror failure must not fail the write that landed
+    mirrorConfigFile(path)
   } catch (error) {
     try {
       unlinkSync(tempPath)
