@@ -44,14 +44,12 @@ export function projectEditorDecorations(
   const result: Decoration[] = []
   for (const key of sourcePresentation) {
     const plugin = key.get(state)
-    plugin?.props.decorations
-      ?.call(plugin, state)
-      ?.forEachSet((set) => {
-        for (const source of set.find(from, to)) {
-          const mapped = (source as MappableDecoration).map(mapping, 0, 0)
-          if (mapped) result.push(mapped)
-        }
-      })
+    plugin?.props.decorations?.call(plugin, state)?.forEachSet((set) => {
+      for (const source of set.find(from, to)) {
+        const mapped = (source as MappableDecoration).map(mapping, 0, 0)
+        if (mapped) result.push(mapped)
+      }
+    })
   }
   return result
 }
