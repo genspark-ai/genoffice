@@ -15,7 +15,7 @@ export interface IndexProgress {
 
 export interface IndexerSources {
   /** the folders walked recursively: the save folder and every added root */
-  roots: () => readonly string[]
+  roots: () => readonly string[] | Promise<readonly string[]>
   /** files outside the roots that should still be searchable (recents, starred) */
   extraPaths: () => readonly string[]
 }
@@ -109,7 +109,8 @@ export class FileIndexer {
       const seen = new Map<string, ScannedFile>()
       let walked = true
       let complete = true
-      for (const root of this.sources.roots()) {
+      for (const root of await this.sources.roots()) {
+        if (this.stopped) return
         const res = await this.ask({ id: 0, type: 'scan', root })
         // a crashed worker answers with an extract error; dropping the index on that would empty search
         if (res.type === 'scan') {
@@ -117,10 +118,10 @@ export class FileIndexer {
           if (res.truncated) complete = false
         } else walked = false
       }
-      if (walked) this.diff(seen, complete)
+      if (walked && !this.stopped) this.diff(seen, complete)
     } finally {
       this.scanning = false
-      this.scheduleIdleRecycle()
+      if (!this.stopped) this.scheduleIdleRecycle()
     }
     // a refresh that arrived mid-scan runs now, whether or not the walk succeeded
     if (this.scanRequested) {

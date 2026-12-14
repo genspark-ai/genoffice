@@ -10,17 +10,29 @@ interface AppFrameProps {
 }
 
 export function AppFrame({ initialOnboardingSeen }: AppFrameProps) {
-  const [homeActive, setHomeActive] = useState(true)
+  const [home, setHome] = useState({ active: false, visited: false })
+  const homeActive = home.active
   const [showOnboarding, setShowOnboarding] = useState(!initialOnboardingSeen)
   const [starPromptDocOpens, setStarPromptDocOpens] = useState<number | null>(null)
 
   useEffect(() => {
     const applyTabs = (tabs: Awaited<ReturnType<typeof window.aiOfficeTabs.list>>) => {
       const active = tabs.find((tab) => tab.active)
-      setHomeActive(!active || active.kind === 'home')
+      const atHome = !active || active.kind === 'home'
+      setHome((previous) => ({ active: atHome, visited: previous.visited || atHome }))
     }
-    void window.aiOfficeTabs.list().then(applyTabs)
-    return window.aiOfficeTabs.onChanged(applyTabs)
+    let awaitingInitialTabs = true
+    const unsubscribe = window.aiOfficeTabs.onChanged((tabs) => {
+      awaitingInitialTabs = false
+      applyTabs(tabs)
+    })
+    void window.aiOfficeTabs.list().then((tabs) => {
+      if (awaitingInitialTabs) applyTabs(tabs)
+    })
+    return () => {
+      awaitingInitialTabs = false
+      unsubscribe()
+    }
   }, [])
 
   // The "star us" invitation is decided (and counted as shown) by the main
@@ -54,7 +66,7 @@ export function AppFrame({ initialOnboardingSeen }: AppFrameProps) {
       {/* docs/sheets tabs render as WebContentsView children of this window, positioned
        * by the main process to cover this area — only Home paints its own content here. */}
       <div className="app-frame-content" style={{ visibility: homeActive ? 'visible' : 'hidden' }}>
-        <Home />
+        {home.visited && <Home />}
       </div>
       {/* editor WebContentsViews paint above ALL shell DOM, so the overlay only
        * renders while the home tab is active — it comes back when home does */}

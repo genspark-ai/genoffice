@@ -337,7 +337,6 @@ import { isSameFile, pdfSaveAsTarget, isValidRawRenameName } from './rename-vali
 import {
   FolderWatcher,
   createFolder,
-  describeRoot,
   isInsideRoot,
   pathsUnder,
   listFolder,
@@ -351,6 +350,7 @@ import {
   FOLDER_ROOTS_KEY,
   describeExtraRoot,
   readExtraRoots,
+  readHomeFolderRoots,
   withExtraRoot,
   withoutExtraRoot,
 } from './folder-roots'
@@ -3717,6 +3717,13 @@ function folderRootPaths(): string[] {
   return [defaultSaveDir(), ...extraFolderRoots()]
 }
 
+function homeFolderRoots(): Promise<FolderRoot[]> {
+  return readHomeFolderRoots(
+    readAppSettings(APP_SETTINGS_PATH()),
+    join(app.getPath('documents'), 'GenOffice'),
+  )
+}
+
 function insideAnyRoot(path: string): boolean {
   return folderRootPaths().some((root) => isInsideRoot(root, path))
 }
@@ -3858,6 +3865,8 @@ function afterFolderMoved(oldDir: string, newDir: string, filesBefore: readonly 
 }
 
 const folderWatchers = new Map<string, FolderWatcher>()
+let folderWatchRevision = 0
+let readableFolderPaths: readonly string[] | undefined
 
 let fileIndexStore: FileIndexStore | null = null
 let fileIndexer: FileIndexer | null = null
@@ -3877,7 +3886,9 @@ function ensureFileIndexer(): FileIndexer | null {
     return null
   }
   fileIndexer = new FileIndexer(fileIndexStore, extractWorkerPath, {
-    roots: () => folderRootPaths().filter((root) => existsSync(root)),
+    roots: async () =>
+      readableFolderPaths ??
+      (await homeFolderRoots()).filter((root) => root.readable).map((root) => root.path),
     extraPaths: () => [...readRecentFiles(), ...readStarredFiles()],
   })
   return fileIndexer
@@ -3892,8 +3903,12 @@ const SEARCH_EXT_FAMILY: Record<string, readonly string[]> = {
 }
 
 /** one recursive watcher per tree root; follows the save-folder setting and the added folders */
-function ensureFolderWatchers(): void {
-  const wanted = new Set(folderRootPaths().filter((root) => existsSync(root)))
+function ensureFolderWatchers(
+  paths: readonly string[] = folderRootPaths().filter((root) => existsSync(root)),
+): void {
+  folderWatchRevision++
+  readableFolderPaths = paths
+  const wanted = new Set(paths)
   for (const [root, watcher] of folderWatchers) {
     if (wanted.has(root) && watcher.active) continue
     watcher.close()
@@ -4882,9 +4897,11 @@ function registerHomeIpc(): void {
     const q = typeof query.q === 'string' ? query.q : ''
     const limitRaw = Number(query.limit)
     const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.floor(limitRaw)) : 8
+    if (!q) return []
+    const indexer = ensureFileIndexer()
     const store = fileIndexStore
-    if (!q.trim() || !store) return []
-    ensureFileIndexer()?.refreshIfStale(60_000)
+    if (!indexer || !store) return []
+    indexer.refreshIfStale(60_000)
     const starred = readStarredFiles()
     const hits = searchKnowledgeBase(
       (qq, pool) =>
@@ -5430,10 +5447,13 @@ function registerHomeIpc(): void {
     typeof path === 'string' && insideAnyRoot(path)
   const isRoot = (path: string) => isAnyRoot(path)
 
-  ipcMain.handle(HOME_CHANNELS.folderRoots, (): FolderRoot[] => {
-    // describeRoot creates a missing save folder, so its watcher has something to attach to
-    const roots = [describeRoot(defaultSaveDir()), ...extraFolderRoots().map(describeExtraRoot)]
-    ensureFolderWatchers()
+  ipcMain.handle(HOME_CHANNELS.folderRoots, async (): Promise<FolderRoot[]> => {
+    const revision = ++folderWatchRevision
+    const roots = await homeFolderRoots()
+    if (revision === folderWatchRevision) {
+      ensureFolderWatchers(roots.filter((root) => root.readable).map((root) => root.path))
+      ensureFileIndexer()?.refreshIfStale(60_000)
+    }
     return roots
   })
 
@@ -7091,8 +7111,6 @@ async function runHeadlessExportEntry(
 }
 
 app.whenReady().then(async () => {
-  // first scan waits for the windows to come up; later ones follow folder changes
-  setTimeout(() => ensureFileIndexer()?.refresh(), 4000)
   installRendererProtocol({
     docs: join(DOCS_OUT, 'renderer'),
     sheets: join(SHEETS_OUT, 'renderer'),

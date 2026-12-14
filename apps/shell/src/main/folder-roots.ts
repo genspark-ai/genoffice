@@ -1,5 +1,7 @@
 import { accessSync, constants, statSync } from 'node:fs'
-import { basename, isAbsolute, resolve } from 'node:path'
+import { access, mkdir, opendir } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, resolve } from 'node:path'
+import { DEFAULT_SAVE_DIR_KEY } from '@genoffice/electron-utils'
 import type { FolderRoot } from '../shared/home-api'
 
 /** app-settings.json key: folders the user added to the home tree beside the default save folder */
@@ -51,4 +53,55 @@ export function describeExtraRoot(path: string): FolderRoot {
     // a missing, unplugged or unwritable folder keeps whatever was established above
   }
   return { path, name: basename(path) || path, usable, readable, removable: true }
+}
+
+async function createSaveRoot(path: string): Promise<void> {
+  try {
+    await mkdir(path)
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'EEXIST') return
+    const parent = dirname(path)
+    if (code !== 'ENOENT' || parent === path) throw error
+    await createSaveRoot(parent)
+    try {
+      await mkdir(path)
+    } catch (retryError) {
+      if ((retryError as NodeJS.ErrnoException).code !== 'EEXIST') throw retryError
+    }
+  }
+}
+
+async function readFolderRoot(path: string, removable: boolean): Promise<FolderRoot> {
+  const root = { path, name: basename(path) || path, usable: false, readable: false, removable }
+  try {
+    if (!removable) await createSaveRoot(path)
+    const directory = await opendir(path)
+    await directory.close()
+    root.readable = true
+    await access(path, constants.W_OK)
+    root.usable = true
+  } catch {
+    // A missing or refused directory stays visible and can be replaced in settings.
+  }
+  return root
+}
+
+/** Folder consent may wait for a system dialog. Keep its I/O off Electron's main thread. */
+export async function readHomeFolderRoots(
+  settings: Record<string, unknown>,
+  fallbackPath: string,
+): Promise<FolderRoot[]> {
+  const configured = settings[DEFAULT_SAVE_DIR_KEY]
+  const preferred =
+    typeof configured === 'string' &&
+    isAbsolute(configured) &&
+    resolve(configured) !== resolve(fallbackPath)
+      ? await readFolderRoot(configured, false)
+      : undefined
+  const root = preferred?.usable ? preferred : await readFolderRoot(fallbackPath, false)
+  const extras = await Promise.all(
+    readExtraRoots(settings, root.path).map((path) => readFolderRoot(path, true)),
+  )
+  return [root, ...extras]
 }

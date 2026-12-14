@@ -1585,8 +1585,11 @@ export function Home() {
   const [dropTarget, setDropTarget] = useState<string | null>(null)
   const dragExpandTimer = useRef<number | null>(null)
 
+  const rootRequest = useRef(0)
   const loadRoot = useCallback(() => {
+    const request = ++rootRequest.current
     void window.aiOffice.folderRoots().then((next) => {
+      if (request !== rootRequest.current) return
       setRoots((prev) => {
         if (prev[0] && prev[0].path !== next[0]?.path) {
           // the default save folder changed in settings: the old tree is meaningless

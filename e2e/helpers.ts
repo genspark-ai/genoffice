@@ -54,10 +54,12 @@ export async function launchShell(options: LaunchOptions): Promise<LaunchedApp> 
     throw new Error(`Missing build output at ${SHELL_MAIN} — run \`npm run build:all\` first`)
   }
   const userDataDir = options.userDataDir ?? (await mkdtemp(join(tmpdir(), 'genoffice-e2e-')))
-  if (options.onboardingSeen || options.settings) {
+  const settingsPath = join(userDataDir, 'app-settings.json')
+  if (options.onboardingSeen || options.settings || !existsSync(settingsPath)) {
     await writeFile(
-      join(userDataDir, 'app-settings.json'),
+      settingsPath,
       JSON.stringify({
+        defaultSaveDir: join(userDataDir, 'Documents'),
         ...(options.onboardingSeen ? { onboardingSeen: true } : {}),
         ...options.settings,
       }),
