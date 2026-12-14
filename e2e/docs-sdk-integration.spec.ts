@@ -416,33 +416,43 @@ test('column resizing reflows merged text while the cross-page gutter and runnin
       }
       return now.fragments[0].above
     }
+    const guide = page.locator('.doc-drag-guide[data-kind="column"]')
     for (const cancel of [true, false]) {
       const { x, y } = await measureCell()
       await page.mouse.move(x - 9, y)
       await page.mouse.move(x, y)
       await page.mouse.down()
       await page.mouse.move(x - 60, y, { steps: 4 })
-      const resized = await measureCell()
-      expect(resized.width).toBeLessThan(cell.width - 50)
-      expect(resized.textHeight).toBeGreaterThan(cell.textHeight + 10)
-      expect(await aligned()).toBeLessThan(before.fragments[0].above)
+      await expect(guide).toBeVisible()
+      await expect(guide).toHaveCSS('border-left-style', 'dashed')
+      expect(Math.abs((await guide.boundingBox())!.x - (x - 60))).toBeLessThan(1.5)
+      expect(await measureCell()).toMatchObject({ width: cell.width, textHeight: cell.textHeight })
+      expect(await aligned()).toBe(before.fragments[0].above)
       if (cancel) await page.keyboard.press('Escape')
       await page.mouse.up()
-      await aligned()
-      if (!cancel) {
-        expect((await measureCell()).width).toBeCloseTo(resized.width, 0)
-        await merged.locator('p').click()
-        await page.keyboard.press('ControlOrMeta+z')
+      await expect(guide).toHaveCount(0)
+      if (cancel) {
+        expect(await measureCell()).toMatchObject({
+          width: cell.width,
+          textHeight: cell.textHeight,
+        })
+        expect(await aligned()).toBe(before.fragments[0].above)
+        continue
       }
+
+      await expect.poll(async () => (await measureCell()).width).toBeLessThan(cell.width - 50)
+      const resized = await measureCell()
+      expect(resized.textHeight).toBeGreaterThan(cell.textHeight + 10)
+      expect(await aligned()).toBeLessThan(before.fragments[0].above)
+      await merged.locator('p').click()
+      await page.keyboard.press('ControlOrMeta+z')
       await expect
         .poll(async () => Math.abs((await measureCell()).width - cell.width))
         .toBeLessThan(1)
       await expect(aligned).toPass({ timeout: 5_000 })
-      if (!cancel) {
-        await page.keyboard.press('ControlOrMeta+Shift+z')
-        await expect.poll(async () => (await measureCell()).width).toBeCloseTo(resized.width, 0)
-        await expect(aligned).toPass({ timeout: 5_000 })
-      }
+      await page.keyboard.press('ControlOrMeta+Shift+z')
+      await expect.poll(async () => (await measureCell()).width).toBeCloseTo(resized.width, 0)
+      await expect(aligned).toPass({ timeout: 5_000 })
     }
   } finally {
     await host?.close()
@@ -610,10 +620,13 @@ test('a small drag on a continued row changes its document height by the mouse d
     await expect(row).toHaveClass(/table-border-row/)
     await page.mouse.down()
     await page.mouse.move(before.x, before.y + 8, { steps: 4 })
-    const moved = () => row.evaluate((tr) => tr.getBoundingClientRect().bottom)
-    expect(Math.abs((await moved()) - before.bottom - 8)).toBeLessThan(1.5)
+    const rowGuide = page.locator('.doc-drag-guide[data-kind="row"]')
+    await expect(rowGuide).toBeVisible()
+    await expect(rowGuide).toHaveCSS('border-top-style', 'dashed')
+    expect(Math.abs((await rowGuide.boundingBox())!.y - before.bottom - 8)).toBeLessThan(1.5)
+    expect(await row.evaluate((tr) => tr.getBoundingClientRect().bottom)).toBe(before.bottom)
     await page.mouse.up()
-    await expect(page.locator('.ProseMirror .doc-row-resizing')).toHaveCount(0)
+    await expect(rowGuide).toHaveCount(0)
     // A new minimum can move a fragment to the next page. Compare its settled
     // layout with a fresh import instead of requiring the old screen position.
     const heightOnPage = () => row.evaluate((el) => el.getBoundingClientRect().height)
@@ -690,14 +703,14 @@ test('a small drag on a continued row changes its document height by the mouse d
     await expect(table).toHaveClass(/table-border-start/)
     await page.mouse.down()
     await page.mouse.move(edge.left + 7, edge.y, { steps: 3 })
-    const assertLeftResize = async () => {
-      const now = await edges()
-      expect(Math.abs(now.left - edge.left - 6)).toBeLessThan(1.5)
-      expect(Math.abs(now.tableRight - edge.tableRight)).toBeLessThan(1.5)
-    }
-    await assertLeftResize()
+    const columnGuide = page.locator('.doc-drag-guide[data-kind="column"]')
+    await expect(columnGuide).toBeVisible()
+    expect(Math.abs((await columnGuide.boundingBox())!.x - (edge.left + 7))).toBeLessThan(1.5)
+    expect(await edges()).toEqual(edge)
     await page.mouse.up()
-    await assertLeftResize()
+    await expect(columnGuide).toHaveCount(0)
+    await expect.poll(async () => Math.abs((await edges()).left - edge.left - 6)).toBeLessThan(1.5)
+    expect(Math.abs((await edges()).tableRight - edge.tableRight)).toBeLessThan(1.5)
   } finally {
     await host?.close()
     await new Promise<void>((done, reject) =>
