@@ -190,11 +190,15 @@ for (const file of files) {
 //    provider reads `{feed base}/latest-mac.yml` etc., and a versioned release
 //    directory goes stale the moment the next version ships. This release is
 //    the one stable path: its channel files are copies rewritten to absolute
-//    asset URLs under the tag directory mirrored above, and the previous
-//    channel files are deleted first so reruns converge. Installations baked
-//    with ONEDESK_UPDATE_URL=<...>/releases/download/latest/ therefore keep
-//    seeing the newest release forever, while downloads still come from the
-//    real per-tag directory.
+//    asset URLs under the tag directory mirrored above. It is DELETED AND
+//    RECREATED on every publish, because AtomGit resolves
+//    /releases/download/<tag>/<name> to the NEWEST release carrying that asset
+//    name (observed 2026-12-14: v0.14.626's plain ymls shadowed the older
+//    `latest` release's rewritten copies even when the name existed on
+//    `latest`); a fresh creation time keeps the named path authoritative.
+//    Installations baked with ONEDESK_UPDATE_URL=<...>/releases/download/latest/
+//    therefore keep seeing the newest release forever, while downloads still
+//    come from the real per-tag directory.
 const channelFiles = files.filter((f) => /^latest[^/]*\.yml$/.test(path.basename(f)))
 if (channelFiles.length > 0) {
   const feedTag = process.env.ATOMGIT_FEED_TAG || 'latest'
@@ -202,62 +206,38 @@ if (channelFiles.length > 0) {
   const foundFeed = await api(
     `/repos/${owner}/${repo}/releases/tags/${encodeURIComponent(feedTag)}`,
   )
-  // channel-file names left on the feed after the deletion pass — declared
-  // out here because the upload loop below is shared with the 404 branch
-  // (a fresh release has nothing to keep)
-  const keep = new Set()
-  if (foundFeed.status === 200 && foundFeed.json?.tag_name) {
-    // delete the channel files this run replaces; anything else left on the
-    // feed release (should there be any) stays untouched
-    const replaceNames = new Set(channelFiles.map((f) => path.basename(f)))
-    for (const name of (foundFeed.json.assets || []).map((a) => a.name)) keep.add(name)
-    for (const asset of foundFeed.json.assets || []) {
-      if (!replaceNames.has(asset.name)) continue
-      const del = await api(
-        `/repos/${owner}/${repo}/releases/${encodeURIComponent(feedTag)}/attach_files/${asset.id}` +
-          `?access_token=${encodeURIComponent(token)}`,
-        { method: 'DELETE' },
-      )
-      // 204 No Content is this endpoint's success answer — treating only 200
-      // as success (v0.14.626's run) declared a deleted asset still present
-      // and skipped the replacement upload entirely
-      if (del.status >= 200 && del.status < 300) {
-        console.log(`deleted stale feed asset ${asset.name}`)
-        keep.delete(asset.name)
-      } else {
-        console.warn(`warn: could not delete stale feed asset ${asset.name}: HTTP ${del.status}`)
-      }
-    }
-  } else if (foundFeed.status === 404) {
-    const created = await api(
-      `/repos/${owner}/${repo}/releases?access_token=${encodeURIComponent(token)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          tag_name: feedTag,
-          name: 'OneDesk 更新通道（滚动）',
-          body: 'electron-updater 滚动更新通道：每个版本发布时替换其中的 latest*.yml，指向最新版本的安装文件。普通下载请用带版本号的发行版。',
-          release_status: 'latest',
-          ...(commitish ? { target_commitish: commitish } : {}),
-        }),
-      },
+  if (foundFeed.status === 200 && foundFeed.json?.id) {
+    const del = await api(
+      `/repos/${owner}/${repo}/releases/${foundFeed.json.id}?access_token=${encodeURIComponent(token)}`,
+      { method: 'DELETE' },
     )
-    if (created.status !== 200 || !created.json?.tag_name) {
-      die(`create feed release failed: HTTP ${created.status} ${created.text.slice(0, 500)}`)
+    if (!(del.status >= 200 && del.status < 300)) {
+      die(`delete feed release failed: HTTP ${del.status} ${del.text.slice(0, 500)}`)
     }
-    console.log(`Created AtomGit feed release ${feedTag}`)
-  } else {
+    console.log(`deleted feed release ${feedTag} for fresh recreation`)
+  } else if (foundFeed.status !== 404) {
     die(`feed release lookup failed: HTTP ${foundFeed.status} ${foundFeed.text.slice(0, 500)}`)
   }
+  const created = await api(
+    `/repos/${owner}/${repo}/releases?access_token=${encodeURIComponent(token)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tag_name: feedTag,
+        name: 'OneDesk 更新通道（滚动）',
+        body: 'electron-updater 滚动更新通道：每个版本发布时替换其中的 latest*.yml，指向最新版本的安装文件。普通下载请用带版本号的发行版。',
+        release_status: 'latest',
+        ...(commitish ? { target_commitish: commitish } : {}),
+      }),
+    },
+  )
+  if (created.status !== 200 || !created.json?.tag_name) {
+    die(`create feed release failed: HTTP ${created.status} ${created.text.slice(0, 500)}`)
+  }
+  console.log(`Created AtomGit feed release ${feedTag}`)
   for (const file of channelFiles) {
     const fileName = path.basename(file)
-    if (keep.has(fileName)) {
-      // the stale copy above could not be deleted; uploading under the same
-      // name would duplicate it on the release — leave the old one and say so
-      console.warn(`warn: stale feed asset ${fileName} still present, not replaced`)
-      continue
-    }
     const rewritten = rewriteFeedAssetUrls(fs.readFileSync(file, 'utf8'), feedDir)
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'onedesk-feed-'))
     const tmp = path.join(tmpDir, fileName)
