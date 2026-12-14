@@ -60,12 +60,8 @@ async function settledRowHeights(page: Page): Promise<number[]> {
       const heights = Array.from(document.querySelectorAll('.doc-table tr'))
         .map((tr) => Math.round(tr.getBoundingClientRect().height))
         .join(',')
-      // the page count rides along: the final gap batch can land after the
-      // row heights settle, and the assertions read both
-      const gaps = document.querySelectorAll(
-        '.page-gap:not(.page-gap-carry):not(.page-cut-overlay), .page-gap-cut:not(.page-cut-overlay)',
-      ).length
-      return `${heights}|${gaps}`
+      const pages = document.querySelector('.status-page')?.textContent
+      return `${heights}|${pages}`
     })
     if (cur !== prev) {
       prev = cur
@@ -78,10 +74,8 @@ async function settledRowHeights(page: Page): Promise<number[]> {
         const heights = Array.from(document.querySelectorAll('.doc-table tr'))
           .map((tr) => Math.round(tr.getBoundingClientRect().height))
           .join(',')
-        const gaps = document.querySelectorAll(
-          '.page-gap:not(.page-gap-carry):not(.page-cut-overlay), .page-gap-cut:not(.page-cut-overlay)',
-        ).length
-        return `${heights}|${gaps}`
+        const pages = document.querySelector('.status-page')?.textContent
+        return `${heights}|${pages}`
       })
       if (recheck === cur) return cur.split('|')[0].split(',').map(Number)
       prev = recheck
@@ -186,14 +180,31 @@ test.describe('a vertically merged table crossing pages', () => {
 
       // the table spans several pages, so groups do cross page boundaries \u2014
       // the shape the bug needs \u2014 and no row may be left page-tall by the fill
-      const pages = await page.evaluate(() => {
-        const gaps = document.querySelectorAll(
-          '.page-gap:not(.page-gap-carry):not(.page-cut-overlay), .page-gap-cut:not(.page-cut-overlay)',
-        )
-        return gaps.length + 1
-      })
+      const status = await page.locator('.status-page').textContent()
+      const pages = Number(status?.trim().match(/of (\d+)$/)?.[1])
       expect(pages).toBeGreaterThan(2)
       expect(pages).toBeLessThan(15)
+      const scroller = page.locator('.editor-scroll')
+      await scroller.evaluate((el) => {
+        el.scrollTop = el.scrollHeight
+      })
+      await expect
+        .poll(() =>
+          scroller.evaluate((el) => {
+            for (const label of el.querySelectorAll('table.doc-table p')) {
+              if (label.textContent !== '\u529f\u80fd\u987930') continue
+              const range = document.createRange()
+              range.selectNodeContents(label)
+              for (const { x, y, width, height } of range.getClientRects()) {
+                if (label.contains(document.elementFromPoint(x + width / 2, y + height / 2)))
+                  return true
+              }
+            }
+            el.scrollTop -= el.clientHeight * 0.75
+            return false
+          }),
+        )
+        .toBe(true)
 
       // Hiding the page bands inside merged cells must not change any real row height.
       const largestHeightChange = await page.evaluate(() => {

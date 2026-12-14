@@ -193,9 +193,6 @@ async function settle(page: Page): Promise<PageDebug> {
   throw new Error(`doc layout never settled (last: ${prev.slice(0, 80)})`)
 }
 
-const sliceKey = (slices: DebugSlice[]) =>
-  slices.map((s) => `${s.start.toFixed(1)}-${s.end.toFixed(1)}@${s.section}`).join(' ')
-
 async function pdfPageCount(path: string): Promise<number> {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
   const doc = await pdfjs.getDocument({ data: new Uint8Array(readFileSync(path)) }).promise
@@ -299,9 +296,21 @@ test.describe('pagination invariants (rendered)', () => {
           again.pageReaderMismatch,
           `page readers vs cuts: ${again.pageReaderDiag.join(' | ')}`,
         ).toBe(0)
-        expect(sliceKey(again.slices), 'slices after a forced re-measure').toBe(
-          sliceKey(dbg.slices),
+        // The start of every sheet is a page break. The last end is the
+        // measured content edge, so use the existing block-pixel tolerance.
+        const boundaries = (slices: DebugSlice[]) =>
+          slices.map(({ start, end, section }, index) => ({
+            start: start.toFixed(1),
+            end: index < slices.length - 1 ? end.toFixed(1) : undefined,
+            section,
+          }))
+        expect(boundaries(again.slices), 'page boundaries after a forced re-measure').toEqual(
+          boundaries(dbg.slices),
         )
+        expect(
+          Math.abs(again.slices.at(-1)!.end - dbg.slices.at(-1)!.end),
+          'final content edge after a forced re-measure',
+        ).toBeLessThan(0.5)
         expect(again.blocks.length).toBe(dbg.blocks.length)
         for (let i = 0; i < dbg.blocks.length; i++) {
           expect(
