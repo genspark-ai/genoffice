@@ -98,7 +98,7 @@ async function waitForHealth(port: number, timeoutMs = 20_000): Promise<void> {
 }
 
 for (const mode of ['completes', 'fails after retry'] as const) {
-  test(`experimental MCP read waits for the authoritative document when import ${mode}`, async () => {
+  test(`staged MCP read waits for the authoritative document when import ${mode}`, async () => {
     test.setTimeout(55_000)
     const port = await freeMcpPort()
     const dir = await mkdtemp(join(tmpdir(), 'docs-mcp-import-'))
@@ -112,7 +112,7 @@ for (const mode of ['completes', 'fails after retry'] as const) {
       videoDir: 'mcp-import',
       userDataDir: dir,
       recordVideo: false,
-      env: { FORAOFFICE_EXPERIMENT_STREAM_IMPORT: 'hold' },
+      env: { FORAOFFICE_DOCS_TEST_HOLD_IMPORT: '1' },
     })
     try {
       await waitForHealth(port)

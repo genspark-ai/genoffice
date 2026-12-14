@@ -88,7 +88,7 @@ for (const mode of [
         onboardingSeen: true,
         recordVideo: false,
         videoDir: 'docs-opening-recovery',
-        env: { FORAOFFICE_EXPERIMENT_STREAM_IMPORT: 'hold' },
+        env: { FORAOFFICE_DOCS_TEST_HOLD_IMPORT: '1' },
       })
       const page = await openFile(active, file)
       expect(await page.evaluate(() => (window as DocsWindow).__openingParseComplete)).toBe(false)
@@ -223,12 +223,11 @@ for (const mode of [
       }
 
       expect(await recoveryFiles()).toHaveLength(mode === 'explicit discard' ? 0 : 1)
-      const launchWithoutExperiment = () =>
+      const launchNormally = () =>
         launchShell({
           userDataDir: profile,
           recordVideo: false,
           videoDir: 'docs-opening-recovery',
-          env: { FORAOFFICE_EXPERIMENT_STREAM_IMPORT: '' },
         })
       if (mode === 'changed source revision') {
         const alternate = await JSZip.loadAsync(originalBytes)
@@ -236,7 +235,7 @@ for (const mode of [
         const xml = await alternate.file(entry)!.async('string')
         alternate.file(entry, xml.replace('FVP1-FINAL', 'FVP1-FINAL Alternate fictional revision'))
         await writeFile(file, await alternate.generateAsync({ type: 'nodebuffer' }))
-        active = await launchWithoutExperiment()
+        active = await launchNormally()
         await recordDialogChoice(active, 'Restore')
         const different = await openFile(active, file)
         const text = await different.evaluate(
@@ -252,7 +251,7 @@ for (const mode of [
         active = undefined
         await writeFile(file, originalBytes)
       }
-      active = await launchWithoutExperiment()
+      active = await launchNormally()
       await recordDialogChoice(active, 'Restore')
       const reopened = await openFile(active, file)
       const dialogs = await active.app.evaluate(() =>

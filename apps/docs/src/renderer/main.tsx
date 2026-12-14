@@ -5,12 +5,11 @@ import { prepareQueuedDocxOpen } from './queued-docx-open'
 
 performance.mark('open-v2:entry:begin')
 const params = new URLSearchParams(location.search)
-const opening = params.get('opening')
 const queuedOpen =
   params.get('mode') === 'tab'
     ? prepareQueuedDocxOpen(
         electronDocsServices(),
-        opening === 'live' || opening === 'hold' ? opening : undefined,
+        params.get('opening') === 'hold' ? 'hold' : 'live',
       )
     : undefined
 

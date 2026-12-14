@@ -25,7 +25,7 @@ type DocsWindow = Window & {
 }
 
 for (const mode of ['resume', 'worker failure', 'retry failure'] as const) {
-  test(`experimental import protects a pre-parse edit after ${mode}`, async () => {
+  test(`staged import protects a pre-parse edit after ${mode}`, async () => {
     test.setTimeout(90_000)
     const dir = await mkdtemp(join(tmpdir(), 'docs-queued-open-'))
     const file = join(dir, 'opening-verification.docx')
@@ -36,7 +36,7 @@ for (const mode of ['resume', 'worker failure', 'retry failure'] as const) {
       userDataDir,
       onboardingSeen: true,
       recordVideo: false,
-      env: { FORAOFFICE_EXPERIMENT_STREAM_IMPORT: 'hold' },
+      env: { FORAOFFICE_DOCS_TEST_HOLD_IMPORT: '1' },
       videoDir: 'docs-queued-open',
     })
     try {
@@ -194,7 +194,7 @@ for (const mode of ['resume', 'worker failure', 'retry failure'] as const) {
 }
 
 for (const admission of ['read-only', 'refused'] as const) {
-  test(`experimental import does not expose an editable opening for a ${admission} document`, async () => {
+  test(`staged import does not expose an editable opening for a ${admission} document`, async () => {
     test.setTimeout(65_000)
     const dir = await mkdtemp(join(tmpdir(), 'docs-opening-admission-'))
     const file = join(dir, 'Fictional oversized catalog.docx')
@@ -216,7 +216,7 @@ for (const admission of ['read-only', 'refused'] as const) {
       userDataDir,
       onboardingSeen: true,
       recordVideo: false,
-      env: { FORAOFFICE_EXPERIMENT_STREAM_IMPORT: 'hold' },
+      env: { FORAOFFICE_DOCS_TEST_HOLD_IMPORT: '1' },
       videoDir: 'docs-opening-admission',
     })
     try {
@@ -269,7 +269,7 @@ for (const admission of ['read-only', 'refused'] as const) {
   })
 }
 
-test('experimental import completes when the opening blocks do not fill one page', async () => {
+test('staged import completes when the opening blocks do not fill one page', async () => {
   test.setTimeout(45_000)
   const dir = await mkdtemp(join(tmpdir(), 'docs-compact-opening-'))
   const file = join(dir, 'Fictional miniature catalogue.docx')
@@ -289,7 +289,6 @@ test('experimental import completes when the opening blocks do not fill one page
     userDataDir,
     onboardingSeen: true,
     recordVideo: false,
-    env: { FORAOFFICE_EXPERIMENT_STREAM_IMPORT: 'live' },
     videoDir: 'docs-compact-opening',
   })
   try {
@@ -319,7 +318,7 @@ test('experimental import completes when the opening blocks do not fill one page
   }
 })
 
-test('experimental import includes a closed cross-paragraph field in the opening revision', async () => {
+test('staged import includes a closed cross-paragraph field in the opening revision', async () => {
   test.setTimeout(60_000)
   const dir = await mkdtemp(join(tmpdir(), 'docs-field-opening-'))
   const file = join(dir, 'Lantern inventory.docx')
@@ -344,7 +343,7 @@ test('experimental import includes a closed cross-paragraph field in the opening
     userDataDir,
     onboardingSeen: true,
     recordVideo: false,
-    env: { FORAOFFICE_EXPERIMENT_STREAM_IMPORT: 'hold' },
+    env: { FORAOFFICE_DOCS_TEST_HOLD_IMPORT: '1' },
     videoDir: 'docs-field-opening',
   })
   try {

@@ -947,7 +947,7 @@ async function prepareDocumentForOpen(
 async function loadDocx(
   filePath: string,
   wcId: number,
-  password?: string,
+  { password, stagedOpening = false }: { password?: string; stagedOpening?: boolean } = {},
 ): Promise<OpenDocxResult> {
   if (typeof filePath !== 'string' || !/\.docx$/i.test(filePath)) return null
   if (!existsSync(filePath)) return null
@@ -985,9 +985,13 @@ async function loadDocx(
   markDiskEncrypted(wcId, filePath, encrypted)
   // record the on-disk file, not the recovery copy: what matters is what save would overwrite
   await rememberDiskState(wcId, filePath, hash)
-  const opening = process.env.FORAOFFICE_EXPERIMENT_STREAM_IMPORT
   let openingRecoveryToken: string | undefined
-  if (!encrypted && !recovered && (opening === 'live' || opening === 'hold')) {
+  if (
+    stagedOpening &&
+    !encrypted &&
+    !recovered &&
+    docDiskStates.get(wcId)?.get(filePath)?.hash === hash
+  ) {
     if (!openingRecoveryGrants.has(wcId)) openingRecoveryGrants.set(wcId, new Map())
     openingRecoveryToken = randomUUID()
     openingRecoveryGrants.get(wcId)!.set(filePath, openingRecoveryToken)
@@ -1886,7 +1890,7 @@ export function registerDocsIpc(): void {
         return { ok: false, reason: 'error', error: 'invalid arguments' }
       }
       try {
-        const result = await loadDocx(filePath, event.sender.id, password)
+        const result = await loadDocx(filePath, event.sender.id, { password })
         if (!result) return { ok: false, reason: 'error', error: 'file not found' }
         // the file was swapped for a plain docx between prompt and submit — still an open
         if ('needsPassword' in result) return { ok: false, reason: 'error', error: 'not encrypted' }
@@ -1908,14 +1912,17 @@ export function registerDocsIpc(): void {
   const readTabOpen = async (
     event: IpcMainInvokeEvent,
     queued: string,
+    stagedOpening = false,
   ): Promise<OpenDocxResult> => {
     const wcId = event.sender.id
     const prepared = await prepareDocumentForOpen(queued, dialogParent(event))
-    return prepared && !event.sender.isDestroyed() ? loadDocx(prepared, wcId) : null
+    return prepared && !event.sender.isDestroyed()
+      ? loadDocx(prepared, wcId, { stagedOpening })
+      : null
   }
   ipcMain.handle('docs:consume-queued-tab-open', async (event) => {
     const queued = takeTabOpen(event.sender.id)
-    return queued ? { result: await readTabOpen(event, queued) } : null
+    return queued ? { result: await readTabOpen(event, queued, true) } : null
   })
   ipcMain.handle('docs:consume-pending-open', async (event) => {
     rendererReady = true
@@ -3907,11 +3914,10 @@ export function createDocsView(openPath?: string): WebContentsView {
 
   // mode=tab: the shell's tab strip owns the traffic lights / caption buttons,
   // so the ribbon must not reserve space for them
-  const opening = process.env.FORAOFFICE_EXPERIMENT_STREAM_IMPORT
   void view.webContents.loadURL(
     rendererUrl(runtime.rendererUrl, 'docs', {
       mode: 'tab',
-      ...(opening === 'live' || opening === 'hold' ? { opening } : {}),
+      ...(process.env.FORAOFFICE_DOCS_TEST_HOLD_IMPORT === '1' ? { opening: 'hold' } : {}),
     }),
   )
   // view.webContents becomes undefined after destroy, so grab the id beforehand
