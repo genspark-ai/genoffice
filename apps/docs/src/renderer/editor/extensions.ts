@@ -6223,11 +6223,12 @@ function floatingRunPicturePlugin(): Plugin {
   })
 }
 
-function imageResizePlugin(): Plugin {
+export function imageResizePlugin(): Plugin {
   return new Plugin({
     props: {
       handleDOMEvents: {
         mousedown: (view, event) => {
+          if (!view.editable || event.button !== 0) return false
           const target = event.target as HTMLElement
           if (target.classList?.contains('box-resize-handle')) {
             const boxWrapper = target.closest('.doc-protected') as HTMLElement | null

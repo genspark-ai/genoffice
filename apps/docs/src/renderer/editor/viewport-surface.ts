@@ -20,7 +20,7 @@ import { Decoration, DecorationSet, EditorView, type EditorProps } from '@tiptap
 import { sourceCompositionKey } from './source-composition'
 import { bufferStreamingText } from './streaming-tail-guard'
 import { isPhasedContentPending } from '../phased-content'
-import { inlinePictureResizePlugin, tableGridBorderPx } from './extensions'
+import { imageResizePlugin, inlinePictureResizePlugin, tableGridBorderPx } from './extensions'
 import { tableBorderHover, tableColumnResize } from './table-border-hover'
 import { tableColumnDrag } from './table-column-drag'
 import { tableHandlePlugin } from './table-handle'
@@ -401,6 +401,7 @@ export function createViewportSurface(
         ]
       : []),
     ...(nodes.docInlineImage ? [inlinePictureResizePlugin()] : []),
+    ...(nodes.docProtected ? [imageResizePlugin()] : []),
   ]
   const tableHandles = options.tableHandles
   if (tableHandles && nodes.docTable) {

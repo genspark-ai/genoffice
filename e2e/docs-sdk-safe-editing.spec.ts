@@ -2734,6 +2734,7 @@ for (const { basis, direction, zoomPct } of [
 const gestureFixtures = [
   { kind: 'block move', run: false, resize: false },
   { kind: 'block resize', run: false, resize: true },
+  { kind: 'inline block resize', run: false, resize: true, inline: true, bounded: true },
   { kind: 'floating run move', run: true, resize: false },
   { kind: 'floating run resize', run: true, resize: true },
   { kind: 'inline run resize', run: true, resize: true, inline: true },
@@ -2819,7 +2820,7 @@ for (const gesture of gestureFixtures) {
       const grip =
         run && !inline
           ? page.locator('.doc-run-pic-frame .img-resize-handle-se')
-          : inline
+          : run && inline
             ? page.locator('.doc-inline-pic .img-resize-handle-se')
             : page.locator('.doc-img-wrap .img-resize-handle-se')
       if (resize) await expect(grip.first()).toBeVisible()
