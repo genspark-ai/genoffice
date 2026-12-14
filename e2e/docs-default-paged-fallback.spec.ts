@@ -391,7 +391,11 @@ test('staged import includes a closed cross-paragraph field in the opening revis
 })
 
 for (const scenario of ['stories', 'dense page', 'ink'] as const) {
-  test(`default large document keeps native editing on ${scenario}`, async () => {
+  const title =
+    scenario === 'stories'
+      ? 'a large document edits running margins without remounting the body'
+      : `default large document keeps native editing on ${scenario}`
+  test(title, async () => {
     test.setTimeout(120_000)
     const dir = await mkdtemp(join(tmpdir(), 'docs-native-handoff-'))
     const path = join(dir, 'handoff.docx')
@@ -447,22 +451,20 @@ for (const scenario of ['stories', 'dense page', 'ink'] as const) {
         await page.locator('.editor-scroll').evaluate((el) => {
           el.scrollTop = el.scrollHeight / 7 + 100
         })
-        const header = paged.locator('.page-hf-header[data-hf-page-idx="1"]')
-        await header.dblclick()
-        const native = page.locator('.page-wrap:not([data-model-viewport])')
-        const nativeHeader = native.locator('.page-hf-header[data-hf-page-idx="1"] .page-hf-editor')
-        await expect(nativeHeader).toBeFocused()
-        await page.keyboard.press('End')
-        await page.keyboard.insertText(' header edit')
-        await expect(nativeHeader).toContainText('header edit')
-        await page.getByRole('button', { name: 'Close Header and Footer' }).click()
-        await native.locator('.page-hf-footer[data-hf-page-idx="1"]').dblclick()
-        const nativeFooter = native.locator('.page-hf-footer[data-hf-page-idx="1"] .page-hf-editor')
-        await expect(nativeFooter).toBeFocused()
-        await page.keyboard.press('End')
-        await page.keyboard.insertText(' footer edit')
-        await expect(nativeFooter).toContainText('footer edit')
-        await page.getByRole('button', { name: 'Close Header and Footer' }).click()
+        const surface = page.locator('.page-wrap[data-model-viewport]')
+        for (const kind of ['header', 'footer'] as const) {
+          const strip = surface.locator(`.page-hf-${kind}[data-hf-page-idx="1"]`)
+          const story = strip.locator('.page-hf-editor')
+          await strip.dblclick()
+          await expect(story).toBeFocused()
+          await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End')
+          await page.keyboard.insertText(` ${kind} edit`)
+          await expect(story).toContainText(`Authored ${kind} ${kind} edit`)
+          await page.getByRole('button', { name: 'Close Header and Footer' }).click()
+          await expect(story).toHaveCount(0)
+          await expect(strip).toContainText(`Authored ${kind} ${kind} edit`)
+        }
+        await expect(paged).toHaveCount(1)
       } else if (scenario === 'ink') {
         await page.getByRole('button', { name: 'Draw', exact: true }).first().click()
         await page
