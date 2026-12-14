@@ -16,12 +16,31 @@ const css = readFileSync(
 // direct box with the chrome-rotator-nested one), so scan every declaration
 // block and test the prelude split on commas. Comments are stripped first —
 // they would otherwise ride along on the prelude of the next rule.
+const normalizeSelector = (selector: string) =>
+  selector.trim().replace(/\s+/g, ' ').replace(/\(\s+/g, '(').replace(/\s+\)/g, ')')
+
+function selectorList(prelude: string): string[] {
+  const selectors = []
+  let depth = 0
+  let start = 0
+  for (let index = 0; index < prelude.length; index++) {
+    const char = prelude[index]
+    if (char === '(') depth++
+    else if (char === ')') depth--
+    else if (char === ',' && depth === 0) {
+      selectors.push(normalizeSelector(prelude.slice(start, index)))
+      start = index + 1
+    }
+  }
+  selectors.push(normalizeSelector(prelude.slice(start)))
+  return selectors
+}
+
 const rule = (selector: string): string => {
-  const wanted = selector.trim()
+  const wanted = normalizeSelector(selector)
   const sheet = css.replace(/\/\*[\s\S]*?\*\//g, '')
   for (const match of sheet.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
-    const selectors = match[1].split(',').map((s) => s.trim().replace(/\s+/g, ' '))
-    if (selectors.includes(wanted)) return match[2]
+    if (selectorList(match[1]).includes(wanted)) return match[2]
   }
   return ''
 }
@@ -54,9 +73,12 @@ describe('styles.css flow gaps', () => {
   })
 
   it('charts reveal their direct-child resize handle (they have no rotator)', () => {
-    expect(rule('.doc-protected-textboxes:hover > .box-rotator > .box-resize-handle')).toMatch(
-      /opacity:\s*1/,
-    )
+    expect(
+      rule(`
+      :is(.doc-protected-textboxes:hover, .ProseMirror-focused .doc-protected-textboxes.ProseMirror-selectednode)
+      > :is(.box-rotator, .doc-textbox-side) .box-resize-handle
+    `),
+    ).toMatch(/opacity:\s*1/)
     expect(rule('.doc-protected-chart:hover > .box-resize-handle')).toMatch(/opacity:\s*1/)
     // the rotator-nested chart selector would never match: charts emit the
     // handle straight onto the wrapper

@@ -19,6 +19,7 @@ const TABLE =
   '<w:tc><w:p><w:r><w:t>F</w:t></w:r></w:p></w:tc></w:tr></w:tbl>'
 
 const sum = (widths: number[]) => widths.reduce((total, width) => total + width, 0)
+const mountedEditors: Editor[] = []
 
 describe('scaleTableGrid (Word corner drag)', () => {
   it('scales every column by the same factor', () => {
@@ -45,6 +46,7 @@ async function openTable(): Promise<{ editor: Editor; table: HTMLTableElement }>
     extensions: editorExtensions,
     content: blocksToPmDoc(parsed.blocks) as never,
   })
+  mountedEditors.push(editor)
   editor.view.dom.style.setProperty('--section-content-w', '900px')
   // jsdom has no hit-testing; prosemirror-tables' hover handler needs it to exist
   document.elementFromPoint ??= () => null
@@ -63,7 +65,10 @@ function mouse(type: string, clientX: number, buttons = 1, clientY = 10): MouseE
 const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')!
 
 /** jsdom lays nothing out: rows are 30px tall, the table 60px */
-function layoutRows(): void {
+function layoutRows(table: HTMLTableElement): void {
+  vi.spyOn(table, 'getBoundingClientRect').mockReturnValue(
+    DOMRect.fromRect({ width: 800, height: 60 }),
+  )
   Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
     configurable: true,
     get(this: HTMLElement) {
@@ -81,19 +86,22 @@ describe('scaleRowHeights (Word corner drag)', () => {
 
 describe('table corner resize handle', () => {
   afterEach(() => {
+    for (const editor of mountedEditors.splice(0)) editor.destroy()
     vi.restoreAllMocks()
     Object.defineProperty(HTMLElement.prototype, 'offsetHeight', offsetHeight)
     document.body.innerHTML = ''
   })
 
   it('a vertical drag scales the row heights into w:trHeight', async () => {
-    layoutRows()
     const { editor, table } = await openTable()
+    layoutRows(table)
     table.querySelector('td')!.dispatchEvent(mouse('mousemove', 10))
     const resizer = document.querySelector<HTMLElement>('.doc-table-resize')!
     resizer.dispatchEvent(mouse('mousedown', 800, 1, 60))
     window.dispatchEvent(mouse('mousemove', 800, 1, 90))
-    expect(document.querySelector<HTMLElement>('.doc-drag-guide')?.style.height).toBe('30px')
+    const guide = document.querySelector<HTMLElement>('.doc-drag-guide')
+    expect(guide?.style.height).toBe('60px')
+    expect(guide?.style.transform).toBe('translate3d(0px, 0px, 0) scale(1, 1.5)')
     expect(editor.state.doc.firstChild?.firstChild?.attrs.heightTwips).toBeNull()
     window.dispatchEvent(mouse('mouseup', 800, 0, 90))
     const rows: { heightTwips: number; heightRule: string }[] = []
@@ -104,7 +112,6 @@ describe('table corner resize handle', () => {
     expect(rows.every((row) => row.heightRule === 'atLeast')).toBe(true)
     // the grid was not touched
     expect(gridOf(editor)).toEqual([267, 267, 267])
-    editor.destroy()
   })
 
   it('appears on hover and commits a proportionally scaled grid on drop', async () => {
@@ -127,11 +134,12 @@ describe('table corner resize handle', () => {
     })
     resizer.dispatchEvent(mouse('mousedown', 800))
     window.dispatchEvent(mouse('mousemove', 600))
-    expect(document.querySelector<HTMLElement>('.doc-drag-guide')?.style.width).toBe('600px')
+    const guide = document.querySelector<HTMLElement>('.doc-drag-guide')
+    expect(guide?.style.width).toBe('800px')
+    expect(guide?.style.transform).toBe('translate3d(0px, 0px, 0) scale(0.75, 1)')
     expect(gridOf(editor)).toEqual([267, 267, 267])
     window.dispatchEvent(mouse('mouseup', 600, 0))
     expect(gridOf(editor)).toEqual([200, 200, 200])
-    editor.destroy()
   })
 
   it('turns an AutoFit-to-window table into a fixed grid so the new width shows', async () => {
@@ -166,7 +174,6 @@ describe('table corner resize handle', () => {
     expect(attrs.widthPct).toBeNull()
     expect(Math.round(attrs.widthPx)).toBe(600)
     expect(editor.view.dom.querySelector('table')!.className).toContain('doc-table-autofit-fixed')
-    editor.destroy()
   })
 
   it('Escape cancels the drag and restores the table', async () => {
@@ -180,6 +187,5 @@ describe('table corner resize handle', () => {
     expect(table.getAttribute('style')).toBe(styleBefore)
     expect(resizer.style.display).toBe('none')
     expect(gridOf(editor)).toEqual([267, 267, 267])
-    editor.destroy()
   })
 })
