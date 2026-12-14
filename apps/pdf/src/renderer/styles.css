@@ -1194,11 +1194,22 @@ button {
   margin-bottom: 16px;
 }
 
-/* Night reading: invert only the page bitmap; overlays (markup/form/drawing) are separate in the DOM */
-.pdf-night .pdf-page-content canvas,
-.pdf-night .pdf-thumb-box > canvas,
+/* Night reading: invert the page bitmap while keeping embedded raster image overlays and DOM overlays in original colors */
+.pdf-night .pdf-page-content canvas:not(.pdf-night-images),
+.pdf-night .pdf-thumb-box > canvas:not(.pdf-night-images),
 .pdf-night .pdf-thumb-livepreview {
   filter: invert(1) hue-rotate(180deg);
+}
+
+.pdf-night-images {
+  pointer-events: none;
+}
+
+.pdf-thumb-box > canvas.pdf-night-images {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
 
 .pdf-scroll.pdf-night {
