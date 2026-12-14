@@ -437,6 +437,24 @@ describe('mcp server', () => {
     expect(after.json().detail.items[0].text).toContain('GENOFFICE')
   })
 
+  it('keeps a tracked-change author whose name starts with dashes', async () => {
+    const file = join(dir, 'tracked-author.docx')
+    copyFileSync(DOCX, file)
+    const before = await call('docs_read', { file, range: '0', full: true })
+    const first = (before.json().detail.items[0].text as string).split(' ')[0]!
+    const applied = await call('docs_apply', {
+      file,
+      ops: [{ op: 'findReplace', find: first, replace: 'Revised' }],
+      track: true,
+      author: '--review-team',
+    })
+    expect(applied.isError, applied.text).toBe(false)
+    const read = await call('docs_read', { file, revisions: true })
+    expect(read.json().detail.revisions).toEqual(
+      expect.arrayContaining([expect.objectContaining({ author: '--review-team' })]),
+    )
+  })
+
   it('spells out the lost ops ahead of a partial batch envelope, without isError', async () => {
     const textbox = (slide: number, text: string) => ({
       op: 'addElement',
