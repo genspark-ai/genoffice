@@ -78,6 +78,18 @@ export function toggleStarredItem(items: StarredItem[], filePath: string): Starr
     : [...items, { path: filePath }]
 }
 
+/** star every path not starred yet, in the given order after the existing ones; null when all were */
+export function addStarredItems(items: StarredItem[], filePaths: string[]): StarredItem[] | null {
+  const have = new Set(items.map((item) => item.path))
+  const added: StarredItem[] = []
+  for (const path of filePaths) {
+    if (have.has(path)) continue
+    have.add(path)
+    added.push({ path })
+  }
+  return added.length > 0 ? [...items, ...added] : null
+}
+
 /** remove paths; null when nothing matched so callers skip the write */
 export function dropStarredItems(items: StarredItem[], filePaths: string[]): StarredItem[] | null {
   const drop = new Set(filePaths)

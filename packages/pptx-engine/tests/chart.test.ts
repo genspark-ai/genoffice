@@ -794,6 +794,24 @@ describe('date axis and stacked area', () => {
     ])
   })
 
+  it.each([
+    ['mmmm yyyy', ['January 2002', 'January 2002']],
+    ['mmmmm', ['J', 'J']],
+    ['ddd d-mmm', ['Sat 5-Jan', 'Sun 6-Jan']],
+    ['dddd, mmmm dd', ['Saturday, January 05', 'Sunday, January 06']],
+    ['d-mmm AM/PM', ['5-Jan AM/PM', '6-Jan AM/PM']],
+    ['ddmmyyyy', ['05012002', '06012002']],
+  ])('spells out month and weekday names for %s', (format, expected) => {
+    expect(parseChartXml(AREA.replace('m/d/yyyy', format))!.categories).toEqual(expected)
+  })
+
+  it('does not reread the letters of an inserted month name as tokens', () => {
+    // 37383 is 2002-05-07: "May" must not have its M turned into the month number
+    const xml = AREA.replace('37261', '37383').replace('37262', '37384')
+    expect(parseChartXml(xml.replace('m/d/yyyy', 'mmmmm d'))!.categories).toEqual(['M 7', 'M 8'])
+    expect(parseChartXml(xml.replace('m/d/yyyy', 'mmm d'))!.categories).toEqual(['May 7', 'May 8'])
+  })
+
   it('leaves non-date numeric and string categories unchanged', () => {
     const numeric = withDateSystem('<c:date1904/>').replace('m/d/yyyy', '0.00')
     expect(parseChartXml(numeric)!.categories).toEqual(['37261', '37262'])

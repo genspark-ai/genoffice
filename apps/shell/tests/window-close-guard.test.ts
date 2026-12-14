@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
  * (src/main/window-close-guard.ts): the clean fast path, the per-app prompt
  * walk, the in-flight debounce and its release. The handler under test is the
  * real one — it takes the window and the tab manager as arguments, so it runs
- * without Electron; only the six app-mains that own the prompts are faked.
+ * without Electron; only the app-mains that own the prompts are faked.
  */
 
 const docsQueryDirty = vi.fn(() => Promise.resolve(false))
@@ -37,6 +37,10 @@ vi.mock('../../pdf/src/main/pdf-main', () => ({
 
 vi.mock('../../markdown/src/main/markdown-main', () => ({
   requestMarkdownClose: (...args: unknown[]) => requestMarkdownClose(...(args as [])),
+}))
+
+vi.mock('../../whiteboard/src/main/whiteboard-main', () => ({
+  requestWhiteboardClose: vi.fn(async () => true),
 }))
 
 vi.mock('../../html/src/main/html-main', () => ({
@@ -95,6 +99,7 @@ function fakeManager(dirty: Partial<Record<DirtyKinds, TabStub[]>> = {}) {
     dirtySheetsTabs: () => dirty.sheets ?? [],
     dirtyPdfTabs: () => dirty.pdf ?? [],
     dirtyMarkdownTabs: () => dirty.markdown ?? [],
+    dirtyWhiteboardTabs: () => [],
     dirtyHtmlTabs: () => dirty.html ?? [],
     dirtySlidesTabs: () => dirty.slides ?? [],
     docsTabs: () => dirty.docs ?? [],

@@ -21,6 +21,7 @@ for (const app of ['docs', 'sheets', 'slides', 'pdf', 'markdown', 'html']) {
       for (const path of [
         'packages/ui/src/tokens.css',
         'packages/ui/src/ai-panel-prefs.css',
+        ...(app === 'docs' ? ['packages/ui/src/genspark-panel.css'] : []),
         `apps/${app}/src/renderer/styles.css`,
       ]) {
         await page.addStyleTag({ content: await readFile(join(__dirname, '..', path), 'utf8') })

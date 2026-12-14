@@ -175,4 +175,6 @@ export const he = {
   presentInTab: 'בכרטיסייה זו',
   presentFullscreen: 'מסך מלא',
   presentNewTab: 'כרטיסייה חדשה',
+  base64Badge: '[נתוני Base64 · {size}]',
+  base64Tooltip: 'נתוני Base64 (כ-{size})',
 } satisfies Record<keyof typeof zh, string>

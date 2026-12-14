@@ -1,0 +1,482 @@
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createIpcTransport, streamText } from '@genoffice/agent-core'
+import type { Lang } from '@genoffice/i18n'
+import {
+  AiModelPicker,
+  AiPanelSideButton,
+  AiTypingIndicator,
+  GensparkChat,
+  GensparkComposer,
+  GensparkEmptyState,
+  GensparkLoginButton,
+  GensparkPanel,
+  GensparkRetryIcon,
+  IconSidebarCollapse,
+  IconNewChat,
+  useAiPanelPrefs,
+} from '@genoffice/ui'
+import type { WhiteboardAiApi } from '../../shared/api'
+import type { Board } from '../../shared/board'
+import { Icon } from '../icons'
+import { summarizeOps, type OpName, type RejectedOp, type RejectReason } from '../../ops'
+import {
+  BOARD_SYSTEM_PROMPT,
+  buildBoardRequest,
+  parseBoardReply,
+  type BoardReply,
+} from './board-assistant'
+import type { StringKey } from '../i18n/locale'
+import { translateFor } from '../i18n/locale'
+
+interface Request {
+  prompt: string
+  user: string
+  // the object each short id in `user` stands for
+  ids: ReadonlyMap<string, string>
+}
+
+const OP_LABEL: Record<OpName, StringKey> = {
+  add: 'aiOpAdd',
+  update: 'aiOpEdit',
+  move: 'aiOpMove',
+  resize: 'aiOpResize',
+  rotate: 'aiOpRotate',
+  delete: 'aiOpDelete',
+  connect: 'aiOpConnect',
+  disconnect: 'aiOpDisconnect',
+  lock: 'aiOpLock',
+  unlock: 'aiOpUnlock',
+  order: 'aiOpOrder',
+  style: 'aiOpStyle',
+  align: 'aiOpAlign',
+  distribute: 'aiOpDistribute',
+  group: 'aiOpGroup',
+  ungroup: 'aiOpUngroup',
+  layout: 'aiOpLayout',
+}
+const WHY: Record<RejectReason, StringKey> = {
+  invalid: 'aiWhyInvalid',
+  missing: 'aiWhyMissing',
+  locked: 'aiWhyLocked',
+  unsupported: 'aiWhyUnsupported',
+  limit: 'aiWhyLimit',
+}
+
+interface FailedRequest extends Request {
+  error: string
+  needsLogin: boolean
+}
+
+interface Message {
+  prompt: string
+  reply: BoardReply
+  ids: ReadonlyMap<string, string>
+  inserted?: boolean
+  rejected?: RejectedOp[]
+}
+
+export function AiPanel({
+  api,
+  lang,
+  open,
+  hasModelSettings,
+  board,
+  selection,
+  onClose,
+  onInsert,
+}: {
+  api: WhiteboardAiApi
+  lang: Lang
+  open: boolean
+  hasModelSettings: boolean
+  board: Board
+  selection: ReadonlySet<string>
+  onClose(): void
+  onInsert(
+    reply: BoardReply,
+    ids: ReadonlyMap<string, string>,
+  ): false | { applied: boolean; rejected: RejectedOp[] }
+}) {
+  const t = translateFor(lang)
+  const { side } = useAiPanelPrefs()
+  const modelBridge = useMemo(
+    () => ({
+      getSettings: api.getSettings,
+      setSettings: api.setSettings,
+      onSettingsChanged: api.onSettingsChanged,
+      gskLoggedIn: async () => (await api.gskStatus()).loggedIn,
+      openModelSettings: hasModelSettings ? api.openModelSettings : undefined,
+    }),
+    [api, hasModelSettings],
+  )
+  const [draft, setDraft] = useState('')
+  const [history, setHistory] = useState<Message[]>([])
+  const [scope, setScope] = useState<'auto' | 'board' | 'none'>('auto')
+  const [waitingForLogin, setWaitingForLogin] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [receiving, setReceiving] = useState(false)
+  const [pendingPrompt, setPendingPrompt] = useState('')
+  const [error, setError] = useState('')
+  const [failed, setFailed] = useState<FailedRequest>()
+  const run = useRef<AbortController | null>(null)
+  const input = useRef<HTMLTextAreaElement | null>(null)
+  const scroll = useRef<HTMLDivElement | null>(null)
+  const selectionScope = selection.size > 0
+  const sendScope = scope === 'auto' ? (selectionScope ? 'selection' : 'board') : scope
+
+  const refreshStatus = useCallback(async () => {
+    try {
+      const result = await api.gskStatus()
+      if (result.loggedIn) setWaitingForLogin(false)
+      return result.loggedIn
+    } catch {
+      return undefined
+    }
+  }, [api])
+
+  useEffect(() => {
+    if (!open) return
+    void refreshStatus()
+    window.addEventListener('focus', refreshStatus)
+    const unsubscribe = api.onSettingsChanged(() => void refreshStatus())
+    return () => {
+      unsubscribe()
+      window.removeEventListener('focus', refreshStatus)
+    }
+  }, [api, open, refreshStatus])
+
+  useEffect(() => {
+    if (!open || !waitingForLogin) return
+    const poll = window.setInterval(() => void refreshStatus(), 1500)
+    const timeout = window.setTimeout(() => setWaitingForLogin(false), 180000)
+    return () => {
+      window.clearInterval(poll)
+      window.clearTimeout(timeout)
+    }
+  }, [open, waitingForLogin, refreshStatus])
+
+  useEffect(
+    () => () => {
+      const active = run.current
+      run.current = null
+      active?.abort()
+    },
+    [],
+  )
+  useEffect(() => {
+    if (open) input.current?.focus({ preventScroll: true })
+  }, [open])
+  useEffect(() => {
+    const body = scroll.current
+    if (open && body) body.scrollTop = body.scrollHeight
+  }, [open, receiving, history, pendingPrompt, failed])
+
+  async function login() {
+    setError('')
+    setWaitingForLogin(true)
+    try {
+      await api.gskLogin()
+    } catch {
+      setWaitingForLogin(false)
+      setError(t('aiSignInFailed'))
+    }
+  }
+
+  async function send(retry?: Request) {
+    const prompt = retry?.prompt ?? draft.trim().slice(0, 2000)
+    if (!prompt || run.current) return
+    const request = retry ?? {
+      prompt,
+      ...buildBoardRequest(board, selection, sendScope, prompt, history),
+    }
+    const controller = new AbortController()
+    run.current = controller
+    if (!retry) setDraft('')
+    setBusy(true)
+    setPendingPrompt(prompt)
+    setFailed(undefined)
+    setError('')
+    setReceiving(false)
+    const fail = (message: string, needsLogin = false) =>
+      setFailed({ ...request, error: message, needsLogin })
+    const signInMessage = t('aiSignedOut')
+    try {
+      const settings = await api.getSettings()
+      if (controller.signal.aborted) return
+      if (settings.provider === 'genspark' && (await refreshStatus()) === false) {
+        if (!controller.signal.aborted) fail(signInMessage, true)
+        return
+      }
+      if (controller.signal.aborted) return
+      const transport = createIpcTransport({
+        onStream: api.onStream,
+        start: api.stream,
+        cancel: (requestId) => void api.cancel(requestId).catch(() => {}),
+        getSettings: () => settings,
+        unknownErrorText: () => t('aiRequestFailed'),
+        timeoutErrorText: () => t('aiTimeout'),
+        creditsErrorText: () => t('aiCredits'),
+      })
+      const result = await streamText({
+        transport,
+        system: BOARD_SYSTEM_PROMPT,
+        user: request.user,
+        signal: controller.signal,
+        maxChars: 22000,
+        extract: (text) => ({ text }),
+        onProgress: () => setReceiving(true),
+      })
+      if (controller.signal.aborted) return
+      if (result.status !== 'complete') {
+        const stillSignedIn = settings.provider === 'genspark' ? await refreshStatus() : undefined
+        if (controller.signal.aborted) return
+        if (stillSignedIn === false) fail(signInMessage, true)
+        else fail(result.error ?? t('aiIncomplete'))
+        return
+      }
+      const reply = parseBoardReply(result.text)
+      setHistory((last) => [...last, { prompt, reply, ids: request.ids }])
+    } catch {
+      if (!controller.signal.aborted) fail(t('aiUnreadable'))
+    } finally {
+      if (run.current === controller) {
+        run.current = null
+        setBusy(false)
+        setPendingPrompt('')
+        setReceiving(false)
+        if (controller.signal.aborted && !retry) setDraft((current) => current || prompt)
+      }
+    }
+  }
+
+  function startDraft(text: string, useBoard = false) {
+    if (useBoard) setScope('auto')
+    setDraft(text)
+    input.current?.focus()
+  }
+
+  function resetChat() {
+    const active = run.current
+    run.current = null
+    active?.abort()
+    setBusy(false)
+    setPendingPrompt('')
+    setReceiving(false)
+    setHistory([])
+    setFailed(undefined)
+    setError('')
+    setDraft('')
+    input.current?.focus()
+  }
+
+  return (
+    <GensparkPanel
+      className="whiteboard-ai"
+      data-side={side}
+      hidden={!open}
+      title="Genspark"
+      aria-label="Genspark AI"
+      actions={
+        <>
+          <AiPanelSideButton lang={lang} onMove={api.setPanelSide} />
+          {(history.length > 0 || failed) && (
+            <button
+              className="ai-header-btn"
+              type="button"
+              title={t('aiNewChat')}
+              aria-label={t('aiNewChat')}
+              onClick={resetChat}
+            >
+              <IconNewChat size={16} />
+            </button>
+          )}
+          <button
+            className="ai-header-btn ai-panel-collapse"
+            type="button"
+            onClick={onClose}
+            aria-label={t('aiClosePanel')}
+            title={t('aiClosePanel')}
+          >
+            <IconSidebarCollapse size={15} />
+          </button>
+        </>
+      }
+    >
+      <GensparkChat ref={scroll}>
+        {history.length === 0 && !busy && !failed && (
+          <GensparkEmptyState
+            title={t('aiEmptyTitle')}
+            body={
+              <>
+                {t('aiEmptyHintTopic')}
+                <br />
+                {t('aiEmptyHintHelp')}
+              </>
+            }
+            prompts={[
+              {
+                label: t('aiPromptBrainstorm'),
+                onSelect: () => startDraft(t('aiPromptBrainstormDraft')),
+              },
+              {
+                label: t('aiPromptFlowchart'),
+                onSelect: () => startDraft(t('aiPromptFlowchartDraft')),
+              },
+              {
+                label: t('aiPromptSwimlane'),
+                onSelect: () => startDraft(t('aiPromptSwimlaneDraft')),
+              },
+              {
+                label: t('aiPromptOrgChart'),
+                onSelect: () => startDraft(t('aiPromptOrgChartDraft')),
+              },
+              {
+                label: t('aiPromptSummarize'),
+                onSelect: () => startDraft(t('aiPromptSummarizeDraft'), true),
+              },
+              {
+                label: t('aiPromptGroup'),
+                onSelect: () => startDraft(t('aiPromptGroupDraft'), true),
+              },
+            ]}
+          />
+        )}
+        {history.map((item, index) => (
+          <Fragment key={index}>
+            <div className="ai-msg ai-msg-user" dir="auto">
+              {item.prompt}
+            </div>
+            <div className="ai-msg ai-msg-assistant">
+              {item.reply.answer && <div dir="auto">{item.reply.answer}</div>}
+              {item.reply.groups.map((group, groupIndex) => (
+                <div className="whiteboard-ai-group" key={groupIndex} dir="auto">
+                  <strong>{group.title}</strong>
+                  <ul>
+                    {group.notes.map((note, noteIndex) => (
+                      <li key={noteIndex}>{note}</li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+              {summarizeOps(item.reply.ops ?? []).length > 0 && (
+                <div className="whiteboard-ai-ops" dir="auto">
+                  {summarizeOps(item.reply.ops ?? [])
+                    .map(({ op, count }) => t(OP_LABEL[op], { n: count }))
+                    .join(' · ')}
+                </div>
+              )}
+              {item.rejected && item.rejected.length > 0 && (
+                <div className="whiteboard-ai-rejected" role="status" dir="auto">
+                  {t('aiOpsRejected', { n: item.rejected.length })}
+                  <ul>
+                    {[...new Set(item.rejected.map((entry) => entry.reason))].map((reason) => (
+                      <li key={reason}>{t(WHY[reason])}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <button
+                className="whiteboard-ai-insert"
+                type="button"
+                disabled={item.inserted}
+                onClick={() => {
+                  const outcome = onInsert(item.reply, item.ids)
+                  if (outcome)
+                    setHistory((last) =>
+                      last.map((message, i) =>
+                        i === index
+                          ? { ...message, inserted: outcome.applied, rejected: outcome.rejected }
+                          : message,
+                      ),
+                    )
+                }}
+              >
+                <Icon name={item.inserted ? 'board' : 'add'} />
+                {item.reply.ops?.length
+                  ? t(item.inserted ? 'aiApplied' : 'aiApply')
+                  : t(item.inserted ? 'aiInserted' : 'aiInsert')}
+              </button>
+            </div>
+          </Fragment>
+        ))}
+        {busy && (
+          <>
+            <div className="ai-msg ai-msg-user" dir="auto">
+              {pendingPrompt}
+            </div>
+            <div className="ai-msg ai-msg-assistant" role="status">
+              <AiTypingIndicator label={receiving ? t('aiGenerating') : t('aiConnecting')} />
+            </div>
+          </>
+        )}
+        {failed && (
+          <>
+            <div className="ai-msg ai-msg-user" dir="auto">
+              {failed.prompt}
+            </div>
+            <div className="ai-msg ai-msg-assistant">
+              <div className="ai-msg-error" role="alert">
+                {failed.error}
+              </div>
+              {failed.needsLogin && (
+                <GensparkLoginButton disabled={waitingForLogin} onClick={() => void login()}>
+                  {waitingForLogin ? t('aiWaitingSignIn') : t('aiSignIn')}
+                </GensparkLoginButton>
+              )}
+              <div className="ai-msg-toolbar">
+                <button
+                  className="ai-msg-tool-btn"
+                  type="button"
+                  onClick={() => void send(failed)}
+                  title={t('aiRetry')}
+                  aria-label={t('aiRetry')}
+                >
+                  <GensparkRetryIcon />
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+        {error && (
+          <div className="ai-msg ai-msg-assistant ai-msg-error" role="alert">
+            {error}
+          </div>
+        )}
+      </GensparkChat>
+      <div className="ai-composer">
+        <GensparkComposer
+          value={draft}
+          busy={busy}
+          textareaRef={input}
+          placeholder={t('aiPlaceholder')}
+          ariaLabel={t('aiAsk')}
+          hintIdle={t('aiHintIdle')}
+          hintBusy={t('aiGenerating')}
+          sendLabel={t('aiSend')}
+          stopLabel={t('aiStop')}
+          onChange={(text) => setDraft(text.slice(0, 2000))}
+          onSend={() => void send()}
+          onStop={() => run.current?.abort()}
+          footerStart={
+            <>
+              <AiModelPicker bridge={modelBridge} lang={lang} />
+              <select
+                className="whiteboard-ai-context"
+                aria-label={t('aiScopeLabel')}
+                value={scope === 'auto' && !selectionScope ? 'board' : scope}
+                disabled={busy}
+                onChange={(event) => setScope(event.target.value as typeof scope)}
+              >
+                {selectionScope && (
+                  <option value="auto">{t('aiScopeSelection', { n: selection.size })}</option>
+                )}
+                <option value="board">{t('aiScopeBoard')}</option>
+                <option value="none">{t('aiScopeNone')}</option>
+              </select>
+            </>
+          }
+        />
+      </div>
+    </GensparkPanel>
+  )
+}

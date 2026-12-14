@@ -88,7 +88,7 @@ detalles y requisitos en [Download](#download).
 
 ## Demo
 
-Seis apps, un solo panel de IA, una búsqueda de archivos reordenada por
+Siete apps, un solo panel de IA, una búsqueda de archivos reordenada por
 TypeSafe Jev, un Ask AI que responde a partir de tus archivos marcados con
 estrella citando las fuentes, y una línea de comandos para tu agente de
 programación. Cada captura es la app real en macOS, con la IA impulsada por
@@ -297,6 +297,23 @@ mientras lo observas.
 Un `.doc` de Word 97–2003, un `.xls` de Excel o un `.ppt` de PowerPoint se abre como una copia convertida `.docx`, `.xlsx` o `.pptx` creada en tu equipo; el archivo original nunca se modifica. Se conservan imágenes, tablas, fórmulas, formatos de número, rellenos y diseño. Lo que cada formato conserva y lo que pierde está en [Los archivos antiguos y ODF se abren como copias convertidas](#legacy-and-odf-files-open-as-converted-copies).
 
 <img src="../assets/readme/legacy-formats-motion.webp" alt="Secuencia acelerada de GenOffice abriendo tres archivos de un informe anual ficticio de 2004: un .ppt de seis diapositivas que se recorre en Slides, un .doc con una imagen de portada y una tabla sombreada que se desplaza en Docs, y una tabla de ventas .xls con totales en Sheets; después, una diapositiva mostrada lado a lado, el .ppt original en PowerPoint junto a la presentación convertida en GenOffice" width="100%">
+
+### 12 · Pizarra — de una frase a un diagrama, y la IA lo sigue editando
+
+Describe un sistema, un proceso o un equipo y la IA lo dibuja en la pizarra como objetos que puedes mover y cambiar de estilo: diagramas de flujo, carriles, organigramas, mapas mentales, arquitecturas por capas y diagramas de secuencia. Vuelve a pedir y cambia colores, mueve, conecta o anota lo que ya está ahí. Los dibujos de Visio `.vsdx` se abren como objetos editables, se importan archivos de Mermaid, draw.io y Excalidraw, y la pizarra se exporta a PNG, SVG, PDF o Visio, o va directamente a una página de Docs o a una diapositiva de Slides.
+
+<img src="../assets/readme/whiteboard-ai-motion.webp" alt="Time-lapse de la pizarra de GenOffice: una frase en el panel de IA se convierte en un diagrama de arquitectura de una tienda en línea de cuatro capas; una segunda petición pone en naranja la ruta de pagos y añade una nota adhesiva; después el panel de exportación inserta la pizarra en una presentación nueva de Slides" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="../assets/readme/whiteboard-ai-edit.webp" alt="Pizarra de GenOffice: el diagrama de arquitectura con la ruta de pagos en naranja y una nota adhesiva, junto al panel de IA con los cambios aplicados"></td>
+<td width="50%"><img src="../assets/readme/whiteboard-into-slides.webp" alt="GenOffice Slides: una presentación nueva con la imagen del diagrama de la pizarra en la primera diapositiva"></td>
+</tr>
+<tr>
+<td><b>Edita pidiéndolo</b> — «Pon en naranja todo lo que esté en la ruta de pagos y añade una nota adhesiva junto al diagrama». La respuesta enumera lo que va a cambiar (<i>Edit 4 · Add 1</i>) y nada se mueve hasta que lo aplicas.</td>
+<td><b>De la pizarra a una presentación</b> — Export board → Insert into Slides coloca una imagen de la pizarra en una diapositiva. El mismo panel exporta PNG, SVG, PDF y Visio <code>.vsdx</code>.</td>
+</tr>
+</table>
 
 ## Por qué GenOffice
 

@@ -6,12 +6,13 @@ Chaque éditeur a ses propres combinaisons de touches, et seules quelques-unes f
 
 **Presque rien ici n’est global.** Les trois touches d’accès ci-dessous le sont ; tout ce qui suit appartient à l’application qui se trouve au premier plan, et change lorsque vous changez d’onglet.
 
-| Action                                                                   | macOS | Windows / Linux |
-| ------------------------------------------------------------------------ | ----- | --------------- |
-| Ouvrir le guide de l’utilisateur — fonctionne partout dans l’application | F1    | F1              |
-| Réduire / agrandir le ruban — tous les éditeurs                          | ⌥⌘R   | Ctrl+F1         |
-| Ruban compact — Docs seulement                                           | ⌥⌘K   | Ctrl+Alt+K      |
-| Ouvrir la feuille des raccourcis clavier — Word uniquement               | ⌘/    | Ctrl+/          |
+| Action                                                                   | macOS     | Windows / Linux           |
+| ------------------------------------------------------------------------ | --------- | ------------------------- |
+| Ouvrir le guide de l’utilisateur — fonctionne partout dans l’application | F1        | F1                        |
+| Réduire / agrandir le ruban — tous les éditeurs                          | ⌥⌘R       | Ctrl+F1                   |
+| Ruban compact — Docs seulement                                           | ⌥⌘K       | Ctrl+Alt+K                |
+| Ouvrir la feuille des raccourcis clavier — Word uniquement               | ⌘/        | Ctrl+/                    |
+| Onglet suivant / précédent — partout dans l'application                  | ⇧⌘] / ⇧⌘[ | Ctrl+Tab / Ctrl+Shift+Tab |
 
 - **F1 ouvre ce manuel**, pas la feuille des raccourcis. Cette touche appartient au menu de l’application : elle fonctionne donc aussi bien depuis Word, Sheets, Slides, PDF ou l’onglet Home.
 - **Le bouton du ruban est `Ctrl+F1`, ou `⌥⌘R` sur macOS.** Appuyer sur `F1` seul ne fait rien — F1 est le manuel, et la touche du ruban ne partage volontairement pas ce code. `Ctrl+F1` est acceptée sur macOS également, mais `⌥⌘R` est la touche qu’utilise Office pour Mac.
@@ -26,7 +27,7 @@ Chaque éditeur a ses propres combinaisons de touches, et seules quelques-unes f
 
 - La colonne macOS utilise les symboles habituels : `⌘` Commande, `⌥` Option, `⇧` Maj, `⌃` Contrôle.
 - La colonne Windows / Linux les écrit en toutes lettres : `Ctrl`, `Alt`, `Shift`.
-- Lorsque GenOffice a réellement besoin de touches différentes sur les deux plateformes, la table le montre. Les cas courants sont `⌃H` pour Rechercher et remplacer (sur macOS, `⌘H` est réservé à Masquer), `⌥⌘G` pour Aller à, et la touche de fermeture de Slides.
+- Lorsque GenOffice a réellement besoin de touches différentes sur les deux plateformes, la table le montre. Les cas courants sont `⌃H` pour Rechercher et remplacer (sur macOS, `⌘H` est réservé à Masquer) et `⌥⌘G` pour Aller à.
 - Une combinaison qui ne fonctionne qu’avec une sélection est écrite dans la colonne Action plutôt que de recevoir une colonne à elle, afin que chaque table reste large de trois colonnes.
 
 ## Word
@@ -384,18 +385,18 @@ Le raccourci de filtre d’Excel, Ctrl+Shift+L, ne fait rien sous Windows ni sou
 
 ### Fenêtre
 
-| Action                                                                | macOS       | Windows / Linux |
-| --------------------------------------------------------------------- | ----------- | --------------- |
-| Enregistrer le classeur                                               | ⌘S          | Ctrl+S          |
-| Enregistrer sous                                                      | ⇧⌘S         | Ctrl+Shift+S    |
-| Ouvrir un classeur                                                    | ⌘O          | Ctrl+O          |
-| Imprimer                                                              | ⌘P          | Ctrl+P          |
-| Fermer le classeur (macOS) / Quitter l’application (Windows et Linux) | ⌘W          | Ctrl+Q          |
-| Ouvrir le guide de l’utilisateur                                      | F1          | F1              |
-| Zoom avant                                                            | ⌘=          | Ctrl+=          |
-| Zoom à la molette                                                     | ⌘ + molette | Ctrl + molette  |
-| Afficher ou masquer les formules dans les cellules                    | ⌘`          | Ctrl+`          |
-| Agrandir ou réduire la barre de formule                               | ⌘⇧U         | Ctrl+Shift+U    |
+| Action                                             | macOS       | Windows / Linux  |
+| -------------------------------------------------- | ----------- | ---------------- |
+| Enregistrer le classeur                            | ⌘S          | Ctrl+S           |
+| Enregistrer sous                                   | ⇧⌘S         | Ctrl+Shift+S     |
+| Ouvrir un classeur                                 | ⌘O          | Ctrl+O           |
+| Imprimer                                           | ⌘P          | Ctrl+P           |
+| Fermer le classeur                                 | ⌘W          | Ctrl+W / Ctrl+F4 |
+| Ouvrir le guide de l’utilisateur                   | F1          | F1               |
+| Zoom avant                                         | ⌘=          | Ctrl+=           |
+| Zoom à la molette                                  | ⌘ + molette | Ctrl + molette   |
+| Afficher ou masquer les formules dans les cellules | ⌘`          | Ctrl+`           |
+| Agrandir ou réduire la barre de formule            | ⌘⇧U         | Ctrl+Shift+U     |
 
 ## Slides
 
@@ -403,18 +404,18 @@ GenOffice Slides est un éditeur de présentations de style PowerPoint. La plupa
 
 ### Fichier et application
 
-| Action                             | macOS | Windows / Linux |
-| ---------------------------------- | ----- | --------------- |
-| Enregistrer                        | ⌘S    | Ctrl+S          |
-| Enregistrer sous                   | ⇧⌘S   | Ctrl+Shift+S    |
-| Ouvrir                             | ⌘O    | Ctrl+O          |
-| Fermer l’onglet actuel             | ⌘W    | Ctrl+Q          |
-| Imprimer                           | ⌘P    | Ctrl+P          |
-| Annuler                            | ⌘Z    | Ctrl+Z          |
-| Rétablir                           | ⇧⌘Z   | Ctrl+Shift+Z    |
-| Rétablir (combinaison alternative) | ⌘Y    | Ctrl+Y          |
+| Action                             | macOS | Windows / Linux  |
+| ---------------------------------- | ----- | ---------------- |
+| Enregistrer                        | ⌘S    | Ctrl+S           |
+| Enregistrer sous                   | ⇧⌘S   | Ctrl+Shift+S     |
+| Ouvrir                             | ⌘O    | Ctrl+O           |
+| Fermer l’onglet actuel             | ⌘W    | Ctrl+W / Ctrl+F4 |
+| Imprimer                           | ⌘P    | Ctrl+P           |
+| Annuler                            | ⌘Z    | Ctrl+Z           |
+| Rétablir                           | ⇧⌘Z   | Ctrl+Shift+Z     |
+| Rétablir (combinaison alternative) | ⌘Y    | Ctrl+Y           |
 
-Fermer un onglet est le seul endroit où les deux plateformes se séparent complètement : `⌘W` sur macOS, et sous Windows et Linux Ctrl+Q, qui quitte toute l’application plutôt que l’onglet.
+⌘W sur macOS et Ctrl+W (ou Ctrl+F4) sous Windows et Linux ferment l'onglet, comme dans PowerPoint ; l'application reste ouverte.
 
 ### Édition
 

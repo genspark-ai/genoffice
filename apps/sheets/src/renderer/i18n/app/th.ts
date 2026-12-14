@@ -1576,7 +1576,7 @@ export const th = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'ตรวจการสะกดคำ',
   appSpellBtnDetail: 'ตรวจข้อความในชีต (F7)',
-  appSpellToggle: 'ตรวจการสะกด',
+  appSpellToggle: 'เปิดการตรวจการสะกด',
   appSpellToggleTip:
     'เปิดการตรวจการสะกดคำ (F7 และปุ่มในแท็บ Review) เมื่อปิด กล่องความคิดเห็นจะไม่แสดงเส้นใต้คลื่นอีกต่อไป',
   appSpellOn: 'เปิดการตรวจการสะกดคำแล้ว',

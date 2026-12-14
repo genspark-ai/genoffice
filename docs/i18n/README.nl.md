@@ -88,7 +88,7 @@ details en vereisten in [Download](#download).
 
 ## Demo
 
-Zes apps, één AI-paneel, een bestandszoekfunctie met herrangschikking door
+Zeven apps, één AI-paneel, een bestandszoekfunctie met herrangschikking door
 TypeSafe Jev, een Ask AI die vanuit je bestanden met een ster antwoordt, met
 bronnen, en een opdrachtregel voor je coding agent. Elke
 screenshot toont de echte app op macOS, met de AI aangestuurd vanuit de
@@ -297,6 +297,23 @@ editortabblad terwijl je toekijkt.
 Een Word 97–2003-bestand `.doc`, een Excel-bestand `.xls` of een PowerPoint-bestand `.ppt` opent als geconverteerde `.docx`-, `.xlsx`- of `.pptx`-kopie die op je eigen computer wordt gemaakt; het originele bestand wordt nooit gewijzigd. Afbeeldingen, tabellen, formules, getalnotaties, opvullingen en opmaak blijven behouden. Wat elk formaat behoudt en laat vallen, staat in [Oude formaten en ODF-bestanden openen als geconverteerde kopieën](#legacy-and-odf-files-open-as-converted-copies).
 
 <img src="../assets/readme/legacy-formats-motion.webp" alt="Timelapse van GenOffice dat de .ppt-, .doc- en .xls-bestanden van een fictief jaarverslag 2004 opent, daarna één dia in PowerPoint naast de geconverteerde presentatie in GenOffice" width="100%">
+
+### 12 · Whiteboard — van één zin naar een diagram, en de AI blijft het bewerken
+
+Beschrijf een systeem, een proces of een team en de AI tekent het op het bord als objecten die je kunt verplaatsen en opmaken: stroomdiagrammen, swimlanes, organogrammen, mindmaps, gelaagde architecturen en sequentiediagrammen. Vraag het opnieuw en de AI kleurt, verplaatst, verbindt of annoteert wat er al staat. Visio-tekeningen (`.vsdx`) openen als bewerkbare objecten, Mermaid-, draw.io- en Excalidraw-bestanden kun je importeren, en een bord exporteer je naar PNG, SVG, PDF of Visio — of zet je direct op een Docs-pagina of een Slides-dia.
+
+<img src="../assets/readme/whiteboard-ai-motion.webp" alt="Timelapse van het GenOffice-whiteboard: één zin in het AI-paneel wordt een architectuurdiagram van een webwinkel in vier lagen; een tweede verzoek kleurt het betaalpad oranje en voegt een plaknotitie toe; daarna voegt het exportpaneel het bord in een nieuwe Slides-presentatie in" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="../assets/readme/whiteboard-ai-edit.webp" alt="GenOffice-whiteboard: het architectuurdiagram met het betaalpad in oranje en een plaknotitie, naast het AI-paneel met de toegepaste wijzigingen"></td>
+<td width="50%"><img src="../assets/readme/whiteboard-into-slides.webp" alt="GenOffice Slides: een nieuwe presentatie met de afbeelding van het whiteboarddiagram op de eerste dia"></td>
+</tr>
+<tr>
+<td><b>Bewerken door te vragen</b> — “Maak alles op het betaalpad oranje en voeg een plaknotitie toe naast het diagram.” Het antwoord somt op wat er verandert (<i>Edit 4 · Add 1</i>) en er beweegt niets tot je het toepast.</td>
+<td><b>Van het bord naar een presentatie</b> — Export board → Insert into Slides zet een afbeelding van het bord op een dia. Hetzelfde paneel exporteert PNG, SVG, PDF en Visio <code>.vsdx</code>.</td>
+</tr>
+</table>
 
 ## Waarom GenOffice
 

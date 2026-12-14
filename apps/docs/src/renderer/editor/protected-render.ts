@@ -73,6 +73,8 @@ import {
 } from './text-effects'
 import { t } from '../i18n/locale'
 import {
+  effectiveCellBorders,
+  effectiveCellFill,
   lumHex,
   type ChartDisplay,
   type FieldDisplay,
@@ -3019,6 +3021,9 @@ export function renderTableSpec(model: TableModel, nested = false): DomSpec {
         }
       }
       const collapsedBw = collapsedCellBw(row, ci)
+      // the cell's own shading and lines over its table style's
+      const fill = effectiveCellFill(cell)
+      const lines = effectiveCellBorders(cell)
       const style = [
         // gridBefore/gridAfter placeholder: bare grid space, never bordered/filled
         cell.gridGap ? 'border:none;background:none' : '',
@@ -3027,7 +3032,7 @@ export function renderTableSpec(model: TableModel, nested = false): DomSpec {
         // authored colors stay the declarations; --dk-* twins feed the dark page (dark-page.ts)
         cell.styleColor ? `color:#${cell.styleColor};${dkColor(cell.styleColor)}` : '',
         cell.styleBold ? 'font-weight:600' : '',
-        cell.fill ? `background-color:#${cell.fill};${dkBackground(`#${cell.fill}`)}` : '',
+        fill ? `background-color:#${fill};${dkBackground(`#${fill}`)}` : '',
         cell.align ? `text-align:${cell.align}` : '',
         cell.vAlign && cell.vAlign !== 'top'
           ? `vertical-align:${cell.vAlign === 'center' ? 'middle' : 'bottom'}`
@@ -3035,22 +3040,22 @@ export function renderTableSpec(model: TableModel, nested = false): DomSpec {
         // w:tcBorders — nested/read-only tables get no default gridlines, so
         // per-cell borders are the only line source for style-less documents
         ...(['top', 'left', 'bottom', 'right'] as const).map((side) => {
-          const v = borderLineCss(cell.borders?.[side])
+          const v = borderLineCss(lines?.[side])
           const collapsed =
             side === 'left' ? collapsedBw?.l : side === 'right' ? collapsedBw?.r : undefined
           const bw =
             side === 'left' || side === 'right'
-              ? (collapsed ?? borderWidthPx(cell.borders?.[side]))
+              ? (collapsed ?? borderWidthPx(lines?.[side]))
               : undefined
           if (!v) return collapsed !== undefined ? `--cell-bw-${DK_SIDE[side]}:${collapsed}px` : ''
           const css = `border-${side}:${v};${dkBorder(DK_SIDE[side], v)}`
           return side === 'left' || side === 'right'
             ? `${css};--cell-bw-${DK_SIDE[side]}:${bw}px`
-            : `${css};${bdDeltaCss(side, cell.borders?.[side])}`
+            : `${css};${bdDeltaCss(side, lines?.[side])}`
         }),
         (() => {
           const layers = (['tl2br', 'tr2bl'] as const)
-            .map((d) => cellDiagonalCss(cell.borders?.[d], d))
+            .map((d) => cellDiagonalCss(lines?.[d], d))
             .filter((v): v is string => v !== null)
             .join(',')
           return layers ? `background-image:${layers};${dkBackgroundImage(layers)}` : ''
@@ -3066,7 +3071,7 @@ export function renderTableSpec(model: TableModel, nested = false): DomSpec {
       const tdAttrs: Record<string, string> = {}
       if (style) tdAttrs.style = style
       {
-        const ink = fillInk(cell.fill)
+        const ink = fillInk(fill)
         if (ink) tdAttrs['data-ink'] = ink
       }
       // not in-flow evidence for the .cell-vert switch (same as tableCellHtml)
@@ -3144,7 +3149,7 @@ export function renderTableSpec(model: TableModel, nested = false): DomSpec {
       trStyles.push(
         rowHeightCss(
           rh,
-          inFlow.map((cell) => cell.borders),
+          inFlow.map((cell) => effectiveCellBorders(cell)),
           inFlow.map((cell) => cell.cellMarTwips),
           model.rowHeightRules?.[ri] ?? null,
         ),

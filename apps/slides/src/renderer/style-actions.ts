@@ -14,7 +14,9 @@ import type {
   EditStrokeOp,
   EditTableStyleOp,
   GradientFillSpec,
+  SchemeFillSpec,
 } from '../shared/ipc'
+import type { ThemeColorPick } from '@genoffice/ui'
 import type { FontSizeStep } from '@genoffice/pptx-ops/font-size'
 import type { ActionCtx } from './action-context'
 import { FIT_WIDTH } from './app-constants'
@@ -169,7 +171,7 @@ export function onTextToggle(
 }
 
 // Change font color directly on a selected element (editing mode goes through execCommand on the selection)
-export function onElementTextColor(ctx: ActionCtx, hex: string): void {
+export function onElementTextColor(ctx: ActionCtx, hex: string, theme?: ThemeColorPick): void {
   if (!ctx.selectedIds.length) return
   const groupId = ctx.groupIdOf(ctx.selectedIds[0]!)
   const cells = targetCellRefs(ctx)
@@ -177,7 +179,7 @@ export function onElementTextColor(ctx: ActionCtx, hex: string): void {
     .setElementFont({
       slideIndex: ctx.current,
       ...fontTargets(ctx),
-      color: hex,
+      ...(theme ? { colorScheme: theme } : { color: hex }),
       ...(groupId ? { groupId } : {}),
       ...(cells ? { cells } : {}),
     })
@@ -299,7 +301,7 @@ export function onParagraphFormat(ctx: ActionCtx, patch: ParagraphFormatPatch): 
 export async function onFill(
   ctx: ActionCtx,
   sourceId: string,
-  fill: string | GradientFillSpec,
+  fill: string | GradientFillSpec | SchemeFillSpec,
 ): Promise<void> {
   const groupId = ctx.groupIdOf(sourceId)
   const updated = await window.slidesApi.editFill({

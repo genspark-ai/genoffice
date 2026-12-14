@@ -28,7 +28,9 @@ import { rangeSlot } from '../dom-range'
 import { PHASED_CONTENT_SETTLED_EVENT, isPhasedContentPending } from '../phased-content'
 import { DOC_CSS_COMMITTED_EVENT, WRAP_WIDTHS_COMMITTED_EVENT } from './cjk-punct-shrink'
 import { appendsAtEnd, touchedTopLevelBlocks } from './touched-blocks'
+import { SettledParagraphCache, noteFloatTransaction, structureGeneration } from './settled-measure'
 import { blockDecorationPlugin } from './local-edit'
+import { pageGapPositions } from './pagination-gaps'
 
 const alignRange = rangeSlot()
 
@@ -389,7 +391,9 @@ export function resolveTabTarget(input: TabTargetInput): TabTarget {
   // no flush-right pin inside the hanging area: Word wraps the first-line
   // text on to the left indent rather than stranding the label
   const overflow = target + segWidth - (paraW - 1)
-  if (val === 'left' && target > paraW - 1 && input.restBlank)
+  // a custom stop set on the edge itself is reached on the line; a default one there wraps
+  const onEdge = !!next && target <= paraW + 0.5
+  if (val === 'left' && target > paraW - 1 && input.restBlank && !onEdge)
     return {
       target,
       start: target,
@@ -588,6 +592,25 @@ const MEASURE_SIGS_MAX = 8
 /** times the tab measurer gave up converging (read by the pagination debug snapshot) */
 export const tabLayoutDiag = { freezes: 0 }
 
+/**
+ * Per paragraph (document order), the page gaps standing inside its text as
+ * offsets from its start: tabs are measured with those gaps in place, and a
+ * pagination pass moves them without touching the document.
+ */
+export function gapsInsideParagraphs(
+  gapAt: readonly number[],
+  paras: ReadonlyArray<{ pos: number; node: { nodeSize: number } }>,
+): string[] {
+  let g = 0
+  return paras.map((para) => {
+    const end = para.pos + para.node.nodeSize
+    while (g < gapAt.length && gapAt[g] <= para.pos) g++
+    let sig = ''
+    for (; g < gapAt.length && gapAt[g] < end; g++) sig += `${gapAt[g] - para.pos},`
+    return sig
+  })
+}
+
 class TabLayoutView {
   private lastSig = ''
   private seenSigs = new Set<string>()
@@ -598,6 +621,15 @@ class TabLayoutView {
   private lastDomWidth = -1
   /** tab paragraph heights before the last decoration dispatch */
   private heightsBefore = new Map<number, number>()
+  /** only what an edit inside one paragraph touched is measured, until a layout input changes */
+  private afterTyping = false
+  private structureSeen = -1
+  private results = new SettledParagraphCache<MeasuredTab[]>(
+    (r, d) => r.map((t) => ({ ...t, pos: t.pos + d })),
+    undefined,
+    false,
+  )
+  private gapsMeasured = new WeakMap<ProseMirrorNode, string>()
   /** toc entries already sized, keyed by element; the gap they were given */
   private tocGaps = new WeakMap<HTMLElement, string>()
   // font swaps change text metrics, which shifts every tab's start x
@@ -635,15 +667,27 @@ class TabLayoutView {
     }
   }
 
-  /** external layout input changed: start a fresh convergence run */
+  /** external layout input changed: every paragraph is measured again */
   private invalidate() {
+    this.afterTyping = false
+    this.results.clear()
+    this.restartConvergence()
+  }
+
+  private restartConvergence() {
     this.seenSigs.clear()
     this.frozen = false
   }
 
   update(view: EditorView, prevState: EditorState) {
     if (view.state.doc !== prevState.doc) {
-      this.invalidate()
+      // typing inside one paragraph leaves every other paragraph its node, its
+      // width and so its tabs; any other edit can move the tabs of paragraphs it
+      // did not replace (a list renumbered, a column resized)
+      if (structureGeneration() === this.structureSeen) {
+        this.afterTyping = true
+        this.restartConvergence()
+      } else this.invalidate()
     } else if (
       // selection-only transactions change neither the doc nor tab layout; the
       // plugin-state check keeps the measure→decorate→re-measure convergence alive
@@ -716,31 +760,47 @@ class TabLayoutView {
       return false
     })
 
+    gapsInsideParagraphs(pageGapPositions(view.state), paras).forEach((gaps, i) => {
+      const { node } = paras[i]
+      if ((this.gapsMeasured.get(node) ?? '') !== gaps) this.results.forget(node)
+      if (gaps) this.gapsMeasured.set(node, gaps)
+      else this.gapsMeasured.delete(node)
+    })
+    this.structureSeen = structureGeneration()
     this.heightsBefore = new Map()
-    for (const para of paras) {
-      const h = this.paraHeight(para.pos)
-      if (h !== null) this.heightsBefore.set(para.pos, h)
-    }
-
     const paraRanges: Array<{ from: number; to: number }> = []
     const tabs: MeasuredTab[] = []
     let measurable = false
-    // Chromium lays tabs out in left-aligned space and only then justifies the
-    // line (Word order too), so justified paragraphs are measured with their
-    // justification suspended: the stretched spaces would otherwise inflate
-    // every later tab's x and segment width and feed back into the targets
-    if (paras.length > 0) view.dom.classList.add('doc-tabs-measuring')
+    let suspended = false
+    let measuredAll: Array<MeasuredTab[] | null>
     try {
-      for (const para of paras) {
-        const measured = this.measureParagraph(para.node, para.pos)
-        if (!measured) continue
-        measurable = true
-        paraRanges.push({ from: para.pos, to: para.pos + para.node.nodeSize })
-        tabs.push(...measured)
-      }
+      measuredAll = this.results.measureAll(
+        view,
+        paras,
+        (para) => {
+          // Chromium lays tabs out in left-aligned space and only then justifies the
+          // line (Word order too), so justified paragraphs are measured with their
+          // justification suspended: the stretched spaces would otherwise inflate
+          // every later tab's x and segment width and feed back into the targets
+          if (!suspended) view.dom.classList.add('doc-tabs-measuring')
+          suspended = true
+          // only a paragraph measured anew can be given other decorations
+          const h = this.paraHeight(para.pos)
+          if (h !== null) this.heightsBefore.set(para.pos, h)
+          return this.measureParagraph(para.node, para.pos)
+        },
+        this.afterTyping,
+      )
     } finally {
-      view.dom.classList.remove('doc-tabs-measuring')
+      if (suspended) view.dom.classList.remove('doc-tabs-measuring')
     }
+    paras.forEach((para, i) => {
+      const measured = measuredAll[i]
+      if (!measured) return
+      measurable = true
+      paraRanges.push({ from: para.pos, to: para.pos + para.node.nodeSize })
+      tabs.push(...measured)
+    })
 
     if (paras.length > 0 && !measurable) {
       this.scheduleRetry()
@@ -748,8 +808,15 @@ class TabLayoutView {
     }
     this.retries = 0
 
-    const sig = JSON.stringify([paraRanges, tabs])
-    if (sig === this.lastSig) return
+    // positions are left out: the decorations in place move with the text, so
+    // typing ahead of a tab paragraph changes nothing there is to dispatch
+    const sig = JSON.stringify(
+      paras.map((para, i) => measuredAll[i]?.map((t) => ({ ...t, pos: t.pos - para.pos })) ?? null),
+    )
+    const old = tabStopPluginKey.getState(view.state)
+    // the same result over decorations a replaced range took with it is not in place
+    const inPlace = (old?.find().length ?? 0) === paraRanges.length + tabs.length
+    if (sig === this.lastSig && inPlace) return
     if (this.frozen) return
     if (this.seenSigs.has(sig) || this.seenSigs.size >= MEASURE_SIGS_MAX) {
       // oscillation: keep the current decorations until an edit/resize/font
@@ -762,7 +829,6 @@ class TabLayoutView {
     this.seenSigs.add(sig)
     this.lastSig = sig
 
-    const old = tabStopPluginKey.getState(view.state)
     if (tabs.length === 0 && paraRanges.length === 0 && (!old || old === DecorationSet.empty))
       return
 
@@ -1156,6 +1222,7 @@ export const TabStopExtension = Extension.create({
         state: {
           init: () => DecorationSet.empty,
           apply(tr, old) {
+            noteFloatTransaction(tr)
             const meta = tr.getMeta(tabStopPluginKey) as Decoration[] | undefined
             if (meta) return DecorationSet.create(tr.doc, meta)
             return old.map(tr.mapping, tr.doc)

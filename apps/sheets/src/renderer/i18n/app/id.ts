@@ -1622,7 +1622,7 @@ export const id = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Ejaan',
   appSpellBtnDetail: 'Periksa teks lembar (F7)',
-  appSpellToggle: 'Periksa ejaan',
+  appSpellToggle: 'Aktifkan ejaan',
   appSpellToggleTip:
     'Mengaktifkan pemeriksaan ejaan (F7 dan tombol Tinjau); saat nonaktif, kotak komentar tidak lagi menampilkan garis bergelombang',
   appSpellOn: 'Pemeriksaan ejaan diaktifkan.',

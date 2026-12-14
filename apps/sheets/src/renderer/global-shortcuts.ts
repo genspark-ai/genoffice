@@ -148,6 +148,13 @@ const BINDINGS: readonly Binding[] = [
     gate: 'sheet',
     action: command('filter-toggle'),
   },
+  // Excel for Mac's second Replace key beside ⌃H (Univer's): ⇧⌘H
+  {
+    code: 'KeyH',
+    chord: { cmdMac: true, shift: true },
+    gate: 'sheet',
+    action: command('replace'),
+  },
   // AutoSum beyond the mac-only ⇧⌘T: Ctrl+Shift+T on Windows/Linux, where
   // Univer's own QuickSum already owns Alt+=. The filter's Ctrl/⌘+Shift+L is
   // Univer's own SmartToggleFilterShortcut, so no row here for it.

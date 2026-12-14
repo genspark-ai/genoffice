@@ -2721,3 +2721,69 @@ describe('AgentLoop usage', () => {
     expect(onDone.mock.calls[1][0].usage).toEqual({ inputTokens: 100, outputTokens: 10 })
   })
 })
+
+// genspark-ai/genoffice#3161: a scoped request ("Selection only") leaves the conversation out
+describe('isolated runs', () => {
+  /** transport recording every request's messages */
+  function recordingTransport(script: Array<(cb: AgentStreamCallbacks) => void>) {
+    const sent: AgentMessage[][] = []
+    let turn = 0
+    const transport: AgentTransport = {
+      stream(request, cb) {
+        sent.push(request.messages.map((m) => ({ ...m })))
+        const step = script[turn++]
+        if (step) queueMicrotask(() => step(cb))
+        return { cancel: () => queueMicrotask(() => cb.onDone()) }
+      },
+    }
+    return { transport, sent }
+  }
+
+  const answer = (text: string) => (cb: AgentStreamCallbacks) => {
+    cb.onDelta(text)
+    cb.onDone()
+  }
+
+  it('sends only its own message and tool turns, and keeps the history', async () => {
+    const { transport, sent } = recordingTransport([
+      answer('first answer'),
+      (cb) => {
+        cb.onToolCall({ id: 't1', name: 'do_thing', input: {} })
+        cb.onDone()
+      },
+      answer('scoped answer'),
+      answer('third answer'),
+    ])
+    const loop = new AgentLoop({ transport, skill: makeSkill() })
+    loop.run('first')
+    await flush()
+    loop.run('scoped', undefined, { isolated: true })
+    await flush()
+    await flush()
+    // both requests of the isolated run start at its own user message
+    expect(sent[1]!.map((m) => m.role)).toEqual(['user'])
+    expect(sent[1]![0]).toEqual({ role: 'user', text: 'scoped\n\nCTX' })
+    expect(sent[2]!.map((m) => m.role)).toEqual(['user', 'assistant', 'tool'])
+    expect(sent[2]![0]).toEqual({ role: 'user', text: 'scoped\n\nCTX' })
+    // the conversation is kept: the next ordinary run sends all of it
+    loop.run('third')
+    await flush()
+    expect(sent[3]!.filter((m) => m.role === 'user').map((m) => m.text.split('\n')[0])).toEqual([
+      'first',
+      'scoped',
+      'third',
+    ])
+  })
+
+  it('does not point at earlier snapshots it does not send', async () => {
+    const { transport, sent } = recordingTransport([answer('a'), answer('b')])
+    let now = 1_000_000
+    const loop = new AgentLoop({ transport, skill: makeSkill(), now: () => now })
+    loop.run('first')
+    await flush()
+    now += 60_000 // cache still warm: the first snapshot stays in history
+    loop.run('scoped', undefined, { isolated: true })
+    await flush()
+    expect(sent[1]).toEqual([{ role: 'user', text: 'scoped\n\nCTX' }])
+  })
+})

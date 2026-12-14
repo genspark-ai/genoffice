@@ -606,6 +606,39 @@ export function widthPassGate(
   return true
 }
 
+/** what decides a block's line breaks among the widths a pass applies, by block */
+export function wrapKeys(
+  widthSpecs: ColumnBlockPlacement[],
+  charSpecs: ColumnBlockPlacement[],
+): Map<HTMLElement, string> {
+  const keys = new Map<HTMLElement, string>()
+  const add = (el: HTMLElement, key: string) => keys.set(el, `${keys.get(el) ?? ''};${key}`)
+  for (const s of widthSpecs)
+    add(
+      s.el,
+      s.sectionPageStart
+        ? 'clear'
+        : `${Math.round(s.widthPx ?? -1)}:${Math.round(s.contentWPx ?? -1)}${s.split ? `|${Math.round(s.split.heightPx)}/${Math.round(s.split.insetPx)}` : ''}`,
+    )
+  for (const s of charSpecs)
+    add(
+      s.el,
+      `c${s.charSpacePt ?? ''}/${s.charSpaceSbPt ?? ''}/${s.charCellPt ?? ''}/${s.rightIndentPt ?? ''}`,
+    )
+  return keys
+}
+
+/** the blocks that wrap at other widths than the pass before gave them, or lost theirs */
+export function changedWrapBlocks(
+  before: ReadonlyMap<HTMLElement, string>,
+  now: ReadonlyMap<HTMLElement, string>,
+): HTMLElement[] {
+  const changed: HTMLElement[] = []
+  for (const [el, key] of now) if (before.get(el) !== key) changed.push(el)
+  for (const el of before.keys()) if (!now.has(el) && el.isConnected) changed.push(el)
+  return changed
+}
+
 const isTableBlock = (el: HTMLElement) =>
   el.tagName === 'TABLE' || el.getAttribute('data-doc-protected') === 'table'
 

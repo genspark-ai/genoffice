@@ -1,6 +1,10 @@
 import type { RenderNode } from '@genoffice/pptx-render'
 import { describe, expect, it } from 'vitest'
-import { dblClickActionFor, type DblClickContext } from '../src/renderer/dblclick-action'
+import {
+  dblClickActionFor,
+  viewablePicture,
+  type DblClickContext,
+} from '../src/renderer/dblclick-action'
 
 const node = (n: object) => n as unknown as RenderNode
 const topLevel: DblClickContext = {
@@ -133,5 +137,21 @@ describe('slides double-click action', () => {
 
   it('does nothing for nodes without a contextual tab', () => {
     expect(dblClickActionFor(node({ type: 'placeholder-chip' }), topLevel)).toBeNull()
+  })
+})
+
+describe('pictures the viewer can show', () => {
+  it('takes a picture with image data, not a media poster frame or an empty picture', () => {
+    const dataUrl = 'data:image/png;base64,AAAA'
+    expect(viewablePicture(node({ type: 'picture', sourceId: 'p1', dataUrl }))).toEqual({
+      sourceId: 'p1',
+      dataUrl,
+    })
+    expect(
+      viewablePicture(node({ type: 'picture', sourceId: 'v1', dataUrl, media: 'video' })),
+    ).toBeNull()
+    expect(viewablePicture(node({ type: 'picture', sourceId: 'p2' }))).toBeNull()
+    expect(viewablePicture(node({ type: 'shape', sourceId: 's1', dataUrl }))).toBeNull()
+    expect(viewablePicture(undefined)).toBeNull()
   })
 })

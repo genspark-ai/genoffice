@@ -1636,7 +1636,7 @@ export const ko = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: '맞춤법 검사',
   appSpellBtnDetail: '시트 텍스트 검사 (F7)',
-  appSpellToggle: '맞춤법 검사',
+  appSpellToggle: '맞춤법 검사 사용',
   appSpellToggleTip:
     '맞춤법 검사(F7 및 Review 버튼)를 켭니다. 끄면 댓글 입력란에 맞춤법 물결표가 표시되지 않습니다',
   appSpellOn: '맞춤법 검사를 켰습니다.',

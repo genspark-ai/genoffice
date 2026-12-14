@@ -32,6 +32,7 @@ import { encloseMarkClass, eqLayoutText } from './eq-layout'
 import { StreamingTailGuardExtension } from './streaming-tail-guard'
 import { SectionEditGuardExtension } from './section-edit-guard'
 import { PermRegionsExtension } from './perm-regions'
+import { AiScopeGuardExtension } from './ai-scope-guard'
 import { wrapGroupCss, type WrapPicture } from './wrap-group'
 import { linkMarkPairing } from './link-mark-pairing'
 import type { ChainedCommands, RawCommands } from '@tiptap/core'
@@ -50,7 +51,7 @@ import {
   type Transaction,
 } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import { appendsAtEnd, touchedTopLevelBlocks } from './touched-blocks'
+import { appendsAtEnd, HeldBlocks, touchedTopLevelBlocks } from './touched-blocks'
 import { containsNode, localEditBlocks, touchedNeedsRecompute } from './local-edit'
 import { BalloonMarkersExtension } from './balloon-markers'
 import { installProseMirrorPerf } from './prosemirror-perf'
@@ -311,6 +312,7 @@ import { TableFormulaExtension } from './table-formula'
 import { MergePreviewExtension } from './merge-preview'
 import { FormattingMarksExtension } from './formatting-marks'
 import { TableBorderPainterExtension } from './table-border-painter'
+import { TableStyleLayerExtension } from './table-style-apply'
 import { AiQueueAnchorsExtension } from './ai-queue-anchors'
 import { CheckboxToggleExtension } from './checkbox-toggle'
 import { DoubleClickWordExtension } from './dblclick-word'
@@ -484,6 +486,8 @@ const anchorAttrs = {
   dropCap: { default: null as string | null },
   /** positioned frame: JSON ParaFrame (w:framePr with a width) */
   frame: { default: null as string | null },
+  /** left | right: the side the body text takes beside a frame placed by w:x (display-only) */
+  frameTextSide: { default: null as string | null },
   /** w:pPr w:textDirection: tbRl | tbRlV | btLr (rendered inside frames) */
   textDirection: { default: null as string | null },
   /** SDT shell: JSON SdtShell (alias, tag, controlType, openXml, closeXml) */
@@ -1231,6 +1235,31 @@ export const DocInlineImage = Node.create({
       const dom = document.createElement('span')
       dom.className = INLINE_PIC_CLASS
       dom.appendChild(img)
+      // the picture height for an exact line, which keeps it out of the line box
+      // (styles.css .doc-lh-exact): only an upright picture resting on the
+      // baseline; a turned, raised or lowered one keeps its line box. A picture
+      // with no declared height takes its laid-out height once it has loaded
+      let current = node
+      const syncHeight = () => {
+        const a = current.attrs
+        const flat = !Number(a.rotDeg) && !Number(a.baselineShiftPt) && !a.lineCenterV
+        const h = !flat
+          ? ''
+          : img.offsetHeight > 0
+            ? `${img.offsetHeight}px`
+            : img.style.height.endsWith('px')
+              ? img.style.height
+              : ''
+        if (h) dom.style.setProperty('--doc-pic-h', h)
+        else dom.style.removeProperty('--doc-pic-h')
+      }
+      syncHeight()
+      // a picture that finished loading before the view was attached has no
+      // laid-out height yet: read it on the next frame
+      img.addEventListener('load', () => {
+        if (img.isConnected) syncHeight()
+        else requestAnimationFrame(syncHeight)
+      })
       for (const spec of imageSelectionControlsSpec())
         dom.appendChild(DOMSerializer.renderSpec(document, spec as never).dom)
       return {
@@ -1241,6 +1270,8 @@ export const DocInlineImage = Node.create({
           if (fresh.tagName !== 'IMG') return false
           img.className = fresh.className
           img.setAttribute('style', fresh.getAttribute('style') ?? '')
+          current = n
+          syncHeight()
           if (img.getAttribute('src') !== fresh.getAttribute('src'))
             img.setAttribute('src', fresh.getAttribute('src') ?? '')
           return true
@@ -2157,9 +2188,20 @@ function updateLineFactorDecos(
   const touched = touchedTopLevelBlocks(tr)
   if (!touched) return lineFactorDecos(doc, eaOf, asciiOf)
   // streamed tail chunks: mapping the whole set walked every decoration per chunk
-  let set = appendsAtEnd(tr) ? old : old.map(tr.mapping, doc)
+  const set = appendsAtEnd(tr) ? old : old.map(tr.mapping, doc)
+  return refreshLineFactorBlocks(set, doc, touched, eaOf, asciiOf)
+}
+
+function refreshLineFactorBlocks(
+  mapped: DecorationSet,
+  doc: PmNode,
+  offsets: Set<number>,
+  eaOf: EaFamilyOf,
+  asciiOf: AsciiFamilyOf,
+): DecorationSet {
+  let set = mapped
   const decos: Decoration[] = []
-  for (const offset of touched) {
+  for (const offset of offsets) {
     const node = doc.nodeAt(offset)
     if (!node) continue
     const end = offset + node.nodeSize
@@ -2281,6 +2323,7 @@ export const LineFactorExtension = Extension.create({
     const getStorage = () => editor?.storage?.listNumbering as ListNumberingStorage | undefined
     const eaOf: EaFamilyOf = eaFamilyResolver(getStorage)
     const asciiOf = asciiFamilyResolver(getStorage)
+    const held = new HeldBlocks()
     styleFirstLineIndent = (styleId, body) => {
       const st = getStorage()
       const own = styleId ? st?.styles?.get(styleId)?.display?.indentFirstLineTwips : undefined
@@ -2297,12 +2340,20 @@ export const LineFactorExtension = Extension.create({
         state: {
           init: (_config, state) => lineFactorDecos(state.doc, eaOf, asciiOf),
           apply: (tr, old) => {
-            if (tr.getMeta(key)) return lineFactorDecos(tr.doc, eaOf, asciiOf)
+            if (tr.getMeta(key)) {
+              const owed = tr.docChanged ? null : held.take(old, tr.doc)
+              return owed
+                ? refreshLineFactorBlocks(old, tr.doc, owed, eaOf, asciiOf)
+                : lineFactorDecos(tr.doc, eaOf, asciiOf)
+            }
             if (!tr.docChanged) return old
             // inserting pad widgets next to an active IME composition aborts it;
-            // keep the old set mapped and refresh on compositionend
-            if (editor?.view?.composing) return old.map(tr.mapping, tr.doc)
-            return updateLineFactorDecos(old, tr, eaOf, asciiOf)
+            // keep the old set mapped and refresh those blocks on compositionend
+            const composing = !!editor?.view?.composing
+            const next = composing
+              ? old.map(tr.mapping, tr.doc)
+              : updateLineFactorDecos(old, tr, eaOf, asciiOf)
+            return held.carry(old, next, tr, composing)
           },
         },
         props: {
@@ -2556,7 +2607,13 @@ const STRAY_LINE_PROPS = new Set([
   '--doc-grid-pitch',
   'font-size',
 ])
-const STRAY_LINE_CLASSES = new Set(['doc-lh-fixed', 'doc-nosnap', 'sp-auto-b', 'sp-auto-a'])
+const STRAY_LINE_CLASSES = new Set([
+  'doc-lh-fixed',
+  'doc-lh-exact',
+  'doc-nosnap',
+  'sp-auto-b',
+  'sp-auto-a',
+])
 
 function strayLineCss(spec: DomSpec, strayAttrs: Record<string, string>): string {
   const attrs = spec[1] as Record<string, string>
@@ -3123,6 +3180,11 @@ const tableCellAttrs = {
   rowspan: { default: 1 },
   colwidth: { default: null as number[] | null },
   fill: { default: null as string | null },
+  /** the table style's shading and lines for this cell under the table's w:tblLook
+   *  (display only, never saved: Word writes the style, not the cells). The
+   *  cell's own fill / borders draw over them */
+  styleFill: { default: null as string | null },
+  styleBorders: { default: null as Record<string, unknown> | null },
   color: { default: null as string | null },
   bold: { default: false },
   align: { default: null as string | null },
@@ -3227,6 +3289,14 @@ export function rowHeightCss(
   return `height:calc(${fixed})`
 }
 
+/** the lines a cell shows: its own on each side, else its table style's (display only) */
+export function cellLines(node: PmNode): Record<string, unknown> | null {
+  const own = node.attrs.borders as Record<string, unknown> | null
+  const style = node.attrs.styleBorders as Record<string, unknown> | null
+  if (!style) return own
+  return own ? { ...style, ...own } : style
+}
+
 function tableCellHtml(node: PmNode): Record<string, string> {
   const attrs: Record<string, string> = {}
   // gap placeholders never save back as w:tc, so typed text would vanish — keep
@@ -3238,10 +3308,13 @@ function tableCellHtml(node: PmNode): Record<string, string> {
   if (node.attrs.colspan > 1) attrs.colspan = String(node.attrs.colspan)
   if (node.attrs.rowspan > 1) attrs.rowspan = String(node.attrs.rowspan)
   if (node.attrs.colwidth) attrs['data-colwidth'] = (node.attrs.colwidth as number[]).join(',')
-  const cellBorders = node.attrs.borders as Record<
-    string,
-    { style: string; szEighths?: number; color?: string }
-  > | null
+  type Line = { style: string; szEighths?: number; color?: string }
+  const ownBorders = node.attrs.borders as Record<string, Line> | null
+  const styleBorders = node.attrs.styleBorders as Record<string, Line> | null
+  // a side of the cell's own wins over the style's
+  const cellBorders =
+    ownBorders || styleBorders ? { ...(styleBorders ?? {}), ...(ownBorders ?? {}) } : null
+  const fill = (node.attrs.fill as string | null) ?? (node.attrs.styleFill as string | null)
   // collapsed line width per vertical side (convert.ts, neighbour-aware): a nil own
   // side still has the neighbour's line inside its box, and the text inset must absorb it
   const collapsedBw = node.attrs.collapsedBw as { l?: number; r?: number } | null
@@ -3282,9 +3355,7 @@ function tableCellHtml(node: PmNode): Record<string, string> {
     // (dark-page.ts). background-color, not the shorthand: jsdom's CSSOM drops a
     // `background` shorthand that shares the attribute with a custom property
     node.attrs.color ? `color:#${node.attrs.color};${dkColor(String(node.attrs.color))}` : '',
-    node.attrs.fill
-      ? `background-color:#${node.attrs.fill};${dkBackground(`#${node.attrs.fill}`)}`
-      : '',
+    fill ? `background-color:#${fill};${dkBackground(`#${fill}`)}` : '',
     node.attrs.align ? `text-align:${node.attrs.align}` : '',
     // a fixed-layout table (w:tblLayout fixed) sets the fallback to normal: Word
     // ignores w:noWrap there and wraps inside the grid column
@@ -3310,7 +3381,7 @@ function tableCellHtml(node: PmNode): Record<string, string> {
   ].filter(Boolean)
   if (styles.length > 0) attrs.style = styles.join(';')
   {
-    const ink = fillInk(node.attrs.fill)
+    const ink = fillInk(fill)
     if (ink) attrs['data-ink'] = ink
   }
   if (node.attrs.hideMark) attrs['data-hide-mark'] = '1'
@@ -3503,7 +3574,7 @@ export function tableEdgeBorders(node: PmNode): { left: BorderLine[]; right: Bor
       cells.push({
         start: col,
         end: col + span,
-        borders: cell.attrs.borders as GridCell['borders'],
+        borders: cellLines(cell) as GridCell['borders'],
       })
       col += span
     })
@@ -3669,6 +3740,11 @@ export const DocTable = Node.create({
       tblStyleId: { default: null as string | null },
       tblLook: { default: null as Record<string, boolean> | null },
       tblLookEdited: { default: false },
+      /** the borders are the table style's, not the table's own: drawn, never saved
+       *  (a styled table without w:tblBorders, or one a style was applied to) */
+      bordersFromStyle: { default: false },
+      /** the table's own w:tblStyleRowBandSize (display only; it overrides the style's) */
+      tblRowBandSize: { default: null as number | null },
       /** SDT shell JSON when the table is a content-control member (chrome hit-testing) */
       sdtShell: { default: null as string | null },
       /** RTL table (tblPr w:bidiVisual): columns right to left */
@@ -3936,7 +4012,7 @@ export const DocTableRow = Node.create({
     const cellMars: CellMarTwips[] = []
     node.forEach((cell) => {
       if (cell.attrs.gridGap) return
-      cellBorders.push(cell.attrs.borders as Record<string, BorderLine> | null)
+      cellBorders.push(cellLines(cell) as Record<string, BorderLine> | null)
       cellMars.push(cell.attrs.cellMar as CellMarTwips)
     })
     const styles = rowPadVarsCss(cellMars)
@@ -4994,6 +5070,17 @@ function protectedDomSpec(node: PmNode): DomSpec {
     'data-doc-protected': String(blockType),
     'data-idx': docxIndex === null ? '' : String(docxIndex),
     class: `doc-protected doc-protected-${blockType}`,
+  }
+  // a block inserted or deleted as a whole (a picture paragraph Word replaced):
+  // the Markup views show or hide it like the text of the change
+  const blockRevision = node.attrs.blockRevision as { kind?: string; author?: string } | null
+  const blockRev = blockRevision?.kind
+  if (blockRev === 'ins' || blockRev === 'del') {
+    attrs['data-block-rev'] = blockRev
+    // the author's ink and the author filter reach it as they reach the text of a change
+    attrs[blockRev === 'del' ? 'data-del-author' : 'data-ins-author'] = String(
+      blockRevision?.author ?? '',
+    )
   }
   // field/TOC paragraphs keep their paragraph style so document CSS
   // (TOC1 spacing etc.) reaches the wrapper like any styled paragraph
@@ -8677,6 +8764,7 @@ export const TextboxParagraph = Node.create({
     if (node.content.size === 0 && !marker) classes.push('doc-textbox-para-empty')
     if ((lineRule === 'exact' && lineRawTwips) || lineRule === 'atLeast')
       classes.push('doc-lh-fixed')
+    if (lineRule === 'exact' && lineRawTwips) classes.push('doc-lh-exact')
     if (node.attrs.snapToGrid === false) classes.push('doc-nosnap')
     const attrs: Record<string, string> = { class: classes.join(' ') }
     if (node.attrs.styleId) attrs['data-style'] = String(node.attrs.styleId)
@@ -8934,6 +9022,7 @@ const declaredExtensions = [
   PromptFocusExtension,
   SectionEditGuardExtension,
   PermRegionsExtension,
+  AiScopeGuardExtension,
   ScriptFonts,
   DocDocument,
   DocText,
@@ -9005,6 +9094,7 @@ const declaredExtensions = [
   CheckboxToggleExtension,
   DoubleClickWordExtension,
   TableBorderPainterExtension,
+  TableStyleLayerExtension,
   SpellIgnoreOnceExtension,
   SpellMarksExtension,
   OutlineViewExtension,

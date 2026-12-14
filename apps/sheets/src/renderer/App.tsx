@@ -507,8 +507,10 @@ import { installNotePopupCard, type NotePopupCard } from './note-hover-card'
 import { collectNotePictures, type NotePicture, type PendingNotePicture } from './note-pictures'
 import { handleRemoveNotePicture } from './note-picture-actions'
 import { installFormulaNullResultFix } from './formula-null-result'
+import { installDayFirstDateEntry } from './date-entry-runtime'
 import { installNumberSeparators } from './number-separators-runtime'
 import { installLeadingSignFormula } from './leading-sign-formula-runtime'
+import { installGraphemeDelete } from './delete-grapheme'
 import { installNumberFormatFix } from './numfmt-fix'
 import { installIfsEmptySetFix } from './ifs-empty-set'
 import { installExcel365Aggregators } from './excel-365-aggregators'
@@ -2572,7 +2574,11 @@ export function App({
     // Decimal-comma regions: the grid, the editors and the formula bar speak
     // the region's notation; the model stays canonical.
     const numberSeparatorsDisposable = installNumberSeparators(runtime)
+    // Day-first regions: typed dates commit day-first, format in that order.
+    const dayFirstDateDisposable = installDayFirstDateEntry(runtime)
     const leadingSignFormulaDisposable = installLeadingSignFormula(runtime)
+    // Backspace/Delete remove one character in connected scripts too (genoffice#3166)
+    const graphemeDeleteDisposable = installGraphemeDelete(runtime)
     const errorAlignDisposable = installErrorValueAlignment(runtime)
     // CELL("filename") resolves the session's on-disk path; converted
     // imports (needsSaveAs) count as never-saved, like Excel.
@@ -3175,7 +3181,8 @@ export function App({
                 }
               } else if (info && typeof info === 'object') {
                 for (let line = start; line <= end; line += 1) {
-                  if (info[line] !== 1) continue
+                  // An undo restores "never set", which is auto as well.
+                  if (info[line] === 0) continue
                   recordStructuralOp(state.editJournal, params.subUnitId, {
                     kind: sizeKind,
                     start: line,
@@ -3521,6 +3528,13 @@ export function App({
         if (merge) {
           for (const range of params.ranges ?? []) {
             if (range.endRow < range.startRow || range.endColumn < range.startColumn) continue
+            if (
+              merge === 'merge-cells' &&
+              range.endRow === range.startRow &&
+              range.endColumn === range.startColumn
+            ) {
+              continue
+            }
             recordStructuralOp(state.editJournal, params.subUnitId, {
               kind: merge,
               range: {
@@ -4179,7 +4193,9 @@ export function App({
       formulaViewDisposable.dispose()
       formulaTextDisposable.dispose()
       numberSeparatorsDisposable.dispose()
+      dayFirstDateDisposable.dispose()
       leadingSignFormulaDisposable.dispose()
+      graphemeDeleteDisposable.dispose()
       formulaBarAutosizeDisposable.dispose()
       formulaBarSurfaceDisposable.dispose()
       fxButtonDisposable.dispose()

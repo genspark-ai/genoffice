@@ -24,6 +24,10 @@
  * Official release jobs inject it through extraMetadata so the endpoint stays
  * out of source. Without it, font download prompts/catalog entries are hidden;
  * users can still install local font files.
+ *
+ * GENOFFICE_GSK_APP_ID — the app id official packages send to the Genspark
+ * model proxy as X-Genspark-App, injected through extraMetadata. Without it
+ * the header is not sent.
  */
 
 // Buffer comes from node:buffer, not the global: this file is evaluated
@@ -53,6 +57,7 @@ const fontCdnUrl = normalizeHttpsBaseUrl(
   'GENOFFICE_FONT_CDN_URL',
   process.env.GENOFFICE_FONT_CDN_URL,
 )
+const gskAppId = (process.env.GENOFFICE_GSK_APP_ID || '').trim()
 
 // GENOFFICE_MAC_X64=1 — opt into packaging the Intel (x64) dmg/zip alongside
 // arm64. Off by default: Intel packages must only ever ship signed with the
@@ -300,6 +305,7 @@ function assertModuleTreesPresent() {
     '../pdf/out',
     '../markdown/out',
     '../html/out',
+    '../whiteboard/out',
     '../../packages/cli/dist/genoffice.cjs',
     '../../packages/cli/dist/node_modules/jsdom',
   ]) {
@@ -389,7 +395,7 @@ function ensureThirdPartyNotices() {
 // 97-2003 .doc/.dot it would hijack the system editor, so Windows leaves those
 // out (mac/Linux still declare them for Open With). GenOffice opens .doc/.dot
 // through its own Open dialog on every platform.
-const WIN_OPEN_WITH_ONLY_EXTS = new Set(['txt', 'json', 'doc', 'dot', 'ppt'])
+const WIN_OPEN_WITH_ONLY_EXTS = new Set(['txt', 'json', 'doc', 'dot', 'ppt', 'vsdx', 'vsdm'])
 const FILE_ASSOCIATIONS = [
   {
     ext: 'docx',
@@ -580,6 +586,25 @@ const FILE_ASSOCIATIONS = [
     icon: 'html',
     mimeType: 'text/html',
   },
+  {
+    ext: 'whiteboard',
+    name: 'AI Whiteboard Document',
+    role: 'Editor',
+    mimeType: 'application/x-genoffice-whiteboard',
+  },
+  {
+    // import-only: opens as an unsaved whiteboard, GenOffice never writes Visio files
+    ext: 'vsdx',
+    name: 'Visio Drawing',
+    role: 'Viewer',
+    mimeType: 'application/vnd.ms-visio.drawing',
+  },
+  {
+    ext: 'vsdm',
+    name: 'Visio Macro-Enabled Drawing',
+    role: 'Viewer',
+    mimeType: 'application/vnd.ms-visio.drawing.macroEnabled.12',
+  },
 ]
 
 const config = {
@@ -626,6 +651,7 @@ const config = {
       from: '../html/out',
       to: 'modules/html',
     },
+    { from: '../whiteboard/out', to: 'modules/whiteboard' },
     // PDF text editing engines: the bundled main resolves these under
     // Resources/wasm when node_modules is absent (apps/pdf/src/main/wasm-path.ts)
     {
@@ -974,6 +1000,7 @@ if (ga4MeasurementId && ga4ApiSecret) {
   }
 }
 if (fontCdnUrl) extraMetadata.genofficeFontCdn = { baseUrl: fontCdnUrl }
+if (gskAppId) extraMetadata.genofficeGskApp = { id: gskAppId }
 if (Object.keys(extraMetadata).length) config.extraMetadata = extraMetadata
 
 module.exports = config

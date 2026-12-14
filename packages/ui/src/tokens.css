@@ -58,6 +58,9 @@
   --search-hit-bg: #ffe28a;
   --search-hit-active-bg: #ff9632;
   --search-hit-active-ink: #fff;
+  /* A picked object on the canvas (frame and resize handles) */
+  --object-select: #1a73e8;
+  --object-handle-bg: #ffffff;
   --danger-border: #f0c8c9;
   --success: #107c41;
   --success-bg: #eaf7ef;
@@ -89,6 +92,21 @@
   --color-error: #ef4444;
   --color-error-hover: #dc2626;
 
+  /* Toolbar chrome shared by every app's ribbon (measured off Apple Pages):
+     grey glyph and caption ink a step lighter than the text ramp, translucent
+     hover / pressed plates that work on any band colour, and quiet rules.
+     The divider is band-tall, so it carries about two thirds of the edge
+     hairline's contrast. */
+  --toolbar-ink: #5a5c5f;
+  --toolbar-label: #6c6f72;
+  --toolbar-hover: rgb(0 0 0 / 6%);
+  --toolbar-pressed: rgb(0 0 0 / 10%);
+  --toolbar-hairline: #d8d8d8;
+  --toolbar-divider: rgb(0 0 0 / 5%);
+  --toolbar-field-border: #dcdcdc;
+  /* side panes (AI panel) sit in a grey well that holds white fields */
+  --toolbar-well: #efefef;
+
   /* non-color */
   --radius-6: 6px;
   --radius-8: 8px;
@@ -101,6 +119,11 @@
   --text-caption: 12px;
 
   color-scheme: light;
+  --ai-composer-shadow: 0 6px 30px rgb(0 0 0 / 8%);
+  --ai-focus-ring: rgb(74 141 246 / 30%);
+  --ai-error: #c62828;
+  --ai-shimmer-base: #666666;
+  --ai-shimmer-hi: #d9d9d9;
 }
 
 [data-theme='dark'] {
@@ -137,6 +160,8 @@
   --search-hit-bg: #745a1e;
   --search-hit-active-bg: #d4781f;
   --search-hit-active-ink: #1e1e1e;
+  --object-select: #4a9eff;
+  --object-handle-bg: #1e1e1e;
   --danger-border: #5a3030;
   --success: #52c082;
   --success-bg: #20342a;
@@ -162,7 +187,21 @@
   --color-border-strong: #555;
   --color-border-brand: #4a9eff;
 
+  --toolbar-ink: #c2c2c2;
+  --toolbar-label: #a9a9a9;
+  --toolbar-hover: rgb(255 255 255 / 8%);
+  --toolbar-pressed: rgb(255 255 255 / 14%);
+  --toolbar-hairline: #3a3a3a;
+  --toolbar-divider: rgb(255 255 255 / 8%);
+  --toolbar-field-border: #4a4a4a;
+  --toolbar-well: #232323;
+
   color-scheme: dark;
+  --ai-composer-shadow: 0 6px 30px rgb(0 0 0 / 30%);
+  --ai-focus-ring: rgb(74 158 255 / 40%);
+  --ai-error: #f28b82;
+  --ai-shimmer-base: #8a8a8a;
+  --ai-shimmer-hi: #d0d0d0;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -200,6 +239,8 @@
     --search-hit-bg: #745a1e;
     --search-hit-active-bg: #d4781f;
     --search-hit-active-ink: #1e1e1e;
+    --object-select: #4a9eff;
+    --object-handle-bg: #1e1e1e;
     --danger-border: #5a3030;
     --success: #52c082;
     --success-bg: #20342a;
@@ -225,6 +266,20 @@
     --color-border-strong: #555;
     --color-border-brand: #4a9eff;
 
+    --toolbar-ink: #c2c2c2;
+    --toolbar-label: #a9a9a9;
+    --toolbar-hover: rgb(255 255 255 / 8%);
+    --toolbar-pressed: rgb(255 255 255 / 14%);
+    --toolbar-hairline: #3a3a3a;
+    --toolbar-divider: rgb(255 255 255 / 8%);
+    --toolbar-field-border: #4a4a4a;
+    --toolbar-well: #232323;
+
     color-scheme: dark;
+    --ai-composer-shadow: 0 6px 30px rgb(0 0 0 / 30%);
+    --ai-focus-ring: rgb(74 158 255 / 40%);
+    --ai-error: #f28b82;
+    --ai-shimmer-base: #8a8a8a;
+    --ai-shimmer-hi: #d0d0d0;
   }
 }

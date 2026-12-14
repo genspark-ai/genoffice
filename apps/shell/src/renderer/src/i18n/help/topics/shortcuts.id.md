@@ -6,12 +6,13 @@ Setiap editor punya pengikatan tombol sendiri, dan hanya sebagian yang berlaku d
 
 **Hampir tidak ada yang di sini bersifat global.** Tiga tombol akses di bawah ini memang global; sisanya milik aplikasi yang sedang Anda hadapi, dan berubah saat Anda mengganti tab.
 
-| Tindakan                                                         | macOS | Windows / Linux |
-| ---------------------------------------------------------------- | ----- | --------------- |
-| Buka Panduan Pengguna — bisa dipakai di mana saja dalam aplikasi | F1    | F1              |
-| Ciutkan / perluas pita — setiap editor                           | ⌥⌘R   | Ctrl+F1         |
-| Pita kompak — hanya Docs                                         | ⌥⌘K   | Ctrl+Alt+K      |
-| Buka lembar Pintasan Papan Ketik — hanya Word                    | ⌘/    | Ctrl+/          |
+| Tindakan                                                         | macOS     | Windows / Linux           |
+| ---------------------------------------------------------------- | --------- | ------------------------- |
+| Buka Panduan Pengguna — bisa dipakai di mana saja dalam aplikasi | F1        | F1                        |
+| Ciutkan / perluas pita — setiap editor                           | ⌥⌘R       | Ctrl+F1                   |
+| Pita kompak — hanya Docs                                         | ⌥⌘K       | Ctrl+Alt+K                |
+| Buka lembar Pintasan Papan Ketik — hanya Word                    | ⌘/        | Ctrl+/                    |
+| Tab berikutnya / sebelumnya — di mana saja dalam aplikasi        | ⇧⌘] / ⇧⌘[ | Ctrl+Tab / Ctrl+Shift+Tab |
 
 - **F1 membuka manual ini**, bukan lembar pintasan. Tombol itu milik menu aplikasi, jadi ia berlaku dari Word, Sheets, Slides, PDF, maupun tab Beranda.
 - **Tombol pita adalah `Ctrl+F1`, atau `⌥⌘R` di macOS.** Menekan `F1` polos tidak melakukan apa pun — F1 adalah manualnya, dan tombol pita sengaja tidak berbagi kunci dengan F1. `Ctrl+F1` juga diterima di macOS, meski `⌥⌘R` adalah tombol yang dipakai Office for Mac.
@@ -26,7 +27,7 @@ Setiap editor punya pengikatan tombol sendiri, dan hanya sebagian yang berlaku d
 
 - Kolom macOS memakai simbol yang familier: `⌘` Command, `⌥` Option, `⇧` Shift, `⌃` Control.
 - Kolom Windows / Linux mengeja nama tombolnya: `Ctrl`, `Alt`, `Shift`.
-- Kalau GenOffice memang butuh tombol berbeda di dua platform, tabelnya menunjukkannya. Kasus yang umum adalah `⌃H` untuk Temukan & Ganti (macOS memakai `⌘H` untuk Sembunyikan), `⌥⌘G` untuk Ke, dan tombol tutup milik Slides.
+- Kalau GenOffice memang butuh tombol berbeda di dua platform, tabelnya menunjukkannya. Kasus yang umum adalah `⌃H` untuk Temukan & Ganti (macOS memakai `⌘H` untuk Sembunyikan) dan `⌥⌘G` untuk Ke.
 - Pintasan yang hanya berlaku saat ada seleksi ditulis di kolom Tindakan, bukan diberi kolom sendiri, supaya tabelnya tetap lebar tiga kolom.
 
 ## Word
@@ -384,18 +385,18 @@ Pintasan filter milik Excel, Ctrl+Shift+L, tidak melakukan apa pun di Windows ma
 
 ### Jendela
 
-| Tindakan                                                          | macOS            | Windows / Linux     |
-| ----------------------------------------------------------------- | ---------------- | ------------------- |
-| Simpan buku kerja                                                 | ⌘S               | Ctrl+S              |
-| Simpan Sebagai                                                    | ⇧⌘S              | Ctrl+Shift+S        |
-| Buka buku kerja                                                   | ⌘O               | Ctrl+O              |
-| Cetak                                                             | ⌘P               | Ctrl+P              |
-| Tutup buku kerja (macOS) / Keluar dari aplikasi (Windows & Linux) | ⌘W               | Ctrl+Q              |
-| Buka Panduan Pengguna                                             | F1               | F1                  |
-| Perbesar                                                          | ⌘=               | Ctrl+=              |
-| Perbesar dengan roda tetikus                                      | ⌘ + roda tetikus | Ctrl + roda tetikus |
-| Tampilkan atau sembunyikan rumus di dalam sel                     | ⌘`               | Ctrl+`              |
-| Perluas atau ciutkan Bilah Rumus                                  | ⌘⇧U              | Ctrl+Shift+U        |
+| Tindakan                                      | macOS            | Windows / Linux     |
+| --------------------------------------------- | ---------------- | ------------------- |
+| Simpan buku kerja                             | ⌘S               | Ctrl+S              |
+| Simpan Sebagai                                | ⇧⌘S              | Ctrl+Shift+S        |
+| Buka buku kerja                               | ⌘O               | Ctrl+O              |
+| Cetak                                         | ⌘P               | Ctrl+P              |
+| Tutup buku kerja                              | ⌘W               | Ctrl+W / Ctrl+F4    |
+| Buka Panduan Pengguna                         | F1               | F1                  |
+| Perbesar                                      | ⌘=               | Ctrl+=              |
+| Perbesar dengan roda tetikus                  | ⌘ + roda tetikus | Ctrl + roda tetikus |
+| Tampilkan atau sembunyikan rumus di dalam sel | ⌘`               | Ctrl+`              |
+| Perluas atau ciutkan Bilah Rumus              | ⌘⇧U              | Ctrl+Shift+U        |
 
 ## Slides
 
@@ -403,18 +404,18 @@ GenOffice Slides adalah editor presentasi bergaya PowerPoint. Sebagian besar tom
 
 ### Berkas dan aplikasi
 
-| Tindakan                     | macOS | Windows / Linux |
-| ---------------------------- | ----- | --------------- |
-| Simpan                       | ⌘S    | Ctrl+S          |
-| Simpan sebagai               | ⇧⌘S   | Ctrl+Shift+S    |
-| Buka                         | ⌘O    | Ctrl+O          |
-| Tutup tab sekarang           | ⌘W    | Ctrl+Q          |
-| Cetak                        | ⌘P    | Ctrl+P          |
-| Urungkan                     | ⌘Z    | Ctrl+Z          |
-| Ulangi                       | ⇧⌘Z   | Ctrl+Shift+Z    |
-| Ulangi (pintasan alternatif) | ⌘Y    | Ctrl+Y          |
+| Tindakan                     | macOS | Windows / Linux  |
+| ---------------------------- | ----- | ---------------- |
+| Simpan                       | ⌘S    | Ctrl+S           |
+| Simpan sebagai               | ⇧⌘S   | Ctrl+Shift+S     |
+| Buka                         | ⌘O    | Ctrl+O           |
+| Tutup tab sekarang           | ⌘W    | Ctrl+W / Ctrl+F4 |
+| Cetak                        | ⌘P    | Ctrl+P           |
+| Urungkan                     | ⌘Z    | Ctrl+Z           |
+| Ulangi                       | ⇧⌘Z   | Ctrl+Shift+Z     |
+| Ulangi (pintasan alternatif) | ⌘Y    | Ctrl+Y           |
 
-Menutup tab adalah satu-satunya tempat kedua platform benar-benar terpisah: ⌘W di macOS, sedangkan di Windows dan Linux Ctrl+Q, yang keluar dari seluruh aplikasi, bukan hanya tabnya.
+⌘W di macOS dan Ctrl+W (atau Ctrl+F4) di Windows dan Linux menutup tab, seperti di PowerPoint; aplikasinya tetap terbuka.
 
 ### Penyuntingan
 

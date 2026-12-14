@@ -7,6 +7,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
+import { CellSelection } from '@tiptap/pm/tables'
 import { parseDocx } from '@genoffice/docx-engine'
 import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
 import { blocksToPmDoc } from '../src/renderer/editor/convert'
@@ -14,6 +15,7 @@ import { editorExtensions } from '../src/renderer/editor/extensions'
 import {
   cellDeletionSpans,
   deleteCrossCellSelection,
+  holdCellSelectionOnRightPress,
   selectionCrossesCellBoundary,
 } from '../src/renderer/editor/cross-cell-drag'
 
@@ -298,5 +300,60 @@ describe('Enter, Cut and Paste over a cross-cell selection', () => {
     paste(editor, data)
     expect(cellTexts(editor)).toEqual(['AlXY', '', '', 'lta'])
     expect(editor.state.selection.from).toBe(from + 2)
+  })
+})
+
+// genspark-ai/genoffice#3152: on Windows `contextmenu` follows mouseup, after the
+// editor has already moved the caret to the press, so the press itself keeps the cells
+describe('right-press on selected cells', () => {
+  /** the first row as a CellSelection, the way a row pick selects it */
+  async function selectedFirstRow(): Promise<{ editor: Editor; starts: Map<string, number> }> {
+    const editor = await openTable()
+    const starts = textStarts(editor)
+    // the position before Alpha's cell: its paragraph's start, less the paragraph and cell openings
+    const $alpha = editor.state.doc.resolve(starts.get('Alpha')! - 2)
+    editor.view.dispatch(editor.state.tr.setSelection(CellSelection.rowSelection($alpha)))
+    return { editor, starts }
+  }
+
+  function press(editor: Editor, pos: number, button: number): MouseEvent {
+    vi.spyOn(editor.view, 'posAtCoords').mockReturnValue({ pos, inside: -1 })
+    const event = new MouseEvent('mousedown', { button, bubbles: true, cancelable: true })
+    editor.view.dom.dispatchEvent(event)
+    return event
+  }
+
+  it('a right-press inside the selected row keeps the row and cancels the caret move', async () => {
+    const { editor, starts } = await selectedFirstRow()
+    const before = editor.state.selection
+    const event = press(editor, starts.get('Bravo')! + 2, 2)
+    expect(event.defaultPrevented).toBe(true)
+    expect(editor.state.selection).toBeInstanceOf(CellSelection)
+    expect(editor.state.selection.eq(before)).toBe(true)
+  })
+
+  it('a right-press outside the selected cells is left to the browser', async () => {
+    const { editor, starts } = await selectedFirstRow()
+    const event = press(editor, starts.get('Delta')! + 1, 2)
+    expect(event.defaultPrevented).toBe(false)
+  })
+
+  it('a left press inside the selected cells is not held', async () => {
+    const { editor, starts } = await selectedFirstRow()
+    vi.spyOn(editor.view, 'posAtCoords').mockReturnValue({
+      pos: starts.get('Alpha')! + 1,
+      inside: -1,
+    })
+    const event = new MouseEvent('mousedown', { button: 0, cancelable: true })
+    expect(holdCellSelectionOnRightPress(editor.view, event)).toBe(false)
+    expect(event.defaultPrevented).toBe(false)
+  })
+
+  it('a right-press with a plain caret is not held', async () => {
+    const editor = await openTable()
+    const at = textStarts(editor).get('Alpha')! + 1
+    editor.commands.setTextSelection(at)
+    const event = press(editor, at, 2)
+    expect(event.defaultPrevented).toBe(false)
   })
 })

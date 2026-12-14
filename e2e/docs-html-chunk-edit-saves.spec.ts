@@ -134,6 +134,9 @@ test('an edit in a document that is one HTML chunk is saved into its content', a
     await expect.poll(() => beforeCaret(page)).toBe('Quarterly revenue rose')
     for (let i = 0; i < 'rose'.length; i++) await page.keyboard.press('Backspace')
     await page.keyboard.type('grew')
+    // the save reads the editor model; wait for the committed text so the
+    // keystrokes cannot race the save on a loaded runner
+    await expect(page.locator('.doc-page p', { hasText: 'Quarterly revenue grew' })).toHaveCount(1)
     await saveFromMenu(launched.app)
     await expect
       .poll(() => savedBody(docPath), { timeout: 30_000 })

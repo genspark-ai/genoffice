@@ -13,7 +13,7 @@ import {
 import { CliError, EXIT, type CommandResult } from '../result'
 import { didYouMean } from '../suggest'
 
-const DOMAINS: readonly GuideDomain[] = ['slides', 'docs', 'sheets']
+const DOMAINS: readonly GuideDomain[] = ['slides', 'docs', 'sheets', 'whiteboard']
 
 /**
  * Every op reference is generated from the definition the executor validates against (the pptx-ops
@@ -23,13 +23,13 @@ const DOMAINS: readonly GuideDomain[] = ['slides', 'docs', 'sheets']
 export const guideCommand: CommandDef = {
   name: 'guide',
   summary: 'Print the op reference and design guides an agent needs before writing ops or specs.',
-  usage: 'guide <slides|docs|sheets> [group|op|design|spec] [--index] [--fingerprint]',
+  usage: 'guide <slides|docs|sheets|whiteboard> [group|op|design|spec] [--index] [--fingerprint]',
   options: [
     { name: 'index', description: 'one-line signature of every op instead of a group guide' },
     {
       name: 'fingerprint',
       description:
-        'only the catalog fingerprint (changes with any op or field); no domain = all three',
+        'only the catalog fingerprint (changes with any op or field); no domain = every domain',
     },
   ],
   async run(args) {
@@ -41,11 +41,11 @@ export const guideCommand: CommandDef = {
     if (!isDomain(domain)) {
       throw new CliError(
         EXIT.usage,
-        'guides available for: slides, docs, sheets',
-        { usage: 'genoffice guide slides | genoffice guide docs | genoffice guide sheets' },
+        `guides available for: ${DOMAINS.join(', ')}`,
+        { usage: DOMAINS.map((d) => `genoffice guide ${d}`).join(' | ') },
         {
           reason: domain === undefined ? 'missing_argument' : 'invalid_argument',
-          suggestion: 'run `genoffice guide slides|docs|sheets`',
+          suggestion: `run \`genoffice guide ${DOMAINS.join('|')}\``,
         },
       )
     }
@@ -105,6 +105,17 @@ async function load(
   index: boolean,
 ): Promise<Loaded> {
   if (domain === 'sheets') return { catalog: sheetCatalog(), text: sheetGuideText }
+  if (domain === 'whiteboard') {
+    const { whiteboardCatalog, WHITEBOARD_GUIDE_NOTES } = await import('../formats/whiteboard')
+    const catalog = whiteboardCatalog()
+    return {
+      catalog,
+      text: (group) =>
+        index
+          ? catalog.ops.map((entry) => `${entry.op} ${entry.signature}`).join('\n')
+          : [...WHITEBOARD_GUIDE_NOTES, '', ...renderGroups(catalog, group)].join('\n'),
+    }
+  }
   if (domain === 'docs') {
     const { catalog, htmlRules } = await docsCatalog()
     return { catalog, text: (group) => docsGuideText(catalog, htmlRules, group) }

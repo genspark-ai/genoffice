@@ -75,7 +75,7 @@ OOXML 副本形式打开，旧版 Word `.doc`/`.dot`、Excel 97 `.xls`、PowerPo
 
 ## <a id="demo"></a>演示
 
-六个应用，一个 AI 面板，由 TypeSafe Jev 重排的文件搜索，依据星标文件作答并附上
+七个应用，一个 AI 面板，由 TypeSafe Jev 重排的文件搜索，依据星标文件作答并附上
 出处的 Ask AI，再加一条供编程智能体使用的命令行。每张截图都是 macOS
 上的真实应用，AI 的操作均由面板中可见的提示词驱动。
 
@@ -262,6 +262,23 @@ Word 文档，供你实时查看。
 Word 97–2003 的 `.doc`、Excel 的 `.xls` 或 PowerPoint 的 `.ppt` 会在本机转换成 `.docx`、`.xlsx` 或 `.pptx` 副本后打开，原文件不会被改动。图片、表格、公式、数字格式、填充和版式都会保留。每种格式保留什么、丢弃什么，见[旧格式与 ODF 文件以转换副本的形式打开](#legacy-and-odf-files-open-as-converted-copies)。
 
 <img src="../assets/readme/legacy-formats-motion.webp" alt="GenOffice 打开一份虚构的 2004 年度报告的三个文件的延时画面：在 Slides 中翻阅一份六页的 .ppt，在 Docs 中滚动一份带封面图片和底纹表格的 .doc，在 Sheets 中查看一份带合计的 .xls 销售表；随后是同一页幻灯片的并排对比，PowerPoint 中的原始 .ppt 与 GenOffice 中转换后的演示文稿" width="100%">
+
+### 12 · 白板 — 一句话画出图，AI 还能接着改
+
+描述一个系统、一个流程或一个团队，AI 就把它画到白板上，画出来的是可以移动、可以改样式的对象：流程图、泳道图、组织结构图、思维导图、分层架构图和时序图。再说一句，它就给已有的对象改颜色、移动、连线或加批注。Visio `.vsdx` 图纸会作为可编辑对象打开，Mermaid、draw.io 和 Excalidraw 文件可以导入，白板可以导出为 PNG、SVG、PDF 或 Visio，也可以直接插入 Docs 页面或 Slides 幻灯片。
+
+<img src="../assets/readme/whiteboard-ai-motion.webp" alt="GenOffice 白板的延时画面：AI 面板里的一句话变成一张四层的在线商店架构图，包含客户端、API 网关、三个服务和各自的数据库；第二句请求把支付路径改成橙色并加上一张便签；随后导出面板把白板插入一份新的 Slides 演示文稿" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="../assets/readme/whiteboard-ai-edit.webp" alt="GenOffice 白板：架构图中支付路径为橙色，旁边有一张便签，左侧 AI 面板显示请求和已应用的改动"></td>
+<td width="50%"><img src="../assets/readme/whiteboard-into-slides.webp" alt="GenOffice Slides：新演示文稿的第一页放着白板架构图的图片"></td>
+</tr>
+<tr>
+<td><b>说一句就能改</b> —— “把支付路径上的所有对象改成橙色，并在图旁边加一张便签。”回复先列出要改什么（<i>Edit 4 · Add 1</i>），点了应用才会动白板。</td>
+<td><b>从白板到演示文稿</b> —— Export board → Insert into Slides 把白板的图片放到幻灯片上。同一个面板还能导出 PNG、SVG、PDF 和 Visio <code>.vsdx</code>。</td>
+</tr>
+</table>
 
 ## 为什么选择 GenOffice
 

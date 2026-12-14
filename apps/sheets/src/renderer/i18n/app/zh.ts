@@ -1549,7 +1549,7 @@ export const zh = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: '拼写检查',
   appSpellBtnDetail: '检查工作表文本 (F7)',
-  appSpellToggle: '检查拼写',
+  appSpellToggle: '启用拼写检查',
   appSpellToggleTip: '开启拼写检查（F7 与 Review 按钮）；关闭后批注输入框不再显示拼写波浪线',
   appSpellOn: '拼写检查已开启。',
   appSpellOff: '拼写检查已关闭，可在 Review ▸ 校对 中开启。',

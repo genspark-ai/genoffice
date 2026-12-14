@@ -5,6 +5,7 @@ import type { OpenDocumentTab, TabKind } from '../../../shared/tabs-api'
 import type { McpToolDefinition } from '../mcp-server'
 import { formatFamily, familyLabel, type EditorFamily } from './formats'
 import { sanitizeFileBase, uniquePathIn } from './document-tools'
+import { WHITEBOARD_NAME } from '../../../../../whiteboard/src/shared/name'
 
 /**
  * MCP access to the documents the *user* has open — the tab-manager's list of
@@ -18,7 +19,7 @@ import { sanitizeFileBase, uniquePathIn } from './document-tools'
  */
 
 /** tab kind -> format family (the registry's vocabulary, for the type label) */
-const FAMILY_BY_KIND: Record<Exclude<TabKind, 'home' | 'help'>, EditorFamily> = {
+const FAMILY_BY_KIND: Record<Exclude<TabKind, 'home' | 'help' | 'whiteboard'>, EditorFamily> = {
   docs: 'docx',
   sheets: 'xlsx',
   slides: 'pptx',
@@ -34,6 +35,7 @@ const READABLE_KINDS: ReadonlySet<TabKind> = new Set<TabKind>([
   'slides',
   'markdown',
   'html',
+  'whiteboard',
 ])
 
 export interface OpenDocumentsControl {
@@ -117,10 +119,42 @@ export function resolveOpenDocumentOfFamily(
 ): OpenDocumentTab {
   const doc = resolveOpenDocument(documents, target)
   if (!doc) throw noMatch(target, documents)
+  if (doc.kind === 'whiteboard') {
+    throw new Error(
+      `"${doc.title}" is a ${WHITEBOARD_NAME} document: read it with read_whiteboard and edit it with apply_whiteboard_ops`,
+    )
+  }
   const actual = FAMILY_BY_KIND[doc.kind]
   if (actual !== family) {
     throw new Error(
       `"${doc.title}" is a ${familyLabel(actual)}, but this tool edits ${familyLabel(family)} documents`,
+    )
+  }
+  return doc
+}
+
+/**
+ * The open whiteboard a caller means: by tab id or path, or with no target the
+ * only one open.
+ */
+export function resolveOpenWhiteboard(
+  documents: readonly OpenDocumentTab[],
+  target: string | undefined,
+): OpenDocumentTab {
+  const boards = documents.filter((doc) => doc.kind === 'whiteboard')
+  if (target === undefined) {
+    if (boards.length === 1) return boards[0]!
+    if (!boards.length) throw new Error('no whiteboard is open in GenOffice')
+    const listing = boards
+      .map((doc) => `  ${doc.id}  ${doc.filePath ?? '(never saved)'}  — ${doc.title}`)
+      .join('\n')
+    throw new Error(`several whiteboards are open; pass document. Currently open:\n${listing}`)
+  }
+  const doc = resolveOpenDocument(documents, target)
+  if (!doc) throw noMatch(target, documents)
+  if (doc.kind !== 'whiteboard') {
+    throw new Error(
+      `"${doc.title}" is a ${typeLabel(doc)}, but this tool works on ${WHITEBOARD_NAME} documents`,
     )
   }
   return doc
@@ -138,7 +172,7 @@ function noMatch(target: string, documents: readonly OpenDocumentTab[]): Error {
 }
 
 function typeLabel(doc: OpenDocumentTab): string {
-  return familyLabel(FAMILY_BY_KIND[doc.kind])
+  return doc.kind === 'whiteboard' ? WHITEBOARD_NAME : familyLabel(FAMILY_BY_KIND[doc.kind])
 }
 
 /** one row of the `list` action */
@@ -161,7 +195,9 @@ function describeDocument(doc: OpenDocumentTab): Record<string, unknown> {
  */
 export function closeSavePath(doc: OpenDocumentTab, defaultSaveDir: () => string): string {
   if (doc.filePath) return doc.filePath
-  const name = `${sanitizeFileBase(doc.title)}${extensionFor(FAMILY_BY_KIND[doc.kind])}`
+  const extension =
+    doc.kind === 'whiteboard' ? '.whiteboard' : extensionFor(FAMILY_BY_KIND[doc.kind])
+  const name = `${sanitizeFileBase(doc.title)}${extension}`
   return uniquePathIn(defaultSaveDir(), name)
 }
 
@@ -183,8 +219,9 @@ export function createOpenDocumentTools(deps: OpenDocumentsDeps): McpToolDefinit
         'do not stop to ask, so the saved file replaces whatever was on disk. ' +
         'Identify a document by its path, or by the id from "list" when it has never been saved. ' +
         'To *edit* one of these documents, pass its id (or path) as the `document` argument of the ' +
-        'family content tools (insert_content / apply_ops / apply_sheet_ops / apply_slide_ops): no ' +
-        'session is needed, and the UI switches to that tab so the user sees the change land. ' +
+        'family content tools (insert_content / apply_ops / apply_sheet_ops / apply_slide_ops / ' +
+        'apply_whiteboard_ops): no session is needed, and the UI switches to that tab so the user ' +
+        'sees the change land. A whiteboard reads as its title and object list (a long text is cut and marked textTruncated; read_whiteboard {full:true} returns it whole). ' +
         'PDF tabs are listed and can be closed, but this tool does not read or save them: the ' +
         'pdf app is a viewer, so an open PDF has no live editable content. Read a PDF with ' +
         'read_pdf; it cannot be written back. Closing one just ' +

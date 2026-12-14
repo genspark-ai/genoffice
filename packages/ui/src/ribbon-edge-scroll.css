@@ -1,0 +1,111 @@
+/* Edge arrows of an overflowing ribbon band (see ribbon-edge-scroll.tsx).
+ * Each arrow is pinned to the band's own box by anchor positioning (the band
+ * is the --ribbon-body anchor that ribbon-collapse.css already names), so it
+ * follows the band through every density and interface scale without any
+ * measured geometry. The band fades out under it rather than being cut. */
+
+.ribbon-edge {
+  position: absolute;
+  position-anchor: --ribbon-body;
+  top: anchor(top);
+  bottom: anchor(bottom);
+  z-index: 2;
+  display: grid;
+  align-items: center;
+  width: 40px;
+  padding: 0 4px;
+  border: 0;
+  color: var(--toolbar-ink);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.ribbon-edge[hidden] {
+  display: none;
+}
+
+/* The chevron stands on a plate with a hairline edge, so the arrow reads as a
+   button of its own on the faded band rather than as one more glyph in it.
+   The plate is as tall as the band's content: 12px in from the band's top and
+   bottom, which on the full band is the top of the upper icon row to the
+   bottom of the lower one, and it follows a shorter band the same way. A plate
+   of its own height floated between the two rows, level with neither. The
+   chevron keeps its 12px (1.15px line: 2.3 units on a 24 canvas), centred. */
+.ribbon-edge svg {
+  box-sizing: border-box;
+  width: 22px;
+  height: calc(100% - 24px);
+  padding: 0 4px;
+  border: 1px solid var(--toolbar-field-border);
+  border-radius: 6px;
+  background: var(--surface);
+  stroke-width: 2.3;
+}
+
+.ribbon-edge:hover {
+  color: var(--text-primary);
+}
+
+.ribbon-edge:hover svg {
+  border-color: var(--border-strong);
+  background: var(--surface-subtle);
+}
+
+.ribbon-edge:active svg {
+  background: var(--pressed);
+}
+
+.ribbon-edge-end {
+  right: anchor(right);
+  justify-items: end;
+  background: linear-gradient(
+    to right,
+    transparent,
+    var(--ribbon-edge-bg, var(--ribbon-frame-bg)) 45%
+  );
+}
+
+.ribbon-edge-start {
+  left: anchor(left);
+  justify-items: start;
+  background: linear-gradient(
+    to left,
+    transparent,
+    var(--ribbon-edge-bg, var(--ribbon-frame-bg)) 45%
+  );
+}
+
+.ribbon-edge-start svg {
+  transform: scaleX(-1);
+}
+
+/* right-to-left: the band starts at the right, so the two arrows trade sides */
+.ribbon-edge-end:dir(rtl) {
+  right: auto;
+  left: anchor(left);
+  justify-items: start;
+  background: linear-gradient(
+    to left,
+    transparent,
+    var(--ribbon-edge-bg, var(--ribbon-frame-bg)) 45%
+  );
+}
+
+.ribbon-edge-start:dir(rtl) {
+  right: anchor(right);
+  left: auto;
+  justify-items: end;
+  background: linear-gradient(
+    to right,
+    transparent,
+    var(--ribbon-edge-bg, var(--ribbon-frame-bg)) 45%
+  );
+}
+
+.ribbon-edge-end:dir(rtl) svg {
+  transform: scaleX(-1);
+}
+
+.ribbon-edge-start:dir(rtl) svg {
+  transform: none;
+}

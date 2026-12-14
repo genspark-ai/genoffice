@@ -17,6 +17,8 @@
 /// the window and everything undoes. The compact density (⌥⌘K) has no room
 /// for stacked rows, so there the rows step is skipped.
 
+import { withRibbonMotion, type RibbonMotionSpec } from '@genoffice/ui/ribbon-fit-motion'
+
 import { RIBBON_SCALING, type ScalingStep } from './ribbon-scaling'
 
 export const TIGHT_CLASS = 'ribbon-tight'
@@ -164,6 +166,14 @@ export function fitRibbon(
   }
 }
 
+const MOTION: RibbonMotionSpec = {
+  parts:
+    '.ribbon-tool, .inline-tools > *, .tool-stack > *, .row-stack > *, .styles-stack > *, .check-column > *, .chart-grid > *',
+  steps: `.${MEDIUM_CLASS}, .${ICONS_ONLY_CLASS}, .${COLLAPSED_CLASS}`,
+  captions: '.ribbon-tool.large > span:not(.tool-icon-row)',
+  skip: '.menu-select-drop, .sheets-color-pop',
+}
+
 /// Keep every band under `header` fitted: on resize (window, interface scale),
 /// on tab switches and contextual tabs (subtree changes), on value text that
 /// changes a trigger width (number format), on density changes (the header's
@@ -176,7 +186,8 @@ export function installRibbonFit(header: HTMLElement): () => void {
     frame = 0
     const compact = header.classList.contains('ribbon-compact')
     for (const ribbon of header.querySelectorAll<HTMLElement>('[data-ribbon-body]')) {
-      fitRibbon(ribbon, { compact })
+      // a step slides the controls to their new places instead of jumping them there
+      withRibbonMotion(ribbon, MOTION, () => fitRibbon(ribbon, { compact }))
     }
   }
   const schedule = (): void => {

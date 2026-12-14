@@ -1521,7 +1521,7 @@ export const zhTW = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: '拼字檢查',
   appSpellBtnDetail: '檢查工作表文字 (F7)',
-  appSpellToggle: '檢查拼字',
+  appSpellToggle: '啟用拼字檢查',
   appSpellToggleTip: '開啟拼字檢查（F7 與 Review 按鈕）；關閉後註解輸入框不再顯示拼字波浪線',
   appSpellOn: '拼字檢查已開啟。',
   appSpellOff: '拼字檢查已關閉，可在 Review ▸ 校對 中開啟。',

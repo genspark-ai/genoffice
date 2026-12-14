@@ -34,20 +34,25 @@ export function AiPanelSideButton({
       disabled={pending}
       onClick={() => void move()}
     >
+      {/* same box and line as the collapse button beside it in every app:
+          15px on the 16 grid, 1.248 units = the 1.17px chrome-icon line */}
       <svg
-        width="16"
-        height="16"
+        width="15"
+        height="15"
         viewBox="0 0 16 16"
         fill="none"
         stroke="currentColor"
-        strokeWidth="1.25"
+        strokeWidth="1.248"
         strokeLinecap="round"
         strokeLinejoin="round"
         aria-hidden="true"
         style={destination === 'left' ? { transform: 'scaleX(-1)' } : undefined}
       >
-        <rect x="1.5" y="2.5" width="13" height="11" rx="1" />
-        <path d="M11.5 2.5v11M4 8h5M7 5.8 9.2 8 7 10.2" />
+        {/* two opposed arrows, no frame (framed glyphs are kept for collapse);
+            the top arrow points where the panel will go, so panel-on-right
+            mirrors it */}
+        <path d="M2.5 5.5h11M11 3l2.5 2.5L11 8" />
+        <path d="M13.5 10.5h-11M5 8l-2.5 2.5L5 13" />
       </svg>
     </button>
   )

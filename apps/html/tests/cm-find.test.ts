@@ -1,10 +1,28 @@
 import { describe, expect, it, vi } from 'vitest'
-import { EditorState } from '@codemirror/state'
+import { SearchQuery } from '@codemirror/search'
+import { EditorState, Text } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
-import { collectMatches, findHighlight } from '../src/renderer/source/cm-find'
+import type { FindOptions } from '@genoffice/ui'
+import { collectMatches, findHighlight, type FindRange } from '../src/renderer/source/cm-find'
 import { cmFindTarget } from '../src/renderer/source/find-target'
 
 const opts = { matchCase: false, wholeWord: false }
+
+function cmReference(doc: Text, query: string, options: FindOptions): FindRange[] {
+  if (!query) return []
+  const q = new SearchQuery({
+    search: query,
+    caseSensitive: options.matchCase,
+    wholeWord: options.wholeWord,
+    literal: true,
+  })
+  const out: FindRange[] = []
+  const cursor = q.getCursor(doc)
+  for (let m = cursor.next(); !m.done; m = cursor.next()) {
+    out.push({ from: m.value.from, to: m.value.to })
+  }
+  return out
+}
 
 describe('collectMatches', () => {
   it('honors matchCase and wholeWord', () => {
@@ -21,6 +39,63 @@ describe('collectMatches', () => {
       { from: 0, to: 3 },
       { from: 8, to: 11 },
     ])
+  })
+
+  it('matches CodeMirror SearchQuery identically across whole-word, NFKD, Turkish, and multi-line cases', () => {
+    const docs = [
+      'afoo foo Foo bar\nalpha İstanbul foo\ncafé cafe ﬁ fi\n¹ 1 \u00A0 space\ntext<p> <pre> <p>text <> a<>b\nxa.a.a a.a\naaa aaaa xaaa\n<td class="x">hello</td>\n한글 foo 테스트\nﬁ',
+      'text<p>hello</p>\n_foo foo_ foo\nfoo\nfoo\n',
+    ]
+    const queries = [
+      'foo',
+      '<p',
+      'p>',
+      '<>',
+      'a.a',
+      'aa',
+      'cafe',
+      'café',
+      'fi',
+      'ﬁ',
+      'e',
+      '1',
+      ' ',
+      'İstanbul',
+      'i\u0307stanbul',
+      '한글',
+      'foo\nfoo',
+    ]
+    const optMatrix: FindOptions[] = [
+      { matchCase: false, wholeWord: false },
+      { matchCase: true, wholeWord: false },
+      { matchCase: false, wholeWord: true },
+      { matchCase: true, wholeWord: true },
+    ]
+
+    for (const src of docs) {
+      const doc = Text.of(src.split('\n'))
+      for (const q of queries) {
+        for (const o of optMatrix) {
+          expect(collectMatches(doc, q, o)).toEqual(cmReference(doc, q, o))
+        }
+      }
+    }
+
+    // Explicit regressions for the review cases:
+    expect(
+      collectMatches(Text.of(['text<p>']), '<p', { matchCase: false, wholeWord: true }),
+    ).toEqual([{ from: 4, to: 6 }])
+    expect(collectMatches(Text.of(['café']), 'cafe', opts)).toEqual([{ from: 0, to: 4 }])
+    expect(collectMatches(Text.of(['ﬁ']), 'fi', opts)).toEqual([{ from: 0, to: 1 }])
+    expect(collectMatches(Text.of(['alpha İstanbul foo']), 'i\u0307stanbul', opts)).toEqual([
+      { from: 6, to: 14 },
+    ])
+  })
+
+  it('does not silently cap matches beyond 20,000', () => {
+    const count = 25_000
+    const doc = Text.of(Array.from({ length: count }, () => '<td>x</td>'))
+    expect(collectMatches(doc, '<td>', opts)).toHaveLength(count)
   })
 })
 
@@ -68,6 +143,42 @@ describe('cmFindTarget', () => {
     target.replaceAll('x')
     expect(view.state.doc.toString()).toBe('<h1>Bye</h1>\n<p>x x</p>')
     expect(target.search('hello', opts, 0)).toBe(0)
+    view.destroy()
+  })
+
+  it('updates active hit incrementally without dropping highlights', () => {
+    const { view, target } = setup('foo one foo two foo')
+    expect(target.search('foo', { matchCase: false, wholeWord: true }, 0)).toBe(3)
+    const activeRanges = () => {
+      const active: Array<[number, number]> = []
+      let total = 0
+      view.state.field(findHighlight).between(0, view.state.doc.length, (from, to, val) => {
+        total++
+        if ((val.spec as { class?: string }).class?.includes('search-hit-active')) {
+          active.push([from, to])
+        }
+      })
+      return { total, active }
+    }
+    expect(activeRanges()).toEqual({ total: 3, active: [[0, 3]] })
+    target.activate(2)
+    expect(view.state.selection.main).toMatchObject({ from: 16, to: 19 })
+    expect(activeRanges()).toEqual({ total: 3, active: [[16, 19]] })
+    target.activate(1)
+    expect(view.state.selection.main).toMatchObject({ from: 8, to: 11 })
+    expect(activeRanges()).toEqual({ total: 3, active: [[8, 11]] })
+    target.clear()
+    expect(activeRanges()).toEqual({ total: 0, active: [] })
+    view.destroy()
+  })
+
+  it('replaces all matches even above 20,000 hits', () => {
+    const count = 25_000
+    const { view, target } = setup(Array.from({ length: count }, () => '<td>x</td>').join('\n'))
+    expect(target.search('<td>', opts, 0)).toBe(count)
+    target.replaceAll('<th>')
+    expect(target.search('<td>', opts, 0)).toBe(0)
+    expect(target.search('<th>', opts, 0)).toBe(count)
     view.destroy()
   })
 

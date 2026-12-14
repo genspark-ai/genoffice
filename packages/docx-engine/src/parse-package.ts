@@ -65,6 +65,69 @@ export function resolveRelationshipTargetPath(sourcePath: string, target: string
   return parts.join('/') || null
 }
 
+/** end of the DOCTYPE declaration that opens at `start`, -1 when it never closes */
+function doctypeEnd(xml: string, start: number): number {
+  let depth = 0
+  let i = start + '<!DOCTYPE'.length
+  while (i < xml.length) {
+    const ch = xml[i]
+    const opener =
+      depth > 0 && xml.startsWith('<!--', i)
+        ? '<!--'
+        : depth > 0 && xml.startsWith('<?', i)
+          ? '<?'
+          : ch === '"' || ch === "'"
+            ? ch
+            : null
+    if (opener) {
+      const closer = opener === '<!--' ? '-->' : opener === '<?' ? '?>' : opener
+      const close = xml.indexOf(closer, i + opener.length)
+      if (close === -1) return -1
+      i = close + closer.length
+      continue
+    }
+    if (ch === '[') depth++
+    else if (ch === ']') depth = Math.max(0, depth - 1)
+    else if (ch === '>' && depth === 0) return i + 1
+    i++
+  }
+  return -1
+}
+
+/** where the prolog's DOCTYPE opens, past any comments and instructions before it; -1 when the root comes first */
+function prologDoctypeStart(xml: string): number {
+  let i = 0
+  for (;;) {
+    i = xml.indexOf('<', i)
+    if (i === -1) return -1
+    if (xml.startsWith('<!DOCTYPE', i)) return i
+    const comment = xml.startsWith('<!--', i)
+    if (!comment && !xml.startsWith('<?', i)) return -1
+    const closer = comment ? '-->' : '?>'
+    const close = xml.indexOf(closer, i + (comment ? 4 : 2))
+    if (close === -1) return -1
+    i = close + closer.length
+  }
+}
+
+/** the part without the DOCTYPE of its prolog; the same string when it has none */
+function stripDoctype(xml: string): string {
+  const start = prologDoctypeStart(xml)
+  if (start === -1) return xml
+  const end = doctypeEnd(xml, start)
+  return end === -1 ? xml : xml.slice(0, start) + xml.slice(end)
+}
+
+const OPAQUE_OR_DECLARED_REF =
+  /<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)|<\?[\s\S]*?(?:\?>|$)|&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/g
+
+/** OPC forbids a DTD and Word refuses one: drop it, keeping references to its entities as literal text. */
+export function dropDoctype(xml: string): string {
+  const stripped = stripDoctype(xml)
+  if (stripped === xml) return xml
+  return stripped.replace(OPAQUE_OR_DECLARED_REF, (m) => (m === '&' ? '&amp;' : m))
+}
+
 export async function parseRels(zip: JSZip, path: string): Promise<Map<string, RelInfo>> {
   const rels = new Map<string, RelInfo>()
   const file = zip.file(path)
@@ -72,10 +135,7 @@ export async function parseRels(zip: JSZip, path: string): Promise<Map<string, R
   // fast-xml-parser rejects a DOCTYPE declaring external entities; drop the
   // prologue instead of failing the whole document (entities never resolve —
   // XXE-safe — and Relationship elements carry everything in attributes)
-  const relsXml = (await file.async('string')).replace(
-    /<!DOCTYPE(?:[^>"'\x5B\x5D]|\[[\s\S]*?\]|"[^"]*"|'[^']*')*>/i,
-    '',
-  )
+  const relsXml = stripDoctype(await file.async('string'))
   const parsed = xmlParser.parse(relsXml) as XNode[]
   const root = parsed.find((n) => nameOf(n) === 'Relationships')
   if (!root) return rels

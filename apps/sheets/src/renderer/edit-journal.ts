@@ -89,6 +89,8 @@ export type StructuralJournalOp =
       /// File units: points for rows, character width for columns. null resets
       /// to the sheet default (auto height / default width).
       readonly size: number | null
+      /// Save payload only: `size` is the row's auto-fit height.
+      readonly fitted?: boolean
     }
   | {
       readonly kind: 'set-rows-hidden' | 'set-cols-hidden'
@@ -1743,13 +1745,139 @@ export function structuralOpCount(journal: EditJournal): number {
   return total
 }
 
-export function toSaveStructuralOps(journal: EditJournal): WorkbookStructuralOp[] {
-  const ops: WorkbookStructuralOp[] = []
-  for (const [sheetId, sheetOps] of journal.structuralOps) {
-    if (isSheetRemoved(journal, sheetId)) continue
-    for (const op of sheetOps) ops.push({ sheetId, ...op })
+type AxisValueOp = Extract<StructuralJournalOp, { size: number | null } | { hidden: boolean }>
+
+const MAX_AXIS_SPAN = 100_000
+
+function isAxisValueOp(op: StructuralJournalOp): op is AxisValueOp {
+  return 'size' in op || 'hidden' in op
+}
+
+/// Last write wins per line, equal neighbours join into one span.
+function compactAxisValueOps(ops: readonly AxisValueOp[]): AxisValueOp[] {
+  if (ops.length < 2) return [...ops]
+  const points = [...new Set(ops.flatMap((op) => [op.start, op.end + 1]))].sort((a, b) => a - b)
+  const cellOf = new Map(points.map((point, index) => [point, index]))
+  const winner: Array<AxisValueOp | undefined> = new Array(points.length - 1)
+  const next = points.map((_, index) => index)
+  const unpainted = (cell: number): number => {
+    let at = cell
+    while (next[at] !== at) at = next[at]!
+    while (cell !== at) {
+      const after = next[cell]!
+      next[cell] = at
+      cell = after
+    }
+    return at
   }
-  return ops
+  for (let index = ops.length - 1; index >= 0; index -= 1) {
+    const op = ops[index]!
+    const stop = cellOf.get(op.end + 1)!
+    for (let cell = unpainted(cellOf.get(op.start)!); cell < stop; cell = unpainted(cell)) {
+      winner[cell] = op
+      next[cell] = cell + 1
+    }
+  }
+  const valueOf = (op: AxisValueOp): unknown => ('size' in op ? op.size : op.hidden)
+  const out: AxisValueOp[] = []
+  winner.forEach((op, cell) => {
+    if (!op) return
+    const start = points[cell]!
+    const end = points[cell + 1]! - 1
+    const last = out[out.length - 1]
+    if (
+      last &&
+      last.end + 1 === start &&
+      valueOf(last) === valueOf(op) &&
+      end - last.start < MAX_AXIS_SPAN
+    ) {
+      out[out.length - 1] = { ...last, end }
+    } else {
+      out.push({ ...op, start, end })
+    }
+  })
+  return out
+}
+
+/// Undo replays sizes one line at a time, so the journal can hold thousands
+/// of ops for what is a handful of spans. Line numbers only mean the same
+/// thing between two row/column shifts, so each stretch compacts on its own.
+function compactStructuralOps(ops: readonly StructuralJournalOp[]): StructuralJournalOp[] {
+  const out: StructuralJournalOp[] = []
+  let pending = new Map<AxisValueOp['kind'], AxisValueOp[]>()
+  const flush = (): void => {
+    for (const group of pending.values()) out.push(...compactAxisValueOps(group))
+    pending = new Map()
+  }
+  for (const op of ops) {
+    if (isAxisValueOp(op)) {
+      const group = pending.get(op.kind)
+      if (group) group.push(op)
+      else pending.set(op.kind, [op])
+      continue
+    }
+    if ('index' in op) flush()
+    out.push(op)
+  }
+  flush()
+  return out
+}
+
+/// A row reset to auto height carries no size of its own; Excel still stores
+/// the fitted height (ht without customHeight) and shows that on open. Only
+/// rows past the last row shift are still at their live line numbers.
+function withFittedRowHeights(
+  ops: readonly StructuralJournalOp[],
+  fittedHeight: (row: number) => number | undefined,
+): StructuralJournalOp[] {
+  let lastShift = -1
+  ops.forEach((op, index) => {
+    if (op.kind === 'insert-rows' || op.kind === 'remove-rows' || op.kind === 'move-rows') {
+      lastShift = index
+    }
+  })
+  return ops.flatMap((op, index) => {
+    if (index <= lastShift || op.kind !== 'set-row-size' || op.size !== null) return [op]
+    const runs: AxisValueOp[] = []
+    for (let row = op.start; row <= op.end; row += 1) {
+      const height = fittedHeight(row)
+      const last = runs[runs.length - 1]
+      const size = height === undefined ? null : height
+      if (last && 'size' in last && last.size === size)
+        runs[runs.length - 1] = { ...last, end: row }
+      else if (size === null) runs.push({ kind: op.kind, start: row, end: row, size })
+      else runs.push({ kind: op.kind, start: row, end: row, size, fitted: true })
+    }
+    return runs
+  })
+}
+
+/// The save request refuses more structural operations than this.
+export const MAX_SAVE_STRUCTURAL_OPS = 1_000
+
+export function toSaveStructuralOps(
+  journal: EditJournal,
+  /// Live auto-fit height of a row in points, when the grid has measured one.
+  fittedRowHeight?: (sheetId: string, row: number) => number | undefined,
+): WorkbookStructuralOp[] {
+  const build = (fit: boolean): WorkbookStructuralOp[] => {
+    const ops: WorkbookStructuralOp[] = []
+    for (const [sheetId, sheetOps] of journal.structuralOps) {
+      if (isSheetRemoved(journal, sheetId)) continue
+      const compacted = compactStructuralOps(sheetOps)
+      const resolved =
+        fit && fittedRowHeight
+          ? withFittedRowHeights(compacted, (row) => fittedRowHeight(sheetId, row))
+          : compacted
+      for (const op of resolved) ops.push({ sheetId, ...op })
+    }
+    return ops
+  }
+  if (!fittedRowHeight) return build(false)
+  const fitted = build(true)
+  // Many differently fitted rows must not cost the save: they fall back to
+  // plain auto rows, which reopen at the default height.
+  return fitted.length > MAX_SAVE_STRUCTURAL_OPS ? build(false) : fitted
 }
 
 export interface BulkConstantFillRecord {

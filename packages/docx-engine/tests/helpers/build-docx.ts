@@ -330,3 +330,21 @@ export const NESTED_TABLE_XML =
   '</w:tbl><w:p/></w:tc>' +
   '<w:tc><w:p><w:r><w:t>RightCell</w:t></w:r></w:p></w:tc></w:tr>' +
   '</w:tbl>'
+
+/** A Word TOC field spanning one or more paragraphs in a block content control. */
+export function wrappedToc(size: number, gallery = true) {
+  const properties = gallery
+    ? '<w:docPartObj><w:docPartGallery w:val="Table of Contents"/></w:docPartObj>'
+    : ''
+  const open = '<w:sdt><w:sdtPr>' + properties + '</w:sdtPr><w:sdtContent>'
+  const close = '</w:sdtContent></w:sdt>'
+  const entries = Array.from({ length: size }, (_, i) => {
+    const begin =
+      i === 0
+        ? '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> TOC </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>'
+        : ''
+    const end = i === size - 1 ? '<w:r><w:fldChar w:fldCharType="end"/></w:r>' : ''
+    return `<w:p>${begin}<w:hyperlink w:anchor="_Toc${i}"><w:r><w:t>Entry ${i}</w:t></w:r></w:hyperlink>${end}</w:p>`
+  }).join('')
+  return { open, close, xml: open + entries + close }
+}

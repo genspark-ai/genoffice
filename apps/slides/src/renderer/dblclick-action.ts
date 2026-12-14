@@ -42,3 +42,12 @@ export function dblClickActionFor(node: RenderNode, ctx: DblClickContext): DblCl
   const plainPicture = tab === 'pictureFormat' && node.type === 'picture' && !node.media
   return plainPicture ? { kind: 'openTab', tab, formatPane: true } : { kind: 'openTab', tab }
 }
+
+/** A picture the viewer can show: image data of its own, and not a media poster frame (those play) */
+export function viewablePicture(
+  node: RenderNode | undefined,
+): { sourceId: string; dataUrl: string } | null {
+  return node?.type === 'picture' && node.dataUrl && !node.media
+    ? { sourceId: node.sourceId, dataUrl: node.dataUrl }
+    : null
+}

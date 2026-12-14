@@ -1662,7 +1662,7 @@ export const it = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Ortografia',
   appSpellBtnDetail: 'Controlla il testo del foglio (F7)',
-  appSpellToggle: 'Controllo ortografia',
+  appSpellToggle: 'Attiva ortografia',
   appSpellToggleTip:
     'Attiva il controllo ortografico (F7 e il pulsante Revisione); disattivato, le caselle dei commenti non mostrano più le sottolineature',
   appSpellOn: 'Controllo ortografico attivato.',

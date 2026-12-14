@@ -67,7 +67,13 @@ import {
 import { textColorValue } from '../editor/text-color'
 import { textOutlineCssValue } from '../editor/text-outline'
 import { noteMarkText } from '../note-format'
-import { noteRowBox, noteRunClass } from '../editor/note-dom'
+import {
+  hasInlineRefMark,
+  noteIsRtl,
+  noteRowBox,
+  noteRunClass,
+  noteRunRaise,
+} from '../editor/note-dom'
 import { useI18n } from '../i18n/locale'
 import {
   hfFloatPagePos,
@@ -1511,6 +1517,7 @@ export function PaginationPreview({
                       left: mL,
                       width: pageW - mL - mR,
                       height: notesH,
+                      ...(notes[0] && noteIsRtl(notes[0]) ? { direction: 'rtl' as const } : {}),
                       ...separatorVars('footnote'),
                       ...(noteCols
                         ? { '--note-col-w': `${noteColumnWidth(pageW - mL - mR, noteCols)}px` }
@@ -1546,43 +1553,55 @@ export function PaginationPreview({
                             ...noteRowBox(n).style,
                           }}
                         >
-                          {!n.noRefMark && <sup>{noteMarkText('footnote', n.no, n.fmt)}</sup>}
+                          {!n.noRefMark && !hasInlineRefMark(n) && (
+                            <sup>{noteMarkText('footnote', n.no, n.fmt)}</sup>
+                          )}
                           {n.richParas
                             ? n.richParas.map((para, pi) => (
                                 <span key={pi}>
                                   {pi > 0 && <br />}
-                                  {para.map((run, ri) => (
-                                    <span
-                                      key={ri}
-                                      className={noteRunClass(run)}
-                                      style={{
-                                        fontWeight: run.bold ? 600 : undefined,
-                                        fontStyle: run.italic ? 'italic' : undefined,
-                                        textDecoration:
-                                          [
-                                            run.underline && 'underline',
-                                            run.strike && 'line-through',
-                                          ]
-                                            .filter(Boolean)
-                                            .join(' ') || undefined,
-                                        color: run.color ? textColorValue(run.color) : undefined,
-                                        fontSize: run.sizeHalfPoints
-                                          ? `${run.sizeHalfPoints / 2}pt`
-                                          : undefined,
-                                        fontFamily: run.fontAscii
-                                          ? cssFontFamily(run.fontAscii)
-                                          : undefined,
-                                        WebkitTextStroke: run.textOutline
-                                          ? textOutlineCssValue(run.textOutline)
-                                          : undefined,
-                                        textTransform: run.caps === 'all' ? 'uppercase' : undefined,
-                                        fontVariantCaps:
-                                          run.caps === 'small' ? 'small-caps' : undefined,
-                                      }}
-                                    >
-                                      {noteRunContent(para, ri)}
-                                    </span>
-                                  ))}
+                                  {para.map((run, ri) =>
+                                    run.refMark ? (
+                                      pi === 0 && !n.noRefMark ? (
+                                        <sup key={ri} style={{ marginInlineEnd: 0 }}>
+                                          {noteMarkText('footnote', n.no, n.fmt)}
+                                        </sup>
+                                      ) : null
+                                    ) : (
+                                      <span
+                                        key={ri}
+                                        className={noteRunClass(run)}
+                                        style={{
+                                          fontWeight: run.bold ? 600 : undefined,
+                                          fontStyle: run.italic ? 'italic' : undefined,
+                                          textDecoration:
+                                            [
+                                              run.underline && 'underline',
+                                              run.strike && 'line-through',
+                                            ]
+                                              .filter(Boolean)
+                                              .join(' ') || undefined,
+                                          color: run.color ? textColorValue(run.color) : undefined,
+                                          fontSize: run.sizeHalfPoints
+                                            ? `${run.sizeHalfPoints / 2}pt`
+                                            : undefined,
+                                          ...noteRunRaise(run),
+                                          fontFamily: run.fontAscii
+                                            ? cssFontFamily(run.fontAscii)
+                                            : undefined,
+                                          WebkitTextStroke: run.textOutline
+                                            ? textOutlineCssValue(run.textOutline)
+                                            : undefined,
+                                          textTransform:
+                                            run.caps === 'all' ? 'uppercase' : undefined,
+                                          fontVariantCaps:
+                                            run.caps === 'small' ? 'small-caps' : undefined,
+                                        }}
+                                      >
+                                        {noteRunContent(para, ri)}
+                                      </span>
+                                    ),
+                                  )}
                                 </span>
                               ))
                             : noteRunContent([n], 0)}
@@ -1625,43 +1644,55 @@ export function PaginationPreview({
                               style={separatorVars('endnote')}
                             />
                           )}
-                          {!n.noRefMark && <sup>{noteMarkText('endnote', n.no, n.fmt)}</sup>}
+                          {!n.noRefMark && !hasInlineRefMark(n) && (
+                            <sup>{noteMarkText('endnote', n.no, n.fmt)}</sup>
+                          )}
                           {n.richParas
                             ? n.richParas.map((para, pi) => (
                                 <span key={pi}>
                                   {pi > 0 && <br />}
-                                  {para.map((run, ri) => (
-                                    <span
-                                      key={ri}
-                                      className={noteRunClass(run)}
-                                      style={{
-                                        fontWeight: run.bold ? 600 : undefined,
-                                        fontStyle: run.italic ? 'italic' : undefined,
-                                        textDecoration:
-                                          [
-                                            run.underline && 'underline',
-                                            run.strike && 'line-through',
-                                          ]
-                                            .filter(Boolean)
-                                            .join(' ') || undefined,
-                                        color: run.color ? textColorValue(run.color) : undefined,
-                                        fontSize: run.sizeHalfPoints
-                                          ? `${run.sizeHalfPoints / 2}pt`
-                                          : undefined,
-                                        fontFamily: run.fontAscii
-                                          ? cssFontFamily(run.fontAscii)
-                                          : undefined,
-                                        WebkitTextStroke: run.textOutline
-                                          ? textOutlineCssValue(run.textOutline)
-                                          : undefined,
-                                        textTransform: run.caps === 'all' ? 'uppercase' : undefined,
-                                        fontVariantCaps:
-                                          run.caps === 'small' ? 'small-caps' : undefined,
-                                      }}
-                                    >
-                                      {noteRunContent(para, ri)}
-                                    </span>
-                                  ))}
+                                  {para.map((run, ri) =>
+                                    run.refMark ? (
+                                      pi === 0 && !n.noRefMark ? (
+                                        <sup key={ri} style={{ marginInlineEnd: 0 }}>
+                                          {noteMarkText('endnote', n.no, n.fmt)}
+                                        </sup>
+                                      ) : null
+                                    ) : (
+                                      <span
+                                        key={ri}
+                                        className={noteRunClass(run)}
+                                        style={{
+                                          fontWeight: run.bold ? 600 : undefined,
+                                          fontStyle: run.italic ? 'italic' : undefined,
+                                          textDecoration:
+                                            [
+                                              run.underline && 'underline',
+                                              run.strike && 'line-through',
+                                            ]
+                                              .filter(Boolean)
+                                              .join(' ') || undefined,
+                                          color: run.color ? textColorValue(run.color) : undefined,
+                                          fontSize: run.sizeHalfPoints
+                                            ? `${run.sizeHalfPoints / 2}pt`
+                                            : undefined,
+                                          ...noteRunRaise(run),
+                                          fontFamily: run.fontAscii
+                                            ? cssFontFamily(run.fontAscii)
+                                            : undefined,
+                                          WebkitTextStroke: run.textOutline
+                                            ? textOutlineCssValue(run.textOutline)
+                                            : undefined,
+                                          textTransform:
+                                            run.caps === 'all' ? 'uppercase' : undefined,
+                                          fontVariantCaps:
+                                            run.caps === 'small' ? 'small-caps' : undefined,
+                                        }}
+                                      >
+                                        {noteRunContent(para, ri)}
+                                      </span>
+                                    ),
+                                  )}
                                 </span>
                               ))
                             : noteRunContent([n], 0)}

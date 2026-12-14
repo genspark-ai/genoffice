@@ -1,4 +1,5 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
+import { textUnderRect } from './region'
 import type { AgentToolCall, AgentToolDef, ToolExecution } from '@genoffice/agent-core'
 import type { OutlineNode } from '../OutlinePanel'
 import type { PageEntry, SearchIndex } from '../search'
@@ -23,8 +24,16 @@ import type {
   TextInsertInput,
 } from '../../shared/ipc'
 import { groupPageBlocks } from '../text-block'
+import { extractPageRules, type PageRule } from '../page-rules'
 import type { TextBlock } from '../text-block'
-import { joinBlockLines, measurePt, wrapText } from '../text-wrap'
+import {
+  blockParagraphGaps,
+  blockParagraphs,
+  blockText,
+  layoutBoxParagraphs,
+  measurePt,
+  wrapText,
+} from '../text-wrap'
 import { isScannedText } from '../ocr-layer'
 import { t } from '../i18n/locale'
 import { buildFormCatalog, type FormWidget } from '../form-catalog'
@@ -64,7 +73,27 @@ export interface PdfAiDeps {
   ocrText(origIdx: number): string | null
   /** Text selection cached at mouseup (native DOM selections collapse when focus moves
       into the panel); page..lastPage is the original-page span it covers */
-  selection(): { page: number; lastPage: number; text: string } | null
+  selection(): {
+    page: number
+    lastPage: number
+    text: string
+    /** set when the scope is a dragged region (genoffice#3161) rather than a text selection */
+    region?: {
+      /** points from the page's top-left as displayed */
+      x: number
+      y: number
+      width: number
+      height: number
+      /** a picture of the region exists (it holds no extractable text) */
+      picture: boolean
+    }
+  } | null
+  /** the run about to start is limited to the selection ("Selection only", genoffice#3161) */
+  selectionOnly?(): boolean
+  /** this run's message carries the region's picture (a vision model, a picture region) */
+  regionPictureSent?(): boolean
+  /** PNG (base64) of the region in scope, when it holds no text; null otherwise */
+  regionImage?(): string | null
   /** One-line summary of this session's unsaved pending edits; '' when none */
   pendingSummary(): string
   outline(): OutlineNode[] | null
@@ -1387,22 +1416,6 @@ const hexToRgb01 = (raw: unknown): [number, number, number] | undefined | null =
 const fmtNoteDate = (ms: number | null): string =>
   ms === null ? '' : ` (${new Date(ms).toISOString().slice(0, 10)})`
 
-/** Page text covered by a markup rect, best-effort via the search index */
-function textUnderRect(entry: PageEntry, rect: readonly [number, number, number, number]): string {
-  const [x1, y1, x2, y2] = rect
-  let out = ''
-  for (const it of entry.items) {
-    const yOverlap = Math.min(y2, it.y + it.h) - Math.max(y1, it.y)
-    if (yOverlap < it.h * 0.5) continue
-    const lo = Math.max(0, Math.min(1, (x1 - it.x) / (it.w || 1)))
-    const hi = Math.max(0, Math.min(1, (x2 - it.x) / (it.w || 1)))
-    if (hi <= lo) continue
-    const len = it.end - it.start
-    out += entry.text.slice(it.start + Math.round(len * lo), it.start + Math.round(len * hi))
-  }
-  return out.replace(/\s+/g, ' ').trim()
-}
-
 async function readAnnotations(
   deps: PdfAiDeps,
   input: Record<string, unknown>,
@@ -2197,7 +2210,16 @@ async function locateBlock(
   if (!entry) return { bad: `Page ${origIdx + 1} has no extractable text` }
   const squash = (s: string) => s.replace(/\s+/g, '')
   const key = squash(anchor)
-  const hits = groupPageBlocks(entry).filter((b) =>
+  // The same boxes the editor shows: a table's row rules split them there too, so
+  // an edit here addresses the box a click would pick
+  let rules: PageRule[] = []
+  try {
+    const doc = deps.doc()
+    if (doc) rules = await extractPageRules(await doc.getPage(origIdx + 1))
+  } catch {
+    rules = []
+  }
+  const hits = groupPageBlocks(entry, rules).filter((b) =>
     squash(b.lines.map((l) => l.text).join('')).includes(key),
   )
   if (hits.length === 0) {
@@ -2248,6 +2270,23 @@ async function editBlock(deps: PdfAiDeps, input: Record<string, unknown>): Promi
   const located = await locateBlock(deps, r.origIdx, anchor)
   if ('bad' in located) return err(located.bad, summary)
   const { block } = located
+  // A box can stack several paragraphs (an address, lines set one under another):
+  // the tool rewrites the one paragraph the anchor falls in and keeps the others
+  const squash = (s: string) => s.replace(/\s+/g, '')
+  const boxParas = blockText(block).split('\n')
+  const hit = boxParas.flatMap((p, i) => (squash(p).includes(squash(anchor)) ? [i] : []))
+  if (boxParas.length > 1 && hit.length !== 1) {
+    return err(
+      hit.length === 0
+        ? `"${anchor}" runs across paragraphs on page ${r.origIdx + 1}; pass a fragment from inside one paragraph`
+        : `${hit.length} paragraphs on page ${r.origIdx + 1} contain "${anchor}"; pass a longer, unique fragment`,
+      summary,
+    )
+  }
+  const k = boxParas.length > 1 ? hit[0]! : 0
+  const newParts = newText ? newText.split('\n') : []
+  const parts = [...boxParas.slice(0, k), ...newParts, ...boxParas.slice(k + 1)]
+  const boxText = parts.join('\n')
   const size = newFontSize ?? block.fontSize
   const widthPt = block.rect[2] - block.rect[0]
   // Measure with the face that will actually be embedded: an explicit font choice
@@ -2261,13 +2300,47 @@ async function editBlock(deps: PdfAiDeps, input: Record<string, unknown>): Promi
   if (align !== 'left' && align !== 'center' && align !== 'right') {
     return err('align must be one of left, center, right', summary)
   }
-  const lines = newText
-    .split('\n')
-    .flatMap((p) => (p.trim() ? wrapText(p, widthPt, size, cssFamily, cssStyle) : []))
+  const wrap = (p: string) => wrapText(p, widthPt, size, cssFamily, cssStyle)
+  const scale = size / block.fontSize
+  const lineLeading = block.lineHeight * scale
+  // A box of several paragraphs keeps each paragraph at its own spacing, and the
+  // ones the edit does not touch on their own lines (unless the size, face,
+  // weight or alignment of the whole box changes)
+  const gaps = blockParagraphGaps(block)
+  let lines: string[]
+  let xs: (number | null)[] | undefined
+  let lineBaselines: number[] | undefined
+  if (gaps.length > 0) {
+    const laid = layoutBoxParagraphs(
+      parts,
+      {
+        texts: boxParas,
+        gaps: gaps.map((g) => g * scale),
+        lines:
+          scale === 1 && align === block.align && !newFont && !bold && !italic
+            ? blockParagraphs(block).map((p) => p.lines)
+            : undefined,
+      },
+      wrap,
+      block.lines[0]!.y,
+      lineLeading,
+      // The anchor named the paragraph: the new text continues it, the rest stay
+      [
+        ...boxParas.slice(0, k).map((_, i) => i),
+        ...newParts.map((_, j) => (j === 0 ? k : undefined)),
+        ...boxParas.slice(k + 1).map((_, i) => k + 1 + i),
+      ],
+    )
+    lines = laid.lines
+    xs = laid.xs
+    lineBaselines = laid.baselines
+  } else {
+    lines = parts.flatMap((p) => (p.trim() ? wrap(p) : []))
+  }
   const reason = await deps.editText({
     pageIndex: r.origIdx,
     rect: block.rect,
-    oldText: joinBlockLines(block.lines.map((l) => l.text)),
+    oldText: blockText(block),
     newText: lines.join('\n'),
     fontSize: block.fontSize,
     newFontSize,
@@ -2276,16 +2349,20 @@ async function editBlock(deps: PdfAiDeps, input: Record<string, unknown>): Promi
     newBold: bold,
     newItalic: italic,
     origin: [block.rect[0], block.lines[0]!.y],
-    lineLeading: block.lineHeight * (size / block.fontSize),
+    lineLeading,
+    ...(lineBaselines ? { lineBaselines } : {}),
     lineXOffsets:
-      align === 'left'
+      align === 'left' && !xs?.some((x) => x)
         ? undefined
-        : lines.map((l) => {
+        : lines.map((l, i) => {
+            const kept = xs?.[i]
+            if (kept !== undefined && kept !== null) return kept
+            if (align === 'left') return 0
             const slack = widthPt - measurePt(l, size, cssFamily, cssStyle)
             return Math.max(0, align === 'center' ? slack / 2 : slack)
           }),
     align: align === 'left' ? undefined : align,
-    blockSource: newText,
+    blockSource: boxText,
   })
   if (reason) return err(`The edit could not be applied: ${reason}`, summary)
   deps.gotoPage(r.origIdx + 1)

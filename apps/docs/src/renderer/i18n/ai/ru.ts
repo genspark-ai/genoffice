@@ -21,6 +21,12 @@ export const ru = {
   aiScopeSelectionTip:
     'Инструкции на переписывание по умолчанию применяются к выделению; нажмите для предпросмотра',
   aiScopeClearTitle: 'Снять область выделения',
+  aiScopeOnly: 'Только выделение',
+  aiScopeOnlyOnTitle:
+    '«Только выделение» включено: отправляется только выделение, без остального документа и прежних сообщений, и изменить можно только его',
+  aiScopeOnlyOffTitle:
+    'Отправить только выделение: без остального документа и прежних сообщений; изменения остаются внутри выделения',
+  aiScopeOnlyQuote: 'Только выделение: {words} слов',
   aiAskBtn: 'Спросить ИИ',
   aiAskTitle: 'Запросить правку выделенного',
   aiAskEditTitle: 'Изменить эту инструкцию в очереди',
@@ -157,6 +163,7 @@ export const ru = {
   aiPartialAdopt: 'Оставить',
   aiPartialDiscard: 'Отменить',
   aiSumProtectedBlocked: 'Не применено: документ защищён за пределами редактируемых областей',
+  aiSumScopeBlocked: 'Не применено: за пределами выделения',
   aiSumInsertedBlocks: 'Вставлено блоков: {count}',
   aiSumCreateDocument: 'Создание нового документа',
   aiSumCreatedDocument: 'Создан {name}',

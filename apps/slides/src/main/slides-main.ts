@@ -210,6 +210,7 @@ import {
   parsePartGuides,
   readCustomShows,
   readThemeScheme,
+  themePalette,
   saveTemplateToFile,
   readPackageThumbnail,
   readReadOnlyRecommended,
@@ -274,6 +275,7 @@ import { unplayableAudioCodec } from './mp4-audio-sniff'
 import { audioFrame, videoFrame, videoSize, type Point, type Size } from './video-size'
 import { AUDIO_EXTS, VIDEO_EXTS } from '../shared/media-kinds'
 import { baseName } from '../shared/base-name'
+import { loadWithAlternates, readPictureAlternates } from '../shared/picture-alternates'
 import { OPENABLE_DECK_EXTENSIONS, deckExtension } from '../shared/deck-open-formats'
 import type {
   AddChartOp,
@@ -1979,6 +1981,7 @@ export function registerSlidesIpc(): void {
       italic: op.italic,
       underline: op.underline,
       color: op.color,
+      colorScheme: op.colorScheme,
       cap: op.cap,
       letterSpacingPt: op.letterSpacingPt,
       kernPt: op.kernPt,
@@ -2361,9 +2364,10 @@ export function registerSlidesIpc(): void {
     'slides:local-page-generate',
     async (
       _e,
-      op: { specJson: string; size?: unknown; style?: unknown },
+      op: { specJson: string; size?: unknown; style?: unknown; imageAlternates?: unknown },
     ): Promise<LocalPageResult> => {
       const size = validSlideSize(op?.size)
+      const alternates = readPictureAlternates(op?.imageAlternates)
       const canvas = size ? canvasForSlideSize(size) : undefined
       try {
         const parsed = await pageSpecOf(String(op?.specJson ?? ''), op?.style, size)
@@ -2373,22 +2377,25 @@ export function registerSlidesIpc(): void {
           parsed.spec,
           {
             fontMetrics: getFontMetrics(),
-            fetchImage: async (url) => {
-              const resp = await fetchRemoteImage(url)
-              if (!resp || !resp.ok) return null
-              const buf = await readBodyCapped(resp, MAX_REMOTE_IMAGE_BYTES)
-              const mime = sniffImageMime(buf) ?? resp.headers.get('content-type') ?? ''
-              const ext = /png/.test(mime)
-                ? 'png'
-                : /gif/.test(mime)
-                  ? 'gif'
-                  : /webp/.test(mime)
-                    ? 'webp'
-                    : /bmp/.test(mime)
-                      ? 'bmp'
-                      : 'jpg'
-              return { bytes: buf, ext }
-            },
+            fetchImage: (picture) =>
+              loadWithAlternates(picture, alternates, async (url) => {
+                const resp = await fetchRemoteImage(url)
+                if (!resp || !resp.ok) return null
+                const buf = await readBodyCapped(resp, MAX_REMOTE_IMAGE_BYTES)
+                const mime = sniffImageMime(buf) ?? resp.headers.get('content-type') ?? ''
+                // a 200 that carries a block page is a refused download
+                if (!buf.length || !/^image\//i.test(mime)) return null
+                const ext = /png/.test(mime)
+                  ? 'png'
+                  : /gif/.test(mime)
+                    ? 'gif'
+                    : /webp/.test(mime)
+                      ? 'webp'
+                      : /bmp/.test(mime)
+                        ? 'bmp'
+                        : 'jpg'
+                return { bytes: buf, ext }
+              }),
             imageDims: (bytes) => {
               try {
                 const s = nativeImage.createFromBuffer(Buffer.from(bytes)).getSize()
@@ -3227,18 +3234,20 @@ export function registerSlidesIpc(): void {
     const fill =
       typeof op.fill === 'string'
         ? op.fill
-        : {
-            stops: gradientStops(op.fill.gradient),
-            ...((pk) =>
-              pk
-                ? {
-                    path: pk,
-                    ...((ft) => (ft ? { fillTo: ft } : {}))(gradientFillTo(op.fill.gradient)),
-                  }
-                : { angle: Math.round((op.fill.gradient.angleDeg ?? 0) * 60000) })(
-              gradientPathKind(op.fill.gradient),
-            ),
-          }
+        : 'scheme' in op.fill
+          ? { scheme: op.fill.scheme, lumMod: op.fill.lumMod, lumOff: op.fill.lumOff }
+          : {
+              stops: gradientStops(op.fill.gradient),
+              ...((pk) =>
+                pk
+                  ? {
+                      path: pk,
+                      ...((ft) => (ft ? { fillTo: ft } : {}))(gradientFillTo(op.fill.gradient)),
+                    }
+                  : { angle: Math.round((op.fill.gradient.angleDeg ?? 0) * 60000) })(
+                gradientPathKind(op.fill.gradient),
+              ),
+            }
     pushHistory(session)
     const r = journaledTxn(session, 'edit', {
       ops: [
@@ -6670,6 +6679,17 @@ export function registerSlidesIpc(): void {
     return session ? readThemeScheme(session.opened) : null
   })
 
+  ipcMain.handle('slides:get-theme-palette', (e, slideIndex: number) => {
+    const session = sessions.get(e.sender.id)
+    const slide = session?.opened.deck.slides[slideIndex]
+    if (!session || !slide) return null
+    try {
+      return themePalette(session.opened.archive, slide)
+    } catch {
+      return null
+    }
+  })
+
   // A variant swaps the theme's colour scheme only; the deck reparses so resolved colours refresh
   ipcMain.handle('slides:set-theme-colors', (e, op: SetThemeColorsOp) => {
     const session = sessions.get(e.sender.id)
@@ -8222,16 +8242,16 @@ export function buildSlidesMenu(): Menu {
     ],
     'extra-file-items':
       extraFileMenuItems.length > 0 ? [{ type: 'separator' }, ...extraFileMenuItems] : [],
+    // ⌘W / Ctrl+W closes the presentation, as in PowerPoint on both platforms
+    // (Ctrl+F4 too: tab-keys.ts in the shell)
     close: [
       closeActiveTabHook
         ? {
-            label: isMac ? tm('menuClose') : tm('menuQuit'),
-            accelerator: isMac ? 'CmdOrCtrl+W' : 'CmdOrCtrl+Q',
+            label: tm('menuClose'),
+            accelerator: 'CmdOrCtrl+W',
             click: () => closeActiveTabHook?.(),
           }
-        : isMac
-          ? { role: 'close', label: tm('menuClose') }
-          : { role: 'quit', label: tm('menuQuit') },
+        : { role: 'close', label: tm('menuClose') },
     ],
     settings: [{ type: 'separator' }, settingsMenuItem(labels)],
     'dev-tools': [{ type: 'separator' }, toggleDevToolsItem(labels)],

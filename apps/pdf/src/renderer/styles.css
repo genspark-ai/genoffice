@@ -25,6 +25,10 @@
   /* content-side constants: pages are paper, page overlays sit on paper —
    * these never follow the theme */
   --pdf-paper: #fff;
+  /* night mode is a screen-only inversion of the page, the same in both themes */
+  --pdf-night-paper: #000;
+  --pdf-night-workspace: #1e1e1e;
+  --pdf-night-shadow-page: 0 1px 4px rgb(0 0 0 / 55%);
   --pdf-on-accent: #fff;
   --pdf-select: #c43e1c;
   --pdf-select-glow: rgb(196 62 28 / 90%);
@@ -35,6 +39,9 @@
   --pdf-redaction-stripe-dark: rgba(0, 0, 0, 0.72);
   --pdf-redaction-stripe-light: rgba(58, 58, 58, 0.78);
   --pdf-redaction-border: #d93333;
+  /* "Select region for AI" (genoffice#3161): the dragged region on the page */
+  --pdf-ai-region-border: #2b66ff;
+  --pdf-ai-region-fill: rgb(43 102 255 / 8%);
   --pdf-form-border: rgb(60 120 216 / 55%);
   --pdf-form-bg: rgb(235 243 255 / 55%);
   --pdf-form-text: #222;
@@ -1187,17 +1194,35 @@ button {
   margin-bottom: 16px;
 }
 
-/* Night reading: invert only the page bitmap; overlays (markup/form/drawing) are separate in the DOM */
-.pdf-night .pdf-page-content canvas {
+/* Night reading: invert the page bitmap while keeping embedded raster image overlays and DOM overlays in original colors */
+.pdf-night .pdf-page-content canvas:not(.pdf-night-images),
+.pdf-night .pdf-thumb-box > canvas:not(.pdf-night-images),
+.pdf-night .pdf-thumb-livepreview {
   filter: invert(1) hue-rotate(180deg);
 }
 
-.pdf-night {
-  background: #1e1e1e;
+.pdf-night-images {
+  pointer-events: none;
+}
+
+.pdf-thumb-box > canvas.pdf-night-images {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.pdf-scroll.pdf-night {
+  background: var(--pdf-night-workspace);
 }
 
 .pdf-night .pdf-page {
-  box-shadow: 0 1px 4px rgb(0 0 0 / 55%);
+  background: var(--pdf-night-paper);
+  box-shadow: var(--pdf-night-shadow-page);
+}
+
+.pdf-night .pdf-thumb-box {
+  background: var(--pdf-night-paper);
 }
 
 .pdf-sign-drop {
@@ -2228,6 +2253,26 @@ button {
   overflow: visible;
 }
 
+.pdf-ai-region-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 7;
+  overflow: visible;
+}
+
+.pdf-ai-region-layer.active {
+  cursor: crosshair;
+}
+
+.pdf-ai-region-mark {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1.5px dashed var(--pdf-ai-region-border);
+  background: var(--pdf-ai-region-fill);
+  pointer-events: none;
+}
+
 .pdf-formdesign-layer {
   position: absolute;
   left: 0;
@@ -2895,13 +2940,22 @@ button {
   outline-color: var(--pdf-textblock-ring-hover);
   background: var(--pdf-textblock-hover-bg);
 }
+/* The box picked as an object (first click): a solid selection frame with width
+   handles — its border moves it, the handles resize it, the arrow keys nudge it,
+   Delete removes it, a click inside edits its text */
+.pdf-textblock-box.is-picked {
+  outline: 1px solid var(--object-select);
+  /* Clear of the text, so the handles on this line never cover a glyph */
+  outline-offset: 3px;
+}
 .pdf-textblock-box.is-faded {
   opacity: 0.2;
 }
 
 /* Border grips of the hovered block (WPS-style move): the frame itself is
    pointer-transparent so clicks inside still reach the text layer; only the
-   four edge strips take the pointer and start a drag-to-move */
+   four edge strips take the pointer and start a drag-to-move. The strips lie
+   wholly outside the box, so even a one-glyph table cell stays clickable. */
 .pdf-textblock-frame {
   position: absolute;
   z-index: 4;
@@ -2914,28 +2968,82 @@ button {
   touch-action: none;
 }
 .pdf-textblock-grip.grip-t {
-  top: -7px;
-  right: -5px;
-  left: -5px;
+  top: -10px;
+  right: -10px;
+  left: -10px;
   height: 9px;
 }
 .pdf-textblock-grip.grip-b {
-  right: -5px;
-  bottom: -7px;
-  left: -5px;
+  right: -10px;
+  bottom: -10px;
+  left: -10px;
   height: 9px;
 }
 .pdf-textblock-grip.grip-l {
-  top: -5px;
-  bottom: -5px;
-  left: -7px;
+  top: -10px;
+  bottom: -10px;
+  left: -10px;
   width: 9px;
 }
 .pdf-textblock-grip.grip-r {
-  top: -5px;
-  right: -7px;
-  bottom: -5px;
+  top: -10px;
+  right: -10px;
+  bottom: -10px;
   width: 9px;
+}
+
+/* Width handles of the picked box, centred on its frame line (outline offset 3px,
+   1px wide), wholly outside the text: px sizes, so they keep their on-screen size at every zoom. No top or
+   bottom middle handle: a box's height follows its text. */
+.pdf-textblock-handle {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  box-sizing: border-box;
+  border: 1px solid var(--object-select);
+  background: var(--object-handle-bg);
+  pointer-events: auto;
+  touch-action: none;
+}
+.pdf-textblock-handle.h-nw,
+.pdf-textblock-handle.h-w,
+.pdf-textblock-handle.h-sw {
+  left: -7px;
+}
+.pdf-textblock-handle.h-ne,
+.pdf-textblock-handle.h-e,
+.pdf-textblock-handle.h-se {
+  right: -7px;
+}
+.pdf-textblock-handle.h-nw,
+.pdf-textblock-handle.h-ne {
+  top: -7px;
+}
+.pdf-textblock-handle.h-sw,
+.pdf-textblock-handle.h-se {
+  bottom: -7px;
+}
+.pdf-textblock-handle.h-w,
+.pdf-textblock-handle.h-e {
+  top: calc(50% - 3.5px);
+  cursor: ew-resize;
+}
+.pdf-textblock-handle.h-nw,
+.pdf-textblock-handle.h-se {
+  cursor: nwse-resize;
+}
+.pdf-textblock-handle.h-ne,
+.pdf-textblock-handle.h-sw {
+  cursor: nesw-resize;
+}
+
+/* While a handle drags: the box's text re-wrapped at the new width, over paper that
+   hides the original lines; a drop the reflow would refuse reads dashed */
+.pdf-textblock-resize-preview {
+  pointer-events: none;
+}
+.pdf-textblock-resize-preview.is-overflow {
+  outline: 1px dashed var(--danger);
 }
 
 /* Live ghost while a block is border-dragged: its text lines ride along on a
@@ -3246,6 +3354,17 @@ button {
 }
 
 .pdf-night .pdf-page-livepreview {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+/* Pending text edits are page content drawn in DOM, so they invert with the page */
+.pdf-night .pdf-textedit-cover,
+.pdf-night .pdf-textedit-preview,
+.pdf-night .pdf-textedit-input,
+.pdf-night .pdf-textedit-ghost,
+.pdf-night .pdf-textinsert-preview,
+.pdf-night .pdf-textinsert-placement-preview,
+.pdf-night .pdf-textblock-ghost {
   filter: invert(1) hue-rotate(180deg);
 }
 
@@ -4701,7 +4820,53 @@ button {
 /* ---- selection scope chip in the AI composer header (same look as docs/markdown) ---- */
 
 .ai-scope-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
   margin-bottom: 7px;
+}
+
+.ai-scope-row .ai-scope-preview {
+  flex-basis: 100%;
+}
+
+/* "Selection only" pill beside the scope chip (genoffice#3161): quiet when off, accent-tinted when on */
+.ai-scope-only-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-30);
+  background: none;
+  color: var(--color-text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ai-scope-only-btn:hover {
+  background: var(--color-bg-subtle);
+  color: var(--color-text-primary);
+}
+
+.ai-scope-only-btn .ai-scope-only-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-border-strong);
+}
+
+.ai-scope-only-btn.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.ai-scope-only-btn.on .ai-scope-only-dot {
+  background: currentColor;
 }
 
 .ai-scope-hint {

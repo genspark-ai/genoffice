@@ -79,10 +79,10 @@ export type FromInspectorBody =
       type: 'gx:rect'
       sid: number
       rect: ElementRect
-      computed: ComputedSnapshot
-      textRun: string | null
-      textRunIndex: number
-      inlineEditable: boolean
+      computed?: ComputedSnapshot
+      textRun?: string | null
+      textRunIndex?: number
+      inlineEditable?: boolean
     }
   | { type: 'gx:select'; element: ElementFingerprint | null; dynamic: boolean }
   | {

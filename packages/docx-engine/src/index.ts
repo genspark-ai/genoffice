@@ -21,6 +21,13 @@ export {
 } from './content-control'
 export { reconcileGridColumns } from './table-widths'
 export {
+  effectiveCellBorders,
+  effectiveCellFill,
+  styledCell,
+  type StyledCell,
+  type StyledCellAt,
+} from './table-style-cells'
+export {
   parseDocx,
   paraCsFormat,
   styleRunFormat,
@@ -323,6 +330,14 @@ export {
   type CustomNumberingLevel,
 } from './blank'
 export {
+  BUILT_IN_TABLE_NORMAL_XML,
+  BUILT_IN_TABLE_STYLES,
+  builtInTableStyle,
+  type BuiltInTableStyle,
+  type BuiltInTableStyleGroup,
+} from './builtin-table-styles'
+export { builtInTableStyleInfos } from './builtin-table-style-infos'
+export {
   DEFAULT_SECTION,
   applySectionSettings,
   defaultSectPrXml,
@@ -471,6 +486,7 @@ export {
   applyTrackedChangesXml,
   cleanMoveRangeMarkers,
   countTrackedChangesXml,
+  isWhollyDeletedParagraph,
   dropStoryOwnedRecords,
   readPropChangeXml,
   readTrackedChangeRecords,
@@ -582,3 +598,8 @@ export {
   type LinkFieldInfo,
   type LinkFieldKind,
 } from './link-fields'
+export {
+  dropPictureParagraphRevision,
+  pictureParagraphRevision,
+  type PictureParagraphRevision,
+} from './picture-paragraph-revision'

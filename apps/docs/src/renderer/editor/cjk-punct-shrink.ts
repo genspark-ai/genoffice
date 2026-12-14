@@ -225,6 +225,12 @@ export const DOC_CSS_COMMITTED_EVENT = 'genoffice:doc-css'
  *  letter-spacing): the line breaks the shrink loops measured are stale */
 export const WRAP_WIDTHS_COMMITTED_EVENT = 'genoffice:wrap-widths'
 
+/** the top-level blocks a wrap-widths event names; null when it is about every block */
+export function wrapWidthBlocksOf(event: Event): readonly HTMLElement[] | null {
+  const detail = (event as CustomEvent<{ blocks?: readonly HTMLElement[] } | null>).detail
+  return detail?.blocks ?? null
+}
+
 export function measuresAlignment(textAlign: string, legacyLayout: boolean): boolean {
   return textAlign === 'justify' || legacyLayout
 }
@@ -592,6 +598,17 @@ class CjkPunctShrinkView {
     this.invalidate()
     this.measure()
   }
+  private onWrapWidths = (event: Event) => {
+    const blocks = wrapWidthBlocksOf(event)
+    if (!blocks) return this.onDocCss()
+    for (const node of this.results.forgetWithin(blocks)) {
+      this.trimmed.delete(node)
+      this.pinned.delete(node)
+    }
+    this.afterTyping = false
+    this.restartConvergence()
+    this.measure()
+  }
 
   constructor(
     private view: EditorView,
@@ -600,7 +617,7 @@ class CjkPunctShrinkView {
     this.measure()
     document.fonts?.addEventListener('loadingdone', this.onFontsLoaded)
     document.addEventListener(DOC_CSS_COMMITTED_EVENT, this.onDocCss)
-    document.addEventListener(WRAP_WIDTHS_COMMITTED_EVENT, this.onDocCss)
+    document.addEventListener(WRAP_WIDTHS_COMMITTED_EVENT, this.onWrapWidths)
     document.addEventListener(PHASED_CONTENT_SETTLED_EVENT, this.onPhasedSettled)
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => {
@@ -648,7 +665,7 @@ class CjkPunctShrinkView {
   destroy() {
     document.fonts?.removeEventListener('loadingdone', this.onFontsLoaded)
     document.removeEventListener(DOC_CSS_COMMITTED_EVENT, this.onDocCss)
-    document.removeEventListener(WRAP_WIDTHS_COMMITTED_EVENT, this.onDocCss)
+    document.removeEventListener(WRAP_WIDTHS_COMMITTED_EVENT, this.onWrapWidths)
     document.removeEventListener(PHASED_CONTENT_SETTLED_EVENT, this.onPhasedSettled)
     this.resizeObserver?.disconnect()
     if (this.retryRaf) cancelAnimationFrame(this.retryRaf)

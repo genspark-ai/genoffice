@@ -8,6 +8,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./ai-panel-prefs": "./src/ai-panel-prefs.ts",
+    "./command-key": "./src/command-key.ts",
+    "./ribbon-fit-motion": "./src/ribbon-fit-motion.ts",
     "./font-list": "./src/font-list.ts",
     "./measurement": "./src/measurement.ts",
     "./use-measurement-unit": "./src/use-measurement-unit.ts",
@@ -17,6 +19,7 @@
     "./dropdown.css": "./src/dropdown.css",
     "./find-panel.css": "./src/find-panel.css",
     "./ribbon-collapse.css": "./src/ribbon-collapse.css",
+    "./ribbon-edge-scroll.css": "./src/ribbon-edge-scroll.css",
     "./markdown.css": "./src/markdown.css",
     "./ai-panel-prefs.css": "./src/ai-panel-prefs.css",
     "./ai-scope-quote.css": "./src/ai-scope-quote.css",
@@ -25,6 +28,7 @@
     "./image-dialogs.css": "./src/image-dialogs.css",
     "./image-viewer.css": "./src/image-viewer.css",
     "./fonts/*": "./src/fonts/*",
+    "./genspark-panel.css": "./src/genspark-panel.css",
     "./ai-model-picker.css": "./src/ai-model-picker.css",
     "./ai-skills.css": "./src/ai-skills.css"
   },

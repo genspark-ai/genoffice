@@ -20,6 +20,12 @@ export const ar = {
   aiScopeSelection: 'المحدد: {words} كلمة',
   aiScopeSelectionTip: 'تعليمات إعادة الصياغة تُطبق افتراضيًا على التحديد فقط؛ انقر للمعاينة',
   aiScopeClearTitle: 'إلغاء نطاق التحديد',
+  aiScopeOnly: 'التحديد فقط',
+  aiScopeOnlyOnTitle:
+    'التحديد فقط مُفعّل: يُرسل التحديد وحده دون بقية المستند أو الرسائل السابقة، ولا يمكن تغيير سواه',
+  aiScopeOnlyOffTitle:
+    'أرسل التحديد وحده: دون بقية المستند أو الرسائل السابقة، وتبقى التعديلات داخله',
+  aiScopeOnlyQuote: 'التحديد فقط: {words} كلمة',
   aiAskBtn: 'اسأل الذكاء الاصطناعي',
   aiAskTitle: 'طلب تعديل على التحديد',
   aiAskEditTitle: 'تعديل هذه التعليمات في قائمة الانتظار',
@@ -153,6 +159,7 @@ export const ar = {
   aiPartialAdopt: 'احتفاظ',
   aiPartialDiscard: 'تجاهل',
   aiSumProtectedBlocked: 'لم يُطبَّق: المستند محمي خارج المناطق القابلة للتحرير',
+  aiSumScopeBlocked: 'لم يُطبّق: خارج التحديد',
   aiSumInsertedBlocks: 'تم إدراج {count} كتلة',
   aiSumCreateDocument: 'إنشاء مستند جديد',
   aiSumCreatedDocument: 'تم إنشاء {name}',

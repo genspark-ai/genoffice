@@ -17,6 +17,7 @@ import {
 } from '@genoffice/pptx-render'
 import type { GlyphRun, ShapeRenderNode, TextLine } from '@genoffice/pptx-render'
 import type { EditParagraph, EditRun, LinkTargetOp } from '../shared/ipc'
+import type { ThemeColorPick } from '@genoffice/ui'
 import { decodeLinkTarget, encodeLinkTarget } from '../shared/run-link'
 import { displayFontFamily, konvaBaselineDrop } from './konva-adapter'
 import { ZOOM_PREVIEW_EVENT } from './zoom-preview'
@@ -1329,6 +1330,7 @@ function sameRunFormat(a: EditRun, b: EditRun): boolean {
     a.fontSize === b.fontSize &&
     a.fontFamily === b.fontFamily &&
     a.color === b.color &&
+    JSON.stringify(a.colorScheme) === JSON.stringify(b.colorScheme) &&
     a.cap === b.cap &&
     a.letterSpacing === b.letterSpacing &&
     a.kern === b.kern &&
@@ -1424,6 +1426,7 @@ export function extractParagraphs(root: HTMLElement, norm: number): EditParagrap
           ...(inherited.fontSize != null ? { fontSize: inherited.fontSize } : {}),
           ...(inherited.fontFamily ? { fontFamily: inherited.fontFamily } : {}),
           ...(inherited.color ? { color: inherited.color } : {}),
+          ...(inherited.colorScheme ? { colorScheme: inherited.colorScheme } : {}),
           ...(inherited.srcRun != null ? { srcRun: inherited.srcRun } : {}),
           ...(inherited.cap ? { cap: inherited.cap } : {}),
           ...(inherited.letterSpacing != null ? { letterSpacing: inherited.letterSpacing } : {}),
@@ -1574,6 +1577,15 @@ export function extractParagraphs(root: HTMLElement, norm: number): EditParagrap
       if (Number.isNaN(offset)) delete next.baselinePct
     }
     if (style.color) next.color = rgbToHex(style.color)
+    // the theme link holds only while the text still shows the shade it was picked as
+    const pick = el.dataset?.colorScheme
+    if (pick != null) {
+      const { hex, ...theme } = JSON.parse(pick) as NonNullable<EditRun['colorScheme']> & {
+        hex: string
+      }
+      if (next.color?.toUpperCase() === hex.toUpperCase()) next.colorScheme = theme
+      else delete next.colorScheme
+    } else if (style.color) delete next.colorScheme
     if (style.fontSize) {
       const shown = parseFloat(style.fontSize)
       const px = el.dataset?.scriptSize === style.fontSize ? shown / SCRIPT_SIZE_RATIO : shown
@@ -2144,6 +2156,20 @@ export function applySelectionRunMarks(marks: RunMarks): boolean {
   }
   if (hit) saveEditSelection()
   return hit
+}
+
+/** Tag the selection, just recoloured by foreColor, with the theme colour it was picked as. */
+export function markSelectionColorScheme(hex: string, theme: ThemeColorPick): void {
+  const sel = window.getSelection()
+  const range = sel?.rangeCount ? sel.getRangeAt(0) : null
+  if (!range || range.collapsed || !editorRootOf(range)) return
+  const tag = JSON.stringify({ hex: hex.toUpperCase(), ...theme })
+  const spans = wrapRangeText(range, (span) => (span.dataset.colorScheme = tag))
+  if (!spans.length) return
+  spans.forEach((span) => releaseFragment(span.closest('[data-layout-fragment]')))
+  range.setStartBefore(spans[0]!)
+  range.setEndAfter(spans[spans.length - 1]!)
+  saveEditSelection()
 }
 
 /**

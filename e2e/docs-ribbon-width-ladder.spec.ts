@@ -6,9 +6,9 @@ import JSZip from 'jszip'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 
 /**
- * Word takes each ribbon group down a ladder as the window narrows:
- * full-height buttons, a stack of small captioned controls, icons alone,
- * one menu button for the group.
+ * Each ribbon group goes down a ladder as the window narrows: full-height
+ * buttons, a stack of small captioned controls, icons alone. A band that has
+ * no caption left to give up scrolls sideways, under an arrow at its edge.
  */
 
 const SHOTS = process.env.RIBBON_LADDER_SHOTS
@@ -47,7 +47,7 @@ async function showTab(page: Page, name: string): Promise<void> {
   await expect(page.locator('[data-ribbon-body] button').first()).toBeVisible()
 }
 
-type Form = 'buttons' | 'stack' | 'icons' | 'menu'
+type Form = 'buttons' | 'stack' | 'icons'
 
 /** the form of the stack that holds the control with this caption */
 const formOf = (page: Page, caption: string): Promise<Form> =>
@@ -57,7 +57,6 @@ const formOf = (page: Page, caption: string): Promise<Form> =>
     )
     const stack = label?.closest('.rb-col')
     if (!stack) throw new Error(`no stack holds ${text}`)
-    if (stack.closest('.rb-group-menu')) return 'menu'
     if (stack.classList.contains('rb-col-wide')) return 'buttons'
     return stack.classList.contains('rb-col-tight') ? 'icons' : 'stack'
   }, caption)
@@ -120,9 +119,15 @@ test.describe('Docs ribbon follows the window width', () => {
       for (const width of widths) {
         await resize(width)
         await showTab(page, 'Insert')
+        // the band fits, or it scrolls with the arrow showing at the edge that hides commands
         await expect
-          .poll(() => overflow(page), { message: `Insert at ${width}` })
-          .toBeLessThanOrEqual(0)
+          .poll(
+            async () =>
+              (await overflow(page)) > 0 === (await page.locator('.ribbon-edge-end').isVisible()),
+            { message: `Insert at ${width}` },
+          )
+          .toBe(true)
+        if (width >= 1500) expect(await overflow(page), `Insert at ${width}`).toBeLessThanOrEqual(0)
         ladder.pages.push(await formOf(page, 'Blank Page'))
         ladder.links.push(await formOf(page, 'Bookmark'))
         ladder.text.push(await formOf(page, 'Date & Time'))
@@ -160,7 +165,7 @@ test.describe('Docs ribbon follows the window width', () => {
           JSON.stringify({ widths, ladder, cardCounts }, null, 2),
         )
       // a form never comes back as the window narrows
-      const step = { buttons: 0, stack: 1, icons: 2, menu: 3 }
+      const step = { buttons: 0, stack: 1, icons: 2 }
       for (const forms of Object.values(ladder)) {
         const steps = forms.map((form) => step[form])
         expect(steps).toEqual([...steps].sort((a, b) => a - b))
@@ -168,7 +173,7 @@ test.describe('Docs ribbon follows the window width', () => {
       expect(ladder.pages[0]).toBe('buttons')
       expect(ladder.links[0]).toBe('buttons')
       expect(ladder.pages.at(-1)).not.toBe('buttons')
-      // Word folds Links before Pages
+      // Links goes down the ladder before Pages, as in Word
       for (let i = 0; i < widths.length; i += 1) {
         expect(step[ladder.links[i]]).toBeGreaterThanOrEqual(step[ladder.pages[i]])
       }

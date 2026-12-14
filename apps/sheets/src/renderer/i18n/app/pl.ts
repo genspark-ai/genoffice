@@ -1646,7 +1646,7 @@ export const pl = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Pisownia',
   appSpellBtnDetail: 'Sprawdź tekst arkusza (F7)',
-  appSpellToggle: 'Sprawdzanie pisowni',
+  appSpellToggle: 'Włącz pisownię',
   appSpellToggleTip:
     'Włącza sprawdzanie pisowni (F7 i przycisk Recenzja); po wyłączeniu pola komentarzy przestają pokazywać faliste podkreślenia',
   appSpellOn: 'Sprawdzanie pisowni włączone.',

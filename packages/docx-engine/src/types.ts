@@ -1532,6 +1532,10 @@ export interface NoteRun {
   ins?: RevisionInfo
   /** run is inside a w:del (tracked deletion; text came from w:delText) */
   del?: RevisionInfo
+  /** w:vertAlign through the run's whole chain (a "(1)" mark's brackets wear the reference style) */
+  vertAlign?: 'superscript' | 'subscript'
+  /** stands for the note's own number where the file puts it after other text (text is '') */
+  refMark?: true
 }
 
 /** One footnote or endnote (display/edit model; separators are preserved separately). */
@@ -1544,6 +1548,8 @@ export interface NoteInfo {
   richParas?: NoteRun[][]
   /** no w:footnoteRef/w:endnoteRef run in the note body: Word renders the entry without a number mark */
   noRefMark?: true
+  /** the first note paragraph is right-to-left (w:bidi, own or through its style chain) */
+  bidi?: true
   /** the bookmarks that open inside the note, as the file has them (a note edited since is rewritten without them) */
   bookmarks?: string[]
   /** the INCLUDETEXT / LINK fields of the note as the file has them, for Edit > Links */
@@ -1963,6 +1969,11 @@ export interface TableCell {
   /** text colour every run shares, else the table style's; hex without '#' */
   color?: string
   bold?: boolean
+  /** the table style's shading and conditional lines for this cell under the table's
+   *  w:tblLook (table-style-cells.ts): drawn under the cell's own fill / borders and
+   *  never saved, since Word keeps them in the style */
+  styleFill?: string
+  styleBorders?: CellBorders
   /** what the table style's conditional formatting hands to runs without their own rPr;
    *  the cell paints only these (the aggregates above are already carried by the runs) */
   styleColor?: string
@@ -2051,6 +2062,10 @@ export interface TableModel {
   fill?: string
   /** table-level borders (w:tblBorders); undefined = not declared (default gridlines apply) */
   borders?: TableBorders
+  /** the borders are the table style's (no w:tblBorders of its own): drawn, never saved */
+  bordersFromStyle?: true
+  /** the table's own w:tblStyleRowBandSize: rows per band, over the style's */
+  rowBandSize?: number
   /** table horizontal alignment (tblPr w:jc); default left */
   align?: 'left' | 'center' | 'right'
   /** table left indent (w:tblInd, twips; effective only with left alignment) */

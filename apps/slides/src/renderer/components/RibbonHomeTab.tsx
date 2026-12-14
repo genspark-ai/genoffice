@@ -1116,11 +1116,11 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
                       standardColors: t('ribbonStandardColors'),
                       moreColors: t('ribbonMoreColors'),
                     }}
-                    onPick={(hex) => {
+                    onPick={(hex, theme) => {
                       if (!hex) return
                       setLastColor(hex)
-                      if (editing) onTextColor(hex)
-                      else onElementTextColor(hex)
+                      if (editing) onTextColor(hex, theme)
+                      else onElementTextColor(hex, theme)
                       setColorOpen(false)
                     }}
                     moreInputProps={{

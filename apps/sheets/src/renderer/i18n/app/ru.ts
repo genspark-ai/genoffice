@@ -1635,7 +1635,7 @@ export const ru = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Орфография',
   appSpellBtnDetail: 'Проверить текст листа (F7)',
-  appSpellToggle: 'Проверка орфографии',
+  appSpellToggle: 'Включить орфографию',
   appSpellToggleTip:
     'Включает проверку орфографии (F7 и кнопка на вкладке «Рецензирование»); при выключении поле комментариев больше не показывает подчёркивания',
   appSpellOn: 'Проверка орфографии включена.',

@@ -835,7 +835,7 @@ function IconNewChat({ size }: { size: number }): React.JSX.Element {
   return (
     <Svg size={size}>
       <path
-        d="M13.5 7.2v-3A1.7 1.7 0 0 0 11.8 2.5H4.2a1.7 1.7 0 0 0-1.7 1.7v6.1a1.7 1.7 0 0 0 1.7 1.7h1.1v2l2.6-2h1.3"
+        d="M13.5 7.2V3.5A1 1 0 0 0 12.5 2.5H3.5A1 1 0 0 0 2.5 3.5V11A1 1 0 0 0 3.5 12H5.3V14L7.9 12H9.2"
         strokeLinejoin="round"
       />
       <path d="M12.2 9.4v4M10.2 11.4h4" />
@@ -847,9 +847,10 @@ function IconCollapse({ size }: { size: number }): React.JSX.Element {
   // Mirrored glyph: the AI panel docks on the LEFT, so the divider and arrow point left
   return (
     <Svg size={size}>
-      <rect x="1.5" y="2.5" width="13" height="11" rx="1" />
-      <path d="M5.5 2.5v11" />
-      <path d="M12.5 8H8.1M9.8 5.9 7.7 8l2.1 2.1" strokeWidth="1.3" strokeLinejoin="round" />
+      {/* 1.248 units at 15px = the 1.17px line every app's panel header uses */}
+      <rect x="1.5" y="2.5" width="13" height="11" rx="1" strokeWidth="1.248" />
+      <path d="M5.5 2.5v11" strokeWidth="1.248" />
+      <path d="M12.5 8H8.1M9.8 5.9 7.7 8l2.1 2.1" strokeWidth="1.248" strokeLinejoin="round" />
     </Svg>
   )
 }

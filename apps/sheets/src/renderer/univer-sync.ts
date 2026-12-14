@@ -4564,6 +4564,7 @@ function applyMerges(
   let appliedAny = false
   try {
     for (const merge of merges) {
+      if (merge.endRow <= merge.startRow && merge.endColumn <= merge.startColumn) continue
       const key = `${merge.startRow}:${merge.startColumn}:${merge.endRow}:${merge.endColumn}`
       if (applied.has(key)) continue
       applied.add(key)

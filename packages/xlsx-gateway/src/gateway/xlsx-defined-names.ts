@@ -21,11 +21,13 @@ export interface DefinedNamesState {
 
 /// Excel name rules (simplified): starts with a letter, `_`, or `\`;
 /// continues with letters, digits, `_`, `.`, or `\`; must not look like an
-/// A1 or R1C1 cell reference. Letters are Unicode — Excel accepts CJK names,
-/// and Create from Selection builds them from localized headers, so this
-/// must accept everything definedNameFromLabel produces.
+/// A1 or R1C1 cell reference (the lone letters R and C included: they are
+/// R1C1 shorthand for the current row and column). Letters are Unicode —
+/// Excel accepts CJK names, and Create from Selection builds them from
+/// localized headers, so this must accept everything definedNameFromLabel
+/// produces.
 const NAME_PATTERN = /^[\p{L}_\\][\p{L}\p{N}_.\\]*$/u
-const CELL_REF_PATTERN = /^(?:[A-Za-z]{1,3}[0-9]+|[Rr][0-9]*[Cc][0-9]*)$/
+const CELL_REF_PATTERN = /^(?:[A-Za-z]{1,3}[0-9]+|[Rr][0-9]*[Cc][0-9]*|[RrCc])$/
 
 export function applyDefinedNamesState(workbookXml: string, state: DefinedNamesState): string {
   const preserved = new Set(state.preserveNames)

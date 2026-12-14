@@ -19,7 +19,7 @@
  * parts back once per transaction (the flush also re-materializes every deck
  * slide, because slides resolve inherited styles against the chrome).
  */
-import { NAMED_ACTIONS } from '@genoffice/pptx-engine'
+import { NAMED_ACTIONS, LINKABLE_SCHEME_SLOTS } from '@genoffice/pptx-engine'
 import {
   cNvPrIdsInXml,
   elementDurableId,
@@ -48,6 +48,45 @@ export function requireHexColor(value: unknown, opName: string, field: string): 
     throw new GuidedError(
       `op "${opName}": "${field}" must be a hex color "#RRGGBB" (or "#RRGGBBAA"), got ${JSON.stringify(value)}.`,
     )
+  }
+}
+
+/** A theme-linked color pick: a slot from the engine's allow-list plus optional
+    whole-number shade modifiers 0..100000. The engine's writer owns the allow-list
+    and the range rules; this surfaces its refusal as a guided plan-time error. */
+export function requireSchemeColor(value: unknown, opName: string, field: string): void {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new GuidedError(
+      `op "${opName}": "${field}" must be { scheme, lumMod?, lumOff? } (a theme slot and optional 0..100000 modifiers).`,
+    )
+  }
+  const spec = value as { scheme?: unknown; lumMod?: unknown; lumOff?: unknown; color?: unknown }
+  if (spec.color !== undefined) {
+    throw new GuidedError(
+      `op "${opName}": "${field}" takes no "color": the shade is worked out from the slide's theme.`,
+    )
+  }
+  if (!(LINKABLE_SCHEME_SLOTS as readonly unknown[]).includes(spec.scheme)) {
+    throw new GuidedError(
+      `op "${opName}": "${field}.scheme" must be one of ${LINKABLE_SCHEME_SLOTS.join(', ')}, got ${JSON.stringify(spec.scheme)}.`,
+    )
+  }
+  for (const mod of ['lumMod', 'lumOff'] as const) {
+    const v = spec[mod]
+    if (v !== undefined && (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v > 100000)) {
+      throw new GuidedError(`op "${opName}": "${field}.${mod}" must be a whole number 0..100000.`)
+    }
+  }
+}
+
+/** Each run's `colorScheme` in EditParagraphs, checked like a setFont theme pick. */
+export function requireRunColorSchemes(paragraphs: unknown, opName: string): void {
+  if (!Array.isArray(paragraphs)) return
+  for (const p of paragraphs as Array<{ runs?: Array<{ colorScheme?: unknown }> }>) {
+    for (const r of p?.runs ?? []) {
+      if (r?.colorScheme !== undefined)
+        requireSchemeColor(r.colorScheme, opName, 'runs[].colorScheme')
+    }
   }
 }
 

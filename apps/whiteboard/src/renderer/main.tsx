@@ -1,0 +1,52 @@
+import { normalizeLang } from '@genoffice/i18n'
+import { applyAiPanelPrefs } from '@genoffice/ui'
+import { createRoot } from 'react-dom/client'
+import type { Theme, WhiteboardApi } from '../shared/api'
+import { App } from './App'
+import { LocaleProvider, applyDocumentLang, translateFor } from './i18n/locale'
+import './styles.css'
+
+declare global {
+  interface Window {
+    whiteboard: WhiteboardApi
+  }
+}
+
+function applyTheme(theme: Theme) {
+  if (theme === 'system') document.documentElement.removeAttribute('data-theme')
+  else document.documentElement.dataset.theme = theme
+}
+
+const root = createRoot(document.getElementById('root')!)
+const api = window.whiteboard
+if (api) {
+  void api
+    .load()
+    .then(async (initial) => {
+      if (api.ai) {
+        await api.ai.getPanelPrefs().then(applyAiPanelPrefs, () => {})
+        api.ai.onPanelPrefsChanged(applyAiPanelPrefs)
+      }
+      applyDocumentLang(initial.language)
+      applyTheme(initial.theme)
+      api.onTheme(applyTheme)
+      root.render(
+        <LocaleProvider initial={initial.language}>
+          <App initial={initial} api={api} />
+        </LocaleProvider>,
+      )
+    })
+    .catch((error: unknown) => {
+      root.render(
+        <main className="load-error" role="alert">
+          <h1>{translateFor(normalizeLang(navigator.language))('errLoad')}</h1>
+          <p>
+            {(error instanceof Error ? error.message : String(error)).replace(
+              /^Error invoking remote method '[^']*': (?:Error: )?/,
+              '',
+            )}
+          </p>
+        </main>,
+      )
+    })
+}

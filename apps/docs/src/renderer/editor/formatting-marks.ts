@@ -11,7 +11,7 @@ import { containsNode, localEditBlocks, touchedNeedsRecompute } from './local-ed
  * these are DOM widgets: a chip at a w:br page/column break, an arrow at a
  * line / text-wrapping break, and a section-break chip on the last line of
  * every section-ending paragraph (labelled with how the NEXT section starts,
- * as Word does). Screen only: the html export lifts .show-marks and print
+ * as Word does). A non-breaking space gets Word's ° drawn over it. Screen only: the html export lifts .show-marks and print
  * hides the widgets.
  */
 export interface FormattingMarksMeta {
@@ -100,10 +100,24 @@ const glyph = (cls: string) => () => {
   return span
 }
 
+const NBSP = '\u00a0'
+
+/** a text node carrying a non-breaking space, which shows Word's ° with the marks on */
+const hasNbsp = (node: PmNode): boolean => node.isText && !!node.text?.includes(NBSP)
+
 function build(doc: PmNode, meta: FormattingMarksMeta): DecorationSet {
   if (!meta.on) return DecorationSet.empty
   const decos: Decoration[] = []
   doc.descendants((node, pos) => {
+    // non-breaking spaces (genoffice#2809): the character itself carries the
+    // mark, drawn over it (CSS), so the text keeps its advance
+    if (node.isText) {
+      const text = node.text ?? ''
+      for (let i = text.indexOf(NBSP); i !== -1; i = text.indexOf(NBSP, i + 1)) {
+        decos.push(Decoration.inline(pos + i, pos + i + 1, { class: 'doc-fmt-nbsp' }))
+      }
+      return false
+    }
     if (node.type.name === 'hardBreak') {
       if (node.attrs.mathBreak) return false
       const widget = node.attrs.pageBreak
@@ -158,6 +172,7 @@ export const FormattingMarksExtension = Extension.create({
             const mapped = old.decos.map(tr.mapping, tr.doc)
             const marked = (n: PmNode) =>
               n.type.name === 'hardBreak' ||
+              hasNbsp(n) ||
               (typeof n.attrs.docxIndex === 'number' && old.meta.breaks.has(n.attrs.docxIndex))
             return touchedNeedsRecompute(tr, touched, mapped, (node) => containsNode(node, marked))
               ? { meta: old.meta, decos: build(tr.doc, old.meta) }

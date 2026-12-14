@@ -363,6 +363,11 @@ function rgbToHsl(r: number, g: number, b: number): { h: number; s: number; l: n
   return { h, s, l }
 }
 
+export function hexLuminance(hex: string): number {
+  const { r, g, b } = hexToRgb(hex)
+  return rgbToHsl(r, g, b).l
+}
+
 /** Scale HSL luminance by a factor (legacy chart-style monochrome ramps). */
 export function scaleLuminance(hex: string, factor: number): string {
   const { r, g, b } = hexToRgb(hex)

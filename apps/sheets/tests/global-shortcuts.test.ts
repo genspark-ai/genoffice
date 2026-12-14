@@ -142,6 +142,11 @@ describe('resolveGlobalShortcut routing', () => {
     expect(resolveGlobalShortcut(keyEvent('KeyF', ctrlShift), MAC)).toBeNull()
   })
 
+  it("binds Excel for Mac's ⇧⌘H Replace on mac only (⌃H / Ctrl+H stay Univer's)", () => {
+    expect(resolveGlobalShortcut(keyEvent('KeyH', metaShift), MAC)).toEqual(cmd('replace'))
+    expect(resolveGlobalShortcut(keyEvent('KeyH', ctrlShift), GRID)).toBeNull()
+  })
+
   it('binds AutoSum cross-platform; the filter Ctrl/⌘+Shift+L chord belongs to Univer', () => {
     expect(resolveGlobalShortcut(keyEvent('KeyL', ctrlShift), GRID)).toBeNull()
     expect(resolveGlobalShortcut(keyEvent('KeyL', metaShift), MAC)).toBeNull()

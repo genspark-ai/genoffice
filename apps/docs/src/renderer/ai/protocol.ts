@@ -963,6 +963,50 @@ export function isBlankDocument(editor: Editor): boolean {
   return first.type.name === 'docParagraph' && first.content.size === 0
 }
 
+/** the selection as the context quotes it: its blocks' HTML, with the exact span marked when partial */
+function selectionContextLines(editor: Editor, scope: SelectionScope): string[] {
+  const partial = partialSelection(editor, scope)
+  const selectionHtml = scope.isRange
+    ? clip(
+        serializeRangeToHtml(editor, scope.startIndex, scope.endIndex, partial),
+        SELECTION_MAX_CHARS,
+      )
+    : ''
+  if (!selectionHtml) return []
+  // `textBetween` would read the words; the context quotes the selection back
+  // to the model, so it has to be the projected read
+  const selectedText = partial
+    ? redactTextBetween(editor.getJSON() as RedactableNode, partial.from, partial.to)
+    : ''
+  return partial
+    ? [
+        `Content selected by the user (blocks ${scope.startIndex}-${scope.endIndex}; ONLY the span inside <sel>…</sel> is selected, the rest of these blocks is shown for context):`,
+        selectionHtml,
+        `Selected text (${selectedText.length} characters): "${clip(selectedText, 1000)}"`,
+      ]
+    : [
+        `Content selected by the user (blocks ${scope.startIndex}-${scope.endIndex}):`,
+        selectionHtml,
+      ]
+}
+
+/**
+ * Per-turn context of a "Selection only" run (genspark-ai/genoffice#3161): the
+ * selected blocks and where they sit, nothing else. No block list of the rest
+ * of the document, no headers, footers, page setup or comments. Edits outside
+ * the selected blocks are refused for the run (ai-scope-guard.ts), and the
+ * model may still read elsewhere with read_blocks when the request needs it.
+ */
+export function buildSelectionOnlyContext(editor: Editor, scope: SelectionScope): string {
+  const total = editor.state.doc.childCount
+  return [
+    `Selection-only request: the user limited this request to their selection. The rest of the document (${total} top-level blocks, indexes 0-${total - 1}) is not shown. Only blocks ${scope.startIndex}-${scope.endIndex} may be changed; edits anywhere else are refused. Read other blocks with read_blocks only when the request needs them.`,
+    selectionContextLines(editor, scope).join('\n'),
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+}
+
 /**
  * Per-turn context: fresh document skeleton + selection fragment injected
  * as a selection chip. Passing `scope` freezes the selection the prompt
@@ -977,28 +1021,7 @@ export function buildDocContext(
 ): string {
   const isEmptyDoc = isBlankDocument(editor)
   scope ??= getSelectionScope(editor)
-  const partial = partialSelection(editor, scope)
-  const selectionHtml = scope.isRange
-    ? clip(
-        serializeRangeToHtml(editor, scope.startIndex, scope.endIndex, partial),
-        SELECTION_MAX_CHARS,
-      )
-    : ''
-  // `textBetween` would read the words; the context quotes the selection back
-  // to the model, so it has to be the projected read
-  const selectedText = partial
-    ? redactTextBetween(editor.getJSON() as RedactableNode, partial.from, partial.to)
-    : ''
-  const selectionLines = partial
-    ? [
-        `Content selected by the user (blocks ${scope.startIndex}-${scope.endIndex}; ONLY the span inside <sel>…</sel> is selected, the rest of these blocks is shown for context):`,
-        selectionHtml,
-        `Selected text (${selectedText.length} characters): "${clip(selectedText, 1000)}"`,
-      ]
-    : [
-        `Content selected by the user (blocks ${scope.startIndex}-${scope.endIndex}):`,
-        selectionHtml,
-      ]
+  const selectionLines = selectionContextLines(editor, scope)
   return [
     isEmptyDoc
       ? 'The document is currently blank.'
@@ -1006,7 +1029,7 @@ export function buildDocContext(
     // a blank body can still carry headers/footers (template setup): keep them visible
     isEmptyDoc && hf ? hfContextLines(hf).join('\n') : '',
     sections ? pageSetupContextLines(sections).join('\n') : '',
-    selectionHtml ? selectionLines.join('\n') : '',
+    selectionLines.join('\n'),
     comments && comments.length > 0 ? buildCommentsContext(editor, comments) : '',
   ]
     .filter(Boolean)

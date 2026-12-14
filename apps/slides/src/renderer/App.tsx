@@ -21,6 +21,7 @@ import type {
   EditTableStyleOp,
   GetLayoutsResult,
   GradientFillSpec,
+  SchemeFillSpec,
   InsertKind,
   LinkTargetOp,
   MasterPartItem,
@@ -94,6 +95,7 @@ import {
   editSelectionText,
   lookupWordAtSelection,
   liveAlign,
+  markSelectionColorScheme,
   liveBulletChar,
   liveRtl,
   restoreEditSelection,
@@ -164,6 +166,7 @@ import {
 } from './components/InsertDialogs'
 import { confirmAiRewrite } from './ai-rewrite-ack'
 import {
+  canEditDeck,
   canPaintAnimation,
   checkedMenuCommands,
   disabledMenuCommands,
@@ -232,6 +235,9 @@ import {
   rememberAiPanelOpen,
   useAiSidebarEnabled,
   ImageViewer,
+  ColorPickerThemeContext,
+  type ThemeColorPick,
+  type ThemePaletteCell,
 } from '@genoffice/ui'
 import type { ChartPresetDef, IconDef, SmartArtDef } from './insert-presets'
 import { GensparkMark, IconAiBeautify, IconAiFactCheck, IconAiImage } from './components/icons'
@@ -325,6 +331,7 @@ import { notesMathOf } from './notes-math'
 import { NotesText } from './components/NotesText'
 import type { NotesMath } from '../shared/notes-math'
 import { buildCtxItems } from './context-menu-items'
+import { viewablePicture } from './dblclick-action'
 import { isMac, nextSelection } from './platform-modifiers'
 import * as placeholderNav from './placeholder-nav'
 
@@ -1859,6 +1866,16 @@ export function App() {
       live = false
     }
   }, [slides])
+  const [themePalette, setThemePalette] = useState<ThemePaletteCell[][] | null>(null)
+  useEffect(() => {
+    let live = true
+    void window.slidesApi.getThemePalette(current).then((grid) => {
+      if (live) setThemePalette(grid)
+    })
+    return () => {
+      live = false
+    }
+  }, [slides, current])
   const applyThemeVariant = useCallback(
     (scheme: ThemeScheme) => styleActions.applyThemeVariant(ctxRef.current, scheme),
     [],
@@ -3233,6 +3250,17 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [viewImage])
   useEscOverlay(!!mediaPlay || !!viewImage || !!drawKind || viewMode === 'reading')
+  // what the format pane showed before a double-click's first press selected anything
+  const paneSubject = useRef<string | null>(null)
+  const paneSubjectAtPress = useRef<string | null>(null)
+  paneSubject.current = showFormat && selectedIds.length === 1 ? selectedIds[0]! : null
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => {
+      if (e.detail <= 1) paneSubjectAtPress.current = paneSubject.current
+    }
+    window.addEventListener('mousedown', onDown, true)
+    return () => window.removeEventListener('mousedown', onDown, true)
+  }, [])
   const overlayOpen = useEscOverlayOpen()
   const notesAutocorrectRef = useFieldAutocorrect()
   const thesaurusPane = thesaurus && (
@@ -3592,9 +3620,10 @@ export function App() {
     return () => document.removeEventListener('selectionchange', update)
   }, [inTextEdit])
 
-  const onTextColor = useCallback((hex: string) => {
+  const onTextColor = useCallback((hex: string, theme?: ThemeColorPick) => {
     document.execCommand('styleWithCSS', false, 'true')
     document.execCommand('foreColor', false, hex)
+    if (theme) markSelectionColorScheme(hex, theme)
   }, [])
 
   const onAlign = useCallback((align: ParaAlign) => {
@@ -3610,7 +3639,8 @@ export function App() {
   )
   const onStrike = useCallback(() => onTextToggle('strike'), [onTextToggle])
   const onElementTextColor = useCallback(
-    (hex: string) => styleActions.onElementTextColor(ctxRef.current, hex),
+    (hex: string, theme?: ThemeColorPick) =>
+      styleActions.onElementTextColor(ctxRef.current, hex, theme),
     [],
   )
   // In-edit paragraph formats mutate the overlay DOM without a state change; the tick
@@ -3629,7 +3659,7 @@ export function App() {
     if (ctxRef.current.editing || ctxRef.current.editingCell) setSelRtl(liveRtl() ?? null)
   }, [])
   const onFill = useCallback(
-    (sourceId: string, fill: string | GradientFillSpec) =>
+    (sourceId: string, fill: string | GradientFillSpec | SchemeFillSpec) =>
       styleActions.onFill(ctxRef.current, sourceId, fill),
     [],
   )
@@ -4501,6 +4531,23 @@ export function App() {
     [],
   )
 
+  useEffect(
+    () =>
+      window.slidesApi.onExternalPicture?.((request) => {
+        void (async () => {
+          // a tab opened for this picture is still loading its blank deck
+          for (let tries = 0; !ctxRef.current.slide && tries < 100; tries++) {
+            await new Promise((resolve) => setTimeout(resolve, 50))
+          }
+          const ctx = ctxRef.current
+          return canEditDeck(ctx) && (await insertActions.insertFittedPicture(ctx, request))
+        })()
+          .catch(() => false)
+          .then((ok) => window.slidesApi.reportExternalPicture(request.requestId, ok))
+      }),
+    [],
+  )
+
   const checkedCommands = checkedMenuCommands(ctxRef.current).join(' ')
   const disabledCommands = disabledMenuCommands(ctxRef.current).join(' ')
   useEffect(() => {
@@ -4617,7 +4664,7 @@ export function App() {
       }
     })
 
-  return (
+  const ui = (
     <div className="app">
       <ToastHost />
       <Ribbon
@@ -4932,8 +4979,9 @@ export function App() {
         onShapeFill={afterActiveEdit(getActionCtx, (fill) => {
           return (async () => {
             if (chartPick) {
-              if (chartPickFills && typeof fill === 'string' && fill !== 'none')
-                await recolorChartPick(chartPick, fill)
+              const hex = typeof fill === 'object' && 'scheme' in fill ? fill.hex : fill
+              if (chartPickFills && typeof hex === 'string' && hex !== 'none')
+                await recolorChartPick(chartPick, hex)
               return
             }
             for (const id of selectedIds) {
@@ -5651,9 +5699,15 @@ export function App() {
                                 void insertActions.openEmbeddedObject(ctxRef.current, id)
                               }
                               onEditSmartArt={openSmartArtText}
-                              onOpenContextTab={(tab, formatPane) => {
+                              onOpenContextTab={(tab, formatPane, sourceId) => {
+                                // as in WPS: double-clicking a picture whose pane is already open shows it large
+                                const pic =
+                                  formatPane && sourceId && paneSubjectAtPress.current === sourceId
+                                    ? viewablePicture(ctxRef.current.findNodeCtx(sourceId)?.node)
+                                    : null
                                 openContextTab(tab)
                                 if (formatPane) openFormat()
+                                if (pic) setViewImage(pic)
                               }}
                               onContextMenu={onCanvasContextMenu}
                               onMarqueeSelect={setSelectedIds}
@@ -6897,6 +6951,9 @@ export function App() {
         />
       )}
     </div>
+  )
+  return (
+    <ColorPickerThemeContext.Provider value={themePalette}>{ui}</ColorPickerThemeContext.Provider>
   )
 }
 

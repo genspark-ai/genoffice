@@ -6,12 +6,13 @@ Jeder Editor hat eigene Tastenbelegungen, und nur wenige davon funktionieren üb
 
 **Fast nichts hier ist global.** Die drei Zugriffstasten unten sind es; alles danach gehört zu der Anwendung, die gerade vorne liegt, und ändert sich, wenn Sie den Tab wechseln.
 
-| Aktion                                                    | macOS | Windows / Linux |
-| --------------------------------------------------------- | ----- | --------------- |
-| Benutzerhandbuch öffnen — funktioniert überall in der App | F1    | F1              |
-| Menüband einklappen / ausklappen — jeder Editor           | ⌥⌘R   | Ctrl+F1         |
-| Menüband kompakt — nur Docs                               | ⌥⌘K   | Ctrl+Alt+K      |
-| Tastenkürzel-Tabelle öffnen — nur Word                    | ⌘/    | Ctrl+/          |
+| Aktion                                                    | macOS     | Windows / Linux           |
+| --------------------------------------------------------- | --------- | ------------------------- |
+| Benutzerhandbuch öffnen — funktioniert überall in der App | F1        | F1                        |
+| Menüband einklappen / ausklappen — jeder Editor           | ⌥⌘R       | Ctrl+F1                   |
+| Menüband kompakt — nur Docs                               | ⌥⌘K       | Ctrl+Alt+K                |
+| Tastenkürzel-Tabelle öffnen — nur Word                    | ⌘/        | Ctrl+/                    |
+| Nächster / vorheriger Tab — überall in der App            | ⇧⌘] / ⇧⌘[ | Ctrl+Tab / Ctrl+Shift+Tab |
 
 - **F1 öffnet dieses Handbuch**, nicht die Kürzel-Tabelle. Die Taste gehört zum Anwendungsmenü und funktioniert daher aus Word, Sheets, Slides, PDF oder dem Tab Home gleichermaßen.
 - **Der Umschalter für das Menüband ist `Ctrl+F1`, auf macOS `⌥⌘R`.** Ein bloßer Druck auf `F1` bewirkt nichts — F1 ist das Handbuch, und die Menüband-Taste teilt sich diese Belegung bewusst nicht. `Ctrl+F1` wird auch auf macOS akzeptiert, aber `⌥⌘R` ist die Taste, die Office für Mac verwendet.
@@ -26,7 +27,7 @@ Jeder Editor hat eigene Tastenbelegungen, und nur wenige davon funktionieren üb
 
 - Die macOS-Spalte verwendet die gewohnten Symbole: `⌘` Command, `⌥` Option, `⇧` Shift, `⌃` Control.
 - Die Spalte Windows / Linux schreibt sie aus: `Ctrl`, `Alt`, `Shift`.
-- Wo GenOffice auf den beiden Plattformen tatsächlich andere Tasten braucht, zeigt die Tabelle das. Die häufigsten Fälle sind `⌃H` für Suchen und Ersetzen (auf macOS gehört `⌘H` zu Ausblenden), `⌥⌘G` für Gehe zu und die Schließen-Taste von Slides.
+- Wo GenOffice auf den beiden Plattformen tatsächlich andere Tasten braucht, zeigt die Tabelle das. Die häufigsten Fälle sind `⌃H` für Suchen und Ersetzen (auf macOS gehört `⌘H` zu Ausblenden) und `⌥⌘G` für Gehe zu.
 - Eine Tastenkombination, die nur mit einer Auswahl funktioniert, steht in der Spalte Aktion, statt eine eigene Spalte zu bekommen, damit jede Tabelle drei Spalten breit bleibt.
 
 ## Word
@@ -384,18 +385,18 @@ Excels Kürzel für den Filter, Ctrl+Shift+L, bewirkt unter Windows und Linux ni
 
 ### Fenster
 
-| Aktion                                                           | macOS      | Windows / Linux |
-| ---------------------------------------------------------------- | ---------- | --------------- |
-| Arbeitsmappe speichern                                           | ⌘S         | Ctrl+S          |
-| Speichern unter                                                  | ⇧⌘S        | Ctrl+Shift+S    |
-| Arbeitsmappe öffnen                                              | ⌘O         | Ctrl+O          |
-| Drucken                                                          | ⌘P         | Ctrl+P          |
-| Arbeitsmappe schließen (macOS) / App beenden (Windows und Linux) | ⌘W         | Ctrl+Q          |
-| Benutzerhandbuch öffnen                                          | F1         | F1              |
-| Vergrößern                                                       | ⌘=         | Ctrl+=          |
-| Mit dem Mausrad zoomen                                           | ⌘ + rollen | Ctrl + rollen   |
-| Formeln in den Zellen ein- oder ausblenden                       | ⌘`         | Ctrl+`          |
-| Formelleiste ausklappen oder einklappen                          | ⌘⇧U        | Ctrl+Shift+U    |
+| Aktion                                     | macOS      | Windows / Linux  |
+| ------------------------------------------ | ---------- | ---------------- |
+| Arbeitsmappe speichern                     | ⌘S         | Ctrl+S           |
+| Speichern unter                            | ⇧⌘S        | Ctrl+Shift+S     |
+| Arbeitsmappe öffnen                        | ⌘O         | Ctrl+O           |
+| Drucken                                    | ⌘P         | Ctrl+P           |
+| Arbeitsmappe schließen                     | ⌘W         | Ctrl+W / Ctrl+F4 |
+| Benutzerhandbuch öffnen                    | F1         | F1               |
+| Vergrößern                                 | ⌘=         | Ctrl+=           |
+| Mit dem Mausrad zoomen                     | ⌘ + rollen | Ctrl + rollen    |
+| Formeln in den Zellen ein- oder ausblenden | ⌘`         | Ctrl+`           |
+| Formelleiste ausklappen oder einklappen    | ⌘⇧U        | Ctrl+Shift+U     |
 
 ## Slides
 
@@ -403,18 +404,18 @@ GenOffice Slides ist ein Präsentationseditor im Stil von PowerPoint. Die meiste
 
 ### Datei und App
 
-| Aktion                                      | macOS | Windows / Linux |
-| ------------------------------------------- | ----- | --------------- |
-| Speichern                                   | ⌘S    | Ctrl+S          |
-| Speichern unter                             | ⇧⌘S   | Ctrl+Shift+S    |
-| Öffnen                                      | ⌘O    | Ctrl+O          |
-| Aktuellen Tab schließen                     | ⌘W    | Ctrl+Q          |
-| Drucken                                     | ⌘P    | Ctrl+P          |
-| Rückgängig                                  | ⌘Z    | Ctrl+Z          |
-| Wiederholen                                 | ⇧⌘Z   | Ctrl+Shift+Z    |
-| Wiederholen (alternative Tastenkombination) | ⌘Y    | Ctrl+Y          |
+| Aktion                                      | macOS | Windows / Linux  |
+| ------------------------------------------- | ----- | ---------------- |
+| Speichern                                   | ⌘S    | Ctrl+S           |
+| Speichern unter                             | ⇧⌘S   | Ctrl+Shift+S     |
+| Öffnen                                      | ⌘O    | Ctrl+O           |
+| Aktuellen Tab schließen                     | ⌘W    | Ctrl+W / Ctrl+F4 |
+| Drucken                                     | ⌘P    | Ctrl+P           |
+| Rückgängig                                  | ⌘Z    | Ctrl+Z           |
+| Wiederholen                                 | ⇧⌘Z   | Ctrl+Shift+Z     |
+| Wiederholen (alternative Tastenkombination) | ⌘Y    | Ctrl+Y           |
 
-Einen Tab zu schließen ist die eine Stelle, an der sich die beiden Plattformen vollständig trennen: `⌘W` auf macOS und unter Windows und Linux Ctrl+Q, das die ganze App beendet statt nur des Tabs.
+⌘W auf macOS und Ctrl+W (oder Ctrl+F4) unter Windows und Linux schließen den Tab, wie in PowerPoint; die App bleibt geöffnet.
 
 ### Bearbeiten
 

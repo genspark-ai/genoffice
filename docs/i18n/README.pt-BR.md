@@ -87,7 +87,7 @@ detalhes e requisitos em [Download](#download).
 
 ## Demo
 
-Seis aplicativos, um painel de IA, uma busca de arquivos reordenada pelo
+Sete aplicativos, um painel de IA, uma busca de arquivos reordenada pelo
 TypeSafe Jev, um Ask AI que responde a partir dos seus arquivos marcados com
 estrela citando as fontes, e uma linha de comando para o seu agente de
 programação. Cada captura de tela é do aplicativo real no macOS, com a IA
@@ -294,6 +294,23 @@ observa.
 Um `.doc` do Word 97–2003, um `.xls` do Excel ou um `.ppt` do PowerPoint abre como uma cópia convertida `.docx`, `.xlsx` ou `.pptx`, criada no seu computador; o arquivo original nunca é alterado. Imagens, tabelas, fórmulas, formatos de número, preenchimentos e layout são mantidos. O que cada formato mantém e o que perde está em [Arquivos antigos e ODF abrem como cópias convertidas](#legacy-and-odf-files-open-as-converted-copies).
 
 <img src="../assets/readme/legacy-formats-motion.webp" alt="Time-lapse do GenOffice abrindo três arquivos de um relatório anual fictício de 2004: um .ppt de seis slides percorrido no Slides, um .doc com uma imagem de capa e uma tabela sombreada rolado no Docs, e uma tabela de vendas .xls com totais no Sheets; em seguida, um slide mostrado lado a lado, o .ppt original no PowerPoint ao lado da apresentação convertida no GenOffice" width="100%">
+
+### 12 · Quadro branco — de uma frase a um diagrama, e a IA continua editando
+
+Descreva um sistema, um processo ou uma equipe e a IA desenha no quadro como objetos que você pode mover e reestilizar: fluxogramas, raias, organogramas, mapas mentais, arquiteturas em camadas e diagramas de sequência. Peça de novo e ela recolore, move, conecta ou anota o que já está lá. Desenhos do Visio `.vsdx` abrem como objetos editáveis, arquivos Mermaid, draw.io e Excalidraw são importados, e o quadro é exportado para PNG, SVG, PDF ou Visio — ou vai direto para uma página do Docs ou um slide do Slides.
+
+<img src="../assets/readme/whiteboard-ai-motion.webp" alt="Time-lapse do quadro branco do GenOffice: uma frase no painel de IA vira um diagrama de arquitetura de loja online em quatro camadas; um segundo pedido deixa o caminho de pagamento laranja e adiciona uma nota adesiva; depois o painel de exportação insere o quadro em uma nova apresentação do Slides" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="../assets/readme/whiteboard-ai-edit.webp" alt="Quadro branco do GenOffice: o diagrama de arquitetura com o caminho de pagamento em laranja e uma nota adesiva, ao lado do painel de IA com as alterações aplicadas"></td>
+<td width="50%"><img src="../assets/readme/whiteboard-into-slides.webp" alt="GenOffice Slides: uma nova apresentação com a imagem do diagrama do quadro no primeiro slide"></td>
+</tr>
+<tr>
+<td><b>Edite pedindo</b> — “Deixe laranja tudo o que está no caminho de pagamento e adicione uma nota adesiva ao lado do diagrama.” A resposta lista o que vai mudar (<i>Edit 4 · Add 1</i>) e nada se move até você aplicar.</td>
+<td><b>Do quadro para uma apresentação</b> — Export board → Insert into Slides coloca uma imagem do quadro em um slide. O mesmo painel exporta PNG, SVG, PDF e Visio <code>.vsdx</code>.</td>
+</tr>
+</table>
 
 ## Por que o GenOffice
 

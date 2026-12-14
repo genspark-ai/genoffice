@@ -4961,7 +4961,13 @@ async function writeWorkbookTo(
     if ('range' in op) {
       sheetOps.push({ kind: op.kind, range: op.range })
     } else if ('size' in op) {
-      sheetOps.push({ kind: op.kind, start: op.start, end: op.end, size: op.size })
+      sheetOps.push({
+        kind: op.kind,
+        start: op.start,
+        end: op.end,
+        size: op.size,
+        ...(op.fitted ? { fitted: true } : {}),
+      })
     } else if ('level' in op) {
       sheetOps.push({
         kind: op.kind,
@@ -5279,10 +5285,13 @@ async function snapshotWorkbook(path: string, bytes?: Buffer): Promise<string> {
 let cachedShortDate: string | undefined
 
 /// Derived from the OS region (not the UI language) and shared with the
-/// gateway's save-side numFmtId mapping via setSystemShortDate.
+/// gateway's save-side numFmtId mapping via setSystemShortDate. The same
+/// override as sheets:get-number-locale: one region drives both notations.
 function systemShortDate(): string {
   if (cachedShortDate === undefined) {
-    cachedShortDate = shortDatePatternForSystemLocale(app.getSystemLocale())
+    cachedShortDate = shortDatePatternForSystemLocale(
+      process.env.GENOFFICE_NUMBER_LOCALE ?? app.getSystemLocale(),
+    )
     setSystemShortDate(cachedShortDate)
   }
   return cachedShortDate
@@ -5689,15 +5698,15 @@ function installApplicationMenu(): void {
             click: () => sendMenuAction('export-csv'),
           },
           { type: 'separator' },
+          // ⌘W / Ctrl+W closes the workbook, as in Excel on both platforms
+          // (Ctrl+F4 too: tab-keys.ts in the shell)
           closeActiveTabHook
             ? {
-                label: process.platform === 'darwin' ? tm('menuClose') : tm('menuQuit'),
-                accelerator: process.platform === 'darwin' ? 'CmdOrCtrl+W' : 'CmdOrCtrl+Q',
+                label: tm('menuClose'),
+                accelerator: 'CmdOrCtrl+W',
                 click: () => closeActiveTabHook?.(),
               }
-            : process.platform === 'darwin'
-              ? { role: 'close' as const, label: tm('menuClose') }
-              : { role: 'quit' as const, label: tm('menuQuit') },
+            : { role: 'close' as const, label: tm('menuClose') },
           { type: 'separator' },
           settingsMenuItem(labels),
         ],
@@ -5811,7 +5820,6 @@ export function startSheetsStandalone(): void {
   app.whenReady().then(() => {
     installRendererProtocol({ sheets: join(__dirname, '../renderer') })
     setUiLang(normalizeLang(process.env.GENOFFICE_LANG ?? app.getLocale()))
-    app.setAccessibilitySupportEnabled(true)
     installApplicationMenu()
     startCaptureServer()
     return createSheetsWindow()

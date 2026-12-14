@@ -247,6 +247,23 @@ function locateKey(key: string): { address: string; row: number; column: number 
   return { address: formatAddress(row, column), row, column }
 }
 
+const EXCEL_MAX_ROW_HEIGHT_PT = 409.5
+
+/// The height an auto-mode row shows, in points; undefined when the row is
+/// fixed or at the sheet default (the grid never fits a row below it).
+function fittedRowHeightPt(
+  runtime: UniverRuntime | null,
+  sheetId: string,
+  row: number,
+): number | undefined {
+  const sheet = runtime?.univerAPI.getActiveWorkbook()?.getSheetBySheetId(sheetId)?.getSheet()
+  const data = sheet?.getRowManager().getRow(row)
+  if (!sheet || !data || data.ia === 0) return undefined
+  const pixels = typeof data.ah === 'number' && data.ah > 0 ? data.ah : data.h
+  if (typeof pixels !== 'number' || pixels <= sheet.getConfig().defaultRowHeight) return undefined
+  return Math.min(Math.round(pixels * 0.75 * 100) / 100, EXCEL_MAX_ROW_HEIGHT_PT)
+}
+
 /**
  * True when the sheet saw a row/column renumbering op. The formula text is
  * then in file coordinates while the cached values and the live grid are in
@@ -476,7 +493,9 @@ export async function handleSave(
   const edits = toSaveEdits(state.editJournal)
   const cellsAtSave = snapshotJournalCells(state.editJournal)
   const bulkConstantFills = toSaveBulkConstantFills(state.editJournal)
-  const structuralOps = toSaveStructuralOps(state.editJournal)
+  const structuralOps = toSaveStructuralOps(state.editJournal, (sheetId, row) =>
+    fittedRowHeightPt(ctx.univerRef.current, sheetId, row),
+  )
   const chartEdits = toSaveChartEdits(state.editJournal)
   const visualEdits = toSaveVisualEdits(state.editJournal)
   const visualAdditions = toSaveVisualAdds(state.editJournal)

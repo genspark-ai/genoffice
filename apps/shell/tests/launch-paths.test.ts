@@ -59,6 +59,19 @@ describe('collectLaunchPaths', () => {
     ).toEqual(['/notes.txt'])
   })
 
+  it('accepts Visio drawings and passes a legacy .vsd on to be explained', () => {
+    expect(
+      collectLaunchPaths(
+        ['GenOffice.app', '/tmp/flow.vsdx', '/tmp/MACROS.VSDM'],
+        undefined,
+        () => true,
+      ),
+    ).toEqual(['/tmp/flow.vsdx', '/tmp/MACROS.VSDM'])
+    expect(collectLaunchPaths(['GenOffice.app', '/tmp/old.vsd'], undefined, () => true)).toEqual([
+      '/tmp/old.vsd',
+    ])
+  })
+
   it('still drops a path nothing opens', () => {
     // a file that exists but is not a document the shell can route
     expect(collectLaunchPaths(['GenOffice.app', '/photo.png'], undefined, () => true)).toEqual([])

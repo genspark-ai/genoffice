@@ -15,9 +15,9 @@ import {
   numfmtOptionsOf,
   numfmtPattern,
   numfmtPreview,
+  previewSerial,
   sampleValue,
   TIME_PATTERNS,
-  todaySerial,
   type NumfmtCategory,
   type NumfmtOptions,
 } from './numfmt-dialog'
@@ -155,7 +155,7 @@ export function FormatCellsDialog({
     set('pattern', numfmtPattern(next))
   }
   // Freeze the preview inputs at open time so the sample doesn't tick.
-  const previewBase = useRef({ anchor: anchorValue, serial: todaySerial() })
+  const previewBase = useRef({ anchor: anchorValue, serial: previewSerial() })
   const sample = sampleValue(
     numOptions.category,
     previewBase.current.anchor,

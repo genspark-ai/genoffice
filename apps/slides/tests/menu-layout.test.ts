@@ -105,6 +105,8 @@ describe('slides menu layout', () => {
       cut: 'CmdOrCtrl+X',
       copy: 'CmdOrCtrl+C',
       paste: 'CmdOrCtrl+V',
+      // PowerPoint for Windows' Replace
+      replace: 'Ctrl+H',
       'zoom-in': 'CmdOrCtrl+=',
       'zoom-out': 'CmdOrCtrl+-',
       'zoom-reset': 'CmdOrCtrl+0',

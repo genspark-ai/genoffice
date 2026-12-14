@@ -15,10 +15,11 @@ describe('MiniMax text choices', () => {
   it('defaults fresh settings to Flash without migrating saved model ids', () => {
     expect(AI_PROVIDERS.find((p) => p.id === 'minimax')?.models).toEqual([
       'MiniMax-M3.1-Flash',
+      'MiniMax-M4',
       'MiniMax-M3',
     ])
     expect(defaultAiSettings().providers.minimax.model).toBe('MiniMax-M3.1-Flash')
-    for (const model of ['MiniMax-M3', 'MiniMax-M2.7', 'private-model']) {
+    for (const model of ['MiniMax-M4', 'MiniMax-M3', 'MiniMax-M2.7', 'private-model']) {
       const settings = resolveAiSettings(
         { provider: 'minimax', providers: { minimax: { apiKey: 'test-key', model } } },
         defaultAiSettings(),
@@ -46,7 +47,13 @@ describe('MiniMax text choices', () => {
   it.each([undefined, 'https://api.minimaxi.com/v1'])(
     'serializes fresh and saved text requests at the actual fetch boundary (%s)',
     async (baseUrl) => {
-      for (const saved of [undefined, 'MiniMax-M3', 'MiniMax-M2.7', 'private-model']) {
+      for (const saved of [
+        undefined,
+        'MiniMax-M4',
+        'MiniMax-M3',
+        'MiniMax-M2.7',
+        'private-model',
+      ]) {
         const fetchMock = vi
           .fn()
           .mockResolvedValue(jsonResponse({ choices: [{ message: { content: 'ok' } }] }))

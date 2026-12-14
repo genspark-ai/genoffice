@@ -76,7 +76,7 @@ import {
   paraBorderShadowDecls,
   type ParaBorderSideLines,
 } from './para-border-css'
-import { paraFrameCss } from './para-frame'
+import { paraFrameCss, type FrameTextSide } from './para-frame'
 import { DK_SIDE, dkBackground, dkBackgroundImage, dkBorder } from './dark-page'
 import { fillInk } from './shading-ink'
 import { shadingHatchCss } from './shading-hatch'
@@ -771,6 +771,7 @@ const CLIPBOARD_PARA_ATTR_TYPES: Record<string, 'string' | 'number' | 'boolean'>
   tabStops: 'string',
   dropCap: 'string',
   frame: 'string',
+  frameTextSide: 'string',
   textDirection: 'string',
   // docListItem identity (paragraphs never set them; ProseMirror drops attrs
   // unknown to the parsing node type). numId stays out: a pasted copy pointing
@@ -1137,6 +1138,8 @@ export function lineBoxSpec(
   const fixedLh = (lineRule === 'exact' && lineRawTwips) || lineRule === 'atLeast'
   if (fixedLh) {
     if (kind !== 'cell') classes.push('doc-lh-fixed')
+    // an exact rule is a hard line pitch: no run or picture may grow it (styles.css)
+    if (kind !== 'cell' && lineRule === 'exact') classes.push('doc-lh-exact')
   } else {
     const mult =
       lineSpacing ?? (lineRule === 'auto' && lineRawTwips ? lineRawTwips / 240 : undefined)
@@ -1470,11 +1473,11 @@ export function fromHfParagraph(
  * 'note'; the row's line height and base size stay with the reservation
  * model (note-dom noteRowMetrics), which the row declares itself.
  */
-export function fromNoteRuns(runs: readonly NoteRun[]): LineBoxSpec {
+export function fromNoteRuns(runs: readonly NoteRun[], bidi = false): LineBoxSpec {
   const text = runs.map((r) => r.text).join('')
   return lineBoxSpec(
     layoutParaOfRuns(runs as Run[], text, null),
-    { picOnly: false },
+    { picOnly: false, bidi },
     { kind: 'note' },
   )
 }
@@ -1659,7 +1662,11 @@ export function fromPmNode(
     try {
       const frame = JSON.parse(String(node.attrs.frame)) as ParaFrame
       if (frame && frame.wTwips > 0) {
-        const fc = paraFrameCss(frame, node.attrs.textDirection as TextFlowDirection | null)
+        const fc = paraFrameCss(
+          frame,
+          node.attrs.textDirection as TextFlowDirection | null,
+          node.attrs.frameTextSide as FrameTextSide | null,
+        )
         classes.push(...fc.classes)
         attrs['class'] = classes.join(' ')
         styles.push(...fc.styles)

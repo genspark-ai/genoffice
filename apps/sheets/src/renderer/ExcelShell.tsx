@@ -5,6 +5,7 @@ import {
   Dropdown,
   SHAPE_GALLERY_GROUPS,
   ShapePreview,
+  RibbonEdgeScroll,
   useDismissablePopover,
   useRibbonCollapse,
   aiPanelInitiallyOpen,
@@ -1067,6 +1068,7 @@ export function ExcelShell({
           aiOpen={isCopilotOpen}
           onAiToggle={() => setIsCopilotOpen((open) => !open)}
         />
+        <RibbonEdgeScroll />
       </header>
 
       {/* AI panel docks on the left, full height under the ribbon (unified with docs) */}
@@ -3501,17 +3503,21 @@ function Ribbon({
             symbol="🧮"
             onClick={() => onCommand('workbook-statistics')}
           />
-          <div className="row-stack">
-            <button
-              className="styles-row as-button"
-              aria-pressed={spellcheckOn}
-              data-tip={t('appSpellToggleTip')}
-              onClick={() => onCommand('spellcheck-toggle')}
-            >
-              <ToolSymbol symbol={spellcheckOn ? '✓' : '○'} />
-              {t('appSpellToggle')}
-            </button>
-          </div>
+          {/* A tall toggle like its neighbours, pressed while on (it was the
+              one small icon-beside-label row in a group of tall buttons). */}
+          <button
+            className={`ribbon-tool as-button large${spellcheckOn ? ' is-current' : ''}`}
+            aria-pressed={spellcheckOn}
+            data-tip={t('appSpellToggleTip')}
+            onClick={() => onCommand('spellcheck-toggle')}
+          >
+            <span className="tool-icon-row">
+              <ToolSymbol symbol="﹏" />
+            </span>
+            <span>
+              <strong>{t('appSpellToggle')}</strong>
+            </span>
+          </button>
         </RibbonGroup>
         <RibbonGroup id="appGroupLanguage" label={t('appGroupLanguage')}>
           <div className="ribbon-tool large" data-tip={t('appTranslateTitle')}>

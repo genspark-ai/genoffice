@@ -61,6 +61,7 @@ function cachedPreview(opened: OpenedPptx, d: DiagramParts, drawingXml: string) 
     colors,
     slideThemeContext(archive, d.slide.path, archive.readText(d.slide.path) ?? ''),
     d.paths.drawing ? partMediaRels(archive, d.paths.drawing) : undefined,
+    d.paths.layout ? (archive.readText(d.paths.layout) ?? undefined) : undefined,
   )
 }
 

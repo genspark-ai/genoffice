@@ -3,6 +3,7 @@ import { MEASUREMENT_UNIT_CHANNELS } from '@genoffice/ui/measurement'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { IpcRendererEvent } from 'electron'
 import { toCommandMenuState, type CommandMenuState } from '../shared/commands'
+import type { PictureAlternates } from '../shared/picture-alternates'
 import type { ProjectApi } from '@genoffice/project-store'
 import { installDropOpenBridge } from '@genoffice/electron-utils/drop-open'
 import type {
@@ -11,6 +12,7 @@ import type {
   AddElementOp,
   InsertEquationOp,
   EquationPlace,
+  ExternalPictureRequest,
   AiRunFailure,
   ApplyEditScriptOp,
   ApplyTxnOp,
@@ -217,6 +219,7 @@ const api: SlidesApi = {
     specJson: string
     size?: { cx: number; cy: number }
     style?: string
+    imageAlternates?: PictureAlternates
   }) => ipcRenderer.invoke('slides:local-page-generate', op),
   localPageDraft: (op: {
     partial: string
@@ -440,6 +443,8 @@ const api: SlidesApi = {
   listReplaceableFonts: () => ipcRenderer.invoke('slides:list-replaceable-fonts'),
   replaceFont: (op: ReplaceFontOp) => ipcRenderer.invoke('slides:replace-font', op),
   getThemeColors: () => ipcRenderer.invoke('slides:get-theme-colors'),
+  getThemePalette: (slideIndex: number) =>
+    ipcRenderer.invoke('slides:get-theme-palette', slideIndex),
   setThemeColors: (op: SetThemeColorsOp) => ipcRenderer.invoke('slides:set-theme-colors', op),
   saveAsTemplate: (defaultName: string, previewPng?: string) =>
     ipcRenderer.invoke('slides:save-as-template', defaultName, previewPng),
@@ -607,6 +612,13 @@ const api: SlidesApi = {
   },
   reportCommandState: (state: CommandMenuState) =>
     ipcRenderer.send('slides:command-state', toCommandMenuState(state)),
+  onExternalPicture: (handler: (request: ExternalPictureRequest) => void) => {
+    const listener = (_e: IpcRendererEvent, request: ExternalPictureRequest) => handler(request)
+    ipcRenderer.on('slides:external-picture', listener)
+    return () => ipcRenderer.removeListener('slides:external-picture', listener)
+  },
+  reportExternalPicture: (requestId: string, ok: boolean) =>
+    ipcRenderer.send('slides:external-picture-result', requestId, ok === true),
   onOpened: (handler: (result: OpenResult) => void) => {
     const listener = (_e: IpcRendererEvent, result: OpenResult) => handler(result)
     ipcRenderer.on('slides:opened', listener)

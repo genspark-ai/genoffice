@@ -3,6 +3,7 @@
 /// quoting, CRLF rows. The main process runs the loss warning + save dialog
 /// and writes UTF-8 with a BOM so Excel reopens it correctly.
 
+import { withoutFormulaPreview } from './formula-preview-suspend'
 import { isDefaultFormat, numfmt } from '@univerjs/core'
 import { INumfmtService } from '@univerjs/sheets'
 
@@ -93,8 +94,9 @@ export function csvFromDisplayRows(
 export function withoutFormulaView<T>(sheets: Set<string>, sheetId: string, read: () => T): T {
   const hadFormulaView = sheets.delete(sheetId)
   try {
-    // the written file keeps canonical numbers whatever the region shows
-    return withCanonicalNumbers(read)
+    // the written file keeps canonical numbers whatever the region shows, and
+    // never the formula an open Insert Function dialog is previewing
+    return withoutFormulaPreview(() => withCanonicalNumbers(read))
   } finally {
     if (hadFormulaView) sheets.add(sheetId)
   }

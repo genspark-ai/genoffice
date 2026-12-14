@@ -349,12 +349,15 @@ export interface HomeApi {
   newMarkdown(opts?: NewFileOpts): Promise<void>
   /** open a blank html editor tab */
   newHtml(opts?: NewFileOpts): Promise<void>
+  newWhiteboard(opts?: NewFileOpts): Promise<void>
   /** create a blank single-page PDF in the default save folder and open it */
   newPdf(opts?: NewFileOpts): Promise<void>
   /** drop entries from the recent list (does not touch the files) */
   removeRecent(paths: string[]): Promise<void>
   /** unstar files in bulk (Starred view selection bar); the recents list and the files are untouched */
   unstarPaths(paths: string[]): Promise<void>
+  /** star the documents directly in a folder (genoffice#3167); resolves to how many were newly starred */
+  starFolderFiles?(dir: string): Promise<number>
   /** reveal the file in Finder / Explorer */
   revealPath(path: string): Promise<void>
   /** rename the file on disk (same directory) and update the recent list */
@@ -448,6 +451,9 @@ export interface HomeApi {
   getTabSleepEnabled(): Promise<boolean>
   setTabSleepEnabled(on: boolean): Promise<void>
   /** whether the documents open at the last close reopen at launch (default off) */
+  /** opening a document from Home adds its tab without switching to it (genoffice#2990) */
+  getStayOnHome?(): Promise<boolean>
+  setStayOnHome?(on: boolean): Promise<void>
   getRestoreLastSession(): Promise<boolean>
   setRestoreLastSession(on: boolean): Promise<void>
   /** folders excluded from recents, search and session restore (genoffice#2844) */
@@ -689,6 +695,7 @@ export const HOME_CHANNELS = {
   statPaths: 'home:stat-paths',
   toggleStar: 'home:toggle-star',
   unstarPaths: 'home:unstar-paths',
+  starFolderFiles: 'home:star-folder-files',
   starredGroups: 'home:starred-groups',
   setStarredGroup: 'home:set-starred-group',
   openPath: 'home:open-path',
@@ -698,6 +705,7 @@ export const HOME_CHANNELS = {
   newSlide: 'home:new-slide',
   newMarkdown: 'home:new-markdown',
   newHtml: 'home:new-html',
+  newWhiteboard: 'home:new-whiteboard',
   newPdf: 'home:new-pdf',
   removeRecent: 'home:remove-recent',
   revealPath: 'home:reveal-path',
@@ -742,6 +750,8 @@ export const HOME_CHANNELS = {
   setCsvImportLimit: 'home:set-csv-import-limit',
   getTabSleepEnabled: 'home:get-tab-sleep-enabled',
   setTabSleepEnabled: 'home:set-tab-sleep-enabled',
+  getStayOnHome: 'home:get-stay-on-home',
+  setStayOnHome: 'home:set-stay-on-home',
   getRestoreLastSession: 'home:get-restore-last-session',
   setRestoreLastSession: 'home:set-restore-last-session',
   getExcludedFolders: 'home:get-excluded-folders',

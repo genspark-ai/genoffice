@@ -129,6 +129,7 @@ import {
   readWatermarkShape,
   readWatermarkText,
 } from './watermark'
+import { pictureParagraphRevision } from './picture-paragraph-revision'
 import {
   attrsOf,
   boolProp,
@@ -283,6 +284,7 @@ import {
   builtInThemeFonts,
   txbxHasStructuredContent,
 } from './parse-props'
+import { styledCell } from './table-style-cells'
 import {
   effectiveLineFormat,
   effectiveParaFormat,
@@ -302,6 +304,7 @@ import {
   type ResolveDiff,
 } from './resolve-props'
 import {
+  dropDoctype,
   parseComments,
   parseNumbering,
   parseProtection,
@@ -459,7 +462,7 @@ export async function parseDocx(
       throw new Error(`OpenDocument file (${mime}), not OOXML — save as .docx to open`)
     throw new Error('not a docx: missing word/document.xml')
   }
-  const documentXml = await zip.file(docPath)!.async('string')
+  const documentXml = dropDoctype(await zip.file(docPath)!.async('string'))
   if (options.expandAltChunks !== false) {
     const whole = await wholeBodyChunkDocx(zip, docPath, documentXml)
     if (whole) return parseDocx(whole, { ...options, expandAltChunks: false })
@@ -693,6 +696,7 @@ export async function parseDocx(
           group,
         }
         block.sdtShells = chain
+        attachRevisionRecords(block, childXml)
         if (part.name === 'w:p') attachInlineContentControls(block, childXml)
         if (!block.label) block.label = meta.alias || meta.tag || 'Content control'
         blocks.push(block)
@@ -734,19 +738,7 @@ export async function parseDocx(
       if (link) block.imageLink = link
     }
     if (el.name === 'w:p') attachInlineContentControls(block, xml)
-    // a passthrough block's original bytes may carry tracked changes (a deleted
-    // field, records inside unknown content): the summary attr is what lets the
-    // editor list and resolve them (see readTrackedChangeRecords)
-    if (block.type === 'passthrough') {
-      const records = readTrackedChangeRecords(xml)
-      // records the block's own textbox display models list and resolve
-      // through the story path never ride the summary: once a decision
-      // leaves the display model (a reject), a summary copy would re-list as
-      // pending and Accept All could resolve it on the original bytes —
-      // saving the opposite of what the editor shows
-      const summary = dropStoryOwnedRecords(records, block.textboxes)
-      if (summary.length > 0) block.revisionRecords = summary
-    }
+    attachRevisionRecords(block, xml)
     if (permRanges?.paragraphs.has(el.start)) block.permEditable = true
     blocks.push(block)
     buildCtx.floatTableAhead = floatTableColumnSpan(block, sectionAt(el.start))
@@ -1221,6 +1213,22 @@ function inlineContentControlsOf(xml: string): InlineContentControl[] {
   return out
 }
 
+function attachRevisionRecords(block: Block, xml: string): void {
+  // a passthrough block's original bytes may carry tracked changes (a deleted
+  // field, records inside unknown content): the summary attr is what lets the
+  // editor list and resolve them (see readTrackedChangeRecords)
+  if (block.type === 'passthrough') {
+    const records = readTrackedChangeRecords(xml)
+    // records the block's own textbox display models list and resolve
+    // through the story path never ride the summary: once a decision
+    // leaves the display model (a reject), a summary copy would re-list as
+    // pending and Accept All could resolve it on the original bytes —
+    // saving the opposite of what the editor shows
+    const summary = dropStoryOwnedRecords(records, block.textboxes)
+    if (summary.length > 0) block.revisionRecords = summary
+  }
+}
+
 /** attach the inline controls of a paragraph block, when it has any */
 function attachInlineContentControls(block: Block, xml: string): void {
   if (block.inlineContentControls || !/^<w:p[\s/>]/.test(xml)) return
@@ -1229,6 +1237,24 @@ function attachInlineContentControls(block: Block, xml: string): void {
 }
 
 async function buildBlock(
+  el: BodyElement,
+  index: number,
+  xml: string,
+  ctx: BuildContext,
+  zoteroField?: ZoteroFieldParagraph,
+): Promise<Block> {
+  const block = await buildBlockOf(el, index, xml, ctx, zoteroField)
+  // a picture paragraph inserted or deleted as a whole (its runs in w:ins /
+  // w:del, its mark marked too) is a block revision: hidden in No Markup,
+  // removed or kept as a unit by Accept / Reject
+  if (block.type === 'image' && !block.blockRevision && el.name === 'w:p') {
+    const revision = pictureParagraphRevision(xml)
+    if (revision) block.blockRevision = revision
+  }
+  return block
+}
+
+async function buildBlockOf(
   el: BodyElement,
   index: number,
   xml: string,
@@ -6389,6 +6415,10 @@ function extractTableModel(
   const widthFields = tableWidthFields(tbl, declared, rows, rowTcws)
   const effBorders = tblBorders ?? styleTable?.borders
   const model: TableModel = { rows, ...widthFields }
+  // lines the table only has from its style are drawn, never written back as its own
+  if (!tblBorders && styleTable?.borders) model.bordersFromStyle = true
+  const rowBandSize = rowBandSizeOf(tblPrNode)
+  if (rowBandSize) model.rowBandSize = rowBandSize
   if (effCellMar) model.cellMarTwips = effCellMar
   if (cellSpacing) model.cellSpacingTwips = cellSpacing
   if (tblFill) model.fill = tblFill
@@ -6617,60 +6647,54 @@ function applyTableStyleDisplay(
   const ts = styleId ? ctx.styles.get(styleId)?.tableDisplay : undefined
   if (!ts) return
 
-  const { firstRowOn, lastRowOn, firstColOn, lastColOn, hBandOn } = tblLookFlags(tblPr)
+  const look = tableLookOf(tblPr)
   const bandSize = rowBandSizeOf(tblPr) ?? ts.rowBandSize ?? 1
-
   const totalCols = Math.max(
     ...rows.map((row) => row.reduce((sum, c) => sum + (c.colSpan ?? 1), 0)),
   )
-  rows.forEach((row, r) => {
-    const isFirst = firstRowOn && r === 0
-    const isLast = lastRowOn && r === rows.length - 1
-    const bandRow = firstRowOn ? r - 1 : r
-    const band1 = hBandOn && bandRow >= 0 && Math.floor(bandRow / bandSize) % 2 === 0
-    const band2 = hBandOn && bandRow >= 0 && !band1
-    const bandFill = band1 ? ts.band1Fill : band2 ? ts.band2Fill : undefined
+  // the grid column each cell starts on, for the vertical merges below it
+  const starts = rows.map((row) => {
     let col = 0
-    for (const cell of row) {
+    return row.map((cell) => {
+      const at = col
+      col += cell.colSpan ?? 1
+      return at
+    })
+  })
+  const continues = (r: number, col: number) =>
+    rows[r]?.some((cell, c) => starts[r]![c] === col && cell.vMerge === 'continue') ?? false
+  rows.forEach((row, r) => {
+    row.forEach((cell, c) => {
+      const col = starts[r]![c]!
       const span = cell.colSpan ?? 1
-      // Word's conditional-format precedence: rows beat columns, all beat bands/whole-table
-      const conds = [
-        isFirst ? ts.firstRow : undefined,
-        isLast ? ts.lastRow : undefined,
-        firstColOn && col === 0 ? ts.firstCol : undefined,
-        lastColOn && col + span === totalCols ? ts.lastCol : undefined,
-        band1 ? ts.band1Horz : band2 ? ts.band2Horz : undefined,
-      ]
-      col += span
-      if (cell.fill === undefined) {
-        cell.fill = conds.find((c) => c?.fill)?.fill ?? bandFill ?? ts.fill ?? undefined
-      }
-      const bold = conds.some((c) => c?.bold) || ts.wholeTable?.bold
-      if (bold) {
+      let rowSpan = 1
+      if (cell.vMerge === 'restart') while (continues(r + rowSpan, col)) rowSpan++
+      // the style's look goes on the style layer: the cell's own w:shd and
+      // w:tcBorders stay the only formatting of its own, and only they are saved
+      const styled = styledCell(ts, look, {
+        row: r,
+        rowSpan,
+        rows: rows.length,
+        col,
+        span,
+        cols: totalCols,
+        bandSize,
+      })
+      if (styled.fill) cell.styleFill = styled.fill
+      if (styled.borders) cell.styleBorders = styled.borders
+      if (styled.bold) {
         cell.styleBold = true
         if (cell.bold === undefined) cell.bold = true
       }
-      const color = conds.find((c) => c?.color)?.color ?? ts.wholeTable?.color
-      if (color) {
-        cell.styleColor = color
-        if (!cell.color) cell.color = color
+      if (styled.color) {
+        cell.styleColor = styled.color
+        if (!cell.color) cell.color = styled.color
       }
-      // per side, the first matching condition wins; explicit tcBorders/tcMar stay on top
-      const condBorders = conds.reduceRight<CellBorders>(
-        (acc, c) => (c?.borders ? { ...acc, ...c.borders } : acc),
-        {},
-      )
-      if (Object.keys(condBorders).length > 0) {
-        cell.borders = { ...condBorders, ...(cell.borders ?? {}) }
+      // explicit tcMar stays on top
+      if (styled.cellMarTwips) {
+        cell.cellMarTwips = { ...styled.cellMarTwips, ...(cell.cellMarTwips ?? {}) }
       }
-      const condMar = conds.reduceRight<CellMargins>(
-        (acc, c) => (c?.cellMarTwips ? { ...acc, ...c.cellMarTwips } : acc),
-        {},
-      )
-      if (Object.keys(condMar).length > 0) {
-        cell.cellMarTwips = { ...condMar, ...(cell.cellMarTwips ?? {}) }
-      }
-    }
+    })
   })
 }
 
@@ -9037,6 +9061,7 @@ function noteParagraphReader(ctx: BuildContext): NoteParagraphReader {
     return {
       runs,
       ...(eff.styleId ? { styleId: eff.styleId } : {}),
+      ...(eff.bidi ? { bidi: true } : {}),
       spacing: {
         beforeTwips: sp.before,
         afterTwips: sp.after,
@@ -9066,6 +9091,8 @@ function noteRunOf(run: Run, base: EffectiveRPr): NoteRun {
   const caps = run.caps ?? base.caps
   if (caps === 'all' || caps === 'small') out.caps = caps
   if (run.textOutline) out.textOutline = run.textOutline
+  const vertAlign = run.effective?.vertAlign ?? run.vertAlign
+  if (vertAlign) out.vertAlign = vertAlign
   if (run.ins) out.ins = run.ins
   if (run.del) out.del = run.del
   return out

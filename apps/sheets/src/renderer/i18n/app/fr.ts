@@ -1692,7 +1692,7 @@ export const fr = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Orthographe',
   appSpellBtnDetail: 'Vérifier le texte de la feuille (F7)',
-  appSpellToggle: "Vérifier l'orthographe",
+  appSpellToggle: "Activer l'orthographe",
   appSpellToggleTip:
     "Active la vérification orthographique (F7 et le bouton Révision) ; désactivée, les zones de commentaire n'affichent plus les soulignements",
   appSpellOn: 'Vérification orthographique activée.',

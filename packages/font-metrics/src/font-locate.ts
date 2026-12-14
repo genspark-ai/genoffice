@@ -2,7 +2,7 @@
  * Locate an installed font matching a PDF font's PostScript name (nameID 6) or family
  * (nameID 1/16), for text-edit rebuilds that keep the original typeface.
  */
-import { closeSync, openSync, readFileSync } from 'node:fs'
+import { closeSync, openSync, readFileSync, readSync } from 'node:fs'
 
 import {
   getFontIndex,
@@ -22,7 +22,7 @@ export const isTruetype = (b: Buffer): boolean => b.length >= 4 && b.readUInt32B
 
 /** Extract a single face from a ttc into a standalone sfnt (rewrite the table directory,
     copy table data; passthrough for plain ttf) */
-function extractFace(buf: Buffer, offset: number): Buffer {
+export function extractFace(buf: Buffer, offset: number): Buffer {
   if (buf.readUInt32BE(0) !== TTC_TAG) return buf
   const numTables = buf.readUInt16BE(offset + 4)
   let total = 12 + 16 * numTables
@@ -43,6 +43,53 @@ function extractFace(buf: Buffer, offset: number): Buffer {
     buf.copy(out, e.newOff, e.tOff, e.tOff + e.tLen)
   }
   return out
+}
+
+/** `length` bytes of the open file at `position`; short reads past the end are an error */
+function readAt(fd: number, position: number, length: number, into?: Buffer, at = 0): Buffer {
+  const out = into ?? Buffer.alloc(length)
+  let done = 0
+  while (done < length) {
+    const n = readSync(fd, out, at + done, length - done, position + done)
+    if (n === 0) throw new Error('font file ended early')
+    done += n
+  }
+  return out
+}
+
+/**
+ * The same bytes as `extractFace(readFileSync(path), offset)`, reading only the
+ * face's own offset table, directory and tables (genoffice#2788): one 3 MB face
+ * of a 64 MB collection (Songti.ttc) no longer loads the whole collection.
+ * A plain sfnt is the face itself and is read whole.
+ */
+export function readFace(path: string, offset: number): Buffer {
+  const fd = openSync(path, 'r')
+  try {
+    if (readAt(fd, 0, 4).readUInt32BE(0) !== TTC_TAG) return readFileSync(path)
+    const header = readAt(fd, offset, 12)
+    const numTables = header.readUInt16BE(4)
+    const dir = readAt(fd, offset + 12, 16 * numTables)
+    let total = 12 + 16 * numTables
+    const entries: Array<{ tOff: number; tLen: number; newOff: number }> = []
+    for (let t = 0; t < numTables; t++) {
+      const tLen = dir.readUInt32BE(16 * t + 12)
+      entries.push({ tOff: dir.readUInt32BE(16 * t + 8), tLen, newOff: total })
+      total += (tLen + 3) & ~3
+    }
+    const out = Buffer.alloc(total)
+    header.copy(out, 0)
+    for (let t = 0; t < numTables; t++) {
+      const e = entries[t]!
+      dir.copy(out, 12 + 16 * t, 16 * t, 16 * t + 8)
+      out.writeUInt32BE(e.newOff, 12 + 16 * t + 8)
+      out.writeUInt32BE(e.tLen, 12 + 16 * t + 12)
+      readAt(fd, e.tOff, e.tLen, out, e.newOff)
+    }
+    return out
+  } finally {
+    closeSync(fd)
+  }
 }
 
 /** The family (nameID 1/16, normalized-exact match) has at least one installed face. */
@@ -89,7 +136,7 @@ function faceBytes(face: FaceRef): Buffer | null {
   let bytes = faceCache.get(key)
   if (!bytes) {
     try {
-      bytes = extractFace(readFileSync(face.path), face.offset)
+      bytes = readFace(face.path, face.offset)
     } catch {
       return null
     }

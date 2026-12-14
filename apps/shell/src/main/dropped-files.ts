@@ -14,6 +14,19 @@ export interface DroppedFilesDeps {
   unsupportedMessage: (exts: string[]) => string
 }
 
+/** One warning for a drop: a legacy Visio drawing is told how to convert, the rest are listed. */
+export function unsupportedDropMessage(
+  exts: readonly string[],
+  legacyVisio: () => string,
+  unsupported: (exts: string[]) => string,
+): string {
+  const rest = exts.filter((ext) => ext !== 'vsd')
+  return [
+    ...(rest.length < exts.length ? [legacyVisio()] : []),
+    ...(rest.length > 0 ? [unsupported(rest)] : []),
+  ].join('\n')
+}
+
 /**
  * Open each openable path (last drop wins activation), reveal the shell if
  * anything opened, and surface one combined warning for known-but-unsupported

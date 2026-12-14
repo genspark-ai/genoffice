@@ -6,12 +6,13 @@ Każdy edytor ma własne przypisania klawiszy i tylko kilka z nich działa wszę
 
 **Prawie nic tutaj nie jest globalne.** Poniższe trzy klawisze dostępu już są; wszystko po nich należy do aplikacji, która jest przed tobą, i zmienia się wraz z przełączaniem kart.
 
-| Czynność                                                    | macOS | Windows / Linux |
-| ----------------------------------------------------------- | ----- | --------------- |
-| Otwórz Podręcznik użytkownika — działa wszędzie w aplikacji | F1    | F1              |
-| Zwiń / rozwiń wstążkę — każdy edytor                        | ⌥⌘R   | Ctrl+F1         |
-| Kompaktowa wstążka — tylko Docs                             | ⌥⌘K   | Ctrl+Alt+K      |
-| Otwórz arkusz Skrótów klawiszowych — tylko Word             | ⌘/    | Ctrl+/          |
+| Czynność                                                    | macOS     | Windows / Linux           |
+| ----------------------------------------------------------- | --------- | ------------------------- |
+| Otwórz Podręcznik użytkownika — działa wszędzie w aplikacji | F1        | F1                        |
+| Zwiń / rozwiń wstążkę — każdy edytor                        | ⌥⌘R       | Ctrl+F1                   |
+| Kompaktowa wstążka — tylko Docs                             | ⌥⌘K       | Ctrl+Alt+K                |
+| Otwórz arkusz Skrótów klawiszowych — tylko Word             | ⌘/        | Ctrl+/                    |
+| Następna / poprzednia karta — w dowolnym miejscu aplikacji  | ⇧⌘] / ⇧⌘[ | Ctrl+Tab / Ctrl+Shift+Tab |
 
 - **F1 otwiera ten podręcznik**, a nie arkusz skrótów. Należy do menu aplikacji, więc działa z poziomu Word, Sheets, Slides, PDF czy karty Home.
 - **Przełącznik wstążki to `Ctrl+F1`, albo `⌥⌘R` na macOS.** Samo `F1` nic nie robi — F1 to podręcznik, a klawisz wstążki celowo go nie współdzieli. `Ctrl+F1` jest akceptowany także na macOS, ale `⌥⌘R` to klawisz używany przez Office dla Maca.
@@ -26,7 +27,7 @@ Każdy edytor ma własne przypisania klawiszy i tylko kilka z nich działa wszę
 
 - Kolumna macOS używa znanych symboli: `⌘` Command, `⌥` Option, `⇧` Shift, `⌃` Control.
 - Kolumna Windows / Linux wypisuje je w pełni: `Ctrl`, `Alt`, `Shift`.
-- Tam, gdzie GenOffice naprawdę potrzebuje innych klawiszy na dwóch platformach, tabela to pokazuje. Typowe przypadki to `⌃H` dla Znajdź i zamień (na macOS `⌘H` należy do Ukryj), `⌥⌘G` dla Przejdź do oraz klawisz zamykania w Slides.
+- Tam, gdzie GenOffice naprawdę potrzebuje innych klawiszy na dwóch platformach, tabela to pokazuje. Typowe przypadki to `⌃H` dla Znajdź i zamień (na macOS `⌘H` należy do Ukryj) oraz `⌥⌘G` dla Przejdź do.
 - Skrót działający tylko z zaznaczeniem zapisano w kolumnie Czynność zamiast dawać mu osobną kolumnę, dzięki czemu tabela ma zawsze trzy kolumny.
 
 ## Word
@@ -384,18 +385,18 @@ Skrót filtru Excela, Ctrl+Shift+L, nie działa w Windows ani Linux. Naciśnij �
 
 ### Okno
 
-| Czynność                                                        | macOS           | Windows / Linux    |
-| --------------------------------------------------------------- | --------------- | ------------------ |
-| Zapisz skoroszyt                                                | ⌘S              | Ctrl+S             |
-| Zapisz jako                                                     | ⇧⌘S             | Ctrl+Shift+S       |
-| Otwórz skoroszyt                                                | ⌘O              | Ctrl+O             |
-| Drukuj                                                          | ⌘P              | Ctrl+P             |
-| Zamknij skoroszyt (macOS) / Zakończ aplikację (Windows i Linux) | ⌘W              | Ctrl+Q             |
-| Otwórz Podręcznik użytkownika                                   | F1              | F1                 |
-| Powiększ                                                        | ⌘=              | Ctrl+=             |
-| Zoom kółkiem myszy                                              | ⌘ + przewijanie | Ctrl + przewijanie |
-| Pokaż lub ukryj formuły w komórkach                             | ⌘`              | Ctrl+`             |
-| Rozwiń lub zwiń pasek formuły                                   | ⌘⇧U             | Ctrl+Shift+U       |
+| Czynność                            | macOS           | Windows / Linux    |
+| ----------------------------------- | --------------- | ------------------ |
+| Zapisz skoroszyt                    | ⌘S              | Ctrl+S             |
+| Zapisz jako                         | ⇧⌘S             | Ctrl+Shift+S       |
+| Otwórz skoroszyt                    | ⌘O              | Ctrl+O             |
+| Drukuj                              | ⌘P              | Ctrl+P             |
+| Zamknij skoroszyt                   | ⌘W              | Ctrl+W / Ctrl+F4   |
+| Otwórz Podręcznik użytkownika       | F1              | F1                 |
+| Powiększ                            | ⌘=              | Ctrl+=             |
+| Zoom kółkiem myszy                  | ⌘ + przewijanie | Ctrl + przewijanie |
+| Pokaż lub ukryj formuły w komórkach | ⌘`              | Ctrl+`             |
+| Rozwiń lub zwiń pasek formuły       | ⌘⇧U             | Ctrl+Shift+U       |
 
 ## Slides
 
@@ -403,18 +404,18 @@ GenOffice Slides to edytor prezentacji w stylu PowerPointa. Większość klawisz
 
 ### Plik i aplikacja
 
-| Czynność                   | macOS | Windows / Linux |
-| -------------------------- | ----- | --------------- |
-| Zapisz                     | ⌘S    | Ctrl+S          |
-| Zapisz jako                | ⇧⌘S   | Ctrl+Shift+S    |
-| Otwórz                     | ⌘O    | Ctrl+O          |
-| Zamknij bieżącą kartę      | ⌘W    | Ctrl+Q          |
-| Drukuj                     | ⌘P    | Ctrl+P          |
-| Cofnij                     | ⌘Z    | Ctrl+Z          |
-| Ponów                      | ⇧⌘Z   | Ctrl+Shift+Z    |
-| Ponów (skrót alternatywny) | ⌘Y    | Ctrl+Y          |
+| Czynność                   | macOS | Windows / Linux  |
+| -------------------------- | ----- | ---------------- |
+| Zapisz                     | ⌘S    | Ctrl+S           |
+| Zapisz jako                | ⇧⌘S   | Ctrl+Shift+S     |
+| Otwórz                     | ⌘O    | Ctrl+O           |
+| Zamknij bieżącą kartę      | ⌘W    | Ctrl+W / Ctrl+F4 |
+| Drukuj                     | ⌘P    | Ctrl+P           |
+| Cofnij                     | ⌘Z    | Ctrl+Z           |
+| Ponów                      | ⇧⌘Z   | Ctrl+Shift+Z     |
+| Ponów (skrót alternatywny) | ⌘Y    | Ctrl+Y           |
 
-Zamykanie karty to jedyne miejsce, w którym obie platformy dzielą się całkowicie: ⌘W w macOS, a w Windows i Linux Ctrl+Q, który kończy całą aplikację, a nie kartę.
+⌘W w macOS oraz Ctrl+W (lub Ctrl+F4) w Windows i Linuksie zamykają kartę, tak jak w PowerPoincie; aplikacja pozostaje otwarta.
 
 ### Edycja
 

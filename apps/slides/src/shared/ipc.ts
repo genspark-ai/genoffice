@@ -1,4 +1,4 @@
-import type { AiPanelPrefs } from '@genoffice/ui'
+import type { AiPanelPrefs, ThemeColorPick, ThemePaletteCell } from '@genoffice/ui'
 /**
  * slides main-process <-> renderer IPC contract (Phase 3: open/save/edit, AI not included yet).
  *
@@ -9,6 +9,7 @@ import type { AiPanelPrefs } from '@genoffice/ui'
  * them to the model and rebuilds the RenderSlide.
  */
 import type { RenderSlide, TextLine } from '@genoffice/pptx-render'
+import type { PictureAlternates } from './picture-alternates'
 import type { NotesMath } from './notes-math'
 import type { CommandId, CommandMenuState } from './commands'
 import type {
@@ -369,6 +370,8 @@ export interface SetElementFontOp {
   strike?: boolean
   /** Font color #RRGGBB */
   color?: string
+  /** A theme colour pick, written as a theme link; sent without `color` */
+  colorScheme?: ThemeColorPick
   /** Character casing; 'none' overrides an inherited one */
   cap?: 'none' | 'small' | 'all'
   /** Character spacing in points (0 = normal, negative = condensed) */
@@ -645,11 +648,14 @@ export interface GradientFillSpec {
   }
 }
 
+/** A theme colour fill; `hex` is the shade it shows, for what cannot hold a link */
+export type SchemeFillSpec = ThemeColorPick & { hex: string }
+
 export interface EditFillOp {
   slideIndex: number
   sourceId: string
-  /** 'none' | #RRGGBB(AA, optional alpha) | gradient */
-  fill: string | GradientFillSpec
+  /** 'none' | #RRGGBB(AA, optional alpha) | gradient | theme colour */
+  fill: string | GradientFillSpec | SchemeFillSpec
   /** In-group editing: sourceId is a direct child of that group */
   groupId?: string
   /** the one item of a real diagram the pick is for; every item when left out */
@@ -1754,6 +1760,15 @@ export type AddImageBytesOp = {
   | { naturalPx: { width: number; height: number }; centerPx?: { x: number; y: number } }
 )
 
+/** A picture another tab hands over: placed on the slide being shown, answered by request id. */
+export interface ExternalPictureRequest {
+  requestId: string
+  /** base64 PNG without the data: prefix */
+  base64: string
+  width: number
+  height: number
+}
+
 /** Swap a picture's backing image in place: frame, z-order, border and effects survive. */
 /** A 3D model the renderer read and rendered: inserted centred, half the slide high. */
 export interface AddModel3dOp {
@@ -2436,6 +2451,8 @@ export interface SlidesApi {
     size?: { cx: number; cy: number }
     /** The deck's Style Skill; when it is a style object, the page may refer to its styles and colors by name */
     style?: string
+    /** Other search results to try, in order, for a picture of the spec that does not download */
+    imageAlternates?: PictureAlternates
   }) => Promise<LocalPageResult>
   /** What a page spec still being written already draws, pictures as plain boxes; null while it draws no more than `have` elements */
   localPageDraft: (op: {
@@ -2791,6 +2808,8 @@ export interface SlidesApi {
   replaceFont: (op: ReplaceFontOp) => Promise<RenderSlide[] | { error: string } | null>
   /** the deck's theme colour scheme, or null when it has none */
   getThemeColors: () => Promise<{ name: string; colors: Record<string, string> } | null>
+  /** the theme colour grid of the colour pickers, as this slide's theme draws it */
+  getThemePalette: (slideIndex: number) => Promise<ThemePaletteCell[][] | null>
   /** One undo step; null when nothing changed */
   setThemeColors: (op: SetThemeColorsOp) => Promise<RenderSlide[] | null>
   /** Writes a copy of the deck as a .potx; the deck keeps its own file */
@@ -3007,6 +3026,8 @@ export interface SlidesApi {
   ) => () => void
   /** tells the menu bar which toggle commands are on */
   reportCommandState: (state: CommandMenuState) => void
+  onExternalPicture: (handler: (request: ExternalPictureRequest) => void) => () => void
+  reportExternalPicture: (requestId: string, ok: boolean) => void
   onOpened: (handler: (result: OpenResult) => void) => () => void
   /** The file was renamed externally (shell Home list rename) — pushes the new path, the renderer updates the title bar */
   onRenamed: (handler: (newPath: string) => void) => () => void

@@ -1577,7 +1577,7 @@ export const ar = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'التدقيق الإملائي',
   appSpellBtnDetail: 'تدقيق نص الورقة (F7)',
-  appSpellToggle: 'تدقيق الإملاء',
+  appSpellToggle: 'تفعيل التدقيق الإملائي',
   appSpellToggleTip:
     'يُفعّل التدقيق الإملائي (F7 وزر المراجعة)؛ عند إيقافه تتوقف مربعات التعليقات عن إظهار التسطير',
   appSpellOn: 'تم تشغيل التدقيق الإملائي.',

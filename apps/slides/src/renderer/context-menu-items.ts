@@ -35,6 +35,7 @@ import { t } from './i18n/locale'
 import { fillSmartArtPicture, smartArtPictureTarget } from './smartart-picture'
 import { GUIDE_SWATCHES } from './guide-colors'
 import { groupSections, setAllCollapsed } from './section-groups'
+import { viewablePicture } from './dblclick-action'
 
 /** A guide's own menu, as PowerPoint's: the two adds, its colour and Delete. */
 export function guideMenuItems(
@@ -382,12 +383,8 @@ export function buildCtxItems(
   const cell = ctxMenu.cell
   const canGroup = canGroupSelection(ctx)
   const smartArtPicture = single ? smartArtPictureTarget(ctx) : null
-  // a picture the viewer can show: one with image data of its own, that is not a media poster
-  // frame (those play)
-  const viewablePicture =
-    node?.type === 'picture' && node.dataUrl && !node.media
-      ? { sourceId: node.sourceId, dataUrl: node.dataUrl }
-      : null
+  // a member of the entered group is not in slide.nodes
+  const viewable = viewablePicture(node ?? ctx.findNodeCtx(ctxMenu.targetId)?.node)
   // Ungroup: single selection and it's a group
   const canUngroup = single && node?.type === 'group' && !node.locked && !node.smartArt
   const canRegroup =
@@ -685,11 +682,11 @@ export function buildCtxItems(
           } as CtxItem,
         ]
       : []),
-    ...(viewablePicture
+    ...(viewable
       ? [
           {
             label: t('appCtxViewPicture'),
-            onClick: () => ctx.openPictureViewer(viewablePicture.sourceId, viewablePicture.dataUrl),
+            onClick: () => ctx.openPictureViewer(viewable.sourceId, viewable.dataUrl),
           } as CtxItem,
         ]
       : []),

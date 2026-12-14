@@ -1,3 +1,4 @@
+import { WHITEBOARD_NAME } from '../../../whiteboard/src/shared/name'
 import { execSync } from 'node:child_process'
 import {
   cpSync,
@@ -12,7 +13,7 @@ import {
 } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { basename, dirname, extname, join, resolve } from 'node:path'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import {
   BrowserWindow,
@@ -51,6 +52,21 @@ import menuPdfIcon1x from './assets/menu-pdf.png?asset'
 import menuPdfIcon2x from './assets/menu-pdf@2x.png?asset'
 import menuMdIcon1x from './assets/menu-md.png?asset'
 import menuMdIcon2x from './assets/menu-md@2x.png?asset'
+import {
+  configureWhiteboard,
+  registerWhiteboardIpc,
+  requestWhiteboardSave,
+  whiteboardFileRenamed,
+  discardWhiteboardRecovery,
+  saveWhiteboardTo,
+  whiteboardBoard,
+  legacyVisioMessage,
+} from '../../../whiteboard/src/main/whiteboard-main'
+import type { BoardPicture } from '../../../whiteboard/src/main/board-picture'
+import { LEGACY_VISIO_RE, VISIO_EXTENSIONS } from '../../../whiteboard/src/shared/visio'
+import { OPENABLE_EXTENSIONS, OPENABLE_FAMILIES } from '@genoffice/electron-utils/openable-files'
+import { insertPictureInTab } from '../../../slides/src/main/external-picture'
+import { insertIntoLatestTab, type InsertHost } from './whiteboard-insert'
 import menuHtmlIcon1x from './assets/menu-html.png?asset'
 import menuHtmlIcon2x from './assets/menu-html@2x.png?asset'
 import menuHomeIcon1x from './assets/menu-home.png?asset'
@@ -137,6 +153,8 @@ import {
   markAnalyticsFirstLaunchSent,
 } from './analytics'
 import type { Analytics, AnalyticsKeys } from './analytics'
+import { resolveGskAppId } from './gsk-app-id'
+import { setGskAppId } from '@genoffice/ai-provider'
 import {
   LAST_RUN_VERSION_KEY,
   STAR_PROMPT_KEY,
@@ -155,7 +173,7 @@ import {
   readCloudProjectsStore,
   syncCloudProjects,
 } from './cloud-projects'
-import { handleDroppedFiles } from './dropped-files'
+import { handleDroppedFiles, unsupportedDropMessage } from './dropped-files'
 import { collectLaunchPaths } from './launch-paths'
 import {
   genofficeLogout,
@@ -178,6 +196,7 @@ import {
   recordRecentFile,
   removeRecentFiles,
   removeStarredFiles,
+  addStarredFiles,
   replaceRecentFile,
   registerAiIpc,
   registerProjectIpc,
@@ -220,7 +239,13 @@ import { DEFAULT_MCP_PORT } from './mcp/mcp-server'
 import { createDocsControl, installDocsBridge } from './mcp/docs-bridge'
 import { createSlidesControl } from './mcp/slides-bridge'
 import { createSheetsControl, installSheetsBridge } from './mcp/sheets-bridge'
-import { createOpenDocumentsControl, createOpenTargetResolver } from './mcp/open-documents-bridge'
+import {
+  createOpenDocumentsControl,
+  createOpenTargetResolver,
+  type OpenTargetDeps,
+} from './mcp/open-documents-bridge'
+import { createWhiteboardControl, createWhiteboardTargetResolver } from './mcp/whiteboard-bridge'
+import { boardReadout } from './mcp/tools/whiteboard-tools'
 import {
   configureSheetsRuntime,
   exportSheetsPdfHeadless,
@@ -349,6 +374,7 @@ import type { TabKind } from '../shared/tabs-api'
 import { TABS_CHANNELS } from '../shared/tabs-api'
 import { showErrorDialog } from './error-dialog'
 import { startRendererWatchdog } from './renderer-watchdog'
+import { handleRendererGone } from './renderer-gone'
 import {
   capStatPaths,
   matchesExtFamily,
@@ -360,6 +386,7 @@ import { isMoveSource, isUserVisibleFile, type FileTargetSources } from './file-
 import {
   DOCX_RE,
   HTML_RE,
+  WHITEBOARD_RE,
   PDF_RE,
   PPTX_RE,
   TEXT_RE,
@@ -402,6 +429,7 @@ import { createFileViaCli } from './mcp/headless-cli'
 import { homeCliContext, runHomeCli, type HomeCliDeps } from './home-cli'
 import { sanitizeFileBase } from './mcp/tools/document-tools'
 import { runHeadlessExport, type HeadlessExporters } from './headless-export'
+import { tabKeyAction } from './tab-keys'
 import { TabManager } from './tab-manager'
 import { tabMenuTemplate, type TabMenuActions, isProgramFile } from './tab-menu'
 import { runTabDocumentAction, type TabDocumentAction } from './tab-document-actions'
@@ -418,7 +446,9 @@ import {
 import { installShellCloseGuard } from './window-close-guard'
 import {
   activateDetached,
+  closeDetachedForWebContents,
   closeDetachedWithoutPrompt,
+  describeDetachedWebContents,
   createDetachedEditorWindow,
   detachedFileForWebContents,
   detachedFilePaths,
@@ -555,6 +585,9 @@ function bundledCliRunner(): ReturnType<typeof createCliRunner> {
 const MARKDOWN_OUT = app.isPackaged
   ? join(process.resourcesPath, 'modules', 'markdown')
   : join(APPS_ROOT, 'markdown', 'out')
+const WHITEBOARD_OUT = app.isPackaged
+  ? join(process.resourcesPath, 'modules', 'whiteboard')
+  : join(APPS_ROOT, 'whiteboard', 'out')
 const HTML_OUT = app.isPackaged
   ? join(process.resourcesPath, 'modules', 'html')
   : join(APPS_ROOT, 'html', 'out')
@@ -765,6 +798,13 @@ function currentMcpSettings(): McpSettings {
 
 let cachedTabSleepEnabled: boolean | null = null
 
+/** "Stay on Home when opening a document" (genoffice#2990); off unless turned on */
+let cachedStayOnHome: boolean | null = null
+function stayOnHomeEnabled(): boolean {
+  cachedStayOnHome ??= readAppSettings(APP_SETTINGS_PATH()).stayOnHomeWhenOpening === true
+  return cachedStayOnHome
+}
+
 function tabSleepEnabled(): boolean {
   cachedTabSleepEnabled ??= readAppSettings(APP_SETTINGS_PATH()).tabSleepEnabled !== false
   return cachedTabSleepEnabled
@@ -940,6 +980,10 @@ const tMain = createI18n({
     watchdogWait: '继续等待',
     watchdogClose: '关闭文档',
     watchdogIgnore: '本次不再提醒',
+    rendererGoneTitle: '文档意外停止',
+    rendererGoneBody:
+      '“{title}” 意外关闭（{reason}）。很大的文档可能需要比这台电脑剩余更多的内存。可以重新打开再试，或关闭它。诊断信息已记录。', // public-hygiene: allow
+    rendererGoneReopen: '重新打开',
     errFolderRootUnusable: '无法读取所选文件夹',
     menuFile: '文件',
     menuSectionNew: '新建',
@@ -951,6 +995,7 @@ const tMain = createI18n({
     untitledDeck: '未命名演示文稿',
     untitledMarkdown: '未命名 Markdown',
     untitledHtml: '未命名 HTML',
+    untitledWhiteboard: '未命名白板',
     untitledPdf: '未命名 PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -980,6 +1025,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint 演示文稿',
     filterMarkdown: '文本文件 (Markdown, TXT, JSON)',
     filterHtml: 'HTML 文档',
+    filterWhiteboard: '白板文档',
+    filterVisio: 'Visio 绘图',
     filterPdf: 'PDF 文档',
     errBadArgs: '参数无效',
     errBadName: '文件名不合法',
@@ -1061,6 +1108,10 @@ const tMain = createI18n({
     watchdogWait: 'Keep Waiting',
     watchdogClose: 'Close Document',
     watchdogIgnore: "Don't Remind Again",
+    rendererGoneTitle: 'A document stopped unexpectedly',
+    rendererGoneBody:
+      '“{title}” closed unexpectedly ({reason}). A very large document can need more memory than this computer has free. Reopen it to try again, or close it. Diagnostics have been recorded.',
+    rendererGoneReopen: 'Reopen',
     errFolderRootUnusable: 'The selected folder cannot be read',
     menuFile: 'File',
     menuSectionNew: 'New',
@@ -1076,6 +1127,7 @@ const tMain = createI18n({
     untitledDeck: 'Untitled Presentation',
     untitledMarkdown: 'Untitled Markdown',
     untitledHtml: 'Untitled HTML',
+    untitledWhiteboard: 'Untitled Whiteboard',
     untitledPdf: 'Untitled PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1101,6 +1153,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint Presentations',
     filterMarkdown: 'Text Files (Markdown, TXT, JSON)',
     filterHtml: 'HTML Documents',
+    filterWhiteboard: 'Whiteboard Documents',
+    filterVisio: 'Visio Drawings',
     filterPdf: 'PDF Documents',
     errBadArgs: 'Invalid arguments',
     errBadName: 'Invalid file name',
@@ -1192,6 +1246,10 @@ const tMain = createI18n({
     watchdogWait: 'Tiếp tục chờ',
     watchdogClose: 'Đóng tài liệu',
     watchdogIgnore: 'Không nhắc lại nữa',
+    rendererGoneTitle: 'Tài liệu đã dừng đột ngột',
+    rendererGoneBody:
+      '“{title}” đã đóng đột ngột ({reason}). Một tài liệu rất lớn có thể cần nhiều bộ nhớ hơn mức máy tính này còn trống. Hãy mở lại để thử lần nữa hoặc đóng nó. Thông tin chẩn đoán đã được ghi lại.',
+    rendererGoneReopen: 'Mở lại',
     errFolderRootUnusable: 'Không thể đọc thư mục đã chọn',
     menuFile: 'Tệp',
     menuSectionNew: 'Mới',
@@ -1203,6 +1261,7 @@ const tMain = createI18n({
     untitledDeck: 'Bản trình bày chưa có tiêu đề',
     untitledMarkdown: 'Markdown chưa có tiêu đề',
     untitledHtml: 'HTML chưa có tiêu đề',
+    untitledWhiteboard: 'Bảng trắng chưa có tiêu đề',
     untitledPdf: 'PDF chưa có tiêu đề',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1232,6 +1291,8 @@ const tMain = createI18n({
     filterPpt: 'Bản trình bày PowerPoint',
     filterMarkdown: 'Tệp văn bản (Markdown, TXT, JSON)',
     filterHtml: 'Tài liệu HTML',
+    filterWhiteboard: 'Tài liệu bảng trắng',
+    filterVisio: 'Bản vẽ Visio',
     filterPdf: 'Tài liệu PDF',
     errBadArgs: 'Đối số không hợp lệ',
     errBadName: 'Tên tệp không hợp lệ',
@@ -1323,6 +1384,10 @@ const tMain = createI18n({
     watchdogWait: 'Beklemeye Devam Et',
     watchdogClose: 'Belgeyi Kapat',
     watchdogIgnore: 'Bir Daha Hatırlatma',
+    rendererGoneTitle: 'Bir belge beklenmedik şekilde durdu',
+    rendererGoneBody:
+      '“{title}” beklenmedik şekilde kapandı ({reason}). Çok büyük bir belge, bu bilgisayarın boş belleğinden fazlasına ihtiyaç duyabilir. Yeniden denemek için tekrar açın veya kapatın. Tanılama bilgileri kaydedildi.',
+    rendererGoneReopen: 'Yeniden Aç',
     errFolderRootUnusable: 'Seçilen klasör okunamıyor',
     menuFile: 'Dosya',
     menuSectionNew: 'Yeni',
@@ -1338,6 +1403,7 @@ const tMain = createI18n({
     untitledDeck: 'Adsız Sunu',
     untitledMarkdown: 'Adsız Markdown',
     untitledHtml: 'Adsız HTML',
+    untitledWhiteboard: 'Adsız Beyaz Tahta',
     untitledPdf: 'Adsız PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1363,6 +1429,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint Sunuları',
     filterMarkdown: 'Metin Dosyaları (Markdown, TXT, JSON)',
     filterHtml: 'HTML Belgeleri',
+    filterWhiteboard: 'Beyaz Tahta Belgeleri',
+    filterVisio: 'Visio Çizimleri',
     filterPdf: 'PDF Belgeleri',
     errBadArgs: 'Geçersiz bağımsız değişkenler',
     errBadName: 'Geçersiz dosya adı',
@@ -1453,6 +1521,10 @@ const tMain = createI18n({
     watchdogWait: 'Várakozás folytatása',
     watchdogClose: 'Dokumentum bezárása',
     watchdogIgnore: 'Ne emlékeztessen többé',
+    rendererGoneTitle: 'Egy dokumentum váratlanul leállt',
+    rendererGoneBody:
+      '„{title}” váratlanul bezárult ({reason}). Egy nagyon nagy dokumentumnak több memória kellhet, mint amennyi ezen a gépen szabad. Nyissa meg újra, vagy zárja be. A diagnosztikai adatok rögzítve.',
+    rendererGoneReopen: 'Újranyitás',
     errFolderRootUnusable: 'A kijelölt mappa nem olvasható',
     menuFile: 'Fájl',
     menuSectionNew: 'Új',
@@ -1468,6 +1540,7 @@ const tMain = createI18n({
     untitledDeck: 'Névtelen bemutató',
     untitledMarkdown: 'Névtelen Markdown',
     untitledHtml: 'Névtelen HTML',
+    untitledWhiteboard: 'Névtelen rajztábla',
     untitledPdf: 'Névtelen PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1493,6 +1566,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint-bemutatók',
     filterMarkdown: 'Szöveges fájlok (Markdown, TXT, JSON)',
     filterHtml: 'HTML-dokumentumok',
+    filterWhiteboard: 'Rajztábla-dokumentumok',
+    filterVisio: 'Visio-rajzok',
     filterPdf: 'PDF-dokumentumok',
     errBadArgs: 'Érvénytelen argumentumok',
     errBadName: 'Érvénytelen fájlnév',
@@ -1584,6 +1659,10 @@ const tMain = createI18n({
     watchdogWait: '待つ',
     watchdogClose: 'ドキュメントを閉じる',
     watchdogIgnore: '今回は再通知しない',
+    rendererGoneTitle: 'ドキュメントが予期せず停止しました',
+    rendererGoneBody:
+      '「{title}」が予期せず閉じました（{reason}）。非常に大きなドキュメントは、このコンピューターの空きメモリより多くを必要とする場合があります。もう一度開くか、閉じてください。診断情報を記録しました。',
+    rendererGoneReopen: 'もう一度開く',
     errFolderRootUnusable: '選択したフォルダーを読み取れません',
     menuFile: 'ファイル',
     menuSectionNew: '新規作成',
@@ -1595,6 +1674,7 @@ const tMain = createI18n({
     untitledDeck: '無題のプレゼンテーション',
     untitledMarkdown: '無題の Markdown',
     untitledHtml: '無題の HTML',
+    untitledWhiteboard: '無題のホワイトボード',
     untitledPdf: '無題の PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1624,6 +1704,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint プレゼンテーション',
     filterMarkdown: 'テキストファイル (Markdown, TXT, JSON)',
     filterHtml: 'HTML ドキュメント',
+    filterWhiteboard: 'ホワイトボード ドキュメント',
+    filterVisio: 'Visio 図面',
     filterPdf: 'PDF ドキュメント',
     errBadArgs: '引数が無効です',
     errBadName: 'ファイル名が無効です',
@@ -1715,6 +1797,10 @@ const tMain = createI18n({
     watchdogWait: '계속 기다리기',
     watchdogClose: '문서 닫기',
     watchdogIgnore: '다시 알리지 않음',
+    rendererGoneTitle: '문서가 예기치 않게 중지됨',
+    rendererGoneBody:
+      '“{title}” 문서가 예기치 않게 닫혔습니다({reason}). 매우 큰 문서는 이 컴퓨터의 여유 메모리보다 많은 메모리가 필요할 수 있습니다. 다시 열어 시도하거나 닫으세요. 진단 정보가 기록되었습니다.',
+    rendererGoneReopen: '다시 열기',
     errFolderRootUnusable: '선택한 폴더를 읽을 수 없습니다',
     menuFile: '파일',
     menuSectionNew: '새로 만들기',
@@ -1726,6 +1812,7 @@ const tMain = createI18n({
     untitledDeck: '제목 없는 프레젠테이션',
     untitledMarkdown: '제목 없는 Markdown',
     untitledHtml: '제목 없는 HTML',
+    untitledWhiteboard: '제목 없는 화이트보드',
     untitledPdf: '제목 없는 PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1755,6 +1842,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint 프레젠테이션',
     filterMarkdown: '텍스트 파일 (Markdown, TXT, JSON)',
     filterHtml: 'HTML 문서',
+    filterWhiteboard: '화이트보드 문서',
+    filterVisio: 'Visio 드로잉',
     filterPdf: 'PDF 문서',
     errBadArgs: '잘못된 인수입니다',
     errBadName: '파일 이름이 잘못되었습니다',
@@ -1845,6 +1934,10 @@ const tMain = createI18n({
     watchdogWait: 'Continuer d’attendre',
     watchdogClose: 'Fermer le document',
     watchdogIgnore: 'Ne plus rappeler',
+    rendererGoneTitle: 'Un document s’est arrêté de façon inattendue',
+    rendererGoneBody:
+      '« {title} » s’est fermé de façon inattendue ({reason}). Un très gros document peut demander plus de mémoire que cet ordinateur n’en a de libre. Rouvrez-le pour réessayer, ou fermez-le. Les diagnostics ont été enregistrés.',
+    rendererGoneReopen: 'Rouvrir',
     errFolderRootUnusable: 'Le dossier sélectionné ne peut pas être lu',
     menuFile: 'Fichier',
     menuSectionNew: 'Nouveau',
@@ -1856,6 +1949,7 @@ const tMain = createI18n({
     untitledDeck: 'Présentation sans titre',
     untitledMarkdown: 'Markdown sans titre',
     untitledHtml: 'HTML sans titre',
+    untitledWhiteboard: 'Tableau blanc sans titre',
     untitledPdf: 'PDF sans titre',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1885,6 +1979,8 @@ const tMain = createI18n({
     filterPpt: 'Présentations PowerPoint',
     filterMarkdown: 'Fichiers texte (Markdown, TXT, JSON)',
     filterHtml: 'Documents HTML',
+    filterWhiteboard: 'Documents de tableau blanc',
+    filterVisio: 'Dessins Visio',
     filterPdf: 'Documents PDF',
     errBadArgs: 'Arguments non valides',
     errBadName: 'Nom de fichier non valide',
@@ -1977,6 +2073,10 @@ const tMain = createI18n({
     watchdogWait: 'Weiter warten',
     watchdogClose: 'Dokument schließen',
     watchdogIgnore: 'Nicht mehr erinnern',
+    rendererGoneTitle: 'Ein Dokument wurde unerwartet beendet',
+    rendererGoneBody:
+      '„{title}“ wurde unerwartet geschlossen ({reason}). Ein sehr großes Dokument kann mehr Speicher brauchen, als dieser Computer frei hat. Öffnen Sie es erneut oder schließen Sie es. Diagnosedaten wurden gespeichert.',
+    rendererGoneReopen: 'Erneut öffnen',
     errFolderRootUnusable: 'Der ausgewählte Ordner kann nicht gelesen werden',
     menuFile: 'Datei',
     menuSectionNew: 'Neu',
@@ -1988,6 +2088,7 @@ const tMain = createI18n({
     untitledDeck: 'Unbenannte Präsentation',
     untitledMarkdown: 'Unbenanntes Markdown',
     untitledHtml: 'Unbenanntes HTML',
+    untitledWhiteboard: 'Unbenanntes Whiteboard',
     untitledPdf: 'Unbenanntes PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -2017,6 +2118,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint-Präsentationen',
     filterMarkdown: 'Textdateien (Markdown, TXT, JSON)',
     filterHtml: 'HTML-Dokumente',
+    filterWhiteboard: 'Whiteboard-Dokumente',
+    filterVisio: 'Visio-Zeichnungen',
     filterPdf: 'PDF-Dokumente',
     errBadArgs: 'Ungültige Argumente',
     errBadName: 'Ungültiger Dateiname',
@@ -2110,6 +2213,10 @@ const tMain = createI18n({
     watchdogWait: 'Seguir esperando',
     watchdogClose: 'Cerrar documento',
     watchdogIgnore: 'No recordar de nuevo',
+    rendererGoneTitle: 'Un documento se detuvo inesperadamente',
+    rendererGoneBody:
+      '«{title}» se cerró inesperadamente ({reason}). Un documento muy grande puede necesitar más memoria de la que este equipo tiene libre. Vuelve a abrirlo para intentarlo de nuevo o ciérralo. Se registraron los diagnósticos.',
+    rendererGoneReopen: 'Volver a abrir',
     errFolderRootUnusable: 'No se puede leer la carpeta seleccionada',
     menuFile: 'Archivo',
     menuSectionNew: 'Nuevo',
@@ -2121,6 +2228,7 @@ const tMain = createI18n({
     untitledDeck: 'Presentación sin título',
     untitledMarkdown: 'Markdown sin título',
     untitledHtml: 'HTML sin título',
+    untitledWhiteboard: 'Pizarra sin título',
     untitledPdf: 'PDF sin título',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -2150,6 +2258,8 @@ const tMain = createI18n({
     filterPpt: 'Presentaciones de PowerPoint',
     filterMarkdown: 'Archivos de texto (Markdown, TXT, JSON)',
     filterHtml: 'Documentos HTML',
+    filterWhiteboard: 'Documentos de pizarra',
+    filterVisio: 'Dibujos de Visio',
     filterPdf: 'Documentos PDF',
     errBadArgs: 'Argumentos no válidos',
     errBadName: 'Nombre de archivo no válido',
@@ -2242,6 +2352,10 @@ const tMain = createI18n({
     watchdogWait: 'รอต่อไป',
     watchdogClose: 'ปิดเอกสาร',
     watchdogIgnore: 'ไม่ต้องเตือนอีก',
+    rendererGoneTitle: 'เอกสารหยุดทำงานโดยไม่คาดคิด',
+    rendererGoneBody:
+      '“{title}” ปิดลงโดยไม่คาดคิด ({reason}) เอกสารที่ใหญ่มากอาจต้องใช้หน่วยความจำมากกว่าที่คอมพิวเตอร์เครื่องนี้มีว่าง เปิดใหม่เพื่อลองอีกครั้ง หรือปิดเอกสาร บันทึกข้อมูลวินิจฉัยไว้แล้ว',
+    rendererGoneReopen: 'เปิดใหม่',
     errFolderRootUnusable: 'ไม่สามารถอ่านโฟลเดอร์ที่เลือกได้',
     menuFile: 'ไฟล์',
     menuSectionNew: 'สร้างใหม่',
@@ -2253,6 +2367,7 @@ const tMain = createI18n({
     untitledDeck: 'งานนำเสนอไม่มีชื่อ',
     untitledMarkdown: 'Markdown ไม่มีชื่อ',
     untitledHtml: 'HTML ไม่มีชื่อ',
+    untitledWhiteboard: 'ไวท์บอร์ดไม่มีชื่อ',
     untitledPdf: 'PDF ไม่มีชื่อ',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -2282,6 +2397,8 @@ const tMain = createI18n({
     filterPpt: 'งานนำเสนอ PowerPoint',
     filterMarkdown: 'ไฟล์ข้อความ (Markdown, TXT, JSON)',
     filterHtml: 'เอกสาร HTML',
+    filterWhiteboard: 'เอกสารไวท์บอร์ด',
+    filterVisio: 'ภาพวาด Visio',
     filterPdf: 'เอกสาร PDF',
     errBadArgs: 'อาร์กิวเมนต์ไม่ถูกต้อง',
     errBadName: 'ชื่อไฟล์ไม่ถูกต้อง',
@@ -2370,6 +2487,10 @@ const tMain = createI18n({
     watchdogWait: 'Terus Menunggu',
     watchdogClose: 'Tutup Dokumen',
     watchdogIgnore: 'Jangan ingatkan lagi',
+    rendererGoneTitle: 'Dokumen berhenti tiba-tiba',
+    rendererGoneBody:
+      '“{title}” tertutup tiba-tiba ({reason}). Dokumen yang sangat besar bisa membutuhkan memori lebih banyak daripada yang masih kosong di komputer ini. Buka ulang untuk mencoba lagi, atau tutup. Diagnostik sudah dicatat.',
+    rendererGoneReopen: 'Buka Ulang',
     errFolderRootUnusable: 'Folder yang dipilih tidak dapat dibaca',
     menuFile: 'File',
     menuSectionNew: 'Baru',
@@ -2381,6 +2502,7 @@ const tMain = createI18n({
     untitledDeck: 'Presentasi tanpa judul',
     untitledMarkdown: 'Markdown tanpa judul',
     untitledHtml: 'HTML tanpa judul',
+    untitledWhiteboard: 'Papan tulis tanpa judul',
     untitledPdf: 'PDF tanpa judul',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -2410,6 +2532,8 @@ const tMain = createI18n({
     filterPpt: 'Presentasi PowerPoint',
     filterMarkdown: 'File teks (Markdown, TXT, JSON)',
     filterHtml: 'Dokumen HTML',
+    filterWhiteboard: 'Dokumen papan tulis',
+    filterVisio: 'Gambar Visio',
     filterPdf: 'Dokumen PDF',
     errBadArgs: 'Argumen tidak valid',
     errBadName: 'Nama file tidak valid',
@@ -2502,6 +2626,10 @@ const tMain = createI18n({
     watchdogWait: 'Подождать',
     watchdogClose: 'Закрыть документ',
     watchdogIgnore: 'Больше не напоминать',
+    rendererGoneTitle: 'Документ неожиданно остановлен',
+    rendererGoneBody:
+      '«{title}» неожиданно закрылся ({reason}). Очень большому документу может требоваться больше памяти, чем свободно на этом компьютере. Откройте его снова или закройте. Диагностика записана.',
+    rendererGoneReopen: 'Открыть снова',
     errFolderRootUnusable: 'Не удалось прочитать выбранную папку',
     menuFile: 'Файл',
     menuSectionNew: 'Создать',
@@ -2513,6 +2641,7 @@ const tMain = createI18n({
     untitledDeck: 'Презентация без названия',
     untitledMarkdown: 'Markdown без названия',
     untitledHtml: 'HTML без названия',
+    untitledWhiteboard: 'Доска без названия',
     untitledPdf: 'PDF без названия',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -2542,6 +2671,8 @@ const tMain = createI18n({
     filterPpt: 'Презентации PowerPoint',
     filterMarkdown: 'Текстовые файлы (Markdown, TXT, JSON)',
     filterHtml: 'Документы HTML',
+    filterWhiteboard: 'Документы доски',
+    filterVisio: 'Документы Visio',
     filterPdf: 'Документы PDF',
     errBadArgs: 'Недопустимые аргументы',
     errBadName: 'Недопустимое имя файла',
@@ -2634,6 +2765,10 @@ const tMain = createI18n({
     watchdogWait: 'مواصلة الانتظار',
     watchdogClose: 'إغلاق المستند',
     watchdogIgnore: 'عدم التذكير مجددًا',
+    rendererGoneTitle: 'توقف مستند بشكل غير متوقع',
+    rendererGoneBody:
+      'أُغلق «{title}» بشكل غير متوقع ({reason}). قد يحتاج المستند الكبير جدًا إلى ذاكرة أكثر مما هو متاح على هذا الكمبيوتر. أعد فتحه للمحاولة مجددًا أو أغلقه. تم تسجيل معلومات التشخيص.',
+    rendererGoneReopen: 'إعادة الفتح',
     errFolderRootUnusable: 'لا يمكن قراءة المجلد المحدد',
     menuFile: 'ملف',
     menuSectionNew: 'جديد',
@@ -2645,6 +2780,7 @@ const tMain = createI18n({
     untitledDeck: 'عرض تقديمي بدون عنوان',
     untitledMarkdown: 'Markdown بدون عنوان',
     untitledHtml: 'HTML بدون عنوان',
+    untitledWhiteboard: 'لوحة بيضاء بدون عنوان',
     untitledPdf: 'PDF بدون عنوان',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -2674,6 +2810,8 @@ const tMain = createI18n({
     filterPpt: 'عروض PowerPoint التقديمية',
     filterMarkdown: 'ملفات نصية (Markdown, TXT, JSON)',
     filterHtml: 'مستندات HTML',
+    filterWhiteboard: 'مستندات اللوحة البيضاء',
+    filterVisio: 'رسومات Visio',
     filterPdf: 'مستندات PDF',
     errBadArgs: 'وسيطات غير صالحة',
     errBadName: 'اسم ملف غير صالح',
@@ -2762,6 +2900,10 @@ const tMain = createI18n({
     watchdogWait: 'Continuar aguardando',
     watchdogClose: 'Fechar documento',
     watchdogIgnore: 'Não lembrar novamente',
+    rendererGoneTitle: 'Um documento parou inesperadamente',
+    rendererGoneBody:
+      '“{title}” fechou inesperadamente ({reason}). Um documento muito grande pode precisar de mais memória do que este computador tem livre. Reabra-o para tentar de novo ou feche-o. Os diagnósticos foram registrados.',
+    rendererGoneReopen: 'Reabrir',
     errFolderRootUnusable: 'Não é possível ler a pasta selecionada',
     menuFile: 'Arquivo',
     menuSectionNew: 'Novo',
@@ -2773,6 +2915,7 @@ const tMain = createI18n({
     untitledDeck: 'Apresentação sem título',
     untitledMarkdown: 'Markdown sem título',
     untitledHtml: 'HTML sem título',
+    untitledWhiteboard: 'Quadro branco sem título',
     untitledPdf: 'PDF sem título',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -2802,6 +2945,8 @@ const tMain = createI18n({
     filterPpt: 'Apresentações do PowerPoint',
     filterMarkdown: 'Arquivos de texto (Markdown, TXT, JSON)',
     filterHtml: 'Documentos HTML',
+    filterWhiteboard: 'Documentos de quadro branco',
+    filterVisio: 'Desenhos do Visio',
     filterPdf: 'Documentos PDF',
     errBadArgs: 'Argumentos inválidos',
     errBadName: 'Nome de arquivo inválido',
@@ -2894,6 +3039,10 @@ const tMain = createI18n({
     watchdogWait: 'Continua ad attendere',
     watchdogClose: 'Chiudi documento',
     watchdogIgnore: 'Non ricordare più',
+    rendererGoneTitle: 'Un documento si è interrotto inaspettatamente',
+    rendererGoneBody:
+      '«{title}» si è chiuso inaspettatamente ({reason}). Un documento molto grande può richiedere più memoria di quella libera su questo computer. Riaprilo per riprovare oppure chiudilo. La diagnostica è stata registrata.',
+    rendererGoneReopen: 'Riapri',
     errFolderRootUnusable: 'Impossibile leggere la cartella selezionata',
     menuFile: 'File',
     menuSectionNew: 'Nuovo',
@@ -2905,6 +3054,7 @@ const tMain = createI18n({
     untitledDeck: 'Presentazione senza titolo',
     untitledMarkdown: 'Markdown senza titolo',
     untitledHtml: 'HTML senza titolo',
+    untitledWhiteboard: 'Lavagna senza titolo',
     untitledPdf: 'PDF senza titolo',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -2934,6 +3084,8 @@ const tMain = createI18n({
     filterPpt: 'Presentazioni PowerPoint',
     filterMarkdown: 'File di testo (Markdown, TXT, JSON)',
     filterHtml: 'Documenti HTML',
+    filterWhiteboard: 'Documenti lavagna',
+    filterVisio: 'Disegni di Visio',
     filterPdf: 'Documenti PDF',
     errBadArgs: 'Argomenti non validi',
     errBadName: 'Nome file non valido',
@@ -3026,6 +3178,10 @@ const tMain = createI18n({
     watchdogWait: 'Czekaj dalej',
     watchdogClose: 'Zamknij dokument',
     watchdogIgnore: 'Nie przypominaj ponownie',
+    rendererGoneTitle: 'Dokument nieoczekiwanie przestał działać',
+    rendererGoneBody:
+      '„{title}” zamknął się nieoczekiwanie ({reason}). Bardzo duży dokument może potrzebować więcej pamięci, niż ten komputer ma wolnej. Otwórz go ponownie albo zamknij. Diagnostyka została zapisana.',
+    rendererGoneReopen: 'Otwórz ponownie',
     errFolderRootUnusable: 'Nie można odczytać wybranego folderu',
     menuFile: 'Plik',
     menuSectionNew: 'Nowy',
@@ -3037,6 +3193,7 @@ const tMain = createI18n({
     untitledDeck: 'Prezentacja bez tytułu',
     untitledMarkdown: 'Markdown bez tytułu',
     untitledHtml: 'HTML bez tytułu',
+    untitledWhiteboard: 'Tablica bez tytułu',
     untitledPdf: 'PDF bez tytułu',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3066,6 +3223,8 @@ const tMain = createI18n({
     filterPpt: 'Prezentacje programu PowerPoint',
     filterMarkdown: 'Pliki tekstowe (Markdown, TXT, JSON)',
     filterHtml: 'Dokumenty HTML',
+    filterWhiteboard: 'Dokumenty tablicy',
+    filterVisio: 'Rysunki programu Visio',
     filterPdf: 'Dokumenty PDF',
     errBadArgs: 'Nieprawidłowe argumenty',
     errBadName: 'Nieprawidłowa nazwa pliku',
@@ -3158,6 +3317,10 @@ const tMain = createI18n({
     watchdogWait: 'Dál čekat',
     watchdogClose: 'Zavřít dokument',
     watchdogIgnore: 'Znovu nepřipomínat',
+    rendererGoneTitle: 'Dokument se neočekávaně zastavil',
+    rendererGoneBody:
+      '„{title}“ se neočekávaně zavřel ({reason}). Velmi velký dokument může potřebovat víc paměti, než má tento počítač volné. Otevřete ho znovu, nebo ho zavřete. Diagnostika byla zaznamenána.',
+    rendererGoneReopen: 'Otevřít znovu',
     errFolderRootUnusable: 'Vybranou složku nelze načíst',
     menuFile: 'Soubor',
     menuSectionNew: 'Nový',
@@ -3169,6 +3332,7 @@ const tMain = createI18n({
     untitledDeck: 'Prezentace bez názvu',
     untitledMarkdown: 'Markdown bez názvu',
     untitledHtml: 'HTML bez názvu',
+    untitledWhiteboard: 'Tabule bez názvu',
     untitledPdf: 'PDF bez názvu',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3198,6 +3362,8 @@ const tMain = createI18n({
     filterPpt: 'Prezentace PowerPoint',
     filterMarkdown: 'Textové soubory (Markdown, TXT, JSON)',
     filterHtml: 'Dokumenty HTML',
+    filterWhiteboard: 'Dokumenty tabule',
+    filterVisio: 'Výkresy Visia',
     filterPdf: 'Dokumenty PDF',
     errBadArgs: 'Neplatné argumenty',
     errBadName: 'Neplatný název souboru',
@@ -3288,6 +3454,10 @@ const tMain = createI18n({
     watchdogWait: 'Blijven wachten',
     watchdogClose: 'Document sluiten',
     watchdogIgnore: 'Niet opnieuw herinneren',
+    rendererGoneTitle: 'Een document is onverwacht gestopt',
+    rendererGoneBody:
+      '‘{title}’ is onverwacht gesloten ({reason}). Een heel groot document kan meer geheugen nodig hebben dan deze computer vrij heeft. Open het opnieuw of sluit het. De diagnose is vastgelegd.',
+    rendererGoneReopen: 'Opnieuw openen',
     errFolderRootUnusable: 'De geselecteerde map kan niet worden gelezen',
     menuFile: 'Bestand',
     menuSectionNew: 'Nieuw',
@@ -3299,6 +3469,7 @@ const tMain = createI18n({
     untitledDeck: 'Naamloze presentatie',
     untitledMarkdown: 'Naamloos Markdown',
     untitledHtml: 'Naamloos HTML',
+    untitledWhiteboard: 'Naamloos whiteboard',
     untitledPdf: 'Naamloze PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3328,6 +3499,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint-presentaties',
     filterMarkdown: 'Tekstbestanden (Markdown, TXT, JSON)',
     filterHtml: 'HTML-documenten',
+    filterWhiteboard: 'Whiteboard-documenten',
+    filterVisio: 'Visio-tekeningen',
     filterPdf: 'PDF-documenten',
     errBadArgs: 'Ongeldige argumenten',
     errBadName: 'Ongeldige bestandsnaam',
@@ -3420,6 +3593,10 @@ const tMain = createI18n({
     watchdogWait: 'Terus Menunggu',
     watchdogClose: 'Tutup Dokumen',
     watchdogIgnore: 'Jangan ingatkan lagi',
+    rendererGoneTitle: 'Dokumen berhenti tanpa diduga',
+    rendererGoneBody:
+      '“{title}” tertutup tanpa diduga ({reason}). Dokumen yang sangat besar mungkin memerlukan lebih banyak memori daripada yang kosong pada komputer ini. Buka semula untuk mencuba lagi, atau tutupnya. Diagnostik telah direkodkan.',
+    rendererGoneReopen: 'Buka Semula',
     errFolderRootUnusable: 'Folder yang dipilih tidak dapat dibaca',
     menuFile: 'Fail',
     menuSectionNew: 'Baharu',
@@ -3431,6 +3608,7 @@ const tMain = createI18n({
     untitledDeck: 'Persembahan tanpa tajuk',
     untitledMarkdown: 'Markdown tanpa tajuk',
     untitledHtml: 'HTML tanpa tajuk',
+    untitledWhiteboard: 'Papan putih tanpa tajuk',
     untitledPdf: 'PDF tanpa tajuk',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3460,6 +3638,8 @@ const tMain = createI18n({
     filterPpt: 'Persembahan PowerPoint',
     filterMarkdown: 'Fail teks (Markdown, TXT, JSON)',
     filterHtml: 'Dokumen HTML',
+    filterWhiteboard: 'Dokumen papan putih',
+    filterVisio: 'Lukisan Visio',
     filterPdf: 'Dokumen PDF',
     errBadArgs: 'Argumen tidak sah',
     errBadName: 'Nama fail tidak sah',
@@ -3551,6 +3731,10 @@ const tMain = createI18n({
     watchdogWait: 'להמשיך לחכות',
     watchdogClose: 'סגירת המסמך',
     watchdogIgnore: 'לא להזכיר שוב',
+    rendererGoneTitle: 'מסמך נעצר באופן בלתי צפוי',
+    rendererGoneBody:
+      '‏„{title}” נסגר באופן בלתי צפוי ({reason}). מסמך גדול מאוד עשוי לדרוש יותר זיכרון ממה שפנוי במחשב זה. פתחו אותו מחדש כדי לנסות שוב, או סגרו אותו. פרטי האבחון נרשמו.',
+    rendererGoneReopen: 'פתיחה מחדש',
     errFolderRootUnusable: 'לא ניתן לקרוא את התיקייה שנבחרה',
     menuFile: 'קובץ',
     menuSectionNew: 'חדש',
@@ -3562,6 +3746,7 @@ const tMain = createI18n({
     untitledDeck: 'מצגת ללא שם',
     untitledMarkdown: 'Markdown ללא שם',
     untitledHtml: 'HTML ללא שם',
+    untitledWhiteboard: 'לוח ללא שם',
     untitledPdf: 'PDF ללא שם',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3591,6 +3776,8 @@ const tMain = createI18n({
     filterPpt: 'מצגות PowerPoint',
     filterMarkdown: 'קובצי טקסט (Markdown, TXT, JSON)',
     filterHtml: 'מסמכי HTML',
+    filterWhiteboard: 'מסמכי לוח',
+    filterVisio: 'שרטוטי Visio',
     filterPdf: 'מסמכי PDF',
     errBadArgs: 'ארגומנטים לא חוקיים',
     errBadName: 'שם קובץ לא חוקי',
@@ -3679,6 +3866,10 @@ const tMain = createI18n({
     watchdogWait: 'इंतज़ार जारी रखें',
     watchdogClose: 'दस्तावेज़ बंद करें',
     watchdogIgnore: 'दोबारा याद न दिलाएँ',
+    rendererGoneTitle: 'दस्तावेज़ अचानक रुक गया',
+    rendererGoneBody:
+      '“{title}” अचानक बंद हो गया ({reason})। बहुत बड़े दस्तावेज़ को इस कंप्यूटर में खाली मेमोरी से अधिक मेमोरी चाहिए हो सकती है। फिर से कोशिश करने के लिए इसे दोबारा खोलें, या बंद करें। निदान जानकारी दर्ज कर ली गई है।',
+    rendererGoneReopen: 'फिर से खोलें',
     errFolderRootUnusable: 'चयनित फ़ोल्डर पढ़ा नहीं जा सका',
     menuFile: 'फ़ाइल',
     menuSectionNew: 'नया',
@@ -3690,6 +3881,7 @@ const tMain = createI18n({
     untitledDeck: 'बिना शीर्षक प्रस्तुति',
     untitledMarkdown: 'अनाम Markdown',
     untitledHtml: 'अनाम HTML',
+    untitledWhiteboard: 'अनाम व्हाइटबोर्ड',
     untitledPdf: 'अनाम PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3719,6 +3911,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint प्रस्तुतियाँ',
     filterMarkdown: 'पाठ फ़ाइलें (Markdown, TXT, JSON)',
     filterHtml: 'HTML दस्तावेज़',
+    filterWhiteboard: 'व्हाइटबोर्ड दस्तावेज़',
+    filterVisio: 'Visio ड्रॉइंग',
     filterPdf: 'PDF दस्तावेज़',
     errBadArgs: 'अमान्य आर्ग्युमेंट',
     errBadName: 'अमान्य फ़ाइल नाम',
@@ -3811,6 +4005,10 @@ const tMain = createI18n({
     watchdogWait: '繼續等待',
     watchdogClose: '關閉文件',
     watchdogIgnore: '本次不再提醒',
+    rendererGoneTitle: '文件意外停止',
+    rendererGoneBody:
+      '「{title}」意外關閉（{reason}）。非常大的文件可能需要比這台電腦剩餘更多的記憶體。可以重新開啟再試，或關閉它。診斷資訊已記錄。', // public-hygiene: allow
+    rendererGoneReopen: '重新開啟',
     errFolderRootUnusable: '無法讀取所選資料夾',
     menuFile: '檔案',
     menuSectionNew: '新增',
@@ -3822,6 +4020,7 @@ const tMain = createI18n({
     untitledDeck: '未命名簡報',
     untitledMarkdown: '未命名 Markdown',
     untitledHtml: '未命名 HTML',
+    untitledWhiteboard: '未命名白板',
     untitledPdf: '未命名 PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3851,6 +4050,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint 簡報',
     filterMarkdown: '文字檔 (Markdown, TXT, JSON)',
     filterHtml: 'HTML 文件',
+    filterWhiteboard: '白板文件',
+    filterVisio: 'Visio 繪圖',
     filterPdf: 'PDF 文件',
     errBadArgs: '參數無效',
     errBadName: '檔案名稱不合法',
@@ -3915,6 +4116,7 @@ const tm = (key: Parameters<typeof tMain>[1], params?: Parameters<typeof tMain>[
 
 let shellWindow: BrowserWindow | null = null
 let tabManager: TabManager | null = null
+let boardInsertHost: InsertHost<BoardPicture> | undefined
 
 /**
  * New file from a folder view: the click remembers the folder per kind, the
@@ -4057,6 +4259,7 @@ function afterFileMoved(oldPath: string, newPath: string): void {
     else if (t.kind === 'docs') docsFileRenamed(t.webContents, oldPath, newPath)
     else if (t.kind === 'sheets') sheetsFileRenamed(t.webContents, oldPath, newPath)
     else if (t.kind === 'markdown') markdownFileRenamed(t.webContents, oldPath, newPath)
+    else if (t.kind === 'whiteboard') whiteboardFileRenamed(t.webContents, newPath)
     else if (t.kind === 'html') htmlFileRenamed(t.webContents, oldPath, newPath)
     else if (t.kind === 'pdf') pdfFileRenamed(t.webContents, oldPath, newPath)
   }
@@ -4127,13 +4330,7 @@ function ensureFileIndexer(): FileIndexer | null {
   return fileIndexer
 }
 
-const SEARCH_EXT_FAMILY: Record<string, readonly string[]> = {
-  docx: ['docx', 'doc', 'dot', 'odt', 'ott', 'hwpx', 'hwp'],
-  xlsx: ['xlsx', 'xlsm', 'xls', 'csv', 'tsv', 'ods', 'ots'],
-  pptx: ['pptx', 'ppt', 'odp', 'otp'],
-  md: ['md', 'markdown', 'txt', 'json'],
-  html: ['html', 'htm'],
-}
+const SEARCH_EXT_FAMILY: Record<string, readonly string[]> = OPENABLE_FAMILIES
 
 /** one recursive watcher per tree root; follows the save-folder setting and the added folders */
 function ensureFolderWatchers(): void {
@@ -4226,6 +4423,9 @@ function applyMenuFor(kind: TabKind): void {
       break
     case 'markdown':
       buildMarkdownMenu()
+      break
+    case 'whiteboard':
+      buildHomeMenu(true)
       break
     case 'html':
       buildHtmlMenu()
@@ -4336,6 +4536,33 @@ function installGrantRelease(): void {
   })
 }
 
+/** Next / previous tab and Ctrl+F4 (tab-keys.ts), for the shell window and
+ *  every tab in it. A detached editor window has no tabs to move between;
+ *  Ctrl+F4 there closes it, as ⌘W does. */
+function installTabKeys(): void {
+  const isMac = process.platform === 'darwin'
+  app.on('web-contents-created', (_event, contents) => {
+    contents.on('before-input-event', (event, input) => {
+      const action = tabKeyAction(input, isMac)
+      if (!action) return
+      const inShell =
+        contents === shellWindow?.webContents ||
+        tabManager?.tabIdForWebContents(contents.id) !== undefined
+      if (action === 'close') {
+        // a slide show, the manual or a dialog window keeps its own Ctrl+F4
+        const owner = BrowserWindow.fromWebContents(contents)
+        if (!inShell && !(owner && isDetachedEditorWindow(owner))) return
+        event.preventDefault()
+        closeFocusedEditor()
+        return
+      }
+      if (!inShell) return
+      event.preventDefault()
+      tabManager?.activateAdjacentTab(action === 'next' ? 1 : -1)
+    })
+  })
+}
+
 function installUiScale(): void {
   currentUiScale = readUiScale(APP_SETTINGS_PATH())
   app.on('web-contents-created', (_event, contents) => {
@@ -4429,17 +4656,19 @@ function createShellWindow(): void {
     // no extension: these tabs have no file on disk yet; the title becomes the
     // real filename (the localized untitled default + .docx etc.) once the first save lands
     (kind) =>
-      kind === 'help'
-        ? tm('menuUserGuide')
-        : kind === 'docs'
-          ? tm('untitledDoc')
-          : kind === 'slides'
-            ? tm('untitledDeck')
-            : kind === 'markdown'
-              ? tm('untitledMarkdown')
-              : kind === 'html'
-                ? tm('untitledHtml')
-                : tm('untitledSheet'),
+      kind === 'whiteboard'
+        ? tm('untitledWhiteboard')
+        : kind === 'help'
+          ? tm('menuUserGuide')
+          : kind === 'docs'
+            ? tm('untitledDoc')
+            : kind === 'slides'
+              ? tm('untitledDeck')
+              : kind === 'markdown'
+                ? tm('untitledMarkdown')
+                : kind === 'html'
+                  ? tm('untitledHtml')
+                  : tm('untitledSheet'),
     // the tab strip is interface chrome, so its height follows the scale
     () => currentUiScale,
   )
@@ -4683,32 +4912,7 @@ function createShellWindow(): void {
  * Single source of truth for the open-dialog filter. .doc/.dot and .ppt route
  * into the docs/slides import filters (converted copies).
  */
-const OPEN_DIALOG_EXTENSIONS = [
-  'docx',
-  'doc',
-  'dot',
-  'xlsx',
-  'xlsm',
-  'xls',
-  'csv',
-  'tsv',
-  'ods',
-  'ots',
-  'pptx',
-  'ppt',
-  'odt',
-  'hwpx',
-  'hwp',
-  'odp',
-  'otp',
-  'pdf',
-  'md',
-  'markdown',
-  'txt',
-  'json',
-  'html',
-  'htm',
-]
+const OPEN_DIALOG_EXTENSIONS = [...OPENABLE_EXTENSIONS]
 
 function notifyUnsupportedFile(filePath: string): void {
   const ext = extname(filePath).slice(1).toLowerCase() || basename(filePath)
@@ -4736,7 +4940,10 @@ const droppedFilesDeps = (placement?: DocsDropPlacement) => ({
   openDocumentPath: (path: string) => openDocumentPath(path, placement),
   revealShellWindow,
   showWarning: showAppWarning,
-  unsupportedMessage: (exts: string[]) => tm('errUnsupportedExt', { ext: exts.join(', ') }),
+  unsupportedMessage: (exts: string[]) =>
+    unsupportedDropMessage(exts, legacyVisioMessage, (rest) =>
+      tm('errUnsupportedExt', { ext: rest.join(', ') }),
+    ),
 })
 
 function registerDroppedFilesIpc(): void {
@@ -4759,8 +4966,12 @@ function registerDroppedFilesIpc(): void {
 }
 
 /** the single router: extension decides which module owns the file; false = nothing opened */
-function openDocumentPath(filePath: string, placement?: DocsDropPlacement): boolean {
-  const opened = routeDocumentPath(filePath, placement)
+function openDocumentPath(
+  filePath: string,
+  placement?: DocsDropPlacement,
+  background = false,
+): boolean {
+  const opened = routeDocumentPath(filePath, placement, background)
   if (opened) {
     recordStarPromptDocOpen()
     // extension only — never the file name or path
@@ -4794,15 +5005,24 @@ interface DocsDropPlacement {
   afterTabId: string
 }
 
-function routeDocumentPath(filePath: string, placement?: DocsDropPlacement): boolean {
+function routeDocumentPath(
+  filePath: string,
+  placement?: DocsDropPlacement,
+  /** add the tab without showing it; an already open one stays where it is (genoffice#2990) */
+  background = false,
+): boolean {
   if (!existsSync(filePath)) return false
-  // a detached editor window already shows this file — focus it, never a second copy
-  if (focusDetachedByPath(filePath)) return true
+  // a detached editor window already shows this file — focus it, never a second
+  // copy; a background open leaves that window where it is
+  if (background ? findDetachedTabByPath(filePath) !== undefined : focusDetachedByPath(filePath))
+    return true
   if (!tabManager) return false
   if (DOCX_RE.test(filePath)) {
     recordRecentFile(filePath)
     const existing = tabManager.findDocsTabByPath(filePath)
-    if (existing) tabManager.activateTab(existing)
+    if (existing) {
+      if (!background) tabManager.activateTab(existing)
+    } else if (background) tabManager.addBackgroundTab('docs', filePath)
     else {
       const newTabId = tabManager.openDocsTab(filePath, placement)
       // Advance only for new tabs so existing files keep their positions.
@@ -4814,7 +5034,9 @@ function routeDocumentPath(filePath: string, placement?: DocsDropPlacement): boo
     recordRecentFile(filePath)
     const existing = tabManager.findSheetsTabByPath(filePath)
     if (existing) {
-      tabManager.activateTab(existing)
+      if (!background) tabManager.activateTab(existing)
+    } else if (background) {
+      tabManager.addBackgroundTab('sheets', filePath)
     } else {
       tabManager.openSheetsTab(filePath)
       startQueuedWorkbookNudge()
@@ -4825,7 +5047,9 @@ function routeDocumentPath(filePath: string, placement?: DocsDropPlacement): boo
     recordRecentFile(filePath)
     const existing = tabManager.findSlidesTabByPath(filePath)
     if (existing) {
-      tabManager.activateTab(existing)
+      if (!background) tabManager.activateTab(existing)
+    } else if (background) {
+      tabManager.addBackgroundTab('slides', filePath)
     } else {
       // For a new tab the path goes through the pending queue; the renderer consumes it after mounting
       tabManager.openSlidesTab(filePath)
@@ -4835,23 +5059,42 @@ function routeDocumentPath(filePath: string, placement?: DocsDropPlacement): boo
   if (PDF_RE.test(filePath)) {
     recordRecentFile(filePath)
     const existing = tabManager.findPdfTabByPath(filePath)
-    if (existing) tabManager.activateTab(existing)
+    if (existing) {
+      if (!background) tabManager.activateTab(existing)
+    } else if (background) tabManager.addBackgroundTab('pdf', filePath)
     else tabManager.openPdfTab(filePath)
     return true
   }
   if (TEXT_RE.test(filePath)) {
     recordRecentFile(filePath)
     const existing = tabManager.findMarkdownTabByPath(filePath)
-    if (existing) tabManager.activateTab(existing)
+    if (existing) {
+      if (!background) tabManager.activateTab(existing)
+    } else if (background) tabManager.addBackgroundTab('markdown', filePath)
     else tabManager.openMarkdownTab(filePath)
     return true
   }
   if (HTML_RE.test(filePath)) {
     recordRecentFile(filePath)
     const existing = tabManager.findHtmlTabByPath(filePath)
-    if (existing) tabManager.activateTab(existing)
+    if (existing) {
+      if (!background) tabManager.activateTab(existing)
+    } else if (background) tabManager.addBackgroundTab('html', filePath)
     else tabManager.openHtmlTab(filePath)
     return true
+  }
+  if (WHITEBOARD_RE.test(filePath)) {
+    recordRecentFile(filePath)
+    const existing = tabManager.findWhiteboardTabByPath(filePath)
+    if (existing) {
+      if (!background) tabManager.activateTab(existing)
+    } else if (background) tabManager.addBackgroundTab('whiteboard', filePath)
+    else tabManager.openWhiteboardTab(filePath)
+    return true
+  }
+  if (LEGACY_VISIO_RE.test(filePath)) {
+    showAppWarning(legacyVisioMessage())
+    return false
   }
   notifyUnsupportedFile(filePath)
   return false
@@ -5054,6 +5297,15 @@ function newMarkdownTab(): void {
     bindPendingDir('markdown', tabManager?.openMarkdownTab())
     recordStarPromptDocOpen()
     analytics.track('file_new', { kind: 'md' })
+  } catch (err) {
+    surfaceNewTabError(err)
+  }
+}
+
+function newWhiteboardTab(opts?: NewFileOpts): void {
+  try {
+    rememberPendingDir('whiteboard', opts)
+    tabManager?.openWhiteboardTab(undefined, newFileDir('whiteboard'))
   } catch (err) {
     surfaceNewTabError(err)
   }
@@ -5396,7 +5648,13 @@ function registerHomeIpc(): void {
     // no grant here: opening is its own authority, and a grant to the calling
     // view would let any view read anything beside a folder root or a recent
     // through files:read without ever opening it
-    const opened = openDocumentPath(path)
+    // "Stay on Home when opening a document" (genoffice#2990): a document opened from the
+    // Home page while Home is on screen is added as a tab without switching to it
+    const background =
+      stayOnHomeEnabled() &&
+      event.sender === shellWindow?.webContents &&
+      tabManager?.homeIsActive() === true
+    const opened = openDocumentPath(path, undefined, background)
     fileIndexer?.refresh()
     if (opened) return undefined
     // only a path the view may open is told apart as missing
@@ -5410,15 +5668,14 @@ function registerHomeIpc(): void {
       title: tm('dlgOpenTitle'),
       filters: [
         { name: tm('filterSupported'), extensions: OPEN_DIALOG_EXTENSIONS },
-        { name: tm('filterWord'), extensions: ['docx', 'doc', 'dot', 'odt', 'ott', 'hwpx', 'hwp'] },
-        {
-          name: tm('filterExcel'),
-          extensions: ['xlsx', 'xlsm', 'xls', 'csv', 'tsv', 'ods', 'ots'],
-        },
-        { name: tm('filterPpt'), extensions: ['pptx', 'ppt', 'odp', 'otp'] },
-        { name: tm('filterPdf'), extensions: ['pdf'] },
-        { name: tm('filterMarkdown'), extensions: ['md', 'markdown', 'txt', 'json'] },
-        { name: tm('filterHtml'), extensions: ['html', 'htm'] },
+        { name: tm('filterWord'), extensions: [...OPENABLE_FAMILIES.docx] },
+        { name: tm('filterExcel'), extensions: [...OPENABLE_FAMILIES.xlsx] },
+        { name: tm('filterPpt'), extensions: [...OPENABLE_FAMILIES.pptx] },
+        { name: tm('filterPdf'), extensions: [...OPENABLE_FAMILIES.pdf] },
+        { name: tm('filterMarkdown'), extensions: [...OPENABLE_FAMILIES.md] },
+        { name: tm('filterHtml'), extensions: [...OPENABLE_FAMILIES.html] },
+        { name: tm('filterWhiteboard'), extensions: ['whiteboard'] },
+        { name: tm('filterVisio'), extensions: [...VISIO_EXTENSIONS] },
       ],
       properties: ['openFile', 'multiSelections'],
     })
@@ -5451,6 +5708,10 @@ function registerHomeIpc(): void {
     newMarkdownTab()
   })
 
+  ipcMain.handle(HOME_CHANNELS.newWhiteboard, (_event, opts?: NewFileOpts) =>
+    newWhiteboardTab(opts),
+  )
+
   ipcMain.handle(HOME_CHANNELS.newHtml, (_event, opts?: NewFileOpts) => {
     rememberPendingDir('html', opts)
     newHtmlTab()
@@ -5473,6 +5734,13 @@ function registerHomeIpc(): void {
   // selection action is "unstar", not "remove from recents" — removeRecent
   // keeps existing files' stars on purpose, which made the Starred view's
   // bulk removal a no-op for anything still on disk
+  // "Star all files in this folder" (genoffice#3167): the documents the folder's table
+  // lists (its own files, not its subfolders'), so Ask AI can answer from them
+  ipcMain.handle(HOME_CHANNELS.starFolderFiles, (_event, dir: unknown): number => {
+    if (!insideRoot(dir)) return 0
+    return addStarredFiles(listFolder(dir, new Set()).files.map((file) => file.path))
+  })
+
   ipcMain.handle(HOME_CHANNELS.unstarPaths, (_event, paths: unknown) => {
     removeStarredFiles(stringPaths(paths))
   })
@@ -5714,6 +5982,13 @@ function registerHomeIpc(): void {
     if (typeof on !== 'boolean') return
     cachedTabSleepEnabled = on
     writeAppSettings(APP_SETTINGS_PATH(), { tabSleepEnabled: on })
+  })
+
+  ipcMain.handle(HOME_CHANNELS.getStayOnHome, () => stayOnHomeEnabled())
+  ipcMain.handle(HOME_CHANNELS.setStayOnHome, (_event, on: unknown) => {
+    if (typeof on !== 'boolean') return
+    cachedStayOnHome = on
+    writeAppSettings(APP_SETTINGS_PATH(), { stayOnHomeWhenOpening: on })
   })
 
   ipcMain.handle(HOME_CHANNELS.getRestoreLastSession, () =>
@@ -6155,6 +6430,7 @@ const TAB_MENU_ICON: Record<TabKind, keyof MenuIconSet> = {
   pdf: 'pdf',
   markdown: 'md',
   html: 'html',
+  whiteboard: 'home',
   help: 'home',
 }
 
@@ -6322,6 +6598,7 @@ function tabMenuActions(): TabMenuActions {
           void requestHtmlSave(contents, mode)
         },
         printHtml: sendHtmlPrintRequest,
+        saveWhiteboard: requestWhiteboardSave,
       },
       id,
       action,
@@ -6497,6 +6774,7 @@ function registerTabsIpc(): void {
         icon: menuIcons().html,
         click: () => newHtmlTab(),
       },
+      { label: WHITEBOARD_NAME, click: () => newWhiteboardTab() },
       {
         label: tm('menuNewPdf'),
         icon: menuIcons().pdf,
@@ -6526,7 +6804,7 @@ async function openFileViaDialog(): Promise<void> {
   if (!result.canceled) for (const path of result.filePaths) openDocumentPath(path)
 }
 
-function buildHomeMenu(): void {
+function buildHomeMenu(whiteboard = false): void {
   const labels = appMenuLabels(currentLang())
   // macOS only: the application menu is spelled out so it can carry a
   // Settings entry of our own (role:'appMenu' is a fixed template)
@@ -6552,6 +6830,7 @@ function buildHomeMenu(): void {
         { label: tm('menuNewSlide'), click: () => newSlideTab() },
         { label: tm('menuNewMarkdown'), click: () => newMarkdownTab() },
         { label: tm('menuNewHtml'), click: () => newHtmlTab() },
+        { label: WHITEBOARD_NAME, click: () => newWhiteboardTab() },
         { label: tm('menuNewPdf'), click: () => void newPdfTab() },
         { type: 'separator' },
         {
@@ -6560,7 +6839,37 @@ function buildHomeMenu(): void {
           click: () => void openFileViaDialog(),
         },
         { type: 'separator' },
-        { role: 'close', label: tm('menuClose') },
+        ...(whiteboard
+          ? [
+              {
+                label: tm('menuSave'),
+                accelerator: 'CmdOrCtrl+S',
+                click: () => {
+                  const target = activeEditorTarget('whiteboard', () =>
+                    tabManager?.activeWhiteboardTab(),
+                  )
+                  if (target) requestWhiteboardSave(target.webContents)
+                },
+              },
+              {
+                label: tm('menuSaveAs'),
+                accelerator: 'CmdOrCtrl+Shift+S',
+                click: () => {
+                  const target = activeEditorTarget('whiteboard', () =>
+                    tabManager?.activeWhiteboardTab(),
+                  )
+                  if (target) requestWhiteboardSave(target.webContents, true)
+                },
+              },
+            ]
+          : []),
+        whiteboard
+          ? {
+              label: tm('menuClose'),
+              accelerator: 'CmdOrCtrl+W',
+              click: () => closeFocusedEditor(),
+            }
+          : { role: 'close', label: tm('menuClose') },
         { type: 'separator' },
         settingsMenuItem(labels),
       ],
@@ -7360,16 +7669,16 @@ function installBackToHomeItems(): void {
     accelerator: 'Shift+CmdOrCtrl+H',
     click: () => tabManager?.openHomeTab(),
   }
-  // in Docs on the Mac ⇧⌘H is Replace, as in Word
-  const inDocs =
+  // on the Mac ⇧⌘H is Replace, as in Word, Excel and PowerPoint
+  const inEditor =
     process.platform === 'darwin' ? { ...backToHomeItem, accelerator: undefined } : backToHomeItem
-  setDocsExtraFileMenuItems([inDocs])
+  setDocsExtraFileMenuItems([inEditor])
   setDocsMenuDecorator(() => {
     withUserGuide()
     withViewMenu()
   })
-  setSheetsExtraFileMenuItems([backToHomeItem])
-  setSlidesExtraFileMenuItems([backToHomeItem])
+  setSheetsExtraFileMenuItems([inEditor])
+  setSlidesExtraFileMenuItems([inEditor])
 }
 
 /** The Settings view lives in the Home tab, so every app's menu points here:
@@ -7582,6 +7891,26 @@ async function runHeadlessExportEntry(
 }
 
 app.whenReady().then(async () => {
+  configureWhiteboard({
+    preloadPath: join(WHITEBOARD_OUT, 'preload', 'index.js'),
+    rendererUrl: process.env.WHITEBOARD_RENDERER_URL,
+    language: currentLang,
+    theme: currentTheme,
+    aiModelSettings: true,
+    insertPicture: async (wc, target, picture) => {
+      if (!boardInsertHost) throw new Error('GenOffice is not ready')
+      await insertIntoLatestTab(boardInsertHost, target, picture)
+      if (detachedWindowForWebContents(wc.id)) revealShellWindow()
+    },
+    defaultDir: defaultSaveDir,
+    recoveryDir: () => join(app.getPath('userData'), 'whiteboard-autosave'),
+    saved: (wc, path) => {
+      tabManager?.setTabFileFor(wc.id, path)
+      detachedSetFileFor(wc.id, path)
+      recordRecentFile(path)
+    },
+  })
+  registerWhiteboardIpc()
   // the editors take the ceiling before anything can be opened: the headless
   // export opens documents too
   setDelimitedImportLimit(currentCsvImportLimitMb() * 1024 * 1024)
@@ -7594,6 +7923,7 @@ app.whenReady().then(async () => {
     pdf: join(PDF_OUT, 'renderer'),
     markdown: join(MARKDOWN_OUT, 'renderer'),
     html: join(HTML_OUT, 'renderer'),
+    whiteboard: join(WHITEBOARD_OUT, 'renderer'),
     // the manual shares the shell's own renderer bundle (help mode)
     help: join(__dirname, '../renderer'),
   })
@@ -7670,7 +8000,6 @@ app.whenReady().then(async () => {
   }
 
   proxyBootstrap = installMainProcessProxy()
-  app.setAccessibilitySupportEnabled(true)
   // Settle the shared uiLang from saved settings BEFORE any tab renderer can
   // ask 'app:get-language': the editor handlers return the i18n module's
   // mutable lang, whose 'zh' default otherwise wins the race for whichever
@@ -7704,6 +8033,13 @@ app.whenReady().then(async () => {
   // off the startup path: a symlink / registry write nobody is waiting for
   setTimeout(() => installCliLinkBestEffort(APP_SETTINGS_PATH()), 3000)
   initAnalytics()
+  setGskAppId(
+    resolveGskAppId(
+      app.isPackaged,
+      () => JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8')),
+      process.env,
+    ),
+  )
   analytics.track('app_launch')
   startSheetsCaptureServer()
   // Register the docs renderer bridge listeners before the MCP server can take
@@ -7727,11 +8063,49 @@ app.whenReady().then(async () => {
       if (tabManager) abandonBlankTabForMcp(tabManager.slidesTabs(), wcId)
     },
   })
+  const insertTabs = (kind: 'docs' | 'slides') =>
+    (kind === 'docs' ? tabManager?.docsTabs() : tabManager?.slidesTabs()) ?? []
+  boardInsertHost = {
+    latestTab: (kind) => tabManager?.latestLiveTab(kind)?.webContents.id,
+    openBlankTab: (kind) =>
+      kind === 'docs' ? mcpDocsControl.openBlankTab() : mcpSlidesControl.openBlankTab(),
+    abandonBlankTab: (kind, wcId) => void abandonBlankTabForMcp(insertTabs(kind), wcId),
+    insert: async (kind, wcId, picture) => {
+      if (kind === 'slides') {
+        const { base64, width, height } = picture
+        return insertPictureInTab(wcId, { base64, width, height })
+      }
+      await mcpDocsControl.runCommand(wcId, 'insert_picture_at_selection', {
+        dataUrl: picture.dataUrl,
+      })
+    },
+    reveal: (kind, wcId) => {
+      const tab = insertTabs(kind).find((t) => t.webContents.id === wcId)
+      if (tab) tabManager?.activateTab(tab.id)
+    },
+  }
   const mcpSheetsControl = createSheetsControl({
     openBlankTab: () => openBlankSheetsTabForMcp(),
     authorizeSave: authorizeMcpSheetWrite,
     abandonBlankTab: (wcId) => abandonBlankSheetsTabForMcp(wcId),
   })
+  const mcpWhiteboardControl = createWhiteboardControl()
+  const mcpOpenTargets: OpenTargetDeps = {
+    list: async () => {
+      const tabs = tabManager ? await tabManager.openDocuments() : []
+      return [...tabs, ...(await detachedOpenDocuments())]
+    },
+    webContentsFor: (tabId) =>
+      tabManager?.webContentsForTab(tabId) ?? detachedWebContentsFor(tabId),
+    // an agent editing a background tab would otherwise work where nobody can
+    // see it: switch to that tab and bring its window forward first
+    activate: (tabId) => {
+      if (!activateDetached(tabId)) tabManager?.activateTab(tabId)
+    },
+    revealWindow: (tabId) => {
+      if (!isDetachedTabId(tabId)) revealShellWindow()
+    },
+  }
   configureMcpRuntime({
     version: app.getVersion(),
     defaultSaveDir: () => defaultSaveDir(),
@@ -7765,6 +8139,11 @@ app.whenReady().then(async () => {
         save: htmlSaveToPath,
         discard: htmlDiscardPendingAssets,
       },
+      whiteboard: {
+        read: async (contents) => boardReadout(await whiteboardBoard(contents)),
+        save: saveWhiteboardTo,
+        discard: discardWhiteboardRecovery,
+      },
     }),
     // the headless create_*/read_* tools delegate to the bundled genoffice CLI
     // (the same engines, no second implementation); it runs on the app's own
@@ -7772,22 +8151,9 @@ app.whenReady().then(async () => {
     cliRunner: bundledCliRunner(),
     // lets the content tools take a `document` argument (tab id or path) and edit
     // a tab the *user* has open, with no create_session involved
-    resolveTarget: createOpenTargetResolver({
-      list: async () => {
-        const tabs = tabManager ? await tabManager.openDocuments() : []
-        return [...tabs, ...(await detachedOpenDocuments())]
-      },
-      webContentsFor: (tabId) =>
-        tabManager?.webContentsForTab(tabId) ?? detachedWebContentsFor(tabId),
-      // an agent editing a background tab would otherwise work where nobody can
-      // see it: switch to that tab and bring its window forward first
-      activate: (tabId) => {
-        if (!activateDetached(tabId)) tabManager?.activateTab(tabId)
-      },
-      revealWindow: (tabId) => {
-        if (!isDetachedTabId(tabId)) revealShellWindow()
-      },
-    }),
+    resolveTarget: createOpenTargetResolver(mcpOpenTargets),
+    whiteboardControl: mcpWhiteboardControl,
+    resolveWhiteboardTarget: createWhiteboardTargetResolver(mcpOpenTargets),
     logFilePath: join(app.getPath('userData'), 'mcp-log.txt'),
   })
   void startMcpFromSettings(currentMcpSettings()).catch((error) => {
@@ -7795,6 +8161,7 @@ app.whenReady().then(async () => {
   })
   installGrantRelease()
   installUiScale()
+  installTabKeys()
   createShellWindow()
   // deferred to ready: labels need currentLang(), which reads app.getLocale()
   installBackToHomeItems()
@@ -7821,6 +8188,38 @@ app.whenReady().then(async () => {
         else BrowserWindow.fromWebContents(wc)?.close()
       },
       t: (key, params) => tm(key, params),
+    })
+    // a document renderer that dies leaves a blank tab: say so, record what is
+    // known, and offer to reopen the file or close the tab
+    app.on('render-process-gone', (_event, wc, details) => {
+      void handleRendererGone(wc.id, details, {
+        describe: (id) => tabManager?.describeWebContents(id) ?? describeDetachedWebContents(id),
+        record: (name, data) =>
+          writeFile(join(app.getPath('userData'), name), JSON.stringify(data, null, 2)),
+        ask: async (options) => {
+          const host = detachedWindowForWebContents(wc.id) ?? shellWindow
+          const parent = host && !host.isDestroyed() ? host : null
+          const box = { type: 'warning' as const, ...options }
+          const { response } = parent
+            ? await dialog.showMessageBox(parent, box)
+            : await dialog.showMessageBox(box)
+          return response
+        },
+        // the renderer is gone: there is nothing left to ask about unsaved changes
+        closeTab: (id) => {
+          const tabId = tabManager?.tabIdForWebContents(id)
+          if (tabId) tabManager?.closeDeadTab(tabId)
+          else closeDetachedForWebContents(id)
+        },
+        reopen: (filePath) => {
+          openDocumentPath(filePath)
+        },
+        t: (key, params) => tm(key, params),
+        metrics: () => ({
+          app: app.getAppMetrics(),
+          systemMemory: process.getSystemMemoryInfo(),
+        }),
+      })
     })
   }
 

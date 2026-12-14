@@ -146,7 +146,7 @@ type Handler = (ctx: ActionCtx, host: CommandHost, payload?: string, viaKey?: bo
 
 const idle = (ctx: ActionCtx): boolean => !!ctx.slide && !ctx.slideShow && !ctx.presenter
 
-const canEditDeck = (ctx: ActionCtx): boolean =>
+export const canEditDeck = (ctx: ActionCtx): boolean =>
   idle(ctx) && ctx.viewMode !== 'reading' && !ctx.cropTarget && !ctx.readOnly
 
 let fromPointer = false

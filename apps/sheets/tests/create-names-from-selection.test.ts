@@ -143,6 +143,18 @@ describe('handleCreateNamesFromSelection', () => {
     ])
   })
 
+  it('prefixes labels Excel reserves as R1C1 shorthand', () => {
+    const { ctx, inserted } = makeHarness({
+      cells: [
+        ['R', 'c', 'RC', 'Cost'],
+        ['1', '2', '3', '4'],
+      ],
+      selection: { startRow: 0, endRow: 1, startColumn: 0, endColumn: 3 },
+    })
+    handleCreateNamesFromSelection(ctx, 'top')
+    expect(inserted.map((entry) => entry.name)).toEqual(['_R', '_c', '_RC', 'Cost'])
+  })
+
   it('uses the file extent when Univer has not materialized the cells yet', () => {
     // Lazily opened workbooks serve file cells through interceptors, so the
     // raw-content last row reads -1; the clamp must fall back to the file's

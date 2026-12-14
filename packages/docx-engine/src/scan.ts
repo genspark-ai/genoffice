@@ -109,6 +109,13 @@ function tagAt(documentXml: string, start: number): Tag {
   }
 }
 
+/** Far above any real document; a flood of empty paragraphs otherwise exhausts the heap. */
+export const MAX_BODY_ELEMENTS = 1_000_000
+
+function tooManyBodyElements(): Error {
+  return new Error(`document rejected: more than ${MAX_BODY_ELEMENTS} body elements (limit)`)
+}
+
 export function scanBody(documentXml: string): BodyScan {
   const elements: BodyElement[] = []
   const opaqueRegions: OpaqueRegion[] = []
@@ -155,13 +162,17 @@ export function scanBody(documentXml: string): BodyScan {
       }
       const current = stack.pop()
       if (stack.length === 0 && current) {
+        if (elements.length >= MAX_BODY_ELEMENTS) throw tooManyBodyElements()
         elements.push({ name: current.name, start: current.start, end: tag.end })
       }
       continue
     }
 
     if (tag.selfClosing) {
-      if (stack.length === 0) elements.push({ name: tag.name, start: tag.start, end: tag.end })
+      if (stack.length === 0) {
+        if (elements.length >= MAX_BODY_ELEMENTS) throw tooManyBodyElements()
+        elements.push({ name: tag.name, start: tag.start, end: tag.end })
+      }
       continue
     }
 

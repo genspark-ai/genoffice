@@ -21,6 +21,12 @@ export const pl = {
   aiScopeSelectionTip:
     'Polecenia przepisania domyślnie dotyczą tylko zaznaczenia; kliknij, aby zobaczyć podgląd',
   aiScopeClearTitle: 'Usuń zakres zaznaczenia',
+  aiScopeOnly: 'Tylko zaznaczenie',
+  aiScopeOnlyOnTitle:
+    'Tylko zaznaczenie jest włączone: wysyłane jest tylko zaznaczenie, bez reszty dokumentu i wcześniejszych wiadomości, i tylko ono może zostać zmienione',
+  aiScopeOnlyOffTitle:
+    'Wyślij tylko zaznaczenie: bez reszty dokumentu i wcześniejszych wiadomości; zmiany pozostają w jego obrębie',
+  aiScopeOnlyQuote: 'Tylko zaznaczenie: {words} słów',
   aiAskBtn: 'Zapytaj AI',
   aiAskTitle: 'Poproś o zmianę zaznaczenia',
   aiAskEditTitle: 'Edytuj tę instrukcję w kolejce',
@@ -157,6 +163,7 @@ export const pl = {
   aiPartialAdopt: 'Zachowaj',
   aiPartialDiscard: 'Odrzuć',
   aiSumProtectedBlocked: 'Nie zastosowano: dokument jest chroniony poza obszarami edytowalnymi',
+  aiSumScopeBlocked: 'Nie zastosowano: poza zaznaczeniem',
   aiSumInsertedBlocks: 'Wstawiono bloków: {count}',
   aiSumCreateDocument: 'Utwórz nowy dokument',
   aiSumCreatedDocument: 'Utworzono {name}',

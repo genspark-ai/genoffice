@@ -9,6 +9,7 @@
  */
 import {
   encodeRunLink,
+  schemeClrNodeXml,
   setRunEaFont,
   setRunLang,
   type Paragraph,
@@ -219,6 +220,11 @@ export function applyEditParagraphs(oldParas: Paragraph[], edited: EditParagraph
           delete merged.colorFollowsTheme
           delete merged.colorInherited
           delete merged.colorNodeXml
+        }
+        if (r.colorScheme) {
+          delete merged.colorFollowsTheme
+          delete merged.colorInherited
+          merged.colorNodeXml = schemeClrNodeXml(r.colorScheme)
         }
         // Same for fonts: only clear the latin/ea preservation markers on a real change
         // (otherwise the original dual-font/theme references are written back as-is)

@@ -47,6 +47,8 @@ async function describe(path: string, ext: string, password?: string): Promise<D
       return describePdf(path, password)
     case 'csv':
       return describeCsv(path)
+    case 'whiteboard':
+      return describeWhiteboard(path)
     case 'md':
     case 'markdown':
     case 'html':
@@ -58,6 +60,12 @@ async function describe(path: string, ext: string, password?: string): Promise<D
         reason: 'unsupported',
       })
   }
+}
+
+async function describeWhiteboard(path: string): Promise<Description> {
+  const { boardDetail, openBoard } = await import('../formats/whiteboard')
+  const { title, count, kinds } = boardDetail(openBoard(readInput(path), path), 0)
+  return { headline: `${count} objects`, fields: { title, objects: count, object_types: kinds } }
 }
 
 async function describeDocx(path: string): Promise<Description> {

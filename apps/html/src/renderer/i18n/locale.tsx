@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createI18n, htmlDir, htmlLang, type Lang, type Params } from '@genoffice/i18n'
 import { strings } from './strings'
@@ -63,7 +63,16 @@ export function LocaleProvider({ initial, children }: { initial: Lang; children:
   return <LocaleContext.Provider value={lang}>{children}</LocaleContext.Provider>
 }
 
+const tCache = new Map<Lang, TFunc>()
+
 export function useI18n(): { lang: Lang; t: TFunc } {
   const lang = useContext(LocaleContext)
-  return { lang, t: (key, params) => translate(lang, key, params) }
+  return useMemo(() => {
+    let cached = tCache.get(lang)
+    if (!cached) {
+      cached = (key, params) => translate(lang, key, params)
+      tCache.set(lang, cached)
+    }
+    return { lang, t: cached }
+  }, [lang])
 }

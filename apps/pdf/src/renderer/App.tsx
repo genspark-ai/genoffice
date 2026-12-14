@@ -58,6 +58,7 @@ import {
   visibleNoteThreads,
 } from './note-threads'
 import type { NoteInput, NoteThreadItem, SavedNoteAnnot } from './note-threads'
+import { resolveNightMode, useUiThemeIsDark, writeNightModePref } from './night-mode-pref'
 import { drawingOutline, outlineHit, type SavedShapeAnnot } from './shape-hit'
 import { FormLayer } from './FormLayer'
 import {
@@ -127,6 +128,14 @@ import {
   type FormWidget,
 } from './form-catalog'
 import { ImageEditLayer, imageRectKey } from './ImageEditLayer'
+import { AiRegionLayer } from './AiRegionLayer'
+import {
+  regionDisplayRect,
+  regionNeedsPicture,
+  renderRegionPng,
+  textUnderRect,
+  type AiRegion,
+} from './ai/region'
 import { RedactionLayer } from './RedactionLayer'
 import type { LocalRedaction } from './RedactionLayer'
 import type { LocalImageEdit } from './ImageEditLayer'
@@ -192,15 +201,21 @@ import type { RedactPattern } from './redact-patterns'
 import type { SearchIndex, SearchMatch } from './search'
 import { mapDocFont, type DocFontStyle } from './doc-font'
 import { groupPageBlocks, type TextBlock } from './text-block'
+import { extractPageRules, type PageRule } from './page-rules'
 import {
+  blockParagraphGaps,
+  blockParagraphs,
+  blockText,
   joinBlockLines,
   mapLineRangeToBlock,
+  paragraphGapsFromCommit,
+  paragraphsFromCommit,
   spliceBlockText,
   unifyRadicals,
   wrapText,
 } from './text-wrap'
+import type { BoxParagraph } from './text-wrap'
 import {
-  colorSegments,
   decodeStyle,
   encodeStyle,
   mapCharColors,
@@ -217,6 +232,7 @@ import {
   useDismissablePopover,
   useRibbonCollapse,
   useAiSidebarEnabled,
+  isCommandKey,
 } from '@genoffice/ui'
 import { useI18n } from './i18n/locale'
 import type { StringKey } from './i18n/locale'
@@ -293,15 +309,24 @@ import {
   textInsertPreviewStyle,
   textEditPreviewParts,
   textEditPreviewContent,
+  repairDraftFromEngine,
   seedDraftColors,
   draftOwnedEditIds,
   previewsTextEdit,
   paperCss,
+  resizedEditRect,
   textEraseKey,
   textEraseProbe,
 } from './text-edit-preview'
 import { samplePaperColor } from './paper-sample'
 import type { LocalTextEdit, LocalTextInsert, TextDraft } from './text-edit-preview'
+import {
+  blockSeedLooks,
+  mirrorSegments,
+  seedDisplayLooks,
+  seedLookCss,
+  spliceSeedLooks,
+} from './seed-looks'
 import { buildOcrBakeInserts } from './ocr-bake'
 import { planEditOps, reduceBucket } from './edit-ops'
 import type { Bucket, Op, OpContext, PlanResult } from './edit-ops'
@@ -387,6 +412,7 @@ import {
   IconEye,
   IconDrawColor,
   IconHand,
+  IconAiRegion,
   IconLineWidth,
   RbCaret,
   IconSearch,
@@ -559,7 +585,15 @@ export default function App() {
   const [aiPreset, setAiPreset] = useState<{ text: string; nonce: number } | null>(null)
   const [ribbonTab, setRibbonTab] = useState<RibbonTab>('home')
   const [spread, setSpread] = useState<1 | 2>(1)
-  const [nightMode, setNightMode] = useState(false)
+  const themeDark = useUiThemeIsDark()
+  const [nightMode, setNightMode] = useState(() => resolveNightMode(themeDark))
+  useEffect(() => {
+    setNightMode(resolveNightMode(themeDark))
+  }, [themeDark])
+  const toggleNightMode = (): void => {
+    if (themeDark) writeNightModePref(!nightMode)
+    setNightMode(!nightMode)
+  }
   const [outline, setOutline] = useState<OutlineNode[] | null>(null)
   const [outlineGenerated, setOutlineGenerated] = useState(false)
   /** Edited bookmark tree (user add/rename/delete over the file's own outline).
@@ -700,11 +734,26 @@ export default function App() {
     from: [number, number]
     to: [number, number]
   } | null>(null)
+  /** The paragraph box picked as an object by a first click: framed, moved by its
+      border or the arrow keys, removed by Delete; a click on it again edits its text */
+  const [blockSel, setBlockSel] = useState<{ origIdx: number; idx: number } | null>(null)
+  useEffect(() => {
+    if (textDraft || !editTextMode) setBlockSel(null)
+  }, [textDraft, editTextMode])
   /** When a grip drag releases, the browser still synthesizes a click at the drop
       point — which would open an editor for whatever text sits under it. Timestamped
       so a missed click (release outside the window) can't swallow a later real one.
       Shared with the pending-insert drag, whose stray click would pop the selection. */
   const blockDragReleaseAt = useRef(0)
+  /** Handle-drag resize of the picked box: the side whose edge follows the pointer
+      (the opposite edge stays put) and the pointer's client x at press and now */
+  const [blockResize, setBlockResize] = useState<{
+    origIdx: number
+    idx: number
+    side: 'l' | 'r'
+    from: number
+    to: number
+  } | null>(null)
   /** Drag-to-move of a pending inserted text (client-space endpoints, like blockDrag) */
   const [insertDrag, setInsertDrag] = useState<{
     id: string
@@ -734,8 +783,8 @@ export default function App() {
     const key = blockRectKey(block.rect)
     const exact = pageEdits.find((te) => blockRectKey(te.input.rect) === key)
     if (exact) return exact
-    const blockText = joinBlockLines(block.lines.map((l) => l.text)).replace(/\s+/g, '')
-    if (!blockText) return undefined
+    const squashed = blockText(block).replace(/\s+/g, '')
+    if (!squashed) return undefined
     return pageEdits.find((te) => {
       const r = te.input.rect
       const cx = (r[0] + r[2]) / 2
@@ -745,9 +794,16 @@ export default function App() {
         cx <= block.rect[2] &&
         cy >= block.rect[1] &&
         cy <= block.rect[3] &&
-        te.input.oldText.replace(/\s+/g, '') === blockText
+        te.input.oldText.replace(/\s+/g, '') === squashed
       )
     })
+  }
+
+  /** A box's paragraph spacing and drawn paragraphs for its draft geometry (nothing
+      for one paragraph) */
+  const paraGapsOf = (block: TextBlock): { paraGaps?: number[]; paras?: BoxParagraph[] } => {
+    const gaps = blockParagraphGaps(block)
+    return gaps.length > 0 ? { paraGaps: gaps, paras: blockParagraphs(block) } : {}
   }
 
   /** Overlap of two PDF rects as a fraction of the smaller one (0 = disjoint) */
@@ -789,9 +845,13 @@ export default function App() {
   const blockOwnerEdit = (origIdx: number, b: TextBlock): LocalTextEdit | undefined =>
     pendingEditFor(origIdx, b) ?? (b.lines.length === 1 ? blockOverlapEdit(origIdx, b) : undefined)
 
-  /** Where the block currently draws: its rect shifted by any pending move */
+  /** Where the block currently draws: its rect shifted by any pending move, or the
+      box a handle resize gave its pending edit (new width, height down to its text) */
   const blockDrawRect = (origIdx: number, b: TextBlock): [number, number, number, number] => {
-    const mv = blockOwnerEdit(origIdx, b)?.moveBy
+    const owner = blockOwnerEdit(origIdx, b)
+    const resized = owner && resizedEditRect(owner)
+    if (resized) return resized
+    const mv = owner?.moveBy
     return mv ? shiftRect(b.rect, mv) : b.rect
   }
 
@@ -1081,7 +1141,19 @@ export default function App() {
     page: number
     lastPage: number
     text: string
+    /** the scope is a region dragged with "Select region for AI" (genoffice#3161) */
+    region?: AiRegion
   } | null>(null)
+  /** "Select region for AI" (genoffice#3161): the next drag on a page becomes the AI scope */
+  const [aiRegionMode, setAiRegionMode] = useState(false)
+  /** the mouseup that ends a region drag must not clear the region it just set */
+  const regionCommitRef = useRef(false)
+  /** the newest region; a slower text/picture read for an older one is dropped */
+  const regionTokenRef = useRef(0)
+  // a drawing tool takes the page over: the region drag must not come back when it ends
+  useEffect(() => {
+    if (drawTool) setAiRegionMode(false)
+  }, [drawTool])
   /** Ask-AI popover opened from the markup bar; the anchor rect is captured at open */
   const [askPop, setAskPop] = useState<{ rect: AskAnchorRect; excerpt: string } | null>(null)
   /** Whole-document saved-annotation counts per original page for the AI context.
@@ -1199,6 +1271,8 @@ export default function App() {
   /** A pass is in flight: the Recognize command must not start a second one
       over the same controller. */
   const [ocrRunning, setOcrRunning] = useState(false)
+  /** Recognize text was run by hand: its text layer is a change the user asked for */
+  const [ocrKeep, setOcrKeep] = useState(false)
   const [ocrRun, setOcrRun] = useState<{
     done: number
     total: number
@@ -2275,14 +2349,16 @@ export default function App() {
     (pendingOutline?.edited ?? false) ||
     pendingAttachmentAdds.length > 0 ||
     pendingAttachmentRemoves.length > 0
-  // The pending OCR bake deliberately stays out of dirty: a scan the user only
-  // opened to read must not show the modified marker, prompt on close or feed
-  // the save-in-flight plumbing. The bake still rides the save request
-  // (anythingToSave keeps it), so an explicit ⌘S writes it — a user action —
-  // and everything the reader does afterwards sees a text layer.
+  // The automatic pass's pending OCR bake deliberately stays out of dirty: a scan
+  // the user only opened to read must not show the modified marker, prompt on
+  // close or feed the save-in-flight plumbing. The bake still rides the save
+  // request (anythingToSave keeps it), so an explicit ⌘S writes it — a user action —
+  // and everything the reader does afterwards sees a text layer. Recognize text
+  // run by hand is such an action too, so its layer counts as unsaved.
   const ordinaryDirty = dirtyBesidesFormFields || formFields.length > 0
   const savableDirty = dirtyBesidesFormFields || savableFormFields.length > 0
-  const dirty = redactions.length > 0 || ordinaryDirty
+  const dirty =
+    redactions.length > 0 || ordinaryDirty || (ocrKeep && !readOnly && ocrBakeInserts.length > 0)
 
   // Mirror dirty state to the main process (close-tab/close-window guard)
   useEffect(() => {
@@ -2467,8 +2543,10 @@ export default function App() {
           input: e.input,
           cover: e.cover,
           moveBy: e.moveBy,
+          boxWidth: e.boxWidth,
           baseInk: e.baseInk,
           baseFont: e.baseFont,
+          baseLooks: e.baseLooks,
           paper: e.paper,
         })),
     ]
@@ -2573,6 +2651,8 @@ export default function App() {
   // showNotice is defined further down; the manual-OCR notice goes through the
   // ref so the pass callback can sit above it
   const showNoticeRef = useRef<(msg: string) => void>(() => undefined)
+  const readOnlyRef = useRef(readOnly)
+  readOnlyRef.current = readOnly
   const startOcrPass = useCallback(
     (pending: number[] | null, doneBefore = 0, manualLimit?: number) => {
       if (!doc) return
@@ -2607,11 +2687,22 @@ export default function App() {
           // the document is gone or unreadable: nothing left to recognize
         }
         if (ocrAbortRef.current !== controller) return // a newer pass took over
-        // A manual trigger over a document with nothing left to recognize says so;
-        // the state still unwinds below, or the disabled button and the toast
-        // would stick until the document reloads
-        if (manualLimit !== undefined && result && result.total === 0)
-          showNoticeRef.current(t('ocrNothing'))
+        // A manual trigger says what it did; the state still unwinds below, or the
+        // disabled button and the toast would stick until the document reloads
+        if (manualLimit !== undefined && result) {
+          if (result.done > 0) setOcrKeep(true)
+          if (result.stop === 'noEngine') showNoticeRef.current(t('ocrUnavailable'))
+          else if (result.total === 0) showNoticeRef.current(t('ocrNothing'))
+          else if (result.stop === 'complete')
+            showNoticeRef.current(
+              result.done > 0
+                ? t(readOnlyRef.current ? 'ocrDoneReadOnly' : 'ocrDone', {
+                    done: result.done,
+                    total: result.total,
+                  })
+                : t('ocrNoText'),
+            )
+        }
         // A finished pass and a platform without an OCR engine are not worth a
         // toast; a cap or a user cancel is, and it says how far the pass got
         setOcrRunning(false)
@@ -2636,6 +2727,7 @@ export default function App() {
 
   useEffect(() => {
     setOcrPages(new Map())
+    setOcrKeep(false)
     setOcrRun(null)
     // the pass torn down below returns without unwinding; Recognize would stay greyed out
     setOcrRunning(false)
@@ -2652,6 +2744,7 @@ export default function App() {
   useEffect(() => {
     setPageBlocks(new Map())
     setDocFonts(new Map())
+    setBlockSel(null)
     clearBlockHover()
     // The line affordance is just as stale after a reload (it hangs at the last
     // pre-save pointer position until the next mousemove)
@@ -2670,12 +2763,23 @@ export default function App() {
     const index = getSearchIndex()
     if (!index) return
     let stale = false
-    void index.then((entries) => {
+    void index.then(async (entries) => {
+      if (stale) return
+      // A table's row rules separate the lines on either side of them into boxes
+      // of their own; a page whose operator list cannot be read clusters without
+      const rulesOf = async (i: number): Promise<PageRule[]> => {
+        try {
+          return await extractPageRules(await doc.getPage(i + 1))
+        } catch {
+          return []
+        }
+      }
+      const pageRules = await Promise.all(missing.map((i) => rulesOf(i)))
       if (stale) return
       const grouped = new Map<number, TextBlock[]>()
-      for (const i of missing) {
+      for (const [k, i] of missing.entries()) {
         const entry = entries[i]
-        grouped.set(i, entry ? groupPageBlocks(entry) : [])
+        grouped.set(i, entry ? groupPageBlocks(entry, pageRules[k]) : [])
       }
       setPageBlocks((prev) => {
         const next = new Map(prev)
@@ -2821,8 +2925,55 @@ export default function App() {
     return quads.size > 0 ? quads : null
   }
 
+  /**
+   * A region dragged with "Select region for AI" becomes the AI scope: the text
+   * inside it from the page's text (or OCR) index, and a picture of it when it
+   * holds no text (a scanned area, a figure). The mode ends with the drag.
+   */
+  const commitAiRegion = (origIdx: number, rect: [number, number, number, number]) => {
+    regionCommitRef.current = true
+    window.setTimeout(() => {
+      regionCommitRef.current = false
+    }, 100)
+    setAiRegionMode(false)
+    setSelPopup(null)
+    window.getSelection()?.removeAllRanges()
+    const geom = pageGeom(origIdx)
+    const display = regionDisplayRect(geom, rect)
+    const token = ++regionTokenRef.current
+    setAiSelection({
+      page: origIdx + 1,
+      lastPage: origIdx + 1,
+      text: '',
+      region: { origIdx, rect, display, image: null, reading: true },
+    })
+    if (aiSidebarEnabled) setAiCollapsed(false)
+    void (async () => {
+      let text = ''
+      let image: string | null = null
+      try {
+        const index = await getSearchIndex()
+        const entry = index?.[origIdx]
+        text = entry ? textUnderRect(entry, rect) : ''
+        image =
+          regionNeedsPicture(text) && doc
+            ? await renderRegionPng(doc, origIdx, geom, display)
+            : null
+      } catch {
+        // an unreadable region is still the scope, by its box alone
+      }
+      if (token !== regionTokenRef.current) return
+      setAiSelection((prev) =>
+        prev?.region?.rect === rect
+          ? { ...prev, text, region: { ...prev.region, image, reading: false } }
+          : prev,
+      )
+    })()
+  }
+
   /** Mouse released over selected text → show the markup bar centered above the selection box (below if it doesn't fit) */
   const handleMouseUp = () => {
+    if (regionCommitRef.current) return
     // In edit-text mode a drag means "choose the characters to edit" (the click
     // after mouseup opens the editor preselected), not the markup popup — and any
     // previously cached AI scope no longer matches what the user sees
@@ -3279,27 +3430,60 @@ export default function App() {
   const pendingDraft = (te: LocalTextEdit): TextDraft => {
     // Block edits reopen as one logical paragraph (the stored newText is the wrapped
     // form); leading is unscaled back to the original font size
+    const value =
+      te.input.origin && te.input.lineLeading
+        ? (te.input.blockSource ?? joinBlockLines(te.input.newText.split('\n')))
+        : te.input.newText
+    // A box of several paragraphs reopens with its paragraph spacing read back off
+    // the committed baselines (unscaled to the original font size, like lineHeight)
+    const unscale = te.input.fontSize / (te.input.newFontSize ?? te.input.fontSize)
+    const paraGaps =
+      te.input.lineLeading !== undefined
+        ? paragraphGapsFromCommit(
+            value,
+            te.input.newText,
+            te.input.lineBaselines,
+            te.input.lineLeading,
+          )?.map((g) => g * unscale)
+        : undefined
+    // ...and its paragraphs as committed, so an untouched one keeps its lines
+    const paras = paraGaps?.length
+      ? paragraphsFromCommit(
+          value,
+          te.input.newText,
+          te.input.lineBaselines,
+          te.input.lineXOffsets,
+          unscale,
+        )
+      : undefined
     const blk =
       te.input.origin && te.input.lineLeading
         ? {
             leftPt: te.input.origin[0],
             firstBaseline: te.input.origin[1],
-            widthPt: te.input.rect[2] - te.input.rect[0],
+            // A box resized by its handles wraps at its new width
+            widthPt: te.boxWidth ?? te.input.rect[2] - te.input.rect[0],
             lineHeight:
               te.input.lineLeading *
               (te.input.fontSize / (te.input.newFontSize ?? te.input.fontSize)),
             align: te.input.align ?? ('left' as const),
             // rect is the unmoved match key; shift the bottom into the moved frame
             bottomPt: te.input.rect[1] + (te.moveBy?.[1] ?? 0),
+            ...(paraGaps?.length ? { paraGaps } : {}),
+            ...(paraGaps?.length && paras ? { paras } : {}),
           }
         : undefined
-    const value = blk
-      ? (te.input.blockSource ?? joinBlockLines(te.input.newText.split('\n')))
-      : te.input.newText
     // Selection styles are stored against the committed newText; carry them back
     // onto the draft's logical text
     const keyRuns = styleRunsToKeyRuns(te.input.styleRuns ?? te.input.colorRuns ?? [])
     const onNew = keyRuns.length ? runsToColors(te.input.newText.length, keyRuns) : undefined
+    // The box this edit addresses (rect is its unmoved match key): its lines name
+    // each paragraph's own look for the editor
+    const ownBox = blk
+      ? pageBlocks
+          .get(te.input.pageIndex)
+          ?.find((b) => blockRectKey(b.rect) === blockRectKey(te.input.rect))
+      : undefined
     return {
       origIdx: te.input.pageIndex,
       rect: te.input.rect,
@@ -3325,6 +3509,7 @@ export default function App() {
       cover: te.cover,
       seedInk: te.baseInk,
       seedFont: te.baseFont,
+      seedLooks: ownBox ? blockSeedLooks(ownBox.lines, ownBox.breaks, value) : undefined,
       paper: te.paper,
       block: blk,
       moveBy: te.moveBy,
@@ -3339,6 +3524,66 @@ export default function App() {
       layouts — vertically stacked cells read as a "paragraph"), committing could only
       ever fail with textEditNoMatch, so degrade to the line-level editor for that
       span instead. */
+  /** The editor draft for a clustered block: its pending edit reopened when one owns
+      the block, else a fresh paragraph draft (pending line edits inside it folded) */
+  const blockDraftOf = (
+    origIdx: number,
+    block: TextBlock,
+  ): { draft: TextDraft; reopened: boolean } | null => {
+    const pending = pendingEditFor(origIdx, block)
+    if (pending) return { draft: pendingDraft(pending), reopened: true }
+    const oldText = blockText(block)
+    if (!oldText.trim()) return null
+    const rect: [number, number, number, number] = [...block.rect]
+    const fold = foldBlockValue(origIdx, block, oldText)
+    return {
+      reopened: false,
+      draft: {
+        origIdx,
+        rect,
+        oldText,
+        fontSize: block.fontSize,
+        value: fold?.value ?? oldText,
+        paper: samplePaper(origIdx, rect),
+        charStyles: fold?.charStyles,
+        seedLooks: blockSeedLooks(block.lines, block.breaks, fold?.value ?? oldText),
+        editId: fold?.editId,
+        foldedIds: fold && fold.foldedIds.length > 0 ? fold.foldedIds : undefined,
+        foldBase: fold?.value,
+        foldStyles: fold?.charStyles,
+        // The folded edits' eye state rides in: a revealed line keeps the paragraph
+        // editor's eye on (and rides the commit past a text edit), and an edit on
+        // the bake layer keeps offering the eye. foldReveal pins what the fold
+        // seeded so an untouched commit still keeps the folded edits.
+        reveal: fold?.reveal,
+        foldReveal: fold?.reveal,
+        invisible: fold?.invisible,
+        block: {
+          leftPt: block.rect[0],
+          firstBaseline: block.lines[0]!.y,
+          widthPt: block.rect[2] - block.rect[0],
+          lineHeight: block.lineHeight,
+          align: block.align,
+          bottomPt: block.rect[1],
+          ...paraGapsOf(block),
+        },
+      },
+    }
+  }
+
+  /** Delete on a picked box: the whole paragraph goes, as one undoable edit */
+  const deleteBlock = (origIdx: number, block: TextBlock) => {
+    const made = blockDraftOf(origIdx, block)
+    if (!made) return
+    const d = made.draft
+    const merged = mergeTextDraft(textEdits, { ...d, value: '' })
+    // A deletion ('' skips the block reflow) can never overflow
+    if (!merged || merged === 'overflow') return
+    applyEditOps(textEditListOps(textEdits, merged))
+    const committed = d.editId ? merged.find((e) => e.id === d.editId) : merged[merged.length - 1]
+    if (committed) validateTextEdit(committed)
+  }
+
   const startBlockEdit = (
     origIdx: number,
     block: TextBlock,
@@ -3347,50 +3592,19 @@ export default function App() {
   ) => {
     // A pending edit already owns this block (a move, or a block edit whose preview
     // no longer covers the click point): reopen it instead of drafting a duplicate
-    const pending = pendingEditFor(origIdx, block)
-    if (pending) {
-      setSelected(null)
-      draftSelectedRef.current = false
-      draftPreselectRef.current = null
-      setTextDraft(pendingDraft(pending))
-      return
-    }
-    const oldText = joinBlockLines(block.lines.map((l) => l.text))
-    if (!oldText.trim()) return
-    const rect: [number, number, number, number] = [...block.rect]
-    const fold = foldBlockValue(origIdx, block, oldText)
+    const made = blockDraftOf(origIdx, block)
+    if (!made) return
     setSelected(null)
     draftSelectedRef.current = false
+    if (made.reopened) {
+      draftPreselectRef.current = null
+      setTextDraft(made.draft)
+      return
+    }
+    const { rect, oldText } = made.draft
     // Preselect offsets are into oldText; folded pending edits shift them
-    draftPreselectRef.current = preselect && (fold?.value ?? oldText) === oldText ? preselect : null
-    setTextDraft({
-      origIdx,
-      rect,
-      oldText,
-      fontSize: block.fontSize,
-      value: fold?.value ?? oldText,
-      paper: samplePaper(origIdx, rect),
-      charStyles: fold?.charStyles,
-      editId: fold?.editId,
-      foldedIds: fold && fold.foldedIds.length > 0 ? fold.foldedIds : undefined,
-      foldBase: fold?.value,
-      foldStyles: fold?.charStyles,
-      // The folded edits' eye state rides in: a revealed line keeps the paragraph
-      // editor's eye on (and rides the commit past a text edit), and an edit on
-      // the bake layer keeps offering the eye. foldReveal pins what the fold
-      // seeded so an untouched commit still keeps the folded edits.
-      reveal: fold?.reveal,
-      foldReveal: fold?.reveal,
-      invisible: fold?.invisible,
-      block: {
-        leftPt: block.rect[0],
-        firstBaseline: block.lines[0]!.y,
-        widthPt: block.rect[2] - block.rect[0],
-        lineHeight: block.lineHeight,
-        align: block.align,
-        bottomPt: block.rect[1],
-      },
-    })
+    draftPreselectRef.current = preselect && made.draft.value === oldText ? preselect : null
+    setTextDraft(made.draft)
     seedDraftFont(origIdx, rect)
     if (filePath) {
       const probe: TextEditInput = {
@@ -3401,7 +3615,7 @@ export default function App() {
         fontSize: block.fontSize,
       }
       void window.pdfApi
-        .validateTextEdits({ path: filePath, edits: [probe] })
+        .validateTextEdits({ path: filePath, edits: [probe], probe: true })
         .then(([v]) => {
           if (!v) return
           if (v.reason) {
@@ -3423,7 +3637,7 @@ export default function App() {
             // layer's invisible form), so the eye toggle follows the data here too
             if (v.invisible) next = { ...next, invisible: true }
             next = seedDraftColors(next, v)
-            return next
+            return repairDraftFromEngine(next, v)
           })
         })
         .catch(() => {
@@ -3470,14 +3684,14 @@ export default function App() {
       .get(origIdx)
       ?.find((b) => px >= b.rect[0] && px <= b.rect[2] && py >= b.rect[1] && py <= b.rect[3])
     if (block && block.lines.length > 1) {
-      const blockText = joinBlockLines(block.lines.map((l) => l.text))
+      const boxText = blockText(block)
       // Cross-line drags map each endpoint through its own visual line
       const pre =
         gs === ge
-          ? mapLineRangeToBlock(blockText, gs.text, Math.min(rawS, rawE), Math.max(rawS, rawE))
+          ? mapLineRangeToBlock(boxText, gs.text, Math.min(rawS, rawE), Math.max(rawS, rawE))
           : (() => {
-              const a = mapLineRangeToBlock(blockText, gs.text, rawS, gs.text.length)
-              const b = mapLineRangeToBlock(blockText, ge.text, 0, rawE)
+              const a = mapLineRangeToBlock(boxText, gs.text, rawS, gs.text.length)
+              const b = mapLineRangeToBlock(boxText, ge.text, 0, rawE)
               return a && b
                 ? ([Math.min(a[0], b[0]), Math.max(a[1], b[1])] as [number, number])
                 : null
@@ -3518,6 +3732,9 @@ export default function App() {
       e.stopPropagation()
       return
     }
+    // A click in the text places the caret, as before boxes could be picked; a picked
+    // box lets go. Its border picks it (see the frame's grips).
+    if (blockSel) setBlockSel(null)
     const span = (e.target as HTMLElement).closest('.textLayer span')
     const caret = caretFromPoint(e)
     // A plain click inside a multi-line clustered block edits the paragraph
@@ -3540,12 +3757,8 @@ export default function App() {
         if (block && (block.lines.length > 1 || pendingEditFor(origIdx, block))) {
           e.stopPropagation()
           const pre = caret
-            ? (mapLineRangeToBlock(
-                joinBlockLines(block.lines.map((l) => l.text)),
-                caret.group.text,
-                caret.raw,
-                caret.raw,
-              ) ?? undefined)
+            ? (mapLineRangeToBlock(blockText(block), caret.group.text, caret.raw, caret.raw) ??
+              undefined)
             : undefined
           startBlockEdit(origIdx, block, span instanceof HTMLElement ? span : undefined, pre)
           return
@@ -3614,7 +3827,7 @@ export default function App() {
         fontSize,
       }
       void window.pdfApi
-        .validateTextEdits({ path: filePath, edits: [probe] })
+        .validateTextEdits({ path: filePath, edits: [probe], probe: true })
         .then(([v]) => {
           if (!v) return
           if (v.reason) {
@@ -3638,7 +3851,7 @@ export default function App() {
             // reopened still offers it.
             if (v.invisible) next = { ...next, invisible: true }
             next = seedDraftColors(next, v)
-            return next
+            return repairDraftFromEngine(next, v)
           })
         })
         .catch(() => {
@@ -3720,7 +3933,8 @@ export default function App() {
   const mergeTextDraft = (
     edits: LocalTextEdit[],
     d: TextDraft,
-  ): LocalTextEdit[] | null | 'overflow' => mergeTextDraftImpl(edits, d, { pageBlocks, newId })
+  ): LocalTextEdit[] | null | 'overflow' =>
+    mergeTextDraftImpl(edits, d, { pageBlocks, newId, faces: docFonts })
 
   /** Background dry-run of a just-committed edit against the file. A span that doesn't
       line up with the underlying text objects would otherwise surface only at save time;
@@ -3807,7 +4021,7 @@ export default function App() {
     })
     const existing = pendingEditFor(origIdx, block, edits)
     if (existing) return shift(existing)
-    const oldText = joinBlockLines(block.lines.map((l) => l.text))
+    const oldText = blockText(block)
     if (!oldText.trim()) return null
     const fold = foldBlockValue(origIdx, block, oldText, edits)
     if (fold) {
@@ -3827,6 +4041,7 @@ export default function App() {
           lineHeight: block.lineHeight,
           align: block.align,
           bottomPt: block.rect[1] + d[1],
+          ...paraGapsOf(block),
         },
       }
       const merged = mergeTextDraft(edits, draft)
@@ -3875,6 +4090,132 @@ export default function App() {
     )
     if (plan.kind !== 'shift') validateTextEdit(plan.te)
     return plan.te
+  }
+
+  /** The document face most of a box's text is drawn in (its look-alike, once
+      resolved): a resize measures its re-wrap in it, as the reopened editor does */
+  const blockFontId = (block: TextBlock): string | undefined => {
+    const n = new Map<string, number>()
+    for (const l of block.lines) if (l.font) n.set(l.font, (n.get(l.font) ?? 0) + l.text.length)
+    let best: string | undefined
+    for (const [f, c] of n) if (best === undefined || c > n.get(best)!) best = f
+    return best
+  }
+
+  /** The box's draft at a new width: the left (side 'l') or right edge moved by dxPt
+      (PDF pt), the opposite edge kept, clamped to the page and to a few characters.
+      `shift` is how far the left edge moved. null = the box has no paragraph draft. */
+  const resizeDraftOf = (
+    origIdx: number,
+    block: TextBlock,
+    side: 'l' | 'r',
+    dxPt: number,
+  ): { draft: TextDraft; shift: number } | null => {
+    const made = blockDraftOf(origIdx, block)
+    const blk = made?.draft.block
+    if (!made || !blk) return null
+    const geom = pageGeom(origIdx)
+    const x0 = geom.x0 ?? 0
+    const pageRight = x0 + geom.pw / (geom.userUnit ?? 1)
+    const left = blk.leftPt
+    const right = left + blk.widthPt
+    const minW = Math.min(blk.widthPt, Math.max(block.fontSize * 3, 12))
+    let newLeft = left
+    let newRight = right
+    if (side === 'r')
+      newRight = Math.min(Math.max(pageRight, right), Math.max(left + minW, right + dxPt))
+    else newLeft = Math.max(Math.min(x0, left), Math.min(right - minW, left + dxPt))
+    const fontId = blockFontId(block)
+    const seedFont = made.draft.seedFont ?? (fontId ? docFonts.get(fontId) : undefined)
+    return {
+      draft: {
+        ...made.draft,
+        seedFont,
+        block: { ...blk, leftPt: newLeft, widthPt: newRight - newLeft },
+      },
+      shift: newLeft - left,
+    }
+  }
+
+  /** Merge a resize draft: the box's text re-wrapped at its new width, as a new pending
+      edit or the one the box already carries (a left-edge drag also moves where the
+      box draws). 'overflow' = the reflow would run onto another box. */
+  const mergeBlockResize = (
+    r: { draft: TextDraft; shift: number },
+    edits: LocalTextEdit[],
+    ctx: { pageBlocks: Map<number, TextBlock[]>; newId: () => string },
+  ): { list: LocalTextEdit[]; te?: LocalTextEdit } | null | 'overflow' => {
+    const merged = mergeTextDraftImpl(edits, r.draft, ctx)
+    if (!merged || merged === 'overflow') return merged
+    const id = r.draft.editId
+    const at = id ? merged.findIndex((e) => e.id === id) : merged.length - 1
+    // The pending edit dropped (sized back to the original): nothing left to draw
+    if (at < 0 || (!id && merged.length === edits.length)) return { list: merged }
+    let te = merged[at]!
+    if (Math.abs(r.shift) > 1e-6) {
+      const mv = te.moveBy ?? [0, 0]
+      te = { ...te, moveBy: [mv[0] + r.shift, mv[1]] }
+    }
+    return { list: merged.map((e, i) => (i === at ? te : e)), te }
+  }
+
+  /** Commit a handle resize of a box (see resizeDraftOf): one undoable pending edit */
+  const commitBlockResize = (origIdx: number, block: TextBlock, side: 'l' | 'r', dxPt: number) => {
+    const r = resizeDraftOf(origIdx, block, side, dxPt)
+    if (!r) return
+    const res = mergeBlockResize(r, textEdits, { pageBlocks, newId })
+    if (res === 'overflow') {
+      showNotice(t('textBlockOverflow'))
+      return
+    }
+    if (!res) return
+    applyEditOps(textEditListOps(textEdits, res.list))
+    if (res.te) validateTextEdit(res.te)
+  }
+
+  /** Live preview of the box being resized: its frame at the new width and its text
+      re-wrapped inside it (shown even where the drop would be refused, flagged) */
+  const RESIZE_PREVIEW_ID = '__resize-preview'
+  const blockResizeView = (): {
+    origIdx: number
+    idx: number
+    rect: [number, number, number, number]
+    te?: LocalTextEdit
+    hides: ReadonlySet<string>
+    covers: [number, number, number, number][]
+    paper?: string
+    overflow: boolean
+  } | null => {
+    const rs = blockResize
+    const block = rs && pageBlocks.get(rs.origIdx)?.[rs.idx]
+    if (!rs || !block) return null
+    const geom = pageGeom(rs.origIdx)
+    const dxPt = viewToPdf(geom, (rs.to - rs.from) / scale, 0)[0] - viewToPdf(geom, 0, 0)[0]
+    const r = resizeDraftOf(rs.origIdx, block, rs.side, dxPt)
+    if (!r) return null
+    const newId = () => RESIZE_PREVIEW_ID
+    const real = mergeBlockResize(r, textEdits, { pageBlocks, newId })
+    const shown =
+      real === 'overflow'
+        ? mergeBlockResize(r, textEdits, { pageBlocks: new Map([[rs.origIdx, []]]), newId })
+        : real
+    const te = shown && shown !== 'overflow' ? shown.te : undefined
+    const now = blockDrawRect(rs.origIdx, block)
+    const blk = r.draft.block!
+    return {
+      origIdx: rs.origIdx,
+      idx: rs.idx,
+      rect: (te && resizedEditRect(te)) ?? [blk.leftPt, now[1], blk.leftPt + blk.widthPt, now[3]],
+      te,
+      // The re-wrapped preview stands in for the box's pending previews, and paper
+      // hides both the original ink and where the box draws now
+      hides: te
+        ? new Set([r.draft.editId, ...(r.draft.foldedIds ?? [])].filter((x) => x !== undefined))
+        : new Set(),
+      covers: te ? [block.rect, now] : [],
+      paper: r.draft.paper,
+      overflow: real === 'overflow',
+    }
   }
 
   // ── Form Design: author new AcroForm fields (pending until saved) ──
@@ -6869,7 +7210,25 @@ export default function App() {
     currentPage: () => (visList[currentPage - 1] ?? 0) + 1,
     readOnly: () => readOnly,
     ocrText: (origIdx) => ocrPages.get(origIdx)?.entry.text ?? null,
-    selection: () => aiSelection,
+    // a region still reading its text and picture is not the scope yet: the chip,
+    // the quote and the request all start from the filled region
+    selection: () =>
+      aiSelection && !aiSelection.region?.reading
+        ? {
+            page: aiSelection.page,
+            lastPage: aiSelection.lastPage,
+            text: aiSelection.text,
+            ...(aiSelection.region
+              ? {
+                  region: {
+                    ...aiSelection.region.display,
+                    picture: aiSelection.region.image !== null,
+                  },
+                }
+              : {}),
+          }
+        : null,
+    regionImage: () => aiSelection?.region?.image ?? null,
     pendingSummary: aiPendingSummary,
     annotationSummary: aiAnnotationSummary,
     annotationsOn: async (origIdx) => {
@@ -7402,6 +7761,7 @@ export default function App() {
     !imagePick &&
     !pendingTextInsert &&
     !pendingStaticFill &&
+    !aiRegionMode &&
     ribbonTab !== 'formDesign'
   useHandPan(scrollRef, handActive)
 
@@ -7473,8 +7833,9 @@ export default function App() {
           target.tagName === 'TEXTAREA' ||
           target.tagName === 'SELECT' ||
           target.isContentEditable)
-      if (!shouldHandleDocumentUndo(e.target, e.key, e.metaKey || e.ctrlKey)) return
-      if (e.metaKey || e.ctrlKey) {
+      // ⌘ on the Mac, Ctrl elsewhere: ⌃F in a form field stays the Mac's forward-character key
+      if (!shouldHandleDocumentUndo(e.target, e.key, isCommandKey(e))) return
+      if (isCommandKey(e)) {
         const k = e.key.toLowerCase()
         if (ribbonTab === 'formDesign' && !formDesignPreview && !inEditable) {
           if (k === 'c' && selectedFormFieldIds.length > 0) {
@@ -7534,11 +7895,13 @@ export default function App() {
         else if (textDraft) setTextDraft(null)
         else if (pendingTextInsert) setPendingTextInsert(null)
         else if (imagePick) setImagePick(null)
+        else if (blockSel) setBlockSel(null)
         else if (editTextMode) setEditTextMode(false)
         else if (editImageMode) setEditImageMode(false)
         else if (pendingSign) setPendingSign(null)
         else if (noteDraft) setNoteDraft(null)
         else if (activeNote) setActiveNote(null)
+        else if (aiRegionMode) setAiRegionMode(false)
         else if (drawTool) setDrawTool(null)
         else if (formMenu) setFormMenu(null)
         else if (formDesignTool) setFormDesignTool(null)
@@ -7548,6 +7911,36 @@ export default function App() {
         return
       }
       if (inEditable) return
+      // A picked paragraph box: Delete removes it, the arrows nudge it (Shift: ×10)
+      const pickedBlock =
+        blockSel && editTextMode && !textDraft && !readOnly && !selected
+          ? pageBlocks.get(blockSel.origIdx)?.[blockSel.idx]
+          : undefined
+      if (pickedBlock && blockSel) {
+        if (e.key === 'Delete' || e.key === 'Backspace') {
+          e.preventDefault()
+          deleteBlock(blockSel.origIdx, pickedBlock)
+          setBlockSel(null)
+          return
+        }
+        if (e.key.startsWith('Arrow')) {
+          e.preventDefault()
+          const step = NUDGE_PTS * (e.shiftKey ? 10 : 1)
+          const [vx, vy] =
+            e.key === 'ArrowLeft'
+              ? [-step, 0]
+              : e.key === 'ArrowRight'
+                ? [step, 0]
+                : e.key === 'ArrowUp'
+                  ? [0, -step]
+                  : [0, step]
+          const geom = pageGeom(blockSel.origIdx)
+          const [ax, ay] = viewToPdf(geom, 0, 0)
+          const [bx, by] = viewToPdf(geom, vx, vy)
+          commitBlockMove(blockSel.origIdx, pickedBlock, [bx - ax, by - ay])
+          return
+        }
+      }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedFormFieldIds.length > 0) {
         e.preventDefault()
         deleteSelectedFormFields()
@@ -8140,10 +8533,27 @@ export default function App() {
           </span>
           <span>{t('handTool')}</span>
         </button>
+        {aiSidebarEnabled && (
+          <button
+            className={`rb-big${aiRegionMode ? ' active' : ''}`}
+            data-tip={t('aiRegionToolTip')}
+            aria-pressed={aiRegionMode}
+            onClick={() => {
+              setDrawTool(null)
+              setAiRegionMode((v) => !v)
+            }}
+          >
+            <span className="rb-big-icon">
+              <IconAiRegion />
+            </span>
+            <span>{t('aiRegionTool')}</span>
+          </button>
+        )}
         <button
           className={`rb-big${nightMode ? ' active' : ''}`}
           data-tip={t('nightMode')}
-          onClick={() => setNightMode((v) => !v)}
+          aria-pressed={nightMode}
+          onClick={toggleNightMode}
         >
           <span className="rb-big-icon">
             <IconNight />
@@ -8153,6 +8563,8 @@ export default function App() {
       </div>
     </div>
   )
+
+  const resizeView = blockResize ? blockResizeView() : null
 
   return (
     <div className="app" inert={redactionCopyInFlight} aria-busy={redactionCopyInFlight}>
@@ -9421,7 +9833,7 @@ export default function App() {
             {sidebar === 'thumbs' && (
               <div
                 ref={thumbsRef}
-                className="pdf-thumbs"
+                className={`pdf-thumbs${nightMode ? ' pdf-night' : ''}`}
                 style={{ width: sidebarW }}
                 onContextMenu={(e) => {
                   // .pdf-thumb's own padding-bottom is the inter-page gap; its handler lets that bubble up
@@ -9504,6 +9916,7 @@ export default function App() {
                             rotationDelta={rotDelta(origIdx)}
                             visible={visibleThumbs.has(v)}
                             rasterW={thumbRasterW}
+                            nightMode={nightMode}
                           />
                         )}
                         {/* Pending erase ops patch the thumb too, so it tracks the canvas */}
@@ -9587,7 +10000,7 @@ export default function App() {
                 clearLineHover()
                 clearBlockHover()
               }}
-              onMouseUp={drawTool ? undefined : handleMouseUp}
+              onMouseUp={drawTool || aiRegionMode ? undefined : handleMouseUp}
               onClick={(e) => {
                 // Clicking anywhere that isn't an annotation clears the selection
                 // (markup overlays are pointer-transparent; when hit they stopPropagation
@@ -9724,6 +10137,7 @@ export default function App() {
                                 scale={scale}
                                 rotationDelta={rotDelta(origIdx)}
                                 visible={rowVisible}
+                                nightMode={nightMode}
                                 onRenderState={pageRenderState}
                               />
                             ))}
@@ -9777,10 +10191,15 @@ export default function App() {
                             !readOnly &&
                             rowVisible &&
                             (pageBlocks.get(origIdx) ?? []).map((b, i) => {
-                              const drawRect = blockDrawRect(origIdx, b)
+                              const rv =
+                                resizeView?.origIdx === origIdx && resizeView.idx === i
+                                  ? resizeView
+                                  : null
+                              const drawRect = rv ? rv.rect : blockDrawRect(origIdx, b)
                               const box = pdfRectToCss(geom, drawRect, scale)
                               const hovered =
                                 blockHover?.origIdx === origIdx && blockHover.idx === i
+                              const picked = blockSel?.origIdx === origIdx && blockSel.idx === i
                               const dragging = blockDrag?.origIdx === origIdx && blockDrag.idx === i
                               const dragCss: CSSProperties = dragging
                                 ? {
@@ -9789,12 +10208,21 @@ export default function App() {
                                     }px)`,
                                   }
                                 : {}
+                              // The border picks the box (frame, width handles, arrow
+                              // nudges, Delete) and dragging it moves the box
                               const grip = {
                                 onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
                                   if (e.button !== 0) return
                                   e.preventDefault()
                                   e.stopPropagation()
                                   e.currentTarget.setPointerCapture(e.pointerId)
+                                  setSelected(null)
+                                  if (!picked) {
+                                    setBlockSel({ origIdx, idx: i })
+                                    // A handle resize measures its re-wrap in the box's own face
+                                    const fontId = blockFontId(b)
+                                    if (fontId) void resolveDocFont(origIdx, fontId)
+                                  }
                                   setBlockDrag({
                                     origIdx,
                                     idx: i,
@@ -9808,28 +10236,69 @@ export default function App() {
                                   )
                                 },
                                 onPointerUp: (e: React.PointerEvent<HTMLDivElement>) => {
-                                  blockDragReleaseAt.current = Date.now()
                                   const dr = blockDrag
                                   setBlockDrag(null)
                                   if (!dr) return
                                   const dxPx = e.clientX - dr.from[0]
                                   const dyPx = e.clientY - dr.from[1]
+                                  // a press without a drag only picks the box
                                   if (Math.hypot(dxPx, dyPx) < 3) return
+                                  blockDragReleaseAt.current = Date.now()
                                   const [ax, ay] = viewToPdf(geom, 0, 0)
                                   const [bx, by] = viewToPdf(geom, dxPx / scale, dyPx / scale)
                                   commitBlockMove(origIdx, b, [bx - ax, by - ay])
                                 },
                                 onPointerCancel: () => setBlockDrag(null),
+                                // the press's click stays on the border: on the page it
+                                // would open the text for editing
+                                onClick: (e: React.MouseEvent<HTMLDivElement>) =>
+                                  e.stopPropagation(),
                               }
+                              // Width handles (the engine edits axis-aligned text, so
+                              // only on an unrotated page): side and corner handles
+                              // move their own vertical edge; the vertical part of a
+                              // corner drag is ignored, the height follows the text
+                              const handle = (side: 'l' | 'r') => ({
+                                onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
+                                  if (e.button !== 0) return
+                                  e.preventDefault()
+                                  e.stopPropagation()
+                                  e.currentTarget.setPointerCapture(e.pointerId)
+                                  setBlockResize({
+                                    origIdx,
+                                    idx: i,
+                                    side,
+                                    from: e.clientX,
+                                    to: e.clientX,
+                                  })
+                                },
+                                onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
+                                  setBlockResize((cur) => (cur ? { ...cur, to: e.clientX } : cur))
+                                },
+                                onPointerUp: (e: React.PointerEvent<HTMLDivElement>) => {
+                                  blockDragReleaseAt.current = Date.now()
+                                  const rs = blockResize
+                                  setBlockResize(null)
+                                  if (!rs) return
+                                  const dxPx = e.clientX - rs.from
+                                  if (Math.abs(dxPx) < 2) return
+                                  const dxPt =
+                                    viewToPdf(geom, dxPx / scale, 0)[0] - viewToPdf(geom, 0, 0)[0]
+                                  commitBlockResize(origIdx, b, rs.side, dxPt)
+                                },
+                                onPointerCancel: () => setBlockResize(null),
+                              })
+                              const handles =
+                                picked && !textDraft && !dragging && geom.rot % 360 === 0
                               return (
                                 <Fragment key={i}>
                                   <div
                                     className={`pdf-textblock-box${hovered ? ' is-hover' : ''}${
-                                      textDraft ? ' is-faded' : ''
-                                    }`}
+                                      picked && !textDraft ? ' is-picked' : ''
+                                    }${textDraft ? ' is-faded' : ''}`}
                                     style={{ ...box, ...dragCss }}
                                   />
-                                  {(hovered || dragging) && !textDraft && (
+                                  {(hovered || picked || dragging || rv) && !textDraft && (
                                     <div
                                       className="pdf-textblock-frame"
                                       style={{ ...box, ...dragCss }}
@@ -9839,7 +10308,42 @@ export default function App() {
                                       <div className="pdf-textblock-grip grip-b" {...grip} />
                                       <div className="pdf-textblock-grip grip-l" {...grip} />
                                       <div className="pdf-textblock-grip grip-r" {...grip} />
+                                      {handles &&
+                                        (['nw', 'w', 'sw', 'ne', 'e', 'se'] as const).map((h) => (
+                                          <div
+                                            key={h}
+                                            className={`pdf-textblock-handle h-${h}`}
+                                            data-handle={h}
+                                            {...handle(h.endsWith('w') ? 'l' : 'r')}
+                                          />
+                                        ))}
                                     </div>
+                                  )}
+                                  {rv && (
+                                    <>
+                                      {rv.covers.map((c, k) => (
+                                        <div
+                                          key={`cover${k}`}
+                                          className="pdf-textedit-cover pdf-textblock-resize-cover"
+                                          style={{
+                                            ...pdfRectToCss(geom, c, scale),
+                                            ...paperCss(false, rv.paper),
+                                          }}
+                                        />
+                                      ))}
+                                      {rv.te && (
+                                        <div
+                                          className={`pdf-textedit-preview pdf-textblock-resize-preview${
+                                            rv.overflow ? ' is-overflow' : ''
+                                          }`}
+                                          style={
+                                            textEditPreviewParts(rv.te, geom, scale, true).style
+                                          }
+                                        >
+                                          {textEditPreviewContent(rv.te, scale)}
+                                        </div>
+                                      )}
+                                    </>
                                   )}
                                   {dragging &&
                                     (() => {
@@ -9881,7 +10385,7 @@ export default function App() {
                                                   left: lb.left - box.left,
                                                   top: lb.top - box.top,
                                                   height: lb.height,
-                                                  fontSize: l.fontSize * scale * 0.92,
+                                                  fontSize: l.fontSize * scale,
                                                   ...(gf ? { fontFamily: gf.css } : {}),
                                                   ...(gf?.weight ? { fontWeight: gf.weight } : {}),
                                                   ...(gf?.italic
@@ -9910,7 +10414,7 @@ export default function App() {
                                   style={{
                                     left: textInsertPointer.x * scale,
                                     top: (textInsertPointer.y - pendingTextInsert.fontSize) * scale,
-                                    fontSize: pendingTextInsert.fontSize * scale * 0.92,
+                                    fontSize: pendingTextInsert.fontSize * scale,
                                     lineHeight: pendingTextInsert.lineLeading
                                       ? `${pendingTextInsert.lineLeading * scale}px`
                                       : 1.2,
@@ -10022,7 +10526,11 @@ export default function App() {
                                 })}
                               {/* Pending text edits: cover the original run and preview the replacement */}
                               {textEdits
-                                .filter((te) => previewsTextEdit(te, origIdx, draftOwnedIds))
+                                .filter(
+                                  (te) =>
+                                    previewsTextEdit(te, origIdx, draftOwnedIds) &&
+                                    !resizeView?.hides.has(te.id),
+                                )
                                 .map((te) => {
                                   const { style, coverStyle } = textEditPreviewParts(
                                     te,
@@ -10096,11 +10604,7 @@ export default function App() {
                                                 )
                                               if (
                                                 block &&
-                                                foldBlockValue(
-                                                  origIdx,
-                                                  block,
-                                                  joinBlockLines(block.lines.map((l) => l.text)),
-                                                )
+                                                foldBlockValue(origIdx, block, blockText(block))
                                               ) {
                                                 startBlockEdit(origIdx, block)
                                                 return
@@ -10163,15 +10667,24 @@ export default function App() {
                                 textDraft.origIdx === origIdx &&
                                 (() => {
                                   // A reopened moved edit edits at its new position; rect
-                                  // itself stays the original (save-time match key + cover)
+                                  // itself stays the original (save-time match key + cover).
+                                  // A box resized by its handles edits at its own width.
+                                  const atRect = textDraft.moveBy
+                                    ? shiftRect(textDraft.rect, textDraft.moveBy)
+                                    : textDraft.rect
                                   const box = pdfRectToCss(
                                     geom,
-                                    textDraft.moveBy
-                                      ? shiftRect(textDraft.rect, textDraft.moveBy)
-                                      : textDraft.rect,
+                                    textDraft.block
+                                      ? [
+                                          atRect[0],
+                                          atRect[1],
+                                          atRect[0] + textDraft.block.widthPt,
+                                          atRect[3],
+                                        ]
+                                      : atRect,
                                     scale,
                                   )
-                                  const fs = (textDraft.size ?? textDraft.fontSize) * scale * 0.92
+                                  const fs = (textDraft.size ?? textDraft.fontSize) * scale
                                   const lines = textDraft.value.split('\n')
                                   // Look-alike of the document's face, so the editor
                                   // reads like the page (until the user picks a font)
@@ -10221,6 +10734,28 @@ export default function App() {
                                   const draftStyles = textDraft.charStyles?.some((c) => c)
                                     ? textDraft.charStyles
                                     : undefined
+                                  // The box's own looks (a heading in another face,
+                                  // weight or size over its body) go through the same
+                                  // mirror; the textarea keeps the dominant body face,
+                                  // so the caret drifts only beside the other looks
+                                  // (a bolder or bigger run is wider than the caret's
+                                  // glyphs, and may wrap a word earlier than the
+                                  // caret's line) until the draft commits. A
+                                  // draft-level face, weight, slant or size restyles
+                                  // the whole box — in the engine too — so none shows.
+                                  const seedShown =
+                                    !textDraft.font &&
+                                    textDraft.size === undefined &&
+                                    !textDraft.bold &&
+                                    !textDraft.italic
+                                      ? seedDisplayLooks(
+                                          textDraft.value,
+                                          textDraft.seedLooks,
+                                          docFonts,
+                                          { face: seedF, fontSize: textDraft.fontSize },
+                                        )
+                                      : undefined
+                                  const mirrored = !!(draftStyles || seedShown)
                                   const longest = Math.max(
                                     ...lines.map((l) => measureTextWidth(l, editorFont)),
                                   )
@@ -10417,7 +10952,7 @@ export default function App() {
                                             ...(textDraft.color || textDraft.seedInk
                                               ? { color: textDraft.color ?? textDraft.seedInk }
                                               : {}),
-                                            ...(draftStyles
+                                            ...(mirrored
                                               ? {
                                                   color: 'transparent',
                                                   caretColor:
@@ -10462,6 +10997,9 @@ export default function App() {
                                                     charStyles: d.charStyles?.some((c) => c)
                                                       ? spliceCharColors(d.value, d.charStyles, v)
                                                       : undefined,
+                                                    seedLooks: d.seedLooks
+                                                      ? spliceSeedLooks(d.value, d.seedLooks, v)
+                                                      : undefined,
                                                   }
                                                 : d,
                                             )
@@ -10488,7 +11026,7 @@ export default function App() {
                                             }
                                           }}
                                         />
-                                        {draftStyles && (
+                                        {mirrored && (
                                           <div
                                             ref={draftGhostRef}
                                             aria-hidden
@@ -10518,21 +11056,42 @@ export default function App() {
                                                 : {}),
                                             }}
                                           >
-                                            {colorSegments(textDraft.value, draftStyles).map(
-                                              (seg, i) => {
-                                                if (!seg.color)
-                                                  return <Fragment key={i}>{seg.text}</Fragment>
-                                                const s = decodeStyle(seg.color)
-                                                return (
-                                                  <span
-                                                    key={i}
-                                                    style={styleSegCss(s, scale, textDraft.font)}
-                                                  >
-                                                    {seg.text}
-                                                  </span>
-                                                )
-                                              },
-                                            )}
+                                            {mirrorSegments(
+                                              textDraft.value,
+                                              draftStyles,
+                                              seedShown,
+                                            ).map((seg, i) => {
+                                              const look = seg.look
+                                                ? seedLookCss(
+                                                    seg.look,
+                                                    docFonts,
+                                                    { face: seedF, fontSize: textDraft.fontSize },
+                                                    scale,
+                                                  )
+                                                : {}
+                                              // A selection style lands on the look
+                                              // beneath it (a bold face stays bold)
+                                              const weight =
+                                                typeof look.fontWeight === 'number'
+                                                  ? look.fontWeight
+                                                  : seedF?.weight
+                                              return (
+                                                <span
+                                                  key={i}
+                                                  style={{
+                                                    ...look,
+                                                    ...styleSegCss(
+                                                      decodeStyle(seg.style),
+                                                      scale,
+                                                      textDraft.font,
+                                                      seg.look ? weight : undefined,
+                                                    ),
+                                                  }}
+                                                >
+                                                  {seg.text}
+                                                </span>
+                                              )
+                                            })}
                                           </div>
                                         )}
                                       </div>
@@ -10729,6 +11288,20 @@ export default function App() {
                                   ])
                                 }
                                 onTooSmall={() => showNotice(t('redactHint'))}
+                              />
+                              <AiRegionLayer
+                                active={aiRegionMode && !drawTool}
+                                geom={geom}
+                                scale={scale}
+                                pageWidth={size.width}
+                                pageHeight={size.height}
+                                region={
+                                  aiSelection?.region?.origIdx === origIdx
+                                    ? aiSelection.region.rect
+                                    : null
+                                }
+                                label={t('aiRegionTool')}
+                                onCommit={(rect) => commitAiRegion(origIdx, rect)}
                               />
                               <FormDesignLayer
                                 designing={
@@ -11307,6 +11880,20 @@ export default function App() {
                     {t(hand ? 'handTool' : 'selectTextTool')}
                   </button>
                 ))}
+                {aiSidebarEnabled && (
+                  <button
+                    role="menuitemcheckbox"
+                    aria-checked={aiRegionMode}
+                    onClick={() => {
+                      setDrawTool(null)
+                      setAiRegionMode((v) => !v)
+                      setPageMenu(null)
+                    }}
+                  >
+                    <span className="pdf-page-menu-check">{aiRegionMode ? '✓' : ''}</span>
+                    {t('aiRegionTool')}
+                  </button>
+                )}
               </div>
             )}
             {thumbMenu && (

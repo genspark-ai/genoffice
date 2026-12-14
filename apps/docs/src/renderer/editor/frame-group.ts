@@ -11,12 +11,13 @@ import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { DOC_CSS_COMMITTED_EVENT, WRAP_WIDTHS_COMMITTED_EVENT } from './cjk-punct-shrink'
-import { frameFloatSide } from './para-frame'
+import { frameFloatSide, type FrameTextSide } from './para-frame'
 
 export interface FrameGroup {
   frame: ParaFrame
   /** member paragraph positions, two or more */
   members: number[]
+  textSide?: FrameTextSide | null
 }
 
 /** where a frame's height ends, by the first member's position */
@@ -35,7 +36,9 @@ export const frameGroupKey = new PluginKey<Fills>('frameGroup')
 const groupsOf = new WeakMap<ProseMirrorNode, FrameGroup[]>()
 
 /** Word keeps paragraphs in one frame across differing hSpace/vSpace/anchorLock */
-function geometryKey(node: ProseMirrorNode): { key: string; frame: ParaFrame } | null {
+function geometryKey(
+  node: ProseMirrorNode,
+): { key: string; frame: ParaFrame; textSide: FrameTextSide | null } | null {
   if (!node.isTextblock || !node.attrs.frame || node.attrs.textDirection) return null
   try {
     const f = JSON.parse(String(node.attrs.frame)) as ParaFrame
@@ -51,8 +54,9 @@ function geometryKey(node: ProseMirrorNode): { key: string; frame: ParaFrame } |
       f.wrap ?? '',
       f.xAlign ?? '',
       f.yAlign ?? '',
+      node.attrs.frameTextSide ?? '',
     ].join('/')
-    return { key, frame: f }
+    return { key, frame: f, textSide: node.attrs.frameTextSide ?? null }
   } catch {
     return null
   }
@@ -74,12 +78,12 @@ export function frameGroups(doc: ProseMirrorNode): FrameGroup[] {
         open.members.push(pos)
         return
       }
-      if (open && open.members.length > 1) found.push({ frame: open.frame, members: open.members })
-      open = g ? { key: g.key, frame: g.frame, members: [pos] } : null
+      if (open && open.members.length > 1) found.push(open)
+      open = g ? { ...g, members: [pos] } : null
       if (!child.isTextblock && !child.isLeaf) scan(child, pos + 1)
     })
     const last = open as (FrameGroup & { key: string }) | null
-    if (last && last.members.length > 1) found.push({ frame: last.frame, members: last.members })
+    if (last && last.members.length > 1) found.push(last)
   }
   scan(doc, 0)
   groupsOf.set(doc, groups)
@@ -101,6 +105,7 @@ export function frameMemberDeco(
   i: number,
   count: number,
   fill?: FrameFill,
+  textSide?: FrameTextSide | null,
 ): { style?: string; class?: string } {
   // out of the flow but still a box: a caret that lands in it has somewhere to be
   if (fill && i > fill.at)
@@ -109,7 +114,7 @@ export function frameMemberDeco(
       class: PAST_CLASS,
     }
   const out: string[] = []
-  const side = frameFloatSide(frame)
+  const side = frameFloatSide(frame, textSide)
   if (i > 0) {
     if (side) out.push(`clear:${side}`)
     if (frame.vAnchor === 'text' && frame.yTwips > 0) out.push('margin-top:0')
@@ -273,7 +278,7 @@ export const FrameGroupExtension = Extension.create({
             for (const g of groups) {
               const fill = fills?.get(g.members[0])
               g.members.forEach((pos, i) => {
-                const deco = frameMemberDeco(g.frame, i, g.members.length, fill)
+                const deco = frameMemberDeco(g.frame, i, g.members.length, fill, g.textSide)
                 if (!deco.style && !deco.class) return
                 const node = state.doc.nodeAt(pos)!
                 decos.push(Decoration.node(pos, pos + node.nodeSize, deco))

@@ -318,6 +318,8 @@ export interface TextRun {
     /** the file states no width (PowerPoint's own form for a colour picked on plain text): none is written back */
     noWidth?: boolean
   }
+  /** the outline comes from an inherited list style, not the run: it is drawn, never written on the run */
+  outlineInherited?: boolean
   /** the outline was set or removed by an edit: write it back instead of keeping the original bytes */
   outlineDirty?: boolean
   /** Run-level outer shadow (<a:rPr>/defRPr <a:effectLst><a:outerShdw>) */

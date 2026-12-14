@@ -3,6 +3,8 @@
  * blackout toggles, digits + Enter go-to, H for a hidden slide, E to erase ink, pointer keys. No React/DOM dependency so the mapping is unit-testable.
  */
 
+import { IS_MAC_PLATFORM, isCommandKey } from '@genoffice/ui/command-key'
+
 export type ShowScreen = 'none' | 'black' | 'white'
 
 /** 'arrow' is PowerPoint's Automatic; 'visible' its Visible, which here shows the arrow the same way */
@@ -72,7 +74,9 @@ const SCREEN_KEYS: Record<string, ShowScreen> = {
   ',': 'white',
 }
 
-/** Cmd/Ctrl chords: P pen, L laser pointer, A arrow, H and I hide the pointer; the eraser and the highlighter have none */
+/** ⌘ chords on the Mac, Ctrl chords elsewhere: P pen, L laser pointer, A arrow, H and I hide
+ *  the pointer (on the Mac ⌘H is the system's Hide, so there it is ⌃H, as in PowerPoint for Mac);
+ *  the eraser and the highlighter have none */
 const POINTER_CHORDS: Record<string, ShowPointer> = {
   p: 'pen',
   l: 'laser',
@@ -86,11 +90,18 @@ export function reduceShowKey(
   state: ShowKeyState,
   rawKey: string,
   mods: ShowKeyMods = {},
+  mac = IS_MAC_PLATFORM,
 ): { state: ShowKeyState; action: ShowKeyAction } | null {
   const key = rawKey.length === 1 ? rawKey.toLowerCase() : rawKey
   if (mods.altKey) return null
   if (mods.metaKey || mods.ctrlKey) {
+    const keys = { metaKey: !!mods.metaKey, ctrlKey: !!mods.ctrlKey }
+    // the Mac's one Control chord; any other leaves the key alone rather than reading as plain
+    if (mac && !keys.metaKey)
+      return key === 'h' ? { state, action: { type: 'pointer', mode: 'hidden' } } : null
+    if (!isCommandKey(keys, mac)) return null
     if (key === '.') return { state, action: { type: 'exit' } }
+    if (mac && key === 'h') return null
     const mode = POINTER_CHORDS[key]
     return mode ? { state, action: { type: 'pointer', mode } } : null
   }

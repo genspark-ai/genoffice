@@ -128,7 +128,10 @@ const insideCells = (sel: string): string =>
     .map((s) => `${s.trim()} [data-ink='dark']`)
     .join(', ')
 
-const DOC_FIRST_BLOCK = ':nth-child(1 of :not(.page-float-host))'
+// the page-1 float host is the one widget that may stand ahead of it. Not
+// :nth-child(1 of …): tried on a top-level block, a child-counting pseudo-class makes
+// the page count its children, and every block inserted restyles all that follow
+const DOC_FIRST_BLOCK = ':is(:first-child, .page-float-host:first-child + *)'
 /** the first block's own line may sit inside an anchored-drawing wrapper */
 const docFirstBlockSel = (qualifier: string, nested = qualifier): string =>
   `.doc-page > ${qualifier}${DOC_FIRST_BLOCK}, ` +
@@ -397,23 +400,30 @@ function rowClosing(closingSel: string): string {
  * `live.typedGrid`: whether a section has a typed line grid now, when the
  * Document dialog changed it since the file was read.
  */
+/** text runs an exact line rule takes out of the line box (styles.css .doc-lh-exact):
+ *  a run laid out as a box of its own and the rows of combined characters keep theirs */
+const EXACT_RUN = "span[data-doc-style]:not([data-ea-vert], [style*='inline-block'])"
+/** an upright inline picture on the baseline (the node view sets --doc-pic-h only there) */
+const EXACT_PIC = ".doc-inline-pic[style*='--doc-pic-h']"
+
 export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean }): string {
   const rules: string[] = []
   const additive = parsed.doNotUseHTMLParagraphAutoSpacing === true
   const SB = spaceBeforeProp(additive)
   const autoPt = autoSpacingPt(additive)
   const listGroups = listGroupSelectors(parsed)
+  // one rule for all the list definitions: a rule per definition and style ran to
+  // tens of thousands in a document with many of both, each tried on every list item
+  const liAny = (alt: (g: string) => string): string => `:is(${listGroups.map(alt).join(', ')})`
   const liCollapse = (item: string, side: 'before' | 'after', important = ''): void => {
-    for (const g of listGroups) {
-      rules.push(
-        side === 'after'
-          ? `.doc-page .doc-li${g}${item}:has(+ .doc-li${g}) { margin-bottom:0${important} }`
-          : `.doc-page .doc-li${g} + .doc-li${g}${item} { ${SB}:0${important} }`,
-        side === 'after'
-          ? `.doc-page .doc-li${g}${item}:has(${acrossWidget('', `.doc-li${g}`)}) { margin-bottom:0${important} }`
-          : `${acrossWidget(`.doc-page .doc-li${g}`, `.doc-li${g}${item}`)} { ${SB}:0${important} }`,
-      )
-    }
+    rules.push(
+      side === 'after'
+        ? `.doc-page .doc-li${item}${liAny((g) => `${g}:has(+ .doc-li${g})`)} { margin-bottom:0${important} }`
+        : `.doc-page ${liAny((g) => `.doc-li${g} + .doc-li${g}`)}${item} { ${SB}:0${important} }`,
+      side === 'after'
+        ? `.doc-page .doc-li${item}${liAny((g) => `${g}:has(${acrossWidget('', `.doc-li${g}`)})`)} { margin-bottom:0${important} }`
+        : `.doc-page ${liAny((g) => acrossWidget(`.doc-li${g}`, `.doc-li${g}`))}${item} { ${SB}:0${important} }`,
+    )
   }
   // direct autospacing (sp-auto-*, inline 14pt margins): !important beats the inline margin
   liCollapse('.sp-auto-a', 'after', ' !important')
@@ -838,6 +848,9 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
   }
   // table styles: tables carrying data-tbl-style are colored by style (explicit cell shading
   // is inline style and naturally overrides these rules; parse gives exact display after save)
+  // paragraphs that take a line rule other than the document's own from a style
+  // or a table style: a document-level exact rule must not reach their runs
+  const ownLineScopes: string[] = []
   for (const info of parsed.styles.values()) {
     const t = info.tableDisplay
     if (info.type !== 'table' || !t) continue
@@ -942,6 +955,7 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
       const normalLh = cssLineHeight(normal?.lineRule, normal?.lineRawTwips, normal?.lineSpacing)
       if (psLh && !normalLh) {
         decls.push(`line-height:${psLh}`)
+        if (ps?.lineRule !== 'exact') ownLineScopes.push(`${sel} :is(td, th) *`)
         // --doc-line-max reads the multiple from this var
         const psMult = cssAutoLineMult(ps?.lineRule, ps?.lineRawTwips, ps?.lineSpacing)
         if (psMult) decls.push(`--doc-line-mult:${psMult}`)
@@ -1140,6 +1154,8 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
       ? cssLeadTop(lineSrc.lineRule, lineSrc.lineRawTwips, lineSrc.lineSpacing)
       : null
     if (styleLeadTop) decls.push(`--doc-lead-top:${styleLeadTop}`)
+    if (styleLh && lineSrc?.lineRule !== 'exact')
+      ownLineScopes.push(`[data-style="${CSS.escape(info.styleId)}"]`)
     const styleCap = lineSrc ? cssExactLineCap(lineSrc.lineRule, lineSrc.lineRawTwips) : null
     if (styleCap) decls.push(`--doc-lh-cap:${styleCap}`)
     // grid span snapping scales by the style's multiple (an explicit single
@@ -1162,10 +1178,16 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
     // auto multiple out of their full-height line box (breakOnlyLineH)
     // (atLeast includes the line="0" natural-height form, like extensions.ts)
     if (d.lineRule === 'exact' && d.lineRawTwips) {
-      // An exact rule is a hard cap: every run sits on the fixed line box.
+      // An exact rule is a hard cap: no run or inline picture may grow the
+      // line, the same as styles.css .doc-lh-exact (genoffice#2798). A direct
+      // auto rule (inline --doc-line-mult) lets its runs grow the line again
       decls.push('--doc-line-fixed:1')
+      const exactPara = `.doc-page [data-style="${CSS.escape(info.styleId)}"]:not(.doc-lh-fixed):not([style*="--doc-line-mult"])`
       rules.push(
         `.doc-page [data-style="${CSS.escape(info.styleId)}"]:not(.doc-lh-fixed) span { line-height:inherit }`,
+        `${exactPara} ${EXACT_RUN} { line-height:0 }`,
+        `${exactPara}:not(.doc-p-pic) ${EXACT_PIC} { margin-top:calc(-1 * var(--doc-pic-h)) }`,
+        `${exactPara}:not(.doc-p-pic) ${EXACT_PIC} > img { clip-path:inset(max(0px, calc(100% - 0.8 * var(--doc-lh-cap, 9999px))) 0 0 0) }`,
       )
     } else if (d.lineRule === 'atLeast') {
       // A minimum rule is not a cap: let each run keep its natural font-relative
@@ -1330,6 +1352,26 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
           `${rowClosing(':is(p, .doc-li):not([data-style], .ctx-sp-off)')} { margin-bottom:0 !important }`,
         )
       }
+    }
+  }
+  // an exact rule from Normal or docDefaults holds the same pitch as a direct or
+  // style-level one (styles.css .doc-lh-exact, genoffice#2798) on every paragraph
+  // that inherits it: not a direct rule (doc-lh-fixed, inline --doc-line-mult),
+  // not a style or table style with a line rule of its own
+  {
+    const docLine = cssLineHeight(normal?.lineRule, normal?.lineRawTwips, normal?.lineSpacing)
+      ? normal
+      : cssLineHeight(dd?.lineRule, dd?.lineRawTwips, dd?.lineSpacing)
+        ? dd
+        : undefined
+    if (docLine?.lineRule === 'exact' && docLine.lineRawTwips) {
+      const own = ownLineScopes.length ? `:not(${ownLineScopes.join(', ')})` : ''
+      const para = `.doc-page :is(p, h1, h2, h3, h4, h5, h6, .doc-li, .doc-textbox-para):not(.doc-lh-fixed):not([style*="--doc-line-mult"])${own}`
+      rules.push(
+        `${para} ${EXACT_RUN} { line-height:0 }`,
+        `${para}:not(.doc-p-pic) ${EXACT_PIC} { margin-top:calc(-1 * var(--doc-pic-h)) }`,
+        `${para}:not(.doc-p-pic) ${EXACT_PIC} > img { clip-path:inset(max(0px, calc(100% - 0.8 * var(--doc-lh-cap, 9999px))) 0 0 0) }`,
+      )
     }
   }
   // .doc-cs gate: an rtl run reads the Cs size of its chain (w:szCs, paraCsFormat),

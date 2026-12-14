@@ -178,6 +178,15 @@ describe('resolveTabTarget', () => {
     })
     // a stop still inside the column never wraps
     expect(resolveTabTarget({ ...input, x: 500 })).toMatchObject({ wrap: false, target: 528 })
+    // a custom stop set exactly on the right edge is reached on the same line
+    const blank = { ...input, x: 590, segWidth: 0, restWidth: 0 }
+    expect(resolveTabTarget({ ...blank, stops: [{ x: PARA_W, val: 'left' }] })).toMatchObject({
+      wrap: false,
+      target: PARA_W - 1,
+      collapsed: false,
+    })
+    expect(resolveTabTarget({ ...blank, stops: [{ x: PARA_W + 2, val: 'left' }] }).wrap).toBe(true)
+    expect(resolveTabTarget(blank).wrap).toBe(true)
     // right stops are unaffected
     expect(resolveTabTarget({ ...input, stops: [{ x: 700, val: 'right' }] }).wrap).toBe(false)
   })

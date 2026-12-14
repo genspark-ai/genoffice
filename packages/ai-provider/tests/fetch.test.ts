@@ -1,10 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { AI_DEFAULT_USER_AGENT, aiFetch, setAiUserAgent, setRescueFetch } from '../src/fetch'
+import {
+  AI_DEFAULT_USER_AGENT,
+  aiFetch,
+  setAiUserAgent,
+  setGskAppId,
+  setRescueFetch,
+} from '../src/fetch'
 
 afterEach(() => {
   vi.unstubAllGlobals()
   setRescueFetch(null)
   setAiUserAgent(AI_DEFAULT_USER_AGENT)
+  setGskAppId(null)
 })
 
 function sentHeaders(fetchMock: ReturnType<typeof vi.fn>): Headers {
@@ -20,6 +27,49 @@ describe('aiFetch', () => {
     const headers = sentHeaders(fetchMock)
     expect(headers.get('user-agent')).toBe('GenOffice')
     expect(headers.get('authorization')).toBe('Bearer k')
+  })
+
+  it('tags gsk-keyed Genspark proxy requests with the app id and nothing else', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('ok'))
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubEnv('GENOFFICE_NATIVE_WAF', '0')
+    setGskAppId('gapp_test')
+    const app = () => sentHeaders(fetchMock).get('x-genspark-app')
+
+    await aiFetch('https://www.genspark.ai/api/llm_proxy/v1/chat/completions', {
+      headers: { Authorization: 'Bearer gsk-abc' },
+    })
+    expect(app()).toBe('gapp_test')
+
+    fetchMock.mockClear()
+    await aiFetch('https://www.genspark.ai/api/anthropic/v1/messages', {
+      headers: { 'x-api-key': 'gsk-abc' },
+    })
+    expect(app()).toBe('gapp_test')
+
+    fetchMock.mockClear()
+    await aiFetch('https://www.genspark.ai/api/llm_proxy/v1/chat/completions', {
+      headers: { Authorization: 'Bearer sk-byok' },
+    })
+    expect(app()).toBeNull()
+
+    fetchMock.mockClear()
+    await aiFetch('https://api.openai.com/v1/chat/completions', {
+      headers: { Authorization: 'Bearer gsk-abc' },
+    })
+    expect(app()).toBeNull()
+    vi.unstubAllEnvs()
+  })
+
+  it('sends no app header when the build supplies no app id', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('ok'))
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubEnv('GENOFFICE_NATIVE_WAF', '0')
+    await aiFetch('https://www.genspark.ai/api/llm_proxy/v1/chat/completions', {
+      headers: { Authorization: 'Bearer gsk-abc' },
+    })
+    expect(sentHeaders(fetchMock).get('x-genspark-app')).toBeNull()
+    vi.unstubAllEnvs()
   })
 
   it('lets the host refine the user agent and never overrides an explicit one', async () => {

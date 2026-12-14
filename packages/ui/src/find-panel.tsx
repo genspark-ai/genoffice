@@ -59,9 +59,16 @@ export function FindPanel({ target, strings, onClose, focusRequest }: FindPanelP
   const indexRef = useRef(0)
   const canEdit = target.editable
 
+  const timerRef = useRef<number | null>(null)
+
   // rescan only updates the count/highlight; scrolling happens on explicit navigation
   const refresh = useCallback(
     (q: string, keepIndex = 0, opts?: Partial<FindOptions>) => {
+      // cancel any doc-change debounced scan queued by synchronous mutations (e.g. replaceOne/All)
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current)
+        timerRef.current = null
+      }
       const n = target.search(q, { matchCase, wholeWord, ...opts }, keepIndex)
       const active = n === 0 ? 0 : Math.min(keepIndex, n - 1)
       setCount(n)
@@ -74,7 +81,6 @@ export function FindPanel({ target, strings, onClose, focusRequest }: FindPanelP
 
   const refreshRef = useRef(refresh)
   refreshRef.current = refresh
-  const timerRef = useRef<number | null>(null)
   const pendingKeepRef = useRef<'reset' | 'current'>('reset')
   const scheduleRefresh = useCallback((q: string, keep: 'reset' | 'current' = 'reset') => {
     if (timerRef.current !== null) window.clearTimeout(timerRef.current)

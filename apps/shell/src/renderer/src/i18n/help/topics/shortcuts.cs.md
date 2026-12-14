@@ -6,12 +6,13 @@ Každý editor má vlastní přiřazení kláves a funguje všude jen několik z
 
 **Tady téměř nic není globální.** Následující tři přístupové klávesy ano; vše za nimi patří aplikaci, která je před vámi, a mění se při přepnutí panelů.
 
-| Akce                                                       | macOS | Windows / Linux |
-| ---------------------------------------------------------- | ----- | --------------- |
-| Otevřít uživatelskou příručku — funguje kdekoli v aplikaci | F1    | F1              |
-| Složit / rozbalit pás — každý editor                       | ⌥⌘R   | Ctrl+F1         |
-| Kompaktní pás — jen Docs                                   | ⌥⌘K   | Ctrl+Alt+K      |
-| Otevřít list Klávesové zkratky — pouze Word                | ⌘/    | Ctrl+/          |
+| Akce                                                       | macOS     | Windows / Linux           |
+| ---------------------------------------------------------- | --------- | ------------------------- |
+| Otevřít uživatelskou příručku — funguje kdekoli v aplikaci | F1        | F1                        |
+| Složit / rozbalit pás — každý editor                       | ⌥⌘R       | Ctrl+F1                   |
+| Kompaktní pás — jen Docs                                   | ⌥⌘K       | Ctrl+Alt+K                |
+| Otevřít list Klávesové zkratky — pouze Word                | ⌘/        | Ctrl+/                    |
+| Další / předchozí karta — kdekoli v aplikaci               | ⇧⌘] / ⇧⌘[ | Ctrl+Tab / Ctrl+Shift+Tab |
 
 - **F1 otevírá tuto příručku**, ne list zkratek. Patří do menu aplikace, takže funguje z Wordu, Sheets, Slides, PDF i panelu Home.
 - **Přepínač pásu je `Ctrl+F1`, nebo `⌥⌘R` na macOS.** Samotné `F1` nic neudělá — F1 je příručka a klávesa pásu ji záměrně nesdílí. `Ctrl+F1` se na macOS také přijímá, ale `⌥⌘R` je klávesa, kterou používá Office pro Mac.
@@ -26,7 +27,7 @@ Každý editor má vlastní přiřazení kláves a funguje všude jen několik z
 
 - Sloupec macOS používá známé symboly: `⌘` Command, `⌥` Option, `⇧` Shift, `⌃` Control.
 - Sloupec Windows / Linux je vypisuje slovy: `Ctrl`, `Alt`, `Shift`.
-- Tam, kde GenOffice na dvou platformách skutečně potřebuje různé klávesy, tabulka to ukazuje. Běžné případy jsou `⌃H` pro Najít a nahradit (macOS má `⌘H` pro Skrýt), `⌥⌘G` pro Přejít na a klávesa zavírání v Slides.
+- Tam, kde GenOffice na dvou platformách skutečně potřebuje různé klávesy, tabulka to ukazuje. Běžné případy jsou `⌃H` pro Najít a nahradit (macOS má `⌘H` pro Skrýt) a `⌥⌘G` pro Přejít na.
 - Chord, který funguje jen s výběrem, je zapsaný ve sloupci Akce, ne v samostatném sloupci, aby tabulka měla pořád tři sloupce.
 
 ## Word
@@ -384,18 +385,18 @@ Zkratka filtru Excelu, Ctrl+Shift+L, na Windows ani Linuxu nedělá nic. Na macO
 
 ### Okno
 
-| Akce                                                      | macOS         | Windows / Linux  |
-| --------------------------------------------------------- | ------------- | ---------------- |
-| Uložit sešit                                              | ⌘S            | Ctrl+S           |
-| Uložit jako                                               | ⇧⌘S           | Ctrl+Shift+S     |
-| Otevřít sešit                                             | ⌘O            | Ctrl+O           |
-| Tisk                                                      | ⌘P            | Ctrl+P           |
-| Zavřít sešit (macOS) / Ukončit aplikaci (Windows a Linux) | ⌘W            | Ctrl+Q           |
-| Otevřít uživatelskou příručku                             | F1            | F1               |
-| Přiblížit                                                 | ⌘=            | Ctrl+=           |
-| Přiblížení kolečkem myši                                  | ⌘ + posouvání | Ctrl + posouvání |
-| Zobrazit nebo skrýt vzorce v buňkách                      | ⌘`            | Ctrl+`           |
-| Rozbalit nebo sbalit řádek vzorců                         | ⌘⇧U           | Ctrl+Shift+U     |
+| Akce                                 | macOS         | Windows / Linux  |
+| ------------------------------------ | ------------- | ---------------- |
+| Uložit sešit                         | ⌘S            | Ctrl+S           |
+| Uložit jako                          | ⇧⌘S           | Ctrl+Shift+S     |
+| Otevřít sešit                        | ⌘O            | Ctrl+O           |
+| Tisk                                 | ⌘P            | Ctrl+P           |
+| Zavřít sešit                         | ⌘W            | Ctrl+W / Ctrl+F4 |
+| Otevřít uživatelskou příručku        | F1            | F1               |
+| Přiblížit                            | ⌘=            | Ctrl+=           |
+| Přiblížení kolečkem myši             | ⌘ + posouvání | Ctrl + posouvání |
+| Zobrazit nebo skrýt vzorce v buňkách | ⌘`            | Ctrl+`           |
+| Rozbalit nebo sbalit řádek vzorců    | ⌘⇧U           | Ctrl+Shift+U     |
 
 ## Slides
 
@@ -403,18 +404,18 @@ GenOffice Slides je editor prezentací ve stylu PowerPointu. Většina kláves d
 
 ### Soubor a aplikace
 
-| Akce                       | macOS | Windows / Linux |
-| -------------------------- | ----- | --------------- |
-| Uložit                     | ⌘S    | Ctrl+S          |
-| Uložit jako                | ⇧⌘S   | Ctrl+Shift+S    |
-| Otevřít                    | ⌘O    | Ctrl+O          |
-| Zavřít aktuální panel      | ⌘W    | Ctrl+Q          |
-| Tisk                       | ⌘P    | Ctrl+P          |
-| Zpět                       | ⌘Z    | Ctrl+Z          |
-| Znovu                      | ⇧⌘Z   | Ctrl+Shift+Z    |
-| Znovu (alternativní chord) | ⌘Y    | Ctrl+Y          |
+| Akce                       | macOS | Windows / Linux  |
+| -------------------------- | ----- | ---------------- |
+| Uložit                     | ⌘S    | Ctrl+S           |
+| Uložit jako                | ⇧⌘S   | Ctrl+Shift+S     |
+| Otevřít                    | ⌘O    | Ctrl+O           |
+| Zavřít aktuální panel      | ⌘W    | Ctrl+W / Ctrl+F4 |
+| Tisk                       | ⌘P    | Ctrl+P           |
+| Zpět                       | ⌘Z    | Ctrl+Z           |
+| Znovu                      | ⇧⌘Z   | Ctrl+Shift+Z     |
+| Znovu (alternativní chord) | ⌘Y    | Ctrl+Y           |
 
-Zavírání panelu je jediné místo, kde se dvě platformy zcela rozdělí: ⌘W na macOS a na Windows a Linuxu Ctrl+Q, který ukončí celou aplikaci, ne panel.
+⌘W v macOS a Ctrl+W (nebo Ctrl+F4) ve Windows a Linuxu zavře kartu, stejně jako v PowerPointu; aplikace zůstane otevřená.
 
 ### Úpravy
 
