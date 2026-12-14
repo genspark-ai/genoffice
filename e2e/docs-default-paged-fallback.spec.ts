@@ -269,6 +269,56 @@ for (const admission of ['read-only', 'refused'] as const) {
   })
 }
 
+test('experimental import completes when the opening blocks do not fill one page', async () => {
+  test.setTimeout(45_000)
+  const dir = await mkdtemp(join(tmpdir(), 'docs-compact-opening-'))
+  const file = join(dir, 'Fictional miniature catalogue.docx')
+  const userDataDir = join(dir, 'profile')
+  await mkdir(userDataDir)
+  const fixture = await readFile(join(__dirname, '../benchmarks/docs/fixture-v1.docx'))
+  const zip = await JSZip.loadAsync(fixture)
+  const part = 'word/document.xml'
+  const xml = await zip.file(part)!.async('string')
+  const { elements } = scanBody(xml)
+  const compact =
+    '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="160" w:lineRule="exact"/></w:pPr>' +
+    '<w:r><w:t>Imaginary miniature catalogue.</w:t></w:r></w:p>'
+  zip.file(part, xml.slice(0, elements[2].start) + compact.repeat(30) + xml.slice(elements[31].end))
+  await writeFile(file, await zip.generateAsync({ type: 'nodebuffer' }))
+  const launched = await launchShell({
+    userDataDir,
+    onboardingSeen: true,
+    recordVideo: false,
+    env: { FORAOFFICE_EXPERIMENT_STREAM_IMPORT: 'live' },
+    videoDir: 'docs-compact-opening',
+  })
+  try {
+    await launched.page.evaluate(
+      (path) =>
+        (
+          window as unknown as { aiOffice: { openPath(path: string): Promise<void> } }
+        ).aiOffice.openPath(path),
+      file,
+    )
+    const page = await waitForPageWithUrl(launched.app, '://docs/')
+    await expect(
+      page.locator('.editor-scroll .ProseMirror').getByText('FVP1-EDIT-START', { exact: false }),
+    ).toBeVisible({ timeout: 10_000 })
+    const landmarks = await page.evaluate(() => {
+      const host = window as DocsWindow
+      return {
+        parsed: host.__openingParseComplete,
+        hydrated: performance.getEntriesByName('open-v2:hydrate:attached').length,
+        tail: host.__aidocs.editor.state.doc.textContent.includes('FVP1-FINAL'),
+      }
+    })
+    expect(landmarks).toEqual({ parsed: true, hydrated: 1, tail: true })
+  } finally {
+    await closeAndSaveVideo(launched, 'docs-compact-opening')
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 test('experimental import includes a closed cross-paragraph field in the opening revision', async () => {
   test.setTimeout(60_000)
   const dir = await mkdtemp(join(tmpdir(), 'docs-field-opening-'))

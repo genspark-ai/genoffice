@@ -963,28 +963,8 @@ export async function loadFile(
       Object.assign(window, { __openingParseComplete: true })
       performance.mark('open-v2:hydrate:full-received')
       if (!currentIntent() || openingEditor.isDestroyed) return 'superseded'
-      const anchor = new Promise<void>((resolve) => {
-        const root = document.querySelector('.editor-scroll') ?? document.body
-        const watcher = new MutationObserver(check)
-        function check() {
-          if (currentIntent() && !openingEditor.isDestroyed) {
-            const firstPage =
-              openingEditor instanceof AuthoredEditor && openingEditor.nativeMounted
-                ? openingEditor.view.dom
-                : mountedDocumentPresentation(openingEditor)?.dom
-            if (!firstPage?.querySelector('p')) return
-          }
-          watcher.disconnect()
-          resolve()
-        }
-        watcher.observe(root, { subtree: true, childList: true })
-        check()
-      })
-      await anchor
-      await new Promise<void>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-      )
-      if (!currentIntent() || openingEditor.isDestroyed) return 'superseded'
+      // The opening layout can have no complete page. Commit source as soon
+      // as it is authoritative so pagination can use the remaining blocks.
       if (openTierFor(docWeight(final.blocks)) !== tier)
         throw new Error('The completed document falls outside its opening tier')
       const finalSections = readSections(final)
