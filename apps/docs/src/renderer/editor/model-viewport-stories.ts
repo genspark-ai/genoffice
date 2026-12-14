@@ -6,6 +6,7 @@ import type { PageCut } from '../pagination-cuts'
 import { hfPartWidthPx } from '../pagination-hf'
 import { effectiveBottomPx, effectiveTopPx, sectionPageBox } from '../pagination-sections'
 import { hfImageHangsOnPara, hfStripGeom, makeGapHfEl, makeHfFloatImgEl } from './hf-dom'
+import { tagHfFloatEl } from './hf-float-edit'
 import type { ModelViewportPage } from './model-viewport-layout'
 
 export function storyFloatImages(
@@ -90,28 +91,30 @@ export function modelPageStories(options: {
       const marginTop = effectiveTopPx(section, cut.hf.headerPx)
       const layer = document.createElement('div')
       layer.style.cssText = `position:absolute;left:0;top:${marginTop}px;pointer-events:none`
-      for (const img of floats)
-        layer.append(
-          makeHfFloatImgEl(
-            img,
-            {
-              pageW: box.width,
-              pageH: box.height,
-              marginLeft: left,
-              marginRight: margins.right / 15,
-              marginTop,
-              marginBottom: effectiveBottomPx(section, cut.hf.footerPx),
-              headerDist: box.headerDist,
-              sectMarginTop: section.marginTop / 15,
-              sectMarginBottom: section.marginBottom / 15,
-              hostLeft: 0,
-              ...(kind === 'footer'
-                ? { paraOriginY: box.height - box.footerDist - cut.hf.footerPx }
-                : {}),
-            },
-            'lead',
-          ),
+      for (const img of floats) {
+        const element = makeHfFloatImgEl(
+          img,
+          {
+            pageW: box.width,
+            pageH: box.height,
+            marginLeft: left,
+            marginRight: margins.right / 15,
+            marginTop,
+            marginBottom: effectiveBottomPx(section, cut.hf.footerPx),
+            headerDist: box.headerDist,
+            sectMarginTop: section.marginTop / 15,
+            sectMarginBottom: section.marginBottom / 15,
+            hostLeft: 0,
+            ...(kind === 'footer'
+              ? { paraOriginY: box.height - box.footerDist - cut.hf.footerPx }
+              : {}),
+          },
+          'lead',
         )
+        if (kind === 'header')
+          tagHfFloatEl(element, { section: cut.section, variant: cut.hf.variant }, page.cutIndex)
+        layer.append(element)
+      }
       fragment.append(layer)
     }
   }

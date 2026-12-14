@@ -5843,11 +5843,12 @@ const INLINE_PIC_CLASS = 'doc-inline-pic'
 
 /** Word-style handle drag on an inline run picture (table cells, header /
  *  footer cells, textboxes): corners keep the aspect ratio, edges free one side */
-function inlinePictureResizePlugin(): Plugin {
+export function inlinePictureResizePlugin(): Plugin {
   return new Plugin({
     props: {
       handleDOMEvents: {
         mousedown: (view, event) => {
+          if (!view.editable || event.button !== 0) return false
           const target = event.target as HTMLElement
           const handle = target.closest?.('.img-resize-handle') as HTMLElement | null
           const wrapper = handle?.closest(`.${INLINE_PIC_CLASS}`) as HTMLElement | null

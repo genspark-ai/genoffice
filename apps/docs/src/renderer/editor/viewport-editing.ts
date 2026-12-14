@@ -247,22 +247,27 @@ function translatePositions(offset: number): Mappable {
   }
 }
 
-const tableGridAttributes = new Set([
+const tableGeometryAttributes = new Set([
   'tblAutoFit',
   'tblAutoFitEdited',
   'widthPx',
   'widthPct',
   'colWidthsPct',
+  'tblFloatSource',
+  'tblFloatSuppressed',
+  'tblFloatEdited',
   'tblFloatXTwips',
   'tblFloatXSpec',
   'tblFloatXEdited',
+  'tblFloatYTwips',
+  'tblFloatYSpec',
   'indentTwips',
   'authoredIndentTwips',
   'tblAlign',
 ])
 
-/** Resize handles edit a visible table without moving the document caret. */
-export function isViewportTableResize(transaction: Transaction): boolean {
+/** Geometry handles edit a visible table without moving the document caret. */
+export function isViewportTableGeometryEdit(transaction: Transaction): boolean {
   return (
     !transaction.selectionSet &&
     !transaction.storedMarksSet &&
@@ -271,7 +276,7 @@ export function isViewportTableResize(transaction: Transaction): boolean {
       if (!(step instanceof AttrStep)) return false
       const node = transaction.docs[index].nodeAt(step.pos)
       const role = node?.type.spec.tableRole
-      if (role === 'table') return tableGridAttributes.has(step.attr)
+      if (role === 'table') return tableGeometryAttributes.has(step.attr)
       if (role === 'row') return step.attr === 'heightTwips' || step.attr === 'heightRule'
       return (role === 'cell' || role === 'header_cell') && step.attr === 'colwidth'
     })
@@ -290,8 +295,10 @@ export function projectViewportTransaction(
   if (!local.docChanged && !local.selectionSet && !local.storedMarksSet) return
 
   const selectedAll = authoritative.selection instanceof AllSelection
-  const tableResize = isViewportTableResize(local)
-  const clipped = tableResize ? undefined : clippedTextSelection(authoritative.selection, viewport)
+  const tableGeometry = isViewportTableGeometryEdit(local)
+  const clipped = tableGeometry
+    ? undefined
+    : clippedTextSelection(authoritative.selection, viewport)
   if (local.docChanged && clipped) {
     const step = local.steps[0]
     if (
@@ -309,8 +316,8 @@ export function projectViewportTransaction(
     )
   }
   const locallySelectedAll = initialSelection instanceof AllSelection
-  if (local.docChanged && !tableResize && selectedAll !== locallySelectedAll) return
-  if (local.docChanged && !tableResize && selectedAll) {
+  if (local.docChanged && !tableGeometry && selectedAll !== locallySelectedAll) return
+  if (local.docChanged && !tableGeometry && selectedAll) {
     const step = local.steps[0]
     // The visible AllSelection represents the owner's entire document. A
     // whole-window replacement must use the same scope, even off screen.
@@ -362,7 +369,7 @@ export function projectViewportTransaction(
   )
     return
 
-  if (tableResize) {
+  if (tableGeometry) {
     if (authoritative.storedMarks) result.setStoredMarks(authoritative.storedMarks)
     return finishViewportTransaction(result, local)
   }

@@ -20,9 +20,10 @@ import { Decoration, DecorationSet, EditorView, type EditorProps } from '@tiptap
 import { sourceCompositionKey } from './source-composition'
 import { bufferStreamingText } from './streaming-tail-guard'
 import { isPhasedContentPending } from '../phased-content'
-import { tableGridBorderPx } from './extensions'
+import { inlinePictureResizePlugin, tableGridBorderPx } from './extensions'
 import { tableBorderHover, tableColumnResize } from './table-border-hover'
 import { tableColumnDrag } from './table-column-drag'
+import { tableHandlePlugin } from './table-handle'
 import { tableRowDrag } from './table-row-drag'
 import { authoredPageBreakMove } from './page-gap-nav'
 import {
@@ -37,7 +38,7 @@ import { projectViewportDecorations } from './viewport-decorations'
 import {
   clippedTextSelection,
   createViewportEditing,
-  isViewportTableResize,
+  isViewportTableGeometryEdit,
   projectViewportFollowUps,
   projectViewportTransaction,
   type EditingViewport,
@@ -91,6 +92,7 @@ export interface ViewportSurfaceOptions {
     'clipboardTextParser' | 'handlePaste' | 'transformPasted' | 'transformPastedHTML'
   > & { beforePaste?: NonNullable<EditorProps['handleDOMEvents']>['paste'] }
   nodeViews?: (source: EditorState) => EditorProps['nodeViews']
+  tableHandles?: { container: HTMLElement; startMove(position: number): (() => void) | undefined }
   /** Decorations use viewport-local positions. */
   decorations?: (source: EditorState, editing: EditingViewport) => readonly Decoration[]
 }
@@ -359,11 +361,6 @@ export function createViewportSurface(
   mount: HTMLElement,
   options: ViewportSurfaceOptions,
 ): ViewportSurface {
-  const resizePlugins = Object.values(options.readSource().state.schema.nodes).some(
-    (type) => type.spec.tableRole === 'table',
-  )
-    ? [tableBorderHover(), tableColumnDrag(tableGridBorderPx), tableRowDrag(), tableColumnResize()]
-    : []
   const window = mount.ownerDocument.defaultView!
   const root = mount.ownerDocument.createElement('div')
   root.style.cssText = 'position:relative;isolation:isolate;margin-inline:auto'
@@ -389,6 +386,44 @@ export function createViewportSurface(
         stamp: Pick<ViewportPacket, 'revision' | 'publication'>
       }
     | undefined
+
+  const { nodes } = options.readSource().state.schema
+  const resizePlugins = [
+    ...(Object.values(nodes).some((type) => type.spec.tableRole === 'table')
+      ? [
+          tableBorderHover(),
+          tableColumnDrag(tableGridBorderPx),
+          tableRowDrag(),
+          tableColumnResize(),
+        ]
+      : []),
+    ...(nodes.docInlineImage ? [inlinePictureResizePlugin()] : []),
+  ]
+  const tableHandles = options.tableHandles
+  if (tableHandles && nodes.docTable) {
+    resizePlugins.push(
+      tableHandlePlugin({
+        container: tableHandles.container,
+        visibleCorners(table) {
+          if (!view || !current || retired(current.stamp)) return { move: false, resize: false }
+          const { clip, canvas } = current.content
+          if (!clip) return { move: true, resize: true }
+          const bounds = view.dom.getBoundingClientRect()
+          const scale = bounds.width / canvas.width
+          const top = bounds.top + (clip.top - canvas.top) * scale
+          const bottom = top + clip.height * scale
+          return {
+            move: table.top >= top - 1 && table.top < bottom,
+            resize: table.bottom > top && table.bottom <= bottom + 1,
+          }
+        },
+        startMove(position) {
+          const from = activeMap()?.toSource(position)
+          return from === undefined ? undefined : tableHandles.startMove(from)
+        },
+      }),
+    )
+  }
 
   const request = (
     reason: ViewportRangeRequest['reason'],
@@ -640,7 +675,7 @@ export function createViewportSurface(
     }
     if (
       transaction.docChanged &&
-      !isViewportTableResize(transaction) &&
+      !isViewportTableGeometryEdit(transaction) &&
       (source.state.selection instanceof AllSelection ||
         clippedTextSelection(source.state.selection, mounted.editing)) &&
       mounted.editing.sourceRange.to - mounted.editing.sourceRange.from !==
@@ -682,7 +717,7 @@ export function createViewportSurface(
     if (
       mounted.parked &&
       (transaction.docChanged || !transaction.selectionSet) &&
-      !isViewportTableResize(transaction)
+      !isViewportTableGeometryEdit(transaction)
     )
       return request('selection', source, transaction)
     const projected = projectViewportTransaction(

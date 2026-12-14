@@ -1997,12 +1997,15 @@ const tableResizeCases = [
   { grip: 'row', bounded: false },
   { grip: 'corner', bounded: false },
   { grip: 'row', bounded: true },
+  { grip: 'corner', bounded: true },
 ] as const
 
 for (const { grip, bounded } of tableResizeCases) {
   const surface = bounded ? ' in the bounded editor' : ''
   test(`table ${grip} resize previews a dashed guide and applies geometry on release${surface}`, async () => {
-    const bytes = Buffer.from(await buildDocx({ bodyXml: dragTable() }))
+    const bytes = Buffer.from(
+      await buildDocx({ bodyXml: dragTable(false, grip === 'corner' && bounded ? 12 : undefined) }),
+    )
     const checkResize = async (page: Page) => {
       const editor = page.locator(
         bounded ? '[data-model-viewport] .ProseMirror[contenteditable=true]' : '.editor-scroll',
@@ -2028,7 +2031,7 @@ for (const { grip, bounded } of tableResizeCases) {
           ? { x: cell.x + cell.width / 2, y: cell.y + cell.height - 1 }
           : { x: cell.x + cell.width - 1, y: cell.y + cell.height / 2 }
       if (grip === 'corner') {
-        const handle = page.locator('.doc-table-resize')
+        const handle = page.locator('.doc-table-resize').filter({ visible: true })
         await expect(handle).toBeVisible()
         const box = (await handle.boundingBox())!
         at = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
@@ -2075,38 +2078,43 @@ for (const { grip, bounded } of tableResizeCases) {
   })
 }
 
-test('floating table uses an outline while moving and lands horizontally without a jump', async () => {
-  const before = '<w:p><w:r><w:t>Table placement check</w:t></w:r></w:p>'
-  const bytes = Buffer.from(await buildDocx({ bodyXml: before + dragTable(true) + before }))
-  await withHostedDocument(bytes, async (page) => {
-    const selector = '.editor-scroll table.doc-table'
-    const table = page.locator(selector).first()
-    await table.locator('td').first().hover()
-    const handle = page.locator('.doc-table-handle')
-    await expect(handle).toBeVisible()
-    const box = (await handle.boundingBox())!
-    const start = (await table.boundingBox())!
-    const x = box.x + box.width / 2
-    const y = box.y + box.height / 2
-    await page.mouse.move(x, y)
-    await page.mouse.down()
-    await measureDragMotion(page, x, y, 36, 30)
-    expect(await table.boundingBox()).toEqual(start)
-    await expect(page.locator('.doc-drag-guide')).toHaveCSS('border-top-style', 'dashed')
-    const frames = await trackDragFrames(page, selector)
-    await page.mouse.up()
-    await expect.poll(async () => (await table.boundingBox())!.x).toBeCloseTo(start.x + 36, 0)
-    const painted = await frames()
-    expect(painted.length).toBeGreaterThanOrEqual(24)
-    const final = (await table.boundingBox())!
-    for (const [left, top] of painted) {
-      expect(Math.abs(left - final.x)).toBeLessThan(1)
-      expect(Math.abs(top - final.y)).toBeLessThan(1)
+for (const bounded of [false, true]) {
+  const surface = bounded ? ' in the bounded editor' : ''
+  test(`floating table uses an outline while moving and lands horizontally without a jump${surface}`, async () => {
+    const before = '<w:p><w:r><w:t>Table placement check</w:t></w:r></w:p>'
+    const bytes = Buffer.from(await buildDocx({ bodyXml: before + dragTable(true) + before }))
+    const move = async (page: Page) => {
+      const selector = '.editor-scroll table.doc-table'
+      const table = page.locator(selector).first()
+      await table.locator('td').first().hover()
+      const handle = page.locator('.doc-table-handle').filter({ visible: true })
+      await expect(handle).toBeVisible()
+      const box = (await handle.boundingBox())!
+      const start = (await table.boundingBox())!
+      const x = box.x + box.width / 2
+      const y = box.y + box.height / 2
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await measureDragMotion(page, x, y, 36, 30)
+      expect(await table.boundingBox()).toEqual(start)
+      await expect(page.locator('.doc-drag-guide')).toHaveCSS('border-top-style', 'dashed')
+      const frames = await trackDragFrames(page, selector)
+      await page.mouse.up()
+      await expect.poll(async () => (await table.boundingBox())!.x).toBeCloseTo(start.x + 36, 0)
+      const painted = await frames()
+      expect(painted.length).toBeGreaterThanOrEqual(24)
+      const final = (await table.boundingBox())!
+      for (const [left, top] of painted) {
+        expect(Math.abs(left - final.x)).toBeLessThan(1)
+        expect(Math.abs(top - final.y)).toBeLessThan(1)
+      }
+      expect(Math.abs(final.y - (start.y + 30))).toBeLessThanOrEqual(2)
+      await expect(page.locator('.doc-drag-guide')).toHaveCount(0)
     }
-    expect(Math.abs(final.y - (start.y + 30))).toBeLessThanOrEqual(2)
-    await expect(page.locator('.doc-drag-guide')).toHaveCount(0)
+    await withHostedDocument(bytes, move, false, { bounded })
   })
-})
+}
+
 test('drag matrix: floating table lands at the guide after scrolling', async () => {
   const note = (i: number) => `<w:p><w:r><w:t>Morrow station log ${i}</w:t></w:r></w:p>`
   const bytes = Buffer.from(
@@ -2148,114 +2156,129 @@ test('drag matrix: floating table lands at the guide after scrolling', async () 
   })
 })
 
-test('an in-flow table moves through the native drop target using the same outline', async () => {
-  const paragraph = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`
-  const bytes = Buffer.from(
-    await buildDocx({
-      bodyXml:
-        paragraph('First paragraph') +
-        dragTable(false, 2) +
-        paragraph('Between') +
-        paragraph('Destination'),
-    }),
-  )
-  await withHostedDocument(bytes, async (page) => {
-    const table = page.locator('.editor-scroll table.doc-table').first()
-    await table.locator('td').first().hover()
-    const handle = await page.locator('.doc-table-handle').boundingBox()
-    const destination = await page.getByText('Destination', { exact: true }).boundingBox()
-    expect(handle && destination).toBeTruthy()
-    const start = (await table.boundingBox())!
-    const x = handle!.x + handle!.width / 2
-    const y = handle!.y + handle!.height / 2
-    const endX = destination!.x + 5
-    const endY = destination!.y + destination!.height / 2
-    await page.mouse.move(x, y)
-    await page.mouse.down()
-    await measureDragMotion(page, x, y, endX - x, endY - y)
-    await page.mouse.move(endX + 2, endY)
-    expect(await table.boundingBox()).toEqual(start)
-    await expect(page.locator('.doc-drag-guide')).toBeVisible()
-    await page.mouse.up()
-    await expect(page.locator('.doc-drag-guide')).toHaveCount(0)
-    const blocks = await page
-      .locator('.editor-scroll .ProseMirror')
-      .first()
-      .evaluate((el) =>
-        [...el.children]
-          .filter((child) => child.matches('p,table'))
-          .map((child) => (child.tagName === 'TABLE' ? 'table' : child.textContent)),
-      )
-    expect(blocks).toEqual(['First paragraph', 'Between', 'table', 'Destination'])
-  })
-})
-
-test('drag matrix: inline table moves across a section break and reopens in the new section', async () => {
-  const portrait = '<w:pgSz w:w="9000" w:h="4500"/>'
-  const wide = '<w:pgSz w:w="10500" w:h="4500" w:orient="landscape"/>'
-  const margins = '<w:pgMar w:top="480" w:right="720" w:bottom="480" w:left="720"/>'
-  const original = Buffer.from(
-    await buildDocx({
-      bodyXml:
-        '<w:p><w:r><w:t>Juniper dispatch</w:t></w:r></w:p>' +
-        dragTable(false, 2) +
-        `<w:p><w:pPr><w:sectPr>${portrait}${margins}</w:sectPr></w:pPr></w:p>` +
-        '<w:p><w:r><w:t>Alder dispatch</w:t></w:r></w:p>' +
-        '<w:p><w:r><w:t>Alder destination</w:t></w:r></w:p>',
-      sectPrXml: `<w:sectPr>${wide}${margins}</w:sectPr>`,
-    }),
-  )
-  let saved: Buffer | undefined
-  const relatedBlocks = (page: Page) =>
-    page
-      .locator('.editor-scroll .ProseMirror')
-      .first()
-      .evaluate((el) =>
-        [...el.children].flatMap((child) => {
-          if (child.matches('table.doc-table')) return ['table']
-          if (
-            child.textContent === 'Juniper dispatch' ||
-            child.textContent === 'Alder dispatch' ||
-            child.textContent === 'Alder destination'
-          )
-            return [child.textContent]
-          return []
-        }),
-      )
-  await withHostedDocument(original, async (page) => {
-    const table = page.locator('.editor-scroll table.doc-table').first()
-    await table.locator('td').first().hover()
-    const grip = page.locator('.doc-table-handle')
-    const destination = page.getByText('Alder destination', { exact: true })
-    await expect(grip).toBeVisible()
-    await expect(destination).toBeInViewport()
-    const handle = (await grip.boundingBox())!
-    const finish = (await destination.boundingBox())!
-    const x = handle.x + handle.width / 2
-    const y = handle.y + handle.height / 2
-    await page.mouse.move(x, y)
-    await page.mouse.down()
-    await measureDragMotion(page, x, y, finish.x + 5 - x, finish.y + finish.height / 2 - y)
-    await page.mouse.move(finish.x + 7, finish.y + finish.height / 2)
-    await expect(page.locator('.doc-drag-guide')).toBeVisible()
-    await page.mouse.up()
-    await expect
-      .poll(() => relatedBlocks(page))
-      .toEqual(['Juniper dispatch', 'Alder dispatch', 'table', 'Alder destination'])
-    saved = Buffer.from(
-      await page.evaluate(async () => {
-        const { editor, fixture } = window as unknown as FixtureWindow
-        if (!(await editor.documents.save())) throw new Error('Unable to save moved table')
-        return fixture.saved
+for (const bounded of [false, true]) {
+  const surface = bounded ? ' in the bounded editor' : ''
+  test(`an in-flow table moves using the same outline${surface}`, async () => {
+    const paragraph = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`
+    const bytes = Buffer.from(
+      await buildDocx({
+        bodyXml:
+          paragraph('First paragraph') +
+          dragTable(false, 2) +
+          paragraph('Between') +
+          paragraph('Destination'),
       }),
     )
+    const move = async (page: Page) => {
+      const editor = page
+        .locator(bounded ? '[data-model-viewport] .ProseMirror' : '.editor-scroll .ProseMirror')
+        .first()
+      const table = editor.locator('table.doc-table').first()
+      await table.locator('td').first().hover()
+      const handle = await page.locator('.doc-table-handle').filter({ visible: true }).boundingBox()
+      const destination = await page.getByText('Destination', { exact: true }).boundingBox()
+      expect(handle && destination).toBeTruthy()
+      const start = (await table.boundingBox())!
+      const x = handle!.x + handle!.width / 2
+      const y = handle!.y + handle!.height / 2
+      const endX = destination!.x + 5
+      const endY = destination!.y + destination!.height / 2
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await measureDragMotion(page, x, y, endX - x, endY - y)
+      await page.mouse.move(endX + 2, endY)
+      expect(await table.boundingBox()).toEqual(start)
+      await expect(page.locator('.doc-drag-guide')).toBeVisible()
+      await page.mouse.up()
+      await expect(page.locator('.doc-drag-guide')).toHaveCount(0)
+      await expect
+        .poll(() =>
+          editor.evaluate((el) =>
+            [...el.children]
+              .filter((child) => child.matches('p,table'))
+              .map((child) => (child.tagName === 'TABLE' ? 'table' : child.textContent)),
+          ),
+        )
+        .toEqual(['First paragraph', 'Between', 'table', 'Destination'])
+    }
+    await withHostedDocument(bytes, move, false, { bounded })
   })
-  await withHostedDocument(saved!, async (page) => {
-    await expect
-      .poll(() => relatedBlocks(page))
-      .toEqual(['Juniper dispatch', 'Alder dispatch', 'table', 'Alder destination'])
+}
+
+for (const bounded of [false, true]) {
+  const surface = bounded ? ' in the bounded editor' : ''
+  test(`drag matrix: inline table moves across a section break and reopens in the new section${surface}`, async () => {
+    const portrait = '<w:pgSz w:w="9000" w:h="4500"/>'
+    const wide = '<w:pgSz w:w="10500" w:h="4500" w:orient="landscape"/>'
+    const margins = '<w:pgMar w:top="480" w:right="720" w:bottom="480" w:left="720"/>'
+    const original = Buffer.from(
+      await buildDocx({
+        bodyXml:
+          '<w:p><w:r><w:t>Juniper dispatch</w:t></w:r></w:p>' +
+          dragTable(false, 2) +
+          `<w:p><w:pPr><w:sectPr>${portrait}${margins}</w:sectPr></w:pPr></w:p>` +
+          '<w:p><w:r><w:t>Alder dispatch</w:t></w:r></w:p>' +
+          '<w:p><w:r><w:t>Alder destination</w:t></w:r></w:p>',
+        sectPrXml: `<w:sectPr>${wide}${margins}</w:sectPr>`,
+      }),
+    )
+    let saved: Buffer | undefined
+    const relatedBlocks = (page: Page) => {
+      const editors = page.locator(
+        bounded ? '[data-model-viewport] .ProseMirror' : '.editor-scroll .ProseMirror',
+      )
+      return (bounded ? editors : editors.first()).evaluateAll((roots) =>
+        roots
+          .flatMap((el) => [...el.children])
+          .flatMap((child) => {
+            if (child.matches('table.doc-table')) return ['table']
+            if (
+              child.textContent === 'Juniper dispatch' ||
+              child.textContent === 'Alder dispatch' ||
+              child.textContent === 'Alder destination'
+            )
+              return [child.textContent]
+            return []
+          }),
+      )
+    }
+    const move = async (page: Page) => {
+      const table = page.locator('.editor-scroll table.doc-table').first()
+      await table.locator('td').first().hover()
+      const grip = page.locator('.doc-table-handle').filter({ visible: true })
+      const destination = page.getByText('Alder destination', { exact: true })
+      await expect(grip).toBeVisible()
+      await expect(destination).toBeInViewport()
+      const handle = (await grip.boundingBox())!
+      const finish = (await destination.boundingBox())!
+      const x = handle.x + handle.width / 2
+      const y = handle.y + handle.height / 2
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await measureDragMotion(page, x, y, finish.x + 5 - x, finish.y + finish.height / 2 - y)
+      await page.mouse.move(finish.x + 7, finish.y + finish.height / 2)
+      await expect(page.locator('.doc-drag-guide')).toBeVisible()
+      await page.mouse.up()
+      await expect
+        .poll(() => relatedBlocks(page))
+        .toEqual(['Juniper dispatch', 'Alder dispatch', 'table', 'Alder destination'])
+      saved = Buffer.from(
+        await page.evaluate(async () => {
+          const { editor, fixture } = window as unknown as FixtureWindow
+          if (!(await editor.documents.save())) throw new Error('Unable to save moved table')
+          return fixture.saved
+        }),
+      )
+    }
+    await withHostedDocument(original, move, false, { bounded })
+    const checkReopened = async (page: Page) => {
+      await expect
+        .poll(() => relatedBlocks(page))
+        .toEqual(['Juniper dispatch', 'Alder dispatch', 'table', 'Alder destination'])
+    }
+    await withHostedDocument(saved!, checkReopened, false, { bounded })
   })
-})
+}
 
 const pictureMoves = [
   { basis: 'margin', locked: false, x: 313, y: 80, pageX: 409, pageY: 176 },
@@ -2714,6 +2737,7 @@ const gestureFixtures = [
   { kind: 'floating run move', run: true, resize: false },
   { kind: 'floating run resize', run: true, resize: true },
   { kind: 'inline run resize', run: true, resize: true, inline: true },
+  { kind: 'inline run resize', run: true, resize: true, inline: true, bounded: true },
 ] as const
 
 test('resizing a picture keeps its section margin from the first frame after release', async () => {
@@ -2765,7 +2789,9 @@ test('resizing a picture keeps its section margin from the first frame after rel
 for (const gesture of gestureFixtures) {
   const { kind, run, resize } = gesture
   const inline = 'inline' in gesture
-  test(`drag matrix: picture ${kind} previews, cancels, commits and reopens`, async () => {
+  const bounded = 'bounded' in gesture
+  const surface = bounded ? ' in the bounded editor' : ''
+  test(`drag matrix: picture ${kind} previews, cancels, commits and reopens${surface}`, async () => {
     const note = '<w:r><w:t>Fictional layout notes for the Morrow observatory</w:t></w:r>'
     const anchored = squareRightPicture(0, 300, 30, 96)
     const picture = inline ? IMAGE_PARAGRAPH_XML : anchored
@@ -2779,7 +2805,9 @@ for (const gesture of gestureFixtures) {
     const selector = run ? 'img.doc-inline-img' : resize ? '.doc-img-wrap' : 'img.doc-protected-img'
     let savedBytes: number[] = []
     let committed: number[] = []
-    await withHostedDocument(bytes, async (page) => {
+    const drag = async (page: Page) => {
+      if (bounded)
+        await expect(page.locator('[data-model-viewport]').locator(selector)).toBeVisible()
       const visual = page.locator('.editor-scroll').locator(selector).first()
       await expect(visual).toBeVisible()
       const box = (await visual.boundingBox())!
@@ -2850,8 +2878,9 @@ for (const gesture of gestureFixtures) {
         await ask.click()
         await expect(page.locator('.ai-ask-pop')).toBeVisible()
       }
-    })
-    await withHostedDocument(Buffer.from(savedBytes), async (page) => {
+    }
+    await withHostedDocument(bytes, drag, false, { bounded })
+    const checkReopened = async (page: Page) => {
       const visual = page.locator('.editor-scroll').locator(selector).first()
       await expect(visual).toBeVisible()
       await expect
@@ -2862,7 +2891,8 @@ for (const gesture of gestureFixtures) {
           return Math.max(...actual.map((value, i) => Math.abs(value - expected[i])))
         })
         .toBeLessThanOrEqual(2)
-    })
+    }
+    await withHostedDocument(Buffer.from(savedBytes), checkReopened, false, { bounded })
   })
 }
 
@@ -2957,8 +2987,16 @@ for (const { kind, grouped } of [false, true].flatMap((grouped) =>
   })
 }
 
-for (const kind of ['move', 'resize'] as const) {
-  test(`drag matrix: floating header picture ${kind} cancels and commits`, async () => {
+const headerPictureDragCases = [
+  { kind: 'move', bounded: false },
+  { kind: 'resize', bounded: false },
+  { kind: 'move', bounded: true },
+  { kind: 'resize', bounded: true },
+] as const
+
+for (const { kind, bounded } of headerPictureDragCases) {
+  const surface = bounded ? ' from the bounded editor' : ''
+  test(`drag matrix: floating header picture ${kind} cancels and commits${surface}`, async () => {
     const headerXml = squareRightPicture(0, 180, 22, 48)
       .replaceAll('relativeFrom="margin"', 'relativeFrom="page"')
       .replace('<wp:wrapSquare wrapText="left"/>', '<wp:wrapNone/>')
@@ -2970,7 +3008,9 @@ for (const kind of ['move', 'resize'] as const) {
     const bytes = await zip.generateAsync({ type: 'nodebuffer' })
     let saved: Buffer | undefined
     let after: number[] = []
-    await withHostedDocument(bytes, async (page) => {
+    const drag = async (page: Page) => {
+      if (bounded)
+        await expect(page.locator('[data-model-viewport] .page-hf-float-img')).toBeVisible()
       const visual = page.locator('.page-hf-float-img').first()
       await expect(visual).toBeVisible()
       const box = (await visual.boundingBox())!
@@ -3013,15 +3053,17 @@ for (const kind of ['move', 'resize'] as const) {
           return fixture.saved
         }),
       )
-    })
-    await withHostedDocument(saved!, async (page) => {
+    }
+    await withHostedDocument(bytes, drag, false, { bounded })
+    const checkReopened = async (page: Page) => {
       const visual = page.locator('.page-hf-float-img').first()
       await expect(visual).toBeVisible()
       const box = (await visual.boundingBox())!
       for (const [i, value] of [box.x, box.y, box.width, box.height].entries()) {
         expect(Math.abs(value - after[i])).toBeLessThanOrEqual(2)
       }
-    })
+    }
+    await withHostedDocument(saved!, checkReopened, false, { bounded })
   })
 }
 

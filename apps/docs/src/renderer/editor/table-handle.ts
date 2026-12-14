@@ -104,7 +104,13 @@ export function scaleRowHeights(start: readonly number[], delta: number): number
   return start.map((height) => height * factor)
 }
 
-function tableHandlePlugin(): Plugin {
+interface TableHandlePresentation {
+  container: HTMLElement
+  visibleCorners(table: DOMRect): { move: boolean; resize: boolean }
+  startMove(position: number): (() => void) | undefined
+}
+
+export function tableHandlePlugin(presentation?: TableHandlePresentation): Plugin {
   return new Plugin({
     key: new PluginKey('tableHandle'),
     view(view) {
@@ -131,7 +137,7 @@ function tableHandlePlugin(): Plugin {
       // children (these buttons included) under the real one, so the host is
       // re-resolved on every placement instead of captured once
       const host = (): HTMLElement | null => {
-        const parent = view.dom.parentElement
+        const parent = presentation?.container ?? view.dom.parentElement
         if (!parent) return null
         parent.style.position ||= 'relative'
         if (handle.parentElement !== parent) parent.append(handle, resizer)
@@ -161,20 +167,13 @@ function tableHandlePlugin(): Plugin {
         // with the page instead of twice
         const scale = container.offsetWidth ? containerRect.width / container.offsetWidth : 1
         tablePos = pos
-        handle.style.display = 'flex'
-        handle.style.top = `${(tableRect.top - containerRect.top) / scale + container.scrollTop - 18}px`
+        const top = (tableRect.top - containerRect.top) / scale + container.scrollTop
+        const corners = presentation?.visibleCorners(tableRect)
+        handle.style.display = corners?.move === false ? 'none' : 'flex'
+        handle.style.top = `${top - 18}px`
         handle.style.left = `${(tableRect.left - containerRect.left) / scale - 18}px`
-        placeResizer(dom)
-      }
-
-      const placeResizer = (dom: HTMLElement) => {
-        const container = host()
-        if (!container) return
-        const tableRect = dom.getBoundingClientRect()
-        const containerRect = container.getBoundingClientRect()
-        const scale = container.offsetWidth ? containerRect.width / container.offsetWidth : 1
-        resizer.style.display = 'flex'
-        resizer.style.top = `${(tableRect.bottom - containerRect.top) / scale + container.scrollTop + 2}px`
+        resizer.style.display = corners?.resize === false ? 'none' : 'flex'
+        resizer.style.top = `${top + tableRect.height / scale + 2}px`
         resizer.style.left = `${(tableRect.right - containerRect.left) / scale + 2}px`
       }
 
@@ -182,7 +181,7 @@ function tableHandlePlugin(): Plugin {
         if (!view.editable) return
         const pos =
           tablePosFromTarget(view, event.target) ??
-          tablePosAt(view, { left: event.clientX, top: event.clientY })
+          (presentation ? null : tablePosAt(view, { left: event.clientX, top: event.clientY }))
         if (pos === null) {
           // moving toward the handle itself must not hide it (it sits outside the table box)
           if (tablePos !== null) scheduleHide()
@@ -222,13 +221,16 @@ function tableHandlePlugin(): Plugin {
           event.preventDefault()
           return
         }
+        const dom = view.nodeDOM(selection.from)
+        if (!(dom instanceof HTMLElement)) return event.preventDefault()
+        stopDrag?.()
+        const stopMove = presentation?.startMove(selection.from)
+        if (presentation && !stopMove) return event.preventDefault()
         view.dispatch(view.state.tr.setSelection(selection))
-        view.dragging = { slice: selection.content(), move: true }
+        if (presentation) view.focus()
+        else view.dragging = { slice: selection.content(), move: true }
         event.dataTransfer.effectAllowed = 'move'
         event.dataTransfer.setData('text/plain', ' ')
-        const dom = view.nodeDOM(selection.from)
-        if (!(dom instanceof HTMLElement)) return
-        stopDrag?.()
         const rect = dom.getBoundingClientRect()
         const guide = createDragGuide(
           dom.ownerDocument,
@@ -246,6 +248,7 @@ function tableHandlePlugin(): Plugin {
         const move = (e: DragEvent) =>
           guide.show(e.clientX - event.clientX, e.clientY - event.clientY)
         const cleanup = () => {
+          stopMove?.()
           guide.remove()
           window.removeEventListener('dragover', move, true)
           window.removeEventListener('dragend', cleanup)
@@ -329,28 +332,19 @@ function tableHandlePlugin(): Plugin {
           window.setTimeout(() => {
             suppressClick = false
           }, 0)
-          view.dispatch(
-            view.state.tr
-              .setNodeMarkup(dragPos, undefined, {
-                ...node.attrs,
-                tblFloatSource: node.attrs.tblFloat,
-                tblFloatSuppressed: false,
-                ...(Math.abs(x) >= 0.5
-                  ? {
-                      tblFloatXSpec: null,
-                      tblFloatXTwips: Math.round((initialX + x) * 15),
-                    }
-                  : {}),
-                ...(Math.abs(y) >= 0.5
-                  ? {
-                      tblFloatYSpec: null,
-                      tblFloatYTwips: Math.round((initialY + y) * 15),
-                    }
-                  : {}),
-                tblFloatEdited: true,
-              })
-              .setMeta(COMMIT_GEOMETRY, true),
-          )
+          const tr = view.state.tr
+            .setNodeAttribute(dragPos, 'tblFloatSource', node.attrs.tblFloat)
+            .setNodeAttribute(dragPos, 'tblFloatSuppressed', false)
+            .setNodeAttribute(dragPos, 'tblFloatEdited', true)
+          if (Math.abs(x) >= 0.5) {
+            tr.setNodeAttribute(dragPos, 'tblFloatXSpec', null)
+            tr.setNodeAttribute(dragPos, 'tblFloatXTwips', Math.round((initialX + x) * 15))
+          }
+          if (Math.abs(y) >= 0.5) {
+            tr.setNodeAttribute(dragPos, 'tblFloatYSpec', null)
+            tr.setNodeAttribute(dragPos, 'tblFloatYTwips', Math.round((initialY + y) * 15))
+          }
+          view.dispatch(tr.setMeta(COMMIT_GEOMETRY, true))
         }
         const cancel = trackMouseGesture(window, {
           move: onMove,

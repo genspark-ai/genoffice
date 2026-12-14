@@ -1,6 +1,7 @@
 import type { Block, SectionSettings } from '@genoffice/docx-engine'
 import type { Editor } from '@tiptap/core'
-import { TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
+import { NodeSelection, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
+import { dropPoint } from '@tiptap/pm/transform'
 import { readDocumentKeyboardBoundary, readHostedTextBoundary } from './document-keyboard-boundary'
 import type { WireLayout } from '../model-layout-protocol'
 import type { EditorView } from '@tiptap/pm/view'
@@ -379,16 +380,12 @@ export function startModelViewport(
     }
     return best
   })
-  installViewportPointerSelection(
-    canvas,
-    owner,
-    (target) => {
-      for (const { surface } of mounts.values()) {
-        if (surface.view?.dom.contains(target)) return surface
-      }
-    },
-    lifetime.signal,
-  )
+  const surfaceAt = (target: Element) => {
+    for (const { surface } of mounts.values()) {
+      if (surface.view?.dom.contains(target)) return surface
+    }
+  }
+  installViewportPointerSelection(canvas, owner, surfaceAt, lifetime.signal)
   let dispatching: number | undefined
   let active: number | undefined
   let sequence = 0
@@ -437,6 +434,52 @@ export function startModelViewport(
     schedule()
   }
 
+  function startTableMove(from: number): (() => void) | undefined {
+    const { doc } = owner.read().state
+    const table = doc.nodeAt(from)
+    if (table?.type.name !== 'docTable') return
+    const selection = NodeSelection.create(doc, from)
+    const slice = selection.content()
+    const drag = new AbortController()
+    const stop = () => drag.abort()
+    const events = { capture: true, signal: drag.signal }
+    lifetime.signal.addEventListener('abort', stop, { once: true, signal: drag.signal })
+    canvas.addEventListener('dragover', (event) => event.preventDefault(), events)
+    canvas.addEventListener(
+      'drop',
+      (event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        stop()
+        const { state } = owner.read()
+        if (state.doc !== doc || !owner.editor.isEditable || !(event.target instanceof Element))
+          return
+        const hit = surfaceAt(event.target)?.hitTest({ left: event.clientX, top: event.clientY })
+        const destination = hit && dropPoint(doc, hit.pos, slice)
+        if (destination == null || (destination >= selection.from && destination <= selection.to))
+          return
+        // Both positions belong to the authoritative document, even when the
+        // browser started and ended the drag in different editable pages.
+        const tr = state.tr.delete(selection.from, selection.to)
+        const position = tr.mapping.map(destination)
+        tr.replaceRangeWith(position, position, table)
+        if (!tr.doc.nodeAt(position)?.eq(table)) return
+        owner.dispatch(
+          tr.setSelection(NodeSelection.create(tr.doc, position)).setMeta('uiEvent', 'drop'),
+        )
+        const confirmed = owner.read()
+        navigate({
+          reason: 'selection',
+          revision: confirmed.revision,
+          selection: confirmed.state.selection,
+          focus: true,
+        })
+      },
+      events,
+    )
+    return stop
+  }
+
   function createMount(index: number, inert = false): PageMount {
     const root = host.ownerDocument.createElement('div')
     root.inert = inert
@@ -452,6 +495,7 @@ export function startModelViewport(
     const props = editor.options.editorProps ?? {}
     const surface = createViewportSurface(body, {
       ownerEditor: editor,
+      tableHandles: { container: canvas, startMove: startTableMove },
       readSource: () => owner.read(),
       dispatch: (tr) => {
         const previous = dispatching
