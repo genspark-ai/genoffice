@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from '
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import JSZip from 'jszip'
+import { defaultMeasurementUnit } from '../apps/docs/src/renderer/units'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 
 /**
@@ -192,14 +193,16 @@ test.describe('docs mirrored margins', () => {
       await expect(page.locator('[data-rb-panel] button.active b')).toHaveText('Mirrored')
       await page.getByRole('button', { name: 'Custom Margins…' }).click()
       const dialog = page.locator('.modal', { hasText: 'Custom Page Margins' })
-      await expect(dialog.getByRole('textbox', { name: 'Inside', exact: true })).toHaveValue(
-        '1.25"',
+      const unit = defaultMeasurementUnit(await page.evaluate(() => navigator.language))
+      const [inside, outside] = unit === 'in' ? ['1.25"', '1"'] : ['3.18 cm', '2.54 cm']
+      await expect(dialog.getByRole('textbox', { name: 'Inside', exact: true })).toHaveValue(inside)
+      await expect(dialog.getByRole('textbox', { name: 'Outside', exact: true })).toHaveValue(
+        outside,
       )
-      await expect(dialog.getByRole('textbox', { name: 'Outside', exact: true })).toHaveValue('1"')
       const pages = dialog.getByRole('combobox')
       await expect(pages).toHaveValue('mirror')
       await pages.selectOption('normal')
-      await expect(dialog.getByRole('textbox', { name: 'Left', exact: true })).toHaveValue('1.25"')
+      await expect(dialog.getByRole('textbox', { name: 'Left', exact: true })).toHaveValue(inside)
       await pages.selectOption('mirror')
       await dialog.getByRole('button', { name: 'Cancel' }).click()
 

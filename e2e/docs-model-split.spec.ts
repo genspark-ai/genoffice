@@ -69,7 +69,8 @@ test('paged View > Split mirrors the entire document and keeps its own scroll po
     expect(splitTop).toBeGreaterThan(0)
     expect(await main.evaluate((el) => el.scrollTop)).toBe(mainTop)
     await first.click()
-    await page.keyboard.press('End')
+    // macOS End scrolls the document; the line-end command moves the caret.
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End')
     await page.keyboard.insertText(' revised')
     await expect(copy.locator('p').first()).toHaveText('Paragraph 1 revised')
     await expect(remoteText).toBeInViewport()
@@ -79,6 +80,7 @@ test('paged View > Split mirrors the entire document and keeps its own scroll po
     await expect(surface.locator('[contenteditable=true] p').first()).toHaveText(
       'Paragraph 1 revised',
     )
+    expect(await main.evaluate((el) => el.scrollTop)).toBe(mainTop)
   } finally {
     await closeAndSaveVideo(launched, 'docs-model-split')
     await rm(dir, { recursive: true, force: true })
