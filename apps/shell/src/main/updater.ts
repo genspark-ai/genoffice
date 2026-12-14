@@ -712,6 +712,14 @@ export function initAutoUpdater(
     return
 
   updaterActive = true
+  // AtomGit's static release-download path 404s on ANY query string, and
+  // electron-updater forces a ?noCache= suffix onto channel-file requests —
+  // the one exemption (AppUpdater.isAddNoCacheQuery) is a requestHeaders
+  // entry named authorization or private-token. This header is that switch:
+  // GenericProvider never consumes it, so AtomGit/CDN simply ignore it (curl
+  // with the header still answers 302). Installer downloads never carry the
+  // suffix anyway (Provider.js resolves those without noCache).
+  autoUpdater.requestHeaders = { 'private-token': 'onedesk' }
   autoUpdater.channel = CHANNEL_FEED[initialChannel]
   // the channel setter unconditionally flips allowDowngrade to true; force it
   // back off since a beta user switching to stable must not downgrade

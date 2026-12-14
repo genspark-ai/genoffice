@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { UpdateUiState } from '../src/shared/update-api'
 
@@ -43,6 +44,7 @@ const updaterState = {
   disableDifferentialDownload: false,
   channel: null as string | null,
   allowDowngrade: false,
+  requestHeaders: null as Record<string, string> | null,
 }
 const checkForUpdates = vi.fn(() => Promise.resolve(null))
 const downloadUpdate = vi.fn<(token?: FakeCancellationToken) => Promise<unknown>>(() =>
@@ -73,6 +75,12 @@ vi.mock('electron-updater', () => ({
     },
     set disableDifferentialDownload(v: boolean) {
       updaterState.disableDifferentialDownload = v
+    },
+    set requestHeaders(v: Record<string, string> | null) {
+      updaterState.requestHeaders = v
+    },
+    get requestHeaders() {
+      return updaterState.requestHeaders
     },
     set channel(v: string | null) {
       updaterState.channel = v
@@ -154,6 +162,7 @@ beforeEach(() => {
   updaterState.disableDifferentialDownload = false
   updaterState.channel = null
   updaterState.allowDowngrade = false
+  updaterState.requestHeaders = null
   checkForUpdates.mockClear()
   downloadUpdate.mockReset()
   downloadUpdate.mockImplementation(() => Promise.resolve([]))
@@ -208,6 +217,37 @@ describe('initAutoUpdater', () => {
     expect(checkForUpdates).not.toHaveBeenCalled()
     vi.advanceTimersByTime(FIRST_CHECK_DELAY_MS)
     expect(checkForUpdates).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the noCache query off channel files (the AtomGit feed 404s query strings)', async () => {
+    const { initAutoUpdater } = await loadUpdater()
+    initAutoUpdater(() => null)
+    // electron-updater's one exemption for its forced ?noCache= suffix on
+    // channel-file requests: an authorization / private-token requestHeader.
+    expect(updaterState.requestHeaders).toEqual({ 'private-token': 'onedesk' })
+    // Run electron-updater's real exemption rule and URL join over exactly
+    // those headers (getter called on a bare `this`, no app boot needed): the
+    // channel URL must carry no query at all.
+    const nodeRequire = createRequire(import.meta.url)
+    const { AppUpdater } = nodeRequire('electron-updater/out/AppUpdater.js')
+    const { newBaseUrl, newUrlFromBase } = nodeRequire('electron-updater/out/util.js')
+    // read the getter off the descriptor: touching prototype.isAddNoCacheQuery
+    // would invoke it with the prototype as `this` and hand back a boolean
+    const isAddNoCacheQuery: () => boolean = Object.getOwnPropertyDescriptor(
+      AppUpdater.prototype,
+      'isAddNoCacheQuery',
+    )!.get as () => boolean
+    const channelUrl = newUrlFromBase(
+      'latest-mac.yml',
+      newBaseUrl('https://atomgit.com/futuremeng/OneDesk/releases/download/latest'),
+      isAddNoCacheQuery.call({ requestHeaders: updaterState.requestHeaders }),
+    )
+    expect(channelUrl.href).toBe(
+      'https://atomgit.com/futuremeng/OneDesk/releases/download/latest/latest-mac.yml',
+    )
+    // and the rule still bites for header sets without the exemption: no
+    // headers means the ?noCache= suffix comes back
+    expect(isAddNoCacheQuery.call({ requestHeaders: {} })).toBe(true)
   })
 
   it('re-checks on the periodic interval', async () => {
