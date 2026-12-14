@@ -5,6 +5,7 @@ import { editorExtensions } from '../src/renderer/editor/extensions'
 import {
   blocksKeepSlicing,
   crossesPage,
+  firstChangedTopLevelIndex,
   singleInlineEditIndex,
 } from '../src/renderer/editor/pagination-fast-path'
 import type { BlockBox, PageSlice } from '../src/renderer/pagination-types'
@@ -95,6 +96,24 @@ describe('singleInlineEditIndex', () => {
     expect(singleInlineEditIndex(attrs)).toBeNull()
     const sel = editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 2))
     expect(singleInlineEditIndex(sel)).toBeNull()
+  })
+})
+
+describe('firstChangedTopLevelIndex', () => {
+  it('tracks the earliest edit through later position changes and attribute steps', () => {
+    const editor = createEditor([para('first'), para('second'), para('third')])
+    const second = inside(editor, 1, 0)
+    const third = inside(editor, 2, 0)
+    const { tr } = editor.state
+    tr.setNodeAttribute(third, 'align', 'center')
+    tr.insertText('new ', second + 1)
+    tr.setNodeAttribute(third + 4, 'align', 'right')
+    tr.delete(second + 1, second + 5)
+
+    expect(firstChangedTopLevelIndex(tr)).toBe(1)
+    expect(
+      firstChangedTopLevelIndex(editor.state.tr.setNodeAttribute(third, 'align', 'right')),
+    ).toBe(2)
   })
 })
 

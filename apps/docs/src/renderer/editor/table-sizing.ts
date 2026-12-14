@@ -117,13 +117,21 @@ function writeGridWidths(tr: Transaction, target: GridTarget, widths: number[]):
   const { map, table, tableStart } = target
   const seen = new Set<number>()
   for (let row = 0; row < map.height; row++) {
+    const rowStart = row * map.width
     for (let col = 0; col < map.width; col++) {
-      const cellPos = map.map[row * map.width + col]
+      const cellPos = map.map[rowStart + col]
       if (seen.has(cellPos)) continue
       seen.add(cellPos)
+      // The first occurrence of a cell already gives the left edge of its
+      // span. Read its run in this row without scanning all preceding cells.
+      let right = col + 1
+      while (right < map.width && map.map[rowStart + right] === cellPos) right++
       const pos = tableStart + cellPos
-      const cellRect = map.findCell(cellPos)
-      tr.setNodeAttribute(pos, 'colwidth', widths.slice(cellRect.left, cellRect.right))
+      const next = widths.slice(col, right)
+      const current = table.nodeAt(cellPos)?.attrs.colwidth as number[] | null | undefined
+      if (current?.length === next.length && next.every((width, i) => width === current[i]))
+        continue
+      tr.setNodeAttribute(pos, 'colwidth', next)
     }
   }
   const total = widths.reduce((sum, width) => sum + width, 0)
