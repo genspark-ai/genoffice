@@ -301,6 +301,14 @@ jobs:
     permissions:
       contents: write
     steps:
+      # checkout BEFORE collecting: a clean checkout wipes the runner
+      # workspace, and the 0.14.627 release died on `cp packaging/install.sh
+      # artifacts/...` because the checkout of the tag ref deleted the
+      # artifacts/ directory Collect had just filled (v0.14.627 run 49265811263).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.version.outputs.tag }}
+
       - name: Collect artifacts
         env:
           GH_TOKEN: ${{ github.token }}
@@ -317,10 +325,6 @@ jobs:
             exit 1
           fi
           ls -l artifacts
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.version.outputs.tag }}
 
       - name: Attach the zero-prerequisite bootstrap script
         # packaging/install.sh rides every release: the curl|sh entry point for

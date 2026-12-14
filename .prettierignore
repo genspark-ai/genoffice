@@ -35,3 +35,7 @@ packages/html2docx/src/browser/
 # ISO/IEC 29500 schemas: keep byte-identical to the published files (one marked amendment).
 tools/ooxml-validate/schemas/
 apps/docs/src/renderer/stand-in-chains.generated.ts
+
+# site/*.html: hand-crafted marketing pages, never Prettier-formatted;
+# prettier only ever saw them once the fork's broken </a> tags were fixed.
+site/*.html

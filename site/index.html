@@ -329,7 +329,7 @@ footer{border-top:1px solid var(--hairline);padding:56px 0 64px;color:var(--ink-
         <ul>
           <li><a class="dl-a" href="/releases/latest">Apple 芯片 · .dmg</a></li>
           <li><a class="dl-a" href="/releases/latest">Intel · .dmg</a></li>
-          <li><code class="chip" id="brew-cmd" title="点击复制">brew install --cask futuremeng/onedesk/onedesk</code></li>
+          <li><code class="chip" id="brew-cmd" data-copy title="点击复制">brew install --cask futuremeng/onedesk/onedesk</code></li>
         </ul>
       </div>
       <div class="dl reveal">
@@ -353,6 +353,21 @@ footer{border-top:1px solid var(--hairline);padding:56px 0 64px;color:var(--ink-
     <p class="dl-note">下载会打开 GitHub Release 页面,并为你匹配当前机器的构建。
     中国大陆用户可通过 <a href="https://atomgit.com/futuremeng/OneDesk/releases">AtomGit 镜像</a>
     获取同样的构建。OneDesk 免费开源——无需注册账号,默认不上传任何数据。</p>
+
+    <div class="dl reveal" style="margin-top:32px">
+      <h3>命令行 / 智能体</h3>
+      <p class="os">一条命令装好 app 和 CLI——给编码智能体用,不用开浏览器。脚本默认读 AtomGit 滚动 feed,GitHub 同址可用:</p>
+      <ul>
+        <li><code class="chip" data-copy title="点击复制">curl -fsSL https://atomgit.com/futuremeng/OneDesk/releases/download/latest/install.sh | sh</code></li>
+        <li><code class="chip" data-copy title="点击复制">curl -fsSL https://github.com/futuremeng/OneDesk/releases/download/latest/install.sh | sh</code></li>
+      </ul>
+      <p class="os" style="margin-top:14px">装好后 <code class="chip">onedesk</code> 命令随 app 就位,全程 <code class="chip">--json</code> 可脚本化:<code>onedesk install</code> 自装 / 自升级(<code>--check</code> 只解析报计划)、<code>onedesk doctor</code> 全链路自检。</p>
+      <p class="os" style="margin-top:14px">AI 配置一次写入——JSON 片段深合并进 app 设置(未知键保留、密钥打码),最小示例是 custom 端点 + baseUrl + apiKey + model:</p>
+      <ul>
+        <li><code class="chip" data-copy title="点击复制">{"provider":"custom","customEndpoints":[{"id":"work","baseUrl":"https://relay.example/v1","apiKey":"sk-…","model":"deepseek-v3"}],"customEndpoint":"work"}</code></li>
+        <li><code class="chip" data-copy title="点击复制">onedesk config apply settings.json</code></li>
+      </ul>
+    </div>
   </div>
 </section>
 
@@ -386,7 +401,7 @@ footer{border-top:1px solid var(--hairline);padding:56px 0 64px;color:var(--ink-
     </div>
     <div class="f-legal">
       <p>OneDesk 基于 <a href="https://github.com/futuremeng/OneDesk/blob/main/LICENSE">Apache License 2.0</a> 授权发布。
-      OneDesk 是 <a href="https://github.com/genspark-ai/genoffice">GenOffice</a 的独立分支,并保留上游的授权边界:
+      OneDesk 是 <a href="https://github.com/genspark-ai/genoffice">GenOffice</a> 的独立分支,并保留上游的授权边界:
       <code>ee/</code> 目录仍适用原
       <a href="https://github.com/futuremeng/OneDesk/blob/main/ee/LICENSE">OneDesk 企业版许可</a>。
       GenOffice 与 Genspark 是 Mainfunc, Inc. 的商标;OneDesk 使用自有品牌,与 Mainfunc, Inc. 无关联。</p>
@@ -405,15 +420,16 @@ footer{border-top:1px solid var(--hairline);padding:56px 0 64px;color:var(--ink-
   else if(/Macintosh|Mac OS X/.test(ua))el.textContent='下载 macOS 版';
   else if(/Linux/.test(ua))el.textContent='下载 Linux 版';
 })();
-// brew command: click to copy
+// command chips: click to copy
 (function(){
-  var el=document.getElementById('brew-cmd');if(!el)return;
-  el.addEventListener('click',function(){
-    var cmd=el.textContent;
-    navigator.clipboard.writeText(cmd).then(function(){
-      el.classList.add('copied');el.textContent='已复制 ✓';
-      setTimeout(function(){el.textContent=cmd;el.classList.remove('copied')},1400);
-    }).catch(function(){});
+  document.querySelectorAll('code.chip[data-copy]').forEach(function(el){
+    el.addEventListener('click',function(){
+      var cmd=el.textContent;
+      navigator.clipboard.writeText(cmd).then(function(){
+        el.classList.add('copied');el.textContent='已复制 ✓';
+        setTimeout(function(){el.textContent=cmd;el.classList.remove('copied')},1400);
+      }).catch(function(){});
+    });
   });
 })();
 // latest version chip

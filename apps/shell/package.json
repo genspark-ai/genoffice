@@ -1,7 +1,7 @@
 {
   "name": "@onedesk/shell",
   "productName": "OneDesk",
-  "version": "0.14.626",
+  "version": "0.14.627",
   "license": "Apache-2.0",
   "homepage": "https://onedesk.jiulu.ltd",
   "private": true,

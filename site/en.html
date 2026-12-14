@@ -329,7 +329,7 @@ footer{border-top:1px solid var(--hairline);padding:56px 0 64px;color:var(--ink-
         <ul>
           <li><a class="dl-a" href="/releases/latest">Apple Silicon · .dmg</a></li>
           <li><a class="dl-a" href="/releases/latest">Intel · .dmg</a></li>
-          <li><code class="chip" id="brew-cmd" title="Click to copy">brew install --cask futuremeng/onedesk/onedesk</code></li>
+          <li><code class="chip" id="brew-cmd" data-copy title="Click to copy">brew install --cask futuremeng/onedesk/onedesk</code></li>
         </ul>
       </div>
       <div class="dl reveal">
@@ -353,6 +353,21 @@ footer{border-top:1px solid var(--hairline);padding:56px 0 64px;color:var(--ink-
     <p class="dl-note">Downloads open the GitHub release page and pick a build that matches your machine.
     In mainland China, use the <a href="https://atomgit.com/futuremeng/OneDesk/releases">AtomGit mirror</a>
     for the same builds. OneDesk is free and open source — no account, no telemetry by default.</p>
+
+    <div class="dl reveal" style="margin-top:32px">
+      <h3>CLI &amp; agents</h3>
+      <p class="os">One command installs the app and the CLI — built for coding agents, no browser needed. The script reads the AtomGit rolling feed by default; the GitHub URL serves the same:</p>
+      <ul>
+        <li><code class="chip" data-copy title="Click to copy">curl -fsSL https://atomgit.com/futuremeng/OneDesk/releases/download/latest/install.sh | sh</code></li>
+        <li><code class="chip" data-copy title="Click to copy">curl -fsSL https://github.com/futuremeng/OneDesk/releases/download/latest/install.sh | sh</code></li>
+      </ul>
+      <p class="os" style="margin-top:14px">The <code class="chip">onedesk</code> command then ships with the app and takes <code class="chip">--json</code> everywhere: <code>onedesk install</code> self-installs / upgrades (<code>--check</code> only reports the plan), <code>onedesk doctor</code> self-checks the whole chain.</p>
+      <p class="os" style="margin-top:14px">AI settings in one non-interactive write — a JSON fragment deep-merged into the app's settings (unknown keys survive, secrets masked). Minimal shape: a custom endpoint with baseUrl, apiKey and model:</p>
+      <ul>
+        <li><code class="chip" data-copy title="Click to copy">{"provider":"custom","customEndpoints":[{"id":"work","baseUrl":"https://relay.example/v1","apiKey":"sk-…","model":"deepseek-v3"}],"customEndpoint":"work"}</code></li>
+        <li><code class="chip" data-copy title="Click to copy">onedesk config apply settings.json</code></li>
+      </ul>
+    </div>
   </div>
 </section>
 
@@ -386,7 +401,7 @@ footer{border-top:1px solid var(--hairline);padding:56px 0 64px;color:var(--ink-
     </div>
     <div class="f-legal">
       <p>OneDesk is licensed under the <a href="https://github.com/futuremeng/OneDesk/blob/main/LICENSE">Apache License 2.0</a>.
-      As an independent fork of <a href="https://github.com/genspark-ai/genoffice">GenOffice</a, OneDesk keeps the upstream
+      As an independent fork of <a href="https://github.com/genspark-ai/genoffice">GenOffice</a>, OneDesk keeps the upstream
       licensing boundary: the <code>ee/</code> directory remains under the original
       <a href="https://github.com/futuremeng/OneDesk/blob/main/ee/LICENSE">OneDesk Enterprise License</a>.
       GenOffice and Genspark are trademarks of Mainfunc, Inc.; OneDesk uses its own branding and is not affiliated with Mainfunc, Inc.</p>
@@ -405,15 +420,16 @@ footer{border-top:1px solid var(--hairline);padding:56px 0 64px;color:var(--ink-
   else if(/Macintosh|Mac OS X/.test(ua))el.textContent='Download for macOS';
   else if(/Linux/.test(ua))el.textContent='Download for Linux';
 })();
-// brew command: click to copy
+// command chips: click to copy
 (function(){
-  var el=document.getElementById('brew-cmd');if(!el)return;
-  el.addEventListener('click',function(){
-    var cmd=el.textContent;
-    navigator.clipboard.writeText(cmd).then(function(){
-      el.classList.add('copied');el.textContent='Copied ✓';
-      setTimeout(function(){el.textContent=cmd;el.classList.remove('copied')},1400);
-    }).catch(function(){});
+  document.querySelectorAll('code.chip[data-copy]').forEach(function(el){
+    el.addEventListener('click',function(){
+      var cmd=el.textContent;
+      navigator.clipboard.writeText(cmd).then(function(){
+        el.classList.add('copied');el.textContent='Copied ✓';
+        setTimeout(function(){el.textContent=cmd;el.classList.remove('copied')},1400);
+      }).catch(function(){});
+    });
   });
 })();
 // latest version chip

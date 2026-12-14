@@ -299,8 +299,8 @@ if (channelFiles.length > 0) {
   // release created with latest status demotes the feed to none, which made
   // `download/latest/latest-mac.yml` 404 even while the feed was the sole
   // holder of the name (observed 2026-12-14). The update endpoint is
-  // PATCH /repos/{owner}/{repo}/releases/{tag} (the OpenAPI "更新仓库
-  // Release" route); /releases/tags/{tag} is the lookup route and answers
+  // PATCH /repos/{owner}/{repo}/releases/{tag} (the OpenAPI "update a
+  // repository release" route); /releases/tags/{tag} is the lookup route and answers
   // 405 to PATCH (observed 2026-12-14: the first attempt patched the wrong
   // path). The spec marks `name` and `body` REQUIRED on the update body, so
   // echo the feed release's existing values back; a freshly created feed
@@ -320,9 +320,7 @@ if (channelFiles.length > 0) {
       },
     )
     if (!(patched.status >= 200 && patched.status < 300)) {
-      die(
-        `feed release status patch failed: HTTP ${patched.status} ${patched.text.slice(0, 500)}`,
-      )
+      die(`feed release status patch failed: HTTP ${patched.status} ${patched.text.slice(0, 500)}`)
     }
   }
   console.log(`update feed ready: ${WEB}/${owner}/${repo}/releases/download/${feedTag}/`)
