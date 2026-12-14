@@ -230,10 +230,14 @@ if (channelFiles.length > 0) {
   const foundFeed = await api(
     `/repos/${owner}/${repo}/releases/tags/${encodeURIComponent(feedTag)}`,
   )
+  // whether the status-restoring patch below has anything to patch: a fresh
+  // creation already carries release_status latest, only an existing release
+  // can have been demoted by a newer one
+  const existed = foundFeed.status === 200 && Boolean(foundFeed.json?.tag_name)
   // channel-file names left on the feed after the deletion pass; the upload
   // loop warns and skips a name still present rather than duplicating it
   const keep = new Set()
-  if (foundFeed.status === 200 && foundFeed.json?.tag_name) {
+  if (existed) {
     const replaceNames = new Set(channelNames)
     for (const name of (foundFeed.json.assets || []).map((a) => a.name)) keep.add(name)
     for (const asset of foundFeed.json.assets || []) {
@@ -291,22 +295,35 @@ if (channelFiles.length > 0) {
     fs.rmSync(tmpDir, { recursive: true, force: true })
   }
   // Restore `release_status: latest` on the feed release. Only latest-status
-  // releases participate in /releases/download resolution (named tag first,
-  // then newest) — and any newer release created with latest status demotes
-  // the feed to none, which made `download/latest/latest-mac.yml` 404 even
-  // while the feed was the sole holder of the name (observed 2026-12-14).
-  // PATCH-by-tag is the one status-setting route on an existing release.
-  const patched = await api(
-    `/repos/${owner}/${repo}/releases/tags/${encodeURIComponent(feedTag)}` +
-      `?access_token=${encodeURIComponent(token)}`,
-    {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ release_status: 'latest' }),
-    },
-  )
-  if (!(patched.status >= 200 && patched.status < 300)) {
-    die(`feed release status patch failed: HTTP ${patched.status} ${patched.text.slice(0, 500)}`)
+  // releases participate in /releases/download resolution — and any newer
+  // release created with latest status demotes the feed to none, which made
+  // `download/latest/latest-mac.yml` 404 even while the feed was the sole
+  // holder of the name (observed 2026-12-14). The update endpoint is
+  // PATCH /repos/{owner}/{repo}/releases/{tag} (the OpenAPI "更新仓库
+  // Release" route); /releases/tags/{tag} is the lookup route and answers
+  // 405 to PATCH (observed 2026-12-14: the first attempt patched the wrong
+  // path). The spec marks `name` and `body` REQUIRED on the update body, so
+  // echo the feed release's existing values back; a freshly created feed
+  // already carries latest status and needs no patch.
+  if (existed) {
+    const feedName = foundFeed.json?.name || 'OneDesk 更新通道（滚动）'
+    const feedBody =
+      foundFeed.json?.body ||
+      'electron-updater 滚动更新通道：每个版本发布时替换其中的 latest*.yml，指向最新版本的安装文件。普通下载请用带版本号的发行版。'
+    const patched = await api(
+      `/repos/${owner}/${repo}/releases/${encodeURIComponent(feedTag)}` +
+        `?access_token=${encodeURIComponent(token)}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: feedName, body: feedBody, release_status: 'latest' }),
+      },
+    )
+    if (!(patched.status >= 200 && patched.status < 300)) {
+      die(
+        `feed release status patch failed: HTTP ${patched.status} ${patched.text.slice(0, 500)}`,
+      )
+    }
   }
   console.log(`update feed ready: ${WEB}/${owner}/${repo}/releases/download/${feedTag}/`)
 }
