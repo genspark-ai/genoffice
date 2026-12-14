@@ -142,7 +142,7 @@ for (const mode of [
         expect(await recoveryFiles()).toHaveLength(0)
         return
       }
-      let boundary: { text: string; expected: string } | undefined
+      let boundary: { index: number; text: string; expected: string } | undefined
       if (testBoundary) {
         await page.getByRole('button', { name: 'Web Layout' }).click()
         await expect(page.locator('[data-model-viewport]')).toHaveCount(0)
@@ -155,6 +155,7 @@ for (const mode of [
           const { $head } = (window as DocsWindow).__aidocs.editor.state.selection
           const paragraph = $head.parent.textContent
           return {
+            index: $head.index(0),
             text: paragraph,
             expected:
               paragraph.slice(0, $head.parentOffset) + text + paragraph.slice($head.parentOffset),
@@ -178,11 +179,23 @@ for (const mode of [
       }
       if (mode === 'queued boundary input without a crash') {
         await page.evaluate(() => (window as DocsWindow).__resumeOpeningParse())
-        await expect
-          .poll(() =>
-            page.evaluate(() => (window as DocsWindow).__aidocs.editor.state.doc.textContent),
-          )
-          .toContain(boundary!.expected)
+        // Web Layout mounts the full native document when the held tail arrives.
+        // Wait for that commit before checking the exact paragraph that owned the input.
+        await page.waitForFunction(
+          () => performance.getEntriesByName('open-v2:hydrate:attached').length === 1,
+          null,
+          { timeout: 45_000 },
+        )
+        const completed = await page.evaluate((index) => {
+          const host = window as DocsWindow
+          const doc = host.__aidocs.editor.state.doc
+          return {
+            parsed: host.__openingParseComplete,
+            paragraph: doc.child(index).textContent,
+            tail: doc.textContent.endsWith('FVP1-FINAL'),
+          }
+        }, boundary!.index)
+        expect(completed).toEqual({ parsed: true, paragraph: boundary!.expected, tail: true })
         expect((await readFile(file)).equals(originalBytes)).toBe(true)
         return
       }

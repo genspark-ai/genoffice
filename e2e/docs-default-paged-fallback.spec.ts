@@ -300,18 +300,23 @@ test('staged import completes when the opening blocks do not fill one page', asy
       file,
     )
     const page = await waitForPageWithUrl(launched.app, '://docs/')
+    // An underfilled opening has no page to paint. Its tail must still commit
+    // so the compositor can produce the first page from authoritative content.
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const host = window as DocsWindow
+          return {
+            parsed: host.__openingParseComplete,
+            hydrated: performance.getEntriesByName('open-v2:hydrate:attached').length,
+            tail: host.__aidocs?.editor.state.doc.textContent.endsWith('FVP1-FINAL'),
+          }
+        }),
+      )
+      .toEqual({ parsed: true, hydrated: 1, tail: true })
     await expect(
       page.locator('.editor-scroll .ProseMirror').getByText('FVP1-EDIT-START', { exact: false }),
-    ).toBeVisible({ timeout: 10_000 })
-    const landmarks = await page.evaluate(() => {
-      const host = window as DocsWindow
-      return {
-        parsed: host.__openingParseComplete,
-        hydrated: performance.getEntriesByName('open-v2:hydrate:attached').length,
-        tail: host.__aidocs.editor.state.doc.textContent.includes('FVP1-FINAL'),
-      }
-    })
-    expect(landmarks).toEqual({ parsed: true, hydrated: 1, tail: true })
+    ).toBeVisible({ timeout: 45_000 })
   } finally {
     await closeAndSaveVideo(launched, 'docs-compact-opening')
     await rm(dir, { recursive: true, force: true })

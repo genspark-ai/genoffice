@@ -29,16 +29,12 @@ test.describe('sheets: filter criteria survive save and reopen', () => {
     let savedPath = ''
     try {
       const { app, page } = launched
-      await app.evaluate(({ app: electronApp }, dir) => {
-        electronApp.setPath('documents', dir)
-      }, scratch)
-      const saveDir = join(scratch, 'GenOffice')
       // the workbook has no file yet: Save answers the Save As picker (genoffice#1036)
       await app.evaluate(
         ({ dialog }, target) => {
           dialog.showSaveDialog = async () => ({ canceled: false, filePath: target })
         },
-        join(saveDir, 'filtered.xlsx'),
+        join(scratch, 'filtered.xlsx'),
       )
 
       await expect(page.locator('.quick-card').nth(1)).toContainText('AI Sheets')
@@ -87,9 +83,9 @@ test.describe('sheets: filter criteria survive save and reopen', () => {
       })
 
       await expect(async () => {
-        const files = (await readdir(saveDir)).filter((f) => f.endsWith('.xlsx'))
+        const files = (await readdir(scratch)).filter((f) => f.endsWith('.xlsx'))
         expect(files).toHaveLength(1)
-        savedPath = join(saveDir, files[0])
+        savedPath = join(scratch, files[0])
         const xml = execSync(`unzip -p "${savedPath}" xl/worksheets/sheet1.xml`).toString()
         expect(xml).toContain('<autoFilter ref="A1:B5">')
         expect(xml).toContain('<filterColumn colId="1"><filters><filter val="keep"/></filters>')
