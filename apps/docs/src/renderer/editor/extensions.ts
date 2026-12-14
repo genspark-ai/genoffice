@@ -367,6 +367,8 @@ const FLOAT_TABLE_CTX = RUN_PICTURE_CTX
 
 const anchorAttrs = {
   docxIndex: { default: null as number | null },
+  /** Anchor generation paired with parsed.blocks; stale epochs are regenerated rather than matched by index. */
+  docxEpoch: { default: null as number | null, rendered: false },
   /** JSON of the table-style paragraph properties (convert.ts tableStyleParaAttr); display only */
   tblPara: { default: null as string | null },
   styleId: { default: null as string | null },
@@ -3699,6 +3701,7 @@ export const DocTable = Node.create({
   addAttributes() {
     return {
       docxIndex: { default: null as number | null },
+      docxEpoch: { default: null as number | null, rendered: false },
       // table-layout: allow — attribute declaration
       colWidthsPct: { default: null as number[] | null },
       widthPx: { default: null as number | null },
@@ -4534,6 +4537,7 @@ export const DocProtected = Node.create({
   addAttributes() {
     return {
       docxIndex: { default: null as number | null },
+      docxEpoch: { default: null as number | null, rendered: false },
       blockRevision: { default: null as Record<string, string> | null },
       /** JSON record of a section-break paragraph's tracked w:sectPrChange */
       sectPrChange: { default: null as string | null },

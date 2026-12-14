@@ -15,7 +15,7 @@ import {
 import type { Editor } from '@tiptap/core'
 import { GapCursor } from '@tiptap/pm/gapcursor'
 import { history } from '@tiptap/pm/history'
-import type { ResolvedPos } from '@tiptap/pm/model'
+import type { Node as ProseMirrorNode, ResolvedPos } from '@tiptap/pm/model'
 import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state'
 import { suggestFileName } from '@genoffice/ui'
 import { modelTextOf, type RedactableNode } from './ai/redact-view'
@@ -118,12 +118,21 @@ import { refreshGroupBoxes } from './editor/object-group'
 import { hasWaitingPageField, settleFieldResults, type PageSource } from './editor/field-results'
 import { forgetEditPlaces } from './editor/word-keys'
 import {
+  allocateAnchorEpoch,
+  anchorEpochOf,
   blocksToPmDoc,
   keepGroupMembersApart,
   pmDocOptions,
   pmDocToSavePlan,
+  setAnchorEpoch,
+  stampAnchorEpoch,
   type PmNode,
 } from './editor/convert'
+import {
+  droppedProtectedAnchor,
+  planAnchorRebase,
+  type AnchorRebaseOp,
+} from './editor/anchor-rebase'
 import { TABLE_TRAILING_SKIP, setLazyMediaHashes } from './editor/extensions'
 import { setStaticAsciiResolver } from './editor/protected-render'
 import { FORMAT_MARKS, serializeMarks } from './editor/caret-marks'
@@ -394,8 +403,11 @@ export interface FileActionContext {
   promptDocxPassword: (info: { path: string; name: string; template?: boolean }) => void
 }
 
-/** Drop the undo stack: undo across an open/reparse boundary resurrects stale
- *  docxIndex anchors (corrupting the next save) or the previous document. */
+/**
+ * Drop the undo stack: undo across an open/reload boundary or after deleting a
+ * non-regenerable protected block would resurrect the wrong document or a
+ * hollow anchor. Normal saves protect history via `docxEpoch` + in-place rebase.
+ */
 /**
  * Comments with no anchor anywhere in the body (no marked run, no range
  * markers, no reference in any block's XML) have neither a click target nor a
@@ -447,6 +459,24 @@ function resetEditorHistory(editor: Editor): void {
   if (!plugin) return
   editor.unregisterPlugin('history')
   editor.registerPlugin(history((plugin.spec as { config?: object }).config))
+}
+
+function applyAnchorRebase(editor: Editor, ops: readonly AnchorRebaseOp[]): void {
+  if (ops.length === 0) return
+  const tr = editor.state.tr
+    .setMeta('addToHistory', false)
+    .setMeta(TRACK_IGNORE, true)
+    .setMeta(HEADING_COLLAPSE_KEEP, true)
+    .setMeta(PERM_REGIONS_LOAD, true)
+    .setMeta(SECTION_GUARD_PASS, true)
+  for (const op of ops) {
+    tr.setNodeAttribute(op.pos, op.key, op.value)
+  }
+  // AttrStep sets docChanged, which would otherwise clear storedMarks (genoffice#2004).
+  if (editor.state.storedMarks !== null) {
+    tr.setStoredMarks(editor.state.storedMarks)
+  }
+  editor.view.dispatch(tr)
 }
 
 /**
@@ -1228,7 +1258,11 @@ async function buildDoc(
   }
   const live = editor.getJSON() as PmNode
   const pmJson = pmOverride ? pmOverride(live) : live
-  const plan = pmDocToSavePlan(pmJson, ctx.shownBlocks?.() ?? doc.parsed.blocks)
+  const plan = pmDocToSavePlan(
+    pmJson,
+    ctx.shownBlocks?.() ?? doc.parsed.blocks,
+    anchorEpochOf(doc.parsed.blocks),
+  )
   // chart data edits patch the chart's own zip part, not the body XML
   const partXml: Record<string, string> = {}
   const partBinary: Record<string, string> = {}
@@ -1888,17 +1922,48 @@ async function saveOnce(
     editor.storage.listNumbering.docDefaults = reparsed.docDefaults
     editor.storage.listNumbering.defs = reparsed.numbering
     applyDocLayoutSettings(editor, reparsed)
-    const rebasedPm = keepGroupMembersApart(
+    const previousEpoch = anchorEpochOf(doc.parsed.blocks)
+    const droppedProtected = droppedProtectedAnchor(
+      doc.parsed.blocks,
+      editor.state.doc,
+      previousEpoch,
+    )
+    const rebasedRaw = keepGroupMembersApart(
       editor.getJSON() as PmNode,
-      blocksToPmDoc(reparsed.blocks, readSections(reparsed), pmDocOptions(reparsed)),
+      blocksToPmDoc(reparsed.blocks, readSections(reparsed), {
+        ...pmDocOptions(reparsed),
+        anchorEpoch: previousEpoch,
+      }),
     )
     let unchanged = false
+    let rebasedNode: ProseMirrorNode | null = null
     try {
-      unchanged = editor.state.doc.eq(editor.schema.nodeFromJSON(rebasedPm))
+      rebasedNode = editor.schema.nodeFromJSON(rebasedRaw)
+      unchanged = editor.state.doc.eq(rebasedNode)
     } catch {
       /* unrepresentable → rewrite */
     }
-    // Equal doc: skip the rewrite so undo history, caret and scroll survive.
+    let rebasedPm = rebasedRaw
+    if (droppedProtected) {
+      unchanged = false
+      if (previousEpoch !== null) setAnchorEpoch(reparsed.blocks, previousEpoch)
+    } else if (unchanged) {
+      if (previousEpoch !== null) setAnchorEpoch(reparsed.blocks, previousEpoch)
+    } else if (rebasedNode) {
+      const nextEpoch = allocateAnchorEpoch(reparsed.blocks)
+      const rebasedWithEpoch = stampAnchorEpoch(rebasedRaw, nextEpoch)
+      const rebasedEpochNode = editor.schema.nodeFromJSON(rebasedWithEpoch)
+      const anchorOps = planAnchorRebase(editor.state.doc, rebasedEpochNode)
+      if (anchorOps) {
+        applyAnchorRebase(editor, anchorOps)
+        rebasedPm = rebasedWithEpoch
+        unchanged = true
+      } else {
+        rebasedPm = rebasedWithEpoch
+      }
+    }
+    // Equal doc (or in-place anchor rebase): skip the full rewrite so undo history, caret,
+    // table CellSelection, storedMarks and scroll survive.
     if (!unchanged) {
       // The caret's marks — the ribbon's font/size live here as storedMarks and
       // apply to whatever is typed next. setContent replaces the doc, so they
@@ -1961,7 +2026,7 @@ async function saveOnce(
     )
     ctx.setFooterDirty(false)
     ctx.setHfVariants(hfVariantsFromParsed(reparsed))
-    // an equal doc kept its undo history: undoing a comment delete still needs the parked card
+    // an equal doc or in-place rebase kept its undo history: undoing a comment delete still needs the parked card
     resetCrossDocEditState(ctx, unchanged)
     ctx.setHfVariantsDirty([])
     ctx.setTitlePg(reparsed.titlePg ?? false)
