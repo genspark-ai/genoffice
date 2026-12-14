@@ -42,8 +42,8 @@ export function edgePoint(box: Box, toward: Point): Point {
 
 /**
  * A line through the points as the board keeps one. A head only at its start turns the line
- * round, since the board draws a lone head at the end. A bent line that is not an elbow
- * keeps its bends and lets go of its objects: one held at both ends is drawn straight.
+ * round, since the board draws a lone head at the end, and its ports with it. A line held by
+ * its objects keeps them, bent or not: a straight one keeps its inner points as bends.
  */
 export function lineThrough(
   line: ArrowShape,
@@ -55,15 +55,18 @@ export function lineThrough(
     x: clampNumber(point.x, -REACH, REACH),
     y: clampNumber(point.y, -REACH, REACH),
   }))
-  const { from, to, ends: _, ...rest } = line
-  const held = points.length === 2 || line.route === 'elbow' || line.route === 'curved'
+  const { from, to, fromAt, toAt, ends: _, ...rest } = line
   const first = back ? to : from
   const last = back ? from : to
+  const firstAt = back ? toAt : fromAt
+  const lastAt = back ? fromAt : toAt
   return arrowThrough(
     {
       ...rest,
-      ...(held && first ? { from: first } : {}),
-      ...(held && last ? { to: last } : {}),
+      ...(first ? { from: first } : {}),
+      ...(last ? { to: last } : {}),
+      ...(first && firstAt ? { fromAt: firstAt } : {}),
+      ...(last && lastAt ? { toAt: lastAt } : {}),
       ...(heads.start && heads.end ? { ends: 'both' } : {}),
       ...(!heads.start && !heads.end ? { ends: 'none' } : {}),
     },

@@ -2374,7 +2374,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
             style={
               editor.type === 'arrow'
                 ? (() => {
-                    const at = midpoint(editor.points)
+                    const at = midpoint(editor.points, editor.labelAt)
                     const width = Math.max(120, 170 * camera.zoom)
                     // a size the label carries is kept as is, so the words do not move
                     const size = editor.fontSize
@@ -2384,6 +2384,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
                       editor.label ?? '',
                       editor.fontSize ?? 14,
                       editor.bold,
+                      editor.nowrap,
                     )
                     const height = Math.max(34, 34 * camera.zoom, lines * size * 1.35 + 18)
                     return {
