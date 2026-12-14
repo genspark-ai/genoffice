@@ -93,14 +93,14 @@ function fixture(isEditable = true, plugins: Plugin[] = [], withOwner = false) {
         style: 'border-left:2px solid; border-top:3px solid',
       }),
     ],
-    nodeViews: () => ({
+    nodeViews: {
       docInlineImage(node, view) {
         const dom = view.dom.ownerDocument.createElement('img')
         dom.alt = node.attrs.name
         dom.dataset.view = 'image'
         return { dom }
       },
-    }),
+    },
   })
   mounted.push(surface)
   return {
@@ -396,6 +396,22 @@ describe('model-backed editing surface', () => {
     const native = document.getSelection()!
     expect(view.posAtDOM(native.anchorNode!, native.anchorOffset)).toBe(7)
     expect(view.posAtDOM(native.focusNode!, native.focusOffset)).toBe(6)
+  })
+
+  it('keeps mounted node views when the same content is published on new paper geometry', () => {
+    const { surface } = fixture()
+    const content = (top: number) => placed([{ from: 10, to: 15, box: box(30, top) }])
+    expect(
+      surface.publish({ publication: 1, revision: 0, sequence: 1, content: content(400) }),
+    ).toBe('applied')
+    const image = surface.view!.dom.querySelector('img[data-view="image"]')!
+    expect(image.alt).toBe('one')
+
+    expect(
+      surface.publish({ publication: 2, revision: 0, sequence: 2, content: content(440) }),
+    ).toBe('applied')
+    expect(surface.view!.dom.querySelector('img[data-view="image"]')).toBe(image)
+    expect(image.parentElement?.style.top).toBe('440px')
   })
 
   it('writes edits through to the current source and ignores old revisions and older geometry', () => {

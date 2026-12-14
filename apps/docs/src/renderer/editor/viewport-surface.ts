@@ -91,7 +91,7 @@ export interface ViewportSurfaceOptions {
     EditorProps,
     'clipboardTextParser' | 'handlePaste' | 'transformPasted' | 'transformPastedHTML'
   > & { beforePaste?: NonNullable<EditorProps['handleDOMEvents']>['paste'] }
-  nodeViews?: (source: EditorState) => EditorProps['nodeViews']
+  nodeViews?: EditorProps['nodeViews']
   tableHandles?: { container: HTMLElement; startMove(position: number): (() => void) | undefined }
   /** Decorations use viewport-local positions. */
   decorations?: (source: EditorState, editing: EditingViewport) => readonly Decoration[]
@@ -1309,7 +1309,7 @@ export function createViewportSurface(
       // selectionchange during that drag must preserve the model rectangle.
       createSelectionBetween: (local: EditorView) =>
         tableEditingKey.getState(options.readSource().state) != null ? local.state.selection : null,
-      nodeViews: options.nodeViews?.(source.state),
+      nodeViews: options.nodeViews,
       handleKeyDown,
       handleTextInput: (_view: EditorView, from: number, to: number, text: string) => {
         const owner = options.ownerEditor

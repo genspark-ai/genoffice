@@ -11,7 +11,7 @@ import { BlockIndex } from './pagination-index'
 import { outerTableRows, retainNativeTableLines, type DomLineRect } from './pagination-lines'
 import { noteRefOffsets } from './pagination-measure'
 import type { measureModelFlow, ModelFlowSource } from './pagination-model'
-import { captureModelBlockPaint } from './editor/model-paint-facts'
+import { captureModelBlockPaint, type ModelBlockPaint } from './editor/model-paint-facts'
 import type { BlockBox, RowFillPatch } from './pagination-types'
 import { canRetainMeasurement, rebaseBlockPaint } from './pagination-measurement-records'
 import { layoutTableTracks } from './pagination-table-tracks'
@@ -135,6 +135,7 @@ export interface RowFillLayout {
   document: PmNode
   blocks: readonly BlockBox[]
   rowFills: ModelRowFills
+  paint?: ReadonlyMap<number, ModelBlockPaint>
 }
 
 function sameMeasuredFills(a?: readonly ModelRowFill[], b?: readonly ModelRowFill[]): boolean {
@@ -290,6 +291,11 @@ export async function remeasureModelRowFillTables(
         if (Math.abs(tableLineHeight(updated) - saved.tableLines.textHeight) < 0.01) {
           // Reuse only local DOM geometry. Flow positions below are translated,
           // and the pagination solver still recomputes cuts for this revision.
+          if (source.paint) {
+            const paint = previousLayout.paint?.get(pos)
+            if (paint) source.paint.set(pos, paint)
+            else source.paint.delete(pos)
+          }
           updates.set(pos, { ...updated, tableLines: saved.tableLines })
           continue
         }

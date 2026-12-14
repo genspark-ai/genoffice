@@ -212,6 +212,7 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
       return {
         doc,
         signal,
+        tableTracks: true,
         plans,
         metaOf: (idx) => meta.get(idx),
         marginTopPx: begin.marginTopPx,

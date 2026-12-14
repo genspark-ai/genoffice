@@ -2,6 +2,7 @@ import type { Node as PmNode } from '@tiptap/pm/model'
 import type { Command, EditorState, Transaction } from '@tiptap/pm/state'
 import { AttrStep } from '@tiptap/pm/transform'
 import { TableMap, isInTable, selectedRect } from '@tiptap/pm/tables'
+import { sameLayoutValue } from '../pagination-value'
 
 export const MIN_TABLE_COLUMN_PX = 40
 
@@ -269,4 +270,44 @@ export function setTableGridAtCell(cellPos: number, widths: number[]): Command {
 /** Drag commits, undo and redo all carry the grid attribute step. */
 export function changesTableGrid(tr: Transaction): boolean {
   return tr.steps.some((step) => step instanceof AttrStep && step.attr === 'colWidthsPct')
+}
+
+const tableGridFields = new Set([
+  'colWidthsPct',
+  'widthPx',
+  'widthPct',
+  'tblAutoFit',
+  'tblAutoFitEdited',
+])
+const cellGridFields = new Set(['colwidth'])
+function sameAttrsApartFrom(left: PmNode, right: PmNode, fields: ReadonlySet<string>) {
+  return Object.keys(left.attrs).every(
+    (name) => fields.has(name) || sameLayoutValue(left.attrs[name], right.attrs[name]),
+  )
+}
+
+/** Column sizing changes one whole native table, not its rows, spans or cell content. */
+export function onlyTableGridChanged(before: PmNode, after: PmNode) {
+  if (
+    before.type !== after.type ||
+    before.type.spec.tableRole !== 'table' ||
+    before.childCount !== after.childCount ||
+    !sameAttrsApartFrom(before, after, tableGridFields)
+  )
+    return false
+  return before.content.content.every((row, index) => {
+    const next = after.child(index)
+    return (
+      row.sameMarkup(next) &&
+      row.childCount === next.childCount &&
+      row.content.content.every((cell, i) => {
+        const updated = next.child(i)
+        return (
+          cell.type === updated.type &&
+          sameAttrsApartFrom(cell, updated, cellGridFields) &&
+          cell.content.eq(updated.content)
+        )
+      })
+    )
+  })
 }

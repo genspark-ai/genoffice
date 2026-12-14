@@ -69,6 +69,7 @@ export async function paginateModelDocument(
   progress?: { opening?: boolean; retainPaint?: boolean },
 ) {
   if (hasLineNumbering(settings.sections)) source = { ...source, lineNumbers: true }
+  if (progress?.retainPaint) source = { ...source, paint: new Map() }
   const canRetain = reuse && !source.rowFills?.size
   const edit =
     canRetain && reuse.previous ? await remeasureModelEdit(source, reuse.previous) : undefined
@@ -95,7 +96,12 @@ export async function paginateModelDocument(
     const rowFills = new Map(
       Array.from(layout.rowFills, ([pos, fills]) => [position(pos), fills] as const),
     )
-    reuse.remember({ document: source.doc, flow: edit.flow, independentTableFills: true })
+    reuse.remember({
+      document: source.doc,
+      flow: edit.flow,
+      paint: source.paint,
+      independentTableFills: true,
+    })
     return {
       ...layout,
       document: source.doc,
@@ -106,7 +112,6 @@ export async function paginateModelDocument(
       out: { ...layout.out, lineRequests, fillMs: 0, sliceRunMs: 0 },
     }
   }
-  if (!edit && progress?.retainPaint) source = { ...source, paint: new Map() }
   const natural =
     edit?.flow ??
     (await measureModelFlow(
@@ -146,7 +151,7 @@ export async function paginateModelDocument(
       ? reuse.completed
       : undefined
   const layout = await settleModelFlow(
-    source,
+    source.paint ? { ...source, paint: new Map(source.paint) } : source,
     settings,
     flow,
     false,
@@ -160,6 +165,7 @@ export async function paginateModelDocument(
     reuse.remember({
       document: source.doc,
       flow: natural,
+      paint: source.paint,
       ...(independentTableFills && { independentTableFills: true }),
     })
   return layout

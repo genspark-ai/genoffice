@@ -1,4 +1,7 @@
 import type { Node as PmNode } from '@tiptap/pm/model'
+import { onlyTableGridChanged } from './editor/table-sizing'
+import type { ModelBlockPaint } from './editor/model-paint-facts'
+import { rebaseBlockPaint } from './pagination-measurement-records'
 import { measureModelFlow, type ModelFlowSource } from './pagination-model'
 import type { BlockBox } from './pagination-types'
 import { sameLayoutValue } from './pagination-value'
@@ -11,6 +14,7 @@ type Geometry = Awaited<ReturnType<typeof measureModelFlow>>
 export interface ModelLayoutSeed {
   document: PmNode
   flow: Geometry
+  paint?: ReadonlyMap<number, ModelBlockPaint>
   /** All row fills were measured on independent tables with translated neighbors. */
   independentTableFills?: true
 }
@@ -45,46 +49,6 @@ export function sameLocalFlowInputs(previous: LocalFlowInputs, current: LocalFlo
       return false
   }
   return true
-}
-
-const tableGridFields = new Set([
-  'colWidthsPct',
-  'widthPx',
-  'widthPct',
-  'tblAutoFit',
-  'tblAutoFitEdited',
-])
-const cellGridFields = new Set(['colwidth'])
-function sameAttrsApartFrom(left: PmNode, right: PmNode, fields: ReadonlySet<string>) {
-  return Object.keys(left.attrs).every(
-    (name) => fields.has(name) || sameLayoutValue(left.attrs[name], right.attrs[name]),
-  )
-}
-
-/** Column sizing changes one whole native table, not its rows, spans or cell content. */
-export function onlyTableGridChanged(before: PmNode, after: PmNode) {
-  if (
-    before.type !== after.type ||
-    before.type.spec.tableRole !== 'table' ||
-    before.childCount !== after.childCount ||
-    !sameAttrsApartFrom(before, after, tableGridFields)
-  )
-    return false
-  return before.content.content.every((row, index) => {
-    const next = after.child(index)
-    return (
-      row.sameMarkup(next) &&
-      row.childCount === next.childCount &&
-      row.content.content.every((cell, i) => {
-        const updated = next.child(i)
-        return (
-          cell.type === updated.type &&
-          sameAttrsApartFrom(cell, updated, cellGridFields) &&
-          cell.content.eq(updated.content)
-        )
-      })
-    )
-  })
 }
 
 function textOnly(node: PmNode) {
@@ -146,10 +110,12 @@ export async function remeasureModelEdit(source: ModelFlowSource, seed: ModelLay
     seed.flow.floats.some((f) => f.sourcePos >= from && f.sourcePos < to - sizeDelta)
   )
     return
+  const paint = source.paint && new Map<number, ModelBlockPaint>()
   const sample = await measureModelFlow({
     ...source,
     doc: doc.cut(from, to),
     records: undefined,
+    paint,
     window: {
       render: (a, b) => source.window.render(first + a, first + b),
       destroy: () => source.window.destroy(),
@@ -237,6 +203,14 @@ export async function remeasureModelEdit(source: ModelFlowSource, seed: ModelLay
     before.childCount === after.childCount &&
     before.content.content.every((run, i) => run.sameMarkup(after.child(i))) &&
     sameLayoutValue(original, { ...edited, top: original.top })
+  if (source.paint && paint) {
+    for (const [position, facts] of seed.paint ?? []) {
+      if (position < from) source.paint.set(position, facts)
+      else if (position >= to - sizeDelta)
+        source.paint.set(position + sizeDelta, rebaseBlockPaint(facts, sizeDelta))
+    }
+    for (const [position, facts] of paint) source.paint.set(position, facts)
+  }
   return {
     flow: { ...seed.flow, blocks, floats, totalHeight },
     pos,

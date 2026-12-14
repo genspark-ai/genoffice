@@ -184,7 +184,7 @@ import {
   type PmNode as PmJson,
 } from './convert'
 import { inlineMathML } from './equation'
-import { constrainTableWidthAtCell } from './table-sizing'
+import { constrainTableWidthAtCell, onlyTableGridChanged } from './table-sizing'
 import { tableColumnDrag } from './table-column-drag'
 import { tableBorderHover, tableColumnResize } from './table-border-hover'
 import { tableRowDrag } from './table-row-drag'
@@ -3297,7 +3297,38 @@ export const DocTable = Node.create({
         dom,
         contentDOM,
         update: (next) => {
-          if (!next.sameMarkup(current)) return false
+          if (!next.sameMarkup(current)) {
+            if (!onlyTableGridChanged(current, next)) return false
+            const spec = next.type.spec.toDOM!
+            const previous = DOMSerializer.renderSpec(document, spec(current)).dom as HTMLElement
+            const updated = DOMSerializer.renderSpec(document, spec(next)).dom as HTMLElement
+            for (const name of previous.classList)
+              if (!updated.classList.contains(name)) table.classList.remove(name)
+            for (const name of updated.classList)
+              if (!previous.classList.contains(name)) table.classList.add(name)
+            for (const property of new Set([...previous.style, ...updated.style])) {
+              const before = previous.style.getPropertyValue(property)
+              const after = updated.style.getPropertyValue(property)
+              if (before === after) continue
+              // Keep declarations owned by the page decoration. Only update
+              // the table's own grid styles here.
+              if (
+                table.style.getPropertyPriority(property) !==
+                previous.style.getPropertyPriority(property)
+              )
+                continue
+              if (after)
+                table.style.setProperty(
+                  property,
+                  after,
+                  updated.style.getPropertyPriority(property),
+                )
+              else table.style.removeProperty(property)
+            }
+            const grid = updated.querySelector(':scope > colgroup')!
+            const oldGrid = table.querySelector(':scope > colgroup')!
+            if (!grid.isEqualNode(oldGrid)) oldGrid.replaceWith(grid)
+          }
           current = next
           return true
         },

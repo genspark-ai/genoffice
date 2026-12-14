@@ -37,6 +37,8 @@ import {
   type TocGeometry,
 } from './toc-refresh'
 import { locateModelViewportTarget } from './model-viewport-navigation'
+import { COMMIT_GEOMETRY } from './geometry-edit'
+import { isViewportTableGeometryEdit } from './viewport-editing'
 import { installViewportPointerSelection } from './viewport-pointer-selection'
 import { copyViewportTableHeader, type ViewportTableHeaderCopy } from './viewport-table-header'
 import type { LayoutBox } from './viewport-fragments'
@@ -275,6 +277,9 @@ export function startModelViewport(
   initialLayout?: ModelLayoutReservation,
 ) {
   const { host, scroller, owner } = options
+  // Tiptap creates new factories on every read. The owner and its extension
+  // configuration live for this session, so every paper uses the same factories.
+  const nodeViews = owner.editor.extensionManager.nodeViews
   const lifetime = new AbortController()
   const win = host.ownerDocument.defaultView!
   const presentation = (
@@ -557,7 +562,7 @@ export function startModelViewport(
         }
         return 'handled'
       },
-      nodeViews: () => editor.extensionManager.nodeViews,
+      nodeViews,
       attributes: { class: 'tiptap doc-page' },
       clipboard: {
         clipboardTextParser: props.clipboardTextParser,
@@ -809,7 +814,7 @@ export function startModelViewport(
                   dispatch: () => {},
                   requestRange: () => {},
                   editable: () => false,
-                  nodeViews: () => owner.editor.extensionManager.nodeViews,
+                  nodeViews,
                   attributes: { class: 'tiptap doc-page' },
                 })
               }
@@ -936,6 +941,9 @@ export function startModelViewport(
     const selection = (lastSelection = snapshot.state.selection)
     if (accepted?.length)
       for (const [index, mount] of mounts) {
+        // Prepared neighbors cannot accept input. Their next publication
+        // installs the current source when the page becomes visible.
+        if (mount.root.inert) continue
         if (index !== dispatching) mount.surface.reconcile(accepted)
         mount.repeat?.surface?.reconcile(accepted)
         const repeat = mount.repeat
@@ -1186,7 +1194,16 @@ export function startModelViewport(
         if (!signal.aborted && !disposed) options.onError(error)
       }))
     completeLayout = start
-    if (result) editTimer = win.setTimeout(start, 80)
+    const commit = accepted?.some(
+      (tr) => tr.getMeta(COMMIT_GEOMETRY) || isViewportTableGeometryEdit(tr),
+    )
+    if (commit) {
+      // The handle has already collected the complete gesture. Start layout
+      // when the owner's accepted transaction is visible to the layout reader.
+      queueMicrotask(() => {
+        if (!signal.aborted) void start()
+      })
+    } else if (result) editTimer = win.setTimeout(start, 80)
     else void start()
   }
   function reconfigure(next: ModelViewportOptions, force = false) {
