@@ -3306,7 +3306,11 @@ export const DocTable = Node.create({
               if (!updated.classList.contains(name)) table.classList.remove(name)
             for (const name of updated.classList)
               if (!previous.classList.contains(name)) table.classList.add(name)
-            for (const property of new Set([...previous.style, ...updated.style])) {
+            const properties = new Set([
+              ...Array.from(previous.style),
+              ...Array.from(updated.style),
+            ])
+            for (const property of properties) {
               const before = previous.style.getPropertyValue(property)
               const after = updated.style.getPropertyValue(property)
               if (before === after) continue
