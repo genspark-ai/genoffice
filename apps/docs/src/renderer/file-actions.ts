@@ -80,7 +80,7 @@ import {
   resumeStreamingText,
   type HeldText,
 } from './editor/streaming-tail-guard'
-import { docTextLength, docWeight, openingTier, openTierFor, type OpenTier } from './large-document'
+import { docTextLength, docWeight, openingTier, openTierFor } from './large-document'
 import { documentToMarkdown } from './export-markdown'
 import { docStyleCss } from './doc-style-css'
 import { applyDocumentGlobals, configureImportedEditor } from './model-layout-environment'
@@ -178,7 +178,7 @@ function setFileStatus(ctx: FileActionContext, message: LocalizedStatus) {
 export interface FileActionContext {
   beforeDocumentReplace?(prepared?: boolean): Editor | void
   reserveInitialLayout?(): ModelLayoutReservation
-  canPrepareBody?(parsed: ParsedDocFull, tier: OpenTier, sections?: SectionInfo[]): boolean
+  canPrepareBody?(parsed: ParsedDocFull, sections?: SectionInfo[]): boolean
   prepareBody?(input: {
     source: PmNode
     parsed: ParsedDocFull
@@ -730,7 +730,7 @@ export async function loadFile(
       ctx.prepareBody &&
       !preview.protection?.enforced &&
       !preview.writeProtection?.hash &&
-      (ctx.canPrepareBody?.(preview, 'lite', preview.extras.openingSections?.sections) ?? true)
+      (ctx.canPrepareBody?.(preview, preview.extras.openingSections?.sections) ?? true)
         ? preview
         : undefined
     if (preview && !partial) parse?.resumeOpening?.()
@@ -769,7 +769,7 @@ export async function loadFile(
       !result.hosted?.readOnly &&
       !parsed.protection?.enforced &&
       !parsed.writeProtection?.hash &&
-      (ctx.canPrepareBody?.(parsed, tier, openingSections?.sections) ?? true)
+      (ctx.canPrepareBody?.(parsed, openingSections?.sections) ?? true)
     if (prepareAuthoredBody && !ctx.doc) layout = ctx.reserveInitialLayout?.()
     finishResourceChange = changeDocumentResources(ctx)
     setLazyMediaHashes(parsed.extras.lazyMediaHashes)

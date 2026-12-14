@@ -20,7 +20,7 @@ interface Range {
 }
 
 /** page geometry in client px: the root padding is the page margin (scaled by the CSS zoom in effect) */
-interface Band {
+export interface SelectionBand {
   left: number
   textLeft: number
   textRight: number
@@ -30,7 +30,7 @@ interface Band {
 
 type Unit = 'line' | 'paragraph'
 
-function bandOf(dom: HTMLElement): Band | null {
+function bandOf(dom: HTMLElement): SelectionBand | null {
   if (!dom.offsetWidth) return null
   const rect = dom.getBoundingClientRect()
   const f = rect.width / dom.offsetWidth
@@ -49,7 +49,7 @@ function bandOf(dom: HTMLElement): Band | null {
  * pages, mixed-column layouts) carry the shift as --col-dx; the text column
  * beside the pointer moves with the block on that row.
  */
-function bandAt(view: EditorView, band: Band, y: number): Band {
+function bandAt(view: EditorView, band: SelectionBand, y: number): SelectionBand {
   const pos = view.posAtCoords({ left: band.textLeft + 1, top: y })?.pos
   if (pos == null) return band
   const $pos = view.state.doc.resolve(pos)
@@ -63,7 +63,7 @@ function bandAt(view: EditorView, band: Band, y: number): Band {
 }
 
 /** the pointer is on the root's own left padding beside the text column (page gaps, strips and floats are children and miss this) */
-function onBar(dom: HTMLElement, band: Band, e: MouseEvent): boolean {
+function onBar(dom: HTMLElement, band: SelectionBand, e: MouseEvent): boolean {
   return (
     e.target === dom &&
     e.clientX >= band.left &&
@@ -102,7 +102,7 @@ function rowAround($pos: ResolvedPos): { node: PMNode; pos: number } | null {
   return null
 }
 
-function lineRangeAt(view: EditorView, band: Band, y: number): Range | null {
+function lineRangeAt(view: EditorView, band: SelectionBand, y: number): Range | null {
   const a = edgePos(view, band.textLeft + 1, y, 'start')
   if (a == null) return null
   const $a = view.state.doc.resolve(a)
@@ -121,7 +121,7 @@ function paragraphRange(view: EditorView, line: Range): Range {
   return { from: $from.start(), to: $from.end() }
 }
 
-function unitRangeAt(view: EditorView, band: Band, y: number, unit: Unit): Range | null {
+function unitRangeAt(view: EditorView, band: SelectionBand, y: number, unit: Unit): Range | null {
   const line = lineRangeAt(view, band, y)
   if (!line) return null
   return unit === 'paragraph' ? paragraphRange(view, line) : line
@@ -150,16 +150,20 @@ function select(view: EditorView, sel: Selection): void {
   view.focus()
 }
 
-export function installSelectionBar(editor: Editor): () => void {
+export function installSelectionBar(
+  editor: Editor,
+  paper?: { dom: HTMLElement; band(): SelectionBand | null },
+): () => void {
   const view = editor.view
-  const dom = view.dom as HTMLElement
-  let drag: { band: Band; unit: Unit; anchor: Range } | null = null
+  const dom = paper?.dom ?? (view.dom as HTMLElement)
+  const readBand = paper ? () => paper.band() : () => bandOf(dom)
+  let drag: { band: SelectionBand; unit: Unit; anchor: Range } | null = null
 
   const enabled = () => !getActiveSubEditor() && !dom.closest('.page-wrap.hf-editing')
 
   const onMove = (e: MouseEvent) => {
     if (drag) return
-    const root = e.target === dom && enabled() ? bandOf(dom) : null
+    const root = e.target === dom && enabled() ? readBand() : null
     const band = root && bandAt(view, root, e.clientY)
     dom.classList.toggle(SELECTION_BAR_HOVER_CLASS, !!band && onBar(dom, band, e))
   }
@@ -167,7 +171,7 @@ export function installSelectionBar(editor: Editor): () => void {
 
   const onDown = (e: MouseEvent) => {
     if (e.button !== 0 || !enabled()) return
-    const root = bandOf(dom)
+    const root = readBand()
     const band = root && bandAt(view, root, e.clientY)
     if (!band || !onBar(dom, band, e)) return
     // keep the native caret placement and drag-selection out of the way
@@ -200,7 +204,7 @@ export function installSelectionBar(editor: Editor): () => void {
 
   const onDragMove = (e: MouseEvent) => {
     if (!drag) return
-    const root = bandOf(dom) ?? drag.band
+    const root = readBand() ?? drag.band
     const y = Math.min(Math.max(e.clientY, root.top), root.bottom)
     const cur = unitRangeAt(view, bandAt(view, root, y), y, drag.unit)
     if (!cur) return

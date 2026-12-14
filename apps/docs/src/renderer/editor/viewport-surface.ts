@@ -20,6 +20,8 @@ import { Decoration, DecorationSet, EditorView, type EditorProps } from '@tiptap
 import { sourceCompositionKey } from './source-composition'
 import { bufferStreamingText } from './streaming-tail-guard'
 import { isPhasedContentPending } from '../phased-content'
+import { aiQueueAnchorsKey } from './ai-queue-anchors'
+import { fitFormattingMarks, formattingMarksPluginKey } from './formatting-marks'
 import { inlinePictureResizePlugin, protectedBoxPlugins, tableGridBorderPx } from './extensions'
 import { tableBorderHover, tableColumnResize } from './table-border-hover'
 import { tableColumnDrag } from './table-column-drag'
@@ -34,6 +36,8 @@ import {
   logicalDirection,
 } from './viewport-arrow'
 import { mountDocumentPresentation, type DocumentPresentation } from './document-presentation'
+import { installSelectionBar, type SelectionBand } from './selection-bar'
+import { multiSelectKey } from './multi-select'
 import { projectViewportDecorations } from './viewport-decorations'
 import {
   clippedTextSelection,
@@ -91,6 +95,7 @@ export interface ViewportSurfaceOptions {
     EditorProps,
     'clipboardTextParser' | 'handlePaste' | 'transformPasted' | 'transformPastedHTML'
   > & { beforePaste?: NonNullable<EditorProps['handleDOMEvents']>['paste'] }
+  selectionBand?(): SelectionBand | null
   nodeViews?: EditorProps['nodeViews']
   tableHandles?: { container: HTMLElement; startMove(position: number): (() => void) | undefined }
   /** Decorations use viewport-local positions. */
@@ -101,6 +106,7 @@ export interface ViewportSurface {
   activate(): void
   hitTest(point: { left: number; top: number }): { pos: number; inside: number } | null
   reconcile(transactions: readonly Transaction[]): void
+  refreshPresentation(): void
   nodeDOM(position: number): globalThis.Node | null
   toLocal(position: number): number | undefined
   toSource(position: number): number | undefined
@@ -369,6 +375,7 @@ export function createViewportSurface(
   root.style.cssText = 'position:relative;isolation:isolate;margin-inline:auto'
   mount.append(root)
   let view: EditorView | undefined
+  let stopSelectionBar: (() => void) | undefined
   let disposed = false
   let endingComposition = false
   let compositionSession: symbol | undefined
@@ -584,6 +591,9 @@ export function createViewportSurface(
         view.setProps({})
       }
     }
+    const formatting = formattingMarksPluginKey.getState(confirmed.state)
+    if (formatting?.meta.on && formatting !== formattingMarksPluginKey.getState(mounted.source))
+      fitFormattingMarks(view.dom)
     return true
   }
 
@@ -825,6 +835,11 @@ export function createViewportSurface(
   }
 
   const adoptParkedCaret = (local: EditorView, event: MouseEvent): boolean => {
+    const owner = options.ownerEditor
+    if (owner) {
+      const plugin = multiSelectKey.get(owner.state)
+      if (plugin?.props.handleDOMEvents?.mousedown?.call(plugin, owner.view, event)) return true
+    }
     const selection = local.state.selection
     pressedRange =
       selection instanceof TextSelection && !selection.empty
@@ -1153,6 +1168,15 @@ export function createViewportSurface(
   }
 
   const copySelection = (editor: EditorView, event: ClipboardEvent): boolean => {
+    const owner = options.ownerEditor
+    if (owner) {
+      const plugin = multiSelectKey.get(owner.state)
+      if (plugin) {
+        const handlers = plugin.props.handleDOMEvents
+        const handle = event.type === 'cut' ? handlers?.cut : handlers?.copy
+        if (handle?.call(plugin, owner.view, event)) return true
+      }
+    }
     const source = options.readSource()
     const selectedAll = source.state.selection instanceof AllSelection
     const locallySelectedAll = editor.state.selection instanceof AllSelection
@@ -1317,6 +1341,15 @@ export function createViewportSurface(
         const position = activeMap()?.toSource(from)
         return position !== undefined && bufferStreamingText(owner, position, position, text)
       },
+      handleClick: (_view: EditorView, pos: number, event: MouseEvent) => {
+        const owner = options.ownerEditor
+        const position = activeMap()?.toSource(pos)
+        if (!owner || position === undefined) return false
+        const multi = multiSelectKey.get(owner.state)
+        if (multi?.props.handleClick?.call(multi, owner.view, position, event)) return true
+        const queue = aiQueueAnchorsKey.get(owner.state)
+        return queue?.props.handleClick?.call(queue, owner.view, position, event) ?? false
+      },
       handleClickOn: collapseClickedText,
       handleDOMEvents: {
         ...(beforePaste ? { paste: beforePaste } : {}),
@@ -1332,13 +1365,21 @@ export function createViewportSurface(
       dispatchTransaction,
     }
     if (view) view.update(props)
-    else view = new EditorView(root, props)
+    else {
+      view = new EditorView(root, props)
+      if (options.ownerEditor && options.selectionBand)
+        stopSelectionBar = installSelectionBar(options.ownerEditor, {
+          dom: view.dom,
+          band: options.selectionBand,
+        })
+    }
     const borders = pictureBorders(view, content)
     if (borders.size) {
       current.geometry = placementDecorations(content, editing, borders)
       view.updateState(state)
     }
     positionTocLeaders(view, content)
+    if (formattingMarksPluginKey.getState(source.state)?.meta.on) fitFormattingMarks(view.dom)
     options.onPublished?.(packet)
     return 'applied'
   }
@@ -1511,6 +1552,20 @@ export function createViewportSurface(
       )
       if (projected) showConfirmed(mounted, confirmed, projected)
     },
+    refreshPresentation() {
+      const mounted = current
+      const source = options.readSource()
+      if (
+        view &&
+        mounted &&
+        mounted.source !== source.state &&
+        mounted.editing.source === source.state.doc &&
+        !view.composing &&
+        !endingComposition
+      ) {
+        showConfirmed(mounted, source, view.state.tr)
+      }
+    },
     get view() {
       return view
     },
@@ -1554,6 +1609,7 @@ export function createViewportSurface(
       if (disposed) return
       disposed = true
       releasePresentation?.()
+      stopSelectionBar?.()
       window.clearTimeout(compositionTimer)
       pendingHistory.length = 0
       deferred = undefined

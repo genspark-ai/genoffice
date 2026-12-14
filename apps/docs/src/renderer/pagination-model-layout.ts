@@ -140,10 +140,10 @@ export async function paginateModelDocument(
   const flow = canRetain ? { ...natural, blocks: natural.blocks.map((b) => ({ ...b })) } : natural
   let independentTableFills = true
   // The caller already matched page geometry, typography, plans and metadata.
-  // A grid-only edit keeps source positions, so an unchanged measurement window
-  // may use the corresponding table's geometry from the completed revision.
+  // A sizing or field-result update can keep all other tables' natural tracks.
+  // Their source positions and final fill requests must still match.
   const previousRowLayout =
-    edit?.tableGrid &&
+    edit?.tableGeometryUnchangedOutsideEdit &&
     edit.sizeDelta === 0 &&
     reuse?.previous?.independentTableFills &&
     reuse.completed?.document === reuse.previous.document &&

@@ -18,6 +18,10 @@ import { createServer } from 'node:net'
 export const SHELL_DIR = resolve(__dirname, '../apps/shell')
 export const ARTIFACTS_DIR = resolve(__dirname, 'artifacts')
 
+// Physical pages painted by the whole-document and page-backed editors.
+export const renderedDocsPageSelector =
+  '.editor-scroll .page-sheet, .editor-scroll [data-model-viewport] > div:first-child > div:has(.doc-page)'
+
 const SHELL_MAIN = join(SHELL_DIR, 'out/main/index.js')
 
 interface LaunchOptions {

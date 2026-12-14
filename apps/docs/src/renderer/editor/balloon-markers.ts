@@ -102,7 +102,7 @@ function commentTags(doc: PmNode): Decoration[] {
   return decos
 }
 
-const balloonMarkersKey = new PluginKey('balloonMarkers')
+export const balloonMarkersKey = new PluginKey('balloonMarkers')
 
 export const BalloonMarkersExtension = Extension.create({
   name: 'balloonMarkers',

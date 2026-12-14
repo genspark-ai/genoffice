@@ -12,7 +12,7 @@ type PresentationProps = Pick<EditorProps, 'attributes' | 'nodeViews' | 'markVie
  * outside the measurement window. Its individual Decoration.map operation
  * uses the same widget side, inclusive edge and deletion rules. This method
  * is present in the pinned PM implementation but omitted from its public .d.ts. */
-interface MappableDecoration extends Decoration {
+export interface MappableDecoration extends Decoration {
   map(mapping: Mapping, offset: number, oldOffset: number): Decoration | null
 }
 

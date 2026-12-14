@@ -1,4 +1,4 @@
-import type { Node as PmNode } from '@tiptap/pm/model'
+import { Mark, type Node as PmNode } from '@tiptap/pm/model'
 import type { Command, EditorState, Transaction } from '@tiptap/pm/state'
 import { AttrStep } from '@tiptap/pm/transform'
 import { TableMap, isInTable, selectedRect } from '@tiptap/pm/tables'
@@ -280,14 +280,18 @@ const tableGridFields = new Set([
   'tblAutoFitEdited',
 ])
 const cellGridFields = new Set(['colwidth'])
+const rowHeightFields = new Set(['heightTwips', 'heightRule'])
 function sameAttrsApartFrom(left: PmNode, right: PmNode, fields: ReadonlySet<string>) {
-  return Object.keys(left.attrs).every(
-    (name) => fields.has(name) || sameLayoutValue(left.attrs[name], right.attrs[name]),
+  return (
+    Mark.sameSet(left.marks, right.marks) &&
+    Object.keys(left.attrs).every(
+      (name) => fields.has(name) || sameLayoutValue(left.attrs[name], right.attrs[name]),
+    )
   )
 }
 
-/** Column sizing changes one whole native table, not its rows, spans or cell content. */
-export function onlyTableGridChanged(before: PmNode, after: PmNode) {
+/** A table resize retains its authored structure and all cell content. */
+export function onlyTableSizeChanged(before: PmNode, after: PmNode) {
   if (
     before.type !== after.type ||
     before.type.spec.tableRole !== 'table' ||
@@ -298,16 +302,19 @@ export function onlyTableGridChanged(before: PmNode, after: PmNode) {
   return before.content.content.every((row, index) => {
     const next = after.child(index)
     return (
-      row.sameMarkup(next) &&
-      row.childCount === next.childCount &&
-      row.content.content.every((cell, i) => {
-        const updated = next.child(i)
-        return (
-          cell.type === updated.type &&
-          sameAttrsApartFrom(cell, updated, cellGridFields) &&
-          cell.content.eq(updated.content)
-        )
-      })
+      row === next ||
+      (row.type === next.type &&
+        sameAttrsApartFrom(row, next, rowHeightFields) &&
+        row.childCount === next.childCount &&
+        row.content.content.every((cell, i) => {
+          const updated = next.child(i)
+          return (
+            cell === updated ||
+            (cell.type === updated.type &&
+              sameAttrsApartFrom(cell, updated, cellGridFields) &&
+              cell.content.eq(updated.content))
+          )
+        }))
     )
   })
 }

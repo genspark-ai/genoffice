@@ -23,7 +23,7 @@ import {
   tableRowTops,
 } from '../pagination-slices'
 import type { MountedModelWindow } from './model-measure-window'
-import { locatePageLead } from './page-lead-anchor'
+import { locatePageLead, modelTableRowPosition } from './page-lead-anchor'
 import {
   mappedRow,
   naturalLeftOf,
@@ -324,8 +324,7 @@ async function readViewportPageWindow(
   const firstIndex = doc.resolve(first.sourcePos).index(0)
   const boundary = last ? doc.resolve(last.sourcePos!).index(0) : doc.childCount
   const endIndex = boundary + (last && next.lead.kind !== 'block' ? 1 : 0)
-  if (endIndex <= firstIndex || endIndex - firstIndex > 64)
-    return { unavailable: 'Page exceeds one bounded editing window' }
+  if (endIndex <= firstIndex) return { unavailable: 'Page has no editable source range' }
   const byPos = new Map(
     layout.blocks
       .slice(cut.lead.block, last ? next.lead.block + 1 : layout.blocks.length)
@@ -401,17 +400,25 @@ async function readViewportPageWindow(
         if (!block) return false
         if (lead.kind === 'block') return true
         if (lead.kind === 'row') return block.table?.rowLeads[lead.row ?? -1] !== undefined
-        if (lead.kind === 'cell')
-          return (
-            block.table?.lines.find((line) => line.offset >= (lead.lineOffset ?? 0) - 1.5)
-              ?.mapped === true
+        if (lead.kind === 'cell') {
+          const line = block.table?.lines.find(
+            (line) => line.offset >= (lead.lineOffset ?? 0) - 1.5,
           )
+          // A continued row can contain space below its last line. That paper
+          // owns a fragment of the authored row even when there is no ink to anchor.
+          return line?.mapped ?? block.table?.rowLeads[lead.row ?? -1] !== undefined
+        }
         return false
       }
       const el = view!.nodeDOM(pos - sourceFrom)
+      if (!(el instanceof HTMLElement)) return false
+      const anchor = locatePageLead(view!, el, lead, 1, undefined, sourceFrom)
       return (
-        el instanceof HTMLElement &&
-        locatePageLead(view!, el, lead, 1, undefined, sourceFrom).pos !== undefined
+        anchor.pos !== undefined ||
+        (lead.kind === 'cell' &&
+          !anchor.anchor &&
+          !!anchor.row &&
+          modelTableRowPosition(view!, anchor.row, sourceFrom) !== undefined)
       )
     }
     if (!hasLead(cut.lead) || (next && next.lead.kind !== 'tail' && !hasLead(next.lead)))

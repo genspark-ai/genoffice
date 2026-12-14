@@ -38,14 +38,23 @@ afterEach(() => {
 
 const schema = new Schema({
   nodes: {
-    doc: { content: '(paragraph | table | float)+' },
+    doc: { content: '(paragraph | table | float | docProtected)+' },
+    docProtected: {
+      atom: true,
+      attrs: { fieldDisplay: { default: null } },
+      toDOM: ({ attrs }) => ['div', { class: 'doc-toc-line' }, attrs.fieldDisplay.right],
+    },
     table: {
       attrs: { widthPx: { default: null } },
       tableRole: 'table',
       content: 'docTableRow+',
       toDOM: () => ['table', { 'data-idx': '12' }, ['tbody', 0]],
     },
-    docTableRow: { content: 'cell', toDOM: () => ['tr', 0] },
+    docTableRow: {
+      attrs: { heightTwips: { default: null }, heightRule: { default: null } },
+      content: 'cell',
+      toDOM: () => ['tr', 0],
+    },
     cell: { content: 'paragraph', toDOM: () => ['td', 0] },
     float: {
       atom: true,
@@ -328,6 +337,50 @@ describe('model-backed pagination', () => {
     },
   )
 
+  it.each([0, 20])(
+    'remeasures consecutive TOC results with a %i px height change',
+    async (growth) => {
+      const { source, host, windows } = setup(24)
+      const nodes = source.doc.content.content.slice()
+      for (let i = 6; i <= 8; i++) {
+        nodes[i] = schema.node('docProtected', {
+          fieldDisplay: { kind: 'tocLine', left: String(i), right: '8' },
+        })
+      }
+      const document = schema.node('doc', null, nodes.slice())
+      const forDocument = (doc: typeof document): ModelFlowSource => ({
+        ...source,
+        doc,
+        window: createModelMeasureWindow(host, EditorState.create({ doc })),
+        async prepare({ view }) {
+          windows.push(view.state.doc.childCount)
+          let y = 0
+          for (const el of view.dom.children) {
+            const h =
+              20 + (el.classList.contains('doc-toc-line') && el.textContent === '10' ? growth : 0)
+            const rect = new DOMRect(0, y, 400, h)
+            el.getBoundingClientRect = () => rect
+            el.getClientRects = () => [rect] as unknown as DOMRectList
+            y += h + 5
+          }
+        },
+      })
+      const setPage = (node: (typeof nodes)[number]) =>
+        node.type.create({ fieldDisplay: { ...node.attrs.fieldDisplay, right: '10' } })
+      nodes[6] = setPage(nodes[6])
+      nodes[7] = schema.nodeFromJSON(nodes[7].toJSON())
+      nodes[8] = setPage(nodes[8])
+      const changed = schema.node('doc', null, nodes)
+      const flow = await measureModelFlow(forDocument(document))
+      const revised = forDocument(changed)
+      const expected = await measureModelFlow(revised)
+      windows.length = 0
+      expect((await remeasureModelEdit(revised, { document, flow }))?.flow).toEqual(expected)
+      expect(windows).toEqual([7])
+      expect(host.childElementCount).toBe(0)
+    },
+  )
+
   it.each([0, 18])(
     'preserves split rows, float anchors and notes at an edit height delta of %i',
     async (growth) => {
@@ -413,97 +466,106 @@ describe('model-backed pagination', () => {
     },
   )
 
-  it('does not remount distant, unchanged split tables after a column resize', async () => {
-    const { source, host } = setup(18)
-    const paragraph = (text: string) => schema.node('paragraph', null, schema.text(text))
-    const table = (text: string, widthPx: number) =>
-      schema.node(
-        'table',
-        { widthPx },
-        schema.node('docTableRow', null, schema.node('cell', null, paragraph(text))),
-      )
-    const makeDocument = (width: number) => {
-      const children = source.doc.content.content.slice()
-      children[2] = table('edited table', width)
-      children[8] = table('distant table', 400)
-      children[13] = table('another table', 400)
-      return schema.node('doc', null, children)
-    }
-    const mountedForFills: string[] = []
-    const forDoc = (doc: typeof source.doc): ModelFlowSource => ({
-      ...source,
-      doc,
-      window: createModelMeasureWindow(host, EditorState.create({ doc })),
-      metaOf: (idx) =>
-        idx === 12
-          ? { tableRowFlags: [{ isHeader: false, cantSplit: false, minHPx: 45 }] }
-          : undefined,
-      async prepare(window, fills) {
-        if (fills) applyModelRowFills(window, fills)
-        let y = 0
-        for (const [i, el] of Array.from(window.view.dom.children).entries()) {
-          const tr = el.querySelector('tr')
-          const width = window.view.state.doc.child(i).attrs.widthPx ?? 400
-          let h = 20
-          const place = (node: Element, height: number) => {
-            const rect = new DOMRect(0, y, width, height)
-            node.getBoundingClientRect = () => rect
-            node.getClientRects = () => [rect] as unknown as DOMRectList
+  it.each(['column', 'row'])(
+    'does not remount distant split tables after a %s resize',
+    async (axis) => {
+      const { source, host } = setup(18)
+      const paragraph = (text: string) => schema.node('paragraph', null, schema.text(text))
+      const table = (text: string, widthPx: number) =>
+        schema.node(
+          'table',
+          { widthPx },
+          schema.node('docTableRow', null, schema.node('cell', null, paragraph(text))),
+        )
+      const makeDocument = (width: number) => {
+        const children = source.doc.content.content.slice()
+        children[2] = table('edited table', width)
+        children[8] = table('distant table', 400)
+        children[13] = table('another table', 400)
+        return schema.node('doc', null, children)
+      }
+      const mountedForFills: string[] = []
+      const forDoc = (doc: typeof source.doc): ModelFlowSource => ({
+        ...source,
+        doc,
+        window: createModelMeasureWindow(host, EditorState.create({ doc })),
+        metaOf: (idx) =>
+          idx === 12
+            ? { tableRowFlags: [{ isHeader: false, cantSplit: false, minHPx: 45 }] }
+            : undefined,
+        async prepare(window, fills) {
+          if (fills) applyModelRowFills(window, fills)
+          let y = 0
+          for (const [i, el] of Array.from(window.view.dom.children).entries()) {
+            const tr = el.querySelector('tr')
+            const node = window.view.state.doc.child(i)
+            const width = node.attrs.widthPx ?? 400
+            let h = 20
+            const place = (node: Element, height: number) => {
+              const rect = new DOMRect(0, y, width, height)
+              node.getBoundingClientRect = () => rect
+              node.getClientRects = () => [rect] as unknown as DOMRectList
+            }
+            if (tr) {
+              if (fills?.size) mountedForFills.push(el.textContent!)
+              h = Math.max(
+                100,
+                Number(node.firstChild?.attrs.heightTwips) / 15,
+                parseFloat(tr.style.height) || 0,
+              )
+              place(tr, h)
+              place(tr.cells[0], h)
+              place(tr.querySelector('p')!, 100)
+            }
+            place(el, h)
+            y += h
           }
-          if (tr) {
-            if (fills?.size) mountedForFills.push(el.textContent!)
-            h = Math.max(100, parseFloat(tr.style.height) || 0)
-            place(tr, h)
-            place(tr.cells[0], h)
-            place(tr.querySelector('p')!, 100)
-          }
-          place(el, h)
-          y += h
-        }
-      },
-    })
-    Range.prototype.getClientRects = function () {
-      const el = this.startContainer.parentElement!
-      const top = el.getBoundingClientRect().top
-      const offsets = el.closest('td') ? [0, 20, 40, 60, 80] : [0]
-      return offsets.map((d) => new DOMRect(0, top + d, 50, 15)) as unknown as DOMRectList
-    }
-    const settings = {
-      sections: [],
-      geoms: [{ contentHeight: 54, forceBreak: false }],
-      hfHeights: [],
-      endnotes: [],
-      noteSeparatorHeight: 0,
-      bottomOverhang: 0,
-      cuts: {},
-    }
-    let previous: ModelLayoutSeed | undefined
-    const original = makeDocument(400)
-    const complete = await paginateModelDocument(forDoc(original), settings, {
-      remember(seed) {
-        previous = seed
-      },
-    })
-    expect(complete.rowFills.size).toBe(3)
-    const tablePos = original.resolve(0).posAtIndex(2, 0)
-    const resized = EditorState.create({ doc: original }).tr.setNodeMarkup(tablePos, undefined, {
-      widthPx: 360,
-    }).doc
-    const cold = await paginateModelDocument(forDoc(resized), settings)
-    expect(mountedForFills).toEqual(expect.arrayContaining(['edited table', 'distant table']))
-    mountedForFills.length = 0
-    const warm = await paginateModelDocument(forDoc(resized), settings, {
-      previous,
-      completed: complete,
-      remember() {},
-    })
-    expect(mountedForFills).toContain('edited table')
-    expect(mountedForFills).not.toContain('distant table')
-    expect(mountedForFills).not.toContain('another table')
-    expect(warm.cuts).toEqual(cold.cuts)
-    expect(warm.rowFills).toEqual(cold.rowFills)
-    expect(warm.blocks).toEqual(cold.blocks)
-  })
+        },
+      })
+      Range.prototype.getClientRects = function () {
+        const el = this.startContainer.parentElement!
+        const top = el.getBoundingClientRect().top
+        const offsets = el.closest('td') ? [0, 20, 40, 60, 80] : [0]
+        return offsets.map((d) => new DOMRect(0, top + d, 50, 15)) as unknown as DOMRectList
+      }
+      const settings = {
+        sections: [],
+        geoms: [{ contentHeight: 54, forceBreak: false }],
+        hfHeights: [],
+        endnotes: [],
+        noteSeparatorHeight: 0,
+        bottomOverhang: 0,
+        cuts: {},
+      }
+      let previous: ModelLayoutSeed | undefined
+      const original = makeDocument(400)
+      const complete = await paginateModelDocument(forDoc(original), settings, {
+        remember(seed) {
+          previous = seed
+        },
+      })
+      expect(complete.rowFills.size).toBe(3)
+      const tablePos = original.resolve(0).posAtIndex(2, 0)
+      const edit = EditorState.create({ doc: original }).tr
+      if (axis === 'column') edit.setNodeAttribute(tablePos, 'widthPx', 360)
+      else edit.setNodeAttribute(tablePos + 1, 'heightTwips', 1950)
+      const resized = edit.doc
+      const cold = await paginateModelDocument(forDoc(resized), settings)
+      expect(mountedForFills).toEqual(expect.arrayContaining(['edited table', 'distant table']))
+      mountedForFills.length = 0
+      const warm = await paginateModelDocument(forDoc(resized), settings, {
+        previous,
+        completed: complete,
+        remember() {},
+      })
+      expect(mountedForFills).toContain('edited table')
+      expect(mountedForFills).not.toContain('distant table')
+      expect(mountedForFills).not.toContain('another table')
+      expect(warm.cuts).toEqual(cold.cuts)
+      expect(warm.rowFills).toEqual(cold.rowFills)
+      expect(warm.blocks).toEqual(cold.blocks)
+    },
+  )
 
   it('uses retained browser lines only when a page requests them, at the current capacity', async () => {
     const { source, windows } = setup(3)

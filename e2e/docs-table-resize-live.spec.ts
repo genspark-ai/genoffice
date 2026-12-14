@@ -68,6 +68,9 @@ test('column border drag leaves the grid in place until mouseup', async () => {
           const t = document.querySelectorAll('.doc-page table.doc-table')[i] as HTMLTableElement
           return Math.round(t.rows[0].cells[0].getBoundingClientRect().width)
         }, idx)
+      const canvas = page.locator('[data-model-viewport]')
+      if (await canvas.count()) await expect(canvas).toHaveAttribute('aria-busy', 'false')
+      await tables.nth(idx).locator('tr').first().locator('td').first().scrollIntoViewIfNeeded()
       const before = await firstCellWidth()
       const cell = await tables.nth(idx).locator('tr').first().locator('td').first().boundingBox()
       if (!cell) throw new Error('no first cell')

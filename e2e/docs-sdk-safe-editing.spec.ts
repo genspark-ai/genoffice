@@ -14,6 +14,7 @@ import { GROUPED_DRAWING } from '../packages/docx-engine/tests/helpers/grouped-d
 import type { DocsEditorHandle } from '../apps/docs/src/renderer/embedded'
 import type { DocsImagePageRect, DocsQueryResult } from '../apps/docs/src/shared/document-query'
 import type { DocsOperationResult } from '../apps/docs/src/shared/operation-result'
+import { renderedDocsPageSelector } from './helpers'
 import { launchSdkTestHost, sdkHostIsElectron, type SdkTestHost } from './sdk-host'
 import { buildDocx, IMAGE_PARAGRAPH_XML } from '../packages/docx-engine/tests/helpers/build-docx'
 import type { createDocsHttpMcpServer } from '../apps/docs/src/services'
@@ -799,7 +800,7 @@ for (const position of ['middle', 'end'] as const) {
       ),
     )
     await withHostedDocument(await original.generateAsync({ type: 'nodebuffer' }), async (page) => {
-      const documentPage = page.locator('.doc-page[contenteditable="true"]')
+      const documentPage = page.locator('.doc-page[contenteditable="true"]').first()
       await expect(documentPage).toBeVisible()
       const initialPaperWidth = (await documentPage.boundingBox())!.width
       await page.locator('.ribbon-tab', { hasText: /^Layout$/ }).click()
@@ -836,7 +837,7 @@ for (const position of ['middle', 'end'] as const) {
         .filter({ has: page.locator('b', { hasText: /^A5$/ }) })
         .click()
       // Mixed paper sizes paint individual sheets inside the shared flow container.
-      const firstSheet = page.locator('.page-sheet').first()
+      const firstSheet = page.locator(renderedDocsPageSelector).first()
       await expect(firstSheet).toBeVisible()
       await expect
         .poll(async () => (await firstSheet.boundingBox())?.width ?? 0)
@@ -2013,6 +2014,7 @@ for (const { grip, bounded } of tableResizeCases) {
       await buildDocx({ bodyXml: dragTable(false, grip === 'corner' && bounded ? 12 : undefined) }),
     )
     const checkResize = async (page: Page) => {
+      if (grip === 'corner') await page.setViewportSize({ width: 1280, height: 1400 })
       const editor = page.locator(
         bounded ? '[data-model-viewport] .ProseMirror[contenteditable=true]' : '.editor-scroll',
       )
@@ -2027,10 +2029,33 @@ for (const { grip, bounded } of tableResizeCases) {
             el.getBoundingClientRect().width,
           ]
         })
-      if (grip === 'corner')
-        await table.locator('tr').last().locator('td').last().scrollIntoViewIfNeeded()
-      const hover = grip === 'corner' ? table.locator('tr').last().locator('td').last() : first
-      await hover.hover()
+      const hover = async () => {
+        if (grip !== 'corner') return first.hover()
+        const target = () =>
+          editor.evaluate((root) => {
+            const tables = [...root.querySelectorAll<HTMLTableElement>('table.doc-table')].reverse()
+            for (const el of tables) {
+              const cell = el.rows[el.rows.length - 1]?.cells
+              const last = cell?.[cell.length - 1]
+              if (!last) continue
+              const rect = last.getBoundingClientRect()
+              const x = rect.left + rect.width / 2
+              const y = rect.bottom - Math.min(8, rect.height / 2)
+              if (last.contains(document.elementFromPoint(x, y))) return { x, y }
+            }
+            return null
+          })
+        let point = await target()
+        if (!point) {
+          await page.locator('.editor-scroll').evaluate((el) => {
+            el.scrollTop = el.scrollHeight
+          })
+          await expect.poll(target).not.toBeNull()
+          point = await target()
+        }
+        await page.mouse.move(point!.x, point!.y)
+      }
+      await hover()
       const cell = (await first.boundingBox())!
       let at =
         grip === 'row'
@@ -2059,7 +2084,7 @@ for (const { grip, bounded } of tableResizeCases) {
       await page.mouse.up()
       await expect(guide).toHaveCount(0)
       expect(await sizes()).toEqual(before)
-      await hover.hover()
+      await hover()
       await page.mouse.move(at.x, at.y)
       await page.mouse.down()
       await page.mouse.move(at.x + dx, at.y + dy, { steps: 8 })
@@ -2229,25 +2254,30 @@ for (const bounded of [false, true]) {
       }),
     )
     let saved: Buffer | undefined
-    const relatedBlocks = (page: Page) => {
-      const editors = page.locator(
-        bounded ? '[data-model-viewport] .ProseMirror' : '.editor-scroll .ProseMirror',
-      )
-      return (bounded ? editors : editors.first()).evaluateAll((roots) =>
-        roots
-          .flatMap((el) => [...el.children])
-          .flatMap((child) => {
-            if (child.matches('table.doc-table')) return ['table']
-            if (
-              child.textContent === 'Juniper dispatch' ||
-              child.textContent === 'Alder dispatch' ||
-              child.textContent === 'Alder destination'
-            )
-              return [child.textContent]
-            return []
-          }),
-      )
-    }
+    const relatedBlocks = (page: Page) =>
+      page.evaluate(() => {
+        const state = (
+          window as unknown as {
+            __aidocs: {
+              editor: {
+                state: {
+                  doc: {
+                    content: { content: readonly { type: { name: string }; textContent: string }[] }
+                  }
+                }
+              }
+            }
+          }
+        ).__aidocs.editor.state
+        return state.doc.content.content.flatMap((child) => {
+          if (child.type.name === 'docTable') return ['table']
+          return ['Juniper dispatch', 'Alder dispatch', 'Alder destination'].includes(
+            child.textContent,
+          )
+            ? [child.textContent]
+            : []
+        })
+      })
     const move = async (page: Page) => {
       const table = page.locator('.editor-scroll table.doc-table').first()
       await table.locator('td').first().hover()
@@ -2762,11 +2792,14 @@ test('resizing a picture keeps its section margin from the first frame after rel
     const picture = page.locator('.editor-scroll .doc-img-wrap')
     await picture.click()
     const grip = page.locator('.editor-scroll .img-resize-handle-se')
+    await expect(grip).toBeVisible()
+    await grip.scrollIntoViewIfNeeded()
     const handle = (await grip.boundingBox())!
     const before = (await picture.boundingBox())!
     await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
     await page.mouse.down()
     await page.mouse.move(handle.x + handle.width / 2 + 32, handle.y + handle.height / 2 + 32)
+    await expect(page.locator('.doc-drag-guide[data-kind="outline"]')).toBeVisible()
     await picture.evaluate((el) => {
       el.ownerDocument.defaultView!.addEventListener(
         'mouseup',

@@ -216,7 +216,14 @@ test('repeated default-editor print jobs release their sheets', async () => {
   })
   try {
     const page = await waitForPageWithUrl(launched.app, '://docs/index')
-    await expect(page.locator('.editor-scroll .ProseMirror')).toContainText('第三页')
+    const body = page.locator('.editor-scroll')
+    await body.evaluate((el) => {
+      el.scrollTop = el.scrollHeight
+    })
+    await expect(body.locator('.doc-page').filter({ hasText: '第三页' }).last()).toBeVisible()
+    await body.evaluate((el) => {
+      el.scrollTop = 0
+    })
     await checkRepeatedPrint(launched.app, page, 3)
   } finally {
     await closeAndSaveVideo(launched, 'docs-default-output')
@@ -248,7 +255,18 @@ test('print navigation yields its sheets to export and pending print preparation
   })
   try {
     const page = await waitForPageWithUrl(launched.app, '://docs/index')
-    await expect(page.locator('.editor-scroll .ProseMirror')).toContainText('Print sheet 12')
+    await expect(page.locator('.status-page')).toContainText('of 12')
+    const body = page.locator('.editor-scroll')
+    await body.evaluate((el) => {
+      el.scrollTop = el.scrollHeight
+    })
+    await expect(
+      body.locator('.doc-page').filter({ hasText: 'Print sheet 12' }).last(),
+    ).toBeVisible()
+    await body.evaluate((el) => {
+      el.scrollTop = 0
+    })
+    await expect(page.locator('.status-page')).toHaveText('Page 1 of 12')
     const dialog = page.locator('.print-dialog')
     const active = page.locator('.pagination-preview .pv-page:has(> .pv-sheet)')
     const open = async () => {

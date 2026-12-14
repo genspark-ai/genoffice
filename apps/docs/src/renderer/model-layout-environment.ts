@@ -1,5 +1,5 @@
 import type { Editor } from '@tiptap/core'
-import type { ParsedDocFull } from '@genoffice/docx-engine'
+import type { CommentInfo, ParsedDocFull } from '@genoffice/docx-engine'
 import { setBodyLanguage } from './editor/document-presentation'
 import { setStaticAsciiResolver } from './editor/protected-render'
 import { setLazyMediaHashes } from './editor/extensions'
@@ -16,6 +16,12 @@ import {
 } from './line-metrics'
 import { adoptEmbeddedFonts } from './embedded-fonts'
 import { getLang, setModuleLang } from './i18n/locale'
+import { revisionDisplayState } from './editor/marks'
+import { setInlineComments } from './editor/balloon-markers'
+
+type ReviewLayout = Pick<typeof revisionDisplayState, 'mode' | 'balloons' | 'balloonsActive'> & {
+  comments?: CommentInfo[]
+}
 
 type ImportedDocumentSettings = Pick<
   ParsedDocFull,
@@ -83,7 +89,10 @@ export function configureImportedEditor(editor: Editor, parsed: ImportedDocument
 }
 
 /** Clone only the document's presentation inputs across the process boundary. */
-export function modelLayoutEnvironment(parsed: ParsedDocFull) {
+export function modelLayoutEnvironment(
+  parsed: ParsedDocFull,
+  review: ReviewLayout = { ...revisionDisplayState },
+) {
   return {
     styles: parsed.styles,
     numbering: parsed.numbering,
@@ -104,6 +113,7 @@ export function modelLayoutEnvironment(parsed: ParsedDocFull) {
     fontNames: collectDocFonts(parsed),
     lazyMediaHashes: [...parsed.extras.lazyMediaHashes],
     language: getLang(),
+    review,
   }
 }
 export type ModelLayoutEnvironment = ReturnType<typeof modelLayoutEnvironment>
@@ -120,4 +130,7 @@ export async function configureLayoutEnvironment(
   await loadBundledStandIns(environment.fontNames)
   configureImportedEditor(editor, environment)
   applyTextGlobals(editor, environment, environment.textContext)
+  const { comments, ...display } = environment.review
+  Object.assign(revisionDisplayState, display)
+  setInlineComments(comments ?? [])
 }

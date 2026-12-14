@@ -135,7 +135,17 @@ test.describe('docs ruler indent and margin handles', () => {
       await dragBy(page, leftMargin, pxPerInch / 2)
       await expect(marker('Left Margin')).toHaveAttribute('aria-valuenow', '2160')
       await expect(ruler.locator('.ruler-zone').first()).toHaveCSS('width', '144px')
-      await expect(page.locator('.doc-page').first()).toHaveCSS('padding-left', '144px')
+      await expect
+        .poll(() =>
+          second.evaluate((text) => {
+            const paper = text.closest<HTMLElement>('.doc-page')!
+            const frame = paper.getBoundingClientRect()
+            return (
+              (text.getBoundingClientRect().left - frame.left) / (frame.width / paper.offsetWidth)
+            )
+          }),
+        )
+        .toBeCloseTo(144, 0)
       await expect(marker('Left Indent')).toHaveAttribute('aria-valuenow', '3600')
 
       // in a table the markers measure from the cell and the margin handles hide

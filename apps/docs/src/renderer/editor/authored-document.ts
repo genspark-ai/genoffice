@@ -46,6 +46,9 @@ export class AuthoredEditor extends Editor {
           const body = mountedDocumentPresentation(this)
           if (body && key === 'dom') return body.dom
           if (body && Reflect.has(body.editorView, key)) return Reflect.get(body.editorView, key)
+          // An opened document can have valid source state before its first
+          // paper exists. A DOM lookup has no result during that interval.
+          if (!this.nativeMounted && (key === 'nodeDOM' || key === 'posAtCoords')) return () => null
         }
         return Reflect.get(target, key, receiver)
       },

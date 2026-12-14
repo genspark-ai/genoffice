@@ -166,6 +166,11 @@ export function FindPanel({
 
   const scrollTo = useCallback(
     (range: Range) => {
+      const presentation = mountedDocumentPresentation(editor)
+      if (presentation?.scrollTo) {
+        presentation.scrollTo(range.from, range.to)
+        return
+      }
       const { node } = editor.view.domAtPos(range.from)
       const el = node instanceof HTMLElement ? node : node.parentElement
       el?.scrollIntoView({ block: 'center' })

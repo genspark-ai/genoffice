@@ -184,7 +184,7 @@ import {
   type PmNode as PmJson,
 } from './convert'
 import { inlineMathML } from './equation'
-import { constrainTableWidthAtCell, onlyTableGridChanged } from './table-sizing'
+import { constrainTableWidthAtCell, onlyTableSizeChanged } from './table-sizing'
 import { tableColumnDrag } from './table-column-drag'
 import { tableBorderHover, tableColumnResize } from './table-border-hover'
 import { tableRowDrag } from './table-row-drag'
@@ -2309,6 +2309,13 @@ export const RuleOverlayExtension = Extension.create({
   },
 })
 
+interface CachedMarkers {
+  defs: Map<string, NumberingDef>
+  decos: DecorationSet | null
+}
+
+export const listNumberingKey = new PluginKey<CachedMarkers>('listNumbering')
+
 export const ListNumberingExtension = Extension.create<object, ListNumberingStorage>({
   name: 'listNumbering',
   addStorage() {
@@ -2542,14 +2549,9 @@ export const ListNumberingExtension = Extension.create<object, ListNumberingStor
       return DecorationSet.create(doc, decos)
     }
 
-    interface CachedMarkers {
-      defs: Map<string, NumberingDef>
-      decos: DecorationSet | null
-    }
-    const key = new PluginKey<CachedMarkers>('listNumbering')
     return [
       new Plugin<CachedMarkers>({
-        key,
+        key: listNumberingKey,
         state: {
           init: (_config, state) => ({ defs: storage.defs, decos: compute(state.doc) }),
           apply(tr, old) {
@@ -2574,7 +2576,7 @@ export const ListNumberingExtension = Extension.create<object, ListNumberingStor
         },
         props: {
           decorations(state) {
-            return key.getState(state)?.decos ?? null
+            return listNumberingKey.getState(state)?.decos ?? null
           },
         },
       }),
@@ -3298,7 +3300,7 @@ export const DocTable = Node.create({
         contentDOM,
         update: (next) => {
           if (!next.sameMarkup(current)) {
-            if (!onlyTableGridChanged(current, next)) return false
+            if (!onlyTableSizeChanged(current, next)) return false
             const spec = next.type.spec.toDOM!
             const previous = DOMSerializer.renderSpec(document, spec(current)).dom as HTMLElement
             const updated = DOMSerializer.renderSpec(document, spec(next)).dom as HTMLElement

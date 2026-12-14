@@ -7,7 +7,7 @@
  * stay display-only and are spliced back around the edited paragraphs.
  */
 import { Editor, Extension, Node } from '@tiptap/core'
-import { Plugin, PluginKey, TextSelection, type EditorState } from '@tiptap/pm/state'
+import { Plugin, PluginKey, Selection, TextSelection, type EditorState } from '@tiptap/pm/state'
 import type { ResolvedPos } from '@tiptap/pm/model'
 import type { EditorView } from '@tiptap/pm/view'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
@@ -708,6 +708,9 @@ export function mountHfEditor(
   const exit = () => close(true)
   host.addEventListener('focusout', onFocusOut)
   window.addEventListener(HF_COMMIT_EVENT, onCommitEvent)
-  editor.commands.focus('end')
+  // The strip is mounted by the gesture. Publish its caret before the next
+  // key event can reach the previously focused document body.
+  editor.view.dispatch(editor.state.tr.setSelection(Selection.atEnd(editor.state.doc)))
+  editor.view.focus()
   return { editor, changed, exit, discard: () => close(false) }
 }

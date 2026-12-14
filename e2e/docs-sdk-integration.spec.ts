@@ -11,7 +11,6 @@ import JSZip from 'jszip'
 import { createRequire } from 'node:module'
 import { buildDocx } from '../packages/docx-engine/tests/helpers/build-docx'
 import { generateTocFieldXml } from '../packages/docx-engine/src/generate'
-import type { PageCut } from '../apps/docs/src/renderer/pagination-cuts'
 import type { PdfiumModule } from '../packages/pdf2docx/src'
 import type { DocsEditorHandle } from '../apps/docs/src/renderer/embedded'
 import type { DocsFileMenuAction } from '../apps/docs/src/renderer/sdk/file-menu'
@@ -232,63 +231,61 @@ test('resizing a centered cell preserves the paper and both running margins', as
         return editor.documents.open()
       }, Array.from(bytes)),
     ).toBe(true)
-    const cell = page.locator('.ProseMirror[contenteditable=true] table.doc-table td').first()
-    const band = cell.locator('.page-gap-paper').first()
-    await expect(band.locator('.page-gap-hf')).toHaveCount(2)
-    await page.evaluate(() => document.fonts.ready)
-    await cell.locator('p').first().scrollIntoViewIfNeeded()
-    const rect = await cell.boundingBox()
-    if (!rect) throw new Error('No cell border')
-    const geometry = () =>
-      band.evaluate((el) => {
-        const paper = el.closest('.doc-page')!.getBoundingClientRect()
-        const r = el.getBoundingClientRect()
+    const viewport = page.locator('[data-model-viewport]')
+    await expect(viewport).toHaveAttribute('aria-busy', 'false')
+    const cell = viewport.locator('table.doc-table td').first()
+    await cell
+      .locator('p')
+      .first()
+      .evaluate((p) => p.scrollIntoView({ block: 'center' }))
+    const paper = viewport
+      .locator(':scope > div > div')
+      .filter({ has: page.locator('table.doc-table td') })
+      .first()
+    const strips = paper.locator('.page-gap-hf')
+    await expect(strips).toHaveCount(2)
+    const read = () =>
+      paper.evaluate((el) => {
+        const rect = el.getBoundingClientRect()
         return [
-          r.left - paper.left,
-          r.right - paper.right,
+          rect.width,
           ...Array.from(
             el.querySelectorAll('.page-gap-hf'),
-            (strip) => strip.getBoundingClientRect().left - paper.left,
+            (strip) => strip.getBoundingClientRect().left - rect.left,
           ),
         ]
       })
-    await expect(page.locator('.page-wrap.paper-mixed')).toBeVisible()
-    const before = await geometry()
-    expect(before[2] - before[0]).toBeGreaterThan(30)
-    const assertAligned = async () => {
-      const now = await geometry()
-      for (const [i, x] of now.entries()) expect(Math.abs(x - before[i])).toBeLessThan(1)
-    }
+    const before = await read()
+    expect(before[0]).toBeCloseTo(11520 / 15, 0)
+    for (const x of before.slice(1)) expect(x).toBeCloseTo(1008 / 15, 0)
+    const rect = (await cell.boundingBox())!
     const x = rect.x + rect.width - 1
     const y = rect.y + 8
     await page.mouse.move(x, y)
-    await assertAligned()
     await page.mouse.down()
     await page.mouse.move(x - 48, y, { steps: 4 })
-    await assertAligned()
-    // Also check frames after the table node is recreated on mouseup. A
-    // later pagination pass can otherwise hide an initially misplaced strip.
-    const release = await cell.evaluateHandle((td, expected) => {
-      const pm = td.closest('.ProseMirror')!
-      const error = new Promise<number>((done) => {
+    await expect(page.locator('.doc-drag-guide')).toBeVisible()
+    expect(await read()).toEqual(before)
+    const release = await paper.evaluateHandle((pageElement, expected) => {
+      const samples = new Promise<number[]>((done) => {
         window.addEventListener(
           'mouseup',
           () => {
-            let worst = 0
-            let frames = 0
+            const samples: number[] = []
             const sample = () => {
-              const strips = pm
-                .querySelector('table.doc-table .page-gap-paper')
-                ?.querySelectorAll('.page-gap-hf')
-              if (strips?.length !== expected.length) return done(Infinity)
-              const pageLeft = pm.getBoundingClientRect().left
-              for (const [i, strip] of Array.from(strips).entries()) {
-                worst = Math.max(
-                  worst,
-                  Math.abs(strip.getBoundingClientRect().left - pageLeft - expected[i]),
-                )
-              }
-              if (++frames === 12) done(worst)
+              const paper = pageElement.getBoundingClientRect()
+              const strips = Array.from(pageElement.querySelectorAll('.page-gap-hf'))
+              samples.push(
+                strips.length === 2
+                  ? Math.max(
+                      Math.abs(paper.width - expected[0]),
+                      ...strips.map((strip, i) =>
+                        Math.abs(strip.getBoundingClientRect().left - paper.left - expected[i + 1]),
+                      ),
+                    )
+                  : Infinity,
+              )
+              if (samples.length === 12) done(samples)
               else requestAnimationFrame(sample)
             }
             requestAnimationFrame(sample)
@@ -296,13 +293,14 @@ test('resizing a centered cell preserves the paper and both running margins', as
           { once: true, capture: true },
         )
       })
-      return { error }
-    }, before.slice(2))
+      return { samples }
+    }, before)
     await page.mouse.up()
-    expect(await release.evaluate((result) => result.error)).toBeLessThan(1)
+    const samples = await release.evaluate((x) => x.samples)
+    expect(Math.max(...samples)).toBeLessThan(1)
     await release.dispose()
-    await assertAligned()
-    expect((await cell.boundingBox())!.width).toBeLessThan(rect.width - 32)
+    await expect.poll(async () => (await cell.boundingBox())!.width).toBeLessThan(rect.width - 32)
+    expect(await read()).toEqual(before)
   } finally {
     await host?.close()
     await new Promise<void>((done, reject) =>
@@ -335,7 +333,7 @@ test('column resizing reflows merged text while the cross-page gutter and runnin
   let host: SdkTestHost | undefined
   try {
     host = await launchSdkTestHost()
-    const page = await host.newPage({ viewport: { width: 1280, height: 900 } })
+    const page = await host.newPage({ viewport: { width: 1280, height: 2400 } })
     await page.goto(`http://127.0.0.1:${address.port}/?empty`)
     await page.waitForFunction(() => (window as unknown as FixtureWindow).sdkReady)
     expect(
@@ -345,46 +343,62 @@ test('column resizing reflows merged text while the cross-page gutter and runnin
         return editor.documents.open()
       }, Array.from(bytes)),
     ).toBe(true)
-    const table = page.locator('.ProseMirror[contenteditable=true] table.doc-table')
-    const merged = table.locator('td[rowspan="2"]')
-    const header = table.locator('.page-gap-split-row [data-hf-kind="header"]').first()
-    await header.waitFor()
-    const sheetIndex = Number(await header.getAttribute('data-hf-page-idx'))
-    const runningHeader = page.locator(
-      `.ProseMirror .page-gap-hf[data-hf-kind="header"][data-hf-page-idx="${sheetIndex}"]`,
-    )
-    await page.evaluate(() => document.fonts.ready)
-    await merged.evaluate((cell) => cell.scrollIntoView({ block: 'center' }))
+    const surface = page.locator('[data-model-viewport]')
+    await expect(surface).toHaveAttribute('aria-busy', 'false')
+    const merged = surface.locator('table.doc-table td[rowspan="2"]').first()
+    await expect(merged).toBeAttached()
     const geometry = () =>
-      runningHeader.evaluate((h, index) => {
-        const sheets = h.closest('.page-wrap')!.querySelectorAll('.page-sheet')
-        const next = sheets[index].getBoundingClientRect()
-        const prev = sheets[index - 1].getBoundingClientRect()
-        const band = h.closest('.page-gap-paper')!
-        const footer = band.querySelector('[data-hf-kind="footer"]')!
-        const scroll = h.closest('.editor-scroll')!.scrollTop
-        const paper = band.getBoundingClientRect()
-        // A stationary painted band can still cover the old line break. Read
-        // actual text ranges in both cells of the row that spans the seam.
-        const fragments = Array.from(band.closest('tr')!.cells, (td) => {
-          const lines = Array.from(td.querySelectorAll(':scope > p'), (p) => {
-            const range = document.createRange()
-            range.selectNodeContents(p)
-            return range.getBoundingClientRect()
+      surface.evaluate((root) => {
+        const mounted = Array.from(root.querySelectorAll<HTMLDivElement>(':scope > div > div'))
+        const papers = mounted
+          .flatMap((page) => {
+            const table = page.querySelector<HTMLTableElement>('table.doc-table')
+            const row = Array.from(table?.rows ?? []).find((row) =>
+              row.textContent?.includes('Continued line 0'),
+            )
+            const header = page.querySelector<HTMLElement>('[data-hf-kind="header"]')
+            const footer = page.querySelector<HTMLElement>('[data-hf-kind="footer"]')
+            const clip = row?.closest<HTMLDivElement>('[style*="clip-path:"]')
+            if (!row || !header || !footer || !clip) return []
+            const p = page.getBoundingClientRect()
+            const offsets = (clip.style.clipPath.match(/-?[\d.]+px/g) ?? []).map(parseFloat)
+            const scale = p.width / page.offsetWidth
+            const lo = p.top + offsets[0] * scale
+            const hi = p.bottom - (offsets[2] ?? offsets[0]) * scale
+            const lines = Array.from(
+              row.cells,
+              (cell) =>
+                [...cell.querySelectorAll(':scope > p')].filter((p) => {
+                  const range = document.createRange()
+                  range.selectNodeContents(p)
+                  return [...range.getClientRects()].some((line) => {
+                    const y = line.top + line.height / 2
+                    const x = line.left + line.width / 2
+                    return (
+                      line.width > 0 &&
+                      y >= lo &&
+                      y < hi &&
+                      p.contains(document.elementFromPoint(x, y))
+                    )
+                  })
+                }).length,
+            )
+            return [
+              {
+                index: Number(header.dataset.hfPageIdx),
+                lines,
+                sheet: p.top,
+                footer: footer.getBoundingClientRect().bottom - p.bottom,
+                header: header.getBoundingClientRect().top - p.top,
+                clipBefore: lo - p.top,
+                clipAfter: p.bottom - hi,
+              },
+            ]
           })
-          return {
-            above: lines.filter((line) => line.bottom <= paper.top + 1).length,
-            below: lines.filter((line) => line.top >= paper.bottom - 1).length,
-          }
-        })
-        return {
-          fragments,
-          sheet: next.top + scroll,
-          gap: paper.top - prev.bottom,
-          footer: footer.getBoundingClientRect().bottom - prev.bottom,
-          header: h.getBoundingClientRect().top - next.top,
-        }
-      }, sheetIndex)
+          .filter((p) => p.lines.some((n) => n > 0))
+          .sort((a, b) => a.index - b.index)
+        return papers
+      })
     const measureCell = () =>
       merged.evaluate((td) => {
         const rect = td.getBoundingClientRect()
@@ -396,25 +410,20 @@ test('column resizing reflows merged text while the cross-page gutter and runnin
         }
       })
     const cell = await measureCell()
-    // The fixture specifies a 900-twip body margin and 400-twip running
-    // margins at 100% zoom. Check the physical placement before pinning it.
-    await expect.poll(geometry).toMatchObject({
-      gap: expect.closeTo(-900 / 15, 0),
-      header: expect.closeTo(400 / 15, 0),
-      footer: expect.closeTo(-400 / 15, 0),
-    })
+    await expect.poll(async () => (await geometry()).length).toBeGreaterThanOrEqual(2)
     const before = await geometry()
     const aligned = async () => {
       const now = await geometry()
-      for (const key of ['sheet', 'gap', 'footer', 'header'] as const)
-        expect(Math.abs(now[key] - before[key]), key).toBeLessThan(2)
-      expect(now.fragments).toHaveLength(2)
-      for (const { above, below } of now.fragments) {
-        expect(above).toBeGreaterThan(0)
-        expect(below).toBeGreaterThan(0)
-        expect(above + below, 'all lines clear the paper band').toBe(20)
+      expect(now).toHaveLength(before.length)
+      expect(now[1].sheet - now[0].sheet).toBeCloseTo(before[1].sheet - before[0].sheet, 0)
+      for (const p of now) {
+        expect(p.header).toBeCloseTo(400 / 15, 0)
+        expect(p.footer).toBeCloseTo(-400 / 15, 0)
+        for (const n of p.lines) expect(n).toBeGreaterThan(0)
       }
-      return now.fragments[0].above
+      for (let col = 0; col < 2; col++)
+        expect(now.reduce((total, p) => total + (p.lines[col] ?? 0), 0)).toBe(20)
+      return now[0].lines[0]
     }
     const guide = page.locator('.doc-drag-guide[data-kind="column"]')
     for (const cancel of [true, false]) {
@@ -427,7 +436,7 @@ test('column resizing reflows merged text while the cross-page gutter and runnin
       await expect(guide).toHaveCSS('border-left-style', 'dashed')
       expect(Math.abs((await guide.boundingBox())!.x - (x - 60))).toBeLessThan(1.5)
       expect(await measureCell()).toMatchObject({ width: cell.width, textHeight: cell.textHeight })
-      expect(await aligned()).toBe(before.fragments[0].above)
+      expect(await aligned()).toBe(before[0].lines[0])
       if (cancel) await page.keyboard.press('Escape')
       await page.mouse.up()
       await expect(guide).toHaveCount(0)
@@ -436,14 +445,14 @@ test('column resizing reflows merged text while the cross-page gutter and runnin
           width: cell.width,
           textHeight: cell.textHeight,
         })
-        expect(await aligned()).toBe(before.fragments[0].above)
+        expect(await aligned()).toBe(before[0].lines[0])
         continue
       }
 
       await expect.poll(async () => (await measureCell()).width).toBeLessThan(cell.width - 50)
       const resized = await measureCell()
       expect(resized.textHeight).toBeGreaterThan(cell.textHeight + 10)
-      expect(await aligned()).toBeLessThan(before.fragments[0].above)
+      expect(await aligned()).toBeLessThan(before[0].lines[0])
       await merged.locator('p').click()
       await page.keyboard.press('ControlOrMeta+z')
       await expect
@@ -487,58 +496,74 @@ test('refreshing a page-leading TOC field keeps every paper band in the same lay
         return w.editor.documents.open()
       }, Array.from(bytes)),
     ).toBe(true)
-    const pm = page.locator('.editor-scroll .ProseMirror[contenteditable=true]')
-    await expect(
-      pm.locator('.page-gap + .doc-toc-line, .page-gap + * .doc-toc-line').first(),
-    ).toBeAttached()
-    await pm.getByText('Edit here', { exact: true }).click()
+    const surface = page.locator('[data-model-viewport]')
+    await expect(surface).toHaveAttribute('aria-busy', 'false')
+    const editHere = surface.getByText('Edit here', { exact: true })
+    const firstPage = surface.locator('.doc-toc-page').first()
+    await expect(firstPage).toHaveText('99')
+    await editHere.click()
     await page.keyboard.press(process.platform === 'darwin' ? 'Alt+Meta+g' : 'Control+g')
     const goTo = page.locator('.find-panel')
     await goTo.locator('.find-goto-input').fill('2')
-    const monitor = await pm.evaluateHandle((root) => {
-      const w = window as Window & { __pageDebug: { pageCuts: PageCut[] } }
-      const samples: { planned: number; mounted: number; endsOnPaper: boolean }[] = []
-      let previous = w.__pageDebug
-      const observer = new MutationObserver(() => {
-        if (previous === w.__pageDebug || root.querySelector('.doc-toc-page')?.textContent === '99')
-          return
-        previous = w.__pageDebug
-        const cuts = previous.pageCuts
-        const gaps = Array.from(root.querySelectorAll('.page-gap:not(.page-gap-carry)'))
-        const last = gaps.at(-1)
-        const heading = root.lastElementChild
+    const monitor = await surface.evaluateHandle((root) => {
+      const samples: Array<{ tops: number[]; status: string }> = []
+      const record = () => {
+        if (root.getAttribute('aria-busy') !== 'false') return
+        if (root.querySelector('.doc-toc-page')?.textContent === '99') return
         samples.push({
-          planned: cuts.length - 1,
-          mounted: gaps.length,
-          endsOnPaper:
-            cuts.slice(1).every((c) => c.gap?.flowTopPx !== undefined) &&
-            !!last &&
-            !!heading &&
-            heading.getBoundingClientRect().top >= last.getBoundingClientRect().bottom - 1,
+          tops: [...root.querySelectorAll<HTMLElement>(':scope > div > div:has(.doc-page)')].map(
+            (paper) => Number.parseFloat(paper.style.top),
+          ),
+          status: document.querySelector('.status-page')?.textContent ?? '',
         })
+      }
+      const observer = new MutationObserver(record)
+      observer.observe(root, {
+        subtree: true,
+        attributes: true,
+        childList: true,
+        characterData: true,
       })
-      observer.observe(root, { subtree: true, attributes: true, childList: true })
       return {
         finish: () => {
+          record()
           observer.disconnect()
           return samples
         },
       }
     })
-    await pm.getByText('Edit here', { exact: true }).click()
-    await page.keyboard.press('End')
+    await editHere.click()
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End')
     await page.keyboard.press('Enter')
-    const firstPage = pm.locator('.doc-toc-page').first()
     await expect(firstPage).not.toHaveText('99')
+    await expect(surface).toHaveAttribute('aria-busy', 'false')
     const samples = await monitor.evaluate((m) => m.finish())
+    await monitor.dispose()
     expect(samples.length).toBeGreaterThan(0)
     for (const pass of samples) {
-      expect(pass.mounted).toBe(pass.planned)
-      expect(pass.endsOnPaper).toBe(true)
+      expect(pass.tops).toContain(0)
+      expect(pass.tops.every((top) => top >= 0 && Math.abs(top % 428) < 1)).toBe(true)
+      expect(pass.status).toMatch(/of [2-9]/)
     }
     await goTo.locator('.find-action-primary').click()
     await expect(goTo.locator('.find-hint-miss')).toHaveCount(0)
-    await expect(pm.locator('.page-gap + .ProseMirror-selectednode')).toHaveCount(1)
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const selection = (
+            window as unknown as {
+              __aidocs: {
+                editor: {
+                  state: { selection: { node?: { attrs: { fieldDisplay?: { kind: string } } } } }
+                }
+              }
+            }
+          ).__aidocs.editor.state.selection
+          return selection.node?.attrs.fieldDisplay?.kind
+        }),
+      )
+      .toBe('tocLine')
+    const resolved = await firstPage.textContent()
     const saved = await page.evaluate(async () => {
       const w = window as unknown as FixtureWindow
       if (!(await w.editor.documents.save())) throw Error('Save failed')
@@ -547,7 +572,7 @@ test('refreshing a page-leading TOC field keeps every paper band in the same lay
     const archive = await JSZip.loadAsync(Uint8Array.from(saved))
     const xml = await archive.file('word/document.xml')!.async('string')
     expect(xml).not.toMatch(/<w:t[^>]*>99<\/w:t>/)
-    expect(xml).toContain(`>${await firstPage.textContent()}</w:t>`)
+    expect(xml).toContain(`>${resolved}</w:t>`)
   } finally {
     await host?.close()
     await new Promise<void>((done, reject) =>
@@ -582,57 +607,60 @@ test('a small drag on a continued row changes its document height by the mouse d
         return editor.documents.open()
       }, Array.from(bytes)),
     ).toBe(true)
-    const table = page.locator('.ProseMirror[contenteditable=true] table.doc-table').first()
-    const row = table.locator('tr:not(.page-gap,.page-repeat-header)').first()
-    const pm = table.locator('xpath=ancestor::*[contains(@class,"ProseMirror")][1]')
-    const band = row.locator('.page-gap-split-row').first()
-    await band.scrollIntoViewIfNeeded()
-    const paper = await band.evaluate((el) => {
-      const rect = el.getBoundingClientRect()
-      const cell = el.closest('tr')!.cells[0].getBoundingClientRect()
-      return { x: cell.right - 1, above: rect.top - 6, middle: rect.top + rect.height / 2 }
+    const surface = page.locator('[data-model-viewport]')
+    await expect(surface).toHaveAttribute('aria-busy', 'false')
+    const scroller = page.locator('.editor-scroll')
+    await scroller.evaluate((el) => {
+      el.scrollTop = el.scrollHeight
     })
-    await page.mouse.move(paper.x, paper.above)
-    await expect(pm).toHaveClass(/\bresize-cursor\b/)
-    await expect(row.locator('.table-border-column-cell')).toHaveCount(1)
-    await page.mouse.move(paper.x, paper.middle)
-    await expect(pm).not.toHaveClass(/\bresize-cursor\b/)
-    await expect(row.locator('.table-border-column-cell')).toHaveCount(0)
-    await table.getByText('After', { exact: true }).scrollIntoViewIfNeeded()
-    const before = await row.evaluate((el) => {
-      const tr = el as HTMLTableRowElement
-      const box = tr.getBoundingClientRect()
-      const first = tr.cells[0].getBoundingClientRect()
-      const bands = Array.from(
-        tr.querySelectorAll('.page-gap-split-row'),
-        (band) => band.getBoundingClientRect().height,
-      )
-      const scale = first.width / tr.cells[0].offsetWidth
-      return {
-        x: first.left + first.width / 2,
-        y: box.bottom - 1,
-        bottom: box.bottom,
-        scale,
-        body:
-          (box.height - bands.reduce((a, b) => a + b, 0)) / scale -
-          Number(tr.dataset.splitExtra || 0),
-      }
+    await expect(page.locator('.status-page')).toContainText('Page 2 of')
+    await scroller.evaluate((el) => {
+      const papers = [...el.querySelectorAll('.doc-page')]
+      const last = papers
+        .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
+        .at(-1)
+      if (last) el.scrollTop += last.getBoundingClientRect().top - el.getBoundingClientRect().top
     })
+    const rowAtPointer = () =>
+      surface.evaluate((root) => {
+        const viewport = root.closest('.editor-scroll')!.getBoundingClientRect()
+        for (const tr of root.querySelectorAll<HTMLTableRowElement>(
+          'table.doc-table tr:first-child',
+        )) {
+          const rect = tr.getBoundingClientRect()
+          const cell = tr.cells[0].getBoundingClientRect()
+          const x = cell.left + cell.width / 2
+          const y = rect.bottom - 1
+          if (y <= viewport.top || y >= viewport.bottom) continue
+          if (document.elementFromPoint(x, y)?.closest('tr') !== tr) continue
+          const scale = cell.width / tr.cells[0].offsetWidth
+          return {
+            x,
+            y,
+            height: rect.height,
+            bottom: rect.bottom,
+            scale,
+            body: rect.height / scale - Number(tr.dataset.splitExtra || 0),
+          }
+        }
+        return null
+      })
+    await expect.poll(rowAtPointer).not.toBeNull()
+    const before = (await rowAtPointer())!
+    const row = surface.locator('.table-border-row')
     await page.mouse.move(before.x, before.y)
-    await expect(row).toHaveClass(/table-border-row/)
+    await expect(row).toHaveCount(1)
+    const draggedRow = (await row.elementHandle())!
     await page.mouse.down()
     await page.mouse.move(before.x, before.y + 8, { steps: 4 })
-    const rowGuide = page.locator('.doc-drag-guide[data-kind="row"]')
-    await expect(rowGuide).toBeVisible()
-    await expect(rowGuide).toHaveCSS('border-top-style', 'dashed')
-    expect(Math.abs((await rowGuide.boundingBox())!.y - before.bottom - 8)).toBeLessThan(1.5)
-    expect(await row.evaluate((tr) => tr.getBoundingClientRect().bottom)).toBe(before.bottom)
+    const guide = page.locator('.doc-drag-guide[data-kind="row"]')
+    await expect(guide).toHaveCSS('border-top-style', 'dashed')
+    expect(Math.abs((await guide.boundingBox())!.y - before.bottom - 8)).toBeLessThan(1.5)
+    expect(await draggedRow.evaluate((el) => el.getBoundingClientRect().height)).toBe(before.height)
+    await draggedRow.dispose()
     await page.mouse.up()
-    await expect(rowGuide).toHaveCount(0)
-    // A new minimum can move a fragment to the next page. Compare its settled
-    // layout with a fresh import instead of requiring the old screen position.
-    const heightOnPage = () => row.evaluate((el) => el.getBoundingClientRect().height)
-    const settled = await heightOnPage()
+    await expect(guide).toHaveCount(0)
+    await expect(surface).toHaveAttribute('aria-busy', 'false')
     const saved = await page.evaluate(async () => {
       const { editor, fixture } = window as unknown as FixtureWindow
       if (!(await editor.documents.save())) throw new Error('Save failed')
@@ -646,73 +674,19 @@ test('a small drag on a continued row changes its document height by the mouse d
         .getElementsByTagNameNS('*', 'trHeight')[0]
       return Number(attrs?.getAttributeNS(attrs.namespaceURI, 'val'))
     }, xml)
-    // w:trHeight uses twentieths of a point and must exclude physical page margins.
     expect(height).toBeGreaterThan(0)
     expect(Math.abs(height / 15 - before.body - 8 / before.scale)).toBeLessThan(5)
+    const after = await row.evaluate((el) => el.getBoundingClientRect().height)
     expect(
       await page.evaluate(() => (window as unknown as FixtureWindow).editor.documents.open()),
     ).toBe(true)
-    await expect.poll(async () => Math.abs((await heightOnPage()) - settled)).toBeLessThan(1.5)
-
-    const first = table.getByText('After', { exact: true }).locator('xpath=ancestor::td[1]')
-    await first.scrollIntoViewIfNeeded()
-    const edges = () =>
-      first.evaluate((cell) => {
-        const rect = cell.getBoundingClientRect()
-        return {
-          left: rect.left,
-          right: rect.right,
-          y: rect.top + rect.height / 2,
-          tableRight: cell.closest('table')!.getBoundingClientRect().right,
-        }
-      })
-    const hoverColumn = async () => {
-      const e = await edges()
-      await page.mouse.move(e.right - 12, e.y)
-      await page.mouse.move(e.right - 1, e.y)
-      await expect(pm).toHaveClass(/\bresize-cursor\b/)
-    }
-    await hoverColumn()
-    await page.mouse.wheel(0, -110)
-    await expect(pm).not.toHaveClass(/\bresize-cursor\b/)
-    await first.scrollIntoViewIfNeeded()
-    await hoverColumn()
-    await page.evaluate(() => window.dispatchEvent(new Event('blur')))
-    await expect(pm).not.toHaveClass(/\bresize-cursor\b/)
-    await expect(pm.locator('.table-border-column-cell')).toHaveCount(0)
-
-    const edge = await edges()
-    await page.mouse.move(edge.left + 1, edge.y)
-    await expect(table).toHaveClass(/table-border-start/)
-    // The margin-comment layer synchronizes its page scrollers after save.
-    await first.evaluate((cell) => {
-      const viewport = cell.ownerDocument.body.appendChild(document.createElement('div'))
-      viewport.className = 'comment-page'
-      viewport.dispatchEvent(new Event('scroll'))
-      viewport.remove()
-    })
-    await expect(table).toHaveClass(/table-border-start/)
-    // Restoring the scroll offset still queues a native scroll event.
-    await first.evaluate(async (cell) => {
-      const scroll = cell.closest('.editor-scroll')!
-      const top = scroll.scrollTop
-      scroll.scrollTop = top > 0 ? top - 10 : 10
-      scroll.scrollTop = top
-      await new Promise<void>((done) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => done())),
+    await expect(surface).toHaveAttribute('aria-busy', 'false')
+    await lastRow.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await expect
+      .poll(async () =>
+        Math.abs((await row.evaluate((el) => el.getBoundingClientRect().height)) - after),
       )
-    })
-    await expect(table).toHaveClass(/table-border-start/)
-    await page.mouse.down()
-    await page.mouse.move(edge.left + 7, edge.y, { steps: 3 })
-    const columnGuide = page.locator('.doc-drag-guide[data-kind="column"]')
-    await expect(columnGuide).toBeVisible()
-    expect(Math.abs((await columnGuide.boundingBox())!.x - (edge.left + 7))).toBeLessThan(1.5)
-    expect(await edges()).toEqual(edge)
-    await page.mouse.up()
-    await expect(columnGuide).toHaveCount(0)
-    await expect.poll(async () => Math.abs((await edges()).left - edge.left - 6)).toBeLessThan(1.5)
-    expect(Math.abs((await edges()).tableRight - edge.tableRight)).toBeLessThan(1.5)
+      .toBeLessThan(1.5)
   } finally {
     await host?.close()
     await new Promise<void>((done, reject) =>

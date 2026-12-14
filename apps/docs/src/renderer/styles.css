@@ -5839,6 +5839,10 @@ tr:has(> :is(td, th) .page-gap-cell-spacer) {
   box-sizing: border-box;
 }
 
+[data-model-viewport] .page-gap-hf:not(.page-hf-editing) .page-hf-textbox {
+  pointer-events: none;
+}
+
 .page-hf-textbox .page-hf-para {
   min-height: 0;
 }

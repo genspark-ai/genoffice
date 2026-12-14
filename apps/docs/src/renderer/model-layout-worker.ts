@@ -22,7 +22,7 @@ import {
   type WirePageSettings,
 } from './model-layout-protocol'
 import type { ModelFlowSource } from './pagination-model'
-import { sameLayoutValue, type ModelLayoutSeed } from './pagination-model-edit'
+import { sameLayoutValue, sameRemeasurePlan, type ModelLayoutSeed } from './pagination-model-edit'
 import { paginateModelDocument, type ModelPageSettings } from './pagination-model-layout'
 import type { BlockPlan } from './pagination-plan'
 import type { BlockMeta } from './pagination-types'
@@ -329,7 +329,8 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
         previous.items.every(
           (old, i) =>
             old === items[i] ||
-            (sameLayoutValue(old.plan, items[i].plan) && sameLayoutValue(old.meta, items[i].meta)),
+            (sameLayoutValue(old.meta, items[i].meta) &&
+              sameRemeasurePlan(old.node, items[i].node, old.plan, items[i].plan)),
         )
       let natural: ModelLayoutSeed | undefined
       const complete = await paginateModelDocument(

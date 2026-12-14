@@ -394,7 +394,9 @@ for (const scenario of ['stories', 'dense page', 'ink'] as const) {
   const title =
     scenario === 'stories'
       ? 'a large document edits running margins without remounting the body'
-      : `default large document keeps native editing on ${scenario}`
+      : scenario === 'dense page'
+        ? 'a physical page with eighty paragraphs stays editable'
+        : 'ink stays editable in the native drawing surface'
   test(title, async () => {
     test.setTimeout(120_000)
     const dir = await mkdtemp(join(tmpdir(), 'docs-native-handoff-'))
@@ -404,7 +406,7 @@ for (const scenario of ['stories', 'dense page', 'ink'] as const) {
       `<w:p>${breakBefore ? '<w:pPr><w:pageBreakBefore/></w:pPr>' : ''}${run(text)}</w:p>`
     const pages = ['Start here', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth']
     // Authored hidden text puts this compact fixture over the existing lite threshold.
-    // A final paper of short exact-height paragraphs exceeds the editable window.
+    // Place eighty exact-height paragraphs together on one physical paper.
     const hidden = `<w:r><w:rPr><w:vanish/></w:rPr><w:t>${'x'.repeat(445_000)}</w:t></w:r>`
     const dense = Array.from(
       { length: 80 },
@@ -492,16 +494,22 @@ for (const scenario of ['stories', 'dense page', 'ink'] as const) {
         await page
           .locator('.editor-scroll')
           .evaluate((el) => el.scrollTo(0, el.scrollHeight * 0.78))
-        const native = page.locator('.page-wrap:not([data-model-viewport]) .ProseMirror.doc-page')
-        await expect(native.locator('p').filter({ hasText: 'Short 79' })).toHaveCount(1, {
-          timeout: 30_000,
+        await expect(paged.getByText('Short 79', { exact: true }).last()).toBeVisible({
+          timeout: 7_000,
         })
+        await expect(paged).toHaveCount(1)
+        await expect(
+          page.locator('.page-wrap:not([data-model-viewport]) .ProseMirror.doc-page'),
+        ).toHaveCount(0)
         expect(
           await page.evaluate(() =>
             (window as DocsWindow).__aidocs.editor.state.selection.toJSON(),
           ),
         ).toEqual(savedSelection)
-        const first = native.locator(':scope > p').first()
+        await page.locator('.editor-scroll').evaluate((el) => {
+          el.scrollTop = 0
+        })
+        const first = paged.locator('.ProseMirror p').filter({ hasText: 'Start here' }).first()
         await expect(first).toContainText('EDIT')
         await expect
           .poll(() => page.evaluate(() => (window as DocsWindow).__aidocs.editor.view.hasFocus()))

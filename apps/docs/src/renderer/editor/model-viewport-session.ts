@@ -5,6 +5,8 @@ import { dropPoint } from '@tiptap/pm/transform'
 import { readDocumentKeyboardBoundary, readHostedTextBoundary } from './document-keyboard-boundary'
 import type { WireLayout } from '../model-layout-protocol'
 import type { EditorView } from '@tiptap/pm/view'
+import { pageMargins } from '../page-margins'
+import { effectiveBottomPx, effectiveTopPx } from '../pagination-sections'
 import { sectionPageCounts } from '../pagination-slices'
 import { alignJoinedParagraphs } from '../pagination-measure'
 import { paginationGapsKey, setPageGaps } from './pagination-gaps'
@@ -43,6 +45,7 @@ import { installViewportPointerSelection } from './viewport-pointer-selection'
 import { copyViewportTableHeader, type ViewportTableHeaderCopy } from './viewport-table-header'
 import type { LayoutBox } from './viewport-fragments'
 import { afterInitialViewportPaint } from './viewport-first-paint'
+import { projectEditorDecorations } from './viewport-decorations'
 import { clearMarginAnnotations, readMarginDrafts, type MarginDrafts } from './margin-annotations'
 import { paintPaperLineNumbers } from './line-numbers'
 import { publishModelPageStories } from './model-viewport-stories'
@@ -280,6 +283,15 @@ export function startModelViewport(
   // Tiptap creates new factories on every read. The owner and its extension
   // configuration live for this session, so every paper uses the same factories.
   const nodeViews = owner.editor.extensionManager.nodeViews
+  const initialAttributes = owner.editor.options.editorProps.attributes
+  const bodyAttributes = {
+    class: 'tiptap doc-page',
+    spellcheck:
+      (typeof initialAttributes === 'function'
+        ? initialAttributes(owner.read().state)
+        : initialAttributes
+      )?.spellcheck ?? 'true',
+  }
   const lifetime = new AbortController()
   const win = host.ownerDocument.defaultView!
   const presentation = (
@@ -517,6 +529,21 @@ export function startModelViewport(
     const props = editor.options.editorProps ?? {}
     const surface: ViewportSurface = createViewportSurface(body, {
       ownerEditor: editor,
+      selectionBand: () => {
+        const page = result?.pages[index]
+        const cut = page && result?.layout.cuts[page.cutIndex]
+        if (!page || !cut || root.inert) return null
+        const sheet = root.getBoundingClientRect()
+        const scale = sheet.width / page.width
+        const margins = pageMargins(page.section, cut.pageNo, options.mirrorMargins)
+        return {
+          left: sheet.left,
+          textLeft: sheet.left + (margins.left / 15) * scale,
+          textRight: sheet.right - (margins.right / 15) * scale,
+          top: sheet.top + effectiveTopPx(page.section, cut.hf.headerPx) * scale,
+          bottom: sheet.bottom - effectiveBottomPx(page.section, cut.hf.footerPx) * scale,
+        }
+      },
       tableHandles: { container: canvas, startMove: startTableMove },
       readSource: () => owner.read(),
       dispatch: (tr) => {
@@ -563,7 +590,8 @@ export function startModelViewport(
         return 'handled'
       },
       nodeViews,
-      attributes: { class: 'tiptap doc-page' },
+      decorations: projectEditorDecorations,
+      attributes: bodyAttributes,
       clipboard: {
         clipboardTextParser: props.clipboardTextParser,
         handlePaste: props.handlePaste,
@@ -706,7 +734,13 @@ export function startModelViewport(
             active = i
             mount.surface.activate()
           }
-          if (mount.publication === publication) continue
+          if (mount.publication === publication) {
+            if (!mount.root.inert) {
+              mount.surface.refreshPresentation()
+              mount.repeat?.surface?.refreshPresentation()
+            }
+            continue
+          }
           const pagePublication = publication
           Object.assign(mount.root.style, {
             top: `${page.top}px`,
@@ -1284,6 +1318,14 @@ export function startModelViewport(
   return {
     refresh,
     reconfigure,
+    inputView() {
+      return active === undefined ? undefined : mounts.get(active)?.surface.view
+    },
+    setSpellcheck(enabled: boolean) {
+      bodyAttributes.spellcheck = enabled ? 'true' : 'false'
+      for (const { surface } of mounts.values())
+        surface.view?.setProps({ attributes: surface.view.props.attributes })
+    },
     setMarginPainter(painter: PaintAnnotations | undefined) {
       paintAnnotations = painter
       for (const [index, mount] of mounts) {

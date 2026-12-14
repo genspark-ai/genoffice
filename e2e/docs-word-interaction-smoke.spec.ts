@@ -554,6 +554,7 @@ test.describe.serial('docs Word interaction smoke', () => {
       return value
     }
     // the English UI starts in inches: one label per inch, numbered from the margin
+    await pickUnit('in')
     const inchLabels = await rulerLabels()
     expect(inchLabels.slice(0, 3)).toEqual(['1', '2', '3'])
     expect(inchLabels.length).toBeLessThan(12)
@@ -782,7 +783,16 @@ test.describe.serial('docs Word interaction smoke', () => {
       (p) => (window as unknown as AidocsWindow).__aidocs!.openPath!(p),
       savedPath,
     )
-    await expect(docPage()).toContainText('closing paragraph')
+    await expect(editor.locator('.status-page')).toContainText('of 2')
+    await editor.locator('.editor-scroll').evaluate((el) => {
+      el.scrollTop = el.scrollHeight
+    })
+    await expect(
+      editor.locator('.doc-page p').filter({ hasText: 'closing paragraph' }).last(),
+    ).toBeVisible()
+    await editor.locator('.editor-scroll').evaluate((el) => {
+      el.scrollTop = 0
+    })
     // the writer files bulleted items under List Paragraph, as Word's Bullets button does
     await expect
       .poll(() => blocks(editor), POLL)
@@ -796,7 +806,11 @@ test.describe.serial('docs Word interaction smoke', () => {
         ]),
       )
     await expect(docPage().locator('.doc-li')).toHaveCount(3)
-    await expect(docPage().locator('.doc-table')).toHaveCount(1)
+    const reopenedTable = editor.locator('.doc-page table').filter({
+      has: editor.getByRole('cell', { name: 'cell', exact: true }),
+    })
+    await expect(reopenedTable).toHaveCount(1)
+    await expect(reopenedTable).toBeVisible()
     await expect(editor.locator('.status-page')).toContainText('of 2')
     await showTab('Home')
     await expect((await openGallery()).locator('.style-card-label')).toHaveText(WORD_GALLERY)

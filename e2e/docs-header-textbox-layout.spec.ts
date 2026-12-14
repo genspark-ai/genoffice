@@ -47,8 +47,15 @@ test('a centered auto-fit header keeps its text and both paragraph borders align
   })
   await withSdkDocument(doc, async (page) => {
     // The first gap precedes the table. Later gaps repeat the header inside the table.
-    for (const selector of ['.page-gap:not(.page-gap-table)', 'table.doc-table .page-gap-table']) {
-      const header = page.locator(selector + ' .page-gap-hf[data-hf-kind="header"]').first()
+    const model = page.locator('[data-model-viewport]')
+    if (await model.count()) await expect(model).toHaveAttribute('aria-busy', 'false')
+    const strips = (await model.count())
+      ? [1, 2].map((index) => `.page-hf-header[data-hf-page-idx="${index}"]`)
+      : ['.page-gap:not(.page-gap-table)', 'table.doc-table .page-gap-table'].map(
+          (page) => `${page} .page-gap-hf[data-hf-kind="header"]`,
+        )
+    for (const selector of strips) {
+      const header = page.locator(selector).first()
       await expect(header).toBeAttached()
       await page.evaluate(() => document.fonts.ready)
       const result = await header.evaluate((el) => {
@@ -62,8 +69,7 @@ test('a centered auto-fit header keeps its text and both paragraph borders align
         const ink = text.getBoundingClientRect()
         const line = inner.getBoundingClientRect(),
           outer = host.getBoundingClientRect()
-        const footer = el
-          .closest('.page-gap')!
+        const footer = (el.closest('.page-gap') ?? el.parentElement)!
           .querySelector('.page-hf-footer')!
           .getBoundingClientRect()
         // CSS font substitution must preserve the author's spaces and give each

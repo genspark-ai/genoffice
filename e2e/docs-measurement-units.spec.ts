@@ -106,10 +106,20 @@ test.describe('docs measurement unit preference', () => {
       await page.getByRole('button', { name: 'OK', exact: true }).click()
       await expect
         .poll(() =>
-          page
-            .locator('.doc-page')
-            .first()
-            .evaluate((el) => parseFloat(getComputedStyle(el).paddingTop)),
+          page.evaluate(() => {
+            const paragraph = Array.from(document.querySelectorAll('.doc-page p')).find(
+              (el) => el.textContent?.trim() === 'Units paragraph.',
+            )
+            const view = paragraph?.closest<HTMLElement>('.doc-page')
+            if (!paragraph || !view) return NaN
+            if (!view.closest('[data-model-viewport]'))
+              return parseFloat(getComputedStyle(view).paddingTop)
+            const paper = view.parentElement?.parentElement
+            if (!paper || !paper.offsetWidth) return NaN
+            const frame = paper.getBoundingClientRect()
+            const zoom = frame.width / paper.offsetWidth
+            return (paragraph.getBoundingClientRect().top - frame.top) / zoom
+          }),
         )
         .toBeCloseTo(75.6, 0)
 

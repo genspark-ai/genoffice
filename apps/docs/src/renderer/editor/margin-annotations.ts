@@ -902,12 +902,12 @@ export function syncMarginAnnotations(
     }
   }
   // one bubble per open top-level thread that has an anchor range in the body
-  const anchorOf = new Map<string, DOMRect>()
+  const anchorOf = new Map<string, { span: HTMLElement; rect: DOMRect }>()
   for (const span of pm.querySelectorAll<HTMLElement>('.doc-comment')) {
     const rect = [...span.getClientRects()].filter((r) => r.height > 0 && anchorOnPaper(r)).at(-1)
     if (!rect) continue
     for (const id of (span.dataset.commentIds ?? '').split(' ')) {
-      if (id) anchorOf.set(id, rect)
+      if (id) anchorOf.set(id, { span, rect })
     }
   }
   type Placed = {
@@ -977,6 +977,13 @@ export function syncMarginAnnotations(
     if (endpoint !== undefined && view) {
       const pos = paper ? paper.toLocal(endpoint) : endpoint
       if (pos === undefined) continue
+      const marked = anchorOf.get(c.id)
+      // The painted inline span has the actual font box. A caret rectangle
+      // can include the line's extra leading, even at the same source position.
+      if (marked && view.posAtDOM(marked.span, marked.span.childNodes.length) === pos) {
+        localThread(c, marked.rect, null)
+        continue
+      }
       const point = view.coordsAtPos(pos, -1)
       if (!anchorOnPaper(point)) continue
       const anchor = view.domAtPos(pos, -1).node
@@ -984,9 +991,9 @@ export function syncMarginAnnotations(
       localThread(c, new DOMRect(point.left, point.top, 0, point.bottom - point.top), el, true)
       continue
     }
-    const rect = anchorOf.get(c.id)
-    if (rect) {
-      localThread(c, rect, null)
+    const marked = anchorOf.get(c.id)
+    if (marked) {
+      localThread(c, marked.rect, null)
       continue
     }
     // Cross-paragraph ranges carry block markers rather than text marks.

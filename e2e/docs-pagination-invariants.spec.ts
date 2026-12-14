@@ -111,6 +111,13 @@ interface FlipCounts {
 }
 
 interface DebugWindow {
+  __aidocs?: {
+    openPath?(path: string): Promise<void>
+    pageLayout?(): {
+      slices: DebugSlice[]
+      blocks: DebugBlock[]
+    } | null
+  }
   __pageDebug?: PageDebug
   /** set before a pass: every page reader also walks the gap widgets and compares (pageReaderMismatch) */
   __pageReaderShadow?: boolean
@@ -195,6 +202,21 @@ async function pdfPageCount(path: string): Promise<number> {
   return doc.numPages
 }
 
+async function settledPaperGeometry(page: Page) {
+  await expect(page.locator('[data-model-viewport]')).toHaveAttribute('aria-busy', 'false', {
+    timeout: 30_000,
+  })
+  return page.evaluate(() => {
+    const layout = (window as unknown as DebugWindow).__aidocs?.pageLayout?.()
+    if (!layout?.slices.length || !layout.blocks.length)
+      throw new Error('Missing committed paper layout')
+    return {
+      slices: layout.slices.map(({ start, end, section }) => ({ start, end, section })),
+      blocks: layout.blocks.map(({ top, height }) => ({ top, height })),
+    }
+  })
+}
+
 test.describe('pagination invariants (rendered)', () => {
   for (const d of DOCS) {
     const known = KNOWN_FAILURES[d.name]
@@ -213,6 +235,31 @@ test.describe('pagination invariants (rendered)', () => {
         await launched.app.evaluate(({ BrowserWindow }) => {
           BrowserWindow.getAllWindows()[0]?.setBounds({ x: 0, y: 0, width: 1360, height: 1500 })
         })
+        const viewport = page.locator('[data-model-viewport]')
+        await page.locator('.doc-page').first().waitFor({ timeout: 30_000 })
+        if (await viewport.count()) {
+          const before = await settledPaperGeometry(page)
+          await page.evaluate(
+            (path) => (window as unknown as DebugWindow).__aidocs!.openPath!(path),
+            d.file,
+          )
+          const after = await settledPaperGeometry(page)
+          expect(after).toEqual(before)
+          await page.evaluate(() => (window as unknown as DebugWindow).__openPagePreview!())
+          await expect(page.locator('.pv-page')).toHaveCount(after.slices.length, {
+            timeout: 30_000,
+          })
+          const pdfPath = join(outDir, `${d.name}.pdf`)
+          await launched.app.evaluate(({ dialog, shell }, path) => {
+            dialog.showSaveDialog = async () => ({ canceled: false, filePath: path })
+            shell.showItemInFolder = () => {}
+          }, pdfPath)
+          expect(await page.evaluate(() => (window as unknown as DebugWindow).__exportPdf!())).toBe(
+            true,
+          )
+          expect(await pdfPageCount(pdfPath)).toBe(after.slices.length)
+          return
+        }
         const dbg = await settle(page)
         const chain = dbg.retriggerLog.join(' > ')
 

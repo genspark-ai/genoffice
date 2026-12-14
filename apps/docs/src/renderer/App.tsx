@@ -485,7 +485,12 @@ import {
 import { installSelectionBar } from './editor/selection-bar'
 import type { CompareEntry } from './editor/compare'
 import { collectHeadings } from './editor/headings'
-import { applyTocPageDisplays, backfillTocAnchors, tocBookmarkPages } from './editor/toc-refresh'
+import {
+  applyTocPageDisplays,
+  backfillTocAnchors,
+  measuredHeadingPages,
+  tocBookmarkPages,
+} from './editor/toc-refresh'
 import { setSelectionAlign } from './editor/direction'
 
 import {
@@ -1278,7 +1283,7 @@ export function App({
   useEffect(() => {
     if (commentFocus && !commentCardsPossible) setCommentPanelOpen(true)
   }, [commentFocus, commentCardsPossible])
-  useEffect(() => {
+  useLayoutEffect(() => {
     revisionDisplayState.mode = revisionDisplay
     revisionDisplayState.balloons = balloonMode
     revisionDisplayState.balloonsActive = balloonsActive
@@ -2185,6 +2190,7 @@ export function App({
         },
       },
     })
+    modelSession.current?.setSpellcheck(spellcheckActive)
     // Blink only respells an editable as a consequence of real (trusted)
     // typing of a word-committing character inside it. A retest ruled
     // everything else out pixel by pixel: attribute flips, focus cycles (the
@@ -2214,9 +2220,9 @@ export function App({
       }
       const runKick = () => {
         if (cancelled) return
-        const view = editor.view
+        const view = modelSession.current?.inputView() ?? editor.view
         const dom = view.dom
-        if (!dom.isConnected) return spellDiag('kick abandoned: editor gone')
+        if (!dom?.isConnected) return spellDiag('kick abandoned: editor gone')
         if (!spellcheckActiveRef.current) return spellDiag('kick canceled: toggled off again')
         // a live IME composition (French dead keys, CJK input) or an in-flight
         // kick used to make the re-enable return silently, so existing typos
@@ -2628,8 +2634,7 @@ export function App({
     commitDocumentState: (operation) => flushSync(operation),
     reserveInitialLayout:
       !embedded && modelViewportEnabled !== '1' ? reserveModelLayoutPort : undefined,
-    canPrepareBody: (parsed, tier, openingSections) =>
-      (!!modelViewportEnabled || tier === 'lite') &&
+    canPrepareBody: (parsed, openingSections) =>
       !parsed.footnotes.length &&
       !parsed.endnotes.length &&
       !parsed.inks.length &&
@@ -3878,12 +3883,13 @@ export function App({
     tcOptions.balloonWidth,
   ])
   // inline comment tags ([initials N]) read the thread list through the decoration state
-  useEffect(() => {
+  useLayoutEffect(() => {
     setInlineComments(comments)
     if (editor && balloonMode === 'inline')
       editor.view.dispatch(editor.state.tr.setMeta('addToHistory', false))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [comments])
+  const layoutComments = balloonMode === 'inline' ? comments : undefined
 
   /** Uncapped width-fit ratio (%) from the scroller's measured size */
   const rawFitWidth = useCallback(() => {
@@ -4614,7 +4620,16 @@ export function App({
       firstPageFloats,
       isolated:
         !embedded && modelViewportEnabled !== '1'
-          ? { environment: modelLayoutEnvironment(doc.parsed), attributes, source: sourceData }
+          ? {
+              environment: modelLayoutEnvironment(doc.parsed, {
+                mode: revisionDisplay,
+                balloons: balloonMode,
+                balloonsActive,
+                comments: layoutComments,
+              }),
+              attributes,
+              source: sourceData,
+            }
           : undefined,
       paintPaper: (page, cut, total, sectionPages) =>
         modelPageStories({
@@ -4646,6 +4661,9 @@ export function App({
         themeFonts,
         themeColors,
         revisionDisplay,
+        balloonMode,
+        balloonsActive,
+        layoutComments,
         legacyBands,
         hfResolveAt,
         watermarkDirty,
@@ -4659,7 +4677,34 @@ export function App({
         locate()
       },
       onLayout: (layout, pages) => {
-        if (layout.document !== modelOwner.read().state.doc) return
+        const { state } = modelOwner.read()
+        if (layout.document !== state.doc) return
+        if (
+          dirtyRef.current &&
+          state.doc.content.content.some((node) => node.attrs.fieldDisplay?.kind === 'tocLine')
+        ) {
+          requestAnimationFrame(() => {
+            const { state: current } = modelOwner.read()
+            if (current.doc !== layout.document || modelOwner.editor.isDestroyed) return
+            const { headings, displays } = measuredHeadingPages(
+              current.doc,
+              layout,
+              modelOwner.editor.storage.listNumbering?.styles,
+            )
+            const tr = current.tr
+            if (
+              applyTocPageDisplays(
+                current.doc,
+                tr,
+                headings,
+                displays,
+                tocBookmarkPages(doc.parsed.blocks, layout),
+              )
+            ) {
+              modelOwner.dispatch(tr.setMeta('addToHistory', false))
+            }
+          })
+        }
         const positions = new Map<number, number>()
         for (const { cutIndex } of pages) {
           const lead = layout.cuts[cutIndex].lead
@@ -4734,6 +4779,9 @@ export function App({
     themeFonts,
     themeColors,
     revisionDisplay,
+    balloonMode,
+    balloonsActive,
+    layoutComments,
     legacyBands,
     hfResolveAt,
     watermarkDirty,
@@ -8025,7 +8073,10 @@ export function App({
       handleDocsControl(req, editor, doc !== null)
   })
 
-  useEffect(() => (editor ? installSelectionBar(editor) : undefined), [editor])
+  useEffect(
+    () => (editor && !modelOwner ? installSelectionBar(editor) : undefined),
+    [editor, modelOwner],
+  )
 
   // e2e/automation hook: lets tests drive open/edit/save without native dialogs
   useEffect(() => {
@@ -8034,6 +8085,7 @@ export function App({
       openPath: (path: string) => openRecent(path),
       save: () => save(false),
       getStatus: () => status,
+      pageLayout: () => pageLayoutRef.current,
       exportPdfTo: (path: string) => exportPdf(path),
       exportHtmlTo: (path: string) => exportHtml(path),
       exportMarkdownTo: (path: string) => exportMarkdown(path),
