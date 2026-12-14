@@ -1113,7 +1113,12 @@ export function startModelViewport(
         }
         options.onPages?.(pages)
         if (!partial) options.onLayout(layout, pages)
-        schedule()
+        if (preserveEnd || navigation?.document === snapshot.state.doc) {
+          // The requested page already has geometry. Begin reading it before
+          // the next animation frame, while ordinary paints remain coalesced.
+          pending = true
+          void paint()
+        } else schedule()
         return published
       }
       if (remote && options.isolated) {
