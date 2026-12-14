@@ -17,6 +17,7 @@ import { CellSelection } from '@tiptap/pm/tables'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { AI_QUEUE_ANCHOR_CLICK, queueAnchorRange } from '../editor/ai-queue-anchors'
 import { setInactiveSelectionShown } from '../editor/inactive-selection'
+import { renderedImageBounds } from '../runtime/image-page-layout'
 import {
   EDIT_INSTRUCTION_MAX,
   EDIT_QUEUE_MAX,
@@ -95,6 +96,16 @@ function rangeRect(editor: Editor, from: number, to: number): AnchorRect | null 
   }
 }
 
+function selectedPictureRect(editor: Editor): AnchorRect | null {
+  const selection = editor.state.selection
+  if (!(selection instanceof NodeSelection)) return null
+  const { node } = selection
+  const picture =
+    (node.type.name === 'docInlineImage' && !node.attrs.rule) ||
+    (node.type.name === 'docProtected' && node.attrs.blockType === 'image')
+  return picture ? renderedImageBounds(editor.view.nodeDOM(selection.from)) : null
+}
+
 /** Native text selection can be ahead of the next ProseMirror selectionchange flush. */
 function commitDomTextSelection(editor: Editor): boolean {
   const { view, state } = editor
@@ -132,7 +143,7 @@ export function AiAskPopover({
   onQueueRemove,
 }: Props): React.JSX.Element | null {
   const { t } = useI18n()
-  const [trigger, setTrigger] = useState<{ left: number; top: number } | null>(null)
+  const [trigger, setTrigger] = useState<{ rect: AnchorRect; picture: boolean } | null>(null)
   const [open, setOpen] = useState<OpenState | null>(null)
   const [kind, setKind] = useState<SelectionKind>('text')
   const [text, setText] = useState('')
@@ -156,7 +167,7 @@ export function AiAskPopover({
       return range ? rangeRect(editor, range.from, range.to) : null
     }
     const { from, to, empty } = editor.state.selection
-    return empty ? null : rangeRect(editor, from, to)
+    return empty ? null : (selectedPictureRect(editor) ?? rangeRect(editor, from, to))
   }, [editor])
 
   // floating trigger follows the live selection while the editor is focused
@@ -171,16 +182,17 @@ export function AiAskPopover({
         setTrigger(null)
         return
       }
-      const c = rangeRect(editor, to, to)
-      if (!c) {
-        setTrigger(null)
-        return
-      }
-      setTrigger({ left: c.right + 6, top: c.bottom + 4 })
+      const picture = selectedPictureRect(editor)
+      const rect = picture ?? rangeRect(editor, to, to)
+      setTrigger(rect ? { rect, picture: !!picture } : null)
     }
     const hide = () => setTrigger(null)
+    const updateNode = () => {
+      if (editor.state.selection instanceof NodeSelection) update()
+    }
     update()
     editor.on('selectionUpdate', update)
+    editor.on('update', updateNode)
     editor.on('focus', update)
     editor.on('blur', hide)
     const scroller = document.querySelector('.editor-scroll')
@@ -188,12 +200,36 @@ export function AiAskPopover({
     window.addEventListener('resize', update)
     return () => {
       editor.off('selectionUpdate', update)
+      editor.off('update', updateNode)
       editor.off('focus', update)
       editor.off('blur', hide)
       scroller?.removeEventListener('scroll', update)
       window.removeEventListener('resize', update)
     }
   }, [editor, open])
+
+  useLayoutEffect(() => {
+    const button = triggerRef.current
+    if (!button || !trigger) return
+    const { rect, picture } = trigger
+    if (!picture) {
+      button.style.left = `${rect.right + 6}px`
+      button.style.top = `${rect.bottom + 4}px`
+      return
+    }
+    // A floating picture's logical text position may be inside the painted image.
+    // Place the action beyond the visible picture so it keeps its pointer target.
+    const height = button.offsetHeight
+    const below = rect.bottom + GAP
+    const above = rect.top - GAP - height
+    const left = Math.min(
+      Math.max(EDGE, rect.left),
+      Math.max(EDGE, window.innerWidth - EDGE - button.offsetWidth),
+    )
+    const top = below + height <= window.innerHeight - EDGE ? below : Math.max(EDGE, above)
+    button.style.left = `${left}px`
+    button.style.top = `${top}px`
+  }, [trigger])
 
   // clicking a queued anchor in the document re-opens the popover on that item
   useEffect(() => {
@@ -446,7 +482,6 @@ export function AiAskPopover({
         <button
           ref={triggerRef}
           className="ai-ask-trigger"
-          style={{ left: trigger.left, top: trigger.top }}
           // keep the editor focused and the selection alive
           onMouseDown={(e) => e.preventDefault()}
           onClick={openFromSelection}

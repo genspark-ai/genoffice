@@ -2724,6 +2724,20 @@ for (const gesture of gestureFixtures) {
         await page.mouse.down()
         await page.evaluate(() => new Promise(requestAnimationFrame))
       }
+      const ask = page.locator('.ai-ask-trigger')
+      const expectAskOutsidePicture = async () => {
+        await expect
+          .poll(async () => {
+            const action = await ask.boundingBox()
+            const image = await visual.boundingBox()
+            return !!(
+              action &&
+              image &&
+              (action.y >= image.y + image.height || action.y + action.height <= image.y)
+            )
+          })
+          .toBe(true)
+      }
       await begin()
       await measureDragMotion(page, x, y, 48, 48)
       const guide = page.locator('.doc-drag-guide')
@@ -2739,6 +2753,7 @@ for (const gesture of gestureFixtures) {
       await expect(guide).toHaveCount(0)
       await expect.poll(bounds, { timeout: 1000 }).toEqual(start)
 
+      if (run && !resize) await expectAskOutsidePicture()
       await begin()
       await page.mouse.move(x + 48, y + 48, { steps: 8 })
       await page.mouse.up()
@@ -2750,6 +2765,11 @@ for (const gesture of gestureFixtures) {
         if (!(await editor.documents.save())) throw new Error('Unable to save dragged picture')
         return fixture.saved
       })
+      if (run && !resize) {
+        await expectAskOutsidePicture()
+        await ask.click()
+        await expect(page.locator('.ai-ask-pop')).toBeVisible()
+      }
     })
     await withHostedDocument(Buffer.from(savedBytes), async (page) => {
       const visual = page.locator('.editor-scroll').locator(selector).first()
