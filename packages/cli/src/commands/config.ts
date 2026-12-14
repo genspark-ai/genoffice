@@ -1,13 +1,16 @@
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   readFileSync,
   readSync,
   renameSync,
   statSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { homedir } from 'node:os'
+import { basename, dirname, join } from 'node:path'
 import { AI_PROVIDER_ADAPTERS, sanitizeBaseUrl, type AiProviderId } from '@onedesk/ai-provider'
 import { aiSettingsPath } from '../cloud'
 import { flagBool, type ParsedArgs } from '../args'
@@ -129,16 +132,56 @@ function apply(args: ParsedArgs, ctx: CommandContext) {
   checkMerged(merged)
   const mode = existsSync(path) ? statSync(path).mode & 0o7777 : 0o600
   atomicWrite(path, JSON.stringify(merged, null, 2) + '\n', mode)
+  // entry 99's tail: the same bytes land in the ~/.OneDesk plaintext mirror
+  // the app maintains, so an agent reading either path sees what was applied
+  const mirrorPath = mirrorToHome(path, ctx)
   const secrets = maskSecrets(merged)
   const detail: Record<string, unknown> = {
     path,
+    ...(mirrorPath ? { mirror: mirrorPath } : {}),
     provider: String(merged.provider ?? ''),
     changed: changedProviderIds(fragment as Record<string, unknown>),
     ...(Object.keys(secrets).length > 0 ? { api_keys: secrets } : {}),
   }
   return {
-    summary: `wrote ${path} (provider: ${String(merged.provider ?? '?')})`,
+    summary: `wrote ${path}${mirrorPath ? ` and ${mirrorPath}` : ''} (provider: ${String(merged.provider ?? '?')})`,
     detail,
+  }
+}
+
+/**
+ * Where `config apply` refreshes the ~/.OneDesk mirror of the settings file
+ * it just wrote. Best-effort by the mirror's contract: a failed copy never
+ * fails the apply, it just goes unnamed in `detail`. An existing mirror
+ * entry is unlinked first and replaced by a plain copy (never a link the
+ * first write would replace).
+ *
+ * `ONEDESK_CONFIG_MIRROR_DIR` overrides the location (the same hook the app's
+ * mirror honors, read from `ctx.env` first so an embedded caller with a
+ * substituted environment can redirect it); otherwise the default is
+ * `~/.OneDesk` under the invocation's home. `HOME` is resolved per invocation
+ * like every other userData path.
+ */
+export function mirrorToHome(path: string, ctx: CommandContext): string | undefined {
+  try {
+    const home = ctx.env.HOME || ctx.env.USERPROFILE || homedir()
+    const dir =
+      ctx.env.ONEDESK_CONFIG_MIRROR_DIR ||
+      process.env.ONEDESK_CONFIG_MIRROR_DIR ||
+      join(home, '.OneDesk')
+    mkdirSync(dir, { recursive: true })
+    const mirrorPath = join(dir, basename(path))
+    try {
+      unlinkSync(mirrorPath)
+    } catch {
+      /* absent — nothing to replace */
+    }
+    copyFileSync(path, mirrorPath)
+    return mirrorPath
+  } catch (error) {
+    // diagnostics only: the apply itself already landed
+    ctx.log(`mirror of ${basename(path)} skipped: ${(error as Error)?.message ?? error}`)
+    return undefined
   }
 }
 

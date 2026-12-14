@@ -151,21 +151,38 @@ follows the same layout rule and is built by the same `native:build`/`native:tes
 scripts; it is a Windows-only one-shot binary, so other platforms bundle nothing
 for it and the sheets resolver silently skips the EMF format when it is absent.
 
+## Deploying the marketing site
+
+`site/` is plain static HTML — no build step, no CI. The live site is the Caddy
+static root of the dnmp stack on the 39.106.146.188 box
+(`/dnmp/www/onedesk.jiulu.ltd`, TLS terminated by dnmp-Caddy). Publishing is a
+manual rsync after a change to `site/` has landed on a branch you trust:
+
+```bash
+rsync -av --delete site/ root@39.106.146.188:/dnmp/www/onedesk.jiulu.ltd/ -i ~/.ssh/jiulu.pem
+```
+
+`--delete` makes the remote an exact mirror of `site/` — check what you removed
+before running it. Smoke-test after deploy with
+curl -s https://onedesk.jiulu.ltd/ | head and the release feed
+(`site/releases-latest.html` is what the update feed points browsers at).
+
 ## Environment variables
 
 None are required — the apps run with all of these unset. They exist for
 testing and local overrides:
 
-| Variable                                                                                                                   | Effect                                                                                          |
-| -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `BUILD_DIR`                                                                                                                | Override the electron-builder output directory (default `apps/shell/release`)                   |
-| `ONEDESK_USER_DATA`                                                                                                        | Override the Electron userData directory (test isolation)                                       |
-| `ONEDESK_LANG`                                                                                                             | Force the UI language instead of following the OS locale                                        |
-| `ONEDESK_FAKE_UPDATE`                                                                                                      | Exercise the updater UI without a real release feed                                             |
-| `GSK_API_KEY`, `ONEDESK_CLI_PATH`                                                                                          | OneDesk credentials / CLI location for the built-in AI provider                                 |
-| `AI_SEARCH_DISABLE_ONEDESK`, `SERPER_API_KEY`, `SERPLY_API_KEY`, `SEARCHAPI_API_KEY`, `TAVILY_API_KEY`, `PARALLEL_API_KEY` | Disable the onedesk search backend / supply a Serper, Serply, SearchApi, Tavily or Parallel key |
-| `XLSX_SIDECAR_PATH`, `XLSX_OPEN_PATH`, `XLSX_DEBUG_PORT`                                                                   | Point at a locally built xlsx sidecar and its debug port                                        |
-| `*_DEV_PORT`, `*_RENDERER_URL`                                                                                             | Per-app Vite dev server ports and renderer URLs (set by `npm run dev`)                          |
+| Variable                                                                                                                   | Effect                                                                                                |
+| -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `BUILD_DIR`                                                                                                                | Override the electron-builder output directory (default `apps/shell/release`)                         |
+| `ONEDESK_USER_DATA`                                                                                                        | Override the Electron userData directory (test isolation)                                             |
+| `ONEDESK_LANG`                                                                                                             | Force the UI language instead of following the OS locale                                              |
+| `ONEDESK_FAKE_UPDATE`                                                                                                      | Exercise the updater UI without a real release feed                                                   |
+| `GSK_API_KEY`, `ONEDESK_CLI_PATH`                                                                                          | OneDesk credentials / CLI location for the built-in AI provider                                       |
+| `AI_SEARCH_DISABLE_ONEDESK`, `SERPER_API_KEY`, `SERPLY_API_KEY`, `SEARCHAPI_API_KEY`, `TAVILY_API_KEY`, `PARALLEL_API_KEY` | Disable the onedesk search backend / supply a Serper, Serply, SearchApi, Tavily or Parallel key       |
+| `XLSX_SIDECAR_PATH`, `XLSX_OPEN_PATH`, `XLSX_DEBUG_PORT`                                                                   | Point at a locally built xlsx sidecar and its debug port                                              |
+| `ONEDESK_CONFIG_MIRROR_DIR`                                                                                                | Relocate the `~/.OneDesk` settings mirror the app and `onedesk config apply` refresh (test isolation) |
+| `*_DEV_PORT`, `*_RENDERER_URL`                                                                                             | Per-app Vite dev server ports and renderer URLs (set by `npm run dev`)                                |
 
 AI features degrade rather than break without credentials: requests surface an
 inline sign-in prompt, and web search falls back to keyless backends (Parallel's

@@ -1,4 +1,12 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -170,6 +178,69 @@ describe('config apply', () => {
     const r = await run(['config', 'clear', '--json'], { env: env(userData()) })
     expect(r.code).toBe(1)
     expect(r.json().error).toBe('invalid_argument')
+  })
+
+  // entry 99's tail: the CLI writes the ~/.OneDesk plaintext mirror too
+  it('refreshes the ~/.OneDesk mirror with the same bytes', async () => {
+    const home = userData()
+    const mirrorDir = join(home, 'mirror')
+    const file = join(home, 'fragment.json')
+    writeFileSync(file, JSON.stringify(CUSTOM_FRAGMENT))
+    const r = await run(['config', 'apply', file, '--json'], {
+      env: { ...env(join(home, 'userData')), HOME: home, ONEDESK_CONFIG_MIRROR_DIR: mirrorDir },
+    })
+    expect(r.code).toBe(0)
+    const mirrorPath = join(mirrorDir, 'ai-settings.json')
+    expect(r.json().detail.mirror, JSON.stringify(r.json().detail)).toBe(mirrorPath)
+    expect(existsSync(mirrorPath)).toBe(true)
+    expect(readFileSync(mirrorPath, 'utf-8')).toBe(
+      readFileSync(join(home, 'userData', 'ai-settings.json'), 'utf-8'),
+    )
+    expect(r.stdout).toContain(mirrorPath)
+  })
+
+  it('replaces a leftover mirror symlink with a plain copy', async () => {
+    const home = userData()
+    const mirrorDir = join(home, 'mirror')
+    const sourceDir = join(home, 'userData')
+    mkdirSync(mirrorDir, { recursive: true })
+    mkdirSync(sourceDir, { recursive: true })
+    const source = join(sourceDir, 'ai-settings.json')
+    writeFileSync(source, '{}')
+    const mirrorPath = join(mirrorDir, 'ai-settings.json')
+    symlinkSync(source, mirrorPath)
+    const file = join(home, 'fragment.json')
+    writeFileSync(
+      file,
+      JSON.stringify({ provider: 'openai', providers: { openai: { apiKey: 'k', model: 'gpt' } } }),
+    )
+    const r = await run(['config', 'apply', file, '--json'], {
+      env: { ...env(join(home, 'userData')), HOME: home, ONEDESK_CONFIG_MIRROR_DIR: mirrorDir },
+    })
+    expect(r.code).toBe(0)
+    expect(lstatSync(mirrorPath).isSymbolicLink()).toBe(false)
+    expect(readFileSync(mirrorPath, 'utf-8')).toBe(readFileSync(source, 'utf-8'))
+  })
+
+  it('still succeeds when the mirror cannot be written', async () => {
+    const home = userData()
+    // a regular file where the mirror directory needs to be: mkdir fails
+    writeFileSync(join(home, 'mirror'), 'blocked')
+    const file = join(home, 'fragment.json')
+    writeFileSync(
+      file,
+      JSON.stringify({ provider: 'openai', providers: { openai: { apiKey: 'k', model: 'gpt' } } }),
+    )
+    const r = await run(['config', 'apply', file, '--json'], {
+      env: {
+        ...env(join(home, 'userData')),
+        HOME: home,
+        ONEDESK_CONFIG_MIRROR_DIR: join(home, 'mirror'),
+      },
+    })
+    expect(r.code).toBe(0)
+    expect(r.json().detail.mirror).toBeUndefined()
+    expect(existsSync(join(home, 'userData', 'ai-settings.json'))).toBe(true)
   })
 
   it('masks secrets for the detail report', () => {
