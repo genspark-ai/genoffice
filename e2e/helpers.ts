@@ -75,7 +75,8 @@ export async function launchShell(options: LaunchOptions): Promise<LaunchedApp> 
   // and they never leak into the argv the app parses for documents to open.
   const args: string[] = []
   if (process.platform === 'linux') args.push('--no-sandbox', '--disable-gpu')
-  if (!packagedExecutable) args.push(SHELL_DIR)
+  if (packagedExecutable) args.push(`--user-data-dir=${userDataDir}`)
+  else args.push(SHELL_DIR)
   if (options.openFile) args.push(options.openFile)
   const app = await electron.launch({
     executablePath,

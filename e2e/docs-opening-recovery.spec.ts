@@ -238,11 +238,10 @@ for (const mode of [
         active = await launchNormally()
         await recordDialogChoice(active, 'Restore')
         const different = await openFile(active, file)
-        const text = await different.evaluate(
-          () => (window as DocsWindow).__aidocs.editor.state.doc.textContent,
-        )
-        expect(text).toContain('Alternate fictional revision')
-        expect(text).not.toContain(edit)
+        const text = () =>
+          different.evaluate(() => (window as DocsWindow).__aidocs.editor.state.doc.textContent)
+        await expect.poll(text).toContain('Alternate fictional revision')
+        expect(await text()).not.toContain(edit)
         expect(
           await active.app.evaluate(() => Reflect.get(globalThis, '__docxRecoveryDialogs')),
         ).toEqual([])
