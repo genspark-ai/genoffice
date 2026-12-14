@@ -5,6 +5,8 @@ import type { LayoutBox, PictureFragment } from './viewport-fragments'
 
 interface PositionedBlock extends ViewportModelBlock {
   box: LayoutBox
+  /** Display offset applied by the natural-flow paragraph's CSS. */
+  topShift?: number
   tableCellTypography?: string
   pictures?: PictureFragment[]
   hidden?: boolean

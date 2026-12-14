@@ -149,6 +149,7 @@ function placementDecorations(
   const decorations = projectViewportDecorations(content.decorations ?? [], editing, content.blocks)
   editing.doc.forEach((node, position, index) => {
     const block = content.blocks[index]
+    const topShift = block.topShift ?? 0
     const continuation =
       (block.paragraph && block.paragraph.from > block.from + 1) ||
       (block.tableCellText && block.tableCellText.from > block.tableCellText.position + 1)
@@ -159,7 +160,7 @@ function placementDecorations(
         {
           style:
             (block.tableCellTypography ? `${block.tableCellTypography};` : '') +
-            positionedBox(block.box, content.canvas.left, content.canvas.top) +
+            positionedBox(block.box, content.canvas.left, content.canvas.top - topShift) +
             (continuation ? ';text-indent:0 !important' : '') +
             (block.hidden ? ';visibility:hidden !important;pointer-events:none !important' : ''),
         },
@@ -178,7 +179,7 @@ function placementDecorations(
             style: positionedBox(
               picture.box,
               block.box.left + (border?.left ?? 0),
-              block.box.top + (border?.top ?? 0),
+              block.box.top + topShift + (border?.top ?? 0),
             ),
           },
           { viewportPicture: true },
@@ -354,6 +355,7 @@ function samePlacements(previous: ViewportContent, next: ViewportContent): boole
         block.tableCellText?.from === other.tableCellText?.from &&
         block.tableCellText?.to === other.tableCellText?.to &&
         block.tableCellTypography === other.tableCellTypography &&
+        block.topShift === other.topShift &&
         block.hidden === other.hidden &&
         block.tocLeaders === other.tocLeaders &&
         block.pictures?.length === other.pictures?.length &&

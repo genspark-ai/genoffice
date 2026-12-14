@@ -1,5 +1,6 @@
 import type { Decoration } from '@tiptap/pm/view'
 import { outerTableRows, type DomLineRect } from '../pagination-lines'
+import { anchorShiftPx } from '../pagination-measure'
 import type { MountedModelWindow } from './model-measure-window'
 import { locatePageLead, modelTableRowPosition, retainTablePaintLeads } from './page-lead-anchor'
 
@@ -91,6 +92,7 @@ export function naturalLeftOf(window: MountedModelWindow) {
 export interface ModelBlockPaint {
   nodeSize: number
   box: { left: number; width: number; height: number }
+  topShift: number
   spans: readonly Span[]
   tocLeaders?: (number | null)[]
   table?: {
@@ -137,6 +139,7 @@ export function captureModelBlockPaint(
   return {
     nodeSize: node.nodeSize,
     box: { left: box.left - naturalLeft, width: box.width, height: box.height },
+    topShift: anchorShiftPx(el),
     spans,
     tocLeaders: tocLeadersOf(el),
     ...(tableRows && {

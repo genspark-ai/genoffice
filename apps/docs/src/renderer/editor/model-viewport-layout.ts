@@ -2,6 +2,7 @@ import type { SectionSettings } from '@genoffice/docx-engine'
 import { pageMargins } from '../page-margins'
 import type { PageCut, PageLead } from '../pagination-cuts'
 import { outerTableRows, rowSplitRulePage, rowSplitRuleStyle } from '../pagination-lines'
+import { anchorShiftPx } from '../pagination-measure'
 import type { ModelFlowSource, PreparedModelWindow } from '../pagination-model'
 import type { ModelPageSettings, paginateModelDocument } from '../pagination-model-layout'
 import type { BlockBox } from '../pagination-types'
@@ -166,6 +167,7 @@ interface Placement {
   from: number
   to: number
   box: Box
+  topShift?: number
   hidden?: boolean
   tocLeaders?: (number | null)[]
 }
@@ -463,6 +465,9 @@ async function readViewportPageWindow(
         Math.abs(rect.width - (b.widthPx ?? b.fixedWidthPx!)) > 0.05
       )
         return { unavailable: 'Mounted block dimensions differ from published pagination' }
+      // A slice uses the flow box. Absolute paint restores the same display
+      // offset that measurement removed, including Word's paragraph leading.
+      const topShift = measured ? measured.topShift : anchorShiftPx(el as HTMLElement)
       const box = {
         left: left + (rect.left - naturalLeft),
         top: bodyY + headerHeight + b.top + (b.leadFoldPx ?? 0) - cut.start,
@@ -487,7 +492,7 @@ async function readViewportPageWindow(
           const child = children[i]
           const bounds = child.getBoundingClientRect()
           const anchorRect = rect as DOMRect
-          const y = box.top + bounds.top - anchorRect.top
+          const y = box.top + topShift + bounds.top - anchorRect.top
           const x = box.left + bounds.left - anchorRect.left
           if (
             Math.abs(bounds.height - drawing.height) > 0.05 ||
@@ -505,7 +510,13 @@ async function readViewportPageWindow(
         }
       }
       const leaders = measured ? measured.tocLeaders : tocLeadersOf(el as HTMLElement)
-      blocks.push({ from, to, box, ...(leaders ? { tocLeaders: leaders } : {}) })
+      blocks.push({
+        from,
+        to,
+        box,
+        ...(topShift ? { topShift } : {}),
+        ...(leaders ? { tocLeaders: leaders } : {}),
+      })
       from = to
     }
     if (!blocks.length) return { unavailable: 'Page contains no editable source blocks' }
