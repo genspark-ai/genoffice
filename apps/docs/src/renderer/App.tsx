@@ -569,10 +569,13 @@ import {
   exportHtml as exportHtmlImpl,
   exportMarkdown as exportMarkdownImpl,
   exportImages as exportImagesImpl,
+  hasQueuedOpeningInput,
   loadFile as loadFileImpl,
   newFile as newFileImpl,
   openPagePreview,
+  openingRecoveryStatus,
   printDoc as printDocImpl,
+  queueOpeningRecovery,
   save as saveImpl,
   saveExplicit,
   suggestedSaveAsName,
@@ -585,6 +588,7 @@ import {
 } from './file-actions'
 import { BlockIndex } from './pagination-index'
 import { isPhasedContentPending } from './phased-content'
+import { STREAMING_TAIL_INPUT_EVENT } from './editor/streaming-tail-guard'
 import { sameSectionInfos } from './pagination-sections'
 import {
   blocksKeepSlicing,
@@ -2614,6 +2618,7 @@ export function App({
       ? (operation) => modelSession.current?.runForegroundOutput(operation) ?? operation()
       : undefined,
     getCommittedDocument: () => fileCtxRef.current.doc,
+    getLiveContext: () => fileCtxRef.current,
     getHtmlFlow: () => htmlFlow.current,
     captureOutputBody,
     commitDocumentState: (operation) => flushSync(operation),
@@ -6993,16 +6998,42 @@ export function App({
   const hasUnsavedChanges = isDocDirty(fileCtxRef.current)
   anyDirtyRef.current = hasUnsavedChanges
 
+  useEffect(() => {
+    if (doc?.parsed.extras.openingSections) queueOpeningRecovery(fileCtxRef.current)
+  })
+
+  useEffect(() => {
+    const queue = () => queueOpeningRecovery(fileCtxRef.current)
+    document.addEventListener(STREAMING_TAIL_INPUT_EVENT, queue)
+    return () => document.removeEventListener(STREAMING_TAIL_INPUT_EVENT, queue)
+  }, [])
+
   // close guard: the main process queries dirty state before closing a tab/window; choosing "Save" runs a full save and reports back
   useEffect(() => {
     const offCheck = getDocsHost().onCloseCheck?.(() => {
+      const opened = fileCtxRef.current.doc
       getDocsHost().reportCloseCheck({
-        dirty: !!doc && (anyDirtyRef.current || dirtyRef.current),
+        dirty:
+          !!opened &&
+          (anyDirtyRef.current || dirtyRef.current || hasQueuedOpeningInput(fileCtxRef.current)),
         autoSave: autoSave && !!(doc?.filePath || doc?.hosted),
-        filePath: doc?.filePath ?? null,
+        filePath: opened?.filePath ?? null,
+        opening: openingRecoveryStatus(fileCtxRef.current),
       })
     })
-    const offSave = getDocsHost().onCloseSaveRequest?.(() => {
+    const offSave = getDocsHost().onCloseSaveRequest?.((recovery) => {
+      if (recovery) {
+        const ctx = fileCtxRef.current
+        void (
+          isDocDirty(ctx) || hasQueuedOpeningInput(ctx)
+            ? writeRecoveryCopyImpl(ctx)
+            : Promise.resolve(true)
+        ).then(
+          (ok) => getDocsHost().reportCloseSaveResult(ok),
+          () => getDocsHost().reportCloseSaveResult(false),
+        )
+        return
+      }
       // Closing must not report success while edits are still unpersisted, so a
       // save that raced with typing is retried until the file catches up.
       // save(false) never prompts — a pathless first save lands silently in the

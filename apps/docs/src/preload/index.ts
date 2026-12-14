@@ -144,6 +144,8 @@ const api: DesktopApi = {
     ipcRenderer.invoke('docs:save', path, data, auto === true),
   writeRecoveryCopy: (path: string, data: ArrayBuffer) =>
     ipcRenderer.invoke('docs:write-recovery', path, data),
+  writeOpeningRecovery: (path: string, sourceHash: string, data: ArrayBuffer) =>
+    ipcRenderer.invoke('docs:write-opening-recovery', path, sourceHash, data),
   onTeardown: (handler) => {
     const listener = () => handler()
     ipcRenderer.on('docs:teardown', listener)
@@ -304,14 +306,21 @@ const api: DesktopApi = {
       aiSidebar: state?.aiSidebar === true,
       darkCanvas: state?.darkCanvas === true,
     }),
-  reportCloseCheck: (state: { dirty: boolean; autoSave: boolean; filePath?: string | null }) =>
+  reportCloseCheck: (state: {
+    dirty: boolean
+    autoSave: boolean
+    filePath?: string | null
+    opening?: 'loading' | 'failed'
+  }) =>
     ipcRenderer.send('docs:close-check-result', {
       dirty: state?.dirty === true,
       autoSave: state?.autoSave === true,
       filePath: typeof state?.filePath === 'string' ? state.filePath : null,
+      opening:
+        state?.opening === 'loading' || state?.opening === 'failed' ? state.opening : undefined,
     }),
-  onCloseSaveRequest: (handler: () => void) => {
-    const listener = () => handler()
+  onCloseSaveRequest: (handler: (recovery?: true) => void) => {
+    const listener = (_: unknown, recovery?: true) => handler(recovery === true ? true : undefined)
     ipcRenderer.on('docs:close-save-request', listener)
     return () => ipcRenderer.removeListener('docs:close-save-request', listener)
   },

@@ -1,3 +1,4 @@
+import type { Editor } from '@tiptap/core'
 import { Schema } from '@tiptap/pm/model'
 import { EditorState, TextSelection, type Plugin, type Transaction } from '@tiptap/pm/state'
 import { Decoration } from '@tiptap/pm/view'
@@ -6,6 +7,8 @@ import {
   createViewportSurface,
   type ViewportSurface,
 } from '../src/renderer/editor/viewport-surface'
+import { heldStreamingText } from '../src/renderer/editor/streaming-tail-guard'
+import { beginContentHydration } from '../src/renderer/phased-content'
 import type { ViewportContent } from '../src/renderer/editor/viewport-layout'
 
 const schema = new Schema({
@@ -52,7 +55,7 @@ afterEach(() => {
   document.body.replaceChildren()
 })
 
-function fixture(isEditable = true, plugins: Plugin[] = []) {
+function fixture(isEditable = true, plugins: Plugin[] = [], withOwner = false) {
   const doc = schema.node('doc', null, [
     paragraph('abc'),
     paragraph('DEF'),
@@ -70,7 +73,15 @@ function fixture(isEditable = true, plugins: Plugin[] = []) {
   })
   const mount = document.createElement('div')
   document.body.appendChild(mount)
+  const owner = withOwner
+    ? ({
+        get state() {
+          return state
+        },
+      } as Editor)
+    : undefined
   const surface = createViewportSurface(mount, {
+    ownerEditor: owner,
     readSource: () => ({ state, revision }),
     editable: () => isEditable,
     dispatch,
@@ -94,6 +105,7 @@ function fixture(isEditable = true, plugins: Plugin[] = []) {
   mounted.push(surface)
   return {
     surface,
+    owner,
     requestRange,
     dispatch,
     read: () => ({ state, revision }),
@@ -106,6 +118,29 @@ function placed(blocks: ViewportContent['blocks']): ViewportContent {
 }
 
 describe('model-backed editing surface', () => {
+  it('queues input from the append boundary in source document coordinates', () => {
+    const { surface, owner, read } = fixture(true, [], true)
+    const doc = read().state.doc
+    surface.publish({
+      revision: 0,
+      publication: 1,
+      sequence: 1,
+      content: placed([
+        { from: doc.content.size - doc.lastChild!.nodeSize, to: doc.content.size, box: box(0, 0) },
+      ]),
+    })
+    const view = surface.view!
+    const pending = beginContentHydration()
+    try {
+      const input = view.props.handleTextInput!
+      const local = view.state.doc.content.size - 1
+      expect(input(view, local, local, '!', () => view.state.tr.insertText('!', local))).toBe(true)
+      expect(heldStreamingText(owner!)).toEqual({ at: doc.content.size - 1, text: '!' })
+      expect(read().state.doc).toBe(doc)
+    } finally {
+      pending.complete()
+    }
+  })
   it('types at the destination column after ArrowDown while the next sheet is still unmounted', () => {
     const { surface, read, dispatch, requestRange } = fixture()
     const { state } = read()

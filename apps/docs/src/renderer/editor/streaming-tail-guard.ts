@@ -1,6 +1,5 @@
-import { Extension } from '@tiptap/core'
-import { Plugin, type Transaction } from '@tiptap/pm/state'
-import type { EditorView } from '@tiptap/pm/view'
+import { Extension, type Editor } from '@tiptap/core'
+import { Plugin, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { PHASED_CONTENT_SETTLED_EVENT, isPhasedContentPending } from '../phased-content'
 
 /** set on the transactions that append a streamed chunk */
@@ -35,10 +34,38 @@ export function touchesStreamingTail(tr: Transaction): boolean {
 }
 
 /** text typed at the boundary while the tail was still streaming */
-interface HeldText {
+export interface HeldText {
   /** insertion point, remapped as later edits shift the document */
   at: number
   text: string
+}
+
+export const STREAMING_TAIL_INPUT_EVENT = 'docs-streaming-tail-input'
+const heldByEditor = new WeakMap<Editor, HeldText>()
+
+export function heldStreamingText(editor: Editor): HeldText | undefined {
+  return heldByEditor.get(editor)
+}
+
+/** Native and paged input both submit full document positions here. */
+export function bufferStreamingText(editor: Editor, from: number, to: number, text: string) {
+  if (!isPhasedContentPending() || from !== to) return false
+  if (!touchesStreamingTail(editor.state.tr.insertText(text, from, to))) return false
+  const held = heldByEditor.get(editor)
+  heldByEditor.set(editor, { at: from, text: held?.at === from ? held.text + text : text })
+  document.dispatchEvent(new Event(STREAMING_TAIL_INPUT_EVENT))
+  return true
+}
+
+export function insertStreamingText(state: EditorState, pending: HeldText): Transaction {
+  return state.tr.insertText(pending.text, Math.min(pending.at, state.doc.content.size))
+}
+
+export function resumeStreamingText(editor: Editor): void {
+  const pending = heldByEditor.get(editor)
+  heldByEditor.delete(editor)
+  if (pending && !editor.isDestroyed)
+    editor.view.dispatch(insertStreamingText(editor.state, pending))
 }
 
 /**
@@ -63,55 +90,36 @@ function replacesWholeDocument(tr: Transaction): boolean {
 export const StreamingTailGuardExtension = Extension.create({
   name: 'streamingTailGuard',
   addProseMirrorPlugins() {
-    // per editor: held text belongs to one document, never to two
-    let held: HeldText | null = null
-    const insertHeld = (view: EditorView): void => {
-      const pending = held
-      held = null
-      if (!pending || view.isDestroyed) return
-      // the stream only ever added blocks after this point, so the recorded
-      // position still addresses the same text; clamp for a short document
-      const at = Math.min(pending.at, view.state.doc.content.size)
-      view.dispatch(view.state.tr.insertText(pending.text, at))
-    }
+    const owner = this.editor
     return [
       new Plugin({
         filterTransaction: (tr) => !isPhasedContentPending() || !touchesStreamingTail(tr),
         appendTransaction: (trs) => {
+          const held = heldByEditor.get(owner)
           if (!held) return null
           for (const tr of trs) {
             if (!tr.docChanged) continue
-            // the document this text was typed into is gone: drop it rather
-            // than paste it into whatever replaced it
             if (replacesWholeDocument(tr)) {
-              held = null
+              heldByEditor.delete(owner)
               return null
             }
-            // otherwise follow the text the caret was on as an edit shifts it
-            held.at = tr.mapping.map(held.at)
+            // Appended body blocks are behind the held input.
+            if (!tr.getMeta(PHASED_APPEND)) held.at = tr.mapping.map(held.at)
           }
           return null
         },
         props: {
-          handleTextInput: (view, from, to, text) => {
+          handleTextInput: (_view, from, to, text) => {
             if (!isPhasedContentPending()) {
-              // a cancelled stream never announces itself, so release what it
-              // held the next time the user types in this editor
-              insertHeld(view)
+              // A cancelled stream does not announce itself.
+              resumeStreamingText(owner)
               return false
             }
-            // a keystroke the guard would allow takes the normal path
-            if (!touchesStreamingTail(view.state.tr.insertText(text, from, to))) return false
-            // a selection replace is a deletion: replaying it once the tail has
-            // landed could cut streamed blocks out, so it stays refused
-            if (from !== to) return false
-            // consecutive characters share a position, so they read as one word
-            held = held?.at === from ? { at: from, text: held.text + text } : { at: from, text }
-            return true
+            return bufferStreamingText(owner, from, to, text)
           },
         },
-        view: (view) => {
-          const onSettled = (): void => insertHeld(view)
+        view: () => {
+          const onSettled = () => resumeStreamingText(owner)
           document.addEventListener(PHASED_CONTENT_SETTLED_EVENT, onSettled)
           return {
             destroy: () => document.removeEventListener(PHASED_CONTENT_SETTLED_EVENT, onSettled),

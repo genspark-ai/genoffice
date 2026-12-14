@@ -18,6 +18,9 @@ const ms = {
   dlgSaveAs: 'Simpan Sebagai',
   closeUnsavedMsg: 'Dokumen ini mempunyai perubahan yang belum disimpan.',
   closeUnsavedDetail: 'Adakah anda mahu menyimpannya sebelum menutup?',
+  btnKeepRecovery: 'Simpan salinan pemulihan',
+  closeOpeningRecoveryDetail:
+    'Dokumen belum dibuka sepenuhnya. Anda boleh menyimpan perubahan dan memulihkannya apabila fail asal dibuka semula.',
   closeNoReplyMsg: 'Dokumen tidak bertindak balas dan mungkin ada perubahan yang belum disimpan.',
   closeNoReplyDetail: 'Tutup juga? Perubahan yang belum disimpan akan hilang.',
   btnCloseAnyway: 'Tutup Juga',

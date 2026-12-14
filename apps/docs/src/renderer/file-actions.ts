@@ -11,7 +11,7 @@ import type { DocsHostedIdentity } from '../shared/document-host'
  * so state never goes stale.
  */
 import type { Editor } from '@tiptap/core'
-import type { EditorState } from '@tiptap/pm/state'
+import { EditorState } from '@tiptap/pm/state'
 import { commentEndpoints } from './editor/comment-endpoints'
 import { mountedDocumentPresentation } from './editor/document-presentation'
 import { AuthoredEditor } from './editor/authored-document'
@@ -48,6 +48,7 @@ import {
   type HeaderFooter,
   type NoteInfo,
   type ParsedDocFull,
+  type SaveOptions,
   type SectionInfo,
   type SectionSettings,
   type SourceInfo,
@@ -72,7 +73,13 @@ import {
 import { hfSaveOptions, type HfSectionState } from './hf-sections'
 import { fetchDocBytes } from './doc-bytes'
 import { beginDocxParse, parseDocxOffThread, type DocxParse } from './parse-off-thread'
-import { PHASED_APPEND } from './editor/streaming-tail-guard'
+import {
+  heldStreamingText,
+  insertStreamingText,
+  PHASED_APPEND,
+  resumeStreamingText,
+  type HeldText,
+} from './editor/streaming-tail-guard'
 import { docTextLength, docWeight, openingTier, openTierFor, type OpenTier } from './large-document'
 import { documentToMarkdown } from './export-markdown'
 import { docStyleCss } from './doc-style-css'
@@ -188,6 +195,7 @@ export interface FileActionContext {
   editor: Editor | null
   doc: DocState | null
   getCommittedDocument?(): DocState | null
+  getLiveContext?(): FileActionContext
   getHtmlFlow?(): HtmlFlowFactory | undefined
   dirtyRef: { current: boolean }
   saveInFlightRef: { current: boolean }
@@ -713,15 +721,30 @@ export async function loadFile(
     const partial =
       preview &&
       admitted === 'lite' &&
+      !result.recovered &&
+      !result.openingRecovery &&
+      !result.hosted &&
+      !!result.path &&
+      !!result.openingRecoveryToken &&
+      getDocsHost().writeOpeningRecovery &&
       ctx.prepareBody &&
-      !result.hosted?.readOnly &&
       !preview.protection?.enforced &&
       !preview.writeProtection?.hash &&
       (ctx.canPrepareBody?.(preview, 'lite', preview.extras.openingSections?.sections) ?? true)
         ? preview
         : undefined
     if (preview && !partial) parse?.resumeOpening?.()
-    const parsed = partial ?? (await complete)
+    let parsed = partial ?? (await complete)
+    if (result.openingRecovery) {
+      const restored = await restoreOpeningRecovery(
+        parsed,
+        result.openingRecovery,
+        ctx.editor.schema,
+      )
+      parsed = await parseDocxOffThread(restored, {
+        owned: restored !== parsed.internal.originalBytes,
+      })
+    }
     const openingSections = partial?.extras.openingSections
     if (!currentOpen()) return 'superseded'
     performance.mark('open-v2:parse:returned')
@@ -819,6 +842,9 @@ export async function loadFile(
       commentEndpoints(ctx.editor!.view, parsed.blocks)
       resetEditorHistory(ctx.editor!)
       if (tier !== 'readOnly') focusDocumentStart(ctx.editor!)
+      if (partial && source?.content && result.openingRecoveryToken) {
+        openingDrafts.set(parsed, { original: source.content, token: result.openingRecoveryToken })
+      }
       noteDocumentSwapped()
       ctx.setDoc({
         parsed,
@@ -941,12 +967,13 @@ export async function loadFile(
         const root = document.querySelector('.editor-scroll') ?? document.body
         const watcher = new MutationObserver(check)
         function check() {
-          if (
-            !root.querySelector('[data-model-viewport] .ProseMirror p') &&
-            currentIntent() &&
-            !openingEditor.isDestroyed
-          )
-            return
+          if (currentIntent() && !openingEditor.isDestroyed) {
+            const firstPage =
+              openingEditor instanceof AuthoredEditor && openingEditor.nativeMounted
+                ? openingEditor.view.dom
+                : mountedDocumentPresentation(openingEditor)?.dom
+            if (!firstPage?.querySelector('p')) return
+          }
           watcher.disconnect()
           resolve()
         }
@@ -973,6 +1000,9 @@ export async function loadFile(
       )
         throw new Error('The opening projection differs from the complete document')
       performance.mark('open-v2:hydrate:validated')
+      // Capture the last prefix revision before attaching the authoritative tail.
+      const live = ctx.getLiveContext?.()
+      if (live?.doc?.parsed === parsed) void flushOpeningRecovery(live)
       const { state } = openingEditor
       const tail = finalPM
         .content!.slice(openingNodes)
@@ -993,6 +1023,7 @@ export async function loadFile(
       ctx.setSections(finalSections)
       performance.mark('open-v2:hydrate:attached')
       hydration.complete()
+      resumeStreamingText(openingEditor)
     }
     void getDocsHost().getRecentFiles().then(ctx.setRecent)
     return 'ok'
@@ -1001,6 +1032,14 @@ export async function loadFile(
     // visible failure: the status-bar line alone is easy to miss under the start screen
     setFileStatus(ctx, (t) => t('appOpenFailed', { error: String(err) }))
     showToast(t('appOpenFailed', { error: String(err) }), 'error')
+    const live = ctx.getLiveContext?.()
+    if (live && hydration) {
+      const draft = partialDraftOf(live)
+      if (draft) {
+        draft.failed = true
+        void flushOpeningRecovery(live)
+      }
+    }
     return 'failed'
   } finally {
     try {
@@ -1250,6 +1289,264 @@ export async function suggestedSaveAsName(
   return docxNameFromStem(stem) ?? ''
 }
 
+/** Serializable inputs for the same save plan used by ordinary saves and
+ * recovery. Body-derived changes are resolved after the authoritative tail exists. */
+function captureDocumentSave(ctx: FileActionContext) {
+  return {
+    sections: [...new Set([...ctx.sectionsDirty, ...ctx.pgNumDirtySections])].flatMap((index) => {
+      const section = ctx.sections[index]
+      return section?.sectPrXml && index !== ctx.sections.length - 1
+        ? [{ section, pageNumberChanged: ctx.pgNumDirtySections.includes(index) }]
+        : []
+    }),
+    numbering: ctx.numberingDirty ? ctx.pendingNumbering : undefined,
+    annotations: ctx.inksDirty || ctx.inkAnnotations.length ? ctx.inkAnnotations : undefined,
+    options: {
+      pageCount: ctx.pageCount,
+      section: ctx.sectionDirty && ctx.section ? ctx.section : undefined,
+      sectionStartType: ctx.trailingStartType ?? undefined,
+      pgNumType: ctx.pgNumEdit ?? undefined,
+      ...hfSaveOptions(
+        ctx.headerFooterState ?? {
+          sections: ctx.sections,
+          edits: ctx.sectionHfEdits,
+          links: ctx.hfLinks,
+        },
+      ),
+      defaultFonts: ctx.defaultFonts,
+      styleUpserts:
+        Object.keys(ctx.styleUpserts).length > 0 ? Object.values(ctx.styleUpserts) : undefined,
+      pageColor: ctx.pageColorDirty ? ctx.pageColor : undefined,
+      titlePg: ctx.titlePgDirty ? ctx.titlePg : undefined,
+      evenAndOddHeaders: ctx.evenOddHfDirty ? ctx.evenOddHf : undefined,
+      mirrorMargins: ctx.mirrorMarginsDirty ? ctx.mirrorMargins : undefined,
+      trackRevisions: ctx.trackRevisionsDirty ? ctx.trackChanges : undefined,
+      comments: ctx.commentsDirty ? ctx.comments : undefined,
+      protection: ctx.protectionDirty ? ctx.protection : undefined,
+      writeProtection: ctx.writeProtectionDirty ? ctx.writeProtection : undefined,
+      removePersonalInfo: ctx.removePersonalInfoDirty ? ctx.removePersonalInfo : undefined,
+      watermark: ctx.watermarkDirty
+        ? (ctx.watermarkPicture ??
+          (ctx.watermark ? { text: ctx.watermark, ...(ctx.watermarkStyle ?? {}) } : null))
+        : undefined,
+      footnotes: ctx.notesDirty ? ctx.footnotes : undefined,
+      endnotes: ctx.notesDirty ? ctx.endnotes : undefined,
+      sources: ctx.sourcesDirty ? ctx.sources : undefined,
+      zoteroDocumentData: ctx.zoteroDocumentDataDirty ? ctx.zoteroDocumentData : undefined,
+      themeFonts: ctx.themeFontsDirty && ctx.themeFonts ? ctx.themeFonts : undefined,
+      themeColors: ctx.themeColorsDirty && ctx.themeColors ? ctx.themeColors : undefined,
+    } satisfies SaveOptions,
+  }
+}
+
+type DocumentSaveInputs = ReturnType<typeof captureDocumentSave>
+
+async function encodeDocument(
+  parsed: ParsedDocFull,
+  pmJson: PmNode,
+  snapshot: DocumentSaveInputs,
+  present?: FileActionContext['withForegroundOutput'],
+): Promise<Uint8Array> {
+  const plan = pmDocToSavePlan(pmJson, parsed.blocks)
+  // chart data edits patch the chart's own zip part, not the body XML
+  const partXml: Record<string, string> = {}
+  const partBinary: Record<string, string> = {}
+  for (const { partPath, patch } of plan.chartPatches) {
+    const originalPart = parsed.extras.chartParts[partPath]
+    if (originalPart) {
+      const patchedXml = patchChartPartXml(originalPart, patch)
+      partXml[partPath] = patchedXml
+      // Also update the embedded workbook so Word's "Edit Data" shows correct data
+      const wbPath = await findChartWorkbookPath(parsed.internal.originalBytes, partPath)
+      if (wbPath) {
+        const existingBase64 = await readDocxPartBase64(parsed.internal.originalBytes, wbPath)
+        if (existingBase64) {
+          const display = parseChartPartXml(patchedXml, partPath)
+          if (display) {
+            const namedSeries = display.series.map((s, i) => ({
+              name: s.name ?? `Series${i + 1}`,
+              values: s.values as (number | null)[],
+            }))
+            const updated = await patchChartWorkbookXlsxBase64(
+              existingBase64,
+              display.categories,
+              namedSeries,
+            )
+            if (updated) partBinary[wbPath] = updated
+          }
+        }
+      }
+    }
+  }
+  const rewrites = new Map<number, SectPrRewrite>()
+  for (const { section, pageNumberChanged } of snapshot.sections) {
+    const block = parsed.blocks.find((item) => item.docxIndex === section.lastBlockIndex)
+    if (!block?.originalXml || !section.sectPrXml) continue
+    let sectPr = applySectionSettings(section.sectPrXml, section.settings)
+    sectPr = applySectionStartType(sectPr, section.startType)
+    sectPr = applyTitlePg(sectPr, section.titlePg)
+    if (pageNumberChanged) {
+      sectPr = applyPageNumType(sectPr, section.pageNumberFmt, section.pageNumberStart)
+    }
+    rewrites.set(section.lastBlockIndex, {
+      from: section.sectPrXml,
+      to: sectPr,
+      originalXml: block.originalXml,
+    })
+  }
+  const saveBlocks = rewrites.size
+    ? applySectPrRewrites(plan.saveBlocks, plan.saveBlockIndexByDocx, rewrites)
+    : plan.saveBlocks
+  // Ink must travel with a regenerated anchor paragraph, even when unchanged.
+  const encode = () =>
+    saveDocx(parsed, saveBlocks, {
+      ...snapshot.options,
+      newPictures: Object.keys(plan.newPictures).length ? plan.newPictures : undefined,
+      trailingSectPrChange: plan.trailingSectPrChange,
+      numbering: snapshot.numbering
+        ? pruneUnreferencedNumbering(snapshot.numbering, pmJson)
+        : undefined,
+      partXml: Object.keys(partXml).length ? partXml : undefined,
+      partBinary: Object.keys(partBinary).length ? partBinary : undefined,
+      inks: snapshot.annotations
+        ? buildInkImages(snapshot.annotations, plan.saveBlockIndexByDocx)
+        : undefined,
+    })
+  return present?.(encode) ?? encode()
+}
+
+interface OpeningRecovery {
+  version: 1
+  count: number
+  original: string
+  content: PmNode[]
+  held?: HeldText
+  document: DocumentSaveInputs
+}
+
+interface OpeningDraft {
+  original: PmNode[]
+  token: string
+  fingerprint?: Promise<string>
+  enqueued?: boolean
+  failed?: boolean
+  previous?: { data: string; write: Promise<boolean> }
+}
+
+const openingDrafts = new WeakMap<ParsedDocFull, OpeningDraft>()
+
+function partialDraftOf(ctx?: FileActionContext): OpeningDraft | undefined {
+  const parsed = ctx?.doc?.parsed
+  if (parsed?.extras.openingSections) return openingDrafts.get(parsed)
+}
+
+export function openingRecoveryStatus(ctx: FileActionContext) {
+  const draft = partialDraftOf(ctx)
+  return draft?.failed ? 'failed' : draft ? 'loading' : undefined
+}
+
+async function openingFingerprint(nodes: PmNode[]): Promise<string> {
+  const bytes = new TextEncoder().encode(JSON.stringify(nodes))
+  const hash = await crypto.subtle.digest('SHA-256', bytes)
+  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+async function restoreOpeningRecovery(
+  parsed: ParsedDocFull,
+  bytes: ArrayBuffer,
+  schema: Editor['schema'],
+) {
+  const recovery = JSON.parse(new TextDecoder().decode(bytes)) as OpeningRecovery
+  if (
+    recovery.version !== 1 ||
+    !Number.isSafeInteger(recovery.count) ||
+    recovery.count < 1 ||
+    !Array.isArray(recovery.content) ||
+    !recovery.document
+  ) {
+    throw new Error('Invalid opening recovery document')
+  }
+  const source = blocksToPmDoc(parsed.blocks, readSections(parsed), pmDocOptions(parsed))
+  const original = source.content?.slice(0, recovery.count)
+  if (
+    !original ||
+    original.length !== recovery.count ||
+    (await openingFingerprint(original)) !== recovery.original
+  ) {
+    throw new Error('The document no longer matches the opening recovery copy')
+  }
+  let body: PmNode = {
+    ...source,
+    content: [...recovery.content, ...source.content!.slice(recovery.count)],
+  }
+  if (recovery.held) {
+    const state = EditorState.create({ doc: schema.nodeFromJSON(body) })
+    body = insertStreamingText(state, recovery.held).doc.toJSON() as PmNode
+  }
+  return encodeDocument(parsed, body, recovery.document)
+}
+
+/** Coalesce writes outside the input handler. The close guard can flush the
+ * same snapshot and await the native acknowledgement before destroying a tab. */
+export function hasQueuedOpeningInput(ctx: FileActionContext): boolean {
+  return Boolean(
+    partialDraftOf(ctx) && ctx.editor && !ctx.editor.isDestroyed && heldStreamingText(ctx.editor),
+  )
+}
+
+export function queueOpeningRecovery(ctx: FileActionContext): void {
+  const draft = partialDraftOf(ctx)
+  if (!draft || draft.enqueued || (!isDocDirty(ctx) && !hasQueuedOpeningInput(ctx))) return
+  draft.enqueued = true
+  setTimeout(() => {
+    draft.enqueued = false
+    const live = ctx.getLiveContext?.() ?? ctx
+    if (partialDraftOf(live) === draft) void flushOpeningRecovery(live)
+  })
+}
+
+export function flushOpeningRecovery(ctx: FileActionContext): Promise<boolean> {
+  const { doc, editor } = ctx
+  const draft = partialDraftOf(ctx)
+  if (
+    !draft ||
+    !doc?.filePath ||
+    !editor ||
+    editor.isDestroyed ||
+    editor.view.composing ||
+    hasActiveDocumentDraft(editor)
+  ) {
+    return Promise.resolve(false)
+  }
+  const held = heldStreamingText(editor)
+  if (!held && !isDocDirty(ctx)) return Promise.resolve(false)
+  const content = (editor.getJSON() as PmNode).content ?? []
+  const document = captureDocumentSave(ctx)
+  const data = JSON.stringify({ content, held, document })
+  if (draft.previous?.data === data) return draft.previous.write
+  const path = doc.filePath
+  const host = getDocsHost()
+  draft.fingerprint ??= openingFingerprint(draft.original)
+  const write = draft.fingerprint
+    .then(async (original) => {
+      const snapshot: OpeningRecovery = {
+        ...(JSON.parse(data) as Pick<OpeningRecovery, 'content' | 'held' | 'document'>),
+        version: 1,
+        count: draft.original.length,
+        original,
+      }
+      const bytes = new TextEncoder().encode(JSON.stringify(snapshot))
+      return (await host.writeOpeningRecovery?.(path, draft.token, bytes.buffer))?.ok === true
+    })
+    .catch(() => false)
+    .then((ok) => {
+      if (!ok && draft.previous?.write === write) draft.previous = undefined
+      return ok
+    })
+  draft.previous = { data, write }
+  return write
+}
+
 /**
  * Serialize the current editor/document state to .docx bytes — the shared
  * serialization half of save(); no dialogs, no state changes. Also used for
@@ -1276,115 +1573,8 @@ export async function buildDocBytes(
       ? ((await ctx.documentForSave(editor.state)).toJSON() as PmNode)
       : (editor.getJSON() as PmNode))
   if (docGeneration !== generation) return null
-  const plan = pmDocToSavePlan(pmJson, doc.parsed.blocks)
-  // chart data edits patch the chart's own zip part, not the body XML
-  const partXml: Record<string, string> = {}
-  const partBinary: Record<string, string> = {}
-  for (const { partPath, patch } of plan.chartPatches) {
-    const originalPart = doc.parsed.extras.chartParts[partPath]
-    if (originalPart) {
-      const patchedXml = patchChartPartXml(originalPart, patch)
-      partXml[partPath] = patchedXml
-      // Also update the embedded workbook so Word's "Edit Data" shows correct data
-      const wbPath = await findChartWorkbookPath(doc.parsed.internal.originalBytes, partPath)
-      if (wbPath) {
-        const existingBase64 = await readDocxPartBase64(doc.parsed.internal.originalBytes, wbPath)
-        if (existingBase64) {
-          const display = parseChartPartXml(patchedXml, partPath)
-          if (display) {
-            const namedSeries = display.series.map((s, i) => ({
-              name: s.name ?? `Series${i + 1}`,
-              values: s.values as (number | null)[],
-            }))
-            const updated = await patchChartWorkbookXlsxBase64(
-              existingBase64,
-              display.categories,
-              namedSeries,
-            )
-            if (updated) partBinary[wbPath] = updated
-          }
-        }
-      }
-    }
-  }
-  // Ink must be passed whenever any annotation exists (not only when
-  // dirty): a regenerated anchor paragraph loses its ink run, and the
-  // engine re-injects the full layer from this list.
-  const inks =
-    ctx.inksDirty || ctx.inkAnnotations.length > 0
-      ? buildInkImages(ctx.inkAnnotations, plan.saveBlockIndexByDocx)
-      : undefined
-  // page-setup edits for non-final sections: rewrite the sectPr inside their section-break paragraphs (the final section uses options.section)
-  let saveBlocks = plan.saveBlocks
-  const dirtySectionIdxs = [...new Set([...ctx.sectionsDirty, ...ctx.pgNumDirtySections])]
-  if (dirtySectionIdxs.length > 0) {
-    const rewrites = new Map<number, SectPrRewrite>()
-    for (const si of dirtySectionIdxs) {
-      const sec = ctx.sections[si]
-      if (!sec || si === ctx.sections.length - 1) continue
-      const blk = doc.parsed.blocks.find((b) => b.docxIndex === sec.lastBlockIndex)
-      if (!blk?.originalXml || !sec.sectPrXml) continue
-      let sectPr = applySectionSettings(sec.sectPrXml, sec.settings)
-      sectPr = applySectionStartType(sectPr, sec.startType)
-      sectPr = applyTitlePg(sectPr, sec.titlePg)
-      // touch w:pgNumType only when the page-number format was edited (avoids dropping unmodeled attrs like chapStyle)
-      if (ctx.pgNumDirtySections.includes(si)) {
-        sectPr = applyPageNumType(sectPr, sec.pageNumberFmt, sec.pageNumberStart)
-      }
-      rewrites.set(sec.lastBlockIndex, {
-        from: sec.sectPrXml,
-        to: sectPr,
-        originalXml: blk.originalXml,
-      })
-    }
-    saveBlocks = applySectPrRewrites(saveBlocks, plan.saveBlockIndexByDocx, rewrites)
-  }
-  const hfOptions = hfSaveOptions(
-    ctx.headerFooterState ?? {
-      sections: ctx.sections,
-      edits: ctx.sectionHfEdits,
-      links: ctx.hfLinks,
-    },
-  )
-  const encode = () =>
-    saveDocx(doc.parsed, saveBlocks, {
-      pageCount: ctx.pageCount,
-      newPictures: Object.keys(plan.newPictures).length > 0 ? plan.newPictures : undefined,
-      trailingSectPrChange: plan.trailingSectPrChange,
-      section: ctx.sectionDirty && ctx.section ? ctx.section : undefined,
-      sectionStartType: ctx.trailingStartType ?? undefined,
-      pgNumType: ctx.pgNumEdit ?? undefined,
-      ...hfOptions,
-      numbering: ctx.numberingDirty
-        ? pruneUnreferencedNumbering(ctx.pendingNumbering, pmJson)
-        : undefined,
-      defaultFonts: ctx.defaultFonts,
-      styleUpserts:
-        Object.keys(ctx.styleUpserts).length > 0 ? Object.values(ctx.styleUpserts) : undefined,
-      pageColor: ctx.pageColorDirty ? ctx.pageColor : undefined,
-      titlePg: ctx.titlePgDirty ? ctx.titlePg : undefined,
-      evenAndOddHeaders: ctx.evenOddHfDirty ? ctx.evenOddHf : undefined,
-      mirrorMargins: ctx.mirrorMarginsDirty ? ctx.mirrorMargins : undefined,
-      trackRevisions: ctx.trackRevisionsDirty ? ctx.trackChanges : undefined,
-      partXml: Object.keys(partXml).length > 0 ? partXml : undefined,
-      partBinary: Object.keys(partBinary).length > 0 ? partBinary : undefined,
-      comments: ctx.commentsDirty ? ctx.comments : undefined,
-      protection: ctx.protectionDirty ? ctx.protection : undefined,
-      writeProtection: ctx.writeProtectionDirty ? ctx.writeProtection : undefined,
-      removePersonalInfo: ctx.removePersonalInfoDirty ? ctx.removePersonalInfo : undefined,
-      inks,
-      watermark: ctx.watermarkDirty
-        ? (ctx.watermarkPicture ??
-          (ctx.watermark ? { text: ctx.watermark, ...(ctx.watermarkStyle ?? {}) } : null))
-        : undefined,
-      footnotes: ctx.notesDirty ? ctx.footnotes : undefined,
-      endnotes: ctx.notesDirty ? ctx.endnotes : undefined,
-      sources: ctx.sourcesDirty ? ctx.sources : undefined,
-      zoteroDocumentData: ctx.zoteroDocumentDataDirty ? ctx.zoteroDocumentData : undefined,
-      themeFonts: ctx.themeFontsDirty && ctx.themeFonts ? ctx.themeFonts : undefined,
-      themeColors: ctx.themeColorsDirty && ctx.themeColors ? ctx.themeColors : undefined,
-    })
-  const bytes = await (ctx.withForegroundOutput?.(encode) ?? encode())
+  const snapshot = captureDocumentSave(ctx)
+  const bytes = await encodeDocument(doc.parsed, pmJson, snapshot, ctx.withForegroundOutput)
   if (docGeneration !== generation || hasActiveDocumentDraft(editor)) return null
   return bytes
 }
@@ -1399,40 +1589,32 @@ export async function buildDocBytes(
  * default folder first (same save-new path as the first manual save); every
  * later tick then covers it like any opened file.
  */
-export async function writeRecoveryCopy(ctx: FileActionContext): Promise<void> {
+export async function writeRecoveryCopy(ctx: FileActionContext): Promise<boolean> {
   // Managed storage owns recovery policy; a pathless object is not an unsaved local file.
-  if (getDocsDocumentHost()) return
+  if (getDocsDocumentHost()) return false
   const { doc, editor } = ctx
-  if (
-    !doc ||
-    !editor ||
-    hasActiveDocumentDraft(editor) ||
-    ctx.saveInFlightRef.current ||
-    !isDocDirty(ctx)
-  )
-    return
-  // an edit during a phased open marks the document dirty while the tail is
-  // still streaming: a snapshot now would persist a truncated document. The
-  // next tick covers it.
-  if (isPhasedContentPending()) return
+  if (!doc || !editor || hasActiveDocumentDraft(editor) || ctx.saveInFlightRef.current) return false
+  if (doc.parsed.extras.openingSections) return flushOpeningRecovery(ctx)
+  if (!isDocDirty(ctx)) return false
+  // Ordinary phased DOM mounting still waits for the complete model.
+  if (isPhasedContentPending()) return false
   if (!doc.filePath) {
-    if (isBlankDocument(editor)) return
-    if (editor.view.composing) return
+    if (isBlankDocument(editor)) return false
+    if (editor.view.composing) return false
     const active = document.activeElement as HTMLElement | null
-    if (active?.closest('td[contenteditable], .doc-textbox')) return
-    await save(ctx, false, true)
-    return
+    if (active?.closest('td[contenteditable], .doc-textbox')) return false
+    return save(ctx, false, true)
   }
   try {
     const bytes = await buildDocBytes(ctx)
-    if (!bytes) return
+    if (!bytes) return false
     const buffer = bytes.buffer.slice(
       bytes.byteOffset,
       bytes.byteOffset + bytes.byteLength,
     ) as ArrayBuffer
-    await getDocsHost().writeRecoveryCopy(doc.filePath, buffer)
+    return (await getDocsHost().writeRecoveryCopy(doc.filePath, buffer)).ok
   } catch {
-    /* best-effort */
+    return false
   }
 }
 

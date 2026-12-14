@@ -21,7 +21,10 @@ export function prepareQueuedDocxOpen(
       result.data ? Promise.resolve(new Uint8Array(result.data)) : fetchDocBytes(result.dataUrl)
     ).then((bytes) =>
       bytes.byteLength
-        ? beginDocxParse(bytes, { owned: true, ...(opening ? { opening } : {}) })
+        ? beginDocxParse(bytes, {
+            owned: true,
+            ...(opening && result.openingRecoveryToken ? { opening } : {}),
+          })
         : undefined,
     )
     void begin.catch(() => {})

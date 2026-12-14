@@ -16,6 +16,8 @@ const zh = {
   dlgSaveAs: '另存为',
   closeUnsavedMsg: '此文档有未保存的更改。',
   closeUnsavedDetail: '关闭前是否保存？',
+  btnKeepRecovery: '保留恢复副本',
+  closeOpeningRecoveryDetail: '文档仍未完整打开。可以保留已编辑的内容，下次打开原文件时恢复。',
   closeNoReplyMsg: '文档没有响应,可能有未保存的更改。',
   closeNoReplyDetail: '仍要关闭吗?未保存的更改将丢失。',
   btnCloseAnyway: '仍要关闭',

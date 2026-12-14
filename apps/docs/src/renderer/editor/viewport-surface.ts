@@ -23,6 +23,8 @@ import {
 } from '@tiptap/pm/tables'
 import { Decoration, DecorationSet, EditorView, type EditorProps } from '@tiptap/pm/view'
 import { sourceCompositionKey } from './source-composition'
+import { bufferStreamingText } from './streaming-tail-guard'
+import { isPhasedContentPending } from '../phased-content'
 import { tableGridBorderPx } from './extensions'
 import { tableBorderHover } from './table-border-hover'
 import { tableColumnDrag } from './table-column-drag'
@@ -1281,6 +1283,12 @@ export function createViewportSurface(
         tableEditingKey.getState(options.readSource().state) != null ? local.state.selection : null,
       nodeViews: options.nodeViews?.(source.state),
       handleKeyDown,
+      handleTextInput: (_view: EditorView, from: number, to: number, text: string) => {
+        const owner = options.ownerEditor
+        if (!owner || !isPhasedContentPending() || from !== to) return false
+        const position = activeMap()?.toSource(from)
+        return position !== undefined && bufferStreamingText(owner, position, position, text)
+      },
       handleClickOn: collapseClickedText,
       handleDOMEvents: {
         ...(beforePaste ? { paste: beforePaste } : {}),

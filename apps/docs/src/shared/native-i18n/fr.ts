@@ -18,6 +18,9 @@ const fr = {
   dlgSaveAs: 'Enregistrer sous',
   closeUnsavedMsg: 'Ce document contient des modifications non enregistrées.',
   closeUnsavedDetail: 'Voulez-vous les enregistrer avant de fermer ?',
+  btnKeepRecovery: 'Garder une copie de récupération',
+  closeOpeningRecoveryDetail:
+    'Le document ne s’est pas ouvert entièrement. Vous pouvez conserver vos modifications et les récupérer en rouvrant l’original.',
   closeNoReplyMsg: 'Le document ne répond pas et peut contenir des modifications non enregistrées.',
   closeNoReplyDetail: 'Fermer quand même ? Les modifications non enregistrées seront perdues.',
   btnCloseAnyway: 'Fermer quand même',

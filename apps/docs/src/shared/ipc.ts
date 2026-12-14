@@ -36,6 +36,9 @@ export interface OpenFileResult {
   encrypted?: boolean
   /** content came from a newer crash-recovery copy and still needs an explicit save */
   recovered?: boolean
+  /** Authored prefix and pending save inputs for this exact source revision. */
+  openingRecovery?: ArrayBuffer
+  openingRecoveryToken?: string
   /** Hosted content has identity and bytes independently of a filesystem path. */
   hosted?: import('./document-host').DocsHostedIdentity
   data?: ArrayBuffer
@@ -601,6 +604,7 @@ export interface DocsEditorApi {
   }>
   /** crash-recovery copy of a dirty document, stored under userData */
   writeRecoveryCopy(path: string, data: ArrayBuffer): Promise<{ ok: boolean }>
+  writeOpeningRecovery?(path: string, token: string, data: ArrayBuffer): Promise<{ ok: boolean }>
   /** tab closed but webContents kept alive (shell freeze workaround) — stop background timers */
   onTeardown(handler: () => void): () => void
   /** one trusted space keystroke into this webContents — the only thing that
@@ -802,9 +806,14 @@ export interface DocsEditorApi {
   onMenuCommand(handler: (command: MenuCommand, payload?: string) => void): () => void
   /** Close guard: main process queries pre-close state (dirty flag + autosave switch; if autosave is on, save silently without a dialog) */
   onCloseCheck(handler: () => void): () => void
-  reportCloseCheck(state: { dirty: boolean; autoSave: boolean; filePath?: string | null }): void
+  reportCloseCheck(state: {
+    dirty: boolean
+    autoSave: boolean
+    filePath?: string | null
+    opening?: 'loading' | 'failed'
+  }): void
   /** Close guard chose "Save": main process asks the renderer to run the full save flow */
-  onCloseSaveRequest(handler: () => void): () => void
+  onCloseSaveRequest(handler: (recovery?: true) => void): () => void
   reportCloseSaveResult(ok: boolean): void
   /** keep the native View menu's checkbox items in sync with renderer state */
   reportViewMenuState(state: { aiSidebar: boolean; darkCanvas: boolean }): void

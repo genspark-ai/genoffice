@@ -18,6 +18,9 @@ const vi = {
   dlgSaveAs: 'Lưu dưới dạng',
   closeUnsavedMsg: 'Tài liệu này có những thay đổi chưa được lưu.',
   closeUnsavedDetail: 'Bạn có muốn lưu các thay đổi trước khi đóng không?',
+  btnKeepRecovery: 'Giữ bản sao khôi phục',
+  closeOpeningRecoveryDetail:
+    'Tài liệu chưa mở hoàn toàn. Bạn có thể giữ các thay đổi và khôi phục chúng khi mở lại tệp gốc.',
   closeNoReplyMsg: 'Tài liệu không phản hồi và có thể có những thay đổi chưa được lưu.',
   closeNoReplyDetail: 'Vẫn đóng? Các thay đổi chưa lưu sẽ bị mất.',
   btnCloseAnyway: 'Vẫn đóng',

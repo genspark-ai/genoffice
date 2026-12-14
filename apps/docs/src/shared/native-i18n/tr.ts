@@ -18,6 +18,9 @@ const tr = {
   dlgSaveAs: 'Farklı Kaydet',
   closeUnsavedMsg: 'Bu belgede kaydedilmemiş değişiklikler var.',
   closeUnsavedDetail: 'Kapatmadan önce kaydetmek ister misiniz?',
+  btnKeepRecovery: 'Kurtarma kopyasını tut',
+  closeOpeningRecoveryDetail:
+    'Belge henüz tamamen açılmadı. Değişikliklerinizi saklayıp orijinal dosyayı yeniden açtığınızda geri yükleyebilirsiniz.',
   closeNoReplyMsg: 'Belge yanıt vermiyor ve kaydedilmemiş değişiklikler içeriyor olabilir.',
   closeNoReplyDetail: 'Yine de kapatılsın mı? Kaydedilmemiş değişiklikler kaybolacak.',
   btnCloseAnyway: 'Yine de Kapat',

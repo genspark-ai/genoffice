@@ -18,6 +18,9 @@ const en = {
   dlgSaveAs: 'Save As',
   closeUnsavedMsg: 'This document has unsaved changes.',
   closeUnsavedDetail: 'Do you want to save them before closing?',
+  btnKeepRecovery: 'Keep Recovery Copy',
+  closeOpeningRecoveryDetail:
+    'The document has not fully opened. You can keep your edits and restore them when you reopen the original.',
   closeNoReplyMsg: 'The document is not responding and may have unsaved changes.',
   closeNoReplyDetail: 'Close anyway? Unsaved changes will be lost.',
   btnCloseAnyway: 'Close Anyway',

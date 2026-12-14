@@ -8,12 +8,15 @@ import { atomicWriteFile } from '@genoffice/electron-utils/atomic-write'
 export class RecoveryCopies {
   private readonly epochs = new Map<string, number>()
   private readonly writes = new Map<string, Promise<boolean>>()
-  constructor(private readonly directory: string) {}
+  constructor(
+    private readonly directory: string,
+    private readonly extension = '.docx',
+  ) {}
 
   pathFor(path: string): string {
     return join(
       this.directory,
-      `${createHash('sha1').update(path).digest('hex').slice(0, 16)}.docx`,
+      `${createHash('sha1').update(path).digest('hex').slice(0, 16)}${this.extension}`,
     )
   }
 
