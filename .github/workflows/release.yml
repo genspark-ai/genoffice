@@ -95,7 +95,11 @@ jobs:
     needs: version
     if: ${{ vars.MAC_RUNS_ON != '' }}
     runs-on: ${{ vars.MAC_RUNS_ON || 'macos-latest' }}
-    timeout-minutes: 90
+    # 90 was tight whenever the self-hosted runner shares a busy machine
+    # (v0.14.4's first attempt died on this timeout with packaging still
+    # running under a 300+ load average); universal dual-arch packaging on
+    # a contended runner needs more headroom.
+    timeout-minutes: 180
     env:
       ONEDESK_MAC_X64: '1'
       # The self-hosted onedesk-mac runner pulls GitHub release assets at a
