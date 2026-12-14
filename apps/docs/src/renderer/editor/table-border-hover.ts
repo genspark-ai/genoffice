@@ -77,6 +77,7 @@ export function rowBorderAt(view: EditorView, event: PointerLocation, cell = cel
   const row = cell?.parentElement
   if (!cell || !(row instanceof HTMLTableRowElement)) return null
   const b = cell.rowSpan > 1 ? cell.getBoundingClientRect() : row.getBoundingClientRect()
+  if (!(b.width > 0 && b.height > 0)) return null
   let hit =
     Math.abs(b.bottom - event.clientY) <= EDGE
       ? row

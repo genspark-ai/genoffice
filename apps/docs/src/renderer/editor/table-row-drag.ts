@@ -132,7 +132,8 @@ export function tableRowDrag(): Plugin {
     props: {
       handleDOMEvents: {
         mousedown: (view, event) => {
-          if (!view.editable || event.button !== 0 || columnHandleLive(view)) return false
+          if (!view.editable || event.button !== 0 || event.shiftKey || columnHandleLive(view))
+            return false
           const target = rowBorderAt(view, event)
           if (!target) return false
           stop?.()

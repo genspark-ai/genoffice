@@ -9,7 +9,7 @@ import {
 } from '@tiptap/pm/tables'
 import type { AuthoredDocument } from './authored-document'
 import { sourceCompositionKey } from './source-composition'
-import { leadingCellAt } from './table-border-hover'
+import { leadingCellAt, rowBorderAt } from './table-border-hover'
 import type { ViewportSurface } from './viewport-surface'
 
 /** A native drag is confined to its contenteditable. Resolve both endpoints
@@ -95,8 +95,9 @@ export function installViewportPointerSelection(
       const resize = columnResizingPluginKey.getState(view.state)
       if (
         !event.shiftKey &&
-        resize &&
-        (resize.activeHandle >= 0 || leadingCellAt(view, event) !== undefined)
+        ((resize?.activeHandle ?? -1) >= 0 ||
+          leadingCellAt(view, event) !== undefined ||
+          rowBorderAt(view, event))
       )
         return
       const point = hit(start, event)
