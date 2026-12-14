@@ -102,6 +102,9 @@ export interface ViewportSurface {
   hitTest(point: { left: number; top: number }): { pos: number; inside: number } | null
   reconcile(transactions: readonly Transaction[]): void
   nodeDOM(position: number): globalThis.Node | null
+  toLocal(position: number): number | undefined
+  toSource(position: number): number | undefined
+  clipBounds(): { top: number; bottom: number } | undefined
   readonly view: EditorView | undefined
   publish(packet: ViewportPacket): 'applied' | 'deferred' | 'stale' | 'needs-range'
   /** Retire this publication and any prior answers for the revision. */
@@ -406,12 +409,9 @@ export function createViewportSurface(
         container: tableHandles.container,
         visibleCorners(table) {
           if (!view || !current || retired(current.stamp)) return { move: false, resize: false }
-          const { clip, canvas } = current.content
-          if (!clip) return { move: true, resize: true }
-          const bounds = view.dom.getBoundingClientRect()
-          const scale = bounds.width / canvas.width
-          const top = bounds.top + (clip.top - canvas.top) * scale
-          const bottom = top + clip.height * scale
+          const bounds = clipBounds()
+          if (!bounds) return { move: true, resize: true }
+          const { top, bottom } = bounds
           return {
             move: table.top >= top - 1 && table.top < bottom,
             resize: table.bottom > top && table.bottom <= bottom + 1,
@@ -1348,6 +1348,14 @@ export function createViewportSurface(
       ? current.editing
       : undefined
   }
+  const clipBounds = () => {
+    if (!view || !current?.content.clip) return
+    const { clip, canvas } = current.content
+    const bounds = view.dom.getBoundingClientRect()
+    const scale = bounds.width / canvas.width
+    const top = bounds.top + (clip.top - canvas.top) * scale
+    return { top, bottom: top + clip.height * scale }
+  }
   const hitTest = (point: { left: number; top: number }) => {
     const editing = activeMap()
     const hit = editing && view?.posAtCoords(point)
@@ -1479,6 +1487,9 @@ export function createViewportSurface(
     activate,
     hitTest,
     nodeDOM,
+    toLocal: (position) => activeMap()?.toLocal(position),
+    toSource: (position) => activeMap()?.toSource(position),
+    clipBounds,
     reconcile(transactions) {
       const mounted = current
       const confirmed = options.readSource()

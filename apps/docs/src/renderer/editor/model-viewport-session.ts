@@ -41,6 +41,7 @@ import { installViewportPointerSelection } from './viewport-pointer-selection'
 import { copyViewportTableHeader, type ViewportTableHeaderCopy } from './viewport-table-header'
 import type { LayoutBox } from './viewport-fragments'
 import { afterInitialViewportPaint } from './viewport-first-paint'
+import { clearMarginAnnotations, readMarginDrafts, type MarginDrafts } from './margin-annotations'
 import type { DocsImagePageRect } from '../../shared/document-query'
 import { registerModelImageReader, renderedImageBounds } from '../runtime/image-page-layout'
 import {
@@ -85,6 +86,7 @@ export function completedOutputLayout<T extends { document: EditorState['doc'] }
 }
 type PageMount = {
   root: HTMLElement
+  paper: HTMLElement
   body: HTMLElement
   stories: HTMLElement
   surface: ViewportSurface
@@ -102,6 +104,12 @@ type PageMount = {
     }
   }
 }
+type PaintAnnotations = (
+  page: HTMLElement,
+  index: number,
+  surface: ViewportSurface,
+  drafts: MarginDrafts,
+) => void
 function clipPage(
   layer: HTMLElement,
   page: ModelViewportPage,
@@ -282,6 +290,8 @@ export function startModelViewport(
   const canvas = host.ownerDocument.createElement('div')
   canvas.style.cssText = 'position:relative;margin-inline:auto'
   host.append(canvas)
+  let paintAnnotations: PaintAnnotations | undefined
+  const marginDrafts: MarginDrafts = { replies: new Map(), edits: new Map() }
   let revision = -1
   let seed: ModelLayoutSeed | undefined
   let previousLocal:
@@ -483,17 +493,20 @@ export function startModelViewport(
   function createMount(index: number, inert = false): PageMount {
     const root = host.ownerDocument.createElement('div')
     root.inert = inert
-    root.style.cssText =
-      'position:absolute;background:var(--page-bg,var(--docs-paper));overflow:clip'
+    root.style.position = 'absolute'
+    const paper = host.ownerDocument.createElement('div')
+    paper.style.cssText =
+      'position:absolute;inset:0;background:var(--page-bg,var(--docs-paper));overflow:clip'
     const body = host.ownerDocument.createElement('div')
     body.style.cssText = 'position:absolute;inset:0'
     const stories = host.ownerDocument.createElement('div')
     stories.style.cssText = 'position:absolute;inset:0;pointer-events:none'
-    root.append(body, stories)
+    paper.append(body, stories)
+    root.append(paper)
     canvas.append(root)
     const editor = owner.editor
     const props = editor.options.editorProps ?? {}
-    const surface = createViewportSurface(body, {
+    const surface: ViewportSurface = createViewportSurface(body, {
       ownerEditor: editor,
       tableHandles: { container: canvas, startMove: startTableMove },
       readSource: () => owner.read(),
@@ -551,6 +564,7 @@ export function startModelViewport(
       },
       isCurrent: (packet) =>
         !disposed && packet.revision === revision && packet.publication === publication,
+      onPublished: () => paintAnnotations?.(root, index, surface, marginDrafts),
     })
     if (!inert && (active === undefined || active === index)) {
       active = index
@@ -560,7 +574,7 @@ export function startModelViewport(
       active = index
       schedule()
     })
-    return { root, body, stories, surface, publication: -1 }
+    return { root, paper, body, stories, surface, publication: -1 }
   }
   // The owner has a mapped DOM/focus target before the first page arrives.
   mounts.set(0, createMount(0))
@@ -658,11 +672,14 @@ export function startModelViewport(
         for (const [i, mount] of mounts) {
           // Wheel scrolling preserves the caret and pending keyboard input, even
           // when the paragraph is outside the viewport. Only one root owns focus.
-          const ownsInput = mount.surface.view?.composing || mount.surface.view?.hasFocus()
+          const ownsInput =
+            mount.surface.view?.composing || mount.root.contains(host.ownerDocument.activeElement)
           if (resident.has(i) || ownsInput) {
             mount.root.inert = !visible.has(i) && !ownsInput
             continue
           }
+          const margin = mount.root.querySelector<HTMLElement>(':scope > .page-margin-annotations')
+          if (margin) readMarginDrafts(margin, marginDrafts, false)
           removePage(mount)
           mounts.delete(i)
           if (active === i) active = undefined
@@ -753,7 +770,7 @@ export function startModelViewport(
               layer.style.cssText = 'position:absolute;inset:0;pointer-events:none'
               layer.inert = true
               layer.setAttribute('aria-hidden', 'true')
-              mount.root.append(layer)
+              mount.paper.append(layer)
               mount.repeat = { layer }
             }
             const repeat = mount.repeat
@@ -1242,6 +1259,14 @@ export function startModelViewport(
   return {
     refresh,
     reconfigure,
+    setMarginPainter(painter: PaintAnnotations | undefined) {
+      paintAnnotations = painter
+      for (const [index, mount] of mounts) {
+        if (!painter) clearMarginAnnotations(mount.root)
+        else if (!mount.body.hidden && mount.publication >= 0)
+          painter(mount.root, index, mount.surface, marginDrafts)
+      }
+    },
     async runForegroundOutput<T>(operation: () => Promise<T>): Promise<T> {
       if (disposed || remote) return operation()
       if (foregroundOutputs++ === 0) {

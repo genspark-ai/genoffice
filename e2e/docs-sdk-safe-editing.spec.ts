@@ -2896,6 +2896,30 @@ for (const gesture of gestureFixtures) {
   })
 }
 
+test('a page retains grouped drawings with authored text in the bounded editor', async () => {
+  const data = Buffer.from(
+    await buildDocx({
+      bodyXml:
+        '<w:p><w:r><w:t>North wind survey</w:t></w:r></w:p>' +
+        GROUPED_DRAWING +
+        '<w:p><w:r><w:t>South wind survey</w:t></w:r></w:p>',
+    }),
+  )
+  await withHostedDocument(
+    data,
+    async (page) => {
+      const surface = page.locator('[data-model-viewport]')
+      await expect(surface).toHaveAttribute('aria-busy', 'false')
+      await expect(surface.getByText('North wind survey')).toBeVisible()
+      await expect(surface.getByText('South wind survey')).toBeVisible()
+      const drawings = surface.locator('.doc-textbox')
+      await expect(drawings.first()).toBeVisible()
+    },
+    false,
+    { bounded: true },
+  )
+})
+
 for (const { kind, grouped } of [false, true].flatMap((grouped) =>
   (['move', 'resize', 'rotate'] as const).map((kind) => ({ kind, grouped })),
 )) {

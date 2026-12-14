@@ -1,6 +1,6 @@
 ﻿import { Extension } from '@tiptap/core'
 import type { Node as PmNode } from '@tiptap/pm/model'
-import { Plugin, PluginKey } from '@tiptap/pm/state'
+import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import type { AnchorBlock } from './margin-annotations'
 
@@ -70,4 +70,11 @@ export function commentEndpoints(
   resolveEndpoints(view.state.doc, positions)
   view.dispatch(view.state.tr.setMeta(key, { source, positions }).setMeta('addToHistory', false))
   return positions
+}
+
+/** Page surfaces display a projection of the owner's mapped anchors. */
+export function sourceCommentEndpoints(
+  state: EditorState,
+): ReadonlyMap<string, number> | undefined {
+  return key.getState(state)?.positions
 }

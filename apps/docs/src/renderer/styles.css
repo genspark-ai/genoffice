@@ -14151,7 +14151,7 @@ tr > .page-gap-cut {
   border-left: 1px solid var(--border);
 }
 
-.page-wrap.markup-left .markup-strip {
+.markup-left > .page-margin-annotations .markup-strip {
   border-left: 0;
   border-right: 1px solid var(--border);
 }

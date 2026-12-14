@@ -37,7 +37,7 @@ const comments =
     .join('') +
   '</w:comments>'
 
-async function mixedPages(): Promise<Buffer> {
+async function mixedPages(extraPages = 0): Promise<Buffer> {
   return Buffer.from(
     await buildDocx({
       bodyXml:
@@ -49,7 +49,12 @@ async function mixedPages(): Promise<Buffer> {
         ).join('') +
         '<w:p><w:pPr><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:bottom="1440" w:left="1440" w:right="1440"/></w:sectPr></w:pPr><w:commentRangeStart w:id="3"/><w:r><w:t>Cross range begins</w:t></w:r></w:p>' +
         '<w:p><w:r><w:t>Cross range ends</w:t></w:r><w:commentRangeEnd w:id="3"/><w:r><w:commentReference w:id="3"/><w:t xml:space="preserve"> untouched suffix</w:t></w:r></w:p>' +
-        '<w:p><w:commentRangeStart w:id="2"/><w:r><w:t>wide target</w:t></w:r><w:commentRangeEnd w:id="2"/><w:r><w:commentReference w:id="2"/></w:r></w:p>',
+        '<w:p><w:commentRangeStart w:id="2"/><w:r><w:t>wide target</w:t></w:r><w:commentRangeEnd w:id="2"/><w:r><w:commentReference w:id="2"/></w:r></w:p>' +
+        Array.from(
+          { length: extraPages },
+          (_, i) =>
+            `<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>Field notes page ${i + 1}</w:t></w:r></w:p>`,
+        ).join(''),
       sectPrXml:
         '<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="1440" w:bottom="1440" w:left="1440" w:right="1440"/></w:sectPr>',
       extraRels:
@@ -65,6 +70,41 @@ async function mixedPages(): Promise<Buffer> {
     }),
   )
 }
+
+test('bounded review keeps comment anchors and drafts when a paper leaves the viewport', async () => {
+  await withCommentEditor(
+    await mixedPages(8),
+    async (page) => {
+      const body = page.locator('[data-model-viewport]')
+      await expect(body).toHaveAttribute('aria-busy', 'false')
+      const card = body.locator('.comment-bubble[data-comment-id="1"]')
+      const balloon = body.locator('.comment-balloon[data-comment-id="1"]')
+      await expect(card).toBeVisible()
+      const paper = async () =>
+        card.evaluate((el) => {
+          const frame = el.closest('.page-margin-annotations')!.parentElement!
+          return el.getBoundingClientRect().left - frame.getBoundingClientRect().right
+        })
+      expect(await paper()).toBeCloseTo(14, 0)
+      await balloon.click()
+      const input = card.getByRole('textbox', { name: 'Reply' })
+      await input.fill('Retain this draft across pages')
+      await input.blur()
+      const scroll = page.locator('.editor-scroll')
+      await scroll.evaluate((el) => {
+        el.scrollTop = el.scrollHeight
+      })
+      await expect(body.getByText('Field notes page 8', { exact: true })).toBeVisible()
+      await expect(card).toHaveCount(0)
+      await scroll.evaluate((el) => {
+        el.scrollTop = 0
+      })
+      await expect(input).toHaveValue('Retain this draft across pages')
+      expect(await paper()).toBeCloseTo(14, 0)
+    },
+    true,
+  )
+})
 
 test('comments follow real range endpoints and the width of their endpoint page', async () => {
   test.setTimeout(120_000)

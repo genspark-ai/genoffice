@@ -278,22 +278,38 @@ async function readViewportPageWindow(
   )
   if (byPos.has(undefined))
     return { unavailable: 'Page needs virtual note or floating spill content' }
-  let picture: Publication['floats'][number] | undefined
+  let standalone = false
+  const anchoredDrawings = new Map<number, Publication['floats']>()
+  const mTop = effectiveTopPx(page.section, cut.hf.headerPx)
+  const contentH = page.height - mTop - effectiveBottomPx(page.section, cut.hf.footerPx)
   for (const f of layout.floats) {
     const owner = pinnedFloatPage(layout.slices, f.anchorTop)
     if (isStandalonePicture(layout, owner, f)) {
       if (owner === page.cutIndex) {
-        if (picture) return { unavailable: 'Picture page owns multiple floating objects' }
-        picture = f
+        if (standalone) return { unavailable: 'Picture page owns multiple floating objects' }
+        standalone = true
+        anchoredDrawings.set(f.sourcePos, [f])
       }
     } else if (
       owner === page.cutIndex ||
       (!f.pinned && !f.pageRelV && f.top < cut.end && f.top + f.height > cut.start)
-    )
-      return { unavailable: 'Page needs positioned floating paint' }
+    ) {
+      const node = doc.nodeAt(f.sourcePos)
+      if (
+        owner !== page.cutIndex ||
+        f.pinned ||
+        f.pageRelV ||
+        cut.repeatHeader ||
+        f.top < cut.start ||
+        f.top + f.height > cut.start + contentH ||
+        node?.type.name !== 'docProtected'
+      )
+        return { unavailable: 'Page needs positioned floating paint' }
+      const anchors = anchoredDrawings.get(f.sourcePos)
+      if (anchors) anchors.push(f)
+      else anchoredDrawings.set(f.sourcePos, [f])
+    }
   }
-  const mTop = effectiveTopPx(page.section, cut.hf.headerPx)
-  const contentH = page.height - mTop - effectiveBottomPx(page.section, cut.hf.footerPx)
   const spare = Math.max(0, contentH - (cut.end - cut.start))
   const offset =
     page.section.vAlign === 'center' ? spare / 2 : page.section.vAlign === 'bottom' ? spare : 0
@@ -305,7 +321,7 @@ async function readViewportPageWindow(
   const bodyLift = cut.repeatHeader ? 0 : seam.lift
   const openTop = page.cutIndex === 0 ? mTop : 0
   const paper = { left: page.left, top: page.top, width: page.width, height: page.height }
-  const clip = picture
+  const clip = standalone
     ? paper
     : {
         left: page.left,
@@ -362,24 +378,7 @@ async function readViewportPageWindow(
         measured?.box ?? (el instanceof HTMLElement ? el.getBoundingClientRect() : undefined)
       if (!rect || (measured && measured.nodeSize !== node.nodeSize))
         return { unavailable: 'Missing measured source block' }
-      if (picture && from === picture.sourcePos) {
-        const image = (el as HTMLElement | undefined)?.querySelector<HTMLElement>(
-          ':scope > .doc-img-wrap',
-        )
-        const bounds = image?.getBoundingClientRect()
-        const relativeTop = picture.top - picture.anchorTop
-        // A page-relative standalone picture still uses the native reader.
-        if (
-          !image ||
-          !bounds ||
-          !(el as HTMLElement).matches('.doc-img-float-line') ||
-          getComputedStyle(image).position !== 'absolute' ||
-          Math.abs(bounds.top - (rect as DOMRect).top - relativeTop) > 0.05 ||
-          Math.abs(bounds.height - picture.height) > 0.05 ||
-          bodyY - page.top + picture.top - cut.start < 0
-        )
-          return { unavailable: 'Picture requires a separate page-relative placement' }
-      }
+      const drawings = anchoredDrawings.get(from)
       if (!b && rect.height === 0 && el && (!el.firstChild || isSkippedProtected(node))) {
         blocks.push({ from, to, box: { left, top: bodyY, width: 0, height: 0 }, hidden: true })
         from = to
@@ -390,7 +389,7 @@ async function readViewportPageWindow(
         b.measureSpan ||
         b.floated ||
         b.floatTable ||
-        b.floatBottom !== undefined ||
+        (b.floatBottom !== undefined && !drawings) ||
         b.pageRelVyPx !== undefined ||
         b.footnoteExtraPx ||
         b.oversizeLineH ||
@@ -410,6 +409,39 @@ async function readViewportPageWindow(
         top: bodyY + headerHeight + b.top + (b.leadFoldPx ?? 0) - cut.start,
         width: rect.width,
         height: rect.height,
+      }
+      if (drawings) {
+        if (!(el instanceof HTMLElement) || measured)
+          return { unavailable: 'Drawing has no measured anchor' }
+        const children = Array.from(
+          el.querySelectorAll<HTMLElement>(
+            standalone
+              ? ':scope > .doc-img-wrap'
+              : ':scope > .doc-textbox, :scope > .box-rotator > .doc-textbox, :scope > .doc-img-wrap',
+          ),
+        ).filter((drawing) => drawing.getBoundingClientRect().height > 0)
+        if (children.length !== drawings.length)
+          return { unavailable: 'Drawing differs from its measured anchor' }
+        for (const [i, drawing] of drawings.entries()) {
+          const child = children[i]
+          const bounds = child.getBoundingClientRect()
+          const anchorRect = rect as DOMRect
+          const y = box.top + bounds.top - anchorRect.top
+          const x = box.left + bounds.left - anchorRect.left
+          if (
+            Math.abs(bounds.height - drawing.height) > 0.05 ||
+            y < clip.top ||
+            (standalone
+              ? !el.matches('.doc-img-float-line') ||
+                getComputedStyle(child).position !== 'absolute' ||
+                Math.abs(bounds.top - anchorRect.top - (drawing.top - drawing.anchorTop)) > 0.05
+              : Math.abs(y - (bodyY + drawing.top - cut.start)) > 0.05 ||
+                y + bounds.height > clip.top + clip.height ||
+                x < clip.left ||
+                x + bounds.width > clip.left + clip.width)
+          )
+            return { unavailable: 'Drawing requires a separate paper placement' }
+        }
       }
       const leaders = measured ? measured.tocLeaders : tocLeadersOf(el as HTMLElement)
       blocks.push({ from, to, box, ...(leaders ? { tocLeaders: leaders } : {}) })
@@ -500,7 +532,7 @@ async function readViewportPageWindow(
       },
     }
   }
-  if (useRetained && layout.paint && !prepared && !picture) {
+  if (useRetained && layout.paint && !prepared && anchoredDrawings.size === 0) {
     const body = project(layout.paint)
     if (!('unavailable' in body)) return body
   }

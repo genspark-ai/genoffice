@@ -353,6 +353,7 @@ import {
   syncMarginAnnotations,
   type MarginHandlers,
 } from './editor/margin-annotations'
+import { sourceCommentEndpoints } from './editor/comment-endpoints'
 import {
   bumpHfProbeFontEpoch,
   hfHasPageField,
@@ -9049,8 +9050,51 @@ export function App({
   }, [commentsUi.cards, commentsUi.panel])
 
   // selection / popup changes only restyle the margin layer: redraw it without a pagination pass
+  useLayoutEffect(() => {
+    if (!modelOwner || !doc) return
+    if (!comments.length && !revisionRanges.length) {
+      modelSession.current?.setMarginPainter(undefined)
+      return
+    }
+    modelSession.current?.setMarginPainter((paper, index, surface, drafts) => {
+      const view = surface.view
+      if (!view) return
+      syncMarginAnnotations(
+        paper,
+        view.dom,
+        comments,
+        zoom / 100,
+        doc.parsed.blocks,
+        view,
+        marginHandlersRef.current,
+        undefined,
+        undefined,
+        {
+          index,
+          drafts,
+          clipBounds: surface.clipBounds,
+          endpoints: sourceCommentEndpoints(modelOwner.read().state),
+          toLocal: surface.toLocal,
+          toSource: surface.toSource,
+        },
+      )
+    })
+  }, [
+    modelOwner,
+    doc,
+    comments,
+    zoom,
+    commentFocus?.id,
+    commentPopup,
+    commentsUi.cards,
+    revisionDisplay,
+    revisionRanges,
+    revisionFilter,
+    balloonMode,
+    tcOptions,
+  ])
   useEffect(() => {
-    if (!editor || !doc) return
+    if (!editor || !doc || modelOwner) return
     const pm = document.querySelector('.editor-scroll .ProseMirror') as HTMLElement | null
     const wrap = pm?.closest('.page-wrap') as HTMLElement | null
     if (!pm || !wrap) return
@@ -9956,14 +10000,16 @@ export function App({
                         ref={modelHost}
                         data-model-viewport={modelOwner ? '' : undefined}
                         aria-busy={modelOwner ? modelPending : undefined}
-                        className={`${mixedPaper ? 'page-wrap paper-mixed' : 'page-wrap'}${hfEditing ? ' hf-editing' : ''}`}
+                        className={`${mixedPaper ? 'page-wrap paper-mixed' : 'page-wrap'}${hfEditing ? ' hf-editing' : ''}${modelOwner && markupExtra ? ` has-markup-area${tcOptions.balloonMargin === 'left' ? ' markup-left' : ''}` : ''}`}
                         style={
                           multipage
                             ? {
                                 marginTop: -mpFrames[mpActiveIdx].top,
                                 clipPath: `inset(${mpFrames[mpActiveIdx].top}px 0 calc(100% - ${mpFrames[mpActiveIdx].bottom}px) 0)`,
                               }
-                            : undefined
+                            : modelOwner && markupExtra
+                              ? ({ '--markup-w': `${markupExtra}px` } as CSSProperties)
+                              : undefined
                         }
                       >
                         {/* Boolean(): a trailing 0 (empty non-floating image list) must not render as a literal "0" text node */}
