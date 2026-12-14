@@ -651,6 +651,12 @@ for (const balanced of [true, false]) {
       await withHostedDocument(
         Buffer.from(original),
         async (page) => {
+          // The open acknowledgement makes the document available to the SDK
+          // before the first sheet is painted. Measure spacing on the live sheet.
+          const paragraph = page.locator(
+            '.editor-scroll .doc-page.ProseMirror[contenteditable="true"] p',
+          )
+          await expect(paragraph.getByText('测试字符间距文本', { exact: true })).toBeVisible()
           const result = await page.evaluate(async (route) => {
             const mode = route === 'bounded' ? 'runtime' : route
             const { editor, fixture } = window as unknown as FixtureWindow
@@ -726,12 +732,13 @@ for (const balanced of [true, false]) {
               ]) {
                 if (!(await save())) throw new Error('Save did not finish')
                 savedBytes.push([...fixture.saved])
-                if (route !== 'bounded') {
-                  const span = [...document.querySelectorAll<HTMLElement>('.doc-page p span')].find(
-                    (el) => el.textContent?.includes(find),
-                  )!
-                  displaySpacing.push(getComputedStyle(span).letterSpacing)
-                }
+                const span = [
+                  ...document.querySelectorAll<HTMLElement>(
+                    '.editor-scroll .doc-page.ProseMirror[contenteditable="true"] p span',
+                  ),
+                ].find((el) => el.textContent?.includes(find))
+                if (!span) throw new Error('The saved text is missing from the active page')
+                displaySpacing.push(getComputedStyle(span).letterSpacing)
                 const afterSave = await replace(find, replacement)
                 edits.push(afterSave)
                 if (afterSave.isError) break
@@ -756,9 +763,8 @@ for (const balanced of [true, false]) {
             await expect(
               page.locator('[data-model-viewport] .ProseMirror p').first(),
             ).toContainText('完成字符间距文本')
-          } else {
-            expect(new Set(result.displaySpacing).size).toBe(1)
           }
+          expect(new Set(result.displaySpacing).size).toBe(1)
           for (const bytes of result.savedBytes) {
             const zip = await JSZip.loadAsync(Uint8Array.from(bytes))
             expect(await zip.file('word/document.xml')!.async('string')).toContain(
