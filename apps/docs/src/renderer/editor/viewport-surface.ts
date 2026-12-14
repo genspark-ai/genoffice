@@ -15,19 +15,15 @@ import {
   type Transaction,
 } from '@tiptap/pm/state'
 import { Mapping, StepMap } from '@tiptap/pm/transform'
-import {
-  CellSelection,
-  columnResizing,
-  columnResizingPluginKey,
-  tableEditingKey,
-} from '@tiptap/pm/tables'
+import { CellSelection, columnResizingPluginKey, tableEditingKey } from '@tiptap/pm/tables'
 import { Decoration, DecorationSet, EditorView, type EditorProps } from '@tiptap/pm/view'
 import { sourceCompositionKey } from './source-composition'
 import { bufferStreamingText } from './streaming-tail-guard'
 import { isPhasedContentPending } from '../phased-content'
 import { tableGridBorderPx } from './extensions'
-import { tableBorderHover } from './table-border-hover'
+import { tableBorderHover, tableColumnResize } from './table-border-hover'
 import { tableColumnDrag } from './table-column-drag'
+import { tableRowDrag } from './table-row-drag'
 import { authoredPageBreakMove } from './page-gap-nav'
 import {
   arrowAcrossWindow,
@@ -366,11 +362,7 @@ export function createViewportSurface(
   const resizePlugins = Object.values(options.readSource().state.schema.nodes).some(
     (type) => type.spec.tableRole === 'table',
   )
-    ? [
-        tableBorderHover(),
-        tableColumnDrag(tableGridBorderPx),
-        columnResizing({ View: null, cellMinWidth: 40, lastColumnResizable: true }),
-      ]
+    ? [tableBorderHover(), tableColumnDrag(tableGridBorderPx), tableRowDrag(), tableColumnResize()]
     : []
   const window = mount.ownerDocument.defaultView!
   const root = mount.ownerDocument.createElement('div')
@@ -676,7 +668,7 @@ export function createViewportSurface(
     const mounted = current
     if (!mounted || !view) return
     if (!transaction.docChanged && transaction.getMeta(columnResizingPluginKey)) {
-      // Pointer hover/drag state is presentation-local. Only final column edits
+      // Pointer hover/drag state is presentation-local. Only final geometry edits
       // pass through the document transaction projection below.
       view.updateState(view.state.apply(transaction))
       return

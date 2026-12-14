@@ -1,5 +1,5 @@
 import { Plugin, PluginKey } from '@tiptap/pm/state'
-import { columnResizingPluginKey, TableMap } from '@tiptap/pm/tables'
+import { columnResizing, columnResizingPluginKey, TableMap } from '@tiptap/pm/tables'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 
 const EDGE = 4
@@ -153,6 +153,12 @@ function track(view: EditorView, event: MouseEvent): boolean {
     )
   }
   return true
+}
+
+/** Keep the native handle state and cursor. tableBorderHover paints the cell edges. */
+export function tableColumnResize(): Plugin {
+  const { spec } = columnResizing({ View: null, cellMinWidth: 40, lastColumnResizable: true })
+  return new Plugin({ ...spec, props: { ...spec.props, decorations: undefined } })
 }
 
 export function tableBorderHover(): Plugin {

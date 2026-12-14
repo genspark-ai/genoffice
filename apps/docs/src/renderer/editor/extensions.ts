@@ -47,7 +47,6 @@ import type { EditorView } from '@tiptap/pm/view'
 import {
   CellSelection,
   addRowAfter,
-  columnResizing,
   columnResizingPluginKey,
   deleteTable,
   goToNextCell,
@@ -187,7 +186,7 @@ import {
 import { inlineMathML } from './equation'
 import { constrainTableWidthAtCell } from './table-sizing'
 import { tableColumnDrag } from './table-column-drag'
-import { tableBorderHover } from './table-border-hover'
+import { tableBorderHover, tableColumnResize } from './table-border-hover'
 import { tableRowDrag } from './table-row-drag'
 import { PERSISTABLE_IMAGE_URL } from './persistable-image'
 
@@ -3618,7 +3617,6 @@ export const NativeTableSupport = Extension.create({
     }
   },
   addProseMirrorPlugins() {
-    const columnResize = columnResizing({ View: null, cellMinWidth: 40, lastColumnResizable: true })
     return [
       new Plugin({
         props: {
@@ -3647,12 +3645,7 @@ export const NativeTableSupport = Extension.create({
       tableBorderHover(),
       tableColumnDrag(tableGridBorderPx),
       tableRowDrag(),
-      // The border hover plugin paints directly on cells. Native widgets
-      // would resize the table's containing blocks just to show the border.
-      new Plugin({
-        ...columnResize.spec,
-        props: { ...columnResize.spec.props, decorations: undefined },
-      }),
+      tableColumnResize(),
       tableEditing({ allowTableNodeSelection: true }),
       // Word never ends a body with a table: without a paragraph below it the
       // caret can never leave the table (public issue #266)

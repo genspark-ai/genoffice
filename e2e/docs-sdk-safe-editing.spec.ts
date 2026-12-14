@@ -1980,11 +1980,22 @@ async function measureDragMotion(page: Page, x: number, y: number, dx: number, d
   }
 }
 
-for (const grip of ['column', 'row', 'corner'] as const) {
-  test(`table ${grip} resize previews a dashed guide and applies geometry on release`, async () => {
+const tableResizeCases = [
+  { grip: 'column', bounded: false },
+  { grip: 'row', bounded: false },
+  { grip: 'corner', bounded: false },
+  { grip: 'row', bounded: true },
+] as const
+
+for (const { grip, bounded } of tableResizeCases) {
+  const surface = bounded ? ' in the bounded editor' : ''
+  test(`table ${grip} resize previews a dashed guide and applies geometry on release${surface}`, async () => {
     const bytes = Buffer.from(await buildDocx({ bodyXml: dragTable() }))
-    await withHostedDocument(bytes, async (page) => {
-      const table = page.locator('.editor-scroll table.doc-table').first()
+    const checkResize = async (page: Page) => {
+      const editor = page.locator(
+        bounded ? '[data-model-viewport] .ProseMirror[contenteditable=true]' : '.editor-scroll',
+      )
+      const table = editor.locator('table.doc-table').first()
       const first = table.locator('tr').first().locator('td').first()
       const sizes = () =>
         table.evaluate((el) => {
@@ -2037,7 +2048,18 @@ for (const grip of ['column', 'row', 'corner'] as const) {
       const metric = grip === 'column' ? 0 : grip === 'row' ? 1 : 2
       await expect.poll(async () => (await sizes())[metric] - before[metric]).toBeGreaterThan(25)
       if (grip === 'column') expect((await sizes())[2]).toBeCloseTo(before[2], 0)
-    })
+      if (bounded) {
+        const saved = await page.evaluate(async () => {
+          const { editor, fixture } = window as unknown as FixtureWindow
+          if (!(await editor.documents.save())) throw new Error('Unable to save resized row')
+          return fixture.saved
+        })
+        const document = await JSZip.loadAsync(Buffer.from(saved))
+        const xml = await document.file('word/document.xml')!.async('string')
+        expect(xml).toMatch(/<w:trHeight\b[^>]*w:val="\d+"/)
+      }
+    }
+    await withHostedDocument(bytes, checkResize, false, { bounded })
   })
 }
 

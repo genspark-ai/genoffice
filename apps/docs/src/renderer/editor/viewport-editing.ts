@@ -271,9 +271,9 @@ export function isViewportTableResize(transaction: Transaction): boolean {
       if (!(step instanceof AttrStep)) return false
       const node = transaction.docs[index].nodeAt(step.pos)
       const role = node?.type.spec.tableRole
-      return role === 'table'
-        ? tableGridAttributes.has(step.attr)
-        : (role === 'cell' || role === 'header_cell') && step.attr === 'colwidth'
+      if (role === 'table') return tableGridAttributes.has(step.attr)
+      if (role === 'row') return step.attr === 'heightTwips' || step.attr === 'heightRule'
+      return (role === 'cell' || role === 'header_cell') && step.attr === 'colwidth'
     })
   )
 }
