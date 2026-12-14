@@ -146,6 +146,7 @@ export function tableHandlePlugin(presentation?: TableHandlePresentation): Plugi
       host()
 
       let tablePos: number | null = null
+      let pointer: { x: number; y: number } | undefined
       let suppressClick = false
       let stopDrag: (() => void) | null = null
 
@@ -178,6 +179,7 @@ export function tableHandlePlugin(presentation?: TableHandlePresentation): Plugi
       }
 
       const onMouseMove = (event: MouseEvent) => {
+        pointer = { x: event.clientX, y: event.clientY }
         if (!view.editable) return
         const pos =
           tablePosFromTarget(view, event.target) ??
@@ -503,19 +505,34 @@ export function tableHandlePlugin(presentation?: TableHandlePresentation): Plugi
         }, 300)
       }
       const onScroll = () => {
+        if (tablePos === null) return
         cancelHide()
-        hideHandle()
+        // Scroll delivery can follow a hover that already used the new geometry.
+        const hit = pointer && document.elementFromPoint(pointer.x, pointer.y)
+        if (
+          stopDrag ||
+          !view.editable ||
+          !hit ||
+          (!handle.contains(hit) &&
+            !resizer.contains(hit) &&
+            tablePosFromTarget(view, hit) !== tablePos)
+        )
+          hideHandle()
+      }
+      const onHandleMove = (event: MouseEvent) => {
+        pointer = { x: event.clientX, y: event.clientY }
+        event.stopPropagation()
       }
 
       view.dom.addEventListener('mousemove', onMouseMove)
       view.dom.addEventListener('mouseleave', scheduleHide)
-      handle.addEventListener('mousemove', (e) => e.stopPropagation())
+      handle.addEventListener('mousemove', onHandleMove)
       handle.addEventListener('mouseenter', cancelHide)
       handle.addEventListener('mouseleave', scheduleHide)
       handle.addEventListener('mousedown', onMouseDown)
       handle.addEventListener('click', onClick)
       handle.addEventListener('dragstart', onDragStart)
-      resizer.addEventListener('mousemove', (e) => e.stopPropagation())
+      resizer.addEventListener('mousemove', onHandleMove)
       resizer.addEventListener('mouseenter', cancelHide)
       resizer.addEventListener('mouseleave', scheduleHide)
       resizer.addEventListener('mousedown', onResizeDown)

@@ -2063,6 +2063,13 @@ for (const { grip, bounded } of tableResizeCases) {
           : { x: cell.x + cell.width - 1, y: cell.y + cell.height / 2 }
       if (grip === 'corner') {
         const handle = page.locator('.doc-table-resize').filter({ visible: true })
+        await page.locator('.editor-scroll').evaluate((el) => {
+          if (el.scrollTop < 1) return
+          return new Promise<void>((resolve) => {
+            el.addEventListener('scroll', () => resolve(), { once: true })
+            el.scrollTop -= 1
+          })
+        })
         await expect(handle).toBeVisible()
         const box = (await handle.boundingBox())!
         at = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
