@@ -26,6 +26,8 @@ const MAX_PAGE_BYTES = 48 * 1024 * 1024
 // draw.io's default stylesheet (styles/default.xml): what a cell shows when its style names no size
 const VERTEX_FONT_SIZE = 12
 const EDGE_FONT_SIZE = 11
+// mxGraph draws a line a pixel wide unless its style says otherwise (mxShape strokewidth)
+const EDGE_STROKE_WIDTH = 1
 
 // a page's cells, kept as text: Base64 of the raw-deflated, URI-encoded XML
 async function inflate(packed: string): Promise<string | undefined> {
@@ -258,7 +260,9 @@ export async function drawioShapes(source: string, id: () => string): Promise<Sh
       ...(elbow ? { route: 'elbow' } : bowed ? { route: 'curved' } : {}),
       ...(label ? { label, ...lettering(labelCell?.keys ?? keys, EDGE_FONT_SIZE) } : {}),
       ...(keys.dashed === '1' ? { dash: 'dash' } : {}),
-      ...(keys.strokeWidth ? { strokeWidth: clampNumber(number(keys.strokeWidth), 0.1, 64) } : {}),
+      strokeWidth: keys.strokeWidth
+        ? clampNumber(number(keys.strokeWidth), 0.1, 64)
+        : EDGE_STROKE_WIDTH,
     } as ArrowShape
     const path = [start, ...waypoints, stop]
     // A line ends at the edge of what it joins, as draw.io draws it. A swimlane is a frame,

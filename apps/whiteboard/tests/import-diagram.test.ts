@@ -408,6 +408,8 @@ describe('draw.io', () => {
     expect([named(shapes, 'a').fontSize, named(shapes, 'b').fontSize]).toEqual([12, 20])
     const [plain, styled, own] = arrows(shapes)
     expect([plain.label, plain.fontSize, plain.bold]).toEqual(['plain', 11, undefined])
+    // and draws a line a pixel wide unless its style says otherwise
+    expect([plain.strokeWidth, styled.strokeWidth]).toEqual([1, 1])
     expect([styled.fontSize, styled.textColor, styled.bold, styled.italic]).toEqual([
       9,
       '#aa0000',
