@@ -8876,45 +8876,6 @@ body:has(.note-pictures-pane) .threaded-comments-pane {
   min-height: 22px;
 }
 
-/* ---- groups stand apart by space ----
- * The same flexible cell as on the Docs ribbon: the space between two groups
- * is 24px ink to ink where the band has room and never less than 16px. The
- * fixed paddings used to add up to 13px (10px on a tight band), and ribbon-fit
- * stops compressing as soon as the band fits, so on the Home tab, too full to
- * fit untouched in any window, that minimum was about all the groups ever got.
- * A group has no box of its own here: its content and the cell in front of it
- * (its ::before, with the rule in the middle) sit directly on the band's row,
- * where the cell is the only thing that may shrink. Compact density keeps its
- * fixed paddings. */
-.excel-header:not(.ribbon-compact) .ribbon {
-  gap: 0;
-}
-
-.excel-header:not(.ribbon-compact) .ribbon-group {
-  display: contents;
-}
-
-/* the 1.5px the group box used to pad its content with, top and bottom */
-.excel-header:not(.ribbon-compact) .ribbon-group-content {
-  flex: none;
-  margin: 1.5px 0;
-}
-
-.excel-header:not(.ribbon-compact) .ribbon-group:first-child > .ribbon-group-content {
-  padding-left: 4px;
-}
-
-.excel-header:not(.ribbon-compact) .ribbon-group:not(:first-child)::before {
-  /* 24px = the Docs cell (16px) plus the 4px its groups pad on either side */
-  flex: 0 1 24px;
-  min-width: 16px;
-  /* the rule runs from the top of the upper icon row to the bottom of the lower one */
-  margin: 6px 0;
-  background: linear-gradient(var(--toolbar-divider), var(--toolbar-divider)) center / 1px 100%
-    no-repeat;
-  content: '';
-}
-
 /* ---- no scrollbar under the band ----
  * An overflowing band is reached through the edge arrows
  * (@genoffice/ui ribbon-edge-scroll), the trackpad or the wheel. The 5px lane
