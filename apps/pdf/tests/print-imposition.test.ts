@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   PDFArray,
@@ -12,6 +15,7 @@ import {
 
 import {
   flattenPrintableAnnotations,
+  imposePrintFile,
   imposePrintPdf,
   pdfNumber,
 } from '../src/main/print-imposition'
@@ -253,5 +257,57 @@ describe('flattenPrintableAnnotations', () => {
     expect(new TextDecoder('latin1').decode(bytes)).not.toContain('GOAnnot')
     const withMarkups = await imposePrintPdf(await doc.save(), undefined, layout({ paper: 'A4' }))
     expect(new TextDecoder('latin1').decode(withMarkups)).toContain('GOAnnot')
+  })
+})
+
+describe('imposePrintFile', () => {
+  /** What each sheet is and draws, without the object numbering */
+  async function sheets(bytes: Uint8Array) {
+    const doc = await PDFDocument.load(bytes)
+    return doc.getPages().map((page) => {
+      const contents = page.node.Contents()
+      const stream = contents instanceof PDFArray ? contents.lookup(0) : contents
+      const drawn =
+        stream instanceof PDFRawStream
+          ? Buffer.from(decodePDFRawStream(stream).decode()).toString('latin1')
+          : ''
+      return { size: page.getSize(), drawn: drawn.replace(/\/[A-Za-z]+-\d+/g, '/X') }
+    })
+  }
+
+  it.each([
+    ['a cross-reference table', false],
+    ['object streams', true],
+  ])(
+    'lays out a file with %s as the loaded document is laid out',
+    async (_name, useObjectStreams) => {
+      const doc = await sample(7, true)
+      addAnnotation(doc, 2, 4)
+      const bytes = await doc.save({ useObjectStreams })
+      const path = join(mkdtempSync(join(tmpdir(), 'gen-pdf-sheets-')), 'doc.pdf')
+      writeFileSync(path, bytes)
+      for (const [pages, over] of [
+        [undefined, { mode: 'multiple', perSheet: 2 }],
+        [[2, 3, 4], { mode: 'multiple', perSheet: 4 }],
+        [undefined, { mode: 'booklet' }],
+        [[1, 3], { paper: 'A4' }],
+      ] as [number[] | undefined, Partial<PrintLayout>][]) {
+        const fromFile = await imposePrintFile(path, pages, layout(over))
+        const loaded = await imposePrintPdf(bytes, pages, layout(over))
+        expect(await sheets(fromFile)).toEqual(await sheets(loaded))
+        expect((await sheets(fromFile))[0]!.drawn).toContain(' Do')
+      }
+    },
+  )
+
+  it('a file that cannot be read object by object is loaded whole', async () => {
+    const bytes = await (await sample(2)).save({ useObjectStreams: false })
+    // the cross-reference offset points nowhere: readers rebuild the table by scanning
+    const text = Buffer.from(bytes).toString('latin1')
+    const broken = Buffer.from(text.replace(/startxref\n\d+/, 'startxref\n7'), 'latin1')
+    const path = join(mkdtempSync(join(tmpdir(), 'gen-pdf-sheets-')), 'doc.pdf')
+    writeFileSync(path, broken)
+    const out = await imposePrintFile(path, undefined, layout({ mode: 'multiple', perSheet: 2 }))
+    expect((await PDFDocument.load(out)).getPageCount()).toBe(1)
   })
 })

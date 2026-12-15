@@ -1,5 +1,6 @@
 import { X509Certificate, createHash, verify as cryptoVerify } from 'node:crypto'
 import type { KeyObject } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import tls from 'node:tls'
 import forge from 'node-forge'
 import {
@@ -14,6 +15,7 @@ import {
 } from 'pdf-lib'
 import type { PDFObject } from 'pdf-lib'
 import type { CertificateInfo, PdfSignatureInfo, PdfSignatureProblem } from '../shared/ipc'
+import { scanFile } from './file-scan'
 
 const A = forge.asn1
 
@@ -51,6 +53,9 @@ const ECDSA_OIDS = new Set([
 
 /** Signature dictionaries are plain (never inside an object stream), so the raw marker is a cheap pre-filter */
 const BYTE_RANGE_MARKER = Buffer.from('/ByteRange')
+
+export const mayCarrySignature = (bytes: Uint8Array): boolean =>
+  Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).includes(BYTE_RANGE_MARKER)
 
 const lookupDict = (dict: PDFDict, key: string): PDFDict | undefined =>
   dict.lookupMaybe(PDFName.of(key), PDFDict)
@@ -560,4 +565,13 @@ export async function readPdfSignatures(input: Uint8Array): Promise<PdfSignature
   return collectSignatureFields(pdf).map((field) =>
     verifyOne(bytes, field, pageIndexOf(pdf, field)),
   )
+}
+
+/** readPdfSignatures for a file on disk: one that carries no signature is only
+    looked through, never loaded */
+export async function readPdfSignaturesAt(path: string): Promise<PdfSignatureInfo[]> {
+  const signed = await scanFile(path, BYTE_RANGE_MARKER.length - 1, (block) =>
+    block.includes(BYTE_RANGE_MARKER),
+  )
+  return signed ? readPdfSignatures(new Uint8Array(await readFile(path))) : []
 }

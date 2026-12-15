@@ -42,7 +42,7 @@ export function StylePanel({
       className="icon-button"
       type="button"
       key={icon}
-      title={label}
+      data-tip={label}
       aria-label={label}
       aria-pressed={pressed}
       onClick={() => apply(patch)}

@@ -172,9 +172,12 @@ body.overlay-title-bar .tab-bar-drag-spacer {
   /* Home never scrolls out of the strip (genoffice#2990): it sticks at the
    * strip's start and the other tabs pass under it. Its tint sits on an opaque
    * strip-colored layer, and the shadows cover the 3px gap around it and the
-   * strip's 8px edge padding, so nothing shows through or beside it. */
+   * strip's 8px edge padding, so nothing shows through or beside it.
+   * The inset is 0, not 8px: Chromium measures a sticky inset from the
+   * scroller's content edge, which already sits inside that 8px padding —
+   * 8px here parked Home 8px over the first document tab. */
   position: sticky;
-  inset-inline-start: 8px;
+  inset-inline-start: 0;
   z-index: 2;
   background: linear-gradient(var(--tab-tint), var(--tab-tint)), var(--tabstrip-bg);
   box-shadow:

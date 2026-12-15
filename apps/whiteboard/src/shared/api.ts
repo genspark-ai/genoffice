@@ -54,6 +54,10 @@ export interface WhiteboardApi {
   copiedObjects(): Promise<CopiedObjects | undefined>
   onCopied(listener: () => void): () => void
   onSaved(listener: (revision: number) => void): () => void
+  // the board's file, each time it gets one or another: after a save, and when it is renamed
+  onPath(listener: (path: string) => void): () => void
+  // a press on the shell's tab strip, which this page never sees: open menus close on it
+  onChromePressed(handler: () => void): () => void
   onSaveRequested(listener: (asCopy: boolean) => void): () => void
   // operations from outside the editor (an MCP client); the answer goes back with the request id
   onApplyOps(listener: (request: ExternalOpsRequest) => void): () => void
@@ -76,6 +80,8 @@ export const WHITEBOARD_CHANNELS = {
   copiedObjects: 'whiteboard:copied-objects',
   copied: 'whiteboard:copied',
   saved: 'whiteboard:saved',
+  path: 'whiteboard:path',
+  chromePressed: 'app:chrome-pressed',
   requestSave: 'whiteboard:request-save',
   applyOps: 'whiteboard:apply-ops',
   opsApplied: 'whiteboard:ops-applied',

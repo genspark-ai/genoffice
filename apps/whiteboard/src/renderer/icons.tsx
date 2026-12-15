@@ -11,24 +11,33 @@ const paths = {
   pen: 'm4 16-1 5 5-1L21 7l-4-4zm10-10 4 4',
   eraser: 'm13 4 7 7-8 9H8l-5-5zm-6 7 8 8m-3 1h9',
   frame: 'M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4',
+  // fit the board to the window: arrows out to the four corners, so it does
+  // not read as the frame tool's brackets
+  fit: 'M14 10l6-6m-5 0h5v5M10 14l-6 6m0-5v5h5M14 14l6 6m0-5v5h-5M10 10 4 4m0 5V4h5',
   comment: 'M4 5h16v12H9l-5 4z',
+  // the comments list: two bubbles, where the comment tool is one
+  comments: 'M3 4h13v10H7l-4 3zm15 4h3v13l-4-3H9v-2',
   templates: 'M4 4h16v16H4zM4 9h16m-10 0v11',
-  shapes: 'M6 4 2 11h8zM19 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-7 3h8v7h-8z',
+  // the shape library: a disc behind a rounded square, the mark Slides and Docs use for
+  // Shapes (the disc is drawn only where it shows, so nothing needs a fill to hide it),
+  // drawn across the 4..20 box the rectangle beside it fills
+  shapes:
+    'M13.46 11.03A4.97 4.97 0 1 0 11.03 13.46M12.13 11.03h6.78a1.1 1.1 0 0 1 1.1 1.1v6.78a1.1 1.1 0 0 1-1.1 1.1h-6.78a1.1 1.1 0 0 1-1.1-1.1v-6.78a1.1 1.1 0 0 1 1.1-1.1z',
   diamond: 'm12 3 9 9-9 9-9-9z',
   image: 'M5 5h14v14H5zm0 11 4-4 4 4 3-3 3 3M15 9h.1',
   add: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zm-9-4v8m-4-4h8',
   undo: 'M9 5 4 10l5 5m-5-5h10a5 5 0 0 1 0 10',
   redo: 'm15 5 5 5-5 5m5-5H10a5 5 0 0 0 0 10',
   snap: 'M5 4v8a7 7 0 0 0 14 0V4h-4v8a3 3 0 0 1-6 0V4zm0 4h4m6 0h4',
+  grid: 'M4 9h16M4 15h16M9 4v16m6-16v16',
   save: 'M4 4h13l3 3v13H4zm4 0v6h8V4M8 20v-6h8v6',
   download: 'M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4',
-  command: 'M9 8V6A2 2 0 1 0 7 8h10a2 2 0 1 0-2-2v12a2 2 0 1 0 2-2H7a2 2 0 1 0 2 2z',
   settings: 'M4 7h16M4 17h16M8 4v6m8 4v6',
-  more: 'M5 12h.01m7 0h.01m7 0h.01',
+  // dots drawn as small rings: a zero-length stroke is only as wide as the line weight
+  more: 'M5.6 12a.6.6 0 1 1-1.2 0 .6.6 0 0 1 1.2 0zm7 0a.6.6 0 1 1-1.2 0 .6.6 0 0 1 1.2 0zm7 0a.6.6 0 1 1-1.2 0 .6.6 0 0 1 1.2 0z',
   timer: 'M12 8v5l3 2m-6-12h6m-3 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16z',
   search: 'M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0zm-2 4 6 6',
   map: 'm3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zm6-3v15m6-12v15',
-  list: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
   present: 'M3 4h18v12H3zm9 12v5m-4 0h8',
   minus: 'M5 12h14',
   plus: 'M12 5v14M5 12h14',

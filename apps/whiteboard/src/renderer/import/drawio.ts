@@ -1,5 +1,6 @@
 import type { ArrowShape, Point, Shape } from '../../shared/board'
 import { libraryShape, type ShapeName } from '../shape-library'
+import { boxPoint, uprightPoint } from '../rotate'
 import { clampNumber, edgePoint, hexColor, lineThrough } from './look'
 import { htmlText, parseXml, type XmlNode } from './xml'
 
@@ -274,8 +275,13 @@ export async function drawioShapes(source: string, id: () => string): Promise<Sh
       shape && (shape.type === 'frame' || waypoints.length > 0) ? shape : undefined
     const first = cut(source)
     const last = cut(target)
-    if (first) path[0] = edgePoint(first, path[1])
-    if (last) path[path.length - 1] = edgePoint(last, path[path.length - 2])
+    // a turned object is cut on its box as it stands, not on the upright one
+    const edge = (shape: Shape, toward: Point) => {
+      const at = edgePoint(shape, uprightPoint(shape, toward))
+      return boxPoint(shape, (at.x - shape.x) / shape.width, (at.y - shape.y) / shape.height)
+    }
+    if (first) path[0] = edge(first, path[1])
+    if (last) path[path.length - 1] = edge(last, path[path.length - 2])
     return [
       lineThrough(arrow, path, {
         start: heads('startArrow', 'none'),

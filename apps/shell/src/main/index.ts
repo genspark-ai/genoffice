@@ -71,6 +71,8 @@ import menuHtmlIcon1x from './assets/menu-html.png?asset'
 import menuHtmlIcon2x from './assets/menu-html@2x.png?asset'
 import menuHomeIcon1x from './assets/menu-home.png?asset'
 import menuHomeIcon2x from './assets/menu-home@2x.png?asset'
+import menuWhiteboardIcon1x from './assets/menu-whiteboard.png?asset'
+import menuWhiteboardIcon2x from './assets/menu-whiteboard@2x.png?asset'
 import { createI18n, isLang, normalizeLang, setUiLang, type Lang } from '@genoffice/i18n'
 import {
   EXCLUDED_FOLDERS_KEY,
@@ -292,6 +294,7 @@ import {
   configurePdfRuntime,
   flushPdfSave,
   markPdfUntitledPath,
+  pdfCarriesOldVersions,
   pdfFileRenamed,
   pdfIsDirty,
   requestPdfSaveAs,
@@ -6406,6 +6409,7 @@ interface MenuIconSet {
   pdf: NativeImage
   md: NativeImage
   html: NativeImage
+  whiteboard: NativeImage
   home: NativeImage
 }
 let menuIconCache: MenuIconSet | null = null
@@ -6417,6 +6421,7 @@ function menuIcons(): MenuIconSet {
     pdf: loadMenuIcon(menuPdfIcon1x, menuPdfIcon2x),
     md: loadMenuIcon(menuMdIcon1x, menuMdIcon2x),
     html: loadMenuIcon(menuHtmlIcon1x, menuHtmlIcon2x),
+    whiteboard: loadMenuIcon(menuWhiteboardIcon1x, menuWhiteboardIcon2x),
     home: loadMenuIcon(menuHomeIcon1x, menuHomeIcon2x),
   }
   return menuIconCache
@@ -6430,7 +6435,7 @@ const TAB_MENU_ICON: Record<TabKind, keyof MenuIconSet> = {
   pdf: 'pdf',
   markdown: 'md',
   html: 'html',
-  whiteboard: 'home',
+  whiteboard: 'whiteboard',
   help: 'home',
 }
 
@@ -6774,7 +6779,11 @@ function registerTabsIpc(): void {
         icon: menuIcons().html,
         click: () => newHtmlTab(),
       },
-      { label: WHITEBOARD_NAME, click: () => newWhiteboardTab() },
+      {
+        label: WHITEBOARD_NAME,
+        icon: menuIcons().whiteboard,
+        click: () => newWhiteboardTab(),
+      },
       {
         label: tm('menuNewPdf'),
         icon: menuIcons().pdf,
@@ -7215,9 +7224,10 @@ async function savePdfAs(tab = activePdfTarget()): Promise<void> {
     })
     const target = pdfSaveAsTarget(picked, tab.filePath)
     if (!target) return
-    if (pdfIsDirty(tab.webContents.id)) {
+    if (pdfIsDirty(tab.webContents.id) || pdfCarriesOldVersions(tab.filePath)) {
       // Renderer applies its pending edits onto the source bytes; the pdf main
-      // process writes the result to the picked path only
+      // process writes the result to the picked path only, without the versions
+      // that earlier saves replaced
       if (!(await requestPdfSaveAs(tab.webContents, target))) return
     } else {
       // No pending edits → a byte-identical copy

@@ -855,8 +855,11 @@ export function IconChart(props: IconProps) {
 export function IconShapes(props: IconProps) {
   return (
     <Svg {...props}>
-      <circle cx="6.28" cy="6.28" r="3.1" />
-      <rect x="7.57" y="7.57" width="5.59" height="5.59" rx="1" fill="var(--surface, #fff)" />
+      {/* the circle is drawn only where it shows behind the square: no
+          background-coloured fill to hide the rest, which reads as a white
+          patch on the band */}
+      <path d="M9.1 7.57A3.1 3.1 0 1 0 7.57 9.1" />
+      <rect x="7.57" y="7.57" width="5.59" height="5.59" rx="1" />
     </Svg>
   )
 }
@@ -1039,15 +1042,12 @@ export function IconEquation(props: IconProps) {
 export function IconTableDelete(props: IconProps) {
   return (
     <Svg {...props}>
-      <rect x="3.26" y="3.62" width="8.03" height="7.3" rx="1" />
+      {/* the table gives up its last cell to the cross: no background-coloured
+          fill to hide it, which reads as a white patch on the band */}
+      <path d="M11.29 8.51V4.62a1 1 0 0 0-1-1H4.26a1 1 0 0 0-1 1v5.3a1 1 0 0 0 1 1h4.32" />
       <path
         d="M 3.26 6.03 h 8.03 M 3.26 8.51 h 8.03 M 5.96 3.62 v 7.3 M 8.58 3.62 v 7.3"
         strokeWidth="1"
-      />
-      <path
-        d="M10.17 9.17H12.26A1 1 0 0 1 13.26 10.17V12.26A1 1 0 0 1 12.26 13.26H10.17A1 1 0 0 1 9.17 12.26V10.17A1 1 0 0 1 10.17 9.17Z"
-        fill="var(--surface, #fff)"
-        stroke="none"
       />
       <path d="m 9.97 9.97 2.63 2.63 M 12.6 9.97 l -2.63 2.63" strokeWidth="1" />
     </Svg>
@@ -1424,8 +1424,11 @@ export function IconMargins(props: IconProps) {
 export function IconOrientation(props: IconProps) {
   return (
     <Svg {...props}>
-      <rect x="3.2" y="4.8" width="6" height="8" rx="1" />
-      <rect x="6" y="7.6" width="7.2" height="5.2" rx="1" fill="var(--surface, #fff)" />
+      {/* the portrait page is drawn only where it shows behind the landscape
+          one: no background-coloured fill to hide the rest, which reads as a
+          white patch on the band */}
+      <path d="M9.2 7.6V5.8a1 1 0 0 0-1-1H4.2a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1H7" />
+      <rect x="6" y="7.6" width="7.2" height="5.2" rx="1" />
       <path d="M 10.4 3.36 a 4 4 0 0 1 2.4 2.08 M 12.8 3.6 v 2 h -2" strokeWidth="1" />
     </Svg>
   )
@@ -1610,12 +1613,11 @@ export function IconTranslate(props: IconProps) {
 export function IconTrackChanges(props: IconProps) {
   return (
     <Svg {...props}>
-      {PAGE}
+      {/* PAGE, broken where the pencil crosses it: no background-coloured fill
+          to hide the page behind, which reads as a white patch on the band */}
+      <path d="M11.47 8.91V4.93L9.54 3H5.92a1 1 0 0 0-1 1v8.02a1 1 0 0 0 1 1h2.12M9.03 13.02h1.44a1 1 0 0 0 1-1v-1.26" />
       <path d="M 6.08 6.3 h 3.85" />
-      <path
-        d="M 8.38 12 12.31 8.08 l 0.92 0.92 -3.93 3.93 -1.39 0.46 z"
-        fill="var(--surface, #fff)"
-      />
+      <path d="M 8.38 12 12.31 8.08 l 0.92 0.92 -3.93 3.93 -1.39 0.46 z" />
     </Svg>
   )
 }
@@ -2111,26 +2113,6 @@ export function IconPen(props: IconProps) {
     <Svg {...props}>
       <path d="m3 13 .8-3L10.6 3.2a1.4 1.4 0 0 1 2 0l.2.2a1.4 1.4 0 0 1 0 2L6 12.2 3 13Z" />
       <path d="M9.6 4.2 11.8 6.4" />
-    </Svg>
-  )
-}
-
-export function IconHighlighterPen(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="M 5.68 9.4 10.6 4.47 a 1.21 1.21 0 0 1 1.77 0 l -0.84 -0.84 0.84 0.84 a 1.21 1.21 0 0 1 0 1.77 L 7.44 11.16 l -2.42 0.65 0.65 -2.42 Z" />
-      <path d="M 3.35 13.58 h 9.3" strokeWidth="1" opacity="0.5" />
-    </Svg>
-  )
-}
-
-export function IconPencilInk(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="M4.2 11.8 3 13l1.2-3.3L10.5 3.4a1.3 1.3 0 0 1 1.9 0l.2.2a1.3 1.3 0 0 1 0 1.9L6.3 11.8H4.2Z" />
-      <path d="M4.2 9.7h2.1v2.1" />
-      <path d="M9.4 4.5 11.5 6.6" />
-      <path d="M3.2 14.2h3" strokeDasharray="0.8 1" />
     </Svg>
   )
 }

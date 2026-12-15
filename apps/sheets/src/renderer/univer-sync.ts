@@ -108,8 +108,8 @@ import {
   plainCellValue,
   recordHyperlinkEdit,
   recordSetRangeValues,
+  shownCellImages,
   toRecalcUserInput,
-  type CellImageAdd,
   type EditJournal,
   type VisualEditEntry,
 } from './edit-journal'
@@ -167,7 +167,6 @@ import {
   installWorkbookVisuals,
   isChartEditorOpen,
   isVisualDragActive,
-  type CellImageState,
   type ChartEditData,
   type ChartVectorRead,
   type ShapeEditChanges,
@@ -8722,26 +8721,6 @@ export function queueVisualInstall(
 /// Sparklines install separately from the floating visuals: dragging a
 /// chart re-installs the visual pool, and rebuilding up to 200 sparkline
 /// float DOMs with it would make every drag commit crawl.
-/// Session embeds render from their inline bytes; one replaces the file's
-/// picture in the same cell (the save overwrites that cell's rich value too).
-export function mergeCellImages(
-  fileImages: readonly CellImageState[],
-  sessionAdds: readonly CellImageAdd[],
-  sheetId: string,
-): CellImageState[] {
-  const session = sessionAdds.filter((entry) => entry.sheetId === sheetId)
-  const taken = new Set(session.map((entry) => `${entry.row}:${entry.column}`))
-  return [
-    ...fileImages.filter((image) => !taken.has(`${image.row}:${image.column}`)),
-    ...session.map((entry) => ({
-      id: `session-${entry.row}-${entry.column}`,
-      row: entry.row,
-      column: entry.column,
-      dataUrl: entry.dataUrl,
-    })),
-  ]
-}
-
 export function queueSparklineInstall(
   runtime: UniverRuntime,
   lazyWorkbookRef: { current: LazyWorkbookState | null },
@@ -8771,11 +8750,7 @@ export function queueSparklineInstall(
         })),
     ]
     // In-cell rich-value pictures share the per-cell float DOM lifecycle.
-    const cellImages = mergeCellImages(
-      sheetMeta?.cellImages ?? [],
-      state.editJournal.cellImageAdds,
-      sheetId,
-    )
+    const cellImages = shownCellImages(state.editJournal, sheetId, sheetMeta?.cellImages ?? [])
     sparklineDisposablesRef.current = [
       ...(sparklines.length === 0 ? [] : installSparklines(runtime, sparklines, sheetId)),
       ...(cellImages.length === 0

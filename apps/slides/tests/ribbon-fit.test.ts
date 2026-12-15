@@ -1,99 +1,216 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  UNFOLD_SLACK,
+  BAND_CAPTIONLESS,
+  BAND_SNUG,
+  BAND_TIGHT,
+  FIT_ATTR,
   fitAttrs,
-  foldedGroups,
-  nextFitLevel,
-  stepsFor,
+  fitRibbon,
   type FitStep,
 } from '../src/renderer/components/ribbon-fit'
 
-const steps: FitStep[] = [['insert', 'icons'], ['text', 'stack'], ['ill', 'rows'], 'insert', 'text']
+const steps: FitStep[] = [
+  ['insert', 'icons'],
+  ['text', 'stack'],
+  ['ill', 'rows'],
+  ['ill', 'stack'],
+]
 
 describe('fitAttrs', () => {
-  it('names the layout steps taken on each group, and none on a folded one', () => {
+  it('names the steps taken on each group, and none on a group that has taken none', () => {
     expect(Object.fromEntries(fitAttrs(steps, 0))).toEqual({ insert: null, text: null, ill: null })
     expect(Object.fromEntries(fitAttrs(steps, 3))).toEqual({
       insert: 'icons',
       text: 'rows icons',
       ill: 'rows',
     })
-    // folded: the drop-down shows the group whole
-    expect(Object.fromEntries(fitAttrs(steps, 5))).toEqual({
-      insert: null,
-      text: null,
-      ill: 'rows',
+    // a stack is the rows without their labels
+    expect(Object.fromEntries(fitAttrs(steps, 4))).toEqual({
+      insert: 'icons',
+      text: 'rows icons',
+      ill: 'rows icons',
     })
-  })
-
-  it('lists the folded groups', () => {
-    expect(foldedGroups(steps, 3)).toEqual([])
-    expect(foldedGroups(steps, 4)).toEqual(['insert'])
-    expect(foldedGroups(steps, 5)).toEqual(['insert', 'text'])
-  })
-
-  it('keeps only the folds on the compact band', () => {
-    expect(stepsFor(steps, true)).toEqual(['insert', 'text'])
-    expect(stepsFor(steps, false)).toEqual(steps)
   })
 })
 
-/** a band whose width at each level is given, folds counting only once rendered */
-function band(widths: readonly number[], rendered = 0) {
-  return {
-    rendered,
-    measure(level: number) {
-      // layout steps apply at once; a fold only after its render
-      let n = level
-      for (let i = rendered; i < level; i++) if (typeof steps[i] === 'string') n = Math.min(n, i)
-      return widths[n]!
+/**
+ * A band whose width depends on what fitRibbon sets, the way the real layout
+ * does: 1000 untouched, 960 tight; each small-label step gives room back
+ * (Insert's icons 40, Text's stack 60, Illustrations' rows 50 and its stack 40
+ * more), the squeezed cells between groups 30 and the big captions 200. Every
+ * class and attribute is logged in the order it is first set.
+ */
+function band(clientWidth: number, shown: readonly string[] = ['insert', 'text', 'ill']) {
+  const classes = new Set<string>()
+  const attrs = new Map<string, string>()
+  const log: string[] = []
+  const saved: Record<string, Record<string, number>> = {
+    insert: { icons: 40 },
+    text: { 'rows icons': 60 },
+    ill: { rows: 50, 'rows icons': 90 },
+  }
+  const group = (id: string) => ({
+    setAttribute: (name: string, value: string) => {
+      expect(name).toBe(FIT_ATTR)
+      if (attrs.get(id) !== value) log.push(`${id}=${value}`)
+      attrs.set(id, value)
     },
+    removeAttribute: () => void attrs.delete(id),
+  })
+  return {
+    classes,
+    attrs,
+    log,
+    clientWidth,
+    classList: {
+      add: (...names: string[]) => {
+        for (const name of names) {
+          classes.add(name)
+          log.push(name)
+        }
+      },
+      remove: (...names: string[]) => {
+        for (const name of names) classes.delete(name)
+      },
+    },
+    get scrollWidth() {
+      let width = classes.has(BAND_TIGHT) ? 960 : 1000
+      for (const [id, value] of attrs) width -= saved[id]?.[value] ?? 0
+      if (classes.has(BAND_SNUG)) width -= 30
+      if (classes.has(BAND_CAPTIONLESS)) width -= 200
+      return width
+    },
+    querySelector: (selector: string) => {
+      const id = /data-rbgroup="(\w+)"/.exec(selector)?.[1]
+      return id && shown.includes(id) ? group(id) : null
+    },
+    querySelectorAll: () => [...attrs.keys()].map(group),
   }
 }
 
-describe('nextFitLevel', () => {
-  // the band's width with 0..5 steps taken
-  const widths = [1000, 950, 900, 850, 700, 600]
-
-  it('stays put while the band fits', () => {
-    const need = new Map<number, number>()
-    expect(nextFitLevel({ steps, level: 0, room: 1200, need, ...band(widths) })).toBe(0)
+describe('fitRibbon', () => {
+  it('leaves the band untouched when it fits', () => {
+    const b = band(1000)
+    expect(fitRibbon(b, steps)).toEqual({
+      tight: false,
+      steps: 0,
+      snug: false,
+      captionless: false,
+    })
+    expect(b.log).toEqual([])
   })
 
-  it('takes layout steps on the spot and stops after the first fold', () => {
-    const need = new Map<number, number>()
-    // 820 of room: three layout steps reach 850, so the fold goes too
-    expect(nextFitLevel({ steps, level: 0, room: 820, need, ...band(widths) })).toBe(4)
-    expect(Object.fromEntries(need)).toEqual({ 1: 1000, 2: 950, 3: 900, 4: 850 })
+  it('goes tight first and stops there when that is enough', () => {
+    const b = band(970)
+    expect(fitRibbon(b, steps)).toEqual({ tight: true, steps: 0, snug: false, captionless: false })
+    expect(b.log).toEqual([BAND_TIGHT])
   })
 
-  it('stops at the first layout step that fits', () => {
-    const need = new Map<number, number>()
-    expect(nextFitLevel({ steps, level: 0, room: 930, need, ...band(widths) })).toBe(2)
+  it('then takes the small-label steps one at a time and stops once the band fits', () => {
+    const one = band(930)
+    expect(fitRibbon(one, steps).steps).toBe(1)
+    expect(Object.fromEntries(one.attrs)).toEqual({ insert: 'icons' })
+    // 810 with three steps is still too wide for 800: the fourth goes too
+    const four = band(800)
+    expect(fitRibbon(four, steps)).toEqual({
+      tight: true,
+      steps: 4,
+      snug: false,
+      captionless: false,
+    })
+    expect(Object.fromEntries(four.attrs)).toEqual({
+      insert: 'icons',
+      text: 'rows icons',
+      ill: 'rows icons',
+    })
   })
 
-  it('gives steps back only with the slack to spare, a fold one at a time', () => {
-    const need = new Map([
-      [1, 1000],
-      [2, 950],
-      [3, 900],
-      [4, 850],
+  it('squeezes the cells between groups before any big caption goes', () => {
+    // every small label gone leaves 770: the cells give back 30, and the captions stay
+    const b = band(750)
+    expect(fitRibbon(b, steps)).toEqual({ tight: true, steps: 4, snug: true, captionless: false })
+    expect(b.classes.has(BAND_CAPTIONLESS)).toBe(false)
+    expect(b.scrollWidth).toBe(740)
+  })
+
+  it('drops the big captions last, all at once', () => {
+    const b = band(600)
+    expect(fitRibbon(b, steps)).toEqual({ tight: true, steps: 4, snug: true, captionless: true })
+    expect(b.scrollWidth).toBe(540)
+  })
+
+  it('goes down the ladder in order: spacing, small labels, tightest spacing, big captions', () => {
+    const b = band(500)
+    fitRibbon(b, steps)
+    expect(b.log).toEqual([
+      BAND_TIGHT,
+      'insert=icons',
+      'text=rows icons',
+      'ill=rows',
+      'ill=rows icons',
+      BAND_SNUG,
+      BAND_CAPTIONLESS,
     ])
-    // 855 of room: 850 + 8 slack is not there yet
-    expect(nextFitLevel({ steps, level: 4, room: 855, need, ...band(widths, 4) })).toBe(4)
-    // room for the fold back: the render after it checks the rest
-    expect(
-      nextFitLevel({ steps, level: 4, room: 850 + UNFOLD_SLACK, need, ...band(widths, 4) }),
-    ).toBe(3)
-    // from 3, layout steps come back while they fit
-    expect(nextFitLevel({ steps, level: 3, room: 960, need, ...band(widths, 3) })).toBe(1)
   })
 
-  it('keeps a layout step whose return would overflow after all', () => {
-    // the remembered width is stale: the band grew since (a font loaded)
-    const need = new Map([[3, 900]])
-    const grown = [1000, 990, 990, 850, 700, 600]
-    expect(nextFitLevel({ steps, level: 3, room: 950, need, ...band(grown, 3) })).toBe(3)
+  it('never folds a group: a band with nothing left to give up overflows, and scrolls', () => {
+    const b = band(500)
+    expect(fitRibbon(b, steps)).toEqual({ tight: true, steps: 4, snug: true, captionless: true })
+    // still wider than its window, with every group on the band in its narrowest form
+    expect(b.scrollWidth).toBeGreaterThan(b.clientWidth)
+    for (const value of b.attrs.values()) expect(value).toMatch(/^(rows|icons|rows icons)$/)
+    expect([...b.classes].sort()).toEqual([BAND_CAPTIONLESS, BAND_SNUG, BAND_TIGHT].sort())
+  })
+
+  it('a tab with no small-label steps goes from tight to snug to captionless', () => {
+    const b = band(700)
+    expect(fitRibbon(b, [])).toEqual({ tight: true, steps: 0, snug: true, captionless: true })
+    expect(b.log).toEqual([BAND_TIGHT, BAND_SNUG, BAND_CAPTIONLESS])
+  })
+
+  it('gives the metrics, labels and captions back when the window grows', () => {
+    const b = band(500)
+    fitRibbon(b, steps)
+    b.clientWidth = 1000
+    expect(fitRibbon(b, steps)).toEqual({
+      tight: false,
+      steps: 0,
+      snug: false,
+      captionless: false,
+    })
+    expect(b.classes.size).toBe(0)
+    expect(b.attrs.size).toBe(0)
+    // and only as far as the new width asks for
+    b.clientWidth = 930
+    expect(fitRibbon(b, steps).steps).toBe(1)
+    expect(Object.fromEntries(b.attrs)).toEqual({ insert: 'icons' })
+  })
+
+  it('skips the step of a group the tab is not showing and carries on with the next', () => {
+    const b = band(900, ['insert', 'ill'])
+    // Insert's icons leave 920, Text is not there, Illustrations' rows reach 870
+    expect(fitRibbon(b, steps).steps).toBe(3)
+    expect(Object.fromEntries(b.attrs)).toEqual({ insert: 'icons', ill: 'rows' })
+  })
+
+  it('clears what the steps of another tab left on a reused group', () => {
+    const b = band(1000, ['insert', 'text', 'ill', 'other'])
+    b.attrs.set('other', 'icons')
+    fitRibbon(b, steps)
+    expect(b.attrs.size).toBe(0)
+  })
+
+  it('leaves the compact band alone, however narrow: it has no label to give up', () => {
+    const b = band(500)
+    fitRibbon(b, steps)
+    expect(fitRibbon(b, steps, true)).toEqual({
+      tight: false,
+      steps: 0,
+      snug: false,
+      captionless: false,
+    })
+    expect(b.classes.size).toBe(0)
+    expect(b.attrs.size).toBe(0)
   })
 })

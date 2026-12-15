@@ -271,7 +271,7 @@ export function RibbonSmartArtTab({
   )
   return (
     <>
-      <Group label={t('ribbonGroupSmartArtCreate')}>
+      <Group label={t('ribbonGroupSmartArtCreate')} groupId="smartCreate">
         {drop(
           'saAddShape',
           <Glyph size={BIG}>{ICON.addShape}</Glyph>,

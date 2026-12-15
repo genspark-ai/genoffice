@@ -1000,13 +1000,10 @@ html.genoffice-popover-open .ribbon-tabs {
   width: 14px;
 }
 
-.ribbon-compact .ink-pen-slot > .rb-caret-svg {
-  position: static;
-}
-
-.ribbon-compact .ink-pen-slot.active .ink-pen-bar {
-  width: 14px;
-  margin-right: 0;
+/* the armed slot's caret follows the glyph */
+.ribbon-compact .ink-pen-caret {
+  display: inline-flex;
+  align-items: center;
 }
 
 /* Page Layout: two columns each stacking two controls, 28 + 5 + 28 = 61px. */
@@ -6758,7 +6755,7 @@ th[data-rev-fmt] {
 
 .pv-toolbar {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   flex: none;
   display: flex;
   align-items: center;
@@ -6767,6 +6764,56 @@ th[data-rev-fmt] {
   background: var(--surface);
   border-bottom: 1px solid var(--border);
   -webkit-app-region: no-drag;
+}
+
+/* a chunked export parks the editor and every sheet outside the job: the
+   dialog's backdrop is the picture of the window taken beforehand */
+.pv-export-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  visibility: visible;
+  background: var(--docs-pv-canvas) top left / 100% 100% no-repeat;
+  -webkit-app-region: no-drag;
+}
+
+.pv-export-shade {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pv-export-pictured .pv-export-shade {
+  background: var(--docs-overlay);
+  backdrop-filter: blur(4px);
+}
+
+.pv-export-dialog {
+  width: 360px;
+  color: var(--text);
+}
+
+.pv-export-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--hover);
+  overflow: hidden;
+}
+
+.pv-export-bar > div {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+  transition: width 0.2s ease-out;
+}
+
+.pv-export-count {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
 }
 
 .pv-title {
@@ -13759,7 +13806,8 @@ body.docs-crop-active
     display: block;
   }
 
-  .pv-toolbar {
+  .pv-toolbar,
+  .pv-export-veil {
     display: none !important;
   }
 
@@ -15564,21 +15612,22 @@ ruby.doc-ruby[data-ruby-align='right'] > rt {
   display: inline-flex;
 }
 
+/* The pen glyphs are one shared family (@genoffice/ui InkPenGlyph): the
+ * outline is the toolbar ink and the pen's colour — `--ink-pen-color`, set by
+ * the slot — fills the tip alone. Stroked in the pen's own colour, a pale ink
+ * (the default yellow highlighter, white) vanished into the band. */
+
+/* colour samples wear a hairline, so a pale one keeps its edge */
+.ink-pen-bar,
+.ink-pen-preview > span,
+.ink-width-dot {
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--toolbar-ink) 55%, transparent);
+}
+
 .ink-pen-bar {
   width: 28px;
   height: 3px;
   border-radius: 2px;
-}
-
-.ink-pen-slot > .rb-caret-svg {
-  position: absolute;
-  right: 2px;
-  bottom: 2px;
-}
-
-.ink-pen-slot.active .ink-pen-bar {
-  width: 22px;
-  margin-right: 12px;
 }
 
 .ink-pen-pop {
@@ -21264,6 +21313,8 @@ span[data-ea-brackets='curly']::after {
   justify-content: flex-start;
   padding-top: 1.5px;
   gap: 11.5px;
+  /* the pen glyph's outline is a toolbar glyph like its neighbours' */
+  color: var(--docs-pg-icon);
 }
 
 .ribbon-body .ink-pen-glyph > svg[width='28'] {
@@ -21271,6 +21322,94 @@ span[data-ea-brackets='curly']::after {
   height: 22px;
   margin: 0 3px;
   stroke-width: 0.8;
+}
+
+/* Pen slots: a glyph plate, and a split pill once the pen is armed.
+ * The whole 44x58 slot used to take the plate, an accent border and a caret
+ * tucked into its bottom corner, and the ink bar shrank to make room. Now the
+ * glyph wears a 28x28 plate on the big buttons' glyph line, as wide as the
+ * ink bar under it on the caption line. Armed (a second click opens the pen's
+ * properties) the plate becomes a split pill 36px wide — a big button's plate
+ * — in two halves: the glyph, then the caret 6px after it. The half under
+ * the pointer takes a darker step, as on Paste or the Eraser. Arming never
+ * moves the glyph: 10px of plate before it either way. */
+.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot,
+.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot:not(:disabled):hover,
+.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot.active,
+.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot.active.armed,
+.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot.active.armed:hover:not(:disabled) {
+  display: inline-grid;
+  grid-template-columns: 21px 15px;
+  grid-template-rows: 28px 3px;
+  gap: 8.5px 0;
+  place-content: start;
+  justify-items: start;
+  width: 44px;
+  height: 59px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-glyph {
+  grid-area: 1 / 1 / 2 / 3;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: flex-start;
+  width: 28px;
+  height: 28px;
+  /* the 8px glyph sits 7px inside its 22px box: 10px of plate before it */
+  padding-left: 3px;
+  border-radius: 5px;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-glyph > svg[width='28'] {
+  /* keeps its 22px in the armed half, which is narrower than the box */
+  flex: none;
+  margin: 0;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-caret {
+  grid-area: 1 / 2;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 15px;
+  height: 28px;
+  padding-left: 3px;
+  border-radius: 0 5px 5px 0;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-caret > .rb-caret-svg {
+  margin: 0;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-bar {
+  grid-area: 2 / 1 / 3 / 3;
+}
+
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  .ink-pen-slot:not(.active):not(:disabled):hover
+  .ink-pen-glyph {
+  background: var(--docs-pg-hover);
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot.active .ink-pen-glyph {
+  grid-area: 1 / 1;
+  width: 21px;
+  border-radius: 5px 0 0 5px;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot.active .ink-pen-glyph,
+.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot.active .ink-pen-caret {
+  background: var(--docs-pg-pressed);
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot.active:not(:disabled) .ink-pen-glyph:hover,
+.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot.active:not(:disabled) .ink-pen-caret:hover {
+  background: linear-gradient(var(--docs-pg-hover), var(--docs-pg-hover)), var(--docs-pg-pressed);
 }
 
 .ribbon-compact .ink-pen-slot {
@@ -21282,7 +21421,9 @@ span[data-ea-brackets='curly']::after {
  * line (24.5px) and the caption line (50px), 25.5px apart. They were 27px
  * apart and centred on the band, so both rows hung 2-3.5px low. */
 .ribbon-body .rb-col.rb-pair:not(.rb-col-wide) {
-  gap: 4.5px;
+  /* 22px rows: 3.5px between them is the 25.5px pitch (4.5px ended the second
+     row half a pixel under the caption row) */
+  gap: 3.5px;
   margin-bottom: 5.5px;
 }
 
@@ -21916,4 +22057,231 @@ span[data-ea-brackets='curly']::after {
 .ribbon:not(.ribbon-compact) .ribbon-body > .ribbon-sep {
   margin-top: 6px;
   margin-bottom: 6px;
+}
+
+/* ---- stacks keep to the band's row lines ----
+ * The band has three sets of lines: a big button's glyph and caption lines,
+ * the two-row stacks on those same two lines (22px rows, ending at the
+ * caption row's bottom), and the three-row stacks on 20px rows. A few stacks
+ * on the contextual tabs sat on none of them. Compact density lays stacks out
+ * as single rows and is left alone. */
+
+/* Table Design ▸ the six style options are check boxes, not glyphs: a 13px box
+   has room to spare in a 20px row, and at 20px rows a pixel apart the column
+   ran the full height of the band. Three 17px rows, centred like the gallery
+   and the pen fields beside it. */
+.ribbon:not(.ribbon-compact) .ribbon-body .table-style-options {
+  grid-template-rows: repeat(3, 17px);
+  row-gap: 0;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body .table-style-options > button {
+  height: 17px;
+  min-height: 17px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+/* Shape Format ▸ Text: bold / italic / underline / colour over the four
+   alignments are two rows of icon buttons, and stand on the lines of Home's
+   Font and Paragraph rows (26px plates, 4px apart, 51 -> 107). As three 20px
+   rows with the Text Direction field for a third, the plates overlapped and
+   the field stood over the alignment buttons; the field now stands beside the
+   rows on the band's middle line, like Outline Weight. */
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-col:not(.rb-pair):has(> .rb-row + .rb-row) {
+  justify-content: center;
+  gap: 4px;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-col:not(.rb-pair):has(> .rb-row + .rb-row) + .gs-dd {
+  margin-left: 6px;
+}
+
+/* compact density keeps the 4px the field stood from the buttons as their
+   third row */
+.ribbon-compact .ribbon-body .rb-col:not(.rb-pair):has(> .rb-row + .rb-row) + .gs-dd {
+  margin-left: 2px;
+}
+
+/* Shape Format ▸ Shape Fill / Shape Outline: the colour bar stood beside the
+   glyph and pushed it off the plate's centre. It goes under the glyph, inside
+   the plate and 1.5px clear of its edge: the 16 x 4 bar of the small colour
+   buttons, in the same place on its plate. */
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  .rb-big-icon:not(.rb-big-icon-colored):has(> .rb-color-bar) {
+  position: relative;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-big-icon:not(.rb-big-icon-colored) > .rb-color-bar {
+  position: absolute;
+  bottom: 1.5px;
+  left: 50%;
+  margin: 0;
+  transform: translateX(-50%);
+}
+
+/* Header & Footer ▸ Options and Position, Table Layout ▸ Cell Size: two rows
+   that were centred on the band with their own gaps (2px, 4px) and so ended
+   2-5px below every other two-row stack. They take the two-row lines: 22px
+   rows, 25.5px apart, ending with the caption row. */
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  .rb-col:not(.rb-pair, .rb-col-wide):has(> * + *):not(:has(> * + * + *, > .rb-row)),
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  .table-tool-inset:not(:has(> * + *))
+  > .table-size-inputs {
+  justify-content: center;
+  gap: 3.5px;
+  margin-bottom: 5.5px;
+}
+
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  .rb-col:not(.rb-pair, .rb-col-wide):has(> * + *):not(:has(> * + * + *, > .rb-row))
+  > * {
+  box-sizing: border-box;
+  height: 22px;
+  min-height: 22px;
+}
+
+/* a field is as tall as its row: the distance boxes were 24px */
+.ribbon:not(.ribbon-compact) .ribbon-body .hf-distances input {
+  height: 22px;
+}
+
+/* Insert ▸ Field and Object: a split button's inner button kept its own 21px
+   or 22px in the stack's 20px row, so the stack ran half a pixel past its
+   lines at each end and a hover plate lay over the row beside it. */
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  .rb-col:not(.rb-pair, .rb-col-wide):has(> * + * + *)
+  > .rb-split-wrap
+  > .rb-small {
+  box-sizing: border-box;
+  height: 20px;
+  min-height: 20px;
+}
+
+/* Table Layout ▸ Formula: the "fx" glyph is text on a 28px line inside the
+   plate's 3px padding, which made the plate 34px and dropped the caption 3px
+   below every other. A 22px line, like the 22px glyphs. */
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-big-icon > .rb-big-glyph {
+  line-height: 22px;
+}
+
+/* Picture Format ▸ Size: height and width over a row of Lock Aspect Ratio and
+   Reset Size stood 72px tall in the band's 68px. The two fields take the
+   two-row lines and the other two controls stand beside them on the same two
+   lines, the way Word puts the check box beside its size fields. */
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  .table-tool-inset:has(> .table-size-inputs + .table-tool-row) {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  .table-tool-inset:has(> .table-size-inputs + .table-tool-row)
+  > .table-tool-row {
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3.5px;
+  margin-bottom: 5.5px;
+}
+
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  .table-tool-inset:has(> .table-size-inputs + .table-tool-row)
+  > .table-tool-row
+  > * {
+  box-sizing: border-box;
+  height: 22px;
+  min-height: 22px;
+}
+
+/* the size fields of the table and picture tabs wore the browser's own inset
+   border: the hairline, padding and height of the Layout tab's number fields */
+.ribbon-body .table-size-inputs input {
+  height: 22px;
+  padding: 0 4px;
+  border: 1px solid var(--border-strong);
+}
+
+/* Shading, Pen Color, Page Color: the colour bar ran the width of the plate
+   and hung 3px under it. The same 16 x 4 bar under the glyph, inside the
+   plate, as on Shape Fill and Shape Outline; the glyph stands 6.5px left of
+   the plate's centre, beside its chevron. */
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-big-icon-colored .rb-color-bar {
+  right: auto;
+  bottom: 1.5px;
+  left: calc(50% - 6.5px);
+  width: 16px;
+  transform: translateX(-50%);
+}
+
+/* ---- contextual tabs: the same cell between groups ----
+ * The table, picture, shape and header tabs keep their groups in a wrapper,
+ * so their separators missed the flexible cell of the other tabs: a fixed
+ * 1px rule, 21px from group to group and 4px taller than the icon rows. The
+ * wrapper steps out of the layout and its groups and separators stand on the
+ * band's own row, where the cell is 24px from group to group with room to
+ * spare, gives that room back first when the band is short, and follows the
+ * tight, snug and captionless rungs like every other separator. Compact
+ * density keeps the wrapper (it scrolls its stacks) and its own rules. */
+.ribbon:not(.ribbon-compact) .ribbon-body > :is(.table-ribbon-body, .hf-ribbon-body) {
+  display: contents;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body > :is(.table-ribbon-body, .hf-ribbon-body) > .ribbon-sep {
+  flex: 0 1 16px;
+  width: auto;
+  min-width: 13px;
+  margin: 6px 0;
+  background: linear-gradient(var(--docs-pg-divider), var(--docs-pg-divider)) center / 1px 100%
+    no-repeat;
+}
+
+.ribbon:not(.ribbon-compact)
+  .ribbon-body.rb-band-tight
+  > :is(.table-ribbon-body, .hf-ribbon-body)
+  > .ribbon-sep {
+  min-width: 8px;
+}
+
+.ribbon:not(.ribbon-compact)
+  .ribbon-body.rb-band-snug
+  > :is(.table-ribbon-body, .hf-ribbon-body)
+  > .ribbon-sep {
+  min-width: 2px;
+}
+
+.ribbon:not(.ribbon-compact)
+  .ribbon-body:has(.rb-group-tight, .rb-big-tight)
+  > :is(.table-ribbon-body, .hf-ribbon-body)
+  > .ribbon-sep {
+  flex: 0 0 1px;
+  min-width: 1px;
+  margin-right: -0.5px;
+  margin-left: -0.5px;
+}
+
+/* Table Design's first group pads 6px a side where a group pads 4px, which
+   put its content 2px further from the cell than its neighbour's */
+.ribbon:not(.ribbon-compact) .ribbon-body .table-tool-group {
+  padding-right: 4px;
+  padding-left: 4px;
+}
+
+/* compact density ▸ Table Design: the three option rows stood 62px in the
+   45px band. One row, as every other stack lies in the compact band; the
+   band's own sideways scroll carries the width. */
+.ribbon-compact .ribbon-body .table-style-options {
+  grid-template-rows: none;
+  column-gap: 10px;
 }

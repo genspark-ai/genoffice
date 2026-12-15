@@ -590,6 +590,7 @@ const FILE_ASSOCIATIONS = [
     ext: 'whiteboard',
     name: 'AI Whiteboard Document',
     role: 'Editor',
+    icon: 'whiteboard',
     mimeType: 'application/x-genoffice-whiteboard',
   },
   {
@@ -597,12 +598,14 @@ const FILE_ASSOCIATIONS = [
     ext: 'vsdx',
     name: 'Visio Drawing',
     role: 'Viewer',
+    icon: 'whiteboard',
     mimeType: 'application/vnd.ms-visio.drawing',
   },
   {
     ext: 'vsdm',
     name: 'Visio Macro-Enabled Drawing',
     role: 'Viewer',
+    icon: 'whiteboard',
     mimeType: 'application/vnd.ms-visio.drawing.macroEnabled.12',
   },
 ]
@@ -860,6 +863,16 @@ const config = {
         filter: ['*.docx', '*.xlsx', '*.pptx'],
       },
     ],
+  },
+  // Read by AppImage managers; the update source itself is the .upd_info
+  // section written by scripts/linux-appimage-update-info.cjs.
+  appImage: {
+    desktop: {
+      entry: {
+        'X-AppImage-Homepage': 'https://github.com/genspark-ai/genoffice',
+        'X-AppImage-UpdateURL': 'https://github.com/genspark-ai/genoffice',
+      },
+    },
   },
   // Same "@genoffice/shell" problem as executableName above: the default deb
   // artifact name derives from package.json "name", and the scope's "/" makes

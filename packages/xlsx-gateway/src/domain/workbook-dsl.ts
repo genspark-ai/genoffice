@@ -394,6 +394,8 @@ const addImageSchema = z.object({
   /** absolute path on this machine (~/ allowed) or an http(s) image URL */
   path: z.string().min(1).max(2048),
   anchorCell: cellAddressSchema,
+  /** inCell = Excel's "Place in Cell": the picture becomes anchorCell's content; default floats over the cells */
+  placement: z.enum(['overCells', 'inCell']).optional(),
 })
 
 // Creates a real Excel table (ListObject) over a data range (imported
@@ -2181,7 +2183,7 @@ export function layoutOpLabel(op: LayoutOperation): string {
       return `Edit shape ${op.visualId}: ${parts.join(', ')}`
     }
     case 'add_image':
-      return `Insert image ${op.path.split('/').pop() ?? op.path} at ${op.anchorCell}`
+      return `${op.placement === 'inCell' ? 'Place image in cell' : 'Insert image'} ${op.path.split('/').pop() ?? op.path} at ${op.anchorCell}`
     case 'add_table':
       return `Create table${op.name ? ` ${op.name}` : ''} over ${op.range}`
     case 'add_table_row':

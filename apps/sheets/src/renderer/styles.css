@@ -8442,8 +8442,34 @@ body:has(.note-pictures-pane) .threaded-comments-pane {
   padding-bottom: 0;
 }
 
+/* ---- check-box columns end on their tab's bottom line ----
+ * Page Layout > Sheet Options and View > Show keep Excel's arrangement (a
+ * name over View over Print; the Show boxes in two columns), on three 17px
+ * rows that run from the top of the glyph row to the bottom of the caption
+ * row (49 -> 100), where the big buttons and the two-row stacks beside them
+ * end. On the 20px pitch of the icon stacks their last row hung 9px below
+ * every neighbour. Only check boxes take the tighter pitch: a 13px box has
+ * the room, a 16px glyph does not, so three-row stacks of buttons stay on
+ * 20px rows. On a band whose captions are gone the column is centred with
+ * the bare glyphs. */
+.excel-header:not(.ribbon-compact) .check-column > * {
+  height: 17px;
+  min-height: 17px;
+}
+
 .excel-header:not(.ribbon-compact) .check-column.check-column-view {
-  grid-template-rows: repeat(3, 20px);
+  grid-template-rows: repeat(3, 17px);
+}
+
+.excel-header:not(.ribbon-compact) .ribbon:not(.ribbon-captionless) .check-column {
+  margin-bottom: 9px;
+}
+
+/* A field on a 22px caption row is as tall as its row. At the band's 26px it
+   overran the row and overlapped the field below it (Scale to Fit's Width
+   over Height). */
+.excel-header:not(.ribbon-compact) .styles-row .select-like {
+  height: 22px;
 }
 
 /* the Insert tab's chart types: three 20px rows as well */

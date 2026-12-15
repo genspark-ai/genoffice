@@ -109,6 +109,7 @@ export { RibbonEdgeScroll, ribbonEdges, type RibbonEdges } from './ribbon-edge-s
 export { ribbonMotionRunning, withRibbonMotion, type RibbonMotionSpec } from './ribbon-fit-motion'
 export { AiTypingIndicator } from './AiTypingIndicator'
 export { IconSend, IconStop, type IconProps } from './icons'
+export { InkPenGlyph, type InkPenGlyphKind } from './ink-pen-glyph'
 export { Markdown, type MarkdownNav } from './Markdown'
 export { FILE_NAV_SCHEME, createFileNav, fileNavHref, parseFileNavHref } from './file-nav'
 export { isSymbolFontFamily } from './symbol-fonts'

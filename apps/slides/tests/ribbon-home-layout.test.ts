@@ -50,19 +50,17 @@ const homeSrc = read('src/renderer/components/RibbonHomeTab.tsx')
 const ribbonSrc = read('src/renderer/components/Ribbon.tsx')
 const css = read('src/renderer/styles.css')
 
-/** Ribbon.tsx's FIT_ORDER table, comments and the menu-bar-only spread left out */
+/** Ribbon.tsx's FIT_ORDER table, comments left out */
 function fitTable(): string {
   const start = ribbonSrc.indexOf('const FIT_ORDER')
-  return ribbonSrc
-    .slice(start, ribbonSrc.indexOf('\n}\n', start))
-    .replace(/^\s*\/\/.*$/gm, '')
-    .replace(/\.\.\.\(IS_MAC[^\n]*\n/, '')
+  return ribbonSrc.slice(start, ribbonSrc.indexOf('\n}\n', start)).replace(/^\s*\/\/.*$/gm, '')
 }
 
-/** a tab's steps: `group` for a fold, `group:kind` for a layout step */
+/** a tab's small-label steps, each as `group:kind`; a bare group id would show as the id alone */
 function fitOrder(tab: string): string[] {
   const table = fitTable()
   const start = table.indexOf(`\n  ${tab}: [`)
+  if (start < 0) return []
   const next = table.slice(start + 1).search(/\n {2}\w+: \[/)
   const list = table.slice(start + tab.length + 5, next < 0 ? undefined : start + 1 + next)
   return [...list.matchAll(/\[\s*'(\w+)',\s*'(\w+)',?\s*\]|'(\w+)'/g)].map(
@@ -122,33 +120,20 @@ describe('slides Home tab layout', () => {
     expect(homeSrc).toMatch(/const MENU_BAR_VISIBLE = IS_MAC\n/)
   })
 
-  it("takes Home in PowerPoint's order: row labels, then Drawing, Insert, Slides and Font fold, the AI group last of all", () => {
-    expect(fitOrder('home')).toEqual([
-      'homeInsert:icons',
-      'drawing:icons',
-      'slides:icons',
-      'drawing',
-      'homeInsert',
-      'slides',
-      'font',
-      'ai',
-    ])
-    // where the menu bar is hidden Home has three more groups, which fold before the AI group
-    expect(ribbonSrc).toContain("...(IS_MAC ? [] : ['homeEditing', 'homeShow', 'clipboard']),")
-    for (const id of [
-      'drawing',
-      'homeInsert',
-      'slides',
-      'font',
-      'homeEditing',
-      'homeShow',
-      'clipboard',
-      'ai',
-    ])
-      expect(homeSrc).toContain(`collapsed: collapsedGroups.includes('${id}')`)
+  it("takes the labels of Home's small rows in PowerPoint's order, and folds no group", () => {
+    expect(fitOrder('home')).toEqual(['homeInsert:icons', 'drawing:icons', 'slides:icons'])
+    // every Home group stays on the band at any width: none has a drop-down form any more
+    const insertSrc = read('src/renderer/components/RibbonInsertTab.tsx')
+    for (const src of [homeSrc, insertSrc, ribbonSrc, sharedSrc]) {
+      expect(src).not.toMatch(/collapsedGroups|collapseOpen|picFold\(|\bfold\(/)
+      expect(src).not.toMatch(/\n\s+collapse=\{/)
+      expect(src).not.toContain('rb-collapse-panel')
+    }
+    expect(css).not.toContain('rb-collapse-panel')
+    expect(sharedSrc).not.toMatch(/\| 'collapse'\n/)
   })
 
-  it('keeps the four AI controls, in their order, inside the group that folds', () => {
+  it('keeps the four AI controls, in their order, in the AI group', () => {
     const start = homeSrc.indexOf('groupId="ai"')
     const group = homeSrc.slice(start, homeSrc.indexOf('</Group>', start))
     const at = [
@@ -161,60 +146,86 @@ describe('slides Home tab layout', () => {
     expect([...at].sort((a, b) => a - b)).toEqual(at)
   })
 
-  it('gives every group named in a fit order a foldable form, and a marked button to lay out', () => {
+  it('names only small-label steps in the fit orders, each on a group that has the rows to lay out', () => {
     const insertSrc = read('src/renderer/components/RibbonInsertTab.tsx')
+    const smartArtSrc = read('src/renderer/components/RibbonSmartArtTab.tsx')
     expect(fitOrder('insert')).toEqual([
       'insertText:stack',
       'insertIllustrations:rows',
-      'insertSymbols',
-      'insertMedia',
-      'insertLinks',
-      'insertText',
-      'insertIllustrations',
-      'insertImages',
+      'insertIllustrations:stack',
     ])
-    // Media builds its fold inline; the others go through fold()
-    for (const id of fitOrder('insert').filter((s) => !s.includes(':') && s !== 'insertMedia'))
-      expect(insertSrc).toContain(`fold('${id}',`)
-    expect(fitOrder('view')).toEqual(['viewShow', 'viewZoom', 'viewMaster'])
-    expect(fitOrder('design')).toEqual(['designCustomize', 'designThemes', 'designVariants'])
+    expect(fitOrder('animations')).toEqual(['animAdvanced:stack'])
     expect(fitOrder('slideShow')).toEqual([
       'showSetUp:rows',
       'showStart:rows',
       'showStart:stack',
-      'showSetUp',
+      'showSetUp:stack',
     ])
-    expect(fitOrder('review')).toEqual([
-      'reviewProofing',
-      'reviewProtect',
-      'reviewComments',
-      'reviewLanguage',
+    expect(fitOrder('pictureFormat')).toEqual([
+      'picArrange:icons',
+      'picStyles:icons',
+      'picAdjust:icons',
     ])
-    expect(fitOrder('animations').at(-1)).toBe('animTiming')
-    expect(fitOrder('tableLayout').at(-1)).toBe('tblRows')
-    const sources = ribbonSrc + homeSrc + insertSrc
+    expect(fitOrder('shapeFormat')).toEqual([
+      'shpArrange:icons',
+      'shpWordArt:icons',
+      'shpStyles:icons',
+      'shpInsert:icons',
+    ])
+    expect(fitOrder('tableLayout')).toEqual(['tblAlign:icons', 'tblCellSize:icons'])
+    expect(fitOrder('smartArtDesign')).toEqual(['smartCreate:icons'])
+    // tabs whose groups hold no small labelled rows go straight from tight spacing to the big captions
+    for (const tab of ['design', 'transitions', 'review', 'view', 'tableDesign', 'chartDesign'])
+      expect(fitOrder(tab), tab).toEqual([])
+    const sources = ribbonSrc + homeSrc + insertSrc + smartArtSrc
     const tabs = [...fitTable().matchAll(/\n {2}(\w+): \[/g)].map((m) => m[1]!)
     const steps = tabs.flatMap(fitOrder)
-    expect(steps.length).toBeGreaterThan(30)
+    expect(steps.length).toBeGreaterThan(15)
     for (const step of steps) {
       const [id, kind] = step.split(':') as [string, string | undefined]
-      if (kind === 'rows' || kind === 'stack') {
+      // a bare group id used to fold the group into one button: there is no such step
+      expect(kind, step).toMatch(/^(icons|rows|stack)$/)
+      const start = sources.indexOf(`groupId="${id}"`)
+      expect(start, id).toBeGreaterThan(-1)
+      const group = sources.slice(start, sources.indexOf('</Group>', start))
+      if (kind === 'icons') {
+        // the group holds small labelled rows, written out or built by a helper in their small form
+        expect(/rb-small|small: true|STACK_ICON|homeShapeControls|\(true, /.test(group), id).toBe(
+          true,
+        )
+      } else {
         // the group holds tall buttons marked to become rows
-        const start = sources.indexOf(`groupId="${id}"`)
-        expect(start, id).toBeGreaterThan(-1)
-        const group = sources.slice(start, sources.indexOf('</Group>', start))
         expect(/data-fit-row|\n\s+true,\n\s+\)\}/.test(group), id).toBe(true)
-        continue
       }
-      if (kind === 'icons') continue
-      const foldable =
-        new RegExp(`picFold\\(\\s*'${id}',`).test(sources) ||
-        sources.includes(`fold('${id}',`) ||
-        sources.includes(`collapsedGroups.includes('${id}')`) ||
-        // the animation groups are built in a loop over their ids
-        /^anim(Entr|Emph|Exit|Media)$/.test(id)
-      expect(foldable, id).toBe(true)
     }
+  })
+
+  it('goes down the same ladder as Docs and Sheets: spacing, small labels, tightest spacing, big captions', () => {
+    const fitSrc = read('src/renderer/components/ribbon-fit.ts')
+    expect(fitSrc).toMatch(/export type FitKind = 'icons' \| 'rows' \| 'stack'\n/)
+    // the effect fits through the shared motion, on the compact band too (which takes no rung)
+    expect(ribbonSrc).toContain(
+      'withRibbonMotion(el, RIBBON_MOTION, () => fitRibbon(el, steps, compactBand))',
+    )
+    expect(ribbonSrc).toContain("from '@genoffice/ui/ribbon-fit-motion'")
+    const ladder = css.slice(css.indexOf('a band short of room gives up spacing before labels'))
+    const tight = ladder.indexOf('.ribbon-body.rb-band-tight {')
+    const snug = ladder.indexOf('.ribbon-body.rb-band-snug > .ribbon-sep {')
+    const captionless = ladder.indexOf('.ribbon-body.rb-band-captionless > .ribbon-sep {')
+    expect(tight).toBeGreaterThan(-1)
+    // same specificity: the captionless cell has to come after the snug one to win
+    expect(snug).toBeGreaterThan(tight)
+    expect(captionless).toBeGreaterThan(snug)
+    // 10px ink to ink when snug, a fixed 8px once the captions are gone (4px of group padding a side)
+    expect(ladder).toMatch(/\.ribbon-body\.rb-band-snug > \.ribbon-sep \{\s*min-width: 2px;/)
+    expect(ladder).toMatch(
+      /\.ribbon-body\.rb-band-captionless > \.ribbon-sep \{\s*flex: 0 0 1px;\s*min-width: 1px;\s*margin-right: -0\.5px;\s*margin-left: -0\.5px;/,
+    )
+    // the captions are hidden from view only: the accessible name and hasText selectors still read them
+    expect(ladder).toMatch(
+      /\.ribbon-body\.rb-band-captionless\s+\.rb-big:not\([^)]*\)\s+> span:not\(\.rb-big-icon\) \{[^}]*clip-path: inset\(50%\);/s,
+    )
+    expect(ladder).not.toMatch(/display: none/)
   })
 
   it('lets the tab row scroll, and the gaps give way, in a window near the minimum width', () => {

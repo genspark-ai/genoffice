@@ -14,6 +14,7 @@ export interface NightImageOverlayPlan {
 }
 
 const TEXT_INVISIBLE_MODE = 3
+const TEXT_PAINT_AND_CLIP_MODE = 4
 const TEXT_CLIP_ONLY_MODE = 7
 
 const RASTER_IMAGE_OPS = new Set<number>([
@@ -59,6 +60,22 @@ function isArrayLike(value: unknown): value is ArrayLike<unknown> {
  * Read the exact optimized operator list that a completed pdf.js RenderTask executed.
  * Fails soft to null for mocked tasks or unsupported internal shapes.
  */
+/**
+ * What is kept of a finished draw: how many operators it ran and its night
+ * overlay plan. The operator list itself must not outlive this call; a
+ * caller that held it would keep all of it after the page lets go of it.
+ */
+export function summarizeDraw(task: unknown): {
+  operators: number
+  plan: NightImageOverlayPlan | null
+} {
+  const drawn = readRenderOperatorList(task)
+  return {
+    operators: drawn?.fnArray.length ?? 0,
+    plan: drawn ? planNightImageOverlay(drawn) : null,
+  }
+}
+
 export function readRenderOperatorList(task: unknown): RenderOperatorList | null {
   if (!task || typeof task !== 'object') return null
   const internal = (task as { _internalRenderTask?: unknown })._internalRenderTask
@@ -88,6 +105,9 @@ export function planNightImageOverlay(opList: RenderOperatorList): NightImageOve
   let hasOverlayAfterImage = false
   let smaskDepth = 0
   let textRenderingMode = 0
+  // A clip that also paints cannot run without its paint, so it is left out of this pass
+  let clipLost = false
+  const clipLostStack: boolean[] = []
   const smaskStack: boolean[] = []
   const textModeStack: number[] = []
   const pendingClipIndices: number[] = []
@@ -103,6 +123,7 @@ export function planNightImageOverlay(opList: RenderOperatorList): NightImageOve
       smaskStack.push(isSmask)
       if (isSmask) smaskDepth++
       textModeStack.push(textRenderingMode)
+      clipLostStack.push(clipLost)
       keep[i] = 1
       continue
     }
@@ -110,6 +131,7 @@ export function planNightImageOverlay(opList: RenderOperatorList): NightImageOve
     if (fn === OPS.endGroup) {
       if (smaskStack.pop()) smaskDepth = Math.max(0, smaskDepth - 1)
       textRenderingMode = textModeStack.pop() ?? 0
+      clipLost = clipLostStack.pop() ?? false
       pendingClipIndices.length = 0
       keep[i] = 1
       continue
@@ -117,12 +139,14 @@ export function planNightImageOverlay(opList: RenderOperatorList): NightImageOve
 
     if (fn === OPS.save || fn === OPS.paintFormXObjectBegin) {
       textModeStack.push(textRenderingMode)
+      clipLostStack.push(clipLost)
       keep[i] = 1
       continue
     }
 
     if (fn === OPS.restore || fn === OPS.paintFormXObjectEnd) {
       textRenderingMode = textModeStack.pop() ?? 0
+      clipLost = clipLostStack.pop() ?? false
       pendingClipIndices.length = 0
       keep[i] = 1
       continue
@@ -131,6 +155,8 @@ export function planNightImageOverlay(opList: RenderOperatorList): NightImageOve
     if (fn === OPS.beginAnnotation) {
       textModeStack.length = 0
       textRenderingMode = 0
+      clipLostStack.length = 0
+      clipLost = false
       pendingClipIndices.length = 0
       keep[i] = 1
       continue
@@ -149,8 +175,14 @@ export function planNightImageOverlay(opList: RenderOperatorList): NightImageOve
     }
 
     if (RASTER_IMAGE_OPS.has(fn)) {
-      hasRasterImages = true
-      keep[i] = 1
+      if (clipLost) {
+        // Unclipped it would spill past its region: it stays on the page pass instead
+        keep[i] = 0
+        if (hasRasterImages) hasOverlayAfterImage = true
+      } else {
+        hasRasterImages = true
+        keep[i] = 1
+      }
       continue
     }
 
@@ -173,6 +205,7 @@ export function planNightImageOverlay(opList: RenderOperatorList): NightImageOve
         pendingClipIndices.length = 0
       } else {
         keep[i] = 0
+        if (pendingClipIndices.length > 0) clipLost = true
         // Drop paired clip ops from combined fill+clip paths so pendingClip cannot leak
         for (const clipIdx of pendingClipIndices) keep[clipIdx] = 0
         pendingClipIndices.length = 0
@@ -186,6 +219,7 @@ export function planNightImageOverlay(opList: RenderOperatorList): NightImageOve
         keep[i] = 1
       } else {
         keep[i] = 0
+        if (textRenderingMode >= TEXT_PAINT_AND_CLIP_MODE) clipLost = true
         if (hasRasterImages && textRenderingMode !== TEXT_INVISIBLE_MODE) {
           hasOverlayAfterImage = true
         }

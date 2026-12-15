@@ -565,8 +565,10 @@ import { VisualDialog, type SizeDialogResult } from './VisualDialogs'
 import {
   cellImageAddAt,
   createEditJournal,
+  fileCellImageAt,
   isSheetRemoved,
   hyperlinkEditAt,
+  journalHasEdits,
   journalSize,
   recordCfChange,
   recordPageSetup,
@@ -604,7 +606,8 @@ import { EquationDialog } from './EquationDialog'
 import { IconsDialog } from './IconsDialog'
 import { RecommendedChartsDialog } from './RecommendedChartsDialog'
 import { installPictureTransfer } from './picture-paste'
-import { installCellImagePreview } from './cell-image-preview'
+import { installCellImageClear } from './cell-image-clear'
+import { installCellImageEditGuard, installCellImagePreview } from './cell-image-preview'
 import { installWheelZoomSteps } from './wheel-zoom'
 import { ScreenshotDialog } from './ScreenshotDialog'
 import { SymbolDialog } from './SymbolDialog'
@@ -860,7 +863,7 @@ export function App({
         })
       )
         return
-      void handleSaveRef.current('save', true)
+      void handleSaveRef.current('save', true, undefined, undefined, 'keep')
     }
     const id = window.setInterval(tick, 30_000)
     window.addEventListener('blur', tick)
@@ -1136,6 +1139,8 @@ export function App({
       mode: 'save' | 'save-as' | 'recovery',
       quiet?: boolean,
       explicitTarget?: { path: string; overwrite: boolean },
+      defaultName?: string,
+      session?: 'keep' | 'reopen',
     ) => Promise<SaveOutcome>
   >(() => Promise.resolve({ ok: false }))
   /// Latest MCP bridge handlers (assigned each render; see the install below).
@@ -1214,6 +1219,7 @@ export function App({
       pivotContext,
       queueDemoVisualInstall,
       refreshLazyVisuals,
+      refreshCellImages,
     }
   }
 
@@ -1320,6 +1326,7 @@ export function App({
       // would wipe the withheld-cell marks the file already carries.
       redactionStates: () =>
         loadedRedactionStatesRef.current === null ? null : redactionStatesRef.current,
+      redactionsPending: redactionsPendingSave,
       slicerState: () => {
         // Only a session that changed its slicers rides them on the save:
         // untouched panels keep their parts byte-identical (raw-copied), and
@@ -1353,6 +1360,13 @@ export function App({
     }
   }
 
+  function refreshCellImages(): void {
+    const runtime = univerRef.current
+    if (runtime) {
+      queueSparklineInstall(runtime, lazyWorkbookRef, sparklineDisposablesRef, sparklineTimerRef)
+    }
+  }
+
   function visualSyncContext(): VisualSyncContext {
     return {
       adapterRef,
@@ -1375,17 +1389,8 @@ export function App({
       setPendingEdits,
       openDialog: (kind, visualId) => setVisualDialog({ kind, visualId }),
       resyncChart: (state, editKey) => queueChartRefResync(visualSyncContext(), state, editKey),
-      refreshCellImages: () => {
-        const runtime = univerRef.current
-        if (runtime) {
-          queueSparklineInstall(
-            runtime,
-            lazyWorkbookRef,
-            sparklineDisposablesRef,
-            sparklineTimerRef,
-          )
-        }
-      },
+      refreshCellImages,
+      viewImage: setViewImage,
     }
   }
   visualCommandRef.current = (command, visualId) =>
@@ -2542,6 +2547,13 @@ export function App({
     const filteredCopyDisposable = installFilteredCopyHook(runtime)
     // A sort that cuts a shared formula group keeps the rest of the group (sort-formula-refs.ts).
     const sortFormulaRefsDisposable = installSortFormulaRefs(runtime)
+    const cellImageClearDisposable = installCellImageClear(runtime, {
+      state: () => lazyWorkbookRef.current,
+      changed: (state) => {
+        setPendingEdits(journalSize(state.editJournal))
+        refreshCellImages()
+      },
+    })
     // Excel-compatible TSV plain text (TRUE/FALSE, quoted newlines).
     const tsvClipboardDisposable = installTsvClipboardFix(runtime)
     // Formula view: swap formula cells to their formula text per sheet.
@@ -2961,7 +2973,7 @@ export function App({
         // Only after a user edit: the recalculation on open and volatile
         // cells must not journal a chart edit into an untouched workbook.
         const resultState = lazyWorkbookRef.current
-        if (resultSync && (!resultState || journalSize(resultState.editJournal) > 0)) {
+        if (resultSync && (!resultState || journalHasEdits(resultState.editJournal))) {
           queueChartDataSync(resultSync.sheetId, resultSync.bounds)
         }
         if (options?.fromFormula) return
@@ -4000,9 +4012,13 @@ export function App({
         setViewImage(session.dataUrl)
         return true
       }
-      const fileImage = state.file.sheets
-        .find((sheet) => sheet.id === sheetId)
-        ?.cellImages?.find((image) => image.row === row && image.column === column)
+      const fileImage = fileCellImageAt(
+        state.editJournal,
+        sheetId,
+        state.file.sheets.find((sheet) => sheet.id === sheetId)?.cellImages ?? [],
+        row,
+        column,
+      )
       if (!fileImage) return false
       void window.desktopApi
         .readWorkbookMedia({ sessionId: state.file.sessionId, visualId: fileImage.id })
@@ -4015,6 +4031,21 @@ export function App({
         })
       return true
     }
+    const cellImageEditGuard = installCellImageEditGuard(runtime, (row, column) => {
+      const state = lazyWorkbookRef.current
+      const sheetId = runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()?.getSheetId()
+      if (!state || !sheetId) return false
+      return (
+        cellImageAddAt(state.editJournal, sheetId, row, column) !== undefined ||
+        fileCellImageAt(
+          state.editJournal,
+          sheetId,
+          state.file.sheets.find((sheet) => sheet.id === sheetId)?.cellImages ?? [],
+          row,
+          column,
+        ) !== undefined
+      )
+    })
     const disposeCellImagePreview = gridHost
       ? installCellImagePreview(gridHost, {
           isCellEditing: () => editingCellRef.current,
@@ -4189,6 +4220,7 @@ export function App({
       dateTextDisposable.dispose()
       filteredCopyDisposable.dispose()
       sortFormulaRefsDisposable.dispose()
+      cellImageClearDisposable.dispose()
       tsvClipboardDisposable.dispose()
       formulaViewDisposable.dispose()
       formulaTextDisposable.dispose()
@@ -4268,6 +4300,7 @@ export function App({
       contentDisposable.dispose()
       disposePictureTransfer()
       disposeCellImagePreview()
+      cellImageEditGuard.dispose()
       disposeWheelZoom()
       gridHost?.removeEventListener('pointerdown', onSelectionPointerDown, true)
       window.removeEventListener('pointermove', onSelectionPointerMove, true)
@@ -5982,6 +6015,7 @@ export function App({
     quiet = false,
     explicitTarget?: { path: string; overwrite: boolean },
     defaultName?: string,
+    session?: 'keep' | 'reopen',
   ): Promise<SaveOutcome> {
     // Manual and AI saves take the same gate as the timers: a recovery copy
     // written beside a real save would outlive it as a phantom Restore prompt.
@@ -5989,7 +6023,7 @@ export function App({
     if (mode === 'recovery' && gate.busy) return { ok: false }
     return gate.run(async () => {
       if (!(await commitActiveEditor())) return { ok: false }
-      return handleSaveImpl(saveContext(), mode, quiet, explicitTarget, defaultName)
+      return handleSaveImpl(saveContext(), mode, quiet, explicitTarget, defaultName, session)
     })
   }
   async function updateWorkbookPassword(newPassword: string): Promise<string | null> {
@@ -6870,8 +6904,9 @@ export function App({
               try {
                 await updateExternalLinksFlow({
                   // quiet: a no-op first save is expected here, not a toast.
-                  // Real failures still land in the message bar.
-                  save: () => handleSave('save', true),
+                  // Real failures still land in the message bar. The update
+                  // reads the session, so it must hold every edit.
+                  save: () => handleSave('save', true, undefined, undefined, 'reopen'),
                   update: () => {
                     // the first save swaps the workbook session, so the id is
                     // read here rather than captured before the flow ran

@@ -9,6 +9,7 @@
  * their normal appearance: the markups, stamps and filled form fields print as
  * they show.
  */
+import { readFile } from 'node:fs/promises'
 import {
   PDFArray,
   PDFDict,
@@ -24,6 +25,8 @@ import {
   type PDFPage,
 } from 'pdf-lib'
 import { planPrintSheets, type PageBox, type PrintLayout } from '../shared/print-layout'
+import { openFileBackedDocument, type FileBackedDocument } from './file-backed-document'
+import { UnsupportedPdfStructure } from './pdf-file-reader'
 
 const PRINT_FLAG = 4
 const HIDDEN_FLAG = 2
@@ -194,7 +197,47 @@ export async function imposePrintPdf(
   pages: readonly number[] | undefined,
   layout: PrintLayout,
 ): Promise<Uint8Array> {
-  const src = await PDFDocument.load(bytes, { updateMetadata: false })
+  return imposePrintDocument(
+    await PDFDocument.load(bytes, { updateMetadata: false }),
+    pages,
+    layout,
+  )
+}
+
+/**
+ * The sheets of the file at `path`. The file is read object by object where it
+ * allows, so the sheets cost the pages laid out on them rather than the file;
+ * one that needs the whole document is loaded whole.
+ */
+export async function imposePrintFile(
+  path: string,
+  pages: readonly number[] | undefined,
+  layout: PrintLayout,
+): Promise<Uint8Array> {
+  let source: FileBackedDocument | null = null
+  try {
+    source = openFileBackedDocument(path)
+  } catch (err) {
+    if (!(err instanceof UnsupportedPdfStructure)) throw err
+  }
+  if (source) {
+    try {
+      return await imposePrintDocument(source.doc, pages, layout)
+    } catch (err) {
+      if (!(err instanceof UnsupportedPdfStructure)) throw err
+    } finally {
+      source.close()
+    }
+  }
+  return imposePrintPdf(new Uint8Array(await readFile(path)), pages, layout)
+}
+
+/** `src` is changed on the way (markups flattened into its pages) and is not to be saved */
+async function imposePrintDocument(
+  src: PDFDocument,
+  pages: readonly number[] | undefined,
+  layout: PrintLayout,
+): Promise<Uint8Array> {
   if (layout.markups) {
     await buildMissingFieldAppearances(src)
     flattenPrintableAnnotations(src)
