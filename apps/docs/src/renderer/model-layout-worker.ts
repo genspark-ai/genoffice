@@ -259,15 +259,24 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
       fontEpoch,
       reader: () => (reader ??= sourceFor(signal)),
     }
-    // The worker owns reusable paint. Only page data requested by the viewport crosses the port.
-    const { document: _doc, out, paint: _paint, ...geometry } = layout
+    // Keep row measurements with the solver. The viewport reads composed page
+    // fragments and caret positions from the active layout on demand.
+    const { document: _doc, out, paint: _paint, blocks, ...geometry } = layout
     const { lineRequests: _requests, ...output } = out
     send({
       type: 'layout',
       revision: begin.revision,
       publication,
       partial,
-      layout: { ...geometry, out: output, keyboardBoundaries, firstPage },
+      layout: {
+        ...geometry,
+        blocks: blocks.map(
+          ({ tableLines: _lines, tableRows: _rows, rowPlan: _plan, ...box }) => box,
+        ),
+        out: output,
+        keyboardBoundaries,
+        firstPage,
+      },
     })
   }
 
