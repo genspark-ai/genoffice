@@ -974,8 +974,10 @@ export function startModelViewport(
       })
   }
   let lastSelection = owner.read().state.selection
-  function refresh(accepted?: readonly Transaction[]) {
-    const snapshot = owner.read()
+  function reconcileSurfaces(
+    snapshot: ReturnType<typeof owner.read>,
+    accepted?: readonly Transaction[],
+  ) {
     const previousSelection = lastSelection
     const selection = (lastSelection = snapshot.state.selection)
     if (accepted?.length)
@@ -1021,6 +1023,22 @@ export function startModelViewport(
           repeat.layer.replaceChildren(paper.element)
         })
       }
+  }
+
+  function refresh(accepted?: readonly Transaction[]) {
+    const snapshot = owner.read()
+    const commit = accepted?.some(
+      (tr) => tr.getMeta(COMMIT_GEOMETRY) || isViewportTableGeometryEdit(tr),
+    )
+    const isolatedCommit = remote && commit
+    // Send the accepted model to the isolated renderer before reconciling the
+    // local DOM so the two renderers can work on the same revision concurrently.
+    if (isolatedCommit) refreshLayout(snapshot, commit)
+    reconcileSurfaces(snapshot, accepted)
+    if (!isolatedCommit) refreshLayout(snapshot, commit)
+  }
+
+  function refreshLayout(snapshot: ReturnType<typeof owner.read>, commit?: boolean) {
     if (disposed || (revision === snapshot.revision && controller)) return
     if (revision >= 0) remote?.cancel(revision)
     revision = snapshot.revision
@@ -1238,12 +1256,8 @@ export function startModelViewport(
         if (!signal.aborted && !disposed) options.onError(error)
       }))
     completeLayout = start
-    const commit = accepted?.some(
-      (tr) => tr.getMeta(COMMIT_GEOMETRY) || isViewportTableGeometryEdit(tr),
-    )
-    if (commit) {
-      // The handle has already collected the complete gesture. Start layout
-      // when the owner's accepted transaction is visible to the layout reader.
+    if (commit && remote) void start()
+    else if (commit) {
       queueMicrotask(() => {
         if (!signal.aborted) void start()
       })

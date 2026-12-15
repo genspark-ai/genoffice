@@ -294,7 +294,7 @@ export function connectModelLayout(
       signal: AbortSignal,
       publish: (layout: WireLayout, partial: boolean, publication: number) => void,
     ) {
-      await ready
+      if (!readyState) await ready
       if (closed) throw closed
       signal.throwIfAborted()
       const { cuts, ...geometry } = settings
