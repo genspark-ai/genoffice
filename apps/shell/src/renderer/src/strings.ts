@@ -434,6 +434,8 @@ export const strings = {
     setAiTesting: '测试中…',
     setAiTestOk: '连接成功',
     setAiTestFail: '连接失败',
+    setAiTestNetwork:
+      '连不上 AI 服务：网络不通。局域网地址还需在系统「隐私与安全性 → 本地网络」允许 OneDesk。',
     setAiMaxTokens: '单次输出上限（tokens）',
     setAiMaxTokensDesc:
       '一次回合的输出预算。推理模型会先消耗预算用于思考，预算用完时回复可能变成空白，遇到这种情况请调大此项。',
@@ -1012,6 +1014,8 @@ export const strings = {
     setAiTesting: 'Testing…',
     setAiTestOk: 'Connection OK',
     setAiTestFail: 'Connection failed',
+    setAiTestNetwork:
+      'Cannot reach the AI service: the network is unreachable. For a LAN address, also allow OneDesk under System Settings → Privacy & Security → Local Network.',
     setAiMaxTokens: 'Max output tokens',
     setAiMaxTokensDesc:
       'Output budget for one turn. Reasoning models spend part of it thinking, so an answer can come back empty once the budget runs out; raise this value if that happens.',
@@ -1599,6 +1603,8 @@ export const strings = {
     setAiTesting: 'Đang kiểm tra…',
     setAiTestOk: 'Kết nối thành công',
     setAiTestFail: 'Kết nối thất bại',
+    setAiTestNetwork:
+      'Không kết nối được dịch vụ AI: mạng không thông. Với địa chỉ LAN, hãy cho phép OneDesk trong Cài đặt hệ thống → Quyền riêng tư & Bảo mật → Mạng cục bộ.',
     setAiMaxTokens: 'Số token đầu ra tối đa',
     setAiMaxTokensDesc:
       'Ngân sách đầu ra cho một lượt trao đổi. Các mô hình suy luận dành một phần trong đó để suy nghĩ, do đó câu trả lời có thể trống nếu hết ngân sách; hãy tăng giá trị này nếu gặp tình trạng trên.',
@@ -2191,6 +2197,8 @@ export const strings = {
     setAiTesting: 'Sınanıyor…',
     setAiTestOk: 'Bağlantı başarılı',
     setAiTestFail: 'Bağlantı başarısız',
+    setAiTestNetwork:
+      'AI servisine ulaşılamıyor: ağ erişilemez. LAN adresi için Sistem Ayarları → Gizlilik ve Güvenlik → Yerel Ağ altında OneDesk’e de izin verin.',
     setAiMaxTokens: 'En fazla çıktı token’ı',
     setAiMaxTokensDesc:
       'Tek bir tur için çıktı bütçesi. Akıl yürüten modeller bunun bir kısmını düşünmeye harcar, bu yüzden bütçe bittiğinde yanıt boş dönebilir; böyle olursa bu değeri artırın.',
@@ -2791,6 +2799,8 @@ export const strings = {
     setAiTesting: 'Tesztelés…',
     setAiTestOk: 'A kapcsolat rendben',
     setAiTestFail: 'A kapcsolat nem sikerült',
+    setAiTestNetwork:
+      'Nem éri el az AI-szolgáltatást: a hálózat nem elérhető. LAN-címnél engedélyezd az OneDesk-et is a Rendszerbeállítások → Adatvédelem & biztonság → Helyi hálózat menüpontban.',
     setAiMaxTokens: 'Maximális kimeneti tokenszám',
     setAiMaxTokensDesc:
       'Egy kör kimeneti kerete. A gondolkodó modellek ennek egy részét a gondolkodásra fordítják, ezért ha a keret kifogy, a válasz üres lehet; ilyenkor emeld meg ezt az értéket.',
@@ -3390,6 +3400,8 @@ export const strings = {
     setAiTesting: 'テスト中…',
     setAiTestOk: '接続に成功しました',
     setAiTestFail: '接続に失敗しました',
+    setAiTestNetwork:
+      'AI サービスに接続できません：ネットワークが不通です。LAN 内のアドレスの場合は、システム設定 → プライバシーとセキュリティ → ローカル ネットワーク で OneDesk も許可してください。',
     setAiMaxTokens: '1 回あたりの出力トークン上限',
     setAiMaxTokensDesc:
       '1 ターンの出力予算です。推論モデルは思考にも消費するため、使い切ると返信が空になることがあります。その場合は値を大きくしてください。',
@@ -3977,6 +3989,8 @@ export const strings = {
     setAiTesting: '테스트 중…',
     setAiTestOk: '연결 성공',
     setAiTestFail: '연결 실패',
+    setAiTestNetwork:
+      'AI 서비스에 연결할 수 없습니다: 네트워크를 사용할 수 없습니다. LAN 주소라면 시스템 설정 → 개인정보 보호 및 보안 → 로컬 네트워크에서 OneDesk도 허용하세요.',
     setAiMaxTokens: '턴당 출력 토큰 상한',
     setAiMaxTokensDesc:
       '한 턴의 출력 예산입니다. 추론 모델은 생각하는 데 소모하므로 예산이 떨어지면 응답이 비어 올 수 있습니다. 그럴 때 값을 키우세요.',
@@ -4582,6 +4596,8 @@ export const strings = {
     setAiTesting: 'Test en cours…',
     setAiTestOk: 'Connexion réussie',
     setAiTestFail: 'Échec de la connexion',
+    setAiTestNetwork:
+      'Impossible de joindre le service IA : réseau injoignable. Pour une adresse LAN, autorisez aussi OneDesk dans Réglages système → Confidentialité et sécurité → Réseau local.',
     setAiMaxTokens: 'Jetons de sortie max.',
     setAiMaxTokensDesc:
       'Budget de sortie pour un tour. Les modèles à raisonnement le dépensent en réflexion ; quand il est épuisé, la réponse arrive vide : augmentez cette valeur.',
@@ -5194,6 +5210,8 @@ export const strings = {
     setAiTesting: 'Wird getestet…',
     setAiTestOk: 'Verbindung erfolgreich',
     setAiTestFail: 'Verbindung fehlgeschlagen',
+    setAiTestNetwork:
+      'AI-Dienst nicht erreichbar: Das Netzwerk ist nicht erreichbar. Bei einer LAN-Adresse erlaube OneDesk auch unter Systemeinstellungen → Datenschutz & Sicherheit → Lokales Netzwerk.',
     setAiMaxTokens: 'Max. Ausgabe-Tokens',
     setAiMaxTokensDesc:
       'Ausgabe-Budget pro Durchlauf. Denk-Modelle verbrauchen es beim Reasoning; ist es erschöpft, kommt eine leere Antwort zurück — dann diesen Wert erhöhen.',
@@ -5799,6 +5817,8 @@ export const strings = {
     setAiTesting: 'Probando…',
     setAiTestOk: 'Conexión correcta',
     setAiTestFail: 'Error de conexión',
+    setAiTestNetwork:
+      'No se puede conectar con el servicio de IA: la red es inaccesible. Para una dirección LAN, permite también OneDesk en Ajustes del sistema → Privacidad y seguridad → Red local.',
     setAiMaxTokens: 'Tokens de salida máx.',
     setAiMaxTokensDesc:
       'Presupuesto de salida por turno. Los modelos de razonamiento lo gastan en pensar; si se agota, la respuesta llega vacía: suba este valor.',
@@ -6389,6 +6409,8 @@ export const strings = {
     setAiTesting: 'กำลังทดสอบ…',
     setAiTestOk: 'เชื่อมต่อสำเร็จ',
     setAiTestFail: 'การเชื่อมต่อล้มเหลว',
+    setAiTestNetwork:
+      'เชื่อมต่อ AI ไม่สำเร็จ: เครือข่ายไม่ตอบสนอง หากอยู่ภายใน LAN ต้องอนุญาต OneDesk ใน การตั้งค่าระบบ → ความเป็นส่วนตัวและความปลอดภัย → เครือข่ายในเครื่อง ด้วย',
     setAiMaxTokens: 'จำนวนโทเคนขาออกสูงสุด',
     setAiMaxTokensDesc:
       'งบผลลัพธ์ต่อหนึ่งรอบ โมเดลแบบใช้เหตุผลจะใช้ส่วนหนึ่งไปกับการคิด หากงบหมด คำตอบอาจกลับมาว่างเปล่า ให้เพิ่มค่านี้',
@@ -6984,6 +7006,8 @@ export const strings = {
     setAiTesting: 'Menguji…',
     setAiTestOk: 'Koneksi berhasil',
     setAiTestFail: 'Koneksi gagal',
+    setAiTestNetwork:
+      'Tidak dapat menghubungi layanan AI: jaringan tidak terjangkau. Untuk alamat LAN, izinkan OneDesk juga di Pengaturan sistem → Privasi & Keamanan → Jaringan Lokal.',
     setAiMaxTokens: 'Token keluaran maks.',
     setAiMaxTokensDesc:
       'Anggaran keluaran untuk satu giliran. Model penalaran memakainya untuk berpikir; jika habis, balasan datang kosong — naikkan nilai ini.',
@@ -7582,6 +7606,8 @@ export const strings = {
     setAiTesting: 'Проверка…',
     setAiTestOk: 'Подключение успешно',
     setAiTestFail: 'Ошибка подключения',
+    setAiTestNetwork:
+      'Не удаётся связаться с ИИ-сервисом: сеть недоступна. Для адреса в LAN также разрешите OneDesk в системных настройках → Конфиденциальность и безопасность → Локальная сеть.',
     setAiMaxTokens: 'Макс. токенов на ответ',
     setAiMaxTokensDesc:
       'Бюджет вывода за один ход. Модели рассуждений тратят его на размышления: если бюджет иссякнет, ответ придёт пустым — увеличьте значение.',
@@ -8177,6 +8203,8 @@ export const strings = {
     setAiTesting: 'جارٍ الاختبار…',
     setAiTestOk: 'نجح الاتصال',
     setAiTestFail: 'فشل الاتصال',
+    setAiTestNetwork:
+      'تعذّر الوصول إلى خدمة الذكاء الاصطناعي: الشبكة غير متاحة. لعنوان على الشبكة المحلية، اسمح لـ OneDesk أيضًا من إعدادات النظام ← الخصوصية والأمان ← الشبكة المحلية.',
     setAiMaxTokens: 'الحد الأقصى لرموز المخرجات',
     setAiMaxTokensDesc:
       'ميزانية الإخراج في الدورة الواحدة. نماذج الاستدلال تصرفها على التفكير، فإذا نفدت جاء الرد فارغًا؛ ارفع هذه القيمة عندئذ.',
@@ -8772,6 +8800,8 @@ export const strings = {
     setAiTesting: 'Testando…',
     setAiTestOk: 'Conexão bem-sucedida',
     setAiTestFail: 'Falha na conexão',
+    setAiTestNetwork:
+      'Não foi possível conectar ao serviço de IA: a rede está inacessível. Para um endereço LAN, permita também o OneDesk em Ajustes do sistema → Privacidade e segurança → Rede local.',
     setAiMaxTokens: 'Máx. de tokens de saída',
     setAiMaxTokensDesc:
       'Orçamento de saída por turno. Modelos de raciocínio gastam-no pensando; se esgotar, a resposta vem vazia — aumente este valor.',
@@ -9368,6 +9398,8 @@ export const strings = {
     setAiTesting: 'Test in corso…',
     setAiTestOk: 'Connessione riuscita',
     setAiTestFail: 'Connessione non riuscita',
+    setAiTestNetwork:
+      'Impossibile raggiungere il servizio IA: rete non raggiungibile. Per un indirizzo LAN, consenti anche OneDesk in Impostazioni di sistema → Privacy e sicurezza → Rete locale.',
     setAiMaxTokens: 'Token di output massimi',
     setAiMaxTokensDesc:
       'Budget di uscita per singolo turno. I modelli di ragionamento lo consumano pensando: se si esaurisce, la risposta arriva vuota; aumentalo.',
@@ -9961,6 +9993,8 @@ export const strings = {
     setAiTesting: 'Testowanie…',
     setAiTestOk: 'Połączenie działa',
     setAiTestFail: 'Połączenie nie powiodło się',
+    setAiTestNetwork:
+      'Nie można połączyć się z usługą AI: sieć nieosiągalna. Dla adresu w LAN zezwól także na OneDesk w Ustawienia systemowe → Prywatność i bezpieczeństwo → Sieć lokalna.',
     setAiMaxTokens: 'Maks. tokeny wyjścia',
     setAiMaxTokensDesc:
       'Budżet wyjścia na jedną turę. Modele rozumowania zużywają go na myślenie; gdy się wyczerpie, odpowiedź przychodzi pusta — zwiększ tę wartość.',
@@ -10488,6 +10522,8 @@ export const strings = {
     setAiTesting: 'Testování…',
     setAiTestOk: 'Připojení funguje',
     setAiTestFail: 'Připojení se nezdařilo',
+    setAiTestNetwork:
+      'Nelze připojit službu AI: síť je nedostupná. U adresy v LAN povolte také OneDesk v Nastavení systému → Soukromí a zabezpečení → Místní síť.',
     setAiMaxTokens: 'Max. počet výstupních tokenů',
     setAiMaxTokensDesc:
       'Rozpočet výstupu na jeden tah. Modely s uvažováním jeho část spotřebují na přemýšlení, takže po vyčerpání rozpočtu může být odpověď prázdná; v takovém případě hodnotu zvyšte.',
@@ -11139,6 +11175,8 @@ export const strings = {
     setAiTesting: 'Testen…',
     setAiTestOk: 'Verbinding geslaagd',
     setAiTestFail: 'Verbinding mislukt',
+    setAiTestNetwork:
+      'Kan de AI-service niet bereiken: het netwerk is onbereikbaar. Sta OneDesk ook toe onder Systeeminstellingen → Privacy & veiligheid → Lokaal netwerk voor een LAN-adres.',
     setAiMaxTokens: 'Max. outputtokens',
     setAiMaxTokensDesc:
       'Uitvoerbudget voor één beurt. Redeneermodellen geven dit uit aan denken; is het op, dan komt een leeg antwoord terug — verhoog deze waarde.',
@@ -11734,6 +11772,8 @@ export const strings = {
     setAiTesting: 'Menguji…',
     setAiTestOk: 'Sambungan berjaya',
     setAiTestFail: 'Sambungan gagal',
+    setAiTestNetwork:
+      'Tidak dapat menghubungi perkhidmatan AI: rangkaian tidak dapat dicapai. Untuk alamat LAN, benarkan OneDesk juga dalam Tetapan sistem → Privasi & Keselamatan → Rangkaian Setempat.',
     setAiMaxTokens: 'Token output maks.',
     setAiMaxTokensDesc:
       'Belanjawan output untuk satu pusingan. Model penaakulan menghabiskannya untuk berfikir; jika habis, balasan datang kosong — tingkatkan nilai ini.',
@@ -12312,6 +12352,8 @@ export const strings = {
     setAiTesting: 'בודק…',
     setAiTestOk: 'החיבור תקין',
     setAiTestFail: 'החיבור נכשל',
+    setAiTestNetwork:
+      'לא ניתן להתחבר לשירות ה-AI: הרשת אינה זמינה. כתובת ברשת מקומית? יש לאפשר את OneDesk גם תחת הגדרות מערכת ← פרטיות ואבטחה ← רשת מקומית.',
     setAiMaxTokens: 'מקסימום טוקנים לתשובה',
     setAiMaxTokensDesc:
       'תקציב פלט לסיבוב אחד. מודלי היסק מנצלים חלק ממנו לחשיבה, ואם הוא נגמר התשובה עלולה לחזור ריקה — במקרה כזה העלו את הערך.',
@@ -12896,6 +12938,8 @@ export const strings = {
     setAiTesting: 'परख रहे हैं…',
     setAiTestOk: 'कनेक्शन सफल',
     setAiTestFail: 'कनेक्शन विफल',
+    setAiTestNetwork:
+      'AI सेवा तक नहीं पहुँचा जा सका: नेटवर्क अनुपलब्ध है। LAN पते के लिए सिस्टम सेटिंग्स → गोपनीयता और सुरक्षा → लोकल नेटवर्क में OneDesk को भी अनुमति दें।',
     setAiMaxTokens: 'अधिकतम आउटपुट टोकन',
     setAiMaxTokensDesc:
       'एक टर्न का आउटपुट बजट। रीज़निंग मॉडल इसका कुछ हिस्सा सोचने में खर्च करते हैं; बजट खत्म होने पर उत्तर खाली आ सकता है — ऐसा हो तो इसे बढ़ाएँ।',
@@ -13465,6 +13509,8 @@ export const strings = {
     setAiTesting: '測試中…',
     setAiTestOk: '連線成功',
     setAiTestFail: '連線失敗',
+    setAiTestNetwork:
+      '連不上 AI 服務：網路不通。區域網路位址還需在系統「隐私与安全性 → 区域網路」允許 OneDesk。',
     setAiMaxTokens: '單次輸出上限（tokens）',
     setAiMaxTokensDesc:
       '一次回合的輸出預算。推理模型會先消耗預算用於思考，預算用畢時回覆可能變成空白，遇到此情況請調高本項。',

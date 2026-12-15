@@ -45,3 +45,4 @@ export {
   mediaAnalysisAvailable,
 } from './media'
 export { AI_SEARCH_PROVIDERS } from './search-settings'
+export { isAiNetworkError } from './network-error'

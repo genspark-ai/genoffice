@@ -37,6 +37,7 @@ import {
   selectCustomEndpoint,
   upsertCustomEndpoint,
   AI_CUSTOM_PROTOCOLS,
+  isAiNetworkError,
 } from '@onedesk/ai-provider/browser'
 import type {
   AiCustomCompat,
@@ -817,6 +818,45 @@ function AiModelPane({ t }: { t: TFunc }) {
       })
   }
 
+  /** A transport-level failure reaches the pane as a bare `TypeError: fetch failed`,
+   * which reads as app breakage; classify it like the chat panels do and show the
+   * localized network hint instead. */
+  const testErrorText = (error?: string): string =>
+    error && isAiNetworkError(error) ? t('setAiTestNetwork') : error || t('setAiTestFail')
+
+  /** The thinking-effort dropdown sits directly after its provider's model
+   * field — on a user-hosted endpoint that is after Base URL too — so it renders
+   * once per shape, right after the model control, instead of a fixed position
+   * before the credential fields. */
+  const thinkingField =
+    thinkingLevels.length > 0 ? (
+      <div className="set-field">
+        <div className="set-field-text">
+          <label className="set-field-label" htmlFor="set-ai-thinking">
+            {t('setAiThinking')}
+          </label>
+        </div>
+        <select
+          id="set-ai-thinking"
+          className="set-input"
+          value={thinkingValue}
+          onChange={(e) => {
+            const thinking = { ...(config.thinking ?? {}) }
+            if (e.target.value === '') delete thinking[config.model]
+            else thinking[config.model] = e.target.value
+            updateConfig({ thinking: Object.keys(thinking).length > 0 ? thinking : undefined })
+          }}
+        >
+          <option value="">{t('setAiThinkingDefault')}</option>
+          {thinkingLevels.map((level) => (
+            <option key={level} value={level}>
+              {level === 'none' ? t('setAiSwitchOff') : level}
+            </option>
+          ))}
+        </select>
+      </div>
+    ) : null
+
   return (
     <>
       <div className="set-pane-head">
@@ -829,7 +869,7 @@ function AiModelPane({ t }: { t: TFunc }) {
                 : testResult
                   ? testResult.ok
                     ? { kind: 'ok', text: t('setAiTestOk') }
-                    : { kind: 'err', text: testResult.error || t('setAiTestFail') }
+                    : { kind: 'err', text: testErrorText(testResult.error) }
                   : saved
                     ? { kind: 'ok', text: t('setAiSaved') }
                     : null
@@ -951,33 +991,7 @@ function AiModelPane({ t }: { t: TFunc }) {
           )}
         </div>
       )}
-      {thinkingLevels.length > 0 ? (
-        <div className="set-field">
-          <div className="set-field-text">
-            <label className="set-field-label" htmlFor="set-ai-thinking">
-              {t('setAiThinking')}
-            </label>
-          </div>
-          <select
-            id="set-ai-thinking"
-            className="set-input"
-            value={thinkingValue}
-            onChange={(e) => {
-              const thinking = { ...(config.thinking ?? {}) }
-              if (e.target.value === '') delete thinking[config.model]
-              else thinking[config.model] = e.target.value
-              updateConfig({ thinking: Object.keys(thinking).length > 0 ? thinking : undefined })
-            }}
-          >
-            <option value="">{t('setAiThinkingDefault')}</option>
-            {thinkingLevels.map((level) => (
-              <option key={level} value={level}>
-                {level === 'none' ? t('setAiSwitchOff') : level}
-              </option>
-            ))}
-          </select>
-        </div>
-      ) : null}
+      {!meta?.needsBaseUrl && thinkingField}
       {isCodex ? (
         <div className="set-field">
           <div className="set-field-text">
@@ -1072,6 +1086,7 @@ function AiModelPane({ t }: { t: TFunc }) {
               )}
             </div>
           )}
+          {meta?.needsBaseUrl && thinkingField}
 
           {endpoint && (
             <>
@@ -1338,7 +1353,7 @@ function AiModelPane({ t }: { t: TFunc }) {
                 : proofreadTestResult
                   ? proofreadTestResult.ok
                     ? { kind: 'ok', text: t('setAiTestOk') }
-                    : { kind: 'err', text: proofreadTestResult.error || t('setAiTestFail') }
+                    : { kind: 'err', text: testErrorText(proofreadTestResult.error) }
                   : null
             }
           />
