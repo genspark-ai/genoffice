@@ -247,23 +247,57 @@ export function sanitizeAiSettings(input: unknown): AiSettings | null {
   }
   // the proofread service's baseUrl receives its access token: same URL gate
   // as every other baseUrl; an invalid URL drops the whole block
-  if (typeof raw.proofread === 'object' && raw.proofread !== null && !Array.isArray(raw.proofread)) {
+  if (
+    typeof raw.proofread === 'object' &&
+    raw.proofread !== null &&
+    !Array.isArray(raw.proofread)
+  ) {
     const rawProofread = raw.proofread as Record<string, unknown>
     const baseUrl = sanitizeBaseUrl(rawProofread.baseUrl)
     if (baseUrl !== undefined) {
       settings.proofread = {
         baseUrl,
-        token: String(rawProofread.token ?? '').trim().slice(0, 512),
+        token: String(rawProofread.token ?? '')
+          .trim()
+          .slice(0, 512),
         // absent means enabled (deep scan / AI recheck default on), so only
         // an explicit boolean in the file is preserved
         ...(typeof rawProofread.deepScan === 'boolean' ? { deepScan: rawProofread.deepScan } : {}),
-        ...(typeof rawProofread.aiRecheck === 'boolean' ? { aiRecheck: rawProofread.aiRecheck } : {}),
+        ...(typeof rawProofread.aiRecheck === 'boolean'
+          ? { aiRecheck: rawProofread.aiRecheck }
+          : {}),
       }
     } else if (typeof rawProofread.baseUrl === 'string' && rawProofread.baseUrl.trim() === '') {
       // a deliberately cleared URL stays an explicit empty block: dropping it
       // here would re-inject the default service and make the chat-panel
       // fallback unreachable from the settings UI
       settings.proofread = { baseUrl: '', token: '' }
+    }
+  }
+  // the PDF parse backend: a two-value enum plus the mineru block whose
+  // baseUrl receives its token through the same URL gate; absent or garbage
+  // stays absent (= local), so a half-filled settings file cannot strand it
+  if (typeof raw.pdfParse === 'object' && raw.pdfParse !== null && !Array.isArray(raw.pdfParse)) {
+    const rawParse = raw.pdfParse as Record<string, unknown>
+    let mineru: { baseUrl: string; token: string } | undefined
+    if (
+      typeof rawParse.mineru === 'object' &&
+      rawParse.mineru !== null &&
+      !Array.isArray(rawParse.mineru)
+    ) {
+      const rawMineru = rawParse.mineru as Record<string, unknown>
+      const mineruUrl = sanitizeBaseUrl(rawMineru.baseUrl)
+      if (mineruUrl !== undefined)
+        mineru = {
+          baseUrl: mineruUrl,
+          token: String(rawMineru.token ?? '')
+            .trim()
+            .slice(0, 512),
+        }
+    }
+    settings.pdfParse = {
+      backend: rawParse.backend === 'mineru' ? 'mineru' : 'local',
+      ...(mineru ? { mineru } : {}),
     }
   }
   return settings

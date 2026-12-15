@@ -291,7 +291,17 @@ export interface AiSettings {
    * aiRecheck (unconditional per-paragraph LLM pass) both default to true:
    * absent means on, only an explicit false turns them off.
    */
-  proofread?: { baseUrl: string; token: string; deepScan?: boolean; aiRecheck?: boolean } | undefined
+  proofread?:
+    { baseUrl: string; token: string; deepScan?: boolean; aiRecheck?: boolean } | undefined
+  /**
+   * PDF parse backend for the proofread chain: 'local' (default, zero deps —
+   * the app's own extracted text layers) or 'mineru' (the self-hosted MinerU
+   * service, structured extraction); absent means 'local'. The mineru block
+   * points at a local deployment and carries its access token — the same
+   * baseUrl+token pattern as the proofread service above.
+   */
+  pdfParse?:
+    { backend?: 'local' | 'mineru'; mineru?: { baseUrl: string; token: string } } | undefined
   /**
    * OneDesk cloud tools (web/image search via onedesk, image generation, media
    * analysis). Default true; false makes tools skip the onedesk backend entirely

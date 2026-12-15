@@ -424,7 +424,16 @@ import {
   IconOpacity,
   IconAiSummarize,
   IconAiKeyPoints,
+  IconAiProofread,
 } from './icons'
+import { parsePdfDocument } from '@onedesk/pdf-parse'
+import { buildParsePages } from './proofread/glue'
+import {
+  flattenProofreadBlocks,
+  runPdfProofreadPass,
+  type PdfProofreadSuggestion,
+} from './proofread/pass'
+import { ProofreadDock, type ProofreadDockUiState } from './proofread/ProofreadDock'
 
 GlobalWorkerOptions.workerSrc = workerUrl
 
@@ -2605,6 +2614,108 @@ export default function App() {
     if (ocrPages.size === 0) return base
     return base.then((idx) => idx.map((entry, i) => ocrPages.get(i)?.entry ?? entry))
   }, [doc, ocrPages, searchIndexCache])
+
+  // ── AI proofread (the LangFixer channel, shared with the docs app) ──
+  // Phase one: local parse → per-paragraph detect through the shell main's
+  // gec/detect handler → suggestions as a review list. The parsed doc stays
+  // internal; rows carry page + quads for phase two's annotation landing.
+  const [proofreadUi, setProofreadUi] = useState<ProofreadDockUiState>({
+    phase: 'idle',
+    done: 0,
+    total: 0,
+  })
+  const [proofreadSuggestions, setProofreadSuggestions] = useState<PdfProofreadSuggestion[]>([])
+  const proofreadAbortRef = useRef<AbortController | null>(null)
+
+  const startPdfProofread = useCallback(async (): Promise<void> => {
+    if (!doc || proofreadAbortRef.current) return
+    const settings = await window.pdfApi.getAiSettings()
+    const baseUrl = settings.proofread?.baseUrl?.trim() ?? ''
+    if (!baseUrl) {
+      showNoticeRef.current(t('pdfProofreadNoService'))
+      return
+    }
+    const token = settings.proofread?.token ?? ''
+    // deep scan (level-2) and the unconditional AI recheck default on; only an
+    // explicit false in the settings file turns them off (same as the docs pass)
+    const deepScan = settings.proofread?.deepScan !== false
+    const aiRecheck = settings.proofread?.aiRecheck !== false
+    const index = await getSearchIndex()
+    if (!index || proofreadAbortRef.current) return
+    const pages = buildParsePages(index, sizes, new Set(ocrPages.keys()))
+    let parsed
+    try {
+      parsed = await parsePdfDocument({
+        backend: settings.pdfParse?.backend ?? 'local',
+        pages,
+        ...(settings.pdfParse?.mineru ? { mineru: settings.pdfParse.mineru } : {}),
+      })
+    } catch {
+      showNoticeRef.current(t('pdfProofreadParseFailed'))
+      return
+    }
+    if (flattenProofreadBlocks(parsed).length === 0) {
+      showNoticeRef.current(t('pdfProofreadNothing'))
+      return
+    }
+    const controller = new AbortController()
+    proofreadAbortRef.current = controller
+    const requestId = 'pdf-proofread-' + Date.now()
+    controller.signal.addEventListener('abort', () => {
+      void window.pdfApi.proofreadDetectCancel(requestId)
+    })
+    setProofreadSuggestions([])
+    setProofreadUi({ phase: 'running', done: 0, total: flattenProofreadBlocks(parsed).length })
+    let sawFatal = false
+    const res = await runPdfProofreadPass({
+      doc: parsed,
+      pages,
+      signal: controller.signal,
+      detect: (lang, text) =>
+        window.pdfApi.proofreadDetect({
+          requestId,
+          baseUrl,
+          token,
+          lang,
+          text,
+          level: deepScan ? 2 : undefined,
+          forceLlm: aiRecheck,
+        }),
+      onSuggestion: (s) => setProofreadSuggestions((prev) => [...prev, s]),
+      onProgress: (done, total) => setProofreadUi((p) => ({ ...p, done, total })),
+      onFatal: (error, status) => {
+        sawFatal = true
+        setProofreadUi((p) => ({ ...p, phase: 'stopped' }))
+        showNoticeRef.current(
+          status
+            ? t('pdfProofreadFatal', { error: `HTTP ${status} · ${error}` })
+            : t('pdfProofreadFatal', { error }),
+        )
+      },
+    })
+    proofreadAbortRef.current = null
+    if (sawFatal) return
+    if (controller.signal.aborted) {
+      setProofreadUi((p) => ({ ...p, phase: 'stopped' }))
+      showNoticeRef.current(t('pdfProofreadStopped'))
+      return
+    }
+    setProofreadUi((p) => ({ ...p, phase: 'review' }))
+    if (res.found > 0) showNoticeRef.current(t('pdfProofreadFound', { count: res.found }))
+    else showNoticeRef.current(t('pdfProofreadClean'))
+    if (res.skippedPages > 0)
+      showNoticeRef.current(t('pdfProofreadSkipped', { count: res.skippedPages }))
+    // t and showNoticeRef are deliberately not deps (t is not referentially
+    // stable per project rule; the notice goes through the ref like the OCR pass)
+  }, [doc, getSearchIndex, sizes, ocrPages])
+
+  const stopPdfProofread = useCallback(() => {
+    proofreadAbortRef.current?.abort()
+  }, [])
+
+  const closeProofreadDock = useCallback(() => {
+    setProofreadUi({ phase: 'idle', done: 0, total: 0 })
+  }, [])
 
   // Auto-OCR for scanned pages (issue #119): once the base index shows pages with
   // no extractable text, recognize them sequentially in the background, starting
@@ -7726,6 +7837,12 @@ export default function App() {
           target.tagName === 'TEXTAREA' ||
           target.tagName === 'SELECT' ||
           target.isContentEditable)
+      // F7: the AI proofread pass, same key as Word's
+      if (e.key === 'F7' && !inEditable) {
+        e.preventDefault()
+        void startPdfProofread()
+        return
+      }
       // ⌘ on the Mac, Ctrl elsewhere: ⌃F in a form field stays the Mac's forward-character key
       if (!shouldHandleDocumentUndo(e.target, e.key, isCommandKey(e))) return
       if (isCommandKey(e)) {
@@ -8579,6 +8696,19 @@ export default function App() {
                       </span>
                     </span>
                     <span>{t('aiKeyPointsBtn')}</span>
+                  </button>
+                  <button
+                    className="rb-big ai-entry"
+                    data-tip={t('pdfProofreadBtnTip')}
+                    disabled={proofreadUi.phase === 'running'}
+                    onClick={() => void startPdfProofread()}
+                  >
+                    <span className="rb-big-icon">
+                      <span className="ai-feature-icon" aria-hidden="true">
+                        <IconAiProofread />
+                      </span>
+                    </span>
+                    <span>{t('pdfProofreadBtn')}</span>
                   </button>
                 </div>
               </div>
@@ -9535,6 +9665,15 @@ export default function App() {
             onClearSelection={() => setAiSelection(null)}
           />
         </div>
+        <ProofreadDock
+          ui={proofreadUi}
+          suggestions={proofreadSuggestions}
+          onJump={(page) => {
+            void aiApi.gotoPage(page)
+          }}
+          onStop={stopPdfProofread}
+          onClose={closeProofreadDock}
+        />
         <div className="app-content">
           {digitalSignatures.length > 0 && (
             <div className={`pdf-sig-banner ${overallSignatureStatus(digitalSignatures)}`}>

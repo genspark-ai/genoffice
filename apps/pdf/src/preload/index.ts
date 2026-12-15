@@ -153,6 +153,11 @@ const api: PdfApi = {
     ipcRenderer.on(AI_CHANNELS.streamChunk, listener)
     return () => ipcRenderer.removeListener(AI_CHANNELS.streamChunk, listener)
   },
+  // proofread channels: the shell main registers these for every window (the
+  // docs app's handlers ship in the same bundle), so literal names suffice
+  proofreadDetect: (request) => ipcRenderer.invoke('ai:proofread-detect', request),
+  proofreadDetectCancel: (requestId) => ipcRenderer.invoke('ai:proofread-detect-cancel', requestId),
+  proofreadFeedback: (request) => ipcRenderer.invoke('ai:proofread-feedback', request),
 }
 
 // Shared project chat store (registered app-wide by the shell's main init):

@@ -530,12 +530,22 @@ export const strings = {
     setAiApiGemini: 'Gemini 原生',
     setAiProofreadTitle: 'AI 审校服务',
     setAiProofreadUrl: '服务地址',
-    setAiProofreadDesc: '默认已填入官方 LangFixer 服务地址，AI 审校直接调用该服务；清空地址则改走上面的模型服务商，令牌按需填写。',
+    setAiProofreadDesc:
+      '默认已填入官方 LangFixer 服务地址，AI 审校直接调用该服务；清空地址则改走上面的模型服务商，令牌按需填写。',
     setAiProofreadToken: '访问令牌',
     setAiProofreadDeepScan: '深度扫描模式',
     setAiProofreadDeepScanDesc: '在规则与决策判定之外，对存疑句子追加模型深度检查，耗时更长。',
     setAiProofreadRecheck: 'AI 复查',
     setAiProofreadRecheckDesc: '每段都无条件跑一次模型复查，检出更多错误，耗时与额度消耗最大。',
+    // ── PDF parse backend (proofread chain; MinerU adapter lands phase two) ──
+    setPdfParseTitle: 'PDF 解析后端',
+    setPdfParseDesc:
+      'PDF 审校使用的文本解析：默认本地轻量解析（零依赖）；可指向本地化 MinerU 服务做结构化解析，MinerU 适配器随二期实装。',
+    setPdfParseBackend: '解析后端',
+    setPdfParseBackendLocal: '本地',
+    setPdfParseBackendMineru: 'MinerU 服务',
+    setPdfParseMineruUrl: 'MinerU 服务地址',
+    setPdfParseMineruToken: 'MinerU 访问令牌',
     setAiEndpointHeaders: '自定义请求头',
     setAiEndpointHeadersHint: '每行一个「名称: 值」，例如 X-Tenant: office。',
     setAiEndpointIdleTimeout: '流式空闲超时（秒）',
@@ -873,7 +883,8 @@ export const strings = {
     setMcpLogRefresh: 'Refresh',
     setMcpLogEmpty: 'No log entries yet',
     setFileAssocTitle: 'Show in the "Open with" menu',
-    setFileAssocDesc: 'Register OneDesk as a candidate opener for document types (.docx, .xlsx, .pdf, …)',
+    setFileAssocDesc:
+      'Register OneDesk as a candidate opener for document types (.docx, .xlsx, .pdf, …)',
     setGrpInterface: 'Interface',
     setGrpAi: 'AI assistant',
     setGrpFiles: 'Documents & files',
@@ -1030,7 +1041,8 @@ export const strings = {
     setGithub: 'Open Source',
     starOnGitHub: 'Star on GitHub',
     setReleaseChannels: 'Release channels',
-    setReleaseChannelsDesc: 'Installers ship on GitHub Releases and are mirrored to AtomGit with identical builds.',
+    setReleaseChannelsDesc:
+      'Installers ship on GitHub Releases and are mirrored to AtomGit with identical builds.',
     setEmail: 'Email',
     setNotLoggedIn: 'Not signed in',
     setViewUsage: 'View usage',
@@ -1098,12 +1110,24 @@ export const strings = {
     setAiApiGemini: 'Gemini native',
     setAiProofreadTitle: 'AI proofread service',
     setAiProofreadUrl: 'Server URL',
-    setAiProofreadDesc: 'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
+    setAiProofreadDesc:
+      'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
     setAiProofreadToken: 'Access token',
     setAiProofreadDeepScan: 'Deep scan',
-    setAiProofreadDeepScanDesc: 'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
+    setAiProofreadDeepScanDesc:
+      'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
     setAiProofreadRecheck: 'AI recheck',
-    setAiProofreadRecheckDesc: 'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    setAiProofreadRecheckDesc:
+      'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    // ── PDF parse backend (proofread chain; MinerU adapter lands phase two) ──
+    setPdfParseTitle: 'PDF parse backend',
+    setPdfParseDesc:
+      'Text extraction for the PDF proofread chain: local and zero-dependency by default; point at a self-hosted MinerU service for structured parsing once its adapter lands (phase two).',
+    setPdfParseBackend: 'Parse backend',
+    setPdfParseBackendLocal: 'Local',
+    setPdfParseBackendMineru: 'MinerU service',
+    setPdfParseMineruUrl: 'MinerU service URL',
+    setPdfParseMineruToken: 'MinerU access token',
     setAiEndpointHeaders: 'Custom headers',
     setAiEndpointHeadersHint: 'One "Name: Value" per line, e.g. X-Tenant: office.',
     setAiEndpointIdleTimeout: 'Stream idle timeout (s)',
@@ -1444,7 +1468,8 @@ export const strings = {
     setMcpLogRefresh: 'Làm mới',
     setMcpLogEmpty: 'Chưa có mục nhật ký nào',
     setFileAssocTitle: 'Hiện trong menu "Mở với"',
-    setFileAssocDesc: 'Đăng ký OneDesk làm ứng dụng mở ứng viên cho các loại tài liệu (.docx, .xlsx, .pdf, …)',
+    setFileAssocDesc:
+      'Đăng ký OneDesk làm ứng dụng mở ứng viên cho các loại tài liệu (.docx, .xlsx, .pdf, …)',
     setGrpInterface: 'Giao diện',
     setGrpAi: 'Trợ lý AI',
     setGrpFiles: 'Tài liệu & tệp',
@@ -1604,7 +1629,8 @@ export const strings = {
     setGithub: 'Mã nguồn mở',
     starOnGitHub: 'Gắn sao trên GitHub',
     setReleaseChannels: 'Kênh phát hành',
-    setReleaseChannelsDesc: 'Trình cài đặt được phát hành trên GitHub Releases và được nhân bản sang AtomGit với cùng phiên bản.',
+    setReleaseChannelsDesc:
+      'Trình cài đặt được phát hành trên GitHub Releases và được nhân bản sang AtomGit với cùng phiên bản.',
     setEmail: 'Email',
     setNotLoggedIn: 'Chưa đăng nhập',
     setViewUsage: 'Xem mức sử dụng',
@@ -1672,12 +1698,24 @@ export const strings = {
     setAiApiGemini: 'Gemini native',
     setAiProofreadTitle: 'AI proofread service',
     setAiProofreadUrl: 'URL máy chủ',
-    setAiProofreadDesc: 'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
+    setAiProofreadDesc:
+      'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
     setAiProofreadToken: 'Access token',
     setAiProofreadDeepScan: 'Deep scan',
-    setAiProofreadDeepScanDesc: 'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
+    setAiProofreadDeepScanDesc:
+      'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
     setAiProofreadRecheck: 'AI recheck',
-    setAiProofreadRecheckDesc: 'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    setAiProofreadRecheckDesc:
+      'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    // ── PDF parse backend (proofread chain; MinerU adapter lands phase two) ──
+    setPdfParseTitle: 'Backend phân tích PDF',
+    setPdfParseDesc:
+      'Trích xuất văn bản cho chuỗi kiểm tra PDF: mặc định cục bộ, không phụ thuộc. Trỏ tới dịch vụ MinerU tự lưu trữ để có phân tích có cấu trúc (giai đoạn hai).',
+    setPdfParseBackend: 'Backend phân tích',
+    setPdfParseBackendLocal: 'Cục bộ',
+    setPdfParseBackendMineru: 'Dịch vụ MinerU',
+    setPdfParseMineruUrl: 'URL dịch vụ MinerU',
+    setPdfParseMineruToken: 'Mã truy cập MinerU',
     setAiEndpointHeaders: 'Header tùy chỉnh',
     setAiEndpointHeadersHint: 'Mỗi dòng một "Tên: Giá trị", ví dụ X-Tenant: office.',
     setAiEndpointIdleTimeout: 'Thời gian chờ rảnh của luồng (giây)',
@@ -1884,8 +1922,7 @@ export const strings = {
     loginOpenManually: 'Tarayıcı açılmadı mı? Elle açmak için tıklayın',
     loginOpenShort: 'Giriş sayfasını elle aç',
     loginCopyUrl: 'Giriş bağlantısını kopyala',
-    accountSignInLead:
-      'Yapay zekâ özelliklerini ve kredileri kullanmak için OneDesk’a giriş yapın',
+    accountSignInLead: 'Yapay zekâ özelliklerini ve kredileri kullanmak için OneDesk’a giriş yapın',
     accountWaitingLead: 'Tarayıcıda giriş bekleniyor…',
     loginReopenPage: 'Giriş sayfasını yeniden aç',
     loginRetry: 'Yeniden giriş yap',
@@ -2021,7 +2058,8 @@ export const strings = {
     setMcpLogRefresh: 'Yenile',
     setMcpLogEmpty: 'Henüz günlük kaydı yok',
     setFileAssocTitle: '“Birlikte aç” menüsünde göster',
-    setFileAssocDesc: 'OneDesk’i belge türleri için aday açma uygulaması olarak kaydet (.docx, .xlsx, .pdf, …)',
+    setFileAssocDesc:
+      'OneDesk’i belge türleri için aday açma uygulaması olarak kaydet (.docx, .xlsx, .pdf, …)',
     setGrpInterface: 'Arayüz',
     setGrpAi: 'Yapay zekâ asistanı',
     setGrpFiles: 'Belgeler ve dosyalar',
@@ -2183,7 +2221,8 @@ export const strings = {
     setGithub: 'Açık Kaynak',
     starOnGitHub: 'GitHub’da yıldızla',
     setReleaseChannels: 'Yayın kanalları',
-    setReleaseChannelsDesc: 'Kurucular GitHub Releases üzerinden yayınlanır ve AtomGit aynasına aynı sürümlerle kopyalanır.',
+    setReleaseChannelsDesc:
+      'Kurucular GitHub Releases üzerinden yayınlanır ve AtomGit aynasına aynı sürümlerle kopyalanır.',
     setEmail: 'E-posta',
     setNotLoggedIn: 'Giriş yapılmadı',
     setViewUsage: 'Kullanımı görüntüle',
@@ -2251,12 +2290,24 @@ export const strings = {
     setAiApiGemini: 'Gemini yerel',
     setAiProofreadTitle: 'AI proofread service',
     setAiProofreadUrl: 'Sunucu URL',
-    setAiProofreadDesc: 'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
+    setAiProofreadDesc:
+      'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
     setAiProofreadToken: 'Access token',
     setAiProofreadDeepScan: 'Deep scan',
-    setAiProofreadDeepScanDesc: 'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
+    setAiProofreadDeepScanDesc:
+      'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
     setAiProofreadRecheck: 'AI recheck',
-    setAiProofreadRecheckDesc: 'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    setAiProofreadRecheckDesc:
+      'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    // ── PDF parse backend (proofread chain; MinerU adapter lands phase two) ──
+    setPdfParseTitle: "PDF Ayrıştırma Backend'i",
+    setPdfParseDesc:
+      'PDF denetim zinciri için metin çıkarma: varsayılan yerel ve bağımsız. Kendi barındırdığınız MinerU hizmetine yönlendirin (faz iki).',
+    setPdfParseBackend: "Ayrıştırma Backend'i",
+    setPdfParseBackendLocal: 'Yerel',
+    setPdfParseBackendMineru: 'MinerU hizmeti',
+    setPdfParseMineruUrl: "MinerU hizmet URL'si",
+    setPdfParseMineruToken: 'MinerU erişim jetonu',
     setAiEndpointHeaders: 'Özel üstbilgiler',
     setAiEndpointHeadersHint: 'Her satıra bir "Ad: Değer", örn. X-Tenant: office.',
     setAiEndpointIdleTimeout: 'Akış boşta kalma zaman aşımı (sn)',
@@ -2607,7 +2658,8 @@ export const strings = {
     setMcpLogRefresh: 'Frissítés',
     setMcpLogEmpty: 'Még nincsenek naplóbejegyzések',
     setFileAssocTitle: 'Megjelenítés a «Megnykezés ezzel» menüben',
-    setFileAssocDesc: 'OneDesk registralása dokumentumtípusok nyitó jelöltjeként (.docx, .xlsx, .pdf, …)',
+    setFileAssocDesc:
+      'OneDesk registralása dokumentumtípusok nyitó jelöltjeként (.docx, .xlsx, .pdf, …)',
     setGrpInterface: 'Felület',
     setGrpAi: 'AI-asszisztens',
     setGrpFiles: 'Dokumentumok és fájlok',
@@ -2769,7 +2821,8 @@ export const strings = {
     setGithub: 'Nyílt forráskód',
     starOnGitHub: 'Csillag a GitHubon',
     setReleaseChannels: 'Kiadási csatornák',
-    setReleaseChannelsDesc: 'A telepítők a GitHub Releases oldalon jelennek meg, és az AtomGit-re is fel vannak tükrözve, azonos verziókkal.',
+    setReleaseChannelsDesc:
+      'A telepítők a GitHub Releases oldalon jelennek meg, és az AtomGit-re is fel vannak tükrözve, azonos verziókkal.',
     setEmail: 'E-mail',
     setNotLoggedIn: 'Nem vagy bejelentkezve',
     setViewUsage: 'Használat megtekintése',
@@ -2834,12 +2887,24 @@ export const strings = {
     setAiApiGemini: 'Natív Gemini',
     setAiProofreadTitle: 'AI proofread service',
     setAiProofreadUrl: 'Kiszolgáló URL',
-    setAiProofreadDesc: 'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
+    setAiProofreadDesc:
+      'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
     setAiProofreadToken: 'Access token',
     setAiProofreadDeepScan: 'Deep scan',
-    setAiProofreadDeepScanDesc: 'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
+    setAiProofreadDeepScanDesc:
+      'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
     setAiProofreadRecheck: 'AI recheck',
-    setAiProofreadRecheckDesc: 'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    setAiProofreadRecheckDesc:
+      'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    // ── PDF parse backend (proofread chain; MinerU adapter lands phase two) ──
+    setPdfParseTitle: 'PDF elemzési háttér',
+    setPdfParseDesc:
+      'Szövegkinyerés a PDF-ellenőrzéshez: alapból helyi és függőségmentses. Egy saját üzemeltetésű MinerU szolgáltatásra állítható (a második fázisban).',
+    setPdfParseBackend: 'Elemzési háttér',
+    setPdfParseBackendLocal: 'Helyi',
+    setPdfParseBackendMineru: 'MinerU szolgáltatás',
+    setPdfParseMineruUrl: 'MinerU szolgáltatás URL',
+    setPdfParseMineruToken: 'MinerU hozzáférési token',
     setAiEndpointHeaders: 'Egyéni fejlécek',
     setAiEndpointHeadersHint: 'Soronként egy „Név: Érték” pár, pl. X-Tenant: office.',
     setAiEndpointIdleTimeout: 'Stream üresjárati időkorlát (s)',
@@ -3354,7 +3419,8 @@ export const strings = {
     setGithub: 'オープンソース',
     starOnGitHub: 'GitHub でスターを付ける',
     setReleaseChannels: 'リリースチャネル',
-    setReleaseChannelsDesc: 'インストーラーは GitHub Releases で公開し、AtomGit にも同じビルドをミラーしています。',
+    setReleaseChannelsDesc:
+      'インストーラーは GitHub Releases で公開し、AtomGit にも同じビルドをミラーしています。',
     setEmail: 'メール',
     setNotLoggedIn: '未ログイン',
     setViewUsage: '使用状況を見る',
@@ -3425,12 +3491,24 @@ export const strings = {
     setAiApiGemini: 'Gemini ネイティブ',
     setAiProofreadTitle: 'AI 校正サービス',
     setAiProofreadUrl: 'サーバー URL',
-    setAiProofreadDesc: 'LangFixer 互換サーバーの URL を設定すると、校正はそのサーバーで実行されます。空欄の場合は上のモデルサービスをそのまま使います。',
+    setAiProofreadDesc:
+      'LangFixer 互換サーバーの URL を設定すると、校正はそのサーバーで実行されます。空欄の場合は上のモデルサービスをそのまま使います。',
     setAiProofreadToken: 'アクセストークン',
     setAiProofreadDeepScan: '深度スキャン',
-    setAiProofreadDeepScanDesc: 'ルールと判定に加えて、疑わしい文をモデルで詳細チェックします。時間がかかります。',
+    setAiProofreadDeepScanDesc:
+      'ルールと判定に加えて、疑わしい文をモデルで詳細チェックします。時間がかかります。',
     setAiProofreadRecheck: 'AI 再チェック',
-    setAiProofreadRecheckDesc: '各段落でモデル再チェックを無条件に実行します。より多く検出しますが、時間と quota を最も消費します。',
+    setAiProofreadRecheckDesc:
+      '各段落でモデル再チェックを無条件に実行します。より多く検出しますが、時間と quota を最も消費します。',
+    // ── PDF parse backend (proofread chain; MinerU adapter lands phase two) ──
+    setPdfParseTitle: 'PDF 解析バックエンド',
+    setPdfParseDesc:
+      'PDF 校正に使うテキスト解析：既定はローカルの軽量解析。自己ホストの MinerU サービスへの構造化解析はフェーズ2で実装。',
+    setPdfParseBackend: '解析バックエンド',
+    setPdfParseBackendLocal: 'ローカル',
+    setPdfParseBackendMineru: 'MinerU サービス',
+    setPdfParseMineruUrl: 'MinerU サービス URL',
+    setPdfParseMineruToken: 'MinerU アクセストークン',
     setAiEndpointHeaders: 'カスタムヘッダー',
     setAiEndpointHeadersHint: '1 行に「名前: 値」、例: X-Tenant: office。',
     setAiEndpointIdleTimeout: 'ストリームのアイドルタイムアウト（秒）',
@@ -3687,8 +3765,7 @@ export const strings = {
     docThemeFollowApp: '앱 테마 따르기',
     saveLocation: '저장 위치',
     setRestoreSession: '지난번 문서 다시 열기',
-    setRestoreSessionDesc:
-      'OneDesk를 닫을 때 열려 있던 문서를 다음 실행 시 자동으로 다시 엽니다.',
+    setRestoreSessionDesc: 'OneDesk를 닫을 때 열려 있던 문서를 다음 실행 시 자동으로 다시 엽니다.',
     setExcludedFolders: '제외된 폴더',
     setExcludedFoldersDesc: '이 폴더 안의 파일은 최근 목록, 검색, 세션 복원에서 제외됩니다.',
     setExcludedFoldersAdd: '폴더 추가…',
@@ -3929,7 +4006,8 @@ export const strings = {
     setGithub: '오픈 소스',
     starOnGitHub: 'GitHub에서 스타 누르기',
     setReleaseChannels: '릴리스 채널',
-    setReleaseChannelsDesc: '설치 프로그램은 GitHub Releases에 게시되고 AtomGit에도 동일한 빌드로 미러링됩니다.',
+    setReleaseChannelsDesc:
+      '설치 프로그램은 GitHub Releases에 게시되고 AtomGit에도 동일한 빌드로 미러링됩니다.',
     setEmail: '이메일',
     setNotLoggedIn: '로그인되지 않음',
     setViewUsage: '사용량 보기',
@@ -3999,12 +4077,24 @@ export const strings = {
     setAiApiGemini: 'Gemini 네이티브',
     setAiProofreadTitle: 'AI 교정 서비스',
     setAiProofreadUrl: '서버 URL',
-    setAiProofreadDesc: 'LangFixer 호환 서버 URL을 지정하면 교정이 해당 서버에서 실행됩니다. 비워 두면 위의 모델 서비스를 계속 사용합니다.',
+    setAiProofreadDesc:
+      'LangFixer 호환 서버 URL을 지정하면 교정이 해당 서버에서 실행됩니다. 비워 두면 위의 모델 서비스를 계속 사용합니다.',
     setAiProofreadToken: '액세스 토큰',
     setAiProofreadDeepScan: '심층 스캔',
-    setAiProofreadDeepScanDesc: '규칙·판정 외에 의심스러운 문장을 모델로 자세히 점검합니다. 시간이 더 걸립니다.',
+    setAiProofreadDeepScanDesc:
+      '규칙·판정 외에 의심스러운 문장을 모델로 자세히 점검합니다. 시간이 더 걸립니다.',
     setAiProofreadRecheck: 'AI 재검사',
-    setAiProofreadRecheckDesc: '모든 문단에 모델 재검사를 무조건 실행합니다. 더 많이 찾지만 시간과 사용량이 가장 많습니다.',
+    setAiProofreadRecheckDesc:
+      '모든 문단에 모델 재검사를 무조건 실행합니다. 더 많이 찾지만 시간과 사용량이 가장 많습니다.',
+    // ── PDF parse backend (proofread chain; MinerU adapter lands phase two) ──
+    setPdfParseTitle: 'PDF 파싱 백엔드',
+    setPdfParseDesc:
+      'PDF 교정에 쓰는 텍스트 파싱: 기본 로컬 경량 파싱. MinerU 서비스 구조 파싱 어댑터는 2단계에 구현.',
+    setPdfParseBackend: '파싱 백엔드',
+    setPdfParseBackendLocal: '로컬',
+    setPdfParseBackendMineru: 'MinerU 서비스',
+    setPdfParseMineruUrl: 'MinerU 서비스 URL',
+    setPdfParseMineruToken: 'MinerU 접근 토큰',
     setAiEndpointHeaders: '사용자 정의 헤더',
     setAiEndpointHeadersHint: '한 줄에 하나의 "이름: 값", 예: X-Tenant: office.',
     setAiEndpointIdleTimeout: '스트림 유휴 시간 초과(초)',
@@ -4359,7 +4449,8 @@ export const strings = {
     setMcpLogRefresh: 'Actualiser',
     setMcpLogEmpty: 'Journal vide',
     setFileAssocTitle: 'Afficher dans le menu « Ouvrir avec »',
-    setFileAssocDesc: 'Inscrire OneDesk comme ouvreuse candidate pour les types de documents (.docx, .xlsx, .pdf, …)',
+    setFileAssocDesc:
+      'Inscrire OneDesk comme ouvreuse candidate pour les types de documents (.docx, .xlsx, .pdf, …)',
     setGrpInterface: 'Interface',
     setGrpAi: 'Assistant IA',
     setGrpFiles: 'Documents et fichiers',
@@ -4524,7 +4615,8 @@ export const strings = {
     setGithub: 'Open source',
     starOnGitHub: 'Mettre une étoile sur GitHub',
     setReleaseChannels: 'Canaux de publication',
-    setReleaseChannelsDesc: 'Les installateurs sont publies sur GitHub Releases et dupliques sur AtomGit avec des versions identiques.',
+    setReleaseChannelsDesc:
+      'Les installateurs sont publies sur GitHub Releases et dupliques sur AtomGit avec des versions identiques.',
     setEmail: 'E-mail',
     setNotLoggedIn: 'Non connecté',
     setViewUsage: "Voir l'utilisation",
@@ -4595,12 +4687,24 @@ export const strings = {
     setAiApiGemini: 'Gemini natif',
     setAiProofreadTitle: 'AI proofread service',
     setAiProofreadUrl: 'URL du serveur',
-    setAiProofreadDesc: 'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
+    setAiProofreadDesc:
+      'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
     setAiProofreadToken: 'Access token',
     setAiProofreadDeepScan: 'Deep scan',
-    setAiProofreadDeepScanDesc: 'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
+    setAiProofreadDeepScanDesc:
+      'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
     setAiProofreadRecheck: 'AI recheck',
-    setAiProofreadRecheckDesc: 'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    setAiProofreadRecheckDesc:
+      'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    // ── PDF parse backend (proofread chain; MinerU adapter lands phase two) ──
+    setPdfParseTitle: "Backend d'analyse PDF",
+    setPdfParseDesc:
+      'Extraction de texte pour la chaîne de vérification PDF : locale et sans dépendance par défaut. Pointez vers un service MinerU auto-hébergé pour une analyse structurée (phase deux).',
+    setPdfParseBackend: "Backend d'analyse",
+    setPdfParseBackendLocal: 'Local',
+    setPdfParseBackendMineru: 'Service MinerU',
+    setPdfParseMineruUrl: 'URL du service MinerU',
+    setPdfParseMineruToken: "Jeton d'accès MinerU",
     setAiEndpointHeaders: 'En-têtes personnalisés',
     setAiEndpointHeadersHint: 'Une « Nom : Valeur » par ligne, ex. X-Tenant : office.',
     setAiEndpointIdleTimeout: 'Délai d’inactivité du flux (s)',
@@ -4959,7 +5063,8 @@ export const strings = {
     setMcpLogRefresh: 'Aktualisieren',
     setMcpLogEmpty: 'Keine Einträge',
     setFileAssocTitle: 'Im Menü „Öffnen mit“ anzeigen',
-    setFileAssocDesc: 'OneDesk als Kandidaten zum Öffnen von Dokumenttypen registrieren (.docx, .xlsx, .pdf, …)',
+    setFileAssocDesc:
+      'OneDesk als Kandidaten zum Öffnen von Dokumenttypen registrieren (.docx, .xlsx, .pdf, …)',
     setGrpInterface: 'Oberfläche',
     setGrpAi: 'KI-Assistent',
     setGrpFiles: 'Dokumente & Dateien',
@@ -5118,7 +5223,8 @@ export const strings = {
     setGithub: 'Open Source',
     starOnGitHub: 'Auf GitHub Stern geben',
     setReleaseChannels: 'Release-Kanäle',
-    setReleaseChannelsDesc: 'Installer erscheinen auf GitHub Releases und werden mit identischen Versionen auf AtomGit gespiegelt.',
+    setReleaseChannelsDesc:
+      'Installer erscheinen auf GitHub Releases und werden mit identischen Versionen auf AtomGit gespiegelt.',
     setEmail: 'E-Mail',
     setNotLoggedIn: 'Nicht angemeldet',
     setViewUsage: 'Verbrauch anzeigen',
@@ -5188,12 +5294,24 @@ export const strings = {
     setAiApiGemini: 'Gemini nativ',
     setAiProofreadTitle: 'AI proofread service',
     setAiProofreadUrl: 'Server-URL',
-    setAiProofreadDesc: 'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
+    setAiProofreadDesc:
+      'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
     setAiProofreadToken: 'Access token',
     setAiProofreadDeepScan: 'Deep scan',
-    setAiProofreadDeepScanDesc: 'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
+    setAiProofreadDeepScanDesc:
+      'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
     setAiProofreadRecheck: 'AI recheck',
-    setAiProofreadRecheckDesc: 'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    setAiProofreadRecheckDesc:
+      'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    // ── PDF parse backend (proofread chain; MinerU adapter lands phase two) ──
+    setPdfParseTitle: 'PDF-Analyse-Backend',
+    setPdfParseDesc:
+      'Textextraktion für die PDF-Korrekturkette: standardmäßig lokal und ohne Abhängigkeiten. Auf einen selbst gehosteten MinerU-Dienst umschaltbar (Phase zwei).',
+    setPdfParseBackend: 'Analyse-Backend',
+    setPdfParseBackendLocal: 'Lokal',
+    setPdfParseBackendMineru: 'MinerU-Dienst',
+    setPdfParseMineruUrl: 'MinerU-Dienst-URL',
+    setPdfParseMineruToken: 'MinerU-Zugriffstoken',
     setAiEndpointHeaders: 'Eigene Header',
     setAiEndpointHeadersHint: 'Eine Zeile „Name: Wert“, z. B. X-Tenant: office.',
     setAiEndpointIdleTimeout: 'Stream-Leerlaufzeit (s)',
@@ -5550,7 +5668,8 @@ export const strings = {
     setMcpLogRefresh: 'Actualizar',
     setMcpLogEmpty: 'Aún sin entradas',
     setFileAssocTitle: 'Mostrar en el menú «Abrir con»',
-    setFileAssocDesc: 'Registrar OneDesk como candidate para abrir tipos de documento (.docx, .xlsx, .pdf, …)',
+    setFileAssocDesc:
+      'Registrar OneDesk como candidate para abrir tipos de documento (.docx, .xlsx, .pdf, …)',
     setGrpInterface: 'Interfaz',
     setGrpAi: 'Asistente de IA',
     setGrpFiles: 'Documentos y archivos',
@@ -5710,7 +5829,8 @@ export const strings = {
     setGithub: 'Código abierto',
     starOnGitHub: 'Dar una estrella en GitHub',
     setReleaseChannels: 'Canales de publicación',
-    setReleaseChannelsDesc: 'Los instaladores se publican en GitHub Releases y se replican en AtomGit con versiones idénticas.',
+    setReleaseChannelsDesc:
+      'Los instaladores se publican en GitHub Releases y se replican en AtomGit con versiones idénticas.',
     setEmail: 'Correo electrónico',
     setNotLoggedIn: 'Sesión no iniciada',
     setViewUsage: 'Ver uso',
@@ -5780,12 +5900,24 @@ export const strings = {
     setAiApiGemini: 'Gemini nativo',
     setAiProofreadTitle: 'AI proofread service',
     setAiProofreadUrl: 'URL del servidor',
-    setAiProofreadDesc: 'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
+    setAiProofreadDesc:
+      'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
     setAiProofreadToken: 'Access token',
     setAiProofreadDeepScan: 'Deep scan',
-    setAiProofreadDeepScanDesc: 'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
+    setAiProofreadDeepScanDesc:
+      'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
     setAiProofreadRecheck: 'AI recheck',
-    setAiProofreadRecheckDesc: 'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    setAiProofreadRecheckDesc:
+      'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    // ── PDF parse backend (proofread chain; MinerU adapter lands phase two) ──
+    setPdfParseTitle: 'Backend de análisis PDF',
+    setPdfParseDesc:
+      'Extracción de texto para la cadena de verificación PDF: local y sin dependencias por defecto. Apúntelo a un servicio MinerU propio para un análisis estructurado (fase dos).',
+    setPdfParseBackend: 'Backend de análisis',
+    setPdfParseBackendLocal: 'Local',
+    setPdfParseBackendMineru: 'Servicio MinerU',
+    setPdfParseMineruUrl: 'URL del servicio MinerU',
+    setPdfParseMineruToken: 'Token de acceso MinerU',
     setAiEndpointHeaders: 'Encabezados personalizados',
     setAiEndpointHeadersHint: 'Un «Nombre: Valor» por línea, p. ej. X-Tenant: office.',
     setAiEndpointIdleTimeout: 'Tiempo de inactividad del flujo (s)',
@@ -6131,7 +6263,8 @@ export const strings = {
     setMcpLogRefresh: 'รีเฟรช',
     setMcpLogEmpty: 'ยังไม่มีปูม',
     setFileAssocTitle: 'แสดงในเมนู “เปิดด้วย”',
-    setFileAssocDesc: 'ลงทะเบียน OneDesk เป็นัปปเคียนหา สำหรับเปิดชนิดไฟล์เอกสาร (.docx, .xlsx, .pdf ฯลฯ)',
+    setFileAssocDesc:
+      'ลงทะเบียน OneDesk เป็นัปปเคียนหา สำหรับเปิดชนิดไฟล์เอกสาร (.docx, .xlsx, .pdf ฯลฯ)',
     setGrpInterface: 'อินเทอร์เฟซ',
     setGrpAi: 'ผู้ช่วย AI',
     setGrpFiles: 'เอกสารและไฟล์',
@@ -6285,7 +6418,8 @@ export const strings = {
     setGithub: 'โอเพนซอร์ส',
     starOnGitHub: 'กดดาวบน GitHub',
     setReleaseChannels: 'ช่องทางเผยแพร่',
-    setReleaseChannelsDesc: 'ไฟล์ติดตั้งเผยแพร่บน GitHub Releases และถูกทำสำเนาบน AtomGit ในเวอร์ชันเดียวกัน',
+    setReleaseChannelsDesc:
+      'ไฟล์ติดตั้งเผยแพร่บน GitHub Releases และถูกทำสำเนาบน AtomGit ในเวอร์ชันเดียวกัน',
     setEmail: 'อีเมล',
     setNotLoggedIn: 'ยังไม่ได้เข้าสู่ระบบ',
     setViewUsage: 'ดูการใช้งาน',
@@ -6354,12 +6488,24 @@ export const strings = {
     setAiApiGemini: 'Gemini native',
     setAiProofreadTitle: 'AI proofread service',
     setAiProofreadUrl: 'URL เซิร์ฟเวอร์',
-    setAiProofreadDesc: 'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
+    setAiProofreadDesc:
+      'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
     setAiProofreadToken: 'Access token',
     setAiProofreadDeepScan: 'Deep scan',
-    setAiProofreadDeepScanDesc: 'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
+    setAiProofreadDeepScanDesc:
+      'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
     setAiProofreadRecheck: 'AI recheck',
-    setAiProofreadRecheckDesc: 'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    setAiProofreadRecheckDesc:
+      'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    // ── PDF parse backend (proofread chain; MinerU adapter lands phase two) ──
+    setPdfParseTitle: 'แบ็กเอนด์แยก วิเคราะห์ PDF',
+    setPdfParseDesc:
+      'การดึงข้อความสำหรับโซ่ตรวจทาน PDF: เป็นค่าเริ่มต้นคือภายในเครื่องไม่มีส่วนประกอบ. ชี้ไปยังบริการ MinerU ของตนเองเพื่อการวิเคราะห์มีโครงสร้าง (เฟสสอง)',
+    setPdfParseBackend: 'แบ็กเอนด์แยก วิเคราะห์',
+    setPdfParseBackendLocal: 'ภายในเครื่อง',
+    setPdfParseBackendMineru: 'บริการ MinerU',
+    setPdfParseMineruUrl: 'URL บริการ MinerU',
+    setPdfParseMineruToken: 'โทเคน MinerU',
     setAiEndpointHeaders: 'ส่วนหัวที่กำหนดเอง',
     setAiEndpointHeadersHint: 'หนึ่งบรรทัดต่อ "ชื่อ: ค่า" เช่น X-Tenant: office',
     setAiEndpointIdleTimeout: 'หมดเวลาว่างของสตรีม (วินาที)',
@@ -6709,7 +6855,8 @@ export const strings = {
     setMcpLogRefresh: 'Segarkan',
     setMcpLogEmpty: 'Belum ada log',
     setFileAssocTitle: 'Tampilkan di menu "Buka dengan"',
-    setFileAssocDesc: 'Daftarkan OneDesk sebagai kandidat pembuka jenis dokumen (.docx, .xlsx, .pdf, dll.)',
+    setFileAssocDesc:
+      'Daftarkan OneDesk sebagai kandidat pembuka jenis dokumen (.docx, .xlsx, .pdf, dll.)',
     setGrpInterface: 'Antarmuka',
     setGrpAi: 'Asisten AI',
     setGrpFiles: 'Dokumen & file',
@@ -6867,7 +7014,8 @@ export const strings = {
     setGithub: 'Sumber Terbuka',
     starOnGitHub: 'Beri Bintang di GitHub',
     setReleaseChannels: 'Saluran rilis',
-    setReleaseChannelsDesc: 'Pemasang dirilis di GitHub Releases dan dicerminkan ke AtomGit dengan versi yang sama.',
+    setReleaseChannelsDesc:
+      'Pemasang dirilis di GitHub Releases dan dicerminkan ke AtomGit dengan versi yang sama.',
     setEmail: 'Email',
     setNotLoggedIn: 'Belum masuk',
     setViewUsage: 'Lihat penggunaan',
@@ -6937,12 +7085,24 @@ export const strings = {
     setAiApiGemini: 'Gemini native',
     setAiProofreadTitle: 'AI proofread service',
     setAiProofreadUrl: 'URL server',
-    setAiProofreadDesc: 'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
+    setAiProofreadDesc:
+      'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
     setAiProofreadToken: 'Access token',
     setAiProofreadDeepScan: 'Deep scan',
-    setAiProofreadDeepScanDesc: 'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
+    setAiProofreadDeepScanDesc:
+      'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
     setAiProofreadRecheck: 'AI recheck',
-    setAiProofreadRecheckDesc: 'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    setAiProofreadRecheckDesc:
+      'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    // ── PDF parse backend (proofread chain; MinerU adapter lands phase two) ──
+    setPdfParseTitle: 'Backend penguraian PDF',
+    setPdfParseDesc:
+      'Ekstraksi teks untuk rantai koreksi PDF: lokal dan tanpa dependensi secara default. Arahkan ke layanan MinerU milik sendiri untuk parsing terstruktur (fase dua).',
+    setPdfParseBackend: 'Backend penguraian',
+    setPdfParseBackendLocal: 'Lokal',
+    setPdfParseBackendMineru: 'Layanan MinerU',
+    setPdfParseMineruUrl: 'URL layanan MinerU',
+    setPdfParseMineruToken: 'Token akses MinerU',
     setAiEndpointHeaders: 'Header kustom',
     setAiEndpointHeadersHint: 'Satu "Nama: Nilai" per baris, mis. X-Tenant: office.',
     setAiEndpointIdleTimeout: 'Batas waktu menganggur stream (detik)',
@@ -7292,7 +7452,8 @@ export const strings = {
     setMcpLogRefresh: 'Обновить',
     setMcpLogEmpty: 'Записей пока нет',
     setFileAssocTitle: 'Показывать в меню «Открыть с помощью»',
-    setFileAssocDesc: 'Зарегистрировать OneDesk как кандидата для типов документов (.docx, .xlsx, .pdf и др.)',
+    setFileAssocDesc:
+      'Зарегистрировать OneDesk как кандидата для типов документов (.docx, .xlsx, .pdf и др.)',
     setGrpInterface: 'Интерфейс',
     setGrpAi: 'ИИ-ассистент',
     setGrpFiles: 'Документы и файлы',
@@ -7452,7 +7613,8 @@ export const strings = {
     setGithub: 'Открытый код',
     starOnGitHub: 'Поставить звезду на GitHub',
     setReleaseChannels: 'Каналы релизов',
-    setReleaseChannelsDesc: 'Установщики публикуются на GitHub Releases и дублируются на AtomGit в тех же версиях.',
+    setReleaseChannelsDesc:
+      'Установщики публикуются на GitHub Releases и дублируются на AtomGit в тех же версиях.',
     setEmail: 'Эл. почта',
     setNotLoggedIn: 'Вы не вошли',
     setViewUsage: 'Посмотреть расход',
@@ -7522,12 +7684,24 @@ export const strings = {
     setAiApiGemini: 'Gemini (нативный)',
     setAiProofreadTitle: 'AI proofread service',
     setAiProofreadUrl: 'URL сервера',
-    setAiProofreadDesc: 'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
+    setAiProofreadDesc:
+      'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
     setAiProofreadToken: 'Access token',
     setAiProofreadDeepScan: 'Deep scan',
-    setAiProofreadDeepScanDesc: 'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
+    setAiProofreadDeepScanDesc:
+      'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
     setAiProofreadRecheck: 'AI recheck',
-    setAiProofreadRecheckDesc: 'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    setAiProofreadRecheckDesc:
+      'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    // ── PDF parse backend (proofread chain; MinerU adapter lands phase two) ──
+    setPdfParseTitle: 'Бэкенд разбора PDF',
+    setPdfParseDesc:
+      'Извлечение текста для цепи вычитки PDF: по умолчанию локальное и без зависимостей. Укажите собственный сервис MinerU для структурного разбора (вторая фаза).',
+    setPdfParseBackend: 'Бэкенд разбора',
+    setPdfParseBackendLocal: 'Локально',
+    setPdfParseBackendMineru: 'Сервис MinerU',
+    setPdfParseMineruUrl: 'URL сервиса MinerU',
+    setPdfParseMineruToken: 'Токен доступа MinerU',
     setAiEndpointHeaders: 'Свои заголовки',
     setAiEndpointHeadersHint: 'По одному «Имя: Значение» в строке, напр. X-Tenant: office.',
     setAiEndpointIdleTimeout: 'Тайм-аут простоя потока (с)',
@@ -7877,7 +8051,8 @@ export const strings = {
     setMcpLogRefresh: 'تحديث',
     setMcpLogEmpty: 'لا توجد سجلات بعد',
     setFileAssocTitle: 'إظهار في قائمة "فتح باستخدام"',
-    setFileAssocDesc: 'تسجيل OneDesk كتطبيق مرشّح لفتح أنواع المستندات (.docx و‎.xlsx و‎.pdf وغيرها)',
+    setFileAssocDesc:
+      'تسجيل OneDesk كتطبيق مرشّح لفتح أنواع المستندات (.docx و‎.xlsx و‎.pdf وغيرها)',
     setGrpInterface: 'الواجهة',
     setGrpAi: 'مساعد الذكاء الاصطناعي',
     setGrpFiles: 'المستندات والملفات',
@@ -8031,7 +8206,8 @@ export const strings = {
     setGithub: 'مفتوح المصدر',
     starOnGitHub: 'ضع نجمة على GitHub',
     setReleaseChannels: 'قنوات الإصدار',
-    setReleaseChannelsDesc: 'تُنشر برامج التثبيت على GitHub Releases وتُنعكس على AtomGit بنفس الإصدارات.',
+    setReleaseChannelsDesc:
+      'تُنشر برامج التثبيت على GitHub Releases وتُنعكس على AtomGit بنفس الإصدارات.',
     setEmail: 'البريد الإلكتروني',
     setNotLoggedIn: 'لم يتم تسجيل الدخول',
     setViewUsage: 'عرض الاستخدام',
@@ -8101,12 +8277,24 @@ export const strings = {
     setAiApiGemini: 'Gemini native',
     setAiProofreadTitle: 'AI proofread service',
     setAiProofreadUrl: 'عنوان الخادم',
-    setAiProofreadDesc: 'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
+    setAiProofreadDesc:
+      'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
     setAiProofreadToken: 'Access token',
     setAiProofreadDeepScan: 'Deep scan',
-    setAiProofreadDeepScanDesc: 'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
+    setAiProofreadDeepScanDesc:
+      'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
     setAiProofreadRecheck: 'AI recheck',
-    setAiProofreadRecheckDesc: 'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    setAiProofreadRecheckDesc:
+      'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    // ── PDF parse backend (proofread chain; MinerU adapter lands phase two) ──
+    setPdfParseTitle: 'خلفية تحليل PDF',
+    setPdfParseDesc:
+      'استخراج النص لسلسلة تدقيق PDF: محلي افتراضيًا بدون تبعيات. وجّهه إلى خدمة MinerU مستضافة ذاتيًا للتحليل البنيوي (المرحلة الثانية).',
+    setPdfParseBackend: 'خلفية التحليل',
+    setPdfParseBackendLocal: 'محلي',
+    setPdfParseBackendMineru: 'خدمة MinerU',
+    setPdfParseMineruUrl: 'عنوان خدمة MinerU',
+    setPdfParseMineruToken: 'رمز وصول MinerU',
     setAiEndpointHeaders: 'رؤوس مخصصة',
     setAiEndpointHeadersHint: '«الاسم: القيمة» واحد في كل سطر، مثل X-Tenant: office.',
     setAiEndpointIdleTimeout: 'مهلة خمول البث (ثوان)',
@@ -8453,7 +8641,8 @@ export const strings = {
     setMcpLogRefresh: 'Atualizar',
     setMcpLogEmpty: 'Ainda sem registros',
     setFileAssocTitle: 'Mostrar no menu «Abrir com»',
-    setFileAssocDesc: 'Registrar o OneDesk como candidato para abrir tipos de documento (.docx, .xlsx, .pdf, …)',
+    setFileAssocDesc:
+      'Registrar o OneDesk como candidato para abrir tipos de documento (.docx, .xlsx, .pdf, …)',
     setGrpInterface: 'Interface',
     setGrpAi: 'Assistente de IA',
     setGrpFiles: 'Documentos e arquivos',
@@ -8613,7 +8802,8 @@ export const strings = {
     setGithub: 'Código aberto',
     starOnGitHub: 'Dar uma estrela no GitHub',
     setReleaseChannels: 'Canais de lançamento',
-    setReleaseChannelsDesc: 'Os instaladores são publicados no GitHub Releases e espelhados no AtomGit com as mesmas versões.',
+    setReleaseChannelsDesc:
+      'Os instaladores são publicados no GitHub Releases e espelhados no AtomGit com as mesmas versões.',
     setEmail: 'E-mail',
     setNotLoggedIn: 'Não conectado',
     setViewUsage: 'Ver uso',
@@ -8682,12 +8872,24 @@ export const strings = {
     setAiApiGemini: 'Gemini nativo',
     setAiProofreadTitle: 'AI proofread service',
     setAiProofreadUrl: 'URL do servidor',
-    setAiProofreadDesc: 'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
+    setAiProofreadDesc:
+      'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
     setAiProofreadToken: 'Access token',
     setAiProofreadDeepScan: 'Deep scan',
-    setAiProofreadDeepScanDesc: 'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
+    setAiProofreadDeepScanDesc:
+      'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
     setAiProofreadRecheck: 'AI recheck',
-    setAiProofreadRecheckDesc: 'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    setAiProofreadRecheckDesc:
+      'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    // ── PDF parse backend (proofread chain; MinerU adapter lands phase two) ──
+    setPdfParseTitle: 'Backend de análise PDF',
+    setPdfParseDesc:
+      'Extração de texto para a cadeia de verificação PDF: local e sem dependências por padrão. Aponte para um serviço MinerU auto-hospedado para análise estruturada (fase dois).',
+    setPdfParseBackend: 'Backend de análise',
+    setPdfParseBackendLocal: 'Local',
+    setPdfParseBackendMineru: 'Serviço MinerU',
+    setPdfParseMineruUrl: 'URL do serviço MinerU',
+    setPdfParseMineruToken: 'Token de acesso MinerU',
     setAiEndpointHeaders: 'Cabeçalhos personalizados',
     setAiEndpointHeadersHint: 'Um "Nome: Valor" por linha, ex. X-Tenant: office.',
     setAiEndpointIdleTimeout: 'Tempo limite de inatividade do fluxo (s)',
@@ -9035,7 +9237,8 @@ export const strings = {
     setMcpLogRefresh: 'Aggiorna',
     setMcpLogEmpty: 'Nessuna voce di registro',
     setFileAssocTitle: 'Mostra nel menu «Apri con»',
-    setFileAssocDesc: 'Registrare OneDesk come candidato per l’apertura dei tipi di documento (.docx, .xlsx, .pdf, …)',
+    setFileAssocDesc:
+      'Registrare OneDesk come candidato per l’apertura dei tipi di documento (.docx, .xlsx, .pdf, …)',
     setGrpInterface: 'Interfaccia',
     setGrpAi: 'Assistente IA',
     setGrpFiles: 'Documenti e file',
@@ -9195,7 +9398,8 @@ export const strings = {
     setGithub: 'Open source',
     starOnGitHub: 'Metti una stella su GitHub',
     setReleaseChannels: 'Canali di rilascio',
-    setReleaseChannelsDesc: 'Gli installer sono pubblicati su GitHub Releases e replicati su AtomGit con le stesse versioni.',
+    setReleaseChannelsDesc:
+      'Gli installer sono pubblicati su GitHub Releases e replicati su AtomGit con le stesse versioni.',
     setEmail: 'Email',
     setNotLoggedIn: 'Non connesso',
     setViewUsage: 'Vedi utilizzo',
@@ -9264,12 +9468,24 @@ export const strings = {
     setAiApiGemini: 'Gemini nativo',
     setAiProofreadTitle: 'AI proofread service',
     setAiProofreadUrl: 'URL del server',
-    setAiProofreadDesc: 'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
+    setAiProofreadDesc:
+      'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
     setAiProofreadToken: 'Access token',
     setAiProofreadDeepScan: 'Deep scan',
-    setAiProofreadDeepScanDesc: 'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
+    setAiProofreadDeepScanDesc:
+      'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
     setAiProofreadRecheck: 'AI recheck',
-    setAiProofreadRecheckDesc: 'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    setAiProofreadRecheckDesc:
+      'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    // ── PDF parse backend (proofread chain; MinerU adapter lands phase two) ──
+    setPdfParseTitle: 'Backend di analisi PDF',
+    setPdfParseDesc:
+      "Estrazione del testo per la catena di correzione PDF: locale e senza dipendenze per difetto. Puntatelo a un servizio MinerU self-hosted per un'analisi strutturata (fase due).",
+    setPdfParseBackend: 'Backend di analisi',
+    setPdfParseBackendLocal: 'Locale',
+    setPdfParseBackendMineru: 'Servizio MinerU',
+    setPdfParseMineruUrl: 'URL del servizio MinerU',
+    setPdfParseMineruToken: 'Token di accesso MinerU',
     setAiEndpointHeaders: 'Intestazioni personalizzate',
     setAiEndpointHeadersHint: 'Un "Nome: Valore" per riga, es. X-Tenant: office.',
     setAiEndpointIdleTimeout: 'Timeout di inattività del flusso (s)',
@@ -9615,7 +9831,8 @@ export const strings = {
     setMcpLogRefresh: 'Odśwież',
     setMcpLogEmpty: 'Brak wpisów',
     setFileAssocTitle: 'Pokaż w menu «Otwórz za pomocą»',
-    setFileAssocDesc: 'Zarejestrować OneDesk jako kandydata do otwierania typów dokumentów (.docx, .xlsx, .pdf…)',
+    setFileAssocDesc:
+      'Zarejestrować OneDesk jako kandydata do otwierania typów dokumentów (.docx, .xlsx, .pdf…)',
     setGrpInterface: 'Interfejs',
     setGrpAi: 'Asystent AI',
     setGrpFiles: 'Dokumenty i pliki',
@@ -9774,7 +9991,8 @@ export const strings = {
     setGithub: 'Open source',
     starOnGitHub: 'Gwiazdka na GitHubie',
     setReleaseChannels: 'Kanały wydań',
-    setReleaseChannelsDesc: 'Instalatory są publikowane na GitHub Releases i duplikowane na AtomGit w tych samych wersjach.',
+    setReleaseChannelsDesc:
+      'Instalatory są publikowane na GitHub Releases i duplikowane na AtomGit w tych samych wersjach.',
     setEmail: 'E-mail',
     setNotLoggedIn: 'Nie zalogowano',
     setViewUsage: 'Zobacz zużycie',
@@ -9842,12 +10060,24 @@ export const strings = {
     setAiApiGemini: 'Gemini natywny',
     setAiProofreadTitle: 'AI proofread service',
     setAiProofreadUrl: 'URL serwera',
-    setAiProofreadDesc: 'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
+    setAiProofreadDesc:
+      'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
     setAiProofreadToken: 'Access token',
     setAiProofreadDeepScan: 'Deep scan',
-    setAiProofreadDeepScanDesc: 'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
+    setAiProofreadDeepScanDesc:
+      'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
     setAiProofreadRecheck: 'AI recheck',
-    setAiProofreadRecheckDesc: 'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    setAiProofreadRecheckDesc:
+      'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    // ── PDF parse backend (proofread chain; MinerU adapter lands phase two) ──
+    setPdfParseTitle: 'Backend analizy PDF',
+    setPdfParseDesc:
+      'Ekstrakcja tekstu dla łańcucha korekty PDF: domyślnie lokalna i bez zależności. Wskaż własną usługę MinerU dla analizy strukturalnej (faza druga).',
+    setPdfParseBackend: 'Backend analizy',
+    setPdfParseBackendLocal: 'Lokalnie',
+    setPdfParseBackendMineru: 'Usługa MinerU',
+    setPdfParseMineruUrl: 'URL usługi MinerU',
+    setPdfParseMineruToken: 'Token dostępu MinerU',
     setAiEndpointHeaders: 'Własne nagłówki',
     setAiEndpointHeadersHint: 'Jedno „Nazwa: Wartość” w wierszu, np. X-Tenant: office.',
     setAiEndpointIdleTimeout: 'Limit bezczynności strumienia (s)',
@@ -10128,7 +10358,8 @@ export const strings = {
     setMcpLogRefresh: 'Obnovit',
     setMcpLogEmpty: 'Zatím žádné záznamy',
     setFileAssocTitle: 'Zobrazit v nabídce «Otevřít pomocí»',
-    setFileAssocDesc: 'Registrovat OneDesk jako kandidáta pro otevírání typů dokumentů (.docx, .xlsx, .pdf…)',
+    setFileAssocDesc:
+      'Registrovat OneDesk jako kandidáta pro otevírání typů dokumentů (.docx, .xlsx, .pdf…)',
     setGrpInterface: 'Rozhraní',
     setGrpAi: 'AI asistent',
     setGrpFiles: 'Dokumenty a soubory',
@@ -10287,7 +10518,8 @@ export const strings = {
     setGithub: 'Open source',
     starOnGitHub: 'Dát hvězdičku na GitHubu',
     setReleaseChannels: 'Kanály vydání',
-    setReleaseChannelsDesc: 'Instalátory se publikují na GitHub Releases a zrcadlí na AtomGit ve stejných verzích.',
+    setReleaseChannelsDesc:
+      'Instalátory se publikují na GitHub Releases a zrcadlí na AtomGit ve stejných verzích.',
     setEmail: 'E-mail',
     setNotLoggedIn: 'Nepřihlášeno',
     setViewUsage: 'Zobrazit využití',
@@ -10417,12 +10649,24 @@ export const strings = {
     setAiApiGemini: 'Gemini nativní',
     setAiProofreadTitle: 'AI proofread service',
     setAiProofreadUrl: 'URL serveru',
-    setAiProofreadDesc: 'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
+    setAiProofreadDesc:
+      'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
     setAiProofreadToken: 'Access token',
     setAiProofreadDeepScan: 'Deep scan',
-    setAiProofreadDeepScanDesc: 'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
+    setAiProofreadDeepScanDesc:
+      'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
     setAiProofreadRecheck: 'AI recheck',
-    setAiProofreadRecheckDesc: 'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    setAiProofreadRecheckDesc:
+      'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    // ── PDF parse backend (proofread chain; MinerU adapter lands phase two) ──
+    setPdfParseTitle: 'Backend analýzy PDF',
+    setPdfParseDesc:
+      'Extrakce textu pro řetěz korektury PDF: výchozí místní a bez závislostí. Nasměrujte na vlastní službu MinerU pro strukturovanou analýzu (faze dva).',
+    setPdfParseBackend: 'Backend analýzy',
+    setPdfParseBackendLocal: 'Místní',
+    setPdfParseBackendMineru: 'Služba MinerU',
+    setPdfParseMineruUrl: 'URL služby MinerU',
+    setPdfParseMineruToken: 'Přístupový token MinerU',
     setAiEndpointHeaders: 'Vlastní hlavičky',
     setAiEndpointHeadersHint: 'Na každý řádek jeden „Název: Hodnota“, např. X-Tenant: office.',
     setAiEndpointIdleTimeout: 'Časový limit nečinnosti streamu (s)',
@@ -10765,7 +11009,8 @@ export const strings = {
     setMcpLogRefresh: 'Vernieuwen',
     setMcpLogEmpty: 'Nog geen logregels',
     setFileAssocTitle: 'Tonen in het menu «Openen met»',
-    setFileAssocDesc: 'OneDesk registeren als kandidaat- opener voor documenttypes (.docx, .xlsx, .pdf, …)',
+    setFileAssocDesc:
+      'OneDesk registeren als kandidaat- opener voor documenttypes (.docx, .xlsx, .pdf, …)',
     setGrpInterface: 'Interface',
     setGrpAi: 'AI-assistent',
     setGrpFiles: 'Documenten en bestanden',
@@ -10924,7 +11169,8 @@ export const strings = {
     setGithub: 'Open source',
     starOnGitHub: 'Geef een ster op GitHub',
     setReleaseChannels: 'Releasekanalen',
-    setReleaseChannelsDesc: 'Installers worden gepubliceerd op GitHub Releases en gespiegeld naar AtomGit met identieke versies.',
+    setReleaseChannelsDesc:
+      'Installers worden gepubliceerd op GitHub Releases en gespiegeld naar AtomGit met identieke versies.',
     setEmail: 'E-mail',
     setNotLoggedIn: 'Niet ingelogd',
     setViewUsage: 'Verbruik bekijken',
@@ -10993,12 +11239,24 @@ export const strings = {
     setAiApiGemini: 'Gemini native',
     setAiProofreadTitle: 'AI proofread service',
     setAiProofreadUrl: 'Server-URL',
-    setAiProofreadDesc: 'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
+    setAiProofreadDesc:
+      'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
     setAiProofreadToken: 'Access token',
     setAiProofreadDeepScan: 'Deep scan',
-    setAiProofreadDeepScanDesc: 'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
+    setAiProofreadDeepScanDesc:
+      'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
     setAiProofreadRecheck: 'AI recheck',
-    setAiProofreadRecheckDesc: 'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    setAiProofreadRecheckDesc:
+      'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    // ── PDF parse backend (proofread chain; MinerU adapter lands phase two) ──
+    setPdfParseTitle: 'PDF-analyse-backend',
+    setPdfParseDesc:
+      'Tekstextractie voor de PDF-correctieketen: standaard lokaal en afhankelijkheidsvrij. Wijs het een zelfgehoste MinerU-dienst toe voor gestructureerde analyse (fase twee).',
+    setPdfParseBackend: 'Analyse-backend',
+    setPdfParseBackendLocal: 'Lokaal',
+    setPdfParseBackendMineru: 'MinerU-dienst',
+    setPdfParseMineruUrl: 'MinerU-dienst-URL',
+    setPdfParseMineruToken: 'MinerU toegangstoken',
     setAiEndpointHeaders: 'Eigen headers',
     setAiEndpointHeadersHint: 'Eén "Naam: Waarde" per regel, bijv. X-Tenant: office.',
     setAiEndpointIdleTimeout: 'Stream-idle-time-out (s)',
@@ -11344,7 +11602,8 @@ export const strings = {
     setMcpLogRefresh: 'Segarkan',
     setMcpLogEmpty: 'Belum ada log',
     setFileAssocTitle: 'Tunjuk dalam menu "Buka dengan"',
-    setFileAssocDesc: 'Daftarkan OneDesk sebagai calon pembuka jenis dokumen (.docx, .xlsx, .pdf, …)',
+    setFileAssocDesc:
+      'Daftarkan OneDesk sebagai calon pembuka jenis dokumen (.docx, .xlsx, .pdf, …)',
     setGrpInterface: 'Antara muka',
     setGrpAi: 'Pembantu AI',
     setGrpFiles: 'Dokumen & fail',
@@ -11505,7 +11764,8 @@ export const strings = {
     setGithub: 'Sumber Terbuka',
     starOnGitHub: 'Beri Bintang di GitHub',
     setReleaseChannels: 'Saluran keluaran',
-    setReleaseChannelsDesc: 'Pemasang dikeluarkan di GitHub Releases dan dicerminkan ke AtomGit dengan versi yang sama.',
+    setReleaseChannelsDesc:
+      'Pemasang dikeluarkan di GitHub Releases dan dicerminkan ke AtomGit dengan versi yang sama.',
     setEmail: 'E-mel',
     setNotLoggedIn: 'Belum log masuk',
     setViewUsage: 'Lihat penggunaan',
@@ -11573,12 +11833,24 @@ export const strings = {
     setAiApiGemini: 'Gemini native',
     setAiProofreadTitle: 'AI proofread service',
     setAiProofreadUrl: 'URL pelayan',
-    setAiProofreadDesc: 'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
+    setAiProofreadDesc:
+      'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
     setAiProofreadToken: 'Access token',
     setAiProofreadDeepScan: 'Deep scan',
-    setAiProofreadDeepScanDesc: 'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
+    setAiProofreadDeepScanDesc:
+      'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
     setAiProofreadRecheck: 'AI recheck',
-    setAiProofreadRecheckDesc: 'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    setAiProofreadRecheckDesc:
+      'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    // ── PDF parse backend (proofread chain; MinerU adapter lands phase two) ──
+    setPdfParseTitle: 'Backend penghuraian PDF',
+    setPdfParseDesc:
+      'Pengekstrakan teks untuk rantai pembetulan PDF: lokal dan tanpa kebergantungan secara lalai. Halakan ke perkhidmatan MinerU sendiri untuk penghuraian berstruktur (fasa dua).',
+    setPdfParseBackend: 'Backend penghuraian',
+    setPdfParseBackendLocal: 'Lokal',
+    setPdfParseBackendMineru: 'Perkhidmatan MinerU',
+    setPdfParseMineruUrl: 'URL perkhidmatan MinerU',
+    setPdfParseMineruToken: 'Token akses MinerU',
     setAiEndpointHeaders: 'Header tersuai',
     setAiEndpointHeadersHint: 'Satu "Nama: Nilai" setiap baris, cth. X-Tenant: office.',
     setAiEndpointIdleTimeout: 'Tamat tidak aktif strim (saat)',
@@ -11829,8 +12101,7 @@ export const strings = {
     docThemeFollowApp: 'לפי ערכת הנושא של האפליקציה',
     saveLocation: 'מיקום שמירה',
     setRestoreSession: 'פתיחה מחדש של המסמכים מהפעם הקודמת',
-    setRestoreSessionDesc:
-      'מסמכים שהיו פתוחים כש-OneDesk נסגרה ייפתחו מחדש אוטומטית בהפעלה הבאה.',
+    setRestoreSessionDesc: 'מסמכים שהיו פתוחים כש-OneDesk נסגרה ייפתחו מחדש אוטומטית בהפעלה הבאה.',
     setExcludedFolders: 'תיקיות שהוחרגו',
     setExcludedFoldersDesc: 'קבצים בתיקיות אלה לא יופיעו באחרונים, בחיפוש ובשחזור ההפעלה.',
     setExcludedFoldersAdd: 'הוסף תיקייה…',
@@ -11916,7 +12187,8 @@ export const strings = {
     setMcpLogRefresh: 'רענון',
     setMcpLogEmpty: 'עדיין אין רישומים',
     setFileAssocTitle: 'הצג בתפריט «פתיחה עם»',
-    setFileAssocDesc: 'רישום OneDesk כאפליקציית פתיחה מועמדת עבור סוגי מסמכים (.docx, .xlsx, .pdf ו…)',
+    setFileAssocDesc:
+      'רישום OneDesk כאפליקציית פתיחה מועמדת עבור סוגי מסמכים (.docx, .xlsx, .pdf ו…)',
     setGrpInterface: 'ממשק',
     setGrpAi: 'עוזר בינה מלאכותית',
     setGrpFiles: 'מסמכים וקבצים',
@@ -12136,12 +12408,24 @@ export const strings = {
     setAiApiGemini: 'Gemini native',
     setAiProofreadTitle: 'AI proofread service',
     setAiProofreadUrl: 'URL שרת',
-    setAiProofreadDesc: 'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
+    setAiProofreadDesc:
+      'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
     setAiProofreadToken: 'Access token',
     setAiProofreadDeepScan: 'Deep scan',
-    setAiProofreadDeepScanDesc: 'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
+    setAiProofreadDeepScanDesc:
+      'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
     setAiProofreadRecheck: 'AI recheck',
-    setAiProofreadRecheckDesc: 'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    setAiProofreadRecheckDesc:
+      'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    // ── PDF parse backend (proofread chain; MinerU adapter lands phase two) ──
+    setPdfParseTitle: 'באקאנד ניתוח PDF',
+    setPdfParseDesc:
+      'חילוץ טקסט לשרשרת בדיקת ה-PDF: מקומי וללא תלויות כברירת מחדל. הפנה לשירות MinerU מאוחסן-עצמית לניתוח מובנה (שלב שני).',
+    setPdfParseBackend: 'באקאנד ניתוח',
+    setPdfParseBackendLocal: 'מקומי',
+    setPdfParseBackendMineru: 'שירות MinerU',
+    setPdfParseMineruUrl: 'URL שירות MinerU',
+    setPdfParseMineruToken: 'טוקן גישה MinerU',
     setAiEndpointHeaders: 'כותרים מותאמים אישית',
     setAiEndpointHeadersHint: 'אחד "שם: ערך" בכל שורה, למשל X-Tenant: office.',
     setAiEndpointIdleTimeout: 'זמן המתנה של זרם (שניות)',
@@ -12484,7 +12768,8 @@ export const strings = {
     setMcpLogRefresh: 'रिफ्रेश',
     setMcpLogEmpty: 'अभी कोई लॉग नहीं',
     setFileAssocTitle: '"के साथ खोलें" मेनू में दिखाएं',
-    setFileAssocDesc: 'दस्तावेज़ प्रकारों (.docx, .xlsx, .pdf आदि) के लिए OneDesk को उमीदवार ओपनर रूपा में दर्ज करें',
+    setFileAssocDesc:
+      'दस्तावेज़ प्रकारों (.docx, .xlsx, .pdf आदि) के लिए OneDesk को उमीदवार ओपनर रूपा में दर्ज करें',
     setGrpInterface: 'इंटरफ़ेस',
     setGrpAi: 'AI सहायक',
     setGrpFiles: 'दस्तावेज़ और फ़ाइलें',
@@ -12641,7 +12926,8 @@ export const strings = {
     setGithub: 'ओपन सोर्स',
     starOnGitHub: 'GitHub पर स्टार दें',
     setReleaseChannels: 'रिलीज़ चैनल',
-    setReleaseChannelsDesc: 'इंस्टॉलर GitHub Releases पर प्रकाशित होते हैं और समान संस्करणों के साथ AtomGit पर मिरर होते हैं।',
+    setReleaseChannelsDesc:
+      'इंस्टॉलर GitHub Releases पर प्रकाशित होते हैं और समान संस्करणों के साथ AtomGit पर मिरर होते हैं।',
     setEmail: 'ईमेल',
     setNotLoggedIn: 'साइन इन नहीं किया गया',
     setViewUsage: 'उपयोग देखें',
@@ -12709,12 +12995,24 @@ export const strings = {
     setAiApiGemini: 'Gemini नेटिव',
     setAiProofreadTitle: 'AI proofread service',
     setAiProofreadUrl: 'सर्वर URL',
-    setAiProofreadDesc: 'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
+    setAiProofreadDesc:
+      'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
     setAiProofreadToken: 'Access token',
     setAiProofreadDeepScan: 'Deep scan',
-    setAiProofreadDeepScanDesc: 'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
+    setAiProofreadDeepScanDesc:
+      'Adds a model deep-check for sentences the decision layer is unsure about; slower.',
     setAiProofreadRecheck: 'AI recheck',
-    setAiProofreadRecheckDesc: 'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    setAiProofreadRecheckDesc:
+      'Runs an unconditional model recheck for every paragraph; finds more, costs the most time and quota.',
+    // ── PDF parse backend (proofread chain; MinerU adapter lands phase two) ──
+    setPdfParseTitle: 'PDF पार्सिंग बैकएंड',
+    setPdfParseDesc:
+      'PDF शुद्ध श्रृंखला के लिए पाठ निष्कर्षण: डिफ़ॉल्ट रूप से स्थानीय और निर्भरता-रहित. संरचित पार्सिंग के लिए अपने होस्टेड MinerU सेवा की ओर निर्देशित करें (चरण दो).',
+    setPdfParseBackend: 'पार्सिंग बैकएंड',
+    setPdfParseBackendLocal: 'स्थानीय',
+    setPdfParseBackendMineru: 'MinerU सेवा',
+    setPdfParseMineruUrl: 'MinerU सेवा URL',
+    setPdfParseMineruToken: 'MinerU एक्सेस टोकन',
     setAiEndpointHeaders: 'कस्टम हेडर',
     setAiEndpointHeadersHint: 'प्रति पंक्ति एक "नाम: मान", उदाहरण X-Tenant: office.',
     setAiEndpointIdleTimeout: 'स्ट्रीम निष्क्रिय समय-सीमा (सेकंड)',
@@ -13261,12 +13559,22 @@ export const strings = {
     setAiApiGemini: 'Gemini 原生',
     setAiProofreadUrl: '服務地址',
     setAiProofreadTitle: 'AI proofread service',
-    setAiProofreadDesc: 'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
+    setAiProofreadDesc:
+      'Point it at a LangFixer-compatible server and the proofread pass runs there; leave it empty to keep using the model service above.',
     setAiProofreadToken: 'Access token',
     setAiProofreadDeepScan: '深度掃描模式',
     setAiProofreadDeepScanDesc: '在規則與決策判定之外，對存疑句子追加模型深度檢查，耗時更長。',
     setAiProofreadRecheck: 'AI 複查',
     setAiProofreadRecheckDesc: '每段都無條件跑一次模型複查，檢出更多錯誤，耗時與額度消耗最大。',
+    // ── PDF parse backend (proofread chain; MinerU adapter lands phase two) ──
+    setPdfParseTitle: 'PDF 解析後端',
+    setPdfParseDesc:
+      'PDF 審校使用的文本解析：預設本地輕量解析。結構化解析指向自架 MinerU 服務，適配器隨二期實裝。',
+    setPdfParseBackend: '解析後端',
+    setPdfParseBackendLocal: '本地',
+    setPdfParseBackendMineru: 'MinerU 服務',
+    setPdfParseMineruUrl: 'MinerU 服務網址',
+    setPdfParseMineruToken: 'MinerU 存取權杖',
     setAiEndpointHeaders: '自訂請求標頭',
     setAiEndpointHeadersHint: '每行一個「名稱: 值」，例如 X-Tenant: office。',
     setAiEndpointIdleTimeout: '串流閒置逾時（秒）',

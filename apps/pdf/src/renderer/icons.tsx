@@ -646,6 +646,24 @@ export const IconAiKeyPoints = () => (
   </svg>
 )
 
+/** AI proofread: a page whose text runs into a grammar squiggle (same 24-canvas/1.5-stroke artwork family) */
+export const IconAiProofread = () => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.5"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden
+  >
+    <path d="M19.5 9.5V5C19.5 3.89543 18.6046 3 17.5 3H6.5C5.39543 3 4.5 3.89543 4.5 5V19C4.5 20.1046 5.39543 21 6.5 21H12" />
+    <path d="M8 7.5H16" />
+    <path d="M8 11H13" />
+    <path d="M14 19.5C14.7 18.5 15.4 18.5 16.1 19.5C16.8 20.5 17.5 20.5 18.2 19.5C18.9 18.5 19.6 18.5 20.3 19.5" />
+  </svg>
+)
+
 export function IconComments({ size = 16 }: { size?: number }): ReactElement {
   return (
     <Icon size={size}>

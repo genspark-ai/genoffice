@@ -25,6 +25,7 @@
     "@onedesk/ai-search": "*",
     "@onedesk/docx-engine": "*",
     "@onedesk/file-parse": "*",
+    "@onedesk/proofread-core": "*",
     "@onedesk/project-store": "*",
     "@onedesk/ui": "*",
     "@tiptap/core": "3.31.0",

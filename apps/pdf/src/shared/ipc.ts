@@ -1,6 +1,22 @@
 import type { AiPanelPrefs } from '@onedesk/ui'
 import type { Lang } from '@onedesk/i18n'
 import type { AiSettings, AiStreamChunk, AiStreamRequest } from '@onedesk/ai-provider'
+import type {
+  ProofreadDetectRequest,
+  ProofreadDetectResult,
+  ProofreadFeedbackRequest,
+  ProofreadFeedbackResult,
+} from '@onedesk/proofread-core'
+
+// The gec/detect wire types live in @onedesk/proofread-core (shared with the
+// docs app); the shell main's handlers serve every window, so the pdf renderer
+// only needs the preload bridges and these types.
+export type {
+  ProofreadDetectRequest,
+  ProofreadDetectResult,
+  ProofreadFeedbackRequest,
+  ProofreadFeedbackResult,
+}
 import type { PrintDuplex, PrintJobOptions, PrinterInfo } from '@onedesk/electron-utils/print-job'
 import type { PrinterOption } from '@onedesk/electron-utils/printer-options'
 import type { PrintLayout } from './print-layout'
@@ -1346,4 +1362,10 @@ export interface PdfApi {
   aiStream(request: AiStreamRequest): Promise<void>
   aiStreamCancel(requestId: string): Promise<void>
   onAiStream(handler: (chunk: AiStreamChunk) => void): () => void
+  /** one proofread-service detect call (POST {baseUrl}/gec/detect): the shell
+   *  main posts it like the docs app's, the renderer never touches the network */
+  proofreadDetect(request: ProofreadDetectRequest): Promise<ProofreadDetectResult>
+  proofreadDetectCancel(requestId: string): Promise<void>
+  /** accept/reject feedback for a proofread suggestion (POST {baseUrl}/gec/feedback) */
+  proofreadFeedback(request: ProofreadFeedbackRequest): Promise<ProofreadFeedbackResult>
 }

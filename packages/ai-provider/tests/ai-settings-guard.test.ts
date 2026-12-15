@@ -60,19 +60,47 @@ describe('sanitizeAiSettings', () => {
     // let the resolver re-inject the default service
     expect(out!.proofread).toEqual({ baseUrl: '', token: '' })
   })
-it('keeps a well-formed proofread block and drops an unusable URL', () => {
+  it('keeps a well-formed proofread block and drops an unusable URL', () => {
     const kept = sanitizeAiSettings({
       ...baseSettings(),
       proofread: { baseUrl: 'https://proof.example.com/', token: '  lf_0123456789abcdef  ' },
     })
     // normalizeBaseUrl keeps the trailing slash; the token is trimmed
-    expect(kept!.proofread).toEqual({ baseUrl: 'https://proof.example.com/', token: 'lf_0123456789abcdef' })
+    expect(kept!.proofread).toEqual({
+      baseUrl: 'https://proof.example.com/',
+      token: 'lf_0123456789abcdef',
+    })
     const dropped = sanitizeAiSettings({
       ...baseSettings(),
       proofread: { baseUrl: 'javascript:alert(1)', token: 'lf-x' },
     })
     expect(dropped!.proofread).toBeUndefined()
     expect(dropped!.provider).toBe('openai')
+  })
+
+  it('keeps a pdfParse block: enum backend + mineru baseUrl through the URL gate', () => {
+    const kept = sanitizeAiSettings({
+      ...baseSettings(),
+      pdfParse: {
+        backend: 'mineru',
+        mineru: { baseUrl: 'http://127.0.0.1:8720/', token: '  mu_secret  ' },
+      },
+    })
+    expect(kept!.pdfParse).toEqual({
+      backend: 'mineru',
+      mineru: { baseUrl: 'http://127.0.0.1:8720/', token: 'mu_secret' },
+    })
+    // an unknown backend value degrades to local; no mineru block stays absent
+    const local = sanitizeAiSettings({ ...baseSettings(), pdfParse: { backend: 'whatever' } })
+    expect(local!.pdfParse).toEqual({ backend: 'local' })
+    // a junk pdfParse block drops the mineru URL but keeps the enum field
+    const junk = sanitizeAiSettings({
+      ...baseSettings(),
+      pdfParse: { backend: 'mineru', mineru: { baseUrl: 42, token: 't' } },
+    })
+    expect(junk!.pdfParse).toEqual({ backend: 'mineru' })
+    // absent stays absent (= local default)
+    expect(sanitizeAiSettings(baseSettings())!.pdfParse).toBeUndefined()
   })
 
   it('rejects payloads that are not the right shape at all', () => {

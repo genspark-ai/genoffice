@@ -5274,6 +5274,8 @@ button {
   display: flex;
   flex: 1;
   min-height: 0;
+  /* the proofread dock anchors to this frame */
+  position: relative;
 }
 
 .app-content {
@@ -5546,4 +5548,129 @@ button {
   background: var(--surface);
   color: var(--danger);
   font-size: 12px;
+}
+
+/* ── AI proofread review dock (phase one: progress + suggestion list) ── */
+.pdf-proofread-dock {
+  position: absolute;
+  top: 48px;
+  right: 16px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  width: 320px;
+  max-height: 70vh;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: var(--pdf-shadow-toast);
+  overflow: hidden;
+}
+
+.pdf-proofread-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.pdf-proofread-title {
+  font-weight: 600;
+  font-size: 13px;
+  flex: 1;
+}
+
+.pdf-proofread-progress {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.pdf-proofread-close {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.pdf-proofread-close:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.pdf-proofread-bar {
+  height: 3px;
+  background: var(--active-bg);
+}
+
+.pdf-proofread-bar-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 160ms ease;
+}
+
+.pdf-proofread-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+}
+
+.pdf-proofread-row {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.pdf-proofread-row:hover {
+  background: var(--hover);
+}
+
+.pdf-proofread-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+
+.pdf-proofread-badge {
+  font-size: 11px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.pdf-proofread-page {
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+.pdf-proofread-row-body del {
+  color: var(--danger);
+  text-decoration: line-through;
+}
+
+.pdf-proofread-row-body ins {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+}
+
+.pdf-proofread-empty {
+  padding: 12px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  text-align: center;
 }

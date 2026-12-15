@@ -1,0 +1,21 @@
+{
+  "name": "@onedesk/proofread-core",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "description": "proofread pass pure helpers (byte→UTF-16 span mapping, minimal-diff landing, language hints, error-type buckets, feedback matching) + the gec/detect wire types, Electron- and editor-free so docs and pdf share one implementation",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  }
+}

@@ -21,6 +21,8 @@
     "@onedesk/electron-utils": "*",
     "@onedesk/font-metrics": "*",
     "@onedesk/i18n": "*",
+    "@onedesk/pdf-parse": "*",
+    "@onedesk/proofread-core": "*",
     "@onedesk/ui": "*",
     "@types/node-forge": "^1.3.14",
     "@types/react": "^19.2.14",

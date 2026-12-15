@@ -1462,7 +1462,121 @@ function AiModelPane({ t }: { t: TFunc }) {
           />
         </div>
       </div>
-  </>
+
+      {/* third card: the PDF parse backend for the proofread chain. The
+          baseUrl+token pair follows the proofread card's pattern; the MinerU
+          adapter itself lands in phase two — until then mineru falls back to
+          the local parse inside @onedesk/pdf-parse. */}
+      <div className="set-config-block">
+        <div className="set-config-head">
+          <div className="set-field-stack">
+            <div className="set-field-label">{t('setPdfParseTitle')}</div>
+            <div className="set-field-desc">{t('setPdfParseDesc')}</div>
+          </div>
+        </div>
+        <div className="set-field">
+          <div className="set-field-text">
+            <div className="set-field-stack">
+              <div className="set-field-label">{t('setPdfParseBackend')}</div>
+            </div>
+          </div>
+          <div className="set-pane-actions">
+            <button
+              className={`set-btn${(settings.pdfParse?.backend ?? 'local') === 'local' ? ' primary' : ''}`}
+              aria-pressed={(settings.pdfParse?.backend ?? 'local') === 'local'}
+              onClick={() => {
+                setSettings({
+                  ...settings,
+                  pdfParse: { ...(settings.pdfParse ?? {}), backend: 'local' },
+                })
+                touch()
+              }}
+            >
+              {t('setPdfParseBackendLocal')}
+            </button>
+            <button
+              className={`set-btn${settings.pdfParse?.backend === 'mineru' ? ' primary' : ''}`}
+              aria-pressed={settings.pdfParse?.backend === 'mineru'}
+              onClick={() => {
+                setSettings({
+                  ...settings,
+                  pdfParse: { ...(settings.pdfParse ?? {}), backend: 'mineru' },
+                })
+                touch()
+              }}
+            >
+              {t('setPdfParseBackendMineru')}
+            </button>
+          </div>
+        </div>
+        {settings.pdfParse?.backend === 'mineru' && (
+          <>
+            <div className="set-field">
+              <div className="set-field-text">
+                <div className="set-field-stack">
+                  <label className="set-field-label" htmlFor="set-pdf-parse-mineru-url">
+                    {t('setPdfParseMineruUrl')}
+                  </label>
+                </div>
+              </div>
+              <input
+                id="set-pdf-parse-mineru-url"
+                className="set-input"
+                type="text"
+                value={settings.pdfParse?.mineru?.baseUrl ?? ''}
+                placeholder="http://127.0.0.1:8720"
+                spellCheck={false}
+                autoComplete="off"
+                onChange={(e) => {
+                  setSettings({
+                    ...settings,
+                    pdfParse: {
+                      ...(settings.pdfParse ?? { backend: 'mineru' }),
+                      mineru: {
+                        baseUrl: e.target.value.trim(),
+                        token: settings.pdfParse?.mineru?.token ?? '',
+                      },
+                    },
+                  })
+                  touch()
+                }}
+              />
+            </div>
+            <div className="set-field">
+              <div className="set-field-text">
+                <div className="set-field-stack">
+                  <label className="set-field-label" htmlFor="set-pdf-parse-mineru-token">
+                    {t('setPdfParseMineruToken')}
+                  </label>
+                </div>
+              </div>
+              <input
+                id="set-pdf-parse-mineru-token"
+                className="set-input"
+                type="password"
+                value={settings.pdfParse?.mineru?.token ?? ''}
+                placeholder="lf_…"
+                spellCheck={false}
+                autoComplete="off"
+                onChange={(e) => {
+                  setSettings({
+                    ...settings,
+                    pdfParse: {
+                      ...(settings.pdfParse ?? { backend: 'mineru' }),
+                      mineru: {
+                        baseUrl: settings.pdfParse?.mineru?.baseUrl ?? '',
+                        token: e.target.value.trim(),
+                      },
+                    },
+                  })
+                  touch()
+                }}
+              />
+            </div>
+          </>
+        )}
+      </div>
+    </>
   )
 }
 
@@ -2421,26 +2535,30 @@ export function SettingsModal({
               </button>
             ))}
             {SHOW_ACCOUNT_SECTION && (
-              <button type="button" className="set-nav-account" onClick={() => setSection('account')}>
-              <span className="set-nav-avatar" aria-hidden="true">
-                {loggedIn ? (
-                  (authorName.value || authorName.fallback || email || '?')
-                    .slice(0, 1)
-                    .toUpperCase()
-                ) : (
-                  <PersonIcon className="set-nav-avatar-person" />
-                )}
-              </span>
-              <span className="set-nav-account-text">
-                <span className="set-nav-account-name">
-                  {loggedIn
-                    ? authorName.value || authorName.fallback || t('setSecAccount')
-                    : loginWaiting
-                      ? t('waitingShort')
-                      : t('login')}
+              <button
+                type="button"
+                className="set-nav-account"
+                onClick={() => setSection('account')}
+              >
+                <span className="set-nav-avatar" aria-hidden="true">
+                  {loggedIn ? (
+                    (authorName.value || authorName.fallback || email || '?')
+                      .slice(0, 1)
+                      .toUpperCase()
+                  ) : (
+                    <PersonIcon className="set-nav-avatar-person" />
+                  )}
                 </span>
-                {loggedIn && <span className="set-nav-account-email">{email}</span>}
-              </span>
+                <span className="set-nav-account-text">
+                  <span className="set-nav-account-name">
+                    {loggedIn
+                      ? authorName.value || authorName.fallback || t('setSecAccount')
+                      : loginWaiting
+                        ? t('waitingShort')
+                        : t('login')}
+                  </span>
+                  {loggedIn && <span className="set-nav-account-email">{email}</span>}
+                </span>
               </button>
             )}
           </nav>

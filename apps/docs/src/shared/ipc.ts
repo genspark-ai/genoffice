@@ -228,54 +228,21 @@ export type {
 } from '@onedesk/ai-provider'
 export { AI_PROVIDERS } from '@onedesk/ai-provider/browser'
 
-/** one proofread-service detect call: the renderer never touches the network
- *  itself (CORS/CSP) — the main process posts to {baseUrl}/gec/detect. */
-export interface ProofreadDetectRequest {
-  requestId: string
-  baseUrl: string
-  token: string
-  /** BCP47-ish service lang code ('zh', 'en', 'ja') */
-  lang: string
-  text: string
-  /** detection level: 1 rules+decision, 2 adds the LLM deep-check (deep scan); omitted = server default */
-  level?: number
-  /** unconditional LLM recheck pass over the whole text (AI recheck) */
-  forceLlm?: boolean
-}
-
-export interface ProofreadDetectResult {
-  ok: boolean
-  /** HTTP status; 0 when the request never completed (abort or network error) */
-  status: number
-  /** raw service `errors` array on success — spans are BYTE offsets into `text` */
-  errors?: unknown[]
-  /** service `{error}` message or a short local description on failure */
-  error?: string
-}
-
-/** one accept/reject feedback report for a landed proofread revision: the
- *  renderer never touches the network itself — the main process posts to
- *  {baseUrl}/gec/feedback with the same access token as detect. */
-export interface ProofreadFeedbackRequest {
-  baseUrl: string
-  token: string
-  /** BCP47-ish service lang code ('zh', 'en', 'ja') */
-  lang: string
-  /** the detect response's raw error object for this revision, verbatim */
-  error: unknown
-  /** accept → 'adopt', reject → 'reject' */
-  action: 'adopt' | 'reject'
-  /** full paragraph text the error was detected in (service src_text) */
-  srcText?: string
-}
-
-export interface ProofreadFeedbackResult {
-  ok: boolean
-  /** HTTP status; 0 when the request never completed (abort or network error) */
-  status: number
-  /** service `{error}` message or a short local description on failure */
-  error?: string
-}
+// The gec/detect wire types live in @onedesk/proofread-core so the pdf app
+// shares one contract; re-exported here for the existing import sites
+// (docs-main handlers and the preload bridge keep importing from shared/ipc).
+import type {
+  ProofreadDetectRequest,
+  ProofreadDetectResult,
+  ProofreadFeedbackRequest,
+  ProofreadFeedbackResult,
+} from '@onedesk/proofread-core'
+export type {
+  ProofreadDetectRequest,
+  ProofreadDetectResult,
+  ProofreadFeedbackRequest,
+  ProofreadFeedbackResult,
+} from '@onedesk/proofread-core'
 
 // ---- agent protocol: canonical types live in @onedesk/agent-core ----
 
@@ -753,7 +720,11 @@ export interface DesktopApi {
   /** show a document made here (a comparison result, or an AI-review pro-mode
    *  copy) in a new tab, untitled and unsaved; `proofread` turns it into a copy;
    *  `collate` opens a collate result straight into the side-by-side view */
-  openResultTab(data: Uint8Array, proofread?: ProofreadCopyPayload, collate?: boolean): Promise<void>
+  openResultTab(
+    data: Uint8Array,
+    proofread?: ProofreadCopyPayload,
+    collate?: boolean,
+  ): Promise<void>
   /** flow P06: land a pro-mode proofread copy on disk next to sourcePath under a
    *  bumped version name (`name_v2.docx`, `name_v3.docx`, …); null when there is no
    *  original file or the copy could not be written */
