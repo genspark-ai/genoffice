@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildCtxItems } from '../src/renderer/context-menu-items'
 import * as styleActions from '../src/renderer/style-actions'
+import * as tableActions from '../src/renderer/table-actions'
 import * as insertActions from '../src/renderer/insert-actions'
 import { restoreEditSelection } from '../src/renderer/TextEditOverlay'
 import { flushActiveEdit } from '../src/renderer/active-edit'
@@ -16,7 +17,10 @@ vi.mock('../src/renderer/show-actions', () => ({}))
 vi.mock('../src/renderer/arrange-actions', () => ({ lockTargets: vi.fn(() => []) }))
 vi.mock('../src/renderer/insert-actions', () => ({ openLinkDialog: vi.fn() }))
 vi.mock('../src/renderer/picture-edit-actions', () => ({}))
-vi.mock('../src/renderer/table-actions', () => ({}))
+vi.mock('../src/renderer/table-actions', () => ({
+  insertAtTarget: vi.fn(),
+  deleteAtTarget: vi.fn(),
+}))
 vi.mock('../src/renderer/style-actions', () => ({
   onFormat: vi.fn(),
   onParagraphFormat: vi.fn(),
@@ -147,6 +151,28 @@ describe('text edit context menu', () => {
     expect(item).toBeTruthy()
     item?.onClick?.()
     expect(openFormat).toHaveBeenCalled()
+  })
+
+  it.each([
+    ['ribbonInsert', 'appCtxInsertColsLeft', 'insertAtTarget', 'left'],
+    ['ribbonInsert', 'appCtxInsertColsRight', 'insertAtTarget', 'right'],
+    ['ribbonInsert', 'appCtxInsertRowsAbove', 'insertAtTarget', 'above'],
+    ['ribbonInsert', 'appCtxInsertRowsBelow', 'insertAtTarget', 'below'],
+    ['appCtxDelete', 'ribbonTblDeleteCols', 'deleteAtTarget', 'col'],
+    ['appCtxDelete', 'ribbonTblDeleteRows', 'deleteAtTarget', 'row'],
+  ] as const)('commits the edited cell before %s > %s', async (menu, item, action, side) => {
+    const ctx = {
+      ...makeTextCtx(true),
+      editing: null,
+      editingCell: { sourceId: 'tbl', row: 2, col: 3 },
+    }
+    const command = find(ctx, menu)?.sub?.find((entry) => entry?.label === t(item))
+    command?.onClick?.()
+    expect(restoreEditSelection).toHaveBeenCalled()
+    expect(flushActiveEdit).toHaveBeenCalledWith(ctx)
+    expect(tableActions[action]).not.toHaveBeenCalled()
+    await Promise.resolve()
+    expect(tableActions[action]).toHaveBeenCalledWith(ctx, side)
   })
 
   it('a cell edit drops bullets/numbering (no cell-scoped path) but keeps selection commands', () => {
