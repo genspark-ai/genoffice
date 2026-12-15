@@ -3301,19 +3301,31 @@ export const DocTable = Node.create({
     return ['table', attrs, ['colgroup', {}], ['tbody', 0]]
   },
   addNodeView() {
-    return ({ node }) => {
+    return ({ node, decorations }) => {
       let current = node
-      const { dom, contentDOM } = DOMSerializer.renderSpec(document, node.type.spec.toDOM!(node))
+      const measured = (table: typeof node, outer: typeof decorations) => {
+        const grid = outer.find((decoration) => decoration.spec.measuredTableGrid)?.spec
+          .measuredTableGrid
+        return grid
+          ? table.type.create({ ...table.attrs, ...grid }, table.content, table.marks)
+          : table
+      }
+      let rendered = measured(node, decorations)
+      const { dom, contentDOM } = DOMSerializer.renderSpec(
+        document,
+        node.type.spec.toDOM!(rendered),
+      )
       const table = dom as HTMLElement
       return {
         dom,
         contentDOM,
-        update: (next) => {
-          if (!next.sameMarkup(current)) {
-            if (!onlyTableSizeChanged(current, next)) return false
+        update: (next, outer) => {
+          if (!next.sameMarkup(current) && !onlyTableSizeChanged(current, next)) return false
+          const displayed = measured(next, outer)
+          if (!displayed.sameMarkup(rendered)) {
             const spec = next.type.spec.toDOM!
-            const previous = DOMSerializer.renderSpec(document, spec(current)).dom as HTMLElement
-            const updated = DOMSerializer.renderSpec(document, spec(next)).dom as HTMLElement
+            const previous = DOMSerializer.renderSpec(document, spec(rendered)).dom as HTMLElement
+            const updated = DOMSerializer.renderSpec(document, spec(displayed)).dom as HTMLElement
             for (const name of previous.classList)
               if (!updated.classList.contains(name)) table.classList.remove(name)
             for (const name of updated.classList)
@@ -3348,6 +3360,7 @@ export const DocTable = Node.create({
             else table.removeAttribute('data-table-grid')
           }
           current = next
+          rendered = displayed
           return true
         },
         // Pagination and surface styling annotate the painted table and its grid.

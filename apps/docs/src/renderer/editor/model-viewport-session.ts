@@ -72,6 +72,7 @@ type Layout = Awaited<ReturnType<typeof paginateModelDocument>> &
   Pick<WireLayout, 'keyboardBoundaries'>
 type Publication = {
   partial: boolean
+  atomicGrid?: boolean
   layout: Layout
   pages: ModelViewportPage[]
   lineNumbers?: ReturnType<typeof modelViewportLineNumbers>
@@ -713,6 +714,24 @@ export function startModelViewport(
         }
         const { scale, visible } = viewportWindow(current)
         if (scale <= 0) break
+        const demand = preparation ? [preparation.index] : visible
+        const pagePublication = publication
+        // Every visible fragment of the grid must switch widths and row clips
+        // together. Collect their packets before updating any mounted page.
+        const gridBodies = current.atomicGrid
+          ? new Map<number, Awaited<ReturnType<Publication['readPage']>>>()
+          : undefined
+        if (gridBodies) {
+          for (const i of demand) {
+            if (
+              mounts.get(i)?.publication !== pagePublication &&
+              !current.layout.cuts[current.pages[i].cutIndex].blank
+            )
+              gridBodies.set(i, await current.readPage(i))
+            if (disposed || canvasParked() || current !== result || current.signal.aborted) break
+          }
+          if (disposed || canvasParked() || current !== result || current.signal.aborted) continue
+        }
         const adjacent = neighboringPages(current, visible)
         const resident = new Set([...visible, ...adjacent])
         for (const [i, mount] of mounts) {
@@ -730,7 +749,6 @@ export function startModelViewport(
           mounts.delete(i)
           if (active === i) active = undefined
         }
-        const demand = preparation ? [preparation.index] : visible
         for (const i of demand) {
           const page = current.pages[i]
           const mount = mounts.get(i) ?? createMount(i, !visible.has(i))
@@ -747,7 +765,6 @@ export function startModelViewport(
             }
             continue
           }
-          const pagePublication = publication
           Object.assign(mount.root.style, {
             top: `${page.top}px`,
             left: `${page.left}px`,
@@ -770,7 +787,7 @@ export function startModelViewport(
             mount.publication = publication
             continue
           }
-          const body = await current.readPage(i)
+          const body = gridBodies?.get(i) ?? (await current.readPage(i))
           if (
             disposed ||
             canvasParked() ||
@@ -1093,6 +1110,7 @@ export function startModelViewport(
         publication++
         const published: Publication = {
           partial,
+          atomicGrid: !!grid,
           layout,
           pages,
           lineNumbers: modelViewportLineNumbers(layout, pages, settings, options.mirrorMargins),
@@ -1139,7 +1157,7 @@ export function startModelViewport(
         }
         options.onPages?.(pages)
         if (!partial) options.onLayout(layout, pages)
-        if (preserveEnd || navigation?.document === snapshot.state.doc) {
+        if (grid || preserveEnd || navigation?.document === snapshot.state.doc) {
           // The requested page already has geometry. Begin reading it before
           // the next animation frame, while ordinary paints remain coalesced.
           pending = true

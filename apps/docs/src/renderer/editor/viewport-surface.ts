@@ -49,6 +49,7 @@ import {
 } from './viewport-editing'
 import type { LayoutBox } from './viewport-fragments'
 import type { ViewportContent } from './viewport-layout'
+import { measuredTableGrid } from './table-sizing'
 
 export interface ViewportPacket {
   revision: number
@@ -164,7 +165,9 @@ function placementDecorations(
             (continuation ? ';text-indent:0 !important' : '') +
             (block.hidden ? ';visibility:hidden !important;pointer-events:none !important' : ''),
         },
-        { viewportBlock: true },
+        node.type.spec.tableRole === 'table'
+          ? { viewportBlock: true, measuredTableGrid: measuredTableGrid(node) }
+          : { viewportBlock: true },
       ),
     )
     for (const picture of block.pictures ?? []) {
@@ -1284,6 +1287,7 @@ export function createViewportSurface(
     const stamp = { revision: packet.revision, publication: packet.publication }
     if (
       current?.source === source.state &&
+      current.stamp.revision === packet.revision &&
       view?.editable === (options.editable?.(source.state) ?? true) &&
       !content.model &&
       samePlacements(current.content, content)

@@ -264,6 +264,11 @@ const tableGridFields = new Set([
   'tblAutoFit',
   'tblAutoFitEdited',
 ])
+
+/** Measured columns travel with the viewport's placement decoration. */
+export function measuredTableGrid(node: PmNode): Record<string, unknown> {
+  return Object.fromEntries(Array.from(tableGridFields, (field) => [field, node.attrs[field]]))
+}
 const cellGridFields = new Set(['colwidth'])
 const rowHeightFields = new Set(['heightTwips', 'heightRule'])
 
