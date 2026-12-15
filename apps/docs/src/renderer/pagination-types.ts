@@ -564,18 +564,19 @@ export interface SliceOutputs {
   lineRequests?: Set<BlockBox>
   /** the slicing before parity blanks were inserted (what a resumed pass builds on) */
   preParity?: PageSlice[]
-  /** A fresh section page reached before processing the first source block. */
-  sectionStarts?: SectionPageStart[]
-  stoppedAtSection?: SectionPageStart
+  /** A fresh page reached before placing its first complete source block. */
+  restartPoints?: PageRestart[]
+  stoppedAtSection?: PageRestart
   reusedPages?: number
   reusedPrefixPages?: number
 }
 
-export interface SectionPageStart {
+export interface PageRestart {
   block: number
   page: number
   number: number
   top: number
+  firstOfSection: boolean
 }
 
 export interface ColWrapTable {

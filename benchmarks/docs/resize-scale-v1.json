@@ -22,6 +22,12 @@
       "targetRows": 25,
       "addedBodyParagraphs": 7200
     },
+    "single-section": {
+      "sha256": "0c440debb0b4af14a94bbab39b9fddad150dc9617dfc759e211b9cb2eb8adcae",
+      "bodyTextSha256": "760af80b0ebd73cbd93bb3efb1c3087adc414e92e6eeb84d64164f57f81c162b",
+      "targetRows": 25,
+      "addedBodyParagraphs": 7200
+    },
     "rows": {
       "sha256": "b7b88e3fba3ced078d5633f93fb1a2acc7e2e659d0bb7344a552078b6af5ef13",
       "bodyTextSha256": "f74847d0cd2ed420721a06853f6819028ef93c7a4b6b3c419a488012ae7913f3",

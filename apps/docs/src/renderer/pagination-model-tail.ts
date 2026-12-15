@@ -9,7 +9,7 @@ import type {
   BlockBox,
   PageSlice,
   SectionGeom,
-  SectionPageStart,
+  PageRestart,
   SliceOutputs,
 } from './pagination-types'
 
@@ -49,9 +49,9 @@ export function markGridPublication(
   })
 }
 
-/** A forced section turn resets page allocation before the first source block.
- * Solve between two such turns and keep the previously settled outer pages. */
-export function retainSections(
+/** Start at a settled page whose first block can be placed independently.
+ * A forced section turn can also establish where the old tail resumes. */
+export function retainPages(
   flow: MeasuredModelFlow,
   old: CompletedFlow,
   geoms: SectionGeom[],
@@ -62,17 +62,21 @@ export function retainSections(
   if (flow.floats.length || old.floats.length || old.blocks.length !== flow.blocks.length) return
   const slices = old.out.preParity
   if (!slices) return
-  let begin: SectionPageStart | undefined
-  let end: SectionPageStart | undefined
-  const starts = old.out.sectionStarts ?? []
+  let begin: PageRestart | undefined
+  let end: PageRestart | undefined
+  const starts = old.out.restartPoints ?? []
   for (const entry of starts) {
     const preceding = old.blocks[entry.block - 1]
-    const pos = flow.blocks[entry.block]?.sourcePos
+    const block = flow.blocks[entry.block]
+    const pos = block?.sourcePos
     // A leading empty section can claim a blank page before the first block.
     // Let the solver allocate it with the rest of the prefix.
     if (!preceding || pos === undefined || preceding.top >= entry.top - 0.5) continue
-    if (pos < position) begin = entry
-    else if (pos > position) {
+    if (pos < position) {
+      // A filled table may have shifted the settled pages after it. The fresh
+      // natural flow can only resume at a point with the same flow coordinate.
+      if (entry.firstOfSection || block.top === entry.top) begin = entry
+    } else if (pos > position && entry.firstOfSection) {
       end = entry
       break
     }
@@ -84,7 +88,7 @@ export function retainSections(
   const blocks = flow.blocks
     .slice(context, end ? end.block + 1 : undefined)
     .map((block) => ({ ...block }))
-  if (sections.length) assignSections(blocks, sections)
+  if (sections.length) assignSections(blocks, sections, begin ? old.blocks[context].section : 0)
   let start: SliceResume | undefined
   let retainedPrefix: RetainedPagePrefix | undefined
   if (begin) {
@@ -100,7 +104,13 @@ export function retainSections(
       return
     retainedPrefix = { block: firstBlock, pages, position: first.sourcePos, top: begin.top }
     blocks.shift()
-    start = { y: begin.top, section, firstOfSection: true, continued: false, pageNo: begin.number }
+    start = {
+      y: begin.top,
+      section,
+      firstOfSection: begin.firstOfSection,
+      continued: false,
+      pageNo: begin.number,
+    }
   }
   const totalHeight = end
     ? blocks.reduce(
@@ -130,7 +140,7 @@ export function retainSections(
     range: { start, stopBefore: end && end.block - firstBlock },
     previousCuts: old.cuts,
     prefixFills: selectRowFills(old.rowFills, undefined, prefixPosition ?? 0),
-    matches(next: SectionPageStart | undefined) {
+    matches(next: PageRestart | undefined) {
       return !end || (!!next && (!parityMatters || (next.number - end.number) % 2 === 0))
     },
     join(head: {
@@ -149,10 +159,10 @@ export function retainSections(
         for (const [key, value] of old.paint ?? [])
           if (key < prefixPosition) head.paint.set(key, value)
       }
-      const sectionStarts = starts
+      const restartPoints = starts
         .filter((entry) => begin && entry.block <= begin.block)
         .concat(
-          (head.out.sectionStarts ?? [])
+          (head.out.restartPoints ?? [])
             .filter((entry) => entry !== next)
             .map((entry) => ({
               ...entry,
@@ -167,7 +177,7 @@ export function retainSections(
           rowFills,
           out: {
             ...out,
-            sectionStarts,
+            restartPoints,
             preParity,
             reusedPages: prefixPages,
             reusedPrefixPages: prefixPages,
@@ -193,7 +203,7 @@ export function retainSections(
       const numberReset = geoms.findIndex(
         (geom, i) => i > endSection! && geom.pageNumberStart !== undefined,
       )
-      sectionStarts.push(
+      restartPoints.push(
         ...starts
           .filter((entry) => entry.block >= end.block)
           .map((entry) => ({
@@ -211,7 +221,7 @@ export function retainSections(
         preParity,
         reusedPages: prefixPages + slices.length - end.page,
         reusedPrefixPages: prefixPages,
-        sectionStarts,
+        restartPoints,
       }
       return {
         blocks: beforeTail.concat(

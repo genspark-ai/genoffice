@@ -324,7 +324,7 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
     const {
       lineRequests: _requests,
       preParity: _preParity,
-      sectionStarts: _starts,
+      restartPoints: _starts,
       ...output
     } = out
     const delta = !partial && basePublication !== undefined

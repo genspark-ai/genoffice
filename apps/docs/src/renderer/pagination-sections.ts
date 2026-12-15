@@ -1037,9 +1037,9 @@ export function sameSectionInfos(a: readonly SectionInfo[], b: readonly SectionI
 }
 
 /** Tag each block's owning section by the sections' block ranges (lastBlockIndex); new blocks without docxIndex inherit from the previous block */
-export function assignSections(blocks: BlockBox[], sections: SectionInfo[]): void {
+export function assignSections(blocks: BlockBox[], sections: SectionInfo[], previous = 0): void {
   const ends = sections.map((s) => s.lastBlockIndex)
-  let prev = 0
+  let prev = previous
   for (const block of blocks) {
     let s = prev
     if (block.docxIndex !== undefined) {

@@ -142,12 +142,13 @@ node --test benchmarks/docs/*.test.mjs
 ### Column resize scaling
 
 The scaling protocol repeats the v1 cross-page column resize with the original
-fixture and three pinned fictional derivatives. The long variant appends prose
+fixture and four pinned fictional derivatives. The long variant appends prose
 after the original content. The late variant puts the same fictional prose
-before the measured table in a separate section. The rows variant adds rows
-after the measured cell in the same target table. All preserve the measured
-cell and the pointer gesture. Three pairs per variant use the same production runner. They report
-the time from release to the first animation frame where the target cell has
+before the measured table in a separate section. The single-section variant puts
+the same prose before the table and applies the cover paper throughout. The rows
+variant adds rows after the measured cell in the same target table. All preserve
+the measured cell and the pointer gesture. The same production runner records
+three pairs per variant. It measures the time from release to the first animation frame where the target cell has
 its final horizontal position and width (`tableWidthVisible`), and the time
 until the edited revision settles (`tableResize`). The frame observation starts
 in the trusted release event and checks that the model records the wider grid.
@@ -156,13 +157,13 @@ recomputed, reused, retained prefix and transmitted page counts. Use these count
 the timings to check how much work the additional pages require.
 
 ```sh
-for scale in base long late rows; do
+for scale in base long late single-section rows; do
   npm run bench:docs -- --baseline /path/to/baseline/embedded \
     --candidate /path/to/candidate/embedded --resize-scale "$scale"
 done
 ```
 
-Keep the four summaries together. Compare the resize latency difference
+Keep the five summaries together. Compare the resize latency difference
 between variants within a build, then compare that difference across builds.
 The generated inputs and their hashes are fixed in `resize-scale-v1.json`.
 The standard v1 comparison continues to use the frozen original fixture.

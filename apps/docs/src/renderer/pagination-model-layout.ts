@@ -12,7 +12,7 @@ import {
 } from './pagination-model'
 import { remeasureModelEdit, sameLayoutValue, type ModelLayoutSeed } from './pagination-model-edit'
 import {
-  retainSections,
+  retainPages,
   type RetainedPagePrefix,
   type RetainedPageTail,
 } from './pagination-model-tail'
@@ -159,7 +159,7 @@ export async function paginateModelDocument(
       : undefined
   const range =
     reuse?.gridEdit && previousRowLayout && edit && !source.hasVertical && !settings.endnotes.length
-      ? retainSections(natural, previousRowLayout, settings.geoms, edit.pos, settings.sections)
+      ? retainPages(natural, previousRowLayout, settings.geoms, edit.pos, settings.sections)
       : undefined
   const trialSource = () => (source.paint ? { ...source, paint: new Map(source.paint) } : source)
   const retained =
@@ -207,7 +207,7 @@ async function settleModelFlow(
   partial: boolean,
   onFullRemeasure?: () => void,
   previousRowLayout?: RowFillLayout,
-  range?: ReturnType<typeof retainSections>,
+  range?: ReturnType<typeof retainPages>,
 ) {
   let previousFills: ModelRowFills = source.rowFills ?? new Map()
   if (!range && settings.sections.length) assignSections(flow.blocks, settings.sections)
@@ -223,7 +223,7 @@ async function settleModelFlow(
       settings.bottomOverhang,
     )
     const out: SliceOutputs = {
-      sectionStarts: [],
+      restartPoints: [],
       rowFills: [],
       rowSplits: [],
       floatVShifts: [],

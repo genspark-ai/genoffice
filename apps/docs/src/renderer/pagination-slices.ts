@@ -9,7 +9,7 @@ import type {
   RowCellBox,
   RowSplitRule,
   SectionGeom,
-  SectionPageStart,
+  PageRestart,
   SliceOutputs,
   TableRowBox,
   ColumnLineSplit,
@@ -463,7 +463,7 @@ export function computeSectionedSlicesF2(
   if (out?.floatSplits) out.floatSplits.length = 0
   if (out?.oversizeClips) out.oversizeClips.length = 0
   if (out?.colWrapRequests) out.colWrapRequests.length = 0
-  if (out?.sectionStarts) out.sectionStarts.length = 0
+  if (out?.restartPoints) out.restartPoints.length = 0
   if (out) delete out.stoppedAtSection
   rowSplitOverflows = 0
   const total = Math.max(totalHeight, 0)
@@ -980,6 +980,39 @@ export function computeSectionedSlicesF2(
     }
   }
 
+  const pageRestart = (): PageRestart => ({
+    block: curBi,
+    page: pages.length - 1,
+    number: curPageNo,
+    top: pageStart,
+    firstOfSection: curFirstOfSection,
+  })
+  const advanceWholeParagraph = (y: number, section: number) => {
+    const previousPage = pages.length
+    newColumn(y, section)
+    const block = blocks[curBi]
+    // A whole paragraph at a clean page top can be placed from a fresh cursor.
+    // Cuts inside lines and runs tied to an earlier paragraph cannot resume here.
+    if (
+      out?.restartPoints &&
+      pages.length > previousPage &&
+      colCount === 1 &&
+      curBi > 0 &&
+      !curFirstOfSection &&
+      !pages.at(-1)?.continued &&
+      !runaway &&
+      !curBlockNotes &&
+      chainStart[curBi] === -1 &&
+      y === block.top &&
+      pageStart === y &&
+      !block.breakBefore &&
+      !block.colBreakBefore &&
+      !(block.extraBreaksBefore ?? 0) &&
+      fits(block.height - (block.spaceAfterPx ?? 0) - (block.lineLeadPx ?? 0))
+    )
+      out.restartPoints.push(pageRestart())
+  }
+
   // ── Main loop ───────────────────────────────────────────────────────────────
   for (let bi = 0; bi < blocks.length; bi++) {
     const block = blocks[bi]
@@ -1018,14 +1051,9 @@ export function computeSectionedSlicesF2(
           !runaway &&
           !blocks[bi - 1]?.keepNext
         startPage(breakY(block.top), bSection)
-        if (out?.sectionStarts && clean && curFirstOfSection && pageStart === block.top) {
-          const start: SectionPageStart = {
-            block: bi,
-            page: pages.length - 1,
-            number: curPageNo,
-            top: pageStart,
-          }
-          out.sectionStarts.push(start)
+        if (out?.restartPoints && clean && curFirstOfSection && pageStart === block.top) {
+          const start = pageRestart()
+          out.restartPoints.push(start)
           if (stopBefore === bi) {
             out.stoppedAtSection = start
             break
@@ -1832,6 +1860,7 @@ export function computeSectionedSlicesF2(
       colCount > 1 && geomOf(curSection).colWidths === undefined
         ? () => Math.min(capColH(), freshColH())
         : undefined,
+      out?.restartPoints && block.fixedWidthPx === undefined ? advanceWholeParagraph : undefined,
     )
     queueBreakAfter(block)
     if (block.colBreakAfter) pendingColBreak = true
@@ -2562,6 +2591,7 @@ function _placeParaBlock(
   /** live capacity of the column a whole push would land in, when line cuts must
    *  be avoided (equal-width multi-column seams: the painter has no cut realization) */
   noCutColH?: () => number,
+  wholeBlockAdvance?: (y: number, section: number) => void,
 ) {
   if (
     block.innerBreaks?.length &&
@@ -2591,12 +2621,12 @@ function _placeParaBlock(
   // opens a page by a natural break (Word probe 2026-10-22): the page window
   // starts below it and it costs no capacity
   const pad = block.padBeforePx ?? 0
-  const newPagePastPad = (): void => {
-    newPage(block.top + pad, curSection)
+  const newPagePastPad = (advance = newPage): void => {
+    advance(block.top + pad, curSection)
     place(-pad)
   }
   const pushWhole = (): void => {
-    if (!pageEmpty()) newPagePastPad()
+    if (!pageEmpty()) newPagePastPad(wholeBlockAdvance)
     place(totalH)
   }
 

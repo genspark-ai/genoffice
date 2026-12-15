@@ -34,19 +34,23 @@ def fixture(variant):
         table = next(t for t in children(body, "w:tbl") if MARKER in t.toxml())
         rows = children(table, "w:tr")
         assert len(rows) == SPEC["base"]["targetRows"]
-        if variant in ("long", "late"):
+        if variant in ("long", "late", "single-section"):
             section, = children(body, "w:sectPr")
             before = section
-            if variant == "late":
+            if variant in ("late", "single-section"):
                 before = children(body, "w:p")[1]
-                # Keep the first-visible anchor and the original table. The
-                # inserted section has the same paper as the original cover.
-                boundary = next(
-                    p for p in children(body, "w:p") if p.getElementsByTagName("w:sectPr")
-                ).cloneNode(deep=True)
-                assert not boundary.getElementsByTagName("w:t")
-                body.insertBefore(boundary, before)
-                before = boundary
+                breaks = [node for node in doc.getElementsByTagName("w:sectPr") if node is not section]
+                if variant == "late":
+                    # Keep the original cover and table in the same paper geometry.
+                    boundary = breaks[0].parentNode.parentNode.cloneNode(deep=True)
+                    assert not boundary.getElementsByTagName("w:t")
+                    body.insertBefore(boundary, before)
+                    before = boundary
+                else:
+                    # Apply the cover paper throughout, preserving every body paragraph.
+                    body.replaceChild(breaks[0].cloneNode(deep=True), section)
+                    for node in breaks:
+                        node.parentNode.removeChild(node)
             for i in range(SPEC[variant]["addedBodyParagraphs"]):
                 paragraph = doc.createElement("w:p")
                 run = doc.createElement("w:r")
