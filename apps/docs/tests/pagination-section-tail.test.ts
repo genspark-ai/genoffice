@@ -89,3 +89,42 @@ it.each([0, 300, 998])(
     expect(parityTail.matches({ ...start, number: start.number + 1 })).toBe(false)
   },
 )
+
+it('keeps the leading blank section when its first body block has no preceding context', () => {
+  const geoms: SectionGeom[] = [
+    { contentHeight: 100, forceBreak: false },
+    { contentHeight: 100, forceBreak: true, startType: 'nextPage' },
+    { contentHeight: 100, forceBreak: true, startType: 'nextPage' },
+  ]
+  function withBlankSection(height: number) {
+    const input = flow(height, 300)
+    for (const block of input.blocks) if (block.section === 0) block.section = 1
+    return input
+  }
+  const initial = withBlankSection(35)
+  const out: SliceOutputs = { sectionStarts: [] }
+  out.preParity = computeSectionedSlicesF2(initial.blocks, geoms, initial.totalHeight, out)
+  expect(out.sectionStarts?.map((start) => start.block)).toEqual([0, 500])
+  const old = {
+    ...initial,
+    out,
+    rowFills: new Map(),
+    cuts: buildPageCuts(initial.blocks, out.preParity, geoms, []),
+  }
+  const edited = withBlankSection(135)
+  const reuse = retainSections(edited, old, geoms, edited.blocks[300].sourcePos!)!
+  expect(reuse.range.start).toBeUndefined()
+  const changed: SliceOutputs = { sectionStarts: [] }
+  changed.preParity = computeSectionedSlicesF2(
+    reuse.flow.blocks,
+    geoms,
+    reuse.flow.totalHeight,
+    changed,
+    reuse.range.start,
+    reuse.range.stopBefore,
+  )
+  const cold = computeSectionedSlicesF2(edited.blocks, geoms, edited.totalHeight)
+  expect(reuse.join({ ...reuse.flow, out: changed, rowFills: new Map() }).slices).toEqual(
+    insertParityBlanks(cold, geoms),
+  )
+})

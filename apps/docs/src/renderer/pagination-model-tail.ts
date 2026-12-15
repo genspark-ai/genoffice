@@ -66,8 +66,11 @@ export function retainSections(
   let end: SectionPageStart | undefined
   const starts = old.out.sectionStarts ?? []
   for (const entry of starts) {
+    const preceding = old.blocks[entry.block - 1]
     const pos = flow.blocks[entry.block]?.sourcePos
-    if (pos === undefined || old.blocks[entry.block - 1].top >= entry.top - 0.5) continue
+    // A leading empty section can claim a blank page before the first block.
+    // Let the solver allocate it with the rest of the prefix.
+    if (!preceding || pos === undefined || preceding.top >= entry.top - 0.5) continue
     if (pos < position) begin = entry
     else if (pos > position) {
       end = entry
