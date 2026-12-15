@@ -1,11 +1,13 @@
-import { LocaleType } from '@univerjs/core'
+import { LocaleService, LocaleType } from '@univerjs/core'
 import { describe, expect, it } from 'vitest'
 
 import {
+  applyUniverLocale,
   insertRowsBelowLocale,
   numberAsTextAlertLocale,
   univerLocaleFor,
 } from '../src/renderer/univer-locales'
+import type { UniverRuntime } from '../src/renderer/univer-state'
 
 describe('univerLocaleFor', () => {
   it('maps every app language Univer has packs for', () => {
@@ -100,5 +102,42 @@ describe('insertRowsBelowLocale', () => {
     >
     const patched = insertRowsBelowLocale(core)
     expect(patched['sheets-ui']).toBe(core['sheets-ui'])
+  })
+})
+
+describe('applyUniverLocale', () => {
+  it('loads Korean weighted-average help and keeps the other formula help', async () => {
+    const locale = new LocaleService()
+    const runtime = {
+      univer: { __getInjector: () => ({ get: () => locale }) },
+    } as unknown as UniverRuntime
+    const help = 'sheets-formula.functionList.AVERAGE_WEIGHTED'
+    const otherHelp = 'sheets-formula.functionList.AVERAGEA.description'
+    const koreanPack = (await import('@univerjs/preset-sheets-core/locales/ko-KR')).default
+    const chinesePack = (await import('@univerjs/preset-sheets-core/locales/zh-CN')).default
+    const originalKorean = new LocaleService()
+    originalKorean.load({ [LocaleType.KO_KR]: koreanPack })
+    originalKorean.setLocale(LocaleType.KO_KR)
+
+    await applyUniverLocale(runtime, 'ko')
+
+    expect(locale.t(`${help}.description`)).toMatch(/가중평균/)
+    for (const name of ['values', 'weights', 'additionalValues', 'additionalWeights']) {
+      const detail = locale.t(`${help}.functionParameter.${name}.detail`)
+      expect(detail).toMatch(/\p{Script=Hangul}/u)
+      expect(detail).not.toMatch(/\p{Script=Han}/u)
+      expect(locale.t(`${help}.functionParameter.${name}.name`)).toBe(
+        originalKorean.t(`${help}.functionParameter.${name}.name`),
+      )
+    }
+    expect(locale.t(otherHelp)).toBe(originalKorean.t(otherHelp))
+
+    await applyUniverLocale(runtime, 'zh')
+    const originalChinese = new LocaleService()
+    originalChinese.load({ [LocaleType.ZH_CN]: chinesePack })
+    originalChinese.setLocale(LocaleType.ZH_CN)
+    expect(locale.t(`${help}.functionParameter.values.detail`)).toBe(
+      originalChinese.t(`${help}.functionParameter.values.detail`),
+    )
   })
 })

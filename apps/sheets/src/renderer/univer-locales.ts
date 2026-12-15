@@ -10,6 +10,7 @@ import { LocaleService, LocaleType, mergeLocales, type ILocales } from '@univerj
 import type { Lang } from '@genoffice/i18n'
 
 import { translateFor } from './i18n/locale'
+import { weightedAverageHelpKo } from './i18n/univer-ko'
 import type { UniverRuntime } from './univer-state'
 
 type LocalePack = Record<string, unknown>
@@ -311,6 +312,18 @@ export async function applyUniverLocale(runtime: UniverRuntime, lang: Lang): Pro
   Object.assign(merged, numberAsTextAlertLocale(merged))
   Object.assign(merged, insertRowsBelowLocale(merged))
   Object.assign(merged, hideFromAiLocale(merged, lang))
+
+  if (lang === 'ko') {
+    // Univer 0.25.1 ships Chinese parameter help in this Korean entry.
+    const formula = merged['sheets-formula'] as LocalePack
+    merged['sheets-formula'] = {
+      ...formula,
+      functionList: {
+        ...(formula.functionList as LocalePack),
+        AVERAGE_WEIGHTED: weightedAverageHelpKo,
+      },
+    }
+  }
   const localeService = runtime.univer.__getInjector().get(LocaleService)
   localeService.load({ [entry.type]: merged } as unknown as ILocales)
   localeService.setLocale(entry.type)
