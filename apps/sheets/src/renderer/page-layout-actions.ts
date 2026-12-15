@@ -27,7 +27,7 @@ import { COLOR_SCHEMES, FONT_SCHEMES, rethemeStyles, THEME_PRESETS } from './the
 import { settleFormulas } from './formula-settle'
 import { startFullLoad } from './full-load'
 import { fitsFullLoad, workbookCellCounts } from './load-budget'
-import { ensureSheetFileState, loadVisibleRange } from './univer-sync'
+import { ensureSheetFileState, loadVisibleRange, runPayloadWrapMeasuresNow } from './univer-sync'
 import {
   layoutSheetPrint,
   PrintError,
@@ -617,6 +617,7 @@ export async function openPrintPreviewHost(
     if (!loaded) return null
   }
   await settleFormulas(ctx.univerRef.current)
+  runPayloadWrapMeasuresNow()
   if (ctx.lazyWorkbookRef.current !== state) return null
   return createPrintPreviewHost(ctx)
 }
@@ -641,6 +642,7 @@ async function activeSheetPrintPayload(
   const state = ctx.lazyWorkbookRef.current
   if (state && !(await loadWorkbookForPrint(ctx, state, messages))) return null
   await settleFormulas(ctx.univerRef.current)
+  runPayloadWrapMeasuresNow()
 
   // The load and the formula pass awaited: take the sheet again, it may have
   // changed meanwhile.
@@ -685,6 +687,7 @@ async function workbookPrintPayload(
 
   ctx.setMessage(messages.preparing)
   await settleFormulas(ctx.univerRef.current)
+  runPayloadWrapMeasuresNow()
 
   const activeId = current.getActiveSheet()?.getSheetId()
   const sheets = current
