@@ -153,15 +153,15 @@ export function* lineSplitPasses(
   totalHeight: number,
   outs: SliceOutputs,
   resume?: PassResume,
-  stopBefore?: number,
+  range?: { start?: SliceResume; stopBefore?: number },
 ): Generator<{ run: BlockBox[]; slices: PageSlice[] }, PageSlice[], boolean> {
   outs.colWrapRequests ??= []
   outs.lineRequests ??= new Set()
   const prefix = resume ? resume.prevSlices.slice(0, resume.page) : []
   const run = resume ? blocks.slice(resume.block) : blocks
-  const seed = resume ? resumeSeed(resume.prevSlices, resume.page, geoms) : undefined
+  const seed = resume ? resumeSeed(resume.prevSlices, resume.page, geoms) : range?.start
   const cut = () =>
-    prefix.concat(computeSectionedSlicesF2(run, geoms, totalHeight, outs, seed, stopBefore))
+    prefix.concat(computeSectionedSlicesF2(run, geoms, totalHeight, outs, seed, range?.stopBefore))
   let slices = cut()
   // re-slicing can surface new candidate blocks (a block pushed to a page top only
   // after an earlier block gained line data) — iterate to a fixed point, bounded.
@@ -534,6 +534,7 @@ export function prepareLineSampling(
   /** Scoped to one fixed-point solve of immutable measured geometry. A genuine
    * one-line paragraph has no split boundaries to attach to its BlockBox. */
   sampledAtCapacity?: Map<BlockBox, number>,
+  startsAtPageBreak = false,
 ) {
   const geomOf = (s: number) => geoms[Math.max(0, Math.min(s, geoms.length - 1))]
   // cut bounds = page bounds + column bounds of multi-column pages (blocks crossing within a column also need line-level splits)
@@ -543,7 +544,7 @@ export function prepareLineSampling(
   // scan visits before the max end drops below it
   const windows: Array<{ start: number; end: number; cap: number }> = []
   ;(slices ?? []).forEach((s, i) => {
-    if (i > 0) breaks.push(s.start)
+    if (i > 0 || startsAtPageBreak) breaks.push(s.start)
     for (const r of s.regions ?? []) {
       for (const c of r.columns) {
         if (c.start > 0.5) breaks.push(c.start)

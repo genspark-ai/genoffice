@@ -34,8 +34,19 @@ def fixture(variant):
         table = next(t for t in children(body, "w:tbl") if MARKER in t.toxml())
         rows = children(table, "w:tr")
         assert len(rows) == SPEC["base"]["targetRows"]
-        if variant == "long":
+        if variant in ("long", "late"):
             section, = children(body, "w:sectPr")
+            before = section
+            if variant == "late":
+                before = children(body, "w:p")[1]
+                # Keep the first-visible anchor and the original table. The
+                # inserted section has the same paper as the original cover.
+                boundary = next(
+                    p for p in children(body, "w:p") if p.getElementsByTagName("w:sectPr")
+                ).cloneNode(deep=True)
+                assert not boundary.getElementsByTagName("w:t")
+                body.insertBefore(boundary, before)
+                before = boundary
             for i in range(SPEC[variant]["addedBodyParagraphs"]):
                 paragraph = doc.createElement("w:p")
                 run = doc.createElement("w:r")
@@ -43,7 +54,7 @@ def fixture(variant):
                 text.appendChild(doc.createTextNode(f"星盐档案 {i + 1:05d}。{FICTION}"))
                 run.appendChild(text)
                 paragraph.appendChild(run)
-                body.insertBefore(paragraph, section)
+                body.insertBefore(paragraph, before)
         else:
             template = rows[-1]
             assert not any(

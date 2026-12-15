@@ -242,6 +242,20 @@ export function connectModelLayout(
       }
       try {
         let layout = data.layout
+        const prefix = data.retainedPrefix
+        if (prefix) {
+          if (received?.publication !== prefix.publication)
+            throw new Error('Missing base publication for retained Docs pages')
+          const old = received.layout
+          layout = {
+            ...layout,
+            blocks: old.blocks.slice(0, prefix.block).concat(layout.blocks),
+            slices: old.slices.slice(0, prefix.pages).concat(layout.slices),
+            cuts: old.cuts.slice(0, prefix.pages).concat(layout.cuts),
+            out: appendTailPatches(layout.out, old.out, prefix.top, 0, true),
+            rowFills: appendTailFills(layout.rowFills, old.rowFills, prefix.position, true),
+          }
+        }
         const tail = data.retainedTail
         if (tail) {
           if (received?.publication !== tail.publication)
@@ -272,11 +286,7 @@ export function connectModelLayout(
         if (!data.partial) {
           received = { publication: data.publication, layout }
           if (current.grid && layout.out)
-            markGridPublication(
-              layout.slices.length,
-              layout.out.reusedPages ?? 0,
-              data.layout.cuts.length,
-            )
+            markGridPublication(layout.slices.length, layout.out, data.layout.cuts.length)
         }
       } catch (error) {
         current.reject(error as Error)

@@ -568,6 +568,7 @@ export interface SliceOutputs {
   sectionStarts?: SectionPageStart[]
   stoppedAtSection?: SectionPageStart
   reusedPages?: number
+  reusedPrefixPages?: number
 }
 
 export interface SectionPageStart {

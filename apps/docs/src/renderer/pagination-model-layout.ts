@@ -11,7 +11,11 @@ import {
   type PreparedModelWindow,
 } from './pagination-model'
 import { remeasureModelEdit, sameLayoutValue, type ModelLayoutSeed } from './pagination-model-edit'
-import { sectionTail, type RetainedPageTail } from './pagination-model-tail'
+import {
+  retainSections,
+  type RetainedPagePrefix,
+  type RetainedPageTail,
+} from './pagination-model-tail'
 import {
   changedRowFillTables,
   modelRowFills,
@@ -114,6 +118,7 @@ export async function paginateModelDocument(
       floats,
       rowFills,
       retainedTail: undefined,
+      retainedPrefix: undefined,
       out: { ...layout.out, lineRequests, fillMs: 0, sliceRunMs: 0 },
     }
   }
@@ -152,21 +157,21 @@ export async function paginateModelDocument(
     !settings.geoms.some((geom) => geom.colWidths)
       ? reuse.completed
       : undefined
-  const tail =
+  const range =
     reuse?.gridEdit && previousRowLayout && edit && !source.hasVertical && !settings.endnotes.length
-      ? sectionTail(natural, previousRowLayout, settings.geoms, edit.pos)
+      ? retainSections(natural, previousRowLayout, settings.geoms, edit.pos, settings.sections)
       : undefined
   const trialSource = () => (source.paint ? { ...source, paint: new Map(source.paint) } : source)
   const retained =
-    tail &&
+    range &&
     (await settleModelFlow(
       trialSource(),
       settings,
-      tail.prefix,
+      range.flow,
       false,
       undefined,
       previousRowLayout,
-      tail,
+      range,
     ))
   const layout =
     retained ??
@@ -202,10 +207,10 @@ async function settleModelFlow(
   partial: boolean,
   onFullRemeasure?: () => void,
   previousRowLayout?: RowFillLayout,
-  tail?: ReturnType<typeof sectionTail>,
+  range?: ReturnType<typeof retainSections>,
 ) {
   let previousFills: ModelRowFills = source.rowFills ?? new Map()
-  if (settings.sections.length) assignSections(flow.blocks, settings.sections)
+  if (!range && settings.sections.length) assignSections(flow.blocks, settings.sections)
   for (let pass = 0; pass <= MAX_FOLLOW_UP_PASSES; pass++) {
     const blocks = flow.blocks.slice()
     const floats = flow.floats.map((box) => ({ ...box }))
@@ -229,9 +234,9 @@ async function settleModelFlow(
       oversizeClips: [],
     }
     const sample = (height: number) =>
-      sliceModelFlow(source, blocks, settings.geoms, height, out, tail?.stopBefore)
+      sliceModelFlow(source, blocks, settings.geoms, height, out, range?.range)
     let slices = await sample(extent.height)
-    if (tail && !tail.matches(out.stoppedAtSection)) return
+    if (range && !range.matches(out.stoppedAtSection)) return
     const reduced = extent.afterFirstSlice(out)
     if (reduced !== undefined) {
       slices = await sample(reduced)
@@ -242,7 +247,10 @@ async function settleModelFlow(
     // Only complete inputs are published. A provisional prefix can settle in
     // the compositor, but never mounts a duplicate window for native geometry.
     if (partial && changed.length && !source.tableTracks) return
-    source = { ...source, rowFills: nextFills }
+    source = {
+      ...source,
+      rowFills: range?.prefixFills.size ? new Map([...range.prefixFills, ...nextFills]) : nextFills,
+    }
     const next = changed.length
       ? await remeasureModelRowFillTables(
           source,
@@ -256,32 +264,42 @@ async function settleModelFlow(
     source.signal.throwIfAborted()
     if (next === flow) {
       if (out.iterationsCapped) {
-        if (partial || tail) return
+        if (partial || range) return
         throw new Error('Page line sampling did not converge')
       }
-      const geometry = tail
-        ? tail.join({ blocks, out, rowFills: nextFills, paint: source.paint })
+      const geometry = range
+        ? range.join({ blocks, out, rowFills: nextFills, paint: source.paint })
         : { blocks, slices, out, rowFills: nextFills }
       const retainedTail: RetainedPageTail | undefined =
         'retainedTail' in geometry ? geometry.retainedTail : undefined
+      const retainedPrefix: RetainedPagePrefix | undefined =
+        'retainedPrefix' in geometry ? geometry.retainedPrefix : undefined
       const options = { ...settings.cuts, floatSplits: geometry.out.floatSplits }
-      const cuts = buildPageCuts(
+      const prefixPages = retainedPrefix?.pages ?? 0
+      // The first changed cut needs its preceding page for seam classification.
+      const contextPage = Math.max(0, prefixPages - 1)
+      const changedCuts = buildPageCuts(
         geometry.blocks,
-        retainedTail ? geometry.slices.slice(0, retainedTail.page) : geometry.slices,
+        geometry.slices.slice(contextPage, retainedTail?.page),
         settings.geoms,
         settings.hfHeights,
         options,
+        range?.previousCuts[contextPage - 1],
       )
+      const cuts = prefixPages
+        ? range!.previousCuts.slice(0, prefixPages).concat(changedCuts.slice(1))
+        : changedCuts
       return {
         document: source.doc,
         ...geometry,
         floats,
         ...(!partial && source.paint && { paint: source.paint }),
         ...(retainedTail && { retainedTail }),
+        ...(retainedPrefix && { retainedPrefix }),
         cuts: retainedTail
           ? appendTailCuts(
               cuts,
-              tail!.previousCuts.slice(retainedTail.oldPage),
+              range!.previousCuts.slice(retainedTail.oldPage),
               retainedTail.shift,
               settings.geoms,
               settings.hfHeights,
@@ -293,7 +311,7 @@ async function settleModelFlow(
     previousFills = nextFills
     if (next) flow = next
     else {
-      if (partial || tail) return
+      if (partial || range) return
       onFullRemeasure?.()
       source.paint?.clear()
       flow = await measureModelFlow(source)

@@ -24,6 +24,7 @@ import {
 import type { ModelFlowSource } from './pagination-model'
 import { sameLayoutValue, sameRemeasurePlan, type ModelLayoutSeed } from './pagination-model-edit'
 import { paginateModelDocument, type ModelPageSettings } from './pagination-model-layout'
+import { selectRowFills } from './pagination-model-tail'
 import type { BlockPlan } from './pagination-plan'
 import type { BlockMeta } from './pagination-types'
 
@@ -311,27 +312,40 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
     }
     // Keep row measurements with the solver. The viewport reads composed page
     // fragments and caret positions from the active layout on demand.
-    const { document: _doc, out, paint: _paint, blocks, retainedTail, ...geometry } = layout
+    const {
+      document: _doc,
+      out,
+      paint: _paint,
+      blocks,
+      retainedTail,
+      retainedPrefix,
+      ...geometry
+    } = layout
     const {
       lineRequests: _requests,
       preParity: _preParity,
       sectionStarts: _starts,
       ...output
     } = out
-    const tail = !partial && basePublication !== undefined ? retainedTail : undefined
-    const start = out.stoppedAtSection?.top
+    const delta = !partial && basePublication !== undefined
+    const tail = delta ? retainedTail : undefined
+    const prefix = delta ? retainedPrefix : undefined
+    const from = prefix?.top ?? -Infinity
+    const to = tail ? out.stoppedAtSection!.top : Infinity
+    const changed = <T extends { blockTop: number }>(patches: T[] | undefined) =>
+      patches?.filter((patch) => patch.blockTop >= from && patch.blockTop < to)
     const wireOutput =
-      tail && start !== undefined
+      prefix || tail
         ? {
             ...output,
-            rowFills: output.rowFills?.filter((patch) => patch.blockTop < start),
-            rowSplits: output.rowSplits?.filter((patch) => patch.blockTop < start),
-            floatVShifts: output.floatVShifts?.filter((patch) => patch.blockTop < start),
-            floatPullUps: output.floatPullUps?.filter((patch) => patch.blockTop < start),
-            floatCarries: output.floatCarries?.filter((patch) => patch.blockTop < start),
-            floatFlows: output.floatFlows?.filter((patch) => patch.blockTop < start),
-            floatSplits: output.floatSplits?.filter((patch) => patch.blockTop < start),
-            oversizeClips: output.oversizeClips?.filter((patch) => patch.blockTop < start),
+            rowFills: changed(output.rowFills),
+            rowSplits: changed(output.rowSplits),
+            floatVShifts: changed(output.floatVShifts),
+            floatPullUps: changed(output.floatPullUps),
+            floatCarries: changed(output.floatCarries),
+            floatFlows: changed(output.floatFlows),
+            floatSplits: changed(output.floatSplits),
+            oversizeClips: changed(output.oversizeClips),
           }
         : output
     send({
@@ -339,15 +353,16 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
       revision: begin.revision,
       publication,
       partial,
+      ...(prefix && { retainedPrefix: { ...prefix, publication: basePublication! } }),
       ...(tail && { retainedTail: { ...tail, publication: basePublication! } }),
       layout: {
         ...geometry,
-        ...(tail && {
-          cuts: geometry.cuts.slice(0, tail.page),
-          slices: geometry.slices.slice(0, tail.page),
-          rowFills: new Map([...geometry.rowFills].filter(([pos]) => pos < tail.position)),
+        ...((prefix || tail) && {
+          cuts: geometry.cuts.slice(prefix?.pages ?? 0, tail?.page),
+          slices: geometry.slices.slice(prefix?.pages ?? 0, tail?.page),
+          rowFills: selectRowFills(geometry.rowFills, prefix?.position, tail?.position),
         }),
-        blocks: (tail ? blocks.slice(0, tail.block) : blocks).map(
+        blocks: (prefix || tail ? blocks.slice(prefix?.block ?? 0, tail?.block) : blocks).map(
           ({ tableLines: _lines, tableRows: _rows, rowPlan: _plan, ...box }) => box,
         ),
         out: wireOutput,

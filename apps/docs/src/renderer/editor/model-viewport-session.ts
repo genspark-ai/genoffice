@@ -1256,7 +1256,7 @@ export function startModelViewport(
           { opening: !initialPresented, retainPaint: true },
         )
         publish(complete, false)
-        if (grid) markGridPublication(complete.slices.length, complete.out.reusedPages ?? 0)
+        if (grid) markGridPublication(complete.slices.length, complete.out)
         if (result && result.layout === complete) {
           const { doc, plans, metaOf, hasVertical, marginTopPx } = source
           previousLocal = {

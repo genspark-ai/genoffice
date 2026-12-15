@@ -454,6 +454,7 @@ export function buildPageCuts(
   geoms: SectionGeom[],
   hfHeights: SectionHfHeights[],
   opts: PageCutOptions = {},
+  preceding?: Pick<PageCut, 'pageNo' | 'section'>,
 ): PageCut[] {
   const index = new BlockIndex(blocks)
   const firsts = sectionFirstPages(slices)
@@ -463,8 +464,8 @@ export function buildPageCuts(
     if ((b.floated || b.floatTable) && blockSourceKind(b) && slices.length > 0)
       floats[pinnedFloatPage(slices, b.top)].push(i)
   })
-  let prevNo = 0
-  let prevSection = -1
+  let prevNo = preceding?.pageNo ?? 0
+  let prevSection = preceding?.section ?? -1
   const cuts: PageCut[] = slices.map((s, i) => {
     const g = geomOf(s.section)
     const pageNo = pageNoAfterOf(geomOf, prevNo, prevSection, s.section)

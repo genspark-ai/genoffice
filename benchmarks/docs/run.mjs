@@ -31,7 +31,7 @@ const usage = `Docs performance v1 (production Browser SDK reference)
   node benchmarks/docs/run.mjs --list
   node benchmarks/docs/run.mjs --baseline <SDK directory> [--candidate <SDK directory>]
     [--scenario <id>]... [--case <id:key>]... [--samples <n>] [--out <new directory>]
-    [--resize-scale <base|long|rows>]
+    [--resize-scale <base|long|late|rows>]
 An omitted candidate compares the baseline with itself (A/A).
 Repeat --scenario to select scenarios. --case narrows to listed subcases.
 By default run every scenario and subcase, three attempts per build.
