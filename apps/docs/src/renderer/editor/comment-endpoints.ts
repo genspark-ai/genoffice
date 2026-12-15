@@ -11,8 +11,13 @@ interface Endpoints {
 
 const key = new PluginKey<Endpoints>('commentEndpoints')
 
-function resolveEndpoints(doc: PmNode, positions: Map<string, number>): void {
-  doc.descendants((node, pos) => {
+function resolveEndpoints(
+  doc: PmNode,
+  positions: Map<string, number>,
+  from = 0,
+  to = doc.content.size,
+): void {
+  doc.nodesBetween(from, to, (node, pos) => {
     if (!node.isTextblock) return
     const offsets = node.attrs.commentEndOffsets as Record<string, number> | null
     for (const [id, offset] of Object.entries(offsets ?? {})) {
@@ -49,8 +54,19 @@ export const CommentEndpointsExtension = Extension.create({
             const positions = new Map(
               [...previous.positions].map(([id, pos]) => [id, tr.mapping.map(pos, -1)]),
             )
-            // Later paragraphs of phased imports may only have arrived now.
-            resolveEndpoints(tr.doc, positions)
+            // Stored positions are already mapped. Only edited or newly
+            // imported paragraphs can contribute an endpoint we have not seen.
+            const start = tr.before.content.findDiffStart(tr.doc.content)
+            if (start !== null) {
+              const end = tr.before.content.findDiffEnd(tr.doc.content)?.b ?? start
+              // Include the surviving paragraph at a split or deletion boundary.
+              resolveEndpoints(
+                tr.doc,
+                positions,
+                Math.max(0, start - 1),
+                Math.min(tr.doc.content.size, Math.max(start, end) + 1),
+              )
+            }
             return { ...previous, positions }
           },
         },

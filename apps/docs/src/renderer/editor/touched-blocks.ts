@@ -1,11 +1,27 @@
+import type { Node as PmNode } from '@tiptap/pm/model'
 import type { Transaction } from '@tiptap/pm/state'
 import { ReplaceStep } from '@tiptap/pm/transform'
+
+const affectedByTransaction = new WeakMap<
+  Transaction,
+  { doc: PmNode; steps: number; blocks: ReadonlySet<number> | null }
+>()
 
 /**
  * Top-level blocks a transaction touched, as offsets in its final document;
  * null when a step replaces so much that recomputing everything is cheaper.
  */
-export function touchedTopLevelBlocks(tr: Transaction): Set<number> | null {
+export function touchedTopLevelBlocks(tr: Transaction): ReadonlySet<number> | null {
+  // Formatting and typography plugins read the same accepted transaction.
+  // Reuse its source ranges while the document and step list are unchanged.
+  const cached = affectedByTransaction.get(tr)
+  if (cached && cached.doc === tr.doc && cached.steps === tr.steps.length) return cached.blocks
+  const blocks = computeTouchedBlocks(tr)
+  affectedByTransaction.set(tr, { doc: tr.doc, steps: tr.steps.length, blocks })
+  return blocks
+}
+
+function computeTouchedBlocks(tr: Transaction): ReadonlySet<number> | null {
   const { doc } = tr
   const maps = tr.mapping.maps
   const ranges: Array<[number, number]> = []

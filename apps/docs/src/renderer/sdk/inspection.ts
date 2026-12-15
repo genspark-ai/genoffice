@@ -36,10 +36,13 @@ export interface DocsInspection {
   replace(result: DocsFindResult, replacement: string, index?: number): number
   dispose(): void
 }
+interface DocsInspectionSession extends DocsInspection {
+  reference(): Pick<DocsTextReference, 'documentId' | 'revision'>
+}
 export type DocsCurrentEditor = () => { editor: Editor; identity: object } | null
 
 /** Current-document inspection. Returned references deliberately expire on any content transaction. */
-export function createDocsInspection(current: DocsCurrentEditor): DocsInspection {
+export function createDocsInspection(current: DocsCurrentEditor): DocsInspectionSession {
   let disposed = false
   let identity: object | undefined
   let editor: Editor | undefined
@@ -98,6 +101,10 @@ export function createDocsInspection(current: DocsCurrentEditor): DocsInspection
     }
   }
   return {
+    reference() {
+      sync()
+      return { documentId, revision }
+    },
     snapshot() {
       const live = sync()
       const blocks: DocsTextSnapshot['blocks'] = []

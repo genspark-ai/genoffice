@@ -4,8 +4,8 @@ import { Plugin, PluginKey } from '@tiptap/pm/state'
 import type { Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type {
+  createDocsInspection,
   DocsCurrentEditor,
-  DocsInspection,
   DocsTextReference,
   DocsTextSnapshot,
 } from './inspection'
@@ -148,7 +148,7 @@ function styleAttributes(style: DocsRangeStyle = {}): string {
 /** View-only extension state. Host grammars run here, never in the document schema. */
 export function createDocsAnnotations(
   current: DocsCurrentEditor,
-  inspection: DocsInspection,
+  inspection: ReturnType<typeof createDocsInspection>,
 ): DocsAnnotations {
   let editor: Editor | undefined
   let identity: object | undefined
@@ -164,6 +164,7 @@ export function createDocsAnnotations(
   const errors = new Map<string, string>()
   const sourceStates = new Map<string, DocsDiagnosticSource>()
   const listeners = new Set<() => void>()
+  const hasCheckers = () => rules.size > 0 || checkers.size > 0
   const live = () => {
     if (disposed) throw new Error('The annotations API is disposed')
     const next = current()
@@ -193,9 +194,11 @@ export function createDocsAnnotations(
           }),
         )
       }
-    editor.view.dispatch(
-      editor.state.tr.setMeta(annotationKey, decorations).setMeta('addToHistory', false),
-    )
+    const displayed = annotationKey.getState(editor.state)
+    if (decorations.length || (displayed && displayed !== DecorationSet.empty))
+      editor.view.dispatch(
+        editor.state.tr.setMeta(annotationKey, decorations).setMeta('addToHistory', false),
+      )
     for (const listener of [...listeners]) {
       try {
         listener()
@@ -252,11 +255,11 @@ export function createDocsAnnotations(
         )
     }
     paint()
-    if (scheduled) return
+    if (scheduled || !hasCheckers()) return
     scheduled = true
     queueMicrotask(() => {
       scheduled = false
-      if (!disposed) void api.refresh().catch(() => {})
+      if (!disposed && hasCheckers()) void api.refresh().catch(() => {})
     })
   }
   const api: DocsAnnotations = {
@@ -309,7 +312,7 @@ export function createDocsAnnotations(
     },
     setRanges(source, values) {
       live()
-      const snapshot = inspection.snapshot()
+      const snapshot = inspection.reference()
       for (const value of values) {
         if (value.documentId !== snapshot.documentId || value.revision !== snapshot.revision)
           throw new Error('Stale annotation reference')
@@ -385,7 +388,7 @@ export function createDocsAnnotations(
     },
     snapshot() {
       live()
-      const reference = inspection.snapshot()
+      const reference = inspection.reference()
       const sources = [...sourceStates.values()].map((state) => ({
         ...state,
         coverage: { ...state.coverage },
@@ -418,20 +421,20 @@ export function createDocsAnnotations(
       cancel()
       const token = generation
       const controller = (running = new AbortController())
-      const snapshot = inspection.snapshot()
+      const reference = inspection.reference()
       for (const source of [...rules.keys(), ...checkers.keys()])
         sourceStates.set(source, {
           source,
           status: 'pending',
-          documentId: snapshot.documentId,
-          revision: snapshot.revision,
+          documentId: reference.documentId,
+          revision: reference.revision,
           coverage: { kind: 'document-text', from: 0, to: editor!.state.doc.content.size },
         })
-      if (rules.size || checkers.size) paint()
+      if (hasCheckers()) paint()
       const apply = (source: string, values: DocsAnnotation[]) => {
         if (disposed || token !== generation || controller.signal.aborted) return
-        const now = inspection.snapshot()
-        if (now.documentId !== snapshot.documentId || now.revision !== snapshot.revision) return
+        const now = inspection.reference()
+        if (now.documentId !== reference.documentId || now.revision !== reference.revision) return
         const accepted = values.filter(
           (value) =>
             Number.isSafeInteger(value.from) &&
@@ -453,8 +456,8 @@ export function createDocsAnnotations(
             .filter((value) => value.message !== undefined)
             .map((value) => ({
               ...value,
-              documentId: snapshot.documentId,
-              revision: snapshot.revision,
+              documentId: reference.documentId,
+              revision: reference.revision,
               source,
               message: value.message!,
             })),
@@ -469,11 +472,13 @@ export function createDocsAnnotations(
           !rules.has(source) &&
           !checkers.has(source) &&
           state?.status === 'complete' &&
-          state.documentId === snapshot.documentId &&
-          state.revision === snapshot.revision
+          state.documentId === reference.documentId &&
+          state.revision === reference.revision
         )
           apply(source, values)
       }
+      if (token !== generation || !hasCheckers()) return
+      const snapshot = inspection.snapshot()
       for (const [source, entries] of rules) {
         const values: DocsAnnotation[] = []
         for (const { rule, pattern } of entries) {

@@ -87,6 +87,18 @@ describe('touchedTopLevelBlocks', () => {
     expect([...touched!]).toEqual([secondOffset])
   })
 
+  it('shares the affected blocks across consumers and refreshes them when more steps are added', () => {
+    const state = stateOf(['first', 'second', 'third', 'fourth'])
+    const tr = state.tr.setNodeAttribute(blockOffset(state.doc, 1), 'align', 'center')
+    const first = touchedTopLevelBlocks(tr)
+    expect(touchedTopLevelBlocks(tr)).toBe(first)
+    tr.insertText('Later ', blockOffset(tr.doc, 3) + 1)
+    expect([...(touchedTopLevelBlocks(tr) ?? [])]).toEqual([
+      blockOffset(tr.doc, 1),
+      blockOffset(tr.doc, 3),
+    ])
+  })
+
   it('returns null for a step with neither map coverage nor from/to/pos', () => {
     const doc = makeDoc(['first', 'second'])
     const fakeTr = {
