@@ -2,6 +2,7 @@
   "protocolVersion": "docs-resize-scale-v1",
   "scenario": "table.cross-page:resize",
   "pairsPerCase": 3,
+  "metrics": ["tableResize", "tableWidthVisible"],
   "fixtures": {
     "base": {
       "sha256": "91201615aa60557b4d795a347ed83e8f7ef7d04b0e1946410fa6b95179f3c7f4",

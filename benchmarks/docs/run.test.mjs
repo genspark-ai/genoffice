@@ -28,6 +28,12 @@ test('an invalid subcase fails visibly instead of silently widening the measurem
   assert.match(result.stderr, /Unknown or unselected case: table\.cross-page:wrong/)
 })
 
+test('the resize scaling comparison rejects a custom sample count', () => {
+  const result = run('--baseline', '/nonexistent/sdk', '--resize-scale', 'long', '--samples', '2')
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /Resize scaling has a fixed case and sample count/)
+})
+
 test('A/A summary retains failed and missing attempts without pairing failed timings', () => {
   const id = 'open.fresh'
   const summary = summarize(

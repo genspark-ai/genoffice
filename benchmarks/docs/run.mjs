@@ -117,7 +117,7 @@ function parse() {
       case: item.key || undefined,
       pairs: overrides ?? protocolPairs,
       protocolPairs,
-      metrics: item.metrics,
+      metrics: scale === undefined ? item.metrics : scaleProtocol.metrics,
     }))
   })
   if (values.case) {

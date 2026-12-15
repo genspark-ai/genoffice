@@ -145,8 +145,11 @@ The scaling protocol repeats the v1 cross-page column resize with the original
 fixture and two pinned fictional derivatives. The long variant appends prose
 after the original content. The rows variant adds rows after the measured cell
 in the same target table. Both preserve the measured cell and the pointer
-gesture. Three pairs per variant use the same production runner and report the
-same edited-revision endpoint.
+gesture. Three pairs per variant use the same production runner. They report
+the time from release to the first animation frame where the target cell has
+its final horizontal position and width (`tableWidthVisible`), and the time
+until the edited revision settles (`tableResize`). The frame observation starts
+in the trusted release event and checks that the model records the wider grid.
 
 ```sh
 for scale in base long rows; do

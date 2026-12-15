@@ -16,7 +16,6 @@ export function modelPaperFor(element) {
 
 const tableWidths = new Set([
   'gridWidthsPx',
-  'gridWidthsPx',
   'colWidthsPct',
   'widthPct',
   'widthPx',
@@ -186,6 +185,14 @@ export function installWorkloads(env) {
       if (early) sample.pendingAtInput = pendingKind()
       document.removeEventListener(eventName, sample.listener, true)
       sample.listener = null
+      if (
+        manifest.targetRows !== undefined &&
+        table?.beforeWidth !== undefined &&
+        eventName === 'mouseup'
+      ) {
+        sample.resize = frame().then(() => observeTableResize(sample))
+        void sample.resize.catch(() => {})
+      }
     }
     document.addEventListener(eventName, sample.listener, true)
     clock = sample
@@ -675,25 +682,35 @@ export function installWorkloads(env) {
     return point
   }
 
-  async function tableResize() {
-    const sample = clock
+  async function observeTableResize(sample) {
+    let visible
     const result = await until(
       () => {
         ensureSameDocument(table.token)
         const current = doc()
         const state = layoutObservation(table, current, now())
-        const width = cellAt(pin.resize)?.getBoundingClientRect().width
+        const bounds = cellAt(pin.resize)?.getBoundingClientRect()
+        const width = bounds?.width
         const modelWidth =
           current.child(table.model.index).attrs.gridWidthsPx?.[table.resizeColumn] ??
           current.nodeAt(table.resizeCellPos)?.attrs.colwidth?.[0]
-        if (
+        const changed =
           sample?.started &&
           current !== table.original &&
           width > table.beforeWidth + 1 &&
-          modelWidth > table.beforeModelWidth &&
-          state
-        )
-          return { at: now(), width, modelWidth, state }
+          modelWidth > table.beforeModelWidth
+        const at = now()
+        if (manifest.targetRows !== undefined) {
+          if (!changed) visible = undefined
+          else if (
+            !visible ||
+            Math.abs(visible.left - bounds.left) >= 0.5 ||
+            Math.abs(visible.width - width) >= 0.5
+          ) {
+            visible = { left: bounds.left, width, since: at }
+          }
+        }
+        if (changed && state) return { at, width, modelWidth, state }
         return null
       },
       'Column drag did not produce a wider rendered cell in a settled edited revision',
@@ -707,6 +724,7 @@ export function installWorkloads(env) {
       'Resizing changed cell text, marks or merged spans',
     )
     measurements.tableResize = result.at - sample.started
+    if (visible) measurements.tableWidthVisible = visible.since - sample.started
     Object.assign(evidence.table, {
       widthBefore: table.beforeWidth,
       widthAfter: result.width,
@@ -714,6 +732,10 @@ export function installWorkloads(env) {
       modelWidthAfter: result.modelWidth,
       layout: result.state,
     })
+  }
+
+  async function tableResize() {
+    await (clock.resize ?? observeTableResize(clock))
   }
 
   async function saveRequest() {
