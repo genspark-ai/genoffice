@@ -2870,8 +2870,10 @@ function patchFormulaCachedValue(
   if (!/<f[\s/>]/.test(body)) return worksheetXml
   const attrs = `${existing[1] ?? ''}${existing[2] ?? ''}`
   // Formula results carry t="str" for text, t="e" for an engine-typed error,
-  // no t (numeric default) otherwise; booleans use t="b" with 1/0. A null
-  // result drops the cached value entirely.
+  // no t (numeric default) otherwise; booleans use t="b" with 1/0. The empty
+  // string is text too, cached as Excel writes it (t="str" with an empty <v>),
+  // so a reader tells it from a formula never computed. A null result drops the
+  // cached value entirely.
   const numeric = typeof value === 'number' && Number.isFinite(value)
   // Collapse the leftover whitespace too: group1's space before r= survives
   // the strip, and re-splicing it per rewrite grew one blank per rewrite.
@@ -2890,7 +2892,7 @@ function patchFormulaCachedValue(
   } else if (typeof value === 'object' && value !== null) {
     typeAttr = ' t="e"'
     valueXml = `<v>${escapeCellText(value.error)}</v>`
-  } else if (value !== null && value !== undefined && value !== '') {
+  } else if (value !== null && value !== undefined) {
     typeAttr = ' t="str"'
     valueXml = `<v>${escapeCellText(String(value))}</v>`
   }
