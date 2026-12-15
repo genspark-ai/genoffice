@@ -657,9 +657,17 @@ export function installWorkloads(env) {
       })
     })
     insist(resizeColumn !== undefined, 'Resize target has no authored column')
+    if (manifest.targetRows !== undefined)
+      insist(
+        table.model.node.childCount === manifest.targetRows,
+        'Scale fixture has the wrong target table size',
+      )
     Object.assign(table, {
       beforeWidth: rect.width,
-      beforeModelWidth: at.node(depth).attrs.colwidth?.[0] ?? 0,
+      beforeModelWidth:
+        at.node(depth - 2).attrs.gridWidthsPx?.[resizeColumn] ??
+        at.node(depth).attrs.colwidth?.[0] ??
+        0,
       resizeCellPos: at.before(depth),
       resizeDepth: depth,
       resizeColumn,

@@ -11,6 +11,7 @@ import {
 import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
 import { blocksToPmDoc, pmDocToSavePlan, type PmNode } from '../src/renderer/editor/convert'
 import { editorExtensions } from '../src/renderer/editor/extensions'
+import { setTableGridAtCell } from '../src/renderer/editor/table-sizing'
 import { serializeRangeToHtml } from '../src/renderer/ai/protocol'
 import { createDocsRuntime } from '../src/renderer/runtime/docs-runtime'
 import type { DocsQueryResult } from '../src/shared/document-query'
@@ -438,39 +439,47 @@ describe('replace_blocks keeps a rewritten table formatted like the table it rep
     })
   })
 
-  it('a column the model adds takes the look of its neighbour; the grid becomes an equal split', async () => {
-    const { editor, parsed } = await open(STYLED_TABLE)
-    const [before] = blocks(editor)
-    await replaceBlocks(
-      editor,
-      0,
-      0,
-      '<table><tr><th>Metric</th><th>Value</th><th>Change</th></tr><tr><td>Revenue</td><td>100</td><td>+5%</td></tr><tr><td>Total</td><td>100</td><td>+5%</td></tr></table>',
-      undefined,
-      ['table'],
-    )
-    const [table] = blocks(editor)
-    expect(table.attrs.docxIndex).toBe(before.attrs.docxIndex)
-    expect(table.attrs.tblStyleId).toBe('TableGrid')
-    expect(table.content![0].attrs.heightTwips).toBe(500)
-    expect((table.attrs.colWidthsPct as number[]).map((w) => Math.round(w))).toEqual([33, 33, 33])
-    for (let c = 0; c < 3; c++) {
-      expect(cellAt(table, 0, c).attrs).toMatchObject({ fill: 'D9EAF7', colspan: 1, rowspan: 1 })
-      expect(cellAt(table, 0, c).type).toBe('docTableHeader')
-    }
-    expect(cellText(table, 0, 2)).toBe('Change')
-    expect(hasMark(cellRuns(table, 0, 2)[0], 'bold')).toBe(true)
-    expect(textStyle(cellRuns(table, 1, 2)[0])).toMatchObject({
-      font: 'Cambria',
-      sizeHalfPoints: 20,
-    })
-    expect(hasMark(cellRuns(table, 2, 2)[0], 'bold')).toBe(true)
+  it.each([false, true])(
+    'an added column gets an equal grid and the neighbouring formatting (resized: %s)',
+    async (resized) => {
+      const { editor, parsed } = await open(STYLED_TABLE)
+      if (resized) setTableGridAtCell(2, [280, 250])(editor.state, editor.view.dispatch)
+      const [before] = blocks(editor)
+      await replaceBlocks(
+        editor,
+        0,
+        0,
+        '<table><tr><th>Metric</th><th>Value</th><th>Change</th></tr><tr><td>Revenue</td><td>100</td><td>+5%</td></tr><tr><td>Total</td><td>100</td><td>+5%</td></tr></table>',
+        undefined,
+        ['table'],
+      )
+      const [table] = blocks(editor)
+      expect(table.attrs.docxIndex).toBe(before.attrs.docxIndex)
+      expect(table.attrs.tblStyleId).toBe('TableGrid')
+      expect(table.attrs.gridWidthsPx).toBeNull()
+      expect(table.content![0].attrs.heightTwips).toBe(500)
+      expect((table.attrs.colWidthsPct as number[]).map((w) => Math.round(w))).toEqual([33, 33, 33])
+      for (let c = 0; c < 3; c++) {
+        expect(cellAt(table, 0, c).attrs).toMatchObject({ fill: 'D9EAF7', colspan: 1, rowspan: 1 })
+        expect(cellAt(table, 0, c).type).toBe('docTableHeader')
+      }
+      expect(cellText(table, 0, 2)).toBe('Change')
+      expect(hasMark(cellRuns(table, 0, 2)[0], 'bold')).toBe(true)
+      expect(textStyle(cellRuns(table, 1, 2)[0])).toMatchObject({
+        font: 'Cambria',
+        sizeHalfPoints: 20,
+      })
+      expect(hasMark(cellRuns(table, 2, 2)[0], 'bold')).toBe(true)
 
-    const saved = await saveAndReparse(editor, parsed)
-    expect(saved.rows[0].map((c) => c.paras)).toEqual([['Metric'], ['Value'], ['Change']])
-    expect(saved.rows[0][2]).toMatchObject({ fill: 'D9EAF7', bold: true })
-    expect(saved.rows[1][2].richParas?.[0].runs[0]).toMatchObject({ text: '+5%', font: 'Cambria' })
-  })
+      const saved = await saveAndReparse(editor, parsed)
+      expect(saved.rows[0].map((c) => c.paras)).toEqual([['Metric'], ['Value'], ['Change']])
+      expect(saved.rows[0][2]).toMatchObject({ fill: 'D9EAF7', bold: true })
+      expect(saved.rows[1][2].richParas?.[0].runs[0]).toMatchObject({
+        text: '+5%',
+        font: 'Cambria',
+      })
+    },
+  )
 
   it('merged cells survive: the empty cell the model echoes under a vertical merge is not a new cell', async () => {
     const { editor, parsed } = await open(MERGED_TABLE)
