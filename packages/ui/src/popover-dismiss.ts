@@ -29,6 +29,7 @@ export function subscribeChromePressed(handler: () => void): (() => void) | unde
     'pdfApi',
     'markdownApi',
     'aiOfficeTabs',
+    'whiteboard',
   ]) {
     const sub = w[name]?.onChromePressed
     if (typeof sub === 'function') return sub.call(w[name], handler)

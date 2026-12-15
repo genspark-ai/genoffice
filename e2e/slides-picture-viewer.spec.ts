@@ -82,6 +82,7 @@ test('a second double-click on a picture opens it in the viewer, and so does Vie
 
     await page.mouse.dblclick(...(await spot(2.5)))
     await expect(viewer).toBeVisible(pick)
+    await expect(viewer).toHaveCSS('position', 'fixed')
     await page.keyboard.press('Escape')
     await expect(viewer).toBeHidden(pick)
     await expect(pane).toBeVisible()

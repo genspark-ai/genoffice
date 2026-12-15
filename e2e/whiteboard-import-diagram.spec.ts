@@ -52,7 +52,7 @@ test('Mermaid, draw.io and Excalidraw files are imported as objects to edit', as
     const ai = board.locator('button[aria-label="Genspark AI"][aria-pressed="true"]')
     if (await ai.count()) await ai.click()
     const pick = async (path: string) => {
-      await board.getByRole('button', { name: 'More tools' }).click()
+      await board.getByRole('button', { name: 'More', exact: true }).click()
       const chooser = board.waitForEvent('filechooser')
       await board.getByRole('button', { name: /^Import diagram/ }).click()
       await (await chooser).setFiles(path)

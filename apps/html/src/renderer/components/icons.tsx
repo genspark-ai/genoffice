@@ -132,11 +132,14 @@ export function IconCode(props: IconProps) {
   )
 }
 
+/* Preview and Split frames are drawn to the docs line glyphs' ink box
+ * (about 10.4 x 8.8 units): at 11.6 x 10 they read a size larger than every
+ * other glyph on the row. */
 export function IconPreview(props: IconProps) {
   return (
     <Svg {...props}>
-      <rect x="2.2" y="3" width="11.6" height="10" rx="1.4" />
-      <path d="M2.2 6h11.6" />
+      <rect x="2.8" y="3.6" width="10.4" height="8.8" rx="1.3" />
+      <path d="M2.8 6.3h10.4" />
     </Svg>
   )
 }
@@ -144,8 +147,8 @@ export function IconPreview(props: IconProps) {
 export function IconSplitView(props: IconProps) {
   return (
     <Svg {...props}>
-      <rect x="2.2" y="3" width="11.6" height="10" rx="1.4" />
-      <path d="M8 3v10" />
+      <rect x="2.8" y="3.6" width="10.4" height="8.8" rx="1.3" />
+      <path d="M8 3.6v8.8" />
     </Svg>
   )
 }
@@ -153,10 +156,12 @@ export function IconSplitView(props: IconProps) {
 export function IconSliders(props: IconProps) {
   return (
     <Svg {...props}>
-      <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" />
-      <circle cx="6" cy="4.5" r="1.4" fill="var(--surface)" />
-      <circle cx="10.5" cy="8" r="1.4" fill="var(--surface)" />
-      <circle cx="5" cy="11.5" r="1.4" fill="var(--surface)" />
+      {/* each track stops at its knob: no background-coloured fill to hide
+          the line inside, which reads as a patch on any other background */}
+      <path d="M2.5 4.5h2.1M7.4 4.5h6.1M2.5 8h6.6M11.9 8h1.6M2.5 11.5h1.1M6.4 11.5h7.1" />
+      <circle cx="6" cy="4.5" r="1.4" />
+      <circle cx="10.5" cy="8" r="1.4" />
+      <circle cx="5" cy="11.5" r="1.4" />
     </Svg>
   )
 }
@@ -180,7 +185,8 @@ export function IconExpand(props: IconProps) {
 export function IconPlay(props: IconProps) {
   return (
     <Svg {...props}>
-      <path d="M4.5 3.2v9.6L12.5 8z" />
+      {/* a triangle covers half its box: drawn a little larger to weigh as much as the frames beside it */}
+      <path d="M4.3 2.8v10.4L13 8z" />
     </Svg>
   )
 }

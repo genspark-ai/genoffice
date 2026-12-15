@@ -1868,7 +1868,8 @@ interface SessionInfo {
   /// Present only for an Office-encrypted workbook; saves re-encrypt the
   /// patched OOXML package with this password before replacing the source.
   readonly password?: string
-  /// Digest of the snapshot (== the file at open time).
+  /// Digest of the file as this session last knew it: at open time, or as
+  /// written by a save that kept the session.
   readonly sha256: string
   readonly sheetNames: ReadonlyMap<string, string>
   readonly automaticRecoveryDisabled: boolean
@@ -4173,6 +4174,35 @@ export function registerSheetsIpc(): void {
       )
     }
 
+    // A background save of cell edits leaves the session as it is: its save
+    // base is the snapshot, so the next save replays the same journal and the
+    // renderer has nothing to reload. An encrypted workbook is left out, since
+    // a password change rewrites the file from the snapshot alone.
+    const keepsSession =
+      request.keepSession === true &&
+      request.mode === 'save' &&
+      request.quiet === true &&
+      targetPath === session.path &&
+      session.suggestSaveAs === undefined &&
+      session.csvSourcePath === undefined &&
+      session.restoreTarget === undefined &&
+      session.password === undefined
+    // Without the written file's digest the next save would take this one
+    // for an outside change; the swap below reads it afresh.
+    const keptSha = keepsSession ? await sha256File(targetPath).catch(() => undefined) : undefined
+    if (keptSha !== undefined) {
+      // a tab closed meanwhile has released the session: nothing to refresh
+      if (entry.sessions.get(request.sessionId) === session) {
+        entry.sessions.set(request.sessionId, { ...session, sha256: keptSha })
+      }
+      clearWorkbookRecovery(targetPath)
+      return {
+        canceled: false,
+        sessionKept: true as const,
+        touchedEntries: mutation.touchedEntries,
+      }
+    }
+
     // The sidecar session still streams the pre-save bytes; swap it for a
     // fresh session over the saved file so future reads match the disk state.
     const quietUnsavedNew = targetPath === session.path && session.unsavedNew === true
@@ -5049,6 +5079,11 @@ async function writeWorkbookTo(
     sheetName: resolveSheetName(sheetId),
     ...addition,
   }))
+  const cellImageRemovals = (request.cellImageRemovals ?? []).map(({ sheetId, row, column }) => ({
+    sheetName: resolveSheetName(sheetId),
+    row,
+    column,
+  }))
   const tableAdditions = request.tableAdditions.map((table) => ({
     sheetName: resolveSheetName(table.sheetId),
     area: table.area,
@@ -5181,6 +5216,7 @@ async function writeWorkbookTo(
       protectedRangeStates,
       visualAdditions,
       cellImageAdditions,
+      cellImageRemovals,
       pageSetupStates,
       noteStates,
       tableAdditions,

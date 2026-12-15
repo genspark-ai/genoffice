@@ -112,7 +112,8 @@ const NOTES: Record<string, string> = {
     'header row and a leading category column are detected; the chart lands two columns right of the data unless anchorCell',
   edit_chart:
     '`genoffice sheet read` lists chart paths under features.charts; repointing a series at other cells needs the app',
-  add_image: 'path is a local file (absolute or relative) or an https URL',
+  add_image:
+    'path is a local file (absolute or relative) or an https URL; placement "inCell" makes the picture the content of anchorCell (Excel Place in Cell; it replaces any value there, including one written in the same batch), default floats over the cells',
   add_shape: 'shapeType "textbox" for a text box',
   sort_range: 'hasHeader keeps the first row in place',
   duplicate_sheet: 'the copy is cloned from the file; cell edits of the same batch are not in it',

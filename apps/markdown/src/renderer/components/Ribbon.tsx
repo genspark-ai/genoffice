@@ -5,6 +5,7 @@ import { useEditorState } from '@tiptap/react'
 import {
   Dropdown,
   RibbonCollapseButton,
+  RibbonEdgeScroll,
   RibbonExpandButton,
   useDismissablePopover,
   useRibbonCollapse,
@@ -15,6 +16,7 @@ import type { MarkdownPageSize } from '../../shared/markdown-page'
 import type { StringKey } from '../i18n/locale'
 import { GensparkMark } from '../ai/AiPanel'
 import { uiOp, type BlockType, type ListKind, type StylableMark } from '../editor/ops'
+import { installRibbonFit } from './ribbon-fit'
 import {
   IconBullets,
   IconHr,
@@ -368,6 +370,13 @@ export function Ribbon({
     collapse: t('ribbonCollapse'),
     expand: t('ribbonExpand'),
   })
+  // a narrow window takes spacing, then the big captions, before the band scrolls
+  const ribbonRoot = collapse.rootRef
+  useEffect(() => {
+    const root = ribbonRoot.current
+    return root ? installRibbonFit(root) : undefined
+  }, [ribbonRoot])
+
   const [linkOpen, setLinkOpen] = useState(false)
   const [linkUrl, setLinkUrl] = useState('')
   const linkInputRef = useRef<HTMLInputElement>(null)
@@ -823,6 +832,7 @@ export function Ribbon({
           </div>
         </div>
       </div>
+      <RibbonEdgeScroll />
       <RibbonCollapseButton state={collapse} label={t('ribbonCollapse')} />
     </div>
   )

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type {
   CommentInfo,
   HeaderFooter,
@@ -74,6 +74,12 @@ import {
   noteRunClass,
   noteRunRaise,
 } from '../editor/note-dom'
+import {
+  exportProgress,
+  requestExportCancel,
+  subscribeExportProgress,
+  type ExportProgress,
+} from '../export-progress'
 import { useI18n } from '../i18n/locale'
 import {
   hfFloatPagePos,
@@ -364,6 +370,85 @@ function FloatHfImg({
     <img className="pv-watermark-img" src={img.dataUrl} alt="" aria-hidden="true" style={base} />
   )
 }
+
+// Any preview re-render used to rebuild every window's HTML and reassign it:
+// a 132-page document re-parsed its 213k cloned elements once per print chunk
+function ExportProgressDialog({ progress }: { progress: ExportProgress }) {
+  const { t } = useI18n()
+  const cancelRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    const before = document.activeElement
+    cancelRef.current?.focus()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') requestExportCancel()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      if (before instanceof HTMLElement && before.isConnected) before.focus()
+    }
+  }, [])
+  return (
+    <div
+      className={progress.backdrop ? 'pv-export-veil pv-export-pictured' : 'pv-export-veil'}
+      style={progress.backdrop ? { backgroundImage: `url(${progress.backdrop})` } : undefined}
+    >
+      <div className="pv-export-shade">
+        <div className="modal pv-export-dialog" role="dialog" aria-modal="true">
+          <h2>{t('appExportingPdf')}</h2>
+          <div className="pv-export-bar">
+            <div
+              style={{
+                width: `${progress.total > 0 ? (progress.done / progress.total) * 100 : 0}%`,
+              }}
+            />
+          </div>
+          <div className="pv-export-count" role="status">
+            {progress.total > 0 ? `${progress.done} / ${progress.total}` : '\u00a0'}
+          </div>
+          <div className="modal-actions">
+            <button
+              ref={cancelRef}
+              disabled={progress.canceling || !progress.cancelable}
+              onClick={requestExportCancel}
+            >
+              {t('appCancel')}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+const PvClone = memo(function PvClone({
+  kids,
+  html,
+  lang,
+  from,
+  to,
+  body,
+}: {
+  kids: CloneChild[] | null
+  html: string
+  lang: string | undefined
+  from: number
+  to: number
+  body?: boolean
+}) {
+  const inner = useMemo(
+    () => ({ __html: kids ? prunedCloneHtml(kids, from, to) : html }),
+    [kids, html, from, to],
+  )
+  return (
+    <div
+      className="doc-page pv-content"
+      lang={lang}
+      {...(body ? { 'data-pv-body': '', 'data-pv-win': from.toFixed(1) } : {})}
+      dangerouslySetInnerHTML={inner}
+    />
+  )
+})
 
 export function PaginationPreview({
   section,
@@ -959,7 +1044,8 @@ export function PaginationPreview({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation()
-        onClose()
+        // the export dialog takes Escape as Cancel; its print jobs need the sheets
+        if (!exportProgress()) onClose()
       }
     }
     window.addEventListener('keydown', onKey, true)
@@ -967,6 +1053,7 @@ export function PaginationPreview({
   }, [onClose, suppressEscape])
 
   const hyphenation = useSyncExternalStore(onDocHyphenationChange, docHyphenationSig)
+  const exporting = useSyncExternalStore(subscribeExportProgress, exportProgress)
   const hyphClass = hyphenation ? [STATIC_HYPH_CLASS] : []
   // the consecutive limit and the zone in the strips and notes, once the sheets are laid out
   useEffect(() => {
@@ -1060,13 +1147,22 @@ export function PaginationPreview({
 
   return (
     <div
-      className={behindPrintDialog ? 'pagination-preview pv-behind-dialog' : 'pagination-preview'}
+      className={
+        behindPrintDialog || exporting?.overEditor
+          ? 'pagination-preview pv-behind-dialog'
+          : 'pagination-preview'
+      }
     >
       <div className="pv-toolbar">
         <span className="pv-title">{t('appPaginationPreview')}</span>
         <span className="pv-count">{t('appTotalPagesN', { n: slices.length })}</span>
         <span className="pv-hint">{t('appPvHint')}</span>
-        <button className="pv-close" data-tip={t('appPvExportTip')} onClick={onExportPdf}>
+        <button
+          className="pv-close"
+          data-tip={t('appPvExportTip')}
+          disabled={exporting !== null}
+          onClick={onExportPdf}
+        >
           {t('appExportPdf')}
         </button>
         <button className="pv-close" onClick={onClose}>
@@ -1327,18 +1423,12 @@ export function PaginationPreview({
                         width: wrapWOf(slice.section),
                       }}
                     >
-                      <div
-                        className="doc-page pv-content"
+                      <PvClone
+                        kids={cloneKids}
+                        html={html}
                         lang={cloneLang}
-                        dangerouslySetInnerHTML={{
-                          __html: cloneKids
-                            ? prunedCloneHtml(
-                                cloneKids,
-                                slice.repeatHeader.top,
-                                slice.repeatHeader.top + slice.repeatHeader.height,
-                              )
-                            : html,
-                        }}
+                        from={slice.repeatHeader.top}
+                        to={slice.repeatHeader.top + slice.repeatHeader.height}
                       />
                     </div>
                   </div>
@@ -1407,18 +1497,12 @@ export function PaginationPreview({
                                       width: wrapWOf(region.section),
                                     }}
                                   >
-                                    <div
-                                      className="doc-page pv-content"
+                                    <PvClone
+                                      kids={cloneKids}
+                                      html={html}
                                       lang={cloneLang}
-                                      dangerouslySetInnerHTML={{
-                                        __html: cloneKids
-                                          ? prunedCloneHtml(
-                                              cloneKids,
-                                              col.repeatHeader.top,
-                                              col.repeatHeader.top + col.repeatHeader.height,
-                                            )
-                                          : html,
-                                      }}
+                                      from={col.repeatHeader.top}
+                                      to={col.repeatHeader.top + col.repeatHeader.height}
                                     />
                                   </div>
                                 </div>
@@ -1437,20 +1521,13 @@ export function PaginationPreview({
                                   className="pv-offset"
                                   style={{ marginTop: -col.start, width: wrapWOf(region.section) }}
                                 >
-                                  <div
-                                    className="doc-page pv-content"
+                                  <PvClone
+                                    kids={cloneKids}
+                                    html={html}
                                     lang={cloneLang}
-                                    data-pv-body=""
-                                    data-pv-win={col.start.toFixed(1)}
-                                    dangerouslySetInnerHTML={{
-                                      __html: cloneKids
-                                        ? prunedCloneHtml(
-                                            cloneKids,
-                                            col.start,
-                                            tailWindow ? col.start + region.height : col.end,
-                                          )
-                                        : html,
-                                    }}
+                                    from={col.start}
+                                    to={tailWindow ? col.start + region.height : col.end}
+                                    body
                                   />
                                 </div>
                               </div>
@@ -1491,21 +1568,14 @@ export function PaginationPreview({
                         width: wrapWOf(slice.section),
                       }}
                     >
-                      <div
-                        className="doc-page pv-content"
+                      <PvClone
+                        kids={cloneKids}
+                        html={html}
                         lang={cloneLang}
-                        data-pv-body=""
-                        data-pv-win={slice.start.toFixed(1)}
-                        dangerouslySetInnerHTML={{
-                          __html: cloneKids
-                            ? prunedCloneHtml(
-                                cloneKids,
-                                slice.start,
-                                // last page opens its clip to full capacity; the window must cover it
-                                i === slices.length - 1 ? slice.start + contentH : slice.end,
-                              )
-                            : html,
-                        }}
+                        from={slice.start}
+                        // last page opens its clip to full capacity; the window must cover it
+                        to={i === slices.length - 1 ? slice.start + contentH : slice.end}
+                        body
                       />
                     </div>
                   </div>
@@ -1907,6 +1977,7 @@ export function PaginationPreview({
           )
         })}
       </div>
+      {exporting && <ExportProgressDialog progress={exporting} />}
     </div>
   )
 }

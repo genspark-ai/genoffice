@@ -244,6 +244,8 @@ const api: DesktopApi = {
   ) => ipcRenderer.invoke('docs:export-markdown', defaultName, markdown, images, outPath),
   printPdfBuffer: (pageWidthTwips: number, pageHeightTwips: number, scale?: number) =>
     ipcRenderer.invoke('docs:print-pdf-buffer', pageWidthTwips, pageHeightTwips, scale),
+  collectPrintGarbage: () => ipcRenderer.invoke('docs:collect-print-garbage'),
+  captureWindow: () => ipcRenderer.invoke('docs:capture-window'),
   saveMergedPdf: (
     defaultName: string,
     base64Parts: string[],

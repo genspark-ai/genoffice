@@ -23,6 +23,7 @@ import {
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join } from 'node:path'
+import { createCloseStateQuery } from './close-state-query'
 import { moveFile, renamedDocPath } from './doc-move'
 import { linkSourcePath } from './link-source'
 import { pathToFileURL } from 'node:url'
@@ -10245,6 +10246,37 @@ export function registerDocsIpc(): void {
     },
   )
 
+  // each print job's switch to print media and back leaves the pages' styles
+  // and layout as garbage, which Chromium collects only once the renderer has
+  // idled for seconds: a chunked export piled up 3 GB of it (genoffice#3151)
+  ipcMain.handle('docs:capture-window', async (event) => {
+    try {
+      const image = await event.sender.capturePage()
+      return image.isEmpty()
+        ? null
+        : `data:image/jpeg;base64,${image.toJPEG(80).toString('base64')}`
+    } catch {
+      return null
+    }
+  })
+
+  ipcMain.handle('docs:collect-print-garbage', async (event) => {
+    const wc = event.sender
+    if (wc.isDestroyed() || wc.debugger.isAttached()) return
+    try {
+      wc.debugger.attach('1.3')
+      await wc.debugger.sendCommand('HeapProfiler.collectGarbage')
+    } catch {
+      /* DevTools holds the debugger */
+    } finally {
+      try {
+        if (!wc.isDestroyed() && wc.debugger.isAttached()) wc.debugger.detach()
+      } catch {
+        /* already gone */
+      }
+    }
+  })
+
   // merge grouped PDF fragments into one file in page order (pdf-lib)
   ipcMain.handle(
     'docs:save-merged-pdf',
@@ -10909,8 +10941,7 @@ export function createDocsWindow(openPath?: string): BrowserWindow {
     pendingWindowOpens.delete(webContentsId)
     dropDocWriter(webContentsId)
     // release any close-guard waiter still keyed on the gone webContents
-    closeCheckWaiters.get(webContentsId)?.({ dirty: false, autoSave: false })
-    closeCheckWaiters.delete(webContentsId)
+    closeState.answer(webContentsId, { dirty: false, autoSave: false })
     closeSaveWaiters.get(webContentsId)?.(false)
     closeSaveWaiters.delete(webContentsId)
     if (mainWindow === win) {
@@ -10924,15 +10955,7 @@ export function createDocsWindow(openPath?: string): BrowserWindow {
 /** tab-mode equivalent of createDocsWindow: same runtime/IPC wiring, no BrowserWindow of its own. */
 // ── Close guard (aligned with sheets/pdf/slides): dirty documents prompt Save/Don't Save/Cancel before closing a tab/window ──
 // docs' dirty state is a composite flag in the renderer; the main process doesn't mirror it and queries once at close time.
-interface DocsCloseState {
-  dirty: boolean
-  autoSave: boolean
-  /** Open file path (for recovery-copy cleanup on "Don't Save") */
-  filePath?: string | null
-  /** The renderer never replied to the close check (busy or wedged) */
-  unresponsive?: boolean
-}
-const closeCheckWaiters = new Map<number, (state: DocsCloseState) => void>()
+const closeState = createCloseStateQuery()
 const closeSaveWaiters = new Map<number, (ok: boolean) => void>()
 
 ipcMain.on('docs:command-state', (event, value: unknown) => {
@@ -11022,11 +11045,9 @@ function armAndPastePlain(): void {
 }
 
 ipcMain.on('docs:close-check-result', (event, state: unknown) => {
-  const waiter = closeCheckWaiters.get(event.sender.id)
-  if (!waiter) return
-  closeCheckWaiters.delete(event.sender.id)
   const s = state as { dirty?: unknown; autoSave?: unknown; filePath?: unknown } | boolean
-  waiter(
+  closeState.answer(
+    event.sender.id,
     typeof s === 'boolean'
       ? { dirty: s, autoSave: false }
       : {
@@ -11044,33 +11065,8 @@ ipcMain.on('docs:close-save-result', (event, ok: unknown) => {
   waiter(ok === true)
 })
 
-/** Ask the renderer for pre-close state (dirty flag + autosave switch); no reply within 2s
- * fails CLOSED — a busy or wedged renderer may well hold unsaved changes, so the caller
- * prompts instead of closing silently. Concurrent callers share one query: a second
- * request must not overwrite the pending waiter (that stranded the first until timeout). */
-const closeStateQueries = new Map<number, Promise<DocsCloseState>>()
-
-function queryCloseState(contents: WebContents): Promise<DocsCloseState> {
-  if (contents.isDestroyed()) return Promise.resolve({ dirty: false, autoSave: false })
-  const pending = closeStateQueries.get(contents.id)
-  if (pending) return pending
-  const query = new Promise<DocsCloseState>((resolve) => {
-    const timer = setTimeout(() => {
-      closeCheckWaiters.delete(contents.id)
-      resolve({ dirty: true, autoSave: false, unresponsive: true })
-    }, 2000)
-    closeCheckWaiters.set(contents.id, (state) => {
-      clearTimeout(timer)
-      resolve(state)
-    })
-    contents.send('docs:close-check')
-  }).finally(() => closeStateQueries.delete(contents.id))
-  closeStateQueries.set(contents.id, query)
-  return query
-}
-
 export async function docsQueryDirty(contents: WebContents): Promise<boolean> {
-  return (await queryCloseState(contents)).dirty
+  return (await closeState.query(contents)).dirty
 }
 
 /** Ask the renderer to run the full save flow and await the result (failure/timeout = false). */
@@ -11115,7 +11111,7 @@ async function performDocsClose(
   contents: WebContents,
   parent?: BrowserWindow | null,
 ): Promise<boolean> {
-  const state = await queryCloseState(contents)
+  const state = await closeState.query(contents)
   if (!state.dirty || contents.isDestroyed()) return true
   if (state.unresponsive) {
     // No reply: saving through the renderer won't work either — offer Close Anyway / Cancel
@@ -11185,8 +11181,7 @@ export function createDocsView(openPath?: string): WebContentsView {
   view.webContents.once('destroyed', () => {
     pendingWindowOpens.delete(wcId)
     dropDocWriter(wcId)
-    closeCheckWaiters.get(wcId)?.({ dirty: false, autoSave: false })
-    closeCheckWaiters.delete(wcId)
+    closeState.answer(wcId, { dirty: false, autoSave: false })
     closeSaveWaiters.get(wcId)?.(false)
     closeSaveWaiters.delete(wcId)
   })

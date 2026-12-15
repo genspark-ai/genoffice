@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest'
 
 import {
   insertRowsBelowLocale,
+  loadUniverLocale,
   numberAsTextAlertLocale,
+  overrideLocale,
   univerLocaleFor,
 } from '../src/renderer/univer-locales'
 
@@ -100,5 +102,68 @@ describe('insertRowsBelowLocale', () => {
     >
     const patched = insertRowsBelowLocale(core)
     expect(patched['sheets-ui']).toBe(core['sheets-ui'])
+  })
+})
+
+type Flat = Record<string, string>
+
+function flatten(node: unknown, prefix = '', out: Flat = {}): Flat {
+  if (typeof node === 'string') out[prefix] = node
+  else if (node && typeof node === 'object')
+    for (const [key, value] of Object.entries(node)) flatten(value, `${prefix}/${key}`, out)
+  return out
+}
+
+describe('Korean override layer (genoffice#3221)', () => {
+  const load = async () => ({
+    raw: flatten(await loadUniverLocale('ko', false)),
+    ko: flatten(await loadUniverLocale('ko')),
+  })
+
+  it('leaves no zh text and no English function help in the ko pack', async () => {
+    const { raw, ko } = await load()
+    expect(Object.values(raw).some((text) => /\p{Script=Han}/u.test(text))).toBe(true)
+    const leaked = Object.entries(ko).filter(([, text]) => /\p{Script=Han}/u.test(text))
+    expect(leaked).toEqual([])
+    const help = /\/functionList\/.*\/(description|abstract|detail|title)$/
+    const english = Object.entries(ko).filter(
+      ([key, text]) => help.test(key) && !/\p{Script=Hangul}/u.test(text),
+    )
+    expect(english).toEqual([])
+  })
+
+  it('translates the status bar, table menu and protection entries', async () => {
+    const { ko } = await load()
+    for (const key of [
+      '/sheets-ui/statusbar/sum',
+      '/sheets-ui/statusbar/average',
+      '/sheets-ui/statusbar/min',
+      '/sheets-ui/statusbar/max',
+      '/sheets-ui/statusbar/count',
+      '/sheets-ui/statusbar/countA',
+      '/sheets-ui/rightClick/editProtectRange',
+      '/sheets-ui/info/noName',
+      '/sheets-ui/info/wait',
+      '/sheets-table-ui/renamePlaceholder',
+      '/sheets-table-ui/columnMenu/insert-left',
+      '/sheets-table-ui/columnMenu/insert-right',
+      '/sheets-table-ui/columnMenu/delete',
+    ]) {
+      expect(ko[key], key).toMatch(/\p{Script=Hangul}/u)
+    }
+  })
+
+  it('only overrides keys the pack has, and keeps argument names', async () => {
+    const { raw, ko } = await load()
+    expect(Object.keys(ko).sort()).toEqual(Object.keys(raw).sort())
+    const names = Object.keys(raw).filter((key) => key.endsWith('/name'))
+    for (const key of names) expect(ko[key]).toBe(raw[key])
+  })
+
+  it('does not mutate the pack it is laid over', () => {
+    const pack = { ns: { a: 'A', list: [{ title: 'Instruction' }] } }
+    const merged = overrideLocale(pack, { default: { ns: { a: 'B' } } })
+    expect(pack.ns.a).toBe('A')
+    expect(merged.ns).toEqual({ a: 'B', list: [{ title: 'Instruction' }] })
   })
 })

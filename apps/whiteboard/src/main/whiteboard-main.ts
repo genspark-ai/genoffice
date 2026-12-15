@@ -443,10 +443,14 @@ export function registerWhiteboardIpc(): void {
     if (senderFrame !== sender.mainFrame || !sessions.has(sender.id)) {
       throw new Error('Invalid whiteboard frame.')
     }
-    const { board } = activeSession(sender)
+    const { board, path } = activeSession(sender)
     const ids = only === undefined ? undefined : new Set(copiedPicks.parse(only))
     const shapes = ids ? board.shapes.filter((shape) => ids.has(shape.id)) : board.shapes
-    return writeVsdx(boardToVisio({ ...board, shapes }).pages, { title: board.title })
+    // named after the board's file, as every other export is; the name the board carries
+    // only until it has one
+    return writeVsdx(boardToVisio({ ...board, shapes }).pages, {
+      title: path ? basename(path, extname(path)) : board.title,
+    })
   })
   ipcMain.handle(ipc.copyPicture, ({ sender, senderFrame }, dataUrl, width, height) => {
     if (senderFrame !== sender.mainFrame || !sessions.has(sender.id)) {
@@ -523,6 +527,7 @@ export function whiteboardFileRenamed(wc: WebContents, newPath: string): void {
   const session = sessions.get(wc.id)
   if (session?.path) {
     session.path = newPath
+    if (!wc.isDestroyed()) wc.send(ipc.path, newPath)
     const move = () =>
       inTurn(async () => {
         const from = session.copy
@@ -633,6 +638,7 @@ function saveWhiteboard(
       if (!wc.isDestroyed()) {
         runtime.saved?.(wc, path)
         wc.send(ipc.saved, revision)
+        wc.send(ipc.path, path)
       }
       return true
     } finally {

@@ -1,21 +1,12 @@
 import React, { useRef } from 'react'
+import { InkPenGlyph } from '@genoffice/ui'
 import { HIGHLIGHTER_ALPHA, isPenKind, type InkPenKind, type InkTool } from '../ink'
 import { ERASER_KINDS, type EraserKind } from '../ink-erase'
 import type { CommandId } from '../../shared/commands'
 import { colorsFor, newInkPreset, widthsFor, type InkPreset } from '../ink-presets'
 import { useI18n } from '../i18n/locale'
 import { BIG, Group, RbCaret, closeSiblingPanels, type RibbonPanelKey } from './ribbon-shared'
-import {
-  IconCursor,
-  IconEraser,
-  IconLasso,
-  IconHighlighterPen,
-  IconPalette,
-  IconPen,
-  IconPencilInk,
-  IconPlus,
-  IconTrash,
-} from './icons'
+import { IconCursor, IconEraser, IconLasso, IconPalette, IconPlus, IconTrash } from './icons'
 
 /** which Draw-tab popup is open: one pen slot's properties, the Add menu, or the Eraser menu */
 export type PenPanel = `slot:${string}` | 'add' | 'eraser'
@@ -40,12 +31,6 @@ interface DrawTabProps {
   panel: PenPanel | null
   setPanel: (panel: PenPanel | null) => void
   closePanels: (keep: RibbonPanelKey[]) => void
-}
-
-function PenGlyph({ kind, size }: { kind: InkPenKind; size: number }) {
-  if (kind === 'highlighter') return <IconHighlighterPen size={size} />
-  if (kind === 'pencil') return <IconPencilInk size={size} />
-  return <IconPen size={size} />
 }
 
 /**
@@ -127,7 +112,7 @@ export function RibbonDrawTab({
         </button>
         <div className="rb-drop-wrap">
           <button
-            className={`rb-big rb-split ${tool === 'eraser' ? 'active' : ''}`}
+            className={`rb-big rb-split ${tool === 'eraser' ? 'active armed' : ''}`}
             disabled={!hasDoc}
             data-tip={t('ribbonEraserTip')}
             onClick={() => {
@@ -176,7 +161,7 @@ export function RibbonDrawTab({
           )}
         </div>
         <button
-          className={`rb-big ${tool === 'lasso' ? 'active' : ''}`}
+          className={`rb-big ${tool === 'lasso' ? 'active armed' : ''}`}
           disabled={!hasDoc}
           aria-pressed={tool === 'lasso'}
           data-tip={t('ribbonLassoSelectTip')}
@@ -203,28 +188,33 @@ export function RibbonDrawTab({
             return (
               <div key={preset.id} className="rb-drop-wrap">
                 <button
-                  className={`ink-pen-slot ${armed ? 'active' : ''}`}
+                  className={`ink-pen-slot ${armed ? 'active armed' : ''}`}
                   disabled={!hasDoc}
-                  data-tip={`${kindLabel(preset.kind)} · #${preset.color}`}
+                  data-tip={`${kindLabel(preset.kind)} · ${t('ribbonInkWidthTip', { w: preset.width })}`}
                   aria-label={kindLabel(preset.kind)}
                   onMouseDown={onTriggerDown}
                   onClick={() => pickSlot(preset)}
                 >
-                  <span className="ink-pen-glyph" style={{ color: `#${preset.color}` }}>
-                    <PenGlyph kind={preset.kind} size={28} />
-                  </span>
+                  {/* one glyph family for every pen (@genoffice/ui): the outline
+                      stays the toolbar ink and the pen's colour fills the tip
+                      alone, so a pale ink such as the yellow highlighter still
+                      reads on the band */}
                   <span
-                    className="ink-pen-bar"
-                    style={{
-                      background: `#${preset.color}`,
-                      height: Math.max(
-                        2,
-                        Math.min(8, preset.width / (preset.kind === 'highlighter' ? 4 : 1)),
-                      ),
-                      opacity: alpha,
-                    }}
-                  />
-                  {armed && <RbCaret />}
+                    className="ink-pen-glyph"
+                    style={{ '--ink-pen-color': `#${preset.color}` } as React.CSSProperties}
+                  >
+                    <InkPenGlyph kind={preset.kind} size={28} />
+                  </span>
+                  {/* the armed pen's second half: its own hover step, like a
+                      split button's caret; the click is the slot's own */}
+                  {armed && (
+                    <span className="ink-pen-caret" aria-hidden="true">
+                      <RbCaret />
+                    </span>
+                  )}
+                  {/* a colour swatch, one height for every pen (styles.css), as
+                      in Docs: sized by stroke width the row read as uneven bars */}
+                  <span className="ink-pen-bar" style={{ background: `#${preset.color}` }} />
                 </button>
                 {/* lives outside the popup: the native picker blurs the window, which
                     dismisses the popup, and an unmounted input would tear the picker down */}
@@ -247,9 +237,10 @@ export function RibbonDrawTab({
                     <div className="ink-pen-preview">
                       <span
                         style={{
-                          background: `#${preset.color}`,
+                          // alpha in the colour, not `opacity`: the hairline
+                          // around the stroke sample stays crisp
+                          background: `color-mix(in srgb, #${preset.color} ${alpha * 100}%, transparent)`,
                           height: preset.width,
-                          opacity: alpha,
                         }}
                       />
                     </div>
@@ -325,7 +316,7 @@ export function RibbonDrawTab({
               <div className="rb-drop ink-pen-pop" onMouseDown={(e) => e.stopPropagation()}>
                 {(['pen', 'highlighter', 'pencil'] as const).map((kind) => (
                   <button key={kind} className="ink-pen-item" onClick={() => add(kind)}>
-                    <PenGlyph kind={kind} size={18} />
+                    <InkPenGlyph kind={kind} size={18} />
                     {kindLabel(kind)}
                   </button>
                 ))}

@@ -361,7 +361,144 @@ describe.skipIf(process.platform !== 'win32')('canonical path identity for netwo
 
   it('treats the long-path UNC form as a share as well', () => {
     const longUnc = String.raw`\\?\UNC\offline-share.invalid\docs\plan.docx`
-    expect(canonicalPathKey(longUnc)).toBe(longUnc)
+    expect(canonicalPathKey(longUnc)).toBe(unc)
+  })
+})
+
+describe('network path identity, wherever the suite runs', () => {
+  let tmpDir: string
+  let store: ProjectStore
+  const platform = process.platform
+  const unc = String.raw`\\offline-share.invalid\Docs\Plan.docx`
+
+  beforeEach(() => {
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    tmpDir = mkdtempSync(join(tmpdir(), 'project-store-unc-'))
+    store = new ProjectStore(tmpDir)
+    store.ensureDefaultProject()
+  })
+
+  afterEach(() => {
+    Object.defineProperty(process, 'platform', { value: platform })
+    rmSync(tmpDir, { recursive: true, force: true })
+  })
+
+  it('keys the forward-slash and long-path spellings as the share path', () => {
+    expect(canonicalPathKey('//offline-share.invalid/Docs/Plan.docx')).toBe(unc)
+    expect(canonicalPathKey(String.raw`\\?\UNC\offline-share.invalid\Docs\Plan.docx`)).toBe(unc)
+    expect(canonicalPathKey(String.raw`\\.\COM1`)).not.toBe(String.raw`\\COM1`)
+  })
+
+  it('keeps one membership and one chat across casings of a share path', () => {
+    const first = store.resolveChatForFile(unc)
+    const second = store.resolveChatForFile(unc.toLowerCase())
+    const third = store.resolveChatForFile('//OFFLINE-SHARE.INVALID/docs/plan.docx')
+
+    expect(second).toEqual(first)
+    expect(third).toEqual(first)
+    expect(store.getProject('default')?.files).toEqual([unc])
+    const index = readIndex(tmpDir)
+    expect(Object.keys(index.fileMap).filter((k) => /plan\.docx$/i.test(k))).toHaveLength(1)
+    expect(Object.keys(index.chatIdByPath ?? {})).toHaveLength(1)
+  })
+
+  it('finds a chat written before the mapping under the casing realpath reported', () => {
+    const legacyId = createHash('sha256').update(unc).digest('hex').slice(0, 16)
+    const projects = join(tmpDir, 'projects')
+    const index = readIndex(tmpDir)
+    writeFileSync(
+      join(projects, 'index.json'),
+      JSON.stringify({ ...index, fileMap: { ...index.fileMap, [unc]: 'default' } }),
+    )
+    mkdirSync(join(projects, 'default', 'chats'), { recursive: true })
+    writeFileSync(join(projects, 'default', 'chats', `${legacyId}.jsonl`), '')
+
+    expect(store.resolveChatForFile(unc.toLowerCase()).chatId).toBe(legacyId)
+  })
+
+  it('a case-only rename keeps the chat when both casings were already stored', () => {
+    const lower = unc.toLowerCase()
+    const index = readIndex(tmpDir)
+    writeFileSync(
+      join(tmpDir, 'projects', 'index.json'),
+      JSON.stringify({
+        ...index,
+        fileMap: { ...index.fileMap, [unc]: 'default', [lower]: 'default' },
+        chatIdByPath: { [unc]: 'chat-upper', [lower]: 'chat-lower' },
+      }),
+    )
+    const chats = join(tmpDir, 'projects', 'default', 'chats')
+    mkdirSync(chats, { recursive: true })
+    writeFileSync(join(chats, 'chat-upper.jsonl'), '')
+    writeFileSync(join(chats, 'chat-lower.jsonl'), '')
+
+    store.fileRenamed(unc, lower)
+
+    expect(existsSync(join(chats, 'chat-lower.jsonl'))).toBe(true)
+    expect(existsSync(join(chats, 'chat-upper.jsonl'))).toBe(true)
+    const after = readIndex(tmpDir)
+    expect(after.chatIdByPath).toEqual({ [lower]: 'chat-upper' })
+    expect(Object.keys(after.fileMap).filter((k) => /plan\.docx$/i.test(k))).toEqual([lower])
+  })
+
+  it('a case-only rename takes the file off the project that listed the other casing', () => {
+    const lower = unc.toLowerCase()
+    const other = store.createProject('Other')
+    const projects = join(tmpDir, 'projects')
+    const index = readIndex(tmpDir)
+    writeFileSync(
+      join(projects, 'index.json'),
+      JSON.stringify({
+        ...index,
+        fileMap: { ...index.fileMap, [unc]: 'default', [lower]: other.id },
+      }),
+    )
+    for (const [id, file] of [
+      ['default', unc],
+      [other.id, lower],
+    ] as const) {
+      const projectFile = join(projects, id, 'project.json')
+      const data = JSON.parse(readFileSync(projectFile, 'utf8'))
+      writeFileSync(projectFile, JSON.stringify({ ...data, files: [file] }))
+    }
+
+    store.fileRenamed(unc, lower)
+
+    expect(store.getProject(other.id)?.files).toEqual([])
+    expect(store.getProject('default')?.files).toEqual([lower])
+    expect(readIndex(tmpDir).fileMap[lower]).toBe('default')
+  })
+
+  it('a case-only rename lists the file in the owner when only the other project listed it', () => {
+    const lower = unc.toLowerCase()
+    const other = store.createProject('Other')
+    const projects = join(tmpDir, 'projects')
+    const index = readIndex(tmpDir)
+    writeFileSync(
+      join(projects, 'index.json'),
+      JSON.stringify({
+        ...index,
+        fileMap: { ...index.fileMap, [unc]: 'default', [lower]: other.id },
+      }),
+    )
+    const projectFile = join(projects, other.id, 'project.json')
+    const data = JSON.parse(readFileSync(projectFile, 'utf8'))
+    writeFileSync(projectFile, JSON.stringify({ ...data, files: [lower] }))
+
+    store.fileRenamed(unc, lower)
+
+    expect(store.getProject(other.id)?.files).toEqual([])
+    expect(store.getProject('default')?.files).toEqual([lower])
+    expect(readIndex(tmpDir).fileMap[lower]).toBe('default')
+  })
+
+  it('follows a share document renamed under another casing', () => {
+    const { chatId } = store.resolveChatForFile(unc)
+    const renamed = String.raw`\\offline-share.invalid\Docs\Final.docx`
+    store.fileRenamed(unc.toUpperCase(), renamed)
+
+    expect(store.resolveChatForFile(renamed).chatId).toBe(chatId)
+    expect(store.getProject('default')?.files).toEqual([renamed])
   })
 })
 

@@ -43,6 +43,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { flushSync } from 'react-dom'
 import type { CSSProperties, MouseEvent as ReactMouseEvent, SetStateAction } from 'react'
 import { EditorContent, useEditor } from '@tiptap/react'
 import type { Editor } from '@tiptap/core'
@@ -1028,6 +1029,7 @@ import {
   exportImages as exportImagesImpl,
   loadFile as loadFileImpl,
   saveAsTemplate as saveAsTemplateImpl,
+  unparkPrintLayout,
   newFile as newFileImpl,
   printDoc as printDocImpl,
   save as saveImpl,
@@ -4713,7 +4715,8 @@ export function App() {
   }, [pgNumModal, sections, activeSection, editor, armPageSetupUndo])
 
   const exportPdf = useCallback(
-    (outPath?: string) => exportPdfImpl(fileCtxRef.current, outPath),
+    (outPath?: string, closingPreview?: boolean) =>
+      exportPdfImpl(fileCtxRef.current, outPath, closingPreview),
     [],
   )
   const exportHtml = useCallback(
@@ -4802,10 +4805,13 @@ export function App() {
         return
       }
       setExportLocksPreview(true)
-      const ok = await exportPdf(pending.outPath).catch(() => false)
+      const ok = await exportPdf(pending.outPath, pending.closePreview).catch(() => false)
       setExportLocksPreview(false)
       // a Print the user started meanwhile owns the preview now
-      if (pending.closePreview && !showPrintDialogRef.current) setShowPagePreview(false)
+      if (pending.closePreview && !showPrintDialogRef.current) {
+        flushSync(() => setShowPagePreview(false))
+      }
+      if (pending.closePreview) await unparkPrintLayout().catch(() => {})
       pending.resolve(ok)
     }, 1200)
     return () => window.clearTimeout(timer)

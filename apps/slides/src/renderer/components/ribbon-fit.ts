@@ -1,109 +1,121 @@
 /**
- * PowerPoint's way of keeping the ribbon inside a narrowing window: each tab
- * has its own list of steps, taken one at a time until the band fits, and
- * given back in reverse as the window widens. A step acts on one group:
+ * The ribbon stays usable in a narrow window by giving up room in the order
+ * the Docs and Sheets ribbons do, never commands. Nothing is touched while the
+ * band fits; once it would overflow:
  *
- * - `icons`: its small rows keep only their icons.
- * - `rows`: its tall buttons marked `data-fit-row` become small labelled rows,
- *   three to a column; the unmarked ones stay tall (Insert > Illustrations
- *   keeps Shapes and Icons, stacks 3D Models / SmartArt / Chart).
- * - `stack`: `rows` without the labels, a column of small icons.
- * - `fold`: the whole group becomes one button that drops it down.
+ * 1. The band goes tight (BAND_TIGHT): narrower paddings, gaps and icon
+ *    buttons.
+ * 2. Small buttons lose their labels. Each tab has its own list of steps,
+ *    taken one at a time; a step acts on one group:
+ *    - `icons`: its small rows keep only their icons.
+ *    - `rows`: its tall buttons marked `data-fit-row` become small labelled
+ *      rows, three to a column; the unmarked ones stay tall (Insert >
+ *      Illustrations keeps Shapes and Icons, stacks 3D Models / SmartArt /
+ *      Chart).
+ *    - `stack`: `rows` without the labels, a column of small icons.
+ * 3. The cells between groups squeeze to their narrowest (BAND_SNUG): the
+ *    last room spacing can give before any big caption has to go.
+ * 4. The big buttons give up their captions, all of them at once
+ *    (BAND_CAPTIONLESS), so a band never shows some big buttons with a caption
+ *    and some without.
  *
- * The first three are CSS behind the group's `data-rbfit` attribute, so they
- * can be tried and measured before the frame paints. A fold changes the
- * markup and needs a render; the fit loop stops there and resumes once the
- * folded group is on screen.
+ * A band that still does not fit scrolls sideways, with an arrow at the edge
+ * that hides commands (@genoffice/ui RibbonEdgeScroll). No group folds into a
+ * menu button and no control leaves the band. Every step is CSS behind a
+ * class on the band or the group's `data-rbfit` attribute, so the whole ladder
+ * is tried and measured before the frame paints, and the outcome depends on
+ * the band's width alone: widen the window and every step undoes.
  */
 
-export type FitKind = 'icons' | 'rows' | 'stack' | 'fold'
+export type FitKind = 'icons' | 'rows' | 'stack'
 
-/** a bare group id folds that group; a pair names the step */
-export type FitStep = string | readonly [group: string, kind: Exclude<FitKind, 'fold'>]
+/** one small-label step: the group it acts on and what it does there */
+export type FitStep = readonly [group: string, kind: FitKind]
 
 export const FIT_ATTR = 'data-rbfit'
-
-export function stepGroup(step: FitStep): string {
-  return typeof step === 'string' ? step : step[0]
-}
-
-export function stepKind(step: FitStep): FitKind {
-  return typeof step === 'string' ? 'fold' : step[1]
-}
-
-/** the layout steps make no sense on the icon-only compact band */
-export function stepsFor(steps: readonly FitStep[], compact: boolean): FitStep[] {
-  return compact ? steps.filter((s) => stepKind(s) === 'fold') : [...steps]
-}
+export const BAND_TIGHT = 'rb-band-tight'
+export const BAND_SNUG = 'rb-band-snug'
+export const BAND_CAPTIONLESS = 'rb-band-captionless'
 
 /**
  * The `data-rbfit` value of every group the steps touch once the first
- * `level` of them are taken: the CSS steps, space separated, or null for a
- * group with none or a folded one (its drop-down shows the group whole).
+ * `level` of them are taken: its steps, space separated, or null for a group
+ * that has taken none yet.
  */
 export function fitAttrs(steps: readonly FitStep[], level: number): Map<string, string | null> {
   const kinds = new Map<string, Set<FitKind>>()
-  for (const step of steps) kinds.set(stepGroup(step), new Set())
-  for (const step of steps.slice(0, level)) kinds.get(stepGroup(step))!.add(stepKind(step))
+  for (const [group] of steps) kinds.set(group, new Set())
+  for (const [group, kind] of steps.slice(0, level)) kinds.get(group)!.add(kind)
   const attrs = new Map<string, string | null>()
   for (const [group, set] of kinds) {
-    if (set.has('fold') || set.size === 0) {
-      attrs.set(group, null)
-      continue
-    }
     const value = new Set<string>()
     if (set.has('rows') || set.has('stack')) value.add('rows')
     if (set.has('icons') || set.has('stack')) value.add('icons')
-    attrs.set(group, [...value].join(' '))
+    attrs.set(group, value.size ? [...value].join(' ') : null)
   }
   return attrs
 }
 
-/** groups folded once the first `level` steps are taken */
-export function foldedGroups(steps: readonly FitStep[], level: number): string[] {
-  return steps
-    .slice(0, level)
-    .filter((s) => stepKind(s) === 'fold')
-    .map(stepGroup)
+interface FitGroup {
+  setAttribute(name: string, value: string): void
+  removeAttribute(name: string): void
 }
 
-/** px the band must spare before a step is given back, so a borderline width cannot flip-flop */
-export const UNFOLD_SLACK = 8
+/** what fitRibbon needs of the band element */
+export interface FitBand {
+  readonly scrollWidth: number
+  readonly clientWidth: number
+  readonly classList: Pick<DOMTokenList, 'add' | 'remove'>
+  querySelector(selector: string): FitGroup | null
+  querySelectorAll(selector: string): ArrayLike<FitGroup>
+}
+
+export interface FitResult {
+  /** the tight metrics are on */
+  readonly tight: boolean
+  /** how many of the tab's small-label steps are taken */
+  readonly steps: number
+  /** the cells between groups are at their narrowest */
+  readonly snug: boolean
+  /** the big buttons show no captions */
+  readonly captionless: boolean
+}
+
+const UNTOUCHED: FitResult = { tight: false, steps: 0, snug: false, captionless: false }
+
+function overflows(band: FitBand): boolean {
+  // 1px slack: a fractional interface zoom rounds scrollWidth up
+  return band.scrollWidth > band.clientWidth + 1
+}
 
 /**
- * The level the band should be at. `measure(level)` lays the CSS steps of
- * that level out (folds stay as rendered) and returns the width the groups
- * take. `need` remembers, per level, the width the band took one level
- * down; a step is given back only once the band has that much room again.
- * Taking steps stops after a fold (it needs a render first). Giving back a
- * CSS step is checked on the spot; giving back a fold is checked after its
- * render, when an overflow takes it again.
+ * Fit one band. Starts from the untouched band, so a wider window gets its
+ * metrics and labels back, and stops at the first rung that fits. The compact
+ * band is icons only and has nothing to give up: it is left untouched and
+ * scrolls. The class changes and the width reads all happen before the next
+ * paint, so nothing flickers.
  */
-export function nextFitLevel(o: {
-  steps: readonly FitStep[]
-  level: number
-  room: number
-  measure: (level: number) => number
-  need: Map<number, number>
-}): number {
-  const { steps, room, measure, need } = o
-  let level = Math.min(o.level, steps.length)
-  let moved = false
-  while (level < steps.length) {
-    const used = measure(level)
-    if (used <= room) break
-    need.set(level + 1, used)
-    level += 1
-    moved = true
-    if (stepKind(steps[level - 1]!) === 'fold') return level
+export function fitRibbon(band: FitBand, steps: readonly FitStep[], compact = false): FitResult {
+  band.classList.remove(BAND_TIGHT, BAND_SNUG, BAND_CAPTIONLESS)
+  // a group element can outlive its tab: clear what another tab's steps left on it
+  for (const group of Array.from(band.querySelectorAll(`[${FIT_ATTR}]`)))
+    group.removeAttribute(FIT_ATTR)
+  if (compact || !overflows(band)) return UNTOUCHED
+  band.classList.add(BAND_TIGHT)
+  let taken = 0
+  while (taken < steps.length && overflows(band)) {
+    taken += 1
+    for (const [group, value] of fitAttrs(steps, taken)) {
+      // a group the tab is not showing has no step to take
+      const el = band.querySelector(`[data-rbgroup="${group}"]`)
+      if (!el) continue
+      if (value) el.setAttribute(FIT_ATTR, value)
+      else el.removeAttribute(FIT_ATTR)
+    }
   }
-  if (moved) return level
-  while (level > 0) {
-    const width = need.get(level)
-    if (width === undefined || width > room - UNFOLD_SLACK) break
-    if (stepKind(steps[level - 1]!) === 'fold') return level - 1
-    if (measure(level - 1) > room) break
-    level -= 1
-  }
-  return level
+  const snug = overflows(band)
+  if (snug) band.classList.add(BAND_SNUG)
+  const captionless = overflows(band)
+  if (captionless) band.classList.add(BAND_CAPTIONLESS)
+  return { tight: true, steps: taken, snug, captionless }
 }

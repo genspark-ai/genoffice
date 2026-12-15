@@ -7,13 +7,10 @@ import { DrawLayer } from './DrawLayer'
 import type { LocalDrawing } from './DrawLayer'
 import { ImageEditLayer } from './ImageEditLayer'
 import type { LocalImageEdit } from './ImageEditLayer'
-import {
-  planNightImageOverlay,
-  readRenderOperatorList,
-  startNightImageOverlayRender,
-} from './night-image-overlay'
+import { summarizeDraw, startNightImageOverlayRender } from './night-image-overlay'
 import type { NightImageOverlayPlan } from './night-image-overlay'
 import { MarkupOverlay } from './PdfPage'
+import { BACKGROUND_TURN, releaseDrawnPage, renderTurn, type RenderTurn } from './render-turns'
 import {
   textEditPreviewContent,
   textEditPreviewParts,
@@ -38,6 +35,7 @@ interface RenderedThumb {
   viewport: PageViewport
   dpr: number
   plan: NightImageOverlayPlan | null
+  operators: number
 }
 
 function releaseCanvasPixels(canvas: HTMLCanvasElement): void {
@@ -102,6 +100,7 @@ export function PdfThumb({
     }
     let disposed = false
     let renderTask: RenderTaskHandle | null = null
+    let turn: RenderTurn | null = null
     const previousRenderSettled = renderSettledRef.current
     const renderSettled = (async () => {
       // pdf.js owns the canvas until RenderTask.promise settles, including after
@@ -115,6 +114,9 @@ export function PdfThumb({
         const scale = rasterW / page.getViewport({ scale: 1, rotation }).width
         const viewport = page.getViewport({ scale, rotation })
         const dpr = Math.min(window.devicePixelRatio || 1, 2)
+        turn = renderTurn(BACKGROUND_TURN)
+        await turn.ready
+        if (disposed) return
         canvas.width = Math.floor(viewport.width * dpr)
         canvas.height = Math.floor(viewport.height * dpr)
         renderTask = page.render({
@@ -122,10 +124,17 @@ export function PdfThumb({
           viewport,
           transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
         })
-        await renderTask.promise
-        if (!disposed) {
-          const opList = readRenderOperatorList(renderTask)
-          const plan = opList ? planNightImageOverlay(opList) : null
+        const drawn = await renderTask.promise.then(
+          () => true,
+          () => false,
+        )
+        // a draw that was cancelled built data too: the turn is kept until that is gone
+        const { operators, plan } = summarizeDraw(renderTask)
+        renderTask = null
+        await releaseDrawnPage(page, operators)
+        if (!drawn) {
+          if (!disposed) renderedRef.current = null
+        } else if (!disposed) {
           renderedRef.current = {
             doc,
             pageNo,
@@ -135,6 +144,7 @@ export function PdfThumb({
             viewport,
             dpr,
             plan,
+            operators,
           }
           setBaseVersion((v) => v + 1)
         }
@@ -142,12 +152,14 @@ export function PdfThumb({
         if (!disposed) renderedRef.current = null
       } finally {
         renderTask = null
+        turn?.done()
       }
     })()
     renderSettledRef.current = renderSettled
     return () => {
       disposed = true
       renderTask?.cancel()
+      turn?.leave()
     }
   }, [doc, pageNo, rotationDelta, visible, rasterW])
 
@@ -165,18 +177,32 @@ export function PdfThumb({
     const plan = rendered.plan
     let disposed = false
     let overlayTask: RenderTaskHandle | null = null
+    let turn: RenderTurn | null = null
     const previousOverlaySettled = overlaySettledRef.current
     const overlaySettled = (async () => {
       await previousOverlaySettled
       if (disposed || renderedRef.current !== rendered) return
-      const handle = startNightImageOverlayRender({
-        page: rendered.page,
-        baseCanvas,
-        imageCanvas,
-        viewport: rendered.viewport,
-        dpr: rendered.dpr,
-        plan,
-      })
+      turn = renderTurn(BACKGROUND_TURN)
+      try {
+        await turn.ready
+      } catch {
+        return
+      }
+      let handle: ReturnType<typeof startNightImageOverlayRender> = null
+      try {
+        if (!disposed && renderedRef.current === rendered) {
+          handle = startNightImageOverlayRender({
+            page: rendered.page,
+            baseCanvas,
+            imageCanvas,
+            viewport: rendered.viewport,
+            dpr: rendered.dpr,
+            plan,
+          })
+        }
+      } finally {
+        if (!handle) turn.done()
+      }
       if (!handle) return
       overlayTask = handle.task
       try {
@@ -195,11 +221,13 @@ export function PdfThumb({
           imageCanvas.hidden = true
           releaseCanvasPixels(imageCanvas)
         }
+        await releaseDrawnPage(rendered.page, rendered.operators).finally(turn.done)
       }
     })()
     overlaySettledRef.current = overlaySettled
     return () => {
       disposed = true
+      turn?.leave()
       if (overlayTask) {
         overlayTask.cancel()
       } else {

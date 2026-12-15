@@ -441,6 +441,30 @@ describe('draw.io', () => {
     ])
   })
 
+  it('cuts a bent line at the edge of a turned box as it stands', async () => {
+    const shapes = (await drawioShapes(
+      model(
+        box('top', 0, 0, 'rotation=90;') +
+          box('low', 0, 200) +
+          `<mxCell id="e" edge="1" parent="1" source="top" target="low"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="200" y="30"/><mxPoint x="200" y="230"/></Array></mxGeometry></mxCell>`,
+      ),
+      ids(),
+    ))!
+    valid(shapes)
+    const [line] = arrows(followConnectors(shapes))
+    const at = line.points.map((point) => [
+      Math.round(line.x + point.x),
+      Math.round(line.y + point.y),
+    ])
+    // the 100 by 60 box stands 60 wide: its right edge is at 80, not 100
+    expect(at).toEqual([
+      [80, 30],
+      [200, 30],
+      [200, 230],
+      [100, 230],
+    ])
+  })
+
   it('ends a line on a swimlane at the edge of its frame', async () => {
     const shapes = (await drawioShapes(
       model(

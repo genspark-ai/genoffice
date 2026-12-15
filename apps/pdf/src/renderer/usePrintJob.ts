@@ -1,10 +1,8 @@
 /** The print dialog's fields, the driver option groups a queue advertises, and the print path. */
 import { useEffect, useRef, useState } from 'react'
-// legacy build: same reasoning as App.tsx — embedded font parsing needs it
-import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { filterPageParity, maySpoolOriginal, printPdf, type PageParity } from './print'
-import { readFileBytes } from './file-bytes'
-import { DOC_OPTS, parsePageRanges } from './view-config'
+import { openPdfFile } from './open-document'
+import { parsePageRanges } from './view-config'
 import type { PaperSize, PrintDuplex, PrinterInfo, PrinterOption } from '../shared/ipc'
 import {
   DEFAULT_PRINT_LAYOUT,
@@ -27,8 +25,10 @@ export const IS_MAC = navigator.platform.toLowerCase().includes('mac')
 export interface PrintPreviewSource {
   path: string
   pages?: number[]
-  /** bumped on every rebuild: the laid-out sheets reuse one file path */
+  /** bumped on every rebuild */
   version: number
+  /** laid-out sheets written for this preview, released when it moves on */
+  sheets?: true
 }
 
 export interface PrintJobInput {
@@ -228,17 +228,21 @@ export function usePrintJob(input: PrintJobInput) {
         opFailed(imposed.error)
         return false
       }
-      const sheets = await getDocument({
-        data: await readFileBytes(window.pdfApi, imposed.path),
-        ...DOC_OPTS,
-      }).promise
       try {
-        await printPdf(sheets, undefined, passJob, {
-          grayscale: printGrayscale,
-          sheetPaper: true,
-        })
+        const sheets = await openPdfFile(window.pdfApi, imposed.path)
+        try {
+          await Promise.race([
+            printPdf(sheets.doc, undefined, passJob, {
+              grayscale: printGrayscale,
+              sheetPaper: true,
+            }),
+            sheets.replaced,
+          ])
+        } finally {
+          sheets.close()
+        }
       } finally {
-        void sheets.loadingTask.destroy()
+        void window.pdfApi.releasePrintSheets(imposed.path)
       }
       return true
     }
@@ -276,12 +280,14 @@ export function usePrintJob(input: PrintJobInput) {
             if (!r.ok && r.error) opFailed(r.error)
             return
           }
-          const data = await readFileBytes(window.pdfApi, filePath)
-          const pdoc = await getDocument({ data, ...DOC_OPTS }).promise
+          const opened = await openPdfFile(window.pdfApi, filePath)
           try {
-            await printPdf(pdoc, pages, job, { grayscale: printGrayscale })
+            await Promise.race([
+              printPdf(opened.doc, pages, job, { grayscale: printGrayscale }),
+              opened.replaced,
+            ])
           } finally {
-            void pdoc.loadingTask.destroy()
+            opened.close()
           }
         } catch (err) {
           opFailed(err instanceof Error ? err.message : String(err))
@@ -329,15 +335,25 @@ export function usePrintJob(input: PrintJobInput) {
   const printBookletSheets = bookletSheetCount(selectedPages().length)
 
   // The dialog's preview: the file's own pages for a plain print, otherwise the
-  // laid-out sheets the main process writes for this view (the same file the
-  // raster print route reads). Rebuilt a moment after the last change.
+  // laid-out sheets the main process writes for this view (a file per layout,
+  // this preview's until it lets go of it). Rebuilt a moment after the last change.
   const [printPreview, setPrintPreview] = useState<PrintPreviewSource | null>(null)
+  // sheets written for a preview that has moved on (a newer layout, a plain print,
+  // the dialog closed) are done with
+  const previewSheets = printPreview?.sheets ? printPreview.path : null
+  useEffect(() => {
+    if (!previewSheets) return
+    return () => void window.pdfApi.releasePrintSheets(previewSheets)
+  }, [previewSheets])
   const previewLayout = sheetLayoutFor(printLayout)
   const previewKey = printDlg
     ? JSON.stringify([filePath, previewLayout, printMode, printInput, printParity, layoutLocked])
     : ''
   useEffect(() => {
-    if (!previewKey) return
+    if (!previewKey) {
+      setPrintPreview(null)
+      return
+    }
     let stale = false
     const timer = setTimeout(() => {
       const pages = selectedPages()
@@ -352,8 +368,11 @@ export function usePrintJob(input: PrintJobInput) {
       void window.pdfApi
         .imposePrint({ path: filePath, ...(wholeDocument ? {} : { pages }), layout: previewLayout })
         .then((r) => {
-          if (stale) return
-          setPrintPreview(r.ok ? { path: r.path, version: Date.now() } : null)
+          if (stale) {
+            if (r.ok) void window.pdfApi.releasePrintSheets(r.path)
+            return
+          }
+          setPrintPreview(r.ok ? { path: r.path, version: Date.now(), sheets: true } : null)
         })
         .catch(() => {
           if (!stale) setPrintPreview(null)

@@ -47,6 +47,7 @@ import type {
   SheetSparklineAddition,
   SheetStructuralOps,
   SheetTableAddition,
+  SheetCellImageAddition,
   SheetVisualAddition,
 } from '@genoffice/xlsx-gateway/gateway/xlsx-gateway'
 import type { SheetNote } from '@genoffice/xlsx-gateway/gateway/xlsx-notes'
@@ -147,6 +148,7 @@ export interface GatewayPayloads {
   dvStates: SheetDvState[]
   definedNamesState: DefinedNamesState | null
   visualAdditions: SheetVisualAddition[]
+  cellImageAdditions: SheetCellImageAddition[]
   sheetProtections: SheetProtectionState[]
   tableAdditions: SheetTableAddition[]
   chartEdits: WorkbookChartEdit[]
@@ -167,6 +169,7 @@ export const EMPTY_PAYLOADS: GatewayPayloads = {
   dvStates: [],
   definedNamesState: null,
   visualAdditions: [],
+  cellImageAdditions: [],
   sheetProtections: [],
   tableAdditions: [],
   chartEdits: [],
@@ -187,6 +190,7 @@ export function hasGatewayPayloads(p: GatewayPayloads): boolean {
       p.cfStates.length +
       p.dvStates.length +
       p.visualAdditions.length +
+      p.cellImageAdditions.length +
       p.sheetProtections.length +
       p.tableAdditions.length +
       p.chartEdits.length +
@@ -264,6 +268,7 @@ export async function buildGatewayPayloads(input: GatewayBuildInput): Promise<Ga
   const hidden = new Map<string, SheetStructuralOps['ops'][number][]>()
   const tables: SheetTableAddition[] = []
   const visuals: SheetVisualAddition[] = []
+  const cellImages: SheetCellImageAddition[] = []
   const chartEdits: WorkbookChartEdit[] = []
   const pivots: SheetPivotAddition[] = []
   const baked: BakedCell[] = []
@@ -505,6 +510,20 @@ export async function buildGatewayPayloads(input: GatewayBuildInput): Promise<Ga
         const sheet = name(op.sheetId)
         const image = await loadImage(op.path, input.ctx, i)
         const base = parseAddress(op.anchorCell)
+        if (op.placement === 'inCell') {
+          const at = cellImages.findIndex(
+            (c) => c.sheetName === sheet && c.row === base.row && c.column === base.column,
+          )
+          if (at >= 0) cellImages.splice(at, 1)
+          cellImages.push({
+            sheetName: sheet,
+            row: base.row,
+            column: base.column,
+            mediaType: image.mediaType,
+            base64: image.base64,
+          })
+          break
+        }
         // the app's frame: ~80 px per column, ~22 px per row, scaled to a ≤480 px wide picture
         const scale = Math.min(1, 480 / Math.max(1, image.width))
         const columns = Math.min(16, Math.max(2, Math.round((image.width * scale) / 80)))
@@ -784,6 +803,7 @@ export async function buildGatewayPayloads(input: GatewayBuildInput): Promise<Ga
     })),
     definedNamesState: names === null ? null : { names, preserveNames: [] },
     visualAdditions: visuals,
+    cellImageAdditions: cellImages,
     sheetProtections: [...protections].map(([sheetName, p]) => ({ sheetName, protected: p })),
     tableAdditions: tables,
     chartEdits,

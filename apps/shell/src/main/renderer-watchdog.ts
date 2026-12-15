@@ -2,6 +2,7 @@ import { app, dialog, webContents } from 'electron'
 import type { BrowserWindow, ProcessMetric, WebContents } from 'electron'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { processFootprintMB } from './process-footprint'
 
 /**
  * Renderer resource watchdog. A document renderer that keeps a core busy or
@@ -167,27 +168,48 @@ export function startRendererWatchdog(options: RendererWatchdogOptions): () => v
     }
   }
 
-  const sample = (): void => {
+  // the resident size can only overstate what a renderer holds, so the
+  // costlier exact figure is asked for only once it is over the limit
+  const memoryOf = async (metric: ProcessMetric): Promise<number> => {
+    // workingSetSize is reported in kilobytes
+    const resident = metric.memory.workingSetSize / 1024
+    if (resident <= opts.memoryLimitMB) return resident
+    return (await processFootprintMB(metric.pid).catch(() => undefined)) ?? resident
+  }
+
+  let sampling = false
+  const sample = async (): Promise<void> => {
+    if (sampling) return
+    sampling = true
+    try {
+      await sampleOnce()
+    } finally {
+      sampling = false
+    }
+  }
+
+  const sampleOnce = async (): Promise<void> => {
     let metrics: ProcessMetric[]
     try {
       metrics = app.getAppMetrics()
     } catch {
       return
     }
+    // the moment the counters were read: asking for a footprint below takes a while
+    const now = Date.now()
     const seen = new Set<number>()
     for (const metric of metrics) {
       if (metric.type !== 'Tab') continue
       const wc = rendererFor(metric.pid)
       if (!wc) continue
       seen.add(wc.id)
-      // workingSetSize is reported in kilobytes
-      const memoryMB = metric.memory.workingSetSize / 1024
+      const memoryMB = await memoryOf(metric)
+      if (wc.isDestroyed()) continue
       const state = states.get(wc.id) ?? { hot: 0, reportedAt: 0, prompting: false, ignored: false }
       states.set(wc.id, state)
       // percentCPUUsage is normalized differently per platform (a full core
       // read 10% on a 10-core Mac): derive one-core percent from the
       // cumulative CPU seconds between two samples instead
-      const now = Date.now()
       const cpuSeconds = metric.cpu.cumulativeCPUUsage
       let cpu = 0
       if (cpuSeconds !== undefined) {
@@ -222,7 +244,7 @@ export function startRendererWatchdog(options: RendererWatchdogOptions): () => v
     for (const id of states.keys()) if (!seen.has(id)) states.delete(id)
   }
 
-  const timer = setInterval(sample, opts.sampleMs)
+  const timer = setInterval(() => void sample(), opts.sampleMs)
   // a pending sample must never keep the app alive at quit
   timer.unref?.()
   return () => clearInterval(timer)

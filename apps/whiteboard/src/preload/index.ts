@@ -39,6 +39,8 @@ const api: WhiteboardApi = {
   copiedObjects: () => ipcRenderer.invoke(ipc.copiedObjects),
   onCopied: (listener) => subscribe(ipc.copied, listener),
   onSaved: (listener) => subscribe(ipc.saved, listener),
+  onPath: (listener) => subscribe(ipc.path, listener),
+  onChromePressed: (handler) => subscribe(ipc.chromePressed, () => handler()),
   onSaveRequested: (listener) => subscribe(ipc.requestSave, listener),
   onApplyOps: (listener) => subscribe(ipc.applyOps, listener),
   opsApplied: (id, result) => ipcRenderer.send(ipc.opsApplied, id, result),
