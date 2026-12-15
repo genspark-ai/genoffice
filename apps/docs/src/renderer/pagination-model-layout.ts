@@ -1,6 +1,6 @@
 import type { SectionInfo } from '@genoffice/docx-engine'
 import { hasLineNumbering } from './editor/line-numbers'
-import { buildPageCuts, type PageCutOptions } from './pagination-cuts'
+import { appendTailCuts, buildPageCuts, type PageCutOptions } from './pagination-cuts'
 import { documentFlowExtent } from './pagination-flow'
 import { MAX_FOLLOW_UP_PASSES } from './pagination-loop'
 import {
@@ -11,6 +11,7 @@ import {
   type PreparedModelWindow,
 } from './pagination-model'
 import { remeasureModelEdit, sameLayoutValue, type ModelLayoutSeed } from './pagination-model-edit'
+import { sectionTail, type RetainedPageTail } from './pagination-model-tail'
 import {
   changedRowFillTables,
   modelRowFills,
@@ -112,6 +113,7 @@ export async function paginateModelDocument(
       blocks,
       floats,
       rowFills,
+      retainedTail: undefined,
       out: { ...layout.out, lineRequests, fillMs: 0, sliceRunMs: 0 },
     }
   }
@@ -138,9 +140,6 @@ export async function paginateModelDocument(
         }),
       progress,
     ))
-  // The solver attaches capacity-specific samples and section attribution.
-  // Keep those mutable fields out of the unsliced seed for the next revision.
-  const flow = canRetain ? { ...natural, blocks: natural.blocks.map((b) => ({ ...b })) } : natural
   let independentTableFills = true
   // The caller already matched page geometry, typography, plans and metadata.
   // A sizing or field-result update can keep all other tables' natural tracks.
@@ -153,16 +152,35 @@ export async function paginateModelDocument(
     !settings.geoms.some((geom) => geom.colWidths)
       ? reuse.completed
       : undefined
-  const layout = await settleModelFlow(
-    source.paint ? { ...source, paint: new Map(source.paint) } : source,
-    settings,
-    flow,
-    false,
-    () => {
-      independentTableFills = false
-    },
-    previousRowLayout,
-  )
+  const tail =
+    reuse?.gridEdit && previousRowLayout && edit && !source.hasVertical && !settings.endnotes.length
+      ? sectionTail(natural, previousRowLayout, settings.geoms, edit.pos)
+      : undefined
+  const trialSource = () => (source.paint ? { ...source, paint: new Map(source.paint) } : source)
+  const retained =
+    tail &&
+    (await settleModelFlow(
+      trialSource(),
+      settings,
+      tail.prefix,
+      false,
+      undefined,
+      previousRowLayout,
+      tail,
+    ))
+  const layout =
+    retained ??
+    (await settleModelFlow(
+      trialSource(),
+      settings,
+      // Capacity-specific samples belong to the settled result, not the natural seed.
+      canRetain ? { ...natural, blocks: natural.blocks.map((b) => ({ ...b })) } : natural,
+      false,
+      () => {
+        independentTableFills = false
+      },
+      previousRowLayout,
+    ))
   if (!layout) throw new Error('Page table row heights did not converge')
   if (canRetain)
     reuse.remember({
@@ -184,6 +202,7 @@ async function settleModelFlow(
   partial: boolean,
   onFullRemeasure?: () => void,
   previousRowLayout?: RowFillLayout,
+  tail?: ReturnType<typeof sectionTail>,
 ) {
   let previousFills: ModelRowFills = source.rowFills ?? new Map()
   if (settings.sections.length) assignSections(flow.blocks, settings.sections)
@@ -199,6 +218,7 @@ async function settleModelFlow(
       settings.bottomOverhang,
     )
     const out: SliceOutputs = {
+      sectionStarts: [],
       rowFills: [],
       rowSplits: [],
       floatVShifts: [],
@@ -208,8 +228,10 @@ async function settleModelFlow(
       floatSplits: [],
       oversizeClips: [],
     }
-    const sample = (height: number) => sliceModelFlow(source, blocks, settings.geoms, height, out)
+    const sample = (height: number) =>
+      sliceModelFlow(source, blocks, settings.geoms, height, out, tail?.stopBefore)
     let slices = await sample(extent.height)
+    if (tail && !tail.matches(out.stoppedAtSection)) return
     const reduced = extent.afterFirstSlice(out)
     if (reduced !== undefined) {
       slices = await sample(reduced)
@@ -234,27 +256,44 @@ async function settleModelFlow(
     source.signal.throwIfAborted()
     if (next === flow) {
       if (out.iterationsCapped) {
-        if (partial) return
+        if (partial || tail) return
         throw new Error('Page line sampling did not converge')
       }
+      const geometry = tail
+        ? tail.join({ blocks, out, rowFills: nextFills, paint: source.paint })
+        : { blocks, slices, out, rowFills: nextFills }
+      const retainedTail: RetainedPageTail | undefined =
+        'retainedTail' in geometry ? geometry.retainedTail : undefined
+      const options = { ...settings.cuts, floatSplits: geometry.out.floatSplits }
+      const cuts = buildPageCuts(
+        geometry.blocks,
+        retainedTail ? geometry.slices.slice(0, retainedTail.page) : geometry.slices,
+        settings.geoms,
+        settings.hfHeights,
+        options,
+      )
       return {
         document: source.doc,
-        blocks,
-        slices,
+        ...geometry,
         floats,
-        out,
-        rowFills: nextFills,
         ...(!partial && source.paint && { paint: source.paint }),
-        cuts: buildPageCuts(blocks, slices, settings.geoms, settings.hfHeights, {
-          ...settings.cuts,
-          floatSplits: out.floatSplits,
-        }),
+        ...(retainedTail && { retainedTail }),
+        cuts: retainedTail
+          ? appendTailCuts(
+              cuts,
+              tail!.previousCuts.slice(retainedTail.oldPage),
+              retainedTail.shift,
+              settings.geoms,
+              settings.hfHeights,
+              options,
+            )
+          : cuts,
       }
     }
     previousFills = nextFills
     if (next) flow = next
     else {
-      if (partial) return
+      if (partial || tail) return
       onFullRemeasure?.()
       source.paint?.clear()
       flow = await measureModelFlow(source)

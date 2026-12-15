@@ -725,6 +725,10 @@ export function installWorkloads(env) {
     )
     measurements.tableResize = result.at - sample.started
     if (visible) measurements.tableWidthVisible = visible.since - sample.started
+    if (manifest.targetRows !== undefined) {
+      const work = performance.getEntriesByName('docs:layout:grid-publication').at(-1)
+      if (work?.startTime >= sample.started) evidence.table.paginationWork = work.detail
+    }
     Object.assign(evidence.table, {
       widthBefore: table.beforeWidth,
       widthAfter: result.width,

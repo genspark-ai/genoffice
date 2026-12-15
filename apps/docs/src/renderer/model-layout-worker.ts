@@ -147,6 +147,7 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
     layout: Layout
     settings: ModelPageSettings
     keyboardBoundaries: DocumentKeyboardBoundaries
+    publication: number
     fontEpoch: number
     natural?: ModelLayoutSeed
     presentation(): RevisionPresentation
@@ -293,6 +294,7 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
     partial: boolean,
     keyboardBoundaries?: DocumentKeyboardBoundaries,
     firstPage?: WireLayout['firstPage'],
+    basePublication?: number,
   ) {
     signal.throwIfAborted()
     const pages = modelViewportPages(layout, settings, init!.fallback)
@@ -309,19 +311,46 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
     }
     // Keep row measurements with the solver. The viewport reads composed page
     // fragments and caret positions from the active layout on demand.
-    const { document: _doc, out, paint: _paint, blocks, ...geometry } = layout
-    const { lineRequests: _requests, ...output } = out
+    const { document: _doc, out, paint: _paint, blocks, retainedTail, ...geometry } = layout
+    const {
+      lineRequests: _requests,
+      preParity: _preParity,
+      sectionStarts: _starts,
+      ...output
+    } = out
+    const tail = !partial && basePublication !== undefined ? retainedTail : undefined
+    const start = out.stoppedAtSection?.top
+    const wireOutput =
+      tail && start !== undefined
+        ? {
+            ...output,
+            rowFills: output.rowFills?.filter((patch) => patch.blockTop < start),
+            rowSplits: output.rowSplits?.filter((patch) => patch.blockTop < start),
+            floatVShifts: output.floatVShifts?.filter((patch) => patch.blockTop < start),
+            floatPullUps: output.floatPullUps?.filter((patch) => patch.blockTop < start),
+            floatCarries: output.floatCarries?.filter((patch) => patch.blockTop < start),
+            floatFlows: output.floatFlows?.filter((patch) => patch.blockTop < start),
+            floatSplits: output.floatSplits?.filter((patch) => patch.blockTop < start),
+            oversizeClips: output.oversizeClips?.filter((patch) => patch.blockTop < start),
+          }
+        : output
     send({
       type: 'layout',
       revision: begin.revision,
       publication,
       partial,
+      ...(tail && { retainedTail: { ...tail, publication: basePublication! } }),
       layout: {
         ...geometry,
-        blocks: blocks.map(
+        ...(tail && {
+          cuts: geometry.cuts.slice(0, tail.page),
+          slices: geometry.slices.slice(0, tail.page),
+          rowFills: new Map([...geometry.rowFills].filter(([pos]) => pos < tail.position)),
+        }),
+        blocks: (tail ? blocks.slice(0, tail.block) : blocks).map(
           ({ tableLines: _lines, tableRows: _rows, rowPlan: _plan, ...box }) => box,
         ),
-        out: output,
+        out: wireOutput,
         keyboardBoundaries,
         firstPage,
       },
@@ -431,7 +460,17 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
         complete,
         settings,
       )
-      publish(begin, signal, complete, settings, sourceFor, false, keyboardBoundaries)
+      publish(
+        begin,
+        signal,
+        complete,
+        settings,
+        sourceFor,
+        false,
+        keyboardBoundaries,
+        undefined,
+        gridBase?.publication === begin.basePublication ? begin.basePublication : undefined,
+      )
       completed.unshift({
         begin,
         items,
@@ -439,6 +478,7 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
         settings,
         natural,
         keyboardBoundaries,
+        publication,
         fontEpoch,
         presentation: getPresentation,
       })

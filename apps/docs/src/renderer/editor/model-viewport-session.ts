@@ -31,6 +31,7 @@ import {
   sameModelPageSettings,
   type ModelPageSettings,
 } from '../pagination-model-layout'
+import { markGridPublication } from '../pagination-model-tail'
 import type { AuthoredDocument } from './authored-document'
 import {
   applyTocPageDisplays,
@@ -1033,12 +1034,12 @@ export function startModelViewport(
       (tr) => tr.getMeta(COMMIT_GEOMETRY) || isViewportTableGeometryEdit(tr),
     )
     const isolatedCommit = remote && commit
-    const grid = accepted && isolatedCommit ? tableGridEdit(accepted) : undefined
+    const grid = accepted && commit ? tableGridEdit(accepted) : undefined
     // Send the accepted model to the isolated renderer before reconciling the
     // local DOM so the two renderers can work on the same revision concurrently.
     if (isolatedCommit) refreshLayout(snapshot, commit, grid)
     reconcileSurfaces(snapshot, accepted)
-    if (!isolatedCommit) refreshLayout(snapshot, commit)
+    if (!isolatedCommit) refreshLayout(snapshot, commit, grid)
   }
 
   function refreshLayout(
@@ -1228,6 +1229,7 @@ export function startModelViewport(
           {
             previous,
             completed,
+            gridEdit: grid && grid.previous === previous?.document ? grid : undefined,
             remember: (next) => {
               if (!signal.aborted && run === generation) seed = next
             },
@@ -1236,6 +1238,7 @@ export function startModelViewport(
           { opening: !initialPresented, retainPaint: true },
         )
         publish(complete, false)
+        if (grid) markGridPublication(complete.slices.length, complete.out.reusedPages ?? 0)
         if (result && result.layout === complete) {
           const { doc, plans, metaOf, hasVertical, marginTopPx } = source
           previousLocal = {

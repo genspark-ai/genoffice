@@ -14,6 +14,14 @@ import type { ModelFlowSource } from './pagination-model'
 import type { BlockPlan } from './pagination-plan'
 import type { ModelPageSettings } from './pagination-model-layout'
 import type { TableGridEdit } from './editor/table-sizing'
+import { appendTailCuts } from './pagination-cuts'
+import {
+  appendTailFills,
+  appendTailPatches,
+  markGridPublication,
+  shiftBlock,
+  shiftSlice,
+} from './pagination-model-tail'
 
 type Source = Pick<ModelFlowSource, 'doc' | 'plans' | 'metaOf' | 'marginTopPx' | 'hasVertical'>
 type Page = Extract<LayoutResponse, { type: 'page' }>['body']
@@ -148,6 +156,7 @@ export function connectModelLayout(
   port: MessagePort = openModelLayoutPort(),
 ) {
   let previous: DocumentNode | undefined
+  let received: { publication: number; layout: WireLayout } | undefined
   let readyState = false
   let closed: Error | undefined
   let readyResolve: () => void
@@ -161,6 +170,8 @@ export function connectModelLayout(
   let solve:
     | {
         revision: number
+        settings: ModelPageSettings
+        grid: boolean
         publish: (layout: WireLayout, partial: boolean, publication: number) => void
         releaseOpening?: () => void
         resolve: () => void
@@ -230,7 +241,43 @@ export function connectModelLayout(
         }
       }
       try {
-        current.publish(data.layout, data.partial, data.publication)
+        let layout = data.layout
+        const tail = data.retainedTail
+        if (tail) {
+          if (received?.publication !== tail.publication)
+            throw new Error('Missing base publication for retained Docs pages')
+          const old = received.layout
+          const { geoms, hfHeights, cuts } = current.settings
+          layout = {
+            ...layout,
+            blocks: layout.blocks.concat(
+              old.blocks.slice(tail.block).map((b) => shiftBlock(b, tail.shift)),
+            ),
+            slices: layout.slices.concat(
+              old.slices.slice(tail.oldPage).map((s) => shiftSlice(s, tail.shift)),
+            ),
+            cuts: appendTailCuts(
+              layout.cuts,
+              old.cuts.slice(tail.oldPage),
+              tail.shift,
+              geoms,
+              hfHeights,
+              cuts,
+            ),
+            out: appendTailPatches(layout.out, old.out, tail.oldTop, tail.shift),
+            rowFills: appendTailFills(layout.rowFills, old.rowFills, tail.position),
+          }
+        }
+        current.publish(layout, data.partial, data.publication)
+        if (!data.partial) {
+          received = { publication: data.publication, layout }
+          if (current.grid && layout.out)
+            markGridPublication(
+              layout.slices.length,
+              layout.out.reusedPages ?? 0,
+              data.layout.cuts.length,
+            )
+        }
       } catch (error) {
         current.reject(error as Error)
         solve = undefined
@@ -319,7 +366,7 @@ export function connectModelLayout(
             })
           : undefined
       const done = new Promise<void>((resolve, reject) => {
-        solve = { revision, publish, releaseOpening, resolve, reject }
+        solve = { revision, settings, grid: !!grid, publish, releaseOpening, resolve, reject }
       })
       void done.catch(() => {}) // A worker may reject a batch while the sender yields.
       try {
@@ -328,7 +375,7 @@ export function connectModelLayout(
           revision,
           from,
           remove,
-          ...(grid ? { gridPos: grid.pos } : {}),
+          ...(grid ? { gridPos: grid.pos, basePublication: received?.publication } : {}),
           prefix,
           settings: {
             ...geometry,

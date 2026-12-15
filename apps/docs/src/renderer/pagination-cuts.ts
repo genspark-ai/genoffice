@@ -8,6 +8,7 @@
 import { BlockIndex } from './pagination-index'
 import { blockSourceKind } from './pagination-types'
 import { formatPageNumber, hfVariantOf, hfVariantReservedPx, type HfVariant } from './pagination-hf'
+import { shiftSlice } from './pagination-model-tail'
 import {
   applyLeadSpills,
   applyLiftTops,
@@ -519,4 +520,37 @@ export function buildPageCuts(
   })
   applyPageWindows(cuts, blocks, geoms)
   return cuts
+}
+
+/** A retained page keeps its lead, paper capacity and clipping geometry.
+ * Page numbers and story variants follow the new sequence of sections. */
+export function appendTailCuts(
+  prefix: PageCut[],
+  suffix: readonly PageCut[],
+  dy: number,
+  geoms: SectionGeom[],
+  hfHeights: SectionHfHeights[],
+  opts: PageCutOptions,
+): PageCut[] {
+  const geomOf = (s: number) => geoms[Math.max(0, Math.min(s, geoms.length - 1))]
+  let number = prefix.at(-1)?.pageNo ?? 0
+  let section = prefix.at(-1)?.section ?? -1
+  return prefix.concat(
+    suffix.map((cut) => {
+      const first = cut.section !== section && !cut.continuedSection
+      number = pageNoAfterOf(geomOf, number, section, cut.section)
+      section = cut.section
+      const variant = hfVariantOf(opts.titlePgOf?.(section), first, !!opts.evenOddHf, number)
+      const h = hfHeights[Math.max(0, Math.min(section, hfHeights.length - 1))] ?? {
+        headerPx: 0,
+        footerPx: 0,
+      }
+      return {
+        ...(shiftSlice(cut, dy) as PageCut),
+        pageNo: number,
+        display: formatPageNumber(number, opts.pageNumberFmtOf?.(section)),
+        hf: { variant, ...hfVariantReservedPx(h, variant) },
+      }
+    }),
+  )
 }

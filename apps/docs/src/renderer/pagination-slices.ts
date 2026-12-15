@@ -9,6 +9,7 @@ import type {
   RowCellBox,
   RowSplitRule,
   SectionGeom,
+  SectionPageStart,
   SliceOutputs,
   TableRowBox,
   ColumnLineSplit,
@@ -451,6 +452,7 @@ export function computeSectionedSlicesF2(
   totalHeight: number,
   out?: SliceOutputs,
   resume?: SliceResume,
+  stopBefore?: number,
 ): PageSlice[] {
   if (out?.rowFills) out.rowFills.length = 0
   if (out?.rowSplits) out.rowSplits.length = 0
@@ -461,6 +463,8 @@ export function computeSectionedSlicesF2(
   if (out?.floatSplits) out.floatSplits.length = 0
   if (out?.oversizeClips) out.oversizeClips.length = 0
   if (out?.colWrapRequests) out.colWrapRequests.length = 0
+  if (out?.sectionStarts) out.sectionStarts.length = 0
+  if (out) delete out.stoppedAtSection
   rowSplitOverflows = 0
   const total = Math.max(totalHeight, 0)
   // sections whose every block collapsed to a zero-height chip (lone sectPr
@@ -1006,7 +1010,27 @@ export function computeSectionedSlicesF2(
       // that overflow opened (not one an empty section claimed, nor one already
       // holding the previous section's float) takes it over
       if (g.forceBreak && (pageOccupied() || emptySectionClaimsPage(bSection))) {
+        const clean =
+          !pendingBreak &&
+          !pendingColBreak &&
+          !pendingExtraBreaks &&
+          !pendingBandBottom &&
+          !runaway &&
+          !blocks[bi - 1]?.keepNext
         startPage(breakY(block.top), bSection)
+        if (out?.sectionStarts && clean && curFirstOfSection && pageStart === block.top) {
+          const start: SectionPageStart = {
+            block: bi,
+            page: pages.length - 1,
+            number: curPageNo,
+            top: pageStart,
+          }
+          out.sectionStarts.push(start)
+          if (stopBefore === bi) {
+            out.stoppedAtSection = start
+            break
+          }
+        }
       } else if (pageBlank() && !claimed && pageFloatBottom <= 0) {
         const page = pages[pages.length - 1]
         page.section = bSection
@@ -1816,7 +1840,7 @@ export function computeSectionedSlicesF2(
   // a trailing page break keeps its deliberate blank last page (Word: the final
   // paragraph mark lands after the break; LO dropping it is tdf#99090); a trailing
   // column break advances the same way (new page when the last column is used)
-  if (pendingBreak) {
+  if (!out?.stoppedAtSection && pendingBreak) {
     for (let k = 0; k <= pendingExtraBreaks; k++) startPage(Math.max(total, pageStart), curSection)
   } else if (pendingColBreak && !colEmpty()) {
     newColumn(Math.max(total, pageStart), curSection)
@@ -1825,7 +1849,7 @@ export function computeSectionedSlicesF2(
   // ── Output: flatten column starts into ranges, aggregate by page (pages with cols>1 regions get regions attached) ──
   const flat: ColEntry[] = []
   for (const p of pages) for (const r of p.regions) for (const e of r.entries) flat.push(e)
-  const flowEnd = Math.max(total, pageStart)
+  const flowEnd = out?.stoppedAtSection?.top ?? Math.max(total, pageStart)
   const endOf = new Map<ColEntry, number>()
   flat.forEach((e, i) => endOf.set(e, i + 1 < flat.length ? flat[i + 1].y : flowEnd))
   if (out) {

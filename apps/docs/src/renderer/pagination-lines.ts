@@ -153,13 +153,16 @@ export function* lineSplitPasses(
   totalHeight: number,
   outs: SliceOutputs,
   resume?: PassResume,
+  stopBefore?: number,
 ): Generator<{ run: BlockBox[]; slices: PageSlice[] }, PageSlice[], boolean> {
   outs.colWrapRequests ??= []
   outs.lineRequests ??= new Set()
   const prefix = resume ? resume.prevSlices.slice(0, resume.page) : []
   const run = resume ? blocks.slice(resume.block) : blocks
   const seed = resume ? resumeSeed(resume.prevSlices, resume.page, geoms) : undefined
-  let slices = prefix.concat(computeSectionedSlicesF2(run, geoms, totalHeight, outs, seed))
+  const cut = () =>
+    prefix.concat(computeSectionedSlicesF2(run, geoms, totalHeight, outs, seed, stopBefore))
+  let slices = cut()
   // re-slicing can surface new candidate blocks (a block pushed to a page top only
   // after an earlier block gained line data) — iterate to a fixed point, bounded.
   // The cascade can run one block per page boundary (a dense two-column grid doc
@@ -179,7 +182,7 @@ export function* lineSplitPasses(
       break
     }
     const t1 = performance.now()
-    slices = prefix.concat(computeSectionedSlicesF2(run, geoms, totalHeight, outs, seed))
+    slices = cut()
     outs.sliceRunMs += performance.now() - t1
     outs.iterations++
   }

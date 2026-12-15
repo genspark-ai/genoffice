@@ -150,6 +150,9 @@ the time from release to the first animation frame where the target cell has
 its final horizontal position and width (`tableWidthVisible`), and the time
 until the edited revision settles (`tableResize`). The frame observation starts
 in the trusted release event and checks that the model records the wider grid.
+When the build reports its pagination work, each sample also records the
+recomputed, reused and transmitted page counts. Use these counts alongside
+the timings to check how much work the additional pages require.
 
 ```sh
 for scale in base long rows; do

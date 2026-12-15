@@ -4,6 +4,7 @@ import type { DocumentKeyboardBoundaries } from './editor/document-keyboard-boun
 import type { ModelViewportBody } from './editor/model-viewport-layout'
 import type { ModelLayoutEnvironment } from './model-layout-environment'
 import type { ModelPageSettings, paginateModelDocument } from './pagination-model-layout'
+import type { RetainedPageTail } from './pagination-model-tail'
 import type { BlockPlan } from './pagination-plan'
 import type { BlockMeta } from './pagination-types'
 
@@ -49,6 +50,7 @@ export type LayoutRequest =
       from: number
       remove: number
       gridPos?: number
+      basePublication?: number
       settings: WirePageSettings
       marginTopPx: number
       hasVertical: boolean
@@ -75,7 +77,7 @@ export const INITIAL_LAYOUT_BLOCKS = 32
 
 type ModelLayout = Awaited<ReturnType<typeof paginateModelDocument>>
 
-export type WireLayout = Omit<ModelLayout, 'document' | 'paint' | 'blocks'> & {
+export type WireLayout = Omit<ModelLayout, 'document' | 'paint' | 'blocks' | 'retainedTail'> & {
   blocks: Omit<ModelLayout['blocks'][number], 'tableLines' | 'tableRows' | 'rowPlan'>[]
   keyboardBoundaries?: DocumentKeyboardBoundaries
   /** The first closed page can arrive with the initial publication. */
@@ -85,7 +87,14 @@ export type LayoutResponse =
   | { type: 'ready' }
   | { type: 'opening-complete'; revision: number }
   | { type: 'source-accepted'; revision: number }
-  | { type: 'layout'; revision: number; publication: number; partial: boolean; layout: WireLayout }
+  | {
+      type: 'layout'
+      revision: number
+      publication: number
+      partial: boolean
+      layout: WireLayout
+      retainedTail?: RetainedPageTail & { publication: number }
+    }
   | {
       type: 'page'
       revision: number

@@ -571,8 +571,9 @@ export async function sliceModelFlow(
   geoms: SectionGeom[],
   totalHeight: number,
   out: SliceOutputs,
+  stopBefore?: number,
 ) {
-  const passes = lineSplitPasses(blocks, geoms, totalHeight, out)
+  const passes = lineSplitPasses(blocks, geoms, totalHeight, out, undefined, stopBefore)
   const sampledAtCapacity = new Map<BlockBox, number>()
   let mounted = false
   try {
@@ -581,7 +582,7 @@ export async function sliceModelFlow(
       source.signal.throwIfAborted()
       const { slices } = pass.value
       const sampling = prepareLineSampling(
-        blocks,
+        out.stoppedAtSection ? blocks.slice(0, stopBefore) : blocks,
         geoms,
         slices,
         out.lineRequests,
