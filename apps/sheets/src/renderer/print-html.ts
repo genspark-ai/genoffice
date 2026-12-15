@@ -76,7 +76,11 @@ function printCjkFonts(lang: Lang): string {
   }
 }
 
-const MAX_PRINT_CELLS = 50_000
+/// Cells one print area may lay out. Pages build their HTML lazily and an
+/// export too large for one request goes in parts (printRequestParts), so the
+/// cap bounds the layout itself: Excel prints sheets of tens of thousands of
+/// rows (3,651 rows by 21 columns run to almost 2,000 pages).
+const MAX_PRINT_CELLS = 2_000_000
 
 /**
  * Univer dimension boundary: a corrupt workbook can report NaN/negative
@@ -837,6 +841,46 @@ function pictureHtml(picture: HeaderFooterPictureImage, scale: number): string {
 
 /// The export/print request for a job: the paper of the first sheet seeds
 /// the dialog, the pages carry their own size via @page rules.
+/// HTML one export request carries at most: well under the IPC cap
+/// (workbookExportPdfRequestSchema html), with room for the page frames,
+/// header/footer and stylesheet around the page bodies.
+export const MAX_EXPORT_PART_CHARS = 8_000_000
+
+/// The job as consecutive export requests, each under `maxChars` of page
+/// HTML: one request when the whole job fits, as before; otherwise runs of
+/// whole pages (a page is never split, and page numbers still count the
+/// whole job). The main process joins the parts' PDFs in order.
+export function printRequestParts(
+  documents: readonly SheetPrintDocument[],
+  fileName: string,
+  maxChars = MAX_EXPORT_PART_CHARS,
+): WorkbookExportPdfRequest[] {
+  const sizes = documents.flatMap((document) =>
+    document.pages.map((record) => record.body.length + PAGE_FRAME_CHARS),
+  )
+  const total = sizes.reduce((sum, size) => sum + size, 0)
+  if (total <= maxChars) return [printRequest(documents, fileName)]
+  const ranges: Array<readonly [number, number]> = []
+  let start = 1
+  let filled = 0
+  sizes.forEach((size, index) => {
+    const page = index + 1
+    if (filled > 0 && filled + size > maxChars) {
+      ranges.push([start, page - 1])
+      start = page
+      filled = 0
+    }
+    filled += size
+  })
+  ranges.push([start, sizes.length])
+  return ranges.map(([first, last]) =>
+    printRequest(documents, fileName, (page) => page >= first && page <= last),
+  )
+}
+
+/// A page's markup beyond its body (pageHtml's frame and header/footer).
+const PAGE_FRAME_CHARS = 2_000
+
 export function printRequest(
   documents: readonly SheetPrintDocument[],
   fileName: string,

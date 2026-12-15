@@ -6,7 +6,7 @@
  * page-layout view), everything lands in the saved file.
  */
 import { isMetafileMime, metafileToDataUrl } from '@genoffice/docx-engine/metafile'
-import type { PrinterInfo, WorkbookExportPdfRequest } from '../shared/desktop-api'
+import type { PrinterInfo } from '../shared/desktop-api'
 import type { FWorksheet } from '@univerjs/sheets/facade'
 import type { WorkbookOperation } from '@genoffice/xlsx-gateway/domain/workbook-dsl'
 import type { ApplyOutcome } from '@genoffice/xlsx-gateway/domain/workbook.types'
@@ -32,6 +32,7 @@ import {
   layoutSheetPrint,
   PrintError,
   printRequest,
+  printRequestParts,
   type HeaderFooterPictureImage,
   type PrintWorksheet,
   type SheetPrintDocument,
@@ -620,12 +621,18 @@ export async function openPrintPreviewHost(
   return createPrintPreviewHost(ctx)
 }
 
-/// The active sheet laid out as print HTML with its Page Layout settings, or
-/// null (after a status message) when the workbook is not ready for it.
+/// The laid-out sheets an export prints, and the PDF's suggested name.
+interface ExportPdfJob {
+  readonly documents: readonly SheetPrintDocument[]
+  readonly fileName: string
+}
+
+/// The active sheet laid out with its Page Layout settings, or null (after a
+/// status message) when the workbook is not ready for it.
 async function activeSheetPrintPayload(
   ctx: PageLayoutContext,
   messages: { readonly notLoaded: string; readonly preparing: string; readonly failed: string },
-): Promise<WorkbookExportPdfRequest | null> {
+): Promise<ExportPdfJob | null> {
   const activeSheet = () => ctx.univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet()
   if (!activeSheet()) {
     ctx.setMessage(t('appActiveSheetUnavailable'))
@@ -648,7 +655,7 @@ async function activeSheetPrintPayload(
   const sheetId = worksheet.getSheetId()
   const document = await sheetPrintDocument(ctx, state, worksheet, {}, null, new Date(), true)
   if (ctx.lazyWorkbookRef.current !== state || activeSheet()?.getSheetId() !== sheetId) return null
-  return printRequest([document], `${document.fileName}.pdf`)
+  return { documents: [document], fileName: `${document.fileName}.pdf` }
 }
 
 /// Every visible, non-removed sheet laid out in order: the headless export's
@@ -659,7 +666,7 @@ async function activeSheetPrintPayload(
 async function workbookPrintPayload(
   ctx: PageLayoutContext,
   messages: { readonly notLoaded: string; readonly preparing: string; readonly failed: string },
-): Promise<WorkbookExportPdfRequest | null> {
+): Promise<ExportPdfJob | null> {
   const workbook = ctx.univerRef.current?.univerAPI.getActiveWorkbook()
   if (!workbook?.getActiveSheet()) {
     ctx.setMessage(t('appActiveSheetUnavailable'))
@@ -695,7 +702,7 @@ async function workbookPrintPayload(
   }
   if (activeId !== undefined) current.getSheetBySheetId(activeId)?.activate()
   const baseName = (state?.file.name ?? 'Book1').replace(/\.[^.]+$/, '')
-  return printRequest(documents, `${baseName}.pdf`)
+  return { documents, fileName: `${baseName}.pdf` }
 }
 
 /// Lays the active sheet out as HTML with its Page Layout settings and asks
@@ -714,10 +721,17 @@ export async function handleExportPdf(ctx: PageLayoutContext, outPath?: string):
       ? await workbookPrintPayload(ctx, messages)
       : await activeSheetPrintPayload(ctx, messages)
     if (!payload) return false
-    const result = await window.desktopApi.exportPdf({
-      ...payload,
-      ...(outPath ? { outPath } : {}),
-    })
+    const parts = printRequestParts(payload.documents, payload.fileName)
+    const id = parts.length > 1 ? crypto.randomUUID() : ''
+    let result: Awaited<ReturnType<typeof window.desktopApi.exportPdf>> = { canceled: true }
+    for (const [index, request] of parts.entries()) {
+      result = await window.desktopApi.exportPdf({
+        ...request,
+        ...(outPath ? { outPath } : {}),
+        ...(parts.length > 1 ? { part: { id, index, count: parts.length } } : {}),
+      })
+      if (result.canceled) break
+    }
     ctx.setMessage(
       result.canceled ? t('appPdfCanceled') : t('appPdfExported', { path: result.path }),
     )
