@@ -1581,6 +1581,7 @@ export function tableStructureSignature(table: PmNode): string {
   return JSON.stringify({
     sourceTable: table.attrs?.sourceTable ?? null,
     widths: table.attrs?.colWidthsPct ?? null,
+    ...(table.attrs?.gridWidthsPx ? { gridWidthsPx: table.attrs.gridWidthsPx } : {}),
     widthPx: table.attrs?.widthPx ?? null,
     widthPct: table.attrs?.widthPct ?? null,
     autoFit: table.attrs?.tblAutoFit ?? null,
@@ -2132,7 +2133,9 @@ export function pmTableToModel(table: PmNode): TableModel {
   let colWidthsPct = (table.attrs?.colWidthsPct as number[] | null) ?? undefined
   let colWidthsTwips: number[] | undefined
   const firstRow = table.content?.[0]?.content ?? []
-  const explicit = firstRow.flatMap((cell) => (cell.attrs?.colwidth as number[] | null) ?? [])
+  const explicit =
+    (table.attrs?.gridWidthsPx as number[] | null) ??
+    firstRow.flatMap((cell) => (cell.attrs?.colwidth as number[] | null) ?? [])
   if (explicit.length === maximumColumns && explicit.every((width) => width > 0)) {
     const total = explicit.reduce((sum, width) => sum + width, 0)
     colWidthsPct = explicit.map((width) => (width / total) * 100)

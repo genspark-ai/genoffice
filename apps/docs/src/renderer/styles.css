@@ -6751,6 +6751,11 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   max-width: 100%;
 }
 
+/* A committed grid owns the columns; legacy cell widths belong to the imported grid. */
+.doc-table[data-table-grid] > tbody > tr > :is(td, th) {
+  width: auto !important;
+}
+
 .doc-table td,
 .doc-table th {
   /* not positioned: a positioned cell's fill paints over the inner half of the collapsed borders */

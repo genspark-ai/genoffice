@@ -139,6 +139,27 @@ node --test benchmarks/docs/*.test.mjs
 
 ## Drag interaction checks
 
+### Column resize scaling
+
+The scaling protocol repeats the v1 cross-page column resize with the original
+fixture and two pinned fictional derivatives. The long variant appends prose
+after the original content. The rows variant adds rows after the measured cell
+in the same target table. Both preserve the measured cell and the pointer
+gesture. Three pairs per variant use the same production runner and report the
+same edited-revision endpoint.
+
+```sh
+for scale in base long rows; do
+  npm run bench:docs -- --baseline /path/to/baseline/embedded \
+    --candidate /path/to/candidate/embedded --resize-scale "$scale"
+done
+```
+
+Keep the three summaries together. Compare the resize latency difference
+between variants within a build, then compare that difference across builds.
+The generated inputs and their hashes are fixed in `resize-scale-v1.json`.
+The standard v1 comparison continues to use the frozen original fixture.
+
 The table `selection` and `resize` cases above use the frozen `fixture-v1.docx`.
 The SDK suite also exercises short synthetic documents that isolate the actual
 pointer gestures for tables, pictures and shapes. It checks cancellation,

@@ -275,7 +275,8 @@ export function computeFormatState(
       const colwidth = (cellNode?.attrs.colwidth as number[] | null) ?? null
       cellKey = rect.tableStart * 100000 + cellPos
       cellHeightTwips = (rowNode?.attrs.heightTwips as number | null) || null
-      cellWidthPx = colwidth?.[0] || null
+      cellWidthPx =
+        (rect.table.attrs.gridWidthsPx as number[] | null)?.[rect.left] ?? colwidth?.[0] ?? null
       cellVAlign = (cellNode?.attrs.vAlign as string | null) ?? null
       cellTextDirection = (cellNode?.attrs.textDirection as string | null) ?? null
       canSplitTable = splitTableAtSelection()(tableState)

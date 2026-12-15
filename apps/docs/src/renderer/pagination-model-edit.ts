@@ -1,5 +1,6 @@
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { onlyTableSizeChanged } from './editor/table-sizing'
+import { modelBlockOffsets } from './editor/model-measure-window'
 import type { ModelBlockPaint } from './editor/model-paint-facts'
 import { rebaseBlockPaint } from './pagination-measurement-records'
 import { measureModelFlow, type ModelFlowSource } from './pagination-model'
@@ -32,8 +33,7 @@ export function sameLocalFlowInputs(previous: LocalFlowInputs, current: LocalFlo
     previous.hasVertical !== current.hasVertical ||
     previous.marginTopPx !== current.marginTopPx ||
     !previous.plans ||
-    !current.plans ||
-    previous.plans.size !== current.plans.size
+    !current.plans
   )
     return false
   const facts = (source: LocalFlowInputs, node: PmNode) => {
@@ -117,13 +117,17 @@ const near = (a: number, b: number) => Math.abs(a - b) < 0.015
 
 /** Remeasure the changed flow with two complete neighboring blocks per side.
  * The inner witnesses must still agree after translating by the edit's height delta. */
-export async function remeasureModelEdit(source: ModelFlowSource, seed: ModelLayoutSeed) {
+export async function remeasureModelEdit(
+  source: ModelFlowSource,
+  seed: ModelLayoutSeed,
+  grid?: { index: number; pos: number },
+) {
   const { doc } = source
   const old = seed.document
   if (doc.childCount !== old.childCount || source.hasVertical || source.rowFills?.size) return
-  const start = old.content.findDiffStart(doc.content)
+  const start = grid?.pos ?? old.content.findDiffStart(doc.content)
   if (start === null) return undefined
-  const index = old.resolve(start).index(0)
+  const index = grid?.index ?? old.resolve(start).index(0)
   const before = old.maybeChild(index)
   const after = doc.maybeChild(index)
   if (!before || !after) return
@@ -133,28 +137,32 @@ export async function remeasureModelEdit(source: ModelFlowSource, seed: ModelLay
     textOnly(before) &&
     textOnly(after)
   const tableResize = !paragraph && onlyTableSizeChanged(before, after)
-  const pos = old.resolve(start).posAtIndex(index, 0)
-  const tail = old.content.findDiffEnd(doc.content)
-  if (!tail) return
+  const pos = grid?.pos ?? old.resolve(start).posAtIndex(index, 0)
   let last = index
-  if (paragraph || tableResize) {
-    if (tail.a > pos + before.nodeSize || tail.b > pos + after.nodeSize) return
+  if (grid) {
+    if (!tableResize || before.nodeSize !== after.nodeSize) return
   } else {
-    if (tail.a !== tail.b || tail.a <= pos) return
-    last = old.resolve(tail.a - 1).index(0)
-    for (let i = index; i <= last; i++) {
-      const previous = old.child(i)
-      const next = doc.child(i)
-      if (!previous.eq(next) && !sameTocLineApartFromPage(previous, next)) return
+    const tail = old.content.findDiffEnd(doc.content)
+    if (!tail) return
+    if (paragraph || tableResize) {
+      if (tail.a > pos + before.nodeSize || tail.b > pos + after.nodeSize) return
+    } else {
+      if (tail.a !== tail.b || tail.a <= pos) return
+      last = old.resolve(tail.a - 1).index(0)
+      for (let i = index; i <= last; i++) {
+        const previous = old.child(i)
+        const next = doc.child(i)
+        if (!previous.eq(next) && !sameTocLineApartFromPage(previous, next)) return
+      }
     }
   }
   const first = Math.max(0, index - 2)
   const end = Math.min(doc.childCount, last + 3)
-  const root = doc.resolve(0)
-  const from = root.posAtIndex(first, 0)
-  const to = root.posAtIndex(end, 0)
+  const offsets = modelBlockOffsets(doc)
+  const from = offsets[first]
+  const to = offsets[end]
   const sizeDelta = doc.content.size - old.content.size
-  const editEnd = root.posAtIndex(last + 1, 0) - sizeDelta
+  const editEnd = offsets[last + 1] - sizeDelta
   const prevWindow = seed.flow.blocks.filter(
     (b) => b.sourcePos !== undefined && b.sourcePos >= from && b.sourcePos < to - sizeDelta,
   )
@@ -232,7 +240,7 @@ export async function remeasureModelEdit(source: ModelFlowSource, seed: ModelLay
     if (b.sourcePos === undefined || b.domHeight === undefined) return
     const block =
       replacements.get(b.sourcePos) ??
-      (b.sourcePos >= editEnd
+      (b.sourcePos >= editEnd && (dy !== 0 || sizeDelta !== 0)
         ? {
             ...b,
             top: b.top + dy,

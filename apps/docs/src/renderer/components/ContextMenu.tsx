@@ -5,14 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import type { Command } from '@tiptap/pm/state'
 import { NodeSelection, TextSelection } from '@tiptap/pm/state'
-import {
-  addColumnAfter,
-  addColumnBefore,
-  addRowAfter,
-  addRowBefore,
-  deleteTable,
-  mergeCells,
-} from '@tiptap/pm/tables'
+import { addRowAfter, addRowBefore, deleteTable, mergeCells } from '@tiptap/pm/tables'
 import {
   canSplitSelectedCells,
   deleteRowWithSource as deleteRow,
@@ -37,6 +30,7 @@ import { setTableAutoFit } from '../editor/table-properties'
 import { distributeSelectedColumns } from '../editor/table-sizing'
 import {
   deleteTableColumn,
+  insertTableColumn,
   distributeRowsEvenly,
   inTableOrSelected,
   selectTablePart,
@@ -504,8 +498,8 @@ export function EditorContextMenu({
                   [
                     ['ribbonInsertAbove', addRowBefore],
                     ['ribbonInsertBelow', addRowAfter],
-                    ['ribbonInsertLeft', addColumnBefore],
-                    ['ribbonInsertRight', addColumnAfter],
+                    ['ribbonInsertLeft', insertTableColumn('left', sectionContentWidthPx)],
+                    ['ribbonInsertRight', insertTableColumn('right', sectionContentWidthPx)],
                   ] as Array<[StringKey, Command]>
                 ).map(([labelKey, command]) => (
                   <button

@@ -220,6 +220,7 @@ import {
   planByElement,
   planDiffHistogram,
   planPropsOf,
+  type BlockPlan,
   type PlanOf,
   type PlanDiff,
 } from './pagination-plan'
@@ -341,7 +342,7 @@ import {
   PAGE_TURN_SEL,
   type PageFrame,
 } from './editor/pagination-gaps'
-import { changesTableGrid } from './editor/table-sizing'
+import { changesTableGrid, type TableGridEdit } from './editor/table-sizing'
 import { COMMIT_GEOMETRY, type GeometryPaperAnchor } from './editor/geometry-edit'
 import { syncWrapObstacles } from './editor/wrap-obstacles'
 import { newObstacleShadow, obstaclePlanDiffs } from './editor/obstacle-plan'
@@ -4503,11 +4504,31 @@ export function App({
       metaOf: measuredMeta,
     })
     const revisionData = new WeakMap<EditorState, ReturnType<typeof buildSourceData>>()
-    const sourceData = (state: EditorState) => {
+    type SourceData = Omit<ReturnType<typeof buildSourceData>, 'plans'> & {
+      plans: Pick<ReadonlyMap<EditorState['doc'], BlockPlan>, 'get'>
+    }
+    const revisedGridPlans = new WeakMap<EditorState['doc'], BlockPlan>()
+    const plansByDocument = new WeakMap<EditorState['doc'], SourceData>()
+    const sourceData = (state: EditorState, grid?: TableGridEdit) => {
       const existing = revisionData.get(state)
       if (existing) return existing
+      const base = grid && plansByDocument.get(grid.previous)
+      const before = grid && base?.plans.get(grid.previous.child(grid.index))
+      if (grid && base && before) {
+        const node = state.doc.child(grid.index)
+        revisedGridPlans.set(node, { ...before, node })
+        const data = { ...base, doc: state.doc }
+        plansByDocument.set(state.doc, data)
+        return data
+      }
       const data = buildSourceData(state)
       revisionData.set(state, data)
+      plansByDocument.set(state.doc, {
+        ...data,
+        plans: {
+          get: (node: EditorState['doc']) => data.plans.get(node) ?? revisedGridPlans.get(node),
+        },
+      })
       return data
     }
     const pageLanguage = doc.parsed.autoHyphenation && doc.parsed.docDefaults?.lang

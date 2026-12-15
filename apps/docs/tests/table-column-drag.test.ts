@@ -105,6 +105,34 @@ describe('Word-style column border drag in the editor', () => {
     document.body.innerHTML = ''
   })
 
+  it('commits the same grid change without rewriting cells in a long table', async () => {
+    const row = TABLE.match(/<w:tr>[\s\S]*?<\/w:tr>/)![0]
+    const steps: number[] = []
+    for (const rows of [25, 100]) {
+      const xml = TABLE.slice(0, TABLE.indexOf('<w:tr>')) + row.repeat(rows) + '</w:tbl>'
+      const { editor, cells } = await openTable(xml)
+      try {
+        const original = editor.state.doc.firstChild!
+        setTableGridAtCell(cells[0], [240, 260, 300])(editor.state, (tr) => {
+          steps.push(tr.steps.length)
+          editor.view.dispatch(tr)
+        })
+        editor.state.doc.firstChild!.forEach((row, _, index) => {
+          expect(row).toBe(original.child(index))
+        })
+        expect(gridOf(editor)).toEqual([240, 260, 300])
+        expect(editor.commands.undo()).toBe(true)
+        expect(gridOf(editor)).toEqual([267, 267, 267])
+        expect(editor.commands.redo()).toBe(true)
+        expect(gridOf(editor)).toEqual([240, 260, 300])
+      } finally {
+        editor.destroy()
+      }
+    }
+    expect(steps[0]).toBeGreaterThan(0)
+    expect(steps[1]).toBe(steps[0])
+  })
+
   it('removes the guide and gesture listeners when the editor is destroyed', async () => {
     const { editor, cells } = await openTable()
     expect(pressHandle(editor, cells[0], 180)).toBe(true)

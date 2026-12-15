@@ -34,6 +34,7 @@ export interface LayoutInputBlock {
   plan?: Omit<BlockPlan, 'node' | 'pos'>
   meta?: BlockMeta
 }
+type LayoutInput = LayoutInputBlock | { gridAttrs: Record<string, unknown> }
 export type LayoutRequest =
   | {
       type: 'init'
@@ -47,12 +48,13 @@ export type LayoutRequest =
       revision: number
       from: number
       remove: number
+      gridPos?: number
       settings: WirePageSettings
       marginTopPx: number
       hasVertical: boolean
       prefix: boolean
     }
-  | { type: 'append'; revision: number; blocks: LayoutInputBlock[] }
+  | { type: 'append'; revision: number; blocks: LayoutInput[] }
   | {
       type: 'solve'
       revision: number

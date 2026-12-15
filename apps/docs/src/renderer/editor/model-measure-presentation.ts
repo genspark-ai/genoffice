@@ -22,12 +22,21 @@ interface PreparationOptions {
   source: EditorState
   sections: SectionInfo[]
   geoms: SectionGeom[]
-  plans: ReadonlyMap<PmNode, BlockPlan>
+  plans: Pick<ReadonlyMap<PmNode, BlockPlan>, 'get'>
   balanced: boolean
   signal: AbortSignal
   /** Output keeps the browser fallback for missing authored images. */
   layoutOnlyImages?: boolean | 'output'
+  previousDocument?: PmNode
 }
+
+const sectionsByDocument = new WeakMap<
+  PmNode,
+  {
+    sections: SectionInfo[]
+    positions: Map<number, number>
+  }
+>()
 
 function hasFixedImageSize(img: HTMLImageElement) {
   if (img.loading === 'lazy') return false
@@ -111,6 +120,7 @@ export function createModelMeasurePreparation({
   balanced,
   signal,
   layoutOnlyImages,
+  previousDocument,
 }: PreparationOptions) {
   const column = columnLayoutKey.get(source)
   const typography = [cjkPunctShrinkPluginKey, justifyShrinkPluginKey, tabStopPluginKey]
@@ -118,16 +128,21 @@ export function createModelMeasurePreparation({
     .filter((plugin): plugin is Plugin => plugin !== undefined)
   // New paragraphs have no docxIndex and inherit their preceding section,
   // including when that predecessor is outside this window.
-  const sectionsByPosition = new Map<number, number>()
-  let section = 0
-  source.doc.forEach((node, pos) => {
-    const idx = node.attrs.docxIndex
-    if (typeof idx === 'number') {
-      const found = sections.findIndex((s) => idx <= s.lastBlockIndex)
-      section = found < 0 ? Math.max(0, sections.length - 1) : found
-    }
-    sectionsByPosition.set(pos, section)
-  })
+  const previous = sectionsByDocument.get(previousDocument ?? source.doc)
+  const sectionsByPosition =
+    previous?.sections === sections ? previous.positions : new Map<number, number>()
+  if (sectionsByPosition !== previous?.positions) {
+    let section = 0
+    source.doc.forEach((node, pos) => {
+      const idx = node.attrs.docxIndex
+      if (typeof idx === 'number') {
+        const found = sections.findIndex((s) => idx <= s.lastBlockIndex)
+        section = found < 0 ? Math.max(0, sections.length - 1) : found
+      }
+      sectionsByPosition.set(pos, section)
+    })
+  }
+  sectionsByDocument.set(source.doc, { sections, positions: sectionsByPosition })
 
   const prepare = async (mounted: MountedModelWindow, rowFills?: ModelRowFills) => {
     signal.throwIfAborted()

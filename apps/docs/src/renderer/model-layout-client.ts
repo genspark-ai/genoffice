@@ -13,6 +13,7 @@ import {
 import type { ModelFlowSource } from './pagination-model'
 import type { BlockPlan } from './pagination-plan'
 import type { ModelPageSettings } from './pagination-model-layout'
+import type { TableGridEdit } from './editor/table-sizing'
 
 type Source = Pick<ModelFlowSource, 'doc' | 'plans' | 'metaOf' | 'marginTopPx' | 'hasVertical'>
 type Page = Extract<LayoutResponse, { type: 'page' }>['body']
@@ -57,7 +58,13 @@ export function layoutAppearance(
 
 /** Only the changed contiguous interval is serialized. Identity is preserved by
  * ProseMirror for all untouched top-level nodes after a transaction. */
-export function layoutInputRange(previous: DocumentNode | undefined, doc: DocumentNode) {
+export function layoutInputRange(
+  previous: DocumentNode | undefined,
+  doc: DocumentNode,
+  gridEdit?: TableGridEdit,
+) {
+  if (gridEdit && previous === gridEdit.previous)
+    return { from: gridEdit.index, end: gridEdit.index + 1, remove: 1 }
   let from = 0,
     previousEnd = previous?.childCount ?? 0,
     end = doc.childCount
@@ -293,13 +300,15 @@ export function connectModelLayout(
       prefix: boolean,
       signal: AbortSignal,
       publish: (layout: WireLayout, partial: boolean, publication: number) => void,
+      gridEdit?: TableGridEdit,
     ) {
       if (!readyState) await ready
       if (closed) throw closed
       signal.throwIfAborted()
       const { cuts, ...geometry } = settings
       const entries = Array.from({ length: Math.max(1, settings.sections.length) }, (_, i) => i)
-      const { from, end, remove } = layoutInputRange(previous, source.doc)
+      const grid = gridEdit && previous === gridEdit.previous ? gridEdit : undefined
+      const { from, end, remove } = layoutInputRange(previous, source.doc, grid)
       const abort = () => cancel(revision)
       signal.addEventListener('abort', abort, { once: true })
       let releaseOpening: (() => void) | undefined
@@ -319,6 +328,7 @@ export function connectModelLayout(
           revision,
           from,
           remove,
+          ...(grid ? { gridPos: grid.pos } : {}),
           prefix,
           settings: {
             ...geometry,
@@ -332,10 +342,12 @@ export function connectModelLayout(
         for (let i = from; i < end;) {
           const limit =
             prefix && i < INITIAL_LAYOUT_BLOCKS ? Math.min(end, INITIAL_LAYOUT_BLOCKS) : end
-          const batch: LayoutInputBlock[] = []
+          const batch: Extract<LayoutRequest, { type: 'append' }>['blocks'] = []
           const start = performance.now()
           do {
-            batch.push(inputBlock(source, i++))
+            const index = i++
+            const node = source.doc.child(index)
+            batch.push(grid ? { gridAttrs: node.attrs } : inputBlock(source, index))
           } while (i < limit && batch.length < 64 && performance.now() - start < 8)
           send({ type: 'append', revision, blocks: batch })
           if (i < end) {
@@ -350,7 +362,7 @@ export function connectModelLayout(
         // Contextual spacing and list continuation on the first surviving
         // block depend on the predecessor; its PM node is still immutable.
         let following: Extract<LayoutRequest, { type: 'solve' }>['following']
-        for (let i = end; source.plans && i < source.doc.childCount; i++) {
+        for (let i = end; !grid && source.plans && i < source.doc.childCount; i++) {
           const node = source.doc.child(i)
           if (node.attrs.invisibleMarker) continue
           const plan = source.plans.get(node)

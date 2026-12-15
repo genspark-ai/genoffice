@@ -41,6 +41,7 @@ import {
 } from './toc-refresh'
 import { locateModelViewportTarget } from './model-viewport-navigation'
 import { COMMIT_GEOMETRY } from './geometry-edit'
+import { tableGridEdit, type TableGridEdit } from './table-sizing'
 import { isViewportTableGeometryEdit } from './viewport-editing'
 import { installViewportPointerSelection } from './viewport-pointer-selection'
 import { copyViewportTableHeader, type ViewportTableHeaderCopy } from './viewport-table-header'
@@ -149,6 +150,7 @@ export interface ModelViewportOptions {
     attributes: Record<string, string>
     source(
       state: EditorState,
+      grid?: TableGridEdit,
     ): Pick<ModelFlowSource, 'doc' | 'plans' | 'metaOf' | 'marginTopPx' | 'hasVertical'>
   }
   settings(): ModelPageSettings
@@ -263,10 +265,10 @@ export async function captureModelOutputBody(
     signal.addEventListener('abort', destroy, { once: true })
     // Float placement belongs to the source revision. The projection carries
     // its decorations but does not own the editable float-position plugin.
-    const plans = source.plans
+    const { plans, doc } = source
     return {
       view: mounted.view,
-      blockPlans: plans && ((view) => mapPlanElements(plans, view)),
+      blockPlans: plans && ((view) => mapPlanElements(doc, plans, view)),
       refreshToc,
       destroy,
     }
@@ -1031,14 +1033,19 @@ export function startModelViewport(
       (tr) => tr.getMeta(COMMIT_GEOMETRY) || isViewportTableGeometryEdit(tr),
     )
     const isolatedCommit = remote && commit
+    const grid = accepted && isolatedCommit ? tableGridEdit(accepted) : undefined
     // Send the accepted model to the isolated renderer before reconciling the
     // local DOM so the two renderers can work on the same revision concurrently.
-    if (isolatedCommit) refreshLayout(snapshot, commit)
+    if (isolatedCommit) refreshLayout(snapshot, commit, grid)
     reconcileSurfaces(snapshot, accepted)
     if (!isolatedCommit) refreshLayout(snapshot, commit)
   }
 
-  function refreshLayout(snapshot: ReturnType<typeof owner.read>, commit?: boolean) {
+  function refreshLayout(
+    snapshot: ReturnType<typeof owner.read>,
+    commit?: boolean,
+    grid?: TableGridEdit,
+  ) {
     if (disposed || (revision === snapshot.revision && controller)) return
     if (revision >= 0) remote?.cancel(revision)
     revision = snapshot.revision
@@ -1140,7 +1147,7 @@ export function startModelViewport(
         return published
       }
       if (remote && options.isolated) {
-        const data = options.isolated.source(snapshot.state)
+        const data = options.isolated.source(snapshot.state, grid)
         await remote.paginate(
           data,
           settings,
@@ -1155,6 +1162,7 @@ export function startModelViewport(
               undefined,
               firstPage,
             ),
+          grid,
         )
         return
       }

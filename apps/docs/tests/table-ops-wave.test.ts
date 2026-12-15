@@ -587,8 +587,7 @@ describe('distribute and select', () => {
     editor.view.dispatch(tr)
     caretIn(editor, 0, 0)
     run(editor, distributeSelectedColumns(1000))
-    const after = tableAt(editor).node.child(0)
-    after.forEach((cell) => expect((cell.attrs.colwidth as number[])[0]).toBeCloseTo(200, 3))
+    expect(tableAt(editor).node.attrs.gridWidthsPx).toEqual([200, 200, 200])
 
     const heights = [20, 40]
     let call = 0

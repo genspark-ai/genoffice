@@ -7,7 +7,7 @@ import {
 } from './editor/document-keyboard-boundary'
 import { editorExtensions } from './editor/extensions'
 import { createModelMeasurePreparation } from './editor/model-measure-presentation'
-import { createModelMeasureWindow } from './editor/model-measure-window'
+import { createModelMeasureWindow, reuseModelMeasureOffsets } from './editor/model-measure-window'
 import { modelViewportPages, readModelViewportPage } from './editor/model-viewport-layout'
 import { locateModelViewportTarget } from './editor/model-viewport-navigation'
 import { configureLayoutEnvironment } from './model-layout-environment'
@@ -33,6 +33,11 @@ type Read = Extract<LayoutRequest, { type: 'page' | 'locate' }>
 type Layout = Awaited<ReturnType<typeof paginateModelDocument>>
 interface SourceBlock extends Omit<LayoutInputBlock, 'node'> {
   node: DocumentNode
+}
+type RevisionPresentation = {
+  state: EditorState
+  plans: Pick<ReadonlyMap<DocumentNode, BlockPlan>, 'get'>
+  meta: ReadonlyMap<number, BlockMeta>
 }
 
 function sameLayoutSettings(a: Begin, b: Begin) {
@@ -140,9 +145,11 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
     begin: Begin
     items: SourceBlock[]
     layout: Layout
+    settings: ModelPageSettings
     keyboardBoundaries: DocumentKeyboardBoundaries
     fontEpoch: number
     natural?: ModelLayoutSeed
+    presentation(): RevisionPresentation
   }[] = []
   let active:
     | {
@@ -182,14 +189,49 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
       })
   }
 
-  function createRevision(begin: Begin, items: SourceBlock[]) {
+  const revisedGridPlans = new WeakMap<DocumentNode, BlockPlan>()
+  function createRevision(
+    begin: Begin,
+    items: SourceBlock[],
+    gridBase?: (typeof completed)[number],
+  ) {
     const environment = init!.environment,
-      settings = pageSettings(begin.settings)
-    const doc = editor.schema.topNodeType.createChecked(
-      null,
-      items.map((b) => b.node),
-    )
-    function prepareRevision() {
+      settings = gridBase?.settings ?? pageSettings(begin.settings)
+    const base = gridBase?.presentation()
+    const baseDoc = base?.state.doc
+    const pos = begin.gridPos
+    let editedState: EditorState | undefined
+    if (base && baseDoc && pos !== undefined) {
+      const before = baseDoc.child(begin.from)
+      const next = items[begin.from].node
+      const tr = base.state.tr
+      for (const [key, value] of Object.entries(next.attrs))
+        if (!sameLayoutValue(before.attrs[key], value)) tr.setNodeAttribute(pos, key, value)
+      const applied = base.state.applyTransaction(tr)
+      if (
+        applied.transactions[0] === tr &&
+        applied.transactions.slice(1).every((t) => !t.docChanged)
+      )
+        editedState = applied.state
+    }
+    const doc =
+      editedState?.doc ??
+      (baseDoc
+        ? baseDoc.copy(baseDoc.content.replaceChild(begin.from, items[begin.from].node))
+        : editor.schema.topNodeType.createChecked(
+            null,
+            items.map((b) => b.node),
+          ))
+    if (baseDoc) reuseModelMeasureOffsets(baseDoc, doc)
+    function prepareRevision(): RevisionPresentation {
+      if (base && baseDoc) {
+        const old = base.plans.get(baseDoc.child(begin.from))
+        const node = doc.child(begin.from)
+        if (old) revisedGridPlans.set(node, { ...old, node })
+        const state = editedState ?? EditorState.create({ doc, plugins: base.state.plugins })
+        editor.view.updateState(state)
+        return { ...base, state }
+      }
       const plugins = editor.extensionManager.plugins.filter(
         (p) => !String(Reflect.get(p, 'key')).startsWith('clearDocument$'),
       )
@@ -203,12 +245,17 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
         if (data.meta && typeof node.attrs.docxIndex === 'number')
           meta.set(node.attrs.docxIndex, data.meta)
       })
-      return { state, plans, meta }
+      return {
+        state,
+        plans: { get: (node) => plans.get(node) ?? revisedGridPlans.get(node) },
+        meta,
+      }
     }
     let presentation: ReturnType<typeof prepareRevision> | undefined
+    const getPresentation = () => (presentation ??= prepareRevision())
     function sourceFor(signal: AbortSignal): ModelFlowSource {
       signal.throwIfAborted()
-      const { state, plans, meta } = (presentation ??= prepareRevision())
+      const { state, plans, meta } = getPresentation()
       return {
         doc,
         signal,
@@ -229,11 +276,12 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
           plans,
           balanced: environment.balanceDbcsSpacing === true,
           layoutOnlyImages: true,
+          previousDocument: baseDoc,
           signal,
         }),
       }
     }
-    return { doc, settings, sourceFor }
+    return { doc, settings, sourceFor, getPresentation }
   }
 
   function publish(
@@ -302,16 +350,32 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
     }
   }
 
-  async function solve(begin: Begin, items: SourceBlock[], signal: AbortSignal) {
+  async function solve(
+    begin: Begin,
+    items: SourceBlock[],
+    signal: AbortSignal,
+    replaced?: SourceBlock[],
+  ) {
     await ready
     signal.throwIfAborted()
-    const { doc, settings, sourceFor } = createRevision(begin, items)
-    const hit = completed.findIndex(
-      (entry) =>
-        entry.fontEpoch === fontEpoch &&
-        sameLayoutSettings(entry.begin, begin) &&
-        sameSourceBlocks(entry.items, items),
-    )
+    const gridBase =
+      begin.gridPos === undefined
+        ? undefined
+        : completed.find(
+            (entry) =>
+              entry.items === replaced &&
+              entry.fontEpoch === fontEpoch &&
+              sameLayoutSettings(entry.begin, begin),
+          )
+    const { doc, settings, sourceFor, getPresentation } = createRevision(begin, items, gridBase)
+    const hit = gridBase
+      ? -1
+      : completed.findIndex(
+          (entry) =>
+            entry.fontEpoch === fontEpoch &&
+            sameLayoutSettings(entry.begin, begin) &&
+            sameSourceBlocks(entry.items, items),
+        )
     if (hit >= 0) {
       const [entry] = completed.splice(hit, 1)
       completed.unshift(entry)
@@ -328,19 +392,20 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
     }
     const source = sourceFor(signal)
     try {
-      const previous = completed[0]
+      const previous = gridBase ?? completed[0]
       // An unedited node can receive different contextual spacing or note metadata.
       const compatible =
         previous &&
         previous.fontEpoch === fontEpoch &&
         sameLayoutSettings(previous.begin, begin) &&
         previous.items.length === items.length &&
-        previous.items.every(
-          (old, i) =>
-            old === items[i] ||
-            (sameLayoutValue(old.meta, items[i].meta) &&
-              sameRemeasurePlan(old.node, items[i].node, old.plan, items[i].plan)),
-        )
+        (gridBase ||
+          previous.items.every(
+            (old, i) =>
+              old === items[i] ||
+              (sameLayoutValue(old.meta, items[i].meta) &&
+                sameRemeasurePlan(old.node, items[i].node, old.plan, items[i].plan)),
+          ))
       let natural: ModelLayoutSeed | undefined
       const complete = await paginateModelDocument(
         source,
@@ -348,6 +413,10 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
         {
           previous: compatible ? previous.natural : undefined,
           completed: compatible ? previous.layout : undefined,
+          gridEdit:
+            gridBase && begin.gridPos !== undefined
+              ? { index: begin.from, pos: begin.gridPos }
+              : undefined,
           remember(next) {
             if (!signal.aborted) natural = next
           },
@@ -363,7 +432,16 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
         settings,
       )
       publish(begin, signal, complete, settings, sourceFor, false, keyboardBoundaries)
-      completed.unshift({ begin, items, layout: complete, natural, keyboardBoundaries, fontEpoch })
+      completed.unshift({
+        begin,
+        items,
+        layout: complete,
+        settings,
+        natural,
+        keyboardBoundaries,
+        fontEpoch,
+        presentation: getPresentation,
+      })
       if (completed.length > 2) completed.pop()
     } finally {
       source.window.destroy()
@@ -446,8 +524,30 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
     if (!pending || !run) throw new Error('Missing source block interval')
     const { signal } = run
     if (message.type === 'append') {
-      for (const { node, ...props } of message.blocks)
-        pending.inserted.push({ ...props, node: editor.schema.nodeFromJSON(node) })
+      for (const block of message.blocks) {
+        if ('gridAttrs' in block) {
+          const { begin, inserted } = pending
+          const current = blocks[begin.from]
+          if (
+            begin.gridPos === undefined ||
+            begin.remove !== 1 ||
+            inserted.length ||
+            current?.node.type.spec.tableRole !== 'table'
+          )
+            throw new Error('Invalid table grid update')
+          inserted.push({
+            ...current,
+            node: current.node.type.create(
+              block.gridAttrs,
+              current.node.content,
+              current.node.marks,
+            ),
+          })
+        } else {
+          const { node, ...props } = block
+          pending.inserted.push({ ...props, node: editor.schema.nodeFromJSON(node) })
+        }
+      }
       const { begin, inserted } = pending
       if (
         begin.prefix &&
@@ -467,6 +567,7 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
     } else {
       const { begin, inserted, opening } = pending
       pending = undefined
+      const replaced = blocks
       blocks = blocks.slice(0, begin.from).concat(inserted, blocks.slice(begin.from + begin.remove))
       if (message.following) {
         const { index, plan } = message.following
@@ -478,7 +579,7 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
         ? (opening ?? solveOpening(begin, items, signal)).then(() => {
             if (!signal.aborted) send({ type: 'source-accepted', revision: begin.revision })
           })
-        : Promise.resolve(opening).then(() => solve(begin, items, signal))
+        : Promise.resolve(opening).then(() => solve(begin, items, signal, replaced))
       void calculation.catch((e) => {
         if (!signal.aborted) report(e, begin.revision)
       })

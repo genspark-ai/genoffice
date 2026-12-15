@@ -100,6 +100,8 @@ function tableGridWidths(
   const { map, table, tableStart } = target
   const columns = map.width
   if (columns <= 0) return null
+  const grid = table.attrs.gridWidthsPx as number[] | null
+  if (grid?.length === columns) return [...grid]
   const pct = (table.attrs.colWidthsPct as number[] | null) ?? []
   const fallback = maxWidth / columns
   const widths: number[] = []
@@ -115,26 +117,7 @@ function tableGridWidths(
 }
 
 function writeGridWidths(tr: Transaction, target: GridTarget, widths: number[]): Transaction {
-  const { map, table, tableStart } = target
-  const seen = new Set<number>()
-  for (let row = 0; row < map.height; row++) {
-    const rowStart = row * map.width
-    for (let col = 0; col < map.width; col++) {
-      const cellPos = map.map[rowStart + col]
-      if (seen.has(cellPos)) continue
-      seen.add(cellPos)
-      // The first occurrence of a cell already gives the left edge of its
-      // span. Read its run in this row without scanning all preceding cells.
-      let right = col + 1
-      while (right < map.width && map.map[rowStart + right] === cellPos) right++
-      const pos = tableStart + cellPos
-      const next = widths.slice(col, right)
-      const current = table.nodeAt(cellPos)?.attrs.colwidth as number[] | null | undefined
-      if (current?.length === next.length && next.every((width, i) => width === current[i]))
-        continue
-      tr.setNodeAttribute(pos, 'colwidth', next)
-    }
-  }
+  const { table, tableStart } = target
   const total = widths.reduce((sum, width) => sum + width, 0)
   // Word turns an AutoFit table into a fixed grid the moment a border is
   // dragged; leaving 'window' would keep rendering it at the full content width
@@ -145,6 +128,7 @@ function writeGridWidths(tr: Transaction, target: GridTarget, widths: number[]):
   // Even an already-fixed table needs its absolute w:tblW updated with its grid.
   if (!table.attrs.tblAutoFitEdited) tr.setNodeAttribute(pos, 'tblAutoFitEdited', true)
   return tr
+    .setNodeAttribute(pos, 'gridWidthsPx', widths)
     .setNodeAttribute(pos, 'widthPx', total)
     .setNodeAttribute(pos, 'widthPct', null)
     .setNodeAttribute(
@@ -255,7 +239,7 @@ export function tableGridAtCell(
   return { widths: shares.map((share) => (share / shareTotal) * total), col }
 }
 
-/** Commit a dragged grid: every cell gets its slice, the table its new total and percentages. */
+/** Commit the resized columns on the table, preserving its rows and cells. */
 export function setTableGridAtCell(cellPos: number, widths: number[]): Command {
   return (state, dispatch) => {
     const target = targetFromCellPos(state, cellPos)
@@ -273,6 +257,7 @@ export function changesTableGrid(tr: Transaction): boolean {
 }
 
 const tableGridFields = new Set([
+  'gridWidthsPx',
   'colWidthsPct',
   'widthPx',
   'widthPct',
@@ -281,6 +266,34 @@ const tableGridFields = new Set([
 ])
 const cellGridFields = new Set(['colwidth'])
 const rowHeightFields = new Set(['heightTwips', 'heightRule'])
+
+export interface TableGridEdit {
+  previous: PmNode
+  index: number
+  pos: number
+}
+
+/** A column-width edit preserves every source position and all paragraph plans. */
+export function tableGridEdit(transactions: readonly Transaction[]): TableGridEdit | undefined {
+  const previous = transactions[0]?.before
+  if (!previous) return
+  const steps = transactions.flatMap((tr) => tr.steps)
+  const grid = steps.find(
+    (step): step is AttrStep => step instanceof AttrStep && step.attr === 'gridWidthsPx',
+  )
+  if (
+    !grid ||
+    !steps.every(
+      (step) => step instanceof AttrStep && step.pos === grid.pos && tableGridFields.has(step.attr),
+    )
+  )
+    return
+  const at = previous.resolve(grid.pos)
+  const table = at.nodeAfter
+  if (at.depth !== 0 || table?.type.spec.tableRole !== 'table' || table.attrs.tblFloatSource) return
+  return { previous, index: at.index(), pos: grid.pos }
+}
+
 function sameAttrsApartFrom(left: PmNode, right: PmNode, fields: ReadonlySet<string>) {
   return (
     Mark.sameSet(left.marks, right.marks) &&
@@ -299,6 +312,7 @@ export function onlyTableSizeChanged(before: PmNode, after: PmNode) {
     !sameAttrsApartFrom(before, after, tableGridFields)
   )
     return false
+  if (before.content === after.content) return true
   return before.content.content.every((row, index) => {
     const next = after.child(index)
     return (

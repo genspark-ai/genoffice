@@ -227,6 +227,7 @@ function selectionOf(editor: Editor, sectionContentWidthPx: number): Selection |
   const colwidth = cellNode?.attrs.colwidth as number[] | null
   const pct = rect.table.attrs.colWidthsPct as number[] | null
   const widthPx =
+    (rect.table.attrs.gridWidthsPx as number[] | null)?.[rect.left] ??
     colwidth?.[rect.left - cellRect.left] ??
     (pct?.length === rect.map.width ? (pct[rect.left] / 100) * sectionContentWidthPx : 0)
   const heightTwips = Number(rowNode.attrs.heightTwips) || 0

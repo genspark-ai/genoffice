@@ -184,7 +184,7 @@ import {
   type PmNode as PmJson,
 } from './convert'
 import { inlineMathML } from './equation'
-import { constrainTableWidthAtCell, onlyTableSizeChanged } from './table-sizing'
+import { constrainTableWidthAtCell, onlyTableSizeChanged, tableGridEdit } from './table-sizing'
 import { tableColumnDrag } from './table-column-drag'
 import { tableBorderHover, tableColumnResize } from './table-border-hover'
 import { tableRowDrag } from './table-row-drag'
@@ -3060,6 +3060,7 @@ export const DocTable = Node.create({
     return directlyRenderedAttributes({
       docxIndex: { default: null as number | null },
       colWidthsPct: { default: null as number[] | null },
+      gridWidthsPx: { default: null as number[] | null },
       widthPx: { default: null as number | null },
       widthPct: { default: null as number | null },
       cellMar: { default: null as Record<string, number> | null },
@@ -3265,6 +3266,7 @@ export const DocTable = Node.create({
     })
     const rawPct = node.attrs.colWidthsPct as number[] | null
     if (displayAutoFit !== 'contents' && rawPct?.length) {
+      if (node.attrs.gridWidthsPx) attrs['data-table-grid'] = '1'
       // zero-width grid slots get a small floor, short grids pad with the average —
       // dropping the whole colgroup falls back to fixed-layout even splitting, which
       // is always worse than an approximate grid
@@ -3342,6 +3344,8 @@ export const DocTable = Node.create({
             const grid = updated.querySelector(':scope > colgroup')!
             const oldGrid = table.querySelector(':scope > colgroup')!
             if (!grid.isEqualNode(oldGrid)) oldGrid.replaceWith(grid)
+            if (updated.hasAttribute('data-table-grid')) table.setAttribute('data-table-grid', '1')
+            else table.removeAttribute('data-table-grid')
           }
           current = next
           return true
@@ -3662,6 +3666,7 @@ export const NativeTableSupport = Extension.create({
     }
   },
   addProseMirrorPlugins() {
+    const editing = tableEditing({ allowTableNodeSelection: true })
     return [
       new Plugin({
         props: {
@@ -3691,7 +3696,18 @@ export const NativeTableSupport = Extension.create({
       tableColumnDrag(tableGridBorderPx),
       tableRowDrag(),
       tableColumnResize(),
-      tableEditing({ allowTableNodeSelection: true }),
+      new Plugin({
+        ...editing.spec,
+        appendTransaction(transactions, before, after) {
+          // An attribute-only grid edit cannot introduce structural table defects.
+          // Keep the library's selection normalization for the accepted revision.
+          return editing.spec.appendTransaction?.(
+            transactions,
+            tableGridEdit(transactions) ? after : before,
+            after,
+          )
+        },
+      }),
       // Word never ends a body with a table: without a paragraph below it the
       // caret can never leave the table (public issue #266)
       new Plugin({

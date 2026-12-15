@@ -52,6 +52,38 @@ export interface MountedModelWindow {
   sourceTo: number
 }
 
+const offsetsByDocument = new WeakMap<PmNode, number[]>()
+
+export function modelBlockOffsets(doc: PmNode): readonly number[] {
+  let offsets = offsetsByDocument.get(doc)
+  if (!offsets) {
+    offsets = []
+    const positions = offsets
+    doc.forEach((_node, pos) => positions.push(pos))
+    positions.push(doc.content.size)
+    offsetsByDocument.set(doc, positions)
+  }
+  return offsets
+}
+
+export function modelBlockOrdinal(doc: PmNode, pos: number): number | undefined {
+  const offsets = modelBlockOffsets(doc)
+  let start = 0
+  let end = doc.childCount
+  while (start < end) {
+    const index = (start + end) >>> 1
+    if (offsets[index] < pos) start = index + 1
+    else end = index
+  }
+  return start < doc.childCount && offsets[start] === pos ? start : undefined
+}
+
+/** Attribute-only edits preserve every top-level source offset. */
+export function reuseModelMeasureOffsets(before: PmNode, after: PmNode) {
+  const offsets = offsetsByDocument.get(before)
+  if (offsets) offsetsByDocument.set(after, offsets)
+}
+
 /** One immutable model revision, one mounted range of complete top-level
  * blocks. The host supplies the document's presentation CSS and content width.
  * Supply Tiptap's node/mark view factories in props. Source plugin decorations
@@ -63,9 +95,7 @@ export function createModelMeasureWindow(
   source: EditorState,
   props: PresentationProps = {},
 ) {
-  const offsets: number[] = []
-  source.doc.forEach((_node, pos) => offsets.push(pos))
-  offsets.push(source.doc.content.size)
+  const blockOffsets = modelBlockOffsets(source.doc)
   // Page-gap widget constructors transfer the owner's header, footer, note and
   // repeated-row elements into their paper. That paper belongs to the live
   // editor. Row-fill and float-shift decorations describe real flow geometry.
@@ -133,8 +163,8 @@ export function createModelMeasureWindow(
     )
       throw new RangeError('Expected a nonempty range of source blocks')
 
-    const sourceFrom = offsets[firstBlock]
-    const sourceTo = offsets[endBlock]
+    const sourceFrom = blockOffsets[firstBlock]
+    const sourceTo = blockOffsets[endBlock]
     const children: PmNode[] = []
     for (let i = firstBlock; i < endBlock; i++) children.push(source.doc.child(i))
     const doc = source.doc.copy(Fragment.fromArray(children))

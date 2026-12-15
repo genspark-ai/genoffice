@@ -60,6 +60,7 @@ export async function paginateModelDocument(
     previous?: ModelLayoutSeed
     /** The caller has verified the previous publication's paper, plans and metadata. */
     completed?: CompletedLayout
+    gridEdit?: { index: number; pos: number }
     remember(seed: ModelLayoutSeed): void
   },
   onProgress?: (
@@ -72,7 +73,9 @@ export async function paginateModelDocument(
   if (progress?.retainPaint) source = { ...source, paint: new Map() }
   const canRetain = reuse && !source.rowFills?.size
   const edit =
-    canRetain && reuse.previous ? await remeasureModelEdit(source, reuse.previous) : undefined
+    canRetain && reuse.previous
+      ? await remeasureModelEdit(source, reuse.previous, reuse.gridEdit)
+      : undefined
   if (
     edit?.matching &&
     reuse?.previous?.independentTableFills &&

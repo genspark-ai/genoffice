@@ -1,5 +1,6 @@
 import type { Node as PmNode } from '@tiptap/pm/model'
 import type { MountedModelWindow } from './editor/model-measure-window'
+import { modelBlockOrdinal } from './editor/model-measure-window'
 import {
   rowFillDecorations,
   rowFillKey,
@@ -219,10 +220,6 @@ export async function remeasureModelRowFillTables(
   )
     return null
 
-  const ordinals = new Map<number, number>()
-  source.doc.forEach((_node, pos, i) => {
-    if (changed.has(pos)) ordinals.set(pos, i)
-  })
   const savedTables = new Map(
     previousLayout?.blocks.flatMap((block) =>
       block.sourcePos !== undefined && changed.has(block.sourcePos)
@@ -236,7 +233,7 @@ export async function remeasureModelRowFillTables(
     for (const table of targets) {
       source.signal.throwIfAborted()
       const pos = table.sourcePos!
-      const index = ordinals.get(pos)
+      const index = modelBlockOrdinal(source.doc, pos)
       if (index === undefined) throw new Error('Table does not belong to the measured document')
       const projected = layoutTableTracks(
         table,

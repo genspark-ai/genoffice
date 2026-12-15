@@ -254,6 +254,7 @@ const tableGeometryAttributes = new Set([
   'widthPx',
   'widthPct',
   'colWidthsPct',
+  'gridWidthsPx',
   'tblFloatSource',
   'tblFloatSuppressed',
   'tblFloatEdited',

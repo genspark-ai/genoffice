@@ -22,8 +22,6 @@ import { NodeSelection, type Command } from '@tiptap/pm/state'
 import { closeHistory } from '@tiptap/pm/history'
 import type { Mark, Node as PMNode, ResolvedPos } from '@tiptap/pm/model'
 import {
-  addColumnAfter,
-  addColumnBefore,
   addRowAfter,
   addRowBefore,
   deleteTable,
@@ -97,6 +95,7 @@ import {
   distributeRowsEvenly,
   enterSelectedTable,
   inTableOrSelected,
+  insertTableColumn,
   selectTablePart,
   tableCellsSelection,
   setCellAlignment,
@@ -3379,11 +3378,19 @@ function RibbonInner({
                       <IconRowInsertBelow />
                       {t('ribbonInsertBelow')}
                     </button>
-                    <button onClick={() => runTableCommand(addColumnBefore)}>
+                    <button
+                      onClick={() =>
+                        runTableCommand(insertTableColumn('left', sectionContentWidthPx))
+                      }
+                    >
                       <IconColInsertLeft />
                       {t('ribbonInsertLeft')}
                     </button>
-                    <button onClick={() => runTableCommand(addColumnAfter)}>
+                    <button
+                      onClick={() =>
+                        runTableCommand(insertTableColumn('right', sectionContentWidthPx))
+                      }
+                    >
                       <IconColInsertRight />
                       {t('ribbonInsertRight')}
                     </button>

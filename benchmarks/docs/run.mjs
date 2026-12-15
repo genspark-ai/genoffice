@@ -12,6 +12,8 @@ import { workloads } from './workloads.mjs'
 const here = dirname(fileURLToPath(import.meta.url))
 const repo = resolve(here, '../..')
 const protocol = JSON.parse(await readFile(join(here, 'protocol-v1.json'), 'utf8'))
+const scaleFile = join(here, 'resize-scale-v1.json')
+const scaleProtocol = JSON.parse(await readFile(scaleFile, 'utf8'))
 const openMetrics = ['openApi', 'firstVisible', 'semanticBody', 'layoutSettled']
 const available = new Map([
   ['open.fresh', [{ key: '', metrics: openMetrics }]],
@@ -29,6 +31,7 @@ const usage = `Docs performance v1 (production Browser SDK reference)
   node benchmarks/docs/run.mjs --list
   node benchmarks/docs/run.mjs --baseline <SDK directory> [--candidate <SDK directory>]
     [--scenario <id>]... [--case <id:key>]... [--samples <n>] [--out <new directory>]
+    [--resize-scale <base|long|rows>]
 An omitted candidate compares the baseline with itself (A/A).
 Repeat --scenario to select scenarios. --case narrows to listed subcases.
 By default run every scenario and subcase, three attempts per build.
@@ -77,10 +80,20 @@ function parse() {
       scenario: { type: 'string', multiple: true },
       case: { type: 'string', multiple: true },
       samples: { type: 'string' },
+      'resize-scale': { type: 'string' },
       out: { type: 'string' },
     },
   })
   if (values.list || values.help) return values
+  const scale = values['resize-scale']
+  if (scale !== undefined) {
+    assert.ok(Object.hasOwn(scaleProtocol.fixtures, scale), 'Unknown resize scale fixture')
+    assert.ok(
+      !values.scenario && !values.case && !values.samples,
+      'Resize scaling has a fixed case and sample count',
+    )
+    values.case = [scaleProtocol.scenario]
+  }
   const selection = [
     ...new Set(
       values.scenario ?? values.case?.map((name) => name.split(':')[0]) ?? available.keys(),
@@ -91,7 +104,8 @@ function parse() {
     overrides === null || (Number.isSafeInteger(overrides) && overrides > 0),
     '--samples must be a positive integer',
   )
-  const protocolPairs = protocol.execution.pairsPerCase
+  const protocolPairs =
+    scale === undefined ? protocol.execution.pairsPerCase : scaleProtocol.pairsPerCase
   assert.ok(Number.isSafeInteger(protocolPairs) && protocolPairs > 0, 'Invalid protocol pair count')
   values.matrix = selection.flatMap((id) => {
     const spec = protocol.scenarios.find((s) => s.id === id)
@@ -136,8 +150,24 @@ async function run() {
   }
   const manifest = JSON.parse(await readFile(join(here, protocol.fixtureManifest), 'utf8'))
   assert.equal(manifest.file, 'fixture-v1.docx')
-  const fixture = await readFile(join(here, manifest.file))
+  const scale = options['resize-scale']
+  const fixture =
+    scale === undefined
+      ? await readFile(join(here, manifest.file))
+      : execFileSync('python3', ['-I', join(here, 'generate_resize_scale.py'), scale], {
+          maxBuffer: 12 * 1024 * 1024,
+        })
+  if (scale !== undefined) Object.assign(manifest, scaleProtocol.fixtures[scale])
   assert.equal(sha256(fixture), manifest.sha256, 'Fixture SHA-256 differs from manifest')
+  const inputs = manifest.tailIdentityAnchor
+    ? {
+        ...protocol.inputs,
+        farJump: {
+          ...protocol.inputs.farJump,
+          tailIdentityAnchor: manifest.tailIdentityAnchor,
+        },
+      }
+    : protocol.inputs
   const baseline = await describeBuild(options.baseline)
   const candidate = options.candidate ? await describeBuild(options.candidate) : baseline
   const mode = baseline.sha256 === candidate.sha256 ? 'A/A' : 'A/B'
@@ -149,6 +179,7 @@ async function run() {
     'results.mjs',
     'workloads.mjs',
     'workloads-in-page.mjs',
+    ...(scale === undefined ? [] : ['resize-scale-v1.json', 'generate_resize_scale.py']),
     'output-host.mjs',
   ]
   const runnerSha256 = Object.fromEntries(
@@ -172,12 +203,15 @@ async function run() {
     candidate,
     fixture,
     manifest,
-    inputs: protocol.inputs,
+    inputs,
   })
   const metadata = {
     protocolVersion: protocol.protocolVersion,
     protocolSha256: sha256(await readFile(join(here, 'protocol-v1.json'))),
     fixtureSha256: manifest.sha256,
+    ...(scale !== undefined && {
+      resizeScale: { case: scale, protocolSha256: sha256(await readFile(scaleFile)) },
+    }),
     mode,
     started,
     diagnostic: options.diagnostic,

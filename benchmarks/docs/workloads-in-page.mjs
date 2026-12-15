@@ -15,6 +15,8 @@ export function modelPaperFor(element) {
 }
 
 const tableWidths = new Set([
+  'gridWidthsPx',
+  'gridWidthsPx',
   'colWidthsPct',
   'widthPct',
   'widthPx',
@@ -639,11 +641,28 @@ export function installWorkloads(env) {
       depth > 0 && at.node(depth).attrs.colspan === 1,
       'Resize target must be one logical grid column',
     )
+    // Resolve the authored column even when earlier rows span into this row.
+    const columns = []
+    let resizeColumn
+    at.node(depth - 2).forEach((row, _, rowIndex) => {
+      let column = 0
+      row.forEach((modelCell, __, cellIndex) => {
+        while (columns[column] > rowIndex) column++
+        if (rowIndex === at.index(depth - 2) && cellIndex === at.index(depth - 1))
+          resizeColumn = column
+        const span = modelCell.attrs.colspan ?? 1
+        for (let i = column; i < column + span; i++)
+          columns[i] = rowIndex + (modelCell.attrs.rowspan ?? 1)
+        column += span
+      })
+    })
+    insist(resizeColumn !== undefined, 'Resize target has no authored column')
     Object.assign(table, {
       beforeWidth: rect.width,
       beforeModelWidth: at.node(depth).attrs.colwidth?.[0] ?? 0,
       resizeCellPos: at.before(depth),
       resizeDepth: depth,
+      resizeColumn,
     })
     return point
   }
@@ -656,7 +675,9 @@ export function installWorkloads(env) {
         const current = doc()
         const state = layoutObservation(table, current, now())
         const width = cellAt(pin.resize)?.getBoundingClientRect().width
-        const modelWidth = current.nodeAt(table.resizeCellPos)?.attrs.colwidth?.[0]
+        const modelWidth =
+          current.child(table.model.index).attrs.gridWidthsPx?.[table.resizeColumn] ??
+          current.nodeAt(table.resizeCellPos)?.attrs.colwidth?.[0]
         if (
           sample?.started &&
           current !== table.original &&

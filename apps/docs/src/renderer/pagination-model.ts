@@ -1,5 +1,6 @@
 import type { Node as PmNode } from '@tiptap/pm/model'
 import type { MountedModelWindow, createModelMeasureWindow } from './editor/model-measure-window'
+import { modelBlockOffsets, modelBlockOrdinal } from './editor/model-measure-window'
 import { numberedLineRects } from './editor/line-numbers'
 import {
   captureModelBlockPaint,
@@ -67,7 +68,7 @@ export interface ModelFlowSource {
   marginTopPx: number
   hasVertical?: boolean
   lineNumbers?: boolean
-  plans?: ReadonlyMap<PmNode, BlockPlan>
+  plans?: Pick<ReadonlyMap<PmNode, BlockPlan>, 'get'>
   metaOf?: BlockMetaOf
   /** Sink for the revision's natural page projection, not used by output passes. */
   paint?: Map<number, ModelBlockPaint>
@@ -460,8 +461,7 @@ export async function measureModelFlow(
   const sectBreaks = new Set<number>()
   const size = source.doc.childCount
   const cache = !source.rowFills?.size ? source.records : undefined
-  const positions: number[] = []
-  source.doc.forEach((_node, pos) => positions.push(pos))
+  const positions = modelBlockOffsets(source.doc)
   let previousEdge = new Map<number, number>()
   let totalHeight = 0
   let firstIsTable = false
@@ -574,8 +574,6 @@ export async function sliceModelFlow(
 ) {
   const passes = lineSplitPasses(blocks, geoms, totalHeight, out)
   const sampledAtCapacity = new Map<BlockBox, number>()
-  const ordinals = new Map<number, number>()
-  source.doc.forEach((_node, pos, index) => ordinals.set(pos, index))
   let mounted = false
   try {
     let pass = passes.next()
@@ -607,7 +605,7 @@ export async function sliceModelFlow(
       for (let start = 0; start < indexes.length;) {
         const sourceIndex = (i: number) => {
           const pos = blocks[indexes[i]].sourcePos
-          const index = pos === undefined ? undefined : ordinals.get(pos)
+          const index = pos === undefined ? undefined : modelBlockOrdinal(source.doc, pos)
           if (index === undefined) throw new Error('Pagination block has no position in this model')
           return index
         }

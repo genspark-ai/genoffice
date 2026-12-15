@@ -157,6 +157,75 @@ it('binds a reserved layout runtime once with the latest presentation', async ()
   }
 })
 
+it('keeps an authored grid edit independent of the unchanged tail on the layout port', async () => {
+  const gridSchema = new Schema({
+    nodes: {
+      doc: { content: 'block+' },
+      paragraph: { group: 'block', content: 'text*' },
+      table: { group: 'block', attrs: { gridWidthsPx: { default: null } }, content: 'paragraph+' },
+      text: {},
+    },
+  })
+  const paragraph = gridSchema.node('paragraph', null, gridSchema.text('Fixture paragraph'))
+  const { port1, port2 } = new MessageChannel()
+  const received: LayoutRequest[] = []
+  port2.onmessage = ({ data }: MessageEvent<LayoutRequest>) => {
+    received.push(data)
+    if (data.type === 'solve') {
+      port2.postMessage({
+        type: 'layout',
+        revision: data.revision,
+        publication: data.revision,
+        partial: false,
+        layout: { blocks: [] } as unknown as WireLayout,
+      } satisfies LayoutResponse)
+    }
+  }
+  const client = connectModelLayout(
+    {
+      environment: {} as ModelLayoutEnvironment,
+      appearance: layoutAppearance(document.body, {}),
+      fallback: {} as Parameters<typeof connectModelLayout>[0]['fallback'],
+      mirrorMargins: false,
+    },
+    port1,
+  )
+  port2.postMessage({ type: 'ready' } satisfies LayoutResponse)
+  try {
+    const render = (
+      doc: typeof paragraph,
+      revision: number,
+      grid?: Parameters<typeof client.paginate>[6],
+    ) =>
+      client.paginate(
+        { doc, marginTopPx: 0 },
+        settings,
+        revision,
+        false,
+        new AbortController().signal,
+        vi.fn(),
+        grid,
+      )
+    const table = gridSchema.node('table', null, paragraph)
+    const original = gridSchema.node('doc', null, [
+      table,
+      ...Array.from({ length: 200 }, () => paragraph),
+    ])
+    const resized = gridSchema.node('table', { gridWidthsPx: [140] }, paragraph)
+    const edited = original.copy(original.content.replaceChild(0, resized))
+    await render(original, 1)
+    const indexedChild = vi.spyOn(original, 'child')
+    await render(edited, 2, { previous: original, index: 0, pos: 0 })
+    expect(indexedChild).not.toHaveBeenCalled()
+    expect(
+      received.filter((message) => message.type === 'append' && message.revision === 2),
+    ).toEqual([{ type: 'append', revision: 2, blocks: [{ gridAttrs: { gridWidthsPx: [140] } }] }])
+  } finally {
+    client.destroy()
+    port2.close()
+  }
+})
+
 it('holds the remaining document blocks until the opening layout attempt finishes', async () => {
   const { port1, port2 } = new MessageChannel()
   const source = schema.node(
