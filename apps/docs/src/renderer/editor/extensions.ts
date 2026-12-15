@@ -13,7 +13,7 @@ import {
 import { textParaLineBox } from '../text-layout/para-line-box'
 import { inlineSegments, type InlineRun, type InlineSegments } from '../text-layout/inline-segments'
 import { MultiSelect } from './multi-select'
-import { Editor, Extension, Node } from '@tiptap/core'
+import { Editor, Extension, Node, type Attributes } from '@tiptap/core'
 import { SHAPE_INLINE_WRAP } from './floating-z-order'
 import { standalonePictureOffsetPatch } from './picture-layout'
 import { COMMIT_GEOMETRY, dragPaperAt } from './geometry-edit'
@@ -291,7 +291,15 @@ const ANCHOR_IND_SUB = ' - var(--anchor-ind,0px) - var(--anchor-pad,0px)'
 const BLOCK_PICTURE_CTX = RUN_PICTURE_CTX
 const FLOAT_TABLE_CTX = RUN_PICTURE_CTX
 
-const anchorAttrs = {
+// These nodes serialize their attributes directly from the model. Skip Tiptap's
+// generic HTMLAttributes construction, which their renderers do not consume.
+function directlyRenderedAttributes(attributes: Attributes) {
+  return Object.fromEntries(
+    Object.entries(attributes).map(([name, config]) => [name, { ...config, rendered: false }]),
+  )
+}
+
+const anchorAttrs = directlyRenderedAttributes({
   docxIndex: { default: null as number | null },
   /** Source paragraph closes a non-final section; never authored by restricted HTML. */
   sectionBoundary: { default: null as boolean | null },
@@ -413,7 +421,7 @@ const anchorAttrs = {
       block, restored as storedMarks when the caret re-enters bare — arrow
       navigation must not drop the pending format */
   caretMarks: { default: null as string | null },
-}
+})
 
 /**
  * Word orders a run without w:rtl left-to-right even inside a w:bidi paragraph
@@ -1330,12 +1338,12 @@ export const DocHeading = Node.create({
   group: 'block',
   content: 'inline*',
   addAttributes() {
-    return {
+    return directlyRenderedAttributes({
       ...anchorAttrs,
       level: { default: 1 },
       /** level from a direct w:outlineLvl on a non-heading style (body formatting) */
       outlineOnly: { default: null as boolean | null },
-    }
+    })
   },
   parseHTML() {
     return [1, 2, 3, 4, 5, 6].map((level) => ({
@@ -1357,12 +1365,12 @@ export const DocListItem = Node.create({
   group: 'block',
   content: 'inline*',
   addAttributes() {
-    return {
+    return directlyRenderedAttributes({
       ...anchorAttrs,
       kind: { default: 'bullet' as 'bullet' | 'ordered' },
       numId: { default: null as string | null },
       ilvl: { default: 0 },
-    }
+    })
   },
   parseHTML() {
     const ilvlOf = (el: HTMLElement): number => {
@@ -2584,7 +2592,7 @@ export const ListNumberingExtension = Extension.create<object, ListNumberingStor
   },
 })
 
-const tableCellAttrs = {
+const tableCellAttrs = directlyRenderedAttributes({
   sourceCell: { default: null, rendered: false },
   sourceProperties: { default: null, rendered: false },
   vAlign: { default: null as string | null },
@@ -2620,7 +2628,7 @@ const tableCellAttrs = {
   color: { default: null as string | null },
   bold: { default: false },
   align: { default: null as string | null },
-}
+})
 
 export function borderWidthPx(b: BorderLine): number {
   return borderDrawnPx(b)
@@ -3049,7 +3057,7 @@ export const DocTable = Node.create({
   selectable: true,
   draggable: true,
   addAttributes() {
-    return {
+    return directlyRenderedAttributes({
       docxIndex: { default: null as number | null },
       colWidthsPct: { default: null as number[] | null },
       widthPx: { default: null as number | null },
@@ -3110,7 +3118,7 @@ export const DocTable = Node.create({
        *  and hidden text, keyed row:column (they have no node of their own) */
       continuationCells: { default: null as string | null },
       blockRevision: { default: null as Record<string, string> | null },
-    }
+    })
   },
   parseHTML() {
     return [{ tag: 'table.doc-table' }, { tag: 'table' }]
@@ -3355,7 +3363,7 @@ export const DocTableRow = Node.create({
   name: 'docTableRow',
   content: '(docTableCell | docTableHeader)+',
   addAttributes() {
-    return {
+    return directlyRenderedAttributes({
       sourceRow: { default: null, rendered: false },
       heightTwips: { default: null as number | null },
       heightRule: { default: null as 'atLeast' | 'exact' | null },
@@ -3373,7 +3381,7 @@ export const DocTableRow = Node.create({
       rawTblPrEx: { default: null as string | null },
       /** tracked exception change (tblPrEx w:tblPrExChange) */
       tblPrExChange: { default: null as Record<string, string> | null },
-    }
+    })
   },
   parseHTML() {
     return [{ tag: 'tr' }]
