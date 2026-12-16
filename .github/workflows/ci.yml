@@ -231,6 +231,24 @@ jobs:
           npm run build -w @genoffice/desktop
           xvfb-run -a npx playwright test -c e2e/playwright.config.ts desktop-app --trace off
 
+      # Large documents must open, and the editors start, within fixed times,
+      # without long freezes (e2e/perf-budgets.spec.ts). Serial: parallel
+      # launches would time each other.
+      - name: Install Chromium for the browser specs
+        run: npx playwright install --with-deps chromium
+
+      - name: Performance budgets
+        run: xvfb-run -a npx playwright test -c e2e/playwright.config.ts perf-budgets --trace off --workers=1
+
+      - name: Upload performance results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-results
+          path: e2e/artifacts/perf-results.json
+          if-no-files-found: ignore
+          retention-days: 30
+
       - name: Upload builds
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -1,0 +1,342 @@
+/**
+ * Performance budgets: large documents must open, and the editors must start,
+ * within fixed times, and the page must never freeze for longer than a set
+ * limit. Two quadratic slowdowns (a 600-page PDF took 5½ minutes to open) went
+ * unnoticed because no test timed anything; these do.
+ *
+ * Each scenario measures, from the page's navigation start:
+ * - readyMs: the document's last line is in the editor (or the editor is up)
+ * - quietMs: the page has done all its work: no long task (a freeze over
+ *   50 ms) for QUIET_MS after the last one
+ * - maxFreezeMs: the longest single long task, how long the page stopped
+ *   answering the user at worst
+ *
+ * Budgets hold with room for a slower CI runner (about 2.5x the time on a
+ * developer machine); PERF_BUDGET_SCALE scales them all. A change that makes
+ * a scenario faster tightens its budget in the same commit, so the gain stays.
+ * The suite runs serially: parallel launches would time each other. Results go to
+ * e2e/artifacts/perf-results.json either way. Needs `npm run build`.
+ */
+import { expect, test, type Browser, type Page } from '@playwright/test'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { ARTIFACTS_DIR, closeAndSaveVideo, launchShell, type LaunchedApp } from './helpers'
+import {
+  END_MARKER,
+  formulaXlsx,
+  longDocx,
+  longTextPdf,
+  photoPdf,
+  type Jpeg,
+} from './perf-fixtures'
+
+const SCALE = Number(process.env.PERF_BUDGET_SCALE ?? 1)
+/**
+ * no long task for this long after the last one: the page has settled (Docs
+ * spaces its background pagination passes up to 15 s apart on long documents)
+ */
+const QUIET_MS = 16_000
+const RESULTS = join(ARTIFACTS_DIR, 'perf-results.json')
+
+interface Budget {
+  readyMs: number
+  quietMs: number
+  maxFreezeMs: number
+}
+
+interface Measured {
+  readyMs: number
+  quietMs: number
+  maxFreezeMs: number
+  longTasks: number
+}
+
+/** records every long task from the first script on (Chromium's longtask entries) */
+const PROBE = `(() => {
+  const perf = (window.__perf = { longTasks: [] })
+  try {
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) perf.longTasks.push([e.startTime, e.duration])
+    }).observe({ type: 'longtask', buffered: true })
+  } catch {}
+})()`
+
+type ReadyCheck = () => boolean
+
+/** the document's last line is in the Docs editor */
+const docsEndInEditor = new Function(
+  `const pm = document.querySelector('.ProseMirror')
+   if (!pm) return false
+   const tail = Array.from(pm.children).slice(-8)
+   return tail.some((el) => (el.textContent || '').includes(${JSON.stringify(END_MARKER)}))`,
+) as ReadyCheck
+
+const selectorReady = (selector: string) =>
+  new Function(`return !!document.querySelector(${JSON.stringify(selector)})`) as ReadyCheck
+
+/** waits for `ready`, then for the page to settle; times are from navigation start */
+async function measure(page: Page, ready: ReadyCheck, timeoutMs: number): Promise<Measured> {
+  const deadline = Date.now() + timeoutMs
+  let readyMs: number | null = null
+  for (;;) {
+    const s = await page.evaluate(
+      ([check]) => {
+        const perf = (window as unknown as { __perf?: { longTasks: [number, number][] } }).__perf
+        const tasks = perf?.longTasks ?? []
+        let lastEnd = 0
+        let maxFreeze = 0
+        for (const [start, duration] of tasks) {
+          lastEnd = Math.max(lastEnd, start + duration)
+          maxFreeze = Math.max(maxFreeze, duration)
+        }
+        return {
+          now: performance.now(),
+          ready: (() => {
+            // a check that throws (the document not in yet) is not ready
+            try {
+              return (new Function(`return (${check})()`) as () => boolean)()
+            } catch {
+              return false
+            }
+          })(),
+          lastEnd,
+          maxFreeze,
+          count: tasks.length,
+        }
+      },
+      [ready.toString()],
+    )
+    if (s.ready && readyMs === null) readyMs = s.now
+    if (readyMs !== null && s.now - s.lastEnd >= QUIET_MS) {
+      return {
+        readyMs: Math.round(readyMs),
+        quietMs: Math.round(Math.max(readyMs, s.lastEnd)),
+        maxFreezeMs: Math.round(s.maxFreeze),
+        longTasks: s.count,
+      }
+    }
+    if (Date.now() > deadline) {
+      throw new Error(
+        readyMs === null
+          ? `not ready after ${timeoutMs} ms`
+          : `still busy ${timeoutMs} ms in (ready at ${Math.round(readyMs)} ms)`,
+      )
+    }
+    await page.waitForTimeout(250)
+  }
+}
+
+function record(name: string, measured: Measured & { extra?: Record<string, number> }): void {
+  mkdirSync(ARTIFACTS_DIR, { recursive: true })
+  let all: Record<string, unknown> = {}
+  try {
+    all = JSON.parse(readFileSync(RESULTS, 'utf8')) as Record<string, unknown>
+  } catch {
+    /* first result of the run */
+  }
+  all[name] = measured
+  writeFileSync(RESULTS, JSON.stringify(all, null, 2) + '\n')
+  console.log(`perf ${name}: ${JSON.stringify(measured)}`)
+}
+
+function expectWithin(measured: Measured, budget: Budget): void {
+  expect.soft(measured.readyMs, 'readyMs').toBeLessThanOrEqual(budget.readyMs * SCALE)
+  expect.soft(measured.quietMs, 'quietMs').toBeLessThanOrEqual(budget.quietMs * SCALE)
+  expect.soft(measured.maxFreezeMs, 'maxFreezeMs').toBeLessThanOrEqual(budget.maxFreezeMs * SCALE)
+}
+
+function fixtureFile(name: string, bytes: Buffer): string {
+  const path = join(mkdtempSync(join(tmpdir(), 'genoffice-perf-')), name)
+  writeFileSync(path, bytes)
+  return path
+}
+
+/** noisy photos as real JPEGs, encoded by the browser's own encoder */
+async function makePhotos(browser: Browser, count: number): Promise<Jpeg[]> {
+  const page = await browser.newPage()
+  try {
+    const encoded = await page.evaluate(async (n) => {
+      const out: { b64: string; width: number; height: number }[] = []
+      let seed = 1
+      const random = () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0
+        return seed / 2 ** 32
+      }
+      for (let i = 0; i < n; i++) {
+        const width = 1600
+        const height = 1100
+        const canvas = document.createElement('canvas')
+        canvas.width = width
+        canvas.height = height
+        const ctx = canvas.getContext('2d')!
+        // blotches over grain: compresses like a photo, not like a flat fill
+        for (let k = 0; k < 400; k++) {
+          ctx.fillStyle = `rgb(${random() * 255},${random() * 255},${random() * 255})`
+          ctx.beginPath()
+          ctx.arc(random() * width, random() * height, 20 + random() * 160, 0, Math.PI * 2)
+          ctx.fill()
+        }
+        const img = ctx.getImageData(0, 0, width, height)
+        for (let p = 0; p < img.data.length; p += 4) {
+          const g = (random() - 0.5) * 60
+          img.data[p] += g
+          img.data[p + 1] += g
+          img.data[p + 2] += g
+        }
+        ctx.putImageData(img, 0, 0)
+        const url = canvas.toDataURL('image/jpeg', 0.9)
+        out.push({ b64: url.slice(url.indexOf(',') + 1), width, height })
+      }
+      return out
+    }, count)
+    return encoded.map((e) => ({
+      bytes: new Uint8Array(Buffer.from(e.b64, 'base64')),
+      width: e.width,
+      height: e.height,
+    }))
+  } finally {
+    await page.close()
+  }
+}
+
+async function openAndMeasure(
+  file: string,
+  ready: ReadyCheck,
+  timeoutMs: number,
+): Promise<{ launched: LaunchedApp; measured: Measured }> {
+  const launched = await launchShell({ openFile: file, initScript: PROBE })
+  const measured = await measure(launched.page, ready, timeoutMs)
+  return { launched, measured }
+}
+
+test.describe.configure({ mode: 'serial' })
+
+test('a 600-page text PDF opens in Word', async () => {
+  test.setTimeout(600_000)
+  const file = fixtureFile('long-text.pdf', longTextPdf(600))
+  const { launched, measured } = await openAndMeasure(file, docsEndInEditor, 540_000)
+  try {
+    record('pdf-600-pages', measured)
+    expectWithin(measured, { readyMs: 120_000, quietMs: 250_000, maxFreezeMs: 25_000 })
+  } finally {
+    await closeAndSaveVideo(launched)
+  }
+})
+
+test('a 15 MB PDF of photos opens in Word', async ({ browser }) => {
+  test.setTimeout(300_000)
+  const photos = await makePhotos(browser, 12)
+  const pdf = photoPdf(photos, 6)
+  const file = fixtureFile('photos.pdf', pdf)
+  const { launched, measured } = await openAndMeasure(file, docsEndInEditor, 240_000)
+  try {
+    record('pdf-photos', { ...measured, extra: { pdfMB: Math.round(pdf.length / 1e5) / 10 } })
+    expectWithin(measured, { readyMs: 20_000, quietMs: 30_000, maxFreezeMs: 5_000 })
+  } finally {
+    await closeAndSaveVideo(launched)
+  }
+})
+
+test('a 600-page Word document opens', async () => {
+  test.setTimeout(600_000)
+  const file = fixtureFile('long.docx', await longDocx(4200))
+  const { launched, measured } = await openAndMeasure(file, docsEndInEditor, 540_000)
+  try {
+    record('docx-600-pages', measured)
+    expectWithin(measured, { readyMs: 20_000, quietMs: 30_000, maxFreezeMs: 5_000 })
+  } finally {
+    await closeAndSaveVideo(launched)
+  }
+})
+
+/** the last running average of formulaXlsx(rows), with A1 set to `a1` */
+const lastAverage = (rows: number, a1 = 1) => ((rows * (rows + 1)) / 2 + 5 * rows + (a1 - 1)) / rows
+
+/** a check that the workbook's last G holds `value` (the Univer facade the debug hooks expose) */
+const lastGIs = (rows: number, value: number) =>
+  new Function(
+    `const api = window.__genofficeDebug && window.__genofficeDebug.univerAPI
+     const sheet = api && api.getActiveWorkbook() && api.getActiveWorkbook().getActiveSheet()
+     const cell = sheet && sheet.getRange('G${rows}').getCellData()
+     // a computed value can arrive as its displayed text ("3505.501")
+     return !!cell && Math.abs(Number(cell.v) - ${value}) < 1e-3`,
+  ) as ReadyCheck
+
+test('a workbook of 42,000 formulas opens and recalculates in Excel', async () => {
+  test.setTimeout(300_000)
+  // 49,000 stored cells: just under the size Excel loads whole and calculates
+  // in the page (FORMULA_MODE_MAX_CELLS); bigger books stream their cells
+  const rows = 7_000
+  const file = fixtureFile('formulas.xlsx', await formulaXlsx(rows))
+  const launched = await launchShell({
+    openFile: file,
+    initScript: PROBE,
+    env: { GENOFFICE_DEBUG_HOOKS: '1' },
+  })
+  try {
+    const { page } = launched
+    // open: the workbook's values are in
+    const opened = await measure(page, lastGIs(rows, lastAverage(rows)), 240_000)
+    record('xlsx-formulas-open', opened)
+    expectWithin(opened, { readyMs: 15_000, quietMs: 90_000, maxFreezeMs: 15_000 })
+
+    // an edit at the top recalculates every running average (the last one moves by 1)
+    const { from, at } = await page.evaluate(() => {
+      const w = window as unknown as {
+        __perf: { longTasks: unknown[] }
+        __genofficeDebug: {
+          univerAPI: {
+            getActiveWorkbook(): {
+              getActiveSheet(): { getRange(a1: string): { setValue(v: number): void } }
+            }
+          }
+        }
+      }
+      const from = w.__perf.longTasks.length
+      const at = performance.now()
+      w.__genofficeDebug.univerAPI
+        .getActiveWorkbook()
+        .getActiveSheet()
+        .getRange('A1')
+        .setValue(7001)
+      return { from, at }
+    })
+    const edited = await measure(page, lastGIs(rows, lastAverage(rows, 7001)), 120_000)
+    const maxFreezeMs = await page.evaluate(
+      (from) =>
+        (window as unknown as { __perf: { longTasks: [number, number][] } }).__perf.longTasks
+          .slice(from)
+          .reduce((max, [, duration]) => Math.max(max, duration), 0),
+      from,
+    )
+    const recalc = {
+      readyMs: Math.round(edited.readyMs - at),
+      quietMs: Math.round(edited.quietMs - at),
+      maxFreezeMs: Math.round(maxFreezeMs),
+      longTasks: edited.longTasks,
+    }
+    record('xlsx-formulas-edit', recalc)
+    expect.soft(recalc.readyMs, 'edit readyMs').toBeLessThanOrEqual(70_000 * SCALE)
+    expect.soft(recalc.maxFreezeMs, 'edit maxFreezeMs').toBeLessThanOrEqual(12_000 * SCALE)
+  } finally {
+    await closeAndSaveVideo(launched)
+  }
+})
+
+for (const [app, selector, budget] of [
+  ['docs', '.ProseMirror', 8_000],
+  ['sheets', 'canvas', 12_000],
+  ['slides', 'canvas', 10_000],
+] as const) {
+  test(`the ${app} editor starts`, async () => {
+    const launched = await launchShell({ app, initScript: PROBE })
+    try {
+      const measured = await measure(launched.page, selectorReady(selector), 60_000)
+      record(`start-${app}`, measured)
+      expect.soft(measured.readyMs, 'readyMs').toBeLessThanOrEqual(budget * SCALE)
+    } finally {
+      await closeAndSaveVideo(launched)
+    }
+  })
+}

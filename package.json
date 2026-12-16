@@ -20,6 +20,7 @@
     "dev:docs": "npm run dev -w @genoffice/docs",
     "dev:sheets": "npm run dev -w @genoffice/sheets",
     "dev:slides": "npm run dev -w @genoffice/slides",
+    "test:perf": "playwright test -c e2e/playwright.config.ts perf-budgets --trace off --workers=1",
     "desktop": "npm run start -w @genoffice/desktop",
     "dist:desktop": "npm run dist -w @genoffice/desktop",
     "build:core-wasm": "node packages/core-wasm/scripts/build.mjs",
