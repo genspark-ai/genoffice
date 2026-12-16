@@ -784,9 +784,9 @@ export function createViewportSurface(
 
   let pressedRange: { selection: TextSelection; x: number; y: number } | undefined
 
-  // A completed text click must reach the owner before the preceding drag's
-  // deferred DOM selection sync can restore its old range in Chromium.
-  const collapseClickedText: NonNullable<EditorProps['handleClickOn']> = (
+  // Commit a completed text click before a page publication can restore the
+  // owner's old selection while Chromium's selectionchange is still pending.
+  const commitClickedText: NonNullable<EditorProps['handleClickOn']> = (
     local,
     hit,
     node,
@@ -798,7 +798,6 @@ export function createViewportSurface(
       !direct ||
       !(node.isText || node.isTextblock) ||
       !(local.state.selection instanceof TextSelection) ||
-      local.state.selection.empty ||
       !local.editable ||
       local.composing ||
       sourceCompositionKey.getState(options.readSource().state) ||
@@ -811,6 +810,7 @@ export function createViewportSurface(
       return false
     const native = local.dom.ownerDocument.getSelection()
     if (!native?.focusNode || !local.dom.contains(native.focusNode)) return false
+    const collapsingRange = !local.state.selection.empty
     let pos = local.posAtDOM(native.focusNode, native.focusOffset)
     if (!native.isCollapsed) {
       // A drag of just a few pixels can already select one character. Keep that
@@ -830,13 +830,19 @@ export function createViewportSurface(
       if (moved && hit >= press.selection.from && hit <= press.selection.to) return false
       pos = hit
     }
-    if (!local.state.doc.resolve(pos).parent.inlineContent) return false
+    const position = local.state.doc.resolve(pos)
+    if (!position.parent.inlineContent) return false
+    if (
+      !collapsingRange &&
+      (local.state.selection.head === pos || !position.sameParent(local.state.doc.resolve(hit)))
+    )
+      return false
     local.dispatch(
       local.state.tr
         .setSelection(TextSelection.create(local.state.doc, pos))
         .setMeta('pointer', true),
     )
-    return true
+    return collapsingRange
   }
 
   const adoptParkedCaret = (local: EditorView, event: MouseEvent): boolean => {
@@ -1356,7 +1362,7 @@ export function createViewportSurface(
         const queue = aiQueueAnchorsKey.get(owner.state)
         return queue?.props.handleClick?.call(queue, owner.view, position, event) ?? false
       },
-      handleClickOn: collapseClickedText,
+      handleClickOn: commitClickedText,
       handleDOMEvents: {
         ...(beforePaste ? { paste: beforePaste } : {}),
         focus: ownerFocusEvent('focus'),

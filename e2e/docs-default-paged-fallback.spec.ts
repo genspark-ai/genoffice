@@ -20,6 +20,7 @@ type DocsWindow = Window & {
   __failOpeningParse(): void
   __docsParseStats: { inline: number; worker: number }
   __openingParseComplete: boolean
+  __openingCaretOnClick?: { text: string; offset: number }
   __openingSaveComplete?: boolean
   __openingSaveResult?: unknown
 }
@@ -55,7 +56,19 @@ for (const mode of ['resume', 'worker failure', 'retry failure'] as const) {
         const range = document.createRange()
         range.selectNodeContents(el)
         const last = [...range.getClientRects()].filter((rect) => rect.width > 0).at(-1)!
-        return { x: last.right - 0.25, y: (last.top + last.bottom) / 2 }
+        document.addEventListener(
+          'click',
+          () => {
+            const host = window as DocsWindow
+            const { $head } = host.__aidocs.editor.state.selection
+            host.__openingCaretOnClick = {
+              text: $head.parent.textContent,
+              offset: $head.parentOffset,
+            }
+          },
+          { once: true, capture: true },
+        )
+        return { x: last.right - 0.25, y: (last.top + last.bottom) / 2, text: el.textContent! }
       })
       await page.mouse.click(point.x, point.y)
       const caret = () =>
@@ -63,7 +76,10 @@ for (const mode of ['resume', 'worker failure', 'retry failure'] as const) {
           const { $head } = (window as DocsWindow).__aidocs.editor.state.selection
           return { text: $head.parent.textContent, offset: $head.parentOffset }
         })
-      await expect.poll(async () => (await caret()).text).toContain('FVP1-EDIT-START')
+      expect(await page.evaluate(() => (window as DocsWindow).__openingCaretOnClick)).toEqual({
+        text: point.text,
+        offset: point.text.length,
+      })
       expect(await page.evaluate(() => (window as DocsWindow).__openingParseComplete)).toBe(false)
       expect(
         await page.evaluate(() => (window as DocsWindow).__aidocs.editor.state.doc.textContent),
