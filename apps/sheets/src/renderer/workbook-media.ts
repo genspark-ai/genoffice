@@ -5,8 +5,6 @@
  */
 import { useEffect, useState } from 'react'
 
-import { isMetafileMime, metafileToDataUrl } from '@genoffice/docx-engine/metafile'
-
 function base64ToBytes(base64: string): Uint8Array {
   const binary = atob(base64)
   const bytes = new Uint8Array(binary.length)
@@ -20,6 +18,8 @@ export async function workbookMediaDataUrl(media: {
   readonly mediaType: string
   readonly base64: string
 }): Promise<string | null> {
+  // the metafile renderer loads with the first picture, not at startup
+  const { isMetafileMime, metafileToDataUrl } = await import('@genoffice/docx-engine/metafile')
   if (isMetafileMime(media.mediaType)) {
     return metafileToDataUrl(base64ToBytes(media.base64), media.mediaType)
   }

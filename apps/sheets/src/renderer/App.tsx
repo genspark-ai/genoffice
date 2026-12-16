@@ -58,7 +58,16 @@ import {
 import { isNumericIdentifierText } from './cell-warning'
 import { consumePendingUndoCarry } from './undo-carry'
 import { createSaveGate, shouldRunSaveTick } from './save-scheduler'
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { useAutoSavePref, ImageViewer } from '@genoffice/ui'
 
 import {
@@ -507,7 +516,6 @@ import { ChangeWorkbookPasswordDialog } from './ChangeWorkbookPasswordDialog'
 import { ToastHost } from './toast'
 import { showToast } from './toast-bus'
 import { AdvancedFilterDialog, type AdvancedFilterColumn } from './AdvancedFilterDialog'
-import { EquationDialog } from './EquationDialog'
 import { IconsDialog } from './IconsDialog'
 import { RecommendedChartsDialog } from './RecommendedChartsDialog'
 import { installPictureTransfer } from './picture-paste'
@@ -553,6 +561,11 @@ import {
 } from './WorkbookVisuals'
 import { ChartFormatPane, SelectDataDialog } from './ChartPanels'
 import { handleSheetsControl, type ControlRequest } from './control'
+
+/// LaTeX/OMML conversion is only needed once the dialog opens
+const EquationDialog = lazy(() =>
+  import('./EquationDialog').then((module) => ({ default: module.EquationDialog })),
+)
 
 // Source sheet id of an in-flight copy-sheet command; the next insert-sheet
 // mutation is that copy and must journal as a duplicate, not a blank add.
@@ -5197,12 +5210,14 @@ export function App({
         />
       )}
       {equationDialogOpen && (
-        <EquationDialog
-          onInsert={(dataUrl, width, height) =>
-            handleInsertEquationImpl(visualContext(), dataUrl, width, height)
-          }
-          onClose={() => setEquationDialogOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <EquationDialog
+            onInsert={(dataUrl, width, height) =>
+              handleInsertEquationImpl(visualContext(), dataUrl, width, height)
+            }
+            onClose={() => setEquationDialogOpen(false)}
+          />
+        </Suspense>
       )}
       {recommendedCharts !== null && (
         <RecommendedChartsDialog
