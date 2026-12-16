@@ -2389,8 +2389,8 @@ function RibbonInner({
       label: pdfLabels.parent,
       enabled: hasDoc,
       items: [
-        { type: 'command', id: 'previewPdf', command: 'previewPdf' },
-        { type: 'command', id: 'exportPdf', command: 'exportPdf' },
+        { type: 'command', id: 'previewPdf', command: 'previewPdf', label: pdfLabels.preview },
+        { type: 'command', id: 'exportPdf', command: 'exportPdf', label: pdfLabels.convert },
       ],
     },
     { type: 'command', id: 'exportHtml', command: 'exportHtml' },
@@ -2398,14 +2398,14 @@ function RibbonInner({
     { type: 'command', id: 'exportImages', command: 'exportImages' },
   ]
   const outputCommandLabel = (command: DocsFileMenuCommand) => {
-    if (command === 'previewPdf') return pdfLabels.preview
-    if (command === 'exportPdf') return pdfLabels.convert
+    if (command === 'previewPdf') return `PDF · ${pdfLabels.preview}`
     return t(
       {
         new: 'appNew',
         open: 'ribbonOpen',
         save: 'ribbonSave',
         saveAs: 'ribbonSaveAs',
+        exportPdf: 'ribbonConvertPdf',
         exportHtml: 'ribbonConvertHtml',
         exportMarkdown: 'ribbonConvertMarkdown',
         exportImages: 'ribbonConvertImages',
