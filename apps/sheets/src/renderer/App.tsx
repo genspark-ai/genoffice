@@ -107,6 +107,7 @@ import {
   CellValueType,
   getNumfmtParseValueFilter,
   BooleanNumber,
+  ICommandService,
   InterceptorEffectEnum,
   isRealNum,
   IUndoRedoService,
@@ -1152,6 +1153,10 @@ export function App({
     return commitActiveCellEditor(editor).catch(() => false)
   }, [])
   const refreshSelectionFormatRef = useRef<() => void>(() => {})
+  /// Every zoom entry point (Ctrl+wheel, the status-bar slider, the +/- buttons)
+  /// goes through the one function the grid installs, so all of them keep
+  /// working while a cell is being edited.
+  const applyZoomRef = useRef<(zoom: number) => void>(() => {})
   const chartEditRef = useRef<(chartPath: string, edit: ChartEditData) => void>(() => {})
   const chartVectorRef = useRef<(chartPath: string, range: string) => Promise<ChartVectorRead>>(
     () => Promise.reject(new Error('Workbook not ready.')),
@@ -2429,6 +2434,27 @@ export function App({
     // Univer places the open cell editor once; keep it on its cell while the
     // grid scrolls (the bridge refresh is a no-op when no editor is open)
     const editorScrollFollow = installEditorScrollFollow(runtime)
+    /// Zoom with a cell editor open. `worksheet.zoom()` runs
+    /// SetZoomRatioCommand, whose handler returns false while the editor is
+    /// visible (Excel zooms anyway); the operation it delegates to is the same
+    /// call without that guard, so every entry point uses it to stay one path.
+    /// Two things the command did for us have to be done here: the facade's
+    /// SheetZoomChanged event only fires for the command, and the editor
+    /// overlay sits wherever Univer last placed it — on open, or on the last
+    /// scroll — so it is re-placed on the next frame.
+    const applyZoom = (zoom: number): void => {
+      const workbook = runtime.univerAPI.getActiveWorkbook()
+      const sheet = workbook?.getActiveSheet()
+      if (!workbook || !sheet) return
+      void runtime.univer.__getInjector().get(ICommandService).executeCommand(SET_ZOOM_OPERATION, {
+        unitId: workbook.getId(),
+        subUnitId: sheet.getSheetId(),
+        zoomRatio: zoom,
+      })
+      setZoomPercent(Math.round(zoom * 100))
+      editorScrollFollow.refresh()
+    }
+    applyZoomRef.current = applyZoom
     // Excel's Ready / Enter / Edit indicator in the status bar
     const cellModeDispose = installCellModeWatch(runtime, setCellMode)
     // Load-time wrap-row measures queue until Univer's auto-height
@@ -4057,9 +4083,7 @@ export function App({
       ? installWheelZoomSteps(gridHost, {
           isCellEditing: () => editingCellRef.current,
           getZoom: () => runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()?.getZoom(),
-          setZoom: (zoom) => {
-            runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()?.zoom(zoom)
-          },
+          setZoom: applyZoom,
         })
       : () => undefined
     let selectionAskRaf: number | null = null
@@ -4934,6 +4958,7 @@ export function App({
       chartEditRef,
       shapeEditRef,
       refreshSelectionFormatRef,
+      applyZoom: (zoom) => applyZoomRef.current(zoom),
       selectedVisual,
       selectedChart,
       setMessage,
