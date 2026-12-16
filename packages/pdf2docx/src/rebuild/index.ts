@@ -476,6 +476,27 @@ function blockFormat(block: TextBlock, heightScale = 1): ParaFormat {
   return format
 }
 
+/** a flow paragraph this close to the column's text edge stays flush (glyph side bearings) */
+const FLOW_INDENT_MIN_PT = 2
+
+/**
+ * Left indent (pt) of a flow text block: how far its left edge sits past the
+ * column's text edge. The page margin hugs the leftmost content of the whole
+ * document (a photo, a cover band), so text set further in — a cover's byline,
+ * a block quote — would otherwise land flush on that margin. Left-aligned and
+ * justified LTR paragraphs only (centred and right-aligned ones place
+ * themselves); list items take their numbering level's indent and bordered
+ * blocks their decor's. The indent never squeezes the paragraph narrower than
+ * its measured width.
+ */
+function flowTextIndentPt(block: TextBlock, colBasePt: number, colWidthPt: number): number {
+  if (block.dir === 'rtl' || block.list || block.border || block.tocEntry) return 0
+  if (block.align !== 'left' && block.align !== 'justify') return 0
+  const indentPt = block.box.x0 - colBasePt
+  if (indentPt < FLOW_INDENT_MIN_PT) return 0
+  return Math.min(indentPt, Math.max(0, colWidthPt - rectWidth(block.box)))
+}
+
 // ── list numbering (P4) ──
 
 /** bullet numbering definition shipped by docx-engine's blank template */
@@ -554,9 +575,11 @@ function textBlockToSave(
   pageIndex: number,
   numbering: ListNumbering,
   heightScale = 1,
+  indentLeftPt = 0,
 ): SaveBlock {
   const format = blockFormat(block, heightScale)
   if (pageBreakBefore) format.pageBreakBefore = true
+  if (indentLeftPt > 0) format.indentLeft = Math.round(indentLeftPt * PT_TO_TWIPS)
   // before_space chain (P3): analyze-computed inter-block spacing plus the
   // page-top leading, already clamped to the page's vertical budget (P8) by
   // the assembly loop
@@ -1564,19 +1587,22 @@ function cardToSave(
     return { runs, format }
   })
   // page anchor at the plate's MEASURED coordinates (like the behindDoc panel
-  // it replaces — the plate's position is gold), wrap topAndBottom so the
-  // flow can never run through the band. The flow around it still pays the
-  // plate's height via the caller's budget bookkeeping, so a reflow above
-  // shifts the neighbors, never the card.
+  // it replaces — the plate's position is gold), no wrap: the holder
+  // paragraph itself is as tall as the plate, so the flow pays the plate's
+  // height (the caller's budget bookkeeping) without the box excluding text.
+  // A topAndBottom band did the same only in Word: LibreOffice pushed the
+  // next card's holder onto a new page, and the editor lays a narrow
+  // page-anchored band in the flow at its holder, far from its position.
+  const heightPt = rectHeight(card.box) * heightScale
   return {
     kind: 'xml',
     xml: buildAnchoredTextboxParagraphXml({
       anchor: 'page',
-      wrap: 'topAndBottom',
+      wrap: 'none',
       xEmu: Math.round(card.box.x0 * EMU_PER_PT),
       yEmu: Math.round((page.heightPt - card.box.y1) * EMU_PER_PT),
       widthEmu: Math.round(rectWidth(card.box) * EMU_PER_PT),
-      heightEmu: Math.round(rectHeight(card.box) * heightScale * EMU_PER_PT),
+      heightEmu: Math.round(heightPt * EMU_PER_PT),
       fillHex: card.color,
       insetsEmu: {
         l: Math.round(insLPt * EMU_PER_PT),
@@ -1594,7 +1620,7 @@ function cardToSave(
       zOrder: CARD_Z_BASE + cardId,
       id: CARD_DOCPR_BASE + page.index * 8 + cardId,
       paragraphs,
-      holderLineTwips: TIGHT_LINE_TWIPS,
+      holderLineTwips: Math.max(TIGHT_LINE_TWIPS, Math.round(heightPt * PT_TO_TWIPS)),
       ...(spacingBeforePt > 0
         ? { holderSpacingBeforeTwips: Math.round(spacingBeforePt * PT_TO_TWIPS) }
         : {}),
@@ -2338,20 +2364,17 @@ export function pagesToSaveBlocks(
           const colBasePt = section.columns.length > 1 && ci > 0 ? column.box.x0 : geo.marginLeftPt
           if (block.kind === 'text') {
             const leader = leaderStyleOf(block)
+            const colWidthPt = columnWidthsPt(section, geo)[ci] ?? geo.contentWidthPt
+            const indentPt = leader === null ? flowTextIndentPt(block, colBasePt, colWidthPt) : 0
             // width preflight (P21 A): flow paragraphs get the output column's
             // width — leaders end on a measured tab, TOC entries on a leader tab
             if (!block.tocEntry && leader === null) {
               // verse stacks (P22 E): every break is author-pinned, so a line
               // that re-wraps drops its tail (often a lone em-dash) onto its
               // own row — no wrap slack for them
-              preflightFitBlock(
-                block,
-                columnWidthsPt(section, geo)[ci] ?? geo.contentWidthPt,
-                undefined,
-                {
-                  strict: block.lines.some((l) => l.hardBreakBefore),
-                },
-              )
+              preflightFitBlock(block, colWidthPt - indentPt, undefined, {
+                strict: block.lines.some((l) => l.hardBreakBefore),
+              })
             }
             blocks.push(
               block.tocEntry
@@ -2372,6 +2395,7 @@ export function pagesToSaveBlocks(
                       page.index,
                       numbering,
                       heightScale,
+                      indentPt,
                     ),
             )
             lastWasTable = false

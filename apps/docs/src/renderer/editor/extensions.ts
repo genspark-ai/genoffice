@@ -31,6 +31,7 @@ import {
 import { encloseMarkClass, eqLayoutText } from './eq-layout'
 import { StreamingTailGuardExtension } from './streaming-tail-guard'
 import { SectionEditGuardExtension } from './section-edit-guard'
+import { PaintedPagesExtension } from './painted-pages'
 import { PermRegionsExtension } from './perm-regions'
 import { wrapGroupCss, type WrapPicture } from './wrap-group'
 import { linkMarkPairing } from './link-mark-pairing'
@@ -8475,6 +8476,7 @@ const declaredExtensions = [
   PromptFocusExtension,
   SectionEditGuardExtension,
   PermRegionsExtension,
+  PaintedPagesExtension,
   ScriptFonts,
   DocDocument,
   DocText,

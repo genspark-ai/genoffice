@@ -83,8 +83,10 @@ export const GRID_RIGHT_INDENT_RULE = `.doc-page > :is(${BODY_PARAS}):not([style
 const SHY_ON = '--doc-shy:"\\AD"'
 const SHY_OFF = '--doc-shy:none'
 
-/** appended to every dark-twin subject: filled text boxes keep their authored colors */
-const DARK_TWIN_SUBJECT = ':where(:not(.doc-textbox-filled *))'
+/** appended to every dark-twin subject: filled text boxes and pages painted by
+ * their own picture (editor/painted-pages.ts) keep their authored colors */
+const DARK_TWIN_SUBJECT =
+  ':where(:not(.doc-textbox-filled *, .doc-painted-page, .doc-painted-page *))'
 
 // Word suppresses HTML auto space-before on the document's first paragraph
 // (prod_021: a 14pt lead Word does not render pushed a line per page and left
@@ -663,7 +665,9 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
       darkTwin('.doc-page', [`color:${darkPageColor(color)}`])
       // the box would otherwise inherit the remapped default from .doc-page
       // (styles.css re-sets the paper ink the same way when there is none)
-      darkRules.push(`.page-dark .doc-textbox-filled { color:#${color} }`)
+      darkRules.push(
+        `.page-dark .doc-textbox-filled, .page-dark .doc-painted-page { color:#${color} }`,
+      )
     }
     if (normal?.bold ?? dd?.bold) decls.push('font-weight:600')
     if (normal?.italic ?? dd?.italic) decls.push('font-style:italic')

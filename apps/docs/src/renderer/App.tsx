@@ -849,6 +849,7 @@ import {
   resolvedCommentsPluginKey,
   revisionDisplayState,
 } from './editor/extensions'
+import { setPaintedPageSizes } from './editor/painted-pages'
 import { setPermRegionsEnabled } from './editor/perm-regions'
 import { resolveDarkPage, writeDarkPagePref } from './dark-page-pref'
 import { useDocThemeIsDark, useUiThemeIsDark } from './ui-theme'
@@ -2832,6 +2833,19 @@ export function App() {
   }, [trackChangesForced, trackChanges])
 
   useEffect(() => (editor ? onEditableChange(editor, forceRender) : undefined), [editor])
+
+  // the dark page leaves a page painted by its own picture as authored
+  // (editor/painted-pages.ts): which pictures cover a page depends on its size
+  useEffect(() => {
+    if (!editor) return
+    setPaintedPageSizes(
+      editor,
+      sections.map((s) => {
+        const box = sectionPageBox(s.settings)
+        return { width: box.width, height: box.height }
+      }),
+    )
+  }, [editor, sections])
 
   // Read Mode / Protect Document: the document becomes read-only; Esc leaves Read Mode.
   // A phased open stays editable (the append boundary is guarded by

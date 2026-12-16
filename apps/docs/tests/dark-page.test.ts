@@ -176,9 +176,10 @@ describe('docStyleCss dark twins', () => {
       '.doc-page [data-style="Heading1"] { color:#2f5496;background-color:#f2f2f2;--pbdr-fill:#f2f2f2 }',
     )
     expect(css).toContain('color:#333333')
-    // twins; every subject skips filled text boxes (light islands) with a
-    // zero-specificity :where() so the twin still beats exactly its authored rule
-    const island = ':where(:not(.doc-textbox-filled *))'
+    // twins; every subject skips filled text boxes and painted pages (light
+    // islands) with a zero-specificity :where() so the twin still beats
+    // exactly its authored rule
+    const island = ':where(:not(.doc-textbox-filled *, .doc-painted-page, .doc-painted-page *))'
     const dark = css.slice(css.indexOf('@media screen {'))
     expect(dark).toContain(`.page-dark .doc-page${island} { color:${darkPageColor('333333')} }`)
     expect(dark).toContain(
@@ -196,7 +197,9 @@ describe('docStyleCss dark twins', () => {
     )
     // a filled box would inherit the remapped document default from .doc-page:
     // the island re-sets the authored one
-    expect(dark).toContain('.page-dark .doc-textbox-filled { color:#333333 }')
+    expect(dark).toContain(
+      '.page-dark .doc-textbox-filled, .page-dark .doc-painted-page { color:#333333 }',
+    )
     // non-color declarations never leak into the twins
     expect(dark).not.toContain('font-weight')
     expect(css.split('@media screen {').length).toBe(2)
@@ -227,7 +230,10 @@ describe('docStyleCss dark twins', () => {
 })
 
 describe('styles.css dark page block', () => {
-  const light = ruleDecls(STYLES_CSS, /:root,\s*\.page-dark \.doc-textbox-filled/)
+  const light = ruleDecls(
+    STYLES_CSS,
+    /:root,\s*\.page-dark \.doc-textbox-filled,\s*\.page-dark \.doc-painted-page/,
+  )
   const dark = ruleDecls(STYLES_CSS, /@media screen \{\s*\.page-dark/)
 
   it('keeps every dark paper constant equal to darkPageColor() of its light value', () => {
@@ -240,19 +246,28 @@ describe('styles.css dark page block', () => {
     expect(dark.get('--docs-paper')).toBe(DARK_PAPER_HEX)
   })
 
-  it('filled text boxes re-enter the light constants and skip every twin rule', () => {
+  it('filled text boxes and painted pages re-enter the light constants and skip every twin rule', () => {
     // the light rule doubles as the island: same declarations, no second copy
     expect(light.get('--docs-paper-ink')).toBe('#000')
+    // selectors as one line each: prettier wraps the long island exclusions
     const block = STYLES_CSS.slice(STYLES_CSS.indexOf('@media screen {\n  .page-dark {'))
-    expect(block).toMatch(/\.page-dark \.doc-textbox-filled \{\s*color: var\(--docs-paper-ink\);/)
+      .replace(/\s+/g, ' ')
+      .replace(/\( /g, '(')
+      .replace(/ \)/g, ')')
+    expect(block).toMatch(
+      /\.page-dark \.doc-textbox-filled,\s*\.page-dark \.doc-painted-page \{\s*color: var\(--docs-paper-ink\);/,
+    )
     for (const twin of ['--dk-c', '--dk-bg', '--dk-b-t', '--dk-b-r', '--dk-b-b', '--dk-b-l']) {
       expect(block).toContain(
-        `[style*='${twin}:']:where(:not(.doc-textbox-filled, .doc-textbox-filled *))`,
+        `[style*='${twin}:']:where(:not(.doc-textbox-filled, .doc-textbox-filled *, .doc-painted-page, .doc-painted-page *))`,
       )
     }
     // table-level border twins: every subject carries the exclusion
-    const tb = block.match(/\.page-dark \.doc-table [^{,]+/g) ?? []
+    const tb = block.match(/\.page-dark \.doc-table (?:[^{,(]|\([^)]*\))+/g) ?? []
     expect(tb.length).toBeGreaterThanOrEqual(10)
-    for (const sel of tb) expect(sel.trim()).toMatch(/:where\(:not\(\.doc-textbox-filled \*\)\)$/)
+    for (const sel of tb)
+      expect(sel.trim()).toMatch(
+        /:where\(:not\(\.doc-textbox-filled \*, \.doc-painted-page, \.doc-painted-page \*\)\)$/,
+      )
   })
 })

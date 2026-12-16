@@ -101,7 +101,8 @@
  * with the box fill, not the paper, so everything inside it keeps the light
  * values (the box is a light island; see the .page-dark block). */
 :root,
-.page-dark .doc-textbox-filled {
+.page-dark .doc-textbox-filled,
+.page-dark .doc-painted-page {
   --ai-highlight: #fff3c4;
   --ai-highlight-border: #f2b900;
   --docs-paper: #ffffff;
@@ -6094,94 +6095,154 @@ th[data-rev-fmt] {
      constants rule near the top of the file gives them the light paper values
      back; this re-sets the page ink they would otherwise inherit from
      .doc-page (docStyleCss re-sets a document default color the same way),
-     and every twin rule below skips them. */
-  .page-dark .doc-textbox-filled {
+     and every twin rule below skips them. A page painted by its own picture
+     (a PDF page's background, a cover: editor/painted-pages.ts) is an island
+     the same way: its text contrasts with that picture. */
+  .page-dark .doc-textbox-filled,
+  .page-dark .doc-painted-page {
     color: var(--docs-paper-ink);
   }
 
   /* dark shading is remapped light on the dark page, so its auto ink goes paper-dark */
-  .page-dark [data-ink='light']:where(:not(.doc-textbox-filled *)) {
+  .page-dark
+    [data-ink='light']:where(:not(.doc-textbox-filled *, .doc-painted-page, .doc-painted-page *)) {
     --docs-paper-ink: var(--docs-paper);
   }
 
-  .page-dark [data-ink='light'] [data-ink='dark']:where(:not(.doc-textbox-filled *)) {
+  .page-dark
+    [data-ink='light']
+    [data-ink='dark']:where(:not(.doc-textbox-filled *, .doc-painted-page, .doc-painted-page *)) {
     --docs-paper-ink: #ffffff;
   }
 
   /* Inline twins. !important is what beats the authored inline declaration;
      :where() keeps the specificity at the bare attribute selector so any later
      paper rule still wins over these. */
-  :where(.page-dark) [style*='--dk-c:']:where(:not(.doc-textbox-filled, .doc-textbox-filled *)) {
+  :where(.page-dark)
+    [style*='--dk-c:']:where(
+      :not(.doc-textbox-filled, .doc-textbox-filled *, .doc-painted-page, .doc-painted-page *)
+    ) {
     color: var(--dk-c) !important;
   }
 
   /* a solid w14:textFill is the glyph colour Word shows: its twin follows the text colour's */
-  :where(.page-dark) [style*='--dk-tf:']:where(:not(.doc-textbox-filled, .doc-textbox-filled *)) {
+  :where(.page-dark)
+    [style*='--dk-tf:']:where(
+      :not(.doc-textbox-filled, .doc-textbox-filled *, .doc-painted-page, .doc-painted-page *)
+    ) {
     -webkit-text-fill-color: var(--dk-tf) !important;
   }
 
-  :where(.page-dark) [style*='--dk-bg:']:where(:not(.doc-textbox-filled, .doc-textbox-filled *)) {
+  :where(.page-dark)
+    [style*='--dk-bg:']:where(
+      :not(.doc-textbox-filled, .doc-textbox-filled *, .doc-painted-page, .doc-painted-page *)
+    ) {
     background-color: var(--dk-bg) !important;
   }
 
   /* the widened shading box (--pbdr-fill shadow) follows the remapped fill */
-  :where(.page-dark) [style*='--dk-bg:']:where(:not(.doc-textbox-filled, .doc-textbox-filled *)) {
+  :where(.page-dark)
+    [style*='--dk-bg:']:where(
+      :not(.doc-textbox-filled, .doc-textbox-filled *, .doc-painted-page, .doc-painted-page *)
+    ) {
     --pbdr-fill: var(--dk-bg) !important;
   }
 
   /* a shadowed paragraph border (w:shadow) drops in the remapped line colour */
-  :where(.page-dark) [style*='--dk-drop:']:where(:not(.doc-textbox-filled, .doc-textbox-filled *)) {
+  :where(.page-dark)
+    [style*='--dk-drop:']:where(
+      :not(.doc-textbox-filled, .doc-textbox-filled *, .doc-painted-page, .doc-painted-page *)
+    ) {
     --pbdr-drop-c: var(--dk-drop) !important;
   }
 
-  :where(.page-dark) [style*='--dk-bgi:']:where(:not(.doc-textbox-filled, .doc-textbox-filled *)) {
+  :where(.page-dark)
+    [style*='--dk-bgi:']:where(
+      :not(.doc-textbox-filled, .doc-textbox-filled *, .doc-painted-page, .doc-painted-page *)
+    ) {
     background-image: var(--dk-bgi) !important;
   }
 
-  :where(.page-dark) [style*='--dk-b-t:']:where(:not(.doc-textbox-filled, .doc-textbox-filled *)) {
+  :where(.page-dark)
+    [style*='--dk-b-t:']:where(
+      :not(.doc-textbox-filled, .doc-textbox-filled *, .doc-painted-page, .doc-painted-page *)
+    ) {
     border-top: var(--dk-b-t) !important;
   }
 
-  :where(.page-dark) [style*='--dk-b-r:']:where(:not(.doc-textbox-filled, .doc-textbox-filled *)) {
+  :where(.page-dark)
+    [style*='--dk-b-r:']:where(
+      :not(.doc-textbox-filled, .doc-textbox-filled *, .doc-painted-page, .doc-painted-page *)
+    ) {
     border-right: var(--dk-b-r) !important;
   }
 
-  :where(.page-dark) [style*='--dk-b-b:']:where(:not(.doc-textbox-filled, .doc-textbox-filled *)) {
+  :where(.page-dark)
+    [style*='--dk-b-b:']:where(
+      :not(.doc-textbox-filled, .doc-textbox-filled *, .doc-painted-page, .doc-painted-page *)
+    ) {
     border-bottom: var(--dk-b-b) !important;
   }
 
-  :where(.page-dark) [style*='--dk-b-l:']:where(:not(.doc-textbox-filled, .doc-textbox-filled *)) {
+  :where(.page-dark)
+    [style*='--dk-b-l:']:where(
+      :not(.doc-textbox-filled, .doc-textbox-filled *, .doc-painted-page, .doc-painted-page *)
+    ) {
     border-left: var(--dk-b-l) !important;
   }
 
   /* table-level w:tblBorders: twins of the --doc-b-* cell rules further down
      (same selectors, the table's --dk-tb-* variables instead; :where() keeps
      the specificity equal to the authored rules) */
-  .page-dark .doc-table td:where(:not(.doc-textbox-filled *)),
-  .page-dark .doc-table th:where(:not(.doc-textbox-filled *)) {
+  .page-dark
+    .doc-table
+    td:where(:not(.doc-textbox-filled *, .doc-painted-page, .doc-painted-page *)),
+  .page-dark
+    .doc-table
+    th:where(:not(.doc-textbox-filled *, .doc-painted-page, .doc-painted-page *)) {
     border-top: var(--dk-tb-h, none);
     border-bottom: var(--dk-tb-h, none);
     border-left: var(--dk-tb-v, none);
     border-right: var(--dk-tb-v, none);
   }
 
-  .page-dark .doc-table tr:first-child > td:where(:not(.doc-textbox-filled *)),
-  .page-dark .doc-table tr:first-child > th:where(:not(.doc-textbox-filled *)) {
+  .page-dark
+    .doc-table
+    tr:first-child
+    > td:where(:not(.doc-textbox-filled *, .doc-painted-page, .doc-painted-page *)),
+  .page-dark
+    .doc-table
+    tr:first-child
+    > th:where(:not(.doc-textbox-filled *, .doc-painted-page, .doc-painted-page *)) {
     border-top: var(--dk-tb-t, var(--dk-tb-h, none));
   }
 
-  .page-dark .doc-table tr:last-child > td:where(:not(.doc-textbox-filled *)),
-  .page-dark .doc-table tr:last-child > th:where(:not(.doc-textbox-filled *)) {
+  .page-dark
+    .doc-table
+    tr:last-child
+    > td:where(:not(.doc-textbox-filled *, .doc-painted-page, .doc-painted-page *)),
+  .page-dark
+    .doc-table
+    tr:last-child
+    > th:where(:not(.doc-textbox-filled *, .doc-painted-page, .doc-painted-page *)) {
     border-bottom: var(--dk-tb-b, var(--dk-tb-h, none));
   }
 
-  .page-dark .doc-table td:first-child:where(:not(.doc-textbox-filled *)),
-  .page-dark .doc-table th:first-child:where(:not(.doc-textbox-filled *)) {
+  .page-dark
+    .doc-table
+    td:first-child:where(:not(.doc-textbox-filled *, .doc-painted-page, .doc-painted-page *)),
+  .page-dark
+    .doc-table
+    th:first-child:where(:not(.doc-textbox-filled *, .doc-painted-page, .doc-painted-page *)) {
     border-left: var(--dk-tb-l, var(--dk-tb-v, none));
   }
 
-  .page-dark .doc-table td:last-child:where(:not(.doc-textbox-filled *)),
-  .page-dark .doc-table th:last-child:where(:not(.doc-textbox-filled *)) {
+  .page-dark
+    .doc-table
+    td:last-child:where(:not(.doc-textbox-filled *, .doc-painted-page, .doc-painted-page *)),
+  .page-dark
+    .doc-table
+    th:last-child:where(:not(.doc-textbox-filled *, .doc-painted-page, .doc-painted-page *)) {
     border-right: var(--dk-tb-r, var(--dk-tb-v, none));
   }
 }

@@ -236,6 +236,24 @@ describe('rebuildDocx', () => {
     expect(visible[1]!.format?.indentFirstLine).toBe(420) // 21pt × 20
   })
 
+  it('indents a flow paragraph set in from the margin (a cover byline beside a wider photo)', async () => {
+    const at = (x0: number, text: string, top: number) =>
+      span(text, { box: { x0, y0: top - 12, x1: 540, y1: top } })
+    // the margin hugs the leftmost content: 40pt here
+    const flush = textBlock([line([at(40, 'flush body', 700)], 700)])
+    const inset = textBlock([line([at(68, 'Director,', 650)], 650)])
+    const nearlyFlush = textBlock([line([at(41, 'side bearing', 600)], 600)])
+    const centred = textBlock([line([at(200, 'centred', 550)], 550)], { align: 'center' })
+    const docx = await rebuildDocx([page([flush, inset, nearlyFlush, centred])])
+    const parsed = await parseDocx(docx)
+    const byText = (t: string) =>
+      parsed.blocks.find((b) => (b.runs ?? []).some((r) => r.text.includes(t)))!
+    expect(byText('flush body').format?.indentLeft ?? 0).toBe(0)
+    expect(byText('Director,').format?.indentLeft).toBe(560) // 28pt × 20
+    expect(byText('side bearing').format?.indentLeft ?? 0).toBe(0)
+    expect(byText('centred').format?.indentLeft ?? 0).toBe(0)
+  })
+
   it('embeds image blocks as pictures', async () => {
     const pngBytes = encodeRgbaPng(new Uint8Array(4 * 4 * 4).fill(200), 4, 4)
     const image: ImageBlock = {

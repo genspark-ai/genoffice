@@ -206,7 +206,13 @@ describe('card rebuild (P20)', () => {
     expect(xml).toContain(
       `<wp:extent cx="${Math.round(480 * 12700)}" cy="${Math.round(120 * 12700)}"/>`,
     )
-    expect(xml).toContain('<wp:wrapTopAndBottom/>')
+    // no wrap band: the holder paragraph is as tall as the plate (120pt =
+    // 2400 twips) and pays its height in the flow
+    expect(xml).toContain('<wp:wrapNone/>')
+    expect(xml).not.toContain('<wp:wrapTopAndBottom/>')
+    expect(xml).toMatch(
+      /<w:spacing [^>]*w:line="2400" w:lineRule="exact"\/>(?:(?!<\/w:pPr>).)*<\/w:pPr><w:r><mc:AlternateContent/,
+    )
     expect(xml).toContain('FINAL TAKEAWAY')
     expect(xml).toContain('the conclusion line')
     // members are inside the box, not in the body flow

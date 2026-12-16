@@ -32,6 +32,13 @@ const paraTexts = async (docx: Uint8Array): Promise<string[]> => {
 }
 
 describe('integration: latin PDF (pdf-lib fixture)', () => {
+  it("names a non-embedded standard font by the PDF, not PDFium's stand-in face", async () => {
+    const m = await loadPdfium()
+    const page = withPdfDocument(m, await buildLatinPdf(), (doc) => extractPage(m, doc, 0))
+    const families = new Set(page.chars.filter((c) => !c.isGenerated).map((c) => c.fontFamily))
+    expect([...families]).toEqual(['Helvetica'])
+  })
+
   it('converts a two-paragraph text PDF with correct word spacing and paragraph splits', async () => {
     const pdfium = await loadPdfium()
     const pdf = await buildLatinPdf()

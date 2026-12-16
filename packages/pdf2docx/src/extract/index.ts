@@ -208,6 +208,14 @@ interface FontInfo {
 /** PDF FontDescriptor flags bit 7 (value 64) = italic */
 const FONT_FLAG_ITALIC = 1 << 6
 
+/**
+ * PDFium's built-in stand-in faces (Chromium's renames of the Foxit fonts):
+ * a font the PDF does not embed is loaded as one of these, and its family
+ * name is the stand-in's, not the font the PDF names (Helvetica, Arial).
+ */
+const PDFIUM_STANDIN_FAMILY =
+  /^(?:Chrom|Chrome|Foxit) ?(?:Sans|Serif|Fixed|Symbol|Dingbats)(?: ?(?:OTF|PS))?$/i
+
 /** the embedded font's real family name (FPDFFont_GetFamilyName), '' when absent */
 function readFontFamilyName(m: PdfiumModule, textPage: number, index: number): string {
   const obj = m._FPDFText_GetTextObject(textPage, index)
@@ -245,7 +253,11 @@ function readCharFontInfo(m: PdfiumModule, textPage: number, index: number): Fon
       // Subset fonts often carry the PS name even in their name table, so the
       // heuristic runs over GetFamilyName's answer too (space-containing real
       // family names pass through untouched).
-      const family = familyFromPsName(readFontFamilyName(m, textPage, index) || psName)
+      // a stand-in face's family is not the PDF's font: its own name decides
+      const loaded = readFontFamilyName(m, textPage, index)
+      const family = familyFromPsName(
+        loaded && !PDFIUM_STANDIN_FAMILY.test(loaded) ? loaded : psName,
+      )
       return { family, italic, nameWeight }
     })
   })

@@ -94,8 +94,8 @@ describe('auto ink on dark shading', () => {
     const dark = /\[data-ink='light'\] \[data-ink='dark'\]\s*\{([^}]*)\}/.exec(STYLES_CSS)!
     expect(dark[1]).toContain('--docs-paper-ink: #000')
     expect(dark[1]).toContain('color: var(--docs-paper-ink)')
-    expect(STYLES_CSS).toMatch(
-      /\.page-dark \[data-ink='light'\] \[data-ink='dark'\]:where\(:not\(\.doc-textbox-filled \*\)\)\s*\{\s*--docs-paper-ink: #ffffff;/,
+    expect(STYLES_CSS.replace(/\s+/g, ' ')).toMatch(
+      /\.page-dark \[data-ink='light'\] \[data-ink='dark'\]:where\(:not\(\.doc-textbox-filled \*, \.doc-painted-page, \.doc-painted-page \*\)\)\s*\{\s*--docs-paper-ink: #ffffff;/,
     )
   })
 
@@ -125,8 +125,8 @@ describe('auto ink on dark shading', () => {
     const light = /\[data-ink='light'\]\s*\{([^}]*)\}/.exec(STYLES_CSS)!
     expect(light[1]).toContain('--docs-paper-ink: #fff')
     expect(light[1]).toContain('color: var(--docs-paper-ink)')
-    expect(STYLES_CSS).toMatch(
-      /\.page-dark \[data-ink='light'\]:where\(:not\(\.doc-textbox-filled \*\)\)\s*\{\s*--docs-paper-ink: var\(--docs-paper\);/,
+    expect(STYLES_CSS.replace(/\s+/g, ' ')).toMatch(
+      /\.page-dark \[data-ink='light'\]:where\(:not\(\.doc-textbox-filled \*, \.doc-painted-page, \.doc-painted-page \*\)\)\s*\{\s*--docs-paper-ink: var\(--docs-paper\);/,
     )
   })
 
