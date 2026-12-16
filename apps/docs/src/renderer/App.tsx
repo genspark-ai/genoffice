@@ -7142,6 +7142,23 @@ export function App({
     }
     const handler = (e: KeyboardEvent) => {
       const canEdit = !!editor?.isEditable && focusInEditor()
+      if (
+        !embedded &&
+        editor &&
+        canEdit &&
+        !e.defaultPrevented &&
+        !e.isComposing &&
+        (IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) &&
+        !e.altKey &&
+        e.key.toLowerCase() === 'z'
+      ) {
+        // The authored editor owns history even when focus is parked on the
+        // document body between viewport surfaces.
+        e.preventDefault()
+        if (e.shiftKey) editor.chain().focus().redo().run()
+        else editor.chain().focus().undo().run()
+        return
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
         e.preventDefault()
         void save(e.shiftKey)
@@ -7378,6 +7395,7 @@ export function App({
   }, [
     save,
     openFile,
+    embedded,
     editor,
     doc,
     updateFields,

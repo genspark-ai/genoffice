@@ -207,14 +207,9 @@ test('corner drag changes all rows of a table across several pages', async () =>
 test('column resize paints the same visible rows before and after full pagination', async () => {
   test.setTimeout(90_000)
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genoffice-e2e-grid-paint-')))
-  const fixture = join(dir, 'late-table.docx')
+  const fixture = join(dir, 'table-after-section.docx')
   // The section marker before the table advances the authored block ordinal.
-  writeFileSync(
-    fixture,
-    execFileSync('python3', ['-I', 'benchmarks/docs/generate_resize_scale.py', 'late'], {
-      maxBuffer: 32 * 1024 * 1024,
-    }),
-  )
+  writeFileSync(fixture, execFileSync('python3', ['-I', 'e2e/fixtures/docs-section-table.py']))
   const launched = await launchShell({
     onboardingSeen: true,
     videoDir: 'docs-table-column-paint',
@@ -319,6 +314,22 @@ test('column resize paints the same visible rows before and after full paginatio
     expect(early.revision).toBe(full.revision)
     expect(early.pages).toEqual(full.layout.preparedPages)
     await expect.poll(async () => (await hit())?.width ?? 0).toBeGreaterThan(target.width + 20)
+    const resizedWidth = (await hit())!.width
+    const runParkedShortcut = async (key: string) => {
+      await page.evaluate(() => {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+      })
+      await expect(page.locator('body')).toBeFocused()
+      await page.keyboard.press(key)
+    }
+    await runParkedShortcut('ControlOrMeta+z')
+    await expect
+      .poll(async () => Math.abs(((await hit())?.width ?? 0) - target.width))
+      .toBeLessThan(0.5)
+    await runParkedShortcut('ControlOrMeta+Shift+z')
+    await expect
+      .poll(async () => Math.abs(((await hit())?.width ?? 0) - resizedWidth))
+      .toBeLessThan(0.5)
   } finally {
     await closeAndSaveVideo(launched, 'docs-table-column-paint')
     rmSync(dir, { recursive: true, force: true })
