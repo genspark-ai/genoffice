@@ -1095,8 +1095,8 @@ export function AiPanel({
     },
   }
   // [name](filenav:///abs/path) citations open the cited file in its own app
-  const fileNav = createFileNav((path) => {
-    void window.desktop.openSourcePath(path)
+  const fileNav = createFileNav((path, page) => {
+    void window.desktop.openSourcePath(path, page !== undefined ? { page } : undefined)
   })
 
   // follow the stream, but stop yanking once the user scrolls up to read;

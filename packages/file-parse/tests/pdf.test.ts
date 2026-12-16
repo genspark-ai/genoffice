@@ -32,6 +32,16 @@ describe('parseFileToText: pdf', () => {
     expect(result.ok).toBe(true)
     expect(result.text).toContain('Hello junk')
   })
+  it('emits 1-based [Page N] markers only when pageMarkers is enabled', async () => {
+    const path = writeFixture('marked.pdf', buildPdfFixture('Clause 4.2'))
+    const plain = await parseFileToText(path)
+    expect(plain.ok).toBe(true)
+    expect(plain.text).not.toContain('[Page 1]')
+
+    const marked = await parseFileToText(path, { pdfPageMarkers: true })
+    expect(marked.ok).toBe(true)
+    expect(marked.text).toBe('[Page 1]\nClause 4.2')
+  })
 })
 
 describe('pdfToText: item spacing', () => {

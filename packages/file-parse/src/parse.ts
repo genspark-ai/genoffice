@@ -91,6 +91,8 @@ function sniffBinary(bytes: Buffer): BinaryKind {
 export interface ParseFileOptions {
   /// Character budget for extractors that can stop early (xlsx and docx today).
   maxChars?: number
+  /// Prefix each PDF page with `[Page N]` so knowledge-base readers can cite specific pages.
+  pdfPageMarkers?: boolean
 }
 
 /** parse an attachment into plain text (or flag it as image / unsupported) */
@@ -161,7 +163,11 @@ export async function parseFileToText(
       case 'xlsm':
         return { ok: true, kind: 'text', text: await xlsxToText(bytes, opts) }
       case 'pdf':
-        return { ok: true, kind: 'text', text: await pdfToText(bytes) }
+        return {
+          ok: true,
+          kind: 'text',
+          text: await pdfToText(bytes, { pageMarkers: opts.pdfPageMarkers }),
+        }
     }
   } catch (e) {
     return { ok: false, kind: 'text', error: e instanceof Error ? e.message : String(e) }

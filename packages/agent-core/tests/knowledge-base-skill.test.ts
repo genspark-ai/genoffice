@@ -176,6 +176,21 @@ describe('createKnowledgeBaseSkill', () => {
     expect(correction).toContain('filenav:///tmp/fake.docx')
   })
 
+  it('verifyResponse accepts #page=N fragments on corpus PDFs and rejects invalid ones', () => {
+    const skill = createKnowledgeBaseSkill(makeDeps())
+    const pdfWithPage = `See [employee handbook.pdf p.3](${kbCiteHref(CORPUS[1]!.path, 3)})`
+    expect(skill.verifyResponse!(pdfWithPage, [])).toBeNull()
+
+    const pdfPageZero = `See [bad](${kbCiteHref(CORPUS[1]!.path)}#page=0)`
+    expect(skill.verifyResponse!(pdfPageZero, [])).toContain('not knowledge-base paths')
+
+    const docxWithPage = `See [docx](${kbCiteHref(CORPUS[0]!.path, 2)})`
+    expect(skill.verifyResponse!(docxWithPage, [])).toContain('not knowledge-base paths')
+
+    const unknownPdf = 'See [fake.pdf p.2](filenav:///tmp/fake.pdf#page=2)'
+    expect(skill.verifyResponse!(unknownPdf, [])).toContain('not knowledge-base paths')
+  })
+
   it('verifyResponse lets answers without citations through', () => {
     const skill = createKnowledgeBaseSkill(makeDeps())
     expect(

@@ -111,7 +111,13 @@ export { AiTypingIndicator } from './AiTypingIndicator'
 export { IconSend, IconStop, type IconProps } from './icons'
 export { InkPenGlyph, type InkPenGlyphKind } from './ink-pen-glyph'
 export { Markdown, type MarkdownNav } from './Markdown'
-export { FILE_NAV_SCHEME, createFileNav, fileNavHref, parseFileNavHref } from './file-nav'
+export {
+  FILE_NAV_SCHEME,
+  createFileNav,
+  fileNavHref,
+  parseFileNavHref,
+  type FileNavTarget,
+} from './file-nav'
 export { isSymbolFontFamily } from './symbol-fonts'
 export { suggestFileName, type SuggestFileNameOptions } from './ai-naming-client'
 export {

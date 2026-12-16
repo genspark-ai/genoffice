@@ -355,7 +355,7 @@ export interface MarkdownApi {
    * open any shell-routed document path (an AI answer's filenav citation);
    * answers why when nothing opened: no such file, or one this view may not open
    */
-  openSourcePath(path: string): Promise<'missing' | 'refused' | undefined>
+  openSourcePath(path: string, opts?: { page?: number }): Promise<'missing' | 'refused' | undefined>
   /**
    * Resolve every `[[target]]` in this document to a file. One walk for the
    * whole batch: a fifty-link document would otherwise pay fifty root
