@@ -176,7 +176,8 @@ export class SheetsBackend {
         else needsSaveAs = true
         openName = `${stemOf(request.name)}.xlsx`
       } else if (ext === 'xls' || ext === 'ods' || ext === 'ots') {
-        if (bytes.byteLength > MAX_LEGACY_IMPORT_BYTES) throw new Error('This file is too large to open.')
+        if (bytes.byteLength > MAX_LEGACY_IMPORT_BYTES)
+          throw new Error('This file is too large to open.')
         if (ext !== 'xls') await assertWorkbookZip(bytes)
         const source = `${dir}/source.${ext}`
         const target = `${dir}/converted.xlsx`
@@ -751,6 +752,7 @@ export async function writeWorkbookTo(
       sparklineAdditions,
       slicerState,
       formulaValues,
+      formulaCachesFresh: request.formulaCachesFresh === true,
       pivotCacheRefreshPaths: request.pivotCacheRefreshPaths,
       // Output-area expansion from layout growth: sheetId → sheet name; the part
       // path is resolved by the gateway.
@@ -773,4 +775,3 @@ export async function writeWorkbookTo(
   }
   return mutation
 }
-

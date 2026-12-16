@@ -2355,6 +2355,9 @@ export const workbookSaveRequestSchema = z
           .strict(),
       )
       .max(MAX_SAVE_EDITS),
+    /// Every formula cell's cached value is the engine's settled result: the
+    /// saved file asks for no recalculation on open (no calcPr fullCalcOnLoad).
+    formulaCachesFresh: z.boolean().optional(),
     /// pivotCacheDefinition paths to flag refreshOnLoad (recomputed pivots).
     pivotCacheRefreshPaths: z.array(z.string().regex(/^xl\/[A-Za-z0-9._/-]+\.xml$/)).max(100),
     /// Pivot output-area expansion after layout growth: on save, the

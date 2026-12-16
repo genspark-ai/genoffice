@@ -831,6 +831,7 @@ export async function applyCellEditsToXlsx(
   noteStates: readonly SheetNoteState[] = [],
   formulaValues: readonly SheetFormulaValues[] = [],
   redactionStates: readonly SheetRedactionState[] | null = null,
+  formulaCachesFresh = false,
 ): Promise<XlsxMutation> {
   const plan = await planCellEditsToXlsx(
     await createBufferEntrySource(source),
@@ -870,6 +871,8 @@ export async function applyCellEditsToXlsx(
     [],
     null,
     redactionStates,
+    null,
+    formulaCachesFresh,
   )
   return assembleWithJsZip(source, plan)
 }
@@ -1116,6 +1119,9 @@ export async function planCellEditsToXlsx(
   // Truly last (same positional hazard): a nullable object after two array
   // defaults would silently swallow an older caller's array.
   slicerState: SheetSlicerState | null = null,
+  // After slicerState for the same reason: every formula cell's cached value
+  // is current, so the file needs no recalculation when it opens.
+  formulaCachesFresh = false,
 ): Promise<MutationPlan> {
   // A pending pivot pins final coordinates for its source and output; shifts
   // on either sheet, and sheet renames (worksheetSource@sheet), would desync
@@ -1939,8 +1945,13 @@ export async function planCellEditsToXlsx(
   }
 
   // Excel trusts cached formula values on open, so formulas that depend on an
-  // edited cell would show stale results without a forced recalculation.
-  workbookXml = ensureFullCalcOnLoad(workbookXml)
+  // edited cell would show stale results without a forced recalculation. A
+  // save that wrote or confirmed every formula's value needs none, and drops
+  // the flag an earlier save left (Sheets then opens the file without
+  // recalculating it).
+  workbookXml = formulaCachesFresh
+    ? dropFullCalcOnLoad(workbookXml)
+    : ensureFullCalcOnLoad(workbookXml)
 
   // The defined-name mirror goes in last, on the final XML: it records each
   // sheet by its position in workbook order, so it has to be written against
@@ -3437,6 +3448,16 @@ function serializeRunProperties(run: WorkbookRichRun): string {
   }
   if (run.vertAlign !== undefined) parts.push(`<vertAlign val="${run.vertAlign}"/>`)
   return parts.length === 0 ? '' : `<rPr>${parts.join('')}</rPr>`
+}
+
+function dropFullCalcOnLoad(workbookXml: string): string {
+  return workbookXml.replace(
+    /<calcPr\b([^>]*?)(\/?>)/,
+    (full, attributes: string, close: string) =>
+      /\bfullCalcOnLoad=/.test(attributes)
+        ? `<calcPr${attributes.replace(/\s*fullCalcOnLoad=("[^"]*"|'[^']*')/, '')}${close}`
+        : full,
+  )
 }
 
 function ensureFullCalcOnLoad(workbookXml: string): string {

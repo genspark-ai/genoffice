@@ -40,6 +40,8 @@ import type { SheetRedactionState } from '@genoffice/xlsx-gateway/gateway/xlsx-r
 type WorkbookSlicerSaveState = NonNullable<WorkbookSaveRequest['slicerState']>
 import type { ExternalLinkOps } from '../shared/desktop-api'
 import { formatAddress } from '@genoffice/xlsx-gateway/domain/cell-address'
+import { isManualCalculation } from './calc-options'
+import { formulaEngineSettled } from './formula-stream-hold'
 import { isErrorResult, verifiedFormulaValues } from './formula-values'
 import { COORDINATE_SHIFTING_OPS } from './formula-cached-fallback'
 import { t } from './i18n/locale'
@@ -302,7 +304,15 @@ function formulaTextOf(
 export function liveFormulaCacheValues(
   state: LazyWorkbookState,
   read: (addresses: string[], sheetId: string) => Record<string, CellState>,
+  /**
+   * Cleared when some formula cell could not be confirmed: neither written
+   * from the live model nor found to agree with its file cache.
+   */
+  report?: { complete: boolean },
 ): RecalculatedFormulaValue[] {
+  const incomplete = () => {
+    if (report) report.complete = false
+  }
   const journalCells = new Map<string, Set<string>>()
   const journalFormulaCells = new Map<string, string[]>()
   // Once content changed anywhere, a computed blank or error over the file's
@@ -348,9 +358,15 @@ export function liveFormulaCacheValues(
     // The formula text is in file coordinates after a row/column shift while
     // the cache and the live grid are in screen coordinates: comparing them
     // would read (and rewrite) the wrong cells.
-    if (hasCoordinateShift(state, sheetId)) continue
+    if (hasCoordinateShift(state, sheetId)) {
+      if (cells.size > 0) incomplete()
+      continue
+    }
     const cached = state.cachedFormulaValues.get(sheetId)
-    if (!cached) continue
+    if (!cached) {
+      if ([...cells.keys()].some((key) => !journalCells.get(sheetId)?.has(key))) incomplete()
+      continue
+    }
     const owned = journalCells.get(sheetId)
     const overlay = state.recalc?.overlay.get(sheetId)
     const external = state.recalc?.externalOverlay.get(sheetId)
@@ -359,8 +375,14 @@ export function liveFormulaCacheValues(
       // the overlays already contribute these cells to the save
       if (overlay?.has(key) || external?.has(key)) continue
       const cache = cached.get(key)
-      if (cache === undefined) continue
-      if (compared >= CACHE_COMPARE_MAX) break compare
+      if (cache === undefined) {
+        incomplete()
+        continue
+      }
+      if (compared >= CACHE_COMPARE_MAX) {
+        incomplete()
+        break compare
+      }
       compared++
       queue(sheetId, key, cache)
     }
@@ -375,16 +397,23 @@ export function liveFormulaCacheValues(
         sheetId,
       )
     } catch {
+      incomplete()
       continue
     }
     for (const entry of pending) {
       const cell = cells[entry.address]
       // no formula in the model: a withheld cell (redactions answer without
       // one), a cell mid-commit, or a formula already replaced
-      if (!cell || cell.formula === undefined) continue
+      if (!cell || cell.formula === undefined) {
+        incomplete()
+        continue
+      }
       const live = modelCellValue(cell)
       // `#ERROR!` is IronCalc's own failure, never a value Excel would cache
-      if (live === null || live === undefined || live === '#ERROR!') continue
+      if (live === null || live === undefined || live === '#ERROR!') {
+        incomplete()
+        continue
+      }
       if (entry.cache !== undefined) {
         if (agreesWithCache(entry.cache, live)) continue
         // The guards the recalc overlay applies to a sidecar result (see
@@ -392,7 +421,10 @@ export function liveFormulaCacheValues(
         // compute this" must not replace Excel's own cached value.
         const formatted = typeof live === 'string' ? live : String(live)
         const formulaText = formulaTextOf(state, sheetId, entry)
-        if (recalcResultKeepsCache(formatted, formulaText, entry.cache, hasEdits)) continue
+        if (recalcResultKeepsCache(formatted, formulaText, entry.cache, hasEdits)) {
+          incomplete()
+          continue
+        }
       }
       values.push({
         sheetId,
@@ -556,7 +588,24 @@ export async function handleSave(
   // keeps the cached value from before its precedent's edit — the recalc
   // overlay only covers the sidecar's streamed-mode windows, never the
   // engine-backed full-load path (genoffice#2466).
-  const refreshedValues = ctx.readCells ? liveFormulaCacheValues(state, ctx.readCells) : []
+  const freshness = { complete: true }
+  const refreshedValues = ctx.readCells
+    ? liveFormulaCacheValues(state, ctx.readCells, freshness)
+    : []
+  // Every formula cell's cached value in the saved file is the engine's
+  // settled result: the file then needs no recalculation when it opens (this
+  // app trusts the caches, and so does Excel). Anything less keeps
+  // fullCalcOnLoad, which asks both to recalculate.
+  const saveRuntime = ctx.univerRef.current
+  const formulaCachesFresh =
+    ctx.readCells !== undefined &&
+    freshness.complete &&
+    state.formulaMode &&
+    state.flags.preloadComplete &&
+    (state.recalc?.incompleteRuns?.size ?? 0) === 0 &&
+    saveRuntime !== null &&
+    !isManualCalculation(saveRuntime) &&
+    formulaEngineSettled(saveRuntime)
   // freshest last: the overlay's sidecar windows < this save's live reads
   const formulaValues = dedupeFormulaValues([
     ...recalculatedFormulaValues(state),
@@ -778,6 +827,7 @@ export async function handleSave(
     sheetProtections,
     sparklineAdditions,
     formulaValues,
+    formulaCachesFresh,
     definedNamesState,
     themeState,
     workbookProtectionState,
@@ -837,6 +887,7 @@ export async function handleSave(
       sheetProtections,
       sparklineAdditions,
       formulaValues,
+      formulaCachesFresh,
       definedNamesState: splitSave ? null : definedNamesState,
       themeState,
       workbookProtectionState,

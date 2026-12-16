@@ -115,6 +115,9 @@ export interface StreamingSaveRequest {
   readonly slicerState?: SheetSlicerState | null | undefined
   /// Recalculated formula-cell values written into <v>
   readonly formulaValues?: readonly SheetFormulaValues[] | undefined
+  /// Every formula cell's cached value is current: the file asks for no
+  /// recalculation on open (fullCalcOnLoad is dropped, not added)
+  readonly formulaCachesFresh?: boolean | undefined
   /// External-link breaks and source retargets, resolved on the final contents
   readonly externalLinkOps?: ExternalLinkOps | null | undefined
   readonly themeState?: WorkbookThemeState | null | undefined
@@ -225,6 +228,7 @@ export async function saveWorkbookViaSidecar(
       request.externalLinkOps ?? null,
       request.redactionStates ?? null,
       request.slicerState ?? null,
+      request.formulaCachesFresh === true,
     )
 
     const replacements = await writePlanContents(workDir, 'replace', plan.replaced)

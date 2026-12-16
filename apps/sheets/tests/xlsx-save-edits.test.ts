@@ -124,6 +124,32 @@ describe('applyCellEditsToXlsx', () => {
     expect(workbookXml).toContain('</definedNames><calcPr fullCalcOnLoad="1"/>')
   })
 
+  it('drops fullCalcOnLoad when every formula cache is fresh', async () => {
+    const edits = [edit(0, 2, { value: 6 })]
+    const forced = await applyCellEditsToXlsx(await buildEditFixture(), edits)
+    const fresh = await applyCellEditsToXlsx(
+      forced.buffer,
+      edits,
+      [],
+      [],
+      undefined,
+      [],
+      [],
+      [],
+      [],
+      [],
+      null,
+      [],
+      [],
+      [],
+      null,
+      true,
+    )
+    const workbookXml = await entryText(fresh.buffer, 'xl/workbook.xml')
+    expect(workbookXml).toContain('<calcPr')
+    expect(workbookXml).not.toContain('fullCalcOnLoad')
+  })
+
   it('writes boolean and numeric scalars with the right cell types', async () => {
     const worksheet = await editedWorksheet([
       edit(9, 0, { value: true }),

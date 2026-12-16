@@ -363,3 +363,68 @@ describe('liveFormulaCacheValues', () => {
     ).toEqual([{ sheetId: 'sheet-1', row: 1, column: 1, value: 10 }])
   })
 })
+
+describe('liveFormulaCacheValues freshness report', () => {
+  const formulas = () => new Map([['sheet-1', new Map([['1:1', '=A2*2']])]])
+  const run = (parts: Parameters<typeof state>[0], cells: Record<string, CellState>) => {
+    const report = { complete: true }
+    liveFormulaCacheValues(state(parts), reader(new Map([['sheet-1', cells]])), report)
+    return report.complete
+  }
+
+  it('stays complete when every formula cell is confirmed', () => {
+    expect(
+      run(
+        { formulas: formulas(), cached: new Map([['sheet-1', new Map([['1:1', 6]])]]) },
+        { B2: cellOf(6, '=A2*2') },
+      ),
+    ).toBe(true)
+    expect(
+      run(
+        { formulas: formulas(), cached: new Map([['sheet-1', new Map([['1:1', 6]])]]) },
+        { B2: cellOf(10, '=A2*2') },
+      ),
+    ).toBe(true)
+  })
+
+  it('goes incomplete when a formula cell has no file cache', () => {
+    expect(run({ formulas: formulas() }, { B2: cellOf(6, '=A2*2') })).toBe(false)
+    expect(
+      run(
+        { formulas: formulas(), cached: new Map([['sheet-1', new Map([['0:0', 1]])]]) },
+        { B2: cellOf(6, '=A2*2') },
+      ),
+    ).toBe(false)
+  })
+
+  it('goes incomplete when the live model withholds the formula', () => {
+    expect(
+      run(
+        { formulas: formulas(), cached: new Map([['sheet-1', new Map([['1:1', 6]])]]) },
+        { B2: { value: '•••' } },
+      ),
+    ).toBe(false)
+  })
+
+  it('goes incomplete on a shifted sheet', () => {
+    expect(
+      run(
+        {
+          formulas: formulas(),
+          cached: new Map([['sheet-1', new Map([['1:1', 6]])]]),
+          structural: new Map([['sheet-1', [{ kind: 'insert-rows', index: 0, count: 1 }]]]),
+        },
+        { B2: cellOf(6, '=A2*2') },
+      ),
+    ).toBe(false)
+  })
+
+  it('goes incomplete when the engine cannot evaluate the formula', () => {
+    expect(
+      run(
+        { formulas: formulas(), cached: new Map([['sheet-1', new Map([['1:1', 6]])]]) },
+        { B2: cellOf('#NAME?', '=A2*2') },
+      ),
+    ).toBe(false)
+  })
+})

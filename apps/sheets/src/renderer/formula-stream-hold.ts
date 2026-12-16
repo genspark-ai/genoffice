@@ -25,6 +25,7 @@ const SET_RANGE_VALUES_MUTATION = 'sheet.mutation.set-range-values'
 export const FORMULA_STREAM_HOLD_MS = 1000
 
 interface TriggerControllerInternals {
+  _waitingCommandQueue?: unknown[]
   _executingDirtyData?: Record<string, unknown>
   _executionInProgressParams?: unknown
   _restartCalculation?: boolean
@@ -77,6 +78,30 @@ export function requestRecalcAfterStream(full: boolean): void {
   if (full) current.fullRecalc = true
   else current.uncachedRecalc = true
   current.schedule?.()
+}
+
+/**
+ * Whether every formula value on screen is final: no calculation running, none
+ * waiting in the engine's debounce or in this hold, no restart pending. A save
+ * made right after an edit can come before the engine has even started.
+ */
+export function formulaEngineSettled(runtime: UniverRuntime): boolean {
+  const hold = states.get(runtime)
+  if (hold && (hold.timer !== null || hold.inProgress || hold.fullRecalc || hold.uncachedRecalc))
+    return false
+  try {
+    const controller = runtime.univer
+      .__getInjector()
+      .get(TriggerCalculationController) as unknown as TriggerControllerInternals
+    if (!Array.isArray(controller._waitingCommandQueue)) return false
+    return (
+      controller._waitingCommandQueue.length === 0 &&
+      controller._executionInProgressParams == null &&
+      controller._restartCalculation !== true
+    )
+  } catch {
+    return false
+  }
 }
 
 /**
