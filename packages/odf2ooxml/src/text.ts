@@ -8,6 +8,7 @@
 
 import type { OdfStyles, OdfTextProps } from './styles'
 import { mergeTextProps } from './styles'
+import { PAGE_MARK, TOTAL_PAGES_MARK } from '../../docx-engine/src/index'
 import { odfLengthToEmu } from './units'
 import { XNode, attr, isTextNode, nodeChildren, nodeName, textOfNode } from './xml'
 
@@ -66,6 +67,10 @@ export interface WalkContext {
   images: InlineImageRef[]
   /** grid slots row repeats may still paint in this document; shared by every table */
   repeatBudget?: { slots: number }
+  /** a header or footer: page number and page count are live fields (the
+   *  engine's PAGE / NUMPAGES placeholders), not the cached text of the page
+   *  the source happened to save them on */
+  pageFields?: boolean
 }
 
 const LINKABLE_HREF = /^(https?|mailto|ftp):/i
@@ -174,8 +179,16 @@ function runsFromChildren(
           ctx.drops.add('objects')
           break
         case 'text:page-number':
-        case 'text:sequence':
         case 'text:page-count':
+          if (ctx.pageFields) {
+            push({
+              text: name === 'text:page-number' ? PAGE_MARK : TOTAL_PAGES_MARK,
+              ...base(props),
+            })
+            break
+          }
+        // falls through: in the body a field keeps its cached value
+        case 'text:sequence':
         case 'text:sequence-ref':
         case 'text:bookmark-ref':
           // fields arrive with their cached value as text content
