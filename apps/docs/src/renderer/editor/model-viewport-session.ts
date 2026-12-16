@@ -352,6 +352,7 @@ export function startModelViewport(
       },
       { signal: lifetime.signal },
     )
+  let editTimer = 0
   let foregroundOutputs = 0
   let outputIdle: Promise<void> | undefined
   let finishOutput: (() => void) | undefined
@@ -660,6 +661,7 @@ export function startModelViewport(
     const explicit = navigation?.document === doc || endDemand?.doc === doc
     const mounted = (index: number) => (mounts.get(index)?.publication ?? -1) >= 0
     if (!explicit && [...viewportWindow(extent).visible].every(mounted)) return
+    win.clearTimeout(editTimer)
     void completeLayout()
   }
 
@@ -1076,6 +1078,7 @@ export function startModelViewport(
     const run = ++generation
     controller?.abort()
     if (foregroundOutputs !== 0 || canvasParked()) {
+      win.clearTimeout(editTimer)
       controller = undefined
       completeLayout = undefined
       return
@@ -1287,9 +1290,10 @@ export function startModelViewport(
         source.window.destroy()
       }
     }
+    win.clearTimeout(editTimer)
     let calculation: Promise<void> | undefined
     const start = () =>
-      (calculation ??= (signal.aborted ? Promise.resolve() : calculate()).catch((error) => {
+      (calculation ??= calculate().catch((error) => {
         if (!signal.aborted && !disposed) options.onError(error)
       }))
     completeLayout = start
@@ -1299,28 +1303,9 @@ export function startModelViewport(
         if (!signal.aborted) void start()
       })
     } else if (result) {
-      const scheduler = (
-        win as Window & {
-          scheduler?: {
-            postTask(
-              callback: () => void,
-              options: { priority: 'background'; signal: AbortSignal },
-            ): Promise<void>
-          }
-        }
-      ).scheduler
-      if (scheduler) {
-        // Give accepted input and the current visible frame priority. A newer
-        // revision cancels this work while consumers of geometry can start it now.
-        void scheduler
-          .postTask(() => void start(), { priority: 'background', signal })
-          .catch((error) => {
-            if (!signal.aborted && !disposed) options.onError(error)
-          })
-      } else {
-        const timer = win.setTimeout(() => void start(), 0)
-        signal.addEventListener('abort', () => win.clearTimeout(timer), { once: true })
-      }
+      // The visible editor has already accepted ordinary input. Coalesce its
+      // revisions before measuring hidden flow so rapid edits can keep painting.
+      editTimer = win.setTimeout(start, 80)
     } else void start()
   }
   function reconfigure(next: ModelViewportOptions, force = false) {
@@ -1399,6 +1384,7 @@ export function startModelViewport(
   scroller.addEventListener('scroll', onScroll, { passive: true })
   function pauseIncompleteLayout() {
     if (completedOutputLayout(result, owner.read().state.doc)) return
+    win.clearTimeout(editTimer)
     remote?.cancel(revision)
     controller?.abort()
     controller = undefined
@@ -1462,6 +1448,7 @@ export function startModelViewport(
         if (outputIdle) await outputIdle
         if (disposed || owner.read().state.doc !== doc || !completeLayout) return doc
         current = completeLayout
+        win.clearTimeout(editTimer)
         await current()
       } while (current !== completeLayout)
       const layout = completedOutputLayout(result, doc)
@@ -1555,6 +1542,7 @@ export function startModelViewport(
       scroller.removeEventListener('scroll', onScroll)
       win.cancelAnimationFrame(scheduled)
       if (idlePreparation !== undefined) win.cancelIdleCallback(idlePreparation)
+      win.clearTimeout(editTimer)
       for (const mount of mounts.values()) removePage(mount)
       mounts.clear()
       remote?.destroy()
