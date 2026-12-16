@@ -257,17 +257,20 @@ export function applyOps(
             let next = op.text === undefined ? shape : withText(shape, op.text)
             if (op.color) next = withColor(next, op.color)
             if (op.route && next.type === 'arrow') {
+              const turned = (next.route ?? 'straight') !== op.route
               const { axis: _axis, detour: _detour, ...rest } = next
               next = { ...rest, route: op.route }
-              // attached ends are routed with their objects; a free line between its own ends
-              if (!next.from && !next.to) {
+              if (turned) {
+                // the points of the old route are not bends of the new one: the line starts
+                // again from its two ends, as the route buttons do. Attached ends are routed
+                // with their objects; a free line between its own ends.
                 const ends = [next.points[0], next.points[next.points.length - 1]].map((p) => ({
                   x: next.x + p.x,
                   y: next.y + p.y,
                 }))
                 const straight = arrowThrough(next, ends)
                 next =
-                  op.route === 'straight'
+                  op.route === 'straight' || next.from || next.to
                     ? straight
                     : arrowThrough(straight, routePoints(straight, NO_SHAPES))
               }

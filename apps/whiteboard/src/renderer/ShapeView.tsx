@@ -159,14 +159,17 @@ function TextLines({
   )
 }
 
-export function arrowLabelLines(label: string, size: number, bold = false): number {
-  return linesFor(label, 160, size, bold).length
+// the width an arrow label wraps at, unless it keeps its own lines
+const LABEL_WIDTH = 160
+
+export function arrowLabelLines(label: string, size: number, bold = false, nowrap = false): number {
+  return linesFor(label, nowrap ? Infinity : LABEL_WIDTH, size, bold).length
 }
 
 function ArrowLabel({ shape }: { shape: Extract<Shape, { type: 'arrow' }> }) {
   const size = shape.fontSize ?? 14
-  const lines = linesFor(shape.label ?? '', 160, size, shape.bold)
-  const at = midpoint(shape.points)
+  const lines = linesFor(shape.label ?? '', shape.nowrap ? Infinity : LABEL_WIDTH, size, shape.bold)
+  const at = midpoint(shape.points, shape.labelAt)
   if (measure)
     measure.font = `${shape.italic ? 'italic ' : ''}${shape.bold ? `${BOLD} ` : ''}${size}px ${fontFamily}`
   const width =

@@ -170,6 +170,9 @@ export function copyShapes(
       delete copy.to
       if (from) copy.from = from
       if (to) copy.to = to
+      // an end copied without its object keeps no port on it
+      if (!from) delete copy.fromAt
+      if (!to) delete copy.toAt
     }
     return copy as Shape
   })

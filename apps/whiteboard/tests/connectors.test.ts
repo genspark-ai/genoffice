@@ -1,12 +1,23 @@
 import { describe, expect, it } from 'vitest'
 import { blankBoard, boardSchema, type ArrowShape, type Shape } from '../src/shared/board'
 import {
+  attachedArrow,
   connectTarget,
   followConnectors,
+  midpoint,
   outlinePoint,
+  removeShapes,
   routePoints,
 } from '../src/renderer/connectors'
-import { align, distribute, group, reorder, ungroup, withGroups } from '../src/renderer/arrange'
+import {
+  align,
+  copyShapes,
+  distribute,
+  group,
+  reorder,
+  ungroup,
+  withGroups,
+} from '../src/renderer/arrange'
 import { diagramShapes, layerNodes } from '../src/renderer/ai/diagram-layout'
 import { makeReplyShapes, parseBoardReply } from '../src/renderer/ai/board-assistant'
 
@@ -142,6 +153,185 @@ describe('connectors', () => {
     expect(free[0]).toEqual({ x: 0, y: 0 })
     expect(free[free.length - 1]).toEqual({ x: 200, y: 120 })
     expect(free.length).toBeGreaterThan(8)
+  })
+
+  const world = (arrow: Shape) => {
+    if (arrow.type !== 'arrow') throw new Error('not an arrow')
+    return arrow.points.map((p) => ({ x: arrow.x + p.x, y: arrow.y + p.y }))
+  }
+  const bent = (from: string, to: string, bends: { x: number; y: number }[]) =>
+    link(from, to, {
+      points: [{ x: 50, y: 30 }, ...bends, { x: 350, y: 30 }],
+    })
+
+  it('keeps the bends of a held straight line while its objects move, and moves them with it', () => {
+    const shapes = followConnectors([
+      box('a', 0, 0),
+      box('b', 300, 0),
+      bent('a', 'b', [
+        { x: 50, y: -80 },
+        { x: 350, y: -80 },
+      ]),
+    ])
+    // each end leaves toward its nearest bend: out of the top of each box
+    expect(world(shapes[2])).toEqual([
+      { x: 50, y: -4 },
+      { x: 50, y: -80 },
+      { x: 350, y: -80 },
+      { x: 350, y: -4 },
+    ])
+    const moved = followConnectors([box('a', 0, 0), box('b', 300, 200), shapes[2]])
+    expect(world(moved[2]).slice(1, 3)).toEqual([
+      { x: 50, y: -80 },
+      { x: 350, y: -80 },
+    ])
+    const arrow = moved[2] as ArrowShape
+    const all = followConnectors([
+      box('a', 0, 100),
+      box('b', 300, 300),
+      { ...arrow, y: arrow.y + 100 },
+    ])
+    expect(world(all[2]).slice(1, 3)).toEqual([
+      { x: 50, y: 20 },
+      { x: 350, y: 20 },
+    ])
+  })
+
+  it('meets a port where it lies on the side of a box, and leaves straight out of it', () => {
+    const port = link('a', 'b', { fromAt: { x: 1, y: 0.25 }, toAt: { x: 0, y: 0.75 } })
+    const [start, end] = ends(followConnectors([box('a', 0, 0), box('b', 300, 200), port])[2])
+    expect([start, end]).toEqual([
+      { x: 104, y: 15 },
+      { x: 296, y: 245 },
+    ])
+    // an elbow through ports leaves across the side the port is on and enters the same way
+    const square = link('a', 'b', {
+      route: 'elbow',
+      fromAt: { x: 0.5, y: 1 },
+      toAt: { x: 0.5, y: 0 },
+    })
+    const path = world(followConnectors([box('a', 0, 0), box('b', 300, 200), square])[2])
+    expect(path).toEqual([
+      { x: 50, y: 64 },
+      { x: 50, y: 130 },
+      { x: 350, y: 130 },
+      { x: 350, y: 196 },
+    ])
+  })
+
+  it('draws a line from an object back to itself round its top right corner', () => {
+    const path = world(followConnectors([box('a', 0, 0), link('a', 'a')])[1])
+    expect(path).toEqual([
+      { x: 104, y: 18 },
+      { x: 124, y: 18 },
+      { x: 124, y: -24 },
+      { x: 70, y: -24 },
+      { x: 70, y: -4 },
+    ])
+  })
+
+  it('draws a loop again round its object each time that moves or grows', () => {
+    const first = followConnectors([box('a', 0, 0), link('a', 'a')])
+    // routed once, the loop's corners are stored as inner points of the line; moved and routed
+    // again, they are still the board's and go with the object
+    const moved = followConnectors([box('a', 200, 100), first[1]])
+    expect(world(moved[1])).toEqual([
+      { x: 304, y: 118 },
+      { x: 324, y: 118 },
+      { x: 324, y: 76 },
+      { x: 270, y: 76 },
+      { x: 270, y: 96 },
+    ])
+    const grown = followConnectors([box('a', 200, 100, { width: 200, height: 100 }), moved[1]])
+    expect(world(grown[1])).toEqual([
+      { x: 404, y: 130 },
+      { x: 424, y: 130 },
+      { x: 424, y: 76 },
+      { x: 340, y: 76 },
+      { x: 340, y: 96 },
+    ])
+    // a corner the user moved makes the corners the user's: they stay where they are
+    const [out, a, b, c, back] = world(moved[1])
+    const own = link('a', 'a', { points: [out, a, { x: b.x + 40, y: b.y }, c, back] })
+    const kept = followConnectors([box('a', 0, 0), own])
+    expect(world(kept[1]).slice(1, -1)).toEqual([a, { x: b.x + 40, y: b.y }, c])
+  })
+
+  it('lets go of the port of an end that meets another object or none', () => {
+    const ported = link('a', 'b', { fromAt: { x: 1, y: 0.5 }, toAt: { x: 0, y: 0.5 } })
+    // the end at b is dragged onto c: the port it had on b is not a place on c, so it goes,
+    // and the start keeps its port on a
+    const moved = attachedArrow(ported.id, { x: 104, y: 30 }, { x: 350, y: 230 }, 'a', 'c', ported)
+    expect([moved.fromAt, moved.toAt]).toEqual([{ x: 1, y: 0.5 }, undefined])
+    expect('toAt' in moved).toBe(false)
+    // dragged into empty space, the end keeps no port to bring to the next object
+    const loose = attachedArrow(
+      ported.id,
+      { x: 104, y: 30 },
+      { x: 500, y: 500 },
+      'a',
+      undefined,
+      ported,
+    )
+    expect(['fromAt' in loose, 'toAt' in loose]).toEqual([true, false])
+    // a line copied without its objects, or whose object is deleted, keeps none either
+    const [copy] = copyShapes([ported], { x: 10, y: 10 }, () => 'copy')
+    expect(['fromAt' in copy, 'toAt' in copy]).toEqual([false, false])
+    const [, , , orphan] = followConnectors([
+      box('a', 0, 0),
+      box('x', 300, 0),
+      box('c', 300, 200),
+      ported,
+    ])
+    expect(['fromAt' in orphan, 'toAt' in orphan]).toEqual([true, false])
+  })
+
+  it('fans out the straight lines two objects share, whichever way each runs', () => {
+    const shapes = followConnectors([
+      box('a', 0, 0),
+      box('b', 300, 0),
+      link('a', 'b', { id: 'one' }),
+      link('a', 'b', { id: 'two' }),
+      link('b', 'a', { id: 'back' }),
+    ])
+    const heights = shapes.slice(2).map((arrow) => world(arrow)[0].y)
+    expect(new Set(heights).size).toBe(3)
+    expect(heights).toEqual([16, 30, 44])
+    // a lone line stays on the line between the middles
+    expect(
+      world(followConnectors([box('a', 0, 0), box('b', 300, 0), link('a', 'b')])[2])[0].y,
+    ).toBe(30)
+  })
+
+  it('places a label along the line at its share of the way', () => {
+    const points = [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 100 },
+    ]
+    expect(midpoint(points)).toEqual({ x: 100, y: 0 })
+    expect(midpoint(points, 0.25)).toEqual({ x: 50, y: 0 })
+    expect(midpoint(points, 1)).toEqual({ x: 100, y: 100 })
+  })
+
+  it('joins the lines round a deleted object without the bends or ports it no longer fits', () => {
+    const shapes = removeShapes(
+      [
+        box('a', 0, 0),
+        box('m', 300, 0),
+        box('b', 600, 0),
+        bent('a', 'm', [{ x: 200, y: -100 }]),
+        link('m', 'b', { toAt: { x: 0, y: 0.5 } }),
+      ],
+      new Set(['m']),
+    )
+    const joined = shapes.find((shape) => shape.type === 'arrow') as ArrowShape
+    expect([joined.from, joined.to, joined.points.length, joined.toAt]).toEqual([
+      'a',
+      'b',
+      2,
+      { x: 0, y: 0.5 },
+    ])
   })
 
   it('attaches to the topmost connectable object and never to frames or itself', () => {
