@@ -682,9 +682,9 @@ editor package.
   `{ ok: true, path }` only after the output is available. Image export can
   also return `pages`. Return `{ ok: false, error }` if the job fails.
 - PDF preview skips `select`. The request has `format: 'pdf'` and no
-  `target`. Return `{ ok: true, preview }` with PDF bytes so the editor can
-  display them, or `{ ok: true, previewPresented: true }` if the host opened its
-  PDF viewer. A preview does not prompt for a destination.
+  `target`. Return `{ ok: true, preview }` with PDF bytes to display the PDF
+  within the document editor, as ForaOffice desktop does. A host that presents
+  the preview in its own UI can return `{ ok: true, previewPresented: true }`.
 
 ForaOffice desktop and `DocsQtEditor` provide default implementations. Qt
 embedders can override `selectDocumentOutput` and `runDocumentOutput` with

@@ -2340,7 +2340,7 @@ function grantAndTrack(wc: WebContents, openPath?: string | null): void {
   })
 }
 
-export function createPdfView(openPath?: string | null, { preview = false } = {}): WebContentsView {
+export function createPdfView(openPath?: string | null): WebContentsView {
   registerPdfIpc()
   const view = new WebContentsView({
     webPreferences: {
@@ -2351,9 +2351,7 @@ export function createPdfView(openPath?: string | null, { preview = false } = {}
     },
   })
   grantAndTrack(view.webContents, openPath)
-  void view.webContents.loadURL(
-    rendererUrl(runtime.rendererUrl, 'pdf', preview ? { preview: '1' } : undefined),
-  )
+  void view.webContents.loadURL(rendererUrl(runtime.rendererUrl, 'pdf'))
   return view
 }
 

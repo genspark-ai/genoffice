@@ -3096,8 +3096,6 @@ interface DocsShellHooks {
   closeActiveTab(): void
   /** Shell router used to open exported PDFs in a new GenOffice tab. */
   openGeneratedPath?(path: string): boolean
-  /** Open a temporary PDF in the shell viewer and dispose it with the view. */
-  openPdfPreview?(path: string, title: string, dispose: () => void): boolean
 }
 let shellHooks: DocsShellHooks | null = null
 export function setDocsShellHooks(hooks: DocsShellHooks | null): void {
@@ -3696,22 +3694,9 @@ async function runDesktopDocumentOutput(
         if (!owner.isDestroyed()) owner.send('docs:document-output-progress', request.id, state)
       },
     })
-    if (!preview) return { ok: true, path: output, imagesDropped: report.imagesDropped }
-    if (shellHooks?.openPdfPreview) {
-      await rm(input, { force: true })
-      controller.signal.throwIfAborted()
-      const previewDirectory = directory
-      const title = request.name.replace(/\.docx$/i, '') + '.pdf'
-      if (
-        shellHooks.openPdfPreview(output, title, () => {
-          void rm(previewDirectory, { recursive: true, force: true }).catch(() => {})
-        })
-      ) {
-        directory = undefined
-        return { ok: true, previewPresented: true }
-      }
-    }
-    return { ok: true, preview: new Uint8Array(await readFile(output)) }
+    return preview
+      ? { ok: true, preview: new Uint8Array(await readFile(output, { signal: controller.signal })) }
+      : { ok: true, path: output, imagesDropped: report.imagesDropped }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) }
   } finally {

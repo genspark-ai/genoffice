@@ -4259,10 +4259,6 @@ function createShellWindow(): void {
       else tabManager?.closeActiveTab()
     },
     openGeneratedPath: (path) => openGeneratedDocument(path),
-    openPdfPreview: (path, title, dispose) => {
-      ensureTabManager().openPdfTab(path, { title, dispose })
-      return true
-    },
   })
   setSheetsCloseTabHook(() => {
     const focused = BrowserWindow.getFocusedWindow()

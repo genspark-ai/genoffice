@@ -1766,12 +1766,10 @@ export default function App() {
       protected bytes from disk, which pdf-lib alone cannot). A session holding only
       the user password — or the empty one of an owner-only file — is additionally
       bound by the /P the file carries: modifying denied means read-only. */
-  const previewOnly = new URLSearchParams(window.location.search).get('preview') === '1'
   const readOnly =
-    previewOnly ||
-    (status === 'ready' &&
-      documentEncrypted &&
-      (!sessionUnlocked || (diskLock !== null && !diskLock.unlockedAsOwner && !diskLock.modifying)))
+    status === 'ready' &&
+    documentEncrypted &&
+    (!sessionUnlocked || (diskLock !== null && !diskLock.unlockedAsOwner && !diskLock.modifying))
   /** Only the owner password may change or lift protection: a user-password
       session, even one allowed to modify the content, must not be able to strip
       the owner's password. A plain document has no protection to lose. */
@@ -8186,7 +8184,7 @@ export default function App() {
             </button>
           )}
           <span className="ribbon-tabs-spacer" />
-          {readOnly && !previewOnly && <span className="tb-readonly">{t('roEncrypted')}</span>}
+          {readOnly && <span className="tb-readonly">{t('roEncrypted')}</span>}
           {/* The file on disk is only touched by an explicit save until then. */}
           {saveState === 'saving' ? (
             <span className="tb-save-pending">{t('saving')}</span>
