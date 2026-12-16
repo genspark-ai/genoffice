@@ -5,8 +5,13 @@
  * cloud tools are on, then env keys, then free Parallel MCP, then DuckDuckGo); a
  * selected custom provider runs first and skips gsk. Keenable's free endpoint
  * only runs when Keenable is the selected provider.
+ *
+ * Keenable also takes optional context with a search (see keenableContext in ./index): the
+ * caller's `objective`, a random session id and the configured model id. Only Keenable reads
+ * them; no other backend's request changes.
  */
 
+import { randomUUID } from 'node:crypto'
 import {
   activeSearchProvider,
   cloudToolsEnabled,
@@ -31,8 +36,34 @@ export function searchOptionsFromSettings(settings: AiSettings): SearchOptions {
     : { useGsk: false, serperKey: key }
 }
 
-export function webSearchTool(settingsPath: string, query: string, maxResults = 6) {
-  return webSearch(query, maxResults, searchOptionsFromSettings(readAiSettingsFile(settingsPath)))
+/**
+ * One random id for this process, so Keenable can group the searches of one app run. The main
+ * process is not told where a conversation starts, so this is per run, never a user or account id.
+ */
+const SESSION_ID = randomUUID()
+
+export interface WebSearchContext {
+  /** public task context for the search; omitted when absent */
+  objective?: string | undefined
+  /** model id sent to Keenable; '' sends none, undefined uses the configured model */
+  clientModel?: string | undefined
+}
+
+export function webSearchTool(
+  settingsPath: string,
+  query: string,
+  maxResults = 6,
+  context: WebSearchContext = {},
+) {
+  const settings = readAiSettingsFile(settingsPath)
+  const options = searchOptionsFromSettings(settings)
+  if (options.prefer === 'keenable') {
+    options.sessionId = SESSION_ID
+    options.clientModel =
+      context.clientModel ?? settings.providers?.[settings.provider]?.model ?? ''
+    if (context.objective) options.objective = context.objective
+  }
+  return webSearch(query, maxResults, options)
 }
 
 export function imageSearchTool(settingsPath: string, query: string, maxResults = 8) {

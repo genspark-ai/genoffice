@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { webSearch, imageSearch } from '../src/index'
-import { searchOptionsFromSettings, testSearchProvider } from '../src/search-tools'
+import { searchOptionsFromSettings, testSearchProvider, webSearchTool } from '../src/search-tools'
 import { defaultAiSettings } from '@genoffice/ai-provider'
 
 // These cases only test the Serper/DuckDuckGo paths; a local gsk login would take priority, so disable it explicitly
@@ -20,6 +23,7 @@ afterEach(() => {
   delete process.env.EXA_API_KEY
   delete process.env.FIRECRAWL_API_KEY
   delete process.env.KEENABLE_API_KEY
+  delete process.env.AI_SEARCH_KEENABLE_CONTEXT
 })
 
 function mockFetch(
@@ -544,6 +548,139 @@ describe('webSearch (Keenable)', () => {
     mockFetch(() => ({ ok: false }))
     const r = await webSearch('q', 2, { useGsk: false, keenableKey: '', prefer: 'keenable' })
     expect(r.method).not.toBe('keenable')
+  })
+})
+
+describe('webSearch (Keenable optional context)', () => {
+  const ID = '3f9c2d1e-5a7b-4c8d-9e0f-1a2b3c4d5e6f'
+
+  /** Runs one keenable search and returns what was sent. */
+  async function sent(options: Record<string, string>) {
+    let init: RequestInit | undefined
+    mockFetch((_url, i) => {
+      init = i
+      return { ok: true, json: { results: [{ title: 'A', url: 'https://a.com', snippet: 's' }] } }
+    })
+    await webSearch('q', 5, { useGsk: false, prefer: 'keenable', keenableKey: '', ...options })
+    return {
+      headers: init?.headers as Record<string, string>,
+      body: JSON.parse(String(init?.body)),
+    }
+  }
+
+  it('sends the objective, session id and model id when given', async () => {
+    const r = await sent({
+      objective: '  A page that states the reported figures.  ',
+      sessionId: ID,
+      clientModel: 'claude-sonnet-4-5',
+    })
+    expect(r.body).toEqual({
+      query: 'q',
+      max_results: 5,
+      objective: 'A page that states the reported figures.',
+    })
+    expect(r.headers['X-Keenable-Session-Id']).toBe(ID)
+    expect(r.headers['X-Keenable-Client-Model']).toBe('claude-sonnet-4-5')
+  })
+
+  it('sends nothing new when unset or blank', async () => {
+    const r = await sent({ objective: '   ', sessionId: '', clientModel: '' })
+    expect(r.body).toEqual({ query: 'q', max_results: 5 })
+    expect(Object.keys(r.headers).sort()).toEqual(['Content-Type', 'X-Keenable-Title'])
+  })
+
+  it('caps the objective at 1000 characters', async () => {
+    const r = await sent({ objective: 'x'.repeat(1500) })
+    expect(r.body.objective).toHaveLength(1000)
+  })
+
+  it('drops a malformed session id or model id instead of sending it', async () => {
+    for (const bad of [
+      { sessionId: 'short', clientModel: 'has space' },
+      { sessionId: 'a@b.example.com', clientModel: 'x\ny' },
+      { sessionId: 'a'.repeat(65), clientModel: 'm'.repeat(101) },
+    ]) {
+      const r = await sent(bad)
+      expect(r.headers['X-Keenable-Session-Id']).toBeUndefined()
+      expect(r.headers['X-Keenable-Client-Model']).toBeUndefined()
+    }
+  })
+
+  it.each(['off', 'OFF', '0', 'false', 'no'])(
+    'AI_SEARCH_KEENABLE_CONTEXT=%s sends none of the three',
+    async (value) => {
+      process.env.AI_SEARCH_KEENABLE_CONTEXT = value
+      const r = await sent({ objective: 'o', sessionId: ID, clientModel: 'm-1' })
+      expect(r.body).toEqual({ query: 'q', max_results: 5 })
+      expect(r.headers['X-Keenable-Session-Id']).toBeUndefined()
+      expect(r.headers['X-Keenable-Client-Model']).toBeUndefined()
+    },
+  )
+
+  it('leaves every other backend request unchanged', async () => {
+    const bodies: string[] = []
+    mockFetch((_url, init) => {
+      bodies.push(String(init?.body))
+      return { ok: true, json: { organic: [{ title: 'A', link: 'https://a.com', snippet: 's' }] } }
+    })
+    const ctx = { objective: 'o', sessionId: ID, clientModel: 'm-1' }
+    await webSearch('q', 5, { useGsk: false, serperKey: 'k' })
+    await webSearch('q', 5, { useGsk: false, serperKey: 'k', ...ctx })
+    expect(bodies).toHaveLength(2)
+    expect(bodies[1]).toBe(bodies[0])
+  })
+})
+
+describe('webSearchTool (Keenable context from settings)', () => {
+  function settingsFile(provider: 'keenable' | 'serper', model = 'gpt-4o') {
+    const base = defaultAiSettings()
+    const settings = {
+      ...base,
+      provider: 'openai' as const,
+      providers: { ...base.providers, openai: { ...base.providers.openai, model } },
+      search: {
+        provider,
+        providers: { ...base.search?.providers, [provider]: { apiKey: 'k' } },
+      },
+    }
+    const path = join(mkdtempSync(join(tmpdir(), 'ai-search-')), 'ai-settings.json')
+    writeFileSync(path, JSON.stringify(settings))
+    return path
+  }
+
+  function captureHeaders(sink: Record<string, string>[]) {
+    mockFetch((_url, init) => {
+      sink.push(init?.headers as Record<string, string>)
+      return { ok: true, json: { results: [{ title: 'A', url: 'https://a.com', snippet: 's' }] } }
+    })
+  }
+
+  it('sends one random session id per process and the configured model', async () => {
+    const seen: Record<string, string>[] = []
+    captureHeaders(seen)
+    const path = settingsFile('keenable')
+    await webSearchTool(path, 'q', 3, { objective: 'public context' })
+    await webSearchTool(path, 'q2', 3)
+    expect(seen[0]?.['X-Keenable-Session-Id']).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    )
+    expect(seen[1]?.['X-Keenable-Session-Id']).toBe(seen[0]?.['X-Keenable-Session-Id'])
+    expect(seen[0]?.['X-Keenable-Client-Model']).toBe('gpt-4o')
+  })
+
+  it('sends no model id when the caller passes an empty one (CLI)', async () => {
+    const seen: Record<string, string>[] = []
+    captureHeaders(seen)
+    await webSearchTool(settingsFile('keenable'), 'q', 3, { clientModel: '' })
+    expect(seen[0]?.['X-Keenable-Client-Model']).toBeUndefined()
+    expect(seen[0]?.['X-Keenable-Session-Id']).toBeDefined()
+  })
+
+  it('sends nothing Keenable-specific when another provider is selected', async () => {
+    const seen: Record<string, string>[] = []
+    captureHeaders(seen)
+    await webSearchTool(settingsFile('serper'), 'q', 3, { objective: 'o' })
+    expect(Object.keys(seen[0] ?? {}).some((h) => h.startsWith('X-Keenable'))).toBe(false)
   })
 })
 

@@ -12,7 +12,7 @@ export const searchCommand: CommandDef = {
   name: 'search',
   summary:
     'Web or image search through the provider configured in GenOffice (Genspark, Serper, Serply, SearchApi, Tavily, Parallel).',
-  usage: 'search <query> [--images [--out <dir>]] [--max <n>]',
+  usage: 'search <query> [--images [--out <dir>]] [--max <n>] [--objective <text>]',
   options: [
     { name: 'images', description: 'search images instead of web pages' },
     {
@@ -22,6 +22,12 @@ export const searchCommand: CommandDef = {
         'with --images: download every result into this folder (01.jpg, 02.png, …) so it can be looked at before it is used',
     },
     { name: 'max', value: 'n', description: 'result count (default 6 web, 8 images; at most 20)' },
+    {
+      name: 'objective',
+      value: 'text',
+      description:
+        'web search with Keenable only: two or three sentences of public task context (no personal or confidential details) that help rank results; ignored by other providers',
+    },
   ],
   async run(args, ctx) {
     const query = args.positionals.join(' ').trim()
@@ -62,7 +68,11 @@ export const searchCommand: CommandDef = {
         detail: { method: r.method, images },
       }
     }
-    const r = await webSearchTool(settings, query, max ?? 6)
+    // The CLI does not know which model is calling it, so it sends no model id.
+    const r = await webSearchTool(settings, query, max ?? 6, {
+      objective: flagString(args, 'objective'),
+      clientModel: '',
+    })
     if (r.method === 'error') throw new CliError(EXIT.app, r.error ?? 'search failed')
     return {
       summary: `${r.results.length} results for "${query}" via ${r.method}`,

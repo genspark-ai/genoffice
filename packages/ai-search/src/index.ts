@@ -50,6 +50,12 @@ export interface SearchOptions {
   exaKey?: string
   firecrawlKey?: string
   keenableKey?: string
+  /** Keenable only: public task context that helps rank results (see KEENABLE_CONTEXT_OFF) */
+  objective?: string
+  /** Keenable only: a random id for one conversation or run, never a user or account id */
+  sessionId?: string
+  /** Keenable only: the model id the app is running */
+  clientModel?: string
   /** which backend to try first (default serper) */
   prefer?:
     'serper' | 'serply' | 'searchapi' | 'tavily' | 'parallel' | 'exa' | 'firecrawl' | 'keenable'
@@ -78,6 +84,9 @@ function normalizeOptions(opts: boolean | SearchOptions | undefined): Required<S
     exaKey: o.exaKey ?? EXA_KEY(),
     firecrawlKey: o.firecrawlKey ?? FIRECRAWL_KEY(),
     keenableKey: o.keenableKey ?? KEENABLE_KEY(),
+    objective: o.objective ?? '',
+    sessionId: o.sessionId ?? '',
+    clientModel: o.clientModel ?? '',
     // `prefer` arrives from an ipc payload cast with `as`; an unknown id would make the
     // dispatch call a missing function.
     prefer:
@@ -421,6 +430,39 @@ async function firecrawlWebSearch(
 /** The keyless endpoint identifies the calling app by this header instead of a key. */
 const KEENABLE_TITLE = 'GenOffice'
 const KEENABLE_SNIPPET_CHARS = 500
+const KEENABLE_OBJECTIVE_CHARS = 1000
+const KEENABLE_SESSION_ID = /^[A-Za-z0-9._-]{8,64}$/
+const KEENABLE_CLIENT_MODEL = /^[A-Za-z0-9._:/@+-]{1,100}$/
+
+export interface KeenableContext {
+  objective?: string
+  sessionId?: string
+  clientModel?: string
+}
+
+/**
+ * The optional objective and the X-Keenable-Session-Id / X-Keenable-Client-Model headers.
+ * Each is present only when given and well formed: a malformed id is dropped, not sent.
+ * AI_SEARCH_KEENABLE_CONTEXT=off (or 0, false, no) sends none of the three.
+ */
+export function keenableContext(ctx: KeenableContext): {
+  body: { objective?: string }
+  headers: Record<string, string>
+} {
+  const off = ['off', '0', 'false', 'no'].includes(
+    (process.env.AI_SEARCH_KEENABLE_CONTEXT ?? '').trim().toLowerCase(),
+  )
+  const body: { objective?: string } = {}
+  const headers: Record<string, string> = {}
+  if (off) return { body, headers }
+  const objective = (ctx.objective ?? '').trim().slice(0, KEENABLE_OBJECTIVE_CHARS).trim()
+  if (objective) body.objective = objective
+  if (ctx.sessionId && KEENABLE_SESSION_ID.test(ctx.sessionId))
+    headers['X-Keenable-Session-Id'] = ctx.sessionId
+  if (ctx.clientModel && KEENABLE_CLIENT_MODEL.test(ctx.clientModel))
+    headers['X-Keenable-Client-Model'] = ctx.clientModel
+  return { body, headers }
+}
 
 /**
  * Keenable's search API: with a key /v1/search, without one the free /v1/search/public
@@ -433,9 +475,11 @@ async function keenableWebSearch(
   query: string,
   maxResults: number,
   keyless: boolean,
+  context: KeenableContext = {},
 ): Promise<WebSearchResponse | null> {
   key = key.trim()
   if (!key && !keyless) return null
+  const extra = keenableContext(context)
   try {
     return await fetchWithTimeout(
       key ? 'https://api.keenable.ai/v1/search' : 'https://api.keenable.ai/v1/search/public',
@@ -445,8 +489,9 @@ async function keenableWebSearch(
           'Content-Type': 'application/json',
           'X-Keenable-Title': KEENABLE_TITLE,
           ...(key ? { 'X-API-Key': key } : {}),
+          ...extra.headers,
         },
-        body: JSON.stringify({ query, max_results: maxResults }),
+        body: JSON.stringify({ query, max_results: maxResults, ...extra.body }),
       },
       async (resp) => {
         if (!resp.ok) return null
@@ -516,7 +561,12 @@ export async function webSearch(
     parallel: () => parallelWebSearch(o.parallelKey, q, max),
     exa: () => exaWebSearch(o.exaKey, q, max),
     firecrawl: () => firecrawlWebSearch(o.firecrawlKey, q, max),
-    keenable: () => keenableWebSearch(o.keenableKey, q, max, o.prefer === 'keenable'),
+    keenable: () =>
+      keenableWebSearch(o.keenableKey, q, max, o.prefer === 'keenable', {
+        objective: o.objective,
+        sessionId: o.sessionId,
+        clientModel: o.clientModel,
+      }),
   }
   const order = [
     o.prefer,
