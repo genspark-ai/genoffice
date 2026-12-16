@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { blankBoard, boardSchema, type ArrowShape, type Shape } from '../src/shared/board'
 import {
+  attachedArrow,
   connectTarget,
   followConnectors,
   midpoint,
@@ -8,7 +9,15 @@ import {
   removeShapes,
   routePoints,
 } from '../src/renderer/connectors'
-import { align, distribute, group, reorder, ungroup, withGroups } from '../src/renderer/arrange'
+import {
+  align,
+  copyShapes,
+  distribute,
+  group,
+  reorder,
+  ungroup,
+  withGroups,
+} from '../src/renderer/arrange'
 import { diagramShapes, layerNodes } from '../src/renderer/ai/diagram-layout'
 import { makeReplyShapes, parseBoardReply } from '../src/renderer/ai/board-assistant'
 
@@ -219,6 +228,62 @@ describe('connectors', () => {
       { x: 70, y: -24 },
       { x: 70, y: -4 },
     ])
+  })
+
+  it('draws a loop again round its object each time that moves or grows', () => {
+    const first = followConnectors([box('a', 0, 0), link('a', 'a')])
+    // routed once, the loop's corners are stored as inner points of the line; moved and routed
+    // again, they are still the board's and go with the object
+    const moved = followConnectors([box('a', 200, 100), first[1]])
+    expect(world(moved[1])).toEqual([
+      { x: 304, y: 118 },
+      { x: 324, y: 118 },
+      { x: 324, y: 76 },
+      { x: 270, y: 76 },
+      { x: 270, y: 96 },
+    ])
+    const grown = followConnectors([box('a', 200, 100, { width: 200, height: 100 }), moved[1]])
+    expect(world(grown[1])).toEqual([
+      { x: 404, y: 130 },
+      { x: 424, y: 130 },
+      { x: 424, y: 76 },
+      { x: 340, y: 76 },
+      { x: 340, y: 96 },
+    ])
+    // a corner the user moved makes the corners the user's: they stay where they are
+    const [out, a, b, c, back] = world(moved[1])
+    const own = link('a', 'a', { points: [out, a, { x: b.x + 40, y: b.y }, c, back] })
+    const kept = followConnectors([box('a', 0, 0), own])
+    expect(world(kept[1]).slice(1, -1)).toEqual([a, { x: b.x + 40, y: b.y }, c])
+  })
+
+  it('lets go of the port of an end that meets another object or none', () => {
+    const ported = link('a', 'b', { fromAt: { x: 1, y: 0.5 }, toAt: { x: 0, y: 0.5 } })
+    // the end at b is dragged onto c: the port it had on b is not a place on c, so it goes,
+    // and the start keeps its port on a
+    const moved = attachedArrow(ported.id, { x: 104, y: 30 }, { x: 350, y: 230 }, 'a', 'c', ported)
+    expect([moved.fromAt, moved.toAt]).toEqual([{ x: 1, y: 0.5 }, undefined])
+    expect('toAt' in moved).toBe(false)
+    // dragged into empty space, the end keeps no port to bring to the next object
+    const loose = attachedArrow(
+      ported.id,
+      { x: 104, y: 30 },
+      { x: 500, y: 500 },
+      'a',
+      undefined,
+      ported,
+    )
+    expect(['fromAt' in loose, 'toAt' in loose]).toEqual([true, false])
+    // a line copied without its objects, or whose object is deleted, keeps none either
+    const [copy] = copyShapes([ported], { x: 10, y: 10 }, () => 'copy')
+    expect(['fromAt' in copy, 'toAt' in copy]).toEqual([false, false])
+    const [, , , orphan] = followConnectors([
+      box('a', 0, 0),
+      box('x', 300, 0),
+      box('c', 300, 200),
+      ported,
+    ])
+    expect(['fromAt' in orphan, 'toAt' in orphan]).toEqual([true, false])
   })
 
   it('fans out the straight lines two objects share, whichever way each runs', () => {

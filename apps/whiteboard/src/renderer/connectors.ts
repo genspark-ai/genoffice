@@ -378,6 +378,25 @@ function loopAround(shape: Shape): Point[] {
   ]
 }
 
+// Whether world points are a loop as `loopAround` draws it round some box. Such a loop is the
+// board's own and is drawn again round its object as that moves or changes size; once one of
+// its corners is moved it no longer matches, and its corners are the user's bends.
+function isLoop(points: readonly Point[]): boolean {
+  if (points.length !== 5) return false
+  const [out, a, b, c, back] = points
+  const outside = out.x - GAP + LOOP
+  const above = back.y + GAP - LOOP
+  const near = (p: number, q: number) => Math.abs(p - q) < 0.5
+  return (
+    near(a.x, outside) &&
+    near(a.y, out.y) &&
+    near(b.x, outside) &&
+    near(b.y, above) &&
+    near(c.x, back.x) &&
+    near(c.y, above)
+  )
+}
+
 /**
  * World points of the arrow path, following the objects its ends are attached to. A straight
  * line held by an object keeps its inner points as bends: they stay where they are while the
@@ -403,7 +422,8 @@ export function routePoints(
   if (arrow.route === 'elbow') return elbow(start, end, from, to, arrow.axis, ports)
   if (arrow.route === 'curved') return curve(elbow(start, end, from, to, arrow.axis, ports))
   const bends = world.slice(1, -1)
-  if (from && from === to && !bends.length && !arrow.fromAt && !arrow.toAt) return loopAround(from)
+  if (from && from === to && !arrow.fromAt && !arrow.toAt && (!bends.length || isLoop(world)))
+    return loopAround(from)
   // each end leaves toward its nearest bend, or the other end
   const first = bends[0] ?? (to ? centerOf(to) : end)
   const last = bends[bends.length - 1] ?? (from ? centerOf(from) : start)
@@ -449,6 +469,46 @@ function spreads(shapes: readonly Shape[]): Map<string, number> {
   return out
 }
 
+/**
+ * The arrow without the port of an end that holds no object. A port is a place on the object an
+ * end meets, so it goes with the end: it must not come back on whatever the end meets next.
+ */
+export function withoutLoosePorts(arrow: ArrowShape): ArrowShape {
+  if ((arrow.from || !arrow.fromAt) && (arrow.to || !arrow.toAt)) return arrow
+  const next = { ...arrow }
+  if (!next.from) delete next.fromAt
+  if (!next.to) delete next.toAt
+  return next
+}
+
+/**
+ * The arrow between `start` and `end` with its ends held by `from` and `to`, built on `base`
+ * when an end of an arrow is dragged.
+ */
+export function attachedArrow(
+  id: string,
+  start: Point,
+  end: Point,
+  from?: string,
+  to?: string,
+  base?: ArrowShape,
+): ArrowShape {
+  const arrow: ArrowShape = {
+    ...(base ?? { id, type: 'arrow', color: '#253247', x: 0, y: 0, width: 1, height: 1 }),
+    points: [],
+    from,
+    to,
+  } as ArrowShape
+  if (!from) delete arrow.from
+  if (!to) delete arrow.to
+  // a port is a place on the object an end met: it goes when that end meets another or none
+  if (base?.from !== from) delete arrow.fromAt
+  if (base?.to !== to) delete arrow.toAt
+  const drawn = arrowThrough(arrow, [start, end])
+  // attached ends are routed with their objects; a free line bends between its own ends
+  return from || to ? drawn : arrowThrough(drawn, routePoints(drawn, new Map()))
+}
+
 export function arrowThrough(arrow: ArrowShape, points: Point[]): ArrowShape {
   const left = Math.min(...points.map((p) => p.x))
   const top = Math.min(...points.map((p) => p.y))
@@ -489,7 +549,7 @@ export function followConnectors(shapes: Shape[]): Shape[] {
     const live = (id?: string) =>
       id && byId.has(id) && connectable(byId.get(id)!) ? id : undefined
     if (live(arrow.from) !== arrow.from || live(arrow.to) !== arrow.to)
-      arrow = { ...arrow, from: live(arrow.from), to: live(arrow.to) }
+      arrow = withoutLoosePorts({ ...arrow, from: live(arrow.from), to: live(arrow.to) })
     const routed = arrowThrough(arrow, routePoints(arrow, byId, spread.get(arrow.id)))
     if (same(routed, shape)) return shape
     changed = true

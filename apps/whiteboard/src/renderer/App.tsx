@@ -79,11 +79,13 @@ import type { ExternalOpsRequest } from '../shared/external-ops'
 import type { BoardReply } from './ai/board-assistant'
 import {
   arrowThrough,
+  attachedArrow,
   connectTarget,
   followConnectors,
   midpoint,
   removeShapes,
   routePoints,
+  withoutLoosePorts,
 } from './connectors'
 import { diagramShapes, relayout, type DiagramSpec, type Direction } from './ai/diagram-layout'
 import {
@@ -313,29 +315,6 @@ function ShapeIcon({ name }: { name: ShapeName }) {
     </svg>
   )
 }
-
-function attachedArrow(
-  id: string,
-  start: Point,
-  end: Point,
-  from?: string,
-  to?: string,
-  base?: ArrowShape,
-): ArrowShape {
-  const arrow: ArrowShape = {
-    ...(base ?? { id, type: 'arrow', color: '#253247', x: 0, y: 0, width: 1, height: 1 }),
-    points: [],
-    from,
-    to,
-  } as ArrowShape
-  if (!from) delete arrow.from
-  if (!to) delete arrow.to
-  const drawn = arrowThrough(arrow, [start, end])
-  // attached ends are routed with their objects; a free line bends between its own ends
-  return from || to ? drawn : arrowThrough(drawn, routePoints(drawn, NO_SHAPES))
-}
-
-const NO_SHAPES: ReadonlyMap<string, Shape> = new Map()
 
 const ROUTE_LABELS = {
   straight: 'routeStraight',
@@ -1433,7 +1412,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
           // an arrow dragged away from its objects lets go of them
           if (moved.from && !state.moving.has(moved.from)) delete moved.from
           if (moved.to && !state.moving.has(moved.to)) delete moved.to
-          return moved
+          return withoutLoosePorts(moved)
         }
         const size = (value: number) => Math.max(16, snapToGrid(value))
         if (!('points' in item)) return stretched(item, dx, dy, size)
