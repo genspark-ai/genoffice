@@ -1,6 +1,6 @@
 import type { Node as PmNode } from '@tiptap/pm/model'
 import type { MountedModelWindow } from './editor/model-measure-window'
-import { modelBlockOrdinal } from './editor/model-measure-window'
+import { modelBlockOffsets, modelBlockOrdinal } from './editor/model-measure-window'
 import {
   rowFillDecorations,
   rowFillKey,
@@ -163,17 +163,20 @@ function sameRowFillWindow(
   first: number,
   end: number,
 ): boolean {
-  let pos = source.doc.resolve(0).posAtIndex(first, 0)
+  const offsets = modelBlockOffsets(source.doc)
+  const previousOffsets = modelBlockOffsets(layout.document)
   for (let index = first; index < end; index++) {
     const node = source.doc.child(index)
     // The measurement view contains both immediate neighbors. Their nodes
     // and exact decorations must agree, not just the edited table's row key.
     if (
-      layout.document.nodeAt(pos) !== node ||
-      !sameMeasuredFills(source.rowFills?.get(pos), layout.rowFills.get(pos))
+      layout.document.maybeChild(index) !== node ||
+      !sameMeasuredFills(
+        source.rowFills?.get(offsets[index]),
+        layout.rowFills.get(previousOffsets[index]),
+      )
     )
       return false
-    pos += node.nodeSize
   }
   return true
 }
@@ -220,9 +223,16 @@ export async function remeasureModelRowFillTables(
   )
     return null
 
+  const previousOffsets = previousLayout && modelBlockOffsets(previousLayout.document)
+  const changedTables = targets.map((table) => {
+    const index = modelBlockOrdinal(source.doc, table.sourcePos!)
+    if (index === undefined) throw new Error('Table does not belong to the measured document')
+    return { table, index, previousPosition: previousOffsets?.[index] }
+  })
+  const previousTargets = new Set(changedTables.map(({ previousPosition }) => previousPosition))
   const savedTables = new Map(
     previousLayout?.blocks.flatMap((block) =>
-      block.sourcePos !== undefined && changed.has(block.sourcePos)
+      block.sourcePos !== undefined && previousTargets.has(block.sourcePos)
         ? [[block.sourcePos, block] as const]
         : [],
     ),
@@ -230,11 +240,9 @@ export async function remeasureModelRowFillTables(
   const updates = new Map<number, BlockBox>()
   let mounted = false
   try {
-    for (const table of targets) {
+    for (const { table, index, previousPosition } of changedTables) {
       source.signal.throwIfAborted()
       const pos = table.sourcePos!
-      const index = modelBlockOrdinal(source.doc, pos)
-      if (index === undefined) throw new Error('Table does not belong to the measured document')
       const projected = layoutTableTracks(
         table,
         source.rowFills?.get(pos) ?? [],
@@ -274,9 +282,10 @@ export async function remeasureModelRowFillTables(
           continue
         }
       }
-      const saved = savedTables.get(pos)
+      const saved = previousPosition === undefined ? undefined : savedTables.get(previousPosition)
       if (
         previousLayout &&
+        previousPosition !== undefined &&
         saved?.tableLines &&
         saved.domHeight !== undefined &&
         saved.fixedWidthPx === table.fixedWidthPx &&
@@ -289,8 +298,8 @@ export async function remeasureModelRowFillTables(
           // Reuse only local DOM geometry. Flow positions below are translated,
           // and the pagination solver still recomputes cuts for this revision.
           if (source.paint) {
-            const paint = previousLayout.paint?.get(pos)
-            if (paint) source.paint.set(pos, paint)
+            const paint = previousLayout.paint?.get(previousPosition)
+            if (paint) source.paint.set(pos, rebaseBlockPaint(paint, pos - previousPosition))
             else source.paint.delete(pos)
           }
           updates.set(pos, { ...updated, tableLines: saved.tableLines })

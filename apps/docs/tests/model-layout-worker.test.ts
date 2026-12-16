@@ -124,7 +124,7 @@ it('publishes cloned geometry through a port, discards canceled splices, and rea
     send(begin(2, 0, 1))
     send({ type: 'append', revision: 2, blocks: [para('discarded')] })
     send({ type: 'cancel', revision: 2 })
-    send(begin(3, 1, 1))
+    send({ ...begin(3, 1, 1), visiblePages: [0, 100] })
     send({ type: 'append', revision: 3, blocks: [para('edited'), para('three')] })
     send({ type: 'solve', revision: 3 })
     const final = await next('layout', 3)
@@ -149,7 +149,9 @@ it('publishes cloned geometry through a port, discards canceled splices, and rea
       reference.destroy()
     }
     send({ type: 'page', revision: 3, publication: final.publication, request: 1, index: 0 })
-    expect((await next('page', 3)).body).toHaveProperty('content')
+    const visible = (await next('page', 3)).body
+    expect(visible).toHaveProperty('content')
+    expect(final.layout.preparedPages).toEqual([{ index: 0, body: visible }])
     // Undo while the edited revision is still measuring. The restored text
     // crosses the port as new PM nodes, and its last page must immediately work.
     const paginate = vi.spyOn(pagination, 'paginateModelDocument')
@@ -229,7 +231,10 @@ it('publishes cloned geometry through a port, discards canceled splices, and rea
     })
     const initial = await next('layout', 11)
     expect(initial.partial).toBe(true)
-    expect(initial.layout.firstPage?.content.blocks[0]?.from).toBe(0)
+    expect(initial.layout.preparedPages?.[0]).toMatchObject({
+      index: 0,
+      body: { content: { blocks: expect.arrayContaining([expect.objectContaining({ from: 0 })]) } },
+    })
     expect(initial.layout).not.toHaveProperty('paint')
     await next('opening-complete', 11)
     send({ type: 'append', revision: 11, blocks: [para('tail kept')] })

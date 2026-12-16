@@ -37,6 +37,7 @@ import {
 } from './model-paint-facts'
 import { GAP_BAND } from './pagination-gaps'
 import { hasLineNumbering, lineNumberDistancePx, numberLines } from './line-numbers'
+import type { TableHeaderGeometry } from './viewport-table-header'
 
 type Publication = Awaited<ReturnType<typeof paginateModelDocument>>
 interface Box {
@@ -180,6 +181,7 @@ export interface ModelViewportBody {
     content: ModelViewportBody['content']
     /** Page-specific body fragments do not change the source header's DOM. */
     copyFromBody?: true
+    geometry?: TableHeaderGeometry
   }
 }
 
@@ -264,7 +266,7 @@ export function readModelViewportPage(
     mirrorMargins,
     cache,
     undefined,
-    useRetained,
+    useRetained ? 'prefer-retained' : 'native',
   )
   if (!cache || held?.layout !== layout) return body
   return body.then((result) => {
@@ -280,7 +282,7 @@ export function readModelViewportPage(
       mirrorMargins,
       cache,
       undefined,
-      useRetained,
+      useRetained ? 'prefer-retained' : 'native',
     )
   })
 }
@@ -297,6 +299,24 @@ export function readPreparedModelViewportPage(
   return readViewportPageWindow(source, layout, page, mirrorMargins, undefined, prepared)
 }
 
+/** Package a page from already measured geometry without mounting another view. */
+export function readRetainedModelViewportPage(
+  source: ModelFlowSource,
+  layout: Publication,
+  page: ModelViewportPage,
+  mirrorMargins: boolean,
+) {
+  return readViewportPageWindow(
+    source,
+    layout,
+    page,
+    mirrorMargins,
+    undefined,
+    undefined,
+    'retained',
+  )
+}
+
 async function readViewportPageWindow(
   source: ModelFlowSource,
   layout: Publication,
@@ -304,7 +324,7 @@ async function readViewportPageWindow(
   mirrorMargins: boolean,
   cache?: ModelViewportReadCache,
   prepared?: PreparedModelWindow,
-  useRetained = true,
+  measurement: 'prefer-retained' | 'native' | 'retained' = 'prefer-retained',
 ): Promise<ModelViewportBody | { unavailable: string }> {
   source.signal.throwIfAborted()
   if (source.doc !== layout.document)
@@ -589,8 +609,16 @@ async function readViewportPageWindow(
         block.from === first.sourcePos &&
         headerEnd !== undefined &&
         !cellSpans.some(({ from }) => from < headerEnd)
-      )
+      ) {
         repeatedHeader.copyFromBody = true
+        const table = facts?.get(block.from)?.table
+        const header = table?.header
+        if (header) {
+          const end = table.rowLeads[header.heights.length]
+          if (end !== undefined && !cellSpans.some(({ from }) => from < end))
+            repeatedHeader.geometry = header
+        }
+      }
       decorations.push(...cellSpans)
     }
     decorations.sort((a, b) => a.from - b.from)
@@ -606,10 +634,12 @@ async function readViewportPageWindow(
       },
     }
   }
-  if (useRetained && layout.paint && !prepared && anchoredDrawings.size === 0) {
+  if (measurement !== 'native' && layout.paint && !prepared && anchoredDrawings.size === 0) {
     const body = project(layout.paint)
-    if (!('unavailable' in body)) return body
+    if (measurement === 'retained' || !('unavailable' in body)) return body
   }
+  if (measurement === 'retained')
+    return { unavailable: 'Page needs its measured presentation window' }
 
   let retain = false
   try {

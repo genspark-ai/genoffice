@@ -85,6 +85,26 @@ function textOnly(node: PmNode) {
   return plain
 }
 
+function isLocalTableTextEdit(
+  old: PmNode,
+  doc: PmNode,
+  start: number,
+  end: { a: number; b: number },
+) {
+  const before = old.resolve(start)
+  const after = doc.resolve(start)
+  return (
+    before.depth >= 4 &&
+    before.depth === after.depth &&
+    before.parent.isTextblock &&
+    before.parent.sameMarkup(after.parent) &&
+    textOnly(before.parent) &&
+    textOnly(after.parent) &&
+    end.a <= before.end() &&
+    end.b <= after.end()
+  )
+}
+
 function independent(block: BlockBox) {
   return (
     block.domHeight !== undefined &&
@@ -139,12 +159,17 @@ export async function remeasureModelEdit(
   const tableResize = !paragraph && onlyTableSizeChanged(before, after)
   const pos = grid?.pos ?? old.resolve(start).posAtIndex(index, 0)
   let last = index
+  let tableTextEdit = false
   if (grid) {
     if (!tableResize || before.nodeSize !== after.nodeSize) return
   } else {
     const tail = old.content.findDiffEnd(doc.content)
     if (!tail) return
-    if (paragraph || tableResize) {
+    tableTextEdit =
+      before.type.spec.tableRole === 'table' &&
+      before.sameMarkup(after) &&
+      isLocalTableTextEdit(old, doc, start, tail)
+    if (paragraph || tableResize || tableTextEdit) {
       if (tail.a > pos + before.nodeSize || tail.b > pos + after.nodeSize) return
     } else {
       if (tail.a !== tail.b || tail.a <= pos) return
@@ -201,7 +226,7 @@ export async function remeasureModelEdit(
       (!edited.paragraphLines ||
         original.sourceKind !== 'body' ||
         edited.widthPx !== original.widthPx)) ||
-    (tableResize && (!edited.tableLines || original.sourceKind !== 'table'))
+    ((tableResize || tableTextEdit) && (!edited.tableLines || original.sourceKind !== 'table'))
   )
     return
   const offset = first === 0 ? 0 : prevWindow[local - 1].top - measured[local - 1].top
@@ -290,6 +315,5 @@ export async function remeasureModelEdit(
     pos,
     sizeDelta,
     matching,
-    tableGeometryUnchangedOutsideEdit: tableResize || !paragraph,
   }
 }

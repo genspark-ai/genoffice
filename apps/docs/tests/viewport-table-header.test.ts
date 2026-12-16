@@ -1,5 +1,8 @@
 import { expect, it } from 'vitest'
-import { copyViewportTableHeader } from '../src/renderer/editor/viewport-table-header'
+import {
+  copyViewportTableHeader,
+  measureTableHeader,
+} from '../src/renderer/editor/viewport-table-header'
 
 const canvas = { left: 50, top: 100, width: 680, height: 900 }
 const box = { left: 90, top: 135, width: 460, height: 600 }
@@ -73,33 +76,46 @@ it('reconciles a table edit without replacing unchanged rows or their layout con
   }
 })
 
-it('projects only the repeated rows and their border context with the resolved grid', () => {
-  const view = document.createElement('div')
-  view.innerHTML =
-    '<table style="position:absolute;table-layout:fixed"><colgroup><col><col></colgroup><tbody>' +
-    '<tr data-repeat-header="1"><th>First</th><th>Last</th></tr>' +
-    '<tr><td>Neighbor</td><td>Border context</td></tr>' +
-    '<tr><td>Other</td><td>Body</td></tr></tbody></table>'
-  const source = view.querySelector('table')!
-  source.querySelectorAll('col').forEach((col, i) => {
-    col.getBoundingClientRect = () => new DOMRect(0, 0, [180, 280][i], 0)
-  })
-  Array.from(source.rows).forEach((row) => {
-    row.getBoundingClientRect = () => new DOMRect(0, 0, 460, 30)
-  })
-  const copy = copyViewportTableHeader(view, source, canvas, box)!
-  try {
-    const replica = copy.element.querySelector('table')!
-    expect(replica.rows).toHaveLength(2)
-    expect(Array.from(replica.querySelectorAll('col'), (col) => col.style.width)).toEqual([
-      '180px',
-      '280px',
-    ])
-    source.rows[2].cells[0].textContent = 'New body text'
-    expect(copy.update(view, source)).toBe(true)
-    expect(replica.rows).toHaveLength(2)
-    expect(source.rows).toHaveLength(3)
-  } finally {
-    copy.destroy()
-  }
-})
+it.each([false, true])(
+  'projects only the repeated rows and their border context (retained grid: %s)',
+  (retained) => {
+    const view = document.createElement('div')
+    view.innerHTML =
+      '<table style="position:absolute;table-layout:fixed"><colgroup><col><col></colgroup><tbody>' +
+      '<tr data-repeat-header="1"><th>First</th><th>Last</th></tr>' +
+      '<tr><td>Neighbor</td><td>Border context</td></tr>' +
+      '<tr><td>Other</td><td>Body</td></tr></tbody></table>'
+    const source = view.querySelector('table')!
+    source.querySelectorAll('col').forEach((col, i) => {
+      col.getBoundingClientRect = () => new DOMRect(0, 0, [180, 280][i], 0)
+    })
+    Array.from(source.rows).forEach((row) => {
+      row.getBoundingClientRect = () => new DOMRect(0, 0, 460, 30)
+    })
+    const geometry = retained ? measureTableHeader(source) : undefined
+    if (retained) {
+      expect(geometry).toEqual({ widths: [180, 280], heights: [30, 30] })
+      for (const element of source.querySelectorAll('col, tr'))
+        element.getBoundingClientRect = () => {
+          throw new Error('Header already has measured tracks')
+        }
+    }
+    const copy = copyViewportTableHeader(view, source, canvas, box, geometry)!
+    try {
+      const replica = copy.element.querySelector('table')!
+      expect(replica.rows).toHaveLength(2)
+      expect(Array.from(replica.querySelectorAll('col'), (col) => col.style.width)).toEqual([
+        '180px',
+        '280px',
+      ])
+      if (!retained) {
+        source.rows[2].cells[0].textContent = 'New body text'
+        expect(copy.update(view, source)).toBe(true)
+      }
+      expect(replica.rows).toHaveLength(2)
+      expect(source.rows).toHaveLength(3)
+    } finally {
+      copy.destroy()
+    }
+  },
+)

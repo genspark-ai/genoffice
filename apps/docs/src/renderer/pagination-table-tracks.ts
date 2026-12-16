@@ -270,6 +270,7 @@ export function layoutTableTracks(
     ranges.sort((a, b) => a.from - b.from)
     for (let i = 0; i < ranges.length; i++)
       ranges[i].through = Math.max(ranges[i].to, ranges[i - 1]?.through ?? ranges[i].to)
+    const header = paint.table.header
     result.projectPaint = {
       ...paint,
       box: { ...paint.box, height: domHeight },
@@ -282,6 +283,8 @@ export function layoutTableTracks(
         ),
         rowLeads: paint.table.rowLeads.map((pos) => (pos === undefined ? pos : pos + position)),
         lines: projectedTableAnchors(record.ink, shifts),
+        header:
+          header && !fills.some(({ row }) => row < header.heights.length) ? header : undefined,
       },
     }
   }

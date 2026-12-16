@@ -1,5 +1,6 @@
 import type { Node as DocumentNode } from '@tiptap/pm/model'
 import { EditorState } from '@tiptap/pm/state'
+import type { EditorProps } from '@tiptap/pm/view'
 import { AuthoredEditor } from './editor/authored-document'
 import {
   measureLayoutKeyboardBoundaries,
@@ -8,7 +9,11 @@ import {
 import { editorExtensions } from './editor/extensions'
 import { createModelMeasurePreparation } from './editor/model-measure-presentation'
 import { createModelMeasureWindow, reuseModelMeasureOffsets } from './editor/model-measure-window'
-import { modelViewportPages, readModelViewportPage } from './editor/model-viewport-layout'
+import {
+  modelViewportPages,
+  readModelViewportPage,
+  readRetainedModelViewportPage,
+} from './editor/model-viewport-layout'
 import { locateModelViewportTarget } from './editor/model-viewport-navigation'
 import { configureLayoutEnvironment } from './model-layout-environment'
 import {
@@ -25,6 +30,7 @@ import type { ModelFlowSource } from './pagination-model'
 import { sameLayoutValue, sameRemeasurePlan, type ModelLayoutSeed } from './pagination-model-edit'
 import { paginateModelDocument, type ModelPageSettings } from './pagination-model-layout'
 import { selectRowFills } from './pagination-model-tail'
+import { MeasurementRecords } from './pagination-measurement-records'
 import type { BlockPlan } from './pagination-plan'
 import type { BlockMeta } from './pagination-types'
 
@@ -136,6 +142,19 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
       },
       { signal: lifetime.signal },
     )
+  let measurementCache: { settings: WirePageSettings; records: MeasurementRecords } | undefined
+  let viewFactories: Pick<EditorProps, 'nodeViews' | 'markViews'> | undefined
+  function measurementRecords(settings: WirePageSettings) {
+    if (!measurementCache || !sameLayoutValue(settings, measurementCache.settings)) {
+      measurementCache = {
+        settings,
+        records: new MeasurementRecords(() =>
+          document.fonts?.status === 'loading' ? undefined : fontEpoch,
+        ),
+      }
+    }
+    return measurementCache.records
+  }
   let publishedPages = 0
   let revision = -1,
     publication = 0,
@@ -258,18 +277,22 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
     function sourceFor(signal: AbortSignal): ModelFlowSource {
       signal.throwIfAborted()
       const { state, plans, meta } = getPresentation()
+      viewFactories ??= {
+        nodeViews: editor.extensionManager.nodeViews,
+        markViews: editor.extensionManager.markViews,
+      }
       return {
         doc,
         signal,
         tableTracks: true,
+        records: measurementRecords(begin.settings),
         plans,
         metaOf: (idx) => meta.get(idx),
         marginTopPx: begin.marginTopPx,
         hasVertical: begin.hasVertical,
         window: createModelMeasureWindow(host, state, {
           attributes: init!.appearance.pageAttributes,
-          nodeViews: editor.extensionManager.nodeViews,
-          markViews: editor.extensionManager.markViews,
+          ...viewFactories,
         }),
         prepare: createModelMeasurePreparation({
           source: state,
@@ -286,7 +309,7 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
     return { doc, settings, sourceFor, getPresentation }
   }
 
-  function publish(
+  async function publish(
     begin: Begin,
     signal: AbortSignal,
     layout: Layout,
@@ -294,13 +317,39 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
     sourceFor: (signal: AbortSignal) => ModelFlowSource,
     partial: boolean,
     keyboardBoundaries?: DocumentKeyboardBoundaries,
-    firstPage?: WireLayout['firstPage'],
+    preparedPages?: WireLayout['preparedPages'],
     basePublication?: number,
+    measuredSource?: ModelFlowSource,
   ) {
     signal.throwIfAborted()
     const pages = modelViewportPages(layout, settings, init!.fallback)
     if (partial) pages.pop()
     if (partial && pages.length <= publishedPages) return
+    if (
+      !partial &&
+      begin.visiblePages?.length &&
+      measuredSource &&
+      layout.paint &&
+      document.fonts?.status !== 'loading'
+    ) {
+      // Publish the page cuts together with the visible portions that can be
+      // projected from this measurement. Scrolling still reads new pages on demand.
+      const fragments = await Promise.all(
+        begin.visiblePages.map(async (index) => {
+          const page = pages[index]
+          if (!page) return
+          const body = await readRetainedModelViewportPage(
+            measuredSource,
+            layout,
+            page,
+            init!.mirrorMargins,
+          )
+          if (!('unavailable' in body)) return { index, body }
+        }),
+      )
+      signal.throwIfAborted()
+      preparedPages = fragments.filter((page) => page !== undefined)
+    }
     publishedPages = pages.length
     let reader: ModelFlowSource | undefined
     active = {
@@ -367,7 +416,7 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
         ),
         out: wireOutput,
         keyboardBoundaries,
-        firstPage,
+        preparedPages,
       },
     })
   }
@@ -388,7 +437,9 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
       const body = await readModelViewportPage(source, layout, pages[0], init!.mirrorMargins)
       if ('unavailable' in body) return
       performance.mark('open-v2:opening:done')
-      publish(begin, signal, layout, prefixSettings, sourceFor, true, undefined, body)
+      await publish(begin, signal, layout, prefixSettings, sourceFor, true, undefined, [
+        { index: 0, body },
+      ])
     } finally {
       source.window.destroy()
     }
@@ -423,7 +474,7 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
     if (hit >= 0) {
       const [entry] = completed.splice(hit, 1)
       completed.unshift(entry)
-      publish(
+      await publish(
         begin,
         signal,
         { ...entry.layout, document: doc },
@@ -475,7 +526,7 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
         complete,
         settings,
       )
-      publish(
+      await publish(
         begin,
         signal,
         complete,
@@ -485,6 +536,7 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
         keyboardBoundaries,
         undefined,
         gridBase?.publication === begin.basePublication ? begin.basePublication : undefined,
+        source,
       )
       completed.unshift({
         begin,

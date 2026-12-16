@@ -358,6 +358,7 @@ export function connectModelLayout(
       signal: AbortSignal,
       publish: (layout: WireLayout, partial: boolean, publication: number) => void,
       gridEdit?: TableGridEdit,
+      visiblePages?: readonly number[],
     ) {
       if (!readyState) await ready
       if (closed) throw closed
@@ -386,6 +387,7 @@ export function connectModelLayout(
           from,
           remove,
           ...(grid ? { gridPos: grid.pos, basePublication: received?.publication } : {}),
+          visiblePages,
           prefix,
           settings: {
             ...geometry,

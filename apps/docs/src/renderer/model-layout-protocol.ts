@@ -51,6 +51,7 @@ export type LayoutRequest =
       remove: number
       gridPos?: number
       basePublication?: number
+      visiblePages?: readonly number[]
       settings: WirePageSettings
       marginTopPx: number
       hasVertical: boolean
@@ -83,8 +84,8 @@ export type WireLayout = Omit<
 > & {
   blocks: Omit<ModelLayout['blocks'][number], 'tableLines' | 'tableRows' | 'rowPlan'>[]
   keyboardBoundaries?: DocumentKeyboardBoundaries
-  /** The first closed page can arrive with the initial publication. */
-  firstPage?: ModelViewportBody
+  /** Rendered fragments prepared against the same publication as the page cuts. */
+  preparedPages?: { index: number; body: ModelViewportBody }[]
 }
 export type LayoutResponse =
   | { type: 'ready' }

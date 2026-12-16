@@ -147,11 +147,10 @@ export async function paginateModelDocument(
     ))
   let independentTableFills = true
   // The caller already matched page geometry, typography, plans and metadata.
-  // A sizing or field-result update can keep all other tables' natural tracks.
-  // Their source positions and final fill requests must still match.
+  // Keep independent table tracks after a local edit. The table reader checks
+  // authored identity, surrounding blocks and fill requests at their new positions.
   const previousRowLayout =
-    edit?.tableGeometryUnchangedOutsideEdit &&
-    edit.sizeDelta === 0 &&
+    edit &&
     reuse?.previous?.independentTableFills &&
     reuse.completed?.document === reuse.previous.document &&
     !settings.geoms.some((geom) => geom.colWidths)

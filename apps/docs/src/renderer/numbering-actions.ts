@@ -4,7 +4,8 @@
  * NumberingContext built fresh per call so state never goes stale.
  */
 import type { Editor } from '@tiptap/core'
-import type { Transaction } from '@tiptap/pm/state'
+import type { Fragment } from '@tiptap/pm/model'
+import type { EditorState, Transaction } from '@tiptap/pm/state'
 import {
   computeListValues,
   customLevelFromNumberingLevel,
@@ -16,6 +17,54 @@ import {
 } from '@genoffice/docx-engine'
 import type { DocState, PendingNumbering } from './doc-state'
 import { t } from './i18n/locale'
+
+type ListKind = 'bullet' | 'ordered'
+
+const unassignedListChildren = new WeakMap<Fragment, boolean>()
+
+function containsUnassignedList(content: Fragment): boolean {
+  const cached = unassignedListChildren.get(content)
+  if (cached !== undefined) return cached
+  let missing = false
+  for (let index = 0; index < content.childCount; index++) {
+    const node = content.child(index)
+    if (
+      (node.type.name === 'docListItem' && node.attrs.numId === null) ||
+      containsUnassignedList(node.content)
+    ) {
+      missing = true
+      break
+    }
+  }
+  unassignedListChildren.set(content, missing)
+  return missing
+}
+
+/** A paste or import can introduce list items without a numbering definition.
+ * Share the result for unchanged authored subtrees across editing revisions. */
+export function assignMissingListIds(
+  state: EditorState,
+  allocate: (kind: ListKind) => string | null,
+): Transaction | undefined {
+  if (!containsUnassignedList(state.doc.content)) return
+  const missing: Array<{ pos: number; attrs: Record<string, unknown> }> = []
+  const reuse: Partial<Record<ListKind, string>> = {}
+  state.doc.descendants((node, pos) => {
+    if (node.type.name !== 'docListItem') return
+    const kind = (node.attrs.kind as ListKind) ?? 'bullet'
+    if (node.attrs.numId === null) missing.push({ pos, attrs: node.attrs })
+    else if (!reuse[kind]) reuse[kind] = String(node.attrs.numId)
+  })
+  const assigned: Partial<Record<ListKind, string | null>> = {}
+  const transaction = state.tr
+  for (const { pos, attrs } of missing) {
+    const kind = (attrs.kind as ListKind) ?? 'bullet'
+    if (!(kind in assigned)) assigned[kind] = reuse[kind] ?? allocate(kind)
+    const numId = assigned[kind]
+    if (numId) transaction.setNodeMarkup(pos, undefined, { ...attrs, numId })
+  }
+  return transaction.docChanged ? transaction : undefined
+}
 
 /** The App state the numbering actions need; built fresh per call. */
 export interface NumberingContext {

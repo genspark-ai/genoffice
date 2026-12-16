@@ -3,6 +3,7 @@ import { outerTableRows, type DomLineRect } from '../pagination-lines'
 import { anchorShiftPx } from '../pagination-measure'
 import type { MountedModelWindow } from './model-measure-window'
 import { locatePageLead, modelTableRowPosition, retainTablePaintLeads } from './page-lead-anchor'
+import { measureTableHeader, type TableHeaderGeometry } from './viewport-table-header'
 
 export interface Span {
   from: number
@@ -99,6 +100,7 @@ export interface ModelBlockPaint {
     rows: CellChildren[]
     rowLeads: (number | undefined)[]
     lines: ReturnType<typeof retainTablePaintLeads>
+    header?: TableHeaderGeometry
   }
 }
 
@@ -142,12 +144,14 @@ export function captureModelBlockPaint(
     topShift: anchorShiftPx(el),
     spans,
     tocLeaders: tocLeadersOf(el),
-    ...(tableRows && {
-      table: {
-        rows: tableRows.map((row) => mappedRow(window, row)),
-        rowLeads: tableRows.map((row) => modelTableRowPosition(view, row, window.sourceFrom)),
-        lines: retainTablePaintLeads(view, el, tableInk),
-      },
-    }),
+    ...(tableRows &&
+      el instanceof HTMLTableElement && {
+        table: {
+          rows: tableRows.map((row) => mappedRow(window, row)),
+          rowLeads: tableRows.map((row) => modelTableRowPosition(view, row, window.sourceFrom)),
+          lines: retainTablePaintLeads(view, el, tableInk),
+          header: tableRows[0]?.dataset.repeatHeader === '1' ? measureTableHeader(el) : undefined,
+        },
+      }),
   }
 }

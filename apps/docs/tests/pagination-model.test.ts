@@ -466,9 +466,9 @@ describe('model-backed pagination', () => {
     },
   )
 
-  it.each(['column', 'row'])(
-    'does not remount distant split tables after a %s resize',
-    async (axis) => {
+  it.each(['column width', 'row height', 'cell text'])(
+    'does not remount distant split tables after a change to %s',
+    async (changed) => {
       const { source, host } = setup(18)
       const paragraph = (text: string) => schema.node('paragraph', null, schema.text(text))
       const table = (text: string, widthPx: number) =>
@@ -547,18 +547,20 @@ describe('model-backed pagination', () => {
       expect(complete.rowFills.size).toBe(3)
       const tablePos = original.resolve(0).posAtIndex(2, 0)
       const edit = EditorState.create({ doc: original }).tr
-      if (axis === 'column') edit.setNodeAttribute(tablePos, 'widthPx', 360)
-      else edit.setNodeAttribute(tablePos + 1, 'heightTwips', 1950)
-      const resized = edit.doc
-      const cold = await paginateModelDocument(forDoc(resized), settings)
-      expect(mountedForFills).toEqual(expect.arrayContaining(['edited table', 'distant table']))
+      if (changed === 'column width') edit.setNodeAttribute(tablePos, 'widthPx', 360)
+      else if (changed === 'row height') edit.setNodeAttribute(tablePos + 1, 'heightTwips', 1950)
+      else edit.insertText('new ', tablePos + 4)
+      const revised = edit.doc
+      const editedText = changed === 'cell text' ? 'new edited table' : 'edited table'
+      const cold = await paginateModelDocument(forDoc(revised), settings)
+      expect(mountedForFills).toEqual(expect.arrayContaining([editedText, 'distant table']))
       mountedForFills.length = 0
-      const warm = await paginateModelDocument(forDoc(resized), settings, {
+      const warm = await paginateModelDocument(forDoc(revised), settings, {
         previous,
         completed: complete,
         remember() {},
       })
-      expect(mountedForFills).toContain('edited table')
+      expect(mountedForFills).toContain(editedText)
       expect(mountedForFills).not.toContain('distant table')
       expect(mountedForFills).not.toContain('another table')
       expect(warm.cuts).toEqual(cold.cuts)

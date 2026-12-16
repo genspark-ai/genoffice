@@ -364,6 +364,7 @@ export function startModelViewport(
   let painting = false
   let initialPresented = false
   let pending = false
+  let visiblePages: number[] | undefined
   let scheduled = 0
   let idlePreparation: number | undefined
   const failedPreparation = new WeakMap<Publication, Set<number>>()
@@ -714,6 +715,7 @@ export function startModelViewport(
         }
         const { scale, visible } = viewportWindow(current)
         if (scale <= 0) break
+        if (!preparation) visiblePages = [...visible]
         const demand = preparation ? [preparation.index] : visible
         const pagePublication = publication
         // Every visible fragment of the grid must switch widths and row clips
@@ -851,7 +853,13 @@ export function startModelViewport(
             const table = body.repeatedHeader.copyFromBody && mount.surface.nodeDOM(first.from)
             const paper =
               status === 'applied' && view && table && table.nodeType === 1
-                ? copyViewportTableHeader(view, table as Element, content.canvas, first.box)
+                ? copyViewportTableHeader(
+                    view,
+                    table as Element,
+                    content.canvas,
+                    first.box,
+                    body.repeatedHeader.geometry,
+                  )
                 : undefined
             repeat.copy?.replica.destroy()
             if (paper) {
@@ -1090,7 +1098,7 @@ export function startModelViewport(
         partial: boolean,
         remotePublication?: number,
         prepared?: PreparedModelWindow,
-        firstPage?: WireLayout['firstPage'],
+        preparedPages?: WireLayout['preparedPages'],
       ) => {
         signal.throwIfAborted()
         if (disposed || run !== generation) return
@@ -1107,6 +1115,8 @@ export function startModelViewport(
         if (!pages.length || (partial && result && pages.length < result.pages.length)) return
         const last = pages[pages.length - 1]
         const measuredFonts = fontEpoch
+        const preparedBodies =
+          preparedPages?.length && new Map(preparedPages.map(({ index, body }) => [index, body]))
         publication++
         const published: Publication = {
           partial,
@@ -1118,7 +1128,8 @@ export function startModelViewport(
           sectionCounts: samePaper?.sectionCounts ?? sectionPageCounts(layout.slices),
           settings,
           readPage: async (index) => {
-            if (index === 0 && firstPage) return firstPage
+            const preparedBody = preparedBodies && preparedBodies.get(index)
+            if (preparedBody) return preparedBody
             if (remote && remotePublication !== undefined)
               return remote.page(snapshot.revision, remotePublication, index)
             if (prepared && !prepared.mounted.view.isDestroyed) {
@@ -1173,15 +1184,16 @@ export function startModelViewport(
           snapshot.revision,
           !result || result.partial,
           signal,
-          ({ firstPage, ...geometry }, partial, id) =>
+          ({ preparedPages, ...geometry }, partial, id) =>
             publish(
               { ...geometry, document: snapshot.state.doc },
               partial,
               id,
               undefined,
-              firstPage,
+              preparedPages,
             ),
           grid,
+          result && visiblePages,
         )
         return
       }

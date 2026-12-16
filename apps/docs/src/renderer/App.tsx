@@ -643,6 +643,7 @@ import {
 import {
   allocateListNumId as allocateListNumIdImpl,
   addPictureBullet,
+  assignMissingListIds,
   changeListLevel as changeListLevelImpl,
   continueNumbering as continueNumberingImpl,
   currentListTarget as currentListTargetImpl,
@@ -3495,36 +3496,14 @@ export function App({
     [setZoteroDocumentData],
   )
 
-  /** Pasted list items lacking a numId (schema default null; saving would lose list semantics):
-   *  reuse the numId of an existing same-kind instance, otherwise fall back to creating a definition */
   useEffect(() => {
     if (!editor) return
     const fill = () => {
-      const missing: Array<{ pos: number; attrs: Record<string, unknown> }> = []
-      const reuse: Partial<Record<'bullet' | 'ordered', string>> = {}
-      editor.state.doc.descendants((node, pos) => {
-        if (node.type.name !== 'docListItem') return
-        const kind = (node.attrs.kind as 'bullet' | 'ordered') ?? 'bullet'
-        if (node.attrs.numId !== null) {
-          if (!reuse[kind]) reuse[kind] = String(node.attrs.numId)
-          return
-        }
-        missing.push({ pos, attrs: node.attrs })
-      })
-      if (missing.length === 0) return
-      const idOf: Partial<Record<'bullet' | 'ordered', string | null>> = {}
-      let tr = editor.state.tr
-      for (const item of missing) {
-        const kind = (item.attrs.kind as 'bullet' | 'ordered') ?? 'bullet'
-        if (!(kind in idOf)) idOf[kind] = reuse[kind] ?? allocateListNumId(kind)
-        const numId = idOf[kind]
-        if (numId) tr = tr.setNodeMarkup(item.pos, undefined, { ...item.attrs, numId })
-      }
-      if (tr.docChanged) {
-        const before = editor.state.doc
-        editor.view.dispatch(tr)
-        carryDocSeen(editor, before)
-      }
+      const before = editor.state
+      const transaction = assignMissingListIds(before, allocateListNumId)
+      if (!transaction) return
+      editor.view.dispatch(transaction)
+      carryDocSeen(editor, before.doc)
     }
     editor.on('update', fill)
     return () => {

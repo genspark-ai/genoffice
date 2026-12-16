@@ -175,12 +175,46 @@ interface CharBox {
   width: number
   /** inherited letter-spacing (px) included in width */
   ls: number
-  top: number
-  bottom: number
+}
+
+type TextBounds = Pick<DOMRect, 'top' | 'bottom' | 'left' | 'right'>
+interface MeasuredLine {
+  chars: CharBox[]
+  firstLeft: number
   left: number
   right: number
-  /** rendered right edge (screen px) when measured straight off the DOM text */
-  rendRight?: number
+  last: TextBounds
+  renderedRight?: number
+}
+
+// These code units have one forward advance in a horizontal LTR run.
+// Spaces, combining marks, surrogate pairs and bidi controls need individual boxes.
+const contiguousCjkText = /[\u3400-\u4dbf\u4e00-\u9fff、。，；：！？（）「」『』【】《》]+/g
+
+/** Measure native line fragments instead of querying layout for every glyph.
+ * If a range spans multiple fragments, subdivide until each rectangle describes
+ * one continuous run on one visual line. */
+function measureCjkFragments(
+  range: Range,
+  text: Text,
+  from: number,
+  to: number,
+  append: (from: number, to: number, bounds: TextBounds) => void,
+) {
+  range.setStart(text, from)
+  range.setEnd(text, to)
+  if (to === from + 1) {
+    append(from, to, range.getBoundingClientRect())
+    return
+  }
+  const rects = range.getClientRects()
+  if (rects.length === 1 && rects[0].height > 0 && rects[0].width > 0) {
+    append(from, to, rects[0])
+    return
+  }
+  const middle = from + Math.floor((to - from) / 2)
+  measureCjkFragments(range, text, from, middle, append)
+  measureCjkFragments(range, text, middle, to, append)
 }
 
 const shiftShrinks = (r: MeasuredShrink[], d: number) => r.map((s) => ({ ...s, from: s.from + d }))
@@ -640,12 +674,31 @@ class CjkPunctShrinkView {
     const textIndent = parseFloat(cs.textIndent) || 0
     const paraLang = (node.attrs.eaLang as string | null) ?? this.storage.docEastAsiaLang
 
-    // per-character boxes: character rects give the line geometry (straight
-    // off the DOM text when it maps cleanly, else via caret coords, both
-    // surviving decoration-split text nodes); natural advances come from
-    // canvas metrics so active shrink decorations do not feed back into the
-    // next round
-    const chars: CharBox[] = []
+    // Native fragments establish line boundaries. Canvas advances preserve the
+    // authored widths while shrink decorations change the rendered advances.
+    const measuredLines: MeasuredLine[] = []
+    let activeLine: MeasuredLine | undefined
+    const append = (chars: CharBox[], bounds: TextBounds, rendered: boolean) => {
+      if (
+        !activeLine ||
+        !sameLine(activeLine.last, bounds) ||
+        bounds.left < activeLine.firstLeft - 1
+      ) {
+        activeLine = {
+          chars: [],
+          firstLeft: bounds.left,
+          left: bounds.left,
+          right: bounds.right,
+          last: bounds,
+        }
+        measuredLines.push(activeLine)
+      }
+      activeLine.chars.push(...chars)
+      activeLine.left = Math.min(activeLine.left, bounds.left)
+      activeLine.right = Math.max(activeLine.right, bounds.right)
+      activeLine.renderedRight = rendered ? bounds.right : undefined
+      activeLine.last = bounds
+    }
     let breakPositions: number[] = []
     const paraFont = fontOf(cs)
     // balanced grids give full-width spans a larger letter-spacing than the paragraph
@@ -672,26 +725,44 @@ class CjkPunctShrinkView {
       breakPositions = mapped.breaks
       const range = charRange()
       for (const slot of mapped.slots) {
-        const { font, ls } = styleAt(slot.dom.parentElement)
+        const parent = slot.dom.parentElement
+        const { font, ls } = styleAt(parent)
         const data = slot.dom.data
-        for (let i = 0; i < data.length; i++) {
-          range.setStart(slot.dom, i)
-          range.setEnd(slot.dom, i + 1)
-          const r = range.getBoundingClientRect()
-          const width = charAdvancePx(font, data[i]) + ls
-          chars.push({
-            ch: data[i],
-            from: slot.from + i,
-            ea: slot.ea,
-            width,
-            ls,
-            top: r.top,
-            bottom: r.bottom,
-            left: r.left,
-            right: r.left + width * zoom,
-            rendRight: r.right,
-          })
+        const appendRange = (from: number, to: number, bounds: TextBounds) => {
+          const chars: CharBox[] = []
+          for (let i = from; i < to; i++)
+            chars.push({
+              ch: data[i],
+              from: slot.from + i,
+              ea: slot.ea,
+              width: charAdvancePx(font, data[i]) + ls,
+              ls,
+            })
+          append(chars, bounds, true)
         }
+        const appendCharacters = (from: number, to: number) => {
+          for (let i = from; i < to; i++) {
+            range.setStart(slot.dom, i)
+            range.setEnd(slot.dom, i + 1)
+            appendRange(i, i + 1, range.getBoundingClientRect())
+          }
+        }
+        let from = 0
+        if (parent && cs.writingMode === 'horizontal-tb') {
+          const style = window.getComputedStyle(parent)
+          if (
+            style.direction === 'ltr' &&
+            style.writingMode === 'horizontal-tb' &&
+            !(parseFloat(style.letterSpacing) < 0)
+          ) {
+            for (const match of data.matchAll(contiguousCjkText)) {
+              appendCharacters(from, match.index)
+              from = match.index + match[0].length
+              measureCjkFragments(range, slot.dom, match.index, from, appendRange)
+            }
+          }
+        }
+        appendCharacters(from, data.length)
       }
     }
     // positions map linearly inside one DOM text node: only re-resolve at its end
@@ -728,36 +799,16 @@ class CjkPunctShrinkView {
               : (dp.node as Element | null)
           const st = styleAt(parent)
           const width = charAdvancePx(st.font, child.text[i]) + st.ls
-          chars.push({
-            ch: child.text[i],
-            from,
-            ea,
-            width,
-            ls: st.ls,
-            top: a.top,
-            bottom: a.bottom,
-            left: a.left,
-            right: a.left + width * zoom,
-          })
+          append(
+            [{ ch: child.text[i], from, ea, width, ls: st.ls }],
+            { ...a, right: a.left + width * zoom },
+            false,
+          )
         }
       })
-    if (bail || chars.length === 0) return []
+    if (bail || measuredLines.length === 0) return []
 
-    // group into rendered lines
-    const lines: CharBox[][] = []
-    let cur: CharBox[] | null = null
-    for (const c of chars) {
-      if (cur && sameLine(cur[cur.length - 1], c) && c.left >= cur[0].left - 1) {
-        cur.push(c)
-      } else {
-        cur = [c]
-        lines.push(cur)
-      }
-    }
-    // a paragraph a previous round collapsed onto a single line must keep its
-    // compression (keep path against the content box), so only empty bails
-    if (lines.length === 0) return []
-
+    const lines = measuredLines.map(({ chars }) => chars)
     const active = cjkPunctShrinkPluginKey.getState(view.state)
     const decorated = (c: CharBox) => (active?.find(c.from, c.from + 1).length ?? 0) > 0
     const hungDecorated = (c: CharBox) =>
@@ -767,11 +818,11 @@ class CjkPunctShrinkView {
     const hangModels: HangLineChars[] = []
     const lineModels: ShrinkLineChars[] = lines.map((line, k) => {
       const natural = line.reduce((s, c) => s + c.width, 0)
-      const left = Math.min(...line.map((c) => c.left))
+      const { left, right: fallbackRight, renderedRight } = measuredLines[k]
       // rendered right edge: the caret after the line's last character
       const lastChar = line[line.length - 1]
-      let right = lastChar.rendRight ?? Math.max(...line.map((c) => c.right))
-      if (lastChar.rendRight === undefined) {
+      let right = renderedRight ?? fallbackRight
+      if (renderedRight === undefined) {
         try {
           right = view.coordsAtPos(lastChar.from + 1, -1).left
         } catch {

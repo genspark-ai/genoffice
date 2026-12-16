@@ -11,12 +11,15 @@ export interface ViewportTableHeaderCopy {
   destroy(): void
 }
 
-/** Preserve the measured grid and the neighboring row for collapsed borders.
- * The replica owns header ink only. Its body need not extend to the last page. */
-function projectHeader(source: HTMLTableElement) {
+export interface TableHeaderGeometry {
+  widths: readonly number[]
+  heights: readonly number[]
+}
+
+function headerGrid(source: HTMLTableElement) {
   if (source.tBodies.length !== 1 || source.tHead || source.tFoot) return
   const grid = source.querySelector(':scope > colgroup')
-  if (!grid?.children.length || getComputedStyle(source).tableLayout !== 'fixed') return
+  if (!grid?.children.length) return
   const rows = Array.from(source.tBodies[0].rows)
   const firstBody = rows.findIndex((row) => row.dataset.repeatHeader !== '1')
   // Retain the first body row as border context for the last repeated row.
@@ -28,12 +31,41 @@ function projectHeader(source: HTMLTableElement) {
     )
   )
     return
-  const columns = Array.from(grid.children)
-  const scale = displayedCanvasScale(source.closest('.doc-zoom'))
-  const widths = columns.map((col) => col.getBoundingClientRect().width / scale)
+  return { grid, leading, columns: Array.from(grid.children) }
+}
+
+function measureHeaderGrid(
+  { columns, leading }: NonNullable<ReturnType<typeof headerGrid>>,
+  scale: number,
+): TableHeaderGeometry | undefined {
+  const widths = columns.map((column) => column.getBoundingClientRect().width / scale)
   if (widths.some((width) => !(width > 0))) return
   const heights = leading.map((row) => row.getBoundingClientRect().height / scale)
   if (heights.some((height) => !(height > 0))) return
+  return { widths, heights }
+}
+
+/** Capture the header tracks while the natural table is already measured. */
+export function measureTableHeader(source: HTMLTableElement): TableHeaderGeometry | undefined {
+  const grid = headerGrid(source)
+  if (grid && getComputedStyle(source).tableLayout === 'fixed') return measureHeaderGrid(grid, 1)
+}
+
+/** Preserve the measured grid and the neighboring row for collapsed borders.
+ * The replica owns header ink only. Its body need not extend to the last page. */
+function projectHeader(source: HTMLTableElement, measured?: TableHeaderGeometry) {
+  const context = headerGrid(source)
+  if (!context) return
+  const { grid, leading, columns } = context
+  const currentScale = () => displayedCanvasScale(source.closest('.doc-zoom'))
+  const geometry =
+    measured?.widths.length === columns.length && measured.heights.length === leading.length
+      ? measured
+      : getComputedStyle(source).tableLayout === 'fixed'
+        ? measureHeaderGrid(context, currentScale())
+        : undefined
+  if (!geometry) return
+  const { widths, heights } = geometry
   const table = source.cloneNode(false) as HTMLTableElement
   const tableGrid = grid.cloneNode(true) as HTMLElement
   widths.forEach((width, i) => {
@@ -49,7 +81,7 @@ function projectHeader(source: HTMLTableElement) {
   leading.forEach((row, index) => tbody.append(cloneRow(row, index)))
   table.style.setProperty('height', 'auto', 'important')
   table.append(tableGrid, tbody)
-  return { table, leading, widths, columns, heights, scale, cloneRow }
+  return { table, leading, widths, columns, heights, currentScale, cloneRow }
 }
 
 /**
@@ -61,6 +93,7 @@ export function copyViewportTableHeader(
   table: Element,
   canvas: LayoutBox,
   box: LayoutBox,
+  measured?: TableHeaderGeometry,
 ): ViewportTableHeaderCopy | undefined {
   if (
     table.tagName !== 'TABLE' ||
@@ -77,7 +110,7 @@ export function copyViewportTableHeader(
   paper.setAttribute('contenteditable', 'false')
   paper.removeAttribute('tabindex')
   const source = table as HTMLTableElement
-  const projection = projectHeader(source)
+  const projection = projectHeader(source, measured)
   const replica = projection?.table ?? (source.cloneNode(true) as HTMLTableElement)
   replica.style.setProperty('top', `${box.top - canvas.top}px`, 'important')
   replica.style.setProperty('left', `${box.left - canvas.left}px`, 'important')
@@ -118,27 +151,24 @@ export function copyViewportTableHeader(
         return false
       record(observer.takeRecords())
       if (changedGrid) return false
-      if (
-        projection &&
-        dirty.size &&
-        (projection.leading.some(
-          (row, i) =>
-            source.rows[i] !== row ||
-            Math.abs(
-              row.getBoundingClientRect().height / projection.scale - projection.heights[i],
-            ) > 0.05 ||
-            Array.from(row.cells).some(
-              (cell) => !cell.rowSpan || cell.rowSpan + i > projection.leading.length,
-            ),
-        ) ||
+      if (projection && dirty.size) {
+        const scale = projection.currentScale()
+        if (
+          projection.leading.some(
+            (row, i) =>
+              source.rows[i] !== row ||
+              Math.abs(row.getBoundingClientRect().height / scale - projection.heights[i]) > 0.05 ||
+              Array.from(row.cells).some(
+                (cell) => !cell.rowSpan || cell.rowSpan + i > projection.leading.length,
+              ),
+          ) ||
           projection.columns.some(
             (col, i) =>
-              Math.abs(
-                col.getBoundingClientRect().width / projection.scale - projection.widths[i],
-              ) > 0.05,
-          ))
-      )
-        return false
+              Math.abs(col.getBoundingClientRect().width / scale - projection.widths[i]) > 0.05,
+          )
+        )
+          return false
+      }
       for (const row of dirty) {
         if (row.rowIndex < 0 || row.matches('[id]') || row.querySelector(dynamicContent))
           return false
