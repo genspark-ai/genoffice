@@ -983,6 +983,10 @@ const tMain = createI18n({
     watchdogWait: '继续等待',
     watchdogClose: '关闭文档',
     watchdogIgnore: '本次不再提醒',
+    watchdogSharedTitle: '多个文档占用资源过高',
+    watchdogSharedBody:
+      '此窗口中的 {count} 个文档共用同一个渲染进程，已持续数分钟占用大量内存或 CPU（合计内存 {memory} MB，CPU {cpu}%）。可以继续等待，或关闭其中任意一个（有未保存的改动会先询问是否保存）。诊断信息已记录。', // public-hygiene: allow
+    watchdogCloseNamed: '关闭“{title}”',
     rendererGoneTitle: '文档意外停止',
     rendererGoneBody:
       '“{title}” 意外关闭（{reason}）。很大的文档可能需要比这台电脑剩余更多的内存。可以重新打开再试，或关闭它。诊断信息已记录。', // public-hygiene: allow
@@ -1111,6 +1115,10 @@ const tMain = createI18n({
     watchdogWait: 'Keep Waiting',
     watchdogClose: 'Close Document',
     watchdogIgnore: "Don't Remind Again",
+    watchdogSharedTitle: 'Documents are using too many resources',
+    watchdogSharedBody:
+      'The {count} documents in this window share one renderer, which has been using a lot of memory or CPU for several minutes ({memory} MB, {cpu}% CPU in total). You can keep waiting, or close any one of them (you will be asked to save unsaved changes first). Diagnostics have been recorded.',
+    watchdogCloseNamed: 'Close “{title}”',
     rendererGoneTitle: 'A document stopped unexpectedly',
     rendererGoneBody:
       '“{title}” closed unexpectedly ({reason}). A very large document can need more memory than this computer has free. Reopen it to try again, or close it. Diagnostics have been recorded.',
@@ -1249,6 +1257,10 @@ const tMain = createI18n({
     watchdogWait: 'Tiếp tục chờ',
     watchdogClose: 'Đóng tài liệu',
     watchdogIgnore: 'Không nhắc lại nữa',
+    watchdogSharedTitle: 'Nhiều tài liệu đang dùng quá nhiều tài nguyên',
+    watchdogSharedBody:
+      '{count} tài liệu trong cửa sổ này dùng chung một trình kết xuất, đã dùng nhiều bộ nhớ hoặc CPU trong vài phút (tổng {memory} MB, {cpu}% CPU). Bạn có thể tiếp tục chờ hoặc đóng bất kỳ tài liệu nào trong số đó (sẽ hỏi lưu các thay đổi chưa lưu trước). Thông tin chẩn đoán đã được ghi lại.',
+    watchdogCloseNamed: 'Đóng "{title}"',
     rendererGoneTitle: 'Tài liệu đã dừng đột ngột',
     rendererGoneBody:
       '“{title}” đã đóng đột ngột ({reason}). Một tài liệu rất lớn có thể cần nhiều bộ nhớ hơn mức máy tính này còn trống. Hãy mở lại để thử lần nữa hoặc đóng nó. Thông tin chẩn đoán đã được ghi lại.',
@@ -1387,6 +1399,10 @@ const tMain = createI18n({
     watchdogWait: 'Beklemeye Devam Et',
     watchdogClose: 'Belgeyi Kapat',
     watchdogIgnore: 'Bir Daha Hatırlatma',
+    watchdogSharedTitle: 'Belgeler çok fazla kaynak kullanıyor',
+    watchdogSharedBody:
+      'Bu penceredeki {count} belge aynı işleyiciyi paylaşıyor ve birkaç dakikadır çok fazla bellek veya CPU kullanıyor (toplam {memory} MB, %{cpu} CPU). Beklemeye devam edebilir ya da bunlardan herhangi birini kapatabilirsiniz (önce kaydedilmemiş değişiklikleri kaydetmeniz istenecek). Tanılama bilgileri kaydedildi.',
+    watchdogCloseNamed: '"{title}" belgesini kapat',
     rendererGoneTitle: 'Bir belge beklenmedik şekilde durdu',
     rendererGoneBody:
       '“{title}” beklenmedik şekilde kapandı ({reason}). Çok büyük bir belge, bu bilgisayarın boş belleğinden fazlasına ihtiyaç duyabilir. Yeniden denemek için tekrar açın veya kapatın. Tanılama bilgileri kaydedildi.',
@@ -1524,6 +1540,10 @@ const tMain = createI18n({
     watchdogWait: 'Várakozás folytatása',
     watchdogClose: 'Dokumentum bezárása',
     watchdogIgnore: 'Ne emlékeztessen többé',
+    watchdogSharedTitle: 'A dokumentumok túl sok erőforrást használnak',
+    watchdogSharedBody:
+      'Az ablakban lévő {count} dokumentum ugyanazt a renderelőt használja, amely már több perce jelentős memória- vagy CPU-használatot mutat (összesen {memory} MB, {cpu}% CPU). Várhatsz tovább, vagy bezárhatod bármelyiket (a bezárás előtt megkérdezzük az elmentetlen módosítások mentését). A diagnosztikai adatok rögzítésre kerültek.',
+    watchdogCloseNamed: '„{title}” bezárása',
     rendererGoneTitle: 'Egy dokumentum váratlanul leállt',
     rendererGoneBody:
       '„{title}” váratlanul bezárult ({reason}). Egy nagyon nagy dokumentumnak több memória kellhet, mint amennyi ezen a gépen szabad. Nyissa meg újra, vagy zárja be. A diagnosztikai adatok rögzítve.',
@@ -1662,6 +1682,10 @@ const tMain = createI18n({
     watchdogWait: '待つ',
     watchdogClose: 'ドキュメントを閉じる',
     watchdogIgnore: '今回は再通知しない',
+    watchdogSharedTitle: '複数のドキュメントのリソース使用量が過大です',
+    watchdogSharedBody:
+      'このウィンドウの {count} 個のドキュメントが同じレンダラーを共有しており、数分間にわたり大量のメモリまたは CPU を使用しています（合計メモリ {memory} MB、CPU {cpu}%）。そのまま待つか、いずれかを閉じることができます（未保存の変更がある場合は保存を確認します）。診断情報を記録しました。',
+    watchdogCloseNamed: '「{title}」を閉じる',
     rendererGoneTitle: 'ドキュメントが予期せず停止しました',
     rendererGoneBody:
       '「{title}」が予期せず閉じました（{reason}）。非常に大きなドキュメントは、このコンピューターの空きメモリより多くを必要とする場合があります。もう一度開くか、閉じてください。診断情報を記録しました。',
@@ -1800,6 +1824,10 @@ const tMain = createI18n({
     watchdogWait: '계속 기다리기',
     watchdogClose: '문서 닫기',
     watchdogIgnore: '다시 알리지 않음',
+    watchdogSharedTitle: '여러 문서가 리소스를 과도하게 사용하고 있습니다',
+    watchdogSharedBody:
+      '이 창의 문서 {count}개가 하나의 렌더러를 공유하며 몇 분 동안 많은 메모리 또는 CPU를 사용하고 있습니다(총 메모리 {memory} MB, CPU {cpu}%). 계속 기다리거나 원하는 문서를 닫을 수 있습니다(저장되지 않은 변경 사항이 있으면 먼저 저장 여부를 묻습니다). 진단 정보가 기록되었습니다.',
+    watchdogCloseNamed: '"{title}" 닫기',
     rendererGoneTitle: '문서가 예기치 않게 중지됨',
     rendererGoneBody:
       '“{title}” 문서가 예기치 않게 닫혔습니다({reason}). 매우 큰 문서는 이 컴퓨터의 여유 메모리보다 많은 메모리가 필요할 수 있습니다. 다시 열어 시도하거나 닫으세요. 진단 정보가 기록되었습니다.',
@@ -1937,6 +1965,10 @@ const tMain = createI18n({
     watchdogWait: 'Continuer d’attendre',
     watchdogClose: 'Fermer le document',
     watchdogIgnore: 'Ne plus rappeler',
+    watchdogSharedTitle: 'Les documents consomment trop de ressources',
+    watchdogSharedBody:
+      'Les {count} documents de cette fenêtre partagent un même moteur de rendu, qui utilise beaucoup de mémoire ou de processeur depuis plusieurs minutes ({memory} Mo, {cpu} % CPU au total). Vous pouvez continuer à attendre ou fermer l’un d’eux (il vous sera d’abord demandé d’enregistrer les modifications non sauvegardées). Les diagnostics ont été enregistrés.',
+    watchdogCloseNamed: 'Fermer « {title} »',
     rendererGoneTitle: 'Un document s’est arrêté de façon inattendue',
     rendererGoneBody:
       '« {title} » s’est fermé de façon inattendue ({reason}). Un très gros document peut demander plus de mémoire que cet ordinateur n’en a de libre. Rouvrez-le pour réessayer, ou fermez-le. Les diagnostics ont été enregistrés.',
@@ -2076,6 +2108,10 @@ const tMain = createI18n({
     watchdogWait: 'Weiter warten',
     watchdogClose: 'Dokument schließen',
     watchdogIgnore: 'Nicht mehr erinnern',
+    watchdogSharedTitle: 'Dokumente beanspruchen zu viele Ressourcen',
+    watchdogSharedBody:
+      'Die {count} Dokumente in diesem Fenster teilen sich einen Renderer, der seit mehreren Minuten viel Arbeitsspeicher oder CPU belegt ({memory} MB, {cpu} % CPU insgesamt). Sie können weiter warten oder eines davon schließen (bei ungespeicherten Änderungen werden Sie zuerst zum Speichern gefragt). Diagnosedaten wurden aufgezeichnet.',
+    watchdogCloseNamed: '„{title}“ schließen',
     rendererGoneTitle: 'Ein Dokument wurde unerwartet beendet',
     rendererGoneBody:
       '„{title}“ wurde unerwartet geschlossen ({reason}). Ein sehr großes Dokument kann mehr Speicher brauchen, als dieser Computer frei hat. Öffnen Sie es erneut oder schließen Sie es. Diagnosedaten wurden gespeichert.',
@@ -2216,6 +2252,10 @@ const tMain = createI18n({
     watchdogWait: 'Seguir esperando',
     watchdogClose: 'Cerrar documento',
     watchdogIgnore: 'No recordar de nuevo',
+    watchdogSharedTitle: 'Los documentos consumen demasiados recursos',
+    watchdogSharedBody:
+      'Los {count} documentos de esta ventana comparten un mismo renderizador, que lleva varios minutos usando mucha memoria o CPU ({memory} MB, {cpu} % de CPU en total). Puedes seguir esperando o cerrar cualquiera de ellos (antes se te pedirá guardar los cambios sin guardar). Se ha registrado el diagnóstico.',
+    watchdogCloseNamed: 'Cerrar «{title}»',
     rendererGoneTitle: 'Un documento se detuvo inesperadamente',
     rendererGoneBody:
       '«{title}» se cerró inesperadamente ({reason}). Un documento muy grande puede necesitar más memoria de la que este equipo tiene libre. Vuelve a abrirlo para intentarlo de nuevo o ciérralo. Se registraron los diagnósticos.',
@@ -2355,6 +2395,10 @@ const tMain = createI18n({
     watchdogWait: 'รอต่อไป',
     watchdogClose: 'ปิดเอกสาร',
     watchdogIgnore: 'ไม่ต้องเตือนอีก',
+    watchdogSharedTitle: 'เอกสารหลายฉบับใช้ทรัพยากรมากเกินไป',
+    watchdogSharedBody:
+      'เอกสาร {count} ฉบับในหน้าต่างนี้ใช้ตัวเรนเดอร์เดียวกัน ซึ่งใช้หน่วยความจำหรือ CPU จำนวนมากติดต่อกันหลายนาที (รวมหน่วยความจำ {memory} MB, CPU {cpu}%) คุณสามารถรอต่อไปหรือปิดฉบับใดฉบับหนึ่งได้ (หากมีการเปลี่ยนแปลงที่ยังไม่บันทึกจะถามให้บันทึกก่อน) บันทึกข้อมูลวินิจฉัยแล้ว',
+    watchdogCloseNamed: 'ปิด "{title}"',
     rendererGoneTitle: 'เอกสารหยุดทำงานโดยไม่คาดคิด',
     rendererGoneBody:
       '“{title}” ปิดลงโดยไม่คาดคิด ({reason}) เอกสารที่ใหญ่มากอาจต้องใช้หน่วยความจำมากกว่าที่คอมพิวเตอร์เครื่องนี้มีว่าง เปิดใหม่เพื่อลองอีกครั้ง หรือปิดเอกสาร บันทึกข้อมูลวินิจฉัยไว้แล้ว',
@@ -2490,6 +2534,10 @@ const tMain = createI18n({
     watchdogWait: 'Terus Menunggu',
     watchdogClose: 'Tutup Dokumen',
     watchdogIgnore: 'Jangan ingatkan lagi',
+    watchdogSharedTitle: 'Beberapa dokumen menggunakan terlalu banyak sumber daya',
+    watchdogSharedBody:
+      '{count} dokumen di jendela ini berbagi satu perender, yang telah menggunakan banyak memori atau CPU selama beberapa menit (total {memory} MB, CPU {cpu}%). Anda dapat terus menunggu atau menutup salah satunya (perubahan yang belum disimpan akan ditanyakan lebih dulu). Diagnostik telah dicatat.',
+    watchdogCloseNamed: 'Tutup "{title}"',
     rendererGoneTitle: 'Dokumen berhenti tiba-tiba',
     rendererGoneBody:
       '“{title}” tertutup tiba-tiba ({reason}). Dokumen yang sangat besar bisa membutuhkan memori lebih banyak daripada yang masih kosong di komputer ini. Buka ulang untuk mencoba lagi, atau tutup. Diagnostik sudah dicatat.',
@@ -2629,6 +2677,10 @@ const tMain = createI18n({
     watchdogWait: 'Подождать',
     watchdogClose: 'Закрыть документ',
     watchdogIgnore: 'Больше не напоминать',
+    watchdogSharedTitle: 'Документы потребляют слишком много ресурсов',
+    watchdogSharedBody:
+      '{count} документов в этом окне используют общий процесс рендеринга, который уже несколько минут потребляет много памяти или процессора (всего {memory} МБ, {cpu}% CPU). Можно подождать ещё или закрыть любой из них (при несохранённых изменениях сначала будет предложено сохранить). Диагностика записана.',
+    watchdogCloseNamed: 'Закрыть «{title}»',
     rendererGoneTitle: 'Документ неожиданно остановлен',
     rendererGoneBody:
       '«{title}» неожиданно закрылся ({reason}). Очень большому документу может требоваться больше памяти, чем свободно на этом компьютере. Откройте его снова или закройте. Диагностика записана.',
@@ -2768,6 +2820,10 @@ const tMain = createI18n({
     watchdogWait: 'مواصلة الانتظار',
     watchdogClose: 'إغلاق المستند',
     watchdogIgnore: 'عدم التذكير مجددًا',
+    watchdogSharedTitle: 'المستندات تستهلك موارد كثيرة جدًا',
+    watchdogSharedBody:
+      'تتشارك {count} مستندات في هذه النافذة في محرك عرض واحد، يستهلك قدرًا كبيرًا من الذاكرة أو المعالج منذ عدة دقائق (الإجمالي {memory} م.ب، المعالج {cpu}%). يمكنك مواصلة الانتظار أو إغلاق أي منها (سيُطلب حفظ التغييرات غير المحفوظة أولًا). تم تسجيل بيانات التشخيص.',
+    watchdogCloseNamed: 'إغلاق "{title}"',
     rendererGoneTitle: 'توقف مستند بشكل غير متوقع',
     rendererGoneBody:
       'أُغلق «{title}» بشكل غير متوقع ({reason}). قد يحتاج المستند الكبير جدًا إلى ذاكرة أكثر مما هو متاح على هذا الكمبيوتر. أعد فتحه للمحاولة مجددًا أو أغلقه. تم تسجيل معلومات التشخيص.',
@@ -2903,6 +2959,10 @@ const tMain = createI18n({
     watchdogWait: 'Continuar aguardando',
     watchdogClose: 'Fechar documento',
     watchdogIgnore: 'Não lembrar novamente',
+    watchdogSharedTitle: 'Os documentos estão consumindo muitos recursos',
+    watchdogSharedBody:
+      'Os {count} documentos nesta janela compartilham um único renderizador, que está usando muita memória ou CPU há vários minutos ({memory} MB, {cpu}% de CPU no total). Você pode aguardar ou fechar qualquer um deles (será solicitado que salve as alterações pendentes primeiro). O diagnóstico foi registrado.',
+    watchdogCloseNamed: 'Fechar "{title}"',
     rendererGoneTitle: 'Um documento parou inesperadamente',
     rendererGoneBody:
       '“{title}” fechou inesperadamente ({reason}). Um documento muito grande pode precisar de mais memória do que este computador tem livre. Reabra-o para tentar de novo ou feche-o. Os diagnósticos foram registrados.',
@@ -3042,6 +3102,10 @@ const tMain = createI18n({
     watchdogWait: 'Continua ad attendere',
     watchdogClose: 'Chiudi documento',
     watchdogIgnore: 'Non ricordare più',
+    watchdogSharedTitle: 'I documenti stanno usando troppe risorse',
+    watchdogSharedBody:
+      'I {count} documenti in questa finestra condividono un unico renderer, che sta usando molta memoria o CPU da diversi minuti ({memory} MB, {cpu}% CPU in totale). Puoi continuare ad attendere o chiudere uno di essi (ti verrà chiesto prima di salvare le modifiche non salvate). La diagnostica è stata registrata.',
+    watchdogCloseNamed: 'Chiudi "{title}"',
     rendererGoneTitle: 'Un documento si è interrotto inaspettatamente',
     rendererGoneBody:
       '«{title}» si è chiuso inaspettatamente ({reason}). Un documento molto grande può richiedere più memoria di quella libera su questo computer. Riaprilo per riprovare oppure chiudilo. La diagnostica è stata registrata.',
@@ -3181,6 +3245,10 @@ const tMain = createI18n({
     watchdogWait: 'Czekaj dalej',
     watchdogClose: 'Zamknij dokument',
     watchdogIgnore: 'Nie przypominaj ponownie',
+    watchdogSharedTitle: 'Dokumenty zużywają zbyt dużo zasobów',
+    watchdogSharedBody:
+      'Dokumenty w tym oknie ({count}) współdzielą jeden proces renderowania, który od kilku minut zużywa dużo pamięci lub procesora (łącznie {memory} MB, {cpu}% CPU). Możesz dalej czekać albo zamknąć dowolny z nich (najpierw pojawi się pytanie o zapisanie niezapisanych zmian). Dane diagnostyczne zostały zapisane.',
+    watchdogCloseNamed: 'Zamknij „{title}”',
     rendererGoneTitle: 'Dokument nieoczekiwanie przestał działać',
     rendererGoneBody:
       '„{title}” zamknął się nieoczekiwanie ({reason}). Bardzo duży dokument może potrzebować więcej pamięci, niż ten komputer ma wolnej. Otwórz go ponownie albo zamknij. Diagnostyka została zapisana.',
@@ -3320,6 +3388,10 @@ const tMain = createI18n({
     watchdogWait: 'Dál čekat',
     watchdogClose: 'Zavřít dokument',
     watchdogIgnore: 'Znovu nepřipomínat',
+    watchdogSharedTitle: 'Dokumenty spotřebovávají příliš mnoho prostředků',
+    watchdogSharedBody:
+      'Dokumenty v tomto okně ({count}) sdílejí jeden renderer, který už několik minut využívá hodně paměti nebo procesoru (celkem {memory} MB, {cpu} % CPU). Můžete dál čekat, nebo zavřít kterýkoli z nich (u neuložených změn se nejdřív zeptáme na uložení). Diagnostika byla zaznamenána.',
+    watchdogCloseNamed: 'Zavřít „{title}“',
     rendererGoneTitle: 'Dokument se neočekávaně zastavil',
     rendererGoneBody:
       '„{title}“ se neočekávaně zavřel ({reason}). Velmi velký dokument může potřebovat víc paměti, než má tento počítač volné. Otevřete ho znovu, nebo ho zavřete. Diagnostika byla zaznamenána.',
@@ -3457,6 +3529,10 @@ const tMain = createI18n({
     watchdogWait: 'Blijven wachten',
     watchdogClose: 'Document sluiten',
     watchdogIgnore: 'Niet opnieuw herinneren',
+    watchdogSharedTitle: 'Documenten gebruiken te veel systeembronnen',
+    watchdogSharedBody:
+      'De {count} documenten in dit venster delen één renderer, die al enkele minuten veel geheugen of CPU gebruikt (samen {memory} MB, {cpu}% CPU). U kunt blijven wachten of een van de documenten sluiten (bij niet-opgeslagen wijzigingen wordt eerst gevraagd of u wilt opslaan). Diagnostische gegevens zijn vastgelegd.',
+    watchdogCloseNamed: '"{title}" sluiten',
     rendererGoneTitle: 'Een document is onverwacht gestopt',
     rendererGoneBody:
       '‘{title}’ is onverwacht gesloten ({reason}). Een heel groot document kan meer geheugen nodig hebben dan deze computer vrij heeft. Open het opnieuw of sluit het. De diagnose is vastgelegd.',
@@ -3596,6 +3672,10 @@ const tMain = createI18n({
     watchdogWait: 'Terus Menunggu',
     watchdogClose: 'Tutup Dokumen',
     watchdogIgnore: 'Jangan ingatkan lagi',
+    watchdogSharedTitle: 'Dokumen menggunakan terlalu banyak sumber',
+    watchdogSharedBody:
+      '{count} dokumen dalam tetingkap ini berkongsi satu penyampai, yang telah menggunakan banyak memori atau CPU selama beberapa minit (jumlah {memory} MB, CPU {cpu}%). Anda boleh terus menunggu atau menutup mana-mana satu daripadanya (perubahan yang belum disimpan akan ditanya dahulu). Diagnostik telah direkodkan.',
+    watchdogCloseNamed: 'Tutup "{title}"',
     rendererGoneTitle: 'Dokumen berhenti tanpa diduga',
     rendererGoneBody:
       '“{title}” tertutup tanpa diduga ({reason}). Dokumen yang sangat besar mungkin memerlukan lebih banyak memori daripada yang kosong pada komputer ini. Buka semula untuk mencuba lagi, atau tutupnya. Diagnostik telah direkodkan.',
@@ -3734,6 +3814,10 @@ const tMain = createI18n({
     watchdogWait: 'להמשיך לחכות',
     watchdogClose: 'סגירת המסמך',
     watchdogIgnore: 'לא להזכיר שוב',
+    watchdogSharedTitle: 'מסמכים צורכים יותר מדי משאבים',
+    watchdogSharedBody:
+      '{count} המסמכים בחלון הזה חולקים אותו מרנדר, שמשתמש בהרבה זיכרון או מעבד כבר כמה דקות (בסך הכול {memory} MB, מעבד {cpu}%). אפשר להמשיך לחכות או לסגור כל אחד מהם (אם יש שינויים שלא נשמרו, תתבקשו לשמור קודם). נתוני האבחון נרשמו.',
+    watchdogCloseNamed: 'סגירת "{title}"',
     rendererGoneTitle: 'מסמך נעצר באופן בלתי צפוי',
     rendererGoneBody:
       '‏„{title}” נסגר באופן בלתי צפוי ({reason}). מסמך גדול מאוד עשוי לדרוש יותר זיכרון ממה שפנוי במחשב זה. פתחו אותו מחדש כדי לנסות שוב, או סגרו אותו. פרטי האבחון נרשמו.',
@@ -3869,6 +3953,10 @@ const tMain = createI18n({
     watchdogWait: 'इंतज़ार जारी रखें',
     watchdogClose: 'दस्तावेज़ बंद करें',
     watchdogIgnore: 'दोबारा याद न दिलाएँ',
+    watchdogSharedTitle: 'कई दस्तावेज़ बहुत अधिक संसाधन ले रहे हैं',
+    watchdogSharedBody:
+      'इस विंडो के {count} दस्तावेज़ एक ही रेंडरर साझा करते हैं, जो कई मिनटों से बहुत अधिक मेमोरी या CPU इस्तेमाल कर रहा है (कुल मेमोरी {memory} MB, CPU {cpu}%)। आप इंतज़ार जारी रख सकते हैं या इनमें से कोई भी दस्तावेज़ बंद कर सकते हैं (बिना सहेजे बदलाव होने पर पहले सहेजने के लिए पूछा जाएगा)। निदान जानकारी दर्ज कर ली गई है।',
+    watchdogCloseNamed: '"{title}" बंद करें',
     rendererGoneTitle: 'दस्तावेज़ अचानक रुक गया',
     rendererGoneBody:
       '“{title}” अचानक बंद हो गया ({reason})। बहुत बड़े दस्तावेज़ को इस कंप्यूटर में खाली मेमोरी से अधिक मेमोरी चाहिए हो सकती है। फिर से कोशिश करने के लिए इसे दोबारा खोलें, या बंद करें। निदान जानकारी दर्ज कर ली गई है।',
@@ -4008,6 +4096,10 @@ const tMain = createI18n({
     watchdogWait: '繼續等待',
     watchdogClose: '關閉文件',
     watchdogIgnore: '本次不再提醒',
+    watchdogSharedTitle: '多個文件佔用資源過高',
+    watchdogSharedBody:
+      '此視窗中的 {count} 個文件共用同一個渲染程序，已持續數分鐘佔用大量記憶體或 CPU（合計記憶體 {memory} MB，CPU {cpu}%）。可以繼續等待，或關閉其中任意一個（有未儲存的變更會先詢問是否儲存）。診斷資訊已記錄。', // public-hygiene: allow
+    watchdogCloseNamed: '關閉「{title}」',
     rendererGoneTitle: '文件意外停止',
     rendererGoneBody:
       '「{title}」意外關閉（{reason}）。非常大的文件可能需要比這台電腦剩餘更多的記憶體。可以重新開啟再試，或關閉它。診斷資訊已記錄。', // public-hygiene: allow
