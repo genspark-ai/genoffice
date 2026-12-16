@@ -1,4 +1,5 @@
 import type { SectionSettings } from '@genoffice/docx-engine'
+import type { Fragment } from '@tiptap/pm/model'
 import { pageMargins } from '../page-margins'
 import type { PageCut, PageLead } from '../pagination-cuts'
 import { outerTableRows, rowSplitRulePage, rowSplitRuleStyle } from '../pagination-lines'
@@ -168,10 +169,97 @@ interface Placement {
   from: number
   to: number
   box: Box
+  tableRows?: SourceRange
   topShift?: number
   hidden?: boolean
   tocLeaders?: (number | null)[]
 }
+
+const tableRowGroups = new WeakMap<Fragment, Array<{ first: number; end: number }>>()
+
+function rowGroups(table: ModelFlowSource['doc']) {
+  const existing = tableRowGroups.get(table.content)
+  if (existing) return existing
+  const groups: Array<{ first: number; end: number }> = []
+  let first = 0
+  while (first < table.childCount) {
+    let end = first + 1
+    for (let i = first; i < end; i++) {
+      table.child(i).forEach((cell) => {
+        const span = Number(cell.attrs.rowspan ?? 1)
+        const through = span ? Math.min(i + span, table.childCount) : table.childCount
+        end = Math.max(end, through)
+      })
+    }
+    const group = { first, end }
+    for (let i = first; i < end; i++) groups.push(group)
+    first = end
+  }
+  tableRowGroups.set(table.content, groups)
+  return groups
+}
+
+function cropTablePlacement(
+  block: Placement,
+  table: ModelFlowSource['doc'],
+  paint: NonNullable<ModelBlockPaint['table']>,
+  clip: Box,
+) {
+  const rows = paint.rowBounds ?? []
+  if (rows.length !== table.childCount || !rows.length) return
+  const clipTop = clip.top - block.box.top - (block.topShift ?? 0)
+  const clipBottom = clipTop + clip.height
+  function firstMatching(matches: (row: (typeof rows)[number]) => boolean) {
+    let first = 0
+    let end = rows.length
+    while (first < end) {
+      const mid = (first + end) >>> 1
+      if (matches(rows[mid])) end = mid
+      else first = mid + 1
+    }
+    return first
+  }
+  const firstVisible = firstMatching(({ bottom }) => bottom > clipTop)
+  if (firstVisible === rows.length || rows[firstVisible].top >= clipBottom) return
+  const outside = firstMatching(({ top }) => top >= clipBottom)
+  // Keep the neighboring rows for collapsed borders and every authored row
+  // involved in a span that crosses the visible band.
+  const groups = rowGroups(table)
+  const first = groups[Math.max(0, firstVisible - 1)].first
+  const end = groups[Math.min(outside, rows.length - 1)].end
+  if (first === 0 && end === rows.length) return
+  const from = paint.rowLeads[first]
+  const to = end === rows.length ? block.to - 1 : paint.rowLeads[end]
+  if (from === undefined || to === undefined || from >= to) return
+  block.tableRows = { from, to }
+  block.box = {
+    ...block.box,
+    top: block.box.top + rows[first].top - rows[0].top,
+    height: rows[end - 1].bottom - rows[first].top,
+  }
+}
+
+function fragmentPaintSpans(block: Placement, spans: readonly Span[]) {
+  const rows = block.tableRows
+  if (!rows) return spans.map((span) => ({ ...span }))
+  let first = 0
+  let end = spans.length
+  while (first < end) {
+    const mid = (first + end) >>> 1
+    if (spans[mid].from < rows.from) first = mid + 1
+    else end = mid
+  }
+  const fragment: Span[] = []
+  // A decoration on the table itself still applies to the fragment's table.
+  for (let i = 0; i < spans.length && spans[i].from === block.from; i++) {
+    const span = spans[i]
+    if (!span.inline && span.to === block.to) fragment.push({ ...span })
+  }
+  for (let i = first; i < spans.length && spans[i].from < rows.to; i++)
+    if (spans[i].to <= rows.to) fragment.push({ ...spans[i] })
+  return fragment
+}
+
 export interface ModelViewportBody {
   clip: Box
   content: { canvas: Box; blocks: Placement[]; decorations: Span[] }
@@ -540,10 +628,11 @@ async function readViewportPageWindow(
       from = to
     }
     if (!blocks.length) return { unavailable: 'Page contains no editable source blocks' }
-    const decorations = facts
-      ? blocks.flatMap((b) => facts.get(b.from)!.spans.map((span) => ({ ...span })))
+    const nativeDecorations = facts
+      ? undefined
       : paintSpans(mounted!, blocks[0].from - sourceFrom, blocks.at(-1)!.to - sourceFrom)
-    if (typeof decorations === 'string') return { unavailable: decorations }
+    if (typeof nativeDecorations === 'string') return { unavailable: nativeDecorations }
+    const splitDecorations: Span[] = []
     const canvas = paper
     let repeatedHeader: ModelViewportBody['repeatedHeader']
     let sourceHeaderEnd: number | undefined
@@ -577,7 +666,8 @@ async function readViewportPageWindow(
         content: {
           canvas,
           blocks: [{ ...table, box: { ...table.box, top } }],
-          decorations: decorations.filter((s) => s.from >= table.from && s.to <= table.to),
+          decorations:
+            nativeDecorations?.filter((s) => s.from >= table.from && s.to <= table.to) ?? [],
         },
       }
     }
@@ -619,8 +709,38 @@ async function readViewportPageWindow(
             repeatedHeader.geometry = header
         }
       }
-      decorations.push(...cellSpans)
+      const table = doc.nodeAt(block.from)
+      const tablePaint = facts?.get(block.from)?.table
+      if (tablePaint?.rowBounds && table?.type.name === 'docTable') {
+        cropTablePlacement(block, table, tablePaint, clip)
+        if (repeatedHeader && block.from === first.sourcePos) {
+          if (block.tableRows && block.tableRows.from > block.from + 1) {
+            delete repeatedHeader.copyFromBody
+            delete repeatedHeader.geometry
+          }
+          cropTablePlacement(
+            repeatedHeader.content.blocks[0],
+            table,
+            tablePaint,
+            repeatedHeader.clip,
+          )
+        }
+      }
+      const rows = block.tableRows
+      splitDecorations.push(
+        ...(rows
+          ? cellSpans.filter(({ from, to }) => from >= rows.from && to <= rows.to)
+          : cellSpans),
+      )
     }
+    const decorations = facts
+      ? blocks.flatMap((block) => fragmentPaintSpans(block, facts.get(block.from)!.spans))
+      : nativeDecorations!
+    if (facts && repeatedHeader) {
+      const header = repeatedHeader.content.blocks[0]
+      repeatedHeader.content.decorations = fragmentPaintSpans(header, facts.get(header.from)!.spans)
+    }
+    decorations.push(...splitDecorations)
     decorations.sort((a, b) => a.from - b.from)
     for (let i = 1; i < decorations.length; i++)
       decorations[i].through = Math.max(decorations[i].to, decorations[i - 1].through)

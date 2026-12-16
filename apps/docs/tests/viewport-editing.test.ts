@@ -73,6 +73,37 @@ function pictureDocument() {
 }
 
 describe('editable document viewport', () => {
+  it('projects visible table rows while committing a column resize to the whole table', () => {
+    const rows = ['first', 'middle', 'last'].map((text) =>
+      schema.node('docTableRow', null, [schema.node('docTableCell', null, [paragraph(text)])]),
+    )
+    const lead = paragraph('before')
+    const table = schema.node('docTable', null, rows)
+    const source = schema.node('doc', null, [lead, table])
+    const tableStart = lead.nodeSize
+    const rowStart = tableStart + 1 + rows[0].nodeSize
+    const viewport = createViewportEditing(source, [
+      {
+        from: tableStart,
+        to: tableStart + table.nodeSize,
+        tableRows: { from: rowStart, to: rowStart + rows[1].nodeSize },
+      },
+    ])!
+    expect(viewport.doc.textContent).toBe('middle')
+    const owner = EditorState.create({ doc: source })
+    const page = EditorState.create({ doc: viewport.doc })
+    const edit = projectViewportTransaction(
+      viewport,
+      owner,
+      page.tr.setNodeAttribute(0, 'widthPx', 120),
+    )!
+    expect(edit.doc.child(1).childCount).toBe(3)
+    expect(edit.doc.child(1).attrs.widthPx).toBe(120)
+    const mirrored = projectViewportFollowUps(viewport, page, page.tr, [edit])!
+    expect(mirrored.doc.firstChild?.attrs.widthPx).toBe(120)
+    expect(mirrored.doc.textContent).toBe('middle')
+  })
+
   it('keeps only the measured page when the import materializes more source at its edge', () => {
     const opened = schema.node('doc', null, [paragraph('first page')])
     const viewport = createViewportEditing(opened, [{ from: 0, to: opened.content.size }])!

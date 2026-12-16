@@ -73,7 +73,7 @@ export function projectViewportDecorations(
           localFrom,
           localTo: localFrom + node.nodeSize,
         })
-    } else if (block.pictures)
+    } else if (block.pictures || block.tableRows)
       clipped.set(block.from, { to: block.to, localFrom, localTo: localFrom + node.nodeSize })
   })
   for (const span of decorations) {

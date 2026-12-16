@@ -1,6 +1,7 @@
 import { Fragment, type Node as PmNode } from '@tiptap/pm/model'
 import {
   AllSelection,
+  NodeSelection,
   TextSelection,
   type EditorState,
   type Selection,
@@ -30,6 +31,7 @@ interface ModelRange {
 export interface ViewportModelBlock extends ModelRange {
   readonly pictures?: readonly ModelRange[]
   readonly paragraph?: ModelRange
+  readonly tableRows?: ModelRange
   /** The active text within a cell. The outer range identifies the authored table. */
   readonly tableCellText?: ModelRange & { readonly position: number }
 }
@@ -40,6 +42,7 @@ export interface EditingViewport {
   readonly sourceRange: ModelRange
   readonly localRange: ModelRange
   readonly cellTextblock?: number
+  readonly projectedTables?: readonly { source: number; local: number }[]
   toSource(position: number): number | undefined
   toLocal(position: number): number | undefined
 }
@@ -149,10 +152,10 @@ export function createViewportEditing(
     if (!node || block.from !== position || block.to !== position + node.nodeSize) return
     position = block.to
     to = position
-    const { pictures, paragraph } = block
-    if (!pictures && !paragraph) continue
-    if (pictures && paragraph) return
-    const clip = pictures ? pictureRange(block, node) : paragraph
+    const { pictures, paragraph, tableRows } = block
+    if (!pictures && !paragraph && !tableRows) continue
+    if ((pictures && paragraph) || (tableRows && (pictures || paragraph))) return
+    const clip = pictures ? pictureRange(block, node) : (tableRows ?? paragraph)
     if (
       !clip ||
       !Number.isInteger(clip.from) ||
@@ -161,7 +164,11 @@ export function createViewportEditing(
       clip.to > block.to - 1 ||
       clip.from >= clip.to ||
       (paragraph &&
-        (node.type.name !== 'docParagraph' || !node.firstChild?.isText || node.childCount !== 1))
+        (node.type.name !== 'docParagraph' || !node.firstChild?.isText || node.childCount !== 1)) ||
+      (tableRows &&
+        (node.type.spec.tableRole !== 'table' ||
+          source.resolve(clip.from).depth !== 1 ||
+          source.resolve(clip.to).depth !== 1))
     )
       return
     if (clip.from > block.from + 1) {
@@ -179,11 +186,16 @@ export function createViewportEditing(
   const sourceRange = { from, to }
   const localRange = { from: slice.openStart, to: doc.content.size - slice.openEnd }
   const offset = from - localRange.from
+  const projectedTables: { source: number; local: number }[] = []
+  doc.forEach((_node, local, i) => {
+    if (blocks[i].tableRows) projectedTables.push({ source: blocks[i].from, local })
+  })
   return {
     source,
     doc,
     sourceRange,
     localRange,
+    ...(projectedTables.length && { projectedTables }),
     toSource: (position) => (contains(localRange, position) ? position + offset : undefined),
     toLocal: (position) => (contains(sourceRange, position) ? position - offset : undefined),
   }
@@ -351,6 +363,13 @@ export function projectViewportTransaction(
   const result = authoritative.tr.setTime(local.time)
   for (let index = 0; index < local.steps.length; index++) {
     const step = local.steps[index]
+    if (tableGeometry && step instanceof AttrStep) {
+      const table = viewport.projectedTables?.find(({ local }) => local === step.pos)
+      if (table) {
+        if (result.maybeStep(new AttrStep(table.source, step.attr, step.value)).failed) return
+        continue
+      }
+    }
     const before = local.docs[index]
     const range = affectedRange(step, before)
     const size = before.content.size
@@ -383,6 +402,13 @@ export function projectViewportTransaction(
   }
 
   const selection = local.selection
+  if (selection instanceof NodeSelection) {
+    const table = viewport.projectedTables?.find(({ local }) => local === selection.from)
+    if (table && result.doc.nodeAt(table.source)?.type.spec.tableRole === 'table') {
+      result.setSelection(NodeSelection.create(result.doc, table.source))
+      return finishViewportTransaction(result, local)
+    }
+  }
   if (
     selection instanceof AllSelection &&
     (representedFrom !== 0 || representedTo !== result.doc.content.size)
@@ -430,6 +456,13 @@ export function projectViewportFollowUps(
         step.from === before.content.size
       )
         continue
+      if (step instanceof AttrStep) {
+        const table = viewport.projectedTables?.find(({ source }) => source === step.pos)
+        if (table) {
+          if (result.maybeStep(new AttrStep(table.local, step.attr, step.value)).failed) return
+          continue
+        }
+      }
       const range = affectedRange(step, before)
       const end = offset + result.doc.content.size - clippedEnd
       if (!range || range.from < from || range.to > end) return

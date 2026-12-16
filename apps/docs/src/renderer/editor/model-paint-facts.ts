@@ -99,6 +99,7 @@ export interface ModelBlockPaint {
   table?: {
     rows: CellChildren[]
     rowLeads: (number | undefined)[]
+    rowBounds?: readonly { top: number; bottom: number }[]
     lines: ReturnType<typeof retainTablePaintLeads>
     header?: TableHeaderGeometry
   }
@@ -138,6 +139,15 @@ export function captureModelBlockPaint(
   )
   if (lead.pos !== sourcePos) return
   const tableRows = el instanceof HTMLTableElement ? outerTableRows(el) : undefined
+  const rowBounds =
+    tableRows &&
+    el.querySelector(':scope > colgroup')?.childElementCount &&
+    getComputedStyle(el).tableLayout === 'fixed'
+      ? tableRows.map((row) => {
+          const bounds = row.getBoundingClientRect()
+          return { top: bounds.top - box.top, bottom: bounds.bottom - box.top }
+        })
+      : undefined
   return {
     nodeSize: node.nodeSize,
     box: { left: box.left - naturalLeft, width: box.width, height: box.height },
@@ -149,6 +159,13 @@ export function captureModelBlockPaint(
         table: {
           rows: tableRows.map((row) => mappedRow(window, row)),
           rowLeads: tableRows.map((row) => modelTableRowPosition(view, row, window.sourceFrom)),
+          rowBounds: rowBounds?.every(
+            ({ top, bottom }, i) =>
+              top <= bottom &&
+              (!i || (top >= rowBounds[i - 1].top && bottom >= rowBounds[i - 1].bottom)),
+          )
+            ? rowBounds
+            : undefined,
           lines: retainTablePaintLeads(view, el, tableInk),
           header: tableRows[0]?.dataset.repeatHeader === '1' ? measureTableHeader(el) : undefined,
         },

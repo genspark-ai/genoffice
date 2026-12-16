@@ -9,6 +9,7 @@ import { keydownHandler } from '@tiptap/pm/keymap'
 import {
   AllSelection,
   EditorState,
+  NodeSelection,
   Selection,
   TextSelection,
   type Command,
@@ -119,13 +120,13 @@ export interface ViewportSurface {
   destroy(): void
 }
 
-function positionedBox(box: LayoutBox, left: number, top: number): string {
+function positionedBox(box: LayoutBox, left: number, top: number, intrinsic = false): string {
   return [
     'position:absolute',
     `left:${box.left - left}px`,
     `top:${box.top - top}px`,
     `width:${box.width}px`,
-    `height:${box.height}px`,
+    `height:${intrinsic ? 'auto' : `${box.height}px`}`,
     'right:auto',
     'bottom:auto',
     'margin:0',
@@ -161,7 +162,12 @@ function placementDecorations(
         {
           style:
             (block.tableCellTypography ? `${block.tableCellTypography};` : '') +
-            positionedBox(block.box, content.canvas.left, content.canvas.top - topShift) +
+            positionedBox(
+              block.box,
+              content.canvas.left,
+              content.canvas.top - topShift,
+              !!block.tableRows,
+            ) +
             (continuation ? ';text-indent:0 !important' : '') +
             (block.hidden ? ';visibility:hidden !important;pointer-events:none !important' : ''),
         },
@@ -250,6 +256,10 @@ function positionTocLeaders(view: EditorView, content: ViewportContent): void {
 
 function localSelection(selection: Selection, editing: EditingViewport): Selection | undefined {
   if (selection instanceof AllSelection) return new AllSelection(editing.doc)
+  if (selection instanceof NodeSelection) {
+    const table = editing.projectedTables?.find(({ source }) => source === selection.from)
+    if (table) return NodeSelection.create(editing.doc, table.local)
+  }
   const anchor = editing.toLocal(selection.anchor)
   const head = editing.toLocal(selection.head)
   if (anchor === undefined || head === undefined) return clippedTextSelection(selection, editing)
@@ -285,6 +295,10 @@ function confirmedEditing(
   const offset = sourceRange.from - localRange.from
   return {
     cellTextblock: previous.cellTextblock,
+    projectedTables: previous.projectedTables?.map(({ source, local }) => {
+      const next = transaction.mapping.map(local)
+      return { source: source + next - local, local: next }
+    }),
     source,
     doc: transaction.doc,
     sourceRange,
@@ -354,6 +368,8 @@ function samePlacements(previous: ViewportContent, next: ViewportContent): boole
             block.box.height === other.box.height)) &&
         block.paragraph?.from === other.paragraph?.from &&
         block.paragraph?.to === other.paragraph?.to &&
+        block.tableRows?.from === other.tableRows?.from &&
+        block.tableRows?.to === other.tableRows?.to &&
         block.tableCellText?.position === other.tableCellText?.position &&
         block.tableCellText?.from === other.tableCellText?.from &&
         block.tableCellText?.to === other.tableCellText?.to &&
@@ -431,7 +447,10 @@ export function createViewportSurface(
           }
         },
         startMove(position) {
-          const from = activeMap()?.toSource(position)
+          const editing = activeMap()
+          const from =
+            editing?.projectedTables?.find(({ local }) => local === position)?.source ??
+            editing?.toSource(position)
           return from === undefined ? undefined : tableHandles.startMove(from)
         },
       }),
@@ -1418,7 +1437,10 @@ export function createViewportSurface(
     return pos === undefined ? null : { pos, inside: editing.toSource(hit.inside) ?? -1 }
   }
   const nodeDOM = (position: number) => {
-    const local = activeMap()?.toLocal(position)
+    const editing = activeMap()
+    const local =
+      editing?.projectedTables?.find(({ source }) => source === position)?.local ??
+      editing?.toLocal(position)
     return local === undefined ? null : (view?.nodeDOM(local) ?? null)
   }
   const mappedView: Partial<EditorView> = {
