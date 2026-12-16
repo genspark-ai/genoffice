@@ -623,7 +623,8 @@ const desktopApi: DesktopApi = {
         request.type !== 'csv' &&
         request.type !== 'docx' &&
         request.type !== 'pdf' &&
-        request.type !== 'md') ||
+        request.type !== 'md' &&
+        request.type !== 'html') ||
       typeof request.title !== 'string' ||
       request.title.length === 0 ||
       request.title.length > MAX_CREATE_DOCUMENT_TITLE_CHARS ||

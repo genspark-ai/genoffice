@@ -699,7 +699,7 @@ const MAX_CREATE_DOCUMENT_CONTENT_CHARS = 2_000_000
 function parseCreateDocumentRequest(request: unknown): CreateDocumentRequest | null {
   if (!request || typeof request !== 'object') return null
   const { type, title, content } = request as Record<string, unknown>
-  if (type !== 'docx' && type !== 'pdf' && type !== 'md') return null
+  if (type !== 'docx' && type !== 'pdf' && type !== 'md' && type !== 'html') return null
   if (
     typeof title !== 'string' ||
     title.trim() === '' ||

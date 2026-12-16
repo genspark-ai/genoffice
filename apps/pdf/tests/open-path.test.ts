@@ -134,6 +134,27 @@ describe('pdf create-document IPC', () => {
     expect(createDocument).toHaveBeenCalledWith(request)
   })
 
+  it('forwards standalone HTML pages, as the create_document tool offers them', async () => {
+    const createDocument = vi.fn(async (): Promise<CreateDocumentResult> => ({
+      ok: true,
+      path: '/tmp/Page.html',
+    }))
+    configurePdfRuntime({ preloadPath: '', createDocument })
+    createPdfView()
+    const html: CreateDocumentRequest = {
+      type: 'html',
+      title: 'Page',
+      content: '<html><body><h1>Test</h1></body></html>',
+    }
+    const result = await handlers.get(PDF_CHANNELS.createDocument)?.(
+      { sender: { id: lastWebContents.id } },
+      html,
+    )
+
+    expect(result).toEqual({ ok: true, path: '/tmp/Page.html' })
+    expect(createDocument).toHaveBeenCalledWith(html)
+  })
+
   it('rejects unregistered or destroyed senders', async () => {
     const createDocument = vi.fn(async (): Promise<CreateDocumentResult> => ({ ok: true }))
     configurePdfRuntime({ preloadPath: '', createDocument })
