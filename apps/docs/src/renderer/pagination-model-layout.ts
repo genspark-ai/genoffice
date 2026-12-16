@@ -1,4 +1,5 @@
 import type { SectionInfo } from '@genoffice/docx-engine'
+import type { ModelBlockPaint } from './editor/model-paint-facts'
 import { hasLineNumbering } from './editor/line-numbers'
 import { appendTailCuts, buildPageCuts, type PageCutOptions } from './pagination-cuts'
 import { documentFlowExtent } from './pagination-flow'
@@ -204,12 +205,30 @@ export async function paginateTablePrefix(
   settings: ModelPageSettings,
   seed: ModelLayoutSeed,
   previous: CompletedLayout,
-  grid: { index: number; pos: number; measuredRows: number },
+  grid: {
+    index: number
+    pos: number
+    measuredRows: number
+    paintFromBlock: number
+    tableBlock: number
+  },
 ) {
   if (seed.flow.floats.some(({ sourcePos }) => sourcePos <= grid.pos)) return
-  const paint = new Map()
+  const paint = new Map<number, ModelBlockPaint>()
   const trial = { ...source, paint }
-  const edit = await remeasureModelEdit(trial, seed, grid)
+  const naturalPaint = new Map<number, ModelBlockPaint>()
+  const settledPaint = new Map<number, ModelBlockPaint>()
+  // Keep just the source positions used to paint the requested papers.
+  // The pagination restart still sees the whole preceding geometry.
+  for (let i = Math.max(0, grid.paintFromBlock - 1); i < grid.tableBlock; i++) {
+    const pos = previous.blocks[i].sourcePos
+    if (pos === undefined) continue
+    const natural = seed.paint?.get(pos)
+    if (natural) naturalPaint.set(pos, natural)
+    const settled = previous.paint?.get(pos)
+    if (settled) settledPaint.set(pos, settled)
+  }
+  const edit = await remeasureModelEdit(trial, { ...seed, paint: naturalPaint }, grid)
   if (!edit) return
   const last = edit.flow.blocks.findIndex((block) => block.sourcePos === grid.pos)
   if (last < 0) return
@@ -222,7 +241,12 @@ export async function paginateTablePrefix(
     floats: [],
     totalHeight: tail.top + (tail.leadFoldPx ?? 0) + tail.domHeight!,
   }
-  const prefix = { ...previous, floats: [], blocks: previous.blocks.slice(0, last + 1) }
+  const prefix = {
+    ...previous,
+    floats: [],
+    blocks: previous.blocks.slice(0, last + 1),
+    paint: settledPaint,
+  }
   const range = retainPages(flow, prefix, settings.geoms, grid.pos, settings.sections)
   return settleModelFlow(
     trial,

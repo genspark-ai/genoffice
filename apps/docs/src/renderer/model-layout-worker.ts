@@ -565,7 +565,14 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
           range.settings,
           gridBase.natural,
           gridBase.layout,
-          { index: begin.from, pos: gridPos, measuredRows: rowCount },
+          {
+            index: begin.from,
+            pos: gridPos,
+            measuredRows: rowCount,
+            paintFromBlock:
+              previous.cuts[current[Math.min(...begin.visiblePages)].cutIndex].lead.block,
+            tableBlock: next.lead.block,
+          },
         )
         if (!layout) return
         const pages = modelViewportPages(layout, range.settings, init!.fallback)
