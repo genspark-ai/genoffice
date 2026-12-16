@@ -39,6 +39,7 @@ import {
 import { GAP_BAND } from './pagination-gaps'
 import { hasLineNumbering, lineNumberDistancePx, numberLines } from './line-numbers'
 import type { TableHeaderGeometry } from './viewport-table-header'
+import type { ViewportTableCorner } from './viewport-layout'
 
 type Publication = Awaited<ReturnType<typeof paginateModelDocument>>
 interface Box {
@@ -170,6 +171,7 @@ interface Placement {
   to: number
   box: Box
   tableRows?: SourceRange
+  tableCorner?: ViewportTableCorner
   topShift?: number
   hidden?: boolean
   tocLeaders?: (number | null)[]
@@ -231,6 +233,15 @@ function cropTablePlacement(
   const from = paint.rowLeads[first]
   const to = end === rows.length ? block.to - 1 : paint.rowLeads[end]
   if (from === undefined || to === undefined || from >= to) return
+  if (first > 0 && end === rows.length) {
+    const measuredRows = rows.flatMap(({ top, bottom, extra, chrome }, i) => {
+      const position = paint.rowLeads[i]
+      const height = bottom - top - extra
+      return position !== undefined && height > 0 ? [{ position, height, chrome }] : []
+    })
+    if (measuredRows.length !== rows.length) return
+    block.tableCorner = { height: block.box.height, rows: measuredRows }
+  }
   block.tableRows = { from, to }
   block.box = {
     ...block.box,

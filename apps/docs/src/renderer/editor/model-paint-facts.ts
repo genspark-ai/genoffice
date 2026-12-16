@@ -99,7 +99,7 @@ export interface ModelBlockPaint {
   table?: {
     rows: CellChildren[]
     rowLeads: (number | undefined)[]
-    rowBounds?: readonly { top: number; bottom: number }[]
+    rowBounds?: readonly { top: number; bottom: number; extra: number; chrome: string }[]
     lines: ReturnType<typeof retainTablePaintLeads>
     header?: TableHeaderGeometry
   }
@@ -145,7 +145,14 @@ export function captureModelBlockPaint(
     getComputedStyle(el).tableLayout === 'fixed'
       ? tableRows.map((row) => {
           const bounds = row.getBoundingClientRect()
-          return { top: bounds.top - box.top, bottom: bounds.bottom - box.top }
+          return {
+            top: bounds.top - box.top,
+            bottom: bounds.bottom - box.top,
+            extra: Number(row.dataset.splitExtra) || 0,
+            chrome: getComputedStyle(row.firstElementChild ?? row).getPropertyValue(
+              '--doc-row-chrome',
+            ),
+          }
         })
       : undefined
   return {

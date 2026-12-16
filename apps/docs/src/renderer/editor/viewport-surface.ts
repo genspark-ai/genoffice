@@ -16,7 +16,13 @@ import {
   type Transaction,
 } from '@tiptap/pm/state'
 import { Mapping, StepMap } from '@tiptap/pm/transform'
-import { CellSelection, columnResizingPluginKey, tableEditingKey } from '@tiptap/pm/tables'
+import {
+  CellSelection,
+  columnResizingPluginKey,
+  deleteCellSelection,
+  handlePaste as pasteIntoTable,
+  tableEditingKey,
+} from '@tiptap/pm/tables'
 import { Decoration, DecorationSet, EditorView, type EditorProps } from '@tiptap/pm/view'
 import { sourceCompositionKey } from './source-composition'
 import { bufferStreamingText } from './streaming-tail-guard'
@@ -387,6 +393,17 @@ function samePlacements(previous: ViewportContent, next: ViewportContent): boole
 // ProseMirror's ViewTreeUpdater looks ahead five siblings for an exact match.
 const VIEW_REUSE_LOOKAHEAD = 5
 
+const selectedCellPositions = new WeakMap<CellSelection, Set<number>>()
+
+function cellPositions(selection: CellSelection) {
+  const existing = selectedCellPositions.get(selection)
+  if (existing) return existing
+  const positions = new Set<number>()
+  selection.forEachCell((_cell, position) => positions.add(position))
+  selectedCellPositions.set(selection, positions)
+  return positions
+}
+
 export function createViewportSurface(
   mount: HTMLElement,
   options: ViewportSurfaceOptions,
@@ -418,6 +435,23 @@ export function createViewportSurface(
       }
     | undefined
 
+  function projectedTable(position: number) {
+    const source = activeMap()?.projectedTables?.find(({ local }) => local === position)?.source
+    return current?.content.blocks.find(({ from }) => from === source)
+  }
+
+  function fragmentedTableSelection(selection: Selection, local: Selection): boolean {
+    const tables = current?.editing.projectedTables
+    if (selection instanceof CellSelection && !(local instanceof CellSelection)) {
+      const position = selection.$anchorCell.start(-1) - 1
+      return tables?.some(({ source }) => source === position) ?? false
+    }
+    return (
+      selection instanceof NodeSelection &&
+      (tables?.some(({ source }) => source === selection.from) ?? false)
+    )
+  }
+
   const { nodes } = options.readSource().state.schema
   const resizePlugins = [
     ...(Object.values(nodes).some((type) => type.spec.tableRole === 'table')
@@ -436,14 +470,27 @@ export function createViewportSurface(
     resizePlugins.push(
       tableHandlePlugin({
         container: tableHandles.container,
-        visibleCorners(table) {
+        visibleCorners(table, position) {
           if (!view || !current || retired(current.stamp)) return { move: false, resize: false }
           const bounds = clipBounds()
           if (!bounds) return { move: true, resize: true }
           const { top, bottom } = bounds
+          const block = projectedTable(position)
+          const move = !block?.tableRows || block.tableRows.from === block.from + 1
+          const resize = !block?.tableRows || block.tableRows.to === block.to - 1
           return {
-            move: table.top >= top - 1 && table.top < bottom,
-            resize: table.bottom > top && table.bottom <= bottom + 1,
+            move: move && table.top >= top - 1 && table.top < bottom,
+            resize: resize && table.bottom > top && table.bottom <= bottom + 1,
+          }
+        },
+        resizeSource(position) {
+          const block = projectedTable(position)
+          if (!block?.tableCorner) return
+          return {
+            ...block.tableCorner,
+            position: block.from,
+            read: () => options.readSource().state,
+            dispatch: (tr) => options.dispatch(tr),
           }
         },
         startMove(position) {
@@ -539,6 +586,16 @@ export function createViewportSurface(
       state.selection.forEachCell((cell, pos) => {
         formatted.push(Decoration.node(pos, pos + cell.nodeSize, { class: 'selectedCell' }))
       })
+    else if (source.selection instanceof CellSelection && editing.projectedTables?.length) {
+      const selected = cellPositions(source.selection)
+      state.doc.descendants((node, local) => {
+        const role = node.type.spec.tableRole
+        if (role !== 'cell' && role !== 'header_cell') return
+        const position = editing.toSource(local)
+        if (position !== undefined && selected.has(position))
+          formatted.push(Decoration.node(local, local + node.nodeSize, { class: 'selectedCell' }))
+      })
+    }
     const clipped = clippedTextSelection(source.selection, editing)
     if (clipped && !clipped.empty) {
       formatted.push(
@@ -960,12 +1017,20 @@ export function createViewportSurface(
       mounted.editing.source !== source.state.doc ||
       !(
         editor.state.selection instanceof AllSelection ||
-        clippedTextSelection(source.state.selection, mounted.editing)?.eq(editor.state.selection)
+        clippedTextSelection(source.state.selection, mounted.editing)?.eq(editor.state.selection) ||
+        fragmentedTableSelection(source.state.selection, editor.state.selection)
       ) ||
       options.readSource().state !== source.state ||
       !editable()
     )
       return
+    if (source.state.selection instanceof CellSelection) {
+      deleteCellSelection(source.state, (transaction) => {
+        if (cut) transaction.setMeta('uiEvent', 'cut')
+        options.dispatch(transaction)
+      })
+      return
+    }
     // The owner's full selection is independent of page geometry.
     const transaction = source.state.tr.deleteSelection()
     if (cut) transaction.setMeta('uiEvent', 'cut')
@@ -1120,7 +1185,8 @@ export function createViewportSurface(
       const boundary = forward ? source.state.selection.$to : source.state.selection.$from
       return moveSelection(Selection.near(boundary, forward ? 1 : -1))
     }
-    if (clipped && (event.key === 'Backspace' || event.key === 'Delete')) {
+    const fragmented = fragmentedTableSelection(source.state.selection, editor.state.selection)
+    if ((clipped || fragmented) && (event.key === 'Backspace' || event.key === 'Delete')) {
       deleteDocumentSelection(editor, source, current)
       return true
     }
@@ -1131,7 +1197,12 @@ export function createViewportSurface(
       (!selectedAll && !locallySelectedAll)
     ) {
       const owner = options.ownerEditor
-      if (!editable() || !current || current.parked || current.editing.source !== source.state.doc)
+      if (
+        !editable() ||
+        !current ||
+        (current.parked && !fragmented) ||
+        current.editing.source !== source.state.doc
+      )
         return false
       const arrow = arrowDirection(event)
       if (
@@ -1211,7 +1282,8 @@ export function createViewportSurface(
     const selectedAll = source.state.selection instanceof AllSelection
     const locallySelectedAll = editor.state.selection instanceof AllSelection
     const clipped = current && clippedTextSelection(source.state.selection, current.editing)
-    if (!selectedAll && !locallySelectedAll && !clipped) return false
+    const fragmented = fragmentedTableSelection(source.state.selection, editor.state.selection)
+    if (!selectedAll && !locallySelectedAll && !clipped && !fragmented) return false
     event.preventDefault()
     const mounted = current
     if (selectedAll !== locallySelectedAll || mounted?.editing.source !== source.state.doc) {
@@ -1222,9 +1294,12 @@ export function createViewportSurface(
     try {
       const { doc, selection, schema } = source.state
       const { dom } = editor.serializeForClipboard(selection.content())
-      const text = getTextBetween(doc, selection, {
-        textSerializers: getTextSerializersFromSchema(schema),
-      })
+      const textSerializers = getTextSerializersFromSchema(schema)
+      const text = selection.ranges
+        .map(({ $from, $to }) => ({ from: $from.pos, to: $to.pos }))
+        .sort((left, right) => left.from - right.from)
+        .map((range) => getTextBetween(doc, range, { textSerializers }))
+        .join('\n\n')
       event.clipboardData.setData('text/html', dom.innerHTML)
       event.clipboardData.setData('text/plain', text)
     } catch {
@@ -1366,7 +1441,36 @@ export function createViewportSurface(
         tableEditingKey.getState(options.readSource().state) != null ? local.state.selection : null,
       nodeViews: options.nodeViews,
       handleKeyDown,
-      handleTextInput: (_view: EditorView, from: number, to: number, text: string) => {
+      handlePaste: (
+        local: EditorView,
+        event: ClipboardEvent,
+        slice: Parameters<typeof pasteIntoTable>[2],
+      ) => {
+        const owner = options.ownerEditor
+        const source = options.readSource()
+        if (!owner || !fragmentedTableSelection(source.state.selection, local.state.selection))
+          return clipboard.handlePaste?.(local, event, slice) ?? false
+        if (!editable() || source.state.doc !== current?.editing.source) return true
+        if (clipboard.handlePaste?.(owner.view, event, slice)) return true
+        if (source.state.selection instanceof CellSelection)
+          return pasteIntoTable(owner.view, event, slice)
+        options.dispatch(
+          source.state.tr
+            .replaceSelection(slice)
+            .setMeta('paste', true)
+            .setMeta('uiEvent', 'paste'),
+        )
+        return true
+      },
+      handleTextInput: (local: EditorView, from: number, to: number, text: string) => {
+        const source = options.readSource()
+        if (fragmentedTableSelection(source.state.selection, local.state.selection)) {
+          if (editable() && current?.editing.source === source.state.doc) {
+            options.dispatch(source.state.tr.insertText(text))
+            continueAtCaret(options.readSource())
+          }
+          return true
+        }
         const owner = options.ownerEditor
         if (!owner || !isPhasedContentPending() || from !== to) return false
         const position = activeMap()?.toSource(from)

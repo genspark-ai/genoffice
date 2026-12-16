@@ -8,23 +8,29 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import JSZip from 'jszip'
+import type { Editor } from '@tiptap/core'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 
-function tableXml(): string {
+function tableXml(rowCount?: number): string {
   const cell = (t: string) => `<w:tc><w:p><w:r><w:t>${t}</w:t></w:r></w:p></w:tc>`
-  const rows = [
-    ['A', 'B', 'C'],
-    ['D', 'E', 'F'],
-  ]
-    .map((r) => `<w:tr>${r.map(cell).join('')}</w:tr>`)
-    .join('')
+  const content = rowCount
+    ? Array.from({ length: rowCount }, (_, i) =>
+        ['A', 'B', 'C'].map((column) => `Inventory row ${i + 1} ${column}`),
+      )
+    : [
+        ['A', 'B', 'C'],
+        ['D', 'E', 'F'],
+      ]
+  const height = rowCount ? '<w:trPr><w:trHeight w:val="360" w:hRule="atLeast"/></w:trPr>' : ''
+  const rows = content.map((r) => `<w:tr>${height}${r.map(cell).join('')}</w:tr>`).join('')
   const border = (n: string) => `<w:${n} w:val="single" w:sz="4" w:space="0" w:color="auto"/>`
   const borders = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(border).join('')
   // 100% preferred width + autofit layout = Word's "AutoFit to Window"
-  return `<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="5000" w:type="pct"/><w:tblLayout w:type="autofit"/><w:tblBorders>${borders}</w:tblBorders></w:tblPr><w:tblGrid>${'<w:gridCol w:w="3120"/>'.repeat(3)}</w:tblGrid>${rows}</w:tbl>`
+  const layout = rowCount ? 'fixed' : 'autofit'
+  return `<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="5000" w:type="pct"/><w:tblLayout w:type="${layout}"/><w:tblBorders>${borders}</w:tblBorders></w:tblPr><w:tblGrid>${'<w:gridCol w:w="3120"/>'.repeat(3)}</w:tblGrid>${rows}</w:tbl>`
 }
 
-async function docx(): Promise<Buffer> {
+async function docx(rowCount?: number): Promise<Buffer> {
   const zip = new JSZip()
   zip.file(
     '[Content_Types].xml',
@@ -37,7 +43,7 @@ async function docx(): Promise<Buffer> {
   const p = (t: string) => `<w:p><w:r><w:t>${t}</w:t></w:r></w:p>`
   zip.file(
     'word/document.xml',
-    `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${p('before')}${tableXml()}${p('after')}</w:body></w:document>`,
+    `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${p('before')}${tableXml(rowCount)}${p('after')}</w:body></w:document>`,
   )
   return zip.generateAsync({ type: 'nodebuffer' })
 }
@@ -110,6 +116,72 @@ test('corner handle drag scales width and height and both stick', async () => {
     widths.forEach((w, i) => expect(Math.abs(w - columnsBefore[i] * scale)).toBeLessThan(3))
   } finally {
     await closeAndSaveVideo(launched)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('corner drag changes all rows of a table across several pages', async () => {
+  test.setTimeout(60_000)
+  const rowCount = 72
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genoffice-e2e-corner-fragments-')))
+  const docPath = join(dir, 'inventory.docx')
+  writeFileSync(docPath, await docx(rowCount))
+  const launched = await launchShell({
+    onboardingSeen: true,
+    videoDir: 'docs-table-corner-fragments',
+    openFile: docPath,
+  })
+  try {
+    const page = await waitForPageWithUrl(launched.app, '://docs/')
+    await expect(page.locator('[data-model-viewport]')).toHaveAttribute('aria-busy', 'false')
+    await page.getByText('Inventory row 1 A', { exact: true }).first().hover()
+    await page.locator('.doc-table-handle:visible').click()
+    const copied = await page.evaluate(() => {
+      const clipboardData = new DataTransfer()
+      document.activeElement?.dispatchEvent(
+        new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData }),
+      )
+      return clipboardData.getData('text/plain')
+    })
+    expect(copied).toContain('Inventory row 1 A')
+    expect(copied).toContain('Inventory row 72 C')
+    await page.locator('.editor-scroll').evaluate((pane) => {
+      pane.scrollTop = pane.scrollHeight
+    })
+    const table = page
+      .locator('.doc-page table.doc-table')
+      .filter({ hasText: 'Inventory row 72 C' })
+      .last()
+    const cell = table.getByText('Inventory row 72 C', { exact: true })
+    await expect(cell).toBeInViewport()
+    expect(await table.locator('tr').count()).toBeLessThan(rowCount)
+    const authoredRows = () =>
+      page.evaluate(() => {
+        const editor = (window as unknown as { __aidocs: { editor: Editor } }).__aidocs.editor
+        return editor.state.doc
+          .child(1)
+          .content.content.map((row) => row.attrs.heightTwips as number)
+      })
+    const before = await authoredRows()
+    expect(before).toHaveLength(rowCount)
+    await cell.hover()
+    const handle = page.locator('.doc-table-resize:visible')
+    await expect(handle).toBeVisible()
+    const box = await handle.boundingBox()
+    if (!box) throw new Error('Missing table resize handle')
+    const x = box.x + box.width / 2
+    const y = box.y + box.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x - 42, y + 64, { steps: 8 })
+    expect(await authoredRows()).toEqual(before)
+    await page.mouse.up()
+    await expect
+      .poll(async () => (await authoredRows()).every((height, i) => height > before[i]))
+      .toBe(true)
+    expect(await authoredRows()).toHaveLength(rowCount)
+  } finally {
+    await closeAndSaveVideo(launched, 'docs-table-corner-fragments')
     rmSync(dir, { recursive: true, force: true })
   }
 })

@@ -282,9 +282,11 @@ export function layoutTableTracks(
           ),
         ),
         rowLeads: paint.table.rowLeads.map((pos) => (pos === undefined ? pos : pos + position)),
-        rowBounds: paint.table.rowBounds?.map(({ top, bottom }, i) => ({
-          top: top + shifts[i],
-          bottom: bottom + shifts[i] + rows[i].height - record.natural.rows[i].height,
+        rowBounds: paint.table.rowBounds?.map((bounds, i) => ({
+          ...bounds,
+          top: bounds.top + shifts[i],
+          bottom: bounds.bottom + shifts[i] + rows[i].height - record.natural.rows[i].height,
+          extra: rows[i].splitExtra ?? bounds.extra,
         })),
         lines: projectedTableAnchors(record.ink, shifts),
         header:

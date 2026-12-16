@@ -1,6 +1,12 @@
 import { displayedCanvasScale } from '../canvas-scale'
 import { Extension } from '@tiptap/core'
-import { NodeSelection, Plugin, PluginKey, type Transaction } from '@tiptap/pm/state'
+import {
+  NodeSelection,
+  Plugin,
+  PluginKey,
+  type EditorState,
+  type Transaction,
+} from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { tableNodePos } from './table-border-hover'
 import { TableMap } from '@tiptap/pm/tables'
@@ -11,6 +17,7 @@ import { captureDragScroll, trackMouseGesture } from './mouse-gesture'
 import { COMMIT_GEOMETRY, dragPaperAt } from './geometry-edit'
 import { setTableGridAtCell, tableGridAtCell } from './table-sizing'
 import { rowChromePx, rowDragGeometry } from './table-row-drag'
+import type { ViewportTableCorner } from './viewport-layout'
 
 /**
  * Word-style table move handle: a small ⣿-cross button floating at the top-left
@@ -106,8 +113,36 @@ export function scaleRowHeights(start: readonly number[], delta: number): number
 
 interface TableHandlePresentation {
   container: HTMLElement
-  visibleCorners(table: DOMRect): { move: boolean; resize: boolean }
+  visibleCorners(table: DOMRect, position: number): { move: boolean; resize: boolean }
   startMove(position: number): (() => void) | undefined
+  resizeSource?(position: number):
+    | (ViewportTableCorner & {
+        position: number
+        read(): EditorState
+        dispatch(transaction: Transaction): void
+      })
+    | undefined
+}
+
+function measuredChrome(table: HTMLTableElement, rows: ViewportTableCorner['rows'], scale: number) {
+  const cell = table.rows[0]?.cells[0]
+  if (!cell) return new Map<string, number>()
+  const probes = new Map<string, HTMLElement>()
+  for (const { chrome } of rows) {
+    if (!chrome || probes.has(chrome)) continue
+    const probe = table.ownerDocument.createElement('div')
+    probe.style.cssText = 'position:absolute;visibility:hidden'
+    probe.style.height = chrome
+    probes.set(chrome, probe)
+  }
+  cell.append(...probes.values())
+  try {
+    return new Map<string, number>(
+      Array.from(probes, ([css, probe]) => [css, probe.getBoundingClientRect().height / scale]),
+    )
+  } finally {
+    for (const probe of probes.values()) probe.remove()
+  }
 }
 
 export function tableHandlePlugin(presentation?: TableHandlePresentation): Plugin {
@@ -169,7 +204,7 @@ export function tableHandlePlugin(presentation?: TableHandlePresentation): Plugi
         const scale = container.offsetWidth ? containerRect.width / container.offsetWidth : 1
         tablePos = pos
         const top = (tableRect.top - containerRect.top) / scale + container.scrollTop
-        const corners = presentation?.visibleCorners(tableRect)
+        const corners = presentation?.visibleCorners(tableRect, pos)
         handle.style.display = corners?.move === false ? 'none' : 'flex'
         handle.style.top = `${top - 18}px`
         handle.style.left = `${(tableRect.left - containerRect.left) / scale - 18}px`
@@ -363,14 +398,17 @@ export function tableHandlePlugin(presentation?: TableHandlePresentation): Plugi
         if (event.button !== 0 || tablePos === null || !view.editable) return
         stopDrag?.()
         const initialDoc = view.state.doc
-        const node = view.state.doc.nodeAt(tablePos)
+        const source = presentation?.resizeSource?.(tablePos)
+        const state = source?.read() ?? view.state
+        const modelPosition = source?.position ?? tablePos
+        const node = state.doc.nodeAt(modelPosition)
         if (!node || node.type.name !== 'docTable') return
-        const tableStart = tablePos + 1
+        const tableStart = modelPosition + 1
         const cellPos = tableStart + TableMap.get(node).map[0]
         const table = view.nodeDOM(tablePos)
         if (!(table instanceof HTMLTableElement)) return
         const maxWidth = sectionContentWidth(view, table, table.parentElement?.clientWidth || 624)
-        const grid = tableGridAtCell(view.state, cellPos, maxWidth)
+        const grid = tableGridAtCell(state, cellPos, maxWidth)
         if (!grid) return
         event.preventDefault()
         event.stopPropagation()
@@ -380,10 +418,13 @@ export function tableHandlePlugin(presentation?: TableHandlePresentation): Plugi
         const startTotal = start.reduce((sum, width) => sum + width, 0)
         const rect = table.getBoundingClientRect()
         const screenPerModel = rect.width > 0 ? rect.width / startTotal : 1
-        const rows = rowStarts(view, tablePos)
-        const rowHeights = rows.map((row) => row.cssHeight)
+        const rows = source ? [] : rowStarts(view, tablePos)
+        const rowHeights = source
+          ? source.rows.map(({ height }) => height)
+          : rows.map((row) => row.cssHeight)
         const screenPerCss =
           rect.height > 0 && table.offsetHeight > 0 ? rect.height / table.offsetHeight : 1
+        const tableHeight = source ? source.height * screenPerCss : rect.height
         // the handle sits on the visual right edge whatever the text direction
         const startX = event.clientX
         const startY = event.clientY
@@ -395,9 +436,9 @@ export function tableHandlePlugin(presentation?: TableHandlePresentation): Plugi
           table.ownerDocument,
           'outline',
           rect.left,
-          rect.top,
+          rect.bottom - tableHeight,
           rect.width,
-          rect.height,
+          tableHeight,
         )
         const rowTotal = rowHeights.reduce((sum, height) => sum + height, 0)
         const minHeight =
@@ -436,11 +477,13 @@ export function tableHandlePlugin(presentation?: TableHandlePresentation): Plugi
             0,
             0,
             rect.width + (width - startTotal) * screenPerModel,
-            rect.height + (height - rowTotal) * screenPerCss,
+            tableHeight + (height - rowTotal) * screenPerCss,
           )
         }
         const onUp = (e: MouseEvent) => {
           if (!view.editable || view.state.doc !== initialDoc) return cancel()
+          const edit = source?.read() ?? view.state
+          if (edit.doc !== state.doc) return cancel()
           cleanup()
           const widths = widthsAt(e.clientX)
           const heights = heightsAt(e.clientY)
@@ -452,29 +495,41 @@ export function tableHandlePlugin(presentation?: TableHandlePresentation): Plugi
           if (!widthChanged && !heightChanged) return
           let gridTransaction: Transaction | undefined
           if (widthChanged)
-            setTableGridAtCell(cellPos, widths)(view.state, (next) => {
+            setTableGridAtCell(cellPos, widths)(edit, (next) => {
               gridTransaction = next
             })
-          const tr = gridTransaction ?? view.state.tr
+          const tr = gridTransaction ?? edit.tr
           if (heightChanged) {
-            const chromeByStyle = new Map<string, number>()
-            rows.forEach((row, index) => {
-              const expression = row.tr.style.getPropertyValue('--doc-row-chrome')
-              let chrome = chromeByStyle.get(expression)
-              if (chrome === undefined) {
-                chrome = rowChromePx(row.tr, row.scale)
-                chromeByStyle.set(expression, chrome)
-              }
-              const rule = initialDoc.nodeAt(row.pos)?.attrs.heightRule
+            const resizeRow = (position: number, index: number, chrome: number) => {
+              const rule = edit.doc.nodeAt(position)?.attrs.heightRule
               tr.setNodeAttribute(
-                row.pos,
+                position,
                 'heightTwips',
                 Math.round(Math.max(1, heights[index] - chrome) * 15),
               )
-              tr.setNodeAttribute(row.pos, 'heightRule', rule === 'exact' ? 'exact' : 'atLeast')
-            })
+              tr.setNodeAttribute(position, 'heightRule', rule === 'exact' ? 'exact' : 'atLeast')
+            }
+            if (source) {
+              const chrome = measuredChrome(table, source.rows, screenPerCss)
+              source.rows.forEach((row, index) =>
+                resizeRow(row.position, index, chrome.get(row.chrome) ?? 0),
+              )
+            } else {
+              const chrome = new Map<string, number>()
+              rows.forEach((row, index) => {
+                const expression = row.tr.style.getPropertyValue('--doc-row-chrome')
+                let value = chrome.get(expression)
+                if (value === undefined) {
+                  value = rowChromePx(row.tr, row.scale)
+                  chrome.set(expression, value)
+                }
+                resizeRow(row.pos, index, value)
+              })
+            }
           }
-          view.dispatch(tr.setMeta(COMMIT_GEOMETRY, true))
+          tr.setMeta(COMMIT_GEOMETRY, true)
+          if (source) source.dispatch(tr)
+          else view.dispatch(tr)
         }
         const onKey = (e: KeyboardEvent) => {
           if (e.key !== 'Escape') return
