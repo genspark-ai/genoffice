@@ -250,8 +250,9 @@ test('a 600-page text PDF opens in Word', async () => {
   const { launched, measured } = await openAndMeasure(file, docsEndInEditor, 540_000)
   try {
     record('pdf-600-pages', measured)
-    // measured 30 s / 45 s / 1.8 s (was 60 s / 111 s / 10 s before streaming fixes)
-    expectWithin(measured, { readyMs: 60_000, quietMs: 90_000, maxFreezeMs: 4_000 })
+    // measured 21 s / 42 s / 2.1 s (was 60 s / 111 s / 10 s before the streaming,
+    // extraction and parallel-conversion work)
+    expectWithin(measured, { readyMs: 45_000, quietMs: 90_000, maxFreezeMs: 4_000 })
     const typing = await measureTyping(launched.page, 'typed on page one ')
     record('pdf-600-pages-typing', typing)
     expect.soft(typing.maxFreezeMs, 'typing maxFreezeMs').toBeLessThanOrEqual(1_500 * SCALE)

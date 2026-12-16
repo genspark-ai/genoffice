@@ -65,7 +65,8 @@ const isPageNumberLine = (text: string): boolean => {
   return letters.length > 0 && PAGENO_WORDS_RE.test(letters)
 }
 
-interface BandLine {
+/** a line within BAND_PT of the top or bottom edge: header/footer material */
+export interface BandLine {
   page: number
   /** distance from the page edge the band hugs */
   edgeDist: number
@@ -240,36 +241,65 @@ function textHf(band: 'top' | 'bottom', slot: Slot, firstTextPage: number): Furn
   return shell ? { ...shell, text, pageNo: false } : null
 }
 
-/** Detect repeated headers/footers + page numbers across a document's pages. */
-export function detectFurniture(
-  pages: readonly FurniturePage[],
+/** a text page's band lines, in line order; null for a page the detection skips */
+export type PageBandLines = { top: BandLine[]; bottom: BandLine[] } | null
+
+/**
+ * The per-page half of detectFurniture: the lines of page `at` that sit in
+ * its top or bottom band. Independent of every other page, so it can run
+ * wherever the page was extracted.
+ */
+export function furnitureBandLines(page: FurniturePage, at: number): PageBandLines {
+  if (page.skip || page.chars.length === 0) return null
+  const top: BandLine[] = []
+  const bottom: BandLine[] = []
+  for (const raw of groupIntoLines(page.chars)) {
+    const text = raw.chars
+      .filter(isVisible)
+      .map((c) => c.text)
+      .join('')
+    const norm = normalize(text)
+    if (!norm) continue
+    const visible = raw.chars.filter(isVisible)
+    if (Math.max(...visible.map((c) => c.fontSize)) < FURNITURE_MIN_FONT_PT) continue
+    const line = { page: at, chars: raw.chars, norm, pageNo: isPageNumberLine(text) }
+    const fromTop = page.heightPt - raw.baseline
+    if (fromTop <= BAND_PT) top.push({ ...line, edgeDist: fromTop })
+    else if (raw.baseline <= BAND_PT) bottom.push({ ...line, edgeDist: raw.baseline })
+  }
+  return { top, bottom }
+}
+
+/** the document-level half of detectFurniture: which band lines go */
+export interface FurnitureDecision {
+  /** lines to drop, per page (same order as the input); a line's chars all go */
+  dropLines: BandLine[][]
+  droppedLines: number
+  hf: FurnitureHf[]
+}
+
+/** Decide which band lines (furnitureBandLines of every page, in page order) are furniture. */
+export function decideFurniture(
+  perPage: readonly PageBandLines[],
   { keepUnemitted = false }: { keepUnemitted?: boolean } = {},
-): FurnitureResult {
-  const drop: Array<Set<PdfChar>> = pages.map(() => new Set())
-  const textPages = pages
-    .map((page, at) => ({ page, at }))
-    .filter(({ page }) => !page.skip && page.chars.length > 0)
+): FurnitureDecision {
+  const dropLines: BandLine[][] = perPage.map(() => [])
+  const textPages = perPage
+    .map((lines, at) => ({ lines, at }))
+    .filter((p): p is { lines: NonNullable<PageBandLines>; at: number } => p.lines !== null)
   let droppedLines = 0
   const hf: FurnitureHf[] = []
-  if (textPages.length < PAGENO_MIN_PAGES) return { drop, droppedLines, hf }
+  if (textPages.length < PAGENO_MIN_PAGES) return { dropLines, droppedLines, hf }
 
   const top: BandLine[] = []
   const bottom: BandLine[] = []
-  for (const { page, at } of textPages) {
-    for (const raw of groupIntoLines(page.chars)) {
-      const text = raw.chars
-        .filter(isVisible)
-        .map((c) => c.text)
-        .join('')
-      const norm = normalize(text)
-      if (!norm) continue
-      const visible = raw.chars.filter(isVisible)
-      if (Math.max(...visible.map((c) => c.fontSize)) < FURNITURE_MIN_FONT_PT) continue
-      const line = { page: at, chars: raw.chars, norm, pageNo: isPageNumberLine(text) }
-      const fromTop = page.heightPt - raw.baseline
-      if (fromTop <= BAND_PT) top.push({ ...line, edgeDist: fromTop })
-      else if (raw.baseline <= BAND_PT) bottom.push({ ...line, edgeDist: raw.baseline })
-    }
+  for (const { lines } of textPages) {
+    top.push(...lines.top)
+    bottom.push(...lines.bottom)
+  }
+  const drop = (line: BandLine): void => {
+    dropLines[line.page]!.push(line)
+    droppedLines++
   }
 
   const repeatMin = Math.max(REPEAT_MIN_PAGES, Math.ceil(REPEAT_RATIO * textPages.length))
@@ -297,10 +327,7 @@ export function detectFurniture(
       // cell-data promises the data survives somewhere: a slot with no
       // header/footer seat stays in the cells instead of vanishing
       if (!entry && keepUnemitted) continue
-      for (const line of slot.lines) {
-        for (const c of line.chars) drop[line.page]!.add(c)
-        droppedLines++
-      }
+      for (const line of slot.lines) drop(line)
     }
     const consumed = new Set<BandLine>()
     for (const slot of slotsOf(band.filter((l) => !l.pageNo))) {
@@ -313,16 +340,10 @@ export function detectFurniture(
         // first occurrence must go too, or its page shows the line twice
         hf.push(entry)
         emitted++
-        for (const line of ordered) {
-          for (const c of line.chars) drop[line.page]!.add(c)
-          droppedLines++
-        }
+        for (const line of ordered) drop(line)
       } else if (!keepUnemitted) {
         // keep the first occurrence — headers usually carry real content once
-        for (const line of ordered.slice(1)) {
-          for (const c of line.chars) drop[line.page]!.add(c)
-          droppedLines++
-        }
+        for (const line of ordered.slice(1)) drop(line)
       }
     }
     // page-tracking mixed headers (P30 B): "Form X (Rev. …) Page N" repeats
@@ -340,11 +361,25 @@ export function detectFurniture(
       if (!entry) continue
       hf.push(entry)
       emitted++
-      for (const line of slot.lines) {
-        for (const c of line.chars) drop[line.page]!.add(c)
-        droppedLines++
-      }
+      for (const line of slot.lines) drop(line)
     }
   }
-  return { drop, droppedLines, hf }
+  return { dropLines, droppedLines, hf }
+}
+
+/** Detect repeated headers/footers + page numbers across a document's pages. */
+export function detectFurniture(
+  pages: readonly FurniturePage[],
+  options: { keepUnemitted?: boolean } = {},
+): FurnitureResult {
+  const decision = decideFurniture(
+    pages.map((page, at) => furnitureBandLines(page, at)),
+    options,
+  )
+  const drop = decision.dropLines.map((lines) => {
+    const set = new Set<PdfChar>()
+    for (const line of lines) for (const c of line.chars) set.add(c)
+    return set
+  })
+  return { drop, droppedLines: decision.droppedLines, hf: decision.hf }
 }

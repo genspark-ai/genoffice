@@ -324,6 +324,26 @@ export function withPdfDocument<T>(
   fn: (doc: number) => T,
   password?: string,
 ): T {
+  const opened = openPdfDocument(m, bytes, password)
+  try {
+    return fn(opened.doc)
+  } finally {
+    opened.close()
+  }
+}
+
+/** an open document and how to release it, for work spread over several calls */
+export interface OpenPdfDocument {
+  doc: number
+  close(): void
+}
+
+/** load `bytes` as a document that stays open until close(); throws PdfLoadError */
+export function openPdfDocument(
+  m: PdfiumModule,
+  bytes: Uint8Array,
+  password?: string,
+): OpenPdfDocument {
   const ptr = m._malloc(bytes.length)
   m.HEAPU8.set(bytes, ptr)
   let pwPtr = 0
@@ -339,12 +359,16 @@ export function withPdfDocument<T>(
     const err = m._FPDF_GetLastError()
     throw new PdfLoadError(classifyLoadError(err), err)
   }
-  try {
-    return fn(doc)
-  } finally {
-    m._FPDF_CloseDocument(doc)
-    if (pwPtr) m._free(pwPtr)
-    m._free(ptr)
+  let open = true
+  return {
+    doc,
+    close() {
+      if (!open) return
+      open = false
+      m._FPDF_CloseDocument(doc)
+      if (pwPtr) m._free(pwPtr)
+      m._free(ptr)
+    },
   }
 }
 

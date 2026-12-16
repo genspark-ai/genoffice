@@ -308,6 +308,248 @@ export function isScannedDocument(pageResults: PageResult[], pages: number): boo
   return pages > 0 && scannedPages > pages / 2
 }
 
+/** a page through analysis and the fidelity guards */
+export interface FinishedPage {
+  page: IrPage
+  result: PageResult
+  /** this page's conversion notes, in the order the document lists them */
+  warnings: string[]
+}
+
+/** what extractPage needs from the conversion options */
+export const extractOptionsOf = (opts: Omit<ConvertOptions, 'pdfium'>) => ({
+  renderScale: opts.renderScale,
+  rasterizeVectorRegions: !opts.cellData,
+  cellData: opts.cellData,
+})
+
+/** an extracted page as furniture detection reads it */
+export const furniturePageOf = (p: ExtractedPage) => ({
+  index: p.index,
+  heightPt: p.heightPt,
+  chars: p.chars,
+  skip: p.scanned || p.degraded,
+})
+
+/**
+ * Analysis and fidelity guards for page `i` of an open document, its
+ * furniture already dropped. `listSeq` carries an ordered list across the
+ * page boundary: the only state one page hands the next.
+ */
+export function finishPage(
+  m: PdfiumModule,
+  doc: number,
+  i: number,
+  extracted: ExtractedPage,
+  opts: Omit<ConvertOptions, 'pdfium'>,
+  listSeq: ListSeq,
+): FinishedPage {
+  const warnings: string[] = []
+  let page = analyzePage(extracted, {
+    absoluteLayout: opts.absoluteLayout === true,
+    listSeq,
+  })
+  let graphicsUnderlay = false
+
+  // scanned page + an OCR engine: try to recover editable text; every
+  // gate failure keeps the full-page-image fallback below unchanged.
+  // Recognition reads a dedicated >=3 px/pt render (~216 dpi) — the
+  // scale-2 fallback render costs measurable accuracy on small print.
+  let ocrConfidence: number | undefined
+  if (page.scanned && opts.ocr) {
+    const hiRender =
+      renderPageByIndexPng(m, doc, i, Math.max(opts.renderScale ?? 2, 3)) ?? undefined
+    const recovered = tryOcrScannedPage(extracted, opts.ocr, hiRender, listSeq)
+    if (recovered) {
+      page = recovered.page
+      ocrConfidence = recovered.confidence
+    }
+  }
+
+  const keepForCellData = (): boolean =>
+    opts.cellData === true && irTextCharCount(page) >= CELL_DATA_KEEP_MIN_CHARS
+
+  // P4 fidelity floor: a page whose aggregated confidence is too low ships
+  // as its bitmap rather than as a garbled layout. OCR-recovered pages are
+  // exempt like every other authored-ink guard (see IrPage.ocrRecovered):
+  // the OCR engine applies its own acceptance gates, and re-degrading here
+  // would clear the blocks to a bitmap while pageResults still reports the
+  // page as editable 'ocr' text.
+  if (
+    !page.scanned &&
+    !page.degraded &&
+    !page.ocrRecovered &&
+    page.confidence !== undefined &&
+    page.confidence < PAGE_CONFIDENCE_MIN &&
+    !keepForCellData()
+  ) {
+    page.degraded = true
+    page.degradedReason = 'low-confidence'
+    page.blocks = []
+    page.sections = undefined
+    page.shapes = undefined
+    page.render = renderPageByIndexPng(m, doc, i, opts.renderScale ?? 2) ?? undefined
+  }
+
+  // P27 guard: a page whose visible body text was lost wholesale (in
+  // extraction, or by analysis emitting zero text) must never ship as a
+  // silently empty page — it degrades to its bitmap with a warning
+  if (!page.scanned && !page.degraded) {
+    const visibleBody = extracted.chars.filter(
+      (c) => !c.isGenerated && !c.invisible && c.text.trim() !== '',
+    ).length
+    if (
+      extracted.textLost ||
+      (visibleBody >= CONTENT_GUARD_MIN_CHARS && irTextCharCount(page) === 0)
+    ) {
+      page.degraded = true
+      page.degradedReason = 'content-lost'
+      page.blocks = []
+      page.sections = undefined
+      page.shapes = undefined
+      page.render = renderPageByIndexPng(m, doc, i, opts.renderScale ?? 2) ?? undefined
+    }
+  }
+
+  // P29 E: vector-art pages whose ink the IR mostly dropped ship as bitmaps
+  // (skipped for OCR-recovered pages: the "authored ink" is the scan
+  // bitmap itself, which the recovered text intentionally supersedes)
+  if (
+    !page.scanned &&
+    !page.degraded &&
+    !page.ocrRecovered &&
+    !extracted.ocrTextRecovered &&
+    !keepForCellData()
+  ) {
+    const authoredCover = coverageRatio(authoredInkBoxes(extracted), page.widthPt, page.heightPt)
+    if (authoredCover >= GRAPHICS_GUARD_MIN_AUTHORED) {
+      const emittedCover = coverageRatio(emittedInkBoxes(page), page.widthPt, page.heightPt)
+      if (emittedCover < GRAPHICS_GUARD_EMIT_SHARE * authoredCover) {
+        const underlay =
+          opts.absoluteLayout && irTextCharCount(page) > 0
+            ? renderPageWithoutTextPng(m, doc, i, opts.renderScale ?? 2)
+            : null
+        if (underlay) {
+          keepTextOverUnderlay(page, underlay)
+          graphicsUnderlay = true
+        } else {
+          page.degraded = true
+          page.degradedReason = 'graphics-lost'
+          page.blocks = []
+          page.sections = undefined
+          page.shapes = undefined
+          page.render = renderPageByIndexPng(m, doc, i, opts.renderScale ?? 2) ?? undefined
+        }
+      }
+    }
+  }
+
+  if (extracted.ocrTextRecovered) {
+    warnings.push(
+      extracted.ocrImageKept
+        ? `page ${i + 1}: graphics-dominant searchable scan, exported as full-page image`
+        : `page ${i + 1}: hidden OCR text layer recovered from scanned page image`,
+    )
+  }
+
+  if (page.ocrRecovered) {
+    warnings.push(
+      `page ${i + 1}: scanned page, text recovered via local OCR (confidence ${(
+        ocrConfidence ?? 0
+      ).toFixed(2)})`,
+    )
+  } else if (page.scanned) {
+    warnings.push(`page ${i + 1}: scanned page, exported as full-page image`)
+  } else if (page.degraded) {
+    const label = DEGRADED_LABEL[page.degradedReason ?? ''] ?? page.degradedReason ?? 'unknown'
+    warnings.push(`page ${i + 1}: ${label}, exported as full-page image`)
+  }
+  if (graphicsUnderlay) {
+    warnings.push(
+      `page ${i + 1}: graphical content could not be recovered, painted as one image behind the text`,
+    )
+  }
+  if ((page.scanned || page.degraded) && !page.render) {
+    warnings.push(`page ${i + 1}: fallback render failed, page content dropped`)
+  }
+  if (extracted.rotatedDropped) {
+    warnings.push(
+      `page ${i + 1}: ${extracted.rotatedDropped} rotated char(s) dropped (not representable in cells)`,
+    )
+  }
+  if (extracted.vectorRegions.length > 0) {
+    warnings.push(
+      `page ${i + 1}: ${extracted.vectorRegions.length} vector illustration region(s) rendered as image`,
+    )
+  }
+  if (page.shapes && page.shapes.ignoredPaths > 0) {
+    warnings.push(
+      `page ${i + 1}: ${page.shapes.ignoredPaths} stray vector path(s) ignored (curves/diagonals outside illustration regions)`,
+    )
+  }
+  if (page.ignoredVerticalDecor) {
+    warnings.push(
+      `page ${i + 1}: ${page.ignoredVerticalDecor} decorative line(s) ignored (vertical or over the per-page cap)`,
+    )
+  }
+  for (const w of page.warnings ?? []) warnings.push(`page ${i + 1}: ${w}`)
+
+  const result: PageResult = {
+    page: i + 1,
+    status: page.ocrRecovered
+      ? 'ocr'
+      : page.scanned
+        ? 'scanned'
+        : page.degraded
+          ? 'degraded'
+          : 'ok',
+    ...(page.degraded && page.degradedReason ? { reason: page.degradedReason } : {}),
+    ...(page.ocrRecovered && ocrConfidence !== undefined
+      ? { confidence: ocrConfidence }
+      : page.confidence !== undefined
+        ? { confidence: page.confidence }
+        : {}),
+  }
+  return { page, result, warnings }
+}
+
+/** the document-level passes after every page is finished */
+export function finishDocument(
+  irPages: IrPage[],
+  meta: ReturnType<typeof readDocMetadata>,
+  opts: Omit<ConvertOptions, 'pdfium'>,
+): void {
+  // P19 canvas classifier: high-confidence slide pages leave the flow path
+  // (their blocks emit as absolutely-positioned containers). Conservative
+  // by design — document priors only lower the page gate, borderline pages
+  // stay flow.
+  classifyPages(irPages, meta)
+  // cell-data (xlsx) and absolute layout (pptx) promise page ↔ sheet/slide:
+  // stitching would move a page's continuation paragraph onto the previous
+  // one and leave its own empty
+  if (!opts.cellData && !opts.absoluteLayout) stitchCrossPageParagraphs(irPages)
+}
+
+/** the furniture warning, when any line was dropped */
+export function furnitureWarning(droppedLines: number): string | null {
+  return droppedLines > 0
+    ? `headers/footers: ${droppedLines} repeated line(s) detected across pages and deduplicated`
+    : null
+}
+
+/** the document's page count, refused when unreadable or over the caller's cap */
+export function checkedPageCount(m: PdfiumModule, doc: number, maxPages?: number): number {
+  const total = m._FPDF_GetPageCount(doc)
+  // a document that opens but exposes ZERO pages is unreadable in practice
+  // (e.g. PDF 2.0 BrotliDecode page trees PDFium cannot decompress) — a
+  // structured rejection beats silently writing an empty output file (P27)
+  if (total <= 0) throw new PdfLoadError('corrupt', 0)
+  if (maxPages !== undefined && total > maxPages) {
+    throw new PdfLoadError('too-many-pages', 0)
+  }
+  return total
+}
+
 export function extractIrDocument(pdf: Uint8Array, opts: ConvertOptions): IrDocument {
   const m = opts.pdfium
   const irPages: IrPage[] = []
@@ -319,23 +561,10 @@ export function extractIrDocument(pdf: Uint8Array, opts: ConvertOptions): IrDocu
     m,
     pdf,
     (doc) => {
-      const total = m._FPDF_GetPageCount(doc)
-      // a document that opens but exposes ZERO pages is unreadable in practice
-      // (e.g. PDF 2.0 BrotliDecode page trees PDFium cannot decompress) — a
-      // structured rejection beats silently writing an empty output file (P27)
-      if (total <= 0) throw new PdfLoadError('corrupt', 0)
-      if (opts.maxPages !== undefined && total > opts.maxPages) {
-        throw new PdfLoadError('too-many-pages', 0)
-      }
+      const total = checkedPageCount(m, doc, opts.maxPages)
       const extractedPages: ExtractedPage[] = []
       for (let i = 0; i < total; i++) {
-        extractedPages.push(
-          extractPage(m, doc, i, {
-            renderScale: opts.renderScale,
-            rasterizeVectorRegions: !opts.cellData,
-            cellData: opts.cellData,
-          }),
-        )
+        extractedPages.push(extractPage(m, doc, i, extractOptionsOf(opts)))
         opts.onProgress?.(i + 1, 2 * total)
       }
 
@@ -351,21 +580,13 @@ export function extractIrDocument(pdf: Uint8Array, opts: ConvertOptions): IrDocu
       const furniture: FurnitureResult = opts.absoluteLayout
         ? { drop: extractedPages.map(() => new Set()), droppedLines: 0, hf: [] }
         : detectFurniture(
-            extractedPages.map((p) => ({
-              index: p.index,
-              heightPt: p.heightPt,
-              chars: p.chars,
-              skip: p.scanned || p.degraded,
-            })),
+            extractedPages.map(furniturePageOf),
             // cell-data: repeated lines with no header/footer seat keep every
             // occurrence — deleting data breaks the xlsx promise
             { keepUnemitted: opts.cellData === true },
           )
-      if (furniture.droppedLines > 0) {
-        warnings.push(
-          `headers/footers: ${furniture.droppedLines} repeated line(s) detected across pages and deduplicated`,
-        )
-      }
+      const note = furnitureWarning(furniture.droppedLines)
+      if (note) warnings.push(note)
       furnitureHf = furniture.hf
 
       // one ordered-list run state for the whole document: a list split by a
@@ -376,189 +597,14 @@ export function extractIrDocument(pdf: Uint8Array, opts: ConvertOptions): IrDocu
         const extracted = extractedPages[i]!
         const dropSet = furniture.drop[i]!
         if (dropSet.size > 0) extracted.chars = extracted.chars.filter((c) => !dropSet.has(c))
-        let page = analyzePage(extracted, {
-          absoluteLayout: opts.absoluteLayout === true,
-          listSeq,
-        })
-        let graphicsUnderlay = false
-
-        // scanned page + an OCR engine: try to recover editable text; every
-        // gate failure keeps the full-page-image fallback below unchanged.
-        // Recognition reads a dedicated >=3 px/pt render (~216 dpi) — the
-        // scale-2 fallback render costs measurable accuracy on small print.
-        let ocrConfidence: number | undefined
-        if (page.scanned && opts.ocr) {
-          const hiRender =
-            renderPageByIndexPng(m, doc, i, Math.max(opts.renderScale ?? 2, 3)) ?? undefined
-          const recovered = tryOcrScannedPage(extracted, opts.ocr, hiRender, listSeq)
-          if (recovered) {
-            page = recovered.page
-            ocrConfidence = recovered.confidence
-          }
-        }
-
-        const keepForCellData = (): boolean =>
-          opts.cellData === true && irTextCharCount(page) >= CELL_DATA_KEEP_MIN_CHARS
-
-        // P4 fidelity floor: a page whose aggregated confidence is too low ships
-        // as its bitmap rather than as a garbled layout. OCR-recovered pages are
-        // exempt like every other authored-ink guard (see IrPage.ocrRecovered):
-        // the OCR engine applies its own acceptance gates, and re-degrading here
-        // would clear the blocks to a bitmap while pageResults still reports the
-        // page as editable 'ocr' text.
-        if (
-          !page.scanned &&
-          !page.degraded &&
-          !page.ocrRecovered &&
-          page.confidence !== undefined &&
-          page.confidence < PAGE_CONFIDENCE_MIN &&
-          !keepForCellData()
-        ) {
-          page.degraded = true
-          page.degradedReason = 'low-confidence'
-          page.blocks = []
-          page.sections = undefined
-          page.shapes = undefined
-          page.render = renderPageByIndexPng(m, doc, i, opts.renderScale ?? 2) ?? undefined
-        }
-
-        // P27 guard: a page whose visible body text was lost wholesale (in
-        // extraction, or by analysis emitting zero text) must never ship as a
-        // silently empty page — it degrades to its bitmap with a warning
-        if (!page.scanned && !page.degraded) {
-          const visibleBody = extracted.chars.filter(
-            (c) => !c.isGenerated && !c.invisible && c.text.trim() !== '',
-          ).length
-          if (
-            extracted.textLost ||
-            (visibleBody >= CONTENT_GUARD_MIN_CHARS && irTextCharCount(page) === 0)
-          ) {
-            page.degraded = true
-            page.degradedReason = 'content-lost'
-            page.blocks = []
-            page.sections = undefined
-            page.shapes = undefined
-            page.render = renderPageByIndexPng(m, doc, i, opts.renderScale ?? 2) ?? undefined
-          }
-        }
-
-        // P29 E: vector-art pages whose ink the IR mostly dropped ship as bitmaps
-        // (skipped for OCR-recovered pages: the "authored ink" is the scan
-        // bitmap itself, which the recovered text intentionally supersedes)
-        if (
-          !page.scanned &&
-          !page.degraded &&
-          !page.ocrRecovered &&
-          !extracted.ocrTextRecovered &&
-          !keepForCellData()
-        ) {
-          const authoredCover = coverageRatio(
-            authoredInkBoxes(extracted),
-            page.widthPt,
-            page.heightPt,
-          )
-          if (authoredCover >= GRAPHICS_GUARD_MIN_AUTHORED) {
-            const emittedCover = coverageRatio(emittedInkBoxes(page), page.widthPt, page.heightPt)
-            if (emittedCover < GRAPHICS_GUARD_EMIT_SHARE * authoredCover) {
-              const underlay =
-                opts.absoluteLayout && irTextCharCount(page) > 0
-                  ? renderPageWithoutTextPng(m, doc, i, opts.renderScale ?? 2)
-                  : null
-              if (underlay) {
-                keepTextOverUnderlay(page, underlay)
-                graphicsUnderlay = true
-              } else {
-                page.degraded = true
-                page.degradedReason = 'graphics-lost'
-                page.blocks = []
-                page.sections = undefined
-                page.shapes = undefined
-                page.render = renderPageByIndexPng(m, doc, i, opts.renderScale ?? 2) ?? undefined
-              }
-            }
-          }
-        }
-
-        if (extracted.ocrTextRecovered) {
-          warnings.push(
-            extracted.ocrImageKept
-              ? `page ${i + 1}: graphics-dominant searchable scan, exported as full-page image`
-              : `page ${i + 1}: hidden OCR text layer recovered from scanned page image`,
-          )
-        }
-
-        if (page.ocrRecovered) {
-          warnings.push(
-            `page ${i + 1}: scanned page, text recovered via local OCR (confidence ${(
-              ocrConfidence ?? 0
-            ).toFixed(2)})`,
-          )
-        } else if (page.scanned) {
-          warnings.push(`page ${i + 1}: scanned page, exported as full-page image`)
-        } else if (page.degraded) {
-          const label =
-            DEGRADED_LABEL[page.degradedReason ?? ''] ?? page.degradedReason ?? 'unknown'
-          warnings.push(`page ${i + 1}: ${label}, exported as full-page image`)
-        }
-        if (graphicsUnderlay) {
-          warnings.push(
-            `page ${i + 1}: graphical content could not be recovered, painted as one image behind the text`,
-          )
-        }
-        if ((page.scanned || page.degraded) && !page.render) {
-          warnings.push(`page ${i + 1}: fallback render failed, page content dropped`)
-        }
-        if (extracted.rotatedDropped) {
-          warnings.push(
-            `page ${i + 1}: ${extracted.rotatedDropped} rotated char(s) dropped (not representable in cells)`,
-          )
-        }
-        if (extracted.vectorRegions.length > 0) {
-          warnings.push(
-            `page ${i + 1}: ${extracted.vectorRegions.length} vector illustration region(s) rendered as image`,
-          )
-        }
-        if (page.shapes && page.shapes.ignoredPaths > 0) {
-          warnings.push(
-            `page ${i + 1}: ${page.shapes.ignoredPaths} stray vector path(s) ignored (curves/diagonals outside illustration regions)`,
-          )
-        }
-        if (page.ignoredVerticalDecor) {
-          warnings.push(
-            `page ${i + 1}: ${page.ignoredVerticalDecor} decorative line(s) ignored (vertical or over the per-page cap)`,
-          )
-        }
-        for (const w of page.warnings ?? []) warnings.push(`page ${i + 1}: ${w}`)
-
-        pageResults.push({
-          page: i + 1,
-          status: page.ocrRecovered
-            ? 'ocr'
-            : page.scanned
-              ? 'scanned'
-              : page.degraded
-                ? 'degraded'
-                : 'ok',
-          ...(page.degraded && page.degradedReason ? { reason: page.degradedReason } : {}),
-          ...(page.ocrRecovered && ocrConfidence !== undefined
-            ? { confidence: ocrConfidence }
-            : page.confidence !== undefined
-              ? { confidence: page.confidence }
-              : {}),
-        })
-        irPages.push(page)
+        const done = finishPage(m, doc, i, extracted, opts, listSeq)
+        warnings.push(...done.warnings)
+        pageResults.push(done.result)
+        irPages.push(done.page)
         opts.onProgress?.(total + i + 1, 2 * total)
       }
 
-      // P19 canvas classifier: high-confidence slide pages leave the flow path
-      // (their blocks emit as absolutely-positioned containers). Conservative
-      // by design — document priors only lower the page gate, borderline pages
-      // stay flow.
-      classifyPages(irPages, readDocMetadata(m, doc))
-      // cell-data (xlsx) and absolute layout (pptx) promise page ↔ sheet/slide:
-      // stitching would move a page's continuation paragraph onto the previous
-      // one and leave its own empty
-      if (!opts.cellData && !opts.absoluteLayout) stitchCrossPageParagraphs(irPages)
+      finishDocument(irPages, readDocMetadata(m, doc), opts)
     },
     opts.password,
   )

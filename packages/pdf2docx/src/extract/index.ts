@@ -46,8 +46,8 @@ import { familyFromPsName, italicFromPsName, SUBSET_PREFIX, weightFromPsName } f
 import type { PsNameWeight } from './fontname'
 import { encodeRgbaPng } from './png'
 
-export { withPdfDocument, withAlloc, PdfLoadError } from './pdfium'
-export type { PdfiumModule, PdfLoadErrorCode } from './pdfium'
+export { withPdfDocument, openPdfDocument, withAlloc, PdfLoadError } from './pdfium'
+export type { PdfiumModule, PdfLoadErrorCode, OpenPdfDocument } from './pdfium'
 export { encodeRgbaPng } from './png'
 export { familyFromPsName } from './fontname'
 
