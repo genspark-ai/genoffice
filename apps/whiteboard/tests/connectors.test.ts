@@ -257,6 +257,46 @@ describe('connectors', () => {
     expect(world(kept[1]).slice(1, -1)).toEqual([a, { x: b.x + 40, y: b.y }, c])
   })
 
+  it('loops from a port when the other end comes onto the same object', () => {
+    // a line out of a's left side into b; its end at b is dragged onto a
+    const ported = link('a', 'b', { fromAt: { x: 0, y: 0.5 } })
+    const dragged = attachedArrow(ported.id, { x: -4, y: 30 }, { x: 50, y: 30 }, 'a', 'a', ported)
+    const [, loop] = followConnectors([box('a', 0, 0), dragged])
+    // out of the left at its port, up past the top left corner, and down into the top: not
+    // to a's middle
+    expect(world(loop)).toEqual([
+      { x: -4, y: 30 },
+      { x: -24, y: 30 },
+      { x: -24, y: -24 },
+      { x: 70, y: -24 },
+      { x: 70, y: -4 },
+    ])
+    expect((loop as ArrowShape).fromAt).toEqual({ x: 0, y: 0.5 })
+    // routed again after a moves, it is still the board's loop and goes with a
+    const [, moved] = followConnectors([box('a', 100, 50), loop])
+    expect(world(moved)).toEqual(world(loop).map((p) => ({ x: p.x + 100, y: p.y + 50 })))
+    // two ports on one side: out and back in as a U beside it
+    const u = link('a', 'a', { fromAt: { x: 1, y: 0.25 }, toAt: { x: 1, y: 0.75 } })
+    expect(world(followConnectors([box('a', 0, 0), u])[1])).toEqual([
+      { x: 104, y: 15 },
+      { x: 124, y: 15 },
+      { x: 124, y: 45 },
+      { x: 104, y: 45 },
+    ])
+  })
+
+  it('keeps a loop round its object when it is made an elbow or a curve', () => {
+    const plain = world(followConnectors([box('a', 0, 0), link('a', 'a')])[1])
+    const elbowed = world(followConnectors([box('a', 0, 0), link('a', 'a', { route: 'elbow' })])[1])
+    expect(elbowed).toEqual(plain)
+    const curved = world(followConnectors([box('a', 0, 0), link('a', 'a', { route: 'curved' })])[1])
+    // the same ends, apart, and the corners rounded on the way round
+    expect([curved[0], curved[curved.length - 1]]).toEqual([plain[0], plain[plain.length - 1]])
+    expect(curved.length).toBeGreaterThan(plain.length)
+    expect(Math.max(...curved.map((p) => p.x))).toBeCloseTo(124)
+    expect(Math.min(...curved.map((p) => p.y))).toBeCloseTo(-24)
+  })
+
   it('lets go of the port of an end that meets another object or none', () => {
     const ported = link('a', 'b', { fromAt: { x: 1, y: 0.5 }, toAt: { x: 0, y: 0.5 } })
     // the end at b is dragged onto c: the port it had on b is not a place on c, so it goes,
