@@ -423,6 +423,7 @@ import { installExcel365Aggregators } from './excel-365-aggregators'
 import { installExcel365Functions } from './excel-365-functions'
 import { installFormulaLocaleCoercion } from './formula-locale-coercion'
 import { installCriteriaCompareCacheFix } from './criteria-compare-cache'
+import { installReferenceReadFastPath } from './reference-read-fast-path'
 import { installRateFallback } from './rate-function'
 import {
   handleRibbonCommand as handleRibbonCommandImpl,
@@ -1765,6 +1766,8 @@ export function App({
     // Repeated *IF(S) '=' compares on text columns survive the inverted-
     // index cache when the criteria was number-coerced ("2026-06").
     const criteriaCompareCacheDisposable = installCriteriaCompareCacheFix()
+    // Range arguments read their cells without per-cell throwaway objects.
+    const referenceReadDisposable = installReferenceReadFastPath()
     // Escaped quotes ("") no longer shift lexer indices and silently
     // rewrite committed formulas.
     const formulaLexerFixDisposable = installFormulaLexerFix(runtime)
@@ -3224,6 +3227,7 @@ export function App({
       excel365Disposable.dispose()
       localeCoercionDisposable.dispose()
       criteriaCompareCacheDisposable.dispose()
+      referenceReadDisposable.dispose()
       formulaLexerFixDisposable.dispose()
       sheetRenameFixDisposable.dispose()
       selectionWrapGuardDisposable.dispose()
