@@ -25,3 +25,10 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 tempfile = "3"
+
+# The WebAssembly build is downloaded each time Excel starts: link-time
+# optimisation and stripped symbols make it much smaller, at full speed.
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
