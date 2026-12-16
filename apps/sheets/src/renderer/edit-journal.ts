@@ -1972,6 +1972,44 @@ export function recordSetNumfmt(
   return recorded
 }
 
+/// The number formats the formula engine gives its results, for formulas the
+/// user entered this session. Excel formats a General cell by its formula's
+/// result (RATE as a percent, DATE as a date) and saves that format with the
+/// cell; the engine's result write (`fromFormula`) is otherwise kept out of the
+/// journal, so the format showed on screen but never reached the file.
+/// Formulas the file already held keep the file's own formats untouched, and a
+/// format the user set wins over the engine's.
+export function recordFormulaResultFormats(
+  journal: EditJournal,
+  sheetId: string,
+  cellValue: unknown,
+): JournalEntry[] {
+  if (typeof cellValue !== 'object' || cellValue === null) return []
+  const sheetEntries = journal.cells.get(sheetId)
+  if (!sheetEntries) return []
+  const recorded: JournalEntry[] = []
+  for (const [rowKey, columns] of Object.entries(cellValue as Record<string, unknown>)) {
+    if (typeof columns !== 'object' || columns === null) continue
+    for (const [columnKey, cell] of Object.entries(columns as Record<string, unknown>)) {
+      if (typeof cell !== 'object' || cell === null) continue
+      const s = (cell as { s?: unknown }).s
+      const n = typeof s === 'object' && s !== null ? (s as { n?: unknown }).n : undefined
+      const pattern =
+        typeof n === 'object' && n !== null ? (n as { pattern?: unknown }).pattern : undefined
+      if (typeof pattern !== 'string' || pattern.length === 0) continue
+      const row = Number(rowKey)
+      const column = Number(columnKey)
+      if (!isBoundedIndex(row) || !isBoundedIndex(column)) continue
+      const previous = sheetEntries.get(`${row}:${column}`)
+      if (previous?.formula === undefined) continue
+      if (previous.style?.numberFormat !== undefined) continue
+      const entry = mergeIntoJournal(journal, sheetId, row, column, { s: { n: { pattern } } })
+      if (entry) recorded.push(entry)
+    }
+  }
+  return recorded
+}
+
 /// Ingests a `sheet.mutation.remove.numfmt` payload (`{ranges}`). Univer
 /// clears a number format through this mutation — picking General in the
 /// ribbon and Convert-to-number both route here — so an unjournaled removal

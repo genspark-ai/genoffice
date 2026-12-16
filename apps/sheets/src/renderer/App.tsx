@@ -480,6 +480,7 @@ import {
   recordFilterChange,
   recordRemoveNumfmt,
   recordSetNumfmt,
+  recordFormulaResultFormats,
   recordSetRangeValues,
   recordSheetHidden,
   recordSheetTabColor,
@@ -2116,7 +2117,25 @@ export function App({
         if (resultSync && (!resultState || journalSize(resultState.editJournal) > 0)) {
           queueChartDataSync(resultSync.sheetId, resultSync.bounds)
         }
-        if (options?.fromFormula) return
+        if (options?.fromFormula) {
+          // the formats the engine gives results of formulas typed this
+          // session (RATE as a percent) are saved with them, as Excel does
+          if (event.id === SET_RANGE_VALUES_MUTATION && resultState) {
+            const resultParams = event.params as
+              { subUnitId?: string; cellValue?: unknown } | undefined
+            if (
+              resultParams?.subUnitId &&
+              recordFormulaResultFormats(
+                resultState.editJournal,
+                resultParams.subUnitId,
+                resultParams.cellValue,
+              ).length > 0
+            ) {
+              setPendingEdits(journalSize(resultState.editJournal))
+            }
+          }
+          return
+        }
         // The copy finished (or failed); a stale source must not claim a
         // later, unrelated insert-sheet.
         if (event.id === COPY_SHEET_COMMAND) {
