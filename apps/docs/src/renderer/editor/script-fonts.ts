@@ -1,6 +1,5 @@
-import { HALFWIDTH_FORM_RE } from '../text-layout/script-rules'
+import { eastAsianSegments, HALFWIDTH_FORM_RE } from '../text-layout/script-rules'
 import { Extension } from '@tiptap/core'
-import { charClass, isEastAsianChar } from '@genoffice/docx-engine'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
@@ -18,35 +17,7 @@ const FONT_STYLE = 'font-family:var(--doc-east-asian-font, inherit)'
 const classFor = (text: string): string =>
   HALFWIDTH_FORM_RE.test(text) ? `${EAST_ASIAN_CLASS} ${HALFWIDTH_CLASS}` : EAST_ASIAN_CLASS
 
-/** a character at or above U+1100, where charClass's East Asian ranges start */
-const MAYBE_EAST_ASIAN = /[\u1100-\u{10ffff}]/u
-
-/** East Asian runs in `text`, split so each piece is uniformly half- or full-width */
-export function eastAsianSegments(text: string): { index: number; text: string }[] {
-  // most text has none: one native scan instead of a classification per character
-  if (!MAYBE_EAST_ASIAN.test(text)) return []
-  const out: { index: number; text: string }[] = []
-  let start = -1
-  let half = false
-  const flush = (end: number) => {
-    if (start >= 0) out.push({ index: start, text: text.slice(start, end) })
-    start = -1
-  }
-  for (let i = 0; i < text.length;) {
-    const cp = text.codePointAt(i)!
-    if (isEastAsianChar(cp)) {
-      const h = charClass(cp) === 'halfwidthEA'
-      if (start >= 0 && h !== half) flush(i)
-      if (start < 0) {
-        start = i
-        half = h
-      }
-    } else flush(i)
-    i += cp > 0xffff ? 2 : 1
-  }
-  flush(text.length)
-  return out
-}
+export { eastAsianSegments }
 
 /** decorations for the text under `root`, whose content starts at `base` */
 function decorationsIn(root: PmNode, base: number, ranges: Decoration[] = []): Decoration[] {
