@@ -1,4 +1,4 @@
-import * as CFB from 'cfb'
+import { oleOpen } from '../../core-wasm/src/ole'
 
 /**
  * The OLE2/CFB container opener shared by the legacy Office importers (the
@@ -6,9 +6,11 @@ import * as CFB from 'cfb'
  * and any .xls reader that comes along).
  *
  * It validates the compound-file signature and the 512-byte header before
- * cfb parses anything, caps the input and every stream, and hands back owned
+ * anything is parsed, caps the input and every stream, and hands back owned
  * stream bytes so a later mutation of the container cannot change a parsed
- * part. Callers layer their own format checks (WordDocument / PowerPoint
+ * part. The parsing itself is the wasm core in packages/core-wasm (a port of
+ * the `cfb` package's reader, which this module used before). Callers layer
+ * their own format checks (WordDocument / PowerPoint
  * Document / Workbook) and map the failure codes onto their own error model.
  */
 
@@ -49,36 +51,15 @@ export function hasOle2Signature(bytes: Uint8Array): boolean {
   return OLE2_MAGIC.every((value, index) => bytes[index] === value)
 }
 
-/** the stream's own bytes, so a later mutation of the CFB container cannot change a parsed part */
-function toOwnedBytes(content: unknown): Uint8Array {
-  if (content instanceof Uint8Array) return new Uint8Array(content)
-  if (Array.isArray(content)) return Uint8Array.from(content as number[])
-  // cfb always stores Array<number> / Uint8Array for stream content
-  return new Uint8Array(0)
-}
-
-/** stream name relative to the root entry ("Root Entry/WordDocument" -> "WordDocument") */
-function streamNameOf(path: string, fallback: string): string {
-  const relative = path.startsWith('Root Entry/')
-    ? path.slice('Root Entry/'.length)
-    : path.replace(/^\/+/, '')
-  return relative || fallback
-}
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
-
-/** cfb seeds every new container with this producer marker; it carries no document data */
-const cfbProducerStream = (name: string): boolean => name.startsWith('\u0001')
-
 /**
  * Open an OLE2 compound file and expose its document streams.
  *
  * Validates the 8-byte signature and the 512-byte header, caps the input and
- * every stored stream, and skips cfb's producer-marker streams. A file that
+ * every stored stream, and skips producer-marker streams. A file that
  * passes this check is a real compound document, not an OOXML part renamed to
- * a legacy extension.
+ * a legacy extension. Streams come in directory order, named by their path
+ * below the root entry; producer markers (names starting U+0001) and repeated
+ * names are left out.
  */
 export function openOle2Container(bytes: Uint8Array, limits: Ole2Limits): Ole2OpenResult {
   if (bytes.length === 0) return failure('not_cfb', 'the file is empty')
@@ -98,23 +79,13 @@ export function openOle2Container(bytes: Uint8Array, limits: Ole2Limits): Ole2Op
     )
   }
 
-  let container: CFB.CFB$Container
-  try {
-    // cfb's own reader: 'buffer' input is parsed directly (it would otherwise
-    // treat a Uint8Array as a base64 string)
-    container = CFB.read(bytes, { type: 'buffer' })
-  } catch (error) {
-    return failure('corrupt', `the OLE2 container cannot be read (${errorText(error)})`)
+  const opened = oleOpen(bytes, limits.maxBytes)
+  if (!opened.ok) {
+    return failure('corrupt', `the OLE2 container cannot be read (${opened.reason})`)
   }
 
   const streams = new Map<string, Uint8Array>()
-  const paths = container.FullPaths ?? []
-  for (let index = 0; index < paths.length; index++) {
-    const entry = container.FileIndex[index]
-    if (!entry || entry.type !== 2) continue
-    const name = streamNameOf(paths[index] ?? '', entry.name)
-    if (!name || cfbProducerStream(name) || streams.has(name)) continue
-    const content = toOwnedBytes(entry.content)
+  for (const [name, content] of opened.streams) {
     if (content.length > limits.maxStreamBytes) {
       return failure(
         'limits_exceeded',

@@ -2,6 +2,8 @@
 
 Legacy PowerPoint 97-2003 import: parse `.ppt` (OLE2/CFB + MS-PPT records) and rebuild it as `.pptx`. Staged like `@genoffice/doc2docx`: stage 1 laid the editable-text foundation, stage 2 adds the drawing layer. The CLI and the Slides open flow convert through `convertPptToPptx`.
 
+The reader and the writer run in Rust, as the `ppt` wasm module of `packages/core-wasm` (`rust/src/ppt/`); `src/` opens the OLE2 container, passes the streams over and shapes the answer. The TypeScript they replaced is kept as `tests/reference-*.ts` (the file names below are theirs), and `tests/differential.test.ts` holds the two to the same parts, model and errors.
+
 ## Stage 2 carries
 
 - the **Escher shape tree** of every slide and master (`escher.ts`): autoshapes at their anchors with the msosp type mapped onto the DrawingML preset, groups flattened through their coordinate spaces, freeforms as custom paths (`pVertices` / `pSegmentInfo`, including the arrays whose declared length leaves out the 6-byte header), rotation and flips, hidden and deleted shapes dropped

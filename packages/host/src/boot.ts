@@ -1,3 +1,4 @@
+import { createDesktopHost, desktopBridge } from './desktop'
 import { createFoundryHost, type FoundryConfig } from './foundry'
 import { setHost } from './index'
 
@@ -13,8 +14,10 @@ import { setHost } from './index'
  *   </script>
  *
  * or `window.GENOFFICE_HOST = { … }` set by a script that runs before the
- * bundle. Without either, the editor is a plain browser tab (local files,
- * downloads, localStorage/IndexedDB).
+ * bundle. In the desktop app the preload script's bridge
+ * (`window.genofficeDesktop`) makes it the desktop host. Without any of these,
+ * the editor is a plain browser tab (local files, downloads,
+ * localStorage/IndexedDB).
  *
  * Authentication (`auth`):
  * - "session" (default): no Authorization header; the Foundry session cookie
@@ -96,7 +99,12 @@ function parentTokenSource(parentOrigin: string): () => Promise<string | null> {
 }
 
 /** install the host the page asks for; returns which kind is in use */
-export function installPageHost(): 'local' | 'foundry' {
+export function installPageHost(): 'local' | 'foundry' | 'desktop' {
+  const bridge = desktopBridge()
+  if (bridge) {
+    setHost(createDesktopHost(bridge))
+    return 'desktop'
+  }
   const config = readPageConfig()
   if (!config || config.kind !== 'foundry') return 'local'
   if (config.auth === 'parent' && !config.parentOrigin) {

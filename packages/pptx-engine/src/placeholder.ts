@@ -36,6 +36,24 @@ const phParser = new XMLParser({
   isArray: (name) => ['p:sp', 'p:graphicFrame', 'p:pic'].includes(name),
 })
 
+/**
+ * Parsed layout, master and presentation parts, keyed by their XML. Every
+ * slide reads the same few parts: parsing them again for each slide was a
+ * large share of opening a long deck. The trees are only ever read; the
+ * results built from them depend on the slide's theme and are not cached.
+ */
+const PART_TREES_MAX = 32
+const partTrees = new Map<string, XmlNode>()
+
+function parsePart(xml: string): XmlNode {
+  const hit = partTrees.get(xml)
+  if (hit) return hit
+  const doc = asXmlNode(phParser.parse(xml))
+  if (partTrees.size >= PART_TREES_MAX) partTrees.delete(partTrees.keys().next().value!)
+  partTrees.set(xml, doc)
+  return doc
+}
+
 /** Default run/paragraph style for one indent level (from lstStyle's lvlNpPr/defRPr). */
 /** Fields whose inheritance source a level records (see mergeTextStyleChain). */
 export type StyleSourceField =
@@ -205,7 +223,7 @@ export function parsePlaceholderMap(
   const entries: PlaceholderGeom[] = []
   let doc: XmlNode
   try {
-    doc = asXmlNode(phParser.parse(layoutOrMasterXml))
+    doc = parsePart(layoutOrMasterXml)
   } catch {
     return { entries }
   }
@@ -458,7 +476,7 @@ export function parseDefaultTextStyle(
 ): TextStyleLevels | undefined {
   let doc: XmlNode
   try {
-    doc = asXmlNode(phParser.parse(presentationXml))
+    doc = parsePart(presentationXml)
   } catch {
     return undefined
   }
@@ -474,7 +492,7 @@ export function parseMasterTextStyles(
   const src: LstStyleSource = { mediaRels, foreignPart: true }
   let doc: XmlNode
   try {
-    doc = asXmlNode(phParser.parse(masterXml))
+    doc = parsePart(masterXml)
   } catch {
     return {}
   }

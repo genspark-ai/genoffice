@@ -5,10 +5,13 @@
  * styled spans, tabs, breaks. Matching is on the conventional ODF namespace
  * prefixes (`text:`, `office:`, `table:`, `draw:`, `style:`, `fo:`, `svg:`,
  * `presentation:`, `xlink:`) as written — every producer in the wild
- * (LibreOffice, Word, Pandoc) declares exactly these.
+ * (LibreOffice, Word, Pandoc) declares exactly these. The wasm core
+ * (packages/core-wasm/src/markup.ts) builds that tree; where it defers (a
+ * DOCTYPE, or input the parser throws on) fast-xml-parser answers.
  */
 
 import { XMLParser } from 'fast-xml-parser'
+import { parseMarkup, parseMarkupBytes } from '../../core-wasm/src/markup'
 
 /** one preserveOrder node: `{'text:p': children, ':@': attrs}` or `{'#text': '…'}` */
 export type XNode = Record<string, unknown>
@@ -28,14 +31,23 @@ const parser = new XMLParser({
   cdataPropName: '#cdata',
 })
 
-/** Parse an ODF part; null on malformed XML (the caller degrades, never throws). */
-export function parseOdfXml(xml: string): XNode[] | null {
+function parseWithParser(xml: string): XNode[] | null {
   try {
     const out = parser.parse(xml)
     return Array.isArray(out) ? out : null
   } catch {
     return null
   }
+}
+
+/** Parse an ODF part; null on malformed XML (the caller degrades, never throws). */
+export function parseOdfXml(xml: string): XNode[] | null {
+  return parseMarkup(xml) ?? parseWithParser(xml)
+}
+
+/** Parse an ODF part's UTF-8 bytes, as parseOdfXml(new TextDecoder().decode(bytes)). */
+export function parseOdfXmlBytes(bytes: Uint8Array): XNode[] | null {
+  return parseMarkupBytes(bytes, true) ?? parseWithParser(new TextDecoder().decode(bytes))
 }
 
 export function nodeName(node: XNode): string | null {

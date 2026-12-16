@@ -1,4 +1,10 @@
 import type { PdfLoadErrorCode } from '@genoffice/pdf2docx'
+import {
+  OneShotWorkerError,
+  runInOneShotWorker,
+  transferableCopy,
+  type OneShotWorkerFactory,
+} from '@genoffice/host/one-shot-worker'
 
 /**
  * PDF import for File ▸ Open: the PDF is converted to a new .docx in the
@@ -20,9 +26,11 @@ export interface PdfImportRequest {
   maxPages: number
 }
 
-export type PdfImportResponse =
-  | { ok: true; docx: ArrayBuffer; pages: number }
-  | { ok: false; code: PdfLoadErrorCode | 'failed'; error: string }
+/** what the worker gives back for a PDF it converted */
+export interface PdfImportResult {
+  docx: ArrayBuffer
+  pages: number
+}
 
 export type PdfImportErrorCode = PdfLoadErrorCode | 'too-large' | 'failed'
 
@@ -37,7 +45,7 @@ export class PdfImportError extends Error {
 }
 
 /** a worker running the conversion; replaced in tests */
-export type PdfImportWorkerFactory = () => Worker
+export type PdfImportWorkerFactory = OneShotWorkerFactory
 
 const defaultWorker: PdfImportWorkerFactory = () =>
   new Worker(new URL('./pdf-import-worker.ts', import.meta.url), { type: 'module' })
@@ -54,38 +62,24 @@ export async function convertPdfToDocxInWorker(
   if (typeof Worker === 'undefined' && createWorker === defaultWorker) {
     throw new PdfImportError('failed', 'Web Workers are not available')
   }
-  let worker: Worker
-  try {
-    worker = createWorker()
-  } catch (error) {
-    throw new PdfImportError('failed', `could not start the PDF worker: ${String(error)}`)
-  }
   // a copy goes to the worker: the caller's bytes stay usable
-  const copy = bytes.slice().buffer as ArrayBuffer
+  const copy = transferableCopy(bytes)
   try {
-    const response = await new Promise<PdfImportResponse>((resolve, reject) => {
-      const timer = setTimeout(
-        () => reject(new PdfImportError('failed', 'PDF conversion timed out')),
-        timeoutMs,
-      )
-      worker.onmessage = (e: MessageEvent<PdfImportResponse>) => {
-        clearTimeout(timer)
-        resolve(e.data)
-      }
-      // a crash (out of memory on a hostile file, a wasm trap) ends the conversion
-      worker.onerror = (e: ErrorEvent) => {
-        clearTimeout(timer)
-        e.preventDefault?.()
-        reject(new PdfImportError('failed', e.message || 'PDF worker failed'))
-      }
-      worker.postMessage(
-        { bytes: copy, maxPages: PDF_IMPORT_MAX_PAGES } satisfies PdfImportRequest,
-        [copy],
-      )
+    const result = await runInOneShotWorker<PdfImportResult>({
+      createWorker,
+      request: { bytes: copy, maxPages: PDF_IMPORT_MAX_PAGES } satisfies PdfImportRequest,
+      transfer: [copy],
+      timeoutMs,
+      what: 'PDF conversion',
     })
-    if (!response.ok) throw new PdfImportError(response.code, response.error)
-    return new Uint8Array(response.docx)
-  } finally {
-    worker.terminate()
+    return new Uint8Array(result.docx)
+  } catch (error) {
+    if (!(error instanceof OneShotWorkerError)) throw error
+    // the converter's own refusals (password, too many pages, not a PDF) keep their code
+    const code =
+      error.failure === 'failed' && error.errorName === 'PdfLoadError' && error.code
+        ? (error.code as PdfLoadErrorCode)
+        : 'failed'
+    throw new PdfImportError(code, error.message)
   }
 }

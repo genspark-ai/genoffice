@@ -1,0 +1,145 @@
+/* Colors are the design tokens (tokens.css, copied from packages/ui) and the
+   three editors' brand colors, defined here as the editors define them. */
+:root {
+  --word-blue: #185abd;
+  --excel-green: #217346;
+  --powerpoint-red: #c43e1c;
+}
+[data-theme='dark'] {
+  --word-blue: #4a9eff;
+  --excel-green: #34a853;
+  --powerpoint-red: #e8663f;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --word-blue: #4a9eff;
+    --excel-green: #34a853;
+    --powerpoint-red: #e8663f;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  font:
+    14px/1.4 system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  background: var(--surface-subtle);
+  color: var(--text);
+}
+main {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 32px 40px;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 28px;
+}
+h1 {
+  font-size: 22px;
+  font-weight: 600;
+  margin: 0;
+}
+h2 {
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+  margin: 0 0 12px;
+}
+section {
+  margin-bottom: 32px;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tile:hover {
+  background: var(--hover);
+  border-color: var(--border-hover);
+}
+.tile:focus-visible {
+  outline: 2px solid var(--text-secondary);
+  outline-offset: 2px;
+}
+.badge {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  font-weight: 700;
+  color: var(--surface);
+  background: var(--text-secondary);
+}
+.tile[data-app='docs'] .badge {
+  background: var(--word-blue);
+}
+.tile[data-app='sheets'] .badge {
+  background: var(--excel-green);
+}
+.tile[data-app='slides'] .badge {
+  background: var(--powerpoint-red);
+}
+#recent {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow: hidden;
+}
+#recent li + li {
+  border-top: 1px solid var(--border-subtle);
+}
+#recent button {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  padding: 10px 14px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+#recent button:hover {
+  background: var(--hover);
+}
+#recent .path {
+  color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+}
+#recent .empty {
+  padding: 14px;
+  color: var(--text-secondary);
+}

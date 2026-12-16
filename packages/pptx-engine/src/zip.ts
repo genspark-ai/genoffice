@@ -7,7 +7,7 @@
  * This module only handles reading and metadata.
  */
 import JSZip from 'jszip'
-import { assertZipInflatesWithinLimits } from '@genoffice/zip-gate'
+import { inflateZipWithinLimits } from '@genoffice/zip-gate'
 import { createHash } from 'node:crypto'
 import { XMLParser } from 'fast-xml-parser'
 import type { SlideSize } from './types'
@@ -61,6 +61,39 @@ export function assertZipWithinLimits(zip: JSZip): void {
   }
 }
 
+/**
+ * SHA-256 of the package, hex. WebCrypto where the platform has it: in the
+ * browser build node:crypto is a script implementation, which spent over half
+ * a second on the main thread hashing a 40 MB deck.
+ */
+async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  const subtle = globalThis.crypto?.subtle
+  if (subtle) {
+    const digest = new Uint8Array(await subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>))
+    return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('')
+  }
+  return createHash('sha256').update(bytes).digest('hex')
+}
+
+/** parsed .rels parts, by the entry bytes they were read from (a write replaces the bytes) */
+const relsByBytes = new WeakMap<Uint8Array, Map<string, Relationship>>()
+
+function parseRels(xml: string): Map<string, Relationship> {
+  const rels = new Map<string, Relationship>()
+  const doc = asXmlNode(relsParser.parse(xml))
+  const list = asXmlNode(doc.Relationships).Relationship
+  for (const r of xmlArray(list)) {
+    const id = String(r['@_Id'] ?? '')
+    rels.set(id, {
+      id,
+      type: String(r['@_Type'] ?? ''),
+      target: String(r['@_Target'] ?? ''),
+      ...(r['@_TargetMode'] != null ? { targetMode: String(r['@_TargetMode']) } : {}),
+    })
+  }
+  return rels
+}
+
 export class PackageArchive {
   private constructor(
     /** Original bytes of every entry, keyed by path inside the zip */
@@ -69,25 +102,16 @@ export class PackageArchive {
   ) {}
 
   static async open(bytes: Uint8Array): Promise<PackageArchive> {
-    const originalHash = createHash('sha256').update(bytes).digest('hex')
-    // The declared-size pass below is advisory; this metered gate is the one
-    // that holds when a part lies about its size (GH #759, measured at
-    // 1.2 GB of RSS from a 1.1 MB deck).
-    await assertZipInflatesWithinLimits(bytes, PPTX_ZIP_LIMITS)
-    const zip = await JSZip.loadAsync(bytes)
-    assertZipWithinLimits(zip)
+    const hashing = sha256Hex(bytes)
+    // One metered pass with the platform inflater: a part inflating past what it
+    // declares is refused at declared + 1 bytes (GH #759, measured at 1.2 GB of
+    // RSS from a 1.1 MB deck), and what it inflates is what the deck keeps.
+    const inflated = await inflateZipWithinLimits(bytes, PPTX_ZIP_LIMITS)
     const entries = new Map<string, Uint8Array>()
-    const names = Object.keys(zip.files)
-    for (const name of names) {
-      const file = zip.files[name]
-      if (file.dir) continue
-      const bytes = await file.async('uint8array')
-      entries.set(name, isXmlPart(name) ? canonicalXmlBytes(bytes) : bytes)
+    for (const [name, data] of inflated) {
+      entries.set(name, isXmlPart(name) ? canonicalXmlBytes(data) : data)
     }
-    // The JSZip object is not kept: it pins the caller's compressed bytes (a second copy of
-    // every part next to the inflated entries) and nothing reads it after this point — saves
-    // rebuild the package from `entries`.
-    return new PackageArchive(entries, originalHash)
+    return new PackageArchive(entries, await hashing)
   }
 
   has(path: string): boolean {
@@ -110,28 +134,39 @@ export class PackageArchive {
    * 'ppt/slides/_rels/slide1.xml.rels'.
    */
   readRels(partPath: string): Map<string, Relationship> {
-    const relsPath = relsPathFor(partPath)
-    const rels = new Map<string, Relationship>()
-    const xml = this.readText(relsPath)
-    if (!xml) return rels
-    const doc = asXmlNode(relsParser.parse(xml))
-    const list = asXmlNode(doc.Relationships).Relationship
-    for (const r of xmlArray(list)) {
-      const id = String(r['@_Id'] ?? '')
-      rels.set(id, {
-        id,
-        type: String(r['@_Type'] ?? ''),
-        target: String(r['@_Target'] ?? ''),
-        ...(r['@_TargetMode'] != null ? { targetMode: String(r['@_TargetMode']) } : {}),
-      })
+    const bytes = this.entries.get(relsPathFor(partPath))
+    if (!bytes || bytes.byteLength === 0) return new Map()
+    // a fresh copy each call: callers may change what they get
+    let parsed = relsByBytes.get(bytes)
+    if (!parsed) {
+      parsed = parseRels(Buffer.from(bytes).toString('utf8'))
+      relsByBytes.set(bytes, parsed)
     }
-    return rels
+    return new Map(Array.from(parsed, ([id, rel]) => [id, { ...rel }]))
   }
 
   /**
    * Read the presentation's slide size and the slide part paths in order.
    */
   readPresentation(): { size: SlideSize; slidePaths: string[] } {
+    const presBytes = this.entries.get('ppt/presentation.xml')
+    const relsBytes = this.entries.get(relsPathFor('ppt/presentation.xml'))
+    const cached = this.presentationRead
+    if (!cached || cached.presBytes !== presBytes || cached.relsBytes !== relsBytes) {
+      this.presentationRead = { presBytes, relsBytes, value: this.parsePresentation() }
+    }
+    const { size, slidePaths } = this.presentationRead!.value
+    return { size: { ...size }, slidePaths: [...slidePaths] }
+  }
+
+  /** what readPresentation last read, with the entries it read it from */
+  private presentationRead?: {
+    presBytes: Uint8Array | undefined
+    relsBytes: Uint8Array | undefined
+    value: { size: SlideSize; slidePaths: string[] }
+  }
+
+  private parsePresentation(): { size: SlideSize; slidePaths: string[] } {
     const presXml = this.readText('ppt/presentation.xml')
     if (!presXml) throw new Error('pptx: missing ppt/presentation.xml')
 

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'"
+    />
+    <title>OfficeFoundry</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="home.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="icon.png" alt="" width="40" height="40" />
+        <h1 id="title"></h1>
+      </header>
+      <section>
+        <h2 id="new-heading"></h2>
+        <div class="tiles">
+          <button class="tile" data-app="docs">
+            <span class="badge">W</span><span class="label"></span>
+          </button>
+          <button class="tile" data-app="sheets">
+            <span class="badge">X</span><span class="label"></span>
+          </button>
+          <button class="tile" data-app="slides">
+            <span class="badge">P</span><span class="label"></span>
+          </button>
+          <button class="tile open" id="open">
+            <span class="badge">…</span><span class="label"></span>
+          </button>
+        </div>
+      </section>
+      <section>
+        <h2 id="recent-heading"></h2>
+        <ul id="recent"></ul>
+      </section>
+    </main>
+    <script type="module" src="home.js"></script>
+  </body>
+</html>

@@ -2,12 +2,15 @@
  * The ordered XML tree every HWPX part is read through (fast-xml-parser's
  * preserveOrder mode). OWPML paragraphs interleave text with inline controls
  * (tabs, line breaks, tables, pictures), so document order must survive.
+ * The wasm core (packages/core-wasm/src/markup.ts) builds that tree; where it
+ * defers (a DOCTYPE, or input the parser throws on) fast-xml-parser answers.
  * Matching is on the prefixes Hancom writes (`hp:`, `hh:`, `hc:`, `hs:`,
  * `opf:`) — every producer in the wild (Hangul 2014+, Hancom Office, the
  * public converters) declares exactly these.
  */
 
 import { XMLParser } from 'fast-xml-parser'
+import { parseMarkup, parseMarkupBytes } from '../../core-wasm/src/markup'
 
 /** one preserveOrder node: `{'hp:p': children, ':@': attrs}` or `{'#text': '…'}` */
 export type XNode = Record<string, unknown>
@@ -26,14 +29,23 @@ const parser = new XMLParser({
   cdataPropName: '#cdata',
 })
 
-/** Parse one part; null on malformed XML (the caller degrades, never throws). */
-export function parseXml(xml: string): XNode[] | null {
+function parseWithParser(xml: string): XNode[] | null {
   try {
     const out = parser.parse(xml)
     return Array.isArray(out) ? out : null
   } catch {
     return null
   }
+}
+
+/** Parse one part; null on malformed XML (the caller degrades, never throws). */
+export function parseXml(xml: string): XNode[] | null {
+  return parseMarkup(xml) ?? parseWithParser(xml)
+}
+
+/** Parse one part's UTF-8 bytes, as parseXml(new TextDecoder().decode(bytes)). */
+export function parseXmlBytes(bytes: Uint8Array): XNode[] | null {
+  return parseMarkupBytes(bytes, true) ?? parseWithParser(new TextDecoder().decode(bytes))
 }
 
 export function nodeName(node: XNode): string | null {

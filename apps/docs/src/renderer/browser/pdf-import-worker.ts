@@ -3,17 +3,15 @@
 import '@genoffice/host/buffer-global'
 import '@genoffice/host/process-global'
 import pdfiumWasmUrl from '@embedpdf/pdfium/pdfium.wasm?url'
-import { convertPdfToDocx, PdfLoadError, type PdfiumModule } from '@genoffice/pdf2docx'
-import type { PdfImportRequest, PdfImportResponse } from './pdf-import'
+import { convertPdfToDocx, type PdfiumModule } from '@genoffice/pdf2docx'
+import { ownBuffer, serveOneShot } from '@genoffice/host/one-shot-worker'
+import type { PdfImportRequest, PdfImportResult } from './pdf-import'
 
 /**
  * Worker entry: convert one PDF to .docx with PDFium (wasm) off the UI thread.
  * The caller starts a fresh worker per file and terminates it afterwards, so
  * whatever a hostile PDF leaves in the wasm heap goes with the worker.
  */
-
-const post = (msg: PdfImportResponse, transfer: Transferable[] = []) =>
-  (self as unknown as Worker).postMessage(msg, transfer)
 
 async function loadPdfium(): Promise<PdfiumModule> {
   // the wasm is a bundled asset served next to this script
@@ -32,21 +30,9 @@ async function loadPdfium(): Promise<PdfiumModule> {
   return m
 }
 
-self.onmessage = async (e: MessageEvent<PdfImportRequest>) => {
-  const { bytes, maxPages } = e.data
-  try {
-    const pdfium = await loadPdfium()
-    const result = await convertPdfToDocx(new Uint8Array(bytes), { pdfium, maxPages })
-    const docx = result.docx.buffer.slice(
-      result.docx.byteOffset,
-      result.docx.byteOffset + result.docx.byteLength,
-    ) as ArrayBuffer
-    post({ ok: true, docx, pages: result.pages }, [docx])
-  } catch (err) {
-    post({
-      ok: false,
-      code: err instanceof PdfLoadError ? err.code : 'failed',
-      error: err instanceof Error ? err.message : String(err),
-    })
-  }
-}
+serveOneShot<PdfImportRequest, PdfImportResult>(async ({ bytes, maxPages }) => {
+  const pdfium = await loadPdfium()
+  const result = await convertPdfToDocx(new Uint8Array(bytes), { pdfium, maxPages })
+  const docx = ownBuffer(result.docx)
+  return { value: { docx, pages: result.pages }, transfer: [docx] }
+})

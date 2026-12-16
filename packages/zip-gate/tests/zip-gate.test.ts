@@ -6,6 +6,7 @@ import {
   assertZipInflatesWithinLimits,
   DEFAULT_ZIP_LIMITS,
   inflateRawWithinCap,
+  inflateZipWithinLimits,
   type DeclaredPart,
 } from '../src/index'
 
@@ -163,6 +164,43 @@ describe('assertZipInflatesWithinLimits', () => {
     expect(DEFAULT_ZIP_LIMITS.maxParts).toBe(10000)
     expect(DEFAULT_ZIP_LIMITS.maxPartBytes).toBe(512 * 1024 * 1024)
     expect(DEFAULT_ZIP_LIMITS.maxTotalBytes).toBe(1.5 * 1024 * 1024 * 1024)
+  })
+})
+
+describe('inflateZipWithinLimits', () => {
+  it('returns every part as JSZip reads it, under its UTF-8 path', async () => {
+    const zip = new JSZip()
+    zip.file('ppt/slides/slide1.xml', '<p:sld>' + 'x'.repeat(100 * KB) + '</p:sld>')
+    zip.file('ppt/media/ünïcode image.png', Buffer.alloc(3 * KB, 7), { compression: 'STORE' })
+    zip.file('empty.txt', '')
+    const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
+    const parts = await inflateZipWithinLimits(bytes, LIMITS)
+    const reread = await JSZip.loadAsync(bytes)
+    const expected = Object.values(reread.files).filter((f) => !f.dir)
+    expect([...parts.keys()].sort()).toEqual(expected.map((f) => f.name).sort())
+    for (const file of expected) {
+      expect(Buffer.from(parts.get(file.name)!)).toEqual(
+        Buffer.from(await file.async('uint8array')),
+      )
+    }
+  })
+
+  it('applies the same limits as the gate', async () => {
+    await expect(inflateZipWithinLimits(await onePart(1024 * KB, 300), LIMITS)).rejects.toThrow(
+      /inflates past/,
+    )
+    await expect(inflateZipWithinLimits(await onePart(10, 3 * MB), LIMITS)).rejects.toThrow(
+      /declares/,
+    )
+    await expect(
+      inflateZipWithinLimits(await onePart(64, 32, { method: 'store' }), LIMITS),
+    ).rejects.toThrow(/inflates past/)
+    const many = new JSZip()
+    for (let i = 0; i < 5; i++) many.file(`p${i}.bin`, Buffer.alloc(MB))
+    const bytes = await many.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
+    await expect(
+      inflateZipWithinLimits(bytes, { ...LIMITS, maxTotalBytes: 3 * MB }),
+    ).rejects.toThrow(/total uncompressed size/)
   })
 })
 

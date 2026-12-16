@@ -60,8 +60,7 @@ import { elementDurableId, matchesElementRef } from '@genoffice/pptx-engine/iden
 import { animSchemeColors, parProgram, presetProgram } from '@genoffice/pptx-engine/anim-behaviors'
 import { animBuildOf, animTextStyles, animTextVariants } from './anim-text'
 import type { SlideAnimation } from '@genoffice/pptx-engine'
-import { convertOdpToPptx } from '../../../../packages/odf2ooxml/src'
-import { convertPptToPptx, LegacyPptError } from '../../../../packages/ppt2pptx/src'
+import { convertLegacyDeckInWorker, LegacyDeckError } from '../browser/legacy-import'
 import { readPackageObject, writePackageObject } from '../../../../packages/compound-file/src'
 import {
   newPasteCascade,
@@ -877,14 +876,12 @@ async function preparePresentationForOpen(filePath: string): Promise<string | nu
   if (r.canceled || !r.filePath) return null
   try {
     const source = new Uint8Array(await readFile(filePath))
-    const out = legacyPpt
-      ? (await convertPptToPptx(source)).bytes
-      : (await convertOdpToPptx(source)).pptx
+    const out = await convertLegacyDeckInWorker(legacyPpt ? 'ppt' : 'odp', source)
     // atomic like the Docs and shell copies: a plain write leaves a truncated
     // .pptx where the user expects a deck if the process dies mid-write
     await atomicWriteFile(r.filePath, Buffer.from(out))
   } catch (error) {
-    const encrypted = error instanceof LegacyPptError && error.code === 'encrypted'
+    const encrypted = error instanceof LegacyDeckError && error.code === 'encrypted'
     const errorOptions = {
       type: 'error' as const,
       message: tm(encrypted ? 'encryptedPptxTitle' : failedTitleKey),

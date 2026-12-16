@@ -3,6 +3,7 @@ import type { OfficeHost } from './types'
 
 export type * from './types'
 export { createLocalHost, downloadBytes, adoptLocalFile } from './local'
+export { createDesktopHost, desktopBridge, type DesktopBridge } from './desktop'
 export { createLocalPrefStore, createIndexedDbDraftStore } from './stores'
 export { bytesToBase64, base64ToBytes, basename, blobUrl, mimeOf } from './bytes'
 

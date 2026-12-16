@@ -190,18 +190,19 @@ const groupNode = (
 const deckWithDrawing = (spgrChildren: Uint8Array[]): Uint8Array => {
   const spec: SlideSpec = {
     textSequences: [],
-    rawDrawing: rec(
-      0x03ee,
-      concatBytes([
-        rec(0x03ef, new Uint8Array(20)),
-        cont(0x040c, [cont(0xf002, [cont(0xf003, spgrChildren)])]),
-      ]),
-      0,
-      0xf,
-    ),
+    // the drawing alone: the builder wraps it in the SlideContainer and SlideAtom
+    rawDrawing: cont(0x040c, [cont(0xf002, [cont(0xf003, spgrChildren)])]),
   }
   const { document, currentUser } = buildPptStreams([spec])
   return buildPptContainer(document, currentUser)
+}
+
+/** the shapes (p:sp) the converted deck's first slide carries */
+async function slideOneShapes(bytes: Uint8Array): Promise<number> {
+  const result = await convertPptToPptx(bytes)
+  const zip = await JSZip.loadAsync(result.bytes)
+  const xml = await zip.file('ppt/slides/slide1.xml')!.async('string')
+  return xml.match(/<p:sp>/g)?.length ?? 0
 }
 
 /* ---------- corruption modes ---------- */
@@ -249,6 +250,12 @@ describe('hostile bytes: a malformed file fails coded or converts, never raw', (
 })
 
 describe('hostile shapes: the caps hold', () => {
+  it('a crafted drawing reaches the shape parser', async () => {
+    // guards the helper itself: if the drawing is misplaced the slide comes
+    // out empty and every test below passes without testing shapes
+    expect(await slideOneShapes(deckWithDrawing([textboxLeaf(3000), textboxLeaf(3001)]))).toBe(2)
+  })
+
   it('a group chain twice the descent cap terminates', async () => {
     // MAX_SPGR_DEPTH is 64 on the parse side and MAX_GROUP_DEPTH is 32 on the
     // mapping side; 128 levels must stop somewhere finite
@@ -263,7 +270,11 @@ describe('hostile shapes: the caps hold', () => {
     // MAX_SHAPES_PER_SLIDE is 20 000; the deck carries 20 400 and the extra
     // 400 are dropped rather than walked forever
     const leaves = Array.from({ length: 20_400 }, (_, i) => textboxLeaf(3000 + i))
-    expect(await cleanOutcome(deckWithDrawing(leaves))).toBe('ok')
+    const deck = deckWithDrawing(leaves)
+    expect(await cleanOutcome(deck)).toBe('ok')
+    const shapes = await slideOneShapes(deck)
+    expect(shapes).toBeGreaterThan(0)
+    expect(shapes).toBeLessThanOrEqual(20_000)
   })
 
   it('more text sequences than the cap is a coded refusal', async () => {
@@ -363,6 +374,7 @@ describe('hostile drawing: degenerate and exploding geometry', () => {
     const zip = await JSZip.loadAsync(result.bytes)
     const xml = await zip.file('ppt/slides/slide1.xml')!.async('string')
     const ids = [...xml.matchAll(/id="(\d+)"/g)].map((m) => m[1])
+    expect(xml.match(/<p:sp>/g)?.length).toBe(3)
     expect(new Set(ids).size).toBe(ids.length)
   })
 

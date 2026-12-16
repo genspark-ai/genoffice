@@ -1,0 +1,23 @@
+{
+  "name": "@genoffice/desktop",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "author": "OfficeFoundry contributors",
+  "homepage": "https://github.com/DavidAlexKelly/officefoundry",
+  "description": "Word, Excel and PowerPoint editors for the desktop",
+  "main": "out/main.cjs",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node scripts/build.mjs && electron .",
+    "dist": "node scripts/build.mjs && electron-builder --config electron-builder.cjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@genoffice/host": "*",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.1"
+  }
+}

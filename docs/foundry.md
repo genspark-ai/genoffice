@@ -150,6 +150,12 @@ The editors never navigate their own frame: document links open only
 http(s)/mailto addresses, in a new tab without an opener, and print/PDF
 output is rendered in a sandboxed frame with scripts off.
 
+Files in other formats (PDF, Word 97-2003, Hancom and OpenDocument in Word;
+PowerPoint 97-2003 and OpenDocument in PowerPoint) are converted in a web
+worker started for that one file and stopped afterwards, with a time limit:
+a damaged or hostile file cannot freeze or crash the editor's page. Excel's
+`.xls`/`.ods` conversion runs in its engine's worker.
+
 ## What stays in the browser
 
 - **Preferences** (theme, ribbon state, autosave choice): `localStorage` of

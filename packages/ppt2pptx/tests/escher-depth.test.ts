@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { ESCHER, parseSpgrContainer } from '../src/escher'
-import type { PptRecord } from '../src/records'
+import { ESCHER, parseSpgrContainer } from './reference-escher'
+import type { PptRecord } from './reference-records'
 
 const HEADER = 8
 

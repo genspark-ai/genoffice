@@ -6,9 +6,8 @@
  * zip-bomb rule the ODF filters follow.
  */
 
-import JSZip from 'jszip'
-import type { JSZipObject } from 'jszip'
-import { attr, descendants, parseXml, type XNode } from './xml'
+import { MarkupPackage, type MarkupPart } from '../../core-wasm/src/markup'
+import { attr, descendants, parseXmlBytes, type XNode } from './xml'
 
 /** one part may inflate to at most this many bytes */
 export const MAX_HWPX_PART_BYTES = 64 * 1024 * 1024
@@ -32,59 +31,29 @@ export interface HwpxPackage {
 
 const OLE_MAGIC = [0xd0, 0xcf, 0x11, 0xe0]
 
-function declaredSize(entry: JSZipObject): number {
-  return (
-    (entry as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize ?? 0
-  )
-}
-
-interface ChunkStream {
-  on(event: 'data', fn: (chunk: Uint8Array) => void): ChunkStream
-  on(event: 'error', fn: (err: Error) => void): ChunkStream
-  on(event: 'end', fn: () => void): ChunkStream
-  pause(): ChunkStream
-  resume(): ChunkStream
-}
-
-/** inflate while counting what actually comes out (a header can under-declare) */
-function inflateCapped(entry: JSZipObject): Promise<Uint8Array> {
-  if (declaredSize(entry) > MAX_HWPX_PART_BYTES) {
+/**
+ * inflate while counting what actually comes out (a header can under-declare);
+ * the zip is read as JSZip reads it, so a part that inflates short of what it
+ * declares fails with JSZip's own error
+ */
+function inflateCapped(entry: MarkupPart): Promise<Uint8Array> {
+  if (entry.declaredSize > MAX_HWPX_PART_BYTES) {
     return Promise.reject(new HwpConvertError('unreadable'))
   }
-  return new Promise((resolve, reject) => {
-    const chunks: Uint8Array[] = []
-    let total = 0
-    const stream = (
-      entry as unknown as { internalStream(type: 'uint8array'): ChunkStream }
-    ).internalStream('uint8array')
-    stream.on('data', (chunk) => {
-      total += chunk.length
-      if (total > MAX_HWPX_PART_BYTES) {
-        stream.pause()
-        reject(new HwpConvertError('unreadable'))
-        return
-      }
-      chunks.push(chunk)
-    })
-    stream.on('error', (err) => reject(err))
-    stream.on('end', () => {
-      const out = new Uint8Array(total)
-      let offset = 0
-      for (const chunk of chunks) {
-        out.set(chunk, offset)
-        offset += chunk.length
-      }
-      resolve(out)
-    })
-    stream.resume()
-  })
+  try {
+    const bytes = entry.read(MAX_HWPX_PART_BYTES)
+    if (bytes === 'over') return Promise.reject(new HwpConvertError('unreadable'))
+    return Promise.resolve(bytes)
+  } catch (err) {
+    return Promise.reject(err as Error)
+  }
 }
 
-async function readXmlPart(zip: JSZip, path: string): Promise<XNode[] | null> {
+async function readXmlPart(zip: MarkupPackage, path: string): Promise<XNode[] | null> {
   const entry = zip.file(path)
   if (!entry) return null
   try {
-    return parseXml(new TextDecoder().decode(await inflateCapped(entry)))
+    return parseXmlBytes(await inflateCapped(entry))
   } catch {
     return null
   }
@@ -97,12 +66,8 @@ export function isHwpBinary(bytes: Uint8Array): boolean {
 
 export async function loadHwpxPackage(bytes: Uint8Array): Promise<HwpxPackage> {
   if (isHwpBinary(bytes)) throw new HwpConvertError('hwp-binary')
-  let zip: JSZip
-  try {
-    zip = await JSZip.loadAsync(bytes)
-  } catch {
-    throw new HwpConvertError('unreadable')
-  }
+  const zip = MarkupPackage.load(bytes)
+  if (!zip) throw new HwpConvertError('unreadable')
   const mimetypeEntry = zip.file('mimetype')
   const mimetype = mimetypeEntry
     ? new TextDecoder().decode(await inflateCapped(mimetypeEntry)).trim()
@@ -128,7 +93,8 @@ export async function loadHwpxPackage(bytes: Uint8Array): Promise<HwpxPackage> {
     }
   }
   if (spine.length === 0) {
-    const found = Object.keys(zip.files)
+    const found = zip
+      .paths()
       .filter((name) => /^Contents\/section\d+\.xml$/i.test(name))
       .sort((a, b) => Number(a.match(/(\d+)\.xml$/i)![1]) - Number(b.match(/(\d+)\.xml$/i)![1]))
     spine.push(...found)
@@ -151,7 +117,7 @@ export async function loadHwpxPackage(bytes: Uint8Array): Promise<HwpxPackage> {
     const candidates = item ? [item.href] : []
     // producers without a manifest entry still name the file after the id
     if (!item) {
-      for (const name of Object.keys(zip.files)) {
+      for (const name of zip.paths()) {
         if (name.startsWith('BinData/') && name.slice(8).replace(/\.[^.]+$/, '') === id) {
           candidates.push(name)
         }

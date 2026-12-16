@@ -31,6 +31,10 @@ const NETWORK_ALLOW = new Map([
   ['apps/docs/src/renderer/editor/picture-bytes.ts', 'blob: picture bytes'],
   ['apps/docs/src/renderer/reduce-pictures.ts', 'blob: picture bytes'],
   ['apps/sheets/src/worker/worker.ts', 'the bundled xlsx-engine wasm'],
+  [
+    'apps/desktop/src/main/index.ts',
+    'the genoffice: scheme serving the bundled pages from file: URLs (the session cancels every http(s)/ws(s) request)',
+  ],
   ['apps/slides/src/browser/backend.ts', 'bundled fonts'],
   ['apps/slides/src/renderer/components/Ribbon.tsx', 'blob: picture bytes'],
   ['apps/slides/src/renderer/export-fonts.ts', 'bundled and blob: fonts'],
@@ -75,8 +79,12 @@ const REQUIRED_CSP = {
   'form-action': ["'none'"],
   'object-src': ["'none'"],
 }
-for (const app of APPS) {
-  const page = join(ROOT, 'apps', app, 'src/renderer/index.html')
+const PAGES = [
+  ...APPS.map((app) => join(ROOT, 'apps', app, 'src/renderer/index.html')),
+  join(ROOT, 'apps/desktop/src/home/index.html'),
+]
+for (const page of PAGES) {
+  const app = relative(join(ROOT, 'apps'), page).split(/[\\/]/)[0]
   if (!existsSync(page)) {
     errors.push(`apps/${app}: no src/renderer/index.html`)
     continue
@@ -114,6 +122,7 @@ for (const app of APPS) {
 // 2 and 3 over the sources
 const roots = [
   ...APPS.map((a) => join(ROOT, 'apps', a, 'src')),
+  join(ROOT, 'apps', 'desktop', 'src'),
   ...readdirSync(join(ROOT, 'packages')).map((p) => join(ROOT, 'packages', p, 'src')),
 ]
 for (const root of roots) {

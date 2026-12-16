@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest'
+import type { OneShotReply } from '@genoffice/host/one-shot-worker'
 import {
   convertPdfToDocxInWorker,
   PDF_IMPORT_MAX_BYTES,
   PdfImportError,
   type PdfImportRequest,
-  type PdfImportResponse,
+  type PdfImportResult,
 } from '../src/renderer/browser/pdf-import'
+
+type PdfImportResponse = OneShotReply<PdfImportResult>
 import { docImportKindForPath, isOpenableDocPath } from '../src/shared/open-file'
 
 /** a stand-in worker answering each request with `reply` (or never, for null) */
@@ -46,7 +49,10 @@ describe('PDF import routing', () => {
 describe('convertPdfToDocxInWorker', () => {
   it('returns the converted bytes and terminates the worker', async () => {
     const docx = new Uint8Array([0x50, 0x4b, 3, 4])
-    const { factory, state } = fakeWorker(() => ({ ok: true, docx: docx.slice().buffer, pages: 1 }))
+    const { factory, state } = fakeWorker(() => ({
+      ok: true,
+      value: { docx: docx.slice().buffer, pages: 1 },
+    }))
     const input = pdfBytes()
     const out = await convertPdfToDocxInWorker(input, factory)
     expect([...out]).toEqual([...docx])
@@ -67,7 +73,10 @@ describe('convertPdfToDocxInWorker', () => {
 
   it('passes the converter error code through', async () => {
     for (const code of ['password-required', 'too-many-pages', 'corrupt'] as const) {
-      const { factory, state } = fakeWorker(() => ({ ok: false, code, error: code }))
+      const { factory, state } = fakeWorker(() => ({
+        ok: false,
+        error: { name: 'PdfLoadError', code, message: code },
+      }))
       const err = await convertPdfToDocxInWorker(pdfBytes(), factory).catch((e: unknown) => e)
       expect(err).toBeInstanceOf(PdfImportError)
       expect((err as PdfImportError).code).toBe(code)

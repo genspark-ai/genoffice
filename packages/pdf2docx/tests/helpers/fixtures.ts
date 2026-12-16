@@ -833,3 +833,117 @@ export async function buildFormMirroredImagePdf(): Promise<Uint8Array> {
   page.pushOperators(drawObject(name))
   return doc.save()
 }
+
+// ── dense pages (text-core differential + benchmark) ──
+
+const DENSE_WORDS =
+  'lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua café naïve résumé coöperate'.split(
+    ' ',
+  )
+
+/** seeded LCG: the dense fixtures are deterministic */
+function denseRandom(seed: number): () => number {
+  let s = seed
+  return () => (s = (s * 16807) % 2147483647) / 2147483647
+}
+
+/**
+ * Text-heavy pages: two columns of 60 nine-point lines under a bold heading,
+ * with italic / colored runs, a letter-spaced title, a double-drawn word and
+ * hyphenated line ends — ~5,000 chars a page, the load analyze scales with.
+ */
+export async function buildDenseTextPdf(pages = 10): Promise<Uint8Array> {
+  const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib')
+  const doc = await PDFDocument.create()
+  const font = await doc.embedFont(StandardFonts.Helvetica)
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold)
+  const italic = await doc.embedFont(StandardFonts.HelveticaOblique)
+  const rnd = denseRandom(1)
+  for (let p = 0; p < pages; p++) {
+    const page = doc.addPage([612, 792])
+    const title = `C H A P T E R   ${p + 1}`
+    page.drawText(title, { x: 200, y: 760, size: 14, font: bold })
+    // double-drawn heading (fake bold): the same string twice, 0.2pt apart
+    page.drawText('Overview of results', { x: 50, y: 742, size: 11, font: bold })
+    page.drawText('Overview of results', { x: 50.2, y: 742, size: 11, font: bold })
+    for (let col = 0; col < 2; col++) {
+      for (let i = 0; i < 60; i++) {
+        const y = 720 - i * 11.5
+        let x = 50 + col * 270
+        let used = 0
+        while (used < 45) {
+          const word = DENSE_WORDS[Math.floor(rnd() * DENSE_WORDS.length)]!
+          const r = rnd()
+          const f = r < 0.08 ? italic : r < 0.12 ? bold : font
+          const color = r > 0.95 ? rgb(0.7, 0.1, 0.1) : rgb(0, 0, 0)
+          const text = used + word.length >= 45 && rnd() < 0.3 ? `${word.slice(0, 3)}-` : word
+          page.drawText(text, { x, y, size: 9, font: f, color })
+          x += f.widthOfTextAtSize(`${text} `, 9)
+          used += text.length + 1
+        }
+      }
+    }
+  }
+  return doc.save()
+}
+
+/** ruled 45×7 number tables, one per page */
+export async function buildDenseTablePdf(pages = 5): Promise<Uint8Array> {
+  const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib')
+  const doc = await PDFDocument.create()
+  const font = await doc.embedFont(StandardFonts.Helvetica)
+  const rnd = denseRandom(7)
+  for (let p = 0; p < pages; p++) {
+    const page = doc.addPage([612, 792])
+    const rows = 45
+    const cols = 7
+    const black = rgb(0, 0, 0)
+    for (let r = 0; r <= rows; r++) {
+      page.drawLine({
+        start: { x: 40, y: 760 - r * 15 },
+        end: { x: 572, y: 760 - r * 15 },
+        thickness: 0.5,
+        color: black,
+      })
+    }
+    for (let c = 0; c <= cols; c++) {
+      page.drawLine({
+        start: { x: 40 + c * 76, y: 760 },
+        end: { x: 40 + c * 76, y: 760 - rows * 15 },
+        thickness: 0.5,
+        color: black,
+      })
+    }
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const text = c === 0 ? DENSE_WORDS[r % DENSE_WORDS.length]! : (rnd() * 10000).toFixed(2)
+        page.drawText(text, { x: 44 + c * 76, y: 764 - (r + 1) * 15, size: 8, font })
+      }
+    }
+  }
+  return doc.save()
+}
+
+/** borderless stream table + prose: units, stream detection, many small cells */
+export async function buildDenseStreamPdf(pages = 3): Promise<Uint8Array> {
+  const { PDFDocument, StandardFonts } = await import('pdf-lib')
+  const doc = await PDFDocument.create()
+  const font = await doc.embedFont(StandardFonts.Helvetica)
+  const rnd = denseRandom(11)
+  for (let p = 0; p < pages; p++) {
+    const page = doc.addPage([612, 792])
+    for (let i = 0; i < 12; i++) {
+      let line = ''
+      while (line.length < 95) line += `${DENSE_WORDS[Math.floor(rnd() * DENSE_WORDS.length)]} `
+      page.drawText(line.trim(), { x: 50, y: 750 - i * 12, size: 9, font })
+    }
+    for (let r = 0; r < 30; r++) {
+      const y = 580 - r * 14
+      page.drawText(`Item ${r + 1}`, { x: 50, y, size: 9, font })
+      page.drawText(DENSE_WORDS[r % DENSE_WORDS.length]!, { x: 170, y, size: 9, font })
+      page.drawText((rnd() * 1000).toFixed(2), { x: 330, y, size: 9, font })
+      page.drawText((rnd() * 100).toFixed(1) + '%', { x: 450, y, size: 9, font })
+    }
+  }
+  return doc.save()
+}

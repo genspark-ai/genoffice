@@ -8,6 +8,7 @@ import { analyzePage, PAGE_CONFIDENCE_MIN } from './analyze'
 import { classifyPages } from './analyze/canvas'
 import { detectFurniture, type FurnitureHf, type FurnitureResult } from './analyze/furniture'
 import type { ListSeq } from './analyze/lists'
+import { readyTextCore } from './analyze/text-core'
 import {
   extractPage,
   PdfLoadError,
@@ -331,6 +332,10 @@ export function extractIrDocument(pdf: Uint8Array, opts: ConvertOptions): IrDocu
           }),
         )
       }
+
+      // the analysis below runs its text path on the wasm core when the
+      // document carries enough text to pay for compiling it
+      readyTextCore(extractedPages.reduce((n, p) => n + p.chars.length, 0))
 
       // P6: the source document renders its headers/footers/page numbers onto
       // every page — detected across pages and dropped (first occurrence kept)

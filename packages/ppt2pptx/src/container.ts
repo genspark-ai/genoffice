@@ -1,7 +1,7 @@
 import { openOle2Container, type Ole2Limits } from '@genoffice/compound-file'
 
+import type { PptStreams } from '../../core-wasm/src/ppt'
 import { LegacyPptError } from './errors'
-import { ENCRYPTED_CURRENT_USER_TOKEN, currentUserInfo } from './ppt'
 
 /** Caps mirror the other legacy importers: fail fast, never walk gigabytes. */
 const PPT_LIMITS: Ole2Limits = {
@@ -12,15 +12,12 @@ const PPT_LIMITS: Ole2Limits = {
 /**
  * Open a legacy .ppt container. The OLE2/CFB parsing itself is the shared
  * opener in @genoffice/compound-file (one copy across the legacy importers,
- * with the 8-byte signature and 512-byte header checks); this layer adds the
- * PowerPoint-specific checks: the presentation stream exists and the deck is
- * not password-protected (CurrentUserAtom headerToken 0xF3D1C4DF).
+ * with the 8-byte signature and 512-byte header checks); this layer checks
+ * that the presentation stream exists. Whether the deck is password-protected
+ * (CurrentUserAtom headerToken 0xF3D1C4DF) the wasm core checks before it
+ * walks the presentation stream.
  */
-export function openPptContainer(bytes: Uint8Array): {
-  document: Uint8Array
-  currentUser: Uint8Array | null
-  pictures: Uint8Array | null
-} {
+export function openPptContainer(bytes: Uint8Array): PptStreams {
   const opened = openOle2Container(bytes, PPT_LIMITS)
   if (!opened.ok) throw new LegacyPptError(opened.code, opened.detail)
   const container = opened.container
@@ -31,14 +28,9 @@ export function openPptContainer(bytes: Uint8Array): {
       'the OLE2 container has no PowerPoint Document stream',
     )
   }
-  const currentUser = container.stream('Current User') ?? null
-  if (currentUser) {
-    const info = currentUserInfo(currentUser)
-    // an encrypted deck still has a readable Current User stream; the
-    // presentation stream is encrypted, so fail before walking it
-    if (info?.headerToken === ENCRYPTED_CURRENT_USER_TOKEN) {
-      throw new LegacyPptError('encrypted')
-    }
+  return {
+    document,
+    currentUser: container.stream('Current User') ?? null,
+    pictures: container.stream('Pictures') ?? null,
   }
-  return { document, currentUser, pictures: container.stream('Pictures') ?? null }
 }

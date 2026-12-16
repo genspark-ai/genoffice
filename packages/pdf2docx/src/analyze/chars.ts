@@ -9,6 +9,7 @@ import type { ExtractedPage } from '../extract'
 import { clusterCombiningMarks, groupIntoLines } from './lines'
 import { lineHasRtl, normalizeArabicForms, reorderVisualToLogical } from './rtl'
 import { buildSpans } from './spans'
+import { analyzeCharsCore, prepareCharsCore } from './text-core'
 import { groupIntoWords } from './words'
 
 // ── effective font-size calibration (P8) ──
@@ -32,6 +33,16 @@ const CALIBRATE_MAX_RATIO = 0.9
  * Calibration is grouped by (family, declared size) — per-char values would
  * split same-styled runs — and mutates the chars in place.
  */
+/**
+ * dedupeDoubleDrawnChars then calibrateFontSizes, in place — on the wasm core
+ * for pages big enough to pay for the copy (see text-core.ts)
+ */
+export function prepareChars(chars: ExtractedPage['chars']): void {
+  if (prepareCharsCore(chars)) return
+  dedupeDoubleDrawnChars(chars)
+  calibrateFontSizes(chars)
+}
+
 export function calibrateFontSizes(chars: ExtractedPage['chars']): void {
   const groups = new Map<string, number[]>()
   const keyOf = (c: ExtractedPage['chars'][number]): string =>
@@ -220,8 +231,14 @@ export function normalizeRegionalFontArtifacts(chars: ExtractedPage['chars']): v
   }
 }
 
-/** chars → IR lines (cluster marks → visual lines → words → spans) */
+/** chars → IR lines (cluster marks → visual lines → words → spans); runs on
+ * the wasm core where it can (see text-core.ts), with the same answer */
 export function analyzeChars(chars: ExtractedPage['chars']): Line[] {
+  return analyzeCharsCore(chars) ?? analyzeCharsTs(chars)
+}
+
+/** analyzeChars in TypeScript: the reference, and the path for RTL text */
+export function analyzeCharsTs(chars: ExtractedPage['chars']): Line[] {
   const clustered = clusterCombiningMarks(normalizeArabicForms(chars))
   const lines: Line[] = []
   for (const raw of groupIntoLines(clustered)) {

@@ -194,25 +194,41 @@ function repoOf(pkg) {
   return url ? url.replace(/^git\+/, '').replace(/\.git$/, '') : null
 }
 
-/** Rust crates statically linked into xlsx-sidecar */
+/** Rust crates statically linked into xlsx-sidecar and the core-wasm modules */
 function rustCrates() {
-  const target = join(ROOT, 'apps/sheets/native/xlsx-engine/Cargo.toml')
+  const own = new Set(['xlsx-sidecar', 'genoffice-core'])
+  const manifests = [
+    'apps/sheets/native/xlsx-engine/Cargo.toml',
+    'packages/core-wasm/rust/Cargo.toml',
+  ]
+  const byId = new Map()
   try {
-    const raw = execFileSync(
-      'cargo',
-      ['metadata', '--format-version', '1', '--manifest-path', target],
-      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] },
-    )
-    return JSON.parse(raw)
-      .packages.filter((p) => p.name !== 'xlsx-sidecar')
-      .map((p) => ({
-        name: p.name,
-        version: p.version,
-        spdx: SPDX_NOTE[p.name] ?? p.license ?? 'see repository',
-        url: p.repository ?? `https://crates.io/crates/${p.name}`,
-        dir: p.manifest_path ? dirname(p.manifest_path) : null,
-      }))
-      .sort((a, b) => a.name.localeCompare(b.name))
+    for (const manifest of manifests) {
+      const raw = execFileSync(
+        'cargo',
+        // every feature: each core-wasm module links a different subset
+        [
+          'metadata',
+          '--format-version',
+          '1',
+          '--all-features',
+          '--manifest-path',
+          join(ROOT, manifest),
+        ],
+        { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] },
+      )
+      for (const p of JSON.parse(raw).packages) {
+        if (own.has(p.name)) continue
+        byId.set(`${p.name}@${p.version}`, {
+          name: p.name,
+          version: p.version,
+          spdx: SPDX_NOTE[p.name] ?? p.license ?? 'see repository',
+          url: p.repository ?? `https://crates.io/crates/${p.name}`,
+          dir: p.manifest_path ? dirname(p.manifest_path) : null,
+        })
+      }
+    }
+    return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name))
   } catch {
     return null
   }
@@ -248,10 +264,11 @@ for (const [name, { dir, pkg }] of resolved) {
 }
 
 const crates = rustCrates()
-out += hr(`2. Rust crates (xlsx-sidecar native component, statically linked)`)
+out += hr(`2. Rust crates (the xlsx engine and the core-wasm modules, statically linked)`)
 if (crates === null) {
   out += '\ncargo metadata unavailable at generation time; see'
-  out += ' apps/sheets/native/xlsx-engine/Cargo.lock for the full crate list.\n'
+  out += ' apps/sheets/native/xlsx-engine/Cargo.lock and packages/core-wasm/rust/Cargo.lock'
+  out += ' for the full crate list.\n'
 } else {
   out += `\n${crates.length} crates, all under permissive terms:\n\n`
   for (const c of crates) out += `  ${c.name} ${c.version}  —  ${c.spdx}\n    ${c.url}\n`

@@ -13,6 +13,11 @@ import { COMMANDS, type CommandDef, type CommandMenuState } from '../../shared/c
 import { bindingId, type KeyOverrides } from '../../shared/keybindings'
 import { DOCS_MENU, type MenuNode } from '../../shared/menu-layout'
 import {
+  convertLegacyToDocxInWorker,
+  LEGACY_IMPORT_MAX_BYTES,
+  LegacyImportError,
+} from './legacy-import'
+import {
   MARKDOWN_MEDIA_DIR_TOKEN,
   type AutoSaveDefault,
   type DesktopApi,
@@ -268,6 +273,12 @@ function importFailureMessage(name: string, error: unknown): string {
     if (error.code === 'password-required') return t('appPdfImportPassword', { name })
     return t('appPdfImportFailed', { name })
   }
+  if (error instanceof LegacyImportError && error.code === 'too-large') {
+    return t('appImportTooLarge', {
+      name,
+      max: Math.round(LEGACY_IMPORT_MAX_BYTES / (1024 * 1024)),
+    })
+  }
   return `${name}: this file could not be read.`
 }
 
@@ -275,17 +286,9 @@ async function convertLegacy(
   kind: NonNullable<ReturnType<typeof docImportKindForPath>>,
   bytes: Uint8Array,
 ) {
+  // untrusted files: each conversion runs in a worker of its own
   if (kind === 'pdf') return convertPdfToDocxInWorker(bytes)
-  if (kind === 'word97') {
-    const { convertLegacyDocToDocx } = await import('../../../../../packages/doc2docx/src')
-    return (await convertLegacyDocToDocx(bytes)).docx
-  }
-  if (kind === 'hwp') {
-    const { convertHwpToDocx } = await import('../../../../../packages/hwp2docx/src')
-    return (await convertHwpToDocx(bytes)).docx
-  }
-  const { convertOdtToDocx } = await import('../../../../../packages/odf2ooxml/src')
-  return (await convertOdtToDocx(bytes)).docx
+  return convertLegacyToDocxInWorker(kind, bytes)
 }
 
 const known = new Map<string, string>()

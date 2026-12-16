@@ -24,10 +24,9 @@ import type {
 import { groupIntoBlocks, bodyContextOf } from './blocks'
 import {
   analyzeChars,
-  calibrateFontSizes,
-  dedupeDoubleDrawnChars,
   normalizeCjkDashes,
   normalizeRegionalFontArtifacts,
+  prepareChars,
 } from './chars'
 import { isFlowOnlyWarning, pageConfidence } from './confidence'
 import { applyDecorBorders } from './decor'
@@ -37,7 +36,7 @@ import { classifyFloatImages, suppressTextShadowImages } from './floats'
 import { detectFootnotes } from './footnotes'
 import { extractEmptyFrames } from './frames'
 import { detectFormTables } from './form'
-import { clusterCombiningMarks, groupIntoLines } from './lines'
+import { clusterCombiningMarks, groupIntoLines, type RawLine } from './lines'
 import { detectListBlocks, type ListSeq } from './lists'
 import { mergeSideBySidePanels } from './panels'
 import { encodeRgbaPng } from '../extract/png'
@@ -63,6 +62,7 @@ import {
   LEADER_PAGE_MIN_SHARE,
 } from './toc'
 import { clusterUnitRows, splitIntoUnits, type LineUnit } from './units'
+import { lineUnitsCore } from './text-core'
 import { detectRuleSeparatedZones } from './zones'
 
 export { analyzeChars, dedupeDoubleDrawnChars, normalizeRegionalFontArtifacts } from './chars'
@@ -218,6 +218,14 @@ const ABSOLUTE_STREAM_EVIDENCE_FREE_MAX = 0.7
 
 /** images smaller than this in BOTH dimensions are decor fragments, not content */
 const MICRO_IMAGE_MAX_PT = 2.5
+
+/** visual lines and their units (P3), on the wasm core where it can (text-core.ts) */
+function lineUnitsOf(chars: readonly PdfChar[]): { rawLines: RawLine[]; units: LineUnit[] } {
+  const core = lineUnitsCore(chars)
+  if (core) return core
+  const rawLines = groupIntoLines(clusterCombiningMarks(normalizeArabicForms(chars)))
+  return { rawLines, units: splitIntoUnits(rawLines) }
+}
 
 /** interleave non-text blocks into the text flow by vertical position (top edge) */
 function mergeBlocks(textBlocks: PageBlock[], floating: PageBlock[]): PageBlock[] {
@@ -505,12 +513,10 @@ export function analyzePage(extracted: ExtractedPage, opts: AnalyzeOptions = {})
   if (extracted.scanned || extracted.degraded) return base
 
   // P11 B: ghost twins of double-drawn chars go first — they'd double-weight
-  // the calibration medians and rebuild as visible double strikes
-  dedupeDoubleDrawnChars(extracted.chars)
-
-  // P8: bogus declared font sizes → metric-derived effective sizes, before
+  // the calibration medians and rebuild as visible double strikes; then P8:
+  // bogus declared font sizes → metric-derived effective sizes, before
   // anything downstream (spans, styling, tables, line heights) reads them
-  calibrateFontSizes(extracted.chars)
+  prepareChars(extracted.chars)
 
   // P16 D: TC-variant families on strictly-simplified text are export-chain
   // substitution artifacts — rewrite before spans capture the family
@@ -666,9 +672,7 @@ export function analyzePage(extracted: ExtractedPage, opts: AnalyzeOptions = {})
   )
 
   // P3 layout passes work on line units (visual lines split at column gaps)
-  const prepped = clusterCombiningMarks(normalizeArabicForms(remainingChars))
-  const rawLines = groupIntoLines(prepped)
-  const units = splitIntoUnits(rawLines)
+  const { rawLines, units } = lineUnitsOf(remainingChars)
   // checkbox form rows (P6) — checked before the stream pass: their single
   // checkbox-led rows are exactly what the stream detector rejects by design
   const latticeBoxes = latticeTables.map((t) => t.box)

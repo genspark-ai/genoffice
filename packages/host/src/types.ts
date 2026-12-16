@@ -2,13 +2,16 @@
  * The host is everything an editor needs from the place it runs in: where
  * documents come from and go to, where preferences and recovery drafts live,
  * and who the user is. The editors never touch the file system, the network or
- * a storage API themselves; they ask the host. Two hosts exist:
+ * a storage API themselves; they ask the host. Three hosts exist:
  *
  * - `local`: a plain browser tab. Files come from the browser's file picker
  *   (File System Access API where the browser has it, an <input type=file>
  *   otherwise) and are saved back to the same file handle or downloaded.
  * - `foundry`: the editor runs as a Foundry Workshop widget; documents are
  *   Foundry objects and every save is a new version (see foundry.ts).
+ * - `desktop`: the editor runs in the desktop app (apps/desktop); documents
+ *   are files on the computer, opened and saved through the system's
+ *   dialogs (see desktop.ts).
  *
  * No host makes a request to anything but its own origin.
  */
@@ -81,7 +84,7 @@ export interface DraftStore {
 }
 
 export interface OfficeHost {
-  readonly kind: 'local' | 'foundry'
+  readonly kind: 'local' | 'foundry' | 'desktop'
   /** the document this page was opened for; null starts a blank document */
   initialDocument(app: OfficeApp): Promise<HostDocument | null>
   /** File ▸ Open */

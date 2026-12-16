@@ -96,6 +96,22 @@ If `npx playwright install chromium` has not downloaded the browser that
 Playwright pins, point the suite at another Chromium with
 `E2E_CHROMIUM=/path/to/chromium`.
 
+### Desktop app
+
+The same three editors also ship as an installable desktop app (Electron,
+`apps/desktop`): real files with system Open/Save dialogs, saving back into
+the opened file, double-click to open, recent files, and no network access.
+
+```bash
+npm run desktop       # after npm run build: launches the desktop app
+```
+
+```bash
+npm run dist:desktop  # an installer for this OS (.dmg, .exe, AppImage/.deb)
+```
+
+See [apps/desktop/README.md](apps/desktop/README.md).
+
 Each `apps/<app>/dist` folder is a static site with relative asset paths: serve
 it from any path, or upload it to Foundry as a widget set (see
 [docs/foundry.md](docs/foundry.md)). `npm run preview -w @genoffice/<app>`

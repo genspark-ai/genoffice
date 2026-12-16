@@ -9,7 +9,10 @@ import type { MergeDataSource } from '../../shared/ipc'
  * Sheets opens a .csv with, or the first worksheet of an .xlsx. The first row
  * names the fields; the rows below it are the records.
  */
-export async function readMergeDataSource(name: string, bytes: Uint8Array): Promise<MergeDataSource> {
+export async function readMergeDataSource(
+  name: string,
+  bytes: Uint8Array,
+): Promise<MergeDataSource> {
   const extension = name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? ''
   const rows =
     extension === 'csv'
@@ -74,9 +77,15 @@ async function readFirstSheetRows(bytes: Uint8Array): Promise<string[][]> {
   const sheet = workbook.getElementsByTagNameNS(MAIN_NS, 'sheet')[0]
   const relId = sheet?.getAttributeNS(REL_NS, 'id')
   const target = rels
-    ? Array.from(rels.getElementsByTagName('Relationship')).find((r) => r.getAttribute('Id') === relId)?.getAttribute('Target')
+    ? Array.from(rels.getElementsByTagName('Relationship'))
+        .find((r) => r.getAttribute('Id') === relId)
+        ?.getAttribute('Target')
     : null
-  const sheetPath = target ? (target.startsWith('/') ? target.slice(1) : `xl/${target}`) : 'xl/worksheets/sheet1.xml'
+  const sheetPath = target
+    ? target.startsWith('/')
+      ? target.slice(1)
+      : `xl/${target}`
+    : 'xl/worksheets/sheet1.xml'
   const shared = await parse('xl/sharedStrings.xml')
   const strings = shared ? Array.from(shared.getElementsByTagNameNS(MAIN_NS, 'si')).map(textOf) : []
   const worksheet = await parse(sheetPath)
@@ -106,5 +115,7 @@ async function readFirstSheetRows(bytes: Uint8Array): Promise<string[][]> {
     }
     rows[rowIndex] = Array.from(values, (value) => value ?? '')
   }
-  return Array.from(rows, (row) => row ?? []).filter((row, i) => i === 0 || row.some((cell) => cell !== ''))
+  return Array.from(rows, (row) => row ?? []).filter(
+    (row, i) => i === 0 || row.some((cell) => cell !== ''),
+  )
 }

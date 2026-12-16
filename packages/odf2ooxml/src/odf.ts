@@ -7,9 +7,8 @@
  * converting half of one.
  */
 
-import JSZip from 'jszip'
-import type { JSZipObject } from 'jszip'
-import { XNode, firstChild, nodeChildren, nodeName, parseOdfXml } from './xml'
+import { MarkupPackage, type MarkupPart } from '../../core-wasm/src/markup'
+import { XNode, firstChild, nodeChildren, nodeName, parseOdfXmlBytes } from './xml'
 
 /** why a conversion gave up; the app maps every code to a message */
 export class OdfConvertError extends Error {
@@ -26,68 +25,47 @@ export class OdfConvertError extends Error {
  */
 export const MAX_ODF_PART_BYTES = 64 * 1024 * 1024
 
-/** JSZip keeps the central-directory size on the entry's lazy compressed data */
-function declaredSize(entry: JSZipObject): number {
-  return (
-    (entry as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize ?? 0
-  )
-}
-
-function exceedsCap(entry: JSZipObject): boolean {
-  return declaredSize(entry) > MAX_ODF_PART_BYTES
+function exceedsCap(entry: MarkupPart): boolean {
+  return entry.declaredSize > MAX_ODF_PART_BYTES
 }
 
 /**
  * Inflate an entry while counting what actually comes out: a local header can
  * declare less than the stream yields, so the declared-size gate alone would
- * let a mislabelled part through.
+ * let a mislabelled part through. The zip is read as JSZip reads it: a part
+ * that inflates short of what it declares fails with JSZip's error.
  */
-interface ChunkStream {
-  on(event: 'data', fn: (chunk: Uint8Array) => void): ChunkStream
-  on(event: 'error', fn: (err: Error) => void): ChunkStream
-  on(event: 'end', fn: () => void): ChunkStream
-  pause(): ChunkStream
-  resume(): ChunkStream
+function inflateCapped(entry: MarkupPart): Uint8Array {
+  const bytes = entry.read(MAX_ODF_PART_BYTES)
+  if (bytes === 'over') throw new OdfConvertError('unreadable')
+  return bytes
 }
 
-function inflateCapped(entry: JSZipObject): Promise<Uint8Array> {
-  return new Promise((resolve, reject) => {
-    const chunks: Uint8Array[] = []
-    let total = 0
-    // JSZip's typings stop at async(); internalStream is the public chunked API
-    const stream = (
-      entry as unknown as { internalStream(type: 'uint8array'): ChunkStream }
-    ).internalStream('uint8array')
-    stream.on('data', (chunk) => {
-      total += chunk.length
-      if (total > MAX_ODF_PART_BYTES) {
-        stream.pause()
-        reject(new OdfConvertError('unreadable'))
-        return
-      }
-      chunks.push(chunk)
-    })
-    stream.on('error', (err) => reject(err))
-    stream.on('end', () => {
-      const out = new Uint8Array(total)
-      let offset = 0
-      for (const chunk of chunks) {
-        out.set(chunk, offset)
-        offset += chunk.length
-      }
-      resolve(out)
-    })
-    stream.resume()
-  })
+/**
+ * JSZip delivered a part over as many turns as it has 16 KiB input chunks;
+ * pictures read side by side (an .odp's slides) finish in that order, so
+ * the reads here wait as many turns before they answer.
+ */
+async function turns(entry: MarkupPart): Promise<void> {
+  for (let n = entry.rounds; n > 0; n--) await undefined
 }
 
-async function inflateText(entry: JSZipObject): Promise<string | null> {
+/** an XML part's bytes, or null where it is too large or cannot be inflated */
+function inflateXml(entry: MarkupPart): Uint8Array | null {
   if (exceedsCap(entry)) return null
   try {
-    return new TextDecoder().decode(await inflateCapped(entry))
+    return inflateCapped(entry)
   } catch {
     return null
   }
+}
+
+/** the bytes decode to no text at all (`new TextDecoder().decode(bytes) === ''`) */
+function decodesEmpty(bytes: Uint8Array): boolean {
+  return (
+    bytes.length === 0 ||
+    (bytes.length === 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf)
+  )
 }
 
 export interface OdfPackage {
@@ -98,25 +76,21 @@ export interface OdfPackage {
 }
 
 export async function loadOdfPackage(bytes: Uint8Array): Promise<OdfPackage | null> {
-  let zip: JSZip
-  try {
-    zip = await JSZip.loadAsync(bytes)
-  } catch {
-    return null
-  }
+  const zip = MarkupPackage.load(bytes)
+  if (!zip) return null
   const contentEntry = zip.file('content.xml')
   if (!contentEntry) return null
-  const content = await inflateText(contentEntry)
-  if (!content) return null
-  const contentRoots = parseOdfXml(content)
+  const content = inflateXml(contentEntry)
+  if (!content || decodesEmpty(content)) return null
+  const contentRoots = parseOdfXmlBytes(content)
   if (!contentRoots) return null
   const stylesEntry = zip.file('styles.xml')
-  let stylesXml: string | null = null
+  let stylesXml: Uint8Array | null = null
   if (stylesEntry) {
-    stylesXml = await inflateText(stylesEntry)
+    stylesXml = inflateXml(stylesEntry)
     if (stylesXml === null) return null
   }
-  const stylesRoots = stylesXml ? parseOdfXml(stylesXml) : null
+  const stylesRoots = stylesXml && !decodesEmpty(stylesXml) ? parseOdfXmlBytes(stylesXml) : null
   return {
     contentRoots,
     stylesRoots,
@@ -130,8 +104,9 @@ export async function loadOdfPackage(bytes: Uint8Array): Promise<OdfPackage | nu
         // inflating it or silently handing back a document with holes in it.
         throw new OdfConvertError('unreadable')
       }
+      await turns(entry)
       try {
-        return await inflateCapped(entry)
+        return inflateCapped(entry)
       } catch (err) {
         if (err instanceof OdfConvertError) throw err
         return null

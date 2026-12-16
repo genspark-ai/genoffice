@@ -4,8 +4,8 @@ import * as CFB from 'cfb'
 import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
 import { convertPptToPptx, parsePptPresentation } from '../src/index'
-import { officeArtColor } from '../src/escher'
-import { buildPersistChain } from '../src/ppt'
+import { officeArtColor } from './reference-escher'
+import { buildPersistChain } from './reference-ppt'
 import {
   type BuildOptions,
   buildPatternDib,
@@ -362,8 +362,8 @@ describe('convertPptToPptx: geometry, fills, styles, pictures', () => {
 
 describe('escher: freeform arrays', () => {
   it('reads a vertex array whose declared length leaves out the 6-byte header', async () => {
-    const { parseSpContainer, freeformPath } = await import('../src/escher')
-    const { walkRecords } = await import('../src/records')
+    const { parseSpContainer, freeformPath } = await import('./reference-escher')
+    const { walkRecords } = await import('./reference-records')
     const u16 = (n: number): number[] => [n & 0xff, (n >> 8) & 0xff]
     const u32 = (n: number): number[] => [...u16(n & 0xffff), ...u16((n >>> 16) & 0xffff)]
     // pVertices (0x145, complex): 3 points of 2 × int16, elemSize 0xFFF0, declared length = 12 (data only)
@@ -847,7 +847,7 @@ describe('round 3: system colours, fill opt-in, master level cascade', () => {
   })
 
   it('a master style level inherits what it leaves unsaid from the level above', async () => {
-    const { parseMasterStyle } = await import('../src/text-style')
+    const { parseMasterStyle } = await import('./reference-text-style')
     const u16 = (n: number): number[] => [n & 0xff, (n >> 8) & 0xff]
     const u32 = (n: number): number[] => [...u16(n & 0xffff), ...u16((n >>> 16) & 0xffff)]
     // two levels: level 0 has bullet on with char 'n' and align centre + size 32; level 1 only a left margin
@@ -945,7 +945,7 @@ describe('round 4: pattern fills, background fill, picture transparency, arcs', 
   })
 
   it('a pattern cell is recognised at any phase; an unknown cell takes the percentage of its density', async () => {
-    const { patternPreset } = await import('../src/patterns')
+    const { patternPreset } = await import('./reference-patterns')
     expect(patternPreset([0x44, 0x22, 0x11, 0x88, 0x44, 0x22, 0x11, 0x88])).toBe('ltDnDiag')
     expect(patternPreset([0x00, 0xff, 0x00, 0xff, 0x00, 0xff, 0x00, 0xff])).toBe('narHorz')
     expect(patternPreset([0x00, 0x00, 0x00, 0xff, 0x00, 0x00, 0x00, 0xff])).toBe('ltHorz')
@@ -1070,7 +1070,7 @@ describe('round 4: pattern fills, background fill, picture transparency, arcs', 
   })
 
   it('an arc without vertices is the default top-right quarter', async () => {
-    const { arcGeometry } = await import('../src/escher')
+    const { arcGeometry } = await import('./reference-escher')
     const arc = arcGeometry({
       spid: 1,
       flags: 0,
@@ -1095,7 +1095,7 @@ describe('round 4: paragraph rulers, centre-body style, metro indents', () => {
   }
 
   it('a ruler reads its tab stops and interleaves margin and indent per level', async () => {
-    const { parseTextRuler } = await import('../src/text-style')
+    const { parseTextRuler } = await import('./reference-text-style')
     // tabs + leftMargin1 + leftMargin2 + indent2
     const payload = Uint8Array.from([
       ...u32(0x0004 | 0x0008 | 0x0010 | 0x0200),
@@ -1136,7 +1136,7 @@ describe('round 4: paragraph rulers, centre-body style, metro indents', () => {
   })
 
   it('a centre-body text layers the instance-5 style over the body style', async () => {
-    const { levelsForKind } = await import('../src/text-style')
+    const { levelsForKind } = await import('./reference-text-style')
     const body = [
       {
         paragraph: { level: 0, bullet: true, align: 0, leftMargin: 216, spaceBefore: 20 },
@@ -1350,7 +1350,7 @@ describe('round 5: text box defaults, bullet flags, text shadow', () => {
   ]
 
   it('a slide text box reads the document default style, a master shape its other-text style', async () => {
-    const { levelsForText } = await import('../src/text-style')
+    const { levelsForText } = await import('./reference-text-style')
     const docOther = [{ paragraph: { level: 0 }, chars: { size: 9 } }]
     const masterOther = [{ paragraph: { level: 0 }, chars: { size: 18 } }]
     const body = [{ paragraph: { level: 0, bullet: true }, chars: { size: 32 } }]

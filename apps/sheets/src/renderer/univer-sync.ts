@@ -4751,6 +4751,7 @@ function applyPinnedOverlay(
     row <= candidate.endRow &&
     column >= candidate.startColumn &&
     column <= candidate.endColumn
+  const cells: Array<{ row: number; column: number; data: ICellData }> = []
   for (const [key, cell] of pinned) {
     const [rowText, columnText] = key.split(':')
     const row = Number(rowText)
@@ -4758,18 +4759,35 @@ function applyPinnedOverlay(
     if (!covers(range, row, column) && !(previousRange && covers(previousRange, row, column))) {
       continue
     }
-    worksheet
-      .getRange(row, column, 1, 1)
-      .setValues([
-        [
-          cell.f !== undefined
-            ? cachedFormulaCellData(cell.f, cell.v)
-            : typeof cell.v === 'string' && cell.v !== ''
-              ? { v: cell.v, t: CellValueType.STRING }
-              : { v: cell.v ?? null },
-        ],
-      ])
+    cells.push({
+      row,
+      column,
+      data:
+        cell.f !== undefined
+          ? cachedFormulaCellData(cell.f, cell.v)
+          : typeof cell.v === 'string' && cell.v !== ''
+            ? { v: cell.v, t: CellValueType.STRING }
+            : { v: cell.v ?? null },
+    })
   }
+  // one write per run of consecutive rows in a column: every set-range-values
+  // makes Univer's formula model rescan the whole sheet, so a write per cell
+  // froze the page for minutes on a sheet of formulas saved without values
+  cells.sort((a, b) => a.column - b.column || a.row - b.row)
+  let run: typeof cells = []
+  const flush = (): void => {
+    const first = run[0]
+    if (first) {
+      worksheet.getRange(first.row, first.column, run.length, 1).setValues(run.map((c) => [c.data]))
+    }
+    run = []
+  }
+  for (const cell of cells) {
+    const last = run[run.length - 1]
+    if (last && (last.column !== cell.column || last.row + 1 !== cell.row)) flush()
+    run.push(cell)
+  }
+  flush()
 }
 
 export function applyJournalOverlay(
