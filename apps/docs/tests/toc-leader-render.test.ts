@@ -54,6 +54,17 @@ describe('TOC entry leader rendering', () => {
     expect(heavy[1].class).toBe('doc-toc-dots doc-toc-leader-heavy')
   })
 
+  it('styles a single title run on the element immediately before the tab tail', () => {
+    const [title, unit] = body({
+      ...base,
+      runs: [{ text: 'Title', fontAscii: 'Times New Roman', sizeHalfPoints: 21 }],
+    }).filter(Array.isArray) as Span[]
+    expect(title[1].class).toBe('doc-toc-title')
+    expect(title[1].style).toContain('Times New Roman')
+    expect(title[2]).toBe('Title')
+    expect(unit[1].class).toBe('doc-toc-tail')
+  })
+
   it('renders the resolved title runs and retains the page face when the numeral changes', () => {
     const field: FieldDisplay = {
       ...base,

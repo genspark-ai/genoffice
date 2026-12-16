@@ -197,9 +197,14 @@ export function renderFieldSpec(field: FieldDisplay): DomSpec | null {
     const leaderStyles = field.leaderFormat ? effectiveRPrCss(field.leaderFormat) : []
     if (field.leaderFormat && !field.leaderFormat.bold && field.leader !== 'heavy')
       leaderStyles.push('font-weight:normal')
-    const title = field.runs
-      ? field.runs.flatMap((run) => runSpanSpecs(run))
-      : [field.left || '\u00a0']
+    const titleRuns = field.runs?.flatMap((run) => runSpanSpecs(run))
+    const singleTitle = titleRuns?.length === 1 ? titleRuns[0] : undefined
+    // A single run can style the title itself. Mixed formatting needs inline
+    // runs inside the title, while the title and tab tail remain siblings.
+    if (singleTitle?.[0] === 'span')
+      Object.assign(titleAttrs, singleTitle[1], { class: 'doc-toc-title' })
+    const title =
+      singleTitle?.[0] === 'span' ? singleTitle.slice(2) : (titleRuns ?? [field.left || '\u00a0'])
     const numRuns = field.numRuns?.map((run) => run.text).join('') === field.num && field.numRuns
     const num: DomSpec[] = field.num
       ? [
