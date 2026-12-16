@@ -128,7 +128,7 @@ export async function readKnowledgeFileText(filePath: string): Promise<string> {
       `file too large to read (${Math.round(stat.size / 1024 / 1024)}MB, cap ${KB_READ_MAX_BYTES / 1024 / 1024}MB)`,
     )
   }
-  const parsed = await parseFileToText(filePath)
+  const parsed = await parseFileToText(filePath, { pdfPageMarkers: true })
   if (!parsed.ok || parsed.kind !== 'text' || parsed.text == null) {
     throw new Error(parsed.error ?? 'unreadable file')
   }

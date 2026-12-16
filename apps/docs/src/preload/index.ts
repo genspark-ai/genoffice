@@ -307,7 +307,8 @@ const api: DesktopApi = {
   kbRead: (path: string, offset: number) => ipcRenderer.invoke('kb:read', { path, offset }),
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
   openNewTab: (openPath?: string | null) => ipcRenderer.invoke('win:new', openPath ?? null),
-  openSourcePath: (path: string) => ipcRenderer.invoke('home:open-path', path),
+  openSourcePath: (path: string, opts?: { page?: number }) =>
+    ipcRenderer.invoke('home:open-path', path, opts),
   listDocsTabs: () => ipcRenderer.invoke('win:list'),
   arrangeAllWindows: () => ipcRenderer.invoke('win:arrange-all'),
   gatherWindows: () => ipcRenderer.invoke('win:gather'),

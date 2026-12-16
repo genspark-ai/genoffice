@@ -3584,7 +3584,9 @@ export function Home() {
         renderFolderContent()
       ) : askMode ? (
         <KbAskPanel
-          onOpenPath={(path) => void window.aiOffice.openPath(path)}
+          onOpenPath={(path, page) =>
+            void window.aiOffice.openPath(path, page !== undefined ? { page } : undefined)
+          }
           onGoToRecents={() => changeView('recent')}
           onOpenModelSettings={() => setSettingsRequest({ section: 'aiModel' })}
         />

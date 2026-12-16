@@ -141,7 +141,7 @@ import {
   type RestoreRelease,
 } from './last-session'
 import { startControlServer, type ControlServer } from './control-server'
-import { controlHandler } from './control-handlers'
+import { controlHandler, gotoTabTarget, parseOpenPage } from './control-handlers'
 import { installCliLinkBestEffort } from './cli-link'
 import { createDefaultAppService, execFileRunner } from './default-app'
 import { registerIntegrationsIpc } from './integrations-ipc'
@@ -5631,7 +5631,7 @@ function registerHomeIpc(): void {
     if (typeof path === 'string') toggleStarredFile(path)
   })
 
-  ipcMain.handle(HOME_CHANNELS.openPath, (event, path: unknown) => {
+  ipcMain.handle(HOME_CHANNELS.openPath, (event, path: unknown, opts?: unknown) => {
     if (typeof path !== 'string' || !path || path.length > 4096) return 'refused'
     // Renderer-facing open channel: the path must be one the home UI can
     // legitimately show (folder tree, recents, starred, save folder), one
@@ -5648,18 +5648,29 @@ function registerHomeIpc(): void {
       !sharedPathGrants().has(event.sender.id, path)
     )
       return 'refused'
+    const requestedPage = parseOpenPage(opts)
     // no grant here: opening is its own authority, and a grant to the calling
     // view would let any view read anything beside a folder root or a recent
     // through files:read without ever opening it
     // "Stay on Home when opening a document" (genoffice#2990): a document opened from the
-    // Home page while Home is on screen is added as a tab without switching to it
+    // Home page while Home is on screen is added as a tab without switching to it; an
+    // explicit deep-link page target overrides background mode so the PDF opens at that page.
     const background =
+      requestedPage === undefined &&
       stayOnHomeEnabled() &&
       event.sender === shellWindow?.webContents &&
       tabManager?.homeIsActive() === true
     const opened = openDocumentPath(path, undefined, background)
     fileIndexer?.refresh()
-    if (opened) return undefined
+    if (opened) {
+      if (requestedPage !== undefined && PDF_RE.test(path)) {
+        const tab = tabManager?.findTabByPath(path) ?? findDetachedTabByPath(path)
+        if (tab && tab.kind === 'pdf') {
+          void gotoTabTarget(tab.webContents, { kind: 'page', page: requestedPage })
+        }
+      }
+      return undefined
+    }
     // only a path the view may open is told apart as missing
     return existsSync(path) ? 'refused' : 'missing'
   })

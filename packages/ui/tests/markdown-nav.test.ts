@@ -109,4 +109,15 @@ describe('Markdown multi-scheme navs', () => {
     click(links[1]!)
     expect(openFile).toHaveBeenCalledWith('/a/b.md')
   })
+
+  it('renders a filenav link with a #page=N fragment and forwards the page', () => {
+    const openFile = vi.fn()
+    render(`see [report.pdf p.3](${fileNavHref('/Users/me/report.pdf', 3)})`, [
+      createFileNav(openFile),
+    ])
+    const link = navLink()
+    expect(link?.textContent).toBe('report.pdf p.3')
+    click(link!)
+    expect(openFile).toHaveBeenCalledWith('/Users/me/report.pdf', 3)
+  })
 })
