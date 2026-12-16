@@ -27,14 +27,15 @@ function tableXml(rowCount?: number): string {
   const borders = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(border).join('')
   // 100% preferred width + autofit layout = Word's "AutoFit to Window"
   const layout = rowCount ? 'fixed' : 'autofit'
-  return `<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="5000" w:type="pct"/><w:tblLayout w:type="${layout}"/><w:tblBorders>${borders}</w:tblBorders></w:tblPr><w:tblGrid>${'<w:gridCol w:w="3120"/>'.repeat(3)}</w:tblGrid>${rows}</w:tbl>`
+  const style = rowCount ? 'Inventory' : 'TableGrid'
+  return `<w:tbl><w:tblPr><w:tblStyle w:val="${style}"/><w:tblLook w:firstRow="1"/><w:tblW w:w="5000" w:type="pct"/><w:tblLayout w:type="${layout}"/><w:tblBorders>${borders}</w:tblBorders></w:tblPr><w:tblGrid>${'<w:gridCol w:w="3120"/>'.repeat(3)}</w:tblGrid>${rows}</w:tbl>`
 }
 
 async function docx(rowCount?: number): Promise<Buffer> {
   const zip = new JSZip()
   zip.file(
     '[Content_Types].xml',
-    '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>',
   )
   zip.file(
     '_rels/.rels',
@@ -44,6 +45,14 @@ async function docx(rowCount?: number): Promise<Buffer> {
   zip.file(
     'word/document.xml',
     `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${p('before')}${tableXml(rowCount)}${p('after')}</w:body></w:document>`,
+  )
+  zip.file(
+    'word/_rels/document.xml.rels',
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="styles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>',
+  )
+  zip.file(
+    'word/styles.xml',
+    '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:type="table" w:styleId="Inventory"><w:name w:val="Inventory"/><w:tblStylePr w:type="firstRow"><w:rPr><w:sz w:val="60"/></w:rPr></w:tblStylePr></w:style></w:styles>',
   )
   return zip.generateAsync({ type: 'nodebuffer' })
 }
@@ -134,6 +143,8 @@ test('corner drag changes all rows of a table across several pages', async () =>
   try {
     const page = await waitForPageWithUrl(launched.app, '://docs/')
     await expect(page.locator('[data-model-viewport]')).toHaveAttribute('aria-busy', 'false')
+    const firstCell = page.locator('.doc-page table.doc-table td').first()
+    await expect(firstCell).toHaveCSS('font-size', '40px')
     await page.getByText('Inventory row 1 A', { exact: true }).first().hover()
     await page.locator('.doc-table-handle:visible').click()
     const copied = await page.evaluate(() => {
@@ -155,6 +166,12 @@ test('corner drag changes all rows of a table across several pages', async () =>
     const cell = table.getByText('Inventory row 72 C', { exact: true })
     await expect(cell).toBeInViewport()
     expect(await table.locator('tr').count()).toBeLessThan(rowCount)
+    expect(
+      await table
+        .locator('td')
+        .first()
+        .evaluate((el) => getComputedStyle(el).fontSize),
+    ).toBe(await cell.evaluate((el) => getComputedStyle(el.closest('td')!).fontSize))
     const authoredRows = () =>
       page.evaluate(() => {
         const editor = (window as unknown as { __aidocs: { editor: Editor } }).__aidocs.editor

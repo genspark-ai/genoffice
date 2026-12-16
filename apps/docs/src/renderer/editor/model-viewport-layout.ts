@@ -248,6 +248,25 @@ function cropTablePlacement(
     top: block.box.top + rows[first].top - rows[0].top,
     height: rows[end - 1].bottom - rows[first].top,
   }
+  if (first === 0 || !table.attrs.tblStyleId) return
+  const leading = paint.header?.heights.length ?? 0
+  const decorations: Span[] = []
+  for (let index = first; index < end; index++) {
+    const from = paint.rowLeads[index]
+    if (from === undefined) continue
+    const to = from + table.child(index).nodeSize
+    decorations.push({
+      from,
+      to,
+      through: to,
+      inline: false,
+      attrs: {
+        'data-table-source-row': index % 2 === 0 ? 'even' : 'odd',
+        ...(index < leading && { 'data-table-source-header': '1' }),
+      },
+    })
+  }
+  return decorations
 }
 
 function fragmentPaintSpans(block: Placement, spans: readonly Span[]) {
@@ -723,7 +742,8 @@ async function readViewportPageWindow(
       const table = doc.nodeAt(block.from)
       const tablePaint = facts?.get(block.from)?.table
       if (tablePaint?.rowBounds && table?.type.name === 'docTable') {
-        cropTablePlacement(block, table, tablePaint, clip)
+        const sourceRows = cropTablePlacement(block, table, tablePaint, clip)
+        if (sourceRows) splitDecorations.push(...sourceRows)
         if (repeatedHeader && block.from === first.sourcePos) {
           if (block.tableRows && block.tableRows.from > block.from + 1) {
             delete repeatedHeader.copyFromBody

@@ -811,18 +811,33 @@ export function docStyleCss(parsed: ParsedDocFull): string {
     // w:tblLook opts a table out of its style's bands / header row (data-tbl-* set
     // from tblLook); band1 = first data row after the header, or row 1 without one
     const banded = `${sel}:not([data-tbl-nohband])`
-    const bandRules = (fill: string, withHeader: string, noHeader: string) => {
+    const bandRules = (
+      fill: string,
+      withHeader: string,
+      noHeader: string,
+      sourceWithHeader: 'odd' | 'even',
+      sourceNoHeader: 'odd' | 'even',
+    ) => {
       const bandSel = [
-        `${banded}:not([data-tbl-nofirstrow]) ${withHeader} td`,
-        `${banded}[data-tbl-nofirstrow] ${noHeader} td`,
+        `${banded}:not([data-tbl-nofirstrow]) ${withHeader}:where(:not([data-table-source-row])) td`,
+        `${banded}[data-tbl-nofirstrow] ${noHeader}:where(:not([data-table-source-row])) td`,
+        `${banded}:not([data-tbl-nofirstrow]) tr[data-table-source-row="${sourceWithHeader}"] td`,
+        `${banded}[data-tbl-nofirstrow] tr[data-table-source-row="${sourceNoHeader}"] td`,
       ].join(', ')
       rules.push(`${bandSel} { background:#${fill} }`)
       darkTwin(bandSel, [`background:${darkPageColor(fill)}`])
       autoInk(bandSel, fill, tableDark)
     }
-    if (t.band1Fill) bandRules(t.band1Fill, 'tr:nth-child(even)', 'tr:nth-child(odd)')
+    if (t.band1Fill)
+      bandRules(t.band1Fill, 'tr:nth-child(even)', 'tr:nth-child(odd)', 'odd', 'even')
     if (t.band2Fill) {
-      bandRules(t.band2Fill, 'tr:nth-child(odd):not(:first-child)', 'tr:nth-child(even)')
+      bandRules(
+        t.band2Fill,
+        'tr:nth-child(odd):not(:first-child)',
+        'tr:nth-child(even)',
+        'even',
+        'odd',
+      )
     }
     if (t.firstRow) {
       const decls: string[] = []
@@ -848,9 +863,14 @@ export function docStyleCss(parsed: ParsedDocFull): string {
       else if (t.firstRow.caps === 'small') decls.push('font-variant-caps:small-caps')
       // Word extends header-row formatting over the leading w:tblHeader rows;
       // kept as a comma list because the ink helpers split on ','
-      const headerTr = 'tr[data-repeat-header="1"]:not(tr:not([data-repeat-header="1"]) ~ tr)'
+      const headerTr =
+        'tr[data-repeat-header="1"]:where(:not([data-table-source-row])):not(tr:not([data-repeat-header="1"]) ~ tr)'
       const headed = `${sel}:not([data-tbl-nofirstrow])`
-      const firstRowSel = [`${headed} tr:first-child`, `${headed} ${headerTr}`]
+      const firstRowSel = [
+        `${headed} tr:first-child:where(:not([data-table-source-row]))`,
+        `${headed} ${headerTr}`,
+        `${headed} tr[data-table-source-header]`,
+      ]
         .flatMap((tr) => [`${tr} td`, `${tr} th`])
         .join(', ')
       if (decls.length > 0) rules.push(`${firstRowSel} { ${decls.join(';')} }`)
