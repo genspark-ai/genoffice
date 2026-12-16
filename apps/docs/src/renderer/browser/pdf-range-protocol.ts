@@ -23,7 +23,11 @@ export type RangeReply =
 /** a range worker in another thread, driven through RangeRequest / RangeReply */
 export function remoteRangeWorker(
   worker: Worker,
-  start: Omit<Extract<RangeCall, { call: 'start' }>, 'call'>,
+  /**
+   * the start call's arguments, asked for when the conversion starts the
+   * worker: its copy of the PDF is made then and moves to the worker at once
+   */
+  start: () => Omit<Extract<RangeCall, { call: 'start' }>, 'call'>,
 ): RangeWorker {
   let nextId = 0
   const pending = new Map<
@@ -63,7 +67,10 @@ export function remoteRangeWorker(
       worker.postMessage({ ...call, id } satisfies RangeRequest, transfer)
     })
   return {
-    start: () => send({ call: 'start', ...start }, undefined, [start.pdf]),
+    start: () => {
+      const args = start()
+      return send({ call: 'start', ...args }, undefined, [args.pdf])
+    },
     extract: (onPage) => send({ call: 'extract' }, onPage),
     analyze: (input, onPage) => send({ call: 'analyze', input }, onPage),
     replay: (incoming, assumed) => send({ call: 'replay', incoming, assumed }),
