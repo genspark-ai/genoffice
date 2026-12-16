@@ -103,19 +103,26 @@ export class PdfRangeSession {
   private drop: number[][] = []
   private listSeq: ListSeq
 
+  /** the file until start() hands it to PDFium, which keeps its own copy */
+  private pdf: Uint8Array | null
+
   constructor(
     private readonly m: PdfiumModule,
-    private readonly pdf: Uint8Array,
+    pdf: Uint8Array,
     private readonly options: RangeOptions,
     private readonly index: number,
     private readonly count: number,
   ) {
     this.listSeq = { next: index * RUN_ID_BLOCK }
+    this.pdf = pdf
   }
 
   /** load the document; throws PdfLoadError as extractIrDocument does */
   start(): RangeOpened {
+    if (!this.pdf) throw new Error('range session already started')
     this.open = openPdfDocument(this.m, this.pdf, this.options.password)
+    // PDFium reads its own copy from here on: a worker holds the file once
+    this.pdf = null
     const total = checkedPageCount(this.m, this.open.doc, this.options.maxPages)
     ;({ from: this.from, to: this.to } = pageRange(total, this.index, this.count))
     return { total, from: this.from, to: this.to }

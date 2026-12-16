@@ -31,9 +31,9 @@ mod shared_formulas;
 mod shared_strings;
 pub mod spreadsheetml;
 pub mod stream_patch;
+mod visuals;
 #[cfg(target_family = "wasm")]
 pub mod wasm_api;
-mod visuals;
 
 mod cell_images;
 mod chunks;
@@ -309,8 +309,13 @@ impl WorkbookSessions {
         visuals::read_indexed_palette(&mut archive, &mut color_context)?;
         let theme_colors = color_context.palette_hex();
         let theme_fonts = visuals::read_theme_fonts(&mut archive)?;
-        let (declarations, workbook_protection, active_tab, date_1904) =
-            read_sheet_declarations(&mut archive)?;
+        let workbook::WorkbookDeclarations {
+            sheets: declarations,
+            protection: workbook_protection,
+            active_tab,
+            date_1904,
+            full_calc_on_load,
+        } = read_sheet_declarations(&mut archive)?;
         let relationships = read_workbook_relationships(&mut archive)?;
         let (styles, dxf_styles, normal_font_name) = visuals::read_styles(
             &mut archive,
@@ -676,6 +681,7 @@ impl WorkbookSessions {
             normal_font_name,
             workbook_protection,
             date1904: date_1904,
+            full_calc_on_load,
             short_date_format: short_date_format.map(ToOwned::to_owned),
         })
     }

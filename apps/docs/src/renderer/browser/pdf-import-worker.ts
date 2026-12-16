@@ -14,6 +14,7 @@ import {
 import { ownBuffer, serveOneShot } from '@genoffice/host/one-shot-worker'
 import type { PdfImportRequest, PdfImportResult } from './pdf-import'
 import { loadPdfium } from './pdfium-loader'
+import { rangeInstanceCount } from './pdf-range-budget'
 import { remoteRangeWorker } from './pdf-range-protocol'
 
 /**
@@ -25,13 +26,6 @@ import { remoteRangeWorker } from './pdf-range-protocol'
  * it): it converts the first share of the pages itself and coordinates the
  * rest (@genoffice/pdf2docx parallel.ts), for the same .docx.
  */
-
-/** a share of fewer pages than this is not worth a worker's start-up */
-const PAGES_PER_WORKER = 40
-/** most PDFium instances one conversion runs, this worker's included */
-const MAX_RANGE_WORKERS = 4
-/** each range worker holds its own copy of the PDF: their copies stay under this */
-const RANGE_COPIES_MAX_BYTES = 400 * 1024 * 1024
 
 /** how many PDFium instances to convert this PDF with (1: this worker alone) */
 function rangeWorkerCount(pdfium: PdfiumModule, pdf: Uint8Array): number {
@@ -48,11 +42,12 @@ function rangeWorkerCount(pdfium: PdfiumModule, pdf: Uint8Array): number {
     // a PDF that will not open (password, damage) fails the same way on one worker
     return 1
   }
-  const cores = Math.max(1, (navigator.hardwareConcurrency || 2) - 1)
-  const byMemory = 1 + Math.floor(RANGE_COPIES_MAX_BYTES / Math.max(1, pdf.byteLength))
-  return Math.max(
-    1,
-    Math.min(MAX_RANGE_WORKERS, cores, Math.floor(pages / PAGES_PER_WORKER), byMemory),
+  const device = navigator as Navigator & { deviceMemory?: number }
+  return rangeInstanceCount(
+    pages,
+    pdf.byteLength,
+    navigator.hardwareConcurrency || 2,
+    device.deviceMemory,
   )
 }
 
@@ -70,8 +65,15 @@ function rangeWorkers(
       const worker = new Worker(new URL('./pdf-range-worker.ts', import.meta.url), {
         type: 'module',
       })
-      const copy = pdf.slice().buffer as ArrayBuffer
-      workers.push(remoteRangeWorker(worker, { pdf: copy, options, index, count }))
+      // the copy is made when the conversion starts this worker, and moves to it
+      workers.push(
+        remoteRangeWorker(worker, () => ({
+          pdf: pdf.slice().buffer as ArrayBuffer,
+          options,
+          index,
+          count,
+        })),
+      )
     }
   } catch (error) {
     for (const w of workers) w.close()

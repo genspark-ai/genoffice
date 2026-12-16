@@ -1,6 +1,6 @@
 use super::*;
-use crate::workbook::apply_run_property;
 use crate::types::RichRun;
+use crate::workbook::apply_run_property;
 
 fn row_kinds(pivot_fields: &str, row_fields: &str, row_items: &str) -> String {
     let xml = format!(
@@ -2216,7 +2216,10 @@ fn parse_font_underline_keeps_its_variant() {
     assert!(double.underline);
     assert_eq!(double.underline_style.as_deref(), Some("double"));
     let accounting = parse(r#"<u val="doubleAccounting"/>"#);
-    assert_eq!(accounting.underline_style.as_deref(), Some("doubleAccounting"));
+    assert_eq!(
+        accounting.underline_style.as_deref(),
+        Some("doubleAccounting")
+    );
     let single = parse("<u/>");
     assert!(single.underline);
     assert_eq!(single.underline_style, None);

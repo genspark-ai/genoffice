@@ -226,7 +226,10 @@ const col = (i: number) => String.fromCharCode(65 + i)
  * (SUM(F$1:Fr)/r), so a change at the top recalculates every G. Each formula
  * stores its value, as Excel writes them.
  */
-export async function formulaXlsx(rows: number): Promise<Buffer> {
+export async function formulaXlsx(
+  rows: number,
+  options: { functions?: boolean } = {},
+): Promise<Buffer> {
   const zip = new JSZip()
   const date = new Date('2020-01-01T00:00:00Z')
   const add = (name: string, xml: string) =>
@@ -263,7 +266,10 @@ export async function formulaXlsx(rows: number): Promise<Buffer> {
   for (let r = 1; r <= rows; r++) {
     const cells = [`<c r="A${r}"><v>${r}</v></c>`]
     for (let c = 1; c <= 5; c++) {
-      cells.push(`<c r="${col(c)}${r}"><f>${col(c - 1)}${r}+1</f><v>${r + c}</v></c>`)
+      // ROUND(x+1,0) is the same number, but a function: Sheets keeps the
+      // cached value of a function formula and recomputes plain arithmetic
+      const formula = options.functions ? `ROUND(${col(c - 1)}${r}+1,0)` : `${col(c - 1)}${r}+1`
+      cells.push(`<c r="${col(c)}${r}"><f>${formula}</f><v>${r + c}</v></c>`)
     }
     runningSum += r + 5
     cells.push(`<c r="G${r}"><f>SUM(F$1:F${r})/${r}</f><v>${runningSum / r}</v></c>`)
@@ -273,6 +279,99 @@ export async function formulaXlsx(rows: number): Promise<Buffer> {
     'xl/worksheets/sheet1.xml',
     '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
       `<sheetData>${rowsXml.join('')}</sheetData></worksheet>`,
+  )
+  return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' })
+}
+
+const P_NS =
+  'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ' +
+  'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ' +
+  'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"'
+const REL_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+
+/**
+ * A long photo deck: `slides` Title and Content slides built on `base` (a
+ * deck whose slideLayout2 is Title and Content), each with a title, five
+ * bullets and a photo of its own (the photos repeat, but each slide stores its
+ * copy, as decks pasted together do). The last slide's title is END_MARKER.
+ */
+export async function longPptx(base: Uint8Array, slides: number, photos: Jpeg[]): Promise<Buffer> {
+  const random = seeded(5)
+  const date = new Date('2020-01-01T00:00:00Z')
+  const zip = await JSZip.loadAsync(base)
+  for (const name of Object.keys(zip.files)) {
+    if (/^ppt\/slides\//.test(name)) zip.remove(name)
+  }
+  const presRels = await zip.file('ppt/_rels/presentation.xml.rels')!.async('string')
+  const kept = presRels.replace(/<Relationship [^>]*relationships\/slide"[^>]*\/>/g, '')
+  const ids: string[] = []
+  const rels: string[] = []
+  const overrides: string[] = []
+  for (let i = 1; i <= slides; i++) {
+    const photo = photos[(i - 1) % photos.length]!
+    // the picture fills the right half of a 16:9 slide, keeping its aspect
+    const cx = 5_400_000
+    const cy = Math.round((cx * photo.height) / photo.width)
+    const title = i === slides ? END_MARKER : `Slide ${i}: ${sentence(random, 5)}`
+    const bullets = Array.from(
+      { length: 5 },
+      () =>
+        `<a:p><a:r><a:rPr lang="en-US"/><a:t>${xmlEscape(sentence(random, 8))}</a:t></a:r></a:p>`,
+    ).join('')
+    zip.file(
+      `ppt/slides/slide${i}.xml`,
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sld ${P_NS}><p:cSld><p:spTree>` +
+        '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>' +
+        '<p:sp><p:nvSpPr><p:cNvPr id="2" name="Title 1"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr>' +
+        '<p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/>' +
+        `<a:p><a:r><a:rPr lang="en-US"/><a:t>${xmlEscape(title)}</a:t></a:r></a:p></p:txBody></p:sp>` +
+        '<p:sp><p:nvSpPr><p:cNvPr id="3" name="Content 2"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr>' +
+        '<p:nvPr><p:ph idx="1"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="600000" y="1600000"/>' +
+        '<a:ext cx="5400000" cy="4500000"/></a:xfrm></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/>' +
+        `${bullets}</p:txBody></p:sp>` +
+        '<p:pic><p:nvPicPr><p:cNvPr id="4" name="Picture 3"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/>' +
+        '</p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/>' +
+        '</a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="6300000" y="1600000"/>' +
+        `<a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>` +
+        '</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>',
+      { date },
+    )
+    zip.file(
+      `ppt/slides/_rels/slide${i}.xml.rels`,
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        `<Relationship Id="rId1" Type="${REL_NS}/slideLayout" Target="../slideLayouts/slideLayout2.xml"/>` +
+        `<Relationship Id="rId2" Type="${REL_NS}/image" Target="../media/image${i}.jpeg"/>` +
+        '</Relationships>',
+      { date },
+    )
+    // JPEG data does not deflate: store it, as PowerPoint does
+    zip.file(`ppt/media/image${i}.jpeg`, photo.bytes, { date, compression: 'STORE' })
+    ids.push(`<p:sldId id="${255 + i}" r:id="rIdS${i}"/>`)
+    rels.push(`<Relationship Id="rIdS${i}" Type="${REL_NS}/slide" Target="slides/slide${i}.xml"/>`)
+    overrides.push(
+      `<Override PartName="/ppt/slides/slide${i}.xml" ` +
+        'ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>',
+    )
+  }
+  zip.file(
+    'ppt/_rels/presentation.xml.rels',
+    kept.replace('</Relationships>', `${rels.join('')}</Relationships>`),
+    { date },
+  )
+  const pres = await zip.file('ppt/presentation.xml')!.async('string')
+  zip.file(
+    'ppt/presentation.xml',
+    pres.replace(/<p:sldIdLst>.*?<\/p:sldIdLst>/, `<p:sldIdLst>${ids.join('')}</p:sldIdLst>`),
+    { date },
+  )
+  const types = await zip.file('[Content_Types].xml')!.async('string')
+  zip.file(
+    '[Content_Types].xml',
+    types
+      .replace(/<Override PartName="\/ppt\/slides\/[^>]*\/>/g, '')
+      .replace('</Types>', `${overrides.join('')}</Types>`),
+    { date },
   )
   return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' })
 }

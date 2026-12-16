@@ -11,13 +11,15 @@
  * landing and release the accumulated dirty ranges as one cycle afterwards.
  */
 import { CustomCommandExecutionError, ICommandService } from '@univerjs/core'
+import { FormulaDataModel } from '@univerjs/engine-formula'
 import { TriggerCalculationController } from '@univerjs/sheets-formula'
 
-import type { UniverRuntime } from './univer-state'
+import { journalSuppression, type UniverRuntime } from './univer-state'
 
 const START_MUTATION = 'formula.mutation.set-formula-calculation-start'
 const STOP_MUTATION = 'formula.mutation.set-formula-calculation-stop'
 const NOTIFICATION_MUTATION = 'formula.mutation.set-formula-calculation-notification'
+const SET_RANGE_VALUES_MUTATION = 'sheet.mutation.set-range-values'
 
 /** Chunks arrive tens of milliseconds apart; a scroll burst ends within this, so the merged cycle lands in the pause after it. */
 export const FORMULA_STREAM_HOLD_MS = 1000
@@ -34,6 +36,7 @@ interface HoldState {
   inProgress: boolean
   timer: ReturnType<typeof setTimeout> | null
   fullRecalc: boolean
+  uncachedRecalc: boolean
   schedule: (() => void) | null
 }
 
@@ -58,19 +61,34 @@ export function noteFormulaStreamChunk(): void {
 }
 
 /**
- * Streamed installs can still split into cycles (a slow sidecar read outlasts
- * the hold), and an interrupted cycle publishes partial results: a dependent
- * evaluated while its precedent still read an unloaded sheet keeps that stale
- * value (SUMIFS keyed on a cross-sheet lookup stuck at 0). Recalculate
- * everything once the workbook is complete, like Excel's recalc on open.
+ * Once the whole workbook is in, calculates what its file did not: the formula
+ * cells that arrived without a cached value (volatile functions such as NOW
+ * recalculate on every pass by themselves). Excel trusts a file's cached
+ * values the same way. `full` recalculates everything instead, for a file that
+ * asks for it (calcPr fullCalcOnLoad, which this app's own saves set).
+ *
+ * The file's own cells never start a cycle while they stream in (see
+ * `trustFileValues`): a cycle over a half-loaded workbook would publish partial
+ * results, a dependent evaluated while its precedent still read an unloaded
+ * sheet (SUMIFS keyed on a cross-sheet lookup stuck at 0).
  */
-export function requestFullRecalcAfterStream(): void {
+export function requestRecalcAfterStream(full: boolean): void {
   if (!current) return
-  current.fullRecalc = true
+  if (full) current.fullRecalc = true
+  else current.uncachedRecalc = true
   current.schedule?.()
 }
 
-export function installFormulaStreamHold(runtime: UniverRuntime): void {
+/**
+ * `trustFileValues` says whether file data is landing now (a workbook loading
+ * in formula mode): its cells carry their cached values, so the value writes
+ * made while `journalSuppression` is on (file installs, never the user's
+ * edits) mark nothing dirty.
+ */
+export function installFormulaStreamHold(
+  runtime: UniverRuntime,
+  trustFileValues: () => boolean = () => false,
+): void {
   if (states.has(runtime)) {
     current = states.get(runtime) ?? null
     return
@@ -81,6 +99,7 @@ export function installFormulaStreamHold(runtime: UniverRuntime): void {
     inProgress: false,
     timer: null,
     fullRecalc: false,
+    uncachedRecalc: false,
     schedule: null,
   }
   states.set(runtime, state)
@@ -105,10 +124,26 @@ export function installFormulaStreamHold(runtime: UniverRuntime): void {
     controller._restartCalculation = false
     const fullRecalc = state.fullRecalc
     state.fullRecalc = false
-    if (!fullRecalc && !hasDirtyData(controller._executingDirtyData)) return
+    if (state.uncachedRecalc && !fullRecalc && controller._executingDirtyData) {
+      // Into the controller's own pending set: a cycle the user's next edit
+      // interrupts restarts from it, and must still cover these cells.
+      const uncached = injector.get(FormulaDataModel).getFormulaDirtyRanges()
+      const dirtyRanges =
+        (controller._executingDirtyData.dirtyRanges as unknown[] | undefined) ?? []
+      controller._executingDirtyData = {
+        ...controller._executingDirtyData,
+        dirtyRanges: [...dirtyRanges, ...uncached],
+      }
+    }
+    state.uncachedRecalc = false
+    if (fullRecalc && controller._executingDirtyData) {
+      controller._executingDirtyData = { ...controller._executingDirtyData, forceCalculation: true }
+    }
+    const dirty = controller._executingDirtyData
+    if (!fullRecalc && !hasDirtyData(dirty)) return
     void commandService.executeCommand(
       START_MUTATION,
-      { ...controller._executingDirtyData, ...(fullRecalc ? { forceCalculation: true } : {}) },
+      { ...dirty, ...(fullRecalc ? { forceCalculation: true } : {}) },
       {
         onlyLocal: true,
       },
@@ -119,6 +154,31 @@ export function installFormulaStreamHold(runtime: UniverRuntime): void {
     state.timer = setTimeout(flush, FORMULA_STREAM_HOLD_MS + 20)
   }
   state.schedule = schedule
+
+  // The controller turns each value write into dirty ranges when it builds a
+  // cycle; drop the file's own writes from that list while they are trusted.
+  // The controller exists once the workbook does: patch it at the first
+  // trusted write.
+  const fileWrites = new WeakSet<object>()
+  let filtering = false
+  const filterFileWrites = () => {
+    filtering = true
+    const controller = injector.get(TriggerCalculationController) as unknown as
+      { _generateDirty?: (commands: object[]) => unknown } | undefined
+    const generateDirty = controller?._generateDirty
+    if (!controller || !generateDirty) return
+    controller._generateDirty = (commands) =>
+      generateDirty.call(
+        controller,
+        commands.filter((command) => !fileWrites.has(command)),
+      )
+  }
+  commandService.beforeCommandExecuted((command) => {
+    if (command.id !== SET_RANGE_VALUES_MUTATION || !journalSuppression.active) return
+    if (!trustFileValues()) return
+    if (!filtering) filterFileWrites()
+    fileWrites.add(command)
+  })
 
   commandService.beforeCommandExecuted((command) => {
     if (command.id !== START_MUTATION || !holding()) return

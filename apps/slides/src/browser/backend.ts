@@ -27,26 +27,50 @@ import { installMenuKeys } from './menu-keys'
 import { showMessageBox } from '@genoffice/ui/message-box'
 import { registerShowChannels } from './show-windows'
 
-const BUNDLED_FONTS: Record<string, string> = {
-  'Carlito-Regular.ttf': carlitoRegular,
-  'Carlito-Bold.ttf': carlitoBold,
-  'Carlito-Italic.ttf': carlitoItalic,
-  'Carlito-BoldItalic.ttf': carlitoBoldItalic,
+const BUNDLED_FONTS: Record<string, { url: string; weight: string; style: string }> = {
+  'Carlito-Regular.ttf': { url: carlitoRegular, weight: '400', style: 'normal' },
+  'Carlito-Bold.ttf': { url: carlitoBold, weight: '700', style: 'normal' },
+  'Carlito-Italic.ttf': { url: carlitoItalic, weight: '400', style: 'italic' },
+  'Carlito-BoldItalic.ttf': { url: carlitoBoldItalic, weight: '700', style: 'italic' },
 }
 
-/** the metric twin of Calibri, measured by the text layout like a system font */
+/**
+ * The names slides draw Carlito under: its own, and 'Carlito GO' (docs'
+ * Vietnamese-diacritics rebuild), which the text layout reports as the draw
+ * family.
+ */
+const DRAW_FAMILIES = ['Carlito', 'Carlito GO']
+
+/**
+ * The metric twin of Calibri, fetched once: the text layout measures it from
+ * the in-memory file system like a system font, and the canvas draws it from
+ * FontFaces made of the same bytes (canvas text never fetches a CSS
+ * @font-face by itself, and a CSS face would download each file again).
+ */
 async function loadBundledFonts(): Promise<void> {
+  let added = false
   await Promise.all(
-    Object.entries(BUNDLED_FONTS).map(async ([name, url]) => {
+    Object.entries(BUNDLED_FONTS).map(async ([name, { url, weight, style }]) => {
       try {
         const response = await fetch(url)
-        if (response.ok)
-          putFile(`${BUNDLED_FONT_DIR}/${name}`, new Uint8Array(await response.arrayBuffer()))
+        if (!response.ok) return
+        const bytes = await response.arrayBuffer()
+        putFile(`${BUNDLED_FONT_DIR}/${name}`, new Uint8Array(bytes))
+        if (typeof FontFace === 'undefined' || !document.fonts) return
+        for (const family of DRAW_FAMILIES) {
+          const face = new FontFace(family, bytes, { weight, style, display: 'block' })
+          document.fonts.add(face)
+          await face.load()
+          added = true
+        }
       } catch {
-        /* text falls back to estimated widths */
+        /* text falls back to estimated widths and the fallback face */
       }
     }),
   )
+  // faces made from bytes never put the set in the loading state, so canvases
+  // that drew before them would not hear 'loadingdone' and redraw
+  if (added) document.fonts.dispatchEvent(new Event('loadingdone'))
 }
 
 export const PREF_THEME = 'ui.theme'

@@ -138,9 +138,7 @@ pub(crate) fn parse_sparkline_groups<R: std::io::BufRead>(
             {
                 target = Target::None;
             }
-            Event::End(element)
-                if in_sparkline && element.local_name().as_ref() == "sparkline" =>
-            {
+            Event::End(element) if in_sparkline && element.local_name().as_ref() == "sparkline" => {
                 in_sparkline = false;
                 target = Target::None;
                 let cell = host_cell.split_whitespace().next().unwrap_or("");

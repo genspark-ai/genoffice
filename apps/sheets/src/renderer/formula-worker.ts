@@ -20,6 +20,8 @@ import { isFormulaWorkerUpdate } from './formula-worker-protocol'
 import { installIfsEmptySetFix } from './ifs-empty-set'
 import { installOtherFormulaAnchor } from './other-formula-anchor'
 import { installRateFallback } from './rate-function'
+import { installReferenceReadFastPath } from './reference-read-fast-path'
+import { installSyncedValueOrderFix } from './synced-value-order'
 
 let currentLang: Lang = 'en'
 let currentPath: string | null = null
@@ -33,6 +35,8 @@ const runtime = createUniver({
   locale: LocaleType.EN_US,
   presets: [UniverSheetsCoreWorkerPreset()],
 })
+// before the page's first synced write
+installSyncedValueOrderFix(runtime)
 
 // The same calculation patches the page installs on its own engine. The
 // engine registers its built-in functions when it reaches Ready, which here
@@ -52,6 +56,7 @@ void runtime.univer
     installExcel365Functions(runtime)
     installFormulaLocaleCoercion(() => currentLang)
     installCriteriaCompareCacheFix()
+    installReferenceReadFastPath()
     installFormulaLexerFix(runtime)
     installFormulaNullResultFix(runtime)
   })

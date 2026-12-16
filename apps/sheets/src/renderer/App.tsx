@@ -423,6 +423,7 @@ import { installExcel365Aggregators } from './excel-365-aggregators'
 import { installExcel365Functions } from './excel-365-functions'
 import { installFormulaLocaleCoercion } from './formula-locale-coercion'
 import { installCriteriaCompareCacheFix } from './criteria-compare-cache'
+import { installReferenceReadFastPath } from './reference-read-fast-path'
 import { installRateFallback } from './rate-function'
 import {
   handleRibbonCommand as handleRibbonCommandImpl,
@@ -1671,8 +1672,12 @@ export function App({
     installNumberAsTextAlertSeverity()
     installForceStringMarkGate(runtime.univer.__getInjector().get(SheetInterceptorService))
     // Hold the formula engine's per-chunk recalculation while file data streams
-    // in; one merged cycle follows once the chunks stop.
-    installFormulaStreamHold(runtime)
+    // in; one merged cycle follows once the chunks stop. A formula-mode
+    // workbook's own cells carry their cached values while it loads.
+    installFormulaStreamHold(runtime, () => {
+      const state = lazyWorkbookRef.current
+      return state !== null && state.formulaMode && !state.flags.preloadComplete
+    })
     // The window always starts blank now; still consume the one-shot
     // new-blank flag so it doesn't leak into the next workbook open.
     void window.desktopApi?.consumeNewBlankWorkbook?.()
@@ -1761,6 +1766,8 @@ export function App({
     // Repeated *IF(S) '=' compares on text columns survive the inverted-
     // index cache when the criteria was number-coerced ("2026-06").
     const criteriaCompareCacheDisposable = installCriteriaCompareCacheFix()
+    // Range arguments read their cells without per-cell throwaway objects.
+    const referenceReadDisposable = installReferenceReadFastPath()
     // Escaped quotes ("") no longer shift lexer indices and silently
     // rewrite committed formulas.
     const formulaLexerFixDisposable = installFormulaLexerFix(runtime)
@@ -3220,6 +3227,7 @@ export function App({
       excel365Disposable.dispose()
       localeCoercionDisposable.dispose()
       criteriaCompareCacheDisposable.dispose()
+      referenceReadDisposable.dispose()
       formulaLexerFixDisposable.dispose()
       sheetRenameFixDisposable.dispose()
       selectionWrapGuardDisposable.dispose()

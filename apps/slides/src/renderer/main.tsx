@@ -28,12 +28,8 @@ installCanvasKerning()
 
 installScreenTips()
 
-// Canvas fillText never triggers @font-face downloads, so the bundled document fonts
-// (Carlito ↔ Calibri) must be loaded explicitly or Konva silently draws the fallback face.
-for (const variant of ['', 'bold ', 'italic ', 'italic bold ']) {
-  document.fonts?.load?.(`${variant}16px Carlito`).catch(() => {})
-  document.fonts?.load?.(`${variant}16px 'Carlito GO'`).catch(() => {})
-}
+// The bundled document fonts (Carlito ↔ Calibri) are registered by the back
+// end from the bytes it fetches (src/browser/backend.ts).
 
 // ?audience=<session id>: Presenter View's audience window, opened by the
 // presenter's page (src/browser/show-windows.ts); it shows the show only
