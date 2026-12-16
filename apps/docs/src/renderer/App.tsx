@@ -200,6 +200,7 @@ import {
   asianCharCount,
   countWords,
   documentTextForWordCount,
+  documentWordCount,
   nonAsianWordCount,
   selectedWordCount,
 } from './word-count'
@@ -694,9 +695,7 @@ function hashStr(str: string): number {
 
 const EMPTY_BLOCKS: Block[] = []
 
-// O(doc) derivations cached by PM doc reference: caret moves and unrelated
-// state updates reuse the last result instead of re-walking the whole document
-const wordCountOfDoc = cachedByDoc((d) => countWords(documentTextForWordCount(d)))
+// Caret moves and unrelated state updates share this revision list.
 const revisionsOfDoc = cachedByDoc((d) => collectRevisions(d))
 
 /** Clean pasted Word/web HTML: mso conditional comments, <o:p>, and unwrapping <li><p>x</p></li>;
@@ -6891,9 +6890,8 @@ export function App({
     }
   }, [editor, sections, mirrorMargins, delSectBreaks, docVersion])
 
-  // status-bar word count: the whole text is re-walked per doc, so pace it
-  // (Word refreshes its count on idle too). A trailing throttle, not a
-  // debounce: the streamed tail of a phased open would keep resetting one
+  // Word count and review ranges share the status refresh. A trailing throttle
+  // still delivers updates when typing or phased opening continues.
   const [wordCount, setWordCount] = useState(0)
   // Word's "selected/total" pair; 0 means no selection, so the bar falls back
   // to the plain total. Cheap enough (a text range, not a document walk) to
@@ -6971,7 +6969,7 @@ export function App({
     let timer = 0
     const refresh = () => {
       timer = 0
-      setWordCount(wordCountOfDoc(editor.state.doc))
+      setWordCount(documentWordCount(editor.state.doc))
       setRevisionRanges(doc ? revisionsOfDoc(editor.state.doc) : [])
       setSelectionWordCount(selectedWordCount(editor.state.doc, editor.state.selection))
     }

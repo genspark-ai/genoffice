@@ -231,8 +231,27 @@ function rejectedTextStyleAttrs(
   return next
 }
 
-/** contiguous revision ranges in document order (adjacent same-kind ranges merged) */
+const blockRevisionRanges = new WeakMap<PmNode, RevisionRange[]>()
+
+/** Contiguous revision ranges in document order, with adjacent runs merged. */
 export function collectRevisions(doc: PmNode): RevisionRange[] {
+  if (doc.inlineContent) return scanRevisionRanges(doc)
+  const out: RevisionRange[] = []
+  doc.forEach((block, offset) => {
+    // Block and table suppression cannot cross a top-level block boundary.
+    // Rebase unchanged blocks so edits before them preserve review positions.
+    let ranges = blockRevisionRanges.get(block)
+    if (!ranges) {
+      ranges = scanRevisionRanges(doc.copy(Fragment.from(block)))
+      blockRevisionRanges.set(block, ranges)
+    }
+    for (const range of ranges)
+      out.push({ ...range, from: range.from + offset, to: range.to + offset })
+  })
+  return out
+}
+
+function scanRevisionRanges(doc: PmNode): RevisionRange[] {
   const out: RevisionRange[] = []
 
   // Table row / cell revisions (trPr w:ins/w:del, tcPr w:cellIns/w:cellDel).
