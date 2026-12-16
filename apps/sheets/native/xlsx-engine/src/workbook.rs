@@ -4,29 +4,40 @@
 
 use super::*;
 
+/// What `xl/workbook.xml` declares about the workbook as a whole.
+pub(crate) struct WorkbookDeclarations {
+    pub sheets: Vec<SheetDeclaration>,
+    pub protection: Option<WorkbookProtectionInfo>,
+    /// workbookView/@activeTab; 0 when absent.
+    pub active_tab: usize,
+    /// workbookPr/@date1904.
+    pub date_1904: bool,
+    /// calcPr/@fullCalcOnLoad: the cached formula values must not be trusted.
+    pub full_calc_on_load: bool,
+}
+
 pub(crate) fn read_sheet_declarations(
     archive: &mut ZipArchive<File>,
-) -> Result<
-    (
-        Vec<SheetDeclaration>,
-        Option<WorkbookProtectionInfo>,
-        usize,
-        bool,
-    ),
-    SidecarError,
-> {
+) -> Result<WorkbookDeclarations, SidecarError> {
     let xml = read_zip_string(archive, "xl/workbook.xml")?;
     let mut reader = Reader::from_str(&xml);
     let mut sheets = Vec::new();
     let mut protection = None;
     let mut active_tab = 0usize;
     let mut date_1904 = false;
+    let mut full_calc_on_load = false;
     loop {
         match reader.read_event()? {
             Event::Start(element) | Event::Empty(element)
                 if element.local_name().as_ref() == "workbookPr" =>
             {
                 date_1904 = attribute_value(&reader, &element, "date1904")?
+                    .is_some_and(|value| value == "1" || value == "true");
+            }
+            Event::Start(element) | Event::Empty(element)
+                if element.local_name().as_ref() == "calcPr" =>
+            {
+                full_calc_on_load = attribute_value(&reader, &element, "fullCalcOnLoad")?
                     .is_some_and(|value| value == "1" || value == "true");
             }
             Event::Start(element) | Event::Empty(element)
@@ -75,7 +86,13 @@ pub(crate) fn read_sheet_declarations(
             _ => {}
         }
     }
-    Ok((sheets, protection, active_tab, date_1904))
+    Ok(WorkbookDeclarations {
+        sheets,
+        protection,
+        active_tab,
+        date_1904,
+        full_calc_on_load,
+    })
 }
 
 pub(crate) fn read_workbook_relationships(

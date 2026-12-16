@@ -894,6 +894,9 @@ export const workbookFileSchema = z
       .optional(),
     /// workbookPr/@date1904: serial dates count from 1904-01-01.
     date1904: z.boolean().optional(),
+    /// calcPr/@fullCalcOnLoad: the file's cached formula values may be stale
+    /// (this app's own saves set it), so every formula recalculates on open.
+    fullCalcOnLoad: z.boolean().optional(),
     /// System short-date pattern the sidecar applied to builtin numFmtIds 14/22.
     shortDateFormat: z.string().optional(),
   })

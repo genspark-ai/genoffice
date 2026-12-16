@@ -2381,6 +2381,33 @@ fn parses_workbook_pr_date1904() {
 }
 
 #[test]
+fn parses_calc_pr_full_calc_on_load() {
+    let sheet_xml = r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData/></worksheet>"#;
+    let rels = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#;
+    let workbook = |calc_pr: &str| {
+        format!(
+            r#"<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets>{calc_pr}</workbook>"#
+        )
+    };
+    for (calc_pr, expected) in [
+        (r#"<calcPr calcId="191029" fullCalcOnLoad="1"/>"#, true),
+        (r#"<calcPr fullCalcOnLoad="true"/>"#, true),
+        (r#"<calcPr calcId="191029"/>"#, false),
+        ("", false),
+    ] {
+        let xml = workbook(calc_pr);
+        let (_dir, path) = open_fixture(&[
+            ("xl/workbook.xml", xml.as_str()),
+            ("xl/_rels/workbook.xml.rels", rels),
+            ("xl/worksheets/sheet1.xml", sheet_xml),
+        ]);
+        let mut sessions = WorkbookSessions::new();
+        let metadata = sessions.open(&path).unwrap();
+        assert_eq!(metadata.full_calc_on_load, expected, "{calc_pr}");
+    }
+}
+
+#[test]
 fn parses_workbook_view_active_tab() {
     let sheet_xml = r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData/></worksheet>"#;
     let (_dir, path) = open_fixture(&[

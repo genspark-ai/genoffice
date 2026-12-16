@@ -40,7 +40,9 @@ pub unsafe extern "C" fn sidecar_free(ptr: *mut u8, len: usize) {
 pub unsafe extern "C" fn sidecar_handle(ptr: *const u8, len: usize) -> usize {
     let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
     let line = String::from_utf8_lossy(bytes);
-    let response = ENGINE.with(|engine| engine.borrow_mut().handle_line(&line)).unwrap_or_default();
+    let response = ENGINE
+        .with(|engine| engine.borrow_mut().handle_line(&line))
+        .unwrap_or_default();
     RESPONSE.with(|out| {
         let mut out = out.borrow_mut();
         *out = response.into_bytes();

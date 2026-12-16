@@ -24,13 +24,13 @@ import {
   FORMULA_STREAM_HOLD_MS,
   installFormulaStreamHold,
   noteFormulaStreamChunk,
-  requestFullRecalcAfterStream,
+  requestRecalcAfterStream,
 } from '../src/renderer/formula-stream-hold'
 
 const START_MUTATION = 'formula.mutation.set-formula-calculation-start'
 
-describe('requestFullRecalcAfterStream', () => {
-  it('recomputes dependents left stale by earlier cycles in one forced pass', async () => {
+describe('requestRecalcAfterStream', () => {
+  it('recomputes everything in one forced pass for a file that asks for it', async () => {
     const univer = new Univer({ logLevel: LogLevel.ERROR, locale: LocaleType.EN_US, locales: {} })
     univer.registerPlugin(UniverFormulaEnginePlugin)
     univer.registerPlugin(UniverSheetsPlugin)
@@ -101,7 +101,7 @@ describe('requestFullRecalcAfterStream', () => {
     expect(dash.getCellRaw(0, 1)?.v).toBe(0)
 
     noteFormulaStreamChunk()
-    requestFullRecalcAfterStream()
+    requestRecalcAfterStream(true)
     await settle()
     expect(forcedStarts.at(-1)).toBe(true)
     expect(dash.getCellRaw(0, 0)?.v).toBe('park')

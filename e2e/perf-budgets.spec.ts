@@ -405,74 +405,86 @@ const lastGIs = (rows: number, value: number) =>
      return !!cell && Math.abs(Number(cell.v) - ${value}) < 1e-3`,
   ) as ReadyCheck
 
-test('a workbook of 42,000 formulas opens and recalculates in Excel', async () => {
-  test.setTimeout(300_000)
-  // 49,000 stored cells: just under the size Excel loads whole and calculates
-  // in the page (FORMULA_MODE_MAX_CELLS); bigger books stream their cells
-  const rows = 7_000
-  const file = fixtureFile('formulas.xlsx', await formulaXlsx(rows))
-  const launched = await launchShell({
-    openFile: file,
-    initScript: PROBE,
-    env: { GENOFFICE_DEBUG_HOOKS: '1' },
-  })
-  try {
-    const { page } = launched
-    // open: the workbook's values are in
-    const opened = await measure(page, lastGIs(rows, lastAverage(rows)), 240_000)
-    record('xlsx-formulas-open', opened)
-    // formulas calculate in a worker: the page settles while they run
-    expectWithin(opened, { readyMs: 15_000, quietMs: 20_000, maxFreezeMs: 2_000 })
+// Plain arithmetic (=E2+1) recalculates on open: Sheets recomputes those
+// formulas rather than trust their cached values. Function formulas keep their
+// cached values, as in Excel, so that workbook's engine has nothing to do
+// until the edit.
+for (const variant of [
+  { name: 'formulas', title: 'formulas', functions: false, editMs: 60_000 },
+  { name: 'functions', title: 'function formulas', functions: true, editMs: 30_000 },
+]) {
+  test(`a workbook of 42,000 ${variant.title} opens and recalculates in Excel`, async () => {
+    test.setTimeout(300_000)
+    // 49,000 stored cells: just under the size Excel loads whole and calculates
+    // in the page (FORMULA_MODE_MAX_CELLS); bigger books stream their cells
+    const rows = 7_000
+    const file = fixtureFile(
+      `${variant.name}.xlsx`,
+      await formulaXlsx(rows, { functions: variant.functions }),
+    )
+    const launched = await launchShell({
+      openFile: file,
+      initScript: PROBE,
+      env: { GENOFFICE_DEBUG_HOOKS: '1' },
+    })
+    try {
+      const { page } = launched
+      // open: the workbook's values are in
+      const opened = await measure(page, lastGIs(rows, lastAverage(rows)), 240_000)
+      record(`xlsx-${variant.name}-open`, opened)
+      // formulas calculate in a worker: the page settles while they run
+      expectWithin(opened, { readyMs: 15_000, quietMs: 20_000, maxFreezeMs: 2_000 })
 
-    // an edit at the top recalculates every running average (the last one moves by 1)
-    const { from, at } = await page.evaluate(() => {
-      const w = window as unknown as {
-        __perf: { longTasks: unknown[] }
-        __genofficeDebug: {
-          univerAPI: {
-            getActiveWorkbook(): {
-              getActiveSheet(): { getRange(a1: string): { setValue(v: number): void } }
+      // an edit at the top recalculates every running average (the last one moves by 1)
+      const { from, at } = await page.evaluate(() => {
+        const w = window as unknown as {
+          __perf: { longTasks: unknown[] }
+          __genofficeDebug: {
+            univerAPI: {
+              getActiveWorkbook(): {
+                getActiveSheet(): { getRange(a1: string): { setValue(v: number): void } }
+              }
             }
           }
         }
+        const from = w.__perf.longTasks.length
+        const at = performance.now()
+        w.__genofficeDebug.univerAPI
+          .getActiveWorkbook()
+          .getActiveSheet()
+          .getRange('A1')
+          .setValue(7001)
+        return { from, at }
+      })
+      const edited = await measure(page, lastGIs(rows, lastAverage(rows, 7001)), 120_000)
+      const maxFreezeMs = await page.evaluate(
+        (from) =>
+          (window as unknown as { __perf: { longTasks: [number, number][] } }).__perf.longTasks
+            .slice(from)
+            .reduce((max, [, duration]) => Math.max(max, duration), 0),
+        from,
+      )
+      const recalc = {
+        readyMs: Math.round(edited.readyMs - at),
+        quietMs: Math.round(edited.quietMs - at),
+        maxFreezeMs: Math.round(maxFreezeMs),
+        longTasks: edited.longTasks,
       }
-      const from = w.__perf.longTasks.length
-      const at = performance.now()
-      w.__genofficeDebug.univerAPI
-        .getActiveWorkbook()
-        .getActiveSheet()
-        .getRange('A1')
-        .setValue(7001)
-      return { from, at }
-    })
-    const edited = await measure(page, lastGIs(rows, lastAverage(rows, 7001)), 120_000)
-    const maxFreezeMs = await page.evaluate(
-      (from) =>
-        (window as unknown as { __perf: { longTasks: [number, number][] } }).__perf.longTasks
-          .slice(from)
-          .reduce((max, [, duration]) => Math.max(max, duration), 0),
-      from,
-    )
-    const recalc = {
-      readyMs: Math.round(edited.readyMs - at),
-      quietMs: Math.round(edited.quietMs - at),
-      maxFreezeMs: Math.round(maxFreezeMs),
-      longTasks: edited.longTasks,
-    }
-    record('xlsx-formulas-edit', recalc)
-    // the worker may still be on the workbook's first calculation here
-    expect.soft(recalc.readyMs, 'edit readyMs').toBeLessThanOrEqual(60_000 * SCALE)
-    expect.soft(recalc.maxFreezeMs, 'edit maxFreezeMs').toBeLessThanOrEqual(1_000 * SCALE)
+      record(`xlsx-${variant.name}-edit`, recalc)
+      // with plain arithmetic, the worker may still be on its first calculation here
+      expect.soft(recalc.readyMs, 'edit readyMs').toBeLessThanOrEqual(variant.editMs * SCALE)
+      expect.soft(recalc.maxFreezeMs, 'edit maxFreezeMs').toBeLessThanOrEqual(1_000 * SCALE)
 
-    const saved = await measureSave(page, file, 120_000)
-    recordSave('xlsx-formulas-save', saved)
-    // measured 0.9 s, longest freeze 0.4 s
-    expect.soft(saved.saveMs, 'save saveMs').toBeLessThanOrEqual(5_000 * SCALE)
-    expect.soft(saved.maxFreezeMs, 'save maxFreezeMs').toBeLessThanOrEqual(2_000 * SCALE)
-  } finally {
-    await closeAndSaveVideo(launched)
-  }
-})
+      const saved = await measureSave(page, file, 120_000)
+      recordSave(`xlsx-${variant.name}-save`, saved)
+      // measured 0.9 s, longest freeze 0.4 s
+      expect.soft(saved.saveMs, 'save saveMs').toBeLessThanOrEqual(5_000 * SCALE)
+      expect.soft(saved.maxFreezeMs, 'save maxFreezeMs').toBeLessThanOrEqual(2_000 * SCALE)
+    } finally {
+      await closeAndSaveVideo(launched)
+    }
+  })
+}
 
 for (const [app, selector, budget] of [
   ['docs', '.ProseMirror', 8_000],

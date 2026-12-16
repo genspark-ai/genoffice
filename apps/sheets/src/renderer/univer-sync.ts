@@ -200,7 +200,7 @@ import {
   richRunFamilies,
   untilCellFontsLoaded,
 } from './cell-font-fallback'
-import { noteFormulaStreamChunk, requestFullRecalcAfterStream } from './formula-stream-hold'
+import { noteFormulaStreamChunk, requestRecalcAfterStream } from './formula-stream-hold'
 import { SharedFormulaLookup, indexedFormulas } from './shared-formula-index'
 import { threadStore } from './threaded-comments'
 
@@ -6698,7 +6698,9 @@ async function preloadEntireWorkbookInner(
       state.closure.pinned.clear()
       state.recalc.overlay.clear()
       state.recalc.incompleteRuns.clear()
-      if (!isManualCalculation(runtime)) requestFullRecalcAfterStream()
+      if (!isManualCalculation(runtime)) {
+        requestRecalcAfterStream(state.file.fullCalcOnLoad === true)
+      }
     }
     setMessage(t('appFullyLoaded'))
   }

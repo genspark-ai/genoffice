@@ -226,7 +226,10 @@ const col = (i: number) => String.fromCharCode(65 + i)
  * (SUM(F$1:Fr)/r), so a change at the top recalculates every G. Each formula
  * stores its value, as Excel writes them.
  */
-export async function formulaXlsx(rows: number): Promise<Buffer> {
+export async function formulaXlsx(
+  rows: number,
+  options: { functions?: boolean } = {},
+): Promise<Buffer> {
   const zip = new JSZip()
   const date = new Date('2020-01-01T00:00:00Z')
   const add = (name: string, xml: string) =>
@@ -263,7 +266,10 @@ export async function formulaXlsx(rows: number): Promise<Buffer> {
   for (let r = 1; r <= rows; r++) {
     const cells = [`<c r="A${r}"><v>${r}</v></c>`]
     for (let c = 1; c <= 5; c++) {
-      cells.push(`<c r="${col(c)}${r}"><f>${col(c - 1)}${r}+1</f><v>${r + c}</v></c>`)
+      // ROUND(x+1,0) is the same number, but a function: Sheets keeps the
+      // cached value of a function formula and recomputes plain arithmetic
+      const formula = options.functions ? `ROUND(${col(c - 1)}${r}+1,0)` : `${col(c - 1)}${r}+1`
+      cells.push(`<c r="${col(c)}${r}"><f>${formula}</f><v>${r + c}</v></c>`)
     }
     runningSum += r + 5
     cells.push(`<c r="G${r}"><f>SUM(F$1:F${r})/${r}</f><v>${runningSum / r}</v></c>`)

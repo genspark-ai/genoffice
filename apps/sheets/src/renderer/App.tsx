@@ -1671,8 +1671,12 @@ export function App({
     installNumberAsTextAlertSeverity()
     installForceStringMarkGate(runtime.univer.__getInjector().get(SheetInterceptorService))
     // Hold the formula engine's per-chunk recalculation while file data streams
-    // in; one merged cycle follows once the chunks stop.
-    installFormulaStreamHold(runtime)
+    // in; one merged cycle follows once the chunks stop. A formula-mode
+    // workbook's own cells carry their cached values while it loads.
+    installFormulaStreamHold(runtime, () => {
+      const state = lazyWorkbookRef.current
+      return state !== null && state.formulaMode && !state.flags.preloadComplete
+    })
     // The window always starts blank now; still consume the one-shot
     // new-blank flag so it doesn't leak into the next workbook open.
     void window.desktopApi?.consumeNewBlankWorkbook?.()
