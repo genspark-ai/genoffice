@@ -18,6 +18,7 @@ import {
 import type { ModelLayoutEnvironment } from '../model-layout-environment'
 import { PRINT_CANVAS_PARKED, PRINT_CANVAS_RESUMED } from '../print-capture'
 import {
+  sameLayoutValue,
   sameLocalFlowInputs,
   type LocalFlowInputs,
   type ModelLayoutSeed,
@@ -47,6 +48,7 @@ import { changesOnlyTableGeometry } from './viewport-editing'
 import { installViewportPointerSelection } from './viewport-pointer-selection'
 import { copyViewportTableHeader, type ViewportTableHeaderCopy } from './viewport-table-header'
 import type { LayoutBox } from './viewport-fragments'
+import type { ViewportContent } from './viewport-layout'
 import { afterInitialViewportPaint } from './viewport-first-paint'
 import { projectEditorDecorations } from './viewport-decorations'
 import { clearMarginAnnotations, readMarginDrafts, type MarginDrafts } from './margin-annotations'
@@ -74,6 +76,7 @@ type Layout = Awaited<ReturnType<typeof paginateModelDocument>> &
 type Publication = {
   partial: boolean
   atomicGrid?: boolean
+  fontEpoch: number
   layout: Layout
   pages: ModelViewportPage[]
   lineNumbers?: ReturnType<typeof modelViewportLineNumbers>
@@ -105,6 +108,14 @@ type PageMount = {
   stories: HTMLElement
   surface: ViewportSurface
   publication: number
+  shown?: {
+    revision: number
+    publication: number
+    state: EditorState
+    body: ModelViewportBody
+    content: ViewportContent
+    staged: boolean
+  }
   clip?: Pick<ModelViewportPage, 'top' | 'left' | 'width' | 'height'>
   repeat?: {
     layer: HTMLElement
@@ -370,6 +381,16 @@ export function startModelViewport(
   let idlePreparation: number | undefined
   const failedPreparation = new WeakMap<Publication, Set<number>>()
   let result: Publication | undefined
+  // Retain the visible packets from the last accepted grid so an exact history
+  // restore can paint while the isolated renderer confirms its pagination.
+  let previousGridPaint:
+    | {
+        document: EditorState['doc']
+        settings: ModelPageSettings
+        fontEpoch: number
+        pages: { index: number; page: ModelViewportPage; body: ModelViewportBody }[]
+      }
+    | undefined
   let printedPaper:
     | {
         layout: { document: EditorState['doc']; geometry: TocGeometry; fills?: ModelRowFills }
@@ -671,21 +692,31 @@ export function startModelViewport(
     page: ModelViewportPage,
     index: number,
     body: ModelViewportBody,
+    staged = false,
   ) {
     mount.body.hidden = false
     if (mount.repeat) mount.repeat.layer.hidden = false
     const { clip } = body
+    const state = remote ? owner.read().state : undefined
+    const shown = mount.shown
+    // A completed layout can confirm the exact packet already painted for this revision.
+    const confirmed =
+      shown?.staged &&
+      shown.state === state &&
+      shown.revision === revision &&
+      sameLayoutValue(shown.body, body)
+    const content = confirmed ? shown.content : { ...body.content, clip }
     clipPage(mount.body, page, clip)
-    const status = mount.surface.publish({
-      revision,
-      publication,
-      sequence: ++sequence,
-      content: { ...body.content, clip },
-    })
+    const status = mount.surface.publish({ revision, publication, sequence: ++sequence, content })
     if (status === 'needs-range')
       throw new Error(`Page ${index + 1} cannot map its content to the document`)
+    mount.shown =
+      state && status === 'applied'
+        ? { revision, publication, state, body, content, staged }
+        : undefined
     if (status === 'applied') mount.clip = clip
     else mount.clip = undefined
+    if (confirmed && status === 'applied' && !mount.repeat?.surface) return
     if (body.repeatedHeader) {
       if (!mount.repeat) {
         const layer = host.ownerDocument.createElement('div')
@@ -1063,6 +1094,52 @@ export function startModelViewport(
       }
   }
 
+  function publishGridPaint(
+    previous: Publication,
+    prepared: NonNullable<WireLayout['preparedPages']>,
+  ) {
+    if (disposed || painting || foregroundOutputs || canvasParked() || result !== previous) return
+    const { visible } = viewportWindow(previous)
+    if (visible.size !== prepared.length) return
+    const pages = prepared.map(({ index, body }) => ({
+      body,
+      index,
+      mount: mounts.get(index),
+      page: previous.pages[index],
+    }))
+    if (
+      pages.some(
+        ({ index, mount }) =>
+          !visible.has(index) ||
+          !mount ||
+          mount.publication !== publication ||
+          mount.root.inert ||
+          mount.surface.view?.composing,
+      )
+    )
+      return
+    for (const { body, index, mount, page } of pages) publishBody(mount!, page, index, body, true)
+  }
+
+  function rememberGridPaint(grid?: TableGridEdit) {
+    const source = result
+    if (
+      !grid ||
+      !source ||
+      !completedOutputLayout(source, grid.previous) ||
+      source.fontEpoch !== fontEpoch ||
+      fonts.status !== 'loaded'
+    )
+      return
+    const pages: NonNullable<typeof previousGridPaint>['pages'] = []
+    for (const index of viewportWindow(source).visible) {
+      const shown = mounts.get(index)?.shown
+      if (!shown || shown.publication !== publication || shown.revision !== revision) return
+      pages.push({ index, page: source.pages[index], body: shown.body })
+    }
+    return { document: source.layout.document, settings: source.settings, fontEpoch, pages }
+  }
+
   function refresh(accepted?: readonly Transaction[]) {
     const snapshot = owner.read()
     const commit = accepted?.some(
@@ -1070,11 +1147,26 @@ export function startModelViewport(
     )
     const isolatedCommit = remote && commit
     const grid = accepted && commit ? tableGridEdit(accepted) : undefined
+    const previous = result
+    const restored = grid && revision !== snapshot.revision ? previousGridPaint : undefined
+    if (revision !== snapshot.revision)
+      previousGridPaint = isolatedCommit ? rememberGridPaint(grid) : undefined
     // Send the accepted model to the isolated renderer before reconciling the
     // local DOM so the two renderers can work on the same revision concurrently.
     if (isolatedCommit) refreshLayout(snapshot, commit, grid)
     reconcileSurfaces(snapshot, accepted)
     if (!isolatedCommit) refreshLayout(snapshot, commit, grid)
+    else if (
+      grid &&
+      previous &&
+      restored &&
+      fonts.status === 'loaded' &&
+      restored.fontEpoch === fontEpoch &&
+      restored.settings === options.settings() &&
+      restored.document.eq(snapshot.state.doc) &&
+      restored.pages.every(({ index, page }) => sameLayoutValue(previous.pages[index], page))
+    )
+      publishGridPaint(previous, restored.pages)
   }
 
   function refreshLayout(
@@ -1131,6 +1223,7 @@ export function startModelViewport(
         const published: Publication = {
           partial,
           atomicGrid: !!grid,
+          fontEpoch: measuredFonts,
           layout,
           pages,
           lineNumbers: modelViewportLineNumbers(layout, pages, settings, options.mirrorMargins),
@@ -1205,29 +1298,8 @@ export function startModelViewport(
           grid,
           result && visiblePages,
           (prepared) => {
-            const previous = result
-            if (!previous || !grid || signal.aborted || disposed || painting || canvasParked())
-              return
-            const { visible } = viewportWindow(previous)
-            if (visible.size !== prepared.length) return
-            const pages = prepared.map(({ index, body }) => ({
-              body,
-              index,
-              mount: mounts.get(index),
-              page: previous.pages[index],
-            }))
-            if (
-              pages.some(
-                ({ index, mount }) =>
-                  !visible.has(index) ||
-                  !mount ||
-                  mount.publication !== publication ||
-                  mount.root.inert ||
-                  mount.surface.view?.composing,
-              )
-            )
-              return
-            for (const { body, index, mount, page } of pages) publishBody(mount!, page, index, body)
+            if (signal.aborted || !result || !grid) return
+            publishGridPaint(result, prepared)
           },
         )
         return

@@ -267,7 +267,8 @@ test('column resize paints the same visible rows before and after full paginatio
     await page.evaluate(() => {
       type Reply = import('../apps/docs/src/renderer/model-layout-protocol').LayoutResponse
       const received: Reply[] = []
-      Object.assign(window, { gridPaintReplies: received })
+      const completedLayout: { hold: boolean; resume?: () => void } = { hold: false }
+      Object.assign(window, { gridPaintReplies: received, completedLayout })
       const post = MessagePort.prototype.postMessage
       const watched = new WeakSet<MessagePort>()
       MessagePort.prototype.postMessage = function (
@@ -283,6 +284,10 @@ test('column resize paints the same visible rows before and after full paginatio
               (event.data.type === 'layout' && !event.data.partial)
             )
               received.push(event.data)
+            if (completedLayout.hold && event.data.type === 'layout' && !event.data.partial) {
+              completedLayout.resume = () => listener.call(this, event)
+              return
+            }
             return listener.call(this, event)
           }
         }
@@ -322,10 +327,24 @@ test('column resize paints the same visible rows before and after full paginatio
       await expect(page.locator('body')).toBeFocused()
       await page.keyboard.press(key)
     }
+    await page.evaluate(() => {
+      const gate = (window as unknown as { completedLayout: { hold: boolean } }).completedLayout
+      gate.hold = true
+    })
     await runParkedShortcut('ControlOrMeta+z')
+    await page.waitForFunction(
+      () => (window as unknown as { completedLayout: { resume?: unknown } }).completedLayout.resume,
+    )
     await expect
       .poll(async () => Math.abs(((await hit())?.width ?? 0) - target.width))
       .toBeLessThan(0.5)
+    await page.evaluate(() => {
+      const gate = (
+        window as unknown as { completedLayout: { hold: boolean; resume?: () => void } }
+      ).completedLayout
+      gate.hold = false
+      gate.resume?.()
+    })
     await runParkedShortcut('ControlOrMeta+Shift+z')
     await expect
       .poll(async () => Math.abs(((await hit())?.width ?? 0) - resizedWidth))

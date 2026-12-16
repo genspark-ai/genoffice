@@ -1389,8 +1389,7 @@ export function createViewportSurface(
       current?.source === source.state &&
       current.stamp.revision === packet.revision &&
       view?.editable === (options.editable?.(source.state) ?? true) &&
-      !content.model &&
-      samePlacements(current.content, content)
+      (current.content === content || (!content.model && samePlacements(current.content, content)))
     ) {
       current.stamp = stamp
       options.onPublished?.(packet)
