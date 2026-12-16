@@ -83,9 +83,14 @@ describe('boardToVisio', () => {
     // hidden line jumps are not drawn on the page either
     const hidden = { ...source, lineJumps: { ...source.lineJumps, hidden: true } }
     const page = await writeVsdx(boardToVisio(hidden).pages, { title: source.title })
-    expect(
-      visioToBoard(await readVsdx(page), { title: source.title }).board.lineJumps,
-    ).toBeUndefined()
+    const shown = visioToBoard(await readVsdx(page), { title: source.title }).board
+    expect(shown.lineJumps).toBeUndefined()
+    // and neither are a line's own: the app draws none of them while the board hides jumps
+    expect(shown.shapes.filter((shape) => shape.type === 'arrow').map((a) => a.jump)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ])
   })
 
   it('keeps the angle an object stands at', async () => {

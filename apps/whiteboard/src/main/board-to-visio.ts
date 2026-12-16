@@ -321,6 +321,7 @@ function shapeFor(shape: Exclude<Shape, { points: unknown }>, skipped: () => voi
 function connectorFor(
   shape: Extract<Shape, { points: unknown }>,
   byId: ReadonlyMap<string, Shape>,
+  jumpsHidden = false,
 ): VsdxDrawConnector | undefined {
   const points = shape.points.map((point) => ({ x: shape.x + point.x, y: shape.y + point.y }))
   if (points.length < 2) return
@@ -361,7 +362,8 @@ function connectorFor(
     to: end(arrow.to),
     routing:
       arrow.route === 'elbow' ? 'rightAngle' : arrow.route === 'curved' ? 'curved' : 'straight',
-    ...(arrow.jump ? { jump: arrow.jump } : {}),
+    // a line's own jumps are hidden with the board's, as the app draws none of them then
+    ...(arrow.jump && !jumpsHidden ? { jump: arrow.jump } : {}),
     beginArrow: arrow.ends === 'both',
     endArrow: arrow.ends !== 'none',
     ...(arrow.head && arrow.ends === 'both' ? { beginHead: arrow.head } : {}),
@@ -384,7 +386,9 @@ export function boardToVisio(board: Board): BoardToVisio {
   const items = board.shapes.flatMap((shape): (VsdxDrawShape | VsdxDrawConnector)[] => {
     const placed = { ...shape, x: shape.x + dx, y: shape.y + dy } as Shape
     const item =
-      'points' in placed ? connectorFor(placed, byId) : shapeFor(placed, () => skippedPictures++)
+      'points' in placed
+        ? connectorFor(placed, byId, board.lineJumps?.hidden === true)
+        : shapeFor(placed, () => skippedPictures++)
     return item ? [item] : []
   })
   return {

@@ -83,7 +83,8 @@ const CELL = 256
  * line hops in its own style, or in the board's; which crossings it hops is the board's rule
  * (`on`), every line drawn below it when the board names no axis. A crossing the other line,
  * drawn above it, hops itself is not hopped twice; one too near an end or a turn of the line,
- * or too near the last one hopped, is crossed flat: there is no room for the hop. Lines are
+ * or too near the last one hopped, is crossed flat: there is no room for the hop. A curved
+ * line has no turns, only the chords it is drawn through, so its hops may span them. Lines are
  * found near each other through a grid of their bounds, so a board of many lines is not
  * compared line by line.
  */
@@ -118,6 +119,9 @@ export function lineJumps(shapes: readonly Shape[], board?: LineJumps): Map<stri
     const style = styles[at]
     if (!style) return
     const size = jumpSize(line.strokeWidth ?? 3)
+    const smooth = line.route === 'curved'
+    const last = runs[at][runs[at].length - 1]
+    const total = last ? last.from + last.length : 0
     const near = new Set<number>()
     for (const key of keys(line)) for (const index of cells.get(key) ?? []) near.add(index)
     const hits: number[] = []
@@ -140,7 +144,12 @@ export function lineJumps(shapes: readonly Shape[], board?: LineJumps): Map<stri
           // the other line, above this one, hops this crossing itself
           if (!above && styles[index] && hops(on, across, own, true)) continue
           const along = own.length * t
-          if (along < size + 1 || own.length - along < size + 1) continue
+          // a curve is drawn through many short chords: its hop has room anywhere clear of
+          // the line's ends, where a run of any other line has to hold the whole hop
+          const room = smooth
+            ? Math.min(own.from + along, total - own.from - along)
+            : Math.min(along, own.length - along)
+          if (room < size + 1) continue
           hits.push(own.from + along)
         }
     }
@@ -157,8 +166,10 @@ const tidy = (value: number) => Math.round(value * 100) / 100
 
 /**
  * The path of a line through `points` that hops at each of `jumps` (distances along it, in
- * order) in `style`. A hop rises above a run that lies across and to the left of one that
- * stands up, whichever way the line runs, so lines that cross the same way hop alike.
+ * order) in `style`. A hop runs straight from `size` before its crossing to `size` after it, so
+ * on a curve it may span several chords. It rises above a run that lies across and to the left
+ * of one that stands up, whichever way the line runs, so lines that cross the same way hop
+ * alike.
  */
 export function jumpedPath(
   points: readonly Point[],
@@ -166,35 +177,48 @@ export function jumpedPath(
   style: JumpStyle,
   size: number,
 ): string {
-  const out: string[] = [`M${tidy(points[0].x)} ${tidy(points[0].y)}`]
-  let from = 0
-  let next = 0
+  const runs: { a: Point; b: Point; from: number; length: number }[] = []
+  let total = 0
   for (let i = 0; i + 1 < points.length; i++) {
     const a = points[i]
     const b = points[i + 1]
     const length = Math.hypot(b.x - a.x, b.y - a.y)
     if (!length) continue
-    const u = { x: (b.x - a.x) / length, y: (b.y - a.y) / length }
+    runs.push({ a, b, from: total, length })
+    total += length
+  }
+  const pointAt = (along: number): Point => {
+    const run = runs.find((item) => along <= item.from + item.length) ?? runs[runs.length - 1]
+    const share = Math.min(1, Math.max(0, (along - run.from) / run.length))
+    return { x: run.a.x + (run.b.x - run.a.x) * share, y: run.a.y + (run.b.y - run.a.y) * share }
+  }
+  const xy = (point: Point) => `${tidy(point.x)} ${tidy(point.y)}`
+  const out: string[] = [`M${xy(points[0])}`]
+  let next = 0
+  for (const jump of jumps) {
+    if (!runs.length) break
+    const before = jump - size
+    const after = jump + size
+    // the corners the line passes before the hop; those inside it are hopped over
+    while (next < runs.length && runs[next].from + runs[next].length <= before)
+      out.push(`L${xy(runs[next++].b)}`)
+    const start = pointAt(before)
+    const end = pointAt(after)
+    while (next < runs.length && runs[next].from + runs[next].length <= after) next++
+    const span = Math.hypot(end.x - start.x, end.y - start.y) || 1
+    const u = { x: (end.x - start.x) / span, y: (end.y - start.y) / span }
     // the side a hop rises to: up across a level run, left of an upright one
     let n = { x: u.y, y: -u.x }
     if (Math.abs(u.x) >= Math.abs(u.y) ? n.y > 0 : n.x > 0) n = { x: -n.x, y: -n.y }
     const at = (along: number, lift = 0) =>
-      `${tidy(a.x + u.x * along + n.x * lift)} ${tidy(a.y + u.y * along + n.y * lift)}`
-    while (next < jumps.length && jumps[next] < from + length) {
-      const along = jumps[next] - from
-      const before = along - size
-      const after = along + size
-      out.push(`L${at(before)}`)
-      if (style === 'gap') out.push(`M${at(after)}`)
-      else if (style === 'square')
-        out.push(`L${at(before, size)}`, `L${at(after, size)}`, `L${at(after)}`)
-      else if (style === 'sharp') out.push(`L${at(along, size)}`, `L${at(after)}`)
-      // a half circle, drawn as the cubic whose handles reach 4/3 of its radius out
-      else out.push(`C${at(before, (size * 4) / 3)} ${at(after, (size * 4) / 3)} ${at(after)}`)
-      next++
-    }
-    out.push(`L${tidy(b.x)} ${tidy(b.y)}`)
-    from += length
+      xy({ x: start.x + u.x * along + n.x * lift, y: start.y + u.y * along + n.y * lift })
+    out.push(`L${xy(start)}`)
+    if (style === 'gap') out.push(`M${xy(end)}`)
+    else if (style === 'square') out.push(`L${at(0, size)}`, `L${at(span, size)}`, `L${xy(end)}`)
+    else if (style === 'sharp') out.push(`L${at(span / 2, size)}`, `L${xy(end)}`)
+    // a half circle, drawn as the cubic whose handles reach 4/3 of its radius out
+    else out.push(`C${at(0, (size * 4) / 3)} ${at(span, (size * 4) / 3)} ${xy(end)}`)
   }
+  while (next < runs.length) out.push(`L${xy(runs[next++].b)}`)
   return out.join(' ')
 }

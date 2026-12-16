@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { blankBoard } from '../apps/whiteboard/src/shared/board'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 
-test('line jumps are set once for the board, a line can keep out of them, and the header hides them', async () => {
+test('line jumps are set once for the board, a line can keep out of them, and the bar hides them', async () => {
   test.setTimeout(120_000)
   const dir = await mkdtemp(join(tmpdir(), 'genoffice-whiteboard-jumps-'))
   const source = join(dir, 'jumps.whiteboard')
@@ -42,15 +42,13 @@ test('line jumps are set once for the board, a line can keep out of them, and th
   try {
     const board = await waitForPageWithUrl(launched.app, '://whiteboard/')
     const hops = board.locator('[data-shape] path')
-    const toggle = board.locator('.header-actions button[aria-label="Show line jumps"]')
+    const toggle = board.locator('.view-tools button[aria-label="Show line jumps"]')
     // a board without line jumps: every crossing is flat
     await expect(hops).toHaveCount(0)
     await expect(toggle).toHaveAttribute('aria-pressed', 'false')
 
     // set once for the board, every line hops the lines below it
-    await board
-      .locator('.header-actions button[aria-label="Grid, snapping and line jumps"]')
-      .click()
+    await board.locator('.view-tools button[aria-label="Grid, snapping and line jumps"]').click()
     const prefs = board.locator('.popup-preferences')
     await prefs.getByLabel(/^Line jumps/).selectOption('arc')
     await expect(hops).toHaveCount(2)
@@ -80,7 +78,7 @@ test('line jumps are set once for the board, a line can keep out of them, and th
     await expect(two.locator('path')).toHaveCount(0)
     await expect(hops).toHaveCount(1)
 
-    // the header hides them all and shows them again, keeping the style
+    // the bar's button hides them all and shows them again, keeping the style
     await toggle.click()
     await expect(hops).toHaveCount(0)
     await expect(toggle).toHaveAttribute('aria-pressed', 'false')

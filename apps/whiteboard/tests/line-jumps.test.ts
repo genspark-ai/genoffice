@@ -93,6 +93,37 @@ describe('line jumps', () => {
     expect(found.get('h')?.at).toEqual([200])
   })
 
+  it('hop on a curve of ordinary length, drawn across the short chords it is stored as', () => {
+    // a curve stored as 32 chords of about 11 px, too short each to hold a hop of their own
+    const bend = Array.from({ length: 33 }, (_, i) => {
+      const t = i / 32
+      return { x: 300 * t, y: 100 * (1 - t) * (1 - t) + 2 * (1 - t) * t * -50 + 100 * t * t }
+    })
+    const curve = line('curve', bend, { route: 'curved' })
+    const found = lineJumps([down('d', 170), curve], { style: 'arc' })
+    const hops = found.get('curve')
+    expect(hops?.at).toHaveLength(1)
+    // where it crosses the line at x = 170, a little past halfway
+    let along = 0
+    for (let i = 1; i < bend.length && bend[i - 1].x < 170; i++) {
+      const a = bend[i - 1]
+      const b = bend[i]
+      const share = Math.min(1, (170 - a.x) / (b.x - a.x))
+      along += Math.hypot(b.x - a.x, b.y - a.y) * share
+    }
+    expect(Math.abs(hops!.at[0] - along)).toBeLessThan(0.5)
+    // the hop spans the chords around the crossing: the path goes on from the hop's far end,
+    // never back over the chords it hopped
+    const size = jumpSize(2)
+    const path = jumpedPath(bend, hops!.at, 'gap', size)
+    const xs = [...path.matchAll(/[ML](-?[\d.]+) /g)].map((m) => Number(m[1]))
+    expect(xs).toEqual([...xs].sort((a, b) => a - b))
+    const gap = path.split(' M')[1].split(' ')
+    expect(Math.abs(Number(gap[0]) - (170 + size))).toBeLessThan(1)
+    // still clear of the curve's ends: a crossing that near one is crossed flat
+    expect(lineJumps([down('d', 3), curve], { style: 'arc' }).get('curve')).toBeUndefined()
+  })
+
   it('draw each style over the crossing, rising above a level run and left of an upright one', () => {
     const points = [
       { x: 0, y: 0 },
