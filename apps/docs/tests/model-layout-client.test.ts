@@ -169,9 +169,27 @@ it('keeps an authored grid edit independent of the unchanged tail on the layout 
   const paragraph = gridSchema.node('paragraph', null, gridSchema.text('Fixture paragraph'))
   const { port1, port2 } = new MessageChannel()
   const received: LayoutRequest[] = []
+  const box = { left: 0, top: 0, width: 100, height: 100 }
+  const pages = [
+    { index: 0, body: { clip: box, content: { canvas: box, blocks: [], decorations: [] } } },
+  ]
   port2.onmessage = ({ data }: MessageEvent<LayoutRequest>) => {
     received.push(data)
     if (data.type === 'solve') {
+      if (data.revision === 2) {
+        for (const [revision, basePublication] of [
+          [1, 1],
+          [2, 0],
+          [2, 1],
+        ]) {
+          port2.postMessage({
+            type: 'grid-paint',
+            revision,
+            basePublication,
+            pages,
+          } satisfies LayoutResponse)
+        }
+      }
       port2.postMessage({
         type: 'layout',
         revision: data.revision,
@@ -192,6 +210,8 @@ it('keeps an authored grid edit independent of the unchanged tail on the layout 
   )
   port2.postMessage({ type: 'ready' } satisfies LayoutResponse)
   try {
+    const published = vi.fn()
+    const painted = vi.fn()
     const render = (
       doc: typeof paragraph,
       revision: number,
@@ -203,8 +223,10 @@ it('keeps an authored grid edit independent of the unchanged tail on the layout 
         revision,
         false,
         new AbortController().signal,
-        vi.fn(),
+        published,
         grid,
+        [0],
+        painted,
       )
     const table = gridSchema.node('table', null, paragraph)
     const original = gridSchema.node('doc', null, [
@@ -217,6 +239,9 @@ it('keeps an authored grid edit independent of the unchanged tail on the layout 
     const indexedChild = vi.spyOn(original, 'child')
     await render(edited, 2, { previous: original, index: 0, pos: 0 })
     expect(indexedChild).not.toHaveBeenCalled()
+    expect(painted).toHaveBeenCalledExactlyOnceWith(pages)
+    expect(published).toHaveBeenCalledTimes(2)
+    expect(painted.mock.invocationCallOrder[0]).toBeLessThan(published.mock.invocationCallOrder[1])
     expect(
       received.filter((message) => message.type === 'append' && message.revision === 2),
     ).toEqual([{ type: 'append', revision: 2, blocks: [{ gridAttrs: { gridWidthsPx: [140] } }] }])

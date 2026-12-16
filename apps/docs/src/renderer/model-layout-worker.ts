@@ -1,16 +1,19 @@
 import type { Node as DocumentNode } from '@tiptap/pm/model'
 import { EditorState } from '@tiptap/pm/state'
+import { TableMap } from '@tiptap/pm/tables'
 import type { EditorProps } from '@tiptap/pm/view'
 import { AuthoredEditor } from './editor/authored-document'
 import {
   measureLayoutKeyboardBoundaries,
   type DocumentKeyboardBoundaries,
 } from './editor/document-keyboard-boundary'
+import { hasLineNumbering } from './editor/line-numbers'
 import { editorExtensions } from './editor/extensions'
 import { createModelMeasurePreparation } from './editor/model-measure-presentation'
 import { createModelMeasureWindow, reuseModelMeasureOffsets } from './editor/model-measure-window'
 import {
   modelViewportPages,
+  type ModelViewportBody,
   readModelViewportPage,
   readRetainedModelViewportPage,
 } from './editor/model-viewport-layout'
@@ -28,8 +31,13 @@ import {
 } from './model-layout-protocol'
 import type { ModelFlowSource } from './pagination-model'
 import { sameLayoutValue, sameRemeasurePlan, type ModelLayoutSeed } from './pagination-model-edit'
-import { paginateModelDocument, type ModelPageSettings } from './pagination-model-layout'
+import {
+  paginateModelDocument,
+  paginateTablePrefix,
+  type ModelPageSettings,
+} from './pagination-model-layout'
 import { selectRowFills } from './pagination-model-tail'
+import { hasRetainedTableTracks } from './pagination-table-tracks'
 import { MeasurementRecords } from './pagination-measurement-records'
 import type { BlockPlan } from './pagination-plan'
 import type { BlockMeta } from './pagination-types'
@@ -216,6 +224,7 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
     begin: Begin,
     items: SourceBlock[],
     gridBase?: (typeof completed)[number],
+    tablePrefix = false,
   ) {
     const environment = init!.environment,
       settings = gridBase?.settings ?? pageSettings(begin.settings)
@@ -227,8 +236,10 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
       const before = baseDoc.child(begin.from)
       const next = items[begin.from].node
       const tr = base.state.tr
-      for (const [key, value] of Object.entries(next.attrs))
-        if (!sameLayoutValue(before.attrs[key], value)) tr.setNodeAttribute(pos, key, value)
+      if (tablePrefix) tr.replaceWith(pos, pos + before.nodeSize, next)
+      else
+        for (const [key, value] of Object.entries(next.attrs))
+          if (!sameLayoutValue(before.attrs[key], value)) tr.setNodeAttribute(pos, key, value)
       const applied = base.state.applyTransaction(tr)
       if (
         applied.transactions[0] === tr &&
@@ -244,12 +255,12 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
             null,
             items.map((b) => b.node),
           ))
-    if (baseDoc) reuseModelMeasureOffsets(baseDoc, doc)
+    if (baseDoc && !tablePrefix) reuseModelMeasureOffsets(baseDoc, doc)
     function prepareRevision(): RevisionPresentation {
       if (base && baseDoc) {
-        const old = base.plans.get(baseDoc.child(begin.from))
+        const old = tablePrefix ? items[begin.from].plan : base.plans.get(baseDoc.child(begin.from))
         const node = doc.child(begin.from)
-        if (old) revisedGridPlans.set(node, { ...old, node })
+        if (old) revisedGridPlans.set(node, { ...old, node, pos: pos! })
         const state = editedState ?? EditorState.create({ doc, plugins: base.state.plugins })
         editor.view.updateState(state)
         return { ...base, state }
@@ -303,7 +314,7 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
           plans,
           balanced: environment.balanceDbcsSpacing === true,
           layoutOnlyImages: true,
-          previousDocument: baseDoc,
+          previousDocument: tablePrefix ? undefined : baseDoc,
           signal,
         }),
       }
@@ -486,6 +497,129 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
       completed.splice(hit, 1)
       completed.unshift({ ...entry, begin, items, publication })
       return
+    }
+    async function measureEditPrefix() {
+      if (
+        !gridBase?.natural ||
+        begin.gridPos === undefined ||
+        begin.basePublication !== gridBase.publication ||
+        !begin.visiblePages?.length ||
+        begin.hasVertical ||
+        document.fonts?.status === 'loading'
+      )
+        return
+      const gridPos = begin.gridPos
+      const { layout: previous, settings } = gridBase
+      const oldTable = gridBase.natural.flow.blocks.find(({ sourcePos }) => sourcePos === gridPos)
+      if (!oldTable || !hasRetainedTableTracks(oldTable)) return
+      const current = modelViewportPages(previous, settings, init!.fallback)
+      const lastPage = Math.max(...begin.visiblePages)
+      if (
+        begin.visiblePages.some((index) => {
+          const cut = previous.cuts[current[index]?.cutIndex]
+          return !cut || cut.blank || !!cut.regions || cut.floats.length > 0
+        })
+      )
+        return
+      const next = previous.cuts[current[lastPage].cutIndex + 1]
+      if (
+        next?.lead.block !== begin.from ||
+        next.lead.row === undefined ||
+        (settings.geoms[next.section]?.cols ?? 1) > 1 ||
+        settings.sections[next.section]?.settings.vAlign === 'bottom' ||
+        settings.sections[next.section]?.settings.vAlign === 'center' ||
+        hasLineNumbering(settings.sections)
+      )
+        return
+      const table = items[begin.from]
+      const rows = table.plan?.rowPlan
+      if (!rows || table.node.attrs.tblAutoFit !== 'fixed') return
+      const map = TableMap.get(table.node)
+      if (map.problems?.length) return
+      const crossesBoundary = (index: number) =>
+        map.map
+          .slice(index * map.width, (index + 1) * map.width)
+          .some((cell, col) => cell === map.map[(index - 1) * map.width + col])
+      // Keep the successor row and its following row intact. The last measured
+      // row supplies the closing border without becoming part of the visible cut.
+      let rowCount = next.lead.row + 3
+      while (rowCount < map.height && (crossesBoundary(rowCount) || rows[rowCount - 1]?.keepNext))
+        rowCount++
+      if (rowCount >= map.height) return
+      const size = table.node.content.content
+        .slice(0, rowCount)
+        .reduce((n, row) => n + row.nodeSize, 0)
+      const node = table.node.copy(table.node.content.cut(0, size))
+      const revised = items.slice()
+      revised[begin.from] = {
+        ...table,
+        node,
+        plan: table.plan && { ...table.plan, rowPlan: table.plan.rowPlan?.slice(0, rowCount) },
+      }
+      const range = createRevision(begin, revised, gridBase, true)
+      const source = range.sourceFor(signal)
+      try {
+        const layout = await paginateTablePrefix(
+          source,
+          range.settings,
+          gridBase.natural,
+          gridBase.layout,
+          { index: begin.from, pos: gridPos, measuredRows: rowCount },
+        )
+        if (!layout) return
+        const pages = modelViewportPages(layout, range.settings, init!.fallback)
+        const witness = layout.cuts[(pages[lastPage]?.cutIndex ?? layout.cuts.length) + 1]
+        if (witness?.lead.block !== begin.from || (witness.lead.row ?? rowCount) >= rowCount - 1)
+          return
+        const bodies = await Promise.all(
+          begin.visiblePages.map((index) =>
+            readRetainedModelViewportPage(source, layout, pages[index], init!.mirrorMargins),
+          ),
+        )
+        const end = gridPos + node.nodeSize
+        const fullEnd = gridPos + table.node.nodeSize
+        const authoredRange = (content: ModelViewportBody['content']) => ({
+          ...content,
+          blocks: content.blocks.map((block) =>
+            block.from === gridPos && block.to === end ? { ...block, to: fullEnd } : block,
+          ),
+          decorations: content.decorations.map((decoration) => ({
+            ...decoration,
+            to: decoration.from === gridPos && decoration.to === end ? fullEnd : decoration.to,
+            through: decoration.through === end ? fullEnd : decoration.through,
+          })),
+        })
+        const preparedPages: NonNullable<WireLayout['preparedPages']> = []
+        for (const [i, index] of begin.visiblePages.entries()) {
+          const body = bodies[i]
+          if ('unavailable' in body || !sameLayoutValue(current[index], pages[index])) return
+          preparedPages.push({
+            index,
+            body: {
+              ...body,
+              content: authoredRange(body.content),
+              repeatedHeader: body.repeatedHeader && {
+                ...body.repeatedHeader,
+                content: authoredRange(body.repeatedHeader.content),
+              },
+            },
+          })
+        }
+        send({
+          type: 'grid-paint',
+          revision: begin.revision,
+          basePublication: gridBase.publication,
+          pages: preparedPages,
+        })
+      } finally {
+        source.window.destroy()
+      }
+    }
+    try {
+      await measureEditPrefix()
+    } catch {
+      // A fresh pagination of the committed document can still complete.
+      signal.throwIfAborted()
     }
     const { settings, sourceFor, getPresentation } = createRevision(begin, items, gridBase)
     const source = sourceFor(signal)

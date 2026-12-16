@@ -24,6 +24,10 @@ interface TableMetrics {
 
 const metrics = new WeakMap<TableLineSample, TableMetrics>()
 
+export function hasRetainedTableTracks(block: BlockBox) {
+  return !!block.tableLines && metrics.has(block.tableLines)
+}
+
 const exactRowGrid = new WeakMap<Document, boolean>()
 
 /** The fill protocol writes heights in 1/64 CSS px. Treat the browser as

@@ -59,6 +59,7 @@ import {
   modelViewportLineNumbers,
   readModelViewportPage,
   readPreparedModelViewportPage,
+  type ModelViewportBody,
   type ModelViewportPage,
   type ModelViewportReadCache,
 } from './model-viewport-layout'
@@ -665,6 +666,92 @@ export function startModelViewport(
     void completeLayout()
   }
 
+  function publishBody(
+    mount: PageMount,
+    page: ModelViewportPage,
+    index: number,
+    body: ModelViewportBody,
+  ) {
+    mount.body.hidden = false
+    if (mount.repeat) mount.repeat.layer.hidden = false
+    const { clip } = body
+    clipPage(mount.body, page, clip)
+    const status = mount.surface.publish({
+      revision,
+      publication,
+      sequence: ++sequence,
+      content: { ...body.content, clip },
+    })
+    if (status === 'needs-range')
+      throw new Error(`Page ${index + 1} cannot map its content to the document`)
+    if (status === 'applied') mount.clip = clip
+    else mount.clip = undefined
+    if (body.repeatedHeader) {
+      if (!mount.repeat) {
+        const layer = host.ownerDocument.createElement('div')
+        layer.style.cssText = 'position:absolute;inset:0;pointer-events:none'
+        layer.inert = true
+        layer.setAttribute('aria-hidden', 'true')
+        mount.paper.append(layer)
+        mount.repeat = { layer }
+      }
+      const repeat = mount.repeat
+      const { content } = body.repeatedHeader
+      clipPage(repeat.layer, page, body.repeatedHeader.clip)
+      const first = content.blocks[0]
+      const view = mount.surface.view?.dom
+      const table = body.repeatedHeader.copyFromBody && mount.surface.nodeDOM(first.from)
+      const paper =
+        status === 'applied' && view && table && table.nodeType === 1
+          ? copyViewportTableHeader(
+              view,
+              table as Element,
+              content.canvas,
+              first.box,
+              body.repeatedHeader.geometry,
+            )
+          : undefined
+      repeat.copy?.replica.destroy()
+      if (paper) {
+        repeat.surface?.destroy()
+        repeat.surface = undefined
+        repeat.copy = {
+          from: first.from,
+          canvas: content.canvas,
+          box: first.box,
+          replica: paper,
+        }
+        repeat.layer.replaceChildren(paper.element)
+      } else {
+        if (!repeat.surface) {
+          repeat.layer.replaceChildren()
+          repeat.surface = createViewportSurface(repeat.layer, {
+            readSource: () => owner.read(),
+            dispatch: () => {},
+            requestRange: () => {},
+            editable: () => false,
+            nodeViews,
+            attributes: { class: 'tiptap doc-page' },
+          })
+        }
+        repeat.copy = undefined
+        const painted = repeat.surface.publish({
+          revision,
+          publication,
+          sequence: ++sequence,
+          content,
+        })
+        if (painted !== 'applied')
+          throw new Error(`Page ${index + 1} could not display its repeated table header`)
+      }
+    } else if (mount.repeat) {
+      mount.repeat.surface?.destroy()
+      mount.repeat.copy?.replica.destroy()
+      mount.repeat.layer.remove()
+      delete mount.repeat
+    }
+  }
+
   async function paint(preparation?: { layout: Publication; index: number }) {
     if (painting || disposed || canvasParked() || !result) return
     painting = true
@@ -822,84 +909,7 @@ export function startModelViewport(
             options.onError(new Error(`Page ${i + 1}: ${body.unavailable}`))
             continue
           }
-          mount.body.hidden = false
-          if (mount.repeat) mount.repeat.layer.hidden = false
-          const { clip } = body
-          clipPage(mount.body, page, clip)
-          const status = mount.surface.publish({
-            revision,
-            publication,
-            sequence: ++sequence,
-            content: { ...body.content, clip },
-          })
-          if (status === 'needs-range')
-            throw new Error(`Page ${i + 1} cannot map its content to the document`)
-          if (status === 'applied') mount.clip = clip
-          else mount.clip = undefined
-          if (body.repeatedHeader) {
-            if (!mount.repeat) {
-              const layer = host.ownerDocument.createElement('div')
-              layer.style.cssText = 'position:absolute;inset:0;pointer-events:none'
-              layer.inert = true
-              layer.setAttribute('aria-hidden', 'true')
-              mount.paper.append(layer)
-              mount.repeat = { layer }
-            }
-            const repeat = mount.repeat
-            const { content } = body.repeatedHeader
-            clipPage(repeat.layer, page, body.repeatedHeader.clip)
-            const first = content.blocks[0]
-            const view = mount.surface.view?.dom
-            const table = body.repeatedHeader.copyFromBody && mount.surface.nodeDOM(first.from)
-            const paper =
-              status === 'applied' && view && table && table.nodeType === 1
-                ? copyViewportTableHeader(
-                    view,
-                    table as Element,
-                    content.canvas,
-                    first.box,
-                    body.repeatedHeader.geometry,
-                  )
-                : undefined
-            repeat.copy?.replica.destroy()
-            if (paper) {
-              repeat.surface?.destroy()
-              repeat.surface = undefined
-              repeat.copy = {
-                from: first.from,
-                canvas: content.canvas,
-                box: first.box,
-                replica: paper,
-              }
-              repeat.layer.replaceChildren(paper.element)
-            } else {
-              if (!repeat.surface) {
-                repeat.layer.replaceChildren()
-                repeat.surface = createViewportSurface(repeat.layer, {
-                  readSource: () => owner.read(),
-                  dispatch: () => {},
-                  requestRange: () => {},
-                  editable: () => false,
-                  nodeViews,
-                  attributes: { class: 'tiptap doc-page' },
-                })
-              }
-              repeat.copy = undefined
-              const painted = repeat.surface.publish({
-                revision,
-                publication,
-                sequence: ++sequence,
-                content,
-              })
-              if (painted !== 'applied')
-                throw new Error(`Page ${i + 1} could not display its repeated table header`)
-            }
-          } else if (mount.repeat) {
-            mount.repeat.surface?.destroy()
-            mount.repeat.copy?.replica.destroy()
-            mount.repeat.layer.remove()
-            delete mount.repeat
-          }
+          publishBody(mount, page, i, body)
           // Header/footer insertion can start its own font loads. It belongs
           // to this page's paint, not to the font barrier for measuring its body.
           if (i === 0) performance.mark('open-v2:page:content')
@@ -1194,6 +1204,31 @@ export function startModelViewport(
             ),
           grid,
           result && visiblePages,
+          (prepared) => {
+            const previous = result
+            if (!previous || !grid || signal.aborted || disposed || painting || canvasParked())
+              return
+            const { visible } = viewportWindow(previous)
+            if (visible.size !== prepared.length) return
+            const pages = prepared.map(({ index, body }) => ({
+              body,
+              index,
+              mount: mounts.get(index),
+              page: previous.pages[index],
+            }))
+            if (
+              pages.some(
+                ({ index, mount }) =>
+                  !visible.has(index) ||
+                  !mount ||
+                  mount.publication !== publication ||
+                  mount.root.inert ||
+                  mount.surface.view?.composing,
+              )
+            )
+              return
+            for (const { body, index, mount, page } of pages) publishBody(mount!, page, index, body)
+          },
         )
         return
       }

@@ -24,6 +24,7 @@ import {
 } from './pagination-model-tail'
 
 type Source = Pick<ModelFlowSource, 'doc' | 'plans' | 'metaOf' | 'marginTopPx' | 'hasVertical'>
+type GridPaint = Extract<LayoutResponse, { type: 'grid-paint' }>['pages']
 type Page = Extract<LayoutResponse, { type: 'page' }>['body']
 type Target = Extract<LayoutResponse, { type: 'locate' }>['target']
 type Reply = Extract<LayoutResponse, { type: 'page' | 'locate' }>
@@ -173,6 +174,7 @@ export function connectModelLayout(
         settings: ModelPageSettings
         grid: boolean
         publish: (layout: WireLayout, partial: boolean, publication: number) => void
+        paintGrid?: (pages: GridPaint) => void
         releaseOpening?: () => void
         resolve: () => void
         reject: (error: Error) => void
@@ -229,6 +231,11 @@ export function connectModelLayout(
         solve.reject(error)
         solve = undefined
       }
+      return
+    }
+    if (data.type === 'grid-paint') {
+      if (solve?.revision === data.revision && received?.publication === data.basePublication)
+        solve.paintGrid?.(data.pages)
       return
     }
     if (data.type === 'layout') {
@@ -359,6 +366,7 @@ export function connectModelLayout(
       publish: (layout: WireLayout, partial: boolean, publication: number) => void,
       gridEdit?: TableGridEdit,
       visiblePages?: readonly number[],
+      paintGrid?: (pages: GridPaint) => void,
     ) {
       if (!readyState) await ready
       if (closed) throw closed
@@ -377,7 +385,16 @@ export function connectModelLayout(
             })
           : undefined
       const done = new Promise<void>((resolve, reject) => {
-        solve = { revision, settings, grid: !!grid, publish, releaseOpening, resolve, reject }
+        solve = {
+          revision,
+          settings,
+          grid: !!grid,
+          publish,
+          paintGrid,
+          releaseOpening,
+          resolve,
+          reject,
+        }
       })
       void done.catch(() => {}) // A worker may reject a batch while the sender yields.
       try {

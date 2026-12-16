@@ -202,3 +202,108 @@ test('corner drag changes all rows of a table across several pages', async () =>
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('column resize paints the same visible rows before and after full pagination', async () => {
+  test.setTimeout(90_000)
+  const launched = await launchShell({
+    onboardingSeen: true,
+    videoDir: 'docs-table-column-paint',
+    recordVideo: false,
+    openFile: join(process.cwd(), 'benchmarks/docs/fixture-v1.docx'),
+  })
+  try {
+    const page = await waitForPageWithUrl(launched.app, '://docs/')
+    await page.setViewportSize({ width: 1180, height: 745 })
+    await expect(page.locator('[data-model-viewport]')).toHaveAttribute('aria-busy', 'false')
+    await page.locator('.zoom-value').click()
+    const zoom = page.locator('.zoom-dialog')
+    await zoom.getByRole('radio', { name: '75%', exact: true }).check()
+    await zoom.locator('button[type="submit"]').click()
+    await expect(page.locator('.zoom-value')).toHaveText('75%')
+    const marker = 'FVP1-RESIZE-CELL'
+    await page.keyboard.press('ControlOrMeta+f')
+    const find = page.locator('.find-input').first()
+    await find.fill(marker)
+    await expect(page.locator('.find-panel').getByText('1/1', { exact: true })).toBeVisible()
+    await find.press('Enter')
+    const visibleCell = page.locator('.editor-scroll td').filter({ hasText: marker }).first()
+    await expect(visibleCell).toBeInViewport()
+    const scrollTop = await page.locator('.editor-scroll').evaluate((pane) => pane.scrollTop)
+    await page.keyboard.press('Escape')
+    await page.locator('.editor-scroll').evaluate((pane, top) => {
+      pane.scrollTop = top
+    }, scrollTop)
+    await expect(visibleCell).toBeInViewport()
+    const hit = () =>
+      page.evaluate((text) => {
+        const scroll = document.querySelector('.editor-scroll')!
+        const pane = scroll.getBoundingClientRect()
+        for (const cell of scroll.querySelectorAll('td')) {
+          if (!cell.textContent?.includes(text)) continue
+          const { right, top, width } = cell.getBoundingClientRect()
+          for (const dx of [1, 2, 3]) {
+            for (const dy of [3, 8, 15, 24, 30, 12, 20, 40, 60]) {
+              const x = right - dx
+              const y = Math.max(top + dy, pane.top + 5)
+              if (cell.contains(document.elementFromPoint(x, y))) return { x, y, width }
+            }
+          }
+        }
+        return null
+      }, marker)
+    await expect.poll(hit).not.toBeNull()
+    const target = (await hit())!
+    await page.evaluate(() => {
+      type Reply = import('../apps/docs/src/renderer/model-layout-protocol').LayoutResponse
+      const received: Reply[] = []
+      Object.assign(window, { gridPaintReplies: received })
+      const post = MessagePort.prototype.postMessage
+      const watched = new WeakSet<MessagePort>()
+      MessagePort.prototype.postMessage = function (
+        this: MessagePort,
+        ...args: Parameters<typeof post>
+      ) {
+        const listener = this.onmessage
+        if (listener && !watched.has(this) && args[0]?.type === 'begin') {
+          watched.add(this)
+          this.onmessage = function (event: MessageEvent<Reply>) {
+            if (
+              event.data.type === 'grid-paint' ||
+              (event.data.type === 'layout' && !event.data.partial)
+            )
+              received.push(event.data)
+            return listener.call(this, event)
+          }
+        }
+        return Reflect.apply(post, this, args)
+      }
+    })
+    await page.mouse.move(target.x, target.y)
+    await expect(page.locator('.doc-page.resize-cursor').first()).toBeVisible()
+    await page.mouse.down()
+    await page.mouse.move(target.x + 28, target.y, { steps: 6 })
+    expect((await hit())?.width).toBe(target.width)
+    await expect(page.locator('.doc-drag-guide[data-kind=column]')).toBeVisible()
+    await page.mouse.up()
+    const readReplies = () =>
+      page.evaluate(() => (window as unknown as { gridPaintReplies: unknown[] }).gridPaintReplies)
+    await expect.poll(async () => (await readReplies()).length).toBe(2)
+    const [early, full] = (await readReplies()) as [
+      Extract<
+        import('../apps/docs/src/renderer/model-layout-protocol').LayoutResponse,
+        { type: 'grid-paint' }
+      >,
+      Extract<
+        import('../apps/docs/src/renderer/model-layout-protocol').LayoutResponse,
+        { type: 'layout' }
+      >,
+    ]
+    expect(early.type).toBe('grid-paint')
+    expect(full.type).toBe('layout')
+    expect(early.revision).toBe(full.revision)
+    expect(early.pages).toEqual(full.layout.preparedPages)
+    await expect.poll(async () => (await hit())?.width ?? 0).toBeGreaterThan(target.width + 20)
+  } finally {
+    await closeAndSaveVideo(launched, 'docs-table-column-paint')
+  }
+})

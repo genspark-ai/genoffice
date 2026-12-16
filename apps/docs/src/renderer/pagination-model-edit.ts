@@ -140,7 +140,7 @@ const near = (a: number, b: number) => Math.abs(a - b) < 0.015
 export async function remeasureModelEdit(
   source: ModelFlowSource,
   seed: ModelLayoutSeed,
-  grid?: { index: number; pos: number },
+  grid?: { index: number; pos: number; measuredRows?: number },
 ) {
   const { doc } = source
   const old = seed.document
@@ -156,12 +156,19 @@ export async function remeasureModelEdit(
     before.sameMarkup(after) &&
     textOnly(before) &&
     textOnly(after)
-  const tableResize = !paragraph && onlyTableSizeChanged(before, after)
+  const measuredRows = grid?.measuredRows
+  const tableResize =
+    !paragraph &&
+    (measuredRows === undefined
+      ? onlyTableSizeChanged(before, after)
+      : after.childCount === measuredRows &&
+        before.type === after.type &&
+        after.content.content.every((row, i) => row === before.child(i)))
   const pos = grid?.pos ?? old.resolve(start).posAtIndex(index, 0)
   let last = index
   let tableTextEdit = false
   if (grid) {
-    if (!tableResize || before.nodeSize !== after.nodeSize) return
+    if (!tableResize || (measuredRows === undefined && before.nodeSize !== after.nodeSize)) return
   } else {
     const tail = old.content.findDiffEnd(doc.content)
     if (!tail) return

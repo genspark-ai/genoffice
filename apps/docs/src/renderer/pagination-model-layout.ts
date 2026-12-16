@@ -23,6 +23,7 @@ import {
   type ModelRowFills,
   type RowFillLayout,
 } from './pagination-model-tables'
+import { hasRetainedTableTracks } from './pagination-table-tracks'
 import { assignSections } from './pagination-sections'
 import type { PageNoteItem, SectionGeom, SectionHfHeights, SliceOutputs } from './pagination-types'
 
@@ -194,6 +195,44 @@ export async function paginateModelDocument(
       ...(independentTableFills && { independentTableFills: true }),
     })
   return layout
+}
+
+/** Measure the shortened table with its real surrounding blocks. Then compose
+ * only up to its measured rows, resuming from the previous pagination. */
+export async function paginateTablePrefix(
+  source: ModelFlowSource,
+  settings: ModelPageSettings,
+  seed: ModelLayoutSeed,
+  previous: CompletedLayout,
+  grid: { index: number; pos: number; measuredRows: number },
+) {
+  if (seed.flow.floats.some(({ sourcePos }) => sourcePos <= grid.pos)) return
+  const paint = new Map()
+  const trial = { ...source, paint }
+  const edit = await remeasureModelEdit(trial, seed, grid)
+  if (!edit) return
+  const last = edit.flow.blocks.findIndex((block) => block.sourcePos === grid.pos)
+  if (last < 0) return
+  const blocks = edit.flow.blocks.slice(0, last + 1).map((block) => ({ ...block }))
+  const tail = blocks[last]
+  if (!hasRetainedTableTracks(tail)) return
+  const flow = {
+    ...edit.flow,
+    blocks,
+    floats: [],
+    totalHeight: tail.top + (tail.leadFoldPx ?? 0) + tail.domHeight!,
+  }
+  const prefix = { ...previous, floats: [], blocks: previous.blocks.slice(0, last + 1) }
+  const range = retainPages(flow, prefix, settings.geoms, grid.pos, settings.sections)
+  return settleModelFlow(
+    trial,
+    { ...settings, endnotes: [] },
+    range?.flow ?? flow,
+    false,
+    undefined,
+    previous,
+    range,
+  )
 }
 
 /** Apply the same line and table feedback to an already measured flow. A

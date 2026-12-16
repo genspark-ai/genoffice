@@ -90,6 +90,12 @@ export type WireLayout = Omit<
 export type LayoutResponse =
   | { type: 'ready' }
   | { type: 'opening-complete'; revision: number }
+  | {
+      type: 'grid-paint'
+      revision: number
+      basePublication: number
+      pages: NonNullable<WireLayout['preparedPages']>
+    }
   | { type: 'source-accepted'; revision: number }
   | {
       type: 'layout'
