@@ -45,6 +45,12 @@ export const initialSnapshot: WorkbookSnapshot = {
 }
 
 export const FORMULA_MODE_MAX_CELLS = 50_000
+/// Formula mode is the only display source for a workbook whose own
+/// `<calcPr fullCalcOnLoad="1"/>` marks its caches stale, so such a file gets a
+/// wider preload budget than the silent cap above — bounded all the same:
+/// 4x the cap keeps a genuine recalculation-on-open inside the few seconds a
+/// full load already costs, and past it the stale display is the lesser evil.
+export const RECALC_ON_LOAD_MAX_STORED_CELLS = 200_000
 export const SET_RANGE_VALUES_MUTATION = 'sheet.mutation.set-range-values'
 // Command (not mutation) id — the gate where user-typed / facade-set values
 // can still be cancelled before they reach the model and the formula engine.
