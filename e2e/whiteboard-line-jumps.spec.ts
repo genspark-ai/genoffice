@@ -41,6 +41,10 @@ test('line jumps are set once for the board, a line can keep out of them, and th
   })
   try {
     const board = await waitForPageWithUrl(launched.app, '://whiteboard/')
+    // the AI panel floats over the left of the board in a small window (CI's screen is
+    // 640 by 480), where it would take the click meant for a line
+    const ai = board.locator('button[aria-label="Genspark AI"][aria-pressed="true"]')
+    if (await ai.count()) await ai.click()
     const hops = board.locator('[data-shape] path')
     const toggle = board.locator('.view-tools button[aria-label="Show line jumps"]')
     // a board without line jumps: every crossing is flat
@@ -67,11 +71,17 @@ test('line jumps are set once for the board, a line can keep out of them, and th
 
     // one line keeps out of the board's line jumps
     const two = board.locator('[data-shape="two"]')
-    const where = await two.evaluate((el) => {
-      const r = el.getBoundingClientRect()
-      return { x: r.x + 60, y: r.y + r.height / 2 }
-    })
-    await board.mouse.click(where.x, where.y)
+    // clicked on the line itself, clear of its hop: what lies at that point is checked
+    // first, so a click something else would take fails here and names it
+    const hit = (await two.locator('polyline').first().boundingBox())!
+    const point = { x: hit.x + 60, y: hit.y + hit.height / 2 }
+    const under = await board.evaluate(({ x, y }) => {
+      const el = document.elementFromPoint(x, y)
+      if (!el) return 'nothing: the point is outside the window'
+      return el.closest('[data-shape]')?.getAttribute('data-shape') ?? el.tagName
+    }, point)
+    expect(under).toBe('two')
+    await board.mouse.click(point.x, point.y)
     await board.locator('.selection-tools button[aria-label="Style"]').click()
     const style = board.locator('.popup-style')
     await style.getByLabel(/^Line jumps/).selectOption('never')
