@@ -23,12 +23,26 @@ const leaderSpan = (field: FieldDisplay) =>
 describe('TOC entry leader rendering', () => {
   const base: FieldDisplay = { kind: 'tocLine', left: 'Title', right: '3', level: 1 }
 
-  it('draws the leader as repeated glyphs of the entry font, dots when the leader is unknown', () => {
+  it('draws repeated glyphs, defaulting to dots when the leader is unknown', () => {
     expect(leaderSpan(base)[2]).toBe('.'.repeat(220))
     expect(leaderSpan({ ...base, leader: 'dot' })[2]).toBe('.'.repeat(220))
     expect(leaderSpan({ ...base, leader: 'hyphen' })[2]).toBe('-'.repeat(220))
     expect(leaderSpan({ ...base, leader: 'underscore' })[2]).toBe('_'.repeat(220))
     expect(leaderSpan({ ...base, leader: 'middleDot' })[2]).toBe('\u00b7'.repeat(220))
+  })
+
+  it('uses the right tab font, size and weight when the title has different styling', () => {
+    const dots = leaderSpan({
+      ...base,
+      leader: 'dot',
+      bold: true,
+      fontFamily: 'Arial',
+      szHalfPoints: 32,
+      leaderFormat: { fontFamily: 'Times New Roman', sizeHalfPoints: 21, bold: false },
+    })
+    expect(dots[1].style).toContain('Times New Roman')
+    expect(dots[1].style).toContain('font-size:10.5pt')
+    expect(dots[1].style).toContain('font-weight:normal')
   })
 
   it('a bare right tab leaves the gap empty, heavy is a bold underscore run', () => {

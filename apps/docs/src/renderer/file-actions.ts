@@ -2,6 +2,7 @@
 import { getDocsHost, getDocsDocumentHost } from './host/docs-host'
 import { hostedOpenResult } from './host/document-services'
 import { assertDocumentOperation, validateHostedIdentity } from '../shared/document-host'
+import type { DocsOutputProgress } from '../shared/document-output'
 import type { DocsHostedIdentity } from '../shared/document-host'
 /**
  * Document lifecycle: open/new (full state reset from a parsed docx), the
@@ -22,25 +23,15 @@ import { history } from '@tiptap/pm/history'
 import { modelTextOf, type RedactableNode } from './ai/redact-view'
 import { hasActiveDocumentDraft } from './runtime/draft-landing'
 import {
-  applyPageNumType,
-  applySectionSettings,
-  applyTitlePg,
-  applySectionStartType,
   BLANK_BULLET_NUM_ID,
   BLANK_ORDERED_NUM_ID,
   buildBlankDocx,
   paperSizeForLocale,
-  findChartWorkbookPath,
   mergeRPrModel,
-  parseChartPartXml,
   parseDocx,
-  patchChartPartXml,
-  patchChartWorkbookXlsxBase64,
-  readDocxPartBase64,
   readPageColor,
   readSections,
   readSectionSettings,
-  saveDocx,
   type Block,
   type CommentInfo,
   type DocProtection,
@@ -81,6 +72,8 @@ import {
   type HeldText,
 } from './editor/streaming-tail-guard'
 import { docTextLength, docWeight, openingTier, openTierFor } from './large-document'
+import { encodeDocument, type DocumentSaveInputs } from './encode-document'
+import { encodeOutputSnapshot } from './output-snapshot'
 import { documentToMarkdown } from './export-markdown'
 import { docStyleCss } from './doc-style-css'
 import { applyDocumentGlobals, configureImportedEditor } from './model-layout-environment'
@@ -89,7 +82,6 @@ import {
   blocksToPmDoc,
   inlineToRuns,
   pmDocOptions,
-  pmDocToSavePlan,
   rebaseSavedTableSources,
   type PmNode,
 } from './editor/convert'
@@ -104,12 +96,7 @@ import {
   waitForFullContent,
   type PhasedContentHost,
 } from './phased-content'
-import {
-  annotationsFromParsed,
-  buildInkImages,
-  type InkAnnotation,
-  type InkTool,
-} from './editor/ink'
+import { annotationsFromParsed, type InkAnnotation, type InkTool } from './editor/ink'
 import { t, getLang, type LocalizedStatus } from './i18n/locale'
 import {
   isBlankDocument,
@@ -119,8 +106,6 @@ import {
 } from './ai/protocol'
 import { carryDocSeen } from './ai/tools'
 import { isDocDirty, resetCrossDocEditState } from './doc-dirty'
-import { pruneUnreferencedNumbering } from './numbering-actions'
-import { applySectPrRewrites, type SectPrRewrite } from './sectpr-rewrite'
 import { createSaveSerializer } from './save-until-persisted'
 import { checkMissingFonts, collectDocFonts } from './font-check'
 import { loadBundledStandIns, primeAuthoredMetricFace, setDocFontTable } from './line-metrics'
@@ -207,6 +192,9 @@ export interface FileActionContext {
   /** the print dialog auto-opened the pagination preview: closing the dialog closes it again */
   printAutoOpenedPreviewRef: { current: boolean }
   setPreviewExportState?(state: PreviewExportState): void
+  reportDroppedOutputImages?(count: number): void
+  reportOutputProgress?(progress: DocsOutputProgress): void
+  isolatedOutput?: boolean
   setShowPrintDialog: (show: boolean) => void
   setStatus: (status: string) => void
   setLocalizedStatus?: (message: LocalizedStatus) => void
@@ -1319,82 +1307,6 @@ function captureDocumentSave(ctx: FileActionContext) {
   }
 }
 
-type DocumentSaveInputs = ReturnType<typeof captureDocumentSave>
-
-async function encodeDocument(
-  parsed: ParsedDocFull,
-  pmJson: PmNode,
-  snapshot: DocumentSaveInputs,
-  present?: FileActionContext['withForegroundOutput'],
-): Promise<Uint8Array> {
-  const plan = pmDocToSavePlan(pmJson, parsed.blocks)
-  // chart data edits patch the chart's own zip part, not the body XML
-  const partXml: Record<string, string> = {}
-  const partBinary: Record<string, string> = {}
-  for (const { partPath, patch } of plan.chartPatches) {
-    const originalPart = parsed.extras.chartParts[partPath]
-    if (originalPart) {
-      const patchedXml = patchChartPartXml(originalPart, patch)
-      partXml[partPath] = patchedXml
-      // Also update the embedded workbook so Word's "Edit Data" shows correct data
-      const wbPath = await findChartWorkbookPath(parsed.internal.originalBytes, partPath)
-      if (wbPath) {
-        const existingBase64 = await readDocxPartBase64(parsed.internal.originalBytes, wbPath)
-        if (existingBase64) {
-          const display = parseChartPartXml(patchedXml, partPath)
-          if (display) {
-            const namedSeries = display.series.map((s, i) => ({
-              name: s.name ?? `Series${i + 1}`,
-              values: s.values as (number | null)[],
-            }))
-            const updated = await patchChartWorkbookXlsxBase64(
-              existingBase64,
-              display.categories,
-              namedSeries,
-            )
-            if (updated) partBinary[wbPath] = updated
-          }
-        }
-      }
-    }
-  }
-  const rewrites = new Map<number, SectPrRewrite>()
-  for (const { section, pageNumberChanged } of snapshot.sections) {
-    const block = parsed.blocks.find((item) => item.docxIndex === section.lastBlockIndex)
-    if (!block?.originalXml || !section.sectPrXml) continue
-    let sectPr = applySectionSettings(section.sectPrXml, section.settings)
-    sectPr = applySectionStartType(sectPr, section.startType)
-    sectPr = applyTitlePg(sectPr, section.titlePg)
-    if (pageNumberChanged) {
-      sectPr = applyPageNumType(sectPr, section.pageNumberFmt, section.pageNumberStart)
-    }
-    rewrites.set(section.lastBlockIndex, {
-      from: section.sectPrXml,
-      to: sectPr,
-      originalXml: block.originalXml,
-    })
-  }
-  const saveBlocks = rewrites.size
-    ? applySectPrRewrites(plan.saveBlocks, plan.saveBlockIndexByDocx, rewrites)
-    : plan.saveBlocks
-  // Ink must travel with a regenerated anchor paragraph, even when unchanged.
-  const encode = () =>
-    saveDocx(parsed, saveBlocks, {
-      ...snapshot.options,
-      newPictures: Object.keys(plan.newPictures).length ? plan.newPictures : undefined,
-      trailingSectPrChange: plan.trailingSectPrChange,
-      numbering: snapshot.numbering
-        ? pruneUnreferencedNumbering(snapshot.numbering, pmJson)
-        : undefined,
-      partXml: Object.keys(partXml).length ? partXml : undefined,
-      partBinary: Object.keys(partBinary).length ? partBinary : undefined,
-      inks: snapshot.annotations
-        ? buildInkImages(snapshot.annotations, plan.saveBlockIndexByDocx)
-        : undefined,
-    })
-  return present?.(encode) ?? encode()
-}
-
 interface OpeningRecovery {
   version: 1
   count: number
@@ -1540,6 +1452,7 @@ export function flushOpeningRecovery(ctx: FileActionContext): Promise<boolean> {
 export async function buildDocBytes(
   ctx: FileActionContext,
   pmOverride?: PmNode,
+  outputSignal?: AbortSignal,
 ): Promise<Uint8Array | null> {
   if (ctx.editor && hasActiveDocumentDraft(ctx.editor)) return null
   const generation = docGeneration
@@ -1547,14 +1460,20 @@ export async function buildDocBytes(
   if (docGeneration !== generation) return null
   const { doc, editor } = ctx
   if (!doc || !editor || doc.parsed.extras.openingSections) return null
+  if (outputSignal) {
+    outputSignal.throwIfAborted()
+    if (!isDocDirty(ctx) && !pmOverride) return doc.parsed.internal.originalBytes
+  }
+  const snapshot = captureDocumentSave(ctx)
   const pmJson =
     pmOverride ??
     (ctx.documentForSave && ctx.dirtyRef.current
       ? ((await ctx.documentForSave(editor.state)).toJSON() as PmNode)
       : (editor.getJSON() as PmNode))
   if (docGeneration !== generation) return null
-  const snapshot = captureDocumentSave(ctx)
-  const bytes = await encodeDocument(doc.parsed, pmJson, snapshot, ctx.withForegroundOutput)
+  const bytes = outputSignal
+    ? await encodeOutputSnapshot(doc.parsed, pmJson, snapshot, outputSignal)
+    : await encodeDocument(doc.parsed, pmJson, snapshot, ctx.withForegroundOutput)
   if (docGeneration !== generation || hasActiveDocumentDraft(editor)) return null
   return bytes
 }
@@ -2295,6 +2214,7 @@ async function capturePrintBatches(
   job?: { mount?: RenderPrintPages; signal: AbortSignal },
   record?: (sheets: HTMLElement[]) => void,
   images?: ImageOutput,
+  progress?: (progress: DocsOutputProgress) => void,
 ): Promise<string[]> {
   const parts: string[] = []
   // every printToPDF flips the whole document between print and screen media;
@@ -2310,6 +2230,9 @@ async function capturePrintBatches(
   try {
     appRoot?.dispatchEvent(new Event(PRINT_CANVAS_PARKED))
     const queue = [...batches]
+    const total = batches.reduce((count, batch) => count + batch.indices.length, 0)
+    let completed = 0
+    progress?.({ stage: 'render', completed, total })
     while (queue.length) {
       const { w, h, indices } = queue.shift()!
       const visible = new Set(indices)
@@ -2323,6 +2246,10 @@ async function capturePrintBatches(
         ? await images.capture({ w, h, indices }, scale, pages.length)
         : await getDocsHost().printPdfBuffer(w, h, scale)
       job?.signal.throwIfAborted()
+      if (part.ok && (images || part.base64)) {
+        completed += indices.length
+        progress?.({ stage: 'render', completed, total })
+      }
       if (part.ok && images) continue
       if (part.ok && part.base64) {
         record?.(indices.map((i) => pages[i]))
@@ -2397,7 +2324,10 @@ async function printGroupsMerged(
     scale,
     job,
     groupLinks ? (sheets) => groupLinks.add(sheets) : undefined,
+    undefined,
+    ctx.reportOutputProgress,
   )
+  ctx.reportOutputProgress?.({ stage: 'write' })
   if (job) {
     // The host now owns the atomic file write and its native save dialog.
     commitGroupedPrint(job.signal)
@@ -2533,7 +2463,13 @@ export async function exportPdf(
             { ...(renderPages && { mount: renderPages }), signal },
             undefined,
             images,
+            ctx.reportOutputProgress,
           )
+          ctx.reportOutputProgress?.({
+            stage: 'write',
+            completed: pvPages.length,
+            total: pvPages.length,
+          })
           commitGroupedPrint(signal)
           ctx.setPreviewExportState?.('locked')
           await images.finish()
@@ -2542,7 +2478,7 @@ export async function exportPdf(
           signal.removeEventListener('abort', discard)
         }
       }
-      if (groups.length > 1) {
+      if (groups.length > 1 || (ctx.isolatedOutput && groups.length === 1)) {
         return await printGroupsMerged(
           ctx,
           doc.fileName,
@@ -2707,6 +2643,7 @@ export async function exportImages(ctx: FileActionContext): Promise<boolean> {
         bytes,
         (pages) => {
           count = pages
+          ctx.reportOutputProgress?.({ stage: 'render', completed: 0, total: count })
           setFileStatus(ctx, (t) => t('appExportImagesProgress', { count }))
         },
         async (page, png) => {
@@ -2719,8 +2656,10 @@ export async function exportImages(ctx: FileActionContext): Promise<boolean> {
             btoa(binary),
           )
           if (!result.ok) throw new Error(result.error ?? 'Image export failed')
+          ctx.reportOutputProgress?.({ stage: 'render', completed: page, total: count })
         },
       )
+      ctx.reportOutputProgress?.({ stage: 'write', completed: count, total: count })
     }
     setFileStatus(ctx, (t) => t('appExportImagesDone', { count, dir: target.dir }))
     return true
@@ -2746,6 +2685,7 @@ export async function exportHtml(ctx: FileActionContext, outPath?: string): Prom
     state = authoredOutputState(ctx)
   }
   setFileStatus(ctx, (t) => t('appExportingHtml'))
+  ctx.reportOutputProgress?.({ stage: 'render' })
   let captured: CapturedOutputBody | undefined
   const releaseBody = () => {
     const body = captured
@@ -2797,6 +2737,7 @@ export async function exportHtml(ctx: FileActionContext, outPath?: string): Prom
   } finally {
     releaseBody()
   }
+  ctx.reportOutputProgress?.({ stage: 'write' })
   const result = await getDocsHost().exportHtml(doc.fileName, html, outPath)
   setFileStatus(ctx, (t) =>
     result.ok
@@ -2821,9 +2762,12 @@ export async function exportMarkdown(ctx: FileActionContext, outPath?: string): 
   )
     return false
   setFileStatus(ctx, (t) => t('appExportingMarkdown'))
+  ctx.reportOutputProgress?.({ stage: 'render' })
   const { markdown, images } = documentToMarkdown(editor)
+  ctx.reportOutputProgress?.({ stage: 'write' })
   const result = await getDocsHost().exportMarkdown(doc.fileName, markdown, images, outPath)
   const dropped = result.imagesDropped ?? 0
+  if (result.ok) ctx.reportDroppedOutputImages?.(dropped)
   setFileStatus(ctx, (t) =>
     result.ok
       ? t('appExportedMarkdown', { path: result.path ?? '' }) +

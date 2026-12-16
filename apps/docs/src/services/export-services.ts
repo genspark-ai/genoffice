@@ -80,11 +80,7 @@ class DocsExportServices {
     }
   }
 
-  private async target(
-    defaultName: string,
-    extension: string,
-    outPath?: string,
-  ): Promise<string | null> {
+  async target(defaultName: string, extension: string, outPath?: string): Promise<string | null> {
     this.live()
     if (outPath) {
       const path = await canonical(outPath)
@@ -296,13 +292,28 @@ class DocsExportServices {
     })
   }
 
-  async pickExportImagesTarget(): Promise<{ dir: string; pdfPath: string } | null> {
+  async approveOutputFile(path: string): Promise<void> {
+    this.live()
+    await this.options.access.grantFile(path, { write: true })
+    this.approved.add(await this.options.access.authorize(path, 'write'))
+  }
+
+  async selectOutputDirectory(): Promise<string | null> {
     this.live()
     const picked = await this.options.dialogs.pickDirectory()
     this.live()
-    if (!picked) return null
-    const dir = await this.options.access.validateSelectedDirectory(picked)
+    return picked ? this.options.access.validateSelectedDirectory(picked) : null
+  }
+
+  async pickExportImagesTarget(
+    directory?: string,
+  ): Promise<{ dir: string; pdfPath: string } | null> {
     this.live()
+    const dir = directory
+      ? await this.options.access.validateSelectedDirectory(directory)
+      : await this.selectOutputDirectory()
+    this.live()
+    if (!dir) return null
     const pdfPath = join(this.tempRoot, `${randomUUID()}.pdf`)
     this.imageDirs.add(dir)
     this.temps.add(pdfPath)

@@ -620,8 +620,8 @@ Each node has a unique `id` (across the whole tree), optional `visible` and
 | `group`   | `items`, optional `label`   | Groups entries; empty/hidden groups are omitted                             |
 | `submenu` | `items`, `label`            | Opens a nested menu; empty/hidden submenus are omitted                      |
 
-Commands are `new`, `open`, `save`, `saveAs`, `exportPdf`, `exportHtml`,
-`exportMarkdown` and `exportImages`. New/open retain the existing replacement
+Commands are `new`, `open`, `save`, `saveAs`, `previewPdf`, `exportPdf`,
+`exportHtml`, `exportMarkdown` and `exportImages`. New/open retain the existing replacement
 confirmation and document-host callbacks. Save/Save As use the existing queue,
 serialization and hosted `saveDocument`; exports use the existing output services.
 Command policies are rechecked on activation, so `enabled: true` cannot grant
@@ -663,6 +663,36 @@ real native `docs-qt-public-sdk` test cover the contract and service reuse.
 The menu button and submenus follow the
 [WAI-ARIA menu-button](https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/) and
 [menu keyboard](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/) patterns.
+
+## Host document output
+
+Set `host.output` on the `DocsHostAdapter` passed to `mountDocsEditor` to own
+conversion and export from the SDK File menu and ribbon. The TypeScript
+`DocsOutputHost` and its request, progress and result types are exported by the
+editor package.
+
+- `select({ format, name })` prompts for a file or, for `images`, a directory.
+  Return an opaque destination token or `null` when the user cancels.
+- `run(request, report, signal)` receives a complete DOCX snapshot of the
+  captured revision, its review display mode, and the destination token. Run
+  rendering and file operations outside the editor renderer. Treat the token
+  as a job-scoped authorization from your picker or storage service.
+- Report `prepare`, `render` and `write` progress. Supply `completed` and
+  `total` when work is countable. Respect the abort signal and resolve
+  `{ ok: true, path }` only after the output is available. Image export can
+  also return `pages`. Return `{ ok: false, error }` if the job fails.
+- PDF preview skips `select`. The request has `format: 'pdf'` and no
+  `target`. Return `{ ok: true, preview }` with PDF bytes so the editor can
+  display them. No user-visible file is needed.
+
+ForaOffice desktop and `DocsQtEditor` provide default implementations. Qt
+embedders can override `selectDocumentOutput` and `runDocumentOutput` with
+`setServiceHandler`, returning the same JSON shapes, with byte arrays encoded
+as `{ base64 }`. Publish progress with
+`reportDocumentOutputProgress(jobId, progress)` and handle
+`cancelDocumentOutput` for your own jobs. Existing host integrations can keep
+their low-level export services while adopting the output interface per format
+through `supports`.
 
 ## Standard MCP
 

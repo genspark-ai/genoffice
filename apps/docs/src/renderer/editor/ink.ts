@@ -247,6 +247,22 @@ export function rasterizeStroke(stroke: InkStroke): InkRaster {
   canvas.width = Math.max(1, Math.ceil(bounds.w * scale))
   canvas.height = Math.max(1, Math.ceil(bounds.h * scale))
   const ctx = canvas.getContext('2d')!
+  drawRasterStroke(ctx, stroke, scale, bounds)
+  return {
+    base64: canvas.toDataURL('image/png').split(',')[1],
+    widthPx: Math.max(1, Math.ceil(bounds.w)),
+    heightPx: Math.max(1, Math.ceil(bounds.h)),
+    offsetXPx: bounds.x,
+    offsetYPx: bounds.y,
+  }
+}
+
+function drawRasterStroke(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  stroke: InkStroke,
+  scale: number,
+  bounds: ReturnType<typeof strokeBounds>,
+) {
   ctx.scale(scale, scale)
   ctx.translate(-bounds.x, -bounds.y)
   ctx.strokeStyle = `#${stroke.color}`
@@ -262,8 +278,26 @@ export function rasterizeStroke(stroke: InkStroke): InkRaster {
     for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y)
     ctx.stroke()
   }
+}
+
+export async function rasterizeOutputStroke(stroke: InkStroke): Promise<InkRaster> {
+  const bounds = strokeBounds(stroke)
+  const scale = 2
+  const canvas = new OffscreenCanvas(
+    Math.max(1, Math.ceil(bounds.w * scale)),
+    Math.max(1, Math.ceil(bounds.h * scale)),
+  )
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Unable to render ink for export')
+  drawRasterStroke(ctx, stroke, scale, bounds)
+  const bytes = new Uint8Array(
+    await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer(),
+  )
+  let binary = ''
+  for (let offset = 0; offset < bytes.length; offset += 0x8000)
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000))
   return {
-    base64: canvas.toDataURL('image/png').split(',')[1],
+    base64: btoa(binary),
     widthPx: Math.max(1, Math.ceil(bounds.w)),
     heightPx: Math.max(1, Math.ceil(bounds.h)),
     offsetXPx: bounds.x,

@@ -52,19 +52,23 @@ describe('Home → Convert', () => {
     )!
   }
 
-  it('offers PDF, HTML, Markdown and images and routes the pick', () => {
+  it('offers separate PDF preview and direct export commands and routes both', () => {
     const btn = render(true)
     expect(btn.disabled).toBe(false)
     act(() => btn.click())
     const items = [...container.querySelectorAll<HTMLButtonElement>('.spacing-menu button')]
     expect(items.map((b) => b.textContent)).toEqual([
+      `${t('ribbonPagePreview')} (PDF)`,
       t('ribbonConvertPdf'),
       t('ribbonConvertHtml'),
       t('ribbonConvertMarkdown'),
       t('ribbonConvertImages'),
     ])
-    act(() => items[2].click())
-    expect(onConvert).toHaveBeenCalledWith('md')
+    act(() => items[0].click())
+    expect(onConvert).toHaveBeenLastCalledWith('previewPdf')
+    act(() => btn.click())
+    act(() => container.querySelectorAll<HTMLButtonElement>('.spacing-menu button')[1].click())
+    expect(onConvert).toHaveBeenLastCalledWith('pdf')
     expect(container.querySelector('.spacing-menu')).toBeNull()
   })
 

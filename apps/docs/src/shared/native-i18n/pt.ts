@@ -74,6 +74,7 @@ const pt = {
   menuSave: 'Salvar',
   menuSaveAs: 'Salvar Como…',
   menuPageSetup: 'Configurar Página…',
+  menuPreviewPdf: 'Pré-visualizar PDF',
   menuExportPdf: 'Exportar como PDF…',
   menuExportHtml: 'Exportar como HTML…',
   menuExportMarkdown: 'Exportar como Markdown…',

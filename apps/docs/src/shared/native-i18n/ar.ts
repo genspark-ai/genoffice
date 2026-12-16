@@ -74,6 +74,7 @@ const ar = {
   menuSave: 'حفظ',
   menuSaveAs: 'حفظ باسم…',
   menuPageSetup: 'إعداد الصفحة…',
+  menuPreviewPdf: 'معاينة PDF',
   menuExportPdf: 'تصدير بتنسيق PDF…',
   menuExportHtml: 'تصدير بتنسيق HTML…',
   menuExportMarkdown: 'تصدير بتنسيق Markdown…',

@@ -73,6 +73,7 @@ const id = {
   menuSave: 'Simpan',
   menuSaveAs: 'Simpan Sebagai…',
   menuPageSetup: 'Penyetelan Halaman…',
+  menuPreviewPdf: 'Pratinjau PDF',
   menuExportPdf: 'Ekspor sebagai PDF…',
   menuExportHtml: 'Ekspor sebagai HTML…',
   menuExportMarkdown: 'Ekspor sebagai Markdown…',

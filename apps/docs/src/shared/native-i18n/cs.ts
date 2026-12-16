@@ -74,6 +74,7 @@ const cs = {
   menuSave: 'Uložit',
   menuSaveAs: 'Uložit jako…',
   menuPageSetup: 'Vzhled stránky…',
+  menuPreviewPdf: 'Náhled PDF',
   menuExportPdf: 'Exportovat jako PDF…',
   menuExportHtml: 'Exportovat jako HTML…',
   menuExportMarkdown: 'Exportovat jako Markdown…',

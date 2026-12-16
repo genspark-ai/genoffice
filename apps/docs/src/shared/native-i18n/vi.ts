@@ -74,6 +74,7 @@ const vi = {
   menuSave: 'Lưu',
   menuSaveAs: 'Lưu dưới dạng…',
   menuPageSetup: 'Thiết lập trang…',
+  menuPreviewPdf: 'Xem trước PDF',
   menuExportPdf: 'Xuất dưới dạng PDF…',
   menuExportHtml: 'Xuất dưới dạng HTML…',
   menuExportMarkdown: 'Xuất dưới dạng Markdown…',

@@ -194,6 +194,9 @@ export function renderFieldSpec(field: FieldDisplay): DomSpec | null {
     if (field.hangTwips) bodyStyles.push(`--doc-toc-hang:${field.hangTwips / 20}pt`)
     if (field.rightTabTwips) bodyStyles.push(`--doc-toc-stop:${field.rightTabTwips / 20}pt`)
     if (bodyStyles.length > 0) bodyAttrs.style = bodyStyles.join(';')
+    const leaderStyles = field.leaderFormat ? effectiveRPrCss(field.leaderFormat) : []
+    if (field.leaderFormat && !field.leaderFormat.bold && field.leader !== 'heavy')
+      leaderStyles.push('font-weight:normal')
     const num: DomSpec[] = field.num ? [['span', numAttrs, field.num]] : []
     // Word: the title wraps across the full column; the right tab's leader and
     // page close the LAST line when they fit after it, else they take a line of
@@ -217,6 +220,7 @@ export function renderFieldSpec(field: FieldDisplay): DomSpec | null {
             {
               class: `doc-toc-dots${field.leader === 'heavy' ? ' doc-toc-leader-heavy' : ''}`,
               contenteditable: 'false',
+              ...(leaderStyles.length ? { style: leaderStyles.join(';') } : {}),
             },
             TOC_LEADER_GLYPH[field.leader ?? 'dot'].repeat(220),
           ],

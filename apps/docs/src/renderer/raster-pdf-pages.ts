@@ -18,7 +18,8 @@ export async function rasterPdfPages(
       canvas.width = Math.round(viewport.width)
       canvas.height = Math.round(viewport.height)
       try {
-        await page.render({ canvas, viewport }).promise
+        // Output renders the printed page in full, even when the renderer has no visible viewport.
+        await page.render({ canvas, viewport, intent: 'print' }).promise
       } finally {
         page.cleanup()
       }

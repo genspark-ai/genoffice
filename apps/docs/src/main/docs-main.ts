@@ -1,6 +1,7 @@
 // Modified for ForaOffice: fork product identity and project routing.
 import { tDocsNative as tMain } from '../shared/native-i18n'
 import { createHash, randomUUID } from 'node:crypto'
+import { Worker } from 'node:worker_threads'
 import { handOffBytes } from './byte-handoff'
 import {
   cleanUpTempPdfs,
@@ -15,6 +16,14 @@ import {
   releaseImageRaster,
   retryImageRasterCleanup,
 } from './image-raster'
+import type {
+  DocsHeadlessReport,
+  DocsHeadlessTarget,
+  DocsOutputFormat,
+  DocsOutputProgress,
+  DocsOutputRequest,
+  DocsOutputResult,
+} from '../shared/document-output'
 import type { ImageExportBatch } from '../shared/ipc'
 import { RecoveryCopies } from '../services/recovery-copies'
 import { archiveOriginal as archiveDocxOriginal } from '../services/original-archive'
@@ -81,7 +90,6 @@ import {
   settingsMenuItem,
   windowMenuTemplate,
   type HeadlessExportFormat,
-  type HeadlessExportTarget,
   installRendererProtocol,
   registerRendererScheme,
   rendererUrl,
@@ -738,6 +746,8 @@ async function diskChangedExternally(wcId: number, filePath: string): Promise<bo
  * workaround), so the orphan must lose write access and stop its timers — otherwise
  * its 30s recovery loop resurrects content the user already discarded. */
 export function teardownDocsRenderer(contents: WebContents): void {
+  nativeOutputSelections.delete(contents.id)
+  nativeOutputRuns.get(contents.id)?.controller.abort()
   revokeImageExports(contents.id)
   disposeLayoutRenderer(contents)
   teardownZoteroIpc(contents)
@@ -962,6 +972,10 @@ async function loadDocx(
   }
   if ('needsPassword' in opened) return opened
   const { bytes: plainBytes, hash, size, encrypted } = opened
+  const output = backgroundOutputs.get(wcId)
+  if (output) {
+    return { path: filePath, name: output.name, dataUrl: handOffBytes(plainBytes), hash }
+  }
   await archiveOriginal(filePath, hash, size)
   const recovery = await maybeRecoverDocBytes(filePath, plainBytes, hash, encrypted)
   let bytes = recovery.bytes
@@ -1983,20 +1997,68 @@ export function registerDocsIpc(): void {
 
   // ---- headless export mode (--headless-export) ----
 
-  ipcMain.handle('docs:consume-headless-export', (event): HeadlessExportTarget | null => {
+  ipcMain.handle('docs:consume-headless-export', (event): DocsHeadlessTarget | null => {
     const target = headlessExportTargets.get(event.sender.id) ?? null
     headlessExportTargets.delete(event.sender.id)
     return target
   })
 
+  ipcMain.handle('docs:select-document-output', async (event, selection: unknown) => {
+    if (event.senderFrame !== event.sender.mainFrame || !selection || typeof selection !== 'object')
+      return null
+    const { name, format } = selection as { name?: unknown; format?: unknown }
+    if (
+      typeof name !== 'string' ||
+      !validOutputFormat(format) ||
+      nativeOutputRuns.has(event.sender.id)
+    )
+      return null
+    const owner = event.sender
+    const ownerId = owner.id
+    const target =
+      format === 'images'
+        ? await openDialog(event, {
+            title: tm('dlgPickExportDir'),
+            properties: ['openDirectory', 'createDirectory'],
+          }).then((r) => (r.canceled ? undefined : r.filePaths[0]))
+        : await saveDialog(event, {
+            title: tm(
+              format === 'pdf'
+                ? 'dlgExportPdf'
+                : format === 'html'
+                  ? 'dlgExportHtml'
+                  : 'dlgExportMarkdown',
+            ),
+            defaultPath: basename(name).replace(/\.docx$/i, '') + '.' + format,
+            filters: [{ name: format.toUpperCase(), extensions: [format] }],
+          }).then((r) => (r.canceled ? undefined : r.filePath))
+    if (!target || owner.isDestroyed() || tornDownWcIds.has(ownerId)) return null
+    const token = randomUUID()
+    nativeOutputSelections.set(ownerId, { token, path: target, format })
+    return token
+  })
+  ipcMain.handle('docs:run-document-output', (event, request: DocsOutputRequest) => {
+    if (event.senderFrame !== event.sender.mainFrame)
+      return { ok: false, error: 'Invalid output caller' }
+    return runDesktopDocumentOutput(event.sender, request)
+  })
+  ipcMain.on('docs:cancel-document-output', (event, id: string) => {
+    const run = nativeOutputRuns.get(event.sender.id)
+    if (event.senderFrame === event.sender.mainFrame && run?.id === id) run.controller.abort()
+  })
+  ipcMain.on('docs:report-document-output-progress', (event, progress: DocsOutputProgress) => {
+    if (event.senderFrame === event.sender.mainFrame)
+      backgroundOutputs.get(event.sender.id)?.progress(progress)
+  })
   ipcMain.on('docs:headless-export-done', (event, result: unknown) => {
     const settle = headlessExportWaiters.get(event.sender.id)
     if (!settle) return
     headlessExportWaiters.delete(event.sender.id)
-    const state = result as { ok?: unknown; error?: unknown } | null
+    const state = result as Partial<DocsHeadlessReport> | null
     settle({
       ok: state?.ok === true,
       ...(typeof state?.error === 'string' ? { error: state.error } : {}),
+      ...(typeof state?.imagesDropped === 'number' ? { imagesDropped: state.imagesDropped } : {}),
     })
   })
 
@@ -2734,11 +2796,9 @@ export function registerDocsIpc(): void {
         filePath = result.filePath
         allowPdfWrite(event.sender.id, filePath)
       }
-      const writePdf = pdfOutputWriter(
-        filePath,
-        imageExportTemps.get(event.sender.id),
-        openGeneratedFile,
-      )
+      const writePdf = pdfOutputWriter(filePath, imageExportTemps.get(event.sender.id), (path) => {
+        if (!backgroundOutputs.has(event.sender.id)) openGeneratedFile(path)
+      })
       try {
         const printed = await event.sender.printToPDF({
           printBackground: true,
@@ -2775,7 +2835,7 @@ export function registerDocsIpc(): void {
     const epoch = owner.epoch
     retryImageRasterCleanup()
     cleanUpTempPdfs()
-    let dir = testExportDir
+    let dir = backgroundOutputs.get(event.sender.id)?.imageDirectory ?? testExportDir
     if (!dir) {
       const r = await openDialog(event, {
         title: tm('dlgPickExportDir'),
@@ -2882,7 +2942,7 @@ export function registerDocsIpc(): void {
       }
       try {
         await writeStandaloneHtml(filePath, html, readLazyMedia)
-        openGeneratedFile(filePath)
+        if (!backgroundOutputs.has(event.sender.id)) openGeneratedFile(filePath)
         return { ok: true, path: filePath }
       } catch (err) {
         return { ok: false, error: String(err), path: filePath }
@@ -2925,7 +2985,7 @@ export function registerDocsIpc(): void {
           filePath,
           Buffer.from(markdown.split(`${MARKDOWN_MEDIA_DIR_TOKEN}/`).join(`${mediaDir}/`), 'utf8'),
         )
-        openGeneratedFile(filePath)
+        if (!backgroundOutputs.has(event.sender.id)) openGeneratedFile(filePath)
         return { ok: true, path: filePath, imagesDropped: images.length - written }
       } catch (err) {
         return { ok: false, error: String(err), path: filePath }
@@ -2975,13 +3035,15 @@ export function registerDocsIpc(): void {
         filePath = result.filePath
         allowPdfWrite(event.sender.id, filePath)
       }
-      const writePdf = pdfOutputWriter(
-        filePath,
-        imageExportTemps.get(event.sender.id),
-        openGeneratedFile,
-      )
+      const writePdf = pdfOutputWriter(filePath, imageExportTemps.get(event.sender.id), (path) => {
+        if (!backgroundOutputs.has(event.sender.id)) openGeneratedFile(path)
+      })
       try {
-        await writePdf(await mergePrintParts(base64Parts, Array.isArray(links) ? links : undefined))
+        const annotations = Array.isArray(links) ? links : undefined
+        const output = backgroundOutputs.has(event.sender.id)
+          ? await mergeDocumentOutputPdf(event.sender, base64Parts, annotations)
+          : await mergePrintParts(base64Parts, annotations)
+        await writePdf(output)
         return { ok: true, path: filePath }
       } catch (err) {
         return { ok: false, error: String(err) }
@@ -3278,6 +3340,7 @@ export function buildDocsMenu(): void {
         { label: labels.nameWithAi, click: () => sendCommand('name-with-ai') },
         { type: 'separator' },
         { label: tm('menuPageSetup'), click: () => sendCommand('page-setup') },
+        { label: tm('menuPreviewPdf'), click: () => sendCommand('preview-pdf') },
         { label: tm('menuExportPdf'), click: () => sendCommand('export-pdf') },
         { label: tm('menuExportHtml'), click: () => sendCommand('export-html') },
         { label: tm('menuExportMarkdown'), click: () => sendCommand('export-markdown') },
@@ -3536,15 +3599,110 @@ export function buildDocsMenu(): void {
 
 // ---- headless export ----
 
-/** hidden export windows: webContents id -> what the renderer must write */
-const headlessExportTargets = new Map<number, HeadlessExportTarget>()
-/** settled by 'docs:headless-export-done' (or by the renderer dying) */
-const headlessExportWaiters = new Map<number, (result: HeadlessExportReport) => void>()
+const nativeOutputSelections = new Map<
+  number,
+  { token: string; path: string; format: DocsOutputFormat }
+>()
+const nativeOutputRuns = new Map<number, { id: string; controller: AbortController }>()
+const backgroundOutputs = new Map<
+  number,
+  {
+    name: string
+    imageDirectory?: string
+    progress: (progress: DocsOutputProgress) => void
+  }
+>()
 
-interface HeadlessExportReport {
-  ok: boolean
-  error?: string
+function mergeDocumentOutputPdf(
+  owner: WebContents,
+  parts: string[],
+  links: Parameters<typeof mergePrintParts>[1],
+): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(join(__dirname, 'docs-output-pdf-worker.js'), {
+      workerData: { parts, links },
+    })
+    const cancel = () => {
+      void worker.terminate()
+    }
+    owner.once('destroyed', cancel)
+    worker.once('message', (reply: { data?: Uint8Array; error?: string }) => {
+      if (reply.data)
+        resolve(Buffer.from(reply.data.buffer, reply.data.byteOffset, reply.data.byteLength))
+      else reject(new Error(reply.error ?? 'PDF assembly failed'))
+    })
+    worker.once('error', reject)
+    worker.once('exit', () => {
+      owner.removeListener('destroyed', cancel)
+      reject(new Error('PDF assembly stopped'))
+    })
+  })
 }
+
+function validOutputFormat(format: unknown): format is DocsOutputFormat {
+  return format === 'pdf' || format === 'md' || format === 'html' || format === 'images'
+}
+
+async function runDesktopDocumentOutput(
+  owner: WebContents,
+  request: DocsOutputRequest,
+): Promise<DocsOutputResult> {
+  const ownerId = owner.id
+  if (
+    !request ||
+    !validOutputFormat(request.format) ||
+    typeof request.id !== 'string' ||
+    request.id.length > 128 ||
+    typeof request.name !== 'string' ||
+    !(request.document instanceof ArrayBuffer) ||
+    !request.document.byteLength ||
+    request.document.byteLength > MAX_DOCX_OPEN_BYTES ||
+    nativeOutputRuns.has(ownerId) ||
+    tornDownWcIds.has(ownerId)
+  )
+    return { ok: false, error: 'Invalid or busy document output' }
+  const selection = nativeOutputSelections.get(ownerId)
+  const preview = request.target === undefined && request.format === 'pdf'
+  if (
+    !preview &&
+    (!selection || selection.token !== request.target || selection.format !== request.format)
+  )
+    return { ok: false, error: 'Document output destination is not authorized' }
+  if (!preview) nativeOutputSelections.delete(ownerId)
+  const controller = new AbortController()
+  const abort = () => controller.abort()
+  owner.once('destroyed', abort)
+  nativeOutputRuns.set(ownerId, { id: request.id, controller })
+  let directory: string | undefined
+  try {
+    directory = await mkdtemp(join(tmpdir(), 'fora-docs-output-'))
+    const input = join(directory, 'snapshot.docx')
+    const output = preview ? join(directory, 'preview.pdf') : selection!.path
+    await writeFile(input, new Uint8Array(request.document), { signal: controller.signal })
+    const report = await renderDocsOutput(input, output, request.format, 300_000, {
+      name: request.name,
+      revisionDisplay: request.revisionDisplay,
+      signal: controller.signal,
+      progress: (state) => {
+        if (!owner.isDestroyed()) owner.send('docs:document-output-progress', request.id, state)
+      },
+    })
+    return preview
+      ? { ok: true, preview: new Uint8Array(await readFile(output)) }
+      : { ok: true, path: output, imagesDropped: report.imagesDropped }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  } finally {
+    owner.removeListener('destroyed', abort)
+    nativeOutputRuns.delete(ownerId)
+    if (directory) await rm(directory, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+/** hidden export windows: webContents id -> what the renderer must write */
+const headlessExportTargets = new Map<number, DocsHeadlessTarget>()
+/** settled by 'docs:headless-export-done' (or by the renderer dying) */
+const headlessExportWaiters = new Map<number, (result: DocsHeadlessReport) => void>()
 
 /**
  * Render `input` to `outPath` (as PDF or standalone HTML) with no visible window.
@@ -3562,6 +3720,21 @@ export async function exportDocsHeadless(
   format: HeadlessExportFormat = 'pdf',
   timeoutMs = 300_000,
 ): Promise<void> {
+  await renderDocsOutput(input, outPath, format, timeoutMs)
+}
+
+async function renderDocsOutput(
+  input: string,
+  outPath: string,
+  format: HeadlessExportFormat | 'images',
+  timeoutMs: number,
+  job?: {
+    name: string
+    revisionDisplay?: DocsOutputRequest['revisionDisplay']
+    signal: AbortSignal
+    progress: (state: DocsOutputProgress) => void
+  },
+): Promise<DocsHeadlessReport> {
   const win = new BrowserWindow({
     show: false,
     width: 1360,
@@ -3576,12 +3749,26 @@ export async function exportDocsHeadless(
   })
   const wcId = win.webContents.id
   pendingWindowOpens.set(wcId, input)
-  headlessExportTargets.set(wcId, { outPath, format })
-  allowPdfWrite(wcId, outPath)
+  headlessExportTargets.set(wcId, {
+    outPath,
+    format,
+    revisionDisplay: job?.revisionDisplay,
+  })
+  if (format !== 'images') allowPdfWrite(wcId, outPath)
+  if (job)
+    backgroundOutputs.set(wcId, {
+      name: job.name,
+      progress: job.progress,
+      ...(format === 'images' ? { imageDirectory: outPath } : {}),
+    })
+  const cancel = () =>
+    headlessExportWaiters.get(wcId)?.({ ok: false, error: 'Document output canceled' })
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    const report = await new Promise<HeadlessExportReport>((resolve) => {
+    job?.signal.throwIfAborted()
+    const report = await new Promise<DocsHeadlessReport>((resolve) => {
       headlessExportWaiters.set(wcId, resolve)
+      job?.signal.addEventListener('abort', cancel, { once: true })
       win.webContents.on('render-process-gone', (_event, details) =>
         resolve({ ok: false, error: `docs renderer stopped (${details.reason})` }),
       )
@@ -3589,15 +3776,21 @@ export async function exportDocsHeadless(
         () => resolve({ ok: false, error: `docs export timed out after ${timeoutMs}ms` }),
         timeoutMs,
       )
-      void win.webContents.loadURL(rendererUrl(runtime.rendererUrl, 'docs'))
+      void win.webContents.loadURL(rendererUrl(runtime.rendererUrl, 'docs')).catch((error) => {
+        resolve({ ok: false, error: String(error) })
+      })
     })
     if (!report.ok) throw new Error(report.error ?? 'docs export failed')
+    return report
   } finally {
     if (timer) clearTimeout(timer)
+    job?.signal.removeEventListener('abort', cancel)
     headlessExportWaiters.delete(wcId)
     headlessExportTargets.delete(wcId)
     pendingWindowOpens.delete(wcId)
     if (!win.isDestroyed()) win.destroy()
+    backgroundOutputs.delete(wcId)
+    dropDocWriter(wcId)
   }
 }
 
@@ -3659,6 +3852,7 @@ export function createDocsWindow(openPath?: string): BrowserWindow {
   })
   win.on('closed', () => {
     pendingWindowOpens.delete(webContentsId)
+    nativeOutputSelections.delete(webContentsId)
     dropDocWriter(webContentsId)
     // release any close-guard waiter still keyed on the gone webContents
     closeCheckWaiters.get(webContentsId)?.({ dirty: false, autoSave: false })
@@ -3924,6 +4118,7 @@ export function createDocsView(openPath?: string): WebContentsView {
   const wcId = view.webContents.id
   view.webContents.once('destroyed', () => {
     pendingWindowOpens.delete(wcId)
+    nativeOutputSelections.delete(wcId)
     dropDocWriter(wcId)
     closeCheckWaiters.get(wcId)?.({ dirty: false, autoSave: false })
     closeCheckWaiters.delete(wcId)

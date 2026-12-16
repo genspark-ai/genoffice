@@ -8,6 +8,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, extname, join, resolve, sep } from 'node:path'
 import JSZip from 'jszip'
+import { PDFDocument } from 'pdf-lib'
 import { createRequire } from 'node:module'
 import { buildDocx } from '../packages/docx-engine/tests/helpers/build-docx'
 import { generateTocFieldXml } from '../packages/docx-engine/src/generate'
@@ -38,6 +39,13 @@ type FixtureWindow = Window & {
     agentActions: DocsEditorAction[]
     documentStates: boolean[]
     saveKinds: boolean[]
+    output: {
+      selections: string[]
+      requests: { format: string; target?: string; data: number[] }[]
+      finishSelect(target: string | null): void
+      finishOutput(): void
+      pdf: number[]
+    }
     closeState?: { autoSave: boolean }
   }
 }
@@ -147,6 +155,23 @@ async function startSdkFixture() {
           return async(...args)=>{if(name.startsWith('saveDocx'))window.fixture.fallback.push(name);return defaults[name];};
         }});
         const host=createExternalDocsHost('${sdkHostIsElectron ? 'electron' : 'browser'}',services,{submit:async action=>{window.fixture.agentActions.push(action);}});
+        if (location.search.includes('output')) {
+          const output=window.fixture.output={selections:[],requests:[],pdf:[]};
+          host.output={
+            select: ({format})=>{
+              output.selections.push(format);
+              return new Promise(resolve=>{output.finishSelect=resolve;});
+            },
+            run: async (request, report)=>{
+              const {format,target,document}=request;
+              output.requests.push({format,target,data:Array.from(new Uint8Array(document))});
+              report({stage:'render',completed:1,total:3});
+              await new Promise(resolve=>{output.finishOutput=resolve;});
+              return target ? {ok:true,path:'host://fixture/' + target,pages:3}
+                : {ok:true,preview:Uint8Array.from(output.pdf)};
+            }
+          };
+        }
         const doc=()=>({id:'browser:object',name:'Browser.docx',readOnly:window.fixture.readonly,
           ...(window.fixture.saved.length?{data:Uint8Array.from(window.fixture.saved).buffer}:{})});
         host.documents={autoSave:{enabled:true,intervalMs:600000,onBlur:true},initialDocument:async()=>location.search.includes('empty')?null:doc(),
@@ -188,10 +213,12 @@ async function startSdkFixture() {
       response.setHeader(
         'content-type',
         (
-          { '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2' } as Record<
-            string,
-            string
-          >
+          {
+            '.js': 'text/javascript',
+            '.mjs': 'text/javascript',
+            '.css': 'text/css',
+            '.woff2': 'font/woff2',
+          } as Record<string, string>
         )[extname(file)] ?? 'application/octet-stream',
       )
       response.end(await readFile(file))
@@ -204,6 +231,102 @@ async function startSdkFixture() {
   if (!address || typeof address === 'string') throw new Error('No browser fixture port')
   return { server, address }
 }
+
+test('the SDK File menu uses the embedding host for output and preserves the captured revision', async () => {
+  test.setTimeout(60000)
+  const { server, address } = await startSdkFixture()
+  let host: SdkTestHost | undefined
+  try {
+    host = await launchSdkTestHost()
+    const page = await host.newPage()
+    await page.goto(`http://127.0.0.1:${address.port}/?output`)
+    await page.waitForFunction(() => (window as unknown as FixtureWindow).sdkReady)
+    const pdf = await PDFDocument.create()
+    pdf.addPage().drawText('Fictional conversion preview')
+    const body = page.locator('.ProseMirror').first()
+    await body.click()
+    await page.keyboard.insertText('Fictional storage export')
+    const commands = [
+      'previewPdf',
+      'exportPdf',
+      'exportImages',
+      'exportMarkdown',
+      'exportHtml',
+    ] as const
+    await page.evaluate(
+      ({ commands, pdf }) => {
+        const { editor, fixture } = window as unknown as FixtureWindow
+        fixture.output.pdf = pdf
+        editor.ui.fileMenu.set({
+          documentToken: editor.documents.state()!.documentToken,
+          items: commands.map((command) => ({
+            type: 'command',
+            id: command,
+            command,
+            label: command,
+          })),
+        })
+      },
+      { commands, pdf: Array.from(await pdf.save()) },
+    )
+    const activate = async (command: (typeof commands)[number]) => {
+      await page.getByRole('button', { name: 'File', exact: true }).click()
+      await page.getByRole('menuitem', { name: command }).click()
+    }
+    const requests = () =>
+      page.evaluate(() => (window as unknown as FixtureWindow).fixture.output.requests)
+    const selections = () =>
+      page.evaluate(() => (window as unknown as FixtureWindow).fixture.output.selections)
+    const pick = (target: string | null) =>
+      page.evaluate(
+        (target) => (window as unknown as FixtureWindow).fixture.output.finishSelect(target),
+        target,
+      )
+    const finish = () =>
+      page.evaluate(() => (window as unknown as FixtureWindow).fixture.output.finishOutput())
+    const progress = page.locator('.doc-output-progress progress')
+    const preview = page.locator('.doc-output-preview[open]')
+    await activate('previewPdf')
+    await expect(progress).toHaveAttribute('max', '3')
+    expect(await selections()).toEqual([])
+    await finish()
+    await expect(preview.locator('canvas')).toBeVisible()
+    await preview.getByRole('button', { name: 'Close' }).click()
+    await activate('exportPdf')
+    await expect.poll(async () => (await selections()).length).toBe(1)
+    await pick(null)
+    expect(await requests()).toHaveLength(1)
+    await expect(progress).toHaveCount(0)
+    for (const [index, format] of ['pdf', 'images', 'md', 'html'].entries()) {
+      await activate(commands[index + 1])
+      await expect.poll(async () => (await selections()).at(-1)).toBe(format)
+      await expect(progress).toHaveCount(0)
+      const target = `selected-${format}`
+      await pick(target)
+      await expect(progress).toHaveAttribute('value', '1')
+      await expect(preview).toHaveCount(0)
+      const request = (await requests()).at(-1)!
+      expect(request).toMatchObject({ format, target })
+      const file = await JSZip.loadAsync(Uint8Array.from(request.data))
+      const xml = await file.file('word/document.xml')!.async('string')
+      expect(xml).toContain('Fictional storage export')
+      if (index === 0) {
+        await body.click()
+        await page.keyboard.insertText(' later edit')
+        expect(xml).not.toContain('later edit')
+      } else {
+        expect(xml).toContain('later edit')
+      }
+      await finish()
+      await expect(progress).toHaveCount(0)
+      await expect(page.getByText(`host://fixture/${target}`, { exact: false })).toBeVisible()
+    }
+    expect(await selections()).toEqual(['pdf', 'pdf', 'images', 'md', 'html'])
+  } finally {
+    await host?.close()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+})
 
 test('resizing a centered cell preserves the paper and both running margins', async () => {
   const paragraph = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`

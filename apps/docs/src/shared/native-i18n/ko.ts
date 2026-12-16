@@ -74,6 +74,7 @@ const ko = {
   menuSave: '저장',
   menuSaveAs: '다른 이름으로 저장…',
   menuPageSetup: '페이지 설정…',
+  menuPreviewPdf: 'PDF 미리보기',
   menuExportPdf: 'PDF로 내보내기…',
   menuExportHtml: 'HTML로 내보내기…',
   menuExportMarkdown: 'Markdown로 내보내기…',

@@ -73,6 +73,7 @@ const ja = {
   menuSave: '保存',
   menuSaveAs: '名前を付けて保存…',
   menuPageSetup: 'ページ設定…',
+  menuPreviewPdf: 'PDF をプレビュー',
   menuExportPdf: 'PDF としてエクスポート…',
   menuExportHtml: 'HTML としてエクスポート…',
   menuExportMarkdown: 'Markdown としてエクスポート…',

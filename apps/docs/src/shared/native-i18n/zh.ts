@@ -66,6 +66,7 @@ const zh = {
   menuSave: '保存',
   menuSaveAs: '另存为…',
   menuPageSetup: '页面设置…',
+  menuPreviewPdf: '预览 PDF',
   menuExportPdf: '导出为 PDF…',
   menuExportHtml: '导出为 HTML…',
   menuExportMarkdown: '导出为 Markdown…',

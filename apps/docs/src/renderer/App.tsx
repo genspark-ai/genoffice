@@ -4,6 +4,7 @@ import {
   getDocsHarness,
   getDocsResources,
   getDocsDocumentHost,
+  getDocsOutputHost,
   getDocsCheckers,
 } from './host/docs-host'
 import type { DocsEditorAction, DocsAiOperation } from '../shared/editor-action'
@@ -424,6 +425,8 @@ import {
   IconUndo,
   IconWebLayout,
 } from './components/icons'
+import { PdfOutputPreview } from './components/PdfOutputPreview'
+import type { DocsOutputIntent, DocsOutputProgress } from '../shared/document-output'
 import { ToastHost } from './components/toast'
 import {
   imageSizeOf,
@@ -576,6 +579,7 @@ import {
 import {
   applyAiDocContent as applyAiDocContentImpl,
   canOutputDocument,
+  buildDocBytes,
   exportPdf as exportPdfImpl,
   exportHtml as exportHtmlImpl,
   exportMarkdown as exportMarkdownImpl,
@@ -598,7 +602,7 @@ import {
   type PreviewExportState,
 } from './file-actions'
 import { BlockIndex } from './pagination-index'
-import { isPhasedContentPending } from './phased-content'
+import { isPhasedContentPending, waitForFullContent } from './phased-content'
 import { STREAMING_TAIL_INPUT_EVENT } from './editor/streaming-tail-guard'
 import { sameSectionInfos } from './pagination-sections'
 import {
@@ -2702,6 +2706,8 @@ export function App({
     bumpPendingExportTick: () => setPendingExportTick((n) => n + 1),
     printAutoOpenedPreviewRef,
     setPreviewExportState,
+    isolatedOutput: false,
+    reportOutputProgress: (progress) => getDocsHost().reportDocumentOutputProgress?.(progress),
     setShowPrintDialog,
     setStatus,
     setLocalizedStatus: setStatus,
@@ -3559,6 +3565,136 @@ export function App({
   const printDoc = useCallback(() => printDocImpl(fileCtxRef.current), [])
   const showPreview = useCallback(() => openPagePreview(fileCtxRef.current), [])
 
+  const outputRun = useRef<AbortController | null>(null)
+  const [outputProgress, setOutputProgress] = useState<{
+    intent: DocsOutputIntent
+    progress: DocsOutputProgress
+  } | null>(null)
+  const [pdfPreview, setPdfPreview] = useState<Uint8Array>()
+  useEffect(() => () => outputRun.current?.abort(), [])
+
+  const runOutput = useCallback(
+    async (intent: DocsOutputIntent): Promise<boolean> => {
+      const ctx = fileCtxRef.current
+      if (getDocsDocumentHost()?.capabilities?.export === false) return false
+      const document = ctx.doc
+      if (!document || !canOutputDocument(ctx) || outputRun.current) return false
+      const host = getDocsOutputHost()
+      const generation = currentDocGeneration()
+      const controller = new AbortController()
+      const { signal } = controller
+      outputRun.current = controller
+      try {
+        if (!host || (host.supports && !(await host.supports(intent)))) {
+          if (intent === 'previewPdf') {
+            await showPreview()
+            return true
+          }
+          return await {
+            pdf: exportPdf,
+            html: exportHtml,
+            md: exportMarkdown,
+            images: exportImages,
+          }[intent]()
+        }
+        if (generation !== currentDocGeneration()) return false
+        signal.throwIfAborted()
+        const format = intent === 'previewPdf' ? 'pdf' : intent
+        const selection = { format, name: document.fileName }
+        const target = intent === 'previewPdf' ? undefined : await host.select(selection)
+        if (target === null || generation !== currentDocGeneration()) return false
+        signal.throwIfAborted()
+        if (intent !== 'previewPdf') setShowPagePreview(false)
+        let pageCount = 0
+        const report = (progress: DocsOutputProgress) => {
+          if (progress.total !== undefined) pageCount = progress.total
+          if (!signal.aborted) setOutputProgress({ intent, progress })
+        }
+        report({ stage: 'prepare' })
+        await waitForFullContent()
+        signal.throwIfAborted()
+        const live = fileCtxRef.current
+        if (generation !== currentDocGeneration() || !canOutputDocument(live)) return false
+        let snapshot: ReturnType<typeof buildDocBytes> | undefined
+        const capture = () => {
+          window.dispatchEvent(new Event('ai-docs-commit-tables'))
+          snapshot = buildDocBytes(fileCtxRef.current, undefined, signal)
+        }
+        if (live.commitDocumentState) live.commitDocumentState(capture)
+        else capture()
+        const bytes = await snapshot
+        signal.throwIfAborted()
+        if (!bytes || generation !== currentDocGeneration()) return false
+        const data = bytes.buffer.slice(
+          bytes.byteOffset,
+          bytes.byteOffset + bytes.byteLength,
+        ) as ArrayBuffer
+        const result = await host.run(
+          {
+            ...selection,
+            id: crypto.randomUUID(),
+            target,
+            document: data,
+            revisionDisplay,
+          },
+          report,
+          signal,
+        )
+        if (signal.aborted || generation !== currentDocGeneration()) return false
+        if (!result.ok) throw new Error(result.error ?? t('appPreviewUnavailable'))
+        if (intent === 'previewPdf') {
+          if (!result.preview?.byteLength) throw new Error(t('appPreviewUnavailable'))
+          setPdfPreview(result.preview)
+        } else {
+          const path = result.path ?? ''
+          const key = {
+            pdf: 'appExportedPdf',
+            md: 'appExportedMarkdown',
+            html: 'appExportedHtml',
+          } as const
+          const message =
+            format === 'images'
+              ? t('appExportImagesDone', { count: result.pages ?? pageCount, dir: path })
+              : t(key[format], { path })
+          const missingMedia = result.imagesDropped
+            ? ` ${t('appExportMarkdownImagesDropped', { count: result.imagesDropped })}`
+            : ''
+          showToast(message + missingMedia)
+        }
+        return true
+      } catch (error) {
+        if (!signal.aborted) {
+          const key = (
+            {
+              pdf: 'appExportPdfFailed',
+              previewPdf: 'appExportPdfFailed',
+              images: 'appExportImagesFailed',
+              md: 'appExportMarkdownFailed',
+              html: 'appExportHtmlFailed',
+            } as const
+          )[intent]
+          showToast(
+            t(key, { error: error instanceof Error ? error.message : String(error) }),
+            'error',
+          )
+        }
+        return false
+      } finally {
+        outputRun.current = null
+        if (!signal.aborted) setOutputProgress(null)
+      }
+    },
+    [
+      exportHtml,
+      exportImages,
+      exportMarkdown,
+      exportPdf,
+      revisionDisplay,
+      setShowPagePreview,
+      showPreview,
+    ],
+  )
+
   // for real-device verification: trigger export directly via CDP (same as __pageDebug)
   useEffect(() => {
     ;(window as unknown as Record<string, unknown>).__exportPdf = exportPdf
@@ -3570,8 +3706,7 @@ export function App({
   }, [exportPdf, exportImages, showPreview])
 
   // Headless export mode (--headless-export): this renderer lives in a hidden
-  // window whose only job is to run the File menu's PDF or HTML export against
-  // a path the CLI chose, then report back so the main process can quit.
+  // window which renders the captured document to the destination supplied by its host.
   const headlessExportStartedRef = useRef(false)
   useEffect(() => {
     if (headlessExportStartedRef.current) return
@@ -3579,6 +3714,10 @@ export function App({
     void (async () => {
       const target = await getDocsHost().consumeHeadlessExport()
       if (!target) return
+      if (target.revisionDisplay) setRevisionDisplay(target.revisionDisplay)
+      getDocsHost().reportDocumentOutputProgress?.({ stage: 'prepare' })
+      const pagedOutput = target.format === 'pdf' || target.format === 'images'
+      let imagesDropped: number | undefined
       const report = await runHeadlessDocumentExport(
         target.outPath,
         // A failed open falls back to an untitled blank document (filePath
@@ -3586,13 +3725,31 @@ export function App({
         // success, so only a document that came from disk counts as ready.
         () => {
           const doc = fileCtxRef.current.doc
-          return { opened: typeof doc?.filePath === 'string', failed: doc?.filePath === null }
+          return {
+            opened: typeof doc?.filePath === 'string' && !doc.parsed.extras.openingSections,
+            failed: doc?.filePath === null,
+            pageCutSignature: pagedOutput
+              ? pageCutSignature(pageLayoutRef.current?.cuts ?? [])
+              : undefined,
+          }
         },
-        target.format === 'html' ? exportHtml : target.format === 'md' ? exportMarkdown : exportPdf,
+        (outPath) => {
+          const ctx: FileActionContext = {
+            ...fileCtxRef.current,
+            isolatedOutput: true,
+            reportDroppedOutputImages: (count) => {
+              imagesDropped = count
+            },
+          }
+          if (target.format === 'images') return exportImagesImpl(ctx)
+          if (target.format === 'html') return exportHtmlImpl(ctx, outPath)
+          if (target.format === 'md') return exportMarkdownImpl(ctx, outPath)
+          return exportPdfImpl(ctx, outPath)
+        },
       )
-      getDocsHost().headlessExportDone(report)
+      getDocsHost().headlessExportDone({ ...report, imagesDropped })
     })()
-  }, [exportPdf, exportHtml, exportMarkdown])
+  }, [exportPdf, exportHtml, exportImages, exportMarkdown])
 
   useEffect(() => {
     const pending = pendingMixedExportRef.current
@@ -7602,17 +7759,20 @@ export function App({
             setFindFocusGoTo((n) => n + 1)
           }
           break
+        case 'preview-pdf':
+          void runOutput('previewPdf')
+          break
         case 'export-pdf':
-          void exportPdf()
+          void runOutput('pdf')
           break
         case 'export-html':
-          void exportHtml()
+          void runOutput('html')
           break
         case 'export-markdown':
-          void exportMarkdown()
+          void runOutput('md')
           break
         case 'export-images':
-          void exportImages()
+          void runOutput('images')
           break
         case 'print':
           if (doc) void printDoc()
@@ -7626,6 +7786,7 @@ export function App({
     openFile,
     openRecent,
     save,
+    runOutput,
     nameWithAi,
     exportPdf,
     exportHtml,
@@ -8746,7 +8907,7 @@ export function App({
     }
   }
   fileMenuBindings.current.canExecute = (command) => {
-    const operation = command.startsWith('export') ? 'export' : command
+    const operation = command.startsWith('export') || command === 'previewPdf' ? 'export' : command
     if (
       getDocsDocumentHost()?.capabilities?.[
         operation as import('../shared/document-host').DocsDocumentOperation
@@ -8756,7 +8917,7 @@ export function App({
     if (command === 'new' || command === 'open') return !!editor && !docLoading
     if (!fileCtxRef.current.doc || !editor || docLoading) return false
     if (hasActiveDocumentDraft(editor)) return false
-    if (command.startsWith('export')) return true
+    if (operation === 'export') return !outputRun.current
     return !fileCtxRef.current.doc.hosted?.readOnly
   }
   fileMenuBindings.current.execute = (command) => {
@@ -8769,14 +8930,16 @@ export function App({
         return save(false)
       case 'saveAs':
         return save(true)
+      case 'previewPdf':
+        return runOutput('previewPdf')
       case 'exportPdf':
-        return exportPdf()
+        return runOutput('pdf')
       case 'exportHtml':
-        return exportHtml()
+        return runOutput('html')
       case 'exportMarkdown':
-        return exportMarkdown()
+        return runOutput('md')
       case 'exportImages':
-        return exportImages()
+        return runOutput('images')
     }
   }
   const docsFileMenu = useMemo(
@@ -8927,12 +9090,7 @@ export function App({
     onOpen: () => void openFile(),
     onSave: () => void save(false),
     onSaveAs: () => void save(true),
-    onConvert: (format: ConvertFormat) => {
-      if (format === 'pdf') void exportPdf()
-      else if (format === 'html') void exportHtml()
-      else if (format === 'md') void exportMarkdown()
-      else exportImages()
-    },
+    onConvert: (format: ConvertFormat) => void runOutput(format),
     onNameWithAi: () => void nameWithAi(),
     onToggleAi: toggleAgentPanel,
     onSection: (next: SectionSettings) => {
@@ -9756,6 +9914,7 @@ export function App({
       data-comment-popup={commentPopup ?? undefined}
     >
       <ToastHost />
+      {pdfPreview && <PdfOutputPreview bytes={pdfPreview} close={() => setPdfPreview(undefined)} />}
       {docCss && <style data-doc-css="">{docCss}</style>}
       {presentation.authorStyle && <style data-rev-authors="">{presentation.authorStyle}</style>}
       {presentation.optionsStyle && <style data-rev-options="">{presentation.optionsStyle}</style>}
@@ -10387,6 +10546,28 @@ export function App({
                 </>
               )}
               {!doc && t('appReady')}
+              {outputProgress && (
+                <span className="doc-output-progress" role="status">
+                  {t(
+                    (
+                      {
+                        pdf: 'appExportingPdf',
+                        images: 'appExportingImages',
+                        md: 'appExportingMarkdown',
+                        html: 'appExportingHtml',
+                        previewPdf: 'appNavPagesPending',
+                      } as const
+                    )[outputProgress.intent],
+                  )}
+                  <progress
+                    aria-label={t('appNavPagesPending')}
+                    max={outputProgress.progress.total}
+                    value={outputProgress.progress.completed}
+                  />
+                  {outputProgress.progress.total !== undefined &&
+                    `${outputProgress.progress.completed ?? 0} / ${outputProgress.progress.total}`}
+                </span>
+              )}
               {status && <span className="status-msg"> — {status}</span>}
             </div>
             <div className="status-right">
@@ -10755,7 +10936,11 @@ export function App({
               clearFloatShifts(wrap as HTMLElement)
             }
           }}
-          onExportPdf={() => void exportPdfImpl(fileCtxRef.current, undefined, 'preview')}
+          onExportPdf={() =>
+            void (getDocsOutputHost()
+              ? runOutput('pdf')
+              : exportPdfImpl(fileCtxRef.current, undefined, 'preview'))
+          }
           onClose={() => {
             if (previewExportState === 'cancelable') cancelGroupedPrint()
             else if (previewExportState === 'idle') setShowPagePreview(false)

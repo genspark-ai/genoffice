@@ -74,6 +74,7 @@ const ms = {
   menuSave: 'Simpan',
   menuSaveAs: 'Simpan Sebagai…',
   menuPageSetup: 'Persediaan Halaman…',
+  menuPreviewPdf: 'Pratonton PDF',
   menuExportPdf: 'Eksport sebagai PDF…',
   menuExportHtml: 'Eksport sebagai HTML…',
   menuExportMarkdown: 'Eksport sebagai Markdown…',

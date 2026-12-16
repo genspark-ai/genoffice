@@ -68,6 +68,7 @@ const zhTW = {
   menuSave: '儲存',
   menuSaveAs: '另存新檔…',
   menuPageSetup: '版面設定…',
+  menuPreviewPdf: '預覽 PDF',
   menuExportPdf: '匯出為 PDF…',
   menuExportHtml: '匯出為 HTML…',
   menuExportMarkdown: '匯出為 Markdown…',

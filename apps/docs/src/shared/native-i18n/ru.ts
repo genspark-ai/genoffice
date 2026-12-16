@@ -74,6 +74,7 @@ const ru = {
   menuSave: 'Сохранить',
   menuSaveAs: 'Сохранить как…',
   menuPageSetup: 'Параметры страницы…',
+  menuPreviewPdf: 'Предпросмотр PDF',
   menuExportPdf: 'Экспорт в PDF…',
   menuExportHtml: 'Экспорт в HTML…',
   menuExportMarkdown: 'Экспорт в Markdown…',

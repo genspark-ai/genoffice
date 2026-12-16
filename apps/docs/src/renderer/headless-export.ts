@@ -14,21 +14,13 @@ import {
   type HeadlessWaitOptions,
 } from '@genoffice/electron-utils/headless-export'
 
-/** Pagination publishes its PageCut signature here on every remeasure (App.tsx). */
-interface PageDebug {
-  pageCutSig?: string
-}
-
-const pageCutSig = (): string => {
-  const debug = (window as unknown as { __pageDebug?: PageDebug }).__pageDebug
-  return typeof debug?.pageCutSig === 'string' ? debug.pageCutSig : ''
-}
-
 export interface DocumentReadiness {
   /** a document loaded from disk is mounted in the editor */
   opened: boolean
   /** the boot open landed on the untitled blank fallback: the input is unreadable */
   failed: boolean
+  /** Current committed page cuts. Omit for output that does not use pagination. */
+  pageCutSignature?: string
 }
 
 const UNREADABLE = 'the input document did not open (corrupt, unsupported or password-protected)'
@@ -55,13 +47,14 @@ export async function waitForDocumentSettled(
     UNREADABLE,
     { timeoutMs, pollMs },
   )
+  if (readiness().pageCutSignature === undefined) return
   // Async @font-face loads change line-break points, so pagination is only
   // trustworthy once the faces the document asked for have settled.
   await documentFontsSettled()
   let stable = 0
   let last = ''
   while (Date.now() <= deadline) {
-    const sig = pageCutSig()
+    const sig = readiness().pageCutSignature ?? ''
     if (sig !== '') {
       stable = sig === last ? stable + 1 : 0
       last = sig

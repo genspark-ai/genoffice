@@ -124,7 +124,14 @@ import type {
   AiStreamRequest,
   GenSparkAccountStatus,
 } from '@genoffice/ai-provider'
-import type { HeadlessExportTarget } from '@genoffice/electron-utils/headless-export'
+import type {
+  DocsHeadlessReport,
+  DocsHeadlessTarget,
+  DocsOutputProgress,
+  DocsOutputRequest,
+  DocsOutputResult,
+  DocsOutputSelection,
+} from './document-output'
 import type { FaceVerticalMetrics } from '@genoffice/font-metrics'
 import type { AiPanelPrefs } from '@genoffice/ui'
 
@@ -270,6 +277,7 @@ export type MenuCommand =
   | 'replace'
   | 'goto'
   | 'print'
+  | 'preview-pdf'
   | 'export-pdf'
   | 'export-html'
   | 'export-markdown'
@@ -576,9 +584,17 @@ export interface DocsEditorApi {
   /** AI-authored content queued for this tab by create_document; one-shot, null when none */
   consumeAiDocContent(): Promise<AiDocContent | null>
   /** Headless export mode: the path and format this hidden renderer must export, null in normal use */
-  consumeHeadlessExport(): Promise<HeadlessExportTarget | null>
+  consumeHeadlessExport(): Promise<DocsHeadlessTarget | null>
+  /** Native transports for the SDK's document output capability. */
+  selectDocumentOutput?(request: DocsOutputSelection): Promise<string | null>
+  runDocumentOutput?(request: DocsOutputRequest): Promise<DocsOutputResult>
+  cancelDocumentOutput?(id: string): void
+  onDocumentOutputProgress?(
+    listener: (id: string, progress: DocsOutputProgress) => void,
+  ): () => void
+  reportDocumentOutputProgress?(progress: DocsOutputProgress): void
   /** Headless export mode: report the export outcome so the main process can quit */
-  headlessExportDone(result: { ok: boolean; error?: string }): void
+  headlessExportDone(result: DocsHeadlessReport): void
   /** AI create_document: build a new standalone file and open it in a new tab */
   createDocument(request: CreateDocumentRequest): Promise<CreateDocumentResult>
   /** receive documents opened from Finder/Explorer while the app is running */

@@ -73,6 +73,7 @@ const tr = {
   menuSave: 'Kaydet',
   menuSaveAs: 'Farklı Kaydet…',
   menuPageSetup: 'Sayfa Yapısı…',
+  menuPreviewPdf: 'PDF önizleme',
   menuExportPdf: 'PDF Olarak Dışa Aktar…',
   menuExportHtml: 'HTML Olarak Dışa Aktar…',
   menuExportMarkdown: 'Markdown Olarak Dışa Aktar…',

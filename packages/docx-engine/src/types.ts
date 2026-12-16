@@ -1272,6 +1272,8 @@ export interface FieldDisplay {
   hangTwips?: number
   /** leader of the tocLine's right tab stop (direct pPr, else the style); undefined = unknown, drawn as dots */
   leader?: TabStop['leader']
+  /** Effective formatting of the tab run that draws the leader. */
+  leaderFormat?: { fontFamily?: string; sizeHalfPoints?: number; bold?: boolean }
   /** position (twips, from the column edge) of that right tab stop; absent = the column edge */
   rightTabTwips?: number
   /** formatted result runs of a text field (italic journal names, a manual

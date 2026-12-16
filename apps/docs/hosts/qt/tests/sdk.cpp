@@ -3,9 +3,11 @@
 #include <QDir>
 #include <QEventLoop>
 #include <QFile>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QPointer>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -438,6 +440,106 @@ private slots:
         QVERIFY(script(editor, "(()=>{window.docsEditor.dispose();return true})()").value("ok").toBool());
         QVERIFY(call(editor, "ui.fileMenu.reset").contains("error"));
         editor.close();
+    }
+    void documentOutputUsesTheBackgroundRenderer() {
+        const auto nativeDialogsDisabled = QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        const auto restoreDialogs = qScopeGuard([nativeDialogsDisabled] {
+            QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, nativeDialogsDisabled);
+        });
+        QTemporaryDir workspace;
+        auto editor = instructionEditor(workspace);
+        editor->resize(1100, 850);
+        QSignalSpy ready(editor.get(), &foraoffice::DocsQtEditor::ready);
+        QSignalSpy failed(editor.get(), &foraoffice::DocsQtEditor::failed);
+        editor->show();
+        QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty() || !failed.isEmpty(), 30000);
+        QVERIFY2(!ready.isEmpty(), failed.isEmpty() ? "Editor did not become ready" : qPrintable(failed.front()[0].toString()));
+        QVERIFY(call(*editor, "documents.new").value("result").toBool());
+        QVERIFY(script(*editor, R"JS((() => {
+            const toggle = document.querySelector('.autosave-toggle input');
+            if (toggle?.checked) toggle.click();
+            return true;
+        })())JS").value("ok").toBool());
+        const auto edited = script(*editor, "(async()=>{const c=window.docsEditor.runtime.connect({id:'preview'});c.context();try{return await c.execute({id:'edit',name:'insert_content',input:{html:'<p>Fictional preview fixture</p>'}})}finally{c.close()}})()");
+        QVERIFY2(edited.value("ok").toBool(), qPrintable(edited.value("error").toString()));
+        auto outcome = script(*editor, R"JS((async()=>{
+            const frame = () => new Promise(requestAnimationFrame);
+            const deadline = performance.now() + 25000;
+            let sawProgress = false;
+            let sawPrintLayout = false;
+            const watch = new MutationObserver(() => {
+                sawProgress ||= !!document.querySelector('.doc-output-progress progress');
+                sawPrintLayout ||= !!document.querySelector('.pagination-preview');
+            });
+            watch.observe(document.body, {childList:true,subtree:true});
+            try {
+                document.querySelector('.ribbon-tab-file').click();
+                await frame();
+                const command = [...document.querySelectorAll('.file-menu button')].find(button =>
+                    button.textContent.includes('Preview') && button.textContent.includes('PDF'));
+                if (!command) throw Error('Missing PDF preview command');
+                command.click();
+                while (performance.now() < deadline) {
+                    const dialog = document.querySelector('dialog.doc-output-preview');
+                    const failure = document.querySelector('.app-toast.error');
+                    if (failure || dialog?.querySelector('[role=alert]')) throw Error((failure ?? dialog).textContent);
+                    if (dialog?.querySelector('canvas:not([hidden])')) return {sawProgress, sawPrintLayout};
+                    await frame();
+                }
+                throw Error(document.querySelector('[role=alert]')?.textContent ?? 'PDF preview timed out');
+            } finally { watch.disconnect(); }
+        })())JS");
+        QVERIFY2(outcome.value("ok").toBool(), qPrintable(outcome.value("error").toString()));
+        const auto result = outcome.value("result").toObject();
+        QVERIFY(result.value("sawProgress").toBool());
+        QVERIFY(!result.value("sawPrintLayout").toBool());
+        QVERIFY(script(*editor, "document.querySelector('.doc-output-preview header > button').click()")
+            .value("ok").toBool());
+        const auto before = call(*editor, "documents.state").value("result").toObject();
+        QDir root(workspace.path());
+        for (const auto& command : QStringList{"export-pdf", "export-markdown", "export-html", "export-images"}) {
+            QVERIFY(script(*editor, R"JS((() => {
+                window.outputHadProgress = false;
+                window.outputObserver?.disconnect();
+                window.outputObserver = new MutationObserver(() => {
+                    window.outputHadProgress ||= !!document.querySelector('.doc-output-progress progress');
+                });
+                window.outputObserver.observe(document.body, {childList:true,subtree:true});
+                return true;
+            })())JS").value("ok").toBool());
+            editor->triggerMenuCommand(command);
+            const auto liveDialog = [&]() -> QFileDialog* {
+                for (auto* dialog : editor->findChildren<QFileDialog*>())
+                    if (dialog->isVisible()) return dialog;
+                return nullptr;
+            };
+            QTRY_VERIFY_WITH_TIMEOUT(liveDialog() != nullptr, 10000);
+            QCOMPARE(script(*editor, "window.outputHadProgress").value("result").toBool(), false);
+            auto* picker = liveDialog();
+            const bool images = command == "export-images";
+            const auto destination = picker->selectedFiles().value(0);
+            QVERIFY(!destination.isEmpty());
+            QCOMPARE(images ? QDir(destination).canonicalPath() : QFileInfo(destination).absoluteDir().canonicalPath(),
+                root.canonicalPath());
+            QVERIFY(QMetaObject::invokeMethod(picker, "accept", Qt::QueuedConnection));
+            const auto outputs = [&] {
+                return images ? QDir(destination).entryList({"*.png"}, QDir::Files)
+                    : QFileInfo::exists(destination) ? QStringList{destination} : QStringList{};
+            };
+            QTRY_VERIFY_WITH_TIMEOUT(!outputs().isEmpty(), 15000);
+            QCOMPARE(outputs().size(), 1);
+            const auto filename = images ? QDir(destination).filePath(outputs().front()) : destination;
+            QFile file(filename);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const auto bytes = file.readAll();
+            if (images) QVERIFY(bytes.startsWith(QByteArray::fromHex("89504e470d0a1a0a")));
+            else if (command == "export-pdf") QVERIFY(bytes.startsWith("%PDF"));
+            else QVERIFY(bytes.contains("Fictional preview fixture"));
+            QTRY_VERIFY_WITH_TIMEOUT(script(*editor, "window.outputHadProgress && !document.querySelector('.doc-output-progress, .doc-output-preview, .pagination-preview')")
+                .value("result").toBool(), 10000);
+        }
+        QCOMPARE(call(*editor, "documents.state").value("result").toObject(), before);
     }
     void mixedRunCellEditPreservesSavedTableLayout() {
         QFile fixture(QFileInfo(QString::fromUtf8(__FILE__)).dir().filePath("fixtures/mixed-run-table.docx"));

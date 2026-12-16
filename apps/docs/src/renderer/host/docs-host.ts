@@ -6,12 +6,14 @@ import type { DocsResourceTools } from '../../shared/resource-tools'
 import { DOCS_FILE_COMMANDS } from '../../shared/resource-tools'
 import type { DocsDocumentHost } from '../../shared/document-host'
 import { withDocumentServices } from './document-services'
+import type { DocsOutputHost } from '../../shared/document-output'
 import type { DocsChecker } from '../sdk/annotations'
 
 export interface DocsHostAdapter {
   /** Host-provided checkers are installed anew for each document; findings never cross identities. */
   checkers?: Record<string, DocsChecker>
   documents?: DocsDocumentHost
+  output?: DocsOutputHost
   kind: 'electron' | 'qt' | 'browser'
   services: DocsEditorServices
   projects?: ProjectApi
@@ -153,4 +155,33 @@ export function getDocsDocumentHost(): DocsDocumentHost | undefined {
 }
 export function getDocsCheckers(): Record<string, DocsChecker> {
   return installed?.checkers ?? {}
+}
+
+/** Adapt a native bridge without exposing platform-specific dialogs to the editor. */
+export function createNativeDocsOutput(services: DocsEditorServices): DocsOutputHost | undefined {
+  const { selectDocumentOutput, runDocumentOutput } = services
+  if (!selectDocumentOutput || !runDocumentOutput) return
+  return {
+    select: (selection) => selectDocumentOutput.call(services, selection),
+    async run(request, progress, signal) {
+      signal.throwIfAborted()
+      const off = services.onDocumentOutputProgress?.((id, state) => {
+        if (id === request.id && !signal.aborted) progress(state)
+      })
+      const cancel = () => services.cancelDocumentOutput?.(request.id)
+      signal.addEventListener('abort', cancel, { once: true })
+      try {
+        return await runDocumentOutput.call(services, request)
+      } finally {
+        signal.removeEventListener('abort', cancel)
+        off?.()
+      }
+    },
+  }
+}
+
+export function getDocsOutputHost(): DocsOutputHost | undefined {
+  if (installed) return installed.output
+  const services = electronDocsServices()
+  return services && createNativeDocsOutput(services)
 }

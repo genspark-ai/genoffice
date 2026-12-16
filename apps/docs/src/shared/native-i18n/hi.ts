@@ -74,6 +74,7 @@ const hi = {
   menuSave: 'सहेजें',
   menuSaveAs: 'इस रूप में सहेजें…',
   menuPageSetup: 'पृष्ठ सेटअप…',
+  menuPreviewPdf: 'PDF का पूर्वावलोकन',
   menuExportPdf: 'PDF के रूप में निर्यात करें…',
   menuExportHtml: 'HTML के रूप में निर्यात करें…',
   menuExportMarkdown: 'Markdown के रूप में निर्यात करें…',

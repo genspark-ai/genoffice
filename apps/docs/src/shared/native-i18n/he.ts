@@ -71,6 +71,7 @@ const he = {
   menuSave: 'שמירה',
   menuSaveAs: 'שמירה בשם…',
   menuPageSetup: 'הגדרת עמוד…',
+  menuPreviewPdf: 'תצוגה מקדימה של PDF',
   menuExportPdf: 'ייצוא כ-PDF…',
   menuExportHtml: 'ייצוא כ-HTML…',
   menuExportMarkdown: 'ייצוא כ-Markdown…',

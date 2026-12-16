@@ -7,6 +7,7 @@ export const DOCS_FILE_MENU_COMMANDS = [
   'open',
   'save',
   'saveAs',
+  'previewPdf',
   'exportPdf',
   'exportHtml',
   'exportMarkdown',

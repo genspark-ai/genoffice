@@ -195,6 +195,17 @@ const api: DesktopApi = {
     printPdfParts: (parts: string[], job: PrintJobOptions, paper: PrintPaper) =>
       ipcRenderer.invoke('docs:print-pdf-parts', parts, job, paper),
   }),
+  selectDocumentOutput: (request) => ipcRenderer.invoke('docs:select-document-output', request),
+  runDocumentOutput: (request) => ipcRenderer.invoke('docs:run-document-output', request),
+  cancelDocumentOutput: (id) => ipcRenderer.send('docs:cancel-document-output', id),
+  onDocumentOutputProgress: (handler) => {
+    const listener = (_event: IpcRendererEvent, ...args: Parameters<typeof handler>) =>
+      handler(...args)
+    ipcRenderer.on('docs:document-output-progress', listener)
+    return () => ipcRenderer.removeListener('docs:document-output-progress', listener)
+  },
+  reportDocumentOutputProgress: (progress) =>
+    ipcRenderer.send('docs:report-document-output-progress', progress),
   exportPdf: (
     defaultName: string,
     pageWidthTwips: number,

@@ -10,7 +10,8 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'rea
 import { createPortal } from 'react-dom'
 import type { Lang } from '@genoffice/i18n'
 
-export type ConvertFormat = 'pdf' | 'html' | 'md' | 'images'
+export type ConvertFormat = DocsOutputIntent
+import type { DocsOutputIntent } from '../../shared/document-output'
 import type {
   ChangeEvent,
   KeyboardEvent as ReactKeyboardEvent,
@@ -2381,6 +2382,7 @@ function RibbonInner({
 
   const convertItems = (
     [
+      ['previewPdf', 'ribbonPagePreview'],
       ['pdf', 'ribbonConvertPdf'],
       ['html', 'ribbonConvertHtml'],
       ['md', 'ribbonConvertMarkdown'],
@@ -2395,7 +2397,7 @@ function RibbonInner({
         onConvert(format)
       }}
     >
-      {t(key)}
+      {format === 'previewPdf' ? `${t(key)} (PDF)` : t(key)}
     </button>
   ))
 
@@ -2436,6 +2438,7 @@ function RibbonInner({
                   type: 'group',
                   id: 'exports',
                   items: [
+                    { type: 'command', id: 'previewPdf', command: 'previewPdf' },
                     { type: 'command', id: 'exportPdf', command: 'exportPdf' },
                     { type: 'command', id: 'exportHtml', command: 'exportHtml' },
                     { type: 'command', id: 'exportMarkdown', command: 'exportMarkdown' },
@@ -2445,20 +2448,22 @@ function RibbonInner({
               ]
             }
             commandLabel={(command) =>
-              t(
-                (
-                  {
-                    new: 'appNew',
-                    open: 'ribbonOpen',
-                    save: 'ribbonSave',
-                    saveAs: 'ribbonSaveAs',
-                    exportPdf: 'ribbonConvertPdf',
-                    exportHtml: 'ribbonConvertHtml',
-                    exportMarkdown: 'ribbonConvertMarkdown',
-                    exportImages: 'ribbonConvertImages',
-                  } as const
-                )[command],
-              )
+              command === 'previewPdf'
+                ? `${t('ribbonPagePreview')} (PDF)`
+                : t(
+                    (
+                      {
+                        new: 'appNew',
+                        open: 'ribbonOpen',
+                        save: 'ribbonSave',
+                        saveAs: 'ribbonSaveAs',
+                        exportPdf: 'ribbonConvertPdf',
+                        exportHtml: 'ribbonConvertHtml',
+                        exportMarkdown: 'ribbonConvertMarkdown',
+                        exportImages: 'ribbonConvertImages',
+                      } as const
+                    )[command],
+                  )
             }
             canExecute={
               canExecuteFileCommand ??
@@ -2480,12 +2485,13 @@ function RibbonInner({
                 onConvert(
                   (
                     {
+                      previewPdf: 'previewPdf',
                       exportPdf: 'pdf',
                       exportHtml: 'html',
                       exportMarkdown: 'md',
                       exportImages: 'images',
                     } as const
-                  )[id as 'exportPdf'],
+                  )[id as 'exportPdf' | 'previewPdf'],
                 )
             }}
           />

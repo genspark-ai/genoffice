@@ -1,4 +1,5 @@
 #include "DocsQtEditor.hpp"
+#include <algorithm>
 #include "DocsQtBackend.hpp"
 #include "DocsQtPrinting.hpp"
 #include <QBuffer>
@@ -236,6 +237,7 @@ DocsQtEditor::DocsQtEditor(DocsQtOptions options, QWidget* parent) : QWidget(par
         {"attachments", QJsonArray::fromStringList(options_.attachments)}, {"knowledge", QJsonArray::fromStringList(options_.knowledge)}};
     if (!options_.initialPath.isEmpty()) backendOptions.insert("initialPath", options_.initialPath);
     if (!options_.initialContent.isEmpty()) backendOptions.insert("initialContent", options_.initialContent);
+    if (!options_.initialOutput.isEmpty()) backendOptions.insert("initialOutput", options_.initialOutput);
     const auto cli = QDir(options_.packageRoot).filePath("cli/genoffice.cjs");
     if (QFileInfo::exists(cli)) backendOptions.insert("cli", QJsonObject{{"executable", options_.nodeExecutable}, {"entry", cli}});
     auto* thread = new QThread(qApp);
@@ -269,6 +271,7 @@ DocsQtEditor::DocsQtEditor(DocsQtOptions options, QWidget* parent) : QWidget(par
 
 DocsQtEditor::~DocsQtEditor() {
     disposing_ = true;
+    if (outputEditor_) delete std::exchange(outputEditor_, nullptr);
     stopBackend();
     delete printing_;
     printing_ = nullptr;
@@ -313,6 +316,46 @@ void DocsQtEditor::backendMessage(const QJsonObject& message) {
             if (!result.ok) self->sendBackend(errorResult(id, result.error));
             else self->sendBackend({{"jsonrpc", "2.0"}, {"id", id}, {"result", QJsonObject{{"base64", QString::fromLatin1(result.pdf.toBase64())}}}});
         });
+    } else if (method == "host.runDocumentOutput") {
+        if (outputEditor_ || !options_.initialOutput.isEmpty()) {
+            sendBackend(errorResult(id, tr("A document output is already running.")));
+            return;
+        }
+        const auto params = message.value("params").toObject();
+        const auto directory = params.value("directory").toString();
+        const auto output = params.value("output").toObject();
+        DocsQtOptions job;
+        job.packageRoot = options_.packageRoot;
+        job.nodeExecutable = options_.nodeExecutable;
+        job.stateDirectory = QDir(directory).filePath(QStringLiteral("state"));
+        job.initialPath = params.value("input").toString();
+        job.initialOutput = output;
+        job.defaultSaveDirectory = directory;
+        job.readRoots = {directory};
+        job.writeRoots = {directory};
+        job.language = options_.language;
+        outputRequest_ = id;
+        auto* renderer = new DocsQtEditor(std::move(job), this);
+        outputEditor_ = renderer;
+        renderer->resize(1360, 900);
+        if (renderer->view()) renderer->view()->resize(1360, 900);
+        connect(renderer, &DocsQtEditor::backgroundOutputProgress, this,
+            [this, renderer, jobId = params.value("id")](const QJsonObject& progress) {
+                if (outputEditor_ == renderer) reportDocumentOutputProgress(jobId.toString(), progress);
+            });
+        const auto done = [this, renderer, id](const QJsonObject& outcome) {
+            if (outputEditor_ != renderer) return;
+            outputEditor_ = nullptr;
+            outputRequest_.clear();
+            renderer->deleteLater();
+            if (!stopping_)
+                sendBackend({{"jsonrpc", "2.0"}, {"id", id}, {"result", outcome}});
+        };
+        connect(renderer, &DocsQtEditor::backgroundOutputFinished, this, done);
+        connect(renderer, &DocsQtEditor::failed, this,
+            [done](const QString& message) { done({{"ok", false}, {"error", message}}); });
+        QTimer::singleShot(300000, renderer,
+            [done] { done({{"ok", false}, {"error", QObject::tr("Document output timed out.")}}); });
     } else if (method == "host.printDocument") {
         const auto params = message.value("params").toObject();
         const auto width = params.value("widthTwips");
@@ -418,7 +461,14 @@ void DocsQtEditor::backendMessage(const QJsonObject& message) {
         }
         else { sendBackend(errorResult(id, tr("Unknown native dialog."))); return; }
         sendBackend({{"jsonrpc", "2.0"}, {"id", id}, {"result", result}});
-    } else if (method == "host.cancel") editorRequests_.remove(message.value("params").toObject().value("id").toString());
+    } else if (method == "host.cancel") {
+        const auto canceled = message.value("params").toObject().value("id").toString();
+        editorRequests_.remove(canceled);
+        if (outputEditor_ && outputRequest_ == canceled) {
+            outputRequest_.clear();
+            std::exchange(outputEditor_, nullptr)->deleteLater();
+        }
+    }
     else if (method.startsWith("editor.")) {
         if (!id.isEmpty()) editorRequests_.insert(id);
         emit channel_->command(json(message));
@@ -598,6 +648,11 @@ void DocsQtEditor::fromRendererResult(const QString& source) {
     sendBackend(message);
 }
 
+void DocsQtEditor::reportDocumentOutputProgress(const QString& jobId, const QJsonObject& progress) {
+    Q_ASSERT(QThread::currentThread() == thread());
+    if (!stopping_) hostEvent(QStringLiteral("onDocumentOutputProgress"), {jobId, progress});
+}
+
 void DocsQtEditor::serviceCall(const QJsonValue& id, const QString& method, const QJsonArray& args) {
     if (disabledServices_.contains(method)) {
         rendererError(id, tr("The host disabled this service."), {{"errorCode", "permission_denied"}});
@@ -617,6 +672,20 @@ void DocsQtEditor::serviceCall(const QJsonValue& id, const QString& method, cons
         });
         return;
     }
+    if (method == "supportsDocumentOutput") {
+        const auto intent = args.at(0).toString();
+        const QStringList services =
+            intent == "pdf" || intent == "previewPdf" ? QStringList{"exportPdf", "printPdfBuffer", "saveMergedPdf"} :
+            intent == "html" ? QStringList{"exportHtml"} :
+            intent == "md" ? QStringList{"exportMarkdown"} :
+            intent == "images" ? QStringList{"pickExportImagesTarget", "takeExportPdf", "writeExportImage"} : QStringList{};
+        const bool customOutput = serviceHandlers_.contains(QStringLiteral("runDocumentOutput"));
+        const bool legacyOutput = std::any_of(services.begin(), services.end(), [this](const auto& service) {
+            return serviceHandlers_.contains(service) || disabledServices_.contains(service);
+        });
+        rendererReply(id, customOutput || !legacyOutput);
+        return;
+    }
     // A managed host cannot accidentally reach local persistence through an omitted callback.
     if (options_.documentHost.value("enabled").toBool()) {
         static const QSet<QString> localLifecycle{"openDocx", "openDocxPath", "openDocxDecrypt",
@@ -630,7 +699,7 @@ void DocsQtEditor::serviceCall(const QJsonValue& id, const QString& method, cons
         "openDocx", "openDocxPath", "openDocxDecrypt", "saveDocx", "saveDocxAs", "saveDocxNew", "saveDocxTo", "writeRecoveryCopy",
         "setDocPassword", "docPasswordIntentRevision", "discardDocPasswordIntents", "getRecentFiles", "fontMetrics", "fetchImage", "pickImage", "readImageSource",
         "createDocument", "getResourceState", "readAttachment", "kbList", "kbSearch", "kbRead", "runCli", "cancelCli", "pickMergeDataSource", "writeMergeOutput",
-        "exportPdf", "exportHtml", "exportMarkdown", "printPdfBuffer", "saveMergedPdf", "pickExportImagesTarget", "takeExportPdf", "writeExportImage", "saveImageAs"};
+        "selectDocumentOutput", "runDocumentOutput", "cancelDocumentOutput", "exportPdf", "exportHtml", "exportMarkdown", "printPdfBuffer", "saveMergedPdf", "pickExportImagesTarget", "takeExportPdf", "writeExportImage", "saveImageAs"};
     if (nodeServices.contains(method)) {
         backendCall(QStringLiteral("services.call"), {{"method", method}, {"args", args}}, [this, id, method](const QJsonObject& response) {
             if (qEnvironmentVariableIsSet("FORAOFFICE_DOCS_DIAGNOSTICS")) qInfo("Docs service completed: %s ok=%d", qPrintable(method), !response.contains("error"));
@@ -722,7 +791,11 @@ void DocsQtEditor::serviceCall(const QJsonValue& id, const QString& method, cons
     else rendererError(id, tr("The Qt host does not provide this service: %1").arg(method));
 }
 void DocsQtEditor::serviceNotify(const QString& method, const QJsonArray& args) {
-    if (method == "reportCreatedDocument") {
+    if (method == "headlessExportDone" && !options_.initialOutput.isEmpty()) {
+        emit backgroundOutputFinished(args.at(0).toObject());
+    } else if (method == "reportDocumentOutputProgress" && !options_.initialOutput.isEmpty()) {
+        emit backgroundOutputProgress(args.at(0).toObject());
+    } else if (method == "reportCreatedDocument") {
         const auto result = args.at(0).toObject();
         if (!creationReported_ && result.value("creationId") == options_.initialContent.value("creationId")) {
             creationReported_ = true;

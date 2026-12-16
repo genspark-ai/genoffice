@@ -121,6 +121,8 @@ function tocNumTabOf(
   return stop?.pos
 }
 
+const RUN_TAB_RE = /<w:tab\s*[/]>|<w:tab>\s*<[/]w:tab>/
+
 const CJK_INK_RE = /[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]/
 
 /** a face the run's own w:rFonts declares for the slot */
@@ -338,6 +340,15 @@ export function fieldDisplayOf(
     // (html2docx exports) often carries nothing
     const rightTab = tocRightTabOf(pPr, styles?.get(styleId), eff.tabStops)
     const leader = rightTab?.leader
+    // The last run-level tab produces the leader. The heading and page number
+    // can use different script slots, fonts, and sizes from that tab.
+    let leaderRun: EffectiveRPr | undefined
+    if (leader && leader !== 'none') {
+      const source = deleted ? xml : live
+      for (const [, runXml] of source.matchAll(/<w:r(?:\s[^>]*)?>([\s\S]*?)<\/w:r>/g)) {
+        if (RUN_TAB_RE.test(runXml)) leaderRun = resolveRunProps(rPrNodeOf(runXml), eff, ctx)
+      }
+    }
     const firstLine = eff.indent.firstLine ?? 0
     const firstLineStart = (eff.indent.left ?? 0) + firstLine
     // font size from visible result runs only: field-machinery runs
@@ -373,6 +384,15 @@ export function fieldDisplayOf(
       ...(bold ? { bold } : {}),
       ...(runStyleId ? { runStyleId } : {}),
       ...(leader ? { leader } : {}),
+      ...(leaderRun
+        ? {
+            leaderFormat: {
+              fontFamily: leaderRun.fonts.ascii,
+              sizeHalfPoints: leaderRun.sizeHalfPoints,
+              bold: leaderRun.bold,
+            },
+          }
+        : {}),
       ...(rightTab?.pos ? { rightTabTwips: rightTab.pos } : {}),
       ...tocLineOf(eff),
       ...geometry,

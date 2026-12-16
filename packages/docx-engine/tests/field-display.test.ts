@@ -76,7 +76,7 @@ describe('field paragraph display model', () => {
     const doc = await parseDocx(await buildDocx({ bodyXml: TOC_ENTRY_PARAGRAPH }))
     const block = doc.blocks[0]
     expect(block.type).toBe('passthrough')
-    expect(block.fieldDisplay).toEqual({
+    expect(block.fieldDisplay).toMatchObject({
       kind: 'tocLine',
       left: '第一章 概述',
       right: '2',
@@ -126,6 +126,25 @@ describe('field paragraph display model', () => {
     // direct stop wins; a direct right stop without w:leader is a bare tab;
     // no direct right stop falls back to the style; nothing known stays undefined
     expect(leaders).toEqual(['hyphen', 'none', 'dot', undefined, 'underscore'])
+  })
+
+  it('resolves the right tab format independently of the title and deleted runs', async () => {
+    const xml = TOC_ENTRY_PARAGRAPH.replace(
+      '<w:r><w:t>第一章 概述</w:t></w:r>',
+      '<w:r><w:rPr><w:rFonts w:ascii="Arial"/><w:b/><w:sz w:val="32"/></w:rPr><w:t>Upper canopy</w:t></w:r>',
+    ).replace(
+      '<w:r><w:tab/></w:r>',
+      '<w:r><w:rPr><w:rFonts w:ascii="Times New Roman"/><w:sz w:val="21"/></w:rPr><w:tab/></w:r>' +
+        '<w:del w:id="1" w:author="Test"><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:tab/></w:r></w:del>',
+    )
+    const doc = await parseDocx(await buildDocx({ bodyXml: xml }))
+    expect(doc.blocks[0].fieldDisplay).toMatchObject({
+      left: 'Upper canopy',
+      fontFamily: 'Arial',
+      bold: true,
+      szHalfPoints: 32,
+      leaderFormat: { fontFamily: 'Times New Roman', sizeHalfPoints: 21, bold: false },
+    })
   })
 
   it('a TOC entry reads single-quoted tab stop values and leaders', async () => {

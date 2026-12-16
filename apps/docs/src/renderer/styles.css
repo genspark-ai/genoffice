@@ -16478,3 +16478,45 @@ tr > .page-gap-cut {
 .doc-drag-guide[data-kind='outline'] {
   border-style: dashed;
 }
+
+.doc-output-progress {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: 10px;
+}
+.doc-output-progress progress {
+  width: 108px;
+}
+.doc-output-preview {
+  width: min(96vw, 1000px);
+  max-height: 92vh;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--surface);
+}
+.doc-output-preview header,
+.doc-output-preview nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.doc-output-preview header {
+  justify-content: space-between;
+  padding: 10px 16px;
+}
+.doc-output-preview-page {
+  display: grid;
+  place-items: start center;
+  overflow: auto;
+  max-height: 80vh;
+  padding: 12px;
+}
+.doc-output-preview-page canvas {
+  background: var(--docs-paper);
+  max-width: 100%;
+  height: auto !important;
+}

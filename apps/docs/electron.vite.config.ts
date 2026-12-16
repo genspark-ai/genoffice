@@ -35,6 +35,14 @@ export default defineConfig({
       }),
     ],
     resolve: { alias: localAlias },
+    build: {
+      rollupOptions: {
+        input: {
+          index: resolve(__dirname, 'src/main/index.ts'),
+          'docs-output-pdf-worker': resolve(__dirname, 'src/main/output-pdf-worker.ts'),
+        },
+      },
+    },
   },
   preload: {
     // Sandboxed preload scripts cannot require arbitrary npm packages at

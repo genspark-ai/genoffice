@@ -73,6 +73,7 @@ const en = {
   menuSave: 'Save',
   menuSaveAs: 'Save As…',
   menuPageSetup: 'Page Setup…',
+  menuPreviewPdf: 'Preview PDF',
   menuExportPdf: 'Export as PDF…',
   menuExportHtml: 'Export as HTML…',
   menuExportMarkdown: 'Export as Markdown…',
