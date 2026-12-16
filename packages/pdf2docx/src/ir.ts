@@ -408,9 +408,15 @@ export interface FootnoteIR {
 /** Full-page raster fallback for scanned / degraded pages. */
 export interface PageRender {
   data: Uint8Array
-  mime: 'image/png'
+  /** JPEG for a photographic raster much smaller that way (extract/raster.ts) */
+  mime: 'image/png' | 'image/jpeg'
   pixelWidth: number
   pixelHeight: number
+  /**
+   * the bytes the document embeds when they differ from `data`: a scanned
+   * page's render stays PNG for recognition, its JPEG goes in the document
+   */
+  embed?: { data: Uint8Array; mime: 'image/jpeg' }
 }
 
 export interface IrPage {

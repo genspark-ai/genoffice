@@ -6,6 +6,7 @@
  */
 import { readFileSync } from 'node:fs'
 import type { PdfiumModule } from '../../src'
+import { encodeJpeg } from '../../../core-wasm/src/jpeg'
 import { encodeRgbaPng } from '../../src/extract'
 
 // ── pdf-lib fixtures ──
@@ -67,6 +68,63 @@ export async function buildJpegPdf(): Promise<Uint8Array> {
   const page = doc.addPage([612, 792])
   const image = await doc.embedJpg(tinyJpeg())
   page.drawImage(image, { x: 236, y: 500, width: 140, height: 140 })
+  return doc.save()
+}
+
+/** a photograph-like JPEG: smooth colour fields with grain */
+export function photoJpeg(width: number, height: number, seed = 1): Uint8Array {
+  const rgba = new Uint8Array(width * height * 4)
+  let s = seed
+  const rnd = () => (s = (s * 1103515245 + 12345) >>> 0) / 2 ** 32
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4
+      const n = (rnd() - 0.5) * 24
+      rgba[i] = 128 + 80 * Math.sin(x / 23 + seed) + n
+      rgba[i + 1] = 110 + 70 * Math.cos(y / 31) + n
+      rgba[i + 2] = 90 + 60 * Math.sin((x + y) / 41) + n
+      rgba[i + 3] = 255
+    }
+  }
+  return encodeJpeg(rgba, width, height, 80)!
+}
+
+/**
+ * Report-cover pages: a navy page, a photo clipped to a cut-corner polygon
+ * over it, white type in a box. The clip makes the photo see-through, which
+ * a PDF-to-Word conversion used to carry as a multi-megabyte PNG per page.
+ */
+export async function buildClippedPhotoPdf(pages = 3): Promise<Uint8Array> {
+  const lib = await import('pdf-lib')
+  const { PDFDocument, StandardFonts, rgb } = lib
+  const doc = await PDFDocument.create()
+  const font = await doc.embedFont(StandardFonts.HelveticaBold)
+  for (let p = 0; p < pages; p++) {
+    const page = doc.addPage([612, 792])
+    const image = await doc.embedJpg(photoJpeg(600, 740, p + 1))
+    page.drawRectangle({ x: 0, y: 0, width: 612, height: 792, color: rgb(0.13, 0.2, 0.27) })
+    page.pushOperators(
+      lib.pushGraphicsState(),
+      lib.moveTo(30, 60),
+      lib.lineTo(500, 60),
+      lib.lineTo(582, 160),
+      lib.lineTo(582, 740),
+      lib.lineTo(30, 740),
+      lib.closePath(),
+      lib.clip(),
+      lib.endPath(),
+    )
+    page.drawImage(image, { x: 30, y: 60, width: 552, height: 680 })
+    page.pushOperators(lib.popGraphicsState())
+    page.drawRectangle({ x: 60, y: 90, width: 300, height: 50, color: rgb(0.08, 0.16, 0.26) })
+    page.drawText('Operational Test & Evaluation', {
+      x: 66,
+      y: 108,
+      size: 14,
+      font,
+      color: rgb(1, 1, 1),
+    })
+  }
   return doc.save()
 }
 

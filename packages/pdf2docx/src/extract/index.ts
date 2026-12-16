@@ -16,6 +16,7 @@ import {
   rectArea,
 } from '../geometry'
 import type { PdfChar, PageRender, RawPath, RawSubpath } from '../ir'
+import { encodeRaster, jpegIfSmaller } from './raster'
 import { pageAnchorName } from '../ir'
 import { isEastAsianScript, scriptOf } from '../script'
 import type { PdfiumModule } from './pdfium'
@@ -596,6 +597,8 @@ function readImages(
   /** page /Rotate in quarter turns: GetRenderedBitmap ignores it, so the pixels
    * turn here to land upright in the display-space box (P27) */
   rotation = 0,
+  /** the page's index, for flattening a see-through image onto what it covers */
+  pageIndex = -1,
 ): ExtractedImage[] {
   const images: ExtractedImage[] = []
   const count = m._FPDFPage_CountObjects(page)
@@ -708,7 +711,24 @@ function readImages(
           bottom: (cropBox.y0 - box.y0) / (box.y1 - box.y0),
         }
       : null
-    const image = extractImagePayload(m, doc, page, obj, box, crop, alpha, rotation, mirror)
+    // a top-level image on an unrotated page can be flattened onto what it
+    // covers (renderUnderImage): only there do object indexes give its depth
+    const flatten: FlattenTarget | null =
+      parent === null && rotation === 0 && pageIndex >= 0
+        ? { pageIndex, z, region: cropBox ?? box }
+        : null
+    const image = extractImagePayload(
+      m,
+      doc,
+      page,
+      obj,
+      box,
+      crop,
+      alpha,
+      rotation,
+      mirror,
+      flatten,
+    )
     if (image) images.push({ ...image, ...(cropBox ? { box: cropBox } : {}), z })
   }
   try {
@@ -904,6 +924,71 @@ function tryRawJpeg(
   return { box, data, mime: 'image/jpeg', pixelWidth: naturalW, pixelHeight: naturalH }
 }
 
+/** where a top-level image sits: its page, paint index and visible region */
+interface FlattenTarget {
+  pageIndex: number
+  z: number
+  region: Rect
+}
+
+/**
+ * The image's visible region as the page paints it, image included, with
+ * nothing drawn above it: a SECOND instance of the page drops every object
+ * after the image, and every text object before it (that text stays
+ * editable in the document; baked into the picture it would show twice).
+ * Renders `scale` pixels per point; null when the render is refused.
+ */
+function renderUnderImage(
+  m: PdfiumModule,
+  doc: number,
+  target: FlattenTarget,
+  scale: number,
+): { rgba: Uint8Array; width: number; height: number } | null {
+  const { region } = target
+  const regionPx = (region.x1 - region.x0) * (region.y1 - region.y0) * scale * scale
+  if (regionPx > RENDER_MAX_TOTAL_PX) {
+    scale = Math.sqrt(RENDER_MAX_TOTAL_PX / Math.max(1, regionPx / (scale * scale)))
+  }
+  const width = Math.max(1, Math.min(RERENDER_MAX_PX, Math.round((region.x1 - region.x0) * scale)))
+  const height = Math.max(1, Math.min(RERENDER_MAX_PX, Math.round((region.y1 - region.y0) * scale)))
+  const page = m._FPDF_LoadPage(doc, target.pageIndex)
+  if (!page) return null
+  try {
+    const total = m._FPDFPage_CountObjects(page)
+    for (let i = total - 1; i >= 0; i--) {
+      if (i === target.z) continue
+      const obj = m._FPDFPage_GetObject(page, i)
+      if (!obj) continue
+      if (i < target.z && m._FPDFPageObj_GetType(obj) !== FPDF_PAGEOBJ_TEXT) continue
+      if (m._FPDFPage_RemoveObject(page, obj)) m._FPDFPageObj_Destroy(obj)
+    }
+    const pageWidthPt = m._FPDF_GetPageWidthF(page)
+    const pageHeightPt = m._FPDF_GetPageHeightF(page)
+    const sx = width / (region.x1 - region.x0)
+    const sy = height / (region.y1 - region.y0)
+    const bitmap = m._FPDFBitmap_Create(width, height, 0)
+    if (!bitmap) return null
+    try {
+      m._FPDFBitmap_FillRect(bitmap, 0, 0, width, height, 0xffffffff)
+      m._FPDF_RenderPageBitmap(
+        bitmap,
+        page,
+        Math.round(-region.x0 * sx),
+        Math.round(-(pageHeightPt - region.y1) * sy),
+        Math.round(pageWidthPt * sx),
+        Math.round(pageHeightPt * sy),
+        0,
+        0,
+      )
+      return bitmapToRgba(m, bitmap)
+    } finally {
+      m._FPDFBitmap_Destroy(bitmap)
+    }
+  } finally {
+    m._FPDF_ClosePage(page)
+  }
+}
+
 function extractImagePayload(
   m: PdfiumModule,
   doc: number,
@@ -914,6 +999,7 @@ function extractImagePayload(
   gsAlpha = 255,
   rotation = 0,
   mirror: Mirror = { x: false, y: false },
+  flatten: FlattenTarget | null = null,
 ): ExtractedImage | null {
   const [naturalW, naturalH] = withAlloc(m, 8, (p) => {
     return m._FPDFImageObj_GetImagePixelSize(obj, p, p + 4)
@@ -940,6 +1026,23 @@ function extractImagePayload(
   }
 
   if (!px) return null
+  // a see-through image (clipped to a shape, soft-masked, washed by a
+  // constant alpha) can only travel as a PNG with an alpha channel: a
+  // photo that way is several times its JPEG. Drawn together with what it
+  // covers it is opaque and looks the same, so it can go as JPEG.
+  if (flatten !== null && (transparent || gsAlpha < IMAGE_OPAQUE_ALPHA)) {
+    const pxPerPt = Math.max(
+      naturalW / Math.max(1e-3, box.x1 - box.x0),
+      naturalH / Math.max(1e-3, box.y1 - box.y0),
+    )
+    const flat = renderUnderImage(m, doc, flatten, Math.min(Math.max(pxPerPt, 1), 4))
+    if (flat) {
+      const encoded = encodeRaster(flat.rgba, flat.width, flat.height)
+      if (encoded.mime === 'image/jpeg') {
+        return { box: flatten.region, ...encoded, pixelWidth: flat.width, pixelHeight: flat.height }
+      }
+    }
+  }
   // PNG-payload image rendered well below its natural resolution → re-render
   // scaled up so the PNG keeps the source detail (the raw passthrough above
   // already carries full resolution for eligible JPEGs). Either axis counts:
@@ -968,8 +1071,7 @@ function extractImagePayload(
   if (rotation !== 0) px = rotateRgbaQuarter(px, rotation)
   return {
     box,
-    data: encodeRgbaPng(px.rgba, px.width, px.height),
-    mime: 'image/png',
+    ...encodeRaster(px.rgba, px.width, px.height),
     pixelWidth: px.width,
     pixelHeight: px.height,
   }
@@ -1832,8 +1934,7 @@ function readPatternFills(
     consumed.add(c.index)
     images.push({
       box: c.box,
-      data: encodeRgbaPng(px.rgba, px.width, px.height),
-      mime: 'image/png',
+      ...encodeRaster(px.rgba, px.width, px.height),
       pixelWidth: px.width,
       pixelHeight: px.height,
       z: c.index,
@@ -1942,8 +2043,7 @@ function renderPageBackground(
       const px = bitmapToRgba(m, bitmap)
       if (!px || rgbaIsNearWhite(px.rgba)) return null
       return {
-        data: encodeRgbaPng(px.rgba, px.width, px.height),
-        mime: 'image/png',
+        ...encodeRaster(px.rgba, px.width, px.height),
         pixelWidth: px.width,
         pixelHeight: px.height,
       }
@@ -1970,11 +2070,15 @@ export function renderPagePng(m: PdfiumModule, page: number, scale: number): Pag
     m._FPDF_RenderPageBitmap(bitmap, page, 0, 0, width, height, 0, 1 /* FPDF_ANNOT */)
     const px = bitmapToRgba(m, bitmap)
     if (!px) return null
+    const data = encodeRgbaPng(px.rgba, px.width, px.height)
+    // recognition reads the PNG; the document embeds the JPEG when it is smaller
+    const embed = jpegIfSmaller(px.rgba, px.width, px.height, data)
     return {
-      data: encodeRgbaPng(px.rgba, px.width, px.height),
+      data,
       mime: 'image/png',
       pixelWidth: px.width,
       pixelHeight: px.height,
+      ...(embed ? { embed: { data: embed, mime: 'image/jpeg' as const } } : {}),
     }
   } finally {
     m._FPDFBitmap_Destroy(bitmap)
@@ -2014,8 +2118,7 @@ export function renderPageRegionPng(
     const px = bitmapToRgba(m, bitmap)
     if (!px) return null
     return {
-      data: encodeRgbaPng(px.rgba, px.width, px.height),
-      mime: 'image/png',
+      ...encodeRaster(px.rgba, px.width, px.height),
       pixelWidth: px.width,
       pixelHeight: px.height,
     }
@@ -2129,8 +2232,7 @@ function readShadingDecor(
         }
         out.push({
           box,
-          data: encodeRgbaPng(rgba, cw, ch),
-          mime: 'image/png',
+          ...encodeRaster(rgba, cw, ch),
           pixelWidth: cw,
           pixelHeight: ch,
           z,
@@ -2978,7 +3080,15 @@ export function extractPage(
       intersectArea(box, { x0: 0, y0: 0, x1: widthPt, y1: heightPt }) / pageAreaRaw >=
         OCR_SCAN_IMAGE_COVER
     const ocrSkip = ocrTextRecovered ? coversPage : undefined
-    let images = readImages(m, doc, page, bgActive ? bgStack.count : 0, ocrSkip, rotation)
+    let images = readImages(
+      m,
+      doc,
+      page,
+      bgActive ? bgStack.count : 0,
+      ocrSkip,
+      rotation,
+      pageIndex,
+    )
     const patternFills = readPatternFills(
       m,
       doc,

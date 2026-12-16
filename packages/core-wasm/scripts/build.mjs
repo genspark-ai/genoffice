@@ -32,6 +32,7 @@ const MODULES = [
   ['pdf', 'pdf', '3'],
   ['markup', 'markup', '3'],
   ['ppt', 'ppt', 's'],
+  ['jpeg', 'jpeg', '3'],
 ]
 
 const only = process.argv.slice(2)

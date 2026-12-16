@@ -76,11 +76,12 @@ function addImageAt(
 function addFullPageImage(
   opened: OpenedPptx,
   slide: Slide,
-  img: { data: Uint8Array; mime: string },
+  img: { data: Uint8Array; mime: string; embed?: { data: Uint8Array; mime: string } },
   deckWPt: number,
   deckHPt: number,
 ): void {
-  addImageAt(opened, slide, img, {
+  // a scanned page's render embeds its compact twin (PageRender.embed)
+  addImageAt(opened, slide, img.embed ?? img, {
     x: 0,
     y: 0,
     cx: Math.round(deckWPt * EMU_PER_PT),

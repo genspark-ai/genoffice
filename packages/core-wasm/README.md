@@ -2,10 +2,10 @@
 
 Byte-level cores of several packages, written in Rust and run as WebAssembly,
 one module per cargo feature (`zip`, `ole`, `nodezlib`, `hash`, `markup`,
-`ppt`, `pdf`; sections below). Each was kept only where it measured at least
+`ppt`, `pdf`, `jpeg`; sections below). Each was kept only where it measured at least
 as fast as the TypeScript it replaces and gave identical results; the old
 code stays in each package's `tests/reference-*.ts` for the differential
-tests.
+tests. `jpeg` replaced no TypeScript: it is new work.
 
 | Module                    | Used by                    | What it does                                                                                                                                                                                               |
 | ------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -172,3 +172,18 @@ least 5,000 chars; lighter ones use it once compiled.
 TypeScript on every fixture and on seeded damaged pages. Its Rust tests need
 the feature:
 `cargo test --manifest-path packages/core-wasm/rust/Cargo.toml --no-default-features --features pdf`.
+
+## jpeg
+
+`jpeg` (`rust/src/jpeg.rs`, bridge `src/jpeg.ts`) is a baseline JPEG
+encoder (ITU T.81 with the tables of its Annex K: YCbCr 4:2:0, or one
+component for grey pixels; the AAN DCT; the standard Huffman tables).
+`@genoffice/pdf2docx` encodes each opaque raster it makes (a page's painted
+background, a re-rendered or flattened photo, a vector region) both as PNG
+and with this, and keeps the JPEG when it is at most half the PNG
+(`packages/pdf2docx/src/extract/raster.ts`): photographic pages shrink
+several times, while flat artwork stays a lossless PNG. At quality 85 its
+files match Pillow's (libjpeg) in size and fidelity. Without WebAssembly the
+caller keeps the PNG. Tests:
+`cargo test --manifest-path packages/core-wasm/rust/Cargo.toml --no-default-features --features jpeg`
+and `packages/pdf2docx/tests/raster.test.ts`.

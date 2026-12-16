@@ -206,7 +206,7 @@ jobs:
       # below run against these sources, not a stale build.
       - name: Rust core-wasm tests and modules
         run: |
-          for features in zip ole nodezlib hash pdf markup ppt; do
+          for features in zip ole nodezlib hash pdf markup ppt jpeg; do
             cargo test --manifest-path packages/core-wasm/rust/Cargo.toml --no-default-features --features "$features"
           done
           npm run build:core-wasm

@@ -1141,8 +1141,8 @@ function pinnedImagesToSave(images: NewImage[]): SaveBlock {
  */
 function bgRenderImageOf(render: PageRender, page: IrPage): NewImage {
   return {
-    base64: bytesToBase64(render.data),
-    mime: render.mime,
+    base64: bytesToBase64((render.embed ?? render).data),
+    mime: (render.embed ?? render).mime,
     widthPx: Math.max(1, Math.round(page.widthPt * PT_TO_PX)),
     heightPx: Math.max(1, Math.round(page.heightPt * PT_TO_PX)),
     wrap: 'behind',

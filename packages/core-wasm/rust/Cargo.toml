@@ -25,6 +25,7 @@ hash = ["dep:sha2", "dep:sha1", "dep:md-5"]
 ppt = ["dep:zlib-rs", "dep:libm"]
 markup = ["dep:zlib-rs"]
 pdf = ["dep:libm"]
+jpeg = []
 
 [profile.release]
 opt-level = "s"

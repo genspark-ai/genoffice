@@ -5,8 +5,10 @@
 import { parseDocx } from '@genoffice/docx-engine'
 import { describe, expect, it } from 'vitest'
 import { convertPdfToDocx } from '../src'
-import { extractPage, withPdfDocument } from '../src/extract'
+import { extractPage, renderPagePng, withPdfDocument } from '../src/extract'
+import { decodePngRgba } from './helpers/png-decode'
 import {
+  buildClippedPhotoPdf,
   buildCjkPdf,
   buildImagePdf,
   buildLatinPdf,
@@ -80,6 +82,43 @@ describe('integration: latin PDF (pdf-lib fixture)', () => {
 })
 
 describe('integration: images', () => {
+  it('keeps a photo clipped to a shape about its PDF size: flattened onto the page, as JPEG', async () => {
+    const pdfium = await loadPdfium()
+    const pdf = await buildClippedPhotoPdf(3)
+    const result = await convertPdfToDocx(pdf, { pdfium })
+    // a see-through PNG per page made this ~20x the PDF
+    expect(result.docx.length).toBeLessThan(pdf.length * 1.5)
+    const { default: JSZip } = await import('jszip')
+    const zip = await JSZip.loadAsync(result.docx)
+    const media = Object.keys(zip.files).filter((n) => n.startsWith('word/media/'))
+    const photos = media.filter((n) => n.endsWith('.jpg'))
+    expect(photos).toHaveLength(3)
+    // the cut corner shows the navy page the photo covers, not transparency:
+    // drawn on a page of its own, the flattened photo's bottom-right corner
+    // is the page colour (0.13, 0.2, 0.27) and its top-left is photo
+    const jpeg = await zip.file(photos[0]!)!.async('uint8array')
+    const { PDFDocument } = await import('pdf-lib')
+    const probe = await PDFDocument.create()
+    const embedded = await probe.embedJpg(jpeg)
+    probe.addPage([100, 100]).drawImage(embedded, { x: 0, y: 0, width: 100, height: 100 })
+    const m = await loadPdfium()
+    const render = withPdfDocument(m, await probe.save(), (doc) => {
+      const page = m._FPDF_LoadPage(doc, 0)
+      try {
+        return renderPagePng(m, page, 1)!
+      } finally {
+        m._FPDF_ClosePage(page)
+      }
+    })
+    const { rgba, width, height } = decodePngRgba(render.data)
+    const at = (x: number, y: number) => [
+      ...rgba.subarray((y * width + x) * 4, (y * width + x) * 4 + 3),
+    ]
+    const near = (px: number[], want: number[]) => px.every((v, i) => Math.abs(v - want[i]!) <= 8)
+    expect(near(at(width - 2, height - 2), [33, 51, 69])).toBe(true)
+    expect(near(at(2, 2), [33, 51, 69])).toBe(false)
+  })
+
   it('embeds page images as docx pictures', async () => {
     const pdfium = await loadPdfium()
     const result = await convertPdfToDocx(await buildImagePdf(), { pdfium })
