@@ -3,7 +3,7 @@ import { inlineEqFieldResults } from './eq-field'
 import { computeListMarkers, type ListItemRef } from './list-markers'
 import { fieldInstructions } from './parse-props'
 import { decodeEntities, plainText } from './parse-xml-text'
-import type { Block, FieldDisplay, NumberingDef, StyleInfo, TabStop } from './types'
+import type { Block, FieldDisplay, FieldRun, NumberingDef, StyleInfo, TabStop } from './types'
 import {
   resolveCtxOf,
   resolveParagraphPropsXml,
@@ -121,8 +121,6 @@ function tocNumTabOf(
   return stop?.pos
 }
 
-const RUN_TAB_RE = /<w:tab\s*[/]>|<w:tab>\s*<[/]w:tab>/
-
 const CJK_INK_RE = /[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]/
 
 /** a face the run's own w:rFonts declares for the slot */
@@ -231,14 +229,9 @@ function directSize(r: EffectiveRPr): number {
 }
 
 /** visible result runs (w:t / w:delText; field machinery excluded) with their resolved rPr */
-function resultRuns(
-  xml: string,
-  eff: EffectivePPr,
-  ctx: ResolveCtx,
-  opts: { deleted: boolean },
-): ResultRun[] {
+function resultRuns(xml: string, eff: EffectivePPr, ctx: ResolveCtx): ResultRun[] {
   const out: ResultRun[] = []
-  const textRe = opts.deleted ? /<w:(?:t|delText)(?:\s|>)/ : /<w:t(?:\s|>)/
+  const textRe = /<w:t(?:\s|>)/
   const runRe = /<w:r(?:\s[^>]*)?>([\s\S]*?)<\/w:r>/g
   let run: RegExpExecArray | null
   while ((run = runRe.exec(xml)) !== null) {
@@ -252,6 +245,37 @@ function resultRuns(
     out.push({ text, run: resolveRunProps(rPrNodeOf(run[1]), eff, ctx) })
   }
   return out
+}
+
+function tocRun(text: string, r: EffectiveRPr): FieldRun {
+  return {
+    text,
+    font: r.fonts.eastAsia ?? r.fonts.ascii,
+    fontAscii: r.fonts.ascii,
+    csFont: r.fonts.cs,
+    sizeHalfPoints: r.sizeHalfPoints || undefined,
+    bold: r.bold,
+    italic: r.italic,
+    color: r.color,
+    underline: r.underline,
+    styleId: r.styleId,
+  }
+}
+
+/** Trim only the edges of a tab segment, retaining spaces between source runs. */
+function trimTocSegment(runs: FieldRun[]): void {
+  while (runs.length) {
+    const first = runs[0]
+    first.text = first.text.trimStart()
+    if (first.text) break
+    runs.shift()
+  }
+  while (runs.length) {
+    const last = runs.at(-1)!
+    last.text = last.text.trimEnd()
+    if (last.text) break
+    runs.pop()
+  }
 }
 
 export function fieldDisplayOf(
@@ -289,39 +313,61 @@ export function fieldDisplayOf(
     // shows its deleted text struck through (and vanishes in balloon view)
     const live = xml.replace(DEL_WRAPPER_RE, '')
     const deleted = !/<w:t(?:\s|>)/.test(live) && /<w:delText(?:\s|>)/.test(xml)
-    const segs: string[] = ['']
-    // run-level tab is attribute-less CT_Empty, but LO/Google converters emit
-    // it spaced (<w:tab />) or paired (<w:tab></w:tab>): match those too, while
-    // still excluding tab-stop definitions (<w:tab w:val=…/> in w:tabs).
-    const re =
+    const source = deleted ? xml : live
+    const segs: FieldRun[][] = [[]]
+    const runs: ResultRun[] = []
+    // TOC tabs delimit formatted result segments. Use the same runs for the
+    // title, the leader and the page number so one script slot cannot style the row.
+    const tokens =
       /<w:(?:t|delText)(?:\s[^>]*)?>([\s\S]*?)<[/]w:(?:t|delText)>|<w:tab\s*[/]>|<w:tab>\s*<[/]w:tab>/g
-    let m: RegExpExecArray | null
     let pageStart = 0
-    while ((m = re.exec(deleted ? xml : live)) !== null) {
-      if (m[1] === undefined) {
-        segs.push('')
-        pageStart = re.lastIndex
-      } else segs[segs.length - 1] += m[1]
+    let leaderRun: EffectiveRPr | undefined
+    for (const match of source.matchAll(/<w:r(?:\s[^>]*)?>([\s\S]*?)<\/w:r>/g)) {
+      const runXml = match[1]
+      if (runXml.includes('<w:instrText')) continue
+      const content = [...runXml.matchAll(tokens)]
+      if (!content.length) continue
+      const props = resolveRunProps(rPrNodeOf(runXml), eff, ctx)
+      const runStart = match.index + match[0].indexOf('>') + 1
+      let text = ''
+      for (const token of content) {
+        if (token[1] === undefined) {
+          if (text) segs.at(-1)!.push(tocRun(text, props))
+          text = ''
+          segs.push([])
+          pageStart = runStart + token.index + token[0].length
+          leaderRun = props
+        } else text += decodeEntities(token[1])
+      }
+      if (text) segs.at(-1)!.push(tocRun(text, props))
+      const visible = content.map((token) => decodeEntities(token[1] ?? '')).join('')
+      if (visible) runs.push({ text: visible, run: props })
     }
-    const right = segs.length > 1 ? segs.pop()! : ''
+    segs.forEach(trimTocSegment)
+    const pageRuns = segs.length > 1 ? segs.pop()! : []
+    const textOf = (runs: FieldRun[]) => runs.map((r) => r.text).join('')
+    const right = textOf(pageRuns)
     const numTab = tocNumTabOf(pPr, styles?.get(styleId), eff.tabStops)
-    // a short first segment (spaced too when a left stop exists for it) is the outline
-    // number; it renders in the num cell so the title stays clean for heading matching
+    // A short first segment reaching its own tab is the outline number.
     let num: string | undefined
+    let numRuns: FieldRun[] | undefined
     if (segs.length > 1) {
-      const first = decodeEntities(segs[0]).trim()
+      const first = textOf(segs[0])
       if (
         /^\S{1,15}$/.test(first) ||
         (numTab !== undefined && /^\S(?:[^\t]{0,18}\S)?$/.test(first))
       ) {
         num = first
-        segs.shift()
+        numRuns = segs.shift()
       }
     }
-    const left = segs
-      .map((s) => decodeEntities(s).trim())
-      .filter(Boolean)
-      .join(' ')
+    const titleRuns: FieldRun[] = []
+    for (const segment of segs) {
+      if (!segment.length) continue
+      if (titleRuns.length) titleRuns.push({ text: ' ' })
+      titleRuns.push(...segment)
+    }
+    const left = textOf(titleRuns)
     const anchor = decodeEntities(tagAttr(xml, 'w:hyperlink', 'w:anchor') ?? '')
     let pageRef: string | undefined
     if (pageStart && !anchor && !deleted) {
@@ -340,21 +386,11 @@ export function fieldDisplayOf(
     // (html2docx exports) often carries nothing
     const rightTab = tocRightTabOf(pPr, styles?.get(styleId), eff.tabStops)
     const leader = rightTab?.leader
-    // The last run-level tab produces the leader. The heading and page number
-    // can use different script slots, fonts, and sizes from that tab.
-    let leaderRun: EffectiveRPr | undefined
-    if (leader && leader !== 'none') {
-      const source = deleted ? xml : live
-      for (const [, runXml] of source.matchAll(/<w:r(?:\s[^>]*)?>([\s\S]*?)<\/w:r>/g)) {
-        if (RUN_TAB_RE.test(runXml)) leaderRun = resolveRunProps(rPrNodeOf(runXml), eff, ctx)
-      }
-    }
     const firstLine = eff.indent.firstLine ?? 0
     const firstLineStart = (eff.indent.left ?? 0) + firstLine
     // font size from visible result runs only: field-machinery runs
     // (fldChar/instrText) often carry the target heading's size and would
     // inflate the whole line
-    const runs = resultRuns(xml, eff, ctx, { deleted: true })
     const sz = Math.max(0, ...runs.map((r) => directSize(r.run)))
     // face/weight of the leading visible run: Word draws the entry with the
     // result runs' rPr (a Times bold TOC under a Calibri body), the paragraph
@@ -368,9 +404,11 @@ export function fieldDisplayOf(
     return {
       kind: 'tocLine',
       left,
-      right: decodeEntities(right).trim(),
+      right,
       level: tocLevel,
-      ...(num ? { num } : {}),
+      ...(titleRuns.length ? { runs: titleRuns } : {}),
+      ...(pageRuns[0] ? { pageRun: pageRuns[0] } : {}),
+      ...(num ? { num, numRuns } : {}),
       // the number sits where the first line starts (left indent plus the first-line indent)
       ...(num && numTab ? { numTabTwips: Math.max(0, numTab - firstLineStart) } : {}),
       ...(firstLine ? { hangTwips: firstLine } : {}),
@@ -384,7 +422,7 @@ export function fieldDisplayOf(
       ...(bold ? { bold } : {}),
       ...(runStyleId ? { runStyleId } : {}),
       ...(leader ? { leader } : {}),
-      ...(leaderRun
+      ...(leaderRun && leader && leader !== 'none'
         ? {
             leaderFormat: {
               fontFamily: leaderRun.fonts.ascii,
@@ -426,7 +464,7 @@ export function fieldDisplayOf(
     // (real_run2/47 rendered the entire paragraph at 48pt, 10 -> 17 pages)
     let font: string | undefined
     const szWeights = new Map<number, number>()
-    for (const { text, run } of resultRuns(xml, eff, ctx, { deleted: false })) {
+    for (const { text, run } of resultRuns(xml, eff, ctx)) {
       // unsized runs vote for the inherited default (key 0): one explicit
       // drop-cap letter must not out-vote a body of default-sized text
       const key = directSize(run)

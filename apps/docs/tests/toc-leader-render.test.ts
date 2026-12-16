@@ -54,6 +54,40 @@ describe('TOC entry leader rendering', () => {
     expect(heavy[1].class).toBe('doc-toc-dots doc-toc-leader-heavy')
   })
 
+  it('renders the resolved title runs and retains the page face when the numeral changes', () => {
+    const field: FieldDisplay = {
+      ...base,
+      left: '1.1 林冠',
+      right: '24',
+      runs: [
+        {
+          text: '1.1',
+          fontAscii: 'Times New Roman',
+          font: 'SimSun',
+          bold: false,
+          sizeHalfPoints: 21,
+        },
+        {
+          text: ' 林冠',
+          fontAscii: 'Times New Roman',
+          font: 'SimSun',
+          bold: false,
+          sizeHalfPoints: 21,
+        },
+      ],
+      pageRun: { text: '3', fontAscii: 'Arial', bold: true },
+    }
+    const [title] = body(field).filter(Array.isArray) as unknown[][]
+    const runs = title.filter(Array.isArray) as Span[]
+    expect(runs.map((run) => run[2])).toEqual(['1.1', ' 林冠'])
+    expect(runs[0][1].style).toMatch(/font-family:.*Times New Roman.*SimSun/)
+    expect(runs[0][1].style).toContain('font-weight:normal')
+    const [, page] = tail(field).filter(Array.isArray) as Span[]
+    expect(page[2]).toBe('24')
+    expect(page[1].style).toContain('Arial')
+    expect(page[1].style).toContain('font-weight:700')
+  })
+
   it('an unstyled entry indents its body; the number cell is as wide as its tab stop', () => {
     const attrs = (c: unknown[]) => c[1] as Record<string, string>
     expect(attrs(body({ ...base, indentLeftTwips: 240 })).style).toBe('--doc-toc-indent:12pt')

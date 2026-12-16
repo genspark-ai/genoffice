@@ -3587,8 +3587,8 @@ export function App({
       try {
         if (!host || (host.supports && !(await host.supports(intent)))) {
           if (intent === 'previewPdf') {
-            await showPreview()
-            return true
+            showToast(t('appPreviewUnavailable'), 'error')
+            return false
           }
           return await {
             pdf: exportPdf,
@@ -3604,7 +3604,8 @@ export function App({
         const target = intent === 'previewPdf' ? undefined : await host.select(selection)
         if (target === null || generation !== currentDocGeneration()) return false
         signal.throwIfAborted()
-        if (intent !== 'previewPdf') setShowPagePreview(false)
+        setPdfPreview(undefined)
+        setShowPagePreview(false)
         let pageCount = 0
         const report = (progress: DocsOutputProgress) => {
           if (progress.total !== undefined) pageCount = progress.total
@@ -3643,8 +3644,10 @@ export function App({
         if (signal.aborted || generation !== currentDocGeneration()) return false
         if (!result.ok) throw new Error(result.error ?? t('appPreviewUnavailable'))
         if (intent === 'previewPdf') {
-          if (!result.preview?.byteLength) throw new Error(t('appPreviewUnavailable'))
-          setPdfPreview(result.preview)
+          if (!result.previewPresented) {
+            if (!result.preview?.byteLength) throw new Error(t('appPreviewUnavailable'))
+            setPdfPreview(result.preview)
+          }
         } else {
           const path = result.path ?? ''
           const key = {
@@ -3684,15 +3687,7 @@ export function App({
         if (!signal.aborted) setOutputProgress(null)
       }
     },
-    [
-      exportHtml,
-      exportImages,
-      exportMarkdown,
-      exportPdf,
-      revisionDisplay,
-      setShowPagePreview,
-      showPreview,
-    ],
+    [exportHtml, exportImages, exportMarkdown, exportPdf, revisionDisplay, setShowPagePreview],
   )
 
   // for real-device verification: trigger export directly via CDP (same as __pageDebug)
@@ -8915,6 +8910,7 @@ export function App({
     )
       return false
     if (command === 'new' || command === 'open') return !!editor && !docLoading
+    if (command === 'previewPdf' && !getDocsOutputHost()) return false
     if (!fileCtxRef.current.doc || !editor || docLoading) return false
     if (hasActiveDocumentDraft(editor)) return false
     if (operation === 'export') return !outputRun.current

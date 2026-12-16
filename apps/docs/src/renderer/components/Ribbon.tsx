@@ -2,6 +2,7 @@
 import { getDocsHost } from '../host/docs-host'
 import type { DocsAiOperation } from '../../shared/editor-action'
 import { FileMenu } from './FileMenu'
+import { pdfOutputLabels } from '../../shared/pdf-output-labels'
 import { ASSISTANT_ICON_SIZE, HOME_RIBBON_ICON_SIZE, RIBBON_ICON_SIZE } from './ribbon-metrics'
 import { RibbonExtensionGroups, RibbonQuickAccess, ribbonItemVisible } from './RibbonExtensions'
 import type { DocsRibbonConfiguration } from '../sdk/ribbon'
@@ -2380,26 +2381,44 @@ function RibbonInner({
     </button>
   )
 
-  const convertItems = (
-    [
-      ['previewPdf', 'ribbonPagePreview'],
-      ['pdf', 'ribbonConvertPdf'],
-      ['html', 'ribbonConvertHtml'],
-      ['md', 'ribbonConvertMarkdown'],
-      ['images', 'ribbonConvertImages'],
-    ] as const
-  ).map(([format, key]) => (
-    <button
-      key={format}
-      disabled={!hasDoc}
-      onClick={() => {
-        setDropdown(null)
-        onConvert(format)
-      }}
-    >
-      {format === 'previewPdf' ? `${t(key)} (PDF)` : t(key)}
-    </button>
-  ))
+  const pdfLabels = pdfOutputLabels(lang)
+  const outputItems: DocsFileMenuItem[] = [
+    {
+      type: 'submenu',
+      id: 'pdf',
+      label: pdfLabels.parent,
+      enabled: hasDoc,
+      items: [
+        { type: 'command', id: 'previewPdf', command: 'previewPdf' },
+        { type: 'command', id: 'exportPdf', command: 'exportPdf' },
+      ],
+    },
+    { type: 'command', id: 'exportHtml', command: 'exportHtml' },
+    { type: 'command', id: 'exportMarkdown', command: 'exportMarkdown' },
+    { type: 'command', id: 'exportImages', command: 'exportImages' },
+  ]
+  const outputCommandLabel = (command: DocsFileMenuCommand) => {
+    if (command === 'previewPdf') return pdfLabels.preview
+    if (command === 'exportPdf') return pdfLabels.convert
+    return t(
+      {
+        new: 'appNew',
+        open: 'ribbonOpen',
+        save: 'ribbonSave',
+        saveAs: 'ribbonSaveAs',
+        exportHtml: 'ribbonConvertHtml',
+        exportMarkdown: 'ribbonConvertMarkdown',
+        exportImages: 'ribbonConvertImages',
+      }[command] as StringKey,
+    )
+  }
+  const outputIntents: Record<string, ConvertFormat> = {
+    previewPdf: 'previewPdf',
+    exportPdf: 'pdf',
+    exportHtml: 'html',
+    exportMarkdown: 'md',
+    exportImages: 'images',
+  }
 
   return (
     <div
@@ -2437,34 +2456,11 @@ function RibbonInner({
                 {
                   type: 'group',
                   id: 'exports',
-                  items: [
-                    { type: 'command', id: 'previewPdf', command: 'previewPdf' },
-                    { type: 'command', id: 'exportPdf', command: 'exportPdf' },
-                    { type: 'command', id: 'exportHtml', command: 'exportHtml' },
-                    { type: 'command', id: 'exportMarkdown', command: 'exportMarkdown' },
-                    { type: 'command', id: 'exportImages', command: 'exportImages' },
-                  ],
+                  items: outputItems,
                 },
               ]
             }
-            commandLabel={(command) =>
-              command === 'previewPdf'
-                ? `${t('ribbonPagePreview')} (PDF)`
-                : t(
-                    (
-                      {
-                        new: 'appNew',
-                        open: 'ribbonOpen',
-                        save: 'ribbonSave',
-                        saveAs: 'ribbonSaveAs',
-                        exportPdf: 'ribbonConvertPdf',
-                        exportHtml: 'ribbonConvertHtml',
-                        exportMarkdown: 'ribbonConvertMarkdown',
-                        exportImages: 'ribbonConvertImages',
-                      } as const
-                    )[command],
-                  )
-            }
+            commandLabel={outputCommandLabel}
             canExecute={
               canExecuteFileCommand ??
               ((command) => command === 'open' || command === 'new' || hasDoc)
@@ -2481,18 +2477,7 @@ function RibbonInner({
               else if (id === 'save') onSave()
               else if (id === 'saveAs') onSaveAs()
               else if (id === 'name-with-ai') onNameWithAi()
-              else
-                onConvert(
-                  (
-                    {
-                      previewPdf: 'previewPdf',
-                      exportPdf: 'pdf',
-                      exportHtml: 'html',
-                      exportMarkdown: 'md',
-                      exportImages: 'images',
-                    } as const
-                  )[id as 'exportPdf' | 'previewPdf'],
-                )
+              else if (id in outputIntents) onConvert(outputIntents[id])
             }}
           />
         )}
@@ -3787,26 +3772,28 @@ function RibbonInner({
 
             <div className="ribbon-group">
               <div className="ribbon-group-items">
-                <div className="rb-split-wrap">
-                  <button
-                    className={`rb-big${dropdown === 'convert' ? ' active' : ''}`}
-                    disabled={!hasDoc}
-                    data-tip={t('ribbonConvertTip')}
-                    aria-expanded={dropdown === 'convert'}
-                    onClick={() => setDropdown((v) => (v === 'convert' ? null : 'convert'))}
-                  >
-                    <span className="rb-big-icon">
-                      <IconConvert size={HOME_RIBBON_ICON_SIZE} />
-                      <IconCaret />
-                    </span>
-                    <span>{t('ribbonConvert')}</span>
-                  </button>
-                  {dropdown === 'convert' && (
-                    <div data-rb-panel="" className="spacing-menu paste-menu" role="menu">
-                      {convertItems}
-                    </div>
-                  )}
-                </div>
+                <FileMenu
+                  className="rb-split-wrap"
+                  buttonClassName={`rb-big${dropdown === 'convert' ? ' active' : ''}`}
+                  label={t('ribbonConvert')}
+                  tooltip={t('ribbonConvertTip')}
+                  disabled={!hasDoc}
+                  open={dropdown === 'convert'}
+                  onOpenChange={(open) => setDropdown(open ? 'convert' : null)}
+                  items={outputItems}
+                  commandLabel={outputCommandLabel}
+                  canExecute={canExecuteFileCommand ?? (() => hasDoc)}
+                  onInvoke={(id) => onConvert(outputIntents[id])}
+                  buttonContent={
+                    <>
+                      <span className="rb-big-icon">
+                        <IconConvert size={HOME_RIBBON_ICON_SIZE} />
+                        <IconCaret />
+                      </span>
+                      <span>{t('ribbonConvert')}</span>
+                    </>
+                  }
+                />
               </div>
               <div className="ribbon-group-label">{t('ribbonConvert')}</div>
             </div>

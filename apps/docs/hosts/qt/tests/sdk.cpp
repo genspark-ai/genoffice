@@ -476,8 +476,13 @@ private slots:
             try {
                 document.querySelector('.ribbon-tab-file').click();
                 await frame();
-                const command = [...document.querySelectorAll('.file-menu button')].find(button =>
-                    button.textContent.includes('Preview') && button.textContent.includes('PDF'));
+                const parent = [...document.querySelectorAll('.file-menu [aria-haspopup=menu]')].find(button =>
+                    button.textContent.includes('Convert to PDF'));
+                if (!parent) throw Error('Missing PDF submenu');
+                parent.click();
+                await frame();
+                const command = [...document.querySelectorAll('.file-submenu button')].find(button =>
+                    button.textContent.trim() === 'Preview');
                 if (!command) throw Error('Missing PDF preview command');
                 command.click();
                 while (performance.now() < deadline) {

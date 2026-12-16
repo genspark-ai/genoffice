@@ -5496,10 +5496,9 @@ function wireFieldEditing(
     } else {
       const text = dom.querySelector<HTMLElement>('.doc-field-text')
       if (text) next.left = protectedText(text)
-      // the formatted runs describe the pre-edit text: an edited result renders
-      // as the plain string (a rebuild would otherwise redraw the stale runs)
-      if (next.left !== currentField.left) delete next.runs
     }
+    // The formatted runs describe the pre-edit text and must not redraw stale text.
+    if (next.left !== currentField.left) delete next.runs
     if (JSON.stringify(next) === JSON.stringify(currentField)) return
     const pos = getPos()
     if (typeof pos !== 'number') return

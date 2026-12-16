@@ -52,24 +52,36 @@ describe('Home → Convert', () => {
     )!
   }
 
-  it('offers separate PDF preview and direct export commands and routes both', () => {
+  it('opens a PDF submenu and routes its preview and conversion separately', () => {
     const btn = render(true)
     expect(btn.disabled).toBe(false)
-    act(() => btn.click())
-    const items = [...container.querySelectorAll<HTMLButtonElement>('.spacing-menu button')]
-    expect(items.map((b) => b.textContent)).toEqual([
-      `${t('ribbonPagePreview')} (PDF)`,
-      t('ribbonConvertPdf'),
-      t('ribbonConvertHtml'),
-      t('ribbonConvertMarkdown'),
-      t('ribbonConvertImages'),
-    ])
-    act(() => items[0].click())
+    const title = t('ribbonConvertPdf').replace(/…$/, '')
+    const openPdf = () => {
+      act(() => btn.click())
+      const items = [...container.querySelectorAll<HTMLButtonElement>('.file-menu [role=menuitem]')]
+      expect(items.map((b) => b.textContent)).toEqual([
+        `${title}›`,
+        t('ribbonConvertHtml'),
+        t('ribbonConvertMarkdown'),
+        t('ribbonConvertImages'),
+      ])
+      expect(items[0].getAttribute('aria-haspopup')).toBe('menu')
+      act(() => items[0].click())
+      expect(container.querySelector('.file-submenu')?.getAttribute('aria-label')).toBe(title)
+      expect(onConvert).toHaveBeenCalledTimes(0)
+      const children = [...container.querySelectorAll<HTMLButtonElement>('.file-submenu button')]
+      expect(children.map((b) => b.textContent)).toEqual([t('ribbonPbPreview'), t('ribbonConvert')])
+      return children
+    }
+    const [preview] = openPdf()
+    act(() => preview.click())
     expect(onConvert).toHaveBeenLastCalledWith('previewPdf')
-    act(() => btn.click())
-    act(() => container.querySelectorAll<HTMLButtonElement>('.spacing-menu button')[1].click())
+    expect(container.querySelector('.file-menu')).toBeNull()
+    onConvert.mockClear()
+    const [, convert] = openPdf()
+    act(() => convert.click())
     expect(onConvert).toHaveBeenLastCalledWith('pdf')
-    expect(container.querySelector('.spacing-menu')).toBeNull()
+    expect(container.querySelector('.file-menu')).toBeNull()
   })
 
   it('is disabled without a document', () => {

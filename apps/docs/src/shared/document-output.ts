@@ -32,6 +32,8 @@ export interface DocsOutputResult {
   path?: string
   error?: string
   preview?: Uint8Array
+  /** The host has opened the PDF in its own viewer. */
+  previewPresented?: boolean
   pages?: number
   imagesDropped?: number
 }

@@ -75,7 +75,6 @@ const de = {
   menuSave: 'Speichern',
   menuSaveAs: 'Speichern unter…',
   menuPageSetup: 'Seite einrichten…',
-  menuPreviewPdf: 'PDF-Vorschau',
   menuExportPdf: 'Als PDF exportieren…',
   menuExportHtml: 'Als HTML exportieren…',
   menuExportMarkdown: 'Als Markdown exportieren…',

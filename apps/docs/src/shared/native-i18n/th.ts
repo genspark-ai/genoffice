@@ -73,7 +73,6 @@ const th = {
   menuSave: 'บันทึก',
   menuSaveAs: 'บันทึกเป็น…',
   menuPageSetup: 'ตั้งค่าหน้ากระดาษ…',
-  menuPreviewPdf: 'ดูตัวอย่าง PDF',
   menuExportPdf: 'ส่งออกเป็น PDF…',
   menuExportHtml: 'ส่งออกเป็น HTML…',
   menuExportMarkdown: 'ส่งออกเป็น Markdown…',

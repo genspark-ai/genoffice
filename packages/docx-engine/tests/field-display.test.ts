@@ -128,6 +128,37 @@ describe('field paragraph display model', () => {
     expect(leaders).toEqual(['hyphen', 'none', 'dot', undefined, 'underscore'])
   })
 
+  it('keeps Latin and East Asian faces and each visible TOC run weight', async () => {
+    const rpr =
+      '<w:rPr><w:rFonts w:ascii="Times New Roman" w:eastAsia="SimSun"/><w:sz w:val="21"/></w:rPr>'
+    const title = `<w:r>${rpr}<w:t>1.1</w:t></w:r><w:r>${rpr}<w:t xml:space="preserve"> 林冠</w:t></w:r>`
+    const xml = TOC_ENTRY_PARAGRAPH.replace('<w:r><w:t>第一章 概述</w:t></w:r>', title).replace(
+      '<w:r><w:t>2</w:t></w:r>',
+      '<w:r><w:rPr><w:rFonts w:ascii="Arial"/><w:b/></w:rPr><w:t>2</w:t></w:r>',
+    )
+    const doc = await parseDocx(await buildDocx({ bodyXml: xml }))
+    expect(doc.blocks[0].fieldDisplay).toMatchObject({
+      left: '1.1 林冠',
+      runs: [
+        {
+          text: '1.1',
+          fontAscii: 'Times New Roman',
+          font: 'SimSun',
+          bold: false,
+          sizeHalfPoints: 21,
+        },
+        {
+          text: ' 林冠',
+          fontAscii: 'Times New Roman',
+          font: 'SimSun',
+          bold: false,
+          sizeHalfPoints: 21,
+        },
+      ],
+      pageRun: { text: '2', fontAscii: 'Arial', bold: true },
+    })
+  })
+
   it('resolves the right tab format independently of the title and deleted runs', async () => {
     const xml = TOC_ENTRY_PARAGRAPH.replace(
       '<w:r><w:t>第一章 概述</w:t></w:r>',

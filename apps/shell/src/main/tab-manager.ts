@@ -431,8 +431,9 @@ export class TabManager {
     return id
   }
 
-  openPdfTab(openPath: string): string {
-    const view = createPdfView(openPath)
+  openPdfTab(openPath: string, preview?: { title: string; dispose(): void }): string {
+    const view = createPdfView(openPath, { preview: !!preview })
+    if (preview) view.webContents.once('destroyed', preview.dispose)
     const id = `t${this.nextId++}`
     this.shellWindow.contentView.addChildView(view)
     view.setVisible(false)
@@ -441,8 +442,9 @@ export class TabManager {
       id,
       kind: 'pdf',
       view,
-      title: basename(openPath),
-      filePath: openPath,
+      title: preview?.title ?? basename(openPath),
+      // A preview has no file identity in the shell, so it never enters recents or hibernation.
+      ...(preview ? {} : { filePath: openPath }),
       lastActiveAt: Date.now(),
     })
     this.activateTab(id)

@@ -74,7 +74,6 @@ const nl = {
   menuSave: 'Opslaan',
   menuSaveAs: 'Opslaan als…',
   menuPageSetup: 'Pagina-instelling…',
-  menuPreviewPdf: 'PDF-voorbeeld',
   menuExportPdf: 'Exporteren als PDF…',
   menuExportHtml: 'Exporteren als HTML…',
   menuExportMarkdown: 'Exporteren als Markdown…',

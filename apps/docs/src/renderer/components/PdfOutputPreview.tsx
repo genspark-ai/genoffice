@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
+import { pdfOutputLabels } from '../../shared/pdf-output-labels'
 import { useI18n } from '../i18n/locale'
 
 export function PdfOutputPreview({ bytes, close }: { bytes: Uint8Array; close(): void }) {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
+  const previewLabel = `PDF · ${pdfOutputLabels(lang).preview}`
   const canvas = useRef<HTMLCanvasElement>(null)
   const [pdf, setPdf] = useState<PDFDocumentProxy>()
   const [page, setPage] = useState(1)
@@ -72,16 +74,16 @@ export function PdfOutputPreview({ bytes, close }: { bytes: Uint8Array; close():
         if (element && !element.open) element.showModal()
       }}
       className="doc-output-preview"
-      aria-label={t('ribbonPagePreview')}
+      aria-label={previewLabel}
       onCancel={(event) => {
         event.preventDefault()
         close()
       }}
     >
       <header>
-        <strong>{t('ribbonPagePreview')}</strong>
+        <strong>{previewLabel}</strong>
         {pdf && (
-          <nav aria-label={t('ribbonPagePreview')}>
+          <nav aria-label={previewLabel}>
             <button
               type="button"
               aria-label={t('appPrintPrevPage')}
@@ -111,7 +113,7 @@ export function PdfOutputPreview({ bytes, close }: { bytes: Uint8Array; close():
         <p role="alert">{t('appPreviewUnavailable')}</p>
       ) : (
         <div className="doc-output-preview-page">
-          {paintedPage !== page && <progress aria-label={t('ribbonPagePreview')} />}
+          {paintedPage !== page && <progress aria-label={previewLabel} />}
           <canvas ref={canvas} hidden={paintedPage !== page} />
         </div>
       )}

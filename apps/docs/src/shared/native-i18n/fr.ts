@@ -74,7 +74,6 @@ const fr = {
   menuSave: 'Enregistrer',
   menuSaveAs: 'Enregistrer sous…',
   menuPageSetup: 'Mise en page…',
-  menuPreviewPdf: 'Aperçu PDF',
   menuExportPdf: 'Exporter au format PDF…',
   menuExportHtml: 'Exporter au format HTML…',
   menuExportMarkdown: 'Exporter au format Markdown…',

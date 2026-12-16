@@ -1,4 +1,5 @@
 // Modified for ForaOffice: fork product identity and project routing.
+import { pdfOutputLabels } from '../shared/pdf-output-labels'
 import { tDocsNative as tMain } from '../shared/native-i18n'
 import { createHash, randomUUID } from 'node:crypto'
 import { Worker } from 'node:worker_threads'
@@ -3095,6 +3096,8 @@ interface DocsShellHooks {
   closeActiveTab(): void
   /** Shell router used to open exported PDFs in a new GenOffice tab. */
   openGeneratedPath?(path: string): boolean
+  /** Open a temporary PDF in the shell viewer and dispose it with the view. */
+  openPdfPreview?(path: string, title: string, dispose: () => void): boolean
 }
 let shellHooks: DocsShellHooks | null = null
 export function setDocsShellHooks(hooks: DocsShellHooks | null): void {
@@ -3298,6 +3301,7 @@ export function buildDocsMenu(): void {
       : [{ label: tm('menuNoRecent'), enabled: false }]
 
   const labels = appMenuLabels(getUiLang())
+  const pdfLabels = pdfOutputLabels(getUiLang())
   const appMenu = appMenuTemplate(process.platform, labels, {
     appLabel: app.name,
     extra: [settingsMenuItem(labels, () => sendCommand('preferences'))],
@@ -3340,8 +3344,13 @@ export function buildDocsMenu(): void {
         { label: labels.nameWithAi, click: () => sendCommand('name-with-ai') },
         { type: 'separator' },
         { label: tm('menuPageSetup'), click: () => sendCommand('page-setup') },
-        { label: tm('menuPreviewPdf'), click: () => sendCommand('preview-pdf') },
-        { label: tm('menuExportPdf'), click: () => sendCommand('export-pdf') },
+        {
+          label: pdfLabels.parent,
+          submenu: [
+            { label: pdfLabels.preview, click: () => sendCommand('preview-pdf') },
+            { label: pdfLabels.convert, click: () => sendCommand('export-pdf') },
+          ],
+        },
         { label: tm('menuExportHtml'), click: () => sendCommand('export-html') },
         { label: tm('menuExportMarkdown'), click: () => sendCommand('export-markdown') },
         { label: tm('menuExportImages'), click: () => sendCommand('export-images') },
@@ -3687,9 +3696,22 @@ async function runDesktopDocumentOutput(
         if (!owner.isDestroyed()) owner.send('docs:document-output-progress', request.id, state)
       },
     })
-    return preview
-      ? { ok: true, preview: new Uint8Array(await readFile(output)) }
-      : { ok: true, path: output, imagesDropped: report.imagesDropped }
+    if (!preview) return { ok: true, path: output, imagesDropped: report.imagesDropped }
+    if (shellHooks?.openPdfPreview) {
+      await rm(input, { force: true })
+      controller.signal.throwIfAborted()
+      const previewDirectory = directory
+      const title = request.name.replace(/\.docx$/i, '') + '.pdf'
+      if (
+        shellHooks.openPdfPreview(output, title, () => {
+          void rm(previewDirectory, { recursive: true, force: true }).catch(() => {})
+        })
+      ) {
+        directory = undefined
+        return { ok: true, previewPresented: true }
+      }
+    }
+    return { ok: true, preview: new Uint8Array(await readFile(output)) }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) }
   } finally {

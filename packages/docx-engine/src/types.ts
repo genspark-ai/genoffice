@@ -1276,9 +1276,12 @@ export interface FieldDisplay {
   leaderFormat?: { fontFamily?: string; sizeHalfPoints?: number; bold?: boolean }
   /** position (twips, from the column edge) of that right tab stop; absent = the column edge */
   rightTabTwips?: number
-  /** formatted result runs of a text field (italic journal names, a manual
-   *  drop-cap letter next to body text); their joined text equals `left` */
+  /** Formatted result runs whose joined text equals `left`, including TOC titles. */
   runs?: FieldRun[]
+  /** Format of the TOC page number, also used after live page-number updates. */
+  pageRun?: FieldRun
+  /** Runs of an outline number found before its own tab. */
+  numRuns?: FieldRun[]
   /** text field with no visible result (a paragraph holding only a fldChar end):
    *  Word shows an empty paragraph, so the renderer keeps its line box */
   emptyLine?: boolean

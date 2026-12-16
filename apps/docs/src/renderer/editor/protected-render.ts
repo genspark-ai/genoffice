@@ -148,7 +148,7 @@ export function renderFieldSpec(field: FieldDisplay): DomSpec | null {
     }
     if (field.anchor) attrs['data-toc-anchor'] = field.anchor
     const titleAttrs: Record<string, string> = { class: 'doc-toc-title', contenteditable: 'false' }
-    if (field.runStyleId) titleAttrs['data-style'] = field.runStyleId
+    if (!field.runs && field.runStyleId) titleAttrs['data-style'] = field.runStyleId
     // direct pPr/run metrics of the entry paragraph beat the inherited body size
     const tocStyles: string[] = []
     if (field.fontFamily) {
@@ -197,7 +197,21 @@ export function renderFieldSpec(field: FieldDisplay): DomSpec | null {
     const leaderStyles = field.leaderFormat ? effectiveRPrCss(field.leaderFormat) : []
     if (field.leaderFormat && !field.leaderFormat.bold && field.leader !== 'heavy')
       leaderStyles.push('font-weight:normal')
-    const num: DomSpec[] = field.num ? [['span', numAttrs, field.num]] : []
+    const title = field.runs
+      ? field.runs.flatMap((run) => runSpanSpecs(run))
+      : [field.left || '\u00a0']
+    const numRuns = field.numRuns?.map((run) => run.text).join('') === field.num && field.numRuns
+    const num: DomSpec[] = field.num
+      ? [
+          [
+            'span',
+            numAttrs,
+            ...(numRuns ? numRuns.flatMap((run) => runSpanSpecs(run)) : [field.num]),
+          ],
+        ]
+      : []
+    const pageAttrs = { class: 'doc-toc-page', contenteditable: 'false' }
+    if (field.pageRun) Object.assign(pageAttrs, textSpanSpec(field.pageRun)[1])
     // Word: the title wraps across the full column; the right tab's leader and
     // page close the LAST line when they fit after it, else they take a line of
     // their own. The body is an inline flow doing that; TabLayoutView measures
@@ -209,7 +223,7 @@ export function renderFieldSpec(field: FieldDisplay): DomSpec | null {
         'span',
         bodyAttrs,
         ...num,
-        ['span', titleAttrs, field.left || '\u00a0'],
+        ['span', titleAttrs, ...title],
         [
           'span',
           { class: 'doc-toc-tail', contenteditable: 'false' },
@@ -224,7 +238,7 @@ export function renderFieldSpec(field: FieldDisplay): DomSpec | null {
             },
             TOC_LEADER_GLYPH[field.leader ?? 'dot'].repeat(220),
           ],
-          ['span', { class: 'doc-toc-page', contenteditable: 'false' }, field.right ?? ''],
+          ['span', pageAttrs, field.right ?? ''],
         ],
       ],
     ]

@@ -74,7 +74,6 @@ const it = {
   menuSave: 'Salva',
   menuSaveAs: 'Salva con nome…',
   menuPageSetup: 'Imposta pagina…',
-  menuPreviewPdf: 'Anteprima PDF',
   menuExportPdf: 'Esporta come PDF…',
   menuExportHtml: 'Esporta come HTML…',
   menuExportMarkdown: 'Esporta come Markdown…',
