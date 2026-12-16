@@ -3,6 +3,7 @@
  * The wasm core of @genoffice/hwp2docx and @genoffice/odf2ooxml
  * (packages/core-wasm/rust/src/markup): their zip packages read as JSZip
  * reads them, and the XML of the parts read as fast-xml-parser reads it.
+ * @genoffice/docx-engine reads its .docx parts through `parseMarkupShared`.
  *
  * `MarkupPackage` stands where `JSZip.loadAsync` stood: the same archives
  * open, every entry has the same name, and reading one gives the bytes
@@ -46,12 +47,29 @@ const OP_CDATA = 5
 const utf16 = new TextDecoder('utf-16le', { ignoreBOM: true })
 
 /**
+ * `units` UTF-16 units at `at`, as a string. A decoder call has a fixed cost
+ * that dwarfs a paragraph's text, so short texts are read unit by unit.
+ */
+function utf16Text(memory: ArrayBuffer, at: number, units: number): string {
+  if (units > 4096) return utf16.decode(new Uint8Array(memory, at, units * 2))
+  const view = new Uint16Array(memory, at, units)
+  return String.fromCharCode.apply(null, view as unknown as number[])
+}
+
+/**
  * The tree of an answer, read in place from the instance's memory: the
  * counts, then where the names (start, end pairs), the operations and the
  * UTF-16 text they index sit.
  */
 function buildTree(core: CoreInstance<MarkupExports>): MarkupNode[] {
-  const head = new AnswerReader(core.answer())
+  // the head read in place: nothing runs in the instance until the tree is built
+  const head = new AnswerReader(
+    new Uint8Array(
+      core.exports.memory.buffer,
+      core.exports.result_ptr() >>> 0,
+      core.exports.result_len() >>> 0,
+    ),
+  )
   const nameCount = head.u32()
   const textUnits = head.u32()
   const opCount = head.u32()
@@ -59,7 +77,7 @@ function buildTree(core: CoreInstance<MarkupExports>): MarkupNode[] {
   const opsAt = head.u32()
   const textAt = head.u32()
   const memory = core.exports.memory.buffer
-  const text = utf16.decode(new Uint8Array(memory, textAt, textUnits * 2))
+  const text = utf16Text(memory, textAt, textUnits)
   const ranges = new Uint32Array(memory, namesAt, nameCount * 2)
   const names: string[] = new Array<string>(nameCount)
   for (let k = 0; k < nameCount; k++) names[k] = text.substring(ranges[k * 2], ranges[k * 2 + 1])
@@ -134,6 +152,47 @@ export function parseMarkupBytes(bytes: Uint8Array, stripBom: boolean): MarkupNo
 }
 
 const utf8 = new TextEncoder()
+
+/**
+ * Starting an instance costs about a quarter of a millisecond, more than a
+ * paragraph's reading: short readings share one, until it has read this many
+ * bytes (its bump heap never gives memory back) or the task ends.
+ */
+const SHARED_BUDGET = 1024 * 1024
+
+let shared: { core: CoreInstance<MarkupExports>; left: number } | null = null
+
+function sharedInstance(bytes: number): CoreInstance<MarkupExports> {
+  if (shared === null || shared.left < bytes) {
+    if (shared === null) setTimeout(() => (shared = null), 0)
+    shared = { core: instance(), left: SHARED_BUDGET }
+  }
+  shared.left -= bytes
+  return shared.core
+}
+
+/**
+ * `parseMarkup` for many readings in a row (a document's paragraphs, one by
+ * one): a short string is read in an instance shared with the readings around
+ * it, so its start-up is paid once; a long one in an instance of its own.
+ */
+export function parseMarkupShared(xml: string): MarkupNode[] | null {
+  if (!(xml as unknown as { isWellFormed(): boolean }).isWellFormed()) return null
+  // at most three UTF-8 bytes per UTF-16 unit
+  const room = xml.length * 3
+  if (room > SHARED_BUDGET) return parseMarkup(xml)
+  try {
+    const core = sharedInstance(room)
+    const ptr = core.exports.alloc(room) >>> 0
+    const { written } = utf8.encodeInto(xml, new Uint8Array(core.exports.memory.buffer, ptr, room))
+    if (core.exports.xml_parse(ptr, written, 0) !== 0) return null
+    return buildTree(core)
+  } catch (err) {
+    shared = null
+    if (err instanceof WebAssembly.RuntimeError || err instanceof RangeError) return null
+    throw err
+  }
+}
 
 /** An XML string as fast-xml-parser reads it; null: the caller asks fast-xml-parser. */
 export function parseMarkup(xml: string): MarkupNode[] | null {

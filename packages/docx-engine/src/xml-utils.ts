@@ -1,4 +1,5 @@
 import { XMLParser } from 'fast-xml-parser'
+import { parseMarkupShared } from '../../core-wasm/src/markup'
 
 /** preserveOrder node shape from fast-xml-parser */
 export type XNode = Record<string, unknown>
@@ -12,14 +13,76 @@ const parserOptions = {
   parseAttributeValue: false,
 } as const
 
-export const xmlParser = new XMLParser(parserOptions)
+/** what the parts are read through: fast-xml-parser's `parse`, or one that answers the same */
+export interface PartParser {
+  parse(xml: string): XNode[]
+}
+
+/** Is `c` one of the XML white-space characters? */
+function isXmlSpace(c: number): boolean {
+  return c === 0x20 || c === 0x09 || c === 0x0a || c === 0x0d
+}
+
+/**
+ * Where the prolog's processing instructions end: past a leading U+FEFF,
+ * white space and `<?…?>` pairs, the end of the last pair (0 when there is
+ * none). -1 when a pair does not close.
+ */
+function prologEnd(xml: string): number {
+  let end = 0
+  let i = xml.charCodeAt(0) === 0xfeff ? 1 : 0
+  for (;;) {
+    while (i < xml.length && isXmlSpace(xml.charCodeAt(i))) i++
+    if (!xml.startsWith('<?', i)) return end
+    const close = xml.indexOf('?>', i + 2)
+    if (close < 0) return -1
+    end = i = close + 2
+  }
+}
+
+/**
+ * fast-xml-parser's tree, built by the wasm core (packages/core-wasm/src/markup.ts)
+ * where it reads the part the same way. That core reads with the ODF options
+ * (processing instructions dropped, comments and CDATA kept as nodes), so a
+ * part with a comment, a CDATA section, a DOCTYPE or a processing instruction
+ * past the prolog goes to fast-xml-parser whole; the prolog's own
+ * instructions (the `<?xml …?>` declaration) are read by fast-xml-parser and
+ * put in front of the core's tree, as fast-xml-parser lays them out. Where the
+ * core defers (input fast-xml-parser throws on, nesting past its cap)
+ * fast-xml-parser answers, and throws as it did. Most readings are a single
+ * paragraph (the body is split before it is read), so they share instances.
+ */
+export function corePartParser(fallback: XMLParser): PartParser {
+  return {
+    parse(xml: string): XNode[] {
+      const end = xml.indexOf('<!') < 0 ? prologEnd(xml) : -1
+      if (end >= 0 && xml.indexOf('<?', end) < 0) {
+        const body = parseMarkupShared(end === 0 ? xml : xml.slice(end))
+        if (body !== null) {
+          if (end === 0) return body
+          try {
+            const prolog = fallback.parse(xml.slice(0, end)) as XNode[]
+            return prolog.concat(body)
+          } catch {
+            // the whole part answers, and fails, as fast-xml-parser reads it
+          }
+        }
+      }
+      return fallback.parse(xml) as XNode[]
+    },
+  }
+}
+
+export const xmlParser: PartParser = corePartParser(new XMLParser(parserOptions))
 
 /**
  * Table XML only: deep nesting is legitimate there (POI stress files nest 5000 table
  * levels, far past the default 100-tag cap). fxp parses iteratively, but callers must
  * cap their own recursion when walking the result.
  */
-export const deepXmlParser = new XMLParser({ ...parserOptions, maxNestedTags: 100_000 })
+export const deepXmlParser: PartParser = corePartParser(
+  new XMLParser({ ...parserOptions, maxNestedTags: 100_000 }),
+)
 
 export function nameOf(node: XNode): string | undefined {
   for (const k in node) {
