@@ -347,3 +347,34 @@ export function withPdfDocument<T>(
     m._free(ptr)
   }
 }
+
+/** the text queries readChars makes for every char */
+const PER_CHAR_CALLS = [
+  '_FPDFText_GetUnicode',
+  '_FPDFText_GetCharBox',
+  '_FPDFText_GetLooseCharBox',
+  '_FPDFText_GetCharOrigin',
+  '_FPDFText_GetTextObject',
+  '_FPDFText_IsGenerated',
+  '_FPDFText_IsHyphen',
+] as const
+
+export type PerCharCalls = Pick<PdfiumModule, (typeof PER_CHAR_CALLS)[number]>
+
+/**
+ * The per-char text queries straight from the wasm instance's exports. The
+ * @embedpdf/pdfium glue is an assertions build: each `_FPDF…` export is a
+ * rest-args wrapper that checks the runtime and argument count before
+ * calling the same function, which cost more than PDFium's own work at a
+ * dozen calls per char. Falls back to the module's functions when the
+ * exports are not reachable (another build, a test double).
+ */
+export function perCharCalls(m: PdfiumModule): PerCharCalls {
+  const raw = (m as { wasmExports?: Record<string, unknown> }).wasmExports
+  const out = {} as Record<string, unknown>
+  for (const name of PER_CHAR_CALLS) {
+    const direct = raw?.[name.slice(1)]
+    out[name] = typeof direct === 'function' ? direct : m[name].bind(m)
+  }
+  return out as unknown as PerCharCalls
+}

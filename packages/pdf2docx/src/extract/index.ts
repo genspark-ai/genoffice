@@ -39,6 +39,7 @@ import {
   FPDF_SEGMENT_MOVETO,
   PDFACTION_GOTO,
   PDFACTION_URI,
+  perCharCalls,
   withAlloc,
 } from './pdfium'
 import { familyFromPsName, italicFromPsName, SUBSET_PREFIX, weightFromPsName } from './fontname'
@@ -361,6 +362,7 @@ function regionHasDarkInk(m: PdfiumModule, page: number, region: Rect): boolean 
 }
 
 function readChars(m: PdfiumModule, textPage: number): PdfChar[] {
+  const t = perCharCalls(m)
   const count = m._FPDFText_CountChars(textPage)
   const chars: PdfChar[] = []
   if (count <= 0) return chars
@@ -378,11 +380,13 @@ function readChars(m: PdfiumModule, textPage: number): PdfChar[] {
   // render mode is per text object too (invisible text = PDF Tr 3/7, the way
   // Word exports hidden formatting marks like section-break labels)
   const renderModeCache = new Map<number, number>()
+  const objAttrs = new Map<number, { color: string; fontSize: number; weight: number }>()
+  const matrixCache = new Map<number, { hscale: number; vscale: number; angle: number }>()
   let lastFont: FontInfo = { family: '', italic: false, nameWeight: null }
   try {
     for (let i = 0; i < count; i++) {
-      const code = m._FPDFText_GetUnicode(textPage, i)
-      if (!m._FPDFText_GetCharBox(textPage, i, d4, d4 + 8, d4 + 16, d4 + 24)) continue
+      const code = t._FPDFText_GetUnicode(textPage, i)
+      if (!t._FPDFText_GetCharBox(textPage, i, d4, d4 + 8, d4 + 16, d4 + 24)) continue
       const box: Rect = {
         x0: m.HEAPF64[d4 >> 3]!,
         x1: m.HEAPF64[(d4 >> 3) + 1]!,
@@ -391,7 +395,7 @@ function readChars(m: PdfiumModule, textPage: number): PdfChar[] {
       }
       // FS_RECTF: left, top, right, bottom
       let looseBox = box
-      if (m._FPDFText_GetLooseCharBox(textPage, i, f4)) {
+      if (t._FPDFText_GetLooseCharBox(textPage, i, f4)) {
         looseBox = {
           x0: m.HEAPF32[f4 >> 2]!,
           y1: m.HEAPF32[(f4 >> 2) + 1]!,
@@ -401,11 +405,11 @@ function readChars(m: PdfiumModule, textPage: number): PdfChar[] {
       }
       let originX = box.x0
       let originY = box.y0
-      if (m._FPDFText_GetCharOrigin(textPage, i, d2, d2 + 8)) {
+      if (t._FPDFText_GetCharOrigin(textPage, i, d2, d2 + 8)) {
         originX = m.HEAPF64[d2 >> 3]!
         originY = m.HEAPF64[(d2 >> 3) + 1]!
       }
-      const obj = m._FPDFText_GetTextObject(textPage, i)
+      const obj = t._FPDFText_GetTextObject(textPage, i)
       let serial = objSerial.get(obj)
       if (serial === undefined) {
         serial = objSerial.size
@@ -424,31 +428,57 @@ function readChars(m: PdfiumModule, textPage: number): PdfChar[] {
       }
       // FPDF_TEXTRENDERMODE_INVISIBLE = 3; mode 7 adds a clip path on top
       const invisible = renderMode === 3 || renderMode === 7
+      const isGenerated = t._FPDFText_IsGenerated(textPage, i) === 1
 
-      let color = '000000'
-      if (m._FPDFText_GetFillColor(textPage, i, u4, u4 + 4, u4 + 8, u4 + 12)) {
-        color = toHexColor(
-          m.HEAPU32[u4 >> 2]!,
-          m.HEAPU32[(u4 >> 2) + 1]!,
-          m.HEAPU32[(u4 >> 2) + 2]!,
-        )
-      }
-      // horizontal squeeze (PDF Tz / docx w:w) shows up as matrix a ≠ d;
-      // the matrix also scales the nominal font size into page space (Chromium
-      // print PDFs use size 16 with a 0.75 matrix for an effective 12pt)
-      let hscale = 1
-      let vscale = 1
-      if (m._FPDFText_GetMatrix(textPage, i, f6)) {
-        const base = f6 >> 2
-        const sx = Math.hypot(m.HEAPF32[base]!, m.HEAPF32[base + 1]!)
-        const sy = Math.hypot(m.HEAPF32[base + 2]!, m.HEAPF32[base + 3]!)
-        if (sx > 0 && sy > 0) {
-          hscale = sx / sy
-          vscale = sy
+      // fill color, font size and weight are the text object's (fpdf_text.cpp
+      // reads them off charinfo.text_object()): one query per object, not per
+      // char. Chars without an object keep the per-char calls.
+      let attrs = obj ? objAttrs.get(obj) : undefined
+      if (attrs === undefined) {
+        let color = '000000'
+        if (m._FPDFText_GetFillColor(textPage, i, u4, u4 + 4, u4 + 8, u4 + 12)) {
+          color = toHexColor(
+            m.HEAPU32[u4 >> 2]!,
+            m.HEAPU32[(u4 >> 2) + 1]!,
+            m.HEAPU32[(u4 >> 2) + 2]!,
+          )
         }
+        attrs = {
+          color,
+          fontSize: m._FPDFText_GetFontSize(textPage, i),
+          weight: m._FPDFText_GetFontWeight(textPage, i),
+        }
+        if (obj) objAttrs.set(obj, attrs)
       }
+      // the char matrix is the object's text matrix for its own chars and the
+      // form matrix for the spaces PDFium generates inside it (cpdf_textpage.cpp):
+      // one per (object, generated)
+      const matrixKey = obj * 2 + (isGenerated ? 1 : 0)
+      let geometry = obj ? matrixCache.get(matrixKey) : undefined
+      if (geometry === undefined) {
+        // horizontal squeeze (PDF Tz / docx w:w) shows up as matrix a ≠ d;
+        // the matrix also scales the nominal font size into page space (Chromium
+        // print PDFs use size 16 with a 0.75 matrix for an effective 12pt)
+        let hscale = 1
+        let vscale = 1
+        if (m._FPDFText_GetMatrix(textPage, i, f6)) {
+          const base = f6 >> 2
+          const sx = Math.hypot(m.HEAPF32[base]!, m.HEAPF32[base + 1]!)
+          const sy = Math.hypot(m.HEAPF32[base + 2]!, m.HEAPF32[base + 3]!)
+          if (sx > 0 && sy > 0) {
+            hscale = sx / sy
+            vscale = sy
+          }
+        }
+        // some producers land a hair below 0 and PDFium reports ~2π; wrap to
+        // (-π, π] here or the vertical-text gate reads upright text as rotated
+        const angle = normalizeAngle(m._FPDFText_GetCharAngle(textPage, i))
+        geometry = { hscale, vscale, angle }
+        if (obj) matrixCache.set(matrixKey, geometry)
+      }
+      const { color, weight } = attrs
+      const { hscale, vscale } = geometry
 
-      const weight = m._FPDFText_GetFontWeight(textPage, i)
       const info = font ?? lastFont
       chars.push({
         code,
@@ -460,11 +490,9 @@ function readChars(m: PdfiumModule, textPage: number): PdfChar[] {
         looseBox,
         originX,
         originY,
-        // some producers land a hair below 0 and PDFium reports ~2π; wrap to
-        // (-π, π] here or the vertical-text gate reads upright text as rotated
-        angle: normalizeAngle(m._FPDFText_GetCharAngle(textPage, i)),
+        angle: geometry.angle,
         hscale,
-        fontSize: m._FPDFText_GetFontSize(textPage, i) * vscale,
+        fontSize: attrs.fontSize * vscale,
         // an explicit PS-name style outranks the descriptor weight in BOTH
         // directions: PDFium derives that weight from /StemV, and producers
         // write StemV values that read as bold on declared-Roman faces (P21 A)
@@ -479,9 +507,9 @@ function readChars(m: PdfiumModule, textPage: number): PdfChar[] {
         fontFamily: info.family,
         italic: info.italic,
         color,
-        isGenerated: m._FPDFText_IsGenerated(textPage, i) === 1,
+        isGenerated,
         ...(invisible ? { invisible: true } : {}),
-        isHyphen: m._FPDFText_IsHyphen(textPage, i) === 1,
+        isHyphen: t._FPDFText_IsHyphen(textPage, i) === 1,
         script: scriptOf(code),
         pdfCharIndex: i,
         textObjId: serial,
