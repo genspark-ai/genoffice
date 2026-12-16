@@ -207,6 +207,18 @@ function cssVar(element: HTMLElement, name: string): string {
   return getComputedStyle(element).getPropertyValue(name).trim()
 }
 
+/// The column header height the sheet was last set to. The skeleton's public
+/// `columnHeaderHeight` can read back rounded to whole device pixels
+/// (gridline-precision.ts), so a check of "is the header the height we asked
+/// for" against it can stay false for good at zooms like 85% and re-issue the
+/// resize on every frame: a renderer at full CPU with its memory climbing.
+/// The stored size is what the resize sets.
+export function storedColumnHeaderHeight(skeleton: { columnHeaderHeight: number }): number {
+  // Univer's private backing field (SpreadsheetSkeleton._columnHeaderHeight)
+  const stored = (skeleton as unknown as { _columnHeaderHeight?: unknown })._columnHeaderHeight
+  return typeof stored === 'number' ? stored : skeleton.columnHeaderHeight
+}
+
 export function installOutlineGutter(deps: OutlineGutterDeps): OutlineGutterHandle {
   const { runtime, host } = deps
   const rowCanvas = document.createElement('canvas')
@@ -268,7 +280,7 @@ export function installOutlineGutter(deps: OutlineGutterDeps): OutlineGutterHand
     unitId: string,
     extra: number,
   ): boolean => {
-    const current = skeleton.columnHeaderHeight
+    const current = storedColumnHeaderHeight(skeleton)
     const wanted = DEFAULT_COLUMN_HEADER_HEIGHT + extra
     if (current === wanted) return true
     if (current === 0 || headerRequest) return false

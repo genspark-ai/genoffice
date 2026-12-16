@@ -1,8 +1,9 @@
-import { BooleanNumber } from '@univerjs/core'
+import { BooleanNumber, SheetSkeleton } from '@univerjs/core'
 import {
   FIX_ONE_PIXEL_BLUR_OFFSET,
   getColor,
   Spreadsheet,
+  Viewport,
   type SpreadsheetSkeleton,
   type UniverRenderingContext2D,
 } from '@univerjs/engine-render'
@@ -12,7 +13,25 @@ const EXTRA_BOUND = 0.4
 const MAX_EXTRA_ROWS = 64
 const GRIDLINE_PRECISION_LIMIT = 2 ** 23
 
+interface CacheCanvas {
+  getPixelRatio(): number
+  getContext(): UniverRenderingContext2D
+  getCanvasEle(): HTMLCanvasElement
+}
+
 interface GridlineRenderer {
+  _applyCache(
+    cacheCanvas: CacheCanvas,
+    ctx: UniverRenderingContext2D | undefined,
+    sx?: number,
+    sy?: number,
+    sw?: number,
+    sh?: number,
+    dx?: number,
+    dy?: number,
+    dw?: number,
+    dh?: number,
+  ): void
   getSkeleton(): SpreadsheetSkeleton | undefined
   forceDisableGridlines: boolean
   isPrinting: boolean
@@ -63,15 +82,113 @@ function* distinctBoundaries(
   for (const row of boundaryRows(accumulation, start, end)) yield accumulation[row]!
 }
 
+/// A header size that puts the sheet on a whole device pixel: Univer offsets
+/// the grid by the row-header width (and the column-header height) times the
+/// zoom, and at Excel for Mac's 0.75 a 46px header lands on 34.5. The column
+/// headers and the cached grid then round that half pixel apart, and every
+/// gridline missed its header separator by a pixel, one way or the other
+/// depending on the zoom and the screen. Snapping the size keeps both on the
+/// same whole-pixel origin at every zoom.
+export function wholePixelHeaderSize(size: number, scale: number, pixelRatio: number): number {
+  const device = scale * pixelRatio
+  if (!size || !(device > 0)) return size
+  return Math.max(1, Math.round(size * device)) / device
+}
+
+function snapHeaderSizes(): void {
+  const proto = SheetSkeleton.prototype as unknown as {
+    _rowHeaderWidth: number
+    _columnHeaderHeight: number
+    worksheet?: { getZoomRatio?(): number }
+  }
+  // the skeleton's own scale stays 1; the zoom lives on the worksheet
+  const deviceScale = (skeleton: typeof proto) => skeleton.worksheet?.getZoomRatio?.() || 1
+  const pixelRatio = () => (typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1)
+  Object.defineProperty(proto, 'rowHeaderWidth', {
+    configurable: true,
+    get(this: typeof proto) {
+      return wholePixelHeaderSize(this._rowHeaderWidth, deviceScale(this), pixelRatio())
+    },
+  })
+  Object.defineProperty(proto, 'columnHeaderHeight', {
+    configurable: true,
+    get(this: typeof proto) {
+      return wholePixelHeaderSize(this._columnHeaderHeight, deviceScale(this), pixelRatio())
+    },
+  })
+}
+
+/// The viewport caches the sheet with a margin of `bufferEdge` scene units
+/// and copies the cache back from that margin. Scaled by the zoom the margin
+/// can land between device pixels; the cache translation rounds it and the
+/// copy does not, which moved every gridline a pixel off its header separator
+/// at zooms like 110%. A margin snapped to whole device pixels keeps the two
+/// in step.
+function snapViewportBufferEdges(): void {
+  const proto = Viewport.prototype as unknown as {
+    calcViewportInfo(...args: unknown[]): { bufferEdgeX?: number; bufferEdgeY?: number } | null
+    scene?: { scaleX?: number; scaleY?: number }
+  }
+  const original = proto.calcViewportInfo
+  if (!original) return
+  proto.calcViewportInfo = function (this: typeof proto, ...args: unknown[]) {
+    const info = original.apply(this, args)
+    if (!info) return info
+    const pixelRatio = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1
+    const scaleX = (this.scene?.scaleX || 1) * pixelRatio
+    const scaleY = (this.scene?.scaleY || 1) * pixelRatio
+    if (info.bufferEdgeX) info.bufferEdgeX = Math.round(info.bufferEdgeX * scaleX) / scaleX
+    if (info.bufferEdgeY) info.bufferEdgeY = Math.round(info.bufferEdgeY * scaleY) / scaleY
+    return info
+  }
+}
+
 let installed = false
 
-/** Draw distant gridlines in viewport-local coordinates to preserve one-pixel strokes. */
+/** Keep one-pixel gridlines whole: distant ones drawn in viewport-local coordinates, and the
+ * cached sheet copied to the screen on whole device pixels. */
 export function installGridlinePrecision(): void {
   if (installed) return
   const prototype = Spreadsheet.prototype as unknown as GridlineRenderer
   const original = prototype._drawAuxiliary
   if (!original || !prototype._drawGapAreas) return
   installed = true
+  snapHeaderSizes()
+  snapViewportBufferEdges()
+  // The viewport paints the sheet into a cache canvas and copies it to the
+  // screen, unsmoothed, at the row-header width times the zoom: Excel for
+  // Mac's 100% draws at 0.75, so a 46px header lands the copy on a half
+  // device pixel (34.5). The GPU copies the quad as two triangles that round
+  // that half pixel apart, and the one-pixel gridlines in the upper triangle
+  // fell between pixels: vertical lines vanished in a diagonal staircase. The
+  // copy keeps its size and lands on whole device pixels instead.
+  const applyCache = prototype._applyCache
+  if (applyCache) {
+    prototype._applyCache = function (cacheCanvas, ctx, sx, sy, sw, sh, dx, dy, dw, dh) {
+      if (!ctx) return
+      const ratio = cacheCanvas.getPixelRatio()
+      const whole = (v = 0) => Math.round(v * ratio) / ratio
+      // the destination rounds down: the headers draw their own lines at the
+      // same offset, and a half pixel rounded up put every gridline one
+      // device pixel right of its header separator
+      const down = (v = 0) => Math.floor(v * ratio + 1e-6) / ratio
+      const width = whole(sw)
+      const height = whole(sh)
+      return applyCache.call(
+        this,
+        cacheCanvas,
+        ctx,
+        whole(sx),
+        whole(sy),
+        width,
+        height,
+        down(dx),
+        down(dy),
+        dw === sw ? width : whole(dw),
+        dh === sh ? height : whole(dh),
+      )
+    }
+  }
   prototype._drawAuxiliary = function (ctx) {
     const skeleton = this.getSkeleton()
     const segment = skeleton?.rowColumnSegment

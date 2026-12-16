@@ -104,8 +104,15 @@ test.describe('sheets: Ctrl+wheel zoom with a cell editor open', () => {
 
       const origin = await gridOrigin(sheets)
       // A1, with the editor left open: its box gives the row/column headers and
-      // the size of one cell on a blank sheet
-      await sheets.mouse.click(origin.x + 46 + 43, origin.y + 24 + 12)
+      // the size of one cell on a blank sheet. The point is the middle of A1
+      // at a ratio of 1, scaled by the one 100% draws at (0.75 on a Mac)
+      const ratio = await sheets.evaluate(() => {
+        const debug = (window as unknown as Record<string, unknown>).__genofficeDebug as {
+          univerAPI: { getActiveWorkbook(): { getActiveSheet(): { getZoom(): number } } }
+        }
+        return debug.univerAPI.getActiveWorkbook().getActiveSheet().getZoom()
+      })
+      await sheets.mouse.click(origin.x + (46 + 43) * ratio, origin.y + (24 + 12) * ratio)
       await expect(sheets.locator('[data-u-comp="defined-name"] input')).toHaveValue('A1')
       await sheets.keyboard.type('1', { delay: 50 })
       const a1 = await editorBox(sheets)
