@@ -33,6 +33,7 @@ import { StreamingTailGuardExtension } from './streaming-tail-guard'
 import { SectionEditGuardExtension } from './section-edit-guard'
 import { PermRegionsExtension } from './perm-regions'
 import { AiScopeGuardExtension } from './ai-scope-guard'
+import { AnchorRebaseExtension } from './anchor-rebase'
 import { wrapGroupCss, type WrapPicture } from './wrap-group'
 import { linkMarkPairing } from './link-mark-pairing'
 import type { ChainedCommands, RawCommands } from '@tiptap/core'
@@ -1759,7 +1760,7 @@ function paragraphAttrsOfListItem(node: PmNode): Record<string, unknown> {
     indentFirstLine: _if,
     ...rest
   } = node.attrs
-  return { ...rest, docxIndex: null }
+  return { ...rest, docxIndex: null, docxEpoch: null }
 }
 
 export const DocHeading = Node.create({
@@ -1897,6 +1898,7 @@ export const DocListItem = Node.create({
                 tr.setNodeMarkup(pos, state.schema.nodes.docListItem, {
                   ...created.attrs,
                   docxIndex: null,
+                  docxEpoch: null,
                   kind: node.attrs.kind,
                   numId: node.attrs.numId,
                   ilvl: node.attrs.ilvl,
@@ -2710,7 +2712,7 @@ function strayTabSpecs(
 
 export function anchorLineSpec(line: Record<string, unknown>): DomSpec {
   const attrs = blockAttrs({
-    attrs: { ...line, docxIndex: null, pageBreakBefore: false },
+    attrs: { ...line, docxIndex: null, docxEpoch: null, pageBreakBefore: false },
     textContent: '',
   })
   delete attrs['data-para']
@@ -8328,6 +8330,7 @@ export function pictureIntoLine(
   const image = schema.nodes.docInlineImage.create(pictureRunAttrs(a))
   const left = schema.nodes.docParagraph.create({
     docxIndex: a.docxIndex ?? null,
+    docxEpoch: a.docxIndex != null ? (a.docxEpoch ?? null) : null,
     styleId: a.styleId ?? null,
     ...pictureParagraphAttrs(a, !!a.pageBreakBefore),
   })
@@ -9136,6 +9139,7 @@ const declaredExtensions = [
   BalloonMarkersExtension,
   AutoDirectionExtension,
   StoryViewExtension,
+  AnchorRebaseExtension,
 ]
 
 /**
