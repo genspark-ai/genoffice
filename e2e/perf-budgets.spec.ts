@@ -410,8 +410,9 @@ const lastGIs = (rows: number, value: number) =>
 // cached values, as in Excel, so that workbook's engine has nothing to do
 // until the edit.
 for (const variant of [
-  { name: 'formulas', title: 'formulas', functions: false, editMs: 60_000 },
-  { name: 'functions', title: 'function formulas', functions: true, editMs: 30_000 },
+  // measured 4.7 s and 3.1 s (SUM folds its range without building it)
+  { name: 'formulas', title: 'formulas', functions: false, editMs: 20_000 },
+  { name: 'functions', title: 'function formulas', functions: true, editMs: 10_000 },
 ]) {
   test(`a workbook of 42,000 ${variant.title} opens and recalculates in Excel`, async () => {
     test.setTimeout(300_000)

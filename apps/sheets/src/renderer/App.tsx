@@ -423,7 +423,10 @@ import { installExcel365Aggregators } from './excel-365-aggregators'
 import { installExcel365Functions } from './excel-365-functions'
 import { installFormulaLocaleCoercion } from './formula-locale-coercion'
 import { installCriteriaCompareCacheFix } from './criteria-compare-cache'
-import { installReferenceReadFastPath } from './reference-read-fast-path'
+import {
+  installRangeAggregateFastPath,
+  installReferenceReadFastPath,
+} from './reference-read-fast-path'
 import { installRateFallback } from './rate-function'
 import {
   handleRibbonCommand as handleRibbonCommandImpl,
@@ -1769,6 +1772,8 @@ export function App({
     const criteriaCompareCacheDisposable = installCriteriaCompareCacheFix()
     // Range arguments read their cells without per-cell throwaway objects.
     const referenceReadDisposable = installReferenceReadFastPath()
+    // SUM, COUNT and AVERAGE fold their ranges without building them.
+    const rangeAggregateDisposable = installRangeAggregateFastPath(runtime)
     // Escaped quotes ("") no longer shift lexer indices and silently
     // rewrite committed formulas.
     const formulaLexerFixDisposable = installFormulaLexerFix(runtime)
@@ -3247,6 +3252,7 @@ export function App({
       localeCoercionDisposable.dispose()
       criteriaCompareCacheDisposable.dispose()
       referenceReadDisposable.dispose()
+      rangeAggregateDisposable.dispose()
       formulaLexerFixDisposable.dispose()
       sheetRenameFixDisposable.dispose()
       selectionWrapGuardDisposable.dispose()

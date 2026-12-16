@@ -20,7 +20,10 @@ import { isFormulaWorkerUpdate } from './formula-worker-protocol'
 import { installIfsEmptySetFix } from './ifs-empty-set'
 import { installOtherFormulaAnchor } from './other-formula-anchor'
 import { installRateFallback } from './rate-function'
-import { installReferenceReadFastPath } from './reference-read-fast-path'
+import {
+  installRangeAggregateFastPath,
+  installReferenceReadFastPath,
+} from './reference-read-fast-path'
 import { installSyncedValueOrderFix } from './synced-value-order'
 
 let currentLang: Lang = 'en'
@@ -57,6 +60,7 @@ void runtime.univer
     installFormulaLocaleCoercion(() => currentLang)
     installCriteriaCompareCacheFix()
     installReferenceReadFastPath()
+    installRangeAggregateFastPath(runtime)
     installFormulaLexerFix(runtime)
     installFormulaNullResultFix(runtime)
   })

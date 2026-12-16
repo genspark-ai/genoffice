@@ -24,16 +24,26 @@
  *
  * Both return exactly what the originals do.
  */
-import { isNullCell, ObjectMatrix } from '@univerjs/core'
+import { CellValueType, isNullCell, isTextFormat, ObjectMatrix } from '@univerjs/core'
 import {
   ArrayValueObject,
   BaseReferenceObject,
+  ErrorType,
+  ErrorValueObject,
+  ERROR_TYPE_SET,
   FORMULA_REF_TO_ARRAY_CACHE,
+  IFunctionService,
   NullValueObject,
   NumberValueObject,
+  type BaseValueObject,
 } from '@univerjs/engine-formula'
 
-type Cell = { s?: unknown; interceptorStyle?: unknown; t?: unknown } | null | undefined
+import type { UniverRuntime } from './univer-state'
+
+type Cell =
+  | { s?: unknown; interceptorStyle?: unknown; t?: unknown; v?: unknown; p?: unknown }
+  | null
+  | undefined
 type RangeMap = ConstructorParameters<typeof ObjectMatrix<Range>>[0]
 interface Range {
   startRow: number
@@ -47,6 +57,10 @@ interface CellMatrix {
 
 interface ValueObjectLike {
   isNumber(): boolean
+  isError(): boolean
+  isString(): boolean
+  isBoolean(): boolean
+  isNull(): boolean
   getValue(): unknown
 }
 
@@ -124,6 +138,37 @@ function getCellData(this: ReferenceReads, row: number, column: number): Cell {
     return inRuntimeArrayFormulaRange ? null : arrayCell
   }
   return this.getCurrentActiveSheetData()?.cellData.getValue(row, column)
+}
+
+/**
+ * Reads one reference's cells the way BaseReferenceObject.getCellData does,
+ * with the sheet's cell stores found once. Null for a reference the stock
+ * reads must answer: a missing sheet or a reference off the grid. Callers
+ * keep reference types with an iterator of their own
+ * (MultiAreaReferenceObject) on the stock reads.
+ */
+function cellReader(ref: ReferenceReads): ((row: number, column: number) => Cell) | null {
+  const { startRow, startColumn } = ref.getRangePosition()
+  if (ref._checkIfWorksheetMiss() || startRow < 0 || startColumn < 0) return null
+  const unitId = ref.getUnitId()
+  const sheetId = ref.getSheetId()
+  const sheet = ref.getCurrentActiveSheetData()?.cellData
+  const runtime = ref.getCurrentRuntimeSheetData()
+  const runtimeArray = ref.getCurrentRuntimeActiveArrayFormulaCellData()
+  const arrayCells = ref.getCurrentActiveArrayFormulaCellData()
+  let hasFeatures = false
+  for (const data of Object.values(ref._runtimeFeatureCellData ?? {})) {
+    if (data?.[unitId]?.[sheetId] != null) hasFeatures = true
+  }
+  return (r, c) => {
+    let cell: Cell = runtime?.getValue(r, c) || runtimeArray?.getValue(r, c)
+    if (!cell && hasFeatures) cell = ref.getRuntimeFeatureCellValue(r, c)
+    if (!cell) {
+      // a cell under an array formula: the stock lookup decides which value shows
+      cell = arrayCells?.getValue(r, c) ? ref.getCellData(r, c) : sheet?.getValue(r, c)
+    }
+    return cell
+  }
 }
 
 /** most cells the cached range arrays hold together */
@@ -227,19 +272,9 @@ export function installReferenceReadFastPath(): { dispose(): void } {
     const rowSize = endRow - startRow + 1
     const columnSize = endColumn - startColumn + 1
     if (rowSize < 0 || columnSize < 0) return this._getBlankArrayValueObject()
+    const read = cellReader(this)
     // a missing sheet or a reference off the grid: the stock build answers with its error
-    if (this._checkIfWorksheetMiss() || startRow < 0 || startColumn < 0)
-      return originalToArray.call(this, useCache)
-
-    const sheet = this.getCurrentActiveSheetData()?.cellData
-    const runtime = this.getCurrentRuntimeSheetData()
-    const runtimeArray = this.getCurrentRuntimeActiveArrayFormulaCellData()
-    const arrayCells = this.getCurrentActiveArrayFormulaCellData()
-    const features: CellMatrix[] = []
-    for (const data of Object.values(this._runtimeFeatureCellData ?? {})) {
-      const cells = data?.[unitId]?.[sheetId]
-      if (cells != null) features.push(cells)
-    }
+    if (!read) return originalToArray.call(this, useCache)
     const patternUnit = (this._forcedUnitId || this._defaultUnitId) as string
     const patternSheet = (this._forcedSheetId || this._defaultSheetId) as string
 
@@ -250,12 +285,7 @@ export function installReferenceReadFastPath(): { dispose(): void } {
         const row: unknown[] = new Array(columnSize)
         rows[r - startRow] = row
         for (let c = startColumn; c <= endColumn; c++) {
-          let cell: Cell = runtime?.getValue(r, c) || runtimeArray?.getValue(r, c)
-          if (!cell && features.length > 0) cell = this.getRuntimeFeatureCellValue(r, c)
-          if (!cell) {
-            // a cell under an array formula: the stock lookup decides which value shows
-            cell = arrayCells?.getValue(r, c) ? this.getCellData(r, c) : sheet?.getValue(r, c)
-          }
+          const cell = read(r, c)
           if (isNullCell(cell as Parameters<typeof isNullCell>[0])) {
             row[c - startColumn] = NullValueObject.create()
             continue
@@ -304,6 +334,184 @@ export function installReferenceReadFastPath(): { dispose(): void } {
       if (proto.toArrayValueObject === toArrayValueObject)
         proto.toArrayValueObject = originalToArray
       if (cache.clear === clear) cache.clear = originalClear
+    },
+  }
+}
+
+/**
+ * SUM, COUNT and AVERAGE over a plain range, without the range's array of
+ * value objects. A running total over 7,000 rows otherwise builds 24.5
+ * million value objects and as many intermediate sums, and a third of the
+ * recalculation is garbage collection.
+ *
+ * The functions take their range arguments as references here; each becomes a
+ * stand-in whose sum() and count() fold the cells as ArrayValueObject's do,
+ * so the functions' own calculate runs unchanged: argument order, error
+ * precedence, and the order and rounding of every addition (Univer's plus
+ * falls back to decimal arithmetic past the safe integers) stay Univer's.
+ * Anything the fold cannot classify exactly goes back to the stock array.
+ */
+const FOLDED_FUNCTIONS = ['SUM', 'COUNT', 'AVERAGE'] as const
+
+/** the fold of one range, as ArrayValueObject.sum() and .count() answer */
+interface RangeFold {
+  sum: BaseValueObject
+  count: number
+}
+
+/** a cell's part in the fold: its number, an error, nothing, or "use the stock array" */
+const ABORT = Symbol('abort')
+type CellPart = number | BaseValueObject | null | typeof ABORT
+
+function cellPart(ref: ReferenceReads, cell: Cell): CellPart {
+  if (isNullCell(cell as Parameters<typeof isNullCell>[0])) return null
+  const data = cell as NonNullable<Cell>
+  if (data.p == null) {
+    const value = data.v
+    if (typeof value === 'number' && (data.t === CellValueType.NUMBER || data.t == null)) {
+      if (!Number.isFinite(value)) return ErrorValueObject.create(ErrorType.NUM)
+      if (data.t === CellValueType.NUMBER && isTextFormat(ref._getPatternByCell(data))) return null
+      return value
+    }
+    if (
+      typeof value === 'string' &&
+      (data.t === CellValueType.STRING || data.t === CellValueType.FORCE_STRING) &&
+      !ERROR_TYPE_SET.has(value as ErrorType)
+    )
+      return null
+  }
+  const object = ref.getCellValueObject(data)
+  if (object.isError()) return object as unknown as BaseValueObject
+  if (object.isNumber()) return Number(object.getValue())
+  if (object.isString() || object.isBoolean() || object.isNull()) return null
+  // an array literal held as text: the stock sum answers for it
+  return ABORT
+}
+
+/** NumberValueObject.plusBy for two finite numbers: a number, or the error it answers */
+function plusExact(a: number, b: number): number | BaseValueObject {
+  const sum = a + b
+  if (Number.isSafeInteger(sum)) return sum
+  const result = NumberValueObject.create(a).plusBy(b) as unknown as BaseValueObject
+  return result.isError() ? result : Number(result.getValue())
+}
+
+function foldRange(ref: ReferenceReads): RangeFold | null {
+  const { startRow, endRow, startColumn, endColumn } = ref.getRangePosition()
+  if (endRow < startRow || endColumn < startColumn) return null
+  const read = cellReader(ref)
+  if (!read) return null
+  let total = 0
+  // ArrayValueObject.sum: the first error cell ends it; an overflow turns the
+  // running total into #NUM!, and adding to an error gives #VALUE!
+  let sumError: BaseValueObject | null = null
+  let totalError: BaseValueObject | null = null
+  let count = 0
+  const outer = patternsInBuild
+  patternsInBuild ??= new Map()
+  try {
+    for (let r = startRow; r <= endRow; r++) {
+      for (let c = startColumn; c <= endColumn; c++) {
+        const part = cellPart(ref, read(r, c))
+        if (part === null) continue
+        if (part === ABORT) return null
+        if (typeof part !== 'number') {
+          sumError ??= part
+          continue
+        }
+        count++
+        if (sumError) continue
+        if (totalError) {
+          totalError = ErrorValueObject.create(ErrorType.VALUE) as unknown as BaseValueObject
+          continue
+        }
+        const next = plusExact(total, part)
+        if (typeof next === 'number') total = next
+        else totalError = next
+      }
+    }
+  } finally {
+    patternsInBuild = outer
+  }
+  return {
+    sum: sumError ?? totalError ?? (NumberValueObject.create(total) as unknown as BaseValueObject),
+    count,
+  }
+}
+
+/** what SUM, COUNT and AVERAGE ask of an array argument, answered from a fold */
+class FoldedRange {
+  constructor(private readonly fold: RangeFold) {}
+  isArray(): boolean {
+    return true
+  }
+  isReferenceObject(): boolean {
+    return false
+  }
+  isError(): boolean {
+    return false
+  }
+  isString(): boolean {
+    return false
+  }
+  isBoolean(): boolean {
+    return false
+  }
+  isNull(): boolean {
+    return false
+  }
+  sum(): BaseValueObject {
+    return this.fold.sum
+  }
+  count(): BaseValueObject {
+    return NumberValueObject.create(this.fold.count) as unknown as BaseValueObject
+  }
+}
+
+interface FoldableExecutor {
+  needsReferenceObject: boolean
+  calculate(...variants: unknown[]): unknown
+}
+
+export function installRangeAggregateFastPath(runtime: UniverRuntime): { dispose(): void } {
+  const proto = BaseReferenceObject.prototype as unknown as ReferenceReads
+  if (REQUIRED.some((name) => typeof proto[name] !== 'function')) return { dispose() {} }
+  const baseIterator = proto.iterator
+  const toArgument = (variant: unknown): unknown => {
+    const ref = variant as ReferenceReads & { isReferenceObject?: () => boolean }
+    if (typeof ref?.isReferenceObject !== 'function' || !ref.isReferenceObject()) return variant
+    const fold = ref.iterator === baseIterator ? foldRange(ref) : null
+    return fold ? new FoldedRange(fold) : ref.toArrayValueObject()
+  }
+  let functionService: IFunctionService
+  try {
+    functionService = runtime.univer.__getInjector().get(IFunctionService)
+  } catch {
+    return { dispose() {} }
+  }
+  const restore: (() => void)[] = []
+  for (const name of FOLDED_FUNCTIONS) {
+    const executor = functionService.getExecutor(name) as unknown as FoldableExecutor | undefined
+    // a replaced or reference-taking implementation keeps its own reads
+    if (!executor || executor.needsReferenceObject !== false) continue
+    if (typeof executor.calculate !== 'function') continue
+    const original = executor.calculate
+    const own = Object.prototype.hasOwnProperty.call(executor, 'calculate')
+    const calculate = function (this: unknown, ...variants: unknown[]): unknown {
+      return original.apply(this, variants.map(toArgument))
+    }
+    executor.needsReferenceObject = true
+    executor.calculate = calculate
+    restore.push(() => {
+      if (executor.calculate !== calculate) return
+      executor.needsReferenceObject = false
+      if (own) executor.calculate = original
+      else delete (executor as Partial<FoldableExecutor>).calculate
+    })
+  }
+  return {
+    dispose() {
+      for (const undo of restore) undo()
     },
   }
 }
