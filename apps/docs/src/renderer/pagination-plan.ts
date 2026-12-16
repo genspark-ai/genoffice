@@ -565,11 +565,41 @@ export function planByElement(
   shiftOf?: (pos: number) => FloatShiftState | undefined,
 ): PlanOf {
   const byEl = new Map<HTMLElement, BlockPlan>()
+  const domAt = topLevelDomByPos(view)
   for (const p of buildBlockPlan(doc, props, shiftOf).values()) {
-    const dom = view.nodeDOM(p.pos)
+    const dom = domAt ? (domAt.get(p.pos) ?? null) : view.nodeDOM(p.pos)
     if (dom instanceof HTMLElement) byEl.set(dom, p)
   }
   return (el) => byEl.get(el)
+}
+
+/** the parts of prosemirror-view's (untyped) view descriptions read below */
+interface TopLevelDesc {
+  readonly size: number
+  readonly dom: Node
+  readonly nodeDOM?: Node
+}
+
+/**
+ * Each top-level block's element by its position, in one walk over the view's
+ * children. view.nodeDOM searches those children from the start on every
+ * call, so asking it once per block made a pass over a long document
+ * quadratic (about 15 s a pass on 600 pages). Returns null when the view does
+ * not expose them, and the caller asks nodeDOM instead; the lookup matches
+ * nodeDOM's: the first child with content at a position, widgets skipped.
+ */
+export function topLevelDomByPos(view: object): Map<number, Node> | null {
+  const children = (view as { docView?: { children?: unknown } }).docView?.children
+  if (!Array.isArray(children)) return null
+  const byPos = new Map<number, Node>()
+  let pos = 0
+  for (const child of children as TopLevelDesc[]) {
+    const size = child.size
+    if (typeof size !== 'number') return null
+    if (size > 0 && !byPos.has(pos)) byPos.set(pos, child.nodeDOM ?? child.dom)
+    pos += size
+  }
+  return byPos
 }
 
 /** derived BlockBox flags of a plan (the engine's vocabulary) */

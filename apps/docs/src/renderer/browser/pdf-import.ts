@@ -2,6 +2,7 @@ import type { PdfLoadErrorCode } from '@genoffice/pdf2docx'
 import {
   OneShotWorkerError,
   runInOneShotWorker,
+  type OneShotProgress,
   transferableCopy,
   type OneShotWorkerFactory,
 } from '@genoffice/host/one-shot-worker'
@@ -55,6 +56,8 @@ export async function convertPdfToDocxInWorker(
   bytes: Uint8Array,
   createWorker: PdfImportWorkerFactory = defaultWorker,
   timeoutMs = PDF_IMPORT_TIMEOUT_MS,
+  /** how far the conversion has got (see ConvertOptions.onProgress) */
+  onProgress?: (progress: OneShotProgress) => void,
 ): Promise<Uint8Array> {
   if (bytes.byteLength > PDF_IMPORT_MAX_BYTES) {
     throw new PdfImportError('too-large', `PDF is ${bytes.byteLength} bytes`)
@@ -71,6 +74,7 @@ export async function convertPdfToDocxInWorker(
       transfer: [copy],
       timeoutMs,
       what: 'PDF conversion',
+      onProgress,
     })
     return new Uint8Array(result.docx)
   } catch (error) {

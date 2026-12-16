@@ -804,20 +804,61 @@ export function jpegSofComponents(data: Uint8Array): number {
   return 0
 }
 
-/** raw JPEG passthrough for a single-DCT image object; null = not eligible */
+/**
+ * Filters that only wrap the bytes for transport (text-safe or compressed)
+ * and leave a JPEG intact underneath: ReportLab writes every JPEG as
+ * ASCII85Decode + DCTDecode, some producers as FlateDecode + DCTDecode.
+ * Abbreviated names are the ones inline images use.
+ */
+const TRANSPORT_FILTERS = new Set([
+  'ASCIIHexDecode',
+  'AHx',
+  'ASCII85Decode',
+  'A85',
+  'FlateDecode',
+  'Fl',
+  'LZWDecode',
+  'LZW',
+  'RunLengthDecode',
+  'RL',
+])
+
+/** a DCT image whose stream is the JPEG itself, or the JPEG under transport filters */
+export function isJpegFilterChain(filters: readonly string[]): boolean {
+  const last = filters[filters.length - 1]
+  return (
+    (last === 'DCTDecode' || last === 'DCT') &&
+    filters.slice(0, -1).every((f) => TRANSPORT_FILTERS.has(f))
+  )
+}
+
+/**
+ * Raw JPEG passthrough for a DCT image object; null = not eligible. With
+ * transport filters ahead of DCTDecode, PDFium's decoded data stops at the
+ * image decoder, so it is the JPEG file: embedding that keeps the photo's own
+ * compression, where re-encoding its pixels as PNG made a 15 MB PDF of photos
+ * a 99 MB .docx.
+ */
 function tryRawJpeg(
   m: PdfiumModule,
   obj: number,
   box: Rect,
   naturalW: number,
   naturalH: number,
+  wrapped: boolean,
 ): ExtractedImage | null {
-  const size = m._FPDFImageObj_GetImageDataRaw(obj, 0, 0)
+  const read = wrapped
+    ? (buf: number, len: number) => m._FPDFImageObj_GetImageDataDecoded(obj, buf, len)
+    : (buf: number, len: number) => m._FPDFImageObj_GetImageDataRaw(obj, buf, len)
+  const size = read(0, 0)
   if (size <= 0 || naturalW <= 0 || naturalH <= 0) return null
   const data = withAlloc(m, size, (buf) => {
-    m._FPDFImageObj_GetImageDataRaw(obj, buf, size)
+    read(buf, size)
     return Uint8Array.from(m.HEAPU8.subarray(buf, buf + size))
   })
+  // what the filters left must be a JPEG file (SOI marker); anything else
+  // takes the PNG path
+  if (data[0] !== 0xff || data[1] !== 0xd8 || data[2] !== 0xff) return null
   const components = jpegSofComponents(data)
   if (components !== 1 && components !== 3) return null
   return { box, data, mime: 'image/jpeg', pixelWidth: naturalW, pixelHeight: naturalH }
@@ -846,15 +887,15 @@ function extractImagePayload(
   let px = renderImageObjRgba(m, doc, page, obj, 1)
   const transparent = px !== null && rgbaHasTransparency(px.rgba)
 
-  // Plain DCT-encoded OPAQUE images: the raw stream already IS a JPEG file —
-  // embed as-is at natural resolution. (Multi-filter chains like Flate+DCT are
-  // not raw JPEG, and transparent JPEGs must carry their mask via PNG; a
-  // cropped or constant-alpha-washed image needs pixel surgery — P34.)
+  // DCT-encoded OPAQUE images: the stream (under any transport filters) IS a
+  // JPEG file — embed it as-is at natural resolution. (Transparent JPEGs must
+  // carry their mask via PNG; a cropped or constant-alpha-washed image needs
+  // pixel surgery — P34.)
   const filters = imageFilters(m, obj)
   const needsSurgery =
     crop !== null || gsAlpha < IMAGE_OPAQUE_ALPHA || rotation !== 0 || mirror.x || mirror.y
-  if (!transparent && !needsSurgery && filters.length === 1 && filters[0] === 'DCTDecode') {
-    const raw = tryRawJpeg(m, obj, box, naturalW, naturalH)
+  if (!transparent && !needsSurgery && isJpegFilterChain(filters)) {
+    const raw = tryRawJpeg(m, obj, box, naturalW, naturalH, filters.length > 1)
     if (raw) return raw
   }
 

@@ -25,7 +25,12 @@ import { tryOcrScannedPage, type OcrEngine } from './ocr'
 export interface ConvertOptions {
   /** initialized @embedpdf/pdfium module (see package header comment) */
   pdfium: PdfiumModule
-  onProgress?: (page: number, total: number) => void
+  /**
+   * how far the conversion has got, in steps: every page is extracted and
+   * then analyzed, so `total` is twice the page count (the .docx is written
+   * after the last step)
+   */
+  onProgress?: (done: number, total: number) => void
   /** raster scale for fallback page renders (pixels per point), default 2 */
   renderScale?: number
   /** user password for encrypted PDFs (P22); load failures throw PdfLoadError */
@@ -331,6 +336,7 @@ export function extractIrDocument(pdf: Uint8Array, opts: ConvertOptions): IrDocu
             cellData: opts.cellData,
           }),
         )
+        opts.onProgress?.(i + 1, 2 * total)
       }
 
       // the analysis below runs its text path on the wasm core when the
@@ -541,7 +547,7 @@ export function extractIrDocument(pdf: Uint8Array, opts: ConvertOptions): IrDocu
               : {}),
         })
         irPages.push(page)
-        opts.onProgress?.(i + 1, total)
+        opts.onProgress?.(total + i + 1, 2 * total)
       }
 
       // P19 canvas classifier: high-confidence slide pages leave the flow path

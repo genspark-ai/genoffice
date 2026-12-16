@@ -41,7 +41,13 @@ import {
   useReducer,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react'
+import {
+  importPercent,
+  importProgress as importProgressNow,
+  subscribeImportProgress,
+} from './browser/import-progress'
 import type { CSSProperties, MouseEvent as ReactMouseEvent, SetStateAction } from 'react'
 import { EditorContent, useEditor } from '@tiptap/react'
 import type { Editor } from '@tiptap/core'
@@ -1336,6 +1342,8 @@ export function App() {
     dropdown?: string
   } | null>(null)
   const [status, setStatus] = useState('')
+  /** a PDF converting before it opens: the Opening screen and status bar count it up */
+  const importProgress = useSyncExternalStore(subscribeImportProgress, importProgressNow)
   const [zoom, setZoom] = useState(100)
   const scrollContainerRef = useRef<HTMLElement>(null)
   /** bumps after every pagination pass: the canvas' page gaps are in place */
@@ -11900,7 +11908,11 @@ export function App() {
                     )}
                   </div>
                 ) : (
-                  <div className="start-screen start-booting">{t('appStartOpening')}</div>
+                  <div className="start-screen start-booting">
+                    {importProgress
+                      ? t('appStartConvertingPdf', { percent: importPercent(importProgress) })
+                      : t('appStartOpening')}
+                  </div>
                 )}
               </main>
               {doc && splitView && (
@@ -12095,7 +12107,14 @@ export function App() {
                 </>
               )}
               {!doc && t('appReady')}
-              {status && <span className="status-msg"> — {status}</span>}
+              {importProgress ? (
+                <span className="status-msg">
+                  {' — '}
+                  {t('appStartConvertingPdf', { percent: importPercent(importProgress) })}
+                </span>
+              ) : (
+                status && <span className="status-msg"> — {status}</span>
+              )}
             </div>
             <div className="status-right">
               {doc && (

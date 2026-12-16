@@ -30,9 +30,13 @@ async function loadPdfium(): Promise<PdfiumModule> {
   return m
 }
 
-serveOneShot<PdfImportRequest, PdfImportResult>(async ({ bytes, maxPages }) => {
+serveOneShot<PdfImportRequest, PdfImportResult>(async ({ bytes, maxPages }, progress) => {
   const pdfium = await loadPdfium()
-  const result = await convertPdfToDocx(new Uint8Array(bytes), { pdfium, maxPages })
+  const result = await convertPdfToDocx(new Uint8Array(bytes), {
+    pdfium,
+    maxPages,
+    onProgress: progress,
+  })
   const docx = ownBuffer(result.docx)
   return { value: { docx, pages: result.pages }, transfer: [docx] }
 })

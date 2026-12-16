@@ -351,6 +351,7 @@ export const en = {
   appRedoNamed: 'Redo {name}',
   appUndoTyping: 'Typing',
   appStartOpening: 'Opening…',
+  appStartConvertingPdf: 'Converting PDF… {percent}%',
   appImportTooLarge: '{name} is too large to open. Files up to {max} MB can be opened.',
   appPdfImportTooLarge: '{name} is too large to open. PDF files up to {max} MB can be opened.',
   appPdfImportTooManyPages:

@@ -38,8 +38,21 @@ export const PHASED_CONTENT_SETTLED_EVENT = 'genoffice:phased-content-settled'
 
 /** blocks in the first synchronous mount: overfills the first screens at any zoom */
 export const PHASE1_BLOCKS = 64
-/** blocks appended per scheduled chunk while the tail streams in */
+/** fewest blocks appended per scheduled chunk while the tail streams in */
 export const PHASE_CHUNK_BLOCKS = 128
+/**
+ * A chunk also brings at least this share of the blocks already mounted.
+ * Every append pays for the whole document so far (the view update, the
+ * plugins' passes over the document), so fixed-size chunks made a long open
+ * quadratic: a 600-page PDF import took five minutes in ~250 chunks. Growing
+ * chunks land it in ~20, and a short document streams as before.
+ */
+export const PHASE_CHUNK_GROWTH = 0.25
+
+/** the size of the next tail chunk once `mounted` blocks are in the document */
+export function phaseChunkSize(mounted: number): number {
+  return Math.max(PHASE_CHUNK_BLOCKS, Math.floor(mounted * PHASE_CHUNK_GROWTH))
+}
 /** documents at or below this many top-level blocks mount in one pass as before */
 export const PHASED_MIN_BLOCKS = 192
 
@@ -130,7 +143,7 @@ export function setContentPhased(
   const appendChunk = () => {
     if (my !== token) return
     if (host.isDestroyed()) return finish()
-    const chunk = content.slice(index, index + PHASE_CHUNK_BLOCKS)
+    const chunk = content.slice(index, index + phaseChunkSize(index))
     index += chunk.length
     const wasDirty = host.getDirty()
     try {
