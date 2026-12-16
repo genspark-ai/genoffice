@@ -17,7 +17,8 @@ import { commentEndpoints } from './editor/comment-endpoints'
 import { mountedDocumentPresentation } from './editor/document-presentation'
 import { AuthoredEditor } from './editor/authored-document'
 import type { CapturedOutputBody } from './editor/model-viewport-session'
-import type { ModelLayoutReservation } from './model-layout-client'
+import type { ModelLayoutReservation } from './model-layout-port'
+import type { QueuedDocxOpen } from './queued-docx-open'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { history } from '@tiptap/pm/history'
 import { modelTextOf, type RedactableNode } from './ai/redact-view'
@@ -163,6 +164,7 @@ function setFileStatus(ctx: FileActionContext, message: LocalizedStatus) {
 export interface FileActionContext {
   beforeDocumentReplace?(prepared?: boolean): Editor | void
   reserveInitialLayout?(): ModelLayoutReservation
+  finishOpeningLayout?(): Promise<void> | undefined
   canPrepareBody?(parsed: ParsedDocFull, sections?: SectionInfo[]): boolean
   prepareBody?(input: {
     source: PmNode
@@ -669,17 +671,21 @@ function commitDocumentState(ctx: FileActionContext, operation: () => void): voi
 export async function loadFile(
   ctx: FileActionContext,
   result: OpenDocxResult,
-  prepared?: Promise<DocxParse | undefined>,
+  prepared?: QueuedDocxOpen,
 ): Promise<LoadFileOutcome> {
-  if (!result || !ctx.editor || ctx.editor.isDestroyed) return 'canceled'
+  let layout = prepared?.layout
+  if (!result || !ctx.editor || ctx.editor.isDestroyed) {
+    layout?.destroy()
+    return 'canceled'
+  }
   preparingBody?.abort()
   const generation = ++openGeneration
   if ('needsPassword' in result) {
+    layout?.destroy()
     ctx.promptDocxPassword({ path: result.path, name: result.name })
     return 'password'
   }
   let preparation: AbortController | undefined
-  let layout: ModelLayoutReservation | undefined
   let finishResourceChange: ReturnType<typeof changeDocumentResources> | undefined
   let committed = false
   let body: PreparedBody | null = null
@@ -690,7 +696,7 @@ export async function loadFile(
   try {
     performance.mark('open-v2:file:begin')
     let parse: DocxParse | undefined
-    if (prepared) parse = await prepared
+    if (prepared?.begin) parse = await prepared.begin
     else {
       const bytes = result.data
         ? new Uint8Array(result.data)
@@ -758,7 +764,12 @@ export async function loadFile(
       !parsed.protection?.enforced &&
       !parsed.writeProtection?.hash &&
       (ctx.canPrepareBody?.(parsed, openingSections?.sections) ?? true)
-    if (prepareAuthoredBody && !ctx.doc) layout = ctx.reserveInitialLayout?.()
+    if (prepareAuthoredBody && !ctx.doc && ctx.reserveInitialLayout) {
+      layout ??= ctx.reserveInitialLayout()
+    } else {
+      layout?.destroy()
+      layout = undefined
+    }
     finishResourceChange = changeDocumentResources(ctx)
     setLazyMediaHashes(parsed.extras.lazyMediaHashes)
     // before setContent: blockAttrs/marks bake fontTable-driven factors and chains into the DOM
@@ -951,8 +962,6 @@ export async function loadFile(
       Object.assign(window, { __openingParseComplete: true })
       performance.mark('open-v2:hydrate:full-received')
       if (!currentIntent() || openingEditor.isDestroyed) return 'superseded'
-      // The opening layout can have no complete page. Commit source as soon
-      // as it is authoritative so pagination can use the remaining blocks.
       if (openTierFor(docWeight(final.blocks)) !== tier)
         throw new Error('The completed document falls outside its opening tier')
       const finalSections = readSections(final)
@@ -962,6 +971,11 @@ export async function loadFile(
           JSON.stringify(openingSections?.defaultSection)
       )
         throw new Error('The opening page setup differs from the complete document')
+      // Let the viewport finish the revision it can display before converting
+      // the tail on this thread and superseding that revision. The opening
+      // attempt also completes when the prefix fills no page.
+      await ctx.finishOpeningLayout?.()
+      if (!currentIntent() || openingEditor.isDestroyed) return 'superseded'
       const finalPM = blocksToPmDoc(final.blocks, finalSections, pmDocOptions(final))
       if (
         JSON.stringify(finalPM.content!.slice(0, openingNodes)) !== JSON.stringify(source!.content)

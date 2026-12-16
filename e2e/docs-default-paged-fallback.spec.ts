@@ -209,6 +209,72 @@ for (const mode of ['resume', 'worker failure', 'retry failure'] as const) {
   })
 }
 
+test('staged import presents the first page when the full body arrives before layout startup', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'docs-opening-order-'))
+  const file = join(dir, 'opening-order.docx')
+  await copyFile(join(__dirname, '../benchmarks/docs/fixture-v1.docx'), file)
+  const userDataDir = join(dir, 'profile')
+  await mkdir(userDataDir)
+  const launched = await launchShell({
+    userDataDir,
+    onboardingSeen: true,
+    recordVideo: false,
+    videoDir: 'docs-opening-order',
+  })
+  try {
+    await launched.app.evaluate(({ session }) => {
+      const requests = session.defaultSession.webRequest
+      requests.onBeforeRequest({ urls: ['genoffice-app://docs/layout.html*'] }, (_, allow) => {
+        Reflect.set(globalThis, 'releaseOpeningLayout', () => {
+          requests.onBeforeRequest(null)
+          allow({})
+        })
+      })
+    })
+    await launched.page.evaluate(
+      (path) =>
+        (
+          window as unknown as { aiOffice: { openPath(path: string): Promise<void> } }
+        ).aiOffice.openPath(path),
+      file,
+    )
+    const page = await waitForPageWithUrl(launched.app, '://docs/index.html')
+    await expect
+      .poll(() => page.evaluate(() => (window as DocsWindow).__openingParseComplete))
+      .toBe(true)
+    await expect
+      .poll(() =>
+        launched.app.evaluate(() => typeof Reflect.get(globalThis, 'releaseOpeningLayout')),
+      )
+      .toBe('function')
+    await launched.app.evaluate(() => {
+      Reflect.get(globalThis, 'releaseOpeningLayout')()
+    })
+
+    const openOrder = () =>
+      page.evaluate(() => {
+        const paint = performance.getEntriesByName('open-v2:page:content')[0]
+        const tail = performance.getEntriesByName('open-v2:hydrate:attached')[0]
+        return paint && tail ? paint.startTime < tail.startTime : undefined
+      })
+    await expect.poll(openOrder).toBe(true)
+    await expect(
+      page
+        .locator('[data-model-viewport] .ProseMirror')
+        .getByText('FVP1-FIRST', { exact: false })
+        .first(),
+    ).toBeVisible()
+    expect(
+      await page.evaluate(
+        () => (window as DocsWindow).__aidocs.editor.state.doc.lastChild?.textContent,
+      ),
+    ).toBe('FVP1-FINAL')
+  } finally {
+    await closeAndSaveVideo(launched, 'docs-opening-order')
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 for (const admission of ['read-only', 'refused'] as const) {
   test(`staged import does not expose an editable opening for a ${admission} document`, async () => {
     test.setTimeout(65_000)

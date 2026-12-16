@@ -4,8 +4,8 @@ import {
   connectModelLayout,
   layoutAppearance,
   layoutInputRange,
-  reserveModelLayoutPort,
 } from '../src/renderer/model-layout-client'
+import { reserveModelLayoutPort } from '../src/renderer/model-layout-port'
 import type { ModelLayoutEnvironment } from '../src/renderer/model-layout-environment'
 import {
   INITIAL_LAYOUT_BLOCKS,

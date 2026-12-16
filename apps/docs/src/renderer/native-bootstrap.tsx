@@ -9,8 +9,10 @@ import { LocaleProvider, setModuleLang } from './i18n/locale'
 import type { DocTheme, UiTheme } from '../shared/ipc'
 import { applyAiPanelPrefs, installScreenTips } from '@genoffice/ui/editor'
 import { setAltChunkHtmlConverter } from '@genoffice/docx-engine'
+import { reserveModelLayoutPort, usesIsolatedModelLayout } from './model-layout-port'
 import type { QueuedDocxOpen } from './queued-docx-open'
 
+performance.mark('open-v2:ui:loaded')
 installScreenTips()
 if (getOptionalDocsHost()?.convertAltChunkHtml) {
   setAltChunkHtmlConverter((html) => getDocsHost().convertAltChunkHtml(html))
@@ -28,6 +30,12 @@ function applyDocumentTheme(theme: DocTheme): void {
 }
 
 export async function mountNativeDocs(queuedOpen?: Promise<QueuedDocxOpen | null>): Promise<void> {
+  // Let package reading lead the native bundle load. Once that bundle is
+  // ready, start the layout process while the editor mounts and import runs.
+  const preparedOpen = queuedOpen?.then((open) =>
+    open?.begin && usesIsolatedModelLayout() ? { ...open, layout: reserveModelLayoutPort() } : open,
+  )
+  void preparedOpen?.catch(() => {})
   let lang: Lang = 'zh'
   let theme: UiTheme = 'system'
   let docTheme: DocTheme = 'follow'
@@ -65,9 +73,10 @@ export async function mountNativeDocs(queuedOpen?: Promise<QueuedDocxOpen | null
     .then(setAuthorName)
     .catch(() => {})
   getOptionalDocsHost()?.onAuthorNameChanged?.(setAuthorName)
+  performance.mark('open-v2:ui:mount')
   createRoot(document.getElementById('root')!).render(
     <LocaleProvider initial={lang}>
-      <App agentUi={nativeDocsAgentUi} queuedOpen={queuedOpen} />
+      <App agentUi={nativeDocsAgentUi} queuedOpen={preparedOpen} />
     </LocaleProvider>,
   )
 }

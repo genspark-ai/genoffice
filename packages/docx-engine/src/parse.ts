@@ -35,7 +35,7 @@ import { computeListMarkerInfos, type ListItemRef } from './list-markers'
 import { FONT_TABLE_PART_PATH, parseFontTable, readEmbeddedFonts } from './font-table'
 import { DEFAULT_THEME_COLORS, THEME_PART_PATH, readThemeColors, readThemeFonts } from './theme'
 import { PAGE_MARK, SECTION_PAGES_MARK, TOTAL_PAGES_MARK } from './types'
-import { assertZipWithinLimits, loadDocxZip } from './zip-load'
+import { assertZipWithinLimits, loadDocxPackage } from './zip-load'
 import { altChunkToDocx, hasAltChunkHtmlConverter } from './alt-chunk'
 import type {
   FormulaDisplay,
@@ -382,7 +382,7 @@ export async function parseDocx(
   options: ParseOptions = {},
 ): Promise<ParsedDoc & { extras: ParseExtras }> {
   performance.mark('open-v2:zip:begin')
-  const zip = await loadDocxZip(bytes)
+  const { zip, readXml } = await loadDocxPackage(bytes)
   assertZipWithinLimits(zip)
   const resolvedDocPath = await resolveMainDocumentPath(zip)
   if (!resolvedDocPath) {
@@ -392,7 +392,7 @@ export async function parseDocx(
     throw new Error('not a docx: missing word/document.xml')
   }
   const docPath = resolvedDocPath
-  const documentXml = await zip.file(docPath)!.async('string')
+  const documentXml = await readXml(zip.file(docPath)!)
 
   performance.mark('open-v2:zip:body')
   const theme = await parseTheme(zip)

@@ -76,7 +76,11 @@ import { withoutScreenTypography, type HtmlFlowFactory } from './editor/model-ht
 import { createModelMeasurePreparation } from './editor/model-measure-presentation'
 import { modelLayoutEnvironment } from './model-layout-environment'
 import type { QueuedDocxOpen } from './queued-docx-open'
-import { reserveModelLayoutPort, type ModelLayoutReservation } from './model-layout-client'
+import {
+  reserveModelLayoutPort,
+  usesIsolatedModelLayout,
+  type ModelLayoutReservation,
+} from './model-layout-port'
 import {
   modelPageStories,
   restoreModelStoryDisplay,
@@ -1471,14 +1475,7 @@ export function App({
   const initialLayout = authoredBody?.initialLayout
   const modelOwner = authoredBody && !authoredBody.native ? authoredBody.owner : null
   const [modelPending, setModelPending] = useState(false)
-  const [modelViewportEnabled] = useState(() => {
-    try {
-      const mode = window.sessionStorage.getItem('foraoffice.docs.modelViewport')
-      return mode === '1' || mode === 'isolated' ? mode : false
-    } catch {
-      return false
-    }
-  })
+  const [useIsolatedLayout] = useState(usesIsolatedModelLayout)
   const modelSession = useRef<ReturnType<typeof startModelViewport> | null>(null)
   const modelHost = useRef<HTMLDivElement>(null)
   const nativeEditor = useEditor({
@@ -2637,8 +2634,8 @@ export function App({
     getHtmlFlow: () => htmlFlow.current,
     captureOutputBody,
     commitDocumentState: (operation) => flushSync(operation),
-    reserveInitialLayout:
-      !embedded && modelViewportEnabled !== '1' ? reserveModelLayoutPort : undefined,
+    reserveInitialLayout: !embedded && useIsolatedLayout ? reserveModelLayoutPort : undefined,
+    finishOpeningLayout: () => modelSession.current?.finishOpeningLayout(),
     canPrepareBody: (parsed, openingSections) =>
       !parsed.footnotes.length &&
       !parsed.endnotes.length &&
@@ -2850,8 +2847,8 @@ export function App({
       setDocPwdPrompt({ path: info.path, name: info.name, value: '', errorKey: '', busy: false }),
   }
 
-  const loadFile = useCallback(async (result: OpenDocxResult, begin?: QueuedDocxOpen['begin']) => {
-    const outcome = await loadFileImpl(fileCtxRef.current, result, begin)
+  const loadFile = useCallback(async (result: OpenDocxResult, prepared?: QueuedDocxOpen) => {
+    const outcome = await loadFileImpl(fileCtxRef.current, result, prepared)
     // a failed open with no document yet (boot, or the open that superseded the
     // boot open) must land on blank instead of the "Opening…" screen
     if (outcome === 'failed' && !fileCtxRef.current.doc && !getDocsDocumentHost())
@@ -2904,14 +2901,15 @@ export function App({
       getDocsHost().consumeAiDocContent(),
     ])
     void bootPendingRef.current
-      .then(async ([{ result: pending, begin }, , aiContent]) => {
+      .then(async ([open, , aiContent]) => {
         if (bootHandledRef.current) return
         bootHandledRef.current = true
+        const pending = open.result
         // A failed open (corrupt file etc.) falls back to a blank document —
         // otherwise the tab shows "Opening…" forever with only a status-bar
         // line explaining why (github.com/genspark-ai/genoffice issue #102).
         // 'password': the prompt is up; its cancel path lands on blank instead.
-        const outcome = pending ? await loadFile(pending, begin) : 'canceled'
+        const outcome = pending ? await loadFile(pending, open) : 'canceled'
         if (outcome === 'canceled' && !getDocsDocumentHost()) await resetFile()
         if (aiContent && !pending) {
           // fileCtxRef refreshes per render: wait until resetFile's setDoc landed
@@ -2950,6 +2948,10 @@ export function App({
       .catch((error: unknown) => {
         if (bootHandledRef.current) return
         bootHandledRef.current = true
+        void queuedOpen?.then(
+          (open) => open?.layout?.destroy(),
+          () => {},
+        )
         if (getDocsDocumentHost()) setStatus((t) => t('appOpenFailed', { error: String(error) }))
         if (!getDocsDocumentHost()) void resetFile().catch(() => {})
       })
@@ -4770,7 +4772,7 @@ export function App({
       tocSource: doc.parsed.blocks,
       firstPageFloats,
       isolated:
-        !embedded && modelViewportEnabled !== '1'
+        !embedded && useIsolatedLayout
           ? {
               environment: modelLayoutEnvironment(doc.parsed, {
                 mode: revisionDisplay,
@@ -4907,7 +4909,7 @@ export function App({
     editor,
     showNativeBody,
     embedded,
-    modelViewportEnabled,
+    useIsolatedLayout,
     doc,
     section,
     planProps,

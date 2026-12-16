@@ -1,6 +1,7 @@
 import type { SectionSettings } from '@genoffice/docx-engine'
 import type { Node as DocumentNode } from '@tiptap/pm/model'
 import type { ModelLayoutEnvironment } from './model-layout-environment'
+import { openModelLayoutPort } from './model-layout-port'
 import {
   INITIAL_LAYOUT_BLOCKS,
   type LayoutAncestor,
@@ -116,38 +117,6 @@ type LayoutPresentation = {
   fallback: SectionSettings
   mirrorMargins: boolean
 }
-
-function openModelLayoutPort(): MessagePort {
-  const { port1, port2 } = new MessageChannel()
-  window.postMessage(
-    {
-      type: 'docs:connect-layout',
-      width: window.innerWidth,
-      height: window.innerHeight,
-      expectedScale: window.devicePixelRatio,
-    },
-    '*',
-    [port2],
-  )
-  return port1
-}
-
-/** Start the isolated runtime before preparing the authored editor state. */
-export function reserveModelLayoutPort() {
-  let port: MessagePort | undefined = openModelLayoutPort()
-  return {
-    take() {
-      const ready = port
-      port = undefined
-      return ready
-    },
-    destroy() {
-      port?.close()
-      port = undefined
-    },
-  }
-}
-export type ModelLayoutReservation = ReturnType<typeof reserveModelLayoutPort>
 
 /** One renderer owns the source, another measures bounded windows. No path or
  * open-file capability crosses the layout port. Replacements are committed at

@@ -10,11 +10,8 @@ import { effectiveBottomPx, effectiveTopPx } from '../pagination-sections'
 import { sectionPageCounts } from '../pagination-slices'
 import { alignJoinedParagraphs } from '../pagination-measure'
 import { paginationGapsKey, setPageGaps } from './pagination-gaps'
-import {
-  connectModelLayout,
-  layoutAppearance,
-  type ModelLayoutReservation,
-} from '../model-layout-client'
+import { connectModelLayout, layoutAppearance } from '../model-layout-client'
+import type { ModelLayoutReservation } from '../model-layout-port'
 import type { ModelLayoutEnvironment } from '../model-layout-environment'
 import { PRINT_CANVAS_PARKED, PRINT_CANVAS_RESUMED } from '../print-capture'
 import {
@@ -1279,35 +1276,7 @@ export function startModelViewport(
         } else schedule()
         return published
       }
-      if (remote && options.isolated) {
-        const data = options.isolated.source(snapshot.state, grid)
-        await remote.paginate(
-          data,
-          settings,
-          snapshot.revision,
-          !result || result.partial,
-          signal,
-          ({ preparedPages, ...geometry }, partial, id) =>
-            publish(
-              { ...geometry, document: snapshot.state.doc },
-              partial,
-              id,
-              undefined,
-              preparedPages,
-            ),
-          grid,
-          result && visiblePages,
-          (prepared) => {
-            if (signal.aborted || !result || !grid) return
-            publishGridPaint(result, prepared)
-          },
-        )
-        return
-      }
-      const source = options.source(snapshot.state, measure!.host, signal)
-      const publishPrefix = async (layout: Layout, prepared?: PreparedModelWindow) => {
-        const published = publish(layout, true, undefined, prepared)
-        if (!published || initialPresented) return
+      const paintFirstPage = async (published: Publication) => {
         await afterInitialViewportPaint(win, signal, (mounted) => {
           published.onPresented = mounted
           // Start the visible presentation even in a host that throttles
@@ -1315,6 +1284,43 @@ export function startModelViewport(
           void paint()
         })
         initialPresented = true
+      }
+      if (remote && options.isolated) {
+        let openingPaint: Promise<void> | undefined
+        const data = options.isolated.source(snapshot.state, grid)
+        await remote.paginate(
+          data,
+          settings,
+          snapshot.revision,
+          !result || result.partial,
+          signal,
+          ({ preparedPages, ...geometry }, partial, id) => {
+            const published = publish(
+              { ...geometry, document: snapshot.state.doc },
+              partial,
+              id,
+              undefined,
+              preparedPages,
+            )
+            if (settings.openingOnly && published && !initialPresented && !openingPaint) {
+              openingPaint = paintFirstPage(published)
+              void openingPaint.catch(() => {}) // The remote solve may still be accepting source.
+            }
+          },
+          grid,
+          result && visiblePages,
+          (prepared) => {
+            if (signal.aborted || !result || !grid) return
+            publishGridPaint(result, prepared)
+          },
+        )
+        await openingPaint
+        return
+      }
+      const source = options.source(snapshot.state, measure!.host, signal)
+      const publishPrefix = async (layout: Layout, prepared?: PreparedModelWindow) => {
+        const published = publish(layout, true, undefined, prepared)
+        if (published && !initialPresented) await paintFirstPage(published)
       }
       try {
         const width = scroller.clientWidth
@@ -1511,6 +1517,9 @@ export function startModelViewport(
   return {
     refresh,
     reconfigure,
+    finishOpeningLayout() {
+      if (options.settings().openingOnly) return completeLayout?.()
+    },
     inputView() {
       return active === undefined ? undefined : mounts.get(active)?.surface.view
     },

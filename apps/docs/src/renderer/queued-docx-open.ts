@@ -1,10 +1,12 @@
 import type { DocsEditorApi, OpenDocxResult } from '../shared/ipc'
 import { fetchDocBytes } from './doc-bytes'
+import type { ModelLayoutReservation } from './model-layout-port'
 import { beginDocxParse, type DocxParse, type ParseOffThreadOptions } from './parse-off-thread'
 
 export interface QueuedDocxOpen {
   result: OpenDocxResult
   begin?: Promise<DocxParse | undefined>
+  layout?: ModelLayoutReservation
 }
 
 /** Start the native tab's assigned file independently of the editor bundle. */

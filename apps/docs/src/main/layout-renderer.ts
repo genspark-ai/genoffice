@@ -101,6 +101,7 @@ export async function openLayoutRenderer(
     owner.off('did-start-navigation', onOwnerNavigation)
     owner.off('destroyed', onOwnerEnded)
     owner.off('render-process-gone', onOwnerEnded)
+    port.off('close', onPortClosed)
     if (!transferred) port.close()
     rejectStartup(reason)
     if (!worker.isDestroyed()) worker.destroy()
@@ -110,12 +111,14 @@ export async function openLayoutRenderer(
     if (event.isMainFrame) onOwnerEnded()
   }
   const onWorkerEnded = () => dispose(new Error('Docs background layout renderer stopped'))
+  const onPortClosed = () => dispose(new Error('The pending layout connection was released'))
 
   workers.set(owner, dispose)
   try {
     owner.on('did-start-navigation', onOwnerNavigation)
     owner.once('destroyed', onOwnerEnded)
     owner.once('render-process-gone', onOwnerEnded)
+    port.once('close', onPortClosed)
     worker.once('closed', onWorkerEnded)
     contents.once('render-process-gone', onWorkerEnded)
     contents.once('preload-error', (_event, _path, error) => dispose(error))
@@ -152,6 +155,7 @@ export async function openLayoutRenderer(
     const foregroundPid = owner.getOSProcessId()
     if (workerPid <= 0 || foregroundPid <= 0 || workerPid === foregroundPid)
       throw new Error('Docs background layout requires a separate renderer process')
+    port.off('close', onPortClosed)
     contents.mainFrame.postMessage(LAYOUT_PORT_CHANNEL, null, [port])
     transferred = true
   } catch (error) {
