@@ -132,6 +132,7 @@ import {
   ANCHOR_REBASE_META,
   BatchTopLevelAttrStep,
   buildRebaseIndexMap,
+  buildRebaseTableSignatures,
   droppedProtectedAnchor,
   inferDocEpoch,
   planAnchorRebase,
@@ -439,10 +440,19 @@ export function hasUnanchoredComments(comments: CommentInfo[], blocks: Block[]):
   )
 }
 
+function inferPmEpoch(doc: PmNode): number | null {
+  for (const node of doc.content ?? []) {
+    const ep = node.attrs?.docxEpoch
+    if (typeof ep === 'number') return ep
+  }
+  return null
+}
+
 /** The document as the saved file reads, in place of the one it was saved from: not a user edit. */
 export function showSavedDocument(editor: Editor, saved: PmNode): void {
   editor
     .chain()
+    .setMeta(ANCHOR_REBASE_META, { kind: 'reset', epoch: inferPmEpoch(saved) })
     .setMeta(TRACK_IGNORE, true)
     .setMeta(HEADING_COLLAPSE_KEEP, true)
     .setMeta(PERM_REGIONS_LOAD, true)
@@ -626,6 +636,7 @@ function phasedHostFor(ctx: FileActionContext): PhasedContentHost {
       ctx.editor
         ?.chain()
         .setMeta('addToHistory', false)
+        .setMeta(ANCHOR_REBASE_META, { kind: 'reset', epoch: null })
         .setMeta(TRACK_IGNORE, true)
         .setMeta(TABLE_TRAILING_SKIP, true)
         .setMeta(PHASED_APPEND, true)
@@ -1053,6 +1064,7 @@ export async function newFile(ctx: FileActionContext): Promise<boolean | undefin
     cancelPhasedContent()
     ctx.editor
       .chain()
+      .setMeta(ANCHOR_REBASE_META, { kind: 'reset', epoch: null })
       .setMeta(PERM_REGIONS_LOAD, true)
       .setMeta(SECTION_GUARD_PASS, true)
       .setContent(blocksToPmDoc(parsed.blocks, readSections(parsed), pmDocOptions(parsed)) as never)
@@ -1965,9 +1977,10 @@ async function saveOnce(
       /* unrepresentable → rewrite */
     }
     let rebasedPm = rebasedRaw
-    if (droppedProtected) {
+    if (droppedProtected || !rebasedNode) {
       unchanged = false
-      if (previousEpoch !== null) setAnchorEpoch(reparsed.blocks, previousEpoch)
+      const nextEpoch = allocateAnchorEpoch(reparsed.blocks)
+      rebasedPm = stampAnchorEpoch(rebasedRaw, nextEpoch)
     } else if (unchanged && !blocksShrank) {
       if (previousEpoch !== null) setAnchorEpoch(reparsed.blocks, previousEpoch)
     } else if (rebasedNode) {
@@ -1977,10 +1990,12 @@ async function saveOnce(
       const anchorPatches = planAnchorRebase(editor.state.doc, rebasedEpochNode)
       if (anchorPatches) {
         const indexMap = buildRebaseIndexMap(editor.state.doc, rebasedEpochNode, previousEpoch)
+        const tableSignatures = buildRebaseTableSignatures(rebasedEpochNode, nextEpoch)
         applyAnchorRebase(editor, anchorPatches, {
           fromEpoch: previousEpoch,
           toEpoch: nextEpoch,
           indexMap,
+          tableSignatures,
         })
         rebasedPm = rebasedWithEpoch
         unchanged = true

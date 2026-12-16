@@ -13,6 +13,7 @@ import {
   anchorEpochOf,
   blocksToPmDoc,
   pmDocOptions,
+  pmDocToSavePlan,
   type PmNode,
 } from '../src/renderer/editor/convert'
 import {
@@ -21,7 +22,9 @@ import {
   planAnchorRebase,
 } from '../src/renderer/editor/anchor-rebase'
 import { inheritFrom, inheritTableFormatting } from '../src/renderer/ai/inherit-formatting'
-import { pictureIntoLine } from '../src/renderer/editor/extensions'
+import { pictureIntoLine, TABLE_TRAILING_SKIP } from '../src/renderer/editor/extensions'
+import { PERM_REGIONS_LOAD } from '../src/renderer/editor/perm-regions'
+import { SECTION_GUARD_PASS } from '../src/renderer/editor/section-edit-guard'
 import { noteDocumentSwapped, save, type FileActionContext } from '../src/renderer/file-actions'
 import { EMPTY_HF_VARIANTS } from '../src/renderer/doc-state'
 
@@ -477,8 +480,9 @@ describe('Docs save preserves undo history and selections via epoch-tagged ancho
     const bodyXml =
       '<w:p><w:pPr><w:keepNext/></w:pPr><w:r><w:t>KeptPara</w:t></w:r></w:p>' +
       '<w:tbl>' +
-      '<w:tblPr><w:tblW w:w="5000" w:type="dxa"/></w:tblPr>' +
-      '<w:tr><w:tc><w:p><w:r><w:t>CellA</w:t></w:r></w:p></w:tc></w:tr>' +
+      '<w:tblPr><w:tblW w:w="4500" w:type="dxa"/><w:jc w:val="right"/><w:tblCellMar><w:left w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr>' +
+      '<w:tblGrid><w:gridCol w:w="4500"/></w:tblGrid>' +
+      '<w:tr><w:tc><w:tcPr><w:tcW w:w="4500" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>CellA</w:t></w:r></w:p></w:tc></w:tr>' +
       '</w:tbl>'
     const { editor, ctx, path, state } = await createDocFixture(bodyXml)
     expect(anchorEpochOf(state.doc.parsed.blocks)).toBeNull()
@@ -491,7 +495,7 @@ describe('Docs save preserves undo history and selections via epoch-tagged ancho
       closeHistory(
         editor.state.tr.setNodeMarkup(tblPos, undefined, {
           ...tblNode.attrs,
-          align: 'center',
+          tblAlign: 'center',
         }),
       ),
     )
@@ -515,9 +519,9 @@ describe('Docs save preserves undo history and selections via epoch-tagged ancho
     expect(epoch2).toBeGreaterThan(epoch1)
     expect(anchorRebaseKey.getState(editor.state)?.currentEpoch).toBe(epoch2)
 
-    // Undo back across BOTH saves (Intro 2 -> Intro 1 -> table align change):
+    // Undo back across BOTH saves (Intro 2 -> Intro 1 -> table tblAlign change):
     // Table snapshot from epoch0 must resolve through epoch0 -> epoch1 -> epoch2 to docxIndex=3, docxEpoch=epoch2
-    // AND clear originalStructure / originalFormatting so Save #3 re-emits the undone align!
+    // and adopt disk's formatting signature at epoch2 so Save #3 detects the undone tblAlign and regenerates!
     expect(editor.commands.undo()).toBe(true)
     expect(editor.commands.undo()).toBe(true)
     expect(editor.commands.undo()).toBe(true)
@@ -527,17 +531,18 @@ describe('Docs save preserves undo history and selections via epoch-tagged ancho
     expect(editor.state.doc.child(1).attrs).toMatchObject({
       docxIndex: 3,
       docxEpoch: epoch2,
-      originalStructure: null,
-      originalFormatting: null,
     })
-    expect(editor.state.doc.child(1).attrs.align ?? null).toBeNull()
+    expect(editor.state.doc.child(1).attrs.originalStructure).toEqual(expect.any(String))
+    expect(editor.state.doc.child(1).attrs.originalFormatting).toEqual(expect.any(String))
+    expect(editor.state.doc.child(1).attrs.tblAlign).toBe('right')
 
-    // Save #3: KeptPara preserves rawPPr <w:keepNext/> and docTable writes undone align + keeps originalXml
+    // Save #3: KeptPara preserves rawPPr <w:keepNext/> and docTable writes undone tblAlign + keeps originalXml
     expect(await save(ctx, false, false)).toBe(true)
     const zip = await JSZip.loadAsync(await readFile(path))
     const xml = await zip.file('word/document.xml')!.async('string')
     expect(xml).toContain('keepNext')
     expect(xml).toContain('CellA')
+    expect(xml).toContain('<w:jc w:val="right"/>')
     expect(xml).not.toContain('<w:jc w:val="center"/>')
   })
 
@@ -674,5 +679,330 @@ describe('Docs save preserves undo history and selections via epoch-tagged ancho
     expect(editor.state.doc.childCount).toBe(1000)
     expect(editor.commands.redo()).toBe(true)
     expect(editor.state.doc.childCount).toBe(1001)
+  })
+
+  it('Blocking A: real Enter split binds first half in buildRebaseIndexMap so Undo across alignment+split+Save preserves original rawPPr', async () => {
+    const bodyXml =
+      '<w:p><w:pPr><w:jc w:val="right"/><w:keepNext/></w:pPr><w:r><w:t>HelloWorld</w:t></w:r></w:p>'
+    const { editor, ctx, path, state } = await createDocFixture(bodyXml)
+
+    // Edit 1: change alignment from right -> left
+    const first = editor.state.doc.child(0)
+    editor.view.dispatch(
+      closeHistory(
+        editor.state.tr.setNodeMarkup(0, undefined, {
+          ...first.attrs,
+          align: 'left',
+        }),
+      ),
+    )
+
+    // Edit 2: real Enter split mid-paragraph (Hello|World); both halves share docxIndex=0
+    editor.chain().setTextSelection(6).splitBlock().run()
+    editor.view.dispatch(closeHistory(editor.state.tr))
+    expect(paragraphTexts(editor)).toEqual(['Hello', 'World'])
+
+    // Edit 3: type into the second half so Save #1 writes [Hello (0), World! (1)]
+    const secondEnd = editor.state.doc.child(0).nodeSize + editor.state.doc.child(1).nodeSize - 1
+    editor.view.dispatch(closeHistory(editor.state.tr.insertText('!', secondEnd)))
+    expect(paragraphTexts(editor)).toEqual(['Hello', 'World!'])
+
+    expect(await save(ctx, false, false)).toBe(true)
+    const epoch1 = anchorEpochOf(state.doc.parsed.blocks)!
+    expect(typeof epoch1).toBe('number')
+
+    // Undo back past typing, splitBlock, and alignment change -> back to single paragraph "HelloWorld"
+    expect(editor.commands.undo()).toBe(true)
+    expect(editor.commands.undo()).toBe(true)
+    expect(editor.commands.undo()).toBe(true)
+    expect(editor.state.doc.childCount).toBe(1)
+    expect(paragraphTexts(editor)).toEqual(['HelloWorld'])
+    // First half owns original index 0 (not second half's index 1)
+    expect(editor.state.doc.child(0).attrs).toMatchObject({
+      docxIndex: 0,
+      docxEpoch: epoch1,
+      align: 'right',
+    })
+
+    // Save #2 must preserve original rawPPr (<w:keepNext/> and <w:jc w:val="right"/>)
+    expect(await save(ctx, false, false)).toBe(true)
+    const zip = await JSZip.loadAsync(await readFile(path))
+    const xml = await zip.file('word/document.xml')!.async('string')
+    expect(xml).toContain('keepNext')
+    expect(xml).toContain('w:val="right"')
+    expect(xml).not.toContain('w:val="left"')
+  })
+
+  it('Blocking B1: post-shifting-save Enter split on docHeading with _Toc bookmark keeps duplicate anchor on Undo so _Toc is not duplicated on Save', async () => {
+    const bodyXml =
+      '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>' +
+      '<w:bookmarkStart w:id="0" w:name="_Toc12345"/>' +
+      '<w:r><w:t>ChapterOne</w:t></w:r>' +
+      '<w:bookmarkEnd w:id="0"/></w:p>'
+    const { editor, ctx, path, state } = await createDocFixture(bodyXml)
+
+    // Shifting Save #1: insert paragraph at top so Heading shifts from index 0 -> 1 in epoch1
+    editor.commands.insertContentAt(0, {
+      type: 'docParagraph',
+      content: [{ type: 'text', text: 'Preface' }],
+    })
+    expect(await save(ctx, false, false)).toBe(true)
+    const epoch1 = anchorEpochOf(state.doc.parsed.blocks)!
+    expect(typeof epoch1).toBe('number')
+    expect(editor.state.doc.child(1).type.name).toBe('docHeading')
+    expect(editor.state.doc.child(1).attrs).toMatchObject({
+      docxIndex: 1,
+      docxEpoch: epoch1,
+    })
+
+    // Split heading mid-text ("Chapter|One"): both halves carry { docxIndex: 1, docxEpoch: epoch1, hiddenBookmarks: ['_Toc12345'] }
+    const headingStart = editor.state.doc.child(0).nodeSize + 1
+    editor
+      .chain()
+      .setTextSelection(headingStart + 7)
+      .splitBlock()
+      .run()
+    editor.view.dispatch(closeHistory(editor.state.tr))
+    expect(editor.state.doc.childCount).toBe(3)
+
+    // Edit second half and undo once so same-epoch duplicate is restored via history$
+    const secondHalfStart =
+      editor.state.doc.child(0).nodeSize + editor.state.doc.child(1).nodeSize + 1
+    editor.view.dispatch(closeHistory(editor.state.tr.insertText('!', secondHalfStart)))
+    expect(editor.commands.undo()).toBe(true)
+
+    expect(editor.state.doc.child(1).attrs).toMatchObject({ docxIndex: 1, docxEpoch: epoch1 })
+    expect(editor.state.doc.child(2).attrs).toMatchObject({ docxIndex: 1, docxEpoch: epoch1 })
+
+    // Save #2 must strip _Toc12345 from the second half instead of emitting a duplicate bookmark
+    expect(await save(ctx, false, false)).toBe(true)
+    const zip = await JSZip.loadAsync(await readFile(path))
+    const xml = await zip.file('word/document.xml')!.async('string')
+    const tocMatches = xml.match(/w:name="_Toc12345"/g) ?? []
+    expect(tocMatches).toHaveLength(1)
+  })
+
+  it('Blocking B2: remapped collision on split docHeading preserves duplicate anchor so _Toc bookmark is not duplicated on Save', async () => {
+    const bodyXml =
+      '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>' +
+      '<w:bookmarkStart w:id="0" w:name="_Toc12345"/>' +
+      '<w:r><w:t>ChapterOne</w:t></w:r>' +
+      '<w:bookmarkEnd w:id="0"/></w:p>'
+    const { editor, ctx, path, state } = await createDocFixture(bodyXml)
+
+    // Split heading BEFORE Save #1: both halves have { docxIndex: 0, docxEpoch: null }
+    editor.chain().setTextSelection(8).splitBlock().run()
+    editor.view.dispatch(closeHistory(editor.state.tr))
+    const secondPos = editor.state.doc.child(0).nodeSize
+    const secondNode = editor.state.doc.child(1)
+    editor.view.dispatch(
+      closeHistory(
+        editor.state.tr.setNodeMarkup(secondPos, undefined, {
+          ...secondNode.attrs,
+          align: 'center',
+        }),
+      ),
+    )
+
+    // Save #1 gives 1st half (0, epoch1) and 2nd half (1, epoch1)
+    expect(await save(ctx, false, false)).toBe(true)
+    const epoch1 = anchorEpochOf(state.doc.parsed.blocks)!
+    expect(typeof epoch1).toBe('number')
+
+    // Undo 2nd half attr edit: restores snapshot carrying { docxIndex: 0, docxEpoch: null },
+    // which resolves to 0 and collides with 1st half's (0, epoch1). Must keep (0, epoch1)!
+    expect(editor.commands.undo()).toBe(true)
+    expect(editor.state.doc.child(0).attrs).toMatchObject({ docxIndex: 0, docxEpoch: epoch1 })
+    expect(editor.state.doc.child(1).attrs).toMatchObject({ docxIndex: 0, docxEpoch: epoch1 })
+
+    expect(await save(ctx, false, false)).toBe(true)
+    const zip = await JSZip.loadAsync(await readFile(path))
+    const xml = await zip.file('word/document.xml')!.async('string')
+    const tocMatches = xml.match(/w:name="_Toc12345"/g) ?? []
+    expect(tocMatches).toHaveLength(1)
+  })
+
+  it('Blocking B3: duplicated docProtected keeps docxIndex on same-epoch undo and remapped collision instead of being dropped on Save', async () => {
+    const bodyXml =
+      '<w:p><w:r><w:t>Intro</w:t></w:r></w:p>' +
+      '<w:p><m:oMathPara><m:oMath><m:r><m:t>x+y</m:t></m:r></m:oMath></m:oMathPara></w:p>'
+
+    // Case 1: same-epoch duplicate after a shifting save
+    const sameEpoch = await createDocFixture(bodyXml)
+    sameEpoch.editor.commands.insertContentAt(0, {
+      type: 'docParagraph',
+      content: [{ type: 'text', text: 'Shifter' }],
+    })
+    expect(await save(sameEpoch.ctx, false, false)).toBe(true)
+    const epoch1 = anchorEpochOf(sameEpoch.state.doc.parsed.blocks)!
+    expect(typeof epoch1).toBe('number')
+
+    const protectedNode = sameEpoch.editor.state.doc.child(2)
+    sameEpoch.editor.view.dispatch(
+      sameEpoch.editor.state.tr.insert(sameEpoch.editor.state.doc.content.size, protectedNode),
+    )
+    sameEpoch.editor.view.dispatch(closeHistory(sameEpoch.editor.state.tr))
+    sameEpoch.editor.view.dispatch(
+      sameEpoch.editor.state.tr.insert(
+        sameEpoch.editor.state.doc.content.size,
+        sameEpoch.editor.schema.nodes.docParagraph.create(null, [
+          sameEpoch.editor.schema.text('Temp'),
+        ]),
+      ),
+    )
+    sameEpoch.editor.view.dispatch(closeHistory(sameEpoch.editor.state.tr))
+
+    // Undo Temp -> both docProtected nodes share { docxIndex: 2, docxEpoch: epoch1 }
+    expect(sameEpoch.editor.commands.undo()).toBe(true)
+    expect(sameEpoch.editor.state.doc.child(2).attrs).toMatchObject({
+      docxIndex: 2,
+      docxEpoch: epoch1,
+    })
+    expect(sameEpoch.editor.state.doc.child(3).attrs).toMatchObject({
+      docxIndex: 2,
+      docxEpoch: epoch1,
+    })
+    expect(await save(sameEpoch.ctx, false, false)).toBe(true)
+    const zip1 = await JSZip.loadAsync(await readFile(sameEpoch.path))
+    const xml1 = await zip1.file('word/document.xml')!.async('string')
+    expect(xml1.match(/<m:oMathPara>/g) ?? []).toHaveLength(2)
+
+    // Case 2: remapped collision on Undo across Save
+    const collision = await createDocFixture(bodyXml)
+    const dupNode0 = collision.editor.state.doc.child(1)
+    collision.editor.view.dispatch(
+      collision.editor.state.tr.insert(collision.editor.state.doc.content.size, dupNode0),
+    )
+    collision.editor.view.dispatch(closeHistory(collision.editor.state.tr))
+    const dupPos =
+      collision.editor.state.doc.child(0).nodeSize + collision.editor.state.doc.child(1).nodeSize
+    const dupNode = collision.editor.state.doc.child(2)
+    collision.editor.view.dispatch(
+      closeHistory(
+        collision.editor.state.tr.setNodeMarkup(dupPos, undefined, {
+          ...dupNode.attrs,
+          aiChanged: true,
+        }),
+      ),
+    )
+    expect(await save(collision.ctx, false, false)).toBe(true)
+    const collisionEpoch = anchorEpochOf(collision.state.doc.parsed.blocks)!
+
+    // Undo aiChanged -> restores { docxIndex: 1, docxEpoch: null }, colliding with child(1)
+    expect(collision.editor.commands.undo()).toBe(true)
+    expect(collision.editor.state.doc.child(1).attrs).toMatchObject({
+      docxIndex: 1,
+      docxEpoch: collisionEpoch,
+    })
+    expect(collision.editor.state.doc.child(2).attrs).toMatchObject({
+      docxIndex: 1,
+      docxEpoch: collisionEpoch,
+    })
+    expect(await save(collision.ctx, false, false)).toBe(true)
+    const zip2 = await JSZip.loadAsync(await readFile(collision.path))
+    const xml2 = await zip2.file('word/document.xml')!.async('string')
+    expect(xml2.match(/<m:oMathPara>/g) ?? []).toHaveLength(2)
+  })
+
+  it('AI rollback setContent remaps stale anchors and droppedProtected full reset allocates fresh epoch', async () => {
+    // Part A: AI rollback after shifting save remaps stale anchors immediately
+    const rollbackCase = await createDocFixture(
+      '<w:p><w:pPr><w:keepNext/></w:pPr><w:r><w:t>Anchored</w:t></w:r></w:p>',
+    )
+    const snapshotBeforeAi = rollbackCase.editor.getJSON()
+    rollbackCase.editor.commands.insertContentAt(0, {
+      type: 'docParagraph',
+      content: [{ type: 'text', text: 'AI added above' }],
+    })
+    expect(await save(rollbackCase.ctx, false, false)).toBe(true)
+    const epochAfterShift = anchorEpochOf(rollbackCase.state.doc.parsed.blocks)!
+
+    // Simulate AiPanel.rollback (setContent without history$)
+    rollbackCase.editor
+      .chain()
+      .setMeta(TABLE_TRAILING_SKIP, true)
+      .setMeta(PERM_REGIONS_LOAD, true)
+      .setMeta(SECTION_GUARD_PASS, true)
+      .setContent(snapshotBeforeAi as never)
+      .run()
+
+    expect(rollbackCase.editor.state.doc.child(0).attrs).toMatchObject({
+      docxIndex: 1,
+      docxEpoch: epochAfterShift,
+    })
+    expect(await save(rollbackCase.ctx, false, false)).toBe(true)
+    const zip = await JSZip.loadAsync(await readFile(rollbackCase.path))
+    const xml = await zip.file('word/document.xml')!.async('string')
+    expect(xml).toContain('keepNext')
+
+    // Part B: droppedProtected full reset allocates a fresh non-null epoch so AI rollback clears stale index
+    const droppedCase = await createDocFixture(
+      '<w:p><w:r><w:t>Keep me</w:t></w:r></w:p>' +
+        '<w:p><m:oMathPara><m:oMath><m:r><m:t>x+y</m:t></m:r></m:oMath></m:oMathPara></w:p>',
+    )
+    const snapshotWithProtected = droppedCase.editor.getJSON()
+    const delFrom = droppedCase.editor.state.doc.child(0).nodeSize
+    const delTo = delFrom + droppedCase.editor.state.doc.child(1).nodeSize
+    droppedCase.editor.view.dispatch(droppedCase.editor.state.tr.delete(delFrom, delTo))
+    expect(await save(droppedCase.ctx, false, false)).toBe(true)
+
+    const freshEpoch = anchorEpochOf(droppedCase.state.doc.parsed.blocks)
+    expect(typeof freshEpoch).toBe('number')
+    expect(freshEpoch!).toBeGreaterThan(0)
+
+    droppedCase.editor
+      .chain()
+      .setMeta(TABLE_TRAILING_SKIP, true)
+      .setMeta(PERM_REGIONS_LOAD, true)
+      .setMeta(SECTION_GUARD_PASS, true)
+      .setContent(snapshotWithProtected as never)
+      .run()
+
+    // Protected block was pruned on disk; resurrected snapshot must have its stale anchor cleared
+    expect(droppedCase.editor.state.doc.child(1).attrs).toMatchObject({
+      docxIndex: null,
+      docxEpoch: null,
+    })
+  })
+
+  it('preserves unchanged docTable signatures across stale-epoch remap so originalXml survives', async () => {
+    const bodyXml =
+      '<w:tbl>' +
+      '<w:tblPr><w:tblW w:w="5000" w:type="dxa"/><w:bidiVisual/></w:tblPr>' +
+      '<w:tr><w:tc><w:p><w:r><w:t>CellA</w:t></w:r></w:p></w:tc></w:tr>' +
+      '</w:tbl>'
+    const { editor, ctx, path, state } = await createDocFixture(bodyXml)
+    const snapshot = editor.getJSON()
+
+    // Insert paragraph at top so Save #1 shifts table from index 0 -> 1
+    editor.commands.insertContentAt(0, {
+      type: 'docParagraph',
+      content: [{ type: 'text', text: 'Shifter' }],
+    })
+    expect(await save(ctx, false, false)).toBe(true)
+    const epoch1 = anchorEpochOf(state.doc.parsed.blocks)!
+
+    // Roll back to pre-save snapshot (or undo) carrying stale epoch null & originalStructure/Formatting
+    editor
+      .chain()
+      .setMeta(TABLE_TRAILING_SKIP, true)
+      .setMeta(PERM_REGIONS_LOAD, true)
+      .setMeta(SECTION_GUARD_PASS, true)
+      .setContent(snapshot as never)
+      .run()
+
+    const tableAttrs = editor.state.doc.child(0).attrs
+    expect(tableAttrs.docxIndex).toBe(1)
+    expect(tableAttrs.docxEpoch).toBe(epoch1)
+    expect(tableAttrs.originalStructure).toEqual(expect.any(String))
+    expect(tableAttrs.originalFormatting).toEqual(expect.any(String))
+
+    const plan = pmDocToSavePlan(editor.getJSON() as PmNode, state.doc.parsed.blocks, epoch1)
+    expect(plan.saveBlocks[0]).toEqual({ kind: 'original', docxIndex: 1 })
+
+    expect(await save(ctx, false, false)).toBe(true)
+    const zip = await JSZip.loadAsync(await readFile(path))
+    const xml = await zip.file('word/document.xml')!.async('string')
+    expect(xml).toContain('bidiVisual')
   })
 })

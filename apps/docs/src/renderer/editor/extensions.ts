@@ -33,7 +33,7 @@ import { StreamingTailGuardExtension } from './streaming-tail-guard'
 import { SectionEditGuardExtension } from './section-edit-guard'
 import { PermRegionsExtension } from './perm-regions'
 import { AiScopeGuardExtension } from './ai-scope-guard'
-import { AnchorRebaseExtension } from './anchor-rebase'
+import { AnchorRebaseExtension, ANCHOR_REBASE_META } from './anchor-rebase'
 import { wrapGroupCss, type WrapPicture } from './wrap-group'
 import { linkMarkPairing } from './link-mark-pairing'
 import type { ChainedCommands, RawCommands } from '@tiptap/core'
@@ -4326,7 +4326,14 @@ export const NativeTableSupport = Extension.create({
         appendTransaction(transactions, oldState, newState) {
           if (!transactions.some((tr) => tr.docChanged)) return null
           // undo/redo restore what the user had; appending would also wipe the redo stack
-          if (transactions.some((tr) => tr.getMeta(TABLE_TRAILING_SKIP) || tr.getMeta('history$')))
+          if (
+            transactions.some(
+              (tr) =>
+                tr.getMeta(TABLE_TRAILING_SKIP) ||
+                tr.getMeta('history$') ||
+                tr.getMeta(ANCHOR_REBASE_META),
+            )
+          )
             return null
           if (newState.doc.lastChild?.type.name !== 'docTable') return null
           // only when this edit made the table last: imported bodies that already

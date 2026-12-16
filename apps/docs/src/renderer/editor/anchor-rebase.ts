@@ -7,21 +7,29 @@ import { HEADING_COLLAPSE_KEEP } from './heading-collapse'
 import { PERM_REGIONS_LOAD } from './perm-regions'
 import { TRACK_IGNORE } from './revisions'
 import { SECTION_GUARD_PASS } from './section-edit-guard'
+import { PHASED_APPEND } from './streaming-tail-guard'
 
 export interface TopLevelAttrPatch {
   readonly pos: number
   readonly attrs: Readonly<Record<string, unknown>>
 }
 
+export interface TableSignature {
+  readonly originalStructure: string | null
+  readonly originalFormatting: string | null
+}
+
 export interface AnchorRebaseTransition {
   readonly fromEpoch: number | null
   readonly toEpoch: number
   readonly indexMap: ReadonlyMap<number, number>
+  readonly tableSignatures?: ReadonlyMap<number, TableSignature>
 }
 
 export type AnchorRebaseMeta =
   | ({ readonly kind: 'transition' } & AnchorRebaseTransition)
   | { readonly kind: 'reset'; readonly epoch: number | null }
+  | { readonly kind: 'remap' }
 
 export interface AnchorRebaseState {
   readonly currentEpoch: number | null
@@ -29,13 +37,28 @@ export interface AnchorRebaseState {
     number | null,
     { readonly toEpoch: number; readonly indexMap: ReadonlyMap<number, number> }
   >
+  readonly tableSignatures: ReadonlyMap<number, TableSignature>
 }
 
 export const ANCHOR_REBASE_META = 'docAnchorRebase'
 export const anchorRebaseKey = new PluginKey<AnchorRebaseState>('docAnchorRebase')
 
 const BATCH_STEP_ID = 'docAnchorRebase'
-const COMMON_REBASE_ATTRS = new Set(['docxIndex', 'docxEpoch', 'aiChanged'])
+const COMMON_REBASE_ATTRS = new Set([
+  'docxIndex',
+  'docxEpoch',
+  'aiChanged',
+  // Split twins strip anchor-owned metadata on save; allow patching them in place
+  // so saving after splitting a bookmarked/tracked block preserves undo history.
+  'bookmarks',
+  'hiddenBookmarks',
+  'commentStarts',
+  'commentEnds',
+  'pPrChange',
+  'numberingChange',
+  'sectPrChange',
+  'sdtShell',
+])
 const TABLE_REBASE_ATTRS = new Set(['originalStructure', 'originalFormatting'])
 const REGENERABLE_BLOCK_TYPES = new Set(['paragraph', 'heading', 'listItem', 'table'])
 
@@ -215,11 +238,42 @@ export function buildRebaseIndexMap(
     const oldIdx = liveChild.attrs.docxIndex
     const newIdx = rebasedChild.attrs.docxIndex
     const liveEpoch = (liveChild.attrs.docxEpoch as number | null | undefined) ?? null
-    if (typeof oldIdx === 'number' && typeof newIdx === 'number' && liveEpoch === fromEpoch) {
+    // First node carrying `oldIdx` owns the original disk block in pmDocToSavePlan;
+    // split twins must not overwrite it with the newly emitted second half's index.
+    if (
+      typeof oldIdx === 'number' &&
+      typeof newIdx === 'number' &&
+      liveEpoch === fromEpoch &&
+      !indexMap.has(oldIdx)
+    ) {
       indexMap.set(oldIdx, newIdx)
     }
   }
   return indexMap
+}
+
+/**
+ * Snapshot disk table signatures (`originalStructure`, `originalFormatting`) keyed
+ * by `docxIndex` for `expectedEpoch` (first occurrence owns the anchor).
+ */
+export function buildRebaseTableSignatures(
+  doc: ProseMirrorNode,
+  expectedEpoch: number | null,
+): Map<number, TableSignature> {
+  const signatures = new Map<number, TableSignature>()
+  for (let i = 0; i < doc.childCount; i++) {
+    const child = doc.child(i)
+    if (child.type.name !== 'docTable') continue
+    const idx = child.attrs.docxIndex
+    const ep = (child.attrs.docxEpoch as number | null | undefined) ?? null
+    if (typeof idx === 'number' && ep === expectedEpoch && !signatures.has(idx)) {
+      signatures.set(idx, {
+        originalStructure: (child.attrs.originalStructure as string | null | undefined) ?? null,
+        originalFormatting: (child.attrs.originalFormatting as string | null | undefined) ?? null,
+      })
+    }
+  }
+  return signatures
 }
 
 /**
@@ -297,10 +351,12 @@ function clearTableCacheAttrs(
 }
 
 /**
- * Keeps `docxIndex` / `docxEpoch` accurate in the live document right after any
- * Undo/Redo (`history$`) transaction so no stale or duplicate anchor can linger
- * for other features (`reference-commands`, `table-formula`, `ai`, etc.) or
- * cause the next save to drop/degrade restored blocks.
+ * Keeps `docxIndex` / `docxEpoch` (and `docTable` disk signatures) aligned with
+ * the active save epoch after any non-rebase `tr.docChanged` transaction (such as
+ * Undo/Redo or AI rollback `setContent`). Deleted or unreachable stale-epoch
+ * anchors are cleared, while same-epoch duplicates and remapped collisions are
+ * intentionally preserved so split twins strip inherited bookmarks/`pPrChange`
+ * and cloned `docProtected` blocks clone from `originalXml` on the next save.
  */
 export const AnchorRebaseExtension = Extension.create({
   name: 'anchorRebase',
@@ -311,13 +367,26 @@ export const AnchorRebaseExtension = Extension.create({
         key: anchorRebaseKey,
         state: {
           init(_config, instance) {
-            return { currentEpoch: inferDocEpoch(instance.doc), transitions: new Map() }
+            const currentEpoch = inferDocEpoch(instance.doc)
+            return {
+              currentEpoch,
+              transitions: new Map(),
+              tableSignatures:
+                currentEpoch !== null
+                  ? buildRebaseTableSignatures(instance.doc, currentEpoch)
+                  : new Map(),
+            }
           },
           apply(tr, value) {
             const meta = tr.getMeta(ANCHOR_REBASE_META) as AnchorRebaseMeta | undefined
-            if (!meta) return value
+            if (!meta || meta.kind === 'remap') return value
             if (meta.kind === 'reset') {
-              return { currentEpoch: meta.epoch, transitions: new Map() }
+              return {
+                currentEpoch: meta.epoch,
+                transitions: new Map(),
+                tableSignatures:
+                  meta.epoch !== null ? buildRebaseTableSignatures(tr.doc, meta.epoch) : new Map(),
+              }
             }
             const transitions = new Map(value.transitions)
             if (meta.fromEpoch !== meta.toEpoch) {
@@ -326,62 +395,75 @@ export const AnchorRebaseExtension = Extension.create({
                 indexMap: meta.indexMap,
               })
             }
-            return { currentEpoch: meta.toEpoch, transitions }
+            return {
+              currentEpoch: meta.toEpoch,
+              transitions,
+              tableSignatures: meta.tableSignatures ?? value.tableSignatures,
+            }
           },
         },
         appendTransaction(transactions, _oldState, newState) {
-          if (!transactions.some((tr) => tr.docChanged && Boolean(tr.getMeta('history$')))) {
+          if (
+            !transactions.some(
+              (tr) =>
+                tr.docChanged && !tr.getMeta(ANCHOR_REBASE_META) && !tr.getMeta(PHASED_APPEND),
+            )
+          ) {
             return null
           }
           const pluginState = anchorRebaseKey.getState(newState)
           if (!pluginState || pluginState.currentEpoch === null) return null
           const currentEpoch = pluginState.currentEpoch
 
-          // Pass 1: active-epoch nodes already present keep first claim on their `docxIndex`.
-          const claimedOwner = new Map<number, number>()
-          for (let i = 0; i < newState.doc.childCount; i++) {
-            const child = newState.doc.child(i)
-            const idx = child.attrs.docxIndex
-            const ep = (child.attrs.docxEpoch as number | null | undefined) ?? null
-            if (typeof idx === 'number' && ep === currentEpoch && !claimedOwner.has(idx)) {
-              claimedOwner.set(idx, i)
-            }
-          }
-          const usedIndices = new Set<number>(claimedOwner.keys())
-
-          // Pass 2: remap stale-epoch anchors forward or clear deleted / duplicate anchors.
+          // Remap stale-epoch anchors forward (from Undo/Redo, AI rollback, etc.) or clear
+          // unreachable/deleted anchors. Leave same-epoch duplicates and remapped collisions
+          // intact so split twins strip inherited bookmarks/pPrChange and cloned docProtected
+          // blocks clone from originalXml rather than being dropped.
           const patches: TopLevelAttrPatch[] = []
           let pos = 0
           for (let i = 0; i < newState.doc.childCount; i++) {
             const child = newState.doc.child(i)
             const idx = child.attrs.docxIndex as number | null | undefined
             const ep = (child.attrs.docxEpoch as number | null | undefined) ?? null
-            const nextAttrs: Record<string, unknown> = {}
 
             if (idx === null || idx === undefined) {
-              if (ep !== null) nextAttrs.docxEpoch = null
-            } else if (typeof idx === 'number' && ep === currentEpoch) {
-              if (claimedOwner.get(idx) !== i) {
-                nextAttrs.docxIndex = null
-                nextAttrs.docxEpoch = null
-                clearTableCacheAttrs(child.attrs, nextAttrs, child.type.name)
+              if (ep !== null) {
+                patches.push({ pos, attrs: { docxEpoch: null } })
               }
-            } else if (typeof idx === 'number') {
+            } else if (typeof idx === 'number' && ep !== currentEpoch) {
+              const nextAttrs: Record<string, unknown> = {}
               const resolved = resolveEpochIndex(pluginState, ep, idx)
-              if (resolved !== null && !usedIndices.has(resolved)) {
-                usedIndices.add(resolved)
+              if (resolved !== null) {
                 if (!attrsEqual(idx, resolved)) nextAttrs.docxIndex = resolved
                 nextAttrs.docxEpoch = currentEpoch
-                clearTableCacheAttrs(child.attrs, nextAttrs, child.type.name)
+                if (child.type.name === 'docTable') {
+                  const diskSig = pluginState.tableSignatures.get(resolved)
+                  if (diskSig) {
+                    if (
+                      !attrsEqual(child.attrs.originalStructure ?? null, diskSig.originalStructure)
+                    ) {
+                      nextAttrs.originalStructure = diskSig.originalStructure
+                    }
+                    if (
+                      !attrsEqual(
+                        child.attrs.originalFormatting ?? null,
+                        diskSig.originalFormatting,
+                      )
+                    ) {
+                      nextAttrs.originalFormatting = diskSig.originalFormatting
+                    }
+                  } else {
+                    clearTableCacheAttrs(child.attrs, nextAttrs, child.type.name)
+                  }
+                }
               } else {
                 nextAttrs.docxIndex = null
                 if (ep !== null) nextAttrs.docxEpoch = null
                 clearTableCacheAttrs(child.attrs, nextAttrs, child.type.name)
               }
-            }
-
-            if (Object.keys(nextAttrs).length > 0) {
-              patches.push({ pos, attrs: nextAttrs })
+              if (Object.keys(nextAttrs).length > 0) {
+                patches.push({ pos, attrs: nextAttrs })
+              }
             }
             pos += child.nodeSize
           }
@@ -390,6 +472,7 @@ export const AnchorRebaseExtension = Extension.create({
           const tr = newState.tr
             .step(new BatchTopLevelAttrStep(patches))
             .setMeta('addToHistory', false)
+            .setMeta(ANCHOR_REBASE_META, { kind: 'remap' })
             .setMeta(TRACK_IGNORE, true)
             .setMeta(HEADING_COLLAPSE_KEEP, true)
             .setMeta(PERM_REGIONS_LOAD, true)
