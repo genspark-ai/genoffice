@@ -367,12 +367,12 @@ jobs:
           node-version: 24
           cache: npm
 
-      - name: Install dependencies and build SDK
-        run: |
-          npm ci
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm run build:sdk
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install SDK dependencies for Qt
+        # Qt supplies WebEngine; the monorepo's postinstall downloads Electron.
+        run: npm ci --ignore-scripts
+
+      - name: Build SDK for Qt
+        run: npm run build:sdk
 
       - name: Install Qt 6.8 native dependencies
         run: |
