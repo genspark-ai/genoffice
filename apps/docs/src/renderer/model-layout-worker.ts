@@ -523,7 +523,8 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
         return
       const next = previous.cuts[current[lastPage].cutIndex + 1]
       if (
-        next?.lead.block !== begin.from ||
+        !next ||
+        previous.blocks[next.lead.block]?.sourcePos !== gridPos ||
         next.lead.row === undefined ||
         (settings.geoms[next.section]?.cols ?? 1) > 1 ||
         settings.sections[next.section]?.settings.vAlign === 'bottom' ||
@@ -569,7 +570,11 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
         if (!layout) return
         const pages = modelViewportPages(layout, range.settings, init!.fallback)
         const witness = layout.cuts[(pages[lastPage]?.cutIndex ?? layout.cuts.length) + 1]
-        if (witness?.lead.block !== begin.from || (witness.lead.row ?? rowCount) >= rowCount - 1)
+        if (
+          !witness ||
+          layout.blocks[witness.lead.block]?.sourcePos !== gridPos ||
+          (witness.lead.row ?? rowCount) >= rowCount - 1
+        )
           return
         const bodies = await Promise.all(
           begin.visiblePages.map((index) =>

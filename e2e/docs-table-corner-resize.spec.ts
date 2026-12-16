@@ -4,6 +4,7 @@
  * used to spring back to the full content width.
  */
 import { test, expect } from '@playwright/test'
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -205,11 +206,20 @@ test('corner drag changes all rows of a table across several pages', async () =>
 
 test('column resize paints the same visible rows before and after full pagination', async () => {
   test.setTimeout(90_000)
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genoffice-e2e-grid-paint-')))
+  const fixture = join(dir, 'late-table.docx')
+  // The section marker before the table advances the authored block ordinal.
+  writeFileSync(
+    fixture,
+    execFileSync('python3', ['-I', 'benchmarks/docs/generate_resize_scale.py', 'late'], {
+      maxBuffer: 32 * 1024 * 1024,
+    }),
+  )
   const launched = await launchShell({
     onboardingSeen: true,
     videoDir: 'docs-table-column-paint',
     recordVideo: false,
-    openFile: join(process.cwd(), 'benchmarks/docs/fixture-v1.docx'),
+    openFile: fixture,
   })
   try {
     const page = await waitForPageWithUrl(launched.app, '://docs/')
@@ -252,6 +262,12 @@ test('column resize paints the same visible rows before and after full paginatio
         return null
       }, marker)
     await expect.poll(hit).not.toBeNull()
+    const original = (await hit())!
+    const center = 240
+    await page.locator('.editor-scroll').evaluate((pane, delta) => {
+      pane.scrollTop += delta
+    }, original.y - center)
+    await expect.poll(async () => Math.abs(((await hit())?.y ?? 0) - center)).toBeLessThan(45)
     const target = (await hit())!
     await page.evaluate(() => {
       type Reply = import('../apps/docs/src/renderer/model-layout-protocol').LayoutResponse
@@ -281,7 +297,7 @@ test('column resize paints the same visible rows before and after full paginatio
     await page.mouse.move(target.x, target.y)
     await expect(page.locator('.doc-page.resize-cursor').first()).toBeVisible()
     await page.mouse.down()
-    await page.mouse.move(target.x + 28, target.y, { steps: 6 })
+    await page.mouse.move(target.x + 25, target.y, { steps: 6 })
     expect((await hit())?.width).toBe(target.width)
     await expect(page.locator('.doc-drag-guide[data-kind=column]')).toBeVisible()
     await page.mouse.up()
@@ -305,5 +321,6 @@ test('column resize paints the same visible rows before and after full paginatio
     await expect.poll(async () => (await hit())?.width ?? 0).toBeGreaterThan(target.width + 20)
   } finally {
     await closeAndSaveVideo(launched, 'docs-table-column-paint')
+    rmSync(dir, { recursive: true, force: true })
   }
 })
