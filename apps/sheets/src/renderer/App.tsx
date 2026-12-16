@@ -2445,7 +2445,9 @@ export function App({
     /// SheetZoomChanged event only fires for the command, and the editor
     /// overlay sits wherever Univer last placed it — on open, or on the last
     /// scroll — so it is re-placed on the next frame. It takes the percent the
-    /// user sees and draws it at the platform's ratio (zoom-range.ts).
+    /// user sees and draws it at the platform's ratio (zoom-range.ts). Unlike
+    /// `worksheet.zoom()` the operation has no 0.1 floor, so 10% on a Mac
+    /// draws at 0.075 and is still 10% in the status bar and the file.
     const applyZoom = (percent: number): void => {
       const workbook = runtime.univerAPI.getActiveWorkbook()
       const sheet = workbook?.getActiveSheet()
@@ -4102,12 +4104,16 @@ export function App({
     const disposeWheelZoom = gridHost
       ? installWheelZoomSteps(gridHost, {
           isCellEditing: () => editingCellRef.current,
-          // the steps run on the percent the user sees (zoom-range.ts)
+          // the steps run on the percent the user sees (zoom-range.ts), not
+          // rounded, so a continuous pinch keeps its fraction of a percent
           getZoom: () => {
             const ratio = runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()?.getZoom()
             return ratio === undefined ? undefined : ratio / SHEET_ZOOM_BASE
           },
           setZoom: (zoom) => applyZoom(zoom * 100),
+          // Univer's own pinch stops at the ratio limits of its facade, 0.1-4:
+          // 10-400% only where 100% draws at 1.0
+          continuousZoom: SHEET_ZOOM_BASE !== 1,
         })
       : () => undefined
     let selectionAskRaf: number | null = null

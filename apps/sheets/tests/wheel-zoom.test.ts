@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import { SHEET_ZOOM_MAX, SHEET_ZOOM_MIN, createWheelZoomStepper } from '../src/renderer/wheel-zoom'
 
-function harness(zoom: number, editing = false) {
+function harness(zoom: number, editing = false, continuousZoom = false) {
   const set: number[] = []
   let prevented = 0
   let stopped = 0
@@ -17,6 +17,7 @@ function harness(zoom: number, editing = false) {
       zoom = z
     },
     isCellEditing: () => cellEditing,
+    continuousZoom,
   })
   const wheel = (deltaY: number, timeStamp: number, extra: Partial<WheelEvent> = {}) =>
     step({
@@ -77,6 +78,24 @@ describe('createWheelZoomStepper', () => {
     expect(h.set).toEqual([])
     expect(h.prevented()).toBe(0)
     expect(h.stopped()).toBe(0)
+  })
+
+  it("takes the pinch itself, with Univer's step, where Univer's limits are not the slider's", () => {
+    // on a Mac 100% draws at 0.75, so Univer's 0.1-4 would be 13-533%
+    const h = harness(1, false, true)
+    h.wheel(-3.4, 0)
+    h.wheel(-7.25, 16)
+    expect(h.prevented()).toBe(2)
+    expect(h.stopped()).toBe(2)
+    // Univer's continuous step: 0.008 of a ratio per pixel, to two places
+    expect(h.set).toEqual([1.03, 1.09])
+    // and it stops at the slider's ends, not at Univer's
+    const lo = harness(0.11, false, true)
+    lo.pinch(0, 4, 6.5)
+    expect(lo.set).toEqual([0.1])
+    const hi = harness(3.98, false, true)
+    hi.pinch(0, 4)
+    expect(hi.set).toEqual([SHEET_ZOOM_MAX])
   })
 
   it('swallows the accumulating part of a Cmd+two-finger stream and steps once', () => {

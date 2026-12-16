@@ -1,11 +1,12 @@
-/** Excel's zoom range; Univer's facade clamps to the same 0.1-4 ratio. */
+/**
+ * Excel's zoom range, in the percent the user sees. Univer's facade
+ * (`worksheet.zoom()`) and its own pinch clamp the ratio to 0.1-4, which is
+ * this range only where 100% draws at 1.0, so zooming goes through the
+ * operation (App.tsx `applyZoom`), which takes any ratio.
+ */
 export const SHEET_ZOOM_MIN = 10
 export const SHEET_ZOOM_MAX = 400
 export const ZOOM_STEP = 10
-
-/// Univer's own limits on the ratio it draws at.
-const RATIO_MIN = 0.1
-const RATIO_MAX = 4
 
 /**
  * What Univer draws at for a zoom of 100%. Excel for Mac draws a point as one
@@ -28,15 +29,9 @@ export function clampZoomPercent(percent: number): number {
   return Math.min(SHEET_ZOOM_MAX, Math.max(SHEET_ZOOM_MIN, Math.round(percent)))
 }
 
-/** a ratio Univer draws at, within its limits */
-export function clampZoomRatio(ratio: number): number {
-  if (!Number.isFinite(ratio)) return SHEET_ZOOM_BASE
-  return Math.min(RATIO_MAX, Math.max(RATIO_MIN, ratio))
-}
-
-/** the ratio Univer draws a zoom percent at */
+/** the ratio Univer draws a zoom percent at: 10% on a Mac is 0.075 */
 export function ratioFromPercent(percent: number, base = SHEET_ZOOM_BASE): number {
-  return clampZoomRatio((clampZoomPercent(percent) / 100) * base)
+  return (clampZoomPercent(percent) * base) / 100
 }
 
 /** the zoom percent the user sees, and the file saves, for the ratio Univer draws at */
