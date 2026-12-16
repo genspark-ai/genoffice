@@ -321,7 +321,8 @@ test('a workbook of 42,000 formulas opens and recalculates in Excel', async () =
     // open: the workbook's values are in
     const opened = await measure(page, lastGIs(rows, lastAverage(rows)), 240_000)
     record('xlsx-formulas-open', opened)
-    expectWithin(opened, { readyMs: 15_000, quietMs: 90_000, maxFreezeMs: 15_000 })
+    // formulas calculate in a worker: the page settles while they run
+    expectWithin(opened, { readyMs: 15_000, quietMs: 20_000, maxFreezeMs: 2_000 })
 
     // an edit at the top recalculates every running average (the last one moves by 1)
     const { from, at } = await page.evaluate(() => {
@@ -359,8 +360,9 @@ test('a workbook of 42,000 formulas opens and recalculates in Excel', async () =
       longTasks: edited.longTasks,
     }
     record('xlsx-formulas-edit', recalc)
-    expect.soft(recalc.readyMs, 'edit readyMs').toBeLessThanOrEqual(70_000 * SCALE)
-    expect.soft(recalc.maxFreezeMs, 'edit maxFreezeMs').toBeLessThanOrEqual(12_000 * SCALE)
+    // the worker may still be on the workbook's first calculation here
+    expect.soft(recalc.readyMs, 'edit readyMs').toBeLessThanOrEqual(60_000 * SCALE)
+    expect.soft(recalc.maxFreezeMs, 'edit maxFreezeMs').toBeLessThanOrEqual(1_000 * SCALE)
   } finally {
     await closeAndSaveVideo(launched)
   }

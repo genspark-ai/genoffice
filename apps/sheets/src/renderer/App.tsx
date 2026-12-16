@@ -67,6 +67,7 @@ import {
   BooleanNumber,
   InterceptorEffectEnum,
   isRealNum,
+  ICommandService,
   IUndoRedoService,
   IUniverInstanceService,
   LocaleType,
@@ -491,6 +492,7 @@ import {
 } from './edit-journal'
 import { shiftPinnedCells } from './formula-closure'
 import { getLang, t } from './i18n/locale'
+import { startFormulaWorker } from './formula-worker-protocol'
 import { lastSurvivingScreenLine, netAxisDelta, screenToFile } from './view-transform'
 import { selectionFormatEquals, toSelectionFormat, type SelectionFormat } from './selection-format'
 import { ExcelShell, type SelectedShapeRibbon } from './ExcelShell'
@@ -1490,6 +1492,22 @@ export function App({
         (!document.documentElement.hasAttribute('data-theme') && prefersDark.matches)
       )
     }
+    // CELL("filename") resolves the session's on-disk path; converted
+    // imports (needsSaveAs) count as never-saved, like Excel. A CSV session's
+    // on-disk identity is the original .csv, not the converted temp copy the
+    // session streams from.
+    const workbookPath = (): string | null => {
+      const file = lazyWorkbookRef.current?.file
+      return file && !file.needsSaveAs ? (file.csvPath ?? file.path ?? null) : null
+    }
+    // Formulas calculate in a Web Worker, so a long recalculation never
+    // freezes the grid. `__genofficeFormulaWorker = false` keeps the engine
+    // on the page (for comparisons), as does a page without workers.
+    const formulaWorker =
+      (window as unknown as Record<string, unknown>).__genofficeFormulaWorker === false ||
+      typeof Worker === 'undefined'
+        ? null
+        : startFormulaWorker(getLang(), workbookPath())
     const runtime = createUniver({
       // green selection/highlight instead of Univer's default blue
       theme: greenTheme,
@@ -1517,6 +1535,7 @@ export function App({
       presets: [
         UniverSheetsCorePreset({
           container: 'univer-container',
+          ...(formulaWorker ? { workerURL: formulaWorker.worker } : {}),
           // header: true + toolbar: false renders only the name box + formula
           // bar (the Univer ribbon needs both flags).
           header: true,
@@ -1719,14 +1738,15 @@ export function App({
     // the region's notation; the model stays canonical.
     const numberSeparatorsDisposable = installNumberSeparators(runtime)
     const errorAlignDisposable = installErrorValueAlignment(runtime)
-    // CELL("filename") resolves the session's on-disk path; converted
-    // imports (needsSaveAs) count as never-saved, like Excel.
-    const cellFilenameDisposable = installCellFilenameFunction(runtime, () => {
-      const file = lazyWorkbookRef.current?.file
-      // A CSV session's on-disk identity is the original .csv, not the
-      // converted temp copy the session streams from.
-      return file && !file.needsSaveAs ? (file.csvPath ?? file.path ?? null) : null
-    })
+    const cellFilenameDisposable = installCellFilenameFunction(runtime, workbookPath)
+    // The worker's engine reads the language and path from messages; send
+    // any change ahead of the mutations a command sends.
+    const formulaWorkerSyncDisposable = formulaWorker
+      ? runtime.univer
+          .__getInjector()
+          .get(ICommandService)
+          .beforeCommandExecuted(() => formulaWorker.sync(getLang(), workbookPath()))
+      : null
     // RATE converges near -100% via bisection instead of erroring.
     const rateFallbackDisposable = installRateFallback(runtime)
     // MINIFS/MAXIFS over zero matching cells return 0, not blank.
@@ -1819,8 +1839,9 @@ export function App({
     // and "1981233" are duplicates).
     const cfDisplayKeyDisposable = installCfDisplayKeyCompare(runtime)
     // Empty-value formula results (IFERROR/IF/CHOOSE over blank refs)
-    // display as 0 like Excel.
-    const nullResultDisposable = installFormulaNullResultFix(runtime)
+    // display as 0 like Excel. It patches the engine's runtime, which only
+    // exists where formulas calculate (the worker installs its own).
+    const nullResultDisposable = formulaWorker ? null : installFormulaNullResultFix(runtime)
     // Copy/cut load their selection into the lazy window first so streamed
     // workbooks don't serialize blanks for never-viewed rows.
     const copyMaterializeDisposable = installCopyMaterialize(runtime, lazyWorkbookRef, setMessage)
@@ -3192,6 +3213,7 @@ export function App({
       numberFormatFixDisposable.dispose()
       errorAlignDisposable.dispose()
       cellFilenameDisposable.dispose()
+      formulaWorkerSyncDisposable?.dispose()
       rateFallbackDisposable.dispose()
       ifsEmptySetDisposable.dispose()
       excel365AggregatorsDisposable.dispose()
@@ -3218,7 +3240,7 @@ export function App({
       formatPainterDisposable.dispose()
       cfFormulaFoldDisposable.dispose()
       cfDisplayKeyDisposable.dispose()
-      nullResultDisposable.dispose()
+      nullResultDisposable?.dispose()
       copyMaterializeDisposable.dispose()
       statusBarFileStatsDisposable.dispose()
       statusBarStatsFilterRef.current?.dispose()
@@ -3263,6 +3285,8 @@ export function App({
         void window.desktopApi.closeWorkbook(lazyState.file.sessionId)
       }
       runtime.univer.dispose()
+      // Univer leaves a worker it was handed running
+      formulaWorker?.worker.terminate()
       univerRef.current = null
     }
   }, [])
