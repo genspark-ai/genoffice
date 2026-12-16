@@ -14,6 +14,60 @@ pub(crate) struct WorkbookDeclarations {
     pub date_1904: bool,
     /// calcPr/@fullCalcOnLoad: the cached formula values must not be trusted.
     pub full_calc_on_load: bool,
+    /// calcPr/@calcId: the calculation engine that last calculated the file.
+    pub calc_id: Option<u32>,
+    /// calcPr/@calcMode="manual" with calcOnSave="0": the saved values may
+    /// predate the last edits.
+    pub saved_uncalculated: bool,
+}
+
+/// calcId of the current Excel engine (Microsoft 365, Excel 2019 and later).
+/// Excel recalculates a file on open only when its calcId is older than its
+/// own, so a file at this id shows its saved values unchanged in Excel.
+pub(crate) const CURRENT_EXCEL_CALC_ID: u32 = 191_029;
+
+/// The file was last saved and calculated by current Excel and asks for no
+/// recalculation: its cached formula values are exactly what Excel shows.
+/// Libraries that also name themselves "Microsoft Excel" in docProps/app.xml
+/// (openpyxl, XlsxWriter, ExcelJS) write an older calcId or fullCalcOnLoad.
+pub(crate) fn excel_calculated(
+    archive: &mut ZipArchive<File>,
+    declarations: &WorkbookDeclarations,
+) -> Result<bool, SidecarError> {
+    if declarations.full_calc_on_load
+        || declarations.saved_uncalculated
+        || declarations
+            .calc_id
+            .is_none_or(|id| id < CURRENT_EXCEL_CALC_ID)
+    {
+        return Ok(false);
+    }
+    let Some(xml) = visuals::read_optional_xml(archive, "docProps/app.xml")? else {
+        return Ok(false);
+    };
+    Ok(application_is_excel(&xml))
+}
+
+fn application_is_excel(app_xml: &str) -> bool {
+    let mut reader = Reader::from_str(app_xml);
+    let mut in_application = false;
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(element)) => {
+                in_application = element.local_name().as_ref() == "Application";
+            }
+            Ok(Event::Text(text)) if in_application => {
+                let Ok(value) = decode_text(&text) else {
+                    return false;
+                };
+                let value = value.trim();
+                return value == "Microsoft Excel" || value == "Microsoft Macintosh Excel";
+            }
+            Ok(Event::End(_)) => in_application = false,
+            Ok(Event::Eof) | Err(_) => return false,
+            _ => {}
+        }
+    }
 }
 
 pub(crate) fn read_sheet_declarations(
@@ -26,6 +80,8 @@ pub(crate) fn read_sheet_declarations(
     let mut active_tab = 0usize;
     let mut date_1904 = false;
     let mut full_calc_on_load = false;
+    let mut calc_id = None;
+    let mut saved_uncalculated = false;
     loop {
         match reader.read_event()? {
             Event::Start(element) | Event::Empty(element)
@@ -39,6 +95,13 @@ pub(crate) fn read_sheet_declarations(
             {
                 full_calc_on_load = attribute_value(&reader, &element, "fullCalcOnLoad")?
                     .is_some_and(|value| value == "1" || value == "true");
+                calc_id = attribute_value(&reader, &element, "calcId")?
+                    .and_then(|value| value.trim().parse::<u32>().ok());
+                let manual = attribute_value(&reader, &element, "calcMode")?
+                    .is_some_and(|value| value == "manual");
+                let calc_on_save = attribute_value(&reader, &element, "calcOnSave")?
+                    .is_none_or(|value| value != "0" && value != "false");
+                saved_uncalculated = manual && !calc_on_save;
             }
             Event::Start(element) | Event::Empty(element)
                 if element.local_name().as_ref() == "workbookView" =>
@@ -92,6 +155,8 @@ pub(crate) fn read_sheet_declarations(
         active_tab,
         date_1904,
         full_calc_on_load,
+        calc_id,
+        saved_uncalculated,
     })
 }
 

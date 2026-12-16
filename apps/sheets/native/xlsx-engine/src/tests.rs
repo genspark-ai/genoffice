@@ -2381,6 +2381,83 @@ fn parses_workbook_pr_date1904() {
 }
 
 #[test]
+fn trusts_caches_only_from_current_excel() {
+    let sheet_xml = r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData/></worksheet>"#;
+    let rels = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#;
+    let app = |name: &str| {
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>{name}</Application><DocSecurity>0</DocSecurity></Properties>"#
+        )
+    };
+    for (calc_pr, application, expected) in [
+        (
+            r#"<calcPr calcId="191029"/>"#,
+            Some("Microsoft Excel"),
+            true,
+        ),
+        (
+            r#"<calcPr calcId="191029"/>"#,
+            Some("Microsoft Macintosh Excel"),
+            true,
+        ),
+        (
+            r#"<calcPr calcId="191029" calcMode="manual"/>"#,
+            Some("Microsoft Excel"),
+            true,
+        ),
+        // an older engine: Excel recalculates on open
+        (
+            r#"<calcPr calcId="181029"/>"#,
+            Some("Microsoft Excel"),
+            false,
+        ),
+        // openpyxl and XlsxWriter call themselves Microsoft Excel
+        (
+            r#"<calcPr calcId="124519" fullCalcOnLoad="1"/>"#,
+            Some("Microsoft Excel"),
+            false,
+        ),
+        (
+            r#"<calcPr calcId="191029" fullCalcOnLoad="1"/>"#,
+            Some("Microsoft Excel"),
+            false,
+        ),
+        (
+            r#"<calcPr calcId="191029" calcMode="manual" calcOnSave="0"/>"#,
+            Some("Microsoft Excel"),
+            false,
+        ),
+        (
+            r#"<calcPr calcId="191029"/>"#,
+            Some("LibreOffice/7.6"),
+            false,
+        ),
+        (r#"<calcPr calcId="191029"/>"#, None, false),
+        ("", Some("Microsoft Excel"), false),
+    ] {
+        let xml = format!(
+            r#"<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets>{calc_pr}</workbook>"#
+        );
+        let app_xml = application.map(app);
+        let mut entries = vec![
+            ("xl/workbook.xml", xml.as_str()),
+            ("xl/_rels/workbook.xml.rels", rels),
+            ("xl/worksheets/sheet1.xml", sheet_xml),
+        ];
+        if let Some(app_xml) = app_xml.as_deref() {
+            entries.push(("docProps/app.xml", app_xml));
+        }
+        let (_dir, path) = open_fixture(&entries);
+        let mut sessions = WorkbookSessions::new();
+        let metadata = sessions.open(&path).unwrap();
+        assert_eq!(
+            metadata.excel_calculated, expected,
+            "{calc_pr} {application:?}"
+        );
+    }
+}
+
+#[test]
 fn parses_calc_pr_full_calc_on_load() {
     let sheet_xml = r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData/></worksheet>"#;
     let rels = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#;

@@ -897,6 +897,10 @@ export const workbookFileSchema = z
     /// calcPr/@fullCalcOnLoad: the file's cached formula values may be stale
     /// (this app's own saves set it), so every formula recalculates on open.
     fullCalcOnLoad: z.boolean().optional(),
+    /// Current Excel saved and calculated the file (calcId 191029 or later,
+    /// docProps/app.xml) and asks for no recalculation: every cached formula
+    /// value is what Excel shows on open.
+    excelCalculated: z.boolean().optional(),
     /// System short-date pattern the sidecar applied to builtin numFmtIds 14/22.
     shortDateFormat: z.string().optional(),
   })

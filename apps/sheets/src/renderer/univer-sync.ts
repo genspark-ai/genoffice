@@ -480,8 +480,15 @@ export function toUniverFreeze(freeze: { frozenRows: number; frozenColumns: numb
   }
 }
 
+/// Workbook units whose file current Excel last calculated: their cached
+/// plain-arithmetic results are what Excel shows, so they load as values
+/// instead of recalculating (see patchWorksheetRangeInner).
+const excelCalculatedUnits = new Set<string>()
+
 export function loadWorkbookSkeleton(runtime: UniverRuntime | null, file: WorkbookFile): void {
   if (!runtime) return
+  if (file.excelCalculated === true) excelCalculatedUnits.add(`file-${file.sha256}`)
+  else excelCalculatedUnits.delete(`file-${file.sha256}`)
   const activeWorkbook = runtime.univerAPI.getActiveWorkbook()
   if (activeWorkbook) {
     clearUnitUndoHistory(runtime, activeWorkbook.getId())
@@ -5551,6 +5558,15 @@ function evictWorksheetCells(
   }
 }
 
+function unitIdOf(worksheet: UniverWorksheet): string {
+  try {
+    return worksheet.getSheet().getUnitId()
+  } catch {
+    // unit-test worksheet doubles carry no unit
+    return ''
+  }
+}
+
 export function patchWorksheetRangeInner(
   worksheet: UniverWorksheet,
   previousRange: IRange | undefined,
@@ -5575,6 +5591,7 @@ export function patchWorksheetRangeInner(
   )
   const overrideCells: Array<[number, number]> = []
   const centerAcrossEnds = centerContinuousRunEnds(cells, range, styles)
+  const arithmeticCachesTrusted = useFormulas && excelCalculatedUnits.has(unitIdOf(worksheet))
   for (const cell of cells) {
     if (
       cell.row < range.startRow ||
@@ -5685,12 +5702,14 @@ export function patchWorksheetRangeInner(
               // Plain-arithmetic formulas also recompute: the engine handles
               // them at full parity, and Excel's own recalc-on-open shows
               // #VALUE! where a stale cache still holds a number (comma-
-              // decimal text summed before the cells went text). Array
+              // decimal text summed before the cells went text). A file
+              // current Excel calculated keeps them: Excel itself shows its
+              // cached values without recalculating such a file. Array
               // masters with a usable cache never reach here (keepsCache).
               cell.value === null ||
               cell.value === undefined ||
               (typeof cell.value === 'string' && EXCEL_ERROR_LITERALS.has(cell.value)) ||
-              isPlainArithmeticFormula(cell.formula)
+              (!arithmeticCachesTrusted && isPlainArithmeticFormula(cell.formula))
               ? { f: cell.formula }
               : cachedFormulaCellData(cell.formula, cell.value)
             : typeof displayValue === 'string' && joinLines

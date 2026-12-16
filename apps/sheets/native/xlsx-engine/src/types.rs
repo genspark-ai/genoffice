@@ -36,6 +36,10 @@ pub struct WorkbookMetadata {
     /// recalculated on open (its cached values may be stale).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub full_calc_on_load: bool,
+    /// Current Excel saved and calculated the file and asks for no
+    /// recalculation: every cached formula value is what Excel shows.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub excel_calculated: bool,
     /// System short-date pattern applied to builtin numFmtIds 14/22, echoed
     /// so the renderer's own short-date affordances match.
     #[serde(skip_serializing_if = "Option::is_none")]

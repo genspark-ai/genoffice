@@ -309,13 +309,16 @@ impl WorkbookSessions {
         visuals::read_indexed_palette(&mut archive, &mut color_context)?;
         let theme_colors = color_context.palette_hex();
         let theme_fonts = visuals::read_theme_fonts(&mut archive)?;
+        let workbook_declarations = read_sheet_declarations(&mut archive)?;
+        let excel_calculated = workbook::excel_calculated(&mut archive, &workbook_declarations)?;
         let workbook::WorkbookDeclarations {
             sheets: declarations,
             protection: workbook_protection,
             active_tab,
             date_1904,
             full_calc_on_load,
-        } = read_sheet_declarations(&mut archive)?;
+            ..
+        } = workbook_declarations;
         let relationships = read_workbook_relationships(&mut archive)?;
         let (styles, dxf_styles, normal_font_name) = visuals::read_styles(
             &mut archive,
@@ -682,6 +685,7 @@ impl WorkbookSessions {
             workbook_protection,
             date1904: date_1904,
             full_calc_on_load,
+            excel_calculated,
             short_date_format: short_date_format.map(ToOwned::to_owned),
         })
     }
