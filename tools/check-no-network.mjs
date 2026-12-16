@@ -25,7 +25,7 @@ const APPS = ['docs', 'sheets', 'slides']
 const NETWORK_ALLOW = new Map([
   ['packages/host/src/foundry.ts', 'the Foundry API on the origin that serves the widget'],
   ['apps/docs/src/renderer/browser/desktop-api.ts', 'bundled assets'],
-  ['apps/docs/src/renderer/browser/pdf-import-worker.ts', 'the bundled PDFium wasm (PDF import)'],
+  ['apps/docs/src/renderer/browser/pdfium-loader.ts', 'the bundled PDFium wasm (PDF import)'],
   ['apps/docs/src/renderer/doc-bytes.ts', 'blob:/data: document bytes'],
   ['apps/docs/src/renderer/editor/graphics-fill.ts', 'blob: picture bytes'],
   ['apps/docs/src/renderer/editor/picture-bytes.ts', 'blob: picture bytes'],

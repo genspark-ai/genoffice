@@ -1,6 +1,7 @@
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import type { Transaction } from '@tiptap/pm/state'
 import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform'
+import type { Decoration, DecorationSet } from '@tiptap/pm/view'
 
 /**
  * Ranges a transaction touched, as [from, to] in its final document; null
@@ -41,15 +42,56 @@ export function touchedRanges(tr: Transaction): Array<[number, number]> | null {
  * null when a step replaces so much that recomputing everything is cheaper.
  */
 export function touchedTopLevelBlocks(tr: Transaction): Set<number> | null {
+  const blocks = touchedBlockNodes(tr)
+  return blocks ? new Set(blocks.map((b) => b.offset)) : null
+}
+
+/** a top-level block of a transaction's final document and its offset */
+export interface TouchedBlock {
+  offset: number
+  node: ProseMirrorNode
+}
+
+/**
+ * touchedTopLevelBlocks with the nodes, in document order. Callers should
+ * use these rather than doc.nodeAt(offset) or doc.nodesBetween per block:
+ * both walk the top-level children from the start, so a streamed chunk of
+ * thousands of blocks cost (blocks × chunk) per plugin.
+ */
+export function touchedBlockNodes(tr: Transaction): TouchedBlock[] | null {
   const ranges = touchedRanges(tr)
   if (!ranges) return null
   const { doc } = tr
-  const touched = new Set<number>()
+  const touched: TouchedBlock[] = []
   doc.forEach((node, offset) => {
     const end = offset + node.nodeSize
-    if (ranges.some(([from, to]) => offset < to && end > from)) touched.add(offset)
+    if (ranges.some(([from, to]) => offset < to && end > from)) touched.push({ offset, node })
   })
-  return touched.size * 2 > doc.childCount ? null : touched
+  return touched.length * 2 > doc.childCount ? null : touched
+}
+
+/**
+ * The decorations of `set` lying wholly inside one of the blocks (in document
+ * order). One find over their span: a find per block scanned the set's
+ * top-level children each time.
+ */
+export function decorationsInBlocks(set: DecorationSet, blocks: TouchedBlock[]): Decoration[] {
+  if (blocks.length === 0) return []
+  const last = blocks[blocks.length - 1]
+  const found = set.find(blocks[0].offset, last.offset + last.node.nodeSize)
+  if (found.length === 0) return found
+  return found.filter((d) => {
+    // the last block starting at or before d.from
+    let lo = 0
+    let hi = blocks.length - 1
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1
+      if (blocks[mid].offset <= d.from) lo = mid
+      else hi = mid - 1
+    }
+    const b = blocks[lo]
+    return d.from >= b.offset && d.to <= b.offset + b.node.nodeSize
+  })
 }
 
 /** whether any range the transaction touched intersects a node matching the

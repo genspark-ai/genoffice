@@ -63,6 +63,8 @@ interface LaunchOptions {
    * GENOFFICE_NUMBER_LOCALE, as the browser's language
    */
   env?: Record<string, string>
+  /** a script run in every page before its own (the performance specs' probes) */
+  initScript?: string
 }
 
 export interface LaunchedApp {
@@ -153,6 +155,7 @@ export async function launchShell(options: LaunchOptions = {}): Promise<Launched
       launch: randomUUID(),
     },
   )
+  if (options.initScript) await context.addInitScript(options.initScript)
   await installFoundryMock(context, fake)
   await fake.installPickers()
   const page = context.pages()[0] ?? (await context.newPage())

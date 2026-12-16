@@ -10,6 +10,7 @@ import {
 
 type PdfImportResponse = OneShotReply<PdfImportResult>
 import { docImportKindForPath, isOpenableDocPath } from '../src/shared/open-file'
+import { importPercent } from '../src/renderer/browser/import-progress'
 
 /** a stand-in worker answering each request with `reply` (or never, for null) */
 function fakeWorker(reply: ((req: PdfImportRequest) => PdfImportResponse | 'crash') | null) {
@@ -96,5 +97,43 @@ describe('convertPdfToDocxInWorker', () => {
       code: 'failed',
     })
     expect(hung.state.terminated).toBe(1)
+  })
+
+  it("passes the worker's progress reports on before the answer", async () => {
+    const docx = new Uint8Array([0x50, 0x4b, 3, 4])
+    const seen: Array<{ done: number; total: number }> = []
+    const factory = () => {
+      const worker = {
+        onmessage: null as ((e: MessageEvent<unknown>) => void) | null,
+        onerror: null,
+        postMessage() {
+          queueMicrotask(() => {
+            worker.onmessage?.({ data: { progress: { done: 1, total: 4 } } } as MessageEvent)
+            // a report that is not numbers is dropped
+            worker.onmessage?.({ data: { progress: { done: 'x', total: 4 } } } as MessageEvent)
+            worker.onmessage?.({ data: { progress: { done: 4, total: 4 } } } as MessageEvent)
+            worker.onmessage?.({
+              data: { ok: true, value: { docx: docx.slice().buffer, pages: 2 } },
+            } as MessageEvent)
+          })
+        },
+        terminate() {},
+      }
+      return worker as unknown as Worker
+    }
+    const out = await convertPdfToDocxInWorker(pdfBytes(), factory, undefined, (p) => seen.push(p))
+    expect([...out]).toEqual([...docx])
+    expect(seen).toEqual([
+      { done: 1, total: 4 },
+      { done: 4, total: 4 },
+    ])
+  })
+})
+
+describe('importPercent', () => {
+  it('counts up in whole percent and holds 100 for the finished import', () => {
+    expect(importPercent({ done: 0, total: 0 })).toBe(0)
+    expect(importPercent({ done: 1, total: 3 })).toBe(33)
+    expect(importPercent({ done: 3, total: 3 })).toBe(99)
   })
 })

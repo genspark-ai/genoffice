@@ -27,7 +27,7 @@ import {
 import { rangeSlot } from '../dom-range'
 import { PHASED_CONTENT_SETTLED_EVENT, isPhasedContentPending } from '../phased-content'
 import { DOC_CSS_COMMITTED_EVENT, WRAP_WIDTHS_COMMITTED_EVENT } from './cjk-punct-shrink'
-import { appendsAtEnd, touchedTopLevelBlocks } from './touched-blocks'
+import { appendsAtEnd, decorationsInBlocks, touchedBlockNodes } from './touched-blocks'
 import { blockDecorationPlugin } from './local-edit'
 
 const alignRange = rangeSlot()
@@ -206,18 +206,13 @@ function textDecorationState(
       init: (_config: unknown, state: EditorState) => full(state.doc),
       apply(tr: Transaction, old: DecorationSet) {
         if (!tr.docChanged) return old
-        const touched = touchedTopLevelBlocks(tr)
+        const touched = touchedBlockNodes(tr)
         if (!touched) return full(tr.doc)
         let set = appendsAtEnd(tr) ? old : old.map(tr.mapping, tr.doc)
+        const stale = decorationsInBlocks(set, touched)
+        if (stale.length) set = set.remove(stale)
         const decos: Decoration[] = []
-        for (const offset of touched) {
-          const node = tr.doc.nodeAt(offset)
-          if (!node) continue
-          const end = offset + node.nodeSize
-          const stale = set.find(offset, end).filter((d) => d.from >= offset && d.to <= end)
-          if (stale.length) set = set.remove(stale)
-          scan(node, offset + 1, decos)
-        }
+        for (const { offset, node } of touched) scan(node, offset + 1, decos)
         return decos.length ? set.add(tr.doc, decos) : set
       },
     },

@@ -119,7 +119,12 @@ export function isLatinAlnumChar(cp: number): boolean {
   return c === 'latinLetter' || c === 'digit'
 }
 
+/** No East Asian character starts below U+1100 (charClass above). */
+const MAYBE_EAST_ASIAN = /[\u1100-\u{10ffff}]/u
+
 export function textHasEastAsian(text: string): boolean {
+  // most text has none: one native scan rejects it before classifying
+  if (!MAYBE_EAST_ASIAN.test(text)) return false
   for (const ch of text) if (isEastAsianChar(ch.codePointAt(0)!)) return true
   return false
 }

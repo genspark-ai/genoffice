@@ -1,5 +1,6 @@
 // Script and face-name tests the emitters used to make next to their output:
 // what counts as East Asian text or an East Asian face for a layout decision.
+import { charClass, isEastAsianChar, textHasEastAsian } from '@genoffice/docx-engine'
 import { isEastAsianFontName } from '../font-list'
 import { isCjkFontName, isKoreanFontName, textHasCjk } from '../line-metrics'
 
@@ -45,4 +46,31 @@ export function runOwnLatinFace(
 ): string | null {
   const eaOnly = !!slots.font && slots.font === slots.eastAsiaFont && !textHasCjk(text)
   return slots.fontAscii ?? (eaOnly ? null : slots.font) ?? null
+}
+
+/** East Asian runs in `text`, split so each piece is uniformly half- or full-width */
+export function eastAsianSegments(text: string): { index: number; text: string }[] {
+  // most text has none
+  if (!textHasEastAsian(text)) return []
+  const out: { index: number; text: string }[] = []
+  let start = -1
+  let half = false
+  const flush = (end: number) => {
+    if (start >= 0) out.push({ index: start, text: text.slice(start, end) })
+    start = -1
+  }
+  for (let i = 0; i < text.length;) {
+    const cp = text.codePointAt(i)!
+    if (isEastAsianChar(cp)) {
+      const h = charClass(cp) === 'halfwidthEA'
+      if (start >= 0 && h !== half) flush(i)
+      if (start < 0) {
+        start = i
+        half = h
+      }
+    } else flush(i)
+    i += cp > 0xffff ? 2 : 1
+  }
+  flush(text.length)
+  return out
 }

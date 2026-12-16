@@ -19,8 +19,10 @@
  * document a streaming pagination pass has to re-sample.
  *
  * 122 pages is the corpus the report used. Its block count follows the figure
- * that commit recorded for it — a 122-page document "lands in ~10 chunks" —
- * which fixes it at PHASE1_BLOCKS + 10 * PHASE_CHUNK_BLOCKS = 1344 blocks.
+ * that commit recorded for it — a 122-page document "lands in ~10 chunks" of
+ * the then fixed PHASE_CHUNK_BLOCKS — which fixes it at PHASE1_BLOCKS + 10 *
+ * PHASE_CHUNK_BLOCKS = 1344 blocks. Chunks now grow with the mounted document
+ * (phaseChunkSize), so the same blocks land in fewer of them.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { Editor } from '@tiptap/core'
@@ -34,14 +36,24 @@ import {
   PHASE_CHUNK_BLOCKS,
   cancelPhasedContent,
   isPhasedContentPending,
+  phaseChunkSize,
   setContentPhased,
   type PhasedContentHost,
 } from '../src/renderer/phased-content'
 
 /** top-level blocks in the reported 122-page document: 64 + 10 * 128 */
 const PAGES_122_BLOCKS = PHASE1_BLOCKS + 10 * PHASE_CHUNK_BLOCKS
-/** the tail of that document arrives in this many appended chunks */
-const PAGES_122_CHUNKS = 10
+/** the sizes of the chunks the tail of a `blocks`-block document arrives in */
+function chunkSizesOf(blocks: number): number[] {
+  const sizes: number[] = []
+  for (let mounted = PHASE1_BLOCKS; mounted < blocks;) {
+    const size = Math.min(phaseChunkSize(mounted), blocks - mounted)
+    sizes.push(size)
+    mounted += size
+  }
+  return sizes
+}
+const PAGES_122_CHUNK_SIZES = chunkSizesOf(PAGES_122_BLOCKS)
 /** A4-ish content area; the benchmark counts sampled blocks, not pages */
 const GEOMS: SectionGeom[] = [{ contentHeight: 10_000, forceBreak: false }]
 
@@ -176,8 +188,9 @@ describe('the 122-page phased open', () => {
     }
 
     expect(isPhasedContentPending()).toBe(false)
-    // the tail landed in the chunk count the fix recorded for this corpus
-    expect(perPass).toHaveLength(1 + PAGES_122_CHUNKS)
+    // the tail landed in the chunks phaseChunkSize gives this corpus
+    expect(perPass).toHaveLength(1 + PAGES_122_CHUNK_SIZES.length)
+    expect(PAGES_122_CHUNK_SIZES.length).toBeLessThan(10)
     expect(editor.state.doc.childCount).toBe(PAGES_122_BLOCKS)
 
     // The bound. While the tail streams, no pass may cost more than the chunk
@@ -187,18 +200,23 @@ describe('the 122-page phased open', () => {
     // once; without the carry every one of these passes would cost all
     // PAGES_122_BLOCKS, which is the regression this benchmark exists to catch.
     const streaming = perPass.slice(1, -1)
-    for (const resampled of streaming) expect(resampled).toBeLessThanOrEqual(PHASE_CHUNK_BLOCKS)
-    expect(Math.max(...streaming)).toBeLessThan(PAGES_122_BLOCKS / 10)
+    streaming.forEach((resampled, i) =>
+      expect(resampled).toBeLessThanOrEqual(PAGES_122_CHUNK_SIZES[i]!),
+    )
+    expect(Math.max(...streaming)).toBeLessThan(PAGES_122_BLOCKS / 5)
     expect(perPass.at(-1)).toBe(PAGES_122_BLOCKS)
     expect(perPass[0]).toBe(PHASE1_BLOCKS)
     // exactly one whole-document pass in the whole open, and it is the last
-    expect(perPass.filter((n) => n > PHASE_CHUNK_BLOCKS)).toHaveLength(1)
+    const biggestChunk = Math.max(PHASE_CHUNK_BLOCKS, ...PAGES_122_CHUNK_SIZES)
+    expect(perPass.filter((n) => n > biggestChunk)).toHaveLength(1)
 
     // so the open costs one document's worth of sampling plus the streamed
     // chunks — not one document's worth per pass
     const total = perPass.reduce((a, b) => a + b, 0)
     expect(total).toBe(
-      PAGES_122_BLOCKS + PHASE1_BLOCKS + (PAGES_122_CHUNKS - 1) * PHASE_CHUNK_BLOCKS,
+      PAGES_122_BLOCKS +
+        PHASE1_BLOCKS +
+        PAGES_122_CHUNK_SIZES.slice(0, -1).reduce((a, b) => a + b, 0),
     )
 
     // and the chunking did not cost content: every block landed, in order

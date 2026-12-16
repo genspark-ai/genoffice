@@ -324,6 +324,26 @@ export function withPdfDocument<T>(
   fn: (doc: number) => T,
   password?: string,
 ): T {
+  const opened = openPdfDocument(m, bytes, password)
+  try {
+    return fn(opened.doc)
+  } finally {
+    opened.close()
+  }
+}
+
+/** an open document and how to release it, for work spread over several calls */
+export interface OpenPdfDocument {
+  doc: number
+  close(): void
+}
+
+/** load `bytes` as a document that stays open until close(); throws PdfLoadError */
+export function openPdfDocument(
+  m: PdfiumModule,
+  bytes: Uint8Array,
+  password?: string,
+): OpenPdfDocument {
   const ptr = m._malloc(bytes.length)
   m.HEAPU8.set(bytes, ptr)
   let pwPtr = 0
@@ -339,11 +359,46 @@ export function withPdfDocument<T>(
     const err = m._FPDF_GetLastError()
     throw new PdfLoadError(classifyLoadError(err), err)
   }
-  try {
-    return fn(doc)
-  } finally {
-    m._FPDF_CloseDocument(doc)
-    if (pwPtr) m._free(pwPtr)
-    m._free(ptr)
+  let open = true
+  return {
+    doc,
+    close() {
+      if (!open) return
+      open = false
+      m._FPDF_CloseDocument(doc)
+      if (pwPtr) m._free(pwPtr)
+      m._free(ptr)
+    },
   }
+}
+
+/** the text queries readChars makes for every char */
+const PER_CHAR_CALLS = [
+  '_FPDFText_GetUnicode',
+  '_FPDFText_GetCharBox',
+  '_FPDFText_GetLooseCharBox',
+  '_FPDFText_GetCharOrigin',
+  '_FPDFText_GetTextObject',
+  '_FPDFText_IsGenerated',
+  '_FPDFText_IsHyphen',
+] as const
+
+export type PerCharCalls = Pick<PdfiumModule, (typeof PER_CHAR_CALLS)[number]>
+
+/**
+ * The per-char text queries straight from the wasm instance's exports. The
+ * @embedpdf/pdfium glue is an assertions build: each `_FPDF…` export is a
+ * rest-args wrapper that checks the runtime and argument count before
+ * calling the same function, which cost more than PDFium's own work at a
+ * dozen calls per char. Falls back to the module's functions when the
+ * exports are not reachable (another build, a test double).
+ */
+export function perCharCalls(m: PdfiumModule): PerCharCalls {
+  const raw = (m as { wasmExports?: Record<string, unknown> }).wasmExports
+  const out = {} as Record<string, unknown>
+  for (const name of PER_CHAR_CALLS) {
+    const direct = raw?.[name.slice(1)]
+    out[name] = typeof direct === 'function' ? direct : m[name].bind(m)
+  }
+  return out as unknown as PerCharCalls
 }

@@ -43,6 +43,7 @@ import {
   PDF_IMPORT_MAX_PAGES,
   PdfImportError,
 } from './pdf-import'
+import { setImportProgress } from './import-progress'
 
 /**
  * The browser's stand-in for the desktop bridge Docs was written against.
@@ -287,8 +288,13 @@ async function convertLegacy(
   bytes: Uint8Array,
 ) {
   // untrusted files: each conversion runs in a worker of its own
-  if (kind === 'pdf') return convertPdfToDocxInWorker(bytes)
-  return convertLegacyToDocxInWorker(kind, bytes)
+  if (kind !== 'pdf') return convertLegacyToDocxInWorker(kind, bytes)
+  setImportProgress({ done: 0, total: 1 })
+  try {
+    return await convertPdfToDocxInWorker(bytes, undefined, undefined, setImportProgress)
+  } finally {
+    setImportProgress(null)
+  }
 }
 
 const known = new Map<string, string>()

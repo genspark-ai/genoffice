@@ -43,7 +43,11 @@ describe('integration: latin PDF (pdf-lib fixture)', () => {
 
     expect(result.pages).toBe(1)
     expect(result.warnings).toEqual([])
-    expect(progress).toEqual([[1, 1]])
+    // one step as the page is extracted, one as it is analyzed
+    expect(progress).toEqual([
+      [1, 2],
+      [2, 2],
+    ])
 
     const texts = await paraTexts(result.docx)
     expect(texts).toContain('Sample Document')

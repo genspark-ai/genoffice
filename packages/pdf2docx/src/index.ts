@@ -14,9 +14,10 @@
 import { extractIrDocument, isScannedDocument, type ConvertOptions } from './pipeline'
 import type { PageResult } from './pipeline'
 import { rebuildDocx } from './rebuild'
+import { extractIrDocumentParallel, type RangeWorker } from './parallel'
 
 export type { PdfiumModule, PdfLoadErrorCode } from './extract/pdfium'
-export { PdfLoadError } from './extract/pdfium'
+export { openPdfDocument, PdfLoadError } from './extract/pdfium'
 export * from './ir'
 export * from './geometry'
 export * from './script'
@@ -25,6 +26,19 @@ export * as analyze from './analyze'
 export * as rebuild from './rebuild'
 export type { ConvertOptions, PageResult, IrDocument } from './pipeline'
 export { extractIrDocument } from './pipeline'
+export {
+  extractIrDocumentParallel,
+  localRangeWorker,
+  pageRange,
+  PdfRangeSession,
+  type OpenListRun,
+  type RangeAnalyzeInput,
+  type RangeExtracted,
+  type RangeOpened,
+  type RangeOptions,
+  type RangePage,
+  type RangeWorker,
+} from './parallel'
 export type { OcrEngine, OcrLine, OcrChar } from './ocr'
 export { convertPdfToPptx, type ConvertPptxResult } from './rebuild-pptx'
 export { convertPdfToXlsx, type ConvertXlsxResult } from './rebuild-xlsx'
@@ -45,6 +59,28 @@ export async function convertPdfToDocx(
   opts: ConvertOptions,
 ): Promise<ConvertResult> {
   const { irPages, warnings, pageResults, furnitureHf } = extractIrDocument(pdf, opts)
+  const docx = await rebuildDocx(irPages, { furnitureHf })
+  return {
+    docx,
+    pages: irPages.length,
+    warnings,
+    pageResults,
+    scannedDocument: isScannedDocument(pageResults, irPages.length),
+  }
+}
+
+/**
+ * convertPdfToDocx with the pages spread over range workers (see
+ * parallel.ts): the same document, converted in a share of the time.
+ */
+export async function convertPdfToDocxParallel(
+  workers: RangeWorker[],
+  opts: Pick<ConvertOptions, 'onProgress'> = {},
+): Promise<ConvertResult> {
+  const { irPages, warnings, pageResults, furnitureHf } = await extractIrDocumentParallel(
+    workers,
+    opts,
+  )
   const docx = await rebuildDocx(irPages, { furnitureHf })
   return {
     docx,
