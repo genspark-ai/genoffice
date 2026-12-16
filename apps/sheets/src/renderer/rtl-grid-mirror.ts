@@ -61,6 +61,8 @@ import {
   SheetsScrollRenderController,
 } from '@univerjs/sheets-ui'
 
+import { patchHeaderResize } from './rtl-header-resize'
+
 /** Scenes whose active sheet is RTL — consulted by shared prototype patches. */
 const rtlScenes = new WeakSet<object>()
 
@@ -243,6 +245,7 @@ export function installRtlGridMirror(): void {
   patchRelativeScroll()
   patchRevealScroll()
   patchFreezeDrag()
+  patchHeaderResize()
 }
 
 /**
