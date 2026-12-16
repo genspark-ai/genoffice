@@ -171,6 +171,7 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
     fontEpoch: number
     natural?: ModelLayoutSeed
     presentation(): RevisionPresentation
+    sourceFor(signal: AbortSignal): ModelFlowSource
   }[] = []
   let active:
     | {
@@ -277,6 +278,7 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
     function sourceFor(signal: AbortSignal): ModelFlowSource {
       signal.throwIfAborted()
       const { state, plans, meta } = getPresentation()
+      if (editor.state !== state) editor.view.updateState(state)
       viewFactories ??= {
         nodeViews: editor.extensionManager.nodeViews,
         markViews: editor.extensionManager.markViews,
@@ -325,13 +327,15 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
     const pages = modelViewportPages(layout, settings, init!.fallback)
     if (partial) pages.pop()
     if (partial && pages.length <= publishedPages) return
+    let reader: ModelFlowSource | undefined
+    const readSource = () => (reader ??= sourceFor(signal))
     if (
       !partial &&
       begin.visiblePages?.length &&
-      measuredSource &&
       layout.paint &&
       document.fonts?.status !== 'loading'
     ) {
+      const source = measuredSource ?? readSource()
       // Publish the page cuts together with the visible portions that can be
       // projected from this measurement. Scrolling still reads new pages on demand.
       const fragments = await Promise.all(
@@ -339,7 +343,7 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
           const page = pages[index]
           if (!page) return
           const body = await readRetainedModelViewportPage(
-            measuredSource,
+            source,
             layout,
             page,
             init!.mirrorMargins,
@@ -351,13 +355,12 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
       preparedPages = fragments.filter((page) => page !== undefined)
     }
     publishedPages = pages.length
-    let reader: ModelFlowSource | undefined
     active = {
       id: ++publication,
       layout,
       pages,
       fontEpoch,
-      reader: () => (reader ??= sourceFor(signal)),
+      reader: readSource,
     }
     // Keep row measurements with the solver. The viewport reads composed page
     // fragments and caret positions from the active layout on demand.
@@ -462,29 +465,29 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
               entry.fontEpoch === fontEpoch &&
               sameLayoutSettings(entry.begin, begin),
           )
-    const { doc, settings, sourceFor, getPresentation } = createRevision(begin, items, gridBase)
-    const hit = gridBase
-      ? -1
-      : completed.findIndex(
-          (entry) =>
-            entry.fontEpoch === fontEpoch &&
-            sameLayoutSettings(entry.begin, begin) &&
-            sameSourceBlocks(entry.items, items),
-        )
+    const hit = completed.findIndex(
+      (entry) =>
+        entry.fontEpoch === fontEpoch &&
+        sameLayoutSettings(entry.begin, begin) &&
+        (begin.gridPos === undefined || entry.items[begin.from]?.node.eq(items[begin.from].node)) &&
+        sameSourceBlocks(entry.items, items),
+    )
     if (hit >= 0) {
-      const [entry] = completed.splice(hit, 1)
-      completed.unshift(entry)
+      const entry = completed[hit]
       await publish(
         begin,
         signal,
-        { ...entry.layout, document: doc },
-        settings,
-        sourceFor,
+        entry.layout,
+        entry.settings,
+        entry.sourceFor,
         false,
         entry.keyboardBoundaries,
       )
+      completed.splice(hit, 1)
+      completed.unshift({ ...entry, begin, items, publication })
       return
     }
+    const { settings, sourceFor, getPresentation } = createRevision(begin, items, gridBase)
     const source = sourceFor(signal)
     try {
       const previous = gridBase ?? completed[0]
@@ -548,6 +551,7 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
         publication,
         fontEpoch,
         presentation: getPresentation,
+        sourceFor,
       })
       if (completed.length > 2) completed.pop()
     } finally {

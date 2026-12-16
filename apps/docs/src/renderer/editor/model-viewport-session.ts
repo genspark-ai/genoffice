@@ -43,7 +43,7 @@ import {
 import { locateModelViewportTarget } from './model-viewport-navigation'
 import { COMMIT_GEOMETRY } from './geometry-edit'
 import { tableGridEdit, type TableGridEdit } from './table-sizing'
-import { isViewportTableGeometryEdit } from './viewport-editing'
+import { changesOnlyTableGeometry } from './viewport-editing'
 import { installViewportPointerSelection } from './viewport-pointer-selection'
 import { copyViewportTableHeader, type ViewportTableHeaderCopy } from './viewport-table-header'
 import type { LayoutBox } from './viewport-fragments'
@@ -352,7 +352,6 @@ export function startModelViewport(
       },
       { signal: lifetime.signal },
     )
-  let editTimer = 0
   let foregroundOutputs = 0
   let outputIdle: Promise<void> | undefined
   let finishOutput: (() => void) | undefined
@@ -661,7 +660,6 @@ export function startModelViewport(
     const explicit = navigation?.document === doc || endDemand?.doc === doc
     const mounted = (index: number) => (mounts.get(index)?.publication ?? -1) >= 0
     if (!explicit && [...viewportWindow(extent).visible].every(mounted)) return
-    win.clearTimeout(editTimer)
     void completeLayout()
   }
 
@@ -1056,7 +1054,7 @@ export function startModelViewport(
   function refresh(accepted?: readonly Transaction[]) {
     const snapshot = owner.read()
     const commit = accepted?.some(
-      (tr) => tr.getMeta(COMMIT_GEOMETRY) || isViewportTableGeometryEdit(tr),
+      (tr) => tr.getMeta(COMMIT_GEOMETRY) || changesOnlyTableGeometry(tr),
     )
     const isolatedCommit = remote && commit
     const grid = accepted && commit ? tableGridEdit(accepted) : undefined
@@ -1078,7 +1076,6 @@ export function startModelViewport(
     const run = ++generation
     controller?.abort()
     if (foregroundOutputs !== 0 || canvasParked()) {
-      win.clearTimeout(editTimer)
       controller = undefined
       completeLayout = undefined
       return
@@ -1290,10 +1287,9 @@ export function startModelViewport(
         source.window.destroy()
       }
     }
-    win.clearTimeout(editTimer)
     let calculation: Promise<void> | undefined
     const start = () =>
-      (calculation ??= calculate().catch((error) => {
+      (calculation ??= (signal.aborted ? Promise.resolve() : calculate()).catch((error) => {
         if (!signal.aborted && !disposed) options.onError(error)
       }))
     completeLayout = start
@@ -1302,8 +1298,30 @@ export function startModelViewport(
       queueMicrotask(() => {
         if (!signal.aborted) void start()
       })
-    } else if (result) editTimer = win.setTimeout(start, 80)
-    else void start()
+    } else if (result) {
+      const scheduler = (
+        win as Window & {
+          scheduler?: {
+            postTask(
+              callback: () => void,
+              options: { priority: 'background'; signal: AbortSignal },
+            ): Promise<void>
+          }
+        }
+      ).scheduler
+      if (scheduler) {
+        // Give accepted input and the current visible frame priority. A newer
+        // revision cancels this work while consumers of geometry can start it now.
+        void scheduler
+          .postTask(() => void start(), { priority: 'background', signal })
+          .catch((error) => {
+            if (!signal.aborted && !disposed) options.onError(error)
+          })
+      } else {
+        const timer = win.setTimeout(() => void start(), 0)
+        signal.addEventListener('abort', () => win.clearTimeout(timer), { once: true })
+      }
+    } else void start()
   }
   function reconfigure(next: ModelViewportOptions, force = false) {
     const previousContext = options.layoutContext
@@ -1381,7 +1399,6 @@ export function startModelViewport(
   scroller.addEventListener('scroll', onScroll, { passive: true })
   function pauseIncompleteLayout() {
     if (completedOutputLayout(result, owner.read().state.doc)) return
-    win.clearTimeout(editTimer)
     remote?.cancel(revision)
     controller?.abort()
     controller = undefined
@@ -1445,7 +1462,6 @@ export function startModelViewport(
         if (outputIdle) await outputIdle
         if (disposed || owner.read().state.doc !== doc || !completeLayout) return doc
         current = completeLayout
-        win.clearTimeout(editTimer)
         await current()
       } while (current !== completeLayout)
       const layout = completedOutputLayout(result, doc)
@@ -1539,7 +1555,6 @@ export function startModelViewport(
       scroller.removeEventListener('scroll', onScroll)
       win.cancelAnimationFrame(scheduled)
       if (idlePreparation !== undefined) win.cancelIdleCallback(idlePreparation)
-      win.clearTimeout(editTimer)
       for (const mount of mounts.values()) removePage(mount)
       mounts.clear()
       remote?.destroy()

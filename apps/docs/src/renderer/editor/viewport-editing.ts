@@ -268,11 +268,8 @@ const tableGeometryAttributes = new Set([
   'tblAlign',
 ])
 
-/** Geometry handles edit a visible table without moving the document caret. */
-export function isViewportTableGeometryEdit(transaction: Transaction): boolean {
+export function changesOnlyTableGeometry(transaction: Transaction): boolean {
   return (
-    !transaction.selectionSet &&
-    !transaction.storedMarksSet &&
     transaction.docChanged &&
     transaction.steps.every((step, index) => {
       if (!(step instanceof AttrStep)) return false
@@ -282,6 +279,15 @@ export function isViewportTableGeometryEdit(transaction: Transaction): boolean {
       if (role === 'row') return step.attr === 'heightTwips' || step.attr === 'heightRule'
       return (role === 'cell' || role === 'header_cell') && step.attr === 'colwidth'
     })
+  )
+}
+
+/** Geometry handles edit a visible table without moving the document caret. */
+export function isViewportTableGeometryEdit(transaction: Transaction): boolean {
+  return (
+    !transaction.selectionSet &&
+    !transaction.storedMarksSet &&
+    changesOnlyTableGeometry(transaction)
   )
 }
 

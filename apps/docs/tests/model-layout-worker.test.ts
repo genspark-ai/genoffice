@@ -171,7 +171,7 @@ it('publishes cloned geometry through a port, discards canceled splices, and rea
       await vi.waitFor(() => expect(paginate).toHaveBeenCalledTimes(1))
       const stateCreations = createState.mock.calls.length
       send({ type: 'cancel', revision: 4 })
-      send(begin(5, 0, 1))
+      send({ ...begin(5, 0, 1), visiblePages: [0] })
       send({ type: 'append', revision: 5, blocks: [para('one')] })
       send({ type: 'solve', revision: 5 })
       const restored = await next('layout', 5)
@@ -181,6 +181,7 @@ it('publishes cloned geometry through a port, discards canceled splices, and rea
       expect(restored.partial).toBe(false)
       expect(restored.publication).toBeGreaterThan(final.publication)
       expect(restored.layout.cuts).toEqual(final.layout.cuts)
+      expect(restored.layout.preparedPages).toEqual([{ index: 0, body: visible }])
       send({
         type: 'page',
         revision: 5,
@@ -189,7 +190,7 @@ it('publishes cloned geometry through a port, discards canceled splices, and rea
         index: restored.layout.cuts.length - 1,
       })
       expect((await next('page', 5)).body).toHaveProperty('content')
-      expect(createState.mock.calls.length).toBeGreaterThan(stateCreations)
+      expect(createState.mock.calls).toHaveLength(stateCreations)
 
       // A fully measured edit also leaves the restored revision as the seed
       // for a different paragraph typed immediately after undo.
