@@ -188,11 +188,24 @@ describe('docStyleCss dark twins', () => {
       `.page-dark .doc-page table[data-tbl-style="Grid"] td${island}, .page-dark .doc-page table[data-tbl-style="Grid"] th${island} { background:${DARK_PAPER_HEX} }`,
     )
     const grid = '.page-dark .doc-page table[data-tbl-style="Grid"]'
+    const banded = `${grid}:not([data-tbl-nohband])`
+    const withHeader = `${banded}:not([data-tbl-nofirstrow])`
+    const withoutHeader = `${banded}[data-tbl-nofirstrow]`
+    const natural = ':where(:not([data-table-source-row]))'
+    const bandRows = [
+      `${withHeader} tr:nth-child(even)${natural}`,
+      `${withoutHeader} tr:nth-child(odd)${natural}`,
+      `${withHeader} tr[data-table-source-row="odd"]`,
+      `${withoutHeader} tr[data-table-source-row="even"]`,
+    ]
     expect(dark).toContain(
-      `${grid}:not([data-tbl-nohband]):not([data-tbl-nofirstrow]) tr:nth-child(even) td${island}, ${grid}:not([data-tbl-nohband])[data-tbl-nofirstrow] tr:nth-child(odd) td${island} { background:${darkPageColor('d9d9d9')} }`,
+      `${bandRows.map((row) => `${row} td${island}`).join(', ')} { background:${darkPageColor('d9d9d9')} }`,
     )
     expect(dark).toContain(
-      `${grid}:not([data-tbl-nofirstrow]) tr[data-repeat-header="1"]:not(tr:not([data-repeat-header="1"]) ~ tr) th${island} { background:${darkPageColor('4472c4')};color:${DARK_PAPER_HEX} }`,
+      `${grid}:not([data-tbl-nofirstrow]) tr[data-repeat-header="1"]${natural}:not(tr:not([data-repeat-header="1"]) ~ tr) th${island},`,
+    )
+    expect(dark).toContain(
+      `${grid}:not([data-tbl-nofirstrow]) tr[data-table-source-header] th${island} { background:${darkPageColor('4472c4')};color:${DARK_PAPER_HEX} }`,
     )
     // a filled box would inherit the remapped document default from .doc-page:
     // the island re-sets the authored one

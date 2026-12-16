@@ -135,17 +135,32 @@ describe('auto ink on dark shading', () => {
     expect(css).toContain(
       `.doc-page table[data-tbl-style="DarkTable"] td:not([data-ink]), .doc-page table[data-tbl-style="DarkTable"] th:not([data-ink]) { --docs-paper-ink:#fff;color:var(--docs-paper-ink) }`,
     )
+    const natural = ':where(:not([data-table-source-row]))'
+    const banded = '.doc-page table[data-tbl-style="DarkTable"]:not([data-tbl-nohband])'
+    const withHeader = `${banded}:not([data-tbl-nofirstrow])`
+    const withoutHeader = `${banded}[data-tbl-nofirstrow]`
+    const bandRows = [
+      `${withHeader} tr:nth-child(even)${natural}`,
+      `${withoutHeader} tr:nth-child(odd)${natural}`,
+      `${withHeader} tr[data-table-source-row="odd"]`,
+      `${withoutHeader} tr[data-table-source-row="even"]`,
+    ]
     expect(css).toContain(
-      `.doc-page table[data-tbl-style="DarkTable"]:not([data-tbl-nohband]):not([data-tbl-nofirstrow]) tr:nth-child(even) td:not([data-ink]), .doc-page table[data-tbl-style="DarkTable"]:not([data-tbl-nohband])[data-tbl-nofirstrow] tr:nth-child(odd) td:not([data-ink]) { --docs-paper-ink:#000;color:var(--docs-paper-ink) }`,
+      `${bandRows.map((row) => `${row} td:not([data-ink])`).join(', ')} { --docs-paper-ink:#000;color:var(--docs-paper-ink) }`,
     )
     const light = '--docs-paper-ink:#fff;color:var(--docs-paper-ink)'
     const reset = '--docs-paper-ink:#000;color:var(--docs-paper-ink)'
     const headed = 'table[data-tbl-style="DarkHead"]:not([data-tbl-nofirstrow])'
-    const head = `${headed} tr:first-child`
+    const head = `${headed} tr:first-child${natural}`
     // header-row formatting also reaches the leading w:tblHeader rows
-    const lead = `${headed} tr[data-repeat-header="1"]:not(tr:not([data-repeat-header="1"]) ~ tr)`
+    const lead = `${headed} tr[data-repeat-header="1"]${natural}:not(tr:not([data-repeat-header="1"]) ~ tr)`
     const headCells = (cell: string): string =>
-      `${head} ${cell}, .doc-page ${head} ${cell.replace('td', 'th')}, .doc-page ${lead} ${cell}, .doc-page ${lead} ${cell.replace('td', 'th')}`
+      [head, lead, `${headed} tr[data-table-source-header]`]
+        .flatMap((row) => [
+          `.doc-page ${row} ${cell}`,
+          `.doc-page ${row} ${cell.replace('td', 'th')}`,
+        ])
+        .join(', ')
     expect(css).toContain(`${headCells('td')} { background:#1f1f1f;font-weight:600 }`)
     // cells with their own fill (data-ink) are left to that attribute: the nearest fill wins
     expect(css).toContain(`${headCells('td:not([data-ink])')} { ${light} }`)
@@ -157,16 +172,15 @@ describe('auto ink on dark shading', () => {
       `.doc-page table[data-tbl-style="DarkHead"] tr:nth-child(even) td:not([data-ink]) {`,
     )
     expect(css).toContain(
-      `.doc-page :is([data-ink='light'] table, table[data-ink='light'])[data-tbl-style="DarkHead"]:not([data-tbl-nohband]):not([data-tbl-nofirstrow]) tr:nth-child(even) td:not([data-ink]), `,
+      `.doc-page :is([data-ink='light'] table, table[data-ink='light'])[data-tbl-style="DarkHead"]:not([data-tbl-nohband]):not([data-tbl-nofirstrow]) tr:nth-child(even)${natural} td:not([data-ink]), `,
     )
     // light data-ink fills inside the style's dark cells (only those) take the paper ink back
     expect(css).toContain(`${headCells("td:not([data-ink]) [data-ink='dark']")} { ${reset} }`)
     expect(css).not.toContain(`table[data-tbl-style="DarkHead"] [data-ink='dark'] {`)
     expect(css).toContain(`--docs-paper-ink:#ffffff`)
     expect(css).toContain(`background:#1f1f1f;color:#ff0000 }`)
-    expect(css).not.toContain(`table[data-tbl-style="RedHead"] tr:first-child td:not([data-ink])`)
-    expect(css).not.toContain(
-      `table[data-tbl-style="RedHead"] tr:first-child td:not([data-ink]) [data-ink`,
-    )
+    const redHead = 'table[data-tbl-style="RedHead"]:not([data-tbl-nofirstrow])'
+    expect(css).not.toContain(`${redHead} tr:first-child${natural} td:not([data-ink])`)
+    expect(css).not.toContain(`${redHead} tr[data-table-source-header] td:not([data-ink])`)
   })
 })
