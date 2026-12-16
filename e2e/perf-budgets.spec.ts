@@ -200,6 +200,38 @@ async function makePhotos(browser: Browser, count: number): Promise<Jpeg[]> {
   }
 }
 
+/**
+ * Types on the document's first line at a steady pace and measures how long
+ * the page froze while typing and until it settled: each pause asks for a
+ * pagination pass, which on a long document must not cost the whole document.
+ */
+async function measureTyping(page: Page, text: string): Promise<Measured> {
+  const from = await page.evaluate(
+    () => (window as unknown as { __perf: { longTasks: unknown[] } }).__perf.longTasks.length,
+  )
+  const start = await page.evaluate(() => performance.now())
+  await page.locator('.ProseMirror p').first().click()
+  await page.keyboard.press('Control+Home')
+  for (const ch of text) {
+    await page.keyboard.type(ch)
+    await page.waitForTimeout(120)
+  }
+  const done = await measure(page, () => true, 120_000)
+  const maxFreezeMs = await page.evaluate(
+    (from) =>
+      (window as unknown as { __perf: { longTasks: [number, number][] } }).__perf.longTasks
+        .slice(from)
+        .reduce((max, [, duration]) => Math.max(max, duration), 0),
+    from,
+  )
+  return {
+    readyMs: Math.round(done.readyMs - start),
+    quietMs: Math.round(done.quietMs - start),
+    maxFreezeMs: Math.round(maxFreezeMs),
+    longTasks: done.longTasks,
+  }
+}
+
 async function openAndMeasure(
   file: string,
   ready: ReadyCheck,
@@ -218,7 +250,11 @@ test('a 600-page text PDF opens in Word', async () => {
   const { launched, measured } = await openAndMeasure(file, docsEndInEditor, 540_000)
   try {
     record('pdf-600-pages', measured)
-    expectWithin(measured, { readyMs: 120_000, quietMs: 250_000, maxFreezeMs: 25_000 })
+    // measured 30 s / 45 s / 1.8 s (was 60 s / 111 s / 10 s before streaming fixes)
+    expectWithin(measured, { readyMs: 60_000, quietMs: 90_000, maxFreezeMs: 4_000 })
+    const typing = await measureTyping(launched.page, 'typed on page one ')
+    record('pdf-600-pages-typing', typing)
+    expect.soft(typing.maxFreezeMs, 'typing maxFreezeMs').toBeLessThanOrEqual(1_500 * SCALE)
   } finally {
     await closeAndSaveVideo(launched)
   }
@@ -232,7 +268,8 @@ test('a 15 MB PDF of photos opens in Word', async ({ browser }) => {
   const { launched, measured } = await openAndMeasure(file, docsEndInEditor, 240_000)
   try {
     record('pdf-photos', { ...measured, extra: { pdfMB: Math.round(pdf.length / 1e5) / 10 } })
-    expectWithin(measured, { readyMs: 20_000, quietMs: 30_000, maxFreezeMs: 5_000 })
+    // measured 4.9 s / 4.9 s / 0.8 s
+    expectWithin(measured, { readyMs: 12_000, quietMs: 15_000, maxFreezeMs: 2_000 })
   } finally {
     await closeAndSaveVideo(launched)
   }
@@ -244,7 +281,11 @@ test('a 600-page Word document opens', async () => {
   const { launched, measured } = await openAndMeasure(file, docsEndInEditor, 540_000)
   try {
     record('docx-600-pages', measured)
-    expectWithin(measured, { readyMs: 20_000, quietMs: 30_000, maxFreezeMs: 5_000 })
+    // measured 4.1 s / 5.8 s / 0.5 s
+    expectWithin(measured, { readyMs: 10_000, quietMs: 15_000, maxFreezeMs: 1_500 })
+    const typing = await measureTyping(launched.page, 'typed on page one ')
+    record('docx-600-pages-typing', typing)
+    expect.soft(typing.maxFreezeMs, 'typing maxFreezeMs').toBeLessThanOrEqual(1_000 * SCALE)
   } finally {
     await closeAndSaveVideo(launched)
   }

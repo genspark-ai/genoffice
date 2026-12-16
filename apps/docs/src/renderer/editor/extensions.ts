@@ -51,7 +51,7 @@ import {
   type Transaction,
 } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import { appendsAtEnd, touchedTopLevelBlocks } from './touched-blocks'
+import { appendsAtEnd, decorationsInBlocks, touchedBlockNodes } from './touched-blocks'
 import { containsNode, localEditBlocks, touchedNeedsRecompute } from './local-edit'
 import { BalloonMarkersExtension } from './balloon-markers'
 import { installProseMirrorPerf } from './prosemirror-perf'
@@ -2146,18 +2146,15 @@ function updateLineFactorDecos(
   asciiOf: AsciiFamilyOf,
 ): DecorationSet {
   const { doc } = tr
-  const touched = touchedTopLevelBlocks(tr)
+  const touched = touchedBlockNodes(tr)
   if (!touched) return lineFactorDecos(doc, eaOf, asciiOf)
   // streamed tail chunks: mapping the whole set walked every decoration per chunk
   let set = appendsAtEnd(tr) ? old : old.map(tr.mapping, doc)
+  // find() also returns neighbours that merely touch the boundary; this filters them
+  const stale = decorationsInBlocks(set, touched)
+  if (stale.length) set = set.remove(stale)
   const decos: Decoration[] = []
-  for (const offset of touched) {
-    const node = doc.nodeAt(offset)
-    if (!node) continue
-    const end = offset + node.nodeSize
-    // find() also returns neighbours that merely touch the boundary
-    const stale = set.find(offset, end).filter((d) => d.from >= offset && d.to <= end)
-    if (stale.length) set = set.remove(stale)
+  for (const { offset, node } of touched) {
     if (pushLineFactorDecos(node, offset, decos, eaOf, asciiOf)) {
       node.descendants((child, pos) =>
         pushLineFactorDecos(child, offset + 1 + pos, decos, eaOf, asciiOf),

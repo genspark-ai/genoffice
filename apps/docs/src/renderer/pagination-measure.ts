@@ -604,7 +604,11 @@ export function measureBlocks(
         leadingCut: false,
         leadingColBreak: false,
         innerBreaks: [],
-        hasCellBreak: !!el.querySelector('tr p.page-break-before'),
+        // only a table holds a row: asked of every block, this query cost
+        // ~0.2 ms each (28 s a load on a 600-page document)
+        hasCellBreak:
+          (el.tagName === 'TABLE' || !!tablesByBlock.get(el)?.length) &&
+          !!el.querySelector('tr p.page-break-before'),
       }
       if (colBreakEls.length === 1) {
         const r = document.createRange()

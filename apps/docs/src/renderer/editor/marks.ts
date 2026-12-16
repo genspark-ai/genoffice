@@ -670,10 +670,23 @@ function textStyleAttrsFromDom(el: HTMLElement): Record<string, unknown> | false
 }
 
 /** color: hex without '#'; sizeHalfPoints: OOXML half-points; highlight: OOXML named color */
+/**
+ * Every attribute marked not rendered: renderHTML below builds the span from
+ * mark.attrs and never reads Tiptap's HTMLAttributes, which Tiptap otherwise
+ * assembles for each span by merging one object per attribute (~3 s of DOM
+ * creation on a 600-page document).
+ */
+function notRendered<T extends Record<string, { default: unknown; rendered?: boolean }>>(
+  attrs: T,
+): T {
+  for (const spec of Object.values(attrs)) spec.rendered = false
+  return attrs
+}
+
 export const TextStyleMark = Mark.create({
   name: 'docTextStyle',
   addAttributes() {
-    return {
+    return notRendered({
       color: { default: null as string | null },
       sizeHalfPoints: { default: null as number | null },
       font: { default: null as string | null },
@@ -773,7 +786,7 @@ export const TextStyleMark = Mark.create({
       csItalic: { default: null as boolean | null, rendered: false },
       // JSON of the table-style run properties (convert.ts tableStyleRunAttr); display only
       tblRun: { default: null as string | null, rendered: false },
-    }
+    })
   },
   parseHTML() {
     return [
