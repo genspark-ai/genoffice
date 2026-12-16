@@ -74,8 +74,69 @@ fn unreadable_container_hint(source: &Path) -> Option<String> {
     ))
 }
 
+// BIFF8 stores Unicode strings with per-string compression flags. With
+// calamine 0.38 a Windows-1252 CODEPAGE can override those flags and turn
+// UTF-16LE into mojibake. Keep legacy code pages for pre-BIFF8 workbooks.
+fn biff8_1252(mut data: &[u8]) -> bool {
+    if !data.starts_with(&[0x09, 0x08, 0x10, 0, 0, 6, 5, 0]) {
+        return false;
+    }
+    while let [a, b, lo, hi, rest @ ..] = data {
+        let len = u16::from_le_bytes([*lo, *hi]) as usize;
+        let Some((payload, next)) = rest.split_at_checked(len) else {
+            return false;
+        };
+        match u16::from_le_bytes([*a, *b]) {
+            0x0042 => return payload == 1252u16.to_le_bytes(),
+            0x000a | 0x002f => return false, // EOF or FILEPASS
+            _ => data = next,
+        }
+    }
+    false
+}
+
+fn needs_unicode_override(source: &Path) -> Option<bool> {
+    let mut prefix = [0; 512];
+    if let Ok(mut ole) = cfb::CompoundFile::open(File::open(source).ok()?) {
+        let mut stream = ole.open_stream("/Workbook").ok()?;
+        stream.read_exact(&mut prefix).ok()?;
+    } else {
+        // Some Java Excel API files have an out-of-order CFB directory.
+        // Only probe the first sector for this known layout. Calamine
+        // still reads and validates the actual workbook stream.
+        let mut file = File::open(source).ok()?;
+        file.read_exact(&mut prefix).ok()?;
+        if !prefix.starts_with(&[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])
+            || prefix[30..32] != [9, 0]
+        {
+            return None;
+        }
+        file.read_exact(&mut prefix).ok()?;
+        if !prefix[40..].starts_with(b"Java Excel API") {
+            return None;
+        }
+    }
+    Some(biff8_1252(&prefix))
+}
+
+fn open_import(source: &Path) -> Result<Sheets<std::io::BufReader<File>>, calamine::Error> {
+    if source
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("xls"))
+        && needs_unicode_override(source) == Some(true)
+    {
+        let mut options = calamine::XlsOptions::default();
+        options.force_codepage = Some(1200);
+        let reader = std::io::BufReader::new(File::open(source)?);
+        return Ok(Sheets::Xls(calamine::Xls::new_with_options(
+            reader, options,
+        )?));
+    }
+    open_workbook_auto(source)
+}
+
 pub fn convert_to_xlsx(source: &Path, target: &Path) -> Result<ConvertResult, SidecarError> {
-    let mut workbook = match open_workbook_auto(source) {
+    let mut workbook = match open_import(source) {
         Ok(workbook) => workbook,
         Err(error) => {
             // Excel opens an XML spreadsheet saved under a legacy name by
@@ -613,6 +674,40 @@ mod tests {
         let mut content = Vec::new();
         entry.read_to_end(&mut content).unwrap();
         content
+    }
+
+    #[test]
+    fn unicode_override_requires_complete_biff8_globals_and_1252() {
+        let fixture = include_bytes!("../tests/fixtures/biff8-1252.xls");
+        let mut prefix = fixture[512..1024].to_vec();
+        assert!(biff8_1252(&prefix));
+        let cp = prefix
+            .windows(6)
+            .position(|w| w == [0x42, 0, 2, 0, 0xe4, 4])
+            .unwrap();
+        assert!(!biff8_1252(&prefix[..cp + 5]));
+        prefix[cp + 4] = 0xb0; // Unicode (1200).
+        assert!(!biff8_1252(&prefix));
+        prefix[cp + 4] = 0xe4;
+        prefix[5] = 5; // BIFF5.
+        assert!(!biff8_1252(&prefix));
+    }
+
+    #[test]
+    fn biff8_unicode_despite_1252_codepage() {
+        // Synthetic xlwt sheet with CODEPAGE changed from 1200 to 1252.
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("converted.xlsx");
+        let fixture = Path::new("tests/fixtures/biff8-1252.xls");
+        let original = std::fs::read(fixture).unwrap();
+        convert_to_xlsx(fixture, &target).unwrap();
+        assert_eq!(std::fs::read(fixture).unwrap(), original);
+        let mut book = open_workbook_auto(&target).unwrap();
+        assert_eq!(book.sheet_names(), ["测试Sheet"]);
+        let cells = book.worksheet_range("测试Sheet").unwrap();
+        assert_eq!(cells[(0, 0)], Data::String("中文测试".into()));
+        assert_eq!(cells[(0, 1)], Data::String("Café".into()));
+        assert_eq!(cells[(0, 2)], Data::Float(123.45));
     }
 
     #[test]
