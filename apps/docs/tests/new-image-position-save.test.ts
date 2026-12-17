@@ -14,6 +14,7 @@ import type { Node as ProsemirrorNode } from '@tiptap/pm/model'
 import JSZip from 'jszip'
 import { buildBlankDocx, parseDocx, saveDocx } from '@genoffice/docx-engine'
 import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
+import { rebaseSavedAttributes } from '../src/renderer/file-actions'
 import { pictureNode } from '../src/renderer/ai/floating-ops'
 import { insertPictureAtSelection } from '../src/renderer/editor/insert-picture'
 import { setStandalonePictureLayout } from '../src/renderer/editor/floating-z-order'
@@ -182,6 +183,31 @@ describe('new image floating position on save', () => {
     expect(block?.imagePosH).toBe('center')
     expect(block?.imagePosV).toBe('bottom')
     expect(block?.imageOffsetXEmu).toBeUndefined()
+  })
+
+  it('rebases a saved inline MCP picture without rebuilding the document', async () => {
+    const altText = 'Fictional chart & scale'
+    const inserted = pictureNode({
+      base64: TINY_PNG_BASE64,
+      mime: 'image/png',
+      naturalWidth: 120,
+      naturalHeight: 80,
+      altText,
+    })
+    if ('error' in inserted) throw new Error(inserted.error)
+    const { editor, parsed } = await openBlank()
+    editor.commands.insertContentAt(editor.state.doc.content.size, inserted.node)
+    const { zip, xml } = await save(editor, parsed)
+    expect(xml).toContain('descr="Fictional chart &amp; scale"')
+    const saved = await parseDocx(await zip.generateAsync({ type: 'uint8array' }), {
+      editableInlinePictures: true,
+    })
+    const savedDoc = editor.schema.nodeFromJSON(blocksToPmDoc(saved.blocks))
+    expect(rebaseSavedAttributes(editor, savedDoc, saved.blocks)).toBe(true)
+    expect(editor.state.doc.lastChild?.firstChild).toMatchObject({
+      type: { name: 'docInlineImage' },
+      attrs: { altText },
+    })
   })
 
   it('keeps page-relative drag offsets of an AI-inserted picture', async () => {

@@ -1645,7 +1645,7 @@ describe('shared Docs runtime', () => {
             receipt: { outcome: 'applied', revisionBefore: revision, persistence: 'pending' },
           })
           expect(result.revision).toBeGreaterThan(revision)
-          expect(editor.state.doc.child(1).type.name).toBe('docProtected')
+          expect(editor.state.doc.child(1).firstChild?.type.name).toBe('docInlineImage')
         } else {
           expect(result).toMatchObject({
             isError: true,

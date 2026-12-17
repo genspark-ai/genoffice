@@ -5272,6 +5272,9 @@ function buildRun(
       const dataUrl = rId ? mediaByRid.get(rId) : undefined
       if (dataUrl) {
         image = { dataUrl, xml: drawingXml }
+        const placement = findChild(drawing, 'wp:inline') ?? findChild(drawing, 'wp:anchor')
+        const altText = attrsOf(findChild(placement ?? {}, 'wp:docPr') ?? {}).descr
+        if (altText !== undefined) image.altText = altText
         const layers = groupPictureLayers(drawing, mediaByRid)
         if (layers) image.layers = layers
         const extentTag = /<wp:extent[^>]*\/?>/.exec(drawingXml)?.[0] ?? ''

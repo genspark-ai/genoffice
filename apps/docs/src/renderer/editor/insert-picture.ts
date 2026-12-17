@@ -8,6 +8,14 @@ export interface NewPicture {
   widthPx: number
   heightPx: number
   label: string
+  altText?: string
+}
+
+export function inlinePictureNode(
+  picture: Pick<NewPicture, 'dataUrl' | 'widthPx' | 'heightPx' | 'label' | 'altText'>,
+  bodyPicture = true,
+) {
+  return { type: 'docInlineImage', attrs: { ...picture, bodyPicture } }
 }
 
 function cellDepthOf($pos: ResolvedPos): number {
@@ -36,16 +44,16 @@ export function insertPictureAtSelection(editor: Editor, picture: NewPicture): b
   const cellDepth = cellDepthOf($from)
   const cellWidth = cellDepth > 0 ? cellContentWidthPx(editor, $from.before(cellDepth)) : 0
   const scale = cellWidth > 0 ? Math.min(1, cellWidth / picture.widthPx) : 1
-  const image = {
-    type: 'docInlineImage',
-    attrs: {
+  const image = inlinePictureNode(
+    {
       dataUrl: picture.dataUrl,
       widthPx: Math.max(1, Math.round(picture.widthPx * scale)),
       heightPx: Math.max(1, Math.round(picture.heightPx * scale)),
-      bodyPicture: cellDepth === -1,
       label: picture.label,
+      altText: picture.altText,
     },
-  }
+    cellDepth === -1,
+  )
   return editor
     .chain()
     .focus()

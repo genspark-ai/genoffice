@@ -573,6 +573,7 @@ export const DocInlineImage = Node.create({
       /** The file model has an original standalone drawing at the paragraph index. */
       standaloneSource: { default: false, rendered: false },
       label: { default: 'Image' },
+      altText: { default: null as string | null, rendered: false },
       replaceBytes: { default: false, rendered: false },
       pictureTransformEdited: { default: false, rendered: false },
       crop: { default: null as PictureInsets | null },
@@ -652,6 +653,7 @@ export const DocInlineImage = Node.create({
       src: String(node.attrs.dataUrl),
     }
     if (node.attrs.bodyPicture) attrs['data-body-picture'] = '1'
+    if (typeof node.attrs.altText === 'string') attrs.alt = node.attrs.altText
     const w = Number(node.attrs.widthPx)
     const h = Number(node.attrs.heightPx)
     const styles: string[] = []
@@ -676,7 +678,7 @@ export const DocInlineImage = Node.create({
         [
           'span',
           { class: 'doc-img-crop-viewport', style: 'position:absolute;inset:0;overflow:hidden' },
-          ['img', { class: 'doc-inline-img', src, style: image }],
+          ['img', { class: 'doc-inline-img', src, style: image, alt: attrs.alt }],
         ],
       ]
     }
@@ -944,6 +946,8 @@ export const DocInlineImage = Node.create({
           } else {
             picture.className = fresh.className
             picture.setAttribute('style', fresh.getAttribute('style') ?? '')
+            if (fresh.hasAttribute('alt')) picture.setAttribute('alt', fresh.getAttribute('alt')!)
+            else picture.removeAttribute('alt')
             if (picture.getAttribute('src') !== fresh.getAttribute('src'))
               picture.setAttribute('src', fresh.getAttribute('src') ?? '')
           }
@@ -4037,6 +4041,7 @@ export const DocProtected = Node.create({
       imageLayoutEditable: { default: false },
       imageRunXml: { default: null, rendered: false },
       imageRunProperties: { default: null, rendered: false },
+      imageAltText: { default: null as string | null, rendered: false },
       imageRunMarks: { default: null, rendered: false },
       imageParagraphAttrs: { default: null, rendered: false },
       /** side wrap with no room for text beside (floating table): band at the offset */

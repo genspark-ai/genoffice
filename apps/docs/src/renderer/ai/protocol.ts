@@ -695,6 +695,20 @@ export function serializeRangeToHtml(
       continue
     }
     const refs: ImageRefs | undefined = image ? undefined : { block: startIndex + i, next: 0 }
+    const standalonePicture =
+      !image &&
+      node.content?.length === 1 &&
+      node.content[0].type === 'docInlineImage' &&
+      node.content[0].attrs?.bodyPicture === true
+    if (standalonePicture) {
+      flushList()
+      // The body editor can place text beside this picture. Keep the
+      // existing restricted-HTML contract for replacing a picture block.
+      parts.push(
+        `<p data-doc-readonly="protected">${inlineToHtml(node.content, inlineSel(i), image, refs)}</p>`,
+      )
+      continue
+    }
     if (node.type === 'docHeading') {
       flushList()
       const level = Math.min(Math.max(Number(node.attrs?.level) || 1, 1), 6)

@@ -273,6 +273,7 @@ export interface Run {
    */
   image?: {
     dataUrl: string
+    altText?: string
     widthPx?: number
     heightPx?: number
     xml: string

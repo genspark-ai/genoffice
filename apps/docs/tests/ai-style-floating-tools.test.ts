@@ -491,12 +491,12 @@ describe('pictureNode', () => {
     const sized = pictureNode({ ...base, width: '2in' })
     expect(sized).toMatchObject({ widthPx: 192, heightPx: 144 })
     if ('error' in sized) throw new Error(sized.error)
-    expect(sized.node.attrs).toMatchObject({
-      blockType: 'image',
-      imageWidthPx: 192,
-      imageHeightPx: 144,
+    expect(sized.node).toMatchObject({
+      type: 'docParagraph',
+      content: [
+        { type: 'docInlineImage', attrs: { widthPx: 192, heightPx: 144, bodyPicture: true } },
+      ],
     })
-    expect(sized.node.attrs!.imageWrap).toBeUndefined()
     expect(pictureNode({ ...base, width: 'wide' })).toHaveProperty('error')
   })
 

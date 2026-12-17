@@ -139,9 +139,16 @@ export function standaloneFloatOf(paragraph: Node): Node | undefined {
     imageParagraphAttrs: paragraph.attrs,
     imageRunXml: a.xml,
     imageRunProperties: a.rawRPr,
+    imageAltText: a.altText,
     imageRunMarks: image.marks.map((mark) => mark.toJSON()),
     genImage: binary
-      ? { mime: binary[1], base64: binary[2], widthPx: a.widthPx, heightPx: a.heightPx }
+      ? {
+          mime: binary[1],
+          base64: binary[2],
+          widthPx: a.widthPx,
+          heightPx: a.heightPx,
+          ...(a.altText ? { altText: a.altText } : {}),
+        }
       : null,
   })
 }
@@ -183,6 +190,7 @@ export function inlineParagraphOf(picture: Node): Node | undefined {
         xml: a.imageRunXml ?? '',
         replaceBytes: !!a.imageReplace,
         rawRPr: a.imageRunProperties,
+        altText: a.imageAltText ?? a.genImage?.altText ?? null,
         rotDeg: a.imageRotDeg,
         flipH: a.imageFlipH,
         flipV: a.imageFlipV,

@@ -1089,6 +1089,7 @@ function blockToPmNode(
             ? {
                 imageRunXml: sourceImage.attrs.xml,
                 imageRunProperties: sourceImage.attrs.rawRPr,
+                imageAltText: sourceImage.attrs.altText,
                 imageRunMarks: sourceImage.marks ?? null,
                 imageParagraphAttrs: imageParagraph?.attrs,
               }
@@ -2367,6 +2368,7 @@ export function runsToInline(runs: Run[], commentEndOffsets?: Record<string, num
           widthPx: run.image.widthPx ?? null,
           heightPx: run.image.heightPx ?? null,
           xml: run.image.xml,
+          ...(run.image.altText !== undefined ? { altText: run.image.altText } : {}),
           ...(run.image.bodyEditable && canPatchPictureLayoutXml(run.image.xml)
             ? { bodyPicture: true }
             : {}),
@@ -4425,6 +4427,7 @@ function newPictureXml(node: PmNode): string {
     docPrId: token,
     widthPx,
     heightPx,
+    altText: typeof node.attrs?.altText === 'string' ? node.attrs.altText : undefined,
     rotDeg: node.attrs?.rotDeg ? Number(node.attrs.rotDeg) : undefined,
     flipH: !!node.attrs?.flipH,
     flipV: !!node.attrs?.flipV,

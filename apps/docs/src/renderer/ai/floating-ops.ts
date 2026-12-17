@@ -16,6 +16,7 @@ import {
   type Watermark,
   type WatermarkSpec,
 } from '@genoffice/docx-engine'
+import { inlinePictureNode } from '../editor/insert-picture'
 import { blockRangePositions } from './doc-utils'
 import { emuToPx, parseEmu, parsePoints } from './lengths'
 import { MAX_FONT_SIZE_PT, MIN_FONT_SIZE_PT } from './ops'
@@ -145,7 +146,7 @@ export interface PictureInput {
   label?: string
 }
 
-/** The protected image block for a new picture: inline, or anchored when `float` is given. */
+/** Build an editable inline picture paragraph or an anchored picture block. */
 export function pictureNode(
   input: PictureInput,
 ): { node: JSONContent; widthPx: number; heightPx: number } | { error: string } {
@@ -172,38 +173,41 @@ export function pictureNode(
   }
   widthPx = Math.max(1, widthPx)
   heightPx = Math.max(1, heightPx)
+  const dataUrl = `data:${input.mime};base64,${input.base64}`
+  const label = input.label ?? 'Picture'
+  if (!input.float) {
+    return {
+      node: {
+        type: 'docParagraph',
+        content: [inlinePictureNode({ dataUrl, widthPx, heightPx, label, altText: input.altText })],
+      },
+      widthPx,
+      heightPx,
+    }
+  }
+  const { anchor, xEmu, yEmu, wrap } = input.float
   const genImage: NewImage = {
     base64: input.base64,
     mime: input.mime,
     widthPx,
     heightPx,
     ...(input.altText ? { altText: input.altText } : {}),
+    wrap: WRAP_TO_IMAGE[wrap],
+    posOffsetEmu: { x: xEmu, y: yEmu, ...(anchor === 'paragraph' ? {} : { relativeTo: anchor }) },
   }
-  const attrs: Record<string, unknown> = {
+  const attrs = {
     docxIndex: null,
     blockType: 'image',
-    label: input.label ?? 'Picture',
-    imageDataUrl: `data:${input.mime};base64,${input.base64}`,
+    label,
+    imageDataUrl: dataUrl,
     imageWidthPx: widthPx,
     imageHeightPx: heightPx,
+    imageWrap: genImage.wrap,
+    imageOffsetXEmu: xEmu,
+    imageOffsetYEmu: yEmu,
+    ...(anchor === 'paragraph' ? {} : { imageRelH: anchor, imageRelV: anchor }),
+    genImage,
   }
-  if (input.float) {
-    const { anchor, xEmu, yEmu, wrap } = input.float
-    genImage.wrap = WRAP_TO_IMAGE[wrap]
-    genImage.posOffsetEmu = {
-      x: xEmu,
-      y: yEmu,
-      ...(anchor === 'paragraph' ? {} : { relativeTo: anchor }),
-    }
-    attrs.imageWrap = genImage.wrap
-    attrs.imageOffsetXEmu = xEmu
-    attrs.imageOffsetYEmu = yEmu
-    if (anchor !== 'paragraph') {
-      attrs.imageRelH = anchor
-      attrs.imageRelV = anchor
-    }
-  }
-  attrs.genImage = genImage
   return { node: { type: 'docProtected', attrs }, widthPx, heightPx }
 }
 
