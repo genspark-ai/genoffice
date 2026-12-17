@@ -18,7 +18,9 @@ import {
   parseDocx,
   saveDocx,
   type CustomNumberingLevel,
+  PAGE_MARK,
   type GeneratedBlock,
+  type HeaderFooter,
   type NewImage,
   type ParaFormat,
   type Run,
@@ -27,7 +29,7 @@ import {
 } from '../../docx-engine/src/index'
 import { intrinsicImageSize } from './images'
 import { OdfConvertError, childElements, loadOdfPackage, odfBody, type OdfPackage } from './odf'
-import { OdfStyles } from './styles'
+import { OdfStyles, type CellBorder, type CellSide } from './styles'
 import {
   Drops,
   firstDescendant,
@@ -92,6 +94,10 @@ export async function convertOdtToDocx(odt: Uint8Array): Promise<OdtToDocxResult
   }
   const drafts: Draft[] = []
   const listFrames: ListFrame[] = []
+  /** top-level lists by xml:id, and the last one of each list style, for
+   *  lists that continue an earlier one */
+  const listsById = new Map<string, ListFrame>()
+  const lastListByStyle = new Map<string, ListFrame>()
   let listCounter = 0
 
   const walkElements = (nodes: XNode[], context: BlockContext): void => {
@@ -178,7 +184,24 @@ export async function convertOdtToDocx(odt: Uint8Array): Promise<OdtToDocxResult
       return created
     }
     const firstStart = firstItemStart(list)
-    let frame: ListFrame = parent && firstStart === null ? parent : freshFrame(firstStart)
+    // a top-level list that continues another (`text:continue-list` names its
+    // xml:id, `text:continue-numbering` the last list of the same style) keeps
+    // counting on that list's definition instead of restarting at 1
+    const continued =
+      parent || firstStart !== null
+        ? undefined
+        : (listsById.get(attr(list, 'text:continue-list') ?? '') ??
+          (attr(list, 'text:continue-numbering') === 'true'
+            ? lastListByStyle.get(attr(list, 'text:style-name') ?? '')
+            : undefined))
+    let frame: ListFrame =
+      continued ?? (parent && firstStart === null ? parent : freshFrame(firstStart))
+    if (!parent) {
+      const id = attr(list, 'xml:id')
+      if (id) listsById.set(id, frame)
+      const style = attr(list, 'text:style-name')
+      if (style) lastListByStyle.set(style, frame)
+    }
     let seenItem = false
     for (const { name, node } of childElements(list)) {
       if (name === 'text:list-item') {
@@ -288,6 +311,13 @@ export async function convertOdtToDocx(odt: Uint8Array): Promise<OdtToDocxResult
       const frame = blockContext.list
       if (base.type === 'heading') block.type = 'heading'
       else block.type = 'listItem'
+      // the List Paragraph style carries Word's contextual spacing; ODF has
+      // none unless the paragraph asks, so its before/after spacing between
+      // list items survives
+      if (block.type === 'listItem') {
+        const props = walkCtx.styles.paraProps(attr(node, 'text:style-name'), ['paragraph'])
+        block.format = { ...block.format, contextualSpacing: props?.contextualSpacing === true }
+      }
       block.list = {
         kind: listLevelKind(walkCtx.styles, frame, blockContext.depth),
         numId: frame.numId,
@@ -334,12 +364,76 @@ export async function convertOdtToDocx(odt: Uint8Array): Promise<OdtToDocxResult
     blocks.push({ kind: 'generated', block: { type: 'paragraph', runs: [] } })
   }
 
-  const parsed = await parseDocx(await buildBlankDocx())
+  // ODF's own defaults for what no style states: single spacing with no gap
+  // between paragraphs (fo:line-height 100%, fo:margin-bottom 0), and the
+  // default paragraph style's face and size; the blank template's Word
+  // defaults (1.15 lines, 6pt after, Calibri 11) are not the source's
+  const baseText = styles.textProps(undefined, ['paragraph'])
+  const parsed = await parseDocx(
+    await buildBlankDocx({
+      spacingDefault: { after: 0, line: 240 },
+      // a document whose default paragraph style keeps no widow/orphan lines
+      // leaves them free (ODF states fo:widows / fo:orphans when it wants them)
+      widowControlDefault: styles.paraProps(undefined, ['paragraph'])?.widowControl ?? false,
+      ...(baseText?.font
+        ? {
+            fontDefault: {
+              name: baseText.font,
+              halfPoints: Math.round((baseText.sizePt ?? 12) * 2),
+            },
+          }
+        : {}),
+    }),
+  )
+  const header = headerFooterPart(pack.stylesRoots, 'style:header', ctx)
+  const footer = headerFooterPart(pack.stylesRoots, 'style:footer', ctx)
   const docx = await saveDocx(parsed, blocks, {
     ...(section ? { section } : {}),
     ...(numbering.length > 0 ? { numbering: { newDefs: numbering } } : {}),
+    ...(header ? { header } : {}),
+    ...(footer ? { footer } : {}),
   })
   return { docx, blocks: blocks.length, dropped: drops.list() }
+}
+
+/**
+ * The running header or footer of the first master page (the page style the
+ * body opens on) as the engine's default part: its paragraphs with their
+ * styles' formatting, page number and count as live fields. Absent, hidden
+ * (`style:display="false"`) or empty: none.
+ */
+function headerFooterPart(
+  stylesRoots: XNode[] | null,
+  partName: 'style:header' | 'style:footer',
+  ctx: WalkContext,
+): HeaderFooter | undefined {
+  let master: XNode | null = null
+  const find = (node: XNode): void => {
+    if (master) return
+    if (nodeName(node) === 'style:master-page') {
+      master = node
+      return
+    }
+    for (const child of nodeChildren(node)) find(child)
+  }
+  for (const root of stylesRoots ?? []) find(root)
+  if (!master) return undefined
+  const part = nodeChildren(master).find((child) => nodeName(child) === partName)
+  if (!part || attr(part, 'style:display') === 'false') return undefined
+  const fieldCtx: WalkContext = { ...ctx, pageFields: true }
+  const paras = nodeChildren(part)
+    .filter((child) => nodeName(child) === 'text:p' || nodeName(child) === 'text:h')
+    .map((paragraph) => ({
+      ...(paraFormat(ctx.styles, attr(paragraph, 'text:style-name')) ?? {}),
+      runs: runsFromParagraph(paragraph, fieldCtx).map((run) => toDocxRun(run, false)),
+    }))
+  const text = paras.map((para) => para.runs.map((run) => run.text).join('')).join('\n')
+  if (text.trim() === '') return undefined
+  return {
+    text,
+    paras,
+    ...(text.includes(PAGE_MARK) ? { pageNumber: true } : {}),
+  }
 }
 
 // -- runs and formatting ----------------------------------------------------
@@ -382,6 +476,7 @@ function paraFormat(styles: OdfStyles, styleName: string | undefined): ParaForma
   if (props.background) out.shadingFill = props.background
   if (props.keepNext) out.keepNext = true
   if (props.keepLines) out.keepLines = true
+  if (props.widowControl !== undefined) out.widowControl = props.widowControl
   return Object.keys(out).length > 0 ? out : undefined
 }
 
@@ -493,6 +588,10 @@ interface GridCell {
   fill: string | null
   /** style:vertical-align of the cell style, in docx's vocabulary */
   vAlign: 'center' | 'bottom' | null
+  /** the cell style's edges (null edge: none); null when the style states none */
+  borders: Record<CellSide, CellBorder | null> | null
+  /** the cell style's padding in twips per edge; null when unstated */
+  padding: Record<CellSide, number> | null
 }
 
 const CELL_GEN_CTX = {
@@ -762,8 +861,13 @@ function makeCell(node: XNode, ctx: WalkContext, built: WeakMap<XNode, CellConte
     contentXml: content.contentXml,
     fill: content.fill,
     vAlign: ctx.styles.cellAlign(attr(node, 'table:style-name')),
+    borders: ctx.styles.cellBorders(attr(node, 'table:style-name')),
+    padding: ctx.styles.cellPadding(attr(node, 'table:style-name')),
   }
 }
+
+/** CT_TcBorders / CT_TcMar child order */
+const CELL_EDGE_ORDER: readonly CellSide[] = ['top', 'left', 'bottom', 'right']
 
 function buildCellContent(node: XNode, ctx: WalkContext): CellContent {
   const blocks: GeneratedBlock[] = []
@@ -898,8 +1002,24 @@ function tableXml(
       const tcPr: string[] = [`<w:tcW w:w="${widthTw}" w:type="dxa"/>`]
       if (cell.colSpan > 1) tcPr.push(`<w:gridSpan w:val="${cell.colSpan}"/>`)
       if (cell.rowSpan > 1) tcPr.push('<w:vMerge w:val="restart"/>')
+      // CT_TcPr order: tcBorders, shd, tcMar, vAlign
+      if (cell.borders) {
+        const edge = (side: CellSide): string => {
+          const border = cell.borders![side]
+          return border
+            ? `<w:${side} w:val="${border.val}" w:sz="${border.sz}" w:space="0" w:color="${border.color}"/>`
+            : `<w:${side} w:val="nil"/>`
+        }
+        tcPr.push(`<w:tcBorders>${CELL_EDGE_ORDER.map(edge).join('')}</w:tcBorders>`)
+      }
       if (cell.fill) tcPr.push(`<w:shd w:val="clear" w:color="auto" w:fill="${cell.fill}"/>`)
-      // vAlign follows shd in CT_TcPr
+      if (cell.padding) {
+        tcPr.push(
+          `<w:tcMar>${CELL_EDGE_ORDER.map(
+            (side) => `<w:${side} w:w="${cell.padding![side]}" w:type="dxa"/>`,
+          ).join('')}</w:tcMar>`,
+        )
+      }
       if (cell.vAlign) tcPr.push(`<w:vAlign w:val="${cell.vAlign}"/>`)
       parts.push(`<w:tc><w:tcPr>${tcPr.join('')}</w:tcPr>${cell.contentXml}</w:tc>`)
     })

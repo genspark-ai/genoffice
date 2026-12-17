@@ -12,6 +12,36 @@ import { emuToPt, emuToTwips, odfColorToHex, odfLengthToEmu } from './units'
 // w:start is a 32-bit decimal number
 const MAX_LIST_START = 0x7fffffff
 
+export type CellSide = 'top' | 'left' | 'bottom' | 'right'
+const CELL_SIDES: readonly CellSide[] = ['top', 'left', 'bottom', 'right']
+
+/** one cell edge in docx terms: w:val, w:sz (eighths of a point), w:color */
+export interface CellBorder {
+  val: 'single' | 'double' | 'dashed' | 'dotted'
+  sz: number
+  color: string
+}
+
+/** `fo:border` ("0.05pt solid #b2b2b2", "none") as a docx edge; null for none */
+export function odfBorder(text: string): CellBorder | null {
+  const parts = text.trim().split(/\s+/)
+  if (parts.length === 0 || parts[0] === 'none' || parts.includes('none')) return null
+  let widthPt = 0.5
+  let val: CellBorder['val'] = 'single'
+  let color = '000000'
+  for (const part of parts) {
+    const width = odfLengthToEmu(part)
+    if (width !== null) widthPt = width / 12_700
+    else if (part === 'double') val = 'double'
+    else if (part === 'dashed') val = 'dashed'
+    else if (part === 'dotted') val = 'dotted'
+    else if (part.startsWith('#')) color = odfColorToHex(part) ?? color
+  }
+  if (widthPt <= 0) return null
+  // w:sz is eighths of a point, 2 (a quarter point) the thinnest Word draws
+  return { val, sz: Math.max(2, Math.min(96, Math.round(widthPt * 8))), color }
+}
+
 export interface OdfTextProps {
   bold?: boolean
   italic?: boolean
@@ -52,6 +82,12 @@ export interface OdfParaProps {
   keepNext?: boolean
   /** `fo:keep-together="always"` — never split the paragraph across pages */
   keepLines?: boolean
+  /** `style:contextual-spacing` (LibreOffice: `loext:contextual-spacing`):
+   *  drop the space between paragraphs of the same style */
+  contextualSpacing?: boolean
+  /** `fo:widows` / `fo:orphans`: at least two lines kept together at a page
+   *  turn (docx widow control); false when the style asks for fewer */
+  widowControl?: boolean
 }
 
 export interface OdfListLevel {
@@ -81,6 +117,8 @@ export class OdfStyles {
   private cellFills = new Map<string, string | null>()
   private tableAligns = new Map<string, 'center' | 'right'>()
   private cellAligns = new Map<string, 'center' | 'bottom' | null>()
+  private cellBorderDefs = new Map<string, Partial<Record<CellSide, CellBorder | null>>>()
+  private cellPaddingDefs = new Map<string, Partial<Record<CellSide, number>>>()
   private defaults: { text?: OdfTextProps; para?: OdfParaProps } = {}
 
   constructor(contentRoots: XNode[] | null, stylesRoots: XNode[] | null) {
@@ -148,6 +186,20 @@ export class OdfStyles {
       const align = vertical === 'middle' ? 'center' : vertical === 'bottom' ? 'bottom' : null
       // an explicit top is recorded too, so it overrides an inherited value
       if (vertical) this.cellAligns.set(name, align)
+      if (properties) {
+        const borders: Partial<Record<CellSide, CellBorder | null>> = {}
+        const padding: Partial<Record<CellSide, number>> = {}
+        for (const side of CELL_SIDES) {
+          const border = attr(properties, `fo:border-${side}`) ?? attr(properties, 'fo:border')
+          if (border !== undefined) borders[side] = odfBorder(border)
+          const pad = odfLengthToEmu(
+            attr(properties, `fo:padding-${side}`) ?? attr(properties, 'fo:padding'),
+          )
+          if (pad !== null && pad >= 0) padding[side] = emuToTwips(pad)
+        }
+        if (Object.keys(borders).length > 0) this.cellBorderDefs.set(name, borders)
+        if (Object.keys(padding).length > 0) this.cellPaddingDefs.set(name, padding)
+      }
       return
     }
     if (family === 'table') {
@@ -192,6 +244,40 @@ export class OdfStyles {
       styleName = this.defs.get(`table-cell:${styleName}`)?.parent
     }
     return null
+  }
+
+  /** a table-cell style's four edges (`null`: none), resolved along its
+   *  parents; null when no style in the chain says anything about borders */
+  cellBorders(styleName: string | undefined): Record<CellSide, CellBorder | null> | null {
+    return this.cellSides(styleName, this.cellBorderDefs, null)
+  }
+
+  /** a table-cell style's padding per edge in twips, resolved along its parents */
+  cellPadding(styleName: string | undefined): Record<CellSide, number> | null {
+    return this.cellSides(styleName, this.cellPaddingDefs, 0)
+  }
+
+  private cellSides<T>(
+    styleName: string | undefined,
+    defs: Map<string, Partial<Record<CellSide, T>>>,
+    unset: T,
+  ): Record<CellSide, T> | null {
+    const out: Partial<Record<CellSide, T>> = {}
+    let said = false
+    const seen = new Set<string>()
+    while (styleName && !seen.has(styleName)) {
+      seen.add(styleName)
+      const own = defs.get(styleName)
+      if (own) {
+        said = true
+        for (const side of CELL_SIDES) if (!(side in out) && side in own) out[side] = own[side]
+      }
+      styleName = this.defs.get(`table-cell:${styleName}`)?.parent
+    }
+    if (!said) return null
+    const sides = {} as Record<CellSide, T>
+    for (const side of CELL_SIDES) sides[side] = side in out ? (out[side] as T) : unset
+    return sides
   }
 
   /** `table:align` of a table style, when the table is not flush with the margins */
@@ -325,6 +411,12 @@ export class OdfStyles {
     else if (a['fo:background-color'] === 'transparent') out.background = undefined
     // ODF spells both as auto/always; "auto" is the default, so it only has to
     // cancel a value an ancestor style set
+    const contextual = a['style:contextual-spacing'] ?? a['loext:contextual-spacing']
+    if (contextual === 'true' || contextual === 'false')
+      out.contextualSpacing = contextual === 'true'
+    const lines = [a['fo:widows'], a['fo:orphans']].filter((v) => v !== undefined).map(Number)
+    if (lines.length > 0 && lines.every(Number.isFinite))
+      out.widowControl = lines.some((n) => n >= 2)
     const keepNext = a['fo:keep-with-next']
     if (keepNext !== undefined) out.keepNext = keepNext === 'always'
     const keepTogether = a['fo:keep-together']

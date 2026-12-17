@@ -170,27 +170,41 @@ export const WORD_THEME_COLORS: Readonly<ThemeColors> = {
 
 export const WORD_THEME_FONTS: Readonly<ThemeFonts> = { major: 'Aptos Display', minor: 'Aptos' }
 
-const stylesXml = (eastAsiaFont?: string, lang?: string, wordDefaults = false): string =>
-  XML_DECL +
-  '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
-  '<w:docDefaults><w:rPrDefault><w:rPr>' +
-  `<w:rFonts w:ascii="Calibri"${eastAsiaFont ? ` w:eastAsia="${eastAsiaFont}"` : ''} w:hAnsi="Calibri"/><w:sz w:val="22"/><w:szCs w:val="22"/>` +
-  (lang ? `<w:lang w:val="${lang}"/>` : '') +
-  '</w:rPr></w:rPrDefault>' +
-  '<w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>' +
-  '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>' +
-  (wordDefaults ? TABLE_NORMAL_XML : '') +
-  headingStyle(1, 32) +
-  headingStyle(2, 28) +
-  headingStyle(3, 26) +
-  headingStyle(4, 24) +
-  headingStyle(5, 22) +
-  headingStyle(6, 22) +
-  QUICK_STYLES_XML +
-  '<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/>' +
-  '<w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style>' +
-  Array.from({ length: 9 }, (_, i) => tocStyle(i + 1)).join('') +
-  '</w:styles>'
+const escapeAttr = (value: string): string =>
+  value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
+
+const stylesXml = (
+  eastAsiaFont?: string,
+  lang?: string,
+  wordDefaults = false,
+  defaults: Pick<BlankDocxOptions, 'spacingDefault' | 'fontDefault' | 'widowControlDefault'> = {},
+): string => {
+  const font = defaults.fontDefault?.name ? escapeAttr(defaults.fontDefault.name) : 'Calibri'
+  const halfPoints = defaults.fontDefault?.halfPoints ?? 22
+  const spacing = defaults.spacingDefault ?? { after: 120, line: 276 }
+  return (
+    XML_DECL +
+    '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+    '<w:docDefaults><w:rPrDefault><w:rPr>' +
+    `<w:rFonts w:ascii="${font}"${eastAsiaFont ? ` w:eastAsia="${eastAsiaFont}"` : ''} w:hAnsi="${font}"/><w:sz w:val="${halfPoints}"/><w:szCs w:val="${halfPoints}"/>` +
+    (lang ? `<w:lang w:val="${lang}"/>` : '') +
+    '</w:rPr></w:rPrDefault>' +
+    `<w:pPrDefault><w:pPr>${defaults.widowControlDefault === undefined ? '' : `<w:widowControl w:val="${defaults.widowControlDefault ? 1 : 0}"/>`}<w:spacing w:after="${spacing.after}" w:line="${spacing.line}" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>` +
+    '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>' +
+    (wordDefaults ? TABLE_NORMAL_XML : '') +
+    headingStyle(1, 32) +
+    headingStyle(2, 28) +
+    headingStyle(3, 26) +
+    headingStyle(4, 24) +
+    headingStyle(5, 22) +
+    headingStyle(6, 22) +
+    QUICK_STYLES_XML +
+    '<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/>' +
+    '<w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style>' +
+    Array.from({ length: 9 }, (_, i) => tocStyle(i + 1)).join('') +
+    '</w:styles>'
+  )
+}
 
 /** name -> style id and kind for every style the blank template defines: a
     legacy document's built-in style of the same name maps onto it instead of
@@ -715,6 +729,18 @@ export interface BlankDocxOptions {
   appVersion?: string
   /** docProps/app.xml Template; defaults to Word's "Normal.dotm". */
   template?: string
+  /** docDefaults paragraph spacing (twips; w:line in 240ths): a converter whose
+   *  source format defines its own defaults (ODF: single spacing, no gap) passes
+   *  them so unstyled paragraphs keep the source's spacing; defaults to
+   *  after 120, line 276 */
+  spacingDefault?: { after: number; line: number }
+  /** docDefaults run font and size (half-points); defaults to Calibri 11 */
+  fontDefault?: { name: string; halfPoints: number }
+  /** docDefaults w:widowControl, written when set: a source format whose
+   *  paragraphs keep no widow/orphan lines unless asked (ODF without
+   *  fo:widows / fo:orphans) passes false, since Docs treats an unstated
+   *  value as Word's on */
+  widowControlDefault?: boolean
   /** start like a document Word creates: the current compatibility mode
    *  (settings.xml), the Normal Table style and the current Office theme. Converters that write their own
    *  settings part, or keep an older mode, leave it off; defaults to false. */
@@ -767,7 +793,10 @@ export async function buildBlankDocx(options?: BlankDocxOptions): Promise<Uint8A
   )
 
   const wordDefaults = options?.wordDefaults === true
-  zip.file('word/styles.xml', stylesXml(options?.eastAsiaFont, options?.lang, wordDefaults))
+  zip.file(
+    'word/styles.xml',
+    stylesXml(options?.eastAsiaFont, options?.lang, wordDefaults, options),
+  )
   zip.file('word/numbering.xml', NUMBERING_XML)
   if (wordDefaults) {
     zip.file('word/settings.xml', SETTINGS_XML)
