@@ -24,7 +24,9 @@ test('picture context menu lists only Word picture items', async () => {
       undefined,
       { timeout: 30_000 },
     )
-    const img = page.locator('.doc-page[contenteditable="true"] img').first()
+    const img = page
+      .locator('.doc-page[contenteditable="true"] :is(img.doc-inline-img, img.doc-protected-img)')
+      .first()
     await img.scrollIntoViewIfNeeded()
     await expect(img).toBeVisible()
     const box = (await img.boundingBox())!

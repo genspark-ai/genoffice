@@ -272,11 +272,13 @@ test('native Electron production CSP permits data/blob media and embeds images w
       url: dataUrl,
       label: 'CSP regression PNG',
     })
-    await expect(page.locator('.ProseMirror img').first()).toBeVisible()
+    await expect(
+      page.locator('.ProseMirror :is(img.doc-inline-img, img.doc-protected-img)').first(),
+    ).toBeVisible()
     await expect
       .poll(() =>
         page
-          .locator('.ProseMirror img')
+          .locator('.ProseMirror :is(img.doc-inline-img, img.doc-protected-img)')
           .first()
           .evaluate((img) => (img as HTMLImageElement).naturalWidth),
       )
@@ -296,11 +298,13 @@ test('native Electron production CSP permits data/blob media and embeds images w
       (path) => (window as unknown as NativeWindow).__aidocs.openPath(path),
       native.document,
     )
-    await expect(page.locator('.ProseMirror img').first()).toBeVisible()
+    await expect(
+      page.locator('.ProseMirror :is(img.doc-inline-img, img.doc-protected-img)').first(),
+    ).toBeVisible()
     await expect
       .poll(() =>
         page
-          .locator('.ProseMirror img')
+          .locator('.ProseMirror :is(img.doc-inline-img, img.doc-protected-img)')
           .first()
           .evaluate((img) => (img as HTMLImageElement).naturalWidth),
       )
