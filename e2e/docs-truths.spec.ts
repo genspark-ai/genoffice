@@ -122,7 +122,9 @@ function blockAt(dbg: PageDebug, docxIndex: number): DebugBlock {
 function pageOfBlock(dbg: PageDebug, docxIndex: number): number {
   const b = blockAt(dbg, docxIndex)
   const slices = dbg.slices as Array<{ start: number; end: number }>
-  const i = slices.findIndex((s) => b.top >= s.start - 0.5 && b.top < s.end)
+  // the same half-pixel slack at both edges: a block a fraction of a pixel above
+  // a page start (layout-unit rounding of the gap before it) opens that page
+  const i = slices.findIndex((s) => b.top >= s.start - 0.5 && b.top < s.end - 0.5)
   if (i < 0) throw new Error(`block ${docxIndex} at ${b.top} lies on no page`)
   return i + 1
 }

@@ -183,7 +183,7 @@ describe('installed Latin OS/2 win metrics', () => {
     setFontMetricsPlatform('Win32')
     setFontMetricsProvider((f) => Promise.resolve(f === 'book antiqua' ? bookAntiqua : null))
     await prefetchFaces(['Book Antiqua'])
-    expect(lineHeightFactor('Book Antiqua')).toBe(1.2427)
+    expect(lineHeightFactor('Book Antiqua')).toBe(2545 / 2048)
   })
 
   it('keeps hhea metrics on non-Windows platforms and uses win metrics on Windows', async () => {
@@ -191,15 +191,15 @@ describe('installed Latin OS/2 win metrics', () => {
 
     setFontMetricsPlatform('MacIntel')
     await prefetchFaces(['Book Antiqua'])
-    expect(lineHeightFactor('Book Antiqua')).toBe(1.2056)
+    expect(lineHeightFactor('Book Antiqua')).toBe(2469 / 2048)
 
     setFontMetricsPlatform('Linux x86_64')
     await prefetchFaces(['Book Antiqua'])
-    expect(lineHeightFactor('Book Antiqua')).toBe(1.2056)
+    expect(lineHeightFactor('Book Antiqua')).toBe(2469 / 2048)
 
     setFontMetricsPlatform('Win32')
     await prefetchFaces(['Book Antiqua'])
-    expect(lineHeightFactor('Book Antiqua')).toBe(1.2427)
+    expect(lineHeightFactor('Book Antiqua')).toBe(2545 / 2048)
   })
 
   it('keeps hhea metrics on Windows when USE_TYPO_METRICS is set', async () => {
@@ -208,7 +208,7 @@ describe('installed Latin OS/2 win metrics', () => {
       Promise.resolve(f === 'book antiqua' ? { ...bookAntiqua, useTypoMetrics: true } : null),
     )
     await prefetchFaces(['Book Antiqua'])
-    expect(lineHeightFactor('Book Antiqua')).toBe(1.2056)
+    expect(lineHeightFactor('Book Antiqua')).toBe(2469 / 2048)
   })
 
   it('keeps hhea metrics on Windows when hhea already equals or exceeds win', async () => {
@@ -230,6 +230,7 @@ describe('installed Latin OS/2 win metrics', () => {
     }
     setFontMetricsProvider((f) => Promise.resolve(f === 'times new roman' ? tnr : null))
     await prefetchFaces(['Times New Roman'])
-    expect(lineHeightFactor('Times New Roman')).toBe(1.1499)
+    // the exact total, not 1.1499: a cut factor lays a 12pt double line half a Blink unit short
+    expect(lineHeightFactor('Times New Roman')).toBe(2355 / 2048)
   })
 })
