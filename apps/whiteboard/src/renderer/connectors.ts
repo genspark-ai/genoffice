@@ -362,38 +362,98 @@ function detoured(
 
 const LOOP = 24
 
-// A line from an object back to itself: out of its right side, round its top right corner,
-// and down into its top.
-function loopAround(shape: Shape): Point[] {
-  const box = extent(shape)
-  const right = box.x + box.width
-  const out = { x: right + GAP, y: box.y + box.height * 0.3 }
-  const back = { x: box.x + box.width * 0.7, y: box.y - GAP }
-  return [
-    out,
-    { x: right + LOOP, y: out.y },
-    { x: right + LOOP, y: box.y - LOOP },
-    { x: back.x, y: box.y - LOOP },
-    back,
-  ]
+type Side = 'top' | 'right' | 'bottom' | 'left'
+
+// The side of its box a port lies on, as a line leaving it goes out of it.
+function portSide(at: Port): Side {
+  if (portAcross(at)) return at.x < 0.5 ? 'left' : 'right'
+  return at.y < 0.5 ? 'top' : 'bottom'
 }
 
-// Whether world points are a loop as `loopAround` draws it round some box. Such a loop is the
-// board's own and is drawn again round its object as that moves or changes size; once one of
-// its corners is moved it no longer matches, and its corners are the user's bends.
-function isLoop(points: readonly Point[]): boolean {
-  if (points.length !== 5) return false
-  const [out, a, b, c, back] = points
-  const outside = out.x - GAP + LOOP
-  const above = back.y + GAP - LOOP
+const across = (side: Side) => side === 'left' || side === 'right'
+
+/**
+ * A line from an object back to itself. Each end leaves its side straight out, from its port
+ * or, without one, the start out of the right side and the end into the top, and the line goes
+ * round the box the shorter way, `LOOP` clear of it: out of the right, round the top right
+ * corner and down into the top when neither end has a port.
+ */
+function loopAround(shape: Shape, ports: { from?: Port; to?: Port } = {}): Point[] {
+  const box = extent(shape)
+  const left = box.x - LOOP
+  const top = box.y - LOOP
+  const right = box.x + box.width + LOOP
+  const bottom = box.y + box.height + LOOP
+  const exit = (port: Port | undefined, fallback: { point: Point; side: Side }) =>
+    port ? { point: portExit(shape, port), side: portSide(port) } : fallback
+  const start = exit(ports.from, {
+    point: { x: box.x + box.width + GAP, y: box.y + box.height * 0.3 },
+    side: 'right',
+  })
+  const end = exit(ports.to, {
+    point: { x: box.x + box.width * 0.7, y: box.y - GAP },
+    side: 'top',
+  })
+  // straight out of the side, as far as the box set `LOOP` round it
+  const out = ({ point, side }: { point: Point; side: Side }): Point =>
+    side === 'left'
+      ? { x: left, y: point.y }
+      : side === 'right'
+        ? { x: right, y: point.y }
+        : side === 'top'
+          ? { x: point.x, y: top }
+          : { x: point.x, y: bottom }
+  const a = out(start)
+  const b = out(end)
+  // the way round, measured clockwise from the top left corner
+  const wide = right - left
+  const tall = bottom - top
+  const round = 2 * (wide + tall)
+  const along = (point: Point, side: Side) =>
+    side === 'top'
+      ? point.x - left
+      : side === 'right'
+        ? wide + point.y - top
+        : side === 'bottom'
+          ? wide + tall + right - point.x
+          : 2 * wide + tall + bottom - point.y
+  const corners: [number, Point][] = [
+    [0, { x: left, y: top }],
+    [wide, { x: right, y: top }],
+    [wide + tall, { x: right, y: bottom }],
+    [2 * wide + tall, { x: left, y: bottom }],
+  ]
+  const from = along(a, start.side)
+  const clockwise = (((along(b, end.side) - from) % round) + round) % round
+  const turn = clockwise <= round / 2 ? 1 : -1
+  const span = turn > 0 ? clockwise : round - clockwise
+  const passed = corners
+    .map(([at, corner]) => {
+      const ahead = ((((at - from) * turn) % round) + round) % round
+      return { ahead, corner }
+    })
+    .filter(({ ahead }) => ahead > 1e-6 && ahead < span - 1e-6)
+    .sort((p, q) => p.ahead - q.ahead)
+    .map(({ corner }) => corner)
+  return [start.point, a, ...passed, b, end.point]
+}
+
+// Whether world points are a loop as `loopAround` draws it round some box, with these ports:
+// every run square, the first leaving across or along as the start's side does and the last
+// coming in as the end's does. Such a loop is the board's own and is drawn again round its
+// object as that moves or changes size; once one of its corners is moved it no longer
+// matches, and its corners are the user's bends.
+function isLoop(points: readonly Point[], ports: { from?: Port; to?: Port }): boolean {
+  if (points.length < 4 || points.length > 8) return false
   const near = (p: number, q: number) => Math.abs(p - q) < 0.5
+  for (let i = 0; i + 1 < points.length; i++)
+    if (!near(points[i].x, points[i + 1].x) && !near(points[i].y, points[i + 1].y)) return false
+  const level = (p: Point, q: Point) => near(p.y, q.y) && !near(p.x, q.x)
+  const startAcross = ports.from ? across(portSide(ports.from)) : true
+  const endAcross = ports.to ? across(portSide(ports.to)) : false
+  const n = points.length
   return (
-    near(a.x, outside) &&
-    near(a.y, out.y) &&
-    near(b.x, outside) &&
-    near(b.y, above) &&
-    near(c.x, back.x) &&
-    near(c.y, above)
+    level(points[0], points[1]) === startAcross && level(points[n - 2], points[n - 1]) === endAcross
   )
 }
 
@@ -419,11 +479,14 @@ export function routePoints(
     return arrow.route === 'curved' ? rounded(beside) : beside
   }
   const ports = { from: arrow.fromAt, to: arrow.toAt }
+  // a line from an object back to itself goes round it whatever its route: an elbow between
+  // one middle and itself has no way to go, and a curve rounds the loop's corners
+  if (from && from === to && arrow.route === 'elbow') return loopAround(from, ports)
+  if (from && from === to && arrow.route === 'curved') return rounded(loopAround(from, ports))
   if (arrow.route === 'elbow') return elbow(start, end, from, to, arrow.axis, ports)
   if (arrow.route === 'curved') return curve(elbow(start, end, from, to, arrow.axis, ports))
   const bends = world.slice(1, -1)
-  if (from && from === to && !arrow.fromAt && !arrow.toAt && (!bends.length || isLoop(world)))
-    return loopAround(from)
+  if (from && from === to && (!bends.length || isLoop(world, ports))) return loopAround(from, ports)
   // each end leaves toward its nearest bend, or the other end
   const first = bends[0] ?? (to ? centerOf(to) : end)
   const last = bends[bends.length - 1] ?? (from ? centerOf(from) : start)
