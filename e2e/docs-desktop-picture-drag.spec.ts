@@ -9,7 +9,12 @@ for (const pictureNumber of [2, 1]) {
     const file = test.info().outputPath('pictures.docx')
     await writeFile(file, await buildLaterPagePicturesDocx())
     const videoDir = `desktop-picture-drag-${pictureNumber}`
-    const launched = await launchShell({ openFile: file, onboardingSeen: true, videoDir })
+    const launched = await launchShell({
+      openFile: file,
+      onboardingSeen: true,
+      recordVideo: false,
+      videoDir,
+    })
     try {
       const page = await waitForPageWithUrl(launched.app, '://docs/')
       const viewport = page.locator('[data-model-viewport]')

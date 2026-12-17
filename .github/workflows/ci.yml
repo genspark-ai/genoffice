@@ -420,4 +420,4 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Windows desktop picture drag regressions
-        run: npm run test:e2e -- e2e/docs-desktop-picture-drag.spec.ts --reporter=list
+        run: npm run test:e2e -- e2e/docs-desktop-picture-drag.spec.ts
