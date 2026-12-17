@@ -12,7 +12,9 @@ import { copyFile, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { writeFile } from 'node:fs/promises'
 import JSZip from 'jszip'
+import { textPdf } from './pdf-fixture'
 
 const ROOT = resolve(__dirname, '..')
 const SHELL = join(ROOT, 'apps/desktop')
@@ -125,6 +127,21 @@ test('a document opened from the OS saves back into its file', async () => {
   ])
   await expect(reopened.locator('.ProseMirror')).toContainText('Desktop Forty characters')
   await again.close()
+})
+
+test('a PDF from the OS opens in the PDF editor inside Word', async () => {
+  const path = join(dir, 'Statement.pdf')
+  await writeFile(path, textPdf(['A statement opened from the desktop']))
+  const app = await launch([path])
+  const word = await windowFor(app, 'docs')
+  const frame = word.frameLocator('iframe.pdf-view-frame')
+  await expect(frame.locator('.textLayer').first()).toContainText(
+    'A statement opened from the desktop',
+    { timeout: 60_000 },
+  )
+  await expect(word).toHaveTitle('Statement.pdf')
+  await expect(frame.getByRole('button', { name: 'Edit in Word' })).toBeVisible()
+  await app.close()
 })
 
 test('Save As writes where the save dialog says, and later saves go there', async () => {
