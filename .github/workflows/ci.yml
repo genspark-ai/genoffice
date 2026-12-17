@@ -437,3 +437,6 @@ jobs:
 
       - name: Windows desktop table of contents regressions
         run: npm run test:e2e -- e2e/docs-toc-leaders.spec.ts
+
+      - name: Windows opened document functionality
+        run: npm run test:e2e -- e2e/docs-opened-document-functionality.spec.ts e2e/docs-document-keyboard-boundary.spec.ts

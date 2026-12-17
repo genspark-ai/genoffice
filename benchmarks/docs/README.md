@@ -67,7 +67,20 @@ npm run test:sdk:electron
   each test before performing the action.
 - Test each affected editing action on the opening page and after scrolling.
   Assert the target object, destination, viewport and saved document where
-  the action changes them.
+  the action changes them. The opened-document suite runs in desktop CI on
+  Windows and Linux and exercises multi-page navigation, typing at the
+  document end, search during opening and picture wrapping. Run the same
+  suite on macOS for changes to document presentation:
+
+  ```sh
+  npm run test:e2e -- e2e/docs-opened-document-functionality.spec.ts
+  ```
+
+- Use the authoritative document for text, selection and mutations, and a
+  published layout for page and viewport queries. Exercise the transition
+  from staged opening to complete content and any transition between
+  editing presentations. Confirm that navigation works when the destination
+  page is off screen and that the next edit reaches the intended position.
 - For each defect found in a real document, reproduce the interaction with a
   fictional fixture and add it to the existing end-to-end suites. Run the
   case against the affected revision to verify that it detects the defect.

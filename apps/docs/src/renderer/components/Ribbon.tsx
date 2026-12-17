@@ -2936,14 +2936,7 @@ function RibbonInner({
                         value: opt.value ?? '',
                         label: t(opt.labelKey),
                       }))}
-                      onPick={(v) => {
-                        if (!canEdit) return
-                        editor
-                          .chain()
-                          .focus()
-                          .updateAttributes('docProtected', { imageWrap: v || null })
-                          .run()
-                      }}
+                      onPick={(v) => canEdit && setFloatingWrap(editor, v || null)}
                     />
                   </div>
                   <div className="table-tool-row">

@@ -32,7 +32,7 @@ import { hasActiveDocumentDraft } from './runtime/draft-landing'
 import type { CSSProperties, MouseEvent as ReactMouseEvent, SetStateAction } from 'react'
 import { flushSync } from 'react-dom'
 import { EditorContent, useEditor } from '@tiptap/react'
-import type { Editor } from '@tiptap/core'
+import type { Editor, EditorEvents } from '@tiptap/core'
 import type { EditorView } from '@tiptap/pm/view'
 import { handleDocsControl, type ControlRequest } from './control'
 import { DOMParser as PmDOMParser, Slice as PmSlice } from '@tiptap/pm/model'
@@ -91,6 +91,7 @@ import {
   type CapturedOutputBody,
   startModelViewport,
   type ModelViewportOptions,
+  type ViewportAnchor,
 } from './editor/model-viewport-session'
 import type { ModelPageSettings } from './pagination-model-layout'
 import { markdownPasteHtml } from './editor/markdown-paste'
@@ -637,7 +638,11 @@ import { runHeadlessDocumentExport } from './headless-export'
 import { installMcpBridge } from './mcp-bridge'
 import { createDocsRuntime, type RuntimeDocument } from './runtime/docs-runtime'
 import { createDocsCommandRouter } from './runtime/command-router'
-import { invalidateImagePageLayout, publishImagePageLayout } from './runtime/image-page-layout'
+import {
+  invalidateImagePageLayout,
+  publishImagePageLayout,
+  renderedImageBounds,
+} from './runtime/image-page-layout'
 import { createDocsInspection } from './sdk/inspection'
 import { createDocsAnnotations } from './sdk/annotations'
 import type { DocsDocumentCommands } from '../shared/document-host'
@@ -1738,17 +1743,23 @@ export function App({
     scrollTop: number
     focus: boolean
     reveal: boolean
+    page?: number
+    anchor?: ViewportAnchor
     selection: EditorState['selection']
   } | null>(null)
   const deferredNativeScroll = useRef<{
     owner: AuthoredDocument
-    destination: { kind: 'selection' } | { kind: 'offset'; top: number }
+    destination:
+      | { kind: 'selection' }
+      | { kind: 'anchor'; anchor: ViewportAnchor }
+      | { kind: 'page'; index: number }
+      | { kind: 'offset'; top: number }
     selection: EditorState['selection']
   } | null>(null)
   const pendingNative = useRef<(() => void) | undefined>(undefined)
   useEffect(() => () => pendingNative.current?.(), [openedOwner])
   const showNativeBody = useCallback(
-    (reveal?: EditorState['selection']) => {
+    (target?: { selection: EditorState['selection'] } | { page: number }) => {
       const body = modelOwner
       const host = modelHost.current
       if (
@@ -1764,7 +1775,7 @@ export function App({
           const afterInput = () => {
             if (sourceCompositionKey.getState(body.read().state)) return
             pendingNative.current?.()
-            queueMicrotask(() => showNativeBody(reveal))
+            queueMicrotask(() => showNativeBody(target))
           }
           body.editor.on('transaction', afterInput)
           pendingNative.current = () => {
@@ -1778,6 +1789,9 @@ export function App({
       const holder = document.createElement('div')
       const scrollTop = scrollContainerRef.current?.scrollTop ?? 0
       const focus = host.contains(document.activeElement)
+      const anchor = target ? undefined : modelSession.current?.handoffAnchor()
+      const reveal = target && 'selection' in target ? target.selection : undefined
+      const page = target && 'page' in target ? target.page : undefined
       host.append(holder)
       try {
         body.editor.mountNative(holder)
@@ -1790,6 +1804,8 @@ export function App({
         holder,
         scrollTop,
         focus,
+        anchor,
+        page,
         reveal: !!reveal && reveal.$head.doc === selection.$head.doc && reveal.eq(selection),
         selection,
       }
@@ -1810,12 +1826,21 @@ export function App({
     const scroll = scrollContainerRef.current
     if (scroll && openedOwner?.editor.state.selection.eq(handoff.selection)) {
       if (!handoff.reveal) scroll.scrollTop = handoff.scrollTop
-      if (handoff.reveal || Math.abs(scroll.scrollTop - handoff.scrollTop) > 1)
+      if (
+        handoff.anchor ||
+        handoff.page !== undefined ||
+        handoff.reveal ||
+        Math.abs(scroll.scrollTop - handoff.scrollTop) > 1
+      )
         deferredNativeScroll.current = {
           owner: openedOwner,
           destination: handoff.reveal
             ? { kind: 'selection' }
-            : { kind: 'offset', top: handoff.scrollTop },
+            : handoff.page !== undefined
+              ? { kind: 'page', index: handoff.page }
+              : handoff.anchor
+                ? { kind: 'anchor', anchor: handoff.anchor }
+                : { kind: 'offset', top: handoff.scrollTop },
           selection: handoff.selection,
         }
     }
@@ -1840,7 +1865,36 @@ export function App({
       const pane = scroll.getBoundingClientRect()
       if (caret.top < pane.top || caret.bottom > pane.bottom)
         scroll.scrollTop += (caret.top + caret.bottom - pane.top - pane.bottom) / 2
-      if (pageLayoutRef.current && !pageLayoutRef.current.pageStarts) {
+      if (pageLayoutRef.current) {
+        discard()
+        return
+      }
+    } else if (pending.destination.kind === 'anchor') {
+      const { anchor } = pending.destination
+      const bounds = renderedImageBounds(openedOwner.editor.view.nodeDOM(anchor.position))
+      if (bounds)
+        scroll.scrollTop += bounds.top - scroll.getBoundingClientRect().top - anchor.screenOffset
+      // Native pagination can refine float placements over several passes.
+      // Explicit input or a selection change supersedes the anchored scroll.
+    } else if (pending.destination.kind === 'page') {
+      const wrap = openedOwner.editor.view.dom.closest<HTMLElement>('.page-wrap')
+      const layout = pageLayoutRef.current
+      if (wrap && layout) {
+        const factor = wrap.getBoundingClientRect().width / wrap.offsetWidth
+        const frames = pageFramesFromGaps(wrap, factor, undefined, layout.cuts)
+        const page = frames[Math.min(pending.destination.index, frames.length - 1)]
+        if (page) {
+          scroll.scrollTop +=
+            wrap.getBoundingClientRect().top +
+            page.top * factor -
+            scroll.getBoundingClientRect().top +
+            8
+          const lead = layout.pageStarts?.positions[pending.destination.index]
+          if (lead != null) {
+            const { state, view } = openedOwner.editor
+            view.dispatch(state.tr.setSelection(TextSelection.near(state.doc.resolve(lead), 1)))
+          }
+        }
         discard()
         return
       }
@@ -1857,6 +1911,22 @@ export function App({
       if (current.$head.doc === pending.selection.$head.doc) pending.selection = current
       else discard()
     }
+    const trackAnchor = ({ transaction, appendedTransactions }: EditorEvents['transaction']) => {
+      if (deferredNativeScroll.current !== pending || pending.destination.kind !== 'anchor') return
+      const { anchor } = pending.destination
+      const { state } = openedOwner.editor
+      let position = anchor.position
+      for (const tr of [transaction, ...(appendedTransactions ?? [])]) {
+        position = tr.mapping.map(position, 1)
+      }
+      const node = anchor.document.nodeAt(anchor.position)
+      if (!node || !state.doc.nodeAt(position)?.eq(node) || state.selection.from !== position) {
+        discard()
+        return
+      }
+      pending.selection = state.selection
+      pending.destination.anchor = { ...anchor, position, document: state.doc }
+    }
     const interrupt = (event: Event) => {
       if (
         pending.destination.kind === 'selection' &&
@@ -1868,10 +1938,13 @@ export function App({
     }
     if (pending.destination.kind === 'selection')
       openedOwner.editor.on('selectionUpdate', trackCaret)
+    else if (pending.destination.kind === 'anchor')
+      openedOwner.editor.on('transaction', trackAnchor)
     const events = ['wheel', 'pointerdown', 'touchstart', 'keydown'] as const
     for (const event of events) scroll.addEventListener(event, interrupt, { passive: true })
     return () => {
       openedOwner.editor.off('selectionUpdate', trackCaret)
+      openedOwner.editor.off('transaction', trackAnchor)
       for (const event of events) scroll.removeEventListener(event, interrupt)
     }
   }, [openedOwner, modelOwner, layoutRev])
@@ -4763,7 +4836,8 @@ export function App({
     const locate = () => {
       if (!frames.length) return
       const scale = host.getBoundingClientRect().width / host.offsetWidth || 1
-      const y = (scroller.getBoundingClientRect().top - host.getBoundingClientRect().top) / scale
+      const pane = scroller.getBoundingClientRect()
+      const y = ((pane.top + pane.bottom) / 2 - host.getBoundingClientRect().top) / scale
       let first = 0
       let end = frames.length
       while (first < end) {
@@ -10132,6 +10206,10 @@ export function App({
                 focusReplaceNonce={findFocusReplace}
                 focusGoToNonce={findFocusGoTo}
                 layout={() => pageLayoutRef.current}
+                modelPages={
+                  modelOwner ? () => modelSession.current?.pageOverview() ?? null : undefined
+                }
+                currentPage={pageInfo.current}
               />
             )}
             {doc && showNav && (
@@ -10142,6 +10220,7 @@ export function App({
                 pageInfo={pageInfo}
                 onClose={closeNav}
                 cuts={cutsNow}
+                modelPages={modelOwner ? (modelSession.current?.pageOverview() ?? null) : undefined}
               />
             )}
             {doc && (

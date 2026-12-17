@@ -10,8 +10,40 @@ export interface DocumentPresentation {
   hitTest?(point: { left: number; top: number }): ReturnType<EditorView['posAtCoords']>
   scrollTo?(from: number, to: number): void
   select?(selection: Selection, centerCaret: boolean): void
-  revealSelection?(selection: Selection, focus: boolean): void
+  revealSelection?(selection: Selection, focus: boolean, align?: ScrollLogicalPosition): void
   focus(): void
+}
+
+/** Navigate in document coordinates, across paper and presentation boundaries. */
+export function revealDocumentSelection(
+  editor: Editor,
+  selection: Selection,
+  { focus = false, align = 'center' }: { focus?: boolean; align?: ScrollLogicalPosition } = {},
+) {
+  const { state, view } = editor
+  if (selection.$from.doc !== state.doc) return
+  const body = mountedDocumentPresentation(editor)
+  if (body?.revealSelection) {
+    body.revealSelection(selection, focus, align)
+    return
+  }
+  view.dispatch(state.tr.setSelection(selection))
+  const { node } = view.domAtPos(selection.from)
+  const element = node instanceof Element ? node : node.parentElement
+  element?.scrollIntoView({ block: align })
+  if (focus) view.focus()
+}
+
+/** The page overview reads one completed layout of the full source document. */
+export interface DocumentPageOverview {
+  readonly pages: readonly { width: number; height: number }[]
+  preview(
+    index: number,
+    target: HTMLElement,
+    signal: AbortSignal,
+  ): Promise<(() => void) | undefined>
+  containing(positions: readonly number[], signal: AbortSignal): Promise<Set<number>>
+  reveal(index: number, focus: boolean): void
 }
 
 const bodies = new WeakMap<Editor, DocumentPresentation>()

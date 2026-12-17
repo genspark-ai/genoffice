@@ -3,6 +3,7 @@ import { PAGE_TURN_SEL } from '../editor/pagination-gaps'
 import { pagePaperEdges, pageReaderShadow, type PageCut } from '../pagination-cuts'
 import type { Editor } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
+import type { DocumentPageOverview } from '../editor/document-presentation'
 import { useI18n } from '../i18n/locale'
 
 /** page paper edges in unzoomed canvas px, measured from the live page gaps */
@@ -123,13 +124,15 @@ export function pageIndexAtY(pages: ThumbPage[], y: number): number {
 
 function Thumb({
   snap,
+  modelPages,
   index,
   scale,
   active,
   hit,
   onPick,
 }: {
-  snap: ThumbSnapshot
+  snap?: ThumbSnapshot
+  modelPages?: DocumentPageOverview
   index: number
   scale: number
   active: boolean
@@ -140,7 +143,8 @@ function Thumb({
   const hostRef = useRef<HTMLButtonElement>(null)
   const pageRef = useRef<HTMLDivElement>(null)
   const [visible, setVisible] = useState(false)
-  const page = snap.pages[index]
+  const page = modelPages?.pages[index] ?? snap!.pages[index]
+  const pageWidth = modelPages?.pages[index].width ?? snap!.pageW
 
   useEffect(() => {
     const host = hostRef.current
@@ -156,7 +160,28 @@ function Thumb({
   useLayoutEffect(() => {
     const root = pageRef.current
     if (!root || !visible) return
+    if (modelPages) {
+      const controller = new AbortController()
+      const painted = modelPages.preview(index, root, controller.signal)
+      // A publication can expire while its preview reads the page.
+      void painted.catch((error) => {
+        if (
+          !controller.signal.aborted &&
+          !(error instanceof DOMException && error.name === 'AbortError')
+        )
+          console.error('Could not render page thumbnail', error)
+      })
+      return () => {
+        controller.abort()
+        void painted.then(
+          (dispose) => dispose?.(),
+          () => {},
+        )
+      }
+    }
+    if (!snap) return
     root.replaceChildren()
+    const page = snap.pages[index]
     const bottom = page.top + page.height
     for (const b of snap.blocks) {
       if (b.top >= bottom || b.top + b.height <= page.top) continue
@@ -174,7 +199,7 @@ function Thumb({
       root.appendChild(slot)
     }
     return () => root.replaceChildren()
-  }, [snap, page, visible])
+  }, [snap, index, modelPages, visible])
 
   useEffect(() => {
     if (active) hostRef.current?.scrollIntoView({ block: 'nearest' })
@@ -185,7 +210,7 @@ function Thumb({
       ref={hostRef}
       type="button"
       className={`nav-thumb${active ? ' on' : ''}${hit ? ' hit' : ''}`}
-      style={{ width: snap.pageW * scale, height: page.height * scale }}
+      style={{ width: pageWidth * scale, height: page.height * scale }}
       aria-label={t('appNavPage', { n: index + 1 })}
       aria-current={active ? 'page' : undefined}
       onClick={() => onPick(index)}
@@ -193,12 +218,12 @@ function Thumb({
       {visible && (
         <div
           ref={pageRef}
-          className="nav-thumb-page doc-page ProseMirror"
+          className={snap ? 'nav-thumb-page doc-page ProseMirror' : 'nav-thumb-page'}
           style={{
-            width: snap.pageW,
+            width: pageWidth,
             height: page.height,
             transform: `scale(${scale})`,
-            ...styleVars(snap.vars),
+            ...(snap && styleVars(snap.vars)),
           }}
           aria-hidden
         />
@@ -217,15 +242,7 @@ function styleVars(vars: string): Record<string, string> {
   return out
 }
 
-export function NavPageThumbs({
-  editor,
-  zoom,
-  width,
-  layoutVersion,
-  currentPage,
-  hitPositions,
-  cuts,
-}: {
+interface PageThumbProps {
   editor: Editor
   zoom: number
   width: number
@@ -237,7 +254,81 @@ export function NavPageThumbs({
   currentPage: number
   /** search hit positions: when non-null the tab lists only pages with a hit */
   hitPositions: number[] | null
+  modelPages?: DocumentPageOverview | null
+}
+
+export function NavPageThumbs({ modelPages, ...props }: PageThumbProps) {
+  const { t } = useI18n()
+  if (modelPages === null) return <div className="nav-empty">{t('appNavPagesPending')}</div>
+  if (modelPages) return <ModelPageThumbs {...props} modelPages={modelPages} />
+  return <NativePageThumbs {...props} />
+}
+
+function ModelPageThumbs({
+  modelPages,
+  width,
+  currentPage,
+  hitPositions,
+}: Pick<PageThumbProps, 'width' | 'currentPage' | 'hitPositions'> & {
+  modelPages: DocumentPageOverview
 }) {
+  const { t } = useI18n()
+  const [hits, setHits] = useState<{
+    pages: DocumentPageOverview
+    positions: number[]
+    indices: Set<number>
+  }>()
+  useEffect(() => {
+    if (!hitPositions) return
+    const controller = new AbortController()
+    void modelPages.containing(hitPositions, controller.signal).then(
+      (indices) => {
+        if (!controller.signal.aborted)
+          setHits({ pages: modelPages, positions: hitPositions, indices })
+      },
+      (error) => {
+        if (
+          !controller.signal.aborted &&
+          !(error instanceof DOMException && error.name === 'AbortError')
+        )
+          console.error('Could not locate search hits in page thumbnails', error)
+      },
+    )
+    return () => controller.abort()
+  }, [modelPages, hitPositions])
+  if (hitPositions && (hits?.pages !== modelPages || hits.positions !== hitPositions))
+    return <div className="nav-empty">{t('appNavPagesPending')}</div>
+  const matched = hitPositions ? hits?.indices : null
+  const indices = matched ? [...matched].sort((a, b) => a - b) : modelPages.pages.map((_, i) => i)
+  if (indices.length === 0) return <div className="nav-empty">{t('appNavNoResults')}</div>
+  const maxWidth = modelPages.pages.reduce((max, page) => Math.max(max, page.width), 1)
+  const scale = Math.max(0.05, Math.min(width - THUMB_GUTTER * 2, THUMB_MAX_W) / maxWidth)
+  return (
+    <div className="nav-pages">
+      {indices.map((i) => (
+        <Thumb
+          key={i}
+          modelPages={modelPages}
+          index={i}
+          scale={scale}
+          active={currentPage === i + 1}
+          hit={!!matched?.has(i)}
+          onPick={(page) => modelPages.reveal(page, true)}
+        />
+      ))}
+    </div>
+  )
+}
+
+function NativePageThumbs({
+  editor,
+  zoom,
+  width,
+  layoutVersion,
+  currentPage,
+  hitPositions,
+  cuts,
+}: PageThumbProps) {
   const { t } = useI18n()
   const [snap, setSnap] = useState<ThumbSnapshot | null>(null)
   // pagination lands after the document change: the page-wrap grows or shrinks with its gaps

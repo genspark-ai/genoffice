@@ -84,6 +84,7 @@ export interface ViewportRangeRequest {
   focus?: boolean
   /** Repeat an explicit reveal in native coordinates if this page cannot be painted. */
   revealOnFallback?: boolean
+  scrollAlign?: ScrollLogicalPosition
   /** Client x to retain on the destination line after a vertical arrow. */
   caretX?: number
   extend?: boolean
@@ -121,6 +122,7 @@ export interface ViewportSurface {
   hitTest(point: { left: number; top: number }): { pos: number; inside: number } | null
   reconcile(transactions: readonly Transaction[]): void
   refreshPresentation(): void
+  previousNodeDOM(position: number, document: EditorState['doc']): Node | null
   nodeDOM(position: number): globalThis.Node | null
   toLocal(position: number): number | undefined
   toSource(position: number): number | undefined
@@ -1169,13 +1171,13 @@ export function createViewportSurface(
       return true
     }
     if (
-      (event.ctrlKey || event.metaKey) &&
       !event.altKey &&
-      (event.key === 'Home' || event.key === 'End') &&
+      (((event.ctrlKey || event.metaKey) && (event.key === 'Home' || event.key === 'End')) ||
+        (event.metaKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown'))) &&
       activeMap()
     ) {
       const position = options.documentBoundary?.(
-        event.key === 'End' ? 'end' : 'start',
+        event.key === 'End' || event.key === 'ArrowDown' ? 'end' : 'start',
         event.shiftKey,
       )
       if (position === 'handled') return true
@@ -1552,8 +1554,7 @@ export function createViewportSurface(
     const pos = editing.toSource(hit.pos)
     return pos === undefined ? null : { pos, inside: editing.toSource(hit.inside) ?? -1 }
   }
-  const nodeDOM = (position: number) => {
-    const editing = activeMap()
+  const nodeDOM = (position: number, editing = activeMap()) => {
     const local =
       editing?.projectedTables?.find(({ source }) => source === position)?.local ??
       editing?.toLocal(position)
@@ -1617,7 +1618,12 @@ export function createViewportSurface(
       return position
     },
   }
-  function submitSelection(selection: Selection, align?: 'caret' | 'node', focus?: boolean) {
+  function submitSelection(
+    selection: Selection,
+    align?: 'caret' | 'node',
+    focus?: boolean,
+    scrollAlign?: ScrollLogicalPosition,
+  ) {
     const source = options.readSource()
     if (selection.$from.doc !== source.state.doc) return
     const mounted = current
@@ -1637,6 +1643,7 @@ export function createViewportSurface(
         : undefined,
       focus,
       revealOnFallback: !align,
+      scrollAlign,
     })
   }
   const presentation: DocumentPresentation = {
@@ -1662,8 +1669,8 @@ export function createViewportSurface(
     select(selection, centerCaret) {
       submitSelection(selection, centerCaret ? 'caret' : 'node')
     },
-    revealSelection(selection, focus) {
-      submitSelection(selection, undefined, focus)
+    revealSelection(selection, focus, scrollAlign) {
+      submitSelection(selection, undefined, focus, scrollAlign)
     },
   }
   let releasePresentation: (() => void) | undefined
@@ -1679,6 +1686,10 @@ export function createViewportSurface(
     activate,
     hitTest,
     nodeDOM,
+    previousNodeDOM(position, document) {
+      const editing = current?.editing
+      return editing?.source === document ? nodeDOM(position, editing) : null
+    },
     toLocal: (position) => activeMap()?.toLocal(position),
     toSource: (position) => activeMap()?.toSource(position),
     clipBounds,

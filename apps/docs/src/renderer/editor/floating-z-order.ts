@@ -2,6 +2,7 @@ import type { Editor } from '@tiptap/core'
 import { NodeSelection } from '@tiptap/pm/state'
 import type { ImageWrap, TextboxDisplay } from '@genoffice/docx-engine'
 import { selectedBoxIndex } from './selected-box'
+import { COMMIT_GEOMETRY } from './geometry-edit'
 import { standalonePictureWrapPatch } from './picture-layout'
 
 const EMU_PER_PX = 9525
@@ -113,14 +114,25 @@ function normalizedShapeWrap(wrap: string | null): ImageWrap | null | undefined 
   return undefined
 }
 
+function commitWrap(editor: Editor, pos: number, attrs: Record<string, unknown>) {
+  const { state, view } = editor
+  const node = state.doc.nodeAt(pos)
+  if (!node) return
+  const tr = state.tr
+  for (const [name, value] of Object.entries(attrs)) {
+    if (node.attrs[name] !== value) tr.setNodeAttribute(pos, name, value)
+  }
+  if (tr.docChanged) view.dispatch(tr.setMeta(COMMIT_GEOMETRY, true))
+  view.focus()
+}
+
 /** Wrap Text on the selection: the shape's box model for a shape, the anchor attrs for an image. */
 export function setFloatingWrap(editor: Editor, wrap: string | null): void {
-  const { state, view } = editor
-  const sel = state.selection
+  const sel = editor.state.selection
   if (sel instanceof NodeSelection && sel.node.type.name === 'docInlineImage') {
     // a run picture wraps through its own node; entering or leaving the flow
     // drops the old placement, so it starts at its column edge
-    const attrs: Record<string, unknown> = { ...sel.node.attrs, wrap }
+    const attrs: Record<string, unknown> = { wrap }
     if (!wrap || !sel.node.attrs.wrap) {
       Object.assign(attrs, {
         offsetXEmu: null,
@@ -130,9 +142,7 @@ export function setFloatingWrap(editor: Editor, wrap: string | null): void {
         lineCenterV: false,
       })
     }
-    const tr = state.tr.setNodeMarkup(sel.from, undefined, attrs)
-    view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, sel.from)))
-    view.focus()
+    commitWrap(editor, sel.from, attrs)
     return
   }
   const box = selectedShapeBox(editor)
@@ -144,7 +154,10 @@ export function setFloatingWrap(editor: Editor, wrap: string | null): void {
     })
     return
   }
-  // an inline image drops its floating-position attrs (the existing image behaviour)
+  if (sel instanceof NodeSelection && sel.node.type.name === 'docProtected') {
+    commitWrap(editor, sel.from, standalonePictureWrapPatch(wrap))
+    return
+  }
   editor.chain().focus().updateAttributes('docProtected', standalonePictureWrapPatch(wrap)).run()
 }
 

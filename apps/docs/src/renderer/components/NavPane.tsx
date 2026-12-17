@@ -6,6 +6,8 @@ import type { Editor } from '@tiptap/core'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { TextSelection, type Transaction } from '@tiptap/pm/state'
 import { collectHeadings, type HeadingRef, type HeadingStyles } from '../editor/headings'
+import { observeCompleteDocument, isPhasedContentPending } from '../phased-content'
+import { revealDocumentSelection, type DocumentPageOverview } from '../editor/document-presentation'
 import { searchPluginKey } from '../editor/extensions'
 import {
   HIGHLIGHT_CAP,
@@ -139,6 +141,7 @@ export function NavPane({
   pageInfo,
   onClose,
   cuts,
+  modelPages,
 }: {
   editor: Editor
   doc: PmNode
@@ -147,6 +150,7 @@ export function NavPane({
   pageInfo: { current: number; total: number }
   /** the current pass's page cuts for the thumbnails (page edges) */
   cuts?: () => readonly PageCut[] | undefined
+  modelPages?: DocumentPageOverview | null
   onClose: () => void
 }) {
   const { t } = useI18n()
@@ -282,6 +286,12 @@ export function NavPane({
       scanTokenRef.current = null
       setScanning(false)
       matchesRef.current = []
+      if (q && isPhasedContentPending()) {
+        setMatches([])
+        setScanning(true)
+        highlight([], 0)
+        return null
+      }
       const compiled = q ? compileFind(q, SEARCH_OPTIONS) : null
       if (!compiled || !compiled.ok) return commit([], 0)
       const current = editor.state.doc
@@ -299,7 +309,7 @@ export function NavPane({
       })
       return null
     },
-    [editor, commit],
+    [editor, commit, highlight],
   )
   const refreshRef = useRef(refresh)
   refreshRef.current = refresh
@@ -331,10 +341,7 @@ export function NavPane({
     const onUpdate = () => {
       if (queryRef.current) scheduleRefresh(queryRef.current, 'current')
     }
-    editor.on('update', onUpdate)
-    return () => {
-      editor.off('update', onUpdate)
-    }
+    return observeCompleteDocument(editor, onUpdate)
   }, [editor, scheduleRefresh])
 
   // a query restored from the session runs on mount; highlights leave with the pane
@@ -370,11 +377,7 @@ export function NavPane({
       setIndex(next)
       indexRef.current = next
       highlight(ranges, next)
-      const { state, view } = editor
-      view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, m.from, m.to)))
-      const { node } = view.domAtPos(m.from)
-      const el = node instanceof HTMLElement ? node : node.parentElement
-      el?.scrollIntoView({ block: 'center' })
+      revealDocumentSelection(editor, TextSelection.create(editor.state.doc, m.from, m.to))
     },
     [editor, highlight],
   )
@@ -403,12 +406,8 @@ export function NavPane({
 
   // ---- heading actions ----
   const jumpToHeading = (pos: number) => {
-    const { state, view } = editor
-    const sel = TextSelection.near(state.doc.resolve(pos + 1), 1)
-    view.dispatch(state.tr.setSelection(sel))
-    const dom = view.nodeDOM(pos)
-    if (dom instanceof HTMLElement) dom.scrollIntoView({ block: 'start' })
-    view.focus()
+    const sel = TextSelection.near(editor.state.doc.resolve(pos + 1), 1)
+    revealDocumentSelection(editor, sel, { focus: true, align: 'start' })
   }
 
   const run = (fn: (tr: Transaction) => boolean) => {
@@ -607,6 +606,7 @@ export function NavPane({
             layoutVersion={layoutVersion}
             currentPage={pageInfo.current}
             cuts={cuts}
+            modelPages={modelPages}
             hitPositions={hitPositions}
           />
         )}

@@ -438,10 +438,11 @@ export function measureBlocks(
       (b) => !b.closest('td, th, .doc-textbox') && (showDeleted || !b.closest('.doc-del')),
     )
     const hasColBreak = colBreakEls.length > 0
-    // zero-height blocks are skipped, except a break carrier (e.g. a floating
-    // textbox whose anchor paragraph holds a page-type w:br or pageBreakBefore)
-    // must still be seen
-    if (rect.height <= 0 && !hasBreak && !pageBreakBefore) continue
+    // Zero-height picture anchors still own a source position and section
+    // geometry. They contribute no height, but their pictures need the same
+    // text-column origin and page cuts as the paragraph that carries them.
+    const pictureAnchor = wrapFloatBottom !== undefined && el.classList.contains('doc-img-float')
+    if (rect.height <= 0 && !hasBreak && !pageBreakBefore && !pictureAnchor) continue
     // in-block gaps from mid-paragraph page breaks: subtract from block height and add to the gap accumulator for later blocks
     let innerGap = 0
     for (const g of gapInlinesByBlock.get(el) ?? []) innerGap += g.getBoundingClientRect().height
