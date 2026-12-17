@@ -9,6 +9,7 @@ import {
   measureWrapRowsFromCells,
   numericWrapOverride,
   resetStaleWrapAutoHeights,
+  runPayloadWrapMeasuresNow,
   takeContaminatedRows,
   trackPreIndexMeasuredRows,
   wrapAutoFitCells,
@@ -600,5 +601,76 @@ describe('merged wrap cells and stale auto heights (prod_100 shape)', () => {
       reset: [],
       remeasure: [],
     })
+  })
+})
+
+describe('runPayloadWrapMeasuresNow (print before lifecycle Rendered)', () => {
+  beforeEach(() => {
+    wrapMeasureGate.pending.length = 0
+  })
+
+  function sheetDouble() {
+    const executed: unknown[] = []
+    wrapMeasureGate.runtime = {
+      univerAPI: {
+        syncExecuteCommand: (id: string, params: unknown) => executed.push([id, params]),
+      },
+    } as never
+    const worksheet = {
+      getSheetId: () => 'sheet-1',
+      getSheet: () => ({
+        getUnitId: () => 'unit-1',
+        getColumnWidth: () => 100,
+        getSnapshot: () => ({ rowData: {} }),
+      }),
+      setRowAutoHeight: () => {
+        throw new Error('the per-row channel needs the interceptor')
+      },
+    } as never
+    return { executed, worksheet }
+  }
+
+  it('fits the queued payload rows now and keeps the rows that need the interceptor queued', () => {
+    wrapMeasureGate.ready = false
+    const { executed, worksheet } = sheetDouble()
+    const fromCells = {
+      // a rich-text cell the payload measurer declines: its row needs Univer's own measure
+      cells: [{ row: 2, column: 0, value: 'styled', rich: [{ text: 'styled' }] }],
+      styles: [],
+      merges: undefined,
+      inheritedWrap: () => true,
+      defaultRowHeightPx: 20,
+    } as never
+    measureWrapRowsFromCells(worksheet, [1, 2], fromCells)
+    wrapMeasureGate.pending.push({ worksheet, rows: [7], keepTaller: true })
+    expect(wrapMeasureGate.pending).toHaveLength(2)
+
+    runPayloadWrapMeasuresNow()
+
+    expect(executed).toEqual([
+      [
+        'sheet.mutation.set-worksheet-row-auto-height',
+        {
+          unitId: 'unit-1',
+          subUnitId: 'sheet-1',
+          rowsAutoHeightInfo: [{ row: 1, autoHeight: 20 }],
+        },
+      ],
+    ])
+    // in queue order: the declined row where its payload stood, then the rest
+    expect(wrapMeasureGate.pending.map((item) => [item.rows, item.fromCells])).toEqual([
+      [[2], undefined],
+      [[7], undefined],
+    ])
+    expect(journalSuppression.active).toBe(false)
+  })
+
+  it('does nothing once the gate is open (the lifecycle flush owns the queue)', () => {
+    wrapMeasureGate.ready = true
+    const { executed, worksheet } = sheetDouble()
+    wrapMeasureGate.pending.push({ worksheet, rows: [3], keepTaller: true })
+    runPayloadWrapMeasuresNow()
+    expect(executed).toEqual([])
+    expect(wrapMeasureGate.pending).toHaveLength(1)
   })
 })

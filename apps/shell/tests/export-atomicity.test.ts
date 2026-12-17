@@ -75,8 +75,11 @@ describe('atomic export destinations', () => {
       'export async function printWorkbook',
     )
 
-    expect(pdf).toContain('await atomicWriteFile(selection.filePath, pdf)')
-    expect(pdf).not.toContain('writeFile(selection.filePath')
+    // one request writes its PDF, a job sent in parts writes the joined one; both
+    // through the temporary file, and nothing writes the destination directly
+    expect(pdf).toContain('await atomicWriteFile(filePath, pdf)')
+    expect(pdf).toContain('await atomicWriteFile(filePath, await joinPdfs(job.parts))')
+    expect(pdf).not.toMatch(/(?<!atomic)writeFile\((selection\.)?filePath/)
   })
 
   it('publishes Shell PDF conversions through a temporary file', () => {

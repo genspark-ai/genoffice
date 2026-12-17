@@ -198,8 +198,29 @@ export async function closeAndSaveVideo(
     // child.killed only means a signal was sent, not that the process exited.
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
   }, 20_000)
+  // Playwright counts the app as closed only once every process holding its stdio pipes is gone.
+  // On Linux, after a PDF export sent in parts, Electron quits with code 0 while another process
+  // of its group keeps the pipes open, and Playwright then waits until worker teardown times out.
+  // Once Electron has exited, the group gets five seconds and is then killed, as Playwright's own
+  // kill does, so the app counts as closed. The SIGKILL fallback above covers a live process only.
+  const exited = new Promise<void>((resolve) => {
+    if (child.exitCode !== null || child.signalCode !== null) resolve()
+    else child.once('exit', () => resolve())
+  })
+  const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+  const closed = launched.app.close().then(() => true)
   try {
-    await launched.app.close()
+    const settled = await Promise.race([closed, exited.then(() => pause(5_000)).then(() => false)])
+    if (!settled) {
+      if (process.platform !== 'win32' && child.pid) {
+        try {
+          process.kill(-child.pid, 'SIGKILL')
+        } catch {
+          // the group is already gone
+        }
+      }
+      await Promise.race([closed, pause(5_000)])
+    }
   } finally {
     clearTimeout(killTimer)
   }
