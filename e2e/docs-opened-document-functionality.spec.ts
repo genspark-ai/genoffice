@@ -83,12 +83,21 @@ async function savedXml(page: Page, file: string) {
 }
 
 const navigationCases: Record<string, (page: Page, file: string) => Promise<void>> = {
-  'Headings opens a chapter on a later page': async (page) => {
+  'Headings opens a later chapter and sends immediate typing to its heading': async (
+    page,
+    file,
+  ) => {
     const pane = await navigation(page)
     await expect(pane.locator('.nav-row')).toHaveCount(chapterCount)
     await pane.locator('.nav-row').filter({ hasText: lastHeading }).click()
-    await expectOnPaper(heading(page))
+    await page.keyboard.insertText('Confirmed ')
+    await expectOnPaper(
+      body(page).getByRole('heading', { name: /Confirmed Fictional expedition 8$/ }),
+    )
     await expectOnPaper(body(page).getByText(lastParagraph, { exact: true }))
+    const xml = await savedXml(page, file)
+    expect(xml).toContain('>Fictional expedition 1</w:t>')
+    expect(xml).toContain('>Confirmed Fictional expedition 8</w:t>')
   },
   'Pages shows every thumbnail and jumps to its paper': async (page) => {
     const pane = await navigation(page)

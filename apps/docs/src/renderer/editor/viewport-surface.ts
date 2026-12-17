@@ -695,7 +695,12 @@ export function createViewportSurface(
 
   // A whole-selection edit can join blocks outside this page. Keep the existing
   // input host on the actual caret paragraph until pagination places it again.
-  const continueAtCaret = (source: SourceState, caretX?: number, extend?: boolean) => {
+  const continueAtCaret = (
+    source: SourceState,
+    caretX?: number,
+    extend?: boolean,
+    reveal?: Pick<ViewportRangeRequest, 'scrollAlign' | 'revealOnFallback'>,
+  ) => {
     const mounted = current
     if (!mounted || !view) return
     const { state } = source
@@ -752,6 +757,7 @@ export function createViewportSurface(
       focus: true,
       caretX,
       extend,
+      ...reveal,
     })
   }
 
@@ -1627,13 +1633,20 @@ export function createViewportSurface(
     const source = options.readSource()
     if (selection.$from.doc !== source.state.doc) return
     const mounted = current
-    if (focus) view?.focus()
     const transaction = source.state.tr.setSelection(selection)
     if (!align) transaction.setMeta('addToHistory', false)
     options.dispatch(transaction)
     const updated = options.readSource()
     if (disposed) return
+    // Install the authoritative caret before moving keyboard focus. A parked
+    // DOM selection on the previous page cannot accept the next edit.
+    if (focus && mounted && mounted.editing.toLocal(updated.state.selection.head) === undefined) {
+      continueAtCaret(updated, undefined, undefined, { revealOnFallback: true, scrollAlign })
+      view?.focus()
+      return
+    }
     if (mounted && view && activeMap()) showConfirmed(mounted, updated, view.state.tr)
+    if (focus) view?.focus()
     options.requestRange({
       reason: 'navigation',
       revision: updated.revision,
