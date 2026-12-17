@@ -503,14 +503,36 @@ html.genoffice-popover-open .ribbon-tabs {
   margin-right: 6px;
 }
 
+.ribbon-tab-list {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+  min-width: 0;
+  /* Contextual tabs must keep the document origin fixed when they appear. */
+  overflow-x: scroll;
+  overflow-y: hidden;
+  -webkit-app-region: no-drag;
+}
+
+.ribbon-tab-list::-webkit-scrollbar {
+  height: 4px;
+}
+
+.ribbon-tab-list::-webkit-scrollbar-thumb {
+  border-radius: 2px;
+  background: var(--docs-scroll-thumb);
+}
+
 .ribbon-tab {
   position: relative;
+  flex-shrink: 0;
   border: none;
   background: none;
   padding: 7px 9px 6px;
   font-size: 13px;
   /* every tab label is semibold, not just the active one */
   font-weight: 600;
+  white-space: nowrap;
   color: inherit;
   cursor: pointer;
   /* transparent border keeps the row height; the visible underline is the

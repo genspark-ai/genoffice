@@ -41,6 +41,10 @@ for (const pictureNumber of [2, 1]) {
       videoDir,
     })
     try {
+      // Picture Format must keep the editor stationary when the header runs out of width.
+      await launched.app.evaluate(({ BrowserWindow }) => {
+        BrowserWindow.getAllWindows()[0].setSize(1024, 760)
+      })
       const page = await waitForPageWithUrl(launched.app, '://docs/')
       const viewport = page.locator('[data-model-viewport]')
       await expect(viewport).toHaveAttribute('aria-busy', 'false')
@@ -72,6 +76,9 @@ for (const pictureNumber of [2, 1]) {
 
       await expect(target).toHaveClass(/ProseMirror-selectednode/)
       await expect(other).not.toHaveClass(/ProseMirror-selectednode/)
+      await expect(
+        page.getByRole('button', { name: 'Picture Format', exact: true }),
+      ).toBeInViewport()
       await expect(target).toHaveClass(/img-wrap-topBottom/)
       await expect(viewport).toHaveAttribute('aria-busy', 'false')
       const landed = await picturePosition(image)

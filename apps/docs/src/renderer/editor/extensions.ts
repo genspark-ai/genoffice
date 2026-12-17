@@ -7359,7 +7359,6 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
                         : anchor.rect.top
                       : wrapperStartRect.top - scroll.y
               const attrs = {
-                ...currentNode.attrs,
                 imageWrap: nextWrap,
                 imageRelH: horizontal,
                 imageRelV: vertical,
@@ -7374,11 +7373,19 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
                 const insert = tr.mapping.map(anchor.pos + (afterOpener ? anchor.node.nodeSize : 0))
                 tr.insert(
                   insert,
-                  currentNode.type.create(attrs, currentNode.content, currentNode.marks),
+                  currentNode.type.create(
+                    { ...currentNode.attrs, ...attrs },
+                    currentNode.content,
+                    currentNode.marks,
+                  ),
                 )
                 tr.setSelection(NodeSelection.create(tr.doc, insert))
               } else {
-                tr.setNodeMarkup(position, undefined, attrs)
+                // The picture stays in its measured slot until the next layout.
+                // Attribute steps preserve that slot in the page projection.
+                for (const [key, value] of Object.entries(attrs)) {
+                  if (value !== currentNode.attrs[key]) tr.setNodeAttribute(position, key, value)
+                }
                 tr.setSelection(NodeSelection.create(tr.doc, position))
               }
               dispatch(tr.setMeta(COMMIT_GEOMETRY, true))

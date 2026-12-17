@@ -980,6 +980,12 @@ function RibbonInner({
   // The one-click AI actions need text to work on; grey them out on an empty document
   const docEmpty = !hasDoc || fs.docEmpty
   const [tab, setTab] = useState<RibbonTab>('home')
+  const tabListRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    tabListRef.current
+      ?.querySelector('.ribbon-tab.active')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [tab])
   const [dropdown, setDropdown] = useState<string | null>(null)
   // null = Automatic: the pen button clears the run colour instead of writing one
   const [penColor, setPenColor] = useState<string | null>('FF0000')
@@ -2486,99 +2492,101 @@ function RibbonInner({
           items={ribbonConfiguration?.quickAccess ?? []}
           {...extensionInteraction}
         />
-        {TABS.filter((tabName) => tabName !== 'file').map((tabName) => (
-          <button
-            key={tabName}
-            className={`ribbon-tab ${collapse.tabClass(tab === tabName)}`}
-            data-tip={collapse.tabTip(tab === tabName)}
-            onClick={() => {
-              collapse.onTabPress(tab === tabName)
-              lastRegularTab.current = tabName
-              setTab(tabName)
-              setDropdown(null)
-            }}
-          >
-            {t(TAB_LABEL_KEYS[tabName])}
-          </button>
-        ))}
-        {extensionTabs.map((candidate) => (
-          <button
-            type="button"
-            key={candidate.id}
-            data-ribbon-tab={candidate.id}
-            className={`ribbon-tab ${collapse.tabClass(tab === `extension:${candidate.id}`)}`}
-            data-tip={collapse.tabTip(tab === `extension:${candidate.id}`)}
-            disabled={candidate.enabled === false}
-            onClick={() => {
-              collapse.onTabPress(tab === `extension:${candidate.id}`)
-              lastRegularTab.current = `extension:${candidate.id}`
-              setTab(`extension:${candidate.id}`)
-              setDropdown(null)
-            }}
-          >
-            {candidate.label}
-          </button>
-        ))}
-        {/* contextual tabs render as plain tabs appended to the row, like current Word */}
-        {inTable &&
-          TABLE_TABS.map((tableTab) => (
+        <div className="ribbon-tab-list" ref={tabListRef}>
+          {TABS.filter((tabName) => tabName !== 'file').map((tabName) => (
             <button
-              key={tableTab}
-              className={`ribbon-tab ${collapse.tabClass(tab === tableTab)}`}
-              data-tip={collapse.tabTip(tab === tableTab)}
+              key={tabName}
+              className={`ribbon-tab ${collapse.tabClass(tab === tabName)}`}
+              data-tip={collapse.tabTip(tab === tabName)}
               onClick={() => {
-                collapse.onTabPress(tab === tableTab)
-                setTab(tableTab)
+                collapse.onTabPress(tab === tabName)
+                lastRegularTab.current = tabName
+                setTab(tabName)
                 setDropdown(null)
               }}
             >
-              {t(TAB_LABEL_KEYS[tableTab])}
+              {t(TAB_LABEL_KEYS[tabName])}
             </button>
           ))}
-        {inImage &&
-          IMAGE_TABS.map((imageTab) => (
+          {extensionTabs.map((candidate) => (
             <button
-              key={imageTab}
-              className={`ribbon-tab ${collapse.tabClass(tab === imageTab)}`}
-              data-tip={collapse.tabTip(tab === imageTab)}
+              type="button"
+              key={candidate.id}
+              data-ribbon-tab={candidate.id}
+              className={`ribbon-tab ${collapse.tabClass(tab === `extension:${candidate.id}`)}`}
+              data-tip={collapse.tabTip(tab === `extension:${candidate.id}`)}
+              disabled={candidate.enabled === false}
               onClick={() => {
-                collapse.onTabPress(tab === imageTab)
-                setTab(imageTab)
+                collapse.onTabPress(tab === `extension:${candidate.id}`)
+                lastRegularTab.current = `extension:${candidate.id}`
+                setTab(`extension:${candidate.id}`)
                 setDropdown(null)
               }}
             >
-              {t(TAB_LABEL_KEYS[imageTab])}
+              {candidate.label}
             </button>
           ))}
-        {inShape &&
-          SHAPE_TABS.map((shapeTab) => (
-            <button
-              key={shapeTab}
-              className={`ribbon-tab ${collapse.tabClass(tab === shapeTab)}`}
-              data-tip={collapse.tabTip(tab === shapeTab)}
-              onClick={() => {
-                collapse.onTabPress(tab === shapeTab)
-                setTab(shapeTab)
-                setDropdown(null)
-              }}
-            >
-              {t(TAB_LABEL_KEYS[shapeTab])}
-            </button>
-          ))}
-        {inHf &&
-          HF_TABS.map((hfTab) => (
-            <button
-              key={hfTab}
-              className={`ribbon-tab ${tab === hfTab ? 'active' : ''}`}
-              onClick={() => {
-                collapse.onTabPress(tab === hfTab)
-                setTab(hfTab)
-                setDropdown(null)
-              }}
-            >
-              {t(TAB_LABEL_KEYS[hfTab])}
-            </button>
-          ))}
+          {/* contextual tabs render as plain tabs appended to the row, like current Word */}
+          {inTable &&
+            TABLE_TABS.map((tableTab) => (
+              <button
+                key={tableTab}
+                className={`ribbon-tab ${collapse.tabClass(tab === tableTab)}`}
+                data-tip={collapse.tabTip(tab === tableTab)}
+                onClick={() => {
+                  collapse.onTabPress(tab === tableTab)
+                  setTab(tableTab)
+                  setDropdown(null)
+                }}
+              >
+                {t(TAB_LABEL_KEYS[tableTab])}
+              </button>
+            ))}
+          {inImage &&
+            IMAGE_TABS.map((imageTab) => (
+              <button
+                key={imageTab}
+                className={`ribbon-tab ${collapse.tabClass(tab === imageTab)}`}
+                data-tip={collapse.tabTip(tab === imageTab)}
+                onClick={() => {
+                  collapse.onTabPress(tab === imageTab)
+                  setTab(imageTab)
+                  setDropdown(null)
+                }}
+              >
+                {t(TAB_LABEL_KEYS[imageTab])}
+              </button>
+            ))}
+          {inShape &&
+            SHAPE_TABS.map((shapeTab) => (
+              <button
+                key={shapeTab}
+                className={`ribbon-tab ${collapse.tabClass(tab === shapeTab)}`}
+                data-tip={collapse.tabTip(tab === shapeTab)}
+                onClick={() => {
+                  collapse.onTabPress(tab === shapeTab)
+                  setTab(shapeTab)
+                  setDropdown(null)
+                }}
+              >
+                {t(TAB_LABEL_KEYS[shapeTab])}
+              </button>
+            ))}
+          {inHf &&
+            HF_TABS.map((hfTab) => (
+              <button
+                key={hfTab}
+                className={`ribbon-tab ${tab === hfTab ? 'active' : ''}`}
+                onClick={() => {
+                  collapse.onTabPress(tab === hfTab)
+                  setTab(hfTab)
+                  setDropdown(null)
+                }}
+              >
+                {t(TAB_LABEL_KEYS[hfTab])}
+              </button>
+            ))}
+        </div>
         <span className="ribbon-tabs-spacer" />
         <div className="ribbon-mode-cluster">
           <div className="ribbon-mode-split">
