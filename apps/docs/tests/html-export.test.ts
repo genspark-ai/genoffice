@@ -94,6 +94,15 @@ describe('buildStandaloneHtml', () => {
     expect(out).not.toMatch(/\.{3}/)
   })
 
+  it('exports the same text with or without the space marks', () => {
+    const html = (body: string) => buildStandaloneHtml(mount(body), { title: 'T' })
+    const marked = html(
+      '<p>one<span class="doc-fmt-space"> </span>two<span class="doc-fmt-nbsp">\u00a0</span>km</p>',
+    )
+    expect(marked).toBe(html('<p>one two\u00a0km</p>'))
+    expect(marked).not.toContain('<span')
+  })
+
   it('escapes text and restores lifted screen-only classes', () => {
     const wrap = document.createElement('div')
     wrap.className = 'workspace page-dark'

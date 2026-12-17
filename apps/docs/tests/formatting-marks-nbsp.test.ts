@@ -1,7 +1,8 @@
 /**
  * Formatting marks show Word's ° on non-breaking spaces (genspark-ai/genoffice#2809):
  * each U+00A0 carries a `doc-fmt-nbsp` decoration while the marks are on,
- * kept up to date as the text is edited; ordinary spaces get none.
+ * kept up to date as the text is edited; ordinary spaces get the · instead
+ * (formatting-marks-space.test.ts).
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { Editor } from '@tiptap/core'

@@ -3458,6 +3458,30 @@ th[data-rev-fmt] {
   user-select: none;
 }
 
+/* space mark (genspark-ai/genoffice#2809): Word's middle dot over the
+   character, out of flow like the ° above, so a justified space keeps its
+   stretch and the dot sits in its middle */
+.show-marks .doc-page .doc-fmt-space {
+  position: relative;
+}
+
+.show-marks .doc-page .doc-fmt-space::after {
+  content: '\00B7';
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translateX(-50%);
+  color: var(--docs-paper-mark);
+  opacity: 0.55;
+  /* the paragraph's indent and line pitch are not the mark's: in the text's
+     own font at its natural height the dot lands on the text's baseline */
+  text-indent: 0;
+  line-height: normal;
+  white-space: pre;
+  pointer-events: none;
+  user-select: none;
+}
+
 /* tab mark (genspark-ai/genoffice#2809): Word's arrow at the start of each tab's
    gap. Drawn over the gap, out of flow, so the tab keeps its advance and the
    line its height; ::before belongs to the tab's leader and wrap break. */
@@ -13657,7 +13681,8 @@ body.docs-crop-active
     visibility: hidden !important;
   }
 
-  /* the tab and non-breaking space marks are out of flow, so they can go entirely */
+  /* the tab, space and non-breaking space marks are out of flow, so they can go entirely */
+  .doc-fmt-space::after,
   .doc-fmt-nbsp::after,
   .doc-tab::after {
     display: none !important;

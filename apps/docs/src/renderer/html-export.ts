@@ -31,6 +31,9 @@ const UNWRAP_CLASSES = new Set([
   'has-rpr-change',
   'doc-inactive-selection',
   'doc-comment-flash',
+  // formatting marks on spaces: with the marks on, every space is a span of its own
+  'doc-fmt-space',
+  'doc-fmt-nbsp',
 ])
 
 const KEEP_WIDGET_CLASSES = ['page-float-host']
