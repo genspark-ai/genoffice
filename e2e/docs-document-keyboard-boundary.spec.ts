@@ -11,8 +11,9 @@ async function selectAndDeleteToEnd(page: Page) {
     .locator('.editor-scroll .ProseMirror p')
     .filter({ hasText: /^Origin$/ })
     .first()
+  const mac = process.platform === 'darwin'
   await first.click()
-  await page.keyboard.press('Home')
+  await page.keyboard.press(mac ? 'Meta+ArrowLeft' : 'Home')
   const snapshot = () =>
     page.evaluate(() => {
       const { doc, selection } = (window as unknown as { __aidocs: { editor: Editor } }).__aidocs
@@ -21,16 +22,17 @@ async function selectAndDeleteToEnd(page: Page) {
     })
   await expect.poll(async () => (await snapshot()).head).toBe(1)
   const initial = await snapshot()
-  await page.keyboard.press('Control+Shift+End')
+  await page.keyboard.press(mac ? 'Meta+Shift+ArrowDown' : 'Control+Shift+End')
   await expect.poll(async () => (await snapshot()).head).toBeGreaterThan(initial.anchor)
   const selection = await snapshot()
   await page.keyboard.press('Delete')
   await expect.poll(async () => (await snapshot()).content).not.toBe(initial.content)
   const remaining = (await snapshot()).content
-  await page.keyboard.press('Control+z')
+  await page.keyboard.press(mac ? 'Meta+z' : 'Control+z')
   await expect.poll(async () => (await snapshot()).content).toBe(initial.content)
-  await page.keyboard.press('Control+Shift+Home')
-  await expect.poll(async () => (await snapshot()).head).toBeLessThan(selection.head)
+  await page.keyboard.press(mac ? 'Meta+Shift+ArrowUp' : 'Control+Shift+Home')
+  await expect.poll(async () => (await snapshot()).head).toBe(initial.head)
+  await expect(page.locator('.editor-scroll .ProseMirror-focused')).toBeVisible()
   return {
     anchor: selection.anchor,
     head: selection.head,
@@ -40,7 +42,6 @@ async function selectAndDeleteToEnd(page: Page) {
 }
 
 test('document End preserves the same terminal content as the native Docs editor', async () => {
-  test.skip(process.platform === 'darwin', 'Windows/Linux document keyboard shortcuts')
   const dir = await mkdtemp(join(tmpdir(), 'docs-keyboard-boundary-'))
   const userDataDir = join(dir, 'profile')
   await mkdir(userDataDir)

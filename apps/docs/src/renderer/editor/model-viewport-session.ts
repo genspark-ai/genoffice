@@ -2,7 +2,7 @@ import type { Block, SectionSettings } from '@genoffice/docx-engine'
 import type { Editor } from '@tiptap/core'
 import { NodeSelection, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { dropPoint } from '@tiptap/pm/transform'
-import { readDocumentKeyboardBoundary, readHostedTextBoundary } from './document-keyboard-boundary'
+import { readHostedTextBoundary, type DocumentBoundaryMove } from './document-keyboard-boundary'
 import type { WireLayout } from '../model-layout-protocol'
 import type { EditorView } from '@tiptap/pm/view'
 import { isPhasedContentPending } from '../phased-content'
@@ -71,6 +71,11 @@ import {
   type ViewportRangeRequest,
   type ViewportSurface,
 } from './viewport-surface'
+
+export type NativeBodyTarget =
+  | { selection: EditorState['selection'] }
+  | { page: number }
+  | { keyboardBoundary: DocumentBoundaryMove }
 
 export interface ViewportAnchor {
   position: number
@@ -217,11 +222,7 @@ export interface ModelViewportOptions {
   ): DocumentFragment
   onPages?(pages: ModelViewportPage[]): void
   onLayout(layout: Layout, pages: ModelViewportPage[]): void
-  onUnavailable?(
-    page: number,
-    reason: string,
-    reveal?: { selection: EditorState['selection'] } | { page: number },
-  ): void
+  onUnavailable?(page: number, reason: string, reveal?: NativeBodyTarget): void
   onError(error: unknown): void
 }
 
@@ -697,31 +698,12 @@ export function startModelViewport(
         const position =
           layout && (layout.keyboardBoundaries?.[edge] ?? result?.localBoundary?.(edge))
         if (position != null) return position
-        // A pending or unsupported layout has no reliable visual caret boundary.
-        // Complete this command on the same document in its native presentation.
-        options.onUnavailable?.(index, 'document-keyboard-boundary')
-        if (!owner.editor.nativeMounted) return undefined
-        const view = owner.editor.view
-        view.focus()
-        const { state } = view
-        const target = readDocumentKeyboardBoundary(view, edge)
-        if (target == null) {
-          // A document without a text caret keeps the native browser's selection rules.
-          view.dom.ownerDocument
-            .getSelection()
-            ?.modify(
-              extend ? 'extend' : 'move',
-              edge === 'end' ? 'forward' : 'backward',
-              'documentboundary',
-            )
-        } else {
-          const head = state.doc.resolve(target)
-          view.dispatch(
-            state.tr
-              .setSelection(TextSelection.between(extend ? state.selection.$anchor : head, head))
-              .scrollIntoView(),
-          )
-        }
+        if (!options.onUnavailable) return undefined
+        // The incoming editor is mounted hidden while the outgoing paper
+        // stays visible. Resolve the native key after that handoff.
+        options.onUnavailable(index, 'document-keyboard-boundary', {
+          keyboardBoundary: { edge, extend },
+        })
         return 'handled'
       },
       nodeViews,

@@ -9,6 +9,11 @@ import type { BlockBox } from '../pagination-types'
 import { makeGapEl } from './pagination-gaps'
 
 type Edge = 'start' | 'end'
+
+export interface DocumentBoundaryMove {
+  edge: Edge
+  extend: boolean
+}
 export type DocumentKeyboardBoundaries = Record<Edge, number | null>
 
 /** Resolve Home/End in the mounted fragment using Chromium's editable caret rules.
@@ -51,6 +56,32 @@ export function readDocumentKeyboardBoundary(view: EditorView, edge: Edge): numb
       } else previousFocus.focus({ preventScroll: true })
     }
   }
+}
+
+/** Complete a document-boundary key once the native editor is visible. */
+export function moveNativeDocumentBoundary(
+  view: EditorView,
+  { edge, extend }: DocumentBoundaryMove,
+) {
+  view.focus()
+  const { state } = view
+  const target = readDocumentKeyboardBoundary(view, edge)
+  if (target == null) {
+    view.dom.ownerDocument
+      .getSelection()
+      ?.modify(
+        extend ? 'extend' : 'move',
+        edge === 'end' ? 'forward' : 'backward',
+        'documentboundary',
+      )
+    return
+  }
+  const head = state.doc.resolve(target)
+  view.dispatch(
+    state.tr
+      .setSelection(TextSelection.between(extend ? state.selection.$anchor : head, head))
+      .scrollIntoView(),
+  )
 }
 
 /** An embedded host has no layout worker with its own Selection. For a plain

@@ -33,6 +33,10 @@ import type { CSSProperties, MouseEvent as ReactMouseEvent, SetStateAction } fro
 import { flushSync } from 'react-dom'
 import { EditorContent, useEditor } from '@tiptap/react'
 import type { Editor, EditorEvents } from '@tiptap/core'
+import {
+  moveNativeDocumentBoundary,
+  type DocumentBoundaryMove,
+} from './editor/document-keyboard-boundary'
 import type { EditorView } from '@tiptap/pm/view'
 import { handleDocsControl, type ControlRequest } from './control'
 import { DOMParser as PmDOMParser, Slice as PmSlice } from '@tiptap/pm/model'
@@ -93,6 +97,7 @@ import {
   type ModelViewportOptions,
   mapViewportAnchor,
   rebindViewportAnchor,
+  type NativeBodyTarget,
   type ViewportAnchor,
 } from './editor/model-viewport-session'
 import type { ModelPageSettings } from './pagination-model-layout'
@@ -1747,6 +1752,7 @@ export function App({
     reveal: boolean
     page?: number
     anchor?: ViewportAnchor
+    keyboardBoundary?: DocumentBoundaryMove
     selection: EditorState['selection']
   } | null>(null)
   const deferredNativeScroll = useRef<{
@@ -1762,6 +1768,7 @@ export function App({
     owner: AuthoredDocument
     ready: boolean
     focus: boolean
+    keyboardBoundary?: { move: DocumentBoundaryMove; selection: EditorState['selection'] }
     release(): void
   } | null>(null)
   const pendingNative = useRef<(() => void) | undefined>(undefined)
@@ -1775,7 +1782,7 @@ export function App({
     }
   }, [openedOwner])
   const showNativeBody = useCallback(
-    (target?: { selection: EditorState['selection'] } | { page: number }) => {
+    (target?: NativeBodyTarget) => {
       const body = modelOwner
       const host = modelHost.current
       if (
@@ -1808,6 +1815,8 @@ export function App({
       const anchor = target ? undefined : modelSession.current?.handoffAnchor()
       const reveal = target && 'selection' in target ? target.selection : undefined
       const page = target && 'page' in target ? target.page : undefined
+      const keyboardBoundary =
+        target && 'keyboardBoundary' in target ? target.keyboardBoundary : undefined
       holder.style.cssText = 'position:absolute;visibility:hidden'
       host.append(holder)
       try {
@@ -1816,26 +1825,31 @@ export function App({
         holder.remove()
         throw error
       }
+      const selection = body.editor.state.selection
       const session = modelSession.current
-      const restoreHost = session?.retainPaintForHandoff()
+      // Hold the outgoing paper only when the incoming view will paint
+      // pages. Continuous views need their editable surface immediately.
+      const restoreHost =
+        viewMode === 'print' && !readMode ? session?.retainPaintForHandoff() : undefined
       if (session && restoreHost) {
         retainedNativePaint.current = {
           owner: body,
           ready: false,
           focus,
+          keyboardBoundary: keyboardBoundary && { move: keyboardBoundary, selection },
           release() {
             session.destroy()
             restoreHost()
           },
         }
-      }
-      const selection = body.editor.state.selection
+      } else session?.destroy()
       nativeHandoff.current = {
         holder,
         scrollTop,
         focus,
         anchor,
         page,
+        keyboardBoundary,
         reveal: !!reveal && reveal.$head.doc === selection.$head.doc && reveal.eq(selection),
         selection,
       }
@@ -1843,7 +1857,7 @@ export function App({
       setAuthoredBody({ owner: body, native: true })
       setModelPending(false)
     },
-    [modelOwner],
+    [modelOwner, viewMode, readMode],
   )
   useLayoutEffect(() => {
     const handoff = nativeHandoff.current
@@ -1859,6 +1873,11 @@ export function App({
     if (handoff.focus && !retainedNativePaint.current) openedOwner?.editor.view.focus()
     const scroll = scrollContainerRef.current
     const state = openedOwner?.editor.state
+    if (handoff.keyboardBoundary) {
+      if (openedOwner && !retainedNativePaint.current && state?.selection.eq(handoff.selection))
+        moveNativeDocumentBoundary(openedOwner.editor.view, handoff.keyboardBoundary)
+      return
+    }
     if (scroll && openedOwner && state?.selection.eq(handoff.selection)) {
       // The native editor may mount an equivalent document instance.
       const anchor = handoff.anchor && rebindViewportAnchor(handoff.anchor, state.doc)
@@ -1888,6 +1907,9 @@ export function App({
       retainedNativePaint.current = null
       retained.release()
       if (retained.focus) openedOwner.editor.view.focus()
+      const boundary = retained.keyboardBoundary
+      if (boundary && openedOwner.editor.state.selection.eq(boundary.selection))
+        moveNativeDocumentBoundary(openedOwner.editor.view, boundary.move)
     }
     const pending = deferredNativeScroll.current
     const scroll = scrollContainerRef.current
