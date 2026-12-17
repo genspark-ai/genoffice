@@ -33,6 +33,7 @@ import { StreamingTailGuardExtension } from './streaming-tail-guard'
 import { SectionEditGuardExtension } from './section-edit-guard'
 import { PermRegionsExtension } from './perm-regions'
 import { AiScopeGuardExtension } from './ai-scope-guard'
+import { AnchorRebaseExtension, ANCHOR_REBASE_META } from './anchor-rebase'
 import { wrapGroupCss, type WrapPicture } from './wrap-group'
 import { linkMarkPairing } from './link-mark-pairing'
 import type { ChainedCommands, RawCommands } from '@tiptap/core'
@@ -367,6 +368,8 @@ const FLOAT_TABLE_CTX = RUN_PICTURE_CTX
 
 const anchorAttrs = {
   docxIndex: { default: null as number | null },
+  /** Anchor generation paired with parsed.blocks; stale epochs are regenerated rather than matched by index. */
+  docxEpoch: { default: null as number | null, rendered: false },
   /** JSON of the table-style paragraph properties (convert.ts tableStyleParaAttr); display only */
   tblPara: { default: null as string | null },
   styleId: { default: null as string | null },
@@ -1757,7 +1760,7 @@ function paragraphAttrsOfListItem(node: PmNode): Record<string, unknown> {
     indentFirstLine: _if,
     ...rest
   } = node.attrs
-  return { ...rest, docxIndex: null }
+  return { ...rest, docxIndex: null, docxEpoch: null }
 }
 
 export const DocHeading = Node.create({
@@ -1895,6 +1898,7 @@ export const DocListItem = Node.create({
                 tr.setNodeMarkup(pos, state.schema.nodes.docListItem, {
                   ...created.attrs,
                   docxIndex: null,
+                  docxEpoch: null,
                   kind: node.attrs.kind,
                   numId: node.attrs.numId,
                   ilvl: node.attrs.ilvl,
@@ -2708,7 +2712,7 @@ function strayTabSpecs(
 
 export function anchorLineSpec(line: Record<string, unknown>): DomSpec {
   const attrs = blockAttrs({
-    attrs: { ...line, docxIndex: null, pageBreakBefore: false },
+    attrs: { ...line, docxIndex: null, docxEpoch: null, pageBreakBefore: false },
     textContent: '',
   })
   delete attrs['data-para']
@@ -3699,6 +3703,7 @@ export const DocTable = Node.create({
   addAttributes() {
     return {
       docxIndex: { default: null as number | null },
+      docxEpoch: { default: null as number | null, rendered: false },
       // table-layout: allow — attribute declaration
       colWidthsPct: { default: null as number[] | null },
       widthPx: { default: null as number | null },
@@ -4321,7 +4326,14 @@ export const NativeTableSupport = Extension.create({
         appendTransaction(transactions, oldState, newState) {
           if (!transactions.some((tr) => tr.docChanged)) return null
           // undo/redo restore what the user had; appending would also wipe the redo stack
-          if (transactions.some((tr) => tr.getMeta(TABLE_TRAILING_SKIP) || tr.getMeta('history$')))
+          if (
+            transactions.some(
+              (tr) =>
+                tr.getMeta(TABLE_TRAILING_SKIP) ||
+                tr.getMeta('history$') ||
+                tr.getMeta(ANCHOR_REBASE_META),
+            )
+          )
             return null
           if (newState.doc.lastChild?.type.name !== 'docTable') return null
           // only when this edit made the table last: imported bodies that already
@@ -4534,6 +4546,7 @@ export const DocProtected = Node.create({
   addAttributes() {
     return {
       docxIndex: { default: null as number | null },
+      docxEpoch: { default: null as number | null, rendered: false },
       blockRevision: { default: null as Record<string, string> | null },
       /** JSON record of a section-break paragraph's tracked w:sectPrChange */
       sectPrChange: { default: null as string | null },
@@ -8324,6 +8337,7 @@ export function pictureIntoLine(
   const image = schema.nodes.docInlineImage.create(pictureRunAttrs(a))
   const left = schema.nodes.docParagraph.create({
     docxIndex: a.docxIndex ?? null,
+    docxEpoch: a.docxIndex != null ? (a.docxEpoch ?? null) : null,
     styleId: a.styleId ?? null,
     ...pictureParagraphAttrs(a, !!a.pageBreakBefore),
   })
@@ -9132,6 +9146,7 @@ const declaredExtensions = [
   BalloonMarkersExtension,
   AutoDirectionExtension,
   StoryViewExtension,
+  AnchorRebaseExtension,
 ]
 
 /**
