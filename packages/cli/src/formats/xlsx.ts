@@ -1573,6 +1573,179 @@ export async function updateExternalLinkCaches(
   }
 }
 
+/** What a whole-workbook recalculation did, and what it found in the result. */
+export interface RecalcReport {
+  /** formula cells in the workbook */
+  formulas: number
+  /** formula cells whose cached value was written */
+  recalculated: number
+  /** formula cells that cache an error after the recalculation, by error, as Sheet!A1 */
+  errors: Record<string, string[]>
+  /** formulas the engine could not compute (left without a value, or with the file's) */
+  uncomputed: string[]
+  /** cells where the engine computes an error but the file caches a value: the file's is kept */
+  disagreed: string[]
+  /** array spill cells whose value changed but cannot be rewritten (no formula of their own) */
+  spills: string[]
+}
+
+/**
+ * Recalculates every formula in the workbook with the local engine and writes
+ * the results as the formulas' cached values, formula text untouched, through
+ * the same writer the app saves with: what a workbook made without cached
+ * values (by a library, by hand) needs before it is read or sent. A formula
+ * with no cached value takes whatever the engine computes, errors included;
+ * one that caches a value the engine turns into an error keeps the file's,
+ * since the engine is not always right where Excel computed it, and is
+ * reported. Then the written file is read back for its formulas and errors.
+ */
+export async function recalcWorkbook(path: string, outputPath: string): Promise<RecalcReport> {
+  const source = await readFile(path)
+  if (!xlsxSidecarPath()) {
+    throw new CliError(EXIT.app, 'the xlsx formula engine was not found', {
+      hint: 'install GenOffice, or set XLSX_SIDECAR_PATH to the xlsx-sidecar executable',
+    })
+  }
+  const r = await withSidecar(
+    async (client) =>
+      (await client.recalcCells({ path, edits: [], reads: [], reportStale: true })) as RecalcResult,
+  )
+  if (r.auditSkipped) {
+    throw new CliError(
+      EXIT.conversion,
+      'this workbook uses the 1904 date system, which the local formula engine does not implement; nothing was recalculated',
+      undefined,
+      { reason: 'unsupported' },
+    )
+  }
+  const stale = r.stale ?? []
+  const unrefreshed = r.staleUnrefreshed ?? []
+  const cached = await cachedFormulaValues(source, unrefreshed)
+  const address = (cell: { sheet: string; row: number; column: number }) =>
+    `${cell.sheet}!${toA1Address(cell.row, cell.column)}`
+  const bySheet = new Map<string, { row: number; column: number; value: FormulaCachedValue }[]>()
+  const write = (cell: RecalcCell) => {
+    const list = bySheet.get(cell.sheet) ?? []
+    // a formula that computes the empty string (IF(A1="","",…)) caches it as text, not as
+    // nothing: an uncached cell is one the engine left without an answer
+    const empty =
+      !cell.isError && cell.boolean === undefined && cell.number == null && cell.formatted === ''
+    list.push({ row: cell.row, column: cell.column, value: empty ? '' : cachedValueFor(cell) })
+    bySheet.set(cell.sheet, list)
+  }
+  const uncomputed: string[] = []
+  const disagreed: string[] = []
+  for (const cell of stale) {
+    // a formula the engine cannot read leaves no result to cache
+    if (cell.isError && cell.formatted === UNPARSED_RESULT) uncomputed.push(address(cell))
+    else write(cell)
+  }
+  for (const cell of unrefreshed) {
+    const existing = cached.get(cell.sheet + '|' + cell.row + '|' + cell.column)
+    // with no cache of its own there is no value Excel computed to protect
+    if (holdsValue(existing)) disagreed.push(address(cell))
+    else if (cell.formatted === UNPARSED_RESULT) uncomputed.push(address(cell))
+    else write(cell)
+  }
+  const formulaValues = [...bySheet].map(([sheetName, cells]) => ({ sheetName, cells }))
+  let written = source
+  if (formulaValues.length > 0) {
+    await writeWorkbook(source, [], outputPath, { formulaValues })
+    written = await readFile(outputPath)
+  } else if (outputPath !== path) {
+    await atomicWriteFile(outputPath, source)
+  }
+  let scan = await scanFormulaCaches(written)
+  let recalculated = formulaValues.reduce((sum, sheet) => sum + sheet.cells.length, 0)
+  // The audit lists the formulas whose result differs from their cache, and the
+  // engine reads an empty <v></v> as 0 or as the empty string: a formula that
+  // computes just that is not listed and stays uncached. Those are read out
+  // one by one and written too.
+  const missing = scan.uncached.filter((cell) => !uncomputed.includes(cell))
+  if (missing.length > 0) {
+    const wanted = new Map<string, Set<string>>()
+    for (const at of missing) {
+      const bang = at.lastIndexOf('!')
+      const sheet = at.slice(0, bang)
+      wanted.set(sheet, (wanted.get(sheet) ?? new Set()).add(at.slice(bang + 1)))
+    }
+    bySheet.clear()
+    await withSidecar(async (client) => {
+      for (const [sheet, cells] of wanted) {
+        const points = [...cells].map((a1) => parseAddress(a1))
+        const read = await recalcRange(client, outputPath, sheet, boundingBox(points))
+        for (const cell of read.cells) {
+          if (!cells.has(toA1Address(cell.row, cell.column))) continue
+          if (cell.isError && cell.formatted === UNPARSED_RESULT) continue
+          write(cell)
+        }
+      }
+    })
+    const more = [...bySheet].map(([sheetName, cells]) => ({ sheetName, cells }))
+    if (more.length > 0) {
+      await writeWorkbook(written, [], outputPath, { formulaValues: more })
+      written = await readFile(outputPath)
+      recalculated += more.reduce((sum, sheet) => sum + sheet.cells.length, 0)
+      scan = await scanFormulaCaches(written)
+    }
+  }
+  for (const cell of scan.uncached) if (!uncomputed.includes(cell)) uncomputed.push(cell)
+  return {
+    formulas: scan.formulas,
+    recalculated,
+    errors: scan.errors,
+    uncomputed,
+    disagreed,
+    spills: (r.staleSpillCells ?? []).map(address),
+  }
+}
+
+/**
+ * Whether a formula's cached <v> holds a value. A library that writes formulas
+ * without computing them leaves an empty <v></v>: that is no value, unless the
+ * cell says it is a string, whose result may be the empty string.
+ */
+function holdsValue(cached: CachedFormulaValue | undefined): boolean {
+  if (cached?.text === undefined) return false
+  return cached.text !== '' || cached.type === 'str'
+}
+
+/** Every formula cell of the workbook as the file caches it: how many, those caching an error, those caching nothing. */
+async function scanFormulaCaches(source: Buffer): Promise<{
+  formulas: number
+  errors: Record<string, string[]>
+  uncached: string[]
+}> {
+  const zip = await loadUserZip(source)
+  const workbook = (await zip.file('xl/workbook.xml')?.async('string')) ?? ''
+  const relationships = (await zip.file('xl/_rels/workbook.xml.rels')?.async('string')) ?? ''
+  const targets = new Map(
+    parseRelationships(relationships)
+      .filter((rel) => rel.id !== undefined && !rel.external)
+      .map((rel) => [rel.id!, worksheetPartPath(rel.target)]),
+  )
+  let formulas = 0
+  const errors: Record<string, string[]> = {}
+  const uncached: string[] = []
+  const cellPattern = /<c\b[^>]*?(?:\/>|>(?:(?!<\/c>)[\s\S])*<\/c>)/g
+  for (const element of parseSheetElements(workbook)) {
+    const part = element.relationshipId ? targets.get(element.relationshipId) : undefined
+    if (part === undefined) continue
+    const xml = (await zip.file(part)?.async('string')) ?? ''
+    for (const match of xml.matchAll(cellPattern)) {
+      if (!/<f\b/.test(match[0])) continue
+      formulas += 1
+      const opening = /^<c\b([^>]*)>/.exec(match[0])?.[1] ?? ''
+      const at = `${element.name}!${/\br="([^"]+)"/.exec(opening)?.[1] ?? '?'}`
+      const value = /<v\b[^>]*>([\s\S]*?)<\/v>/.exec(match[0])?.[1]
+      const type = /\bt="(\w+)"/.exec(opening)?.[1]
+      if (!holdsValue({ type, text: value })) uncached.push(at)
+      else if (type === 'e') (errors[decodeXmlText(value!)] ??= []).push(at)
+    }
+  }
+  return { formulas, errors, uncached }
+}
+
 /** Breaks the given 1-based link indices: every formula referencing them
  * becomes the literal its cached value holds, the links' parts disappear,
  * and the surviving [m] indices renumber. */
