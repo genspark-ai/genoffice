@@ -1,8 +1,33 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
 import JSZip from 'jszip'
 import { buildLaterPagePicturesDocx } from '../packages/docx-engine/tests/helpers/build-docx'
 import { closeAndSaveVideo, launchShell, waitForPageWithUrl } from './helpers'
+
+function picturePosition(image: Locator) {
+  return image.evaluate((img) => {
+    const block = img.closest<HTMLElement>('.doc-protected-image')!
+    const wrap = img.closest('.doc-img-wrap')!
+    const paper = img.closest('.doc-page')!
+    const pane = img.closest('.editor-scroll')!
+    const zoom = img.closest<HTMLElement>('.doc-zoom')!
+    const { x, y, width, height } = img.getBoundingClientRect()
+    const css = getComputedStyle(block)
+    return {
+      x,
+      y,
+      width,
+      height,
+      blockTop: block.getBoundingClientRect().top,
+      wrapTop: wrap.getBoundingClientRect().top,
+      paperTop: paper.getBoundingClientRect().top,
+      scrollTop: pane.scrollTop,
+      paddingTop: css.paddingTop,
+      style: block.style.cssText,
+      scale: getComputedStyle(zoom).scale,
+    }
+  })
+}
 
 for (const pictureNumber of [2, 1]) {
   test(`desktop drag moves only picture ${pictureNumber} on a later page`, async () => {
@@ -36,24 +61,31 @@ for (const pictureNumber of [2, 1]) {
       const scrollTop = await scroller.evaluate((element) => element.scrollTop)
       expect(scrollTop).toBeGreaterThan(firstPageHeight / 2)
 
-      const start = (await image.boundingBox())!
+      const start = await picturePosition(image)
       const x = start.x + start.width / 2
       const y = start.y + start.height / 2
       await page.mouse.move(x, y)
       await page.mouse.down()
       await page.mouse.move(x + 40, y + 18, { steps: 8 })
-      const beforeRelease = (await image.boundingBox())!
+      const beforeRelease = await picturePosition(image)
       await page.mouse.up()
 
       await expect(target).toHaveClass(/ProseMirror-selectednode/)
       await expect(other).not.toHaveClass(/ProseMirror-selectednode/)
       await expect(target).toHaveClass(/img-wrap-topBottom/)
       await expect(viewport).toHaveAttribute('aria-busy', 'false')
-      const landed = (await image.boundingBox())!
-      expect(Math.abs(landed.x - start.x - 40)).toBeLessThanOrEqual(4)
-      expect(Math.abs(landed.y - start.y - 18)).toBeLessThanOrEqual(4)
-      expect(Math.abs(landed.x - beforeRelease.x)).toBeLessThanOrEqual(3)
-      expect(Math.abs(landed.y - beforeRelease.y)).toBeLessThanOrEqual(3)
+      const landed = await picturePosition(image)
+      await page.evaluate(async () => {
+        for (let frame = 0; frame < 8; ++frame)
+          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+      })
+      const settled = await picturePosition(image)
+      const positions = JSON.stringify({ start, beforeRelease, landed, settled })
+      expect(Math.abs(landed.x - start.x - 40), positions).toBeLessThanOrEqual(4)
+      expect(Math.abs(landed.y - start.y - 18), positions).toBeLessThanOrEqual(4)
+      expect(Math.abs(landed.x - beforeRelease.x), positions).toBeLessThanOrEqual(3)
+      expect(Math.abs(landed.y - beforeRelease.y), positions).toBeLessThanOrEqual(3)
+      expect(Math.abs(settled.y - beforeRelease.y), positions).toBeLessThanOrEqual(3)
       const after = await scroller.evaluate((element) => element.scrollTop)
       expect(Math.abs(after - scrollTop)).toBeLessThanOrEqual(2)
 

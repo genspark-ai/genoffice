@@ -353,7 +353,8 @@ jobs:
           retention-days: 7
 
   docs-qt:
-    # Run the native Qt tests and the desktop picture-drag regressions on Windows.
+    # Native Windows coverage is separate from browser/Electron tests. A skipped
+    # Qt test in the Linux suite never substitutes for these CTest targets.
     runs-on: windows-2022
     timeout-minutes: 45
     steps:
@@ -412,12 +413,24 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: *qt-evidence
 
+  docs-desktop-windows:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install desktop dependencies
+        run: npm ci
+
       - name: Build Windows Docs desktop editor
-        run: |
-          npx --no-install install-electron
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm run build -w @genoffice/docs -w @genoffice/shell
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        run: npm run build -w @genoffice/docs -w @genoffice/shell
 
       - name: Windows desktop picture drag regressions
         run: npm run test:e2e -- e2e/docs-desktop-picture-drag.spec.ts
