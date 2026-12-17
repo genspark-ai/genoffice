@@ -90,18 +90,25 @@ export function patchRunPictureXml(xml: string, next: RunPictureGeometry): strin
       // in-line <-> floating: the anchor is rebuilt; a known offset pins it
       // on the column / paragraph like a dragged block picture
       const placed = x != null || y != null
-      out = applyImageWrap(out, wrap, placed ? { x: x ?? 0, y: y ?? 0 } : undefined)
-      return resize(out, next)
-    }
-    // the side of a square/tight/through float is read off its position, so
-    // a side flip keeps the wrap element (and a tight wrap's polygon)
-    if (wrapKind(wrap) !== wrapKind(curWrap)) out = swapAnchorWrap(out, wrap)
-    const side = wrapSide(wrap)
-    if (x == null && side && side !== wrapSide(curWrap)) {
-      out = out.replace(
-        /<wp:positionH\b[\s\S]*?<\/wp:positionH>/,
-        `<wp:positionH relativeFrom="column"><wp:align>${side}</wp:align></wp:positionH>`,
+      out = applyImageWrap(
+        out,
+        wrap,
+        placed ? { x: x ?? 0, y: y ?? 0 } : undefined,
+        undefined,
+        undefined,
+        { explicitSide: true },
       )
+      if (!wrap) return resize(out, next)
+    } else {
+      // The side of a float follows its position. Keep the existing wrap polygon.
+      if (wrapKind(wrap) !== wrapKind(curWrap)) out = swapAnchorWrap(out, wrap)
+      const side = wrapSide(wrap)
+      if (x == null && side && side !== wrapSide(curWrap)) {
+        out = out.replace(
+          /<wp:positionH\b[\s\S]*?<\/wp:positionH>/,
+          `<wp:positionH relativeFrom="column"><wp:align>${side}</wp:align></wp:positionH>`,
+        )
+      }
     }
   }
   if (wrap && /<wp:anchor[\s>]/.test(out)) {

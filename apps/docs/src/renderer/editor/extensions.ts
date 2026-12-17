@@ -15,7 +15,11 @@ import { inlineSegments, type InlineRun, type InlineSegments } from '../text-lay
 import { MultiSelect } from './multi-select'
 import { Editor, Extension, Node, type Attributes } from '@tiptap/core'
 import { SHAPE_INLINE_WRAP } from './floating-z-order'
-import { standalonePictureOffsetPatch } from './picture-layout'
+import {
+  replacePictureRepresentation,
+  standaloneFloatOf,
+  standalonePictureOffsetPatch,
+} from './picture-layout'
 import { COMMIT_GEOMETRY, dragPaperAt } from './geometry-edit'
 import { captureDragScroll, trackMouseGesture } from './mouse-gesture'
 import { createDragGuide } from './drag-guide'
@@ -551,8 +555,7 @@ export const DocRuby = Node.create({
 })
 
 /**
- * Inline picture in a table cell (document content: sizes stay in px, no theme
- * tokens). `xml` is the exact <w:drawing> fragment that saves verbatim.
+ * Inline picture in the text flow. Sizes use CSS pixels. `xml` is the exact <w:drawing> fragment that saves verbatim.
  */
 export const DocInlineImage = Node.create({
   name: 'docInlineImage',
@@ -563,6 +566,16 @@ export const DocInlineImage = Node.create({
   addAttributes() {
     return {
       dataUrl: { default: '' },
+      /** Body picture entered through the ordinary embedded-picture workflow. */
+      bodyPicture: { default: false },
+      /** The file model has an original standalone drawing at the paragraph index. */
+      standaloneSource: { default: false, rendered: false },
+      label: { default: 'Image' },
+      replaceBytes: { default: false, rendered: false },
+      pictureTransformEdited: { default: false, rendered: false },
+      crop: { default: null as PictureInsets | null },
+      fillRect: { default: null as PictureInsets | null },
+      effects: { default: null as ImageEffects | null },
       widthPx: { default: null as number | null },
       heightPx: { default: null as number | null },
       xml: { default: '' },
@@ -600,7 +613,20 @@ export const DocInlineImage = Node.create({
   },
   parseHTML() {
     return [
-      { tag: 'img[data-inline-image]' },
+      {
+        tag: 'img[data-inline-image]',
+        getAttrs: (el) => {
+          const img = el as HTMLImageElement
+          const dataUrl = img.getAttribute('src') ?? ''
+          if (!persistableImage(dataUrl)) return false
+          return {
+            dataUrl,
+            widthPx: parseFloat(img.style.width) || img.width || null,
+            heightPx: parseFloat(img.style.height) || img.height || null,
+            bodyPicture: img.dataset.bodyPicture === '1',
+          }
+        },
+      },
       { tag: 'span[data-inline-rule]', getAttrs: (el) => parseInlineRuleEl(el as HTMLElement) },
     ]
   },
@@ -623,9 +649,35 @@ export const DocInlineImage = Node.create({
       class: 'doc-inline-img',
       src: String(node.attrs.dataUrl),
     }
+    if (node.attrs.bodyPicture) attrs['data-body-picture'] = '1'
     const w = Number(node.attrs.widthPx)
     const h = Number(node.attrs.heightPx)
     const styles: string[] = []
+    const crop = node.attrs.crop as PictureInsets | null
+    const fill = node.attrs.fillRect as PictureInsets | null
+    const filter = pictureFilterCss(node.attrs.effects as ImageEffects | null)
+    const visual = (): DomSpec => {
+      if (!(w > 0 && h > 0 && (crop || fill))) {
+        if (styles.length || filter)
+          attrs.style = [...styles, ...(filter ? [filter] : [])].join(';')
+        return ['img', attrs]
+      }
+      const { src, ...carrier } = attrs
+      const image = cropImageStyle(w, h, crop ?? fill!, !!crop, filter)
+      return [
+        'span',
+        {
+          ...carrier,
+          class: `${attrs.class} doc-img-crop`,
+          style: `position:relative;display:inline-block;${styles.join(';')}`,
+        },
+        [
+          'span',
+          { class: 'doc-img-crop-viewport', style: 'position:absolute;inset:0;overflow:hidden' },
+          ['img', { class: 'doc-inline-img', src, style: image }],
+        ],
+      ]
+    }
     if (w > 0) styles.push(`width:${w}px`, h > 0 ? `height:${h}px` : 'height:auto')
     const ib = node.attrs.border as { color: string; widthPt: number } | null
     if (ib) {
@@ -696,11 +748,7 @@ export const DocInlineImage = Node.create({
         attrs['data-page-rel-x-px'] = left.toFixed(1)
         if (geom.xOrigin === 'page') attrs['data-page-rel-x-from'] = 'page'
       }
-      return [
-        'span',
-        { class: 'doc-inline-img-anchor', 'data-inline-image-anchor': '1' },
-        ['img', attrs],
-      ]
+      return ['span', { class: 'doc-inline-img-anchor', 'data-inline-image-anchor': '1' }, visual()]
     }
     if (xf.length) styles.push(`transform:${xf.join(' ')}`)
     // the picture keeps its extent box (turned about its centre) while the
@@ -867,8 +915,7 @@ export const DocInlineImage = Node.create({
       if (margin[side] != null) styles.push(`margin-${side}:${margin[side]}`)
     }
     if (sliverGuard) styles.push(sliverGuard)
-    if (styles.length) attrs.style = styles.join(';')
-    return ['img', attrs]
+    return visual() as never
   },
   addNodeView() {
     return ({ node }) => {
@@ -876,22 +923,26 @@ export const DocInlineImage = Node.create({
         DOMSerializer.renderSpec(document, n.type.spec.toDOM!(n)).dom as HTMLElement
       // rules and floating pictures keep their plain rendering (no handles)
       if (node.attrs.rule || node.attrs.wrap) return { dom: render(node), update: () => false }
-      const img = render(node) as HTMLImageElement
+      let picture = render(node)
       const dom = document.createElement('span')
       dom.className = INLINE_PIC_CLASS
-      dom.appendChild(img)
+      dom.appendChild(picture)
       for (const spec of imageSelectionControlsSpec())
         dom.appendChild(DOMSerializer.renderSpec(document, spec as never).dom)
       return {
         dom,
         update: (n: PmNode) => {
           if (n.type !== node.type || n.attrs.rule || n.attrs.wrap) return false
-          const fresh = render(n) as HTMLImageElement
-          if (fresh.tagName !== 'IMG') return false
-          img.className = fresh.className
-          img.setAttribute('style', fresh.getAttribute('style') ?? '')
-          if (img.getAttribute('src') !== fresh.getAttribute('src'))
-            img.setAttribute('src', fresh.getAttribute('src') ?? '')
+          const fresh = render(n)
+          if (fresh.tagName !== 'IMG' || picture.tagName !== 'IMG') {
+            picture.replaceWith(fresh)
+            picture = fresh
+          } else {
+            picture.className = fresh.className
+            picture.setAttribute('style', fresh.getAttribute('style') ?? '')
+            if (picture.getAttribute('src') !== fresh.getAttribute('src'))
+              picture.setAttribute('src', fresh.getAttribute('src') ?? '')
+          }
           return true
         },
         ignoreMutation: () => true,
@@ -3927,6 +3978,10 @@ export const DocProtected = Node.create({
       imageIndentLeftTwips: { default: null as number | null },
       imageWrap: { default: null as string | null },
       imageLayoutEditable: { default: false },
+      imageRunXml: { default: null, rendered: false },
+      imageRunProperties: { default: null, rendered: false },
+      imageRunMarks: { default: null, rendered: false },
+      imageParagraphAttrs: { default: null, rendered: false },
       /** side wrap with no room for text beside (floating table): band at the offset */
       imageBand: { default: false },
       imageWrapDistTopEmu: { default: null as number | null },
@@ -4981,24 +5036,7 @@ function protectedDomSpec(node: PmNode): DomSpec {
     if (rect && imageWidthPx && imageHeightPx) {
       const W = Number(imageWidthPx)
       const H = Number(imageHeightPx)
-      const span = (a: number, b: number) => Math.max(0.01, 1 - a - b)
-      let sw: number, sh: number, dx: number, dy: number
-      if (imageCrop) {
-        // crop: the window shows the (1-l-r)×(1-t-b) slice of the source
-        sw = W / span(rect.l, rect.r)
-        sh = H / span(rect.t, rect.b)
-        dx = -rect.l * sw
-        dy = -rect.t * sh
-      } else {
-        // fillRect: the image occupies the inset (negative = bleeding) sub-rect
-        sw = W * (1 - rect.l - rect.r)
-        sh = H * (1 - rect.t - rect.b)
-        dx = rect.l * W
-        dy = rect.t * H
-      }
-      imgAttrs['style'] =
-        `position:absolute;left:${dx.toFixed(1)}px;top:${dy.toFixed(1)}px;` +
-        `width:${sw.toFixed(1)}px;height:${sh.toFixed(1)}px;max-width:none${filterCss ? `;${filterCss}` : ''}`
+      imgAttrs['style'] = cropImageStyle(W, H, rect, !!imageCrop, filterCss)
       // the crop wrap carries the positioning margins itself, so the footprint
       // inset folds into them instead of replacing them
       const cropWrapMargins = foldQuarterTurnMargins(
@@ -5903,6 +5941,28 @@ function mountTextboxEditors(
 /** editor-only wrapper of an inline run picture: the selection handles hang off it */
 const INLINE_PIC_CLASS = 'doc-inline-pic'
 
+interface PictureInsets {
+  l: number
+  t: number
+  r: number
+  b: number
+}
+
+/** Position the original pixels inside the drawing's visible extent. */
+function cropImageStyle(
+  w: number,
+  h: number,
+  insets: PictureInsets,
+  crop: boolean,
+  filter: string,
+): string {
+  const width = crop ? w / Math.max(0.01, 1 - insets.l - insets.r) : w * (1 - insets.l - insets.r)
+  const height = crop ? h / Math.max(0.01, 1 - insets.t - insets.b) : h * (1 - insets.t - insets.b)
+  const x = crop ? -insets.l * width : insets.l * w
+  const y = crop ? -insets.t * height : insets.t * h
+  return `position:absolute;left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;width:${width.toFixed(1)}px;height:${height.toFixed(1)}px;max-width:none${filter ? `;${filter}` : ''}`
+}
+
 /** Word-style handle drag on an inline run picture (table cells, header /
  *  footer cells, textboxes): corners keep the aspect ratio, edges free one side */
 export function inlinePictureResizePlugin(): Plugin {
@@ -5980,7 +6040,7 @@ function startRunPictureResize(
     if (west || east) return { w: Math.max(12, startW + (west ? -dx : dx)), h: startH }
     return { w: startW, h: Math.max(12, startH + (north ? -dy : dy)) }
   }
-  const rect = img.getBoundingClientRect()
+  const rect = (img.closest('.doc-img-crop') ?? img).getBoundingClientRect()
   const guide = createDragGuide(
     img.ownerDocument,
     'outline',
@@ -6083,10 +6143,8 @@ export function runPictureAtEvent(
     ((target as HTMLElement | null)?.closest?.('img.doc-inline-img') as HTMLImageElement | null) ??
     findBehindRunPictureAt(x, y)
   if (!img || !view.dom.contains(img)) return null
-  // front/behind pictures render inside an anchor span: that span is the node's DOM
-  const host = img.parentElement?.classList.contains('doc-inline-img-anchor')
-    ? img.parentElement
-    : img
+  const host =
+    img.closest('.doc-inline-img-anchor, .doc-inline-pic') ?? img.closest('.doc-img-crop') ?? img
   let pos = -1
   view.state.doc.descendants((node, p) => {
     if (pos !== -1) return false
@@ -6094,14 +6152,14 @@ export function runPictureAtEvent(
     return pos === -1
   })
   const node = pos === -1 ? null : view.state.doc.nodeAt(pos)
-  if (!node?.attrs.wrap || node.attrs.rule) return null
+  if (!node || node.attrs.rule) return null
   return { img, pos }
 }
 
 function startRunPictureDrag(view: EditorView, event: MouseEvent): boolean {
   if (event.button !== 0 || !view.editable) return false
   const hit = runPictureAtEvent(view, event.target, event.clientX, event.clientY)
-  if (!hit) return false
+  if (!hit || !view.state.doc.nodeAt(hit.pos)?.attrs.wrap) return false
   const { img, pos } = hit
   event.preventDefault()
   view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos)))
@@ -7085,21 +7143,31 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
             if (!imgBody) imgBody = findFloatImageAt(event.clientX, event.clientY)
             if (!imgBody) body = findBehindBoxAt(event.clientX, event.clientY)
           }
-          if (!handle && !body && !imgBody) return false
-          const wrapper = (handle ?? body ?? imgBody)!.closest(
-            '.doc-protected',
-          ) as HTMLElement | null
+          const inlineImage = target.matches('img.doc-inline-img')
+            ? target.closest<HTMLElement>('.doc-inline-pic')
+            : null
+          const wrapper =
+            (handle ?? body ?? imgBody)?.closest<HTMLElement>('.doc-protected') ??
+            inlineImage?.closest<HTMLElement>('p')
           if (!wrapper) return false
 
           // Find the ProseMirror node position
           let pos = -1
           view.state.doc.descendants((node, p) => {
             if (pos !== -1) return false
-            if (node.type.name === 'docProtected' && view.nodeDOM(p) === wrapper) pos = p
+            if (
+              (node.type.name === 'docProtected' ||
+                (inlineImage && node.type.name === 'docParagraph')) &&
+              view.nodeDOM(p) === wrapper
+            )
+              pos = p
             return pos === -1
           })
           if (pos === -1) return false
-          const node = view.state.doc.nodeAt(pos)
+          const carrier = view.state.doc.nodeAt(pos)
+          if (!carrier) return false
+          const embedded = inlineImage && carrier.type.name === 'docParagraph'
+          const node = embedded ? standaloneFloatOf(carrier) : carrier
           if (!node) return false
           const isImage = node.attrs.blockType === 'image'
           const isTextbox = Array.isArray(node.attrs.textboxes) && node.attrs.textboxes.length > 0
@@ -7114,11 +7182,16 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
           // read-only box: it is a picture, so grab it like one
           const isPictureBox = !!pressedBox?.picture
           const isShapeBody = isTextbox && (!!boxes[0]?.prst || isPictureBox)
-          if (!handle && !isShapeBody && !(imgBody && isImage)) return false
+          if (!handle && !isShapeBody && !((imgBody || embedded) && isImage)) return false
 
           event.preventDefault()
           event.stopPropagation()
-          view.dispatch(selectBoxAt(view.state.tr, pos, Math.max(0, boxes.indexOf(pressedBox!))))
+          const tr = view.state.tr
+          view.dispatch(
+            embedded
+              ? tr.setSelection(NodeSelection.create(tr.doc, pos + 1))
+              : selectBoxAt(tr, pos, Math.max(0, boxes.indexOf(pressedBox!))),
+          )
           // preventDefault suppressed the native focus: restore it, or
           // keyboard follow-ups (Delete, undo, arrows) go nowhere
           view.focus()
@@ -7137,7 +7210,7 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
           // attrs carry no numeric offset (fresh floats, align presets,
           // inline pictures) derive it from the rendered slot, so the drop
           // lands exactly where the user let go instead of jumping.
-          const innerWrap = wrapper.querySelector('.doc-img-wrap') as HTMLElement | null
+          const innerWrap = inlineImage ?? wrapper.querySelector<HTMLElement>('.doc-img-wrap')
           const startVisualRect = (innerWrap ?? wrapper).getBoundingClientRect()
           const wrapperStartRect = wrapper.getBoundingClientRect()
           const anchorLocked = !!node.attrs.imageAnchorLocked
@@ -7224,7 +7297,7 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
           const visual = (
             isTextbox
               ? (wrapper.querySelector('.box-rotator') ?? wrapper.querySelector('.doc-textbox'))
-              : wrapper.querySelector('.doc-img-crop, .doc-protected-img')
+              : wrapper.querySelector('.doc-img-crop, .doc-protected-img, .doc-inline-img')
           ) as HTMLElement | null
           // Images may already carry a rotation/flip transform: the drag translate
           // must compose with it (prepended = applied in screen space) and the
@@ -7362,8 +7435,10 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
             if (state.doc !== sourceDocument) return
             const position = dragDocument ? dragDocument.toSource(pos) : pos
             if (position === undefined) return
-            const currentNode = state.doc.nodeAt(position)
-            if (!currentNode?.eq(node)) return
+            const currentCarrier = state.doc.nodeAt(position)
+            if (!currentCarrier?.eq(carrier)) return
+            const currentNode = embedded ? standaloneFloatOf(currentCarrier) : currentCarrier
+            if (!currentNode) return
             const dispatch = dragDocument ? dragDocument.dispatch : view.dispatch
             if (isImage && modelPaper && dragDocument?.paperAt) {
               const paper = dragDocument.paperAt(dropTop)
@@ -7416,7 +7491,7 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
               }
               const tr = state.tr
               if (anchor) {
-                tr.delete(position, position + currentNode.nodeSize)
+                tr.delete(position, position + currentCarrier.nodeSize)
                 const insert = tr.mapping.map(anchor.pos + (afterOpener ? anchor.node.nodeSize : 0))
                 tr.insert(
                   insert,
@@ -7430,12 +7505,32 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
               } else {
                 // The picture stays in its measured slot until the next layout.
                 // Attribute steps preserve that slot in the page projection.
-                for (const [key, value] of Object.entries(attrs)) {
-                  if (value !== currentNode.attrs[key]) tr.setNodeAttribute(position, key, value)
-                }
+                if (embedded)
+                  replacePictureRepresentation(
+                    tr,
+                    position,
+                    position + currentCarrier.nodeSize,
+                    currentNode.type.create({
+                      ...currentNode.attrs,
+                      ...attrs,
+                    }),
+                  )
+                else
+                  for (const [key, value] of Object.entries(attrs)) {
+                    if (value !== currentNode.attrs[key]) tr.setNodeAttribute(position, key, value)
+                  }
                 tr.setSelection(NodeSelection.create(tr.doc, position))
               }
+              // A replacement has no measured slot in the old paper. Keep the
+              // drag image at its release point until the new paper is published.
+              if (embedded && !anchor && visual) {
+                visual.style.transform =
+                  `translate(${(dropLeft - startVisualRect.left + scroll.x) / zoom}px, ${(landing.top - startVisualRect.top + scroll.y) / zoom}px)` +
+                  (baseTransform ? ` ${baseTransform}` : '')
+              }
               dispatch(tr.setMeta(COMMIT_GEOMETRY, true))
+              if (dragDocument.readState().doc === state.doc && visual)
+                visual.style.transform = baseTransform
               return
             }
             if (isImage && fixedPage && onOriginalPage(dropTop + scroll.y - sourceScroll.y)) {
@@ -7578,7 +7673,7 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
                   const origin = pictureParagraphOrigin(
                     view,
                     wrapper,
-                    pos + currentNode.nodeSize,
+                    pos + currentCarrier.nodeSize,
                     paragraphAnchor,
                     afterOpener,
                     movedNode,
@@ -7600,7 +7695,7 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
                   ? dragDocument.toSource(paragraphAnchor.pos)
                   : paragraphAnchor.pos
                 if (anchor === undefined) return
-                const tr = state.tr.delete(position, position + currentNode.nodeSize)
+                const tr = state.tr.delete(position, position + currentCarrier.nodeSize)
                 const insertPos = tr.mapping.map(
                   anchor + (afterOpener ? paragraphAnchor.node.nodeSize : 0),
                 )
@@ -7618,7 +7713,14 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
                     zoom,
                   )
               } else {
-                const tr = state.tr.setNodeMarkup(position, undefined, attrs)
+                const tr = embedded
+                  ? state.tr.replaceWith(
+                      position,
+                      position + currentCarrier.nodeSize,
+                      currentNode.type.create(attrs),
+                    )
+                  : state.tr.setNodeMarkup(position, undefined, attrs)
+                if (embedded) tr.setSelection(NodeSelection.create(tr.doc, position))
                 if (dragDocument || horizontal) tr.setMeta(COMMIT_GEOMETRY, true)
                 dispatch(tr)
                 if (!dragDocument)

@@ -339,15 +339,17 @@ export function computeFormatState(
           ? str(protAttrs.imageDataUrl)
           : null,
     imageWrap: inlinePic ? str(inlinePic.wrap) : box ? shapeWrapOf(box) : str(protAttrs.imageWrap),
-    imageAlign: str(protAttrs.imageAlign),
+    imageAlign: inlinePic
+      ? str(ed.state.selection.$from.parent.attrs.align)
+      : str(protAttrs.imageAlign),
     imageWidthPx: num(
       inlinePic ? inlinePic.widthPx : pictureBox ? box?.widthPx : protAttrs.imageWidthPx,
     ),
     imageHeightPx: num(
       inlinePic ? inlinePic.heightPx : pictureBox ? box?.heightPx : protAttrs.imageHeightPx,
     ),
-    imageFlipH: !!protAttrs.imageFlipH,
-    imageFlipV: !!protAttrs.imageFlipV,
+    imageFlipH: inlinePic ? !!inlinePic.flipH : !!protAttrs.imageFlipH,
+    imageFlipV: inlinePic ? !!inlinePic.flipV : !!protAttrs.imageFlipV,
     imageHasDocxIndex: protAttrs.docxIndex != null,
     imageKey: imageSelected ? ed.state.selection.from : null,
     textboxSelected: !!box && !pictureBox,

@@ -913,6 +913,25 @@ function blockToPmNode(
   options: PmDocOptions = {},
   followers: Block[] = [],
 ): PmNode {
+  const imageParagraph = block.imageParagraph
+    ? blockToPmNode(
+        { ...block, ...block.imageParagraph, imageParagraph: undefined },
+        rowCapTwips,
+        budget,
+        options,
+        followers,
+      )
+    : null
+  if (imageParagraph && !block.imageWrap) {
+    for (const child of imageParagraph.content ?? []) {
+      if (child.type === 'docInlineImage' && child.attrs) child.attrs.standaloneSource = true
+    }
+    return imageParagraph
+  }
+  const sourceImage =
+    imageParagraph?.type === 'docParagraph' && imageParagraph.content?.length === 1
+      ? imageParagraph.content[0]
+      : null
   if (block.altChunk && options.legacyTableIndent)
     options = { ...options, legacyTableIndent: false }
   const commentEndOffsets: Record<string, number> = {}
@@ -1066,6 +1085,14 @@ function blockToPmNode(
           imageWrap: block.imageWrap ?? null,
           imageLayoutEditable:
             block.type === 'image' && canPatchPictureLayoutXml(block.originalXml),
+          ...(sourceImage?.type === 'docInlineImage' && sourceImage.attrs?.bodyPicture
+            ? {
+                imageRunXml: sourceImage.attrs.xml,
+                imageRunProperties: sourceImage.attrs.rawRPr,
+                imageRunMarks: sourceImage.marks ?? null,
+                imageParagraphAttrs: imageParagraph?.attrs,
+              }
+            : {}),
           imageBand: block.imageBand ?? false,
           imageWrapDistTopEmu: block.imageWrapDistTopEmu ?? null,
           imageWrapDistBottomEmu: block.imageWrapDistBottomEmu ?? null,
@@ -2340,6 +2367,9 @@ export function runsToInline(runs: Run[], commentEndOffsets?: Record<string, num
           widthPx: run.image.widthPx ?? null,
           heightPx: run.image.heightPx ?? null,
           xml: run.image.xml,
+          ...(run.image.bodyEditable && canPatchPictureLayoutXml(run.image.xml)
+            ? { bodyPicture: true }
+            : {}),
           wrap: run.image.wrap ?? null,
           offsetXEmu: run.image.offsetXEmu ?? null,
           offsetYEmu: run.image.offsetYEmu ?? null,
@@ -2352,6 +2382,9 @@ export function runsToInline(runs: Run[], commentEndOffsets?: Record<string, num
           wrapDistLeftEmu: run.image.wrapDistLeftEmu ?? null,
           wrapDistRightEmu: run.image.wrapDistRightEmu ?? null,
           border: run.image.border ?? null,
+          ...(run.image.crop ? { crop: run.image.crop } : {}),
+          ...(run.image.fillRect ? { fillRect: run.image.fillRect } : {}),
+          ...(run.image.effects ? { effects: run.image.effects } : {}),
           lineCenterV: run.image.lineCenterV ?? false,
           rotDeg: run.image.rotDeg ?? null,
           flipH: run.image.flipH ?? false,
@@ -3331,7 +3364,9 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
       original &&
       !usedIndexes.has(idx!) &&
       node.attrs?.sectionBoundary !== false &&
-      signatureOfBlock(original) === signatureOfGenerated(generated)
+      signatureOfBlock(
+        original.imageParagraph ? { ...original, ...original.imageParagraph } : original,
+      ) === signatureOfGenerated(generated)
     ) {
       usedIndexes.add(idx!)
       mapAnchor(idx!)
@@ -3346,7 +3381,10 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
       if (replacesOriginal) {
         usedIndexes.add(idx!)
         mapAnchor(idx!)
-        applyRawPPr(generated, original!)
+        const source = original!.imageParagraph
+          ? { ...original!, ...original!.imageParagraph }
+          : original!
+        applyRawPPr(generated, source)
         if (node.attrs?.sectionBoundary === false && generated.rawPPr)
           generated.rawPPr = withoutSectionProperties(generated.rawPPr)
       } else if (original) {
@@ -4375,6 +4413,13 @@ function newPictureXml(node: PmNode): string {
     newPictureTokenOf.set(node, token)
   }
   newPictures.set(token, bytes)
+  const original = String(node.attrs?.xml ?? '')
+  if (node.attrs?.replaceBytes && /\br:embed="/.test(original)) {
+    return original
+      .replace(/\br:embed="[^"]*"/, `r:embed="${token}"`)
+      .replace(/\s*<a:srcRect\b[^>]*\/>/g, '')
+      .replace(/<a:fillRect\b[^>]*\/>/g, '<a:fillRect/>')
+  }
   return inlinePictureDrawingXml({
     rId: token,
     docPrId: token,
@@ -4463,7 +4508,9 @@ export function inlineToRuns(content: PmNode[]): Run[] {
       const rule = node.attrs?.rule as NonNullable<Run['image']>['rule'] | null | undefined
       const w = Number(node.attrs?.widthPx)
       const h = Number(node.attrs?.heightPx)
-      let xml = String(node.attrs?.xml ?? '') || (rule ? '' : newPictureXml(node))
+      let xml = node.attrs?.replaceBytes
+        ? newPictureXml(node)
+        : String(node.attrs?.xml ?? '') || (rule ? '' : newPictureXml(node))
       // size, wrap and position edits; untouched geometry keeps the bytes
       if (xml && !rule) {
         const a = node.attrs ?? {}
@@ -4477,6 +4524,13 @@ export function inlineToRuns(content: PmNode[]): Run[] {
           relV: (a.relV as RunPictureGeometry['relV']) ?? null,
           lineCenterV: !!a.lineCenterV,
         })
+        if (a.pictureTransformEdited) {
+          xml = patchImageParagraphXml(xml, {
+            rotDeg: Number(a.rotDeg) || 0,
+            flipH: Boolean(a.flipH),
+            flipV: Boolean(a.flipV),
+          })
+        }
       }
       if ((dataUrl || rule) && xml) {
         runs.push({

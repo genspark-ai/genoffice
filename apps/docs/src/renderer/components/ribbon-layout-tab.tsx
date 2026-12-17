@@ -1,11 +1,17 @@
 import { useRef, useState } from 'react'
+import { NodeSelection } from '@tiptap/pm/state'
 import { type SectionSettings, type TextboxDisplay } from '@genoffice/docx-engine'
 import { WRAP_OPTIONS } from './ContextMenu'
 import { MarginDialog, marginsFitPage, type PageMargins } from './MarginDialog'
 import { LengthInput } from './LengthInput'
 import { PaperSizeDialog } from './PaperSizeDialog'
 import { insertColumnBreak, insertTextWrappingBreak } from '../editor/page-break'
-import { setFloatingWrap, shapeWrapOf } from '../editor/floating-z-order'
+import {
+  setFloatingWrap,
+  setStandalonePictureLayout,
+  shapeWrapOf,
+} from '../editor/floating-z-order'
+import { standaloneFloatOf } from '../editor/picture-layout'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { useMeasurement } from '../use-measurement'
 import {
@@ -200,17 +206,21 @@ export function LayoutTab({
   // Arrange group: enabled when a floating object (image/textbox) is selected; maps to Word's Position / Wrap Text
   const protAttrs = editor.getAttributes('docProtected')
   const isImage = protAttrs?.blockType === 'image' && !!protAttrs.imageDataUrl
+  const selection = editor.state.selection
+  const inline = selection instanceof NodeSelection && selection.node.type.name === 'docInlineImage'
+  const canFloatInline =
+    inline && selection.$from.depth === 1 && !!standaloneFloatOf(selection.$from.parent)
   const isFloatingBox =
     Array.isArray(protAttrs?.textboxes) && (protAttrs.textboxes as unknown[]).length > 0
-  const canWrap = hasDoc && (isImage || isFloatingBox)
+  const canWrap = hasDoc && (isImage || inline || isFloatingBox)
   // position presets write imagePosH/imagePosV (and clear the drag offsets):
   // original images patch through imagePatchOf, newly inserted ones save the
   // same margin-relative align pair via NewImage.posH/posV
-  const canPosition = hasDoc && isImage
+  const canPosition = hasDoc && (isImage || canFloatInline)
   const boxes = protAttrs?.textboxes as TextboxDisplay[] | undefined
   const currentWrap = boxes?.length
     ? shapeWrapOf(boxes[0])
-    : ((protAttrs?.imageWrap as string | null) ?? null)
+    : (((inline ? selection.node.attrs.wrap : protAttrs?.imageWrap) as string | null) ?? null)
 
   const applyWrap = (value: string | null) => {
     setFloatingWrap(editor, value)
@@ -218,17 +228,13 @@ export function LayoutTab({
   }
 
   const applyPositionPreset = (h: 'left' | 'center' | 'right', v: 'top' | 'center' | 'bottom') => {
-    editor
-      .chain()
-      .focus()
-      .updateAttributes('docProtected', {
-        imageWrap: h === 'right' ? 'square-right' : 'square-left',
-        imagePosH: h,
-        imagePosV: v,
-        imageOffsetXEmu: null,
-        imageOffsetYEmu: null,
-      })
-      .run()
+    setStandalonePictureLayout(editor, {
+      imageWrap: h === 'right' ? 'square-right' : 'square-left',
+      imagePosH: h,
+      imagePosV: v,
+      imageOffsetXEmu: null,
+      imageOffsetYEmu: null,
+    })
     setDropdown(() => null)
   }
 

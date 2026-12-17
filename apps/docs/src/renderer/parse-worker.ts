@@ -28,6 +28,7 @@ self.onmessage = async (e: MessageEvent<ParseWorkerRequest>) => {
   try {
     performance.mark('open-v2:worker:request')
     const parsed = await parseDocx(new Uint8Array(bytes), {
+      editableInlinePictures: true,
       deliverOpening: opening
         ? async (preview) => {
             const paused =

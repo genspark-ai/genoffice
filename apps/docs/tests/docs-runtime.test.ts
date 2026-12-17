@@ -604,11 +604,10 @@ describe('shared Docs runtime', () => {
         input: { url: `data:image/png;base64,${base64}` },
       })
       expect(result.isError, result.output).not.toBe(true)
-      const image = editor.state.doc.child(0)
-      expect(image.type.name).toBe('docProtected')
-      expect(image.attrs.genImage).toMatchObject({
-        base64,
-        mime: 'image/png',
+      const image = editor.state.doc.child(0).firstChild
+      expect(image?.type.name).toBe('docInlineImage')
+      expect(image?.attrs).toMatchObject({
+        dataUrl: `data:image/png;base64,${base64}`,
         widthPx: 100,
         heightPx: 80,
       })
@@ -866,7 +865,7 @@ describe('shared Docs runtime', () => {
     release({ base64: 'iVBORw0KGgoAAAAA' })
     const result = await pending
     expect(result.isError, result.output).not.toBe(true)
-    expect(editor.state.doc.child(0).type.name).toBe('docProtected')
+    expect(editor.state.doc.child(0).firstChild?.type.name).toBe('docInlineImage')
     runtime.dispose()
   })
 

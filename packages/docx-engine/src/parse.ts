@@ -370,6 +370,8 @@ export interface ParseExtras {
 }
 
 export interface ParseOptions {
+  /** Include the authoring paragraph alongside the standalone picture record. */
+  editableInlinePictures?: boolean
   /** expand w:altChunk parts into display blocks (off inside the chunk's own parse) */
   expandAltChunks?: boolean
   /** run the property resolver beside the legacy path and collect disagreements in extras.resolveDiff */
@@ -492,6 +494,7 @@ export async function parseDocx(
   const noteNumbers = noteNumbersOf(documentXml, footnotes, endnotes, footnoteProps, endnoteProps)
   const buildCtx: BuildContext = {
     zip,
+    editableInlinePictures: options.editableInlinePictures,
     compat,
     resolver,
     ...(resolveDiff ? { resolveDiff } : {}),
@@ -686,7 +689,15 @@ export async function parseDocx(
     if (el.name === 'w:altChunk' && options.expandAltChunks !== false) {
       const styleCount = styles.size
       const numberingCount = numbering.size
-      const expanded = await expandAltChunk(xml, zip, rels, styles, numbering, docPath)
+      const expanded = await expandAltChunk(
+        xml,
+        zip,
+        rels,
+        styles,
+        numbering,
+        docPath,
+        options.editableInlinePictures,
+      )
       if (styles.size !== styleCount || numbering.size !== numberingCount) {
         // Imported definitions can turn a previously unresolved style into
         // an inherited format. Earlier blocks keep their original projection.
@@ -859,6 +870,7 @@ function normalizeBody(blocks: Block[], ctx: BuildContext): void {
 
 interface BuildContext {
   zip: JSZip
+  editableInlinePictures?: boolean
   sourcePath?: string
   styles: Map<string, StyleInfo>
   rels: Map<string, RelInfo>
@@ -972,6 +984,7 @@ async function expandAltChunk(
   styles: Map<string, StyleInfo>,
   numbering: Map<string, NumberingDef>,
   sourcePath = 'word/document.xml',
+  editableInlinePictures?: boolean,
 ): Promise<Block[]> {
   const rId = /\br:id\s*=\s*["']([^"']+)["']/.exec(xml)?.[1]
   if (!rId) return []
@@ -993,7 +1006,7 @@ async function expandAltChunk(
       }
       return []
     }
-    const sub = await parseDocx(bytes, { expandAltChunks: false })
+    const sub = await parseDocx(bytes, { expandAltChunks: false, editableInlinePictures })
     for (const [id, info] of sub.styles) if (!styles.has(id)) styles.set(id, info)
     let nextNumId = 1
     for (const id of numbering.keys()) nextNumId = Math.max(nextNumId, (Number(id) || 0) + 1)
@@ -1747,12 +1760,23 @@ async function buildBlock(
           // Word lays out the anchor paragraph's own (empty) line beside a
           // side-wrapped picture and under a behind/in-front one alike
           const overlay = meta.imageWrap === 'front' || meta.imageWrap === 'behind'
+          let imageParagraph: Block['imageParagraph']
+          if (ctx.editableInlinePictures && el.name === 'w:p' && drawings.length === 1) {
+            await resolveBlipMedia(detect, ctx)
+            const paragraph = buildTextParagraph(base, xml, ctx, true, el.start)
+            if (paragraph.runs?.some((run) => run.image && !run.image.rule)) {
+              const { id: _id, docxIndex: _index, originalXml: _xml, ...editable } = paragraph
+              imageParagraph = editable
+            }
+          }
           return {
             ...base,
             type: 'image',
             label: 'Image',
             imageDataUrl: image,
             ...meta,
+            ...(ctx.editableInlinePictures ? { rawPPr: rawPPrOf(xml) } : {}),
+            ...(imageParagraph ? { imageParagraph } : {}),
             ...((sideWrapped && !meta.imageBand) || overlay
               ? { anchorLine: anchorLineOf(xml, ctx) }
               : {}),
@@ -2551,6 +2575,13 @@ function buildTextParagraph(
     { eff: eff0, rctx },
   )
   shadowParaFormat(ctx, 'body', pPr, styleBidiOf(ctx, styleId, listRef), direct, runs)
+  if (ctx.editableInlinePictures) {
+    for (const run of runs) {
+      const image = run.image
+      if (image && !image.rule && /<wp:(?:inline|anchor)\b/.test(image.xml))
+        image.bodyEditable = true
+    }
+  }
   const spaceOnly = runs.length > 0 && spaceOnlyRuns(runs) && !hasLayoutRunContent(pNode)
   // a paragraph holding only page/column breaks lays its break line like an
   // empty one: by the mark's face and size, else the break run's
@@ -5256,6 +5287,10 @@ function buildRun(
         if (xf.flipV) image.flipV = true
         // anchored (floating) picture kept as a run image: carry the wrap kind
         // and anchor offsets so the editor can float it instead of inlining
+        const fill = pictureFillGeometryOf(drawingXml)
+        if (fill.imageCrop) image.crop = fill.imageCrop
+        if (fill.imageFillRect) image.fillRect = fill.imageFillRect
+        if (fill.imageEffects) image.effects = fill.imageEffects
         Object.assign(image, runPictureAnchorOf(drawingXml))
       }
     }
@@ -8849,6 +8884,37 @@ export function runPictureAnchorOf(drawingXml: string): RunPictureAnchor {
   return anchor
 }
 
+function pictureFillGeometryOf(
+  xml: string,
+): Pick<ImageMeta, 'imageCrop' | 'imageEffects' | 'imageFillRect'> {
+  const meta: Pick<ImageMeta, 'imageCrop' | 'imageEffects' | 'imageFillRect'> = {}
+  // source crop (a:srcRect) and fill placement (a:stretch/a:fillRect): applied
+  // by the renderer as an overflow-hidden window over a scaled/offset image
+  const srcRect = /<a:srcRect\s[^>]*\/>/.exec(xml)?.[0]
+  if (srcRect) {
+    const crop = {
+      l: rectFrac(srcRect, 'l'),
+      t: rectFrac(srcRect, 't'),
+      r: rectFrac(srcRect, 'r'),
+      b: rectFrac(srcRect, 'b'),
+    }
+    if (crop.l || crop.t || crop.r || crop.b) meta.imageCrop = crop
+  }
+  const effects = blipEffectsOf(xml)
+  if (effects) meta.imageEffects = effects
+  const fillRect = /<a:stretch>\s*<a:fillRect\s[^>]*\/>/.exec(xml)?.[0]
+  if (fillRect) {
+    const fr = {
+      l: rectFrac(fillRect, 'l'),
+      t: rectFrac(fillRect, 't'),
+      r: rectFrac(fillRect, 'r'),
+      b: rectFrac(fillRect, 'b'),
+    }
+    if (fr.l || fr.t || fr.r || fr.b) meta.imageFillRect = fr
+  }
+  return meta
+}
+
 function imageMeta(xml: string, ctx?: BuildContext): ImageMeta {
   const meta: ImageMeta = {}
   const drawingAt = xml.search(/<w:(?:drawing|pict)[\s>]/)
@@ -8974,30 +9040,7 @@ function imageMeta(xml: string, ctx?: BuildContext): ImageMeta {
   if (xf.flipV) meta.imageFlipV = true
   const border = picBorderOf(xml)
   if (border) meta.imageBorder = border
-  // source crop (a:srcRect) and fill placement (a:stretch/a:fillRect): applied
-  // by the renderer as an overflow-hidden window over a scaled/offset image
-  const srcRect = /<a:srcRect\s[^>]*\/>/.exec(xml)?.[0]
-  if (srcRect) {
-    const crop = {
-      l: rectFrac(srcRect, 'l'),
-      t: rectFrac(srcRect, 't'),
-      r: rectFrac(srcRect, 'r'),
-      b: rectFrac(srcRect, 'b'),
-    }
-    if (crop.l || crop.t || crop.r || crop.b) meta.imageCrop = crop
-  }
-  const effects = blipEffectsOf(xml)
-  if (effects) meta.imageEffects = effects
-  const fillRect = /<a:stretch>\s*<a:fillRect\s[^>]*\/>/.exec(xml)?.[0]
-  if (fillRect) {
-    const fr = {
-      l: rectFrac(fillRect, 'l'),
-      t: rectFrac(fillRect, 't'),
-      r: rectFrac(fillRect, 'r'),
-      b: rectFrac(fillRect, 'b'),
-    }
-    if (fr.l || fr.t || fr.r || fr.b) meta.imageFillRect = fr
-  }
+  Object.assign(meta, pictureFillGeometryOf(xml))
   const anchor = /<wp:anchor[^>]*>/.exec(xml)?.[0]
   if (anchor) {
     const wrapDistance = (attr: string): number | undefined => {

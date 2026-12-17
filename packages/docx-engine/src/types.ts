@@ -276,6 +276,8 @@ export interface Run {
     widthPx?: number
     heightPx?: number
     xml: string
+    /** Ordinary body drawing whose run can be edited by the picture commands. */
+    bodyEditable?: boolean
     wrap?: ImageWrap
     offsetXEmu?: number
     offsetYEmu?: number
@@ -295,6 +297,9 @@ export interface Run {
     noOverlap?: boolean
     /** picture outline (pic:spPr a:ln solid fill, display-only) */
     border?: { color: string; widthPt: number }
+    crop?: { l: number; t: number; r: number; b: number }
+    fillRect?: { l: number; t: number; r: number; b: number }
+    effects?: ImageEffects
     /** wp:positionV relativeFrom="line" align="center": the floating picture
      *  centers on its anchor line instead of hanging below it (display-only) */
     lineCenterV?: boolean
@@ -1852,6 +1857,8 @@ export interface Block {
   rawPPr?: string
   /** rich text content (paragraph / heading / listItem) */
   runs?: Run[]
+  /** Authoring paragraph for a standalone DrawingML picture exposed by the file API. */
+  imageParagraph?: Omit<Block, 'id' | 'docxIndex' | 'originalXml' | 'imageParagraph'>
   /** human label for protected blocks (localized strings like "Table 3×4", "Image", "Chart") */
   label?: string
   /** plain-text preview for protected blocks */

@@ -1190,6 +1190,21 @@ function RibbonInner({
   // ---- Picture Format (contextual tab when an image block is selected, same mechanism as tables) ----
   const inImage = fs.imageSelected && (!sub || fs.inlinePicture)
   const imageDataUrl = inImage ? fs.imageDataUrl : null
+  const pictureSelection = ed.state.selection
+  const bodyInlinePicture =
+    fs.inlinePicture &&
+    pictureSelection instanceof NodeSelection &&
+    pictureSelection.node.attrs.bodyPicture === true
+
+  const updateInlinePicture = (attrs: Record<string, unknown>) => {
+    const { state, view } = ed
+    const sel = state.selection
+    if (!(sel instanceof NodeSelection) || sel.node.type.name !== 'docInlineImage') return
+    const tr = state.tr
+    for (const [key, value] of Object.entries(attrs)) tr.setNodeAttribute(sel.from, key, value)
+    view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, sel.from)))
+    view.focus()
+  }
 
   useEffect(() => {
     if (inImage && !wasInImage.current) {
@@ -1447,6 +1462,29 @@ function RibbonInner({
     if (!canEdit) return
     const m = /^data:(image\/(?:png|jpeg|gif));base64,(.*)$/s.exec(dataUrl)
     if (!m) return
+    if (bodyInlinePicture) {
+      try {
+        const natural = await imageSizeOf(dataUrl)
+        if (
+          !ed.state.selection.eq(pictureSelection) ||
+          !(pictureSelection instanceof NodeSelection) ||
+          ed.state.doc.nodeAt(pictureSelection.from) !== pictureSelection.node
+        )
+          return
+        const widthPx = fs.imageWidthPx || Math.min(natural.width, 620)
+        updateInlinePicture({
+          dataUrl,
+          widthPx,
+          heightPx: Math.max(1, Math.round((widthPx * natural.height) / natural.width)),
+          replaceBytes: true,
+          crop: null,
+          fillRect: null,
+        })
+      } catch {
+        // Keep the current picture when the selected file cannot be decoded.
+      }
+      return
+    }
     const attrs = editor.getAttributes('docProtected')
     if (attrs?.blockType !== 'image') return
     try {
@@ -1485,6 +1523,12 @@ function RibbonInner({
 
   const rotatePicture = (deltaDeg: number) => {
     if (!canEdit) return
+    if (bodyInlinePicture) {
+      const attrs = ed.getAttributes('docInlineImage')
+      const angle = ((((Number(attrs.rotDeg) || 0) + deltaDeg) % 360) + 360) % 360
+      updateInlinePicture({ rotDeg: angle || null, pictureTransformEdited: true })
+      return
+    }
     const attrs = editor.getAttributes('docProtected')
     if (attrs?.blockType !== 'image') return
     const next = ((((Number(attrs.imageRotDeg) || 0) + deltaDeg) % 360) + 360) % 360
@@ -1497,6 +1541,14 @@ function RibbonInner({
 
   const flipPicture = (axis: 'h' | 'v') => {
     if (!canEdit) return
+    if (bodyInlinePicture) {
+      const key = axis === 'h' ? 'flipH' : 'flipV'
+      updateInlinePicture({
+        [key]: !ed.getAttributes('docInlineImage')[key],
+        pictureTransformEdited: true,
+      })
+      return
+    }
     const attrs = editor.getAttributes('docProtected')
     if (attrs?.blockType !== 'image') return
     const key = axis === 'h' ? 'imageFlipH' : 'imageFlipV'
@@ -1539,17 +1591,7 @@ function RibbonInner({
   /** inline run pictures size through their own node; block pictures through docProtected */
   const setPicturePx = (widthPx: number, heightPx: number) => {
     if (fs.inlinePicture) {
-      const { state, view } = ed
-      const sel = state.selection
-      if (!(sel instanceof NodeSelection)) return
-      // keep the picture selected: the Size boxes stay for the next edit
-      const tr = state.tr.setNodeMarkup(sel.from, undefined, {
-        ...sel.node.attrs,
-        widthPx,
-        heightPx,
-      })
-      view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, sel.from)))
-      view.focus()
+      updateInlinePicture({ widthPx, heightPx })
       return
     }
     editor
@@ -2846,7 +2888,7 @@ function RibbonInner({
           <div className="table-ribbon-body">{floatArrangeGroup(false)}</div>
         ) : tab === 'pictureFormat' && inImage ? (
           <div className="table-ribbon-body">
-            {!fs.inlinePicture && (
+            {(!fs.inlinePicture || bodyInlinePicture) && (
               <>
                 {/* ---- Adjust: remove background / crop / replace picture ---- */}
                 <div className="ribbon-group">
@@ -2959,6 +3001,10 @@ function RibbonInner({
                         aria-label={label}
                         onClick={() => {
                           if (!canEdit) return
+                          if (bodyInlinePicture) {
+                            setSelectionAlign(ed, value)
+                            return
+                          }
                           editor
                             .chain()
                             .focus()
@@ -2977,7 +3023,7 @@ function RibbonInner({
                 <div className="ribbon-sep" />
               </>
             )}
-            {fs.inlinePicture && (
+            {fs.inlinePicture && !bodyInlinePicture && (
               <>
                 {/* ---- Arrange: wrap text of a run picture (its own node) ---- */}
                 <div className="table-tool-group">

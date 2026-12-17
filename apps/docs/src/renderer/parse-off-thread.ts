@@ -80,7 +80,7 @@ export type DocxParse = (() => Promise<Parsed>) & {
 
 async function parseInline(bytes: Uint8Array) {
   parseStats.inline++
-  return (await import('@genoffice/docx-engine')).parseDocx(bytes)
+  return (await import('@genoffice/docx-engine')).parseDocx(bytes, { editableInlinePictures: true })
 }
 
 /** The worker can read the package before the editor is mounted. Inline retries

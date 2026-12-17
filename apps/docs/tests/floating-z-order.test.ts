@@ -26,9 +26,13 @@ import {
   shapeWrapOf,
 } from '../src/renderer/editor/floating-z-order'
 
-async function openDoc(bodyXml: string, withImage = false): Promise<Editor> {
+async function openDoc(
+  bodyXml: string,
+  withImage = false,
+  editableInlinePictures = false,
+): Promise<Editor> {
   const source = await buildDocx({ bodyXml, withImage })
-  const parsed = await parseDocx(source)
+  const parsed = await parseDocx(source, { editableInlinePictures })
   const element = document.createElement('div')
   document.body.appendChild(element)
   return new Editor({
@@ -304,15 +308,12 @@ describe('shape wrap and stacking commands', () => {
   })
 
   it('setFloatingWrap(null) on an image clears its floating position attrs', async () => {
-    const editor = await openDoc(IMAGE_PARAGRAPH_XML, true)
-    let imagePos = -1
-    editor.state.doc.descendants((node, at) => {
-      if (node.type.name === 'docProtected' && node.attrs.blockType === 'image') imagePos = at
-      return true
-    })
-    editor.view.dispatch(
-      editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, imagePos)),
-    )
+    const editor = await openDoc(IMAGE_PARAGRAPH_XML, true, true)
+    const image = editor.state.doc.firstChild?.firstChild
+    expect(image?.type.name).toBe('docInlineImage')
+    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 1)))
+    setFloatingWrap(editor, 'square-left')
+    expect(editor.state.doc.firstChild?.type.name).toBe('docProtected')
     editor.commands.updateAttributes('docProtected', {
       imageWrap: 'square-left',
       imagePosH: 'left',
@@ -321,12 +322,15 @@ describe('shape wrap and stacking commands', () => {
       imageOffsetYEmu: 9144,
     })
     setFloatingWrap(editor, null)
-    const attrs = editor.state.doc.nodeAt(imagePos)!.attrs
-    expect(attrs.imageWrap).toBeNull()
-    expect(attrs.imagePosH).toBeNull()
-    expect(attrs.imagePosV).toBeNull()
-    expect(attrs.imageOffsetXEmu).toBeNull()
-    expect(attrs.imageOffsetYEmu).toBeNull()
+    const embedded = editor.state.doc.firstChild?.firstChild
+    expect(embedded?.type.name).toBe('docInlineImage')
+    expect(embedded?.attrs).toMatchObject({
+      wrap: null,
+      posH: null,
+      posV: null,
+      offsetXEmu: null,
+      offsetYEmu: null,
+    })
     close(editor)
   })
 

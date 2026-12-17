@@ -16,6 +16,7 @@ import { buildBlankDocx, parseDocx, saveDocx } from '@genoffice/docx-engine'
 import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
 import { pictureNode } from '../src/renderer/ai/floating-ops'
 import { insertPictureAtSelection } from '../src/renderer/editor/insert-picture'
+import { setStandalonePictureLayout } from '../src/renderer/editor/floating-z-order'
 import { blocksToPmDoc, pmDocToSavePlan, type PmNode } from '../src/renderer/editor/convert'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 
@@ -72,7 +73,10 @@ function selectPicture(editor: Editor) {
   let target = -1
   editor.state.doc.descendants((node, pos) => {
     if (target >= 0) return false
-    if (node.type.name === 'docProtected' && node.attrs.blockType === 'image') {
+    if (
+      (node.type.name === 'docProtected' && node.attrs.blockType === 'image') ||
+      node.type.name === 'docInlineImage'
+    ) {
       target = pos
       return false
     }
@@ -118,7 +122,7 @@ describe('new image floating position on save', () => {
     insertPictureAtSelection(editor, picture)
     selectPicture(editor)
     // what a drag commits: wrap keeps its kind, offsets replace the align pair
-    editor.commands.updateAttributes('docProtected', {
+    setStandalonePictureLayout(editor, {
       imageWrap: 'square-left',
       imageOffsetXEmu: 914400,
       imageOffsetYEmu: 457200,
@@ -151,7 +155,7 @@ describe('new image floating position on save', () => {
     insertPictureAtSelection(editor, picture)
     selectPicture(editor)
     // what applyPositionPreset writes (center/bottom cell of the nine-grid)
-    editor.commands.updateAttributes('docProtected', {
+    setStandalonePictureLayout(editor, {
       imageWrap: 'square-left',
       imagePosH: 'center',
       imagePosV: 'bottom',

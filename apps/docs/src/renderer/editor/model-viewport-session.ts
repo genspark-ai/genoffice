@@ -42,6 +42,7 @@ import {
 import type { DocumentPageOverview } from './document-presentation'
 import { locateModelViewportTarget } from './model-viewport-navigation'
 import { COMMIT_GEOMETRY } from './geometry-edit'
+import { mapPictureRange } from './picture-layout'
 import type { FloatingPicturePaper, ImageParagraphAnchor } from './extensions'
 import { tableGridEdit, type TableGridEdit } from './table-sizing'
 import { changesOnlyTableGeometry } from './viewport-editing'
@@ -1308,22 +1309,28 @@ export function startModelViewport(
     const after = selection.node
     const inline = after.type.name === 'docInlineImage'
     const wrap = inline ? 'wrap' : 'imageWrap'
-    if (!before || before.type !== after.type || before.attrs[wrap] === after.attrs[wrap])
-      return false
+    if (!before) return false
+    const converted = before.type !== after.type
+    if (!converted && before.attrs[wrap] === after.attrs[wrap]) return false
     // A drag can also change the wrapping mode. Explicit placement supersedes
     // viewport preservation, so the released object stays under the pointer.
     const coordinates = inline
       ? ['offsetXEmu', 'offsetYEmu', 'relH', 'relV']
       : ['imageOffsetXEmu', 'imageOffsetYEmu', 'imageRelH', 'imageRelV', 'imagePosH', 'imagePosV']
     if (
+      !converted &&
       coordinates.some(
         (attr) => after.attrs[attr] != null && after.attrs[attr] !== before.attrs[attr],
       )
     )
       return false
-    let position = lastSelection.from
-    for (const tr of accepted) position = tr.mapping.map(position, 1)
-    if (position !== selection.from) return false
+    let range = { from: lastSelection.from, to: lastSelection.to, type: before.type.name }
+    for (const tr of accepted) {
+      const mapped = mapPictureRange(tr, range, range.type, true)
+      if (!mapped) return false
+      range = mapped
+    }
+    if (range.from !== selection.from || range.type !== after.type.name) return false
     const pane = scroller.getBoundingClientRect()
     for (const mount of mounts.values()) {
       if (mount.root.inert) continue
@@ -1331,7 +1338,11 @@ export function startModelViewport(
       // via its previous source mapping to capture the same object on screen.
       const image = renderedImageBounds(mount.surface.previousNodeDOM(lastSelection.from, previous))
       if (!image || image.bottom <= pane.top || image.top >= pane.bottom) continue
-      pictureAnchor = { position, screenOffset: image.top - pane.top, document: snapshot.state.doc }
+      pictureAnchor = {
+        position: range.from,
+        screenOffset: image.top - pane.top,
+        document: snapshot.state.doc,
+      }
       return true
     }
     return false

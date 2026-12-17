@@ -441,7 +441,7 @@ for (const resize of [true, false]) {
           },
         ])
         const preview = await mcp.call('apply_ops', { ops, dryRun: true })
-        expect(preview.structuredContent).toMatchObject({
+        expect(preview.structuredContent, JSON.stringify(preview.structuredContent)).toMatchObject({
           committed: false,
           revision: initial.revision,
           receipt: {
@@ -2798,9 +2798,9 @@ test('dragging either picture on a later page keeps the picture selected and the
         await scroller.evaluate((element) => {
           element.scrollTop = 1140
         })
-        const pictures = scroller.locator('.doc-protected-image')
+        const pictures = scroller.locator('img.doc-inline-img, img.doc-protected-img')
         await expect(pictures).toHaveCount(2)
-        const image = pictures.nth(ordinal).locator('img.doc-protected-img')
+        const image = pictures.nth(ordinal)
         const other = pictures.nth(1 - ordinal)
         await image.scrollIntoViewIfNeeded()
         const start = (await image.boundingBox())!
@@ -2811,8 +2811,12 @@ test('dragging either picture on a later page keeps the picture selected and the
         await page.mouse.down()
         await page.mouse.move(x + 40, y + 18, { steps: 6 })
         await page.mouse.up()
-        await expect(pictures.nth(ordinal)).toHaveClass(/ProseMirror-selectednode/)
-        await expect(other).not.toHaveClass(/ProseMirror-selectednode/)
+        await expect(
+          image.locator('xpath=ancestor::*[contains(@class, "ProseMirror-selectednode")]'),
+        ).toHaveCount(1)
+        await expect(
+          other.locator('xpath=ancestor::*[contains(@class, "ProseMirror-selectednode")]'),
+        ).toHaveCount(0)
         await expect
           .poll(async () =>
             Math.abs((await scroller.evaluate((element) => element.scrollTop)) - scrollTop),
@@ -2820,8 +2824,10 @@ test('dragging either picture on a later page keeps the picture selected and the
           .toBeLessThanOrEqual(2)
         await expect
           .poll(async () => {
-            const landed = (await image.boundingBox())!
-            return Math.max(Math.abs(landed.x - start.x - 40), Math.abs(landed.y - start.y - 18))
+            const landed = await image.boundingBox()
+            return landed
+              ? Math.max(Math.abs(landed.x - start.x - 40), Math.abs(landed.y - start.y - 18))
+              : Infinity
           })
           .toBeLessThanOrEqual(4)
         const landed = (await image.boundingBox())!
@@ -2844,7 +2850,7 @@ test('dragging either picture on a later page keeps the picture selected and the
         await scroller.evaluate((element, top) => {
           element.scrollTop = top
         }, landing!.scrollTop)
-        const image = scroller.locator('img.doc-protected-img').nth(ordinal)
+        const image = scroller.locator('img.doc-inline-img, img.doc-protected-img').nth(ordinal)
         await expect(image).toBeInViewport()
         const reopened = (await image.boundingBox())!
         expect(
@@ -2884,7 +2890,7 @@ test('a picture dragged while scrolling is anchored to the destination page', as
       const mcp = await connectHostedMcp(page)
       try {
         const scroller = page.locator('.editor-scroll')
-        const image = scroller.locator('img.doc-protected-img')
+        const image = scroller.locator('img.doc-inline-img, img.doc-protected-img')
         const viewport = page.locator('[data-model-viewport]')
         await expect(viewport).toHaveAttribute('aria-busy', 'false')
         await expect
@@ -3125,7 +3131,7 @@ test('resizing a picture keeps its section margin from the first frame after rel
     sectPrXml: section(2700),
   })
   await withHostedDocument(Buffer.from(bytes), async (page) => {
-    const picture = page.locator('.editor-scroll .doc-img-wrap')
+    const picture = page.locator('.editor-scroll .doc-inline-pic')
     await picture.click()
     const grip = page.locator('.editor-scroll .img-resize-handle-se')
     await expect(grip).toBeVisible()
@@ -3142,7 +3148,7 @@ test('resizing a picture keeps its section margin from the first frame after rel
         () => {
           requestAnimationFrame(() => {
             const bounds = document
-              .querySelector('.editor-scroll .doc-img-wrap')!
+              .querySelector('.editor-scroll .doc-inline-pic')!
               .getBoundingClientRect()
             document.documentElement.dataset.resizeFirstFrame = JSON.stringify([
               bounds.left,
@@ -3178,7 +3184,14 @@ for (const gesture of gestureFixtures) {
         (_, i) => '<w:p><w:r><w:t>Observatory log ' + i + '</w:t></w:r></w:p>',
       ).join('')
     const bytes = Buffer.from(await buildDocx({ withImage: true, bodyXml }))
-    const selector = run ? 'img.doc-inline-img' : resize ? '.doc-img-wrap' : 'img.doc-protected-img'
+    const selector =
+      inline && !run
+        ? '.doc-inline-pic'
+        : run
+          ? 'img.doc-inline-img'
+          : resize
+            ? '.doc-img-wrap'
+            : 'img.doc-protected-img'
     let savedBytes: number[] = []
     let committed: number[] = []
     const drag = async (page: Page) => {
@@ -3195,7 +3208,7 @@ for (const gesture of gestureFixtures) {
       const grip =
         run && !inline
           ? page.locator('.doc-run-pic-frame .img-resize-handle-se')
-          : run && inline
+          : inline
             ? page.locator('.doc-inline-pic .img-resize-handle-se')
             : page.locator('.doc-img-wrap .img-resize-handle-se')
       if (resize) await expect(grip.first()).toBeVisible()

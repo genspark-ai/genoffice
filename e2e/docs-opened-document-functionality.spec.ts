@@ -83,6 +83,110 @@ async function savedXml(page: Page, file: string) {
   return docx.file('word/document.xml')!.async('string')
 }
 
+for (const scenario of [
+  'loaded',
+  'pasted',
+  'cropped',
+  'returned to the line',
+  'previously floating',
+] as const) {
+  test(`text stays beside an embedded picture ${scenario} on save and reopen`, async () => {
+    const paste = scenario === 'pasted'
+    const runProperties = '<w:rPr><w:sz w:val="24"/></w:rPr>'
+    const smallPicture = IMAGE_PARAGRAPH_XML.replace(
+      'cx="914400" cy="914400"',
+      'cx="609600" cy="457200"',
+    ).replace('<w:r>', '<w:r>' + runProperties)
+    const cropped = smallPicture.replace(
+      '</pic:blipFill>',
+      '<a:srcRect l="20000"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>',
+    )
+    const floating = smallPicture
+      .replace(
+        '<wp:inline>',
+        '<wp:anchor><wp:positionH relativeFrom="column"><wp:align>left</wp:align></wp:positionH>' +
+          '<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>',
+      )
+      .replace('/><a:graphic', '/><wp:wrapTopAndBottom/><a:graphic')
+      .replace('</wp:inline>', '</wp:anchor>')
+    const fixtures: Partial<Record<typeof scenario, string>> = {
+      pasted: '<w:p/>',
+      cropped,
+      'previously floating': floating,
+    }
+    const doc = await buildDocx({ withImage: true, bodyXml: fixtures[scenario] ?? smallPicture })
+    let saved!: Uint8Array
+    await openDocument(doc, async (page, file) => {
+      if (paste) {
+        await body(page).locator('.ProseMirror p').first().click()
+        await page.evaluate(async () => {
+          const canvas = document.createElement('canvas')
+          canvas.width = 64
+          canvas.height = 48
+          canvas.getContext('2d')!.fillRect(0, 0, 64, 48)
+          const blob = await new Promise<Blob>((resolve) => canvas.toBlob((blob) => resolve(blob!)))
+          const clipboard = new DataTransfer()
+          clipboard.items.add(new File([blob], 'fictional-chart.png', { type: 'image/png' }))
+          document.activeElement!.dispatchEvent(
+            new ClipboardEvent('paste', {
+              clipboardData: clipboard,
+              bubbles: true,
+              cancelable: true,
+            }),
+          )
+        })
+      }
+      const image = body(page).locator('img.doc-inline-img, img.doc-protected-img').first()
+      await expect(image).toBeVisible()
+      await image.click()
+      await expect(page.getByRole('button', { name: 'Picture Format', exact: true })).toBeVisible()
+      if (scenario === 'returned to the line') {
+        await page.locator('.rb-wrap-dd').click()
+        await page.getByText('Square · picture right', { exact: true }).last().click()
+        await expect(body(page).locator('.img-wrap-square-right')).toBeVisible()
+      }
+      if (scenario === 'returned to the line' || scenario === 'previously floating') {
+        await page.locator('.rb-wrap-dd').click()
+        await page.getByText('In Line with Text', { exact: true }).last().click()
+        await expect(body(page).locator('.doc-inline-pic')).toBeVisible()
+      }
+      const visiblePicture = scenario === 'cropped' ? body(page).locator('.doc-img-crop') : image
+      const box = (await visiblePicture.boundingBox())!
+      const x = box.x + box.width + 100
+      const y = box.y + box.height / 2
+      await page.mouse.move(x, y)
+      expect(
+        await page.evaluate(
+          ({ x, y }) =>
+            !!document.elementFromPoint(x, y)?.closest('.doc-protected-image, .doc-inline-pic'),
+          { x, y },
+        ),
+      ).toBe(false)
+      await page.mouse.click(x, y)
+      await page.keyboard.type('Fictional chart caption')
+      await expect(
+        body(page)
+          .locator('p')
+          .filter({ has: page.locator('img.doc-inline-img') }),
+      ).toHaveText('Fictional chart caption')
+      const xml = await savedXml(page, file)
+      expect(xml).toMatch(
+        /<wp:inline\b[\s\S]*?<\/wp:inline>(?:(?!<\/w:p>)[\s\S])*?Fictional chart caption/,
+      )
+      if (scenario === 'cropped') expect(xml).toContain('<a:srcRect l="20000"')
+      if (!paste) expect(xml).toContain(runProperties)
+      saved = await readFile(file)
+    })
+    await openDocument(saved, async (page) => {
+      await expect(
+        body(page)
+          .locator('p')
+          .filter({ has: page.locator('img.doc-inline-img') }),
+      ).toHaveText('Fictional chart caption')
+    })
+  })
+}
+
 const navigationCases: Record<string, (page: Page, file: string) => Promise<void>> = {
   'Headings opens a later chapter and sends immediate typing to its heading': async (
     page,
@@ -228,16 +332,16 @@ for (const [label, wrap, savedWrap] of [
         element.scrollTop = element.scrollHeight / 3
       })
       await expect(caption).toBeVisible()
-      const preview = body(page).locator('img.doc-protected-img').last()
+      const preview = body(page).locator('img.doc-inline-img, img.doc-protected-img').last()
       await preview.scrollIntoViewIfNeeded()
       const id = await preview.evaluate((img) =>
-        img.closest('.doc-protected-image')!.getAttribute('data-idx'),
+        img.closest('[data-idx]')!.getAttribute('data-idx'),
       )
       expect(id).not.toBeNull()
       const block = body(page).locator(
-        `.doc-protected-image[data-idx="${id}"]:has(img.doc-protected-img:visible)`,
+        `[data-idx="${id}"]:has(:is(img.doc-inline-img, img.doc-protected-img):visible)`,
       )
-      const picture = block.locator('img.doc-protected-img')
+      const picture = block.locator('img.doc-inline-img, img.doc-protected-img')
       await picture.click()
       const before = await pictureGeometry(picture)
       expect(before.visible).toBeGreaterThan(0.9)
@@ -294,8 +398,10 @@ test('changing wrap keeps the paper painted and reflows text inside a narrower s
     await body(page).evaluate((scroller) => {
       scroller.scrollTop = (scroller.scrollHeight / 3) * 2
     })
-    const block = body(page).locator('.doc-protected-image:visible')
-    const image = block.locator('img.doc-protected-img')
+    const block = body(page).locator(
+      '[data-idx]:has(> :is(.doc-img-wrap, .doc-inline-pic) img:visible)',
+    )
+    const image = block.locator('img.doc-protected-img, img.doc-inline-img')
     await image.scrollIntoViewIfNeeded()
     await image.click()
 
@@ -319,7 +425,9 @@ test('changing wrap keeps the paper painted and reflows text inside a narrower s
             rect.top < pane.bottom - 4
           )
         })
-        const picture = [...scroller.querySelectorAll('img.doc-protected-img')].some((img) => {
+        const picture = [
+          ...scroller.querySelectorAll('img.doc-protected-img, img.doc-inline-img'),
+        ].some((img) => {
           const rect = img.getBoundingClientRect()
           return (
             getComputedStyle(img).visibility === 'visible' &&
@@ -513,9 +621,7 @@ for (const inline of [false, true]) {
       await body(page).evaluate((scroller) => {
         scroller.scrollTop = (scroller.scrollHeight / 3) * 2
       })
-      const image = body(page).locator(
-        inline ? 'img.doc-inline-img:visible' : 'img.doc-protected-img:visible',
-      )
+      const image = body(page).locator('img.doc-inline-img:visible, img.doc-protected-img:visible')
       await image.scrollIntoViewIfNeeded()
       await image.click()
       const pickWrap = async (name: string) => {

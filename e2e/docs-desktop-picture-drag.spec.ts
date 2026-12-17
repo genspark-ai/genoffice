@@ -6,8 +6,8 @@ import { closeAndSaveVideo, launchShell, waitForPageWithUrl } from './helpers'
 
 function picturePosition(image: Locator) {
   return image.evaluate((img) => {
-    const block = img.closest<HTMLElement>('.doc-protected-image')!
-    const wrap = img.closest('.doc-img-wrap')!
+    const block = img.closest<HTMLElement>('[data-idx]')!
+    const wrap = img.closest('.doc-img-wrap, .doc-inline-pic')!
     const paper = img.closest('.doc-page')!
     const pane = img.closest('.editor-scroll')!
     const zoom = img.closest<HTMLElement>('.doc-zoom')!
@@ -55,11 +55,15 @@ for (const pictureNumber of [2, 1]) {
         element.scrollTop = offset
       }, firstPageHeight)
 
-      const pictures = viewport.locator('.doc-protected-image')
+      const pictures = viewport.locator('img.doc-inline-img:visible')
       await expect(pictures).toHaveCount(2)
-      const target = pictures.nth(pictureNumber - 1)
-      const other = pictures.nth(2 - pictureNumber)
-      const image = target.locator('img.doc-protected-img')
+      const carrierOf = (image: Locator) =>
+        image.evaluate((element) => element.closest('[data-idx]')!.getAttribute('data-idx'))
+      const id = await carrierOf(pictures.nth(pictureNumber - 1))
+      const otherId = await carrierOf(pictures.nth(2 - pictureNumber))
+      const target = scroller.locator(`[data-idx="${id}"]:has(img:visible)`)
+      const other = scroller.locator(`[data-idx="${otherId}"]:has(img:visible)`)
+      const image = target.locator('img.doc-inline-img, img.doc-protected-img')
       await image.scrollIntoViewIfNeeded()
       await expect(image).toBeInViewport({ ratio: 0.9 })
       const scrollTop = await scroller.evaluate((element) => element.scrollTop)
@@ -75,12 +79,14 @@ for (const pictureNumber of [2, 1]) {
       await page.mouse.up()
 
       await expect(target).toHaveClass(/ProseMirror-selectednode/)
-      await expect(other).not.toHaveClass(/ProseMirror-selectednode/)
+      await expect(other.locator('.ProseMirror-selectednode')).toHaveCount(0)
       await expect(
         page.getByRole('button', { name: 'Picture Format', exact: true }),
       ).toBeInViewport()
       await expect(target).toHaveClass(/img-wrap-topBottom/)
-      await expect(viewport).toHaveAttribute('aria-busy', 'false')
+      await expect(
+        scroller.locator('[data-native-paint-pending], [data-model-viewport][aria-busy="true"]'),
+      ).toHaveCount(0)
       const landed = await picturePosition(image)
       await page.evaluate(async () => {
         for (let frame = 0; frame < 8; ++frame)

@@ -361,6 +361,10 @@ export function EditorContextMenu({
   const isImage = protAttrs?.blockType === 'image'
   const isFloating =
     isImage ||
+    (editor.state.selection instanceof NodeSelection &&
+      editor.state.selection.node.type.name === 'docInlineImage' &&
+      editor.state.selection.node.attrs.bodyPicture &&
+      editor.state.selection.$from.parent.childCount === 1) ||
     (Array.isArray(protAttrs?.textboxes) && (protAttrs.textboxes as unknown[]).length > 0)
   const boxes = protAttrs?.textboxes as TextboxDisplay[] | undefined
   // a run picture (in line or floating) wraps through its own node

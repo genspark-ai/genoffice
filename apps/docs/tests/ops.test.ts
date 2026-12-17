@@ -771,6 +771,29 @@ describe('setImageProperties', () => {
     expect(node.attrs.imageHeightPx).toBe(100)
   })
 
+  it('resizes and aligns an embedded picture through the existing image target', () => {
+    const image: JsonNode = {
+      type: 'docInlineImage',
+      attrs: {
+        bodyPicture: true,
+        dataUrl: 'data:image/png;base64,AA==',
+        widthPx: 64,
+        heightPx: 48,
+      },
+    }
+    const editor = createEditor([para([image, text('A fictional chart')]), ...imageDoc()])
+    const outcome = executeOps(editor, [
+      { op: 'setImageProperties', target: { nodeType: 'image' }, widthPx: 128, align: 'center' },
+    ])
+    expect(outcome.ok).toBe(true)
+    expect(outcome.results[0]).toMatchObject({ matched: 2, changed: 2 })
+    const paragraph = editor.state.doc.firstChild!
+    expect(paragraph.attrs.align).toBe('center')
+    expect(paragraph.firstChild?.attrs).toMatchObject({ widthPx: 128, heightPx: 96 })
+    expect(paragraph.textContent).toBe('A fictional chart')
+    expect(editor.state.doc.child(2).attrs.imageWidthPx).toBe(128)
+  })
+
   it('nodeType image never matches non-image blocks', async () => {
     const editor = createEditor(imageDoc())
     const runtime = createDocsRuntime({

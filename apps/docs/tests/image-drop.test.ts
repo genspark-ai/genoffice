@@ -106,20 +106,20 @@ describe('image file drops', () => {
       const names = editor.state.doc.content.content.map((n) =>
         n.type.name === 'docProtected' ? `${n.type.name}:${n.attrs.blockType}` : n.type.name,
       )
-      expect(names).toEqual([
-        'docParagraph',
-        'docProtected:image',
-        'docProtected:image',
-        'docParagraph',
-        'docProtected:toc',
-        'docParagraph',
+      expect(names).toEqual(['docParagraph', 'docProtected:toc', 'docParagraph'])
+      const first = editor.state.doc.child(0)
+      expect(first.content.content.map((node) => node.type.name)).toEqual([
+        'text',
+        'docInlineImage',
+        'docInlineImage',
+        'text',
       ])
-      const image = editor.state.doc.child(1)
-      expect(image.attrs.imageDataUrl).toMatch(/^data:image\/png;base64,/)
-      expect(image.attrs.imageWidthPx).toBe(120)
+      const image = first.child(1)
+      expect(image.attrs.dataUrl).toMatch(/^data:image\/png;base64,/)
+      expect(image.attrs.widthPx).toBe(120)
       expect(image.attrs.label).toContain('one.png')
-      expect(editor.state.doc.child(0).textContent).toBe('He')
-      expect(editor.state.selection.$from.parent.textContent).toBe('llo')
+      expect(first.firstChild?.textContent).toBe('He')
+      expect(editor.state.selection.$from.nodeAfter?.textContent).toBe('llo')
       editor.destroy()
     })
 

@@ -7646,6 +7646,11 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   max-width: 100%;
 }
 
+/* Word keeps a body picture's authored extent even if it reaches the margin. */
+.doc-inline-pic > [data-body-picture='1'] {
+  max-width: none;
+}
+
 /* picture-only paragraph (extensions isPictureOnlyContent): the line is the
    picture extent, no strut or descent below it; an auto multiple adds its
    (m - 1) x single line under the picture like Word (cf. .doc-img-para) */
@@ -9140,7 +9145,12 @@ body.docs-run-pic-dragging .doc-run-pic-frame {
   max-width: 100%;
 }
 
-.ProseMirror-focused .doc-inline-pic.ProseMirror-selectednode > img {
+.doc-inline-pic > [data-body-picture='1']:hover {
+  cursor: grab;
+  outline: 1px solid var(--border);
+}
+
+.ProseMirror-focused .doc-inline-pic.ProseMirror-selectednode > :is(img, .doc-img-crop) {
   outline: 1px solid var(--word-blue);
   outline-offset: -1px;
 }
