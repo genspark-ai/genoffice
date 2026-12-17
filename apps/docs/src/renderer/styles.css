@@ -3156,6 +3156,18 @@ th[data-rev-fmt] {
   transform: translate(calc(var(--col-dx, 0px) + var(--page-cx, 0px)), var(--col-dy, 0px));
 }
 
+/* Anchored overlays share the paper's z-order with body text. Relative
+   placement preserves the column offsets without isolating a picture's
+   front/behind layer inside its anchor's transform. */
+.editor-scroll
+  .doc-page:not(.measuring-columns)
+  .doc-col-block:is(.img-wrap-front, .img-wrap-behind, .doc-anchor-origin) {
+  position: relative;
+  left: calc(var(--col-dx, 0px) + var(--page-cx, 0px));
+  top: calc(var(--col-dy, 0px) + var(--doc-lead-shift, 0px));
+  transform: none;
+}
+
 /* w:docGrid charSpace character grid (Word probes 2026-09-02, 2026-10-22):
    every character in a typed linesAndChars section advances by natural width
    + charSpace/4096pt — plain letter-spacing, inherited into tables and

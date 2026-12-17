@@ -201,6 +201,7 @@ function pictureGeometry(picture: Locator) {
     const img = element.getBoundingClientRect()
     const pane = element.closest('.editor-scroll')!.getBoundingClientRect()
     return {
+      x: img.left - pane.left,
       y: img.top - pane.top,
       width: img.width,
       height: img.height,
@@ -257,25 +258,36 @@ for (const [label, wrap, savedWrap] of [
   })
 }
 
-test('changing wrap keeps the paper painted and reflows text inside a narrower section', async () => {
+function mixedWidthPictures(bodyXml: string) {
   const section = (width: number, height: number) =>
     `<w:sectPr><w:type w:val="nextPage"/><w:pgSz w:w="${width}" w:h="${height}"/>` +
     '<w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800"/></w:sectPr>'
   const sectionEnd = (text: string, width: number, height: number) =>
     `<w:p><w:pPr>${section(width, height)}</w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`
-  const surroundingText =
-    'The lunar crew recorded the temperature and marked the fictional starlight chart. '
-  const paragraph = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`
-  const bytes = await buildDocx({
+  return buildDocx({
     withImage: true,
     sectPrXml: section(11906, 16838),
     bodyXml:
       sectionEnd('Fictional station roster', 11906, 16838) +
       sectionEnd('Wide page for the imaginary atlas', 16838, 11906) +
-      paragraph('Picture and observations') +
-      IMAGE_PARAGRAPH_XML.replace('cx="914400" cy="914400"', 'cx="3276600" cy="1828800"') +
-      Array.from({ length: 5 }, () => paragraph(surroundingText.repeat(2))).join(''),
+      bodyXml,
   })
+}
+
+const pictureParagraph = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`
+const widePicture = IMAGE_PARAGRAPH_XML.replace(
+  'cx="914400" cy="914400"',
+  'cx="3276600" cy="1828800"',
+)
+
+test('changing wrap keeps the paper painted and reflows text inside a narrower section', async () => {
+  const surroundingText =
+    'The lunar crew recorded the temperature and marked the fictional starlight chart. '
+  const bytes = await mixedWidthPictures(
+    pictureParagraph('Picture and observations') +
+      widePicture +
+      Array.from({ length: 5 }, () => pictureParagraph(surroundingText.repeat(2))).join(''),
+  )
   await openDocument(bytes, async (page, file) => {
     const model = body(page).locator('[data-model-viewport]')
     await expect(model).toHaveAttribute('aria-busy', 'false')
@@ -482,3 +494,108 @@ test('changing wrap keeps the paper painted and reflows text inside a narrower s
     )
   })
 })
+
+for (const inline of [false, true]) {
+  const anchor = inline ? 'in a paragraph' : 'in its own paragraph'
+  test(`changing a floating picture ${anchor} from behind text to in front changes the painted layer`, async () => {
+    const notes = 'The imaginary observatory logged a signal while the violet comet passed. '
+    const pictureXml = inline
+      ? widePicture.replace('<w:p>', '<w:p><w:r><w:t>A fictional sky chart</w:t></w:r>')
+      : widePicture
+    const bytes = await mixedWidthPictures(
+      pictureParagraph('A fictional observatory report') +
+        pictureXml +
+        Array.from({ length: 4 }, () => pictureParagraph(notes.repeat(3))).join(''),
+    )
+    await openDocument(bytes, async (page, file) => {
+      const model = body(page).locator('[data-model-viewport]')
+      await expect(model).toHaveAttribute('aria-busy', 'false')
+      await body(page).evaluate((scroller) => {
+        scroller.scrollTop = (scroller.scrollHeight / 3) * 2
+      })
+      const image = body(page).locator(
+        inline ? 'img.doc-inline-img:visible' : 'img.doc-protected-img:visible',
+      )
+      await image.scrollIntoViewIfNeeded()
+      await image.click()
+      const pickWrap = async (name: string) => {
+        await page.locator('.rb-wrap-dd').click()
+        await page.getByText(name, { exact: true }).last().click()
+      }
+      const choose = async (name: string, mode: string) => {
+        await pickWrap(name)
+        if (inline) {
+          await expect(image.locator('..')).toHaveClass(/doc-inline-img-anchor/)
+          const matches = mode === 'behind' ? expect(image) : expect(image).not
+          await matches.toHaveClass(/doc-inline-img--behind/)
+        } else {
+          await expect(
+            image.locator('xpath=ancestor::div[@data-doc-protected="image"]'),
+          ).toHaveClass(new RegExp('img-wrap-' + mode))
+        }
+        await expect(body(page).locator('[data-native-paint-pending]')).toHaveCount(0)
+      }
+      const layers = () =>
+        image.evaluate((img) => {
+          const picture = img.closest('.doc-img-wrap, .doc-inline-img-anchor')!
+          const rect = img.getBoundingClientRect()
+          let pictureAbove = 0
+          let textAbove = 0
+          for (const paragraph of img.closest('.ProseMirror')!.querySelectorAll(':scope > p')) {
+            if (!paragraph.textContent?.startsWith('The imaginary observatory')) continue
+            const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT)
+            const range = document.createRange()
+            for (
+              let text = walker.nextNode() as Text | null;
+              text;
+              text = walker.nextNode() as Text | null
+            ) {
+              for (let i = 0; i < text.length; i++) {
+                if (/\s/u.test(text.data[i])) continue
+                range.setStart(text, i)
+                range.setEnd(text, i + 1)
+                const glyph = range.getBoundingClientRect()
+                const x = glyph.left + glyph.width / 2
+                const y = glyph.top + glyph.height / 2
+                if (x <= rect.left || x >= rect.right || y <= rect.top || y >= rect.bottom) continue
+                const stack = document.elementsFromPoint(x, y)
+                const drawing = stack.findIndex((element) => picture.contains(element))
+                const textBlock = stack.findIndex((element) => paragraph.contains(element))
+                if (drawing < 0 || textBlock < 0) continue
+                if (drawing < textBlock) pictureAbove++
+                else textAbove++
+              }
+            }
+          }
+          return { pictureAbove, textAbove }
+        })
+      const expectLayer = async (top: 'pictureAbove' | 'textAbove') => {
+        const bottom = top === 'pictureAbove' ? 'textAbove' : 'pictureAbove'
+        await expect
+          .poll(async () => {
+            const painted = await layers()
+            return { overlaps: painted[top] > 20, wrongLayer: painted[bottom] }
+          })
+          .toEqual({ overlaps: true, wrongLayer: 0 })
+      }
+
+      await pickWrap('Square · picture right')
+      await expect(model).toHaveCount(0)
+      await expect(body(page).locator('[data-native-paint-pending]')).toHaveCount(0)
+      await choose('Behind Text', 'behind')
+      const behind = await pictureGeometry(image)
+      await expectLayer('textAbove')
+      await choose('In Front of Text', 'front')
+      await expectLayer('pictureAbove')
+      const front = await pictureGeometry(image)
+      expect(Math.abs(front.x - behind.x)).toBeLessThanOrEqual(1)
+      expect(Math.abs(front.y - behind.y)).toBeLessThanOrEqual(1)
+      expect(front).toMatchObject({ width: behind.width, height: behind.height })
+      expect(front.visible).toBeGreaterThan(0.95)
+      expect(await savedXml(page, file)).toMatch(/<wp:anchor\b[^>]*behindDoc="0"/)
+      await choose('Behind Text', 'behind')
+      await expectLayer('textAbove')
+      expect(await savedXml(page, file)).toMatch(/<wp:anchor\b[^>]*behindDoc="1"/)
+    })
+  })
+}
