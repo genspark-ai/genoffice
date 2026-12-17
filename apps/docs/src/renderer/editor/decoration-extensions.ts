@@ -493,19 +493,18 @@ export function tocLeaderGap(
   return Math.max(0, stopRight - lineLeft - pageWidth)
 }
 
-/** last client rect of a node's contents, taking a wrapped line's trailing fragment */
+/** Measure the title's inline fragments so mixed run metrics share a line box. */
 function lastLineRect(el: HTMLElement): DOMRect | null {
-  const range = alignRange()
-  range.selectNodeContents(el)
-  const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0 || r.height > 0)
-  if (rects.length === 0) return null
-  let last = rects[0]
-  for (const r of rects)
+  let last: DOMRect | null = null
+  for (const rect of el.getClientRects()) {
+    if (rect.width === 0 && rect.height === 0) continue
     if (
-      r.bottom > last.bottom + 0.5 ||
-      (Math.abs(r.bottom - last.bottom) <= 0.5 && r.right > last.right)
+      !last ||
+      rect.top > last.top + 0.5 ||
+      (Math.abs(rect.top - last.top) <= 0.5 && rect.right > last.right)
     )
-      last = r
+      last = rect
+  }
   return last
 }
 

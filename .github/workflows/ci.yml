@@ -434,3 +434,6 @@ jobs:
 
       - name: Windows desktop picture drag regressions
         run: npm run test:e2e -- e2e/docs-desktop-picture-drag.spec.ts
+
+      - name: Windows desktop table of contents regressions
+        run: npm run test:e2e -- e2e/docs-toc-leaders.spec.ts
