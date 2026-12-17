@@ -5661,6 +5661,10 @@ tr:has(> :is(td, th) .page-gap-cell-spacer) {
 /* differing-width documents (syncPageSheets): the shared paper goes transparent and
    every page paints its own centered sheet; the gap band's inset shadow would run
    past a narrower page's edges */
+.page-wrap[data-native-paint-pending] > :not([data-retained-paper]) {
+  visibility: hidden;
+}
+
 .page-wrap.paper-mixed {
   isolation: isolate;
 }
@@ -8959,7 +8963,7 @@ body.docs-run-pic-dragging .doc-run-pic-frame {
   float: right;
   width: fit-content;
   max-width: 60%;
-  margin: 0 0 0 12px;
+  margin: 0 var(--doc-float-tail-inset, 0px) 0 12px;
 }
 
 .doc-protected.img-wrap-topBottom {

@@ -528,6 +528,7 @@ export function sectionWidthSpecs(
   // the canvas pads by sections[0] (App.tsx's canvasSection): placement offsets
   // are relative to that inset, and the first section sits on it unshifted
   const canvasInsetLeftPx = sections[0]?.settings ? twipsToPx(sections[0].settings.marginLeft) : 0
+  const canvasInsetRightPx = sections[0]?.settings ? twipsToPx(sections[0].settings.marginRight) : 0
   const differsAt = (i: number): boolean => {
     const g = geoms[i]
     const set = sections[i]?.settings
@@ -540,7 +541,7 @@ export function sectionWidthSpecs(
   if (canvasW === undefined || !geoms.some((_, i) => differsAt(i))) return []
   const specs: ColumnBlockPlacement[] = []
   for (const b of blocks) {
-    if (!b.el || b.floated) continue
+    if (!b.el || (b.floated && !b.floatPicture)) continue
     const si = Math.max(0, Math.min(b.section ?? 0, geoms.length - 1))
     const w = geoms[si]?.contentWidth
     if (w === undefined) continue
@@ -555,6 +556,14 @@ export function sectionWidthSpecs(
       contentWPx: w,
       marginLeftPx: set ? twipsToPx(set.marginLeft) : 0,
       marginRightPx: set ? twipsToPx(set.marginRight) : 0,
+    }
+    // A picture and the text wrapping it share the section's visual origin.
+    // Keep the float's natural exclusion inside the same column before applying
+    // that translation. A right float otherwise uses the full canvas width.
+    if (b.floatPicture) {
+      spec.floatTailInsetPx = paperW - canvasInsetLeftPx - canvasInsetRightPx - w
+      specs.push(spec)
+      continue
     }
     // blocks with an own inline width (tables, textboxes) size themselves;
     // paragraphs get the section width minus their indent margins

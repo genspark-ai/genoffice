@@ -59,6 +59,8 @@ export interface ColumnBlockSpec {
   widthPx?: number
   /** owning section's content width (--doc-content-w): tables resolve their spill/centering caps against it */
   contentWPx?: number
+  /** Space between the owning column's natural right edge and the canvas edge. */
+  floatTailInsetPx?: number
   /** owning section's side margins (--doc-margin-left/right overrides) */
   marginLeftPx?: number
   marginRightPx?: number
@@ -102,6 +104,7 @@ const PATCH_PROPS = [
   '--col-dy',
   '--page-cx',
   '--doc-content-w',
+  '--doc-float-tail-inset',
   '--doc-margin-left',
   '--doc-margin-right',
   '--doc-margin-top',
@@ -177,6 +180,9 @@ export function setColumnLayout(
       (spec.widthPx !== undefined ? `--col-w:${round2(spec.widthPx)}px;` : '') +
       (spec.contentWPx !== undefined
         ? `--doc-content-w:${round2(spec.contentWPx)}px;--doc-margin-left:${round2(spec.marginLeftPx ?? 0)}px;--doc-margin-right:${round2(spec.marginRightPx ?? 0)}px;`
+        : '') +
+      (spec.floatTailInsetPx !== undefined
+        ? `--doc-float-tail-inset:${round2(spec.floatTailInsetPx)}px;`
         : '') +
       (spec.marginTopPx !== undefined ? `--doc-margin-top:${round2(spec.marginTopPx)}px;` : '') +
       (spec.gridPitchPt !== undefined

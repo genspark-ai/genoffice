@@ -77,6 +77,34 @@ export interface ViewportAnchor {
   document: EditorState['doc']
 }
 
+/** Attach a viewport anchor to the equivalent drawing in another revision. */
+export function rebindViewportAnchor(
+  anchor: ViewportAnchor,
+  document: EditorState['doc'],
+): ViewportAnchor | undefined {
+  if (anchor.document === document) return anchor
+  const drawing = anchor.document.nodeAt(anchor.position)
+  if (drawing && document.nodeAt(anchor.position)?.eq(drawing)) return { ...anchor, document }
+}
+
+/** Keep an anchored view through edits that retain the selected drawing. */
+export function mapViewportAnchor(
+  anchor: ViewportAnchor,
+  transactions: readonly Transaction[],
+  state: EditorState,
+): ViewportAnchor | undefined {
+  const before = transactions[0]?.before
+  if (!before || !rebindViewportAnchor(anchor, before)) return
+  let position = anchor.position
+  for (const tr of transactions) {
+    const mapped = tr.mapping.mapResult(position, 1)
+    if (mapped.deleted) return
+    position = mapped.pos
+  }
+  if (!(state.selection instanceof NodeSelection) || state.selection.from !== position) return
+  return { ...anchor, position, document: state.doc }
+}
+
 type Layout = Awaited<ReturnType<typeof paginateModelDocument>> &
   Pick<WireLayout, 'keyboardBoundaries'>
 type Publication = {
@@ -322,7 +350,8 @@ export function startModelViewport(
   const lifetime = new AbortController()
   const win = host.ownerDocument.defaultView!
   const app = host.closest('.app')
-  const canvasParked = () => app?.hasAttribute('data-pv-exporting') === true
+  let handingOffPaint = false
+  const canvasParked = () => handingOffPaint || app?.hasAttribute('data-pv-exporting') === true
   const presentation = (
     next: ModelViewportOptions,
     isolated: NonNullable<ModelViewportOptions['isolated']>,
@@ -1415,19 +1444,8 @@ export function startModelViewport(
     // Send the accepted model to the isolated renderer before reconciling the
     // local DOM so the two renderers can work on the same revision concurrently.
     if (isolatedCommit) refreshLayout(snapshot, commit, grid)
-    if (pictureAnchor && accepted?.length) {
-      let position = pictureAnchor.position
-      const original = accepted[0].before.nodeAt(position)
-      for (const tr of accepted) position = tr.mapping.map(position, 1)
-      if (
-        original &&
-        snapshot.state.doc.nodeAt(position)?.eq(original) &&
-        snapshot.state.selection instanceof NodeSelection &&
-        snapshot.state.selection.from === position
-      ) {
-        pictureAnchor = { ...pictureAnchor, position, document: snapshot.state.doc }
-      } else pictureAnchor = undefined
-    }
+    if (pictureAnchor && accepted?.length)
+      pictureAnchor = mapViewportAnchor(pictureAnchor, accepted, snapshot.state)
     const keepPicturePaint = accepted && capturePictureAnchor(snapshot, accepted)
     if (!keepPicturePaint) reconcileSurfaces(snapshot, accepted)
     else lastSelection = snapshot.state.selection
@@ -1815,6 +1833,29 @@ export function startModelViewport(
       if (options.settings().openingOnly) return completeLayout?.()
     },
     pageOverview,
+    retainPaintForHandoff() {
+      handingOffPaint = true
+      controller?.abort()
+      if (revision >= 0) remote?.cancel(revision)
+      win.clearTimeout(editTimer)
+      const minHeight = host.style.minHeight
+      host.style.minHeight = `${host.offsetHeight}px`
+      host.dataset.nativePaintPending = ''
+      canvas.dataset.retainedPaper = ''
+      canvas.inert = true
+      canvas.setAttribute('aria-hidden', 'true')
+      Object.assign(canvas.style, {
+        position: 'absolute',
+        top: '0',
+        left: '50%',
+        translate: '-50% 0',
+        zIndex: '1',
+      })
+      return () => {
+        delete host.dataset.nativePaintPending
+        host.style.minHeight = minHeight
+      }
+    },
     handoffAnchor() {
       const { state } = owner.read()
       if (pictureAnchor?.document === state.doc && pictureAnchor.position === state.selection.from)

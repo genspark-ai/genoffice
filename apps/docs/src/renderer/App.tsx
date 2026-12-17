@@ -91,6 +91,8 @@ import {
   type CapturedOutputBody,
   startModelViewport,
   type ModelViewportOptions,
+  mapViewportAnchor,
+  rebindViewportAnchor,
   type ViewportAnchor,
 } from './editor/model-viewport-session'
 import type { ModelPageSettings } from './pagination-model-layout'
@@ -1756,8 +1758,22 @@ export function App({
       | { kind: 'offset'; top: number }
     selection: EditorState['selection']
   } | null>(null)
+  const retainedNativePaint = useRef<{
+    owner: AuthoredDocument
+    ready: boolean
+    focus: boolean
+    release(): void
+  } | null>(null)
   const pendingNative = useRef<(() => void) | undefined>(undefined)
-  useEffect(() => () => pendingNative.current?.(), [openedOwner])
+  useEffect(() => {
+    return () => {
+      pendingNative.current?.()
+      if (retainedNativePaint.current?.owner === openedOwner) {
+        retainedNativePaint.current?.release()
+        retainedNativePaint.current = null
+      }
+    }
+  }, [openedOwner])
   const showNativeBody = useCallback(
     (target?: { selection: EditorState['selection'] } | { page: number }) => {
       const body = modelOwner
@@ -1792,12 +1808,26 @@ export function App({
       const anchor = target ? undefined : modelSession.current?.handoffAnchor()
       const reveal = target && 'selection' in target ? target.selection : undefined
       const page = target && 'page' in target ? target.page : undefined
+      holder.style.cssText = 'position:absolute;visibility:hidden'
       host.append(holder)
       try {
         body.editor.mountNative(holder)
       } catch (error) {
         holder.remove()
         throw error
+      }
+      const session = modelSession.current
+      const restoreHost = session?.retainPaintForHandoff()
+      if (session && restoreHost) {
+        retainedNativePaint.current = {
+          owner: body,
+          ready: false,
+          focus,
+          release() {
+            session.destroy()
+            restoreHost()
+          },
+        }
       }
       const selection = body.editor.state.selection
       nativeHandoff.current = {
@@ -1809,7 +1839,6 @@ export function App({
         reveal: !!reveal && reveal.$head.doc === selection.$head.doc && reveal.eq(selection),
         selection,
       }
-      modelSession.current?.destroy()
       modelSession.current = null
       setAuthoredBody({ owner: body, native: true })
       setModelPending(false)
@@ -1822,12 +1851,20 @@ export function App({
     nativeHandoff.current = null
     // EditorContent has moved the mounted view into its React-owned wrapper.
     if (!handoff.holder.childElementCount) handoff.holder.remove()
-    if (handoff.focus) openedOwner?.editor.view.focus()
+    // Keep the incoming body first for the native paper readers. The outgoing
+    // paper keeps its own layer until the incoming geometry is published.
+    const host = modelHost.current
+    const retained = host?.querySelector(':scope > [data-retained-paper]')
+    if (retained) host?.append(retained)
+    if (handoff.focus && !retainedNativePaint.current) openedOwner?.editor.view.focus()
     const scroll = scrollContainerRef.current
-    if (scroll && openedOwner?.editor.state.selection.eq(handoff.selection)) {
+    const state = openedOwner?.editor.state
+    if (scroll && openedOwner && state?.selection.eq(handoff.selection)) {
+      // The native editor may mount an equivalent document instance.
+      const anchor = handoff.anchor && rebindViewportAnchor(handoff.anchor, state.doc)
       if (!handoff.reveal) scroll.scrollTop = handoff.scrollTop
       if (
-        handoff.anchor ||
+        anchor ||
         handoff.page !== undefined ||
         handoff.reveal ||
         Math.abs(scroll.scrollTop - handoff.scrollTop) > 1
@@ -1838,25 +1875,35 @@ export function App({
             ? { kind: 'selection' }
             : handoff.page !== undefined
               ? { kind: 'page', index: handoff.page }
-              : handoff.anchor
-                ? { kind: 'anchor', anchor: handoff.anchor }
+              : anchor
+                ? { kind: 'anchor', anchor }
                 : { kind: 'offset', top: handoff.scrollTop },
-          selection: handoff.selection,
+          selection: state.selection,
         }
     }
   }, [modelOwner, openedOwner])
   useLayoutEffect(() => {
+    const retained = retainedNativePaint.current
+    if (retained?.ready && retained.owner === openedOwner) {
+      retainedNativePaint.current = null
+      retained.release()
+      if (retained.focus) openedOwner.editor.view.focus()
+    }
     const pending = deferredNativeScroll.current
     const scroll = scrollContainerRef.current
     if (!pending || !scroll) return
     const discard = () => {
       deferredNativeScroll.current = null
     }
-    if (
-      pending.owner !== openedOwner ||
-      openedOwner.editor.state.doc !== pending.selection.$head.doc ||
-      !openedOwner.editor.state.selection.eq(pending.selection)
-    ) {
+    if (pending.owner !== openedOwner) return discard()
+    const { state } = openedOwner.editor
+    if (pending.destination.kind === 'anchor' && state.selection.eq(pending.selection)) {
+      const anchor = rebindViewportAnchor(pending.destination.anchor, state.doc)
+      if (!anchor) return discard()
+      pending.destination.anchor = anchor
+      pending.selection = state.selection
+    }
+    if (state.doc !== pending.selection.$head.doc || !state.selection.eq(pending.selection)) {
       discard()
       return
     }
@@ -1913,19 +1960,15 @@ export function App({
     }
     const trackAnchor = ({ transaction, appendedTransactions }: EditorEvents['transaction']) => {
       if (deferredNativeScroll.current !== pending || pending.destination.kind !== 'anchor') return
-      const { anchor } = pending.destination
       const { state } = openedOwner.editor
-      let position = anchor.position
-      for (const tr of [transaction, ...(appendedTransactions ?? [])]) {
-        position = tr.mapping.map(position, 1)
-      }
-      const node = anchor.document.nodeAt(anchor.position)
-      if (!node || !state.doc.nodeAt(position)?.eq(node) || state.selection.from !== position) {
-        discard()
-        return
-      }
+      const anchor = mapViewportAnchor(
+        pending.destination.anchor,
+        [transaction, ...(appendedTransactions ?? [])],
+        state,
+      )
+      if (!anchor) return discard()
       pending.selection = state.selection
-      pending.destination.anchor = { ...anchor, position, document: state.doc }
+      pending.destination.anchor = anchor
     }
     const interrupt = (event: Event) => {
       if (
@@ -5129,7 +5172,10 @@ export function App({
     let secWidthSig = ''
     let charSpaceSig = ''
     const colWidthPass = newWidthPassState()
-    const pmEl = () => document.querySelector('.editor-scroll .ProseMirror') as HTMLElement | null
+    const pmEl = () => {
+      const view = editor?.view
+      return view && 'dom' in view && scroller.contains(view.dom) ? view.dom : null
+    }
     const locate = () => {
       const pm = pmEl()
       if (!pm || slices.length === 0) return
@@ -5461,6 +5507,13 @@ export function App({
           if (dbg) dbg.fastPasses = fastPasses
         }
         locate()
+        const retained = retainedNativePaint.current
+        if (retained && retained.owner === openedOwner && pm && timer === null) {
+          // Both papers use the same source. Exchange them only after the
+          // native publisher has installed the geometry for this revision.
+          retained.ready = true
+          setLayoutRev((value) => value + 1)
+        }
       } finally {
         lastPassMs = performance.now() - lastPassAt
         // a pass that threw between the add and the pre-setPageGaps remove
@@ -7048,6 +7101,7 @@ export function App({
     zoom,
     editor,
     modelOwner,
+    openedOwner,
     viewMode,
     readMode,
     blockMetaOf,

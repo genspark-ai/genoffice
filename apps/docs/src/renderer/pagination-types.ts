@@ -638,6 +638,8 @@ export interface ColumnBlockPlacement {
   widthPx?: number
   /** owning section's content width (--doc-content-w): tables resolve their spill/centering caps against it */
   contentWPx?: number
+  /** Space between the owning column's natural right edge and the canvas edge. */
+  floatTailInsetPx?: number
   /** owning section's side margins (--doc-margin-left/right overrides) */
   marginLeftPx?: number
   marginRightPx?: number

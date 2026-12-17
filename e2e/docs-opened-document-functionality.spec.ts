@@ -6,6 +6,7 @@ import JSZip from 'jszip'
 import {
   buildDocx,
   buildLaterPagePicturesDocx,
+  IMAGE_PARAGRAPH_XML,
 } from '../packages/docx-engine/tests/helpers/build-docx'
 import { closeAndSaveVideo, launchShell, waitForPageWithUrl } from './helpers'
 
@@ -232,7 +233,9 @@ for (const [label, wrap, savedWrap] of [
         img.closest('.doc-protected-image')!.getAttribute('data-idx'),
       )
       expect(id).not.toBeNull()
-      const block = body(page).locator(`.doc-protected-image[data-idx="${id}"]`)
+      const block = body(page).locator(
+        `.doc-protected-image[data-idx="${id}"]:has(img.doc-protected-img:visible)`,
+      )
       const picture = block.locator('img.doc-protected-img')
       await picture.click()
       const before = await pictureGeometry(picture)
@@ -253,3 +256,157 @@ for (const [label, wrap, savedWrap] of [
     })
   })
 }
+
+test('changing wrap keeps the paper painted and reflows text inside a narrower section', async () => {
+  const section = (width: number, height: number) =>
+    `<w:sectPr><w:type w:val="nextPage"/><w:pgSz w:w="${width}" w:h="${height}"/>` +
+    '<w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800"/></w:sectPr>'
+  const sectionEnd = (text: string, width: number, height: number) =>
+    `<w:p><w:pPr>${section(width, height)}</w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`
+  const surroundingText =
+    'The lunar crew recorded the temperature and marked the fictional starlight chart. '
+  const paragraph = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`
+  const bytes = await buildDocx({
+    withImage: true,
+    sectPrXml: section(11906, 16838),
+    bodyXml:
+      sectionEnd('Fictional station roster', 11906, 16838) +
+      sectionEnd('Wide page for the imaginary atlas', 16838, 11906) +
+      paragraph('Picture and observations') +
+      IMAGE_PARAGRAPH_XML.replace('cx="914400" cy="914400"', 'cx="3276600" cy="1828800"') +
+      Array.from({ length: 5 }, () => paragraph(surroundingText.repeat(2))).join(''),
+  })
+  await openDocument(bytes, async (page, file) => {
+    const model = body(page).locator('[data-model-viewport]')
+    await expect(model).toHaveAttribute('aria-busy', 'false')
+    await body(page).evaluate((scroller) => {
+      scroller.scrollTop = (scroller.scrollHeight / 3) * 2
+    })
+    const block = body(page).locator('.doc-protected-image:visible')
+    const image = block.locator('img.doc-protected-img')
+    await image.scrollIntoViewIfNeeded()
+    await image.click()
+
+    // Count visible sheets on animation frames, including frames before the
+    // second presentation takes over. A hidden destination is still measurable.
+    const paperSelector =
+      '.page-sheet, [data-model-viewport] [style*="--docs-page-shadow"], [data-retained-paper] [style*="--docs-page-shadow"]'
+    await page.evaluate((selector) => {
+      const scroller = document.querySelector('.editor-scroll')!
+      const samples: { paper: boolean; picture: boolean }[] = []
+      let next = 0
+      const frame = () => {
+        const pane = scroller.getBoundingClientRect()
+        const visible = [...scroller.querySelectorAll(selector)].filter((sheet) => {
+          const rect = sheet.getBoundingClientRect()
+          return (
+            getComputedStyle(sheet).visibility === 'visible' &&
+            rect.width > 100 &&
+            rect.height > 100 &&
+            rect.bottom > pane.top + 4 &&
+            rect.top < pane.bottom - 4
+          )
+        })
+        const picture = [...scroller.querySelectorAll('img.doc-protected-img')].some((img) => {
+          const rect = img.getBoundingClientRect()
+          return (
+            getComputedStyle(img).visibility === 'visible' &&
+            rect.height > 1 &&
+            rect.bottom > pane.top &&
+            rect.top < pane.bottom
+          )
+        })
+        samples.push({ paper: visible.length > 0, picture })
+        next = requestAnimationFrame(frame)
+      }
+      next = requestAnimationFrame(frame)
+      Reflect.set(window, '__stopWrapPaperSampling', () => {
+        cancelAnimationFrame(next)
+        return samples
+      })
+    }, paperSelector)
+
+    const geometry = () =>
+      image.evaluate((img, selector) => {
+        const picture = img.getBoundingClientRect()
+        const paper = [...img.closest('.page-wrap')!.querySelectorAll(selector)]
+          .filter((el) => getComputedStyle(el).visibility === 'visible')
+          .map((el) => el.getBoundingClientRect())
+          .find(
+            (r) =>
+              r.width > 100 && r.height > 100 && picture.top >= r.top && picture.top < r.bottom,
+          )
+        if (!paper) return null
+        const anchor = img.closest('.doc-protected-image')!
+        const editor = img.closest('.ProseMirror')!
+        const runRects = []
+        for (const paragraph of editor.querySelectorAll('p')) {
+          if (!paragraph.textContent?.startsWith('The lunar crew')) continue
+          const range = document.createRange()
+          range.selectNodeContents(paragraph)
+          runRects.push(...range.getClientRects())
+        }
+        const beside = runRects.filter(
+          (r) => r.width > 1 && r.bottom > picture.top + 1 && r.top < picture.bottom - 1,
+        )
+        return {
+          left: picture.left - paper.left,
+          right: paper.right - picture.right,
+          top: picture.top - paper.top,
+          bottom: paper.bottom - picture.bottom,
+          width: picture.width,
+          height: picture.height,
+          alongside: beside.length,
+          textOnLeft: beside.some((r) => r.right <= picture.left + 1),
+          textOnRight: beside.some((r) => r.left >= picture.right - 1),
+          overlap: beside.some((r) => r.right > picture.left + 1 && r.left < picture.right - 1),
+          selected: anchor.classList.contains('ProseMirror-selectednode'),
+        }
+      }, paperSelector)
+
+    const choose = async (label: string, mode: string) => {
+      await page.locator('.rb-wrap-dd').click()
+      await page.getByText(label, { exact: true }).last().click()
+      await expect(block).toHaveClass(new RegExp('img-wrap-' + mode))
+    }
+    await choose('Top and Bottom', 'topBottom')
+    const initial = await geometry()
+    expect(initial).toMatchObject({ alongside: 0, overlap: false, selected: true })
+
+    const checkSide = async (side: 'left' | 'right') => {
+      await choose('Square · picture ' + side, 'square-' + side)
+      await expect(model).toHaveCount(0)
+      await expect(body(page).locator('[data-native-paint-pending]')).toHaveCount(0)
+      const boxes = await geometry()
+      expect(boxes).not.toBeNull()
+      expect(Math.min(boxes!.left, boxes!.right, boxes!.top, boxes!.bottom)).toBeGreaterThanOrEqual(
+        -1,
+      )
+      expect(boxes!.width).toBeCloseTo(initial!.width, 0)
+      expect(boxes!.height).toBeCloseTo(initial!.height, 0)
+      expect(boxes).toMatchObject({
+        overlap: false,
+        selected: true,
+        textOnLeft: side === 'right',
+        textOnRight: side === 'left',
+      })
+      return boxes!
+    }
+    const left = await checkSide('left')
+    const right = await checkSide('right')
+    expect(right.left - left.left).toBeGreaterThan(40)
+    expect(await savedXml(page, file)).toMatch(
+      /<wp:positionH relativeFrom="column"><wp:align>right<\/wp:align><\/wp:positionH>/,
+    )
+    await choose('Top and Bottom', 'topBottom')
+    await expect.poll(geometry).toMatchObject({ alongside: 0, overlap: false, selected: true })
+
+    const samples = await page.evaluate(
+      () =>
+        Reflect.get(window, '__stopWrapPaperSampling')() as { paper: boolean; picture: boolean }[],
+    )
+    expect(samples.length).toBeGreaterThan(2)
+    expect(samples.filter(({ paper, picture }) => !paper || !picture)).toEqual([])
+    expect(await savedXml(page, file)).toContain('<wp:wrapTopAndBottom')
+  })
+})
