@@ -4,15 +4,16 @@ import type { Node as PmNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { t } from '../i18n/locale'
-import { containsNode, localEditBlocks, touchedNeedsRecompute } from './local-edit'
+import { containsNode, localEditBlocks } from './local-edit'
 
 /**
  * Word's formatting marks for breaks (Home > ¶). The pilcrow itself is CSS;
  * these are DOM widgets: a chip at a w:br page/column break, an arrow at a
  * line / text-wrapping break, and a section-break chip on the last line of
  * every section-ending paragraph (labelled with how the NEXT section starts,
- * as Word does). A non-breaking space gets Word's ° drawn over it. Screen only: the html export lifts .show-marks and print
- * hides the widgets.
+ * as Word does). A space gets Word's · drawn over it and a non-breaking space
+ * its °. Screen only: the html export lifts .show-marks and print hides the
+ * widgets.
  */
 export interface FormattingMarksMeta {
   on: boolean
@@ -102,20 +103,49 @@ const glyph = (cls: string) => () => {
 
 const NBSP = '\u00a0'
 
-/** a text node carrying a non-breaking space, which shows Word's ° with the marks on */
-const hasNbsp = (node: PmNode): boolean => node.isText && !!node.text?.includes(NBSP)
+/** the mark a character carries: Word's · on a space, ° on a non-breaking space */
+const charMarkClass = (ch: string): string | null =>
+  ch === ' ' ? 'doc-fmt-space' : ch === NBSP ? 'doc-fmt-nbsp' : null
+
+/** spec of a space or non-breaking space mark, so an edit can redo a block's own */
+const CHAR_MARK = { fmtChar: true }
+const isCharMark = (spec: { fmtChar?: boolean }): boolean => spec.fmtChar === true
+
+/**
+ * Space and non-breaking space marks (genoffice#2809) for every text node in
+ * `node`, which starts at `pos`. The character itself carries the mark, drawn
+ * over it (CSS), so the text keeps its advance.
+ */
+function charMarks(node: PmNode, pos: number, decos: Decoration[]): void {
+  const mark = (text: PmNode, at: number) => {
+    const s = text.text ?? ''
+    for (let i = 0; i < s.length; i++) {
+      const cls = charMarkClass(s[i])
+      if (cls) decos.push(Decoration.inline(at + i, at + i + 1, { class: cls }, CHAR_MARK))
+    }
+  }
+  if (node.isText) mark(node, pos)
+  else
+    node.descendants((n, p) => {
+      if (!n.isText) return true
+      mark(n, pos + 1 + p)
+      return false
+    })
+}
+
+/** what other marks hang on: a break, or a paragraph that ends a section */
+const breakMarked =
+  (breaks: FormattingMarksMeta['breaks']) =>
+  (n: PmNode): boolean =>
+    n.type.name === 'hardBreak' ||
+    (typeof n.attrs.docxIndex === 'number' && breaks.has(n.attrs.docxIndex))
 
 function build(doc: PmNode, meta: FormattingMarksMeta): DecorationSet {
   if (!meta.on) return DecorationSet.empty
   const decos: Decoration[] = []
   doc.descendants((node, pos) => {
-    // non-breaking spaces (genoffice#2809): the character itself carries the
-    // mark, drawn over it (CSS), so the text keeps its advance
     if (node.isText) {
-      const text = node.text ?? ''
-      for (let i = text.indexOf(NBSP); i !== -1; i = text.indexOf(NBSP, i + 1)) {
-        decos.push(Decoration.inline(pos + i, pos + i + 1, { class: 'doc-fmt-nbsp' }))
-      }
+      charMarks(node, pos, decos)
       return false
     }
     if (node.type.name === 'hardBreak') {
@@ -167,16 +197,28 @@ export const FormattingMarksExtension = Extension.create({
             const meta = tr.getMeta(formattingMarksPluginKey) as FormattingMarksMeta | undefined
             if (meta) return { meta, decos: build(tr.doc, meta) }
             if (!old.meta.on || !tr.docChanged) return old
+            const rebuilt = () => ({ meta: old.meta, decos: build(tr.doc, old.meta) })
             const touched = localEditBlocks(tr)
-            if (!touched) return { meta: old.meta, decos: build(tr.doc, old.meta) }
-            const mapped = old.decos.map(tr.mapping, tr.doc)
-            const marked = (n: PmNode) =>
-              n.type.name === 'hardBreak' ||
-              hasNbsp(n) ||
-              (typeof n.attrs.docxIndex === 'number' && old.meta.breaks.has(n.attrs.docxIndex))
-            return touchedNeedsRecompute(tr, touched, mapped, (node) => containsNode(node, marked))
-              ? { meta: old.meta, decos: build(tr.doc, old.meta) }
-              : { meta: old.meta, decos: mapped }
+            if (!touched) return rebuilt()
+            // nearly every paragraph has spaces: a local edit redoes the space
+            // marks of the blocks it touched only, and the whole set only when
+            // a break or a section end is involved
+            const marked = breakMarked(old.meta.breaks)
+            let decos = old.decos.map(tr.mapping, tr.doc)
+            for (const offset of touched) {
+              const child = tr.doc.childAfter(offset)
+              if (!child.node) return rebuilt()
+              const before = tr.before.maybeChild(child.index)
+              if (containsNode(child.node, marked) || (before && containsNode(before, marked)))
+                return rebuilt()
+              const from = child.offset
+              const to = from + child.node.nodeSize
+              if (decos.find(from, to, (spec) => !isCharMark(spec)).length > 0) return rebuilt()
+              const fresh: Decoration[] = []
+              charMarks(child.node, from, fresh)
+              decos = decos.remove(decos.find(from, to, isCharMark)).add(tr.doc, fresh)
+            }
+            return { meta: old.meta, decos }
           },
         },
         props: {
