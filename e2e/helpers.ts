@@ -198,8 +198,19 @@ export async function closeAndSaveVideo(
     // child.killed only means a signal was sent, not that the process exited.
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
   }, 20_000)
+  // Once Electron itself has exited, Playwright gets a few seconds to wrap up
+  // and is not waited on further: on Linux it can keep waiting on a hidden
+  // window it was still attaching to when the app destroyed it (a print
+  // window of a PDF export sent in parts), long after the process is gone.
+  const exited = new Promise<void>((resolve) => {
+    if (child.exitCode !== null || child.signalCode !== null) resolve()
+    else child.once('exit', () => resolve())
+  })
   try {
-    await launched.app.close()
+    await Promise.race([
+      launched.app.close(),
+      exited.then(() => new Promise<void>((resolve) => setTimeout(resolve, 5_000))),
+    ])
   } finally {
     clearTimeout(killTimer)
   }
