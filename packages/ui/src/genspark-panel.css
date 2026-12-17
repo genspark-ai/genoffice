@@ -1,15 +1,4 @@
-/* Genspark panel chrome and composer from the Docs editor. */
-:root {
-  --ai-composer-shadow: 0 6px 30px rgb(0 0 0 / 8%);
-}
-:root[data-theme='dark'] {
-  --ai-composer-shadow: 0 6px 30px rgb(0 0 0 / 30%);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) {
-    --ai-composer-shadow: 0 6px 30px rgb(0 0 0 / 30%);
-  }
-}
+/* Genspark panel chrome and composer, shared by the editors that host it. */
 
 .ai-panel {
   position: relative;
@@ -64,10 +53,7 @@
   color: var(--color-text-secondary);
   cursor: pointer;
   padding: 0;
-  transition:
-    background-color var(--transition-fast),
-    color var(--transition-fast),
-    filter var(--transition-fast);
+  transition: all var(--transition-fast);
 }
 
 .ai-header-btn:hover {
@@ -123,10 +109,7 @@
   line-height: 1.4;
   color: var(--color-text-primary);
   cursor: pointer;
-  transition:
-    background-color var(--transition-fast),
-    color var(--transition-fast),
-    filter var(--transition-fast);
+  transition: all var(--transition-fast);
 }
 
 .ai-starter:hover {
@@ -210,7 +193,7 @@
 
 .ai-msg-tool-btn:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px var(--docs-focus-ring-blue);
+  box-shadow: 0 0 0 3px var(--ai-focus-ring);
 }
 
 .ai-msg-tool-btn:active {
@@ -220,7 +203,7 @@
 
 .ai-msg-error {
   margin-top: 6px;
-  color: var(--docs-ai-error, var(--danger));
+  color: var(--ai-error);
   font-size: 13px;
 }
 
@@ -234,7 +217,7 @@
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-16);
   background: var(--color-bg-page);
-  box-shadow: var(--docs-shadow-composer, var(--ai-composer-shadow));
+  box-shadow: var(--ai-composer-shadow);
   transition:
     border-color var(--transition-fast),
     box-shadow var(--transition-fast);
@@ -289,10 +272,7 @@
   border-radius: 35%;
   background: transparent;
   cursor: pointer;
-  transition:
-    background-color var(--transition-fast),
-    color var(--transition-fast),
-    filter var(--transition-fast);
+  transition: all var(--transition-fast);
 }
 
 .ai-send-btn img {
@@ -329,7 +309,7 @@
   background: var(--accent);
   padding: 4px 14px;
   font-size: 13px;
-  color: var(--docs-on-accent, var(--on-accent));
+  color: var(--on-accent);
   cursor: pointer;
 }
 
@@ -360,14 +340,14 @@
   font-size: 14px;
   line-height: 1;
   letter-spacing: 0.01em;
-  color: var(--docs-shimmer-base, var(--color-text-secondary));
+  color: var(--ai-shimmer-base);
   -webkit-text-fill-color: transparent;
-  background: var(--docs-shimmer-base, var(--color-text-secondary))
+  background: var(--ai-shimmer-base)
     linear-gradient(
       to left,
-      var(--docs-shimmer-base, var(--color-text-secondary)),
-      var(--docs-shimmer-hi, var(--color-text-primary)) 50%,
-      var(--docs-shimmer-base, var(--color-text-secondary))
+      var(--ai-shimmer-base),
+      var(--ai-shimmer-hi) 50%,
+      var(--ai-shimmer-base)
     );
   background-clip: text;
   -webkit-background-clip: text;

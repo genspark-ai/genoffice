@@ -57,11 +57,22 @@ import {
   registerWhiteboardIpc,
   requestWhiteboardSave,
   whiteboardFileRenamed,
+  discardWhiteboardRecovery,
+  saveWhiteboardTo,
+  whiteboardBoard,
+  legacyVisioMessage,
 } from '../../../whiteboard/src/main/whiteboard-main'
+import type { BoardPicture } from '../../../whiteboard/src/main/board-picture'
+import { LEGACY_VISIO_RE, VISIO_EXTENSIONS } from '../../../whiteboard/src/shared/visio'
+import { OPENABLE_EXTENSIONS, OPENABLE_FAMILIES } from '@genoffice/electron-utils/openable-files'
+import { insertPictureInTab } from '../../../slides/src/main/external-picture'
+import { insertIntoLatestTab, type InsertHost } from './whiteboard-insert'
 import menuHtmlIcon1x from './assets/menu-html.png?asset'
 import menuHtmlIcon2x from './assets/menu-html@2x.png?asset'
 import menuHomeIcon1x from './assets/menu-home.png?asset'
 import menuHomeIcon2x from './assets/menu-home@2x.png?asset'
+import menuWhiteboardIcon1x from './assets/menu-whiteboard.png?asset'
+import menuWhiteboardIcon2x from './assets/menu-whiteboard@2x.png?asset'
 import { createI18n, isLang, normalizeLang, setUiLang, type Lang } from '@genoffice/i18n'
 import {
   EXCLUDED_FOLDERS_KEY,
@@ -130,7 +141,7 @@ import {
   type RestoreRelease,
 } from './last-session'
 import { startControlServer, type ControlServer } from './control-server'
-import { controlHandler } from './control-handlers'
+import { controlHandler, gotoTabTarget, parseOpenPage } from './control-handlers'
 import { installCliLinkBestEffort } from './cli-link'
 import { createDefaultAppService, execFileRunner } from './default-app'
 import { registerIntegrationsIpc } from './integrations-ipc'
@@ -164,7 +175,7 @@ import {
   readCloudProjectsStore,
   syncCloudProjects,
 } from './cloud-projects'
-import { handleDroppedFiles } from './dropped-files'
+import { handleDroppedFiles, unsupportedDropMessage } from './dropped-files'
 import { collectLaunchPaths } from './launch-paths'
 import {
   genofficeLogout,
@@ -187,6 +198,7 @@ import {
   recordRecentFile,
   removeRecentFiles,
   removeStarredFiles,
+  addStarredFiles,
   replaceRecentFile,
   registerAiIpc,
   registerProjectIpc,
@@ -229,7 +241,13 @@ import { DEFAULT_MCP_PORT } from './mcp/mcp-server'
 import { createDocsControl, installDocsBridge } from './mcp/docs-bridge'
 import { createSlidesControl } from './mcp/slides-bridge'
 import { createSheetsControl, installSheetsBridge } from './mcp/sheets-bridge'
-import { createOpenDocumentsControl, createOpenTargetResolver } from './mcp/open-documents-bridge'
+import {
+  createOpenDocumentsControl,
+  createOpenTargetResolver,
+  type OpenTargetDeps,
+} from './mcp/open-documents-bridge'
+import { createWhiteboardControl, createWhiteboardTargetResolver } from './mcp/whiteboard-bridge'
+import { boardReadout } from './mcp/tools/whiteboard-tools'
 import {
   configureSheetsRuntime,
   exportSheetsPdfHeadless,
@@ -276,6 +294,7 @@ import {
   configurePdfRuntime,
   flushPdfSave,
   markPdfUntitledPath,
+  pdfCarriesOldVersions,
   pdfFileRenamed,
   pdfIsDirty,
   requestPdfSaveAs,
@@ -430,7 +449,9 @@ import {
 import { installShellCloseGuard } from './window-close-guard'
 import {
   activateDetached,
+  closeDetachedForWebContents,
   closeDetachedWithoutPrompt,
+  describeDetachedWebContents,
   createDetachedEditorWindow,
   detachedFileForWebContents,
   detachedFilePaths,
@@ -780,6 +801,13 @@ function currentMcpSettings(): McpSettings {
 
 let cachedTabSleepEnabled: boolean | null = null
 
+/** "Stay on Home when opening a document" (genoffice#2990); off unless turned on */
+let cachedStayOnHome: boolean | null = null
+function stayOnHomeEnabled(): boolean {
+  cachedStayOnHome ??= readAppSettings(APP_SETTINGS_PATH()).stayOnHomeWhenOpening === true
+  return cachedStayOnHome
+}
+
 function tabSleepEnabled(): boolean {
   cachedTabSleepEnabled ??= readAppSettings(APP_SETTINGS_PATH()).tabSleepEnabled !== false
   return cachedTabSleepEnabled
@@ -955,6 +983,10 @@ const tMain = createI18n({
     watchdogWait: '继续等待',
     watchdogClose: '关闭文档',
     watchdogIgnore: '本次不再提醒',
+    watchdogSharedTitle: '多个文档占用资源过高',
+    watchdogSharedBody:
+      '此窗口中的 {count} 个文档共用同一个渲染进程，已持续数分钟占用大量内存或 CPU（合计内存 {memory} MB，CPU {cpu}%）。可以继续等待，或关闭其中任意一个（有未保存的改动会先询问是否保存）。诊断信息已记录。', // public-hygiene: allow
+    watchdogCloseNamed: '关闭“{title}”',
     rendererGoneTitle: '文档意外停止',
     rendererGoneBody:
       '“{title}” 意外关闭（{reason}）。很大的文档可能需要比这台电脑剩余更多的内存。可以重新打开再试，或关闭它。诊断信息已记录。', // public-hygiene: allow
@@ -970,6 +1002,7 @@ const tMain = createI18n({
     untitledDeck: '未命名演示文稿',
     untitledMarkdown: '未命名 Markdown',
     untitledHtml: '未命名 HTML',
+    untitledWhiteboard: '未命名白板',
     untitledPdf: '未命名 PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -999,6 +1032,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint 演示文稿',
     filterMarkdown: '文本文件 (Markdown, TXT, JSON)',
     filterHtml: 'HTML 文档',
+    filterWhiteboard: '白板文档',
+    filterVisio: 'Visio 绘图',
     filterPdf: 'PDF 文档',
     errBadArgs: '参数无效',
     errBadName: '文件名不合法',
@@ -1080,6 +1115,10 @@ const tMain = createI18n({
     watchdogWait: 'Keep Waiting',
     watchdogClose: 'Close Document',
     watchdogIgnore: "Don't Remind Again",
+    watchdogSharedTitle: 'Documents are using too many resources',
+    watchdogSharedBody:
+      'The {count} documents in this window share one renderer, which has been using a lot of memory or CPU for several minutes ({memory} MB, {cpu}% CPU in total). You can keep waiting, or close any one of them (you will be asked to save unsaved changes first). Diagnostics have been recorded.',
+    watchdogCloseNamed: 'Close “{title}”',
     rendererGoneTitle: 'A document stopped unexpectedly',
     rendererGoneBody:
       '“{title}” closed unexpectedly ({reason}). A very large document can need more memory than this computer has free. Reopen it to try again, or close it. Diagnostics have been recorded.',
@@ -1099,6 +1138,7 @@ const tMain = createI18n({
     untitledDeck: 'Untitled Presentation',
     untitledMarkdown: 'Untitled Markdown',
     untitledHtml: 'Untitled HTML',
+    untitledWhiteboard: 'Untitled Whiteboard',
     untitledPdf: 'Untitled PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1124,6 +1164,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint Presentations',
     filterMarkdown: 'Text Files (Markdown, TXT, JSON)',
     filterHtml: 'HTML Documents',
+    filterWhiteboard: 'Whiteboard Documents',
+    filterVisio: 'Visio Drawings',
     filterPdf: 'PDF Documents',
     errBadArgs: 'Invalid arguments',
     errBadName: 'Invalid file name',
@@ -1215,6 +1257,10 @@ const tMain = createI18n({
     watchdogWait: 'Tiếp tục chờ',
     watchdogClose: 'Đóng tài liệu',
     watchdogIgnore: 'Không nhắc lại nữa',
+    watchdogSharedTitle: 'Nhiều tài liệu đang dùng quá nhiều tài nguyên',
+    watchdogSharedBody:
+      '{count} tài liệu trong cửa sổ này dùng chung một trình kết xuất, đã dùng nhiều bộ nhớ hoặc CPU trong vài phút (tổng {memory} MB, {cpu}% CPU). Bạn có thể tiếp tục chờ hoặc đóng bất kỳ tài liệu nào trong số đó (sẽ hỏi lưu các thay đổi chưa lưu trước). Thông tin chẩn đoán đã được ghi lại.',
+    watchdogCloseNamed: 'Đóng "{title}"',
     rendererGoneTitle: 'Tài liệu đã dừng đột ngột',
     rendererGoneBody:
       '“{title}” đã đóng đột ngột ({reason}). Một tài liệu rất lớn có thể cần nhiều bộ nhớ hơn mức máy tính này còn trống. Hãy mở lại để thử lần nữa hoặc đóng nó. Thông tin chẩn đoán đã được ghi lại.',
@@ -1230,6 +1276,7 @@ const tMain = createI18n({
     untitledDeck: 'Bản trình bày chưa có tiêu đề',
     untitledMarkdown: 'Markdown chưa có tiêu đề',
     untitledHtml: 'HTML chưa có tiêu đề',
+    untitledWhiteboard: 'Bảng trắng chưa có tiêu đề',
     untitledPdf: 'PDF chưa có tiêu đề',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1259,6 +1306,8 @@ const tMain = createI18n({
     filterPpt: 'Bản trình bày PowerPoint',
     filterMarkdown: 'Tệp văn bản (Markdown, TXT, JSON)',
     filterHtml: 'Tài liệu HTML',
+    filterWhiteboard: 'Tài liệu bảng trắng',
+    filterVisio: 'Bản vẽ Visio',
     filterPdf: 'Tài liệu PDF',
     errBadArgs: 'Đối số không hợp lệ',
     errBadName: 'Tên tệp không hợp lệ',
@@ -1350,6 +1399,10 @@ const tMain = createI18n({
     watchdogWait: 'Beklemeye Devam Et',
     watchdogClose: 'Belgeyi Kapat',
     watchdogIgnore: 'Bir Daha Hatırlatma',
+    watchdogSharedTitle: 'Belgeler çok fazla kaynak kullanıyor',
+    watchdogSharedBody:
+      'Bu penceredeki {count} belge aynı işleyiciyi paylaşıyor ve birkaç dakikadır çok fazla bellek veya CPU kullanıyor (toplam {memory} MB, %{cpu} CPU). Beklemeye devam edebilir ya da bunlardan herhangi birini kapatabilirsiniz (önce kaydedilmemiş değişiklikleri kaydetmeniz istenecek). Tanılama bilgileri kaydedildi.',
+    watchdogCloseNamed: '"{title}" belgesini kapat',
     rendererGoneTitle: 'Bir belge beklenmedik şekilde durdu',
     rendererGoneBody:
       '“{title}” beklenmedik şekilde kapandı ({reason}). Çok büyük bir belge, bu bilgisayarın boş belleğinden fazlasına ihtiyaç duyabilir. Yeniden denemek için tekrar açın veya kapatın. Tanılama bilgileri kaydedildi.',
@@ -1369,6 +1422,7 @@ const tMain = createI18n({
     untitledDeck: 'Adsız Sunu',
     untitledMarkdown: 'Adsız Markdown',
     untitledHtml: 'Adsız HTML',
+    untitledWhiteboard: 'Adsız Beyaz Tahta',
     untitledPdf: 'Adsız PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1394,6 +1448,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint Sunuları',
     filterMarkdown: 'Metin Dosyaları (Markdown, TXT, JSON)',
     filterHtml: 'HTML Belgeleri',
+    filterWhiteboard: 'Beyaz Tahta Belgeleri',
+    filterVisio: 'Visio Çizimleri',
     filterPdf: 'PDF Belgeleri',
     errBadArgs: 'Geçersiz bağımsız değişkenler',
     errBadName: 'Geçersiz dosya adı',
@@ -1484,6 +1540,10 @@ const tMain = createI18n({
     watchdogWait: 'Várakozás folytatása',
     watchdogClose: 'Dokumentum bezárása',
     watchdogIgnore: 'Ne emlékeztessen többé',
+    watchdogSharedTitle: 'A dokumentumok túl sok erőforrást használnak',
+    watchdogSharedBody:
+      'Az ablakban lévő {count} dokumentum ugyanazt a renderelőt használja, amely már több perce jelentős memória- vagy CPU-használatot mutat (összesen {memory} MB, {cpu}% CPU). Várhatsz tovább, vagy bezárhatod bármelyiket (a bezárás előtt megkérdezzük az elmentetlen módosítások mentését). A diagnosztikai adatok rögzítésre kerültek.',
+    watchdogCloseNamed: '„{title}” bezárása',
     rendererGoneTitle: 'Egy dokumentum váratlanul leállt',
     rendererGoneBody:
       '„{title}” váratlanul bezárult ({reason}). Egy nagyon nagy dokumentumnak több memória kellhet, mint amennyi ezen a gépen szabad. Nyissa meg újra, vagy zárja be. A diagnosztikai adatok rögzítve.',
@@ -1503,6 +1563,7 @@ const tMain = createI18n({
     untitledDeck: 'Névtelen bemutató',
     untitledMarkdown: 'Névtelen Markdown',
     untitledHtml: 'Névtelen HTML',
+    untitledWhiteboard: 'Névtelen rajztábla',
     untitledPdf: 'Névtelen PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1528,6 +1589,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint-bemutatók',
     filterMarkdown: 'Szöveges fájlok (Markdown, TXT, JSON)',
     filterHtml: 'HTML-dokumentumok',
+    filterWhiteboard: 'Rajztábla-dokumentumok',
+    filterVisio: 'Visio-rajzok',
     filterPdf: 'PDF-dokumentumok',
     errBadArgs: 'Érvénytelen argumentumok',
     errBadName: 'Érvénytelen fájlnév',
@@ -1619,6 +1682,10 @@ const tMain = createI18n({
     watchdogWait: '待つ',
     watchdogClose: 'ドキュメントを閉じる',
     watchdogIgnore: '今回は再通知しない',
+    watchdogSharedTitle: '複数のドキュメントのリソース使用量が過大です',
+    watchdogSharedBody:
+      'このウィンドウの {count} 個のドキュメントが同じレンダラーを共有しており、数分間にわたり大量のメモリまたは CPU を使用しています（合計メモリ {memory} MB、CPU {cpu}%）。そのまま待つか、いずれかを閉じることができます（未保存の変更がある場合は保存を確認します）。診断情報を記録しました。',
+    watchdogCloseNamed: '「{title}」を閉じる',
     rendererGoneTitle: 'ドキュメントが予期せず停止しました',
     rendererGoneBody:
       '「{title}」が予期せず閉じました（{reason}）。非常に大きなドキュメントは、このコンピューターの空きメモリより多くを必要とする場合があります。もう一度開くか、閉じてください。診断情報を記録しました。',
@@ -1634,6 +1701,7 @@ const tMain = createI18n({
     untitledDeck: '無題のプレゼンテーション',
     untitledMarkdown: '無題の Markdown',
     untitledHtml: '無題の HTML',
+    untitledWhiteboard: '無題のホワイトボード',
     untitledPdf: '無題の PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1663,6 +1731,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint プレゼンテーション',
     filterMarkdown: 'テキストファイル (Markdown, TXT, JSON)',
     filterHtml: 'HTML ドキュメント',
+    filterWhiteboard: 'ホワイトボード ドキュメント',
+    filterVisio: 'Visio 図面',
     filterPdf: 'PDF ドキュメント',
     errBadArgs: '引数が無効です',
     errBadName: 'ファイル名が無効です',
@@ -1754,6 +1824,10 @@ const tMain = createI18n({
     watchdogWait: '계속 기다리기',
     watchdogClose: '문서 닫기',
     watchdogIgnore: '다시 알리지 않음',
+    watchdogSharedTitle: '여러 문서가 리소스를 과도하게 사용하고 있습니다',
+    watchdogSharedBody:
+      '이 창의 문서 {count}개가 하나의 렌더러를 공유하며 몇 분 동안 많은 메모리 또는 CPU를 사용하고 있습니다(총 메모리 {memory} MB, CPU {cpu}%). 계속 기다리거나 원하는 문서를 닫을 수 있습니다(저장되지 않은 변경 사항이 있으면 먼저 저장 여부를 묻습니다). 진단 정보가 기록되었습니다.',
+    watchdogCloseNamed: '"{title}" 닫기',
     rendererGoneTitle: '문서가 예기치 않게 중지됨',
     rendererGoneBody:
       '“{title}” 문서가 예기치 않게 닫혔습니다({reason}). 매우 큰 문서는 이 컴퓨터의 여유 메모리보다 많은 메모리가 필요할 수 있습니다. 다시 열어 시도하거나 닫으세요. 진단 정보가 기록되었습니다.',
@@ -1769,6 +1843,7 @@ const tMain = createI18n({
     untitledDeck: '제목 없는 프레젠테이션',
     untitledMarkdown: '제목 없는 Markdown',
     untitledHtml: '제목 없는 HTML',
+    untitledWhiteboard: '제목 없는 화이트보드',
     untitledPdf: '제목 없는 PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1798,6 +1873,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint 프레젠테이션',
     filterMarkdown: '텍스트 파일 (Markdown, TXT, JSON)',
     filterHtml: 'HTML 문서',
+    filterWhiteboard: '화이트보드 문서',
+    filterVisio: 'Visio 드로잉',
     filterPdf: 'PDF 문서',
     errBadArgs: '잘못된 인수입니다',
     errBadName: '파일 이름이 잘못되었습니다',
@@ -1888,6 +1965,10 @@ const tMain = createI18n({
     watchdogWait: 'Continuer d’attendre',
     watchdogClose: 'Fermer le document',
     watchdogIgnore: 'Ne plus rappeler',
+    watchdogSharedTitle: 'Les documents consomment trop de ressources',
+    watchdogSharedBody:
+      'Les {count} documents de cette fenêtre partagent un même moteur de rendu, qui utilise beaucoup de mémoire ou de processeur depuis plusieurs minutes ({memory} Mo, {cpu} % CPU au total). Vous pouvez continuer à attendre ou fermer l’un d’eux (il vous sera d’abord demandé d’enregistrer les modifications non sauvegardées). Les diagnostics ont été enregistrés.',
+    watchdogCloseNamed: 'Fermer « {title} »',
     rendererGoneTitle: 'Un document s’est arrêté de façon inattendue',
     rendererGoneBody:
       '« {title} » s’est fermé de façon inattendue ({reason}). Un très gros document peut demander plus de mémoire que cet ordinateur n’en a de libre. Rouvrez-le pour réessayer, ou fermez-le. Les diagnostics ont été enregistrés.',
@@ -1903,6 +1984,7 @@ const tMain = createI18n({
     untitledDeck: 'Présentation sans titre',
     untitledMarkdown: 'Markdown sans titre',
     untitledHtml: 'HTML sans titre',
+    untitledWhiteboard: 'Tableau blanc sans titre',
     untitledPdf: 'PDF sans titre',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -1932,6 +2014,8 @@ const tMain = createI18n({
     filterPpt: 'Présentations PowerPoint',
     filterMarkdown: 'Fichiers texte (Markdown, TXT, JSON)',
     filterHtml: 'Documents HTML',
+    filterWhiteboard: 'Documents de tableau blanc',
+    filterVisio: 'Dessins Visio',
     filterPdf: 'Documents PDF',
     errBadArgs: 'Arguments non valides',
     errBadName: 'Nom de fichier non valide',
@@ -2024,6 +2108,10 @@ const tMain = createI18n({
     watchdogWait: 'Weiter warten',
     watchdogClose: 'Dokument schließen',
     watchdogIgnore: 'Nicht mehr erinnern',
+    watchdogSharedTitle: 'Dokumente beanspruchen zu viele Ressourcen',
+    watchdogSharedBody:
+      'Die {count} Dokumente in diesem Fenster teilen sich einen Renderer, der seit mehreren Minuten viel Arbeitsspeicher oder CPU belegt ({memory} MB, {cpu} % CPU insgesamt). Sie können weiter warten oder eines davon schließen (bei ungespeicherten Änderungen werden Sie zuerst zum Speichern gefragt). Diagnosedaten wurden aufgezeichnet.',
+    watchdogCloseNamed: '„{title}“ schließen',
     rendererGoneTitle: 'Ein Dokument wurde unerwartet beendet',
     rendererGoneBody:
       '„{title}“ wurde unerwartet geschlossen ({reason}). Ein sehr großes Dokument kann mehr Speicher brauchen, als dieser Computer frei hat. Öffnen Sie es erneut oder schließen Sie es. Diagnosedaten wurden gespeichert.',
@@ -2039,6 +2127,7 @@ const tMain = createI18n({
     untitledDeck: 'Unbenannte Präsentation',
     untitledMarkdown: 'Unbenanntes Markdown',
     untitledHtml: 'Unbenanntes HTML',
+    untitledWhiteboard: 'Unbenanntes Whiteboard',
     untitledPdf: 'Unbenanntes PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -2068,6 +2157,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint-Präsentationen',
     filterMarkdown: 'Textdateien (Markdown, TXT, JSON)',
     filterHtml: 'HTML-Dokumente',
+    filterWhiteboard: 'Whiteboard-Dokumente',
+    filterVisio: 'Visio-Zeichnungen',
     filterPdf: 'PDF-Dokumente',
     errBadArgs: 'Ungültige Argumente',
     errBadName: 'Ungültiger Dateiname',
@@ -2161,6 +2252,10 @@ const tMain = createI18n({
     watchdogWait: 'Seguir esperando',
     watchdogClose: 'Cerrar documento',
     watchdogIgnore: 'No recordar de nuevo',
+    watchdogSharedTitle: 'Los documentos consumen demasiados recursos',
+    watchdogSharedBody:
+      'Los {count} documentos de esta ventana comparten un mismo renderizador, que lleva varios minutos usando mucha memoria o CPU ({memory} MB, {cpu} % de CPU en total). Puedes seguir esperando o cerrar cualquiera de ellos (antes se te pedirá guardar los cambios sin guardar). Se ha registrado el diagnóstico.',
+    watchdogCloseNamed: 'Cerrar «{title}»',
     rendererGoneTitle: 'Un documento se detuvo inesperadamente',
     rendererGoneBody:
       '«{title}» se cerró inesperadamente ({reason}). Un documento muy grande puede necesitar más memoria de la que este equipo tiene libre. Vuelve a abrirlo para intentarlo de nuevo o ciérralo. Se registraron los diagnósticos.',
@@ -2176,6 +2271,7 @@ const tMain = createI18n({
     untitledDeck: 'Presentación sin título',
     untitledMarkdown: 'Markdown sin título',
     untitledHtml: 'HTML sin título',
+    untitledWhiteboard: 'Pizarra sin título',
     untitledPdf: 'PDF sin título',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -2205,6 +2301,8 @@ const tMain = createI18n({
     filterPpt: 'Presentaciones de PowerPoint',
     filterMarkdown: 'Archivos de texto (Markdown, TXT, JSON)',
     filterHtml: 'Documentos HTML',
+    filterWhiteboard: 'Documentos de pizarra',
+    filterVisio: 'Dibujos de Visio',
     filterPdf: 'Documentos PDF',
     errBadArgs: 'Argumentos no válidos',
     errBadName: 'Nombre de archivo no válido',
@@ -2297,6 +2395,10 @@ const tMain = createI18n({
     watchdogWait: 'รอต่อไป',
     watchdogClose: 'ปิดเอกสาร',
     watchdogIgnore: 'ไม่ต้องเตือนอีก',
+    watchdogSharedTitle: 'เอกสารหลายฉบับใช้ทรัพยากรมากเกินไป',
+    watchdogSharedBody:
+      'เอกสาร {count} ฉบับในหน้าต่างนี้ใช้ตัวเรนเดอร์เดียวกัน ซึ่งใช้หน่วยความจำหรือ CPU จำนวนมากติดต่อกันหลายนาที (รวมหน่วยความจำ {memory} MB, CPU {cpu}%) คุณสามารถรอต่อไปหรือปิดฉบับใดฉบับหนึ่งได้ (หากมีการเปลี่ยนแปลงที่ยังไม่บันทึกจะถามให้บันทึกก่อน) บันทึกข้อมูลวินิจฉัยแล้ว',
+    watchdogCloseNamed: 'ปิด "{title}"',
     rendererGoneTitle: 'เอกสารหยุดทำงานโดยไม่คาดคิด',
     rendererGoneBody:
       '“{title}” ปิดลงโดยไม่คาดคิด ({reason}) เอกสารที่ใหญ่มากอาจต้องใช้หน่วยความจำมากกว่าที่คอมพิวเตอร์เครื่องนี้มีว่าง เปิดใหม่เพื่อลองอีกครั้ง หรือปิดเอกสาร บันทึกข้อมูลวินิจฉัยไว้แล้ว',
@@ -2312,6 +2414,7 @@ const tMain = createI18n({
     untitledDeck: 'งานนำเสนอไม่มีชื่อ',
     untitledMarkdown: 'Markdown ไม่มีชื่อ',
     untitledHtml: 'HTML ไม่มีชื่อ',
+    untitledWhiteboard: 'ไวท์บอร์ดไม่มีชื่อ',
     untitledPdf: 'PDF ไม่มีชื่อ',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -2341,6 +2444,8 @@ const tMain = createI18n({
     filterPpt: 'งานนำเสนอ PowerPoint',
     filterMarkdown: 'ไฟล์ข้อความ (Markdown, TXT, JSON)',
     filterHtml: 'เอกสาร HTML',
+    filterWhiteboard: 'เอกสารไวท์บอร์ด',
+    filterVisio: 'ภาพวาด Visio',
     filterPdf: 'เอกสาร PDF',
     errBadArgs: 'อาร์กิวเมนต์ไม่ถูกต้อง',
     errBadName: 'ชื่อไฟล์ไม่ถูกต้อง',
@@ -2429,6 +2534,10 @@ const tMain = createI18n({
     watchdogWait: 'Terus Menunggu',
     watchdogClose: 'Tutup Dokumen',
     watchdogIgnore: 'Jangan ingatkan lagi',
+    watchdogSharedTitle: 'Beberapa dokumen menggunakan terlalu banyak sumber daya',
+    watchdogSharedBody:
+      '{count} dokumen di jendela ini berbagi satu perender, yang telah menggunakan banyak memori atau CPU selama beberapa menit (total {memory} MB, CPU {cpu}%). Anda dapat terus menunggu atau menutup salah satunya (perubahan yang belum disimpan akan ditanyakan lebih dulu). Diagnostik telah dicatat.',
+    watchdogCloseNamed: 'Tutup "{title}"',
     rendererGoneTitle: 'Dokumen berhenti tiba-tiba',
     rendererGoneBody:
       '“{title}” tertutup tiba-tiba ({reason}). Dokumen yang sangat besar bisa membutuhkan memori lebih banyak daripada yang masih kosong di komputer ini. Buka ulang untuk mencoba lagi, atau tutup. Diagnostik sudah dicatat.',
@@ -2444,6 +2553,7 @@ const tMain = createI18n({
     untitledDeck: 'Presentasi tanpa judul',
     untitledMarkdown: 'Markdown tanpa judul',
     untitledHtml: 'HTML tanpa judul',
+    untitledWhiteboard: 'Papan tulis tanpa judul',
     untitledPdf: 'PDF tanpa judul',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -2473,6 +2583,8 @@ const tMain = createI18n({
     filterPpt: 'Presentasi PowerPoint',
     filterMarkdown: 'File teks (Markdown, TXT, JSON)',
     filterHtml: 'Dokumen HTML',
+    filterWhiteboard: 'Dokumen papan tulis',
+    filterVisio: 'Gambar Visio',
     filterPdf: 'Dokumen PDF',
     errBadArgs: 'Argumen tidak valid',
     errBadName: 'Nama file tidak valid',
@@ -2565,6 +2677,10 @@ const tMain = createI18n({
     watchdogWait: 'Подождать',
     watchdogClose: 'Закрыть документ',
     watchdogIgnore: 'Больше не напоминать',
+    watchdogSharedTitle: 'Документы потребляют слишком много ресурсов',
+    watchdogSharedBody:
+      '{count} документов в этом окне используют общий процесс рендеринга, который уже несколько минут потребляет много памяти или процессора (всего {memory} МБ, {cpu}% CPU). Можно подождать ещё или закрыть любой из них (при несохранённых изменениях сначала будет предложено сохранить). Диагностика записана.',
+    watchdogCloseNamed: 'Закрыть «{title}»',
     rendererGoneTitle: 'Документ неожиданно остановлен',
     rendererGoneBody:
       '«{title}» неожиданно закрылся ({reason}). Очень большому документу может требоваться больше памяти, чем свободно на этом компьютере. Откройте его снова или закройте. Диагностика записана.',
@@ -2580,6 +2696,7 @@ const tMain = createI18n({
     untitledDeck: 'Презентация без названия',
     untitledMarkdown: 'Markdown без названия',
     untitledHtml: 'HTML без названия',
+    untitledWhiteboard: 'Доска без названия',
     untitledPdf: 'PDF без названия',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -2609,6 +2726,8 @@ const tMain = createI18n({
     filterPpt: 'Презентации PowerPoint',
     filterMarkdown: 'Текстовые файлы (Markdown, TXT, JSON)',
     filterHtml: 'Документы HTML',
+    filterWhiteboard: 'Документы доски',
+    filterVisio: 'Документы Visio',
     filterPdf: 'Документы PDF',
     errBadArgs: 'Недопустимые аргументы',
     errBadName: 'Недопустимое имя файла',
@@ -2701,6 +2820,10 @@ const tMain = createI18n({
     watchdogWait: 'مواصلة الانتظار',
     watchdogClose: 'إغلاق المستند',
     watchdogIgnore: 'عدم التذكير مجددًا',
+    watchdogSharedTitle: 'المستندات تستهلك موارد كثيرة جدًا',
+    watchdogSharedBody:
+      'تتشارك {count} مستندات في هذه النافذة في محرك عرض واحد، يستهلك قدرًا كبيرًا من الذاكرة أو المعالج منذ عدة دقائق (الإجمالي {memory} م.ب، المعالج {cpu}%). يمكنك مواصلة الانتظار أو إغلاق أي منها (سيُطلب حفظ التغييرات غير المحفوظة أولًا). تم تسجيل بيانات التشخيص.',
+    watchdogCloseNamed: 'إغلاق "{title}"',
     rendererGoneTitle: 'توقف مستند بشكل غير متوقع',
     rendererGoneBody:
       'أُغلق «{title}» بشكل غير متوقع ({reason}). قد يحتاج المستند الكبير جدًا إلى ذاكرة أكثر مما هو متاح على هذا الكمبيوتر. أعد فتحه للمحاولة مجددًا أو أغلقه. تم تسجيل معلومات التشخيص.',
@@ -2716,6 +2839,7 @@ const tMain = createI18n({
     untitledDeck: 'عرض تقديمي بدون عنوان',
     untitledMarkdown: 'Markdown بدون عنوان',
     untitledHtml: 'HTML بدون عنوان',
+    untitledWhiteboard: 'لوحة بيضاء بدون عنوان',
     untitledPdf: 'PDF بدون عنوان',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -2745,6 +2869,8 @@ const tMain = createI18n({
     filterPpt: 'عروض PowerPoint التقديمية',
     filterMarkdown: 'ملفات نصية (Markdown, TXT, JSON)',
     filterHtml: 'مستندات HTML',
+    filterWhiteboard: 'مستندات اللوحة البيضاء',
+    filterVisio: 'رسومات Visio',
     filterPdf: 'مستندات PDF',
     errBadArgs: 'وسيطات غير صالحة',
     errBadName: 'اسم ملف غير صالح',
@@ -2833,6 +2959,10 @@ const tMain = createI18n({
     watchdogWait: 'Continuar aguardando',
     watchdogClose: 'Fechar documento',
     watchdogIgnore: 'Não lembrar novamente',
+    watchdogSharedTitle: 'Os documentos estão consumindo muitos recursos',
+    watchdogSharedBody:
+      'Os {count} documentos nesta janela compartilham um único renderizador, que está usando muita memória ou CPU há vários minutos ({memory} MB, {cpu}% de CPU no total). Você pode aguardar ou fechar qualquer um deles (será solicitado que salve as alterações pendentes primeiro). O diagnóstico foi registrado.',
+    watchdogCloseNamed: 'Fechar "{title}"',
     rendererGoneTitle: 'Um documento parou inesperadamente',
     rendererGoneBody:
       '“{title}” fechou inesperadamente ({reason}). Um documento muito grande pode precisar de mais memória do que este computador tem livre. Reabra-o para tentar de novo ou feche-o. Os diagnósticos foram registrados.',
@@ -2848,6 +2978,7 @@ const tMain = createI18n({
     untitledDeck: 'Apresentação sem título',
     untitledMarkdown: 'Markdown sem título',
     untitledHtml: 'HTML sem título',
+    untitledWhiteboard: 'Quadro branco sem título',
     untitledPdf: 'PDF sem título',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -2877,6 +3008,8 @@ const tMain = createI18n({
     filterPpt: 'Apresentações do PowerPoint',
     filterMarkdown: 'Arquivos de texto (Markdown, TXT, JSON)',
     filterHtml: 'Documentos HTML',
+    filterWhiteboard: 'Documentos de quadro branco',
+    filterVisio: 'Desenhos do Visio',
     filterPdf: 'Documentos PDF',
     errBadArgs: 'Argumentos inválidos',
     errBadName: 'Nome de arquivo inválido',
@@ -2969,6 +3102,10 @@ const tMain = createI18n({
     watchdogWait: 'Continua ad attendere',
     watchdogClose: 'Chiudi documento',
     watchdogIgnore: 'Non ricordare più',
+    watchdogSharedTitle: 'I documenti stanno usando troppe risorse',
+    watchdogSharedBody:
+      'I {count} documenti in questa finestra condividono un unico renderer, che sta usando molta memoria o CPU da diversi minuti ({memory} MB, {cpu}% CPU in totale). Puoi continuare ad attendere o chiudere uno di essi (ti verrà chiesto prima di salvare le modifiche non salvate). La diagnostica è stata registrata.',
+    watchdogCloseNamed: 'Chiudi "{title}"',
     rendererGoneTitle: 'Un documento si è interrotto inaspettatamente',
     rendererGoneBody:
       '«{title}» si è chiuso inaspettatamente ({reason}). Un documento molto grande può richiedere più memoria di quella libera su questo computer. Riaprilo per riprovare oppure chiudilo. La diagnostica è stata registrata.',
@@ -2984,6 +3121,7 @@ const tMain = createI18n({
     untitledDeck: 'Presentazione senza titolo',
     untitledMarkdown: 'Markdown senza titolo',
     untitledHtml: 'HTML senza titolo',
+    untitledWhiteboard: 'Lavagna senza titolo',
     untitledPdf: 'PDF senza titolo',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3013,6 +3151,8 @@ const tMain = createI18n({
     filterPpt: 'Presentazioni PowerPoint',
     filterMarkdown: 'File di testo (Markdown, TXT, JSON)',
     filterHtml: 'Documenti HTML',
+    filterWhiteboard: 'Documenti lavagna',
+    filterVisio: 'Disegni di Visio',
     filterPdf: 'Documenti PDF',
     errBadArgs: 'Argomenti non validi',
     errBadName: 'Nome file non valido',
@@ -3105,6 +3245,10 @@ const tMain = createI18n({
     watchdogWait: 'Czekaj dalej',
     watchdogClose: 'Zamknij dokument',
     watchdogIgnore: 'Nie przypominaj ponownie',
+    watchdogSharedTitle: 'Dokumenty zużywają zbyt dużo zasobów',
+    watchdogSharedBody:
+      'Dokumenty w tym oknie ({count}) współdzielą jeden proces renderowania, który od kilku minut zużywa dużo pamięci lub procesora (łącznie {memory} MB, {cpu}% CPU). Możesz dalej czekać albo zamknąć dowolny z nich (najpierw pojawi się pytanie o zapisanie niezapisanych zmian). Dane diagnostyczne zostały zapisane.',
+    watchdogCloseNamed: 'Zamknij „{title}”',
     rendererGoneTitle: 'Dokument nieoczekiwanie przestał działać',
     rendererGoneBody:
       '„{title}” zamknął się nieoczekiwanie ({reason}). Bardzo duży dokument może potrzebować więcej pamięci, niż ten komputer ma wolnej. Otwórz go ponownie albo zamknij. Diagnostyka została zapisana.',
@@ -3120,6 +3264,7 @@ const tMain = createI18n({
     untitledDeck: 'Prezentacja bez tytułu',
     untitledMarkdown: 'Markdown bez tytułu',
     untitledHtml: 'HTML bez tytułu',
+    untitledWhiteboard: 'Tablica bez tytułu',
     untitledPdf: 'PDF bez tytułu',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3149,6 +3294,8 @@ const tMain = createI18n({
     filterPpt: 'Prezentacje programu PowerPoint',
     filterMarkdown: 'Pliki tekstowe (Markdown, TXT, JSON)',
     filterHtml: 'Dokumenty HTML',
+    filterWhiteboard: 'Dokumenty tablicy',
+    filterVisio: 'Rysunki programu Visio',
     filterPdf: 'Dokumenty PDF',
     errBadArgs: 'Nieprawidłowe argumenty',
     errBadName: 'Nieprawidłowa nazwa pliku',
@@ -3241,6 +3388,10 @@ const tMain = createI18n({
     watchdogWait: 'Dál čekat',
     watchdogClose: 'Zavřít dokument',
     watchdogIgnore: 'Znovu nepřipomínat',
+    watchdogSharedTitle: 'Dokumenty spotřebovávají příliš mnoho prostředků',
+    watchdogSharedBody:
+      'Dokumenty v tomto okně ({count}) sdílejí jeden renderer, který už několik minut využívá hodně paměti nebo procesoru (celkem {memory} MB, {cpu} % CPU). Můžete dál čekat, nebo zavřít kterýkoli z nich (u neuložených změn se nejdřív zeptáme na uložení). Diagnostika byla zaznamenána.',
+    watchdogCloseNamed: 'Zavřít „{title}“',
     rendererGoneTitle: 'Dokument se neočekávaně zastavil',
     rendererGoneBody:
       '„{title}“ se neočekávaně zavřel ({reason}). Velmi velký dokument může potřebovat víc paměti, než má tento počítač volné. Otevřete ho znovu, nebo ho zavřete. Diagnostika byla zaznamenána.',
@@ -3256,6 +3407,7 @@ const tMain = createI18n({
     untitledDeck: 'Prezentace bez názvu',
     untitledMarkdown: 'Markdown bez názvu',
     untitledHtml: 'HTML bez názvu',
+    untitledWhiteboard: 'Tabule bez názvu',
     untitledPdf: 'PDF bez názvu',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3285,6 +3437,8 @@ const tMain = createI18n({
     filterPpt: 'Prezentace PowerPoint',
     filterMarkdown: 'Textové soubory (Markdown, TXT, JSON)',
     filterHtml: 'Dokumenty HTML',
+    filterWhiteboard: 'Dokumenty tabule',
+    filterVisio: 'Výkresy Visia',
     filterPdf: 'Dokumenty PDF',
     errBadArgs: 'Neplatné argumenty',
     errBadName: 'Neplatný název souboru',
@@ -3375,6 +3529,10 @@ const tMain = createI18n({
     watchdogWait: 'Blijven wachten',
     watchdogClose: 'Document sluiten',
     watchdogIgnore: 'Niet opnieuw herinneren',
+    watchdogSharedTitle: 'Documenten gebruiken te veel systeembronnen',
+    watchdogSharedBody:
+      'De {count} documenten in dit venster delen één renderer, die al enkele minuten veel geheugen of CPU gebruikt (samen {memory} MB, {cpu}% CPU). U kunt blijven wachten of een van de documenten sluiten (bij niet-opgeslagen wijzigingen wordt eerst gevraagd of u wilt opslaan). Diagnostische gegevens zijn vastgelegd.',
+    watchdogCloseNamed: '"{title}" sluiten',
     rendererGoneTitle: 'Een document is onverwacht gestopt',
     rendererGoneBody:
       '‘{title}’ is onverwacht gesloten ({reason}). Een heel groot document kan meer geheugen nodig hebben dan deze computer vrij heeft. Open het opnieuw of sluit het. De diagnose is vastgelegd.',
@@ -3390,6 +3548,7 @@ const tMain = createI18n({
     untitledDeck: 'Naamloze presentatie',
     untitledMarkdown: 'Naamloos Markdown',
     untitledHtml: 'Naamloos HTML',
+    untitledWhiteboard: 'Naamloos whiteboard',
     untitledPdf: 'Naamloze PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3419,6 +3578,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint-presentaties',
     filterMarkdown: 'Tekstbestanden (Markdown, TXT, JSON)',
     filterHtml: 'HTML-documenten',
+    filterWhiteboard: 'Whiteboard-documenten',
+    filterVisio: 'Visio-tekeningen',
     filterPdf: 'PDF-documenten',
     errBadArgs: 'Ongeldige argumenten',
     errBadName: 'Ongeldige bestandsnaam',
@@ -3511,6 +3672,10 @@ const tMain = createI18n({
     watchdogWait: 'Terus Menunggu',
     watchdogClose: 'Tutup Dokumen',
     watchdogIgnore: 'Jangan ingatkan lagi',
+    watchdogSharedTitle: 'Dokumen menggunakan terlalu banyak sumber',
+    watchdogSharedBody:
+      '{count} dokumen dalam tetingkap ini berkongsi satu penyampai, yang telah menggunakan banyak memori atau CPU selama beberapa minit (jumlah {memory} MB, CPU {cpu}%). Anda boleh terus menunggu atau menutup mana-mana satu daripadanya (perubahan yang belum disimpan akan ditanya dahulu). Diagnostik telah direkodkan.',
+    watchdogCloseNamed: 'Tutup "{title}"',
     rendererGoneTitle: 'Dokumen berhenti tanpa diduga',
     rendererGoneBody:
       '“{title}” tertutup tanpa diduga ({reason}). Dokumen yang sangat besar mungkin memerlukan lebih banyak memori daripada yang kosong pada komputer ini. Buka semula untuk mencuba lagi, atau tutupnya. Diagnostik telah direkodkan.',
@@ -3526,6 +3691,7 @@ const tMain = createI18n({
     untitledDeck: 'Persembahan tanpa tajuk',
     untitledMarkdown: 'Markdown tanpa tajuk',
     untitledHtml: 'HTML tanpa tajuk',
+    untitledWhiteboard: 'Papan putih tanpa tajuk',
     untitledPdf: 'PDF tanpa tajuk',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3555,6 +3721,8 @@ const tMain = createI18n({
     filterPpt: 'Persembahan PowerPoint',
     filterMarkdown: 'Fail teks (Markdown, TXT, JSON)',
     filterHtml: 'Dokumen HTML',
+    filterWhiteboard: 'Dokumen papan putih',
+    filterVisio: 'Lukisan Visio',
     filterPdf: 'Dokumen PDF',
     errBadArgs: 'Argumen tidak sah',
     errBadName: 'Nama fail tidak sah',
@@ -3646,6 +3814,10 @@ const tMain = createI18n({
     watchdogWait: 'להמשיך לחכות',
     watchdogClose: 'סגירת המסמך',
     watchdogIgnore: 'לא להזכיר שוב',
+    watchdogSharedTitle: 'מסמכים צורכים יותר מדי משאבים',
+    watchdogSharedBody:
+      '{count} המסמכים בחלון הזה חולקים אותו מרנדר, שמשתמש בהרבה זיכרון או מעבד כבר כמה דקות (בסך הכול {memory} MB, מעבד {cpu}%). אפשר להמשיך לחכות או לסגור כל אחד מהם (אם יש שינויים שלא נשמרו, תתבקשו לשמור קודם). נתוני האבחון נרשמו.',
+    watchdogCloseNamed: 'סגירת "{title}"',
     rendererGoneTitle: 'מסמך נעצר באופן בלתי צפוי',
     rendererGoneBody:
       '‏„{title}” נסגר באופן בלתי צפוי ({reason}). מסמך גדול מאוד עשוי לדרוש יותר זיכרון ממה שפנוי במחשב זה. פתחו אותו מחדש כדי לנסות שוב, או סגרו אותו. פרטי האבחון נרשמו.',
@@ -3661,6 +3833,7 @@ const tMain = createI18n({
     untitledDeck: 'מצגת ללא שם',
     untitledMarkdown: 'Markdown ללא שם',
     untitledHtml: 'HTML ללא שם',
+    untitledWhiteboard: 'לוח ללא שם',
     untitledPdf: 'PDF ללא שם',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3690,6 +3863,8 @@ const tMain = createI18n({
     filterPpt: 'מצגות PowerPoint',
     filterMarkdown: 'קובצי טקסט (Markdown, TXT, JSON)',
     filterHtml: 'מסמכי HTML',
+    filterWhiteboard: 'מסמכי לוח',
+    filterVisio: 'שרטוטי Visio',
     filterPdf: 'מסמכי PDF',
     errBadArgs: 'ארגומנטים לא חוקיים',
     errBadName: 'שם קובץ לא חוקי',
@@ -3778,6 +3953,10 @@ const tMain = createI18n({
     watchdogWait: 'इंतज़ार जारी रखें',
     watchdogClose: 'दस्तावेज़ बंद करें',
     watchdogIgnore: 'दोबारा याद न दिलाएँ',
+    watchdogSharedTitle: 'कई दस्तावेज़ बहुत अधिक संसाधन ले रहे हैं',
+    watchdogSharedBody:
+      'इस विंडो के {count} दस्तावेज़ एक ही रेंडरर साझा करते हैं, जो कई मिनटों से बहुत अधिक मेमोरी या CPU इस्तेमाल कर रहा है (कुल मेमोरी {memory} MB, CPU {cpu}%)। आप इंतज़ार जारी रख सकते हैं या इनमें से कोई भी दस्तावेज़ बंद कर सकते हैं (बिना सहेजे बदलाव होने पर पहले सहेजने के लिए पूछा जाएगा)। निदान जानकारी दर्ज कर ली गई है।',
+    watchdogCloseNamed: '"{title}" बंद करें',
     rendererGoneTitle: 'दस्तावेज़ अचानक रुक गया',
     rendererGoneBody:
       '“{title}” अचानक बंद हो गया ({reason})। बहुत बड़े दस्तावेज़ को इस कंप्यूटर में खाली मेमोरी से अधिक मेमोरी चाहिए हो सकती है। फिर से कोशिश करने के लिए इसे दोबारा खोलें, या बंद करें। निदान जानकारी दर्ज कर ली गई है।',
@@ -3793,6 +3972,7 @@ const tMain = createI18n({
     untitledDeck: 'बिना शीर्षक प्रस्तुति',
     untitledMarkdown: 'अनाम Markdown',
     untitledHtml: 'अनाम HTML',
+    untitledWhiteboard: 'अनाम व्हाइटबोर्ड',
     untitledPdf: 'अनाम PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3822,6 +4002,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint प्रस्तुतियाँ',
     filterMarkdown: 'पाठ फ़ाइलें (Markdown, TXT, JSON)',
     filterHtml: 'HTML दस्तावेज़',
+    filterWhiteboard: 'व्हाइटबोर्ड दस्तावेज़',
+    filterVisio: 'Visio ड्रॉइंग',
     filterPdf: 'PDF दस्तावेज़',
     errBadArgs: 'अमान्य आर्ग्युमेंट',
     errBadName: 'अमान्य फ़ाइल नाम',
@@ -3914,6 +4096,10 @@ const tMain = createI18n({
     watchdogWait: '繼續等待',
     watchdogClose: '關閉文件',
     watchdogIgnore: '本次不再提醒',
+    watchdogSharedTitle: '多個文件佔用資源過高',
+    watchdogSharedBody:
+      '此視窗中的 {count} 個文件共用同一個渲染程序，已持續數分鐘佔用大量記憶體或 CPU（合計記憶體 {memory} MB，CPU {cpu}%）。可以繼續等待，或關閉其中任意一個（有未儲存的變更會先詢問是否儲存）。診斷資訊已記錄。', // public-hygiene: allow
+    watchdogCloseNamed: '關閉「{title}」',
     rendererGoneTitle: '文件意外停止',
     rendererGoneBody:
       '「{title}」意外關閉（{reason}）。非常大的文件可能需要比這台電腦剩餘更多的記憶體。可以重新開啟再試，或關閉它。診斷資訊已記錄。', // public-hygiene: allow
@@ -3929,6 +4115,7 @@ const tMain = createI18n({
     untitledDeck: '未命名簡報',
     untitledMarkdown: '未命名 Markdown',
     untitledHtml: '未命名 HTML',
+    untitledWhiteboard: '未命名白板',
     untitledPdf: '未命名 PDF',
     menuNewSlide: 'AI Slides',
     menuNewMarkdown: 'AI Markdown',
@@ -3958,6 +4145,8 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint 簡報',
     filterMarkdown: '文字檔 (Markdown, TXT, JSON)',
     filterHtml: 'HTML 文件',
+    filterWhiteboard: '白板文件',
+    filterVisio: 'Visio 繪圖',
     filterPdf: 'PDF 文件',
     errBadArgs: '參數無效',
     errBadName: '檔案名稱不合法',
@@ -4022,6 +4211,7 @@ const tm = (key: Parameters<typeof tMain>[1], params?: Parameters<typeof tMain>[
 
 let shellWindow: BrowserWindow | null = null
 let tabManager: TabManager | null = null
+let boardInsertHost: InsertHost<BoardPicture> | undefined
 
 /**
  * New file from a folder view: the click remembers the folder per kind, the
@@ -4235,13 +4425,7 @@ function ensureFileIndexer(): FileIndexer | null {
   return fileIndexer
 }
 
-const SEARCH_EXT_FAMILY: Record<string, readonly string[]> = {
-  docx: ['docx', 'doc', 'dot', 'odt', 'ott', 'hwpx', 'hwp'],
-  xlsx: ['xlsx', 'xlsm', 'xls', 'csv', 'tsv', 'ods', 'ots'],
-  pptx: ['pptx', 'ppt', 'odp', 'otp'],
-  md: ['md', 'markdown', 'txt', 'json'],
-  html: ['html', 'htm'],
-}
+const SEARCH_EXT_FAMILY: Record<string, readonly string[]> = OPENABLE_FAMILIES
 
 /** one recursive watcher per tree root; follows the save-folder setting and the added folders */
 function ensureFolderWatchers(): void {
@@ -4568,7 +4752,7 @@ function createShellWindow(): void {
     // real filename (the localized untitled default + .docx etc.) once the first save lands
     (kind) =>
       kind === 'whiteboard'
-        ? WHITEBOARD_NAME
+        ? tm('untitledWhiteboard')
         : kind === 'help'
           ? tm('menuUserGuide')
           : kind === 'docs'
@@ -4823,33 +5007,7 @@ function createShellWindow(): void {
  * Single source of truth for the open-dialog filter. .doc/.dot and .ppt route
  * into the docs/slides import filters (converted copies).
  */
-const OPEN_DIALOG_EXTENSIONS = [
-  'docx',
-  'doc',
-  'dot',
-  'xlsx',
-  'xlsm',
-  'xls',
-  'csv',
-  'tsv',
-  'ods',
-  'ots',
-  'pptx',
-  'ppt',
-  'odt',
-  'hwpx',
-  'hwp',
-  'odp',
-  'otp',
-  'pdf',
-  'md',
-  'markdown',
-  'txt',
-  'json',
-  'html',
-  'htm',
-  'whiteboard',
-]
+const OPEN_DIALOG_EXTENSIONS = [...OPENABLE_EXTENSIONS]
 
 function notifyUnsupportedFile(filePath: string): void {
   const ext = extname(filePath).slice(1).toLowerCase() || basename(filePath)
@@ -4877,7 +5035,10 @@ const droppedFilesDeps = (placement?: DocsDropPlacement) => ({
   openDocumentPath: (path: string) => openDocumentPath(path, placement),
   revealShellWindow,
   showWarning: showAppWarning,
-  unsupportedMessage: (exts: string[]) => tm('errUnsupportedExt', { ext: exts.join(', ') }),
+  unsupportedMessage: (exts: string[]) =>
+    unsupportedDropMessage(exts, legacyVisioMessage, (rest) =>
+      tm('errUnsupportedExt', { ext: rest.join(', ') }),
+    ),
 })
 
 function registerDroppedFilesIpc(): void {
@@ -4900,8 +5061,12 @@ function registerDroppedFilesIpc(): void {
 }
 
 /** the single router: extension decides which module owns the file; false = nothing opened */
-function openDocumentPath(filePath: string, placement?: DocsDropPlacement): boolean {
-  const opened = routeDocumentPath(filePath, placement)
+function openDocumentPath(
+  filePath: string,
+  placement?: DocsDropPlacement,
+  background = false,
+): boolean {
+  const opened = routeDocumentPath(filePath, placement, background)
   if (opened) {
     recordStarPromptDocOpen()
     // extension only — never the file name or path
@@ -4935,15 +5100,24 @@ interface DocsDropPlacement {
   afterTabId: string
 }
 
-function routeDocumentPath(filePath: string, placement?: DocsDropPlacement): boolean {
+function routeDocumentPath(
+  filePath: string,
+  placement?: DocsDropPlacement,
+  /** add the tab without showing it; an already open one stays where it is (genoffice#2990) */
+  background = false,
+): boolean {
   if (!existsSync(filePath)) return false
-  // a detached editor window already shows this file — focus it, never a second copy
-  if (focusDetachedByPath(filePath)) return true
+  // a detached editor window already shows this file — focus it, never a second
+  // copy; a background open leaves that window where it is
+  if (background ? findDetachedTabByPath(filePath) !== undefined : focusDetachedByPath(filePath))
+    return true
   if (!tabManager) return false
   if (DOCX_RE.test(filePath)) {
     recordRecentFile(filePath)
     const existing = tabManager.findDocsTabByPath(filePath)
-    if (existing) tabManager.activateTab(existing)
+    if (existing) {
+      if (!background) tabManager.activateTab(existing)
+    } else if (background) tabManager.addBackgroundTab('docs', filePath)
     else {
       const newTabId = tabManager.openDocsTab(filePath, placement)
       // Advance only for new tabs so existing files keep their positions.
@@ -4955,7 +5129,9 @@ function routeDocumentPath(filePath: string, placement?: DocsDropPlacement): boo
     recordRecentFile(filePath)
     const existing = tabManager.findSheetsTabByPath(filePath)
     if (existing) {
-      tabManager.activateTab(existing)
+      if (!background) tabManager.activateTab(existing)
+    } else if (background) {
+      tabManager.addBackgroundTab('sheets', filePath)
     } else {
       tabManager.openSheetsTab(filePath)
       startQueuedWorkbookNudge()
@@ -4966,7 +5142,9 @@ function routeDocumentPath(filePath: string, placement?: DocsDropPlacement): boo
     recordRecentFile(filePath)
     const existing = tabManager.findSlidesTabByPath(filePath)
     if (existing) {
-      tabManager.activateTab(existing)
+      if (!background) tabManager.activateTab(existing)
+    } else if (background) {
+      tabManager.addBackgroundTab('slides', filePath)
     } else {
       // For a new tab the path goes through the pending queue; the renderer consumes it after mounting
       tabManager.openSlidesTab(filePath)
@@ -4976,30 +5154,42 @@ function routeDocumentPath(filePath: string, placement?: DocsDropPlacement): boo
   if (PDF_RE.test(filePath)) {
     recordRecentFile(filePath)
     const existing = tabManager.findPdfTabByPath(filePath)
-    if (existing) tabManager.activateTab(existing)
+    if (existing) {
+      if (!background) tabManager.activateTab(existing)
+    } else if (background) tabManager.addBackgroundTab('pdf', filePath)
     else tabManager.openPdfTab(filePath)
     return true
   }
   if (TEXT_RE.test(filePath)) {
     recordRecentFile(filePath)
     const existing = tabManager.findMarkdownTabByPath(filePath)
-    if (existing) tabManager.activateTab(existing)
+    if (existing) {
+      if (!background) tabManager.activateTab(existing)
+    } else if (background) tabManager.addBackgroundTab('markdown', filePath)
     else tabManager.openMarkdownTab(filePath)
     return true
   }
   if (HTML_RE.test(filePath)) {
     recordRecentFile(filePath)
     const existing = tabManager.findHtmlTabByPath(filePath)
-    if (existing) tabManager.activateTab(existing)
+    if (existing) {
+      if (!background) tabManager.activateTab(existing)
+    } else if (background) tabManager.addBackgroundTab('html', filePath)
     else tabManager.openHtmlTab(filePath)
     return true
   }
   if (WHITEBOARD_RE.test(filePath)) {
     recordRecentFile(filePath)
     const existing = tabManager.findWhiteboardTabByPath(filePath)
-    if (existing) tabManager.activateTab(existing)
+    if (existing) {
+      if (!background) tabManager.activateTab(existing)
+    } else if (background) tabManager.addBackgroundTab('whiteboard', filePath)
     else tabManager.openWhiteboardTab(filePath)
     return true
+  }
+  if (LEGACY_VISIO_RE.test(filePath)) {
+    showAppWarning(legacyVisioMessage())
+    return false
   }
   notifyUnsupportedFile(filePath)
   return false
@@ -5533,7 +5723,7 @@ function registerHomeIpc(): void {
     if (typeof path === 'string') toggleStarredFile(path)
   })
 
-  ipcMain.handle(HOME_CHANNELS.openPath, (event, path: unknown) => {
+  ipcMain.handle(HOME_CHANNELS.openPath, (event, path: unknown, opts?: unknown) => {
     if (typeof path !== 'string' || !path || path.length > 4096) return 'refused'
     // Renderer-facing open channel: the path must be one the home UI can
     // legitimately show (folder tree, recents, starred, save folder), one
@@ -5550,12 +5740,29 @@ function registerHomeIpc(): void {
       !sharedPathGrants().has(event.sender.id, path)
     )
       return 'refused'
+    const requestedPage = parseOpenPage(opts)
     // no grant here: opening is its own authority, and a grant to the calling
     // view would let any view read anything beside a folder root or a recent
     // through files:read without ever opening it
-    const opened = openDocumentPath(path)
+    // "Stay on Home when opening a document" (genoffice#2990): a document opened from the
+    // Home page while Home is on screen is added as a tab without switching to it; an
+    // explicit deep-link page target overrides background mode so the PDF opens at that page.
+    const background =
+      requestedPage === undefined &&
+      stayOnHomeEnabled() &&
+      event.sender === shellWindow?.webContents &&
+      tabManager?.homeIsActive() === true
+    const opened = openDocumentPath(path, undefined, background)
     fileIndexer?.refresh()
-    if (opened) return undefined
+    if (opened) {
+      if (requestedPage !== undefined && PDF_RE.test(path)) {
+        const tab = tabManager?.findTabByPath(path) ?? findDetachedTabByPath(path)
+        if (tab && tab.kind === 'pdf') {
+          void gotoTabTarget(tab.webContents, { kind: 'page', page: requestedPage })
+        }
+      }
+      return undefined
+    }
     // only a path the view may open is told apart as missing
     return existsSync(path) ? 'refused' : 'missing'
   })
@@ -5567,16 +5774,14 @@ function registerHomeIpc(): void {
       title: tm('dlgOpenTitle'),
       filters: [
         { name: tm('filterSupported'), extensions: OPEN_DIALOG_EXTENSIONS },
-        { name: tm('filterWord'), extensions: ['docx', 'doc', 'dot', 'odt', 'ott', 'hwpx', 'hwp'] },
-        {
-          name: tm('filterExcel'),
-          extensions: ['xlsx', 'xlsm', 'xls', 'csv', 'tsv', 'ods', 'ots'],
-        },
-        { name: tm('filterPpt'), extensions: ['pptx', 'ppt', 'odp', 'otp'] },
-        { name: tm('filterPdf'), extensions: ['pdf'] },
-        { name: tm('filterMarkdown'), extensions: ['md', 'markdown', 'txt', 'json'] },
-        { name: tm('filterHtml'), extensions: ['html', 'htm'] },
-        { name: WHITEBOARD_NAME, extensions: ['whiteboard'] },
+        { name: tm('filterWord'), extensions: [...OPENABLE_FAMILIES.docx] },
+        { name: tm('filterExcel'), extensions: [...OPENABLE_FAMILIES.xlsx] },
+        { name: tm('filterPpt'), extensions: [...OPENABLE_FAMILIES.pptx] },
+        { name: tm('filterPdf'), extensions: [...OPENABLE_FAMILIES.pdf] },
+        { name: tm('filterMarkdown'), extensions: [...OPENABLE_FAMILIES.md] },
+        { name: tm('filterHtml'), extensions: [...OPENABLE_FAMILIES.html] },
+        { name: tm('filterWhiteboard'), extensions: ['whiteboard'] },
+        { name: tm('filterVisio'), extensions: [...VISIO_EXTENSIONS] },
       ],
       properties: ['openFile', 'multiSelections'],
     })
@@ -5635,6 +5840,13 @@ function registerHomeIpc(): void {
   // selection action is "unstar", not "remove from recents" — removeRecent
   // keeps existing files' stars on purpose, which made the Starred view's
   // bulk removal a no-op for anything still on disk
+  // "Star all files in this folder" (genoffice#3167): the documents the folder's table
+  // lists (its own files, not its subfolders'), so Ask AI can answer from them
+  ipcMain.handle(HOME_CHANNELS.starFolderFiles, (_event, dir: unknown): number => {
+    if (!insideRoot(dir)) return 0
+    return addStarredFiles(listFolder(dir, new Set()).files.map((file) => file.path))
+  })
+
   ipcMain.handle(HOME_CHANNELS.unstarPaths, (_event, paths: unknown) => {
     removeStarredFiles(stringPaths(paths))
   })
@@ -5876,6 +6088,13 @@ function registerHomeIpc(): void {
     if (typeof on !== 'boolean') return
     cachedTabSleepEnabled = on
     writeAppSettings(APP_SETTINGS_PATH(), { tabSleepEnabled: on })
+  })
+
+  ipcMain.handle(HOME_CHANNELS.getStayOnHome, () => stayOnHomeEnabled())
+  ipcMain.handle(HOME_CHANNELS.setStayOnHome, (_event, on: unknown) => {
+    if (typeof on !== 'boolean') return
+    cachedStayOnHome = on
+    writeAppSettings(APP_SETTINGS_PATH(), { stayOnHomeWhenOpening: on })
   })
 
   ipcMain.handle(HOME_CHANNELS.getRestoreLastSession, () =>
@@ -6293,6 +6512,7 @@ interface MenuIconSet {
   pdf: NativeImage
   md: NativeImage
   html: NativeImage
+  whiteboard: NativeImage
   home: NativeImage
 }
 let menuIconCache: MenuIconSet | null = null
@@ -6304,6 +6524,7 @@ function menuIcons(): MenuIconSet {
     pdf: loadMenuIcon(menuPdfIcon1x, menuPdfIcon2x),
     md: loadMenuIcon(menuMdIcon1x, menuMdIcon2x),
     html: loadMenuIcon(menuHtmlIcon1x, menuHtmlIcon2x),
+    whiteboard: loadMenuIcon(menuWhiteboardIcon1x, menuWhiteboardIcon2x),
     home: loadMenuIcon(menuHomeIcon1x, menuHomeIcon2x),
   }
   return menuIconCache
@@ -6317,7 +6538,7 @@ const TAB_MENU_ICON: Record<TabKind, keyof MenuIconSet> = {
   pdf: 'pdf',
   markdown: 'md',
   html: 'html',
-  whiteboard: 'home',
+  whiteboard: 'whiteboard',
   help: 'home',
 }
 
@@ -6661,7 +6882,11 @@ function registerTabsIpc(): void {
         icon: menuIcons().html,
         click: () => newHtmlTab(),
       },
-      { label: WHITEBOARD_NAME, click: () => newWhiteboardTab() },
+      {
+        label: WHITEBOARD_NAME,
+        icon: menuIcons().whiteboard,
+        click: () => newWhiteboardTab(),
+      },
       {
         label: tm('menuNewPdf'),
         icon: menuIcons().pdf,
@@ -6750,7 +6975,13 @@ function buildHomeMenu(whiteboard = false): void {
               },
             ]
           : []),
-        { role: 'close', label: tm('menuClose') },
+        whiteboard
+          ? {
+              label: tm('menuClose'),
+              accelerator: 'CmdOrCtrl+W',
+              click: () => closeFocusedEditor(),
+            }
+          : { role: 'close', label: tm('menuClose') },
         { type: 'separator' },
         settingsMenuItem(labels),
       ],
@@ -7096,9 +7327,10 @@ async function savePdfAs(tab = activePdfTarget()): Promise<void> {
     })
     const target = pdfSaveAsTarget(picked, tab.filePath)
     if (!target) return
-    if (pdfIsDirty(tab.webContents.id)) {
+    if (pdfIsDirty(tab.webContents.id) || pdfCarriesOldVersions(tab.filePath)) {
       // Renderer applies its pending edits onto the source bytes; the pdf main
-      // process writes the result to the picked path only
+      // process writes the result to the picked path only, without the versions
+      // that earlier saves replaced
       if (!(await requestPdfSaveAs(tab.webContents, target))) return
     } else {
       // No pending edits → a byte-identical copy
@@ -7774,12 +8006,17 @@ async function runHeadlessExportEntry(
 app.whenReady().then(async () => {
   configureWhiteboard({
     preloadPath: join(WHITEBOARD_OUT, 'preload', 'index.js'),
-    rendererFile: join(WHITEBOARD_OUT, 'renderer', 'index.html'),
     rendererUrl: process.env.WHITEBOARD_RENDERER_URL,
     language: currentLang,
     theme: currentTheme,
     aiModelSettings: true,
+    insertPicture: async (wc, target, picture) => {
+      if (!boardInsertHost) throw new Error('GenOffice is not ready')
+      await insertIntoLatestTab(boardInsertHost, target, picture)
+      if (detachedWindowForWebContents(wc.id)) revealShellWindow()
+    },
     defaultDir: defaultSaveDir,
+    recoveryDir: () => join(app.getPath('userData'), 'whiteboard-autosave'),
     saved: (wc, path) => {
       tabManager?.setTabFileFor(wc.id, path)
       detachedSetFileFor(wc.id, path)
@@ -7799,6 +8036,7 @@ app.whenReady().then(async () => {
     pdf: join(PDF_OUT, 'renderer'),
     markdown: join(MARKDOWN_OUT, 'renderer'),
     html: join(HTML_OUT, 'renderer'),
+    whiteboard: join(WHITEBOARD_OUT, 'renderer'),
     // the manual shares the shell's own renderer bundle (help mode)
     help: join(__dirname, '../renderer'),
   })
@@ -7875,7 +8113,6 @@ app.whenReady().then(async () => {
   }
 
   proxyBootstrap = installMainProcessProxy()
-  app.setAccessibilitySupportEnabled(true)
   // Settle the shared uiLang from saved settings BEFORE any tab renderer can
   // ask 'app:get-language': the editor handlers return the i18n module's
   // mutable lang, whose 'zh' default otherwise wins the race for whichever
@@ -7939,11 +8176,49 @@ app.whenReady().then(async () => {
       if (tabManager) abandonBlankTabForMcp(tabManager.slidesTabs(), wcId)
     },
   })
+  const insertTabs = (kind: 'docs' | 'slides') =>
+    (kind === 'docs' ? tabManager?.docsTabs() : tabManager?.slidesTabs()) ?? []
+  boardInsertHost = {
+    latestTab: (kind) => tabManager?.latestLiveTab(kind)?.webContents.id,
+    openBlankTab: (kind) =>
+      kind === 'docs' ? mcpDocsControl.openBlankTab() : mcpSlidesControl.openBlankTab(),
+    abandonBlankTab: (kind, wcId) => void abandonBlankTabForMcp(insertTabs(kind), wcId),
+    insert: async (kind, wcId, picture) => {
+      if (kind === 'slides') {
+        const { base64, width, height } = picture
+        return insertPictureInTab(wcId, { base64, width, height })
+      }
+      await mcpDocsControl.runCommand(wcId, 'insert_picture_at_selection', {
+        dataUrl: picture.dataUrl,
+      })
+    },
+    reveal: (kind, wcId) => {
+      const tab = insertTabs(kind).find((t) => t.webContents.id === wcId)
+      if (tab) tabManager?.activateTab(tab.id)
+    },
+  }
   const mcpSheetsControl = createSheetsControl({
     openBlankTab: () => openBlankSheetsTabForMcp(),
     authorizeSave: authorizeMcpSheetWrite,
     abandonBlankTab: (wcId) => abandonBlankSheetsTabForMcp(wcId),
   })
+  const mcpWhiteboardControl = createWhiteboardControl()
+  const mcpOpenTargets: OpenTargetDeps = {
+    list: async () => {
+      const tabs = tabManager ? await tabManager.openDocuments() : []
+      return [...tabs, ...(await detachedOpenDocuments())]
+    },
+    webContentsFor: (tabId) =>
+      tabManager?.webContentsForTab(tabId) ?? detachedWebContentsFor(tabId),
+    // an agent editing a background tab would otherwise work where nobody can
+    // see it: switch to that tab and bring its window forward first
+    activate: (tabId) => {
+      if (!activateDetached(tabId)) tabManager?.activateTab(tabId)
+    },
+    revealWindow: (tabId) => {
+      if (!isDetachedTabId(tabId)) revealShellWindow()
+    },
+  }
   configureMcpRuntime({
     version: app.getVersion(),
     defaultSaveDir: () => defaultSaveDir(),
@@ -7977,6 +8252,11 @@ app.whenReady().then(async () => {
         save: htmlSaveToPath,
         discard: htmlDiscardPendingAssets,
       },
+      whiteboard: {
+        read: async (contents) => boardReadout(await whiteboardBoard(contents)),
+        save: saveWhiteboardTo,
+        discard: discardWhiteboardRecovery,
+      },
     }),
     // the headless create_*/read_* tools delegate to the bundled genoffice CLI
     // (the same engines, no second implementation); it runs on the app's own
@@ -7984,22 +8264,9 @@ app.whenReady().then(async () => {
     cliRunner: bundledCliRunner(),
     // lets the content tools take a `document` argument (tab id or path) and edit
     // a tab the *user* has open, with no create_session involved
-    resolveTarget: createOpenTargetResolver({
-      list: async () => {
-        const tabs = tabManager ? await tabManager.openDocuments() : []
-        return [...tabs, ...(await detachedOpenDocuments())]
-      },
-      webContentsFor: (tabId) =>
-        tabManager?.webContentsForTab(tabId) ?? detachedWebContentsFor(tabId),
-      // an agent editing a background tab would otherwise work where nobody can
-      // see it: switch to that tab and bring its window forward first
-      activate: (tabId) => {
-        if (!activateDetached(tabId)) tabManager?.activateTab(tabId)
-      },
-      revealWindow: (tabId) => {
-        if (!isDetachedTabId(tabId)) revealShellWindow()
-      },
-    }),
+    resolveTarget: createOpenTargetResolver(mcpOpenTargets),
+    whiteboardControl: mcpWhiteboardControl,
+    resolveWhiteboardTarget: createWhiteboardTargetResolver(mcpOpenTargets),
     logFilePath: join(app.getPath('userData'), 'mcp-log.txt'),
   })
   void startMcpFromSettings(currentMcpSettings()).catch((error) => {
@@ -8039,11 +8306,12 @@ app.whenReady().then(async () => {
     // known, and offer to reopen the file or close the tab
     app.on('render-process-gone', (_event, wc, details) => {
       void handleRendererGone(wc.id, details, {
-        describe: (id) => tabManager?.describeWebContents(id) ?? null,
+        describe: (id) => tabManager?.describeWebContents(id) ?? describeDetachedWebContents(id),
         record: (name, data) =>
           writeFile(join(app.getPath('userData'), name), JSON.stringify(data, null, 2)),
         ask: async (options) => {
-          const parent = shellWindow && !shellWindow.isDestroyed() ? shellWindow : null
+          const host = detachedWindowForWebContents(wc.id) ?? shellWindow
+          const parent = host && !host.isDestroyed() ? host : null
           const box = { type: 'warning' as const, ...options }
           const { response } = parent
             ? await dialog.showMessageBox(parent, box)
@@ -8053,7 +8321,8 @@ app.whenReady().then(async () => {
         // the renderer is gone: there is nothing left to ask about unsaved changes
         closeTab: (id) => {
           const tabId = tabManager?.tabIdForWebContents(id)
-          if (tabId) tabManager?.closeTabWithoutPrompt(tabId)
+          if (tabId) tabManager?.closeDeadTab(tabId)
+          else closeDetachedForWebContents(id)
         },
         reopen: (filePath) => {
           openDocumentPath(filePath)

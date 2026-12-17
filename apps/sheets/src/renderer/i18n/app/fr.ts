@@ -762,6 +762,8 @@ export const fr = {
   appVisualHintEdit:
     'Glisser pour déplacer · poignées pour redimensionner · double-clic pour modifier',
   appVisualHint: 'Glisser pour déplacer · poignées pour redimensionner',
+  appVisualHintImage:
+    'Glisser pour déplacer · poignées pour redimensionner · double-clic pour afficher',
   appDeleteVisualTitle: 'Supprimer cet objet',
   appDrawingObject: 'Objet de dessin',
   appImageLoadFailed: "Impossible de charger l'image.",
@@ -1662,6 +1664,7 @@ export const fr = {
   appVisualSizeProperties: 'Taille et propriétés…',
   appVisualHyperlink: 'Lien hypertexte…',
   appVisualEmbedInCell: "Incorporer l'image dans la cellule",
+  appVisualViewImage: "Afficher l'image",
   appVisualEmbedFailed: "Impossible d'incorporer cette image dans la cellule.",
   appVisualDelete: 'Supprimer',
   appVisualArranged: 'Objet mis à jour — enregistrez avec ⌘S.',
@@ -1691,7 +1694,7 @@ export const fr = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Orthographe',
   appSpellBtnDetail: 'Vérifier le texte de la feuille (F7)',
-  appSpellToggle: "Vérifier l'orthographe",
+  appSpellToggle: "Activer l'orthographe",
   appSpellToggleTip:
     "Active la vérification orthographique (F7 et le bouton Révision) ; désactivée, les zones de commentaire n'affichent plus les soulignements",
   appSpellOn: 'Vérification orthographique activée.',

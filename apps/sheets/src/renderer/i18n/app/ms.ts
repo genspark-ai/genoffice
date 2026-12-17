@@ -697,6 +697,7 @@ export const ms = {
     'Seret untuk mengalih · pemegang untuk mengubah saiz · dwiklik untuk mengedit teks',
   appVisualHintEdit: 'Seret untuk mengalih · pemegang untuk mengubah saiz · dwiklik untuk mengedit',
   appVisualHint: 'Seret untuk mengalih · pemegang untuk mengubah saiz',
+  appVisualHintImage: 'Seret untuk mengalih · pemegang untuk mengubah saiz · dwiklik untuk melihat',
   appDeleteVisualTitle: 'Padamkan objek ini',
   appDrawingObject: 'Objek lukisan',
   appImageLoadFailed: 'Tidak dapat memuatkan imej.',
@@ -1591,6 +1592,7 @@ export const ms = {
   appVisualSizeProperties: 'Saiz dan Sifat…',
   appVisualHyperlink: 'Hiperpautan…',
   appVisualEmbedInCell: 'Benamkan imej dalam sel',
+  appVisualViewImage: 'Lihat Imej',
   appVisualEmbedFailed: 'Tidak dapat membenamkan imej ini dalam sel.',
   appVisualDelete: 'Padam',
   appVisualArranged: 'Objek dikemas kini — simpan dengan ⌘S.',
@@ -1620,7 +1622,7 @@ export const ms = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Ejaan',
   appSpellBtnDetail: 'Semak teks helaian (F7)',
-  appSpellToggle: 'Semak ejaan',
+  appSpellToggle: 'Dayakan ejaan',
   appSpellToggleTip:
     'Mengaktifkan semakan ejaan (F7 dan butang Semak Semula); apabila dimatikan, kotak komen tidak lagi menampilkan garis bergelombang',
   appSpellOn: 'Semakan ejaan diaktifkan.',

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { Editor } from '@tiptap/core'
+import type { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import { eastAsianSegments, scriptFontHtml } from '../src/renderer/editor/script-fonts'
 
@@ -141,6 +142,54 @@ describe('ScriptFonts and IME composition', () => {
     await new Promise((resolve) => setTimeout(resolve, 50))
 
     expect(decorated(editor)).toEqual(['\u65e5\u672c\u8a9e\u5165\u529b'])
+  })
+
+  const decoTypes = (editor: Editor, from: number, to: number): unknown[] => {
+    const plugin = editor.state.plugins.find((p) =>
+      String((p as unknown as { key: string }).key).startsWith('scriptFonts$'),
+    )!
+    return (plugin.getState(editor.state) as DecorationSet)
+      .find(from, to)
+      .map((d: Decoration) => (d as unknown as { type: unknown }).type)
+  }
+
+  // A rebuild of the whole set at every commit cost blocks x decorations on a
+  // long document: the refresh covers the blocks the composition held back.
+  it('refreshes the composed block and leaves the other blocks as they were', async () => {
+    const editor = open(['a \u7532 b', '\u65e5\u672c\u8a9e', 'c \u4e59 d'])
+    const first = editor.state.doc.child(0).nodeSize
+    const caret = first + 1 + '\u65e5\u672c\u8a9e'.length
+    const lastFrom = first + editor.state.doc.child(1).nodeSize
+    const before = [...decoTypes(editor, 0, first), ...decoTypes(editor, lastFrom, lastFrom + 7)]
+    expect(before).toHaveLength(2)
+    editor.commands.setTextSelection(caret)
+    const view = startComposition(editor)
+    view.dispatch(view.state.tr.insertText('\u5165\u529b x', caret))
+
+    view.dom.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    expect(decorated(editor)).toEqual(['\u7532', '\u65e5\u672c\u8a9e\u5165\u529b', '\u4e59'])
+    const end = editor.state.doc.content.size
+    const after = [...decoTypes(editor, 0, first), ...decoTypes(editor, end - 7, end)]
+    expect(after).toHaveLength(2)
+    after.forEach((type, i) => expect(type).toBe(before[i]))
+  })
+
+  it('also refreshes another block edited while the composition ran', async () => {
+    const editor = open(['\u65e5\u672c\u8a9e', 'plain', 'tail'])
+    const caret = 1 + '\u65e5\u672c\u8a9e'.length
+    editor.commands.setTextSelection(caret)
+    const view = startComposition(editor)
+    view.dispatch(view.state.tr.insertText('\u5165\u529b', caret))
+    view.dispatch(view.state.tr.insertText('\u4e19', view.state.doc.content.size - 1))
+    // a later edit before the composed block moves it
+    view.dispatch(view.state.tr.insert(0, view.state.schema.nodeFromJSON(para('lead'))))
+
+    view.dom.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    expect(decorated(editor)).toEqual(['\u65e5\u672c\u8a9e\u5165\u529b', '\u4e19'])
   })
 
   it('skips the deferred rebuild when the next composition has already started', async () => {

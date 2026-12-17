@@ -311,7 +311,12 @@ export function AiPanel({
   const langRef = useRef(lang)
   langRef.current = lang
   const apiRef = useRef(api)
-  /** "Selection only" (#3161): off by default; a send with a selection then carries only that selection */
+  /** the selection and region picture a run was sent with; null between runs and for retries */
+  const sentScopeRef = useRef<{
+    sel: ReturnType<PdfAppDeps['selection']>
+    picture: string | null
+  } | null>(null)
+  /** "Selection only" (genoffice#3161): off by default; a send with a selection then carries only that selection */
   const [selectionOnly, setSelectionOnly] = useState(false)
   const selectionOnlyRef = useRef(selectionOnly)
   selectionOnlyRef.current = selectionOnly
@@ -370,10 +375,14 @@ export function AiPanel({
       currentPage: () => apiRef.current.currentPage(),
       readOnly: () => apiRef.current.readOnly(),
       ocrText: (idx) => apiRef.current.ocrText(idx),
-      selection: () => apiRef.current.selection(),
+      selection: () =>
+        sentScopeRef.current ? sentScopeRef.current.sel : apiRef.current.selection(),
       selectionOnly: () => scopedRunRef.current,
       regionPictureSent: () => pictureSentRef.current,
-      regionImage: () => apiRef.current.regionImage?.() ?? null,
+      regionImage: () =>
+        sentScopeRef.current
+          ? sentScopeRef.current.picture
+          : (apiRef.current.regionImage?.() ?? null),
       pendingSummary: () => apiRef.current.pendingSummary(),
       outline: () => apiRef.current.outline(),
       searchIndex: () => apiRef.current.searchIndex(),
@@ -550,6 +559,15 @@ export function AiPanel({
     if (!instruction || !loop || loop.busy) return
     stickToBottomRef.current = true
     const scope = retryScope !== undefined ? (retryScope ?? undefined) : selectionScopeQuote()
+    // the run's scope is the selection the quote was taken from, not whatever is
+    // selected once the settings and skills have been read
+    sentScopeRef.current =
+      retryScope === undefined
+        ? {
+            sel: apiRef.current.selection(),
+            picture: apiRef.current.regionImage?.() ?? null,
+          }
+        : null
     persistMessage('user', instruction, undefined, scope)
     segTextRef.current = ''
     runTextsRef.current = []
@@ -577,11 +595,13 @@ export function AiPanel({
         settingsRef.current = await window.pdfApi.getAiSettings()
         const body = await withSkillBodies(instruction, sentSkills)
         // decided in the same tick the skill builds its context, from the same scope
-        const sel = apiRef.current.selection()
+        const frozen = sentScopeRef.current
+        const sel = frozen ? frozen.sel : apiRef.current.selection()
         const scoped = !!sel && (sel.text.trim().length > 0 || !!sel.region)
         scopedRunRef.current = selectionOnlyRef.current && scoped
         // a region with no text goes as a picture, when the model can see one
-        const picture = sel?.region ? (apiRef.current.regionImage?.() ?? null) : null
+        const livePicture = () => apiRef.current.regionImage?.() ?? null
+        const picture = sel?.region ? (frozen ? frozen.picture : livePicture()) : null
         const send =
           picture !== null && !!settingsRef.current && endpointSupportsVision(settingsRef.current)
         pictureSentRef.current = send
@@ -597,6 +617,8 @@ export function AiPanel({
           isError: true,
         })
         setBusy(false)
+      } finally {
+        sentScopeRef.current = null
       }
     })()
   }
@@ -738,8 +760,8 @@ export function AiPanel({
     },
   }
   // [name](filenav:///abs/path) citations open the cited file in its own app
-  const fileNav = createFileNav((path) => {
-    void window.pdfApi.openSourcePath(path)
+  const fileNav = createFileNav((path, page) => {
+    void window.pdfApi.openSourcePath(path, page !== undefined ? { page } : undefined)
   })
 
   return (
@@ -1172,14 +1194,14 @@ function IconCollapse(): ReactElement {
       viewBox="0 0 16 16"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.2"
+      strokeWidth="1.248"
       strokeLinecap="round"
       aria-hidden
     >
       {/* Mirrored: the AI panel docks on the LEFT, so the divider and arrow point left */}
       <rect x="1.5" y="2.5" width="13" height="11" rx="1" />
       <path d="M5.5 2.5v11" />
-      <path d="M12.5 8H8.1M9.8 5.9 7.7 8l2.1 2.1" strokeWidth="1.3" strokeLinejoin="round" />
+      <path d="M12.5 8H8.1M9.8 5.9 7.7 8l2.1 2.1" strokeWidth="1.248" strokeLinejoin="round" />
     </svg>
   )
 }

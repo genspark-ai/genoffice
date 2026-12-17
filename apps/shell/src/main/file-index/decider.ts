@@ -417,6 +417,13 @@ export const fetchTransport: JevTransport = async (url, body, key, signal, auth 
     if (auth === 'google-api-key') headers['x-goog-api-key'] = key.trim()
     else headers.Authorization = `Bearer ${key.trim()}`
   }
+  try {
+    if (new URL(url).hostname.toLowerCase() === 'api.perplexity.ai') {
+      headers['X-Pplx-Integration'] = 'genoffice'
+    }
+  } catch {
+    // Ignore malformed URLs and let fetch report the error.
+  }
   const res = await fetch(url, {
     method: 'POST',
     headers,

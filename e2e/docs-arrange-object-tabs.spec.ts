@@ -316,21 +316,19 @@ test('the Arrange group is on Picture Format and Shape Format for every kind of 
       .toEqual({ rotDeg: 270, behind: false })
     await pick(page, 'Send Backward', 'Send to Back')
 
-    // a narrow window folds the group into one button, and the controls still run from it
+    // a narrow window keeps the group on the band, which scrolls to it, and the controls still run
     await resize(app, page, 620)
-    const folded = page.locator('[data-ribbon-body] .ribbon-group.rb-group-menu')
-    await expect(folded.locator('.rb-group-menu-name')).toHaveText('Arrange')
-    await folded.locator('button.rb-group-menu-button').click()
+    await control(page, 'Rotate').scrollIntoViewIfNeeded()
     await expect(control(page, 'Rotate')).toBeVisible()
-    await page.screenshot({ path: test.info().outputPath('shape-format-folded.png') })
+    await page.screenshot({ path: test.info().outputPath('shape-format-narrow.png') })
     await pick(page, 'Rotate', 'Rotate Left 90°')
     await expect.poll(async () => (await objects(page)).boxes[1].rotDeg).toBe(180)
     await resize(app, page, 1360)
-    await expect(folded).toHaveCount(0)
     await pictures.nth(1).click()
     await expect(tab).toHaveText('Picture Format')
     await resize(app, page, 620)
-    await expect(folded.locator('.rb-group-menu-name')).toHaveText('Arrange')
+    await control(page, 'Rotate').scrollIntoViewIfNeeded()
+    await expect(control(page, 'Rotate')).toBeVisible()
     await resize(app, page, 1360)
 
     await saveFromMenu(app)

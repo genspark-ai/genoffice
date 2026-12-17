@@ -21,7 +21,6 @@ import {
   IconFinishMerge,
 } from './icons'
 import { RbCommand, useCommandGreyed, useRunCommand } from './ribbon-command'
-import { RbGroupMenu } from './ribbon-group-menu'
 import { BIG, type SetDropdown, toggleDropdown } from './ribbon-tabs'
 import type { MergeRange } from '../mail-merge/range'
 
@@ -162,10 +161,7 @@ export function MailingsTab({
 
   return (
     <>
-      <div className="ribbon-group" data-menu="2">
-        <RbGroupMenu name={t('ribbonGroupMailingsCreate')}>
-          <IconEnvelope size={BIG} />
-        </RbGroupMenu>
+      <div className="ribbon-group">
         <div className="ribbon-group-items">
           <RbCommand cmd="tools-envelopes" look="big">
             <IconEnvelope size={BIG} />

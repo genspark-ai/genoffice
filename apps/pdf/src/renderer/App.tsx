@@ -58,6 +58,8 @@ import {
   visibleNoteThreads,
 } from './note-threads'
 import type { NoteInput, NoteThreadItem, SavedNoteAnnot } from './note-threads'
+import { LivePreviewPatch } from './LivePreviewPatch'
+import type { PageRect } from './night-picture-regions'
 import { resolveNightMode, useUiThemeIsDark, writeNightModePref } from './night-mode-pref'
 import { drawingOutline, outlineHit, type SavedShapeAnnot } from './shape-hit'
 import { FormLayer } from './FormLayer'
@@ -121,7 +123,6 @@ function liveFieldNames(
 import {
   buildFormCatalog,
   documentFormFeatures,
-  hasXfaMarker,
   visibleFormWidgets,
   type FormCatalog,
   type FormField,
@@ -168,7 +169,6 @@ import {
   remapOutlinePages,
   remapOutlineTree,
 } from './heading-outline'
-import { readFileBytes } from './file-bytes'
 import type { PdfEncryptionInput, PdfPermissions } from '../shared/ipc'
 import { mayChangeProtection } from './protection-gate'
 import { MAX_REDACTION_REGIONS, systemFontId } from '../shared/ipc'
@@ -198,7 +198,8 @@ import type { HeaderFooterConfig, WatermarkConfig } from './stamps'
 import { createSearchIndexCache, findPatternsInIndex, patternMarks, searchInIndex } from './search'
 import { REDACT_PATTERNS } from './redact-patterns'
 import type { RedactPattern } from './redact-patterns'
-import type { SearchIndex, SearchMatch } from './search'
+import { drawPageOnce } from './render-turns'
+import type { PageEntry, SearchIndex, SearchMatch } from './search'
 import { mapDocFont, type DocFontStyle } from './doc-font'
 import { groupPageBlocks, type TextBlock } from './text-block'
 import { extractPageRules, type PageRule } from './page-rules'
@@ -227,6 +228,7 @@ import type { CharStyle } from './color-runs'
 import { platformShortcuts } from '@genoffice/i18n'
 import {
   Dropdown,
+  RibbonEdgeScroll,
   aiPanelInitiallyOpen,
   rememberAiPanelOpen,
   useDismissablePopover,
@@ -279,7 +281,8 @@ import {
 import type { PageSize, FitMode } from './view-config'
 import { useVisibleSet, PdfPage, MarkupOverlay } from './PdfPage'
 import { probePageGeometry } from './page-probe'
-import { loadPdfForView } from './open-document'
+import { loadPdfForView, StaleSourceError } from './open-document'
+import { useIdlePdfCleanup } from './use-idle-cleanup'
 import { PdfThumb, ThumbPendingOverlay } from './PdfThumb'
 import type { ThumbMenu } from './PdfThumb'
 import { SignDropOverlay, signPlaceK, imagePlaceK, staticFormFillPlaceK } from './SignDropOverlay'
@@ -331,6 +334,7 @@ import { buildOcrBakeInserts } from './ocr-bake'
 import { planEditOps, reduceBucket } from './edit-ops'
 import type { Bucket, Op, OpContext, PlanResult } from './edit-ops'
 import { rectsNear } from './edit-state'
+import { installRibbonFit } from './ribbon-fit'
 import type {
   StampConfig,
   SavedAnnot,
@@ -462,17 +466,23 @@ const RIBBON_TABS = [
 ] as const
 type RibbonTab = (typeof RIBBON_TABS)[number]['id'] | 'fillForm' | 'formDesign'
 
-/** The file's bytes before and after a change written to it at once */
+/** The file before and after a change written to it at once: snapshots the main process keeps on disk */
 interface WrittenStep {
-  before: Uint8Array
-  after: Uint8Array
+  before: string
+  after: string
 }
 interface WrittenSteps {
   undo: WrittenStep[]
   redo: WrittenStep[]
 }
-/** Each step holds the whole file twice: a long history of them would hold that much memory */
+const snapshotsOf = (steps: WrittenSteps): string[] =>
+  [...steps.undo, ...steps.redo].flatMap((step) => [step.before, step.after])
+/** Each step keeps the file twice on disk, as full copies where the file system cannot share them */
+const NO_MATCHES: SearchMatch[] = []
 const MAX_WRITTEN_STEPS = 10
+const STALE_LOAD_RETRIES = 2
+const STALE_LOAD_RETRY_MS = 500
+const STALE_RELOAD_MS = 3000
 
 export default function App() {
   const { lang, t } = useI18n()
@@ -1141,15 +1151,19 @@ export default function App() {
     page: number
     lastPage: number
     text: string
-    /** the scope is a region dragged with "Select region for AI" (#3161) */
+    /** the scope is a region dragged with "Select region for AI" (genoffice#3161) */
     region?: AiRegion
   } | null>(null)
-  /** "Select region for AI" (#3161): the next drag on a page becomes the AI scope */
+  /** "Select region for AI" (genoffice#3161): the next drag on a page becomes the AI scope */
   const [aiRegionMode, setAiRegionMode] = useState(false)
   /** the mouseup that ends a region drag must not clear the region it just set */
   const regionCommitRef = useRef(false)
   /** the newest region; a slower text/picture read for an older one is dropped */
   const regionTokenRef = useRef(0)
+  // a drawing tool takes the page over: the region drag must not come back when it ends
+  useEffect(() => {
+    if (drawTool) setAiRegionMode(false)
+  }, [drawTool])
   /** Ask-AI popover opened from the markup bar; the anchor rect is captured at open */
   const [askPop, setAskPop] = useState<{ rect: AskAnchorRect; excerpt: string } | null>(null)
   /** Whole-document saved-annotation counts per original page for the AI context.
@@ -1206,8 +1220,17 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('')
   const [searchMatchCase, setSearchMatchCase] = useState(false)
   const [searchWholeWord, setSearchWholeWord] = useState(false)
-  const [searchMatches, setSearchMatches] = useState<SearchMatch[]>([])
+  /** The matches together with what they answer (the query with its options, and the index
+      they were run on), so the two cannot disagree; null when there are none to show */
+  const [searchResult, setSearchResult] = useState<{
+    key: string
+    index: unknown
+    matches: SearchMatch[]
+  } | null>(null)
+  const searchMatches = searchResult?.matches ?? NO_MATCHES
   const [searchCur, setSearchCur] = useState(0)
+  /** A search has been running for more than a moment: a document's first search reads every page */
+  const [searchReading, setSearchReading] = useState(false)
   const [undoStack, setUndoStack] = useState<EditSnapshot[]>([])
   const [redoStack, setRedoStack] = useState<EditSnapshot[]>([])
   /** The file around each change written to it at once (Replace pages, Page size, Crop, Insert
@@ -1215,7 +1238,21 @@ export default function App() {
   const writtenRef = useRef<WrittenSteps>({ undo: [], redo: [] })
   /** Their counts, for the Undo and Redo buttons */
   const [written, setWrittenCounts] = useState({ undo: 0, redo: 0 })
-  const setWritten = (steps: WrittenSteps) => {
+  /** Snapshots no step holds any more, not yet dropped */
+  const unheldSnapshotsRef = useRef(new Set<string>())
+  /** Written steps between their reload, which empties the steps, and putting the history back */
+  const stepReloadsRef = useRef(0)
+  /** How many reloads have emptied the steps: a step expects one, its own */
+  const writtenClearsRef = useRef(0)
+  /** `settled: false` while a step's reload has emptied the steps */
+  const setWritten = (steps: WrittenSteps, settled = true) => {
+    const unheld = unheldSnapshotsRef.current
+    for (const snapshot of snapshotsOf(writtenRef.current)) unheld.add(snapshot)
+    for (const snapshot of snapshotsOf(steps)) unheld.delete(snapshot)
+    if (settled && unheld.size > 0) {
+      void window.pdfApi.dropSnapshots([...unheld])
+      unheld.clear()
+    }
     writtenRef.current = steps
     setWrittenCounts({ undo: steps.undo.length, redo: steps.redo.length })
   }
@@ -1258,7 +1295,49 @@ export default function App() {
   const [ocrPages, setOcrPages] = useState<Map<number, OcrPageData>>(new Map())
   /** One text extraction per loaded document, shared by search, paragraph boxes,
       the AI tools and the auto-OCR pass */
-  const [searchIndexCache] = useState(createSearchIndexCache)
+  /** the file a document was read from, as it was then */
+  const docSourceRef = useRef<{
+    doc: PDFDocumentProxy
+    /** shared with the document's own transport; a rename writes the new path here */
+    origin: { path: string }
+    fileSize: number
+    mtimeMs: number
+  } | null>(null)
+  const [searchIndexCache] = useState(() =>
+    createSearchIndexCache(async (shown) => {
+      const source = docSourceRef.current
+      if (source?.doc !== shown) return null
+      // The file is another one by now: its text is not the text of the pages on
+      // screen. This build fails, and the shown document learns of it here, since
+      // its own transport only notices on its next read.
+      const refuse = (): never => {
+        void task.destroy()
+        staleSourceRef.current(shown)
+        throw new StaleSourceError()
+      }
+      let stale = false
+      const { task, fileSize, mtimeMs } = await loadPdfForView(
+        window.pdfApi,
+        () => source.origin.path,
+        passwordRef.current,
+        () => {
+          stale = true
+          void task.destroy()
+        },
+      )
+      // destroying the task rejects its promise whether or not anyone awaits it
+      task.promise.catch(() => undefined)
+      if (fileSize !== source.fileSize || mtimeMs !== source.mtimeMs) refuse()
+      try {
+        const doc = await task.promise
+        return { doc, close: () => task.destroy() }
+      } catch {
+        if (stale) refuse()
+        void task.destroy()
+        return null
+      }
+    }),
+  )
   /** In-flight auto-OCR pass, so its toast can stop it */
   const ocrAbortRef = useRef<AbortController | null>(null)
   /** Auto-OCR progress: `stop: null` while the pass runs (the toast offers Stop),
@@ -1267,6 +1346,8 @@ export default function App() {
   /** A pass is in flight: the Recognize command must not start a second one
       over the same controller. */
   const [ocrRunning, setOcrRunning] = useState(false)
+  /** Recognize text was run by hand: its text layer is a change the user asked for */
+  const [ocrKeep, setOcrKeep] = useState(false)
   const [ocrRun, setOcrRun] = useState<{
     done: number
     total: number
@@ -1353,6 +1434,7 @@ export default function App() {
     '800px 0px',
     status === 'ready',
   )
+  useIdlePdfCleanup(doc, `${[...visibleRows].join(',')}@${scale}`)
   const { visible: visibleThumbs, setItemRef: setThumbRef } = useVisibleSet(
     thumbsRef,
     pageCount,
@@ -1400,15 +1482,24 @@ export default function App() {
     [],
   )
 
-  const loadDoc = useCallback(
+  const pageSurveyRef = useRef<{
+    doc: PDFDocumentProxy
+    survey: Promise<{ sparse: number[]; widgets: number[] } | null>
+  } | null>(null)
+  const staleSourceRef = useRef<(staleDoc: PDFDocumentProxy) => void>(() => undefined)
+  const loadsInFlightRef = useRef(0)
+  const staleReloadRef = useRef<{
+    doc: PDFDocumentProxy | null
+    idle: () => boolean
+    run: () => Promise<void>
+  } | null>(null)
+  const loadDocNow = useCallback(
     async (
       path: string,
       previous: PDFDocumentProxy | null,
       saved?: SavedSnapshot,
       waitForPageNos: number[] = [],
     ) => {
-      const bytes = await readFileBytes(window.pdfApi, path)
-      setFormHasXfa(hasXfaMarker(bytes))
       if (!saved) {
         setFormCatalog(null)
         setSavedAttachments(null)
@@ -1425,10 +1516,36 @@ export default function App() {
         setSelectedFormFieldId(null)
         setFreshFormFieldId(null)
       }
-      const task = loadPdfForView(bytes, passwordRef.current)
+      // Until the document is adopted nobody else reloads it: a file replaced
+      // mid-load fails this load (PDF.js would wait for its ranges forever) and
+      // loadDoc starts over
+      const source: { adopted: PDFDocumentProxy | null; stale: boolean } = {
+        adopted: null,
+        stale: false,
+      }
+      const origin = { path }
+      let failStale: (error: Error) => void = () => undefined
+      const staleLoad = new Promise<never>((_, reject) => (failStale = reject))
+      staleLoad.catch(() => undefined)
+      const live = <T,>(step: Promise<T>): Promise<T> => Promise.race([step, staleLoad])
+      const {
+        task,
+        fileSize: sourceSize,
+        mtimeMs: sourceMtimeMs,
+      } = await loadPdfForView(
+        window.pdfApi,
+        () => origin.path,
+        passwordRef.current,
+        () => {
+          if (source.adopted) return staleSourceRef.current(source.adopted)
+          source.stale = true
+          failStale(new StaleSourceError())
+          void task.destroy()
+        },
+      )
       let loaded: PDFDocumentProxy
       try {
-        loaded = await task.promise
+        loaded = await live(task.promise)
       } catch (err) {
         // a failed open (wrong password, corrupt file) leaves the rejected task
         // holding the file bytes and its worker: retire it before surfacing
@@ -1440,7 +1557,7 @@ export default function App() {
       const origins: [number, number][] = []
       const userUnits: number[] = []
       try {
-        const metadata = await loaded.getMetadata()
+        const metadata = await live(loaded.getMetadata())
         const documentInfo = metadata.info as {
           EncryptFilterName?: string | null
           IsXFAPresent?: boolean
@@ -1455,14 +1572,18 @@ export default function App() {
           subject: documentInfo.Subject ?? '',
           keywords: documentInfo.Keywords ?? '',
         })
-        const formFeatures = documentFormFeatures(documentInfo, bytes)
+        const formFeatures = documentFormFeatures(
+          documentInfo,
+          documentInfo.IsXFAPresent === true ||
+            (await window.pdfApi.fileHasXfaMarker(path).catch(() => false)),
+        )
         setFormHasXfa(formFeatures.hasXfa)
         setDocumentEncrypted(formFeatures.encrypted)
         if (formFeatures.encrypted) {
           // pdf.js already accepted this password for rendering; the session's own
           // handler must accept it too before the document counts as editable
           const password = passwordRef.current ?? ''
-          const outcome = await window.pdfApi.decryptPdf(bytes, password)
+          const outcome = await window.pdfApi.checkPdfPassword(path, password)
           if (outcome.ok) {
             setEncryption({
               userPassword: password,
@@ -1487,7 +1608,7 @@ export default function App() {
           diskPasswordRef.current = null
         }
         setProtectionDirty(false)
-        const probe = await probePageGeometry(loaded)
+        const probe = await live(probePageGeometry(loaded))
         for (const geo of probe.pages) {
           all.push({ width: geo.width, height: geo.height })
           rots.push(geo.rotate)
@@ -1543,8 +1664,11 @@ export default function App() {
       setPendingAttachmentAdds([])
       setPendingAttachmentRemoves([])
       try {
-        setFormCatalog(await buildFormCatalog(loaded))
-      } catch {
+        const survey = window.pdfApi.surveyPages(path).catch(() => null)
+        pageSurveyRef.current = { doc: loaded, survey }
+        setFormCatalog(await live(buildFormCatalog(loaded, (await survey)?.widgets)))
+      } catch (err) {
+        if (err instanceof StaleSourceError) throw err
         setFormCatalog({
           widgets: [],
           fields: new Map(),
@@ -1557,6 +1681,9 @@ export default function App() {
       } catch {
         setSavedStaticFormFills([])
       }
+      // steps that are not raced against it may have been under way when it went
+      // stale; nothing below waits, so the geometry is only ever set with its document
+      if (source.stale) throw new StaleSourceError()
       setSizes(all)
       setPageOrigins(origins)
       setPageUserUnits(userUnits)
@@ -1580,6 +1707,13 @@ export default function App() {
           postSaveRenderWaitRef.current = wait
           if (wait.pending.size === 0) wait.finish()
         })
+      }
+      source.adopted = loaded
+      docSourceRef.current = {
+        doc: loaded,
+        origin,
+        fileSize: sourceSize,
+        mtimeMs: sourceMtimeMs,
       }
       setDoc(loaded)
       if (renderedPages) await renderedPages
@@ -1784,12 +1918,13 @@ export default function App() {
           return mapped.every((n, i) => n === i) ? null : mapped
         })
       }
-      setFileSize(bytes.byteLength)
+      setFileSize(sourceSize)
       setSelected(null)
       setDeleteToast(false)
       setUndoStack([])
       setRedoStack([])
-      setWritten({ undo: [], redo: [] })
+      writtenClearsRef.current += 1
+      setWritten({ undo: [], redo: [] }, stepReloadsRef.current === 0)
       outlineDocRef.current = loaded
       // A save-reload keeps the current tree (page indices already remapped
       // above) visible while headings rescan
@@ -1818,6 +1953,24 @@ export default function App() {
       return loaded.numPages
     },
     [],
+  )
+  const loadDoc = useCallback(
+    async (...args: Parameters<typeof loadDocNow>) => {
+      loadsInFlightRef.current += 1
+      try {
+        for (let retries = STALE_LOAD_RETRIES; ; retries--) {
+          try {
+            return await loadDocNow(...args)
+          } catch (err) {
+            if (!(err instanceof StaleSourceError) || retries === 0) throw err
+            await new Promise((resolve) => window.setTimeout(resolve, STALE_LOAD_RETRY_MS))
+          }
+        }
+      } finally {
+        loadsInFlightRef.current -= 1
+      }
+    },
+    [loadDocNow],
   )
 
   /** A fit mode is recomputed at 'ready'; a custom zoom must be in place before it so
@@ -1854,8 +2007,7 @@ export default function App() {
           // reports it like a password failure, and the answer has to name the
           // real reason instead of looping the prompt
           try {
-            const raw = await readFileBytes(window.pdfApi, path)
-            const probe = await window.pdfApi.decryptPdf(raw, '')
+            const probe = await window.pdfApi.checkPdfPassword(path, '')
             if (!probe.ok && probe.reason === 'certificate-encryption') {
               showNotice(t('pwCertEncrypted'))
               setStatus('error')
@@ -2343,14 +2495,16 @@ export default function App() {
     (pendingOutline?.edited ?? false) ||
     pendingAttachmentAdds.length > 0 ||
     pendingAttachmentRemoves.length > 0
-  // The pending OCR bake deliberately stays out of dirty: a scan the user only
-  // opened to read must not show the modified marker, prompt on close or feed
-  // the save-in-flight plumbing. The bake still rides the save request
-  // (anythingToSave keeps it), so an explicit ⌘S writes it — a user action —
-  // and everything the reader does afterwards sees a text layer.
+  // The automatic pass's pending OCR bake deliberately stays out of dirty: a scan
+  // the user only opened to read must not show the modified marker, prompt on
+  // close or feed the save-in-flight plumbing. The bake still rides the save
+  // request (anythingToSave keeps it), so an explicit ⌘S writes it — a user action —
+  // and everything the reader does afterwards sees a text layer. Recognize text
+  // run by hand is such an action too, so its layer counts as unsaved.
   const ordinaryDirty = dirtyBesidesFormFields || formFields.length > 0
   const savableDirty = dirtyBesidesFormFields || savableFormFields.length > 0
-  const dirty = redactions.length > 0 || ordinaryDirty
+  const dirty =
+    redactions.length > 0 || ordinaryDirty || (ocrKeep && !readOnly && ocrBakeInserts.length > 0)
 
   // Mirror dirty state to the main process (close-tab/close-window guard)
   useEffect(() => {
@@ -2625,6 +2779,17 @@ export default function App() {
     return base.then((idx) => idx.map((entry, i) => ocrPages.get(i)?.entry ?? entry))
   }, [doc, ocrPages, searchIndexCache])
 
+  const getPageEntry = useCallback(
+    (origIdx: number): Promise<PageEntry | undefined> | null => {
+      if (!doc) return null
+      const recognized = ocrPages.get(origIdx)?.entry
+      if (recognized) return Promise.resolve(recognized)
+      if (origIdx < 0 || origIdx >= doc.numPages) return Promise.resolve(undefined)
+      return searchIndexCache.page(doc, origIdx)
+    },
+    [doc, ocrPages, searchIndexCache],
+  )
+
   // Auto-OCR for scanned pages (issue #119): once the base index shows pages with
   // no extractable text, recognize them sequentially in the background, starting
   // at the current page. Boxes are stored in PDF space, so later zooms/rotations
@@ -2643,12 +2808,17 @@ export default function App() {
   // showNotice is defined further down; the manual-OCR notice goes through the
   // ref so the pass callback can sit above it
   const showNoticeRef = useRef<(msg: string) => void>(() => undefined)
+  const readOnlyRef = useRef(readOnly)
+  readOnlyRef.current = readOnly
   const startOcrPass = useCallback(
     (pending: number[] | null, doneBefore = 0, manualLimit?: number) => {
       if (!doc) return
       const live = ocrAbortRef.current
       const controller = live && !live.signal.aborted ? live : new AbortController()
       ocrAbortRef.current = controller
+      // a run asked for by hand ends in a notice of its own: the previous one
+      // would sit next to this run's progress and read as its result
+      if (manualLimit !== undefined) setNotice(null)
       setOcrRunning(true)
       setOcrRun((prev) => ({
         done: doneBefore,
@@ -2662,6 +2832,13 @@ export default function App() {
           result = await runAutoOcr({
             doc,
             cache: searchIndexCache,
+            // the automatic pass looks at the pages the survey points to; asked for
+            // by hand, every page's text is read, which misses no scan
+            candidates: async () =>
+              (manualLimit === undefined &&
+                pageSurveyRef.current?.doc === doc &&
+                (await pageSurveyRef.current.survey)?.sparse) ||
+              null,
             fromPage: () => currentOrigIdxRef.current,
             ...(pending === null ? {} : { pending }),
             ...(manualLimit === undefined ? {} : { limit: manualLimit }),
@@ -2677,11 +2854,22 @@ export default function App() {
           // the document is gone or unreadable: nothing left to recognize
         }
         if (ocrAbortRef.current !== controller) return // a newer pass took over
-        // A manual trigger over a document with nothing left to recognize says so;
-        // the state still unwinds below, or the disabled button and the toast
-        // would stick until the document reloads
-        if (manualLimit !== undefined && result && result.total === 0)
-          showNoticeRef.current(t('ocrNothing'))
+        // A manual trigger says what it did; the state still unwinds below, or the
+        // disabled button and the toast would stick until the document reloads
+        if (manualLimit !== undefined && result) {
+          if (result.done > 0) setOcrKeep(true)
+          if (result.stop === 'noEngine') showNoticeRef.current(t('ocrUnavailable'))
+          else if (result.total === 0) showNoticeRef.current(t('ocrNothing'))
+          else if (result.stop === 'complete')
+            showNoticeRef.current(
+              result.done > 0
+                ? t(readOnlyRef.current ? 'ocrDoneReadOnly' : 'ocrDone', {
+                    done: result.done,
+                    total: result.total,
+                  })
+                : t('ocrNoText'),
+            )
+        }
         // A finished pass and a platform without an OCR engine are not worth a
         // toast; a cap or a user cancel is, and it says how far the pass got
         setOcrRunning(false)
@@ -2706,6 +2894,7 @@ export default function App() {
 
   useEffect(() => {
     setOcrPages(new Map())
+    setOcrKeep(false)
     setOcrRun(null)
     // the pass torn down below returns without unwinding; Recognize would stay greyed out
     setOcrRunning(false)
@@ -2738,8 +2927,7 @@ export default function App() {
     for (const r of visibleRows)
       for (const i of rows[r] ?? []) if (!pageBlocks.has(i)) missing.push(i)
     if (missing.length === 0) return
-    const index = getSearchIndex()
-    if (!index) return
+    const index = Promise.all(missing.map((i) => getPageEntry(i)))
     let stale = false
     void index.then(async (entries) => {
       if (stale) return
@@ -2756,7 +2944,7 @@ export default function App() {
       if (stale) return
       const grouped = new Map<number, TextBlock[]>()
       for (const [k, i] of missing.entries()) {
-        const entry = entries[i]
+        const entry = entries[k]
         grouped.set(i, entry ? groupPageBlocks(entry, pageRules[k]) : [])
       }
       setPageBlocks((prev) => {
@@ -2772,7 +2960,7 @@ export default function App() {
     return () => {
       stale = true
     }
-  }, [editTextMode, readOnly, doc, visibleRows, rows, pageBlocks, getSearchIndex])
+  }, [editTextMode, readOnly, doc, visibleRows, rows, pageBlocks, getPageEntry])
 
   /** Saved markup/note annotations are keyed to the loaded doc; drop them on save-reload */
   useEffect(() => {
@@ -2815,30 +3003,49 @@ export default function App() {
     }
   }, [doc, visibleRows, rows, savedMarkups])
 
+  const searchKey = JSON.stringify([searchQuery.trim(), searchMatchCase, searchWholeWord])
   useEffect(() => {
     if (!searchOpen || !searchQuery.trim()) {
-      setSearchMatches([])
+      setSearchResult(null)
       setSearchCur(0)
+      setSearchReading(false)
       return
     }
     let cancelled = false
+    let shown: number | undefined
     const timer = setTimeout(() => {
-      void getSearchIndex()?.then((idx) => {
-        if (cancelled) return
-        setSearchMatches(
-          searchInIndex(idx, searchQuery.trim(), {
-            matchCase: searchMatchCase,
-            wholeWord: searchWholeWord,
-          }),
-        )
-        setSearchCur(0)
-      })
+      const index = getSearchIndex()
+      if (!index) return
+      // an index already built answers before this fires
+      shown = window.setTimeout(() => setSearchReading(true), 250)
+      void index
+        .then((idx) => {
+          if (cancelled) return
+          setSearchResult({
+            key: searchKey,
+            index: getSearchIndex,
+            matches: searchInIndex(idx, searchQuery.trim(), {
+              matchCase: searchMatchCase,
+              wholeWord: searchWholeWord,
+            }),
+          })
+          setSearchCur(0)
+        })
+        // a document that cannot be read leaves the query unanswered: nothing is claimed
+        .catch(() => undefined)
+        .finally(() => {
+          window.clearTimeout(shown)
+          if (!cancelled) setSearchReading(false)
+        })
     }, 200)
     return () => {
       cancelled = true
       clearTimeout(timer)
+      window.clearTimeout(shown)
     }
-  }, [searchOpen, searchQuery, searchMatchCase, searchWholeWord, getSearchIndex])
+  }, [searchOpen, searchQuery, searchMatchCase, searchWholeWord, searchKey, getSearchIndex])
+  /** The matches on hand are those of the query in the box, not of an earlier one or another index */
+  const searchIsAnswered = searchResult?.key === searchKey && searchResult.index === getSearchIndex
 
   /** Pages with unsaved deletion are excluded from match navigation */
   const activeMatches = useMemo(
@@ -2923,18 +3130,27 @@ export default function App() {
       page: origIdx + 1,
       lastPage: origIdx + 1,
       text: '',
-      region: { origIdx, rect, display, image: null },
+      region: { origIdx, rect, display, image: null, reading: true },
     })
     if (aiSidebarEnabled) setAiCollapsed(false)
     void (async () => {
-      const index = await getSearchIndex()
-      const entry = index?.[origIdx]
-      const text = entry ? textUnderRect(entry, rect) : ''
-      const image =
-        regionNeedsPicture(text) && doc ? await renderRegionPng(doc, origIdx, geom, display) : null
+      let text = ''
+      let image: string | null = null
+      try {
+        const entry = await getPageEntry(origIdx)
+        text = entry ? textUnderRect(entry, rect) : ''
+        image =
+          regionNeedsPicture(text) && doc
+            ? await renderRegionPng(doc, origIdx, geom, display)
+            : null
+      } catch {
+        // an unreadable region is still the scope, by its box alone
+      }
       if (token !== regionTokenRef.current) return
       setAiSelection((prev) =>
-        prev?.region?.rect === rect ? { ...prev, text, region: { ...prev.region, image } } : prev,
+        prev?.region?.rect === rect
+          ? { ...prev, text, region: { ...prev.region, image, reading: false } }
+          : prev,
       )
     })()
   }
@@ -3338,6 +3554,9 @@ export default function App() {
     if (!doc || isBlankPage(origIdx)) return null
     try {
       const page = await doc.getPage(origIdx + 1)
+      // an idle cleanup lets the page's font objects go; reading the page's
+      // operators once more brings them back
+      if (!page.commonObjs.has(fontId)) await page.getOperatorList()
       const f = page.commonObjs.get(fontId) as { name?: string } | null
       if (!f?.name) return null
       const style = mapDocFont(f.name)
@@ -3360,10 +3579,10 @@ export default function App() {
     ) ?? undefined
 
   const seedDraftFont = (origIdx: number, rect: [number, number, number, number]) => {
-    const index = getSearchIndex()
+    const index = getPageEntry(origIdx)
     if (!index) return
-    void index.then(async (entries) => {
-      const items = entries[origIdx]?.items
+    void index.then(async (entry) => {
+      const items = entry?.items
       if (!items) return
       const weight = new Map<string, number>()
       for (const it of items) {
@@ -3901,8 +4120,9 @@ export default function App() {
   const mergeTextDraft = (
     edits: LocalTextEdit[],
     d: TextDraft,
+    onOverflow?: () => void,
   ): LocalTextEdit[] | null | 'overflow' =>
-    mergeTextDraftImpl(edits, d, { pageBlocks, newId, faces: docFonts })
+    mergeTextDraftImpl(edits, d, { pageBlocks, newId, faces: docFonts, onOverflow })
 
   /** Background dry-run of a just-committed edit against the file. A span that doesn't
       line up with the underlying text objects would otherwise surface only at save time;
@@ -3934,7 +4154,12 @@ export default function App() {
   const commitTextDraft = (): LocalTextEdit[] => {
     const d = textDraft
     if (!d) return textEdits
-    const merged = mergeTextDraft(textEdits, d)
+    // Text that outgrows the box is kept: the box grows down over what sits below,
+    // and the notice says so (the user moves or widens a box, or undoes)
+    let overlaps = false
+    const merged = mergeTextDraft(textEdits, d, () => {
+      overlaps = true
+    })
     if (merged === 'overflow') {
       // Keep the editor open so the user can shorten the text (or Escape out)
       showNotice(t('textBlockOverflow'))
@@ -3943,6 +4168,7 @@ export default function App() {
     setTextDraft(null)
     if (!merged) return textEdits
     applyEditOps(textEditListOps(textEdits, merged))
+    if (overlaps) showNotice(t('textBlockOverlaps'))
     // New edits append; re-opened ones keep their id
     const committed = d.editId ? merged.find((e) => e.id === d.editId) : merged[merged.length - 1]
     if (committed) validateTextEdit(committed)
@@ -4111,7 +4337,7 @@ export default function App() {
   const mergeBlockResize = (
     r: { draft: TextDraft; shift: number },
     edits: LocalTextEdit[],
-    ctx: { pageBlocks: Map<number, TextBlock[]>; newId: () => string },
+    ctx: { pageBlocks: Map<number, TextBlock[]>; newId: () => string; onOverflow?: () => void },
   ): { list: LocalTextEdit[]; te?: LocalTextEdit } | null | 'overflow' => {
     const merged = mergeTextDraftImpl(edits, r.draft, ctx)
     if (!merged || merged === 'overflow') return merged
@@ -4131,7 +4357,15 @@ export default function App() {
   const commitBlockResize = (origIdx: number, block: TextBlock, side: 'l' | 'r', dxPt: number) => {
     const r = resizeDraftOf(origIdx, block, side, dxPt)
     if (!r) return
-    const res = mergeBlockResize(r, textEdits, { pageBlocks, newId })
+    // A narrower box whose text now runs onto the box below is kept, as typing is
+    let overlaps = false
+    const res = mergeBlockResize(r, textEdits, {
+      pageBlocks,
+      newId,
+      onOverflow: () => {
+        overlaps = true
+      },
+    })
     if (res === 'overflow') {
       showNotice(t('textBlockOverflow'))
       return
@@ -4139,10 +4373,11 @@ export default function App() {
     if (!res) return
     applyEditOps(textEditListOps(textEdits, res.list))
     if (res.te) validateTextEdit(res.te)
+    if (overlaps) showNotice(t('textBlockOverlaps'))
   }
 
   /** Live preview of the box being resized: its frame at the new width and its text
-      re-wrapped inside it (shown even where the drop would be refused, flagged) */
+      re-wrapped inside it (flagged where it would run onto the box below) */
   const RESIZE_PREVIEW_ID = '__resize-preview'
   const blockResizeView = (): {
     origIdx: number
@@ -5211,7 +5446,7 @@ export default function App() {
         await loadDoc(targetPath, doc)
         // loadDoc leaves the text index and hits alone; both still hold the removed text
         searchIndexCache.clear()
-        setSearchMatches([])
+        setSearchResult(null)
         setSearchCur(0)
         setStatus('ready')
         requestAnimationFrame(() => {
@@ -6419,6 +6654,32 @@ export default function App() {
     return map
   }, [imageEdits, annotDeletes, textEdits, draftProbe, draftOwnedIds])
 
+  /** Page fractions a live-preview patch needs to find its pictures at night */
+  const livePreviewPictureRects = (
+    pageIndex: number,
+    clip: { x: number; y: number; width: number; height: number },
+  ): { view: PageRect; hidden: PageRect[] } => {
+    const geom = pageGeom(pageIndex)
+    const { width, height } = geomDispSize(geom)
+    return {
+      view: [
+        clip.x / width,
+        clip.y / height,
+        (clip.x + clip.width) / width,
+        (clip.y + clip.height) / height,
+      ],
+      hidden: (livePreviewRects.get(pageIndex)?.rects ?? []).map((rect) => {
+        const box = pdfRectToCss(geom, rect, 1)
+        return [
+          box.left / width,
+          box.top / height,
+          (box.left + box.width) / width,
+          (box.top + box.height) / height,
+        ]
+      }),
+    }
+  }
+
   const [livePreview, setLivePreview] = useState<
     Map<
       number,
@@ -6567,7 +6828,7 @@ export default function App() {
           })
           canvas.width = Math.floor(viewport.width)
           canvas.height = Math.floor(viewport.height)
-          await page.render({ canvas, viewport }).promise
+          await drawPageOnce(page, { canvas, viewport })
           images.push(encodePage(canvas))
           pageNumbers.push(visList.indexOf(origIdx) + 1)
         }
@@ -6810,13 +7071,61 @@ export default function App() {
     else if ('canceled' in result) return { ok: true, canceled: true, flushed }
     return result as Exclude<R, { canceled: true }>
   }
+  /**
+   * A written step's reload and the history it leaves, as one stretch. `run`
+   * reloads the file and answers the history to keep. A reload from elsewhere
+   * in that stretch (a save) has ended the history, and it stays ended: the
+   * step's snapshots are of a file that is no longer the one on disk.
+   */
+  const throughStepReload = async <T,>(
+    run: (held: WrittenSteps) => Promise<{ history: WrittenSteps; value: T }>,
+  ): Promise<T> => {
+    const held = writtenRef.current
+    const clears = writtenClearsRef.current
+    const ended = { undo: [], redo: [] }
+    stepReloadsRef.current += 1
+    try {
+      const { history, value } = await run(held)
+      const own = writtenClearsRef.current === clears + 1
+      if (!own)
+        for (const snapshot of snapshotsOf(history)) unheldSnapshotsRef.current.add(snapshot)
+      setWritten(own ? history : ended)
+      return value
+    } catch (err) {
+      const cleared = writtenClearsRef.current - clears
+      if (cleared > 0) setWritten(cleared === 1 ? held : ended)
+      throw err
+    } finally {
+      stepReloadsRef.current -= 1
+    }
+  }
   /** Reloads the file a change just wrote, and keeps the file from *before* it as an Undo step */
-  const reloadWritten = async (before: Uint8Array): Promise<number> => {
-    const kept = writtenRef.current.undo
-    const pageCount = await loadDoc(filePath, doc)
-    const after = await readFileBytes(window.pdfApi, filePath)
-    setWritten({ undo: [...kept.slice(-(MAX_WRITTEN_STEPS - 1)), { before, after }], redo: [] })
-    return pageCount
+  const reloadWritten = (before: string): Promise<number> =>
+    throughStepReload(async (held) => {
+      let pageCount: number
+      try {
+        pageCount = await loadDoc(filePath, doc)
+      } catch (err) {
+        void window.pdfApi.dropSnapshots([before])
+        throw err
+      }
+      const after = await window.pdfApi.snapshotFile(filePath)
+      if (after.ok) {
+        const undo = [
+          ...held.undo.slice(-(MAX_WRITTEN_STEPS - 1)),
+          { before, after: after.snapshot },
+        ]
+        return { history: { undo, redo: [] }, value: pageCount }
+      }
+      // the change is in the file but cannot be stepped over: earlier steps would put back a file without it
+      unheldSnapshotsRef.current.add(before)
+      return { history: { undo: [], redo: [] }, value: pageCount }
+    })
+  /** The file as it is now, kept for Undo; a change that cannot be undone is not made */
+  const snapshotBefore = async (): Promise<string> => {
+    const kept = await window.pdfApi.snapshotFile(filePath)
+    if (!kept.ok) throw new Error(kept.error)
+    return kept.snapshot
   }
 
   /** Undo or Redo of a change written at once, once no pending edit is left; false when there is none */
@@ -6828,21 +7137,22 @@ export default function App() {
     writtenStepBusyRef.current = true
     void (async () => {
       try {
-        const bytes = direction === 'undo' ? step.before : step.after
         const result = await window.pdfApi.restoreFile({
           path: filePath,
-          bytes: bytes.slice().buffer as ArrayBuffer,
+          snapshot: direction === 'undo' ? step.before : step.after,
         })
         if (!result.ok) {
           opFailed(result.error)
           return
         }
-        await loadDoc(filePath, doc)
-        setWritten(
-          direction === 'undo'
-            ? { undo: undoable.slice(0, -1), redo: [...redoable, step] }
-            : { undo: [...undoable, step], redo: redoable.slice(0, -1) },
-        )
+        await throughStepReload(async () => {
+          await loadDoc(filePath, doc)
+          const history =
+            direction === 'undo'
+              ? { undo: undoable.slice(0, -1), redo: [...redoable, step] }
+              : { undo: [...undoable, step], redo: redoable.slice(0, -1) }
+          return { history, value: undefined }
+        })
       } finally {
         writtenStepBusyRef.current = false
       }
@@ -6853,12 +7163,19 @@ export default function App() {
   const rewriteInPlace = async (
     run: () => Promise<{ ok: true } | { ok: true; canceled: true } | { ok: false; error: string }>,
   ): Promise<FileOpResult> => {
-    const held: { before?: Uint8Array } = {}
+    const held: { before?: string } = {}
     const result = await runFileOp(async () => {
-      held.before = await readFileBytes(window.pdfApi, filePath)
+      try {
+        held.before = await snapshotBefore()
+      } catch (err) {
+        return { ok: false as const, error: err instanceof Error ? err.message : String(err) }
+      }
       return run()
     })
-    if (!result.ok || 'canceled' in result) return result
+    if (!result.ok || 'canceled' in result) {
+      if (held.before) void window.pdfApi.dropSnapshots([held.before])
+      return result
+    }
     return {
       ok: true,
       pageCount: held.before ? await reloadWritten(held.before) : await loadDoc(filePath, doc),
@@ -6945,13 +7262,20 @@ export default function App() {
     // the flush bakes the visible order into the file, so the anchor becomes its visible position
     const afterPageIndex = visListOf(orderRef.current).indexOf(afterOrigIdx)
     return flushThen(async () => {
-      const before = await readFileBytes(window.pdfApi, filePath)
-      const result = await window.pdfApi.insertPdf({ path: filePath, afterPageIndex })
-      if (!result.ok) {
-        opFailed(result.error)
+      let before: string
+      try {
+        before = await snapshotBefore()
+      } catch (err) {
+        opFailed(err instanceof Error ? err.message : String(err))
         return
       }
-      if (!('canceled' in result)) await reloadWritten(before)
+      const result = await window.pdfApi.insertPdf({ path: filePath, afterPageIndex })
+      if (!result.ok || 'canceled' in result) {
+        void window.pdfApi.dropSnapshots([before])
+        if (!result.ok) opFailed(result.error)
+        return
+      }
+      await reloadWritten(before)
     })
   }
 
@@ -7065,7 +7389,7 @@ export default function App() {
       const canvas = document.createElement('canvas')
       canvas.width = Math.floor(viewport.width)
       canvas.height = Math.floor(viewport.height)
-      await page.render({ canvas, viewport }).promise
+      await drawPageOnce(page, { canvas, viewport })
       const png = canvas.toDataURL('image/png').split(',')[1]
       canvas.width = 0
       if (!png) return
@@ -7178,20 +7502,24 @@ export default function App() {
     currentPage: () => (visList[currentPage - 1] ?? 0) + 1,
     readOnly: () => readOnly,
     ocrText: (origIdx) => ocrPages.get(origIdx)?.entry.text ?? null,
+    // a region still reading its text and picture is not the scope yet: the chip,
+    // the quote and the request all start from the filled region
     selection: () =>
-      aiSelection && {
-        page: aiSelection.page,
-        lastPage: aiSelection.lastPage,
-        text: aiSelection.text,
-        ...(aiSelection.region
-          ? {
-              region: {
-                ...aiSelection.region.display,
-                picture: aiSelection.region.image !== null,
-              },
-            }
-          : {}),
-      },
+      aiSelection && !aiSelection.region?.reading
+        ? {
+            page: aiSelection.page,
+            lastPage: aiSelection.lastPage,
+            text: aiSelection.text,
+            ...(aiSelection.region
+              ? {
+                  region: {
+                    ...aiSelection.region.display,
+                    picture: aiSelection.region.image !== null,
+                  },
+                }
+              : {}),
+          }
+        : null,
     regionImage: () => aiSelection?.region?.image ?? null,
     pendingSummary: aiPendingSummary,
     annotationSummary: aiAnnotationSummary,
@@ -7978,7 +8306,15 @@ export default function App() {
   }, [scale])
 
   // renamed / moved from the shell: keep saving to the file's new location
-  useEffect(() => window.pdfApi.onFileRenamed((next) => setFilePath(next)), [])
+  useEffect(
+    () =>
+      window.pdfApi.onFileRenamed((next) => {
+        setFilePath(next)
+        // the open document goes on reading its file, now under the new name
+        if (docSourceRef.current) docSourceRef.current.origin.path = next
+      }),
+    [],
+  )
 
   // Re-read the signatures whenever the document on screen is (re)loaded: a save rewrites the
   // file, which is exactly when an old signature stops matching
@@ -8029,6 +8365,15 @@ export default function App() {
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
   })
+
+  // A narrow window takes spacing, then the big captions, before the band
+  // scrolls. The ribbon is only mounted once a document is showing.
+  const ribbonRoot = collapse.rootRef
+  const ribbonMounted = status === 'ready' && doc !== null
+  useEffect(() => {
+    const root = ribbonRoot.current
+    return root ? installRibbonFit(root) : undefined
+  }, [ribbonRoot, ribbonMounted])
 
   if (status === 'password') {
     return (
@@ -8254,7 +8599,7 @@ export default function App() {
 
   const editTextBtn = (
     <button
-      className={`rb-big${editTextMode ? ' active' : ''}`}
+      className={`rb-big${editTextMode ? ' active armed' : ''}`}
       disabled={readOnly}
       data-tip={t('editTextHint')}
       onClick={() => {
@@ -8276,7 +8621,7 @@ export default function App() {
 
   const insertTextBtn = (
     <button
-      className={`rb-big${pendingTextInsert ? ' active' : ''}`}
+      className={`rb-big${pendingTextInsert ? ' active armed' : ''}`}
       disabled={readOnly}
       data-tip={t('insertTextHint')}
       onClick={() => {
@@ -8353,6 +8698,41 @@ export default function App() {
     setCertSignDlg(true)
   }
 
+  // Our own writes reload the document themselves and pending edits wait for
+  // their save; what is left is another program having rewritten the file.
+  const staleReload = {
+    doc,
+    idle: () => !dirty && saveInFlightRef.current === null && loadsInFlightRef.current === 0,
+    run: async () => {
+      try {
+        await loadDoc(filePath, doc)
+        // read now, not before the load: the reader may have scrolled meanwhile
+        const scrollTop = scrollRef.current?.scrollTop ?? 0
+        searchIndexCache.clear()
+        setSearchResult(null)
+        setSearchCur(0)
+        requestAnimationFrame(() => {
+          if (scrollRef.current) scrollRef.current.scrollTop = scrollTop
+        })
+      } catch (err) {
+        // still being written: look again once it settles; gone or unreadable,
+        // the pages already shown stay
+        if (err instanceof StaleSourceError && doc) staleSourceRef.current(doc)
+      }
+    },
+  }
+  staleReloadRef.current = staleReload
+  staleSourceRef.current = (staleDoc) => {
+    const check = () => {
+      const now = staleReloadRef.current
+      if (now?.doc !== staleDoc) return
+      if (now.idle()) void now.run()
+      // the load that adopted it may still be finishing: look again after it
+      else if (loadsInFlightRef.current > 0) window.setTimeout(check, STALE_RELOAD_MS)
+    }
+    window.setTimeout(check, STALE_RELOAD_MS)
+  }
+
   /** The signed copy becomes this tab's document; reload it like a Save As target */
   const adoptSignedFile = async (path: string) => {
     setCertSignDlg(false)
@@ -8362,7 +8742,7 @@ export default function App() {
     try {
       await loadDoc(path, doc)
       searchIndexCache.clear()
-      setSearchMatches([])
+      setSearchResult(null)
       setSearchCur(0)
       setStatus('ready')
       requestAnimationFrame(() => {
@@ -8449,8 +8829,8 @@ export default function App() {
               strokeLinejoin="round"
               aria-hidden="true"
             >
-              <rect x="4" y="4" width="9" height="16" rx="1" />
-              <path d="M16 6.5 L20 6.5 M16 12 L20 12 M16 17.5 L20 17.5" />
+              <rect x="4.8" y="4.8" width="8.1" height="14.4" rx="0.9" />
+              <path d="M 15.6 7.05 L 19.2 7.05 M 15.6 12 L 19.2 12 M 15.6 16.95 L 19.2 16.95" />
             </svg>
           </span>
           <span>{t('compare')}</span>
@@ -8487,7 +8867,7 @@ export default function App() {
           <span>{spread === 2 ? t('singlePage') : t('twoPage')}</span>
         </button>
         <button
-          className={`rb-big${handTool ? ' active' : ''}`}
+          className={`rb-big${handTool ? ' active armed' : ''}`}
           data-tip={t('handTool')}
           aria-pressed={handTool}
           onClick={() => setHandTool((v) => !v)}
@@ -8499,7 +8879,7 @@ export default function App() {
         </button>
         {aiSidebarEnabled && (
           <button
-            className={`rb-big${aiRegionMode ? ' active' : ''}`}
+            className={`rb-big${aiRegionMode ? ' active armed' : ''}`}
             data-tip={t('aiRegionToolTip')}
             aria-pressed={aiRegionMode}
             onClick={() => {
@@ -8801,7 +9181,7 @@ export default function App() {
                   {DRAW_TOOLS.map(({ tool, icon: DrawIcon, key }) => (
                     <button
                       key={tool}
-                      className={`rb-big${drawTool === tool ? ' active' : ''}`}
+                      className={`rb-big${drawTool === tool ? ' active armed' : ''}`}
                       disabled={readOnly}
                       data-tip={t(key)}
                       onClick={() => {
@@ -8828,7 +9208,7 @@ export default function App() {
                     </button>
                   ))}
                   <button
-                    className={`rb-big${drawTool === 'redact' ? ' active' : ''}`}
+                    className={`rb-big${drawTool === 'redact' ? ' active armed' : ''}`}
                     disabled={readOnly}
                     data-tip={t('redactHint')}
                     onClick={() => {
@@ -8889,7 +9269,7 @@ export default function App() {
                     </>
                   )}
                   <button
-                    className={`rb-big${pendingSign ? ' active' : ''}`}
+                    className={`rb-big${pendingSign ? ' active armed' : ''}`}
                     disabled={readOnly}
                     data-tip={t('signTitle')}
                     onClick={() => {
@@ -9008,7 +9388,7 @@ export default function App() {
                   {editTextBtn}
                   {insertTextBtn}
                   <button
-                    className={`rb-big${imagePick && !pendingStaticFill ? ' active' : ''}`}
+                    className={`rb-big${imagePick && !pendingStaticFill ? ' active armed' : ''}`}
                     disabled={readOnly}
                     data-tip={t('insertImageHint')}
                     onClick={() => (imagePick ? setImagePick(null) : pickInsertImage())}
@@ -9019,7 +9399,7 @@ export default function App() {
                     <span>{t('insertImage')}</span>
                   </button>
                   <button
-                    className={`rb-big${editImageMode ? ' active' : ''}`}
+                    className={`rb-big${editImageMode ? ' active armed' : ''}`}
                     disabled={readOnly}
                     data-tip={t('editImageHint')}
                     onClick={() => {
@@ -9038,7 +9418,7 @@ export default function App() {
                     <span>{t('editImage')}</span>
                   </button>
                   <button
-                    className={`rb-big${drawTool === 'link' ? ' active' : ''}`}
+                    className={`rb-big${drawTool === 'link' ? ' active armed' : ''}`}
                     disabled={readOnly}
                     data-tip={t('editLinkHint')}
                     onClick={() => {
@@ -9092,7 +9472,7 @@ export default function App() {
                     <span>{t('aiFillFormBtn')}</span>
                   </button>
                   <button
-                    className={`rb-big${pendingStaticFill === 'text' ? ' active' : ''}`}
+                    className={`rb-big${pendingStaticFill === 'text' ? ' active armed' : ''}`}
                     disabled={readOnly}
                     data-tip={t('formAddTextHint')}
                     onClick={() => {
@@ -9110,7 +9490,7 @@ export default function App() {
                     <span>{t('formAddText')}</span>
                   </button>
                   <button
-                    className={`rb-big${pendingStaticFill === 'check' ? ' active' : ''}`}
+                    className={`rb-big${pendingStaticFill === 'check' ? ' active armed' : ''}`}
                     disabled={readOnly}
                     data-tip={t('formAddCheckHint')}
                     onClick={() => startStaticFormMark('check')}
@@ -9121,7 +9501,7 @@ export default function App() {
                     <span>{t('formAddCheck')}</span>
                   </button>
                   <button
-                    className={`rb-big${pendingStaticFill === 'cross' ? ' active' : ''}`}
+                    className={`rb-big${pendingStaticFill === 'cross' ? ' active armed' : ''}`}
                     disabled={readOnly}
                     data-tip={t('formAddCrossHint')}
                     onClick={() => startStaticFormMark('cross')}
@@ -9190,7 +9570,7 @@ export default function App() {
                     <span>{t('sign')}</span>
                   </button>
                   <button
-                    className={`rb-big${imagePick && !pendingStaticFill ? ' active' : ''}`}
+                    className={`rb-big${imagePick && !pendingStaticFill ? ' active armed' : ''}`}
                     disabled={readOnly}
                     data-tip={t('insertImageHint')}
                     onClick={() => (imagePick ? setImagePick(null) : pickInsertImage())}
@@ -9241,7 +9621,7 @@ export default function App() {
                   ).map(([kind, FieldIcon, labelKey, hintKey]) => (
                     <button
                       key={kind}
-                      className={`rb-big${formDesignTool === kind ? ' active' : ''}`}
+                      className={`rb-big${formDesignTool === kind ? ' active armed' : ''}`}
                       disabled={readOnly}
                       data-tip={t(hintKey)}
                       aria-pressed={formDesignTool === kind}
@@ -9443,8 +9823,8 @@ export default function App() {
                         strokeLinejoin="round"
                         aria-hidden="true"
                       >
-                        <path d="M15.5 4.5 A 8.5 8.5 0 1 0 19.5 11" />
-                        <path d="M15.5 2.5 L15.5 7.5 L10.5 7.5" />
+                        <path d="M 15.15 5.25 A 7.65 7.65 0 1 0 18.75 11.1" />
+                        <path d="M 15.15 3.45 L 15.15 7.95 L 10.65 7.95" />
                       </svg>
                     </span>
                     <span>{t('reduce')}</span>
@@ -9584,6 +9964,7 @@ export default function App() {
             </>
           )}
         </div>
+        <RibbonEdgeScroll />
       </div>
       <input
         ref={imageFileRef}
@@ -9880,6 +10261,7 @@ export default function App() {
                             rotationDelta={rotDelta(origIdx)}
                             visible={visibleThumbs.has(v)}
                             rasterW={thumbRasterW}
+                            nightMode={nightMode}
                           />
                         )}
                         {/* Pending erase ops patch the thumb too, so it tracks the canvas */}
@@ -9887,16 +10269,20 @@ export default function App() {
                           (() => {
                             const lp = livePreview.get(origIdx)!
                             return (
-                              <img
+                              <LivePreviewPatch
                                 className="pdf-thumb-livepreview"
-                                src={`data:image/png;base64,${lp.png}`}
-                                alt=""
+                                png={lp.png}
                                 style={{
                                   left: `${(lp.clip.x / size.width) * 100}%`,
                                   top: `${(lp.clip.y / size.height) * 100}%`,
                                   width: `${(lp.clip.width / size.width) * 100}%`,
                                   height: `${(lp.clip.height / size.height) * 100}%`,
                                 }}
+                                night={nightMode}
+                                doc={doc}
+                                pageNo={origIdx + 1}
+                                rotationDelta={rotDelta(origIdx)}
+                                {...livePreviewPictureRects(origIdx, lp.clip)}
                               />
                             )
                           })()}
@@ -10100,6 +10486,7 @@ export default function App() {
                                 scale={scale}
                                 rotationDelta={rotDelta(origIdx)}
                                 visible={rowVisible}
+                                nightMode={nightMode}
                                 onRenderState={pageRenderState}
                               />
                             ))}
@@ -10107,16 +10494,20 @@ export default function App() {
                             (() => {
                               const lp = livePreview.get(origIdx)!
                               return (
-                                <img
+                                <LivePreviewPatch
                                   className="pdf-page-livepreview"
-                                  src={`data:image/png;base64,${lp.png}`}
-                                  alt=""
+                                  png={lp.png}
                                   style={{
                                     left: lp.clip.x * scale,
                                     top: lp.clip.y * scale,
                                     width: lp.clip.width * scale,
                                     height: lp.clip.height * scale,
                                   }}
+                                  night={nightMode}
+                                  doc={doc}
+                                  pageNo={origIdx + 1}
+                                  rotationDelta={rotDelta(origIdx)}
+                                  {...livePreviewPictureRects(origIdx, lp.clip)}
                                 />
                               )
                             })()}
@@ -11499,14 +11890,18 @@ export default function App() {
                   W
                 </button>
                 <span className="pdf-search-count">
-                  {searchQuery.trim()
-                    ? activeMatches.length > 0
-                      ? t('searchCount', {
-                          current: searchCurClamped + 1,
-                          total: activeMatches.length,
-                        })
-                      : t('searchNoResults')
-                    : ''}
+                  {!searchQuery.trim()
+                    ? ''
+                    : !searchIsAnswered
+                      ? searchReading
+                        ? t('searchReading')
+                        : ''
+                      : activeMatches.length > 0
+                        ? t('searchCount', {
+                            current: searchCurClamped + 1,
+                            total: activeMatches.length,
+                          })
+                        : t('searchNoResults')}
                 </span>
                 <button
                   className="rb-icon"

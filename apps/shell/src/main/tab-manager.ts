@@ -56,6 +56,8 @@ import {
 import { rendererUrl, safeExternalUrl } from '@genoffice/electron-utils'
 import type { DocumentTabKind, OpenDocumentTab, TabKind, TabSummary } from '../shared/tabs-api'
 import { isSettledRect, tabStripHeight } from '../shared/tab-drag-geometry'
+import { mostRecentlyActive } from './whiteboard-insert'
+import { fileTitle } from './app-routing'
 import {
   DEFAULT_IDLE_MS,
   defaultMaxLiveTabs,
@@ -494,6 +496,31 @@ export class TabManager {
     return id
   }
 
+  /**
+   * Add a tab for `filePath` without showing it (Home's "Stay on Home when
+   * opening a document", genoffice#2990): it waits dormant, with no renderer,
+   * and loads when it is first shown, the way a tab woken from sleep does.
+   */
+  addBackgroundTab(kind: TabKind, filePath: string): string {
+    const id = `t${this.nextId++}`
+    this.tabs.push({
+      id,
+      kind,
+      view: null,
+      dormant: true,
+      title: basename(filePath),
+      filePath,
+      lastActiveAt: Date.now(),
+    })
+    this.onChanged()
+    return id
+  }
+
+  /** Home is the tab on screen */
+  homeIsActive(): boolean {
+    return this.activeId === HOME_ID
+  }
+
   /** Remount the tab's renderer so it re-reads its file from disk (View > Reload). */
   reloadTab(id: string): void {
     const tab = this.tabs.find((t) => t.id === id)
@@ -531,7 +558,7 @@ export class TabManager {
       lastActiveAt: Date.now(),
       kind: 'whiteboard',
       view,
-      title: openPath ? basename(openPath) : this.untitled('whiteboard', WHITEBOARD_NAME),
+      title: openPath ? fileTitle(openPath) : this.untitled('whiteboard', WHITEBOARD_NAME),
       filePath: openPath,
     })
     this.activateTab(id)
@@ -709,7 +736,7 @@ export class TabManager {
     for (const tab of this.tabs) {
       if (tab.filePath !== oldPath) continue
       tab.filePath = newPath
-      tab.title = basename(newPath)
+      tab.title = fileTitle(newPath)
       renamed++
       if (tab.view) affected.push({ kind: tab.kind, webContents: tab.view.webContents })
     }
@@ -766,6 +793,11 @@ export class TabManager {
     return this.tabs
       .filter((t) => t.kind === 'slides' && t.view)
       .map((t) => ({ id: t.id, webContents: t.view!.webContents }))
+  }
+
+  latestLiveTab(kind: 'docs' | 'slides'): { id: string; webContents: WebContents } | undefined {
+    const tab = mostRecentlyActive(this.tabs.filter((t) => t.kind === kind && t.view))
+    return tab && { id: tab.id, webContents: tab.view!.webContents }
   }
 
   /** all live sheets tabs (MCP bridge resolves its new tab's webContents through this) */
@@ -836,6 +868,13 @@ export class TabManager {
     return true
   }
 
+  /** the tab's renderer is gone: a close prompt in flight can never answer, so it does not hold the tab */
+  closeDeadTab(id: string): boolean {
+    if (id === HOME_ID || !this.tabs.some((t) => t.id === id)) return false
+    this.removeTab(id)
+    return true
+  }
+
   /** detach + drop one tab and re-activate a neighbour (no guards, no prompts) */
   private removeTab(id: string): void {
     const idx = this.tabs.findIndex((t) => t.id === id)
@@ -857,9 +896,10 @@ export class TabManager {
     }
   }
 
-  /** a tab with a renderer; dormant and Home tabs have none */
+  /** a tab with an available renderer; crashed tabs belong to the recovery prompt */
   private isLive(tab: TabRecord): boolean {
-    return !!tab.view
+    const wc = tab.view?.webContents
+    return !!wc && !wc.isDestroyed() && !wc.isCrashed()
   }
 
   setPinned(id: string, pinned: boolean): void {
@@ -895,6 +935,7 @@ export class TabManager {
   private canSleep(tab: TabRecord): boolean {
     return (
       tab.id !== this.activeId &&
+      this.isLive(tab) &&
       !tab.pinned &&
       !tab.present &&
       !!tab.filePath &&

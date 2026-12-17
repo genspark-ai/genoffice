@@ -26,6 +26,8 @@ import {
   sectionPageStartSpecs,
   sectionTopMarginSpecs,
   wrapWidthSig,
+  wrapKeys,
+  changedWrapBlocks,
   docGridPitchPt,
   sectionCharSpaceSpecs,
   sectionCharCellSpecs,
@@ -564,6 +566,22 @@ describe('tileBoxes', () => {
   it('leaves genuinely unequal first and last lines alone', () => {
     const boxes = tileBoxes([20, 40], 80)
     expect(boxes.map((b) => b.height)).toEqual([20, 20, 40])
+  })
+
+  it('tiles a text area of n strut-high lines at the line tops, whatever the ink', () => {
+    // 2355/64 px double lines whose Times New Roman ink sits 0.9px above the
+    // centre, the next-to-last stretched by a subscript (its boundary 0.6px low):
+    // the ink midpoints would have made the first line 1px short
+    const L = 2355 / 64
+    const b = [L - 0.898, 2 * L - 0.898, 3 * L + 0.6]
+    const boxes = tileBoxes(b, 4 * L, L)
+    expect(boxes.map((x) => x.height)).toEqual([L, L, L, L])
+    expect(boxes.map((x) => x.offsetInBlock)).toEqual([0, L, 2 * L, 3 * L])
+  })
+
+  it('keeps the sampled tiling when the area is not n line heights', () => {
+    // a taller first line (a picture) makes the area one pixel more than 3 x 20
+    expect(tileBoxes([21, 41], 61, 20)).toEqual(tileBoxes([21, 41], 61))
   })
 })
 
@@ -1180,6 +1198,40 @@ describe('sectionPageStartSpecs — page-opening sections clear the previous sec
     const specs = sectionPageStartSpecs(blocks, secsList)
     expect(specs.map((sp) => blocks.findIndex((b) => b.el === sp.el))).toEqual([3, 4, 7])
     expect(specs.every((sp) => sp.sectionPageStart)).toBe(true)
+  })
+})
+
+describe('changedWrapBlocks — the blocks a pass gave other wrap widths', () => {
+  const el = () => document.body.appendChild(document.createElement('p'))
+
+  it('names no standing block when an edit adds one', () => {
+    const [a, b, added] = [el(), el(), el()]
+    const spec = (e: HTMLElement) => ({ el: e, dx: 0, dy: 0, widthPx: 300, contentWPx: 620 })
+    const before = wrapKeys([spec(a), spec(b)], [])
+    expect(changedWrapBlocks(before, wrapKeys([spec(a), spec(added), spec(b)], []))).toEqual([
+      added,
+    ])
+  })
+
+  it('names the block whose width, split or letter-spacing moved, and one that lost its width', () => {
+    const [a, b, c, d] = [el(), el(), el(), el()]
+    const spec = (e: HTMLElement, widthPx: number) => ({ el: e, dx: 0, dy: 0, widthPx })
+    const before = wrapKeys(
+      [spec(a, 300), spec(b, 300), spec(c, 300), spec(d, 300)],
+      [{ el: c, dx: 0, dy: 0, charSpacePt: 0.5 }],
+    )
+    const now = wrapKeys(
+      [
+        spec(a, 200),
+        { ...spec(b, 300), split: { heightPx: 40, insetPx: 12 } as never },
+        spec(c, 300),
+      ],
+      [{ el: c, dx: 0, dy: 0, charSpacePt: 0.7 }],
+    )
+    expect(changedWrapBlocks(before, now)).toEqual([a, b, c, d])
+    d.remove()
+    expect(changedWrapBlocks(before, now)).toEqual([a, b, c])
+    expect(changedWrapBlocks(now, now)).toEqual([])
   })
 })
 

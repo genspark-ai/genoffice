@@ -88,7 +88,7 @@ ayrıntılar ve gereksinimler [İndir](#download) bölümünde.
 
 ## Demo
 
-Altı uygulama, tek bir yapay zekâ paneli, TypeSafe Jev ile yeniden sıralanan
+Yedi uygulama, tek bir yapay zekâ paneli, TypeSafe Jev ile yeniden sıralanan
 bir dosya araması, yıldızlı dosyalarınızdan kaynak göstererek yanıt veren bir
 Ask AI ve kodlama ajanınız için bir komut satırı. Her ekran görüntüsü macOS
 üzerinde gerçek uygulamadır; yapay zekâ, panelde okuyabileceğiniz istemle
@@ -292,6 +292,23 @@ belgesi oluşturmasına izin verir.
 Word 97–2003 `.doc`, Excel `.xls` veya PowerPoint `.ppt` dosyası, bilgisayarınızda oluşturulan dönüştürülmüş bir `.docx`, `.xlsx` veya `.pptx` kopyası olarak açılır; özgün dosya hiçbir zaman değiştirilmez. Görseller, tablolar, formüller, sayı biçimleri, dolgular ve düzen aktarılır. Her biçimin neyi koruduğu ve neyi bıraktığı [Eski ve ODF dosyaları dönüştürülmüş kopyalar olarak açılır](#legacy-and-odf-files-open-as-converted-copies) bölümünde yer alır.
 
 <img src="../assets/readme/legacy-formats-motion.webp" alt="GenOffice'in kurgusal bir 2004 faaliyet raporuna ait .ppt, .doc ve .xls dosyalarını açtığı hızlandırılmış görüntü; ardından bir slayt PowerPoint'te, yanında GenOffice'te dönüştürülmüş sunu" width="100%">
+
+### 12 · Beyaz tahta — tek cümleden diyagrama, yapay zekâ da düzenlemeyi sürdürür
+
+Bir sistemi, süreci veya ekibi anlatın; yapay zekâ onu tahtaya taşıyabileceğiniz ve biçimlendirebileceğiniz nesneler olarak çizer: akış şemaları, kulvar diyagramları, organizasyon şemaları, zihin haritaları, katmanlı mimariler ve sıralama diyagramları. Yeniden isteyin; var olanı yeniden renklendirir, taşır, bağlar veya not ekler. Visio `.vsdx` çizimleri düzenlenebilir nesneler olarak açılır, Mermaid, draw.io ve Excalidraw dosyaları içe aktarılır, tahta PNG, SVG, PDF veya Visio olarak dışa aktarılır ya da doğrudan bir Docs sayfasına veya Slides slaytına eklenir.
+
+<img src="../assets/readme/whiteboard-ai-motion.webp" alt="GenOffice beyaz tahtasının hızlandırılmış kaydı: yapay zekâ panelindeki tek cümle dört katmanlı bir çevrimiçi mağaza mimari diyagramına dönüşür; ikinci istek ödeme yolunu turuncuya boyar ve bir yapışkan not ekler; ardından dışa aktarma paneli tahtayı yeni bir Slides sunusuna ekler" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="../assets/readme/whiteboard-ai-edit.webp" alt="GenOffice beyaz tahtası: ödeme yolu turuncu olan ve yanında yapışkan not bulunan mimari diyagramı ile uygulanan değişiklikleri gösteren yapay zekâ paneli"></td>
+<td width="50%"><img src="../assets/readme/whiteboard-into-slides.webp" alt="GenOffice Slides: ilk slaydında beyaz tahta diyagramının resmi bulunan yeni bir sunu"></td>
+</tr>
+<tr>
+<td><b>İsteyerek düzenleyin</b> — “Ödeme yolundaki her şeyi turuncu yap ve diyagramın yanına bir yapışkan not ekle.” Yanıt neyin değişeceğini listeler (<i>Edit 4 · Add 1</i>) ve siz uygulayana kadar hiçbir şey değişmez.</td>
+<td><b>Tahtadan sunuya</b> — Export board → Insert into Slides tahtanın resmini bir slayda yerleştirir. Aynı panel PNG, SVG, PDF ve Visio <code>.vsdx</code> olarak dışa aktarır.</td>
+</tr>
+</table>
 
 ## Neden GenOffice
 

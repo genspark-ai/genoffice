@@ -736,6 +736,7 @@ export const pt = {
     'Arraste para mover · alças para redimensionar · clique duplo para editar o texto',
   appVisualHintEdit: 'Arraste para mover · alças para redimensionar · clique duplo para editar',
   appVisualHint: 'Arraste para mover · alças para redimensionar',
+  appVisualHintImage: 'Arraste para mover · alças para redimensionar · clique duplo para ver',
   appDeleteVisualTitle: 'Excluir este objeto',
   appDrawingObject: 'Objeto de desenho',
   appImageLoadFailed: 'Não foi possível carregar a imagem.',
@@ -1634,6 +1635,7 @@ export const pt = {
   appVisualSizeProperties: 'Tamanho e propriedades…',
   appVisualHyperlink: 'Hiperligação…',
   appVisualEmbedInCell: 'Inserir imagem na célula',
+  appVisualViewImage: 'Ver imagem',
   appVisualEmbedFailed: 'Não foi possível inserir esta imagem na célula.',
   appVisualDelete: 'Eliminar',
   appVisualArranged: 'Objeto atualizado — salve com ⌘S.',
@@ -1663,7 +1665,7 @@ export const pt = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Ortografia',
   appSpellBtnDetail: 'Verificar o texto da planilha (F7)',
-  appSpellToggle: 'Verificar ortografia',
+  appSpellToggle: 'Ativar ortografia',
   appSpellToggleTip:
     'Ativa a verificação ortográfica (F7 e o botão Revisão); desativada, as caixas de comentário deixam de mostrar sublinhados',
   appSpellOn: 'Verificação ortográfica ativada.',

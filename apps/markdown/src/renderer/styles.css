@@ -1,10 +1,12 @@
-/* Per-app accent (word-blue family) + markdown-only tokens.
+/* Per-app accent + markdown-only tokens.
  * Chrome tokens (surface/text/border/…, AI panel --color-*) come from
  * @genoffice/ui/tokens.css; nothing here may shadow those names. */
 :root {
-  --accent: #185abd;
-  --accent-dark: #124a9e;
-  --accent-soft: #e8f1fb;
+  /* the Markdown app icon's violet (shell tab), so toggled controls and the
+     icon read as one colour */
+  --accent: #8b5cf6;
+  --accent-dark: #764ed1;
+  --accent-soft: #f2edfe;
   --word-blue: var(--accent);
 
   --md-link: #0a69da;
@@ -44,9 +46,10 @@
 }
 
 [data-theme='dark'] {
-  --accent: #4a9eff;
-  --accent-dark: #3a8eef;
-  --accent-soft: #1e3a5f;
+  /* the app icon's violet, a step lighter so it carries on the dark chrome */
+  --accent: #a78bfa;
+  --accent-dark: #9577ee;
+  --accent-soft: #302760;
 
   --md-link: #4a9eff;
   --md-code-bg: #23272e;
@@ -81,9 +84,9 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']):not([data-theme='dark']) {
-    --accent: #4a9eff;
-    --accent-dark: #3a8eef;
-    --accent-soft: #1e3a5f;
+    --accent: #a78bfa;
+    --accent-dark: #9577ee;
+    --accent-soft: #302760;
 
     --md-link: #4a9eff;
     --md-code-bg: #23272e;
@@ -207,9 +210,9 @@ button {
    theme re-scopes the paper's ink to the light values, so body copy, code,
    tables and links read as on the light theme. Dark behaves as Follow. */
 html[data-doc-theme='light'] .doc-page {
-  --accent: #185abd;
-  --accent-dark: #124a9e;
-  --accent-soft: #e8f1fb;
+  --accent: #8b5cf6;
+  --accent-dark: #764ed1;
+  --accent-soft: #f2edfe;
   --surface: #ffffff;
   --border: #e3e6ea;
   --border-strong: #d9d9d9;
@@ -3909,4 +3912,316 @@ div.tiptap-mathematics-render {
   justify-content: center;
   font-size: 13px;
   color: var(--text-muted);
+}
+
+/* ================= Pages-flavoured chrome =================
+ * The same pass the Docs and Sheets ribbons got: a flat band instead of the
+ * raised card, grey glyphs with small grey captions, one 1.15px line on every
+ * glyph, and quiet rules. Colours come from the shared --toolbar-* tokens.
+ * stroke-width is in viewBox units: 1.15px x canvas / rendered size.
+ * The band is one row of icon buttons beside the big AI buttons, so that row
+ * sits on the band's centre line (the middle line of a Docs three-row stack).
+ * Kept in step with the HTML app's section of the same name. */
+
+.ribbon {
+  border-bottom-color: var(--toolbar-hairline);
+  /* toolbar text keeps macOS' native smoothing, as on the Docs ribbon: the
+     app-wide grayscale `antialiased` drew captions visibly thinner */
+  -webkit-font-smoothing: auto;
+}
+
+/* band 39 -> 119 under the quick-access row, as in Docs */
+.ribbon-body {
+  margin: 0 8px 2px;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* text boxes took the browser's Arial instead of the interface font */
+.ribbon input {
+  font-family: inherit;
+}
+
+/* ---- quick-access row ---- */
+.ribbon-tabs .qa-btn {
+  border-radius: 5px;
+  font-size: 13px;
+}
+
+.ribbon-tabs .qa-btn:not(:disabled) {
+  color: var(--toolbar-ink);
+}
+
+/* a command name is a caption: the label grey, not the glyph's darker ink */
+.ribbon-tabs :is(.qa-save-as, .qa-name-with-ai):not(:disabled) {
+  color: var(--toolbar-label);
+}
+
+/* 16px glyphs on the ribbon's 1.15px line (24- and 16-unit canvases) */
+.ribbon-tabs .qa-btn svg[viewBox='0 0 24 24'] {
+  stroke-width: 1.725;
+}
+
+.ribbon-tabs .qa-btn svg[viewBox='0 0 16 16'] {
+  stroke-width: 1.15;
+}
+
+/* ---- big buttons: the Docs ribbon's two lines ----
+ * 3px pad, a 28px glyph plate, 5px, then a two-line caption block of 13px
+ * lines: 65px in all, centred on the band. */
+.ribbon-body .rb-big {
+  gap: 5px;
+  padding: 3px 7px;
+  border-radius: 5px;
+  color: var(--toolbar-label);
+}
+
+.ribbon-body .rb-big > span:not(.rb-big-icon) {
+  min-height: 26px;
+  font-size: 11px;
+  line-height: 13px;
+  word-break: keep-all;
+}
+
+.ribbon-body .rb-big-icon {
+  flex: 0 0 auto;
+  height: 28px;
+  border-radius: 5px;
+  color: var(--toolbar-ink);
+}
+
+/* the AI entries hover like every big button on the Docs band: the plate is
+   the glyph row, not the whole button */
+.ribbon-body .rb-big.ai-entry:hover:not(:disabled),
+.ribbon-body .rb-big.ai-entry.active {
+  background: transparent;
+  color: var(--toolbar-label);
+}
+
+.ribbon-body .rb-big.ai-entry:hover:not(:disabled) .rb-big-icon {
+  background: var(--toolbar-hover);
+}
+
+.ribbon-body .rb-big.ai-entry.active .rb-big-icon {
+  background: var(--toolbar-pressed);
+}
+
+/* The Genspark mark is a solid brand badge, not a line glyph: in the grey
+   glyph ink it read as a disabled control, and at the line glyphs' size it
+   outweighs their ~14px of ink. Full-strength text ink, one size down. */
+.ribbon-body .rb-big.ai-entry .rb-big-icon > svg {
+  width: 18px;
+  height: 18px;
+  color: var(--text);
+}
+
+/* the AI glyph wrapper keeps its 28px width; its height follows the glyph */
+.ribbon-body .rb-big-icon > .ai-feature-icon {
+  height: auto;
+}
+
+/* the AI feature glyphs fill their 24-unit grid edge to edge: 19px sits level
+   with a padded 22px glyph; a 16-unit glyph in the same slot is drawn at 22px */
+.ribbon-body .ai-feature-icon > svg[viewBox='0 0 24 24'] {
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.45;
+}
+
+.ribbon-body .ai-feature-icon > svg[viewBox='0 0 16 16'] {
+  width: 22px;
+  height: 22px;
+  stroke-width: 0.84;
+}
+
+/* ---- icon buttons: 26px plates, 18px glyphs ---- */
+.ribbon-body .ribbon-group-items {
+  gap: 3px;
+}
+
+.ribbon-body .rb-btn {
+  height: 26px;
+  border-radius: 5px;
+  color: var(--toolbar-ink);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.ribbon-body .rb-btn:hover:not(:disabled) {
+  background: var(--toolbar-hover);
+}
+
+.ribbon-body .rb-btn:disabled {
+  opacity: 0.35;
+}
+
+.ribbon-body .rb-btn > svg[viewBox='0 0 16 16'] {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.02;
+}
+
+/* a child that pins its own stroke escapes the size-based weight above;
+   deliberately finer interior strokes (fractional values under 1) stay */
+.ribbon-body .rb-btn > svg :is([stroke-width='1'], [stroke-width='1.4'], [stroke-width='1.5']),
+.ribbon-body .ai-feature-icon > svg :is([stroke-width='1'], [stroke-width='1.5']) {
+  stroke-width: inherit;
+}
+
+/* the bold glyph: 600 beside the 1.15px line glyphs, 700 read as a blot */
+.ribbon-body .rb-btn b {
+  font-weight: 600;
+}
+
+/* The highlight glyph is a swatch of the mark itself (the browser's own
+   Mark / MarkText pair, the same in both themes). Its text drew in pure
+   black beside the grey glyphs: mixed toward the swatch it weighs as much
+   as they do, and it stays legible on the swatch when the button is on. */
+.ribbon-body .rb-btn mark {
+  color: color-mix(in srgb, marktext 62%, mark);
+}
+
+/* a toggled-on control is filled with the app accent, glyph in white */
+.ribbon-body .rb-btn.active,
+.ribbon-body .rb-btn.active:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--md-on-accent);
+}
+
+/* an open drop-down is a pressed control, not a toggled-on one */
+.ribbon-body .md-theme-wrap > .rb-btn.active,
+.ribbon-body .md-theme-wrap > .rb-btn.active:hover:not(:disabled) {
+  background: var(--toolbar-pressed);
+  color: var(--toolbar-ink);
+}
+
+/* ---- the block-style field: one flat rounded field, hairline border ---- */
+.ribbon-body .rb-style .gs-dd-btn {
+  height: 26px;
+  border-color: var(--toolbar-field-border);
+  border-radius: 5px;
+  box-shadow: none;
+  color: var(--text);
+  font-size: 12px;
+}
+
+/* dropdown chevron: 8px on a 1px line */
+.ribbon-body .rb-style .gs-dd-caret svg {
+  width: 8px;
+  height: 8px;
+}
+
+.ribbon-body .rb-style .gs-dd-caret path {
+  stroke-width: 3;
+}
+
+/* ---- groups stand apart by space ----
+ * The same flexible cell as on the Docs ribbon: 24px ink to ink (a 16px cell
+ * plus the 4px each group pads) where the band has room, never under 16px,
+ * with the rule in the middle of the cell and as tall as two icon rows
+ * (6px in from the band's content edge). The cells are the only thing on the
+ * row that may shrink, so a band short of room gives up spacing first. */
+.ribbon-body > .rb-sep {
+  flex: 0 1 16px;
+  width: auto;
+  min-width: 8px;
+  margin: 6px 0;
+  background: linear-gradient(var(--toolbar-divider), var(--toolbar-divider)) center / 1px 100%
+    no-repeat;
+}
+
+/* the stretch between the editing groups and the view group has no rule; it
+   keeps the same least room as a cell once the band runs out of width */
+.ribbon-body > .rb-spacer {
+  min-width: 8px;
+}
+
+/* ---- no scrollbar under the band: edge arrows instead ----
+ * (@genoffice/ui ribbon-edge-scroll). The collapse chevron owns the band's
+ * bottom corner on the side the band ends, so the arrow's plate stands just
+ * inside it instead of under it. */
+.ribbon > .ribbon-edge-end:dir(ltr),
+.ribbon > .ribbon-edge-start:dir(rtl) {
+  width: 62px;
+  padding-right: 26px;
+}
+
+.ribbon > .ribbon-collapse-btn {
+  border-radius: 5px;
+  color: var(--toolbar-label);
+}
+
+.ribbon > .ribbon-collapse-btn:hover {
+  background: var(--toolbar-hover);
+}
+
+/* ---- a band short of room (components/ribbon-fit.ts) ----
+ * The ladder of the Docs and Sheets ribbons, one class on the band per step,
+ * each set only while the band would otherwise scroll: spacing gives first,
+ * then the big captions, and only then the band scrolls under its edge
+ * arrows. Only horizontal values change, so the band keeps its height and
+ * every row line stays where it is. */
+
+/* step 1, tight: the band's inset, the big buttons' side padding, the gaps in
+   a group and the icon plates (28 -> 24px around the same 18px glyph) */
+.ribbon-body.ribbon-tight {
+  padding-inline: 6px;
+}
+
+.ribbon-body.ribbon-tight .rb-big {
+  padding-inline: 5px;
+}
+
+.ribbon-body.ribbon-tight .ribbon-group-items {
+  gap: 2px;
+}
+
+.ribbon-body.ribbon-tight .rb-btn {
+  min-width: 24px;
+  padding-inline: 3px;
+}
+
+/* step 2, snug: the cells between groups squeeze to 10px ink to ink, the last
+   room spacing can give before a caption goes. The stretch before the view
+   group keeps its 8px. (Before the captionless rules: same weight, they win.) */
+.ribbon-body.ribbon-snug > .rb-sep {
+  min-width: 2px;
+}
+
+/* step 3, captionless: every big button stands as its glyph plate alone, on
+   the icon row's line (the button is centred on the band, so the plate is).
+   The caption stays in the DOM and the accessibility tree, and data-tip still
+   names the button on hover. */
+.ribbon-body.ribbon-captionless .rb-big {
+  position: relative;
+}
+
+.ribbon-body.ribbon-captionless .rb-big > span:not(.rb-big-icon) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* the Genspark mark is narrower than the 28px slot of the glyphs beside it;
+   under a caption that never showed, bare it left a narrower plate */
+.ribbon-body.ribbon-captionless .rb-big.ai-entry .rb-big-icon > svg {
+  margin-inline: 5px;
+}
+
+/* Bare plates stand closer together: the room the captions freed no longer
+   flows into the cells between groups. The cell is the rule alone, drawn half
+   a pixel into each neighbour: 8px ink to ink with the groups' own padding.
+   What room is left goes to the stretch before the view group. */
+.ribbon-body.ribbon-captionless > .rb-sep {
+  flex: 0 0 1px;
+  min-width: 1px;
+  margin-inline: -0.5px;
 }

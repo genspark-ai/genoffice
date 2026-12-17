@@ -696,6 +696,8 @@ export const hi = {
   appVisualHintEdit:
     'स्थानांतरित करने के लिए खींचें · आकार बदलने के लिए हैंडल · संपादित करने के लिए दो बार क्लिक करें',
   appVisualHint: 'स्थानांतरित करने के लिए खींचें · आकार बदलने के लिए हैंडल',
+  appVisualHintImage:
+    'स्थानांतरित करने के लिए खींचें · आकार बदलने के लिए हैंडल · देखने के लिए दो बार क्लिक करें',
   appDeleteVisualTitle: 'यह ऑब्जेक्ट हटाएँ',
   appDrawingObject: 'आरेखण ऑब्जेक्ट',
   appImageLoadFailed: 'छवि लोड नहीं की जा सकी।',
@@ -1587,6 +1589,7 @@ export const hi = {
   appVisualSizeProperties: 'आकार और गुण…',
   appVisualHyperlink: 'हाइपरलिंक…',
   appVisualEmbedInCell: 'छवि को कक्ष में एम्बेड करें',
+  appVisualViewImage: 'छवि देखें',
   appVisualEmbedFailed: 'इस छवि को कक्ष में एम्बेड नहीं किया जा सका।',
   appVisualDelete: 'हटाएँ',
   appVisualArranged: 'ऑब्जेक्ट अपडेट हुआ — ⌘S से सहेजें।',
@@ -1616,7 +1619,7 @@ export const hi = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'वर्तनी',
   appSpellBtnDetail: 'शीट टेक्स्ट जाँचें (F7)',
-  appSpellToggle: 'वर्तनी जाँचें',
+  appSpellToggle: 'वर्तनी जाँच चालू करें',
   appSpellToggleTip:
     'वर्तनी जाँच (F7 और Review बटन) चालू करता है; बंद होने पर टिप्पणी बॉक्स लहरदार रेखाएँ नहीं दिखाते',
   appSpellOn: 'वर्तनी जाँच चालू कर दी गई।',

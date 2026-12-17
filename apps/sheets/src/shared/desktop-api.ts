@@ -895,6 +895,11 @@ export const workbookFileSchema = z
     /// workbookView/@activeTab — sheet index Excel had active on save.
     /// Defaulted so a stale sidecar binary keeps opening on the first sheet.
     activeTab: z.number().int().nonnegative().default(0),
+    /// `<calcPr fullCalcOnLoad="1"/>`: the file marks its own cached formula
+    /// results stale and asks every reader to recompute before showing them.
+    /// The main process reads it out of the package; absent means "caches are
+    /// the file's own results", which is what an older build reports.
+    fullCalcOnLoad: z.boolean().optional(),
     styles: z.array(cellStyleSchema),
     dxfStyles: z.array(cellStyleSchema),
     visuals: z.array(visualObjectSchema),
@@ -1521,6 +1526,8 @@ export const workbookStructuralOpSchema = z.union([
       /// File units: points for rows (Excel max 409.5), character width for
       /// columns (max 255). null resets to the sheet default.
       size: z.union([z.number().positive().max(500), z.null()]),
+      /// Rows only: an auto-fit result, written as ht without customHeight.
+      fitted: z.boolean().optional(),
     })
     .strict()
     .refine((op) => op.end >= op.start && op.end - op.start < 100_000, {
@@ -1894,6 +1901,16 @@ export const workbookCellImageAddSchema = z
     mediaType: z.enum(['image/png', 'image/jpeg', 'image/gif']),
     /// ~20MB decoded
     base64: z.string().min(1).max(28_000_000),
+  })
+  .strict()
+
+/// A cell whose file picture was cleared: the save drops the cell's `vm=`
+/// link. Post-operation coordinates, like the additions.
+export const workbookCellImageRemovalSchema = z
+  .object({
+    sheetId: z.string().min(1),
+    row: z.number().int().nonnegative().max(1_048_575),
+    column: z.number().int().nonnegative().max(16_383),
   })
   .strict()
 
@@ -2316,6 +2333,9 @@ export const workbookSaveRequestSchema = z
     /// Background save (AutoSave, AI-run autosave): an unsaved new workbook
     /// then writes its backing file in place instead of asking where to save.
     quiet: z.boolean().optional(),
+    /// The periodic AutoSave asks to write the file and leave the session
+    /// open; the main process honors it for a plain in-place save only.
+    keepSession: z.boolean().optional(),
     /// Name offered by the Save As dialog in place of the file's own. A stem
     /// the model proposed for a document the reader named by hand: it prefills
     /// the dialog rather than replacing it, so the reader still chooses where
@@ -2336,6 +2356,10 @@ export const workbookSaveRequestSchema = z
     visualEdits: z.array(workbookVisualEditSchema).max(100),
     visualAdditions: z.array(workbookVisualAddSchema).max(50),
     cellImageAdditions: z.array(workbookCellImageAddSchema).max(50).optional(),
+    /// One per cleared file picture. The reader reports up to 500 pictures a
+    /// sheet, so the count grows with the sheets; the bound is the one for
+    /// other per-cell records and must never be what fails a save.
+    cellImageRemovals: z.array(workbookCellImageRemovalSchema).max(MAX_SAVE_EDITS).optional(),
     tableAdditions: z.array(workbookTableAddSchema).max(50),
     tableEdits: z.array(workbookTableEditSchema).max(100).optional(),
     pivotAdditions: z.array(workbookPivotAddSchema).max(20),
@@ -2601,6 +2625,7 @@ export const workbookSaveRequestSchema = z
       request.protectedRangeStates.length > 0 ||
       request.visualAdditions.length > 0 ||
       (request.cellImageAdditions?.length ?? 0) > 0 ||
+      (request.cellImageRemovals?.length ?? 0) > 0 ||
       request.tableAdditions.length > 0 ||
       (request.tableEdits?.length ?? 0) > 0 ||
       request.pivotAdditions.length > 0 ||
@@ -2628,6 +2653,14 @@ export const workbookSaveResultSchema = z.union([
     .object({
       canceled: z.literal(false),
       file: workbookFileSchema,
+      touchedEntries: z.array(z.string()).max(MAX_SAVE_EDITS),
+    })
+    .strict(),
+  /// Written with the session left open: the renderer keeps its workbook.
+  z
+    .object({
+      canceled: z.literal(false),
+      sessionKept: z.literal(true),
       touchedEntries: z.array(z.string()).max(MAX_SAVE_EDITS),
     })
     .strict(),
@@ -3124,6 +3157,7 @@ export type ScreenCaptureResult = z.infer<typeof screenCaptureResultSchema>
 export type WorkbookVisualObject = z.infer<typeof visualObjectSchema>
 export type WorkbookVisualAdd = z.infer<typeof workbookVisualAddSchema>
 export type WorkbookCellImageAdd = z.infer<typeof workbookCellImageAddSchema>
+export type WorkbookCellImageRemoval = z.infer<typeof workbookCellImageRemovalSchema>
 export type WorkbookTableAdd = z.infer<typeof workbookTableAddSchema>
 export type WorkbookTableEdit = z.infer<typeof workbookTableEditSchema>
 export type WorkbookPivotAdd = z.infer<typeof workbookPivotAddSchema>
@@ -3568,7 +3602,7 @@ export interface McpCommandResult {
 
 export interface DesktopApi {
   /** open any shell-routed document path (an AI answer's filenav citation) */
-  openSourcePath(path: string): Promise<void>
+  openSourcePath(path: string, opts?: { page?: number }): Promise<void>
   /** current UI language (persisted by the shell in app-settings.json) */
   getLanguage(): Promise<'zh' | 'en' | 'ja' | 'ko' | 'fr' | 'de' | 'es' | 'th' | 'id' | 'ru' | 'ar'>
   /** BCP 47 tag of the OS region, whose decimal and group separators the grid follows */

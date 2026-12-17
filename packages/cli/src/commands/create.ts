@@ -33,20 +33,25 @@ import { CliError, EXIT, type CommandResult } from '../result'
 import { txnFailure, txnDetail } from './txn'
 
 /** Document types that can be built here. */
-const TYPES = ['pptx', 'xlsx', 'docx', 'pdf'] as const
+const TYPES = ['pptx', 'xlsx', 'docx', 'pdf', 'whiteboard'] as const
 
 export const createCommand: CommandDef = {
   name: 'create',
   summary: 'Create a new document from structured content.',
   usage:
-    'create --type <pptx|xlsx|docx|pdf> (--ops <file|-> | --spec <file|dir|-> [--outline <file>] | --from <file>) --out <path> [--force]',
+    'create --type <pptx|xlsx|docx|pdf|whiteboard> (--ops <file|-> | --spec <file|dir|-> [--outline <file>] | --from <file>) --out <path> [--force]',
   options: [
     { name: 'type', value: 'type', description: `document type: ${TYPES.join(', ')}` },
     {
       name: 'ops',
       value: 'file',
       description:
-        'pptx: JSON array of ops (or {"ops":[...]}) applied one by one to a blank one-slide deck (later ops can target slides added earlier); "-" reads stdin. See `genoffice guide slides`.',
+        'pptx: JSON array of ops (or {"ops":[...]}) applied one by one to a blank one-slide deck (later ops can target slides added earlier); "-" reads stdin. See `genoffice guide slides`. whiteboard: optional JSON array of ops applied to the blank board (all must apply). See `genoffice guide whiteboard`.',
+    },
+    {
+      name: 'title',
+      value: 'text',
+      description: 'whiteboard: the board title (default: the output file name)',
     },
     {
       name: 'spec',
@@ -136,6 +141,15 @@ export const createCommand: CommandDef = {
         detail: { via: 'genoffice --headless-export', summary: r.summary },
       }
     }
+    if (type === 'whiteboard') {
+      const r = await createWhiteboard(args, ctx, output)
+      writeOutput(output, r.text)
+      return {
+        summary: `created ${basename(output)} (${r.objects} objects)`,
+        outputPath: output,
+        detail: r.detail,
+      }
+    }
     if (type === 'docx') {
       const r = await createDocx(args, ctx)
       writeOutput(output, r.bytes)
@@ -193,6 +207,35 @@ export const createCommand: CommandDef = {
       detail,
     }
   },
+}
+
+async function createWhiteboard(
+  args: Parameters<CommandDef['run']>[0],
+  ctx: CommandContext,
+  output: string,
+): Promise<{ text: string; objects: number; detail: CommandResult['detail'] }> {
+  const { blankBoard, parseBoardOps, runBoardOps, saveBoard } =
+    await import('../formats/whiteboard')
+  const title = (flagString(args, 'title') ?? basename(output, extname(output))).slice(0, 200)
+  let board = blankBoard(title)
+  const detail: Record<string, unknown> = { title }
+  if (flagString(args, 'ops') !== undefined) {
+    const { text, source } = readOpsInput(args, ctx)
+    const ops = parseBoardOps(text, source)
+    const batch = runBoardOps(board, ops, 'atomic')
+    const first = batch.failures[0]
+    if (first) {
+      throw new CliError(
+        EXIT.usage,
+        `op ${first.index} rejected: ${first.error}. Nothing was written.`,
+        { failures: batch.failures },
+        { reason: first.reason, suggestion: 'run `genoffice guide whiteboard` for the op list' },
+      )
+    }
+    board = batch.board
+    detail.applied = batch.applied.map((a) => `${a.index}: ${a.op} ${a.ids.join(' ')}`)
+  }
+  return { text: saveBoard(board), objects: board.shapes.length, detail }
 }
 
 async function createPptx(

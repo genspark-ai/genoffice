@@ -38,7 +38,7 @@ export async function startProgressiveFullLoad(
 ): Promise<void> {
   if (lazyWorkbookRef.current !== state || state.flags.preloadComplete || inFlight.has(state))
     return
-  const mode = progressiveFullLoadMode(state.file.sheets)
+  const mode = progressiveFullLoadMode(state.file.sheets, state.file.fullCalcOnLoad === true)
   if (!mode) return
 
   // The preload chooses how to materialize each block from formulaMode. A

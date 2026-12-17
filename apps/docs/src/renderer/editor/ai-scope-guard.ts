@@ -13,16 +13,19 @@ import { PHASED_APPEND } from './streaming-tail-guard'
  * The range is the span of the selected top-level blocks. It follows every
  * change (an insertion at either edge or inside widens it, so a block the AI
  * adds next to or within the selection stays editable). Edits are refused only
- * while `enforcing` is on: the panel turns it on around each tool call, so the
- * user's own typing elsewhere is never blocked.
+ * while `enforcing` is on, and it is on only for the synchronous stretches in
+ * which a tool writes (never across a tool's await), so the user's own typing
+ * elsewhere is never blocked, also while a download or a search is pending.
  */
 export interface AiScopeGuardStorage {
   /** the scope in the current document, or null when no scoped run is set up */
   range: { from: number; to: number } | null
-  /** refuse edits outside `range` (only while an AI tool runs) */
+  /** refuse edits outside `range` (only while an AI tool is writing) */
   enforcing: boolean
   /** edits refused so far; a caller compares it around a change to tell a refused edit */
   blocked: number
+  /** edits let through while enforcing; with `blocked` it tells a refused edit from a partial one */
+  applied: number
 }
 
 declare module '@tiptap/core' {
@@ -63,7 +66,7 @@ export function aiScopeAllows(tr: Transaction, range: { from: number; to: number
 export const AiScopeGuardExtension = Extension.create<object, AiScopeGuardStorage>({
   name: 'aiScopeGuard',
   addStorage() {
-    return { range: null, enforcing: false, blocked: 0 }
+    return { range: null, enforcing: false, blocked: 0, applied: 0 }
   },
   addProseMirrorPlugins() {
     const storage = this.storage
@@ -72,7 +75,11 @@ export const AiScopeGuardExtension = Extension.create<object, AiScopeGuardStorag
         key: pluginKey,
         filterTransaction: (tr) => {
           const range = storage.range
-          if (!storage.enforcing || !range || aiScopeAllows(tr, range)) return true
+          if (!storage.enforcing || !range) return true
+          if (aiScopeAllows(tr, range)) {
+            if (tr.docChanged) storage.applied += 1
+            return true
+          }
           storage.blocked += 1
           return false
         },
@@ -116,6 +123,23 @@ export function clearAiScope(editor: Editor): void {
   if (!storage) return
   storage.range = null
   storage.enforcing = false
+}
+
+/**
+ * Run a synchronous write of an AI tool with the scope enforced. A tool that
+ * awaits before it writes wraps the write in this: the guard is off while it
+ * waits.
+ */
+export function withAiScopeEnforced<T>(editor: Editor, write: () => T): T {
+  const storage = editor.storage.aiScopeGuard
+  if (!storage?.range) return write()
+  const before = storage.enforcing
+  storage.enforcing = true
+  try {
+    return write()
+  } finally {
+    storage.enforcing = before
+  }
 }
 
 /** the scoped range now, or null when no scoped run is set up */

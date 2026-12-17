@@ -805,6 +805,8 @@ export interface PageNoteItem {
   text: string
   /** note body has no self-reference mark run: Word draws the entry without a numeral */
   noRefMark?: true
+  /** the note's first paragraph is right-to-left in the file */
+  bidi?: true
   height: number
   /** the columns the note's section lays a footnote area out in; a page takes its first note's */
   cols?: NoteColumns
@@ -829,6 +831,8 @@ export interface PageNoteItem {
       textOutline?: TextOutline
       ins?: RevisionInfo
       del?: RevisionInfo
+      vertAlign?: 'superscript' | 'subscript'
+      refMark?: true
     }>
   >
 }

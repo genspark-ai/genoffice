@@ -688,6 +688,7 @@ export const vi = {
     'Kéo để di chuyển · kéo chốt để đổi kích thước · nhấp đúp để chỉnh sửa văn bản',
   appVisualHintEdit: 'Kéo để di chuyển · kéo chốt để đổi kích thước · nhấp đúp để chỉnh sửa',
   appVisualHint: 'Kéo để di chuyển · kéo chốt để đổi kích thước',
+  appVisualHintImage: 'Kéo để di chuyển · kéo chốt để đổi kích thước · nhấp đúp để xem',
   appDeleteVisualTitle: 'Xóa hình ảnh trực quan này',
   appDrawingObject: 'Đối tượng vẽ',
   appImageLoadFailed: 'Không thể tải hình ảnh.',
@@ -1577,6 +1578,7 @@ export const vi = {
   appVisualSizeProperties: 'Kích thước và thuộc tính…',
   appVisualHyperlink: 'Siêu liên kết…',
   appVisualEmbedInCell: 'Nhúng ảnh vào ô',
+  appVisualViewImage: 'Xem hình ảnh',
   appVisualEmbedFailed: 'Không thể nhúng ảnh này vào ô.',
   appVisualDelete: 'Xóa',
   appVisualArranged: 'Đã cập nhật đối tượng — lưu bằng ⌘S.',
@@ -1606,7 +1608,7 @@ export const vi = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Chính tả',
   appSpellBtnDetail: 'Kiểm tra văn bản trang tính (F7)',
-  appSpellToggle: 'Kiểm tra chính tả',
+  appSpellToggle: 'Bật kiểm tra chính tả',
   appSpellToggleTip:
     'Bật kiểm tra chính tả (F7 và nút Review); khi tắt, hộp nhận xét không còn hiện gạch chân sóng',
   appSpellOn: 'Đã bật kiểm tra chính tả.',

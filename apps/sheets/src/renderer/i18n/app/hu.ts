@@ -717,6 +717,8 @@ export const hu = {
   appVisualHintEdit:
     'Húzással mozgatható · fogantyúkkal átméretezhető · szerkesztés dupla kattintással',
   appVisualHint: 'Húzással mozgatható · fogantyúkkal átméretezhető',
+  appVisualHintImage:
+    'Húzással mozgatható · fogantyúkkal átméretezhető · megtekintés dupla kattintással',
   appDeleteVisualTitle: 'Vizuális elem törlése',
   appDrawingObject: 'Rajzobjektum',
   appImageLoadFailed: 'Nem sikerült betölteni a képet.',
@@ -1615,6 +1617,7 @@ export const hu = {
   appVisualSizeProperties: 'Méret és tulajdonságok…',
   appVisualHyperlink: 'Hivatkozás…',
   appVisualEmbedInCell: 'Kép beágyazása a cellába',
+  appVisualViewImage: 'Kép megtekintése',
   appVisualEmbedFailed: 'Nem sikerült a képet a cellába ágyazni.',
   appVisualDelete: 'Törlés',
   appVisualArranged: 'Objektum frissítve — mentés: ⌘S.',
@@ -1642,7 +1645,7 @@ export const hu = {
   appCtxPasteVisual: 'Kép vagy alakzat beillesztése',
   appSpellTitle: 'Helyesírás',
   appSpellBtnDetail: 'A munkalap szövegének ellenőrzése (F7)',
-  appSpellToggle: 'Helyesírás-ellenőrzés',
+  appSpellToggle: 'Helyesírás bekapcsolása',
   appSpellToggleTip:
     'Bekapcsolja a helyesírás-ellenőrzést (F7 és a Véleményezés gomb); kikapcsolva a megjegyzésdobozokban nem jelennek meg a lehetséges hibákat jelző aláhúzások',
   appSpellOn: 'Helyesírás-ellenőrzés bekapcsolva.',

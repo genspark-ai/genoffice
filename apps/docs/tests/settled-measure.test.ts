@@ -4,6 +4,7 @@ import {
   SettledParagraphCache,
   measureNatural,
   noteFloatTransaction,
+  structureGeneration,
 } from '../src/renderer/editor/settled-measure'
 import type { EditorView } from '@tiptap/pm/view'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
@@ -70,6 +71,30 @@ describe('SettledParagraphCache', () => {
     expect(pass()).toEqual([2])
     expect(pass()).toEqual([2])
     expect(fn).toHaveBeenCalledTimes(3)
+  })
+
+  it('measures again the paragraphs of the blocks named, and keeps the rest', () => {
+    const cache = new SettledParagraphCache<number[]>(shiftAll)
+    const paras = [0, 1].map((i) => {
+      const el = document.createElement('p')
+      const para = { isTextblock: true } as unknown as ProseMirrorNode
+      Object.assign(el, { pmViewDesc: { node: para } })
+      return { el, para, pos: 1 + i * 10, fn: vi.fn(() => [i]) }
+    })
+    const pass = () => {
+      cache.beginPass(fakeView(paras[0].el))
+      for (const p of paras) cache.measure(fakeView(p.el), p.para, p.pos, p.fn)
+    }
+    pass()
+    pass()
+    pass()
+    expect(paras.map((p) => p.fn.mock.calls.length)).toEqual([2, 2])
+    expect(cache.forgetWithin([paras[1].el])).toEqual([paras[1].para])
+    pass()
+    expect(paras.map((p) => p.fn.mock.calls.length)).toEqual([2, 3])
+    cache.forget(paras[0].para)
+    pass()
+    expect(paras.map((p) => p.fn.mock.calls.length)).toEqual([3, 4])
   })
 
   it('keeps the last answer of a paragraph that never repeats itself', () => {
@@ -625,5 +650,43 @@ describe('DeferredMeasure', () => {
     vi.advanceTimersByTime(EDIT_MEASURE_DELAY_MS * 2)
     expect(a).toHaveBeenCalledTimes(1)
     expect(b).not.toHaveBeenCalled()
+  })
+})
+
+describe('a measurement that reads the lines as they stand', () => {
+  it('leaves the inline page gaps shown', () => {
+    const el = document.createElement('p')
+    const gap = document.createElement('span')
+    gap.className = 'page-gap page-gap-inline'
+    gap.style.display = 'inline-block'
+    el.appendChild(gap)
+    sized(el, () => ({ width: 100, height: 10 }))
+    const cache = new SettledParagraphCache<number[]>(shiftAll, undefined, false)
+    const seen: string[] = []
+    const measure = () => {
+      seen.push(gap.style.display)
+      return [0]
+    }
+    cache.measureAll(fakeView(el), [{ node: {} as ProseMirrorNode, pos: 0 }], measure)
+    cache.measure(fakeView(el), {} as ProseMirrorNode, 0, measure)
+    expect(seen).toEqual(['inline-block', 'inline-block'])
+  })
+})
+
+describe('structureGeneration', () => {
+  it('stands still while one paragraph is typed in and moves with any other edit', () => {
+    const editor = makeEditor()
+    const typed = editor.state.tr.insertText('x', 2)
+    noteFloatTransaction(typed)
+    editor.view.dispatch(typed)
+    const before = structureGeneration()
+    const more = editor.state.tr.insertText('y', 2)
+    noteFloatTransaction(more)
+    editor.view.dispatch(more)
+    expect(structureGeneration()).toBe(before)
+    const split = editor.state.tr.split(2)
+    noteFloatTransaction(split)
+    editor.view.dispatch(split)
+    expect(structureGeneration()).toBe(before + 1)
   })
 })

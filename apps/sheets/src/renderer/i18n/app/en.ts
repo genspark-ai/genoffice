@@ -673,6 +673,7 @@ export const en = {
   appVisualHintText: 'Drag to move · handles to resize · double-click to edit text',
   appVisualHintEdit: 'Drag to move · handles to resize · double-click to edit',
   appVisualHint: 'Drag to move · handles to resize',
+  appVisualHintImage: 'Drag to move · handles to resize · double-click to view',
   appDeleteVisualTitle: 'Delete this visual',
   appDrawingObject: 'Drawing object',
   appImageLoadFailed: 'Unable to load image.',
@@ -1563,6 +1564,7 @@ export const en = {
   appVisualSizeProperties: 'Size and Properties…',
   appVisualHyperlink: 'Hyperlink…',
   appVisualEmbedInCell: 'Embed Image in Cell',
+  appVisualViewImage: 'View Image',
   appVisualEmbedFailed: "Couldn't embed this picture in the cell.",
   appVisualDelete: 'Delete',
   appVisualArranged: 'Object updated — save with ⌘S.',
@@ -1592,7 +1594,7 @@ export const en = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Spelling',
   appSpellBtnDetail: 'Check sheet text (F7)',
-  appSpellToggle: 'Check Spelling',
+  appSpellToggle: 'Enable Spelling',
   appSpellToggleTip:
     'Enable the spelling check (F7 and the Review button); when off, comment boxes stop showing spelling squiggles',
   appSpellOn: 'Spelling check turned on.',

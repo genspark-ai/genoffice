@@ -530,7 +530,7 @@ export const tr = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Yazım Denetimi',
   appSpellBtnDetail: 'Sayfa metnini denetle (F7)',
-  appSpellToggle: 'Yazımı Denetle',
+  appSpellToggle: 'Yazım Denetimini Aç',
   appSpellToggleTip:
     'Yazım denetimini açar (F7 ve Gözden Geçir düğmesi); kapalıyken yorum kutuları yazım dalgalanması göstermez',
   appSpellOn: 'Yazım denetimi açıldı.',
@@ -725,6 +725,8 @@ export const tr = {
   appVisualHintEdit:
     'Taşımak için sürükleyin · boyutlandırmak için tutamaçlar · düzenlemek için çift tıklayın',
   appVisualHint: 'Taşımak için sürükleyin · boyutlandırmak için tutamaçlar',
+  appVisualHintImage:
+    'Taşımak için sürükleyin · boyutlandırmak için tutamaçlar · görüntülemek için çift tıklayın',
   appDeleteVisualTitle: 'Bu görsel öğeyi sil',
   appDrawingObject: 'Çizim nesnesi',
   appImageLoadFailed: 'Görsel yüklenemiyor.',
@@ -1618,6 +1620,7 @@ export const tr = {
   appVisualSizeProperties: 'Boyut ve Özellikler…',
   appVisualHyperlink: 'Köprü…',
   appVisualEmbedInCell: 'Görseli Hücreye Göm',
+  appVisualViewImage: 'Görüntüyü Görüntüle',
   appVisualEmbedFailed: 'Bu resim hücreye gömülemedi.',
   appVisualDelete: 'Sil',
   appVisualArranged: 'Nesne güncellendi — ⌘S ile kaydedin.',

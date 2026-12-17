@@ -7,7 +7,9 @@
 //! `escher`). Charts and conditional formats are not carried over — the
 //! converted file is a fresh workbook, not a byte-preserving edit. ODF arrives in its own reference
 //! dialect, so formulas go through `odf::translate_formula` first and any
-//! that cannot be proven correct keep only their cached result.
+//! that cannot be proven correct keep only their cached result; an `.ods`
+//! package's column widths, hand-set row heights, merges and page
+//! header/footer come from its own XML (see `ods_layout`).
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -31,6 +33,9 @@ use crate::xlsx_package::{
 struct SheetStyles {
     cells: HashMap<(u32, u32), u16>,
     rows: HashMap<u32, u16>,
+    /// plain format -> (short date, date+time) twins: a date value in a
+    /// styled cell keeps the style and gains the date format (ODS)
+    date_variants: HashMap<u16, (u16, u16)>,
 }
 
 pub struct ConvertResult {
@@ -74,8 +79,69 @@ fn unreadable_container_hint(source: &Path) -> Option<String> {
     ))
 }
 
+// BIFF8 stores Unicode strings with per-string compression flags. With
+// calamine 0.38 a Windows-1252 CODEPAGE can override those flags and turn
+// UTF-16LE into mojibake. Keep legacy code pages for pre-BIFF8 workbooks.
+fn biff8_1252(mut data: &[u8]) -> bool {
+    if !data.starts_with(&[0x09, 0x08, 0x10, 0, 0, 6, 5, 0]) {
+        return false;
+    }
+    while let [a, b, lo, hi, rest @ ..] = data {
+        let len = u16::from_le_bytes([*lo, *hi]) as usize;
+        let Some((payload, next)) = rest.split_at_checked(len) else {
+            return false;
+        };
+        match u16::from_le_bytes([*a, *b]) {
+            0x0042 => return payload == 1252u16.to_le_bytes(),
+            0x000a | 0x002f => return false, // EOF or FILEPASS
+            _ => data = next,
+        }
+    }
+    false
+}
+
+fn needs_unicode_override(source: &Path) -> Option<bool> {
+    let mut prefix = [0; 512];
+    if let Ok(mut ole) = cfb::CompoundFile::open(File::open(source).ok()?) {
+        let mut stream = ole.open_stream("/Workbook").ok()?;
+        stream.read_exact(&mut prefix).ok()?;
+    } else {
+        // Some Java Excel API files have an out-of-order CFB directory.
+        // Only probe the first sector for this known layout. Calamine
+        // still reads and validates the actual workbook stream.
+        let mut file = File::open(source).ok()?;
+        file.read_exact(&mut prefix).ok()?;
+        if !prefix.starts_with(&[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])
+            || prefix[30..32] != [9, 0]
+        {
+            return None;
+        }
+        file.read_exact(&mut prefix).ok()?;
+        if !prefix[40..].starts_with(b"Java Excel API") {
+            return None;
+        }
+    }
+    Some(biff8_1252(&prefix))
+}
+
+fn open_import(source: &Path) -> Result<Sheets<std::io::BufReader<File>>, calamine::Error> {
+    if source
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("xls"))
+        && needs_unicode_override(source) == Some(true)
+    {
+        let mut options = calamine::XlsOptions::default();
+        options.force_codepage = Some(1200);
+        let reader = std::io::BufReader::new(File::open(source)?);
+        return Ok(Sheets::Xls(calamine::Xls::new_with_options(
+            reader, options,
+        )?));
+    }
+    open_workbook_auto(source)
+}
+
 pub fn convert_to_xlsx(source: &Path, target: &Path) -> Result<ConvertResult, SidecarError> {
-    let mut workbook = match open_workbook_auto(source) {
+    let mut workbook = match open_import(source) {
         Ok(workbook) => workbook,
         Err(error) => {
             // Excel opens an XML spreadsheet saved under a legacy name by
@@ -101,6 +167,11 @@ pub fn convert_to_xlsx(source: &Path, target: &Path) -> Result<ConvertResult, Si
     // The binary layer only exists for real .xls containers; ODF and XML
     // spreadsheets convert without it.
     let binary = xls_biff::read_xls_binary(source);
+    // ODF keeps its layout beside the cells calamine reads
+    let ods = match &workbook {
+        Sheets::Ods(_) => crate::ods_layout::read_ods_layout(source),
+        _ => None,
+    };
 
     let mut sheet_xmls: Vec<String> = Vec::new();
     let mut cells = 0usize;
@@ -130,13 +201,23 @@ pub fn convert_to_xlsx(source: &Path, target: &Path) -> Result<ConvertResult, Si
         }
         let sheet_binary = binary.as_ref().and_then(|b| b.sheets.get(index));
         let styles = binary.as_ref().map(|b| &b.styles);
+        let ods_sheet = ods.as_ref().and_then(|layout| layout.sheets.get(index));
         let columns = match (sheet_binary, styles) {
             (Some(sheet), Some(styles)) => cols_xml(sheet, styles),
-            _ => String::new(),
+            _ => ods_sheet
+                .map(|layout| layout.cols_xml.clone())
+                .unwrap_or_default(),
         };
         let sheet_styles = match (sheet_binary, styles) {
             (Some(sheet), Some(styles)) => sheet_styles(sheet, styles),
-            _ => SheetStyles::default(),
+            _ => match (ods_sheet, &ods) {
+                (Some(sheet), Some(workbook)) => SheetStyles {
+                    cells: sheet.cell_styles.clone(),
+                    rows: HashMap::new(),
+                    date_variants: workbook.date_variants.clone(),
+                },
+                _ => SheetStyles::default(),
+            },
         };
         let heights = match sheet_binary {
             Some(sheet) => sheet
@@ -144,13 +225,17 @@ pub fn convert_to_xlsx(source: &Path, target: &Path) -> Result<ConvertResult, Si
                 .iter()
                 .map(|(row, twips, custom)| (*row, (*twips, *custom)))
                 .collect(),
-            None => HashMap::new(),
+            None => ods_sheet
+                .map(|layout| layout.row_heights.clone())
+                .unwrap_or_default(),
         };
         let mut tail = match &mut workbook {
             Sheets::Xls(reader) => {
                 merges_xml(&reader.merge_cells_by_sheet_name(name).unwrap_or_default())
             }
-            _ => String::new(),
+            _ => ods_sheet
+                .map(|layout| format!("{}{}", layout.merges_xml, layout.header_footer_xml))
+                .unwrap_or_default(),
         };
         if sheet_binary.is_some_and(|sheet| sheet.drawing.is_some()) {
             // the drawing part is written beside this sheet, always rId1 there
@@ -187,8 +272,9 @@ pub fn convert_to_xlsx(source: &Path, target: &Path) -> Result<ConvertResult, Si
             state: None,
         })
         .collect();
-    let styles_xml = match &binary {
-        Some(binary) if !binary.styles.is_empty() => binary.styles.styles_xml(),
+    let styles_xml = match (&binary, &ods) {
+        (Some(binary), _) if !binary.styles.is_empty() => binary.styles.styles_xml(),
+        (_, Some(ods)) => ods.styles_xml.clone(),
         _ => STYLES_XML.to_string(),
     };
     write_package(target, &sheets, "", &sheet_xmls, &art, &styles_xml)?;
@@ -439,7 +525,7 @@ fn worksheet_xml(
     for (row, column, value) in range.used_cells() {
         let absolute = (start_row + row as u32, start_col + column as u32);
         let formula = formulas.get(&absolute).map(String::as_str);
-        let style = styles.cells.get(&absolute).copied();
+        let style = date_twin(value, styles.cells.get(&absolute).copied(), styles);
         if let Some(cell) = cell_xml(absolute, value, formula, style) {
             cells += 1;
             rows.entry(absolute.0).or_default().push((absolute.1, cell));
@@ -576,6 +662,25 @@ fn cell_xml(
     Some(cell)
 }
 
+/// The format a cell writes with: a date in a styled ODS cell takes the
+/// style's date twin (short date for a whole day, date+time otherwise).
+fn date_twin(value: &Data, style: Option<u16>, styles: &SheetStyles) -> Option<u16> {
+    let style = style?;
+    let Some((date, datetime)) = styles.date_variants.get(&style) else {
+        return Some(style);
+    };
+    let serial = match value {
+        Data::DateTime(datetime) => Some(datetime.as_f64()),
+        Data::DateTimeIso(text) => iso_serial(text),
+        _ => None,
+    };
+    Some(match serial {
+        Some(serial) if serial.fract() == 0.0 => *date,
+        Some(_) => *datetime,
+        None => style,
+    })
+}
+
 /// A date cell keeps the file's own number format when it has one; otherwise
 /// whole serials take the short-date format, timed ones the date+time one
 /// (xf 1 / xf 2 of STYLES_XML).
@@ -613,6 +718,40 @@ mod tests {
         let mut content = Vec::new();
         entry.read_to_end(&mut content).unwrap();
         content
+    }
+
+    #[test]
+    fn unicode_override_requires_complete_biff8_globals_and_1252() {
+        let fixture = include_bytes!("../tests/fixtures/biff8-1252.xls");
+        let mut prefix = fixture[512..1024].to_vec();
+        assert!(biff8_1252(&prefix));
+        let cp = prefix
+            .windows(6)
+            .position(|w| w == [0x42, 0, 2, 0, 0xe4, 4])
+            .unwrap();
+        assert!(!biff8_1252(&prefix[..cp + 5]));
+        prefix[cp + 4] = 0xb0; // Unicode (1200).
+        assert!(!biff8_1252(&prefix));
+        prefix[cp + 4] = 0xe4;
+        prefix[5] = 5; // BIFF5.
+        assert!(!biff8_1252(&prefix));
+    }
+
+    #[test]
+    fn biff8_unicode_despite_1252_codepage() {
+        // Synthetic xlwt sheet with CODEPAGE changed from 1200 to 1252.
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("converted.xlsx");
+        let fixture = Path::new("tests/fixtures/biff8-1252.xls");
+        let original = std::fs::read(fixture).unwrap();
+        convert_to_xlsx(fixture, &target).unwrap();
+        assert_eq!(std::fs::read(fixture).unwrap(), original);
+        let mut book = open_workbook_auto(&target).unwrap();
+        assert_eq!(book.sheet_names(), ["测试Sheet"]);
+        let cells = book.worksheet_range("测试Sheet").unwrap();
+        assert_eq!(cells[(0, 0)], Data::String("中文测试".into()));
+        assert_eq!(cells[(0, 1)], Data::String("Café".into()));
+        assert_eq!(cells[(0, 2)], Data::Float(123.45));
     }
 
     #[test]

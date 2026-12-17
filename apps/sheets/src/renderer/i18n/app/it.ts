@@ -734,6 +734,8 @@ export const it = {
   appVisualHintEdit:
     'Trascina per spostare · maniglie per ridimensionare · doppio clic per modificare',
   appVisualHint: 'Trascina per spostare · maniglie per ridimensionare',
+  appVisualHintImage:
+    'Trascina per spostare · maniglie per ridimensionare · doppio clic per visualizzare',
   appDeleteVisualTitle: 'Elimina questo oggetto',
   appDrawingObject: 'Oggetto di disegno',
   appImageLoadFailed: "Impossibile caricare l'immagine.",
@@ -1632,6 +1634,7 @@ export const it = {
   appVisualSizeProperties: 'Dimensioni e proprietà…',
   appVisualHyperlink: 'Collegamento ipertestuale…',
   appVisualEmbedInCell: "Incorpora l'immagine nella cella",
+  appVisualViewImage: 'Visualizza immagine',
   appVisualEmbedFailed: 'Impossibile incorporare questa immagine nella cella.',
   appVisualDelete: 'Elimina',
   appVisualArranged: 'Oggetto aggiornato — salva con ⌘S.',
@@ -1661,7 +1664,7 @@ export const it = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Ortografia',
   appSpellBtnDetail: 'Controlla il testo del foglio (F7)',
-  appSpellToggle: 'Controllo ortografia',
+  appSpellToggle: 'Attiva ortografia',
   appSpellToggleTip:
     'Attiva il controllo ortografico (F7 e il pulsante Revisione); disattivato, le caselle dei commenti non mostrano più le sottolineature',
   appSpellOn: 'Controllo ortografico attivato.',

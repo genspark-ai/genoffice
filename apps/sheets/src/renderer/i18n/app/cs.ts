@@ -695,6 +695,7 @@ export const cs = {
   appVisualHintText: 'Tažením přesunete · úchyty změníte velikost · poklepáním upravíte text',
   appVisualHintEdit: 'Tažením přesunete · úchyty změníte velikost · poklepáním upravíte',
   appVisualHint: 'Tažením přesunete · úchyty změníte velikost',
+  appVisualHintImage: 'Tažením přesunete · úchyty změníte velikost · poklepáním zobrazíte',
   appDeleteVisualTitle: 'Odstranit tento vizuální prvek',
   appDrawingObject: 'Kreslený objekt',
   appImageLoadFailed: 'Obrázek nelze načíst.',
@@ -1587,6 +1588,7 @@ export const cs = {
   appVisualSizeProperties: 'Velikost a vlastnosti…',
   appVisualHyperlink: 'Hypertextový odkaz…',
   appVisualEmbedInCell: 'Vložit obrázek do buňky',
+  appVisualViewImage: 'Zobrazit obrázek',
   appVisualEmbedFailed: 'Tento obrázek se nepodařilo vložit do buňky.',
   appVisualDelete: 'Odstranit',
   appVisualArranged: 'Objekt aktualizován — uložte pomocí ⌘S.',
@@ -1616,7 +1618,7 @@ export const cs = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Pravopis',
   appSpellBtnDetail: 'Zkontrolovat text listu (F7)',
-  appSpellToggle: 'Kontrola pravopisu',
+  appSpellToggle: 'Zapnout pravopis',
   appSpellToggleTip:
     'Zapne kontrolu pravopisu (F7 a tlačítko Revize); po vypnutí pole komentářů nezobrazují vlnkové podtržení',
   appSpellOn: 'Kontrola pravopisu zapnuta.',

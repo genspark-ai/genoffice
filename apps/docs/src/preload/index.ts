@@ -244,6 +244,8 @@ const api: DesktopApi = {
   ) => ipcRenderer.invoke('docs:export-markdown', defaultName, markdown, images, outPath),
   printPdfBuffer: (pageWidthTwips: number, pageHeightTwips: number, scale?: number) =>
     ipcRenderer.invoke('docs:print-pdf-buffer', pageWidthTwips, pageHeightTwips, scale),
+  collectPrintGarbage: () => ipcRenderer.invoke('docs:collect-print-garbage'),
+  captureWindow: () => ipcRenderer.invoke('docs:capture-window'),
   saveMergedPdf: (
     defaultName: string,
     base64Parts: string[],
@@ -305,7 +307,8 @@ const api: DesktopApi = {
   kbRead: (path: string, offset: number) => ipcRenderer.invoke('kb:read', { path, offset }),
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
   openNewTab: (openPath?: string | null) => ipcRenderer.invoke('win:new', openPath ?? null),
-  openSourcePath: (path: string) => ipcRenderer.invoke('home:open-path', path),
+  openSourcePath: (path: string, opts?: { page?: number }) =>
+    ipcRenderer.invoke('home:open-path', path, opts),
   listDocsTabs: () => ipcRenderer.invoke('win:list'),
   arrangeAllWindows: () => ipcRenderer.invoke('win:arrange-all'),
   gatherWindows: () => ipcRenderer.invoke('win:gather'),

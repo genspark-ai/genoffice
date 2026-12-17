@@ -738,6 +738,7 @@ export const it = {
   ribbonLandscape: 'Orizzontale',
   ribbonPaperSize: 'Dimensioni',
   ribbonMorePaperSizes: 'Altre dimensioni foglio…',
+  ribbonMoreTabs: 'Altre schede',
   ribbonPaperSizeDialogTitle: 'Dimensioni foglio',
   ribbonPaperWidth: 'Larghezza',
   ribbonPaperHeight: 'Altezza',

@@ -19,7 +19,18 @@ describe('whiteboard assistant', () => {
   it('includes only explicitly scoped board text in the request', () => {
     const selection = new Set(['selected'])
     const selected = buildBoardPrompt(board, selection, 'selection', 'Summarize', [])
-    expect(JSON.parse(selected).board.objects).toEqual([{ type: 'note', text: 'Shipping ideas' }])
+    expect(JSON.parse(selected).board.objects).toEqual([
+      {
+        id: 'o1',
+        type: 'note',
+        x: 10,
+        y: 10,
+        width: 160,
+        height: 120,
+        color: '#ffffff',
+        text: 'Shipping ideas',
+      },
+    ])
     expect(buildBoardPrompt(board, selection, 'board', 'Summarize', [])).toContain('Private notes')
     expect(
       JSON.parse(buildBoardPrompt(board, selection, 'none', 'Summarize', [])),
@@ -46,7 +57,7 @@ describe('whiteboard assistant', () => {
     const reply = parseBoardReply(
       JSON.stringify({
         answer: 'Two ideas',
-        groups: [{ title: 'Ideas', notes: ['Start small', '好主意'.repeat(90)] }],
+        groups: [{ title: 'Ideas', notes: ['Start small', '\u597d\u4e3b\u610f'.repeat(90)] }],
       }),
     )
     let id = 0
@@ -57,5 +68,43 @@ describe('whiteboard assistant', () => {
       boardSchema.parse({ ...board, shapes: [...board.shapes, ...shapes] }).shapes,
     ).toHaveLength(5)
     expect(board.shapes).toHaveLength(2)
+  })
+
+  it('drops a connector end that points at an object cut from an oversized request', () => {
+    const filler = Array.from({ length: 60 }, (_, index) => ({
+      ...note,
+      id: `filler${index}`,
+      text: '\u0001'.repeat(1000),
+    }))
+    const big = {
+      ...blankBoard('Big'),
+      shapes: [
+        { ...note, id: 'first', text: 'First' },
+        {
+          id: 'link',
+          type: 'arrow' as const,
+          x: 0,
+          y: 0,
+          width: 1,
+          height: 1,
+          color: '#253247',
+          points: [
+            { x: 0, y: 0 },
+            { x: 1, y: 1 },
+          ],
+          from: 'first',
+          to: 'last',
+        },
+        ...filler,
+        { ...note, id: 'last', text: 'Last' },
+      ],
+    } as Board
+    const objects = JSON.parse(buildBoardPrompt(big, new Set(), 'board', 'Tidy', [])).board
+      .objects as { id: string; from?: string; to?: string }[]
+    const sent = new Set(objects.map((object) => object.id))
+    expect(objects.length).toBeLessThan(big.shapes.length)
+    const arrow = objects.find((object) => object.from)!
+    expect(sent.has(arrow.from!)).toBe(true)
+    expect(arrow.to).toBeUndefined()
   })
 })

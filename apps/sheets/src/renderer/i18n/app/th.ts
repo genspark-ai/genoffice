@@ -661,6 +661,7 @@ export const th = {
   appVisualHintText: 'ลากเพื่อย้าย · จุดจับเพื่อปรับขนาด · ดับเบิลคลิกเพื่อแก้ไขข้อความ',
   appVisualHintEdit: 'ลากเพื่อย้าย · จุดจับเพื่อปรับขนาด · ดับเบิลคลิกเพื่อแก้ไข',
   appVisualHint: 'ลากเพื่อย้าย · จุดจับเพื่อปรับขนาด',
+  appVisualHintImage: 'ลากเพื่อย้าย · จุดจับเพื่อปรับขนาด · ดับเบิลคลิกเพื่อดู',
   appDeleteVisualTitle: 'ลบวัตถุนี้',
   appDrawingObject: 'วัตถุรูปวาด',
   appImageLoadFailed: 'โหลดรูปภาพไม่ได้',
@@ -1546,6 +1547,7 @@ export const th = {
   appVisualSizeProperties: 'ขนาดและคุณสมบัติ…',
   appVisualHyperlink: 'ไฮเปอร์ลิงก์…',
   appVisualEmbedInCell: 'ฝังรูปภาพในเซลล์',
+  appVisualViewImage: 'ดูรูปภาพ',
   appVisualEmbedFailed: 'ไม่สามารถฝังรูปภาพนี้ในเซลล์ได้',
   appVisualDelete: 'ลบ',
   appVisualArranged: 'อัปเดตวัตถุแล้ว — บันทึกด้วย ⌘S',
@@ -1575,7 +1577,7 @@ export const th = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'ตรวจการสะกดคำ',
   appSpellBtnDetail: 'ตรวจข้อความในชีต (F7)',
-  appSpellToggle: 'ตรวจการสะกด',
+  appSpellToggle: 'เปิดการตรวจการสะกด',
   appSpellToggleTip:
     'เปิดการตรวจการสะกดคำ (F7 และปุ่มในแท็บ Review) เมื่อปิด กล่องความคิดเห็นจะไม่แสดงเส้นใต้คลื่นอีกต่อไป',
   appSpellOn: 'เปิดการตรวจการสะกดคำแล้ว',

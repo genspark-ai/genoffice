@@ -7,6 +7,7 @@ import {
   hasGdiDigitCalibration,
   hashFill,
   overflowHashes,
+  unhashedEditorText,
 } from '../src/renderer/numfmt-fix'
 
 const measure = (text: string): number => text.length * 8
@@ -195,5 +196,22 @@ describe('formatForMeasure', () => {
     expect(formatForMeasure('#,##0,\\ ', 105303159)).toBe('105,303\u00a0')
     expect(formatForMeasure('General', 105303159)).toBe('105303159')
     expect(formatForMeasure(undefined, 12.5)).toBe('12.5')
+  })
+})
+
+describe('unhashedEditorText', () => {
+  it('re-formats a hashed numeric cell at full width for the editor', () => {
+    expect(unhashedEditorText('#######', 46366, 'dd/mm/yyyy')).toBe('10/12/2026')
+    expect(unhashedEditorText('####', 46366, 'mm/dd/yyyy')).toBe('12/10/2026')
+    expect(unhashedEditorText('##', 46366.5, 'dd/mm/yyyy hh:mm')).toBe('10/12/2026\u00A012:00')
+    expect(unhashedEditorText('###', 46366, undefined)).toBe('46366')
+  })
+
+  it('keeps literal hash text and unhashed displays', () => {
+    // a STRING cell showing ### is the user's own text, not an overflow
+    expect(unhashedEditorText('###', '###', undefined)).toBeNull()
+    expect(unhashedEditorText('10/12/2026', 46366, 'dd/mm/yyyy')).toBeNull()
+    expect(unhashedEditorText('#N/A', 46366, 'dd/mm/yyyy')).toBeNull()
+    expect(unhashedEditorText(46366, 46366, 'dd/mm/yyyy')).toBeNull()
   })
 })

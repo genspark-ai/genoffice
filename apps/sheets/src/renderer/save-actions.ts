@@ -9,6 +9,8 @@ import type { WorkbookFile, WorkbookFilterState, WorkbookSaveRequest } from '../
 import {
   carryLateJournalCells,
   isSheetRemoved,
+  captureJournalFlush,
+  commitJournalFlush,
   journalSize,
   snapshotJournalCells,
   type JournalCellSnapshot,
@@ -26,6 +28,7 @@ import {
   toSaveVisualAdds,
   toSaveVisualEdits,
   toSaveCellImageAdds,
+  toSaveCellImageRemovals,
 } from './edit-journal'
 import {
   activeCsvSheet,
@@ -81,6 +84,8 @@ export interface SaveContext {
    * claiming nothing is hidden.
    */
   redactionStates?: () => readonly SheetRedactionState[] | null
+  /** The marks differ from the ones the file was opened with. */
+  redactionsPending?: () => boolean
   /**
    * Slicer panels to persist as OOXML parts on this save, null when the
    * session changed nothing slicer-related (any file parts stay
@@ -245,6 +250,23 @@ function locateKey(key: string): { address: string; row: number; column: number 
   const column = Number(columnText)
   if (!Number.isInteger(row) || !Number.isInteger(column) || row < 0 || column < 0) return null
   return { address: formatAddress(row, column), row, column }
+}
+
+const EXCEL_MAX_ROW_HEIGHT_PT = 409.5
+
+/// The height an auto-mode row shows, in points; undefined when the row is
+/// fixed or at the sheet default (the grid never fits a row below it).
+function fittedRowHeightPt(
+  runtime: UniverRuntime | null,
+  sheetId: string,
+  row: number,
+): number | undefined {
+  const sheet = runtime?.univerAPI.getActiveWorkbook()?.getSheetBySheetId(sheetId)?.getSheet()
+  const data = sheet?.getRowManager().getRow(row)
+  if (!sheet || !data || data.ia === 0) return undefined
+  const pixels = typeof data.ah === 'number' && data.ah > 0 ? data.ah : data.h
+  if (typeof pixels !== 'number' || pixels <= sheet.getConfig().defaultRowHeight) return undefined
+  return Math.min(Math.round(pixels * 0.75 * 100) / 100, EXCEL_MAX_ROW_HEIGHT_PT)
 }
 
 /**
@@ -436,6 +458,12 @@ export async function handleSave(
   quiet = false,
   explicitTarget?: { path: string; overwrite: boolean },
   defaultName?: string,
+  /// 'keep' (the periodic AutoSave): write the file but leave the open
+  /// workbook as it is where the save allows it, so the grid is not rebuilt
+  /// under the reader. 'reopen': the caller reads the session next, so edits
+  /// such an AutoSave left in the journal are written again and the session
+  /// reopened over them.
+  session?: 'keep' | 'reopen',
 ): Promise<SaveOutcome> {
   const state = ctx.lazyWorkbookRef.current
   // Captured at save start (the Ctrl+S moment): the post-save session swap
@@ -475,12 +503,17 @@ export async function handleSave(
   }
   const edits = toSaveEdits(state.editJournal)
   const cellsAtSave = snapshotJournalCells(state.editJournal)
+  const flushAtSave = captureJournalFlush(state.editJournal)
+  const unsavedInJournal = journalSize(state.editJournal)
   const bulkConstantFills = toSaveBulkConstantFills(state.editJournal)
-  const structuralOps = toSaveStructuralOps(state.editJournal)
+  const structuralOps = toSaveStructuralOps(state.editJournal, (sheetId, row) =>
+    fittedRowHeightPt(ctx.univerRef.current, sheetId, row),
+  )
   const chartEdits = toSaveChartEdits(state.editJournal)
   const visualEdits = toSaveVisualEdits(state.editJournal)
   const visualAdditions = toSaveVisualAdds(state.editJournal)
   const cellImageAdditions = toSaveCellImageAdds(state.editJournal)
+  const cellImageRemovals = toSaveCellImageRemovals(state.editJournal)
   const tableAdditions = toSaveTableAdds(state.editJournal)
   const tableEdits = toSaveTableEdits(state.editJournal)
   const pivotAdditions = toSavePivotAdds(state.editJournal)
@@ -571,6 +604,8 @@ export async function handleSave(
       sheetName: state.sheetName,
       marks: state.marks.map((mark) => ({ ...mark })),
     })) ?? null
+  // read with the marks above: by the time the save decides, they may differ
+  const redactionsUnchanged = ctx.redactionsPending?.() === false
   // Slicer panels only ride the save when the session changed something
   // slicer-related (create/edit/delete); null keeps every file part raw.
   const slicerState = ctx.slicerState?.() ?? null
@@ -637,6 +672,7 @@ export async function handleSave(
     protectedRangeStates.length +
     visualAdditions.length +
     cellImageAdditions.length +
+    cellImageRemovals.length +
     visualEdits.length +
     tableAdditions.length +
     tableEdits.length +
@@ -663,7 +699,11 @@ export async function handleSave(
   // An unsaved new workbook's Save is its first Save As, journal or not: a
   // quiet AutoSave may already have moved the work into the backing file.
   const firstSaveAs = mode === 'save' && state.file.unsavedNew === true && !quiet
-  if (total === 0 && mode !== 'save-as' && !restoreWriteBack && !firstSaveAs) {
+  const outsideJournalCells = total - edits.length - bulkConstantFills.length
+  // An AutoSave that kept the session left its edits in the journal; with
+  // nothing changed since, the file already has them.
+  const unsaved = unsavedInJournal === 0 && session !== 'reopen' ? outsideJournalCells : total
+  if (unsaved === 0 && mode !== 'save-as' && !restoreWriteBack && !firstSaveAs) {
     // A quiet save is background work (autosave, the links panel's pre-Update
     // save): nothing to write is a no-op there, not a status message.
     if (mode !== 'recovery' && !quiet) ctx.setMessage(t('appNoEditsToSave'))
@@ -762,6 +802,7 @@ export async function handleSave(
     visualEdits,
     visualAdditions,
     cellImageAdditions,
+    cellImageRemovals,
     tableAdditions,
     tableEdits,
     pivotAdditions,
@@ -799,6 +840,18 @@ export async function handleSave(
     })
     return { ok: written.ok === true }
   }
+  // Only cell edits and fills: everything else either needs the reopened
+  // session (two-phase saves, sheets created this session) or is handed to
+  // the save once and would be lost to the next one replaying the journal.
+  const keepsSession =
+    session === 'keep' &&
+    mode === 'save' &&
+    quiet &&
+    flushAtSave !== null &&
+    // marks the file already carries ride every save unchanged
+    outsideJournalCells === (redactionsUnchanged ? (redactionStates?.length ?? 0) : 0) &&
+    csvContent === undefined &&
+    !restoreWriteBack
   try {
     ctx.setMessage(t('appSavingEdits', { count: total }))
     const result = await window.desktopApi.saveWorkbookEdits({
@@ -806,6 +859,7 @@ export async function handleSave(
       mode,
       ...(restoreWriteBack ? { restoreWriteBack: true } : {}),
       ...(quiet ? { quiet: true } : {}),
+      ...(keepsSession ? { keepSession: true } : {}),
       ...(csvContent === undefined ? {} : { csvContent }),
       // a name the reader (or the model, via the ribbon) chose for the dialog
       ...(defaultName === undefined ? {} : { defaultName }),
@@ -821,6 +875,7 @@ export async function handleSave(
       visualEdits,
       visualAdditions,
       cellImageAdditions,
+      cellImageRemovals,
       tableAdditions: splitSave && heldTables.length > 0 ? [] : tableAdditions,
       tableEdits: phaseOneTableEdits,
       pivotAdditions: splitSave && heldPivots.length > 0 ? [] : pivotAdditions,
@@ -865,6 +920,12 @@ export async function handleSave(
       }
       ctx.setMessage(t('appSaveCanceled'))
       return { ok: false }
+    }
+    if ('sessionKept' in result) {
+      if (flushAtSave !== null) commitJournalFlush(state.editJournal, flushAtSave)
+      ctx.setPendingEdits?.(journalSize(state.editJournal))
+      ctx.setMessage(t('appSaved'))
+      return { ok: true }
     }
     if (!splitSave) {
       // Cross-save undo: carry the Univer undo stack over the session swap.
@@ -942,6 +1003,7 @@ export async function handleSave(
         ctx.setMessage(t('appSaveSecondCanceled'))
         return { ok: false }
       }
+      if ('sessionKept' in second) return { ok: false }
       ctx.stashViewRestore(viewAtSave)
       if (!(await reopenCarryingLateEdits(ctx, state, cellsAtSave, second.file))) {
         return { ok: false }

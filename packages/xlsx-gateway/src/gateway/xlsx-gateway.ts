@@ -36,7 +36,7 @@ import {
 } from './xlsx-external-links'
 import { applyChartEdit } from './xlsx-chart'
 import { applyVisualEdits } from './xlsx-drawing-edit'
-import { applyCellImageAdditions } from './xlsx-cell-image-add'
+import { applyCellImageAdditions, applyCellImageRemovals } from './xlsx-cell-image-add'
 import {
   applyVisualAdditions,
   type ChartAdd,
@@ -897,6 +897,14 @@ export interface SheetCellImageAddition {
   readonly base64: string
 }
 
+/// A cell whose picture was cleared this session, in post-operation
+/// coordinates.
+export interface SheetCellImageRemoval {
+  readonly sheetName: string
+  readonly row: number
+  readonly column: number
+}
+
 export interface SheetTableAddition {
   readonly sheetName: string
   readonly area: TableArea
@@ -1116,6 +1124,7 @@ export async function planCellEditsToXlsx(
   // Truly last (same positional hazard): a nullable object after two array
   // defaults would silently swallow an older caller's array.
   slicerState: SheetSlicerState | null = null,
+  cellImageRemovals: readonly SheetCellImageRemoval[] = [],
 ): Promise<MutationPlan> {
   // A pending pivot pins final coordinates for its source and output; shifts
   // on either sheet, and sheet renames (worksheetSource@sheet), would desync
@@ -1204,6 +1213,7 @@ export async function planCellEditsToXlsx(
       tabColorStates,
       tableEdits,
       cellImageAdditions,
+      cellImageRemovals,
     ]
     assertAddedSheetsKeepRenamedNames(
       sheetPlan,
@@ -1692,6 +1702,21 @@ export async function planCellEditsToXlsx(
       })
     }
     await applyVisualAdditions(pkg, resolved, touchedEntries)
+  }
+
+  // Before the additions: a new picture on a cleared cell keeps its own link.
+  if (cellImageRemovals.length > 0) {
+    const resolved: { worksheetPath: string; row: number; column: number }[] = []
+    for (const removal of cellImageRemovals) {
+      resolved.push({
+        worksheetPath:
+          additionPaths.get(removal.sheetName) ??
+          (await resolveWorksheetPath(pkg, removal.sheetName)),
+        row: removal.row,
+        column: removal.column,
+      })
+    }
+    await applyCellImageRemovals(pkg, resolved, touchedEntries)
   }
 
   // Pictures placed in cells write Excel's rich-value parts and a vm-marked
@@ -2845,8 +2870,10 @@ function patchFormulaCachedValue(
   if (!/<f[\s/>]/.test(body)) return worksheetXml
   const attrs = `${existing[1] ?? ''}${existing[2] ?? ''}`
   // Formula results carry t="str" for text, t="e" for an engine-typed error,
-  // no t (numeric default) otherwise; booleans use t="b" with 1/0. A null
-  // result drops the cached value entirely.
+  // no t (numeric default) otherwise; booleans use t="b" with 1/0. The empty
+  // string is text too, cached as Excel writes it (t="str" with an empty <v>),
+  // so a reader tells it from a formula never computed. A null result drops the
+  // cached value entirely.
   const numeric = typeof value === 'number' && Number.isFinite(value)
   // Collapse the leftover whitespace too: group1's space before r= survives
   // the strip, and re-splicing it per rewrite grew one blank per rewrite.
@@ -2865,7 +2892,7 @@ function patchFormulaCachedValue(
   } else if (typeof value === 'object' && value !== null) {
     typeAttr = ' t="e"'
     valueXml = `<v>${escapeCellText(value.error)}</v>`
-  } else if (value !== null && value !== undefined && value !== '') {
+  } else if (value !== null && value !== undefined) {
     typeAttr = ' t="str"'
     valueXml = `<v>${escapeCellText(String(value))}</v>`
   }

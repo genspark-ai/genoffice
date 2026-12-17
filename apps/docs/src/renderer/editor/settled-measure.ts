@@ -84,7 +84,12 @@ export function noteFloatTransaction(tr: Transaction): void {
   }
 }
 
-/** both shrink plugins report every transaction */
+/** changes with every transaction that may have re-wrapped a paragraph it did not replace */
+export function structureGeneration(): number {
+  return structureGen
+}
+
+/** every plugin measuring through the cache reports every transaction */
 const noted = new WeakSet<Transaction>()
 /** counts the transactions that may have changed a paragraph other than the ones they replaced */
 let structureGen = 0
@@ -266,10 +271,13 @@ export class SettledParagraphCache<T> {
    * @param stableNow a result that changes nothing about the paragraph's
    *   own decorations (nothing to shrink) cannot alter its layout, so it is
    *   settled after a single pass
+   * @param natural measure with the paginator's inline page gaps hidden; a
+   *   measurement that reads positions on the lines as they stand passes false
    */
   constructor(
     private shift: (result: T, delta: number) => T,
     private stableNow: (result: T) => boolean = () => false,
+    private natural = true,
   ) {}
 
   clear(): void {
@@ -277,6 +285,27 @@ export class SettledParagraphCache<T> {
     this.measuredAt = -1
     this.heightAtPass = -1
     this.blockHeights = null
+  }
+
+  forget(node: ProseMirrorNode): void {
+    this.results.delete(node)
+  }
+
+  /** the paragraphs in these top-level blocks wrap at another width: measured again, the rest keep their results */
+  forgetWithin(blocks: readonly HTMLElement[]): ProseMirrorNode[] {
+    const nodes: ProseMirrorNode[] = []
+    for (const el of blocks) {
+      const node = (el as { pmViewDesc?: { node?: ProseMirrorNode } }).pmViewDesc?.node
+      if (!node) continue
+      if (node.isTextblock) nodes.push(node)
+      else
+        node.descendants((n) => {
+          if (n.isTextblock) nodes.push(n)
+          return !n.isTextblock
+        })
+    }
+    for (const node of nodes) this.results.delete(node)
+    return nodes
   }
 
   /** once per pass: vertical bands beside which text wraps; drops paragraphs the previous pass never visited */
@@ -334,7 +363,11 @@ export class SettledParagraphCache<T> {
   ): T | null {
     const el = dom ?? view.nodeDOM(pos)
     if (!(el instanceof HTMLElement)) return null
-    return measureNatural(el, () => this.measureEl(node, pos, el, measureParagraph))
+    return this.asWrapped(el, () => this.measureEl(node, pos, el, measureParagraph))
+  }
+
+  private asWrapped<R>(el: HTMLElement, fn: () => R): R {
+    return this.natural ? measureNatural(el, fn) : fn()
   }
 
   /**
@@ -385,9 +418,11 @@ export class SettledParagraphCache<T> {
         (e) => measureParagraph(paras[i], e),
         keyOnTop,
       )
-    const gaps = els.flatMap((el) =>
-      el ? Array.from(el.querySelectorAll<HTMLElement>('.page-gap-inline')) : [],
-    )
+    const gaps = this.natural
+      ? els.flatMap((el) =>
+          el ? Array.from(el.querySelectorAll<HTMLElement>('.page-gap-inline')) : [],
+        )
+      : []
     if (gaps.length === 0) {
       els.forEach((el, i) => {
         if (el) out[i] = measureAt(i, el, true)
@@ -472,7 +507,7 @@ export class SettledParagraphCache<T> {
     })
     open.forEach((i, k) => {
       const el = els[k]!
-      out[i] = measureNatural(el, () =>
+      out[i] = this.asWrapped(el, () =>
         this.measureEl(paras[i].node, paras[i].pos, el, (e) => measureParagraph(paras[i], e)),
       )
     })

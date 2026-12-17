@@ -749,6 +749,7 @@ export const de = {
     'Ziehen zum Verschieben · Griffe zum Skalieren · Doppelklick zum Bearbeiten des Texts',
   appVisualHintEdit: 'Ziehen zum Verschieben · Griffe zum Skalieren · Doppelklick zum Bearbeiten',
   appVisualHint: 'Ziehen zum Verschieben · Griffe zum Skalieren',
+  appVisualHintImage: 'Ziehen zum Verschieben · Griffe zum Skalieren · Doppelklick zum Anzeigen',
   appDeleteVisualTitle: 'Dieses Objekt löschen',
   appDrawingObject: 'Zeichnungsobjekt',
   appImageLoadFailed: 'Bild kann nicht geladen werden.',
@@ -1650,6 +1651,7 @@ export const de = {
   appVisualSizeProperties: 'Größe und Eigenschaften…',
   appVisualHyperlink: 'Link…',
   appVisualEmbedInCell: 'Bild in Zelle einbetten',
+  appVisualViewImage: 'Bild anzeigen',
   appVisualEmbedFailed: 'Das Bild konnte nicht in die Zelle eingebettet werden.',
   appVisualDelete: 'Löschen',
   appVisualArranged: 'Objekt aktualisiert — mit ⌘S speichern.',
@@ -1679,7 +1681,7 @@ export const de = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Rechtschreibung',
   appSpellBtnDetail: 'Blatttext prüfen (F7)',
-  appSpellToggle: 'Rechtschreibung prüfen',
+  appSpellToggle: 'Rechtschreibung aktivieren',
   appSpellToggleTip:
     'Aktiviert die Rechtschreibprüfung (F7 und die Review-Schaltfläche); ausgeschaltet zeigen Kommentarfelder keine Wellenlinien mehr',
   appSpellOn: 'Rechtschreibprüfung eingeschaltet.',

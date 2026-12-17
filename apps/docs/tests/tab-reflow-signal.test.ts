@@ -3,6 +3,7 @@ import { Editor } from '@tiptap/core'
 import { Decoration } from '@tiptap/pm/view'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
+  gapsInsideParagraphs,
   tabReflowMeta,
   tabReflowStart,
   tabStopPluginKey,
@@ -103,5 +104,24 @@ describe('tab decoration transactions signal the paginator', () => {
     paraHeight = 40
     editor.commands.insertContentAt(1, 'x')
     expect(signals).toEqual([])
+  })
+})
+
+describe('gapsInsideParagraphs', () => {
+  const paras = [
+    { pos: 0, node: { nodeSize: 10 } },
+    { pos: 10, node: { nodeSize: 20 } },
+    { pos: 30, node: { nodeSize: 5 } },
+  ]
+
+  it('gives each paragraph the gaps inside its text, from its own start', () => {
+    // 10 and 30 stand between paragraphs: block gaps
+    expect(gapsInsideParagraphs([10, 14, 22, 30], paras)).toEqual(['', '4,12,', ''])
+  })
+
+  it('reads the same when the paragraph moves with its gap and differs when the gap moves', () => {
+    const moved = paras.map((p) => ({ ...p, pos: p.pos + 3 }))
+    expect(gapsInsideParagraphs([17], moved)[1]).toBe(gapsInsideParagraphs([14], paras)[1])
+    expect(gapsInsideParagraphs([15], paras)[1]).not.toBe(gapsInsideParagraphs([14], paras)[1])
   })
 })

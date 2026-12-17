@@ -742,6 +742,7 @@ export const zh = {
   ribbonLandscape: '横向',
   ribbonPaperSize: '纸张大小',
   ribbonMorePaperSizes: '其他纸张大小…',
+  ribbonMoreTabs: '更多标签',
   ribbonPaperSizeDialogTitle: '纸张大小',
   ribbonPaperWidth: '宽度',
   ribbonPaperHeight: '高度',

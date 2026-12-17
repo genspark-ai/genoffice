@@ -604,6 +604,7 @@ export const strings = {
     textEditNoMatch: '无法编辑这段文字：未能在文档中定位到对应的文本',
     textBlockOverflow:
       '编辑后的段落放不下：多出的文字会盖住下方内容。请缩短文字，或按 Esc 放弃修改',
+    textBlockOverlaps: '编辑后的文字已延伸到下方内容之上。可移动或加宽文本框以避开，或撤销此次编辑',
     textEditSkipped: '第 {pages} 页的部分文字修改无法应用，已跳过',
     removeMarkup: '点击选中此标注',
     deleteAnnotation: '删除标注',
@@ -683,11 +684,16 @@ export const strings = {
     searchNext: '下一个',
     searchCount: '{current} / {total}',
     searchNoResults: '无结果',
+    searchReading: '正在搜索…',
     searchMatchCase: '区分大小写',
     searchWholeWord: '全词匹配',
     ocrRecognize: '识别文字',
     ocrRecognizeTip: '对此文档的所有扫描页运行 OCR（不限页数）',
     ocrNothing: '没有待识别的扫描页。',
+    ocrDone: '已识别 {total} 个扫描页中的 {done} 页。保存文档后文字会写入文件。',
+    ocrDoneReadOnly: '已识别 {total} 个扫描页中的 {done} 页。',
+    ocrNoText: '扫描页上没有识别到文字。',
+    ocrUnavailable: '此系统不支持文字识别。',
     texteditReveal: '编辑后在页面上显示文字；关闭则保持在不可见的搜索层',
     ocrRunning: '正在识别扫描页：{done} / {total}',
     ocrPageCap: '已在 {limit} 页上限处停止识别：已识别 {done} / {total} 个扫描页。',
@@ -1125,6 +1131,8 @@ export const strings = {
     textEditNoMatch: 'This text cannot be edited: it could not be located in the document',
     textBlockOverflow:
       'The edited paragraph no longer fits: the extra lines would cover the content below. Shorten the text, or press Esc to discard the change',
+    textBlockOverlaps:
+      'The edited text now runs over the content below it. Move or widen a box to clear it, or undo the edit',
     textEditSkipped: 'Some text edits on page {pages} could not be applied and were skipped',
     removeMarkup: 'Click to select this annotation',
     deleteAnnotation: 'Delete annotation',
@@ -1207,11 +1215,17 @@ export const strings = {
     searchNext: 'Next',
     searchCount: '{current} / {total}',
     searchNoResults: 'No results',
+    searchReading: 'Searching…',
     searchMatchCase: 'Match case',
     searchWholeWord: 'Whole words',
     ocrRecognize: 'Recognize text',
     ocrRecognizeTip: 'Run OCR over every scanned page of this document (no page cap)',
     ocrNothing: 'No scanned pages left to recognize.',
+    ocrDone:
+      'Recognized {done} of {total} scanned pages. Save the document to keep the text in the file.',
+    ocrDoneReadOnly: 'Recognized {done} of {total} scanned pages.',
+    ocrNoText: 'No text was found on the scanned pages.',
+    ocrUnavailable: 'Text recognition is not available on this system.',
     texteditReveal:
       'Show the text on the page after editing; off keeps it in the invisible search layer',
     ocrRunning: 'Recognizing scanned pages: {done} / {total}',
@@ -1665,6 +1679,8 @@ export const strings = {
     textEditNoMatch: 'Không thể chỉnh sửa văn bản này: không tìm thấy vị trí trong tài liệu',
     textBlockOverflow:
       'Đoạn văn đã chỉnh sửa không còn vừa: các dòng thừa sẽ che mất nội dung bên dưới. Hãy rút ngắn văn bản hoặc nhấn Esc để hủy thay đổi',
+    textBlockOverlaps:
+      'Văn bản vừa sửa đang đè lên nội dung bên dưới. Hãy di chuyển hoặc nới rộng khung để tách ra, hoặc hoàn tác thao tác sửa',
     textEditSkipped:
       'Một số chỉnh sửa văn bản trên trang {pages} không thể áp dụng và đã bị bỏ qua',
     removeMarkup: 'Nhấp để chọn chú thích này',
@@ -1749,11 +1765,16 @@ export const strings = {
     searchNext: 'Tiếp',
     searchCount: '{current} / {total}',
     searchNoResults: 'Không có kết quả',
+    searchReading: 'Đang tìm…',
     searchMatchCase: 'Phân biệt chữ hoa chữ thường',
     searchWholeWord: 'Toàn bộ từ',
     ocrRecognize: 'Nhận dạng chữ',
     ocrRecognizeTip: 'Chạy OCR trên mọi trang đã quét của tài liệu (không giới hạn số trang)',
     ocrNothing: 'Không còn trang quét nào để nhận dạng.',
+    ocrDone: 'Đã nhận dạng {done} trên {total} trang quét. Lưu tài liệu để giữ văn bản trong tệp.',
+    ocrDoneReadOnly: 'Đã nhận dạng {done} trên {total} trang quét.',
+    ocrNoText: 'Không tìm thấy văn bản trên các trang quét.',
+    ocrUnavailable: 'Hệ thống này không hỗ trợ nhận dạng văn bản.',
     texteditReveal: 'Hiện chữ trên trang sau khi sửa; tắt sẽ giữ trong lớp tìm kiếm vô hình',
     ocrRunning: 'Đang nhận dạng trang quét: {done} / {total}',
     ocrPageCap: 'Đã dừng nhận dạng ở giới hạn {limit} trang: đã nhận dạng {done} / {total} trang.',
@@ -2205,6 +2226,8 @@ export const strings = {
     textEditNoMatch: 'Bu metin düzenlenemiyor: belgede konumu bulunamadı',
     textBlockOverflow:
       'Düzenlenen paragraf artık sığmıyor: fazla satırlar alttaki içeriği örtecek. Metni kısaltın veya değişikliği atmak için Esc tuşuna basın',
+    textBlockOverlaps:
+      'Düzenlenen metin artık alttaki içeriğin üzerine taşıyor. Ayırmak için bir kutuyu taşıyın veya genişletin ya da düzenlemeyi geri alın',
     textEditSkipped: '{pages}. sayfadaki bazı metin düzenlemeleri uygulanamadı ve atlandı',
     removeMarkup: 'Bu açıklamayı seçmek için tıklayın',
     deleteAnnotation: 'Açıklamayı sil',
@@ -2287,11 +2310,17 @@ export const strings = {
     searchNext: 'Sonraki',
     searchCount: '{current} / {total}',
     searchNoResults: 'Sonuç yok',
+    searchReading: 'Aranıyor…',
     searchMatchCase: 'Büyük/küçük harf eşleştir',
     searchWholeWord: 'Tam sözcükler',
     ocrRecognize: 'Metni tanı',
     ocrRecognizeTip: 'Bu belgedeki tüm taranmış sayfalarda OCR çalıştırır (sayfa sınırı yok)',
     ocrNothing: 'Tanınacak taranmış sayfa yok.',
+    ocrDone:
+      '{total} taranmış sayfadan {done} tanesi tanındı. Metni dosyada tutmak için belgeyi kaydedin.',
+    ocrDoneReadOnly: '{total} taranmış sayfadan {done} tanesi tanındı.',
+    ocrNoText: 'Taranmış sayfalarda metin bulunamadı.',
+    ocrUnavailable: 'Bu sistemde metin tanıma kullanılamıyor.',
     texteditReveal:
       'Düzenledikten sonra metni sayfada gösterir; kapalıysa görünmez arama katmanında kalır',
     ocrRunning: 'Taranmış sayfalar tanınıyor: {done} / {total}',
@@ -2746,6 +2775,8 @@ export const strings = {
     textEditNoMatch: 'Ez a szöveg nem szerkeszthető: nem található a dokumentumban',
     textBlockOverflow:
       'A szerkesztett bekezdés már nem fér el: a további sorok elfednék az alatta lévő tartalmat. Rövidítsd a szöveget, vagy nyomd meg az Esc billentyűt a módosítás elvetéséhez',
+    textBlockOverlaps:
+      'A szerkesztett szöveg most rálóg az alatta lévő tartalomra. Helyezzen át vagy szélesítsen ki egy mezőt, vagy vonja vissza a szerkesztést',
     textEditSkipped:
       'Néhány szövegmódosítást nem sikerült alkalmazni a {pages}. oldalon, ezért azokat kihagytuk',
     removeMarkup: 'Kattints a széljegyzet kijelöléséhez',
@@ -2829,6 +2860,7 @@ export const strings = {
     searchNext: 'Következő',
     searchCount: '{current} / {total}',
     searchNoResults: 'Nincs találat',
+    searchReading: 'Keresés…',
     searchMatchCase: 'Kis- és nagybetűk megkülönböztetése',
     searchWholeWord: 'Csak teljes szavak',
     ocrRunning: 'Beolvasott oldalak felismerése: {done} / {total}',
@@ -3234,6 +3266,11 @@ export const strings = {
     ocrRecognize: 'Szöveg felismerése',
     ocrRecognizeTip: 'OCR futtatása a dokumentum minden beolvasott oldalán (oldalkorlát nélkül)',
     ocrNothing: 'Nincs több felismerendő beolvasott oldal.',
+    ocrDone:
+      '{total} beolvasott oldalból {done} felismerve. Mentse a dokumentumot, hogy a szöveg a fájlban maradjon.',
+    ocrDoneReadOnly: '{total} beolvasott oldalból {done} felismerve.',
+    ocrNoText: 'A beolvasott oldalakon nem található szöveg.',
+    ocrUnavailable: 'A szövegfelismerés ezen a rendszeren nem érhető el.',
     texteditReveal:
       'A szöveg megjelenítése az oldalon szerkesztés után; kikapcsolva a láthatatlan keresőrétegben marad',
   },
@@ -3292,6 +3329,8 @@ export const strings = {
     textEditNoMatch: 'このテキストは編集できません：文書内で該当箇所を特定できませんでした',
     textBlockOverflow:
       '編集後の段落が収まりません：あふれた行が下の内容に重なってしまいます。文字を短くするか、Esc で変更を破棄してください',
+    textBlockOverlaps:
+      '編集したテキストが下の内容に重なっています。ボックスを移動するか幅を広げて重なりを解消するか、編集を取り消してください',
     textEditSkipped: 'ページ {pages} の一部のテキスト編集は適用できず、スキップされました',
     removeMarkup: 'クリックでこの注釈を選択',
     deleteAnnotation: '注釈を削除',
@@ -3373,11 +3412,17 @@ export const strings = {
     searchNext: '次へ',
     searchCount: '{current} / {total}',
     searchNoResults: '結果なし',
+    searchReading: '検索中…',
     searchMatchCase: '大文字と小文字を区別',
     searchWholeWord: '単語全体',
     ocrRecognize: 'テキスト認識',
     ocrRecognizeTip: 'この文書のすべてのスキャンページに OCR を実行（ページ数上限なし）',
     ocrNothing: '認識が必要なスキャンページはありません。',
+    ocrDone:
+      'スキャンページ {total} ページ中 {done} ページを認識しました。文書を保存するとテキストがファイルに残ります。',
+    ocrDoneReadOnly: 'スキャンページ {total} ページ中 {done} ページを認識しました。',
+    ocrNoText: 'スキャンページにテキストが見つかりませんでした。',
+    ocrUnavailable: 'このシステムではテキスト認識を利用できません。',
     texteditReveal: '編集後にページにテキストを表示。オフでは不可視の検索レイヤーに保たれます',
     ocrRunning: 'スキャナーページを認識中：{done} / {total}',
     ocrPageCap: '{limit} ページの上限で認識を停止しました：{done} / {total} ページを認識済み。',
@@ -3829,6 +3874,8 @@ export const strings = {
     textEditNoMatch: '이 텍스트는 편집할 수 없습니다: 문서에서 해당 텍스트를 찾지 못했습니다',
     textBlockOverflow:
       '편집한 단락이 공간에 들어가지 않습니다: 넘친 줄이 아래 내용을 덮게 됩니다. 텍스트를 줄이거나 Esc 키로 변경을 취소하세요',
+    textBlockOverlaps:
+      '편집한 텍스트가 아래 내용 위로 겹칩니다. 상자를 옮기거나 넓혀 겹침을 없애거나 편집을 실행 취소하세요',
     textEditSkipped: '{pages}페이지의 일부 텍스트 수정을 적용할 수 없어 건너뛰었습니다',
     removeMarkup: '클릭하여 이 주석 선택',
     deleteAnnotation: '주석 삭제',
@@ -3911,11 +3958,17 @@ export const strings = {
     searchNext: '다음',
     searchCount: '{current} / {total}',
     searchNoResults: '결과 없음',
+    searchReading: '검색 중…',
     searchMatchCase: '대/소문자 구분',
     searchWholeWord: '단어 단위',
     ocrRecognize: '텍스트 인식',
     ocrRecognizeTip: '이 문서의 모든 스캔 페이지에 OCR 실행(페이지 제한 없음)',
     ocrNothing: '인식할 스캔 페이지가 없습니다.',
+    ocrDone:
+      '스캔 페이지 {total}개 중 {done}개를 인식했습니다. 문서를 저장하면 텍스트가 파일에 유지됩니다.',
+    ocrDoneReadOnly: '스캔 페이지 {total}개 중 {done}개를 인식했습니다.',
+    ocrNoText: '스캔 페이지에서 텍스트를 찾지 못했습니다.',
+    ocrUnavailable: '이 시스템에서는 텍스트 인식을 사용할 수 없습니다.',
     texteditReveal:
       '편집 후 페이지에 텍스트를 표시합니다. 끄면 보이지 않는 검색 레이어에 유지됩니다',
     ocrRunning: '스캔 페이지 인식 중: {done} / {total}',
@@ -4365,6 +4418,8 @@ export const strings = {
       "Ce texte ne peut pas être modifié : il n'a pas pu être localisé dans le document",
     textBlockOverflow:
       'Le paragraphe modifié ne tient plus : les lignes en trop recouvriraient le contenu en dessous. Raccourcissez le texte ou appuyez sur Échap pour abandonner la modification',
+    textBlockOverlaps:
+      'Le texte modifié déborde désormais sur le contenu situé en dessous. Déplacez ou élargissez un bloc pour le dégager, ou annulez la modification',
     textEditSkipped:
       "Certaines modifications de texte à la page {pages} n'ont pas pu être appliquées et ont été ignorées",
     removeMarkup: 'Cliquer pour sélectionner cette annotation',
@@ -4449,11 +4504,17 @@ export const strings = {
     searchNext: 'Suivant',
     searchCount: '{current} / {total}',
     searchNoResults: 'Aucun résultat',
+    searchReading: 'Recherche…',
     searchMatchCase: 'Respecter la casse',
     searchWholeWord: 'Mot entier',
     ocrRecognize: 'Reconnaître le texte',
     ocrRecognizeTip: 'Lancer l’OCR sur toutes les pages numérisées du document (sans limite)',
     ocrNothing: 'Aucune page numérisée à reconnaître.',
+    ocrDone:
+      '{done} page(s) numérisée(s) sur {total} reconnue(s). Enregistrez le document pour conserver le texte dans le fichier.',
+    ocrDoneReadOnly: '{done} page(s) numérisée(s) sur {total} reconnue(s).',
+    ocrNoText: 'Aucun texte trouvé sur les pages numérisées.',
+    ocrUnavailable: 'La reconnaissance de texte n’est pas disponible sur ce système.',
     texteditReveal:
       'Affiche le texte sur la page après modification ; désactivé, il reste dans la couche de recherche invisible',
     ocrRunning: 'Reconnaissance des pages numérisées : {done} / {total}',
@@ -4917,6 +4978,8 @@ export const strings = {
       'Dieser Text kann nicht bearbeitet werden: Er konnte im Dokument nicht gefunden werden',
     textBlockOverflow:
       'Der bearbeitete Absatz passt nicht mehr: Die zusätzlichen Zeilen würden den Inhalt darunter überdecken. Kürzen Sie den Text oder verwerfen Sie die Änderung mit Esc',
+    textBlockOverlaps:
+      'Der bearbeitete Text überlagert jetzt den Inhalt darunter. Verschieben oder verbreitern Sie einen Block, oder machen Sie die Bearbeitung rückgängig',
     textEditSkipped:
       'Einige Textänderungen auf Seite {pages} konnten nicht übernommen werden und wurden übersprungen',
     removeMarkup: 'Klicken, um diese Anmerkung auszuwählen',
@@ -5000,12 +5063,18 @@ export const strings = {
     searchNext: 'Weiter',
     searchCount: '{current} / {total}',
     searchNoResults: 'Keine Treffer',
+    searchReading: 'Suche läuft…',
     searchMatchCase: 'Groß-/Kleinschreibung beachten',
     searchWholeWord: 'Ganzes Wort',
     ocrRecognize: 'Text erkennen',
     ocrRecognizeTip:
       'OCR über alle gescannten Seiten dieses Dokuments ausführen (ohne Seitenlimit)',
     ocrNothing: 'Keine gescannten Seiten zu erkennen.',
+    ocrDone:
+      '{done} von {total} gescannten Seiten erkannt. Speichern Sie das Dokument, damit der Text in der Datei bleibt.',
+    ocrDoneReadOnly: '{done} von {total} gescannten Seiten erkannt.',
+    ocrNoText: 'Auf den gescannten Seiten wurde kein Text gefunden.',
+    ocrUnavailable: 'Texterkennung ist auf diesem System nicht verfügbar.',
     texteditReveal:
       'Zeigt den Text nach der Bearbeitung auf der Seite; aus lässt ihn in der unsichtbaren Suchebene',
     ocrRunning: 'Gescannte Seiten werden erkannt: {done} / {total}',
@@ -5467,6 +5536,8 @@ export const strings = {
     textEditNoMatch: 'Este texto no se puede editar: no se pudo localizar en el documento',
     textBlockOverflow:
       'El párrafo editado ya no cabe: las líneas sobrantes cubrirían el contenido de abajo. Acorta el texto o pulsa Esc para descartar el cambio',
+    textBlockOverlaps:
+      'El texto editado ahora se superpone al contenido de debajo. Mueve o ensancha un cuadro para despejarlo, o deshaz la edición',
     textEditSkipped:
       'Algunas ediciones de texto en la página {pages} no se pudieron aplicar y se omitieron',
     removeMarkup: 'Haz clic para seleccionar esta anotación',
@@ -5550,11 +5621,17 @@ export const strings = {
     searchNext: 'Siguiente',
     searchCount: '{current} / {total}',
     searchNoResults: 'Sin resultados',
+    searchReading: 'Buscando…',
     searchMatchCase: 'Coincidir mayúsculas y minúsculas',
     searchWholeWord: 'Palabra completa',
     ocrRecognize: 'Reconocer texto',
     ocrRecognizeTip: 'Ejecuta OCR en todas las páginas escaneadas del documento (sin límite)',
     ocrNothing: 'No hay páginas escaneadas que reconocer.',
+    ocrDone:
+      'Se reconocieron {done} de {total} páginas escaneadas. Guarde el documento para conservar el texto en el archivo.',
+    ocrDoneReadOnly: 'Se reconocieron {done} de {total} páginas escaneadas.',
+    ocrNoText: 'No se encontró texto en las páginas escaneadas.',
+    ocrUnavailable: 'El reconocimiento de texto no está disponible en este sistema.',
     texteditReveal:
       'Muestra el texto en la página tras editar; apagado lo deja en la capa de búsqueda invisible',
     ocrRunning: 'Reconociendo páginas escaneadas: {done} / {total}',
@@ -6016,6 +6093,8 @@ export const strings = {
     textEditNoMatch: 'ไม่สามารถแก้ไขข้อความนี้ได้: ไม่พบข้อความดังกล่าวในเอกสาร',
     textBlockOverflow:
       'ย่อหน้าที่แก้ไขมีขนาดเกินพื้นที่เดิม: บรรทัดที่เกินจะทับเนื้อหาด้านล่าง โปรดย่อข้อความหรือกด Esc เพื่อยกเลิกการแก้ไข',
+    textBlockOverlaps:
+      'ข้อความที่แก้ไขทับเนื้อหาด้านล่างแล้ว ย้ายหรือขยายกล่องเพื่อแยกออก หรือเลิกทำการแก้ไข',
     textEditSkipped: 'การแก้ไขข้อความบางส่วนในหน้า {pages} ไม่สามารถนำไปใช้ได้และถูกข้าม',
     removeMarkup: 'คลิกเพื่อเลือกคำอธิบายประกอบนี้',
     deleteAnnotation: 'ลบคำอธิบายประกอบ',
@@ -6097,11 +6176,16 @@ export const strings = {
     searchNext: 'ถัดไป',
     searchCount: '{current} / {total}',
     searchNoResults: 'ไม่พบผลลัพธ์',
+    searchReading: 'กำลังค้นหา…',
     searchMatchCase: 'จับคู่ตามตัวพิมพ์',
     searchWholeWord: 'จับคู่ทั้งคำ',
     ocrRecognize: 'จดจำข้อความ',
     ocrRecognizeTip: 'เรียกใช้ OCR บนทุกหน้าที่สแกนของเอกสารนี้ (ไม่จำกัดจำนวนหน้า)',
     ocrNothing: 'ไม่มีหน้าที่สแกนสำหรับจดจำ',
+    ocrDone: 'จดจำแล้ว {done} จาก {total} หน้าที่สแกน บันทึกเอกสารเพื่อเก็บข้อความไว้ในไฟล์',
+    ocrDoneReadOnly: 'จดจำแล้ว {done} จาก {total} หน้าที่สแกน',
+    ocrNoText: 'ไม่พบข้อความในหน้าที่สแกน',
+    ocrUnavailable: 'ระบบนี้ไม่รองรับการจดจำข้อความ',
     texteditReveal: 'แสดงข้อความบนหน้าหลังแก้ไข; ปิดจะคงอยู่ในเลเยอร์ค้นหาที่มองไม่เห็น',
     ocrRunning: 'กำลังรู้จำหน้าที่สแกน: {done} / {total}',
     ocrPageCap: 'หยุดรู้จำที่ขีดจำกัด {limit} หน้า: รู้จำแล้ว {done} / {total} หน้า',
@@ -6549,6 +6633,8 @@ export const strings = {
     textEditNoMatch: 'Teks ini tidak dapat diedit: tidak dapat ditemukan di dalam dokumen',
     textBlockOverflow:
       'Paragraf yang diedit tidak lagi muat: baris berlebih akan menutupi konten di bawahnya. Persingkat teks atau tekan Esc untuk membatalkan perubahan',
+    textBlockOverlaps:
+      'Teks yang diedit kini menimpa konten di bawahnya. Pindahkan atau lebarkan kotak agar tidak bertumpuk, atau urungkan editan',
     textEditSkipped:
       'Beberapa suntingan teks di halaman {pages} tidak dapat diterapkan dan dilewati',
     removeMarkup: 'Klik untuk memilih markah ini',
@@ -6632,11 +6718,17 @@ export const strings = {
     searchNext: 'Berikutnya',
     searchCount: '{current} / {total}',
     searchNoResults: 'Tidak ada hasil',
+    searchReading: 'Mencari…',
     searchMatchCase: 'Cocokkan huruf besar/kecil',
     searchWholeWord: 'Seluruh kata',
     ocrRecognize: 'Kenali teks',
     ocrRecognizeTip: 'Jalankan OCR pada semua halaman hasil pindai dokumen ini (tanpa batas)',
     ocrNothing: 'Tidak ada halaman pindaian untuk dikenali.',
+    ocrDone:
+      '{done} dari {total} halaman pindaian dikenali. Simpan dokumen agar teks tetap ada di file.',
+    ocrDoneReadOnly: '{done} dari {total} halaman pindaian dikenali.',
+    ocrNoText: 'Tidak ada teks yang ditemukan di halaman pindaian.',
+    ocrUnavailable: 'Pengenalan teks tidak tersedia di sistem ini.',
     texteditReveal:
       'Tampilkan teks di halaman setelah mengedit; mati membiarkannya di lapisan pencarian tak terlihat',
     ocrRunning: 'Mengenali halaman hasil pindai: {done} / {total}',
@@ -7093,6 +7185,8 @@ export const strings = {
     textEditNoMatch: 'Этот текст нельзя отредактировать: не удалось найти его в документе',
     textBlockOverflow:
       'Отредактированный абзац больше не помещается: лишние строки закроют содержимое ниже. Сократите текст или нажмите Esc, чтобы отменить изменение',
+    textBlockOverlaps:
+      'Изменённый текст теперь заходит на содержимое ниже. Переместите или расширьте блок, чтобы убрать наложение, или отмените правку',
     textEditSkipped:
       'Некоторые правки текста на странице {pages} не удалось применить, они были пропущены',
     removeMarkup: 'Нажмите, чтобы выбрать эту пометку',
@@ -7176,11 +7270,17 @@ export const strings = {
     searchNext: 'Далее',
     searchCount: '{current} / {total}',
     searchNoResults: 'Нет результатов',
+    searchReading: 'Поиск…',
     searchMatchCase: 'Учитывать регистр',
     searchWholeWord: 'Слово целиком',
     ocrRecognize: 'Распознать текст',
     ocrRecognizeTip: 'Запускает OCR на всех отсканированных страницах документа (без ограничения)',
     ocrNothing: 'Нет отсканированных страниц для распознавания.',
+    ocrDone:
+      'Распознано отсканированных страниц: {done} из {total}. Сохраните документ, чтобы текст остался в файле.',
+    ocrDoneReadOnly: 'Распознано отсканированных страниц: {done} из {total}.',
+    ocrNoText: 'На отсканированных страницах текст не найден.',
+    ocrUnavailable: 'Распознавание текста недоступно в этой системе.',
     texteditReveal:
       'Показывает текст на странице после правки; выключено — остаётся в невидимом поисковом слое',
     ocrRunning: 'Распознавание сканированных страниц: {done} / {total}',
@@ -7637,6 +7737,8 @@ export const strings = {
     textEditNoMatch: 'تعذّر تحرير هذا النص: لم يتم العثور عليه في المستند',
     textBlockOverflow:
       'الفقرة المعدّلة لم تعد تتسع: الأسطر الزائدة ستغطي المحتوى أسفلها. اختصر النص أو اضغط Esc للتراجع عن التعديل',
+    textBlockOverlaps:
+      'النص المعدَّل يتداخل الآن مع المحتوى أسفله. انقل مربعًا أو وسّعه لإزالة التداخل، أو تراجع عن التعديل',
     textEditSkipped: 'تعذّر تطبيق بعض تعديلات النص في الصفحة {pages} وتم تخطيها',
     removeMarkup: 'انقر لتحديد هذا التعليق',
     deleteAnnotation: 'حذف التعليق',
@@ -7718,11 +7820,17 @@ export const strings = {
     searchNext: 'التالي',
     searchCount: '{current} / {total}',
     searchNoResults: 'لا نتائج',
+    searchReading: 'جارٍ البحث…',
     searchMatchCase: 'مطابقة حالة الأحرف',
     searchWholeWord: 'كلمة كاملة',
     ocrRecognize: 'التعرف على النص',
     ocrRecognizeTip: 'تشغيل التعرف الضوئي على جميع الصفحات الممسوحة في هذا المستند (بلا حد)',
     ocrNothing: 'لا توجد صفحات ممسوحة للتعرف عليها.',
+    ocrDone:
+      'تم التعرف على {done} من {total} من الصفحات الممسوحة. احفظ المستند للإبقاء على النص في الملف.',
+    ocrDoneReadOnly: 'تم التعرف على {done} من {total} من الصفحات الممسوحة.',
+    ocrNoText: 'لم يُعثر على نص في الصفحات الممسوحة.',
+    ocrUnavailable: 'التعرف على النص غير متاح على هذا النظام.',
     texteditReveal: 'إظهار النص على الصفحة بعد التحرير؛ عند الإيقاف يبقى في طبقة البحث غير المرئية',
     ocrRunning: 'جارٍ التعرّف على الصفحات الممسوحة ضوئيًا: {done} / {total}',
     ocrPageCap: 'توقّف التعرّف عند حدّ {limit} صفحة: تم التعرّف على {done} من {total}.',
@@ -8171,6 +8279,8 @@ export const strings = {
     textEditNoMatch: 'Este texto não pode ser editado: não foi possível localizá-lo no documento',
     textBlockOverflow:
       'O parágrafo editado não cabe mais: as linhas excedentes cobririam o conteúdo abaixo. Encurte o texto ou pressione Esc para descartar a alteração',
+    textBlockOverlaps:
+      'O texto editado agora se sobrepõe ao conteúdo abaixo. Mova ou alargue uma caixa para desfazer a sobreposição, ou desfaça a edição',
     textEditSkipped:
       'Algumas edições de texto na página {pages} não puderam ser aplicadas e foram ignoradas',
     removeMarkup: 'Clique para selecionar esta anotação',
@@ -8254,11 +8364,17 @@ export const strings = {
     searchNext: 'Próximo',
     searchCount: '{current} / {total}',
     searchNoResults: 'Sem resultados',
+    searchReading: 'A pesquisar…',
     searchMatchCase: 'Diferenciar maiúsculas de minúsculas',
     searchWholeWord: 'Palavra inteira',
     ocrRecognize: 'Reconhecer texto',
     ocrRecognizeTip: 'Executa OCR em todas as páginas digitalizadas do documento (sem limite)',
     ocrNothing: 'Não há páginas digitalizadas para reconhecer.',
+    ocrDone:
+      '{done} de {total} páginas digitalizadas reconhecidas. Salve o documento para manter o texto no arquivo.',
+    ocrDoneReadOnly: '{done} de {total} páginas digitalizadas reconhecidas.',
+    ocrNoText: 'Nenhum texto encontrado nas páginas digitalizadas.',
+    ocrUnavailable: 'O reconhecimento de texto não está disponível neste sistema.',
     texteditReveal:
       'Mostra o texto na página depois de editar; desligado o mantém na camada de pesquisa invisível',
     ocrRunning: 'Reconhecendo páginas digitalizadas: {done} / {total}',
@@ -8718,6 +8834,8 @@ export const strings = {
       'Questo testo non può essere modificato: impossibile individuarlo nel documento',
     textBlockOverflow:
       'Il paragrafo modificato non entra più: le righe in eccesso coprirebbero il contenuto sottostante. Accorcia il testo o premi Esc per annullare la modifica',
+    textBlockOverlaps:
+      'Il testo modificato ora si sovrappone al contenuto sottostante. Sposta o allarga un riquadro per liberarlo, oppure annulla la modifica',
     textEditSkipped:
       'Alcune modifiche al testo a pagina {pages} non sono state applicate e sono state ignorate',
     removeMarkup: 'Fai clic per selezionare questa annotazione',
@@ -8801,11 +8919,17 @@ export const strings = {
     searchNext: 'Successivo',
     searchCount: '{current} / {total}',
     searchNoResults: 'Nessun risultato',
+    searchReading: 'Ricerca in corso…',
     searchMatchCase: 'Maiuscole/minuscole',
     searchWholeWord: 'Parola intera',
     ocrRecognize: 'Riconosci testo',
     ocrRecognizeTip: 'Esegue OCR su tutte le pagine scansionate del documento (senza limite)',
     ocrNothing: 'Nessuna pagina scansionata da riconoscere.',
+    ocrDone:
+      'Riconosciute {done} di {total} pagine scansionate. Salva il documento per mantenere il testo nel file.',
+    ocrDoneReadOnly: 'Riconosciute {done} di {total} pagine scansionate.',
+    ocrNoText: 'Nessun testo trovato nelle pagine scansionate.',
+    ocrUnavailable: 'Il riconoscimento del testo non è disponibile su questo sistema.',
     texteditReveal:
       'Mostra il testo sulla pagina dopo la modifica; spento resta nel livello di ricerca invisibile',
     ocrRunning: 'Riconoscimento delle pagine scansionate: {done} / {total}',
@@ -9268,6 +9392,8 @@ export const strings = {
     textEditNoMatch: 'Nie można edytować tego tekstu: nie udało się go zlokalizować w dokumencie',
     textBlockOverflow:
       'Zmieniony akapit już się nie mieści: nadmiarowe wiersze zakryłyby treść poniżej. Skróć tekst lub naciśnij Esc, aby odrzucić zmianę',
+    textBlockOverlaps:
+      'Edytowany tekst nachodzi teraz na treść poniżej. Przesuń lub poszerz pole, aby to usunąć, albo cofnij edycję',
     textEditSkipped:
       'Niektórych zmian tekstu na stronie {pages} nie udało się zastosować i zostały pominięte',
     removeMarkup: 'Kliknij, aby zaznaczyć tę adnotację',
@@ -9351,11 +9477,17 @@ export const strings = {
     searchNext: 'Następny',
     searchCount: '{current} / {total}',
     searchNoResults: 'Brak wyników',
+    searchReading: 'Wyszukiwanie…',
     searchMatchCase: 'Rozróżniaj wielkość liter',
     searchWholeWord: 'Całe słowa',
     ocrRecognize: 'Rozpoznaj tekst',
     ocrRecognizeTip: 'Uruchamia OCR na wszystkich zeskanowanych stronach dokumentu (bez limitu)',
     ocrNothing: 'Brak zeskanowanych stron do rozpoznania.',
+    ocrDone:
+      'Rozpoznano {done} z {total} zeskanowanych stron. Zapisz dokument, aby zachować tekst w pliku.',
+    ocrDoneReadOnly: 'Rozpoznano {done} z {total} zeskanowanych stron.',
+    ocrNoText: 'Na zeskanowanych stronach nie znaleziono tekstu.',
+    ocrUnavailable: 'Rozpoznawanie tekstu nie jest dostępne w tym systemie.',
     texteditReveal:
       'Pokazuje tekst na stronie po edycji; wyłączenie pozostawia go w niewidocznej warstwie wyszukiwania',
     ocrRunning: 'Rozpoznawanie zeskanowanych stron: {done} / {total}',
@@ -9812,6 +9944,8 @@ export const strings = {
     textEditNoMatch: 'Tento text nelze upravit: nepodařilo se ho v dokumentu najít',
     textBlockOverflow:
       'Upravený odstavec se již nevejde: přidané řádky by překryly obsah pod ním. Zkraťte text nebo stiskněte Esc pro zrušení změny',
+    textBlockOverlaps:
+      'Upravený text teď zasahuje do obsahu pod ním. Přesuňte nebo rozšiřte rámeček, nebo úpravu vraťte zpět',
     textEditSkipped: 'Některé úpravy textu na stránce {pages} nebylo možné použít a byly vynechány',
     removeMarkup: 'Kliknutím vyberete tuto anotaci',
     deleteAnnotation: 'Odstranit anotaci',
@@ -9894,11 +10028,17 @@ export const strings = {
     searchNext: 'Další',
     searchCount: '{current} / {total}',
     searchNoResults: 'Žádné výsledky',
+    searchReading: 'Hledání…',
     searchMatchCase: 'Rozlišovat velikost písmen',
     searchWholeWord: 'Celá slova',
     ocrRecognize: 'Rozpoznat text',
     ocrRecognizeTip: 'Spustí OCR na všech naskenovaných stránách dokumentu (bez limitu)',
     ocrNothing: 'Žádné naskenované stránky k rozpoznání.',
+    ocrDone:
+      'Rozpoznáno {done} z {total} naskenovaných stránek. Uložte dokument, aby text zůstal v souboru.',
+    ocrDoneReadOnly: 'Rozpoznáno {done} z {total} naskenovaných stránek.',
+    ocrNoText: 'Na naskenovaných stránkách nebyl nalezen žádný text.',
+    ocrUnavailable: 'Rozpoznávání textu není v tomto systému k dispozici.',
     texteditReveal:
       'Po úpravě zobrazí text na stránce; vypnuto zůstává v neviditelné vyhledávací vrstvě',
     ocrRunning: 'Rozpoznávání naskenovaných stránek: {done} / {total}',
@@ -10354,6 +10494,8 @@ export const strings = {
       'Deze tekst kan niet worden bewerkt: deze kon niet in het document worden gevonden',
     textBlockOverflow:
       'De bewerkte alinea past niet meer: de extra regels zouden de inhoud eronder bedekken. Kort de tekst in of druk op Esc om de wijziging te verwerpen',
+    textBlockOverlaps:
+      'De bewerkte tekst loopt nu over de inhoud eronder. Verplaats of verbreed een vak om dat op te heffen, of maak de bewerking ongedaan',
     textEditSkipped:
       'Sommige tekstbewerkingen op pagina {pages} konden niet worden toegepast en zijn overgeslagen',
     removeMarkup: 'Klik om deze annotatie te selecteren',
@@ -10437,11 +10579,17 @@ export const strings = {
     searchNext: 'Volgende',
     searchCount: '{current} / {total}',
     searchNoResults: 'Geen resultaten',
+    searchReading: 'Zoeken…',
     searchMatchCase: 'Hoofdlettergevoelig',
     searchWholeWord: 'Alleen hele woorden',
     ocrRecognize: 'Tekst herkennen',
     ocrRecognizeTip: 'Voert OCR uit op alle gescannte pagina’s van dit document (zonder limiet)',
     ocrNothing: 'Geen gescannte pagina’s om te herkennen.',
+    ocrDone:
+      '{done} van {total} gescande pagina’s herkend. Sla het document op om de tekst in het bestand te bewaren.',
+    ocrDoneReadOnly: '{done} van {total} gescande pagina’s herkend.',
+    ocrNoText: 'Geen tekst gevonden op de gescande pagina’s.',
+    ocrUnavailable: 'Tekstherkenning is niet beschikbaar op dit systeem.',
     texteditReveal:
       'Toont de tekst na bewerking op de pagina; uit blijft hij in de onzichtbare zoeklaag',
     ocrRunning: 'Scannende pagina’s herkennen: {done} / {total}',
@@ -10898,6 +11046,8 @@ export const strings = {
     textEditNoMatch: 'Teks ini tidak boleh diedit: tidak dapat ditemui dalam dokumen',
     textBlockOverflow:
       'Perenggan yang diedit tidak lagi muat: baris berlebihan akan menutupi kandungan di bawah. Pendekkan teks atau tekan Esc untuk membatalkan perubahan',
+    textBlockOverlaps:
+      'Teks yang disunting kini bertindih dengan kandungan di bawahnya. Alihkan atau lebarkan kotak untuk memisahkannya, atau buat asal suntingan',
     textEditSkipped:
       'Beberapa suntingan teks di halaman {pages} tidak dapat digunakan dan dilangkau',
     removeMarkup: 'Klik untuk memilih anotasi ini',
@@ -10981,11 +11131,17 @@ export const strings = {
     searchNext: 'Seterusnya',
     searchCount: '{current} / {total}',
     searchNoResults: 'Tiada hasil',
+    searchReading: 'Mencari…',
     searchMatchCase: 'Padankan huruf besar/kecil',
     searchWholeWord: 'Seluruh perkataan',
     ocrRecognize: 'Kenali teks',
     ocrRecognizeTip: 'Jalankan OCR pada semua halaman imbasan dokumen ini (tanpa had)',
     ocrNothing: 'Tiada halaman imbasan untuk dikenali.',
+    ocrDone:
+      '{done} daripada {total} halaman imbasan dikenali. Simpan dokumen untuk mengekalkan teks dalam fail.',
+    ocrDoneReadOnly: '{done} daripada {total} halaman imbasan dikenali.',
+    ocrNoText: 'Tiada teks ditemui pada halaman imbasan.',
+    ocrUnavailable: 'Pengecaman teks tidak tersedia pada sistem ini.',
     texteditReveal:
       'Tunjukkan teks pada halaman selepas sunting; mati mengekalkannya dalam lapisan carian halimunan',
     ocrRunning: 'Mengecam halaman yang diimbas: {done} / {total}',
@@ -11442,6 +11598,8 @@ export const strings = {
     textEditNoMatch: 'לא ניתן לערוך טקסט זה: לא ניתן היה לאתר אותו במסמך',
     textBlockOverflow:
       'הפסקה שנערכה כבר אינה נכנסת: השורות העודפות יכסו את התוכן שמתחת. קצרו את הטקסט או הקישו Esc לביטול השינוי',
+    textBlockOverlaps:
+      'הטקסט הערוך חופף כעת לתוכן שמתחתיו. העבירו או הרחיבו תיבה כדי להפריד, או בטלו את העריכה',
     textEditSkipped: 'חלק מעריכות הטקסט בעמוד {pages} לא הוחלו ודולגו',
     removeMarkup: 'לחצו לבחירת הסימון הזה',
     deleteAnnotation: 'מחיקת הסימון',
@@ -11522,11 +11680,16 @@ export const strings = {
     searchNext: 'הבא',
     searchCount: '{current} / {total}',
     searchNoResults: 'אין תוצאות',
+    searchReading: 'מחפש…',
     searchMatchCase: 'התאמת רישיות',
     searchWholeWord: 'מילים שלמות',
     ocrRecognize: 'זיהוי טקסט',
     ocrRecognizeTip: 'הרצת OCR על כל הדפים הסרוקים במסמך (ללא הגבלה)',
     ocrNothing: 'אין דפים סרוקים לזיהוי.',
+    ocrDone: 'זוהו {done} מתוך {total} דפים סרוקים. שמור את המסמך כדי שהטקסט יישאר בקובץ.',
+    ocrDoneReadOnly: 'זוהו {done} מתוך {total} דפים סרוקים.',
+    ocrNoText: 'לא נמצא טקסט בדפים הסרוקים.',
+    ocrUnavailable: 'זיהוי טקסט אינו זמין במערכת זו.',
     texteditReveal: 'הצגת הטקסט בעמוד לאחר עריכה; כבוי שומר אותו בשכבת החיפוש הבלתי־נראית',
     ocrRunning: 'מזהה דפים סרוקים: {done} / {total}',
     ocrPageCap: 'הזיהוי נעצר במגבלה של {limit} דפים: זוהו {done} מתוך {total}.',
@@ -11967,6 +12130,8 @@ export const strings = {
     textEditNoMatch: 'इस टेक्स्ट को संपादित नहीं किया जा सकता: दस्तावेज़ में इसे ढूँढा नहीं जा सका',
     textBlockOverflow:
       'संपादित अनुच्छेद अब जगह में नहीं समाता: अतिरिक्त पंक्तियाँ नीचे की सामग्री को ढक देंगी। टेक्स्ट छोटा करें या बदलाव रद्द करने के लिए Esc दबाएँ',
+    textBlockOverlaps:
+      'संपादित टेक्स्ट अब नीचे की सामग्री पर चढ़ गया है। ओवरलैप हटाने के लिए किसी बॉक्स को खिसकाएँ या चौड़ा करें, या संपादन पूर्ववत करें',
     textEditSkipped: 'पृष्ठ {pages} के कुछ टेक्स्ट संपादन लागू नहीं हो सके और छोड़ दिए गए',
     removeMarkup: 'इस एनोटेशन को चुनने के लिए क्लिक करें',
     deleteAnnotation: 'एनोटेशन हटाएँ',
@@ -12049,11 +12214,17 @@ export const strings = {
     searchNext: 'अगला',
     searchCount: '{current} / {total}',
     searchNoResults: 'कोई परिणाम नहीं',
+    searchReading: 'खोज रहे हैं…',
     searchMatchCase: 'अक्षर-स्थिति मिलाएँ',
     searchWholeWord: 'पूरे शब्द',
     ocrRecognize: 'टेक्स्ट पहचानें',
     ocrRecognizeTip: 'इस दस्तावेज़ के सभी स्कैन किए गए पृष्ठों पर OCR चलाएँ (कोई सीमा नहीं)',
     ocrNothing: 'पहचानने के लिए कोई स्कैन किया पृष्ठ नहीं।',
+    ocrDone:
+      '{total} में से {done} स्कैन किए गए पृष्ठ पहचाने गए। टेक्स्ट को फ़ाइल में रखने के लिए दस्तावेज़ सहेजें।',
+    ocrDoneReadOnly: '{total} में से {done} स्कैन किए गए पृष्ठ पहचाने गए।',
+    ocrNoText: 'स्कैन किए गए पृष्ठों पर कोई टेक्स्ट नहीं मिला।',
+    ocrUnavailable: 'इस सिस्टम पर टेक्स्ट पहचान उपलब्ध नहीं है।',
     texteditReveal: 'संपादन के बाद पृष्ठ पर टेक्स्ट दिखाएँ; बंद होने पर अदृश्य खोज परत में रहता है',
     ocrRunning: 'स्कैन किए गए पृष्ठों की पहचान हो रही है: {done} / {total}',
     ocrPageCap: '{limit} पृष्ठों की सीमा पर पहचान रोक दी गई: {done} / {total} पृष्ठ पहचाने गए।',
@@ -12506,6 +12677,8 @@ export const strings = {
     textEditNoMatch: '無法編輯這段文字：未能在文件中定位到對應的文字',
     textBlockOverflow:
       '編輯後的段落放不下：多出的文字會蓋住下方內容。請縮短文字，或按 Esc 放棄修改',
+    textBlockOverlaps:
+      '編輯後的文字已延伸到下方內容之上。可移動或加寬文字方塊以避開，或復原此次編輯',
     textEditSkipped: '第 {pages} 頁的部分文字修改無法套用，已略過',
     removeMarkup: '點一下選取此標註',
     deleteAnnotation: '刪除標註',
@@ -12585,11 +12758,16 @@ export const strings = {
     searchNext: '下一個',
     searchCount: '{current} / {total}',
     searchNoResults: '無結果',
+    searchReading: '正在搜尋…',
     searchMatchCase: '區分大小寫',
     searchWholeWord: '完整字詞',
     ocrRecognize: '辨識文字',
     ocrRecognizeTip: '對此文件的所有掃描頁執行 OCR（不限頁數）',
     ocrNothing: '沒有待辨識的掃描頁。',
+    ocrDone: '已辨識 {total} 個掃描頁中的 {done} 頁。儲存文件後文字會寫入檔案。',
+    ocrDoneReadOnly: '已辨識 {total} 個掃描頁中的 {done} 頁。',
+    ocrNoText: '掃描頁上沒有辨識到文字。',
+    ocrUnavailable: '此系統不支援文字辨識。',
     texteditReveal: '編輯後在頁面上顯示文字；關閉則保持在不可見的搜尋層',
     ocrRunning: '正在辨識掃描頁：{done} / {total}',
     ocrPageCap: '已在 {limit} 頁上限處停止辨識：已辨識 {done} / {total} 個掃描頁。',

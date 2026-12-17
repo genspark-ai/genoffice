@@ -44,7 +44,7 @@
     "jszip": "^3.10.1",
     "numfmt": "^3.2.6",
     "pngjs": "^7.0.0",
-    "undici": "^6.29.1",
+    "undici": "^6.29.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {

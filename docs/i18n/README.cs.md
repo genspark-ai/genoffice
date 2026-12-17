@@ -86,7 +86,7 @@ podrobnosti a požadavky najdete v sekci [Stažení](#download).
 
 ## <a id="demo"></a>Ukázka
 
-Šest aplikací, jeden AI panel, vyhledávání souborů přeřazované modelem
+Sedm aplikací, jeden AI panel, vyhledávání souborů přeřazované modelem
 TypeSafe Jev, Ask AI, které odpovídá z vašich souborů s hvězdičkou a uvádí
 zdroje, a příkazový řádek pro vašeho kódovacího agenta.
 Každý snímek obrazovky je ze skutečné aplikace na macOS, s AI ovládanou
@@ -291,6 +291,23 @@ ve viditelné záložce editoru, zatímco se díváte.
 Soubor `.doc` z Wordu 97–2003, excelový `.xls` nebo powerpointový `.ppt` se otevře jako převedená kopie `.docx`, `.xlsx` nebo `.pptx` vytvořená ve vašem počítači; původní soubor se nikdy nemění. Obrázky, tabulky, vzorce, formáty čísel, výplně a rozvržení se přenesou. Co který formát zachová a co zahodí, popisuje sekce [Starší soubory a soubory ODF se otevírají jako převedené kopie](#legacy-and-odf-files-open-as-converted-copies).
 
 <img src="../assets/readme/legacy-formats-motion.webp" alt="Časosběr: GenOffice otevírá tři soubory fiktivní výroční zprávy za rok 2004: šestisnímkový .ppt prolistovaný ve Slides, .doc s titulním obrázkem a podbarvenou tabulkou posouvaný v Docs a tabulku prodejů .xls se součty v Sheets; poté jeden snímek zobrazený vedle sebe, původní .ppt v PowerPointu vedle převedené prezentace v GenOffice" width="100%">
+
+### 12 · Tabule — z jedné věty diagram, který AI dál upravuje
+
+Popište systém, proces nebo tým a AI ho nakreslí na tabuli jako objekty, které můžete přesouvat a upravovat jejich vzhled: vývojové diagramy, plavecké dráhy, organizační schémata, myšlenkové mapy, vrstvené architektury a sekvenční diagramy. Požádejte znovu a přebarví, přesune, propojí nebo okomentuje to, co už na tabuli je. Výkresy Visio `.vsdx` se otevírají jako upravitelné objekty, soubory Mermaid, draw.io a Excalidraw lze importovat a tabuli lze exportovat do PNG, SVG, PDF nebo Visia — nebo ji vložit rovnou na stránku v Docs či na snímek ve Slides.
+
+<img src="../assets/readme/whiteboard-ai-motion.webp" alt="Časosběr tabule GenOffice: jedna věta v AI panelu se změní ve čtyřvrstvý diagram architektury internetového obchodu; druhý požadavek obarví platební cestu oranžově a přidá lepicí poznámku; panel exportu pak vloží tabuli do nové prezentace ve Slides" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="../assets/readme/whiteboard-ai-edit.webp" alt="Tabule GenOffice: diagram architektury s oranžovou platební cestou a lepicí poznámkou vedle AI panelu s použitými změnami"></td>
+<td width="50%"><img src="../assets/readme/whiteboard-into-slides.webp" alt="GenOffice Slides: nová prezentace s obrázkem diagramu z tabule na prvním snímku"></td>
+</tr>
+<tr>
+<td><b>Úpravy na požádání</b> — „Obarvi oranžově všechno na platební cestě a přidej vedle diagramu lepicí poznámku.“ Odpověď vypíše, co se změní (<i>Edit 4 · Add 1</i>), a nic se nepohne, dokud změny nepoužijete.</td>
+<td><b>Z tabule do prezentace</b> — Export board → Insert into Slides umístí obrázek tabule na snímek. Stejný panel exportuje PNG, SVG, PDF a Visio <code>.vsdx</code>.</td>
+</tr>
+</table>
 
 ## Proč GenOffice
 

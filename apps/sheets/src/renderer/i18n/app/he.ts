@@ -639,6 +639,7 @@ export const he = {
   appVisualHintText: 'גרור להזזה · ידיות לשינוי גודל · לחיצה כפולה לעריכת טקסט',
   appVisualHintEdit: 'גרור להזזה · ידיות לשינוי גודל · לחיצה כפולה לעריכה',
   appVisualHint: 'גרור להזזה · ידיות לשינוי גודל',
+  appVisualHintImage: 'גרור להזזה · ידיות לשינוי גודל · לחיצה כפולה להצגה',
   appDeleteVisualTitle: 'מחק אובייקט זה',
   appDrawingObject: 'אובייקט שרטוט',
   appImageLoadFailed: 'לא ניתן לטעון את התמונה.',
@@ -1523,6 +1524,7 @@ export const he = {
   appVisualSizeProperties: 'גודל ומאפיינים…',
   appVisualHyperlink: 'היפר-קישור…',
   appVisualEmbedInCell: 'הטמע תמונה בתא',
+  appVisualViewImage: 'הצג תמונה',
   appVisualEmbedFailed: 'לא ניתן היה להטמיע את התמונה בתא.',
   appVisualDelete: 'מחק',
   appVisualArranged: 'האובייקט עודכן — שמור באמצעות ⌘S.',
@@ -1552,7 +1554,7 @@ export const he = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'איות',
   appSpellBtnDetail: 'בדיקת טקסט הגיליון (F7)',
-  appSpellToggle: 'בדיקת איות',
+  appSpellToggle: 'הפעלת בדיקת איות',
   appSpellToggleTip:
     'מפעיל את בדיקת האיות (F7 ולחצן סקירה); כשהיא כבויה, תיבות הערה לא מציגות קווים אדומים',
   appSpellOn: 'בדיקת האיות הופעלה.',

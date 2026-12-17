@@ -121,6 +121,7 @@ const TOGGLE_MARKS = ['bold', 'italic', 'underline', 'strike'] as const
 /** attrs of a revised paragraph that point into its own package or record its own history */
 const FOREIGN_PARAGRAPH_ATTRS = [
   'docxIndex',
+  'docxEpoch',
   'bookmarks',
   'hiddenBookmarks',
   'commentStarts',
@@ -883,7 +884,7 @@ export function combineIntoTransaction(
       .filter((node): node is PmNode => node !== null)
     const attrs = {
       ...json.attrs,
-      ...(json.attrs && 'docxIndex' in json.attrs ? { docxIndex: null } : {}),
+      ...(json.attrs && 'docxIndex' in json.attrs ? { docxIndex: null, docxEpoch: null } : {}),
     }
     return type.createAndFill(attrs, children)
   }

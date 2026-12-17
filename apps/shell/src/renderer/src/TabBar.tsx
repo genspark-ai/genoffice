@@ -108,17 +108,9 @@ function SlideIcon() {
 function MarkdownIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 240 240" fill="none" aria-hidden="true">
-      <rect width="240" height="240" rx="48" fill="#8B5CF6" />
+      <rect width="240" height="240" rx="48" fill="#9A6EE8" />
       <path
-        d="M36.4103 164L44.1723 164C47.2768 164 49.8641 161.8 50.382 158.5C61.2484 104.6 60.7313 106.25 61.2484 101.85C61.2484 102.4 62 98.9167 63.5 101.85C64.5 105.792 61.2484 92.1333 73.6679 146.583C74.7029 149.883 76.7731 152.083 79.8776 152.083L86.6045 152.083C89.7097 152.083 92.297 149.883 92.8142 146.583C103.693 98.8889 103.329 99.9343 104.415 100.62C104.569 100.717 104.752 100.807 105 100.75L105.752 104.05C106.269 106.8 112.996 144.2 115.583 158.5C116.618 161.8 118.688 164 121.793 164L130.59 164C134.729 164 137.834 159.6 136.799 155.75C132.66 137.6 122.828 95.25 119.723 80.95C118.688 77.65 116.101 76 113.513 76L100.576 76C97.4717 76 94.8843 77.65 94.3672 80.95L85.0522 120L83.5 125.5L81.9477 120C81.9477 120 75.738 92.5 72.6328 80.95C72.1156 78.2 69.5283 76 66.941 76L54.0044 76C51.4171 76 48.8298 77.65 47.7947 80.95C37.4454 126.05 32.2708 146.4 30.2006 155.75C29.1655 159.6 32.2708 164 36.4103 164Z"
-        fill="#fff"
-      />
-      <path
-        d="M168 82C168 78.6863 170.686 76 174 76H184C187.314 76 190 78.6863 190 82V142H168V82Z"
-        fill="#fff"
-      />
-      <path
-        d="M175.248 162.741C177.239 165.001 180.761 165.001 182.752 162.741L208.684 133.305C211.528 130.076 209.236 125 204.932 125H153.068C148.765 125 146.472 130.076 149.316 133.305L175.248 162.741Z"
+        d="M30.5 81.5Q30.5 76 36 76L53.5 76Q57.5 76 59.06 79.68L79.72 128.28Q80.5 130.12 81.28 128.28L101.94 79.68Q103.5 76 107.5 76L125 76Q130.5 76 130.5 81.5L130.5 158.5Q130.5 164 125 164L114.5 164Q109 164 109 158.5L109 114.91Q109 113.41 108.41 114.79L89.06 160.32Q87.5 164 83.5 164L77.5 164Q73.5 164 71.94 160.32L52.59 114.79Q52 113.41 52 114.91L52 158.5Q52 164 46.5 164L36 164Q30.5 164 30.5 158.5ZM147 76L168.5 76C193.1 76 209.5 93.6 209.5 120C209.5 146.4 193.1 164 168.5 164L147 164Q141.5 164 141.5 158.5L141.5 81.5Q141.5 76 147 76ZM163 145.5L169 145.5C179.8 145.5 187 135.3 187 120C187 104.7 179.8 94.5 169 94.5L163 94.5Z"
         fill="#fff"
       />
     </svg>
@@ -439,6 +431,24 @@ export function TabBar() {
     strip.addEventListener('wheel', onWheel, { passive: false })
     return () => strip.removeEventListener('wheel', onWheel)
   }, [])
+
+  // Home sticks at the strip's start (genoffice#2990): scrolling a tab into
+  // view keeps it clear of Home instead of parking it underneath. The tabs
+  // arrive after mount, so this waits for Home to be in the strip.
+  const hasHome = tabs.some((tab) => tab.kind === 'home')
+  useEffect(() => {
+    const strip = stripRef.current
+    const home = strip?.querySelector<HTMLElement>('.tab-item.tab-home')
+    if (!strip || !home) return
+    const pad = (): void => {
+      // the strip's 8px edge padding, Home, and the 3px gap after it
+      strip.style.scrollPaddingInlineStart = `${home.offsetWidth + 11}px`
+    }
+    pad()
+    const observer = new ResizeObserver(pad)
+    observer.observe(home)
+    return () => observer.disconnect()
+  }, [hasHome])
 
   // keep the active tab in view — new tabs open at the far end of the strip
   const activeId = tabs.find((tab) => tab.active)?.id

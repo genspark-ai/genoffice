@@ -734,6 +734,8 @@ export const nl = {
   appVisualHintEdit:
     'Slepen om te verplaatsen · grepen om de grootte te wijzigen · dubbelklik om te bewerken',
   appVisualHint: 'Slepen om te verplaatsen · grepen om de grootte te wijzigen',
+  appVisualHintImage:
+    'Slepen om te verplaatsen · grepen om de grootte te wijzigen · dubbelklik om te bekijken',
   appDeleteVisualTitle: 'Dit object verwijderen',
   appDrawingObject: 'Tekenobject',
   appImageLoadFailed: 'Kan de afbeelding niet laden.',
@@ -1630,6 +1632,7 @@ export const nl = {
   appVisualSizeProperties: 'Grootte en eigenschappen…',
   appVisualHyperlink: 'Hyperlink…',
   appVisualEmbedInCell: 'Afbeelding in cel insluiten',
+  appVisualViewImage: 'Afbeelding bekijken',
   appVisualEmbedFailed: 'Deze afbeelding kon niet in de cel worden ingesloten.',
   appVisualDelete: 'Verwijderen',
   appVisualArranged: 'Object bijgewerkt — opslaan met ⌘S.',
@@ -1659,7 +1662,7 @@ export const nl = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Spelling',
   appSpellBtnDetail: 'Bladtekst controleren (F7)',
-  appSpellToggle: 'Spelling controleren',
+  appSpellToggle: 'Spelling inschakelen',
   appSpellToggleTip:
     'Zet de spellingcontrole aan (F7 en de Review-knop); uitgeschakeld tonen commentaarvakken geen golflijnen meer',
   appSpellOn: 'Spellingcontrole ingeschakeld.',

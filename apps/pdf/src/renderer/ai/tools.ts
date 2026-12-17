@@ -77,7 +77,7 @@ export interface PdfAiDeps {
     page: number
     lastPage: number
     text: string
-    /** set when the scope is a dragged region (#3161) rather than a text selection */
+    /** set when the scope is a dragged region (genoffice#3161) rather than a text selection */
     region?: {
       /** points from the page's top-left as displayed */
       x: number
@@ -88,7 +88,7 @@ export interface PdfAiDeps {
       picture: boolean
     }
   } | null
-  /** the run about to start is limited to the selection ("Selection only", #3161) */
+  /** the run about to start is limited to the selection ("Selection only", genoffice#3161) */
   selectionOnly?(): boolean
   /** this run's message carries the region's picture (a vision model, a picture region) */
   regionPictureSent?(): boolean

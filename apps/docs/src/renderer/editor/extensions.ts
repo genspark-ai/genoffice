@@ -33,6 +33,7 @@ import { StreamingTailGuardExtension } from './streaming-tail-guard'
 import { SectionEditGuardExtension } from './section-edit-guard'
 import { PermRegionsExtension } from './perm-regions'
 import { AiScopeGuardExtension } from './ai-scope-guard'
+import { AnchorRebaseExtension, ANCHOR_REBASE_META } from './anchor-rebase'
 import { wrapGroupCss, type WrapPicture } from './wrap-group'
 import { linkMarkPairing } from './link-mark-pairing'
 import type { ChainedCommands, RawCommands } from '@tiptap/core'
@@ -51,7 +52,7 @@ import {
   type Transaction,
 } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import { appendsAtEnd, touchedTopLevelBlocks } from './touched-blocks'
+import { appendsAtEnd, HeldBlocks, touchedTopLevelBlocks } from './touched-blocks'
 import { containsNode, localEditBlocks, touchedNeedsRecompute } from './local-edit'
 import { BalloonMarkersExtension } from './balloon-markers'
 import { installProseMirrorPerf } from './prosemirror-perf'
@@ -367,6 +368,8 @@ const FLOAT_TABLE_CTX = RUN_PICTURE_CTX
 
 const anchorAttrs = {
   docxIndex: { default: null as number | null },
+  /** Anchor generation paired with parsed.blocks; stale epochs are regenerated rather than matched by index. */
+  docxEpoch: { default: null as number | null, rendered: false },
   /** JSON of the table-style paragraph properties (convert.ts tableStyleParaAttr); display only */
   tblPara: { default: null as string | null },
   styleId: { default: null as string | null },
@@ -1235,6 +1238,31 @@ export const DocInlineImage = Node.create({
       const dom = document.createElement('span')
       dom.className = INLINE_PIC_CLASS
       dom.appendChild(img)
+      // the picture height for an exact line, which keeps it out of the line box
+      // (styles.css .doc-lh-exact): only an upright picture resting on the
+      // baseline; a turned, raised or lowered one keeps its line box. A picture
+      // with no declared height takes its laid-out height once it has loaded
+      let current = node
+      const syncHeight = () => {
+        const a = current.attrs
+        const flat = !Number(a.rotDeg) && !Number(a.baselineShiftPt) && !a.lineCenterV
+        const h = !flat
+          ? ''
+          : img.offsetHeight > 0
+            ? `${img.offsetHeight}px`
+            : img.style.height.endsWith('px')
+              ? img.style.height
+              : ''
+        if (h) dom.style.setProperty('--doc-pic-h', h)
+        else dom.style.removeProperty('--doc-pic-h')
+      }
+      syncHeight()
+      // a picture that finished loading before the view was attached has no
+      // laid-out height yet: read it on the next frame
+      img.addEventListener('load', () => {
+        if (img.isConnected) syncHeight()
+        else requestAnimationFrame(syncHeight)
+      })
       for (const spec of imageSelectionControlsSpec())
         dom.appendChild(DOMSerializer.renderSpec(document, spec as never).dom)
       return {
@@ -1245,6 +1273,8 @@ export const DocInlineImage = Node.create({
           if (fresh.tagName !== 'IMG') return false
           img.className = fresh.className
           img.setAttribute('style', fresh.getAttribute('style') ?? '')
+          current = n
+          syncHeight()
           if (img.getAttribute('src') !== fresh.getAttribute('src'))
             img.setAttribute('src', fresh.getAttribute('src') ?? '')
           return true
@@ -1730,7 +1760,7 @@ function paragraphAttrsOfListItem(node: PmNode): Record<string, unknown> {
     indentFirstLine: _if,
     ...rest
   } = node.attrs
-  return { ...rest, docxIndex: null }
+  return { ...rest, docxIndex: null, docxEpoch: null }
 }
 
 export const DocHeading = Node.create({
@@ -1868,6 +1898,7 @@ export const DocListItem = Node.create({
                 tr.setNodeMarkup(pos, state.schema.nodes.docListItem, {
                   ...created.attrs,
                   docxIndex: null,
+                  docxEpoch: null,
                   kind: node.attrs.kind,
                   numId: node.attrs.numId,
                   ilvl: node.attrs.ilvl,
@@ -2161,9 +2192,20 @@ function updateLineFactorDecos(
   const touched = touchedTopLevelBlocks(tr)
   if (!touched) return lineFactorDecos(doc, eaOf, asciiOf)
   // streamed tail chunks: mapping the whole set walked every decoration per chunk
-  let set = appendsAtEnd(tr) ? old : old.map(tr.mapping, doc)
+  const set = appendsAtEnd(tr) ? old : old.map(tr.mapping, doc)
+  return refreshLineFactorBlocks(set, doc, touched, eaOf, asciiOf)
+}
+
+function refreshLineFactorBlocks(
+  mapped: DecorationSet,
+  doc: PmNode,
+  offsets: Set<number>,
+  eaOf: EaFamilyOf,
+  asciiOf: AsciiFamilyOf,
+): DecorationSet {
+  let set = mapped
   const decos: Decoration[] = []
-  for (const offset of touched) {
+  for (const offset of offsets) {
     const node = doc.nodeAt(offset)
     if (!node) continue
     const end = offset + node.nodeSize
@@ -2285,6 +2327,7 @@ export const LineFactorExtension = Extension.create({
     const getStorage = () => editor?.storage?.listNumbering as ListNumberingStorage | undefined
     const eaOf: EaFamilyOf = eaFamilyResolver(getStorage)
     const asciiOf = asciiFamilyResolver(getStorage)
+    const held = new HeldBlocks()
     styleFirstLineIndent = (styleId, body) => {
       const st = getStorage()
       const own = styleId ? st?.styles?.get(styleId)?.display?.indentFirstLineTwips : undefined
@@ -2301,12 +2344,20 @@ export const LineFactorExtension = Extension.create({
         state: {
           init: (_config, state) => lineFactorDecos(state.doc, eaOf, asciiOf),
           apply: (tr, old) => {
-            if (tr.getMeta(key)) return lineFactorDecos(tr.doc, eaOf, asciiOf)
+            if (tr.getMeta(key)) {
+              const owed = tr.docChanged ? null : held.take(old, tr.doc)
+              return owed
+                ? refreshLineFactorBlocks(old, tr.doc, owed, eaOf, asciiOf)
+                : lineFactorDecos(tr.doc, eaOf, asciiOf)
+            }
             if (!tr.docChanged) return old
             // inserting pad widgets next to an active IME composition aborts it;
-            // keep the old set mapped and refresh on compositionend
-            if (editor?.view?.composing) return old.map(tr.mapping, tr.doc)
-            return updateLineFactorDecos(old, tr, eaOf, asciiOf)
+            // keep the old set mapped and refresh those blocks on compositionend
+            const composing = !!editor?.view?.composing
+            const next = composing
+              ? old.map(tr.mapping, tr.doc)
+              : updateLineFactorDecos(old, tr, eaOf, asciiOf)
+            return held.carry(old, next, tr, composing)
           },
         },
         props: {
@@ -2560,7 +2611,13 @@ const STRAY_LINE_PROPS = new Set([
   '--doc-grid-pitch',
   'font-size',
 ])
-const STRAY_LINE_CLASSES = new Set(['doc-lh-fixed', 'doc-nosnap', 'sp-auto-b', 'sp-auto-a'])
+const STRAY_LINE_CLASSES = new Set([
+  'doc-lh-fixed',
+  'doc-lh-exact',
+  'doc-nosnap',
+  'sp-auto-b',
+  'sp-auto-a',
+])
 
 function strayLineCss(spec: DomSpec, strayAttrs: Record<string, string>): string {
   const attrs = spec[1] as Record<string, string>
@@ -2655,7 +2712,7 @@ function strayTabSpecs(
 
 export function anchorLineSpec(line: Record<string, unknown>): DomSpec {
   const attrs = blockAttrs({
-    attrs: { ...line, docxIndex: null, pageBreakBefore: false },
+    attrs: { ...line, docxIndex: null, docxEpoch: null, pageBreakBefore: false },
     textContent: '',
   })
   delete attrs['data-para']
@@ -3646,6 +3703,7 @@ export const DocTable = Node.create({
   addAttributes() {
     return {
       docxIndex: { default: null as number | null },
+      docxEpoch: { default: null as number | null, rendered: false },
       // table-layout: allow — attribute declaration
       colWidthsPct: { default: null as number[] | null },
       widthPx: { default: null as number | null },
@@ -4268,7 +4326,14 @@ export const NativeTableSupport = Extension.create({
         appendTransaction(transactions, oldState, newState) {
           if (!transactions.some((tr) => tr.docChanged)) return null
           // undo/redo restore what the user had; appending would also wipe the redo stack
-          if (transactions.some((tr) => tr.getMeta(TABLE_TRAILING_SKIP) || tr.getMeta('history$')))
+          if (
+            transactions.some(
+              (tr) =>
+                tr.getMeta(TABLE_TRAILING_SKIP) ||
+                tr.getMeta('history$') ||
+                tr.getMeta(ANCHOR_REBASE_META),
+            )
+          )
             return null
           if (newState.doc.lastChild?.type.name !== 'docTable') return null
           // only when this edit made the table last: imported bodies that already
@@ -4481,6 +4546,7 @@ export const DocProtected = Node.create({
   addAttributes() {
     return {
       docxIndex: { default: null as number | null },
+      docxEpoch: { default: null as number | null, rendered: false },
       blockRevision: { default: null as Record<string, string> | null },
       /** JSON record of a section-break paragraph's tracked w:sectPrChange */
       sectPrChange: { default: null as string | null },
@@ -8271,6 +8337,7 @@ export function pictureIntoLine(
   const image = schema.nodes.docInlineImage.create(pictureRunAttrs(a))
   const left = schema.nodes.docParagraph.create({
     docxIndex: a.docxIndex ?? null,
+    docxEpoch: a.docxIndex != null ? (a.docxEpoch ?? null) : null,
     styleId: a.styleId ?? null,
     ...pictureParagraphAttrs(a, !!a.pageBreakBefore),
   })
@@ -8711,6 +8778,7 @@ export const TextboxParagraph = Node.create({
     if (node.content.size === 0 && !marker) classes.push('doc-textbox-para-empty')
     if ((lineRule === 'exact' && lineRawTwips) || lineRule === 'atLeast')
       classes.push('doc-lh-fixed')
+    if (lineRule === 'exact' && lineRawTwips) classes.push('doc-lh-exact')
     if (node.attrs.snapToGrid === false) classes.push('doc-nosnap')
     const attrs: Record<string, string> = { class: classes.join(' ') }
     if (node.attrs.styleId) attrs['data-style'] = String(node.attrs.styleId)
@@ -9078,6 +9146,7 @@ const declaredExtensions = [
   BalloonMarkersExtension,
   AutoDirectionExtension,
   StoryViewExtension,
+  AnchorRebaseExtension,
 ]
 
 /**

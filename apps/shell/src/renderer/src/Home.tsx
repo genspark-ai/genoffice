@@ -1,4 +1,6 @@
+import { OPENABLE_FAMILIES } from '@genoffice/electron-utils/openable-files'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
 import type {
   DragEvent as ReactDragEvent,
   PointerEvent as ReactPointerEvent,
@@ -63,7 +65,7 @@ const GREET_ASK_KEYS = [
    width, so it ellipsizes and a hover ScreenTip carries the full list. Keep in
    sync with the main-process open-dialog filter (OPEN_DIALOG_EXTENSIONS). */
 const OPEN_LOCAL_EXTENSIONS =
-  '.docx / .doc / .dot / .odt / .ott / .hwpx / .hwp / .xlsx / .xlsm / .xls / .csv / .tsv / .ods / .ots / .pptx / .ppt / .odp / .otp / .pdf / .md / .html / .whiteboard'
+  '.docx / .doc / .dot / .odt / .ott / .hwpx / .hwp / .xlsx / .xlsm / .xls / .csv / .tsv / .ods / .ots / .pptx / .ppt / .odp / .otp / .pdf / .md / .html / .whiteboard / .vsdx'
 
 /** drag payload of home file/folder rows (JSON array of absolute paths) */
 const DRAG_PATHS_MIME = 'application/x-genoffice-paths'
@@ -96,15 +98,28 @@ function fixedViewportWidth(): number {
 }
 
 function FolderIcon({ size = 16, open = false }: { size?: number; open?: boolean }) {
+  // expanded: an outlined open folder (flap tipped forward), no fill — drawn on
+  // the 24 grid so 1.755 units renders at the closed folder's 1.17px line
+  if (open) {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path
+          d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"
+          stroke="currentColor"
+          strokeWidth="1.755"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    )
+  }
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path
         d="M1.5 4A1.5 1.5 0 0 1 3 2.5h3.1c.44 0 .85.19 1.13.52L8.4 4.4H13A1.5 1.5 0 0 1 14.5 5.9v5.6A1.5 1.5 0 0 1 13 13H3a1.5 1.5 0 0 1-1.5-1.5V4z"
         stroke="currentColor"
-        strokeWidth="1.2"
+        strokeWidth="1.17"
         strokeLinejoin="round"
-        fill={open ? 'currentColor' : 'none'}
-        fillOpacity={open ? 0.12 : 0}
       />
     </svg>
   )
@@ -122,7 +137,7 @@ function Chevron({ open }: { open: boolean }) {
       <path
         d="M4.5 2.5l4 3.5-4 3.5"
         stroke="currentColor"
-        strokeWidth="1.3"
+        strokeWidth="1.17"
         strokeLinecap="round"
         fill="none"
       />
@@ -234,13 +249,7 @@ const FILTERS: { key: string; label: StringKey }[] = [
 ]
 
 /** sidebar filter keys that stand for a family of extensions (mirrors recent-files.ts) */
-const FILTER_FAMILY: Record<string, readonly string[]> = {
-  docx: ['docx', 'doc', 'dot', 'odt', 'ott', 'hwpx', 'hwp'],
-  xlsx: ['xlsx', 'xlsm', 'xls', 'csv', 'tsv', 'ods', 'ots'],
-  pptx: ['pptx', 'ppt', 'odp', 'otp'],
-  md: ['md', 'markdown', 'txt', 'json'],
-  html: ['html', 'htm'],
-}
+const FILTER_FAMILY: Record<string, readonly string[]> = OPENABLE_FAMILIES
 
 function matchesFilter(entry: RecentEntry, filter: string): boolean {
   if (filter === 'all') return true
@@ -2015,6 +2024,12 @@ export function Home() {
     void window.aiOffice.toggleStar(path).then(refresh)
   }
 
+  /** star the documents in a folder, so Ask AI can answer from all of them (genoffice#3167) */
+  const starFolderFiles = (path: string) => {
+    setFolderMenu(null)
+    void window.aiOffice.starFolderFiles?.(path).then(refresh)
+  }
+
   const removeRecent = (paths: string[]) => {
     setRowMenu(null)
     setSelected(new Set())
@@ -2259,7 +2274,6 @@ export function Home() {
     {
       ext: 'whiteboard',
       title: t('newWhiteboard'),
-      sub: '.whiteboard',
       action: () => window.aiOffice.newWhiteboard(newFileOpts),
     },
     {
@@ -2271,14 +2285,16 @@ export function Home() {
 
   function renderQuickCards() {
     return (
-      <div className="quick-cards">
+      <div
+        className="quick-cards"
+        style={{ '--quick-count': NEW_ITEMS.length + 1 } as CSSProperties}
+      >
         {NEW_ITEMS.map((item) => (
           <button key={item.ext} className="quick-card" onClick={() => void item.action()}>
             <FileBadge ext={item.ext} size={30} />
             <span className="quick-text">
               <span className="quick-title-row">
                 <span className="quick-title">{item.title}</span>
-                <span className="ai-chip">AI</span>
               </span>
             </span>
           </button>
@@ -2397,6 +2413,11 @@ export function Home() {
               }}
             >
               {t('revealInFolder')}
+            </button>
+          )}
+          {(rootEntry?.readable ?? true) && (
+            <button role="menuitem" onClick={() => starFolderFiles(entry.path)}>
+              {t('starFolderFiles')}
             </button>
           )}
           {!rootEntry && editableAt(entry.path) && (
@@ -2565,8 +2586,8 @@ export function Home() {
                 onClick={addFolderRoot}
               >
                 <svg
-                  width="16"
-                  height="16"
+                  width="14"
+                  height="14"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -2575,9 +2596,9 @@ export function Home() {
                   strokeLinejoin="round"
                   aria-hidden="true"
                 >
-                  <path d="M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1" />
-                  <path d="M2 13h10" />
-                  <path d="m9 16 3-3-3-3" />
+                  <path d="M2.9 9.3V5.7a1.8 1.8 0 0 1 1.8-1.8h3.51a1.8 1.8 0 0 1 1.521.81l.729 1.08a1.8 1.8 0 0 0 1.503.81H19.2a1.8 1.8 0 0 1 1.8 1.8v9a1.8 1.8 0 0 1-1.8 1.8H4.7a1.8 1.8 0 0 1-1.8-1.8v-.9" />
+                  <path d="M2.9 12.9h9" />
+                  <path d="m9.3 15.6 2.7-2.7-2.7-2.7" />
                 </svg>
               </button>
             )}
@@ -2588,13 +2609,17 @@ export function Home() {
                 aria-label={t('newFolder')}
                 onClick={() => startCreateFolder(createIn)}
               >
-                <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
-                  <path
-                    d="M7 1v12M1 7h12"
-                    stroke="currentColor"
-                    strokeWidth="1.7"
-                    strokeLinecap="round"
-                  />
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 3.5v17M3.5 12h17" />
                 </svg>
               </button>
             )}
@@ -2942,6 +2967,9 @@ export function Home() {
                   }}
                 >
                   {t('revealInFolder')}
+                </button>
+                <button role="menuitem" onClick={() => starFolderFiles(entry.path)}>
+                  {t('starFolderFiles')}
                 </button>
                 {editable && (
                   <>
@@ -3447,11 +3475,11 @@ export function Home() {
             onClick={() => changeView('recent')}
           >
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <circle cx="8" cy="8" r="6.2" stroke="currentColor" strokeWidth="1.3" />
+              <circle cx="8" cy="8" r="6.2" stroke="currentColor" strokeWidth="1.17" />
               <path
                 d="M8 4.8V8l2.2 1.6"
                 stroke="currentColor"
-                strokeWidth="1.3"
+                strokeWidth="1.17"
                 strokeLinecap="round"
               />
             </svg>
@@ -3467,7 +3495,7 @@ export function Home() {
               <path
                 d="M8 1.9l1.9 3.85 4.25.62-3.07 3 .72 4.23L8 11.6l-3.8 2 .72-4.23-3.07-3 4.25-.62z"
                 stroke="currentColor"
-                strokeWidth="1.3"
+                strokeWidth="1.17"
                 strokeLinejoin="round"
               />
             </svg>
@@ -3489,13 +3517,13 @@ export function Home() {
               <path
                 d="M14 10.5c0 .9-.7 1.6-1.6 1.6H5.4L2 14.5V3.6C2 2.7 2.7 2 3.6 2h8.8c.9 0 1.6.7 1.6 1.6z"
                 stroke="currentColor"
-                strokeWidth="1.3"
+                strokeWidth="1.17"
                 strokeLinejoin="round"
               />
               <path
                 d="M5 6.2h6M5 8.6h4"
                 stroke="currentColor"
-                strokeWidth="1.3"
+                strokeWidth="1.17"
                 strokeLinecap="round"
               />
             </svg>
@@ -3516,26 +3544,29 @@ export function Home() {
                 <path
                   d="M8 1.8l1.55 4.65L14.2 8l-4.65 1.55L8 14.2 6.45 9.55 1.8 8l4.65-1.55z"
                   stroke="currentColor"
-                  strokeWidth="1.3"
+                  strokeWidth="1.17"
                   strokeLinejoin="round"
                 />
               </svg>
               <span className="nav-label">{t('navCloud')}</span>
+              {/* sidebar trailing icons share one spec: 14px box, 24 canvas,
+                  2u stroke (~1.17px), muted ink; ink optically matched
+                  (box/plus 17u = 9.9px, folder 18x15u) */}
               <svg
                 className="nav-external"
-                width="13"
-                height="13"
-                viewBox="0 0 16 16"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
                 fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
                 aria-hidden="true"
               >
-                <path
-                  d="M6.5 3.5H4a1.5 1.5 0 0 0-1.5 1.5v7A1.5 1.5 0 0 0 4 13.5h7A1.5 1.5 0 0 0 12.5 12V9.5M9.5 2.5h4v4M13 3l-5.5 5.5"
-                  stroke="currentColor"
-                  strokeWidth="1.3"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
+                <path d="M11 3.5H6.5a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-5" />
+                <path d="M14.5 3.5h6v6" />
+                <path d="m20.5 3.5-8.5 8.5" />
               </svg>
             </button>
           )}
@@ -3553,7 +3584,9 @@ export function Home() {
         renderFolderContent()
       ) : askMode ? (
         <KbAskPanel
-          onOpenPath={(path) => void window.aiOffice.openPath(path)}
+          onOpenPath={(path, page) =>
+            void window.aiOffice.openPath(path, page !== undefined ? { page } : undefined)
+          }
           onGoToRecents={() => changeView('recent')}
           onOpenModelSettings={() => setSettingsRequest({ section: 'aiModel' })}
         />

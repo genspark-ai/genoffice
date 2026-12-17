@@ -704,6 +704,7 @@ export const ko = {
   appVisualHintText: '드래그로 이동 · 핸들로 크기 조정 · 두 번 클릭으로 텍스트 편집',
   appVisualHintEdit: '드래그로 이동 · 핸들로 크기 조정 · 두 번 클릭으로 편집',
   appVisualHint: '드래그로 이동 · 핸들로 크기 조정',
+  appVisualHintImage: '드래그로 이동 · 핸들로 크기 조정 · 두 번 클릭으로 보기',
   appDeleteVisualTitle: '이 개체 삭제',
   appDrawingObject: '그리기 개체',
   appImageLoadFailed: '이미지를 불러올 수 없습니다.',
@@ -1606,6 +1607,7 @@ export const ko = {
   appVisualSizeProperties: '크기 및 속성…',
   appVisualHyperlink: '하이퍼링크…',
   appVisualEmbedInCell: '셀에 그림 포함',
+  appVisualViewImage: '이미지 보기',
   appVisualEmbedFailed: '이 그림을 셀에 포함할 수 없습니다.',
   appVisualDelete: '삭제',
   appVisualArranged: '개체가 업데이트됨 — ⌘S로 저장하세요.',
@@ -1635,7 +1637,7 @@ export const ko = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: '맞춤법 검사',
   appSpellBtnDetail: '시트 텍스트 검사 (F7)',
-  appSpellToggle: '맞춤법 검사',
+  appSpellToggle: '맞춤법 검사 사용',
   appSpellToggleTip:
     '맞춤법 검사(F7 및 Review 버튼)를 켭니다. 끄면 댓글 입력란에 맞춤법 물결표가 표시되지 않습니다',
   appSpellOn: '맞춤법 검사를 켰습니다.',

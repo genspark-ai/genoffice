@@ -90,7 +90,7 @@ butiran dan keperluan dalam [Muat Turun](#download).
 
 ## Demo
 
-Enam aplikasi, satu panel AI, carian fail yang disusun semula kedudukannya
+Tujuh aplikasi, satu panel AI, carian fail yang disusun semula kedudukannya
 oleh TypeSafe Jev, Ask AI yang menjawab daripada fail berbintang anda
 berserta sumber, dan satu baris arahan untuk agen pengekodan anda.
 Setiap tangkapan skrin ialah aplikasi sebenar pada macOS, dengan AI dipandu
@@ -297,6 +297,23 @@ tab editor yang kelihatan sementara anda memerhati.
 Fail `.doc` Word 97–2003, `.xls` Excel atau `.ppt` PowerPoint dibuka sebagai salinan `.docx`, `.xlsx` atau `.pptx` yang ditukar pada komputer anda; fail asal tidak pernah diubah. Imej, jadual, formula, format nombor, isian dan susun atur dibawa bersama. Apa yang dikekalkan dan digugurkan oleh setiap format diterangkan dalam [Fail lama dan ODF dibuka sebagai salinan yang ditukar](#legacy-and-odf-files-open-as-converted-copies).
 
 <img src="../assets/readme/legacy-formats-motion.webp" alt="Selang masa GenOffice membuka fail .ppt, .doc dan .xls bagi laporan tahunan rekaan 2004, kemudian satu slaid dipaparkan dalam PowerPoint di sebelah dek yang ditukar dalam GenOffice" width="100%">
+
+### 12 · Papan putih — daripada satu ayat kepada rajah, dan AI terus menyuntingnya
+
+Terangkan sebuah sistem, proses atau pasukan, dan AI melukisnya pada papan sebagai objek yang boleh anda alihkan dan gayakan semula: carta alir, lorong renang, carta organisasi, peta minda, seni bina berlapis dan rajah jujukan. Minta sekali lagi dan AI mewarnakan semula, mengalihkan, menyambungkan atau memberi anotasi pada apa yang sudah ada. Lukisan Visio `.vsdx` dibuka sebagai objek yang boleh disunting, fail Mermaid, draw.io dan Excalidraw boleh diimport, dan papan dieksport ke PNG, SVG, PDF atau Visio — atau terus dimasukkan ke halaman Docs atau slaid Slides.
+
+<img src="../assets/readme/whiteboard-ai-motion.webp" alt="Selang masa papan putih GenOffice: satu ayat dalam panel AI menjadi rajah seni bina kedai dalam talian empat lapisan; permintaan kedua menukar laluan pembayaran kepada jingga dan menambah nota lekat; kemudian panel eksport memasukkan papan ke dalam persembahan Slides baharu" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="../assets/readme/whiteboard-ai-edit.webp" alt="Papan putih GenOffice: rajah seni bina dengan laluan pembayaran berwarna jingga dan nota lekat, di sebelah panel AI yang memaparkan perubahan yang digunakan"></td>
+<td width="50%"><img src="../assets/readme/whiteboard-into-slides.webp" alt="GenOffice Slides: persembahan baharu dengan gambar rajah papan putih pada slaid pertama"></td>
+</tr>
+<tr>
+<td><b>Sunting dengan meminta</b> — “Jadikan semua yang berada pada laluan pembayaran berwarna jingga, dan tambah nota lekat di sebelah rajah.” Balasan menyenaraikan apa yang akan berubah (<i>Edit 4 · Add 1</i>) dan tiada apa-apa bergerak sehingga anda menggunakannya.</td>
+<td><b>Dari papan ke persembahan</b> — Export board → Insert into Slides meletakkan gambar papan pada slaid. Panel yang sama mengeksport PNG, SVG, PDF dan Visio <code>.vsdx</code>.</td>
+</tr>
+</table>
 
 ## Mengapa GenOffice
 

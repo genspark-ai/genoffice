@@ -662,6 +662,7 @@ export const ar = {
   appVisualHintText: 'اسحب للنقل · المقابض لتغيير الحجم · انقر نقرًا مزدوجًا لتحرير النص',
   appVisualHintEdit: 'اسحب للنقل · المقابض لتغيير الحجم · انقر نقرًا مزدوجًا للتحرير',
   appVisualHint: 'اسحب للنقل · المقابض لتغيير الحجم',
+  appVisualHintImage: 'اسحب للنقل · المقابض لتغيير الحجم · انقر نقرًا مزدوجًا للعرض',
   appDeleteVisualTitle: 'حذف هذا الكائن',
   appDrawingObject: 'كائن رسومي',
   appImageLoadFailed: 'يتعذر تحميل الصورة.',
@@ -1547,6 +1548,7 @@ export const ar = {
   appVisualSizeProperties: 'الحجم والخصائص…',
   appVisualHyperlink: 'ارتباط تشعبي…',
   appVisualEmbedInCell: 'تضمين الصورة في الخلية',
+  appVisualViewImage: 'عرض الصورة',
   appVisualEmbedFailed: 'تعذّر تضمين هذه الصورة في الخلية.',
   appVisualDelete: 'حذف',
   appVisualArranged: 'تم تحديث الكائن — احفظ بـ ⌘S.',
@@ -1576,7 +1578,7 @@ export const ar = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'التدقيق الإملائي',
   appSpellBtnDetail: 'تدقيق نص الورقة (F7)',
-  appSpellToggle: 'تدقيق الإملاء',
+  appSpellToggle: 'تفعيل التدقيق الإملائي',
   appSpellToggleTip:
     'يُفعّل التدقيق الإملائي (F7 وزر المراجعة)؛ عند إيقافه تتوقف مربعات التعليقات عن إظهار التسطير',
   appSpellOn: 'تم تشغيل التدقيق الإملائي.',

@@ -86,7 +86,8 @@ import { installDropOpenBridge } from '@genoffice/electron-utils/drop-open'
 const desktopApi: DesktopApi = {
   getLanguage: () => ipcRenderer.invoke('app:get-language'),
   getNumberLocale: () => ipcRenderer.invoke('sheets:get-number-locale'),
-  openSourcePath: (path: string) => ipcRenderer.invoke('home:open-path', path),
+  openSourcePath: (path: string, opts?: { page?: number }) =>
+    ipcRenderer.invoke('home:open-path', path, opts),
   onLanguageChanged(handler) {
     const listener = (
       _event: Electron.IpcRendererEvent,
@@ -1117,6 +1118,7 @@ function parseWorkbookFile(input: unknown): WorkbookFile {
     path,
     sha256,
     fileBytes,
+    fullCalcOnLoad,
     entryCount,
     sheets,
     styles,
@@ -1136,6 +1138,7 @@ function parseWorkbookFile(input: unknown): WorkbookFile {
     typeof sha256 !== 'string' ||
     !/^[a-f0-9]{64}$/.test(sha256) ||
     (fileBytes !== undefined && !isNonnegativeInteger(fileBytes)) ||
+    (fullCalcOnLoad !== undefined && typeof fullCalcOnLoad !== 'boolean') ||
     !isNonnegativeInteger(entryCount) ||
     !Array.isArray(sheets) ||
     !Array.isArray(styles) ||
@@ -1471,6 +1474,7 @@ function parseWorkbookFile(input: unknown): WorkbookFile {
     ...(path === undefined ? {} : { path }),
     sha256,
     ...(fileBytes === undefined ? {} : { fileBytes }),
+    ...(fullCalcOnLoad === undefined ? {} : { fullCalcOnLoad }),
     entryCount,
     sheets: parsedSheets,
     activeTab,
@@ -2885,6 +2889,8 @@ function parseSaveRequest(input: WorkbookSaveRequest): WorkbookSaveRequest {
     input.chartEdits.length === 0 &&
     input.visualEdits.length === 0 &&
     input.visualAdditions.length === 0 &&
+    (input.cellImageAdditions?.length ?? 0) === 0 &&
+    (input.cellImageRemovals?.length ?? 0) === 0 &&
     input.tableAdditions.length === 0 &&
     (input.tableEdits?.length ?? 0) === 0 &&
     input.pivotAdditions.length === 0 &&
@@ -3254,7 +3260,8 @@ function parseSaveRequest(input: WorkbookSaveRequest): WorkbookSaveRequest {
             (typeof op.size !== 'number' ||
               !Number.isFinite(op.size) ||
               op.size <= 0 ||
-              op.size > 500))
+              op.size > 500)) ||
+          (op.fitted !== undefined && typeof op.fitted !== 'boolean')
         ) {
           throw new Error('Invalid workbook structural operation.')
         }

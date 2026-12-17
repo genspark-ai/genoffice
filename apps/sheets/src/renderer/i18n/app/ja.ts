@@ -733,6 +733,7 @@ export const ja = {
   appVisualHintText: 'ドラッグで移動 · ハンドルでサイズ変更 · ダブルクリックでテキスト編集',
   appVisualHintEdit: 'ドラッグで移動 · ハンドルでサイズ変更 · ダブルクリックで編集',
   appVisualHint: 'ドラッグで移動 · ハンドルでサイズ変更',
+  appVisualHintImage: 'ドラッグで移動 · ハンドルでサイズ変更 · ダブルクリックで表示',
   appDeleteVisualTitle: 'このオブジェクトを削除',
   appDrawingObject: '描画オブジェクト',
   appImageLoadFailed: '画像を読み込めません。',
@@ -1639,6 +1640,7 @@ export const ja = {
   appVisualSizeProperties: 'サイズとプロパティ…',
   appVisualHyperlink: 'ハイパーリンク…',
   appVisualEmbedInCell: 'セルに画像を埋め込む',
+  appVisualViewImage: '画像を表示',
   appVisualEmbedFailed: 'この画像をセルに埋め込めませんでした。',
   appVisualDelete: '削除',
   appVisualArranged: 'オブジェクトを更新しました — ⌘S で保存。',
@@ -1668,7 +1670,7 @@ export const ja = {
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'スペル チェック',
   appSpellBtnDetail: 'ワークシートのテキストをチェック (F7)',
-  appSpellToggle: 'スペル チェック',
+  appSpellToggle: 'スペル チェックを有効化',
   appSpellToggleTip:
     'スペル チェック（F7 と Review ボタン）を有効にします。オフにするとコメント入力欄のスペルの波線が消えます',
   appSpellOn: 'スペル チェックをオンにしました。',

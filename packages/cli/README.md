@@ -26,6 +26,9 @@ genoffice slides render deck.pptx --out shots/ [--scale 2]     # one PNG per sli
 genoffice render report.docx|book.xlsx|page.html|file.pdf --out shots/ [--page 3] [--scale 2]   # one PNG per page of any document, to look at what was made
 genoffice render deck.pptx --out shots/ --el e_12 [--pad 16]   # plus the page cropped to that element (<stem>-NN-e_12.png)
 genoffice render deck.pptx --out shots/ --grid [--cols 4] [--tile 320]   # plus <stem>-grid.png: every page on one contact sheet
+genoffice create --type whiteboard --out plan.whiteboard [--title "Launch plan"] [--ops ops.json]   # a blank board, or one built from ops (`genoffice guide whiteboard`)
+genoffice whiteboard read plan.whiteboard [--full] --json   # every object: durable id, kind, x/y/width/height in board pixels, color, text, lock state, connector ends
+genoffice whiteboard apply plan.whiteboard --ops edit.json [--dry-run] [--out copy.whiteboard]   # add, update, move, resize, delete, connect, disconnect, lock, unlock, order
 genoffice create --type xlsx --from table.json --out book.xlsx   # 2-D array or {sheets:[{name,rows}]}; "=..." cells are formulas
 genoffice create --type xlsx --from data.csv --out data.xlsx [--header] [--decimal ,]   # ISO dates become real dates; sep= lines are honoured
 genoffice sheet read book.xlsx [--sheet Data] [--range A1:D20] [--formats] --json   # values, formulas, sheet features; --formats adds styles, widths, heights
@@ -35,6 +38,7 @@ genoffice sheet check book.xlsx --json                # formula errors, missing-
 genoffice sheet links book.xlsx                       # external [n] links: stored path, resolved path, reachable, source sheets
 genoffice sheet links book.xlsx --update              # re-read reachable sources and write the computed values as the formulas' cached <v> (formulas untouched; unreachable links keep their cache)
 genoffice sheet links book.xlsx --break 1,2           # break links: formulas become their cached values, the links' parts are removed and surviving links renumber
+genoffice sheet recalc book.xlsx --json               # recalculate every formula and write the results as their cached <v> (formulas untouched): what a workbook written by a library without values needs; reports the errors the formulas compute, and any formula the engine could not compute
 genoffice create --type docx --from report.md --out report.docx      # or --from fragment.html (restricted HTML); the new file carries Word-like docProps/core.xml + app.xml; --no-generator-fields drops the Application / AppVersion stamps
 genoffice convert notes.md --to docx|html
 genoffice convert report.docx --to html               # the Word editor's standalone-HTML export
@@ -66,6 +70,8 @@ genoffice mcp list          # each agent's MCP config and whether genoffice is r
 Word and Markdown commands run the docs and markdown editors under jsdom (installed once per process, loaded lazily). Those modules are imported from the app renderers by relative path until they move into packages of their own.
 
 Workbook writes go through `@genoffice/xlsx-gateway` (the app's save path). The in-memory workbook validates and applies the cell, format and structure ops; ops the snapshot cannot hold (charts, images, tables, filters, conditional formats, validation, hyperlinks, notes, panes, page setup, protection, defined names, tab order) become the gateway's declarative save payloads, as the app's edit journal does. `add_pivot` and `add_sparkline` run headless too; only `refresh_pivot` and edits to objects created in an editor session (`add_table_row` / `add_table_column`, `delete_table_row` / `delete_table_column` / `delete_table`, `edit_shape`, `delete_visual`) are refused headless. After writing formulas genoffice evaluates them with the xlsx sidecar and stores the results as cached values, so `sheet read` and plain readers see numbers, not blanks.
+
+`create --type whiteboard`/`whiteboard apply` take the ops the Genspark panel of the whiteboard editor uses (one op list, defined in `apps/whiteboard/src/ops`): objects are addressed by the ids `whiteboard read` prints, an `add` op may name its object with `id` for later ops in the same list, connectors stay attached and follow the objects they join, and a locked object is refused until an `unlock` op. Atomic by default; `--best-effort` and `--stop-on-error` write what applied and answer `status: "partial"`. There is no whiteboard render: drawing a board needs the editor.
 
 `create`/`slides apply` take the same ops the in-app AI uses (`@genoffice/pptx-ops`), as a JSON array or `{ "ops": [...] }`; `--ops -` reads stdin. Image ops accept a local file path in their `bytes` field. A rejected op comes back with the guided error and its usage line so the caller can fix and retry; atomic transactions leave the file untouched.
 

@@ -647,7 +647,7 @@ const LAYOUTS: ReadonlyArray<{ name: string; platform?: string }> =
     : [{ name: 'menu bar hidden' }]
 
 for (const layout of LAYOUTS) {
-  test(`View tab, ${layout.name}: the three master buttons in their own group, which folds before the tab would scroll`, async () => {
+  test(`View tab, ${layout.name}: the three master buttons in their own group, which stays on the band at every width`, async () => {
     test.setTimeout(240_000)
     const dir = await mkdtemp(join(tmpdir(), 'genoffice-master-ribbon-'))
     const pptx = join(dir, 'deck.pptx')
@@ -671,17 +671,21 @@ for (const layout of LAYOUTS) {
         await resize(app, { width, height: 800 })
         // a display narrower than the window asked for leaves nothing to assert
         if ((await page.evaluate(() => window.innerWidth)) < width - 40) continue
-        // folded, the group is one button that drops its three down
+        // no group folds into a button: the group is on the band itself
         await expect
           .poll(() => group.evaluate((el) => el.getBoundingClientRect().width), {
             message: `${width}`,
           })
           .toBeGreaterThan(0)
+        // the band fits, or it scrolls with the arrow showing at the edge that hides commands
         await expect
-          .poll(() => band.evaluate((el) => el.scrollWidth - el.clientWidth), {
-            message: `${width}`,
-          })
-          .toBeLessThanOrEqual(0)
+          .poll(
+            async () =>
+              (await band.evaluate((el) => el.scrollWidth - el.clientWidth)) > 1 ===
+              (await page.locator('.ribbon-edge-end').isVisible()),
+            { message: `${width}` },
+          )
+          .toBe(true)
         await page.screenshot({
           path: `e2e/artifacts/screenshots/slides-view-tab-${width}${layout.platform ? '-file' : ''}.png`,
         })

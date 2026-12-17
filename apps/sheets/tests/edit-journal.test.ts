@@ -724,6 +724,96 @@ describe('recordStructuralOp', () => {
     ])
   })
 
+  it('sends a whole-range resize undone twice as spans, not one op per row', () => {
+    const journal = createEditJournal()
+    recordStructuralOp(journal, 'sheet-1', { kind: 'set-row-size', start: 0, end: 999, size: 30 })
+    for (let round = 0; round < 2; round += 1) {
+      for (let row = 0; row < 1000; row += 1) {
+        recordStructuralOp(journal, 'sheet-1', {
+          kind: 'set-row-size',
+          start: row,
+          end: row,
+          size: row < 400 ? 15 : 18,
+        })
+      }
+      recordStructuralOp(journal, 'sheet-1', { kind: 'set-row-size', start: 0, end: 999, size: 30 })
+    }
+    recordStructuralOp(journal, 'sheet-1', { kind: 'set-row-size', start: 400, end: 400, size: 18 })
+    for (let row = 0; row < 400; row += 1) {
+      recordStructuralOp(journal, 'sheet-1', {
+        kind: 'set-row-size',
+        start: row,
+        end: row,
+        size: 15,
+      })
+    }
+    expect(toSaveStructuralOps(journal)).toEqual([
+      { sheetId: 'sheet-1', kind: 'set-row-size', start: 0, end: 399, size: 15 },
+      { sheetId: 'sheet-1', kind: 'set-row-size', start: 400, end: 400, size: 18 },
+      { sheetId: 'sheet-1', kind: 'set-row-size', start: 401, end: 999, size: 30 },
+    ])
+    expect(journal.structuralOps.get('sheet-1')).toHaveLength(2404)
+  })
+
+  it('keeps sizes on either side of a row shift apart and compacts hidden flags', () => {
+    const journal = createEditJournal()
+    recordStructuralOp(journal, 'sheet-1', { kind: 'set-row-size', start: 2, end: 2, size: 20 })
+    recordStructuralOp(journal, 'sheet-1', {
+      kind: 'set-rows-hidden',
+      start: 0,
+      end: 4,
+      hidden: true,
+    })
+    recordStructuralOp(journal, 'sheet-1', {
+      kind: 'set-rows-hidden',
+      start: 1,
+      end: 2,
+      hidden: false,
+    })
+    recordStructuralOp(journal, 'sheet-1', { kind: 'insert-rows', index: 0, count: 1 })
+    recordStructuralOp(journal, 'sheet-1', { kind: 'set-row-size', start: 2, end: 2, size: 20 })
+    recordStructuralOp(journal, 'sheet-1', { kind: 'set-row-size', start: 3, end: 3, size: 20 })
+    recordStructuralOp(journal, 'sheet-1', { kind: 'set-col-size', start: 3, end: 3, size: 9 })
+    expect(toSaveStructuralOps(journal)).toEqual([
+      { sheetId: 'sheet-1', kind: 'set-row-size', start: 2, end: 2, size: 20 },
+      { sheetId: 'sheet-1', kind: 'set-rows-hidden', start: 0, end: 0, hidden: true },
+      { sheetId: 'sheet-1', kind: 'set-rows-hidden', start: 1, end: 2, hidden: false },
+      { sheetId: 'sheet-1', kind: 'set-rows-hidden', start: 3, end: 4, hidden: true },
+      { sheetId: 'sheet-1', kind: 'insert-rows', index: 0, count: 1 },
+      { sheetId: 'sheet-1', kind: 'set-row-size', start: 2, end: 3, size: 20 },
+      { sheetId: 'sheet-1', kind: 'set-col-size', start: 3, end: 3, size: 9 },
+    ])
+  })
+
+  it('saves an auto-fitted row with the height the grid fitted', () => {
+    const journal = createEditJournal()
+    recordStructuralOp(journal, 'sheet-1', { kind: 'set-row-size', start: 1, end: 1, size: null })
+    recordStructuralOp(journal, 'sheet-1', { kind: 'insert-rows', index: 0, count: 1 })
+    recordStructuralOp(journal, 'sheet-1', { kind: 'set-row-size', start: 4, end: 8, size: null })
+    const fitted = (_sheetId: string, row: number): number | undefined =>
+      row === 5 || row === 6 ? 20.25 : row === 1 ? 99 : undefined
+    expect(toSaveStructuralOps(journal, fitted)).toEqual([
+      { sheetId: 'sheet-1', kind: 'set-row-size', start: 1, end: 1, size: null },
+      { sheetId: 'sheet-1', kind: 'insert-rows', index: 0, count: 1 },
+      { sheetId: 'sheet-1', kind: 'set-row-size', start: 4, end: 4, size: null },
+      { sheetId: 'sheet-1', kind: 'set-row-size', start: 5, end: 6, size: 20.25, fitted: true },
+      { sheetId: 'sheet-1', kind: 'set-row-size', start: 7, end: 8, size: null },
+    ])
+  })
+
+  it('leaves fitted rows as plain auto rows when they would overflow the save cap', () => {
+    const journal = createEditJournal()
+    recordStructuralOp(journal, 'sheet-1', {
+      kind: 'set-row-size',
+      start: 0,
+      end: 2999,
+      size: null,
+    })
+    expect(toSaveStructuralOps(journal, (_sheetId, row) => 20 + (row % 2))).toEqual([
+      { sheetId: 'sheet-1', kind: 'set-row-size', start: 0, end: 2999, size: null },
+    ])
+  })
+
   it('records outline ops without shifting cell entries', () => {
     const journal = createEditJournal()
     recordSetRangeValues(journal, 'sheet-1', { 5: { 2: { v: 'keep' } } })

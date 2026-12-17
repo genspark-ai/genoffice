@@ -11,12 +11,19 @@ import {
   EDITOR_ACTIVATED,
   FOCUSING_EDITOR_INPUT_FORMULA,
   FOCUSING_EDITOR_STANDALONE,
+  IConfirmService,
   IContextService,
   IUndoRedoService,
+  LocaleService,
   WrapStrategy,
   type ICellData,
   type IStyleData,
 } from '@univerjs/core'
+import {
+  mergeWouldDiscardValues,
+  planRibbonMergeAction,
+  selectionReachesUnloadedCells,
+} from './merge-helpers'
 import {
   SetInlineFormatBoldCommand,
   SetInlineFormatFontFamilyCommand,
@@ -126,6 +133,7 @@ import {
 import {
   BORDER_COMMAND_TYPES,
   type ActiveWorkbook,
+  lazySheetScreenExtent,
   type LazyWorkbookState,
   type UniverRuntime,
 } from './univer-state'
@@ -139,7 +147,7 @@ import {
   type VisualActionContext,
 } from './visual-actions'
 import type { ChartDialogKind, ChartEditData, ShapeEditChanges } from './WorkbookVisuals'
-import { clampZoomPercent, clampZoomRatio, stepZoomPercent } from './zoom-range'
+import { clampZoomPercent, percentFromRatio, ratioFromPercent, stepZoomPercent } from './zoom-range'
 
 /** The App refs/state the ribbon dispatcher needs; built fresh per call. */
 export interface RibbonCommandContext {
@@ -157,6 +165,11 @@ export interface RibbonCommandContext {
   chartEditRef: { readonly current: (chartPath: string, edit: ChartEditData) => void }
   shapeEditRef: { readonly current: (visualId: string, changes: ShapeEditChanges) => void }
   refreshSelectionFormatRef: { readonly current: () => void }
+  /// The grid's one zoom entry point: it applies the ratio and re-places the
+  /// open cell editor, so the slider and the +/- buttons keep zooming while a
+  /// cell is edited (worksheet.zoom() is refused there). It takes the percent
+  /// the user sees (zoom-range.ts).
+  applyZoom: (percent: number) => void
   selectedVisual: WorkbookVisualObject | null
   selectedChart: {
     readonly isPie: boolean
@@ -912,8 +925,8 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
       const percent =
         command === 'zoom-reset'
           ? 100
-          : stepZoomPercent(Math.round(worksheet.getZoom() * 100), command === 'zoom-in' ? 1 : -1)
-      worksheet.zoom(percent / 100)
+          : stepZoomPercent(percentFromRatio(worksheet.getZoom()), command === 'zoom-in' ? 1 : -1)
+      ctx.applyZoom(percent)
       ctx.setMessage(t('appZoom', { percent }))
       return
     }
@@ -941,9 +954,11 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
       const viewWidth = render.engine.width - skeleton.rowHeaderWidthAndMarginLeft
       const viewHeight = render.engine.height - skeleton.columnHeaderHeightAndMarginTop
       if (right <= left || bottom <= top || viewWidth <= 0 || viewHeight <= 0) return
-      const ratio = clampZoomRatio(
+      // the fit, as the whole percent the user will see, and back to what Univer draws at
+      const percent = percentFromRatio(
         Math.min(viewWidth / (right - left), viewHeight / (bottom - top)),
       )
+      const ratio = ratioFromPercent(percent)
       // Scroll only after the zoom lands: the scroll target clamps against
       // the viewport extents, and at the old ratio a selection near the grid
       // edge clamps short and ends up off-screen.
@@ -951,7 +966,7 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
         .executeCommand('sheet.command.set-zoom-ratio', {
           unitId: workbook.getId(),
           subUnitId: worksheet.getSheetId(),
-          zoomRatio: Number(ratio.toFixed(2)),
+          zoomRatio: Number(ratio.toFixed(4)),
         })
         .then(() =>
           runtime.univerAPI.executeCommand('sheet.command.scroll-to-cell', {
@@ -960,7 +975,7 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
             forceLeft: true,
           }),
         )
-      ctx.setMessage(t('appZoom', { percent: Math.round(ratio * 100) }))
+      ctx.setMessage(t('appZoom', { percent }))
       return
     }
     case 'toggle-headings': {
@@ -1428,7 +1443,7 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
     const raw = Number(command.slice('zoom:'.length))
     if (worksheet && Number.isFinite(raw)) {
       const percent = clampZoomPercent(raw)
-      worksheet.zoom(percent / 100)
+      ctx.applyZoom(percent)
       ctx.setMessage(t('appZoom', { percent }))
     }
     return
@@ -1750,44 +1765,110 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
       }
       case 'merge': {
         const sheet = runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()
-        // Merge Across stays on Univer's command: there is no merge_across op
-        // yet, and one merge_cells per row would fan a whole-column selection
-        // out into a million ops.
-        if (ctx.lazyWorkbookRef.current && sheet && argument !== 'across') {
-          const sheetId = sheet.getSheetId()
-          const top = range.getRow()
-          const left = range.getColumn()
-          const bottom = top + range.getHeight() - 1
-          const right = left + range.getWidth() - 1
-          const a1 = `${columnLabel(left)}${top + 1}:${columnLabel(right)}${bottom + 1}`
-          const ops: WorkbookOperation[] =
-            argument === 'unmerge'
-              ? [{ op: 'unmerge_cells', sheetId, range: a1 }]
-              : [{ op: 'merge_cells', sheetId, range: a1 }]
-          if (argument === 'center') {
-            // The merged cell renders its anchor's format; formatting only the
-            // anchor also keeps whole-column merges under the range-op cap.
-            ops.push({
-              op: 'format_range',
-              sheetId,
-              range: `${columnLabel(left)}${top + 1}`,
-              format: { horizontalAlign: 'center' },
-            })
+        const top = range.getRow()
+        const left = range.getColumn()
+        const bottom = top + range.getHeight() - 1
+        const right = left + range.getWidth() - 1
+        const selection = {
+          startRow: top,
+          endRow: bottom,
+          startColumn: left,
+          endColumn: right,
+        }
+        const rawWorksheet = sheet?.getSheet()
+        const existingMerges = rawWorksheet?.getConfig().mergeData ?? []
+        const plan = planRibbonMergeAction({ argument, selection, existingMerges })
+        if (plan.kind === 'noop') return
+        void (async () => {
+          try {
+            if (plan.kind === 'merge' || plan.kind === 'merge-across') {
+              const cellMatrix = rawWorksheet?.getCellMatrix()
+              // a streamed sheet holds only its loaded window: cells of the sheet
+              // outside it may carry values, so the merge asks first. A sheet
+              // added this session has no file extent and is whole in the grid, as
+              // is a formula-mode workbook once its preload has finished
+              const lazy = ctx.lazyWorkbookRef.current
+              const extent =
+                lazy && sheet && !(lazy.formulaMode && lazy.flags.preloadComplete)
+                  ? lazySheetScreenExtent(lazy, sheet.getSheetId())
+                  : null
+              const unseenCells =
+                !!lazy &&
+                !!sheet &&
+                !!extent &&
+                selectionReachesUnloadedCells(
+                  selection,
+                  lazy.loadedRanges.get(sheet.getSheetId()),
+                  extent,
+                )
+              const wouldDiscard = unseenCells
+                ? true
+                : cellMatrix
+                  ? mergeWouldDiscardValues({
+                      mode: plan.kind === 'merge-across' ? 'merge-across' : 'merge',
+                      selection,
+                      forEachCell: (cb) => {
+                        cellMatrix.forValue(cb)
+                      },
+                    })
+                  : false
+              if (wouldDiscard) {
+                const injector = runtime.univer.__getInjector()
+                const confirmService = injector.get(IConfirmService)
+                const locale = injector.get(LocaleService)
+                const confirmed = await confirmService.confirm({
+                  id: 'sheet.merge.confirm',
+                  title: { title: locale.t('sheets.merge.confirm.warning') },
+                  children: { title: locale.t('sheets.merge.confirm.title') },
+                  cancelText: locale.t('sheets.merge.confirm.cancel'),
+                  confirmText: locale.t('sheets.merge.confirm.confirm'),
+                })
+                if (!confirmed) return
+              }
+            }
+            // Merge Across stays on Univer's command: there is no merge_across op
+            // yet, and one merge_cells per row would fan a whole-column selection
+            // out into a million ops.
+            if (ctx.lazyWorkbookRef.current && sheet && plan.kind !== 'merge-across') {
+              const sheetId = sheet.getSheetId()
+              const a1 = `${columnLabel(left)}${top + 1}:${columnLabel(right)}${bottom + 1}`
+              if (plan.kind === 'unmerge') {
+                await ctx.runOps(
+                  [{ op: 'unmerge_cells', sheetId, range: a1 }],
+                  t('appAppliedToSelection'),
+                )
+                return
+              }
+              const ops: WorkbookOperation[] = []
+              if (plan.needsUnmergeFirst) ops.push({ op: 'unmerge_cells', sheetId, range: a1 })
+              ops.push({ op: 'merge_cells', sheetId, range: a1 })
+              if (plan.center) {
+                // The merged cell renders its anchor's format; formatting only the
+                // anchor also keeps whole-column merges under the range-op cap.
+                ops.push({
+                  op: 'format_range',
+                  sheetId,
+                  range: `${columnLabel(left)}${top + 1}`,
+                  format: { horizontalAlign: 'center' },
+                })
+              }
+              await ctx.runOps(ops, t('appAppliedToSelection'))
+              return
+            }
+            if (plan.kind === 'unmerge') {
+              range.breakApart()
+            } else if (plan.kind === 'merge-across') {
+              range.mergeAcross({ isForceMerge: true })
+            } else {
+              range.merge({ isForceMerge: true })
+              if (plan.center) range.setHorizontalAlignment('center')
+            }
+            ctx.setMessage(t('appAppliedToSelection'))
+          } catch (error: unknown) {
+            ctx.setMessage(error instanceof Error ? error.message : t('appApplyTxFailed'))
           }
-          // return, not break: the post-switch notice must not land before
-          // the async apply (or over a gate refusal)
-          void ctx.runOps(ops, t('appAppliedToSelection'))
-          return
-        }
-        if (argument === 'unmerge') {
-          range.breakApart()
-        } else if (argument === 'across') {
-          range.mergeAcross()
-        } else {
-          range.merge()
-          if (argument === 'center') range.setHorizontalAlignment('center')
-        }
-        break
+        })()
+        return
       }
       case 'format':
         range.setNumberFormat(argument)

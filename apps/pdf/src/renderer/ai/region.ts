@@ -1,6 +1,7 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { pdfToView } from '../annotations'
 import type { PageGeom } from '../annotations'
+import { drawPageOnce } from '../render-turns'
 import type { PageEntry } from '../search'
 
 /** A rectangle in PDF user space: [x1, y1, x2, y2], y up */
@@ -25,6 +26,8 @@ export interface AiRegion {
   display: DisplayRect
   /** PNG (base64, no data: prefix) of the region; set only when it has no extractable text */
   image: string | null
+  /** its text and picture are still being read: not the AI scope yet */
+  reading?: boolean
 }
 
 /** Below this, a region has no text worth sending (same bar as a scanned page, isScannedText) */
@@ -89,7 +92,7 @@ export async function renderRegionPng(
     const canvas = document.createElement('canvas')
     canvas.width = Math.max(1, Math.ceil(display.width * scale))
     canvas.height = Math.max(1, Math.ceil(display.height * scale))
-    await page.render({ canvas, viewport }).promise
+    await drawPageOnce(page, { canvas, viewport })
     const png = canvas.toDataURL('image/png').split(',')[1]
     return png && png.length > 0 ? png : null
   } catch {

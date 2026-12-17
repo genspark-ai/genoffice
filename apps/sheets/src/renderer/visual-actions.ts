@@ -26,7 +26,9 @@ import type { WorkbookVisualObject } from '../shared/desktop-api'
 import {
   isSheetRemoved,
   journalSize,
+  recordCellImageAdd,
   recordVisualAdd,
+  removeCellImageAdd,
   removeVisualAdd,
   updateVisualAdd,
 } from './edit-journal'
@@ -74,6 +76,7 @@ export interface VisualActionContext {
   pivotContext: () => PivotActionContext
   queueDemoVisualInstall: (runtime: UniverRuntime) => void
   refreshLazyVisuals: (state: LazyWorkbookState) => void
+  refreshCellImages: (state: LazyWorkbookState) => void
 }
 
 function queueCtxVisualInstall(ctx: VisualActionContext, runtime: UniverRuntime): void {
@@ -547,6 +550,10 @@ export function insertAiImageVisual(
   const columns = Math.min(16, Math.max(2, Math.round((image.width * scale) / 80)))
   const rows = Math.min(40, Math.max(2, Math.round((image.height * scale) / 22)))
   const base = parseAddress(op.anchorCell)
+  if (op.placement === 'inCell') {
+    placeAiImageInCell(ctx, runtime, state, op.sheetId, base.row, base.column, image)
+    return
+  }
   const visual: WorkbookVisualObject = {
     id: `added-image-${Date.now().toString(36)}-${state.editJournal.visualAdds.length + 1}`,
     sheetId: op.sheetId,
@@ -567,6 +574,46 @@ export function insertAiImageVisual(
   }
   pushVisualAddUndo(ctx, runtime, state, visual)
   queueCtxVisualInstall(ctx, runtime)
+}
+
+function placeAiImageInCell(
+  ctx: VisualActionContext,
+  runtime: UniverRuntime,
+  state: LazyWorkbookState,
+  sheetId: string,
+  row: number,
+  column: number,
+  image: { dataUrl: string; mediaType: string },
+): void {
+  const mediaType = (['image/png', 'image/jpeg', 'image/gif'] as const).find(
+    (type) => type === image.mediaType,
+  )
+  if (!mediaType) throw new Error(t('appVisualEmbedFailed'))
+  const journal = state.editJournal
+  // the picture replaces the cell's value, as Excel's Place in Cell does
+  runtime.univerAPI
+    .getActiveWorkbook()
+    ?.getSheetBySheetId(sheetId)
+    ?.getRange(row, column)
+    .clearContent()
+  const entry = { sheetId, row, column, mediaType, dataUrl: image.dataUrl }
+  const displaced = recordCellImageAdd(journal, entry)
+  const refresh = (): void => {
+    ctx.setPendingEdits(journalSize(journal))
+    ctx.refreshCellImages(state)
+  }
+  pushVisualUndo(runtime, {
+    undo: () => {
+      removeCellImageAdd(journal, sheetId, row, column)
+      if (displaced) recordCellImageAdd(journal, displaced)
+      refresh()
+    },
+    redo: () => {
+      recordCellImageAdd(journal, entry)
+      refresh()
+    },
+  })
+  refresh()
 }
 
 /// AI edit_shape: in-place journal update of a session-added shape,

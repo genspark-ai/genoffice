@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { paintLoop } from '../src/renderer/outline-gutter'
+import { paintLoop, storedColumnHeaderHeight } from '../src/renderer/outline-gutter'
+import { wholePixelHeaderSize } from '../src/renderer/gridline-precision'
 
 function fakeFrames() {
   const pending = new Map<number, () => void>()
@@ -88,5 +89,24 @@ describe('paintLoop: the gutter paints on demand and sleeps when still', () => {
     expect(frames.pending).toBe(0)
     frames.flush()
     expect(paints).toBe(0)
+  })
+})
+
+describe('storedColumnHeaderHeight: the header check compares what was set', () => {
+  it('reads the stored size, not the one rounded to device pixels', () => {
+    // 85% on Excel for Mac's 0.75 base: 20 reads back as 20.39, never 20
+    const scale = 0.85 * 0.75
+    const skeleton = {
+      _columnHeaderHeight: 20,
+      get columnHeaderHeight() {
+        return wholePixelHeaderSize(this._columnHeaderHeight, scale, 1)
+      },
+    }
+    expect(skeleton.columnHeaderHeight).not.toBe(20)
+    expect(storedColumnHeaderHeight(skeleton)).toBe(20)
+  })
+
+  it('falls back to the public size where there is no stored one', () => {
+    expect(storedColumnHeaderHeight({ columnHeaderHeight: 52 })).toBe(52)
   })
 })

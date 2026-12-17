@@ -734,6 +734,7 @@ export const id = {
   ribbonLandscape: 'Lanskap',
   ribbonPaperSize: 'Ukuran',
   ribbonMorePaperSizes: 'Ukuran Kertas Lainnya…',
+  ribbonMoreTabs: 'Tab lainnya',
   ribbonPaperSizeDialogTitle: 'Ukuran Kertas',
   ribbonPaperWidth: 'Lebar',
   ribbonPaperHeight: 'Tinggi',

@@ -79,7 +79,7 @@ Windows 與 Linux。它能開啟並儲存原生的 `.docx`、`.xlsx` 與 `.pptx`
 
 ## <a id="demo"></a>Demo
 
-六款應用程式，一個 AI 面板，一套由 TypeSafe Jev 重新排序的檔案搜尋，
+七款應用程式，一個 AI 面板，一套由 TypeSafe Jev 重新排序的檔案搜尋，
 一個根據你加星號的檔案作答並附上來源的 Ask AI，再加上一套給程式開發
 代理使用的命令列。
 每張截圖都是在 macOS 上實際操作的真實畫面，AI 的動作皆由面板中可見的
@@ -323,6 +323,23 @@ Cursor 及任何其他 MCP 用戶端都能自行啟動 `genoffice mcp`，不必�
 Word 97–2003 的 `.doc`、Excel 的 `.xls` 或 PowerPoint 的 `.ppt` 會在本機轉換成 `.docx`、`.xlsx` 或 `.pptx` 副本後開啟，原檔案不會被改動。圖片、表格、公式、數字格式、填滿和版面配置都會保留。各格式會保留與捨棄哪些內容，請見[舊格式與 ODF 檔案會以轉換後的副本開啟](#legacy-and-odf-files-open-as-converted-copies)。
 
 <img src="../assets/readme/legacy-formats-motion.webp" alt="GenOffice 依序開啟一份虛構的 2004 年度報告的 .ppt、.doc 和 .xls 檔案的縮時畫面，接著是同一張投影片在 PowerPoint 中的原件與在 GenOffice 中的轉換結果並排對照" width="100%">
+
+### 12 · 白板 — 一句話畫出圖，AI 還能接著改
+
+描述一個系統、一個流程或一個團隊，AI 就把它畫到白板上，畫出來的是可以移動、可以改樣式的物件：流程圖、泳道圖、組織圖、心智圖、分層架構圖和循序圖。再說一句，它就替現有的物件改顏色、移動、連線或加註解。Visio `.vsdx` 圖面會以可編輯物件開啟，Mermaid、draw.io 和 Excalidraw 檔案可以匯入，白板可以匯出為 PNG、SVG、PDF 或 Visio，也可以直接插入 Docs 頁面或 Slides 投影片。
+
+<img src="../assets/readme/whiteboard-ai-motion.webp" alt="GenOffice 白板的縮時畫面：AI 面板裡的一句話變成一張四層的線上商店架構圖，包含用戶端、API 閘道、三個服務和各自的資料庫；第二句請求把付款路徑改成橘色並加上一張便利貼；接著匯出面板把白板插入一份新的 Slides 簡報" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="../assets/readme/whiteboard-ai-edit.webp" alt="GenOffice 白板：架構圖中付款路徑為橘色，旁邊有一張便利貼，左側 AI 面板顯示請求和已套用的變更"></td>
+<td width="50%"><img src="../assets/readme/whiteboard-into-slides.webp" alt="GenOffice Slides：新簡報的第一頁放著白板架構圖的圖片"></td>
+</tr>
+<tr>
+<td><b>說一句就能改</b> —— 「把付款路徑上的所有物件改成橘色，並在圖旁邊加一張便利貼。」回覆先列出要改什麼（<i>Edit 4 · Add 1</i>），按下套用才會動白板。</td>
+<td><b>從白板到簡報</b> —— Export board → Insert into Slides 把白板的圖片放到投影片上。同一個面板還能匯出 PNG、SVG、PDF 和 Visio <code>.vsdx</code>。</td>
+</tr>
+</table>
 
 ## 為什麼選 GenOffice
 

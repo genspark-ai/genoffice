@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest'
 import {
   canvasWrapWidth,
   cloneChildGeom,
+  cloneTableOf,
   cloneWindowCount,
   prunedCloneHtml,
+  prunedTableHtml,
   shouldPruneClones,
   type CloneChild,
 } from '../src/renderer/components/PaginationPreview'
@@ -210,5 +212,97 @@ describe('cloneChildGeom', () => {
     expect(
       cloneChildGeom({ top: 100, height: 160, domHeight: 60, footnoteExtraPx: 100 }, raw),
     ).toEqual({ vTop: 100, h: 60 })
+  })
+})
+
+describe('row pruning of a long table', () => {
+  const ROW_H = 100
+  /** rows of 100px; `spans` maps a row to the rowspan of its first cell */
+  const tableOf = (n: number, spans: Record<number, number> = {}) => {
+    const table = document.createElement('table')
+    table.className = 'doc-table'
+    const rows = Array.from({ length: n }, (_, i) => {
+      const first = spans[i] ? `<td rowspan="${spans[i]}">m${i}</td>` : `<td>a${i}</td>`
+      return `<tr id="r${i}">${first}<td>b${i}</td></tr>`
+    })
+    table.innerHTML = `<colgroup><col><col></colgroup><tbody>${rows.join('')}</tbody>`
+    const tops = Array.from({ length: n }, (_, i) => i * ROW_H)
+    return cloneTableOf(table, tops, n * ROW_H, 1)!
+  }
+  const keptRows = (html: string) => [...html.matchAll(/<tr id="r(\d+)"/g)].map((m) => Number(m[1]))
+  const fillerHeights = (html: string) =>
+    [...html.matchAll(/pv-prune-row"><td colspan="(\d+)" style="height:([\d.]+)px/g)].map((m) => [
+      Number(m[1]),
+      Number(m[2]),
+    ])
+
+  it('keeps the rows of the window and both end rows; each run left out is one row of its height', () => {
+    const html = prunedTableHtml(tableOf(100), 4000, 4300)
+    expect(keptRows(html)).toEqual([0, 40, 41, 42, 99])
+    // 39 rows left out: one filler; 56: two, so the rows after keep their nth-child parity
+    expect(fillerHeights(html)).toEqual([
+      [2, 39 * ROW_H],
+      [2, 28 * ROW_H],
+      [2, 28 * ROW_H],
+    ])
+    expect(html.startsWith('<table class="doc-table"><colgroup>')).toBe(true)
+    expect(html.endsWith('</tbody></table>')).toBe(true)
+  })
+
+  it('keeps every row of a vertical merge that reaches the window', () => {
+    const html = prunedTableHtml(tableOf(100, { 37: 5 }), 4000, 4300)
+    expect(keptRows(html)).toEqual([0, 37, 38, 39, 40, 41, 42, 99])
+    expect(fillerHeights(html).slice(0, 2)).toEqual([
+      [2, 18 * ROW_H],
+      [2, 18 * ROW_H],
+    ])
+  })
+
+  it('keeps a row whose content paints into the window from outside it', () => {
+    const t = tableOf(100)
+    t.rows[20].inkBottom = 4050
+    expect(keptRows(prunedTableHtml(t, 4000, 4300))).toEqual([0, 20, 40, 41, 42, 99])
+  })
+
+  it('the window clone of a block list prunes inside the table', () => {
+    const table = tableOf(100)
+    const kids = [kid({ html: '<table>whole</table>', vTop: 0, vBottom: 10000, table })]
+    const out = prunedCloneHtml(kids, 5000, 5100)
+    expect(out).not.toContain('whole')
+    // the block window pad applies to the rows: [4000, 6100]
+    expect(keptRows(out)).toEqual([0, ...Array.from({ length: 21 }, (_, i) => 40 + i), 99])
+  })
+
+  it('every kept row keeps the parity of its position in the table', () => {
+    for (const [lo, hi] of [
+      [4000, 4300],
+      [4100, 4300],
+      [300, 500],
+      [9500, 9700],
+    ]) {
+      const html = prunedTableHtml(tableOf(100, { 37: 5 }), lo, hi)
+      const order = [...html.matchAll(/<tr (?:id="r(\d+)"|class="pv-prune-row")/g)]
+      order.forEach((m, at) => {
+        if (m[1] !== undefined) expect(at % 2).toBe(Number(m[1]) % 2)
+      })
+    }
+  })
+
+  it('leaves a table alone when its rows are not one plain body', () => {
+    const table = document.createElement('table')
+    table.innerHTML =
+      '<tbody><tr><td>a</td></tr><tr><td>b</td></tr></tbody><tbody><tr><td>c</td></tr></tbody>'
+    expect(cloneTableOf(table, [0, 100, 200], 300, 1)).toBeUndefined()
+  })
+
+  it('drops canvas page-gap rows and restores the spans they stretched', () => {
+    const table = document.createElement('table')
+    table.innerHTML =
+      '<tbody><tr><td rowspan="3" data-base-rowspan="2">m</td><td>a</td></tr>' +
+      '<tr class="page-gap"><td>gap</td></tr><tr><td>b</td></tr><tr><td>c</td><td>d</td></tr></tbody>'
+    const t = cloneTableOf(table, [0, 100, 200], 300, 1)!
+    expect(t.rows.map((r) => r.group)).toEqual([0, 0, 1])
+    expect(t.rows[0].html).toContain('rowspan="2"')
+    expect(t.rows.some((r) => r.html.includes('gap'))).toBe(false)
   })
 })

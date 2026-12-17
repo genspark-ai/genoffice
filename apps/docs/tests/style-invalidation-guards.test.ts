@@ -33,6 +33,12 @@ describe('styles.css keeps class changes on the editor root cheap', () => {
     expect(bare).toEqual([])
   })
 
+  it('never counts the children of the page', () => {
+    // on a top-level block the pseudo-class is tried however the rule ends, and from then on
+    // every block inserted restyles all the blocks after it with everything they hold
+    expect(selectors.filter((s) => /\.doc-page > [^ ]*:nth-(last-)?child\(/.test(s))).toEqual([])
+  })
+
   it('has no bare tag after + or ~ behind a compound with no class, id or attribute', () => {
     // such a rule lands in the sibling invalidation set every element answers to:
     // each block inserted in the page restyled every element of that tag after it

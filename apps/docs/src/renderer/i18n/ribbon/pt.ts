@@ -736,6 +736,7 @@ export const pt = {
   ribbonLandscape: 'Paisagem',
   ribbonPaperSize: 'Tamanho',
   ribbonMorePaperSizes: 'Mais Tamanhos de Papel…',
+  ribbonMoreTabs: 'Mais guias',
   ribbonPaperSizeDialogTitle: 'Tamanho do Papel',
   ribbonPaperWidth: 'Largura',
   ribbonPaperHeight: 'Altura',

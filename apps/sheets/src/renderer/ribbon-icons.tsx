@@ -65,7 +65,7 @@ function BorderDashedFrame(): ReactElement {
       y="3.02"
       width="9.96"
       height="9.96"
-      rx="0.42"
+      rx="1"
       strokeWidth="1"
       strokeDasharray="1.5 1.7"
       opacity="0.55"
@@ -76,7 +76,7 @@ function BorderDashedFrame(): ReactElement {
 export function BorderAllIcon(): ReactElement {
   return (
     <BorderSvg>
-      <rect x="3.02" y="3.02" width="9.96" height="9.96" rx="0.42" />
+      <rect x="3.02" y="3.02" width="9.96" height="9.96" rx="1" />
       <path d="M 3.02 8 h 9.96 M 8 3.02 v 9.96" />
     </BorderSvg>
   )
@@ -85,7 +85,7 @@ export function BorderAllIcon(): ReactElement {
 export function BorderOuterIcon(): ReactElement {
   return (
     <BorderSvg>
-      <rect x="3.02" y="3.02" width="9.96" height="9.96" rx="0.42" />
+      <rect x="3.02" y="3.02" width="9.96" height="9.96" rx="1" />
       <path
         d="M 3.02 8 h 9.96 M 8 3.02 v 9.96"
         strokeWidth="1"
@@ -99,7 +99,7 @@ export function BorderOuterIcon(): ReactElement {
 export function BorderThickOuterIcon(): ReactElement {
   return (
     <BorderSvg>
-      <rect x="3.22" y="3.22" width="9.56" height="9.56" rx="0.42" strokeWidth="2.1" />
+      <rect x="3.22" y="3.22" width="9.56" height="9.56" rx="1" strokeWidth="2.1" />
       <path
         d="M 3.02 8 h 9.96 M 8 3.02 v 9.96"
         strokeWidth="1"
@@ -164,9 +164,9 @@ export function BorderNoneIcon(): ReactElement {
 export function SaveIcon(): ReactElement {
   return (
     <Icon>
-      <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
-      <path d="M17 21v-8H7v8" />
-      <path d="M7 3v5h8V3" />
+      <path d="M19.5 21H4.5A1.5 1.5 0 0 1 3 19.5V4.5A1.5 1.5 0 0 1 4.5 3H16L21 8V19.5A1.5 1.5 0 0 1 19.5 21Z" />
+      <path d="M17 21V14.5A1.5 1.5 0 0 0 15.5 13H8.5A1.5 1.5 0 0 0 7 14.5V21" />
+      <path d="M7 3v4.25a.75.75 0 0 0 .75.75h6.5a.75.75 0 0 0 .75-.75V3" />
     </Icon>
   )
 }
@@ -175,9 +175,9 @@ export function SaveIcon(): ReactElement {
 export function SaveAsIcon(): ReactElement {
   return (
     <Icon>
-      <path d="M12.25 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v1.25" />
-      <path d="M7 21v-8h5" />
-      <path d="M7 3v5h8V3" />
+      <path d="M12.25 21H4.5A1.5 1.5 0 0 1 3 19.5V4.5A1.5 1.5 0 0 1 4.5 3H16L21 8V9.25" />
+      <path d="M7 21v-7.25a.75.75 0 0 1 .75-.75H12" />
+      <path d="M7 3v4.25a.75.75 0 0 0 .75.75h6.5a.75.75 0 0 0 .75-.75V3" />
       <path d="m13.25 19.5.75-3.25 5.75-5.75 2.5 2.5-5.75 5.75-3.25.75Z" />
       <path d="m18.75 11.5 2.5 2.5" />
     </Icon>
@@ -283,7 +283,7 @@ export const RIBBON_GLYPH_ICONS: Record<string, ReactElement> = {
   ),
   '📈': (
     <Icon>
-      <path d="M4.5 4.5v15h15" />
+      <path d="M4.5 4.5V18A1.5 1.5 0 0 0 6 19.5H19.5" />
       <path d="m7.5 15.5 3.5-4 2.7 2.5 4.3-5.5" />
     </Icon>
   ),
@@ -300,7 +300,7 @@ export const RIBBON_GLYPH_ICONS: Record<string, ReactElement> = {
   ),
   '∴': (
     <Icon>
-      <path d="M4.5 4.5v15h15" />
+      <path d="M4.5 4.5V18A1.5 1.5 0 0 0 6 19.5H19.5" />
       <circle cx="9" cy="15" r="0.5" fill="currentColor" />
       <circle cx="12" cy="9.5" r="0.5" fill="currentColor" />
       <circle cx="16" cy="12.5" r="0.5" fill="currentColor" />
@@ -331,18 +331,18 @@ export const RIBBON_GLYPH_ICONS: Record<string, ReactElement> = {
   // paste special swaps the text lines for option sliders on the same board
   '📋': (
     <Icon>
-      <path d="M 8.14 18.16 H 5.89 C 4.85 18.16 4 17.31 4 16.26 V 6.79 C 4 5.74 4.85 4.89 5.89 4.89 H 7.32 M 17.26 7.74 V 6.79 C 17.26 5.74 16.41 4.89 15.37 4.89 H 13.95" />
-      <rect x="7.79" y="3" width="5.68" height="2.84" rx="0.95" />
-      <path d="M 18.21 7.74 H 9.68 C 8.64 7.74 7.79 8.59 7.79 9.63 V 19.11 C 7.79 20.15 8.64 21 9.68 21 H 15.49 L 20.11 16.03 V 9.63 C 20.11 8.59 19.26 7.74 18.21 7.74 Z" />
-      <path d="M 10.63 11.05 H 17.26 M 10.63 14.37 H 14.42" />
-      <path d="M 15.37 21 V 16.74 C 15.37 16.21 15.79 15.79 16.32 15.79 H 20.11" />
+      <path d="M8.56 17.48H5.63A0.75 0.75 0 0 1 4.88 16.73V7.36C4.88 6.43 5.64 5.67 6.56 5.67H7.83M16.68 8.21V7.36C16.68 6.43 15.92 5.67 15 5.67H13.74" />
+      <rect x="8.25" y="3.99" width="5.06" height="2.53" rx="0.85" />
+      <path d="M17.72 8.21H9.75A1.5 1.5 0 0 0 8.25 9.71V18.51A1.5 1.5 0 0 0 9.75 20.01H15.11L19.22 15.59V9.71A1.5 1.5 0 0 0 17.72 8.21Z" />
+      <path d="M 10.78 11.15 H 16.68 M 10.78 14.11 H 14.15" />
+      <path d="M15 20.01V16.12A0.75 0.75 0 0 1 15.75 15.37H19.22" />
     </Icon>
   ),
   '📑': (
     <Icon>
-      <path d="M 14.99 5.02 H 16.98 C 18.09 5.02 18.98 5.92 18.98 7.04 L 18.88 19.02 C 18.87 20.11 17.98 21 16.88 21 H 6.88 C 5.77 21 4.87 20.09 4.88 18.98 L 4.98 7 C 4.98 5.91 5.88 5.02 6.98 5.02 H 8.99" />
-      <rect x="9.16" y="3.5" width="5.68" height="2.84" rx="0.95" />
-      <path d="M 8 10 H 16 M 8 13.5 H 16 M 8 17 H 13" />
+      <path d="M14.72 5.65H17.62A0.75 0.75 0 0 1 18.36 6.4L18.26 18.69A1.5 1.5 0 0 1 16.75 20.19H7A1.5 1.5 0 0 1 5.52 18.69L5.62 6.4A0.75 0.75 0 0 1 6.37 5.65H9.26" />
+      <rect x="9.42" y="4.26" width="5.17" height="2.58" rx="0.86" />
+      <path d="M 8.36 10.18 H 15.64 M 8.36 13.37 H 15.64 M 8.36 16.55 H 12.91" />
     </Icon>
   ),
   // cut / copy / format painter share one 24-canvas design across all three
@@ -356,8 +356,8 @@ export const RIBBON_GLYPH_ICONS: Record<string, ReactElement> = {
   ),
   '⧉': (
     <Icon>
-      <rect x="7" y="7" width="14" height="14" rx="3" />
-      <path d="M 14.5 4 H 7 C 5.34 4 4 5.34 4 7 V 14.5" />
+      <rect x="7.75" y="7.75" width="11.5" height="11.5" rx="1.5" />
+      <path d="M14 4.75H6.25A1.5 1.5 0 0 0 4.75 6.25V14" />
     </Icon>
   ),
   '🖌': (
@@ -396,7 +396,7 @@ export const RIBBON_GLYPH_ICONS: Record<string, ReactElement> = {
   '🗨': (
     // Square-corner comment bubble with text lines, shared with docs/slides IconComment
     <Icon>
-      <path d="M 4.51 4.87 h 14.99 v 10.22 h -8.18 L 7.23 19.18 v -4.09 h -2.73 z" />
+      <path d="M6.01 4.87H18A1.5 1.5 0 0 1 19.5 6.37V13.59A1.5 1.5 0 0 1 18 15.09H11.32L7.23 19.18V15.09H4.5L4.51 6.37A1.5 1.5 0 0 1 6.01 4.87Z" />
       <path d="M 7.91 8.28 h 8.18 M 7.91 11.68 h 5.45" />
     </Icon>
   ),
@@ -413,9 +413,16 @@ export const RIBBON_GLYPH_ICONS: Record<string, ReactElement> = {
       <path d="m4.75 13.75 4.75 5L19.25 5.75" />
     </Icon>
   ),
+  // check spelling as you type: a letter over the squiggle that marks a misspelling
+  '﹏': (
+    <Icon>
+      <path d="M7.25 13.25 12 4.5l4.75 8.75M9 10h6" />
+      <path d="M4.5 18.5c1.25-1.75 2.5-1.75 3.75 0s2.5 1.75 3.75 0 2.5-1.75 3.75 0 2.5 1.75 3.75 0" />
+    </Icon>
+  ),
   '☑': (
     <Icon>
-      <rect x="4.75" y="4.75" width="14.5" height="14.5" rx="2" />
+      <rect x="4.75" y="4.75" width="14.5" height="14.5" rx="1.5" />
       <path d="m8.5 12.5 2.5 2.5 4.75-5.5" />
     </Icon>
   ),
@@ -462,7 +469,7 @@ export const RIBBON_GLYPH_ICONS: Record<string, ReactElement> = {
   ),
   '🗠': (
     <Icon>
-      <path d="M4.5 4.5v15h15" />
+      <path d="M4.5 4.5V18A1.5 1.5 0 0 0 6 19.5H19.5" />
       <path d="m7.5 15.5 3.5-4 2.7 2.5 4.3-5.5" />
     </Icon>
   ),
@@ -486,7 +493,7 @@ export const RIBBON_GLYPH_ICONS: Record<string, ReactElement> = {
   ),
   '🧮': (
     <Icon>
-      <rect x="6.08" y="4.49" width="11.83" height="15.02" rx="1.82" />
+      <rect x="6.08" y="4.49" width="11.83" height="15.02" rx="1.5" />
       <path d="M 8.59 7.22 h 6.83 v 2.73 h -6.82 z" />
       <circle cx="9.04" cy="13.14" r="0.36" fill="currentColor" stroke="none" />
       <circle cx="12" cy="13.14" r="0.36" fill="currentColor" stroke="none" />
@@ -499,26 +506,26 @@ export const RIBBON_GLYPH_ICONS: Record<string, ReactElement> = {
   // ---- grids / tables / layout ----
   '▦': (
     <Icon>
-      <rect x="4.5" y="4.5" width="15" height="15" rx="1.5" />
-      <path d="M4.5 9.5h15M4.5 14.5h15M9.5 4.5v15M14.5 4.5v15" />
+      <rect x="5" y="5" width="14" height="14" rx="1.5" />
+      <path d="M 5 9.67 h 14 M 5 14.33 h 14 M 9.67 5 v 14 M 14.33 5 v 14" />
     </Icon>
   ),
   '⊞': (
     <Icon>
-      <rect x="4.5" y="4.5" width="15" height="15" rx="1.5" />
-      <path d="M4.5 9.5h15M10.5 9.5v10" />
+      <rect x="5" y="5" width="14" height="14" rx="1.5" />
+      <path d="M 5 9.67 h 14 M 10.6 9.67 v 9.33" />
     </Icon>
   ),
   '▤': (
     <Icon>
-      <rect x="4.5" y="4.5" width="15" height="15" rx="1.5" />
-      <path d="M4.5 9.5h15M4.5 14.5h15" />
+      <rect x="5" y="5" width="14" height="14" rx="1.5" />
+      <path d="M 5 9.67 h 14 M 5 14.33 h 14" />
     </Icon>
   ),
   '⊟': (
     <Icon>
-      <rect x="4.75" y="4.75" width="14.5" height="14.5" rx="2" />
-      <path d="M8.75 12h6.5" />
+      <rect x="5.11" y="5.11" width="13.77" height="13.77" rx="1.5" />
+      <path d="M 8.91 12 h 6.18" />
     </Icon>
   ),
   '⊕': (
@@ -535,14 +542,14 @@ export const RIBBON_GLYPH_ICONS: Record<string, ReactElement> = {
   ),
   '⿴': (
     <Icon>
-      <rect x="4.5" y="4.5" width="15" height="15" rx="1.5" />
-      <rect x="8.25" y="8.25" width="7.5" height="7.5" rx="0.75" />
+      <rect x="5" y="5" width="14" height="14" rx="1.5" />
+      <rect x="8.5" y="8.5" width="7" height="7" rx="1.5" />
     </Icon>
   ),
   '⤢': (
     <Icon>
       <rect x="4.75" y="4.75" width="8.75" height="12" rx="1.5" />
-      <rect x="9" y="13.5" width="10.25" height="5.75" rx="1.5" />
+      <rect x="9" y="13.5" width="10.25" height="5.75" rx="0.75" />
     </Icon>
   ),
   '▭': (
@@ -552,13 +559,13 @@ export const RIBBON_GLYPH_ICONS: Record<string, ReactElement> = {
   ),
   '⬚': (
     <Icon>
-      <rect x="5" y="5" width="14" height="14" rx="1" strokeDasharray="3 2.7" />
+      <rect x="5" y="5" width="14" height="14" rx="1.5" strokeDasharray="3 2.7" />
     </Icon>
   ),
   '┆': (
     <Icon>
-      <path d="M6.5 8.75v-2.5a1.5 1.5 0 0 1 1.5-1.5h8a1.5 1.5 0 0 1 1.5 1.5v2.5" />
-      <path d="M6.5 15.25v2.5a1.5 1.5 0 0 0 1.5 1.5h8a1.5 1.5 0 0 0 1.5-1.5v-2.5" />
+      <path d="M6.5 8.75V5.5A0.75 0.75 0 0 1 7.25 4.75H16.75A0.75 0.75 0 0 1 17.5 5.5V8.75" />
+      <path d="M6.5 15.25V18.5A0.75 0.75 0 0 0 7.25 19.25H16.75A0.75 0.75 0 0 0 17.5 18.5V15.25" />
       <path d="M4.75 12h14.5" strokeDasharray="2.5 2.5" />
     </Icon>
   ),
@@ -579,9 +586,9 @@ export const RIBBON_GLYPH_ICONS: Record<string, ReactElement> = {
   ),
   '🖼': (
     <Icon>
-      <rect x="3.9" y="4.98" width="16.2" height="14.04" rx="2.16" />
-      <circle cx="8.76" cy="9.57" r="1.51" />
-      <path d="m 4.44 16.86 4.21 -4.21 3.51 3.51 3.62 -3.62 3.78 3.78" />
+      <rect x="4.39" y="5.4" width="15.23" height="13.2" rx="1.5" />
+      <circle cx="8.95" cy="9.72" r="1.42" />
+      <path d="m 4.89 16.57 3.96 -3.96 3.3 3.3 3.4 -3.4 3.55 3.55" />
     </Icon>
   ),
   '◇': (
@@ -599,13 +606,13 @@ export const RIBBON_GLYPH_ICONS: Record<string, ReactElement> = {
   ),
   '🗎': (
     <Icon>
-      <path d="M 13.37 4.49 H 7.68 c -0.76 0 -1.36 0.61 -1.36 1.37 v 12.29 c 0 0.76 0.61 1.37 1.37 1.37 h 8.65 c 0.76 0 1.37 -0.61 1.37 -1.36 V 8.82 L 13.37 4.49 Z" />
+      <path d="M13.37 4.49H7.82A1.5 1.5 0 0 0 6.32 5.99V18.02A1.5 1.5 0 0 0 7.82 19.52H16.21A1.5 1.5 0 0 0 17.71 18.02V8.82L13.37 4.49Z" />
       <path d="M 13.37 4.49 V 8.82 h 4.32" />
     </Icon>
   ),
   '🗒': (
     <Icon>
-      <path d="M 13.37 4.49 H 7.68 c -0.76 0 -1.36 0.61 -1.36 1.37 v 12.29 c 0 0.76 0.61 1.37 1.37 1.37 h 8.65 c 0.76 0 1.37 -0.61 1.37 -1.36 V 8.82 L 13.37 4.49 Z" />
+      <path d="M13.37 4.49H7.82A1.5 1.5 0 0 0 6.32 5.99V18.02A1.5 1.5 0 0 0 7.82 19.52H16.21A1.5 1.5 0 0 0 17.71 18.02V8.82L13.37 4.49Z" />
       <path d="M 13.37 4.49 V 8.82 h 4.32" />
       <path d="M 9.27 12.46 h 5.46 M 9.27 15.19 h 3.64" />
     </Icon>
@@ -632,20 +639,20 @@ export const RIBBON_GLYPH_ICONS: Record<string, ReactElement> = {
   ),
   '🏷': (
     <Icon>
-      <path d="M12.6 4.75H7a2.25 2.25 0 0 0-2.25 2.25v5.6c0 .6.24 1.17.66 1.59l5.9 5.9a2.25 2.25 0 0 0 3.18 0l4.86-4.86a2.25 2.25 0 0 0 0-3.18l-5.9-5.9a2.25 2.25 0 0 0-1.59-.66Z" />
+      <path d="M12.6 4.75H6.25A1.5 1.5 0 0 0 4.75 6.25V12.6C4.75 13.2 4.99 13.77 5.41 14.19L11.31 20.09A2.25 2.25 0 0 0 14.49 20.09L19.35 15.23A2.25 2.25 0 0 0 19.35 12.05L13.45 6.15A2.25 2.25 0 0 0 11.86 5.49Z" />
       <circle cx="9" cy="9" r="1.2" />
     </Icon>
   ),
   '🔒': (
     <Icon>
-      <rect x="5.75" y="10.5" width="12.5" height="9" rx="2" />
+      <rect x="5.75" y="10.5" width="12.5" height="9" rx="1.5" />
       <path d="M8.75 10.5V8a3.25 3.25 0 0 1 6.5 0v2.5" />
       <circle cx="12" cy="15" r="1" fill="currentColor" stroke="none" />
     </Icon>
   ),
   '🔐': (
     <Icon>
-      <rect x="5.75" y="10.5" width="12.5" height="9" rx="2" />
+      <rect x="5.75" y="10.5" width="12.5" height="9" rx="1.5" />
       <path d="M8.75 10.5V8a3.25 3.25 0 0 1 6.5 0v2.5" />
       <circle cx="12" cy="15" r="1" fill="currentColor" stroke="none" />
     </Icon>
@@ -718,20 +725,20 @@ export const RIBBON_GLYPH_ICONS: Record<string, ReactElement> = {
   // ---- windows / panes ----
   '🗔': (
     <Icon>
-      <rect x="5.17" y="5.63" width="13.65" height="12.74" rx="1.37" />
+      <rect x="5.17" y="5.63" width="13.65" height="12.74" rx="1.5" />
       <path d="M 5.17 9.27 h 13.65" />
     </Icon>
   ),
   '◫': (
     <Icon>
-      <rect x="4.5" y="5" width="15" height="14" rx="1.5" />
-      <path d="M12 5v14" />
+      <rect x="5" y="5.47" width="14" height="13.07" rx="1.5" />
+      <path d="M 12 5.47 v 13.07" />
     </Icon>
   ),
   '▥': (
     <Icon>
-      <rect x="4.5" y="4.5" width="15" height="15" rx="1.5" />
-      <path d="M9.5 4.5v15M14.5 4.5v15" />
+      <rect x="5" y="5" width="14" height="14" rx="1.5" />
+      <path d="M 9.67 5 v 14 M 14.33 5 v 14" />
     </Icon>
   ),
   '⬡': (
@@ -805,7 +812,7 @@ export const RIBBON_GLYPH_ICONS: Record<string, ReactElement> = {
   ),
   '∅': (
     <Icon>
-      <rect x="4.75" y="4.75" width="14.5" height="14.5" rx="2" />
+      <rect x="4.75" y="4.75" width="14.5" height="14.5" rx="1.5" />
       <path d="m6.5 17.5 11-11" />
     </Icon>
   ),
@@ -818,19 +825,99 @@ export const RIBBON_GLYPH_ICONS: Record<string, ReactElement> = {
   ),
   '⤴': (
     <Icon>
-      <text
-        x="2.5"
-        y="17.5"
-        fontSize="12"
-        fill="currentColor"
-        stroke="none"
-        fontFamily="Segoe UI, sans-serif"
-      >
-        ab
-      </text>
-      <path d="m15.75 11.75 5.25-5.25" />
-      <path d="M17.25 6.5H21v3.75" />
+      <circle cx="6.5" cy="15" r="2.75" />
+      <path d="M9.25 12.25v5.5M12.5 8.75v9" />
+      <circle cx="15.25" cy="15" r="2.75" />
+      <path d="m16.25 9.75 4-4M17.5 5.75h2.75V8.5" />
     </Icon>
+  ),
+  // ---- letterforms drawn in the ribbon's line ----
+  // These used to fall through to font glyphs, which painted a different
+  // stem at every size beside the 1.15px icons. π, Ω and the sub/superscript
+  // pair carry the Docs ribbon's geometry (its 16 canvas x 1.5).
+  ƒx: (
+    <Icon>
+      <path d="M11.5 5.4c-.45-.4-1-.6-1.6-.6-1.2 0-1.95.75-2.2 2.1L6 16.8c-.25 1.45-.95 2.2-2.1 2.2M5.5 10.25h5.25" />
+      <path d="M13.25 11.25 19.75 18.75M19.75 11.25 13.25 18.75" />
+    </Icon>
+  ),
+  ƒ: (
+    <Icon>
+      <path d="M15.75 5.4c-.45-.4-1-.6-1.6-.6-1.2 0-1.95.75-2.2 2.1l-1.7 9.9C10 18.25 9.3 19 8.15 19M9.75 10.25H15" />
+    </Icon>
+  ),
+  $: (
+    <Icon>
+      <path d="M12 3.75v16.5M16 8.5c0-1.65-1.6-2.75-4-2.75S8 6.85 8 8.65c0 1.9 1.6 2.6 4 3.2s4.1 1.4 4.1 3.35c0 1.9-1.7 3.05-4.1 3.05s-4.2-1.15-4.2-2.9" />
+    </Icon>
+  ),
+  '?': (
+    <Icon>
+      <path d="M8.5 8.9c.1-2.2 1.5-3.65 3.6-3.65 2 0 3.4 1.35 3.4 3.2 0 1.6-.85 2.4-2 3.2-1 .7-1.45 1.35-1.45 2.6v.5" />
+      <path d="M12.05 18.4v.2" />
+    </Icon>
+  ),
+  θ: (
+    <Icon>
+      <ellipse cx="12" cy="12" rx="4.75" ry="7.25" />
+      <path d="M7.25 12h9.5" />
+    </Icon>
+  ),
+  '⋯': (
+    <Icon>
+      <circle cx="5.75" cy="12" r="1" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="1" fill="currentColor" stroke="none" />
+      <circle cx="18.25" cy="12" r="1" fill="currentColor" stroke="none" />
+    </Icon>
+  ),
+  π: (
+    <Icon>
+      <path d="M4.95 8.4c.75-.9 1.65-1.35 2.85-1.35h11.25M9.6 7.05c0 4.95-.75 9-2.55 11.85M15.15 7.05v9.6c0 1.5.75 2.25 2.1 2.25.75 0 1.35-.3 1.8-.75" />
+    </Icon>
+  ),
+  Ω: (
+    <Icon>
+      <path d="M5.1 18.9h4.05v-1.95C6.75 15.75 5.4 13.65 5.4 11.1 5.4 7.35 8.4 4.8 12 4.8s6.6 2.55 6.6 6.3c0 2.55-1.35 4.65-3.75 5.85v1.95h4.05" />
+    </Icon>
+  ),
+  'x²': (
+    <Icon>
+      <path d="M4.05 9.9 12.45 19.5M12.45 9.9 4.05 19.5" />
+      <path d="M15.9 7.05a2.25 2.25 0 0 1 4.5 0c0 1.35-1.275 2.4-4.5 4.65h4.725" />
+    </Icon>
+  ),
+  'x₂': (
+    <Icon>
+      <path d="M4.05 6.9 12.45 16.5M12.45 6.9 4.05 16.5" />
+      <path d="M15.9 14.85a2.25 2.25 0 0 1 4.5 0c0 1.35-1.275 2.4-4.5 4.65h4.725" />
+    </Icon>
+  ),
+  // row height / column width menu: a double arrow between two rules
+  '⇳': (
+    <Icon>
+      <path d="M6.25 4.5h11.5M6.25 19.5h11.5M12 7.5v9M9.75 9.75 12 7.5l2.25 2.25M9.75 14.25 12 16.5l2.25-2.25" />
+    </Icon>
+  ),
+  // AI translate: the Docs Review tab's glyph (spark, frame corners, letter).
+  // The key is the Han character U+6587 the Review tab passes as its symbol.
+  '\u6587': (
+    <svg
+      className="ai-glyph"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path
+        transform="translate(-11 -11)"
+        d="M17 14l.26.7c.34.91.5 1.37.84 1.7.33.33.79.5 1.7.84l.7.26-.7.26c-.91.34-1.37.5-1.7.84-.34.33-.5.79-.84 1.7L17 21l-.26-.7c-.34-.91-.5-1.37-.84-1.7-.33-.34-.79-.5-1.7-.84l-.7-.26.7-.26c.91-.34 1.37-.5 1.7-.84.34-.33.5-.79.84-1.7L17 14z"
+      />
+      <path d="M3 15v3a3 3 0 0 0 3 3h3M15 3h3a3 3 0 0 1 3 3v3" />
+      <path d="M10.5 18 14 9.5l3.5 8.5M11.7 15.2h4.6" />
+    </svg>
   ),
 }
 

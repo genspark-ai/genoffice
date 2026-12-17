@@ -16,9 +16,11 @@ import {
   hasContentTypeOverride,
   maxRelationshipIdNumber,
 } from './xml-utils'
-import { relsPathFor, resolveTarget } from './zip'
+import { relsPathFor, resolveTarget, type PackageArchive } from './zip'
 import { appendRawElements, type OpenedPptx } from './index'
 import { nextCNvPrId } from './insert'
+import { collectPart, importSlideParts } from './slide-transfer'
+import { relTarget } from './dgm-write'
 import {
   CHART_WORKBOOK_REL_TYPE,
   XLSX_CONTENT_TYPE,
@@ -222,7 +224,8 @@ export interface NewChartOptions extends ChartStyleOptions {
 }
 
 const CHART_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml'
-const CHART_REL_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart'
+export const CHART_REL_TYPE =
+  'http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart'
 const C_NS = 'http://schemas.openxmlformats.org/drawingml/2006/chart'
 const A_NS = 'http://schemas.openxmlformats.org/drawingml/2006/main'
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
@@ -1201,4 +1204,64 @@ function addChartEx(
     '</mc:Choice><mc:Fallback/></mc:AlternateContent>'
   const r = appendRawElements(opened, slideIndex, [frameXml])
   return r ? { slide: r.slide, elementId: r.elementIds[r.elementIds.length - 1]! } : null
+}
+
+/** Whether a slide relationship targets a classic chart or ChartEx part. */
+export function isChartRelType(relType: string): boolean {
+  return relType === CHART_REL_TYPE || relType === CHARTEX_REL_TYPE
+}
+
+/**
+ * Clones a chart part and its dependent parts (embedded workbook, chartEx styles/colors,
+ * userShapes, overrides) under fresh archive names and rewrites internal rels targets.
+ */
+export function cloneChartPart(archive: PackageArchive, chartPath: string): string | null {
+  if (!archive.entries.has(chartPath)) return null
+  const parts: Record<string, string> = {}
+  const contentTypes: Record<string, string> = {}
+  collectPart(archive, chartPath, parts, contentTypes)
+  const pathMap = importSlideParts(archive, parts, contentTypes)
+  return pathMap.get(chartPath) ?? null
+}
+
+/** Retargets an existing relationship on `slidePath` to `targetPartPath`. */
+export function retargetRelationshipTarget(
+  archive: PackageArchive,
+  slidePath: string,
+  relId: string,
+  targetPartPath: string,
+): boolean {
+  const relsPath = relsPathFor(slidePath)
+  const relsXml = archive.readText(relsPath)
+  if (!relsXml) return false
+  const escapedId = relId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const tag: string | undefined = new RegExp(
+    `<Relationship\\b[^>]*\\bId\\s*=\\s*(["'])${escapedId}\\1[^>]*>`,
+  ).exec(relsXml)?.[0]
+  if (!tag) return false
+  const retargeted = tag.replace(
+    /\bTarget\s*=\s*(["'])(.*?)\1/,
+    () => `Target="${escapeXmlAttr(relTarget(slidePath, targetPartPath))}"`,
+  )
+  archive.entries.set(
+    relsPath,
+    Buffer.from(
+      relsXml.replace(tag, () => retargeted),
+      'utf8',
+    ),
+  )
+  return true
+}
+
+/**
+ * Clones every chart part referenced by `slidePath` so a duplicated slide edits its
+ * own chart XML and embedded workbook independently of the source slide.
+ */
+export function cloneSlideChartParts(archive: PackageArchive, slidePath: string): void {
+  for (const rel of archive.readRels(slidePath).values()) {
+    if (!isChartRelType(rel.type) || rel.targetMode === 'External') continue
+    const source = resolveTarget(slidePath, rel.target)
+    const copy = cloneChartPart(archive, source)
+    if (copy) retargetRelationshipTarget(archive, slidePath, rel.id, copy)
+  }
 }

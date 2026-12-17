@@ -26,7 +26,12 @@ import {
 import { ERROR_TYPE_SET, type ErrorType } from '@univerjs/engine-formula'
 import { FontCache, getFontStyleString } from '@univerjs/engine-render'
 import { ConditionalFormattingService } from '@univerjs/preset-sheets-conditional-formatting'
-import { INTERCEPTOR_POINT, SheetInterceptorService } from '@univerjs/sheets'
+import {
+  BEFORE_CELL_EDIT,
+  INTERCEPTOR_POINT,
+  INumfmtService,
+  SheetInterceptorService,
+} from '@univerjs/sheets'
 
 import { getWorkbookMdw } from './app-constants'
 import {
@@ -113,6 +118,21 @@ export function hostLocalePattern(pattern: string): string {
   const type = patternType(base)
   if (type === 'date' || type === 'datetime' || type === 'time') return base
   return stripped
+}
+
+/**
+ * The edit text for a cell whose display is the #### overflow fill: its raw
+ * number re-formatted with no width limit; null for anything else (a literal
+ * hash STRING the user typed, or an unhashed display) keeps the incoming text.
+ */
+export function unhashedEditorText(
+  display: unknown,
+  rawValue: unknown,
+  pattern: string | undefined,
+): string | null {
+  if (typeof display !== 'string' || !/^#+$/.test(display)) return null
+  if (typeof rawValue !== 'number') return null
+  return safeFormat(pattern ?? 'General', rawValue)
 }
 
 function safeFormat(pattern: string, value: number | string): string | null {
@@ -981,10 +1001,31 @@ export function installNumberFormatFix(
       )
     },
   })
+  // The cell EDITOR composes its content through the BEFORE_CELL_EDIT write
+  // chain, and for date/time/custom formats Univer passes the display cell
+  // through as the edit text — committing a hashed cell unchanged (F2,
+  // Enter) would store the literal #### as text. Rebuild the edit text from
+  // the raw value at full width before Univer's own editor hook sees it.
+  const numfmtService = injector.get(INumfmtService)
+  const editorUnhash = interceptorService.writeCellInterceptor.intercept(BEFORE_CELL_EDIT, {
+    priority: 95,
+    handler: (value, context, next) => {
+      const raw = context.worksheet.getCellRaw(context.row, context.col)
+      const pattern = numfmtService.getValue(
+        context.unitId,
+        context.subUnitId,
+        context.row,
+        context.col,
+      )?.pattern
+      const text = unhashedEditorText(value?.v, raw?.v, pattern)
+      return next(text === null ? value : { ...value, v: text })
+    },
+  })
   return {
     dispose() {
       valueFix.dispose()
       yenFix.dispose()
+      editorUnhash()
       stopSeparatorWatch()
     },
   }

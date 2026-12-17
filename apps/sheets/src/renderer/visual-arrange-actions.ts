@@ -67,6 +67,7 @@ export interface VisualArrangeContext {
   resyncChart: (state: LazyWorkbookState, editKey: string) => void
   /// Reinstalls the in-cell picture overlays after a session embed.
   refreshCellImages: (state: LazyWorkbookState) => void
+  viewImage: (dataUrl: string) => void
 }
 
 /// Pixel size of the frame the dialog edits (unzoomed sheet pixels).
@@ -131,7 +132,7 @@ export function handleVisualCommand(
       const ids = selectedVisualIds().includes(visualId) ? selectedVisualIds() : [visualId]
       for (const id of ids) ctx.shapeEditRef.current(id, { remove: true })
       clearVisualSelection()
-    } else {
+    } else if (group !== 'view') {
       ctx.setMessage(t('appVisualNotEditable'))
     }
     return true
@@ -158,6 +159,9 @@ export function handleVisualCommand(
       else ctx.shapeEditRef.current(visualId, { remove: true })
       return true
     }
+    case 'view':
+      if (visual.kind === 'image') void viewPicture(ctx, state, visual)
+      return true
     case 'embed-in-cell':
       void embedVisualInCell(ctx, runtime, state, visual)
       return true
@@ -593,6 +597,59 @@ async function pictureDataUrl(
     return await workbookMediaDataUrl(media)
   } catch {
     return null
+  }
+}
+
+let viewRequest = 0
+
+async function viewPicture(
+  ctx: VisualArrangeContext,
+  state: LazyWorkbookState,
+  visual: WorkbookVisualObject,
+): Promise<void> {
+  // Only the latest request may open the viewer: a slow load must not
+  // replace a newer picture or reopen a viewer the user already closed.
+  const request = ++viewRequest
+  const source = await pictureDataUrl(state, visual)
+  if (source === null) return
+  const shown = visual.crop ? await cropDataUrl(source, visual.crop) : source
+  if (request === viewRequest) ctx.viewImage(shown)
+}
+
+/// The viewer shows what the sheet shows: cropped-away pixels stay hidden.
+export function cropDataUrl(
+  source: string,
+  crop: NonNullable<WorkbookVisualObject['crop']>,
+): Promise<string> {
+  return new Promise((resolve) => {
+    const image = new Image()
+    image.onerror = () => resolve(source)
+    image.onload = () => {
+      const rect = cropRect(image.naturalWidth, image.naturalHeight, crop)
+      const canvas = document.createElement('canvas')
+      canvas.width = rect.width
+      canvas.height = rect.height
+      const context = canvas.getContext('2d')
+      if (!rect.width || !rect.height || !context) return resolve(source)
+      context.drawImage(image, -rect.left, -rect.top)
+      resolve(canvas.toDataURL('image/png'))
+    }
+    image.src = source
+  })
+}
+
+export function cropRect(
+  width: number,
+  height: number,
+  crop: NonNullable<WorkbookVisualObject['crop']>,
+): { left: number; top: number; width: number; height: number } {
+  const left = Math.round(width * crop.left)
+  const top = Math.round(height * crop.top)
+  return {
+    left,
+    top,
+    width: Math.max(0, Math.round(width * (1 - crop.right)) - left),
+    height: Math.max(0, Math.round(height * (1 - crop.bottom)) - top),
   }
 }
 

@@ -50,7 +50,7 @@ GenOffice は、macOS・Windows・Linux で動作する、Microsoft Office に�
 
 ## <a id="demo"></a>デモ
 
-6 つのアプリ、1 つの AI パネル、TypeSafe Jev が並べ替えるファイル検索、スター付きファイルから出典付きで答える Ask AI、そしてコーディングエージェント向けのコマンドライン。すべてのスクリーンショットは macOS 上の実際のアプリで撮影したもので、AI はパネル内に表示されているプロンプトそのもので動かしています。
+7 つのアプリ、1 つの AI パネル、TypeSafe Jev が並べ替えるファイル検索、スター付きファイルから出典付きで答える Ask AI、そしてコーディングエージェント向けのコマンドライン。すべてのスクリーンショットは macOS 上の実際のアプリで撮影したもので、AI はパネル内に表示されているプロンプトそのもので動かしています。
 
 ### 1 · Docs — `.docx` を開いて、レビューできる AI で編集
 
@@ -219,6 +219,23 @@ Word ドキュメントを組み立てる様子を見守ることもできます
 Word 97–2003 の `.doc`、Excel の `.xls`、PowerPoint の `.ppt` は、お使いのマシン上で変換された `.docx`、`.xlsx`、`.pptx` のコピーとして開きます。元のファイルは変更されません。画像、表、数式、表示形式、塗りつぶし、レイアウトが引き継がれます。各形式で何が保持され、何が失われるかは[旧形式と ODF のファイルは変換されたコピーとして開く](#legacy-and-odf-files-open-as-converted-copies)にまとめています。
 
 <img src="../assets/readme/legacy-formats-motion.webp" alt="GenOffice が架空の 2004 年度年次報告書の 3 つのファイルを開くタイムラプス：6 枚構成の .ppt を Slides でめくり、表紙画像と網掛けの表がある .doc を Docs でスクロールし、合計付きの売上表の .xls を Sheets で表示する。最後に 1 枚のスライドを、PowerPoint で開いた元の .ppt と GenOffice で変換したデッキとで並べて表示" width="100%">
+
+### 12 · ホワイトボード — ひとことで図を描き、AI がそのまま編集を続けます
+
+システム、プロセス、チームを説明すると、AI が移動もスタイル変更もできるオブジェクトとしてボードに描きます。フローチャート、スイムレーン、組織図、マインドマップ、階層アーキテクチャ図、シーケンス図に対応します。もう一度頼めば、すでにあるオブジェクトの色を変え、動かし、つなぎ、注記を付けます。Visio の `.vsdx` 図面は編集できるオブジェクトとして開き、Mermaid、draw.io、Excalidraw のファイルを取り込めます。ボードは PNG、SVG、PDF、Visio に書き出せるほか、Docs のページや Slides のスライドに直接挿入できます。
+
+<img src="../assets/readme/whiteboard-ai-motion.webp" alt="GenOffice ホワイトボードのタイムラプス：AI パネルのひとことが 4 層のオンラインストアのアーキテクチャ図になり、2 つ目の依頼で決済の経路がオレンジになって付箋が追加され、書き出しパネルからボードが新しい Slides のプレゼンテーションに挿入される" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="../assets/readme/whiteboard-ai-edit.webp" alt="GenOffice ホワイトボード：決済の経路がオレンジになり付箋が付いたアーキテクチャ図と、適用済みの変更を示す AI パネル"></td>
+<td width="50%"><img src="../assets/readme/whiteboard-into-slides.webp" alt="GenOffice Slides：1 枚目のスライドにホワイトボードの図の画像が入った新しいプレゼンテーション"></td>
+</tr>
+<tr>
+<td><b>頼んで編集</b> — 「決済の経路にあるものをすべてオレンジにして、図の横に付箋を追加して」。返答には変更内容（<i>Edit 4 · Add 1</i>）が先に示され、適用するまで何も動きません。</td>
+<td><b>ボードからプレゼンテーションへ</b> — Export board → Insert into Slides でボードの画像がスライドに入ります。同じパネルから PNG、SVG、PDF、Visio <code>.vsdx</code> に書き出せます。</td>
+</tr>
+</table>
 
 ## GenOffice を選ぶ理由
 

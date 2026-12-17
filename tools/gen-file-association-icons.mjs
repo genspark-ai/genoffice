@@ -27,7 +27,7 @@ const svgDir = join(root, 'apps/shell/src/renderer/src/assets')
 const outDir = join(root, 'apps/shell/build')
 
 // One icon per visual type; associations for xlsm/xls/csv/markdown reuse
-// these via the fileAssociations `icon` field.
+// these via the fileAssociations `icon` field (vsdx/vsdm reuse whiteboard).
 const TYPES = {
   docx: 'file-docx.svg',
   xlsx: 'file-xlsx.svg',
@@ -37,6 +37,7 @@ const TYPES = {
   html: 'file-html.svg',
   txt: 'file-txt.svg',
   json: 'file-json.svg',
+  whiteboard: 'file-whiteboard.svg',
 }
 
 // macOS icons carry the standard app-icon grid margin (824/1024 content, same
