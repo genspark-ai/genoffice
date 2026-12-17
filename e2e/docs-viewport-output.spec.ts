@@ -851,7 +851,12 @@ for (const authored of [true, false]) {
           await page.keyboard.insertText(' edited')
           await expect(viewport).toContainText('edited')
         }
-        if (authored) await expect(page.locator('.status-page')).toHaveText('Page 1 of 1')
+        if (authored) {
+          await expect(page.locator('.status-page')).toHaveText('Page 1 of 1')
+          // The count is the same on both revisions. Wait for the live
+          // field to reflect the edit before comparing it across export.
+          await expect.poll(storedToc).toBe(dirty ? '1' : '19')
+        }
         const before = await storedToc()
         const coldHtml = await htmlToc()
         expect(await storedToc()).toBe(before)
