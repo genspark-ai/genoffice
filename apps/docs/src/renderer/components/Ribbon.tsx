@@ -2293,6 +2293,7 @@ function RibbonInner({
               </div>
               <div className="ribbon-group-label">{t('ribbonGroupShapeStyles')}</div>
             </div>
+            {fs.shapeHasText && <div className="ribbon-sep" />}
             {fs.shapeHasText && (
               <div className="ribbon-group">
                 <div className="ribbon-group-items">
@@ -2351,24 +2352,22 @@ function RibbonInner({
                       {shapeAlignBtn('right', t('ribbonAlignRightTip'), <IconAlignRight />)}
                       {shapeAlignBtn('justify', t('ribbonJustifyTip'), <IconAlignJustify />)}
                     </div>
-                    <div className="rb-row">
-                      <Dropdown
-                        className="rb-wrap-dd"
-                        disabled={!canEdit}
-                        tip={t('ribbonTextDirection')}
-                        value={
-                          fs.shapeVert && !(fs.shapeVert in TEXTBOX_DIRECTION_LABELS)
-                            ? 'vert'
-                            : (fs.shapeVert ?? '')
-                        }
-                        options={TEXTBOX_DIRECTIONS.map((vert) => ({
-                          value: vert ?? '',
-                          label: t(TEXTBOX_DIRECTION_LABELS[vert ?? '']),
-                        }))}
-                        onPick={(v) => runCommand('shape-text-direction', v || HORIZONTAL)}
-                      />
-                    </div>
                   </div>
+                  <Dropdown
+                    className="rb-wrap-dd"
+                    disabled={!canEdit}
+                    tip={t('ribbonTextDirection')}
+                    value={
+                      fs.shapeVert && !(fs.shapeVert in TEXTBOX_DIRECTION_LABELS)
+                        ? 'vert'
+                        : (fs.shapeVert ?? '')
+                    }
+                    options={TEXTBOX_DIRECTIONS.map((vert) => ({
+                      value: vert ?? '',
+                      label: t(TEXTBOX_DIRECTION_LABELS[vert ?? '']),
+                    }))}
+                    onPick={(v) => runCommand('shape-text-direction', v || HORIZONTAL)}
+                  />
                 </div>
                 <div className="ribbon-group-label">{t('ribbonGroupText')}</div>
               </div>

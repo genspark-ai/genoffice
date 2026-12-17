@@ -15,6 +15,7 @@ import {
   useAiPanelPrefs,
   useAiSidebarEnabled,
   useAutoSavePref,
+  useDismissablePopover,
 } from '@genoffice/ui'
 import {
   textOf,
@@ -78,11 +79,13 @@ import type { ExternalOpsRequest } from '../shared/external-ops'
 import type { BoardReply } from './ai/board-assistant'
 import {
   arrowThrough,
+  attachedArrow,
   connectTarget,
   followConnectors,
   midpoint,
   removeShapes,
   routePoints,
+  withoutLoosePorts,
 } from './connectors'
 import { diagramShapes, relayout, type DiagramSpec, type Direction } from './ai/diagram-layout'
 import {
@@ -135,11 +138,8 @@ const tools = [
 ] as const
 type Tool = (typeof tools)[number][0] | ShapeName
 type Panel =
-  | 'commands'
-  | 'objects'
   | 'comments'
   | 'find'
-  | 'frames'
   | 'map'
   | 'timer'
   | 'templates'
@@ -151,7 +151,45 @@ type Panel =
   | 'link'
   | 'more'
   | 'help'
+type FindScope = 'all' | 'frames' | 'comments'
+const findScopes = [
+  ['all', 'findAll'],
+  ['frames', 'toolFrame'],
+  ['comments', 'toolComment'],
+] as const
+// Panels that stay open while the board is worked on: the map is looked at while panning, and
+// style, arrange and link follow the selection from one object to the next. They keep a close
+// button. Every other panel is a menu: a press anywhere outside it closes it.
+const STAYS: ReadonlySet<Panel> = new Set(['map', 'style', 'arrange', 'link'])
 type Grid = 'dots' | 'lines' | 'none'
+
+/**
+ * Where the selection bar goes, in workspace pixels: under the selection, on its left edge,
+ * kept inside the window and clear of the palettes around it (the tool rail, the AI pane on
+ * the side it is docked, the header row, the bottom bar). A selection too low for the bar to
+ * fit under it gets the bar above, past its rotate handle; one that fills the height keeps
+ * the bar at the bottom.
+ */
+function barPlace(
+  selection: { left: number; top: number; bottom: number },
+  bar: { width: number; height: number },
+  board: { width: number; height: number },
+  aiPane: 'left' | 'right' | undefined,
+) {
+  // the pane is docked beside the board only in the floating layout; 363 = its 355 + the 8px gap
+  const docked = board.width > 760 ? aiPane : undefined
+  const minLeft = docked === 'left' ? 423 : 60
+  const maxLeft = board.width - 8 - (docked === 'right' ? 363 : 0) - bar.width
+  const minTop = 64
+  const maxTop = board.height - 56 - bar.height
+  const under = selection.bottom + 14
+  const over = selection.top - 36 - bar.height
+  return {
+    left: Math.max(minLeft, Math.min(maxLeft, selection.left)),
+    top:
+      under <= maxTop ? Math.max(minTop, under) : over >= minTop ? Math.min(over, maxTop) : maxTop,
+  }
+}
 
 const palette = [
   '#fef08a',
@@ -278,29 +316,6 @@ function ShapeIcon({ name }: { name: ShapeName }) {
   )
 }
 
-function attachedArrow(
-  id: string,
-  start: Point,
-  end: Point,
-  from?: string,
-  to?: string,
-  base?: ArrowShape,
-): ArrowShape {
-  const arrow: ArrowShape = {
-    ...(base ?? { id, type: 'arrow', color: '#253247', x: 0, y: 0, width: 1, height: 1 }),
-    points: [],
-    from,
-    to,
-  } as ArrowShape
-  if (!from) delete arrow.from
-  if (!to) delete arrow.to
-  const drawn = arrowThrough(arrow, [start, end])
-  // attached ends are routed with their objects; a free line bends between its own ends
-  return from || to ? drawn : arrowThrough(drawn, routePoints(drawn, NO_SHAPES))
-}
-
-const NO_SHAPES: ReadonlyMap<string, Shape> = new Map()
-
 const ROUTE_LABELS = {
   straight: 'routeStraight',
   elbow: 'routeElbow',
@@ -362,6 +377,10 @@ function Button({
   pressed,
   disabled,
   keys,
+  tip,
+  kbd,
+  place,
+  opens,
 }: {
   icon: IconName
   label: string
@@ -369,12 +388,23 @@ function Button({
   pressed?: boolean
   disabled?: boolean
   keys?: string
+  /** the ScreenTip's name line when it is not the label (a label that already carries its key) */
+  tip?: string
+  /** the key shown after the name, when it is not a chord from `keys` */
+  kbd?: string
+  /** 'right' for a button in the vertical rail: the tip sits beside it */
+  place?: 'right'
+  /** the panel this button opens and closes */
+  opens?: Panel
 }) {
   return (
     <button
       className="icon-button"
       type="button"
-      title={keys ? `${label} (${chord(keys)})` : label}
+      data-tip={tip ?? label}
+      data-tip-kbd={kbd ?? (keys ? chord(keys) : undefined)}
+      data-tip-place={place}
+      data-opens={opens}
       aria-label={label}
       onClick={action}
       aria-pressed={pressed}
@@ -394,6 +424,8 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
   const [revisionOf] = useState(() => revisionCounter(initial.board))
   const [savedRevision, setSavedRevision] = useState(initial.dirty ? -1 : 0)
   const [hasSaved, setHasSaved] = useState(Boolean(initial.path))
+  // the board's file, when it has one: what an export is named after
+  const [filePath, setFilePath] = useState(initial.path)
   const dirty = revisionOf(board) !== savedRevision
   const [autoSave, setAutoSave] = useAutoSavePref('whiteboard.autoSave', api)
   const [autoSaveFailed, setAutoSaveFailed] = useState(false)
@@ -408,13 +440,42 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
   const [marquee, setMarquee] = useState<Box>()
   const [editing, setEditing] = useState<Edit>()
   const [panel, setPanel] = useState<Panel>()
+  const popup = useRef<HTMLElement>(null)
+  // a press outside a menu panel closes it (as does leaving the window); a press on the
+  // button that opened it is left to that button, which closes it itself. Other lit buttons
+  // (the tool in hand, an arrow's route) are outside it like the rest of the board
+  useDismissablePopover(panel !== undefined && !STAYS.has(panel), () => setPanel(undefined), {
+    inside: () => [popup.current, ...document.querySelectorAll(`[data-opens="${panel}"]`)],
+  })
+  // the selection bar as laid out: where it may sit depends on how wide it turns out
+  const [barSize, setBarSize] = useState({ width: 375, height: 39 })
+  const barWatch = useRef<ResizeObserver | undefined>(undefined)
+  const selectionBar = useCallback((bar: HTMLDivElement | null) => {
+    barWatch.current?.disconnect()
+    barWatch.current = undefined
+    if (!bar) return
+    const read = () =>
+      setBarSize((last) =>
+        last.width === bar.offsetWidth && last.height === bar.offsetHeight
+          ? last
+          : { width: bar.offsetWidth, height: bar.offsetHeight },
+      )
+    read()
+    barWatch.current = new ResizeObserver(read)
+    barWatch.current.observe(bar)
+  }, [])
   const [linkSource, setLinkSource] = useState<string>()
+  // the times the link panel was asked for from the menu: each starts it over, field focused,
+  // also when it is already open
+  const [linkAsked, setLinkAsked] = useState(0)
   const [menu, setMenu] = useState<{ at: Point; world: Point; hit?: string }>()
   const [aiOpen, setAiOpen] = useState(() => aiPanelInitiallyOpen('whiteboard.showAi'))
   const aiSidebarEnabled = useAiSidebarEnabled(setAiOpen)
   const { side: aiSide } = useAiPanelPrefs()
   useEffect(() => rememberAiPanelOpen('whiteboard.showAi', aiOpen), [aiOpen])
   const [query, setQuery] = useState('')
+  // which objects the Find list shows; the Comments button opens it on comments
+  const [scope, setScope] = useState<FindScope>('all')
   const [grid, setGrid] = useState<Grid>('dots')
   const [snap, setSnap] = useState(false)
   const [space, setSpace] = useState(false)
@@ -439,7 +500,6 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
   const [elsewhere, setElsewhere] = useState(Boolean(initial.copied))
   const activeLane = useRef<string | undefined>(undefined)
   const lastClick = useRef<{ id: string; time: number; point: Point } | undefined>(undefined)
-  const sentTitle = useRef<Board | undefined>(undefined)
   const keysOffBoard = useRef(false)
   const endedEdit = useRef<Edit | undefined>(undefined)
   const activeSave = useRef<Promise<void> | undefined>(undefined)
@@ -677,9 +737,11 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
       setHasSaved(true)
       setAutoSaveFailed(false)
     })
+    const unregisterPath = api.onPath(setFilePath)
     return () => {
       unregisterSave()
       unregisterSaved()
+      unregisterPath()
     }
   }, [api, save])
 
@@ -774,6 +836,8 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
 
   function togglePanel(next: Panel) {
     setQuery('')
+    if (next === 'find') setScope('all')
+    else if (next === 'comments') setScope('comments')
     setPanel((last) => (last === next ? undefined : next))
   }
 
@@ -1047,7 +1111,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
       }
       if (primary) {
         if (key === 'z' || key === 'y') undoRedo(event.shiftKey || key === 'y')
-        else if (key === 'f' || key === 'k') togglePanel(key === 'f' ? 'find' : 'commands')
+        else if (key === 'f') togglePanel('find')
         else if (key === 'a') setSelection(new Set(current.current.shapes.map((item) => item.id)))
         else if (key === 'd') duplicate(copyScope())
         else if (key === 'g')
@@ -1223,7 +1287,9 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
     if (!state || event.pointerId !== state.pointer) return
     const screen = screenPoint(event.clientX, event.clientY)
     const point = worldPoint(screen, state.camera)
-    const snapToGrid = (value: number) => (snap ? Math.round(value / 24) * 24 : value)
+    // Alt held frees this drag from all snapping: the grid here, the alignment guides below
+    const snapToGrid = (value: number) =>
+      snap && !event.altKey ? Math.round(value / 24) * 24 : value
     let dx = point.x - state.start.x
     let dy = point.y - state.start.y
     let lines = NO_GUIDES
@@ -1346,7 +1412,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
           // an arrow dragged away from its objects lets go of them
           if (moved.from && !state.moving.has(moved.from)) delete moved.from
           if (moved.to && !state.moving.has(moved.to)) delete moved.to
-          return moved
+          return withoutLoosePorts(moved)
         }
         const size = (value: number) => Math.max(16, snapToGrid(value))
         if (!('points' in item)) return stretched(item, dx, dy, size)
@@ -1414,7 +1480,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
     }
     if (state.kind === 'draw') {
       const offset =
-        snap && !state.next
+        snap && !event.altKey && !state.next
           ? { x: Math.round(state.start.x / 24) * 24, y: Math.round(state.start.y / 24) * 24 }
           : state.start
       const created =
@@ -1491,10 +1557,19 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
     }
   }
 
+  /** The name an export is offered under: the board's file name, else the name the board carries. */
+  function exportName() {
+    const file = filePath
+      ?.split(/[\\/]/)
+      .pop()
+      ?.replace(/\.[^.]+$/, '')
+    return (file || current.current.title || WHITEBOARD_NAME).replace(/[\\/:*?"<>|]/g, '_')
+  }
+
   async function exportVisio() {
     const only = exportScope()
     setPanel(undefined)
-    const title = (current.current.title || WHITEBOARD_NAME).replace(/[\\/:*?"<>|]/g, '_')
+    const title = exportName()
     try {
       const drawing = await api.exportVisio(only?.map((shape) => shape.id))
       download(new Blob([drawing], { type: 'application/vnd.ms-visio.drawing' }), `${title}.vsdx`)
@@ -1508,7 +1583,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
     if (!svg) return
     setPanel(undefined)
     const { markup, pixelWidth, pixelHeight } = svg
-    const title = (current.current.title || WHITEBOARD_NAME).replace(/[\\/:*?"<>|]/g, '_')
+    const title = exportName()
     if (format === 'svg') {
       download(new Blob([markup], { type: 'image/svg+xml' }), `${title}.svg`)
       return
@@ -1661,10 +1736,11 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
   }
   const list = board.shapes.filter(
     (shape) =>
-      (panel !== 'frames' || shape.type === 'frame') &&
-      (panel !== 'comments' || shape.type === 'comment') &&
+      (scope !== 'frames' || shape.type === 'frame') &&
+      (scope !== 'comments' || shape.type === 'comment') &&
       objectName(shape).toLowerCase().includes(query.trim().toLowerCase()),
   )
+  const hasComments = board.shapes.some((shape) => shape.type === 'comment')
   const minimap = bounds(shapes)
   const fullFit = () => {
     setPresent(!present)
@@ -1675,15 +1751,10 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
         : board.shapes,
     )
   }
-  const commandRows = tools.filter((entry) =>
-    `${entry[1]} ${entry[0]} ${t(entry[2])}`.toLowerCase().includes(query.toLowerCase()),
-  )
+
   const panelTitle: Record<Panel, string> = {
-    commands: t('panelCommands'),
-    objects: t('panelObjects'),
     comments: t('panelComments'),
     find: t('panelFind'),
-    frames: t('panelFrames'),
     map: t('panelMap'),
     timer: t('panelTimer'),
     templates: t('panelTemplates'),
@@ -1696,6 +1767,14 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
     more: t('panelMore'),
     help: t('panelHelp'),
   }
+  // Find and Comments read the same list, but they are two panels: Comments is the list of
+  // comments and nothing else; Find is the search, with its box and its filters
+  const listing = panel === 'find' || panel === 'comments'
+  const heading = !panel
+    ? ''
+    : listing
+      ? t(panel === 'comments' ? 'panelComments' : 'panelFind')
+      : panelTitle[panel]
   const allLocked = selected.every((item) => item.locked)
   const linkable = selected.filter((item) => !item.locked)
   // the address the panel opens on: the one of the object the menu was opened on, else the first
@@ -1813,6 +1892,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
             disabled: allLocked,
             action: () => {
               setLinkSource(menu?.hit)
+              setLinkAsked((asked) => asked + 1)
               setPanel('link')
             },
           },
@@ -1869,41 +1949,8 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
   return (
     <main className={`whiteboard${present ? ' presenting' : ''}`}>
       <header className="board-header">
-        <div className="board-heading">
-          <span className="board-brand">
-            <Icon name="board" />
-          </span>
-          <div>
-            <input
-              aria-label={t('boardName')}
-              maxLength={200}
-              value={board.title}
-              onFocus={() => {
-                sentTitle.current = current.current
-              }}
-              onChange={(event) => update({ ...current.current, title: event.target.value })}
-              onBlur={() => {
-                if (sentTitle.current && sentTitle.current !== current.current) {
-                  history(sentTitle.current)
-                  refreshStatus((v) => v + 1)
-                }
-                sentTitle.current = undefined
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') event.currentTarget.blur()
-              }}
-            />
-            <span className="save-state" role="status">
-              {dirty
-                ? t(autoSaveFailed ? 'statusAutoSaveFailed' : 'statusUnsaved')
-                : hasSaved
-                  ? t('statusSaved')
-                  : t('statusNotSaved')}
-            </span>
-          </div>
-        </div>
         <div className="header-actions">
-          <label className={`autosave-toggle${autoSave ? ' on' : ''}`} title={t('autoSaveTip')}>
+          <label className={`autosave-toggle${autoSave ? ' on' : ''}`} data-tip={t('autoSaveTip')}>
             <input
               type="checkbox"
               role="switch"
@@ -1913,18 +1960,31 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
             <span className="autosave-knob" />
             <span className="autosave-text">{t('autoSave')}</span>
           </label>
+
           <Button
-            icon="command"
-            label={panelTitle.commands}
-            action={() => togglePanel('commands')}
+            icon="download"
+            label={panelTitle.export}
+            opens="export"
+            action={() => togglePanel('export')}
+            pressed={panel === 'export'}
           />
           <Button
-            icon="settings"
-            label={panelTitle.preferences}
-            action={() => togglePanel('preferences')}
+            icon="more"
+            label={panelTitle.more}
+            opens="more"
+            action={() => togglePanel('more')}
+            pressed={panel === 'more'}
           />
-          <Button icon="download" label={panelTitle.export} action={() => togglePanel('export')} />
-          <Button icon="more" label={panelTitle.more} action={() => togglePanel('more')} />
+          {/* the bar spells the save state out only when it needs acting on (a failed autosave),
+              beside the button that fixes it; the everyday wordings are announced, not drawn,
+              as in Docs, Sheets and Slides */}
+          <span className={`save-state${dirty && autoSaveFailed ? ' failed' : ''}`} role="status">
+            {dirty
+              ? t(autoSaveFailed ? 'statusAutoSaveFailed' : 'statusUnsaved')
+              : hasSaved
+                ? t('statusSaved')
+                : t('statusNotSaved')}
+          </span>
           <button className="primary" onClick={() => void save()}>
             <Icon name="save" />
             {t('save')}
@@ -2126,24 +2186,12 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
           </g>
         </svg>
         <div className="canvas-top chrome">
-          <span className="board-tag">{t('onThisDevice')}</span>
           <div className="panel navigation" role="toolbar" aria-label={t('boardNav')}>
-            <Button
-              icon="timer"
-              label={panelTitle.timer}
-              action={() => togglePanel('timer')}
-              pressed={panel === 'timer'}
-            />
-            {timerEnd !== undefined && (
-              <button className="timer-badge" onClick={() => togglePanel('timer')}>
-                {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}
-              </button>
-            )}
             {aiSidebarEnabled && (
               <button
                 className="icon-button"
                 type="button"
-                title="Genspark AI"
+                data-tip="Genspark AI"
                 aria-label="Genspark AI"
                 aria-pressed={aiOpen}
                 onClick={() => {
@@ -2155,14 +2203,28 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
               </button>
             )}
             <Button
-              icon="comment"
+              icon="comments"
               label={panelTitle.comments}
+              opens="comments"
               action={() => togglePanel('comments')}
+              pressed={panel === 'comments'}
             />
-            <Button icon="search" label={panelTitle.find} action={() => togglePanel('find')} />
-            <Button icon="map" label={panelTitle.map} action={() => togglePanel('map')} />
-            <Button icon="frame" label={panelTitle.frames} action={() => togglePanel('frames')} />
-            <Button icon="list" label={panelTitle.objects} action={() => togglePanel('objects')} />
+            <Button
+              icon="timer"
+              label={panelTitle.timer}
+              opens="timer"
+              action={() => togglePanel('timer')}
+              pressed={panel === 'timer'}
+            />
+            {timerEnd !== undefined && (
+              <button
+                className="timer-badge"
+                data-opens="timer"
+                onClick={() => togglePanel('timer')}
+              >
+                {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}
+              </button>
+            )}
             <Button icon="present" label={t('presentation')} action={fullFit} />
           </div>
         </div>
@@ -2173,6 +2235,9 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
                 key={key}
                 icon={key}
                 label={`${t(name)} (${shortcut})`}
+                tip={t(name)}
+                kbd={shortcut}
+                place="right"
                 action={() => chooseTool(key)}
                 pressed={tool === key}
               />
@@ -2181,34 +2246,40 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
             <Button
               icon="templates"
               label={panelTitle.templates}
+              place="right"
+              opens="templates"
               action={() => togglePanel('templates')}
+              pressed={panel === 'templates'}
             />
-            <Button icon="shapes" label={panelTitle.shapes} action={() => togglePanel('shapes')} />
+            <Button
+              icon="shapes"
+              label={panelTitle.shapes}
+              place="right"
+              opens="shapes"
+              action={() => togglePanel('shapes')}
+              pressed={panel === 'shapes'}
+            />
             <Button
               icon="image"
               label={t('addImage')}
+              place="right"
               action={() => importInput.current?.click()}
             />
-            <Button icon="add" label={t('addContent')} action={() => togglePanel('commands')} />
           </div>
           <div className="panel history-tools" role="toolbar" aria-label={t('historyTools')}>
             <Button
               icon="undo"
               label={t('undo')}
+              place="right"
               action={() => undoRedo(false)}
               disabled={!undo.current.length}
             />
             <Button
               icon="redo"
               label={t('redo')}
+              place="right"
               action={() => undoRedo(true)}
               disabled={!redo.current.length}
-            />
-            <Button
-              icon="snap"
-              label={t('snapToGrid')}
-              action={() => setSnap(!snap)}
-              pressed={snap}
             />
           </div>
         </div>
@@ -2216,20 +2287,56 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
           <span className="tool-hint">
             {tool === 'select' ? t('hintSelect') : tool === 'hand' ? t('hintHand') : t('hintDraw')}
           </span>
-          <div className="panel zoom-tools" role="toolbar" aria-label={t('zoom')}>
-            <Button icon="frame" label={t('fitScreen')} action={() => fit()} />
+          <div className="panel bottom-tools">
+            <div className="view-tools" role="toolbar" aria-label={t('boardNav')}>
+              {/* the grid is part of how the board is viewed (where Miro and Freeform keep it):
+                  one button at the bar's outer end, and everything about the grid, its look and
+                  snapping to it, in the panel it opens */}
+              <Button
+                icon="grid"
+                label={panelTitle.preferences}
+                opens="preferences"
+                action={() => togglePanel('preferences')}
+                pressed={panel === 'preferences'}
+              />
+              <span className="divider" />
+              <Button
+                icon="search"
+                label={panelTitle.find}
+                opens="find"
+                action={() => togglePanel('find')}
+                pressed={panel === 'find'}
+              />
+              <Button
+                icon="map"
+                label={panelTitle.map}
+                opens="map"
+                action={() => togglePanel('map')}
+                pressed={panel === 'map'}
+              />
+            </div>
             <span className="divider" />
-            <Button icon="minus" label={t('zoomOut')} action={() => zoom(1 / 1.2)} />
-            <button
-              className="zoom-label"
-              title={t('resetZoom')}
-              onClick={() => setCamera((last) => zoomAt(last, center(), 1))}
-            >
-              {Math.round(camera.zoom * 100)}%
-            </button>
-            <Button icon="plus" label={t('zoomIn')} action={() => zoom(1.2)} />
-            <span className="divider" />
-            <Button icon="help" label={panelTitle.help} action={() => togglePanel('help')} />
+            <div className="zoom-tools" role="toolbar" aria-label={t('zoom')}>
+              <Button icon="fit" label={t('fitScreen')} action={() => fit()} />
+              <span className="divider" />
+              <Button icon="minus" label={t('zoomOut')} action={() => zoom(1 / 1.2)} />
+              <button
+                className="zoom-label"
+                data-tip={t('resetZoom')}
+                onClick={() => setCamera((last) => zoomAt(last, center(), 1))}
+              >
+                {Math.round(camera.zoom * 100)}%
+              </button>
+              <Button icon="plus" label={t('zoomIn')} action={() => zoom(1.2)} />
+              <span className="divider" />
+              <Button
+                icon="help"
+                label={panelTitle.help}
+                opens="help"
+                action={() => togglePanel('help')}
+                pressed={panel === 'help'}
+              />
+            </div>
           </div>
         </div>
         {present && (
@@ -2246,7 +2353,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
             style={
               editor.type === 'arrow'
                 ? (() => {
-                    const at = midpoint(editor.points)
+                    const at = midpoint(editor.points, editor.labelAt)
                     const width = Math.max(120, 170 * camera.zoom)
                     // a size the label carries is kept as is, so the words do not move
                     const size = editor.fontSize
@@ -2256,6 +2363,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
                       editor.label ?? '',
                       editor.fontSize ?? 14,
                       editor.bold,
+                      editor.nowrap,
                     )
                     const height = Math.max(34, 34 * camera.zoom, lines * size * 1.35 + 18)
                     return {
@@ -2316,22 +2424,20 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
             className="panel selection-tools chrome"
             role="toolbar"
             aria-label={t('selectionTools')}
-            style={{
-              left: Math.max(
-                78,
-                Math.min(
-                  (surface.current?.clientWidth ?? 900) - (pool ? 343 : 277),
-                  selectedBox.x * camera.zoom + camera.x,
-                ),
-              ),
-              top: Math.max(
-                61,
-                Math.min(
-                  (surface.current?.clientHeight ?? 700) - 105,
-                  (selectedBox.y + selectedBox.height) * camera.zoom + camera.y + 14,
-                ),
-              ),
-            }}
+            ref={selectionBar}
+            style={barPlace(
+              {
+                left: selectedBox.x * camera.zoom + camera.x,
+                top: selectedBox.y * camera.zoom + camera.y,
+                bottom: (selectedBox.y + selectedBox.height) * camera.zoom + camera.y,
+              },
+              barSize,
+              {
+                width: surface.current?.clientWidth ?? 900,
+                height: surface.current?.clientHeight ?? 700,
+              },
+              aiSidebarEnabled && aiOpen ? aiSide : undefined,
+            )}
           >
             {palette.map((color) => (
               <button
@@ -2375,6 +2481,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
             <Button
               icon="style"
               label={panelTitle.style}
+              opens="style"
               action={() => togglePanel('style')}
               pressed={panel === 'style'}
               disabled={!styleable(selected)}
@@ -2382,6 +2489,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
             <Button
               icon="link"
               label={panelTitle.link}
+              opens="link"
               action={() => {
                 setLinkSource(undefined)
                 togglePanel('link')
@@ -2392,6 +2500,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
             <Button
               icon="arrange"
               label={panelTitle.arrange}
+              opens="arrange"
               action={() => togglePanel('arrange')}
               pressed={panel === 'arrange'}
             />
@@ -2418,33 +2527,52 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
           />
         )}
         {panel && !present && (
-          <section className={`panel popup popup-${panel}`} aria-label={panelTitle[panel]}>
+          <section className={`panel popup popup-${panel}`} aria-label={heading} ref={popup}>
             <div className="panel-heading">
-              <strong>{panelTitle[panel]}</strong>
-              <Button icon="close" label={t('closePanel')} action={() => setPanel(undefined)} />
+              <strong>{heading}</strong>
+              {STAYS.has(panel) && (
+                <Button icon="close" label={t('closePanel')} action={() => setPanel(undefined)} />
+              )}
             </div>
-            {['commands', 'objects', 'find', 'frames', 'comments'].includes(panel) && (
-              <input
-                type="search"
-                autoFocus
-                aria-label={t('search')}
-                value={query}
-                placeholder={t('searchPlaceholder')}
-                onChange={(event) => setQuery(event.target.value)}
-              />
+            {/* Find opens on its search box, with the filters under it. Comments is a list first:
+                its box searches the comments only and takes no focus. It is there on an empty
+                board too, so the panel looks the same before and after the first comment */}
+            {listing && (
+              <>
+                <input
+                  type="search"
+                  autoFocus={panel === 'find'}
+                  aria-label={t('search')}
+                  value={query}
+                  placeholder={t('searchPlaceholder')}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+                {panel === 'find' && (
+                  <div className="find-scopes" role="group" aria-label={t('panelFind')}>
+                    {findScopes.map(([key, label]) => (
+                      <button
+                        className="find-scope"
+                        type="button"
+                        key={key}
+                        aria-pressed={scope === key}
+                        onClick={() => setScope(key)}
+                      >
+                        {t(label)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
             )}
-            {(panel === 'commands' || panel === 'help') &&
-              (panel === 'commands' ? commandRows : tools).map(([key, shortcut, name]) => (
+            {panel === 'help' &&
+              tools.map(([key, shortcut, name]) => (
                 <button className="panel-row" key={key} onClick={() => chooseTool(key)}>
                   <Icon name={key} />
                   {t(name)}
                   <kbd>{shortcut}</kbd>
                 </button>
               ))}
-            {(panel === 'objects' ||
-              panel === 'find' ||
-              panel === 'frames' ||
-              panel === 'comments') &&
+            {listing &&
               (list.length ? (
                 list.slice(0, 150).map((item) => (
                   <button
@@ -2461,7 +2589,15 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
                   </button>
                 ))
               ) : (
-                <p>{t('noMatches')}</p>
+                <p>
+                  {t(
+                    panel !== 'comments'
+                      ? 'noMatches'
+                      : hasComments
+                        ? 'noCommentMatches'
+                        : 'noComments',
+                  )}
+                </p>
               ))}
             {panel === 'templates' && (
               <>
@@ -2492,7 +2628,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
                         className="icon-button"
                         type="button"
                         key={name}
-                        title={t(LIBRARY[name].label)}
+                        data-tip={t(LIBRARY[name].label)}
                         aria-label={t(LIBRARY[name].label)}
                         aria-pressed={tool === name}
                         onClick={() => chooseTool(name)}
@@ -2597,7 +2733,8 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
             )}
             {panel === 'link' && (
               <LinkPanel
-                key={linked?.id ?? ''}
+                key={linkAsked}
+                subject={`${linkable.map((item) => item.id).join(' ')}|${linked?.id ?? ''}`}
                 link={linked?.link}
                 mixed={linkable.some((item) => item.link !== linked?.link)}
                 apply={(link) => arrange((items, ids) => withLink(items, ids, link))}
@@ -2790,12 +2927,6 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
                   }}
                 >
                   {t('importDiagram')}
-                </button>
-                <button className="panel-row" onClick={() => setPanel('preferences')}>
-                  {panelTitle.preferences}
-                </button>
-                <button className="panel-row" onClick={() => setPanel('help')}>
-                  {panelTitle.help}
                 </button>
               </>
             )}

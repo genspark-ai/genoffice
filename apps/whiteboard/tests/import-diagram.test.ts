@@ -314,12 +314,8 @@ describe('draw.io', () => {
       'text',
       'left',
     ])
-    // a line bent through a waypoint keeps the bend, and so no longer holds its objects
-    expect(joined(shapes)).toEqual([
-      'Start>Check:go',
-      'undefined>undefined:store',
-      'undefined>Free text',
-    ])
+    // a line bent through a waypoint keeps the bend and still holds its objects
+    expect(joined(shapes)).toEqual(['Start>Check:go', 'Check>Orders:store', 'undefined>Free text'])
     const [go, kept, loose] = arrows(shapes)
     expect([go.route, go.color, go.ends]).toEqual(['elbow', '#0000ff', undefined])
     expect([kept.ends, kept.dash, kept.points.length]).toEqual(['none', 'dash', 3])
@@ -389,6 +385,128 @@ describe('draw.io', () => {
     expect(bent.points.length).toBeGreaterThan(8)
     expect([direct.route, direct.points.length]).toEqual([undefined, 2])
     expect([free.route, free.points.length]).toEqual([undefined, 2])
+  })
+
+  it("sets words at draw.io's default sizes, and a label in its edge's lettering", async () => {
+    const shapes = (await drawioShapes(
+      model(
+        box('a', 0, 0) +
+          box('b', 0, 200, 'fontSize=20;') +
+          `<mxCell id="e" value="plain" edge="1" parent="1" source="a" target="b"><mxGeometry relative="1" as="geometry"/></mxCell>` +
+          `<mxCell id="f" value="styled" style="fontSize=9;fontColor=#AA0000;fontStyle=3;" edge="1" parent="1" source="b" target="a"><mxGeometry relative="1" as="geometry"/></mxCell>` +
+          `<mxCell id="g" edge="1" parent="1" source="a" target="b"><mxGeometry relative="1" as="geometry"/></mxCell>` +
+          `<mxCell id="gl" value="own cell" style="edgeLabel;fontSize=13;" vertex="1" connectable="0" parent="g"><mxGeometry relative="1" as="geometry"/></mxCell>`,
+      ),
+      ids(),
+    ))!
+    valid(shapes)
+    // the default stylesheet sets a vertex at 12 and an edge label at 11
+    expect([named(shapes, 'a').fontSize, named(shapes, 'b').fontSize]).toEqual([12, 20])
+    const [plain, styled, own] = arrows(shapes)
+    expect([plain.label, plain.fontSize, plain.bold]).toEqual(['plain', 11, undefined])
+    // and draws a line a pixel wide unless its style says otherwise
+    expect([plain.strokeWidth, styled.strokeWidth]).toEqual([1, 1])
+    expect([styled.fontSize, styled.textColor, styled.bold, styled.italic]).toEqual([
+      9,
+      '#aa0000',
+      true,
+      true,
+    ])
+    expect([own.label, own.fontSize]).toEqual(['own cell', 13])
+  })
+
+  it('cuts a bent line held by boxes at their edges, not in their middle', async () => {
+    // a line back from the lower box round the right side into the upper one, as in a feedback loop
+    const shapes = (await drawioShapes(
+      model(
+        box('top', 0, 0) +
+          box('low', 0, 200) +
+          `<mxCell id="e" style="dashed=1;" edge="1" parent="1" source="low" target="top"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="200" y="230"/><mxPoint x="200" y="30"/></Array></mxGeometry></mxCell>`,
+      ),
+      ids(),
+    ))!
+    valid(shapes)
+    const [line] = arrows(followConnectors(shapes))
+    const at = line.points.map((point) => [line.x + point.x, line.y + point.y])
+    // it leaves the lower box at its right edge and comes into the upper one at its right
+    // edge, the board's small gap clear of each, and stays held by both
+    expect(at).toEqual([
+      [104, 230],
+      [200, 230],
+      [200, 30],
+      [104, 30],
+    ])
+    expect([line.from, line.to]).toEqual([named(shapes, 'low').id, named(shapes, 'top').id])
+  })
+
+  it("keeps an edge's ports, its square route through waypoints, and its label's place", async () => {
+    const edge = (id: string, style: string, ends: string, inner = '', value = '') =>
+      `<mxCell id="${id}" value="${value}" style="${style}" edge="1" parent="1" ${ends}><mxGeometry relative="1" as="geometry">${inner}</mxGeometry></mxCell>`
+    const shapes = (await drawioShapes(
+      model(
+        box('a', 0, 0) +
+          box('b', 300, 0) +
+          edge('p', 'exitX=1;exitY=0.25;entryX=0;entryY=0.75;', 'source="a" target="b"') +
+          edge(
+            'w',
+            'edgeStyle=orthogonalEdgeStyle;',
+            'source="a" target="b"',
+            '<Array as="points"><mxPoint x="150" y="150"/></Array>',
+          ) +
+          `<mxCell id="l" value="near the start, kept on one line" edge="1" parent="1" source="a" target="b"><mxGeometry x="-0.6" relative="1" as="geometry"/></mxCell>` +
+          edge('v', 'whiteSpace=wrap;', 'source="a" target="b"', '', 'wraps'),
+      ),
+      ids(),
+    ))!
+    valid(shapes)
+    const [ported, square, placed, wrapping] = arrows(followConnectors(shapes))
+    expect([ported.fromAt, ported.toAt]).toEqual([
+      { x: 1, y: 0.25 },
+      { x: 0, y: 0.75 },
+    ])
+    // down out of the first box to the waypoint's height, along to it, up level with the
+    // second and into its side, as draw.io routes it (checked against draw.io's own export);
+    // still held by both
+    const path = square.points.map((p) => [square.x + p.x, square.y + p.y])
+    expect(path).toEqual([
+      [50, 64],
+      [50, 150],
+      [150, 150],
+      [150, 30],
+      [296, 30],
+    ])
+    expect([square.route, square.from, square.to]).toEqual([
+      undefined,
+      named(shapes, 'a').id,
+      named(shapes, 'b').id,
+    ])
+    expect([placed.labelAt, placed.nowrap]).toEqual([0.2, true])
+    expect(wrapping.nowrap).toBeUndefined()
+  })
+
+  it('cuts a bent line at the edge of a turned box as it stands', async () => {
+    const shapes = (await drawioShapes(
+      model(
+        box('top', 0, 0, 'rotation=90;') +
+          box('low', 0, 200) +
+          `<mxCell id="e" edge="1" parent="1" source="top" target="low"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="200" y="30"/><mxPoint x="200" y="230"/></Array></mxGeometry></mxCell>`,
+      ),
+      ids(),
+    ))!
+    valid(shapes)
+    const [line] = arrows(followConnectors(shapes))
+    const at = line.points.map((point) => [
+      Math.round(line.x + point.x),
+      Math.round(line.y + point.y),
+    ])
+    // the 100 by 60 box stands 60 wide: its right edge is at 80, not 100, and the line
+    // leaves it the board's small gap clear, as it comes into the lower box
+    expect(at).toEqual([
+      [84, 30],
+      [200, 30],
+      [200, 230],
+      [104, 230],
+    ])
   })
 
   it('ends a line on a swimlane at the edge of its frame', async () => {
@@ -619,9 +737,9 @@ describe('excalidraw', () => {
       undefined,
     ])
     expect(words).toMatchObject({ text: 'Loose words', align: 'center', textColor: '#1971c2' })
-    // a bent arrow keeps its bends, and so no longer holds its objects
+    // a bent arrow keeps its bends and still holds its objects
     expect(call).toMatchObject({ label: 'calls', color: '#e03131' })
-    expect([(call as ArrowShape).from, (call as ArrowShape).to]).toEqual([undefined, undefined])
+    expect([(call as ArrowShape).from, (call as ArrowShape).to]).toEqual([box.id, oval.id])
     expect((call as ArrowShape).ends).toBeUndefined()
     expect(arrows(followConnectors(shapes))[0].points).toHaveLength(3)
     expect((line as ArrowShape).ends).toBe('none')

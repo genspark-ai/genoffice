@@ -766,8 +766,10 @@ export interface TextDraft {
 
 /** Fold a floating-editor draft into the pending-edit list; null = nothing changed,
     'overflow' = a block reflow would spill onto occupied space below (not merged —
-    the caller notifies and keeps the draft). `pageBlocks` carries the neighbors the
-    overflow guard measures against; `newId` mints pending-edit ids. */
+    the caller notifies and keeps the draft). With `onOverflow` such a reflow is
+    merged anyway, the box growing over what sits below, and `onOverflow` is called
+    so the caller can say so. `pageBlocks` carries the neighbors the overflow guard
+    measures against; `newId` mints pending-edit ids. */
 export function mergeTextDraft(
   edits: LocalTextEdit[],
   d: TextDraft,
@@ -776,6 +778,8 @@ export function mergeTextDraft(
     newId: () => string
     /** Look-alikes by pdf.js font id, for the preview of a box of mixed faces */
     faces?: ReadonlyMap<string, DocFontStyle>
+    /** Merge a reflow that runs onto occupied space below instead of refusing it */
+    onOverflow?: () => void
   },
 ): LocalTextEdit[] | null | 'overflow' {
   const existing = d.editId ? edits.find((e) => e.id === d.editId) : undefined
@@ -984,7 +988,10 @@ export function mergeTextDraft(
     // reveal is itself a change: invisible -> visible is the edit.
     return dropFolded(edits.filter((e) => e.id !== d.editId))
   }
-  if (overflowed) return 'overflow'
+  if (overflowed) {
+    if (!ctx.onOverflow) return 'overflow'
+    ctx.onOverflow()
+  }
   const input: TextEditInput = {
     pageIndex: d.origIdx,
     rect: d.rect,

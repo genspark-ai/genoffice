@@ -1,11 +1,8 @@
 /** The print dialog's preview: one printed sheet at a time, its paper size, and a way through the sheets. */
 import { useEffect, useRef, useState } from 'react'
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
-// legacy build: same reasoning as App.tsx — embedded font parsing needs it
-import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { useI18n } from './i18n/locale'
-import { readFileBytes } from './file-bytes'
-import { DOC_OPTS } from './view-config'
+import { openPdfFile } from './open-document'
 import type { PrintPreviewSource } from './usePrintJob'
 
 /** the preview box, CSS pixels */
@@ -36,6 +33,7 @@ export function PrintPreview({
 }) {
   const { t, lang } = useI18n()
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null)
+  const [reopened, setReopened] = useState(0)
   const [index, setIndex] = useState(0)
   const [sheetSize, setSheetSize] = useState<{ width: number; height: number } | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -46,25 +44,29 @@ export function PrintPreview({
       return
     }
     let cancelled = false
-    let loaded: PDFDocumentProxy | null = null
-    void readFileBytes(window.pdfApi, source.path)
-      .then((data) => getDocument({ data, ...DOC_OPTS }).promise)
-      .then((next) => {
+    let close: (() => void) | null = null
+    const gone = (): void => {
+      if (!cancelled) setDoc(null)
+    }
+    void openPdfFile(window.pdfApi, source.path)
+      .then((opened) => {
         if (cancelled) {
-          void next.loadingTask.destroy()
+          opened.close()
           return
         }
-        loaded = next
-        setDoc(next)
+        close = opened.close
+        setDoc(opened.doc)
+        // the file was rewritten (a save, or newer sheets): the page shown stays up while it is opened anew
+        opened.replaced.catch(() => {
+          if (!cancelled) setReopened((n) => n + 1)
+        })
       })
-      .catch(() => {
-        if (!cancelled) setDoc(null)
-      })
+      .catch(gone)
     return () => {
       cancelled = true
-      if (loaded) void loaded.loadingTask.destroy()
+      close?.()
     }
-  }, [source])
+  }, [source, reopened])
 
   const pages = doc ? (source?.pages ?? Array.from({ length: doc.numPages }, (_x, i) => i + 1)) : []
   const count = pages.length

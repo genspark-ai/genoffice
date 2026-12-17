@@ -151,24 +151,74 @@ describe('planNightImageOverlay', () => {
         OPS.save,
         OPS.clip,
         OPS.constructPath, // W n: pure clip -> keep both
-        OPS.eoClip,
-        OPS.constructPath, // W* f: fill + clip -> drop both
         OPS.paintImageXObject,
         OPS.restore,
+        OPS.eoClip,
+        OPS.constructPath, // W* f: fill + clip -> drop both
       ],
       argsArray: [
         null,
         null,
         [OPS.endPath, [null], null],
-        null,
-        [OPS.fill, [null], null],
         ['img0', 100, 100],
         null,
+        null,
+        [OPS.fill, [null], null],
       ],
     })
     expect(plan).not.toBeNull()
-    expect(Array.from(plan!.keep)).toEqual([1, 1, 1, 0, 0, 1, 1])
-    expect(plan!.hasOverlayAfterImage).toBe(false)
+    expect(Array.from(plan!.keep)).toEqual([1, 1, 1, 1, 1, 0, 0])
+    expect(plan!.hasOverlayAfterImage).toBe(true)
+  })
+
+  it('leaves an image on the page pass while a clip that also paints is in effect', () => {
+    const fillAndClip = planNightImageOverlay({
+      fnArray: [
+        OPS.paintImageXObject,
+        OPS.save,
+        OPS.clip,
+        OPS.constructPath, // W f
+        OPS.save,
+        OPS.paintImageXObject, // clipped by W f -> not in the overlay
+        OPS.restore,
+        OPS.restore,
+        OPS.paintImageXObject, // clip gone with the restore -> in the overlay
+      ],
+      argsArray: [
+        ['before', 10, 10],
+        null,
+        null,
+        [OPS.fill, [null], null],
+        null,
+        ['clipped', 10, 10],
+        null,
+        null,
+        ['after', 10, 10],
+      ],
+    })
+    expect(Array.from(fillAndClip!.keep)).toEqual([1, 1, 0, 0, 1, 0, 1, 1, 1])
+    expect(fillAndClip!.hasOverlayAfterImage).toBe(true)
+
+    const paintedPathWithoutClip = planNightImageOverlay({
+      fnArray: [OPS.constructPath, OPS.paintImageXObject],
+      argsArray: [
+        [OPS.fill, [null], null],
+        ['photo', 10, 10],
+      ],
+    })
+    expect(Array.from(paintedPathWithoutClip!.keep)).toEqual([0, 1])
+
+    const textFillAndClip = planNightImageOverlay({
+      fnArray: [
+        OPS.save,
+        OPS.setTextRenderingMode,
+        OPS.showText, // Tr=4 fill + clip -> skipped, its clip is lost
+        OPS.paintImageXObject,
+        OPS.restore,
+      ],
+      argsArray: [null, [4], [[]], ['clipped', 10, 10], null],
+    })
+    expect(textFillAndClip).toBeNull()
   })
 
   it('preserves every operation inside an SMask group and ignores SMask-only images', () => {
@@ -357,6 +407,7 @@ describe('PdfPage and PdfThumb night-mode image preservation', () => {
     const renderCalls: RenderParameters[] = []
     const page = {
       rotate: 0,
+      cleanup: vi.fn(),
       getViewport: vi.fn(({ scale, rotation }: { scale: number; rotation: number }) => ({
         width: 200 * scale,
         height: 100 * scale,

@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { BooleanNumber } from '@univerjs/core'
+import { SheetCanvasFloatDomManagerService } from '@univerjs/sheets-drawing-ui'
 import { Dropdown, shapePreviewPath, useDismissablePopover } from '@genoffice/ui'
 
 import { formatNumberForDisplay } from './numfmt-fix'
@@ -394,7 +395,15 @@ export function installWorkbookVisuals(
             </div>
           )
         : () => (
-            <div className="xlsx-print-visual" data-print-visual={visual.id}>
+            <div
+              className="xlsx-print-visual"
+              data-print-visual={visual.id}
+              onDoubleClick={
+                visual.kind === 'image'
+                  ? () => visualCommandListener?.('visual:view', visual.id)
+                  : undefined
+              }
+            >
               <WorkbookVisual file={file} visual={visual} chartEditing={editing} frame={frame} />
             </div>
           )
@@ -422,6 +431,34 @@ export interface SparklineGroupState {
 }
 
 const MAX_SPARKLINES_PER_SHEET = 200
+
+type OverlayWorksheet = NonNullable<ReturnType<ActiveWorkbook['getSheetBySheetId']>>
+
+/// A float DOM that only draws over a cell (sparkline, picture in cell).
+/// Univer backs every float DOM with a Rect on the scene's drawing layer, and
+/// Scene.pick returns that Rect ahead of the spreadsheet: a pointer-down on
+/// the cell would never start a selection. Taking the Rect out of picking
+/// lets the events the layer forwards reach the grid.
+export function addCellOverlay(
+  runtime: UniverRuntime,
+  worksheet: OverlayWorksheet,
+  range: Parameters<OverlayWorksheet['addFloatDomToRange']>[0],
+  componentKey: string,
+): Disposable | null {
+  const floating = worksheet.addFloatDomToRange(
+    range,
+    { componentKey, allowTransform: false, eventPassThrough: true },
+    {},
+    componentKey,
+  )
+  if (!floating) return null
+  const rect = runtime.univer
+    ?.__getInjector()
+    .get(SheetCanvasFloatDomManagerService)
+    .getFloatDomInfo(floating.id)?.rect
+  if (rect) rect.evented = false
+  return floating
+}
 
 /// In-cell minicharts: one pass-through float DOM per sparkline cell, values
 /// read live from the grid (journal edits land there before the save).
@@ -473,11 +510,10 @@ export function installSparklines(
           />
         )),
       )
-      const range = worksheet.getRange(host.row, host.column, 1, 1)
-      const floating = worksheet.addFloatDomToRange(
-        range,
-        { componentKey, allowTransform: false, eventPassThrough: true },
-        {},
+      const floating = addCellOverlay(
+        runtime,
+        worksheet,
+        worksheet.getRange(host.row, host.column, 1, 1),
         componentKey,
       )
       if (floating) disposables.push(floating)
@@ -519,12 +555,7 @@ export function installCellImages(
     const range =
       worksheet.getCellMergeData(image.row, image.column) ??
       worksheet.getRange(image.row, image.column, 1, 1)
-    const floating = worksheet.addFloatDomToRange(
-      range,
-      { componentKey, allowTransform: false, eventPassThrough: true },
-      {},
-      componentKey,
-    )
+    const floating = addCellOverlay(runtime, worksheet, range, componentKey)
     if (floating) disposables.push(floating)
   }
   return disposables
@@ -1305,7 +1336,12 @@ function EditableShapeVisual({
                 if ((event.target as HTMLElement).closest('button, .chart-editor')) return
                 setChartEditRequest((count) => count + 1)
               }
-            : undefined
+            : visual.kind === 'image'
+              ? (event) => {
+                  if ((event.target as HTMLElement).dataset['corner']) return
+                  visualCommandListener?.('visual:view', visual.id)
+                }
+              : undefined
       }
       data-tip={
         textEditing
@@ -1314,7 +1350,9 @@ function EditableShapeVisual({
             ? t('appVisualHintText')
             : isChart
               ? t('appVisualHintEdit')
-              : t('appVisualHint')
+              : visual.kind === 'image'
+                ? t('appVisualHintImage')
+                : t('appVisualHint')
       }
     >
       {visual.kind === 'chart' && visual.chart ? (
@@ -2449,7 +2487,10 @@ function visualMenuItems(
     { label: t('appVisualSizeProperties'), action: command('visual:size') },
     ...(isChart ? [] : [{ label: t('appVisualHyperlink'), action: command('visual:hyperlink') }]),
     ...(kind === 'image'
-      ? [{ label: t('appVisualEmbedInCell'), action: command('visual:embed-in-cell') }]
+      ? [
+          { label: t('appVisualEmbedInCell'), action: command('visual:embed-in-cell') },
+          { label: t('appVisualViewImage'), action: command('visual:view') },
+        ]
       : []),
     'separator',
     { label: t(isChart ? 'appDeleteChart' : 'appVisualDelete'), action: onDelete },

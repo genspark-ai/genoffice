@@ -6,6 +6,9 @@ import { join, resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl, screenshotPath } from './helpers'
 
+// the drag-select check reads the selection through Univer's Facade
+process.env.GENOFFICE_DEBUG_HOOKS = '1'
+
 const FIXTURE = resolve(__dirname, '../apps/sheets/fixtures/generated/compatibility-basic.xlsx')
 
 async function waitForWorkbook(page: Page): Promise<void> {
@@ -25,6 +28,23 @@ async function gridOrigin(page: Page): Promise<{ x: number; y: number }> {
   })
   if (!grid) throw new Error('worksheet canvas not found')
   return { x: grid.x + 46, y: grid.y + 24 }
+}
+
+/// [startRow, startColumn, endRow, endColumn] of the active selection.
+function activeRange(page: Page): Promise<number[] | null> {
+  return page.evaluate(() => {
+    const debug = (window as unknown as Record<string, unknown>).__genofficeDebug as {
+      univerAPI: {
+        getActiveWorkbook(): {
+          getActiveRange(): {
+            getRange(): { startRow: number; startColumn: number; endRow: number; endColumn: number }
+          } | null
+        }
+      }
+    }
+    const range = debug.univerAPI.getActiveWorkbook().getActiveRange()?.getRange()
+    return range ? [range.startRow, range.startColumn, range.endRow, range.endColumn] : null
+  })
 }
 
 function sheetXml(workbook: string): string {
@@ -76,6 +96,20 @@ test.describe('sheets: picture in cell', () => {
       // A floating picture first (Insert → Icons renders one at A1).
       await insertIconPicture(sheets)
       const picture = sheets.locator('.xlsx-image')
+
+      // A floating picture opens in the viewer too: double-click, or View
+      // Image on its menu.
+      const floatingViewer = sheets.getByRole('dialog', { name: 'Image viewer' })
+      await picture.dblclick()
+      await expect(floatingViewer).toBeVisible({ timeout: 10_000 })
+      await sheets.screenshot({ path: screenshotPath('floating-image-viewer') })
+      await sheets.keyboard.press('Escape')
+      await expect(floatingViewer).toHaveCount(0)
+      await picture.click({ button: 'right' })
+      await sheets.getByRole('button', { name: 'View Image' }).click()
+      await expect(floatingViewer).toBeVisible({ timeout: 10_000 })
+      await sheets.keyboard.press('Escape')
+      await expect(floatingViewer).toHaveCount(0)
 
       // Right-click → Embed Image in Cell.
       await picture.click({ button: 'right' })
@@ -182,6 +216,120 @@ test.describe('sheets: picture in cell', () => {
       await sheets.screenshot({ path: screenshotPath('cell-image-reopened') })
     } finally {
       await closeAndSaveVideo(third, 'sheets-cell-image-final')
+    }
+  })
+
+  test('clearing or overwriting a cell removes its picture (genoffice#3216)', async () => {
+    const scratch = await mkdtemp(join(tmpdir(), 'genoffice-cell-image-clear-e2e-'))
+    const workbook = join(scratch, 'cell-image-clear.xlsx')
+    await copyFile(FIXTURE, workbook)
+    const cellCentre = (origin: { x: number; y: number }, column: number, row: number) =>
+      [origin.x + 74 * column + 37, origin.y + 20 * row + 10] as const
+
+    // ── session 1: a picture placed this session ──
+    const first = await launchShell({
+      onboardingSeen: true,
+      videoDir: 'sheets-cell-image-clear',
+      openFile: workbook,
+    })
+    try {
+      const sheets = await waitForPageWithUrl(first.app, '://sheets/')
+      await waitForWorkbook(sheets)
+      const origin = await gridOrigin(sheets)
+      const nameBox = sheets.locator('[data-u-comp="defined-name"] input')
+      const picture = sheets.locator('.xlsx-image')
+      const cellImage = sheets.locator('.xlsx-cell-image')
+
+      await insertIconPicture(sheets)
+      await picture.click({ button: 'right' })
+      await sheets.getByRole('button', { name: 'Embed Image in Cell' }).click()
+      await expect(cellImage).toHaveCount(1, { timeout: 10_000 })
+
+      // A click on the picture cell selects it; a drag from it extends.
+      await sheets.mouse.click(...cellCentre(origin, 2, 2))
+      await expect(nameBox).toHaveValue('C3')
+      await sheets.mouse.click(...cellCentre(origin, 0, 0))
+      await expect(nameBox).toHaveValue('A1')
+      await sheets.mouse.click(...cellCentre(origin, 2, 2))
+      await sheets.mouse.move(...cellCentre(origin, 0, 0))
+      await sheets.mouse.down()
+      await sheets.mouse.move(...cellCentre(origin, 1, 1), { steps: 5 })
+      await sheets.mouse.up()
+      await expect.poll(() => activeRange(sheets)).toEqual([0, 0, 1, 1])
+
+      await sheets.mouse.click(...cellCentre(origin, 1, 0))
+      await sheets.keyboard.press('ArrowLeft')
+      await expect(nameBox).toHaveValue('A1')
+      await sheets.keyboard.press('Delete')
+      await expect(cellImage).toHaveCount(0, { timeout: 10_000 })
+      await sheets.keyboard.press('ControlOrMeta+z')
+      await expect(cellImage).toHaveCount(1, { timeout: 10_000 })
+      await sheets.keyboard.press('ControlOrMeta+y')
+      await expect(cellImage).toHaveCount(0, { timeout: 10_000 })
+      await sheets.keyboard.press('ControlOrMeta+z')
+      await expect(cellImage).toHaveCount(1, { timeout: 10_000 })
+
+      // A second picture in E5, so the file carries two.
+      await sheets.mouse.click(...cellCentre(origin, 4, 4))
+      await expect(nameBox).toHaveValue('E5')
+      await insertIconPicture(sheets)
+      await picture.click({ button: 'right' })
+      await sheets.getByRole('button', { name: 'Embed Image in Cell' }).click()
+      await expect(cellImage).toHaveCount(2, { timeout: 10_000 })
+
+      await saveWorkbook(first.app)
+      await expect(() => {
+        const xml = sheetXml(workbook)
+        expect(xml).toMatch(/r="A1"[^>]*vm="/)
+        expect(xml).toMatch(/r="E5"[^>]*vm="/)
+      }).toPass({ timeout: 20_000 })
+    } finally {
+      await closeAndSaveVideo(first, 'sheets-cell-image-clear')
+    }
+
+    // ── session 2: the same pictures, now read from the file ──
+    const second = await launchShell({
+      onboardingSeen: true,
+      videoDir: 'sheets-cell-image-clear-file',
+      openFile: workbook,
+    })
+    try {
+      const sheets = await waitForPageWithUrl(second.app, '://sheets/')
+      await waitForWorkbook(sheets)
+      const origin = await gridOrigin(sheets)
+      const nameBox = sheets.locator('[data-u-comp="defined-name"] input')
+      const cellImage = sheets.locator('.xlsx-cell-image')
+      await expect(cellImage).toHaveCount(2, { timeout: 15_000 })
+
+      await sheets.mouse.click(...cellCentre(origin, 3, 4))
+      await sheets.keyboard.press('ArrowRight')
+      await expect(nameBox).toHaveValue('E5')
+      await sheets.keyboard.press('Delete')
+      await expect(cellImage).toHaveCount(1, { timeout: 10_000 })
+
+      await saveWorkbook(second.app)
+      await expect(() => {
+        const xml = sheetXml(workbook)
+        expect(xml).not.toMatch(/r="E5"[^>]*vm="/)
+        expect(xml).toMatch(/r="A1"[^>]*vm="/)
+      }).toPass({ timeout: 20_000 })
+      await expect(cellImage).toHaveCount(1, { timeout: 15_000 })
+
+      // A typed value replaces the picture.
+      await sheets.mouse.click(...cellCentre(origin, 1, 0))
+      await sheets.keyboard.press('ArrowLeft')
+      await expect(nameBox).toHaveValue('A1')
+      await sheets.keyboard.type('hello', { delay: 50 })
+      await sheets.keyboard.press('Enter')
+      await expect(cellImage).toHaveCount(0, { timeout: 10_000 })
+      await sheets.screenshot({ path: screenshotPath('cell-image-cleared') })
+
+      await saveWorkbook(second.app)
+      await expect(() => {
+        expect(sheetXml(workbook)).not.toMatch(/vm="/)
+      }).toPass({ timeout: 20_000 })
+    } finally {
+      await closeAndSaveVideo(second, 'sheets-cell-image-clear-file')
     }
   })
 })

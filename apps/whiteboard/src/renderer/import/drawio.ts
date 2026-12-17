@@ -1,5 +1,6 @@
 import type { ArrowShape, Point, Shape } from '../../shared/board'
 import { libraryShape, type ShapeName } from '../shape-library'
+import { boxPoint, uprightPoint } from '../rotate'
 import { clampNumber, edgePoint, hexColor, lineThrough } from './look'
 import { htmlText, parseXml, type XmlNode } from './xml'
 
@@ -22,6 +23,12 @@ const SHAPES: Record<string, ShapeName> = {
 }
 
 const MAX_PAGE_BYTES = 48 * 1024 * 1024
+
+// draw.io's default stylesheet (styles/default.xml): what a cell shows when its style names no size
+const VERTEX_FONT_SIZE = 12
+const EDGE_FONT_SIZE = 11
+// mxGraph draws a line a pixel wide unless its style says otherwise (mxShape strokewidth)
+const EDGE_STROKE_WIDTH = 1
 
 // a page's cells, kept as text: Base64 of the raw-deflated, URI-encoded XML
 async function inflate(packed: string): Promise<string | undefined> {
@@ -118,20 +125,84 @@ const number = (value: string | undefined) => {
   return Number.isFinite(parsed) ? parsed : 0
 }
 
-function look(keys: Record<string, string>): Partial<Shape> {
+/** How a cell's words are set: their size (draw.io's default when the style names none), colour, weight and slant. */
+function lettering(keys: Record<string, string>, size: number): Partial<Shape> {
   const style = number(keys.fontStyle)
+  return {
+    ...(hexColor(keys.fontColor) ? { textColor: hexColor(keys.fontColor) } : {}),
+    fontSize: keys.fontSize ? clampNumber(number(keys.fontSize), 1, 400) : size,
+    ...(style & 1 ? { bold: true } : {}),
+    ...(style & 2 ? { italic: true } : {}),
+  }
+}
+
+function look(keys: Record<string, string>): Partial<Shape> {
   const stroke = keys.strokeColor === 'none' ? 'none' : hexColor(keys.strokeColor)
   const align = keys.align
   return {
     ...(stroke ? { stroke } : {}),
     ...(keys.strokeWidth ? { strokeWidth: clampNumber(number(keys.strokeWidth), 0.1, 64) } : {}),
     ...(keys.dashed === '1' ? { dash: 'dash' } : {}),
-    ...(hexColor(keys.fontColor) ? { textColor: hexColor(keys.fontColor) } : {}),
-    ...(keys.fontSize ? { fontSize: clampNumber(number(keys.fontSize), 1, 400) } : {}),
-    ...(style & 1 ? { bold: true } : {}),
-    ...(style & 2 ? { italic: true } : {}),
+    ...lettering(keys, VERTEX_FONT_SIZE),
     ...(align === 'left' || align === 'right' || align === 'center' ? { align } : {}),
   }
+}
+
+type Port = { x: number; y: number }
+
+/**
+ * How a draw.io orthogonal edge leaves a box toward `toward`: straight out of the side that
+ * faces it, level with it when the box spans it, else from the middle of that side. A port
+ * the edge names is used as it is.
+ */
+function sideToward(
+  box: Shape,
+  toward: Point,
+  port?: Port,
+): { point: Point; across: boolean; at: Port } {
+  if (port) {
+    const point = { x: box.x + box.width * port.x, y: box.y + box.height * port.y }
+    return { point, across: Math.abs(port.x - 0.5) >= Math.abs(port.y - 0.5), at: port }
+  }
+  const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  const dx = toward.x - middle.x
+  const dy = toward.y - middle.y
+  const across = Math.abs(dx) >= Math.abs(dy)
+  const within = (value: number, low: number, size: number) => value > low && value < low + size
+  const point = across
+    ? {
+        x: dx >= 0 ? box.x + box.width : box.x,
+        y: within(toward.y, box.y, box.height) ? toward.y : middle.y,
+      }
+    : {
+        x: within(toward.x, box.x, box.width) ? toward.x : middle.x,
+        y: dy >= 0 ? box.y + box.height : box.y,
+      }
+  return {
+    point,
+    across,
+    at: { x: (point.x - box.x) / box.width, y: (point.y - box.y) / box.height },
+  }
+}
+
+/** A path through the points in runs along the axes, as draw.io routes an orthogonal edge. */
+function orthogonal(points: readonly Point[], startAcross: boolean, endAcross: boolean): Point[] {
+  const path = [points[0]]
+  let across = startAcross
+  points.slice(1).forEach((next, index) => {
+    const at = path[path.length - 1]
+    const last = index === points.length - 2
+    if (Math.abs(at.x - next.x) < 0.5 || Math.abs(at.y - next.y) < 0.5) {
+      path.push(next)
+      across = Math.abs(at.y - next.y) < 0.5
+      return
+    }
+    // the final run enters the way the end faces; any other turns once, keeping its way first
+    const first = last ? !endAcross : across
+    path.push(first ? { x: next.x, y: at.y } : { x: at.x, y: next.y }, next)
+    across = !first
+  })
+  return path
 }
 
 /** The first page of a draw.io (diagrams.net) file as board objects; nothing when it is not one. */
@@ -147,10 +218,11 @@ export async function drawioShapes(source: string, id: () => string): Promise<Sh
     return { x: up.x + number(cell.geometry.attrs.x), y: up.y + number(cell.geometry.attrs.y) }
   }
   const home = (cell: Cell) => corner(cell.parent ? byId.get(cell.parent) : undefined)
-  const labels = new Map<string, string>()
+  // an edge's label may be a cell of its own, with its own style
+  const labels = new Map<string, Cell>()
   for (const cell of cells) {
     const owner = cell.parent ? byId.get(cell.parent) : undefined
-    if (cell.vertex && owner?.edge && cell.value) labels.set(owner.id, htmlText(cell.value))
+    if (cell.vertex && owner?.edge && cell.value) labels.set(owner.id, cell)
   }
   const ids = new Map<string, string>()
   const drawn = cells.flatMap((cell): Shape[] => {
@@ -226,8 +298,20 @@ export async function drawioShapes(source: string, id: () => string): Promise<Sh
     const from = attach(cell.source)
     const to = attach(cell.target)
     const heads = (key: string, fallback: string) => (keys[key] ?? fallback) !== 'none'
-    const label = (htmlText(cell.value) || labels.get(cell.id) || '').slice(0, 200)
+    const labelCell = htmlText(cell.value) ? undefined : labels.get(cell.id)
+    const label = (htmlText(cell.value) || htmlText(labelCell?.value ?? '')).slice(0, 200)
     const elbow = /orthogonal|elbow|entityRelation/.test(keys.edgeStyle ?? '')
+    const port = (x: string | undefined, y: string | undefined): Port | undefined =>
+      x === undefined || y === undefined || x === '' || y === ''
+        ? undefined
+        : { x: clampNumber(number(x), 0, 1), y: clampNumber(number(y), 0, 1) }
+    const fromAt = from ? port(keys.exitX, keys.exitY) : undefined
+    const toAt = to ? port(keys.entryX, keys.entryY) : undefined
+    // a label's place along the edge: draw.io keeps it from -1 (start) to 1 (end)
+    const along = labelCell ? labelCell.geometry?.attrs.x : cell.geometry?.attrs.x
+    const labelAt = along && number(along) ? clampNumber((number(along) + 1) / 2, 0, 1) : undefined
+    // draw.io wraps an edge label only when its style says so
+    const wraps = (labelCell?.keys ?? keys).whiteSpace === 'wrap'
     // draw.io bends a curved edge only through its waypoints, and the board only between objects
     const bowed = keys.curved === '1' && waypoints.length > 0 && Boolean(from || to)
     const color = hexColor(keys.strokeColor)
@@ -243,22 +327,55 @@ export async function drawioShapes(source: string, id: () => string): Promise<Sh
       ...(from ? { from } : {}),
       ...(to ? { to } : {}),
       ...(elbow ? { route: 'elbow' } : bowed ? { route: 'curved' } : {}),
-      ...(label ? { label } : {}),
+      ...(fromAt ? { fromAt } : {}),
+      ...(toAt ? { toAt } : {}),
+      ...(label
+        ? {
+            label,
+            ...lettering(labelCell?.keys ?? keys, EDGE_FONT_SIZE),
+            ...(labelAt !== undefined ? { labelAt } : {}),
+            ...(wraps ? {} : { nowrap: true }),
+          }
+        : {}),
       ...(keys.dashed === '1' ? { dash: 'dash' } : {}),
-      ...(keys.strokeWidth ? { strokeWidth: clampNumber(number(keys.strokeWidth), 0.1, 64) } : {}),
+      strokeWidth: keys.strokeWidth
+        ? clampNumber(number(keys.strokeWidth), 0.1, 64)
+        : EDGE_STROKE_WIDTH,
     } as ArrowShape
-    const path = [start, ...waypoints, stop]
-    // a swimlane is a frame, which holds no line: the line stops at its edge instead
     const source = given('sourcePoint') ? undefined : held(cell.source)
-    if (source?.type === 'frame') path[0] = edgePoint(source, path[1])
     const target = given('targetPoint') ? undefined : held(cell.target)
-    if (target?.type === 'frame') path[path.length - 1] = edgePoint(target, path[path.length - 2])
-    return [
-      lineThrough(arrow, path, {
-        start: heads('startArrow', 'none'),
-        end: heads('endArrow', 'classic'),
-      }),
-    ]
+    const heading = { start: heads('startArrow', 'none'), end: heads('endArrow', 'classic') }
+    if (elbow && waypoints.length) {
+      // an orthogonal edge through waypoints: its runs and turns become the bends of a held
+      // straight line, and where it leaves and enters become its ports, so it stays square
+      const leave = source && sideToward(source, waypoints[0], fromAt)
+      const enter = target && sideToward(target, waypoints[waypoints.length - 1], toAt)
+      const ends = [leave?.point ?? start, ...waypoints, enter?.point ?? stop]
+      const square = orthogonal(ends, leave?.across ?? true, enter?.across ?? true)
+      const { route: _elbow, ...straight } = arrow
+      const ported = {
+        ...straight,
+        ...(from && leave ? { fromAt: leave.at } : {}),
+        ...(to && enter ? { toAt: enter.at } : {}),
+      } as ArrowShape
+      return [lineThrough(ported, square, heading)]
+    }
+    const path = [start, ...waypoints, stop]
+    // A line ends at the edge of what it joins, as draw.io draws it. A swimlane is a frame,
+    // which holds no line, and a bent line is held through its bends, so the line is cut at
+    // their edge here rather than left reaching into their middle.
+    const cut = (shape: Shape | undefined) =>
+      shape && (shape.type === 'frame' || waypoints.length > 0) ? shape : undefined
+    const first = cut(source)
+    const last = cut(target)
+    // a turned object is cut on its box as it stands, not on the upright one
+    const edge = (shape: Shape, toward: Point) => {
+      const at = edgePoint(shape, uprightPoint(shape, toward))
+      return boxPoint(shape, (at.x - shape.x) / shape.width, (at.y - shape.y) / shape.height)
+    }
+    if (first) path[0] = edge(first, path[1])
+    if (last) path[path.length - 1] = edge(last, path[path.length - 2])
+    return [lineThrough(arrow, path, heading)]
   })
   const shapes = [...drawn, ...arrows]
   return shapes.length ? shapes : undefined

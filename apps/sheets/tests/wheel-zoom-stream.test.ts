@@ -58,13 +58,16 @@ for (const modifier of [
     expect(h.zoom()).toBe(1.1)
   })
 }
-it('keeps pinch fallthrough, editing and chart guards, line notches and limits', () => {
+it('keeps pinch fallthrough, chart guards, line notches and limits', () => {
   const h = harness()
   expect(h.wheel(-3.4, 0).defaultPrevented).toBe(false)
   expect(h.zoom()).toBe(1)
   expect(h.wheel(-120, 8, {}, true).defaultPrevented).toBe(false)
+  // a notch while a cell is edited zooms as well (Excel), kept from Univer and
+  // followed by the editor overlay re-placement the caller installs
   const edit = harness(true)
-  expect(edit.wheel(-120, 0).defaultPrevented).toBe(false)
+  expect(edit.wheel(-120, 0).defaultPrevented).toBe(true)
+  expect(edit.zoom()).toBe(1.1)
   h.wheel(-3, 300, { deltaMode: 1 })
   expect(h.zoom()).toBe(1.1)
   const cap = harness(false, 4)

@@ -9,6 +9,7 @@ import {
 import type { SheetCellImageAddition } from '@genoffice/xlsx-gateway/gateway/xlsx-gateway'
 import {
   applyCellImageAdditions,
+  applyCellImageRemovals,
   type CellImageAddition,
 } from '@genoffice/xlsx-gateway/gateway/xlsx-cell-image-add'
 import type { MutablePackage } from '@genoffice/xlsx-gateway/gateway/xlsx-drawing-add'
@@ -299,5 +300,124 @@ describe('cell image additions through the save plan', () => {
 
     const mutation = await assembleWithJsZip(buffer, plan)
     expect(() => assertOnlyTouchedEntriesChanged(mutation)).not.toThrow()
+  })
+})
+
+describe('cell image removals', () => {
+  const sheetPath = 'xl/worksheets/sheet1.xml'
+  const sheet = (cells: string): string =>
+    `<worksheet><sheetData><row r="2">${cells}</row></sheetData></worksheet>`
+
+  async function remove(cells: string, row = 1, column = 1): Promise<string> {
+    const pkg = memoryPackage({ [sheetPath]: sheet(cells) })
+    await applyCellImageRemovals(pkg, [{ worksheetPath: sheetPath, row, column }], new Set())
+    return text(pkg, sheetPath)
+  }
+
+  it('drops the link and the cached placeholder, keeping the cell style', async () => {
+    expect(
+      await remove(
+        '<c r="A2"><v>1</v></c><c r="B2" s="4" t="e" vm="1"><v>#VALUE!</v></c><c r="C2" t="e" vm="2"><v>#VALUE!</v></c>',
+      ),
+    ).toBe(
+      sheet('<c r="A2"><v>1</v></c><c r="B2" s="4"/><c r="C2" t="e" vm="2"><v>#VALUE!</v></c>'),
+    )
+    expect(await remove('<c r="B2" t="e" vm="1"><v>#VALUE!</v></c>')).toBe(sheet(''))
+  })
+
+  it('keeps a value written over the picture and only unlinks it', async () => {
+    expect(
+      await remove('<c r="B2" s="4" vm="1" t="inlineStr"><is><t>new vm="9"</t></is></c>'),
+    ).toBe(sheet('<c r="B2" s="4" t="inlineStr"><is><t>new vm="9"</t></is></c>'))
+  })
+
+  it('clears a WPS picture formula', async () => {
+    expect(
+      await remove(
+        '<c r="B2" s="2" t="str"><f>_xlfn.DISPIMG("ID_1",1)</f><v>=DISPIMG("ID_1",1)</v></c>',
+      ),
+    ).toBe(sheet('<c r="B2" s="2"/>'))
+  })
+
+  it('leaves a cell without a picture, and an untouched sheet, alone', async () => {
+    const cells = '<c r="B2" s="4"><f>SUM(A1:A2)</f><v>3</v></c>'
+    const pkg = memoryPackage({ [sheetPath]: sheet(cells) })
+    const touched = new Set<string>()
+    await applyCellImageRemovals(
+      pkg,
+      [
+        { worksheetPath: sheetPath, row: 1, column: 1 },
+        { worksheetPath: sheetPath, row: 7, column: 7 },
+      ],
+      touched,
+    )
+    expect(text(pkg, sheetPath)).toBe(sheet(cells))
+    expect(touched.size).toBe(0)
+  })
+
+  it('a new picture on a cleared cell gets its own link', async () => {
+    const pkg = await applyDirect([addition()])
+    expect(text(pkg, sheetPath)).toContain('<c r="B2" s="4" t="e" vm="1">')
+    const touched = new Set<string>()
+    await applyCellImageRemovals(pkg, [{ worksheetPath: sheetPath, row: 1, column: 1 }], touched)
+    expect(text(pkg, sheetPath)).toContain('<c r="B2" s="4"/>')
+    expect(touched).toEqual(new Set([sheetPath]))
+    await applyCellImageAdditions(pkg, [addition()], new Set())
+    expect(text(pkg, sheetPath)).toContain('<c r="B2" s="4" t="e" vm="2"><v>#VALUE!</v></c>')
+  })
+
+  it('runs through the save plan ahead of the additions', async () => {
+    const plan = async (
+      buffer: Buffer,
+      additions: readonly SheetCellImageAddition[],
+      removals: readonly { sheetName: string; row: number; column: number }[],
+    ) =>
+      planCellEditsToXlsx(
+        await createBufferEntrySource(buffer),
+        [],
+        [],
+        [],
+        undefined,
+        [],
+        [],
+        [],
+        [],
+        [],
+        null,
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        null,
+        null,
+        [],
+        [],
+        [],
+        [],
+        additions,
+        null,
+        null,
+        null,
+        removals,
+      )
+    const original = await buildEditFixture()
+    const picture = imageAddition({ row: 2, column: 1 })
+    const withPicture = (await assembleWithJsZip(original, await plan(original, [picture], [])))
+      .buffer
+    const removal = { sheetName: picture.sheetName, row: 2, column: 1 }
+
+    const cleared = await plan(withPicture, [], [removal])
+    expect(cleared.replaced.get('xl/worksheets/sheet1.xml')).not.toContain('vm=')
+
+    const replaced = await plan(withPicture, [picture], [removal])
+    expect(replaced.replaced.get('xl/worksheets/sheet1.xml')).toContain(
+      '<c r="B3" t="e" vm="2"><v>#VALUE!</v></c>',
+    )
   })
 })

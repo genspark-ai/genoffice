@@ -128,6 +128,13 @@ const shape = z.discriminatedUnion('type', [
       })
       .optional(),
     label: z.string().max(200).optional(),
+    // where along the line its label sits, from start (0) to end (1); without it, halfway
+    labelAt: share.optional(),
+    // the label keeps its own lines instead of wrapping to the board's label width
+    nowrap: z.boolean().optional(),
+    // a fixed point of the attached object an end meets, as a share of its box: a port
+    fromAt: z.object({ x: share, y: share }).optional(),
+    toAt: z.object({ x: share, y: share }).optional(),
     // which ends carry a head; without it, the last point does
     ends: z.enum(['none', 'both']).optional(),
     // how a head is drawn; without it, as two open strokes

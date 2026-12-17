@@ -43,6 +43,17 @@ describe('workbookSaveRequestSchema', () => {
     expect(() => workbookSaveRequestSchema.parse(emptyRequest('save'))).toThrow(/at least one edit/)
   })
 
+  it('accepts a save that only clears pictures in cells, however many', () => {
+    const cellImageRemovals = Array.from({ length: 2_000 }, (_, index) => ({
+      sheetId: `sheet-${Math.floor(index / 500)}`,
+      row: index % 500,
+      column: 0,
+    }))
+    expect(() =>
+      workbookSaveRequestSchema.parse({ ...emptyRequest('save'), cellImageRemovals }),
+    ).not.toThrow()
+  })
+
   it('accepts a save whose edits arrive via a chunked transfer', () => {
     const request = {
       ...emptyRequest('save'),

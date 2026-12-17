@@ -725,6 +725,8 @@ export const tr = {
   appVisualHintEdit:
     'Taşımak için sürükleyin · boyutlandırmak için tutamaçlar · düzenlemek için çift tıklayın',
   appVisualHint: 'Taşımak için sürükleyin · boyutlandırmak için tutamaçlar',
+  appVisualHintImage:
+    'Taşımak için sürükleyin · boyutlandırmak için tutamaçlar · görüntülemek için çift tıklayın',
   appDeleteVisualTitle: 'Bu görsel öğeyi sil',
   appDrawingObject: 'Çizim nesnesi',
   appImageLoadFailed: 'Görsel yüklenemiyor.',
@@ -1619,6 +1621,7 @@ export const tr = {
   appVisualSizeProperties: 'Boyut ve Özellikler…',
   appVisualHyperlink: 'Köprü…',
   appVisualEmbedInCell: 'Görseli Hücreye Göm',
+  appVisualViewImage: 'Görüntüyü Görüntüle',
   appVisualEmbedFailed: 'Bu resim hücreye gömülemedi.',
   appVisualDelete: 'Sil',
   appVisualArranged: 'Nesne güncellendi — ⌘S ile kaydedin.',

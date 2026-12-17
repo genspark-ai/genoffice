@@ -1,9 +1,11 @@
 /* Shared chrome/AI-panel tokens come from @genoffice/ui/tokens.css (imported
  * before this file in main.tsx); only pdf-specific values live here. */
 :root {
-  --accent: #c43e1c;
-  --accent-dark: #a33517;
-  --accent-soft: #fbeae5;
+  /* the PDF app icon's red (shell tab / file-pdf badge), so the selected tab
+     and toggled controls wear the same red as the icon */
+  --accent: #ef4444;
+  --accent-dark: #cb3a3a;
+  --accent-soft: #fdecec;
 
   /* pdf-local chrome shades */
   --pdf-error: #c0392b;
@@ -3357,6 +3359,11 @@ button {
   filter: invert(1) hue-rotate(180deg);
 }
 
+/* The pictures of a patch, laid over it uninverted like the page's own pictures */
+.pdf-night .pdf-livepreview-pictures {
+  filter: none;
+}
+
 /* Pending text edits are page content drawn in DOM, so they invert with the page */
 .pdf-night .pdf-textedit-cover,
 .pdf-night .pdf-textedit-preview,
@@ -5626,4 +5633,515 @@ button {
   background: var(--surface);
   color: var(--danger);
   font-size: 12px;
+}
+
+/* ================= Pages-flavoured chrome =================
+ * The same pass the Docs and Sheets ribbons got: a flat band instead of the
+ * raised card, grey glyphs with small grey captions, one 1.15px line on every
+ * glyph, plates with 5px corners and quiet rules. Colours come from the shared
+ * --toolbar-* tokens. stroke-width is in viewBox units: 1.15px x 24 / size. */
+
+.ribbon {
+  border-bottom-color: var(--toolbar-hairline);
+  /* Toolbar text keeps macOS' native smoothing, like the Docs and Sheets
+     ribbons: the app-wide grayscale `antialiased` drew tab and button captions
+     visibly thinner at the same font, size and weight. */
+  -webkit-font-smoothing: auto;
+}
+
+.ribbon-body {
+  margin: 0 8px 2px;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* ---- tab row ---- */
+.ribbon-tab {
+  font-weight: 500;
+  color: var(--toolbar-label);
+  white-space: nowrap;
+}
+
+.ribbon-tab:hover {
+  color: var(--text-primary);
+}
+
+.ribbon-tab.active {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* The quick-access glyphs (save, undo, redo) drew a 1px line in full text ink
+   beside the band's 1.15px grey glyphs: 16px on a 24 grid, 1.15 x 24 / 16. */
+.ribbon-tabs .qa-btn {
+  border-radius: 5px;
+}
+
+.ribbon-tabs .qa-btn svg {
+  stroke-width: 1.725;
+}
+
+.ribbon-tabs .qa-btn:not(:disabled) {
+  color: var(--toolbar-ink);
+}
+
+/* ---- ink ---- */
+.ribbon-body .rb-big,
+.ribbon-body .tb-page-total,
+.ribbon-body .tb-zoom,
+.ribbon-body .form-ribbon-progress {
+  color: var(--toolbar-label);
+}
+
+.ribbon-body .rb-big-icon,
+.ribbon-body .rb-row > .rb-icon {
+  color: var(--toolbar-ink);
+}
+
+.ribbon-body .rb-big-icon .rb-caret,
+.ribbon-body .rb-highlight-caret {
+  color: var(--toolbar-label);
+}
+
+/* The Genspark mark is a solid brand badge, not a line glyph: in the grey
+   glyph ink it read as a disabled control. It keeps full-strength text ink. */
+.ribbon-body .rb-big-icon svg[viewBox='0 0 130 130.025'] {
+  color: var(--text);
+}
+
+/* ---- plates: 5px corners, the band's translucent tints ---- */
+.ribbon-body .rb-big,
+.ribbon-body .rb-big-icon,
+.ribbon-body .rb-row > .rb-icon {
+  border-radius: 5px;
+}
+
+.ribbon-body .rb-big:hover:not(:disabled) .rb-big-icon,
+.ribbon-body .rb-row > .rb-icon:hover:not(:disabled) {
+  background: var(--toolbar-hover);
+}
+
+/* a toggled-on button under the pointer takes the hover tint (the rule above
+   outranks this one), as on the Docs ribbon: it still answers the pointer */
+.ribbon-body .rb-big.active .rb-big-icon {
+  background: var(--toolbar-pressed);
+}
+
+/* An armed tool (one that stays on and decides what the next click or drag on
+   the page does: highlight, redact, edit text, hand…) wears the app accent on
+   its plate. The grey pressed plate is left to open menus and view toggles,
+   so a tool that is still on cannot be mistaken for either. The plate is the
+   whole signal: glyph and caption keep the toolbar ink, as on every other
+   button. */
+.ribbon-body .rb-big.armed .rb-big-icon {
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+
+.ribbon-body .rb-big.armed:hover:not(:disabled) .rb-big-icon {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+/* The AI entries hover like every other big button: the plate sits on the
+   glyph row only, never on the whole button (glyph + caption). */
+.ribbon-body .rb-big.ai-entry:hover:not(:disabled),
+.ribbon-body .rb-big.ai-entry.active {
+  background: transparent;
+  color: var(--toolbar-label);
+}
+
+.ribbon-body .rb-big.ai-entry:hover:not(:disabled) .rb-big-icon {
+  background: var(--toolbar-hover);
+}
+
+.ribbon-body .rb-big.ai-entry.active:not(:hover) .rb-big-icon {
+  background: var(--toolbar-pressed);
+}
+
+/* A big button without a glyph row (Clear / Apply redactions) had no plate to
+   tint, so it gave no hover feedback at all: it is a one-line text button on
+   the band's middle row line, with the same plate as every other control. */
+.ribbon-body .rb-big:not(:has(> .rb-big-icon)) {
+  flex-direction: row;
+  align-items: center;
+  height: 26px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+.ribbon-body .rb-big:not(:has(> .rb-big-icon)):hover:not(:disabled) {
+  background: var(--toolbar-hover);
+}
+
+/* ---- big buttons: the Docs two lines ----
+ * 3px pad + 28px glyph plate + 5px + a two-line 11px caption box: the glyph
+ * row centres on one line and the caption's first line on another, the same
+ * two lines on every tab (and the same ones as Docs and Sheets). The plate is
+ * a fixed 28px, so a smaller glyph never lifts its caption. Compact density
+ * keeps its own geometry. */
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-big:has(> .rb-big-icon) {
+  gap: 5px;
+  padding: 3px 7px;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-big > .rb-big-icon {
+  flex: none;
+  height: 28px;
+  min-height: 28px;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-big > span:not(.rb-big-icon) {
+  min-height: 26px;
+  font-size: 11px;
+  line-height: 13px;
+  text-align: center;
+}
+
+/* ---- glyph sizes and the one 1.15px line ---- */
+
+/* big buttons: 22px, inside the old 28px-wide glyph row */
+.ribbon-body .rb-big-icon svg:not(.rb-caret) {
+  width: 22px;
+  height: 22px;
+  margin: 0 3px;
+  stroke-width: 1.255;
+}
+
+/* Glyphs drawn edge to edge on the 24 grid (comments, link, recognise text:
+   they are the 16px side-panel glyphs) read a size up at 22px; 18px sits level
+   with the padded glyphs beside them. 1.15 x 24 / 18. */
+.ribbon-body .rb-big-icon svg[width='16']:not(.rb-caret) {
+  width: 18px;
+  height: 18px;
+  margin: 0 5px;
+  stroke-width: 1.533;
+}
+
+/* the AI feature glyphs fill their grid too: 19px, 1.15 x 24 / 19; their
+   wrapper keeps its 28px width and lets the height follow the glyph */
+.ribbon-body .rb-big-icon > .ai-feature-icon {
+  height: auto;
+}
+
+.ribbon-body .rb-big-icon > .ai-feature-icon > svg {
+  width: 19px;
+  height: 19px;
+  margin: 0;
+  stroke-width: 1.45;
+}
+
+/* Genspark's mark is a solid square: at 22px it outweighs the line glyphs
+   around it. 18px reads at the same weight (row width unchanged). */
+.ribbon-body .rb-big-icon svg[viewBox='0 0 130 130.025'] {
+  width: 18px;
+  height: 18px;
+  margin: 0 5px;
+}
+
+/* a child that pins its own stroke (the underline / strike-through / highlight
+   bars were drawn a step heavier) escapes the size-based weight above. The
+   line-width glyph keeps its three graded strokes: they are what it shows. */
+.ribbon-body
+  .rb-big-icon
+  svg
+  :is([stroke-width='1.65'], [stroke-width='1.85'], [stroke-width='2.2']) {
+  stroke-width: inherit;
+}
+
+/* dropdown chevrons: 8px on a 1px line, 4px after the glyph */
+.ribbon-body .rb-caret {
+  width: 8px;
+  height: 8px;
+}
+
+.ribbon-body .rb-caret path {
+  stroke-width: 3;
+}
+
+.ribbon-body .rb-big-icon .rb-caret {
+  margin-right: 1px;
+  margin-left: 4px;
+}
+
+/* ---- colour bars: inside the plate ----
+ * The bar hung 3px under a 28px glyph, on the plate's bottom edge. It is the
+ * 16 x 4 bar of the Docs colour buttons, 2px clear of the plate's edge; under
+ * the highlighter it stands in for the glyph's own grey baseline. */
+.ribbon-body .rb-big-icon-colored .rb-color-bar {
+  right: 6px;
+  bottom: -1px;
+  left: 6px;
+}
+
+.ribbon-body .rb-big-icon-colored svg [stroke-width='2.2'] {
+  display: none;
+}
+
+/* ---- the highlight split: one pill, as on the Docs ribbon ----
+ * Glyph + caption run the command, the ⌄ is its own 14px target on its own
+ * plate, level with the glyph's plate and flush against it. Only the outer
+ * corners round; hovering either half washes both with the hover tint, and
+ * the half under the pointer (or whose palette is open) takes the pressed
+ * tint. The glyph plate overhangs the button's content box by 4px, so 18px of
+ * right padding ends it exactly where the ⌄ plate starts. */
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-big.rb-highlight-main:has(> .rb-big-icon) {
+  padding-right: 18px;
+}
+
+.ribbon-body .rb-highlight-caret {
+  top: 3px;
+  right: 0;
+  width: 14px;
+  height: 28px;
+  border-radius: 0 5px 5px 0;
+}
+
+.ribbon-body .rb-highlight-split > .rb-highlight-main > .rb-big-icon {
+  border-radius: 5px 0 0 5px;
+}
+
+.ribbon-body
+  .rb-highlight-split:has(> button:hover)
+  > .rb-highlight-main:not(:disabled)
+  > .rb-big-icon,
+.ribbon-body .rb-highlight-split:has(> button:hover) > .rb-highlight-caret:not(:disabled) {
+  background: var(--toolbar-hover);
+}
+
+/* `button.` lifts these over the wash above, which a :has() argument outranks */
+.ribbon-body .rb-highlight-split > button.rb-highlight-main:hover:not(:disabled) > .rb-big-icon,
+.ribbon-body .rb-highlight-split > button.rb-highlight-caret:hover:not(:disabled),
+.ribbon-body .rb-highlight-split > button.rb-highlight-caret.active:not(:disabled) {
+  background: var(--toolbar-pressed);
+}
+
+/* compact density: every plate is 24px tall (the 22px glyph plus its 1px
+   padding), whatever the glyph inside, and overhangs 2px a side */
+.ribbon-compact .ribbon-body .rb-big-icon {
+  min-height: 24px;
+}
+
+.ribbon-compact .ribbon-body .rb-big-icon-colored .rb-color-bar {
+  bottom: 0;
+}
+
+.ribbon-compact .ribbon-body .rb-highlight-main {
+  padding-right: 16px;
+}
+
+.ribbon-compact .ribbon-body .rb-highlight-caret {
+  top: 2px;
+  height: 24px;
+}
+
+/* ---- the page / zoom block ----
+ * A page field followed by the page count, over a zoom stepper (minus, value,
+ * plus): the two pieces every PDF viewer's toolbar has, stacked beside the big
+ * buttons. These are the metrics of the one-line compact density, 26px
+ * controls on the band's middle line; the full band's two rows follow. */
+.ribbon-body .rb-col > .rb-row {
+  height: 26px;
+}
+
+.ribbon-body .rb-row > .rb-icon {
+  min-width: 28px;
+  height: 26px;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.ribbon-body .rb-row > .tb-page-input {
+  flex: 1 1 40px;
+  height: 26px;
+  border-color: var(--toolbar-field-border);
+  border-radius: 5px;
+}
+
+.ribbon-body .rb-row > .tb-page-input:focus {
+  border-color: var(--accent);
+}
+
+.ribbon-body .rb-row > .tb-page-total {
+  margin-right: 0;
+}
+
+.ribbon-body .rb-row > .tb-zoom {
+  flex: 1 1 42px;
+}
+
+/* The full band: two 22px rows on the big buttons' glyph line and caption
+ * line, ending on the caption row's bottom like every neighbour (the 26px
+ * rows, 30px apart, are the pitch of a tab of icon rows: beside big buttons
+ * the second row hung 5px under the caption line). With the captions gone the
+ * big buttons are centred on the band, and so is the stack.
+ *
+ * Every width is fixed, so nothing moves as the numbers change: the stepper is
+ * two square plates around a value wide enough for four digits, and the page
+ * count is a caption. Only the page field gives: it takes what its row has
+ * left, so both rows end on one edge without a gap being stretched (a count of
+ * four digits makes its row the wider one, by a few px). */
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-col {
+  gap: 3.5px;
+  /* 4px of air before the big buttons: the stepper's last glyph now shares a
+     line with their captions and must not read as part of one */
+  margin-right: 4px;
+  margin-bottom: 5.5px;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body.ribbon-captionless .rb-col {
+  gap: 4px;
+  margin-bottom: 0;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-col > .rb-row {
+  gap: 0;
+  height: 22px;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-row > .rb-icon {
+  width: 22px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-row > .tb-zoom {
+  flex: none;
+  width: 40px;
+  min-width: 0;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-row > .tb-page-input {
+  flex: 1 1 32px;
+  width: 32px;
+  min-width: 32px;
+  height: 22px;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-row > .tb-page-total {
+  margin-left: 6px;
+  font-size: 11px;
+}
+
+/* the page field took the browser's Arial instead of the interface font
+   (only this field: a palette opened from the band keeps its own inputs) */
+.ribbon-body .tb-page-input {
+  font-family: inherit;
+}
+
+/* A group whose edge is a field (no 28px glyph button with its own air) sat
+   8px closer to the rule than its neighbour did, so it gets that 8px back. */
+.ribbon:not(.ribbon-compact) .ribbon-group:has(> .ribbon-group-items > .rb-col:first-child) {
+  padding-left: 12px;
+}
+
+/* status text on the band (form progress) is a caption */
+.ribbon-body .form-ribbon-progress {
+  font-size: 11px;
+}
+
+/* ---- groups stand apart by space ----
+ * A darker rule would add one more line to the band, so the cell around the
+ * rule grows instead: up to 16px where the band has room (24px ink to ink
+ * with the groups' 4px padding). It is the one thing on the row that may
+ * shrink, and it gives the room back (down to 8px, 16px ink to ink) before
+ * the band overflows. The rule stays in the middle of the cell and is as tall
+ * as the two icon rows. Compact density keeps its own height. */
+.ribbon-body > .ribbon-sep {
+  flex: 0 1 16px;
+  width: auto;
+  min-width: 8px;
+  margin-right: 0;
+  margin-left: 0;
+  background: linear-gradient(var(--toolbar-divider), var(--toolbar-divider)) center / 1px 100%
+    no-repeat;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body > .ribbon-sep {
+  margin-top: 6px;
+  margin-bottom: 6px;
+}
+
+/* ---- no scrollbar under the band ----
+ * An overflowing band is reached through the edge arrows
+ * (@genoffice/ui ribbon-edge-scroll), the trackpad or the wheel. The 5px lane
+ * the scrollbar kept reserved goes back into the bottom padding, so the
+ * content box, and with it every row line, stays where it was. */
+.ribbon-body::-webkit-scrollbar {
+  display: none;
+}
+
+.ribbon-body,
+.ribbon-compact .ribbon-body {
+  padding-bottom: 6px;
+}
+
+/* ---- a band short of room (ribbon-fit.ts) ----
+ * The ladder of the Docs and Sheets ribbons, one class on the band per step,
+ * each set only while the band would otherwise scroll: spacing gives first,
+ * then the big captions, and only then the band scrolls under its edge
+ * arrows. Only horizontal values change, so the band keeps its height and
+ * every row line stays where it is. Compact density is its own captionless
+ * band on its own metrics: ribbon-fit takes no step there, and none of these
+ * rules reach it. */
+
+/* step 1, tight: the band's inset and the big buttons' side padding (the
+   glyph plate keeps its width; the highlight button keeps the room of its ⌄).
+   The page / zoom block is at its fixed widths already and has none to give. */
+.ribbon:not(.ribbon-compact) .ribbon-body.ribbon-tight {
+  padding-right: 6px;
+  padding-left: 6px;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body.ribbon-tight .rb-big:has(> .rb-big-icon) {
+  padding-right: 5px;
+  padding-left: 5px;
+}
+
+.ribbon:not(.ribbon-compact)
+  .ribbon-body.ribbon-tight
+  .rb-big.rb-highlight-main:has(> .rb-big-icon) {
+  padding-right: 18px;
+}
+
+/* step 2, snug: the cells between groups squeeze to 10px ink to ink, the last
+   room spacing can give before a caption goes. (Before the captionless rules:
+   same weight, they win.) */
+.ribbon:not(.ribbon-compact) .ribbon-body.ribbon-snug > .ribbon-sep {
+  min-width: 2px;
+}
+
+/* step 3, captionless: every big button stands as its glyph plate alone. The
+   button is centred on the band, so the plate is, and with it everything that
+   lives on the plate: the ⌄ of a drop-down, a colour bar, the highlight
+   button's own ⌄ plate, the accent of an armed tool. The caption stays in the
+   DOM and the accessibility tree. A button that is only its caption (Clear /
+   Apply redactions) has no span to hide and reads as before; the page / zoom
+   rows and the status text are not captions and stay. */
+.ribbon:not(.ribbon-compact) .ribbon-body.ribbon-captionless .rb-big {
+  position: relative;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body.ribbon-captionless .rb-big > span:not(.rb-big-icon) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Bare plates stand closer together: the room the captions freed no longer
+   flows into the cells between groups. The cell is the rule alone, drawn half
+   a pixel into each neighbour: 8px ink to ink with the groups' own padding.
+   What room is left stays at the end of the band. */
+.ribbon:not(.ribbon-compact) .ribbon-body.ribbon-captionless > .ribbon-sep {
+  flex: 0 0 1px;
+  min-width: 1px;
+  margin-right: -0.5px;
+  margin-left: -0.5px;
 }

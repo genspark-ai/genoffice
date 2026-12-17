@@ -1193,6 +1193,21 @@ export async function writeWorkbook(
 ): Promise<WriteOutcome> {
   const { plan, structuralOps = [], renames = {}, gateway = EMPTY_PAYLOADS } = opts
   const notes: { code: string; message: string }[] = []
+  // same rule as the app: a picture placed in a cell is that cell's content
+  for (const image of gateway.cellImageAdditions) {
+    const replaced = edits.some(
+      (e) =>
+        e.writeValue &&
+        e.row === image.row &&
+        e.column === image.column &&
+        (e.sheetName === image.sheetName || renames[e.sheetName] === image.sheetName),
+    )
+    if (!replaced) continue
+    notes.push({
+      code: 'cell_value_replaced_by_picture',
+      message: `${image.sheetName}!${columnLabel(image.column)}${image.row + 1} holds the in-cell picture; the value this batch wrote there was not kept`,
+    })
+  }
   if (edits.some((e) => e.style && styleHasThemeColor(e.style)) && !(await hasThemePart(source))) {
     // without xl/theme/theme1.xml Excel has no palette to resolve a slot against
     edits = edits.map((e) => (e.style ? { ...e, style: flattenThemeColors(e.style) } : e))
@@ -1225,6 +1240,13 @@ export async function writeWorkbook(
       [],
       gateway.sparklineAdditions,
       formulaValues,
+      null,
+      null,
+      [],
+      [],
+      [],
+      [],
+      gateway.cellImageAdditions,
     )
     return assembleWithJsZip(source, mutation)
   }

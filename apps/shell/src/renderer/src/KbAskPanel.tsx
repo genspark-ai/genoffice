@@ -186,7 +186,7 @@ export function KbAskPanel({
   onGoToRecents,
   onOpenModelSettings,
 }: {
-  onOpenPath: (path: string) => void
+  onOpenPath: (path: string, page?: number) => void
   onGoToRecents: () => void
   /** Settings › AI Model, the model chip's last row */
   onOpenModelSettings: () => void
@@ -736,7 +736,7 @@ export function KbAskPanel({
     }
   }
 
-  const fileNav = createFileNav((path) => onOpenPath(path))
+  const fileNav = createFileNav((path, page) => onOpenPath(path, page))
 
   // the deterministic half of "keep this answer": the question becomes the
   // file name, the answer's markdown the body, same write path as the tool
@@ -1189,7 +1189,7 @@ export function KbCorpusList({
   label,
 }: {
   files: readonly KbFileInfo[]
-  onOpenPath: (path: string) => void
+  onOpenPath: (path: string, page?: number) => void
   label: string
 }): React.JSX.Element {
   return (

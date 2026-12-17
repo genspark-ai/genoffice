@@ -309,69 +309,33 @@ export type RibbonPanelKey =
   | 'arrange'
   | 'insert'
   | 'chart'
-  | 'collapse'
   | 'pen'
   | 'slideShow'
   | 'record'
 
 /** Ribbon popups are mutually exclusive: a trigger closes every sibling popup
  *  on mousedown, before its own click-toggle runs. A trigger rendered inside
- *  another popup (collapse flyout, paragraph panel) keeps its anchor open —
- *  closing it would unmount the popup being opened. */
+ *  another popup (the paragraph panel) keeps its anchor open: closing it would
+ *  unmount the popup being opened. */
 export function closeSiblingPanels(
   e: ReactMouseEvent<HTMLElement>,
   closePanels: (keep: RibbonPanelKey[]) => void,
   own: RibbonPanelKey,
 ): void {
   const nested = e.currentTarget.closest('.rb-drop') != null
-  closePanels(nested ? [own, 'collapse', 'para'] : [own])
+  closePanels(nested ? [own, 'para'] : [own])
 }
 
 export function Group({
   label,
   children,
   groupId,
-  collapse,
 }: {
   label: string
   children: ReactNode
-  /** identity for width measurement + collapse bookkeeping */
+  /** identity for the narrowing ladder's steps (ribbon-fit.ts) */
   groupId?: string
-  /** present on collapsible groups; `collapsed` switches to the dropdown form */
-  collapse?: { collapsed: boolean; open: boolean; onToggle: () => void; icon: ReactNode }
 }) {
-  if (collapse?.collapsed) {
-    return (
-      <div className="ribbon-group" data-rbgroup={groupId}>
-        <div className="ribbon-group-items">
-          <div className="rb-drop-wrap">
-            <button
-              className={`rb-big ${collapse.open ? 'active' : ''}`}
-              data-tip={label}
-              onMouseDown={(e) => {
-                // opening the folded group leaves the caret in the text being edited
-                e.preventDefault()
-                e.stopPropagation()
-              }}
-              onClick={collapse.onToggle}
-            >
-              <span className="rb-big-icon">
-                {collapse.icon}
-                <RbCaret />
-              </span>
-              <span>{label}</span>
-            </button>
-            {collapse.open && (
-              <div className="rb-drop rb-collapse-panel" onMouseDown={(e) => e.stopPropagation()}>
-                {children}
-              </div>
-            )}
-          </div>
-        </div>
-        <div className="ribbon-group-label">{label}</div>
-      </div>
-    )
-  }
   return (
     <div className="ribbon-group" data-rbgroup={groupId}>
       <div className="ribbon-group-items">{children}</div>
@@ -936,8 +900,6 @@ export interface RibbonTabCtx extends Pick<
   /** Quick Styles / Shape Fill / Shape Outline in their stacked Home form */
   homeShapeControls: ReactNode
   closePanels: (keep: RibbonPanelKey[]) => void
-  collapseOpen: string | null
-  collapsedGroups: string[]
   colorOpen: boolean
   commitFontDraft: () => void
   commitSizeDraft: () => void
@@ -966,7 +928,6 @@ export interface RibbonTabCtx extends Pick<
   onCustomTextColor: (value: string) => void
   paraOpen: boolean
   setArrangeOpen: Dispatch<SetStateAction<boolean>>
-  setCollapseOpen: Dispatch<SetStateAction<string | null>>
   setColorOpen: Dispatch<SetStateAction<boolean>>
   setFontOpen: Dispatch<SetStateAction<boolean>>
   setIconColor: Dispatch<SetStateAction<string>>

@@ -147,7 +147,7 @@ import {
   type VisualActionContext,
 } from './visual-actions'
 import type { ChartDialogKind, ChartEditData, ShapeEditChanges } from './WorkbookVisuals'
-import { clampZoomPercent, clampZoomRatio, stepZoomPercent } from './zoom-range'
+import { clampZoomPercent, percentFromRatio, ratioFromPercent, stepZoomPercent } from './zoom-range'
 
 /** The App refs/state the ribbon dispatcher needs; built fresh per call. */
 export interface RibbonCommandContext {
@@ -165,6 +165,11 @@ export interface RibbonCommandContext {
   chartEditRef: { readonly current: (chartPath: string, edit: ChartEditData) => void }
   shapeEditRef: { readonly current: (visualId: string, changes: ShapeEditChanges) => void }
   refreshSelectionFormatRef: { readonly current: () => void }
+  /// The grid's one zoom entry point: it applies the ratio and re-places the
+  /// open cell editor, so the slider and the +/- buttons keep zooming while a
+  /// cell is edited (worksheet.zoom() is refused there). It takes the percent
+  /// the user sees (zoom-range.ts).
+  applyZoom: (percent: number) => void
   selectedVisual: WorkbookVisualObject | null
   selectedChart: {
     readonly isPie: boolean
@@ -920,8 +925,8 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
       const percent =
         command === 'zoom-reset'
           ? 100
-          : stepZoomPercent(Math.round(worksheet.getZoom() * 100), command === 'zoom-in' ? 1 : -1)
-      worksheet.zoom(percent / 100)
+          : stepZoomPercent(percentFromRatio(worksheet.getZoom()), command === 'zoom-in' ? 1 : -1)
+      ctx.applyZoom(percent)
       ctx.setMessage(t('appZoom', { percent }))
       return
     }
@@ -949,9 +954,11 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
       const viewWidth = render.engine.width - skeleton.rowHeaderWidthAndMarginLeft
       const viewHeight = render.engine.height - skeleton.columnHeaderHeightAndMarginTop
       if (right <= left || bottom <= top || viewWidth <= 0 || viewHeight <= 0) return
-      const ratio = clampZoomRatio(
+      // the fit, as the whole percent the user will see, and back to what Univer draws at
+      const percent = percentFromRatio(
         Math.min(viewWidth / (right - left), viewHeight / (bottom - top)),
       )
+      const ratio = ratioFromPercent(percent)
       // Scroll only after the zoom lands: the scroll target clamps against
       // the viewport extents, and at the old ratio a selection near the grid
       // edge clamps short and ends up off-screen.
@@ -959,7 +966,7 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
         .executeCommand('sheet.command.set-zoom-ratio', {
           unitId: workbook.getId(),
           subUnitId: worksheet.getSheetId(),
-          zoomRatio: Number(ratio.toFixed(2)),
+          zoomRatio: Number(ratio.toFixed(4)),
         })
         .then(() =>
           runtime.univerAPI.executeCommand('sheet.command.scroll-to-cell', {
@@ -968,7 +975,7 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
             forceLeft: true,
           }),
         )
-      ctx.setMessage(t('appZoom', { percent: Math.round(ratio * 100) }))
+      ctx.setMessage(t('appZoom', { percent }))
       return
     }
     case 'toggle-headings': {
@@ -1436,7 +1443,7 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
     const raw = Number(command.slice('zoom:'.length))
     if (worksheet && Number.isFinite(raw)) {
       const percent = clampZoomPercent(raw)
-      worksheet.zoom(percent / 100)
+      ctx.applyZoom(percent)
       ctx.setMessage(t('appZoom', { percent }))
     }
     return

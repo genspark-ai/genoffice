@@ -19,6 +19,8 @@ export const PDF_CHANNELS = {
   readFile: 'pdf:read-file',
   readFileChunk: 'pdf:read-file-chunk',
   decryptPdf: 'pdf:decrypt',
+  checkPdfPassword: 'pdf:check-password',
+  fileHasXfaMarker: 'pdf:file-has-xfa-marker',
   save: 'pdf:save',
   pickAttachmentFile: 'pdf:pick-attachment-file',
   exportAttachment: 'pdf:export-attachment',
@@ -31,6 +33,8 @@ export const PDF_CHANNELS = {
   canDrawText: 'pdf:can-draw-text',
   listPageImages: 'pdf:list-page-images',
   listStaticFormFills: 'pdf:list-static-form-fills',
+  surveyPages: 'pdf:survey-pages',
+  collectGarbage: 'pdf:collect-garbage',
   pageImagePng: 'pdf:page-image-png',
   ocrPage: 'pdf:ocr-page',
   pagePreviewPng: 'pdf:page-preview-png',
@@ -48,6 +52,8 @@ export const PDF_CHANNELS = {
   splitPages: 'pdf:split-pages',
   cropPages: 'pdf:crop-pages',
   restoreFile: 'pdf:restore-file',
+  snapshotFile: 'pdf:snapshot-file',
+  dropSnapshots: 'pdf:drop-snapshots',
   exportImages: 'pdf:export-images',
   convertOffice: 'pdf:convert-office',
   createDocument: 'pdf:create-document',
@@ -74,6 +80,7 @@ export const PDF_CHANNELS = {
   printFile: 'pdf:print-file',
   printImposed: 'pdf:print-imposed',
   imposePrint: 'pdf:impose-print',
+  releasePrintSheets: 'pdf:release-print-sheets',
   saveImposedPdf: 'pdf:save-imposed-pdf',
   paperSizes: 'pdf:paper-sizes',
   printerDuplex: 'pdf:printer-duplex',
@@ -1012,8 +1019,11 @@ export type ReplacePagesResult =
 /** The file put back as it was around a change written in place (Undo and Redo of that change) */
 export interface RestoreFileRequest {
   path: string
-  bytes: ArrayBuffer
+  /** from `snapshotFile` */
+  snapshot: string
 }
+
+export type SnapshotFileResult = { ok: true; snapshot: string } | { ok: false; error: string }
 
 export type RestoreFileResult = { ok: true } | { ok: false; error: string }
 
@@ -1105,7 +1115,7 @@ export interface PdfApi {
   /** Take the pdf path pending for this view (queued at tab creation); null if none */
   consumePending(): Promise<string | null>
   /** open any shell-routed document path (an AI answer's filenav citation) */
-  openSourcePath(path: string): Promise<void>
+  openSourcePath(path: string, opts?: { page?: number }): Promise<void>
   /** Read pdf bytes. Only paths granted to this view are allowed */
   readFile(path: string): Promise<ArrayBuffer>
   /** one slice of a granted file, with the file's size so the reader loop
@@ -1115,7 +1125,22 @@ export interface PdfApi {
     path: string,
     start: number,
     end: number,
-  ): Promise<{ data: Uint8Array; fileSize: number }>
+  ): Promise<{ data: Uint8Array; fileSize: number; mtimeMs: number }>
+  /** Whether a granted file carries an /XFA name anywhere in its bytes */
+  fileHasXfaMarker(path: string): Promise<boolean>
+  /** decryptPdf for a granted file on disk, without its bytes in either direction */
+  checkPdfPassword(
+    path: string,
+    password: string,
+  ): Promise<
+    | {
+        ok: true
+        permissions: PdfPermissions
+        neededPassword: boolean
+        unlockedAs: 'user' | 'owner'
+      }
+    | { ok: false; reason: 'wrong-password' | string }
+  >
   /** Open a password-protected document for editing: plain bytes, the /P the file
       carried, whether a password was needed at all (false: owner-only file) and
       which password opened it (the owner's ignores the /P limits) */
@@ -1203,6 +1228,12 @@ export interface PdfApi {
   listPageImages(path: string): Promise<PageImageRef[]>
   /** Read GenOffice static-fill metadata stored inside the PDF. */
   listStaticFormFills(path: string): Promise<StaticFormFillRecord[]>
+  /** What the file's structure says about its pages (0-based): the ones that can
+      hold next to no text and the ones with a form widget; null when the
+      structure cannot be read that way */
+  surveyPages(path: string): Promise<{ sparse: number[]; widgets: number[] } | null>
+  /** Has this view's memory collected now; resolves when it is done (or could not be asked for) */
+  collectGarbage(): Promise<void>
   /** System-OCR one rendered page image (PNG, base64); null when no engine is
       available on this platform, [] when recognition failed for this image */
   ocrPage(png: string): Promise<PdfOcrLine[] | null>
@@ -1228,7 +1259,11 @@ export interface PdfApi {
   setPageSize(request: SetPageSizeRequest): Promise<SetPageSizeResult>
   splitPages(request: SplitPagesRequest): Promise<SplitPagesResult>
   cropPages(request: CropPagesRequest): Promise<CropPagesResult>
+  /** Keeps the file as it is now, on disk, to be put back by `restoreFile` */
+  snapshotFile(path: string): Promise<SnapshotFileResult>
   restoreFile(request: RestoreFileRequest): Promise<RestoreFileResult>
+  /** Snapshots no Undo or Redo step can reach any more */
+  dropSnapshots(snapshots: string[]): Promise<void>
   exportImages(request: ExportImagesRequest): Promise<ExportImagesResult>
   /** Convert the current PDF to Word / Excel / PowerPoint via the shell's local conversion flows */
   convertOffice(format: PdfConvertFormat): Promise<void>
@@ -1301,6 +1336,8 @@ export interface PdfApi {
   imposePrint(
     request: ImposePrintRequest,
   ): Promise<{ ok: true; path: string } | { ok: false; error: string }>
+  /** The view is done with a file `imposePrint` wrote for it: it is removed */
+  releasePrintSheets(path: string): Promise<void>
   /** The laid-out sheets saved as a new PDF in the default save folder, then opened */
   saveImposedPdf(
     request: ImposePrintRequest & { suggestedName: string },

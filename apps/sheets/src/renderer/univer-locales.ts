@@ -299,15 +299,70 @@ export function hideFromAiLocale(pack: LocalePack, lang: Lang): LocalePack {
   }
 }
 
+interface LocaleOverride {
+  default: LocalePack
+  functionLinkTitle?: string
+}
+
+/// Keys a Univer pack ships untranslated, supplied here per language.
+const UNIVER_LOCALE_OVERRIDES: Record<string, (() => Promise<LocaleOverride>) | undefined> = {
+  ko: () => import('./i18n/univer-overrides/ko'),
+}
+
+const isBranch = (value: unknown): value is LocalePack =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+function mergeDeep(base: LocalePack, patch: LocalePack): LocalePack {
+  const out: LocalePack = { ...base }
+  for (const [key, value] of Object.entries(patch)) {
+    const existing = out[key]
+    out[key] = isBranch(value) && isBranch(existing) ? mergeDeep(existing, value) : value
+  }
+  return out
+}
+
+const UNTRANSLATED_LINK_TITLE = 'Instruction'
+
+/** The pack with a language's override layer on top; the pack itself is not mutated. */
+export function overrideLocale(pack: LocalePack, override: LocaleOverride): LocalePack {
+  const merged = mergeDeep(pack, override.default)
+  const title = override.functionLinkTitle
+  const formula = merged['sheets-formula']
+  if (!title || !isBranch(formula) || !isBranch(formula.functionList)) return merged
+  const functionList: LocalePack = {}
+  for (const [name, entry] of Object.entries(formula.functionList)) {
+    const links = isBranch(entry) ? entry.links : undefined
+    functionList[name] =
+      isBranch(entry) && Array.isArray(links)
+        ? {
+            ...entry,
+            links: links.map((link: unknown) =>
+              isBranch(link) && link.title === UNTRANSLATED_LINK_TITLE ? { ...link, title } : link,
+            ),
+          }
+        : entry
+  }
+  return { ...merged, 'sheets-formula': { ...formula, functionList } }
+}
+
 export function univerLocaleFor(lang: string): LocaleType | null {
   return UNIVER_LOCALES[lang]?.type ?? null
 }
 
+/** A language's Univer packs merged, with its override layer; null without packs. */
+export async function loadUniverLocale(lang: string, overrides = true): Promise<LocalePack | null> {
+  const entry = UNIVER_LOCALES[lang]
+  if (!entry) return null
+  const packs = (await entry.load()).map((mod) => mod.default)
+  const base = mergeLocales(...packs) as LocalePack
+  const override = overrides ? await UNIVER_LOCALE_OVERRIDES[lang]?.() : undefined
+  return override ? overrideLocale(base, override) : base
+}
+
 export async function applyUniverLocale(runtime: UniverRuntime, lang: Lang): Promise<void> {
   const entry = UNIVER_LOCALES[lang]
-  if (!entry) return
-  const packs = (await entry.load()).map((mod) => mod.default)
-  const merged = mergeLocales(...packs) as LocalePack
+  const merged = await loadUniverLocale(lang)
+  if (!entry || !merged) return
   Object.assign(merged, numberAsTextAlertLocale(merged))
   Object.assign(merged, insertRowsBelowLocale(merged))
   Object.assign(merged, hideFromAiLocale(merged, lang))

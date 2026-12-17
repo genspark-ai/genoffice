@@ -696,6 +696,8 @@ export const id = {
   appVisualHintEdit:
     'Seret untuk memindahkan · pegangan untuk mengubah ukuran · klik dua kali untuk mengedit',
   appVisualHint: 'Seret untuk memindahkan · pegangan untuk mengubah ukuran',
+  appVisualHintImage:
+    'Seret untuk memindahkan · pegangan untuk mengubah ukuran · klik dua kali untuk melihat',
   appDeleteVisualTitle: 'Hapus objek ini',
   appDrawingObject: 'Objek gambar',
   appImageLoadFailed: 'Tidak dapat memuat gambar.',
@@ -1593,6 +1595,7 @@ export const id = {
   appVisualSizeProperties: 'Ukuran dan Properti…',
   appVisualHyperlink: 'Hyperlink…',
   appVisualEmbedInCell: 'Sematkan gambar di sel',
+  appVisualViewImage: 'Lihat Gambar',
   appVisualEmbedFailed: 'Tidak dapat menyematkan gambar ini di sel.',
   appVisualDelete: 'Hapus',
   appVisualArranged: 'Objek diperbarui — simpan dengan ⌘S.',

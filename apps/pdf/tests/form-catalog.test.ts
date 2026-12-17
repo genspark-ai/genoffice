@@ -246,8 +246,15 @@ describe('form catalog', () => {
   it('uses document metadata for compressed XFA and encryption flags', () => {
     const bytes = new TextEncoder().encode('compressed catalog data')
     expect(
-      documentFormFeatures({ IsXFAPresent: true, EncryptFilterName: 'Standard' }, bytes),
+      documentFormFeatures({ IsXFAPresent: true, EncryptFilterName: 'Standard' }, false),
     ).toEqual({ hasXfa: true, encrypted: true })
-    expect(documentFormFeatures({}, bytes)).toEqual({ hasXfa: false, encrypted: false })
+    expect(documentFormFeatures({}, hasXfaMarker(bytes))).toEqual({
+      hasXfa: false,
+      encrypted: false,
+    })
+    expect(documentFormFeatures({}, true)).toEqual({ hasXfa: true, encrypted: false })
+    // a marker that ends a block from inside the file is decided with the next block
+    expect(hasXfaMarker(new TextEncoder().encode('<< /XFA'), false)).toBe(false)
+    expect(hasXfaMarker(new TextEncoder().encode('<< /XFA'))).toBe(true)
   })
 })

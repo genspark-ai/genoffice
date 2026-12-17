@@ -1011,7 +1011,7 @@ function lineFor(
     const byId = new Map([...ids.values()].map((shape) => [shape.id, shape]))
     const routed = (line: Point[], from?: string, to?: string) => {
       const trial = { ...base, type: 'arrow' as const, points: [], ...linked(from, to) }
-      return routePoints(arrowThrough(trial, line), byId)
+      return routePoints(arrowThrough(trial, held(trial, line)), byId)
     }
     if (routed(drawn, from, to).length > 2) {
       const upright = lie === 'upright'
@@ -1063,7 +1063,14 @@ function lineFor(
         : {}),
     ...(head ? { head } : {}),
   }
-  return arrowThrough(arrow, drawn)
+  return arrowThrough(arrow, held(arrow, drawn))
+}
+
+// A straight line held by its objects is drawn between them: the board would keep inner points
+// as bends, and a Visio connector's drawn path is not one the board keeps.
+function held(arrow: ArrowShape, line: Point[]): Point[] {
+  const straight = (arrow.route ?? 'straight') === 'straight'
+  return straight && (arrow.from || arrow.to) ? [line[0], line[line.length - 1]] : line
 }
 
 function pageObjects(page: VisioPage, at: Point, ctx: Context): Shape[] {

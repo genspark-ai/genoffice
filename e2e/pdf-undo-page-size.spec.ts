@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PDFDocument } from 'pdf-lib'
@@ -16,6 +16,18 @@ test('Page size, written to the file at once, is undone and redone in the file',
     (await PDFDocument.load(await readFile(pdfPath)))
       .getPages()
       .map((p) => [p.getWidth(), p.getHeight()])
+
+  // the file around each step is kept on disk by the main process, in a directory of the view's own
+  const started = Date.now()
+  const snapshots = async () => {
+    const kept: string[] = []
+    for (const name of await readdir(tmpdir())) {
+      if (!name.startsWith('genoffice-undo-')) continue
+      const at = join(tmpdir(), name)
+      if ((await stat(at)).mtimeMs >= started - 1000) kept.push(...(await readdir(at)))
+    }
+    return kept.length
+  }
 
   const launched = await launchShell({
     onboardingSeen: true,
@@ -49,6 +61,14 @@ test('Page size, written to the file at once, is undone and redone in the file',
       [595, 842],
       [595, 842],
     ])
+    await expect.poll(snapshots).toBe(2)
+
+    // a save reloads the file and ends the history of written steps: their snapshots go with it
+    await page.locator('.rb-big', { hasText: 'Insert blank page' }).click()
+    await expect(page.locator('.pdf-thumb')).toHaveCount(3)
+    await page.keyboard.press('ControlOrMeta+s')
+    await expect.poll(async () => (await sizes()).length).toBe(3)
+    await expect.poll(snapshots).toBe(0)
   } finally {
     await closeAndSaveVideo(launched, 'pdf-undo-page-size')
   }

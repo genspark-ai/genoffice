@@ -134,8 +134,13 @@ function installDomMatrixPolyfill(): void {
   g.DOMMatrix = DOMMatrixPolyfill
 }
 
+export interface PdfToTextOptions {
+  /** Prefix each page with a 1-based `[Page N]` heading so downstream citations can locate pages */
+  pageMarkers?: boolean
+}
+
 /** extract text from a pdf with pdfjs-dist (pure JS, no native deps), one section per page */
-export async function pdfToText(bytes: Uint8Array): Promise<string> {
+export async function pdfToText(bytes: Uint8Array, opts: PdfToTextOptions = {}): Promise<string> {
   installDomMatrixPolyfill()
   // Explicitly import the worker module (its top level registers globalThis.pdfjsWorker,
   // which the fake worker prefers) — otherwise pdfjs looks up pdf.worker.mjs by path at
@@ -180,7 +185,8 @@ export async function pdfToText(bytes: Uint8Array): Promise<string> {
         if (item.hasEOL) text += '\n'
         if (item.str.trim()) prev = { endX: x + item.width, y, size }
       }
-      pages.push(text.trim())
+      const trimmed = text.trim()
+      pages.push(opts.pageMarkers ? (trimmed ? `[Page ${i}]\n${trimmed}` : `[Page ${i}]`) : trimmed)
       page.cleanup()
     }
     return pages.join('\n\n')

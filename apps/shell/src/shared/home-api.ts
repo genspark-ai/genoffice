@@ -336,7 +336,7 @@ export interface HomeApi {
   aiGskStatus(): Promise<{ loggedIn: boolean; email?: string }>
   /** open an existing file, routing to the right module by extension */
   openHelp(): Promise<void>
-  openPath(path: string): Promise<void>
+  openPath(path: string, opts?: { page?: number }): Promise<void>
   /** file picker accepting every supported extension, then routes */
   browse(): Promise<void>
   /** open a docs window at its start screen; `dir` = folder the first save should land in */

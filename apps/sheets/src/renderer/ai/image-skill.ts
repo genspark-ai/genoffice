@@ -8,7 +8,7 @@ import { t } from '../i18n/locale'
  * add_image path, which downloads the URL in the main process on apply.
  */
 
-const PLACEMENT_PROMPT = `- To place an image on a sheet, pass the URL to propose_operations {op:"add_image", sheetId, path:"<https url>", anchorCell} — field details in guide charts. The image anchors at that cell and is written into the file on save (imported xlsx only).
+const PLACEMENT_PROMPT = `- To place an image on a sheet, pass the URL to propose_operations {op:"add_image", sheetId, path:"<https url>", anchorCell} — field details in guide charts. The image floats over the sheet from that cell; add placement:"inCell" when it belongs inside the cell (e.g. a picture column of a table). It is written into the file on save (imported xlsx only).
 - Only insert images the user asked for; data correctness always outranks decoration.`
 
 const IMAGES_SYSTEM_PROMPT = `## Images

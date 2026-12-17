@@ -1,7 +1,9 @@
 :root {
-  --accent: #232425;
-  --accent-dark: #000000;
-  --accent-soft: rgba(35, 36, 37, 0.1);
+  /* the HTML app icon's teal (shell tab), so toggled controls and the icon
+     read as one colour */
+  --accent: #0fa3a3;
+  --accent-dark: #0d8b8b;
+  --accent-soft: #e5f5f5;
   /* document surface: a page without its own background is white in every browser, so the theme never repaints it */
   --preview-page-bg: #ffffff;
   --hx-ai-changed: rgb(255 213 79 / 40%);
@@ -60,9 +62,10 @@
   --hx-code-bg: #23272e;
   --hx-code-inline-bg: rgb(129 139 152 / 22%);
   --hx-link: #4a9eff;
-  --accent: #e4e4e4;
-  --accent-dark: #ffffff;
-  --accent-soft: rgba(228, 228, 228, 0.16);
+  /* the app icon's teal, a step lighter so it carries on the dark chrome */
+  --accent: #17adad;
+  --accent-dark: #4fd0d0;
+  --accent-soft: rgba(23, 173, 173, 0.18);
   --cm-tag: #7ee787;
   --cm-attr: #79c0ff;
   --cm-string: #a5d6ff;
@@ -97,9 +100,9 @@
     --hx-code-bg: #23272e;
     --hx-code-inline-bg: rgb(129 139 152 / 22%);
     --hx-link: #4a9eff;
-    --accent: #e4e4e4;
-    --accent-dark: #ffffff;
-    --accent-soft: rgba(228, 228, 228, 0.16);
+    --accent: #17adad;
+    --accent-dark: #4fd0d0;
+    --accent-soft: rgba(23, 173, 173, 0.18);
     --cm-tag: #7ee787;
     --cm-attr: #79c0ff;
     --cm-string: #a5d6ff;
@@ -3808,4 +3811,368 @@ html.genoffice-popover-open .ribbon-tabs {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
+}
+
+/* ================= Pages-flavoured chrome =================
+ * The same pass the Docs and Sheets ribbons got: a flat band instead of the
+ * raised card, grey glyphs with small grey captions, one 1.15px line on every
+ * glyph, and quiet rules. Colours come from the shared --toolbar-* tokens.
+ * stroke-width is in viewBox units: 1.15px x canvas / rendered size.
+ * Every command on the band is a big button, glyph over caption, on the Docs
+ * ribbon's two lines. The shared rules are kept in step with the Markdown
+ * app's section of the same name. */
+
+/* This app has no global border-box rule: the quick-access row and the band
+   measured 44px and 92px where every other ribbon is 39px and 80px. The
+   ribbon's own boxes follow the suite; its menus and pickers keep theirs. */
+.ribbon-tabs,
+.ribbon-body,
+.ribbon-body :is(.ribbon-group, .ribbon-group-items, .rb-big, .rb-big-icon, .rb-btn, .rb-sep),
+.ribbon-body .ai-feature-icon {
+  box-sizing: border-box;
+}
+
+.ribbon {
+  border-bottom-color: var(--toolbar-hairline);
+  /* toolbar text is drawn with macOS' native smoothing, as on the Docs
+     ribbon (already this app's default; pinned so it stays that way) */
+  -webkit-font-smoothing: auto;
+}
+
+/* band 39 -> 119 under the quick-access row, as in Docs */
+.ribbon-body {
+  margin: 0 8px 2px;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* buttons and text boxes took the browser's Arial instead of the interface
+   font (this app has no global rule for buttons) */
+.ribbon button,
+.ribbon input,
+.hx-float button {
+  font-family: inherit;
+}
+
+/* ---- quick-access row ---- */
+.ribbon-tabs .qa-btn {
+  border-radius: 5px;
+  font-size: 13px;
+}
+
+.ribbon-tabs .qa-btn:not(:disabled) {
+  color: var(--toolbar-ink);
+}
+
+/* a command name is a caption: the label grey, not the glyph's darker ink */
+.ribbon-tabs :is(.qa-save-as, .qa-name-with-ai):not(:disabled) {
+  color: var(--toolbar-label);
+}
+
+/* 16px glyphs on the ribbon's 1.15px line (24- and 16-unit canvases) */
+.ribbon-tabs .qa-btn svg[viewBox='0 0 24 24'] {
+  stroke-width: 1.725;
+}
+
+.ribbon-tabs .qa-btn svg[viewBox='0 0 16 16'] {
+  stroke-width: 1.15;
+}
+
+/* ---- big buttons: the Docs ribbon's two lines ----
+ * 3px pad, a 28px glyph plate, 5px, then a two-line caption block of 13px
+ * lines: 65px in all, centred on the band. */
+.ribbon-body .rb-big {
+  gap: 5px;
+  padding: 3px 7px;
+  border-radius: 5px;
+  color: var(--toolbar-label);
+}
+
+.ribbon-body .rb-big > span:not(.rb-big-icon) {
+  min-height: 26px;
+  font-size: 11px;
+  line-height: 13px;
+  word-break: keep-all;
+}
+
+.ribbon-body .rb-big-icon {
+  flex: 0 0 auto;
+  height: 28px;
+  border-radius: 5px;
+  color: var(--toolbar-ink);
+}
+
+/* the AI entries hover like every big button on the Docs band: the plate is
+   the glyph row, not the whole button */
+.ribbon-body .rb-big.ai-entry:hover:not(:disabled),
+.ribbon-body .rb-big.ai-entry.active {
+  background: transparent;
+  color: var(--toolbar-label);
+}
+
+.ribbon-body .rb-big.ai-entry:hover:not(:disabled) .rb-big-icon {
+  background: var(--toolbar-hover);
+}
+
+.ribbon-body .rb-big.ai-entry.active .rb-big-icon {
+  background: var(--toolbar-pressed);
+}
+
+/* The Genspark mark is a solid brand badge, not a line glyph: in the grey
+   glyph ink it read as a disabled control, and at the line glyphs' size it
+   outweighs their ~14px of ink. Full-strength text ink, one size down. */
+.ribbon-body .rb-big.ai-entry .rb-big-icon > svg {
+  width: 18px;
+  height: 18px;
+  color: var(--text);
+}
+
+/* the AI glyph wrapper keeps its 28px width; its height follows the glyph */
+.ribbon-body .rb-big-icon > .ai-feature-icon {
+  height: auto;
+}
+
+/* the AI feature glyphs fill their 24-unit grid edge to edge: 19px sits level
+   with a padded 22px glyph; a 16-unit glyph in the same slot is drawn at 22px */
+.ribbon-body .ai-feature-icon > svg[viewBox='0 0 24 24'] {
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.45;
+}
+
+.ribbon-body .ai-feature-icon > svg[viewBox='0 0 16 16'] {
+  width: 22px;
+  height: 22px;
+  stroke-width: 0.84;
+}
+
+/* ---- labelled buttons: big buttons, glyph over caption ----
+ * The band holds a handful of commands and has room to spare, so each is a
+ * big button like the AI entries beside it and like the other ribbons of the
+ * suite: a 28px glyph plate over a caption, on the same two lines. The inline
+ * glyph-beside-caption row is for packing many small commands; here it left a
+ * thin strip floating in the middle of the band.
+ * The markup is glyph, caption, optional chevron. A grid gives the caption
+ * its own row and keeps the chevron beside the glyph; the two flexible outer
+ * columns centre that pair whatever the caption's width. The plate is the
+ * button's ::before, so it is the glyph row that answers the pointer, never
+ * the whole button. */
+.ribbon-body .ribbon-group-items {
+  gap: 3px;
+}
+
+.ribbon-body .rb-btn {
+  border-radius: 5px;
+  color: var(--toolbar-ink);
+  font-weight: 400;
+}
+
+.ribbon-body .rb-btn:disabled {
+  opacity: 0.35;
+}
+
+.ribbon-body .rb-view,
+.ribbon-body .rb-view:hover:not(:disabled),
+.ribbon-body .rb-view.active,
+.ribbon-body .rb-split:hover > .rb-split-main:not(:disabled) {
+  background: transparent;
+  color: var(--toolbar-label);
+}
+
+/* 3px pad, the 28px plate, 5px, a caption block of two 13px lines: 65px */
+.ribbon-body .rb-view {
+  display: grid;
+  grid-template: 28px 26px / 1fr auto auto 1fr;
+  row-gap: 5px;
+  column-gap: 0;
+  align-items: center;
+  min-width: 50px;
+  height: auto;
+  padding: 3px 7px;
+  font-size: 11px;
+  line-height: 13px;
+}
+
+.ribbon-body .rb-view::before {
+  content: '';
+  grid-area: 1 / 1 / 2 / -1;
+  align-self: stretch;
+  border-radius: 5px;
+}
+
+/* the view in use and an open drop-down wear the pressed plate, as a
+   toggled-on big button does on the Docs band; under the pointer it still
+   takes the hover tint */
+.ribbon-body .rb-view.active::before {
+  background: var(--toolbar-pressed);
+}
+
+.ribbon-body .rb-view:hover:not(:disabled)::before {
+  background: var(--toolbar-hover);
+}
+
+/* 22px glyphs on the 1.15px line (16-unit canvas: 1.15 x 16 / 22) */
+.ribbon-body .rb-view > svg:first-child {
+  grid-area: 1 / 2;
+  width: 22px;
+  height: 22px;
+  color: var(--toolbar-ink);
+  stroke-width: 0.84;
+}
+
+/* a child that pins its own stroke escapes the size-based weight above;
+   deliberately finer interior strokes (fractional values under 1) stay */
+.ribbon-body .rb-btn > svg :is([stroke-width='1'], [stroke-width='1.4'], [stroke-width='1.5']),
+.ribbon-body .ai-feature-icon > svg :is([stroke-width='1'], [stroke-width='1.5']) {
+  stroke-width: inherit;
+}
+
+.ribbon-body .rb-view > span {
+  grid-area: 2 / 1 / 3 / -1;
+  align-self: start;
+  justify-self: center;
+}
+
+/* dropdown chevrons sit beside the glyph, inside its plate: the Docs
+   chevron's 4.3px of ink on a 1px line (this glyph spans 7 of its 16 units,
+   so 10px), in the label grey */
+.ribbon-body .rb-btn > svg[width='14'] {
+  width: 10px;
+  height: 10px;
+  color: var(--toolbar-label);
+  stroke-width: 1.6;
+}
+
+.ribbon-body .rb-view > span + svg {
+  grid-area: 1 / 3;
+  margin-left: 4px;
+}
+
+/* The verb that led the inline insert row ("Insert  Heading Paragraph …") is
+   not shown: beside big buttons a bare word on the caption line reads as a
+   button that lost its glyph, and no other ribbon in the suite names its
+   groups. Each button's tip still says "Insert heading" and so on; the span
+   is aria-hidden, so nothing changes for a screen reader. */
+.ribbon-body .rb-group-lead {
+  display: none;
+}
+
+/* ---- split button (Image): the Docs pill ----
+ * Glyph + caption run the command, the chevron is its own 14 x 28 target
+ * flush against the glyph plate. Only the outer corners round, so the two
+ * halves read as one control; hovering either half washes both, and the half
+ * under the pointer (or whose popover is open) takes the pressed tint. */
+.ribbon-body .rb-split {
+  align-items: flex-start;
+  align-self: center;
+}
+
+.ribbon-body .rb-split > .rb-split-main {
+  min-width: 43px;
+  padding-right: 0;
+}
+
+.ribbon-body .rb-split > .rb-split-main::before {
+  border-radius: 5px 0 0 5px;
+}
+
+.ribbon-body .rb-split > .rb-split-caret {
+  width: 14px;
+  min-width: 14px;
+  height: 28px;
+  margin: 3px 7px 0 0;
+  padding: 0;
+  border-radius: 0 5px 5px 0;
+}
+
+.ribbon-body .rb-split:hover > .rb-split-main:not(:disabled)::before,
+.ribbon-body .rb-split:hover > .rb-split-caret:not(:disabled) {
+  background: var(--toolbar-hover);
+}
+
+.ribbon-body .rb-split > .rb-split-main:hover:not(:disabled)::before,
+.ribbon-body .rb-split > .rb-split-caret:hover:not(:disabled),
+.ribbon-body .rb-split > .rb-split-caret.active,
+.ribbon-body .rb-split > .rb-split-caret.active:hover:not(:disabled) {
+  background: var(--toolbar-pressed);
+}
+
+/* ---- groups stand apart by space ----
+ * The same flexible cell as on the Docs ribbon: 24px ink to ink (a 16px cell
+ * plus the 4px each group pads) where the band has room, never under 16px,
+ * with the rule in the middle of the cell and as tall as two icon rows
+ * (6px in from the band's content edge). The cells are the only thing on the
+ * row that may shrink, so a band short of room gives up spacing first. */
+.ribbon-body > .rb-sep {
+  flex: 0 1 16px;
+  width: auto;
+  min-width: 8px;
+  margin: 6px 0;
+  background: linear-gradient(var(--toolbar-divider), var(--toolbar-divider)) center / 1px 100%
+    no-repeat;
+}
+
+/* ---- no scrollbar under the band: edge arrows instead ----
+ * (@genoffice/ui ribbon-edge-scroll). The collapse chevron owns the band's
+ * bottom corner on the side the band ends, so the arrow's plate stands just
+ * inside it instead of under it. */
+.ribbon > .ribbon-edge-end:dir(ltr),
+.ribbon > .ribbon-edge-start:dir(rtl) {
+  width: 62px;
+  padding-right: 26px;
+}
+
+/* Present hides the band; its arrows go with it */
+.app.present .ribbon-edge {
+  display: none;
+}
+
+.ribbon > .ribbon-collapse-btn {
+  border-radius: 5px;
+  color: var(--toolbar-label);
+}
+
+.ribbon > .ribbon-collapse-btn:hover {
+  background: var(--toolbar-hover);
+}
+
+/* ---- the element toolbar over the preview ----
+ * It floats on its own white card, but in near-black ink on a 1.25px line it
+ * read a weight heavier than the ribbon above it. Same ink, line and plates;
+ * a toggled-on format (bold, alignment) is filled like the ribbon's toggles,
+ * an open popover or panel is a pressed plate. */
+.hx-float-btn {
+  color: var(--toolbar-ink);
+}
+
+.hx-float-btn.text:not(.ask) {
+  color: var(--toolbar-label);
+}
+
+.hx-float-btn > svg[viewBox='0 0 16 16'][width='16'] {
+  stroke-width: 1.15;
+}
+
+.hx-float-btn > svg[viewBox='0 0 16 16'][width='18'] {
+  stroke-width: 1.02;
+}
+
+.hx-float-btn b {
+  font-weight: 600;
+}
+
+.hx-float-btn:hover {
+  background: var(--toolbar-hover);
+}
+
+.hx-float-btn.on,
+.hx-float-btn.on:hover {
+  background: var(--toolbar-pressed);
+}
+
+.hx-float-btn.on[aria-pressed='true'],
+.hx-float-btn.on[aria-pressed='true']:hover {
+  background: var(--accent);
+  color: var(--color-btn-primary-text);
 }

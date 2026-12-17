@@ -161,6 +161,12 @@ import { loadSystemFontFamilies, resolveFontAliases } from './system-fonts'
 import { adoptEmbeddedFonts } from './embedded-fonts'
 import { prefetchFaces } from './font-resolve'
 import { defaultEastAsiaFontFor } from './font-list'
+import {
+  exportCancelRequested,
+  exportProgress,
+  setExportBackdrop,
+  setExportProgress,
+} from './export-progress'
 import { clearPrintZoom, setPrintZoom } from './print-zoom'
 import { documentKeysXml, loadDocumentKeys } from './key-layer'
 import { collectPdfInternalLinks } from './pdf-internal-links'
@@ -2085,6 +2091,7 @@ async function printGroupsMerged(
   scale: number,
   outPath: string | undefined,
   links: PdfInternalLink[],
+  keepParked: boolean,
 ): Promise<boolean> {
   const parts: string[] = []
   // every printToPDF flips the whole document between print and screen media;
@@ -2093,17 +2100,27 @@ async function printGroupsMerged(
   // table-heavy pages otherwise stall Chromium's print for minutes per chunk)
   const appRoot = appRootEl()
   appRoot?.classList.add('pv-exporting')
+  // a retry of a failed single job arrives here past cancelling
+  setExportProgress({ done: 0, total: pvPages.length, overEditor: keepParked })
   try {
     const queue = [...groups]
+    let done = 0
     while (queue.length > 0) {
+      if (exportCancelRequested()) {
+        ctx.setStatus(t('appExportPdfCanceled'))
+        return false
+      }
       const g = queue.shift() as PrintGroup
       pvPages.forEach((page, i) => {
         page.classList.toggle('pv-print-skip', i < g.from || i > g.to)
         page.classList.toggle('pv-print-tail', i === g.to)
       })
       const part = await window.desktop.printPdfBuffer(g.w, g.h, scale)
+      await window.desktop.collectPrintGarbage()
       if (part.ok && part.base64) {
         parts.push(part.base64)
+        done += g.to - g.from + 1
+        setExportProgress({ done, total: pvPages.length, overEditor: keepParked })
         continue
       }
       if (g.to > g.from) {
@@ -2116,11 +2133,22 @@ async function printGroupsMerged(
       ctx.setStatus(t('appExportPdfFailed', { error: part.error ?? t('appPrintGroupFailed') }))
       return false
     }
+    if (exportCancelRequested()) {
+      ctx.setStatus(t('appExportPdfCanceled'))
+      return false
+    }
+    // the save dialog and the write are one call: past cancelling
+    setExportProgress({
+      done: pvPages.length,
+      total: pvPages.length,
+      overEditor: keepParked,
+      cancelable: false,
+    })
   } finally {
-    appRoot?.classList.remove('pv-exporting')
-    pvPages.forEach((page) => page.classList.remove('pv-print-skip', 'pv-print-tail'))
+    if (!keepParked) unparkLayout()
   }
   const result = await window.desktop.saveMergedPdf(fileName, parts, outPath, links)
+  if (!keepParked) await collectAfterLayout()
   const mixed = groups.some((g) => g.w !== groups[0].w || g.h !== groups[0].h)
   ctx.setStatus(
     result.ok
@@ -2134,13 +2162,57 @@ async function printGroupsMerged(
   return result.ok
 }
 
+function unparkLayout(): void {
+  appRootEl()?.classList.remove('pv-exporting')
+  previewPageEls().forEach((page) => page.classList.remove('pv-print-skip', 'pv-print-tail'))
+}
+
+async function collectAfterLayout(): Promise<void> {
+  // a hidden window paints no frame
+  await Promise.race([
+    new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+    new Promise((r) => window.setTimeout(r, 300)),
+  ])
+  await window.desktop.collectPrintGarbage()
+}
+
+/**
+ * Ends an export that kept its layout parked (exportPdf's closingPreview). The
+ * caller closes the preview first: unparked while still mounted, every skipped
+ * sheet lays out again only to be thrown away (2.3 GB on a 381-page document).
+ */
+export async function unparkPrintLayout(): Promise<void> {
+  unparkLayout()
+  await collectAfterLayout()
+}
+
+// an occluded window may never answer a capture: the export does not wait on it
+function windowPicture(): Promise<string | null> {
+  return Promise.race([
+    window.desktop.captureWindow().catch(() => null),
+    new Promise<null>((r) => window.setTimeout(() => r(null), 1500)),
+  ])
+}
+
 /** Park the export until the preview mounts; the App effect re-runs it and settles the promise. */
 function deferExportToPreview(ctx: FileActionContext, outPath?: string): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
     const closePreview = !previewIsOpen()
-    ctx.pendingMixedExportRef.current = { outPath, resolve, closePreview }
-    ctx.setShowPagePreview(true)
-    ctx.bumpPendingExportTick()
+    setExportProgress({ done: 0, total: 0, overEditor: closePreview })
+    const settle = (ok: boolean) => {
+      setExportProgress(null)
+      resolve(ok)
+    }
+    ctx.pendingMixedExportRef.current = { outPath, resolve: settle, closePreview }
+    const open = () => {
+      ctx.setShowPagePreview(true)
+      ctx.bumpPendingExportTick()
+    }
+    if (!closePreview) return open()
+    void windowPicture().then((shot) => {
+      if (shot) setExportBackdrop(shot)
+      open()
+    })
   })
 }
 
@@ -2153,7 +2225,11 @@ function deferExportToPreview(ctx: FileActionContext, outPath?: string): Promise
 let printJobActive = false
 
 /** Resolves true only when a PDF was written to disk. */
-export async function exportPdf(ctx: FileActionContext, outPath?: string): Promise<boolean> {
+export async function exportPdf(
+  ctx: FileActionContext,
+  outPath?: string,
+  closingPreview = false,
+): Promise<boolean> {
   const { doc } = ctx
   if (!doc) return false
   await waitForFullContent()
@@ -2167,8 +2243,23 @@ export async function exportPdf(ctx: FileActionContext, outPath?: string): Promi
     // with the pagination preview open: group by actual pv-page size. Mixed paper →
     // print group by group (other pages hidden for printing), then merge in page order
     // with pdf-lib; each page keeps its section's paper size
-    const pvPages = previewPageEls()
+    let pvPages = previewPageEls()
     if (pvPages.length > 0) {
+      // taken before the dialog mounts: the export parks what the window shows
+      const shot = exportProgress() ? null : await windowPicture()
+      // read again: the preview may have rebuilt its sheets during the capture,
+      // and has none left when it was closed
+      pvPages = previewPageEls()
+      if (pvPages.length === 0) {
+        ctx.setStatus(t('appExportPdfCanceled'))
+        return false
+      }
+      setExportProgress({ done: 0, total: pvPages.length, overEditor: closingPreview })
+      if (shot) setExportBackdrop(shot)
+      if (exportCancelRequested()) {
+        ctx.setStatus(t('appExportPdfCanceled'))
+        return false
+      }
       // measured before the print zoom: fractions of each page box
       const links = collectPdfInternalLinks(pvPages, doc.parsed.blocks)
       const scale = setPrintZoom()
@@ -2188,11 +2279,26 @@ export async function exportPdf(ctx: FileActionContext, outPath?: string): Promi
       const PRINT_CHUNK = 10
       if (pvPages.length > PRINT_CHUNK) groups = chunkPrintGroups(groups, PRINT_CHUNK)
       if (groups.length > 1) {
-        return await printGroupsMerged(ctx, doc.fileName, pvPages, groups, scale, outPath, links)
+        return await printGroupsMerged(
+          ctx,
+          doc.fileName,
+          pvPages,
+          groups,
+          scale,
+          outPath,
+          links,
+          closingPreview,
+        )
       }
       // preview open but uniform paper: single export at the preview size
       const g = groups[0]
       if (g) {
+        setExportProgress({
+          done: 0,
+          total: pvPages.length,
+          overEditor: closingPreview,
+          cancelable: false,
+        })
         const result = await window.desktop.exportPdf(doc.fileName, g.w, g.h, outPath, scale, links)
         if (result.ok) {
           ctx.setStatus(t('appExportedPdf', { path: result.path ?? '' }))
@@ -2215,6 +2321,7 @@ export async function exportPdf(ctx: FileActionContext, outPath?: string): Promi
             scale,
             retryPath,
             links,
+            closingPreview,
           )
         }
         ctx.setStatus(t('appExportPdfFailed', { error: result.error }))
@@ -2238,6 +2345,9 @@ export async function exportPdf(ctx: FileActionContext, outPath?: string): Promi
   } finally {
     clearPrintZoom()
     printJobActive = false
+    // a parked export is still running: the preview it opened resumes it, and
+    // the one that closes its preview keeps the dialog up until that is done
+    if (!ctx.pendingMixedExportRef.current && !closingPreview) setExportProgress(null)
   }
 }
 

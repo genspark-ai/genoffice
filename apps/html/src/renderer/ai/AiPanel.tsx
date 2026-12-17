@@ -1132,8 +1132,8 @@ export const AiPanel = memo(function AiPanel({
     },
   }
   // [name](filenav:///abs/path) citations open the cited file in its own app
-  const fileNav = createFileNav((path) => {
-    void window.htmlApi.openSourcePath(path)
+  const fileNav = createFileNav((path, page) => {
+    void window.htmlApi.openSourcePath(path, page !== undefined ? { page } : undefined)
   })
 
   const draftNonceRef = useRef(0)

@@ -186,6 +186,7 @@ function scannedDoc(
   const extractions: number[] = []
   const doc = {
     numPages: count,
+    cleanup: async () => undefined,
     getPage: async (n: number) => {
       extractions.push(n)
       const text = texts[n - 1] ?? null
@@ -214,6 +215,7 @@ async function runPass(
     pending?: readonly number[]
     limit?: number
     cache?: SearchIndexCache
+    candidates?: number[] | null
     signal?: AbortSignal
     abortAfter?: (calls: number, controller: AbortController) => void
     engine?: (calls: number) => PdfOcrLine[] | null
@@ -230,6 +232,7 @@ async function runPass(
     doc,
     cache: opts.cache ?? createSearchIndexCache(),
     fromPage: () => opts.fromPage ?? 0,
+    ...(opts.candidates === undefined ? {} : { candidates: async () => opts.candidates! }),
     signal: opts.signal ?? controller.signal,
     ...(opts.pending === undefined ? {} : { pending: opts.pending }),
     ...(opts.limit === undefined ? {} : { limit: opts.limit }),
@@ -284,6 +287,45 @@ describe('runAutoOcr', () => {
     expect(engineCalls).toBe(1)
   })
 
+  it('builds the whole index on a scratch instance and closes it', async () => {
+    const shown = scannedDoc(3, ['shown one', 'shown two', 'shown three'])
+    const scratch = scannedDoc(3, ['one', 'two', 'three'])
+    let closed = 0
+    const cache = createSearchIndexCache(async () => ({
+      doc: scratch.doc,
+      close: async () => void closed++,
+    }))
+    // a page already read from the document on screen is not read twice
+    await cache.page(shown.doc, 1)
+    const index = await cache.get(shown.doc)
+    expect(index.map((entry) => entry.text)).toEqual(['one', 'shown two', 'three'])
+    expect(shown.extractions).toEqual([2])
+    expect(scratch.extractions).toEqual([1, 3])
+    expect(closed).toBe(1)
+    // a single page asked for afterwards comes from the document on screen
+    expect((await cache.page(shown.doc, 0)).text).toBe('shown one')
+  })
+
+  it('fails the build, and builds again when asked, if the scratch instance is refused', async () => {
+    const { doc, extractions } = scannedDoc(2, ['a', 'b'])
+    let refuse = true
+    const cache = createSearchIndexCache(async () => {
+      if (refuse) throw new Error('the file changed')
+      return null
+    })
+    await expect(cache.get(doc)).rejects.toThrow('the file changed')
+    expect(extractions).toEqual([])
+    refuse = false
+    expect((await cache.get(doc)).map((entry) => entry.text)).toEqual(['a', 'b'])
+  })
+
+  it('falls back to the document itself when no scratch instance opens', async () => {
+    const { doc, extractions } = scannedDoc(2, ['a', 'b'])
+    const cache = createSearchIndexCache(async () => null)
+    expect((await cache.get(doc)).map((entry) => entry.text)).toEqual(['a', 'b'])
+    expect(extractions).toEqual([1, 2])
+  })
+
   it('extracts the document text once when the index is already cached', async () => {
     // search / paragraph boxes / AI built the index first; the pass must reuse it
     const { doc, extractions } = scannedDoc(3)
@@ -294,6 +336,50 @@ describe('runAutoOcr', () => {
     expect(result.stop).toBe('complete')
     expect(result.done).toBe(3)
     expect(extractions).toEqual([1, 2, 3])
+  })
+
+  it('reads the text of the candidate pages only', async () => {
+    // page 3 can be a scan by its structure but holds a few words: it is read and left alone
+    const { doc, extractions } = scannedDoc(5, [
+      'text page one',
+      'text page two',
+      null,
+      'a short title',
+    ])
+    const { result, recognized } = await runPass(doc, { candidates: [2, 3, 9] })
+    expect(extractions).toEqual([3, 4])
+    expect(result.total).toBe(1)
+    expect(recognized).toEqual([2])
+  })
+
+  it('reads no text at all when no page can be a scan', async () => {
+    const { doc, extractions } = scannedDoc(3, [
+      'text page one',
+      'text page two',
+      'text page three',
+    ])
+    const { result, engineCalls } = await runPass(doc, { candidates: [] })
+    expect(extractions).toEqual([])
+    expect(result).toMatchObject({ stop: 'complete', total: 0 })
+    expect(engineCalls).toBe(0)
+  })
+
+  it('checks every page when the candidates are unknown', async () => {
+    const { doc, extractions } = scannedDoc(3, ['text page one', null, 'text page three'])
+    const { recognized } = await runPass(doc, { candidates: null })
+    expect(extractions).toEqual([1, 2, 3])
+    expect(recognized).toEqual([1])
+  })
+
+  it('builds the whole index from the pages already read, once', async () => {
+    const { doc, extractions } = scannedDoc(3)
+    const cache = createSearchIndexCache()
+    await cache.page(doc, 1)
+    expect(extractions).toEqual([2])
+    await cache.get(doc)
+    await cache.page(doc, 0)
+    await cache.get(doc)
+    expect(extractions).toEqual([2, 1, 3])
   })
 
   it('visits scanned pages from the current page and wraps around', async () => {

@@ -13,6 +13,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { PdfOcrLine } from '../shared/ipc'
 import { geomDispSize, pdfRectToCss, viewToPdf } from './annotations'
 import type { PageGeom } from './annotations'
+import { drawPageOnce } from './render-turns'
 import type { PageEntry } from './search'
 import type { SearchIndexCache } from './search'
 import { measurePt } from './text-wrap'
@@ -180,7 +181,7 @@ export async function renderPageForOcr(
     const canvas = document.createElement('canvas')
     canvas.width = Math.floor(viewport.width)
     canvas.height = Math.floor(viewport.height)
-    await page.render({ canvas, viewport }).promise
+    await drawPageOnce(page, { canvas, viewport })
     const png = canvas.toDataURL('image/png').split(',')[1]
     return png && png.length > 0 ? png : null
   } catch {
@@ -220,6 +221,9 @@ export interface AutoOcrResult {
 export async function runAutoOcr(opts: {
   doc: PDFDocumentProxy
   cache: SearchIndexCache
+  /** The pages that can be scans at all (the file's structure rules the others
+      out), so only their text is read. Absent or null: every page is checked. */
+  candidates?: () => Promise<number[] | null>
   /** Original page to start from, read when the index resolves (it takes a while).
       Ignored when `pending` continues an earlier pass. */
   fromPage: () => number
@@ -237,8 +241,19 @@ export async function runAutoOcr(opts: {
   onProgress: (done: number, total: number) => void
 }): Promise<AutoOcrResult> {
   const limit = opts.limit ?? AUTO_OCR_PAGE_CAP
-  const index = await opts.cache.get(opts.doc)
-  const scanned = index.map((entry, i) => (isScannedEntry(entry) ? i : -1)).filter((i) => i >= 0)
+  const candidates = (await opts.candidates?.().catch(() => null)) ?? null
+  let scanned: number[]
+  if (candidates === null) {
+    const index = await opts.cache.get(opts.doc)
+    scanned = index.map((entry, i) => (isScannedEntry(entry) ? i : -1)).filter((i) => i >= 0)
+  } else {
+    scanned = []
+    for (const i of candidates) {
+      if (opts.signal.aborted) break
+      if (i < 0 || i >= opts.doc.numPages) continue
+      if (isScannedEntry(await opts.cache.page(opts.doc, i))) scanned.push(i)
+    }
+  }
   // A continuation walks the queue it was handed as it stands. A first pass
   // builds one from the whole document, rotating so the pages after the reading
   // position come first; pages that rotation had already walked before the cap

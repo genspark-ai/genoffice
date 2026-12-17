@@ -339,10 +339,10 @@ function connectorFor(
   let text: VsdxDrawText | undefined
   if (label) {
     const size = arrow.fontSize ?? 14
-    const lines = wrap(label, LABEL_WIDTH, size)
+    const lines = wrap(label, arrow.nowrap ? Infinity : LABEL_WIDTH, size)
     const width = Math.max(...lines.map((item) => lineWidth(item, size))) + 12
     const height = lines.length * size * LINE + 6
-    const middle = midpoint(points)
+    const middle = midpoint(points, arrow.labelAt)
     text = {
       value: lines.join('\n'),
       size,

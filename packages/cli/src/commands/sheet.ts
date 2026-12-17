@@ -451,7 +451,7 @@ async function runBatch(
 function featureCounts(g: GatewayPayloads): Record<string, number> {
   const counts: Record<string, number> = {
     charts: g.visualAdditions.filter((v) => v.chart).length + g.chartEdits.length,
-    images: g.visualAdditions.filter((v) => v.image).length,
+    images: g.visualAdditions.filter((v) => v.image).length + g.cellImageAdditions.length,
     shapes: g.visualAdditions.filter((v) => v.shape).length,
     tables: g.tableAdditions.length,
     hyperlinks: g.hyperlinkEdits.reduce((n, s) => n + s.edits.length, 0),

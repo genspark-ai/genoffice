@@ -769,8 +769,8 @@ export function AiPanel({
     },
   }
   // [name](filenav:///abs/path) citations open the cited file in its own app
-  const fileNav = createFileNav((path) => {
-    void window.markdownApi.openSourcePath(path)
+  const fileNav = createFileNav((path, page) => {
+    void window.markdownApi.openSourcePath(path, page !== undefined ? { page } : undefined)
   })
 
   /** submit every still-anchored queued edit as one batch run */

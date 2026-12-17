@@ -120,6 +120,30 @@ describe('Board operations', () => {
     expect(world(get(back, 'l'))).toEqual(world(line))
   })
 
+  it('straightens an attached elbow to its two ends, not through its old corners', () => {
+    const board = run(boardOf(box('a', 0, 0), box('b', 300, 200), link('l', 'a', 'b')), [
+      { op: 'update', id: 'l', route: 'elbow' },
+    ]).board
+    const elbow = get(board, 'l') as Shape & { points: unknown[] }
+    expect(elbow.points.length).toBeGreaterThan(2)
+    const straight = run(board, [{ op: 'update', id: 'l', route: 'straight' }]).board
+    const line = get(straight, 'l') as Shape & { points: unknown[]; from?: string; to?: string }
+    expect([line.points.length, line.from, line.to]).toEqual([2, 'a', 'b'])
+    // the same route again changes nothing, bends included
+    const bent = {
+      ...line,
+      points: [
+        { x: 0, y: 0 },
+        { x: 0, y: -50 },
+        { x: 1, y: 1 },
+      ],
+    } as Shape
+    const again = run(boardOf(box('a', 0, 0), box('b', 300, 200), bent), [
+      { op: 'update', id: 'l', route: 'straight' },
+    ]).board
+    expect((get(again, 'l') as Shape & { points: unknown[] }).points.length).toBe(3)
+  })
+
   it('moves to a place or by an offset, and attached connectors follow', () => {
     const board = run(boardOf(...base.shapes, link('l', 'a', 'b')), []).board
     const first = run(board, [{ op: 'connect', from: 'a', to: 'b' }]).board

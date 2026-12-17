@@ -88,6 +88,26 @@ function fail(
   return { ok: false, error: { reason, message, ...(detail ? { detail } : {}) } }
 }
 
+/** Validate an optional `{ page?: number }` payload coming across renderer IPC. */
+export function parseOpenPage(opts: unknown): number | undefined {
+  if (!opts || typeof opts !== 'object') return undefined
+  const raw = (opts as { page?: unknown }).page
+  if (typeof raw !== 'number' || !Number.isSafeInteger(raw) || raw < 1) return undefined
+  return raw
+}
+
+/**
+ * Ask an open editor view to jump to a control target (e.g. a 1-based PDF page),
+ * reusing the same `window.__genofficeControl` hook as `genoffice open --page`.
+ */
+export async function gotoTabTarget(
+  wc: WebContents,
+  target: ControlTarget,
+  readyTimeoutMs?: number,
+): Promise<ControlReply> {
+  return ask(wc, { cmd: 'goto', target }, readyTimeoutMs)
+}
+
 async function ask(
   wc: WebContents,
   request: RendererControlRequest,
@@ -95,6 +115,9 @@ async function ask(
 ): Promise<ControlReply> {
   const deadline = Date.now() + readyTimeoutMs
   for (;;) {
+    if (wc.isDestroyed()) {
+      return fail('app_unavailable', 'the editor tab was closed before it finished loading')
+    }
     const reply = await evaluateControl(wc, request)
     if (reply.status === 'ok') return { ok: true, result: reply.result }
     if (reply.status === 'error') return { ok: false, error: reply.error }

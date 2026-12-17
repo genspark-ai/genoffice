@@ -69,63 +69,125 @@ interface RawTextItem {
   fontName?: string
 }
 
-/** Concatenate text per page + record each item's char range and PDF-space box (built once, cached per doc by caller) */
+/** One page's text + each item's char range and PDF-space box */
+export async function buildPageEntry(doc: PDFDocumentProxy, pageIndex: number): Promise<PageEntry> {
+  const page = await doc.getPage(pageIndex + 1)
+  const content = await page.getTextContent()
+  let text = ''
+  const items: IndexedItem[] = []
+  for (const it of content.items as RawTextItem[]) {
+    if (typeof it.str !== 'string') continue
+    if (it.str.length > 0) {
+      // Geometry is optional; without a transform the item still contributes its
+      // characters, or it is unfindable while its hasEOL newline still lands.
+      if (it.transform) {
+        const h = it.height || Math.hypot(it.transform[2] ?? 0, it.transform[3] ?? 0)
+        // Rotation tilts the baseline (b ≠ 0). A non-zero c alone is horizontal
+        // shear — synthetic italics — which stays horizontally set and must keep
+        // participating in block grouping.
+        const rot = Math.abs(it.transform[1] ?? 0) > h * 1e-3
+        items.push({
+          start: text.length,
+          end: text.length + it.str.length,
+          x: it.transform[4] ?? 0,
+          y: it.transform[5] ?? 0,
+          w: it.width ?? 0,
+          h,
+          ...(rot ? { rot: true } : {}),
+          ...(typeof it.fontName === 'string' ? { font: it.fontName } : {}),
+        })
+      }
+      text += it.str
+    }
+    if (it.hasEOL) text += '\n'
+  }
+  return { text, lower: foldCase(text), items }
+}
+
+/** Every page's entry, in order (built once, cached per doc by caller) */
 export async function buildSearchIndex(doc: PDFDocumentProxy): Promise<SearchIndex> {
   const entries: PageEntry[] = []
-  for (let n = 1; n <= doc.numPages; n++) {
-    const page = await doc.getPage(n)
-    const content = await page.getTextContent()
-    let text = ''
-    const items: IndexedItem[] = []
-    for (const it of content.items as RawTextItem[]) {
-      if (typeof it.str !== 'string') continue
-      if (it.str.length > 0) {
-        // Geometry is optional; without a transform the item still contributes its
-        // characters, or it is unfindable while its hasEOL newline still lands.
-        if (it.transform) {
-          const h = it.height || Math.hypot(it.transform[2] ?? 0, it.transform[3] ?? 0)
-          // Rotation tilts the baseline (b ≠ 0). A non-zero c alone is horizontal
-          // shear — synthetic italics — which stays horizontally set and must keep
-          // participating in block grouping.
-          const rot = Math.abs(it.transform[1] ?? 0) > h * 1e-3
-          items.push({
-            start: text.length,
-            end: text.length + it.str.length,
-            x: it.transform[4] ?? 0,
-            y: it.transform[5] ?? 0,
-            w: it.width ?? 0,
-            h,
-            ...(rot ? { rot: true } : {}),
-            ...(typeof it.fontName === 'string' ? { font: it.fontName } : {}),
-          })
-        }
-        text += it.str
-      }
-      if (it.hasEOL) text += '\n'
-    }
-    entries.push({ text, lower: foldCase(text), items })
-  }
+  for (let i = 0; i < doc.numPages; i++) entries.push(await buildPageEntry(doc, i))
   return entries
 }
 
-/** One text extraction per loaded document, shared by every consumer */
+/** One text extraction per page of the loaded document, shared by every consumer */
 export interface SearchIndexCache {
-  /** Base index of `doc`; the same promise for the same document until cleared */
+  /** Index of the whole of `doc`; the same promise for the same document until cleared */
   get(doc: PDFDocumentProxy): Promise<SearchIndex>
+  page(doc: PDFDocumentProxy, pageIndex: number): Promise<PageEntry>
   /** Drop the cached extraction (a save-reload replaces the document content) */
   clear(): void
 }
 
-/** Building the index walks every page of the document, so it must happen once per
-    loaded document: search, paragraph boxes, the AI tools and the auto-OCR pass all
-    read this cache instead of extracting the text a second time. */
-export function createSearchIndexCache(): SearchIndexCache {
-  let entry: { doc: PDFDocumentProxy; promise: Promise<SearchIndex> } | null = null
+const CLEANUP_EVERY_PAGES = 100
+
+/** A second, short-lived instance of a loaded document */
+export interface ScratchDocument {
+  doc: PDFDocumentProxy
+  close(): Promise<void>
+}
+
+/** Text is extracted once per page; only a search across the document, and the
+    tools that read all of it, extract every page.
+    Walking every page makes PDF.js read the whole file and keep it for as long as
+    the document lives. With `openScratch` that walk runs on a second instance
+    that is closed afterwards, so the document on screen keeps only what its
+    viewed pages needed. Its font ids are its own: they group runs within a page
+    but resolve to nothing, so `page()` never hands them out. */
+export function createSearchIndexCache(
+  /** null when there is none to open (the document itself is walked); a rejection fails the build */
+  openScratch?: (doc: PDFDocumentProxy) => Promise<ScratchDocument | null>,
+): SearchIndexCache {
+  let entry: {
+    doc: PDFDocumentProxy
+    pages: Map<number, Promise<PageEntry>>
+    whole: Promise<SearchIndex> | null
+  } | null = null
+  const of = (doc: PDFDocumentProxy) => {
+    if (entry?.doc !== doc) entry = { doc, pages: new Map(), whole: null }
+    return entry
+  }
+  const page = (doc: PDFDocumentProxy, pageIndex: number): Promise<PageEntry> => {
+    const { pages } = of(doc)
+    let built = pages.get(pageIndex)
+    if (!built) {
+      built = buildPageEntry(doc, pageIndex)
+      pages.set(pageIndex, built)
+      // a failed extraction is retried by the next caller, not remembered
+      built.catch(() => pages.get(pageIndex) === built && pages.delete(pageIndex))
+    }
+    return built
+  }
   return {
     get(doc) {
-      if (entry?.doc !== doc) entry = { doc, promise: buildSearchIndex(doc) }
-      return entry.promise
+      const current = of(doc)
+      current.whole ??= (async () => {
+        const scratch = (await openScratch?.(doc)) ?? null
+        const from = scratch?.doc ?? doc
+        const entries: PageEntry[] = []
+        try {
+          for (let i = 0; i < doc.numPages; i++) {
+            entries.push(
+              await (scratch
+                ? (current.pages.get(i) ?? buildPageEntry(scratch.doc, i))
+                : page(doc, i)),
+            )
+            // pdf.js keeps every extracted page's fonts and glyphs; a refusal (a
+            // page is being drawn) is made up for by the next round
+            if ((i + 1) % CLEANUP_EVERY_PAGES === 0 || i + 1 === doc.numPages) {
+              await from.cleanup(true).catch(() => undefined)
+            }
+          }
+        } finally {
+          await scratch?.close().catch(() => undefined)
+        }
+        return entries
+      })()
+      current.whole.catch(() => current.whole && (current.whole = null))
+      return current.whole
     },
+    page,
     clear() {
       entry = null
     },
