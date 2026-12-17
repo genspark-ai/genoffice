@@ -78,6 +78,7 @@ import { diagramSvgToPng, renderDiagram } from './editor/diagrams'
 import type { DiagramLanguage } from './editor/diagrams'
 import type { ExportFormat, SaveMode } from '../shared/ipc'
 import { uiOp } from './editor/ops'
+import { serializeCurrentDocument } from './current-file-text'
 
 type LoadStatus = 'loading' | 'ready' | 'error'
 type SaveState = 'idle' | 'saving' | 'saved' | 'failed'
@@ -150,6 +151,7 @@ export default function App() {
   // a .txt/.json has no block document behind it: it is edited as source so
   // that saving cannot reinterpret it as markdown
   const [textMode, setTextMode] = useState<TextMode>('markdown')
+  const textModeRef = useRef<TextMode>('markdown')
   const sourceRef = useRef<PlainTextEditorHandle | null>(null)
   const sourceTextRef = useRef('')
   const sourceFormatRef = useRef<SourceTextFormat>({ bom: false, eol: '\n', trailingNewline: true })
@@ -253,10 +255,10 @@ export default function App() {
   // file is loaded or saved, and whenever the pairing could not be established
   const sourceMapRef = useRef<SourceMap | null>(null)
   /** the body a save writes: unchanged blocks verbatim from disk, edited runs re-serialized */
-  const bodyMarkdown = (current: Editor): string => {
+  const bodyMarkdown = useCallback((current: Editor): string => {
     const map = sourceMapRef.current
     return map ? spliceMarkdown(current, current.state.doc, map) : current.getMarkdown()
-  }
+  }, [])
   const filePathRef = useRef<string | null>(null)
   /** text last read from or written to disk; a watcher tick that reads the same text is a touch, not an edit */
   const diskTextRef = useRef<string | null>(null)
@@ -448,6 +450,7 @@ export default function App() {
       overwriteRef.current = false
       setDiskNotice(null)
       const mode = textModeForPath(path)
+      textModeRef.current = mode
       setTextMode(mode)
       if (sourceApplyTimerRef.current) clearTimeout(sourceApplyTimerRef.current)
       sourceApplyTimerRef.current = null
@@ -585,27 +588,6 @@ export default function App() {
     }
   }, [])
 
-  /** The exact text a save would write right now; null before the document is ready. */
-  const currentFileText = useCallback((): string | null => {
-    const current = editorRef.current
-    if (!current || statusRef.current !== 'ready') return null
-    return serializeMarkdown(
-      envelopeRef.current,
-      current.state.doc,
-      () => bodyMarkdown(current),
-      originalSourceRef.current,
-    )
-  }, [])
-
-  const openSource = useCallback(() => {
-    const text = currentFileText()
-    if (text === null) return
-    setSourceText(text)
-    // the Find panel drives a selection in the canvas the user can no longer see
-    setShowFind(false)
-    setSourceViewOpen(true)
-  }, [currentFileText])
-
   /** Push the pane's pending text into the editor now (the keystroke path is debounced). */
   const flushSource = useCallback(() => {
     if (sourceApplyTimerRef.current) clearTimeout(sourceApplyTimerRef.current)
@@ -625,6 +607,33 @@ export default function App() {
     // user closed on purpose closed
     if (inner && !hadFrontmatter) setFmOpen(true)
   }, [])
+
+  /** The exact text a save would write right now; null before the document is ready. */
+  const currentFileText = useCallback(
+    (options?: { flushSource?: boolean }): string | null =>
+      serializeCurrentDocument({
+        status: statusRef.current,
+        textMode: textModeRef.current,
+        sourceText: sourceTextRef.current,
+        sourceFormat: sourceFormatRef.current,
+        editor: editorRef.current,
+        getEnvelope: () => envelopeRef.current,
+        bodyMarkdown,
+        getOriginalSource: () => originalSourceRef.current,
+        flushPendingSource: options?.flushSource ? flushSource : undefined,
+      }),
+    [bodyMarkdown, flushSource],
+  )
+
+  const openSource = useCallback(() => {
+    if (isSourceMode(textModeRef.current)) return
+    const text = currentFileText()
+    if (text === null) return
+    setSourceText(text)
+    // the Find panel drives a selection in the canvas the user can no longer see
+    setShowFind(false)
+    setSourceViewOpen(true)
+  }, [currentFileText])
 
   const closeSource = useCallback(() => {
     flushSource()
@@ -675,7 +684,7 @@ export default function App() {
   /** Serialize and write to disk; false when canceled/failed (caller keeps the tab open) */
   const doSave = useCallback(
     async (mode: SaveMode, suggestedName?: string, proposedName?: string): Promise<boolean> => {
-      if (sourceMode) return doSaveSource(mode)
+      if (isSourceMode(textModeRef.current)) return doSaveSource(mode)
       flushSource()
       const current = editorRef.current
       if (!current || statusRef.current !== 'ready' || savingRef.current) return false
@@ -789,7 +798,7 @@ export default function App() {
         savingRef.current = false
       }
     },
-    [flushSource, sourceMode, doSaveSource],
+    [bodyMarkdown, flushSource, doSaveSource],
   )
 
   /** another program wrote the file: swap the text in, keep caret and scroll, leave undo history alone */
@@ -1080,15 +1089,9 @@ export default function App() {
     // editor is still loading keeps the main process retrying its request
     // instead of failing on a document that is merely not ready yet.
     const offReadText = window.markdownApi.onReadTextRequest(() => {
-      const current = editorRef.current
-      if (!current || statusRef.current !== 'ready') return
       try {
-        const text = serializeMarkdown(
-          envelopeRef.current,
-          current.state.doc,
-          () => bodyMarkdown(current),
-          originalSourceRef.current,
-        )
+        const text = currentFileText({ flushSource: true })
+        if (text === null) return
         window.markdownApi.sendReadTextResult({ text })
       } catch (err) {
         window.markdownApi.sendReadTextResult({
@@ -1208,7 +1211,18 @@ export default function App() {
       offRenamed()
       window.removeEventListener('keydown', onKeyDown, true)
     }
-  }, [doSave, printDoc, zoomIn, zoomOut, openFind, toggleSource, loadFromPath, reloadFromDisk, t])
+  }, [
+    currentFileText,
+    doSave,
+    printDoc,
+    zoomIn,
+    zoomOut,
+    openFind,
+    toggleSource,
+    loadFromPath,
+    reloadFromDisk,
+    t,
+  ])
 
   // Chromium reports trackpad pinch as ctrl+wheel. Also support Cmd/Ctrl+scroll
   // while the pointer is over the document canvas.
